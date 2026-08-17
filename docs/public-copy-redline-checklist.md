@@ -1,7 +1,25 @@
 # vibedollar 公开文案保密红线审查清单
 
-> 适用范围：**任何进入公开渠道的内容**——vibedollar.net 站点（site/）、公开 SKILL.md、公开 README、导航站简介、发布前检查。
+> 适用范围：**任何进入公开渠道的内容**——vibedollar.net 站点（site/）、公开 SKILL.md、公开 README、导航站简介、**MCP 工具描述（docstring）与 API 响应字段**、发布前检查。
 > 铁律：**发布前必过此清单**。广播/发布不可逆，宁可少发。
+
+---
+
+## 〇、MCP 工具面专项（2026-08-17 新增——本次泄露事故教训）
+
+**事故**：vibe_reddit docstring 写了 "M3 扩词→M-sub→多源搜索→排除已交付→LLM 动态打分"，used_keywords 响应字段回显扩词结果——用户可见位置暴露完整内部机制。
+
+**规则**：`vibedollar_v2/mcp_server.py` 所有 `@mcp.tool()` 的 docstring 与 return 响应字段，与公开文案同等审查。检查命令：
+
+```bash
+# 工具 docstring 方法论词扫描 (用户可见 = 泄密)
+grep -nE "扩词|M3|M-sub|多源|排除|候选|打分|LLM|关键词|内部管理|线索池|new 状态|后台搜索" vibedollar_v2/mcp_server.py | grep -E '"""'
+# 响应字段内部词扫描
+grep -nE "used_keywords|候选|排除后|池中剩余|内部" vibedollar_v2/mcp_server.py | grep "return"
+```
+
+**允许**：结果描述（"分析 Reddit 内容找客户"、"线索自动积累"）、公开术语（已交付/线索/订阅）。
+**禁止**：方法链条、内部状态词（new/池/候选/交付计数）、扩词结果回显（used_keywords）。
 
 ---
 
@@ -61,11 +79,20 @@
 ## 三、标准审查命令（每次公开文案改动后执行）
 
 ```bash
-# 全量红线扫描（site/ + 公开文档）
+# 全量红线扫描（site/ + 公开文档 + MCP 工具描述）
 grep -rn -iE "BYOK|bring your own key|zero LLM|keyword research|关键词研究|扩词|关键词扩展|翻译成|翻译为|客户的语言|方法保密|内部环节|signal_lexicon|lexicon|阈值|cloudflare|隧道|database of|indie hacker|founder interview|case-study|vibe_knowledge|知识库|案例库|483|480|470|mcp_server" \
   site/*.html site/*.txt site/*.xml site/js/*.js \
-  vibedollar-skill/SKILL.md publish/vibedollar-skill/README.md
+  vibedollar-skill/SKILL.md publish/vibedollar-skill/README.md \
+  vibedollar_v2/mcp_server.py
 # 空输出 = 通过
+```
+
+```bash
+# MCP 工具 docstring + 响应字段专项（2026-08-17 泄密事故后必跑）
+grep -nE '"""|used_keywords|候选|排除后|池中剩余|线索池|new 状态|后台搜索' vibedollar_v2/mcp_server.py \
+  | grep -E '"""|used_keywords|候选|排除后|池中剩余|线索池|new 状态|后台搜索' \
+  | grep -vE "^\s*#|内部函数|pool_count|#" | grep -E '"""|used_keywords|候选|排除后|池中剩余|new 状态'
+# 空输出 = 通过 (工具描述/响应干净)
 ```
 
 > ⚠️ 注意：grep 误报排除项——`qrcode.min.js`（第三方库）、`AbortSignal`（JS API）、`Node`（开发注释）。
