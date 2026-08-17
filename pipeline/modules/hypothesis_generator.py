@@ -128,10 +128,10 @@ def _extract_angles(product: str, config: Config, prompt: str,
     sd_ctx = ""
     if supply_demand:
         sd_ctx = (
-            f"\n\n需求侧人群: {supply_demand.get('demand_side', '')}\n"
-            f"需求方痛点: {supply_demand.get('demand_pain', '')}\n"
-            f"请只分析【需求侧】人群 (正在经历痛点、需要解决的人), "
-            f"不要分析供给侧/评价者/方法论讨论者"
+            f"\n\nDemand-side persona: {supply_demand.get('demand_side', '')}\n"
+            f"Demand-side pain: {supply_demand.get('demand_pain', '')}\n"
+            f"Only analyze the DEMAND side (people experiencing the pain and needing a solution); "
+            f"do not analyze supply-side / evaluators / methodology discussers"
         )
     ctx = (f"level: 1\ntask: analyze this product from multiple angles and "
            f"find who needs it and why\n\nproduct: {product}{sd_ctx}")
