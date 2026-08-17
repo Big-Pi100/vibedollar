@@ -1,0 +1,74 @@
+id: growsurf
+name: GrowSurf
+status: active
+tagline: Referral software for tech startups to launch and manage ref
+description: Referral software for tech startups to launch and manage referral programs.
+url: ''
+platform: ''
+founder:
+  name: Kevin Yun and Derek (co-founders)
+  age: 0
+  background: Kevin Yun and Derek are co-founders of GrowSurf, a B2B SaaS startup.
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 25000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: ''
+  core_insight: Built a B2B SaaS referral platform for tech startups and reached around
+    $25K MRR with reported ~6% monthly growth.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/growsurf-top-referral-software
+  format: batch_import
+  grounding: sr
+  page_fetched: false
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-08T02:04:18Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T02:04:18Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T02:04:18Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:04:18Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:04:18Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:04:18Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:04:18Z'
+category: saas

@@ -1,0 +1,59 @@
+id: photo_ai
+name: Photo AI
+status: active
+tagline: Train an AI model on your selfies and generate professional
+description: Train an AI model on your selfies and generate professional portraits.
+url: https://photoai.com
+platform: web
+founder:
+  name: Pieter Levels
+  age: 0
+  background: Dutch, self-taught, indie hacker icon. Builds everything solo.
+  prev_experience: Built audience over 10 years. Multiple successful products.
+build:
+  tools:
+  - PHP
+  - jQuery
+  - SQLite
+  team_size: 1
+  tech_stack: PHP + jQuery + SQLite on Hetzner VPS
+business:
+  revenue_mrr: 100000
+  timeline: ''
+  pricing:
+    monthly: ''
+  paying_users: 2573
+  app_store_rating: 0
+model:
+  type: SaaS subscription
+  monetization: Subscription
+  profit_margin: 87%
+acquisition:
+  primary:
+  - 10-year built audience on X/Twitter
+  - Build in public revenue transparency
+  secondary:
+  - Word of mouth
+  cold_start: Built audience over a decade by posting revenue publicly
+  growth_loop: Public revenue screenshots → trust → virality → more users
+methodology:
+  core_insight: Build in public. Post real revenue numbers. Trust is the ultimate
+    growth hack.
+  key_quote: 87% profit margin. 100% bootstrapped. 1 person on a laptop.
+risks:
+- AI image generation commoditization
+- Single point of failure (solo founder)
+sources:
+- type: social
+  platform: X/Twitter
+  url: https://x.com/levelsio
+  format: build in public
+  date: 2026-07
+tags:
+- vibecoding
+- saas
+- web
+- solo_founder
+- subscription
+- build_in_public
+- ai_native

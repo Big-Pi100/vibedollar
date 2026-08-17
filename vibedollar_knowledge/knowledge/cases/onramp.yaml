@@ -1,0 +1,72 @@
+id: onramp
+name: OnRamp
+status: active
+tagline: Personalized SEO and digital marketing training for startups and small businesses
+description: OnRamp is a platform that automates and orchestrates customer onboarding
+  for B2B companies.
+url: ''
+platform: ''
+founder:
+  name: Bruce Jones
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 85000
+  timeline: unknown (started 2 years ago, built iteratively)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Transitioned from running a traditional SEO agency to a training model,
+    leveraging personal teaching passion and removing the biggest friction points
+    (contracts, trust, transparency)
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/onramp
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: education
+enrichment:
+  last_run_at: '2026-08-15T02:25:52Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-15T02:25:52Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:25:52Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:25:52Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:25:52Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:25:52Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:25:52Z'

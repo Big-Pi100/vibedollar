@@ -1,0 +1,70 @@
+id: buddy_media
+name: Buddy Media
+status: active
+tagline: Popular open-source Vue.js UI component library with paid support and digital
+  products
+description: ''
+url: ''
+platform: ''
+founder:
+  name: John Leider
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Vue.js
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 4200000
+  timeline: Started in 2016, alpha release on GitHub
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Capitalized on Vue.js popularity and community need; offered free
+    core with premium add-ons and support
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/buddy-media
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-13T15:42:43Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:42:43Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:42:43Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:42:43Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:42:43Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:42:43Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:42:43Z'
+category: content

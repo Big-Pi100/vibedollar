@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: custom_in-house_tech
+derived_from_cases: 1
+derived_from:
+  - everflow: "$2,500,000 MRR | ? | build: Several months for initial prototype; UI built in days by contractor; launched 2016"
+

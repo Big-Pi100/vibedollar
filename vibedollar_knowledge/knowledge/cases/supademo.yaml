@@ -1,0 +1,130 @@
+id: supademo
+name: Supademo
+status: active
+tagline: AI-powered platform that enables users to cre
+description: Supademo is an AI-powered platform that enables users to create interactive,
+  branded product demos quickly and easily.
+url: ''
+platform: web
+founder:
+  name: Joseph Lee
+  age: 0
+  background: Joseph Lee, co-founder and CEO of Supademo.
+  prev_experience: ''
+build:
+  tools:
+  - NextJS
+  - Prisma
+  - PlanetScale
+  - TailwindCSS
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 250000
+  timeline: Not disclosed; launched ~2.5 years ago, grew quickly from side project
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Spent six years selling a complex food-distribution product and endless hours
+    explaining it to distributors/non-technical users
+  - Decks and videos were static, long, and instantly outdated whenever the product
+    changed
+  - Creating a single demo or explainer video required insane effort and still didn't
+    trigger the buyer's 'aha' moment
+  product_insight: Replaces static videos with clickable interactive clones of the
+    real product, so prospects experience the 'aha' moment without talking to sales.
+    Reverse trials with no signup + ungated product access lower friction, and every
+    shared demo becomes a mini billboard that fuels product-led virality.
+  core_insight: Product-led growth through freemium, zero-signup reverse trials, free
+    micro-tools, programmatic SEO 'how-to' pages, and relentless weekly shipping based
+    on customer feedback.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/supademo
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-12T02:21:22Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-12T02:21:22Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-12T02:21:22Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - page
+      - llm
+      updated_at: '2026-08-12T02:21:22Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:21:22Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:21:22Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:21:22Z'
+story:
+  paragraphs:
+  - Joseph Lee, co-founder and CEO of Supademo, had spent six years trying to sell
+    a complicated food-distribution product to distributors and non-technical buyers.
+    Explaining the software meant endless hours with slide decks and videos that went
+    stale as soon as the product changed, and those static assets rarely produced
+    the buyer's 'aha' moment. That pain led him to create Supademo — a platform that
+    uses AI to turn real software into interactive, branded demo experiences.
+  - Supademo launched about three years ago and grew quickly from what started as
+    a side project. Customer acquisition came through word of mouth, SEO, Reddit,
+    and a product-led flywheel. The company used a freemium model with no-signup reverse
+    trials, free micro-tools, and programmatic SEO 'how-to' pages that pulled organic
+    traffic. Every shared demo acted as a mini billboard, so each user who published
+    a walkthrough effectively helped market the platform.
+  - The business monetized through recurring subscriptions plus setup and onboarding
+    fees. By 2026, third-party estimates put Supademo's monthly recurring revenue
+    at roughly $250,000, triangulated from eight public sources. On the technical
+    side, the product was built with Next.js, Prisma, PlanetScale, and Tailwind CSS,
+    a stack that kept a small team efficient while the platform scaled.
+  - 'Supademo''s core lesson was that replacing static explainer videos with clickable,
+    interactive clones of the real product lets prospects experience value before
+    ever talking to sales. Keeping the product ungated — allowing reverse trials without
+    signup — lowered friction and accelerated adoption. Combined with relentless weekly
+    shipping based on customer feedback, the team turned a simple insight into a repeatable
+    growth loop: build frictionless demonstrations, let them spread, and let the product
+    itself do most of the selling.'
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '2026'
+  - '250000'
+  - joseph
+  - lee
+  - prisma
+  - reddit
+  - supademo
+  - tailwind
+  created_at: '2026-08-13T03:06:22Z'
+category: ai_tool

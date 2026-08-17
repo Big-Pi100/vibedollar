@@ -1,0 +1,128 @@
+id: insight_timer
+name: Insight Timer
+status: active
+tagline: World's largest free meditation app with 31M users and 220K free tracks
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Christopher Plowman
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Native iOS SDK
+  - Native Android SDK
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 1000000
+  timeline: approximately 1 year
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - No free meditation timer app existed before 2009
+  - Meditators had no way to track session times or discover content easily
+  - Existing meditation resources were expensive or commercialized
+  product_insight: Launched as a simple timer, then expanded to a freemium library
+    of guided meditations — kept free access by building a community marketplace where
+    teachers upload content and share revenue.
+  core_insight: First-mover advantage as the first meditation timer app on app stores;
+    organic growth through community and word-of-mouth.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/insight-timer
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T15:48:20Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:48:20Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:48:20Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:48:20Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:48:20Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:48:20Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:48:20Z'
+story:
+  paragraphs:
+  - 'Christopher Plowman, a tech entrepreneur from Australia, developed an interest
+    in meditation while looking for a calmer daily routine. He soon hit a wall: before
+    2009, no free meditation timer app existed in the app stores, and meditators had
+    no easy way to track session lengths or discover worthwhile content. Existing
+    meditation resources felt expensive and overly commercial. So he set out to build
+    exactly what was missing, using native iOS and Android SDKs to create a meditation
+    timer for mobile. The initial product came together over roughly one year, launched
+    as a deliberately simple tool that let people time their practice.'
+  - 'Being the first meditation timer on the app store shelves gave Insight Timer
+    a genuine first-mover advantage. Instead of spending heavily on paid acquisition,
+    the founder relied on organic growth driven by community and word-of-mouth. The
+    product then expanded from a basic timer into a freemium collection of guided
+    meditations, which transformed it into a full discovery platform. That shift paid
+    off at scale: the app grew to 31 million users and now offers more than 220,000
+    free tracks, making it the world''s largest free meditation app.'
+  - The business model kept the core experience free by turning content creation into
+    a shared economy. Teachers upload their guided meditations to the platform, reach
+    a global audience, and receive a portion of the revenue, while listeners enjoy
+    an enormous library without paying. Payments ran through Stripe, and the marketplace
+    design removed the need for a large content team. Within approximately a year,
+    the startup had scaled to around $1 million in monthly recurring revenue, proving
+    that a free-first product could still be highly lucrative when the supply side
+    was motivated by fair revenue sharing.
+  - 'The reusable lesson from Insight Timer is that timing and community can outperform
+    paid marketing. Entering an underserved niche before competitors showed how a
+    simple tool could define a category. Rather than hiding content behind paywalls,
+    the founder aligned incentives with the people who made the product valuable,
+    giving teachers a revenue share that motivated them to keep uploading and keep
+    talking about the app. For independent builders, the takeaway is direct: find
+    a real gap, ship the simplest version that works, and design the business so early
+    users become your distribution engine.'
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '1000000'
+  - '2009'
+  - '220000'
+  - '31000000'
+  - android
+  - australia
+  - christopher
+  - insight
+  - plowman
+  - stripe
+  - timer
+  created_at: '2026-08-09T02:05:15Z'
+category: health

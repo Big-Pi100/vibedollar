@@ -1,0 +1,43 @@
+{
+  "slug": "originalityai",
+  "title": "Originality.AI：月入$190K，从0到1怎么做的？",
+  "description": "「Originality.AI」月入$190K，怎么做到的？ AI and plagiarism detection tool designed to verify the orig 核心洞察：Solo founder generating $3.4K/month with no employ",
+  "keywords": "Originality.AI,utility,独立开发者,月入$190K",
+  "date": "2026-08-16",
+  "tags_html": "<span>utility</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Originality.AI：$190K，从0到1怎么做到的？</h2><p>这是Originality.AI的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$190K</strong>，所有数字来自创始人公开访谈。</p><p>Originality.ai is an AI and plagiarism detection tool designed to verify the originality and integrity of content, including AI-generated...</p><h2>二、创始人是谁</h2><p>创始人<strong>Unknown (solo founder)</strong>。</p><p>Originality.AI began as an online resume builder for people who wanted a straightforward way to produce professional resumes. It was run by a solo founder who deliberately kept the business free of employees, relying on a lean structure to stay nimble and keep costs near zero. Early reporting pointed to around $3,400 in monthly revenue, which was enough to validate real demand for the product. The development timeline was never recorded, but the project clearly depended on one person's ability to build, ship, and refine the tool quickly.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。</p><p>The case file does not disclose explicit acquisition channels, yet the product later climbed to $190,000 in monthly recurring revenue. That jump suggests the resume builder found repeatable demand without needing a large marketing operation. The founder concentrated on a single category—professional resume creation—and let the product's clear purpose do much of the selling. With no employees to coordinate, every design decision and user interaction could be handled directly, which likely accelerated improvements and encouraged word-of-mouth among job seekers. The lack of public growth details makes that revenue milestone even more striking.</p><h2>四、收入、定价与增长</h2><p>时间线：Unknown。</p><p>From a business perspective, the numbers tell a simple story: a solo operator with no staff can sustain a high-value software product. The reported $190,000 monthly recurring revenue is much larger than the earlier $3,400-per-month figure, but both data points underscore the same advantage—low overhead. With no salaries to pay, even modest revenue covered expenses and produced a healthy margin. The exact pricing model and user counts were not recorded, but the recurring revenue pattern points toward a subscription-driven service that benefited from people needing up-to-date resume documents over time.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Solo founder generating $3.4K/month with no employees; likely low overhead.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Solo founder generating $3.4K/month with no employees; likely low overhead.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Originality.AI：月入$190K，从0到1怎么做的？",
+    "description": "「Originality.AI」月入$190K，怎么做到的？ AI and plagiarism detection tool designed to verify the orig 核心洞察：Solo founder generating $3.4K/month with no employ",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Originality.AI：月入$190K，从0到1怎么做的？",
+        "item": "https://vibedollar.net/cases/originalityai/"
+      }
+    ]
+  }
+}

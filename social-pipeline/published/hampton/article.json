@@ -1,0 +1,43 @@
+{
+  "slug": "hampton",
+  "title": "Eran用4个月做出Hampton，月入$650K",
+  "description": "「Hampton」月入$650K，怎么做到的？ Simplified gym management software that helps overwhelmed gy 核心洞察：Founder used his own hobby (BJJ) as market insight",
+  "keywords": "Hampton,saas,独立开发者,月入$650K",
+  "date": "2026-08-16",
+  "tags_html": "<span>saas</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Hampton：$650K，从0到1怎么做到的？</h2><p>这是Hampton的故事——Eran，4个月从零做出这款产品，如今<strong>月入$650K</strong>。</p><p>Simplified gym management software that helps overwhelmed gym owners streamline operations</p><h2>二、创始人是谁</h2><p>创始人<strong>Eran Galperin</strong>。</p><p>Eran Galperin spent nearly two decades in software development and product management before founding a business of his own. A Brazilian Jiu-Jitsu enthusiast, he saw how overwhelmed gym owners were by daily admin work, so he set out to build a simpler, modern management platform. In late 2015 he started coding a version originally called Martial Arts on Rails, using Ruby on Rails. He built the first iteration in about four months, working nights and weekends around a full-time job, and shaped it through direct conversations with the gym owners who would eventually use it.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：Ruby on Rails。</p><p>His early marketing approach leaned on content instead of paid ads. He published posts on his own site, wrote guest articles for relevant publications, and engaged with gym-related communities on Reddit, which generated organic traffic and word-of-mouth attention. As the product gained momentum, it was positioned under the Gymdesk name, and the founder continued treating user feedback as the main driver of the roadmap. That iterative style helped the software stand out in a market that was looking for something more approachable than complicated legacy systems.</p><h2>四、收入、定价与增长</h2><p>时间线：4 months (nights and weekends while working full-time)。</p><p>The company ran as a profitable B2B subscription business with one founder and a small team of roughly nine employees. At the time of its public Starter Story profile, Gymdesk reported about $40,000 in monthly revenue. More recent case data lists monthly recurring revenue of $650,000, evidence that a focused, well-maintained product could scale within a single niche. The Ruby on Rails backend and lean operating style kept costs manageable and made the model sustainable.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Founder used his own hobby (BJJ) as market insight, then obsessed over user feedback to build a sticky product that eventually led to a $32.5M exit</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Founder used his own hobby (BJJ) as market insight, then obsessed over user feedback to build a sticky product that eventually led to a $32.5M exit</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Eran用4个月做出Hampton，月入$650K",
+    "description": "「Hampton」月入$650K，怎么做到的？ Simplified gym management software that helps overwhelmed gy 核心洞察：Founder used his own hobby (BJJ) as market insight",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Eran用4个月做出Hampton，月入$650K",
+        "item": "https://vibedollar.net/cases/hampton/"
+      }
+    ]
+  }
+}

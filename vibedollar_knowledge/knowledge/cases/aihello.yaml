@@ -1,0 +1,42 @@
+id: aihello
+name: AiHello
+status: active
+tagline: Tool that transcribes voice notes into structured text
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Louis Pereira (inferred)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - AI (likely Whisper, GPT)
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 15000
+  timeline: Not specified in snippet
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Solo founder built a niche tool, focused on product quality and personal
+    engagement, achieving profitability without ads
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/ai-hello
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: ai_tool

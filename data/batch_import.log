@@ -1,0 +1,644 @@
+/usr/bin/bash: line 2: nohup: command not found
+2026-08-07 17:43:16 [INFO] 批量导入: 37 个候选（已完成 378 个跳过）
+2026-08-07 17:43:16 [INFO] [1/37] Gumroad ($900K/mo)
+2026-08-07 17:44:27 [WARNING]   ⚠️ Gumroad: tagline/pattern 未包含公司名 'Gumroad'（归一化: gumroad）
+2026-08-07 17:44:27 [INFO] [2/37] Carrd ($30K/mo)
+2026-08-07 17:46:29 [WARNING]   ⚠️ Carrd: tagline/pattern 未包含公司名 'Carrd'（归一化: carrd）
+2026-08-07 17:46:29 [INFO] [3/37] ScaleGrid ($650K/mo)
+2026-08-07 17:47:46 [WARNING]   ⚠️ ScaleGrid: tagline/pattern 未包含公司名 'ScaleGrid'（归一化: scalegrid）
+2026-08-07 17:47:46 [INFO] [4/37] Fondo ($500K/mo)
+2026-08-07 17:48:17 [WARNING]   ⚠️ Fondo: tagline/pattern 未包含公司名 'Fondo'（归一化: fondo）
+2026-08-07 17:48:17 [INFO] [5/37] Structured ($200K/mo)
+2026-08-07 18:27:29 [INFO] 批量导入: 37 个候选（已完成 378 个跳过）
+2026-08-07 18:27:29 [INFO] [1/37] Gumroad ($900K/mo)
+2026-08-07 18:29:48 [INFO]   ✅ 已入库
+2026-08-07 18:29:48 [INFO] [2/37] Carrd ($30K/mo)
+2026-08-07 18:31:03 [INFO]   ✅ 已入库
+2026-08-07 18:31:03 [INFO] [3/37] ScaleGrid ($650K/mo)
+2026-08-07 18:31:20 [INFO]   ✅ 已入库
+2026-08-07 18:31:20 [INFO] [4/37] Fondo ($500K/mo)
+2026-08-07 18:31:55 [INFO]   ✅ 已入库
+2026-08-07 18:31:55 [INFO] [5/37] Structured ($200K/mo)
+2026-08-07 18:34:07 [INFO]   ✅ 已入库
+2026-08-07 18:34:07 [INFO] [6/37] Spend Stack ($15K/mo)
+2026-08-07 19:40:04 [ERROR] 批处理异常退出: [safe-delete][SAFE_DELETE_FAIL_CLOSED] {"target": "E:\\WorkBuddy\\2026-07-22-12-51-59\\knowledge\\cases\\gumroad.yaml", "reason": "windows-sandbox-recycle-bin-unavailable"}
+Traceback (most recent call last):
+  File "E:\WorkBuddy\2026-07-22-12-51-59\pipeline\vibe_product_demo.py", line 1231, in main
+    cmd_reimport(args.reimport)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^
+  File "E:\WorkBuddy\2026-07-22-12-51-59\pipeline\vibe_product_demo.py", line 1063, in cmd_reimport
+    cmd_purge(case_id)
+    ~~~~~~~~~^^^^^^^^^
+  File "E:\WorkBuddy\2026-07-22-12-51-59\pipeline\vibe_product_demo.py", line 1030, in cmd_purge
+    yaml_path.unlink()
+    ~~~~~~~~~~~~~~~~^^
+  File "D:\Program Files\WorkBuddy\resources\app.asar.unpacked\cli\vendor\shim\sitecustomize.py", line 583, in _safe_path_unlink
+    _try_trash(abs_path)
+    ~~~~~~~~~~^^^^^^^^^^
+  File "D:\Program Files\WorkBuddy\resources\app.asar.unpacked\cli\vendor\shim\sitecustomize.py", line 440, in _try_trash
+    raise OSError(message)
+OSError: [safe-delete][SAFE_DELETE_FAIL_CLOSED] {"target": "E:\\WorkBuddy\\2026-07-22-12-51-59\\knowledge\\cases\\gumroad.yaml", "reason": "windows-sandbox-recycle-bin-unavailable"}
+2026-08-07 19:40:42 [ERROR] 批处理异常退出: [safe-delete][SAFE_DELETE_FAIL_CLOSED] {"target": "E:\\WorkBuddy\\2026-07-22-12-51-59\\knowledge\\cases\\gumroad.yaml", "reason": "windows-sandbox-recycle-bin-unavailable"}
+Traceback (most recent call last):
+  File "E:\WorkBuddy\2026-07-22-12-51-59\pipeline\vibe_product_demo.py", line 1231, in main
+    cmd_reimport(args.reimport)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^
+  File "E:\WorkBuddy\2026-07-22-12-51-59\pipeline\vibe_product_demo.py", line 1063, in cmd_reimport
+    cmd_purge(case_id)
+    ~~~~~~~~~^^^^^^^^^
+  File "E:\WorkBuddy\2026-07-22-12-51-59\pipeline\vibe_product_demo.py", line 1030, in cmd_purge
+    yaml_path.unlink()
+    ~~~~~~~~~~~~~~~~^^
+  File "D:\Program Files\WorkBuddy\resources\app.asar.unpacked\cli\vendor\shim\sitecustomize.py", line 583, in _safe_path_unlink
+    _try_trash(abs_path)
+    ~~~~~~~~~~^^^^^^^^^^
+  File "D:\Program Files\WorkBuddy\resources\app.asar.unpacked\cli\vendor\shim\sitecustomize.py", line 440, in _try_trash
+    raise OSError(message)
+OSError: [safe-delete][SAFE_DELETE_FAIL_CLOSED] {"target": "E:\\WorkBuddy\\2026-07-22-12-51-59\\knowledge\\cases\\gumroad.yaml", "reason": "windows-sandbox-recycle-bin-unavailable"}
+2026-08-07 19:56:08 [INFO]   ℹ️ Gumroad: founder 采用官方页面确定性值: Sahil Lavingia
+2026-08-07 21:02:05 [INFO] 批量导入: 32 个候选（已完成 383 个跳过）
+2026-08-07 21:02:05 [INFO] [1/32] Spend Stack ($15K/mo)
+2026-08-07 21:03:34 [INFO]   ℹ️ Spend Stack: founder 采用官方页面确定性值: Jordan Morgan
+2026-08-07 21:03:35 [INFO]   ✅ 已入库
+2026-08-07 21:03:35 [INFO] [2/32] Pigment ($5.3M/mo)
+2026-08-07 21:04:59 [WARNING]   ⚠️ Pigment: 收入与官方页面不一致 (列表 $5.3M/mo vs 页面 $100K/mo)
+2026-08-07 21:04:59 [INFO]   ℹ️ Pigment: founder 采用官方页面确定性值: Eléonore Crespo
+2026-08-07 21:04:59 [WARNING]   ⚠️ Pigment: 校验未通过: tagline 与官方页面不符
+2026-08-07 21:04:59 [INFO] [3/32] VEED ($3.8M/mo)
+2026-08-07 21:05:13 [WARNING]   ⚠️ VEED: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-07 21:06:21 [INFO]   ✅ 已入库
+2026-08-07 21:06:21 [INFO] [4/32] Attest ($850K/mo)
+2026-08-07 21:08:32 [INFO]   ℹ️ Attest: founder 采用官方页面确定性值: Jeremy King
+2026-08-07 21:08:32 [INFO]   ✅ 已入库
+2026-08-07 21:08:32 [INFO] [5/32] Nomadtable ($165K/mo)
+2026-08-07 21:09:53 [INFO]   ℹ️ Nomadtable: founder 采用官方页面确定性值: Jay Raavi
+2026-08-07 21:09:54 [INFO]   ✅ 已入库
+2026-08-07 21:09:54 [INFO] [6/32] ChatSEO ($3.5K/mo)
+2026-08-07 21:11:02 [INFO]   ℹ️ ChatSEO: founder 采用官方页面确定性值: Paul Vengeons
+2026-08-07 21:11:03 [INFO]   ✅ 已入库
+2026-08-07 21:11:03 [INFO] [7/32] ClickFunnels ($11.3M/mo)
+2026-08-07 21:12:18 [INFO]   ℹ️ ClickFunnels: founder 采用官方页面确定性值: Russell Brunson
+2026-08-07 21:12:19 [INFO]   ✅ 已入库
+2026-08-07 21:12:19 [INFO] [8/32] Astalty ($60K/mo)
+2026-08-07 21:13:51 [INFO]   ℹ️ Astalty: founder 采用官方页面确定性值: James Mooring
+2026-08-07 21:13:51 [WARNING]   ⚠️ Astalty: 校验未通过: tagline 与官方页面不符
+2026-08-07 21:13:51 [INFO] [9/32] Supergrow ($19K/mo)
+2026-08-07 21:14:33 [INFO]   ℹ️ Supergrow: founder 采用官方页面确定性值: Deven Bhooshan
+2026-08-07 21:14:33 [INFO]   ✅ 已入库
+2026-08-07 21:14:33 [INFO] [10/32] Social Snowball ($415K/mo)
+2026-08-07 21:15:41 [INFO]   ℹ️ Social Snowball: founder 采用官方页面确定性值: Noah Tucker
+2026-08-07 21:15:41 [INFO]   ✅ 已入库
+2026-08-07 21:15:41 [INFO] [11/32] Crisp ($850K/mo)
+2026-08-07 21:17:42 [INFO]   ℹ️ Crisp: founder 采用官方页面确定性值: Baptiste Jamin
+2026-08-07 21:17:42 [WARNING]   ⚠️ Crisp: 校验未通过: tagline 与官方页面不符
+2026-08-07 21:17:42 [INFO] [12/32] Builder Prime ($85K/mo)
+2026-08-07 21:19:45 [INFO]   ℹ️ Builder Prime: founder 采用官方页面确定性值: Jonathan Weinberg
+2026-08-07 21:19:45 [WARNING]   ⚠️ Builder Prime: 校验未通过: tagline 与官方页面不符
+2026-08-07 21:19:45 [INFO] [13/32] Hubstaff ($1.9M/mo)
+2026-08-07 21:22:25 [INFO]   ℹ️ Hubstaff: founder 采用官方页面确定性值: Jared Brown
+2026-08-07 21:22:26 [INFO]   ✅ 已入库
+2026-08-07 21:22:26 [INFO] [14/32] Boot.dev ($900K/mo)
+2026-08-07 21:22:34 [WARNING]   ⚠️ Boot.dev: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-07 21:23:27 [INFO]   ✅ 已入库
+2026-08-07 21:23:27 [INFO] [15/32] Paperform ($125K/mo)
+2026-08-07 21:23:46 [WARNING]   ⚠️ Paperform: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-07 21:24:47 [INFO]   ✅ 已入库
+2026-08-07 21:24:47 [INFO] [16/32] Essential Studio Manager ($1.5K/mo)
+2026-08-07 21:26:57 [INFO]   ℹ️ Essential Studio Manager: founder 采用官方页面确定性值: Jonathon Ringeisen
+2026-08-07 21:26:57 [WARNING]   ⚠️ Essential Studio Manager: 校验未通过: tagline 与官方页面不符
+2026-08-07 21:26:57 [INFO] [17/32] Vacation Tracker ($165K/mo)
+2026-08-07 21:29:31 [INFO]   ℹ️ Vacation Tracker: founder 采用官方页面确定性值: Lav Crnobrnja
+2026-08-07 21:29:31 [WARNING]   ⚠️ Vacation Tracker: 校验未通过: tagline 与官方页面不符
+2026-08-07 21:29:31 [INFO] [18/32] Happierleads ($125K/mo)
+2026-08-07 21:29:49 [INFO]   ℹ️ Happierleads: founder 采用官方页面确定性值: George Georgiadis
+2026-08-07 21:29:50 [INFO]   ✅ 已入库
+2026-08-07 21:29:50 [INFO] [19/32] Keytomic ($2K/mo)
+2026-08-07 21:31:01 [INFO]   ℹ️ Keytomic: founder 采用官方页面确定性值: Hassan Azhar Khan
+2026-08-07 21:31:01 [INFO]   ✅ 已入库
+2026-08-07 21:31:01 [INFO] [20/32] Siege Media ($850K/mo)
+2026-08-07 21:31:59 [INFO]   ℹ️ Siege Media: founder 采用官方页面确定性值: Ross Hudgens
+2026-08-07 21:32:00 [INFO]   ✅ 已入库
+2026-08-07 21:32:00 [INFO] [21/32] U Never Sleep ($3K/mo)
+2026-08-07 21:34:07 [INFO]   ℹ️ U Never Sleep: founder 采用官方页面确定性值: Aleksandr Manohin
+2026-08-07 21:34:07 [INFO]   ✅ 已入库
+2026-08-07 21:34:07 [INFO] [22/32] SalesScreen ($900K/mo)
+2026-08-07 21:36:43 [INFO]   ℹ️ SalesScreen: founder 采用官方页面确定性值: Sindre Haaland
+2026-08-07 21:36:44 [INFO]   ✅ 已入库
+2026-08-07 21:36:44 [INFO] [23/32] ScaleTrade ($2K/mo)
+2026-08-07 21:39:37 [INFO]   ℹ️ ScaleTrade: founder 采用官方页面确定性值: Matthew Huo
+2026-08-07 21:39:37 [INFO]   ✅ 已入库
+2026-08-07 21:39:37 [INFO] [24/32] /meet for Slack ($2K/mo)
+2026-08-07 21:39:52 [INFO]   ⏭ /meet for Slack: LLM判定不符合条件
+2026-08-07 21:39:52 [INFO] [25/32] Newcomer ($135K/mo)
+2026-08-07 21:40:18 [WARNING]   ⚠️ Newcomer: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-07 21:41:37 [INFO]   ✅ 已入库
+2026-08-07 21:41:37 [INFO] [26/32] Not Boring ($250K/mo)
+2026-08-07 21:41:58 [WARNING]   ⚠️ Not Boring: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-07 21:43:20 [INFO]   ✅ 已入库
+2026-08-07 21:43:20 [INFO] [27/32] The Hustle ($1.3M/mo)
+2026-08-07 21:43:33 [WARNING]   ⚠️ The Hustle: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-07 21:44:51 [INFO]   ✅ 已入库
+2026-08-07 21:44:51 [INFO] [28/32] Elastic.io ($165K/mo)
+2026-08-07 21:45:00 [WARNING]   ⚠️ Elastic.io: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-07 21:46:22 [INFO]   ✅ 已入库
+2026-08-07 21:46:22 [INFO] [29/32] SignEasy ($600K/mo)
+2026-08-07 21:47:50 [INFO]   ℹ️ SignEasy: founder 采用官方页面确定性值: Sunil Patro
+2026-08-07 21:47:50 [INFO]   ✅ 已入库
+2026-08-07 21:47:50 [INFO] [30/32] ChartDetector ($55K/mo)
+2026-08-07 21:49:48 [INFO]   ℹ️ ChartDetector: founder 采用官方页面确定性值: Timo Köhler
+2026-08-07 21:49:48 [INFO]   ✅ 已入库
+2026-08-07 21:49:48 [INFO] [31/32] Rocapine ($500K/mo)
+2026-08-07 21:51:10 [INFO]   ℹ️ Rocapine: founder 采用官方页面确定性值: Stanislas Marchand
+2026-08-07 21:51:10 [INFO]   ✅ 已入库
+2026-08-07 21:51:10 [INFO] [32/32] CSS Scan ($4K/mo)
+2026-08-07 21:52:49 [INFO]   ℹ️ CSS Scan: founder 采用官方页面确定性值: Guilherme Rizzo
+2026-08-07 21:52:50 [INFO]   ✅ 已入库
+2026-08-07 21:52:50 [INFO] 重提知识库...
+2026-08-07 21:52:52 [INFO] 批量导入完成: 成功 25 | 跳过 1 | 失败 0 | 低质 6
+2026-08-07 22:31:29 [WARNING]   ⚠️ SecurityScorecard: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-08 09:01:18 [INFO] 批量导入: 61 个候选（已完成 407 个跳过）
+2026-08-08 09:01:18 [INFO] [1/61] RB2B ($60K/mo)
+2026-08-08 09:01:49 [INFO]   ℹ️ RB2B: founder 采用官方页面确定性值: Adam Robinson
+2026-08-08 09:03:35 [INFO]   ✅ RB2B: 增量 enrich 完成 fields=['description', 'founder.background', 'platform', 'url'] story=failed
+2026-08-08 09:03:35 [INFO]   ✅ 已入库
+2026-08-08 09:03:35 [INFO] [2/61] StandOut CV ($36K/mo)
+2026-08-08 09:04:07 [INFO]   ℹ️ StandOut CV: founder 采用官方页面确定性值: Andrew Fennell
+2026-08-08 09:04:19 [INFO]   ✅ StandOut CV: 增量 enrich 完成 fields=['build.tech_stack', 'description', 'founder.background', 'url'] story=skipped
+2026-08-08 09:04:19 [INFO]   ✅ 已入库
+2026-08-08 09:04:19 [INFO] [3/61] Lemlist ($4.4M/mo)
+2026-08-08 09:04:30 [WARNING]   ⚠️ Lemlist: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-08 09:07:07 [INFO]   ✅ Lemlist: 增量 enrich 完成 fields=['description', 'founder.background'] story=failed
+2026-08-08 09:07:07 [INFO]   ✅ 已入库
+2026-08-08 09:07:07 [INFO] [4/61] IdeaScale ($850K/mo)
+2026-08-08 09:08:00 [INFO]   ℹ️ IdeaScale: founder 采用官方页面确定性值: Rob Hoehn
+2026-08-08 09:09:37 [INFO]   ✅ IdeaScale: 增量 enrich 完成 fields=['description', 'founder.background', 'url'] story=failed
+2026-08-08 09:09:37 [INFO]   ✅ 已入库
+2026-08-08 09:09:37 [INFO] [5/61] Later ($415K/mo)
+2026-08-08 09:11:16 [INFO]   ℹ️ Later: founder 采用官方页面确定性值: Ian MacKinnon
+2026-08-08 09:11:16 [WARNING]   ⚠️ Later: 校验未通过: tagline 与官方页面不符
+2026-08-08 09:11:16 [INFO] [6/61] Accelevents ($850K/mo)
+2026-08-08 09:12:23 [INFO]   ℹ️ Accelevents: founder 采用官方页面确定性值: Jonathan Kazarian
+2026-08-08 09:12:23 [WARNING]   ⚠️ Accelevents: 校验未通过: tagline 与官方页面不符
+2026-08-08 09:12:23 [INFO] [7/61] Lempire ($2.5M/mo)
+2026-08-08 09:13:13 [INFO]   ℹ️ Lempire: founder 采用官方页面确定性值: Guillaume Moubeche
+2026-08-08 09:15:03 [INFO]   ✅ Lempire: 增量 enrich 完成 fields=[] story=failed
+2026-08-08 09:15:03 [INFO]   ✅ 已入库
+2026-08-08 09:15:03 [INFO] [8/61] Loop HQ ($1.5K/mo)
+2026-08-08 09:15:22 [INFO]   ℹ️ Loop HQ: founder 采用官方页面确定性值: Greg Fragin
+2026-08-08 09:15:39 [INFO]   ✅ Loop HQ: 增量 enrich 完成 fields=['business.paying_users'] story=skipped
+2026-08-08 09:15:39 [INFO]   ✅ 已入库
+2026-08-08 09:15:39 [INFO] [9/61] Postiz ($110K/mo)
+2026-08-08 09:15:59 [INFO]   ℹ️ Postiz: founder 采用官方页面确定性值: Nevo David
+2026-08-08 09:17:18 [INFO]   ✅ Postiz: 增量 enrich 完成 fields=['description', 'platform', 'url'] story=failed
+2026-08-08 09:17:18 [INFO]   ✅ 已入库
+2026-08-08 09:17:18 [INFO] [10/61] Typeshare ($34K/mo)
+2026-08-08 09:18:00 [INFO]   ℹ️ Typeshare: founder 采用官方页面确定性值: Sam Shore
+2026-08-08 09:18:00 [WARNING]   ⚠️ Typeshare: 校验未通过: tagline 与官方页面不符
+2026-08-08 09:18:00 [INFO] [11/61] Stacker ($850K/mo)
+2026-08-08 09:18:43 [INFO]   ℹ️ Stacker: founder 采用官方页面确定性值: Noah Greenberg
+2026-08-08 09:18:43 [WARNING]   ⚠️ Stacker: 校验未通过: tagline 与官方页面不符
+2026-08-08 09:18:43 [INFO] [12/61] Suger ($165K/mo)
+2026-08-08 09:19:53 [INFO]   ℹ️ Suger: founder 采用官方页面确定性值: Jon Yoo
+2026-08-08 09:21:32 [INFO]   ✅ Suger: 增量 enrich 完成 fields=[] story=failed
+2026-08-08 09:21:32 [INFO]   ✅ 已入库
+2026-08-08 09:21:32 [INFO] [13/61] Blockthrough ($10K/mo)
+2026-08-08 09:23:01 [INFO]   ℹ️ Blockthrough: founder 采用官方页面确定性值: Marty Krátký-Katz
+2026-08-08 09:23:01 [WARNING]   ⚠️ Blockthrough: 校验未通过: tagline 与官方页面不符
+2026-08-08 09:23:01 [INFO] [14/61] Castanet ($60K/mo)
+2026-08-08 09:24:50 [INFO]   ℹ️ Castanet: founder 采用官方页面确定性值: Mac Martine
+2026-08-08 09:26:22 [INFO]   ✅ Castanet: 增量 enrich 完成 fields=['description', 'founder.background', 'platform'] story=failed
+2026-08-08 09:26:22 [INFO]   ✅ 已入库
+2026-08-08 09:26:22 [INFO] [15/61] OddsJam ($2.2M/mo)
+2026-08-08 09:26:43 [INFO]   ℹ️ OddsJam: founder 采用官方页面确定性值: Alex Monahan
+2026-08-08 09:28:13 [INFO]   ✅ OddsJam: 增量 enrich 完成 fields=['description'] story=failed
+2026-08-08 09:28:13 [INFO]   ✅ 已入库
+2026-08-08 09:28:13 [INFO] [16/61] BoltAI ($30K/mo)
+2026-08-08 09:30:03 [INFO]   ℹ️ BoltAI: founder 采用官方页面确定性值: Daniel Nguyen
+2026-08-08 09:30:24 [INFO]   ✅ BoltAI: 增量 enrich 完成 fields=['build.tech_stack', 'business.paying_users', 'description', 'founder.background', 'platform', 'url'] story=skipped
+2026-08-08 09:30:24 [INFO]   ✅ 已入库
+2026-08-08 09:30:24 [INFO] [17/61] HelpSpot ($165K/mo)
+2026-08-08 09:32:15 [INFO]   ℹ️ HelpSpot: founder 采用官方页面确定性值: Ian Landsman
+2026-08-08 09:34:10 [INFO]   ✅ HelpSpot: 增量 enrich 完成 fields=['description', 'platform'] story=failed
+2026-08-08 09:34:10 [INFO]   ✅ 已入库
+2026-08-08 09:34:10 [INFO] [18/61] Tiiny.host ($2K/mo)
+2026-08-08 09:36:03 [INFO]   ℹ️ Tiiny.host: founder 采用官方页面确定性值: Elston Baretto
+2026-08-08 09:36:31 [INFO]   ✅ Tiiny.host: 增量 enrich 完成 fields=['build.tech_stack', 'business.paying_users', 'description', 'founder.background', 'platform', 'url'] story=skipped
+2026-08-08 09:36:31 [INFO]   ✅ 已入库
+2026-08-08 09:36:31 [INFO] [19/61] Pigment ($100K/mo)
+2026-08-08 09:38:00 [INFO]   ℹ️ Pigment: founder 采用官方页面确定性值: Eléonore Crespo
+2026-08-08 09:38:00 [WARNING]   ⚠️ Pigment: 校验未通过: tagline 与官方页面不符
+2026-08-08 09:38:00 [INFO] [20/61] Hiro ($95K/mo)
+2026-08-08 09:40:02 [INFO]   ℹ️ Hiro: founder 采用官方页面确定性值: Brendan Uyeshiro
+2026-08-08 09:40:58 [INFO]   ✅ Hiro: 增量 enrich 完成 fields=['build.tech_stack', 'description'] story=ok
+2026-08-08 09:40:58 [INFO]   ✅ 已入库
+2026-08-08 09:40:58 [INFO] [21/61] RecruitCRM.io ($850K/mo)
+2026-08-08 09:41:33 [INFO]   ℹ️ RecruitCRM.io: founder 采用官方页面确定性值: Shoanak (Sean) Mallapurkar
+2026-08-08 09:43:44 [INFO]   ✅ RecruitCRM.io: 增量 enrich 完成 fields=[] story=failed
+2026-08-08 09:43:44 [INFO]   ✅ 已入库
+2026-08-08 09:43:44 [INFO] [22/61] Crisp ($850K/mo)
+2026-08-08 09:45:06 [INFO]   ℹ️ Crisp: founder 采用官方页面确定性值: Baptiste Jamin
+2026-08-08 09:46:40 [INFO]   ✅ Crisp: 增量 enrich 完成 fields=['description'] story=ok
+2026-08-08 09:46:40 [INFO]   ✅ 已入库
+2026-08-08 09:46:40 [INFO] [23/61] Astalty ($60K/mo)
+2026-08-08 09:47:39 [INFO]   ℹ️ Astalty: founder 采用官方页面确定性值: James Mooring
+2026-08-08 09:48:59 [INFO]   ✅ Astalty: 增量 enrich 完成 fields=['description', 'platform'] story=ok
+2026-08-08 09:48:59 [INFO]   ✅ 已入库
+2026-08-08 09:48:59 [INFO] [24/61] Builder Prime ($85K/mo)
+2026-08-08 09:51:18 [INFO]   ℹ️ Builder Prime: founder 采用官方页面确定性值: Jonathan Weinberg
+2026-08-08 09:51:18 [WARNING]   ⚠️ Builder Prime: 校验未通过: tagline 与官方页面不符
+2026-08-08 09:51:18 [INFO] [25/61] Essential Studio Manager ($1.6K/mo)
+2026-08-08 09:52:31 [INFO]   ℹ️ Essential Studio Manager: founder 采用官方页面确定性值: Jonathon Ringeisen
+2026-08-08 09:52:50 [INFO]   ✅ Essential Studio Manager: 增量 enrich 完成 fields=[] story=skipped
+2026-08-08 09:52:50 [INFO]   ✅ 已入库
+2026-08-08 09:52:50 [INFO] [26/61] Vacation Tracker ($165K/mo)
+2026-08-08 09:54:04 [INFO]   ℹ️ Vacation Tracker: founder 采用官方页面确定性值: Lav Crnobrnja
+2026-08-08 09:56:17 [INFO]   ✅ Vacation Tracker: 增量 enrich 完成 fields=['build.tech_stack', 'description'] story=failed
+2026-08-08 09:56:17 [INFO]   ✅ 已入库
+2026-08-08 09:56:17 [INFO] [27/61] /meet for Slack ($2K/mo)
+2026-08-08 09:56:43 [INFO]   ℹ️ /meet for Slack: founder 采用官方页面确定性值: Adam Charvat
+2026-08-08 09:56:56 [INFO]   ✅ /meet for Slack: 增量 enrich 完成 fields=[] story=skipped
+2026-08-08 09:56:56 [INFO]   ✅ 已入库
+2026-08-08 09:56:56 [INFO] [28/61] 3AK Track & Field ($10K/mo)
+2026-08-08 09:57:28 [INFO]   ℹ️ 3AK Track & Field: founder 采用官方页面确定性值: Christian Rac
+2026-08-08 09:57:49 [INFO]   ✅ 3AK Track & Field: 增量 enrich 完成 fields=[] story=skipped
+2026-08-08 09:57:49 [INFO]   ✅ 已入库
+2026-08-08 09:57:49 [INFO] [29/61] Generalist World ($4K/mo)
+2026-08-08 10:00:05 [INFO]   ℹ️ Generalist World: founder 采用官方页面确定性值: Milly Tamati
+2026-08-08 10:00:05 [WARNING]   ⚠️ Generalist World: 校验未通过: tagline 与官方页面不符
+2026-08-08 10:00:05 [INFO] [30/61] Cat on Chair ($20K/mo)
+2026-08-08 10:01:03 [INFO]   ℹ️ Cat on Chair: founder 采用官方页面确定性值: Ryan Yao
+2026-08-08 10:01:31 [INFO]   ✅ Cat on Chair: 增量 enrich 完成 fields=['description', 'founder.background', 'url'] story=skipped
+2026-08-08 10:01:31 [INFO]   ✅ 已入库
+2026-08-08 10:01:31 [INFO] [31/61] Bugfender ($10K/mo)
+2026-08-08 10:03:16 [INFO]   ℹ️ Bugfender: founder 采用官方页面确定性值: Jordi Giménez
+2026-08-08 10:03:34 [INFO]   ✅ Bugfender: 增量 enrich 完成 fields=[] story=skipped
+2026-08-08 10:03:34 [INFO]   ✅ 已入库
+2026-08-08 10:03:34 [INFO] [32/61] GrowSurf ($25K/mo)
+2026-08-08 10:03:42 [WARNING]   ⚠️ GrowSurf: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-08 10:04:19 [INFO]   ✅ GrowSurf: 增量 enrich 完成 fields=['description', 'founder.background'] story=skipped
+2026-08-08 10:04:19 [INFO]   ✅ 已入库
+2026-08-08 10:04:19 [INFO] [33/61] Upvoty ($100K/mo)
+2026-08-08 10:05:54 [WARNING]   ⚠️ Upvoty: 收入与官方页面不一致 (列表 $100K/mo vs 页面 $500/mo)
+2026-08-08 10:05:54 [INFO]   ℹ️ Upvoty: founder 采用官方页面确定性值: Mike Slaats
+2026-08-08 10:08:11 [INFO]   ✅ Upvoty: 增量 enrich 完成 fields=['description'] story=failed
+2026-08-08 10:08:11 [INFO]   ✅ 已入库
+2026-08-08 10:08:11 [INFO] [34/61] Browserless ($335K/mo)
+2026-08-08 10:09:57 [INFO]   ℹ️ Browserless: founder 采用官方页面确定性值: Joel Griffith
+2026-08-08 10:11:57 [INFO]   ✅ Browserless: 增量 enrich 完成 fields=['description', 'founder.background', 'platform', 'url'] story=failed
+2026-08-08 10:11:57 [INFO]   ✅ 已入库
+2026-08-08 10:11:57 [INFO] [35/61] Software Ideas ($6K/mo)
+2026-08-08 10:12:37 [INFO]   ℹ️ Software Ideas: founder 采用官方页面确定性值: Kevin Conti
+2026-08-08 10:13:06 [INFO]   ✅ Software Ideas: 增量 enrich 完成 fields=[] story=skipped
+2026-08-08 10:13:06 [INFO]   ✅ 已入库
+2026-08-08 10:13:06 [INFO] [36/61] Frontend Mentor ($30K/mo)
+2026-08-08 10:14:44 [INFO]   ℹ️ Frontend Mentor: founder 采用官方页面确定性值: Matt Studdert
+2026-08-08 10:14:59 [INFO]   ✅ Frontend Mentor: 增量 enrich 完成 fields=['description', 'founder.background', 'platform'] story=skipped
+2026-08-08 10:14:59 [INFO]   ✅ 已入库
+2026-08-08 10:14:59 [INFO] [37/61] Notion Forms ($37K/mo)
+2026-08-08 10:15:37 [INFO]   ℹ️ Notion Forms: founder 采用官方页面确定性值: Julien Nahum
+2026-08-08 10:15:58 [INFO]   ✅ Notion Forms: 增量 enrich 完成 fields=['business.paying_users', 'description', 'founder.background'] story=skipped
+2026-08-08 10:15:58 [INFO]   ✅ 已入库
+2026-08-08 10:15:58 [INFO] [38/61] Photopea ($85K/mo)
+2026-08-08 10:16:40 [INFO]   ℹ️ Photopea: founder 采用官方页面确定性值: Ivan Kutskir
+2026-08-08 10:18:23 [INFO]   ✅ Photopea: 增量 enrich 完成 fields=['description', 'founder.background', 'url'] story=failed
+2026-08-08 10:18:23 [INFO]   ✅ 已入库
+2026-08-08 10:18:23 [INFO] [39/61] Blogging for Devs ($1.3K/mo)
+2026-08-08 10:18:50 [INFO]   ℹ️ Blogging for Devs: founder 采用官方页面确定性值: Monica Lent
+2026-08-08 10:19:00 [INFO]   ✅ Blogging for Devs: 增量 enrich 完成 fields=[] story=skipped
+2026-08-08 10:19:00 [INFO]   ✅ 已入库
+2026-08-08 10:19:00 [INFO] [40/61] EmailOctopus ($250K/mo)
+2026-08-08 10:19:51 [INFO]   ℹ️ EmailOctopus: founder 采用官方页面确定性值: Jonathan Bull
+2026-08-08 10:20:28 [INFO]   ✅ EmailOctopus: 增量 enrich 完成 fields=['description', 'platform'] story=ok
+2026-08-08 10:20:28 [INFO]   ✅ 已入库
+2026-08-08 10:20:28 [INFO] [41/61] AppSumo ($6.7M/mo)
+2026-08-08 10:21:40 [INFO]   ℹ️ AppSumo: founder 采用官方页面确定性值: Noah Kagan
+2026-08-08 10:23:11 [INFO]   ✅ AppSumo: 增量 enrich 完成 fields=['build.tech_stack', 'description', 'founder.background', 'platform'] story=failed
+2026-08-08 10:23:11 [INFO]   ✅ 已入库
+2026-08-08 10:23:11 [INFO] [42/61] T.LY ($4.5K/mo)
+2026-08-08 10:25:07 [INFO]   ℹ️ T.LY: founder 采用官方页面确定性值: Tim Leland
+2026-08-08 10:25:07 [WARNING]   ⚠️ T.LY: 校验未通过: tagline 与官方页面不符
+2026-08-08 10:25:07 [INFO] [43/61] Magic Sales Bot ($1K/mo)
+2026-08-08 10:26:38 [INFO]   ✅ Magic Sales Bot: 增量 enrich 完成 fields=['build.tech_stack', 'description', 'founder.background'] story=skipped
+2026-08-08 10:26:38 [INFO]   ✅ 已入库
+2026-08-08 10:26:38 [INFO] [44/61] Blackthorn io ($1.4M/mo)
+2026-08-08 10:28:21 [INFO]   ℹ️ Blackthorn io: founder 采用官方页面确定性值: Chris Federspiel
+2026-08-08 10:30:11 [INFO]   ✅ Blackthorn io: 增量 enrich 完成 fields=['description'] story=failed
+2026-08-08 10:30:11 [INFO]   ✅ 已入库
+2026-08-08 10:30:11 [INFO] [45/61] Park.io ($125K/mo)
+2026-08-08 10:31:38 [INFO]   ℹ️ Park.io: founder 采用官方页面确定性值: Mike Carson
+2026-08-08 10:31:38 [WARNING]   ⚠️ Park.io: 校验未通过: tagline 与官方页面不符
+2026-08-08 10:31:38 [INFO] [46/61] Rybbit ($100K/mo)
+2026-08-08 10:33:03 [WARNING]   ⚠️ Rybbit: 收入与官方页面不一致 (列表 $100K/mo vs 页面 $500/mo)
+2026-08-08 10:33:03 [INFO]   ℹ️ Rybbit: founder 采用官方页面确定性值: Bill Yang
+2026-08-08 10:35:33 [INFO]   ✅ Rybbit: 增量 enrich 完成 fields=['build.tech_stack', 'description', 'platform'] story=failed
+2026-08-08 10:35:33 [INFO]   ✅ 已入库
+2026-08-08 10:35:33 [INFO] [47/61] Hypertxt ($2K/mo)
+2026-08-08 10:36:09 [INFO]   ℹ️ Hypertxt: founder 采用官方页面确定性值: Jerad Maplethorpe
+2026-08-08 10:36:23 [INFO]   ✅ Hypertxt: 增量 enrich 完成 fields=['description'] story=skipped
+2026-08-08 10:36:23 [INFO]   ✅ 已入库
+2026-08-08 10:36:23 [INFO] [48/61] AnyTracker ($100K/mo)
+2026-08-08 10:37:57 [WARNING]   ⚠️ AnyTracker: 收入与官方页面不一致 (列表 $100K/mo vs 页面 $800/mo)
+2026-08-08 10:37:57 [INFO]   ℹ️ AnyTracker: founder 采用官方页面确定性值: Shervin Koushan
+2026-08-08 10:40:05 [INFO]   ✅ AnyTracker: 增量 enrich 完成 fields=['description'] story=failed
+2026-08-08 10:40:05 [INFO]   ✅ 已入库
+2026-08-08 10:40:05 [INFO] [49/61] FeedHive ($17K/mo)
+2026-08-08 10:41:43 [INFO]   ℹ️ FeedHive: founder 采用官方页面确定性值: Simon Høiberg
+2026-08-08 10:41:58 [INFO]   ✅ FeedHive: 增量 enrich 完成 fields=['build.tech_stack', 'description', 'platform'] story=skipped
+2026-08-08 10:41:58 [INFO]   ✅ 已入库
+2026-08-08 10:41:58 [INFO] [50/61] Plausible Analytics ($70K/mo)
+2026-08-08 10:42:48 [INFO]   ℹ️ Plausible Analytics: founder 采用官方页面确定性值: Uku Taht
+2026-08-08 10:44:31 [INFO]   ✅ Plausible Analytics: 增量 enrich 完成 fields=['business.paying_users', 'description', 'platform'] story=failed
+2026-08-08 10:44:31 [INFO]   ✅ 已入库
+2026-08-08 10:44:31 [INFO] [51/61] My AskAI ($25K/mo)
+2026-08-08 10:44:45 [WARNING]   ⚠️ My AskAI: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-08 10:45:57 [INFO]   ✅ My AskAI: 增量 enrich 完成 fields=['build.tech_stack', 'description', 'founder.background', 'platform'] story=skipped
+2026-08-08 10:45:57 [INFO]   ✅ 已入库
+2026-08-08 10:45:57 [INFO] [52/61] Wavve ($85K/mo)
+2026-08-08 10:47:07 [INFO]   ℹ️ Wavve: founder 采用官方页面确定性值: Baird Hall
+2026-08-08 10:49:23 [INFO]   ✅ Wavve: 增量 enrich 完成 fields=['description', 'founder.background', 'url'] story=failed
+2026-08-08 10:49:23 [INFO]   ✅ 已入库
+2026-08-08 10:49:23 [INFO] [53/61] Formula Bot ($220K/mo)
+2026-08-08 10:51:17 [INFO]   ℹ️ Formula Bot: founder 采用官方页面确定性值: David Bressler
+2026-08-08 10:53:08 [INFO]   ✅ Formula Bot: 增量 enrich 完成 fields=['build.tech_stack', 'description', 'platform'] story=failed
+2026-08-08 10:53:08 [INFO]   ✅ 已入库
+2026-08-08 10:53:08 [INFO] [54/61] Data Fetcher ($23K/mo)
+2026-08-08 10:54:36 [INFO]   ℹ️ Data Fetcher: founder 采用官方页面确定性值: Andy Cloak
+2026-08-08 10:55:02 [INFO]   ✅ Data Fetcher: 增量 enrich 完成 fields=['business.paying_users', 'description', 'platform'] story=skipped
+2026-08-08 10:55:02 [INFO]   ✅ 已入库
+2026-08-08 10:55:02 [INFO] [55/61] Viddyoze ($415K/mo)
+2026-08-08 10:56:39 [INFO]   ℹ️ Viddyoze: founder 采用官方页面确定性值: Joey Xoto
+2026-08-08 10:56:39 [WARNING]   ⚠️ Viddyoze: 校验未通过: tagline 与官方页面不符
+2026-08-08 10:56:39 [INFO] [56/61] Scribly.io ($18K/mo)
+2026-08-08 10:57:49 [INFO]   ℹ️ Scribly.io: founder 采用官方页面确定性值: Dani Mancini
+2026-08-08 10:58:14 [INFO]   ✅ Scribly.io: 增量 enrich 完成 fields=['description', 'founder.background', 'url'] story=skipped
+2026-08-08 10:58:14 [INFO]   ✅ 已入库
+2026-08-08 10:58:14 [INFO] [57/61] MarsX ($125K/mo)
+2026-08-08 11:00:00 [INFO]   ℹ️ MarsX: founder 采用官方页面确定性值: John Rush
+2026-08-08 11:00:00 [WARNING]   ⚠️ MarsX: 校验未通过: tagline 与官方页面不符
+2026-08-08 11:00:00 [INFO] [58/61] Unicorn Platform ($16K/mo)
+2026-08-08 11:01:54 [INFO]   ℹ️ Unicorn Platform: founder 采用官方页面确定性值: Alexander Isora
+2026-08-08 11:02:18 [INFO]   ✅ Unicorn Platform: 增量 enrich 完成 fields=['description', 'founder.background', 'platform'] story=skipped
+2026-08-08 11:02:18 [INFO]   ✅ 已入库
+2026-08-08 11:02:18 [INFO] [59/61] Flexiple ($250K/mo)
+2026-08-08 11:02:59 [INFO]   ℹ️ Flexiple: founder 采用官方页面确定性值: Karthik Sridharan
+2026-08-08 11:05:13 [INFO]   ✅ Flexiple: 增量 enrich 完成 fields=['description', 'founder.background'] story=failed
+2026-08-08 11:05:13 [INFO]   ✅ 已入库
+2026-08-08 11:05:13 [INFO] [60/61] Yep.so ($100K/mo)
+2026-08-08 11:07:33 [WARNING]   ⚠️ Yep.so: 收入与官方页面不一致 (列表 $100K/mo vs 页面 $700/mo)
+2026-08-08 11:07:33 [INFO]   ℹ️ Yep.so: founder 采用官方页面确定性值: Kieran
+2026-08-08 11:09:16 [INFO]   ✅ Yep.so: 增量 enrich 完成 fields=[] story=ok
+2026-08-08 11:09:16 [INFO]   ✅ 已入库
+2026-08-08 11:09:16 [INFO] [61/61] Creme Digital ($100K/mo)
+2026-08-08 11:10:47 [INFO]   ℹ️ Creme Digital: founder 采用官方页面确定性值: Jacob Klug
+2026-08-08 11:11:35 [INFO]   ✅ Creme Digital: 增量 enrich 完成 fields=['build.tech_stack', 'description', 'founder.background', 'platform'] story=ok
+2026-08-08 11:11:35 [INFO]   ✅ 已入库
+2026-08-08 11:11:35 [INFO] 重提知识库...
+2026-08-08 11:11:51 [INFO] 批量导入完成: 成功 49 | 跳过 0 | 失败 0 | 低质 12
+2026-08-09 09:00:11 [INFO] 批量导入: 14 个候选（已完成 453 个跳过）
+2026-08-09 09:00:11 [INFO] [1/14] Later ($415K/mo)
+2026-08-09 09:01:19 [INFO]   ℹ️ Later: founder 采用官方页面确定性值: Ian MacKinnon
+2026-08-09 09:01:19 [WARNING]   ⚠️ Later: 校验未通过: tagline 与官方页面不符
+2026-08-09 09:01:19 [INFO] [2/14] Accelevents ($850K/mo)
+2026-08-09 09:03:27 [INFO]   ℹ️ Accelevents: founder 采用官方页面确定性值: Jonathan Kazarian
+2026-08-09 09:03:27 [WARNING]   ⚠️ Accelevents: 校验未通过: tagline 与官方页面不符
+2026-08-09 09:03:27 [INFO] [3/14] Typeshare ($34K/mo)
+2026-08-09 09:05:04 [INFO]   ℹ️ Typeshare: founder 采用官方页面确定性值: Sam Shore
+2026-08-09 09:05:22 [INFO]   ✅ Typeshare: 增量 enrich 完成 fields=['build.tech_stack', 'description'] story=skipped
+2026-08-09 09:05:22 [INFO]   ✅ 已入库
+2026-08-09 09:05:22 [INFO] [4/14] Stacker ($850K/mo)
+2026-08-09 09:08:01 [INFO]   ℹ️ Stacker: founder 采用官方页面确定性值: Noah Greenberg
+2026-08-09 09:08:43 [INFO]   ✅ Stacker: 增量 enrich 完成 fields=[] story=ok
+2026-08-09 09:08:43 [INFO]   ✅ 已入库
+2026-08-09 09:08:43 [INFO] [5/14] Blockthrough ($10K/mo)
+2026-08-09 09:08:55 [WARNING]   ⚠️ Blockthrough: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-09 09:10:27 [INFO]   ✅ Blockthrough: 增量 enrich 完成 fields=[] story=skipped
+2026-08-09 09:10:27 [INFO]   ✅ 已入库
+2026-08-09 09:10:27 [INFO] [6/14] LUMIQ ($42K/mo)
+2026-08-09 09:10:36 [WARNING]   ⚠️ LUMIQ: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-09 09:12:21 [INFO]   ✅ LUMIQ: 增量 enrich 完成 fields=['build.tech_stack', 'description'] story=skipped
+2026-08-09 09:12:21 [INFO]   ✅ 已入库
+2026-08-09 09:12:21 [INFO] [7/14] Pigment ($100K/mo)
+2026-08-09 09:14:23 [INFO]   ℹ️ Pigment: founder 采用官方页面确定性值: Eléonore Crespo
+2026-08-09 09:14:51 [INFO]   ✅ Pigment: 增量 enrich 完成 fields=[] story=ok
+2026-08-09 09:14:51 [INFO]   ✅ 已入库
+2026-08-09 09:14:51 [INFO] [8/14] Builder Prime ($85K/mo)
+2026-08-09 09:17:11 [INFO]   ℹ️ Builder Prime: founder 采用官方页面确定性值: Jonathan Weinberg
+2026-08-09 09:17:11 [WARNING]   ⚠️ Builder Prime: 校验未通过: tagline 与官方页面不符
+2026-08-09 09:17:11 [INFO] [9/14] The Hustle ($1.3M/mo)
+2026-08-09 09:18:46 [INFO]   ℹ️ The Hustle: founder 采用官方页面确定性值: Sam Parr
+2026-08-09 09:18:47 [INFO]   ℹ️ The Hustle: 增量 enrich skipped: checkpoint done (fields/story)
+2026-08-09 09:18:47 [INFO]   ✅ 已入库
+2026-08-09 09:18:47 [INFO] [10/14] Generalist World ($4K/mo)
+2026-08-09 09:20:38 [INFO]   ℹ️ Generalist World: founder 采用官方页面确定性值: Milly Tamati
+2026-08-09 09:20:38 [WARNING]   ⚠️ Generalist World: 校验未通过: tagline 与官方页面不符
+2026-08-09 09:20:38 [INFO] [11/14] Park.io ($125K/mo)
+2026-08-09 09:21:54 [INFO]   ℹ️ Park.io: founder 采用官方页面确定性值: Mike Carson
+2026-08-09 09:22:53 [INFO]   ✅ Park.io: 增量 enrich 完成 fields=[] story=ok
+2026-08-09 09:22:53 [INFO]   ✅ 已入库
+2026-08-09 09:22:53 [INFO] [12/14] T.LY ($4.5K/mo)
+2026-08-09 09:25:14 [INFO]   ℹ️ T.LY: founder 采用官方页面确定性值: Tim Leland
+2026-08-09 09:25:14 [WARNING]   ⚠️ T.LY: 校验未通过: tagline 与官方页面不符
+2026-08-09 09:25:14 [INFO] [13/14] Viddyoze ($415K/mo)
+2026-08-09 09:26:45 [INFO]   ℹ️ Viddyoze: founder 采用官方页面确定性值: Joey Xoto
+2026-08-09 09:26:45 [WARNING]   ⚠️ Viddyoze: 校验未通过: tagline 与官方页面不符
+2026-08-09 09:26:45 [INFO] [14/14] MarsX ($125K/mo)
+2026-08-09 09:28:01 [INFO]   ℹ️ MarsX: founder 采用官方页面确定性值: John Rush
+2026-08-09 09:29:39 [INFO]   ✅ MarsX: 增量 enrich 完成 fields=['description', 'founder.background', 'platform'] story=ok
+2026-08-09 09:29:39 [INFO]   ✅ 已入库
+2026-08-09 09:29:39 [INFO] 重提知识库...
+2026-08-09 09:29:44 [INFO] 批量导入完成: 成功 8 | 跳过 0 | 失败 0 | 低质 6
+2026-08-10 10:00:12 [INFO] 批量导入: 11 个候选（已完成 461 个跳过）
+2026-08-10 10:00:12 [INFO] [1/11] Later ($415K/mo)
+2026-08-10 10:01:59 [INFO]   ℹ️ Later: founder 采用官方页面确定性值: Ian MacKinnon
+2026-08-10 10:01:59 [WARNING]   ⚠️ Later: 校验未通过: tagline 与官方页面不符
+2026-08-10 10:01:59 [INFO] [2/11] Accelevents ($850K/mo)
+2026-08-10 10:03:06 [INFO]   ℹ️ Accelevents: founder 采用官方页面确定性值: Jonathan Kazarian
+2026-08-10 10:03:59 [INFO]   ✅ Accelevents: 增量 enrich 完成 fields=['build.tech_stack', 'description', 'platform'] story=ok
+2026-08-10 10:03:59 [INFO]   ✅ 已入库
+2026-08-10 10:03:59 [INFO] [3/11] Cal.AI ($2.5M/mo)
+2026-08-10 10:05:09 [INFO]   ℹ️ Cal.AI: founder 采用官方页面确定性值: Zach Yadegari
+2026-08-10 10:08:33 [INFO]   ✅ Cal.AI: 增量 enrich 完成 fields=['build.tech_stack', 'description', 'founder.background', 'platform'] story=failed
+2026-08-10 10:08:33 [INFO]   ✅ 已入库
+2026-08-10 10:08:33 [INFO] [4/11] Builder Prime ($85K/mo)
+2026-08-10 10:08:42 [INFO]   ⏭ Builder Prime: LLM判定不符合条件
+2026-08-10 10:08:42 [INFO] [5/11] Generalist World ($4K/mo)
+2026-08-10 10:10:52 [INFO]   ℹ️ Generalist World: founder 采用官方页面确定性值: Milly Tamati
+2026-08-10 10:11:10 [INFO]   ✅ Generalist World: 增量 enrich 完成 fields=[] story=skipped
+2026-08-10 10:11:10 [INFO]   ✅ 已入库
+2026-08-10 10:11:10 [INFO] [6/11] T.LY ($4.5K/mo)
+2026-08-10 10:11:20 [INFO]   ⏭ T.LY: LLM判定不符合条件
+2026-08-10 10:11:20 [INFO] [7/11] High Signal ($5K/mo)
+2026-08-10 10:12:54 [INFO]   ℹ️ High Signal: founder 采用官方页面确定性值: Pete Codes
+2026-08-10 10:13:16 [INFO]   ✅ High Signal: 增量 enrich 完成 fields=['description', 'platform', 'url'] story=skipped
+2026-08-10 10:13:16 [INFO]   ✅ 已入库
+2026-08-10 10:13:16 [INFO] [8/11] Viddyoze ($415K/mo)
+2026-08-10 10:14:01 [INFO]   ℹ️ Viddyoze: founder 采用官方页面确定性值: Joey Xoto
+2026-08-10 10:14:32 [INFO]   ✅ Viddyoze: 增量 enrich 完成 fields=['build.tech_stack', 'description'] story=ok
+2026-08-10 10:14:32 [INFO]   ✅ 已入库
+2026-08-10 10:14:32 [INFO] [9/11] pgMustard ($2.5K/mo)
+2026-08-10 10:14:59 [INFO]   ℹ️ pgMustard: founder 采用官方页面确定性值: Michael Christofides
+2026-08-10 10:15:17 [INFO]   ✅ pgMustard: 增量 enrich 完成 fields=['description', 'platform'] story=skipped
+2026-08-10 10:15:17 [INFO]   ✅ 已入库
+2026-08-10 10:15:17 [INFO] [10/11] Blogmaker ($1K/mo)
+2026-08-10 10:17:05 [INFO]   ℹ️ Blogmaker: founder 采用官方页面确定性值: Val Sopi
+2026-08-10 10:17:16 [INFO]   ✅ Blogmaker: 增量 enrich 完成 fields=[] story=skipped
+2026-08-10 10:17:16 [INFO]   ✅ 已入库
+2026-08-10 10:17:16 [INFO] [11/11] Sober Tracker ($1K/mo)
+2026-08-10 10:17:41 [INFO]   ℹ️ Sober Tracker: founder 采用官方页面确定性值: Ivan Terekhin
+2026-08-10 10:17:56 [INFO]   ✅ Sober Tracker: 增量 enrich 完成 fields=[] story=skipped
+2026-08-10 10:17:56 [INFO]   ✅ 已入库
+2026-08-10 10:17:56 [INFO] 重提知识库...
+2026-08-10 10:18:09 [INFO] 批量导入完成: 成功 8 | 跳过 2 | 失败 0 | 低质 1
+2026-08-11 09:03:46 [INFO] 批量导入: 3 个候选（已完成 469 个跳过）
+2026-08-11 09:03:46 [INFO] [1/3] Later ($415K/mo)
+2026-08-11 09:05:13 [INFO]   ℹ️ Later: founder 采用官方页面确定性值: Ian MacKinnon
+2026-08-11 09:05:13 [WARNING]   ⚠️ Later: 校验未通过: tagline 与官方页面不符
+2026-08-11 09:05:13 [INFO] [2/3] Builder Prime ($85K/mo)
+2026-08-11 09:06:00 [INFO]   ℹ️ Builder Prime: founder 采用官方页面确定性值: Jonathan Weinberg
+2026-08-11 09:06:29 [INFO]   ✅ Builder Prime: 增量 enrich 完成 fields=[] story=ok
+2026-08-11 09:06:29 [INFO]   ✅ 已入库
+2026-08-11 09:06:29 [INFO] [3/3] T.LY ($4.5K/mo)
+2026-08-11 09:08:01 [INFO]   ℹ️ T.LY: founder 采用官方页面确定性值: Tim Leland
+2026-08-11 09:08:42 [INFO]   ✅ T.LY: 增量 enrich 完成 fields=['description', 'founder.background', 'url'] story=skipped
+2026-08-11 09:08:42 [INFO]   ✅ 已入库
+2026-08-11 09:08:42 [INFO] 重提知识库...
+2026-08-11 09:08:50 [INFO] 批量导入完成: 成功 2 | 跳过 0 | 失败 0 | 低质 1
+2026-08-12 09:54:12 [INFO] 批量导入: 11 个候选（已完成 471 个跳过）
+2026-08-12 09:54:12 [INFO] [1/11] Later ($415K/mo)
+2026-08-12 09:54:21 [WARNING]   ⚠️ Later: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-12 09:57:06 [INFO]   ✅ Later: 增量 enrich 完成 fields=[] story=ok
+2026-08-12 09:57:06 [INFO]   ✅ 已入库
+2026-08-12 09:57:06 [INFO] [2/11] DropInBlog ($85K/mo)
+2026-08-12 09:58:20 [INFO]   ℹ️ DropInBlog: founder 采用官方页面确定性值: Jesse Schoberg
+2026-08-12 09:59:43 [INFO]   ✅ DropInBlog: 增量 enrich 完成 fields=['build.tech_stack', 'description', 'platform'] story=ok
+2026-08-12 09:59:43 [INFO]   ✅ 已入库
+2026-08-12 09:59:43 [INFO] [3/11] SuperX.so ($14K/mo)
+2026-08-12 10:01:34 [INFO]   ℹ️ SuperX.so: founder 采用官方页面确定性值: Rob Hallam
+2026-08-12 10:01:59 [INFO]   ✅ SuperX.so: 增量 enrich 完成 fields=['description', 'founder.background', 'platform', 'url'] story=skipped
+2026-08-12 10:01:59 [INFO]   ✅ 已入库
+2026-08-12 10:01:59 [INFO] [4/11] VoiceDrop AI ($140K/mo)
+2026-08-12 10:02:11 [WARNING]   ⚠️ VoiceDrop AI: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-12 10:04:26 [INFO]   ✅ VoiceDrop AI: 增量 enrich 完成 fields=[] story=ok
+2026-08-12 10:04:26 [INFO]   ✅ 已入库
+2026-08-12 10:04:26 [INFO] [5/11] Headlime ($20K/mo)
+2026-08-12 10:06:39 [INFO]   ℹ️ Headlime: LLM 提示已在知识库，但本地 index 未收录，继续处理
+2026-08-12 10:06:39 [INFO]   ℹ️ Headlime: founder 采用官方页面确定性值: Danny Postma
+2026-08-12 10:06:59 [INFO]   ✅ Headlime: 增量 enrich 完成 fields=['description', 'founder.background', 'platform'] story=skipped
+2026-08-12 10:06:59 [INFO]   ✅ 已入库
+2026-08-12 10:06:59 [INFO] [6/11] Dropmagic ($85K/mo)
+2026-08-12 10:07:55 [INFO]   ℹ️ Dropmagic: founder 采用官方页面确定性值: Loic Berthelot
+2026-08-12 10:08:50 [INFO]   ✅ Dropmagic: 增量 enrich 完成 fields=['description', 'platform'] story=ok
+2026-08-12 10:08:50 [INFO]   ✅ 已入库
+2026-08-12 10:08:50 [INFO] [7/11] Uneed ($8K/mo)
+2026-08-12 10:09:41 [INFO]   ℹ️ Uneed: founder 采用官方页面确定性值: Thomas Sanlis
+2026-08-12 10:09:56 [INFO]   ✅ Uneed: 增量 enrich 完成 fields=['build.tech_stack', 'description', 'founder.background', 'platform'] story=skipped
+2026-08-12 10:09:56 [INFO]   ✅ 已入库
+2026-08-12 10:09:56 [INFO] [8/11] IACrea ($10K/mo)
+2026-08-12 10:10:58 [INFO]   ℹ️ IACrea: founder 采用官方页面确定性值: Pauline Clavelloux
+2026-08-12 10:11:21 [INFO]   ✅ IACrea: 增量 enrich 完成 fields=['description', 'founder.background', 'url'] story=skipped
+2026-08-12 10:11:21 [INFO]   ✅ 已入库
+2026-08-12 10:11:21 [INFO] [9/11] MissionControlHQ ($10K/mo)
+2026-08-12 10:12:36 [INFO]   ℹ️ MissionControlHQ: founder 采用官方页面确定性值: Bhanu Teja Pachipulusu
+2026-08-12 10:12:51 [INFO]   ✅ MissionControlHQ: 增量 enrich 完成 fields=[] story=skipped
+2026-08-12 10:12:51 [INFO]   ✅ 已入库
+2026-08-12 10:12:51 [INFO] [10/11] ScreenshotOne ($25K/mo)
+2026-08-12 10:14:19 [INFO]   ℹ️ ScreenshotOne: founder 采用官方页面确定性值: Dmytro Krasun
+2026-08-12 10:14:36 [INFO]   ✅ ScreenshotOne: 增量 enrich 完成 fields=['description', 'platform'] story=skipped
+2026-08-12 10:14:36 [INFO]   ✅ 已入库
+2026-08-12 10:14:36 [INFO] [11/11] Zigpoll ($70K/mo)
+2026-08-12 10:14:50 [WARNING]   ⚠️ Zigpoll: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-12 10:16:36 [INFO]   ℹ️ Zigpoll: LLM 提示已在知识库，但本地 index 未收录，继续处理
+2026-08-12 10:17:34 [INFO]   ✅ Zigpoll: 增量 enrich 完成 fields=['build.tech_stack', 'description'] story=ok
+2026-08-12 10:17:34 [INFO]   ✅ 已入库
+2026-08-12 10:17:34 [INFO] 重提知识库...
+2026-08-12 10:17:41 [INFO] 批量导入完成: 成功 11 | 跳过 0 | 失败 0 | 低质 0
+2026-08-13 10:39:48 [INFO] 批量导入: 1 个候选（已完成 482 个跳过）
+2026-08-13 10:39:48 [INFO] [1/1] Papermark ($60K/mo)
+2026-08-13 10:40:09 [INFO]   ℹ️ Papermark: founder 采用官方页面确定性值: Marc Seitz
+2026-08-13 10:40:49 [INFO]   ✅ Papermark: 增量 enrich 完成 fields=['build.tech_stack', 'description', 'founder.background', 'url'] story=ok
+2026-08-13 10:40:49 [INFO]   ✅ 已入库
+2026-08-13 10:40:49 [INFO] 重提知识库...
+2026-08-13 10:40:57 [INFO] 批量导入完成: 成功 1 | 跳过 0 | 失败 0 | 低质 0
+2026-08-14 08:51:33 [INFO] 批量导入: 0 个候选（已完成 483 个跳过）
+2026-08-14 08:51:33 [INFO] 重提知识库...
+2026-08-14 08:51:39 [INFO] 批量导入完成: 成功 0 | 跳过 0 | 失败 0 | 低质 0
+2026-08-15 09:53:36 [INFO] 批量导入: 2 个候选（已完成 483 个跳过）
+2026-08-15 09:53:36 [INFO] [1/2] Glowly AI ($10K/mo)
+2026-08-15 09:59:13 [ERROR] LLM 返回错误 Glowly AI: Expecting value: line 1 column 1 (char 0)
+2026-08-15 09:59:13 [ERROR]   ❌ Glowly AI: call_llm 返回错误: Expecting value: line 1 column 1 (char 0)
+2026-08-15 09:59:13 [INFO] [2/2] MentorCruise ($25K/mo)
+2026-08-15 09:59:34 [ERROR] LLM 返回错误 MentorCruise: Expecting value: line 1 column 1 (char 0)
+2026-08-15 09:59:34 [ERROR]   ❌ MentorCruise: call_llm 返回错误: Expecting value: line 1 column 1 (char 0)
+2026-08-15 09:59:34 [INFO] 重提知识库...
+2026-08-15 09:59:42 [INFO] 批量导入完成: 成功 0 | 跳过 0 | 失败 2 | 低质 0
+2026-08-16 10:09:51 [INFO] 批量导入: 8 个候选（已完成 483 个跳过）
+2026-08-16 10:09:51 [INFO] [1/8] The Ringer ($1.3M/mo)
+2026-08-16 10:10:10 [ERROR] LLM 返回错误 The Ringer: Expecting value: line 1 column 1 (char 0)
+2026-08-16 10:10:10 [ERROR]   ❌ The Ringer: call_llm 返回错误: Expecting value: line 1 column 1 (char 0)
+2026-08-16 10:10:10 [INFO] [2/8] Aisle Planner ($250K/mo)
+2026-08-16 10:10:30 [ERROR] LLM 返回错误 Aisle Planner: Expecting value: line 1 column 1 (char 0)
+2026-08-16 10:10:30 [ERROR]   ❌ Aisle Planner: call_llm 返回错误: Expecting value: line 1 column 1 (char 0)
+2026-08-16 10:10:30 [INFO] [3/8] Glowly AI ($10K/mo)
+2026-08-16 10:11:11 [ERROR] LLM 返回错误 Glowly AI: Expecting value: line 1 column 1 (char 0)
+2026-08-16 10:11:11 [ERROR]   ❌ Glowly AI: call_llm 返回错误: Expecting value: line 1 column 1 (char 0)
+2026-08-16 10:11:11 [INFO] [4/8] MentorCruise ($25K/mo)
+2026-08-16 10:12:04 [ERROR] LLM 返回错误 MentorCruise: Expecting value: line 1 column 1 (char 0)
+2026-08-16 10:12:04 [ERROR]   ❌ MentorCruise: call_llm 返回错误: Expecting value: line 1 column 1 (char 0)
+2026-08-16 10:12:04 [INFO] [5/8] Sync2Sheets ($9K/mo)
+2026-08-16 10:12:22 [ERROR] LLM 返回错误 Sync2Sheets: Expecting value: line 1 column 1 (char 0)
+2026-08-16 10:12:22 [ERROR]   ❌ Sync2Sheets: call_llm 返回错误: Expecting value: line 1 column 1 (char 0)
+2026-08-16 10:12:22 [INFO] [6/8] Instatus ($30K/mo)
+2026-08-16 10:17:41 [ERROR] LLM 返回错误 Instatus: HTTPSConnectionPool(host='api.deepseek.com', port=443): Read timed out. (read timeout=300)
+2026-08-16 10:17:41 [ERROR]   ❌ Instatus: call_llm 返回错误: HTTPSConnectionPool(host='api.deepseek.com', port=443): Read timed out. (read timeout=300)
+2026-08-16 10:17:41 [INFO] [7/8] Supastarter ($8K/mo)
+2026-08-16 10:17:52 [WARNING]   ⚠️ Supastarter: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-16 10:18:04 [ERROR] LLM 返回错误 Supastarter: Expecting value: line 1 column 1 (char 0)
+2026-08-16 10:18:04 [ERROR]   ❌ Supastarter: call_llm 返回错误: Expecting value: line 1 column 1 (char 0)
+2026-08-16 10:18:04 [INFO] [8/8] Speedy Squirrel ($12K/mo)
+2026-08-16 10:23:39 [ERROR] LLM 返回错误 Speedy Squirrel: HTTPSConnectionPool(host='api.deepseek.com', port=443): Read timed out. (read timeout=300)
+2026-08-16 10:23:39 [ERROR]   ❌ Speedy Squirrel: call_llm 返回错误: HTTPSConnectionPool(host='api.deepseek.com', port=443): Read timed out. (read timeout=300)
+2026-08-16 10:23:39 [INFO] 重提知识库...
+2026-08-16 10:23:46 [INFO] 批量导入完成: 成功 0 | 跳过 0 | 失败 8 | 低质 0
+2026-08-17 09:35:07 [INFO] 批量导入: 13 个候选（已完成 483 个跳过）
+2026-08-17 09:35:07 [INFO] [1/13] The Ringer ($100K/mo)
+2026-08-17 09:35:23 [ERROR] LLM 返回错误 The Ringer: Expecting value: line 1 column 1 (char 0)
+2026-08-17 09:35:23 [ERROR]   ❌ The Ringer: call_llm 返回错误: Expecting value: line 1 column 1 (char 0)
+2026-08-17 09:35:23 [INFO] [2/13] Glowly AI ($10K/mo)
+2026-08-17 09:35:43 [ERROR] LLM 返回错误 Glowly AI: Expecting value: line 1 column 1 (char 0)
+2026-08-17 09:35:43 [ERROR]   ❌ Glowly AI: call_llm 返回错误: Expecting value: line 1 column 1 (char 0)
+2026-08-17 09:35:43 [INFO] [3/13] Aisle Planner ($250K/mo)
+2026-08-17 09:35:52 [WARNING]   ⚠️ Aisle Planner: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-17 09:36:05 [ERROR] LLM 返回错误 Aisle Planner: Expecting value: line 1 column 1 (char 0)
+2026-08-17 09:36:05 [ERROR]   ❌ Aisle Planner: call_llm 返回错误: Expecting value: line 1 column 1 (char 0)
+2026-08-17 09:36:05 [INFO] [4/13] MentorCruise ($25K/mo)
+2026-08-17 09:36:19 [WARNING]   ⚠️ MentorCruise: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-17 09:36:31 [INFO]   ⏭ MentorCruise: 无详细信息，跳过
+2026-08-17 09:36:31 [INFO] [5/13] Speedy Squirrel ($12K/mo)
+2026-08-17 09:36:31 [WARNING]   ⚠️ Speedy Squirrel: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-17 09:36:32 [INFO]   ⏭ Speedy Squirrel: 无详细信息，跳过
+2026-08-17 09:36:32 [INFO] [6/13] Supastarter ($8K/mo)
+2026-08-17 09:36:32 [WARNING]   ⚠️ Supastarter: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-17 09:36:32 [INFO]   ⏭ Supastarter: 无详细信息，跳过
+2026-08-17 09:36:32 [INFO] [7/13] Sync2Sheets ($9K/mo)
+2026-08-17 09:36:32 [WARNING]   ⚠️ Sync2Sheets: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-17 09:36:33 [INFO]   ⏭ Sync2Sheets: 无详细信息，跳过
+2026-08-17 09:36:33 [INFO] [8/13] Instatus ($30K/mo)
+2026-08-17 09:36:33 [WARNING]   ⚠️ Instatus: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-17 09:36:34 [INFO]   ⏭ Instatus: 无详细信息，跳过
+2026-08-17 09:36:34 [INFO] [9/13] ReadLang ($11K/mo)
+2026-08-17 09:36:34 [WARNING]   ⚠️ ReadLang: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-17 09:36:35 [INFO]   ⏭ ReadLang: 无详细信息，跳过
+2026-08-17 09:36:35 [INFO] [10/13] Shipixen ($7K/mo)
+2026-08-17 09:36:35 [WARNING]   ⚠️ Shipixen: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-17 09:36:36 [INFO]   ⏭ Shipixen: 无详细信息，跳过
+2026-08-17 09:36:36 [INFO] [11/13] FeedCheck ($15K/mo)
+2026-08-17 09:36:36 [WARNING]   ⚠️ FeedCheck: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-17 09:36:37 [INFO]   ⏭ FeedCheck: 无详细信息，跳过
+2026-08-17 09:36:37 [INFO] [12/13] Maropost ($2.2M/mo)
+2026-08-17 09:36:37 [WARNING]   ⚠️ Maropost: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-17 09:36:38 [INFO]   ⏭ Maropost: 无详细信息，跳过
+2026-08-17 09:36:38 [INFO] [13/13] SEO Stuff ($50K/mo)
+2026-08-17 09:36:38 [WARNING]   ⚠️ SEO Stuff: 官方页面抓取失败/无内容，降级搜索校验
+2026-08-17 09:36:38 [INFO]   ⏭ SEO Stuff: 无详细信息，跳过
+2026-08-17 09:36:38 [INFO] 重提知识库...
+2026-08-17 09:36:45 [INFO] 批量导入完成: 成功 0 | 跳过 10 | 失败 3 | 低质 0

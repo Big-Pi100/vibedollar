@@ -1,0 +1,7 @@
+# source: auto-extracted from knowledge/cases/
+tool: mongodb_postgresql
+derived_from_cases: 2
+derived_from:
+  - pinggg: "$250,000 MRR | ? | build: Not specified, but likely months"
+  - chatprd: "$100,000 MRR | ? | build: Initial version built over a weekend? (not specified, but iterative development over years)"
+

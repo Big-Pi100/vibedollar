@@ -1,0 +1,19 @@
+# source: auto-extracted from knowledge/cases/
+tool: typescript
+derived_from_cases: 14
+derived_from:
+  - showit: "$85,000 MRR | WordPress for SEO and content growth - A visual brand experience that inspires and converts Thousands of creatives trust Showit because we give them more than a platform; we give them freedom | build: Launched in 2016, continuous iterative growth over several years"
+  - rosie: "$85,000 MRR | of Rosie - Indie Hacker Stacks | build: ~1 month from idea to first inventory"
+  - promoted: "$85,000 MRR | - 04:44 Start building with AI - 05:40 How to find a great app idea - 06:51 Identifying viral ideas - 08:09 Find ideas on social media - 09:11 Review existing apps - 09:59 Growth and Marketing - 12:06 | build: Started in 2018, iterated over months"
+  - pganalyze: "$85,000 MRR | Stack | pganalyze Technology Profile | build: Not specified (existing tool repurposed)"
+  - learn_grant_writing: "$100,000 MRR | natural language processing and machine learning to identify grants that align with their work | build: Not specified"
+  - refactoring: "$25,000 MRR | modern development practices, comprehensive testing, and automated CI/CD pipelines | build: 2+ years (beta tested from 2009, launched 2011)"
+  - strategy_breakdowns: "$42,000 MRR | to scale apps profitably | build: 5 days"
+  - building_a_second_brain_forte_labs: "$125,000 MRR | ? | build: 26 months (8 months closed alpha + 18 months public beta)"
+  - metabase: "$1,100,000 MRR | ? | build: 2 days"
+  - hurdlr: "$100,000 MRR | ? | build: Hours (built on final day of a month-long hackathon)"
+  - yellowdig: "$360,000 MRR | ? | build: 26 months (8-month alpha + 18-month public beta)"
+  - symmetry: "$135,000 MRR | ? | build: 26 months (8-month closed alpha + 18-month public beta, 300+ iterations)"
+  - bbcs: "$850,000 MRR | ? | build: 26 months (8-month closed alpha + 18-month public beta)"
+  - moveitpro: "$415,000 MRR | ? | build: Ongoing service; iterative, started by doing client projects directly"
+

@@ -1,0 +1,9 @@
+# source: auto-extracted from knowledge/cases/
+tool: custom_built_stack
+derived_from_cases: 4
+derived_from:
+  - sparktoro: "$85,000 MRR | Tools used to build SparkToro Custom crawling infrastructureReactPostgreSQLAWS ## The Full Story TL;DR After building Moz to $30M ARR then stepping down, Rand Fishkin bootstrapped SparkToro to 1,000+ | build: 18 months (2018 to May 2020)"
+  - brainrotmov: "$18,000 MRR | ? | build: Not specified"
+  - gummysearch: "$1,000 MRR | ? | build: 2 weeks for initial scripts, then productized over time"
+  - magic_sales_bot: "$1,000 MRR | Custom built stack using Heroku (platform), Crisp (customer service), Stripe (payments). | build: 3 months (early version built in month 3 after quitting job)"
+

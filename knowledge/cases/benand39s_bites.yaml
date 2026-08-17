@@ -1,0 +1,81 @@
+id: benand39s_bites
+name: Ben&#39;s Bites
+status: active
+tagline: AI clone of creators that coaches their audience based on their existing
+  content
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Jodie Cook
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Vercel
+  - OpenAI
+  - Google Cloud Storage
+  - Basecamp
+  - Jira
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 42000
+  timeline: ~6 months (started Jan 2023, pre-launch revenue by Sep 2023)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - twitter
+  - Influencer
+  - SEO
+  - Reddit
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: 'Leveraged founder''s existing authority (Forbes contributor, book,
+    agency exit) to pre-sell creator spots before fully building. Used free channels
+    (Forbes, Twitter, AI directories) and focused on a narrow problem: helping creators
+    scale without more work. The product itself is AI-powered, built with standard
+    web stack + OpenAI API.'
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/ben-s-bites-638325
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: ai_tool
+enrichment:
+  last_run_at: '2026-08-16T02:46:22Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:46:22Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:46:22Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:46:22Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:46:22Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:46:22Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:46:22Z'

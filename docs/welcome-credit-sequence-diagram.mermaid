@@ -1,0 +1,83 @@
+# vibedollar Welcome Credit 时序图（双渠道）
+# 关联文档: docs/vibedollar-welcome-credit-design.md §4
+
+# ── 4.1 Creem 渠道（$0.01 USD → credit_usd +1.0）────────────
+sequenceDiagram
+    autonumber
+    actor User as 用户
+    participant LP as vibedollar.net 落地页
+    participant CS as CheckoutService
+    participant CC as CreemCheckoutClient
+    participant CREEM as Creem (MoR)
+    participant WH as WebhookService
+    participant IC as InternalClient(creem)
+    participant IA as internal_api :8771
+    participant DB as mcp_store.db
+    participant MCP as mcp_server
+
+    User->>LP: 点击「花 $0.01 解锁 $1 测试额度」
+    LP->>CS: GET/POST /creem/checkout?plan=welcome_credit&api_key=vibedollar_xxx
+    CS->>CS: _validate(plan="welcome_credit", api_key) 通过（白名单已扩展）
+    CS->>CC: create_checkout(api_key, "welcome_credit", success_url?plan=welcome_credit)
+    CC->>CREEM: POST /v1/checkouts {product_id: welcome_credit, metadata:{api_key, plan}}
+    CREEM-->>CC: checkout_url
+    CC-->>CS: url
+    CS-->>LP: 302 / {ok, url}
+    LP-->>User: 跳转 Creem Checkout
+    User->>CREEM: 支付 $0.01
+    CREEM->>WH: webhook checkout.completed（object.metadata.plan="welcome_credit"）
+    WH->>WH: 验签(HMAC) + 事件幂等(event_id) + 取 plan
+    WH->>WH: plan=="welcome_credit" → _apply_credit
+    WH->>IC: add_credit(api_key, amount_usd=1.0, provider="creem", provider_sub_id=checkout/sub id, credit_type="welcome_credit")
+    IC->>IA: POST /internal/add_credit (X-Internal-Token)
+    IA->>DB: BEGIN IMMEDIATE; INSERT credit_logs ON CONFLICT DO NOTHING（幂等键）
+    IA->>DB: 限次检查 UNIQUE(api_key, credit_type)（已购 → duplicate already_used，ROLLBACK 不加钱）
+    IA->>DB: UPDATE api_keys SET credit_usd = credit_usd + 1.0
+    DB-->>IA: commit（新余额）
+    IA-->>IC: 200 {ok, credit_usd: 1.0, duplicate: false | true}
+    IC-->>WH: ok（duplicate 亦视为成功）
+    WH-->>CREEM: 200 {ok, summary: "credit_added" | "credit_duplicate"}
+    User->>MCP: vibe_balance()
+    MCP-->>User: {"ok": true, "credit_usd": 1.0, "tier": "free"}
+
+# ── 4.2 微信渠道（¥0.01 CNY → credit_usd +1.0）──────────────
+sequenceDiagram
+    autonumber
+    actor User as 用户
+    participant LP as vibedollar.net 落地页
+    participant PS as PaymentService
+    participant WX as WechatPayClient
+    participant WECHAT as 微信支付
+    participant IC as InternalClient(wechat)
+    participant IA as internal_api :8771
+    participant DB as mcp_store.db
+    participant MCP as mcp_server
+
+    User->>LP: 点击「花 ¥0.01 解锁 $1 测试额度」
+    LP->>PS: POST /api/pay/native {api_key, tier: "welcome_credit"}
+    PS->>PS: tier=="welcome_credit" → amount=1 分, description 更新
+    PS->>WX: create_native_order(VDxxx, "Welcome Credit", 1)
+    WX->>WECHAT: 微信下单
+    WECHAT-->>WX: code_url
+    WX-->>PS: code_url
+    PS->>PS: Order(tier="welcome_credit", amount_cents=1, status=NOTPAY) 落库
+    PS-->>LP: 200 {ok, out_trade_no, code_url, amount_cents: 1}
+    LP-->>User: 展示二维码
+    User->>WECHAT: 微信扫码付 ¥0.01
+    WECHAT->>PS: POST /api/pay/notify TRANSACTION.SUCCESS（验签+解密）
+    PS->>PS: 金额核对(1分) + NOTPAY→SUCCESS（门闩 claimed）
+    PS->>PS: order.tier=="welcome_credit" → _apply_credit_flow
+    PS->>IC: add_credit(api_key, amount_usd=1.0, provider="wechat", provider_sub_id=out_trade_no, credit_type="welcome_credit")
+    IC->>IA: POST /internal/add_credit (X-Internal-Token)
+    IA->>DB: BEGIN IMMEDIATE; INSERT credit_logs ON CONFLICT DO NOTHING（幂等键）
+    IA->>DB: 限次检查 UNIQUE(api_key, credit_type)（已购 → duplicate already_used，ROLLBACK 不加钱）
+    IA->>DB: UPDATE api_keys SET credit_usd = credit_usd + 1.0
+    DB-->>IA: commit（新余额）
+    IA-->>IC: 200 {ok, credit_usd: 1.0, duplicate: false | true}
+    IC-->>PS: ok（duplicate 亦视为成功）
+    PS->>PS: mark_tier_applied(out_trade_no)（语义：业务动作已执行；already_used 时告警人工退款）
+    PS-->>WECHAT: 200 {code: SUCCESS}
+    User->>LP: 轮询 GET /api/pay/orders/{out_trade_no}
+    LP-->>User: ok=true, tier="welcome_credit", tier_applied=true
+    User->>MCP: vibe_balance()
+    MCP-->>User: {"ok": true, "credit_usd": 1.0, "tier": "free"}

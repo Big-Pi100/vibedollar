@@ -1,0 +1,13 @@
+# vibedollar Creem 支付服务依赖 (境外 VPS)
+# 安装: pip install -r requirements.txt (venv 内)
+# 说明: HMAC 验签用标准库 hmac/hashlib, 无需 cryptography
+
+fastapi>=0.110            # Web 框架 (与 internal_api / payment 同栈)
+uvicorn[standard]>=0.29   # ASGI 服务器 (监听 127.0.0.1:8780)
+httpx>=0.27               # 调 Creem API + 本机 internal_api
+pydantic>=2.6             # 请求/响应/事件载荷校验
+python-dotenv>=1.0        # 读取 .env (生产用 systemd EnvironmentFile, 二选一)
+
+# 测试 (dev 依赖)
+pytest>=8.0
+respx>=0.21               # mock Creem API / internal_api HTTP 调用 (可选, 测试亦用 httpx.MockTransport)

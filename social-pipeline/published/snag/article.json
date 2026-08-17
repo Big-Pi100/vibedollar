@@ -1,0 +1,43 @@
+{
+  "slug": "snag",
+  "title": "20岁大学生用5小时做出Snag，月入$30K",
+  "description": "「Snag - Zero Dollar Items」月入$30K，怎么做到的？ C2C marketplace where users post and claim free items in the 核心洞察：Execution speed > idea originality. 45 attem",
+  "keywords": "Snag - Zero Dollar Items,,独立开发者,月入$30K",
+  "date": "2026-08-16",
+  "tags_html": "<span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Snag - Zero Dollar Items：$30K，从0到1怎么做到的？</h2><p>这是Snag - Zero Dollar Items的故事——20岁大学生，5小时从零做出这款产品，如今<strong>月入$30K</strong>。</p><p>C2C marketplace where users post and claim free items in their local area. Features real-time map view, instant alerts, and distance filtering.</p><h2>二、创始人是谁</h2><p>创始人<strong>Benjamin Chen (Benji)</strong>20岁。</p><p>背景：NYU student, Economics+Math+Business。</p><p>之前的经历：Built and abandoned 44 apps in 1 year before Snag。</p><h2>三、产品是怎么做出来的</h2><p>模式：C2C marketplace + subscription。团队规模：1 人。工具链：Cursor、Claude Code Max、Figma、Supabase、Superwall、Loops、Mixpanel。技术栈：iOS native + Supabase backend。变现方式：Free trial → paid subscription for full access。</p><h2>四、收入、定价与增长</h2><p>时间线：4 months to $30K MRR；付费用户：9000；总用户：100000；累计收入：80000。</p><figure class=\"chart-wrap\"><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 680 320\" width=\"680\" height=\"320\"><rect width=\"680\" height=\"320\" fill=\"#faf9ff\" rx=\"8\"/><text x=\"340\" y=\"30\" text-anchor=\"middle\" font-size=\"15\" font-weight=\"bold\" fill=\"#1a1a2e\">定价结构（Snag - Zero Dollar Items）</text><rect x=\"145\" y=\"218\" width=\"90\" height=\"32\" fill=\"#7c3aed\" rx=\"4\"/><text x=\"190\" y=\"212\" text-anchor=\"middle\" font-size=\"13\" font-weight=\"bold\" fill=\"#1a1a2e\">$3.99</text><text x=\"190\" y=\"268\" text-anchor=\"middle\" font-size=\"11\" fill=\"#6b6a80\">周付</text><rect x=\"295\" y=\"211\" width=\"90\" height=\"39\" fill=\"#a78bfa\" rx=\"4\"/><text x=\"340\" y=\"205\" text-anchor=\"middle\" font-size=\"13\" font-weight=\"bold\" fill=\"#1a1a2e\">$4.99-$9.99</text><text x=\"340\" y=\"268\" text-anchor=\"middle\" font-size=\"11\" fill=\"#6b6a80\">月付</text><rect x=\"445\" y=\"100\" width=\"90\" height=\"150\" fill=\"#c4b5fd\" rx=\"4\"/><text x=\"490\" y=\"94\" text-anchor=\"middle\" font-size=\"13\" font-weight=\"bold\" fill=\"#1a1a2e\">$18.99-$49.99</text><text x=\"490\" y=\"268\" text-anchor=\"middle\" font-size=\"11\" fill=\"#6b6a80\">年付</text><text x=\"340\" y=\"300\" text-anchor=\"middle\" font-size=\"10\" fill=\"#888099\">数据来源：Starter Story 公开访谈 · 按定价档位示意</text></svg></figure><p>主要渠道：TikTok UGC creators → Meta paid ads；辅助渠道：App Store organic search、Word of mouth；冷启动：Creator partnerships + paid ads to jumpstart local density；增长循环：More users → more items → higher density → better retention。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Execution speed > idea originality. 45 attempts, 1 success.</strong></p><p>点子来源：Sensor Tower → find proven apps → make 10% better。</p><p>分发策略：TikTok UGC → track performance → scale via Meta ads。</p><blockquote>Ideas don't really worth much if you cannot provide the product to the end user in a better way.</blockquote><p>风险提醒：双边冷启动：需要同时拉发布者和领取者；本地密度：每个新城市都需要达到临界密度；竞争壁垒低：模式容易被复制。</p><h2>六、我们能学到什么</h2><p>他们的搭建步骤（可参考）：</p><ol><li>Figma wireframe from value prop (~1h)</li><li>Cursor + Claude Code Max generate frontend (~3h)</li><li>Supabase for backend/auth/database (~1h)</li><li>Total: 4-5h for functional app</li></ol><p><strong>第一课：Execution speed > idea originality. 45 attempts, 1 success.</strong></p><p><strong>第二课：先选一个渠道打透</strong>——TikTok UGC creators → Meta paid ads 是他们最有效的获客方式。</p><p><strong>第三课：找到增长循环</strong>——More users → more items → higher density → better retention</p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "20岁大学生用5小时做出Snag，月入$30K",
+    "description": "「Snag - Zero Dollar Items」月入$30K，怎么做到的？ C2C marketplace where users post and claim free items in the 核心洞察：Execution speed > idea originality. 45 attem",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "20岁大学生用5小时做出Snag，月入$30K",
+        "item": "https://vibedollar.net/cases/snag/"
+      }
+    ]
+  }
+}

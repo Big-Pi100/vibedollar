@@ -1,0 +1,73 @@
+id: elevar
+name: Elevar
+status: active
+tagline: eCommerce analytics and conversion tracking pla
+description: Elevar is an eCommerce analytics and conversion tracking platform that
+  helps direct-to-consumer Shopify brands have accurate, trusted mar...
+url: ''
+platform: web
+founder:
+  name: Hasan (full name not provided)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Custom web development
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 550000
+  timeline: Not disclosed
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Launched a free toolset to capture long-tail search traffic; built
+    audience before introducing any paid tier
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/elevar
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-10T02:23:29Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-10T02:23:29Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-10T02:23:29Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:23:29Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:23:29Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:23:29Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:23:29Z'
+category: ecommerce

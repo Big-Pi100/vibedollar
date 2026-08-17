@@ -1,0 +1,43 @@
+{
+  "slug": "bee_free",
+  "title": "Ovi做出BEE free：月入$850K的独立开发案例",
+  "description": "「BEE free」月入$850K，怎么做到的？ All-in-one social media management tool for scheduling, cura 核心洞察：Built internal tools for a previous startup (Nugge",
+  "keywords": "BEE free,content,独立开发者,月入$850K",
+  "date": "2026-08-16",
+  "tags_html": "<span>content</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、BEE free：$850K，从0到1怎么做到的？</h2><p>这是BEE free的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$850K</strong>，所有数字来自创始人公开访谈。</p><p>All-in-one social media management tool for scheduling, curating, and automating content</p><h2>二、创始人是谁</h2><p>创始人<strong>Ovi Negrean</strong>。</p><p>Ovi Negrean first encountered the pain of social media management while working on Nugget, an earlier startup that delivered condensed quotes from books to readers. As his team promoted Nugget across social platforms, they built internal utilities to schedule, curate, and automate posts, saving hours every week. Those internal tools worked so well that Negrean suspected the market might pay for them directly. The earliest version of what became SocialBee was a concierge MVP built on Google Sheets with manual processes, and it was refined through months of iteration rather than a single product sprint.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。</p><p>The idea was validated with a Kickstarter campaign that raised $150,000 within two months, with early backers receiving a 10% discount on future subscriptions. That capital and the accompanying feedback helped Negrean turn the prototype into an all-in-one dashboard designed for small businesses, prioritizing simplicity alongside scheduling, content curation, and automation. A significant engineering hurdle was gaining access to essential APIs, such as Instagram's, which at the time made integrations difficult. Persisting through those challenges let the product reach users who had previously relied on disjointed manual workflows.</p><h2>四、收入、定价与增长</h2><p>时间线：Unknown (iterated from internal tools over months)。</p><p>After launching, SocialBee grew steadily and became profitable by 2016, eventually surpassing $850,000 in monthly recurring revenue. The platform now serves entrepreneurs and small teams who want to manage multiple social channels from a single dashboard without the cost of an agency. Negrean ran the company with a lean operation, relying on the subscription model and continuous product improvements driven by customer requests. The trajectory demonstrates that a focused tool built from real internal need can produce durable revenue over time.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Built internal tools for a previous startup (Nugget), realized the tool itself had market demand, validated with Kickstarter ($150K in 2 months)</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Built internal tools for a previous startup (Nugget), realized the tool itself had market demand, validated with Kickstarter ($150K in 2 months)</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Ovi做出BEE free：月入$850K的独立开发案例",
+    "description": "「BEE free」月入$850K，怎么做到的？ All-in-one social media management tool for scheduling, cura 核心洞察：Built internal tools for a previous startup (Nugge",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Ovi做出BEE free：月入$850K的独立开发案例",
+        "item": "https://vibedollar.net/cases/bee_free/"
+      }
+    ]
+  }
+}

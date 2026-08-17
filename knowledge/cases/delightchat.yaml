@@ -1,0 +1,52 @@
+id: delightchat
+name: DelightChat
+status: active
+tagline: WhatsApp plugin for Shopify eCommerce stores that enables customer communication
+  and marketing via WhatsApp.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Not specified in snippet (likely a small team)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - GO
+  - python
+  - django
+  - redis
+  - react
+  - Claude
+  team_size: 1
+  tech_stack: '- Features: Free Trial - Tech Stack: whatsapp, shopify, razorpay, linkedin,
+    slack, well, python, linux, whatsapp business, django, redis, facebook, instagram
+    ## Web Presence - Monthly Visits: 102,250'
+business:
+  revenue_mrr: 30000
+  timeline: Not specified
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - facebook
+  - instagram
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Focused on organic marketing and exceptional customer service to grow
+    to 20,000 users and 1,700+ paying customers.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/delightchat
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: ecommerce

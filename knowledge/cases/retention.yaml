@@ -1,0 +1,86 @@
+id: retention
+name: Retention
+status: active
+tagline: com is a SaaS company that helps businesses identi
+description: Retention.com is a SaaS company that helps businesses identify and convert
+  website visitors using email addresses and data-driven marketi...
+url: https://retention.com
+platform: web
+founder:
+  name: Adam Robinson
+  age: 0
+  background: Adam Robinson was previously a credit default swap trader at Lehman
+    Brothers before becoming an entrepreneur in email marketing and bootstrapping
+    Retention.com.
+  prev_experience: ''
+build:
+  tools:
+  - Snagit
+  - Upwork freelancers
+  - AdTech/MarTech stack
+  team_size: 1
+  tech_stack: AdTech + MarTech integration; prototype used HTML/CSS frontend with
+    a custom backend built by the CTO.
+business:
+  revenue_mrr: 2100000
+  timeline: 8 weeks initial prototype; spun off from existing email app
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Identified a unique angle in saturated email marketing by solving
+    anonymous visitor identification; strong product-market fit validated by early
+    user feedback
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/retention
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-09T01:31:13Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-09T01:31:13Z'
+    url:
+      status: verified
+      sources:
+      - page
+      - search
+      - candidate
+      updated_at: '2026-08-09T01:31:13Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-09T01:31:13Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - page
+      - llm
+      updated_at: '2026-08-09T01:31:13Z'
+    build.tech_stack:
+      status: verified
+      sources:
+      - page
+      - search
+      - candidate
+      updated_at: '2026-08-09T01:31:13Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-09T01:31:13Z'
+category: saas

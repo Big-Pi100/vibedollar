@@ -1,0 +1,12 @@
+[PASS] checkpoint 幂等：重复跑同一案例不重复烧 LLM
+[PASS] 无依据 → 留空 + unresolvable（不调 LLM、不写占位符）
+[PASS] 不存在案例 → failed（不调 LLM、不写 checkpoint）
+[PASS] 官方页信号 → verified；双源 url/tech_stack verified；founder 权威覆盖
+[PASS] paying_users 近似值 → 存 ~N + approximate 标记
+2026-08-08 21:42:37 [INFO] [scan-fields] fakeprod2 (FakeProd2)
+2026-08-08 21:42:37 [INFO] [scan-fields] fakeprod (FakeProd)
+[PASS] --scan-fields --limit 2 冒烟：processed=2、幂等重跑跳过、抽检报告生成
+[PASS] 单源 LLM → ai_generated（不误标 verified）
+[PASS] P3 回归：_write_updates 后故事输入看到刚补全的 description/url/paying_users/tech_stack/founder
+
+8/8 tests passed

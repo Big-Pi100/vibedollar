@@ -1,0 +1,129 @@
+id: stravito
+name: Stravito
+status: active
+tagline: AI-powered knowledge management platform that
+description: Stravito is an AI-powered knowledge management platform that helps companies
+  discover, understand, and share consumer research insights e...
+url: ''
+platform: ''
+founder:
+  name: Seva Ustinov
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Lovable
+  - Python
+  - React.js
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 650000
+  timeline: 6 months for first version; interactive Lovable prototype built before
+    hiring engineers
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Performance marketers spent 4 hours a day manually poring over dashboards
+  - Decisions were slowed by the sheer volume of data, not lack of data
+  - Outdated software couldn't account for forecasting and judgment in long funnels
+  product_insight: Product is an 'experiences team' in software form—an agent that
+    stops losing experiments before they drain budget, scales winners faster than
+    humans, and gives analytics in 10 minutes.
+  core_insight: Founder observed the same account-management pain for 20 years in
+    a 100-person agency, then used a Lovable prototype to get co-founder alignment
+    before hiring 7 senior engineers to build in parallel.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/stravito
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-10T02:20:55Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-10T02:20:55Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:20:55Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:20:55Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:20:55Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:20:55Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:20:55Z'
+story:
+  paragraphs:
+  - The founder spent two decades inside a 100-person agency and kept watching the
+    same account-management problem repeat itself. Performance marketers lost about
+    four hours every day to manually sifting through dashboards, and the real bottleneck
+    was too much data, not too little. Legacy software also failed to support forecasting
+    and judgment across long funnels. Before hiring any engineers, he built an interactive
+    prototype in Lovable. That prototype was used to get co-founder alignment, and
+    only then were seven senior engineers brought in to build the first version in
+    parallel. The initial product shipped in roughly six months.
+  - 'The resulting platform, Stravito, was positioned both as an AI-powered knowledge
+    management platform and as an AI agent for growth teams. It managed the full performance
+    marketing cycle, scaling campaigns while cutting off wasted spend. The product
+    behaved like an experimentation team compressed into software: it could flag losing
+    experiments before they burned budget, scale winning ones faster than humans could,
+    and return analytics in about ten minutes. The technical foundation relied on
+    Python and React.js, while Lovable handled the early prototype that proved the
+    concept before the larger build began.'
+  - On the business side, the revenue picture came from researched public estimates.
+    One snapshot placed monthly revenue around $650,000, while another profile triangulated
+    roughly $1.2 million per month as of 2024. The company launched about nine years
+    ago and operated as a SaaS business. No single growth channel was named in public
+    sources, which suggested the product gained traction through direct demand and
+    clear positioning rather than one documented acquisition engine.
+  - 'The biggest takeaway is that expensive engineering should not be the first investment.
+    The founder had observed the same pain for two decades, then used a quick interactive
+    prototype in Lovable to align co-founders and prove the opportunity before seven
+    senior engineers were hired to build in parallel. The first version took about
+    six months, and the product framing stayed tied to a concrete outcome: stop wasted
+    ad spend, scale winners, and deliver analysis in ten minutes. For other founders,
+    the playbook is to de-risk the idea with a prototype, get stakeholder buy-in,
+    and then move fast with a small senior team.'
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '100'
+  - '1200000'
+  - '2024'
+  - '650000'
+  - lovable
+  - python
+  - react
+  - stravito
+  created_at: '2026-08-10T02:54:33Z'
+category: ai_tool

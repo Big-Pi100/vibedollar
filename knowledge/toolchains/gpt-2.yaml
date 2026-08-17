@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: gpt-2
+derived_from_cases: 1
+derived_from:
+  - jenni_ai: "$650,000 MRR | ? | build: 2 years from MVP to $5M ARR"
+

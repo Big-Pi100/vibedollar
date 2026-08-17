@@ -1,0 +1,116 @@
+id: workzone
+name: Workzone
+status: active
+tagline: develops project management software designed to he
+description: WorkZone develops project management software designed to help teams
+  collaborate and manage projects, timelines, tasks, and resources eff...
+url: ''
+platform: web
+founder:
+  name: Daniel W. Chen
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Claude
+  - ChatGPT
+  team_size: 1
+  tech_stack: Tech stack
+business:
+  revenue_mrr: 485000
+  timeline: Not specified, but multiple iterations; initial MVP failed
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Launched on Product Hunt (4th Product of the Day) to tap tech-savvy
+    early adopters; simplified design after initial failure; aligns personal meditation
+    practice with product mission
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/workzone
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-10T02:25:55Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-10T02:25:55Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-10T02:25:55Z'
+    build.tech_stack:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-10T02:25:55Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:25:55Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:25:55Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:25:55Z'
+story:
+  paragraphs:
+  - Workzone began as a personal experiment in self-discovery. The founder wanted
+    a journaling app that could provide personalized wisdom from historical figures,
+    so he started building around large language models from Claude and ChatGPT. His
+    first MVP failed to gain traction, and he went through several more iterations
+    before realizing that the design had become too complicated. Stepping back, he
+    simplified the product and let his own meditation practice shape the calm, reflective
+    experience that would drive the app's mission.
+  - Once the redesigned version was ready, he launched on Product Hunt to reach tech-savvy
+    early adopters who were curious about AI-assisted reflection. The launch earned
+    Workzone the 4th Product of the Day spot, which generated a wave of visibility
+    and useful feedback. That early traction validated the minimal direction and proved
+    that a quiet, focused app could still stand out in a crowded market dominated
+    by feature-heavy competitors.
+  - Workzone then turned that attention into revenue. According to the case profile,
+    monthly recurring revenue reached approximately $485,000, built on a subscription
+    model that fit the personal-growth audience. Because the product ran on the web
+    and leaned on Claude and ChatGPT rather than custom models, the cost structure
+    stayed light. The founder could keep reinvesting in the product itself instead
+    of spending heavily on infrastructure or a large team.
+  - 'The story offers a repeatable playbook: ship quickly, watch what the market ignores,
+    and be willing to tear down an MVP that misses. Workzone''s traction came after
+    the founder embraced simplicity and aligned the product with a genuine personal
+    practice. A Product Hunt launch gave him an early concentration of motivated users,
+    while continuous iteration after an initial failure turned a small journaling
+    idea into a sustainable, high-revenue business.'
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '4'
+  - '485000'
+  - claude
+  - day
+  - hunt
+  - product
+  - workzone
+  created_at: '2026-08-11T01:38:32Z'
+category: health

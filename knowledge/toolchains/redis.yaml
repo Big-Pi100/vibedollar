@@ -1,0 +1,7 @@
+# source: auto-extracted from knowledge/cases/
+tool: redis
+derived_from_cases: 2
+derived_from:
+  - delightchat: "$30,000 MRR | - Features: Free Trial - Tech Stack: whatsapp, shopify, razorpay, linkedin, slack, well, python, linux, whatsapp business, django, redis, facebook, instagram ## Web Presence - Monthly Visits: 102,250 | build: Not specified"
+  - refactoring: "$25,000 MRR | modern development practices, comprehensive testing, and automated CI/CD pipelines | build: 2+ years (beta tested from 2009, launched 2011)"
+

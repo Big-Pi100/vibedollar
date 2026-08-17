@@ -1,0 +1,43 @@
+{
+  "slug": "starter_story",
+  "title": "Pat用3个月做出Starter Story，月入$90K",
+  "description": "「Starter Story」月入$90K，怎么做到的？ A media platform that shares revenue-backed interviews and s 核心洞察：Built in public with transparent revenue sharing; ",
+  "keywords": "Starter Story,content,独立开发者,月入$90K",
+  "date": "2026-08-16",
+  "tags_html": "<span>content</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Starter Story：$90K，从0到1怎么做到的？</h2><p>这是Starter Story的故事——Pat，3个月从零做出这款产品，如今<strong>月入$90K</strong>。</p><p>A media platform that shares revenue-backed interviews and stories of bootstrapped founders to inspire and educate aspiring entrepreneurs.</p><h2>二、创始人是谁</h2><p>创始人<strong>Pat Walls</strong>。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：Ruby on Rails、Heroku、Stripe、Loom、Klaviyo、Posthog。技术栈：for procrastination and kept me focused on a single project instead of jumping between ideas。</p><h2>四、收入、定价与增长</h2><p>时间线：2-3 months for initial version。</p><p>主要渠道：x.com。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Built in public with transparent revenue sharing; focused on high-quality content marketing via SEO and community (Indie Hackers, Reddit); leveraged a solo founder's software engineering skills to automate content operations.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Built in public with transparent revenue sharing; focused on high-quality content marketing via SEO and community (Indie Hackers, Reddit); leveraged a solo founder's software engineering skills to automate content operations.</strong></p><p><strong>第二课：先选一个渠道打透</strong>——x.com 是他们最有效的获客方式。</p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Pat用3个月做出Starter Story，月入$90K",
+    "description": "「Starter Story」月入$90K，怎么做到的？ A media platform that shares revenue-backed interviews and s 核心洞察：Built in public with transparent revenue sharing; ",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Pat用3个月做出Starter Story，月入$90K",
+        "item": "https://vibedollar.net/cases/starter_story/"
+      }
+    ]
+  }
+}

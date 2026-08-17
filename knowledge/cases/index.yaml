@@ -1,0 +1,6640 @@
+cases:
+- id: snag
+  name: Snag - Zero Dollar Items
+  revenue_mrr: 30000
+  category: marketplace
+  founder_name: Benjamin Chen (Benji)
+  founder_age: 20
+  build_time: 4-5 hours
+  tags:
+  - marketplace
+  - ios
+  - solo_founder
+  - subscription
+  - ugc_growth
+  sources:
+  - starter_story
+  status: complete
+- id: payout
+  name: Payout
+  revenue_mrr: 20000
+  category: utility
+  founder_name: Connor Burd
+  founder_age: 23
+  build_time: 14 days
+  tags:
+  - utility
+  - ios
+  - solo_founder
+  - subscription
+  - influencer_growth
+  sources:
+  - starter_story
+  status: complete
+- id: launchfast
+  name: LaunchFast
+  revenue_mrr: 25000
+  category: saas
+  founder_name: Hassam
+  founder_age: 0
+  build_time: 48 hours
+  tags:
+  - saas
+  - web
+  - solo_founder
+  - subscription
+  - partnership_growth
+  sources:
+  - starter_story
+  status: complete
+- id: codeguide
+  name: CodeGuide.dev
+  revenue_mrr: 42000
+  category: saas
+  founder_name: CJ (Sejila Mazafir)
+  founder_age: 0
+  build_time: 14 days
+  tags:
+  - saas
+  - web
+  - solo_founder
+  - subscription
+  - organic_growth
+  sources:
+  - starter_story
+  status: complete
+- id: photo_ai
+  name: Photo AI
+  revenue_mrr: 100000
+  category: saas
+  founder_name: Pieter Levels
+  founder_age: 0
+  build_time: ''
+  tags:
+  - saas
+  - web
+  - solo_founder
+  - subscription
+  - build_in_public
+  sources:
+  - x_twitter
+  status: complete
+- id: toneadapt
+  name: ToneAdapt
+  revenue_mrr: 25000
+  category: utility
+  founder_name: Kyan Santiago-Calling
+  founder_age: 21
+  build_time: 7 days
+  tags:
+  - utility
+  - cross
+  - solo_founder
+  - subscription
+  - ugc_growth
+  sources:
+  - starter_story
+  status: complete
+- id: letterly
+  name: Letterly
+  revenue_mrr: 250000
+  category: utility
+  founder_name: Anton
+  founder_age: 0
+  build_time: 2 months
+  tags:
+  - utility
+  - ios
+  - solo_founder
+  - subscription
+  - product_led_growth
+  sources:
+  - starter_story
+  status: complete
+- id: base44
+  name: Base44
+  revenue_mrr: 0
+  category: platform
+  founder_name: Maor Shlomo
+  founder_age: 31
+  build_time: 6 months
+  tags:
+  - platform
+  - web
+  - solo_founder
+  - acquisition
+  - ai_platform
+  sources:
+  - techcrunch
+  status: complete
+- id: prayer_lock
+  name: Prayer Lock
+  revenue_mrr: 20000
+  category: utility
+  founder_name: Mau Baron (maubaron)
+  founder_age: 0
+  build_time: 3 days
+  tags:
+  - vibecoding
+  - utility
+  - ios
+  - solo_founder
+  - high_conversion
+  sources:
+  - starter_story
+  status: complete
+- id: pep_ai
+  name: Pep AI
+  revenue_mrr: 11000
+  category: health
+  founder_name: Cedric Roberge
+  founder_age: 0
+  build_time: ~2 weeks
+  tags:
+  - vibecoding
+  - health
+  - ios
+  - solo_founder
+  - viral_niche
+  sources:
+  - starter_story
+  status: complete
+- id: myfutureself
+  name: MyFutureSelf
+  revenue_mrr: 12900
+  category: health_wellness
+  founder_name: Giancarlo Sarti (co-founder)
+  founder_age: 0
+  build_time: Built quickly with no prior coding experience; exact timeframe not specified
+    but launched with early crashes and iterated fast
+  tags:
+  - vibecoding
+  - health
+  - ios
+  - solo_founder
+  - ai_built
+  - social_growth
+  sources:
+  - starter_story
+  status: complete
+- id: profit_ai
+  name: Profit AI
+  revenue_mrr: 30000
+  category: micro_saas
+  founder_name: Jack (last name not provided)
+  founder_age: 0
+  build_time: Launched in December, reached $30K MRR by May (a few months)
+  tags:
+  - vibecoding
+  - saas
+  - shopify
+  - solo_founder
+  - ai_built
+  - organic_growth
+  sources:
+  - starter_story
+  status: complete
+- id: max_28_apps
+  name: Max's 28 Apps Empire
+  revenue_mrr: 10000
+  category: utility
+  founder_name: Max
+  founder_age: 0
+  build_time: Built over time while working full-time
+  tags:
+  - vibecoding
+  - utility
+  - ios
+  - android
+  - solo_founder
+  - subscription
+  - app_portfolio
+  - flutter
+  - firebase
+  sources:
+  - starter_story
+  status: complete
+- id: astropad
+  name: Astropad
+  revenue_mrr: 200000
+  category: mobile_app
+  founder_name: Matt Ronge & team
+  founder_age: 0
+  build_time: not specified
+  tags:
+  - vibecoding
+  - pending
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: testimonialto
+  name: Testimonial.to
+  revenue_mrr: 33000
+  category: ai_tool
+  founder_name: Damon Chen
+  founder_age: 0
+  build_time: Acquired existing weekend project and rebranded; relaunch in days
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: bannerbear
+  name: Bannerbear
+  revenue_mrr: 50000
+  category: ecommerce
+  founder_name: Jon Yongfook Cockle
+  founder_age: 0
+  build_time: 210 days (initial version), 3 years to reach $50K MRR
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: web3_jobs
+  name: Web3 Jobs
+  revenue_mrr: 100000
+  category: ai_tool
+  founder_name: Andrew and Michael
+  founder_age: 0
+  build_time: Less than 3 months (started December 2023, hit $10K MRR by March 2024)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: typingmind
+  name: TypingMind
+  revenue_mrr: 45000
+  category: ai_tool
+  founder_name: Tony Dinh
+  founder_age: 0
+  build_time: 3 days
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: transistor
+  name: Transistor
+  revenue_mrr: 30000
+  category: content
+  founder_name: Justin Jackson (with Jon Buda)
+  founder_age: 0
+  build_time: 8 months
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: plasso
+  name: Plasso
+  revenue_mrr: 20000
+  category: dev_tool
+  founder_name: AJ
+  founder_age: 0
+  build_time: unknown
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: radreads
+  name: RadReads
+  revenue_mrr: 55000
+  category: utility
+  founder_name: Unknown (solo founder, 1 person team)
+  founder_age: 0
+  build_time: Not specified
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: benand39s_bites
+  name: Ben&#39;s Bites
+  revenue_mrr: 42000
+  category: ai_tool
+  founder_name: Jodie Cook
+  founder_age: 0
+  build_time: ~6 months (started Jan 2023, pre-launch revenue by Sep 2023)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: lemon_squeezy
+  name: Lemon Squeezy
+  revenue_mrr: 85000
+  category: content
+  founder_name: Thomas Frank
+  founder_age: 0
+  build_time: Several months (first template launched in late 2021, Ultimate Brain
+    in 2022)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: leadmore_ai
+  name: Leadmore AI
+  revenue_mrr: 30000
+  category: content
+  founder_name: Unknown (founder shared story on Starter Story)
+  founder_age: 0
+  build_time: Launched in 2015, specific build time not provided
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: the_curiosity_chronicle
+  name: The Curiosity Chronicle
+  revenue_mrr: 100000
+  category: ai_tool
+  founder_name: Chad Vavra
+  founder_age: 0
+  build_time: Not specified (started 2026 in the story, likely a typo)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: habitkit
+  name: HabitKit
+  revenue_mrr: 30000
+  category: content
+  founder_name: Sebastian Röhl
+  founder_age: 0
+  build_time: 2 months
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: blocksurvey
+  name: BlockSurvey
+  revenue_mrr: 15000
+  category: content
+  founder_name: Wilson Bright (co-founder with Raja)
+  founder_age: 0
+  build_time: Built during a hackathon in June 2019, launched July 2019
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: viralapp
+  name: viral.app
+  revenue_mrr: 37000
+  category: content
+  founder_name: Felix (co-founders Dennis & Mike)
+  founder_age: 0
+  build_time: ~2 months (April to mid-May launch)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: starter_story
+  name: Starter Story
+  revenue_mrr: 90000
+  category: content
+  founder_name: Pat Walls
+  founder_age: 0
+  build_time: 2-3 months for initial version
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: bonjoro
+  name: Bonjoro
+  revenue_mrr: 85000
+  category: utility
+  founder_name: Matt Barnett
+  founder_age: 0
+  build_time: Not specified
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: jennifer_maker
+  name: Jennifer Maker
+  revenue_mrr: 40000
+  category: utility
+  founder_name: Unknown (solo founder)
+  founder_age: 0
+  build_time: Not specified
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: mailbrew
+  name: Mailbrew
+  revenue_mrr: 12000
+  category: content
+  founder_name: Francesco Di Lorenzo and Fabrizio Rinaldi
+  founder_age: 0
+  build_time: 3-4 weeks for MVP
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: stackby
+  name: Stackby
+  revenue_mrr: 85000
+  category: health
+  founder_name: Rachit Khator
+  founder_age: 0
+  build_time: 2.5 years
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: mariah_magazine
+  name: Mariah Magazine
+  revenue_mrr: 11000
+  category: education
+  founder_name: Mariah Liszewski
+  founder_age: 0
+  build_time: 6-12 hours for initial course (delivered live over 6 weeks via Google
+    Doc and Facebook group)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: showit
+  name: Showit
+  revenue_mrr: 85000
+  category: education
+  founder_name: Kristin Larsen
+  founder_age: 0
+  build_time: Launched in 2016, continuous iterative growth over several years
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: parseur
+  name: Parseur
+  revenue_mrr: 40000
+  category: ai_tool
+  founder_name: Sylvestre Dupont and Sylvain Josserand
+  founder_age: 0
+  build_time: Launched December 2016 (v0); profitable by June 2017
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: teamgantt
+  name: TeamGantt
+  revenue_mrr: 85000
+  category: content
+  founder_name: Hasan (from Lebanon)
+  founder_age: 0
+  build_time: Not specified (likely <2 years to reach 80k+ users)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: sparktoro
+  name: SparkToro
+  revenue_mrr: 85000
+  category: content
+  founder_name: Rand Fishkin (co-founder with Casey)
+  founder_age: 0
+  build_time: 18 months (2018 to May 2020)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: ewebinar
+  name: eWebinar
+  revenue_mrr: 50000
+  category: content
+  founder_name: Melissa Kwan
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: vista_social
+  name: Vista Social
+  revenue_mrr: 85000
+  category: content
+  founder_name: Vitaly Veksler
+  founder_age: 0
+  build_time: 12 months
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: content_snare
+  name: Content Snare
+  revenue_mrr: 85000
+  category: dev_tool
+  founder_name: James Rose
+  founder_age: 0
+  build_time: 6 months
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: tweet_hunter
+  name: Tweet Hunter
+  revenue_mrr: 85000
+  category: dev_tool
+  founder_name: Tom Jacquesson
+  founder_age: 0
+  build_time: Initial prototype in weeks, iterated over months
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: helpkit
+  name: Helpkit
+  revenue_mrr: 5000
+  category: dev_tool
+  founder_name: Dominik Sobe
+  founder_age: 0
+  build_time: Several months (idea validation + building in public)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: outseta
+  name: Outseta
+  revenue_mrr: 85000
+  category: saas
+  founder_name: Geoff Roberts, Dimitris Georgakopoulos, Dave Wong
+  founder_age: 0
+  build_time: 2 years
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: stagetimerio
+  name: stagetimer.io
+  revenue_mrr: 20000
+  category: utility
+  founder_name: Liz and Lukas Hermann
+  founder_age: 0
+  build_time: 1 weekend for prototype, 6 months to paid launch
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: senja
+  name: Senja
+  revenue_mrr: 85000
+  category: finance
+  founder_name: Sveta Bay (co-founder)
+  founder_age: 0
+  build_time: 3 weeks
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: indexsy
+  name: Indexsy
+  revenue_mrr: 50000
+  category: content
+  founder_name: Jacky Chou
+  founder_age: 0
+  build_time: Ongoing since 2016; initial version developed iteratively
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: usermaven
+  name: Usermaven
+  revenue_mrr: 20000
+  category: content
+  founder_name: Hasan
+  founder_age: 0
+  build_time: Not specified (launched less than 2 years ago)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: linkifi
+  name: Linkifi
+  revenue_mrr: 50000
+  category: ai_tool
+  founder_name: Christopher Panteli
+  founder_age: 0
+  build_time: Launched in January of the previous year (approx. 12 months to reach
+    $50K/mo)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: mostly_metrics
+  name: Mostly Metrics
+  revenue_mrr: 42000
+  category: content
+  founder_name: Abhilash Chowdhary
+  founder_age: 0
+  build_time: 2 years (side project starting 2020, launched March 2022)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: riseapp
+  name: RiseApp
+  revenue_mrr: 20000
+  category: dev_tool
+  founder_name: Desmond (co-founder) from Hong Kong, solo developer with expertise
+    in mobile app development and organic social media growth
+  founder_age: 0
+  build_time: 55 days (6 weeks starting February 2023, launched April 2023)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: evergreen_support
+  name: Evergreen Support
+  revenue_mrr: 23000
+  category: education
+  founder_name: Sahil Patel
+  founder_age: 0
+  build_time: 180 days (initial version), 2 years to full platform
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: luster
+  name: Luster
+  revenue_mrr: 8000
+  category: ai_tool
+  founder_name: Christina Brady (co-founder Wes Craig)
+  founder_age: 0
+  build_time: 14 days
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: teqtivity
+  name: Teqtivity
+  revenue_mrr: 85000
+  category: ai_tool
+  founder_name: Jacob Jaquet
+  founder_age: 0
+  build_time: Launched MVP as a Microsoft Word template quickly after graduation
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: syncly
+  name: Syncly
+  revenue_mrr: 90000
+  category: ai_tool
+  founder_name: Joseph Lee
+  founder_age: 0
+  build_time: Several months
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: the_keeper_league_podcast
+  name: The Keeper League Podcast
+  revenue_mrr: 5000
+  category: education
+  founder_name: Ryan (Heff) Gerlach
+  founder_age: 0
+  build_time: A few months for initial resources, ongoing content production
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: rosie
+  name: Rosie
+  revenue_mrr: 85000
+  category: ai_tool
+  founder_name: Davis Harari and James Reina
+  founder_age: 0
+  build_time: ~1 month from idea to first inventory
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: lodgerin
+  name: LodgerIn
+  revenue_mrr: 100000
+  category: utility
+  founder_name: Unknown (single founder)
+  founder_age: 0
+  build_time: Not disclosed
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: creator_science
+  name: Creator Science
+  revenue_mrr: 50000
+  category: content
+  founder_name: Jay Clouse
+  founder_age: 0
+  build_time: Several years of iteration
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: apiworx
+  name: APIWORX
+  revenue_mrr: 85000
+  category: ecommerce
+  founder_name: Two co-founders (names not given in snippet)
+  founder_age: 0
+  build_time: Not specified; tool was developed over time for existing clients before
+    being made public
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: centigon_solutions
+  name: Centigon Solutions
+  revenue_mrr: 90000
+  category: ai_tool
+  founder_name: Léo Baecker
+  founder_age: 0
+  build_time: Built over 7 years (since 2017)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: auditminer
+  name: AuditMiner
+  revenue_mrr: 85000
+  category: utility
+  founder_name: Unknown solo founder
+  founder_age: 0
+  build_time: Not specified
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: jams
+  name: JAMS
+  revenue_mrr: 50000
+  category: ecommerce
+  founder_name: Vaibhav Prakash, Jamsheed Kamardeen, Vishwanath Kollapudi
+  founder_age: 0
+  build_time: 1 month
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: sharemintxyz
+  name: Sharemint.xyz
+  revenue_mrr: 5000
+  category: utility
+  founder_name: Unnamed founder (solo)
+  founder_age: 0
+  build_time: Unknown
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: burau_consulting
+  name: Burau Consulting
+  revenue_mrr: 7000
+  category: ai_tool
+  founder_name: Chad Vavra
+  founder_age: 0
+  build_time: Not specified, but started in 2026 (likely recent)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: taggun
+  name: TagGun
+  revenue_mrr: 21000
+  category: utility
+  founder_name: Not named in snippet (follow-up story, founders are listed as 3 co-founders)
+  founder_age: 0
+  build_time: Not specified (original launch ~4 years before follow-up)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: lars_lofgren
+  name: Lars Lofgren
+  revenue_mrr: 100000
+  category: content
+  founder_name: Lars Lofgren
+  founder_age: 0
+  build_time: Not specified (likely built over years)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: shopkeeper
+  name: Shopkeeper
+  revenue_mrr: 100000
+  category: finance
+  founder_name: Robin McCartney
+  founder_age: 0
+  build_time: Not specified (launched 2018)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: profit_calc
+  name: Profit Calc
+  revenue_mrr: 10000
+  category: saas
+  founder_name: Felix Norton
+  founder_age: 0
+  build_time: Grew organically over years from student side project to agency
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: memelordtech
+  name: memelord.tech
+  revenue_mrr: 8000
+  category: dev_tool
+  founder_name: Nuno Facha
+  founder_age: 0
+  build_time: Beta launched in 2018, iterative development over years
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: weka
+  name: WEKA
+  revenue_mrr: 90000
+  category: utility
+  founder_name: Jacob Montoya
+  founder_age: 0
+  build_time: Not specified (likely months to years)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: promoted
+  name: Promoted
+  revenue_mrr: 85000
+  category: ecommerce
+  founder_name: Jason Zigelbaum
+  founder_age: 0
+  build_time: Started in 2018, iterated over months
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: josh_w_comeauand39s_css_for_javascript_developers
+  name: Josh W. Comeau&#39;s CSS for JavaScript Developers
+  revenue_mrr: 100000
+  category: education
+  founder_name: Donovan Hutchinson
+  founder_age: 0
+  build_time: ~1 month for website, tutorials take ~1 week each
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: drippi_ai
+  name: Drippi AI
+  revenue_mrr: 10000
+  category: ai_tool
+  founder_name: Unknown
+  founder_age: 0
+  build_time: Unknown
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: dealroom
+  name: DealRoom
+  revenue_mrr: 100000
+  category: ai_tool
+  founder_name: Brendan Foody (co-founders Adarsh Hiremath, Surya Midha)
+  founder_age: 0
+  build_time: a few months
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: everbee
+  name: EverBee
+  revenue_mrr: 85000
+  category: utility
+  founder_name: Unknown (listed as solo founder with score 64.8)
+  founder_age: 0
+  build_time: Not specified in snippet
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: vente_ai
+  name: Vente AI
+  revenue_mrr: 100000
+  category: saas
+  founder_name: Hasan (full name not specified in snippet)
+  founder_age: 0
+  build_time: 180 days
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: feed_back_panda
+  name: Feed Back Panda
+  revenue_mrr: 55000
+  category: saas
+  founder_name: Felix Norton
+  founder_age: 0
+  build_time: Started as a freelancer during university; evolved into an agency over
+    time.
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: kleo
+  name: Kleo
+  revenue_mrr: 60000
+  category: content
+  founder_name: Lara Costa
+  founder_age: 0
+  build_time: Unknown (launched October 2025)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: gojiberry
+  name: Gojiberry
+  revenue_mrr: 30000
+  category: ai_tool
+  founder_name: Roman Czerny (co-founder)
+  founder_age: 0
+  build_time: 6 months (0 to $30K MRR in 4 months)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: anymark
+  name: Anymark
+  revenue_mrr: 100000
+  category: health
+  founder_name: Not disclosed in snippet
+  founder_age: 0
+  build_time: Unknown
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: puff_count
+  name: Puff Count
+  revenue_mrr: 40000
+  category: content
+  founder_name: Steven Cravotta
+  founder_age: 0
+  build_time: several months
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: payout_app
+  name: Payout App
+  revenue_mrr: 85000
+  category: ai_tool
+  founder_name: Connor Burd
+  founder_age: 0
+  build_time: 14 days
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: angel_match
+  name: Angel Match
+  revenue_mrr: 28000
+  category: dev_tool
+  founder_name: James Rose
+  founder_age: 0
+  build_time: 180 days (6 months)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: gotall
+  name: GoTall
+  revenue_mrr: 30000
+  category: health
+  founder_name: Not specified
+  founder_age: 0
+  build_time: Not specified
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: kayelleappscom
+  name: kayelleapps.com
+  revenue_mrr: 10000
+  category: mobile_app
+  founder_name: Ken Law
+  founder_age: 0
+  build_time: Initial prototype launched around Thanksgiving 2024; continuous development
+    over years.
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: calbuddy
+  name: CalBuddy
+  revenue_mrr: 100000
+  category: health
+  founder_name: Unknown (not specified in snippet)
+  founder_age: 0
+  build_time: Unknown
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: creator_buddy
+  name: Creator Buddy
+  revenue_mrr: 25000
+  category: content
+  founder_name: Ryan (Heff) Gerlach
+  founder_age: 0
+  build_time: Ongoing; initial podcast setup immediate, resource development took
+    a few months
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: delightchat
+  name: DelightChat
+  revenue_mrr: 30000
+  category: ecommerce
+  founder_name: Not specified in snippet (likely a small team)
+  founder_age: 0
+  build_time: Not specified
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: droppop
+  name: DropPop
+  revenue_mrr: 30000
+  category: health
+  founder_name: Daniel W. Chen
+  founder_age: 0
+  build_time: Not specified (self-funded, solo, used AI tools)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: kommodo
+  name: Kommodo
+  revenue_mrr: 42000
+  category: education
+  founder_name: Harry Brodsky, Khanan Grauer
+  founder_age: 0
+  build_time: not specified
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: scalestack
+  name: Scalestack
+  revenue_mrr: 48000
+  category: utility
+  founder_name: Felix Norton
+  founder_age: 0
+  build_time: Grew organically over several years, starting as a side project in university
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: cloudforecast
+  name: CloudForecast
+  revenue_mrr: 42000
+  category: dev_tool
+  founder_name: Rob Walling (co-founder with Einar Vollset)
+  founder_age: 0
+  build_time: Not specified in the snippet; likely months to years.
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: rails_autoscale
+  name: Rails Autoscale
+  revenue_mrr: 25000
+  category: ecommerce
+  founder_name: Two founders with 14 years of e-commerce experience (names not disclosed
+    in snippet)
+  founder_age: 0
+  build_time: Not specified (tool developed over time, agency started in 2022)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: helloquery
+  name: HelloQuery
+  revenue_mrr: 100000
+  category: ai_tool
+  founder_name: Colleen Schnettler
+  founder_age: 0
+  build_time: Not specified
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: rork
+  name: Rork
+  revenue_mrr: 85000
+  category: ai_tool
+  founder_name: Unknown
+  founder_age: 0
+  build_time: Unknown
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: castos
+  name: Castos
+  revenue_mrr: 85000
+  category: saas
+  founder_name: Geoff Roberts (co-founder with Dimitris Georgakopoulos and Dave Wong)
+  founder_age: 0
+  build_time: 2 years (730 days)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: cardstock
+  name: Cardstock
+  revenue_mrr: 75000
+  category: ai_tool
+  founder_name: Kyle Fowler
+  founder_age: 0
+  build_time: N/A
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: focusmate
+  name: Focusmate
+  revenue_mrr: 85000
+  category: content
+  founder_name: Taylor Jacobson
+  founder_age: 0
+  build_time: 50 days
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: zernio
+  name: Zernio
+  revenue_mrr: 85000
+  category: dev_tool
+  founder_name: Miquel Palet
+  founder_age: 0
+  build_time: Not specified in search results
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: paykickstart
+  name: PayKickstart
+  revenue_mrr: 85000
+  category: saas
+  founder_name: Mark Thompson
+  founder_age: 0
+  build_time: 6 months for initial internal version; later turned into product
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: email_engine_app
+  name: Email Engine App
+  revenue_mrr: 14000
+  category: utility
+  founder_name: Marcus Biel
+  founder_age: 0
+  build_time: Initial prototype built as a side project; company started ~4 years
+    ago with gradual iteration.
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: superx
+  name: SuperX
+  revenue_mrr: 21000
+  category: dev_tool
+  founder_name: Rob Hallam
+  founder_age: 0
+  build_time: 4 months (launched publicly 4 months ago)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: wp_wartung24_webwisser_gmbh
+  name: WP-Wartung24 (Webwisser GmbH)
+  revenue_mrr: 90000
+  category: saas
+  founder_name: Nirmal Gyanwali
+  founder_age: 0
+  build_time: Started in 2015, gradually scaled to 25-person team over 5+ years
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: taker
+  name: Taker
+  revenue_mrr: 85000
+  category: ai_tool
+  founder_name: Krish Ramineni (co-founder Sam Udotong)
+  founder_age: 0
+  build_time: 60 days
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: seo_utils
+  name: SEO Utils
+  revenue_mrr: 10000
+  category: content
+  founder_name: Jacky Chou
+  founder_age: 0
+  build_time: Started in 2016, grew organically over years
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: mentions
+  name: Mentions
+  revenue_mrr: 20000
+  category: ai_tool
+  founder_name: Yasser Elsaid
+  founder_age: 0
+  build_time: 117 days to $1M ARR
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: fomo
+  name: Fomo
+  revenue_mrr: 90000
+  category: ecommerce
+  founder_name: Ryan Kulp
+  founder_age: 0
+  build_time: Acquired existing app (Notify) in 2016, rebuilt and rebranded over several
+    years
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: buddies_hr
+  name: Buddies HR
+  revenue_mrr: 6000
+  category: utility
+  founder_name: Not disclosed in snippet
+  founder_age: 0
+  build_time: Not specified, startup costs $200
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: slopes
+  name: Slopes
+  revenue_mrr: 85000
+  category: content
+  founder_name: Curt Nichols
+  founder_age: 0
+  build_time: Started winter 2016/17
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: unplugged
+  name: Unplugged
+  revenue_mrr: 5000
+  category: content
+  founder_name: Felix (co-founder with James Baduor)
+  founder_age: 0
+  build_time: N/A
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: rocketsim_for_xcode
+  name: RocketSim for Xcode
+  revenue_mrr: 8000
+  category: utility
+  founder_name: Unknown (Starter Story AI-researched profile, not founder-written)
+  founder_age: 0
+  build_time: Unknown
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: one_sec
+  name: One Sec
+  revenue_mrr: 10000
+  category: utility
+  founder_name: Richard Miles and Laura Betterly
+  founder_age: 0
+  build_time: Launched during pandemic (2020), built over time
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: darkroom
+  name: Darkroom
+  revenue_mrr: 5000
+  category: dev_tool
+  founder_name: Alexander Isora
+  founder_age: 0
+  build_time: 160 hours (MVP)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: by_default
+  name: By Default
+  revenue_mrr: 10000
+  category: education
+  founder_name: Ritika Mehta
+  founder_age: 0
+  build_time: unknown (iterative development)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: overcast
+  name: Overcast
+  revenue_mrr: 14000
+  category: mobile_app
+  founder_name: Christian Tuskes
+  founder_age: 0
+  build_time: Not specified in snippet
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: ai_podcasting
+  name: AI Podcasting
+  revenue_mrr: 15000
+  category: ai_tool
+  founder_name: Blaine Bolus, Ramon Barrios, Justin
+  founder_age: 0
+  build_time: 14 days (initial MVP)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: alfima
+  name: Alfima
+  revenue_mrr: 65000
+  category: content
+  founder_name: Dean and Dion
+  founder_age: 0
+  build_time: unknown (likely years)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: boardable
+  name: Boardable
+  revenue_mrr: 100000
+  category: ai_tool
+  founder_name: Jacob Jaquet
+  founder_age: 0
+  build_time: Not specified (launched MVP quickly after graduating)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: brainrotmov
+  name: Brainrot.mov
+  revenue_mrr: 18000
+  category: ecommerce
+  founder_name: Not specified in snippet
+  founder_age: 0
+  build_time: Not specified
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: outboundsync
+  name: OutboundSync
+  revenue_mrr: 35000
+  category: ecommerce
+  founder_name: Two founders with 14+ years of e-commerce experience
+  founder_age: 0
+  build_time: Not specified; built a proprietary speed analysis tool over time from
+    previous client work.
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: waterllama
+  name: Waterllama
+  revenue_mrr: 100000
+  category: ai_tool
+  founder_name: Jacob Jaquet
+  founder_age: 0
+  build_time: not specified (started with MVP as Word document)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: statusgator
+  name: StatusGator
+  revenue_mrr: 17000
+  category: saas
+  founder_name: Nuno Facha
+  founder_age: 0
+  build_time: Initial beta launched in 2018, continuous development
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: essaygrader
+  name: EssayGrader
+  revenue_mrr: 85000
+  category: education
+  founder_name: Sara Davies
+  founder_age: 0
+  build_time: Not specified (website built with WordPress)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: involveme
+  name: Involve.me
+  revenue_mrr: 85000
+  category: ai_tool
+  founder_name: John Rush
+  founder_age: 0
+  build_time: Over 3 years (started 2022, continuously adding apps)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: indie_hackers
+  name: Indie Hackers
+  revenue_mrr: 6000
+  category: dev_tool
+  founder_name: Maximilian Fleitmann and Sina Sadegh
+  founder_age: 0
+  build_time: Weekend launch with basic landing page, then started selling immediately
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: parabola
+  name: Parabola
+  revenue_mrr: 85000
+  category: ecommerce
+  founder_name: Eugene Ravitsky and brother Mike
+  founder_age: 0
+  build_time: Not specified, but started with a BigCommerce website to prove concept
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: design_buffs
+  name: Design Buffs
+  revenue_mrr: 12000
+  category: saas
+  founder_name: Aun Ali
+  founder_age: 0
+  build_time: Not specified (started with market research and initial investment)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: apitemplateio
+  name: APITemplate.io
+  revenue_mrr: 30000
+  category: dev_tool
+  founder_name: Jacky Tan
+  founder_age: 0
+  build_time: 3 months (initial product)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: grain
+  name: Grain
+  revenue_mrr: 85000
+  category: ai_tool
+  founder_name: Daniel W. Chen
+  founder_age: 0
+  build_time: Not specified (iterated after initial failed MVP)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: pyimagesearch
+  name: PyImageSearch
+  revenue_mrr: 50000
+  category: content
+  founder_name: Itai Danan
+  founder_age: 0
+  build_time: Grown organically over years; launched as side hustle while working
+    at Autodesk/Google
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: pganalyze
+  name: pganalyze
+  revenue_mrr: 85000
+  category: ecommerce
+  founder_name: Two founders with 14 years of eCommerce experience
+  founder_age: 0
+  build_time: Not specified (existing tool repurposed)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: questionpro
+  name: QuestionPro
+  revenue_mrr: 100000
+  category: utility
+  founder_name: Vivek Bhaskaran
+  founder_age: 0
+  build_time: Started in 2005, bootstrapped for years
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: nothing_much_happens
+  name: Nothing Much Happens
+  revenue_mrr: 43000
+  category: ai_tool
+  founder_name: Jacob Seeger
+  founder_age: 0
+  build_time: 10 months to $1M ARR (specific build time not given)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: vibesail
+  name: VibeSail
+  revenue_mrr: 8000
+  category: dev_tool
+  founder_name: Nimrod (CEO & co-founder, with cousin Tal)
+  founder_age: 0
+  build_time: Not specified in snippet, but iterative development over months
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: runflow
+  name: Runflow
+  revenue_mrr: 55000
+  category: health
+  founder_name: Steve (tech developer) with Paris (fractional CMO)
+  founder_age: 0
+  build_time: Months (exact time undisclosed)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: post_bridge
+  name: Post Bridge
+  revenue_mrr: 20000
+  category: content
+  founder_name: Jason Coleman (co-founder with wife Kimberly)
+  founder_age: 0
+  build_time: Not specified (started 2010, based on earlier e-commerce experience)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: superpath_job_board_app
+  name: Superpath Job Board App
+  revenue_mrr: 42000
+  category: content
+  founder_name: John Jonas
+  founder_age: 0
+  build_time: Started in 2009
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: suggestion_ox
+  name: Suggestion Ox
+  revenue_mrr: 28000
+  category: saas
+  founder_name: Felix Norton
+  founder_age: 0
+  build_time: Several years (started as side project during university, formalized
+    later)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: gymdesk
+  name: Gymdesk
+  revenue_mrr: 40000
+  category: health
+  founder_name: Eran Galperin
+  founder_age: 0
+  build_time: 4 months (nights and weekends while working a full-time job)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: seotestingcom
+  name: SEOTesting.com
+  revenue_mrr: 18000
+  category: utility
+  founder_name: 2 founders (names not disclosed)
+  founder_age: 0
+  build_time: Not specified (started 2022, ended 2024)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: learn_grant_writing
+  name: Learn Grant Writing
+  revenue_mrr: 100000
+  category: education
+  founder_name: Meredith Noble
+  founder_age: 0
+  build_time: Not specified
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: shift
+  name: Shift
+  revenue_mrr: 50000
+  category: dev_tool
+  founder_name: Cyril (French developer)
+  founder_age: 0
+  build_time: Started 3 years ago; 2.5 years to reach salary
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: erly
+  name: Erly
+  revenue_mrr: 50000
+  category: content
+  founder_name: Jake Glacer
+  founder_age: 0
+  build_time: Not specified (launch to $50K/mo in 4 months)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: prosperstack
+  name: ProsperStack
+  revenue_mrr: 33000
+  category: ecommerce
+  founder_name: Two founders with 14 years of eCommerce experience
+  founder_age: 0
+  build_time: Not specified, built over time from client work
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: aicontentfy
+  name: AIContentfy
+  revenue_mrr: 85000
+  category: ai_tool
+  founder_name: Daniel W. Chen
+  founder_age: 0
+  build_time: Not specified (MVP launched, iterated based on feedback)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: text_request
+  name: Text Request
+  revenue_mrr: 85000
+  category: utility
+  founder_name: Richard Miles and Laura Betterly
+  founder_age: 0
+  build_time: Launched during pandemic (2020), no specific build time given
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: tech_lockdown
+  name: Tech Lockdown
+  revenue_mrr: 15000
+  category: saas
+  founder_name: Ben Bozzay
+  founder_age: 0
+  build_time: Not specified (side project with $200 startup costs)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: live_tourney
+  name: Live Tourney
+  revenue_mrr: 40000
+  category: saas
+  founder_name: Matt Robinson
+  founder_age: 0
+  build_time: 2 months
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: geocodio
+  name: Geocodio
+  revenue_mrr: 100000
+  category: ai_tool
+  founder_name: Unknown solo founder
+  founder_age: 0
+  build_time: Unknown
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: skimmer
+  name: Skimmer
+  revenue_mrr: 85000
+  category: utility
+  founder_name: Hasan
+  founder_age: 0
+  build_time: Less than 2 years
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: starpop
+  name: Starpop
+  revenue_mrr: 10000
+  category: dev_tool
+  founder_name: AJ (full name not disclosed)
+  founder_age: 0
+  build_time: Initial version built over several months (launched ~2016)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: houcks_newsletter
+  name: Houck’s Newsletter
+  revenue_mrr: 50000
+  category: education
+  founder_name: Pat Walls
+  founder_age: 0
+  build_time: Not specified (evolved over time)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: marketing_max
+  name: Marketing Max
+  revenue_mrr: 42000
+  category: ecommerce
+  founder_name: Max (co-founder, CEO; former Amazon employee; co-founder is a PhD
+    in AI)
+  founder_age: 0
+  build_time: Weekend MVP (first version), second MVP in April (refined over ~6 months
+    from October start)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: exit_five
+  name: Exit Five
+  revenue_mrr: 85000
+  category: utility
+  founder_name: Unknown (3 co-founders)
+  founder_age: 0
+  build_time: Unknown
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: launch_club
+  name: Launch Club
+  revenue_mrr: 29000
+  category: content
+  founder_name: 'Geoff Roberts (co-founders: Dimitris Georgakopoulos, Dave Wong)'
+  founder_age: 0
+  build_time: 730 days
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: newsletter_operator
+  name: Newsletter Operator
+  revenue_mrr: 100000
+  category: content
+  founder_name: Tyler Denk
+  founder_age: 0
+  build_time: 12 months to MVP
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: why_we_buy
+  name: Why We Buy
+  revenue_mrr: 85000
+  category: content
+  founder_name: Bhanu Teja Pachipulusu
+  founder_age: 0
+  build_time: ~6 weeks to first 50 customers
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: refactoring
+  name: Refactoring
+  revenue_mrr: 25000
+  category: ai_tool
+  founder_name: Dean Logan (co-founder with father Al Logan and CTO Joe Burger)
+  founder_age: 0
+  build_time: 2+ years (beta tested from 2009, launched 2011)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: the_pour_over
+  name: The Pour Over
+  revenue_mrr: 100000
+  category: ecommerce
+  founder_name: Kristoffer (co-founder with Martin)
+  founder_age: 0
+  build_time: First year spent on development; launched around 2022
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: heated
+  name: Heated
+  revenue_mrr: 28000
+  category: content
+  founder_name: Unknown (solo founder per Starter Story score)
+  founder_age: 0
+  build_time: Unknown
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: orshot
+  name: Orshot
+  revenue_mrr: 6000
+  category: content
+  founder_name: Unknown (solo founder)
+  founder_age: 0
+  build_time: Not specified
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: the_bubble_bubble_report
+  name: The Bubble Bubble Report
+  revenue_mrr: 19000
+  category: finance
+  founder_name: Bohdan Drozdov
+  founder_age: 0
+  build_time: 3 months
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: distribb
+  name: Distribb
+  revenue_mrr: 8000
+  category: utility
+  founder_name: Hasan (last name unknown, from Lebanon)
+  founder_age: 0
+  build_time: Less than 2 years to reach 80k registered users
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: pragmatic_engineer
+  name: Pragmatic Engineer
+  revenue_mrr: 5000
+  category: health
+  founder_name: Dan Prince
+  founder_age: 0
+  build_time: Not specified (business started in 1993)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: the_feed_media
+  name: The Feed Media
+  revenue_mrr: 85000
+  category: content
+  founder_name: Ash (co-founder, team of 2)
+  founder_age: 0
+  build_time: 1 week
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: strategy_breakdowns
+  name: Strategy Breakdowns
+  revenue_mrr: 42000
+  category: finance
+  founder_name: Dawson Botsford
+  founder_age: 0
+  build_time: 5 days
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: shipfast
+  name: ShipFast
+  revenue_mrr: 65000
+  category: saas
+  founder_name: Marc Lou (computer science graduate, shipped 16 products in 2 years
+    prior)
+  founder_age: 0
+  build_time: 7 days
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: brainrot
+  name: Brainrot
+  revenue_mrr: 26000
+  category: ai_tool
+  founder_name: Unnamed solo founder
+  founder_age: 0
+  build_time: Not specified (likely a few weeks with Bubble.io)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: design_joy
+  name: Design Joy
+  revenue_mrr: 165000
+  category: saas
+  founder_name: Brett Williams
+  founder_age: 0
+  build_time: 3 days (one weekend in 2017)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: sunsama
+  name: Sunsama
+  revenue_mrr: 125000
+  category: ecommerce
+  founder_name: Yash Chavan
+  founder_age: 0
+  build_time: 3 months (pre-sold before building, beta in September, final MVP in
+    December)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: coderpad
+  name: CoderPad
+  revenue_mrr: 330000
+  category: dev_tool
+  founder_name: AJ
+  founder_age: 0
+  build_time: Not specified (launched ~10 years ago)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: hampton
+  name: Hampton
+  revenue_mrr: 650000
+  category: saas
+  founder_name: Eran Galperin
+  founder_age: 0
+  build_time: 4 months (nights and weekends while working full-time)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: pinggg
+  name: ping.gg
+  revenue_mrr: 250000
+  category: dev_tool
+  founder_name: AJ (last name not provided)
+  founder_age: 0
+  build_time: Not specified, but likely months
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: maker_mind
+  name: Maker Mind
+  revenue_mrr: 1000
+  category: dev_tool
+  founder_name: Julien Nahum (former AWS SDE)
+  founder_age: 0
+  build_time: 4 days (MVP)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: buffer
+  name: Buffer
+  revenue_mrr: 850000
+  category: content
+  founder_name: Davis Baer
+  founder_age: 0
+  build_time: Several months (built alongside co-founder, not explicitly stated)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: kit
+  name: Kit
+  revenue_mrr: 3600000
+  category: dev_tool
+  founder_name: Sebastian Röhl
+  founder_age: 0
+  build_time: 2 months
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: building_a_second_brain_forte_labs
+  name: Building a Second Brain (Forte Labs)
+  revenue_mrr: 125000
+  category: education
+  founder_name: Yu-An (Alan) Chan
+  founder_age: 0
+  build_time: 26 months (8 months closed alpha + 18 months public beta)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: zapier
+  name: Zapier
+  revenue_mrr: 11700000
+  category: utility
+  founder_name: Jeremy Redman
+  founder_age: 0
+  build_time: 100 days
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: vital_vitalio
+  name: Vital (vital.io)
+  revenue_mrr: 1300000
+  category: utility
+  founder_name: 2 anonymous founders with 14 years eCommerce experience
+  founder_age: 0
+  build_time: Built incrementally over months while servicing clients
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: dailydev
+  name: daily.dev
+  revenue_mrr: 3600000
+  category: finance
+  founder_name: Aun Ali
+  founder_age: 0
+  build_time: Not specified, but launched with a team and initial investment
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: well_copy
+  name: Well Copy
+  revenue_mrr: 500000
+  category: ai_tool
+  founder_name: Malcolm Tyson
+  founder_age: 0
+  build_time: 1 month (November to December 2020)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: jotform
+  name: JotForm
+  revenue_mrr: 8400000
+  category: marketplace
+  founder_name: Jaime Nacach
+  founder_age: 0
+  build_time: Not specified (launched with one-page landing page)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: butcherbox
+  name: ButcherBox
+  revenue_mrr: 45900000
+  category: saas
+  founder_name: Amar Ghose
+  founder_age: 0
+  build_time: 180 days
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+  tagline: Meat subscription box delivering high-quality meat to US households
+- id: canny
+  name: Canny
+  revenue_mrr: 290000
+  category: finance
+  founder_name: Uzair Farooq
+  founder_age: 0
+  build_time: 6 months (first version)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: visme
+  name: Visme
+  revenue_mrr: 1500000
+  category: content
+  founder_name: Payman Taei
+  founder_age: 0
+  build_time: Launched beta in mid-2013, built over several months from scratch
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: distro
+  name: Distro
+  revenue_mrr: 285000
+  category: marketplace
+  founder_name: Chad Ingram
+  founder_age: 0
+  build_time: 8 months to $2M ARR (simultaneous process prototyping and coding)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: kajabi
+  name: Kajabi
+  revenue_mrr: 8400000
+  category: education
+  founder_name: Graham Cochrane
+  founder_age: 0
+  build_time: Initial product built in days (first $45 sale within 24 hours of launch)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: foursquare
+  name: Foursquare
+  revenue_mrr: 4900000
+  category: saas
+  founder_name: Avneesh (former engineer at Instagram, Microsoft, Foursquare, Dropbox)
+  founder_age: 0
+  build_time: Several months (initial prototype, then iterated to add more data sources
+    over 8 months before monetizing)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: design_pickle
+  name: Design Pickle
+  revenue_mrr: 2500000
+  category: content
+  founder_name: Marilyn Wo
+  founder_age: 0
+  build_time: Pivoted from freelance in 2015; initial version launched within weeks
+    of deciding productized model
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: close
+  name: Close
+  revenue_mrr: 3800000
+  category: utility
+  founder_name: Richard Miles and Laura Betterly
+  founder_age: 0
+  build_time: not specified (launched during pandemic)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: icontact
+  name: iContact
+  revenue_mrr: 3100000
+  category: utility
+  founder_name: Ryan Allis (co-founder Aaron Houghton)
+  founder_age: 0
+  build_time: 365 days (1 year)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: time_doctor
+  name: Time Doctor
+  revenue_mrr: 1900000
+  category: productivity
+  founder_name: Rob Rawson and Liam Martin
+  founder_age: 0
+  build_time: 548 days (initial version 1-1.5 years)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: buddy_media
+  name: Buddy Media
+  revenue_mrr: 4200000
+  category: content
+  founder_name: John Leider
+  founder_age: 0
+  build_time: Started in 2016, alpha release on GitHub
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: doist
+  name: Doist
+  revenue_mrr: 1700000
+  category: ai_tool
+  founder_name: Jacob Jaquet
+  founder_age: 0
+  build_time: Launched MVP as a Word document, later evolved into SaaS
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: jenni_ai
+  name: Jenni AI
+  revenue_mrr: 650000
+  category: ai_tool
+  founder_name: David Park
+  founder_age: 0
+  build_time: 2 years from MVP to $5M ARR
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: ticket_tailor
+  name: Ticket Tailor
+  revenue_mrr: 475000
+  category: saas
+  founder_name: Jonny (full name not provided in results)
+  founder_age: 0
+  build_time: Unknown – started around 2011 while at university, iterative growth
+    over 10+ years
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: spyfu
+  name: SpyFu
+  revenue_mrr: 600000
+  category: utility
+  founder_name: Hasan
+  founder_age: 0
+  build_time: 4 months to launch first version, 2 years to current state
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: banner_bear
+  name: Banner Bear
+  revenue_mrr: 48000
+  category: ecommerce
+  founder_name: Jon Yongfook Cockle
+  founder_age: 0
+  build_time: 210 days
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: boostlingo
+  name: Boostlingo
+  revenue_mrr: 500000
+  category: dev_tool
+  founder_name: Bryan Forrester
+  founder_age: 0
+  build_time: 2 years
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: bee_free
+  name: BEE free
+  revenue_mrr: 850000
+  category: content
+  founder_name: Ovi Negrean
+  founder_age: 0
+  build_time: Unknown (iterated from internal tools over months)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: snappa
+  name: Snappa
+  revenue_mrr: 85000
+  category: content
+  founder_name: Christopher Gimmer and co-founder Marc
+  founder_age: 0
+  build_time: 8 months
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: proposify
+  name: Proposify
+  revenue_mrr: 650000
+  category: saas
+  founder_name: Kyle Racki
+  founder_age: 0
+  build_time: Several months (MVP launched in 2013)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: agorapulse
+  name: Agorapulse
+  revenue_mrr: 1700000
+  category: dev_tool
+  founder_name: Jannik (co-founder and CEO), previous 6 startups, experienced freelancer
+  founder_age: 0
+  build_time: First version cost €50k, built over months using WordPress and a local
+    developer
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: you_can_book_me
+  name: You Can Book Me
+  revenue_mrr: 415000
+  category: utility
+  founder_name: Bridget Harris
+  founder_age: 0
+  build_time: Not specified (bootstrapped, launched around 2010)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: zenmaid
+  name: Zenmaid
+  revenue_mrr: 200000
+  category: content
+  founder_name: Amar Ghose (co-founder with Arun)
+  founder_age: 0
+  build_time: 6 months
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: woopra
+  name: Woopra
+  revenue_mrr: 300000
+  category: ai_tool
+  founder_name: Andrew (co-founder with Michael)
+  founder_age: 0
+  build_time: 3 days for MVP
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: omnisend
+  name: Omnisend
+  revenue_mrr: 4200000
+  category: ecommerce
+  founder_name: Rytis Lauris (co-founder with Justas Kriukas)
+  founder_age: 0
+  build_time: Initial version took ~2 years to refine through customer feedback
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: trustengine
+  name: TrustEngine
+  revenue_mrr: 850000
+  category: ai_tool
+  founder_name: Jacob Jaquet
+  founder_age: 0
+  build_time: MVP was a Word document, SaaS built later (exact time unknown)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: workzone
+  name: Workzone
+  revenue_mrr: 485000
+  category: health
+  founder_name: Daniel W. Chen
+  founder_age: 0
+  build_time: Not specified, but multiple iterations; initial MVP failed
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: every
+  name: Every
+  revenue_mrr: 110000
+  category: ai_tool
+  founder_name: Yasser Elsaid
+  founder_age: 0
+  build_time: 117 days to $1M ARR
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: insight_timer
+  name: Insight Timer
+  revenue_mrr: 1000000
+  category: health
+  founder_name: Christopher Plowman
+  founder_age: 0
+  build_time: approximately 1 year
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: chili_piper
+  name: Chili Piper
+  revenue_mrr: 3600000
+  category: saas
+  founder_name: Alina Vandenberghe (联合创始人兼联合CEO) 和 Nicolas (联合创始人)
+  founder_age: 0
+  build_time: 初始原型开发耗时约2年
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: paddle
+  name: Paddle
+  revenue_mrr: 6400000
+  category: ai_tool
+  founder_name: Bhanu Teja
+  founder_age: 0
+  build_time: Launched March 2023
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: proshop_erp
+  name: ProShop ERP
+  revenue_mrr: 850000
+  category: health
+  founder_name: Unknown
+  founder_age: 0
+  build_time: None
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: everflow
+  name: Everflow
+  revenue_mrr: 2500000
+  category: utility
+  founder_name: Kanwar Dhaliwal, Sam Darawish, Jonathan Blais (3 co-founders)
+  founder_age: 0
+  build_time: Several months for initial prototype; UI built in days by contractor;
+    launched 2016
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: insuredmine
+  name: InsuredMine
+  revenue_mrr: 340000
+  category: utility
+  founder_name: Unknown (solo founder stated)
+  founder_age: 0
+  build_time: Not disclosed
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: the_financial_diet
+  name: The Financial Diet
+  revenue_mrr: 125000
+  category: finance
+  founder_name: Alexis
+  founder_age: 0
+  build_time: Ongoing since 2013 (first version as hobby blog, later monetized)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: ramen_club
+  name: Ramen Club
+  revenue_mrr: 4000
+  category: content
+  founder_name: Charlie Ward
+  founder_age: 0
+  build_time: Launched October 2019 (preceded by IndieBeers meetup from Oct 2018)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: flipsnack
+  name: Flipsnack
+  revenue_mrr: 1300000
+  category: ecommerce
+  founder_name: Adam Turner (with co-founders Alex Beller and Colin Turner)
+  founder_age: 0
+  build_time: Built MVP in spare time while maintaining full-time jobs over several
+    months
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: netlify
+  name: Netlify
+  revenue_mrr: 2800000
+  category: finance
+  founder_name: Angus Cheng
+  founder_age: 0
+  build_time: 1 week for MVP
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: linear
+  name: Linear
+  revenue_mrr: 8400000
+  category: saas
+  founder_name: Hunter Hammonds
+  founder_age: 0
+  build_time: 21 days
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: scrapingbee
+  name: ScrapingBee
+  revenue_mrr: 125000
+  category: ai_tool
+  founder_name: Unknown (featured in Starter Story case study)
+  founder_age: 0
+  build_time: Not specified in snippet
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: netcore_cloud
+  name: Netcore Cloud
+  revenue_mrr: 9200000
+  category: ai_tool
+  founder_name: Rajesh Jain
+  founder_age: 0
+  build_time: Several years; initial version around 2008 after market experiments.
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: reviewsio
+  name: REVIEWS.io
+  revenue_mrr: 1000000
+  category: dev_tool
+  founder_name: Michael Dent
+  founder_age: 0
+  build_time: 3 weeks
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: drata
+  name: Drata
+  revenue_mrr: 8400000
+  category: dev_tool
+  founder_name: Christina Cacioppo
+  founder_age: 0
+  build_time: 3-4 months (from spreadsheet to automated solution)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: userflow
+  name: UserFlow
+  revenue_mrr: 335000
+  category: utility
+  founder_name: Sebastian and Esben
+  founder_age: 0
+  build_time: Initial version in 2019 after pivot; iterative development over months
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: gummysearch
+  name: GummySearch
+  revenue_mrr: 1000
+  category: content
+  founder_name: Fed (bootstrapped founder, digital nomad)
+  founder_age: 0
+  build_time: 2 weeks for initial scripts, then productized over time
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: m2m_in_motion
+  name: M2M In Motion
+  revenue_mrr: 210000
+  category: dev_tool
+  founder_name: Unnamed solo founder
+  founder_age: 0
+  build_time: None
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: interact
+  name: Interact
+  revenue_mrr: 250000
+  category: content
+  founder_name: Josh Haynam (co-founder/CEO) with two college friends
+  founder_age: 0
+  build_time: 10 years (bootstrapped, first 6 years barely scraping by)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: retention
+  name: Retention
+  revenue_mrr: 2100000
+  category: saas
+  founder_name: Adam Robinson
+  founder_age: 0
+  build_time: 8 weeks initial prototype; spun off from existing email app
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: originalityai
+  name: Originality.AI
+  revenue_mrr: 190000
+  category: utility
+  founder_name: Unknown (solo founder)
+  founder_age: 0
+  build_time: Unknown
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: global_data_consortium
+  name: Global Data Consortium
+  revenue_mrr: 1700000
+  category: ai_tool
+  founder_name: Unknown (likely Rutvik)
+  founder_age: 0
+  build_time: Unknown
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: ebsta
+  name: Ebsta
+  revenue_mrr: 250000
+  category: ai_tool
+  founder_name: Not disclosed (likely solo)
+  founder_age: 0
+  build_time: Launched September 2022
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: boast
+  name: Boast
+  revenue_mrr: 850000
+  category: finance
+  founder_name: Lloyed Lobo
+  founder_age: 0
+  build_time: Not specified (bootstrapped over years to $10M revenue)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: audiopen
+  name: AudioPen
+  revenue_mrr: 15000
+  category: ai_tool
+  founder_name: Louis Pereira
+  founder_age: 0
+  build_time: 12 hours (MVP), months of refinement
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: budgetsheet
+  name: BudgetSheet
+  revenue_mrr: 1
+  category: utility
+  founder_name: Unknown (solo founder)
+  founder_age: 0
+  build_time: Not specified in snippet
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: betterpic
+  name: BetterPic
+  revenue_mrr: 265000
+  category: ai_tool
+  founder_name: rghekiere (co-founder Miguel Rasero)
+  founder_age: 0
+  build_time: Not built from scratch; acquired existing business (was doing $1.5K/mo)
+    and scaled to $20K/mo by July 2024
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: whop
+  name: Whop
+  revenue_mrr: 11900000
+  category: marketplace
+  founder_name: Steven Schwartz (co-founders Cameron Zoub, Jack Sharkey)
+  founder_age: 0
+  build_time: Under 3 months
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: potionso
+  name: Potion.so
+  revenue_mrr: 2
+  category: utility
+  founder_name: Unknown (single founder)
+  founder_age: 0
+  build_time: Not available
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: feather
+  name: Feather
+  revenue_mrr: 1000
+  category: dev_tool
+  founder_name: Bhanu Teja Pachipulusu
+  founder_age: 0
+  build_time: many months (rebuilt from failed previous project MDX.one)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: submagic
+  name: Submagic
+  revenue_mrr: 415000
+  category: ai_tool
+  founder_name: Unknown (solo founder)
+  founder_age: 0
+  build_time: Unknown
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: wicked_reports
+  name: Wicked Reports
+  revenue_mrr: 165000
+  category: saas
+  founder_name: Scott Desgrosseilliers
+  founder_age: 0
+  build_time: 6 months
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: izooto
+  name: iZooto
+  revenue_mrr: 250000
+  category: dev_tool
+  founder_name: Vivek Khandelwal and Neel Kothari
+  founder_age: 0
+  build_time: A few months (initial prototype)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: ninety
+  name: Ninety
+  revenue_mrr: 2500000
+  category: content
+  founder_name: Mark Abbott
+  founder_age: 0
+  build_time: Multiple years (eventually), started 2017
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: konnect_insights
+  name: Konnect Insights
+  revenue_mrr: 600000
+  category: utility
+  founder_name: Sameer Narkar
+  founder_age: 0
+  build_time: 2+ years to first customer
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: the_milk_road
+  name: The Milk Road
+  revenue_mrr: 125000
+  category: finance
+  founder_name: Shaan Puri (co-founder with Ben Levy)
+  founder_age: 0
+  build_time: 30 days
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: nrich
+  name: N.Rich
+  revenue_mrr: 800000
+  category: utility
+  founder_name: Unknown solo founder
+  founder_age: 0
+  build_time: Not specified
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: summize
+  name: Summize
+  revenue_mrr: 750000
+  category: utility
+  founder_name: Unknown (solo founder)
+  founder_age: 0
+  build_time: Not mentioned
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: onramp
+  name: OnRamp
+  revenue_mrr: 85000
+  category: education
+  founder_name: Bruce Jones
+  founder_age: 0
+  build_time: unknown (started 2 years ago, built iteratively)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: warmly
+  name: Warmly
+  revenue_mrr: 265000
+  category: education
+  founder_name: Daniel Saks
+  founder_age: 0
+  build_time: Several months (stealth mode)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: metabase
+  name: Metabase
+  revenue_mrr: 1100000
+  category: ai_tool
+  founder_name: Alex Kataev
+  founder_age: 0
+  build_time: 2 days
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: countly
+  name: Countly
+  revenue_mrr: 200000
+  category: ai_tool
+  founder_name: Jacob Jaquet
+  founder_age: 0
+  build_time: MVP launched quickly as a Word document template
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: funnelytics
+  name: Funnelytics
+  revenue_mrr: 165000
+  category: utility
+  founder_name: Amar Ghose
+  founder_age: 0
+  build_time: 180 days
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: skematic
+  name: Skematic
+  revenue_mrr: 85000
+  category: dev_tool
+  founder_name: AJ (full name not disclosed)
+  founder_age: 0
+  build_time: Unknown (iterative development over months)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: apiculus
+  name: Apiculus
+  revenue_mrr: 100000
+  category: utility
+  founder_name: Unknown (single founder)
+  founder_age: 0
+  build_time: Not disclosed
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: doyouevenblogcom
+  name: DoYouEvenBlog.com
+  revenue_mrr: 3000
+  category: content
+  founder_name: Pete McPherson
+  founder_age: 0
+  build_time: Continuous since 2017
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: pfa_solutions
+  name: PFA Solutions
+  revenue_mrr: 850000
+  category: ai_tool
+  founder_name: Jacob Jaquet
+  founder_age: 0
+  build_time: Unknown (MVP launched as a Word template, then iterated into SaaS)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: attribytes
+  name: Attribytes
+  revenue_mrr: 415000
+  category: saas
+  founder_name: Adam（联合创始人）
+  founder_age: 0
+  build_time: 数年（从2016年开始，逐步增长）
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: quickli
+  name: Quickli
+  revenue_mrr: 415000
+  category: content
+  founder_name: Charlie Clark
+  founder_age: 0
+  build_time: 2 weeks (MVP)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: vivor
+  name: Vivor
+  revenue_mrr: 42000
+  category: finance
+  founder_name: Ian Manners
+  founder_age: 0
+  build_time: None
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: ticketnology
+  name: Ticketnology
+  revenue_mrr: 165000
+  category: health
+  founder_name: Not specified in snippet
+  founder_age: 0
+  build_time: Not specified
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: niche_academy
+  name: Niche Academy
+  revenue_mrr: 375000
+  category: education
+  founder_name: Daniel W. Chen
+  founder_age: 0
+  build_time: Not specified (iterated over multiple versions)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: flashlight_learning
+  name: Flashlight Learning
+  revenue_mrr: 335000
+  category: education
+  founder_name: Nimrod (co-founder Tal)
+  founder_age: 0
+  build_time: Not specified, but developed over time
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: snoball
+  name: Snoball
+  revenue_mrr: 85000
+  category: ai_tool
+  founder_name: Daniel W. Chen
+  founder_age: 0
+  build_time: unknown (initial MVP failed, refined over time)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: truebase
+  name: Truebase
+  revenue_mrr: 38000
+  category: utility
+  founder_name: Unknown (1 founder, name not disclosed)
+  founder_age: 0
+  build_time: Unknown
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: zm_rails
+  name: Zūm Rails
+  revenue_mrr: 1100000
+  category: ecommerce
+  founder_name: Two founders with 14 years of eCommerce experience
+  founder_age: 0
+  build_time: Not specified (started in 2022, ended 2024)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: pagely
+  name: Pagely
+  revenue_mrr: 235000
+  category: dev_tool
+  founder_name: Georgi Petrov and Terry Kyle
+  founder_age: 0
+  build_time: Initial server built quickly, first customers in a day
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: smrtphone
+  name: smrtPhone
+  revenue_mrr: 360000
+  category: saas
+  founder_name: Thierry Genoyer
+  founder_age: 0
+  build_time: Unknown (started in late 1990s)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: iterateai
+  name: Iterate.ai
+  revenue_mrr: 600000
+  category: ai_tool
+  founder_name: Abhilash (presumed, not confirmed in snippet)
+  founder_age: 0
+  build_time: Not specified
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: lifebio
+  name: LifeBio
+  revenue_mrr: 165000
+  category: ai_tool
+  founder_name: Not specified in snippet (likely team)
+  founder_age: 0
+  build_time: Not specified
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: e_claim
+  name: E-Claim
+  revenue_mrr: 210000
+  category: ai_tool
+  founder_name: Nico
+  founder_age: 0
+  build_time: 3–4 days for MVP, ~1 week total
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: curricula
+  name: Curricula
+  revenue_mrr: 125000
+  category: education
+  founder_name: Jacques Hopkins
+  founder_age: 0
+  build_time: 8 months
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: elevar
+  name: Elevar
+  revenue_mrr: 550000
+  category: ecommerce
+  founder_name: Hasan (full name not provided)
+  founder_age: 0
+  build_time: Not disclosed
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: aihello
+  name: AiHello
+  revenue_mrr: 15000
+  category: ai_tool
+  founder_name: Louis Pereira (inferred)
+  founder_age: 0
+  build_time: Not specified in snippet
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: weekend_club
+  name: Weekend Club
+  revenue_mrr: 4000
+  category: content
+  founder_name: Charlie Ward
+  founder_age: 0
+  build_time: ~1 year of community building (started IndieBeers meetup Oct 2018, launched
+    Ramen Club Oct 2019)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: webmerge
+  name: WebMerge
+  revenue_mrr: 500000
+  category: education
+  founder_name: Gergo (serial entrepreneur, previously founded and exited startups)
+  founder_age: 0
+  build_time: Not specified
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: tailscale
+  name: Tailscale
+  revenue_mrr: 3800000
+  category: ai_tool
+  founder_name: Troy Munson
+  founder_age: 0
+  build_time: 5 weeks
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: chatprd
+  name: ChatPRD
+  revenue_mrr: 100000
+  category: dev_tool
+  founder_name: AJ (solo founder, full name not disclosed in sources)
+  founder_age: 0
+  build_time: Initial version built over a weekend? (not specified, but iterative
+    development over years)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: growmotely
+  name: Growmotely
+  revenue_mrr: 130000
+  category: utility
+  founder_name: Amar Ghose
+  founder_age: 0
+  build_time: 180 days (6 months)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: arcads
+  name: ArcAds
+  revenue_mrr: 850000
+  category: ai_tool
+  founder_name: AJ (full name not disclosed)
+  founder_age: 0
+  build_time: Not specified (initial version built quickly as a static site generator)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: zero
+  name: Zero
+  revenue_mrr: 1000000
+  category: ai_tool
+  founder_name: Jacob Jaquet
+  founder_age: 0
+  build_time: Unknown (MVP was a Word document, then evolved into SaaS)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: strike_graph
+  name: Strike Graph
+  revenue_mrr: 415000
+  category: utility
+  founder_name: Unnamed (solo founder)
+  founder_age: 0
+  build_time: Unknown
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: retrainai
+  name: Retrain.AI
+  revenue_mrr: 600000
+  category: education
+  founder_name: Daniel Bitton
+  founder_age: 0
+  build_time: Built initial version for $10,000, launched in 2023
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: cluely
+  name: Cluely
+  revenue_mrr: 600000
+  category: ai_tool
+  founder_name: Roy Lee
+  founder_age: 0
+  build_time: Unknown from available data
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: liner_ai
+  name: LINER AI
+  revenue_mrr: 800000
+  category: ai_tool
+  founder_name: Luke Jinu Kim (2 co-founders)
+  founder_age: 0
+  build_time: Unknown
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: sniply
+  name: Snip.ly
+  revenue_mrr: 33000
+  category: ai_tool
+  founder_name: Amar Ghose
+  founder_age: 0
+  build_time: 6 months
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: onlinejobsph
+  name: Onlinejobsph
+  revenue_mrr: 1200000
+  category: saas
+  founder_name: John Jonas (with business partner Dan)
+  founder_age: 0
+  build_time: Launched in 2009; evolved over years
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: calm
+  name: Calm
+  revenue_mrr: 29600000
+  category: health
+  founder_name: Alex Tew
+  founder_age: 0
+  build_time: 4 days (initial website)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: legora
+  name: Legora
+  revenue_mrr: 8400000
+  category: dev_tool
+  founder_name: Unknown (solo founder)
+  founder_age: 0
+  build_time: Unknown
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: sidekiq
+  name: Sidekiq
+  revenue_mrr: 240000
+  category: ai_tool
+  founder_name: Unknown (case study on Starter Story)
+  founder_age: 0
+  build_time: 52 days (estimated from the parent article)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: tally_forms
+  name: Tally Forms
+  revenue_mrr: 415000
+  category: utility
+  founder_name: Jeremy Redman
+  founder_age: 0
+  build_time: 100 days
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: superwall
+  name: Superwall
+  revenue_mrr: 300000
+  category: ai_tool
+  founder_name: Mau Baron
+  founder_age: 0
+  build_time: 3 days
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: cursor
+  name: Cursor
+  revenue_mrr: 8400000
+  category: ai_tool
+  founder_name: Hassam
+  founder_age: 0
+  build_time: 48 hours
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: enfuce
+  name: Enfuce
+  revenue_mrr: 600000
+  category: finance
+  founder_name: Charles Carette, Timothée Jauffret, Rémi Beaufils
+  founder_age: 0
+  build_time: Over 7 years ago (started as a side project)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: less_annoying_crm
+  name: Less Annoying CRM
+  revenue_mrr: 335000
+  category: utility
+  founder_name: Amar Ghose
+  founder_age: 0
+  build_time: 180 days
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: groundcover
+  name: Groundcover
+  revenue_mrr: 415000
+  category: health
+  founder_name: Unknown (single founder likely)
+  founder_age: 0
+  build_time: Not specified
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: outrank
+  name: Outrank
+  revenue_mrr: 275000
+  category: ai_tool
+  founder_name: Thibaut (Tibo)
+  founder_age: 0
+  build_time: Not specified
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: launch_fast
+  name: Launch Fast
+  revenue_mrr: 20000
+  category: ai_tool
+  founder_name: Hassam
+  founder_age: 0
+  build_time: 48 hours
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: activecampaign
+  name: ActiveCampaign
+  revenue_mrr: 4200000
+  category: utility
+  founder_name: Jason VandeBoom（艺术学士，通过咨询自筹资金）
+  founder_age: 0
+  build_time: 1年构建初始内部部署版本（2003年开始）；后转型SaaS
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: saastr
+  name: SaaStr
+  revenue_mrr: 415000
+  category: content
+  founder_name: Jason VandeBoom
+  founder_age: 0
+  build_time: 1 year for initial on-premise MVP
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: elevenlabs
+  name: ElevenLabs
+  revenue_mrr: 37500000
+  category: dev_tool
+  founder_name: Mati Staniszewski (co-founder, name of second founder not specified)
+  founder_age: 0
+  build_time: Not specified in snippet; company launched before 2023 with iterative
+    development.
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: minimalist_phone
+  name: minimalist phone
+  revenue_mrr: 20000
+  category: mobile_app
+  founder_name: Martin Morávek
+  founder_age: 0
+  build_time: Unknown
+  tags:
+  - vibecoding
+  - pending
+  sources:
+  - starter_story
+  status: pending
+- id: justin_welsh
+  name: Justin Welsh
+  revenue_mrr: 140000
+  category: education
+  founder_name: Justin Welsh, former SVP Sales at PatientPop
+  founder_age: 0
+  build_time: 3-5 years to scale; began writing on LinkedIn in 2019
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: flodesk
+  name: Flodesk
+  revenue_mrr: 2500000
+  category: content
+  founder_name: Martha Bitar, Rebecca Shostak, Trong Dong — Martha ex-HoneyBook, Rebecca
+    design/UCLA background, Trong CTO from Vietnam
+  founder_age: 0
+  build_time: 288 days (~9.5 months)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: hurdlr
+  name: Hurdlr
+  revenue_mrr: 100000
+  category: finance
+  founder_name: Dawson Botsford
+  founder_age: 0
+  build_time: Hours (built on final day of a month-long hackathon)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: nylas
+  name: Nylas
+  revenue_mrr: 6300000
+  category: mobile_app
+  founder_name: Sarah
+  founder_age: 0
+  build_time: 60 days
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: axosoftcom
+  name: Axosoft.com
+  revenue_mrr: 415000
+  category: ai_tool
+  founder_name: Jacob Jaquet
+  founder_age: 0
+  build_time: MVP was a Word document template; SaaS built solo over time
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: happyfox
+  name: HappyFox
+  revenue_mrr: 1700000
+  category: mobile_app
+  founder_name: Sarah (@hhpriestess)
+  founder_age: 0
+  build_time: 60 days
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: yellowdig
+  name: Yellowdig
+  revenue_mrr: 360000
+  category: education
+  founder_name: Yu-An (Alan) Chan
+  founder_age: 0
+  build_time: 26 months (8-month alpha + 18-month public beta)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: levanta
+  name: Levanta
+  revenue_mrr: 250000
+  category: marketplace
+  founder_name: Gino Ferrand
+  founder_age: 0
+  build_time: Started in 2013; bootstrapped with $15k; no exact build time in snippet
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: railsware
+  name: Railsware
+  revenue_mrr: 1700000
+  category: utility
+  founder_name: Yaroslav Lazor (30+ years software engineer/product manager from Ukraine)
+  founder_age: 0
+  build_time: Started 2007; Mailtrap emerged from iterative internal tooling experiments
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: vinsolutions
+  name: VinSolutions
+  revenue_mrr: 2500000
+  category: saas
+  founder_name: Matt Watson
+  founder_age: 0
+  build_time: Unknown from search results
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: chainguard
+  name: Chainguard
+  revenue_mrr: 3400000
+  category: dev_tool
+  founder_name: Dan Lorenc (CEO), with co-founders Matt Moore and another engineer.
+  founder_age: 0
+  build_time: Founded 2021, reached ~$40M ARR in about two years
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: stan
+  name: Stan
+  revenue_mrr: 2300000
+  category: content
+  founder_name: Robert Brandl
+  founder_age: 0
+  build_time: N/A
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: bustem
+  name: Bustem
+  revenue_mrr: 300000
+  category: ai_tool
+  founder_name: Sarah (@hhpriestess)
+  founder_age: 0
+  build_time: 60 days
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: tegus
+  name: Tegus
+  revenue_mrr: 6500000
+  category: education
+  founder_name: Markus Frind
+  founder_age: 0
+  build_time: 2 weeks
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: propgpt
+  name: PropGPT
+  revenue_mrr: 100000
+  category: ai_tool
+  founder_name: John Rush
+  founder_age: 0
+  build_time: 2 hours
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: symmetry
+  name: Symmetry
+  revenue_mrr: 135000
+  category: education
+  founder_name: Alan Yu-An Chan
+  founder_age: 0
+  build_time: 26 months (8-month closed alpha + 18-month public beta, 300+ iterations)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: tbpn
+  name: TBPN
+  revenue_mrr: 415000
+  category: finance
+  founder_name: Dan Ni
+  founder_age: 0
+  build_time: Not specified; reached 1,000 subscribers in first month
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: chatbase
+  name: Chatbase
+  revenue_mrr: 750000
+  category: education
+  founder_name: Yasser Elsaid
+  founder_age: 0
+  build_time: 60 days (2 months)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: golf_genius_software
+  name: Golf Genius Software
+  revenue_mrr: 4200000
+  category: saas
+  founder_name: Matt Robinson
+  founder_age: 0
+  build_time: 2 months (April to June 2022)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: genaipi
+  name: GenAIPI
+  revenue_mrr: 375000
+  category: dev_tool
+  founder_name: Gary Brewer
+  founder_age: 0
+  build_time: Grew over years from a manual source-code-inspection trick
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: instinct
+  name: Instinct
+  revenue_mrr: 700000
+  category: marketplace
+  founder_name: Edward
+  founder_age: 0
+  build_time: 2 months to first revenue; iterated from outsourced Android app to full
+    rebuild
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: coconote
+  name: Coconote
+  revenue_mrr: 550000
+  category: ai_tool
+  founder_name: Jacob Jaquet
+  founder_age: 0
+  build_time: Unknown; MVP was a simple Word document before becoming a SaaS
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: talkingparents
+  name: TalkingParents
+  revenue_mrr: 1700000
+  category: education
+  founder_name: Markus Frind
+  founder_age: 0
+  build_time: 2 weeks
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: foundr
+  name: Foundr
+  revenue_mrr: 650000
+  category: education
+  founder_name: Nathan Chan
+  founder_age: 0
+  build_time: 6 months
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: supademo
+  name: Supademo
+  revenue_mrr: 250000
+  category: ai_tool
+  founder_name: Joseph Lee (co-founder/CEO) + Koushik
+  founder_age: 0
+  build_time: Not disclosed; launched ~2.5 years ago, grew quickly from side project
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: hotjar
+  name: Hotjar
+  revenue_mrr: 2300000
+  category: utility
+  founder_name: Anand Mahajan
+  founder_age: 0
+  build_time: unknown (founded 2022)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: spectora
+  name: Spectora
+  revenue_mrr: 800000
+  category: mobile_app
+  founder_name: 'Sarah (Twitter: @hhpriestess)'
+  founder_age: 0
+  build_time: 60 days
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: hubilo
+  name: Hubilo
+  revenue_mrr: 8100000
+  category: saas
+  founder_name: Bhanu Chopra — ex-Deloitte consultant, master's in Finance & Computer
+    Science from Indiana University.
+  founder_age: 0
+  build_time: Unknown (first prototype built before 2004 launch)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: missive
+  name: Missive
+  revenue_mrr: 480000
+  category: education
+  founder_name: Sarah (@hhpriestess)
+  founder_age: 0
+  build_time: Built in 60 days
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: shippernow
+  name: Shipper.now
+  revenue_mrr: 70000
+  category: ecommerce
+  founder_name: Not named in snippet (FilterBuy team)
+  founder_age: 0
+  build_time: Scaled from zero over 12 years
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: ontheclock
+  name: OnTheClock
+  revenue_mrr: 415000
+  category: finance
+  founder_name: Gino Ferrand — iOS/UX developer, founder from Lima/Seattle
+  founder_age: 0
+  build_time: Not specified; started 2013, bootstrapped with $15k
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: ipinfo
+  name: IPinfo
+  revenue_mrr: 310000
+  category: utility
+  founder_name: Léo Baecker
+  founder_age: 0
+  build_time: 3 months for MVP
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: carthook
+  name: CartHook
+  revenue_mrr: 500000
+  category: ecommerce
+  founder_name: Nuno
+  founder_age: 0
+  build_time: Unknown
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: sertifi
+  name: Sertifi
+  revenue_mrr: 850000
+  category: finance
+  founder_name: Jacob Jaquet
+  founder_age: 0
+  build_time: MVP launched quickly as a Word doc template; iterated into SaaS over
+    time
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: trackier
+  name: Trackier
+  revenue_mrr: 210000
+  category: utility
+  founder_name: Bhanu Chopra
+  founder_age: 0
+  build_time: Not specified; founded 2004, scaled over many years
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: meerkats
+  name: Meerkats
+  revenue_mrr: 3000
+  category: education
+  founder_name: Markus Frind
+  founder_age: 0
+  build_time: 2 weeks
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: churnkey
+  name: Churnkey
+  revenue_mrr: 140000
+  category: finance
+  founder_name: Bohdan Drozdov (co-founder, previously built ventures in unsexy niches)
+  founder_age: 0
+  build_time: Not specified
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: cloud_campaign
+  name: Cloud Campaign
+  revenue_mrr: 390000
+  category: content
+  founder_name: Stefan Smulders
+  founder_age: 0
+  build_time: 3+ months for initial prototype
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: beel
+  name: BeeL
+  revenue_mrr: 1000
+  category: content
+  founder_name: Ovi Negrean
+  founder_age: 0
+  build_time: Not explicitly stated; started as concierge MVP with Google Sheets before
+    full platform
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: foodnoms
+  name: Foodnoms
+  revenue_mrr: 50000
+  category: utility
+  founder_name: Laura Elizabeth
+  founder_age: 0
+  build_time: Side project while freelancing
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: dark_noise
+  name: Dark Noise
+  revenue_mrr: 5000
+  category: content
+  founder_name: Noah Labhart
+  founder_age: 0
+  build_time: First episode recorded October 2018; launched January 2019
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: roamer
+  name: Roamer
+  revenue_mrr: 1000
+  category: ai_tool
+  founder_name: Ramsri (co-founder) with Nico and one other teammate
+  founder_age: 0
+  build_time: 3 weeks
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: balsamiq
+  name: Balsamiq
+  revenue_mrr: 600000
+  category: content
+  founder_name: Giacomo "Peldi" Guilizzoni
+  founder_age: 0
+  build_time: Unknown (founded 2008)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: dreamdata
+  name: Dreamdata
+  revenue_mrr: 125000
+  category: utility
+  founder_name: Adam Sandman
+  founder_age: 0
+  build_time: Unknown from snippet
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: loomly
+  name: Loomly
+  revenue_mrr: 415000
+  category: content
+  founder_name: Elie Steinbock
+  founder_age: 0
+  build_time: A couple of months part-time
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: openevidence
+  name: OpenEvidence
+  revenue_mrr: 4200000
+  category: content
+  founder_name: Ben Bozzay
+  founder_age: 0
+  build_time: Not stated; built as a side project while working as a programmer
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: leadbomb
+  name: LeadBomb
+  revenue_mrr: 2500
+  category: ai_tool
+  founder_name: Jacob Jaquet
+  founder_age: 0
+  build_time: Initial MVP was not software — a $9.69 Word document template + user
+    guide
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: storyblok
+  name: Storyblok
+  revenue_mrr: 4099999
+  category: education
+  founder_name: Pat Walls
+  founder_age: 0
+  build_time: N/A (ongoing)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: ahrefs
+  name: Ahrefs
+  revenue_mrr: 3000000
+  category: education
+  founder_name: Dmitry Afonov
+  founder_age: 0
+  build_time: 2 weeks for first version
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: stravito
+  name: Stravito
+  revenue_mrr: 650000
+  category: ai_tool
+  founder_name: Seva Ustinov
+  founder_age: 0
+  build_time: 6 months for first version; interactive Lovable prototype built before
+    hiring engineers
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: trainual
+  name: Trainual
+  revenue_mrr: 900000
+  category: education
+  founder_name: Chris Ronzio
+  founder_age: 0
+  build_time: MVP started in 2014, public launch January 2018; scaled over years
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: valkre_solutions
+  name: Valkre Solutions
+  revenue_mrr: 335000
+  category: utility
+  founder_name: Harshvardhan Kariwala
+  founder_age: 0
+  build_time: 2-3 weeks for MVP
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: she_knows_seo
+  name: She Knows SEO
+  revenue_mrr: 110000
+  category: content
+  founder_name: Nathan Barry
+  founder_age: 0
+  build_time: ~6 months to first version during a public $5K MRR challenge
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: shot_pattern
+  name: Shot Pattern
+  revenue_mrr: 100000
+  category: ecommerce
+  founder_name: Lisa Miller-Mecham
+  founder_age: 0
+  build_time: null
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: podscan
+  name: Podscan
+  revenue_mrr: 1000
+  category: saas
+  founder_name: Brett Williams
+  founder_age: 0
+  build_time: Unknown
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: typefully
+  name: Typefully
+  revenue_mrr: 115000
+  category: content
+  founder_name: Francesco Di Lorenzo & Fabrizio Rinaldi
+  founder_age: 0
+  build_time: 3-4 weeks for MVP
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: proof
+  name: Proof
+  revenue_mrr: 250000
+  category: content
+  founder_name: Léo Baecker
+  founder_age: 0
+  build_time: Solo project since 2017, grew over ~7 years
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: fraction
+  name: Fraction
+  revenue_mrr: 850000
+  category: education
+  founder_name: Sahil Patel
+  founder_age: 0
+  build_time: ~180 days initial; iterated over ~2 years
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: magier
+  name: Magier
+  revenue_mrr: 150000
+  category: dev_tool
+  founder_name: Maximilian Fleitmann
+  founder_age: 0
+  build_time: Not disclosed
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: invoiceasap
+  name: InvoiceASAP
+  revenue_mrr: 85000
+  category: saas
+  founder_name: Bhanu Chopra (ex-Deloitte, finance/CS background)
+  founder_age: 0
+  build_time: Significant development time; exact duration not specified
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: prospectzero
+  name: ProspectZero
+  revenue_mrr: 1000
+  category: ai_tool
+  founder_name: Elie Steinbock
+  founder_age: 0
+  build_time: A couple of months part-time for initial prototype
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: signwell
+  name: SignWell
+  revenue_mrr: 415000
+  category: education
+  founder_name: Melissa Kwan (co-founder/CEO) with David Dawson
+  founder_age: 0
+  build_time: 1.5 years pre-launch; live for 2 years at interview
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: bbcs
+  name: BBCS
+  revenue_mrr: 850000
+  category: education
+  founder_name: Yu-An (Alan) Chan
+  founder_age: 0
+  build_time: 26 months (8-month closed alpha + 18-month public beta)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: rella
+  name: Rella
+  revenue_mrr: 160000
+  category: content
+  founder_name: Sarah (@hhpriestess)
+  founder_age: 0
+  build_time: 60 days
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: pluma
+  name: Pluma
+  revenue_mrr: 1500
+  category: content
+  founder_name: Seva Ustinov
+  founder_age: 0
+  build_time: 6 weeks to working prototype; full product continued after that. Initially
+    prototyped in Lovable before hiring 7 part-time senior engineers.
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: postforme
+  name: PostForMe
+  revenue_mrr: 11000
+  category: dev_tool
+  founder_name: Caleb Panza (co-founder with a partner)
+  founder_age: 0
+  build_time: Not disclosed
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: jobric
+  name: Jobric
+  revenue_mrr: 3500
+  category: ai_tool
+  founder_name: Jacob Jaquet
+  founder_age: 0
+  build_time: MVP launched quickly as a Word doc; exact SaaS build time not specified
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: convertcom
+  name: Convert.com
+  revenue_mrr: 130000
+  category: ai_tool
+  founder_name: Seva Ustinov (co-founder Kirill Kasimsky)
+  founder_age: 0
+  build_time: 6 weeks for tangible prototypes from 3 parallel engineers; ~6 months
+    to full product
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: moveitpro
+  name: MoveitPro
+  revenue_mrr: 415000
+  category: dev_tool
+  founder_name: Deepak Kumar
+  founder_age: 0
+  build_time: Ongoing service; iterative, started by doing client projects directly
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: referral_rock
+  name: Referral Rock
+  revenue_mrr: 250000
+  category: content
+  founder_name: Not fully specified in search result
+  founder_age: 0
+  build_time: Not specified
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: huckabuy
+  name: Huckabuy
+  revenue_mrr: 125000
+  category: content
+  founder_name: Geoff Atkinson
+  founder_age: 0
+  build_time: null
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: featurebase
+  name: Featurebase
+  revenue_mrr: 2500
+  category: content
+  founder_name: Not named in search snippet
+  founder_age: 0
+  build_time: 3 weeks
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: carrd
+  name: Carrd
+  revenue_mrr: 30000
+  category: education
+  founder_name: AJ
+  founder_age: 0
+  build_time: 180 days
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: scalegrid
+  name: ScaleGrid
+  revenue_mrr: 650000
+  category: dev_tool
+  founder_name: Dharshan Rangegowda
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: fondo
+  name: Fondo
+  revenue_mrr: 500000
+  category: finance
+  founder_name: David J. Phillips, Chris Lokhnel
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: structured
+  name: Structured
+  revenue_mrr: 200000
+  category: education
+  founder_name: Leo Mehlig
+  founder_age: 0
+  build_time: 120 days / 4 months
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: gumroad
+  name: Gumroad
+  revenue_mrr: 900000
+  category: ecommerce
+  founder_name: Sahil Lavingia
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: spend_stack
+  name: Spend Stack
+  revenue_mrr: 15000
+  category: mobile_app
+  founder_name: Jordan Morgan
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: veed
+  name: VEED
+  revenue_mrr: 3800000
+  category: content
+  founder_name: Sabba Keynejad and Tim
+  founder_age: 0
+  build_time: Based on Tim's final-year project; spent 6–8 months exploring ideas
+    and changed tech stack multiple times during validation.
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: attest
+  name: Attest
+  revenue_mrr: 850000
+  category: saas
+  founder_name: Jeremy King
+  founder_age: 0
+  build_time: 9 months
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: nomadtable
+  name: Nomadtable
+  revenue_mrr: 165000
+  category: content
+  founder_name: Jay Raavi
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: chatseo
+  name: ChatSEO
+  revenue_mrr: 3500
+  category: ai_tool
+  founder_name: Paul Vengeons
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: clickfunnels
+  name: ClickFunnels
+  revenue_mrr: 11300000
+  category: education
+  founder_name: Russell Brunson
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: supergrow
+  name: Supergrow
+  revenue_mrr: 19000
+  category: finance
+  founder_name: Deven Bhooshan
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: social_snowball
+  name: Social Snowball
+  revenue_mrr: 415000
+  category: ecommerce
+  founder_name: Noah Tucker
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: hubstaff
+  name: Hubstaff
+  revenue_mrr: 1900000
+  category: dev_tool
+  founder_name: Jared Brown
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: bootdev
+  name: Boot.dev
+  revenue_mrr: 900000
+  category: education
+  founder_name: Lane Wagner
+  founder_age: 0
+  build_time: 2 months for first Go course; platform built from scratch
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: paperform
+  name: Paperform
+  revenue_mrr: 125000
+  category: ecommerce
+  founder_name: Diony McPherson and Dean McPherson
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: happierleads
+  name: Happierleads
+  revenue_mrr: 125000
+  category: saas
+  founder_name: George Georgiadis
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: keytomic
+  name: Keytomic
+  revenue_mrr: 2000
+  category: utility
+  founder_name: Hassan Azhar Khan
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: siege_media
+  name: Siege Media
+  revenue_mrr: 850000
+  category: content
+  founder_name: Ross Hudgens
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: u_never_sleep
+  name: U Never Sleep
+  revenue_mrr: 3000
+  category: health
+  founder_name: Aleksandr Manohin
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: salesscreen
+  name: SalesScreen
+  revenue_mrr: 900000
+  category: finance
+  founder_name: Sindre Haaland
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: scaletrade
+  name: ScaleTrade
+  revenue_mrr: 2000
+  category: finance
+  founder_name: Matthew Huo
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: newcomer
+  name: Newcomer
+  revenue_mrr: 135000
+  category: content
+  founder_name: Eric Newcomer
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: not_boring
+  name: Not Boring
+  revenue_mrr: 250000
+  category: content
+  founder_name: Gonz
+  founder_age: 0
+  build_time: a couple of days
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: elasticio
+  name: Elastic.io
+  revenue_mrr: 165000
+  category: saas
+  founder_name: ''
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: signeasy
+  name: SignEasy
+  revenue_mrr: 600000
+  category: content
+  founder_name: Sunil Patro
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: chartdetector
+  name: ChartDetector
+  revenue_mrr: 55000
+  category: finance
+  founder_name: Timo Köhler
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: rocapine
+  name: Rocapine
+  revenue_mrr: 500000
+  category: marketplace
+  founder_name: Stanislas Marchand
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: css_scan
+  name: CSS Scan
+  revenue_mrr: 4000
+  category: content
+  founder_name: Guilherme Rizzo
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: rb2b
+  name: RB2B
+  revenue_mrr: 60000
+  category: content
+  founder_name: Adam Robinson
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: standout_cv
+  name: StandOut CV
+  revenue_mrr: 36000
+  category: content
+  founder_name: Andrew Fennell
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: lemlist
+  name: Lemlist
+  revenue_mrr: 4400000
+  category: productivity
+  founder_name: Guillaume Moubeche (co-founder)
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: ideascale
+  name: IdeaScale
+  revenue_mrr: 850000
+  category: saas
+  founder_name: Rob Hoehn
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: lempire
+  name: Lempire
+  revenue_mrr: 2500000
+  category: saas
+  founder_name: Guillaume Moubeche
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: loop_hq
+  name: Loop HQ
+  revenue_mrr: 1500
+  category: content
+  founder_name: Greg Fragin
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: postiz
+  name: Postiz
+  revenue_mrr: 110000
+  category: ai_tool
+  founder_name: Nevo David
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: suger
+  name: Suger
+  revenue_mrr: 165000
+  category: ''
+  founder_name: Jon Yoo
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: castanet
+  name: Castanet
+  revenue_mrr: 60000
+  category: dev_tool
+  founder_name: Mac Martine
+  founder_age: 0
+  build_time: 2.5 years from start to sale
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: oddsjam
+  name: OddsJam
+  revenue_mrr: 2200000
+  category: dev_tool
+  founder_name: Alex Monahan
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: boltai
+  name: BoltAI
+  revenue_mrr: 30000
+  category: mobile_app
+  founder_name: Daniel Nguyen
+  founder_age: 0
+  build_time: Weekend prototype; launched May 2023; 100+ iterative updates since
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: helpspot
+  name: HelpSpot
+  revenue_mrr: 165000
+  category: saas
+  founder_name: Ian Landsman
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: tiinyhost
+  name: Tiiny.host
+  revenue_mrr: 2000
+  category: content
+  founder_name: Elston Baretto
+  founder_age: 0
+  build_time: 1 month part-time
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: hiro
+  name: Hiro
+  revenue_mrr: 95000
+  category: utility
+  founder_name: Brendan Uyeshiro
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: recruitcrmio
+  name: RecruitCRM.io
+  revenue_mrr: 850000
+  category: ai_tool
+  founder_name: Shoanak (Sean) Mallapurkar
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: crisp
+  name: Crisp
+  revenue_mrr: 850000
+  category: content
+  founder_name: Baptiste Jamin
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: astalty
+  name: Astalty
+  revenue_mrr: 60000
+  category: content
+  founder_name: James Mooring
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: essential_studio_manager
+  name: Essential Studio Manager
+  revenue_mrr: 1600
+  category: saas
+  founder_name: Jonathon Ringeisen
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: vacation_tracker
+  name: Vacation Tracker
+  revenue_mrr: 165000
+  category: utility
+  founder_name: Lav Crnobrnja
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: meet_for_slack
+  name: /meet for Slack
+  revenue_mrr: 2000
+  category: utility
+  founder_name: Adam Charvat
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: 3ak_track_and_field
+  name: 3AK Track & Field
+  revenue_mrr: 10000
+  category: health
+  founder_name: Christian Rac
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: cat_on_chair
+  name: Cat on Chair
+  revenue_mrr: 20000
+  category: dev_tool
+  founder_name: Ryan Yao
+  founder_age: 0
+  build_time: First version by August; stable around December/January
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: bugfender
+  name: Bugfender
+  revenue_mrr: 10000
+  category: dev_tool
+  founder_name: Jordi Giménez
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: growsurf
+  name: GrowSurf
+  revenue_mrr: 25000
+  category: saas
+  founder_name: Kevin Yun and Derek (co-founders)
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: upvoty
+  name: Upvoty
+  revenue_mrr: 100000
+  category: utility
+  founder_name: Mike Slaats
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: browserless
+  name: Browserless
+  revenue_mrr: 335000
+  category: dev_tool
+  founder_name: Joel Griffith
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: software_ideas
+  name: Software Ideas
+  revenue_mrr: 6000
+  category: content
+  founder_name: Kevin Conti
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: frontend_mentor
+  name: Frontend Mentor
+  revenue_mrr: 30000
+  category: health
+  founder_name: Matt Studdert
+  founder_age: 0
+  build_time: 210 days
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: notion_forms
+  name: Notion Forms
+  revenue_mrr: 37000
+  category: content
+  founder_name: Julien Nahum
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: photopea
+  name: Photopea
+  revenue_mrr: 85000
+  category: utility
+  founder_name: Ivan Kutskir
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: blogging_for_devs
+  name: Blogging for Devs
+  revenue_mrr: 1300
+  category: education
+  founder_name: Monica Lent
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: emailoctopus
+  name: EmailOctopus
+  revenue_mrr: 250000
+  category: saas
+  founder_name: Jonathan Bull
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: appsumo
+  name: AppSumo
+  revenue_mrr: 6700000
+  category: saas
+  founder_name: Noah Kagan
+  founder_age: 0
+  build_time: 2 days
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: magic_sales_bot
+  name: Magic Sales Bot
+  revenue_mrr: 1000
+  category: utility
+  founder_name: Ryan Doyle
+  founder_age: 0
+  build_time: 3 months (early version built in month 3 after quitting job)
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: blackthorn_io
+  name: Blackthorn io
+  revenue_mrr: 1400000
+  category: saas
+  founder_name: Chris Federspiel
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: rybbit
+  name: Rybbit
+  revenue_mrr: 100000
+  category: content
+  founder_name: Bill Yang
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: hypertxt
+  name: Hypertxt
+  revenue_mrr: 2000
+  category: ai_tool
+  founder_name: Jerad Maplethorpe
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: anytracker
+  name: AnyTracker
+  revenue_mrr: 100000
+  category: utility
+  founder_name: Shervin Koushan
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: feedhive
+  name: FeedHive
+  revenue_mrr: 17000
+  category: ai_tool
+  founder_name: Simon Høiberg
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: plausible_analytics
+  name: Plausible Analytics
+  revenue_mrr: 70000
+  category: content
+  founder_name: Uku Taht
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: my_askai
+  name: My AskAI
+  revenue_mrr: 25000
+  category: ai_tool
+  founder_name: ''
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: wavve
+  name: Wavve
+  revenue_mrr: 85000
+  category: content
+  founder_name: Baird Hall
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: formula_bot
+  name: Formula Bot
+  revenue_mrr: 220000
+  category: ai_tool
+  founder_name: David Bressler
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: data_fetcher
+  name: Data Fetcher
+  revenue_mrr: 23000
+  category: content
+  founder_name: Andy Cloak
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: scriblyio
+  name: Scribly.io
+  revenue_mrr: 18000
+  category: content
+  founder_name: Dani Mancini
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: unicorn_platform
+  name: Unicorn Platform
+  revenue_mrr: 16000
+  category: dev_tool
+  founder_name: Alexander Isora
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: flexiple
+  name: Flexiple
+  revenue_mrr: 250000
+  category: saas
+  founder_name: Karthik Sridharan
+  founder_age: 0
+  build_time: Launched Nov 2015; founders spent ~1 year defining the vision during
+    their MBA before going full-time
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: yepso
+  name: Yep.so
+  revenue_mrr: 100000
+  category: saas
+  founder_name: Kieran
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: creme_digital
+  name: Creme Digital
+  revenue_mrr: 100000
+  category: saas
+  founder_name: Jacob Klug
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: typeshare
+  name: Typeshare
+  revenue_mrr: 34000
+  category: content
+  founder_name: Sam Shore
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: stacker
+  name: Stacker
+  revenue_mrr: 850000
+  category: content
+  founder_name: Noah Greenberg
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: blockthrough
+  name: Blockthrough
+  revenue_mrr: 10000
+  category: content
+  founder_name: Marc Zeitz (finance & physics background, self-taught programmer,
+    10+ years in software)
+  founder_age: 0
+  build_time: 1 weekend (MVP); profile shows 3 days to build
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: lumiq
+  name: LUMIQ
+  revenue_mrr: 42000
+  category: finance
+  founder_name: Rand Fishkin (co-founder/CEO)
+  founder_age: 0
+  build_time: 18 months
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: pigment
+  name: Pigment
+  revenue_mrr: 100000
+  category: ai_tool
+  founder_name: Eléonore Crespo
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: the_hustle
+  name: The Hustle
+  revenue_mrr: 1300000
+  category: content
+  founder_name: Sam Parr
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: parkio
+  name: Park.io
+  revenue_mrr: 125000
+  category: content
+  founder_name: Mike Carson
+  founder_age: 0
+  build_time: 14 days for the initial version (built on existing domain-availability
+    scripts)
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: marsx
+  name: MarsX
+  revenue_mrr: 125000
+  category: content
+  founder_name: John Rush
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: accelevents
+  name: Accelevents
+  revenue_mrr: 850000
+  category: saas
+  founder_name: Jonathan Kazarian
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: calai
+  name: Cal.AI
+  revenue_mrr: 2500000
+  category: ai_tool
+  founder_name: Zach Yadegari
+  founder_age: 0
+  build_time: a few months
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: generalist_world
+  name: Generalist World
+  revenue_mrr: 4000
+  category: content
+  founder_name: Milly Tamati
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: high_signal
+  name: High Signal
+  revenue_mrr: 5000
+  category: content
+  founder_name: Pete Codes
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: viddyoze
+  name: Viddyoze
+  revenue_mrr: 415000
+  category: saas
+  founder_name: Joey Xoto
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: pgmustard
+  name: pgMustard
+  revenue_mrr: 2500
+  category: dev_tool
+  founder_name: Michael Christofides
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: blogmaker
+  name: Blogmaker
+  revenue_mrr: 1000
+  category: content
+  founder_name: Val Sopi
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: sober_tracker
+  name: Sober Tracker
+  revenue_mrr: 1000
+  category: utility
+  founder_name: Ivan Terekhin
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: builder_prime
+  name: Builder Prime
+  revenue_mrr: 85000
+  category: saas
+  founder_name: Jonathan Weinberg
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: tly
+  name: T.LY
+  revenue_mrr: 4500
+  category: utility
+  founder_name: Tim Leland
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: later
+  name: Later
+  revenue_mrr: 415000
+  category: content
+  founder_name: Rand Fishkin and Casey
+  founder_age: 0
+  build_time: 18 months
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: dropinblog
+  name: DropInBlog
+  revenue_mrr: 85000
+  category: content
+  founder_name: Jesse Schoberg
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: superxso
+  name: SuperX.so
+  revenue_mrr: 14000
+  category: content
+  founder_name: Rob Hallam
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: voicedrop_ai
+  name: VoiceDrop AI
+  revenue_mrr: 140000
+  category: health
+  founder_name: Steve (tech developer) and a co-founder
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: headlime
+  name: Headlime
+  revenue_mrr: 20000
+  category: ai_tool
+  founder_name: Danny Postma
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: dropmagic
+  name: Dropmagic
+  revenue_mrr: 85000
+  category: ecommerce
+  founder_name: Loic Berthelot
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: uneed
+  name: Uneed
+  revenue_mrr: 8000
+  category: finance
+  founder_name: Thomas Sanlis
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: iacrea
+  name: IACrea
+  revenue_mrr: 10000
+  category: ai_tool
+  founder_name: Pauline Clavelloux
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: missioncontrolhq
+  name: MissionControlHQ
+  revenue_mrr: 10000
+  category: saas
+  founder_name: Bhanu Teja Pachipulusu
+  founder_age: 0
+  build_time: ''
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: screenshotone
+  name: ScreenshotOne
+  revenue_mrr: 25000
+  category: dev_tool
+  founder_name: Dmytro Krasun
+  founder_age: 0
+  build_time: 5 months
+  tags:
+  - vibecoding
+  - batch_import
+  sources:
+  - starter_story
+  status: pending
+- id: zigpoll
+  name: Zigpoll
+  revenue_mrr: 70000
+  category: ecommerce
+  founder_name: Jason Zigelbaum
+  founder_age: 0
+  build_time: Started 2018; prototype validated with merchants before scaled launch
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending
+- id: papermark
+  name: Papermark
+  revenue_mrr: 60000
+  category: utility
+  founder_name: Marc Seitz
+  founder_age: 0
+  build_time: 3 days (weekend MVP), launched May 2023
+  tags:
+  - vibecoding
+  - batch_import
+  - high_value
+  sources:
+  - starter_story
+  status: pending

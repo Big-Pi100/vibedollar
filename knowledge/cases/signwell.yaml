@@ -1,0 +1,126 @@
+id: signwell
+name: SignWell
+status: active
+tagline: Automated webinar platform that turns any video into recurring interactive
+  webinars for demos, onboarding, and training.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Melissa Kwan (co-founder/CEO) with David Dawson
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 415000
+  timeline: 1.5 years pre-launch; live for 2 years at interview
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Had to run the exact same live webinar multiple times a day, every day, for 5
+    years
+  - Live webinars don't scale and have chronically low attendance
+  - Trying to educate every new user with live demos left no time for founder's unique
+    work
+  product_insight: Automate recurring interactive webinars from recorded video instead
+    of live; focused on honest 'not live' experience rather than fake-live scarcity
+    tactics.
+  core_insight: Founder lived the problem for 5 years, bootstrapped with distributed
+    contractors and no full-time employees, turned repetitive personal pain into an
+    automated SaaS.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/signwell
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T15:57:46Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:57:46Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:57:46Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:57:46Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:57:46Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:57:46Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:57:46Z'
+story:
+  paragraphs:
+  - Melissa Kwan, co-founder and CEO, started building SignWell alongside David Dawson
+    after living through the same operational pain for five years. In her earlier
+    roles, she had to run the identical live webinar several times a day, every day,
+    only to see chronically low attendance and almost no time left for deeper work.
+    That grind left little room for the contributions she was uniquely positioned
+    to make, so she began mapping out a system that could replace repetitive live
+    sessions with an automated repeatable experience. The team spent roughly 1.5 years
+    on pre-launch development, and the product had been live for two years by the
+    time of the interview.
+  - 'SignWell is an automated webinar platform: it turns any recorded video into recurring
+    interactive webinars used for demos, onboarding, and training, without requiring
+    a presenter to appear live every time. Rather than manufacturing fake-live urgency,
+    the founders deliberately chose an honest “not live” experience that let viewers
+    participate on their own schedule while still staying engaged. Because the company
+    was bootstrapped, it relied entirely on distributed contractors instead of full-time
+    employees, keeping the organization lean and giving the product room to mature
+    slowly and deliberately before launch.'
+  - By the time the founders shared their numbers, SignWell was generating roughly
+    $415,000 in monthly recurring revenue. That MRR was driven by the same recorded
+    content being reused across many viewing sessions, so customer education no longer
+    required a human to repeat the same demo over and over. With no large payroll,
+    most of the revenue could flow back into the business, and the contractor-based
+    model allowed the company to scale operations up or down without the overhead
+    typical of a venture-funded SaaS.
+  - 'The wider lesson is that a recurring personal frustration can be a reliable compass
+    for product design. Kwan lived with the live-webinar bottleneck for five years
+    before recognizing that the answer wasn’t more sessions but a fully automated
+    alternative. SignWell also demonstrates that honest positioning can beat artificial
+    scarcity: users gravitated toward a clearly labeled “not live” format because
+    it respected their time. A lean team working with contractors can still build
+    meaningful revenue when the product is tightly scoped to a problem the founder
+    knows intimately.'
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '1'
+  - '415000'
+  - david
+  - dawson
+  - kwan
+  - melissa
+  created_at: '2026-08-11T01:54:53Z'
+category: education

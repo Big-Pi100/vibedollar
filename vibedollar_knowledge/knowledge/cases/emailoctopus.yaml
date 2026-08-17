@@ -1,0 +1,118 @@
+id: emailoctopus
+name: EmailOctopus
+status: active
+tagline: easy and affordable email marketing platf
+description: EmailOctopus is an easy and affordable email marketing platform helping
+  users create and send tailored email campaigns.
+url: ''
+platform: web
+founder:
+  name: Jonathan Bull
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 250000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: ''
+  core_insight: Growth through SEO, an affiliate program, and great customer service.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/emailoctopus
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-08T02:20:05Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-08T02:20:05Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T02:20:05Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:20:05Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:20:05Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:20:05Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:20:05Z'
+story:
+  paragraphs:
+  - 'EmailOctopus began as a straightforward answer to a common problem: email marketing
+    tools that were either too expensive or too complicated for smaller teams. Founded
+    by Jonathan Bull and a co-founder, the platform launched about twelve years ago
+    with the goal of making it easy for users to create and send tailored email campaigns.
+    From the start, the product leaned on simplicity and affordability, which made
+    it an attractive option for businesses looking for a practical upgrade over pricier
+    alternatives.'
+  - Growth came through a mix of organic and trust-based channels. The team focused
+    heavily on search engine optimization, which helped the platform appear when potential
+    customers looked for affordable email tools. An affiliate program gave partners
+    a reason to recommend the service, while responsive customer service turned early
+    users into vocal advocates. Because the product served both B2B and B2C audiences,
+    the same strategies worked across very different customer groups and created compounding,
+    word-of-mouth momentum.
+  - EmailOctopus monetized through a combination of recurring subscriptions and usage-based
+    fees, aligning its pricing with the scale of each customer. By 2023, the company
+    was generating roughly $250,000 in estimated monthly revenue, according to public
+    sources. The low-friction pricing model and reliable delivery made the tool a
+    favorite among founders and small marketing teams, many of whom discovered it
+    while researching tools for their own businesses.
+  - 'The biggest lesson from EmailOctopus''s story is that sustainable growth doesn''t
+    always require a flashy launch or huge ad budget. Instead, the founders built
+    a repeatable engine around organic search, partner incentives, and genuinely helpful
+    support. Each of those channels reinforced the others: content drew people in,
+    affiliates extended reach, and good service kept them. For new founders, the takeaway
+    is to pick growth channels that compound over time and invest in customer relationships
+    as a core part of the product experience.'
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '2'
+  - '2000000000'
+  - '2023'
+  - '250000'
+  - bull
+  - founded
+  - growth
+  - jonathan
+  created_at: '2026-08-08T02:20:28Z'
+category: saas

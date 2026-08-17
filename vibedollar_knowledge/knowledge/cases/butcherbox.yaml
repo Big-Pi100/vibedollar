@@ -1,0 +1,64 @@
+id: butcherbox
+name: ButcherBox
+status: active
+tagline: meat subscription service that delivers cura
+description: ButcherBox is a meat subscription service that delivers curated cuts
+  of beef, chicken, pork, and seafood to customers on a monthly basis. Founded by
+  Mike Salguero in 2015, it grew through referral marketing and word of mouth.
+url: ''
+platform: ''
+founder:
+  name: Mike Salguero
+  age: 0
+  background: Founded ButcherBox in 2015
+  prev_experience: ''
+build:
+  tools:
+  - Custom SaaS stack (not AI-specific)
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 45900000
+  timeline: 180 days
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Solved his own operational pain point from running a maid service,
+    then turned it into a SaaS product through strict niche focus and customer validation
+    calls
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/butcherbox
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-08T03:12:12Z'
+  fields:
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:12:12Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:12:12Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:12:12Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:12:12Z'
+category: saas

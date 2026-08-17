@@ -1,0 +1,80 @@
+id: codeguide
+name: CodeGuide.dev
+status: active
+tagline: Helps AI developers write detailed documentation for AI codi
+description: Helps AI developers write detailed documentation for AI coding models.
+  Fixes AI hallucination by building knowledge bases.
+url: ''
+platform: web
+founder:
+  name: CJ (Sejila Mazafir)
+  age: 0
+  background: AI developer, built 12 startups in 12 months challenge
+  prev_experience: ''
+build:
+  time_days: 14
+  tools:
+  - Cursor
+  - Claude Code
+  - Windsurf
+  team_size: 2
+  tech_stack: web
+  frontend: Next.js + shadcn/ui
+  backend: Supabase (PostgreSQL)
+  deployment: Vercel ($48/mo)
+  hosting: Hetzner ($25/mo)
+  apis:
+  - OpenAI API ($2,800/mo)
+  - Claude API ($300/mo)
+  - Gemini Flash API (free)
+  auth: Clerk
+  email: ConvertKit ($45/mo)
+  mvp_time: 14 days (landing page first → validate → build)
+  monthly_cost: 3500
+  key_tools: Cursor + Windsurf as IDEs, UI designed with v0.dev ($20/mo)
+business:
+  revenue_mrr: 42000
+  timeline: 90 days from $0 to $42K MRR
+  pricing:
+    monthly: ''
+  paying_users: 4800
+  app_store_rating: 0
+model:
+  type: SaaS subscription
+  monetization: Subscription
+acquisition:
+  primary:
+  - Tutorial marketing (writing threads and long-form tweets daily)
+  secondary:
+  - Organic X/Twitter growth
+  cold_start: Built landing page first, got signups before writing any code
+  growth_loop: Tutorial content → visibility → signups → product improvement → more
+    content
+methodology:
+  core_insight: Validate demand with a landing page before building. Tutorial marketing
+    is free distribution.
+  key_quote: I didn't build any product until I knew it was validated.
+risks:
+- AI coding tools market changes rapidly
+- 依赖X/Twitter单一渠道
+sources:
+- type: interview
+  platform: Starter Story
+  url: https://stationlm.com/analysis/8cfcfee9-7e5c-4d7c-9a6a-db98f6426695
+  format: video
+  date: 2026-07
+tags:
+- vibecoding
+- saas
+- web
+- solo_founder
+- subscription
+- organic_growth
+- ai_ecosystem
+enrichment:
+  last_run_at: '2026-08-16T02:40:34Z'
+  fields:
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:40:34Z'

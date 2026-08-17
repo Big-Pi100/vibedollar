@@ -1,0 +1,8 @@
+# source: auto-extracted from knowledge/cases/
+tool: digitalocean
+derived_from_cases: 3
+derived_from:
+  - quickli: "$415,000 MRR | Tech stack | build: 2 weeks (MVP)"
+  - browserless: "$335,000 MRR | ? | build: ?"
+  - frontend_mentor: "$30,000 MRR | ? | build: 210 days"
+

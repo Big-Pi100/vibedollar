@@ -1,0 +1,43 @@
+{
+  "slug": "viralapp",
+  "title": "Felix用2个月做出viral.app，月入$37K",
+  "description": "「viral.app」月入$37K，怎么做到的？ Track & analyze unlimited short-form content on TikTok, Yout 核心洞察：Built in public on X/Twitter; offered discount cod",
+  "keywords": "viral.app,content,独立开发者,月入$37K",
+  "date": "2026-08-16",
+  "tags_html": "<span>content</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、viral.app：$37K，从0到1怎么做到的？</h2><p>这是viral.app的故事——Felix，2个月从零做出这款产品，如今<strong>月入$37K</strong>。</p><p>Track & analyze unlimited short-form content on TikTok, Youtube & Instagram</p><h2>二、创始人是谁</h2><p>创始人<strong>Felix (co-founders Dennis & Mike)</strong>。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：AI UGC tools (unspecified)、Polar for payments。技术栈：## Indie hacker products built with viral。</p><h2>四、收入、定价与增长</h2><p>时间线：~2 months (April to mid-May launch)。</p><p>主要渠道：TikTok、Instagram、organic、Twitter、SEO。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Built in public on X/Twitter; offered discount codes for early feedback; piggybacked viral topics to drive 50k+ post views and 100+ sign-ups on launch day.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Built in public on X/Twitter; offered discount codes for early feedback; piggybacked viral topics to drive 50k+ post views and 100+ sign-ups on launch day.</strong></p><p><strong>第二课：先选一个渠道打透</strong>——TikTok 是他们最有效的获客方式。</p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Felix用2个月做出viral.app，月入$37K",
+    "description": "「viral.app」月入$37K，怎么做到的？ Track & analyze unlimited short-form content on TikTok, Yout 核心洞察：Built in public on X/Twitter; offered discount cod",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Felix用2个月做出viral.app，月入$37K",
+        "item": "https://vibedollar.net/cases/viralapp/"
+      }
+    ]
+  }
+}

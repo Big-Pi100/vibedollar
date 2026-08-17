@@ -1,0 +1,71 @@
+id: outboundsync
+name: OutboundSync
+status: active
+tagline: Website speed optimization agency that helped e-commerce businesses improve
+  user experience and Google rankings.
+description: OutboundSync integrates outbound sales tools with your CRM to sync leads,
+  block lists, reports, and automations in one place.
+url: ''
+platform: ''
+founder:
+  name: Two founders with 14+ years of e-commerce experience
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Custom speed analysis tool (no AI tools mentioned)
+  team_size: 1
+  tech_stack: Vanta](/images/badges/powered-by-vanta-2026-03-25
+business:
+  revenue_mrr: 35000
+  timeline: Not specified; built a proprietary speed analysis tool over time from
+    previous client work.
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - partnership
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Leveraged deep domain expertise in e-commerce to create a tool that
+    provides actionable insights, generating leads for their agency. Freemium model
+    (free speed test) drove client acquisition.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/outboundsync
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: ecommerce
+enrichment:
+  last_run_at: '2026-08-16T03:16:03Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-16T03:16:03Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T03:16:03Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T03:16:03Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T03:16:03Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T03:16:03Z'

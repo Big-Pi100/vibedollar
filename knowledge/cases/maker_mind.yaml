@@ -1,0 +1,43 @@
+id: maker_mind
+name: Maker Mind
+status: active
+tagline: A form builder that integrates deeply with Notion databases.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Julien Nahum (former AWS SDE)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Custom web stack
+  - Notion API
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 1000
+  timeline: 4 days (MVP)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: First to fill the Notion form-builder gap after API launch; built
+    in public on Twitter; daily customer calls for roadmap refinement.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/maker-mind
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: dev_tool

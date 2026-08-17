@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: web_development
+derived_from_cases: 1
+derived_from:
+  - jams: "$50,000 MRR | incorporated various modern tools, including Slack and Zapier integrations, Coda for tracking user feedback, and a sophisticated dashboard in Me | build: 1 month"
+

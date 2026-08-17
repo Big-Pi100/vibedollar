@@ -1,0 +1,75 @@
+id: kajabi
+name: Kajabi
+status: active
+tagline: all-in-one platform that enables users to creat
+description: Kajabi is an all-in-one platform that enables users to create, market,
+  and sell online courses, membership sites, digital products, and m...
+url: ''
+platform: web
+founder:
+  name: Graham Cochrane
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - WordPress
+  - GoDaddy
+  - PayPal
+  - YouTube
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 8400000
+  timeline: Initial product built in days (first $45 sale within 24 hours of launch)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Built audience through free educational content (blog + YouTube) before
+    launching a paid product; used email list from day one.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/kajabi
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-08T03:14:08Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-08T03:14:08Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T03:14:08Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:14:08Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:14:08Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:14:08Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:14:08Z'
+category: education

@@ -1,0 +1,43 @@
+{
+  "slug": "kleo",
+  "title": "Lara做出Kleo：月入$60K的独立开发案例",
+  "description": "「Kleo」月入$60K，怎么做到的？ AI ghostwriter for LinkedIn that writes like you and creates 核心洞察：Used a waitlist-based launch with scarcity, FOMO, ",
+  "keywords": "Kleo,content,独立开发者,月入$60K",
+  "date": "2026-08-16",
+  "tags_html": "<span>content</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Kleo：$60K，从0到1怎么做到的？</h2><p>这是Kleo的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$60K</strong>，所有数字来自创始人公开访谈。</p><p>Kleo is an AI personal-brand tool primarily for LinkedIn that helps creators and founders ideate, write in their own voice, generate simp...</p><h2>二、创始人是谁</h2><p>创始人<strong>Lara Costa</strong>。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：AI、Unknown build tools。技术栈：care, from scratch。</p><h2>四、收入、定价与增长</h2><p>时间线：Unknown (launched October 2025)。</p><p>主要渠道：x.com、organic、SEO、paid ads。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Used a waitlist-based launch with scarcity, FOMO, mini launches, and personal branding to convert thousands of users within days</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Used a waitlist-based launch with scarcity, FOMO, mini launches, and personal branding to convert thousands of users within days</strong></p><p><strong>第二课：先选一个渠道打透</strong>——x.com 是他们最有效的获客方式。</p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Lara做出Kleo：月入$60K的独立开发案例",
+    "description": "「Kleo」月入$60K，怎么做到的？ AI ghostwriter for LinkedIn that writes like you and creates 核心洞察：Used a waitlist-based launch with scarcity, FOMO, ",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Lara做出Kleo：月入$60K的独立开发案例",
+        "item": "https://vibedollar.net/cases/kleo/"
+      }
+    ]
+  }
+}

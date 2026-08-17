@@ -1,0 +1,43 @@
+{
+  "slug": "maker_mind",
+  "title": "Julien用4天做出Maker Mind，月入$1K",
+  "description": "「Maker Mind」月入$1K，怎么做到的？ A form builder that integrates deeply with Notion databases. 核心洞察：First to fill the Notion form-builder gap after AP",
+  "keywords": "Maker Mind,dev_tool,独立开发者,月入$1K",
+  "date": "2026-08-16",
+  "tags_html": "<span>dev_tool</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Maker Mind：$1K，从0到1怎么做到的？</h2><p>这是Maker Mind的故事——Julien，4天从零做出这款产品，如今<strong>月入$1K</strong>。</p><p>A form builder that integrates deeply with Notion databases.</p><h2>二、创始人是谁</h2><p>创始人<strong>Julien Nahum (former AWS SDE)</strong>。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：Custom web stack、Notion API。</p><h2>四、收入、定价与增长</h2><p>时间线：4 days (MVP)。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>First to fill the Notion form-builder gap after API launch; built in public on Twitter; daily customer calls for roadmap refinement.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：First to fill the Notion form-builder gap after API launch; built in public on Twitter; daily customer calls for roadmap refinement.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Julien用4天做出Maker Mind，月入$1K",
+    "description": "「Maker Mind」月入$1K，怎么做到的？ A form builder that integrates deeply with Notion databases. 核心洞察：First to fill the Notion form-builder gap after AP",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Julien用4天做出Maker Mind，月入$1K",
+        "item": "https://vibedollar.net/cases/maker_mind/"
+      }
+    ]
+  }
+}

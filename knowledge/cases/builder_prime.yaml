@@ -1,0 +1,117 @@
+id: builder_prime
+name: Builder Prime
+status: active
+tagline: All-in-one CRM and operations platform for home improvement business workflows,
+  including estimating...
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Jonathan Weinberg
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 85000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: Combines CRM and operations into one platform for a vertical niche,
+    monetized via recurring subscriptions and usage-based fees.
+  core_insight: Acquires customers through SEO, word of mouth, and group product demos.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/builder-prime
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-15T02:28:20Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:28:20Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:28:20Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:28:20Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:28:20Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:28:20Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:28:20Z'
+story:
+  paragraphs:
+  - Jonathan Weinberg noticed that home improvement businesses were juggling customer
+    records, estimates, and job workflows across several disconnected tools that were
+    never designed for their trade. He set out to build Builder Prime as an all-in-one
+    platform that combined CRM with operations, giving contractors a single system
+    for managing leads, projects, and day-to-day workflow. The early version prioritized
+    estimating, arguably the most time-consuming part of running a contracting business,
+    before expanding into broader operational features that supported the entire job
+    lifecycle.
+  - Rather than betting on paid advertising, Weinberg grew Builder Prime through search
+    engine optimization, word of mouth, and group product demonstrations. The group
+    demo format proved especially effective because it let multiple prospective business
+    owners explore the platform at once and ask questions grounded in their real workflow.
+    These channels produced steady, well-qualified interest without requiring a large
+    marketing budget, helping the company build early traction within its niche and
+    attract customers who were actively searching for a better way to run their operations.
+  - Builder Prime's business model mirrored its product philosophy. Recurring subscription
+    revenue covered the core CRM and operations functionality, while usage-based fees
+    scaled with how heavily contractors relied on the platform for estimating and
+    project management. This combination carried the company to roughly $85,000 in
+    monthly recurring revenue. The blend of predictable subscriptions and variable
+    usage charges created a durable revenue base tied directly to customer activity,
+    making revenue growth visible as contractors adopted more of the platform's capabilities.
+  - The core lesson from Builder Prime's trajectory is that a focused platform can
+    win a vertical market by replacing several generic tools at once. By solving estimating,
+    CRM, and operations for home improvement professionals, Jonathan Weinberg built
+    a product that became embedded in customers' daily routines, which drove retention
+    and word-of-mouth referrals. A disciplined acquisition approach built on organic
+    search and live demos kept customer costs low, leaving more revenue available
+    for product development and reinforcing a sustainable growth loop within a clearly
+    defined niche.
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '85000'
+  - builder
+  - jonathan
+  - prime
+  - weinberg
+  created_at: '2026-08-11T01:06:29Z'
+category: saas

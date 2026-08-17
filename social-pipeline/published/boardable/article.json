@@ -1,0 +1,43 @@
+{
+  "slug": "boardable",
+  "title": "Jacob做出Boardable：月入$100K的独立开发案例",
+  "description": "「Boardable」月入$100K，怎么做到的？ board management software that helps nonprofits centralize a 核心洞察：Validated market with a simple resume template bef",
+  "keywords": "Boardable,ai_tool,独立开发者,月入$100K",
+  "date": "2026-08-16",
+  "tags_html": "<span>ai_tool</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Boardable：$100K，从0到1怎么做到的？</h2><p>这是Boardable的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$100K</strong>，所有数字来自创始人公开访谈。</p><p>Boardable is a board management software that helps nonprofits centralize and manage communication, documents, meetings, and engagement f...</p><h2>二、创始人是谁</h2><p>创始人<strong>Jacob Jaquet</strong>。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：AI (product uses AI)、unknown build tools。技术栈：industry, Joe has established himself as a skilled and innovative software engineer, with a strong focus on developing cutting-edge web applications。</p><h2>四、收入、定价与增长</h2><p>时间线：Not specified (launched MVP quickly after graduating)。</p><p>主要渠道：Facebook、Twitter。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Validated market with a simple resume template before building the SaaS product</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Validated market with a simple resume template before building the SaaS product</strong></p><p><strong>第二课：先选一个渠道打透</strong>——Facebook 是他们最有效的获客方式。</p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Jacob做出Boardable：月入$100K的独立开发案例",
+    "description": "「Boardable」月入$100K，怎么做到的？ board management software that helps nonprofits centralize a 核心洞察：Validated market with a simple resume template bef",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Jacob做出Boardable：月入$100K的独立开发案例",
+        "item": "https://vibedollar.net/cases/boardable/"
+      }
+    ]
+  }
+}

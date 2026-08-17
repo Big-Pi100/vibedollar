@@ -1,0 +1,76 @@
+id: foodnoms
+name: Foodnoms
+status: active
+tagline: WordPress plugin for freelancers to manage client projects and communication
+description: Foodnoms is a simple, clear nutrition tracking app designed to help users
+  build healthy eating habits.
+url: ''
+platform: ''
+founder:
+  name: Laura Elizabeth
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - WordPress
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 50000
+  timeline: Side project while freelancing
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - kept losing track of client projects while freelancing
+  - needed a simple solution for client communication and deliverables
+  product_insight: Personal tool turned paid WordPress plugin; leverages the existing
+    WordPress ecosystem to reach freelancers who already use the platform.
+  core_insight: Built a tool for her own freelance need, then packaged and sold it
+    as a plugin; grew via email marketing and SEO.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/foodnoms
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: utility
+enrichment:
+  last_run_at: '2026-08-16T02:32:54Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-16T02:32:54Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:32:54Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:32:54Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:32:54Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:32:54Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:32:54Z'

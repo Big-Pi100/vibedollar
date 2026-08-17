@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""v2 多源搜索收集器 (方案 3.1/3.2 定稿)。
+
+核心修复 (对比 v1):
+1. 多源合并而非"第一个有结果就 return" (v1 bug: prowlo 有结果排挤 anysearch)
+2. 排除前移: 搜索 → 排除已交付 → 剩余非空才打分 (B2)
+3. 够量提前终止: 排除后凑够 max_results_eff → 停后续词 (P1-2)
+4. 按 post id 去重 (C3)
+
+用法 (v2 内):
+    from pipeline.modules.reddit_collector import collect_multi_source
+    posts = collect_multi_source(keywords, delivered_urls, max_results=10, deadline=...)
+"""
+import time
+from typing import Callable
+
+from pipeline.models import RedditPost
+
+PER_PROVIDER_TIMEOUT = 25.0  # 单 provider 硬上限 (v2: 防单源拖死全流程, 实测 prowlo 可 43s+)
+DEFAULT_DEADLINE = 45.0      # 全流程上限 (M3 30s 后留给搜索的余量)
+MAX_ANCHORS = 6              # v3.1: 锚点数 3→6 (多锚点多候选, 兑现订阅承诺)
+PULL_MULTIPLIER = 3          # v3.1: 拉帖量 max_results×3 (arctic 3条→更多候选)
+ANCHOR_PULL_LIMIT = 50       # v3.1: 锚点拉帖 limit 固定 50 (实测稳定上限: 100 无收益)
+ANCHOR_CONCURRENCY = 2       # v3.1: 锚点并发 2 (6 并发 → ArcticShift 422 风暴)
+
+
+def _norm_post_id(url: str) -> str:
+    """URL/permalink → Reddit post id (统一去重键, C3)。"""
+    import re
+    m = re.search(r"(?:reddit\.com/r/\w+/comments/|reddit:)([A-Za-z0-9]+)", url or "")
+    return m.group(1) if m else (url or "")
+
+
+def _to_posts(items) -> list[RedditPost]:
+    """provider 返回 (RedditPost 或 dict) 统一为 RedditPost (v2: 兼容两形态)。"""
+    out = []
+    for x in items:
+        if isinstance(x, RedditPost):
+            out.append(x)
+        elif isinstance(x, dict):
+            out.append(RedditPost(
+                title=x.get("title", ""),
+                url=x.get("url", ""),
+                subreddit=x.get("subreddit", ""),
+                author=x.get("author", ""),
+                score=x.get("score", 0),
+                comments_count=x.get("comments_count", 0),
+                body=x.get("body", ""),
+                comments=x.get("comments", []),
+            ))
+    return out
+
+
+def _filter_by_keywords(items, keywords: list[str]) -> list:
+    """本地关键词过滤 (v1 逻辑保留): title+body 含任一 kw 核心词才保留 (防垃圾进池)。
+
+    v3.1: 精简 stop words — 去掉 software/app/small/team 等需求词 (用户词
+    "wiki software" 的 software 被停用 → 只剩 wiki 匹配面窄的 bug 修复)。
+    只保留真无区分度的功能词 (for/and/the/your/how 等)。
+    """
+    import re
+    _STOP = {"for", "and", "the", "with", "your", "you", "how", "what", "why",
+             "are", "not", "get", "use", "new"}
+    out = []
+    for x in items:
+        if isinstance(x, dict):
+            text = f"{x.get('title', '')} {x.get('body', '')}".lower()
+        else:
+            text = f"{x.title or ''} {x.body or ''}".lower()
+        matched = False
+        for kw in keywords:
+            words = [w for w in kw.lower().split() if len(w) >= 3 and w not in _STOP]
+            if any(re.search(rf"\b{re.escape(w)}", text) for w in words):
+                matched = True
+                break
+        if matched:
+            out.append(x)
+    return out
+
+
+def _dedup(posts: list[RedditPost]) -> list[RedditPost]:
+    seen: set[str] = set()
+    out = []
+    for p in posts:
+        pid = _norm_post_id(p.url)
+        if pid and pid in seen:
+            continue
+        if pid:
+            seen.add(pid)
+        out.append(p)
+    return out
+
+
+def collect_multi_source(
+    keywords: list[str],
+    providers: list,
+    max_results: int = 10,
+    deadline: float | None = None,
+    sub_anchors: list[dict] | None = None,
+    on_progress: Callable[[str, list], None] | None = None,
+) -> tuple[list[RedditPost], dict]:
+    """多源并行搜索 → 合并去重 → 候选池。
+
+    Args:
+        keywords: M3/M-sub 产物
+        providers: 已实例化的 provider 列表 (可插拔, 配置驱动)
+        max_results: 目标交付量 (max_results_eff = min(套餐剩余, 此参数))
+        deadline: 总耗时上限
+        sub_anchors: M-sub 输出 ([{"sub":..., "size":...}]) — 供需要锚点的 provider
+        on_progress: 每源完成后回调 (源名, 该源结果)
+
+    Returns:
+        (候选池, {source_status: {...}, source_stats: {...}})
+    """
+    if deadline is None:
+        deadline = time.time() + 30.0
+
+    all_posts: list[RedditPost] = []
+    stats: dict = {}
+    anchors = [a["sub"] for a in (sub_anchors or [])]
+
+    # v3.1 (23:30): provider 并行 — 各源独立 25s 预算, 结果合并.
+    # 之前串行: arctic 40s 独占预算 → anysearch/prowlo 没机会跑 → 候选 0-3 条
+    # (根因: 串行 + 预算耗尽, 不是 anysearch 本身坏 — 本地模拟进程内调用 CLI 正常)
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _run_provider(prov) -> tuple[str, list, dict]:
+        # v3.1 熔断器: degraded 源跳过, 到探测时间允许最小探测
+        try:
+            from vibedollar_v2.pipeline.monitoring import circuit_state
+            cst = circuit_state(prov.name)
+            if cst["skip"]:
+                return prov.name, [], {"ok": False, "err": "circuit open", "t": 0.0}
+            probe_mode = cst["probe"]
+        except Exception:
+            probe_mode = False
+        t0 = time.time()
+        prov_deadline = t0 + (3.0 if probe_mode else PER_PROVIDER_TIMEOUT)
+        try:
+            if hasattr(prov, "search_posts") and not getattr(prov, "requires_anchor", False):
+                src_posts = []
+                kws = keywords[:1] if probe_mode else keywords
+                for kw in kws:
+                    if time.time() > prov_deadline:
+                        break
+                    r = prov.search_posts(kw, max(1, max_results // max(1, len(keywords))))
+                    src_posts.extend(r)
+            elif getattr(prov, "requires_anchor", False) and anchors:
+                # v3.1: 锚点级并行 — 多锚点同时拉, 总耗时 ≈ 单个锚点 (之前串行 6×7s=42s)
+                src_posts = []
+                subs = anchors[:1] if probe_mode else anchors[:MAX_ANCHORS]
+
+                def _pull(sub: str) -> list:
+                    if time.time() > prov_deadline or time.time() > deadline:
+                        return []
+                    if hasattr(prov, "search_by_anchor"):
+                        return prov.search_by_anchor(sub, keywords, max_results)
+                    if hasattr(prov, "fetch_subreddit_posts"):
+                        # v3.1: limit 固定 50 (实测稳定上限, 100 无收益 — 窗口瓶颈非limit)
+                        r = prov.fetch_subreddit_posts(sub, limit=ANCHOR_PULL_LIMIT, days=90)
+                        return _filter_by_keywords(r, keywords)
+                    return prov.search_posts(keywords[0] if keywords else "", max_results, sub)
+
+                from concurrent.futures import ThreadPoolExecutor as _TPE
+                # v3.1: 锚点并发限 2 (6 并发打挂 ArcticShift → 422 风暴 → 重试超时)
+                with _TPE(max_workers=min(ANCHOR_CONCURRENCY, len(subs))) as _ex:
+                    results = list(_ex.map(_pull, subs))
+                for r in results:
+                    src_posts.extend(r)
+            else:
+                src_posts = []
+            return prov.name, src_posts, {"ok": True, "n": len(src_posts),
+                                          "t": round(time.time() - t0, 1)}
+        except Exception as e:  # noqa: BLE001 — 单源失败降级
+            return prov.name, [], {"ok": False, "err": str(e)[:40],
+                                   "t": round(time.time() - t0, 1)}
+
+    with ThreadPoolExecutor(max_workers=max(2, len(providers))) as ex:
+        futures = {ex.submit(_run_provider, p): p for p in providers}
+        for f, prov in futures.items():
+            try:
+                name, src_posts, stat = f.result(timeout=PER_PROVIDER_TIMEOUT + 5)
+            except Exception as _e:  # 单源超时/异常 → 标记, 不阻塞其他源
+                stats[prov.name] = {"ok": False, "err": f"timeout/err: {str(_e)[:30]}", "t": 30.0}
+                continue
+            stats[name] = stat
+            all_posts.extend(_to_posts(src_posts))
+            if on_progress:
+                on_progress(name, src_posts)
+
+    # 合并去重 (post id)
+    merged = _dedup(all_posts)
+    return merged, {"source_stats": stats}
+
+
+def exclude_delivered(posts: list[RedditPost], delivered_urls: set[str]) -> list[RedditPost]:
+    """排除已交付 (B2 前移: 在打分前)。"""
+    return [p for p in posts if _norm_post_id(p.url) not in delivered_urls]

@@ -1,0 +1,113 @@
+id: suger
+name: Suger
+status: active
+tagline: Company providing a product focused on helping customers succeed via product-market
+  fit and capital efficiency
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Jon Yoo
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 165000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: ''
+  core_insight: Growth via word of mouth, direct sales, partnerships and 4+ additional
+    channels
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/suger
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T16:07:55Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:07:55Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:07:55Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:07:55Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:07:55Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:07:55Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:07:55Z'
+story:
+  paragraphs:
+  - 'Jon Yoo launched Suger on a simple conviction: helping customers succeed means
+    delivering a product that genuinely fits their market while spending every dollar
+    wisely. Rather than pursuing rapid growth at any cost, the company put product-market
+    fit first and kept capital efficiency at the core of its operations. In its early
+    years, the business concentrated on proving demand before expanding, so each feature
+    and investment had to demonstrate clear value to the people it served.'
+  - Suger's growth came from a deliberately wide mix of channels instead of a single
+    bet. Happy users generated organic referrals, the sales team built direct relationships
+    with high-intent prospects, and partnerships opened doors to new audiences. Beyond
+    those three pillars, the company stacked more than four additional acquisition
+    routes, creating a diversified engine that kept momentum alive even when any one
+    channel slowed. This multi-pronged approach reduced risk and made customer acquisition
+    more predictable over time.
+  - The disciplined strategy produced strong commercial results. Suger reached $165,000
+    in monthly recurring revenue, showing that a fit-first, capital-efficient company
+    can still scale meaningfully. Because the business avoided expensive experiments
+    and channel dependency, a larger share of each dollar went into improving the
+    product and serving existing customers. Steady recurring revenue made it possible
+    to plan ahead, reinvest in the best-performing channels, and grow without aggressive
+    spending.
+  - 'The reusable lesson from Suger is that sustainable growth is built on multiple
+    channels and disciplined economics. Word-of-mouth referrals, direct sales, and
+    partnerships can form the foundation, but layering on further channels protects
+    the business from sudden shifts in any single market. Capital efficiency acts
+    as a forcing function, pushing founders to prove every expense against a measurable
+    return. The broader takeaway for other builders: chase product-market fit deliberately,
+    diversify how you reach customers, and let revenue confirm fit before pouring
+    fuel on growth.'
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '165000'
+  - jon
+  - suger
+  - yoo
+  created_at: '2026-08-13T03:29:31Z'

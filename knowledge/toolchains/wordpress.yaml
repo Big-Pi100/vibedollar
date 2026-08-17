@@ -1,0 +1,20 @@
+# source: auto-extracted from knowledge/cases/
+tool: wordpress
+derived_from_cases: 15
+derived_from:
+  - profit_calc: "$10,000 MRR | ? | build: Grew organically over years from student side project to agency"
+  - feed_back_panda: "$55,000 MRR | that works best for us and our business | build: Started as a freelancer during university; evolved into an agency over time."
+  - scalestack: "$48,000 MRR | AWS and MongoDB To make all of that magic happen, Scalestack needed a solution that would be easy to deploy and that would allow their developers to focus on the core compone | build: Grew organically over several years, starting as a side project in university"
+  - focusmate: "$85,000 MRR | ? | build: 50 days"
+  - wp_wartung24_webwisser_gmbh: "$90,000 MRR | ? | build: Started in 2015, gradually scaled to 25-person team over 5+ years"
+  - essaygrader: "$85,000 MRR | network requests to communicate with the backend | build: Not specified (website built with WordPress)"
+  - parabola: "$85,000 MRR | projects and teams in developing cloud-based solutions, mentor engineers, and stay updated on tech trends | build: Not specified, but started with a BigCommerce website to prove concept"
+  - design_buffs: "$12,000 MRR | ? | build: Not specified (started with market research and initial investment)"
+  - pyimagesearch: "$50,000 MRR | PyImageSearchuses 8 technology products and services including TrackJS, W3 Total Cache, Google Font API, and more | build: Grown organically over years; launched as side hustle while working at Autodesk/Google"
+  - post_bridge: "$20,000 MRR | AI: How He Created an SNS Scheduler and Hit $10,000/Month – The Journey & Tips 🗞️ Side Hustler Story 🗞️ Apr 09, 2025 ∙ Paid Share Hey there, this is Side Hustler Story 🤓 Today’s story is about Jack Fr | build: Not specified (started 2010, based on earlier e-commerce experience)"
+  - suggestion_ox: "$28,000 MRR | it: HR teams and leaders across many industries | build: Several years (started as side project during university, formalized later)"
+  - kajabi: "$8,400,000 MRR | ? | build: Initial product built in days (first $45 sale within 24 hours of launch)"
+  - agorapulse: "$1,700,000 MRR | ? | build: First version cost €50k, built over months using WordPress and a local developer"
+  - foodnoms: "$50,000 MRR | ? | build: Side project while freelancing"
+  - flexiple: "$250,000 MRR | ? | build: Launched Nov 2015; founders spent ~1 year defining the vision during their MBA before going full-time"
+

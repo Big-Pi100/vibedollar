@@ -1,0 +1,51 @@
+id: leadbomb
+name: LeadBomb
+status: active
+tagline: lead generation tool that aggregates verified business and audience data
+  from multiple platforms into one workflow.
+description: LeadBomb is a lead generation tool that aggregates verified business
+  and audience data from multiple platforms into one workflow.
+url: ''
+platform: ''
+founder:
+  name: Jacob Jaquet
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - AI (specific tools not named in snippet)
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 2500
+  timeline: Initial MVP was not software — a $9.69 Word document template + user guide
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - As a broke recent graduate, couldn't afford professional resume services
+  - Existing resume builders were slow to adopt new technology (AI)
+  - Job seekers getting rejected by ATS (Applicant Tracking Systems)
+  product_insight: Validated demand with a $9.69 Word doc before building any software
+    — the cheapest possible MVP that proved the market and translated directly into
+    a SaaS product
+  core_insight: Launched cheap, avoided funding dilution by managing cap table carefully,
+    caught the AI wave early while incumbent resume builders were slow to adapt
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/leadbomb
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: ai_tool

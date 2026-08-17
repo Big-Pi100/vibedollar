@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: gpt_wrapper_ai
+derived_from_cases: 1
+derived_from:
+  - tailscale: "$3,800,000 MRR | ? | build: 5 weeks"
+

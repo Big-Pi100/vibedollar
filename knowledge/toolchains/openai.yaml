@@ -1,0 +1,12 @@
+# source: auto-extracted from knowledge/cases/
+tool: openai
+derived_from_cases: 7
+derived_from:
+  - max_28_apps: "$10,000 MRR | Flutter cross-platform + Firebase backend | build: Built over time while working full-time"
+  - testimonialto: "$33,000 MRR | ? | build: Acquired existing weekend project and rebranded; relaunch in days"
+  - benand39s_bites: "$42,000 MRR | ? | build: ~6 months (started Jan 2023, pre-launch revenue by Sep 2023)"
+  - centigon_solutions: "$90,000 MRR | for 2026 ## Developers Digest 64400 subscribers 126 likes ### Description 5487 views Posted: 23 Nov 2025 Check out Clerk here: https://go | build: Built over 7 years (since 2017)"
+  - rork: "$85,000 MRR | | | --- | --- | | Server Framework | Hono | | API Layer | tRPC | ### When to Use A backend is recommended for: - Social applications with user-to-user interactions - Multiplayer or real-time collabora | build: Unknown"
+  - refactoring: "$25,000 MRR | modern development practices, comprehensive testing, and automated CI/CD pipelines | build: 2+ years (beta tested from 2009, launched 2011)"
+  - jenni_ai: "$650,000 MRR | ? | build: 2 years from MVP to $5M ARR"
+

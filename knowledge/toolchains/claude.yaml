@@ -1,0 +1,23 @@
+# source: auto-extracted from knowledge/cases/
+tool: claude
+derived_from_cases: 18
+derived_from:
+  - toneadapt: "$25,000 MRR | Next.js + Supabase + Stripe + OpenAI + Swift | build: 7 days"
+  - base44: "$0 MRR | Full-stack AI platform | build: 6 months"
+  - myfutureself: "$12,900 MRR | Swift/SwiftUI | build: Built quickly with no prior coding experience; exact timeframe not specified but launched with early crashes and iterated fast"
+  - profit_ai: "$30,000 MRR | Shopify App Store ecosystem | build: Launched in December, reached $30K MRR by May (a few months)"
+  - promoted: "$85,000 MRR | - 04:44 Start building with AI - 05:40 How to find a great app idea - 06:51 Identifying viral ideas - 08:09 Find ideas on social media - 09:11 Review existing apps - 09:59 Growth and Marketing - 12:06 | build: Started in 2018, iterated over months"
+  - payout_app: "$85,000 MRR | React Native ## Website 💻 - v0 + cursor ## Backend & Infra 👾 - Node | build: 14 days"
+  - delightchat: "$30,000 MRR | - Features: Free Trial - Tech Stack: whatsapp, shopify, razorpay, linkedin, slack, well, python, linux, whatsapp business, django, redis, facebook, instagram ## Web Presence - Monthly Visits: 102,250 | build: Not specified"
+  - droppop: "$30,000 MRR | ? | build: Not specified (self-funded, solo, used AI tools)"
+  - rork: "$85,000 MRR | | | --- | --- | | Server Framework | Hono | | API Layer | tRPC | ### When to Use A backend is recommended for: - Social applications with user-to-user interactions - Multiplayer or real-time collabora | build: Unknown"
+  - cardstock: "$75,000 MRR | and costs - 06:28 Idea and validation - 07:59 Finding $1M app ideas - 09:20 Marketing apps in 2026 - 10:11 App demo - 11:01 Final advice - 12:08 Pat and Gus reflections Stack Everyone wants to find th | build: N/A"
+  - fomo: "$90,000 MRR | or programming, or even marketing | build: Acquired existing app (Notify) in 2016, rebuilt and rebranded over several years"
+  - grain: "$85,000 MRR | * Convert it into a **digital NFT (Produce Certificate)** * Use it as **collateral to get instant loans** The system leverages **Algorand blockchain**, **ARC-3 NFTs**, and **smart contracts** to creat | build: Not specified (iterated after initial failed MVP)"
+  - learn_grant_writing: "$100,000 MRR | natural language processing and machine learning to identify grants that align with their work | build: Not specified"
+  - aicontentfy: "$85,000 MRR | (MCIT), Egypt (1), VIA University College (1), Digitec Distribution - Egypt (1), The Backlink Company (4), Claned (1), Upkriti_Myra (1), Central China Normal University (1), Codesket (1) - Alumni Go T | build: Not specified (MVP launched, iterated based on feedback)"
+  - refactoring: "$25,000 MRR | modern development practices, comprehensive testing, and automated CI/CD pipelines | build: 2+ years (beta tested from 2009, launched 2011)"
+  - workzone: "$485,000 MRR | Tech stack | build: Not specified, but multiple iterations; initial MVP failed"
+  - niche_academy: "$375,000 MRR | ? | build: Not specified (iterated over multiple versions)"
+  - snoball: "$85,000 MRR | ? | build: unknown (initial MVP failed, refined over time)"
+

@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: stack_1_tool_mentioned
+derived_from_cases: 1
+derived_from:
+  - cluely: "$600,000 MRR | ? | build: Unknown from available data"
+

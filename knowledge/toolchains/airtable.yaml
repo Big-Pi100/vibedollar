@@ -1,0 +1,8 @@
+# source: auto-extracted from knowledge/cases/
+tool: airtable
+derived_from_cases: 3
+derived_from:
+  - zapier: "$11,700,000 MRR | ? | build: 100 days"
+  - tally_forms: "$415,000 MRR | ? | build: 100 days"
+  - flexiple: "$250,000 MRR | ? | build: Launched Nov 2015; founders spent ~1 year defining the vision during their MBA before going full-time"
+

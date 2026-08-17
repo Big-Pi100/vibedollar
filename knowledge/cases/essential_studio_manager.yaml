@@ -1,0 +1,72 @@
+id: essential_studio_manager
+name: Essential Studio Manager
+status: active
+tagline: Niche CRM software designed specifically for photographers to manage client
+  relationships and studio operations.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Jonathon Ringeisen
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 1600
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: ''
+  core_insight: ''
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/essential-studio-manager
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-08T01:52:50Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:52:50Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:52:50Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:52:50Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:52:50Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:52:50Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:52:50Z'
+category: saas

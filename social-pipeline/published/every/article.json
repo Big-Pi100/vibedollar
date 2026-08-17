@@ -1,0 +1,43 @@
+{
+  "slug": "every",
+  "title": "Yasser用117天做出Every，月入$110K",
+  "description": "「Every」月入$110K，怎么做到的？ builds AI-powered productivity tools that help people 核心洞察：Capitalized on early ChatGPT hype, built-in-public",
+  "keywords": "Every,ai_tool,独立开发者,月入$110K",
+  "date": "2026-08-16",
+  "tags_html": "<span>ai_tool</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Every：$110K，从0到1怎么做到的？</h2><p>这是Every的故事——Yasser，117天从零做出这款产品，如今<strong>月入$110K</strong>。</p><p>Every builds AI-powered productivity tools that help people work faster and smarter by automating tasks like writing, email management, f...</p><h2>二、创始人是谁</h2><p>创始人<strong>Yasser Elsaid</strong>。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：not specified but likely GPT API。</p><h2>四、收入、定价与增长</h2><p>时间线：117 days to $1M ARR。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Capitalized on early ChatGPT hype, built-in-public on Twitter with a simple demo tweet, zero audience to viral launch</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Capitalized on early ChatGPT hype, built-in-public on Twitter with a simple demo tweet, zero audience to viral launch</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Yasser用117天做出Every，月入$110K",
+    "description": "「Every」月入$110K，怎么做到的？ builds AI-powered productivity tools that help people 核心洞察：Capitalized on early ChatGPT hype, built-in-public",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Yasser用117天做出Every，月入$110K",
+        "item": "https://vibedollar.net/cases/every/"
+      }
+    ]
+  }
+}

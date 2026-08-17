@@ -1,0 +1,41 @@
+id: myfutureself
+name: MyFutureSelf
+status: active
+tagline: AI驱动的移动App，帮助用户通过AI未来自我教练成为想成为的人。非技术背景创始人用Claude和Cursor开发iOS
+description: AI驱动的移动App，帮助用户通过AI未来自我教练成为想成为的人。非技术背景创始人用Claude和Cursor开发iOS应用，通过个人创业故事在社交媒体获得初始用户。
+build:
+  tools:
+  - Claude
+  - Cursor
+  team_size: 2
+  tech_stack: Swift/SwiftUI
+business:
+  revenue_mrr: 12900
+  timeline: Launched with early crashes, iterated fast
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: health_wellness
+  monetization: subscription
+acquisition:
+  primary:
+  - organic_social_media
+  - influencer_partnerships
+  - paid_ads
+  cold_start: 创始人分享个人创业故事→Instagram/TikTok/Reddit有机增长→网红合作→付费广告放大
+  growth_loop: 个人痛点故事→有机内容爆发→网红合作放大→付费再营销
+methodology:
+  core_insight: 非技术背景联合创始人用Claude+Cursor开发iOS App，0编程经验起步。通过个人身份认同(identity vs discipline)的痛点切入，社交媒体分享真实故事获客。
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://www.starterstory.com/stories/myfutureself
+  format: interview
+tags:
+- vibecoding
+- health
+- ios
+- solo_founder
+- ai_built
+- social_growth

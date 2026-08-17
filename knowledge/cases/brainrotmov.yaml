@@ -1,0 +1,61 @@
+id: brainrotmov
+name: Brainrot.mov
+status: active
+tagline: An e-commerce business selling products via Shopify and other channels, later
+  shut down in 2024.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Not specified in snippet
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Shopify
+  - Amazon
+  - Etsy
+  - eBay
+  - Custom Built Stack
+  - Google Drive
+  - MailChimp
+  - Klaviyo
+  - Google Analytics
+  - Facebook Ads
+  - Stripe
+  - PayPal
+  - Quickbooks
+  - Slack
+  - Asana
+  - Canva
+  - Fiverr
+  - Upwork
+  - Zapier
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 18000
+  timeline: Not specified
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Multi-channel e-commerce with strong use of standard tools; operated
+    with a small team and achieved $10K/month revenue before closure.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/brainrot-mov
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: ecommerce

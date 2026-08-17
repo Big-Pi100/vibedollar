@@ -1,0 +1,46 @@
+id: mariah_magazine
+name: Mariah Magazine
+status: active
+tagline: SEO consulting and education business helping online business owners simplify
+  search engine optimization strategies.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Mariah Liszewski
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Google Docs
+  - Facebook Groups
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 11000
+  timeline: 6-12 hours for initial course (delivered live over 6 weeks via Google
+    Doc and Facebook group)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Simplified complex SEO into actionable strategies, relied on direct
+    audience feedback and live delivery to validate and iterate quickly, building
+    trust and real-world results.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/mariah-magazine
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: education

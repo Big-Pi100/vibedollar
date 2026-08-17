@@ -1,0 +1,43 @@
+{
+  "slug": "sniply",
+  "title": "Amar用6个月做出Snip.ly，月入$33K",
+  "description": "「Snip.ly」月入$33K，怎么做到的？ Scheduling software for maid service owners to manage teams  核心洞察：Founder identified a clear pain point from running",
+  "keywords": "Snip.ly,ai_tool,独立开发者,月入$33K",
+  "date": "2026-08-16",
+  "tags_html": "<span>ai_tool</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Snip.ly：$33K，从0到1怎么做到的？</h2><p>这是Snip.ly的故事——Amar，6个月从零做出这款产品，如今<strong>月入$33K</strong>。</p><p>Scheduling software for maid service owners to manage teams and appointments.</p><h2>二、创始人是谁</h2><p>创始人<strong>Amar Ghose</strong>。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：Custom SaaS stack、not AI-powered。</p><h2>四、收入、定价与增长</h2><p>时间线：6 months。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Founder identified a clear pain point from running his own maid service, validated through cold outreach, and built a minimal scheduling tool that grew through word-of-mouth and exceptional support.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Founder identified a clear pain point from running his own maid service, validated through cold outreach, and built a minimal scheduling tool that grew through word-of-mouth and exceptional support.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Amar用6个月做出Snip.ly，月入$33K",
+    "description": "「Snip.ly」月入$33K，怎么做到的？ Scheduling software for maid service owners to manage teams  核心洞察：Founder identified a clear pain point from running",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Amar用6个月做出Snip.ly，月入$33K",
+        "item": "https://vibedollar.net/cases/sniply/"
+      }
+    ]
+  }
+}

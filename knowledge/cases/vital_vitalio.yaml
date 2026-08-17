@@ -1,0 +1,71 @@
+id: vital_vitalio
+name: Vital (vital.io)
+status: active
+tagline: Website speed optimization agency offering free analysis tools and paid optimization
+  services
+description: ''
+url: ''
+platform: ''
+founder:
+  name: 2 anonymous founders with 14 years eCommerce experience
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Custom speed analysis tool
+  - no AI tools mentioned
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 1300000
+  timeline: Built incrementally over months while servicing clients
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Provide immense free value upfront (detailed analysis), then upsell
+    optimization services to those who can't or won't fix themselves.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/vital-vital-io
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-13T15:46:52Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:46:52Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:46:52Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:46:52Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:46:52Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:46:52Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:46:52Z'
+category: utility

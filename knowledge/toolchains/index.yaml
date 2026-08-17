@@ -1,0 +1,2048 @@
+# AI工具链知识库（从案例提取）
+
+tools:
+  - id: custom_saas_stack_not_ai-speci
+    name: "Custom Saas Stack Not Ai-Speci"
+    case_count: 1
+    total_mrr: 45900000
+
+  - id: internal_ai_models
+    name: "Internal Ai Models"
+    case_count: 1
+    total_mrr: 37500000
+
+  - id: custom_ml_infrastructure
+    name: "Custom Ml Infrastructure"
+    case_count: 1
+    total_mrr: 37500000
+
+  - id: unknown;_web_and_mobile_framew
+    name: "Unknown; Web And Mobile Framew"
+    case_count: 1
+    total_mrr: 29600000
+
+  - id: zapier
+    name: "Zapier"
+    case_count: 13
+    total_mrr: 23019000
+
+  - id: paypal
+    name: "Paypal"
+    case_count: 18
+    total_mrr: 17789003
+
+  - id: webflow
+    name: "Webflow"
+    case_count: 5
+    total_mrr: 12835000
+
+  - id: bubble
+    name: "Bubble"
+    case_count: 9
+    total_mrr: 12519500
+
+  - id: airtable
+    name: "Airtable"
+    case_count: 3
+    total_mrr: 12365000
+
+  - id: puppeteer
+    name: "Puppeteer"
+    case_count: 2
+    total_mrr: 12115000
+
+  - id: discord
+    name: "Discord"
+    case_count: 1
+    total_mrr: 11900000
+
+  - id: no-code_platform_whop_itself
+    name: "No-Code Platform Whop Itself"
+    case_count: 1
+    total_mrr: 11900000
+
+  - id: figma
+    name: "Figma"
+    case_count: 21
+    total_mrr: 11598003
+
+  - id: wordpress
+    name: "Wordpress"
+    case_count: 15
+    total_mrr: 10968000
+
+  - id: php
+    name: "Php"
+    case_count: 13
+    total_mrr: 10669000
+
+  - id: javascript
+    name: "Javascript"
+    case_count: 23
+    total_mrr: 10147000
+
+  - id: node.js
+    name: "Node.Js"
+    case_count: 19
+    total_mrr: 10040000
+
+  - id: aws
+    name: "Aws"
+    case_count: 19
+    total_mrr: 9022000
+
+  - id: cursor
+    name: "Cursor"
+    case_count: 13
+    total_mrr: 8925900
+
+  - id: youtube
+    name: "Youtube"
+    case_count: 2
+    total_mrr: 8485000
+
+  - id: custom_web_platform
+    name: "Custom Web Platform"
+    case_count: 1
+    total_mrr: 8400000
+
+  - id: surveymonkey
+    name: "Surveymonkey"
+    case_count: 1
+    total_mrr: 8400000
+
+  - id: godaddy
+    name: "Godaddy"
+    case_count: 1
+    total_mrr: 8400000
+
+  - id: traditional_design_tools_not_a
+    name: "Traditional Design Tools Not A"
+    case_count: 1
+    total_mrr: 8400000
+
+  - id: stripe
+    name: "Stripe"
+    case_count: 27
+    total_mrr: 8369000
+
+  - id: no_ai_tools_mentioned
+    name: "No Ai Tools Mentioned"
+    case_count: 6
+    total_mrr: 8274000
+
+  - id: asp.net
+    name: "Asp.Net"
+    case_count: 3
+    total_mrr: 8203000
+
+  - id: microsoft_stack
+    name: "Microsoft Stack"
+    case_count: 3
+    total_mrr: 8203000
+
+  - id: next.js
+    name: "Next.Js"
+    case_count: 16
+    total_mrr: 7890000
+
+  - id: slack
+    name: "Slack"
+    case_count: 9
+    total_mrr: 6780000
+
+  - id: 5_servers
+    name: "5 Servers"
+    case_count: 1
+    total_mrr: 6500000
+
+  - id: gpt_api
+    name: "Gpt Api"
+    case_count: 1
+    total_mrr: 6400000
+
+  - id: react
+    name: "React"
+    case_count: 30
+    total_mrr: 6056000
+
+  - id: notion
+    name: "Notion"
+    case_count: 5
+    total_mrr: 5975000
+
+  - id: custom_development
+    name: "Custom Development"
+    case_count: 4
+    total_mrr: 5875000
+
+  - id: shopify_api
+    name: "Shopify Api"
+    case_count: 2
+    total_mrr: 5500000
+
+  - id: vue.js
+    name: "Vue.Js"
+    case_count: 2
+    total_mrr: 5100000
+
+  - id: custom_web_development_not_spe
+    name: "Custom Web Development Not Spe"
+    case_count: 1
+    total_mrr: 4900000
+
+  - id: python
+    name: "Python"
+    case_count: 19
+    total_mrr: 4808500
+
+  - id: custom_web_app
+    name: "Custom Web App"
+    case_count: 2
+    total_mrr: 4800000
+
+  - id: google_analytics
+    name: "Google Analytics"
+    case_count: 8
+    total_mrr: 4696000
+
+  - id: lemtalk
+    name: "Lemtalk"
+    case_count: 1
+    total_mrr: 4400000
+
+  - id: lempod
+    name: "Lempod"
+    case_count: 1
+    total_mrr: 4400000
+
+  - id: bigcommerce
+    name: "Bigcommerce"
+    case_count: 2
+    total_mrr: 4285000
+
+  - id: woocommerce
+    name: "Woocommerce"
+    case_count: 1
+    total_mrr: 4200000
+
+  - id: nuxt.js
+    name: "Nuxt.Js"
+    case_count: 1
+    total_mrr: 4200000
+
+  - id: headless_cms
+    name: "Headless Cms"
+    case_count: 1
+    total_mrr: 4200000
+
+  - id: not_specified
+    name: "Not Specified"
+    case_count: 2
+    total_mrr: 4000000
+
+  - id: ruby_on_rails
+    name: "Ruby On Rails"
+    case_count: 11
+    total_mrr: 3876000
+
+  - id: gpt_wrapper_ai
+    name: "Gpt Wrapper Ai"
+    case_count: 1
+    total_mrr: 3800000
+
+  - id: flutter
+    name: "Flutter"
+    case_count: 5
+    total_mrr: 3726000
+
+  - id: 自定义ai机器人
+    name: "自定义Ai机器人"
+    case_count: 1
+    total_mrr: 3600000
+
+  - id: typescript
+    name: "Typescript"
+    case_count: 14
+    total_mrr: 3592000
+
+  - id: go
+    name: "Go"
+    case_count: 35
+    total_mrr: 3266000
+
+  - id: mysql
+    name: "Mysql"
+    case_count: 6
+    total_mrr: 3085000
+
+  - id: ahrefs
+    name: "Ahrefs"
+    case_count: 4
+    total_mrr: 3004300
+
+  - id: custom_built
+    name: "Custom Built"
+    case_count: 1
+    total_mrr: 3000000
+
+  - id: telegram
+    name: "Telegram"
+    case_count: 1
+    total_mrr: 3000000
+
+  - id: kotlin
+    name: "Kotlin"
+    case_count: 3
+    total_mrr: 2985000
+
+  - id: netlify
+    name: "Netlify"
+    case_count: 2
+    total_mrr: 2801000
+
+  - id: hugo
+    name: "Hugo"
+    case_count: 1
+    total_mrr: 2800000
+
+  - id: grafana
+    name: "Grafana"
+    case_count: 1
+    total_mrr: 2800000
+
+  - id: buildkite
+    name: "Buildkite"
+    case_count: 1
+    total_mrr: 2800000
+
+  - id: mailchimp
+    name: "Mailchimp"
+    case_count: 15
+    total_mrr: 2769003
+
+  - id: sketch
+    name: "Sketch"
+    case_count: 2
+    total_mrr: 2530000
+
+  - id: adobe_suite
+    name: "Adobe Suite"
+    case_count: 1
+    total_mrr: 2500000
+
+  - id: custom_in-house_tech
+    name: "Custom In-House Tech"
+    case_count: 1
+    total_mrr: 2500000
+
+  - id: cloud-based_custom_tech_stack
+    name: "Cloud-Based Custom Tech Stack"
+    case_count: 1
+    total_mrr: 2500000
+
+  - id: photoshop
+    name: "Photoshop"
+    case_count: 1
+    total_mrr: 2500000
+
+  - id: openai_gpt
+    name: "Openai Gpt"
+    case_count: 1
+    total_mrr: 2500000
+
+  - id: sublime_text
+    name: "Sublime Text"
+    case_count: 11
+    total_mrr: 2398003
+
+  - id: ai
+    name: "Ai"
+    case_count: 7
+    total_mrr: 2330000
+
+  - id: snagit
+    name: "Snagit"
+    case_count: 1
+    total_mrr: 2100000
+
+  - id: upwork_freelancers
+    name: "Upwork Freelancers"
+    case_count: 1
+    total_mrr: 2100000
+
+  - id: adtech_martech_stack
+    name: "Adtech Martech Stack"
+    case_count: 1
+    total_mrr: 2100000
+
+  - id: postgres
+    name: "Postgres"
+    case_count: 2
+    total_mrr: 2000000
+
+  - id: docker
+    name: "Docker"
+    case_count: 7
+    total_mrr: 1895000
+
+  - id: claude
+    name: "Claude"
+    case_count: 18
+    total_mrr: 1787900
+
+  - id: jquery
+    name: "Jquery"
+    case_count: 9
+    total_mrr: 1775000
+
+  - id: gpt-3
+    name: "Gpt-3"
+    case_count: 3
+    total_mrr: 1775000
+
+  - id: not_built_with_modern_ai_tools
+    name: "Not Built With Modern Ai Tools"
+    case_count: 2
+    total_mrr: 1750000
+
+  - id: ai_technology_gpt_integration_
+    name: "Ai Technology Gpt Integration "
+    case_count: 1
+    total_mrr: 1700000
+
+  - id: fiverr_failed_attempt
+    name: "Fiverr Failed Attempt"
+    case_count: 1
+    total_mrr: 1700000
+
+  - id: local_developer
+    name: "Local Developer"
+    case_count: 1
+    total_mrr: 1700000
+
+  - id: 5_dedicated_servers
+    name: "5 Dedicated Servers"
+    case_count: 1
+    total_mrr: 1700000
+
+  - id: vanilla_javascript
+    name: "Vanilla Javascript"
+    case_count: 8
+    total_mrr: 1675000
+
+  - id: unspecified_ai_tools
+    name: "Unspecified Ai Tools"
+    case_count: 2
+    total_mrr: 1600000
+
+  - id: rust
+    name: "Rust"
+    case_count: 23
+    total_mrr: 1576000
+
+  - id: redux
+    name: "Redux"
+    case_count: 4
+    total_mrr: 1470000
+
+  - id: sendgrid
+    name: "Sendgrid"
+    case_count: 3
+    total_mrr: 1335000
+
+  - id: custom_speed_analysis_tool
+    name: "Custom Speed Analysis Tool"
+    case_count: 1
+    total_mrr: 1300000
+
+  - id: email_service_providers
+    name: "Email Service Providers"
+    case_count: 1
+    total_mrr: 1300000
+
+  - id: gpt
+    name: "Gpt"
+    case_count: 10
+    total_mrr: 1290000
+
+  - id: custom_web_application
+    name: "Custom Web Application"
+    case_count: 1
+    total_mrr: 1200000
+
+  - id: chatgpt
+    name: "Chatgpt"
+    case_count: 6
+    total_mrr: 1145000
+
+  - id: chrome_extension
+    name: "Chrome Extension"
+    case_count: 1
+    total_mrr: 1100000
+
+  - id: python_flask
+    name: "Python Flask"
+    case_count: 1
+    total_mrr: 1100000
+
+  - id: gitlab
+    name: "Gitlab"
+    case_count: 1
+    total_mrr: 1100000
+
+  - id: metabase
+    name: "Metabase"
+    case_count: 1
+    total_mrr: 1100000
+
+  - id: swift
+    name: "Swift"
+    case_count: 10
+    total_mrr: 1035000
+
+  - id: supabase
+    name: "Supabase"
+    case_count: 6
+    total_mrr: 1015000
+
+  - id: native_ios_sdk
+    name: "Native Ios Sdk"
+    case_count: 1
+    total_mrr: 1000000
+
+  - id: native_android_sdk
+    name: "Native Android Sdk"
+    case_count: 1
+    total_mrr: 1000000
+
+  - id: ocr
+    name: "Ocr"
+    case_count: 1
+    total_mrr: 1000000
+
+  - id: zoopla_api
+    name: "Zoopla Api"
+    case_count: 1
+    total_mrr: 1000000
+
+  - id: $5_month_cloud_instance
+    name: "$5 Month Cloud Instance"
+    case_count: 1
+    total_mrr: 1000000
+
+  - id: openai_api
+    name: "Openai Api"
+    case_count: 2
+    total_mrr: 960000
+
+  - id: openai
+    name: "Openai"
+    case_count: 7
+    total_mrr: 935000
+
+  - id: machine_learning
+    name: "Machine Learning"
+    case_count: 2
+    total_mrr: 873000
+
+  - id: ai_implicitly_used
+    name: "Ai Implicitly Used"
+    case_count: 1
+    total_mrr: 850000
+
+  - id: zoho_creator
+    name: "Zoho Creator"
+    case_count: 1
+    total_mrr: 850000
+
+  - id: ai_not_specified
+    name: "Ai Not Specified"
+    case_count: 1
+    total_mrr: 850000
+
+  - id: maybe_generic_web_tools
+    name: "Maybe Generic Web Tools"
+    case_count: 1
+    total_mrr: 850000
+
+  - id: custom_stack_no_major_framewor
+    name: "Custom Stack No Major Framewor"
+    case_count: 1
+    total_mrr: 850000
+
+  - id: microsoft_word_mvp
+    name: "Microsoft Word Mvp"
+    case_count: 1
+    total_mrr: 850000
+
+  - id: ai_ats_product_feature
+    name: "Ai Ats Product Feature"
+    case_count: 1
+    total_mrr: 850000
+
+  - id: web_scraping
+    name: "Web Scraping"
+    case_count: 1
+    total_mrr: 850000
+
+  - id: a_b_testing_infrastructure
+    name: "A B Testing Infrastructure"
+    case_count: 1
+    total_mrr: 850000
+
+  - id: twilio
+    name: "Twilio"
+    case_count: 1
+    total_mrr: 850000
+
+  - id: trello
+    name: "Trello"
+    case_count: 2
+    total_mrr: 815000
+
+  - id: framer
+    name: "Framer"
+    case_count: 3
+    total_mrr: 809000
+
+  - id: ai_ml_exact_tools_not_specifie
+    name: "Ai Ml Exact Tools Not Specifie"
+    case_count: 1
+    total_mrr: 800000
+
+  - id: lovable
+    name: "Lovable"
+    case_count: 3
+    total_mrr: 781500
+
+  - id: react.js
+    name: "React.Js"
+    case_count: 3
+    total_mrr: 781500
+
+  - id: digitalocean
+    name: "Digitalocean"
+    case_count: 3
+    total_mrr: 780000
+
+  - id: langchain
+    name: "Langchain"
+    case_count: 1
+    total_mrr: 750000
+
+  - id: pinecone
+    name: "Pinecone"
+    case_count: 1
+    total_mrr: 750000
+
+  - id: outsourced_development
+    name: "Outsourced Development"
+    case_count: 1
+    total_mrr: 700000
+
+  - id: android
+    name: "Android"
+    case_count: 1
+    total_mrr: 700000
+
+  - id: angellist_technical_advisor
+    name: "Angellist Technical Advisor"
+    case_count: 1
+    total_mrr: 700000
+
+  - id: gpt-2
+    name: "Gpt-2"
+    case_count: 1
+    total_mrr: 650000
+
+  - id: javascript_no_ai_tools_used
+    name: "Javascript No Ai Tools Used"
+    case_count: 1
+    total_mrr: 650000
+
+  - id: magcast
+    name: "Magcast"
+    case_count: 1
+    total_mrr: 650000
+
+  - id: elance
+    name: "Elance"
+    case_count: 1
+    total_mrr: 650000
+
+  - id: not_explicitly_mentioned_likel
+    name: "Not Explicitly Mentioned Likel"
+    case_count: 2
+    total_mrr: 608000
+
+  - id: facebook_ads
+    name: "Facebook Ads"
+    case_count: 3
+    total_mrr: 603000
+
+  - id: mongodb
+    name: "Mongodb"
+    case_count: 5
+    total_mrr: 600000
+
+  - id: custom_desktop_apps
+    name: "Custom Desktop Apps"
+    case_count: 1
+    total_mrr: 600000
+
+  - id: ai_assistant_likely_gpt-based
+    name: "Ai Assistant Likely Gpt-Based"
+    case_count: 1
+    total_mrr: 600000
+
+  - id: stack_1_tool_mentioned
+    name: "Stack 1 Tool Mentioned"
+    case_count: 1
+    total_mrr: 600000
+
+  - id: ai_ml
+    name: "Ai Ml"
+    case_count: 2
+    total_mrr: 590000
+
+  - id: custom_web_development
+    name: "Custom Web Development"
+    case_count: 2
+    total_mrr: 590000
+
+  - id: gpt-3_api
+    name: "Gpt-3 Api"
+    case_count: 1
+    total_mrr: 500000
+
+  - id: self-taught_programming
+    name: "Self-Taught Programming"
+    case_count: 1
+    total_mrr: 500000
+
+  - id: google_ads
+    name: "Google Ads"
+    case_count: 1
+    total_mrr: 500000
+
+  - id: appsumo
+    name: "Appsumo"
+    case_count: 1
+    total_mrr: 500000
+
+  - id: standard_web_technologies
+    name: "Standard Web Technologies"
+    case_count: 1
+    total_mrr: 500000
+
+  - id: cloud_infrastructure
+    name: "Cloud Infrastructure"
+    case_count: 1
+    total_mrr: 500000
+
+  - id: zoom_webex_integrations
+    name: "Zoom Webex Integrations"
+    case_count: 1
+    total_mrr: 500000
+
+  - id: not_detailed
+    name: "Not Detailed"
+    case_count: 1
+    total_mrr: 500000
+
+  - id: ios_app
+    name: "Ios App"
+    case_count: 1
+    total_mrr: 480000
+
+  - id: no_explicit_stack_in_snippet
+    name: "No Explicit Stack In Snippet"
+    case_count: 1
+    total_mrr: 480000
+
+  - id: sql
+    name: "Sql"
+    case_count: 2
+    total_mrr: 455000
+
+  - id: vercel
+    name: "Vercel"
+    case_count: 8
+    total_mrr: 445000
+
+  - id: postgresql
+    name: "Postgresql"
+    case_count: 7
+    total_mrr: 432000
+
+  - id: tailwind
+    name: "Tailwind"
+    case_count: 6
+    total_mrr: 420000
+
+  - id: 自有技术栈
+    name: "自有技术栈"
+    case_count: 1
+    total_mrr: 415000
+
+  - id: 程序员团队
+    name: "程序员团队"
+    case_count: 1
+    total_mrr: 415000
+
+  - id: aws_s3
+    name: "Aws S3"
+    case_count: 1
+    total_mrr: 415000
+
+  - id: tally_form
+    name: "Tally Form"
+    case_count: 1
+    total_mrr: 415000
+
+  - id: ai_features
+    name: "Ai Features"
+    case_count: 1
+    total_mrr: 415000
+
+  - id: no_explicit_ai_coding_tools_me
+    name: "No Explicit Ai Coding Tools Me"
+    case_count: 1
+    total_mrr: 415000
+
+  - id: flask
+    name: "Flask"
+    case_count: 1
+    total_mrr: 415000
+
+  - id: azure
+    name: "Azure"
+    case_count: 1
+    total_mrr: 415000
+
+  - id: kubernetes
+    name: "Kubernetes"
+    case_count: 1
+    total_mrr: 415000
+
+  - id: bubble.io_no-code
+    name: "Bubble.Io No-Code"
+    case_count: 2
+    total_mrr: 375000
+
+  - id: no_code_gpt_wrapper
+    name: "No Code Gpt Wrapper"
+    case_count: 1
+    total_mrr: 375000
+
+  - id: google_drive
+    name: "Google Drive"
+    case_count: 3
+    total_mrr: 368000
+
+  - id: mongodb_postgresql
+    name: "Mongodb Postgresql"
+    case_count: 2
+    total_mrr: 350000
+
+  - id: github
+    name: "Github"
+    case_count: 2
+    total_mrr: 346000
+
+  - id: seo_tools
+    name: "Seo Tools"
+    case_count: 2
+    total_mrr: 340000
+
+  - id: animation_technology
+    name: "Animation Technology"
+    case_count: 1
+    total_mrr: 335000
+
+  - id: custom_web_app_tech_stack_not_
+    name: "Custom Web App Tech Stack Not "
+    case_count: 1
+    total_mrr: 335000
+
+  - id: static_site_generator
+    name: "Static Site Generator"
+    case_count: 1
+    total_mrr: 330000
+
+  - id: nextjs
+    name: "Nextjs"
+    case_count: 3
+    total_mrr: 320000
+
+  - id: prisma
+    name: "Prisma"
+    case_count: 3
+    total_mrr: 320000
+
+  - id: web_technologies
+    name: "Web Technologies"
+    case_count: 1
+    total_mrr: 310000
+
+  - id: replicate_api
+    name: "Replicate Api"
+    case_count: 1
+    total_mrr: 300000
+
+  - id: stability_ai_svd
+    name: "Stability Ai Svd"
+    case_count: 1
+    total_mrr: 300000
+
+  - id: swift_unspecified
+    name: "Swift Unspecified"
+    case_count: 1
+    total_mrr: 300000
+
+  - id: not_disclosed_in_search_snippe
+    name: "Not Disclosed In Search Snippe"
+    case_count: 1
+    total_mrr: 300000
+
+  - id: chatgpt_api
+    name: "Chatgpt Api"
+    case_count: 2
+    total_mrr: 295000
+
+  - id: tailwindcss
+    name: "Tailwindcss"
+    case_count: 2
+    total_mrr: 295000
+
+  - id: ai_likely_openai
+    name: "Ai Likely Openai"
+    case_count: 1
+    total_mrr: 275000
+
+  - id: hubspot
+    name: "Hubspot"
+    case_count: 2
+    total_mrr: 270000
+
+  - id: django
+    name: "Django"
+    case_count: 5
+    total_mrr: 267000
+
+  - id: ai_headshot_model_likely_custo
+    name: "Ai Headshot Model Likely Custo"
+    case_count: 1
+    total_mrr: 265000
+
+  - id: unknown_marketing_stack
+    name: "Unknown Marketing Stack"
+    case_count: 1
+    total_mrr: 265000
+
+  - id: gtm-1_omni_model
+    name: "Gtm-1 Omni Model"
+    case_count: 1
+    total_mrr: 265000
+
+  - id: reinforcement_learning
+    name: "Reinforcement Learning"
+    case_count: 1
+    total_mrr: 265000
+
+  - id: rails
+    name: "Rails"
+    case_count: 4
+    total_mrr: 257000
+
+  - id: traditional_web_development
+    name: "Traditional Web Development"
+    case_count: 1
+    total_mrr: 250000
+
+  - id: web_push_api
+    name: "Web Push Api"
+    case_count: 1
+    total_mrr: 250000
+
+  - id: server-side_languages
+    name: "Server-Side Languages"
+    case_count: 1
+    total_mrr: 250000
+
+  - id: planetscale
+    name: "Planetscale"
+    case_count: 1
+    total_mrr: 250000
+
+  - id: themeforest_html_template
+    name: "Themeforest Html Template"
+    case_count: 1
+    total_mrr: 250000
+
+  - id: zoho_crm
+    name: "Zoho Crm"
+    case_count: 1
+    total_mrr: 250000
+
+  - id: gpt_wrapper
+    name: "Gpt Wrapper"
+    case_count: 1
+    total_mrr: 240000
+
+  - id: ai_content_generation
+    name: "Ai Content Generation"
+    case_count: 1
+    total_mrr: 240000
+
+  - id: custom_server_infrastructure
+    name: "Custom Server Infrastructure"
+    case_count: 1
+    total_mrr: 235000
+
+  - id: cpanel
+    name: "Cpanel"
+    case_count: 1
+    total_mrr: 235000
+
+  - id: swiftui
+    name: "Swiftui"
+    case_count: 2
+    total_mrr: 230000
+
+  - id: firebase
+    name: "Firebase"
+    case_count: 3
+    total_mrr: 210000
+
+  - id: whisper_openai
+    name: "Whisper Openai"
+    case_count: 1
+    total_mrr: 210000
+
+  - id: vscode
+    name: "Vscode"
+    case_count: 1
+    total_mrr: 210000
+
+  - id: microsoft_word
+    name: "Microsoft Word"
+    case_count: 1
+    total_mrr: 200000
+
+  - id: ai_tools_later
+    name: "Ai Tools Later"
+    case_count: 1
+    total_mrr: 200000
+
+  - id: custom_stack
+    name: "Custom Stack"
+    case_count: 3
+    total_mrr: 195000
+
+  - id: google_sheets
+    name: "Google Sheets"
+    case_count: 3
+    total_mrr: 186000
+
+  - id: claude_code
+    name: "Claude Code"
+    case_count: 4
+    total_mrr: 175500
+
+  - id: memberstack
+    name: "Memberstack"
+    case_count: 1
+    total_mrr: 165000
+
+  - id: spreadsheets_early_prototype
+    name: "Spreadsheets Early Prototype"
+    case_count: 1
+    total_mrr: 165000
+
+  - id: custom_software_stack_not_ai-b
+    name: "Custom Software Stack Not Ai-B"
+    case_count: 1
+    total_mrr: 165000
+
+  - id: ai_writing_models
+    name: "Ai Writing Models"
+    case_count: 1
+    total_mrr: 165000
+
+  - id: unknown_build_tools
+    name: "Unknown Build Tools"
+    case_count: 2
+    total_mrr: 160000
+
+  - id: not_specified_in_snippet
+    name: "Not Specified In Snippet"
+    case_count: 1
+    total_mrr: 160000
+
+  - id: ruby
+    name: "Ruby"
+    case_count: 3
+    total_mrr: 152000
+
+  - id: no_specific_ai_tools_mentioned
+    name: "No Specific Ai Tools Mentioned"
+    case_count: 2
+    total_mrr: 150000
+
+  - id: n_a
+    name: "N A"
+    case_count: 1
+    total_mrr: 150000
+
+  - id: canva
+    name: "Canva"
+    case_count: 2
+    total_mrr: 143000
+
+  - id: convertkit
+    name: "Convertkit"
+    case_count: 1
+    total_mrr: 140000
+
+  - id: rightmessage
+    name: "Rightmessage"
+    case_count: 1
+    total_mrr: 140000
+
+  - id: google_workspace
+    name: "Google Workspace"
+    case_count: 1
+    total_mrr: 140000
+
+  - id: sqlite
+    name: "Sqlite"
+    case_count: 2
+    total_mrr: 130000
+
+  - id: custom_web_stack_not_ai_tools
+    name: "Custom Web Stack Not Ai Tools"
+    case_count: 1
+    total_mrr: 130000
+
+  - id: claude_llm_agents
+    name: "Claude Llm Agents"
+    case_count: 1
+    total_mrr: 130000
+
+  - id: dev_agency
+    name: "Dev Agency"
+    case_count: 1
+    total_mrr: 125000
+
+  - id: beehiiv
+    name: "Beehiiv"
+    case_count: 1
+    total_mrr: 125000
+
+  - id: standard_web_tools
+    name: "Standard Web Tools"
+    case_count: 1
+    total_mrr: 125000
+
+  - id: course_platform
+    name: "Course Platform"
+    case_count: 1
+    total_mrr: 125000
+
+  - id: angular_2
+    name: "Angular 2"
+    case_count: 2
+    total_mrr: 113000
+
+  - id: not_specified_but_likely_gpt_a
+    name: "Not Specified But Likely Gpt A"
+    case_count: 1
+    total_mrr: 110000
+
+  - id: openclaw
+    name: "Openclaw"
+    case_count: 1
+    total_mrr: 110000
+
+  - id: klaviyo
+    name: "Klaviyo"
+    case_count: 2
+    total_mrr: 108000
+
+  - id: custom_built_stack
+    name: "Custom Built Stack"
+    case_count: 4
+    total_mrr: 105000
+
+  - id: shopify
+    name: "Shopify"
+    case_count: 2
+    total_mrr: 103000
+
+  - id: posthog
+    name: "Posthog"
+    case_count: 3
+    total_mrr: 102000
+
+  - id: ai_tools
+    name: "Ai Tools"
+    case_count: 3
+    total_mrr: 101000
+
+  - id: g_suite
+    name: "G Suite"
+    case_count: 2
+    total_mrr: 101000
+
+  - id: ai_image_video_generator
+    name: "Ai Image Video Generator"
+    case_count: 1
+    total_mrr: 100000
+
+  - id: free_ai_apps
+    name: "Free Ai Apps"
+    case_count: 1
+    total_mrr: 100000
+
+  - id: unknown_–_likely_standard_seo_
+    name: "Unknown – Likely Standard Seo "
+    case_count: 1
+    total_mrr: 100000
+
+  - id: jekyll
+    name: "Jekyll"
+    case_count: 1
+    total_mrr: 100000
+
+  - id: github_pages
+    name: "Github Pages"
+    case_count: 1
+    total_mrr: 100000
+
+  - id: pandoc
+    name: "Pandoc"
+    case_count: 1
+    total_mrr: 100000
+
+  - id: openai_llms
+    name: "Openai Llms"
+    case_count: 1
+    total_mrr: 100000
+
+  - id: proprietary_ai_assessment
+    name: "Proprietary Ai Assessment"
+    case_count: 1
+    total_mrr: 100000
+
+  - id: ai_interviews
+    name: "Ai Interviews"
+    case_count: 1
+    total_mrr: 100000
+
+  - id: standard_web_development_tools
+    name: "Standard Web Development Tools"
+    case_count: 1
+    total_mrr: 100000
+
+  - id: ai_product_uses_ai
+    name: "Ai Product Uses Ai"
+    case_count: 1
+    total_mrr: 100000
+
+  - id: custom_development_no_ai_tools
+    name: "Custom Development No Ai Tools"
+    case_count: 1
+    total_mrr: 100000
+
+  - id: custom_ml
+    name: "Custom Ml"
+    case_count: 1
+    total_mrr: 100000
+
+  - id: unicorn_platform_no-code
+    name: "Unicorn Platform No-Code"
+    case_count: 1
+    total_mrr: 100000
+
+  - id: ai_scraper
+    name: "Ai Scraper"
+    case_count: 1
+    total_mrr: 100000
+
+  - id: whatsapp
+    name: "Whatsapp"
+    case_count: 1
+    total_mrr: 100000
+
+  - id: weweb
+    name: "Weweb"
+    case_count: 1
+    total_mrr: 100000
+
+  - id: xano
+    name: "Xano"
+    case_count: 1
+    total_mrr: 100000
+
+  - id: heroku
+    name: "Heroku"
+    case_count: 2
+    total_mrr: 91000
+
+  - id: loom
+    name: "Loom"
+    case_count: 1
+    total_mrr: 90000
+
+  - id: intercom
+    name: "Intercom"
+    case_count: 1
+    total_mrr: 90000
+
+  - id: vue
+    name: "Vue"
+    case_count: 1
+    total_mrr: 90000
+
+  - id: no-code
+    name: "No-Code"
+    case_count: 2
+    total_mrr: 87500
+
+  - id: flylighter_own_tool
+    name: "Flylighter Own Tool"
+    case_count: 1
+    total_mrr: 85000
+
+  - id: custom_built_no_specific_ai_to
+    name: "Custom Built No Specific Ai To"
+    case_count: 1
+    total_mrr: 85000
+
+  - id: web_crawling
+    name: "Web Crawling"
+    case_count: 1
+    total_mrr: 85000
+
+  - id: social_network_apis
+    name: "Social Network Apis"
+    case_count: 1
+    total_mrr: 85000
+
+  - id: custom_database_of_tweets
+    name: "Custom Database Of Tweets"
+    case_count: 1
+    total_mrr: 85000
+
+  - id: not_specified_ai_tools
+    name: "Not Specified Ai Tools"
+    case_count: 1
+    total_mrr: 85000
+
+  - id: gpt-4_api
+    name: "Gpt-4 Api"
+    case_count: 1
+    total_mrr: 85000
+
+  - id: custom_speed_test_tool_non-ai
+    name: "Custom Speed Test Tool Non-Ai"
+    case_count: 1
+    total_mrr: 85000
+
+  - id: devin
+    name: "Devin"
+    case_count: 1
+    total_mrr: 85000
+
+  - id: mailbrew
+    name: "Mailbrew"
+    case_count: 1
+    total_mrr: 85000
+
+  - id: tinybird
+    name: "Tinybird"
+    case_count: 1
+    total_mrr: 85000
+
+  - id: nlp
+    name: "Nlp"
+    case_count: 1
+    total_mrr: 85000
+
+  - id: custom_website
+    name: "Custom Website"
+    case_count: 1
+    total_mrr: 85000
+
+  - id: alibaba_manufacturing
+    name: "Alibaba Manufacturing"
+    case_count: 1
+    total_mrr: 85000
+
+  - id: unsplash
+    name: "Unsplash"
+    case_count: 1
+    total_mrr: 85000
+
+  - id: unknown_likely_standard_web_st
+    name: "Unknown Likely Standard Web St"
+    case_count: 1
+    total_mrr: 85000
+
+  - id: no_ai_tools_mentioned;_likely_
+    name: "No Ai Tools Mentioned; Likely "
+    case_count: 1
+    total_mrr: 85000
+
+  - id: ai_voice_narration
+    name: "Ai Voice Narration"
+    case_count: 1
+    total_mrr: 85000
+
+  - id: voice_cloning
+    name: "Voice Cloning"
+    case_count: 1
+    total_mrr: 85000
+
+  - id: text-to-video_ai
+    name: "Text-To-Video Ai"
+    case_count: 1
+    total_mrr: 85000
+
+  - id: photoshop_alternative
+    name: "Photoshop Alternative"
+    case_count: 1
+    total_mrr: 85000
+
+  - id: nodejs
+    name: "Nodejs"
+    case_count: 2
+    total_mrr: 70000
+
+  - id: tailwind_css
+    name: "Tailwind Css"
+    case_count: 2
+    total_mrr: 70000
+
+  - id: vercel_postgres
+    name: "Vercel Postgres"
+    case_count: 2
+    total_mrr: 70000
+
+  - id: vercel_blob
+    name: "Vercel Blob"
+    case_count: 2
+    total_mrr: 70000
+
+  - id: next-auth
+    name: "Next-Auth"
+    case_count: 2
+    total_mrr: 70000
+
+  - id: drop-shipping_partnerships
+    name: "Drop-Shipping Partnerships"
+    case_count: 1
+    total_mrr: 70000
+
+  - id: ecommerce_platform_not_specifi
+    name: "Ecommerce Platform Not Specifi"
+    case_count: 1
+    total_mrr: 70000
+
+  - id: mixpanel
+    name: "Mixpanel"
+    case_count: 3
+    total_mrr: 60000
+
+  - id: google_search_api
+    name: "Google Search Api"
+    case_count: 1
+    total_mrr: 60000
+
+  - id: custom_api_scripts
+    name: "Custom Api Scripts"
+    case_count: 1
+    total_mrr: 60000
+
+  - id: upwork
+    name: "Upwork"
+    case_count: 2
+    total_mrr: 58000
+
+  - id: ai_coding_tools
+    name: "Ai Coding Tools"
+    case_count: 3
+    total_mrr: 56000
+
+  - id: redis
+    name: "Redis"
+    case_count: 2
+    total_mrr: 55000
+
+  - id: not_specified_–_founder_is_a_s
+    name: "Not Specified – Founder Is A S"
+    case_count: 1
+    total_mrr: 55000
+
+  - id: crisp
+    name: "Crisp"
+    case_count: 4
+    total_mrr: 51000
+
+  - id: generative_ai
+    name: "Generative Ai"
+    case_count: 2
+    total_mrr: 50000
+
+  - id: ai-written_human-edited_conten
+    name: "Ai-Written Human-Edited Conten"
+    case_count: 1
+    total_mrr: 50000
+
+  - id: pbns
+    name: "Pbns"
+    case_count: 1
+    total_mrr: 50000
+
+  - id: angular
+    name: "Angular"
+    case_count: 1
+    total_mrr: 50000
+
+  - id: zoom
+    name: "Zoom"
+    case_count: 1
+    total_mrr: 50000
+
+  - id: custom_ai
+    name: "Custom Ai"
+    case_count: 1
+    total_mrr: 50000
+
+  - id: web_development
+    name: "Web Development"
+    case_count: 1
+    total_mrr: 50000
+
+  - id: thrivethemes
+    name: "Thrivethemes"
+    case_count: 1
+    total_mrr: 50000
+
+  - id: api_design
+    name: "Api Design"
+    case_count: 1
+    total_mrr: 50000
+
+  - id: loops
+    name: "Loops"
+    case_count: 2
+    total_mrr: 45000
+
+  - id: expressjs
+    name: "Expressjs"
+    case_count: 1
+    total_mrr: 45000
+
+  - id: windsurf
+    name: "Windsurf"
+    case_count: 1
+    total_mrr: 42000
+
+  - id: google_cloud_storage
+    name: "Google Cloud Storage"
+    case_count: 1
+    total_mrr: 42000
+
+  - id: basecamp
+    name: "Basecamp"
+    case_count: 1
+    total_mrr: 42000
+
+  - id: jira
+    name: "Jira"
+    case_count: 1
+    total_mrr: 42000
+
+  - id: stable_diffusion
+    name: "Stable Diffusion"
+    case_count: 1
+    total_mrr: 42000
+
+  - id: custom_ai_models
+    name: "Custom Ai Models"
+    case_count: 1
+    total_mrr: 42000
+
+  - id: later_added_ai_ml_engines
+    name: "Later Added Ai Ml Engines"
+    case_count: 1
+    total_mrr: 40000
+
+  - id: 99designs
+    name: "99Designs"
+    case_count: 1
+    total_mrr: 40000
+
+  - id: mobbin
+    name: "Mobbin"
+    case_count: 1
+    total_mrr: 40000
+
+  - id: custom_stack_not_ai_tools
+    name: "Custom Stack Not Ai Tools"
+    case_count: 1
+    total_mrr: 40000
+
+  - id: ai_ugc_tools_unspecified
+    name: "Ai Ugc Tools Unspecified"
+    case_count: 1
+    total_mrr: 37000
+
+  - id: polar_for_payments
+    name: "Polar For Payments"
+    case_count: 1
+    total_mrr: 37000
+
+  - id: amplitude
+    name: "Amplitude"
+    case_count: 1
+    total_mrr: 37000
+
+  - id: profitwell
+    name: "Profitwell"
+    case_count: 1
+    total_mrr: 37000
+
+  - id: laravel
+    name: "Laravel"
+    case_count: 1
+    total_mrr: 37000
+
+  - id: custom_speed_analysis_tool_no_
+    name: "Custom Speed Analysis Tool No "
+    case_count: 1
+    total_mrr: 35000
+
+  - id: custom-built_analysis_tool
+    name: "Custom-Built Analysis Tool"
+    case_count: 1
+    total_mrr: 33000
+
+  - id: custom_saas_stack
+    name: "Custom Saas Stack"
+    case_count: 1
+    total_mrr: 33000
+
+  - id: not_ai-powered
+    name: "Not Ai-Powered"
+    case_count: 1
+    total_mrr: 33000
+
+  - id: excel_power_query
+    name: "Excel Power Query"
+    case_count: 2
+    total_mrr: 30000
+
+  - id: claude_code_max
+    name: "Claude Code Max"
+    case_count: 1
+    total_mrr: 30000
+
+  - id: superwall
+    name: "Superwall"
+    case_count: 1
+    total_mrr: 30000
+
+  - id: rails_5.2
+    name: "Rails 5.2"
+    case_count: 1
+    total_mrr: 30000
+
+  - id: postgres_9.6
+    name: "Postgres 9.6"
+    case_count: 1
+    total_mrr: 30000
+
+  - id: semantic_ui
+    name: "Semantic Ui"
+    case_count: 1
+    total_mrr: 30000
+
+  - id: ai-assisted_development_likely
+    name: "Ai-Assisted Development Likely"
+    case_count: 1
+    total_mrr: 30000
+
+  - id: html
+    name: "Html"
+    case_count: 1
+    total_mrr: 30000
+
+  - id: css
+    name: "Css"
+    case_count: 1
+    total_mrr: 30000
+
+  - id: appkit
+    name: "Appkit"
+    case_count: 1
+    total_mrr: 30000
+
+  - id: sparkle
+    name: "Sparkle"
+    case_count: 1
+    total_mrr: 30000
+
+  - id: unknown_full_stack
+    name: "Unknown Full Stack"
+    case_count: 1
+    total_mrr: 29000
+
+  - id: substack
+    name: "Substack"
+    case_count: 1
+    total_mrr: 28000
+
+  - id: bubble.io
+    name: "Bubble.Io"
+    case_count: 1
+    total_mrr: 26000
+
+  - id: gpt_api_inferred
+    name: "Gpt Api Inferred"
+    case_count: 1
+    total_mrr: 26000
+
+  - id: google_docs
+    name: "Google Docs"
+    case_count: 2
+    total_mrr: 25000
+
+  - id: resend
+    name: "Resend"
+    case_count: 1
+    total_mrr: 25000
+
+  - id: apify
+    name: "Apify"
+    case_count: 1
+    total_mrr: 25000
+
+  - id: microphone
+    name: "Microphone"
+    case_count: 1
+    total_mrr: 25000
+
+  - id: audio_editing_software
+    name: "Audio Editing Software"
+    case_count: 1
+    total_mrr: 25000
+
+  - id: proprietary_web_scraping
+    name: "Proprietary Web Scraping"
+    case_count: 1
+    total_mrr: 23000
+
+  - id: revenuecat
+    name: "Revenuecat"
+    case_count: 2
+    total_mrr: 21000
+
+  - id: unknown_–_not_mentioned_in_sni
+    name: "Unknown – Not Mentioned In Sni"
+    case_count: 1
+    total_mrr: 21000
+
+  - id: unknown_likely_used_ai_coding_
+    name: "Unknown Likely Used Ai Coding "
+    case_count: 1
+    total_mrr: 21000
+
+  - id: expo
+    name: "Expo"
+    case_count: 1
+    total_mrr: 20000
+
+  - id: ai_coding_tools_built_in_3_day
+    name: "Ai Coding Tools Built In 3 Day"
+    case_count: 1
+    total_mrr: 20000
+
+  - id: custom_built_no_ai_tools_menti
+    name: "Custom Built No Ai Tools Menti"
+    case_count: 1
+    total_mrr: 20000
+
+  - id: ai_tools_for_coding
+    name: "Ai Tools For Coding"
+    case_count: 1
+    total_mrr: 20000
+
+  - id: open_source
+    name: "Open Source"
+    case_count: 1
+    total_mrr: 20000
+
+  - id: unknown
+    name: "Unknown"
+    case_count: 1
+    total_mrr: 20000
+
+  - id: amazon
+    name: "Amazon"
+    case_count: 1
+    total_mrr: 18000
+
+  - id: etsy
+    name: "Etsy"
+    case_count: 1
+    total_mrr: 18000
+
+  - id: ebay
+    name: "Ebay"
+    case_count: 1
+    total_mrr: 18000
+
+  - id: quickbooks
+    name: "Quickbooks"
+    case_count: 1
+    total_mrr: 18000
+
+  - id: asana
+    name: "Asana"
+    case_count: 1
+    total_mrr: 18000
+
+  - id: fiverr
+    name: "Fiverr"
+    case_count: 1
+    total_mrr: 18000
+
+  - id: transferwise
+    name: "Transferwise"
+    case_count: 1
+    total_mrr: 18000
+
+  - id: elixir
+    name: "Elixir"
+    case_count: 1
+    total_mrr: 15000
+
+  - id: phoenix
+    name: "Phoenix"
+    case_count: 1
+    total_mrr: 15000
+
+  - id: liveview
+    name: "Liveview"
+    case_count: 1
+    total_mrr: 15000
+
+  - id: openai_apis
+    name: "Openai Apis"
+    case_count: 1
+    total_mrr: 15000
+
+  - id: ai_likely_whisper_gpt
+    name: "Ai Likely Whisper Gpt"
+    case_count: 1
+    total_mrr: 15000
+
+  - id: custom-built
+    name: "Custom-Built"
+    case_count: 1
+    total_mrr: 14000
+
+  - id: android_studio
+    name: "Android Studio"
+    case_count: 1
+    total_mrr: 14000
+
+  - id: phaserjs
+    name: "Phaserjs"
+    case_count: 1
+    total_mrr: 14000
+
+  - id: webstorm
+    name: "Webstorm"
+    case_count: 1
+    total_mrr: 14000
+
+  - id: tower
+    name: "Tower"
+    case_count: 1
+    total_mrr: 14000
+
+  - id: facebook_groups
+    name: "Facebook Groups"
+    case_count: 1
+    total_mrr: 11000
+
+  - id: fastlane
+    name: "Fastlane"
+    case_count: 1
+    total_mrr: 10000
+
+  - id: gemini
+    name: "Gemini"
+    case_count: 1
+    total_mrr: 10000
+
+  - id: astro
+    name: "Astro"
+    case_count: 1
+    total_mrr: 10000
+
+  - id: ai-driven
+    name: "Ai-Driven"
+    case_count: 1
+    total_mrr: 10000
+
+  - id: built_with_→_likely_cursor_cla
+    name: "Built With → Likely Cursor Cla"
+    case_count: 1
+    total_mrr: 10000
+
+  - id: not_specified_software_enginee
+    name: "Not Specified Software Enginee"
+    case_count: 1
+    total_mrr: 10000
+
+  - id: ai-written_content_human-edite
+    name: "Ai-Written Content Human-Edite"
+    case_count: 1
+    total_mrr: 10000
+
+  - id: custom_seo_workflow
+    name: "Custom Seo Workflow"
+    case_count: 1
+    total_mrr: 10000
+
+  - id: proprietary_ai_discourse_engin
+    name: "Proprietary Ai Discourse Engin"
+    case_count: 1
+    total_mrr: 8000
+
+  - id: php_custom_framework_no_framew
+    name: "Php Custom Framework No Framew"
+    case_count: 1
+    total_mrr: 8000
+
+  - id: not_specified_likely_tradition
+    name: "Not Specified Likely Tradition"
+    case_count: 1
+    total_mrr: 8000
+
+  - id: notion_api
+    name: "Notion Api"
+    case_count: 3
+    total_mrr: 7000
+
+  - id: ai_tools_implied_but_not_speci
+    name: "Ai Tools Implied But Not Speci"
+    case_count: 1
+    total_mrr: 7000
+
+  - id: not_explicitly_ai_coding_tools
+    name: "Not Explicitly Ai Coding Tools"
+    case_count: 1
+    total_mrr: 6000
+
+  - id: unknown_likely_ai_tools
+    name: "Unknown Likely Ai Tools"
+    case_count: 1
+    total_mrr: 6000
+
+  - id: audio_equipment
+    name: "Audio Equipment"
+    case_count: 1
+    total_mrr: 5000
+
+  - id: standard_web_development_no_ai
+    name: "Standard Web Development No Ai"
+    case_count: 1
+    total_mrr: 5000
+
+  - id: community_management_tools
+    name: "Community Management Tools"
+    case_count: 1
+    total_mrr: 4000
+
+  - id: ai_tools_unspecified
+    name: "Ai Tools Unspecified"
+    case_count: 1
+    total_mrr: 3500
+
+  - id: word_google_docs_for_mvp
+    name: "Word Google Docs For Mvp"
+    case_count: 1
+    total_mrr: 3500
+
+  - id: ai_specific_tools_not_named_in
+    name: "Ai Specific Tools Not Named In"
+    case_count: 1
+    total_mrr: 2500
+
+  - id: hotjar
+    name: "Hotjar"
+    case_count: 1
+    total_mrr: 2000
+
+  - id: emailoctopus
+    name: "Emailoctopus"
+    case_count: 1
+    total_mrr: 2000
+
+  - id: sentry
+    name: "Sentry"
+    case_count: 1
+    total_mrr: 2000
+
+  - id: descript
+    name: "Descript"
+    case_count: 1
+    total_mrr: 1300
+
+  - id: custom_web_stack
+    name: "Custom Web Stack"
+    case_count: 1
+    total_mrr: 1000
+
+  - id: remix
+    name: "Remix"
+    case_count: 1
+    total_mrr: 1000
+
+  - id: cloudflare_workers
+    name: "Cloudflare Workers"
+    case_count: 1
+    total_mrr: 1000
+
+  - id: fauna
+    name: "Fauna"
+    case_count: 1
+    total_mrr: 1000
+
+  - id: kickstarter
+    name: "Kickstarter"
+    case_count: 1
+    total_mrr: 1000
+
+  - id: ai_llm_api
+    name: "Ai Llm Api"
+    case_count: 1
+    total_mrr: 1000
+
+  - id: openai_gpt-3.5
+    name: "Openai Gpt-3.5"
+    case_count: 1
+    total_mrr: 1000
+
+  - id: email_integrations
+    name: "Email Integrations"
+    case_count: 1
+    total_mrr: 1000
+

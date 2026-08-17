@@ -1,0 +1,79 @@
+id: unicorn_platform
+name: Unicorn Platform
+status: active
+tagline: A landing page builder that helps users create and host webs
+description: A landing page builder that helps users create and host websites, generating
+  monthly recurring revenue.
+url: ''
+platform: web
+founder:
+  name: Alexander Isora
+  age: 0
+  background: Alexander Isora, founder of Unicorn Platform, started the project in
+    2018 with $500.
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 16000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - users struggle with making good landing pages
+  product_insight: Simple landing page builder for hackers/solo founders, monetized
+    through both recurring subscriptions and one-time/lifetime deals.
+  core_insight: Started with $500, leveraged the founder's web dev background, grew
+    to ~$16K/mo, and exited via an $800K acquisition.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/unicorn-platform
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-08T03:02:17Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T03:02:17Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T03:02:17Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T03:02:17Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:02:17Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:02:17Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:02:17Z'
+category: dev_tool

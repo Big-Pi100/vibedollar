@@ -1,0 +1,10 @@
+# source: auto-extracted from knowledge/cases/
+tool: django
+derived_from_cases: 5
+derived_from:
+  - mailbrew: "$12,000 MRR | ? | build: 3-4 weeks for MVP"
+  - delightchat: "$30,000 MRR | - Features: Free Trial - Tech Stack: whatsapp, shopify, razorpay, linkedin, slack, well, python, linux, whatsapp business, django, redis, facebook, instagram ## Web Presence - Monthly Visits: 102,250 | build: Not specified"
+  - pganalyze: "$85,000 MRR | Stack | pganalyze Technology Profile | build: Not specified (existing tool repurposed)"
+  - refactoring: "$25,000 MRR | modern development practices, comprehensive testing, and automated CI/CD pipelines | build: 2+ years (beta tested from 2009, launched 2011)"
+  - typefully: "$115,000 MRR | Next.js + Django | build: 3-4 weeks for MVP"
+

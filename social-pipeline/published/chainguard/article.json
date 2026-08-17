@@ -1,0 +1,43 @@
+{
+  "slug": "chainguard",
+  "title": "Dan做出Chainguard：月入$3.4M的独立开发案例",
+  "description": "「Chainguard」月入$3.4M，怎么做到的？ builds open source security solutions specificall 核心洞察：Massive VC fundraising ($612M total, $3.5B valuati",
+  "keywords": "Chainguard,dev_tool,独立开发者,月入$3.4M",
+  "date": "2026-08-16",
+  "tags_html": "<span>dev_tool</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Chainguard：$3.4M，从0到1怎么做到的？</h2><p>这是Chainguard的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$3.4M</strong>，所有数字来自创始人公开访谈。</p><p>Chainguard builds open source security solutions specifically focused on software supply chain security and securing container images.</p><h2>二、创始人是谁</h2><p>创始人<strong>Dan Lorenc (CEO), with co-founders Matt Moore and another engineer.</strong>。</p><p>Chainguard was founded in 2021 by Dan Lorenc, who became CEO, alongside co-founders Matt Moore and another engineer. The team set out to solve a painful problem in open source security: software supply chains were failing in public, high-profile ways. Incidents such as Log4j showed how a single vulnerable dependency could create widespread chaos, and traditional container images often shipped with hundreds of known CVEs that required manual security triage. Instead of asking teams to scan and patch images after the fact, Chainguard flipped the model by offering pre-secured, CVE-free open source images designed to be trusted from the start.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。技术栈：R。</p><p>Growth came from a deliberate enterprise motion rather than viral consumer tactics. The founders pushed the company through enterprise sales, press coverage, and LinkedIn thought leadership, building a brand that engineering leaders recognized. Massive venture capital amplified the effort; Chainguard raised around $612 million in total funding and reached a valuation of roughly $3.5 billion. That capital let the team invest in go-to-market resources and expand the product beyond its initial image catalog, while the founder-led visibility opened conversations with large organizations.</p><h2>四、收入、定价与增长</h2><p>时间线：Founded 2021, reached ~$40M ARR in about two years。</p><p>The business was monetized as an enterprise SaaS subscription rather than left as a free open source utility. That choice tied continued security upkeep to recurring revenue and made the product financially sustainable. The results followed quickly: within about two years of founding, Chainguard reached approximately $40 million in annual recurring revenue, and an estimated $3.4 million in monthly revenue was reported as of 2025. The subscription model transformed a technical safeguard into a repeatable commercial engine.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Massive VC fundraising ($612M total, $3.5B valuation) plus enterprise sales, press/PR brand building, and LinkedIn thought leadership from founders.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Massive VC fundraising ($612M total, $3.5B valuation) plus enterprise sales, press/PR brand building, and LinkedIn thought leadership from founders.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Dan做出Chainguard：月入$3.4M的独立开发案例",
+    "description": "「Chainguard」月入$3.4M，怎么做到的？ builds open source security solutions specificall 核心洞察：Massive VC fundraising ($612M total, $3.5B valuati",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Dan做出Chainguard：月入$3.4M的独立开发案例",
+        "item": "https://vibedollar.net/cases/chainguard/"
+      }
+    ]
+  }
+}

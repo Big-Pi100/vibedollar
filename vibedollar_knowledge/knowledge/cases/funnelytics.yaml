@@ -1,0 +1,123 @@
+id: funnelytics
+name: Funnelytics
+status: active
+tagline: visual funnel analytics platform that helps
+description: Funnelytics is a visual funnel analytics platform that helps businesses
+  track and optimize their entire customer journey to improve conve...
+url: ''
+platform: web
+founder:
+  name: Mikel Dia
+  age: 0
+  background: Digital marketing expert with a background in civil engineering and
+    experience with AutoCAD; founded Funnelytics after running a digital marketing
+    agency.
+  prev_experience: ''
+build:
+  tools:
+  - Custom software stack (not AI-based)
+  team_size: 1
+  tech_stack: Tech stack
+business:
+  revenue_mrr: 165000
+  timeline: 180 days
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Validated through cold emails and calls to cleaning companies on Yelp,
+    got 20 pre-commitments before building
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/funnelytics
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-12T02:25:51Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-12T02:25:51Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-12T02:25:51Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - page
+      - llm
+      updated_at: '2026-08-12T02:25:51Z'
+    build.tech_stack:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-12T02:25:51Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:25:51Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:25:51Z'
+story:
+  paragraphs:
+  - Funnelytics grew out of founder Mikel Dia's daily frustration while operating
+    a digital marketing agency. With a civil engineering background and hands-on experience
+    using AutoCAD, he found it tedious to sketch customer journey maps on whiteboards
+    and juggle spreadsheets just to show clients where their marketing spend was going.
+    He imagined a digital whiteboard that combined visual mapping with real analytics
+    data, and in 2018 he started turning that concept into a commercial product, laying
+    the groundwork for a multi-million-dollar business.
+  - Before investing heavily in development, Dia validated the demand through conversations
+    with clients who shared the same pain point. His earliest funnel maps were drawn
+    in PowerPoint using custom icons from Fiverr, an approach that proved the visual
+    concept before any full platform existed. The first viable version of Funnelytics
+    took roughly 180 days to build on a custom software stack, deliberately avoiding
+    AI-based features in favor of a reliable analytics engine that could handle complex,
+    data-driven customer journeys.
+  - Growth came primarily through partnerships with digital marketing agencies, which
+    adopted Funnelytics as an essential tool for visualizing and optimizing client
+    funnels. This made the product a natural extension of the agencies' own service
+    offerings and generated steady professional word of mouth across the marketing
+    industry. Within roughly two years of the 2018 launch, the company went from zero
+    to $1.3 million in revenue, reaching about $165,000 in monthly recurring revenue
+    by 2019 while keeping operations profitable.
+  - The reusable lesson from Funnelytics is that a founder's own operational pain
+    can be the strongest market signal. Dia had lived the frustration daily in client
+    work and tested it through real customer conversations before committing engineering
+    time. By turning a whiteboard workflow into visual software that fit naturally
+    into the way agencies already operated, he created a product that sold through
+    everyday professional use rather than heavy outbound sales, proving that practical,
+    founder-led validation beats guesswork.
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '1300000'
+  - '165000'
+  - '180'
+  - '2018'
+  - '2019'
+  - dia
+  - fiverr
+  - funnelytics
+  - mikel
+  created_at: '2026-08-13T03:22:56Z'
+category: utility

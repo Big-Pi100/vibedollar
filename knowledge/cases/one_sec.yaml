@@ -1,0 +1,42 @@
+id: one_sec
+name: One Sec
+status: active
+tagline: Sales automation software for small businesses to automate follow-ups and
+  increase sales.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Richard Miles and Laura Betterly
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 10000
+  timeline: Launched during pandemic (2020), built over time
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Niche focus on solo entrepreneurs; obsessive customer service; leveraging
+    partnerships and crowdfunding to scale.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/one-sec
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: utility

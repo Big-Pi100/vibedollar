@@ -1,0 +1,7 @@
+[PASS] _atomic_write_text / _atomic_write_json 原子写 roundtrip
+[PASS] checkpoint roundtrip + 幂等
+[PASS] mark_story failed 不置 done
+[PASS] Grounding._norm_number ($30K vs 30,000 统一)
+[PASS] mark_unresolvable 去重 + reload
+
+5/5 tests passed

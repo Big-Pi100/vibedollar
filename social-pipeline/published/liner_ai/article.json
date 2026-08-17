@@ -1,0 +1,43 @@
+{
+  "slug": "liner_ai",
+  "title": "Luke做出LINER AI：月入$800K的独立开发案例",
+  "description": "「LINER AI」月入$800K，怎么做到的？ Liner is an AI-powered search tool that helps students, rese 核心洞察：Leveraged AI to solve a niche vertical (academic/r",
+  "keywords": "LINER AI,ai_tool,独立开发者,月入$800K",
+  "date": "2026-08-16",
+  "tags_html": "<span>ai_tool</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、LINER AI：$800K，从0到1怎么做到的？</h2><p>这是LINER AI的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$800K</strong>，所有数字来自创始人公开访谈。</p><p>Liner is an AI-powered search tool that helps students, researchers, and knowledge workers find reliable and citable information quickly.</p><h2>二、创始人是谁</h2><p>创始人<strong>Luke Jinu Kim (2 co-founders)</strong>。</p><p>Luke Jinu Kim and two co-founders built LINER AI around a simple observation: students, researchers, and knowledge workers waste hours deciding which sources are reliable. The product became an AI-powered search tool designed to return trustworthy, citable results quickly. In its early years, the team focused on this specific research use case and leaned on AI/ML tooling to keep the product lean while iterating on search quality.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：AI/ML (exact tools not specified in snippet)。</p><p>Rather than chasing the broad search market, the founders concentrated on an academic and research-heavy niche with a genuine budget pain point. That focus paid off: LINER AI reached $800,000 in monthly recurring revenue. The high willingness to pay in the student and professional research segment allowed the business to monetize a feature that generic search engines did not offer.</p><h2>四、收入、定价与增长</h2><p>时间线：Unknown。</p><p>The LINER AI story is a reminder that applied AI in a vertical market can outperform mass-market consumer tools. By targeting knowledge workers who need citations and reliable evidence, the team built recurring revenue on clarity rather than hype. For builders considering similar products, the reusable lesson is to pick a focused audience with an acute research problem and charge for the AI capability that saves them real time.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Leveraged AI to solve a niche vertical (academic/research search) with high willingness to pay</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Leveraged AI to solve a niche vertical (academic/research search) with high willingness to pay</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Luke做出LINER AI：月入$800K的独立开发案例",
+    "description": "「LINER AI」月入$800K，怎么做到的？ Liner is an AI-powered search tool that helps students, rese 核心洞察：Leveraged AI to solve a niche vertical (academic/r",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Luke做出LINER AI：月入$800K的独立开发案例",
+        "item": "https://vibedollar.net/cases/liner_ai/"
+      }
+    ]
+  }
+}

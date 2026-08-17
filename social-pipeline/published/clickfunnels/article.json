@@ -1,0 +1,43 @@
+{
+  "slug": "clickfunnels",
+  "title": "创业者做出ClickFunnels：月入$11.3M的独立开发案例",
+  "description": "「ClickFunnels」月入$11.3M，怎么做到的？ software platform that helps businesses cr 核心洞察：Grew through recurring subscriptions plus course/t",
+  "keywords": "ClickFunnels,education,独立开发者,月入$11.3M",
+  "date": "2026-08-16",
+  "tags_html": "<span>education</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、ClickFunnels：$11.3M，从0到1怎么做到的？</h2><p>这是ClickFunnels的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$11.3M</strong>，所有数字来自创始人公开访谈。</p><p>ClickFunnels is a software platform that helps businesses create sales funnels to convert website visitors into paying customers.</p><h2>二、创始人是谁</h2><p>创始人<strong>Russell Brunson</strong>。</p><p>背景：Russell Brunson is a co-founder and world-famous internet marketer of ClickFunnels.。</p><p>ClickFunnels was started by Russell Brunson, a co-founder with a strong background in internet marketing. The software platform was created to help businesses build sales funnels, with the specific goal of converting website visitors into paying customers. For many entrepreneurs, the funnel concept replaced older, less structured approaches to selling online. The product's value proposition was straightforward: give users a repeatable process for moving potential buyers from first click to final purchase, while removing the need to assemble multiple tools or hire developers.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。</p><p>Growth came from a mix of recurring subscriptions and sales of courses and training, which complemented the core software. ClickFunnels leaned heavily on organic social media, an affiliate program, and other inbound channels to bring in new customers. Affiliates could promote the platform to their own audiences, and the founder's marketing expertise helped create content that attracted entrepreneurs already looking for funnel solutions. That combined approach made it possible to expand reach without depending on one acquisition channel.</p><h2>四、收入、定价与增长</h2><p>When documented by Starter Story, ClickFunnels had reached approximately $11.3 million in monthly recurring revenue. That revenue stream was built on subscription plans, while course and training sales added another layer of income. The model worked because the software itself created ongoing value for users, and the training products encouraged them to get more from their subscription. This combination produced a stable recurring base rather than relying on one-time purchases or unpredictable project fees.</p><p>该案例的公开财务数据有限，以下拆解以方法论为主。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Grew through recurring subscriptions plus course/training sales, using organic social media, affiliate program, and inbound channels.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Grew through recurring subscriptions plus course/training sales, using organic social media, affiliate program, and inbound channels.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "创业者做出ClickFunnels：月入$11.3M的独立开发案例",
+    "description": "「ClickFunnels」月入$11.3M，怎么做到的？ software platform that helps businesses cr 核心洞察：Grew through recurring subscriptions plus course/t",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "创业者做出ClickFunnels：月入$11.3M的独立开发案例",
+        "item": "https://vibedollar.net/cases/clickfunnels/"
+      }
+    ]
+  }
+}

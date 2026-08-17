@@ -1,0 +1,46 @@
+id: evergreen_support
+name: Evergreen Support
+status: active
+tagline: Tech-enabled conversion rate optimization (CRO) service for B2B SaaS companies
+  using data-driven A/B testing.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Sahil Patel
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Proprietary web scraping
+  - Machine learning
+  team_size: 1
+  tech_stack: make it a risky entry
+business:
+  revenue_mrr: 23000
+  timeline: 180 days (initial version), 2 years to full platform
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - Content marketing
+  - SEO
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Performance-based pricing (90-day risk-free pilot) and client referrals
+    via CMO network; data-driven 'proven winners' approach reduces risk.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/evergreen-support
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: education

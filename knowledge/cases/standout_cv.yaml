@@ -1,0 +1,80 @@
+id: standout_cv
+name: StandOut CV
+status: active
+tagline: Online CV/resume builder that helps job seekers create profe
+description: Online CV/resume builder that helps job seekers create professional resumes,
+  using SEO as its main traffic source.
+url: https://standout-cv.com
+platform: ''
+founder:
+  name: Andrew Fennell
+  age: 0
+  background: Andrew Fennell spent about ten years in recruitment helping companies
+    hire before starting StandOut CV.
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: WordPress, Django, Netlify, Python
+business:
+  revenue_mrr: 36000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: Switched from one-time fees to a subscription model to increase
+    customer lifetime value; also created data-rich 'linkable assets' for journalists
+    to earn high-authority backlinks.
+  core_insight: Bootstrapped to £40K MRR using SEO as the only traffic source; grew
+    site traffic to 120k monthly visits before building a $30K MRR product.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/standout-cv
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-08T01:04:19Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T01:04:19Z'
+    url:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T01:04:19Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T01:04:19Z'
+    build.tech_stack:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T01:04:19Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:04:19Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:04:19Z'
+category: content

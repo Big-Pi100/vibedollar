@@ -1,0 +1,76 @@
+id: alfima
+name: Alfima
+status: active
+tagline: Online form builder for businesses
+description: Alfima is an all-in-one SaaS platform that provides creators and coaches
+  tools like link-in-bio pages, membership areas, payment processi...
+url: ''
+platform: ''
+founder:
+  name: Dean and Dion
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - go
+  - rust
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 65000
+  timeline: unknown (likely years)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - email marketing
+  - Instagram
+  - affiliate
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Built a form builder with low startup costs ($5K) and focus on design
+    and integrations, achieving $450K MRR with a small team of 2 founders.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/alfima
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: content
+enrichment:
+  last_run_at: '2026-08-15T02:29:36Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-15T02:29:36Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:29:36Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:29:36Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:29:36Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:29:36Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:29:36Z'

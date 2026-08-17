@@ -1,0 +1,74 @@
+id: tweet_hunter
+name: Tweet Hunter
+status: active
+tagline: All-in-one Twitter growth and monetization tool
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Tom Jacquesson
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Custom database of tweets
+  - Not specified AI tools
+  team_size: 1
+  tech_stack: three distinct capabilities and two sub-capabilities - Thread idea generator
+    - H
+business:
+  revenue_mrr: 85000
+  timeline: Initial prototype in weeks, iterated over months
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - Twitter
+  - Product Hunt
+  - SEO
+  - partnership
+  - Reddit
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Built a searchable library of high-performing tweets to solve own
+    Twitter growth problem, launched on Product Hunt, iterated quickly through weekly
+    product experiments
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/tweet-hunter
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: dev_tool
+enrichment:
+  last_run_at: '2026-08-14T00:56:37Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:56:37Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:56:37Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:56:37Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:56:37Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:56:37Z'

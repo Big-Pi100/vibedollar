@@ -1,0 +1,48 @@
+id: meerkats
+name: Meerkats
+status: active
+tagline: Free online dating site built by a solo founder
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Markus Frind
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - ASP.NET
+  - Microsoft stack
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 3000
+  timeline: 2 weeks
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - wanted to learn ASP.NET but found reading books boring
+  - needed a real project to practice a new programming language
+  product_insight: Free dating site with no paywall, monetized via ads instead of
+    subscriptions; ran profitably on only 5 servers with minimal infrastructure
+  core_insight: Solo founder built whole product in 2 weeks as a learning exercise,
+    then grew it to millions of users without outside funding
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/meerkats
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: education

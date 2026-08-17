@@ -1,0 +1,73 @@
+id: apiworx
+name: APIWORX
+status: active
+tagline: Website speed optimization agency that helps e-commerce sites improve performance
+  and rankings
+description: APIWORX is a fast-growing integration platform that connects e-commerce
+  platforms like Shopify to shipping, accounting, and other busines...
+url: ''
+platform: ''
+founder:
+  name: Two co-founders (names not given in snippet)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - custom speed test tool (non-AI)
+  team_size: 1
+  tech_stack: Stack A modern, serverless-first architecture designed for reliability,
+    performance, and developer experience
+business:
+  revenue_mrr: 85000
+  timeline: Not specified; tool was developed over time for existing clients before
+    being made public
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - x.com
+  - TikTok
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Built a free page speed test tool to demonstrate value, then upsell
+    optimization services; focused on actionable insights rather than just scores
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/apiworx
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: ecommerce
+enrichment:
+  last_run_at: '2026-08-14T00:58:23Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-14T00:58:23Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:58:23Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:58:23Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:58:23Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:58:23Z'

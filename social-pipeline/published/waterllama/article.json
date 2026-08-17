@@ -1,0 +1,43 @@
+{
+  "slug": "waterllama",
+  "title": "Jacob做出Waterllama：月入$100K的独立开发案例",
+  "description": "「Waterllama」月入$100K，怎么做到的？ playful hydration tracker app that helps use 核心洞察：Validated demand with a simple non-technical MVP (",
+  "keywords": "Waterllama,ai_tool,独立开发者,月入$100K",
+  "date": "2026-08-16",
+  "tags_html": "<span>ai_tool</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Waterllama：$100K，从0到1怎么做到的？</h2><p>这是Waterllama的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$100K</strong>，所有数字来自创始人公开访谈。</p><p>Waterllama is a playful hydration tracker app that helps users build healthy drinking habits with fun animal characters and Apple Watch-f...</p><h2>二、创始人是谁</h2><p>创始人<strong>Jacob Jaquet</strong>。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：Go、swift、react。技术栈：- Features: Mobile App - Tech Stack: tiktok, youtube, amp, swift ## Categories technology/software, water tracker, ipad, ios, app, mac, health care, mobile apps, wellness ## Social ### Linkedin - [202。</p><h2>四、收入、定价与增长</h2><p>时间线：not specified (started with MVP as Word document)。</p><p>主要渠道：tiktok、Instagram、Twitter、Facebook。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Validated demand with a simple non-technical MVP (Word template), then transitioned to a SaaS product; avoided excessive dilution by not raising funding.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Validated demand with a simple non-technical MVP (Word template), then transitioned to a SaaS product; avoided excessive dilution by not raising funding.</strong></p><p><strong>第二课：先选一个渠道打透</strong>——tiktok 是他们最有效的获客方式。</p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Jacob做出Waterllama：月入$100K的独立开发案例",
+    "description": "「Waterllama」月入$100K，怎么做到的？ playful hydration tracker app that helps use 核心洞察：Validated demand with a simple non-technical MVP (",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Jacob做出Waterllama：月入$100K的独立开发案例",
+        "item": "https://vibedollar.net/cases/waterllama/"
+      }
+    ]
+  }
+}

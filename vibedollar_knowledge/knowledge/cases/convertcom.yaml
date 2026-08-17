@@ -1,0 +1,88 @@
+id: convertcom
+name: Convert.com
+status: active
+tagline: AI agent that manages the full performance marketing cycle for growth teams
+  spending hundreds of thousands to millions per month on paid media.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Seva Ustinov (co-founder Kirill Kasimsky)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Lovable
+  - Python
+  - React.js
+  - Claude/LLM agents
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 130000
+  timeline: 6 weeks for tangible prototypes from 3 parallel engineers; ~6 months to
+    full product
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Performance marketers spent 4 hours a day manually comparing dashboards and deciding
+    which campaigns to scale or pause
+  - User acquisition lead juggled ad accounts, analytics, traffic, media buyers, agencies,
+    and creative production manually
+  - Long funnels, delayed conversions, and off-site revenue couldn't be handled by
+    outdated software
+  product_insight: Instead of building another analytics dashboard, Plurio is an AI
+    agent that actively stops losing experiments before they drain budget and scales
+    winning ones faster than human teams. Founder prototyped the entire product in
+    Lovable before hiring engineers, aligning the team with an interactive vision.
+  core_insight: Founder with 20 years of performance marketing agency experience recognized
+    the model shift in late 2024, hired 7 senior engineers in parallel to compress
+    build time, and launched an AI agent into the market vacuum for autonomous paid-media
+    management.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/convert-com
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T16:08:46Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:08:46Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:08:46Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:08:46Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:08:46Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:08:46Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:08:46Z'
+category: ai_tool

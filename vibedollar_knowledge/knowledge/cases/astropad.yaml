@@ -1,0 +1,125 @@
+id: astropad
+name: Astropad
+status: active
+tagline: makes software and hardware for creative profession
+description: 'Astropad makes software and hardware for creative professionals: Astropad
+  Studio mirrors a Mac onto an iPad for drawing, and Luna Display turns an iPad or
+  Mac into a wireless second display.'
+url: ''
+platform: cross
+founder:
+  name: Matt Ronge & team
+  age: 0
+  background: Both co-founders (Matt Ronge and Giovanni Donelli) are software engineers
+    who interned at Apple and had earlier success building shareware utilities for
+    the Mac in the 1990s.
+  prev_experience: ''
+build:
+  tools:
+  - Swift
+  team_size: 1
+  tech_stack: on nights and weekends
+business:
+  revenue_mrr: 200000
+  timeline: ''
+  paying_users: ~20000
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: ''
+  key_quote: ''
+sources:
+- type: web
+  platform: WebSearch
+  url: ''
+  format: search
+tags:
+- vibecoding
+- pending
+- high_value
+enrichment:
+  last_run_at: '2026-08-12T02:24:04Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      - candidate
+      updated_at: '2026-08-12T02:24:04Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-12T02:24:04Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-12T02:24:04Z'
+    business.paying_users:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-12T02:24:04Z'
+      approximate: true
+      value: ~20,000
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:24:04Z'
+story:
+  paragraphs:
+  - Astropad began with two veteran Mac software engineers, Matt Ronge and Giovanni
+    Donelli, who had both interned at Apple and built shareware utilities for the
+    Mac during the 1990s. They launched Astropad in 2013, developing the first versions
+    on nights and weekends with roughly $10,000 in startup capital. Their ambition
+    was to make the iPad a legitimate professional drawing tool for Mac users rather
+    than a consumer accessory, and that focus shaped every decision from the software
+    architecture to the hardware they eventually designed.
+  - 'The company shipped two flagship products: Astropad Studio, a software app that
+    mirrors a Mac onto an iPad for drawing, and Luna Display, a hardware dongle that
+    turns an iPad or another Mac into a wireless secondary display. Both tools were
+    built with the Swift programming language, which let the team deliver a smooth,
+    tightly integrated experience on Apple platforms. Growth came mainly through word
+    of mouth and press coverage, plus re-engagement email campaigns that kept existing
+    customers returning as the product family expanded.'
+  - Astropad monetized through recurring subscriptions alongside one-time and lifetime
+    deals, a mix that helped the company reach roughly $200,000 in monthly recurring
+    revenue and around 20,000 paying users. Public figures also point to about $3.4
+    million in annual revenue by 2019, supported by a distributed team of roughly
+    16 people across five countries. The tools gained traction with serious creative
+    professionals, including teams at Pixar, DC Comics, and Nintendo, which gave the
+    brand credibility far beyond typical app-store marketing.
+  - 'The Astropad story is a reminder that a well-defined niche can support a substantial
+    business when the product removes a genuine obstacle from an existing creative
+    workflow. Rather than pursuing the mass consumer market, the founders zeroed in
+    on artists and designers and let influential users carry the message. Starting
+    on nights and weekends kept the burn rate low, and a Swift-based stack allowed
+    them to ship a polished experience that justified a subscription price. For independent
+    developers, the takeaway is clear: find a specific group with a painful problem,
+    serve them exceptionally well, and let their enthusiasm do the marketing.'
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '10000'
+  - '16'
+  - '1990'
+  - '20000'
+  - '200000'
+  - '2013'
+  - '2019'
+  - '3400000'
+  - apple
+  - astropad
+  - comics
+  - display
+  created_at: '2026-08-13T03:17:59Z'
+category: mobile_app

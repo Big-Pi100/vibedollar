@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: social_network_apis
+derived_from_cases: 1
+derived_from:
+  - sparktoro: "$85,000 MRR | Tools used to build SparkToro Custom crawling infrastructureReactPostgreSQLAWS ## The Full Story TL;DR After building Moz to $30M ARR then stepping down, Rand Fishkin bootstrapped SparkToro to 1,000+ | build: 18 months (2018 to May 2020)"
+

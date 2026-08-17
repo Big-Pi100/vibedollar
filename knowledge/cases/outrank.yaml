@@ -1,0 +1,116 @@
+id: outrank
+name: Outrank
+status: active
+tagline: SEO SaaS that began as a blog post generator and is evolving
+description: SEO SaaS that began as a blog post generator and is evolving into an
+  all-in-one platform to grow organic traffic.
+url: ''
+platform: ''
+founder:
+  name: Thibaut (Tibo)
+  age: 0
+  background: French developer and serial SaaS founder who built multiple products;
+    previously sold TweetHunter and Tapio for $8M.
+  prev_experience: ''
+build:
+  tools:
+  - AI (likely OpenAI)
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 275000
+  timeline: Not specified
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Fastest growing product in a portfolio of 4 apps each doing $100K+
+    MRR; captures existing SEO tool market with AI-powered generation
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/contentpie
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-12T02:18:26Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-12T02:18:26Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-12T02:18:26Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:18:26Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:18:26Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:18:26Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:18:26Z'
+story:
+  paragraphs:
+  - 'Thibaut (Tibo), a French developer and serial SaaS founder, first made his name
+    by building and selling TweetHunter and Tapio for $8 million. After that exit,
+    he applied the same repeatable playbook to a portfolio of software products. Outrank
+    was one of those bets: it began as a simple blog post generator and gradually
+    expanded into an all-in-one SEO SaaS designed to help companies grow their organic
+    traffic. AI-powered generation sat at the core of the product, letting it stand
+    out in a crowded but proven market.'
+  - Outrank quickly became the fastest-growing product in Tibo's portfolio, which
+    contained four separate apps each passing $100K in monthly recurring revenue.
+    Its monthly revenue reached $275,000 in the available case data. Instead of trying
+    to create a brand-new category, he focused on the existing search engine optimization
+    tool market and used AI generation to make content workflows faster. That positioning
+    helped the tool gain momentum without the long education phase that usually comes
+    with new product categories.
+  - 'Beyond Outrank, Tibo''s portfolio included other products aimed at social media,
+    audience growth, and video creation, all built through the same founder-led strategy.
+    The product followed the same pattern as his earlier apps: ship a focused version
+    quickly, lean on proven distribution methods, and reinvest effort wherever growth
+    accelerated fastest. For Outrank, that meant doubling down on organic traffic
+    workflows and letting the original blog post generator evolve into a wider platform.'
+  - The reusable lesson from Outrank was to identify a large existing market and enter
+    it with a focused AI-powered wedge rather than inventing a new category. Buyers
+    already understood what SEO tools should deliver, so the product only had to prove
+    that its generation layer was faster and more convenient. By reapplying one validated
+    playbook across multiple products, Tibo lowered the risk that any single failure
+    would sink the portfolio and let standout performers like Outrank pull ahead.
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '100000'
+  - '275000'
+  - '8000000'
+  - french
+  - outrank
+  - tapio
+  - thibaut
+  - tibo
+  created_at: '2026-08-12T02:55:42Z'
+category: ai_tool

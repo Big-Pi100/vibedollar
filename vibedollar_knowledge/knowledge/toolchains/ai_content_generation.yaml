@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: ai_content_generation
+derived_from_cases: 1
+derived_from:
+  - sidekiq: "$240,000 MRR | ? | build: 52 days (estimated from the parent article)"
+

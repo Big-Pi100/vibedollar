@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""v2 指标采集 (北极星数据源, 方案 #7/#A1)。
+
+- vibe_mark_leads: 用户标记线索 有效/无效/已触达 → 有效线索率数据源
+- vibe_get_delivered: 单条已交付详情 → 回访率埋点 (仅详情级调用记回访, 防翻页虚高)
+
+表扩展 (v2, 迁移):
+  delivered_log 加列: outcome TEXT (valid/invalid/contacted), marked_at TEXT,
+                       revisit_count INT DEFAULT 0, last_revisit TEXT
+"""
+import os
+import sqlite3
+import time
+from pathlib import Path
+
+# 生产: VIBEDOLLAR_DB env 覆盖 (v2 部署在 /opt/vibedollar/vibedollar_v2/,
+# parent³ 恰好 = /opt/vibedollar → data/mcp_store.db 生产库; 本地隔离测试库由 env 显式指)
+DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(Path(__file__).parent.parent.parent / "data" / "mcp_store.db")))
+
+
+def _conn() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(DB_PATH))
+    _migrate(conn)
+    return conn
+
+
+def _migrate(conn: sqlite3.Connection):
+    """迁移: delivered_log 加反馈/回访列 (幂等)。"""
+    _cols = {r[1] for r in conn.execute("PRAGMA table_info(delivered_log)").fetchall()}
+    if "outcome" not in _cols:
+        conn.execute("ALTER TABLE delivered_log ADD COLUMN outcome TEXT DEFAULT ''")
+        conn.execute("ALTER TABLE delivered_log ADD COLUMN marked_at TEXT DEFAULT ''")
+    if "revisit_count" not in _cols:
+        conn.execute("ALTER TABLE delivered_log ADD COLUMN revisit_count INT DEFAULT 0")
+        conn.execute("ALTER TABLE delivered_log ADD COLUMN last_revisit TEXT DEFAULT ''")
+    conn.commit()
+
+
+def mark_leads(api_key: str, lead_ids: list[int], outcome: str) -> dict:
+    """标记线索结果 (vibe_mark_leads 实现)。
+
+    outcome: valid | invalid | contacted
+    """
+    if outcome not in ("valid", "invalid", "contacted"):
+        return {"ok": False, "error": f"outcome 必须是 valid/invalid/contacted, 收到: {outcome}"}
+    conn = _conn()
+    try:
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        cur = conn.execute(
+            "UPDATE delivered_log SET outcome=?, marked_at=? "
+            "WHERE api_key=? AND id IN (%s)" % ",".join("?" * len(lead_ids)),
+            [outcome, now, api_key] + lead_ids,
+        )
+        conn.commit()
+        return {"ok": True, "updated": cur.rowcount, "outcome": outcome}
+    finally:
+        conn.close()
+
+
+def get_delivered_detail(api_key: str, lead_id: int) -> dict | None:
+    """单条已交付详情 (vibe_get_delivered 实现)。
+
+    详情级调用记回访 (revisit_count+1) — 防翻页虚高 (方案 v1.6)。
+    """
+    conn = _conn()
+    try:
+        row = conn.execute(
+            "SELECT id, url, title, subreddit, ts, outcome, marked_at, revisit_count "
+            "FROM delivered_log WHERE api_key=? AND id=?", (api_key, lead_id)
+        ).fetchone()
+        if not row:
+            return None
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        conn.execute(
+            "UPDATE delivered_log SET revisit_count=revisit_count+1, last_revisit=? "
+            "WHERE id=?", (now, lead_id))
+        conn.commit()
+        return {
+            "id": row[0], "url": row[1], "title": row[2],
+            "subreddit": row[3], "delivered_at": row[4],
+            "outcome": row[5] or None, "marked_at": row[6] or None,
+            "revisit_count": row[7],
+        }
+    finally:
+        conn.close()
+
+
+def list_delivered(api_key: str, limit: int = 50, offset: int = 0) -> dict:
+    """列表 (vibe_delivered 保留) — 列表级不记回访 (防虚高)。"""
+    conn = _conn()
+    try:
+        rows = conn.execute(
+            "SELECT id, url, title, subreddit, ts, outcome FROM delivered_log "
+            "WHERE api_key=? ORDER BY id DESC LIMIT ? OFFSET ?",
+            (api_key, limit, offset)).fetchall()
+        total = conn.execute(
+            "SELECT COUNT(*) FROM delivered_log WHERE api_key=?", (api_key,)).fetchone()[0]
+        return {"delivered": [
+            {"id": r[0], "url": r[1], "title": r[2], "subreddit": r[3],
+             "delivered_at": r[4], "outcome": r[5] or None}
+            for r in rows], "total": total}
+    finally:
+        conn.close()
+
+
+def stats(api_key: str) -> dict:
+    """北极星统计 (有效线索率/回访率 数据源)。"""
+    conn = _conn()
+    try:
+        total = conn.execute("SELECT COUNT(*) FROM delivered_log WHERE api_key=?",
+                             (api_key,)).fetchone()[0]
+        valid = conn.execute(
+            "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND outcome='valid'",
+            (api_key,)).fetchone()[0]
+        contacted = conn.execute(
+            "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND outcome='contacted'",
+            (api_key,)).fetchone()[0]
+        revisited = conn.execute(
+            "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND revisit_count>0",
+            (api_key,)).fetchone()[0]
+        return {
+            "total_delivered": total,
+            "marked_valid": valid,
+            "marked_contacted": contacted,
+            "revisited": revisited,
+            "valid_rate": round(valid / total, 3) if total else 0,
+            "revisit_rate": round(revisited / total, 3) if total else 0,
+        }
+    finally:
+        conn.close()

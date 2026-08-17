@@ -1,0 +1,43 @@
+{
+  "slug": "izooto",
+  "title": "Vivek做出iZooto：月入$250K的独立开发案例",
+  "description": "「iZooto」月入$250K，怎么做到的？ owned audience marketing platform that helps me 核心洞察：Early mover on Chrome's Web Push API release in 20",
+  "keywords": "iZooto,dev_tool,独立开发者,月入$250K",
+  "date": "2026-08-16",
+  "tags_html": "<span>dev_tool</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、iZooto：$250K，从0到1怎么做到的？</h2><p>这是iZooto的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$250K</strong>，所有数字来自创始人公开访谈。</p><p>iZooto is an owned audience marketing platform that helps media publishers and retailers build, engage, and retain their audience using w...</p><h2>二、创始人是谁</h2><p>创始人<strong>Vivek Khandelwal and Neel Kothari</strong>。</p><p>Vivek Khandelwal and Neel Kothari, former colleagues at Voicetap, noticed around 2014 that mobile growth was creating a problem for businesses: apps were hard to discover and even harder to keep users engaged. They wondered whether browsers could replace apps as a channel for reaching an audience. When Chrome released its Web Push API in 2014, the idea clicked. The pair built an initial prototype in a few months using that API along with JavaScript and server-side languages. They then tested it among their network of publishers and received early positive feedback, which confirmed the concept before they scaled.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：Web Push API、JavaScript、Server-side languages。技术栈：Tech stack。</p><p>Rather than chasing a viral launch, iZooto grew gradually. The team doubled down on content marketing, how-to guides, SEO, and distribution partnerships while deliberately narrowing its target market from a broad SMB audience to media publishers and retailers. That sharper focus helped shape the product's features and positioning. As the platform expanded, it had to handle large-scale notification delivery reliably and eventually processed more than 40 billion notifications per month. The company's steady, content-led acquisition engine proved more durable than any single launch spike.</p><h2>四、收入、定价与增长</h2><p>时间线：A few months (initial prototype)。</p><p>iZooto, an owned audience marketing platform, monetized through recurring subscriptions as well as one-time and lifetime deals. By 2020, public source estimates put its monthly revenue at roughly $250,000, equivalent to about $5 million in annualized revenue. The company started with approximately $120,000 in initial costs and operated profitably, with an estimated 60 employees and four co-founders. That profitability allowed the team to reinvest in product development and continue serving publishers and retailers who wanted a direct, owned channel to their audiences.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Early mover on Chrome's Web Push API release in 2014; validated with publisher network before scaling; content marketing over viral launch</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Early mover on Chrome's Web Push API release in 2014; validated with publisher network before scaling; content marketing over viral launch</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Vivek做出iZooto：月入$250K的独立开发案例",
+    "description": "「iZooto」月入$250K，怎么做到的？ owned audience marketing platform that helps me 核心洞察：Early mover on Chrome's Web Push API release in 20",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Vivek做出iZooto：月入$250K的独立开发案例",
+        "item": "https://vibedollar.net/cases/izooto/"
+      }
+    ]
+  }
+}

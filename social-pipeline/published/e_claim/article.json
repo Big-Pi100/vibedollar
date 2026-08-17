@@ -1,0 +1,43 @@
+{
+  "slug": "e_claim",
+  "title": "Nico用4天做出E-Claim，月入$210K",
+  "description": "「E-Claim」月入$210K，怎么做到的？ AI voice notes app that turns spoken ideas into structured c 核心洞察：Built 17 apps in 12 months with a product-testing ",
+  "keywords": "E-Claim,ai_tool,独立开发者,月入$210K",
+  "date": "2026-08-16",
+  "tags_html": "<span>ai_tool</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、E-Claim：$210K，从0到1怎么做到的？</h2><p>这是E-Claim的故事——Nico，4天从零做出这款产品，如今<strong>月入$210K</strong>。</p><p>AI voice notes app that turns spoken ideas into structured content (blog posts, lists, etc.)</p><h2>二、创始人是谁</h2><p>创始人<strong>Nico</strong>。</p><p>E-Claim began as a fast experiment by founder Nico, who wanted to test whether spoken ideas could be turned into structured content with minimal effort. Using OpenAI's Whisper for transcription, the OpenAI API for text processing, and VSCode as the coding environment, Nico assembled the MVP in three to four days and finished the full launch version in about a week. The product's core promise was simple: users could dictate thoughts and receive blog posts, lists, and other organized formats without manual editing, which made it easy to measure whether real users would respond.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：Whisper (OpenAI)、OpenAI API、VSCode。</p><p>E-Claim was not Nico's first project. Over the course of twelve months, Nico had built seventeen different apps using a rapid product-testing mindset, treating each release as a learning experiment rather than a final bet. Instead of building complex growth engines, Nico listed the app on startup directories and shared it on Twitter, enabling quick exposure among an audience already interested in new tools. That lean distribution loop produced early traction: within the first week, E-Claim attracted one thousand free users and seven yearly subscriptions, confirming that a simple launch could validate demand.</p><h2>四、收入、定价与增长</h2><p>时间线：3–4 days for MVP, ~1 week total。</p><p>On the business side, E-Claim reached a reported monthly recurring revenue of $210,000, a striking outcome for a product assembled in days. The revenue came from a straightforward subscription approach rather than brute-force sales, and the presence of yearly subscribers early on suggested that users found lasting value in converting voice notes into structured drafts. Because the tool relied on existing APIs and lightweight infrastructure, the operating costs stayed low and most of the revenue flowed directly to the founder.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Built 17 apps in 12 months with a product-testing mindset; launched on directories & Twitter; got 1000 free users and 7 yearly subscriptions in first week.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Built 17 apps in 12 months with a product-testing mindset; launched on directories & Twitter; got 1000 free users and 7 yearly subscriptions in first week.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Nico用4天做出E-Claim，月入$210K",
+    "description": "「E-Claim」月入$210K，怎么做到的？ AI voice notes app that turns spoken ideas into structured c 核心洞察：Built 17 apps in 12 months with a product-testing ",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Nico用4天做出E-Claim，月入$210K",
+        "item": "https://vibedollar.net/cases/e_claim/"
+      }
+    ]
+  }
+}

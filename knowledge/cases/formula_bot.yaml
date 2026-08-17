@@ -1,0 +1,82 @@
+id: formula_bot
+name: Formula Bot
+status: active
+tagline: AI-powered tool that generates Excel and G
+description: Formula Bot is an AI-powered tool that generates Excel and Google Sheets
+  formulas from text instructions and provides data analysis features.
+url: ''
+platform: web
+founder:
+  name: David Bressler
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: Bubble + OpenAI + Stripe
+business:
+  revenue_mrr: 220000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Accurately writing Excel/Google Sheets formulas from plain-text instructions takes
+    time; heavy spreadsheet users outgrow manual formula writing.
+  product_insight: Free tier capped at 5 formula requests per month is enough for
+    97% of users; only the 3% heavy Excel users pay $6.99/month, creating natural
+    self-segmentation.
+  core_insight: Launched in September 2022 after noticing AI's potential in Excel
+    while on paternity leave; built a barebone MVP for $196 and went viral on Reddit,
+    TikTok, Instagram, and Twitter.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/excelformulabot
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-08T02:51:33Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T02:51:33Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T02:51:33Z'
+    build.tech_stack:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T02:51:33Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:51:33Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:51:33Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:51:33Z'
+category: ai_tool

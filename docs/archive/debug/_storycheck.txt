@@ -1,0 +1,4 @@
+suno | paragraphs: 4 | grounded: True | ngram_pass: True | facts: ['25000000', 'nimrod', 'suno', 'tal']
+replit | paragraphs: 4 | grounded: True | ngram_pass: True | facts: ['22', 'cedric', 'claude', 'development', 'discord']
+clickfunnels | paragraphs: 4 | grounded: True | ngram_pass: True | facts: ['11300000', 'brunson', 'russell', 'starter', 'story']
+the_hustle | paragraphs: 4 | grounded: True | ngram_pass: True | facts: ['1300000', '18000000', '2018', '2019', 'fishkin']

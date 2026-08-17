@@ -1,0 +1,49 @@
+id: roamer
+name: Roamer
+status: active
+tagline: AI meme generator that turns text prompts into shareable memes
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Ramsri (co-founder) with Nico and one other teammate
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Next.js
+  - AI/LLM API
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 1000
+  timeline: 3 weeks
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Manually creating a meme requires choosing the right template and writing a caption
+  - Teams need fast, on-brand meme content for social media without design skills
+  product_insight: A narrow prompt-to-meme static product shipped in 3 weeks, avoiding
+    a complex meme editor; this speed let them launch into the ChatGPT hype window
+    and get shared inside 'top AI tools' listicles.
+  core_insight: Rode the generative AI wave; zero paid marketing, relied on Twitter/LinkedIn
+    listicle mentions and organic user sharing.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/roamer
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: ai_tool

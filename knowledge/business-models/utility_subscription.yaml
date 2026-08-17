@@ -1,0 +1,9 @@
+# source: auto-extracted from knowledge/cases/
+pattern: utility_subscription
+derived_from_cases: 4
+derived_from:
+  - payout: "$20,000 MRR, Subscription (weekly/yearly) for unlimited claims"
+  - prayer_lock: "$20,000 MRR, subscription (43% conversion rate)"
+  - max_28_apps: "$10,000 MRR, subscription (per app)"
+  - typingmind: "$45,000 MRR, one-time purchase (non-subscription)"
+

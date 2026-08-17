@@ -1,0 +1,47 @@
+id: podscan
+name: Podscan
+status: active
+tagline: One-person productized design service charging clients up to $5k for ongoing
+  design work.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Brett Williams
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 1000
+  timeline: Unknown
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Freelance design income was unpredictable
+  - Clients need ongoing design help but can't justify a full-time hire
+  product_insight: 'One-person productized design service: flat subscription instead
+    of hourly/project pricing; high margins and no team overhead.'
+  core_insight: Scaled a solo productized design service to $130k MRR by packaging
+    design as subscription work.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/podscan
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: saas

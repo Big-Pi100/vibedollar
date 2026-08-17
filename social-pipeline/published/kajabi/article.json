@@ -1,0 +1,43 @@
+{
+  "slug": "kajabi",
+  "title": "Graham用24小时做出Kajabi，月入$8.4M",
+  "description": "「Kajabi」月入$8.4M，怎么做到的？ all-in-one platform that enables users to creat 核心洞察：Built audience through free educational content (b",
+  "keywords": "Kajabi,education,独立开发者,月入$8.4M",
+  "date": "2026-08-16",
+  "tags_html": "<span>education</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Kajabi：$8.4M，从0到1怎么做到的？</h2><p>这是Kajabi的故事——Graham，24小时从零做出这款产品，如今<strong>月入$8.4M</strong>。</p><p>Kajabi is an all-in-one platform that enables users to create, market, and sell online courses, membership sites, digital products, and m...</p><h2>二、创始人是谁</h2><p>创始人<strong>Graham Cochrane</strong>。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：WordPress、GoDaddy、PayPal、YouTube。</p><h2>四、收入、定价与增长</h2><p>时间线：Initial product built in days (first $45 sale within 24 hours of launch)。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Built audience through free educational content (blog + YouTube) before launching a paid product; used email list from day one.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Built audience through free educational content (blog + YouTube) before launching a paid product; used email list from day one.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Graham用24小时做出Kajabi，月入$8.4M",
+    "description": "「Kajabi」月入$8.4M，怎么做到的？ all-in-one platform that enables users to creat 核心洞察：Built audience through free educational content (b",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Graham用24小时做出Kajabi，月入$8.4M",
+        "item": "https://vibedollar.net/cases/kajabi/"
+      }
+    ]
+  }
+}

@@ -1,0 +1,79 @@
+id: superxso
+name: SuperX.so
+status: active
+tagline: SuperX is a platform that helps you grow on X (Twitter) the
+description: SuperX is a platform that helps you grow on X (Twitter) the right way,
+  showing which posts went viral and why they worked, with analytics and growth tools.
+url: https://superx.so/
+platform: web
+founder:
+  name: Rob Hallam
+  age: 0
+  background: Rob Hallam is a solo developer who failed for years until discovering
+    X; he built SuperX by building in public and grew to 34,000 followers in just
+    over a year.
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 14000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: ''
+  core_insight: Growth through organic social media, video content, and Twitter; monetization
+    includes recurring subscriptions and affiliate/referral commissions
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/superx-so
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-12T02:01:58Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-12T02:01:58Z'
+    url:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-12T02:01:58Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-12T02:01:58Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-12T02:01:58Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:01:58Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:01:58Z'
+category: content

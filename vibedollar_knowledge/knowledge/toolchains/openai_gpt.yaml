@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: openai_gpt
+derived_from_cases: 1
+derived_from:
+  - calai: "$2,500,000 MRR | Python + Node.js + OpenAI GPT | build: a few months"
+

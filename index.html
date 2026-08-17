@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>需求发现数据</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, 'Microsoft YaHei', sans-serif; background: #f5f5f7; color: #1d1d1f; padding: 20px; }
+h1 { font-size: 24px; font-weight: 600; margin-bottom: 16px; }
+.stats { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+.stat { background: #fff; border-radius: 10px; padding: 12px 18px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.stat .num { font-size: 22px; font-weight: 700; }
+.stat .label { font-size: 12px; color: #86868b; margin-top: 2px; }
+.filters { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
+.filters input, .filters select { padding: 8px 12px; border: 1px solid #d2d2d7; border-radius: 8px; font-size: 13px; background: #fff; }
+.filters input { flex: 1; min-width: 200px; }
+.filters select { min-width: 100px; }
+.card { background: #fff; border-radius: 12px; padding: 16px 20px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); cursor: pointer; transition: box-shadow .2s; }
+.card:hover { box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+.card .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.card .title { font-size: 15px; font-weight: 600; line-height: 1.4; flex: 1; }
+.card .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.card .tag { font-size: 11px; padding: 2px 8px; border-radius: 4px; }
+.tag-reddit { background: #ff4500; color: #fff; }
+.tag-x { background: #1d9bf0; color: #fff; }
+.card .score { font-size: 13px; color: #86868b; white-space: nowrap; }
+.card .pain { font-size: 13px; color: #515154; margin-top: 6px; line-height: 1.4; }
+.card .tool { font-size: 13px; color: #007aff; margin-top: 4px; line-height: 1.4; }
+.card .details { display: none; margin-top: 12px; padding-top: 12px; border-top: 1px solid #e5e5ea; }
+.card.open .details { display: block; }
+.card .detail-section { margin-bottom: 10px; }
+.card .detail-section .dh { font-size: 12px; font-weight: 600; color: #86868b; margin-bottom: 4px; text-transform: uppercase; letter-spacing: .5px; }
+.card .detail-section .dv { font-size: 13px; line-height: 1.5; color: #1d1d1f; }
+.evidence-item { padding: 6px 10px; background: #f5f5f7; border-radius: 6px; margin-bottom: 4px; font-size: 13px; }
+.comment-item { padding: 6px 0; border-bottom: 1px solid #f0f0f0; font-size: 13px; }
+.comment-item:last-child { border-bottom: none; }
+.comment-author { color: #007aff; font-weight: 500; }
+.empty { text-align: center; padding: 40px; color: #86868b; font-size: 15px; }
+.loading { text-align: center; padding: 40px; color: #86868b; }
+</style>
+</head>
+<body>
+
+<h1>📋 需求发现数据</h1>
+<div class="stats" id="stats"></div>
+<div class="filters">
+  <input type="text" id="search" placeholder="搜索标题、痛点、工具..." oninput="render()">
+  <select id="filterPlatform" onchange="render()">
+    <option value="">全部平台</option>
+    <option value="Reddit">Reddit</option>
+    <option value="X/Twitter">X/Twitter</option>
+  </select>
+  <select id="sortBy" onchange="render()">
+    <option value="score">按热度排序</option>
+    <option value="feasibility">按综合评分</option>
+  </select>
+</div>
+<div id="list"><div class="loading">加载中...</div></div>
+
+<script>
+let data = [];
+
+// 尝试通过 http://localhost:8765 加载（前提是本地服务器已启动）
+// 如果没启动，备选方案：直接嵌入精简数据
+function loadData() {
+  fetch('data/raw_complaints.json')
+    .then(r => { if (!r.ok) throw new Error('HTTP '+r.status); return r.text(); })
+    .then(text => { const db = JSON.parse(text); data = db.complaints || db; render(); })
+    .catch(e => { document.getElementById('list').innerHTML = '<div class="empty">⚠️ 加载失败: ' + e.message + '<br>请通过本地服务器访问此页面</div>'; });
+}
+
+function render() {
+  const search = document.getElementById('search').value.toLowerCase();
+  const plat = document.getElementById('filterPlatform').value;
+
+  let filtered = data.filter(c => {
+    if (plat && c.platform !== plat) return false;
+    if (search) {
+      const t = ((c.title||'') + ' ' + (c.analysis?.pain_point||'') + ' ' + (c.analysis?.tool_idea||'')).toLowerCase();
+      if (!t.includes(search)) return false;
+    }
+    return true;
+  });
+
+  // 排序
+  const sortBy = document.getElementById('sortBy').value;
+  filtered.sort((a, b) => {
+    if (sortBy === 'feasibility') {
+      const sa = a.grill_v3 ? a.grill_v3.final_confidence : (a.feasibility_analysis?.overall?.score || 0) * 20;
+      const sb = b.grill_v3 ? b.grill_v3.final_confidence : (b.feasibility_analysis?.overall?.score || 0) * 20;
+      return sb - sa;
+    }
+    return Math.max(b.score||0, b.likes||0) - Math.max(a.score||0, a.likes||0);
+  });
+
+  const total = data.length;
+  const hasA = data.filter(c => c.analysis || c.grill_v3).length;
+  const rd = data.filter(c => c.platform === 'Reddit').length;
+  const xp = data.filter(c => c.platform === 'X/Twitter').length;
+  const v3done = data.filter(c => c.grill_v3).length;
+  const v3high = data.filter(c => c.grill_v3 && c.grill_v3.final_confidence >= 60).length;
+  const v3kill = data.filter(c => c.grill_v3 && c.grill_v3.final_confidence < 20).length;
+
+  document.getElementById('stats').innerHTML = `
+    <div class="stat"><div class="num">${total}</div><div class="label">总帖子</div></div>
+    <div class="stat"><div class="num">${hasA}</div><div class="label">已分析</div></div>
+    <div class="stat"><div class="num">${rd}</div><div class="label">Reddit</div></div>
+    <div class="stat"><div class="num">${xp}</div><div class="label">X/Twitter</div></div>
+    <div class="stat"><div class="num">${v3done}</div><div class="label">v3已验证</div></div>
+    <div class="stat"><div class="num" style="color:#34c759">${v3high}</div><div class="label">🔥高置信度(≥60%)</div></div>
+    <div class="stat"><div class="num" style="color:#ff3b30">${v3kill}</div><div class="label">❌建议放弃(&lt;20%)</div></div>
+    <div class="stat"><div class="num">${filtered.length}</div><div class="label">筛选结果</div></div>`;
+
+  if (!filtered.length) {
+    document.getElementById('list').innerHTML = '<div class="empty">没有匹配的帖子</div>';
+    return;
+  }
+
+  let html = '';
+  for (const c of filtered) {
+    const score = Math.max(c.score||0, c.likes||0);
+    // 提取正文：去掉元数据前缀 + 删掉 Comments 段
+    let bodyText = (c.body||'');
+    // 先去掉 Comments 段
+    bodyText = bodyText.replace(/--- Comments ---[\s\S]*/,'').trim();
+    // 去掉开头的元数据（Subreddit:... Author:... Score:... Comments:数字），保留后面实际内容
+    bodyText = bodyText.replace(/^- ?Subreddit:.*?Comments:\s*\d+\s*/,'').trim();
+    const isMediaPost = !bodyText;
+    const pc = c.platform === 'Reddit' ? 'tag-reddit' : 'tag-x';
+    // v3兼容：从grill_v3提取痛点和工具
+    let v3 = c.grill_v3;
+    let painText = '', toolText = '';
+    if (v3) {
+      const h1 = v3.steps?.find(s => s.hypothesis === 'H1');
+      const h3 = v3.steps?.find(s => s.hypothesis === 'H3');
+      if (h1) painText = h1.update?.evidence || '';
+      if (h3 && h3.grill_process?.final_solution) painText = h3.grill_process.final_solution.solution || painText;
+      if (h3 && h3.grill_process?.final_solution) toolText = h3.grill_process.final_solution.solution || '';
+    }
+    const a = v3 ? {} : (c.analysis || {});  // v3存在时不用旧analysis
+    
+    html += `<div class="card" onclick="this.classList.toggle('open')">
+      <div class="top"><div>
+        <div class="title">${esc(c.title||'')}</div>
+        <div class="meta">
+          <span class="tag ${pc}">${c.platform||'?'}</span>
+          ${c.llm_label ? '<span class="tag" style="background:#5856d6;color:#fff">'+esc(c.llm_label)+'</span>' : ''}
+          ${c.tool_feasibility && !v3 ? '<span class="tag" style="background:'+(c.tool_feasibility==='high'?'#34c759':c.tool_feasibility==='medium'?'#ff9500':'#ff3b30')+';color:#fff">'+c.tool_feasibility+'</span>' : ''}
+          ${v3 ? '<span class="tag" style="background:#5856d6;color:#fff">v3</span><span class="tag" style="background:'+(v3.final_confidence>=60?'#34c759':v3.final_confidence>=20?'#ff9500':'#ff3b30')+';color:#fff">'+(v3.final_confidence||'?')+'%</span>' : ''}
+        </div>
+        ${painText ? '<div class="pain">💡 '+esc(painText)+'</div>' : (a.pain_point ? '<div class="pain">💡 '+esc(a.pain_point)+'</div>' : '')}
+        ${toolText ? '<div class="tool">🛠 '+esc(toolText)+'</div>' : (a.tool_idea ? '<div class="tool">🛠 '+esc(a.tool_idea)+'</div>' : '')}
+      </div><div class="score">🔥${score}</div></div>
+      <div class="details">`+
+        // 原文
+        (bodyText && !isMediaPost ? '<div class="detail-section"><div class="dh">原文</div><div class="dv">'+esc(bodyText)+'</div></div>' : '')+
+        (isMediaPost && c.url ? '<div class="detail-section"><div class="dh">帖子链接</div><div class="dv"><a href="'+esc(c.url)+'" target="_blank">'+esc(c.url)+'</a></div></div>' : '')+
+        // v3存在时只显示v3，不显示旧分析
+        (v3 ? showGrillV3(v3) : (
+          (a.evidence ? '<div class="detail-section"><div class="dh">评论证据</div>'+(Array.isArray(a.evidence)?a.evidence:[]).map(e=>'<div class="evidence-item">'+esc(e)+'</div>').join('')+'</div>' : '')+
+          (a.reasoning ? '<div class="detail-section"><div class="dh">分析逻辑</div><div class="dv">'+esc(a.reasoning)+'</div></div>' : '')+
+          (c.feasibility_analysis ? showFeasibility(c.feasibility_analysis) : '')+
+          (c.grill_iterations ? showGrillRounds(c.grill_iterations) : '')
+        ))+
+        (c.comments ? '<div class="detail-section"><div class="dh">热门评论 ('+c.comments.length+'条)</div>'+c.comments.slice(0,5).map(cm=>'<div class="comment-item"><span class="comment-author">'+esc(cm.author)+'</span>: '+esc(cm.text)+'</div>').join('')+'</div>' : '')+
+        (c.url ? '<div class="detail-section"><div class="dh">来源</div><div class="dv"><a href="'+esc(c.url)+'" target="_blank">'+esc(c.url)+'</a></div></div>' : '')+
+        '<div class="detail-section"><div class="dh">搜到关键词</div><div class="dv">'+esc(c.search_keyword||'')+'</div></div>'+
+        (c.terms ? '<div class="detail-section"><div class="dh">关键词索引</div><div class="dv">'+c.terms.join(' · ')+'</div></div>' : '')+
+      '</div></div>';
+  }
+  document.getElementById('list').innerHTML = html;
+}
+
+function esc(t) { if(!t)return ''; return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+function showFeasibility(f) {
+  let h = '<div class="detail-section"><div class="dh">📋 可行性分析（框架评估）</div><div style="font-size:13px;line-height:1.6">';
+  if (f.core_prediction) h += '<div style="margin-bottom:6px"><strong>核心预测:</strong> '+esc(f.core_prediction)+'</div>';
+  if (f.key_assumptions && f.key_assumptions.length) {
+    h += '<div style="margin-bottom:4px"><strong>关键假设:</strong></div>';
+    for (const a of f.key_assumptions) {
+      const c = a.risk==='high'?'#ff3b30':a.risk==='medium'?'#ff9500':'#34c759';
+      h += '<div style="margin:2px 0 2px 10px;font-size:12px"><span style="display:inline-block;width:28px;font-weight:600">'+esc(a.id)+'</span><span style="display:inline-block;width:48px;color:'+c+'">['+esc(a.risk)+']</span>'+esc(a.content)+'</div>';
+    }
+  }
+  if (f.bayesian) {
+    h += '<div style="margin-top:6px"><strong>先验概率:</strong> '+esc(f.bayesian.prior_probability)+'%</div>';
+    if (f.bayesian.key_evidence) for (const e of f.bayesian.key_evidence) {
+      h += '<div style="margin:2px 0 2px 10px;font-size:12px">✅ '+esc(e.evidence)+' → '+esc(e.if_true)+'</div>';
+    }
+  }
+  if (f.mvp) {
+    h += '<div style="margin-top:6px"><strong>MVP:</strong> 验证 '+esc(f.mvp.verify_hypothesis)+'</div>';
+    h += '<div style="margin:2px 0 2px 10px;font-size:12px">'+esc(f.mvp.method)+'</div>';
+    if (f.mvp.success_criteria) h += '<div style="margin:2px 0 2px 10px;font-size:12px">🎯 '+esc(f.mvp.success_criteria)+'</div>';
+    if (f.mvp.cost_days) h += '<div style="margin:2px 0 2px 10px;font-size:12px">⏱ '+f.mvp.cost_days+' 天</div>';
+  }
+  if (f.overall) {
+    const s = f.overall.score||0;
+    h += '<div style="margin-top:6px;padding-top:6px;border-top:1px solid #eee"><strong>综合评分:</strong> '+'█'.repeat(s)+'░'.repeat(5-s)+' ('+s+'/5)</div>';
+    if (f.overall.rationale) h += '<div style="margin:2px 0 2px 10px;font-size:12px;color:#666">'+esc(f.overall.rationale)+'</div>';
+  }
+  if (f.analysis_date) h += '<div style="margin-top:4px;font-size:11px;color:#999">'+esc(f.analysis_date)+'</div>';
+  h += '</div></div>';
+  return h;
+}
+
+function showGrillRounds(iters) {
+  let h = '<div class="detail-section"><div class="dh">🔄 对抗迭代分析</div><div style="font-size:13px;line-height:1.6">';
+  for (const it of iters) {
+    const score = it.score ?? '?';
+    h += '<div style="margin:6px 0 4px;padding:6px 8px;background:#f5f5f7;border-radius:6px">';
+    h += '<strong>第 ' + it.round + ' 轮</strong> 评分: <span style="font-weight:600">' + score + '/5</span>';
+    h += '<div style="margin-top:3px;font-size:12px"><strong>初始分析:</strong> ' + esc(it.analysis?.pain_point || '?') + '</div>';
+    h += '<div style="margin-top:1px;font-size:12px"><strong>初始工具:</strong> ' + esc(it.analysis?.tool_idea || '?') + '</div>';
+    if (it.grill?.questions) {
+      h += '<div style="margin-top:3px"><strong>grill-me追问:</strong></div>';
+      for (const q of it.grill.questions) {
+        h += '<div style="margin:2px 0 2px 8px;font-size:12px">❓ ' + esc(q.question || '') + '</div>';
+      }
+    }
+    if (it.revised) {
+      h += '<div style="margin-top:3px;padding-top:3px;border-top:1px dashed #ccc"><strong>grill后修正:</strong></div>';
+      h += '<div style="margin:1px 0 1px 8px;font-size:12px"><strong>痛点:</strong> ' + esc(it.revised.pain_point || '?') + '</div>';
+      h += '<div style="margin:1px 0 1px 8px;font-size:12px"><strong>工具:</strong> ' + esc(it.revised.tool_idea || '?') + '</div>';
+      if (it.revised.what_i_missed) {
+        h += '<div style="margin:1px 0 1px 8px;font-size:12px;color:#666"><strong>遗漏:</strong> ' + esc(it.revised.what_i_missed) + '</div>';
+      }
+    }
+    if (it.feasibility) {
+      const f = it.feasibility;
+      h += '<div style="margin-top:3px;padding-top:3px;border-top:1px dashed #ddd"><strong>贝叶斯验证框架:</strong></div>';
+      if (f.prior) h += '<div style="margin:1px 0 1px 8px;font-size:12px"><strong>先验:</strong> ' + esc(f.prior.base || '?') + ' — ' + esc(f.prior.rationale || '') + '</div>';
+      if (f.verification_steps) {
+        h += '<div style="margin:1px 0 1px 8px"><strong>验证步骤:</strong></div>';
+        for (const s of f.verification_steps) {
+          h += '<div style="margin:1px 0 1px 16px;font-size:12px">';
+          h += 'S' + s.step + ': ' + esc(s.hypothesis || '') + '';
+          h += '<span style="color:#666"> → ' + esc(s.if_true || '') + '</span>';
+          if (s.evidences && s.evidences.length) {
+            h += '<div style="margin:0 0 0 12px;color:#888;font-size:11px">信号: ' + esc(s.evidences.join('; ') || '') + '</div>';
+          }
+          h += '</div>';
+        }
+      }
+      if (f.current) {
+        h += '<div style="margin:2px 0 1px 8px;font-size:12px;font-weight:600">当前阶段: ' + (f.current.phase ?? '?') + '/5 (置信度' + esc(f.current.confidence || '?') + ')</div>';
+        h += '<div style="margin:1px 0 1px 8px;font-size:12px;color:#666">下一步: ' + esc(f.current.next_step || '') + '</div>';
+      }
+      if (f.overall?.rationale) {
+        h += '<div style="margin:2px 0 1px 8px;font-size:11px;color:#888">' + esc(f.overall.rationale) + '</div>';
+      }
+    }
+    h += '</div>';
+  }
+  h += '</div></div>';
+  return h;
+}
+
+function showGrillV3(g) {
+  if (!g || !g.steps) return '';
+  let h = '<div class="detail-section"><div class="dh" style="color:#5856d6">🔬 v3 串行验证过程</div><div style="font-size:13px;line-height:1.6">';
+  // 先验
+  h += '<div style="margin:4px 0 8px;padding:6px 8px;background:#f0f0ff;border-radius:6px">';
+  h += '<strong>先验:</strong> ' + esc(g.prior?.class||'?') + ' → <strong>' + (g.prior?.prior||'?') + '%</strong><br>';
+  h += '<span style="font-size:12px;color:#666">' + esc(g.prior?.rationale||'') + '</span></div>';
+  // 各步骤
+  for (const s of g.steps) {
+    const hid = s.hypothesis;
+    const mark = s.passed ? '✅' : '❌';
+    const cb = s.confidence_before;
+    const ca = s.confidence_after;
+    const v = s.verification || {};
+    const kw = (v.search_keywords||[]).join(', ');
+    const upd = s.update || {};
+    h += '<div style="margin:6px 0 4px;padding:6px 8px;background:#f5f5f7;border-radius:6px">';
+    h += '<strong>' + mark + ' ' + hid + '</strong>  ' + cb + '% → ' + ca + '%';
+    h += '<div style="margin-top:2px;font-size:12px"><strong>方法:</strong> ' + esc(v.method||'') + '</div>';
+    if (kw) h += '<div style="font-size:12px"><strong>搜索:</strong> ' + esc(kw) + '</div>';
+    if (upd.evidence) h += '<div style="font-size:12px"><strong>证据:</strong> ' + esc(upd.evidence) + '</div>';
+    if (upd.next) h += '<div style="font-size:12px;color:#666">→ ' + esc(upd.next) + '</div>';
+    // 产品详情（折叠）
+    const pd = s.product_detail;
+    if (pd && pd.length > 50) {
+      const isBlocked = pd.indexOf('[被防火墙拦截') === 0 || pd.indexOf('[页面内容过短') === 0;
+      const label = isBlocked ? '⚠️ 页面被拦截' : '📄 产品详情 (' + pd.length + '字)';
+      const bg = isBlocked ? '#fff3e0' : '#fff';
+      h += '<div style="font-size:12px;margin-top:2px"><span onclick="this.nextElementSibling.style.display=this.nextElementSibling.style.display==\'none\'?\'block\':\'none\'" style="cursor:pointer;color:'+(isBlocked?'#ff9500':'#007aff')+'">' + label + ' ▸</span>';
+      h += '<div style="display:none;margin-top:4px;padding:4px 6px;background:'+bg+';border:1px solid #e5e5ea;border-radius:4px;font-size:11px;max-height:200px;overflow:auto">' + esc(pd) + '</div></div>';
+    }
+    // H3: 失败分析
+    if (hid === 'H3' && s.failure_analysis) {
+      const fa = s.failure_analysis;
+      if (fa.failure_reasons && fa.failure_reasons.length) {
+        h += '<div style="margin-top:3px;padding-top:3px;border-top:1px dashed #ccc;font-size:12px"><strong>失败分析:</strong></div>';
+        for (const r of fa.failure_reasons) h += '<div style="margin:1px 0 1px 8px;font-size:11px">• ' + esc(r) + '</div>';
+        if (fa.success_patterns && fa.success_patterns.length) {
+          h += '<div style="margin-top:2px;font-size:12px"><strong>成功范式:</strong></div>';
+          for (const sp of fa.success_patterns) {
+            h += '<div style="margin:1px 0 1px 8px;font-size:11px">• <strong>' + esc(sp.industry||'') + '</strong>: ' + esc(sp.what_worked||'') + '</div>';
+          }
+        }
+      }
+    }
+    // H3: Grill过程
+    if (hid === 'H3' && s.grill_process) {
+      const gp = s.grill_process;
+      for (const gr of (gp.rounds||[])) {
+        h += '<div style="margin:3px 0;padding:3px 6px;background:#fff;border:1px solid #e0e0e0;border-radius:4px;font-size:12px">';
+        h += '<strong>Grill R' + gr.round + (gr.layer ? ' (' + gr.layer + ')' : '') + '</strong>';
+        for (const q of (gr.questions||[])) {
+          h += '<div style="margin:1px 0 1px 6px;font-size:11px">❓ ' + esc(q.question||'') + '</div>';
+        }
+        if (gr.revised && gr.revised.what_changed) {
+          h += '<div style="margin:2px 0 1px 6px;font-size:11px;color:#666">修正: ' + esc(gr.revised.what_changed) + '</div>';
+        }
+        h += '</div>';
+      }
+      // 最终方案
+      if (gp.final_solution) {
+        const fs = gp.final_solution;
+        h += '<div style="margin-top:3px;padding:4px 6px;background:#e8f5e9;border-radius:4px;font-size:12px">';
+        h += '<strong>✅ 最终方案:</strong> ' + esc(fs.solution||'') + '<br>';
+        if (fs.analogy) h += '<span style="font-size:11px;color:#666">类比: ' + esc(fs.analogy) + '</span><br>';
+        if (fs.zero_cost_verify) h += '<span style="font-size:11px;color:#666">24h验证: ' + esc(fs.zero_cost_verify) + '</span>';
+        h += '</div>';
+      }
+    }
+    h += '</div>';
+  }
+  // 最终结果
+  h += '<div style="margin-top:6px;padding:6px 8px;background:' + (g.final_confidence>=60?'#e8f5e9':g.final_confidence>=20?'#fff3e0':'#ffebee') + ';border-radius:6px;font-weight:600">';
+  h += '最终: 阶段' + (g.final_phase||'?') + '/5 | 置信度' + (g.final_confidence||'?') + '%</div>';
+  h += '</div></div>';
+  return h;
+}
+
+loadData();
+</script>
+</body>
+</html>

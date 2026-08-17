@@ -1,0 +1,72 @@
+id: cursor
+name: Cursor
+status: active
+tagline: AI-native code editor and coding agent that helps developers and teams write,
+  review, and ship software faster.
+description: Cursor is an AI-native code editor and coding agent that helps developers
+  and teams write, review, and ship software faster.
+url: ''
+platform: ''
+founder:
+  name: Hassam
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Cursor
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 8400000
+  timeline: 48 hours
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Non-technical founder used domain expertise (Amazon seller background)
+    + Cursor to build a niche SaaS; hacked distribution by partnering with an existing
+    coaching audience instead of building from scratch
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/anysphere
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-13T15:41:08Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:41:08Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:41:08Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:41:08Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:41:08Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:41:08Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:41:08Z'
+category: ai_tool

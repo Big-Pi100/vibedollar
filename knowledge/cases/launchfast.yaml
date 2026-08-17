@@ -1,0 +1,74 @@
+id: launchfast
+name: LaunchFast
+status: active
+tagline: Helps Amazon sellers discover, validate, and source products
+description: Helps Amazon sellers discover, validate, and source products in minutes
+  instead of weeks
+url: ''
+platform: web
+founder:
+  name: Hassam
+  age: 0
+  background: Non-technical, full-time job + 2 Amazon brands side hustle. Built 10-12
+    failed projects before LaunchFast.
+  prev_experience: Amazon private label expertise, domain knowledge in e-commerce
+build:
+  time_hours: 48
+  tools:
+  - Cursor
+  - Vercel
+  - Supabase
+  - Resend
+  - Apify
+  team_size: 1
+  tech_stack: TypeScript + Next.js + Supabase + Vercel
+business:
+  revenue_mrr: 25000
+  timeline: 90 days to $25K MRR
+  pricing:
+    monthly: $50-$199
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: SaaS subscription
+  supply_side: ''
+  demand_side: Amazon private label sellers
+  monetization: Subscription ($50/mo partner price, $199/mo public)
+acquisition:
+  primary:
+  - Distribution partnership with coaching company LegacyX
+  secondary: []
+  cold_start: Contacted coaching company with 48h free build promise, got instant
+    distribution to thousands of sellers
+  growth_loop: Partnership with existing audience → users → referrals → more users
+methodology:
+  core_insight: Distribution beats product. Give up 50% equity for instant distribution
+    rather than 100% of nothing.
+  build_process:
+  - Identify domain expertise (Amazon private label)
+  - Find validated market with existing SaaS tools
+  - Research pain points in Reddit/Facebook groups
+  - Build MVP in 48h with Cursor
+  - Find distribution partner with existing audience
+  - Ship daily for 30 days
+  idea_source: Domain expertise + validated market observation
+  distribution: Partnership channel (coaching companies, communities, influencers)
+  key_quote: 50% of something is better than 100% of nothing.
+risks:
+- 依赖合作伙伴渠道，缺乏自有用户池
+- 亚马逊政策变化可能影响产品需求
+- 领域知识门槛高，扩张品类困难
+sources:
+- type: interview
+  platform: Starter Story
+  url: https://www.starterstory.com/hassam
+  format: video
+  date: 2026-07
+tags:
+- vibecoding
+- saas
+- web
+- solo_founder
+- subscription
+- partnership_growth
+- non_technical_founder

@@ -1,0 +1,112 @@
+id: strike_graph
+name: Strike Graph
+status: active
+tagline: AI-driven platform for automated security compliance.
+description: AI-driven platform for automated security compliance.
+url: ''
+platform: web
+founder:
+  name: Unnamed (solo founder)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 415000
+  timeline: Unknown
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Small side project with steady MRR; monetized through premium resume
+    templates or PDF generation
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/strike-graph
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-11T01:10:16Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-11T01:10:16Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-11T01:10:16Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-11T01:10:16Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-11T01:10:16Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-11T01:10:16Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-11T01:10:16Z'
+story:
+  paragraphs:
+  - Strike Graph was created by Justin Beals, a founder who noticed how often companies
+    stalled during security audits. For many SaaS teams, an audit is a bottleneck
+    that delays deals, so he set out to remove that friction with automation rather
+    than add another manual compliance tool. The result is an AI-powered system that
+    automates the compliance process and runs entirely on the web, helping organizations
+    spend less time getting certified and more time generating revenue.
+  - 'From the outset, Strike Graph positioned itself around a clear business outcome:
+    helping companies move through security audits more quickly and with better results.
+    That value proposition drew teams that needed compliance to unlock sales, because
+    a delayed audit could directly delay new customers and revenue. The company kept
+    operations lean by relying on web-based workflows and standard tooling — including
+    HubSpot for CRM, Zoom for communication, and Gusto for payroll — instead of building
+    custom infrastructure. That pragmatic approach let the founder focus product effort
+    on the compliance automation itself rather than on internal systems.'
+  - 'The business model proved sustainable as well as scalable. Strike Graph reached
+    roughly $415,000 in monthly recurring revenue, a strong result for a product with
+    a focused compliance scope. That steady MRR came from recurring subscriptions
+    rather than one-off engagements, giving the company a predictable financial base.
+    The revenue level also showed that compliance teams were willing to pay for automation
+    with a clear return: shorter audits meant a shorter path to closing revenue.'
+  - 'Strike Graph''s path to roughly $415,000 in monthly recurring revenue offers
+    a practical lesson for founders: focus on a process that is painful, manual, and
+    tightly connected to revenue, then automate the tedious parts. A small web-based
+    team with a lean tool stack can win paying customers by promising a measurable
+    outcome — faster audits and faster revenue — instead of a long feature list. Buyers
+    responded to that clarity, and the recurring revenue model did the rest.'
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '415000'
+  - beals
+  - graph
+  - gusto
+  - justin
+  - strike
+  - zoom
+  created_at: '2026-08-11T01:47:03Z'
+category: utility

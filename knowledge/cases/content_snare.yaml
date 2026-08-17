@@ -1,0 +1,73 @@
+id: content_snare
+name: Content Snare
+status: active
+tagline: A platform that streamlines content collection from clients for agencies
+  and professionals.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: James Rose
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Angular 2
+  - Ruby on Rails
+  team_size: 1
+  tech_stack: '- **URL**: https://akturatech'
+business:
+  revenue_mrr: 85000
+  timeline: 6 months
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - Facebook
+  - Product Hunt
+  - SEO
+  - organic
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Validated idea through pre-sales (sold 25 spots in 2 hours), used
+    a WordPress landing page for initial interest, and focused on agencies before
+    expanding to accountants.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/content-snare
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: dev_tool
+enrichment:
+  last_run_at: '2026-08-14T00:56:14Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:56:14Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:56:14Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:56:14Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:56:14Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:56:14Z'

@@ -1,0 +1,125 @@
+id: loomly
+name: Loomly
+status: active
+tagline: social media management platform that helps user
+description: Loomly is a social media management platform that helps users plan, schedule,
+  and publish content across multiple social media channels.
+url: ''
+platform: web
+founder:
+  name: Elie Steinbock
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 415000
+  timeline: A couple of months part-time
+  paying_users: ~7000
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Spending too much time on email while running previous businesses
+  - Messy, overflowing inbox that people immediately admit they need help with
+  - A human assistant is too expensive
+  product_insight: AI assistant works alongside your existing email client rather
+    than replacing it, lowering switching barriers and making the value obvious to
+    anyone with an overflowing inbox.
+  core_insight: Identified a universal pain point, validated it through conversations,
+    and iterated features based on customer feedback.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/loomly
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-11T01:12:28Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-11T01:12:28Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-11T01:12:28Z'
+    business.paying_users:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-11T01:12:28Z'
+      approximate: true
+      value: ~7,000
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-11T01:12:28Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-11T01:12:28Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-11T01:12:28Z'
+story:
+  paragraphs:
+  - The founder built Loomly after spending too much time on email while running earlier
+    businesses. A messy, overflowing inbox turned out to be a problem people immediately
+    admitted they needed help with, and hiring a human assistant was too expensive.
+    The initial idea was an AI email assistant that works alongside Gmail and Outlook
+    instead of replacing them, which lowered the switching barrier. The first version
+    came together in a couple of months of part-time work, shaped by conversations
+    with potential users and by iterating features based on customer feedback.
+  - 'From the beginning, the founder treated the overflowing inbox as a universal
+    pain point and validated it through real conversations rather than assumptions.
+    Those talks guided every iteration, so the product kept moving toward what customers
+    actually wanted. The AI assistant was deliberately positioned to work alongside
+    existing email clients, making the value obvious to anyone buried in messages.
+    Later materials also describe Loomly as a social media management platform for
+    planning and publishing content across multiple channels, but the underlying method
+    stayed the same: listen closely to a clear customer problem and refine quickly.'
+  - By 2021, Loomly had grown to roughly $415K in monthly recurring revenue with a
+    subscription model, and it was serving about 7,000 paying users. The product ran
+    on the web, supported by a small tool stack that kept operations light. The company
+    was eventually acquired by ASG under undisclosed terms. That rapid trajectory
+    came from a short, part-time build phase, proving that a focused product validated
+    through customer input could reach serious revenue without a long development
+    cycle.
+  - 'The reusable lesson is that a product does not have to replace a familiar tool
+    to win people over. By sitting inside Gmail and Outlook, Loomly removed the cost
+    of switching and let the benefit become visible immediately. The founder also
+    showed the power of finding a painfully obvious problem, confirming it through
+    conversation, and steadily improving from feedback. For other builders, the playbook
+    is simple: identify an expensive or tedious pain point, offer a cheaper alternative,
+    and let customer feedback drive the next version.'
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '2021'
+  - '415000'
+  - '7000'
+  - gmail
+  - loomly
+  - outlook
+  created_at: '2026-08-11T01:53:32Z'
+category: content

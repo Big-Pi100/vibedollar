@@ -1,0 +1,67 @@
+id: teqtivity
+name: Teqtivity
+status: active
+tagline: IT asset management platform that helps companies track and manage their
+  technology assets like laptops, phones, and tab
+description: Teqtivity is an IT asset management platform that helps companies track
+  and manage their technology assets like laptops, phones, and tabl...
+url: ''
+platform: ''
+founder:
+  name: Jacob Jaquet
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Go
+  - php
+  - rust
+  team_size: 1
+  tech_stack: '- Tech Stack: mysql, laravel, php, impact, apollo'
+business:
+  revenue_mrr: 85000
+  timeline: Launched MVP as a Microsoft Word template quickly after graduation
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - SEO
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Validated demand with a non-technical MVP (Word document) before building
+    a SaaS product; avoided excessive dilution by managing cap table carefully
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/teqtivity
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: ai_tool
+enrichment:
+  last_run_at: '2026-08-14T00:57:39Z'
+  fields:
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:57:39Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:57:39Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:57:39Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:57:39Z'

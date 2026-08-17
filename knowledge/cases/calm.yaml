@@ -1,0 +1,74 @@
+id: calm
+name: Calm
+status: active
+tagline: A sleep and meditation app that helps users relax, reduce st
+description: A sleep and meditation app that helps users relax, reduce stress, and
+  improve sleep.
+url: ''
+platform: ''
+founder:
+  name: Alex Tew
+  age: 0
+  background: Alex Tew, co-founder and executive chairman of Calm, became interested
+    in improving the mind as a teenager and leveraged his experience building viral
+    web projects like DoNothingFor2Minutes.com.
+  prev_experience: ''
+build:
+  tools:
+  - Unknown; web and mobile frameworks
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 29600000
+  timeline: 4 days (initial website)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Viral marketing through quirky side projects (e.g., DoNothingFor2Minutes)
+    created massive awareness
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/calm-670294
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-08T03:12:53Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T03:12:53Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T03:12:53Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:12:53Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:12:53Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:12:53Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:12:53Z'
+category: health

@@ -1,0 +1,75 @@
+id: shipfast
+name: ShipFast
+status: active
+tagline: NextJS boilerplate that lets indie hackers launch SaaS products in days instead
+  of weeks
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Marc Lou (computer science graduate, shipped 16 products in 2 years prior)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Next.js
+  - React
+  - Stripe
+  - Vercel
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 65000
+  timeline: 7 days
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Founder had already shipped 16 products and realized the code was
+    80% identical. Extracted and sold the common layer. Launched on Product Hunt with
+    a 'build in public' audience already primed.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/launch-your-startup-in-days-not-weeks-shipfast
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: saas
+enrichment:
+  last_run_at: '2026-08-15T02:30:02Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:30:02Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:30:02Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:30:02Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:30:02Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:30:02Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:30:02Z'

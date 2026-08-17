@@ -1,0 +1,43 @@
+{
+  "slug": "base44",
+  "title": "Base44：独立开发者案例深解",
+  "description": "「Base44」独立开发者案例深解 AI-powered platform that lets users build full-stack apps fr 核心洞察：Stay lean. Use tech over hiring. Deploy 13x/day wi",
+  "keywords": "Base44,,独立开发者,案例",
+  "date": "2026-08-16",
+  "tags_html": "<span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Base44：，从0到1怎么做到的？</h2><p>这是Base44的故事——31岁创业者，6个月从零做出这款产品。</p><p>AI-powered platform that lets users build full-stack apps from natural language prompts. Each app comes with built-in database, storage, auth, and analytics.</p><h2>二、创始人是谁</h2><p>创始人<strong>Maor Shlomo</strong>31岁。</p><p>背景：Serial entrepreneur. Previously founded Explorium (data analytics, $125M funding, 100+ employees). Forbes 30 Under 30 2020.。</p><p>之前的经历：Founded Explorium at 24, raised $125M。</p><h2>三、产品是怎么做出来的</h2><p>模式：SaaS platform + acquisition exit。团队规模：8 人。工具链：Claude、AI tools。技术栈：Full-stack AI platform。变现方式：Subscription + $80M acquisition by Wix。</p><h2>四、收入、定价与增长</h2><p>时间线：6 months from launch to $80M acquisition；付费用户：250000；累计收入：Acquired for $80M cash。</p><p>主要渠道：Organic growth、Product-led；冷启动：Launched as a side project, grew to 25K users in 3 weeks；增长循环：Easy builds → user growth → more builds → viral。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Stay lean. Use tech over hiring. Deploy 13x/day with 7min each.</strong></p><blockquote>Should stay lean, rely on technology rather than hiring employees.</blockquote><p>风险提醒：Acquisition integration risk；Competition from Lovable, Bolt, Replit。</p><h2>六、我们能学到什么</h2><p><strong>第一课：Stay lean. Use tech over hiring. Deploy 13x/day with 7min each.</strong></p><p><strong>第二课：先选一个渠道打透</strong>——Organic growth 是他们最有效的获客方式。</p><p><strong>第三课：找到增长循环</strong>——Easy builds → user growth → more builds → viral</p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Base44：独立开发者案例深解",
+    "description": "「Base44」独立开发者案例深解 AI-powered platform that lets users build full-stack apps fr 核心洞察：Stay lean. Use tech over hiring. Deploy 13x/day wi",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Base44：独立开发者案例深解",
+        "item": "https://vibedollar.net/cases/base44/"
+      }
+    ]
+  }
+}

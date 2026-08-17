@@ -1,0 +1,15 @@
+=== 1 结构化字段含 Nimrod/Tal，故事写 Nimrod/Tal -> grounding 通过 ===
+[PASS] grounding_assert('...Nimrod and Tal...', ctx) -> 通过 (missing=[])
+=== 2 任何源都没有的 Grace Hopper -> 仍拒 ===
+[PASS] Grace Hopper -> 拒绝 (['grace', 'hopper'])
+=== 3 编造数字 99999 -> 仍拒 ===
+[PASS] 编造数字 99999 -> 拒绝
+=== 4 端到端 rewrite：mock LLM 写 Nimrod -> ok（1 次调用，不误杀）===
+[PASS] rewrite(Nimrod story) -> ok, llm calls=1
+=== 5 端到端 rewrite：mock LLM 编 Grace Hopper -> grounding_fail ===
+2026-08-08 21:03:50 [WARNING]   ⚠️ suno: grounding 断言未通过: ['grace', 'hopper']
+2026-08-08 21:03:50 [WARNING]   ⚠️ suno: grounding 断言未通过: ['grace', 'hopper']
+2026-08-08 21:03:50 [WARNING]   ⚠️ suno: grounding 断言未通过: ['grace', 'hopper']
+[PASS] rewrite(Grace Hopper story) -> failed (grounding_fail)
+
+ALL P4 SELF-CHECK PASSED

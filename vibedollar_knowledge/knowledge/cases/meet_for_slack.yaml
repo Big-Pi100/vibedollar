@@ -1,0 +1,74 @@
+id: meet_for_slack
+name: /meet for Slack
+status: active
+tagline: A narrow, utility-style Slack integration that helps users with meeting-related
+  workflows.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Adam Charvat
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 2000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: Deliberately narrow scope — focused on starting Google Meet from
+    Slack — rather than building a broad meeting productivity suite.
+  core_insight: Focused integration play that reached paying customers and was later
+    acquired by Justin, with terms undisclosed.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/meetforslack
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-08T01:56:56Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:56:56Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:56:56Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:56:56Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:56:56Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:56:56Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:56:56Z'
+category: utility

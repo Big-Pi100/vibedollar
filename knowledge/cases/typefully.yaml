@@ -1,0 +1,93 @@
+id: typefully
+name: Typefully
+status: active
+tagline: tool that helps users write, schedule, and an
+description: Typefully is a tool that helps users write, schedule, and analyze Twitter
+  threads and tweets with a simple, distraction-free interface.
+url: https://typefully.com
+platform: web
+founder:
+  name: Francesco Di Lorenzo
+  age: 0
+  background: Co-founded by Francesco Di Lorenzo and Fabrizio Rinaldi, Italian developers
+    with a background in technology and app development; previously collaborated on
+    projects including Mailbrew.
+  prev_experience: ''
+build:
+  tools:
+  - Next.js
+  - Django
+  team_size: 1
+  tech_stack: Next.js + Django
+business:
+  revenue_mrr: 115000
+  timeline: 3-4 weeks for MVP
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - No good writing tool existed for Twitter threads when the format was exploding
+  - Wanted to write and schedule amazing threads but couldn't with existing cluttered
+    tools
+  - Needed a simple, distraction-free workflow for creators managing multiple Twitter
+    content tasks
+  product_insight: Launched as a free tool first and let word of mouth explode; only
+    introduced the first paid feature (analytics) 6 months after launch; co-hosted
+    infrastructure with their previous project Mailbrew to keep server costs near
+    zero
+  core_insight: Leveraged existing Twitter audience, Product Hunt front page, and
+    repeated Hacker News front-page posts to get 1,400 signups on launch day and organic
+    word-of-mouth growth
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/typefully
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T02:46:43Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-13T02:46:43Z'
+    url:
+      status: verified
+      sources:
+      - page
+      - search
+      - candidate
+      updated_at: '2026-08-13T02:46:43Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-13T02:46:43Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - page
+      - llm
+      updated_at: '2026-08-13T02:46:43Z'
+    build.tech_stack:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-13T02:46:43Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:46:43Z'
+category: content

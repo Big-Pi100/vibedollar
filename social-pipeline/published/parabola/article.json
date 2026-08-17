@@ -1,0 +1,43 @@
+{
+  "slug": "parabola",
+  "title": "Eugene做出Parabola：月入$85K的独立开发案例",
+  "description": "「Parabola」月入$85K，怎么做到的？ Online retailer specializing in heavy goods, particularly ge 核心洞察：Chose air purifiers as a niche because manufacture",
+  "keywords": "Parabola,ecommerce,独立开发者,月入$85K",
+  "date": "2026-08-16",
+  "tags_html": "<span>ecommerce</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Parabola：$85K，从0到1怎么做到的？</h2><p>这是Parabola的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$85K</strong>，所有数字来自创始人公开访谈。</p><p>Parabola is a collaborative data automation platform that helps non-technical teams automate complex, manual data workflows without code.</p><h2>二、创始人是谁</h2><p>创始人<strong>Eugene Ravitsky and brother Mike</strong>。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：BigCommerce、Unsplash、Shopify、Google Analytics、Facebook Ads、WordPress。技术栈：projects and teams in developing cloud-based solutions, mentor engineers, and stay updated on tech trends。</p><h2>四、收入、定价与增长</h2><p>时间线：Not specified, but started with a BigCommerce website to prove concept。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Chose air purifiers as a niche because manufacturers were open to working with small retailers; focused on building traction through reviews and sales history; later expanded to generators.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Chose air purifiers as a niche because manufacturers were open to working with small retailers; focused on building traction through reviews and sales history; later expanded to generators.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Eugene做出Parabola：月入$85K的独立开发案例",
+    "description": "「Parabola」月入$85K，怎么做到的？ Online retailer specializing in heavy goods, particularly ge 核心洞察：Chose air purifiers as a niche because manufacture",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Eugene做出Parabola：月入$85K的独立开发案例",
+        "item": "https://vibedollar.net/cases/parabola/"
+      }
+    ]
+  }
+}

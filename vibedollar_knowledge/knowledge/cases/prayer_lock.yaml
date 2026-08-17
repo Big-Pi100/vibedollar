@@ -1,0 +1,48 @@
+id: prayer_lock
+name: Prayer Lock
+status: active
+tagline: 用AI在3天内开发的基督教祷告App。核心机制是'锁屏祈祷'——不祈祷完手机不能用。43%付费转化率，$20K MRR。
+description: 用AI在3天内开发的基督教祷告App。核心机制是'锁屏祈祷'——不祈祷完手机不能用。43%付费转化率，$20K MRR。创始人Mau Baron在Starter
+  Story上完整分享了开发过程。
+url: https://www.starterstory.com/mou
+platform: iOS
+founder:
+  name: Mau Baron (maubaron)
+  age: 0
+  background: Solo developer, transparent income sharer on X/Twitter
+  prev_experience: ''
+build:
+  tools:
+  - AI coding tools (built in 3 days with AI)
+  team_size: 1
+  tech_stack: Swift/SwiftUI
+business:
+  revenue_mrr: 20000
+  timeline: Built in 3 days, reached $20K MRR
+  paying_users: 0
+  app_store_rating: 4.8
+model:
+  type: utility_app
+  monetization: subscription (43% conversion rate)
+acquisition:
+  primary:
+  - paid_ads
+  - app_store_optimization
+  cold_start: App Store organic + paid ads
+  growth_loop: High conversion rate (43%) reduces CAC, allowing aggressive paid ad
+    scaling
+methodology:
+  core_insight: 宗教类App的高转化率——用户'不得不'付费，因为锁屏机制创造了强需求
+  key_quote: Took me three days to code the app with AI
+sources:
+- type: web
+  platform: Starter Story
+  url: https://www.starterstory.com/mou
+  format: interview
+tags:
+- vibecoding
+- utility
+- ios
+- solo_founder
+- high_conversion
+- high_value

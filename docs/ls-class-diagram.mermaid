@@ -1,0 +1,80 @@
+classDiagram
+    class LSCheckoutClient {
+        +str api_key
+        +str store_id
+        +dict variant_ids
+        +create_checkout(plan, api_key, email) str
+        +get_subscription(sub_id) dict
+    }
+    class LSSignatureVerifier {
+        +str webhook_secret
+        +verify(raw_body_bytes, x_signature) bool
+        -_parse_signature(header) tuple~str,str~
+        -_hmac_hex(secret, payload_str) str
+    }
+    class WebhookService {
+        +handle_event(raw_body, headers) dict
+        -_dispatch(event_name, payload) dict
+        -_handle_order_created(payload) dict
+        -_handle_subscription_created(payload) dict
+        -_handle_subscription_updated(payload) dict
+        -_handle_subscription_cancelled(payload) dict
+        -_handle_subscription_expired(payload) dict
+        -_handle_order_refunded(payload) dict
+        -_extract_custom(payload) dict
+        -_map_tier(plan) str
+        -_to_local_ts(iso_utc) str
+    }
+    class CheckoutService {
+        +create_checkout(plan, api_key, email) dict
+        -_validate(plan, api_key) dict
+    }
+    class InternalSetTierClient {
+        +str base_url
+        +str token
+        +set_tier(api_key, tier, provider_sub_id, provider) SetTierResult
+        -_normalize_base_url(base_url) str
+    }
+    class EventsStore {
+        +is_duplicate(event_id) bool
+        +record(event_id, event_name, summary) bool
+    }
+    class LSWebhookAPI {
+        +POST /ls/webhook
+        +GET /ls/checkout
+        +POST /ls/checkout
+        +GET /healthz
+    }
+    class TierCleanupJob {
+        +run() dict
+        -_find_expired_subs() list
+        -_downgrade_to_free(api_key) int
+    }
+    class InternalSetTierAPI {
+        +POST /internal/set_tier
+        -_check_token(header) bool
+        -_check_provider(provider) bool
+        -_update_tier(api_key, tier, provider) dict
+    }
+    class subscriptions {
+        +int id
+        +str api_key
+        +str tier
+        +str status
+        +str provider
+        +str provider_sub_id
+        +str current_period_start
+        +str current_period_end
+        +float plan_price_usd
+        +str created_at
+    }
+
+    LSWebhookAPI --> CheckoutService : /ls/checkout
+    LSWebhookAPI --> WebhookService : /ls/webhook
+    CheckoutService --> LSCheckoutClient
+    WebhookService --> LSSignatureVerifier
+    WebhookService --> EventsStore
+    WebhookService --> InternalSetTierClient
+    InternalSetTierClient --> InternalSetTierAPI : localhost:8771 HTTP
+    InternalSetTierAPI --> subscriptions : INSERT/UPDATE provider='lemon_squeezy'
+    TierCleanupJob --> subscriptions : 扫描过期 → UPDATE api_keys.tier='free'

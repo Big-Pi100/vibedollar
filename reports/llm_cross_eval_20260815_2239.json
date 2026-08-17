@@ -1,0 +1,1026 @@
+{
+  "generated_at": "2026-08-15 22:39:08",
+  "products": [
+    "dog grooming business",
+    "meal prep app",
+    "crm for solo consultants",
+    "invoicing tool for freelancers",
+    "bookkeeping software",
+    "yoga studio scheduling"
+  ],
+  "results": [
+    {
+      "type": "post",
+      "product": "dog grooming business",
+      "text": "Opening a business",
+      "url": "https://www.reddit.com/r/doggrooming/comments/1vmwrft/opening_a_business/",
+      "formula_signal_score": 20,
+      "formula_signal_level": "medium",
+      "formula_signal_tags": [
+        "money"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 70,
+      "llm_reason": "作者是宠物美容师，正考虑开设自己的美容业务，询问开店时机的判断标准，并表达了对租金和客户流失的担忧，属于潜在创业需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "dog grooming business",
+      "text": "it's never too early to start planning. the first steps to starting a business was creating a master list of every singl",
+      "url": "https://www.reddit.com/r/doggrooming/comments/1vmwrft/opening_a_business/",
+      "formula_signal_score": 35,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "money"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 60,
+      "llm_reason": "文本是关于开设狗美容沙龙的经验分享，与产品相关，但作者是提供建议而非寻找方案或表达购买意愿，无需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "dog grooming business",
+      "text": "Can explain more about the the location part? Congratulations!!! Always love hearing a success story!!! I know have a ha",
+      "url": "https://www.reddit.com/r/doggrooming/comments/1vmwrft/opening_a_business/",
+      "formula_signal_score": 7,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 75,
+      "llm_reason": "作者计划开设宠物美容店，有明确创业目标，正在规划筹备，属于需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "dog grooming business",
+      "text": "There are a lot of things you need to consider. Look at your clientele and estimate how much you would make each week. I",
+      "url": "https://www.reddit.com/r/doggrooming/comments/1vmwrft/opening_a_business/",
+      "formula_signal_score": 31,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "money"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 70,
+      "llm_reason": "文本详细讨论了开办狗美容业务的成本和注意事项，与产品相关，但作者是在提供建议而非表达自身需求或寻找方案。"
+    },
+    {
+      "type": "post",
+      "product": "dog grooming business",
+      "text": "Advice for breaking into the dog grooming industry? (no experience)",
+      "url": "https://www.reddit.com/r/grooming/comments/1t54mth/advice_for_breaking_into_the_dog_grooming/",
+      "formula_signal_score": 70,
+      "formula_signal_level": "strong",
+      "formula_signal_tags": [
+        "solution_request",
+        "optimization",
+        "advice_request"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 45,
+      "llm_reason": "文本讨论进入宠物美容行业的建议，与狗美容业务相关，但作者主要寻求职业指导，未表现出购买产品或服务的需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "dog grooming business",
+      "text": "I’m getting my start in corporate grooming. Paid training, a set of tools for free, and you quickly build experience. I’",
+      "url": "https://www.reddit.com/r/grooming/comments/1t54mth/advice_for_breaking_into_the_dog_grooming/",
+      "formula_signal_score": 6,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 30,
+      "llm_reason": "内容关于进入狗美容行业的建议，与产品相关，但作者在分享经验而非表达需求或购买意愿。"
+    },
+    {
+      "type": "comment",
+      "product": "dog grooming business",
+      "text": "Wow, that’s so great, I love that for you! I’ve been looking for bather positions at PetSmart because I heard there’s fa",
+      "url": "https://www.reddit.com/r/grooming/comments/1t54mth/advice_for_breaking_into_the_dog_grooming/",
+      "formula_signal_score": 58,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "solution_request",
+        "advice_request"
+      ],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 40,
+      "llm_reason": "内容涉及狗美容行业，但作者在寻求职业入门建议，而非购买或使用狗美容服务/产品，需求信号弱。"
+    },
+    {
+      "type": "comment",
+      "product": "dog grooming business",
+      "text": "I definitely would, it can’t hurt to ask! I know at my store when we are short bathers people from the hotel or sales fl",
+      "url": "https://www.reddit.com/r/grooming/comments/1t54mth/advice_for_breaking_into_the_dog_grooming/",
+      "formula_signal_score": 4,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 20,
+      "llm_reason": "讨论入行经验和求职过程，非寻找美容服务或表达购买意愿。"
+    },
+    {
+      "type": "post",
+      "product": "dog grooming business",
+      "text": "Recently started a pet grooming business (looking for advice)",
+      "url": "https://www.reddit.com/r/grooming/comments/1r137ql/recently_started_a_pet_grooming_business_looking/",
+      "formula_signal_score": 55,
+      "formula_signal_level": "strong",
+      "formula_signal_tags": [
+        "solution_request",
+        "advice_request"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 85,
+      "llm_reason": "作者是宠物美容店店主，抱怨漏接电话、电话预约耗时且在线表单使用少，正在寻找预约管理方案，属于明确需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "dog grooming business",
+      "text": "What was your grooming experience prior to opening up your own grooming facility ? The answer to that would dictate my a",
+      "url": "https://www.reddit.com/r/grooming/comments/1r137ql/recently_started_a_pet_grooming_business_looking/",
+      "formula_signal_score": 21,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "advice_request"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 55,
+      "llm_reason": "帖子主题直接关于宠物美容创业，但内容仅为咨询经验，未表达对具体产品或服务的购买或替换需求。"
+    },
+    {
+      "type": "comment",
+      "product": "dog grooming business",
+      "text": "Very this.",
+      "url": "https://www.reddit.com/r/grooming/comments/1r137ql/recently_started_a_pet_grooming_business_looking/",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 75,
+      "llm_reason": "帖子明确提到刚开展宠物美容业务并寻求建议，表明正在寻找方案或帮助，属于需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "dog grooming business",
+      "text": "appreciate the response - I worked at a shop for about a year before going out on my own. Learned a ton but managing the",
+      "url": "https://www.reddit.com/r/grooming/comments/1r137ql/recently_started_a_pet_grooming_business_looking/",
+      "formula_signal_score": 3,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 75,
+      "llm_reason": "文本明确提及经营宠物美容业务的痛点，特别是无法接听电话的问题，隐含对管理工具或业务解决方案的需求。"
+    },
+    {
+      "type": "post",
+      "product": "dog grooming business",
+      "text": "Started my own at home grooming business! Here's a few of my grooms!",
+      "url": "https://www.reddit.com/r/doggrooming/comments/1rsml37/started_my_own_at_home_grooming_business_heres_a/",
+      "formula_signal_score": 25,
+      "formula_signal_level": "medium",
+      "formula_signal_tags": [
+        "alternatives"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 40,
+      "llm_reason": "文本与宠物美容行业相关，但作者只是在分享自己创业经历，并非寻找方案或表达对现有工具的购买需求。"
+    },
+    {
+      "type": "comment",
+      "product": "dog grooming business",
+      "text": "I really love seeing people opening up a small space. In this economy, it’s just nice to know you guys are doing okay ou",
+      "url": "https://www.reddit.com/r/doggrooming/comments/1rsml37/started_my_own_at_home_grooming_business_heres_a/",
+      "formula_signal_score": 1,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 20,
+      "llm_reason": "内容与宠物美容行业相关，但评论仅为祝贺和支持，未表达寻找方案、抱怨或购买意愿。"
+    },
+    {
+      "type": "comment",
+      "product": "dog grooming business",
+      "text": "I love this for you!! Congrats and make sure to continue to grow and improve (not that these are bad they are lovely) an",
+      "url": "https://www.reddit.com/r/doggrooming/comments/1rsml37/started_my_own_at_home_grooming_business_heres_a/",
+      "formula_signal_score": 27,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "optimization"
+      ],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 25,
+      "llm_reason": "内容与宠物美容业务相关，但仅为展示作品和接受鼓励，无寻找方案或抱怨工具等需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "dog grooming business",
+      "text": "How does your business look if you don't mind me asking? Do you have a website? Separate phone number? Is your home zone",
+      "url": "https://www.reddit.com/r/doggrooming/comments/1rsml37/started_my_own_at_home_grooming_business_heres_a/",
+      "formula_signal_score": 21,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "advice_request"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 75,
+      "llm_reason": "评论询问业务经营细节，表现出对开展宠物美容业务的兴趣和潜在需求。"
+    },
+    {
+      "type": "post",
+      "product": "meal prep app",
+      "text": "Any good apps for meal prepping?",
+      "url": "https://www.reddit.com/r/mealprep/comments/1vl4410/any_good_apps_for_meal_prepping/",
+      "formula_signal_score": 30,
+      "formula_signal_level": "medium",
+      "formula_signal_tags": [
+        "pain_point"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 90,
+      "llm_reason": "用户明确寻找meal prep app，抱怨现有工具并考虑自建，属于强需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "meal prep app",
+      "text": "I bet it works for someone who don’t mind eating the same stuff and has a lot of time. That’s not me.",
+      "url": "https://www.reddit.com/r/mealprep/comments/1vl4410/any_good_apps_for_meal_prepping/",
+      "formula_signal_score": 1,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 85,
+      "llm_reason": "帖子直接询问备餐应用推荐，评论则抱怨现有方案不适合自己（重复饮食、耗时），明确表达寻找更合适替代品的需求。"
+    },
+    {
+      "type": "comment",
+      "product": "meal prep app",
+      "text": "Excel. Pen and paper. Notes apps.",
+      "url": "https://www.reddit.com/r/mealprep/comments/1vl4410/any_good_apps_for_meal_prepping/",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 90,
+      "llm_reason": "帖子明确询问备餐应用，直接表达寻找工具的需求，评论虽提供替代方案但不影响整体需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "meal prep app",
+      "text": "[removed]",
+      "url": "https://www.reddit.com/r/mealprep/comments/1vl4410/any_good_apps_for_meal_prepping/",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 90,
+      "llm_reason": "用户明确询问好的meal prep app，正在寻找解决方案，属于直接需求信号。"
+    },
+    {
+      "type": "post",
+      "product": "meal prep app",
+      "text": "Free Android meal prep/shopping app looking for testers",
+      "url": "https://www.reddit.com/r/mealprep/comments/1vfwxvj/free_android_meal_prepshopping_app_looking_for/",
+      "formula_signal_score": 40,
+      "formula_signal_level": "strong",
+      "formula_signal_tags": [
+        "solution_request"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 20,
+      "llm_reason": "文本是开发者招募测试人员，与产品相关但非用户需求信号"
+    },
+    {
+      "type": "post",
+      "product": "meal prep app",
+      "text": "Is there a fully manual meal prep app?",
+      "url": "https://www.reddit.com/r/mealprep/comments/1veaf8r/is_there_a_fully_manual_meal_prep_app/",
+      "formula_signal_score": 55,
+      "formula_signal_level": "strong",
+      "formula_signal_tags": [
+        "solution_request",
+        "advice_request"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 90,
+      "llm_reason": "用户明确在寻找极简手动膳食准备应用，抱怨现有应用强制输入身体参数和推荐计划，表达了对简单宏量计算与菜谱保存功能的强烈需求，是典型的需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "meal prep app",
+      "text": "Hey my apps free version offers all that and more . If you’re interested in giving it a shot , MealPlanIQ. Available on ",
+      "url": "https://www.reddit.com/r/mealprep/comments/1veaf8r/is_there_a_fully_manual_meal_prep_app/",
+      "formula_signal_score": 27,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "money"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 85,
+      "llm_reason": "作者在寻找完全手动的meal prep app，明确表达了需求，评论虽为推广但主贴是需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "meal prep app",
+      "text": "[removed]",
+      "url": "https://www.reddit.com/r/mealprep/comments/1veaf8r/is_there_a_fully_manual_meal_prep_app/",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 90,
+      "llm_reason": "用户明确询问是否存在完全手动的备餐应用，正在寻找具体方案，需求信号强烈。"
+    },
+    {
+      "type": "comment",
+      "product": "meal prep app",
+      "text": "Try my [IngrediPal](https://ingredipal.com/), you can import your own recipes create meal plan. Unlike most recipe app o",
+      "url": "https://www.reddit.com/r/mealprep/comments/1veaf8r/is_there_a_fully_manual_meal_prep_app/",
+      "formula_signal_score": 28,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "money"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 90,
+      "llm_reason": "帖子明确寻找可完全手动操作的meal prep应用，评论推荐了一款符合需求的产品并提及付费层级，显示出明确的需求信号。"
+    },
+    {
+      "type": "post",
+      "product": "meal prep app",
+      "text": "Meal Prep Site",
+      "url": "https://www.reddit.com/r/mealprep/comments/1uza7lh/meal_prep_site/",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 30,
+      "llm_reason": "帖子直接涉及meal prep app，但作者是开发者而非用户，在分享自创产品并征集反馈，没有表达寻找方案、抱怨现有工具或购买意愿。"
+    },
+    {
+      "type": "comment",
+      "product": "meal prep app",
+      "text": "You can't just say it's not promotion when it is.",
+      "url": "https://www.reddit.com/r/mealprep/comments/1uza7lh/meal_prep_site/",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": false,
+      "llm_relevant": false,
+      "llm_is_signal": false,
+      "llm_score": 5,
+      "llm_reason": "评论未提及餐备应用或相关需求，仅争论推广性质，无需求信号。"
+    },
+    {
+      "type": "post",
+      "product": "crm for solo consultants",
+      "text": "Solo-founder's CRM",
+      "url": "https://www.reddit.com/r/consulting/comments/1sfzi6p/solofounders_crm/",
+      "formula_signal_score": 40,
+      "formula_signal_level": "strong",
+      "formula_signal_tags": [
+        "solution_request"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 90,
+      "llm_reason": "内容完全围绕独立顾问的CRM选型，作者描述当前工具组合并询问长期方案，明确表达对现有流程的疑虑和寻找更优解的需求。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "text": "What’s your volume at top of funnel? I’ve probably got ~100 relationships i keep in touch with. Excel sheet, sort last c",
+      "url": "https://www.reddit.com/r/consulting/comments/1sfzi6p/solofounders_crm/",
+      "formula_signal_score": 2,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 40,
+      "llm_reason": "讨论的是单人创始人的CRM管理，与产品相关；但作者表示Excel方案‘工作正常’，仅轻描淡写地说‘可能可以用更好的工具’，没有抱怨、寻找替代或购买意愿，需求信号较弱。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "text": "AI slop",
+      "url": "https://www.reddit.com/r/consulting/comments/1sfzi6p/solofounders_crm/",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 40,
+      "llm_reason": "标题提及CRM，但内容模糊，评论'AI slop'可能指内容低质，未表达明确需求或抱怨现有工具。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "text": "Thanks.",
+      "url": "https://www.reddit.com/r/consulting/comments/1sfzi6p/solofounders_crm/",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 40,
+      "llm_reason": "帖子标题直接提到个人创始人的CRM，与产品相关；但评论仅为感谢，未表达需求或购买意愿。"
+    },
+    {
+      "type": "post",
+      "product": "crm for solo consultants",
+      "text": "Best CRM for Solopreneurs: Affordable CRM Software for Single Entrepreneurs",
+      "url": "https://www.reddit.com/r/CRMSoftware/comments/1vftouz/best_crm_for_solopreneurs_affordable_crm_software/",
+      "formula_signal_score": 75,
+      "formula_signal_level": "strong",
+      "formula_signal_tags": [
+        "solution_request",
+        "money",
+        "optimization"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 95,
+      "llm_reason": "文本明确寻找适合单人顾问/个体创业者的CRM，强调无需团队协作，注重自动化与客户关系管理，与产品高度相关且表达出明确需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "text": "I use folk arguably u can also use Google Sheets and if it’s mostly emails even Google tasks can be turned into a pipeli",
+      "url": "https://www.reddit.com/r/CRMSoftware/comments/1vftouz/best_crm_for_solopreneurs_affordable_crm_software/",
+      "formula_signal_score": 1,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 85,
+      "llm_reason": "帖子明确询问面向个体创业者的最佳CRM，与产品高度相关，且用户正在寻找方案，需求信号明显。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "text": "100%. I even used Google voice for a bit so I didn’t send people to my cell.",
+      "url": "https://www.reddit.com/r/CRMSoftware/comments/1vftouz/best_crm_for_solopreneurs_affordable_crm_software/",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 50,
+      "llm_reason": "帖子主题直接匹配单人顾问CRM，但评论仅提及使用Google Voice，未表达对CRM的需求或抱怨，无明确购买信号。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "text": "Lol same",
+      "url": "https://www.reddit.com/r/CRMSoftware/comments/1vftouz/best_crm_for_solopreneurs_affordable_crm_software/",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 70,
+      "llm_reason": "帖子标题直接询问适合单人创业者的CRM，评论表示同样需求，属于寻找方案的信号。"
+    },
+    {
+      "type": "post",
+      "product": "crm for solo consultants",
+      "text": "For solo founders: do you actually use your CRM or is it mostly a ghost town? Be honest.",
+      "url": "https://www.reddit.com/r/plgbuilders/comments/1t57rfx/for_solo_founders_do_you_actually_use_your_crm_or/",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 85,
+      "llm_reason": "文本讨论独立创始人使用CRM的痛点，明确抱怨现有CRM为团队设计、不适合单人，并寻求解决方案，与产品高度相关且需求信号强烈。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "text": "The weekend setup that felt productive is such a recognizable trap you've essentially built a system for a version of yo",
+      "url": "https://www.reddit.com/r/plgbuilders/comments/1t57rfx/for_solo_founders_do_you_actually_use_your_crm_or/",
+      "formula_signal_score": 60,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "alternatives",
+        "optimization"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 85,
+      "llm_reason": "评论直接针对独立顾问使用CRM的痛点，承认现有CRM成为‘纪念碑’，实际依赖Slack和邮件，并询问轻量级方案是否可包裹现有工作流，明确表达了对现有工具的失望和替代需求。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "text": "A monument to good intentions is painfully accurate. You build it for a future version of yourself that never actually s",
+      "url": "https://www.reddit.com/r/plgbuilders/comments/1t57rfx/for_solo_founders_do_you_actually_use_your_crm_or/",
+      "formula_signal_score": 28,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "optimization"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 75,
+      "llm_reason": "评论者明确抱怨现有CRM未被真正使用，认为需要一种能融入实际工作流的工具，符合为独立顾问设计CRM产品的需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "text": "Every CRM became a ghost town until it was tied directly to onboarding and lifecycle triggers, because manually updating",
+      "url": "https://www.reddit.com/r/plgbuilders/comments/1t57rfx/for_solo_founders_do_you_actually_use_your_crm_or/",
+      "formula_signal_score": 27,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "optimization"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 85,
+      "llm_reason": "帖子直接讨论solo founders使用CRM的痛点，评论抱怨手动更新阶段繁琐，并希望CRM能自动从用户行为更新，这明确指向对更智能CRM的需求，属于需求信号。"
+    },
+    {
+      "type": "post",
+      "product": "crm for solo consultants",
+      "text": "How are you all keeping track of clients? (Solo Consultants)",
+      "url": "https://www.reddit.com/r/consulting/comments/1tx3606/how_are_you_all_keeping_track_of_clients_solo/",
+      "formula_signal_score": 15,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [
+        "advice_request"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 90,
+      "llm_reason": "作者是个人咨询顾问，正在寻找管理客户和销售管道的方法，并考虑是否采用CRM替代电子表格，属于明确的需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "text": "For a solo consultant? Just organize your spreadsheet",
+      "url": "https://www.reddit.com/r/consulting/comments/1tx3606/how_are_you_all_keeping_track_of_clients_solo/",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 85,
+      "llm_reason": "帖子直接询问独立顾问如何跟踪客户，属于CRM场景，表达寻找方案的需求；评论虽建议电子表格，但整体需求信号明确。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "text": "Spreadsheets, the real ERP.",
+      "url": "https://www.reddit.com/r/consulting/comments/1tx3606/how_are_you_all_keeping_track_of_clients_solo/",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 70,
+      "llm_reason": "帖子直接询问独立顾问如何管理客户，符合CRM场景；虽未明确抱怨，但提问表达了对现有方法的探索和潜在需求，评论提到用电子表格，暗示可能寻求更优工具。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "text": "I am running a 150M+ budget / project using excel and power query and Microsoft forms lmao You use the tools your client",
+      "url": "https://www.reddit.com/r/consulting/comments/1tx3606/how_are_you_all_keeping_track_of_clients_solo/",
+      "formula_signal_score": 26,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "money"
+      ],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 75,
+      "llm_reason": "帖子明确询问独立顾问如何跟踪客户，与CRM产品直接相关；作者在寻找方案，评论提到使用Excel等替代工具，隐含对现有工具的妥协，存在潜在需求信号。"
+    },
+    {
+      "type": "post",
+      "product": "invoicing tool for freelancers",
+      "text": "built a simple invoicing tool for freelancers who hate complicated software",
+      "url": "https://www.reddit.com/r/freelance/comments/1vc8m02/built_a_simple_invoicing_tool_for_freelancers_who/",
+      "formula_signal_score": 30,
+      "formula_signal_level": "medium",
+      "formula_signal_tags": [
+        "pain_point"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 65,
+      "llm_reason": "文本直接提及为自由职业者构建简单发票工具，与产品高度相关；但作者是开发者而非用户，未表达寻找或购买需求，故非需求信号。"
+    },
+    {
+      "type": "post",
+      "product": "bookkeeping software",
+      "text": "I built a lightweight Mac app to answer the cost questions I couldn’t answer with spreadsheets",
+      "url": "https://www.reddit.com/r/SaaS/comments/1vix664/i_built_a_lightweight_mac_app_to_answer_the_cost/",
+      "formula_signal_score": 60,
+      "formula_signal_level": "strong",
+      "formula_signal_tags": [
+        "alternatives",
+        "money",
+        "advice_request"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 65,
+      "llm_reason": "文本与记账软件相关，但作者是展示自研工具，并非正在寻找方案或抱怨现有工具，需求信号弱。"
+    },
+    {
+      "type": "comment",
+      "product": "bookkeeping software",
+      "text": "[removed]",
+      "url": "https://www.reddit.com/r/SaaS/comments/1vix664/i_built_a_lightweight_mac_app_to_answer_the_cost/",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 72,
+      "llm_reason": "文本提及构建记账类Mac应用，解决电子表格无法回答成本问题，与记账软件相关，且表达了对现有工具的抱怨（电子表格不足），属于需求信号。"
+    },
+    {
+      "type": "post",
+      "product": "bookkeeping software",
+      "text": "Bought a boring bookkeeping practice 18 months ago. The upsell that worked wasn't software, it was s",
+      "url": "https://www.reddit.com/r/SaaS/comments/1vc0vip/bought_a_boring_bookkeeping_practice_18_months/",
+      "formula_signal_score": 25,
+      "formula_signal_level": "medium",
+      "formula_signal_tags": [
+        "alternatives"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": false,
+      "llm_is_signal": false,
+      "llm_score": 10,
+      "llm_reason": "主题涉及记账实践，但明确强调有效的做法不是软件，而是发送摘要，与记账软件无直接关联，且未表达对软件的需求或不满。"
+    },
+    {
+      "type": "post",
+      "product": "bookkeeping software",
+      "text": "how much invoice data are you entering manually?",
+      "url": "https://www.reddit.com/r/SaaS/comments/1vb154w/how_much_invoice_data_are_you_entering_manually/",
+      "formula_signal_score": 35,
+      "formula_signal_level": "medium",
+      "formula_signal_tags": [
+        "money",
+        "optimization"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": false,
+      "llm_is_signal": false,
+      "llm_score": 0,
+      "llm_reason": ""
+    },
+    {
+      "type": "comment",
+      "product": "bookkeeping software",
+      "text": "Low-Effort/AI content is auto-removed.\n\n*I am a bot, and this action was performed automatically. Please [contact the mo",
+      "url": "https://www.reddit.com/r/SaaS/comments/1vb154w/how_much_invoice_data_are_you_entering_manually/",
+      "formula_signal_score": 2,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 40,
+      "llm_reason": "帖子询问手动录入发票数据的量，与记账软件相关，但只是提问，未直接表达寻找方案或抱怨，需求信号弱。"
+    },
+    {
+      "type": "comment",
+      "product": "bookkeeping software",
+      "text": "[removed]",
+      "url": "https://www.reddit.com/r/SaaS/comments/1vb154w/how_much_invoice_data_are_you_entering_manually/",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 80,
+      "llm_reason": "帖子询问手动输入发票数据量，直接关联记账软件场景，暗示手动输入痛点，可能寻求自动化或软件解决方案。"
+    },
+    {
+      "type": "post",
+      "product": "yoga studio scheduling",
+      "text": "Advice, please, for my new studio",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1tvyx5i/advice_please_for_my_new_studio/",
+      "formula_signal_score": 15,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [
+        "advice_request"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 60,
+      "llm_reason": "文本涉及新瑜伽工作室的排课经验咨询，与瑜伽工作室排课相关，但未直接表达寻找排课工具或抱怨现有方案，需求信号不明显。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "text": "Right off the bat, I think that this is really going to come down to what your city/town is like. When I lived in a real",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1tvyx5i/advice_please_for_my_new_studio/",
+      "formula_signal_score": 8,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": true,
+      "llm_relevant": false,
+      "llm_is_signal": false,
+      "llm_score": 5,
+      "llm_reason": "文本讨论的是瑜伽工作室的课程时间段出勤经验，未提及任何排课软件或工具，也没有表现出寻找或替换方案的需求。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "text": "As someone who takes and loves the 9:30 class it’s probably because it’s an awkward schedule. It’s too late for the 9-5 ",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1tvyx5i/advice_please_for_my_new_studio/",
+      "formula_signal_score": 40,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "pain_point"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 40,
+      "llm_reason": "评论涉及瑜伽课程时间安排，与产品相关，但仅表达个人对9:30课程时段的看法，未抱怨现有工具或寻求解决方案，无明确需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "text": "For our studio, 8:45 and 9:30 are also the perfect time slots for parents who have just dropped kids off at school. That",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1tvyx5i/advice_please_for_my_new_studio/",
+      "formula_signal_score": 1,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 30,
+      "llm_reason": "文本讨论瑜伽馆的课程时间安排，与排课主题相关，但仅描述现象，未提出找方案、抱怨或购买意愿。"
+    },
+    {
+      "type": "post",
+      "product": "yoga studio scheduling",
+      "text": "Studio owners: how do you keep classes full?",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1u5y4m2/studio_owners_how_do_you_keep_classes_full/",
+      "formula_signal_score": 75,
+      "formula_signal_level": "strong",
+      "formula_signal_tags": [
+        "solution_request",
+        "money",
+        "advice_request"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 50,
+      "llm_reason": "讨论课程满员策略，与瑜伽馆排课相关，但未提及工具或购买意愿，需求信号弱。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "text": "it can be any of the above. yoga studios follow the 80/20 rule. 80% of business is from regulars. 20% is from transients",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1u5y4m2/studio_owners_how_do_you_keep_classes_full/",
+      "formula_signal_score": 7,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": true,
+      "llm_relevant": false,
+      "llm_is_signal": false,
+      "llm_score": 5,
+      "llm_reason": "评论讨论瑜伽工作室经营策略（常客比例、定价和教师薪酬），完全没有提及排课软件或相关工具的使用、痛点或需求。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "text": "Interesting. Do you own a studio?",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1u5y4m2/studio_owners_how_do_you_keep_classes_full/",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 40,
+      "llm_reason": "帖子标题涉及瑜伽工作室如何保持课程满员，与排课相关；但评论仅为询问对方是否拥有工作室，未表达任何需求或抱怨。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "text": "Why are they getting downvoted for asking a simple question?",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1u5y4m2/studio_owners_how_do_you_keep_classes_full/",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": false,
+      "llm_relevant": false,
+      "llm_is_signal": false,
+      "llm_score": 10,
+      "llm_reason": "文本主要讨论如何保持课程满员，未涉及排课功能或工具需求，评论也与产品无关。"
+    },
+    {
+      "type": "post",
+      "product": "yoga studio scheduling",
+      "text": "Yoga Studio opening in slow months any tips?",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1uelm83/yoga_studio_opening_in_slow_months_any_tips/",
+      "formula_signal_score": 55,
+      "formula_signal_level": "strong",
+      "formula_signal_tags": [
+        "solution_request",
+        "advice_request"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 65,
+      "llm_reason": "文本来自瑜伽馆主，明确询问工作坊的时间安排和课程设计，与瑜伽馆排课相关；虽未直接抱怨现有工具，但正为排课规划寻求建议，存在潜在的工具需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "text": "I don't want to be that person, but isn't this market research that should have been completed before opening your doors",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1uelm83/yoga_studio_opening_in_slow_months_any_tips/",
+      "formula_signal_score": 1,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "formula_relevant": false,
+      "llm_relevant": false,
+      "llm_is_signal": false,
+      "llm_score": 10,
+      "llm_reason": "帖子讨论瑜伽工作室淡季开业策略，评论批评市场调研不足，均未涉及排课软件或相关需求。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "text": "Respectfully disagree. As a business owner I know things are always evolving and it’s so important to ask these question",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1uelm83/yoga_studio_opening_in_slow_months_any_tips/",
+      "formula_signal_score": 32,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "alternatives"
+      ],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 30,
+      "llm_reason": "文本涉及瑜伽工作室开业讨论，但未提及排课或调度需求，不构成需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "text": "As am I. What to offer and when are some of the most basic things to consider for a yoga studio. What to teach should al",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1uelm83/yoga_studio_opening_in_slow_months_any_tips/",
+      "formula_signal_score": 45,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "solution_request"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": false,
+      "llm_is_signal": false,
+      "llm_score": 10,
+      "llm_reason": "讨论瑜伽工作室的课程内容与时机，而非排课软件或排课需求。"
+    },
+    {
+      "type": "post",
+      "product": "yoga studio scheduling",
+      "text": "Studio owners - how do you deal with half empty classes?",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1r0x23g/studio_owners_how_do_you_deal_with_half_empty/",
+      "formula_signal_score": 100,
+      "formula_signal_level": "strong",
+      "formula_signal_tags": [
+        "solution_request",
+        "alternatives",
+        "money",
+        "advice_request"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": false,
+      "llm_is_signal": false,
+      "llm_score": 10,
+      "llm_reason": "帖子聚焦健身房课程定价与满员率策略，未提及排课软件或相关需求，与产品无关。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "text": "The model for my boutique studio is membership. Our fixed costs are paid by memberships so it doesn’t matter if 6am clas",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1r0x23g/studio_owners_how_do_you_deal_with_half_empty/",
+      "formula_signal_score": 28,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "money"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 55,
+      "llm_reason": "讨论瑜伽工作室课程利用率问题，涉及排课相关场景，但主要聚焦会员制和动态定价，非直接排课需求；作者为经验分享，未表达寻找方案或购买意愿。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "text": "I appreciate your insight! Helps a lot! Could you let me know why people hate dynamic pricing? I would think if a studio",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1r0x23g/studio_owners_how_do_you_deal_with_half_empty/",
+      "formula_signal_score": 27,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "money"
+      ],
+      "formula_relevant": true,
+      "llm_relevant": false,
+      "llm_is_signal": false,
+      "llm_score": 20,
+      "llm_reason": "内容主要讨论动态定价和会员转化，与瑜伽排课功能直接关联弱，未表达对排课工具的需求。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "text": "People hate dynamic pricing because 1) they want price to be predictable and 2) if they pay a certain price and then the",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1r0x23g/studio_owners_how_do_you_deal_with_half_empty/",
+      "formula_signal_score": 27,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "money"
+      ],
+      "formula_relevant": false,
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 50,
+      "llm_reason": "讨论瑜伽课程上座率与动态定价，与排课间接相关，但无购买或寻找方案的需求信号"
+    }
+  ]
+}

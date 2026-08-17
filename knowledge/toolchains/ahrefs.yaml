@@ -1,0 +1,9 @@
+# source: auto-extracted from knowledge/cases/
+tool: ahrefs
+derived_from_cases: 4
+derived_from:
+  - gummysearch: "$1,000 MRR | ? | build: 2 weeks for initial scripts, then productized over time"
+  - ahrefs: "$3,000,000 MRR | ? | build: 2 weeks for first version"
+  - tiinyhost: "$2,000 MRR | AWS | build: 1 month part-time"
+  - blogging_for_devs: "$1,300 MRR | ? | build: ?"
+

@@ -1,0 +1,7 @@
+# source: auto-extracted from knowledge/cases/
+tool: not_built_with_modern_ai_tools
+derived_from_cases: 2
+derived_from:
+  - visme: "$1,500,000 MRR | ? | build: Launched beta in mid-2013, built over several months from scratch"
+  - interact: "$250,000 MRR | ? | build: 10 years (bootstrapped, first 6 years barely scraping by)"
+

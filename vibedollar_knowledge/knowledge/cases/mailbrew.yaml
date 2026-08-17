@@ -1,0 +1,44 @@
+id: mailbrew
+name: Mailbrew
+status: active
+tagline: A distraction-free platform for writing, scheduling, and analyzing Twitter
+  threads.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Francesco Di Lorenzo and Fabrizio Rinaldi
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Next.js
+  - Django
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 12000
+  timeline: 3-4 weeks for MVP
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Side project that outgrew the main product (Mailbrew); launched free
+    to drive word-of-mouth; strong founder-market fit as Twitter users.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/mailbrew
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: content

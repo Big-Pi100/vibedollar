@@ -1,0 +1,43 @@
+{
+  "slug": "zero",
+  "title": "Jacob做出Zero：月入$1.0M的独立开发案例",
+  "description": "「Zero」月入$1.0M，怎么做到的？ Longevity Science is a company focused on extending the life 核心洞察：Non-technical validation → AI disruption of resume",
+  "keywords": "Zero,ai_tool,独立开发者,月入$1.0M",
+  "date": "2026-08-16",
+  "tags_html": "<span>ai_tool</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Zero：$1.0M，从0到1怎么做到的？</h2><p>这是Zero的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$1.0M</strong>，所有数字来自创始人公开访谈。</p><p>Zero Longevity Science is a company focused on extending the lifespan and health span of the human race.</p><h2>二、创始人是谁</h2><p>创始人<strong>Jacob Jaquet</strong>。</p><p>Jacob Jaquet did not start Zero as a piece of software. His first version of the AI-powered resume builder was a Word document, designed purely to test whether job seekers actually wanted resumes that could survive applicant tracking systems. With that lightweight prototype, he validated the need before writing any real code, a non-technical approach that let him learn quickly without a large upfront investment.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：AI、Unspecified AI tools。</p><p>Encouraged by the response, Jacob gradually evolved the Word document into a full SaaS product, relying on AI tools and a vibecoding workflow to move fast without a traditional engineering background. The product targeted the resume writing market, which he believed was ripe for disruption by artificial intelligence. By letting AI handle formatting and ATS compatibility, Zero offered a straightforward answer to a problem that had long forced candidates to manually adjust their resumes for each job application.</p><h2>四、收入、定价与增长</h2><p>时间线：Unknown (MVP was a Word document, then evolved into SaaS)。</p><p>The bet paid off. Zero reached $1,000,000 in monthly recurring revenue, demonstrating that a founder with validated demand and AI tooling could compete in the resume writing market. The scale of that milestone underscored how much room remained for AI-native products in a category that had traditionally relied on manual formatting, and it confirmed that the simple validation experiment had uncovered a genuinely large opportunity.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Non-technical validation → AI disruption of resume writing market; used a simple MVP to test need.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Non-technical validation → AI disruption of resume writing market; used a simple MVP to test need.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Jacob做出Zero：月入$1.0M的独立开发案例",
+    "description": "「Zero」月入$1.0M，怎么做到的？ Longevity Science is a company focused on extending the life 核心洞察：Non-technical validation → AI disruption of resume",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Jacob做出Zero：月入$1.0M的独立开发案例",
+        "item": "https://vibedollar.net/cases/zero/"
+      }
+    ]
+  }
+}

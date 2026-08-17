@@ -1,0 +1,7 @@
+# source: auto-extracted from knowledge/cases/
+tool: sketch
+derived_from_cases: 2
+derived_from:
+  - design_pickle: "$2,500,000 MRR | ? | build: Pivoted from freelance in 2015; initial version launched within weeks of deciding productized model"
+  - frontend_mentor: "$30,000 MRR | ? | build: 210 days"
+

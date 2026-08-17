@@ -1,0 +1,43 @@
+{
+  "slug": "blackthorn_io",
+  "title": "Chris做出Blackthorn io：月入$1.4M的独立开发案例",
+  "description": "「Blackthorn io」月入$1.4M，怎么做到的？ Event management software integrated with Salesforce.",
+  "keywords": "Blackthorn io,saas,独立开发者,月入$1.4M",
+  "date": "2026-08-16",
+  "tags_html": "<span>saas</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Blackthorn io：$1.4M，从0到1怎么做到的？</h2><p>这是Blackthorn io的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$1.4M</strong>，所有数字来自创始人公开访谈。</p><p>Event management software integrated with Salesforce.</p><h2>二、创始人是谁</h2><p>创始人<strong>Chris Federspiel</strong>。</p><p>Chris Federspiel built Blackthorn.io to bring event management and payments software directly into Salesforce. Rather than asking teams to leave their core CRM to handle registrations, ticketing, or payment capture, the product was designed from the start as a Salesforce-native experience. Everything a user needed appeared inside a familiar interface, which reduced training time and made adoption straightforward for organizations already committed to the Salesforce platform.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。</p><p>Being embedded in a widely adopted platform became the company's main growth advantage. Blackthorn.io did not have to sell a novel category; it promised to fit within a system many organizations already trusted, which made evaluations faster and reduced the risk that prospects felt when testing new software. That positioning also let the company ride the Salesforce ecosystem's existing momentum instead of building awareness from zero. Over time, these dynamics carried the business to roughly $1.4 million in monthly recurring revenue.</p><h2>四、收入、定价与增长</h2><p>Blackthorn.io's revenue model combined recurring subscriptions, add-ons, and upsells, a structure built for long-term expansion. Event management and payment processing are ongoing needs, so customers naturally stayed engaged month after month, and every additional module gave them another reason to remain. The pricing design rewarded incremental adoption: as organizations turned on more features, their subscription value increased as well. That packaging discipline helped transform a well-integrated product into dependable, repeatable revenue rather than one-off deals.</p><p>该案例的公开财务数据有限，以下拆解以方法论为主。</p><h2>五、核心方法论</h2><p>公开方法论信息有限，请以原文访谈为准。</p><h2>六、我们能学到什么</h2><p>该案例公开细节有限，建议直接阅读原文访谈获取完整方法。</p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Chris做出Blackthorn io：月入$1.4M的独立开发案例",
+    "description": "「Blackthorn io」月入$1.4M，怎么做到的？ Event management software integrated with Salesforce.",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Chris做出Blackthorn io：月入$1.4M的独立开发案例",
+        "item": "https://vibedollar.net/cases/blackthorn_io/"
+      }
+    ]
+  }
+}

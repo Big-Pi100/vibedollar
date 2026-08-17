@@ -1,0 +1,69 @@
+id: global_data_consortium
+name: Global Data Consortium
+status: active
+tagline: AI writing assistant that generates content at scale
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Unknown (likely Rutvik)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 1700000
+  timeline: Unknown
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: ''
+  core_insight: Capitalizing on the content creation boom with an affordable AI tool
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/global-data-consortium
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-13T15:46:00Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:46:00Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:46:00Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:46:00Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:46:00Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:46:00Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:46:00Z'
+category: ai_tool

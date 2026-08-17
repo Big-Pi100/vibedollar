@@ -1,0 +1,43 @@
+{
+  "slug": "valkre_solutions",
+  "title": "Harshvardhan用3周做出Valkre Solutions，月入$335K",
+  "description": "「Valkre Solutions」月入$335K，怎么做到的？ GRC platform to track, manage, and report governance, risk,  核心洞察：Productize an internal tool that solved a real, co",
+  "keywords": "Valkre Solutions,utility,独立开发者,月入$335K",
+  "date": "2026-08-16",
+  "tags_html": "<span>utility</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Valkre Solutions：$335K，从0到1怎么做到的？</h2><p>这是Valkre Solutions的故事——Harshvardhan，3周从零做出这款产品，如今<strong>月入$335K</strong>。</p><p>GRC platform to track, manage, and report governance, risk, and compliance workflows.</p><h2>二、创始人是谁</h2><p>创始人<strong>Harshvardhan Kariwala</strong>。</p><p>Valkre Solutions began as an internal fix. Founder Harshvardhan Kariwala built the tool after an outsourced compliance firm missed a required filing and the resulting fines exposed how fragile the process was. With no central source of truth and no clear owner for each task, teams struggled to know who did what and when. In roughly two to three weeks, he turned that idea into an MVP—a simplified GRC platform to track, manage, report, and assign accountability across governance, risk, and compliance workflows.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。</p><p>The company found its first customer almost by accident. A landing page for the product was published publicly without a deliberate go-to-market plan, and the City of Boston discovered it and signed on as the initial paying customer. That inbound demand validated the product far earlier than a formal launch would have, and it also shaped how Valkre positioned itself: instead of chasing a broad compliance market, the product stayed focused on the simple what, who, and when behind each obligation.</p><h2>四、收入、定价与增长</h2><p>时间线：2-3 weeks for MVP。</p><p>From that accidental start, Valkre Solutions scaled into a meaningful recurring-revenue business. Monthly recurring revenue reached $335,000, built on a product that had essentially productized an internal solution. The founder benefited from a lean go-to-market motion because early demand arrived before sales teams, outbound campaigns, or enterprise marketing existed. The recurring revenue also confirmed that a compliance-oriented tool, when it solves a specific costly failure, can support a strong standalone business.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Productize an internal tool that solved a real, costly compliance failure; validate through inbound demand before building a company around it.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Productize an internal tool that solved a real, costly compliance failure; validate through inbound demand before building a company around it.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Harshvardhan用3周做出Valkre Solutions，月入$335K",
+    "description": "「Valkre Solutions」月入$335K，怎么做到的？ GRC platform to track, manage, and report governance, risk,  核心洞察：Productize an internal tool that solved a real, co",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Harshvardhan用3周做出Valkre Solutions，月入$335K",
+        "item": "https://vibedollar.net/cases/valkre_solutions/"
+      }
+    ]
+  }
+}

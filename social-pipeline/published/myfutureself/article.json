@@ -1,0 +1,43 @@
+{
+  "slug": "myfutureself",
+  "title": "MyFutureSelf：月入$12K，从0到1怎么做的？",
+  "description": "「MyFutureSelf」月入$12K，怎么做到的？ AI驱动的移动App，帮助用户通过AI未来自我教练成为想成为的人。非技术背景创始人用Claude和Cursor开发iOS 核心洞察：非技术背景联合创始人用Claude+Cursor开发iOS App，0编程经验起步。通过个人身份认同",
+  "keywords": "MyFutureSelf,,独立开发者,月入$12K",
+  "date": "2026-08-16",
+  "tags_html": "<span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、MyFutureSelf：$12K，从0到1怎么做到的？</h2><p>这是MyFutureSelf的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$12K</strong>，所有数字来自创始人公开访谈。</p><p>AI驱动的移动App，帮助用户通过AI未来自我教练成为想成为的人。非技术背景创始人用Claude和Cursor开发iOS应用，通过个人创业故事在社交媒体获得初始用户。</p><h2>二、创始人是谁</h2><p>关于创始人的公开信息有限，以下以产品与数据为主。</p><h2>三、产品是怎么做出来的</h2><p>模式：health_wellness。团队规模：2 人。工具链：Claude、Cursor。技术栈：Swift/SwiftUI。变现方式：subscription。</p><h2>四、收入、定价与增长</h2><p>时间线：Launched with early crashes, iterated fast。</p><p>主要渠道：organic_social_media、influencer_partnerships、paid_ads；冷启动：创始人分享个人创业故事→Instagram/TikTok/Reddit有机增长→网红合作→付费广告放大；增长循环：个人痛点故事→有机内容爆发→网红合作放大→付费再营销。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>非技术背景联合创始人用Claude+Cursor开发iOS App，0编程经验起步。通过个人身份认同(identity vs discipline)的痛点切入，社交媒体分享真实故事获客。</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：非技术背景联合创始人用Claude+Cursor开发iOS App，0编程经验起步。通过个人身份认同(identity vs discipline)的痛点切入，社交媒体分享真实故事获客。</strong></p><p><strong>第二课：先选一个渠道打透</strong>——organic_social_media 是他们最有效的获客方式。</p><p><strong>第三课：找到增长循环</strong>——个人痛点故事→有机内容爆发→网红合作放大→付费再营销</p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "MyFutureSelf：月入$12K，从0到1怎么做的？",
+    "description": "「MyFutureSelf」月入$12K，怎么做到的？ AI驱动的移动App，帮助用户通过AI未来自我教练成为想成为的人。非技术背景创始人用Claude和Cursor开发iOS 核心洞察：非技术背景联合创始人用Claude+Cursor开发iOS App，0编程经验起步。通过个人身份认同",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "MyFutureSelf：月入$12K，从0到1怎么做的？",
+        "item": "https://vibedollar.net/cases/myfutureself/"
+      }
+    ]
+  }
+}

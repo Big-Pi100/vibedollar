@@ -1,0 +1,43 @@
+{
+  "slug": "overcast",
+  "title": "Christian做出Overcast：月入$14K的独立开发案例",
+  "description": "「Overcast」月入$14K，怎么做到的？ A digital version of the classic Mexican Train dominoes game 核心洞察：Solo founder built a niche mobile game using cross",
+  "keywords": "Overcast,mobile_app,独立开发者,月入$14K",
+  "date": "2026-08-16",
+  "tags_html": "<span>mobile_app</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Overcast：$14K，从0到1怎么做到的？</h2><p>这是Overcast的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$14K</strong>，所有数字来自创始人公开访谈。</p><p>A digital version of the classic Mexican Train dominoes game for mobile and web.</p><h2>二、创始人是谁</h2><p>创始人<strong>Christian Tuskes</strong>。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：Android Studio、PhaserJS、WebStorm、Google Docs、Tower。</p><h2>四、收入、定价与增长</h2><p>时间线：Not specified in snippet。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Solo founder built a niche mobile game using cross-platform frameworks, achieved profitability with low startup costs ($500) by focusing on a popular casual game format and monetizing through ads/in-app purchases.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Solo founder built a niche mobile game using cross-platform frameworks, achieved profitability with low startup costs ($500) by focusing on a popular casual game format and monetizing through ads/in-app purchases.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Christian做出Overcast：月入$14K的独立开发案例",
+    "description": "「Overcast」月入$14K，怎么做到的？ A digital version of the classic Mexican Train dominoes game 核心洞察：Solo founder built a niche mobile game using cross",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Christian做出Overcast：月入$14K的独立开发案例",
+        "item": "https://vibedollar.net/cases/overcast/"
+      }
+    ]
+  }
+}

@@ -1,0 +1,71 @@
+id: kommodo
+name: Kommodo
+status: active
+tagline: Screen-recording app that became popular with teachers during Covid
+description: Kommodo is an all-in-one platform that allows teams to record their screens,
+  automatically generate step-by-step guides and SOPs, capture...
+url: ''
+platform: ''
+founder:
+  name: Harry Brodsky, Khanan Grauer
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: 'the browser like a drunk intern, and how to fix it ## Search code,
+    repositories, users, issues, pull reque'
+business:
+  revenue_mrr: 42000
+  timeline: not specified
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - facebook
+  - twitter
+  - organic
+  - Product Hunt
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Niche use case (teachers) during remote learning boom drove organic
+    adoption
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/kommodo
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: education
+enrichment:
+  last_run_at: '2026-08-16T02:52:15Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-16T02:52:15Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:52:15Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:52:15Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:52:15Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:52:15Z'

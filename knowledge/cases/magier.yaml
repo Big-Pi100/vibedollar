@@ -1,0 +1,80 @@
+id: magier
+name: Magier
+status: active
+tagline: productized design and Webflow subscription serv
+description: Magier is a productized design and Webflow subscription service that
+  delivers on-demand creative work and site builds for B2B startups an...
+url: ''
+platform: ''
+founder:
+  name: Maximilian Fleitmann
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - n/a
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 150000
+  timeline: Not disclosed
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Startups need consistent branding across website and marketing but can't justify
+    a full-time designer or agency retainer
+  - Agency pricing is unpredictable and slow for ongoing design requests
+  product_insight: Productized design as a predictable monthly subscription instead
+    of per-project billing; founder built in public through Wizard Ventures and used
+    first 10 customers to validate demand.
+  core_insight: Founder started coding/designing at 12, built a browser game with
+    10K players, then used personal brand and Indie Hackers/Starter Story exposure
+    to scale to $150K MRR.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/magier
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T02:41:49Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-13T02:41:49Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:41:49Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:41:49Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:41:49Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:41:49Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:41:49Z'
+category: dev_tool

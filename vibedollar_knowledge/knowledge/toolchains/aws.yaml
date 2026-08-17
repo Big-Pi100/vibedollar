@@ -1,0 +1,24 @@
+# source: auto-extracted from knowledge/cases/
+tool: aws
+derived_from_cases: 19
+derived_from:
+  - transistor: "$30,000 MRR | on maintaining a balanced work life while supporting indie creators and startups | build: 8 months"
+  - teamgantt: "$85,000 MRR | reveals a pragmatic approach: jQuery and Tailwind CSS for speed, Bootstrap for components, and a PWA for mobile access | build: Not specified (likely <2 years to reach 80k+ users)"
+  - ewebinar: "$50,000 MRR | eWebinar uses 8 technology products and services including HubSpot Analytics, imgix, Unpkg, and more | build: ?"
+  - rosie: "$85,000 MRR | of Rosie - Indie Hacker Stacks | build: ~1 month from idea to first inventory"
+  - centigon_solutions: "$90,000 MRR | for 2026 ## Developers Digest 64400 subscribers 126 likes ### Description 5487 views Posted: 23 Nov 2025 Check out Clerk here: https://go | build: Built over 7 years (since 2017)"
+  - shopkeeper: "$100,000 MRR | Fastify (planned) | build: Not specified (launched 2018)"
+  - promoted: "$85,000 MRR | - 04:44 Start building with AI - 05:40 How to find a great app idea - 06:51 Identifying viral ideas - 08:09 Find ideas on social media - 09:11 Review existing apps - 09:59 Growth and Marketing - 12:06 | build: Started in 2018, iterated over months"
+  - cloudforecast: "$42,000 MRR | Stack | CloudForecast Technology Profile | build: Not specified in the snippet; likely months to years."
+  - rails_autoscale: "$25,000 MRR | and tools that Rails Autoscale uses | build: Not specified (tool developed over time, agency started in 2022)"
+  - rork: "$85,000 MRR | | | --- | --- | | Server Framework | Hono | | API Layer | tRPC | ### When to Use A backend is recommended for: - Social applications with user-to-user interactions - Multiplayer or real-time collabora | build: Unknown"
+  - cardstock: "$75,000 MRR | and costs - 06:28 Idea and validation - 07:59 Finding $1M app ideas - 09:20 Marketing apps in 2026 - 10:11 App demo - 11:01 Final advice - 12:08 Pat and Gus reflections Stack Everyone wants to find th | build: N/A"
+  - pganalyze: "$85,000 MRR | Stack | pganalyze Technology Profile | build: Not specified (existing tool repurposed)"
+  - building_a_second_brain_forte_labs: "$125,000 MRR | ? | build: 26 months (8 months closed alpha + 18 months public beta)"
+  - ticket_tailor: "$475,000 MRR | AWS infrastructure, with Stripe, PayPal, Zapier, Cloudflare, GitHub, Typeform, Hotjar, Google Workspace, Slack, Ahrefs and more. | build: Unknown – started around 2011 while at university, iterative growth over 10+ years"
+  - metabase: "$1,100,000 MRR | ? | build: 2 days"
+  - flodesk: "$2,500,000 MRR | ? | build: 288 days (~9.5 months)"
+  - symmetry: "$135,000 MRR | ? | build: 26 months (8-month closed alpha + 18-month public beta, 300+ iterations)"
+  - ahrefs: "$3,000,000 MRR | ? | build: 2 weeks for first version"
+  - bbcs: "$850,000 MRR | ? | build: 26 months (8-month closed alpha + 18-month public beta)"
+

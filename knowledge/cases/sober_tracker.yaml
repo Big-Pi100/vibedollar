@@ -1,0 +1,77 @@
+id: sober_tracker
+name: Sober Tracker
+status: active
+tagline: Privacy-first sobriety tracking app that helps users quit drinking by counting
+  dry days and tracking progress.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Ivan Terekhin
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - RevenueCat
+  - Netlify
+  - Flutter
+  - Posthog
+  - Cursor
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 1000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: ''
+  core_insight: ''
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/sober-tracker
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-10T02:17:56Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:17:56Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:17:56Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:17:56Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:17:56Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:17:56Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:17:56Z'
+category: utility

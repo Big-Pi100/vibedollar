@@ -1,0 +1,43 @@
+{
+  "slug": "elasticio",
+  "title": "Elastic.io：月入$165K，从0到1怎么做的？",
+  "description": "「Elastic.io」月入$165K，怎么做到的？ Lead management software for salespeople 核心洞察：French SaaS with over 11,000 salespeople users wor",
+  "keywords": "Elastic.io,saas,独立开发者,月入$165K",
+  "date": "2026-08-16",
+  "tags_html": "<span>saas</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Elastic.io：$165K，从0到1怎么做到的？</h2><p>这是Elastic.io的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$165K</strong>，所有数字来自创始人公开访谈。</p><p>Lead management software for salespeople</p><h2>二、创始人是谁</h2><p>The founder watched sales teams wrestle with traditional CRM tools during his time at Yoolink and was struck by how much overhead those systems added. He began outlining a leaner answer that handled only lead management, unwilling to repeat the same complexity in his own product. That concept eventually became Elastic.io, a tool built specifically for salespeople who needed a practical way to run their pipeline without operating an entire enterprise system.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。</p><p>Elastic.io entered a competitive CRM market, but it deliberately chose a narrow positioning. Instead of trying to become another all-in-one suite, it committed to lead management and let that focus define every decision. The software treated lead management as its core event, keeping the daily workflow quick and direct. That clarity produced steady adoption across sales teams, and the French SaaS gradually built a global audience of more than 11,000 salespeople who relied on it in their day-to-day work.</p><h2>四、收入、定价与增长</h2><p>Revenue followed the same disciplined path. The company reported $165,000 in monthly recurring revenue and climbed toward $2.4 million in annual recurring revenue. A large share of that income came from subscription fees paid by sales organizations in different countries, which made the model predictable and simple to compound. Rather than adding unrelated features to chase bigger deals, Elastic.io stayed with the lead management workflow that originally gave it traction. That consistency allowed the business to grow revenue without constantly changing its core offering.</p><p>该案例的公开财务数据有限，以下拆解以方法论为主。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>French SaaS with over 11,000 salespeople users worldwide, built to $2.4M ARR ($200K MRR)</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：French SaaS with over 11,000 salespeople users worldwide, built to $2.4M ARR ($200K MRR)</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Elastic.io：月入$165K，从0到1怎么做的？",
+    "description": "「Elastic.io」月入$165K，怎么做到的？ Lead management software for salespeople 核心洞察：French SaaS with over 11,000 salespeople users wor",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Elastic.io：月入$165K，从0到1怎么做的？",
+        "item": "https://vibedollar.net/cases/elasticio/"
+      }
+    ]
+  }
+}

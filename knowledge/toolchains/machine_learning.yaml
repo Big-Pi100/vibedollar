@@ -1,0 +1,7 @@
+# source: auto-extracted from knowledge/cases/
+tool: machine_learning
+derived_from_cases: 2
+derived_from:
+  - evergreen_support: "$23,000 MRR | make it a risky entry | build: 180 days (initial version), 2 years to full platform"
+  - fraction: "$850,000 MRR | Tech stack | build: ~180 days initial; iterated over ~2 years"
+

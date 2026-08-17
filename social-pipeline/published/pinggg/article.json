@@ -1,0 +1,43 @@
+{
+  "slug": "pinggg",
+  "title": "AJ做出ping.gg：月入$250K的独立开发案例",
+  "description": "「ping.gg」月入$250K，怎么做到的？ One-page website builder focused on simplicity and speed 核心洞察：Specialized in a very narrow use case (single-page",
+  "keywords": "ping.gg,dev_tool,独立开发者,月入$250K",
+  "date": "2026-08-16",
+  "tags_html": "<span>dev_tool</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、ping.gg：$250K，从0到1怎么做到的？</h2><p>这是ping.gg的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$250K</strong>，所有数字来自创始人公开访谈。</p><p>One-page website builder focused on simplicity and speed</p><h2>二、创始人是谁</h2><p>创始人<strong>AJ (last name not provided)</strong>。</p><p>AJ started ping.gg after noticing how many website tools overwhelm users with dozens of settings and templates. He wanted a builder that could publish a clean single-page site quickly, without forcing people to learn complex dashboards. Using Vanilla JavaScript and jQuery on the front end with Node.js and MongoDB or PostgreSQL on the back end, he put together an initial version in a matter of months and kept the feature set deliberately small.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：Vanilla JavaScript、jQuery、Node.js、MongoDB/PostgreSQL。</p><p>Because the product was so focused, it spread mostly through word of mouth. People who tried it told their friends how fast and simple it was, and that natural recommendation loop became the main engine for growth. AJ did not rely on a big marketing budget; instead, the clean interface and narrow use case made the product easy to understand and easy to share among developers and small business owners.</p><h2>四、收入、定价与增长</h2><p>时间线：Not specified, but likely months。</p><p>The approach paid off financially, with ping.gg eventually reaching $250K in monthly recurring revenue. That number was especially notable because the product was built by a solo founder with a minimal toolchain and no large team behind it. The revenue came from customers who valued speed and simplicity enough to keep paying, proving that a small, focused product can still generate serious recurring income.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Specialized in a very narrow use case (single-page sites) with a clean, minimal interface; word-of-mouth growth from simplicity</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Specialized in a very narrow use case (single-page sites) with a clean, minimal interface; word-of-mouth growth from simplicity</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "AJ做出ping.gg：月入$250K的独立开发案例",
+    "description": "「ping.gg」月入$250K，怎么做到的？ One-page website builder focused on simplicity and speed 核心洞察：Specialized in a very narrow use case (single-page",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "AJ做出ping.gg：月入$250K的独立开发案例",
+        "item": "https://vibedollar.net/cases/pinggg/"
+      }
+    ]
+  }
+}

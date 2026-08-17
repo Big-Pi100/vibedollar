@@ -1,0 +1,114 @@
+id: pigment
+name: Pigment
+status: active
+tagline: AI-powered business planning and performance management platform that centralizes
+  and models financial, workforce, and o
+description: Pigment is an AI-powered business planning and performance management
+  platform that centralizes and models financial, workforce, and oper...
+url: ''
+platform: ''
+founder:
+  name: Eléonore Crespo
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 100000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: Validated demand by selling a $9.69 Word-doc resume template before
+    building the SaaS; kept control of cap table and avoided excessive dilution.
+  core_insight: Launched low-tech MVP to prove need, then translated it into a SaaS
+    product; positioned as AI-powered and disruptive to slow incumbent resume builders.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/pigment-670649
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T16:20:20Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:20:20Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:20:20Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:20:20Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:20:20Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:20:20Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:20:20Z'
+story:
+  paragraphs:
+  - 'Eléonore Crespo started Pigment after noticing how slow and clunky the resume-building
+    market felt. Rather than investing months in a polished platform, she launched
+    a deliberately low-tech MVP: a Word-document resume template priced at $9.69.
+    The logic was straightforward—if job seekers would pay for a template, they would
+    likely embrace an automated tool. The template sold well enough to prove real
+    demand and gave her the confidence to build software on top of the validated concept.'
+  - With that evidence, Crespo built Pigment as an AI-powered, free ATS resume builder.
+    She positioned it as a disruptive alternative to legacy resume tools, which felt
+    outdated to modern applicants. The software used AI to generate cleaner, recruiter-friendly
+    resumes while keeping the core experience free. That clear positioning helped
+    a small team compete in a crowded category and turned what began as a simple template
+    experiment into a serious SaaS product.
+  - The early validation directly shaped the financial trajectory. Pigment reached
+    $100,000 in monthly revenue, a milestone made possible by first confirming willingness
+    to pay with the $9.69 template. Crespo also kept control of the cap table and
+    intentionally avoided excessive dilution as the business scaled. By staying lean
+    in the early stages, she preserved ownership while building a revenue-generating
+    product that did not depend on aggressive fundraising to survive.
+  - 'The broader lesson is that founders can prove a market before writing a line
+    of code. A manual, low-cost precursor can generate the same evidence as a finished
+    app, and that evidence should guide the roadmap. Once demand is proven, the move
+    into software becomes a focused execution step rather than a gamble. Pigment also
+    shows the power of positioning: framing an AI-powered, free resume builder as
+    a challenger to slow incumbents helped the product gain traction while keeping
+    equity in the founder''s hands.'
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '100000'
+  - '9'
+  - crespo
+  - pigment
+  - word
+  created_at: '2026-08-09T01:14:51Z'
+category: ai_tool

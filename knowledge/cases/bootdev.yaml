@@ -1,0 +1,136 @@
+id: bootdev
+name: Boot.dev
+status: active
+tagline: website where students learn backend developme
+description: Boot.dev is a website where students learn backend development in Python
+  and Go through an RPG-style coding game.
+url: ''
+platform: web
+founder:
+  name: Lane Wagner
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Go
+  - Vue.js
+  - Postgres
+  - Stripe
+  - SendGrid
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 900000
+  timeline: 2 months for first Go course; platform built from scratch
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Bootcamps produce entry-level devs with weak foundations in under 3 months
+  - Backend developers are underserved by bootcamps and e-learning platforms
+  - No marketing channels or existing social following at launch
+  - Confusing gem-purchase system added friction and hurt conversion
+  product_insight: RPG-style coding game where students write real code; content is
+    free but interactivity is paywalled; dropping gems for simple memberships increased
+    revenue 2-3x; doubled down exclusively on backend Python/Go instead of trying
+    to be broad
+  core_insight: Started with SEO blog content ranking for programming terms, then
+    expanded into YouTube, influencer collaborations, and word of mouth; uses 'purple
+    cow' differentiation in a crowded course market
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/boot-dev
+  format: batch_import
+  grounding: sr
+  page_fetched: false
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-09T01:34:53Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-09T01:34:53Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-09T01:34:53Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-09T01:34:53Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-09T01:34:53Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-09T01:34:53Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-09T01:34:53Z'
+story:
+  paragraphs:
+  - Lane Wagner built the educational platform Boot.dev from scratch, hand-coding
+    the entire site and releasing his first Go course just two months after starting
+    the project. He framed the experience as an RPG-style coding game where students
+    write real Python and Go code to progress, instead of watching passive lectures.
+    The business launched with no marketing channels and no existing social following,
+    and the initial startup costs were only around $500.
+  - Early traction came from SEO blog posts that ranked for programming terms, which
+    later expanded into YouTube, influencer collaborations, and word of mouth. After
+    Lane deliberately narrowed the product to backend development in Python and Go,
+    monthly revenue climbed from about $3,000 to $26,000 within a year. That turning
+    point convinced him that choosing a clear niche mattered more than trying to serve
+    every type of learner.
+  - Boot.dev kept its core content free while charging for the interactive parts,
+    so the game-like exercises became the main paid value. The original gem-purchase
+    system created friction in the checkout flow, and replacing it with straightforward
+    membership plans lifted revenue by 2-3x. In a later Starter Story update, the
+    platform reported $236K in monthly revenue, a team of 8, startup costs of $500,
+    and an 80% gross margin, showing how a lean, focused operation could scale efficiently.
+  - The broader lesson was to act like a 'purple cow' in a crowded course market instead
+    of trying to be broad. Boot.dev ignored frontend development and bootcamp-style
+    breadth, building a distinctive 12-month backend learning path for engineers who
+    were often underserved by traditional bootcamps. His starting point had been the
+    observation that many coding bootcamps sent out junior engineers with shaky fundamentals
+    after only a few months, so the curriculum was built to prioritize depth. The
+    stack—Go, Vue.js, Postgres, Stripe, and SendGrid—kept operations simple, and the
+    narrow focus let every part of the funnel, from SEO to the RPG mechanics, reinforce
+    the same promise.
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '12'
+  - '2'
+  - '236000'
+  - '26000'
+  - '3'
+  - '3000'
+  - '500'
+  - '8'
+  - '80'
+  - boot
+  - lane
+  - postgres
+  created_at: '2026-08-09T02:08:01Z'
+category: education

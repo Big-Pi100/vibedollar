@@ -1,0 +1,97 @@
+id: boltai
+name: BoltAI
+status: active
+tagline: native macOS AI client app that integrates AI di
+description: BoltAI is a native macOS AI client app that integrates AI directly into
+  users' workflows by allowing them to use AI commands within their...
+url: https://boltai.com
+platform: other
+founder:
+  name: Daniel Nguyen
+  age: 0
+  background: Daniel Nguyen is a self-taught entrepreneur from Ho Chi Minh City, Vietnam,
+    who dropped out of university and has a background in product engineering and
+    software consulting.
+  prev_experience: ''
+build:
+  tools:
+  - Swift
+  - SwiftUI
+  - AppKit
+  - SQLite
+  - Sparkle
+  team_size: 1
+  tech_stack: Swift + SwiftUI + AppKit + SQLite + Sparkle
+business:
+  revenue_mrr: 30000
+  timeline: Weekend prototype; launched May 2023; 100+ iterative updates since
+  paying_users: ~7000
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Constantly switching between ChatGPT's web interface and native Mac applications
+    like Xcode
+  - No seamless way to use AI inside existing Mac tools
+  product_insight: Native macOS integration instead of another web wrapper; building
+    in public with video demos on Twitter generated early access signups and feedback
+    from 100+ beta testers before launch.
+  core_insight: Solo founder validated the idea with a rough weekend prototype, shared
+    it on Twitter/Indie Hackers, iterated constantly based on user feedback, and grew
+    to 7,000+ customers.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/boltai
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-08T01:30:24Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-08T01:30:24Z'
+    url:
+      status: verified
+      sources:
+      - page
+      - search
+      - candidate
+      updated_at: '2026-08-08T01:30:24Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T01:30:24Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - page
+      - llm
+      updated_at: '2026-08-08T01:30:24Z'
+    build.tech_stack:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T01:30:24Z'
+    business.paying_users:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T01:30:24Z'
+      approximate: true
+      value: ~7,000
+category: mobile_app

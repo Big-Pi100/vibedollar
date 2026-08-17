@@ -1,0 +1,134 @@
+[
+  {
+    "run": 0,
+    "all_pass": true,
+    "results": {
+      "c1_need_is_why": {
+        "passed": true,
+        "msg": "OK — need='reliable external validation that a product idea solves a real, painful problem before committing months of effort.'"
+      },
+      "c2_title_pain": {
+        "passed": true,
+        "msg": "OK — title='I just launched my 5th product in 3 years. Nobody came. I think I'm cursed.'"
+      },
+      "c3_body_no_manual": {
+        "passed": true,
+        "msg": "OK — 正文前100字: 'I don't even know why I'm writing this. Maybe just to get it out of my head.  Three years ago I quit...'"
+      },
+      "c4_json_valid": {
+        "passed": true,
+        "msg": "OK — JSON 结构完整"
+      }
+    },
+    "post": {
+      "id": "synthetic/product-1785157538",
+      "title": "I just launched my 5th product in 3 years. Nobody came. I think I'm cursed.",
+      "body": "I don't even know why I'm writing this. Maybe just to get it out of my head.\n\nThree years ago I quit my job to build things that matter. I've shipped 5 products since then — a habit tracker for remote workers, a meal prep planner, a digital asset manager for freelancers, a local services marketplace, and now this one: a tool that helps indie creators batch social posts. Each one I poured 3-6 months into. Each one I was so sure about. And each one got maybe 20 signups, then flatlined.\n\nLast night I sat in my car in the driveway for 20 minutes before going inside. My girlfriend asked \"how is the launch going?\" and I said \"good\" with a smile. I don't know when I'll be able to tell her the truth. She's been supporting us on her salary for months.\n\nThe worst part isn't the failure. It's the certainty I had at the start every single time. I literally felt in my gut that people needed this. I talked to friends, they said \"sounds cool.\" I read articles about the problem. It made sense. And yet — nothing. It's like I'm walking into walls I can't see.\n\nI'm starting to think there's something wrong with my intuition. Maybe I'm just not cut out for this. But then I see other solo founders launching simple tools and getting traction. What do they know that I don't? How do they *know* it's going to work before they build it?\n\nI'm not looking for sympathy. I just feel like I'm building in a fog. If there was a way to test my ideas before I sink months into them, I'd give anything for it. But that doesn't exist, does it? You just have to guess and hope.",
+      "comments": [
+        {
+          "author": "u/TwoTimeLoser",
+          "text": "Holy shit, this is exactly me. My last one: an expense tracker for couples. Thought it was a goldmine. 12 signups, 3 active. I know the feeling of that dashboard showing single-digit users. It's soul-crushing."
+        },
+        {
+          "author": "u/SkepticalMike",
+          "text": "Maybe you're building products for problems that don't actually hurt enough. A habit tracker? Meal planning? Those are 'nice to have' not 'need to have'. Have you considered working on something people are literally screaming for?"
+        },
+        {
+          "author": "u/BeenThereDoneThat",
+          "text": "Took me 7 products over 4 years before something stuck. The difference wasn't luck. I started spending 80% of my time just watching how people actually behave instead of asking them what they want. You can't trust interviews. You have to see the unpaid bills and the frustration they don't admit to."
+        }
+      ],
+      "score": 0,
+      "_inferred_need": "Reliable external validation that a product idea solves a real, painful problem before committing months of effort.",
+      "_inferred_constraint": "Lacks a systematic, low-cost method to confirm genuine demand and avoid building solutions nobody will pay for, relying on flawed intuition and surface-level feedback."
+    }
+  },
+  {
+    "run": 1,
+    "all_pass": true,
+    "results": {
+      "c1_need_is_why": {
+        "passed": true,
+        "msg": "OK — need='to confidently build things people will actually pay for, ending the cycle of wasted effort and self-doubt.'"
+      },
+      "c2_title_pain": {
+        "passed": true,
+        "msg": "OK — title='It's 2am and I'm staring at another failed launch — why can't I figure out what people actually want?'"
+      },
+      "c3_body_no_manual": {
+        "passed": true,
+        "msg": "OK — 正文前100字: 'I just pushed my fourth side project live. Four months building a scheduling app for freelancers — t...'"
+      },
+      "c4_json_valid": {
+        "passed": true,
+        "msg": "OK — JSON 结构完整"
+      }
+    },
+    "post": {
+      "id": "synthetic/product-1785157557",
+      "title": "It's 2am and I'm staring at another failed launch — why can't I figure out what people actually want?",
+      "body": "I just pushed my fourth side project live. Four months building a scheduling app for freelancers — thought I'd cracked the code this time. Launched on Tuesday. It's Friday night and I have exactly 2 signups. One is my mom. I sit here with the analytics dashboard open, watching the real-time counter stay at zero, and I feel that familiar cold slide in my chest.\n\nMy partner asked me at dinner if maybe I should just stick to my day job. I didn't have an answer. The thing is, I'm not incompetent — I can code, I can design, I can market. But I keep betting on things that nobody wants. I've got a folder on my desktop called \"Graveyard\" with five dead projects. Each one felt brilliant at the time. Each one got crickets.\n\nWhat's killing me is the uncertainty. I don't know how to know. I read articles, talk to friends, look at trends — but it's all guesses. I'm building in the dark. I'd pay someone to just tell me: \"Hey, here's a real problem that real humans have, and here's the thing they'll actually use.\" But that's not a thing you can buy.\n\nI'm genuinely scared that the next project will be the same. That I'll pour another four months into something and end up right back here — 2am, dashboard, zero users. My confidence is shot. I don't even trust my own ideas anymore. But I don't know what else to do.",
+      "comments": [
+        {
+          "author": "u/MeTooBuilder",
+          "text": "This hit way too close to home. I've launched 3 things this year — a habit tracker, a meal planner, and a 'smart' to-do list. All zero traction. The worst part is I keep thinking 'this time will be different.' How do you even know if people want something before you build it?"
+        },
+        {
+          "author": "u/SkepticalSasha",
+          "text": "Honest question: did you talk to potential users before building? Like, actually talk? Not just read posts? Because that's the only way I've found that works. Building first is almost always a mistake."
+        },
+        {
+          "author": "u/BeenThereBroken",
+          "text": "I built an MVP for a financial tool that I thought was gold. Spent 3 months. Got 5 signups. One told me 'I wish this did the opposite thing.' That's when I realized I had zero clue about my audience. Now I'm trying a different approach — but I'm terrified of the same cycle."
+        }
+      ],
+      "score": 0,
+      "_inferred_need": "To confidently build things people will actually pay for, ending the cycle of wasted effort and self-doubt.",
+      "_inferred_constraint": "No reliable way to discover and validate real human needs before committing months of development time."
+    }
+  },
+  {
+    "run": 2,
+    "all_pass": true,
+    "results": {
+      "c1_need_is_why": {
+        "passed": true,
+        "msg": "OK — need='i need a reliable way to identify a commercially viable problem before i invest months building a solution.'"
+      },
+      "c2_title_pain": {
+        "passed": true,
+        "msg": "OK — title='Just launched my third failed side project in 18 months. I don't know how to stop building things nobody wants.'"
+      },
+      "c3_body_no_manual": {
+        "passed": true,
+        "msg": "OK — 正文前100字: 'I'm sitting here at 2am, staring at the analytics dashboard for my latest launch—a productivity tool...'"
+      },
+      "c4_json_valid": {
+        "passed": true,
+        "msg": "OK — JSON 结构完整"
+      }
+    },
+    "post": {
+      "id": "synthetic/product-1785157572",
+      "title": "Just launched my third failed side project in 18 months. I don't know how to stop building things nobody wants.",
+      "body": "I'm sitting here at 2am, staring at the analytics dashboard for my latest launch—a productivity tool for remote teams that I spent four months building. Three signups. Two are my friends. One is my mom.\n\nThis isn't the first time. I've got a graveyard of projects: a habit tracker, a minimalist journaling app, a freelance invoicing dashboard. Each time I convinced myself 'this time is different,' that I'd done enough validation. But 'enough validation' was reading a few Reddit threads, talking to two buddies at a coffee shop, and declaring it a green light.\n\nI can feel that hollow pit in my stomach again—the one that tells me I'm not cut out for this. My partner has stopped asking how the launch went. The silence at dinner is louder than any feedback. I'm burning through savings, and I still can't figure out what people actually need versus what I think is clever.\n\nEvery weekend I tell myself I'll do proper market research. But what does that even look like? Sending cold DMs to strangers? Running survey forms that get five responses? I'm drowning in noise and I need a signal—something that tells me, 'here is a real problem real people will pay to solve.' Right now I'm just guessing. And guessing is bankrupting me.",
+      "comments": [
+        {
+          "author": "u/AgreesWithYou",
+          "text": "This hits so close to home. I've built 5 products in 2 years and exactly zero have traction. The hardest part is not knowing whether my idea is bad or I'm just building wrong. It feels like everyone else has some secret sauce and I'm just throwing spaghetti at the wall."
+        },
+        {
+          "author": "u/SkepticalUser",
+          "text": "Genuine question: how much effort do you put into talking to potential customers BEFORE you write a single line of code? Most traction problems come from building a solution in search of a problem. Maybe the issue isn't validation methods but your willingness to kill ideas early."
+        },
+        {
+          "author": "u/BeenThereToo",
+          "text": "I feel you. I launched a SaaS for indie game devs, got 9 signups, zero active users after week one. I spent months reading forums and convincing myself the pain was real. But turns out 'annoying' and 'will pay for a fix' are completely different things. I still don't know how to tell them apart without spending months building."
+        }
+      ],
+      "score": 0,
+      "_inferred_need": "I need a reliable way to identify a commercially viable problem before I invest months building a solution.",
+      "_inferred_constraint": "I lack a systematic method to distinguish true market demand from imagined problems, and I have no way to rapidly test willingness to pay without premature commitment."
+    }
+  }
+]

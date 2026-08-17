@@ -1,0 +1,76 @@
+id: netcore_cloud
+name: Netcore Cloud
+status: active
+tagline: AI-powered customer engagement and marketing automation plat
+description: AI-powered customer engagement and marketing automation platform that
+  helps brands retain customers through personalized omnichannel interactions across
+  email, SMS, push, and more.
+url: ''
+platform: web
+founder:
+  name: Rajesh Jain
+  age: 0
+  background: Rajesh Jain is an internet pioneer from Mumbai, India; he created early
+    internet portal IndiaWorld and studied at IIT Bombay and Columbia University.
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: Cloud-based infrastructure with AI/ML-powered personalization, email/SMS
+    marketing automation, and omnichannel customer engagement capabilities.
+business:
+  revenue_mrr: 9200000
+  timeline: Several years; initial version around 2008 after market experiments.
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Transitioned from traditional enterprise software to modern SaaS platform,
+    expanding globally after initial India focus.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/netcore-cloud
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-08T03:13:46Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T03:13:46Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T03:13:46Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T03:13:46Z'
+    build.tech_stack:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T03:13:46Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:13:46Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:13:46Z'
+category: ai_tool

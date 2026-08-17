@@ -1,0 +1,58 @@
+id: supergrow
+name: Supergrow
+status: active
+tagline: 'SaaS tool that helps professionals grow their audience and personal brand
+  on LinkedIn using AI-powered content creation '
+description: Supergrow is a SaaS tool that helps professionals grow their audience
+  and personal brand on LinkedIn using AI-powered content creation an...
+url: ''
+platform: ''
+founder:
+  name: Deven Bhooshan
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 19000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Blank prompt boxes make writing LinkedIn posts feel like a performance; interview
+    mode makes people talk naturally
+  - Budget AI tools produce generic template output that doesn't sound like the user
+  - Professionals need to write consistently on LinkedIn but lack ideas, time, and
+    an authentic workflow
+  product_insight: 'Differentiates on voice, not output: Postcast interviews the user
+    (AI asks questions, user answers out loud) and Content DNA builds an evolving
+    profile of the user''s voice and stories, so drafts sound like the person. Priced
+    from $19/mo with subscription + lifetime deal monetization, and ships an MCP integration
+    that lets Claude/ChatGPT drive the LinkedIn workflow.'
+  core_insight: Bootstrapped growth through a massive LinkedIn SEO content engine
+    — the blog publishes hundreds of strategy/listicles (post ideas, statistics, tool
+    comparisons) that capture organic search traffic and funnel users into the product,
+    complemented by organic LinkedIn and customer feedback loops.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/supergrow-linkedin-personal-branding-tool
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+category: finance

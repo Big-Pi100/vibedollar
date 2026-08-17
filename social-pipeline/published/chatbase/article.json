@@ -1,0 +1,43 @@
+{
+  "slug": "chatbase",
+  "title": "开发者用60天做出Chatbase，月入$750K",
+  "description": "「Chatbase」月入$750K，怎么做到的？ lets developers create AI-powered chatbots for webs 核心洞察：First mover in the 'ChatGPT for your data' space d",
+  "keywords": "Chatbase,education,独立开发者,月入$750K",
+  "date": "2026-08-16",
+  "tags_html": "<span>education</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Chatbase：$750K，从0到1怎么做到的？</h2><p>这是Chatbase的故事——开发者，60天从零做出这款产品，如今<strong>月入$750K</strong>。</p><p>Chatbase lets developers create AI-powered chatbots for websites and apps to handle customer support, lead generation, and user engagement, trained on custom data with brand voice.</p><h2>二、创始人是谁</h2><p>创始人<strong>Yasser Elsaid</strong>。</p><p>背景：Yasser Elsaid, a software engineer, founded Chatbase at age 24. He previously built Rate My Course and interned at Meta, Tesla, and Blackberry.。</p><p>Yasser Elsaid was a 24-year-old software engineer and university student when he spotted an opportunity in the rush around OpenAI's API. He had built Rate My Course and interned at Meta, Tesla, and Blackberry, but indie AI builders inspired him more. He kept seeing people demo a 'ChatGPT for your data' concept, yet no one had packaged it into a product. Without validation, he decided that if he did not build it, someone else would. Over two months, he turned Chatbase into an MVP that started as 'ChatGPT for PDFs,' letting users upload documents and chat with them. The stack used React, Next.js, Supabase, Stripe, OpenAI's API, Langchain, and Pinecone.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：React、Next.js、Supabase、Stripe、OpenAI API、Langchain、Pinecone。技术栈：React, Next.js, Supabase, Stripe, OpenAI API, Langchain, Pinecone。</p><p>He released the tool on Product Hunt in late April 2023, when public excitement around ChatGPT was at its peak. His own audience was almost nonexistent: he had only 16 Twitter followers. A short 20-second video demo, built around the familiar streaming chat interface, created an instant 'aha' moment. Because the product looked and felt like ChatGPT, viewers understood it immediately, and that tweet went viral, producing the first paying customers. Chatbase then grew through Twitter demos, SEO and paid search, Product Hunt, subreddits, Indie Hackers, and AI directories. This mix, plus a product-led growth loop, took the company from zero to $1M in annual recurring revenue in just 117 days.</p><h2>四、收入、定价与增长</h2><p>时间线：60 days (2 months)。</p><p>Chatbase is a subscription service with four plans: a free tier, Hobby at $9 per month, Standard at $99 per month, and Unlimited at $399 per month. Yasser observed that most subscribers begin on the lowest plan to test the chatbot, while most revenue comes from the highest tier. The company is bootstrapped, profitable, and runs with a reported gross margin of 90%. Within twelve months it had reached roughly $3M in annual recurring revenue, and monthly recurring revenue later reached $750K, a sign of how quickly a well-timed AI tool can compound.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>First mover in the 'ChatGPT for your data' space during the OpenAI API hype; grew from $0 to $1M ARR in 117 days via Twitter, Product Hunt, SEO/PPC, and PLG.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：First mover in the 'ChatGPT for your data' space during the OpenAI API hype; grew from $0 to $1M ARR in 117 days via Twitter, Product Hunt, SEO/PPC, and PLG.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "开发者用60天做出Chatbase，月入$750K",
+    "description": "「Chatbase」月入$750K，怎么做到的？ lets developers create AI-powered chatbots for webs 核心洞察：First mover in the 'ChatGPT for your data' space d",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "开发者用60天做出Chatbase，月入$750K",
+        "item": "https://vibedollar.net/cases/chatbase/"
+      }
+    ]
+  }
+}

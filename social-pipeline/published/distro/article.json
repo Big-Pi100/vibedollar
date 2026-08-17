@@ -1,0 +1,43 @@
+{
+  "slug": "distro",
+  "title": "开发者用8个月做出Distro，月入$285K",
+  "description": "「Distro」月入$285K，怎么做到的？ marketplace for developers, evolving into an AI- 核心洞察：Capital efficiency through focused product and sal",
+  "keywords": "Distro,marketplace,独立开发者,月入$285K",
+  "date": "2026-08-16",
+  "tags_html": "<span>marketplace</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Distro：$285K，从0到1怎么做到的？</h2><p>这是Distro的故事——开发者，8个月从零做出这款产品，如今<strong>月入$285K</strong>。</p><p>Distro is a marketplace for developers, evolving into an AI-based hiring platform to help large companies find and screen candidates.</p><h2>二、创始人是谁</h2><p>创始人<strong>Chad Ingram</strong>。</p><p>背景：Chad Ingram previously started and scaled two businesses to acquisition, leading an ~80-person team with about a third in product/engineering before founding Distro.。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。技术栈：Tech stack。</p><h2>四、收入、定价与增长</h2><p>时间线：8 months to $2M ARR (simultaneous process prototyping and coding)。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Capital efficiency through focused product and sales, targeting $3.5M ARR by December 2022</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Capital efficiency through focused product and sales, targeting $3.5M ARR by December 2022</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "开发者用8个月做出Distro，月入$285K",
+    "description": "「Distro」月入$285K，怎么做到的？ marketplace for developers, evolving into an AI- 核心洞察：Capital efficiency through focused product and sal",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "开发者用8个月做出Distro，月入$285K",
+        "item": "https://vibedollar.net/cases/distro/"
+      }
+    ]
+  }
+}

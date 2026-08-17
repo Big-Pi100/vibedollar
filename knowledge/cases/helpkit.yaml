@@ -1,0 +1,43 @@
+id: helpkit
+name: Helpkit
+status: active
+tagline: Turns Notion pages into a professional knowledge base / help center
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Dominik Sobe
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Notion API
+  - Figma
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 5000
+  timeline: Several months (idea validation + building in public)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Building in public led to first customers; validated demand with mockups
+    and pre-orders before building.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/helpkit
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: dev_tool

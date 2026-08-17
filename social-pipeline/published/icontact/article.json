@@ -1,0 +1,43 @@
+{
+  "slug": "icontact",
+  "title": "Ryan用365天做出iContact，月入$3.1M",
+  "description": "「iContact」月入$3.1M，怎么做到的？ email marketing tool designed for small busin 核心洞察：Bootstrapped by giving away the product for free t",
+  "keywords": "iContact,utility,独立开发者,月入$3.1M",
+  "date": "2026-08-16",
+  "tags_html": "<span>utility</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、iContact：$3.1M，从0到1怎么做到的？</h2><p>这是iContact的故事——Ryan，365天从零做出这款产品，如今<strong>月入$3.1M</strong>。</p><p>iContact is an email marketing tool designed for small businesses.</p><h2>二、创始人是谁</h2><p>创始人<strong>Ryan Allis</strong>。</p><p>背景：Ryan Allis dropped out of college and co-founded iContact.。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。技术栈：Tech stack。</p><h2>四、收入、定价与增长</h2><p>时间线：365 days (1 year)。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Bootstrapped by giving away the product for free to early local customers, gaining usage data and word-of-mouth, then incrementally adding features based on feedback while keeping costs ultra-low.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Bootstrapped by giving away the product for free to early local customers, gaining usage data and word-of-mouth, then incrementally adding features based on feedback while keeping costs ultra-low.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Ryan用365天做出iContact，月入$3.1M",
+    "description": "「iContact」月入$3.1M，怎么做到的？ email marketing tool designed for small busin 核心洞察：Bootstrapped by giving away the product for free t",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Ryan用365天做出iContact，月入$3.1M",
+        "item": "https://vibedollar.net/cases/icontact/"
+      }
+    ]
+  }
+}

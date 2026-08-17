@@ -1,0 +1,71 @@
+id: typingmind
+name: TypingMind
+status: active
+tagline: NextJS+TailwindCSS+ExpressJS+NodeJS+ChatGPT API搭建的ChatGPT UI
+description: NextJS+TailwindCSS+ExpressJS+NodeJS+ChatGPT API搭建的ChatGPT UI改良版。用户自带API
+  Key，一次性付费$39，数据存本地浏览器。无需服务器，无需数据库，边际成本为零。
+url: ''
+platform: web
+founder:
+  name: Tony Dinh
+  age: 0
+  background: 越南独立开发者。之前做过Black Magic(Twitter分析工具，被API涨价逼到$128K卖掉)和Xnapper(截图工具，$150K卖掉)。已有产品意识和平台风险教训。
+  prev_experience: Black Magic (Twitter分析，$14K MRR后被API涨价逼到出售) → Xnapper (截图工具，$150K出售)
+build:
+  tools:
+  - NextJS
+  - TailwindCSS
+  - ExpressJS
+  - NodeJS
+  - ChatGPT API
+  team_size: 1
+  tech_stack: 静态网页（无后端无数据库），NextJS+TailwindCSS前端，ExpressJS+NodeJS+ChatGPT API
+  architecture: 静态网页，用户自带API Key，数据存在浏览器本地。无需服务器、无需数据库、零运维成本。
+business:
+  revenue_mrr: 45000
+  timeline: 3 days MVP, API发布5天后上线
+  pricing: 一次性付费$39（非订阅），后逐步涨至$39-$99
+  total_revenue: $500K（第一年）后到$1.6M/年
+  paying_users: 20641
+  app_store_rating: 0
+model:
+  type: utility
+  monetization: one-time purchase (non-subscription)
+acquisition:
+  primary:
+  - Twitter launch (API发布当天注册域名，5天后上线)
+  - Product Hunt (上线第5天发布，当天$10K)
+  - Twitter organic + word of mouth
+  cold_start: 3月1日OpenAI发布API → 3月1日注册域名 → 3月6日上线推文 → 当天$1K → 第3天$4K → Product Hunt后$22K
+    → 7天$22K
+  growth_loop: Twitter发功能更新 → 用户转发 → 自然增长 → 逐步提价
+methodology:
+  pain_points:
+  - 每天都要重新登录ChatGPT
+  - ChatGPT打字渲染太慢
+  - 不能搜索历史对话
+  - 不能管理/分类对话
+  product_insight: 不卖AI、卖界面。静态网页+用户自带API Key+一次性付费 = 服务器成本零、隐私风险零、订阅流失零。边际成本趋近于零。
+  core_insight: OpenAI API发布后5天上线，抢到市场空白期。用户为具体痛点头痛不已（每天登录、打字慢、没搜索），而非为功能清单付费。一次性付费$39免去订阅客服负担。后续171次更新靠Twitter用户反馈驱动。逐步提价（$9→$39→$99）验证需求弹性。
+  key_quote: When you are first to the niche, your first version (MVP) doesn't have
+    to be so amazing. People have an itch, and there is nothing on the market to fix
+    it.
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/typingmind-670044
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- chatgpt_ui
+- solo_founder
+- one_time_payment
+category: ai_tool
+enrichment:
+  last_run_at: '2026-08-16T02:39:49Z'
+  fields:
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:39:49Z'

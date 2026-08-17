@@ -1,0 +1,127 @@
+id: railsware
+name: Railsware
+status: active
+tagline: product studio that builds software products
+description: Railsware is a product studio that builds software products and provides
+  consultancy services.
+url: ''
+platform: other
+founder:
+  name: Yaroslav Lazor
+  age: 0
+  background: Yaroslav Lazor, founder and CEO, is a software engineer and product
+    manager from Ukraine with over 30 years of experience in technology.
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 1700000
+  timeline: Started 2007; Mailtrap emerged from iterative internal tooling experiments
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Accidentally sent 200K test emails to real customers because there was no safe
+    email testing tool
+  - Saw innovation and organizational gaps between Silicon Valley and local tech industry
+  product_insight: 'Dogfooded an internal ops disaster into a commercial product:
+    Mailtrap was born from the 200K email mistake, then spun out as a standalone tool.'
+  core_insight: 'Product studio model: consulting and product development share knowledge;
+    PR and networking built industry credibility.'
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/railsware
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-08T03:56:18Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-08T03:56:18Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T03:56:18Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - page
+      - llm
+      updated_at: '2026-08-08T03:56:18Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:56:18Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:56:18Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:56:18Z'
+story:
+  paragraphs:
+  - Railsware was founded in 2007 by Yaroslav Lazor, a Ukraine-born software engineer
+    and product manager who has spent more than three decades in technology. His vision
+    was to create a space where talented people could build exceptional software together.
+    He had long noticed a disconnect between the ambitious innovation happening in
+    Silicon Valley and the organizational maturity of the local tech industry. Rather
+    than bet on one narrow product, Lazor formed a product studio that could ship
+    developer tools and other scalable software while also offering consultancy services.
+  - The studio's best-known product, Mailtrap, began as an operational disaster. During
+    its own internal workflows, Railsware accidentally sent 200,000 test emails to
+    real customers because no safe email-testing tool was available. That costly mistake
+    led the team to build a solution for themselves first. They used it internally
+    for a while, and once it proved reliable, they spun it out as a standalone tool
+    for other developers. Mailtrap was not the result of a grand plan but of iterative
+    internal experiments responding to a real pain point.
+  - Railsware's business model relies on the product studio approach, where consulting
+    work and product development constantly reinforce each other. Insights from client
+    engagements feed into internal products, and lessons from building products improve
+    the consultancy services. Meanwhile, PR and networking gradually established the
+    studio's credibility in the industry. Over time, Railsware expanded into a portfolio
+    of scalable software products and services, reaching a reported monthly recurring
+    revenue of roughly $1.7 million.
+  - The key takeaway for founders is that the most irritating internal problem can
+    become the foundation of a strong commercial product. Lazor did not wait for a
+    perfect market signal; he fixed the pain his own team experienced, dogfooded the
+    fix, and then shared it with the market. The product studio structure also allowed
+    consulting learnings to feed product decisions, compounding the value of each
+    new insight. Building credibility through PR and networking, rather than relying
+    only on paid acquisition, became a lasting advantage.
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '1700000'
+  - '200000'
+  - '2007'
+  - lazor
+  - mailtrap
+  - railsware
+  - silicon
+  - ukraine
+  - valley
+  - yaroslav
+  created_at: '2026-08-09T02:01:45Z'
+category: utility

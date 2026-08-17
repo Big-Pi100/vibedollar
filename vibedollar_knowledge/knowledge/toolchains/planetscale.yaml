@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: planetscale
+derived_from_cases: 1
+derived_from:
+  - supademo: "$250,000 MRR | ? | build: Not disclosed; launched ~2.5 years ago, grew quickly from side project"
+

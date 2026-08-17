@@ -1,0 +1,8 @@
+# source: auto-extracted from knowledge/cases/
+tool: notion_api
+derived_from_cases: 3
+derived_from:
+  - helpkit: "$5,000 MRR | ? | build: Several months (idea validation + building in public)"
+  - maker_mind: "$1,000 MRR | ? | build: 4 days (MVP)"
+  - feather: "$1,000 MRR | ? | build: many months (rebuilt from failed previous project MDX.one)"
+

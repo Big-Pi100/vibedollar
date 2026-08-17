@@ -1,0 +1,93 @@
+classDiagram
+    class CreemCheckoutClient {
+        +str api_key
+        +dict product_variant_ids
+        +create_checkout(variant_id, api_key, plan, success_url, cancel_url, email) str
+        +get_subscription(sub_id) dict
+    }
+    class CreemSignatureVerifier {
+        +str webhook_secret
+        +verify(raw_body_bytes, signature_header) bool
+        -_hmac_hex(secret, raw_body) str
+    }
+    class WebhookService {
+        +handle_event(raw_body, headers) dict
+        -_dispatch(event_name, payload) dict
+        -_handle_checkout_completed(payload) dict
+        -_handle_subscription_active(payload) dict
+        -_handle_subscription_paid(payload) dict
+        -_handle_subscription_canceled(payload) dict
+        -_handle_subscription_scheduled_cancel(payload) dict
+        -_handle_subscription_past_due(payload) dict
+        -_handle_subscription_unpaid(payload) dict
+        -_handle_subscription_expired(payload) dict
+        -_handle_subscription_update(payload) dict
+        -_handle_subscription_trialing(payload) dict
+        -_handle_subscription_paused(payload) dict
+        -_handle_refund_created(payload) dict
+        -_handle_dispute_created(payload) dict
+        -_extract_metadata(payload) dict
+        -_extract_sub_id(payload) str
+        -_map_tier(plan) str
+        -_to_local_ts(iso_utc) str
+    }
+    class CheckoutService {
+        +create_checkout(plan, api_key, email) dict
+        -_validate(plan, api_key) dict
+    }
+    class InternalSetTierClient {
+        +str base_url
+        +str token
+        +set_tier(api_key, tier, provider_sub_id, provider) SetTierResult
+        -_normalize_base_url(base_url) str
+    }
+    class SubscriptionsStore {
+        +mark_status(provider_sub_id, status) int
+        +get_by_provider_sub_id(provider_sub_id) dict
+        -_connect() sqlite3.Connection
+    }
+    class EventsStore {
+        +is_duplicate(event_id) bool
+        +record(event_id, event_name, summary) bool
+    }
+    class CreemWebhookAPI {
+        +POST /creem/webhook
+        +GET /creem/checkout
+        +POST /creem/checkout
+        +GET /healthz
+    }
+    class TierCleanupJob {
+        +run() dict
+        -_find_expired_subs() list
+        -_downgrade_to_free(api_key) int
+    }
+    class InternalSetTierAPI {
+        +POST /internal/set_tier
+        -_check_token(header) bool
+        -_check_provider(provider) bool
+        -_update_tier(api_key, tier, provider) dict
+    }
+    class subscriptions {
+        +int id
+        +str api_key
+        +str tier
+        +str status
+        +str provider
+        +str provider_sub_id
+        +str current_period_start
+        +str current_period_end
+        +float plan_price_usd
+        +str created_at
+    }
+
+    CreemWebhookAPI --> CheckoutService : /creem/checkout
+    CreemWebhookAPI --> WebhookService : /creem/webhook
+    CheckoutService --> CreemCheckoutClient
+    WebhookService --> CreemSignatureVerifier
+    WebhookService --> EventsStore
+    WebhookService --> SubscriptionsStore : 状态事件（cancelled/past_due/unpaid/expired）
+    WebhookService --> InternalSetTierClient : 支付事件（checkout.completed/active/paid）
+    InternalSetTierClient --> InternalSetTierAPI : localhost:8771 HTTP
+    InternalSetTierAPI --> subscriptions : INSERT/UPDATE provider='creem'
+    SubscriptionsStore --> subscriptions : 状态更新（不动 api_keys.tier）
+    TierCleanupJob --> subscriptions : 扫描过期 → UPDATE api_keys.tier='free'

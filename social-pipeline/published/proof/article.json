@@ -1,0 +1,43 @@
+{
+  "slug": "proof",
+  "title": "Léo做出Proof：月入$250K的独立开发案例",
+  "description": "「Proof」月入$250K，怎么做到的？ Uptime monitoring and status pages tool for websites and API 核心洞察：Building in public over years, leveraged Product H",
+  "keywords": "Proof,content,独立开发者,月入$250K",
+  "date": "2026-08-16",
+  "tags_html": "<span>content</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Proof：$250K，从0到1怎么做到的？</h2><p>这是Proof的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$250K</strong>，所有数字来自创始人公开访谈。</p><p>Uptime monitoring and status pages tool for websites and APIs</p><h2>二、创始人是谁</h2><p>创始人<strong>Léo Baecker</strong>。</p><p>Léo Baecker launched Proof in 2017 as a solo project aimed at uptime monitoring and status pages for websites and APIs. He wanted a tool that felt cleaner and more approachable than existing options, particularly for independent developers who needed reliable monitoring without heavy pricing. Instead of rushing to scale, he treated the product as a long-term craft and continued refining it alone across roughly seven years, gradually matching the product to what his earliest users actually needed.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。</p><p>Growth came primarily from building in public. Over the years, Baecker shared progress openly and leaned on Product Hunt launches and the indie hacker community to generate organic attention. Those audiences provided not just traffic but actionable feedback, which helped him improve the freemium offering. The clean UX and status pages became the differentiators that converted curious visitors into recurring subscribers, as the product stayed visible in the communities where his target users already gathered.</p><h2>四、收入、定价与增长</h2><p>时间线：Solo project since 2017, grew over ~7 years。</p><p>Proof monetized through monthly subscriptions layered on top of a freemium model. This approach let users experience the monitoring and status page features before committing, while the paid tiers covered deeper reliability needs. The solo founder steadily iterated on the product and eventually reached $250,000 in monthly recurring revenue. The business remained a single-person operation even after nearly seven years of compounding improvements, showing that a focused product can generate substantial recurring revenue without a large team.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Building in public over years, leveraged Product Hunt and the indie hacker community for organic growth.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Building in public over years, leveraged Product Hunt and the indie hacker community for organic growth.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Léo做出Proof：月入$250K的独立开发案例",
+    "description": "「Proof」月入$250K，怎么做到的？ Uptime monitoring and status pages tool for websites and API 核心洞察：Building in public over years, leveraged Product H",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Léo做出Proof：月入$250K的独立开发案例",
+        "item": "https://vibedollar.net/cases/proof/"
+      }
+    ]
+  }
+}

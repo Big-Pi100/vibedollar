@@ -1,0 +1,13 @@
+{
+  "status": "ok",
+  "reason": "",
+  "fields": {
+    "updated": [],
+    "unresolvable": []
+  },
+  "story": {
+    "status": "ok",
+    "reason": "",
+    "attempts": 1
+  }
+}

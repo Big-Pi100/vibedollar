@@ -1,0 +1,50 @@
+id: creator_buddy
+name: Creator Buddy
+status: active
+tagline: AFL Fantasy podcast and data resources for deep fantasy football strategy.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Ryan (Heff) Gerlach
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Microphone
+  - Excel Power Query
+  - Audio editing software
+  team_size: 1
+  tech_stack: optimization for startupsContent creation and distributionFeature prioritization
+    and MVP developmentAPI integration and third-party servicesPricing strategy for
+    SaaS productsScaling from beta to produ
+business:
+  revenue_mrr: 25000
+  timeline: Ongoing; initial podcast setup immediate, resource development took a
+    few months
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - Twitter
+  - organic
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Leveraged deep niche knowledge and professional audio skills to become
+    the go-to resource for AFL fantasy enthusiasts, monetizing through memberships
+    and data products.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/creator-buddy
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: content

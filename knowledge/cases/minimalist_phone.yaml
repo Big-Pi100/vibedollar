@@ -1,0 +1,42 @@
+id: minimalist_phone
+name: minimalist phone
+status: active
+tagline: An app that helps reduce screen time by making your phone intentionally minimalist
+  and less engaging
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Martin Morávek
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Unknown
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 20000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: ''
+  key_quote: ''
+sources:
+- type: web
+  platform: WebSearch
+  url: ''
+  format: search
+tags:
+- vibecoding
+- pending
+category: mobile_app

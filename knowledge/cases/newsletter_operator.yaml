@@ -1,0 +1,72 @@
+id: newsletter_operator
+name: Newsletter Operator
+status: active
+tagline: All-in-one newsletter platform for creators and writers
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Tyler Denk
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Ruby on Rails
+  team_size: 1
+  tech_stack: 'Tools used to build Newsletter Operator beehiivTwitter/XMeta AdsLinkedInYouTube
+    ## The Full Story TL;DR Matt McGarry launched Newsletter Operator in January 2023
+    with a tweet and a 1,300-follower audi'
+business:
+  revenue_mrr: 100000
+  timeline: 12 months to MVP
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - twitter
+  - Paid Ads
+  - Word of Mouth
+  - organic
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Built on deep domain experience from Morning Brew; user-centric development
+    with rapid feedback loops and bi-weekly feature releases
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/newsletter-operator
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: content
+enrichment:
+  last_run_at: '2026-08-13T16:17:06Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:17:06Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:17:06Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:17:06Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:17:06Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:17:06Z'

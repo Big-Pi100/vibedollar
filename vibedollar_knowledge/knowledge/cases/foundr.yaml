@@ -1,0 +1,142 @@
+id: foundr
+name: Foundr
+status: active
+tagline: entrepreneurial education platform that provide
+description: Foundr is an entrepreneurial education platform that provides training
+  and inspiration for entrepreneurs worldwide.
+url: https://www.foundr.com
+platform: web
+founder:
+  name: Nathan Chan
+  age: 0
+  background: Nathan Chan, the founder of Foundr, is an entrepreneur from Melbourne
+    who started the venture as a side project while working full-time in IT. He holds
+    degrees in IT and marketing.
+  prev_experience: ''
+build:
+  tools:
+  - MagCast
+  - Elance
+  - Trello
+  - Slack
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 650000
+  timeline: 6 months
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - No magazine specifically targeted aspiring entrepreneurs and early-stage startup
+    founders
+  - Nathan wanted to replace his income but couldn't find fulfilling marketing work
+  - Original magazine name was sued, forcing a costly rebrand
+  product_insight: Digitized the magazine format and distributed via app stores using
+    MagCast, avoiding print logistics; boosted credibility fast by featuring interviews
+    with famous entrepreneurs; started with only $2.5K and a freelance designer.
+  core_insight: Used well-known entrepreneur interviews and curated/reprinted content
+    to build authority, then expanded into courses and community around the brand.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/foundr
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-10T02:20:40Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-10T02:20:40Z'
+    url:
+      status: verified
+      sources:
+      - page
+      - search
+      - candidate
+      updated_at: '2026-08-10T02:20:40Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-10T02:20:40Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - page
+      - llm
+      updated_at: '2026-08-10T02:20:40Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:20:40Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:20:40Z'
+story:
+  paragraphs:
+  - Nathan Chan, an IT professional in Melbourne, launched Foundr as a side project
+    while still working full-time. He had degrees in IT and marketing but couldn't
+    find fulfilling marketing work, and he noticed that no magazine catered specifically
+    to aspiring entrepreneurs and early-stage startup founders. Starting with $2.5K,
+    he hired a freelance designer through Elance and used MagCast to distribute the
+    magazine as a digital app, avoiding print logistics. The initial version took
+    about six months to build. Early on, a lawsuit over the original name forced a
+    costly rebrand to "Foundr," which ultimately became a defining part of the brand's
+    identity.
+  - To build authority quickly, Nathan leaned on interviews with well-known entrepreneurs,
+    including figures like Richard Branson, and curated content that had been published
+    elsewhere with permission from the original bloggers. That mix helped the magazine
+    look credible from its earliest issues. Team coordination ran through Trello and
+    Slack to keep a monthly publishing schedule. Eventually Foundr expanded beyond
+    the magazine into online courses and a community, while organic social media,
+    influencer partnerships, and podcasting became the main channels for reaching
+    a global audience.
+  - Foundr's business model combined recurring subscriptions with course and training
+    sales, converting its publishing authority into a steady revenue stream. By 2025,
+    the company was generating roughly $650K per month, according to public estimates.
+    The original build cost was just $2.5K, and the credibility of famous entrepreneur
+    interviews plus republished articles powered much of the early traction. That
+    low-cost content engine kept expenses minimal while the brand grew from a bootstrapped
+    magazine into a full entrepreneurial education platform.
+  - 'The reusable lesson from Foundr''s journey was that borrowed credibility can
+    be a launchpad: featuring well-known entrepreneur voices and curating proven articles
+    allowed a tiny team to look established from day one. Nathan also showed that
+    distribution could be simplified, because going digital through app stores with
+    MagCast removed the cost and friction of print publishing. With just $2.5K and
+    a freelance designer, he demonstrated that a tight budget and a focused content
+    strategy could turn a side project into a global education brand.'
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '2025'
+  - '2500'
+  - '650000'
+  - branson
+  - chan
+  - elance
+  - foundr
+  - melbourne
+  - nathan
+  - richard
+  - slack
+  - trello
+  created_at: '2026-08-10T02:53:42Z'
+category: education

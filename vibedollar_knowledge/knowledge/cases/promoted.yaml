@@ -1,0 +1,83 @@
+id: promoted
+name: Promoted
+status: active
+tagline: On-site, email, and post purchase survey platform for eCommerce brands
+description: Promoted builds technology to match every buyer with every seller across
+  every app, improving commercial media marketplaces.
+url: ''
+platform: ''
+founder:
+  name: Jason Zigelbaum
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - go
+  - Claude
+  - rust
+  - Python
+  - Docker
+  - React
+  - Next.js
+  - TypeScript
+  - AWS
+  - Stripe
+  - PostgreSQL
+  team_size: 1
+  tech_stack: '- 04:44 Start building with AI - 05:40 How to find a great app idea
+    - 06:51 Identifying viral ideas - 08:09 Find ideas on social media - 09:11 Review
+    existing apps - 09:59 Growth and Marketing - 12:06'
+business:
+  revenue_mrr: 85000
+  timeline: Started in 2018, iterated over months
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - twitter
+  - Instagram
+  - TikTok
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Founder solved his own eCommerce pain point, validated prototype with
+    a few merchants, grew organically through communities (Reddit, Slack, forums)
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/promoted
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: ecommerce
+enrichment:
+  last_run_at: '2026-08-14T00:59:08Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-14T00:59:08Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:59:08Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:59:08Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:59:08Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:59:08Z'

@@ -1,0 +1,78 @@
+id: elevenlabs
+name: ElevenLabs
+status: active
+tagline: AI voice synthesis and voice cloning technology for realistic, emotionally
+  rich audio applications.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Mati Staniszewski (co-founder, name of second founder not specified)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Internal AI models
+  - Custom ML infrastructure
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 37500000
+  timeline: Not specified in snippet; company launched before 2023 with iterative
+    development.
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Lack of realistic, emotionally expressive AI voices
+  - Need for multilingual voice synthesis
+  - Demand for accessible voice cloning for content creators
+  product_insight: Free tier + subscription model democratizes access to high-quality
+    voice AI; early mover in emotional voice synthesis.
+  core_insight: Word of mouth, event presence, video demos drove early adoption; strong
+    product-market fit in media and accessibility.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/elevenlabs-643726
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-13T15:39:19Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:39:19Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:39:19Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:39:19Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:39:19Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:39:19Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:39:19Z'
+category: dev_tool

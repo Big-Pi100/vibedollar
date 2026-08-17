@@ -1,0 +1,118 @@
+id: canny
+name: Canny
+status: active
+tagline: A coupon website that helps online buyers find the best deals and discounts
+  on top stores.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Uzair Farooq
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Node.js
+  - PHP
+  - SQL
+  - JavaScript
+  - React
+  - SEO tools
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 290000
+  timeline: 6 months (first version)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Leveraged prior experience at a major coupon site to build a simpler,
+    SEO-driven alternative; used crypto gains to bootstrap and hire ops team
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/canny-customer-feedback-management-tool
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T16:02:11Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:02:11Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:02:11Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:02:11Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:02:11Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:02:11Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:02:11Z'
+story:
+  paragraphs:
+  - Uzair Farooq created Canny after spending time inside the coupon industry, where
+    he saw how much friction online shoppers faced when hunting for valid discounts.
+    That experience convinced him that most deal platforms were cluttered and hard
+    for normal users to navigate. Instead of imitating the big players, he designed
+    a simpler, SEO-focused site that pointed online buyers toward discounts at major
+    stores. To cover early costs, he tapped into crypto gains and used that capital
+    to bootstrap the company and recruit a small operations team. The first working
+    version took about six months to ship, built with a stack that included Node.js,
+    React, PHP, SQL, and a collection of SEO tools.
+  - 'From the start, Canny depended on organic search rather than paid ads as its
+    primary channel. The site''s structure was built around keywords shoppers already
+    use when looking for coupons, and the SEO tools in the stack helped the team monitor
+    rankings and refine pages. With an operations team handling listings and updates,
+    Uzair could focus on product improvements instead of daily maintenance. The approach
+    paid off: monthly recurring revenue reached $290,000, a strong result for a business
+    that had no paying user base and relied on deal-driven traffic. He deliberately
+    kept the product lean and resisted the urge to add flashy features, trusting that
+    consistent search visibility would deliver steady demand.'
+  - Several strategic choices kept the venture unusually efficient. First, the founder's
+    previous experience at a major coupon site meant he understood exactly what merchants
+    and shoppers needed, so he could avoid feature bloat. Second, crypto profits gave
+    him the freedom to hire operations staff before revenue hit scale. Third, by focusing
+    on a lean SEO-driven model, he kept the product simple enough to run with a small
+    team while still generating meaningful revenue. The real takeaway is that domain
+    knowledge, alternative funding, and relentless focus on organic demand can together
+    form a sustainable foundation for an online business. A founder who knows an industry's
+    pain points can often win by building a smaller version of an established product
+    and letting search traffic do the hard work.
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '290000'
+  - canny
+  - farooq
+  - node
+  - react
+  - uzair
+  created_at: '2026-08-12T02:52:13Z'
+category: finance

@@ -1,0 +1,74 @@
+id: webmerge
+name: WebMerge
+status: active
+tagline: software company that automates document gener
+description: WebMerge is a software company that automates document generation, turning
+  raw data into professional, dynamic documents.
+url: ''
+platform: web
+founder:
+  name: Gergo (serial entrepreneur, previously founded and exited startups)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - AI/ML
+  - Not detailed
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 500000
+  timeline: Not specified
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Identified a massive market (hiring) where technology was underutilized;
+    leveraged founder's prior startup experience to scale quickly
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/webmerge
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-10T02:24:25Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-10T02:24:25Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-10T02:24:25Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:24:25Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:24:25Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:24:25Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:24:25Z'
+category: education

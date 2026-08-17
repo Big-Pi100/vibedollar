@@ -1,0 +1,7 @@
+# source: auto-extracted from knowledge/cases/
+tool: chatgpt_api
+derived_from_cases: 2
+derived_from:
+  - letterly: "$250,000 MRR | iOS native (Swift), migrated from React Native | build: 2 months"
+  - typingmind: "$45,000 MRR | 静态网页（无后端无数据库），NextJS+TailwindCSS前端，ExpressJS+NodeJS+ChatGPT API | build: 3 days"
+

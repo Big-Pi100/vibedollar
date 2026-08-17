@@ -1,0 +1,49 @@
+id: chatseo
+name: ChatSEO
+status: active
+tagline: 'AI-powered SEO app that connects to Google Search Console to provide actionable
+  insights for improving website rankings '
+description: ChatSEO is an AI-powered SEO app that connects to Google Search Console
+  to provide actionable insights for improving website rankings and...
+url: ''
+platform: ''
+founder:
+  name: Paul Vengeons
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Claude Code
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 3500
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: ''
+  core_insight: Founders publicly shared how ChatSEO reached ~10K MRR in 3 months;
+    co-founder generated €36,000 in a month using Claude Code. Growth driven primarily
+    by organic traffic with a very small team.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/chatseo
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+category: ai_tool

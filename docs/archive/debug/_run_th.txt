@@ -1,0 +1,14 @@
+    ⚠️ AnySearch search exception: Command '['C:\\Users\\Lenovo\\.workbuddy\\binaries\\python\\versions\\3.13.12\\python.exe', 'C:\\Users\\Lenovo\\.workbuddy\\skills\\anysearch\\scripts\\anysearch_cli.py', 'search', 'site:starterstory.com "The Hustle" founder OR revenue OR built', '--max_results', '10']' timed out after 30 seconds
+{
+  "status": "ok",
+  "reason": "",
+  "fields": {
+    "updated": [],
+    "unresolvable": []
+  },
+  "story": {
+    "status": "ok",
+    "reason": "",
+    "attempts": 1
+  }
+}

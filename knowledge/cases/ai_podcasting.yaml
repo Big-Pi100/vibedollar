@@ -1,0 +1,47 @@
+id: ai_podcasting
+name: AI Podcasting
+status: active
+tagline: tech-enabled podcast post-production agency that combines AI automation with
+  human editing to handle everything after ..
+description: AI Podcasting is a tech-enabled podcast post-production agency that combines
+  AI automation with human editing to handle everything after ...
+url: ''
+platform: ''
+founder:
+  name: Blaine Bolus, Ramon Barrios, Justin
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Elixir
+  - Phoenix
+  - LiveView
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 15000
+  timeline: 14 days (initial MVP)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Identified personal pain point as podcast hosts, built rapid MVP,
+    partnered with AppSumo for 10k users and $350k initial revenue, bootstrap with
+    revenue-first approach
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/ai-podcasting
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: ai_tool

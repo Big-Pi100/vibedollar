@@ -1,0 +1,126 @@
+id: salesscreen
+name: SalesScreen
+status: active
+tagline: sales gamification SaaS platform that helps
+description: SalesScreen is a sales gamification SaaS platform that helps sales teams
+  boost motivation, engagement, and performance through gamified tools and visualizations.
+url: https://salesscreen.com
+platform: web
+founder:
+  name: Sindre Haaland
+  age: 0
+  background: Sindre Haaland studied computer science at the Norwegian University
+    of Science and Technology, was a fluent coder in C by age 13, and co-founded SalesScreen
+    with university friends Marius Ekerholt and
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 900000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: Integrates an infoscreen solution with sales reporting to create
+    real-time, gamified sales visualizations that motivate teams
+  core_insight: Used consultancy revenue to finance the SaaS; customer-focused approach
+    grew it to nearly $10M recurring revenue across 26 countries
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/salesscreen-671148
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-09T01:35:12Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-09T01:35:12Z'
+    url:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-09T01:35:12Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-09T01:35:12Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-09T01:35:12Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-09T01:35:12Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-09T01:35:12Z'
+story:
+  paragraphs:
+  - SalesScreen started in 2011 when Sindre Haaland, a computer science student at
+    NTNU who had been writing C code since age 13, joined forces with university friends
+    Marius Ekerholt and another co-founder. They initially operated as a consultancy,
+    building mobile and website projects to fund their own product ambitions. The
+    idea crystallized when they connected their infoscreen software with sales reporting,
+    turning raw performance data into live, game-like displays that made results visible
+    and exciting for teams.
+  - That real-time visualization proved surprisingly effective at motivating sales
+    behavior. Instead of raising outside capital, the founders stayed close to customer
+    feedback and kept iterating on the features teams actually used. The platform
+    evolved into a complete gamification suite for high-velocity sales environments
+    such as insurance, software development rep teams, recruitment, and call centers.
+    This customer-focused approach helped SalesScreen expand across 26 countries and
+    grow a global base of sales teams relying on it for daily motivation.
+  - The company's revenue model centered on recurring subscriptions. Today, SalesScreen
+    is closing in on $10 million in recurring revenue, powered by thousands of sales
+    teams worldwide. By financing early development through consultancy income, the
+    founders maintained control and shaped the product around real market demand rather
+    than investor milestones. The web-based platform's core value is combining transparency
+    with playful competition to drive consistent sales performance across distributed
+    teams.
+  - 'The main lesson from SalesScreen''s trajectory is that a services business can
+    be a practical launchpad for SaaS. Consultancy revenue removed financial pressure
+    while client interactions revealed genuine pain points, making product decisions
+    easier. The founders paired that insight with a distinctive product idea: gamified,
+    real-time visualizations that make performance improvement feel engaging. Their
+    experience shows that patient, customer-obsessed founders can build a multimillion-dollar
+    recurring revenue business without external funding, as long as they listen closely
+    to the market and finance growth deliberately.'
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '10000000'
+  - '13'
+  - '2011'
+  - '26'
+  - ekerholt
+  - haaland
+  - marius
+  - sindre
+  created_at: '2026-08-09T02:08:34Z'
+category: finance

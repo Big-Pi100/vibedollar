@@ -1,0 +1,43 @@
+{
+  "slug": "coconote",
+  "title": "Jacob做出Coconote：月入$550K的独立开发案例",
+  "description": "「Coconote」月入$550K，怎么做到的？ AI-powered note-taking app that helps student 核心洞察：Leveraged the AI transition in resume writing to d",
+  "keywords": "Coconote,ai_tool,独立开发者,月入$550K",
+  "date": "2026-08-16",
+  "tags_html": "<span>ai_tool</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Coconote：$550K，从0到1怎么做到的？</h2><p>这是Coconote的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$550K</strong>，所有数字来自创始人公开访谈。</p><p>Coconote is an AI-powered note-taking app that helps students engage with their lectures more effectively.</p><h2>二、创始人是谁</h2><p>创始人<strong>Jacob Jaquet</strong>。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。</p><h2>四、收入、定价与增长</h2><p>时间线：Unknown; MVP was a simple Word document before becoming a SaaS。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Leveraged the AI transition in resume writing to disrupt traditional resume services and stayed profitable by carefully managing dilution.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Leveraged the AI transition in resume writing to disrupt traditional resume services and stayed profitable by carefully managing dilution.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Jacob做出Coconote：月入$550K的独立开发案例",
+    "description": "「Coconote」月入$550K，怎么做到的？ AI-powered note-taking app that helps student 核心洞察：Leveraged the AI transition in resume writing to d",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Jacob做出Coconote：月入$550K的独立开发案例",
+        "item": "https://vibedollar.net/cases/coconote/"
+      }
+    ]
+  }
+}

@@ -1,0 +1,47 @@
+id: starpop
+name: Starpop
+status: active
+tagline: Simple, one-page website builder for various needs
+description: ''
+url: ''
+platform: ''
+founder:
+  name: AJ (full name not disclosed)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Custom stack
+  - Vanilla JavaScript
+  - jQuery
+  - Node.js
+  - PostgreSQL
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 10000
+  timeline: Initial version built over several months (launched ~2016)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Radical simplicity and focus on single-purpose, responsive one-pagers;
+    zero-friction onboarding; word-of-mouth growth combined with social media advertising
+    and SEO.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/starpop
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: dev_tool

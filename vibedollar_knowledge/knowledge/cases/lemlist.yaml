@@ -1,0 +1,132 @@
+id: lemlist
+name: Lemlist
+status: active
+tagline: platform for cold email automation that helps b
+description: Lemlist is a platform for cold email automation that helps businesses
+  create personalized and targeted email outreach campaigns.
+url: ''
+platform: ''
+founder:
+  name: Guillaume Moubeche
+  age: 0
+  background: Founder and CEO Guillaume Moubeche; came up with the idea while running
+    a B2B lead generation agency; bootstrapped Lemlist from $0 to $10M ARR.
+  prev_experience: ''
+build:
+  tools:
+  - Notion
+  - Slack
+  - Google Analytics
+  - Zapier
+  - lemtalk
+  - lempod
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 4400000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: Founder's unfair advantage was being his own target customer; bootstrapped
+    the company without outside money while running a B2B lead generation agency.
+  core_insight: Bootstrapped from near-zero, grew to $600K ARR in 18 months, and reached
+    a $150M valuation in 4 years; founder shared playbook tactics publicly.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/lemlist
+  format: batch_import
+  grounding: sr
+  page_fetched: false
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-08T01:05:26Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-08T01:05:26Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - page
+      - llm
+      updated_at: '2026-08-08T01:05:26Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:05:26Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:05:26Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:05:26Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:05:26Z'
+story:
+  paragraphs:
+  - Guillaume Moubeche started Lemlist while running his own B2B lead generation agency,
+    where he spent his days writing and sending cold email campaigns for clients.
+    That daily grind made him the exact person the product was meant for, so he could
+    test every feature against his own frustration with generic outreach. Rather than
+    raising outside money, he bootstrapped the venture from near zero and funded early
+    development of the cold email automation platform without investors.
+  - Growth followed a deliberately public playbook. Within 18 months Lemlist reached
+    $600K in annual recurring revenue, and by its fourth year the company had climbed
+    to a $150M valuation. The founder leaned on thought leadership, brand storytelling,
+    and SEO to acquire customers, while openly sharing the tactics and internal experiments
+    behind the company's progress. That mix of content and transparency not only attracted
+    potential users but also gave the sales team a steady stream of proof points to
+    reference in outbound conversations.
+  - Revenue came through a combination of recurring subscriptions and one-time lifetime
+    deals, a model that helped early adopters commit before the product had a long
+    track record. Operationally, the team relied on tools like Notion, Slack, Google
+    Analytics, and Zapier, and built two internal products, lemtalk and lempod, to
+    support communication and outreach. The company was bootstrapped from zero to
+    $10M in annual recurring revenue, and recent public estimates place monthly revenue
+    near $4.4 million.
+  - The most reusable lesson from Lemlist's story is that Guillaume's unfair advantage
+    was building for a customer he already was. Because he had run a lead generation
+    agency, every product instinct could be checked against real, personal experience
+    instead of guesswork. Bootstrapping added another layer of discipline, forcing
+    the company to prioritize revenue over fundraising optics. And by publishing its
+    playbook in public, the founder turned transparency into a growth channel, proving
+    that trust and demonstrated expertise can be just as effective as paid acquisition.
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '10000000'
+  - '150000000'
+  - '18'
+  - '2000000000'
+  - '4400000'
+  - '600000'
+  - analytics
+  - google
+  - guillaume
+  - lemlist
+  - moubeche
+  - notion
+  created_at: '2026-08-09T01:45:57Z'
+category: productivity

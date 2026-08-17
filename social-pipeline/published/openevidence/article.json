@@ -1,0 +1,43 @@
+{
+  "slug": "openevidence",
+  "title": "Ben做出OpenEvidence：月入$4.2M的独立开发案例",
+  "description": "「OpenEvidence」月入$4.2M，怎么做到的？ Platform that helps adults be more intentional with internet 核心洞察：Bootstrapped via side project; deliberately applie",
+  "keywords": "OpenEvidence,content,独立开发者,月入$4.2M",
+  "date": "2026-08-16",
+  "tags_html": "<span>content</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、OpenEvidence：$4.2M，从0到1怎么做到的？</h2><p>这是OpenEvidence的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$4.2M</strong>，所有数字来自创始人公开访谈。</p><p>Platform that helps adults be more intentional with internet use by blocking unwanted content</p><h2>二、创始人是谁</h2><p>创始人<strong>Ben Bozzay</strong>。</p><p>Ben Bozzay built OpenEvidence while still employed full time as a programmer, driven by a frustration he kept meeting in his own habits: most internet-blocking products were built for parents monitoring children, not for adults who wanted to hold themselves accountable. He began the project as a side venture to give grown users finer control over which sites they allowed themselves to visit, without treating them like kids. That positioning felt uniquely underserved, and he suspected a lightweight tool could stand out in a market dominated by parental-control software.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：Nuxt.js、Stripe、Headless CMS。</p><p>For the architecture, Bozzay deliberately avoided a conventional backend. The product ran as a static site generated with Nuxt.js, paired with a headless CMS and Stripe for billing, which let content gating work without the operational burden of a dedicated server. He also imported a lesson he had picked up from Jason Cohen: offer annual plans and money-back guarantees to strengthen cash flow and reassure hesitant customers. The combination kept costs low and trust high, two advantages that mattered enormously when a solo developer was balancing a day job with a growing side project.</p><h2>四、收入、定价与增长</h2><p>时间线：Not stated; built as a side project while working as a programmer。</p><p>What started as a bootstrapped side project eventually scaled to roughly $4.2 million in monthly recurring revenue. Rather than over-hiring, Bozzay brought in a single part-time support contractor to professionalize customer operations while keeping the business lean. The absence of outside funding meant every improvement had to pay for itself, and the simple stack made that feasible. With Stripe handling payments and the CMS making content updates accessible, he could spend his energy on product decisions instead of infrastructure maintenance.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Bootstrapped via side project; deliberately applied Jason Cohen's advice about annual plans and money-back guarantees; later hired a part-time support contractor to professionalize operations.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Bootstrapped via side project; deliberately applied Jason Cohen's advice about annual plans and money-back guarantees; later hired a part-time support contractor to professionalize operations.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Ben做出OpenEvidence：月入$4.2M的独立开发案例",
+    "description": "「OpenEvidence」月入$4.2M，怎么做到的？ Platform that helps adults be more intentional with internet 核心洞察：Bootstrapped via side project; deliberately applie",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Ben做出OpenEvidence：月入$4.2M的独立开发案例",
+        "item": "https://vibedollar.net/cases/openevidence/"
+      }
+    ]
+  }
+}

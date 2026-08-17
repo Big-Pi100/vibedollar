@@ -1,0 +1,129 @@
+id: design_joy
+name: Design Joy
+status: active
+tagline: Designjoy is a one-man productized design service that repla
+description: Designjoy is a one-man productized design service that replaces freelancers
+  and agencies for one flat monthly fee, delivering designs quickly.
+url: https://designjoy.co
+platform: web
+founder:
+  name: Brett Williams
+  age: 0
+  background: Brett Williams is a senior UX/UI designer and the founder and CEO of
+    Designjoy; he previously worked as a designer.
+  prev_experience: ''
+build:
+  tools:
+  - Webflow
+  - Memberstack
+  - Trello
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 165000
+  timeline: 3 days (one weekend in 2017)
+  paying_users: 50
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Launched on Product Hunt within a week of idea, built in public on
+    IndieHackers, grew to $2M ARR with zero paid advertising
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/design-joy
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-12T02:25:22Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-12T02:25:22Z'
+    url:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-12T02:25:22Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-12T02:25:22Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-12T02:25:22Z'
+    business.paying_users:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-12T02:25:22Z'
+      value: '50'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:25:22Z'
+story:
+  paragraphs:
+  - 'Brett Williams, a senior UX/UI designer, turned his frustration with unreliable
+    freelancers and agencies into Designjoy, a one-person productized design service.
+    Over a single weekend in 2017, he defined the subscription packages, wrote the
+    copy, and built the initial website. The model was simple: clients paid a flat
+    monthly fee and received design work quickly, without juggling multiple vendors.
+    He started with only two plans, and his early process allowed one design request
+    at a time with a two-day turnaround.'
+  - Within a week of putting the offer together, Williams posted the landing page
+    on Product Hunt as a soft launch. It quickly became one of the top four products
+    on the homepage and brought in 40,000 unique visits on the first day. He also
+    documented the journey openly on IndieHackers, answering questions and sharing
+    progress with the same audience he wanted to serve. That combination of launch
+    visibility and building in public helped Designjoy grow to roughly $2 million
+    in annual recurring revenue with zero paid advertising while remaining a solo
+    operation.
+  - Designjoy's revenue engine is a straightforward subscription model. Clients on
+    the monthly plan get continuous design output for a flat fee, and Williams deliberately
+    kept the offer frictionless with no meetings or complicated contracts. Over time,
+    the business reached around $165,000 in monthly recurring revenue and served roughly
+    50 active clients. To run the whole operation lean, he relied on tools like Webflow,
+    Memberstack, and Trello, which handled the website, member access, and project
+    queue without requiring a larger team.
+  - The core lesson from Designjoy is that a single skilled person can build a meaningful
+    business by productizing one strength. Williams focused on being faster and better
+    at UI/UX than most, then packaged that skill into a clear, fixed-price offer with
+    predictable delivery. By removing calls and contracts, he reduced friction and
+    made it easy for clients to trust the service. His experience shows that launching
+    quickly, sharing the journey publicly, and refusing to depend on paid advertising
+    can compound into a durable, high-value solo business.
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '165000'
+  - '2000000'
+  - '2017'
+  - '40000'
+  - '50'
+  - brett
+  - designjoy
+  - hunt
+  - memberstack
+  - product
+  - trello
+  - webflow
+  created_at: '2026-08-13T03:21:31Z'
+category: saas

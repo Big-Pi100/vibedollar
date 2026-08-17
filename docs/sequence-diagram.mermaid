@@ -1,0 +1,60 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户(浏览器)
+    participant A as account.html<br/>(site/js/account.js)
+    participant M as mcp-client.js<br/>(JSON-RPC over Streamable HTTP)
+    participant MCP as mcp.vibedollar.net/mcp<br/>(FastMCP: vibe_register/verify/balance)
+    participant C as creem_payment<br/>POST /creem/checkout
+    participant CM as Creem (checkout.creem.io)
+    participant W as pay.keyievolution.fun<br/>POST /api/pay/native
+    participant WO as pay.keyievolution.fun<br/>GET /api/pay/orders/{id}
+    participant QR as qrcode.js(本地渲染)
+
+    Note over U,MCP: 阶段1 注册(邮箱验证码)
+    U->>A: 输入 email, 点「发送验证码」
+    A->>M: callTool("vibe_register", {email})
+    M->>MCP: POST /mcp (initialize + tools/call)
+    MCP-->>M: {ok:true, status:"pending", message:"验证码已发送"}
+    M-->>A: JSON.parse(content[0].text)
+    A-->>U: 提示「验证码已发到邮箱」+ 60s 防重发
+
+    Note over U,MCP: 阶段2 验证(拿 api_key)
+    U->>A: 输入 6 位验证码, 点「验证」
+    A->>M: callTool("vibe_verify", {email, code})
+    M->>MCP: POST /mcp (tools/call, 带 Mcp-Session-Id)
+    MCP-->>M: {ok:true, api_key:"vibedollar_xxx", tier:"free", credit_usd:0}
+    M-->>A: api_key
+    A->>A: 一次性展示 api_key + 复制按钮; sessionStorage 保存
+    A-->>U: 「请立即保存此密钥」
+
+    Note over U,MCP: 阶段3 账户校验(vibe_balance)
+    U->>A: (老用户输入 api_key / 新用户自动带入)
+    A->>M: callTool("vibe_balance") 带 Authorization: Bearer <key>
+    M->>MCP: POST /mcp (tools/call)
+    MCP-->>M: {ok:true, tier, credit_usd, quota:{...}}
+    M-->>A: 渲染账户视图(档位/余额/配额余量)
+
+    Note over U,WO: 阶段4a 支付 - Creem(海外)
+    U->>A: 选档位 Starter/Pro/Welcome Credit + Creem
+    A->>C: POST /creem/checkout {plan, api_key, email}
+    C-->>A: {ok:true, url:"https://checkout.creem.io/..."}
+    A->>CM: window.location.href = url (顶级跳转)
+    CM-->>CM: 用户完成支付
+    CM->>C: webhook(验签+置tier/add_credit)
+    C-->>A: (服务端已处理, 前端无感知)
+    A->>A: 跳回 upgrade-success.html 读 sessionStorage
+    A->>M: callTool("vibe_balance") 刷新显示新 tier/credit
+
+    Note over U,WO: 阶段4b 支付 - 微信(国内)
+    U->>A: 选档位 + 微信支付
+    A->>W: POST /api/pay/native {api_key, tier}
+    W-->>A: {ok:true, out_trade_no:"VD...", code_url:"weixin://wxpay..."}
+    A->>QR: 渲染 code_url 为二维码
+    QR-->>U: 显示二维码图片
+    U->>WO: 微信扫码支付
+    loop 每 3s 轮询(最多 5 分钟)
+        A->>WO: GET /api/pay/orders/{out_trade_no}
+        WO-->>A: {ok:false, status:"NOTPAY"} | {ok:true, status:"SUCCESS", tier_applied:true}
+    end
+    A-->>U: 「支付成功, 已自动开通」+ 高亮
+    A->>M: callTool("vibe_balance") 刷新显示新 tier/credit

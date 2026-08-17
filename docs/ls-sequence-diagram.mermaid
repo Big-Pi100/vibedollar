@@ -1,0 +1,53 @@
+sequenceDiagram
+    autonumber
+    participant U as 海外用户/落地页
+    participant L as ls_payment(境外VPS :8780)
+    participant LS as Lemon Squeezy(MoR)
+    participant I as internal_api(:8771)
+    participant D as mcp_store.db
+    participant C as MCP客户端
+
+    rect rgb(240,248,255)
+    Note over U,L: ① 创建 Checkout（动态，带 custom_data）
+    U->>L: GET /ls/checkout?plan=pro&api_key=vibedollar_xxx
+    L->>L: 校验 plan/api_key；查 variant_id 映射
+    L->>LS: POST /v1/checkouts {custom:{api_key, plan}, variant}
+    LS-->>L: 201 {attributes.url}
+    L-->>U: 302 Location: LS Checkout URL
+    end
+
+    rect rgb(255,250,240)
+    Note over U,LS: ② 用户支付（LS 托管，MoR）
+    U->>LS: LS Checkout 页完成 $79 支付
+    end
+
+    rect rgb(240,255,240)
+    Note over LS,D: ③ webhook → 验签 → 置 tier
+    LS->>L: POST /ls/webhook (X-Signature: t,v1) order_created
+    L->>L: HMAC 验签 (secret, f"{t}.{body}")
+    L->>L: events.db event_id 幂等去重
+    L->>L: 解析 custom_data {api_key, plan}；sub_id=data.relationships.subscription.id
+    L->>I: POST /internal/set_tier {api_key, tier, provider_sub_id, provider='lemon_squeezy'}
+    I->>I: token 校验 / tier & provider 白名单
+    I->>D: UPDATE api_keys SET tier='pro'
+    I->>D: INSERT/UPDATE subscriptions(provider='lemon_squeezy', status='active', period_end=+1月)
+    I-->>L: 200 {ok:true}
+    L-->>LS: 200 {"ok":true}
+    end
+
+    rect rgb(255,245,255)
+    Note over C,D: ④ 用户看到新 tier
+    C->>C: vibe_balance() (Authorization: Bearer <api_key>)
+    C->>D: SELECT tier FROM api_keys
+    C-->>C: {tier:"pro", quota:{...}}
+    end
+
+    rect rgb(255,240,245)
+    Note over U,D: ⑤ 取消订阅流程（到期降级）
+    U->>LS: 用户在 LS 门户取消（status=cancelled, ends_at=周期末）
+    LS->>L: POST /ls/webhook subscription_cancelled
+    L->>L: 验签 + 幂等
+    L->>D: UPDATE subscriptions SET status='cancelled'（保留 period_end, tier 不变）
+    L-->>LS: 200 {"ok":true}
+    Note over D: 每日 reconcile_ls.py 扫描 period_end < now → api_keys.tier='free' + status='expired'
+    end

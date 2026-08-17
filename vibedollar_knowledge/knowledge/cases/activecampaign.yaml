@@ -1,0 +1,73 @@
+id: activecampaign
+name: ActiveCampaign
+status: active
+tagline: cloud-based marketing automation and ema
+description: ActiveCampaign is a cloud-based marketing automation and email marketing
+  platform with CRM, designed for small-to-mid-sized businesses.
+url: ''
+platform: web
+founder:
+  name: Jason VandeBoom（艺术学士，通过咨询自筹资金）
+  age: 0
+  background: Jason VandeBoom, founder and CEO, initially pursued a fine arts degree
+    while self-funding the company through consulting work; he identified small businesses'
+    email communication problems during consu
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 4200000
+  timeline: 1年构建初始内部部署版本（2003年开始）；后转型SaaS
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: 从咨询服务中发现痛点，先做内部部署解决方案积累客户，再逐步迁移到SaaS模式，通过保持客户反馈闭环验证每一步
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/email-marketing-marketing-automation-small-business-crm
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-08T03:16:54Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T03:16:54Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T03:16:54Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T03:16:54Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:16:54Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:16:54Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:16:54Z'
+category: utility

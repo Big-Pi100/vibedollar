@@ -1,0 +1,42 @@
+id: burau_consulting
+name: Burau Consulting
+status: active
+tagline: AI consulting business helping companies implement AI solutions
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Chad Vavra
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - AI tools implied but not specified
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 7000
+  timeline: Not specified, but started in 2026 (likely recent)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Founder leveraged design background to solve specific business problems
+    with AI, built trust by showing bespoke alternatives to hype AI software.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/burau-consulting
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: ai_tool

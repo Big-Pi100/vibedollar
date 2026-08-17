@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+channel: x_twitter
+derived_from_cases: 1
+derived_from:
+  - toneadapt: "$25,000 MRR | Viral demo content → views → downloads → more content"
+

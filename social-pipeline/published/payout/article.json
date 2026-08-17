@@ -1,0 +1,43 @@
+{
+  "slug": "payout",
+  "title": "23岁自学开发者用50天做出Payout，月入$20K",
+  "description": "「Payout」月入$20K，怎么做到的？ iOS app that helps users discover class-action lawsuits they 核心洞察：Pick a niche with universal appeal (making money) ",
+  "keywords": "Payout,,独立开发者,月入$20K",
+  "date": "2026-08-16",
+  "tags_html": "<span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Payout：$20K，从0到1怎么做到的？</h2><p>这是Payout的故事——23岁自学开发者，50天从零做出这款产品，如今<strong>月入$20K</strong>。</p><p>iOS app that helps users discover class-action lawsuits they qualify for, estimate payouts, and file claims with auto-generated PDF forms.</p><h2>二、创始人是谁</h2><p>创始人<strong>Connor Burd</strong>23岁。</p><p>背景：Self-taught, no CS degree. Started with a used MacBook watching YouTube tutorials.。</p><p>之前的经历：Built ~6 apps, total $1M+ ARR across portfolio。</p><h2>三、产品是怎么做出来的</h2><p>模式：Utility app + subscription。团队规模：1 人。工具链：Claude Code、Figma、Expo、Next.js、RevenueCat、Mixpanel。技术栈：Expo (cross-platform) + Next.js + Vercel + GitHub。变现方式：Subscription (weekly/yearly) for unlimited claims。</p><h2>四、收入、定价与增长</h2><p>时间线：50 days to $20K MRR；付费用户：2300；总用户：12000；累计收入：1000000。</p><figure class=\"chart-wrap\"><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 680 320\" width=\"680\" height=\"320\"><rect width=\"680\" height=\"320\" fill=\"#faf9ff\" rx=\"8\"/><text x=\"340\" y=\"30\" text-anchor=\"middle\" font-size=\"15\" font-weight=\"bold\" fill=\"#1a1a2e\">定价结构（Payout）</text><rect x=\"220\" y=\"213\" width=\"90\" height=\"37\" fill=\"#7c3aed\" rx=\"4\"/><text x=\"265\" y=\"207\" text-anchor=\"middle\" font-size=\"13\" font-weight=\"bold\" fill=\"#1a1a2e\">$9.99</text><text x=\"265\" y=\"268\" text-anchor=\"middle\" font-size=\"11\" fill=\"#6b6a80\">周付</text><rect x=\"370\" y=\"100\" width=\"90\" height=\"150\" fill=\"#a78bfa\" rx=\"4\"/><text x=\"415\" y=\"94\" text-anchor=\"middle\" font-size=\"13\" font-weight=\"bold\" fill=\"#1a1a2e\">$39.99</text><text x=\"415\" y=\"268\" text-anchor=\"middle\" font-size=\"11\" fill=\"#6b6a80\">年付</text><text x=\"340\" y=\"300\" text-anchor=\"middle\" font-size=\"10\" fill=\"#888099\">数据来源：Starter Story 公开访谈 · 按定价档位示意</text></svg></figure><p>主要渠道：Influencer partnerships (finance niche)；辅助渠道：UGC → paid ad pipeline；冷启动：Hackathon win ($65K prize + exposure) + finance influencer collabs；增长循环：Viral content → downloads → claims → word of mouth。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Pick a niche with universal appeal (making money) and verify demand before building</strong></p><p>点子来源：Competitor analysis + personal pain point。</p><p>分发策略：Finance influencers with 2.7M+ followers → paid ad scaling。</p><blockquote>The apps I build are designed to make money from day one.</blockquote><p>风险提醒：依赖集体诉讼数据源的可用性和更新频率；季节性波动（诉讼案件数量不等）；竞品跟进风险。</p><h2>六、我们能学到什么</h2><p><strong>第一课：Pick a niche with universal appeal (making money) and verify demand before building</strong></p><p><strong>第二课：先选一个渠道打透</strong>——Influencer partnerships (finance niche) 是他们最有效的获客方式。</p><p><strong>第三课：找到增长循环</strong>——Viral content → downloads → claims → word of mouth</p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "23岁自学开发者用50天做出Payout，月入$20K",
+    "description": "「Payout」月入$20K，怎么做到的？ iOS app that helps users discover class-action lawsuits they 核心洞察：Pick a niche with universal appeal (making money) ",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "23岁自学开发者用50天做出Payout，月入$20K",
+        "item": "https://vibedollar.net/cases/payout/"
+      }
+    ]
+  }
+}

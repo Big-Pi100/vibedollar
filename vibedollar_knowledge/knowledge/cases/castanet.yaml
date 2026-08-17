@@ -1,0 +1,85 @@
+id: castanet
+name: Castanet
+status: active
+tagline: LinkedIn outreach automation tool for generating leads, prim
+description: LinkedIn outreach automation tool for generating leads, primarily used
+  by consultants, freelancers, and lead generation agencies.
+url: ''
+platform: web
+founder:
+  name: Mac Martine
+  age: 0
+  background: Mac Martine, an entrepreneur who spent seven years trying different
+    SaaS ideas before building Castanet in Portland, Oregon.
+  prev_experience: ''
+build:
+  tools:
+  - Google Search API
+  - custom API scripts
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 60000
+  timeline: 2.5 years from start to sale
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Sales teams couldn't find leads that matched specific criteria out of the box
+    with existing tools
+  - Founder spent 7 years building hobby-based SaaS ideas that went nowhere
+  product_insight: Validated demand before building by talking to sales teams and
+    even pre-selling $4,500 of leads; a prospect offered to pay $800 on the spot for
+    the tool.
+  core_insight: Used local coffee meetings for customer discovery, focused on sales
+    teams willing to spend, then built and exited at $61K MRR.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/castanet-641691
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-08T01:25:07Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T01:25:07Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T01:25:07Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T01:25:07Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:25:07Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:25:07Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T01:25:07Z'
+category: dev_tool

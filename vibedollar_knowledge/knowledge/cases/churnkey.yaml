@@ -1,0 +1,83 @@
+id: churnkey
+name: Churnkey
+status: active
+tagline: provides retention infrastructure for subscription
+description: Churnkey provides retention infrastructure for subscription companies,
+  offering tools to save customers who are thinking about leaving an...
+url: ''
+platform: web
+founder:
+  name: Bohdan Drozdov (co-founder, previously built ventures in unsexy niches)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Bubble
+  - Framer
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 140000
+  timeline: Not specified
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - US citizens living abroad still face US state tax obligations even after leaving
+    the country
+  - No simple infrastructure exists to help expats establish domicile and reduce state
+    tax burden
+  - The problem is massive but ignored by startups chasing AI trends
+  product_insight: Subscription tiers for different expat needs (basic domicile, mid-tier,
+    premium) turn a compliance/regulatory need into recurring MRR; deliberately built
+    in a boring, low-competition niche.
+  core_insight: Found a high-demand niche with almost no competition and built a simple
+    solution first, then scaled with subscriptions.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/churnkey
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T02:42:33Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-13T02:42:33Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-13T02:42:33Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:42:33Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:42:33Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:42:33Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:42:33Z'
+category: finance

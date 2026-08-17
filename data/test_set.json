@@ -1,0 +1,819 @@
+{
+  "version": 1,
+  "generated_at": "2026-08-15 23:51:34",
+  "products": [
+    "dog grooming business",
+    "meal prep app",
+    "crm for solo consultants",
+    "invoicing tool for freelancers",
+    "bookkeeping software",
+    "yoga studio scheduling"
+  ],
+  "notes": "固定测试集 (LLM ground truth 固化, 迭代期间不重建)。",
+  "items": [
+    {
+      "type": "post",
+      "product": "dog grooming business",
+      "url": "https://www.reddit.com/r/smallbusiness/comments/1v7aka6/built_a_booking_platform_for_dog_grooming_salons/",
+      "text_full": "Built a booking platform for dog grooming salons — would appreciate honest feedback from small business owners who've dealt with scheduling/booking tools\nHey r/smallbusiness,\n\nMy team and I built a booking and client-acquisition platform aimed at dog grooming salons - the idea came out of talking to groomer friends who were stitching together DMs, phone calls, and generic booking apps that weren't built with their kind of business in mind.\n\nWe're not here asking what your problems are - we already put together something based on what we heard, and now we'd rather get pushback on the actual execution than keep guessing in a vacuum.\n\nIf you've run a service-based small business (grooming or otherwise) and dealt with booking/scheduling tools, we'd genuinely value your take on:\n\n* Whether the way we've set up online booking would actually hold up for a real, busy day\n* Whether a free onboarding period is enough to get a small business owner to try something new, or if that's not really what moves the needle\n* Anything that looks like it was designed by people who've never run a front desk\n\nHappy to share more details in the comments if anyone's interested. Appreciate any blunt criticism - that's more useful to us than politeness.",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 60,
+      "llm_reason": "作者是产品开发者，正在征求反馈，并非表达自身需求或购买意愿。"
+    },
+    {
+      "type": "comment",
+      "product": "dog grooming business",
+      "url": "https://www.reddit.com/r/smallbusiness/comments/1v7aka6/built_a_booking_platform_for_dog_grooming_salons/",
+      "post_title": "Built a booking platform for dog grooming salons — would appreciate honest feedback from small business owners who've dealt with scheduling/booking tools",
+      "text_full": "You mentioned DMs, phone calls, and generic apps as the mess you're replacing, but your post doesn't say if the platform itself handles phone bookings, or just the online form. That gap is usually where salons lose the most, someone calling mid-groom who nobody can answer.",
+      "formula_signal_score": 2,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 65,
+      "llm_reason": "文本围绕宠物美容沙龙预订平台展开，与产品直接相关；评论指出平台缺乏电话预订处理这一关键痛点，暗示对该功能有需求，属于弱需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "dog grooming business",
+      "url": "https://www.reddit.com/r/smallbusiness/comments/1v7aka6/built_a_booking_platform_for_dog_grooming_salons/",
+      "post_title": "Built a booking platform for dog grooming salons — would appreciate honest feedback from small business owners who've dealt with scheduling/booking tools",
+      "text_full": "[removed]",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 35,
+      "llm_reason": "帖子直接涉及宠物美容预约平台，与产品高度相关；但作者是平台开发者，寻求反馈而非表达自身需求，需求信号弱。"
+    },
+    {
+      "type": "comment",
+      "product": "dog grooming business",
+      "url": "https://www.reddit.com/r/smallbusiness/comments/1v7aka6/built_a_booking_platform_for_dog_grooming_salons/",
+      "post_title": "Built a booking platform for dog grooming salons — would appreciate honest feedback from small business owners who've dealt with scheduling/booking tools",
+      "text_full": "**Friendly Reminder**\n\nr/smallbusiness is a question and answer subreddit. Ask a question about starting, owning, and growing a small business and the community answers. Posts that violate the rules listed in the sidebar will be removed. \n\n**Please do not conduct market research on our community.**\n\nWe are not your focus group and asking us about our pain points, needs, what is hardest about X, etc. is not asking about how small business works or for real help with running your small business. \n\nThese posts are subject to removal and given the community's disgust with the constant spamming of these posts you might just destroy your brand and contaminate your company search results. \n\nSeeing this message does not mean your post was automatically removed. If you asked about pain points or are directly or indirectly promoting a product please remove your post. Come back to post an honest question or give a knowledgeable response to someone else's question and leave your company name in your own profile. We can tell if you know what you're doing and the community can reach out if they need to.\n\n**We welcome honest question posts, especially from newcomers.** \nThank you for your post.\n\n*I am a bot, and this action was performed automatically. Please [contact the moderators of this subreddit](/message/compose/?to=/r/smallbusiness) if you have any questions or concerns.*",
+      "formula_signal_score": 10,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 35,
+      "llm_reason": "文本直接涉及狗美容沙龙预约平台，与产品相关；但内容是版主警告禁止市场调研，未表达寻找方案或购买意愿，反而否定此类行为。"
+    },
+    {
+      "type": "post",
+      "product": "meal prep app",
+      "url": "https://www.reddit.com/r/mealprep/comments/1vl4410/any_good_apps_for_meal_prepping/",
+      "text_full": "Any good apps for meal prepping?\nI’m tired of what's out there and seriously thinking of building my own app. Even if I'm the only one who used it I feel it would be worthwhile. Before jumping in, I'd there an app anyone actually like? if not what features do you wish it had? What type of meals do you meal prep? (I only do lunch meal prep).",
+      "formula_signal_score": 30,
+      "formula_signal_level": "medium",
+      "formula_signal_tags": [
+        "pain_point"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 85,
+      "llm_reason": "作者正在寻找好用的备餐应用，抱怨现有工具不好，并考虑自建，表达了对现有方案的不满和替换意愿。"
+    },
+    {
+      "type": "comment",
+      "product": "meal prep app",
+      "url": "https://www.reddit.com/r/mealprep/comments/1vl4410/any_good_apps_for_meal_prepping/",
+      "post_title": "Any good apps for meal prepping?",
+      "text_full": "I bet it works for someone who don’t mind eating the same stuff and has a lot of time. That’s not me.",
+      "formula_signal_score": 1,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 75,
+      "llm_reason": "帖子直接询问备餐应用，评论虽在吐槽现有方案‘菜品重复、耗时’，但反映出对更灵活、省时备餐工具的需求，属于抱怨现有工具的明确需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "meal prep app",
+      "url": "https://www.reddit.com/r/mealprep/comments/1vl4410/any_good_apps_for_meal_prepping/",
+      "post_title": "Any good apps for meal prepping?",
+      "text_full": "Excel. Pen and paper. Notes apps.",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 85,
+      "llm_reason": "帖子直接询问备餐应用推荐，明确表达寻找方案的需求；评论虽为替代工具，但整体围绕备餐应用，相关且构成需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "meal prep app",
+      "url": "https://www.reddit.com/r/mealprep/comments/1vl4410/any_good_apps_for_meal_prepping/",
+      "post_title": "Any good apps for meal prepping?",
+      "text_full": "[removed]",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 90,
+      "llm_reason": "直接询问好用的备餐应用，明确在寻找方案，属于强需求信号。"
+    },
+    {
+      "type": "post",
+      "product": "meal prep app",
+      "url": "https://www.reddit.com/r/mealprep/comments/1vfwxvj/free_android_meal_prepshopping_app_looking_for/",
+      "text_full": "Free Android meal prep/shopping app looking for testers\n[removed]",
+      "formula_signal_score": 40,
+      "formula_signal_level": "strong",
+      "formula_signal_tags": [
+        "solution_request"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 30,
+      "llm_reason": "文本与产品相关，但作者是在推广自己的应用并招募测试者，并非表达需求或购买意愿。"
+    },
+    {
+      "type": "post",
+      "product": "meal prep app",
+      "url": "https://www.reddit.com/r/mealprep/comments/1veaf8r/is_there_a_fully_manual_meal_prep_app/",
+      "text_full": "Is there a fully manual meal prep app?\nHi all, I am looking for a meal prep app that is as simple as it gets - creating own recipes, adding ingredients and counting summary of macros based on the ingredients. I don’t mind adding macros for each ingredient separately. I just want my own recipe book with macros. \n\nAll apps I’ve tried force me to add my body parameters, diet type, try to create a diet plan for me or suggest stuff to me - I don’t want any of that as I am quite aware of what I’m eating and what my body needs.\n\nIs there anything that would suit my needs? Just a simple calorie and macro calculator with recipe saving option, nothing more. No AI options, no goals etc.",
+      "formula_signal_score": 55,
+      "formula_signal_level": "strong",
+      "formula_signal_tags": [
+        "solution_request",
+        "advice_request"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 92,
+      "llm_reason": "用户明确在寻找完全手动的meal prep应用，抱怨现有应用强制添加身体参数和饮食计划，表达了对简单菜谱+宏量营养素计算工具的需求，属于强烈的需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "meal prep app",
+      "url": "https://www.reddit.com/r/mealprep/comments/1veaf8r/is_there_a_fully_manual_meal_prep_app/",
+      "post_title": "Is there a fully manual meal prep app?",
+      "text_full": "Hey my apps free version offers all that and more . If you’re interested in giving it a shot , MealPlanIQ. Available on android now, IOS soon,   \nNutrition tracking for snacks etc and it logs your nutrition as you cook your meals .",
+      "formula_signal_score": 27,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "money"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 85,
+      "llm_reason": "帖子询问是否存在完全手动的meal prep app，明确表达寻找方案的需求，且评论涉及app推荐，强相关。"
+    },
+    {
+      "type": "comment",
+      "product": "meal prep app",
+      "url": "https://www.reddit.com/r/mealprep/comments/1veaf8r/is_there_a_fully_manual_meal_prep_app/",
+      "post_title": "Is there a fully manual meal prep app?",
+      "text_full": "[removed]",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 90,
+      "llm_reason": "标题直接询问是否存在完全手动的备餐应用，表明正在寻找合意方案，属明确需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "meal prep app",
+      "url": "https://www.reddit.com/r/mealprep/comments/1veaf8r/is_there_a_fully_manual_meal_prep_app/",
+      "post_title": "Is there a fully manual meal prep app?",
+      "text_full": "Try my [IngrediPal](https://ingredipal.com/), you can import your own recipes create meal plan. Unlike most recipe app out there, it has rich database of ingredients with build in nutrition data so you don't have to manual add macro yourself. It's paid service but if you are casual importer, then free tier is plenty enough :)",
+      "formula_signal_score": 28,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "money"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 85,
+      "llm_reason": "帖子直接询问是否存在完全手动的备餐应用，明确表达寻找解决方案的需求；评论虽为推荐自家产品，但整体围绕该需求展开，需求信号强烈。"
+    },
+    {
+      "type": "post",
+      "product": "meal prep app",
+      "url": "https://www.reddit.com/r/mealprep/comments/1uza7lh/meal_prep_site/",
+      "text_full": "Meal Prep Site\nHey everyone. I just wanted to share this meal prep app that I’ve been working on. The idea came from my girlfriend and I as we both work full time and have a hard time finding what we want to eat after a long day. This has helped out out ALOT with gathering ideas, items we need, prep times, and a schedule. I hope some people will try it and tell us what we need to do differently with it.  \n   \n!!!We are not trying to promote this. We’re simply trying to help others that fall into our situation!!!",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 62,
+      "llm_reason": "文本直接介绍meal prep app，与产品高度相关；但作者是开发者而非用户，虽提到自身困难，却属于分享解决方案，并非在寻找方案或表达购买意愿，因此需求信号弱。"
+    },
+    {
+      "type": "comment",
+      "product": "meal prep app",
+      "url": "https://www.reddit.com/r/mealprep/comments/1uza7lh/meal_prep_site/",
+      "post_title": "Meal Prep Site",
+      "text_full": "You can't just say it's not promotion when it is.",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 20,
+      "llm_reason": "文本提到备餐网站，但评论仅质疑其是否为促销，未表达备餐需求或购买意愿。"
+    },
+    {
+      "type": "post",
+      "product": "crm for solo consultants",
+      "url": "https://www.reddit.com/r/consulting/comments/1sfzi6p/solofounders_crm/",
+      "text_full": "Solo-founder's CRM\nCurious how solo consultants or small advisory founders manage their CRM in practice. Right now I'm experimenting with a mix of tools: \\- Pipedrive for deals and pipeline \\- Airtable for contacts and organizations \\- Notion for meeting notes and context around relationships The rough flow is something like: relationships -opportunities -mandates It works okay so far, but I'm wondering if this kind of stack makes sense long term or if I'm overcomplicating things. \\- What CRM or system do you actually use day-to-day? \\- Do you keep everything in one tool or split it across several? Would love to hear what’s worked (or not) for other solo founders.",
+      "formula_signal_score": 40,
+      "formula_signal_level": "strong",
+      "formula_signal_tags": [
+        "solution_request"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 90,
+      "llm_reason": "作者是独立顾问，正在使用混合工具管理CRM，并质疑现有组合是否长期可行，寻求更优方案，明确表达了对适合solo顾问的CRM需求。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "url": "https://www.reddit.com/r/consulting/comments/1sfzi6p/solofounders_crm/",
+      "post_title": "Solo-founder's CRM",
+      "text_full": "What’s your volume at top of funnel? I’ve probably got ~100 relationships i keep in touch with. Excel sheet, sort last contacted by oldest to newest, and link to a summary of our prior convo. I could probably use better tooling but it’s working for me.",
+      "formula_signal_score": 2,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 65,
+      "llm_reason": "作者提到用Excel管理约100个关系，并承认‘可能需要更好的工具’，暗示对现有方案不满且有潜在替换意愿，但表示目前可用，信号中等。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "url": "https://www.reddit.com/r/consulting/comments/1sfzi6p/solofounders_crm/",
+      "post_title": "Solo-founder's CRM",
+      "text_full": "AI slop",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 55,
+      "llm_reason": "帖子标题明确讨论独立创始人的CRM，与产品相关；但评论仅评价内容为'AI slop'，未表达寻找方案、抱怨或购买意愿，不构成需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "url": "https://www.reddit.com/r/consulting/comments/1sfzi6p/solofounders_crm/",
+      "post_title": "Solo-founder's CRM",
+      "text_full": "Thanks.",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 20,
+      "llm_reason": "文本提到Solo-founder's CRM，与产品相关，但仅有一个感谢评论，未表达寻找方案或购买等需求信号。"
+    },
+    {
+      "type": "post",
+      "product": "crm for solo consultants",
+      "url": "https://www.reddit.com/r/CRMSoftware/comments/1vftouz/best_crm_for_solopreneurs_affordable_crm_software/",
+      "text_full": "Best CRM for Solopreneurs: Affordable CRM Software for Single Entrepreneurs\nI'm launching my own business and, as a solo entrepreneur, I'm looking for a CRM that's designed for one person rather than a large sales team. I don't need complex team collaboration or enterprise-level reporting. Instead, I'm looking for a CRM that helps me stay organized, automate repetitive tasks, and build better relationships with clients. I'm less concerned about features like team dashboards, advanced user permissions, or large-scale reporting, since I'll be the only person using the CRM. For freelancers, consultants, and solo business owners, which CRM has given you the best balance of affordability, automation, and customization?",
+      "formula_signal_score": 75,
+      "formula_signal_level": "strong",
+      "formula_signal_tags": [
+        "solution_request",
+        "money",
+        "optimization"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 92,
+      "llm_reason": "用户明确寻找适合单人顾问/个体创业者的CRM，符合产品定位，且表达了购买意愿和具体需求（自动化、客户关系管理）。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "url": "https://www.reddit.com/r/CRMSoftware/comments/1vftouz/best_crm_for_solopreneurs_affordable_crm_software/",
+      "post_title": "Best CRM for Solopreneurs: Affordable CRM Software for Single Entrepreneurs",
+      "text_full": "I use folk arguably u can also use Google Sheets and if it’s mostly emails even Google tasks can be turned into a pipeline",
+      "formula_signal_score": 1,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 85,
+      "llm_reason": "帖子直接讨论针对独立创业者的CRM选择，与产品高度相关；标题明确表达寻找/推荐CRM的需求，评论也涉及工具比较，属于需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "url": "https://www.reddit.com/r/CRMSoftware/comments/1vftouz/best_crm_for_solopreneurs_affordable_crm_software/",
+      "post_title": "Best CRM for Solopreneurs: Affordable CRM Software for Single Entrepreneurs",
+      "text_full": "100%. I even used Google voice for a bit so I didn’t send people to my cell.",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 45,
+      "llm_reason": "文本与solo consultant的CRM相关，评论虽认同CRM需求但未明确表达寻找方案或购买意愿。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "url": "https://www.reddit.com/r/CRMSoftware/comments/1vftouz/best_crm_for_solopreneurs_affordable_crm_software/",
+      "post_title": "Best CRM for Solopreneurs: Affordable CRM Software for Single Entrepreneurs",
+      "text_full": "Lol same",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 70,
+      "llm_reason": "帖子直接讨论面向独立创业者的CRM，与产品高度相关；评论虽简短但表示认同，暗示同样有寻找此类工具的需求。"
+    },
+    {
+      "type": "post",
+      "product": "crm for solo consultants",
+      "url": "https://www.reddit.com/r/plgbuilders/comments/1t57rfx/for_solo_founders_do_you_actually_use_your_crm_or/",
+      "text_full": "For solo founders: do you actually use your CRM or is it mostly a ghost town? Be honest.\nMine has 200 contacts, 11 deals marked in progress from 8 months ago, and a last activity date that I'd rather not look at. I set it up properly. Spent a weekend importing everything, building pipelines, writing templates. Felt productive. Then actual work happened and it became the thing I'd catch up on later. Now my real CRM is a pinned Slack message, a Notes app with initials I barely remember, and my sent folder. Genuinely curious if anyone has cracked this. Because every CRM I've tried was built for a sales team of 10, not one person juggling product, support, and growth at the same time. Do you actually keep yours updated? and if so, what made it stick?",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 85,
+      "llm_reason": "用户是独立创始人，明确抱怨现有CRM不适合单人使用，希望找到能坚持维护的CRM，属于强烈需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "url": "https://www.reddit.com/r/plgbuilders/comments/1t57rfx/for_solo_founders_do_you_actually_use_your_crm_or/",
+      "post_title": "For solo founders: do you actually use your CRM or is it mostly a ghost town? Be honest.",
+      "text_full": "The weekend setup that felt productive is such a recognizable trap you've essentially built a system for a version of yourself that has dedicated time to maintain it. that person doesn't exist once actual work starts. so the CRM becomes a monument to good intentions with a last activity date you're afraid to open. the pinned Slack message and sent folder being your real CRM isn't a failure, it's your actual workflow telling you what it needs. the question is whether something lightweight can wrap around that instead of replacing it.",
+      "formula_signal_score": 60,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "alternatives",
+        "optimization"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 85,
+      "llm_reason": "讨论针对独立顾问的CRM使用痛点，明确提出需要轻量级工具适配现有工作流而非替代，是明确的需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "url": "https://www.reddit.com/r/plgbuilders/comments/1t57rfx/for_solo_founders_do_you_actually_use_your_crm_or/",
+      "post_title": "For solo founders: do you actually use your CRM or is it mostly a ghost town? Be honest.",
+      "text_full": "A monument to good intentions is painfully accurate. You build it for a future version of yourself that never actually shows up. The real workflow telling you what it needs is the useful reframe though. Maybe the answer isn't a better CRM, it's just something that lives where the actual work is already happening.",
+      "formula_signal_score": 28,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "optimization"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 85,
+      "llm_reason": "评论明确抱怨CRM难以融入实际工作流，暗示现有工具不适用，并探索替代方案，符合独立顾问对CRM的需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "url": "https://www.reddit.com/r/plgbuilders/comments/1t57rfx/for_solo_founders_do_you_actually_use_your_crm_or/",
+      "post_title": "For solo founders: do you actually use your CRM or is it mostly a ghost town? Be honest.",
+      "text_full": "Every CRM became a ghost town until it was tied directly to onboarding and lifecycle triggers, because manually updating deal stages loses instantly to actual work unless the system updates itself from real user behavior",
+      "formula_signal_score": 27,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "optimization"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 90,
+      "llm_reason": "评论直接讨论独立顾问/创始人使用CRM的痛点，抱怨手动更新失败，隐含需要自动化、与用户行为绑定的CRM，符合产品需求信号。"
+    },
+    {
+      "type": "post",
+      "product": "crm for solo consultants",
+      "url": "https://www.reddit.com/r/consulting/comments/1tx3606/how_are_you_all_keeping_track_of_clients_solo/",
+      "text_full": "How are you all keeping track of clients? (Solo Consultants)\nI’m trying to organize my pipeline. Wondering if I actually need a proper CRM or if a messy spreadsheet is still the way to go for solo consulting. What do you use?",
+      "formula_signal_score": 15,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [
+        "advice_request"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 85,
+      "llm_reason": "作者是独立顾问，正在寻找客户和管道管理方案，明确考虑是否使用CRM，属于典型需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "url": "https://www.reddit.com/r/consulting/comments/1tx3606/how_are_you_all_keeping_track_of_clients_solo/",
+      "post_title": "How are you all keeping track of clients? (Solo Consultants)",
+      "text_full": "For a solo consultant? Just organize your spreadsheet",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 80,
+      "llm_reason": "帖子询问独立顾问如何管理客户，直接对应产品场景，表明在寻找解决方案。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "url": "https://www.reddit.com/r/consulting/comments/1tx3606/how_are_you_all_keeping_track_of_clients_solo/",
+      "post_title": "How are you all keeping track of clients? (Solo Consultants)",
+      "text_full": "Spreadsheets, the real ERP.",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 80,
+      "llm_reason": "帖子直接询问独立顾问如何管理客户，明确表达了对客户管理方案的需求；评论提到用电子表格，暗示现有工具不满意，存在替换意向。"
+    },
+    {
+      "type": "comment",
+      "product": "crm for solo consultants",
+      "url": "https://www.reddit.com/r/consulting/comments/1tx3606/how_are_you_all_keeping_track_of_clients_solo/",
+      "post_title": "How are you all keeping track of clients? (Solo Consultants)",
+      "text_full": "I am running a 150M+ budget / project using excel and power query and Microsoft forms lmao You use the tools your client will pay for…🤷‍♂️",
+      "formula_signal_score": 26,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "money"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 75,
+      "llm_reason": "帖子明确询问独立顾问如何跟踪客户，表现出对客户管理工具的需求，与面向独立顾问的CRM相关；评论提及使用Excel等工具但未否定需求，整体仍具信号。"
+    },
+    {
+      "type": "post",
+      "product": "invoicing tool for freelancers",
+      "url": "https://www.reddit.com/r/freelance/comments/1vc8m02/built_a_simple_invoicing_tool_for_freelancers_who/",
+      "text_full": "built a simple invoicing tool for freelancers who hate complicated software\n[removed]",
+      "formula_signal_score": 30,
+      "formula_signal_level": "medium",
+      "formula_signal_tags": [
+        "pain_point"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 30,
+      "llm_reason": "文本直接描述了为自由职业者构建简化开票工具，与产品相关，但属于作者自述推广，未体现寻找方案或购买意愿等需求信号。"
+    },
+    {
+      "type": "post",
+      "product": "bookkeeping software",
+      "url": "https://www.reddit.com/r/SaaS/comments/1vix664/i_built_a_lightweight_mac_app_to_answer_the_cost/",
+      "text_full": "I built a lightweight Mac app to answer the cost questions I couldn’t answer with spreadsheets\nI’m an indie developer running several small products, and I realized I could track revenue more easily than costs.  \n  \nI couldn’t quickly answer questions like:  \n  \n\\- Which tools and subscriptions am I paying for each month?  \n\\- What is each product carrying in cost?  \n\\- What expenses are scheduled for the next 30 days?  \n\\- Which subscriptions are still worth keeping?  \n\\- How long can my current budget last?  \n  \nSo I built MarginDeck, a lightweight local-first Mac app for indie developers and solo founders.  \n  \nIt helps record costs, review upcoming spend, understand estimated product-level costs, and check cash runway. It’s not meant to replace accounting software. It’s focused on the few numbers product builders need to make better monthly decisions.  \n  \nI built it because spreadsheets and generic bookkeeping tools weren’t giving me this view.  \n  \nHow do you currently keep track of these numbers?",
+      "formula_signal_score": 60,
+      "formula_signal_level": "strong",
+      "formula_signal_tags": [
+        "alternatives",
+        "money",
+        "advice_request"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 85,
+      "llm_reason": "作者明确抱怨电子表格和通用记账工具无法满足成本追踪需求，并开发了专门工具，属于强需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "bookkeeping software",
+      "url": "https://www.reddit.com/r/SaaS/comments/1vix664/i_built_a_lightweight_mac_app_to_answer_the_cost/",
+      "post_title": "I built a lightweight Mac app to answer the cost questions I couldn’t answer with spreadsheets",
+      "text_full": "[removed]",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 85,
+      "llm_reason": "作者因电子表格无法回答成本相关问题而自行开发应用，明确表达了现有工具不足、需要更专业记账软件的需求信号。"
+    },
+    {
+      "type": "post",
+      "product": "bookkeeping software",
+      "url": "https://www.reddit.com/r/SaaS/comments/1vc0vip/bought_a_boring_bookkeeping_practice_18_months/",
+      "text_full": "Bought a boring bookkeeping practice 18 months ago. The upsell that worked wasn't software, it was sending clients a one-page summary instead of a spreadsheet\n[removed]",
+      "formula_signal_score": 25,
+      "formula_signal_level": "medium",
+      "formula_signal_tags": [
+        "alternatives"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 30,
+      "llm_reason": "文本提及记账业务，但主要讨论追加销售策略而非软件需求，未表达寻找方案或购买意愿。"
+    },
+    {
+      "type": "post",
+      "product": "bookkeeping software",
+      "url": "https://www.reddit.com/r/SaaS/comments/1vb154w/how_much_invoice_data_are_you_entering_manually/",
+      "text_full": "how much invoice data are you entering manually?\nHi everyone. I am part of a three-person development team building a new software product.\n\nFor the past ten months, we have been working on a specific bookkeeping problem: having an invoice open in one window while manually entering supplier details, dates, totals, tax, line items, and other information into another.\n\nI am researching this because we are building a product to make that process easier.\n\nThis often means looking left and right between windows or pressing Alt-Tab again and again while trying to remember the value and not lose your place.\n\nWe are preparing a Windows private beta but I do not want to assume that this is still a serious problem if existing tools already solve it well.\n\nI would especially like to understand:\n\n* What software do you process invoices in?\n* Which parts are still manual?\n* Are you entering values into empty fields, checking prefilled values, or both?\n* What does your current OCR or invoice-capture tool regularly miss?\n* Would you find it useful to see the information you need just near the field?\n\nHonest criticism and examples of tools that already solve the problem are welcome",
+      "formula_signal_score": 35,
+      "formula_signal_level": "medium",
+      "formula_signal_tags": [
+        "money",
+        "optimization"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 40,
+      "llm_reason": "内容与记账软件高度相关，但作者是产品开发者而非潜在用户，未表达自身对解决方案的需求或购买意愿，只是在做市场调研。"
+    },
+    {
+      "type": "comment",
+      "product": "bookkeeping software",
+      "url": "https://www.reddit.com/r/SaaS/comments/1vb154w/how_much_invoice_data_are_you_entering_manually/",
+      "post_title": "how much invoice data are you entering manually?",
+      "text_full": "Low-Effort/AI content is auto-removed.\n\n*I am a bot, and this action was performed automatically. Please [contact the moderators of this subreddit](/message/compose/?to=/r/SaaS) if you have any questions or concerns.*",
+      "formula_signal_score": 2,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 40,
+      "llm_reason": "帖子标题询问手动输入发票数据量，与记账软件的数据录入场景相关，但仅为提问，未表达寻求方案或替换现有工具的明确需求，且评论为自动移除信息。"
+    },
+    {
+      "type": "comment",
+      "product": "bookkeeping software",
+      "url": "https://www.reddit.com/r/SaaS/comments/1vb154w/how_much_invoice_data_are_you_entering_manually/",
+      "post_title": "how much invoice data are you entering manually?",
+      "text_full": "[removed]",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 50,
+      "llm_reason": "帖子询问手动录入发票数据量，与记账软件处理发票功能相关，但未明确表达需求或抱怨，属于一般讨论。"
+    },
+    {
+      "type": "post",
+      "product": "yoga studio scheduling",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1u5y4m2/studio_owners_how_do_you_keep_classes_full/",
+      "text_full": "Studio owners: how do you keep classes full?\nI would LOVE to know from owner side: what strategies do you use to try to keep classes full? What are the roadblocks to have in classes full enough to pay the yoga teacher $65+? Is this just an issue with Marketing? Or are there not enough people in the community that actually want to go to yoga? Is it a membership pricing issue?",
+      "formula_signal_score": 75,
+      "formula_signal_level": "strong",
+      "formula_signal_tags": [
+        "solution_request",
+        "money",
+        "advice_request"
+      ],
+      "llm_relevant": false,
+      "llm_is_signal": false,
+      "llm_score": 20,
+      "llm_reason": "文本讨论提升课程上座率的策略，未涉及排课工具或相关需求，与产品不直接相关。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1u5y4m2/studio_owners_how_do_you_keep_classes_full/",
+      "post_title": "Studio owners: how do you keep classes full?",
+      "text_full": "it can be any of the above. yoga studios follow the 80/20 rule. 80% of business is from regulars. 20% is from transients. once you get your regulars established, new regulars are slow to convert. signing up for any type of membership is a commitment, and people hate commitments, most people live routine based lives, so they stick to what they do. offering trial specials, day passes, etc is good for the toe dippers, but conversion rate is low. and in general, pay is \"market based\". if they can't find teachers at whatever rate class, then they increase it. they aren't going to pay teachers a high amount just because, unless the teacher is popular, experienced/knowledgeable, and has been with the studio a while.",
+      "formula_signal_score": 7,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": false,
+      "llm_is_signal": false,
+      "llm_score": 10,
+      "llm_reason": "内容讨论瑜伽馆经营策略（常客/散客比例、会员转化、教师薪资），未提及排课或相关工具，无需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1u5y4m2/studio_owners_how_do_you_keep_classes_full/",
+      "post_title": "Studio owners: how do you keep classes full?",
+      "text_full": "Interesting. Do you own a studio?",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 40,
+      "llm_reason": "帖子讨论瑜伽馆课程满员，与排课运营相关，但评论仅询问是否开店，未表达需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1u5y4m2/studio_owners_how_do_you_keep_classes_full/",
+      "post_title": "Studio owners: how do you keep classes full?",
+      "text_full": "Why are they getting downvoted for asking a simple question?",
+      "formula_signal_score": 0,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": false,
+      "llm_is_signal": false,
+      "llm_score": 0,
+      "llm_reason": "评论讨论的是被踩问题，与瑜伽工作室排课无关"
+    },
+    {
+      "type": "post",
+      "product": "yoga studio scheduling",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1tvyx5i/advice_please_for_my_new_studio/",
+      "text_full": "Advice, please, for my new studio\nI just opened a new studio, and it's all new terrain for me to be on this side of teaching. Up to now, I have taught everything, but I just hired my first teacher. So, I'm trying to figure out a schedule. My question is this: which weekday mornings are the slowest and which are the busiest in your experience? Any advice is greatly appreciated!",
+      "formula_signal_score": 15,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [
+        "advice_request"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 40,
+      "llm_reason": "内容涉及瑜伽工作室排课时间安排，与产品主题相关，但作者仅询问经验建议，未提及工具或购买意愿。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1tvyx5i/advice_please_for_my_new_studio/",
+      "post_title": "Advice, please, for my new studio",
+      "text_full": "Right off the bat, I think that this is really going to come down to what your city/town is like. When I lived in a really big city, class times were geared toward the schedule of a typical young professional. Now, I live in a pretty small city where I’m constantly shocked at how often and how early businesses are closed after spending most of my life elsewhere. Here’s what is and isn’t working for us in my current small city: WELL ATTENDED: - Friday mornings, all - Tues, Weds, Thurs at 6:30 AM - Gentle yoga at 10:00 or 11:00 AM, every day — attended by a large, loyal group of retired seniors LOW ATTENDANCE: - 9:30 AM on any day except for Friday. Doesn’t seem to matter what type of class. It’s been a rough time slot for us across the board. I don’t know why Reddit keeps effing up my formatting. I swear I tried to make this comment readable 😭",
+      "formula_signal_score": 8,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": false,
+      "llm_is_signal": false,
+      "llm_score": 5,
+      "llm_reason": "内容仅讨论瑜伽课程的时间段出勤情况，未涉及排课软件或任何工具需求，与产品无关。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1tvyx5i/advice_please_for_my_new_studio/",
+      "post_title": "Advice, please, for my new studio",
+      "text_full": "As someone who takes and loves the 9:30 class it’s probably because it’s an awkward schedule. It’s too late for the 9-5 people even the remote ones. It seems like most people at least from what I gathered in my social circle usually have their first meeting of the day around 10:30/11ish. However, for someone who used to be a student and now is unemployed and/or works odd jobs and mainly work nights, it’s perfect for me. If I get off work at midnight, I can still get 9 hours of sleep and go to yoga and get my day started. If I am not working I can have a lazy morning and make my way to class.",
+      "formula_signal_score": 40,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "pain_point"
+      ],
+      "llm_relevant": false,
+      "llm_is_signal": false,
+      "llm_score": 10,
+      "llm_reason": "评论讨论的是瑜伽课程时间安排的个人偏好，未提及排课软件或管理工具，与‘瑜伽工作室排课’产品无直接关联，也未表达寻找方案或抱怨现有工具的诉求。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1tvyx5i/advice_please_for_my_new_studio/",
+      "post_title": "Advice, please, for my new studio",
+      "text_full": "For our studio, 8:45 and 9:30 are also the perfect time slots for parents who have just dropped kids off at school. That’s the majority of what I see in classes at that time",
+      "formula_signal_score": 1,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 50,
+      "llm_reason": "评论提到特定时段适合家长下课，与瑜伽馆排课相关，但仅陈述观察，无需求或抱怨信号"
+    },
+    {
+      "type": "post",
+      "product": "yoga studio scheduling",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1uelm83/yoga_studio_opening_in_slow_months_any_tips/",
+      "text_full": "Yoga Studio opening in slow months any tips?\nHello everyone! I just opened a cute little non-heated yoga studio in Denver, Colorado. Before I get into my questions about workshops, scheduling, and creative marketing ideas I want to share my why at the very bottom of this post and love which led me hear, but it will be condensed (go to bottom if your curious) Well my questions for everyone (and feel free to ask my questions): 1) I opened in the spring right before slow season fully aware of this with the goal to take time this summer to plan our workshops that are not the MLM uh sub says i cant say it exavtly but we all know what I mean programming that has taken over yoga in the united states. What workshops have you attended, held, or seen that connect our on the mat and off the mat practices? 2) When???? When should I hold workshops??? I believe sundays, saturday and Fridays are best. I would like to create sundays as a strong energy here, and our sundays are performing decently already. But then timing what time on these days?? I have thoughts but I want to hear from others 3) What crazy creative fun loving marketing campaigns have you seen studios do that work? My why for workshops is to provide continuing education for yoga beyond the mat. How can we provide well rounded programming that builds a healthier tomorrow for our teachers and students. Workshops in the works are: \\- Journaling, looking for a prenatal and postnatal workshop to be help 3 times a year, a series on alignment verbal cuing and adjustments, I have a marketing background so business minded workshops, copyright and IP rights for creatives, art and yoga how do we combine our creative pursuits I don't plan on starting workshops until August with 1-3, then I would like to hold 5-8 a month during busy season. My story ish/why: When I was turning 20 my late mother had her 7th surgery for liposarcoma cancer of the fatty tissue in your abdominal area. She battled it on and off for 23 years. Coming up to her final surgerys she practiced yoga nearly often and hiked as many days as she could whether it be a 14ner or a cute little lake hike she was active in ways that aligned with the 8 limbs of yoga. In that time of life I had never seen her recover so quickly from a surgery be able to walk eat and feel wellrested. This was not just a physical recovery but a mental and spiritual one. I loved that. Fast forward my grandparents practiced yoga, very christian grandparents, but yoga opened them to being more accepting loving compassionate understanding and physically healthy. I was living with them as an adult for a few months as I found an apartment, and one of their three requirements was I have to attend weekly yoga. I was depressed, extremely underweight genetically just this was, and my mind ran laps around my actions. The other two were always make the bed when getting up and I must volunteer weekly. At the time I didn't connect all these other little details to my yoga practice but week by week it aligned. My roommate and I prior to that had the idea of a brand called Rainy Days focused on mental health awareness and the little things mattering. Well skippity skip around I have opened Rainy Days Yoga alongside Rainy Days Gallery two seperate businesses with science and philosophy of both supporting our beautiful journeys with a mental health focus.",
+      "formula_signal_score": 55,
+      "formula_signal_level": "strong",
+      "formula_signal_tags": [
+        "solution_request",
+        "advice_request"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 35,
+      "llm_reason": "帖子讨论瑜伽工作室运营，提及排课但主要询问工作坊和营销建议，未表达对排课工具的需求或替代意愿。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1uelm83/yoga_studio_opening_in_slow_months_any_tips/",
+      "post_title": "Yoga Studio opening in slow months any tips?",
+      "text_full": "I don't want to be that person, but isn't this market research that should have been completed before opening your doors?",
+      "formula_signal_score": 1,
+      "formula_signal_level": "weak",
+      "formula_signal_tags": [],
+      "llm_relevant": false,
+      "llm_is_signal": false,
+      "llm_score": 5,
+      "llm_reason": "文本内容关于瑜伽工作室淡季经营和市场调研，未涉及排课/预约等调度功能，且无需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1uelm83/yoga_studio_opening_in_slow_months_any_tips/",
+      "post_title": "Yoga Studio opening in slow months any tips?",
+      "text_full": "Respectfully disagree. As a business owner I know things are always evolving and it’s so important to ask these questions and stay curious. Opening the doors is better than sitting in the idea forever",
+      "formula_signal_score": 32,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "alternatives"
+      ],
+      "llm_relevant": false,
+      "llm_is_signal": false,
+      "llm_score": 10,
+      "llm_reason": "文本为瑜伽工作室开业相关的评论，但讨论的是经营心态，未涉及排课或工具，与产品无关且无需求信号。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1uelm83/yoga_studio_opening_in_slow_months_any_tips/",
+      "post_title": "Yoga Studio opening in slow months any tips?",
+      "text_full": "As am I. What to offer and when are some of the most basic things to consider for a yoga studio. What to teach should also be largely driven by the studio's branding/image and who their target audience is - so yes, it's the kind of thing that should have been done before opening. Further, to your point re: 'sitting in the idea forever' - in addition to something that should have been an early consideration, it's nothing that should take so long as to set timing back any appreciable amount if at all. Workshops are a core offering - and especially at the frequency OP states they want to be offering them? It should have been in the works far more than 6 weeks ahead of an anticipated start date. OP is asking about the absolute bare minimum - topics and timing. Most teachers I know can rattle off at least a few workshop ideas based on their own interests, and it takes all of 20 minutes to look at other studio websites to see when the majority are offered and how. I wish OP the best - running a studio can be wonderful - but that they are more worried about sharing their why than having a plan to execute in addition to having overlooked such key topics doesn't bode well.",
+      "formula_signal_score": 45,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "solution_request"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 60,
+      "llm_reason": "文本讨论瑜伽工作室的课程内容与时间安排，与排课相关，但主要是运营建议而非寻找解决方案或购买意愿。"
+    },
+    {
+      "type": "post",
+      "product": "yoga studio scheduling",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1r0x23g/studio_owners_how_do_you_deal_with_half_empty/",
+      "text_full": "Studio owners - how do you deal with half empty classes?\nI'm a business student working on a project about pricing in the fitness industry and this is something I keep running into in my research. It seems like a ton of boutique studios have classes that only fill to like 40-60% capacity, especially off-peak slots weekday mornings, early afternoons, that random Wednesday evening one. I'm genuinely curious how you all handle it in practice? \\- Just accept it as part of the business? \\- Discount last-minute spots? \\- Use ClassPass or Groupon? (And if so, do those clients actually stick around or are they mostly deal-hunters?) \\- Something else entirely? The other thing I've been noodling on for my project, would some kind of group pricing model ever work? Like instead of giving away half your revenue to ClassPass, what if the price just dropped automatically as more people signed up? So if 8 people book it's $18 each, if 15+ it drops to $15. The idea being clients would actually want to share it with friends because it lowers their own price too. On paper it sounds cool but I have no idea if that would actually work in a real studio. Would love to hear from anyone who's dealt with the empty class problem. What's worked, what hasn't, and if that group pricing thing sounds dumb or interesting. Any insight helps a lot with my project.",
+      "formula_signal_score": 100,
+      "formula_signal_level": "strong",
+      "formula_signal_tags": [
+        "solution_request",
+        "alternatives",
+        "money",
+        "advice_request"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 25,
+      "llm_reason": "内容涉及瑜伽工作室课程上座率与定价策略，与排课相关但重点在商业模式而非软件工具；作者为调研项目提问，未表达寻找或替换排课系统的需求。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1r0x23g/studio_owners_how_do_you_deal_with_half_empty/",
+      "post_title": "Studio owners - how do you deal with half empty classes?",
+      "text_full": "The model for my boutique studio is membership. Our fixed costs are paid by memberships so it doesn’t matter if 6am class has 1 or 20 people, the fixed cost are covered. MINDBODY offer a dynamic pricing option, but people hate dynamic pricing so that feature is turned off. You are welcome to pm me if you have any questions",
+      "formula_signal_score": 28,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "money"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 40,
+      "llm_reason": "文本涉及瑜伽工作室的课程上座率管理，与排课相关，但主要讨论会员模式和动态定价，未表达对排课工具的寻址或抱怨，需求信号较弱。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1r0x23g/studio_owners_how_do_you_deal_with_half_empty/",
+      "post_title": "Studio owners - how do you deal with half empty classes?",
+      "text_full": "I appreciate your insight! Helps a lot! Could you let me know why people hate dynamic pricing? I would think if a studio's model is memberships, would my model help attract more people to the classes with the goal of converting them into memberships?",
+      "formula_signal_score": 27,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "money"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": true,
+      "llm_score": 62,
+      "llm_reason": "讨论半空课程的处理方法，涉及课程排期与上座率问题，与瑜伽馆排课场景相关；作者在探索如何提高课程人数（询问动态定价策略），显示出改善运营的潜在需求。"
+    },
+    {
+      "type": "comment",
+      "product": "yoga studio scheduling",
+      "url": "https://www.reddit.com/r/YogaTeachers/comments/1r0x23g/studio_owners_how_do_you_deal_with_half_empty/",
+      "post_title": "Studio owners - how do you deal with half empty classes?",
+      "text_full": "People hate dynamic pricing because 1) they want price to be predictable and 2) if they pay a certain price and then the price drops, they feel cheated that they paid a higher price. Also, with your model, people are going to wait to sign up because they’re waiting for the price to drop.",
+      "formula_signal_score": 27,
+      "formula_signal_level": "signal",
+      "formula_signal_tags": [
+        "money"
+      ],
+      "llm_relevant": true,
+      "llm_is_signal": false,
+      "llm_score": 60,
+      "llm_reason": "文本讨论瑜伽馆课程空位及定价策略，与排课运营相关，但无寻找方案或工具替代的明确需求信号。"
+    }
+  ]
+}

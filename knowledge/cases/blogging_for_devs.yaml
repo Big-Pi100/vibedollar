@@ -1,0 +1,75 @@
+id: blogging_for_devs
+name: Blogging for Devs
+status: active
+tagline: Email course, newsletter, and paid community that teaches developers how
+  to grow their blogs through writing
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Monica Lent
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Ahrefs
+  - Descript
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 1300
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: ''
+  core_insight: Grew from a newsletter to $50K+ in revenue; reached $1K MRR in 2 months
+    via Twitter growth
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/blogging-for-devs-free-email-course-newsletter
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-08T02:18:59Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:18:59Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:18:59Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:18:59Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:18:59Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:18:59Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:18:59Z'
+category: education

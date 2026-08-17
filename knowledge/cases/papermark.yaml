@@ -1,0 +1,142 @@
+id: papermark
+name: Papermark
+status: active
+tagline: Open-source document sharing and analytics platform, an alte
+description: Open-source document sharing and analytics platform, an alternative to
+  DocSend, providing real-time engagement insights for shared documents.
+url: https://papermark.io
+platform: ''
+founder:
+  name: Marc Seitz
+  age: 0
+  background: Self-taught programmer with a background in finance and physics, over
+    10 years of software experience, open-source advocate.
+  prev_experience: ''
+build:
+  tools:
+  - Next.js
+  - Tailwind CSS
+  - Vercel Postgres
+  - Prisma
+  - Vercel Blob
+  - Next-Auth
+  team_size: 1
+  tech_stack: Next.js + Tailwind CSS + Vercel Postgres + Prisma + Vercel Blob + Next-Auth
+business:
+  revenue_mrr: 60000
+  timeline: 3 days (weekend MVP), launched May 2023
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - No way to know how shared documents are actually used
+  - Lack of real-time engagement analytics for shared links
+  - Difficulty keeping shared documents secure (password, watermark, access control)
+  product_insight: Structured as an open-source project from day one — built a DocSend
+    alternative in a weekend, let the community validate it, then monetized the hosted
+    version with subscriptions and add-ons. Open source served as both distribution
+    and trust-building, while the hosted SaaS captured revenue.
+  core_insight: 'Tweet-first validation: announced the open-source DocSend alternative
+    on Twitter, got ~40K views in hours, built the MVP over the weekend, launched
+    with a tweet that hit ~100K views, and quickly converted interest into paying
+    customers.'
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/papermark-639072
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T02:40:22Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-13T02:40:22Z'
+    url:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-13T02:40:22Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-13T02:40:22Z'
+    build.tech_stack:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-13T02:40:22Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:40:22Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:40:22Z'
+story:
+  paragraphs:
+  - 'Marc Seitz, a self-taught programmer with a background in finance and physics,
+    spent over a decade building software before founding Papermark. The idea came
+    from a simple frustration: teams could create documents everywhere, but had no
+    clear way to see how those documents were actually consumed. To answer that, he
+    built an open-source alternative to DocSend over a single weekend in May 2023,
+    using Next.js, Tailwind CSS, Vercel Postgres, Prisma, Vercel Blob, and Next-Auth.
+    The three-day MVP focused on secure sharing with real-time engagement analytics.'
+  - Before writing much code, Seitz tested the concept in public. An early tweet about
+    building an open-source DocSend alternative pulled in around 40,000 views within
+    hours, which convinced him to finish the weekend MVP. The launch tweet followed
+    with roughly 100,000 views and hundreds of likes. He later amplified that momentum
+    on Product Hunt, where the product earned 850 upvotes, 4,000 site visitors, and
+    300 signups. Engaging with open-source communities on Discord, Reddit, and GitHub
+    turned early followers into contributors and helped the project spread organically.
+  - 'Papermark was structured as an open-source project from day one, which gave it
+    distribution and trust. The code was free, while the hosted version generated
+    revenue through subscriptions and add-ons for teams that wanted password protection,
+    watermarking, and viewer analytics without running their own infrastructure. This
+    dual model proved durable: the business reached $60,000 in monthly recurring revenue
+    and became profitable while remaining a one-founder company. The open-source codebase
+    also kept acquisition costs low because users and contributors discovered the
+    product through GitHub and community channels rather than paid advertising.'
+  - 'The build taught Seitz that public validation can replace a product roadmap.
+    Sharing the idea on Twitter before launch let him test demand for free, and the
+    weekend MVP turned that attention into a real business. He also leaned on user
+    feedback to decide what to build next, expanding from PDFs to formats like Notion
+    after hearing requests. The underlying lesson is repeatable: launch a lean open-source
+    tool to build trust, let the community guide iteration, and charge only for the
+    convenience of a hosted, secure version.'
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '100000'
+  - '2023'
+  - '300'
+  - '4000'
+  - '40000'
+  - '60000'
+  - '850'
+  - auth
+  - blob
+  - discord
+  - hunt
+  - marc
+  created_at: '2026-08-13T02:40:49Z'
+category: utility

@@ -1,0 +1,45 @@
+id: kayelleappscom
+name: kayelleapps.com
+status: active
+tagline: Text-based idle RPG for iOS and Android with long-term progression systems,
+  inspired by RuneScape and Melvor Idle.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Ken Law
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Not specified (software engineering background, 12 years in big tech)
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 10000
+  timeline: Initial prototype launched around Thanksgiving 2024; continuous development
+    over years.
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Built the game founder personally wanted to play; grew through organic
+    app store discovery and word-of-mouth without paid marketing until after six months;
+    monetized immediately with $10 sale on day 3.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/kayelleapps-com
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: mobile_app

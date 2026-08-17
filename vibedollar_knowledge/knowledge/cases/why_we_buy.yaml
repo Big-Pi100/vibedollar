@@ -1,0 +1,70 @@
+id: why_we_buy
+name: Why We Buy
+status: active
+tagline: A minimal blogging platform for developers and writers
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Bhanu Teja Pachipulusu
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - No AI tools mentioned; likely traditional web stack
+  team_size: 1
+  tech_stack: 'React, Tailwind CSS, and React Icons - User interface for entering
+    search queries, selecting location and category - Uses`next/router` for client-side
+    navigation ### Backend (Flask) Uses: - `PRAW` to'
+business:
+  revenue_mrr: 85000
+  timeline: ~6 weeks to first 50 customers
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - Reddit
+  - affiliate
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Built in public on Twitter, sharing updates and milestones to acquire
+    initial customers
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/why-we-buy-671241
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: content
+enrichment:
+  last_run_at: '2026-08-15T02:19:12Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:19:12Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:19:12Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:19:12Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:19:12Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:19:12Z'

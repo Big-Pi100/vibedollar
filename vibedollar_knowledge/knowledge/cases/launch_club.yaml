@@ -1,0 +1,49 @@
+id: launch_club
+name: Launch Club
+status: active
+tagline: All-in-one SaaS platform offering early-stage startups essential tools like
+  billing, CRM, and email marketing.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: 'Geoff Roberts (co-founders: Dimitris Georgakopoulos, Dave Wong)'
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Stripe
+  - Unknown full stack
+  team_size: 1
+  tech_stack: (30) Search engines Algolia Programming languages Node
+business:
+  revenue_mrr: 29000
+  timeline: 730 days
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - Reddit
+  - organic
+  - SEO
+  - Content marketing
+  - Twitter
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Bootstrapped all-in-one solution for membership businesses, built
+    over two years by a small team with deep domain experience from previous startup.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/launch-club
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: content

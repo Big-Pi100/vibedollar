@@ -1,0 +1,43 @@
+{
+  "slug": "the_feed_media",
+  "title": "Ash用1周做出The Feed Media，月入$85K",
+  "description": "「The Feed Media」月入$85K，怎么做到的？ Text-to-video content repurposing SaaS for Twitter creators, 核心洞察：Leveraged existing market demand (creators paying ",
+  "keywords": "The Feed Media,content,独立开发者,月入$85K",
+  "date": "2026-08-16",
+  "tags_html": "<span>content</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、The Feed Media：$85K，从0到1怎么做到的？</h2><p>这是The Feed Media的故事——Ash，1周从零做出这款产品，如今<strong>月入$85K</strong>。</p><p>Text-to-video content repurposing SaaS for Twitter creators, automatically converting X posts to videos for TikTok and YouTube.</p><h2>二、创始人是谁</h2><p>创始人<strong>Ash (co-founder, team of 2)</strong>。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：AI voice narration、voice cloning、text-to-video AI。技术栈：is a huge plus。</p><h2>四、收入、定价与增长</h2><p>时间线：1 week。</p><p>主要渠道：Twitter。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Leveraged existing market demand (creators paying VAs for repurposing) and built a fully automated solution; freemium model drove rapid adoption.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Leveraged existing market demand (creators paying VAs for repurposing) and built a fully automated solution; freemium model drove rapid adoption.</strong></p><p><strong>第二课：先选一个渠道打透</strong>——Twitter 是他们最有效的获客方式。</p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Ash用1周做出The Feed Media，月入$85K",
+    "description": "「The Feed Media」月入$85K，怎么做到的？ Text-to-video content repurposing SaaS for Twitter creators, 核心洞察：Leveraged existing market demand (creators paying ",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Ash用1周做出The Feed Media，月入$85K",
+        "item": "https://vibedollar.net/cases/the_feed_media/"
+      }
+    ]
+  }
+}

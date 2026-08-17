@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Account — vibedollar</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<style>
+  :root { --bg:#0f1117; --fg:#e6e8ee; --muted:#8b8a9e; --border:#23263a; --accent:#7c6cf0; --ok:#2ecc71; --err:#ff6b6b; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--fg); font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  .nav { max-width:1000px; margin:0 auto; padding:24px 20px 0; display:flex; justify-content:space-between; align-items:center; }
+  .nav a { color:var(--muted); text-decoration:none; font-size:14px; }
+  .nav a:hover { color:var(--accent); }
+  .wrap { max-width:1000px; margin:0 auto; padding:40px 20px 60px; }
+  h1 { font-size:30px; margin-bottom:8px; color:#fff; }
+  .sub { color:var(--muted); margin-bottom:28px; max-width:680px; }
+  .steps { display:flex; gap:8px; margin-bottom:32px; flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; padding-bottom:4px; }
+  .step { padding:8px 18px; border:1px solid var(--border); border-radius:8px; font-size:13px; color:var(--muted); background:transparent; white-space:nowrap; }
+  .step.active { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  .step.done { border-color:var(--accent); color:var(--accent); }
+  .panel { display:none; }
+  .panel.active { display:block; }
+  .card { border:1px solid var(--border); border-radius:12px; padding:28px 26px; background:linear-gradient(180deg,#151827,#10131c); max-width:640px; }
+  .card h2 { font-size:20px; color:#fff; margin-bottom:6px; }
+  .card p { color:var(--muted); font-size:14px; margin-bottom:16px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:14px 0 6px; }
+  input[type=email], input[type=text], input[type=password], input[type=number] {
+    width:100%; max-width:420px; padding:11px 12px; border-radius:8px; border:1px solid var(--border);
+    background:#0b0d13; color:var(--fg); font-size:16px; /* 16px 防止 iOS 聚焦自动放大 */
+  }
+  input:focus { outline:none; border-color:var(--accent); }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:16px; }
+  .btn { display:inline-block; padding:11px 20px; min-height:44px; border-radius:8px; border:1px solid transparent; cursor:pointer;
+         font-weight:600; font-size:14px; background:var(--accent); color:#fff; text-decoration:none; }
+  .btn:hover { filter:brightness(1.1); }
+  .btn:disabled { opacity:.55; cursor:not-allowed; }
+  .btn.ghost { background:transparent; border-color:var(--border); color:var(--fg); }
+  .btn.green { background:var(--ok); color:#06230f; }
+  .link { background:none; border:none; color:var(--accent); cursor:pointer; font-size:13px; padding:0; text-decoration:underline; }
+  .msg { display:none; margin-top:16px; padding:10px 12px; border-radius:8px; font-size:14px; }
+  .msg.ok { display:block; background:rgba(46,204,113,.12); border:1px solid rgba(46,204,113,.35); color:var(--ok); }
+  .msg.err { display:block; background:rgba(255,107,107,.10); border:1px solid rgba(255,107,107,.35); color:var(--err); }
+  .keybox { display:flex; gap:10px; align-items:center; background:#0b0d13; border:1px solid var(--border); border-radius:8px; padding:12px 14px; margin-top:14px; flex-wrap:wrap; }
+  .keybox code { font-size:14px; word-break:break-all; overflow-wrap:anywhere; color:#fff; }
+  .warn { color:#f5c26b; font-size:13px; margin-top:12px; }
+  .bal-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:14px; margin:18px 0; }
+  .bal-cell { background:#0b0d13; border:1px solid var(--border); border-radius:10px; padding:14px 16px; }
+  .bal-num { font-size:22px; font-weight:700; color:#fff; }
+  .bal-label { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; margin-top:2px; }
+  table.quota { width:100%; border-collapse:collapse; margin-top:10px; font-size:14px; }
+  table.quota th, table.quota td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); }
+  table.quota th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  .plans { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:14px; margin:18px 0; max-width:720px; }
+  .plan-card { border:1px solid var(--border); border-radius:10px; padding:16px 14px; cursor:pointer; background:#0b0d13; transition:border-color .15s, box-shadow .15s; }
+  .plan-card:hover { border-color:var(--accent); }
+  .plan-card.selected { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+  .plan-card h3 { font-size:16px; color:#fff; margin-bottom:4px; }
+  .plan-card .price { font-size:18px; font-weight:700; color:var(--accent); }
+  .plan-card .per { font-size:12px; color:var(--muted); }
+  .topup-block { margin-top:24px; border:1px solid var(--border); border-radius:12px; padding:20px 18px; background:#0b0d13; max-width:760px; }
+  .topup-block.selected { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+  .topup-block h3 { font-size:16px; color:#fff; margin-bottom:4px; }
+  .topup-sub { color:var(--muted); font-size:13px; margin-bottom:16px; max-width:640px; }
+  .topup-channels { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:14px; }
+  .topup-channel { border:1px solid var(--border); border-radius:10px; padding:16px 14px; background:#10131c; display:flex; flex-direction:column; }
+  .topup-channel h4 { font-size:14px; color:#fff; margin-bottom:12px; }
+  .topup-row { display:flex; gap:8px; align-items:center; margin-bottom:12px; }
+  .topup-row input[type=number] { flex:1; max-width:none; width:100%; }
+  .topup-currency { color:var(--accent); font-weight:700; font-size:17px; }
+  .topup-presets { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+  .preset-btn { padding:7px 12px; border:1px solid var(--border); border-radius:8px; background:transparent; color:var(--fg); font-size:13px; cursor:pointer; transition:border-color .15s, color .15s; }
+  .preset-btn:hover { border-color:var(--accent); color:var(--accent); }
+  .topup-hint { color:var(--muted); font-size:12px; margin:0 0 14px; }
+  .topup-channel .btn { width:100%; text-align:center; }
+  .pay-actions { display:flex; gap:12px; flex-wrap:wrap; margin-top:20px; }
+  #qr-area { margin-top:18px; min-height:220px; }
+  #qr-area img, #qr-area canvas { display:block; }
+  .zh { color:var(--muted); font-size:13px; margin-top:14px; }
+  .foot { max-width:1000px; margin:0 auto; padding:28px 20px 44px; border-top:1px solid var(--border); font-size:13px; color:var(--muted); }
+  .foot a { color:var(--muted); text-decoration:none; }
+  .foot a:hover { color:var(--accent); }
+  /* 移动端: 微信扫码用户常见小屏 */
+  @media (max-width: 560px) {
+    .wrap { padding:24px 14px 40px; }
+    .nav { padding:18px 14px 0; }
+    .card { padding:20px 16px; }
+    h1 { font-size:24px; }
+    .btn { width:100%; text-align:center; }
+    .row .btn { flex:1 1 100%; }
+    .keybox { flex-direction:column; align-items:stretch; }
+    .keybox .btn { flex:0 0 auto; }
+    .bal-grid { grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; }
+    #qr-area img, #qr-area canvas { max-width:100%; height:auto; }
+  }
+</style>
+</head>
+<body>
+<div class="nav">
+  <a href="/">← vibedollar</a>
+  <span><a href="/pricing.html">Pricing</a> &middot; <a href="/terms.html">Terms</a> &middot; <a href="/privacy.html">Privacy</a></span>
+</div>
+<div class="wrap">
+  <h1>Account</h1>
+  <p class="sub">Register for an API key, check your balance, and unlock a plan — all in one place.</p>
+
+  <div class="steps">
+    <div class="step active" data-step="1">1 · Register</div>
+    <div class="step" data-step="2">2 · Verify</div>
+    <div class="step" data-step="3">3 · Account</div>
+    <div class="step" data-step="4">4 · Pay</div>
+  </div>
+
+  <!-- Step A: Register -->
+  <div id="panel-register" class="panel active">
+    <div class="card">
+      <h2>Register</h2>
+      <p>Enter your email — we’ll send you a 6-digit verification code.</p>
+      <label for="reg-email">Email address</label>
+      <input type="email" id="reg-email" placeholder="you@example.com" autocomplete="email">
+      <div class="row">
+        <button class="btn" id="reg-send">Send verification code</button>
+      </div>
+      <div id="reg-msg" class="msg"></div>
+      <div class="row">
+        <button class="link" id="have-key-toggle" style="display:inline-block">Already have an API key? Enter it instead</button>
+      </div>
+      <div id="existing-key-wrap" style="display:none">
+        <label for="existing-key">Paste your API key</label>
+        <input type="password" id="existing-key" placeholder="vibedollar_…" autocomplete="off" spellcheck="false">
+        <div class="row">
+          <button class="btn ghost" id="existing-key-submit">Continue</button>
+        </div>
+        <div id="existing-msg" class="msg"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step B: Verify -->
+  <div id="panel-verify" class="panel">
+    <div class="card">
+      <h2>Verify your email</h2>
+      <p>We sent a 6-digit code to <b id="verify-email" style="color:#fff"></b>.</p>
+      <label for="verify-code">Verification code</label>
+      <input type="text" id="verify-code" placeholder="123456" maxlength="6" inputmode="numeric" autocomplete="one-time-code">
+      <div class="row">
+        <button class="btn" id="verify-btn">Verify</button>
+        <button class="btn ghost" id="resend-btn">Resend code</button>
+      </div>
+      <div id="verify-msg" class="msg"></div>
+    </div>
+  </div>
+
+  <!-- Step C: Account -->
+  <div id="panel-account" class="panel">
+    <div class="card">
+      <h2>Your account</h2>
+      <p>Your API key, wallet balance, tier, and monthly tool quotas — all in one view.</p>
+
+      <div id="key-onetime" style="display:none">
+        <p><strong style="color:#fff">Here is your API key.</strong> It is shown only once — copy and save it now. If you close this page, you’ll need to register again with the same email.</p>
+        <div class="keybox">
+          <code id="api-key-text"></code>
+          <button class="btn green" id="copy-key-btn">Copy</button>
+        </div>
+        <div class="warn">Keep this key private. Anyone with it can use your quota.</div>
+      </div>
+
+      <p style="margin-top:16px">API key: <code id="api-key-masked" style="color:#fff;word-break:break-all"></code>
+        <button class="link" id="toggle-key-btn">Show</button>
+        <button class="link" id="copy-key-btn-2">Copy</button>
+        <span id="copy-hint" style="display:none;color:var(--ok);font-size:13px"></span>
+      </p>
+      <p class="warn" style="margin-top:6px" id="key-visible-warn" hidden>Your full key is visible on screen. Make sure no one is watching, and keep it out of screenshots.</p>
+
+      <div id="account-view"></div>
+      <div id="upgrade-hint" style="display:none;margin-top:14px;border:1px solid var(--border);border-radius:10px;padding:14px 16px;background:#0b0d13">
+        <p style="margin-bottom:10px;color:var(--fg);font-size:14px"><strong>You’re on the free tier.</strong> Upgrade to unlock more leads, full detail views, and higher rate limits.</p>
+        <button class="btn" id="upgrade-hint-btn">Choose a plan</button>
+      </div>
+
+      <div class="row">
+        <button class="btn" id="go-pay-btn">Upgrade / Pay</button>
+        <button class="btn ghost" id="logout-btn">Sign out</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step D: Pay -->
+  <div id="panel-pay" class="panel">
+    <div class="card" style="max-width:760px">
+      <h2>Unlock a plan</h2>
+      <p>Pick a plan, then pay with a card (global) or WeChat (China). Your tier is applied automatically after payment.</p>
+
+      <div class="plans">
+        <div class="plan-card" data-plan="starter">
+          <h3>Starter</h3>
+          <div class="price">$39<span class="per">/mo</span></div>
+          <div class="per">500 leads / month</div>
+        </div>
+        <div class="plan-card" data-plan="pro">
+          <h3>Pro</h3>
+          <div class="price">$79<span class="per">/mo</span></div>
+          <div class="per">3,000 leads / month</div>
+        </div>
+        <div class="plan-card" data-plan="welcome_credit">
+          <h3>Welcome Credit</h3>
+          <div class="price">$1.00</div>
+          <div class="per">One-time wallet top-up</div>
+        </div>
+      </div>
+
+      <!-- Top Up: 自由金额钱包充值（区别于 Welcome Credit 一次性福利） -->
+      <div class="topup-block" id="topup-block">
+        <h3>Wallet Top Up</h3>
+        <p class="topup-sub">Wallet top-up — credit for vibe_reddit over-quota calls. Each lead after your monthly quota: $0.05. Top up any amount, any time.</p>
+        <div class="topup-channels">
+          <div class="topup-channel">
+            <h4>Creem · card (USD)</h4>
+            <div class="topup-row">
+              <span class="topup-currency">$</span>
+              <input type="number" id="topup-usd" placeholder="输入充值金额（$1-$200）" min="1" max="200" step="any" inputmode="decimal">
+            </div>
+            <div class="topup-presets">
+              <button type="button" class="preset-btn" data-usd="5">$5</button>
+              <button type="button" class="preset-btn" data-usd="10">$10</button>
+              <button type="button" class="preset-btn" data-usd="20">$20</button>
+              <button type="button" class="preset-btn" data-usd="50">$50</button>
+              <button type="button" class="preset-btn" data-usd="100">$100</button>
+            </div>
+            <p class="topup-hint">金额将在 Creem 页面确认（Pay What You Want，$1 – $200）。</p>
+            <button class="btn" id="pay-creem-topup">Top up with card</button>
+          </div>
+          <div class="topup-channel">
+            <h4>WeChat Pay (CNY)</h4>
+            <div class="topup-row">
+              <span class="topup-currency">¥</span>
+              <input type="number" id="topup-cny" placeholder="输入充值金额（¥1-¥1000）" min="1" max="1000" step="1" inputmode="numeric">
+            </div>
+            <div class="topup-presets">
+              <button type="button" class="preset-btn" data-cny="36">¥36</button>
+              <button type="button" class="preset-btn" data-cny="72">¥72</button>
+              <button type="button" class="preset-btn" data-cny="144">¥144</button>
+              <button type="button" class="preset-btn" data-cny="360">¥360</button>
+              <button type="button" class="preset-btn" data-cny="720">¥720</button>
+            </div>
+            <p class="topup-hint">充值金额 1~1000 元，入账按实付换算为美元额度（汇率 7.2）。</p>
+            <button class="btn" id="pay-wechat-topup">Top up with WeChat</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="pay-actions">
+        <button class="btn" id="pay-creem">Pay with card</button>
+        <button class="btn" id="pay-wechat">Pay with WeChat</button>
+        <button class="btn ghost" id="recheck-btn" style="display:none">Check again</button>
+        <button class="btn green" id="view-account-btn" style="display:none">View my account</button>
+      </div>
+
+      <div id="qr-area"></div>
+      <div id="pay-msg" class="msg"></div>
+      <p class="zh">微信支付：请用微信「扫一扫」扫描上方二维码完成付款。付款后页面会自动确认，通常几秒内到账。若长时间未确认，可点击「Check again」。</p>
+    </div>
+  </div>
+</div>
+<div class="foot">
+  <p>© 2026 vibedollar &middot; <a href="/pricing.html">Pricing</a> &middot; <a href="/terms.html">Terms of Service</a> &middot; <a href="/privacy.html">Privacy Policy</a> &middot; Support: <a href="mailto:support@vibedollar.net">support@vibedollar.net</a></p>
+</div>
+<script src="js/qrcode.min.js"></script>
+<script src="js/mcp-client.js"></script>
+<script src="js/account.js"></script>
+</body>
+</html>

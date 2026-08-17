@@ -1,0 +1,121 @@
+id: warmly
+name: Warmly
+status: active
+tagline: B2B SaaS company focused on brand building and marketing optimization through
+  iterative feedback and customer engagement
+description: Warmly is a B2B SaaS company focused on brand building and marketing
+  optimization through iterative feedback and customer engagement.
+url: ''
+platform: ''
+founder:
+  name: Daniel Saks
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - AI
+  - GTM-1 Omni Model
+  - Reinforcement Learning
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 265000
+  timeline: Several months (stealth mode)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Leveraged extensive founder network from AppDirect to validate and
+    fine-tune the idea; secured $12.5M funding early
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/warmly-640553
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T16:02:46Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:02:46Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:02:46Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:02:46Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:02:46Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:02:46Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:02:46Z'
+story:
+  paragraphs:
+  - Daniel Saks started Warmly after witnessing how often outbound sales wasted effort
+    on unqualified prospects. During his time at AppDirect, he built a broad professional
+    network and learned how much revenue depended on reaching the right people at
+    the right moment. The product he eventually shaped was a lead generation platform
+    powered by AI, designed to automate outbound campaigns and optimize them continuously
+    through a proprietary GTM-1 Omni Model. He chose to spend several months in stealth
+    mode, holding back from public launch while the core approach matured.
+  - Rather than seeking broad attention immediately, Saks turned to the extensive
+    founder network he had built while at AppDirect. Those relationships let him validate
+    the concept and fine-tune important details before customers ever saw the product.
+    Conversations with other operators shaped the way reinforcement learning was applied
+    inside the GTM-1 Omni Model, enabling the system to improve its targeting decisions
+    with each campaign. The same confidence helped the company secure $12.5M in early
+    funding, which gave it room to continue refining quietly instead of rushing to
+    market.
+  - The quiet development phase paid off commercially. Warmly reached $265,000 in
+    monthly recurring revenue, proving that its AI-driven approach to outbound lead
+    generation could attract real commercial demand. With the GTM-1 Omni Model tuned
+    by reinforcement learning, the platform was able to automate the repetitive parts
+    of outbound work and make smarter decisions about which prospects to pursue. That
+    result came after several months of stealth building, and it showed that careful
+    product-market alignment before launch could create a strong revenue foundation
+    without a noisy public debut.
+  - 'The most transferable lesson from Warmly''s early trajectory is to use your own
+    network as a validation engine. Saks leaned on trusted operators from his AppDirect
+    years to pressure-test the idea, then channeled $12.5M of early funding into sharpening
+    the product rather than buying growth. He also built feedback into the product
+    itself: reinforcement learning let the GTM-1 Omni Model improve continuously,
+    so user behavior shaped the machine''s judgment over time. For founders, the playbook
+    is to validate before you build loudly, use capital to improve fit, and automate
+    learning so the product compounds.'
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '1'
+  - '12500000'
+  - '265000'
+  - daniel
+  - model
+  - omni
+  - saks
+  - warmly
+  created_at: '2026-08-12T02:56:58Z'
+category: education

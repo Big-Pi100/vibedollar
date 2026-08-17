@@ -1,0 +1,111 @@
+id: saastr
+name: SaaStr
+status: active
+tagline: SaaS community and media company that provides c
+description: SaaStr is a SaaS community and media company that provides content, events,
+  and insights to help SaaS founders and startups grow their bu...
+url: ''
+platform: web
+founder:
+  name: Jason VandeBoom
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 415000
+  timeline: 1 year for initial on-premise MVP
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Solo founder bootstrapped with $2K, stayed close to customers, iterated
+    from consulting product to scalable SaaS
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/saastr
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-11T01:11:27Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-11T01:11:27Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-11T01:11:27Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-11T01:11:27Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-11T01:11:27Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-11T01:11:27Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-11T01:11:27Z'
+story:
+  paragraphs:
+  - Jason VandeBoom launched SaaStr as a solo founder with only $2,000 in starting
+    capital. He saw that small and mid-sized businesses needed email marketing automation
+    but lacked tools that were both accessible and practical. Rather than rushing
+    to a polished SaaS product, he spent a year building an initial on-premise MVP.
+    That slow, hands-on phase helped him understand how customers actually worked
+    and what they would pay for, without needing outside investment or a large team.
+  - From there, VandeBoom stayed unusually close to his customers. He used consulting-style
+    engagements to learn about their real workflows and to fund continued development,
+    gradually shaping the MVP into a more scalable SaaS offering. This close feedback
+    loop meant every iteration solved a problem someone had actually experienced,
+    not one he imagined. The on-premise roots also gave him credibility with early
+    buyers, while the later transition to SaaS allowed the business to grow beyond
+    one-off implementations and toward recurring revenue.
+  - The approach eventually produced meaningful financial traction. The company reached
+    $415,000 in monthly recurring revenue, a milestone that validated the customer-driven
+    iteration process. Because he bootstrapped with just $2,000, this revenue translated
+    directly into sustainable, profitable growth rather than venture-fueled expansion.
+    Even without a large publicly tracked user base, the monthly recurring revenue
+    figure showed that a focused, solo-built email automation product could compete
+    with bigger marketing platforms by serving a specific SMB segment well.
+  - The reusable lesson from VandeBoom's journey is that customer proximity can substitute
+    for capital. Starting small, building an on-premise MVP first, and letting consulting
+    revenue guide the transition to SaaS allowed him to de-risk product decisions.
+    Founders can copy this playbook by finding a niche, listening to early users,
+    and resisting the urge to scale before the product is genuinely needed. Bootstrapping
+    with minimal funds forced disciplined choices, and the resulting $415K in monthly
+    recurring revenue proved that a focused solo founder can build a serious business
+    without outside funding.
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '2000'
+  - '415000'
+  - jason
+  created_at: '2026-08-11T01:49:26Z'
+category: content

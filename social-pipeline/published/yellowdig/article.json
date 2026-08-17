@@ -1,0 +1,43 @@
+{
+  "slug": "yellowdig",
+  "title": "Yu-An用26个月做出Yellowdig，月入$360K",
+  "description": "「Yellowdig」月入$360K，怎么做到的？ technology platform that fosters collaboratio 核心洞察：Bootstrapped to $200K/month by building a deep, po",
+  "keywords": "Yellowdig,education,独立开发者,月入$360K",
+  "date": "2026-08-16",
+  "tags_html": "<span>education</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Yellowdig：$360K，从0到1怎么做到的？</h2><p>这是Yellowdig的故事——Yu-An，26个月从零做出这款产品，如今<strong>月入$360K</strong>。</p><p>Yellowdig is a technology platform that fosters collaboration and engagement by enabling users to share relevant content and have interac...</p><h2>二、创始人是谁</h2><p>创始人<strong>Yu-An (Alan) Chan</strong>。</p><p>Yu-An (Alan) Chan launched Yellowdig after wrestling with a familiar problem: research and learning felt chaotic because knowledge was scattered across disconnected formats that ignored how concepts relate to one another. The note-taking tools available at the time offered little support for visually linking related ideas, even though those relationships were central to genuine understanding. Instead of attempting to build a perfect all-in-one platform from the start, he shipped a simple MVP that reused atomic knowledge across visual contexts, while handling the whiteboard, card editing, and synchronization capabilities internally. That initial decision set the tone for a deliberately gradual, community-driven roadmap.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：TypeScript、React、Redux、MySQL、Node.js。</p><p>The product took 26 months to mature, beginning with an 8-month alpha phase followed by an 18-month public beta. Throughout that stretch, Chan completed more than 300 iterations with a close-knit group of early testers, gradually turning rough feedback into a deeper, more polished tool. Those testers did more than report bugs; they shaped the feature set and helped refine how visual linking worked in practice. Growth during this period came mainly from word of mouth, email outreach, and a referral program, which allowed the platform to build traction without depending on paid advertising.</p><h2>四、收入、定价与增长</h2><p>时间线：26 months (8-month alpha + 18-month public beta)。</p><p>The team kept the engineering stack modest, relying on TypeScript, React, Redux, MySQL, and Node.js to stay efficient while the product evolved. By staying bootstrapped through its long iteration cycle, Yellowdig reached roughly $200,000 in monthly recurring revenue before taking outside money. Later, monthly revenue climbed to about $360,000, and the company raised seed funding from Y Combinator, HOF Capital, and Kleiner Perkins to fuel the next phase.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Bootstrapped to $200K/month by building a deep, polished product through extensive alpha/beta community feedback and 300+ iterations, then raised seed from Y Combinator, HOF Capital, and Kleiner Perkins.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Bootstrapped to $200K/month by building a deep, polished product through extensive alpha/beta community feedback and 300+ iterations, then raised seed from Y Combinator, HOF Capital, and Kleiner Perkins.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Yu-An用26个月做出Yellowdig，月入$360K",
+    "description": "「Yellowdig」月入$360K，怎么做到的？ technology platform that fosters collaboratio 核心洞察：Bootstrapped to $200K/month by building a deep, po",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Yu-An用26个月做出Yellowdig，月入$360K",
+        "item": "https://vibedollar.net/cases/yellowdig/"
+      }
+    ]
+  }
+}

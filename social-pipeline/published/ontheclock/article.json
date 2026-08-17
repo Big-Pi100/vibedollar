@@ -1,0 +1,43 @@
+{
+  "slug": "ontheclock",
+  "title": "Gino做出OnTheClock：月入$415K的独立开发案例",
+  "description": "「OnTheClock」月入$415K，怎么做到的？ software platform that provides employee tim 核心洞察：Started from his own recruiting pain while buildin",
+  "keywords": "OnTheClock,finance,独立开发者,月入$415K",
+  "date": "2026-08-16",
+  "tags_html": "<span>finance</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、OnTheClock：$415K，从0到1怎么做到的？</h2><p>这是OnTheClock的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$415K</strong>，所有数字来自创始人公开访谈。</p><p>OnTheClock is a software platform that provides employee time tracking, scheduling, and payroll management tools.</p><h2>二、创始人是谁</h2><p>创始人<strong>Gino Ferrand — iOS/UX developer, founder from Lima/Seattle</strong>。</p><p>In 2013, an iOS/UX developer who had worked in both Lima and Seattle bootstrapped a new venture with $15,000 after failing to find backend engineers for a mobile game. Freelance platforms such as Upwork and Guru felt unreliable and time-consuming, and outsourcing to an agency was not a path he wanted to take. Time-zone differences made real-time collaboration difficult. Rather than chase generic listings, he started by drawing on his own trusted network in Lima.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：No explicit AI coding tools mentioned。</p><p>Supported by that network, he built an invite-only community of vetted South American developers. The core offer was simple: startups could hire pre-screened candidates directly, without ongoing staffing fees, lowering both friction and cost. This operational approach later informed OnTheClock, a software platform for employee time tracking, scheduling, and payroll management. For customer acquisition, the company leaned on SEO, word of mouth, and pay-per-click advertising, which helped it reach teams searching for practical workforce tools.</p><h2>四、收入、定价与增长</h2><p>时间线：Not specified; started 2013, bootstrapped with $15k。</p><p>The business model combined recurring subscriptions with one-time and lifetime deals. By 2024, OnTheClock had reached an estimated monthly revenue of roughly $415,000. Because the founder bootstrapped with just $15,000, the company stayed lean and patient, without outside investors pushing for short-term growth. Recurring revenue gave it room to reinvest selectively into the same discovery channels that had already proven effective, turning a small initial stake into a sizable recurring business.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Started from his own recruiting pain while building a mobile game; leveraged his Lima network instead of generic freelancing.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Started from his own recruiting pain while building a mobile game; leveraged his Lima network instead of generic freelancing.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Gino做出OnTheClock：月入$415K的独立开发案例",
+    "description": "「OnTheClock」月入$415K，怎么做到的？ software platform that provides employee tim 核心洞察：Started from his own recruiting pain while buildin",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Gino做出OnTheClock：月入$415K的独立开发案例",
+        "item": "https://vibedollar.net/cases/ontheclock/"
+      }
+    ]
+  }
+}

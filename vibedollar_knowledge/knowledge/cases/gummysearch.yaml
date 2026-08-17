@@ -1,0 +1,47 @@
+id: gummysearch
+name: GummySearch
+status: active
+tagline: Reddit audience research tool that helps startup founders understand community
+  conversations for ideation, validation, and customer discovery
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Fed (bootstrapped founder, digital nomad)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Custom built stack
+  - G Suite
+  - Stripe
+  - Ahrefs
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 1000
+  timeline: 2 weeks for initial scripts, then productized over time
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Built a free directory (The Hive Index) first to understand the community,
+    then extracted the most valuable feature (Reddit search) as a paid product serving
+    the same audience.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/gummysearch
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: content

@@ -1,0 +1,42 @@
+id: heated
+name: Heated
+status: active
+tagline: Climate change newsletter on Substack
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Unknown (solo founder per Starter Story score)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Substack
+  team_size: 1
+  tech_stack: '**Python (FastAPI)** and **React**'
+business:
+  revenue_mrr: 28000
+  timeline: Unknown
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Niche newsletter monetized via subscriptions; likely built on existing
+    platform without custom development.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/heated
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: content

@@ -1,0 +1,8 @@
+# source: auto-extracted from knowledge/cases/
+tool: ruby
+derived_from_cases: 3
+derived_from:
+  - cloudforecast: "$42,000 MRR | Stack | CloudForecast Technology Profile | build: Not specified in the snippet; likely months to years."
+  - rails_autoscale: "$25,000 MRR | and tools that Rails Autoscale uses | build: Not specified (tool developed over time, agency started in 2022)"
+  - pganalyze: "$85,000 MRR | Stack | pganalyze Technology Profile | build: Not specified (existing tool repurposed)"
+

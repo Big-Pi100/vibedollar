@@ -1,0 +1,76 @@
+id: chili_piper
+name: Chili Piper
+status: active
+tagline: instantly connects leads with sales teams to red
+description: Chili Piper instantly connects leads with sales teams to reduce friction
+  in sales funnels for B2B revenue teams.
+url: ''
+platform: ''
+founder:
+  name: Alina Vandenberghe (联合创始人兼联合CEO) 和 Nicolas (联合创始人)
+  age: 0
+  background: Alina Vandenberghe, co-founder and Co-CEO, has a background in product
+    and engineering, previously working at large corporations; originally from Romania.
+  prev_experience: ''
+build:
+  tools:
+  - Javascript
+  - Node.js
+  - 自定义AI机器人
+  team_size: 1
+  tech_stack: Standard JavaScript frameworks and backend systems like Node.js (initial
+    version); later Surfer SEO, Opus, Descript, and custom AI bots.
+business:
+  revenue_mrr: 3600000
+  timeline: 初始原型开发耗时约2年
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: 通过创始人在行业活动中的亲身参与和演示，快速获取了第一批付费客户和关键反馈，实现了‘从0到1’的突破。
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/chili-piper
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-08T03:19:34Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T03:19:34Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T03:19:34Z'
+    build.tech_stack:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T03:19:34Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:19:34Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:19:34Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:19:34Z'
+category: saas

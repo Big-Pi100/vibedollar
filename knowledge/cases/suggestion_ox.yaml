@@ -1,0 +1,46 @@
+id: suggestion_ox
+name: Suggestion Ox
+status: active
+tagline: WordPress web design and digital marketing agency
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Felix Norton
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - WordPress
+  team_size: 1
+  tech_stack: 'it: HR teams and leaders across many industries'
+business:
+  revenue_mrr: 28000
+  timeline: Several years (started as side project during university, formalized later)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - x.com
+  - Twitter
+  - Facebook
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: 'Offered transparent, standardized services and ''ate their own food''
+    by proving SEO effectiveness (ranking #1) to generate organic leads, saving $40K/year
+    in paid marketing.'
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/suggestion-ox
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: saas

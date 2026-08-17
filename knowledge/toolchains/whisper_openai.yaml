@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: whisper_openai
+derived_from_cases: 1
+derived_from:
+  - e_claim: "$210,000 MRR | ? | build: 3–4 days for MVP, ~1 week total"
+

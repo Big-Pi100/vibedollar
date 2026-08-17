@@ -1,0 +1,51 @@
+sequenceDiagram
+    autonumber
+    participant U as 用户(account.js)
+    participant G as 微信网关(payment)
+    participant W as 微信支付
+    participant C as Creem 服务(creem_payment)
+    participant K as Creem.io
+    participant I as internal_api
+    participant D as mcp_store.db
+
+    Note over U,W: ── 微信充值全流程（自由输入金额）──
+
+    U->>U: 输入充值金额 ¥36（或点预设 $5 → 填充 ¥36）
+    U->>G: POST /api/pay/native {api_key, tier:"topup", amount_cents:3600}
+    G->>G: 白名单 topup ✓ + 范围校验 100<=3600<=100000 ✓
+    G->>W: 微信下单(description=钱包充值¥36.00, amount=3600)
+    W-->>G: code_url
+    G->>G: 落库 orders(NOTPAY, tier=topup, amount_cents=3600)
+    G-->>U: {ok, out_trade_no, code_url}
+    U->>U: 渲染二维码
+    U->>W: 用户微信扫码付款 ¥36.00
+    W->>G: 回调 TRANSACTION.SUCCESS(验签+解密)
+    G->>G: total_cents(3600) == order.amount_cents ✓（实付=订单金额，防篡改闭环）
+    G->>G: NOTPAY→SUCCESS(claimed)
+    G->>G: amount_usd = 3600/720 = 5.00
+    G->>I: add_credit(api_key, amount_usd=5.0, provider="wechat", provider_sub_id=out_trade_no, credit_type="")
+    I->>D: credit_logs 插入(幂等键) + api_keys.credit_usd += 5.0
+    I-->>G: {ok, credit_added:true, credit_usd:新余额}
+    G->>G: mark_tier_applied(SUCCESS)
+    G-->>W: 应答 SUCCESS
+    U->>G: 轮询 GET /api/pay/orders/{out_trade_no}
+    G-->>U: {ok:true, status:SUCCESS, tier:topup}
+    U->>U: 提示"充值成功，余额已到账"
+
+    Note over U,K: ── Creem 充值全流程（PWYW 自由金额）──
+
+    U->>U: 输入充值金额 $5（或点预设 $5）
+    U->>C: POST /creem/checkout {plan:"topup", api_key}
+    C->>C: 白名单 topup ✓ → variant_id(CREEM_VARIANT_TOPUP_ID)
+    C->>K: POST /v1/checkouts {product_id, metadata:{api_key, plan:"topup"}}
+    K-->>C: checkout_url
+    C-->>U: {ok, url}
+    U->>K: 跳转 Creem checkout（PWYW 页面输入金额 ≥ $1 后支付）
+    K->>C: webhook checkout.completed/subscription.active(验签)
+    C->>C: metadata.plan=="topup" → _apply_topup
+    C->>C: 提取实付金额 paid_usd → 校验 1<=paid_usd<=200 ✓
+    C->>I: add_credit(api_key, amount_usd=paid_usd, provider="creem", provider_sub_id=sub_id, credit_type="")
+    I->>D: credit_logs 插入(幂等键) + api_keys.credit_usd += paid_usd
+    I-->>C: {ok, credit_added:true, credit_usd:新余额}
+    C-->>K: 应答 200
+    U->>C: 回跳 upgrade-success → 再次 vibe_balance 确认余额

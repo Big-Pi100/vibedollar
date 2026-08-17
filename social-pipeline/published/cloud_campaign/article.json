@@ -1,0 +1,43 @@
+{
+  "slug": "cloud_campaign",
+  "title": "Stefan做出Cloud Campaign：月入$390K的独立开发案例",
+  "description": "「Cloud Campaign」月入$390K，怎么做到的？ Cloud-based LinkedIn automation and outreach tool 核心洞察：Recruited beta users via targeted LinkedIn outreac",
+  "keywords": "Cloud Campaign,content,独立开发者,月入$390K",
+  "date": "2026-08-16",
+  "tags_html": "<span>content</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Cloud Campaign：$390K，从0到1怎么做到的？</h2><p>这是Cloud Campaign的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$390K</strong>，所有数字来自创始人公开访谈。</p><p>Cloud-based LinkedIn automation and outreach tool</p><h2>二、创始人是谁</h2><p>创始人<strong>Stefan Smulders</strong>。</p><p>Stefan Smulders started Cloud Campaign after noticing how little of a typical website visitor's interest ever turned into meaningful engagement. He also saw that the LinkedIn outreach tools available at the time depended on Chrome extensions, which were awkward to scale and carried a real risk of account bans. His answer was a cloud-based platform that assigned dedicated IPs per country, making outreach steadier and safer. The initial prototype took more than three months to build, and the early product was deliberately focused on helping users follow up with leads they had already identified.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。</p><p>Rather than launch quietly, Stefan used targeted LinkedIn outreach to recruit beta users. He pre-sold discounted annual beta subscriptions, which gave him upfront capital to fund the launch. That approach converted roughly 60 beta users into paying customers and generated about 50,000 euros in early revenue. From there, growth came through a combination of LinkedIn playbooks, micro-influencers, and community building. These channels helped the product reach a far wider audience without relying on a risky advertising spend and let the company compound early traction into a more sustainable acquisition engine.</p><h2>四、收入、定价与增长</h2><p>时间线：3+ months for initial prototype。</p><p>The business model proved itself quickly as Cloud Campaign turned early validation into serious revenue, reaching roughly $390,000 in monthly recurring revenue. The cloud-native architecture was a major reason customers stayed: running outreach through dedicated IPs per country reduced ban risk and made campaigns far easier to scale than extension-based alternatives. That technical choice also made follow-up with identified leads more reliable, which directly addressed one of the core frustrations users had with older tools. A lean team could thus focus on keeping the infrastructure stable and improving the playbooks that drove consistent signups.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Recruited beta users via targeted LinkedIn outreach, converted 60 beta users into paying customers for ~50,000 euros, then scaled through LinkedIn playbooks, micro-influencers, and community building.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Recruited beta users via targeted LinkedIn outreach, converted 60 beta users into paying customers for ~50,000 euros, then scaled through LinkedIn playbooks, micro-influencers, and community building.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Stefan做出Cloud Campaign：月入$390K的独立开发案例",
+    "description": "「Cloud Campaign」月入$390K，怎么做到的？ Cloud-based LinkedIn automation and outreach tool 核心洞察：Recruited beta users via targeted LinkedIn outreac",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Stefan做出Cloud Campaign：月入$390K的独立开发案例",
+        "item": "https://vibedollar.net/cases/cloud_campaign/"
+      }
+    ]
+  }
+}

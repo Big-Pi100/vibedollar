@@ -1,0 +1,80 @@
+{
+ "prowlo": [
+  {
+   "query": "wiki software for small team",
+   "ok": true,
+   "n": 5,
+   "t": 3.4
+  },
+  {
+   "query": "photo studio booking software",
+   "ok": true,
+   "n": 0,
+   "t": 0.7
+  },
+  {
+   "query": "lawn care scheduling app",
+   "ok": true,
+   "n": 0,
+   "t": 0.7
+  },
+  {
+   "query": "dog grooming business",
+   "ok": true,
+   "n": 0,
+   "t": 0.6
+  }
+ ],
+ "anysearch": [
+  {
+   "query": "wiki software for small team",
+   "ok": true,
+   "n": 5,
+   "t": 4.8
+  },
+  {
+   "query": "photo studio booking software",
+   "ok": true,
+   "n": 4,
+   "t": 4.5
+  },
+  {
+   "query": "lawn care scheduling app",
+   "ok": true,
+   "n": 5,
+   "t": 5.0
+  },
+  {
+   "query": "dog grooming business",
+   "ok": true,
+   "n": 5,
+   "t": 4.9
+  }
+ ],
+ "arctic_shift": [
+  {
+   "query": "selfhosted 拉帖",
+   "ok": true,
+   "n": 5,
+   "t": 3.6
+  },
+  {
+   "query": "smallbusiness 拉帖",
+   "ok": true,
+   "n": 20,
+   "t": 3.5
+  },
+  {
+   "query": "lawncare 拉帖",
+   "ok": true,
+   "n": 20,
+   "t": 4.8
+  },
+  {
+   "query": "dogs 拉帖",
+   "ok": true,
+   "n": 20,
+   "t": 2.9
+  }
+ ]
+}

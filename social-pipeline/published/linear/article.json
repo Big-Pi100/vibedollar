@@ -1,0 +1,43 @@
+{
+  "slug": "linear",
+  "title": "Hunter用21天做出Linear，月入$8.4M",
+  "description": "「Linear」月入$8.4M，怎么做到的？ Design subscription service delivering top-tier design and b 核心洞察：Solo founder leveraged design background to build ",
+  "keywords": "Linear,saas,独立开发者,月入$8.4M",
+  "date": "2026-08-16",
+  "tags_html": "<span>saas</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Linear：$8.4M，从0到1怎么做到的？</h2><p>这是Linear的故事——Hunter，21天从零做出这款产品，如今<strong>月入$8.4M</strong>。</p><p>Design subscription service delivering top-tier design and branding solutions quickly.</p><h2>二、创始人是谁</h2><p>创始人<strong>Hunter Hammonds</strong>。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：traditional design tools (not AI)。</p><h2>四、收入、定价与增长</h2><p>时间线：21 days。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Solo founder leveraged design background to build quickly; service-based business with clear value proposition.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Solo founder leveraged design background to build quickly; service-based business with clear value proposition.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Hunter用21天做出Linear，月入$8.4M",
+    "description": "「Linear」月入$8.4M，怎么做到的？ Design subscription service delivering top-tier design and b 核心洞察：Solo founder leveraged design background to build ",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Hunter用21天做出Linear，月入$8.4M",
+        "item": "https://vibedollar.net/cases/linear/"
+      }
+    ]
+  }
+}

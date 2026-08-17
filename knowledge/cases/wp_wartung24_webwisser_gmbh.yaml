@@ -1,0 +1,72 @@
+id: wp_wartung24_webwisser_gmbh
+name: WP-Wartung24 (Webwisser GmbH)
+status: active
+tagline: WordPress web design and development agency serving high-end B2B clients
+  including universities and large brands.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Nirmal Gyanwali
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - WordPress
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 90000
+  timeline: Started in 2015, gradually scaled to 25-person team over 5+ years
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Leveraged decade of corporate web development experience to build
+    a boutique agency focused on quality and team culture; used 'continuous improvement'
+    as core value to attract premium clients.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/wp-wartung24-webwisser-gmbh
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: saas
+enrichment:
+  last_run_at: '2026-08-14T00:52:41Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:52:41Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:52:41Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:52:41Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:52:41Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:52:41Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:52:41Z'

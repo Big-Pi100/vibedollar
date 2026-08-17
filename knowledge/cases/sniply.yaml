@@ -1,0 +1,71 @@
+id: sniply
+name: Snip.ly
+status: active
+tagline: Scheduling software for maid service owners to manage teams and appointments.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Amar Ghose
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Custom SaaS stack
+  - not AI-powered
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 33000
+  timeline: 6 months
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Founder identified a clear pain point from running his own maid service,
+    validated through cold outreach, and built a minimal scheduling tool that grew
+    through word-of-mouth and exceptional support.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/snip-ly-670412
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: ai_tool
+enrichment:
+  last_run_at: '2026-08-16T03:17:14Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T03:17:14Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T03:17:14Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T03:17:14Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T03:17:14Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T03:17:14Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T03:17:14Z'

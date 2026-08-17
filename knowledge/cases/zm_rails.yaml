@@ -1,0 +1,70 @@
+id: zm_rails
+name: Zūm Rails
+status: active
+tagline: Website speed optimization service offering free page speed tests and paid
+  optimization services for e-commerce websites.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Two founders with 14 years of eCommerce experience
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 1100000
+  timeline: Not specified (started in 2022, ended 2024)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Leveraged existing agency expertise and a proprietary tool to create
+    a lead generation funnel; free speed test report converts to paid optimization
+    services.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/zum-rails
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-13T15:47:53Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:47:53Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:47:53Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:47:53Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:47:53Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:47:53Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:47:53Z'
+category: ecommerce

@@ -1,0 +1,75 @@
+id: growmotely
+name: Growmotely
+status: active
+tagline: all-in-one platform that helps companies gr
+description: GrowMotely is an all-in-one platform that helps companies grow their
+  remote-first teams by connecting culture-first companies with remote...
+url: ''
+platform: web
+founder:
+  name: Amar Ghose
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Custom web stack (not AI tools)
+  team_size: 1
+  tech_stack: Tech stack
+business:
+  revenue_mrr: 130000
+  timeline: 180 days (6 months)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Validated idea via cold emails and calls to cleaning companies on
+    Yelp, secured 20 pre-commitments before building; bootstrapped and focused on
+    simplicity.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/growmotely
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T02:43:10Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-13T02:43:10Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-13T02:43:10Z'
+    build.tech_stack:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-13T02:43:10Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:43:10Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:43:10Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:43:10Z'
+category: utility

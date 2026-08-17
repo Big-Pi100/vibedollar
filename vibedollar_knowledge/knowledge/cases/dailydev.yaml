@@ -1,0 +1,69 @@
+id: dailydev
+name: daily.dev
+status: active
+tagline: Affordable web design and digital agency for SMEs in the UAE
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Aun Ali
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 3600000
+  timeline: Not specified, but launched with a team and initial investment
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Identified a clear underserved market (UAE SMEs with no budget) and
+    used an offshoring cost advantage to undercut competitors; validated through direct
+    market research and friend's pain point.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/daily-dev
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-13T15:44:17Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:44:17Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:44:17Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:44:17Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:44:17Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:44:17Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:44:17Z'
+category: finance

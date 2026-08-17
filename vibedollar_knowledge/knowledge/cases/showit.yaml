@@ -1,0 +1,78 @@
+id: showit
+name: Showit
+status: active
+tagline: Teaches people how to become Pinterest managers through online courses and
+  training programs.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Kristin Larsen
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - rust
+  - Go
+  - php
+  - typescript
+  - javascript
+  - react
+  - docker
+  - Flutter
+  team_size: 1
+  tech_stack: WordPress for SEO and content growth - A visual brand experience that
+    inspires and converts Thousands of creatives trust Showit because we give them
+    more than a platform; we give them freedom
+business:
+  revenue_mrr: 85000
+  timeline: Launched in 2016, continuous iterative growth over several years
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - SEO
+  - partnership
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Rebranded and expanded to TikTok to reach a new audience; builds authority
+    through free workshops and a community of 4,500+ students.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/showit-co
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: education
+enrichment:
+  last_run_at: '2026-08-14T00:54:44Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:54:44Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:54:44Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:54:44Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:54:44Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:54:44Z'

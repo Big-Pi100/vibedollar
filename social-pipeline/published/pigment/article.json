@@ -1,0 +1,43 @@
+{
+  "slug": "pigment",
+  "title": "Eléonore做出Pigment：月入$100K的独立开发案例",
+  "description": "「Pigment」月入$100K，怎么做到的？ AI-powered business planning and performance management plat 核心洞察：Launched low-tech MVP to prove need, then translat",
+  "keywords": "Pigment,ai_tool,独立开发者,月入$100K",
+  "date": "2026-08-16",
+  "tags_html": "<span>ai_tool</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Pigment：$100K，从0到1怎么做到的？</h2><p>这是Pigment的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$100K</strong>，所有数字来自创始人公开访谈。</p><p>Pigment is an AI-powered business planning and performance management platform that centralizes and models financial, workforce, and oper...</p><h2>二、创始人是谁</h2><p>创始人<strong>Eléonore Crespo</strong>。</p><p>Eléonore Crespo started Pigment after noticing how slow and clunky the resume-building market felt. Rather than investing months in a polished platform, she launched a deliberately low-tech MVP: a Word-document resume template priced at $9.69. The logic was straightforward—if job seekers would pay for a template, they would likely embrace an automated tool. The template sold well enough to prove real demand and gave her the confidence to build software on top of the validated concept.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。</p><p>With that evidence, Crespo built Pigment as an AI-powered, free ATS resume builder. She positioned it as a disruptive alternative to legacy resume tools, which felt outdated to modern applicants. The software used AI to generate cleaner, recruiter-friendly resumes while keeping the core experience free. That clear positioning helped a small team compete in a crowded category and turned what began as a simple template experiment into a serious SaaS product.</p><h2>四、收入、定价与增长</h2><p>The early validation directly shaped the financial trajectory. Pigment reached $100,000 in monthly revenue, a milestone made possible by first confirming willingness to pay with the $9.69 template. Crespo also kept control of the cap table and intentionally avoided excessive dilution as the business scaled. By staying lean in the early stages, she preserved ownership while building a revenue-generating product that did not depend on aggressive fundraising to survive.</p><p>该案例的公开财务数据有限，以下拆解以方法论为主。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Launched low-tech MVP to prove need, then translated it into a SaaS product; positioned as AI-powered and disruptive to slow incumbent resume builders.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Launched low-tech MVP to prove need, then translated it into a SaaS product; positioned as AI-powered and disruptive to slow incumbent resume builders.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Eléonore做出Pigment：月入$100K的独立开发案例",
+    "description": "「Pigment」月入$100K，怎么做到的？ AI-powered business planning and performance management plat 核心洞察：Launched low-tech MVP to prove need, then translat",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Eléonore做出Pigment：月入$100K的独立开发案例",
+        "item": "https://vibedollar.net/cases/pigment/"
+      }
+    ]
+  }
+}

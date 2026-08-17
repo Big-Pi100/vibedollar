@@ -1,0 +1,68 @@
+id: jennifer_maker
+name: Jennifer Maker
+status: active
+tagline: online DIY and crafting blog that provides project ideas and tutorials.
+description: Jennifer Maker is an online DIY and crafting blog that provides project
+  ideas and tutorials.
+url: ''
+platform: ''
+founder:
+  name: Unknown (solo founder)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Figma
+  - Sublime Text
+  - PayPal
+  - MailChimp
+  team_size: 1
+  tech_stack: '- Tech Stack: adobe, youtube, canva, dropbox, adobe photoshop, adobe
+    illustrator, shopify ## Web Presence - Monthly Visits: 471,317 - Traffic Growth:
+    Monthly: +9'
+business:
+  revenue_mrr: 40000
+  timeline: Not specified
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - affiliate
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Simple, focused tool for resume creation with solo founder achieving
+    steady revenue
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/jennifer-maker
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: utility
+enrichment:
+  last_run_at: '2026-08-16T03:01:44Z'
+  fields:
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T03:01:44Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T03:01:44Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T03:01:44Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T03:01:44Z'

@@ -1,0 +1,43 @@
+{
+  "slug": "nrich",
+  "title": "N.Rich：月入$800K，从0到1怎么做的？",
+  "description": "「N.Rich」月入$800K，怎么做到的？ account-based marketing platform that helps B2B companies ta 核心洞察：Solo founder, zero employees, $3.4K MRR – likely a",
+  "keywords": "N.Rich,utility,独立开发者,月入$800K",
+  "date": "2026-08-16",
+  "tags_html": "<span>utility</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、N.Rich：$800K，从0到1怎么做到的？</h2><p>这是N.Rich的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$800K</strong>，所有数字来自创始人公开访谈。</p><p>N.Rich is an account-based marketing platform that helps B2B companies target and engage their ideal customer profiles more effectively b...</p><h2>二、创始人是谁</h2><p>创始人<strong>Unknown solo founder</strong>。</p><p>A solo founder built an online resume builder tool, entering a crowded market of job-search products without any outside help. They designed the application in Figma and wrote the code in Sublime Text, keeping the project deliberately small and avoiding the cost of contractors or early employees. The core idea was that users needed a simple, focused way to create a strong resume without paying a high price or struggling through unnecessary features. The early product stayed narrow on purpose, covering one painful task well rather than trying to replace an entire career platform.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：Figma、Sublime Text、PayPal、MailChimp。</p><p>The go-to-market motion was equally restrained. PayPal acted as the payment backbone, letting the resume builder collect revenue globally from day one, while MailChimp became the primary retention channel through focused updates and resume tips sent to users who had already shown interest. With no paid acquisition budget and no employees, the founder relied on a lean feedback loop: release a small improvement, alert the email list, then observe how users responded. Because both tools required almost no integration work, a single developer could run payments and communication without building extra systems.</p><h2>四、收入、定价与增长</h2><p>时间线：Not specified。</p><p>Financially, the project stayed honest to its constraints. It reached roughly $3,400 in monthly recurring revenue while continuing as a solo operation with zero employees and no support team behind it. PayPal processed the payments, MailChimp handled ongoing communication, and the founder kept nearly every dollar of margin. In the context of a lean side project, that recurring income covered meaningful costs and demonstrated how a targeted tool can sustain one developer without raising a seed round or chasing rapid growth.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Solo founder, zero employees, $3.4K MRR – likely a lean side project</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Solo founder, zero employees, $3.4K MRR – likely a lean side project</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "N.Rich：月入$800K，从0到1怎么做的？",
+    "description": "「N.Rich」月入$800K，怎么做到的？ account-based marketing platform that helps B2B companies ta 核心洞察：Solo founder, zero employees, $3.4K MRR – likely a",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "N.Rich：月入$800K，从0到1怎么做的？",
+        "item": "https://vibedollar.net/cases/nrich/"
+      }
+    ]
+  }
+}

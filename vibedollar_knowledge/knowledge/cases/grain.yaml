@@ -1,0 +1,68 @@
+id: grain
+name: Grain
+status: active
+tagline: SaaS product that captures, transcribes, and enriches meeting recordings
+  to share insights and integrate with AI tools f
+description: Grain is a SaaS product that captures, transcribes, and enriches meeting
+  recordings to share insights and integrate with AI tools for teams.
+url: ''
+platform: ''
+founder:
+  name: Daniel W. Chen
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Claude
+  - ChatGPT
+  team_size: 1
+  tech_stack: '* Convert it into a **digital NFT (Produce Certificate)** * Use it
+    as **collateral to get instant loans** The system leverages **Algorand blockchain**,
+    **ARC-3 NFTs**, and **smart contracts** to creat'
+business:
+  revenue_mrr: 85000
+  timeline: Not specified (iterated after initial failed MVP)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Started as a personal project after leaving job; used AI mentors with
+    tailored prompts; simplified product after low initial traction; launched on Product
+    Hunt to grow to 2000+ users worldwide
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/grain-ai
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: ai_tool
+enrichment:
+  last_run_at: '2026-08-15T02:09:41Z'
+  fields:
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:09:41Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:09:41Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:09:41Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:09:41Z'

@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: gitlab
+derived_from_cases: 1
+derived_from:
+  - metabase: "$1,100,000 MRR | ? | build: 2 days"
+

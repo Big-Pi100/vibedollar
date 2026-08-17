@@ -1,0 +1,8 @@
+# source: auto-extracted from knowledge/cases/
+tool: prisma
+derived_from_cases: 3
+derived_from:
+  - supademo: "$250,000 MRR | ? | build: Not disclosed; launched ~2.5 years ago, grew quickly from side project"
+  - blockthrough: "$10,000 MRR | ? | build: 1 weekend (MVP); profile shows 3 days to build"
+  - papermark: "$60,000 MRR | Next.js + Tailwind CSS + Vercel Postgres + Prisma + Vercel Blob + Next-Auth | build: 3 days (weekend MVP), launched May 2023"
+

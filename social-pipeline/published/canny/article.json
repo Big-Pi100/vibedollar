@@ -1,0 +1,43 @@
+{
+  "slug": "canny",
+  "title": "Uzair用6个月做出Canny，月入$290K",
+  "description": "「Canny」月入$290K，怎么做到的？ A coupon website that helps online buyers find the best deal 核心洞察：Leveraged prior experience at a major coupon site ",
+  "keywords": "Canny,finance,独立开发者,月入$290K",
+  "date": "2026-08-16",
+  "tags_html": "<span>finance</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Canny：$290K，从0到1怎么做到的？</h2><p>这是Canny的故事——Uzair，6个月从零做出这款产品，如今<strong>月入$290K</strong>。</p><p>A coupon website that helps online buyers find the best deals and discounts on top stores.</p><h2>二、创始人是谁</h2><p>创始人<strong>Uzair Farooq</strong>。</p><p>Uzair Farooq created Canny after spending time inside the coupon industry, where he saw how much friction online shoppers faced when hunting for valid discounts. That experience convinced him that most deal platforms were cluttered and hard for normal users to navigate. Instead of imitating the big players, he designed a simpler, SEO-focused site that pointed online buyers toward discounts at major stores. To cover early costs, he tapped into crypto gains and used that capital to bootstrap the company and recruit a small operations team. The first working version took about six months to ship, built with a stack that included Node.js, React, PHP, SQL, and a collection of SEO tools.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：Node.js、PHP、SQL、JavaScript、React、SEO tools。</p><p>From the start, Canny depended on organic search rather than paid ads as its primary channel. The site's structure was built around keywords shoppers already use when looking for coupons, and the SEO tools in the stack helped the team monitor rankings and refine pages. With an operations team handling listings and updates, Uzair could focus on product improvements instead of daily maintenance. The approach paid off: monthly recurring revenue reached $290,000, a strong result for a business that had no paying user base and relied on deal-driven traffic. He deliberately kept the product lean and resisted the urge to add flashy features, trusting that consistent search visibility would deliver steady demand.</p><h2>四、收入、定价与增长</h2><p>时间线：6 months (first version)。</p><p>Several strategic choices kept the venture unusually efficient. First, the founder's previous experience at a major coupon site meant he understood exactly what merchants and shoppers needed, so he could avoid feature bloat. Second, crypto profits gave him the freedom to hire operations staff before revenue hit scale. Third, by focusing on a lean SEO-driven model, he kept the product simple enough to run with a small team while still generating meaningful revenue. The real takeaway is that domain knowledge, alternative funding, and relentless focus on organic demand can together form a sustainable foundation for an online business. A founder who knows an industry's pain points can often win by building a smaller version of an established product and letting search traffic do the hard work.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Leveraged prior experience at a major coupon site to build a simpler, SEO-driven alternative; used crypto gains to bootstrap and hire ops team</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Leveraged prior experience at a major coupon site to build a simpler, SEO-driven alternative; used crypto gains to bootstrap and hire ops team</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Uzair用6个月做出Canny，月入$290K",
+    "description": "「Canny」月入$290K，怎么做到的？ A coupon website that helps online buyers find the best deal 核心洞察：Leveraged prior experience at a major coupon site ",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Uzair用6个月做出Canny，月入$290K",
+        "item": "https://vibedollar.net/cases/canny/"
+      }
+    ]
+  }
+}

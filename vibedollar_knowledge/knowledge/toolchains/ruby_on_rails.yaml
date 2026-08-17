@@ -1,0 +1,16 @@
+# source: auto-extracted from knowledge/cases/
+tool: ruby_on_rails
+derived_from_cases: 11
+derived_from:
+  - bannerbear: "$50,000 MRR | Tools used to build Bannerbear Ruby on RailsRedisImageMagickAWS ## The Full Story TL;DR After 12 startups in 12 months challenge, Jon found his calling in automated image generation and bootstrapped B | build: 210 days (initial version), 3 years to reach $50K MRR"
+  - starter_story: "$90,000 MRR | for procrastination and kept me focused on a single project instead of jumping between ideas | build: 2-3 months for initial version"
+  - content_snare: "$85,000 MRR | - **URL**: https://akturatech | build: 6 months"
+  - angel_match: "$28,000 MRR | Tech StackFrontend• Nuxt for marketing website• Next | build: 180 days (6 months)"
+  - gymdesk: "$40,000 MRR | Flutter for cross-platform deployment | build: 4 months (nights and weekends while working a full-time job)"
+  - newsletter_operator: "$100,000 MRR | Tools used to build Newsletter Operator beehiivTwitter/XMeta AdsLinkedInYouTube ## The Full Story TL;DR Matt McGarry launched Newsletter Operator in January 2023 with a tweet and a 1,300-follower audi | build: 12 months to MVP"
+  - hampton: "$650,000 MRR | ? | build: 4 months (nights and weekends while working full-time)"
+  - banner_bear: "$48,000 MRR | ? | build: 210 days"
+  - snappa: "$85,000 MRR | ? | build: 8 months"
+  - zenmaid: "$200,000 MRR | ? | build: 6 months"
+  - flodesk: "$2,500,000 MRR | ? | build: 288 days (~9.5 months)"
+

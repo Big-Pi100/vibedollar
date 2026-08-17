@@ -1,0 +1,45 @@
+id: apitemplateio
+name: APITemplate.io
+status: active
+tagline: API-based PDF and image generation from reusable templates
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Jacky Tan
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - HTML
+  - CSS
+  - JavaScript
+  - Python
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 30000
+  timeline: 3 months (initial product)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Identified pain point of generating PDFs for businesses, built API
+    with no-code integrations, targeted two segments with different products.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/apitemplate-io
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: dev_tool

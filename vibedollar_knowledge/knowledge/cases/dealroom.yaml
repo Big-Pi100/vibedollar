@@ -1,0 +1,73 @@
+id: dealroom
+name: DealRoom
+status: active
+tagline: provides a cloud-based project management and collaboration platform to streamline
+  mergers and acquisitions (M&A) transa
+description: DealRoom provides a cloud-based project management and collaboration
+  platform to streamline mergers and acquisitions (M&A) transactions.
+url: ''
+platform: ''
+founder:
+  name: Brendan Foody (co-founders Adarsh Hiremath, Surya Midha)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - OpenAI LLMs
+  - proprietary AI assessment
+  - AI interviews
+  team_size: 1
+  tech_stack: of DealRoom - Indie Hacker Stacks
+business:
+  revenue_mrr: 100000
+  timeline: a few months
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - twitter
+  - partnership
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Transitioned from manual matching to fully automated AI-driven recruitment,
+    validated by quick revenue and user feedback. Leveraged LLMs for candidate assessment
+    and company matching.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/dealroom-641620
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T16:12:25Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:12:25Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:12:25Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:12:25Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:12:25Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:12:25Z'
+category: ai_tool

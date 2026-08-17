@@ -1,0 +1,111 @@
+id: genaipi
+name: GenAIPI
+status: active
+tagline: provides fractional chief AI officer services, embed
+description: GenAIPI provides fractional chief AI officer services, embedding AI expertise
+  into companies to implement and manage AI strategies and to...
+url: ''
+platform: ''
+founder:
+  name: Gary Brewer
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 375000
+  timeline: Grew over years from a manual source-code-inspection trick
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Wanted to know which technologies competitors were using
+  - Manually viewing website source code was tedious and unscalable
+  - No central database existed for internet technology usage trends
+  product_insight: Turned a developer trick—spotting Java in source code—into a massive
+    searchable database. Free tier shows any site's stack; paid unlocks full dataset.
+    Growth came from getting AboutUs to add a BuiltWith link to every record.
+  core_insight: Accidental founder niche obsession plus a directory partnership that
+    created instant distribution.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/genaipi
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-11T01:14:04Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-11T01:14:04Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-11T01:14:04Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-11T01:14:04Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-11T01:14:04Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-11T01:14:04Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-11T01:14:04Z'
+story:
+  paragraphs:
+  - GenAIPI started from something closer to a habit than a business plan. The founder
+    kept wanting to know which technologies competitors were using, but manually viewing
+    source code was tedious and unscalable. A simple developer trick—spotting Java
+    in a website's source code—eventually grew into a massive searchable database.
+    That database became the foundation of a website profiler that reveals any site's
+    technology stack for sales intelligence, lead generation, and market analysis.
+  - The business grew over years from that manual source-code-inspection trick. A
+    free tier let anyone look up a site's stack, while the paid tier unlocked the
+    full dataset. The turning point came when AboutUs added a BuiltWith link to every
+    record, an integration that created instant distribution. That directory partnership
+    transformed a niche developer tool into a widely used source of technology-usage
+    data.
+  - Today, GenAIPI is estimated to generate roughly $375,000 in monthly revenue as
+    of 2026, supported by recurring subscriptions and one-time or lifetime deals.
+    The model gives away enough value in the free tier to attract users across sales
+    intelligence, lead generation, and market analysis, then monetizes the deeper
+    dataset that companies rely on for their own technology decisions.
+  - The reusable lesson is that a niche obsession plus the right distribution can
+    beat a polished launch. The founder did not set out to build a company; the product
+    emerged from a personal pain point, which meant the earliest version already had
+    a clear user. And by partnering with a directory that could put a link in front
+    of every relevant search, an accidental tool found a permanent place in the market.
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '2026'
+  - '375000'
+  - java
+  created_at: '2026-08-12T02:39:11Z'
+category: dev_tool

@@ -1,0 +1,124 @@
+id: viddyoze
+name: Viddyoze
+status: active
+tagline: video animation platform that provides softwar
+description: Viddyoze is a video animation platform that provides software tools to
+  create professional video animations.
+url: ''
+platform: ''
+founder:
+  name: Joey Xoto
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: Tech stack
+business:
+  revenue_mrr: 415000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: ''
+  core_insight: ''
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/viddyoze
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-10T02:14:14Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-10T02:14:14Z'
+    build.tech_stack:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-10T02:14:14Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:14:14Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:14:14Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:14:14Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:14:14Z'
+story:
+  paragraphs:
+  - 'Joey Xoto created Viddyoze as a video animation platform built around a simple
+    idea: businesses should be able to make professional animated videos without hiring
+    an agency or learning complex editing software. The product offered software tools
+    that handled the heavy lifting of motion graphics, so users could focus on their
+    message. Information about the exact launch timeline is thin, but the business
+    clearly found traction quickly enough to reach a scale most SaaS companies never
+    see. Its monthly revenue was estimated at roughly $415,000 as of 2022, a figure
+    triangulated from public sources and a sign that the demand for easy video production
+    was real.'
+  - Instead of relying on one distribution channel, Viddyoze grew through a mix of
+    pay-per-click advertising, an affiliate program, and partnerships, with additional
+    channels adding momentum on top. That diversified approach meant the platform
+    could keep acquiring customers even when individual ad costs or partner audiences
+    shifted. The affiliate program likely helped spread the product through creators
+    and reviewers who could demonstrate the value of ready-made video animation tools,
+    while paid search captured people actively looking for a way to improve their
+    marketing videos. Together, these channels drove sustainable growth around a product
+    that promised professional results in minutes.
+  - On the monetization side, Viddyoze combined recurring subscriptions with one-time
+    lifetime deals, giving it two very different ways to generate revenue. Subscriptions
+    created predictable monthly income from users who needed ongoing access to fresh
+    templates and tools, while lifetime deals brought in larger upfront payments from
+    bargain-conscious customers. This hybrid model helped stabilize cash flow and
+    made the product accessible to a wider range of buyers, from freelancers to small
+    marketing teams. By pairing fast-to-implement software with flexible pricing,
+    the company was able to turn a niche content-creation task into a substantial,
+    ongoing business.
+  - 'The Viddyoze story offers a reusable playbook for indie builders and AI-era founders:
+    sell the outcome, not the software. Instead of asking users to become video editors,
+    the platform packaged professional animation into a few clicks, then met different
+    buyer segments with different pricing structures. The growth lesson is equally
+    direct—diversify your acquisition mix early. Pay-per-click gave Viddyoze immediate,
+    measurable demand; affiliate and partnership activity created trust and reach
+    that paid ads alone could not buy. For someone building a similar tool today,
+    the takeaway is to pair a clearly scoped product with multiple owned and borrowed
+    channels, then let a flexible pricing model convert interest into revenue.'
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '2022'
+  - '415000'
+  - joey
+  - viddyoze
+  - xoto
+  created_at: '2026-08-10T02:14:32Z'
+category: saas

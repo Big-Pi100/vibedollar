@@ -1,0 +1,70 @@
+id: drata
+name: Drata
+status: active
+tagline: trust management platform that helps companies au
+description: Drata is a trust management platform that helps companies automate compliance,
+  security assurance, and third-party risk management.
+url: ''
+platform: ''
+founder:
+  name: Christina Cacioppo
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 8400000
+  timeline: 3-4 months (from spreadsheet to automated solution)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Extensive user research before coding; word-of-mouth growth by delivering
+    an excellent product before formal marketing
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/drata
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-13T15:40:44Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-13T15:40:44Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:40:44Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:40:44Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:40:44Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:40:44Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:40:44Z'
+category: dev_tool

@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: openai_gpt-3.5
+derived_from_cases: 1
+derived_from:
+  - prospectzero: "$1,000 MRR | ? | build: A couple of months part-time for initial prototype"
+

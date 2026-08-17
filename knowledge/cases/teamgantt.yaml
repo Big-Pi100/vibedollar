@@ -1,0 +1,77 @@
+id: teamgantt
+name: TeamGantt
+status: active
+tagline: A set of free SEO and digital marketing tools for small businesses and individuals.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Hasan (from Lebanon)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - go
+  - AWS
+  - Tailwind
+  - rust
+  - JavaScript
+  team_size: 1
+  tech_stack: 'reveals a pragmatic approach: jQuery and Tailwind CSS for speed, Bootstrap
+    for components, and a PWA for mobile access'
+business:
+  revenue_mrr: 85000
+  timeline: Not specified (likely <2 years to reach 80k+ users)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - Twitter
+  - organic
+  - SEO
+  - content marketing
+  - Facebook
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Offered a completely free tool to attract users, then monetized through
+    Google Adsense, affiliate marketing, and ad space sales. Generated 80,000+ registered
+    users and 300,000 monthly visits within two years.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/online-gantt-chart-software-project-planning-tool
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: content
+enrichment:
+  last_run_at: '2026-08-14T00:55:07Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:55:07Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:55:07Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:55:07Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:55:07Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:55:07Z'

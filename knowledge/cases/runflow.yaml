@@ -1,0 +1,69 @@
+id: runflow
+name: Runflow
+status: active
+tagline: Voice notes app to capture, organize, and build on ideas for creatives
+description: Runflow is a platform that acts as an ERP for AI agents, enabling companies
+  to deploy and manage AI assistants that automate complex busi...
+url: ''
+platform: ''
+founder:
+  name: Steve (tech developer) with Paris (fractional CMO)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Not specified – founder is a seasoned tech developer, likely built traditionally
+  team_size: 1
+  tech_stack: Python TypeScript ReactLlamaIndex Node
+business:
+  revenue_mrr: 55000
+  timeline: Months (exact time undisclosed)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Identified a common need among creatives to manage mental load and
+    ideas; conducted extensive research and tested alternatives before building; partnered
+    with a fractional CMO to balance technical and marketing sides.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/runflow
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: health
+enrichment:
+  last_run_at: '2026-08-15T02:32:15Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-15T02:32:15Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:32:15Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:32:15Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:32:15Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:32:15Z'

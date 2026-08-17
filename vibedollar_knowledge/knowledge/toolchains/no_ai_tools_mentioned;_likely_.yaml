@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: no_ai_tools_mentioned;_likely_
+derived_from_cases: 1
+derived_from:
+  - why_we_buy: "$85,000 MRR | React, Tailwind CSS, and React Icons - User interface for entering search queries, selecting location and category - Uses`next/router` for client-side navigation ### Backend (Flask) Uses: - `PRAW` to | build: ~6 weeks to first 50 customers"
+

@@ -1,0 +1,43 @@
+{
+  "slug": "foodnoms",
+  "title": "Laura做出Foodnoms：月入$50K的独立开发案例",
+  "description": "「Foodnoms」月入$50K，怎么做到的？ WordPress plugin for freelancers to manage client projects a 核心洞察：Built a tool for her own freelance need, then pack",
+  "keywords": "Foodnoms,utility,独立开发者,月入$50K",
+  "date": "2026-08-16",
+  "tags_html": "<span>utility</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Foodnoms：$50K，从0到1怎么做到的？</h2><p>这是Foodnoms的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$50K</strong>，所有数字来自创始人公开访谈。</p><p>Foodnoms is a simple, clear nutrition tracking app designed to help users build healthy eating habits.</p><h2>二、创始人是谁</h2><p>创始人<strong>Laura Elizabeth</strong>。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：WordPress。</p><h2>四、收入、定价与增长</h2><p>时间线：Side project while freelancing。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Built a tool for her own freelance need, then packaged and sold it as a plugin; grew via email marketing and SEO.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Built a tool for her own freelance need, then packaged and sold it as a plugin; grew via email marketing and SEO.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Laura做出Foodnoms：月入$50K的独立开发案例",
+    "description": "「Foodnoms」月入$50K，怎么做到的？ WordPress plugin for freelancers to manage client projects a 核心洞察：Built a tool for her own freelance need, then pack",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Laura做出Foodnoms：月入$50K的独立开发案例",
+        "item": "https://vibedollar.net/cases/foodnoms/"
+      }
+    ]
+  }
+}

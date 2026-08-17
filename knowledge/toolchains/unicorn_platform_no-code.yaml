@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: unicorn_platform_no-code
+derived_from_cases: 1
+derived_from:
+  - propgpt: "$100,000 MRR | ? | build: 2 hours"
+

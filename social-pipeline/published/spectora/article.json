@@ -1,0 +1,43 @@
+{
+  "slug": "spectora",
+  "title": "Sarah用60天做出Spectora，月入$800K",
+  "description": "「Spectora」月入$800K，怎么做到的？ provides all-in-one home inspection software that h 核心洞察：Shipped a polished consumer app in 60 days and qui",
+  "keywords": "Spectora,mobile_app,独立开发者,月入$800K",
+  "date": "2026-08-16",
+  "tags_html": "<span>mobile_app</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Spectora：$800K，从0到1怎么做到的？</h2><p>这是Spectora的故事——Sarah，60天从零做出这款产品，如今<strong>月入$800K</strong>。</p><p>Spectora provides all-in-one home inspection software that helps inspectors conduct and manage their inspections more efficiently.</p><h2>二、创始人是谁</h2><p>创始人<strong>Sarah (Twitter: @hhpriestess)</strong>。</p><p>Sarah, the founder behind Spectora and known on Twitter as @hhpriestess, built the app around manifestation and intention-setting rituals. She wanted to ship a polished consumer iOS product quickly, and she did it in about 60 days using an AI-assisted, vibe-coding workflow. The app struck an early chord: within 60 days of launch it reached roughly $300,000 in monthly revenue, a signal that a fast-built, well-designed mobile product could gain serious traction almost immediately.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。</p><p>What made Spectora stand out was not just the product but the story around it. Sarah leaned on her personal brand and made the build itself a visible narrative, which drew attention to the release. She also positioned herself as an early mover in what she called the 'Year of iOS' wave, describing herself as part of a new group of founders using AI tools to create consumer apps at unusual speed. That positioning helped the launch become a talking point instead of a routine app-store release.</p><h2>四、收入、定价与增长</h2><p>时间线：60 days。</p><p>On the business side, Spectora's results came quickly: monthly revenue reached roughly $300,000 inside the first 60 days. That revenue arrived within the same short window the founder spent building the product, making the app a striking example of how fast a consumer app can be shipped and monetized when AI handles much of the heavy lifting. The broader product insight was that the iOS market had entered a period friendly to builders who could move from idea to polished app in weeks rather than months.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Shipped a polished consumer app in 60 days and quickly reached $300K/month; strong personal brand and narrative around the build.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Shipped a polished consumer app in 60 days and quickly reached $300K/month; strong personal brand and narrative around the build.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Sarah用60天做出Spectora，月入$800K",
+    "description": "「Spectora」月入$800K，怎么做到的？ provides all-in-one home inspection software that h 核心洞察：Shipped a polished consumer app in 60 days and qui",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Sarah用60天做出Spectora，月入$800K",
+        "item": "https://vibedollar.net/cases/spectora/"
+      }
+    ]
+  }
+}

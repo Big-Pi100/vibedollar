@@ -1,0 +1,72 @@
+id: missioncontrolhq
+name: MissionControlHQ
+status: active
+tagline: Dashboard that centralizes communication and coordination among multiple
+  specialized AI agents
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Bhanu Teja Pachipulusu
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 10000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: ''
+  core_insight: ''
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/mission-control-hq
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-12T02:12:51Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:12:51Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:12:51Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:12:51Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:12:51Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:12:51Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:12:51Z'
+category: saas

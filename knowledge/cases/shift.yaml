@@ -1,0 +1,69 @@
+id: shift
+name: Shift
+status: active
+tagline: An easy-to-use API for converting HTML documents to PDF.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Cyril (French developer)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - PHP
+  - API design
+  - no AI tools mentioned
+  team_size: 1
+  tech_stack: Find Your Idea & Commit To It (10 min exercise) Intro to User Flows
+    Create your own User Flow Starting the Build (Your First Convex Chef Prompt) Run
+    your project locally with Claude Code Push To GitHu
+business:
+  revenue_mrr: 50000
+  timeline: Started 3 years ago; 2.5 years to reach salary
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Focused on a specific developer niche, slow steady growth with low
+    churn, continuously improving product based on customer feedback.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/laravelshift
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: dev_tool
+enrichment:
+  last_run_at: '2026-08-16T02:26:36Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:26:36Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:26:36Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:26:36Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:26:36Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:26:36Z'

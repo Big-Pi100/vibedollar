@@ -1,0 +1,98 @@
+id: flexiple
+name: Flexiple
+status: active
+tagline: curated network that connects startups and tec
+description: Flexiple is a curated network that connects startups and tech companies
+  with pre-vetted freelance developers and designers.
+url: ''
+platform: ''
+founder:
+  name: Karthik Sridharan
+  age: 0
+  background: Co-founder Suvansh Bansal joined IIM Ahmedabad, India's top-ranked B-school,
+    and is a third-generation entrepreneur; he co-founded Flexiple with Karthik Sridharan
+    and Hrishikesh Pardeshi.
+  prev_experience: ''
+build:
+  tools:
+  - Airtable
+  - Slack
+  - Google Drive
+  - Zapier
+  - MailChimp
+  - WordPress
+  - Hubspot
+  - Zoho CRM
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 250000
+  timeline: Launched Nov 2015; founders spent ~1 year defining the vision during their
+    MBA before going full-time
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - freelancing platforms rely on reviews/ratings that don't work when the service
+    depends on the freelancer's skill level, not a commoditized output
+  - companies can't afford to wait weeks for the right freelancer to apply to a job
+    post
+  - existing curated platforms outside India were 'pretenders' because VC-funded businesses
+    couldn't cultivate the patience needed to build a quality network
+  product_insight: Deliberately built an invite-only community of only the 'best'
+    freelance devs/designers instead of a commodity marketplace; clients answer just
+    5 questions and get matched with pre-vetted talent within 7 days; bootstrapped
+    with positive unit economics and zero external funding to enable patient execution.
+  core_insight: Bootstrap a curated 2-sided platform with scarcity and quality-gating;
+    avoid VC until absolutely necessary; leverage word-of-mouth + SEO + direct sales
+    in the niche of India-based remote talent.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/flexiple
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-08T03:03:26Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-08T03:03:26Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - page
+      - llm
+      updated_at: '2026-08-08T03:03:26Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:03:26Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:03:26Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:03:26Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:03:26Z'
+category: saas

@@ -1,0 +1,73 @@
+id: bugfender
+name: Bugfender
+status: active
+tagline: Developer tool that collects logs from users' mobile devices remotely to
+  debug mobile applications.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Jordi Giménez
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 10000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: Collects logs from users' mobile devices remotely, enabling debugging
+    of production issues without physical device access.
+  core_insight: ''
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/bugfender-cloud-remote-logger-crash-reporter-in-app-feedback
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-08T02:03:33Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:03:33Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:03:33Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:03:33Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:03:33Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:03:33Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:03:33Z'
+category: dev_tool

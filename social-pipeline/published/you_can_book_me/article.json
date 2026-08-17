@@ -1,0 +1,43 @@
+{
+  "slug": "you_can_book_me",
+  "title": "创业者做出You Can Book Me：月入$415K的独立开发案例",
+  "description": "「You Can Book Me」月入$415K，怎么做到的？ Online scheduling tool that lets professionals easily book a 核心洞察：Focused on a niche (educators) where scheduling pa",
+  "keywords": "You Can Book Me,utility,独立开发者,月入$415K",
+  "date": "2026-08-16",
+  "tags_html": "<span>utility</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、You Can Book Me：$415K，从0到1怎么做到的？</h2><p>这是You Can Book Me的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$415K</strong>，所有数字来自创始人公开访谈。</p><p>Online scheduling tool that lets professionals easily book and manage appointments, freeing up valuable time.</p><h2>二、创始人是谁</h2><p>创始人<strong>Bridget Harris</strong>。</p><p>背景：Bridget Harris, co-founder, has a background in film, television, and politics; studied ancient history and Greek.。</p><p>Bridget Harris, a co-founder of You Can Book Me, brought an unusual background to software: film, television, and politics, plus studies in ancient history and Greek. The web-based scheduling tool, bootstrapped and launched around 2010, targeted a universal frustration: prolonged email threads to find a meeting time, invisible availability, and manual reconciliation of calendars across time zones. It gave professionals and educators a simple way to book and manage appointments, replacing the back-and-forth with a public page of open slots.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。</p><p>Rather than chasing every possible customer, You Can Book Me concentrated first on educators, a niche where the scheduling pain was especially acute. The freemium model spread naturally through university departments as professors and staff recommended the tool to colleagues, turning word-of-mouth into a self-sustaining acquisition channel. That product-led approach meant the company could grow with effectively zero customer acquisition cost. Over time, the same tool expanded to small and medium-sized businesses, and referrals continued to drive most new users because the product stayed simple enough to explain and adopt quickly.</p><h2>四、收入、定价与增长</h2><p>时间线：Not specified (bootstrapped, launched around 2010)。</p><p>The company remained bootstrapped, preserving control and avoiding outside dilution. By 2025, the platform was generating roughly $415,000 in monthly recurring revenue, a figure triangulated from public sources. That scale was achieved without a large marketing budget; instead, recurring revenue accumulated from a broad base of paying customers who outgrew the free tier. The simplicity of the product kept support and operational costs low, so most of the revenue could be reinvested into the product itself.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Focused on a niche (educators) where scheduling pain was acute, then expanded to SMBs; organic growth through referrals and product simplicity.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Focused on a niche (educators) where scheduling pain was acute, then expanded to SMBs; organic growth through referrals and product simplicity.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "创业者做出You Can Book Me：月入$415K的独立开发案例",
+    "description": "「You Can Book Me」月入$415K，怎么做到的？ Online scheduling tool that lets professionals easily book a 核心洞察：Focused on a niche (educators) where scheduling pa",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "创业者做出You Can Book Me：月入$415K的独立开发案例",
+        "item": "https://vibedollar.net/cases/you_can_book_me/"
+      }
+    ]
+  }
+}

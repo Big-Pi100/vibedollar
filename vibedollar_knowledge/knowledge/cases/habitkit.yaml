@@ -1,0 +1,48 @@
+id: habitkit
+name: HabitKit
+status: active
+tagline: A visually appealing and simple habit tracking mobile app that helps users
+  build and maintain daily habits
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Sebastian Röhl
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Flutter
+  team_size: 1
+  tech_stack: '- 10:36 Cost to run the business - 11:15 Biggest lessons - 11:53 Advice
+    - 12:58 Final Word Stack - Shopify(link) - WooCommerce(link) - Habit Tracking
+    App(link) I turned a simple habit tracker into a 1'
+business:
+  revenue_mrr: 30000
+  timeline: 2 months
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - Twitter
+  - x.com
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Built in public on social media, focused on App Store Optimization
+    (ASO) to rank for top keywords like 'habit tracker', and kept the app simple with
+    local-only data storage to build trust.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/habitkit
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: content

@@ -1,0 +1,43 @@
+{
+  "slug": "countly",
+  "title": "Jacob做出Countly：月入$200K的独立开发案例",
+  "description": "「Countly」月入$200K，怎么做到的？ digital product analytics and in-app engagement platform tha 核心洞察：Validated with a low-cost MVP, then used SEO and t",
+  "keywords": "Countly,ai_tool,独立开发者,月入$200K",
+  "date": "2026-08-16",
+  "tags_html": "<span>ai_tool</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Countly：$200K，从0到1怎么做到的？</h2><p>这是Countly的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$200K</strong>，所有数字来自创始人公开访谈。</p><p>Countly is a digital product analytics and in-app engagement platform that gives companies full ownership and control over their user dat...</p><h2>二、创始人是谁</h2><p>创始人<strong>Jacob Jaquet</strong>。</p><p>Jacob Jaquet launched Countly after seeing how many job seekers were rejected by applicant tracking systems despite strong qualifications. Rather than building a full platform first, he validated the idea with a simple Microsoft Word template that helped users structure ATS-friendly resumes. The MVP was cheap, fast, and proved demand before any serious investment. That early decision set the tone for a product that later added AI tools to automate formatting, keyword matching, and customization at scale.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：Microsoft Word、AI tools (later)。</p><p>Growth came from two complementary channels. Countly leaned heavily on SEO, capturing people actively searching for resume help, and rode the broader AI trend once the product added AI-powered features. Partnerships also mattered: a deal with AppSumo during the COVID-19 pandemic brought a flood of new users, while StackCommerce pushed revenue-focused growth. These channels worked together to turn a simple template into a sustainable acquisition engine without relying on paid ads.</p><h2>四、收入、定价与增长</h2><p>时间线：MVP launched quickly as a Word document template。</p><p>By the time the business matured, Countly was generating roughly $200,000 in monthly recurring revenue, or around $2.5 million per year. The infrastructure stayed minimal, beginning with Word documents and adding AI tooling later, so margins remained healthy. The founder deliberately avoided excessive dilution by managing the cap table carefully, allowing the company to reach profitability and survive several market shifts while retaining control.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Validated with a low-cost MVP, then used SEO and the AI trend to scale to $2.5M/year.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Validated with a low-cost MVP, then used SEO and the AI trend to scale to $2.5M/year.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Jacob做出Countly：月入$200K的独立开发案例",
+    "description": "「Countly」月入$200K，怎么做到的？ digital product analytics and in-app engagement platform tha 核心洞察：Validated with a low-cost MVP, then used SEO and t",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Jacob做出Countly：月入$200K的独立开发案例",
+        "item": "https://vibedollar.net/cases/countly/"
+      }
+    ]
+  }
+}

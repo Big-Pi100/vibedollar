@@ -1,0 +1,45 @@
+id: brainrot
+name: Brainrot
+status: active
+tagline: iPhone app that uses Apple's Screen Time API to block distracting apps, set
+  usage schedules, and visually nudge users to
+description: Brainrot is an iPhone app that uses Apple's Screen Time API to block
+  distracting apps, set usage schedules, and visually nudge users to s...
+url: ''
+platform: ''
+founder:
+  name: Unnamed solo founder
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Bubble.io
+  - GPT API (inferred)
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 26000
+  timeline: Not specified (likely a few weeks with Bubble.io)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Leveraged word of mouth and influencer marketing in the Excel community;
+    later added SEO and PPC; preparing to pivot to B2B for higher-value customers.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/brainrot-screen-time-control
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: ai_tool

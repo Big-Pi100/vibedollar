@@ -1,0 +1,116 @@
+id: m2m_in_motion
+name: M2M In Motion
+status: active
+tagline: WiFi marketing and management for short-term rental operators to capture
+  guest data and drive direct bookings
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Unnamed solo founder
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 210000
+  timeline: None
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Rental operators heavily rely on Airbnb and Vrbo for bookings, losing control
+    of customer relationships
+  - No way to capture guest contact information for direct remarketing
+  - High commission costs from OTA platforms erode profits
+  product_insight: Instead of just providing WiFi, StayFi turns the captive portal
+    into a lead-generation tool that collects guest data. Subscription model means
+    operators pay a recurring fee for continuing value, creating predictable revenue
+    for StayFi while operators gain independence from OTAs.
+  core_insight: Built a simple but high-value service around an existing infrastructure
+    requirement (WiFi), turning a utility into a marketing asset. Solo founder with
+    6 employees, $83.3K MRR.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/m2m-in-motion
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T16:04:49Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:04:49Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:04:49Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:04:49Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:04:49Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:04:49Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:04:49Z'
+story:
+  paragraphs:
+  - 'A solo founder started M2M In Motion after noticing that short-term rental operators
+    were deeply dependent on Airbnb and Vrbo for bookings. That dependency left them
+    without control over guest relationships, no practical way to capture guest contact
+    information for direct remarketing, and margins squeezed by high OTA commission
+    costs. The insight was to attach a marketing and management layer to a piece of
+    infrastructure every rental already had: WiFi.'
+  - Instead of offering plain internet access, the company built StayFi, a WiFi marketing
+    and management product that turns the captive portal into a lead-generation tool.
+    When guests sign in, their data is collected for the operator, enabling direct
+    remarketing and a stronger path to repeat bookings. The founder kept the operation
+    lean with six employees, and the business grew to roughly $83.3K in monthly recurring
+    revenue.
+  - The business ran on a subscription model, so rental operators paid a recurring
+    fee for ongoing value rather than a one-time installation charge. That continuing
+    value included guest data capture, WiFi management, and a way to reduce dependence
+    on online travel agencies. For M2M In Motion, the result was predictable recurring
+    revenue plus a solution to a genuine pain point for property managers.
+  - The reusable lesson from M2M In Motion is to find infrastructure that customers
+    already have to pay for and turn it into a marketing asset. WiFi had always been
+    a utility; StayFi made it a source of guest data and direct bookings. For builders
+    facing the same constraints, the playbook is to identify an unavoidable operational
+    cost, add a simple software layer that creates growth value, and package it as
+    a monthly subscription, as the solo founder did with six employees.
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '2000000'
+  - '83300'
+  - airbnb
+  - motion
+  - vrbo
+  created_at: '2026-08-13T03:15:57Z'
+category: dev_tool

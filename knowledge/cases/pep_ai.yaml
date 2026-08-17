@@ -1,0 +1,49 @@
+id: pep_ai
+name: Pep AI
+status: active
+tagline: 大学生Cedric Roberge在看到社交媒体上肽类话题爆发后，用AI快速开发的健康App。帮助用户追踪肽类使用以确保
+description: 大学生Cedric Roberge在看到社交媒体上肽类话题爆发后，用AI快速开发的健康App。帮助用户追踪肽类使用以确保安全。上线7周总收入$51K，$11K
+  MRR。AI辅助开发，抓住社交媒体热点快速变现的典型。
+url: https://www.starterstory.com/cedric
+platform: iOS
+founder:
+  name: Cedric Roberge
+  age: 0
+  background: College student, solo founder
+  prev_experience: First successful app
+build:
+  tools:
+  - AI coding tools
+  team_size: 1
+  tech_stack: Swift/SwiftUI
+business:
+  revenue_mrr: 11000
+  timeline: Launched ~7 weeks ago, total revenue $51K
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: niche_health_tool
+  monetization: subscription
+acquisition:
+  primary:
+  - organic_social_media
+  - viral_trend
+  cold_start: Spotting trending health topic on social media → build fast → ride the
+    wave
+  growth_loop: 'Trend-based: find viral niche on social media, build MVP in days,
+    capture search traffic'
+methodology:
+  core_insight: 社交媒体热点→快速AI构建→抢占搜索流量，从趋势发现到App上线的窗口期压缩到几天
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://www.starterstory.com/cedric
+  format: interview
+tags:
+- vibecoding
+- health
+- ios
+- solo_founder
+- viral_niche
+- ai_built

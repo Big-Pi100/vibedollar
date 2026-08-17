@@ -1,0 +1,9 @@
+# source: auto-extracted from knowledge/cases/
+pattern: saas_subscription
+derived_from_cases: 4
+derived_from:
+  - launchfast: "$25,000 MRR, Subscription ($50/mo partner price, $199/mo public)"
+  - codeguide: "$42,000 MRR, Subscription"
+  - photo_ai: "$100,000 MRR, Subscription"
+  - profit_ai: "$30,000 MRR, subscription"
+

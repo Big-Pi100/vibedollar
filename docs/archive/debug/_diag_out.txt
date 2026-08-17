@@ -1,0 +1,37 @@
+[DIAG] ngram ok=False dup=5 ratio=0.0139 story_ngrams=360
+  [DUP] | 22 year old business student at the university
+  [DUP] | a 22 year old business student at the
+  [DUP] | old business student at the university of oregon
+  [DUP] | on the app store in mid february 2026
+  [DUP] | year old business student at the university of
+2026-08-08 21:28:10 [WARNING]   ⚠️ replit: 8-gram 查重未通过 (dup=5 ratio=0.014)
+[DIAG] ngram ok=False dup=8 ratio=0.0252 story_ngrams=317
+  [DUP] | 22 year old business student at the university
+  [DUP] | a 22 year old business student at the
+  [DUP] | business student at the university of oregon and
+  [DUP] | found the app hit the paywall and paid
+  [DUP] | old business student at the university of oregon
+  [DUP] | on the app store in mid february 2026
+  [DUP] | tracking peptide protocols vials doses and side effects
+  [DUP] | year old business student at the university of
+2026-08-08 21:28:27 [WARNING]   ⚠️ replit: 8-gram 查重未通过 (dup=8 ratio=0.025)
+[DIAG] ngram ok=False dup=5 ratio=0.0143 story_ngrams=350
+  [DUP] | 22 year old business student at the university
+  [DUP] | a 22 year old business student at the
+  [DUP] | business student at the university of oregon and
+  [DUP] | old business student at the university of oregon
+  [DUP] | year old business student at the university of
+2026-08-08 21:29:05 [WARNING]   ⚠️ replit: 8-gram 查重未通过 (dup=5 ratio=0.014)
+{
+  "status": "ok",
+  "reason": "",
+  "fields": {
+    "updated": [],
+    "unresolvable": []
+  },
+  "story": {
+    "status": "failed",
+    "reason": "max retries exceeded (story_ngram_fail)",
+    "attempts": 3
+  }
+}

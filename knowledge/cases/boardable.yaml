@@ -1,0 +1,72 @@
+id: boardable
+name: Boardable
+status: active
+tagline: board management software that helps nonprofits centralize and manage communication,
+  documents, meetings, and engagement
+description: Boardable is a board management software that helps nonprofits centralize
+  and manage communication, documents, meetings, and engagement f...
+url: ''
+platform: ''
+founder:
+  name: Jacob Jaquet
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - AI (product uses AI)
+  - unknown build tools
+  team_size: 1
+  tech_stack: industry, Joe has established himself as a skilled and innovative software
+    engineer, with a strong focus on developing cutting-edge web applications
+business:
+  revenue_mrr: 100000
+  timeline: Not specified (launched MVP quickly after graduating)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - Facebook
+  - Twitter
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Validated market with a simple resume template before building the
+    SaaS product
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/boardable
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: ai_tool
+enrichment:
+  last_run_at: '2026-08-13T16:14:29Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:14:29Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:14:29Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:14:29Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:14:29Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:14:29Z'

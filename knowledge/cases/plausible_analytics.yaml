@@ -1,0 +1,86 @@
+id: plausible_analytics
+name: Plausible Analytics
+status: active
+tagline: Privacy-friendly, lightweight, cookie-free web analytics too
+description: Privacy-friendly, lightweight, cookie-free web analytics tool positioned
+  as an alternative to Google Analytics for businesses.
+url: ''
+platform: web
+founder:
+  name: Uku Taht
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 70000
+  timeline: ''
+  paying_users: 743
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Google Analytics is heavy and invasive to visitor privacy
+  - Forces cookie and GDPR prompts on websites
+  - Google has too much control over the web
+  - Website owners want analytics without collecting personal data like IP addresses
+  product_insight: Open-source and cookie-less analytics with no personal data, no
+    persistent identifiers, and no cross-device tracking; monetized via subscriptions
+    instead of surveillance capitalism, giving customers a privacy-safe alternative
+    to Google Analytics.
+  core_insight: Bootstrapped and self-funded; grew through blog content, SEO, communities,
+    and word-of-mouth — never spent $1 on paid advertising; 5 blog posts reached HN
+    front page and even Basecamp publicly praised it.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/plausible-analytics
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-08T02:43:07Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T02:43:07Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T02:43:07Z'
+    business.paying_users:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T02:43:07Z'
+      value: '743'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:43:07Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:43:07Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:43:07Z'
+category: content

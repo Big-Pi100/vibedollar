@@ -1,0 +1,12 @@
+# source: auto-extracted from knowledge/cases/
+tool: postgresql
+derived_from_cases: 7
+derived_from:
+  - promoted: "$85,000 MRR | - 04:44 Start building with AI - 05:40 How to find a great app idea - 06:51 Identifying viral ideas - 08:09 Find ideas on social media - 09:11 Review existing apps - 09:59 Growth and Marketing - 12:06 | build: Started in 2018, iterated over months"
+  - calbuddy: "$100,000 MRR | | | --- | | AI powered Mobile Application | build: Unknown"
+  - fomo: "$90,000 MRR | or programming, or even marketing | build: Acquired existing app (Notify) in 2016, rebuilt and rebranded over several years"
+  - pganalyze: "$85,000 MRR | Stack | pganalyze Technology Profile | build: Not specified (existing tool repurposed)"
+  - starpop: "$10,000 MRR | ? | build: Initial version built over several months (launched ~2016)"
+  - refactoring: "$25,000 MRR | modern development practices, comprehensive testing, and automated CI/CD pipelines | build: 2+ years (beta tested from 2009, launched 2011)"
+  - notion_forms: "$37,000 MRR | ? | build: ?"
+

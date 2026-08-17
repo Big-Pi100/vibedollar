@@ -1,0 +1,8 @@
+# source: auto-extracted from knowledge/cases/
+tool: google_sheets
+derived_from_cases: 3
+derived_from:
+  - focusmate: "$85,000 MRR | ? | build: 50 days"
+  - propgpt: "$100,000 MRR | ? | build: 2 hours"
+  - beel: "$1,000 MRR | ? | build: Not explicitly stated; started as concierge MVP with Google Sheets before full platform"
+

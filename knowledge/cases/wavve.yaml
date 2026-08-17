@@ -1,0 +1,83 @@
+id: wavve
+name: Wavve
+status: active
+tagline: software tool that turns audio content, such as p
+description: Wavve is a software tool that turns audio content, such as podcasts,
+  into social media-ready videos and clips.
+url: https://wavve.co
+platform: ''
+founder:
+  name: Baird Hall
+  age: 0
+  background: Baird Hall is a sales and marketing guy who can't code; founder of Wavve,
+    Zubtitle, and founding partner at Lofi Ventures.
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 85000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: Drag-and-drop editor creates custom-designed social videos pre-fit
+    for Instagram, Facebook, IGTV and Twitter; monetized with recurring subscriptions
+    and one-time/lifetime deals; acquired by Calm Capital in 2021.
+  core_insight: Non-technical founder with sales/marketing background built an audio-to-video
+    SaaS; grew to 70,000+ signups and roughly $75-85K monthly revenue before acquisition.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/wavve
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-08T02:47:41Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-08T02:47:41Z'
+    url:
+      status: verified
+      sources:
+      - page
+      - search
+      - candidate
+      updated_at: '2026-08-08T02:47:41Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - page
+      - llm
+      updated_at: '2026-08-08T02:47:41Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:47:41Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:47:41Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:47:41Z'
+category: content

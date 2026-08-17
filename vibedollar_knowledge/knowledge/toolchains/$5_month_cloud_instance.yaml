@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: $5_month_cloud_instance
+derived_from_cases: 1
+derived_from:
+  - reviewsio: "$1,000,000 MRR | ? | build: 3 weeks"
+

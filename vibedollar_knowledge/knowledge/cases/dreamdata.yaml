@@ -1,0 +1,77 @@
+id: dreamdata
+name: Dreamdata
+status: active
+tagline: B2B revenue attribution and analytics platfor
+description: Dreamdata is a B2B revenue attribution and analytics platform that provides
+  companies with a complete map of their customer journey to me...
+url: ''
+platform: web
+founder:
+  name: Adam Sandman
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 125000
+  timeline: Unknown from snippet
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Not enough detail in snippet; founder built a tool for software teams after starting
+    as a stay-at-home dad and bootstraping
+  product_insight: Unknown from snippet; grew to $10M ARR while starting as a solo
+    founder, suggesting a highly capital-efficient niche SaaS model
+  core_insight: Solo founder built a B2B tool for software teams and scaled it to
+    $10M ARR
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/dreamdata
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T02:45:16Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-13T02:45:16Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-13T02:45:16Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:45:16Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:45:16Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:45:16Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:45:16Z'
+category: utility

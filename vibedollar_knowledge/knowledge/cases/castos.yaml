@@ -1,0 +1,75 @@
+id: castos
+name: Castos
+status: active
+tagline: SaaS platform offering early-stage startups essential tools like billing,
+  marketing, and CRM in one bundle
+description: Castos is a podcast hosting and analytics platform that offers tools
+  for publishing, distributing, monetizing, and managing both public a...
+url: ''
+platform: ''
+founder:
+  name: Geoff Roberts (co-founder with Dimitris Georgakopoulos and Dave Wong)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Custom stack
+  - Stripe
+  team_size: 1
+  tech_stack: Analysis of Castos | Frameworks, Hosting, SEO Tools & More – Renifler
+business:
+  revenue_mrr: 85000
+  timeline: 2 years (730 days)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - SEO
+  - Facebook
+  - influencer
+  - Partnership
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Bootstrapped all-in-one solution for membership businesses; founders
+    identified fragmentation pain from their previous company Buildium and built integrated
+    tools over 2 years, achieving strong product-market fit without VC funding.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/castos
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: saas
+enrichment:
+  last_run_at: '2026-08-14T01:00:37Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-14T01:00:37Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T01:00:37Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T01:00:37Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T01:00:37Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T01:00:37Z'

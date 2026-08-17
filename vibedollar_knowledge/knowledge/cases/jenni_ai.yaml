@@ -1,0 +1,139 @@
+id: jenni_ai
+name: Jenni AI
+status: active
+tagline: AI-powered academic writing assistant and research copilot f
+description: AI-powered academic writing assistant and research copilot for students
+  and academics, helping them write essays, research papers, and citations faster.
+url: https://jenni.ai
+platform: web
+founder:
+  name: David Park
+  age: 0
+  background: David Park studied literature at UC San Diego before dropping out, started
+    businesses at 16, and co-founded Jenni AI after earlier ventures (clothing brand,
+    dating app).
+  prev_experience: ''
+build:
+  tools:
+  - GPT-2
+  - GPT-3
+  - OpenAI
+  - Framer
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 650000
+  timeline: 2 years from MVP to $5M ARR
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - writer's block under pressure to create content quickly
+  - academics need a gentle, interactive AI that assists rather than replaces writing
+  - initial growth stalled before viral social media content
+  product_insight: Switched from agency model to SaaS after GPT-3 release; focused
+    on 'incremental assistance' rather than full automation to appeal to academic
+    users
+  core_insight: Used short-form video viral content on TikTok/Instagram to drive massive
+    user acquisition; documented step-by-step playbook for replication
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/jenni-ai
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-10T02:20:05Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-10T02:20:05Z'
+    url:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-10T02:20:05Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-10T02:20:05Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-10T02:20:05Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:20:05Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-10T02:20:05Z'
+story:
+  paragraphs:
+  - David Park studied literature at UC San Diego before dropping out, after launching
+    his first businesses at 16 — including a clothing brand and a dating app. He eventually
+    co-founded Jenni AI after noticing how often students and academics hit writer's
+    block when they had to produce work quickly. Early versions of the tool were built
+    on GPT-2, and the arrival of GPT-3 convinced him to pivot from an agency model
+    to a software product. Rather than automating writing entirely, Jenni offered
+    incremental assistance, helping users draft essays, research papers, and citations
+    while keeping them in control.
+  - Growth was slow at first, but the turning point came from short-form video. Jenni
+    AI shared viral content on TikTok and Instagram showing how the tool handled academic
+    writing tasks, which drove massive user acquisition without heavy reliance on
+    paid ads or SEO. David also documented the step-by-step playbook so other founders
+    could replicate the channel. The social flywheel compounded with each model upgrade,
+    and the product eventually passed three million users. The combination of a capable
+    AI backend and a repeatable content engine turned stalled early traction into
+    steady momentum.
+  - The business model proved highly scalable. Within roughly two years of the MVP,
+    Jenni AI reached an estimated $5 million in annual recurring revenue, reflecting
+    monthly recurring revenue of about $650,000. Public estimates from April 2024
+    put ARR at roughly $5.1 million, growing 481% year over year. The company stayed
+    profitable while running on a lean stack, with Framer powering its marketing pages
+    and OpenAI models underneath the core writing experience. Paying students and
+    academics worldwide validated the move from services to SaaS.
+  - The most transferable lesson is that positioning and distribution can matter as
+    much as the underlying model. For AI products aimed at students and researchers,
+    promising gentle assistance rather than full replacement builds confidence and
+    adoption. Pairing that with short-form video distribution produced an acquisition
+    engine that scaled even after organic growth had stalled. Founders can copy the
+    approach by publishing their own step-by-step playbooks and testing content on
+    TikTok and Instagram. Jenni's path shows that a focused pain point, continuous
+    iteration on new model capabilities, and a visible social content loop can turn
+    a side project into a multi-million-dollar SaaS in a short span.
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '16'
+  - '2'
+  - '2024'
+  - '3'
+  - '481'
+  - '5000000'
+  - '5100000'
+  - '650000'
+  - april
+  - david
+  - diego
+  - framer
+  created_at: '2026-08-10T02:51:49Z'
+category: ai_tool

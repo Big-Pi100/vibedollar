@@ -1,0 +1,9 @@
+# source: auto-extracted from knowledge/cases/
+tool: crisp
+derived_from_cases: 4
+derived_from:
+  - postforme: "$11,000 MRR | ? | build: Not disclosed"
+  - tiinyhost: "$2,000 MRR | AWS | build: 1 month part-time"
+  - notion_forms: "$37,000 MRR | ? | build: ?"
+  - magic_sales_bot: "$1,000 MRR | Custom built stack using Heroku (platform), Crisp (customer service), Stripe (payments). | build: 3 months (early version built in month 3 after quitting job)"
+

@@ -1,0 +1,43 @@
+{
+  "slug": "foursquare",
+  "title": "Avneesh用8个月做出Foursquare，月入$4.9M",
+  "description": "「Foursquare」月入$4.9M，怎么做到的？ location intelligence platform that provides 核心洞察：Scratched his own itch by automating a manual proc",
+  "keywords": "Foursquare,saas,独立开发者,月入$4.9M",
+  "date": "2026-08-16",
+  "tags_html": "<span>saas</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Foursquare：$4.9M，从0到1怎么做到的？</h2><p>这是Foursquare的故事——Avneesh，8个月从零做出这款产品，如今<strong>月入$4.9M</strong>。</p><p>Foursquare is a location intelligence platform that provides geospatial data and tools to businesses for location-based insights and mark...</p><h2>二、创始人是谁</h2><p>创始人<strong>Avneesh (former engineer at Instagram, Microsoft, Foursquare, Dropbox)</strong>。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：Custom web development (not specified, likely Node.js/React)。</p><h2>四、收入、定价与增长</h2><p>时间线：Several months (initial prototype, then iterated to add more data sources over 8 months before monetizing)。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Scratched his own itch by automating a manual process he did every time he shopped; iterated on data sources until growth snowballed; monetized when power users asked for paid features.</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Scratched his own itch by automating a manual process he did every time he shopped; iterated on data sources until growth snowballed; monetized when power users asked for paid features.</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Avneesh用8个月做出Foursquare，月入$4.9M",
+    "description": "「Foursquare」月入$4.9M，怎么做到的？ location intelligence platform that provides 核心洞察：Scratched his own itch by automating a manual proc",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Avneesh用8个月做出Foursquare，月入$4.9M",
+        "item": "https://vibedollar.net/cases/foursquare/"
+      }
+    ]
+  }
+}

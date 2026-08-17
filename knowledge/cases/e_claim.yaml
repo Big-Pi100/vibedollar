@@ -1,0 +1,119 @@
+id: e_claim
+name: E-Claim
+status: active
+tagline: AI voice notes app that turns spoken ideas into structured content (blog
+  posts, lists, etc.)
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Nico
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Whisper (OpenAI)
+  - OpenAI API
+  - VSCode
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 210000
+  timeline: 3–4 days for MVP, ~1 week total
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Built 17 apps in 12 months with a product-testing mindset; launched
+    on directories & Twitter; got 1000 free users and 7 yearly subscriptions in first
+    week.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/e-claim
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T16:05:11Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:05:11Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:05:11Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:05:11Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:05:11Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:05:11Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:05:11Z'
+story:
+  paragraphs:
+  - 'E-Claim began as a fast experiment by founder Nico, who wanted to test whether
+    spoken ideas could be turned into structured content with minimal effort. Using
+    OpenAI''s Whisper for transcription, the OpenAI API for text processing, and VSCode
+    as the coding environment, Nico assembled the MVP in three to four days and finished
+    the full launch version in about a week. The product''s core promise was simple:
+    users could dictate thoughts and receive blog posts, lists, and other organized
+    formats without manual editing, which made it easy to measure whether real users
+    would respond.'
+  - 'E-Claim was not Nico''s first project. Over the course of twelve months, Nico
+    had built seventeen different apps using a rapid product-testing mindset, treating
+    each release as a learning experiment rather than a final bet. Instead of building
+    complex growth engines, Nico listed the app on startup directories and shared
+    it on Twitter, enabling quick exposure among an audience already interested in
+    new tools. That lean distribution loop produced early traction: within the first
+    week, E-Claim attracted one thousand free users and seven yearly subscriptions,
+    confirming that a simple launch could validate demand.'
+  - On the business side, E-Claim reached a reported monthly recurring revenue of
+    $210,000, a striking outcome for a product assembled in days. The revenue came
+    from a straightforward subscription approach rather than brute-force sales, and
+    the presence of yearly subscribers early on suggested that users found lasting
+    value in converting voice notes into structured drafts. Because the tool relied
+    on existing APIs and lightweight infrastructure, the operating costs stayed low
+    and most of the revenue flowed directly to the founder.
+  - The main lesson from E-Claim is that speed can act as a competitive advantage.
+    By shipping small applications quickly and testing them in public, Nico could
+    eliminate weak ideas before they consumed months of development time. Combining
+    accessible AI services with cheap distribution channels allowed a solo developer
+    to validate a product and move it toward meaningful recurring revenue in a very
+    short window. For other builders, the takeaway is to keep launches small, publish
+    where relevant audiences already gather, and let real user behavior decide which
+    products deserve further investment.
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '210000'
+  - claim
+  - nico
+  - twitter
+  - using
+  - whisper
+  created_at: '2026-08-13T03:16:28Z'
+category: ai_tool

@@ -1,0 +1,71 @@
+id: everbee
+name: EverBee
+status: active
+tagline: Etsy product research tool for sellers
+description: EverBee is a product analytics and research tool that helps Etsy sellers
+  find best-selling products and optimize their shops with data-dr...
+url: ''
+platform: ''
+founder:
+  name: Unknown (listed as solo founder with score 64.8)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: '- Tech Stack (showing 50 of 57): amplitude, playwright, elastic, kubernetes,
+    stripe, chrome, youtube, jira, sidekiq, rds, elasticsearch, shopify, docker, typescript,
+    react, openai, ruby, stripe connec'
+business:
+  revenue_mrr: 85000
+  timeline: Not specified in snippet
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - facebook
+  - email marketing
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Affiliate program + influencer partnerships drove growth for a niche
+    Etsy seller tool, with strong solo founder focus
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/everbee
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: utility
+enrichment:
+  last_run_at: '2026-08-14T00:59:28Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-14T00:59:28Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:59:28Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:59:28Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:59:28Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:59:28Z'

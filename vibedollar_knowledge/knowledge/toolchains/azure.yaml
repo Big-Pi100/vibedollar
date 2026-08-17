@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: azure
+derived_from_cases: 1
+derived_from:
+  - moveitpro: "$415,000 MRR | ? | build: Ongoing service; iterative, started by doing client projects directly"
+

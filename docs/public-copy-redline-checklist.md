@@ -1,0 +1,88 @@
+# vibedollar 公开文案保密红线审查清单
+
+> 适用范围：**任何进入公开渠道的内容**——vibedollar.net 站点（site/）、公开 SKILL.md、公开 README、导航站简介、发布前检查。
+> 铁律：**发布前必过此清单**。广播/发布不可逆，宁可少发。
+
+---
+
+## 一、禁写词清单（逐条扫描）
+
+### 1. 方法论泄露类（最高优先级）
+| 禁词/禁写 | 说明 |
+|-----------|------|
+| 扩词 / 关键词扩展 / keyword research | 暗示内部"产品→搜索词"方法论 |
+| 翻译 / 翻译成 / 翻译为 / 客户的语言 | 暗示"把产品翻译成客户话语" |
+| 方法保密 / 内部环节 / 我们有内部方法 | 连"有内部方法"都不许说 |
+| signal / lexicon / 词库 / 信号词 | 内部词表暗示 |
+| 阈值（20/60/5/2 等）| 打分阈值是核心资产 |
+| 产品词 vs 痛点表达对照示例（如 notion alternative → "we keep losing our wiki pages..."）| 等于免费教出关键词扩展核心洞察 |
+
+### 2. 服务模式泄露类
+| 禁词/禁写 | 说明 |
+|-----------|------|
+| BYOK / Bring Your Own Key / 零 LLM 依赖 / "分析由你的 LLM 完成" | v1 旧说法。**v2 已定 #6 服务端打分**——对外口径是"相关性/需求分析已含在服务里" |
+| keyword research needed / no keyword research | 暗示内部做搜索词管理 |
+
+### 3. 基础设施泄露类
+| 禁词/禁写 | 说明 |
+|-----------|------|
+| Cloudflare / 隧道 / tunnel | 基础设施信息，用户用不上，纯泄露 |
+| 托管节点 / VPS IP / 端口号（8769/8770 等）| 攻击面信息 |
+| 服务状态反馈行 / 内部日志格式 | 用户用不上 |
+
+### 4. 已独立功能残留类（2026-08 后）
+| 禁词/禁写 | 说明 |
+|-----------|------|
+| 案例库 / 知识库 / Database of N+ products / indie hacker products | knowledge 已独立成 vibedollar_knowledge 项目，主站不再包含 |
+| founder interviews / case-study / Starter Story | 案例库数据源，已随独立项目移出 |
+| vibe_knowledge | 已从线上工具面移除 |
+| 483+ / 480+ / 470+ | 案例库数量卖点，已删 |
+
+### 5. 机密信息类
+| 禁词/禁写 | 说明 |
+|-----------|------|
+| API key / 密钥 / provider key | 任何密钥进公开文案 = 泄露 |
+| mcp_server.py / 计费逻辑 / 配额内部实现 | 代码实现细节 |
+
+---
+
+## 二、允许写的（对照参考）
+
+- ✅ 流程链名称：关键词扩展 → 检索 → 标注 → 报告（**流程名**可以，**方法细节**不可以）
+- ✅ 响应字段名：verdict strong/medium/weak
+- ✅ 定价、配额数字（Starter $39/800、Pro $79/3000）
+- ✅ 结果描述："分析 Reddit 内容帮你找客户"、"含相关性/需求分析"——描述**做了什么**
+- ✅ 工具名、参数、接入方式
+
+**判断标准（D2 定案）**：*"说了能不能被复现"*——能复现 = 方法论 = 保密；不能复现 = 结果描述 = 可公开。
+
+---
+
+## 三、标准审查命令（每次公开文案改动后执行）
+
+```bash
+# 全量红线扫描（site/ + 公开文档）
+grep -rn -iE "BYOK|bring your own key|zero LLM|keyword research|关键词研究|扩词|关键词扩展|翻译成|翻译为|客户的语言|方法保密|内部环节|signal_lexicon|lexicon|阈值|cloudflare|隧道|database of|indie hacker|founder interview|case-study|vibe_knowledge|知识库|案例库|483|480|470|mcp_server" \
+  site/*.html site/*.txt site/*.xml site/js/*.js \
+  vibedollar-skill/SKILL.md publish/vibedollar-skill/README.md
+# 空输出 = 通过
+```
+
+> ⚠️ 注意：grep 误报排除项——`qrcode.min.js`（第三方库）、`AbortSignal`（JS API）、`Node`（开发注释）。
+
+---
+
+## 四、审查时机（触发点）
+
+1. **站点重设计**（index/pricing/terms/privacy/llms 改动）→ 全量扫
+2. **SKILL.md / README 更新** → 全量扫
+3. **发布前**（推送 GitHub / 导航站提交）→ 最终扫
+4. **新增页面** → 新页扫 + 全站抽查
+
+---
+
+## 五、历史教训（为什么有这份清单）
+
+- **2026-08-17 站点重设计**：只做了"案例库残留扫描"，漏了 BYOK/方法论词 → 用户追问"是否做了保密审查"才发现 7 处泄露（terms/privacy/index/SKILL×3/README×2）
+- **2026-08-10**：用户两次指出"产品词 vs 痛点表达"对照示例等于教出核心洞察
+- **教训**：禁词扫描 ≠ 红线审查。禁词扫描只查"该删的旧内容"，红线审查要查"所有不该出现的方法论/基础设施/模式泄露"

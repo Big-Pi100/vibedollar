@@ -1,0 +1,7 @@
+# source: auto-extracted from knowledge/cases/
+tool: revenuecat
+derived_from_cases: 2
+derived_from:
+  - payout: "$20,000 MRR | Expo (cross-platform) + Next.js + Vercel + GitHub | build: 14 days"
+  - sober_tracker: "$1,000 MRR | ? | build: ?"
+

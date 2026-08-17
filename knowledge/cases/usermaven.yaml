@@ -1,0 +1,50 @@
+id: usermaven
+name: Usermaven
+status: active
+tagline: Free SEO and digital marketing tools for users
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Hasan
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Node.js
+  - Python
+  - Go
+  - JavaScript
+  - rust
+  team_size: 1
+  tech_stack: of usermaven
+business:
+  revenue_mrr: 20000
+  timeline: Not specified (launched less than 2 years ago)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - Facebook
+  - Instagram
+  - Affiliate
+  - paid ads
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Free tool monetized via ads, affiliate marketing, and email; large
+    user base drives revenue
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/usermaven
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: content

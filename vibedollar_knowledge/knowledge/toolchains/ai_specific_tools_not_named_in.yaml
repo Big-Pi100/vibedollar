@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: ai_specific_tools_not_named_in
+derived_from_cases: 1
+derived_from:
+  - leadbomb: "$2,500 MRR | ? | build: Initial MVP was not software — a $9.69 Word document template + user guide"
+

@@ -1,0 +1,28 @@
+# source: auto-extracted from knowledge/cases/
+tool: javascript
+derived_from_cases: 23
+derived_from:
+  - bonjoro: "$85,000 MRR | Officer @bonjoro | build: Not specified"
+  - showit: "$85,000 MRR | WordPress for SEO and content growth - A visual brand experience that inspires and converts Thousands of creatives trust Showit because we give them more than a platform; we give them freedom | build: Launched in 2016, continuous iterative growth over several years"
+  - teamgantt: "$85,000 MRR | reveals a pragmatic approach: jQuery and Tailwind CSS for speed, Bootstrap for components, and a PWA for mobile access | build: Not specified (likely <2 years to reach 80k+ users)"
+  - ewebinar: "$50,000 MRR | eWebinar uses 8 technology products and services including HubSpot Analytics, imgix, Unpkg, and more | build: ?"
+  - vista_social: "$85,000 MRR | that allowed for rapid iteration and deployment, helping Vitaly avoid past mistakes and bypassing unnecessary complexities | build: 12 months"
+  - usermaven: "$20,000 MRR | of usermaven | build: Not specified (launched less than 2 years ago)"
+  - linkifi: "$50,000 MRR | - Tech Stack: linkedin, javascript, mongodb, html, css, python, react, airtable, angular, mysql, java, zapier, json, graphql, prototype, impact, slack, well, c ## Web Presence - Monthly Visits: 10,157 | build: Launched in January of the previous year (approx. 12 months to reach $50K/mo)"
+  - rosie: "$85,000 MRR | of Rosie - Indie Hacker Stacks | build: ~1 month from idea to first inventory"
+  - cloudforecast: "$42,000 MRR | Stack | CloudForecast Technology Profile | build: Not specified in the snippet; likely months to years."
+  - rails_autoscale: "$25,000 MRR | and tools that Rails Autoscale uses | build: Not specified (tool developed over time, agency started in 2022)"
+  - fomo: "$90,000 MRR | or programming, or even marketing | build: Acquired existing app (Notify) in 2016, rebuilt and rebranded over several years"
+  - involveme: "$85,000 MRR | - Features: Free Trial - Tech Stack: ahrefs, zendesk, marketo, figma, google ai, canva, microsoft, zendesk sell, json, python, iterable, intercom, looker, microsoft teams, microsoft dynamics, trello, | build: Over 3 years (started 2022, continuously adding apps)"
+  - apitemplateio: "$30,000 MRR | ? | build: 3 months (initial product)"
+  - pganalyze: "$85,000 MRR | Stack | pganalyze Technology Profile | build: Not specified (existing tool repurposed)"
+  - learn_grant_writing: "$100,000 MRR | natural language processing and machine learning to identify grants that align with their work | build: Not specified"
+  - refactoring: "$25,000 MRR | modern development practices, comprehensive testing, and automated CI/CD pipelines | build: 2+ years (beta tested from 2009, launched 2011)"
+  - canny: "$290,000 MRR | ? | build: 6 months (first version)"
+  - time_doctor: "$1,900,000 MRR | ? | build: 548 days (initial version 1-1.5 years)"
+  - chili_piper: "$3,600,000 MRR | Standard JavaScript frameworks and backend systems like Node.js (initial version); later Surfer SEO, Opus, Descript, and custom AI bots. | build: 初始原型开发耗时约2年"
+  - wicked_reports: "$165,000 MRR | SQL, other data tools, JavaScript | build: 6 months"
+  - izooto: "$250,000 MRR | Tech stack | build: A few months (initial prototype)"
+  - flodesk: "$2,500,000 MRR | ? | build: 288 days (~9.5 months)"
+  - moveitpro: "$415,000 MRR | ? | build: Ongoing service; iterative, started by doing client projects directly"
+

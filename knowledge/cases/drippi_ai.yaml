@@ -1,0 +1,43 @@
+id: drippi_ai
+name: Drippi AI
+status: active
+tagline: AI cold DM automation tool for outreach and lead generation
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Unknown
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - AI-driven
+  - Built with → (likely Cursor/Claude)
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 10000
+  timeline: Unknown
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Growth through cold outreach and direct sales, solo founder with high
+    solopreneur score
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/drippi-ai
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: ai_tool

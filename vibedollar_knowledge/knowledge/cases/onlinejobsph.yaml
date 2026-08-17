@@ -1,0 +1,82 @@
+id: onlinejobsph
+name: Onlinejobsph
+status: active
+tagline: h is a job board platform that connects employer
+description: OnlineJobs.ph is a job board platform that connects employers worldwide
+  with Filipino remote workers and virtual assistants.
+url: https://onlinejobs.ph
+platform: web
+founder:
+  name: John Jonas
+  age: 0
+  background: John Jonas is a programmer by trade and accidental entrepreneur who
+    started OnlineJobs.ph in 2009 after hiring Filipino remote workers for his own
+    business.
+  prev_experience: ''
+build:
+  tools:
+  - Custom web application
+  - PHP
+  - MySQL
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 1200000
+  timeline: Launched in 2009; evolved over years
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Accidental discovery (outsourced own business out of necessity) →
+    validated model → built platform to scale the outsourcing connection; word-of-mouth
+    among entrepreneurs drove growth
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/onlinejobsph
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-09T01:33:51Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-09T01:33:51Z'
+    url:
+      status: verified
+      sources:
+      - page
+      - search
+      - candidate
+      updated_at: '2026-08-09T01:33:51Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-09T01:33:51Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - page
+      - llm
+      updated_at: '2026-08-09T01:33:51Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-09T01:33:51Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-09T01:33:51Z'
+category: saas

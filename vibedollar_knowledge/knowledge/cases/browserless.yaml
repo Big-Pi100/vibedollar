@@ -1,0 +1,141 @@
+id: browserless
+name: Browserless
+status: active
+tagline: provides developers with programmatic access to
+description: Browserless provides developers with programmatic access to a web browser
+  as a service, enabling them to run browser tasks like PDF gener...
+url: https://browserless.io
+platform: web
+founder:
+  name: Joel Griffith
+  age: 0
+  background: Joel Griffith is the founder and sole entrepreneur of Browserless; he
+    started it while building other projects, including a wishlist app.
+  prev_experience: ''
+build:
+  tools:
+  - DigitalOcean
+  - React
+  - Node.js
+  - Stripe
+  - Github
+  - SendGrid
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 335000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Certain sites don't expose product details via simple HTTP GET; a real browser
+    must load the page and execute code before the data appears
+  - Existing headless-browser solutions were extremely costly, brittle, and unsophisticated
+  - Hard to automate pages that require login or are only available via corporate
+    intranet
+  - No way to control the browser on-demand with high fidelity
+  product_insight: Self-funded SaaS using an on-demand/usage-based pricing model instead
+    of over-buying idle compute; users connect to a cloud headless browser and tell
+    it what to do, so the founder doesn't get stuck with a huge infrastructure bill.
+  core_insight: Pivoted from a family wishlist app after hitting the browser-automation
+    pain himself; grew as a solo founder from $28K/mo to $50K/mo in one year by talking
+    to customers; official page now estimates ~$335K/mo.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/browserless
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-08T02:10:29Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-08T02:10:29Z'
+    url:
+      status: verified
+      sources:
+      - page
+      - search
+      - candidate
+      updated_at: '2026-08-08T02:10:29Z'
+    platform:
+      status: verified
+      sources:
+      - page
+      - search
+      updated_at: '2026-08-08T02:10:29Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - page
+      - llm
+      updated_at: '2026-08-08T02:10:29Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:10:29Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:10:29Z'
+story:
+  paragraphs:
+  - 'Joel Griffith was tinkering with side projects, including a family wishlist app,
+    when he hit a wall: some websites refused to show data to a plain HTTP request,
+    and only a full browser could load the page and run its code. The headless-browser
+    options available at the time felt expensive, fragile, and difficult to drive
+    with precision. That frustration led him to pivot and build Browserless, which
+    exposes a hosted browser to developers so they can automate jobs such as generating
+    PDFs, capturing screenshots, and extracting data.'
+  - As the company's sole operator, Griffith concentrated on understanding his audience.
+    By talking directly with users and showing up in online communities, social media,
+    and content marketing, he pushed monthly revenue from $28,000 to $50,000 within
+    a single year. Those direct conversations revealed which browser tasks mattered
+    most and helped him refine Browserless around concrete engineering problems instead
+    of guesses.
+  - Browserless is a self-funded SaaS built on recurring subscriptions and metered
+    usage. Developers pay for work actually executed in a remote headless browser,
+    which keeps infrastructure costs in line and avoids the trap of reserving idle
+    machines. The technical stack includes DigitalOcean, Node.js, React, Stripe for
+    payments, GitHub for development, and SendGrid for communication. The project
+    now earns an estimated $335,000 per month.
+  - The biggest lesson from Griffith's journey was the value of pivoting toward a
+    problem he had personally felt. He abandoned the wishlist concept when he found
+    a sharper pain in browser automation, then stayed close to customers while revenue
+    grew. Pairing that feedback with usage-based pricing let a solo founder keep costs
+    low and scale comfortably. The takeaway for other builders was to ship a tool
+    that solved a real developer headache, charge for actual consumption, and keep
+    listening.
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '28000'
+  - '335000'
+  - '50000'
+  - browserless
+  - griffith
+  - joel
+  - node
+  - react
+  - stripe
+  created_at: '2026-08-12T02:45:33Z'
+category: dev_tool

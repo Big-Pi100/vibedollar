@@ -1,0 +1,43 @@
+{
+  "slug": "letterly",
+  "title": "Anton做出Letterly：月入$250K的独立开发案例",
+  "description": "「Letterly」月入$250K，怎么做到的？ Simple voice-to-text app that converts speech into polished 核心洞察：Simplicity is the ultimate growth hack. Every feat",
+  "keywords": "Letterly,,独立开发者,月入$250K",
+  "date": "2026-08-16",
+  "tags_html": "<span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Letterly：$250K，从0到1怎么做到的？</h2><p>这是Letterly的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$250K</strong>，所有数字来自创始人公开访谈。</p><p>Simple voice-to-text app that converts speech into polished text. Obsessively focused on simplicity and UX.</p><h2>二、创始人是谁</h2><p>创始人<strong>Anton</strong>。</p><p>背景：15 years of failed startups (6-7 attempts) before Letterly。</p><p>之前的经历：Multiple failed apps over 15 years。</p><h2>三、产品是怎么做出来的</h2><p>模式：Subscription (paid app with free trial)。团队规模：10 人。工具链：Swift、Python、ChatGPT API。技术栈：iOS native (Swift), migrated from React Native。变现方式：Subscription。</p><h2>四、收入、定价与增长</h2><p>时间线：2 years to $250K MRR；付费用户：20000；总用户：150000。</p><p>主要渠道：Paid ads (Meta $200K/mo)、Product-led growth、Word of mouth；辅助渠道：App Store organic；冷启动：Built for personal need, launched quietly；增长循环：Paid ads acquire top of funnel → simple UX drives retention → word of mouth lowers CAC over time。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Simplicity is the ultimate growth hack. Every feature you add kills your revenue.</strong></p><blockquote>Most founders think more features equals more value, but Anton proved the opposite.</blockquote><p>风险提醒：AI voice-to-text commoditization (built-in OS features)；Apple/Google could bundle similar functionality。</p><h2>六、我们能学到什么</h2><p><strong>第一课：Simplicity is the ultimate growth hack. Every feature you add kills your revenue.</strong></p><p><strong>第二课：先选一个渠道打透</strong>——Paid ads (Meta $200K/mo) 是他们最有效的获客方式。</p><p><strong>第三课：找到增长循环</strong>——Paid ads acquire top of funnel → simple UX drives retention → word of mouth lowers CAC over time</p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Anton做出Letterly：月入$250K的独立开发案例",
+    "description": "「Letterly」月入$250K，怎么做到的？ Simple voice-to-text app that converts speech into polished 核心洞察：Simplicity is the ultimate growth hack. Every feat",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Anton做出Letterly：月入$250K的独立开发案例",
+        "item": "https://vibedollar.net/cases/letterly/"
+      }
+    ]
+  }
+}

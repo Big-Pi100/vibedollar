@@ -1,0 +1,117 @@
+id: signeasy
+name: SignEasy
+status: active
+tagline: Digital platform for signing, sending, and managing electronic documents
+  and contracts.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Sunil Patro
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 600000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: Monetization combines recurring subscriptions with one-time/lifetime
+    deals; growth relies on leveraging existing platforms, word of mouth, and organic
+    social media.
+  core_insight: Growth channels include leveraging existing platforms, word of mouth,
+    organic social media, plus 9 more.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/signeasy-electronic-signature-solution-for-smbs-and-professionals
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T15:55:32Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:55:32Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:55:32Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:55:32Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:55:32Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:55:32Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:55:32Z'
+story:
+  paragraphs:
+  - 'Sunil Patro founded SignEasy to turn document signing into a smooth digital experience.
+    The platform removed the usual friction around paperwork by letting users complete,
+    send, and manage contracts and documents entirely online, without printing or
+    scanning. Designed to work across devices, SignEasy made it possible to get documents
+    signed from anywhere, at any time. The problem was practical and widespread, and
+    the solution stayed simple: make the act of getting a document signed as fast
+    as a few clicks.'
+  - Growth did not depend on a single advertising channel or a viral launch. Instead,
+    SignEasy tapped into platforms that were already part of its customers' daily
+    routines, encouraged word-of-mouth referrals, and built an organic social media
+    presence, alongside nine other channels. The company let the product speak through
+    everyday users, and trust spread naturally as teams recommended the service to
+    other teams. Millions of people came to rely on SignEasy for electronic signatures,
+    and that scale helped reinforce the brand's position as a trusted cross-platform
+    eSignature solution.
+  - On the business side, SignEasy combined recurring subscriptions with one-time
+    and lifetime deals, giving customers flexibility while creating multiple revenue
+    streams. That mix helped the company reach $600,000 in monthly recurring revenue.
+    The hybrid model allowed SignEasy to capture both steady long-term users and those
+    who preferred a single payment, smoothing cash flow and broadening its audience.
+    It also kept the product accessible to different types of teams, from small businesses
+    to larger organizations that needed a dependable way to manage documents and contracts.
+  - The core lesson from SignEasy's journey is that a product can grow on momentum
+    if it is distributed where customers already gather. Rather than forcing a single
+    acquisition engine, the company leaned on existing platforms, referrals, and organic
+    social media, then layered in other channels as the audience expanded. For founders,
+    the takeaway is to pair a simple, recurring revenue model with occasional lifetime
+    offers, and to invest in channels that compound naturally over time. A clear workflow
+    tool used by millions can become a lasting business when the story is easy to
+    tell and the product is easy to recommend.
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '600000'
+  - patro
+  - sunil
+  created_at: '2026-08-11T01:22:04Z'
+category: content

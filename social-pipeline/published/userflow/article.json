@@ -1,0 +1,43 @@
+{
+  "slug": "userflow",
+  "title": "Sebastian做出UserFlow：月入$335K的独立开发案例",
+  "description": "「UserFlow」月入$335K，怎么做到的？ no-code onboarding flow builder software that 核心洞察：Pivot based on customer demand (many Studio1 custo",
+  "keywords": "UserFlow,utility,独立开发者,月入$335K",
+  "date": "2026-08-16",
+  "tags_html": "<span>utility</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、UserFlow：$335K，从0到1怎么做到的？</h2><p>这是UserFlow的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$335K</strong>，所有数字来自创始人公开访谈。</p><p>Userflow is a no-code onboarding flow builder software that helps SaaS companies create customized in-app onboarding guides without techn...</p><h2>二、创始人是谁</h2><p>创始人<strong>Sebastian and Esben</strong>。</p><p>Userflow began as a pivot. Esben and Sebastian were working on an earlier product called Studio1 when many of its customers kept asking for an in-app guide feature. Instead of ignoring the signal, the two founders decided to build a no-code onboarding flow builder that let SaaS companies create guides, checklists, surveys, and resource centers. The initial version was built in 2019, followed by months of iterative development, and the concept was tested with people they knew and current customers before anyone saw it publicly.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。</p><p>After the public launch, reaching #5 on Product Hunt gave Userflow its first meaningful wave of traction. That early visibility, combined with feedback collected before launch, helped the team turn curious visitors into active users. The company was bootstrapped rather than funded, and growth came from listening to what SaaS teams actually wanted in their onboarding experience. This early momentum proved that a well-timed pivot and a public launch on the right platform could carry a product through its first stages of growth.</p><h2>四、收入、定价与增长</h2><p>时间线：Initial version in 2019 after pivot; iterative development over months。</p><p>By 2025, Userflow's estimated monthly revenue stood around $300,000, according to public-source triangulation. The business model combined recurring subscriptions with usage-based fees, which allowed smaller teams to start with a low commitment and expand as their onboarding usage grew. As a B2B SaaS serving other SaaS companies, Userflow monetized the exact feature requests that had inspired the pivot, turning a narrow customer need into a dependable revenue stream.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Pivot based on customer demand (many Studio1 customers asked for the tour feature), validated with friends and existing customers before public launch, Product Hunt #5 launch drove initial traction</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Pivot based on customer demand (many Studio1 customers asked for the tour feature), validated with friends and existing customers before public launch, Product Hunt #5 launch drove initial traction</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Sebastian做出UserFlow：月入$335K的独立开发案例",
+    "description": "「UserFlow」月入$335K，怎么做到的？ no-code onboarding flow builder software that 核心洞察：Pivot based on customer demand (many Studio1 custo",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Sebastian做出UserFlow：月入$335K的独立开发案例",
+        "item": "https://vibedollar.net/cases/userflow/"
+      }
+    ]
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "slug": "retention",
+  "title": "创业者用8周做出Retention，月入$2.1M",
+  "description": "「Retention」月入$2.1M，怎么做到的？ com is a SaaS company that helps businesses identi 核心洞察：Identified a unique angle in saturated email marke",
+  "keywords": "Retention,saas,独立开发者,月入$2.1M",
+  "date": "2026-08-16",
+  "tags_html": "<span>saas</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Retention：$2.1M，从0到1怎么做到的？</h2><p>这是Retention的故事——创业者，8周从零做出这款产品，如今<strong>月入$2.1M</strong>。</p><p>Retention.com is a SaaS company that helps businesses identify and convert website visitors using email addresses and data-driven marketi...</p><h2>二、创始人是谁</h2><p>创始人<strong>Adam Robinson</strong>。</p><p>背景：Adam Robinson was previously a credit default swap trader at Lehman Brothers before becoming an entrepreneur in email marketing and bootstrapping Retention.com.。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：Snagit、Upwork freelancers、AdTech/MarTech stack。技术栈：AdTech + MarTech integration; prototype used HTML/CSS frontend with a custom backend built by the CTO.。</p><h2>四、收入、定价与增长</h2><p>时间线：8 weeks initial prototype; spun off from existing email app。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Identified a unique angle in saturated email marketing by solving anonymous visitor identification; strong product-market fit validated by early user feedback</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Identified a unique angle in saturated email marketing by solving anonymous visitor identification; strong product-market fit validated by early user feedback</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "创业者用8周做出Retention，月入$2.1M",
+    "description": "「Retention」月入$2.1M，怎么做到的？ com is a SaaS company that helps businesses identi 核心洞察：Identified a unique angle in saturated email marke",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "创业者用8周做出Retention，月入$2.1M",
+        "item": "https://vibedollar.net/cases/retention/"
+      }
+    ]
+  }
+}

@@ -1,0 +1,33 @@
+# 商业模式知识库（从案例提取）
+
+patterns:
+  - id: subscription
+    name: "Subscription"
+    case_count: 3
+    total_mrr: 273900
+
+  - id: saas_subscription
+    name: "Saas Subscription"
+    case_count: 4
+    total_mrr: 197000
+
+  - id: utility_subscription
+    name: "Utility Subscription"
+    case_count: 4
+    total_mrr: 95000
+
+  - id: marketplace_subscription
+    name: "Marketplace Subscription"
+    case_count: 1
+    total_mrr: 30000
+
+  - id: freemium_subscription
+    name: "Freemium Subscription"
+    case_count: 1
+    total_mrr: 25000
+
+  - id: platform_acquisition
+    name: "Platform Acquisition"
+    case_count: 1
+    total_mrr: 0
+

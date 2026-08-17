@@ -1,0 +1,45 @@
+id: seo_utils
+name: SEO Utils
+status: active
+tagline: SEO and digital marketing agency maximizing ROI through a portfolio of niche
+  content sites
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Jacky Chou
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - AI-written content (human-edited)
+  - Google Analytics
+  - Custom SEO workflow
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 10000
+  timeline: Started in 2016, grew organically over years
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Diversified risk across 34 websites; ROI-focused SEO rather than traffic/rankings;
+    leveraged engineering background and early mentorship
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/seo-utils
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: content

@@ -1,0 +1,7 @@
+# source: auto-extracted from knowledge/cases/
+tool: nodejs
+derived_from_cases: 2
+derived_from:
+  - typingmind: "$45,000 MRR | 静态网页（无后端无数据库），NextJS+TailwindCSS前端，ExpressJS+NodeJS+ChatGPT API | build: 3 days"
+  - rails_autoscale: "$25,000 MRR | and tools that Rails Autoscale uses | build: Not specified (tool developed over time, agency started in 2022)"
+

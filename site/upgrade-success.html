@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Payment received — vibedollar</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<style>
+  :root { --bg:#0f1117; --fg:#e6e8ee; --muted:#8b8a9e; --border:#23263a; --accent:#7c6cf0; --ok:#2ecc71; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--fg); font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; min-height:100vh; display:flex; flex-direction:column; }
+  .nav { max-width:1000px; margin:0 auto; padding:24px 20px 0; width:100%; }
+  .nav a { color:var(--muted); text-decoration:none; font-size:14px; }
+  .nav a:hover { color:var(--accent); }
+  .wrap { max-width:640px; margin:auto; padding:40px 20px; width:100%; }
+  .card { border:1px solid var(--border); border-radius:12px; padding:36px 30px; background:linear-gradient(180deg,#151827,#10131c); text-align:center; }
+  .icon { font-size:52px; line-height:1; margin-bottom:16px; }
+  h1 { font-size:26px; color:#fff; margin-bottom:10px; }
+  p { color:var(--muted); font-size:15px; margin-bottom:10px; }
+  .plan-badge { display:inline-block; margin:6px 0 4px; padding:6px 16px; border:1px solid var(--accent); border-radius:999px; color:var(--accent); font-size:14px; font-weight:600; background:rgba(124,108,240,.08); }
+  .row { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; margin-top:24px; }
+  .btn { display:inline-block; padding:12px 24px; min-height:44px; border-radius:8px; font-weight:600; font-size:14px; background:var(--accent); color:#fff; text-decoration:none; }
+  .btn:hover { filter:brightness(1.1); }
+  .btn.ghost { background:transparent; border:1px solid var(--border); color:var(--fg); }
+  .foot { max-width:1000px; margin:0 auto; padding:28px 20px 44px; border-top:1px solid var(--border); font-size:13px; color:var(--muted); width:100%; }
+  .foot a { color:var(--muted); text-decoration:none; }
+  .foot a:hover { color:var(--accent); }
+  @media (max-width: 560px) {
+    .wrap { padding:24px 14px 40px; }
+    .card { padding:26px 18px; }
+    .btn { width:100%; text-align:center; }
+  }
+</style>
+</head>
+<body>
+<div class="nav">
+  <a href="/">← vibedollar</a>
+</div>
+<div class="wrap">
+  <div class="card">
+    <div class="icon">✓</div>
+    <h1>Payment received</h1>
+    <p id="plan-line">Your payment is being processed.</p>
+    <div id="plan-badge-wrap" style="display:none"><span class="plan-badge" id="plan-badge"></span></div>
+    <p>Your plan is applied automatically — usually within a minute. If you don’t see it right away, open your account page and check again.</p>
+    <div class="row">
+      <a class="btn" href="/account.html">Go to my account</a>
+      <a class="btn ghost" href="/pricing.html">Back to pricing</a>
+    </div>
+  </div>
+</div>
+<div class="foot">
+  <p>© 2026 vibedollar &middot; <a href="/pricing.html">Pricing</a> &middot; <a href="/terms.html">Terms of Service</a> &middot; <a href="/privacy.html">Privacy Policy</a></p>
+</div>
+<script>
+(function () {
+  'use strict';
+  try {
+    var plan = sessionStorage.getItem('vibedollar_plan');
+    if (plan) {
+      var plans = {
+        starter: { name: 'Starter', price: '$39/mo' },
+        pro: { name: 'Pro', price: '$79/mo' },
+        welcome_credit: { name: 'Welcome Credit', price: '$1.00' },
+        topup: { name: 'Wallet Top Up', price: '$1 – $200' },
+      };
+      var info = plans[plan];
+      if (info) {
+        var line = document.getElementById('plan-line');
+        if (line) {
+          line.textContent = 'Your ' + info.name + ' (' + info.price + ') payment was received and is being applied.';
+        }
+        var badge = document.getElementById('plan-badge');
+        var badgeWrap = document.getElementById('plan-badge-wrap');
+        if (badge) {
+          badge.textContent = info.name + ' · ' + info.price;
+        }
+        if (badgeWrap) {
+          badgeWrap.style.display = 'block';
+        }
+      }
+      // 展示后即清, 避免刷新页面残留
+      sessionStorage.removeItem('vibedollar_plan');
+    }
+  } catch (e) {
+    /* ignore */
+  }
+})();
+</script>
+</body>
+</html>

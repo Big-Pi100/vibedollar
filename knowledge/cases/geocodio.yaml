@@ -1,0 +1,72 @@
+id: geocodio
+name: Geocodio
+status: active
+tagline: SaaS that converts addresses into geographic c
+description: Geocodio is a SaaS that converts addresses into geographic coordinates
+  and vice versa, while also providing additional related data like ...
+url: ''
+platform: ''
+founder:
+  name: Unknown solo founder
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Figma
+  - Sublime Text
+  - PayPal
+  - MailChimp
+  team_size: 1
+  tech_stack: Geocodio uses 8 technology products and services including Hotjar, BugSnag,
+    Webpack, and more
+business:
+  revenue_mrr: 100000
+  timeline: Unknown
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Solo founder building a niche online tool with recurring subscription
+    model
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/geocodio
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: ai_tool
+enrichment:
+  last_run_at: '2026-08-13T16:16:38Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-13T16:16:38Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:16:38Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:16:38Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:16:38Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:16:38Z'

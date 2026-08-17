@@ -1,0 +1,78 @@
+id: cloudforecast
+name: CloudForecast
+status: active
+tagline: Year-long mentorship and capital for bootstrapped SaaS companies, avoiding
+  unicorn pressure.
+description: CloudForecast is a tool that provides visibility into cloud spending
+  by sending daily spend summaries and flags to teams, helping them un...
+url: ''
+platform: ''
+founder:
+  name: Rob Walling (co-founder with Einar Vollset)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - php
+  - python
+  - Ruby
+  - JavaScript
+  - aws
+  - rust
+  - go
+  - react
+  team_size: 1
+  tech_stack: Stack | CloudForecast Technology Profile
+business:
+  revenue_mrr: 42000
+  timeline: Not specified in the snippet; likely months to years.
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - affiliate
+  - Twitter
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Leveraged founder's existing podcast/community audience, validated
+    demand with a landing page tweet, and built a profit/dividend share model aligning
+    founders & investors.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/cloudforecast
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: dev_tool
+enrichment:
+  last_run_at: '2026-08-16T02:53:47Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-16T02:53:47Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:53:47Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:53:47Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:53:47Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-16T02:53:47Z'

@@ -1,0 +1,126 @@
+id: golf_genius_software
+name: Golf Genius Software
+status: active
+tagline: Web-based SaaS for golf courses to create, manage, and run tournaments with
+  live scoring.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Matt Robinson
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Custom web app
+  - No AI tools mentioned
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 4200000
+  timeline: 2 months (April to June 2022)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Golf Genius was incredibly expensive and difficult to use
+  - No way to see live standings during a tournament
+  - Google Sheets as a leaderboard was a poor solution
+  - Downloading a native app inhibits participation
+  product_insight: Mobile-web-only (no app download) removes participation friction,
+    unlike Golf Genius's iOS/Android app; web-based scoring is cheaper and easier
+    for courses to adopt.
+  core_insight: Cold-emailed courses for beta testers, got head pro as first customer;
+    solo side project with a clear niche.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/golf-genius-software
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T15:43:08Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:43:08Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:43:08Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:43:08Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:43:08Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:43:08Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:43:08Z'
+story:
+  paragraphs:
+  - 'Matt Robinson was a software engineer and an avid golfer when COVID lockdowns
+    slowed play at his home course. A conversation with the head pro revealed how
+    frustrating tournament management was: the established option, Golf Genius, was
+    expensive and hard to use, there was no live standings view, and a Google Sheets
+    leaderboard was not a real solution. Robinson decided to build for that narrow
+    niche. He spent two months, from April to June 2022, creating a custom web application
+    for running golf tournaments.'
+  - 'Instead of a native app, he made the product mobile-web-only. Players could see
+    live scoring and standings without downloading anything, which removed a big barrier
+    to participation. To find beta testers, Robinson cold-emailed golf courses directly.
+    That outreach paid off when the head pro at his own course became the first customer.
+    The approach kept the project a solo side effort with a clear direction: cheaper,
+    simpler, and easier to adopt than incumbents.'
+  - Live Tourney launched in early 2023 and began to gain traction quickly. By January
+    2024, it had recorded just over $18,000 in revenue for that single month and was
+    running at roughly $3,000 in monthly recurring revenue. The beta-testing relationships
+    and the simplicity of the web-based design helped the product gain momentum. The
+    sharp focus on live leaderboards gave the tool a clear edge over heavier, more
+    expensive tournament software.
+  - The bigger lesson from Robinson's story is that a clearly defined niche can carry
+    a solo developer. He did not try to out-build a large incumbent; he removed friction
+    by making the system web-only and used personal outreach to get early users. That
+    combination turned a two-month side project into a growing revenue stream. For
+    other founders, the takeaway is to find one uncomfortable workflow, solve it in
+    the simplest way possible, and take the product directly to the people feeling
+    that pain.
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '18000'
+  - '2022'
+  - '2023'
+  - '2024'
+  - '3000'
+  - april
+  - genius
+  - golf
+  - google
+  - january
+  - june
+  - live
+  created_at: '2026-08-09T01:47:24Z'
+category: saas

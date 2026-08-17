@@ -1,0 +1,78 @@
+id: involveme
+name: Involve.me
+status: active
+tagline: A portfolio of 20+ bootstrapped B2B apps, including Unicorn Platform (landing
+  page builder for founders) and other micro-SaaS products, generating $3M/year combined.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: John Rush
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - rust
+  - Go
+  - python
+  - stripe
+  - javascript
+  - GPT
+  team_size: 1
+  tech_stack: '- Features: Free Trial - Tech Stack: ahrefs, zendesk, marketo, figma,
+    google ai, canva, microsoft, zendesk sell, json, python, iterable, intercom, looker,
+    microsoft teams, microsoft dynamics, trello,'
+business:
+  revenue_mrr: 85000
+  timeline: Over 3 years (started 2022, continuously adding apps)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - reddit
+  - facebook
+  - content marketing
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: 'Portfolio strategy: launch many small B2B apps with cross-promotion,
+    acquire existing products (e.g., bought Unicorn Platform), leverage audience from
+    free tools to drive paid product sales.'
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/involve-me
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: ai_tool
+enrichment:
+  last_run_at: '2026-08-15T02:06:28Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:06:28Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:06:28Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:06:28Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:06:28Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:06:28Z'

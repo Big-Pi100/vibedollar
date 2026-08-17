@@ -1,0 +1,30 @@
+# vibedollar 国内 VPS 发信代理 systemd 单元
+# 安装 (国内 VPS 111.230.197.4):
+#   sudo cp mailproxy.service /etc/systemd/system/mailproxy.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now mailproxy
+# 说明: 只监听 127.0.0.1:8200, 由 nginx (pay.keyievolution.fun 443) 反代 /api/mail/*
+# 依赖: /opt/mailproxy/.env 需配 SMTP_HOST/SMTP_USER/SMTP_PASS/MAIL_FROM/MAIL_PROXY_TOKEN
+
+[Unit]
+Description=vibedollar mail proxy (FastAPI, QQ SMTP via CN VPS)
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/mailproxy
+EnvironmentFile=/opt/mailproxy/.env
+ExecStart=/opt/mailproxy/.venv/bin/uvicorn mailproxy:app --host 127.0.0.1 --port 8200 --workers 1
+Restart=always
+RestartSec=3
+
+# 安全加固
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/opt/mailproxy
+
+[Install]
+WantedBy=multi-user.target

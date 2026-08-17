@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: postgres_9.6
+derived_from_cases: 1
+derived_from:
+  - transistor: "$30,000 MRR | on maintaining a balanced work life while supporting indie creators and startups | build: 8 months"
+

@@ -1,0 +1,69 @@
+id: essaygrader
+name: EssayGrader
+status: active
+tagline: A complete editing and proofreading service for any document, serving students,
+  authors, and magazines.
+description: EssayGrader is an AI-powered essay grading tool designed to help teachers
+  grade student essays quickly and efficiently.
+url: ''
+platform: ''
+founder:
+  name: Sara Davies
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - WordPress
+  team_size: 1
+  tech_stack: network requests to communicate with the backend
+business:
+  revenue_mrr: 85000
+  timeline: Not specified (website built with WordPress)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Leveraged strong editing skills and word-of-mouth to retain clients;
+    low-cost, service-based business with steady monthly income.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/essaygrader
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: education
+enrichment:
+  last_run_at: '2026-08-14T01:02:47Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-14T01:02:47Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T01:02:47Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T01:02:47Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T01:02:47Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T01:02:47Z'

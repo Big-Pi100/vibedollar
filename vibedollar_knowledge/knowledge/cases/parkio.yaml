@@ -1,0 +1,137 @@
+id: parkio
+name: Park.io
+status: active
+tagline: Automated backordering and auctioning of expiring country-code top-level
+  domains (mainly 'hacker' TLDs like .io, .ly, .me) so users can snag valuable expiring
+  domain names before competitors.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Mike Carson
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 125000
+  timeline: 14 days for the initial version (built on existing domain-availability
+    scripts)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Wanted a specific expiring domain but missed out by seconds after manually checking
+    availability
+  - No automated way to always secure desired expiring domains before other buyers
+  - Manually tracking domain drops and placing orders was a hassle and required precise
+    timing
+  product_insight: Turned personal scripts into a public service where every caught
+    domain displays a parked page advertising Park.io — self-targeting lead gen that
+    converts people already interested in that domain. Monetization is $99 per successful
+    backorder (usage-based, pay only on success) instead of a subscription, and the
+    whole operation is automated so one person runs it with near-zero overhead.
+  core_insight: 'Launched as ''Show HN: Backorder .io domains'' directly into the
+    hacker-TLD community; grew via word of mouth and parked-page lead gen; hit ~$5K/mo
+    within the first months and ~$125K/mo by 2018; acquired by Dynadot in June 2019.
+    Founder''s key lessons: lean automation, product quality over marketing, and adapt
+    when the registry starts competing.'
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/park-io-cctld-domain-backorders-expired-domain-auctions
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T16:09:32Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:09:32Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:09:32Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:09:32Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:09:32Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:09:32Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:09:32Z'
+story:
+  paragraphs:
+  - Mike Carson once watched a valuable expiring domain slip away by seconds because
+    he was manually checking availability. He already had domain-availability scripts
+    that could monitor drops, so he spent 14 days turning them into an automated backordering
+    and auction service for country-code top-level domains, especially hacker-friendly
+    extensions like .io, .ly, and .me. He introduced the project with a Show HN post
+    titled 'Backorder .io domains', placing it directly in front of the hacker-TLD
+    community.
+  - 'That launch ignited word of mouth in a niche audience. The service also built
+    a self-targeting lead-generation loop: each caught domain displayed a parked page
+    advertising Park.io to someone already interested in that exact name. Revenue
+    reached about $5K per month within the first few months, then climbed to roughly
+    $125K per month by 2018. In June 2019, Dynadot acquired the business. This early
+    traction came not from paid marketing but from a product that solved a real timing
+    problem and promoted itself through every successful catch.'
+  - 'Park.io monetized through usage rather than subscriptions: users paid $99 for
+    every successful backorder, and only when it succeeded. The model kept incentives
+    aligned and predictable. Because the entire catching process was automated, one
+    person could run the operation with near-zero overhead, and each captured domain
+    generated its own advertisement. The design also gave Park.io an unusual cost
+    structure, where the system that fulfilled orders also produced demand. This made
+    the business highly efficient and easy to sustain.'
+  - 'The founder drew a few transferable lessons. Lean automation mattered more than
+    heavy promotion—building precise scripts and letting the product speak allowed
+    a solo operator to scale. Quality beat marketing: the community trusted Park.io
+    because it worked when other methods failed. The parked-page lead-gen trick showed
+    that every customer outcome can become an acquisition channel if the product is
+    designed around it. And when the registry itself began competing, adapting became
+    essential. For founders, the takeaway is to ship a focused tool, charge by outcome,
+    and let real usage generate more demand.'
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '125000'
+  - '14'
+  - '2018'
+  - '2019'
+  - '5000'
+  - '99'
+  - backorder
+  - carson
+  - dynadot
+  - june
+  - mike
+  - park
+  created_at: '2026-08-09T01:22:53Z'
+category: content

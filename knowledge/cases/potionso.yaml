@@ -1,0 +1,46 @@
+id: potionso
+name: Potion.so
+status: active
+tagline: software that builds websites powered by content pulled from Notion, optimized
+  for SEO and speed.
+description: Potion.so is a software that builds websites powered by content pulled
+  from Notion, optimized for SEO and speed.
+url: ''
+platform: ''
+founder:
+  name: Unknown (single founder)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Figma
+  - Sublime Text
+  - PayPal
+  - MailChimp
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 2
+  timeline: Not available
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Single founder, bootstrapped, generating $3.4K MRR with zero employees
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/potion-so
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: utility

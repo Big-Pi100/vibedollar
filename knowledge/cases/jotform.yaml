@@ -1,0 +1,72 @@
+id: jotform
+name: JotForm
+status: active
+tagline: Marketplace connecting US businesses with pre-vetted virtual assistants from
+  Latin America
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Jaime Nacach
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Custom web platform
+  - Figma
+  - SurveyMonkey
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 8400000
+  timeline: Not specified (launched with one-page landing page)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Started from personal hiring frustration; validated with a simple
+    landing page; leveraged founder’s marketing background and bilingual network.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/jotform-2542
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-13T15:39:40Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:39:40Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:39:40Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:39:40Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:39:40Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:39:40Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T15:39:40Z'
+category: marketplace

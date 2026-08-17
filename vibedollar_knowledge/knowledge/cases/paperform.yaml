@@ -1,0 +1,85 @@
+id: paperform
+name: Paperform
+status: active
+tagline: online form builder that allows users to cre
+description: Paperform is an online form builder that allows users to create beautiful,
+  customizable online forms, payment pages, and product pages qu...
+url: ''
+platform: web
+founder:
+  name: Dean McPherson
+  age: 0
+  background: Co-founded by Diony McPherson (art historian/curator, ex-Google Arts
+    & Culture) and Dean McPherson (self-taught coder with philosophy/music background).
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 125000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Friends who were tech-savvy kept asking Dean to build event registration forms
+    for them
+  product_insight: Document-style free-text editor where users insert elements, making
+    forms feel like writing a doc while producing beautiful, brand-friendly pages;
+    expands beyond forms into eCommerce and appointment pages to stand out in a saturated
+    market.
+  core_insight: Started as a two-person bootstrapped lifestyle business, then deliberately
+    shifted to aggressive growth in late 2018; used direct feedback from paying customers
+    and built a team they love, reaching $1.5M ARR.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/paperform
+  format: batch_import
+  grounding: sr
+  page_fetched: false
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T02:45:45Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-13T02:45:45Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-13T02:45:45Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - page
+      - llm
+      updated_at: '2026-08-13T02:45:45Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:45:45Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:45:45Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:45:45Z'
+category: ecommerce

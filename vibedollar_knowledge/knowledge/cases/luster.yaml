@@ -1,0 +1,45 @@
+id: luster
+name: Luster
+status: active
+tagline: AI-driven practice simulations that help sales teams identify and fix skill
+  gaps before real customer interactions.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Christina Brady (co-founder Wes Craig)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Generative AI
+  - Proprietary AI discourse engine
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 8000
+  timeline: 14 days
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Validated market demand before building, focused on hyper-realistic
+    simulations, used pilot programs to gain traction, leveraged founder's deep sales
+    leadership experience.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/luster
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: ai_tool

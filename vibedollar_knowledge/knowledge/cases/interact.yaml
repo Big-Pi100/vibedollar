@@ -1,0 +1,117 @@
+id: interact
+name: Interact
+status: active
+tagline: ive quiz builder that lets brands create personalize
+description: Interactive quiz builder that lets brands create personalized quizzes
+  to engage customers and drive conversions.
+url: ''
+platform: web
+founder:
+  name: Josh Haynam (co-founder/CEO) with two college friends
+  age: 0
+  background: Co-founder/CEO Josh Haynam is non-technical; started the company with
+    college friends and sold used electronics as a first business at age 15.
+  prev_experience: ''
+build:
+  tools:
+  - not built with modern AI tools
+  - traditional web development
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 250000
+  timeline: 10 years (bootstrapped, first 6 years barely scraping by)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Persistence through 6 years of low revenue, focusing on customer connection
+    rather than quick growth; content marketing through quiz tutorials.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/tryinteract
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-12T02:20:19Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-12T02:20:19Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-12T02:20:19Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-12T02:20:19Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:20:19Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:20:19Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-12T02:20:19Z'
+story:
+  paragraphs:
+  - Interact began as a college project when Josh Haynam, a self-described non-technical
+    founder, teamed up with two college friends to make interactive quizzes that help
+    brands personalize customer experiences. Haynam had tasted entrepreneurship at
+    fifteen by selling used electronics, but Interact took a much longer road. The
+    team bootstrapped the business for ten years, and for the first six of those years
+    revenue was barely enough to keep going. Instead of leaning on modern AI tools,
+    they built the platform with traditional web development.
+  - Growth came slowly and deliberately. The founders prioritized customer connection
+    over quick acquisition tricks, and they used content marketing—particularly quiz
+    tutorials—to show brands what was possible. Over ten years of bootstrapping, Interact
+    reached nearly $3 million in annual recurring revenue, and the platform now serves
+    over 100 million quiz takers each year. That scale turned conversational quizzes
+    into a credible way for brands to deliver personalized customer experiences.
+  - The business model rests on a web-based quiz builder that brands use to create
+    personalized, conversational experiences that drive engagement and conversions.
+    At nearly $250,000 in monthly recurring revenue, Interact demonstrates that a
+    bootstrapped SaaS can grow into a substantial company without outside capital.
+    The company was built with traditional web development rather than modern AI tooling,
+    which kept the architecture straightforward and allowed the team to remain focused
+    on solving one clear problem for its customers.
+  - 'The biggest lesson from Interact’s journey is that persistence matters more than
+    speed. For six years, the company scraped by on low revenue, but the founders
+    kept listening to customers and building toward genuine connection instead of
+    chasing growth hacks. Their investment in educational content, such as quiz tutorials,
+    created a steady stream of engaged users. For other founders, the takeaway is
+    simple: stay patient, keep the product simple, and let customer relationships
+    pull you forward rather than forcing growth.'
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '100000000'
+  - '250000'
+  - '3000000'
+  - haynam
+  - interact
+  - josh
+  created_at: '2026-08-12T02:57:43Z'
+category: content

@@ -1,0 +1,74 @@
+id: creator_science
+name: Creator Science
+status: active
+tagline: Teaches creators to use strategic experimentation and iteration to build
+  sustainable businesses.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Jay Clouse
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Zoom
+  - Slack
+  - Notion
+  team_size: 1
+  tech_stack: 'Report 68 Trust Score Likely Safe 15 Security Headers: 1/6 45150ms
+    Response Slow 6 Technologies Detected 🤖 AI Analysis We performed a comprehensive
+    analysis of creatorscience'
+business:
+  revenue_mrr: 50000
+  timeline: Several years of iteration
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - twitter
+  - SEO
+  - Affiliate
+  - partnership
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Community-driven growth through mastermind groups and a data-driven
+    newsletter, iterating pricing and offerings based on feedback.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/creator-science-640968
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: content
+enrichment:
+  last_run_at: '2026-08-15T02:44:10Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:44:10Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:44:10Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:44:10Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:44:10Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:44:10Z'

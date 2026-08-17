@@ -1,0 +1,74 @@
+id: centigon_solutions
+name: Centigon Solutions
+status: active
+tagline: Uptime monitoring platform for websites and services
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Léo Baecker
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - go
+  - swift
+  - Cursor
+  - Next.js
+  - rust
+  - OpenAI
+  - AWS
+  team_size: 1
+  tech_stack: 'for 2026 ## Developers Digest 64400 subscribers 126 likes ### Description
+    5487 views Posted: 23 Nov 2025 Check out Clerk here: https://go'
+business:
+  revenue_mrr: 90000
+  timeline: Built over 7 years (since 2017)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - Twitter
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Steady solo founder growth; focused on reliability and simplicity;
+    leveraged organic word-of-mouth and public status page features.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/centigon-solutions
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: ai_tool
+enrichment:
+  last_run_at: '2026-08-14T00:52:01Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:52:01Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:52:01Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:52:01Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:52:01Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T00:52:01Z'

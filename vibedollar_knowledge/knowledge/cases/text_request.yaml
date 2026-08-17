@@ -1,0 +1,70 @@
+id: text_request
+name: Text Request
+status: active
+tagline: Sales automation software that helps small business owners automate follow-ups
+  with leads and customers.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Richard Miles and Laura Betterly
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Go
+  - rust
+  team_size: 1
+  tech_stack: Connect Text Request with the software you already use
+business:
+  revenue_mrr: 85000
+  timeline: Launched during pandemic (2020), no specific build time given
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - Facebook
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Solving a universal pain point (lack of time for sales follow-ups)
+    with a simple, easy-to-use tool; focused on customer happiness as the key metric;
+    launched during pandemic when need was high.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/text-messaging-service-for-small-business
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: utility
+enrichment:
+  last_run_at: '2026-08-15T02:12:54Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:12:54Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:12:54Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:12:54Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:12:54Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:12:54Z'

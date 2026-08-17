@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: no_explicit_stack_in_snippet
+derived_from_cases: 1
+derived_from:
+  - missive: "$480,000 MRR | ? | build: Built in 60 days"
+

@@ -1,0 +1,126 @@
+id: boast
+name: Boast
+status: active
+tagline: A fintech platform that provides funding based on research a
+description: A fintech platform that provides funding based on research and development
+  tax credits, helping tech-focused entrepreneurs access capital quickly.
+url: ''
+platform: ''
+founder:
+  name: Lloyed Lobo
+  age: 0
+  background: Lloyed Lobo, co-founder of Boast.AI, has an engineering background and
+    studied in Canada; originally from Kuwait, he experienced the Gulf War as a refugee.
+  prev_experience: ''
+build:
+  tools:
+  - Zapier
+  - Zoho Creator
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 850000
+  timeline: Not specified (bootstrapped over years to $10M revenue)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Bootstrapped to $10M revenue before raising $23M; leveraged strong
+    tech community connections to overcome trust barriers against established Big
+    Four firms.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/boast-637384
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-09T01:36:42Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-09T01:36:42Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-09T01:36:42Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-09T01:36:42Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-09T01:36:42Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-09T01:36:42Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-09T01:36:42Z'
+story:
+  paragraphs:
+  - Lloyed Lobo, co-founder of Boast, grew up in Kuwait and lived through the Gulf
+    War as a refugee before moving to Canada to study engineering. After working in
+    startups, he noticed how difficult and slow it was for businesses to claim R&D
+    tax credits. The lengthy applications and frequent audits discouraged many companies
+    from pursuing the funding they deserved. Alongside his co-founder Alex, he decided
+    to build a solution that would automate the process and help tech-focused entrepreneurs
+    access capital faster.
+  - Rather than writing software immediately, the pair launched a manual service to
+    collect and manage client data. This hands-on phase let them test demand and learn
+    exactly where the process broke down. They then built an MVP using Zapier and
+    Zoho Creator, gradually automating data collection, normalization, analysis, and
+    workflows. In the early days, one of the biggest challenges was convincing companies
+    to trust a small startup instead of the Big Four accounting firms. Lobo leaned
+    heavily on his tech community connections to open doors and build credibility,
+    which helped Boast overcome that trust barrier step by step.
+  - Boast bootstrapped its way to $10 million in revenue before raising $23 million
+    in a Series A round. At the time of the Starter Story profile, the company was
+    generating about $850,000 in monthly revenue and was profitable. With two founders
+    at the helm, Boast automated R&D tax credit applications and audits, allowing
+    businesses to claim credits faster and with less effort. The platform turned a
+    complex, manual tax process into a streamlined funding tool for innovation-driven
+    companies across the B2B market.
+  - 'The key lesson from Boast''s journey is to stay close to customers while building
+    incrementally. By starting with manual operations and only automating after real
+    feedback, the founders avoided building unnecessary features and found a genuine
+    product-market fit. Their experience also shows that trust is often the hardest
+    barrier to break in an established market; strong community relationships can
+    substitute for a big brand name. For other founders, the takeaway is clear: validate
+    the problem hands-on, automate ruthlessly, and lean on your network to win over
+    skeptical buyers.'
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '10000000'
+  - '2000000000'
+  - '23000000'
+  - '850000'
+  - alex
+  - big
+  - boast
+  - canada
+  - creator
+  - four
+  - gulf
+  - kuwait
+  created_at: '2026-08-09T02:11:43Z'
+category: finance

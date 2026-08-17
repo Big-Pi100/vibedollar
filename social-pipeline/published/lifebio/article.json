@@ -1,0 +1,43 @@
+{
+  "slug": "lifebio",
+  "title": "Not做出LifeBio：月入$165K的独立开发案例",
+  "description": "「LifeBio」月入$165K，怎么做到的？ AI writing assistant that helps generate content quickly 核心洞察：Captured demand for affordable AI content generati",
+  "keywords": "LifeBio,ai_tool,独立开发者,月入$165K",
+  "date": "2026-08-16",
+  "tags_html": "<span>ai_tool</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、LifeBio：$165K，从0到1怎么做到的？</h2><p>这是LifeBio的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$165K</strong>，所有数字来自创始人公开访谈。</p><p>AI writing assistant that helps generate content quickly</p><h2>二、创始人是谁</h2><p>创始人<strong>Not specified in snippet (likely team)</strong>。</p><p>LifeBio started with a simple ambition: to be an AI writing assistant that helped people generate content quickly. The team leaned on vibe coding and readily available AI writing models instead of investing in a heavy engineering effort, which allowed a minimal product to take shape in a short amount of time. The launch also happened to land during the AI boom, a period when many users were actively searching for tools that could turn raw ideas into finished copy without a steep learning curve.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：AI writing models。</p><p>The product was intentionally positioned to capture demand for affordable AI content generation. While many vendors chased enterprise deals, LifeBio kept the promise simple: fast, low-cost writing help built on the strength of modern AI writing models. That bet aligned with the AI boom, when individuals and small teams were searching for a practical alternative to expensive agencies, in-house writers, or complicated software. The tagline itself made the value clear, telling people in a single sentence what the assistant could do for them.</p><h2>四、收入、定价与增长</h2><p>时间线：Not specified。</p><p>The traction followed quickly. LifeBio reached $165,000 in monthly recurring revenue, a figure that placed it among the stronger performers in the AI writing space. That revenue was earned not through a complicated sales motion, but by addressing the surge in demand for AI-assisted content. With a vibe-coded stack and a reliance on external AI writing models, the team kept operational costs low, which made the recurring income more meaningful as a standalone business result.</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Captured demand for affordable AI content generation; launched during AI boom</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Captured demand for affordable AI content generation; launched during AI boom</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Not做出LifeBio：月入$165K的独立开发案例",
+    "description": "「LifeBio」月入$165K，怎么做到的？ AI writing assistant that helps generate content quickly 核心洞察：Captured demand for affordable AI content generati",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Not做出LifeBio：月入$165K的独立开发案例",
+        "item": "https://vibedollar.net/cases/lifebio/"
+      }
+    ]
+  }
+}

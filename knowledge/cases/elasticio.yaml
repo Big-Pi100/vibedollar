@@ -1,0 +1,115 @@
+id: elasticio
+name: Elastic.io
+status: active
+tagline: Lead management software for salespeople
+description: ''
+url: ''
+platform: ''
+founder:
+  name: ''
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 165000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: ''
+  core_insight: French SaaS with over 11,000 salespeople users worldwide, built to
+    $2.4M ARR ($200K MRR)
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/elastic-io
+  format: batch_import
+  grounding: sr
+  page_fetched: false
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T16:07:33Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:07:33Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:07:33Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:07:33Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:07:33Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:07:33Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:07:33Z'
+story:
+  paragraphs:
+  - The founder watched sales teams wrestle with traditional CRM tools during his
+    time at Yoolink and was struck by how much overhead those systems added. He began
+    outlining a leaner answer that handled only lead management, unwilling to repeat
+    the same complexity in his own product. That concept eventually became Elastic.io,
+    a tool built specifically for salespeople who needed a practical way to run their
+    pipeline without operating an entire enterprise system.
+  - Elastic.io entered a competitive CRM market, but it deliberately chose a narrow
+    positioning. Instead of trying to become another all-in-one suite, it committed
+    to lead management and let that focus define every decision. The software treated
+    lead management as its core event, keeping the daily workflow quick and direct.
+    That clarity produced steady adoption across sales teams, and the French SaaS
+    gradually built a global audience of more than 11,000 salespeople who relied on
+    it in their day-to-day work.
+  - Revenue followed the same disciplined path. The company reported $165,000 in monthly
+    recurring revenue and climbed toward $2.4 million in annual recurring revenue.
+    A large share of that income came from subscription fees paid by sales organizations
+    in different countries, which made the model predictable and simple to compound.
+    Rather than adding unrelated features to chase bigger deals, Elastic.io stayed
+    with the lead management workflow that originally gave it traction. That consistency
+    allowed the business to grow revenue without constantly changing its core offering.
+  - The practical lesson from this $2.4 million ARR SaaS is that a team should choose
+    one specific user and own that user's main workflow. Elastic.io refused to add
+    broad CRM features just to chase larger deals, which helped it land more than
+    11,000 salespeople and build a strong recurring-revenue business. The French SaaS
+    did not need a huge market to succeed; it needed a sharply defined problem and
+    a simple loop for solving it. Because every improvement went into the product
+    salespeople actually used, Elastic.io kept its focus and made steady progress
+    in a crowded category.
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '11000'
+  - '165000'
+  - '2400000'
+  - elastic
+  - french
+  - yoolink
+  created_at: '2026-08-13T03:28:59Z'
+category: saas

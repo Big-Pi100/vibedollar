@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: native_ios_sdk
+derived_from_cases: 1
+derived_from:
+  - insight_timer: "$1,000,000 MRR | ? | build: approximately 1 year"
+

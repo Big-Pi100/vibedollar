@@ -1,0 +1,80 @@
+id: ninety
+name: Ninety
+status: active
+tagline: cloud-based software platform that helps leaders
+description: Ninety is a cloud-based software platform that helps leadership teams
+  align, plan, and execute business operating systems to build produc...
+url: https://www.ninety.io
+platform: web
+founder:
+  name: Mark Abbott
+  age: 0
+  background: Mark Abbott is an experienced entrepreneur and CEO with a background
+    in startups, early-stage businesses, and venture capital, having generated over
+    a billion dollars in gains for investors.
+  prev_experience: ''
+build:
+  tools:
+  - Cloud-based custom tech stack
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 2500000
+  timeline: Multiple years (eventually), started 2017
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Bootstrapped solo founder tapped into EOS coaching community for first
+    100 customers, then grew organically through entrepreneur networks with minimal
+    paid marketing ($500/month in Facebook ads).
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/ninety
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-09T01:30:44Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-09T01:30:44Z'
+    url:
+      status: verified
+      sources:
+      - page
+      - search
+      - candidate
+      updated_at: '2026-08-09T01:30:44Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-09T01:30:44Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - page
+      - llm
+      updated_at: '2026-08-09T01:30:44Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-09T01:30:44Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-09T01:30:44Z'
+category: content

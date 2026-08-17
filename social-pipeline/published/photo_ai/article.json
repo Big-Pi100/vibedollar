@@ -1,0 +1,43 @@
+{
+  "slug": "photo_ai",
+  "title": "自学开发者做出Photo AI：月入$100K的独立开发案例",
+  "description": "「Photo AI」月入$100K，怎么做到的？ Train an AI model on your selfies and generate professional 核心洞察：Build in public. Post real revenue numbers. Trust ",
+  "keywords": "Photo AI,,独立开发者,月入$100K",
+  "date": "2026-08-16",
+  "tags_html": "<span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Photo AI：$100K，从0到1怎么做到的？</h2><p>这是Photo AI的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$100K</strong>，所有数字来自创始人公开访谈。</p><p>Train an AI model on your selfies and generate professional portraits.</p><h2>二、创始人是谁</h2><p>创始人<strong>Pieter Levels</strong>。</p><p>背景：Dutch, self-taught, indie hacker icon. Builds everything solo.。</p><p>之前的经历：Built audience over 10 years. Multiple successful products.。</p><h2>三、产品是怎么做出来的</h2><p>模式：SaaS subscription。团队规模：1 人。工具链：PHP、jQuery、SQLite。技术栈：PHP + jQuery + SQLite on Hetzner VPS。变现方式：Subscription。</p><h2>四、收入、定价与增长</h2><p>付费用户：2573。</p><p>主要渠道：10-year built audience on X/Twitter、Build in public revenue transparency；辅助渠道：Word of mouth；冷启动：Built audience over a decade by posting revenue publicly；增长循环：Public revenue screenshots → trust → virality → more users。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Build in public. Post real revenue numbers. Trust is the ultimate growth hack.</strong></p><blockquote>87% profit margin. 100% bootstrapped. 1 person on a laptop.</blockquote><p>风险提醒：AI image generation commoditization；Single point of failure (solo founder)。</p><h2>六、我们能学到什么</h2><p><strong>第一课：Build in public. Post real revenue numbers. Trust is the ultimate growth hack.</strong></p><p><strong>第二课：先选一个渠道打透</strong>——10-year built audience on X/Twitter 是他们最有效的获客方式。</p><p><strong>第三课：找到增长循环</strong>——Public revenue screenshots → trust → virality → more users</p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "自学开发者做出Photo AI：月入$100K的独立开发案例",
+    "description": "「Photo AI」月入$100K，怎么做到的？ Train an AI model on your selfies and generate professional 核心洞察：Build in public. Post real revenue numbers. Trust ",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "自学开发者做出Photo AI：月入$100K的独立开发案例",
+        "item": "https://vibedollar.net/cases/photo_ai/"
+      }
+    ]
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "slug": "doist",
+  "title": "创业者做出Doist：月入$1.7M的独立开发案例",
+  "description": "「Doist」月入$1.7M，怎么做到的？ builds productivity and workplace apps such as Todoist 核心洞察：First-mover advantage by integrating GPT into resu",
+  "keywords": "Doist,ai_tool,独立开发者,月入$1.7M",
+  "date": "2026-08-16",
+  "tags_html": "<span>ai_tool</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Doist：$1.7M，从0到1怎么做到的？</h2><p>这是Doist的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$1.7M</strong>，所有数字来自创始人公开访谈。</p><p>Doist builds productivity and workplace apps such as Todoist and Twist.</p><h2>二、创始人是谁</h2><p>创始人<strong>Amir Salihefendic</strong>。</p><p>背景：Amir Salihefendic, founder, created Todoist as a personal project while in university and freelancing; known in the GitHub community.。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：AI technology (GPT integration implied)。</p><h2>四、收入、定价与增长</h2><p>时间线：Launched MVP as a Word document, later evolved into SaaS。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>First-mover advantage by integrating GPT into resume building; free basic version drives upgrades</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：First-mover advantage by integrating GPT into resume building; free basic version drives upgrades</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "创业者做出Doist：月入$1.7M的独立开发案例",
+    "description": "「Doist」月入$1.7M，怎么做到的？ builds productivity and workplace apps such as Todoist 核心洞察：First-mover advantage by integrating GPT into resu",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "创业者做出Doist：月入$1.7M的独立开发案例",
+        "item": "https://vibedollar.net/cases/doist/"
+      }
+    ]
+  }
+}

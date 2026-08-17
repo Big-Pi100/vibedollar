@@ -1,0 +1,127 @@
+id: ontheclock
+name: OnTheClock
+status: active
+tagline: software platform that provides employee tim
+description: OnTheClock is a software platform that provides employee time tracking,
+  scheduling, and payroll management tools.
+url: ''
+platform: web
+founder:
+  name: Gino Ferrand — iOS/UX developer, founder from Lima/Seattle
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - No explicit AI coding tools mentioned
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 415000
+  timeline: Not specified; started 2013, bootstrapped with $15k
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Couldn't find backend engineers for his mobile game
+  - Didn't want to outsource to an agency
+  - Freelance sites like Upwork/Guru were hit-or-miss and time-consuming
+  - Time zone differences made real-time collaboration difficult
+  product_insight: Invite-only network of vetted South American developers; companies
+    can directly hire candidates without ongoing staffing fees, lowering friction
+    and cost.
+  core_insight: Started from his own recruiting pain while building a mobile game;
+    leveraged his Lima network instead of generic freelancing.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/ontheclock
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-11T01:12:03Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-11T01:12:03Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-11T01:12:03Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-11T01:12:03Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-11T01:12:03Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-11T01:12:03Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-11T01:12:03Z'
+story:
+  paragraphs:
+  - In 2013, an iOS/UX developer who had worked in both Lima and Seattle bootstrapped
+    a new venture with $15,000 after failing to find backend engineers for a mobile
+    game. Freelance platforms such as Upwork and Guru felt unreliable and time-consuming,
+    and outsourcing to an agency was not a path he wanted to take. Time-zone differences
+    made real-time collaboration difficult. Rather than chase generic listings, he
+    started by drawing on his own trusted network in Lima.
+  - 'Supported by that network, he built an invite-only community of vetted South
+    American developers. The core offer was simple: startups could hire pre-screened
+    candidates directly, without ongoing staffing fees, lowering both friction and
+    cost. This operational approach later informed OnTheClock, a software platform
+    for employee time tracking, scheduling, and payroll management. For customer acquisition,
+    the company leaned on SEO, word of mouth, and pay-per-click advertising, which
+    helped it reach teams searching for practical workforce tools.'
+  - The business model combined recurring subscriptions with one-time and lifetime
+    deals. By 2024, OnTheClock had reached an estimated monthly revenue of roughly
+    $415,000. Because the founder bootstrapped with just $15,000, the company stayed
+    lean and patient, without outside investors pushing for short-term growth. Recurring
+    revenue gave it room to reinvest selectively into the same discovery channels
+    that had already proven effective, turning a small initial stake into a sizable
+    recurring business.
+  - The reusable lesson is to start from a problem you have personally lived. The
+    founder avoided generic freelancing and instead used his Lima network to build
+    a curated hiring option, proving that a trusted, pre-vetted group can outperform
+    a broader marketplace. Removing ongoing staffing fees made direct hiring more
+    attractive, while a sharp focus on one frustrating process—first recruiting, then
+    employee time and payroll—gave the product clear direction. A lean, bootstrapped
+    company can generate meaningful monthly revenue when it solves a time-sensitive
+    problem for a specific set of customers.
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '15000'
+  - '2013'
+  - '2024'
+  - '415000'
+  - american
+  - guru
+  - lima
+  - seattle
+  - south
+  - upwork
+  created_at: '2026-08-11T01:52:51Z'
+category: finance

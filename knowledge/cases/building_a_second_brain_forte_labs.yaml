@@ -1,0 +1,80 @@
+id: building_a_second_brain_forte_labs
+name: Building a Second Brain (Forte Labs)
+status: active
+tagline: An online course and book teaching a system for building a p
+description: An online course and book teaching a system for building a personal database
+  of digital notes to inspire and spark new thought leadership.
+url: ''
+platform: ''
+founder:
+  name: Yu-An (Alan) Chan
+  age: 0
+  background: Tiago Forte started Forte Labs in 2013 after the unexpected success
+    of his first course; he believed practical life skills were a major need in education.
+  prev_experience: ''
+build:
+  tools:
+  - TypeScript
+  - React
+  - Redux
+  - MySQL
+  - Node.js
+  - AWS
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 125000
+  timeline: 26 months (8 months closed alpha + 18 months public beta)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Extremely iterative development (300+ versions) with a small, engaged
+    community; launched on Product Hunt and grew through word-of-mouth from students
+    and researchers who valued deep learning over feature bloat.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/building-a-second-brain-forte-labs
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-13T02:44:01Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-13T02:44:01Z'
+    founder.background:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-13T02:44:01Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:44:01Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:44:01Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:44:01Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T02:44:01Z'
+category: education

@@ -1,0 +1,76 @@
+id: rybbit
+name: Rybbit
+status: active
+tagline: web analytics product positioned as a Google Ana
+description: Rybbit is a web analytics product positioned as a Google Analytics replacement.
+url: ''
+platform: web
+founder:
+  name: Bill Yang
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: Node.js, Stripe
+business:
+  revenue_mrr: 100000
+  timeline: ''
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points: []
+  product_insight: ''
+  core_insight: Organic social media and Reddit as acquisition channels; recurring
+    subscription model.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/rybbit-671505
+  format: batch_import
+  grounding: page+sr
+  page_fetched: true
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-08T02:33:30Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T02:33:30Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T02:33:30Z'
+    build.tech_stack:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T02:33:30Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:33:30Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:33:30Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T02:33:30Z'
+category: content

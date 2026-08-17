@@ -1,0 +1,42 @@
+id: orshot
+name: Orshot
+status: active
+tagline: AI visual content generator
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Unknown (solo founder)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Unknown (likely AI tools)
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 6000
+  timeline: Not specified
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Solo founder leveraging AI to generate visual content; listed on Starter
+    Story with a high solopreneur score.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/orshot
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: content

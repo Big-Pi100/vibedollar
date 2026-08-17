@@ -1,0 +1,43 @@
+{
+  "slug": "salesscreen",
+  "title": "Sindre做出SalesScreen：月入$900K的独立开发案例",
+  "description": "「SalesScreen」月入$900K，怎么做到的？ sales gamification SaaS platform that helps 核心洞察：Used consultancy revenue to finance the SaaS; cust",
+  "keywords": "SalesScreen,finance,独立开发者,月入$900K",
+  "date": "2026-08-16",
+  "tags_html": "<span>finance</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、SalesScreen：$900K，从0到1怎么做到的？</h2><p>这是SalesScreen的故事——一个真实、有收入数据的独立开发案例。</p><p><strong>月入$900K</strong>，所有数字来自创始人公开访谈。</p><p>SalesScreen is a sales gamification SaaS platform that helps sales teams boost motivation, engagement, and performance through gamified tools and visualizations.</p><h2>二、创始人是谁</h2><p>创始人<strong>Sindre Haaland</strong>。</p><p>背景：Sindre Haaland studied computer science at the Norwegian University of Science and Technology, was a fluent coder in C by age 13, and co-founded SalesScreen with university friends Marius Ekerholt and。</p><p>SalesScreen started in 2011 when Sindre Haaland, a computer science student at NTNU who had been writing C code since age 13, joined forces with university friends Marius Ekerholt and another co-founder. They initially operated as a consultancy, building mobile and website projects to fund their own product ambitions. The idea crystallized when they connected their infoscreen software with sales reporting, turning raw performance data into live, game-like displays that made results visible and exciting for teams.</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。</p><p>That real-time visualization proved surprisingly effective at motivating sales behavior. Instead of raising outside capital, the founders stayed close to customer feedback and kept iterating on the features teams actually used. The platform evolved into a complete gamification suite for high-velocity sales environments such as insurance, software development rep teams, recruitment, and call centers. This customer-focused approach helped SalesScreen expand across 26 countries and grow a global base of sales teams relying on it for daily motivation.</p><h2>四、收入、定价与增长</h2><p>The company's revenue model centered on recurring subscriptions. Today, SalesScreen is closing in on $10 million in recurring revenue, powered by thousands of sales teams worldwide. By financing early development through consultancy income, the founders maintained control and shaped the product around real market demand rather than investor milestones. The web-based platform's core value is combining transparency with playful competition to drive consistent sales performance across distributed teams.</p><p>该案例的公开财务数据有限，以下拆解以方法论为主。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Used consultancy revenue to finance the SaaS; customer-focused approach grew it to nearly $10M recurring revenue across 26 countries</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Used consultancy revenue to finance the SaaS; customer-focused approach grew it to nearly $10M recurring revenue across 26 countries</strong></p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Sindre做出SalesScreen：月入$900K的独立开发案例",
+    "description": "「SalesScreen」月入$900K，怎么做到的？ sales gamification SaaS platform that helps 核心洞察：Used consultancy revenue to finance the SaaS; cust",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Sindre做出SalesScreen：月入$900K的独立开发案例",
+        "item": "https://vibedollar.net/cases/salesscreen/"
+      }
+    ]
+  }
+}

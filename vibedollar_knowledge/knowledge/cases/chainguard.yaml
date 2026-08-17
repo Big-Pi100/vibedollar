@@ -1,0 +1,137 @@
+id: chainguard
+name: Chainguard
+status: active
+tagline: builds open source security solutions specificall
+description: Chainguard builds open source security solutions specifically focused
+  on software supply chain security and securing container images.
+url: ''
+platform: web
+founder:
+  name: Dan Lorenc (CEO), with co-founders Matt Moore and another engineer.
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools: []
+  team_size: 1
+  tech_stack: R
+business:
+  revenue_mrr: 3400000
+  timeline: Founded 2021, reached ~$40M ARR in about two years
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  pain_points:
+  - Supply chain attacks like Log4j caused chaos because teams couldn't trust open
+    source dependencies
+  - Container base images ship with hundreds of known CVEs that security teams have
+    to manually triage
+  - Organizations want to use open source but can't guarantee it is free of critical
+    vulnerabilities
+  - Deploying open source code introduces unmanaged risk unless someone secures it
+    continuously
+  product_insight: 'Flip the security model: instead of scanning images after the
+    fact, ship ''CVE-free'' pre-secured open source images so engineering teams don''t
+    have to spend time patching. Monetized as an enterprise SaaS subscription, not
+    just a free open source tool.'
+  core_insight: Massive VC fundraising ($612M total, $3.5B valuation) plus enterprise
+    sales, press/PR brand building, and LinkedIn thought leadership from founders.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/chainguard
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+enrichment:
+  last_run_at: '2026-08-08T03:19:56Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-08T03:19:56Z'
+    platform:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-08T03:19:56Z'
+    build.tech_stack:
+      status: ai_generated
+      sources:
+      - page
+      updated_at: '2026-08-08T03:19:56Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:19:56Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:19:56Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-08T03:19:56Z'
+story:
+  paragraphs:
+  - 'Chainguard was founded in 2021 by Dan Lorenc, who became CEO, alongside co-founders
+    Matt Moore and another engineer. The team set out to solve a painful problem in
+    open source security: software supply chains were failing in public, high-profile
+    ways. Incidents such as Log4j showed how a single vulnerable dependency could
+    create widespread chaos, and traditional container images often shipped with hundreds
+    of known CVEs that required manual security triage. Instead of asking teams to
+    scan and patch images after the fact, Chainguard flipped the model by offering
+    pre-secured, CVE-free open source images designed to be trusted from the start.'
+  - Growth came from a deliberate enterprise motion rather than viral consumer tactics.
+    The founders pushed the company through enterprise sales, press coverage, and
+    LinkedIn thought leadership, building a brand that engineering leaders recognized.
+    Massive venture capital amplified the effort; Chainguard raised around $612 million
+    in total funding and reached a valuation of roughly $3.5 billion. That capital
+    let the team invest in go-to-market resources and expand the product beyond its
+    initial image catalog, while the founder-led visibility opened conversations with
+    large organizations.
+  - 'The business was monetized as an enterprise SaaS subscription rather than left
+    as a free open source utility. That choice tied continued security upkeep to recurring
+    revenue and made the product financially sustainable. The results followed quickly:
+    within about two years of founding, Chainguard reached approximately $40 million
+    in annual recurring revenue, and an estimated $3.4 million in monthly revenue
+    was reported as of 2025. The subscription model transformed a technical safeguard
+    into a repeatable commercial engine.'
+  - 'The reusable lesson is to sell the outcome, not just the tool. Chainguard succeeded
+    by removing the CVE triage burden before images ever entered a customer''s environment,
+    which gave engineering teams a reason to pay for ongoing protection. Founder-led
+    press and LinkedIn visibility kept the story sharp, and huge funding helped build
+    enterprise credibility quickly. For other founders, the playbook is clear: identify
+    a recurring pain point in infrastructure, make the solution preventive rather
+    than reactive, and wrap it in a subscription that aligns with the customer''s
+    workflow.'
+  ai_generated: true
+  verified: false
+  grounded: true
+  ngram_pass: true
+  facts:
+  - '2021'
+  - '2025'
+  - '3400000'
+  - '3500000000'
+  - '4'
+  - '40000000'
+  - '612000000'
+  - chainguard
+  - dan
+  - lorenc
+  - matt
+  - moore
+  created_at: '2026-08-09T01:51:43Z'
+category: dev_tool

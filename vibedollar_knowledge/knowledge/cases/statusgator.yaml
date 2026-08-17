@@ -1,0 +1,43 @@
+id: statusgator
+name: StatusGator
+status: active
+tagline: Free high-performance Minecraft server hosting platform
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Nuno Facha
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - PHP
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 17000
+  timeline: Initial beta launched in 2018, continuous development
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Identified a gap in free Minecraft hosting with full file access;
+    bootstrapped solo, grew organically through word-of-mouth after a viral beta launch;
+    monetizes via premium add-ons while keeping core free.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/statusgator
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: saas

@@ -1,0 +1,79 @@
+id: focusmate
+name: Focusmate
+status: active
+tagline: Virtual coworking platform that pairs remote workers with accountability
+  partners to boost focus and productivity.
+description: Focusmate is a virtual coworking platform that pairs users for video
+  work sessions to increase productivity through accountability and co...
+url: ''
+platform: ''
+founder:
+  name: Taylor Jacobson
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - WordPress
+  - Google Sheets
+  - Zapier
+  - No-code
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 85000
+  timeline: 50 days
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - Facebook
+  - word of mouth
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Validated concept manually through small community sessions before
+    automating; leveraged founder's personal procrastination struggle to drive authentic
+    demand.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/focusmate
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: content
+enrichment:
+  last_run_at: '2026-08-14T01:01:00Z'
+  fields:
+    description:
+      status: verified
+      sources:
+      - page
+      updated_at: '2026-08-14T01:01:00Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T01:01:00Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T01:01:00Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T01:01:00Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T01:01:00Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-14T01:01:00Z'

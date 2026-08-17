@@ -1,0 +1,6 @@
+# source: auto-extracted from knowledge/cases/
+tool: custom-built
+derived_from_cases: 1
+derived_from:
+  - email_engine_app: "$14,000 MRR | ? | build: Initial prototype built as a side project; company started ~4 years ago with gradual iteration."
+

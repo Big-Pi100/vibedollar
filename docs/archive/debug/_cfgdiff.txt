@@ -1,0 +1,14 @@
+warning: in the working copy of 'pipeline/config.py', LF will be replaced by CRLF the next time Git touches it
+diff --git a/pipeline/config.py b/pipeline/config.py
+index badc300..116fe64 100644
+--- a/pipeline/config.py
++++ b/pipeline/config.py
+@@ -26,7 +26,7 @@ class Config:
+     enrich_checkpoint_path: str = "data/enrich_progress.json"  # enrich checkpoint（幂等）
+     daily_enrich_limit: int = 30          # 每日批量回填条数上限（字段 + 故事各 30）
+     enrich_input_chars: int = 20000       # 字段补全 LLM 输入截断上限
+-    story_max_tokens: int = 4096          # 故事重写 LLM 输出上限（成本护栏；deepseek-v4-flash 推理模型需 ~1500-2500 reasoning + ~500-600 输出，1500 会被 reasoning_content 吃光导致 content 为空）
++    story_max_tokens: int = 8192          # 故事重写 LLM 输出上限（成本护栏；deepseek-v4-flash reasoning 实测可达 ~3800 token 且随机，4096 临界会被截断导致 content 为空 → invalid_story_json。8192 = reasoning 4000 + 输出 2000 + 余量 2000，基本杜绝截断；每日 30 故事成本 ~$0.15/天可接受）
+     story_input_chars: int = 20000        # 故事重写 LLM 输入截断上限
+     enrich_retry_max: int = 2             # 单案例故事重试次数上限（JSON/查重/断言失败）
+     enrich_spotcheck_ratio: float = 0.1   # 每批人工抽检比例（默认 ≥10%）

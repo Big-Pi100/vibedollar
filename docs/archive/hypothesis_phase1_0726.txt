@@ -1,0 +1,50 @@
+
+==================================================
+🔍 Root cause analysis
+Spent a month vibecoding my MVP, now I'm drowning in a sea o
+==================================================
+
+  Step 1: Multi-angle analysis
+    Hypotheses (4):
+         Product/market fit: Building a solution for a problem that may not exist or is already well-solved b
+      ✅ Process/methodology: Skipped the entire customer discovery and problem validation phase by using 'vib
+         Psychological/motivational: Impostor syndrome and social media pressure from 'build in public' culture drove
+         Marketing/channel: The distribution strategy was misaligned: launching on generic platforms (Produc
+    Selected: Process/methodology
+    Need: to build a product that people genuinely need and will pay for, after validating...
+    Constraint: founder skipped customer discovery and problem validation because 'vibecoding' l...
+
+  Step 2: Search all hypotheses
+    [Product/market fit]
+      kw='MVP no traction problem doesn't exist' → 40 users, 23 posts
+      kw='built product nobody wants' → 35 users, 23 posts
+      kw='solution in search of a problem' → 38 users, 24 posts
+      kw='product-market fit failure' → 30 users, 25 posts
+      kw='no demand for my SaaS' → 38 users, 36 posts
+      kw='why won't people pay for my product' → 10 users, 255 posts
+      kw='already solved by spreadsheet' → 47 users, 22 posts
+      kw='feature nobody asked for' → 44 users, 38 posts
+      kw='unvalidated startup idea' → 38 users, 34 posts
+      kw='customer discovery zero' → 35 users, 21 posts
+      kw='fake problem startup' → 14 users, 48 posts
+      kw='overengineered MVP' → 48 users, 24 posts
+      kw='product validation failed' → 34 users, 25 posts
+      kw='zero paying users after launch' → 31 users, 24 posts
+      kw='landing page 2% conversion failure' → 31 users, 26 posts
+      kw='customer interviews revealed wrong probl' → 38 users, 44 posts
+      kw='startup no market need' → 40 users, 28 posts
+      kw='indie hacker no sales' → 40 users, 42 posts
+      kw='SaaS idea nobody cares' → 40 users, 22 posts
+      kw='competitor already exists free' → 34 users, 36 posts
+      kw='free alternative kills my product' → 37 users, 26 posts
+      kw='people don't care about my solution' → 39 users, 23 posts
+      kw='validation before build failed' → 30 users, 28 posts
+      kw='premature scaling no demand' → 39 users, 33 posts
+      kw='building without customer feedback' → 40 users, 35 posts
+      kw='target market doesn't exist' → 10 users, 10 posts
+      kw='startup fails because no problem validat' → 36 users, 24 posts
+      kw='why users don't convert' → 37 users, 25 posts
+      kw='problem-solution fit missing' → 14 users, 42 posts
+      kw='my startup idea is a dud' → 10 users, 10 posts
+       total: 986 posts, 924 users
+    [Process/methodology]

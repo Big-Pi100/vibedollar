@@ -1,0 +1,90 @@
+# vibedollar Welcome Credit 类图
+# 关联文档: docs/vibedollar-welcome-credit-design.md §3
+
+classDiagram
+    direction LR
+
+    class AddCreditRequest {
+        +str api_key
+        +float amount_usd
+        +str provider = "wechat"
+        +str provider_sub_id = ""
+        +str credit_type = "welcome_credit"
+    }
+
+    class InternalApiApp {
+        +post_set_tier(req, token) JSONResponse
+        +post_add_credit(req, token) JSONResponse
+        -_check_token(token) bool
+        -_connect() Connection
+        -_credit_limit_hit(api_key, credit_type) bool
+    }
+
+    class CreditLogsStore {
+        +str db_path
+        +insert_or_ignore(api_key, amount_usd, provider, provider_sub_id, credit_type, ts) int
+        +has_credit_type(api_key, credit_type) bool
+        +get_credit(api_key) float
+    }
+
+    class InternalSetTierClient_creem {
+        +str base_url
+        +str token
+        +set_tier(api_key, tier, provider_sub_id, provider) SetTierResult
+        +add_credit(api_key, amount_usd, provider_sub_id, provider, credit_type) SetTierResult
+    }
+
+    class InternalSetTierClient_wechat {
+        +str base_url
+        +str token
+        +set_tier(api_key, tier, provider_sub_id) SetTierResult
+        +add_credit(api_key, amount_usd, provider_sub_id, provider, credit_type) SetTierResult
+    }
+
+    class SetTierResult {
+        +bool ok
+        +int status_code = 0
+        +str error = ""
+    }
+
+    class CheckoutService {
+        +create_checkout(plan, api_key, email) dict
+        -_validate(plan, api_key) str
+    }
+
+    class WebhookService {
+        +handle_event(raw_body, headers) tuple
+        -_dispatch(event_name, payload) str
+        -_apply_tier(obj, event_name) str
+        -_apply_credit(obj, event_name) str
+        -_map_tier(plan) str
+    }
+
+    class CreemCheckoutClient {
+        +str api_key
+        +dict variant_ids
+        +create_checkout(api_key, plan, success_url, cancel_url, email) str
+    }
+
+    class PaymentService {
+        +create_payment(api_key, email, tier, amount_cents, test_token) tuple
+        +handle_notify(headers, body) tuple
+        +get_order_status(out_trade_no) tuple
+        -_apply_tier_flow(order, out_trade_no) tuple
+        -_apply_credit_flow(order, out_trade_no) tuple
+    }
+
+    class OrderStore {
+        +create(order) Order
+        +get(out_trade_no) Order
+        +mark_paid(out_trade_no, transaction_id) bool
+        +mark_tier_applied(out_trade_no) bool
+        +mark_need_retry(out_trade_no, reason) None
+        +mark_api_key_not_found(out_trade_no) None
+    }
+
+    InternalApiApp --> CreditLogsStore : 新增 add_credit 落 credit_logs
+    WebhookService --> InternalSetTierClient_creem : 分流 set_tier / add_credit
+    CheckoutService --> CreemCheckoutClient : plan 白名单含 welcome_credit
+    PaymentService --> InternalSetTierClient_wechat : 分流 set_tier / add_credit
+    PaymentService --> OrderStore : 状态机复用

@@ -1,0 +1,43 @@
+{
+  "slug": "launchfast",
+  "title": "Hassam用2天做出LaunchFast，月入$25K",
+  "description": "「LaunchFast」月入$25K，怎么做到的？ Helps Amazon sellers discover, validate, and source products 核心洞察：Distribution beats product. Give up 50% equity for",
+  "keywords": "LaunchFast,,独立开发者,月入$25K",
+  "date": "2026-08-16",
+  "tags_html": "<span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、LaunchFast：$25K，从0到1怎么做到的？</h2><p>这是LaunchFast的故事——Hassam，2天从零做出这款产品，如今<strong>月入$25K</strong>。</p><p>Helps Amazon sellers discover, validate, and source products in minutes instead of weeks</p><h2>二、创始人是谁</h2><p>创始人<strong>Hassam</strong>。</p><p>背景：Non-technical, full-time job + 2 Amazon brands side hustle. Built 10-12 failed projects before LaunchFast.。</p><p>之前的经历：Amazon private label expertise, domain knowledge in e-commerce。</p><h2>三、产品是怎么做出来的</h2><p>模式：SaaS subscription。团队规模：1 人。工具链：Cursor、Vercel、Supabase、Resend、Apify。技术栈：TypeScript + Next.js + Supabase + Vercel。变现方式：Subscription ($50/mo partner price, $199/mo public)。</p><h2>四、收入、定价与增长</h2><p>时间线：90 days to $25K MRR。</p><p>主要渠道：Distribution partnership with coaching company LegacyX；冷启动：Contacted coaching company with 48h free build promise, got instant distribution to thousands of sellers；增长循环：Partnership with existing audience → users → referrals → more users。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Distribution beats product. Give up 50% equity for instant distribution rather than 100% of nothing.</strong></p><p>点子来源：Domain expertise + validated market observation。</p><p>分发策略：Partnership channel (coaching companies, communities, influencers)。</p><blockquote>50% of something is better than 100% of nothing.</blockquote><p>风险提醒：依赖合作伙伴渠道，缺乏自有用户池；亚马逊政策变化可能影响产品需求；领域知识门槛高，扩张品类困难。</p><h2>六、我们能学到什么</h2><p><strong>第一课：Distribution beats product. Give up 50% equity for instant distribution rather than 100% of nothing.</strong></p><p><strong>第二课：先选一个渠道打透</strong>——Distribution partnership with coaching company LegacyX 是他们最有效的获客方式。</p><p><strong>第三课：找到增长循环</strong>——Partnership with existing audience → users → referrals → more users</p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Hassam用2天做出LaunchFast，月入$25K",
+    "description": "「LaunchFast」月入$25K，怎么做到的？ Helps Amazon sellers discover, validate, and source products 核心洞察：Distribution beats product. Give up 50% equity for",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Hassam用2天做出LaunchFast，月入$25K",
+        "item": "https://vibedollar.net/cases/launchfast/"
+      }
+    ]
+  }
+}

@@ -1,0 +1,56 @@
+id: rails_autoscale
+name: Rails Autoscale
+status: active
+tagline: Website speed optimization agency offering free speed tests and paid optimization
+  services for e-commerce sites.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Two founders with 14 years of e-commerce experience (names not disclosed in
+    snippet)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - AWS
+  - go
+  - rust
+  - Ruby
+  - Python
+  - NodeJS
+  - Rails
+  - Node.js
+  - JavaScript
+  - Tailwind
+  - React
+  team_size: 1
+  tech_stack: and tools that Rails Autoscale uses
+business:
+  revenue_mrr: 25000
+  timeline: Not specified (tool developed over time, agency started in 2022)
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - Twitter
+  - organic
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Offered free website speed test tool to build trust, then upsold optimization
+    services; leveraged deep e-commerce expertise and a team of 10 developers.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/rails-autoscale
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+category: ecommerce

@@ -1,0 +1,43 @@
+{
+  "slug": "newsletter_operator",
+  "title": "Tyler用12个月做出Newsletter Operator，月入$100K",
+  "description": "「Newsletter Operator」月入$100K，怎么做到的？ All-in-one newsletter platform for creators and writers 核心洞察：Built on deep domain experience from Morning Brew;",
+  "keywords": "Newsletter Operator,content,独立开发者,月入$100K",
+  "date": "2026-08-16",
+  "tags_html": "<span>content</span><span>独立开发</span><span>案例深解</span><span>Starter Story</span>",
+  "body_html": "<h2>一、Newsletter Operator：$100K，从0到1怎么做到的？</h2><p>这是Newsletter Operator的故事——Tyler，12个月从零做出这款产品，如今<strong>月入$100K</strong>。</p><p>All-in-one newsletter platform for creators and writers</p><h2>二、创始人是谁</h2><p>创始人<strong>Tyler Denk</strong>。</p><h2>三、产品是怎么做出来的</h2><p>团队规模：1 人。工具链：Ruby on Rails。技术栈：Tools used to build Newsletter Operator beehiivTwitter/XMeta AdsLinkedInYouTube ## The Full Story TL;DR Matt McGarry launched Newsletter Operator in January 2023 with a tweet and a 1,300-follower audi。</p><h2>四、收入、定价与增长</h2><p>时间线：12 months to MVP。</p><p>主要渠道：twitter、Paid Ads、Word of Mouth、organic。</p><h2>五、核心方法论</h2><p>核心洞察：<strong>Built on deep domain experience from Morning Brew; user-centric development with rapid feedback loops and bi-weekly feature releases</strong></p><h2>六、我们能学到什么</h2><p><strong>第一课：Built on deep domain experience from Morning Brew; user-centric development with rapid feedback loops and bi-weekly feature releases</strong></p><p><strong>第二课：先选一个渠道打透</strong>——twitter 是他们最有效的获客方式。</p><p>数据来源：Starter Story 公开访谈。所有数字均为创始人自报，方向性参考。</p>",
+  "content_css": "",
+  "ld_article": {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Tyler用12个月做出Newsletter Operator，月入$100K",
+    "description": "「Newsletter Operator」月入$100K，怎么做到的？ All-in-one newsletter platform for creators and writers 核心洞察：Built on deep domain experience from Morning Brew;",
+    "datePublished": "2026-08-16",
+    "author": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "vibedollar"
+    }
+  },
+  "ld_breadcrumb": {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      {
+        "@type": "ListItem",
+        "position": 1,
+        "name": "vibedollar 首页",
+        "item": "https://vibedollar.net/"
+      },
+      {
+        "@type": "ListItem",
+        "position": 2,
+        "name": "Tyler用12个月做出Newsletter Operator，月入$100K",
+        "item": "https://vibedollar.net/cases/newsletter_operator/"
+      }
+    ]
+  }
+}

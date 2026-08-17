@@ -1,0 +1,69 @@
+id: skimmer
+name: Skimmer
+status: active
+tagline: Free SEO and digital marketing tools for users, monetized via ads and affiliate
+  marketing.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Hasan
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Unknown (likely standard web stack)
+  team_size: 1
+  tech_stack: '| Himalayas'
+business:
+  revenue_mrr: 85000
+  timeline: Less than 2 years
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - SEO
+  - word of mouth
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Built a free tool to attract users, then monetized through ads, affiliate
+    marketing, and selling ad space. Plans to launch a membership tier.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/skimmer
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: utility
+enrichment:
+  last_run_at: '2026-08-15T02:13:19Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:13:19Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:13:19Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:13:19Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:13:19Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-15T02:13:19Z'

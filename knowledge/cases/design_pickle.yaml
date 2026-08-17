@@ -1,0 +1,72 @@
+id: design_pickle
+name: Design Pickle
+status: active
+tagline: Unlimited graphic design service.
+description: Unlimited graphic design service.
+url: ''
+platform: ''
+founder:
+  name: Marilyn Wo
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Adobe Suite
+  - Sketch
+  team_size: 1
+  tech_stack: ''
+business:
+  revenue_mrr: 2500000
+  timeline: Pivoted from freelance in 2015; initial version launched within weeks
+    of deciding productized model
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary: []
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Discovered productized services through Dan Norris's book and Facebook
+    community; validated by contacting previous clients with a flat-rate offer
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/design-pickle
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+enrichment:
+  last_run_at: '2026-08-09T01:29:59Z'
+  fields:
+    description:
+      status: ai_generated
+      sources:
+      - search
+      updated_at: '2026-08-09T01:29:59Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-09T01:29:59Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-09T01:29:59Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-09T01:29:59Z'
+    build.tech_stack:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-09T01:29:59Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-09T01:29:59Z'
+category: content

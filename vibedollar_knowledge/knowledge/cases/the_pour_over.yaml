@@ -1,0 +1,71 @@
+id: the_pour_over
+name: The Pour Over
+status: active
+tagline: E-commerce data platform that connects customer, marketing, and product data
+  for better decision-making.
+description: ''
+url: ''
+platform: ''
+founder:
+  name: Kristoffer (co-founder with Martin)
+  age: 0
+  background: ''
+  prev_experience: ''
+build:
+  tools:
+  - Custom ML
+  - No specific AI tools mentioned
+  team_size: 1
+  tech_stack: 'beehiiv Written by Kanishka Kumawat Published on 07 Apr 2025 ### Table
+    of contents ### Situation: Jason Woodruff launched The Pour Over in 2018 to address
+    the lack of politically neutral news for Chri'
+business:
+  revenue_mrr: 100000
+  timeline: First year spent on development; launched around 2022
+  paying_users: 0
+  app_store_rating: 0
+model:
+  type: ''
+  monetization: ''
+acquisition:
+  primary:
+  - Partnership
+  cold_start: ''
+  growth_loop: ''
+methodology:
+  core_insight: Leveraged deep e-commerce domain expertise and a problem-oriented
+    approach; raised largest pre-seed in Denmark.
+  key_quote: ''
+sources:
+- type: web
+  platform: Starter Story
+  url: https://starterstory.com/businesses/the-pour-over
+  format: batch_import
+tags:
+- vibecoding
+- batch_import
+- high_value
+category: ecommerce
+enrichment:
+  last_run_at: '2026-08-13T16:17:32Z'
+  fields:
+    description:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:17:32Z'
+    url:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:17:32Z'
+    platform:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:17:32Z'
+    founder.background:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:17:32Z'
+    business.paying_users:
+      status: unresolvable
+      sources: []
+      updated_at: '2026-08-13T16:17:32Z'
