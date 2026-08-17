@@ -35,6 +35,9 @@ def _get(url: str, timeout: int = 15, retries: int = 3, wait_sec: int = 15) -> d
     v2.9.2: 限流等待改 15s (社区标准, 突发窗口恢复); 浏览器 UA 伪装。
     v2.9.3: wait_sec 参数 — 采集路径用 15s (低频容错), 查询路径用 2s (快速失败,
             避免用户等待 35-45s 挂起; 复测第三轮症状根因)。
+    v4.3 (2026-08-18 文档实测): 指数退避重试 — ArcticShift 免费服务无 uptime 保证,
+    422 是瞬时限流 (实测重试 1-3 次即成功, 如 limit=50 第2次重试成功)。
+    退避序列: 5s → 15s → 30s (不再固定 wait_sec, 快失败让上层并发兜底)。
     """
     req = urllib.request.Request(url, headers=_HEADERS)
     for attempt in range(retries):
@@ -43,14 +46,16 @@ def _get(url: str, timeout: int = 15, retries: int = 3, wait_sec: int = 15) -> d
                 return json.loads(r.read().decode())
         except urllib.error.HTTPError as e:
             if e.code in (429, 422) and attempt < retries - 1:
-                print(f"    ⚠️ ArcticShift HTTP {e.code} (限流), {wait_sec}s 后重试 {attempt + 1}/{retries}")
-                time.sleep(wait_sec)
+                backoff = 5 * (3 ** attempt)  # 5 → 15 → 30
+                print(f"    ⚠️ ArcticShift HTTP {e.code} (限流), {backoff}s 后重试 {attempt + 1}/{retries}")
+                time.sleep(backoff)
                 continue
             print(f"    ⚠️ ArcticShift HTTP {e.code}: {url[:80]}")
             return None
         except Exception as e:  # noqa: BLE001 — 网络/解析失败统一降级
             if attempt < retries - 1:
-                time.sleep(min(5, wait_sec))
+                backoff = 5 * (3 ** attempt)
+                time.sleep(min(backoff, wait_sec))
                 continue
             print(f"    ⚠️ ArcticShift 请求失败: {type(e).__name__}: {str(e)[:80]}")
             return None
@@ -102,6 +107,8 @@ class ArcticShiftProvider(BaseProvider):
           - 例: 拉 30-60 天前 → before=now-30d, days=30
         limit 上限 100 (ArcticShift 单次最大), 充分利用单次请求。
         不按 title/关键词过滤 — 关键词可能在内容/评论里, 评论=线索核心资产。
+        v4.3 (2026-08-18 文档实测): 大版块纯 fetch 稳定 (limit≤100 重试后成功);
+        422 是瞬时限流 → _get 指数退避重试兜底; 时间窗默认 30d (90d 大窗口易空)。
         """
         import urllib.parse
         q = urllib.parse.quote(subreddit)
@@ -116,7 +123,8 @@ class ArcticShiftProvider(BaseProvider):
         if before:
             url += f"&before={before}"
         # v3.1: wait_sec 15→5 (锚点并发下 15s 重试拖爆预算 → 快速失败, 由上层并发兜底)
-        data = _get(url, timeout=12, retries=2, wait_sec=5)
+        # v4.3: retries 2→4 + 指数退避 (5/15/30s) — 422 瞬时限流重试 2-3 次即成功
+        data = _get(url, timeout=20, retries=4, wait_sec=8)
         if not data or not data.get("data"):
             return self._fail(Exception(f"empty: {subreddit}"))
         posts = []

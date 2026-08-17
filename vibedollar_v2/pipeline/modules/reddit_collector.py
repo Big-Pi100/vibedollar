@@ -170,12 +170,11 @@ def collect_multi_source(
                             and getattr(prov, "name", "") != "arctic_shift"):
                         return prov.search_by_anchor(sub, keywords, max_results)
                     if hasattr(prov, "fetch_subreddit_posts"):
-                        # v4.1 (23:00 限流排查): arctic fetch 单次 15-21s,
-                        # 6 锚点并发 2 → 25s deadline 内只能完成 2 锚点
-                        # → arctic limit 30 (更快) 保证 deadline 内多锚点出结果
+                        # v4.3 (2026-08-18 文档实测): arctic 422 是瞬时限流 (重试即成功),
+                        # 恢复 limit 50 — 文档实测 100 也 OK, 50 平衡耗时/召回
                         pull_limit = (ANCHOR_PULL_LIMIT
                                       if getattr(prov, "name", "") != "arctic_shift"
-                                      else 30)
+                                      else 50)
                         r = prov.fetch_subreddit_posts(sub, limit=pull_limit, days=90)
                         return _filter_by_keywords(r, keywords)
                     return prov.search_posts(keywords[0] if keywords else "", max_results, sub)
