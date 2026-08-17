@@ -36,7 +36,7 @@ vibedollar_v2/
                            #   M3→M-sub→多源搜索(可重试)→LLM打分→lead_pool
   pipeline/
     modules/
-      hypothesis_generator.py  # M3: 产品 → 假设角度 → 10 词
+      hypothesis_generator.py  # M3: 产品 → 假设角度 → 10 词 (支持 A/B 版本: product_why.md / product_why_v2.md)
       sub_expander.py          # M-sub: 产品 → 10 个"小而相关" subreddit (带体量)
       reddit_collector.py      # 多源合并 + 排除前移 (B2)
     providers/
@@ -44,6 +44,8 @@ vibedollar_v2/
       anysearch_provider.py    # 精确关键词
       arctic_shift_provider.py # 拉帖+本地过滤 (补充, 422 绕过)
       kevsosmooth_provider.py  # Kevsosmooth arctic-shift-mcp (422 重试带退避)
+    monitor.py                 # 阶段 2: keyword_monitor + sub_monitor 池 (沉淀/淘汰/池满挤出 C5)
+    distill.py                 # 阶段 3: eval_pool → 规则蒸馏候选 (P3, 人工审阅 tools/distill.py)
     llm_scorer.py              # LLM 批打分 (动态条数 ≤20)
     signal_lexicon.py          # 规则词库兜底
 ```
@@ -54,8 +56,25 @@ vibedollar_v2/
 api_keys / verification_codes / delivered_log   — 计费 (v1 移植)
 product_subs  — 用户订阅的 product (api_key, product, status, last_run_at, total_leads)
 lead_pool     — 订阅线索池 (sub_id, url 去重, status: new→delivered)
-kw_feedback / sub_feedback  — 扩词优化反馈
+kw_feedback / sub_feedback  — 扩词优化反馈 (含 A/B 版本标记 angle)
+keyword_monitor / sub_monitor  — 阶段 2: 高返回率词/sub 沉淀池
+distilled_rules  — 阶段 3: 规则蒸馏候选 (pending/accepted/rejected)
 source_health / source_circuit / eval_pool  — 源健康 + 熔断 + 训练池
+```
+
+## 阶段 2/3 优化闭环（2026-08-17 落地）
+
+```
+每次订阅管线跑完:
+  [2.5] 词/sub 返回率反馈 (kw_feedback/sub_feedback, 含 A:/B: 版本标记)
+  [5]   monitor 优化: decide_kw/sub → 高返回率词沉淀入池 → 低价值挤出 (C5)
+  每小时循环顺带:
+    源健康告警 (check_alerts: degraded/熔断 → 日志+邮件)
+    规则蒸馏 (distill: eval_pool 正例 → n-gram 高频候选)
+
+A/B 测试: M3 提示词双版本 (A=痛点溯源 / B=用户原话引用)
+  - 实时模式: product 稳定哈希分流 | 订阅模式: sub_id 奇偶分流
+  - 查看: tools/optimize.py (词/sub 决策 + monitor 池状态 + A/B 返回率对比)
 ```
 
 ## 订阅模式实现要点
@@ -80,6 +99,8 @@ source_health / source_circuit / eval_pool  — 源健康 + 熔断 + 训练池
 - [x] 候选量修复（锚点并发/limit 50/stop words 精简/wait_sec）
 - [x] 打分预算截断（>30 条启发式截断）
 - [x] 订阅模式 v2.2（后台管线 + lead_pool + 4 工具，E2E 通过）
-- [x] **部署生产 (2026-08-17)**: 替换 v1 接管 mcp.vibedollar.net, VIBEDOLLAR_DB 共用生产 DB, 老用户兼容验证通过
+- [x] **阶段 2 扩词优化 loop（2026-08-17）**: monitor 池 + 反馈闭环 + M3 A/B 测试
+- [x] **阶段 3 质量与规模化（2026-08-17）**: 规则蒸馏 (P3) + 源健康告警
+- [x] **部署生产 (2026-08-17)**: 替换 v1 接管 mcp.vibedollar.net, VIBEDOLLAR_DB 共用生产 DB, 老用户兼容验证通过; 阶段 2/3/A-B 全量上线验证通过 (sub=2 B版13条 + sub=3 A版7条, 蒸馏3轮+48候选, 三方 md5 一致)
 - [x] **vibe_knowledge 已独立**（方案既定，非待办）：`vibedollar_knowledge/` 独立项目（484 案例 + 查询服务 + 案例发现，2026-08-16 拆出，见 `vibedollar_knowledge/README.md`）——主项目不包含，符合重构方案 v1 L95/L124/L368
 - [ ] 付费冗余（备案，暂不实施）
