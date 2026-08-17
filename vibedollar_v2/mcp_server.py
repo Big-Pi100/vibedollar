@@ -209,7 +209,7 @@ def vibe_reddit(
     Args:
         product: 产品/业务描述 (如 "lawn care scheduling app")
         max_results: 期望返回线索数
-        keywords: 可选直搜词 (高级用法, 指定搜索词)
+        keywords: 可选直搜词 (高级用法, 指定感兴趣的话题词)
     """
     import sys
     sys.path.insert(0, str(ROOT))
@@ -491,10 +491,10 @@ def vibe_leads(
     limit: int = 20,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """领取订阅线索 — 秒回已积累的线索池 (不触发实时搜索)。
+    """领取订阅线索 — 秒回已积累的潜在客户线索。
 
-    new 状态线索 → delivered (计入月配额, 与 vibe_reddit 共用)。
-    后台每天自动搜索, 池子越来越大。
+    领取后计入月配额 (与 vibe_reddit 共用)。
+    系统持续跟踪, 线索自动积累, 随时领取。
     """
     key = _require_auth(headers)
     conn = _init_db()
@@ -588,7 +588,7 @@ def pool_count_after(conn, sub_id):
 def vibe_list_subs(
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """列出我的所有产品订阅及线索池状态。"""
+    """列出我的所有产品订阅及线索积累状态。"""
     key = _require_auth(headers)
     conn = _init_db()
     try:
@@ -621,7 +621,7 @@ def vibe_unsubscribe(
     subscription_id: int,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """取消产品订阅 (已积累的线索保留, 不再后台搜索)。"""
+    """取消产品订阅 (已积累的线索保留, 系统停止持续跟踪)。"""
     key = _require_auth(headers)
     conn = _init_db()
     try:
