@@ -30,18 +30,19 @@ ANGLE_TIMEOUT = 40  # 每角度单次调用超时 (并行下 DeepSeek 并发降�
 # 用途: 先搞清 供给侧/需求侧/核心摩擦 → 指导 M3 角度生成 (针对需求侧人群)
 #       + 指导打分判定 (帖子作者需求 → 产品供给能否满足)
 # 注意: 与 invert_product.md 的 1.5 步同逻辑, 独立精简版 (只输出供需, 不造帖)
-SUPPLY_DEMAND_PROMPT = """你是产品分析师。给定一个产品描述, 逆向拆解它的核心结构。
+SUPPLY_DEMAND_PROMPT = """You are a product analyst. Given a product description, reverse-engineer its core structure.
 
-输出严格 JSON (无其他文本):
-{"supply_side": "谁提供供给? (一句话, 如 '用户发布商品/商家提供服务/创作者上传内容')",
- "demand_side": "谁需要供给? (一句话, 如 '浏览商品并购买的用户/需要服务的顾客/消费内容的观众')",
- "core_friction": "供需之间的核心摩擦/低效 (一句话, 如 '需求方难以找到合适的供给, 供给方难以触达需求方')",
- "demand_pain": "需求方在没有产品时的主要痛点 (一句话, 描述他们求助时会怎么表达)"}
+Output strict JSON (no other text):
+{"supply_side": "who provides the supply? (one sentence, e.g. 'users list items / businesses offer services / creators upload content')",
+ "demand_side": "who demands the supply? (one sentence, e.g. 'users who browse and buy / customers who need services / viewers who consume content')",
+ "core_friction": "the core inefficiency between supply and demand (one sentence)",
+ "demand_pain": "the demand side's main pain without this product (one sentence, how they would complain on Reddit)"}
 
-要求:
-- 供给侧 = 产品连接的一方 (提供内容/服务/商品)
-- 需求侧 = 产品服务的另一方 (消费/使用/购买)
-- demand_pain 是需求方在 Reddit 上发帖抱怨时的真实口吻 (不是产品功能)"""
+Rules:
+- supply_side = one party the product connects (provides content/services/goods)
+- demand_side = the other party the product serves (consumes/uses/buys)
+- demand_pain is the demand side's real complaining voice on Reddit (not product features)
+- Write all fields in the SAME LANGUAGE as the product description"""
 
 
 def analyze_supply_demand(product: str, config: Config | None = None) -> dict | None:
@@ -70,15 +71,16 @@ def analyze_supply_demand(product: str, config: Config | None = None) -> dict | 
 
 
 # 角度提取指令 — 独立精简 prompt (2026-08-17: 完整 prompt+后缀会被忽略, 改独立轻量)
-_ANGLE_PROMPT = """你是客户调研分析师。给定一个产品描述, 列出 3-4 个"谁需要它、为什么需要"的假设角度 (每个角度 = 一类人群+核心痛点)。
+# v3.7: 英文 prompt + 角度语言跟随产品 — 修复中文词 bug (中文角度 → 中文搜索词 → 英文 Reddit 搜不到)
+_ANGLE_PROMPT = """You are a customer-research analyst. Given a product description, list 3-4 hypothesis angles of "who needs it and why" (each angle = a persona + core pain).
 
-输出严格 JSON (无其他文本):
-{"hypotheses": [{"angle": "人群+痛点, 一句话"}, ...]}
+Output strict JSON (no other text):
+{"hypotheses": [{"angle": "persona + pain, one sentence"}, ...]}
 
-要求:
-- 3-4 个角度, 覆盖不同人群/不同痛点
-- angle 用中文描述人群+痛点 (如 "小店主: 手工记账库存不准, 盘点耗时")
-- 只输出角度, 不要输出搜索词/root_cause/need 等字段"""
+Rules:
+- 3-4 angles, covering different personas/pains
+- angle describes persona + pain in the SAME LANGUAGE as the product description (e.g. "small shop owners: manual inventory records are wrong, stocktakes are slow")
+- Only output angles, no search_keywords/root_cause/need fields"""
 
 
 def _extract_angles(product: str, config: Config, prompt: str,
@@ -112,18 +114,21 @@ def _extract_angles(product: str, config: Config, prompt: str,
 # 根因: 完整 prompt 要求 3-5 假设×5-12词 → 单角度调用仍生成 15-60 词 → 并行无收益
 # 精简版: 1 假设 × 3-5 词, 无冗余字段 → 输出小 → 单次 5-10s → 4 并行 ≈ 10s
 # A/B: 版本由 ctx 传入 (A=分析型短语 / B=用户原话 verbatim, 保持对照差异)
-_SINGLE_ANGLE_PROMPT = """你是客户调研分析师。给定产品描述和一个假设角度, 生成该角度人群会使用的真实搜索词。
+# v3.7 (22:35): prompt 全英文 + 英文示例 — 修复中文词 bug (中文 prompt → 中文搜索词 → 英文 Reddit 搜不到)
+_SINGLE_ANGLE_PROMPT = """You are a customer-research analyst. Given a product description and one hypothesis angle, generate the real search phrases that people in this angle would type.
 
-角度 = 一类人群 + 核心痛点。生成 3-5 个这类人表达痛点时真实会打出的搜索短语:
-- 抱怨类 ("库存老是记错" "每次对不上账")
-- 求方案类 ("库存管理软件推荐" "记账有什么工具")
-- 对比类 ("excel记账够用吗" "哪个库存软件好用")
-- 短短语 2-5 个词, 小写, 不要引号, 不要产品名/营销语
+Angle = a persona + core pain. Generate 3-5 search phrases this persona would actually type when expressing the pain:
+- venting ("inventory always wrong" "can't keep my records straight")
+- seeking solutions ("inventory software recommendation" "what tool do I use to track stock")
+- comparing ("is excel good enough" "which inventory app is best")
+- short phrases 2-5 words, lowercase, no quotes, no product names or marketing language
 - {style_rule}
 
-输出严格 JSON (无其他文本):
-{{"hypotheses": [{{"angle": "<输入的 angle>", "search_keywords": ["3-5 个搜索短语"]}}]}}
-只输出 1 个 hypothesis, 不要输出 root_cause/need/constraint/persona 等其他字段。"""
+IMPORTANT: Write the search phrases in the SAME LANGUAGE as the product description. If the product is English, write English phrases. If the product is Chinese, write Chinese phrases.
+
+Output strict JSON (no other text):
+{{"hypotheses": [{{"angle": "<the input angle>", "search_keywords": ["3-5 search phrases"]}}]}}
+Output only 1 hypothesis, no root_cause/need/constraint/persona fields."""
 
 
 def _gen_for_angle(angle: str, product: str, config: Config, prompt: str,
