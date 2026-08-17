@@ -54,41 +54,48 @@ def _extract_angles(product: str, config: Config, prompt: str,
     return angles[:MAX_ANGLES]
 
 
+# 单角度生成指令 — 2026-08-17 v3.4: 每角度独立精简 prompt (不再复用完整 prompt)
+# 根因: 完整 prompt 要求 3-5 假设×5-12词 → 单角度调用仍生成 15-60 词 → 并行无收益
+# 精简版: 1 假设 × 3-5 词, 无冗余字段 → 输出小 → 单次 5-10s → 4 并行 ≈ 10s
+# A/B: 版本由 ctx 传入 (A=分析型短语 / B=用户原话 verbatim, 保持对照差异)
+_SINGLE_ANGLE_PROMPT = """你是客户调研分析师。给定产品描述和一个假设角度, 生成该角度人群会使用的真实搜索词。
+
+角度 = 一类人群 + 核心痛点。生成 3-5 个这类人表达痛点时真实会打出的搜索短语:
+- 抱怨类 ("库存老是记错" "每次对不上账")
+- 求方案类 ("库存管理软件推荐" "记账有什么工具")
+- 对比类 ("excel记账够用吗" "哪个库存软件好用")
+- 短短语 2-5 个词, 小写, 不要引号, 不要产品名/营销语
+- {style_rule}
+
+输出严格 JSON (无其他文本):
+{{"hypotheses": [{{"angle": "<输入的 angle>", "search_keywords": ["3-5 个搜索短语"]}}]}}
+只输出 1 个 hypothesis, 不要输出 root_cause/need/constraint/persona 等其他字段。"""
+
+
 def _gen_for_angle(angle: str, product: str, config: Config, prompt: str,
                    prompt_version: str) -> list[dict]:
     """单个角度一次调用生成搜索词 (3-5 个)。失败返回空。
 
-    v3.3: 完整 prompt 在 focus 指令下仍可能输出多角度 → 按 angle 文本匹配过滤,
-    只取聚焦角度的词 (其他角度的词丢弃, 防并行重复 + angle 标记混乱)。
+    v3.4: 使用独立精简 prompt (_SINGLE_ANGLE_PROMPT) — 1 假设×3-5词,
+    输出小 → 单次 5-10s (完整 prompt 曾导致单次 15-40s, 并行无收益)。
+    A/B 风格差异: B 版 verbatim 原话 (保持阶段 2.4 对照)。
     """
-    ctx = (f"level: 1\ntask: analyze this product from multiple angles and find "
-           f"who needs it and why\n\nproduct: {product}\n\n"
-           f"focus on this angle only: {angle}")
-    result = call_llm(prompt, ctx, config, timeout=ANGLE_TIMEOUT)
+    style_rule = ("用用户的原话表达 — 模仿他们真的会输入的内容, 含口语/缩写/拼写错误, "
+                  "不要润色成营销语言") if prompt_version == "B" else (
+                      "用分析出的痛点短语 — 简洁描述该人群的问题表达")
+    ctx = f"product: {product}\n\nangle: {angle}\n\n{style_rule}"
+    result = call_llm(_SINGLE_ANGLE_PROMPT.format(style_rule=style_rule),
+                      ctx, config, timeout=ANGLE_TIMEOUT)
     if not isinstance(result, dict) or result.get("error"):
         return []
     tag = f"B:{angle}" if prompt_version == "B" else f"A:{angle}"
     out = []
-    # 匹配聚焦角度: 输出 hypothesis 的 angle 与目标角度文本相似 (前缀/包含)
+    # 精简 prompt 只输出 1 hypothesis — 直接取所有 hypotheses 的词 (角度已在 prompt 固定)
     for h in result.get("hypotheses") or []:
-        h_angle = str(h.get("angle") or "").strip()
-        # 目标角度是中文描述, LLM 输出可能略有差异 — 用公共子串/包含判断
-        matched = (angle in h_angle) or (h_angle in angle) or (
-            len(angle) >= 4 and (angle[:6] in h_angle or h_angle[:6] in angle))
-        if not matched:
-            continue
         for kw in h.get("search_keywords") or []:
             kw = str(kw).strip()
             if kw:
                 out.append({"kw": kw, "angle": tag})
-    # 匹配失败 (LLM 角度文本差异大) → 取第一个 hypothesis 的词 (保证有产出)
-    if not out:
-        for h in result.get("hypotheses") or []:
-            for kw in h.get("search_keywords") or []:
-                kw = str(kw).strip()
-                if kw:
-                    out.append({"kw": kw, "angle": tag})
-    # v3.3: 每角度限 3 词 — 保证 4 角度合并后角度多样 (单角度不占满 10 词)
     return out[:3]
 
 
