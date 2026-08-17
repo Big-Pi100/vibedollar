@@ -8,15 +8,88 @@
 
 保密: hypotheses/need/constraint/persona 是服务端内部中间产物,
 不进 MCP 响应 (用户只看到搜索结果)。方法论不外显。
+
+2026-08-17 (用户方案): M3 并行化 — 先并行提取角度, 再每角度一次调用并行生成词。
+单次调用生成 15-60 词 → 45s 超时 (慢); 角度并行: 4 角度 × 每角度 1 调用 ≈ 单次耗时。
 """
 import json
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from pipeline.llm import call_llm, load_prompt
 from pipeline.config import Config
 
 MAX_KEYWORDS = 10  # v3.4: 5→10 (prowlo 每词 10 条快, 多词多召回; 之前 5 词源头少)
+MAX_ANGLES = 4     # 角度并行数 (2026-08-17: 4 角度 × 每角度 1 调用并行)
+ANGLE_TIMEOUT = 40  # 每角度单次调用超时 (并行下 DeepSeek 并发降速, 40s 平衡)
+
+
+# 角度提取指令 — 独立精简 prompt (2026-08-17: 完整 prompt+后缀会被忽略, 改独立轻量)
+_ANGLE_PROMPT = """你是客户调研分析师。给定一个产品描述, 列出 3-4 个"谁需要它、为什么需要"的假设角度 (每个角度 = 一类人群+核心痛点)。
+
+输出严格 JSON (无其他文本):
+{"hypotheses": [{"angle": "人群+痛点, 一句话"}, ...]}
+
+要求:
+- 3-4 个角度, 覆盖不同人群/不同痛点
+- angle 用中文描述人群+痛点 (如 "小店主: 手工记账库存不准, 盘点耗时")
+- 只输出角度, 不要输出搜索词/root_cause/need 等字段"""
+
+
+def _extract_angles(product: str, config: Config, prompt: str,
+                    prompt_version: str) -> list[str]:
+    """一次轻量调用提取角度清单 (3-4 个, 无词)。失败返回空。"""
+    ctx = (f"level: 1\ntask: analyze this product from multiple angles and "
+           f"find who needs it and why\n\nproduct: {product}")
+    result = call_llm(_ANGLE_PROMPT, ctx, config, timeout=30)
+    if not isinstance(result, dict) or result.get("error"):
+        return []
+    angles = []
+    for h in result.get("hypotheses") or []:
+        a = str(h.get("angle") or "").strip()
+        if a and a not in angles:
+            angles.append(a)
+    return angles[:MAX_ANGLES]
+
+
+def _gen_for_angle(angle: str, product: str, config: Config, prompt: str,
+                   prompt_version: str) -> list[dict]:
+    """单个角度一次调用生成搜索词 (3-5 个)。失败返回空。
+
+    v3.3: 完整 prompt 在 focus 指令下仍可能输出多角度 → 按 angle 文本匹配过滤,
+    只取聚焦角度的词 (其他角度的词丢弃, 防并行重复 + angle 标记混乱)。
+    """
+    ctx = (f"level: 1\ntask: analyze this product from multiple angles and find "
+           f"who needs it and why\n\nproduct: {product}\n\n"
+           f"focus on this angle only: {angle}")
+    result = call_llm(prompt, ctx, config, timeout=ANGLE_TIMEOUT)
+    if not isinstance(result, dict) or result.get("error"):
+        return []
+    tag = f"B:{angle}" if prompt_version == "B" else f"A:{angle}"
+    out = []
+    # 匹配聚焦角度: 输出 hypothesis 的 angle 与目标角度文本相似 (前缀/包含)
+    for h in result.get("hypotheses") or []:
+        h_angle = str(h.get("angle") or "").strip()
+        # 目标角度是中文描述, LLM 输出可能略有差异 — 用公共子串/包含判断
+        matched = (angle in h_angle) or (h_angle in angle) or (
+            len(angle) >= 4 and (angle[:6] in h_angle or h_angle[:6] in angle))
+        if not matched:
+            continue
+        for kw in h.get("search_keywords") or []:
+            kw = str(kw).strip()
+            if kw:
+                out.append({"kw": kw, "angle": tag})
+    # 匹配失败 (LLM 角度文本差异大) → 取第一个 hypothesis 的词 (保证有产出)
+    if not out:
+        for h in result.get("hypotheses") or []:
+            for kw in h.get("search_keywords") or []:
+                kw = str(kw).strip()
+                if kw:
+                    out.append({"kw": kw, "angle": tag})
+    # v3.3: 每角度限 3 词 — 保证 4 角度合并后角度多样 (单角度不占满 10 词)
+    return out[:3]
 
 
 def generate_search_keywords(product: str, config: Config | None = None) -> list[str]:
@@ -83,7 +156,34 @@ def generate_search_keywords_with_angles(
         return []
 
     ctx = f"level: 1\ntask: analyze this product from multiple angles and find who needs it and why\n\nproduct: {product}"
-    # v3.2 (2026-08-16 用户定调): 30s 超时 + 失败直接报错 (不 fallback 原文)
+
+    # v3.3 (2026-08-17 用户方案): M3 两段式并行 —
+    #   [1] 轻量提取角度清单 (1 调用, 秒级)
+    #   [2] 每角度一次调用生成词 (并行 MAX_ANGLES) → 总耗时 ≈ 单次调用
+    #   角度提取失败 → fallback 单次全量生成 (旧路径, 兼容)
+    angles = _extract_angles(product, config, prompt, prompt_version)
+    if angles:
+        out: list[dict] = []
+        seen: set[str] = set()
+        with ThreadPoolExecutor(max_workers=min(MAX_ANGLES, len(angles))) as ex:
+            futs = {ex.submit(_gen_for_angle, a, product, config, prompt,
+                              prompt_version): a for a in angles}
+            # v3.3: 等所有角度完成 (每角度已限词数 → 合并自然多样), 不提前 break
+            for fut in as_completed(futs):
+                try:
+                    items = fut.result()
+                except Exception:  # noqa: BLE001 — 单角度失败跳过
+                    continue
+                for item in items or []:
+                    kw = item["kw"]
+                    if kw and kw not in seen:
+                        seen.add(kw)
+                        out.append(item)
+        if out:
+            return out[:MAX_KEYWORDS]
+        # 角度并行全失败 → 落到下方全量生成兜底
+
+    # fallback: 单次全量生成 (旧路径 — 角度提取失败或并行产出为空)
     result = call_llm(prompt, ctx, config, timeout=45)
     if not isinstance(result, dict) or result.get("error"):
         raise RuntimeError(f"M3 关键词扩展失败: {result.get('error') if isinstance(result, dict) else result}")

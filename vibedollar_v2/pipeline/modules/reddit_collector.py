@@ -140,10 +140,21 @@ def collect_multi_source(
             if hasattr(prov, "search_posts") and not getattr(prov, "requires_anchor", False):
                 src_posts = []
                 kws = keywords[:1] if probe_mode else keywords
-                for kw in kws:
+
+                def _search_kw(kw: str) -> list:
                     if time.time() > prov_deadline:
-                        break
-                    r = prov.search_posts(kw, max(1, max_results // max(1, len(keywords))))
+                        return []
+                    try:
+                        return prov.search_posts(kw, max(1, max_results // max(1, len(keywords))))
+                    except Exception:  # noqa: BLE001 — 单词失败跳过
+                        return []
+
+                # v3.3 (2026-08-17 用户方案): 词级并行 — 之前串行 10 词×2s=20s
+                # 并发限 3 (防 ArcticShift 422 风暴; 锚点已验证 2 并发安全, 词级 3 保守)
+                from concurrent.futures import ThreadPoolExecutor as _TPE
+                with _TPE(max_workers=min(3, len(kws))) as _ex:
+                    _res = list(_ex.map(_search_kw, kws))
+                for r in _res:
                     src_posts.extend(r)
             elif getattr(prov, "requires_anchor", False) and anchors:
                 # v3.1: 锚点级并行 — 多锚点同时拉, 总耗时 ≈ 单个锚点 (之前串行 6×7s=42s)
