@@ -26,6 +26,49 @@ MAX_ANGLES = 4     # 角度并行数 (2026-08-17: 4 角度 × 每角度 1 调用
 ANGLE_TIMEOUT = 40  # 每角度单次调用超时 (并行下 DeepSeek 并发降速, 40s 平衡)
 
 
+# ── 供需分析 (2026-08-17 用户方案: product 模式最开头) ──────────────
+# 用途: 先搞清 供给侧/需求侧/核心摩擦 → 指导 M3 角度生成 (针对需求侧人群)
+#       + 指导打分判定 (帖子作者需求 → 产品供给能否满足)
+# 注意: 与 invert_product.md 的 1.5 步同逻辑, 独立精简版 (只输出供需, 不造帖)
+SUPPLY_DEMAND_PROMPT = """你是产品分析师。给定一个产品描述, 逆向拆解它的核心结构。
+
+输出严格 JSON (无其他文本):
+{"supply_side": "谁提供供给? (一句话, 如 '用户发布商品/商家提供服务/创作者上传内容')",
+ "demand_side": "谁需要供给? (一句话, 如 '浏览商品并购买的用户/需要服务的顾客/消费内容的观众')",
+ "core_friction": "供需之间的核心摩擦/低效 (一句话, 如 '需求方难以找到合适的供给, 供给方难以触达需求方')",
+ "demand_pain": "需求方在没有产品时的主要痛点 (一句话, 描述他们求助时会怎么表达)"}
+
+要求:
+- 供给侧 = 产品连接的一方 (提供内容/服务/商品)
+- 需求侧 = 产品服务的另一方 (消费/使用/购买)
+- demand_pain 是需求方在 Reddit 上发帖抱怨时的真实口吻 (不是产品功能)"""
+
+
+def analyze_supply_demand(product: str, config: Config | None = None) -> dict | None:
+    """product → 供需分析。返回 {supply_side, demand_side, core_friction, demand_pain} 或 None。
+
+    失败返回 None → 调用方跳过 (M3/打分用旧路径, 不阻塞)。
+    一次 LLM 调用, 轻量 (~3-5s)。
+    """
+    if config is None:
+        work_dir = Path(__file__).parent.parent.parent
+        config = Config(deepseek_key="", prompt_dir=work_dir / "prompts")
+    try:
+        result = call_llm(SUPPLY_DEMAND_PROMPT,
+                          f"product: {product}", config, timeout=30)
+        if not isinstance(result, dict) or result.get("error"):
+            return None
+        sd = {
+            "supply_side": str(result.get("supply_side") or "").strip(),
+            "demand_side": str(result.get("demand_side") or "").strip(),
+            "core_friction": str(result.get("core_friction") or "").strip(),
+            "demand_pain": str(result.get("demand_pain") or "").strip(),
+        }
+        return sd if any(sd.values()) else None
+    except Exception:  # noqa: BLE001 — 失败跳过
+        return None
+
+
 # 角度提取指令 — 独立精简 prompt (2026-08-17: 完整 prompt+后缀会被忽略, 改独立轻量)
 _ANGLE_PROMPT = """你是客户调研分析师。给定一个产品描述, 列出 3-4 个"谁需要它、为什么需要"的假设角度 (每个角度 = 一类人群+核心痛点)。
 
@@ -39,10 +82,21 @@ _ANGLE_PROMPT = """你是客户调研分析师。给定一个产品描述, 列�
 
 
 def _extract_angles(product: str, config: Config, prompt: str,
-                    prompt_version: str) -> list[str]:
-    """一次轻量调用提取角度清单 (3-4 个, 无词)。失败返回空。"""
+                    prompt_version: str, supply_demand: dict | None = None) -> list[str]:
+    """一次轻量调用提取角度清单 (3-4 个, 无词)。失败返回空。
+
+    supply_demand: 供需分析 — 角度聚焦"需求侧"人群 (避免扩向方法论/供给侧)。
+    """
+    sd_ctx = ""
+    if supply_demand:
+        sd_ctx = (
+            f"\n\n需求侧人群: {supply_demand.get('demand_side', '')}\n"
+            f"需求方痛点: {supply_demand.get('demand_pain', '')}\n"
+            f"请只分析【需求侧】人群 (正在经历痛点、需要解决的人), "
+            f"不要分析供给侧/评价者/方法论讨论者"
+        )
     ctx = (f"level: 1\ntask: analyze this product from multiple angles and "
-           f"find who needs it and why\n\nproduct: {product}")
+           f"find who needs it and why\n\nproduct: {product}{sd_ctx}")
     result = call_llm(_ANGLE_PROMPT, ctx, config, timeout=30)
     if not isinstance(result, dict) or result.get("error"):
         return []
@@ -135,7 +189,8 @@ def generate_search_keywords(product: str, config: Config | None = None) -> list
 
 
 def generate_search_keywords_with_angles(
-    product: str, config: Config | None = None, prompt_version: str = "A"
+    product: str, config: Config | None = None, prompt_version: str = "A",
+    supply_demand: dict | None = None
 ) -> list[dict]:
     """v2.8.2 (扩词溯源): 生成搜索词并保留「词 → 假设角度」映射。
 
@@ -148,6 +203,9 @@ def generate_search_keywords_with_angles(
 
     A/B 对照 (阶段 2.4): prompt_version="A" 用 product_why.md, "B" 用
     product_why_v2.md (存在时)。angle 前缀标记版本 (A:/B:), 供返回率对比。
+
+    supply_demand (2026-08-17): 供需分析结果 — 角度提取针对"需求侧"人群,
+    避免扩词偏向供给侧/方法论讨论 (自测误判根因之一)。
     """
     if config is None:
         work_dir = Path(__file__).parent.parent.parent
@@ -168,7 +226,8 @@ def generate_search_keywords_with_angles(
     #   [1] 轻量提取角度清单 (1 调用, 秒级)
     #   [2] 每角度一次调用生成词 (并行 MAX_ANGLES) → 总耗时 ≈ 单次调用
     #   角度提取失败 → fallback 单次全量生成 (旧路径, 兼容)
-    angles = _extract_angles(product, config, prompt, prompt_version)
+    # v3.5: 传入供需分析 — 角度针对"需求侧"人群
+    angles = _extract_angles(product, config, prompt, prompt_version, supply_demand)
     if angles:
         out: list[dict] = []
         seen: set[str] = set()

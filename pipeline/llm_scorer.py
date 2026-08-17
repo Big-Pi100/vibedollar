@@ -43,27 +43,60 @@ SCORE_TIMEOUT = 30
 SCORE_RETRY = 2
 
 # 打分 prompt — 单条判定, 输出单个 JSON 对象
+# v3.5 (2026-08-17 用户方案): 供需三段判定 — 帖子是否有需求 → 产品供给能否满足 → 分数
+# v3.6 (用户定调"放宽"): 命中标准 = ① 正文表达痛点需求 或 ② 作者属于目标人群画像
+# 实测: 严格版漏掉 "How I got my first customers" / "Feedback Friday" (真目标人群但正文不表达痛点)
 SINGLE_PROMPT = """你是客户调研分析师。
 
-给定一个产品/需求描述, 和一条 Reddit 帖子或评论,
-判断: ① 文本是否与产品相关 ② 作者是否表达需求信号
-(正在找方案 / 抱怨现有工具 / 想替换 / 有购买意愿)
+给定一个产品的【供需结构】和一条 Reddit 帖子或评论, 按三段判定:
+
+① 作者是否是目标人群? — 作者是否属于【需求侧】人群画像 (正在为某类问题困扰/正在获客/正在做产品决策的人)
+   或作者在帖子正文中表达需求 (抱怨/找方案/求推荐/描述自己遇到的问题)
+② 产品的供给能否满足这个需求? — 作者的具体处境/需求, 是否正是这个产品服务的人群
+③ 综合打分
+
+判定范围 (用户定调: 放宽 + 评论联动):
+- 命中: 正文表达痛点需求 (如 "找客户太难了" "手动搜 Reddit 太累") ✅
+- 命中: 作者属于目标人群画像 — **已有产品、正在获客/客户研究的创业者** (即使帖子只是分享经验/求评想法) ✅
+- 命中: 正文不表达需求, 但【评论区】出现目标人群/需求表达 (如 Feedback Friday 聚合帖) ✅
+- 不命中: **没有产品、还在找问题/验证想法阶段的人** (无法使用本产品 — 他们需要的是想法, 不是客户) ❌
+- 不命中: 只是讨论/评价/研究这类问题的方法论者 ❌
+- 不命中: 与需求侧无关的杂谈 ❌
 
 输出严格 JSON (单个对象, 无其他文本):
 {"id": 1, "relevant": true, "is_signal": false, "score": 30, "reason": "简短理由"}
 
-score 范围 0-100: 0=无关, 100=强需求信号。reason 一句话。"""
+score 范围 0-100:
+- 90-100: 作者明确表达需求且产品正好满足, 或明确属于目标人群且有相关困扰 (强潜在客户)
+- 60-89: 作者属于目标人群 (已有产品在获客) / 表达相关需求 (潜在客户)
+- 30-59: 可能相关但不明确 (边界)
+- 0-29: 无关; 或没有产品、还在找问题/验证想法阶段的人; 或纯方法论讨论/杂谈
+reason 一句话说明判定依据。"""
 
 
-def _score_one(payload: dict, product: str, config) -> dict | None:
+def _score_one(payload: dict, product: str, config, supply_demand: dict | None = None) -> dict | None:
     """单条打分 (可并行)。返回 {id, relevant, is_signal, score, reason} 或 None。
 
-    payload: {"id": int, "text": str}
+    payload: {"id": int, "text": str, "comments": str} — comments 为帖子评论摘要 (可选)
+    supply_demand: 供需分析结果 {supply_side, demand_side, core_friction, demand_pain}
+                   有则注入判定上下文 (无则用旧 product 描述)
     429/5xx → 指数退避重试 ×SCORE_RETRY; 其他异常返回 None (跳过)。
     """
     item_id = payload["id"]
     text = payload["text"]
-    ctx = f"product: {product}\n\npost: {text}"
+    comments = payload.get("comments", "")
+    if supply_demand:
+        sd_ctx = (
+            f"供给侧: {supply_demand.get('supply_side', '')}\n"
+            f"需求侧: {supply_demand.get('demand_side', '')}\n"
+            f"核心摩擦: {supply_demand.get('core_friction', '')}\n"
+            f"需求方痛点: {supply_demand.get('demand_pain', '')}"
+        )
+        ctx = f"product: {product}\n\n供需结构:\n{sd_ctx}\n\npost: {text}"
+    else:
+        ctx = f"product: {product}\n\npost: {text}"
+    if comments:
+        ctx += f"\n\ncomments: {comments[:1500]}"
     for attempt in range(SCORE_RETRY + 1):
         try:
             r = requests.post(
@@ -112,11 +145,13 @@ def _score_one(payload: dict, product: str, config) -> dict | None:
 
 
 def batch_score(items: list[dict], product: str, config,
-                timeout: int = 60) -> dict | None:
+                timeout: int = 60,
+                supply_demand: dict | None = None) -> dict | None:
     """LLM 打分 (单条 × 并行)。返回 {id: {"relevant","is_signal","score","reason"}}。
 
     items: [{"id": int, "text": str}, ...]
     product: 产品词 (判断相关的参照)
+    supply_demand: 供需分析结果 (注入打分上下文 — 帖子需求 → 供给能否满足)
     单条失败跳过 → 缺失 id 由调用方回退规则。全部失败返回 {} (非 None, 便于局部回退)。
     """
     if not items:
@@ -125,7 +160,10 @@ def batch_score(items: list[dict], product: str, config,
     try:
         with ThreadPoolExecutor(max_workers=min(SCORE_CONCURRENCY, len(items))) as ex:
             futures = {
-                ex.submit(_score_one, {"id": it["id"], "text": it["text"]}, product, config): it["id"]
+                ex.submit(_score_one,
+                          {"id": it["id"], "text": it["text"],
+                           "comments": it.get("comments", "")},
+                          product, config, supply_demand): it["id"]
                 for it in items
             }
             for fut in as_completed(futures):

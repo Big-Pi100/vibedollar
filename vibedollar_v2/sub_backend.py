@@ -78,15 +78,26 @@ def run_subscription_pipeline(sub_id: int, product: str, api_key: str) -> int:
     t0 = time.time()
     print(f"[sub-backend] sub={sub_id} 开始: product={product[:40]}")
 
-    # [1] M3 扩词 + M-sub 扩 sub (并行)
-    from pipeline.modules.hypothesis_generator import generate_search_keywords_with_angles
+    # [0] 供需分析 (2026-08-17 用户方案: product 模式最开头)
+    # product → 供给侧/需求侧/核心摩擦 → 指导 M3 角度 + 打分判定
+    from pipeline.modules.hypothesis_generator import (
+        generate_search_keywords_with_angles, analyze_supply_demand)
+    supply_demand = analyze_supply_demand(product, cfg)
+    if supply_demand:
+        print(f"[sub-backend] sub={sub_id} 供需: 供给[{supply_demand.get('supply_side','')[:30]}] "
+              f"需求[{supply_demand.get('demand_side','')[:30]}]")
+    else:
+        print(f"[sub-backend] sub={sub_id} 供需分析失败 (跳过, 用旧路径)")
 
+    # [1] M3 扩词 + M-sub 扩 sub (并行)
     # A/B 分流 (阶段 2.4): 按 sub_id 奇偶 — 偶 → B 版 (product_why_v2.md)
     prompt_version = "B" if sub_id % 2 == 0 else "A"
     print(f"[sub-backend] sub={sub_id} M3 版本={prompt_version}")
 
     def _m3():
-        return generate_search_keywords_with_angles(product, cfg, prompt_version=prompt_version)
+        return generate_search_keywords_with_angles(
+            product, cfg, prompt_version=prompt_version,
+            supply_demand=supply_demand)
 
     def _msub():
         return expand_subreddits(product, None, cfg)
@@ -160,12 +171,21 @@ def run_subscription_pipeline(sub_id: int, product: str, api_key: str) -> int:
         return 0
 
     # [3] LLM 打分 (后台预算更宽)
+    # v3.6: items 带 comments — 打分同时分析评论区 (Feedback Friday 类聚合帖靠评论区判相关)
     if len(remaining) > BACKEND_MAX_SCORE_BATCH:
         remaining = sorted(
             remaining, key=lambda p: (p.score or 0) + (p.comments_count or 0), reverse=True
         )[:BACKEND_MAX_SCORE_BATCH]
-    items = [{"id": i, "text": f"{p.title}\n{p.body}"} for i, p in enumerate(remaining)]
-    scores = batch_score(items, product, cfg, timeout=BACKEND_SCORE_TIMEOUT) or {}
+    items = []
+    for i, p in enumerate(remaining):
+        cmts = getattr(p, "comments", None) or []
+        cmt_text = " | ".join(
+            str(c.get("text", ""))[:200] for c in cmts[:5] if isinstance(c, dict)
+        )[:1500] or ""
+        items.append({"id": i, "text": f"{p.title}\n{p.body}",
+                      "comments": cmt_text})
+    scores = batch_score(items, product, cfg, timeout=BACKEND_SCORE_TIMEOUT,
+                         supply_demand=supply_demand) or {}
     print(f"[sub-backend] sub={sub_id} 打分 {len(scores)} 条 @ {time.time()-t0:.0f}s")
 
     # [3.5] eval_pool 蒸馏
