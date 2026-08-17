@@ -185,10 +185,16 @@ def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
             return {"ok": False, "error": "invalid API key"}
         delivered = conn.execute(
             "SELECT COUNT(*) FROM delivered_log WHERE api_key=?", (key,)).fetchone()[0]
+        # 当月已消耗 (quota_used — 复测报告 3.3: 客户端自助查看当月用量)
+        month_prefix = time.strftime("%Y-%m")
+        quota_used = conn.execute(
+            "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND ts LIKE ?",
+            (key, month_prefix + "%")).fetchone()[0]
         limits = TIER_LIMITS.get(row[1], TIER_LIMITS["free"])
         return {"ok": True, "credit_usd": row[0], "tier": row[1],
-                "delivered_count": delivered, "max_results": limits["max_results"],
-                "quota": limits["delivered_scope"]}
+                "delivered_count": delivered, "delivered_month": quota_used,
+                "max_results": limits["max_results"],
+                "quota": limits["delivered_scope"], "quota_used": quota_used}
     finally:
         conn.close()
 
