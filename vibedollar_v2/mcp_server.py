@@ -199,7 +199,9 @@ def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
         conn.close()
 
 
-# ── 核心: vibe_reddit (v2 管线) ────────────────────
+# ── vibe_reddit (已下线实时模式, 2026-08-17 产品决策: 纯订阅) ──
+# 背景: 实时检索受客户端超时窗口限制 (60s abort 不可控) → 产品只提供订阅模式
+# 保留工具不报错 (老客户端兼容), 返回引导文案指向 vibe_subscribe
 @mcp.tool()
 def vibe_reddit(
     product: str = "",
@@ -207,182 +209,20 @@ def vibe_reddit(
     keywords: list[str] | None = None,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """输入产品 → 输出客户 (v2 核心)。
+    """实时检索已由订阅模式取代 — 请使用 vibe_subscribe。
 
-    分析 Reddit 内容, 找出正在讨论你产品所解决问题的人。
-    返回每条线索的相关性评分、意图等级和理由。
+    订阅你的产品后, 系统持续分析 Reddit, 线索自动积累,
+    随时用 vibe_leads 领取 (更稳定, 无实时超时窗口)。
 
-    Args:
-        product: 产品/业务描述 (如 "lawn care scheduling app")
-        max_results: 期望返回线索数
-        keywords: 可选直搜词 (高级用法, 指定感兴趣的话题词)
+    推荐流程:
+      1. vibe_subscribe(product) → 订阅产品监控
+      2. 等后台积累 (几分钟到几十分钟)
+      3. vibe_leads(subscription_id) → 领取线索
     """
-    import sys
-    sys.path.insert(0, str(ROOT))
-    sys.path.insert(0, str(ROOT.parent))  # v1 pipeline 基础设施 (llm/scorer/config)
-
-    from pipeline.config import Config
-    from pipeline.llm_scorer import batch_score
-    from vibedollar_v2.pipeline.modules.sub_expander import expand_subreddits
-    from vibedollar_v2.pipeline.modules.reddit_collector import (
-        collect_multi_source, exclude_delivered, DEFAULT_DEADLINE,
-    )
-    from vibedollar_v2.pipeline.providers.anysearch_provider import AnySearchProvider
-    from vibedollar_v2.pipeline.providers.arctic_shift_provider import ArcticShiftProvider
-    from vibedollar_v2.pipeline.providers.prowlo_provider import ProwloProvider
-
     key = _require_auth(headers)
-    conn = _init_db()
-    try:
-        row = conn.execute(
-            "SELECT tier FROM api_keys WHERE api_key=? AND status='active'", (key,)).fetchone()
-        if not row:
-            return {"ok": False, "error": "invalid API key"}
-        tier = row[0]
-        # 月交付配额校验 (阶段 3: Starter 800 / Pro 3000 / Free demo, 防超卖)
-        quota_str = TIER_LIMITS.get(tier, TIER_LIMITS["free"])["delivered_scope"]
-        if quota_str.endswith("/mo"):
-            qty = int(quota_str.split("/")[0])
-            month_prefix = time.strftime("%Y-%m")
-            used = conn.execute(
-                "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND ts LIKE ?",
-                (key, month_prefix + "%")).fetchone()[0]
-            if used >= qty:
-                return {"ok": False, "error": f"月配额已用完 ({used}/{qty}) — 请升级套餐"}
-    finally:
-        conn.close()
-    cap = TIER_LIMITS.get(tier, TIER_LIMITS["free"])["max_results"]
-    max_results_eff = min(max_results, cap)
-
-    cfg = Config(deepseek_key=os.getenv("DEEPSEEK_API_KEY", ""),
-                 prompt_dir=ROOT.parent / "prompts")
-    t0 = time.time()
-
-    # [1] M3 扩词 + [1.5] M-sub 扩 sub (v2.1: 并行 — 两者只依赖 product, 互不依赖)
-    from concurrent.futures import ThreadPoolExecutor
-    if not keywords:
-        from pipeline.modules.hypothesis_generator import generate_search_keywords_with_angles
-
-        # A/B 分流 (阶段 2.4): product 稳定哈希 — 同产品永远同版本 (对比干净, 跨进程稳定)
-        import hashlib
-        prompt_version = "B" if (int(hashlib.md5(product.encode()).hexdigest(), 16) % 2 == 0) else "A"
-
-        def _m3():
-            return generate_search_keywords_with_angles(product, cfg, prompt_version=prompt_version)
-
-        def _msub():
-            return expand_subreddits(product, None, cfg)
-
-        with ThreadPoolExecutor(max_workers=2) as ex:
-            f_m3 = ex.submit(_m3)
-            f_msub = ex.submit(_msub)
-            kw_angles = f_m3.result(timeout=90)
-            subs = f_msub.result(timeout=90)
-        keywords = [x["kw"] for x in kw_angles][:10]
-    else:
-        # keywords 模式: 跳过 M3, M-sub 用 keywords 拼接输入
-        subs = expand_subreddits(product, keywords, cfg)
-    print(f"[v2-diag] M3 {len(keywords)} 词 + M-sub {len(subs)} subs @ {time.time()-t0:.0f}s (并行)")
-
-    # [2] 多源搜索 (配置驱动, 可插拔; 顺序=优先级: 快→慢, 保证 budget 内都有机会)
-    providers = []
-    providers.append(ArcticShiftProvider())   # 快(4s)稳定出候选
-    providers.append(AnySearchProvider())     # 慢(5s/词)但准 — 主力
-    if os.getenv("PROWLO_KEY"):
-        providers.append(ProwloProvider())    # 看运气, 有时间就跑
-    posts, meta = collect_multi_source(
-        keywords, providers, max_results=max_results_eff, sub_anchors=subs,
-        deadline=time.time() + SEARCH_DEADLINE)  # v2: 搜索独立计时 (M3/M-sub 不占搜索预算)
-    print(f"[v2-diag] 搜索 {len(posts)} 候选 @ {time.time()-t0:.0f}s | {meta.get('source_stats')}")
-
-    # [2.3] 反馈记录 (阶段 2: 词+sub 返回率, 排除前有帖=池耗尽不降分)
-    try:
-        from vibedollar_v2.pipeline.feedback import record_kw, record_sub
-        pool_empty = len(posts) == 0
-        # 词 → angle 映射 (M3 返回 A:/B: 版本标记 — A/B 对比依赖它)
-        kw_angle_map = {x["kw"]: x.get("angle", "") for x in kw_angles}
-        for kw in keywords:
-            record_kw(kw, kw_angle_map.get(kw, ""),
-                      hit=len(posts) // max(1, len(keywords)), pool_empty=pool_empty)
-        for s in subs:
-            record_sub(s["sub"], hit=len(posts) // max(1, len(subs)), pool_empty=pool_empty)
-    except Exception as _e:
-        print(f"[v2-diag] 反馈记录跳过: {_e}")
-
-    # [2.5] 排除已交付 (前移)
-    conn = _init_db()
-    try:
-        delivered_rows = conn.execute(
-            "SELECT url FROM delivered_log WHERE api_key=?", (key,)).fetchall()
-        delivered = {r[0] for r in delivered_rows}
-    finally:
-        conn.close()
-    remaining = exclude_delivered(posts, delivered)
-
-    # [2.4] 源健康监控 (阶段 3: 各源 ok/n/t + 熔断状态更新)
-    try:
-        from vibedollar_v2.pipeline.monitoring import record_source_stats, update_circuit
-        record_source_stats(product, meta.get("source_stats"))
-        for src, s in (meta.get("source_stats") or {}).items():
-            # v3.1: n=0 且 t>0 (真调用了但空) → 算失败 (空源也熔断, 防白等)
-            #       熔断跳过 (t=0.0) → 不算 (避免无限计败)
-            ok = bool(s.get("ok")) and (s.get("n", 0) > 0 or s.get("t", 0) == 0.0)
-            update_circuit(src, ok)
-    except Exception as _e:
-        print(f"[v2-diag] 健康记录跳过: {_e}")
-
-    # 够量提前终止已由 collect 内处理; 剩余空 → 直接返回
-    if not remaining:
-        return {"ok": True, "data": {"posts": [], "count": 0,
-                "source_status": "exhausted",
-                "source_detail": "当前没有新的相关讨论", "report": {}},
-                "cost_usd": 0.0}
-
-    # [3] LLM 动态打分 (v3.1: 候选>30 时按启发式预截断 — 78条打分173s超时→全丢的修复)
-    MAX_SCORE_BATCH = 30  # 打分预算内最大条数 (60s 内 batch 可完成, 保证有交付)
-    if len(remaining) > MAX_SCORE_BATCH:
-        # 启发式: score+comments 降序 (高互动更可能是线索), 截断到 MAX_SCORE_BATCH
-        remaining = sorted(
-            remaining, key=lambda p: (p.score or 0) + (p.comments_count or 0), reverse=True
-        )[:MAX_SCORE_BATCH]
-    items = [{"id": i, "text": f"{p.title}\n{p.body}"} for i, p in enumerate(remaining)]
-    scores = batch_score(items, product, cfg, timeout=60) or {}
-    print(f"[v2-diag] 打分 {len(scores)} 条 @ {time.time()-t0:.0f}s (输入 {len(items)})")
-
-    # [4] 排序/过滤 → 交付
-    keep = [(i, s) for i, s in scores.items() if s.get("score", 0) >= 20]
-    keep.sort(key=lambda x: -x[1]["score"])
-
-    # [3.5] eval_pool 蒸馏 (阶段 3: 全部候选入训练集, 供规则追赶 P3)
-    try:
-        from vibedollar_v2.pipeline.monitoring import eval_add
-        all_items = [{"id": i, "title": p.title, "url": p.url, "body": p.body}
-                     for i, p in enumerate(remaining)]
-        eval_add(product, all_items, scores)
-    except Exception as _e:
-        print(f"[v2-diag] eval_pool 跳过: {_e}")
-
-    posts_out = []
-    conn = _init_db()
-    try:
-        now = time.strftime("%Y-%m-%d %H:%M:%S")
-        for i, s in keep[:max_results_eff]:
-            p = remaining[i]
-            posts_out.append({
-                "title": p.title, "url": p.url, "subreddit": p.subreddit,
-                "score": s.get("score", 0), "reason": s.get("reason", ""),
-                "intent": {"level": "strong" if s.get("score", 0) >= 60 else "medium"},
-            })
-            conn.execute(
-                "INSERT OR IGNORE INTO delivered_log (api_key, url, title, subreddit, ts) "
-                "VALUES (?,?,?,?,?)", (key, p.url, p.title, p.subreddit, now))
-        conn.commit()
-    finally:
-        conn.close()
-
-    return {"ok": True, "data": {"posts": posts_out, "count": len(posts_out),
-            "source_status": "ok", "source_detail": f"分析 {len(posts)} 条讨论, 找到 {len(posts_out)} 条相关线索"},
-            "cost_usd": round((time.time() - t0) * 0.00002, 6)}
+    return {"ok": False, "error": "vibe_reddit 实时检索已下线",
+            "hint": "请用 vibe_subscribe 订阅产品, 后台持续分析 Reddit, 线索自动积累; "
+                    "然后用 vibe_leads 领取。vibe_list_subs 查看订阅。"}
 
 
 # ── 指标采集 (v2 新增) ─────────────────────────────
