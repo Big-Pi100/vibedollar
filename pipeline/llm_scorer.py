@@ -152,28 +152,39 @@ def batch_score(items: list[dict], product: str, config,
     items: [{"id": int, "text": str}, ...]
     product: 产品词 (判断相关的参照)
     supply_demand: 供需分析结果 (注入打分上下文 — 帖子需求 → 供给能否满足)
-    单条失败跳过 → 缺失 id 由调用方回退规则。全部失败返回 {} (非 None, 便于局部回退)。
+    v3.7 (23:00 用户方案): 打分后对失败条自动重试 1 轮 — 实测偶发失败 ~10%,
+    失败条重打基本成功 (曾漏掉 95 分真客户)。
     """
     if not items:
         return {}
     results: dict = {}
-    try:
-        with ThreadPoolExecutor(max_workers=min(SCORE_CONCURRENCY, len(items))) as ex:
+
+    def _run_batch(batch_items: list[dict]) -> dict:
+        out: dict = {}
+        with ThreadPoolExecutor(max_workers=min(SCORE_CONCURRENCY, len(batch_items))) as ex:
             futures = {
                 ex.submit(_score_one,
                           {"id": it["id"], "text": it["text"],
                            "comments": it.get("comments", "")},
                           product, config, supply_demand): it["id"]
-                for it in items
+                for it in batch_items
             }
             for fut in as_completed(futures):
                 item_id = futures[fut]
                 try:
                     res = fut.result()
                     if res:
-                        results[item_id] = res
+                        out[item_id] = res
                 except Exception:  # noqa: BLE001
                     continue  # 该条失败跳过
+        return out
+
+    try:
+        results = _run_batch(items)
+        # 失败条重试 1 轮 (只重打缺失 id)
+        failed = [it for it in items if it["id"] not in results]
+        if failed:
+            results.update(_run_batch(failed))
         return results
     except Exception:  # noqa: BLE001 — 线程池异常 → 空结果
         return {}

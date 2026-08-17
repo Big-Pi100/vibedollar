@@ -78,10 +78,18 @@ def run_subscription_pipeline(sub_id: int, product: str, api_key: str) -> int:
     t0 = time.time()
     print(f"[sub-backend] sub={sub_id} 开始: product={product[:40]}")
 
-    # [0] 供需分析 (2026-08-17 用户方案: product 模式最开头)
-    # product → 供给侧/需求侧/核心摩擦 → 指导 M3 角度 + 打分判定
+    # [0] 中文产品翻译 (2026-08-17 23:10 用户方案: 中文描述 → 英文)
+    # Reddit 英文平台, 搜索词必须英文 — 中文 product 先翻译, 后续全程英文
     from pipeline.modules.hypothesis_generator import (
-        generate_search_keywords_with_angles, analyze_supply_demand)
+        generate_search_keywords_with_angles, analyze_supply_demand,
+        translate_product)
+    product_en = translate_product(product, cfg)
+    if product_en != product:
+        print(f"[sub-backend] sub={sub_id} 中文描述 → 英文: {product[:30]}... → {product_en[:40]}...")
+        product = product_en  # 全程用英文 (供需/M3/搜索/打分)
+
+    # [0.5] 供需分析 (2026-08-17 用户方案: product 模式最开头)
+    # product → 供给侧/需求侧/核心摩擦 → 指导 M3 角度 + 打分判定
     supply_demand = analyze_supply_demand(product, cfg)
     if supply_demand:
         print(f"[sub-backend] sub={sub_id} 供需: 供给[{supply_demand.get('supply_side','')[:30]}] "

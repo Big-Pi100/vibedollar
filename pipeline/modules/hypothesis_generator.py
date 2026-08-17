@@ -70,6 +70,42 @@ def analyze_supply_demand(product: str, config: Config | None = None) -> dict | 
         return None
 
 
+# ── 中文产品描述翻译 (2026-08-17 23:10 用户方案) ──────────────
+# Reddit 是英文平台, 搜索词必须英文。中文 product 描述 → 翻译成英文,
+# 保证 M3 扩词/搜索/打分全程英文 (替代 v3.7 的"语言跟随产品" — 中文产品也要英文词)。
+_ZH_DETECT_RE = re.compile(r"[\u4e00-\u9fff]")
+TRANSLATE_PROMPT = """You are a translator. Translate the following product description into English. Keep it concise and natural — the English version will be used to search Reddit for potential customers.
+
+Product description: {text}
+
+Output ONLY the English translation, no quotes, no explanation."""
+
+
+def translate_product(product: str, config: Config | None = None) -> str:
+    """中文/非英文产品描述 → 英文翻译。已英文则原样返回。
+
+    - 含中文 → LLM 翻译成英文
+    - 英文/其他 → 原样返回
+    翻译失败 → 原样返回 (不阻塞)。
+    """
+    if not product or not _ZH_DETECT_RE.search(product):
+        return product  # 无中文 → 不动
+    if config is None:
+        work_dir = Path(__file__).parent.parent.parent
+        config = Config(deepseek_key="", prompt_dir=work_dir / "prompts")
+    try:
+        r = call_llm(TRANSLATE_PROMPT.format(text=product), "", config, timeout=20)
+        if isinstance(r, dict):
+            raw = r.get("raw") or r.get("translation") or ""
+            if isinstance(raw, str) and raw.strip():
+                return raw.strip()
+        elif isinstance(r, str) and r.strip():
+            return r.strip()
+        return product
+    except Exception:  # noqa: BLE001 — 翻译失败原样返回
+        return product
+
+
 # 角度提取指令 — 独立精简 prompt (2026-08-17: 完整 prompt+后缀会被忽略, 改独立轻量)
 # v3.7: 英文 prompt + 角度语言跟随产品 — 修复中文词 bug (中文角度 → 中文搜索词 → 英文 Reddit 搜不到)
 _ANGLE_PROMPT = """You are a customer-research analyst. Given a product description, list 3-4 hypothesis angles of "who needs it and why" (each angle = a persona + core pain).

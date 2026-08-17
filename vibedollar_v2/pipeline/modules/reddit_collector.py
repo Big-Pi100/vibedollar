@@ -164,11 +164,19 @@ def collect_multi_source(
                 def _pull(sub: str) -> list:
                     if time.time() > prov_deadline or time.time() > deadline:
                         return []
-                    if hasattr(prov, "search_by_anchor"):
+                    # v4.1: arctic 的 search_by_anchor (title 搜索) 在大版块必 422 限流
+                    # → 跳过, 走 fetch (可靠); 其他 provider 有 search_by_anchor 才用
+                    if (hasattr(prov, "search_by_anchor")
+                            and getattr(prov, "name", "") != "arctic_shift"):
                         return prov.search_by_anchor(sub, keywords, max_results)
                     if hasattr(prov, "fetch_subreddit_posts"):
-                        # v3.1: limit 固定 50 (实测稳定上限, 100 无收益 — 窗口瓶颈非limit)
-                        r = prov.fetch_subreddit_posts(sub, limit=ANCHOR_PULL_LIMIT, days=90)
+                        # v4.1 (23:00 限流排查): arctic fetch 单次 15-21s,
+                        # 6 锚点并发 2 → 25s deadline 内只能完成 2 锚点
+                        # → arctic limit 30 (更快) 保证 deadline 内多锚点出结果
+                        pull_limit = (ANCHOR_PULL_LIMIT
+                                      if getattr(prov, "name", "") != "arctic_shift"
+                                      else 30)
+                        r = prov.fetch_subreddit_posts(sub, limit=pull_limit, days=90)
                         return _filter_by_keywords(r, keywords)
                     return prov.search_posts(keywords[0] if keywords else "", max_results, sub)
 

@@ -112,7 +112,7 @@ class ArcticShiftProvider(BaseProvider):
             after = before - days * 86400
         else:
             after = int(time.time()) - days * 86400
-        url = f"{ENDPOINT}/posts/search?subreddit={q}&limit={min(limit * 3, 100)}&after={after}&sort=desc"
+        url = f"{ENDPOINT}/posts/search?subreddit={q}&limit={min(limit * 2, 100)}&after={after}&sort=desc"
         if before:
             url += f"&before={before}"
         # v3.1: wait_sec 15→5 (锚点并发下 15s 重试拖爆预算 → 快速失败, 由上层并发兜底)
@@ -204,6 +204,33 @@ class ArcticShiftProvider(BaseProvider):
             if len(posts) >= limit:
                 break
         return self._ok(posts)
+
+    def search_by_anchor(self, subreddit: str, keywords: list[str],
+                         max_results: int = 10, days: int = 90) -> list[dict]:
+        """v4.1 (2026-08-17 23:00 用户方案-限流排查): 锚点内按关键词搜索。
+
+        替代 fetch_subreddit_posts (整 sub 拉 50 条 → 21s/锚点, 6 锚点并发 2
+        = 63s > 25s deadline → 超时)。改为每个锚点内按 M3 关键词搜标题:
+        每词 5-15s, 取前 3 词 → ~30s/锚点仍偏慢, 并发 2 时 ~15s 内出结果,
+        且结果更精准 (标题含关键词 = 直接相关, 非整 sub 噪音)。
+
+        调用: _pull 分支 hasattr(prov, "search_by_anchor") → 命中。
+        """
+        out = []
+        seen = set()
+        for kw in keywords[:2]:  # 每锚点最多 2 词 (25s deadline 内可控: 2×12s/并发2 ≈ 12-24s)
+            try:
+                r = self.search_by_query(subreddit, kw, limit=5, days=days, timeout=12)
+                for p in r or []:
+                    u = p.get("url", "")
+                    if u and u not in seen:
+                        seen.add(u)
+                        out.append(p)
+            except Exception:  # noqa: BLE001 — 单词失败跳过
+                continue
+            if len(out) >= max_results:
+                break
+        return out
 
     def search_subreddits_by_prefix(self, prefix: str, limit: int = 5) -> list[str]:
         """v2.5b: 按名字前缀发现 sub (锚点扩展 — 领域库未命中时用)。
