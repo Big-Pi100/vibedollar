@@ -191,10 +191,16 @@ def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
             "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND ts LIKE ?",
             (key, month_prefix + "%")).fetchone()[0]
         limits = TIER_LIMITS.get(row[1], TIER_LIMITS["free"])
+        scope = limits["delivered_scope"]
+        # v4.2 (2026-08-18 选项A): quota 升级结构化对象 {scope, used, limit}
+        # 之前是字符串 "3000/mo" → 用户无法核对月配额消耗 (可发现性问题)
+        # 保留 quota_used 兼容旧客户端; quota 对象一目了然 "已用 5/3000"
+        q_limit = int(scope.split("/")[0]) if scope.endswith("/mo") else quota_used
         return {"ok": True, "credit_usd": row[0], "tier": row[1],
                 "delivered_count": delivered, "delivered_month": quota_used,
                 "max_results": limits["max_results"],
-                "quota": limits["delivered_scope"], "quota_used": quota_used}
+                "quota": {"scope": scope, "used": quota_used, "limit": q_limit},
+                "quota_used": quota_used}
     finally:
         conn.close()
 

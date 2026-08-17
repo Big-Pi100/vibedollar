@@ -423,19 +423,18 @@
 
     var quotaHtml = '';
     var quota = res.quota || {};
-    var quotaKeys = Object.keys(quota);
-    if (quotaKeys.length === 0) {
+    // v4.2: quota 结构化 {scope, used, limit} — 单工具月度额度
+    var qUsed = quota.used;
+    var qLimit = quota.limit;
+    if (qUsed == null) {
       quotaHtml = '<tr><td colspan="4" style="color:var(--muted)">No quota details available yet. Check back after your first usage.</td></tr>';
     } else {
-      quotaKeys.forEach(function (tool) {
-        var q = quota[tool] || {};
-        var used = q.used == null ? '–' : q.used;
-        var limit = q.limit == null ? '–' : (Number(q.limit) === 0 ? 'Unlimited' : q.limit);
-        var reset = q.reset_in_days == null ? '–' : q.reset_in_days + 'd';
-        quotaHtml +=
-          '<tr><td>' + escHtml(tool) + '</td><td>' + escHtml(used) + '</td><td>' +
-          escHtml(limit) + '</td><td>' + escHtml(reset) + '</td></tr>';
-      });
+      var qScope = escHtml(quota.scope || '');
+      var qReset = res.quota_used != null ? 'next month' : '–';
+      quotaHtml =
+        '<tr><td>' + qScope + '</td><td>' + escHtml(qUsed) + '</td><td>' +
+        escHtml(qLimit == null ? '–' : (Number(qLimit) === 0 ? 'Unlimited' : qLimit)) +
+        '</td><td>' + qReset + '</td></tr>';
     }
 
     view.innerHTML =
