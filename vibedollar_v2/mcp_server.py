@@ -8,13 +8,12 @@
   vibe_delivered                                — 已交付列表 (回访入口)
   vibe_subscribe / vibe_leads / vibe_list_subs / vibe_unsubscribe  — 订阅模式 (v2.2)
 
-订阅模式 (v2.2): 用户订阅 product → 后台每天搜索 → lead_pool 积累 → vibe_leads 秒回。
+订阅模式 (v2.2): 用户订阅 product → 后台持续分析 Reddit → 线索积累 → vibe_leads 秒回。
   - vibe_reddit 保留 (实时检索与订阅并行, 共用月配额)
-  - 后台有时间: 重试失败源/扩词调优/源波动时后台补偿
-  - 用户只给 product, 关键词/sub 全内部管理 (方法论保密)
+  - 后台有时间: 重试失败源/源波动时后台补偿
+  - 用户只给 product, 系统自动完成分析
 
 计费逻辑 (v1 移植): 两步注册 + 验证码防爆破 + credit/leads 配额。
-核心管线 (v2): M3 → M-sub → 多源搜索 → 排除前移 → LLM 动态打分 → 输出。
 """
 import os
 import re
@@ -202,15 +201,15 @@ def vibe_reddit(
     keywords: list[str] | None = None,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """输入产品 → 输出客户 (v2 核心管线)。
+    """输入产品 → 输出客户 (v2 核心)。
 
-    M3 扩词 (keywords 模式跳过) → M-sub 扩 sub → 多源搜索 → 排除已交付
-    → LLM 动态打分 → 排序输出。
+    分析 Reddit 内容, 找出正在讨论你产品所解决问题的人。
+    返回每条线索的相关性评分、意图等级和理由。
 
     Args:
         product: 产品/业务描述 (如 "lawn care scheduling app")
         max_results: 期望返回线索数
-        keywords: 可选直搜词 (跳过 M3)
+        keywords: 可选直搜词 (高级用法, 指定搜索词)
     """
     import sys
     sys.path.insert(0, str(ROOT))
@@ -330,7 +329,7 @@ def vibe_reddit(
     if not remaining:
         return {"ok": True, "data": {"posts": [], "count": 0,
                 "source_status": "exhausted",
-                "source_detail": "候选池已交付排除后为空", "report": {}},
+                "source_detail": "当前没有新的相关讨论", "report": {}},
                 "cost_usd": 0.0}
 
     # [3] LLM 动态打分 (v3.1: 候选>30 时按启发式预截断 — 78条打分173s超时→全丢的修复)
@@ -376,8 +375,7 @@ def vibe_reddit(
         conn.close()
 
     return {"ok": True, "data": {"posts": posts_out, "count": len(posts_out),
-            "source_status": "ok", "source_detail": f"{len(posts)} 候选→{len(posts_out)} 交付",
-            "used_keywords": list(dict.fromkeys(keywords))[:10]},
+            "source_status": "ok", "source_detail": f"分析 {len(posts)} 条讨论, 找到 {len(posts_out)} 条相关线索"},
             "cost_usd": round((time.time() - t0) * 0.00002, 6)}
 
 
@@ -430,10 +428,10 @@ def vibe_subscribe(
     product: str,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """订阅一个产品监控 — 后台定时搜索线索, 用户随时 vibe_leads 秒回已积累线索。
+    """订阅一个产品监控 — 后台持续分析 Reddit, 线索自动积累, 随时 vibe_leads 秒回。
 
-    用户只给 product (如 "lawn care scheduling app"), 关键词/sub 由系统内部管理。
-    创建后立即触发一次后台搜索, 之后每天自动运行。
+    用户只给 product (如 "lawn care scheduling app"), 系统自动完成分析。
+    创建后立即开始, 之后每天持续运行。
 
     消耗现有配额: vibe_leads 领取线索时计入月配额 (与 vibe_reddit 共用)。
     """
@@ -572,7 +570,7 @@ def vibe_leads(
 
         return {"ok": True, "data": {"posts": posts_out, "count": len(posts_out),
                 "source_status": "ok",
-                "source_detail": f"领取 {len(posts_out)} 条 (池中剩余 {pool_count_after(conn, subscription_id)} new)",
+                "source_detail": f"本次领取 {len(posts_out)} 条, 还有 {pool_count_after(conn, subscription_id)} 条未领取",
                 "subscription_id": subscription_id, "product": sub[1]},
                 "cost_usd": 0.0}
     finally:
