@@ -118,13 +118,9 @@ def run_subscription_pipeline(sub_id: int, product: str, api_key: str) -> int:
         product = product_en  # 全程用英文 (供需/M3/搜索/打分)
 
     # [0.5] 供需分析 (2026-08-17 用户方案: product 模式最开头)
-    # product → 供给侧/需求侧/核心摩擦 → 指导 M3 角度 + 打分判定
-    supply_demand = analyze_supply_demand(product, cfg)
-    if supply_demand:
-        print(f"[sub-backend] sub={sub_id} 供需: 供给[{supply_demand.get('supply_side','')[:30]}] "
-              f"需求[{supply_demand.get('demand_side','')[:30]}]")
-    else:
-        print(f"[sub-backend] sub={sub_id} 供需分析失败 (跳过, 用旧路径)")
+    # v4.1.1 §4.6-3 修正 (2026-08-18 核对): 供需只服务 M3 角度 → 稳态(有池词)跳过,
+    # 稳态调用面 = 打分 + 翻译(仅中文) — 供需 LLM 不跑
+    supply_demand = None
 
     # [1] M3 扩词 + M-sub 扩 sub (并行)
     # M4 (2026-08-18 方案 v4.1.1 §5 稳态): 有 keyword_monitor 池词 (source_products 含该产品)
@@ -158,6 +154,14 @@ def run_subscription_pipeline(sub_id: int, product: str, api_key: str) -> int:
         return expand_subreddits(product, None, cfg)
 
     if not pool_kws:  # 池空 → M3 生成 (冷启动/优化后首轮)
+        # 供需分析仅在 M3 路径跑 (v4.1.1 §4.6-3: 稳态跳 M3 一并跳过供需)
+        try:
+            supply_demand = analyze_supply_demand(product, cfg)
+            if supply_demand:
+                print(f"[sub-backend] sub={sub_id} 供需: 供给[{supply_demand.get('supply_side','')[:30]}] "
+                      f"需求[{supply_demand.get('demand_side','')[:30]}]")
+        except Exception as _e:  # noqa: BLE001
+            print(f"[sub-backend] sub={sub_id} 供需分析失败: {_e}")
         with ThreadPoolExecutor(max_workers=2) as ex:
             f_m3 = ex.submit(_m3)
             f_msub = ex.submit(_msub)

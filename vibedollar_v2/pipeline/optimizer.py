@@ -172,7 +172,7 @@ def maybe_optimize() -> dict:
     if not candidates:
         return {"triggered": False, "reason": "no under-fulfilling active user"}
 
-    # 跳过: 今日已优化过的 key
+    # 跳过: 今日已优化过的 key + 产品 24h 冷却 (偏差2修复: PRODUCT_COOLDOWN 接线)
     for s in candidates:
         if s["api_key"] in today_keys:
             continue
@@ -182,6 +182,22 @@ def maybe_optimize() -> dict:
             products = [r[0] for r in conn.execute(
                 "SELECT product FROM product_subs WHERE api_key=? AND status='active'",
                 (s["api_key"],)).fetchall()]
+            # 产品冷却: 该 product 最近优化 < 24h → 跳过 (多用户同产品不重复优化)
+            cooled = False
+            for p in products:
+                last = conn.execute(
+                    "SELECT ts FROM optimize_log WHERE product=? ORDER BY id DESC LIMIT 1",
+                    (p,)).fetchone()
+                if last and last[0]:
+                    try:
+                        last_ts = time.mktime(time.strptime(last[0], "%Y-%m-%d %H:%M:%S"))
+                        if time.time() - last_ts < PRODUCT_COOLDOWN:
+                            cooled = True
+                            break
+                    except ValueError:
+                        pass
+            if cooled:
+                continue
         finally:
             conn.close()
         product = products[0] if products else ""
