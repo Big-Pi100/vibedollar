@@ -186,25 +186,256 @@ def maybe_optimize() -> dict:
             conn.close()
         product = products[0] if products else ""
         if product and _has_observation(product):
-            # M3 占位: llm_optimize_kw_subs + replace_low_value (下个里程碑)
-            # 此处仅记录触发意图, 实际优化在 M3 实现
+            # M3 (2026-08-18): LLM 生成新词 → 替换备份 (1:1 配对) → 记录
+            optimized = llm_optimize_kw_subs(product)
+            n_replaced = 0
+            if optimized.get("new_keywords"):
+                r = replace_low_value(optimized, product)
+                n_replaced = r.get("replaced", 0)
+                print(f"[optimizer] 优化 {s['api_key'][:12]} ({product[:20]}): "
+                      f"替换 {n_replaced} 词, +{r.get('added_kw')} 新词, +{r.get('added_sub')} sub | "
+                      f"{optimized.get('analysis', '')[:60]}")
             conn = _conn()
             try:
                 conn.execute(
-                    "INSERT INTO optimize_log (date, api_key, tier, product, ts) "
-                    "VALUES (?,?,?,?,?)",
-                    (time.strftime("%Y-%m-%d"), s["api_key"], s["tier"],
-                     product, time.strftime("%Y-%m-%d %H:%M:%S")))
+                    "INSERT INTO optimize_log (date, api_key, tier, product, "
+                    "n_new_kw, n_new_sub, n_replaced, ts) VALUES (?,?,?,?,?,?,?,?)",
+                    (time.strftime("%Y-%m-%d"), s["api_key"], s["tier"], product,
+                     len(optimized.get("new_keywords", [])),
+                     len(optimized.get("new_subreddits", [])),
+                     n_replaced, time.strftime("%Y-%m-%d %H:%M:%S")))
                 conn.commit()
             finally:
                 conn.close()
             return {"triggered": True, "api_key": s["api_key"],
                     "product": product, "projected": s["projected"],
-                    "quota": s["quota"], "done": today_done + 1}
+                    "quota": s["quota"], "done": today_done + 1,
+                    "n_replaced": n_replaced}
         elif product:
             return {"triggered": False, "reason": "no observation yet",
                     "api_key": s["api_key"]}
     return {"triggered": False, "reason": "all candidates exhausted today"}
+
+
+# ── M3: LLM 优化 + 替换备份 + 回滚 (方案 v4.1.1 §4.4/§4.5) ──
+ROLLBACK_OBS = 3          # 观察窗口: 新词 query_count >= 3 后评估
+ROLLBACK_HIT_RATIO = 0.5  # 新词 hit_rate < 被替换词 hit_rate × 0.5 → 回滚
+ROLLBACK_MIN_ABS = 1.0    # 绝对下界: 新词 avg_score < 1 才回滚 (防旧词 avg 极低永不回滚)
+OPTIMIZE_N = 3            # 每次生成新词/sub 数量
+
+
+def _load_opt_prompt() -> str:
+    """读私有优化 prompt (prompts/optimize_kw_subs.md, 保密红线: 不进公开文案)。"""
+    from pathlib import Path as _P
+    # 仓库根 = optimizer.py 的 ../../../
+    p = _P(__file__).parent.parent.parent / "prompts" / "optimize_kw_subs.md"
+    if p.exists():
+        return p.read_text(encoding="utf-8")
+    return ""  # prompt 缺失 → 不触发优化
+
+
+def _build_kw_table(product: str, limit: int = 30) -> str:
+    """组装表现表 (v4.1.1 §4.4): kw_feedback 全局词, 按 hit_rate 排序取 top N。"""
+    conn = _conn()
+    try:
+        rows = conn.execute(
+            "SELECT kw, query_count, avg_score, COALESCE(n_candidates,0), "
+            "COALESCE(n_pooled,0), last_observed FROM kw_feedback "
+            "WHERE status='active' AND query_count > 0 "
+            "ORDER BY query_count DESC LIMIT ?", (limit,)).fetchall()
+    finally:
+        conn.close()
+    lines = ["keyword | queries | avg_score | n_candidates | n_pooled | hit_rate | last_observed"]
+    for kw, qc, avg, nc, np_, obs in rows:
+        hr = round(np_ / nc, 3) if nc else 0
+        lines.append(f"{kw[:50]} | {qc} | {avg:.1f} | {nc} | {np_} | {hr} | {obs[:10]}")
+    return "\n".join(lines) if len(lines) > 1 else "  (no keyword data yet)"
+
+
+def _build_sub_table(limit: int = 30) -> str:
+    conn = _conn()
+    try:
+        rows = conn.execute(
+            "SELECT sub, query_count, avg_score, COALESCE(n_candidates,0), "
+            "COALESCE(n_pooled,0), last_observed FROM sub_feedback "
+            "WHERE status='active' AND query_count > 0 "
+            "ORDER BY query_count DESC LIMIT ?", (limit,)).fetchall()
+    finally:
+        conn.close()
+    lines = ["subreddit | queries | avg_score | n_candidates | n_pooled | hit_rate | last_observed"]
+    for sub, qc, avg, nc, np_, obs in rows:
+        hr = round(np_ / nc, 3) if nc else 0
+        lines.append(f"{sub[:40]} | {qc} | {avg:.1f} | {nc} | {np_} | {hr} | {obs[:10]}")
+    return "\n".join(lines) if len(lines) > 1 else "  (no subreddit data yet)"
+
+
+def llm_optimize_kw_subs(product: str) -> dict:
+    """LLM 基于表现表生成新词/sub + 标记替换 (1:1 配对)。失败返回空 dict。"""
+    prompt = _load_opt_prompt()
+    if not prompt:
+        return {}
+    try:
+        from pipeline.config import Config
+        from pipeline.llm import call_llm
+        import os as _os
+        from pathlib import Path as _P
+        # 环境: 服务 .env 或环境变量
+        cfg = Config(deepseek_key=_os.getenv("DEEPSEEK_API_KEY", ""),
+                     prompt_dir=_P(__file__).parent.parent.parent / "prompts")
+        ctx = (f"## Keyword performance\n{_build_kw_table(product)}\n\n"
+               f"## Subreddit performance\n{_build_sub_table()}\n\n"
+               f"## Product\n{product}")
+        prompt_filled = prompt.replace("{kw_table}", _build_kw_table(product)) \
+                              .replace("{sub_table}", _build_sub_table()) \
+                              .replace("{product}", product) \
+                              .replace("{n}", str(OPTIMIZE_N))
+        result = call_llm(prompt_filled, ctx, cfg, timeout=60)
+        if not isinstance(result, dict) or result.get("error"):
+            return {}
+        out = {
+            "analysis": str(result.get("analysis", "")),
+            "new_keywords": [str(k) for k in (result.get("new_keywords") or [])],
+            "new_subreddits": [str(s) for s in (result.get("new_subreddits") or [])],
+            "replace_keywords": [str(k) for k in (result.get("replace_keywords") or [])],
+            "replace_subreddits": [str(s) for s in (result.get("replace_subreddits") or [])],
+        }
+        return out
+    except Exception as _e:  # noqa: BLE001 — 优化失败不崩 (下轮再试)
+        print(f"[optimizer] LLM 优化失败: {_e}")
+        return {}
+
+
+def replace_low_value(optimized: dict, product: str) -> dict:
+    """替换: 旧词备份 kw_backup → deactivate; 新词入 keyword_monitor 池。
+
+    v4.1.1 §4.5: 1:1 索引配对 + min 裁剪防御; sub 替换不回滚 (只换池)。
+    """
+    conn = _conn()
+    # 建 kw_backup 表 (幂等)
+    conn.execute("""CREATE TABLE IF NOT EXISTS kw_backup (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kw TEXT NOT NULL, avg_score REAL DEFAULT 0,
+        n_candidates INTEGER DEFAULT 0, n_pooled INTEGER DEFAULT 0,
+        hit_rate REAL DEFAULT 0, replaced_by TEXT DEFAULT '',
+        product TEXT DEFAULT '', replaced_at TEXT DEFAULT '',
+        status TEXT DEFAULT 'pending')""")
+    conn.commit()
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    replaced, added_kw, added_sub = 0, 0, 0
+    try:
+        # 1:1 配对替换 (min 裁剪防御)
+        n_pairs = min(len(optimized.get("replace_keywords", [])),
+                      len(optimized.get("new_keywords", [])))
+        for i in range(n_pairs):
+            old_kw = optimized["replace_keywords"][i].strip()
+            new_kw = optimized["new_keywords"][i].strip().lower()
+            if not old_kw or not new_kw or old_kw == new_kw:
+                continue
+            # 备份旧词 (查旧词表现)
+            row = conn.execute(
+                "SELECT avg_score, COALESCE(n_candidates,0), COALESCE(n_pooled,0) "
+                "FROM kw_feedback WHERE kw=?", (old_kw,)).fetchone()
+            if row:
+                avg, nc, np_ = row
+                hr = round(np_ / nc, 3) if nc else 0
+            else:
+                avg, hr = 0, 0
+            conn.execute(
+                "INSERT INTO kw_backup (kw, avg_score, n_candidates, n_pooled, hit_rate, "
+                "replaced_by, product, replaced_at, status) VALUES (?,?,?,?,?,?,?,?,'pending')",
+                (old_kw, avg, nc if row else 0, np_ if row else 0, hr, new_kw, product, now))
+            # 旧词 retire
+            conn.execute("UPDATE kw_feedback SET status='retired' WHERE kw=?", (old_kw,))
+            # 新词入池 (keyword_monitor active + source_products=product)
+            conn.execute(
+                "INSERT OR IGNORE INTO keyword_monitor (kw, source_products, avg_hit, "
+                "query_count, last_observed, status, created_at) "
+                "VALUES (?,?,0,0,?,'active',?)",
+                (new_kw, product, now, now))
+            # 新词进 kw_feedback (供后续观测)
+            conn.execute(
+                "INSERT OR IGNORE INTO kw_feedback (kw, angle, query_count, hit_count, "
+                "avg_score, last_observed, status, n_candidates, n_pooled) "
+                "VALUES (?,?,0,0,0,?,'active',0,0)",
+                (new_kw, f"opt:{product[:20]}", now))
+            replaced += 1
+        # 新增词 (无配对, 直接入池)
+        for new_kw in optimized.get("new_keywords", []):
+            new_kw = new_kw.strip().lower()
+            if not new_kw:
+                continue
+            conn.execute(
+                "INSERT OR IGNORE INTO keyword_monitor (kw, source_products, avg_hit, "
+                "query_count, last_observed, status, created_at) "
+                "VALUES (?,?,0,0,?,'active',?)",
+                (new_kw, product, now, now))
+            conn.execute(
+                "INSERT OR IGNORE INTO kw_feedback (kw, angle, query_count, hit_count, "
+                "avg_score, last_observed, status, n_candidates, n_pooled) "
+                "VALUES (?,?,0,0,0,?,'active',0,0)",
+                (new_kw, f"opt:{product[:20]}", now))
+            added_kw += 1
+        # sub 替换 (无备份, 直接换池 — v4.1.1 明确)
+        for old_sub in optimized.get("replace_subreddits", []):
+            conn.execute("UPDATE sub_feedback SET status='retired' WHERE sub=?",
+                         (old_sub.strip().lstrip("r/"),))
+        for new_sub in optimized.get("new_subreddits", []):
+            ns = new_sub.strip().lstrip("r/")
+            if not ns:
+                continue
+            conn.execute(
+                "INSERT OR IGNORE INTO sub_feedback (sub, query_count, hit_count, "
+                "avg_score, last_observed, status) VALUES (?,0,0,0,?,'active')",
+                (ns, now))
+            added_sub += 1
+        conn.commit()
+        return {"replaced": replaced, "added_kw": added_kw, "added_sub": added_sub}
+    finally:
+        conn.close()
+
+
+def rollback_check() -> dict:
+    """每日调度: kw_backup pending → 新词观察满 → hit_rate 差 → 恢复旧词。
+
+    v4.1.1 §4.5: status=pending/kept/rolled_back 防重复判定。
+    """
+    conn = _conn()
+    try:
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        backups = conn.execute(
+            "SELECT id, kw, hit_rate, replaced_by, product FROM kw_backup "
+            "WHERE status='pending'").fetchall()
+        rolled_back, kept = [], []
+        for bid, old_kw, old_hr, new_kw, product in backups:
+            # 观察期: 新词 query_count
+            nq = conn.execute("SELECT query_count FROM kw_feedback WHERE kw=?",
+                              (new_kw,)).fetchone()
+            if not nq or nq[0] < ROLLBACK_OBS:
+                continue  # 观察未满
+            nr = conn.execute(
+                "SELECT avg_score, COALESCE(n_candidates,0), COALESCE(n_pooled,0) "
+                "FROM kw_feedback WHERE kw=?", (new_kw,)).fetchone()
+            new_avg, new_nc, new_np = nr if nr else (0, 0, 0)
+            new_hr = round(new_np / new_nc, 3) if new_nc else 0
+            # v4.1.1 §4.5 判定: 新词 hit_rate 明显差于旧词 且 新词绝对差 (avg<1)
+            # 边界修正 (M3 实测): 旧词 hit_rate=0 时 old_hr×0.5=0, new_hr<0 永不成立
+            # → 用 OR 而非 AND 的 min_abs: 新词 avg<1 (基本无产出) 也应回滚
+            worse_than_old = old_hr > 0 and new_hr < old_hr * ROLLBACK_HIT_RATIO
+            absolutely_bad = new_avg < ROLLBACK_MIN_ABS
+            if (worse_than_old or absolutely_bad) and new_hr < max(0.05, old_hr * ROLLBACK_HIT_RATIO):
+                # 回滚: 恢复旧词 active, 新词 retire
+                conn.execute("UPDATE kw_feedback SET status='active' WHERE kw=?", (old_kw,))
+                conn.execute("UPDATE kw_feedback SET status='retired' WHERE kw=?", (new_kw,))
+                conn.execute("UPDATE kw_backup SET status='rolled_back', replaced_at=? WHERE id=?",
+                             (now, bid))
+                rolled_back.append(old_kw)
+            else:
+                conn.execute("UPDATE kw_backup SET status='kept' WHERE id=?", (bid,))
+                kept.append(new_kw)
+        conn.commit()
+        return {"rolled_back": rolled_back, "kept": kept}
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":
