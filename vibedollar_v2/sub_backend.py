@@ -127,9 +127,27 @@ def run_subscription_pipeline(sub_id: int, product: str, api_key: str) -> int:
         print(f"[sub-backend] sub={sub_id} 供需分析失败 (跳过, 用旧路径)")
 
     # [1] M3 扩词 + M-sub 扩 sub (并行)
+    # M4 (2026-08-18 方案 v4.1.1 §5 稳态): 有 keyword_monitor 池词 (source_products 含该产品)
+    # → 用池词, 不调 M3 LLM (零扩词成本); 池空/不足 → 才跑 M3 生成
+    pool_kws = []
+    try:
+        conn = _get_conn()
+        rows = conn.execute(
+            "SELECT kw FROM keyword_monitor WHERE status='active' "
+            "AND (source_products LIKE ? OR source_products LIKE ?)",
+            (f"%{product}%", f"%{product[:30]}%")).fetchall()
+        conn.close()
+        pool_kws = [r[0] for r in rows][:12]
+    except Exception:  # noqa: BLE001
+        pool_kws = []
+
+    if pool_kws:
+        # 稳态: 用池词 (zero M3 LLM), kw_angles 结构兼容 (angle=来源池)
+        kw_angles = [{"kw": k, "angle": "pool"} for k in pool_kws]
+        print(f"[sub-backend] sub={sub_id} 稳态池词 {len(pool_kws)} (零扩词)")
+
     # A/B 分流 (阶段 2.4): 按 sub_id 奇偶 — 偶 → B 版 (product_why_v2.md)
     prompt_version = "B" if sub_id % 2 == 0 else "A"
-    print(f"[sub-backend] sub={sub_id} M3 版本={prompt_version}")
 
     def _m3():
         return generate_search_keywords_with_angles(
@@ -139,13 +157,29 @@ def run_subscription_pipeline(sub_id: int, product: str, api_key: str) -> int:
     def _msub():
         return expand_subreddits(product, None, cfg)
 
-    with ThreadPoolExecutor(max_workers=2) as ex:
-        f_m3 = ex.submit(_m3)
-        f_msub = ex.submit(_msub)
-        kw_angles = f_m3.result(timeout=120)
-        subs = f_msub.result(timeout=120)
-    keywords = [x["kw"] for x in kw_angles][:12]  # 后台可多取词 (vs vibe_reddit 10)
-    print(f"[sub-backend] sub={sub_id} M3 {len(keywords)} 词 + M-sub {len(subs)} subs @ {time.time()-t0:.0f}s")
+    if not pool_kws:  # 池空 → M3 生成 (冷启动/优化后首轮)
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            f_m3 = ex.submit(_m3)
+            f_msub = ex.submit(_msub)
+            kw_angles = f_m3.result(timeout=120)
+            subs = f_msub.result(timeout=120)
+        keywords = [x["kw"] for x in kw_angles][:12]  # 后台可多取词 (vs vibe_reddit 10)
+        print(f"[sub-backend] sub={sub_id} M3 {len(keywords)} 词 + M-sub {len(subs)} subs @ {time.time()-t0:.0f}s")
+    else:
+        # 稳态: 词来自池, sub 仍走 M-sub (sub 池不单独复用, 保持简单)
+        subs = []
+        try:
+            conn = _get_conn()
+            srows = conn.execute(
+                "SELECT sub FROM sub_monitor WHERE status='active' LIMIT 8").fetchall()
+            conn.close()
+            subs = [{"sub": r[0], "size": 100} for r in srows]
+        except Exception:  # noqa: BLE001
+            subs = []
+        if not subs:
+            subs = expand_subreddits(product, None, cfg)
+        keywords = [x["kw"] for x in kw_angles][:12]
+        print(f"[sub-backend] sub={sub_id} 稳态: {len(keywords)} 词 + {len(subs)} subs")
 
     # [2] 多源搜索
     providers = [ArcticShiftProvider(), AnySearchProvider()]
@@ -481,6 +515,20 @@ def scheduler_loop():
                       f" (训练 {d['trained']} 条, top: {d['top'][:3]})")
         except Exception as e:
             print(f"[sub-backend] 蒸馏跳过: {e}")
+
+        # M4 (2026-08-18 方案 v4.1.1): 自适应优化 — 承诺不兑现才触发 LLM (每日≤3次)
+        try:
+            from vibedollar_v2.pipeline.optimizer import maybe_optimize, rollback_check
+            o = maybe_optimize()
+            if o.get("triggered"):
+                print(f"[sub-backend] 优化触发: {o.get('api_key','')[:12]} "
+                      f"产品[{o.get('product','')[:20]}] 替换 {o.get('n_replaced',0)} 词 "
+                      f"(今日 {o.get('done')}/3)")
+            rb = rollback_check()
+            if rb.get("rolled_back"):
+                print(f"[sub-backend] 回滚 {len(rb['rolled_back'])} 词: {rb['rolled_back'][:3]}")
+        except Exception as e:
+            print(f"[sub-backend] 优化调度跳过: {e}")
 
         time.sleep(BACKEND_CHECK_INTERVAL)
 
