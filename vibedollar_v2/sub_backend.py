@@ -322,20 +322,25 @@ def enqueue_sub(sub_id: int, product: str, api_key: str,
 
 
 def _pick_job() -> tuple | None:
-    """取一个可执行任务: pending 且 next_run_at 到期, 按 priority+id 排序。"""
+    """取一个可执行任务: 原子抢占 (防多 worker 重复取同一任务)。
+
+    v5.0.1 (2026-08-18 生产日志发现): SELECT 后 UPDATE 非原子 → 2 worker
+    同时读到同一 pending 任务 → 重复执行。改用单条原子 UPDATE 抢占:
+    UPDATE ... SET status='running' WHERE id IN (SELECT ... LIMIT 1) RETURNING ...
+    SQLite 单语句原子 → 只有一个 worker 拿到任务。
+    """
     conn = _get_conn()
     try:
         now = time.strftime("%Y-%m-%d %H:%M:%S")
         row = conn.execute(
-            "SELECT id, sub_id, api_key, product, attempts, max_attempts "
-            "FROM job_queue WHERE status='pending' AND (next_run_at='' OR next_run_at <= ?) "
-            "ORDER BY priority ASC, id ASC LIMIT 1",
-            (now,)).fetchone()
-        if row:
-            conn.execute(
-                "UPDATE job_queue SET status='running', updated_at=? WHERE id=?",
-                (now, row[0]))
-            conn.commit()
+            "UPDATE job_queue SET status='running', updated_at=? "
+            "WHERE id IN ("
+            "  SELECT id FROM job_queue "
+            "  WHERE status='pending' AND (next_run_at='' OR next_run_at <= ?) "
+            "  ORDER BY priority ASC, id ASC LIMIT 1"
+            ") RETURNING id, sub_id, api_key, product, attempts, max_attempts",
+            (now, now)).fetchone()
+        conn.commit()
         return row
     finally:
         conn.close()
