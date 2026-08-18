@@ -67,10 +67,15 @@ def call_llm(prompt: str, context: str, config: Config, max_tokens: int = None,
                     ],
                     "temperature": config.llm_temperature,
                     "max_tokens": mt,
+                    # v4.4 (2026-08-18 容量测试发现): DeepSeek v4-flash 思考模式默认开启
+                    # → 简单抽取任务也先输出 reasoning_content, content 可能为空 → JSON 解析失败
+                    # 我们全是 抽取/分类/格式化 任务 → 关思考 (更快更便宜, 文档建议抽取分类时关闭)
+                    "thinking": {"type": "disabled"},
                 },
                 timeout=tmo,
             )
-            text = r.json()["choices"][0]["message"]["content"]
+            msg = r.json()["choices"][0]["message"]
+            text = msg.get("content") or msg.get("reasoning_content") or ""
             # 剥离markdown代码块包裹
             text = re.sub(r"^```(?:json)?\s*\n?", "", text.strip(), flags=re.MULTILINE)
             text = re.sub(r"\n?```\s*$", "", text, flags=re.MULTILINE)

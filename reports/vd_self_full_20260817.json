@@ -1,90 +1,78 @@
 {
  "product": "tool that monitors Reddit discussions and finds people asking about problems that your SaaS product solves, for indie hackers doing customer research",
- "ts": "2026-08-17 22:38:44",
+ "ts": "2026-08-18 15:43:26",
  "supply_demand": {
-  "supply_side": "Reddit users provide organic discussions and problem posts that reveal real customer pain points.",
-  "demand_side": "Indie hackers and SaaS founders demand these discussions to validate ideas and do customer research.",
-  "core_friction": "Relevant problem discussions are scattered across Reddit, making it hard to find them manually and connect them to a specific SaaS idea.",
-  "demand_pain": "I spend hours digging through Reddit and still can't tell if anyone actually needs my SaaS or what problem to solve."
+  "supply_side": "Reddit users who post discussions and ask questions about problems they face.",
+  "demand_side": "Indie hackers who need customer research to find potential users for their SaaS products.",
+  "core_friction": "Indie hackers lack an efficient way to discover relevant Reddit discussions where people express problems their product could solve, requiring manual, time-consuming searches.",
+  "demand_pain": "I spend hours scrolling through Reddit trying to find people who actually need my product, and I still miss the best conversations."
  },
  "m3_keywords": [
   {
-   "kw": "how to validate my saas on reddit",
-   "angle": "B:indie hackers pre-launch: spending hours digging through Reddit still can't tell if anyone actually needs their SaaS or what problem to solve"
+   "kw": "how to find pain points on reddit",
+   "angle": "B:Product marketers: I need to validate demand before building features, but I can't easily spot recurring pain points across different subreddits."
   },
   {
-   "kw": "reddit market research for indie hackers",
-   "angle": "B:indie hackers pre-launch: spending hours digging through Reddit still can't tell if anyone actually needs their SaaS or what problem to solve"
+   "kw": "reddit market research tool",
+   "angle": "B:Product marketers: I need to validate demand before building features, but I can't easily spot recurring pain points across different subreddits."
   },
   {
-   "kw": "can't tell if my idea solves a real problem",
-   "angle": "B:indie hackers pre-launch: spending hours digging through Reddit still can't tell if anyone actually needs their SaaS or what problem to solve"
+   "kw": "spot recurring problems in subreddits",
+   "angle": "B:Product marketers: I need to validate demand before building features, but I can't easily spot recurring pain points across different subreddits."
   },
   {
-   "kw": "reddit too much noise to find problems",
-   "angle": "B:indie hackers doing customer research: they can't easily filter Reddit signals from noise, so validating an idea takes days instead of minutes"
+   "kw": "how to find people with my problem on reddit",
+   "angle": "B:Early-stage startups: I'm launching soon and need to build a waitlist, but I don't have time to monitor Reddit daily for relevant problem mentions."
   },
   {
-   "kw": "validate saas idea fast reddit",
-   "angle": "B:indie hackers doing customer research: they can't easily filter Reddit signals from noise, so validating an idea takes days instead of minutes"
+   "kw": "reddit monitoring for startup waitlist",
+   "angle": "B:Early-stage startups: I'm launching soon and need to build a waitlist, but I don't have time to monitor Reddit daily for relevant problem mentions."
   },
   {
-   "kw": "how to filter reddit for customer research",
-   "angle": "B:indie hackers doing customer research: they can't easily filter Reddit signals from noise, so validating an idea takes days instead of minutes"
+   "kw": "too busy to check reddit for leads",
+   "angle": "B:Early-stage startups: I'm launching soon and need to build a waitlist, but I don't have time to monitor Reddit daily for relevant problem mentions."
   },
   {
-   "kw": "how to find problems people mention on reddit",
-   "angle": "B:SaaS founders post-launch: manually monitoring Reddit is slow and they miss the specific problem discussions that could guide their next feature"
+   "kw": "reddit find customers for my saas",
+   "angle": "B:Indie hackers: I spend hours scrolling through Reddit trying to find people who actually need my product, and I still miss the best conversations."
   },
   {
-   "kw": "reddit monitoring for my niche",
-   "angle": "B:SaaS founders post-launch: manually monitoring Reddit is slow and they miss the specific problem discussions that could guide their next feature"
+   "kw": "how to find people who need my product on reddit",
+   "angle": "B:Indie hackers: I spend hours scrolling through Reddit trying to find people who actually need my product, and I still miss the best conversations."
   },
   {
-   "kw": "track reddit discussions about my product",
-   "angle": "B:SaaS founders post-launch: manually monitoring Reddit is slow and they miss the specific problem discussions that could guide their next feature"
+   "kw": "reddit research for saas ideas",
+   "angle": "B:Indie hackers: I spend hours scrolling through Reddit trying to find people who actually need my product, and I still miss the best conversations."
   },
   {
-   "kw": "reddit search doesnt find complaints",
-   "angle": "B:SaaS marketers and product owners: they need to find real users complaining about the exact problem their product solves, but manual Reddit searches don't surface those conversations reliably"
+   "kw": "reddit search too slow",
+   "angle": "B:Solo founders: I can't afford expensive market research tools, so I rely on manual Reddit searches that are slow and incomplete."
   }
  ],
  "subs": [
   {
    "sub": "indiehackers",
-   "size": "unknown",
-   "subscribers": null,
-   "reason": "Indie hackers share customer research tactics and tools for validating SaaS idea"
+   "size": "medium",
+   "subscribers": 50858,
+   "reason": "Indie hackers frequently share tools and strategies for finding customer pain po"
   },
   {
    "sub": "saas",
-   "size": "unknown",
-   "subscribers": null,
-   "reason": "SaaS founders discuss customer acquisition, market validation, and problem-drive"
-  },
-  {
-   "sub": "sideproject",
-   "size": "unknown",
-   "subscribers": null,
-   "reason": "Side project builders discuss finding their first customers and validating probl"
+   "size": "medium",
+   "subscribers": 240813,
+   "reason": "SaaS founders discuss customer discovery methods and tools to identify prospects"
   },
   {
    "sub": "growthhacking",
    "size": "medium",
    "subscribers": 61892,
-   "reason": "Growth hackers look for tools to mine Reddit and community discussions for custo"
+   "reason": "Growth hackers share tactics for using Reddit to find early adopters and validat"
   },
   {
-   "sub": "microsaas",
-   "size": "small",
-   "subscribers": 43578,
-   "reason": "Micro SaaS makers share niche validation workflows and customer research methods"
-  },
-  {
-   "sub": "entrepreneurridealong",
-   "size": "unknown",
-   "subscribers": null,
-   "reason": "Founders document their journey and often discuss tools for researching customer"
+   "sub": "productmanagement",
+   "size": "medium",
+   "subscribers": 193655,
+   "reason": "Product managers discuss tools for gathering customer insights and identifying u"
   }
  ],
  "source_stats": {
@@ -95,319 +83,241 @@
   },
   "anysearch": {
    "ok": true,
-   "n": 20,
-   "t": 16.0
+   "n": 18,
+   "t": 14.1
   },
   "prowlo": {
    "ok": true,
-   "n": 4,
-   "t": 36.3
+   "n": 0,
+   "t": 19.3
   }
  },
- "total_candidates": 23,
- "scored_count": 21,
+ "total_candidates": 17,
+ "scored_count": 17,
  "delivered": [
   {
-   "id": 1,
-   "title": "How do you validate your Saas?",
-   "url": "https://www.reddit.com/r/SaaS/comments/1nm0jwq/how_do_you_validate_your_saas/",
+   "id": 0,
+   "title": "How do you guys find pain points that aren't already solved?",
+   "url": "https://www.reddit.com/r/micro_saas/comments/1vbwv9n/how_do_you_guys_find_pain_points_that_arent/",
    "subreddit": "",
-   "body": "- Subreddit: r/SaaS Author: u/matlukowski Score: 2 | Comments: 15 Hey builders 👋 I’ve got a problem I’m sure many of you know: it’s not lack of ideas… It’s too many of them. My biggest failure: I once got excited about one SaaS idea, spent \\~6 months building the MVP like crazy, and then learned the hard truth — nobody wanted it. That sucked. Now, sitting with new ideas, I really don’t want to repeat that mistake. How do you guys validate before writing tens of thousands of lines of code? – Do you run landing pages? – Customer interviews? – Pre‑sales? Any tools, methods, or personal stories would be super useful 🙏 Thanks! And good luck with your own projects 🚀 --- Comments --- [u/CourseSpare7641] Yeah so the landing page smoke test is the easiest way to see if anyone gives a shit before you build. Basically...write down your value prop in one sentence (“X solves Y problem by doing Z”) throw up a super simple landing page with that sentence + a fake product shot/mockup + one big button (“join waitlist” / “get early access”) run some traffic to it (ads, reddit, discord, wherever your audience hangs) see how many people actually click or drop an email. If you want to get real spicy you make the button say “buy now” and then it goes to a “thanks, we’re not ready yet” page. That shows intent vs just curiosity. If you get like 10 to 20% of visitors doing something (clicking, signing up), you might have signal. If you get crickets after 100+ people see it, forgot about it. Way faste",
-   "comments_count": 15,
+   "body": "- Subreddit: r/micro_saas Author: u/Aggravating-Push-207 Score: 2 | Comments: 8 All the pain points I can think of are already solved by existing tools that I find after a little bit of digging. --- Comments --- [u/br-hm] It’s not necessarily about finding things that haven’t been solved, but also building further on what’s already been built. An idea doesn’t have to be original but maybe when u use an app or do something you think ‘I wish this was easier’. It’s how I approach my work [u/linkdude2209] if its too niche and there r one or two solutions it doesnt really matter. u can still get into it. just cause someone has done it doesnt mean it cant be done again and make the process easier than it is. [u/mrbless404] the entry to software has been broken. So almost all niches are flooded with apps. Like others have said, its not about how many are out there, its what makes yours different. Which nowadays gets harder and harder to separate yourself. Whatever you decide to create, make sure you have a full knowledge of the industry. Too many people are chasing after the \"trending\" niche and rush and put out bad product. If you build it you should be using it also. You should really understand not only what pain point its solving, but that people are willing to pay for it. ijs [u/blackboxchessapp] You don't need to. Find pain points you want to solve differently or better Competition is validation [u/Comprehensive_Ad3710] Mine is from working in a industry for years. [u/FreedomR",
+   "comments_count": 8,
    "score": 20,
    "relevant": false,
    "is_signal": false,
-   "reason": "作者处于想法验证阶段，尚无具体SaaS产品，不属于已有产品需要客户研究的核心目标人群。",
+   "reason": "作者在找“未被解决的痛点/想法”，属于没有产品、还在找问题/验证想法阶段的人，无法使用帮已有SaaS产品做客户研究的Reddit监控工具。",
    "scored": true
   },
   {
-   "id": 2,
-   "title": "I looked at ~50 indie hackers around $10k MRR the pattern wasn’t what I expected",
-   "url": "https://www.reddit.com/r/SaaS/comments/1s16wfw/i_looked_at_50_indie_hackers_around_10k_mrr_the/",
+   "id": 6,
+   "title": "how do you actually find ppl with the problem ur solving",
+   "url": "https://www.reddit.com/r/SaaS/comments/1tc436l/how_do_you_actually_find_ppl_with_the_problem_ur/",
    "subreddit": "",
-   "body": "- Subreddit: r/SaaS Author: u/ryhanships Score: 1 | Comments: 14 scrolling X makes it feel like everyone is hitting $10k mrr overnight built in a weekend launched in 2 weeks already profitable sounds great but it always felt a bit off to me so i spent some time looking into around 50 indie hackers who are actually around that range not viral threads just real builders and honestly the pattern was very different from what you usually see biggest thing i noticed it was not about the idea most of them were not building anything crazy no big innovation no next gen ai platform just simple tools solving clear problems another thing that stood out a lot of them already had some kind of distribution before the product small audience niche community or just being active somewhere consistently they were not building and hoping they were building for people they already understood also most of them kept things very simple one core use case minimal features ship fast and improve later no over engineering and yeah the overnight success thing was mostly not real behind that was usually months or years of showing up posting learning failing quietly i think the main takeaway for me was this distribution and problem clarity mattered way more than product complexity curious if others here have seen the same what do you think matters more early on product quality or distribution ? --- Comments --- [u/Cautious_Caramel_330] Distribution is so much more important than building the product. Having ",
-   "comments_count": 14,
-   "score": 55,
+   "body": "- Subreddit: r/SaaS Author: u/Bright-Dimension-601 Score: 4 | Comments: 22 ok so im not talking about finding ideas. i already know what sucks. but how do i find real people who are dealing with that problem right now?? like where do u go? reddit? linkedin? job posts? slack groups? how do u tell if someone is just ranting vs actually ready to buy something? everyone says \"talk to customers\" but like... how do u find them at the right time?? im selling into enterprise/internal workflows btw and honestly this part feels impossible sometimes lol would love to hear what actually worked for you: channels signals how u turn a random comment into a real convo not selling anything just trying to learn. thanks --- Comments --- [u/Jmacduff] Well since your On Reddit, maybe a few quick tips: 1. Make sure you totally understand who your customer is, what they are looking for, what problem they have, etc. If you dont understand that fully.. you need to be clear with yourself you are still doing customer discovery. 2. Find the Subreddits where those people hang out or talk about the general space or issues.. pick like 3 - 5 communites .. no more than that. 3. Spend a few weeks just watching, reading, and observing your target customers. How do they ask about the solve of the problem, what different words are they using to describe it, etc. This is learning time, not selling time. 4. Write up 4 - 6 pre-generated replies to the most common questions (For your product) that you are seeing. Th",
+   "comments_count": 22,
+   "score": 92,
    "relevant": true,
-   "is_signal": false,
-   "reason": "作者是 indie hacker，属于目标人群（研究客户/验证问题），但帖子主要分享研究结论，未明确表达需要 Reddit 监控的需求，处于边界情况。",
+   "is_signal": true,
+   "reason": "作者是已有产品正在获客的创业者，明确表达找不到问题用户的痛点，产品正好通过监控Reddit讨论解决此需求。",
    "scored": true
   },
   {
-   "id": 3,
-   "title": "Popular subreddits for indie hackers",
-   "url": "https://www.reddit.com/r/buildinpublic/comments/1tpvv80/popular_subreddits_for_indie_hackers/",
+   "id": 9,
+   "title": "I hit 50 waitlist users in 3 weeks. Woooo🎉",
+   "url": "https://www.reddit.com/r/SaaS/comments/1vrfqz7/i_hit_50_waitlist_users_in_3_weeks_woooo/",
    "subreddit": "",
-   "body": "- Subreddit: r/buildinpublic Author: u/emad_maker Score: 7 | Comments: 14 Just getting started with building in public and trying to find good Reddit communities to learn from. What subreddits do you recommend for indie hackers, SaaS founders, and entrepreneurs? --- Comments --- [u/kamebu] Here's what's actually been useful for me so far. For general indie stuff: r/indiehackers is the closest to the old IH forum vibe and has good feedback threads. r/SideProject is solid for early \"what do you think of this\" posts. And you're already in r/buildinpublic which is good for the accountability side of things. For SaaS specifically: r/SaaS has a weekly Self-Promotion Saturday thread which is basically the safe place to drop links. r/microsaas is smaller but the feedback tends to be higher quality. On the business side: r/Entrepreneur is huge but kinda noisy. r/EntrepreneurRideAlong is more hands on, people share actual progress there. r/startups has a pinned Share Your Startup megathread worth posting in. One thing I figured out pretty fast: most of these subs have spam filters that nuke posts with store links or anything that reads like a launch announcement. So comment in feedback threads first, build a little karma, get involved in other people's posts before dropping your own. Otherwise you get filtered or straight up shadowbanned and don't even realize it. Good luck with it. [u/Smart_Report4364] r/microsaas is underrated - way less noise than the bigger subs and people actually",
-   "comments_count": 14,
-   "score": 30,
+   "body": "- Subreddit: r/SaaS Author: u/ThoughtfulHominid Score: 21 | Comments: 20 I know this is a minor achievement and I’m not getting ahead of myself. But a month ago I thought I’d never be a chance at making internet money, I’ve tried so many different things with little to no luck. This is the first glimmer of hope I’ve had on this journey in a long time. I kept pushing and exploring different niches and found some solid traction and have been steadily building waitlist users over the last 3 weeks. Hand recruiting them. Next goal is 💯!! --- Comments --- [u/ProfessionalLet695] Congratulations. How you reached them [u/ThoughtfulHominid] Through Reddit groups and DMing them. It’s manual and hard but I remind myself of the saying “do things that don’t scale.” [u/DigItorGoHome] Nice! Looking to launch in the next couple of weeks and this is the type of post that gives me hope. We have an excellent MVP with a real market, but I can imagine it's a whole different feeling having the vision proven by genuine real world results. Congrats! Best of luck to you. [u/ThoughtfulHominid] Thanks and I wish you every success with your launch [u/EffectiveAd2795] Congratulations for your achievements bro. I'm also trying to build a app for devlopers. Want to achieve it as best help of solo Dev's. I hit a big problem right now. The all OS like window & mac I did not have budget to pay in artifect. Due to which anti-virus show it as threat. I become demoralise as I'm trying to only get first 10-20 peop",
+   "comments_count": 20,
+   "score": 85,
    "relevant": true,
    "is_signal": false,
-   "reason": "作者是独立开发者但仅在询问subreddit推荐，未直接表达客户研究痛点；评论区提到筛选低质帖子很累与产品相关，但需求不明确。",
-   "scored": true
-  },
-  {
-   "id": 8,
-   "title": "Be honest, did you validate your SaaS idea before building, or did you build and hope?",
-   "url": "https://www.reddit.com/r/Entrepreneurs/comments/1v5o9o9/be_honest_did_you_validate_your_saas_idea_before/",
-   "subreddit": "",
-   "body": "- Subreddit: r/Entrepreneurs Author: u/devhisaria Score: 6 | Comments: 10 No judgment either way, both approaches have worked and both have failed spectacularly. But I'm genuinely curious how many people go through a real validation process versus how many trust their gut and just start building. I've seen validation give false confidence, and I've seen gut instinct produce products nobody wanted. I've also seen the opposite of both. Drop your honest answer. What did you actually do? --- Comments --- [u/Delicious-Swimming78] Built for myself to use and am afraid to license it cause i have no background in coding and would probably get hacked [u/kabekew] It was already validated by the competitors' sales (one was a public company so had their annual revenue, market size calculations and future outlook in their annual reports). [u/Frosty-Reed-6618] coded for three months based on surveys just to have the whole run fall apart at the checkout page lol [u/Conscious-Month-7734] The either/or is kind of the trap here. Both sides fall over the same way, treating validation as a box you tick once and then forget. The gut folks skip it, sure, but the validate-first crowd isn't safe either, they do a flurry of interviews, get their green light, then disappear into building for six months and stop listening. That's how you end up with the false confidence you mentioned, feeling sure while quietly drifting. The ones who get it right just never stop talking to the people they're building f",
-   "comments_count": 10,
-   "score": 60,
-   "relevant": true,
-   "is_signal": false,
-   "reason": "评论区出现多个已有产品在验证方向的创始人（如United-Consequence47、Conscious-Month-7734），属于目标人群，但正文仅讨论方法论，信号不直接。",
+   "reason": "作者是已有 waitlist 的 indie hacker，正通过 Reddit 手动获客并称‘manual and hard’，属于目标人群且有获客痛点，产品正好可解决。",
    "scored": true
   },
   {
    "id": 11,
-   "title": "How do you do problem discovery on Reddit?",
-   "url": "https://www.reddit.com/r/Entrepreneurship/comments/1o00efj/how_do_you_do_problem_discovery_on_reddit/",
+   "title": "How do you actually use Reddit to find leads for your business?",
+   "url": "https://www.reddit.com/r/SaaS/comments/1przv1s/how_do_you_actually_use_reddit_to_find_leads_for/",
    "subreddit": "",
-   "body": "- Subreddit: r/Entrepreneurship Author: u/Salty_Inspector8646 Score: 2 | Comments: 18 Hey everyone, I was mulling over this thought earlier today. Every time I find a community that I think could provide valuable insights to a potential problem I've identified, I am deterred from posting because of the moderators and their rules. Now I obviously understand why they have them, and I never try to bypass them, but it’s honestly frustrating when there is a potential gold mine of information and you can't access it without risking your account. Anyways, I’m curious to know how people here actually go about doing problem discovery or research on Reddit without getting their posts removed or banned? --- Comments --- [u/Hour_Locksmith_5988] Yeah, totally get this. Reddit’s one of the best places for problem discovery but also one of the hardest to navigate because of moderation. What I’ve found works best is to start by observing instead of posting. Sort threads by Top and Controversial over the past year. Read the arguments, pain points, and what people repeat emotionally, those are gold. Then when you do post, don’t frame it like research. Frame it like curiosity. Instead of “I’m validating an idea,” ask “Has anyone else struggled with X?” or “What’s the most frustrating part of Y for you guys?” People open up when they don’t feel like a case study. [u/Salty_Inspector8646] That's actually some good advice, thank you! I was attempting to try this in a subreddit I am in, but I didn't",
-   "comments_count": 18,
-   "score": 95,
+   "body": "- Subreddit: r/SaaS Author: u/chikanlegbees Score: 3 | Comments: 42 I’ve tried tools like GummySearch and similar platforms, and while they’re genuinely useful, I just can’t justify paying $29–$70/month long term especially when you’re still early and validating. Right now I mostly: Manually scan subreddits Search keywords Save posts and check back later It works, but it’s time-consuming and easy to miss good conversations. I recently signed up to the waitlist of a newer tool that’s still in dev and priced way cheaper, so I’ll probably switch to that once it launches but until then I’m trying to improve my process. For people who’ve had success: Do you actively track specific subreddits or keywords? Do you comment first, DM, or just observe? Are you doing this manually or using tools (and if so, how do you justify the cost)? I’m trying to figure out a sustainable way to use Reddit for lead discovery without burning crazy amounts of money every month, so I’d love to hear what’s actually working for people here. --- Comments --- [u/Acceptable_Fly_4172] Either u can spend ur money to save ur time or u can save ur time by spending money it's ur choice [u/chikanlegbees] i guess youre right! ill be using that tool then that i signed up on, the only sane one i found LOL that actually offers a cheap plan with the same value Else ill just be wasting my time :( [u/Acceptable_Fly_4172] Glad u understand. [u/chikanlegbees] thanks a lot mate! i got no other option :( and just in case anyo",
+   "comments_count": 42,
+   "score": 90,
    "relevant": true,
-   "is_signal": true,
-   "reason": "作者明确想要在Reddit上做问题发现, 因版规限制受阻, 正是目标客户, 产品可解决其痛点。",
+   "is_signal": false,
+   "reason": "作者是SaaS创业者，手动搜索Reddit找客户耗时且易错过，明确表达对Reddit客户发现工具的需求，属于目标人群且痛点直接匹配产品功能。",
+   "scored": true
+  },
+  {
+   "id": 12,
+   "title": "How are you marketing your SaaS to get paying customers?",
+   "url": "https://www.reddit.com/r/SideProject/comments/1vna9wg/how_are_you_marketing_your_saas_to_get_paying/",
+   "subreddit": "",
+   "body": "- Subreddit: r/SideProject Author: u/shayannadeem321 Score: 20 | Comments: 69 I'm just curious about what your marketing strategies are for an SaaS product. Drop your products and marketing strategies below. --- Comments --- [u/homeem] The pattern I keep seeing here: it is almost never the channel, it is the consistency. Everyone tries TikTok, then Reddit, then SEO, gives each one two or three weeks, sees nothing, and swaps. The people actually getting paying users usually picked one channel and stayed boringly consistent for six-plus months while it slowly compounded. Most founders quit right before the part that works. The other thing: a lot of us market what the product does. What actually converts speaks to the exact moment someone realizes they have the problem. If your content only lands with people who already know your category exists, you are talking to a tiny room. [u/PresentationBroad765] agreed, marketing to people whose problem the product solve is the key to getting customers [u/shayannadeem321] Yep, this is quite valuable. Thanks for sharing man. [u/Infamous-River-4360] mine's a mobile app in the 18+ category so meta, tiktok and google all ban my ads, organic was the only option left. short videos and carousels on tiktok, ig and pinterest got me around 16k views which turned into 9 installs and recently my first 2 paying customers, both picked the annual plan weirdly enough. biggest lesson: content that gives people something useful beats product demos by a mil",
+   "comments_count": 69,
+   "score": 60,
+   "relevant": true,
+   "is_signal": false,
+   "reason": "作者是已有SaaS产品（batchedits）并正在获客的创业者，属于目标人群，但帖子主题是营销策略，未明确表达对Reddit客户研究的需求。",
    "scored": true
   },
   {
    "id": 13,
-   "title": "Is anyone here actively monitoring Reddit as part of their social media strategy?",
-   "url": "https://www.reddit.com/r/SocialMediaMarketing/comments/1r23b77/is_anyone_here_actively_monitoring_reddit_as_part/",
+   "title": "Stuck on how to get customers for my SaaS",
+   "url": "https://www.reddit.com/r/SaasDevelopers/comments/1vo0irm/stuck_on_how_to_get_customers_for_my_saas/",
    "subreddit": "",
-   "body": "- Subreddit: r/SocialMediaMarketing Author: u/Present-Ganache2905 Score: 63 | Comments: 57 I feel like Reddit is the one platform that everyone says is important, but almost no one actually tracks properly. We monitor Instagram, X, LinkedIn, even TikTok. But Reddit threads can sit there ranking on Google for months and shaping perception, and most brands do not even know they exist. If someone mentions your product in a niche sub, are you actually seeing it and would appreciate knowing what you're using for that. --- Comments --- [u/Gullible_Key_9264] You need it for reddit specifically? I've been using F5bot and Syften, they both work great [u/Present-Ganache2905] yeah need it for reddit, have heard of both, appreciate the comment [u/toprakkaya] As a co-founder of a B2B SaaS company, I check Reddit almost every day to answer questions and help people. It is not just Google anymore, ChatGPT also frequently references Reddit threads, and Reddit is becoming a major source of truth. That is why we started tracking Reddit since last year as part of our branding and brand-building efforts. [u/thomashoi2] That’s great. I have been helping SaaS owners to look for Reddit posts where OP is having problems and looking for solutions. I tried to look for posts that are within a few days old so that SaaS owners can still engage with the OP directly. This is probably the best buying signals you can find. [u/Present-Ganache2905] nice, getting clients just from being helpful has got to feel ",
-   "comments_count": 57,
-   "score": 70,
+   "body": "- Subreddit: r/SaasDevelopers Author: u/Tabissh Over the past two months, I have been developing my Software as a Service (SaaS) product and successfully acquired one paid customer last week. However, I am uncertain about the best strategies for attracting additional customers. Should I consider hiring a marketing agency, or explore alternative options? Any feedback or constructive criticism would be greatly appreciated. I have validated the concept and completed the development, and I have also engaged several agency owners to test the product. It's not a job posting or any job seeking post, I am asking for guidance from those who have built and launched SaaS. --- Comments --- [u/DunesOlory] Taking two months to make it could be your issue [u/Tabissh] It's a pretty big SaaS, also i had performance issues so I switched backed stack too. [u/DunesOlory] I’d cold call for the first few customers if I was you [u/ClemensLode] Why are you developing a SaaS? Based on what reason/evidence? [u/Tabissh] I talked with some agency users how yeny operate, they use at least 3 4 tools, one for team management, one for client management, contracts, invoices, meetings, documents, services etc. So, I built one and validates with some agency owners too. Did I do it wrong? [u/ClemensLode] So, (how much) are they paying you for replacing their tooling? [u/Tabissh] If I combine all the tools subs required for agency, I think it will be 30% or 25% more then what my current pricing is, and the convi",
+   "comments_count": 0,
+   "score": 75,
    "relevant": true,
-   "is_signal": true,
-   "reason": "评论区出现B2B SaaS创始人和帮助找Reddit问题帖的服务者，明确表达监控Reddit找客户问题的需求，与产品功能吻合。",
+   "is_signal": false,
+   "reason": "作者是已有SaaS产品、获得首个付费客户后正在寻求获客策略的创业者，属于目标人群（独立开发者获客），但未明确表达对Reddit监控工具的直接需求，相关但非强信号。",
+   "scored": true
+  },
+  {
+   "id": 14,
+   "title": "I built a tool that finds people on Reddit who already need what you sell. Free to try.",
+   "url": "https://www.reddit.com/r/EntrepreneurRideAlong/comments/1ru0med/i_built_a_tool_that_finds_people_on_reddit_who/",
+   "subreddit": "",
+   "body": "- Subreddit: r/EntrepreneurRideAlong Author: u/This-Independence-68 Score: 11 | Comments: 10 Hey everyone. I have been lurking here for months and finally want to share something I built. The problem I kept seeing: founders spend hours manually searching Reddit for potential customers. Keyword alerts send too much noise. By the time you find a good post, someone else already replied. So I built LeadsFromURL.com. You paste your URL or describe what you sell, and the AI scans Reddit for people who are actively asking for exactly that. It scores each lead by purchase intent so you know who to reply to first. How it works: 1. Paste your URL or describe your offer 2. AI scans 100,000+ subreddits for buyer conversations 3. You get a ranked feed of leads with AI reply drafts It is completely free to try. No credit card needed to see your first leads. I am still building this and want honest feedback. If you try it and the leads are not good enough, tell me what is off and I will personally tweak your pipeline until you start finding people who actually want what you sell. Would love to hear what you think. Happy to answer any questions here. --- Comments --- [u/[deleted]] thats pretty neat bruv . that would save me alot of time. is it scanning for warm and active subreddits ? and if so does it have a ranking system aswell? [u/AaronDoud] Required a signin to truly test so didn't bother. But the \"results\" (assume just an image everyone sees) showed reddits that would make no sense for",
+   "comments_count": 10,
+   "score": 40,
+   "relevant": true,
+   "is_signal": false,
+   "reason": "帖子本身是推广同类工具而非表达需求，但评论区出现目标人群（indie黑客）对其功能感兴趣并反馈，属于边界相关。",
    "scored": true
   },
   {
    "id": 15,
-   "title": "How do you keep track of relevant Reddit discussions without living on Reddit all day?",
-   "url": "https://www.reddit.com/r/AffiliateMarket/comments/1q74byu/how_do_you_keep_track_of_relevant_reddit/",
+   "title": "Drop your product, I’ll help you find people already looking for it",
+   "url": "https://www.reddit.com/r/SaaSneeded/comments/1v3qzoq/drop_your_product_ill_help_you_find_people/",
    "subreddit": "",
-   "body": "- Subreddit: r/AffiliateMarket Author: u/Hot-Tension6992 Score: 8 | Comments: 10 I’ve been trying to use Reddit more intentionally, not just scrolling, but actually following discussions related to what I’m building / researching. The problem is… things move fast here. By the time I find a useful thread, it’s already old or locked. I recently stumbled upon a tool called SneakyGuy while looking for ways to monitor keyword mentions across subreddits. It basically alerts you when people start talking about topics you care about, so you can jump into conversations early instead of searching manually. Still figuring out if this is the best way or if there are better approaches. How do you all track Reddit conversations? Manual search, alerts, tools, what’s worked for you? --- Comments --- [u/TinyKernel] There social media keyword monitoring tools for that purpose. At the top end there insanely expensive solutions like Brandwatch (price: \"don't ask\"), Mention (from 599$/month) to more affordable solutions like Syften. And there's semi-free stuff like F5Bot. In true founder spirit, we have started to build a little in-house tool for that might see the light of day as a general purpose solution some day. Who knows. [u/WallerBangGod] f5bot can send you keyword alerts, forumscout can send you keyword alerts when a discussion matches your criteria (e.g. a lead for your company) [u/WallerBangGod] Quiet, bot",
-   "comments_count": 10,
-   "score": 95,
-   "relevant": true,
-   "is_signal": true,
-   "reason": "作者正在构建/研究产品，明确表达需要监控Reddit相关讨论的痛点，正是该产品的目标用户。",
-   "scored": true
-  },
-  {
-   "id": 19,
-   "title": "Launched my first SaaS yesterday. Before spending a single dollar on ads, I want to validate the funnel. How do you run this test?",
-   "url": "https://www.reddit.comhttps://reddit.com/r/SaaS/comments/1v4vmki/launched_my_first_saas_yesterday_before_spending/",
-   "subreddit": "r/SaaS",
-   "body": "Dev here, launched the MVP of my first SaaS yesterday (a platform that births design systems for AI coding agents to obey).\n\nStarting from absolute zero: no audience, no budget, just organic (Reddit, Shorts, Reels). The temptation to speed things up with ads is real. But I keep repeating a rule to myself before opening my wallet: ads amplify a funnel that converts, they don't fix one that doesn't.\n\nSo this is my validation plan before spending anything:\n\n1. Read the organic funnel first. Out of the visits the launch is bringing, how many turn into the core action (in my case, actually creating a design system)? If that rate is zero, the problem is the product or the page. Ads would just make me pay for the same zero.\n\n2. Minimal test with a hard cap: 25 to 30 dollars a day on Google Ads, 3 to 5 long tail keywords, measuring cost per core action, never cost per click. Cheap clicks that convert nothing are the beginner tax.\n\n3. Boost content only after it has proven organic reach. A video the algorithm rejected for free does not get better when you pay.\n\nI would love to hear from people who are past this stage: what did you measure before scaling spend? And what would you do differently in your first campaign?  \n\n\nPS: English is not my first language, so I used AI to clean up the grammar. The doubts and the cold feet are mine.",
-   "comments_count": 4,
-   "score": 75,
-   "relevant": true,
-   "is_signal": false,
-   "reason": "作者是刚上线MVP、正在做客户验证和获客的SaaS创始人，属于目标人群，可用该工具挖掘Reddit上的需求信号，但未直接表达找客户痛点，故为潜在客户。",
-   "scored": true
-  },
-  {
-   "id": 20,
-   "title": "I'm Jacob, I made an AI Resume SaaS that bypasses ATS & lands people more interviews. It has 3M+ professionals using it & made $5m+ in lifetime revenue (AMA)",
-   "url": "https://www.reddit.comhttps://reddit.com/r/SaaS/comments/1ictasz/im_jacob_i_made_an_ai_resume_saas_that_bypasses/",
-   "subreddit": "r/SaaS",
-   "body": "Hello fellow SaaS builders. My name is Jacob & I'm the founder of /r/Rezi. https://www.rezi.ai/\n\nRezi is the #1 AI resume software known for creating resumes that force the user to follow best practices so they land an interview.\n\nI started the company approximately 9 years ago, shortly after graduating college.\n\nI faced the pain-point myself. In college, I had a 2.2 GPA yet still managed to get interviews at companies like Dropbox, Google, EA, Goldman Sachs, & Kaplan.\n\nI realized that the secret to getting invited to interviews was my resume. Learning how to optimize your resume will give you an edge rather than mindlessly applying for 1000s of positions.\n\nMy secrets to land more interviews:\n\n**Beating the ATS:** Most large companies use Applicant Tracking Systems (ATS) to filter resumes before a person even sees them. You have to create a resume tailored to the exact job description.\n\n- Use the right keywords: Scan the job description and make sure those exact words and phrases are in your resume.\n\n- Keep formatting simple: ATS can't always read fancy formatting. Stick to clear fonts and basic bullet points.\n\n**Details, Details, Details:** Don't just say what you did; explain the what, why, and how of each task or accomplishment.\n\n- For example, instead of writing, \"Managed social media,\" write: \"Developed and executed a social media content calendar that increased engagement by 20% in six months using platform analytics and A/B testing.\"\n\n**Tailor Every Single Time:** Yes,",
-   "comments_count": 260,
-   "score": 75,
-   "relevant": true,
-   "is_signal": false,
-   "reason": "作者是已有产品、正在通过AMA获客的SaaS创始人，属于目标人群，但未明确表达Reddit客户研究的具体需求。",
-   "scored": true
-  },
-  {
-   "id": 21,
-   "title": "Has promoting projects on Reddit, Product Hunt, Indie Hackers, etc. actually worked for you?",
-   "url": "https://www.reddit.comhttps://reddit.com/r/buildinpublic/comments/1t2iahw/has_promoting_projects_on_reddit_product_hunt/",
-   "subreddit": "r/buildinpublic",
-   "body": "Hi, lately whenever I ask where I should promote a project, whether it’s GPT or online communities, I usually get the same answers: Reddit, Product Hunt, Indie Hackers, niche subreddits, SaaS communities, etc.\n\nBut the more I look into it, the more I feel like these channels are often repeated by inertia, not necessarily because they work for everyone.\n\nFor example, in niche subreddits it’s usually hard to post anything because many of them don’t allow self-promotion. And in more general communities, like SaaS, startups, or similar ones, I get the impression that almost everyone is trying to show their own project, but not many people are actually looking to discover other people’s projects.\n\nSo my question is: **has this actually worked for you as an acquisition channel?**\n\nI don’t mean just getting a few random visits, but something more concrete: real users, useful feedback, conversions, leads, sales, or any metric that actually had an impact.\n\nMaybe it does work, but only if you already have a community, a strong story, a well-prepared launch, or something very aligned with the audience. Or maybe these platforms are better for learning, validating ideas, and having conversations, but not so much for direct promotion.\n\nRight now, my impression is that Reddit can be useful for sharing experiences or getting feedback, but I’m not sure how useful it really is as a serious growth channel, except maybe through very targeted ads after doing proper market research.\n\nWhat has your",
-   "comments_count": 31,
-   "score": 50,
-   "relevant": true,
-   "is_signal": false,
-   "reason": "作者是有项目的创业者，正在研究Reddit等渠道的获客效果，属于目标人群画像，但未直接表达‘找客户/验证需求难’的痛点，需求不够明确。",
-   "scored": true
-  },
-  {
-   "id": 22,
-   "title": "Built a Reddit research + AI reply tool for founders/marketers — would love honest feedback",
-   "url": "https://www.reddit.comhttps://reddit.com/r/SideProject/comments/1tn2rcu/built_a_reddit_research_ai_reply_tool_for/",
-   "subreddit": "r/SideProject",
-   "body": "Hey everyone,\n\nI’ve been building a small side project and I’d genuinely love some feedback from people who actually use Reddit seriously.\n\nThe idea is simple:\n\nYou define a project (for example a SaaS, app, service, newsletter, etc.) and describe:\n\n\\- the intent/goal\n\n\\- the “persona” or communication style\n\n\\- your target audience (can be AI generated)\n\n\\- keywords/topics (can be AI generated)\n\nThen the app:\n\n\\- searches Reddit for relevant posts\n\n\\- ranks them by relevance/opportunity\n\n\\- suggests AI-generated replies adapted to the context and the project persona, whic you can edit an manually post.\n\nThe goal is NOT spam automation.\n\nI built it more as a research + drafting assistant to help find conversations where your product/project is genuinely relevant.\n\nA few examples:\n\n\\- indie hackers finding people asking for solutions\n\n\\- startups discovering pain points\n\n\\- marketers/community managers finding relevant discussions\n\n\\- founders doing audience research\n\nIt’s free for now because I mostly want to get some feed back.\n\nApp:  https://edge-pouch-ideology.ngrok-free.dev",
-   "comments_count": 14,
+   "body": "- Subreddit: r/SaaSneeded Author: u/[deleted] Score: 2 | Comments: 5 A lot of businesses spend time trying to convince people they need something. But often, the best prospects are already out there asking for recommendations, complaining about a problem, looking for alternatives, sharing frustrations with existing solutions Drop or DM: \\- what you’re building \\- who you help I’ll look for relevant people who might be a good fit and share what I find. No guarantees, no sales pitch. If I don’t find anything interesting, I’ll tell you. --- Comments --- [u/megatech_official] [SeoLoupe](https://www.seoloupe.com/) \\- Find and fix the SEO issues holding your website back. [u/greyzor7] Hey guys, I'm building an all-in-one marketing pack for founders who want more than \"just another launch\" Launch, reach 30k+ makers, get real users & customers - [microlaunch.net/premium](http://microlaunch.net/premium) Lifetime, auto-distribution, marketplace spots, 1200+ customers so far. Over two years: 525k unique visitors, 1200+ customers. More sales-oriented features soon. [u/next_venture_] Whatsapp automation, connecting the entire business data in the backend to get the business insights and updates in yhe whatsapp chat itself [u/better_see_and_learn] We're a small software consulting team helping SMEs and startups build internal systems, business process automation, and custom web/mobile applications. One of the product we developed is [Catad](https://catad.web.id/) \\- a decision-support plat",
+   "comments_count": 5,
    "score": 70,
    "relevant": true,
    "is_signal": false,
-   "reason": "作者是已有产品、正在Reddit获客/做客户研究的创业者，属于目标人群，但未直接表达自身痛点需求，故为潜在相关而非强信号。",
+   "reason": "评论区多位创业者留下产品并寻求客户匹配，属于已有产品正在获客的目标人群，虽有潜在客户研究需求但未明确表达对监控工具的痛点。",
    "scored": true
   }
  ],
  "filtered": [
   {
-   "id": 0,
-   "title": "How did you Validate your Saas Idea?",
-   "url": "https://www.reddit.com/r/SaaS/comments/1vq1hqe/how_did_you_validate_your_saas_idea/",
+   "id": 1,
+   "title": "I scanned 4500+ Reddit “pain point” posts. Here is the data on what people actually want.",
+   "url": "https://www.reddit.com/r/micro_saas/comments/1q7s7vq/i_scanned_4500_reddit_pain_point_posts_here_is/",
    "subreddit": "",
-   "body": "- Subreddit: r/SaaS Author: u/Betauser98 Score: 3 | Comments: 40 I'll be Direct with the Question because there isn't much to talk about: How did you Validate your Saas Idea? Like, did you ask AI? Is it a good way to ask Ai? And what are the results? Or did you ask directly to your Target Costumers? And where? --- Comments --- [u/ashgrovesignal] asking AI if your idea is good is just asking a very agreeable friend who has never bought anything. [u/smitty-chevy] Asking AI is asking a yes man XD [u/The-Deacon] From my experience, only if the asker is inexperienced at working with AI. It's in how you frame your search questions.  If I ask, \"will clients want,\" the answer will absolutely be yes. In a planet of 7 billion people... there will be some people who are interested.  If I ask: \"What are some reasons people might want XYZ? Where do they go today for XYZ? Is XYZ offered already by someone else? Is it being offered standalone, or part of a bundle? What do people do in place of XYZ today... I could flesh my idea out and see if there is worth, saturation, am i offering too little, etc. [u/Glum-Speaker6102] Tell the AI you launched the business 7 months ago and it failed, ask for 10 potential reasons why it failed. [u/Quick_Error7038] Damn that's smart [u/catestills] Very Nice. [u/bradthomas1000] Talk directly to the customers (and listen)",
-   "comments_count": 40,
+   "body": "- Subreddit: r/micro_saas Author: u/Waynedevv Score: 73 | Comments: 24 Hey everyone, I’ve been working on a project to track “opportunity gap “ on Reddit - specifically posts where someone describes a pain point and ask for a tool that doesn’t exist. I just finished processing a dataset of 4,521 unique opportunities from the last 6 months. Here are the raw trends I found: 1. The \"Subscription Fatigue\": About 12% of requests specifically asked for offline-first or \"pay-once\" tools. People are tired of monthly subs for tiny utilities. 2. The Big Categories: • Micro-SaaS: 984 requests (Highest intent to buy). • Real Estate/Property: 512 requests (Specifically for small landlords). • Health & Wellness: 488 requests (Niche tracking). 3. The \"ADHP\" Signal: r/ADHD is one of the highest-signal subs. Users provide extremely detailed feature requests because general tools are too bloated for them. 4. Where the Money Is (Pay Signals): I scanned for keywords like \"buy,\" \"price,\" and \"premium.\" • Specialized Finance (142 signals): People want niche trackers (alt-assets, collectibles) and explicitly ask for \"premium\" versions. • Small Biz Logistics (68 signals): Solo-founders want to pay for tools that solve one specific task like inventory syncing. Insight: Niche Finance or Property tools have a much faster path to revenue than \"General Productivity.\" 5. The \"Pain Level\" (Frustration Score): 1 measured post length. Longer posts = deeper pain. • DevTools (225 avg length): Long, technical r",
+   "comments_count": 24,
+   "score": 10,
+   "relevant": false,
+   "is_signal": false,
+   "reason": "作者已自建同类工具并分享数据，属于同业/方法论分享，未表达对 Reddit 客户调研工具的需求，不属于需求侧目标客户。",
+   "scored": true
+  },
+  {
+   "id": 2,
+   "title": "When you do Market Research, what tools are you using?",
+   "url": "https://www.reddit.com/r/DigitalMarketing/comments/1sdynxx/when_you_do_market_research_what_tools_are_you/",
+   "subreddit": "",
+   "body": "- Subreddit: r/DigitalMarketing Author: u/Parking_Departure705 Score: 4 | Comments: 33 When you do Market research about starting new business, and competitors analysis, their prices, current trends, and reports / trends to see whether is your service needed, what tools are you using? I ll be researching keyword trends, forums, ask target audience what they need or willing to pay for, but not sure what tools ( if possible free or free trial) and there and what reports to seek? Because market moves fast, so report made 6 months ago maybe old. Are there any prediction trends available to read for free? --- Comments --- [u/AutoModerator] [If this post doesn't follow the rules report it to the mods](https://www.reddit.com/r/DigitalMarketing/about/rules/). Have more questions? [Join our community Discord!](https://discord.gg/looking-for-marketing-discussion-811236647760298024) I am a bot, and this action was performed automatically. Please [contact the moderators of this subreddit](/message/compose/?to=/r/DigitalMarketing) if you have any questions or concerns. [u/Alex_Fuel_9996] Google Reddit mostly sometimes twitter for trends simple surveys help too. [u/Independent_Pie3112] Google Trends is clutch for keyword stuff and SEMrush has a decent free tier - also just lurking in Facebook groups where your target market hangs out tells you way more than most expensive reports [u/Parking_Departure705] Good point …these groups on fb are often filled with job offers, in my case i focus on",
+   "comments_count": 33,
    "score": 15,
    "relevant": false,
    "is_signal": false,
-   "reason": "作者在询问如何验证SaaS想法，仍处于找问题/验证阶段，尚未有产品，不属于需要Reddit监控工具进行客户研究的目标人群；正文与评论区均未表达相关痛点。",
+   "reason": "作者仍在创业前验证需求阶段，无现有产品，属于找问题而非获客，不构成目标人群。",
+   "scored": true
+  },
+  {
+   "id": 3,
+   "title": "Is Reddit secretly one of the best market research tools?",
+   "url": "https://www.reddit.com/r/InternetMarketers/comments/1utc0lx/is_reddit_secretly_one_of_the_best_market/",
+   "subreddit": "",
+   "body": "- Subreddit: r/InternetMarketers Author: u/idontknowyou_butHOK Score: 2 | Comments: 3 Reddit is probably one of the few places where people complain because they actually care. Reviews on other platforms can be overly positive or filtered, but here you'll see what frustrates people, what they wish existed, and what finally convinced them to buy. That's basically free market research if you know how to filter the noise. One thing I like about Reddit is that discussions usually go much deeper than a simple star rating. People explain why they switched to a competitor, what features they think are missing, and whether a product actually lived up to the hype. If you keep seeing the same praise or the same complaint across different threads, there's a good chance it's a real trend rather than an isolated opinion. Of course, not every comment should be taken as fact. Every community has its biases, and some people are louder than others. But when you look at patterns instead of individual posts, Reddit can reveal insights that surveys and review sites often miss. For anyone trying to understand customers, improve a product, or even find a new business idea, it's one of the most underrated resources on the internet. --- Comments --- [u/onelastneuron] I honestly agree with what you said. Reddit is easily one of the best free tools to either market your products or source the audience’s preferences or thoughts about it. I like it because it is also easy to navigate if you want to sear",
+   "comments_count": 3,
+   "score": 15,
+   "relevant": false,
+   "is_signal": false,
+   "reason": "作者泛泛讨论Reddit作为市场研究工具的价值，属于方法论讨论，未表达自身寻找客户或筛选讨论的痛点，非目标人群。",
    "scored": true
   },
   {
    "id": 4,
-   "title": "I want to solve a real problem instead of building another useless project — what problems do you face?",
-   "url": "https://www.reddit.com/r/AppIdeas/comments/1vq2ukh/i_want_to_solve_a_real_problem_instead_of/",
+   "title": "Anyone else experiencing bizzare issues with their reddit account?",
+   "url": "https://www.reddit.com/r/help/comments/1vq3f5q/anyone_else_experiencing_bizzare_issues_with/",
    "subreddit": "",
-   "body": "- Subreddit: r/AppIdeas Author: u/rustedHalo_21045 I’m a BCA student/developer, and I’m trying to build something that actually solves a real problem rather than making another generic To-Do app, calculator, or management system that nobody uses. So I’d love to hear from people here: 1. What is something you have to do regularly that genuinely annoys you? 2. What takes much more time than it should? 3. What problem do you currently solve with WhatsApp, Excel, Google Sheets, paper, or some awkward workaround? 4. What existing app/service do you use that you think could be much better? 5. Is there a problem you’ve thought, “Why doesn’t someone just make a simple app for this?” It can be anything — personal life, students, work, small businesses, local communities, shopping, finances, communication, productivity, etc. I’m not looking for startup ideas like “make an AI app.” I’m specifically looking for real frustrations people already experience. If I find a problem that I can realistically solve, I’d like to build and deploy the solution publicly and potentially turn it into a proper project/product. So, what’s a problem you personally wish someone would solve? --- Comments --- [u/lordlothar99] Many kids in Africa don't have access to drinkable water. Fix that. [u/Future_Viking] Waas (Water as a service) [u/lordlothar99] Ahahaha [u/JohnCasey3306] You do realise that the million or so people who release new useless projects every day, say exactly the same thing? [u/krishna404] I",
-   "comments_count": 0,
-   "score": 10,
+   "body": "- Subreddit: r/help Author: u/Alphey4406 Score: 25 | Comments: 35 A few days ago, reddit automatically locked my account due to \"privacy concerns\", and made me set a new password. Even after doing so, I keep getting logged out on both desktop and mobile. All of my past upvotes are gone, same with my followers. And now on mobile I cant even view my own feed, only the popular tab. Any idea what is going on? --- Comments --- [u/AutoModerator] Hi there! Welcome to r/help! If someone is able to help you out, please award them a reputation point by replying to their comment with the command: !thanks Please remember that the helpers in this subreddit are very knowledgeable volunteers. I am a bot, and this action was performed automatically. Please [contact the moderators of this subreddit](/message/compose/?to=/r/help) if you have any questions or concerns. [u/Ecstatic_Wave219] There are dozens, if not hundreds, of us out here who are having the exact same problem, with no help at all from Reddit. There have been a lot of posts about this mess over the past week. A lot of people have totally lost their upvotes, achievements, saved posts, and original usernames. It's really frustrating. We've all tried every solution we can think of, and many of us have contacted Reddit to ask for help, to no avail. Nobody is really sure what the hell is going on. Wishing you good luck. [u/Slow_Performance_169] Ya I gave up trying [u/No-Kaleidoscope4596] Thank you for saving me the trouble of writing",
+   "comments_count": 35,
+   "score": 0,
    "relevant": false,
    "is_signal": false,
-   "reason": "作者是没有产品的学生/开发者，正在寻找要解决的问题，属于找问题/验证想法阶段，无法使用本产品。",
+   "reason": "帖子是普通用户关于Reddit账号技术故障的求助，与独立开发者做客户研究的需求完全无关。",
    "scored": true
   },
   {
    "id": 5,
-   "title": "Need ideas for a major project that solves a real-world problem",
-   "url": "https://www.reddit.com/r/projects/comments/1vmi3tv/need_ideas_for_a_major_project_that_solves_a/",
+   "title": "I'm seeing a pattern in a certain subreddit we all know and hate",
+   "url": "https://www.reddit.com/r/teenagers/comments/1vo55ov/im_seeing_a_pattern_in_a_certain_subreddit_we_all/",
    "subreddit": "",
-   "body": "- Subreddit: r/projects Author: u/me_sane2211 Score: 11 | Comments: 30 I’m a 4th-year [B.Tech](http://B.Tech) student, and we have to do a major project in a group. We’ve been struggling to find a project idea that actually feels worth spending 6+ months on. I don’t want to build just another basic CRUD app or something that exists only for the sake of a college project. I’d like to build a software project that solves a genuine real-world problem, even if the problem itself is small. If you’ve worked on something like this, have a project idea in mind, or know any interesting GitHub/open-source projects that could be expanded into a major project, I’d really appreciate your suggestions. Looking for something with enough scope for a group to work on for 6+ months. --- Comments --- [u/MachineElf_INFJ] Here are four major project ideas that fit the solarpunk philosophy while providing the technical depth required for a 6-month engineering project: 1. Peer-to-Peer Microgrid Energy Trading Platform (Decentralized Tech) The Problem: Homeowners and communities with solar panels often generate excess energy, but they have to sell it back to a centralized utility company at poor rates. The Solution: Build a localized, peer-to-peer energy trading system. You can use microcontrollers (like ESP32s) connected to smart meters or batteries to track energy generation and consumption. A lightweight distributed ledger or blockchain (running locally, not a massive energy-hungry one) securely r",
-   "comments_count": 30,
+   "body": "- Subreddit: r/teenagers Author: u/Negative_Sky_3449 Score: 988 | Comments: 578 Type: IMAGE Domain: i.redd.it They love bringing up trans suicide rate statistics and shit when arguing why trans = bad. And then they harass trans teenagers (by reposting their stuff, but they have no problem with doing it directly to them when OOP shows up in the comments), bodyshame trans people (even post monsters saying \"how did you know I'm trans\") (not even how their body looks), constantly hate on everything trans related, downvote people who are objectively right to hell, anything bad you can think of they do. Have they considered that these two things might be related? I'm not gonna specify which sub it is, but yall know which one. Young people (or 40 year olds larping) that like conserving stuff. Btw all the things that soyjack is saying are based on real posts and comments --- Comments --- [u/Hippostalker69] It can't be that hard to accept someone for who they want to be when they aren't hurting anyone [u/IshiiEnjoyer] The thing is those people think trans ppl are hurting people. I've seen 'arguments' like \"They will make children trans too\" and \"They're pedophiles\" or whatever [u/Kissa74] If trans people can magically make children trans, then can't cis people counter by turning the children back to cis? Even by their own deranged logic it doesn't make any sense [u/davomcbones_TTPPAC01] that is exactly what theyre trying to do, they are doing all they can to hide it all in a desperate",
+   "comments_count": 578,
    "score": 0,
    "relevant": false,
    "is_signal": false,
-   "reason": "作者是尚未有产品的学生在找项目想法，不属于已有产品、正在获客的 SaaS 创始人/独立开发者目标人群，评论区也无明确需求侧表达。",
-   "scored": true
-  },
-  {
-   "id": 6,
-   "title": "What’s a good example of a loud minority on Reddit that makes you think they’re actually the majority?",
-   "url": "https://www.reddit.com/r/AskReddit/comments/1vqbd41/whats_a_good_example_of_a_loud_minority_on_reddit/",
-   "subreddit": "",
-   "body": "- Subreddit: r/AskReddit Author: u/JTheStone Score: 14 | Comments: 162 --- Comments --- [u/ItIsSoOrdered23] Trans people. [u/LiteratureHungry1371] i forget where i read it but reddit's userbase polling always skews heavily male and young so any sub that centers a small demographic feels way bigger than it is. this site self selects for certain types of people and then those people assume everyone else thinks like them. [u/AVDLatex] Let me know when you’re blocked. [u/Ok-Peace3965] I get death threats even when I respectfully try to talk about my opinions on the topic. [u/AVDLatex] Me too. If you don’t accept the orthodoxy you are a Nazi and deserve to die. [u/ItIsSoOrdered23] Lmao, the trans Mafia stalked me here for years and they mod a huge percentage of reddit. [u/mason3991] Site made for free thinking, opens up, tons of people mad that people from all ideas come here. I don’t get conservatives on reddit. Edit: I agree with the person above me that you should block people who want I’ll upon others. I was mocking the op with them.",
-   "comments_count": 162,
-   "score": 0,
-   "relevant": false,
-   "is_signal": false,
-   "reason": "帖子讨论Reddit用户群偏差，与SaaS客户研究无关，作者非目标人群。",
+   "reason": "帖子内容与跨性别议题相关，作者非目标人群，无SaaS或客户研究需求，属于无关杂谈。",
    "scored": true
   },
   {
    "id": 7,
-   "title": "Research shows that the entire website of Reddit has become more negative over time. Moreover, the longer a given community exists, the more negative it becomes — and the longer a comment thread continues, the more negative the thread becomes",
-   "url": "https://www.reddit.com/r/science/comments/1vozcib/research_shows_that_the_entire_website_of_reddit/",
+   "title": "Anywhere I can find people with the same problem as me?",
+   "url": "https://www.reddit.com/r/findareddit/comments/x3oug1/anywhere_i_can_find_people_with_the_same_problem/",
    "subreddit": "",
-   "body": "- Subreddit: r/science Author: u/Wagamaga Score: 19530 | Comments: 1621 Type: LINK Domain: news.harvard.edu --- Comments --- [u/AutoModerator] Welcome to r/science! This is a heavily moderated subreddit in order to keep the discussion on science. However, we recognize that many people want to discuss how they feel the research relates to their own personal lives, so to give people a space to do that, personal anecdotes are allowed as responses to this comment. Any anecdotal comments elsewhere in the discussion will be removed and our [normal comment rules]( https://www.reddit.com/r/science/wiki/rules#wiki_comment_rules) apply to all other comments. --- Do you have an academic degree? We can verify your credentials in order to assign user flair indicating your area of expertise. [Click here to apply](https://www.reddit.com/r/science/wiki/flair/). --- User: u/Wagamaga Permalink: https://news.harvard.edu/gazette/story/2026/08/does-vitriol-make-you-feel-special/ --- I am a bot, and this action was performed automatically. Please [contact the moderators of this subreddit](/message/compose/?to=/r/science) if you have any questions or concerns. [u/Otaraka] Yeah, it’s pretty basic. The less grumpy people tend to just say it’s not worth it. [u/McFeedy] The majority of my ‘comments’ I’ll write out, decide it’s not worth it and delete it. I’ve also discovered the niche subreddits are full of extremely helpful and nice people. The primary subs are full of people just there to argue. [u/D",
-   "comments_count": 1621,
-   "score": 5,
+   "body": "- Subreddit: r/findareddit Author: u/360Genius Score: 1 | Comments: 5 Are you ever like \"I can't be the only one who \\_\\_\\_\"? I want to find other people with my problems so I can talk about them. --- Comments --- [u/[deleted]] Can’t Get laid. Lmao 🤣 [u/360Genius] That's not the problem I was thinking of but sure lmao [u/[deleted]] I knew u’d like it. lol 😂 [u/nbeforem] r/DoesAnybodyElse [u/360Genius] oh thx actually",
+   "comments_count": 5,
+   "score": 10,
    "relevant": false,
    "is_signal": false,
-   "reason": "帖子及评论讨论的是Reddit整体负面化趋势和用户发帖心理，与独立开发者寻找客户痛点、用Reddit做客户研究的需求完全无关。",
+   "reason": "作者是普通用户，想找有相同问题的人交流，并非独立开发者或客户研究需求，产品无法满足此需求。",
    "scored": true
   },
   {
-   "id": 9,
-   "title": "Customer Research on Reddit?",
-   "url": "https://www.reddit.com/r/SaaS/comments/1tb26ri/customer_research_on_reddit/",
+   "id": 8,
+   "title": "Are waitlists still useful, or do founders need better demand signals before launch?",
+   "url": "https://www.reddit.com/r/SaaS/comments/1tdzomr/are_waitlists_still_useful_or_do_founders_need/",
    "subreddit": "",
-   "body": "- Subreddit: r/SaaS Author: u/thewhitelynx Score: 3 | Comments: 16 I'm trying to figure out what kind of company to build and I feel lost on reddit grasping for straws in niche communities looking for pain points I can collect and address. Does anyone else struggle with this? What're the best techniques for using Reddit effectively to: 1) Find real, solvable problems for niche communities 2) How do you tell real pain from casual complaining? 3) Reach out / post on these communities for validation and eventually feedback on product 4) Do you ever reach out to posters/commenters for validation? If so, how do you do it without being spammy? Would love concrete workflows, search techniques, examples, or mistakes to avoid. Also would love to know who else struggles with this! There may be some interesting product play here. I feel like Reddit is needlessly hard to do research with.. --- Comments --- [u/mrsskonline] reddit is gold for customer research but only if youknow how to dig without getting buried. start by lurking in niche subs with search terms like \"i wish, frustrated, or why is it so hard\". those phrases often point to actual pain, not just venting. when you do reach out, lead with curousity not a pitch. one suggestion: have you thought about creating a lightweight template to track patterns you find. like a simple notion board with columns for problems, frequency and emotional intensity. it helps separate real signals from noise. [u/AutoModerator] Low-Effort/AI content",
-   "comments_count": 16,
+   "body": "- Subreddit: r/SaaS Author: u/LucianoMGuido Score: 5 | Comments: 11 I’ve been thinking about pre-launch validation lately. A lot of founders collect waitlist emails before launching, but I’m not sure a waitlist alone tells you much. 100 emails sounds good, but it doesn’t always answer: 1. who actually has the problem? 2. who would pay? 3. what features do people care about? 4. what objections keep repeating? 5. is this worth building or launching yet? I’m thinking about building a lightweight tool for this. Instead of just collecting emails, it would help founders capture stronger signals from a landing page or small widget: intent, votes, feature requests, comments, objections, and basic segmentation. \"Real signals\". Less like a discovery feed, more like a demand-signal layer before launch. I’d love to know how other SaaS founders are thinking about this. When validating a product, do you mostly care about collecting emails, or would clearer buyer intent signals be more useful? --- Comments --- [u/Most-Tension-8839] I'm going to share my personal experience. I launched a watchlist while I am still developing my product. Allowing me to at least get some signals that, on paper, people are interested. This way I can collect emails and reach people that might also talk about my product to their circle. In the meantime, I'm trying to secure an API provider (it's a FinTech/WealthTech tools, so they are expensive). I can negociate/leverage the fact I have some people registered whi",
+   "comments_count": 11,
    "score": 15,
    "relevant": false,
    "is_signal": false,
-   "reason": "作者仍在寻找创业想法阶段，尚无产品，不属于目标人群（已有产品并做客户研究的独立开发者）。",
+   "reason": "作者在讨论pre-launch验证和waitlist工具，未表达对Reddit客户研究的需求，且处于想法阶段，不属目标人群。",
    "scored": true
   },
   {
    "id": 10,
-   "title": "Are links to 3rd party websites that search for \"Hidden\" user history now prohibited?",
-   "url": "https://www.reddit.com/r/ModSupport/comments/1vo8b15/are_links_to_3rd_party_websites_that_search_for/",
+   "title": "Keeping track of leads shouldn't take this much work",
+   "url": "https://www.reddit.com/r/Entrepreneurs/comments/1vndewv/keeping_track_of_leads_shouldnt_take_this_much/",
    "subreddit": "",
-   "body": "- Subreddit: r/ModSupport Author: u/KarpGrinder Score: 23 | Comments: 40 Type: SELF Anti-Evil Operations recently purged several comments on my sub-Reddit that contained links to Arctic Shift. The removed comments were posted to prove that certain users were posting fiction, \"rage-bait\", and/or misleading content - and using Reddit privacy settings to conceal their malicious intent. The comments removed were all on separate posts and varied from 10~400 days old. So, are we no longer allowed to identify malicious users with evidence that they are acting in bad faith?? (Image of recent removals from moderation log): https://imgur.com/a/QuZdP2T --- Comments --- [u/Halaku] Keep using the evidence, don't post the link in the clear. Modteam retains the ability to resolve bad faith users, but they don't need to go into the specific tools of their investigation publicly. [u/Halaku] I wouldn't post them at all. You don't need to publicly prove someone's being a shit. Just determine they are, and action them. [u/PMulberry_] What Halaku said, don‘t post these links at all. Also, that isn‘t a obfuscated link in any way as clicking it (at least on the website) leads to Arctic Shift and because on the web you can easily get a preview of the URL (on a computer, hover over it, on a phone long press afaik). [u/Intelligent-Dot-8969] Your link isn't working. [u/PMulberry_] No, it is working. It‘s a link to arctic shift, but when clicking on it in the app it apparently redirects to Reddit search",
-   "comments_count": 40,
+   "body": "- Subreddit: r/Entrepreneurs Author: u/OrdinaryExtreme7844 Score: 20 | Comments: 25 I didn't expect keeping track of leads to become such a big part of trying to sell like between emails, calls, follow ups AND remembering who said what it feels like half the work is keeping everything organized enough that nobody falls through the cracks. I've tried putting more of it into a CRM but then maintaining it becomes another task on its own and at this point I'm more interested in reducing the admin around sales than adding another tool to the stack. --- Comments --- [u/StruggleOk5030] This sounds like a process problem more than a software problem cause if keeping track of leads is already becoming overwhelming then adding more automation could just make a messy process move faster. [u/OrdinaryExtreme7844] That's fair but I think there's a difference between automating the actual sales process and automating the boring record keeping around it. [u/StruggleOk5030] guess I wouldn't want software deciding EVERY interaction for me either and remembering that someone needs a follow up shouldn't require half my brain. Fair point [u/SearchLeast16] If you're already drowning, speeding things up just means you drown faster. I'd take a step back and figure out where the actual bottlenecks are before throwing more tools at it [u/LongjumpingEnd150] The problem for me isn't getting leads into a CRM but keeping everything accurate afterward and the second updating it becomes optional you end up ",
+   "comments_count": 25,
    "score": 0,
    "relevant": false,
    "is_signal": false,
-   "reason": "帖子讨论 Reddit 审核规则与第三方用户历史查询链接，作者是版主而非 SaaS 创业者，内容与客户调研需求无关。",
+   "reason": "作者痛点是销售线索管理和CRM维护，并非在Reddit上寻找潜在客户需求，与产品无关。",
    "scored": true
-  },
-  {
-   "id": 12,
-   "title": "i want to look at reddits of people who complain about genuinely trivial/unimportant things",
-   "url": "https://www.reddit.com/r/findareddit/comments/1om9k7p/i_want_to_look_at_reddits_of_people_who_complain/",
-   "subreddit": "",
-   "body": "- Subreddit: r/findareddit Author: u/Leather-Stock-6625 Score: 4 | Comments: 10 it probably sounds mean… i honestly just want to see what people consider major problems that really aren’t these days --- Comments --- [u/BrackenFernAnja] r/firstworldproblems [u/[deleted]] R/complainaboutanything R/rant Also my fckn favorite off the wall one that is kind of also complaints : R/the10thdentist [u/JellyPatient2038] r/firstworldproblems r/britishproblems [u/CalpisMelonCremeSoda] r/derailedbydetails [u/Rare_Competition20] /any\\_gaming\\_reddit I just lol about people who complain about why everything is wrong with their beloved game. ...It was so much better in the previous patch etc.... [u/Traditional_Rush_622] Take your pick. That's literally what reddit IS.",
-   "comments_count": 10,
-   "score": 0,
-   "relevant": false,
-   "is_signal": false,
-   "reason": "作者并非目标人群（无产品、无获客需求），只是好奇寻找吐槽琐事的 subreddit，与 SaaS 客户调研无关。",
-   "scored": true
-  },
-  {
-   "id": 14,
-   "title": "about to pull the trigger on a reddit monitoring setup this quarter, what should i actually be checking for?",
-   "url": "https://www.reddit.com/r/growthmarketing/comments/1ukon8o/about_to_pull_the_trigger_on_a_reddit_monitoring/",
-   "subreddit": "",
-   "body": "- Subreddit: r/growthmarketing Author: u/VanillaMeteor5_ Score: 14 | Comments: 12 boss finally approved budget for a proper social listening tool focused on reddit and im trying not to waste it on something that looks good in a demo and falls apart in real use. we mostly care about brand mentions, product feedback showing up in niche subreddits, and flagging when a thread is gaining traction before it blows up. not enterprise scale, mid-sized b2b saas. things im already side-eyeing: sentiment scoring that cant tell sarcasm from a real complaint, keyword alerts that are basically useless because they miss context, and dashboards that bury reddit inside a generic social feed with twitter and linkedin. what actually matters when youre evaluating these? anything that looked great on paper but disappointed you in practice? or honestly, is there a free or cheaper route that covers the basics without the bloated pricing? would love to hear what people actually use day to day. --- Comments --- [u/mentiondesk] Definitely prioritize tools that give you precise Reddit filters and real time alerts instead of generic social data dumps. Customizable keyword tracking and context aware AI matter way more than surface sentiment scores. For Reddit heavy monitoring, I’ve had good experience with ParseStream, it actually distinguishes between sarcasm, real issues, and quickly flags relevant threads before they blow up. Worth trying before going all in with an expensive stack. [u/jambonking] Hey,",
-   "comments_count": 12,
-   "score": 0,
-   "relevant": false,
-   "is_signal": false,
-   "reason": "",
-   "scored": false
   },
   {
    "id": 16,
-   "title": "How do you currently track when someone mentions your product on Reddit or HN?",
-   "url": "https://www.reddit.com/r/SaaS/comments/1ti3kih/how_do_you_currently_track_when_someone_mentions/",
+   "title": "My reddit is being extremely slow, notifications pop up after a few minutes 💔💔💔",
+   "url": "https://www.reddit.com/r/teenagers/comments/1vmo62x/my_reddit_is_being_extremely_slow_notifications/",
    "subreddit": "",
-   "body": "- Subreddit: r/SaaS Author: u/bedbisteca Score: 3 | Comments: 14 I've been trying to piece together a workflow for this and it feels more manual than it should be. Currently I'm using a mix of Google Alerts (misses a lot), manually checking a few subreddits, and occasionally searching HN. It works, but I miss things and it's a time sink. Curious what others are doing: Do you use a paid tool? Which one and is it worth it? Do you have a manual process that actually works? How often do you check? Do you get notified in real time or do a weekly sweep? Asking because I keep hearing \"you should monitor your brand\" but never see anyone talk about how they actually do it on a budget. --- Comments --- [u/BugFreeHire] i feel you on this. it's a grind to stay on top of mentions without sinking hours into it. i've tried setting up custom alerts on Reddit, but it's hit or miss. sometimes i catch stuff, other times not so much. no magic bullet here, just gotta keep at it. [u/Worth_Influence_7324] honestly the cheapest version is: google alerts + saved reddit searches + hn algolia once a day. real-time sounds nice, but daily is enough until mentions are actually happening a lot. the trick is searching intent words too, not just your brand name. stuff like \"alternative to X\", \"tool for Y\", \"anyone tried Z\". most misses come from only tracking the company name. [u/owlyvision] The cheapest setup I’ve seen work is a daily 10-minute sweep, not real-time. Save searches for brand name, common miss",
-   "comments_count": 14,
+   "body": "- Subreddit: r/teenagers Author: u/Fickle_Bandicoot4954 Score: 5 | Comments: 8 This happening for anyone else? --- Comments --- [u/TwitchyWinner79] YES SAME [u/Grand-Anybody6978] Yes, I'll give you notifications  [u/MidgetofDoomAMS] Yeah, ive noticed the site has been pretty laggy over the last couple days [u/Grand-Anybody6978] Can we fix it [u/Madrid-Kid11] I’m so sleepy, I’ll go to sleep earlier tonight [u/Grand-Anybody6978] Top 1% commenter, aka has no life [u/Grand-Anybody6978] Bandicoot, a obscure mouse in Australia  [u/lelman2000] same",
+   "comments_count": 8,
    "score": 0,
    "relevant": false,
    "is_signal": false,
-   "reason": "",
-   "scored": false
-  },
-  {
-   "id": 17,
-   "title": "I hate how reddit refuses to show the amount of downvotes on a post",
-   "url": "https://www.reddit.com/r/hatethissmug/comments/1vp2t60/i_hate_how_reddit_refuses_to_show_the_amount_of/",
-   "subreddit": "",
-   "body": "- Subreddit: r/hatethissmug Author: u/Pegga83 Score: 16990 | Comments: 478 Type: IMAGE Domain: i.redd.it Idk, reddit is just weak for that. Why can't i see how badly are people getting flamed in their own posts? It's similar to the removal of dislike button on youtube, just pointless. i dont understand the reason those things should be hidden from everyone else --- Comments --- [u/King-The-Wildfire] At least it's not on the level of YouTube yet. The level of toxic and fake positivity is insane. [u/RKO-Cutter] Worst part is Youtube there's the false hope of the \"return dislikes\" extensions, but none of them actually work the way you think it does [u/Bagabaga2019] YouTube has such a toxic user base and they try so hard to make it seem otherwise 😔 [u/GoldenGames360] change the thumbs up to a heart all you like, you will never be instagram, youtube! and while you're at it, STOP CHANGING THE DAMN UI! [u/DarkChaos0] \"I should make another UI change.\" ![gif](pgfcuqdzwjjh1) [u/Reasonable_Dig_9674] and lets not fix porn bots! [u/DarkChaos0] \"I should blacklist Kurzgesagt for AI.\" ![gif](9ycsjsnkpkjh1) [u/nsfwaltsarehard] \"But keep the slop channels and shorts. That's the move.\"",
-   "comments_count": 478,
-   "score": 0,
-   "relevant": false,
-   "is_signal": false,
-   "reason": "作者抱怨 Reddit 不显示 downvote 数量，与客户研究、SaaS 获客完全无关，非目标人群。",
-   "scored": true
-  },
-  {
-   "id": 18,
-   "title": "Where can I go to complain about the new Reddit requirement to expand posts when they're opened??? I can't think of a single upside to this and every post I open annoys me more. Is there a feedback subreddit or something?",
-   "url": "https://www.reddit.com/r/findareddit/comments/1u3y8ef/where_can_i_go_to_complain_about_the_new_reddit/",
-   "subreddit": "",
-   "body": "- Subreddit: r/findareddit Author: u/bxbrucem Score: 141 | Comments: 31 --- Comments --- [u/girls-say] The upside for Reddit is it gets the ad higher on the page. I hate it too. [u/DrDancealina] Ohhhh THATS why!!! Ugh [u/bxbrucem] Oh of course. Money grubbing is always the answer [u/ninetytwoturtles] Literally, why would i have clicked on the post if i didn’t want to read the entire thing? My guess is so that the ads show up closer to the top [u/Aruaz821] I’ve also noticed a bunch of extra line breaks between paragraphs. Weird update all around. [u/bxbrucem] Yes! The first time I saw it I blamed OP but since then I've seen it several times. Are they doing a scientific experiment to see how much we'll take before we collectively crash out?? [u/Sufficient-Guava-152] I wonder if this one is because they’ve made a change (for me, anyway) which makes it easier to make line breaks on mobile. Before I used to have to do a double space, double line break in order to get a new oaragraph, but now I can just type normally and it does it automatically. But if people don’t know that then there might be extra line breaks while we all get used to it. I too am seeing the “more” sign to expand posts and don’t like it either!",
-   "comments_count": 31,
-   "score": 0,
-   "relevant": false,
-   "is_signal": false,
-   "reason": "帖子是普通用户抱怨 Reddit 界面更新，与 SaaS 创始人客户研究或需求挖掘无关。",
+   "reason": "帖子是抱怨Reddit自身性能问题，作者为普通用户，与Indie hackers做客户研究的需求侧无关。",
    "scored": true
   }
  ],
- "duration_s": 100.6
+ "duration_s": 85.9
 }
