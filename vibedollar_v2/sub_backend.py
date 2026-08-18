@@ -87,6 +87,54 @@ def _get_conn() -> sqlite3.Connection:
     return conn
 
 
+# 供需缓存 (v4.2 复评修正 2026-08-18): 供需也注入打分判定 (llm_scorer._score_one),
+# 稳态不能丢 — 按产品缓存 24h TTL, 命中不调 LLM, 未命中才调并写缓存
+SUPPLY_DEMAND_TTL = 24 * 3600
+
+
+def _get_supply_demand_cached(product: str, cfg) -> dict | None:
+    """供需分析: 缓存命中(<24h) → 用缓存; 未命中 → 调 LLM 写缓存。失败返回 None。"""
+    try:
+        from pipeline.modules.hypothesis_generator import analyze_supply_demand
+        import json as _json
+        conn = _get_conn()
+        try:
+            conn.execute("""CREATE TABLE IF NOT EXISTS supply_demand_cache (
+                product TEXT PRIMARY KEY, sd_json TEXT, ts TEXT)""")
+            row = conn.execute(
+                "SELECT sd_json, ts FROM supply_demand_cache WHERE product=?",
+                (product,)).fetchone()
+            if row and row[0]:
+                try:
+                    ts = time.mktime(time.strptime(row[1], "%Y-%m-%d %H:%M:%S"))
+                    if time.time() - ts < SUPPLY_DEMAND_TTL:
+                        return _json.loads(row[0])  # 缓存命中
+                except (ValueError, _json.JSONDecodeError):
+                    pass
+        finally:
+            conn.close()
+        # 未命中 → 调 LLM
+        sd = analyze_supply_demand(product, cfg)
+        if sd:
+            conn = _get_conn()
+            try:
+                conn.execute("""CREATE TABLE IF NOT EXISTS supply_demand_cache (
+                    product TEXT PRIMARY KEY, sd_json TEXT, ts TEXT)""")
+                conn.execute(
+                    "INSERT OR REPLACE INTO supply_demand_cache (product, sd_json, ts) "
+                    "VALUES (?,?,?)",
+                    (product, _json.dumps(sd, ensure_ascii=False),
+                     time.strftime("%Y-%m-%d %H:%M:%S")))
+                conn.commit()
+            finally:
+                conn.close()
+            print(f"[sub-backend] 供需缓存: {product[:25]} 写入")
+        return sd
+    except Exception as _e:  # noqa: BLE001 — 缓存失败降级
+        print(f"[sub-backend] 供需缓存失败: {_e}")
+        return None
+
+
 def run_subscription_pipeline(sub_id: int, product: str, api_key: str) -> int:
     """后台跑一次完整管线, 产出入 lead_pool。返回入池条数。"""
     sys.path.insert(0, str(ROOT))
@@ -117,10 +165,10 @@ def run_subscription_pipeline(sub_id: int, product: str, api_key: str) -> int:
         print(f"[sub-backend] sub={sub_id} 中文描述 → 英文: {product[:30]}... → {product_en[:40]}...")
         product = product_en  # 全程用英文 (供需/M3/搜索/打分)
 
-    # [0.5] 供需分析 (2026-08-17 用户方案: product 模式最开头)
-    # v4.1.1 §4.6-3 修正 (2026-08-18 核对): 供需只服务 M3 角度 → 稳态(有池词)跳过,
-    # 稳态调用面 = 打分 + 翻译(仅中文) — 供需 LLM 不跑
-    supply_demand = None
+    # [0.5] 供需分析 (2026-08-18 v4.2 复评修正): 按产品缓存 24h TTL — 供需也服务打分判定
+    # (llm_scorer._score_one 注入供需四要素), 稳态跳过会导致打分丢上下文
+    # → 缓存方案: 命中(<24h)用缓存, 未命中才调 LLM 并写缓存 — 每产品每 24h 最多 1 次供需
+    supply_demand = _get_supply_demand_cached(product, cfg)
 
     # [1] M3 扩词 + M-sub 扩 sub (并行)
     # M4 (2026-08-18 方案 v4.1.1 §5 稳态): 有 keyword_monitor 池词 (source_products 含该产品)
@@ -154,14 +202,10 @@ def run_subscription_pipeline(sub_id: int, product: str, api_key: str) -> int:
         return expand_subreddits(product, None, cfg)
 
     if not pool_kws:  # 池空 → M3 生成 (冷启动/优化后首轮)
-        # 供需分析仅在 M3 路径跑 (v4.1.1 §4.6-3: 稳态跳 M3 一并跳过供需)
-        try:
-            supply_demand = analyze_supply_demand(product, cfg)
-            if supply_demand:
-                print(f"[sub-backend] sub={sub_id} 供需: 供给[{supply_demand.get('supply_side','')[:30]}] "
-                      f"需求[{supply_demand.get('demand_side','')[:30]}]")
-        except Exception as _e:  # noqa: BLE001
-            print(f"[sub-backend] sub={sub_id} 供需分析失败: {_e}")
+        # 供需已在 [0.5] 统一走缓存 (v4.2 复评修正: 缓存命中不调 LLM)
+        if supply_demand:
+            print(f"[sub-backend] sub={sub_id} 供需: 供给[{supply_demand.get('supply_side','')[:30]}] "
+                  f"需求[{supply_demand.get('demand_side','')[:30]}]")
         with ThreadPoolExecutor(max_workers=2) as ex:
             f_m3 = ex.submit(_m3)
             f_msub = ex.submit(_msub)
