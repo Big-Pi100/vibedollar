@@ -271,6 +271,22 @@ def run_subscription_pipeline(sub_id: int, product: str, api_key: str) -> int:
 
     _update_sub_stats(sub_id, n_inserted)
 
+    # M1 (2026-08-18 方案 v4.1.1): 按 lead_pool.kw 统计每词入池数 → 回填 kw_feedback.n_pooled
+    # 词维度表现 = 入池数 (n_pooled), 供 M2 承诺检查/M3 LLM 上下文 (v4 §4.0-C)
+    if n_inserted > 0:
+        try:
+            from vibedollar_v2.pipeline.feedback import record_kw_pooled
+            conn = _get_conn()
+            try:
+                for kw_src, cnt in conn.execute(
+                        "SELECT kw, COUNT(*) FROM lead_pool "
+                        "WHERE sub_id=? AND kw!='' GROUP BY kw", (sub_id,)).fetchall():
+                    record_kw_pooled(kw_src, cnt)
+            finally:
+                conn.close()
+        except Exception as _e:
+            print(f"[sub-backend] sub={sub_id} n_pooled 回填跳过: {_e}")
+
     # [5] 阶段 2: 扩词优化 loop — 决策→monitor 池→挤出低价值 (每日管线即优化燃料)
     try:
         from vibedollar_v2.pipeline.monitor import run_optimize
