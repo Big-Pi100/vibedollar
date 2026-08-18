@@ -414,13 +414,17 @@ def rollback_check() -> dict:
     """每日调度: kw_backup pending → 新词观察满 → hit_rate 差 → 恢复旧词。
 
     v4.1.1 §4.5: status=pending/kept/rolled_back 防重复判定。
+    表不存在 (未发生过替换) → 返回空, 不抛异常 (调度日志干净)。
     """
     conn = _conn()
     try:
         now = time.strftime("%Y-%m-%d %H:%M:%S")
-        backups = conn.execute(
-            "SELECT id, kw, hit_rate, replaced_by, product FROM kw_backup "
-            "WHERE status='pending'").fetchall()
+        try:
+            backups = conn.execute(
+                "SELECT id, kw, hit_rate, replaced_by, product FROM kw_backup "
+                "WHERE status='pending'").fetchall()
+        except sqlite3.OperationalError:
+            return {"rolled_back": [], "kept": []}
         rolled_back, kept = [], []
         for bid, old_kw, old_hr, new_kw, product in backups:
             # 观察期: 新词 query_count
