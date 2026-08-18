@@ -50,12 +50,22 @@ SEARCH_DEADLINE = 40.0    # 搜索阶段独立上限 (v2: M3/M-sub 不占搜索�
 SUB_LIMITS = {"free": 1, "starter": 5, "pro": 20}  # 每档最大订阅数
 
 
+def _migrate_add_column(conn: sqlite3.Connection, table: str, col: str,
+                        ddl: str) -> None:
+    """幂等加列 (老库补新列不报错)。"""
+    cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    if col not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+
+
 def _init_db() -> sqlite3.Connection:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(DB_PATH))
     conn.execute("""CREATE TABLE IF NOT EXISTS api_keys (
         api_key TEXT PRIMARY KEY, email TEXT, credit_usd REAL DEFAULT 0,
         created_at TEXT, status TEXT DEFAULT 'active', tier TEXT DEFAULT 'free')""")
+    # M2 (2026-08-18 方案 v4.1.1): last_active_at — 活跃过滤 (承诺检查防"不领取"污染)
+    _migrate_add_column(conn, "api_keys", "last_active_at", "TEXT DEFAULT ''")
     conn.execute("""CREATE TABLE IF NOT EXISTS verification_codes (
         email TEXT PRIMARY KEY, code TEXT, created_at TEXT, verified INTEGER DEFAULT 0,
         attempts INTEGER DEFAULT 0, locked_until TEXT)""")
@@ -321,6 +331,9 @@ def vibe_subscribe(
             "INSERT INTO product_subs (api_key, product, status, created_at) VALUES (?,?,?,?)",
             (key, product, "active", now))
         sub_id = cur.lastrowid
+        # M2: 订阅即活跃
+        conn.execute("UPDATE api_keys SET last_active_at=? WHERE api_key=?",
+                     (now, key))
         conn.commit()
     finally:
         conn.close()
@@ -356,6 +369,9 @@ def vibe_leads(
         if not row:
             return {"ok": False, "error": "invalid API key"}
         tier = row[0]
+        # M2: 领取即活跃 (活跃过滤: 最近 7 天有领取才触发优化)
+        conn.execute("UPDATE api_keys SET last_active_at=? WHERE api_key=?",
+                     (time.strftime("%Y-%m-%d %H:%M:%S"), key))
 
         # 验证订阅归属
         sub = conn.execute(
