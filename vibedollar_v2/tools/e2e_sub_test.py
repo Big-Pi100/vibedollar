@@ -11,7 +11,7 @@ import sqlite3
 import time
 import httpx
 
-BASE = "http://127.0.0.1:8770/mcp"
+BASE = "http://127.0.0.1:8769/mcp"  # v4 (2026-08-18): 服务已从 8770 改 8769
 DB = "data/mcp_store.db"
 
 
