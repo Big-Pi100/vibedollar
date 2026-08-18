@@ -47,7 +47,9 @@ PIPELINE_DEADLINE = 50.0  # 全流程上限 (M3 30s + 搜索 15s + 打分余量)
 SEARCH_DEADLINE = 40.0    # 搜索阶段独立上限 (v2: M3/M-sub 不占搜索预算)
 
 # ── 订阅模式 (v2.2: product 监控订阅) ──────────────────
-SUB_LIMITS = {"free": 1, "starter": 5, "pro": 20}  # 每档最大订阅数
+# 2026-08-18 20:11 收紧 (用户定调: 开发者聚焦 1-2 产品, 线索密度决定销售可行性):
+#   starter 5→2, pro 20→10 — 3000÷10=300 条/产品/月 有销售意义 (vs ÷20=150 太少)
+SUB_LIMITS = {"free": 1, "starter": 2, "pro": 10}  # 每档最大订阅数
 
 
 def _migrate_add_column(conn: sqlite3.Connection, table: str, col: str,
