@@ -23,6 +23,71 @@ PULL_MULTIPLIER = 3          # v3.1: 拉帖量 max_results×3 (arctic 3条→更
 ANCHOR_PULL_LIMIT = 50       # v3.1: 锚点拉帖 limit 固定 50 (实测稳定上限: 100 无收益)
 ANCHOR_CONCURRENCY = 2       # v3.1: 锚点并发 2 (6 并发 → ArcticShift 422 风暴)
 
+# ── 词级搜索缓存 (2026-08-18 用户方案: 共享词跨产品复用搜索) ──
+# 多个产品共用一个 keyword 时, 每个订阅管线独立搜索 = 重复请求
+# → 词 → 结果缓存 (24h TTL, 覆盖 SUB_RUN_INTERVAL=20h), 命中直接复用
+# 数据是公开 Reddit 帖 (无跨用户隔离问题); 帖保留 search_keyword 字段 (归因不丢)
+SEARCH_CACHE_TTL = 24 * 3600
+SEARCH_CACHE_DB = None  # 延迟初始化 (与 sub_backend 同库)
+
+
+def _cache_db():
+    """词级搜索缓存 DB (与主库同路径, 幂等建表)。"""
+    import os
+    import sqlite3
+    from pathlib import Path
+    global SEARCH_CACHE_DB
+    if SEARCH_CACHE_DB:
+        return SEARCH_CACHE_DB
+    db_path = Path(os.getenv("VIBEDOLLAR_DB",
+                              str(Path(__file__).parent.parent.parent.parent / "data" / "mcp_store.db")))
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    # check_same_thread=False: _set_search_cache 在词级并行 worker 线程调用 (v3.3 线程池)
+    # SQLite 自带串行化 + timeout=10 保护并发写
+    conn = sqlite3.connect(str(db_path), timeout=10, check_same_thread=False)
+    conn.execute("""CREATE TABLE IF NOT EXISTS search_cache (
+        keyword TEXT PRIMARY KEY, results_json TEXT, ts TEXT)""")
+    conn.commit()
+    SEARCH_CACHE_DB = conn
+    return conn
+
+
+def _get_search_cache(keyword: str) -> list | None:
+    """读词缓存 (命中且 < TTL → 返回 dict 列表; 否则 None)。"""
+    try:
+        import json as _json
+        conn = _cache_db()
+        row = conn.execute("SELECT results_json, ts FROM search_cache WHERE keyword=?",
+                           (keyword,)).fetchone()
+        if not row or not row[0]:
+            return None
+        try:
+            ts = time.mktime(time.strptime(row[1], "%Y-%m-%d %H:%M:%S"))
+            if time.time() - ts < SEARCH_CACHE_TTL:
+                data = _json.loads(row[0])
+                return data if isinstance(data, list) else None
+        except (ValueError, _json.JSONDecodeError):
+            pass
+        return None
+    except Exception:  # noqa: BLE001 — 缓存故障降级为真实搜索
+        return None
+
+
+def _set_search_cache(keyword: str, results: list) -> None:
+    """写词缓存 (JSON 序列化 provider 原始 dict 列表, 含 search_keyword)。"""
+    try:
+        import json as _json
+        if not results:
+            return  # 空结果不缓存 (下次重搜, 防词永远命中空)
+        conn = _cache_db()
+        conn.execute(
+            "INSERT OR REPLACE INTO search_cache (keyword, results_json, ts) VALUES (?,?,?)",
+            (keyword, _json.dumps(results, ensure_ascii=False),
+             time.strftime("%Y-%m-%d %H:%M:%S")))
+        conn.commit()
+    except Exception:  # noqa: BLE001
+        pass
+
 
 def _norm_post_id(url: str) -> str:
     """URL/permalink → Reddit post id (统一去重键, C3)。"""
@@ -145,8 +210,14 @@ def collect_multi_source(
                 def _search_kw(kw: str) -> list:
                     if time.time() > prov_deadline:
                         return []
+                    # 词级缓存 (2026-08-18): 共享词跨产品复用搜索结果
+                    cached = _get_search_cache(kw)
+                    if cached:
+                        return cached
                     try:
-                        return prov.search_posts(kw, max(1, max_results // max(1, len(keywords))))
+                        r = prov.search_posts(kw, max(1, max_results // max(1, len(keywords))))
+                        _set_search_cache(kw, r)
+                        return r
                     except Exception:  # noqa: BLE001 — 单词失败跳过
                         return []
 
