@@ -55,7 +55,9 @@ def _get_conn() -> sqlite3.Connection:
         api_key TEXT NOT NULL, product TEXT NOT NULL,
         status TEXT DEFAULT 'active', created_at TEXT,
         last_run_at TEXT DEFAULT '', last_run_n INTEGER DEFAULT 0,
-        total_leads INTEGER DEFAULT 0)""")
+        total_leads INTEGER DEFAULT 0, sd_json TEXT DEFAULT '')""")
+    # 2026-08-19 用户方案: 供需恒值合并进 product_subs (跑完即定, 无 TTL)
+    _migrate_add_column(conn, "product_subs", "sd_json", "TEXT DEFAULT ''")
     conn.execute("""CREATE TABLE IF NOT EXISTS lead_pool (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         sub_id INTEGER NOT NULL, api_key TEXT NOT NULL, url TEXT NOT NULL,
@@ -87,51 +89,43 @@ def _get_conn() -> sqlite3.Connection:
     return conn
 
 
-# 供需缓存 (v4.2 复评修正 2026-08-18): 供需也注入打分判定 (llm_scorer._score_one),
-# 稳态不能丢 — 按产品缓存 24h TTL, 命中不调 LLM, 未命中才调并写缓存
-SUPPLY_DEMAND_TTL = 24 * 3600
+# 供需分析 (2026-08-19 用户方案): 恒值, 合并进 product_subs.sd_json
+# 产品供需是静态属性 (供给侧/需求侧/核心摩擦), 非动态指标 → 跑一次永久有效, 无 TTL
 
 
-def _get_supply_demand_cached(product: str, cfg) -> dict | None:
-    """供需分析: 缓存命中(<24h) → 用缓存; 未命中 → 调 LLM 写缓存。失败返回 None。"""
+def _get_supply_demand_cached(sub_id: int, product: str, cfg) -> dict | None:
+    """供需分析 (2026-08-19 用户方案): 恒值, 合并进 product_subs.sd_json。
+
+    产品供需 (供给侧/需求侧/核心摩擦/需求方痛点) 是产品静态属性, 非动态指标
+    → 跑一次写 product_subs.sd_json, 永久有效 (无 TTL); 除非显式重跑(不设此路径)
+    → 空则调 LLM 计算并写回; 失败返回 None (打分降级, 不阻塞管线)
+    """
     try:
         from pipeline.modules.hypothesis_generator import analyze_supply_demand
         import json as _json
         conn = _get_conn()
         try:
-            conn.execute("""CREATE TABLE IF NOT EXISTS supply_demand_cache (
-                product TEXT PRIMARY KEY, sd_json TEXT, ts TEXT)""")
             row = conn.execute(
-                "SELECT sd_json, ts FROM supply_demand_cache WHERE product=?",
-                (product,)).fetchone()
+                "SELECT sd_json FROM product_subs WHERE id=?", (sub_id,)).fetchone()
             if row and row[0]:
-                try:
-                    ts = time.mktime(time.strptime(row[1], "%Y-%m-%d %H:%M:%S"))
-                    if time.time() - ts < SUPPLY_DEMAND_TTL:
-                        return _json.loads(row[0])  # 缓存命中
-                except (ValueError, _json.JSONDecodeError):
-                    pass
+                return _json.loads(row[0])  # 已算过, 直接返回 (恒值)
         finally:
             conn.close()
-        # 未命中 → 调 LLM
+        # 未算过 → 调 LLM
         sd = analyze_supply_demand(product, cfg)
         if sd:
             conn = _get_conn()
             try:
-                conn.execute("""CREATE TABLE IF NOT EXISTS supply_demand_cache (
-                    product TEXT PRIMARY KEY, sd_json TEXT, ts TEXT)""")
                 conn.execute(
-                    "INSERT OR REPLACE INTO supply_demand_cache (product, sd_json, ts) "
-                    "VALUES (?,?,?)",
-                    (product, _json.dumps(sd, ensure_ascii=False),
-                     time.strftime("%Y-%m-%d %H:%M:%S")))
+                    "UPDATE product_subs SET sd_json=? WHERE id=?",
+                    (_json.dumps(sd, ensure_ascii=False), sub_id))
                 conn.commit()
             finally:
                 conn.close()
-            print(f"[sub-backend] 供需缓存: {product[:25]} 写入")
+            print(f"[sub-backend] sub={sub_id} 供需写入 product_subs (恒值)")
         return sd
-    except Exception as _e:  # noqa: BLE001 — 缓存失败降级
-        print(f"[sub-backend] 供需缓存失败: {_e}")
+    except Exception as _e:  # noqa: BLE001 — 失败降级
+        print(f"[sub-backend] 供需分析失败: {_e}")
         return None
 
 
@@ -165,10 +159,9 @@ def run_subscription_pipeline(sub_id: int, product: str, api_key: str) -> int:
         print(f"[sub-backend] sub={sub_id} 中文描述 → 英文: {product[:30]}... → {product_en[:40]}...")
         product = product_en  # 全程用英文 (供需/M3/搜索/打分)
 
-    # [0.5] 供需分析 (2026-08-18 v4.2 复评修正): 按产品缓存 24h TTL — 供需也服务打分判定
-    # (llm_scorer._score_one 注入供需四要素), 稳态跳过会导致打分丢上下文
-    # → 缓存方案: 命中(<24h)用缓存, 未命中才调 LLM 并写缓存 — 每产品每 24h 最多 1 次供需
-    supply_demand = _get_supply_demand_cached(product, cfg)
+    # [0.5] 供需分析 (2026-08-19 用户方案): 恒值合并进 product_subs.sd_json
+    # 供需也服务打分判定 (llm_scorer._score_one 注入四要素) → 跑一次永久有效, 无 TTL
+    supply_demand = _get_supply_demand_cached(sub_id, product, cfg)
 
     # [1] M3 扩词 + M-sub 扩 sub (并行)
     # M4 (2026-08-18 方案 v4.1.1 §5 稳态): 有 keyword_monitor 池词 (source_products 含该产品)
