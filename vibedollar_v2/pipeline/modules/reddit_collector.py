@@ -47,6 +47,7 @@ def _to_posts(items) -> list[RedditPost]:
                 comments_count=x.get("comments_count", 0),
                 body=x.get("body", ""),
                 comments=x.get("comments", []),
+                search_keyword=x.get("search_keyword", ""),  # M0: per-帖归因
             ))
     return out
 
@@ -208,7 +209,28 @@ def collect_multi_source(
 
     # 合并去重 (post id)
     merged = _dedup(all_posts)
-    return merged, {"source_stats": stats}
+
+    # M0 (2026-08-18 方案 v4.1): per-词/per-sub 真实命中数回传 (废弃均分假数据)
+    # 归因语义 (§4.6-1): 搜索型源帖 search_keyword = M3 词 → 归 kw_hits;
+    #                   锚点路径帖 (arctic) search_keyword = 锚点 sub 名 (裸名, 无 r/) → 归 sub_hits
+    # 判定: sk 是锚点 sub 名 (或带 r/ 前缀的 sub) → sub; 否则 → kw (坑1 r/ 归一, 坑2 归因, 坑3 去重后口径)
+    anchor_names = set()
+    for a in (sub_anchors or []):
+        s = a.get("sub", "").lstrip("r/")
+        if s:
+            anchor_names.add(s)
+    kw_hits: dict[str, int] = {}
+    sub_hits: dict[str, int] = {}
+    for p in merged:
+        sk = getattr(p, "search_keyword", "") or ""  # RedditPost 属性 (M0)
+        if not sk:
+            continue
+        bare = sk[2:] if sk.startswith("r/") else sk
+        if bare in anchor_names:
+            sub_hits[bare] = sub_hits.get(bare, 0) + 1
+        else:
+            kw_hits[bare] = kw_hits.get(bare, 0) + 1
+    return merged, {"source_stats": stats, "kw_hits": kw_hits, "sub_hits": sub_hits}
 
 
 def exclude_delivered(posts: list[RedditPost], delivered_urls: set[str]) -> list[RedditPost]:

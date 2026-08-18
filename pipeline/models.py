@@ -73,6 +73,7 @@ class RedditPost:
     comments_count: int = 0
     body: str = ""
     comments: list[dict] = field(default_factory=list)
+    search_keyword: str = ""   # M0 (2026-08-18): 来源词/来源sub (per-帖归因用)
 
 
 @dataclass

@@ -38,6 +38,14 @@ JOB_RETRY_BASE = 600                # 重试退避基数 (10min), 指数: 10/20/
 QUEUE_POLL_SEC = 5                  # worker 空转轮询间隔
 
 
+def _migrate_add_column(conn: sqlite3.Connection, table: str, col: str,
+                        ddl: str) -> None:
+    """幂等加列 (老库补新列不报错)。"""
+    cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    if col not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+
+
 def _get_conn() -> sqlite3.Connection:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(DB_PATH))
@@ -54,7 +62,10 @@ def _get_conn() -> sqlite3.Connection:
         title TEXT DEFAULT '', subreddit TEXT DEFAULT '',
         score INTEGER DEFAULT 0, reason TEXT DEFAULT '', intent TEXT DEFAULT '',
         status TEXT DEFAULT 'new', created_at TEXT, delivered_at TEXT DEFAULT '',
+        kw TEXT DEFAULT '',   -- M0 (2026-08-18): 来源词 (取帖 search_keyword) — 回溯词产出 n_pooled
         UNIQUE(sub_id, url))""")
+    # M0: 老库补列 (幂等)
+    _migrate_add_column(conn, "lead_pool", "kw", "TEXT DEFAULT ''")
     conn.execute("""CREATE TABLE IF NOT EXISTS delivered_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT, api_key TEXT, url TEXT, ts TEXT,
         title TEXT DEFAULT '', subreddit TEXT DEFAULT '',
@@ -164,18 +175,27 @@ def run_subscription_pipeline(sub_id: int, product: str, api_key: str) -> int:
                 # 合并去重
                 seen_ids = {p.url for p in posts}
                 posts.extend(p for p in posts2 if p.url not in seen_ids)
+                # M0: 重试的 hits 合并进 meta (重试补充候选的贡献也归因)
+                for k, v in (meta2.get("kw_hits") or {}).items():
+                    meta.setdefault("kw_hits", {})[k] = meta["kw_hits"].get(k, 0) + v
+                for k, v in (meta2.get("sub_hits") or {}).items():
+                    meta.setdefault("sub_hits", {})[k] = meta["sub_hits"].get(k, 0) + v
                 print(f"[sub-backend] sub={sub_id} 重试 +{len(posts2)} 候选, 总 {len(posts)} @ {time.time()-t0:.0f}s")
 
-    # [2.5] 词/sub 反馈记录 (阶段 2: 每日管线即优化燃料 — 必须记录才有数据)
+    # [2.5] 词/sub 反馈记录 (M0: 真实每词/每sub命中, 废弃均分 len(posts)//len(kw))
+    # 归因语义 (§4.6-1): kw_hits 只含搜索型源对 M3 词的贡献; sub_hits 只含锚点路径产出
     try:
         from vibedollar_v2.pipeline.feedback import record_kw, record_sub
         pool_empty = len(posts) == 0
         kw_angle_map = {x["kw"]: x.get("angle", "") for x in kw_angles}
+        kw_hits = meta.get("kw_hits") or {}
+        sub_hits = meta.get("sub_hits") or {}
         for kw in keywords:
             record_kw(kw, kw_angle_map.get(kw, ""),
-                      hit=len(posts) // max(1, len(keywords)), pool_empty=pool_empty)
+                      hit=kw_hits.get(kw, 0), pool_empty=pool_empty)
         for s in subs:
-            record_sub(s["sub"], hit=len(posts) // max(1, len(subs)), pool_empty=pool_empty)
+            record_sub(s["sub"].lstrip("r/"),  # r/ 归一 (坑1: 计数键已裸名, sub 参数可能带前缀)
+                       hit=sub_hits.get(s["sub"].lstrip("r/"), 0), pool_empty=pool_empty)
     except Exception as _e:
         print(f"[sub-backend] sub={sub_id} 反馈记录跳过: {_e}")
 
@@ -235,12 +255,13 @@ def run_subscription_pipeline(sub_id: int, product: str, api_key: str) -> int:
             p = remaining[i]
             sc = s.get("score", 0)
             intent = "strong" if sc >= 60 else "medium" if sc >= 30 else "weak"
+            kw_src = getattr(p, "search_keyword", "") or ""   # M0: 来源词 (回溯 n_pooled)
             conn.execute(
                 "INSERT OR IGNORE INTO lead_pool "
-                "(sub_id, api_key, url, title, subreddit, score, reason, intent, status, created_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                "(sub_id, api_key, url, title, subreddit, score, reason, intent, status, created_at, kw) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (sub_id, api_key, p.url, p.title, p.subreddit, sc,
-                 s.get("reason", ""), intent, "new", now))
+                 s.get("reason", ""), intent, "new", now, kw_src))
         conn.commit()
         after = conn.execute(
             "SELECT COUNT(*) FROM lead_pool WHERE sub_id=?", (sub_id,)).fetchone()[0]
