@@ -51,3 +51,4 @@ data/posts.db.backup-*
 data/posts.db.backup-*
 libs/xpoz/
 node_modules/
+vibedollar_v2/data/*.db
