@@ -24,12 +24,18 @@ DATA_DIR = ROOT / "data"
 DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(DATA_DIR / "mcp_store.db")))
 
 # ── 后台常量 ─────────────────────────────────────────
-BACKEND_CHECK_INTERVAL = 3600       # 循环检查间隔 (1h)
+BACKEND_CHECK_INTERVAL = 3600       # 调度循环检查间隔 (1h)
 SUB_RUN_INTERVAL = 20 * 3600        # 同一订阅最少间隔 (20h ≈ 每天一次)
 BACKEND_SEARCH_DEADLINE = 90.0      # 搜索预算 (vs vibe_reddit 40s)
 BACKEND_SCORE_TIMEOUT = 120         # 打分超时 (vs vibe_reddit 60s)
 BACKEND_MAX_SCORE_BATCH = 40        # 打分截断上限 (vs vibe_reddit 30)
 MIN_CANDIDATES_FOR_RETRY = 5        # 候选 < 此数则重试失败源
+
+# ── 异步队列 (v5.0, 2026-08-18 用户方案 C: 队列排序+错误重试顺畅) ──
+WORKER_COUNT = 2                    # worker 线程数 (串行 1 → 3 并发, 吞吐 ×3)
+JOB_MAX_ATTEMPTS = 4                # 任务最大尝试 (1 次 + 3 次重试)
+JOB_RETRY_BASE = 600                # 重试退避基数 (10min), 指数: 10/20/40min
+QUEUE_POLL_SEC = 5                  # worker 空转轮询间隔
 
 
 def _get_conn() -> sqlite3.Connection:
@@ -54,6 +60,18 @@ def _get_conn() -> sqlite3.Connection:
         title TEXT DEFAULT '', subreddit TEXT DEFAULT '',
         outcome TEXT DEFAULT '', marked_at TEXT DEFAULT '',
         revisit_count INT DEFAULT 0, last_revisit TEXT DEFAULT '')""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS job_queue (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sub_id INTEGER NOT NULL, api_key TEXT NOT NULL, product TEXT NOT NULL,
+        priority INTEGER DEFAULT 2,        -- 1=Pro 2=Starter (低值先跑)
+        status TEXT DEFAULT 'pending',     -- pending/running/success/failed
+        attempts INTEGER DEFAULT 0,        -- 已尝试次数
+        max_attempts INTEGER DEFAULT 4,    -- 最大尝试 (1 + 3 重试)
+        next_run_at TEXT DEFAULT '',       -- 退避后下次执行时间
+        last_error TEXT DEFAULT '',
+        created_at TEXT, updated_at TEXT DEFAULT '')""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_job_pick ON job_queue"
+                 "(status, next_run_at, priority)")
     conn.commit()
     return conn
 
@@ -266,12 +284,124 @@ def _update_sub_stats(sub_id: int, n_new: int):
         conn.close()
 
 
-def backend_loop():
-    """后台定时循环: 每小时检查 active 订阅, 到期则跑管线。"""
-    # 统一 sys.path (backend_loop 可能被 mcp_server 直接 import 启动, 无路径上下文)
+# ── 异步任务队列 (v5.0 用户方案 C) ─────────────────────
+def _job_priority(api_key: str) -> int:
+    """任务优先级: Pro=1, 其他=2 (低值先跑)。查 api_keys tier。"""
+    try:
+        conn = _get_conn()
+        row = conn.execute("SELECT tier FROM api_keys WHERE api_key=?", (api_key,)).fetchone()
+        conn.close()
+        return 1 if row and row[0] == "pro" else 2
+    except Exception:  # noqa: BLE001
+        return 2
+
+
+def enqueue_sub(sub_id: int, product: str, api_key: str,
+                force: bool = False) -> bool:
+    """订阅入队 (幂等): 已有 pending/running 任务不重复入队。
+
+    force=True (即时触发) 时忽略 pending 检查 (trigger_immediate 用)。
+    """
+    conn = _get_conn()
+    try:
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        if not force:
+            dup = conn.execute(
+                "SELECT 1 FROM job_queue WHERE sub_id=? AND status IN ('pending','running')",
+                (sub_id,)).fetchone()
+            if dup:
+                return False  # 已在队列/执行中, 不重复
+        conn.execute(
+            "INSERT INTO job_queue (sub_id, api_key, product, priority, status, "
+            "created_at, updated_at) VALUES (?,?,?,?, 'pending', ?, ?)",
+            (sub_id, api_key, product, _job_priority(api_key), now, now))
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
+
+def _pick_job() -> tuple | None:
+    """取一个可执行任务: pending 且 next_run_at 到期, 按 priority+id 排序。"""
+    conn = _get_conn()
+    try:
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        row = conn.execute(
+            "SELECT id, sub_id, api_key, product, attempts, max_attempts "
+            "FROM job_queue WHERE status='pending' AND (next_run_at='' OR next_run_at <= ?) "
+            "ORDER BY priority ASC, id ASC LIMIT 1",
+            (now,)).fetchone()
+        if row:
+            conn.execute(
+                "UPDATE job_queue SET status='running', updated_at=? WHERE id=?",
+                (now, row[0]))
+            conn.commit()
+        return row
+    finally:
+        conn.close()
+
+
+def _finish_job(job_id: int, success: bool, error: str = "",
+                attempts: int = 0, max_attempts: int = 4) -> None:
+    """任务结束: 成功→success; 失败→attempts+1, 未超限→退避后 pending, 超限→failed。"""
+    conn = _get_conn()
+    try:
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        if success:
+            conn.execute(
+                "UPDATE job_queue SET status='success', last_error='', updated_at=? WHERE id=?",
+                (now, job_id))
+        else:
+            # 失败: 计算下次尝试
+            next_attempt = attempts + 1
+            if next_attempt >= max_attempts:
+                conn.execute(
+                    "UPDATE job_queue SET status='failed', last_error=?, updated_at=? WHERE id=?",
+                    (error[:300], now, job_id))
+                print(f"[job] #{job_id} 超限失败 ({max_attempts} 次): {error[:80]}")
+            else:
+                backoff = JOB_RETRY_BASE * (2 ** (next_attempt - 1))  # 10/20/40min
+                next_at = time.strftime("%Y-%m-%d %H:%M:%S",
+                                        time.localtime(time.time() + backoff))
+                conn.execute(
+                    "UPDATE job_queue SET status='pending', attempts=?, next_run_at=?, "
+                    "last_error=?, updated_at=? WHERE id=?",
+                    (next_attempt, next_at, error[:300], now, job_id))
+                print(f"[job] #{job_id} 失败重试 {next_attempt}/{max_attempts} "
+                      f"@ {backoff//60}min: {error[:60]}")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _worker(name: str):
+    """worker 线程: 循环取任务执行, 失败入重试, 空转轮询。"""
+    print(f"[worker-{name}] 启动")
+    while True:
+        try:
+            job = _pick_job()
+            if not job:
+                time.sleep(QUEUE_POLL_SEC)
+                continue
+            job_id, sub_id, api_key, product, attempts, max_attempts = job
+            print(f"[worker-{name}] #{job_id} 执行 sub={sub_id} {product[:30]}")
+            try:
+                n = run_subscription_pipeline(sub_id, product, api_key)
+                _finish_job(job_id, True)
+                print(f"[worker-{name}] #{job_id} 成功入池 {n}")
+            except Exception as e:  # noqa: BLE001 — 任务失败走重试
+                _finish_job(job_id, False, str(e), attempts, max_attempts)
+        except Exception as e:  # noqa: BLE001 — worker 自身异常不崩
+            print(f"[worker-{name}] 异常: {e}")
+            time.sleep(QUEUE_POLL_SEC)
+
+
+def scheduler_loop():
+    """调度线程: 每 1h 扫到期订阅 → 入队 (幂等)。不再串行执行。"""
+    # 统一 sys.path (可能被 mcp_server 直接 import 启动, 无路径上下文)
     sys.path.insert(0, str(ROOT))
     sys.path.insert(0, str(ROOT.parent))
-    print("[sub-backend] 循环启动")
+    print("[sub-backend] 调度循环启动")
     while True:
         try:
             conn = _get_conn()
@@ -285,15 +415,15 @@ def backend_loop():
             conn.close()
 
             if subs:
-                print(f"[sub-backend] 发现 {len(subs)} 个到期订阅")
-
+                print(f"[sub-backend] 发现 {len(subs)} 个到期订阅 → 入队")
+            n_enq = 0
             for sub_id, api_key, product in subs:
-                try:
-                    run_subscription_pipeline(sub_id, product, api_key)
-                except Exception as e:
-                    print(f"[sub-backend] sub {sub_id} 管线异常: {e}")
+                if enqueue_sub(sub_id, product, api_key):
+                    n_enq += 1
+            if n_enq:
+                print(f"[sub-backend] 入队 {n_enq} 个")
         except Exception as e:
-            print(f"[sub-backend] 循环异常: {e}")
+            print(f"[sub-backend] 调度异常: {e}")
 
         # 阶段 3: 源健康告警 + eval_pool 规则蒸馏 (每小时循环顺带跑)
         try:
@@ -314,18 +444,16 @@ def backend_loop():
 
 
 def start_backend():
-    """启动后台线程 (非阻塞, daemon)"""
-    t = threading.Thread(target=backend_loop, daemon=True, name="sub-backend")
+    """启动后台: 1 调度线程 + N worker 线程 (全 daemon)。"""
+    t = threading.Thread(target=scheduler_loop, daemon=True, name="sub-scheduler")
     t.start()
-    print("[sub-backend] 后台线程已启动")
+    for i in range(WORKER_COUNT):
+        w = threading.Thread(target=_worker, daemon=True, name=f"worker-{i}",
+                             args=(str(i),))
+        w.start()
+    print(f"[sub-backend] 后台已启动: 调度 + {WORKER_COUNT} worker")
 
 
 def trigger_immediate(sub_id: int, product: str, api_key: str):
-    """立即触发一次管线 (非阻塞, 用于 subscribe 时即时搜索)"""
-    def _run():
-        try:
-            run_subscription_pipeline(sub_id, product, api_key)
-        except Exception as e:
-            print(f"[sub-backend] 即时触发 sub {sub_id} 异常: {e}")
-    t = threading.Thread(target=_run, daemon=True, name=f"sub-{sub_id}")
-    t.start()
+    """订阅时即时触发 — 入队 (force, 跳过 pending 检查), worker 尽快消费。"""
+    enqueue_sub(sub_id, product, api_key, force=True)

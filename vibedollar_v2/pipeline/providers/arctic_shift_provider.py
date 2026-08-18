@@ -9,12 +9,18 @@
 数据: 2005 至今全量历史, ~120k 请求/小时, 免费无认证。
 """
 import json
+import threading
 import time
 import urllib.request
 
 from pipeline.providers import BaseProvider
 
 ENDPOINT = "https://arctic-shift.photon-reddit.com/api"
+
+# v4.4 (2026-08-18 队列并发测试): ArcticShift 免费服务对并发极敏感 —
+# 2+ worker 同时请求 → 422 风暴 (每个重试 3 次 5s/15s/45s 仍超时)。
+# 全局信号量: 全进程最多 1 个 arctic 请求在途 → 串行化 arctic, 杜绝风暴。
+_ARCTIC_LOCK = threading.Semaphore(1)
 
 
 # v2.9.2: 浏览器 UA + meta-app (社区实践: 伪装官方下载工具, 降低被限流识别概率)
@@ -38,27 +44,29 @@ def _get(url: str, timeout: int = 15, retries: int = 3, wait_sec: int = 15) -> d
     v4.3 (2026-08-18 文档实测): 指数退避重试 — ArcticShift 免费服务无 uptime 保证,
     422 是瞬时限流 (实测重试 1-3 次即成功, 如 limit=50 第2次重试成功)。
     退避序列: 5s → 15s → 30s (不再固定 wait_sec, 快失败让上层并发兜底)。
+    v4.4: 全局信号量串行化 (防多 worker 并发 422 风暴)。
     """
-    req = urllib.request.Request(url, headers=_HEADERS)
-    for attempt in range(retries):
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                return json.loads(r.read().decode())
-        except urllib.error.HTTPError as e:
-            if e.code in (429, 422) and attempt < retries - 1:
-                backoff = 5 * (3 ** attempt)  # 5 → 15 → 30
-                print(f"    ⚠️ ArcticShift HTTP {e.code} (限流), {backoff}s 后重试 {attempt + 1}/{retries}")
-                time.sleep(backoff)
-                continue
-            print(f"    ⚠️ ArcticShift HTTP {e.code}: {url[:80]}")
-            return None
-        except Exception as e:  # noqa: BLE001 — 网络/解析失败统一降级
-            if attempt < retries - 1:
-                backoff = 5 * (3 ** attempt)
-                time.sleep(min(backoff, wait_sec))
-                continue
-            print(f"    ⚠️ ArcticShift 请求失败: {type(e).__name__}: {str(e)[:80]}")
-            return None
+    with _ARCTIC_LOCK:  # 全进程 1 请求在途
+        req = urllib.request.Request(url, headers=_HEADERS)
+        for attempt in range(retries):
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as r:
+                    return json.loads(r.read().decode())
+            except urllib.error.HTTPError as e:
+                if e.code in (429, 422) and attempt < retries - 1:
+                    backoff = 5 * (3 ** attempt)  # 5 → 15 → 30
+                    print(f"    ⚠️ ArcticShift HTTP {e.code} (限流), {backoff}s 后重试 {attempt + 1}/{retries}")
+                    time.sleep(backoff)
+                    continue
+                print(f"    ⚠️ ArcticShift HTTP {e.code}: {url[:80]}")
+                return None
+            except Exception as e:  # noqa: BLE001 — 网络/解析失败统一降级
+                if attempt < retries - 1:
+                    backoff = 5 * (3 ** attempt)
+                    time.sleep(min(backoff, wait_sec))
+                    continue
+                print(f"    ⚠️ ArcticShift 请求失败: {type(e).__name__}: {str(e)[:80]}")
+                return None
     return None
 
 
