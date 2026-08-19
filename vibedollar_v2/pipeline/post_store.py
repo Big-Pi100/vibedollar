@@ -175,14 +175,15 @@ def fts_match(query: str, sub: str | None = None, limit: int = 50) -> list[dict]
 
 def pull_sub(sub: str, provider, limit: int = 50, days: int = POST_WINDOW_DAYS,
              before: int | None = None) -> dict:
-    """拉取一个 sub → 入库 (M1b)。返回 {fetched, new, err?}。"""
+    """拉取一个 sub → 入库 (M1b)。返回 {fetched, new, ids, err?}。"""
     t0 = time.time()
     try:
         posts = provider.fetch_subreddit_posts(sub, limit=limit, days=days, before=before)
     except Exception as e:  # noqa: BLE001
-        return {"sub": sub, "fetched": 0, "new": 0, "err": str(e)[:80],
+        return {"sub": sub, "fetched": 0, "new": 0, "ids": [], "err": str(e)[:80],
                 "t": round(time.time() - t0, 1)}
     n = upsert_posts(posts)
     cleanup_expired()
     return {"sub": sub, "fetched": len(posts), "new": n,
+            "ids": [_post_id(p) for p in posts],
             "t": round(time.time() - t0, 1)}

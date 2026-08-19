@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""V3 sub_pull 拉取调度 (M2, 2026-08-19 V3 方案 §4.1/§4.4b/§4.4c)。
+
+sub 自适应拉取频率 + 三态废止机制 (active/paused/retired):
+- sub_pull_state: 每 sub 独立间隔, 重复率反馈 ±5min (10min 起步, 5min~24h 边界)
+- 三态: active(拉取) → paused(停拉观察7天) → retired(出池删记录)
+- 3 信号 (任一 → paused): 产出低 / 活跃死亡 / 源熔断
+- 调度: tick_once() JOIN sub_monitor status='active' 到期拉取
+
+依赖: post_store (入库), sub_monitor (池), sub_feedback (产出信号),
+      source_circuit (健康信号)
+"""
+import json
+import os
+import sqlite3
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).parent.parent.parent
+DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
+
+# 自适应频率参数 (v6 §10.2)
+INIT_INTERVAL = 600        # 10min 起步
+MIN_INTERVAL = 300         # 5min 下限 (防 422)
+MAX_INTERVAL = 86400       # 24h 上限 (防饿死)
+STEP_INTERVAL = 300        # ±5min 步进
+REPEAT_DOWN_THRESHOLD = 0.20   # 重复率 >20% → 降频
+
+# 废止信号参数 (v3.3 §4.4b)
+PAUSE_OBSERVE_DAYS = 7         # paused → retired 观察期
+EMPTY_STREAK_LIMIT = 3         # 连续 3 次空结果
+REPEAT_FULL_STREAK_LIMIT = 3   # 24h 上限且连续 3 次重复率 100%
+MIN_OBS = 3                    # 产出信号最低观测 (对齐 feedback)
+LOW_HIT_RATIO = 1 / 3          # avg_score ≤ 1/3 (每 3 次拉取 ≤1 帖命中)
+
+
+def _conn() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(DB_PATH), timeout=10)
+    init_tables(conn)
+    return conn
+
+
+def init_tables(conn: sqlite3.Connection | None = None) -> None:
+    """幂等建表: sub_pull_state + sub_monitor (对齐 monitor.py, 干净库可用)。"""
+    own = conn is None
+    c = conn or sqlite3.connect(str(DB_PATH))
+    c.execute("""CREATE TABLE IF NOT EXISTS sub_monitor (
+        sub TEXT PRIMARY KEY,
+        avg_hit REAL DEFAULT 0,
+        query_count INT DEFAULT 0,
+        last_observed TEXT DEFAULT '',
+        status TEXT DEFAULT 'active',
+        created_at TEXT DEFAULT '')""")
+    c.execute("""CREATE TABLE IF NOT EXISTS sub_pull_state (
+        sub TEXT PRIMARY KEY,
+        current_interval INTEGER DEFAULT 600,
+        last_pull_at TEXT DEFAULT '',
+        last_post_ids TEXT DEFAULT '{}',
+        last_repeat_rate REAL DEFAULT 0,
+        empty_streak INTEGER DEFAULT 0,
+        repeat_full_streak INTEGER DEFAULT 0,
+        paused_at TEXT DEFAULT '',
+        created_at TEXT)""")
+    c.commit()
+    if own:
+        c.close()
+
+
+def ensure_sub(sub: str) -> dict:
+    """新 sub 入池 (v3.3 §4.4b): sub_monitor active + sub_pull_state 10min 起步。
+    重新发现同名 retired sub → re-active (10min 起步重建)。"""
+    sub = sub.lstrip("r/")
+    c = _conn()
+    try:
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        row = c.execute("SELECT status FROM sub_monitor WHERE sub=?", (sub,)).fetchone()
+        if row:
+            if row[0] != "active":
+                c.execute("UPDATE sub_monitor SET status='active' WHERE sub=?", (sub,))
+        else:
+            c.execute("INSERT OR IGNORE INTO sub_monitor "
+                      "(sub, status, created_at) VALUES (?, 'active', ?)", (sub, now))
+        c.execute("INSERT OR REPLACE INTO sub_pull_state "
+                  "(sub, current_interval, created_at) VALUES (?, ?, ?)",
+                  (sub, INIT_INTERVAL, now))
+        c.commit()
+        return {"sub": sub, "interval": INIT_INTERVAL}
+    finally:
+        c.close()
+
+
+def pause_sub(sub: str, reason: str) -> None:
+    """paused: 停拉 (sub_pull_state 保留, 观察期)。"""
+    c = _conn()
+    try:
+        c.execute("UPDATE sub_monitor SET status='paused' WHERE sub=?", (sub,))
+        c.execute("UPDATE sub_pull_state SET paused_at=? WHERE sub=?",
+                  (time.strftime("%Y-%m-%d %H:%M:%S"), sub))
+        c.commit()
+    finally:
+        c.close()
+
+
+def retire_sub(sub: str) -> None:
+    """retired: 出池, 删除 sub_pull_state (彻底停拉, v3.3)。"""
+    c = _conn()
+    try:
+        c.execute("UPDATE sub_monitor SET status='retired' WHERE sub=?", (sub,))
+        c.execute("DELETE FROM sub_pull_state WHERE sub=?", (sub,))
+        c.commit()
+    finally:
+        c.close()
+
+
+def _adjust_interval(prev_ids: list[str], cur_ids: list[str],
+                     interval: int, empty_streak: int) -> tuple[int, int]:
+    """自适应频率 (v6 §10.2): 重复率反馈 ±5min。
+    返回 (新间隔, 新 empty_streak)。"""
+    if not cur_ids:
+        # 空结果 → 不提升频率 (sub 冷清, 非漏帖), empty_streak 递增
+        return max(interval, MIN_INTERVAL), empty_streak + 1
+    if not prev_ids:
+        # 首次拉取, 维持
+        return interval, 0
+    inter = len(set(prev_ids) & set(cur_ids))
+    rate = inter / len(prev_ids) if prev_ids else 0
+    if rate > REPEAT_DOWN_THRESHOLD:
+        # 太勤 (大多是旧帖) → 降频
+        return min(interval + STEP_INTERVAL, MAX_INTERVAL), 0
+    if rate <= 0:
+        # 无重复且两次都有帖 → 太稀 (limit 截断漏帖) → 提频
+        return max(interval - STEP_INTERVAL, MIN_INTERVAL), 0
+    # 0 < rate ≤ 20% → 合适, 维持
+    return interval, 0
+
+
+def _check_pause_signals(sub: str, empty_streak: int,
+                         repeat_full_streak: int) -> str | None:
+    """3 信号 (v3.3 §4.4b, 任一 → paused)。返回 reason 或 None。
+    容错: sub_feedback/source_circuit 表可能不存在 (M2 阶段未建) → 跳过该信号。"""
+    c = _conn()
+    try:
+        # 信号 1: 产出低 (sub_feedback)
+        try:
+            fb = c.execute(
+                "SELECT query_count, avg_score, last_observed FROM sub_feedback WHERE sub=?",
+                (sub,)).fetchone()
+            if fb and fb[0] >= MIN_OBS and fb[1] is not None and fb[1] <= LOW_HIT_RATIO:
+                if fb[2]:
+                    try:
+                        obs_ts = time.mktime(time.strptime(fb[2], "%Y-%m-%d %H:%M:%S"))
+                        if time.time() - obs_ts < 7 * 86400:  # 近 7 天观测过
+                            return f"low_output: avg={fb[1]:.2f} qc={fb[0]}"
+                    except ValueError:
+                        pass
+        except sqlite3.OperationalError:
+            pass  # sub_feedback 表未建 → 跳过
+        # 信号 2a: 连续 3 次空结果
+        if empty_streak >= EMPTY_STREAK_LIMIT:
+            return f"dead_sub: {empty_streak} empty"
+        # 信号 2b: 24h 上限 + 连续 3 次重复率 100%
+        if repeat_full_streak >= REPEAT_FULL_STREAK_LIMIT:
+            return "dead_sub: repeat_full"
+        return None
+    finally:
+        c.close()
+
+
+def tick_once(provider=None, now_ts: int | None = None) -> dict:
+    """单次调度 (§4.4c): JOIN sub_monitor status='active' 到期拉取。
+    provider: 传入或延迟构造 ArcticShiftProvider。返回统计。"""
+    from vibedollar_v2.pipeline import post_store
+    now_ts = now_ts or int(time.time())
+    now_str = time.strftime("%Y-%m-%d %H:%M:%S")
+    pulled, paused, errors = [], [], []
+
+    c = _conn()
+    try:
+        rows = c.execute(
+            "SELECT s.sub, s.current_interval, s.last_pull_at, s.last_post_ids, "
+            "       s.empty_streak, s.repeat_full_streak "
+            "FROM sub_pull_state s JOIN sub_monitor m "
+            "  ON m.sub = s.sub AND m.status='active' "
+            "WHERE s.last_pull_at = '' OR s.last_pull_at <= ?",
+            (now_str,)).fetchall()
+    finally:
+        c.close()
+
+    for sub, interval, last_pull, last_ids_json, empty_streak, rfull in rows:
+        try:
+            if provider is None:
+                from vibedollar_v2.pipeline.providers.arctic_shift_provider import (
+                    ArcticShiftProvider)
+                provider = ArcticShiftProvider()
+            res = post_store.pull_sub(sub, provider)
+            cur_ids = _extract_ids(res)
+            # 更新间隔
+            new_interval, new_empty = _adjust_interval(
+                json.loads(last_ids_json) if last_ids_json else [],
+                cur_ids, interval, empty_streak)
+            repeat_rate = (_repeat_rate(json.loads(last_ids_json) if last_ids_json else [],
+                                        cur_ids))
+            c = _conn()
+            try:
+                c.execute(
+                    "UPDATE sub_pull_state SET current_interval=?, last_pull_at=?, "
+                    "last_post_ids=?, last_repeat_rate=?, empty_streak=? WHERE sub=?",
+                    (new_interval, now_str, json.dumps(cur_ids), repeat_rate,
+                     new_empty, sub))
+                c.commit()
+            finally:
+                c.close()
+            pulled.append({"sub": sub, "new": res.get("new", 0),
+                           "fetched": res.get("fetched", 0), "interval": new_interval})
+            # 信号检查 → paused
+            reason = _check_pause_signals(sub, new_empty,
+                                          rfull + (1 if repeat_rate >= 0.99 else 0))
+            if reason:
+                pause_sub(sub, reason)
+                paused.append({"sub": sub, "reason": reason})
+        except Exception as e:  # noqa: BLE001 — 单 sub 失败不阻塞
+            errors.append({"sub": sub, "err": str(e)[:80]})
+
+    retired = _finalize_paused()
+    return {"pulled": pulled, "paused": paused, "errors": errors,
+            "retired": retired, "ts": now_str}
+
+
+def _extract_ids(res: dict) -> list[str]:
+    """拉取结果 → 帖 id 集合 (重复率计算)。"""
+    return list(res.get("ids") or [])
+
+
+def _repeat_rate(prev: list[str], cur: list[str]) -> float:
+    if not prev:
+        return 0.0
+    return len(set(prev) & set(cur)) / len(prev)
+
+
+def _finalize_paused() -> list[str]:
+    """paused 满 7 天仍无改善 → retired + 删除 sub_pull_state (v3.3)。"""
+    c = _conn()
+    retired = []
+    try:
+        rows = c.execute(
+            "SELECT sub, paused_at FROM sub_pull_state WHERE paused_at != ''").fetchall()
+        for sub, paused_at in rows:
+            try:
+                pts = time.mktime(time.strptime(paused_at, "%Y-%m-%d %H:%M:%S"))
+                if time.time() - pts >= PAUSE_OBSERVE_DAYS * 86400:
+                    c.execute("UPDATE sub_monitor SET status='retired' WHERE sub=?", (sub,))
+                    c.execute("DELETE FROM sub_pull_state WHERE sub=?", (sub,))
+                    retired.append(sub)
+            except ValueError:
+                pass
+        c.commit()
+        return retired
+    finally:
+        c.close()
+
+
+def scheduler_loop(interval_sec: int = 60) -> None:
+    """常驻调度循环 (每 60s 一次 tick)。CLI: python -m vibedollar_v2.pipeline.sub_pull --daemon"""
+    print(f"[sub-pull] 调度循环启动 (tick={interval_sec}s)")
+    while True:
+        try:
+            r = tick_once()
+            if r["pulled"] or r["paused"] or r["retired"]:
+                print(f"[sub-pull] {r['ts']}: pulled={len(r['pulled'])} "
+                      f"paused={len(r['paused'])} retired={len(r['retired'])}")
+        except Exception as e:  # noqa: BLE001
+            print(f"[sub-pull] tick 异常: {e}")
+        time.sleep(interval_sec)
+
+
+if __name__ == "__main__":
+    import sys
+    if "--once" in sys.argv:
+        print(json.dumps(tick_once(), ensure_ascii=False, indent=1))
+    elif "--daemon" in sys.argv:
+        scheduler_loop()
+    else:
+        print("用法: --once 单次调度 / --daemon 常驻循环")
