@@ -89,6 +89,9 @@ class ArcticShiftProvider(BaseProvider):
         subreddit = p.get("subreddit") or ""
         return {
             "source_id": source_id,
+            # 2026-08-19 密度实测发现: 缺 created_utc → post_store 帖时间戳=拉取时刻
+            # (90天滚动永不删/新帖判定失真) — 补 Reddit 标准字段 (两种命名兼容)
+            "created_utc": int(p.get("created_utc") or p.get("created") or 0),
             "title": p.get("title") or "",
             "body": p.get("selftext") or "",
             "url": url,

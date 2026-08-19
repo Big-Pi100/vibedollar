@@ -135,6 +135,9 @@ class ProwloProvider(BaseProvider):
                     f"{p.get('redditId','')}:{url}:reddit".encode()).hexdigest()
                 out.append({
                     "source_id": source_id,
+                    # 2026-08-19: 与 arctic 对齐 — created_utc (post_store 时间戳)
+                    "created_utc": int(p.get("createdUtc") or p.get("created_utc")
+                                       or p.get("created") or 0),
                     "title": p.get("title") or "",
                     "body": p.get("body") or "",
                     "url": url,
