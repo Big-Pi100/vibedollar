@@ -92,10 +92,10 @@ def optimize_product(product_id: int, product: str, api_key: str,
         _ensure_opt_tables(c)
         if not _has_observation(c, product, product_id):
             return {"ok": False, "reason": "no observation", "product": product[:30]}
-        # 产品 24h 冷却
+        # 产品 24h 冷却 (review 修复: product 归一化 strip+lower, 防大小写漏冷却)
         last = c.execute(
-            "SELECT ts FROM optimize_log WHERE product=? ORDER BY id DESC LIMIT 1",
-            (product,)).fetchone()
+            "SELECT ts FROM optimize_log WHERE LOWER(TRIM(product))=LOWER(TRIM(?)) "
+            "ORDER BY id DESC LIMIT 1", (product,)).fetchone()
         if last and last[0]:
             try:
                 lt = time.mktime(time.strptime(last[0], "%Y-%m-%d %H:%M:%S"))

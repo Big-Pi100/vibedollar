@@ -82,13 +82,13 @@ def run_daily(cfg) -> dict:
     today = time.strftime("%Y-%m-%d")
     c2 = sub_system._conn()
     try:
-        done_products = {r[0] for r in c2.execute(
+        done_products = {str(r[0]).strip().lower() for r in c2.execute(
             "SELECT product FROM sub_optimize_log WHERE date=?",
             (today,)).fetchall() if r[0]}
     finally:
         c2.close()
     for sid, product, api_key in subs:
-        if product in done_products:
+        if (product or "").strip().lower() in done_products:
             blood.append({"sub_id": sid, "ok": False, "reason": "daily cap"})
             continue
         try:
@@ -107,12 +107,14 @@ def run_daily(cfg) -> dict:
 
 
 def run_word_searches() -> dict:
-    """词池排期搜索 (§4.2 review 修复: 兑现 '词池→搜索→入库' 承诺)。
+    """词池排期搜索 (§4.2 + §4.5 review 修复: '发现新 sub' 闭环)。
 
-    pending + ref_count>0 + 当日未搜 → AnySearch 全站搜 → upsert post_store
+    pending + ref_count>0 + 当日未搜 → AnySearch 全站搜 → post_store 入库
+    → 结果帖 subreddit 提取 → sub_pull.ensure_sub 入池 (新 sub 1h 起步)
+      (§4.5: 词搜发现新 sub 候选入池 — 不再只依赖 M-sub 换血)
     → mark_searched (当日去重) / 失败 mark_failed (退避→超限 failed)
     """
-    from vibedollar_v2.pipeline import word_pool, post_store
+    from vibedollar_v2.pipeline import word_pool, post_store, sub_pull
     from vibedollar_v2.pipeline.providers.anysearch_provider import AnySearchProvider
     today = time.strftime("%Y-%m-%d")
     c = word_pool._conn()
@@ -126,18 +128,30 @@ def run_word_searches() -> dict:
     if not kws:
         return {"searched": 0, "detail": []}
     prov = AnySearchProvider()
-    detail, n_new_total = [], 0
+    detail, n_new_total, n_new_sub = [], 0, 0
     for kw in kws:
         try:
             posts = prov.search_posts(kw, limit=WORD_SEARCH_LIMIT)
             n = post_store.upsert_posts(posts)
             word_pool.mark_searched(kw)
-            detail.append({"kw": kw[:30], "fetched": len(posts), "new": n})
+            # §4.5: 结果帖 subreddit → sub 入池 (幂等; ensure_sub 已存在保留间隔)
+            new_subs: list[str] = []
+            for p in posts:
+                sub = (p.get("subreddit") or "").lstrip("r/")
+                if not sub:
+                    continue
+                r = sub_pull.ensure_sub(sub)
+                if r.get("interval") == 3600:
+                    new_subs.append(sub)  # 新增入池 (非已存在)
+            detail.append({"kw": kw[:30], "fetched": len(posts), "new": n,
+                           "new_subs": new_subs})
             n_new_total += n
+            n_new_sub += len(new_subs)
         except Exception as e:  # noqa: BLE001
             word_pool.mark_failed(kw)
             detail.append({"kw": kw[:30], "err": str(e)[:60]})
-    return {"searched": len(kws), "new_total": n_new_total, "detail": detail}
+    return {"searched": len(kws), "new_total": n_new_total,
+            "new_subs": n_new_sub, "detail": detail}
 
 
 def scheduler_loop():

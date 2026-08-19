@@ -73,7 +73,11 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
 
 def ensure_sub(sub: str) -> dict:
     """新 sub 入池 (v3.3 §4.4b): sub_monitor active + sub_pull_state 1h 起步 (§10.5 校准)。
-    重新发现同名 retired sub → re-active (1h 起步重建)。"""
+    重新发现同名 retired sub → re-active (1h 起步重建)。
+
+    (2026-08-19 review 修复): INSERT OR REPLACE → INSERT OR IGNORE —
+    已 active 的 sub 保留原 current_interval (防每次 ensure 重置自适应收敛值;
+    daily 换血/词搜发现的重复 ensure 不再破坏收敛)。"""
     sub = sub.lstrip("r/")
     c = _conn()
     try:
@@ -85,11 +89,15 @@ def ensure_sub(sub: str) -> dict:
         else:
             c.execute("INSERT OR IGNORE INTO sub_monitor "
                       "(sub, status, created_at) VALUES (?, 'active', ?)", (sub, now))
-        c.execute("INSERT OR REPLACE INTO sub_pull_state "
-                  "(sub, current_interval, created_at) VALUES (?, ?, ?)",
-                  (sub, INIT_INTERVAL, now))
+        # 已存在保留原间隔; 新 sub / re-active 才 1h 起步
+        cur = c.execute("INSERT OR IGNORE INTO sub_pull_state "
+                        "(sub, current_interval, created_at) VALUES (?, ?, ?)",
+                        (sub, INIT_INTERVAL, now))
+        interval = cur.rowcount and INIT_INTERVAL or \
+            c.execute("SELECT current_interval FROM sub_pull_state WHERE sub=?",
+                      (sub,)).fetchone()[0]
         c.commit()
-        return {"sub": sub, "interval": INIT_INTERVAL}
+        return {"sub": sub, "interval": interval}
     finally:
         c.close()
 
