@@ -56,14 +56,22 @@ def run_pipelines(cfg) -> dict:
 
 
 def run_daily(cfg) -> dict:
-    """每日: sub 换血 + 承诺检查报告。"""
-    from vibedollar_v2.pipeline import sub_system, sub_pull
+    """每日: 专属词表优化 (M3.5) + sub 换血 + 承诺检查报告。"""
+    from vibedollar_v2.pipeline import sub_system, sub_pull, word_optimizer
     c = sub_pull._conn()
     try:
         subs = c.execute(
             "SELECT id, product, api_key FROM product_subs WHERE status='active'").fetchall()
     finally:
         c.close()
+    # 0. 专属词表 LLM 优化 (M3.5): 缺口最大用户 → optimize_product (上限3次+冷却)
+    word = {}
+    try:
+        word = word_optimizer.optimize_daily(cfg)
+        print(f"[v3-scheduler] daily: 词优化 triggered={word.get('triggered')} "
+              f"{word.get('reason', '')}")
+    except Exception as e:  # noqa: BLE001
+        word = {"err": str(e)[:80]}
     # 1. sub 换血 (各订阅产品)
     blood = []
     for sid, product, api_key in subs:
@@ -79,7 +87,7 @@ def run_daily(cfg) -> dict:
         commit = check_all_users_commitment()
     except Exception as e:  # noqa: BLE001
         commit = [{"err": str(e)[:80]}]
-    return {"blood": blood, "commitment": commit}
+    return {"word": word, "blood": blood, "commitment": commit}
 
 
 def scheduler_loop():

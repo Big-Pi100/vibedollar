@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""V3 word_optimizer 专属词表 LLM 优化闭环 (M3.5, 2026-08-19 V3 方案 §4.3)。
+
+闭环: 承诺不兑现 + 活跃 → LLM 基于专属词表+表现表生成新词 → 替换低效词
+  → product_keywords (引用+1/-1) → word_queue 引用联动 → 下次产品侧匹配生效
+  → kw_backup 备份 (回滚)
+
+复用 v2: llm_optimize_kw_subs (LLM 生成) / check_all_users_commitment (缺口用户)
+        / kw_backup + optimize_log 表 / 每日 3 次上限 + 产品 24h 冷却
+替换操作 V3 化: keyword_monitor → product_keywords + word_queue (v3.1 稳态取词源)
+"""
+import os
+import sqlite3
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).parent.parent.parent
+DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
+
+OPTIMIZE_N = 3          # 每次替换词数 (对齐 v2)
+OPTIMIZE_DAILY_CAP = 3  # 每日上限
+PRODUCT_COOLDOWN = 86400  # 产品 24h 冷却
+
+
+def _conn() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(DB_PATH), timeout=15)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=10000")
+    return conn
+
+
+def _ensure_opt_tables(c) -> None:
+    """对齐 v2: kw_backup + optimize_log 表。"""
+    c.execute("""CREATE TABLE IF NOT EXISTS kw_backup (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kw TEXT NOT NULL, avg_score REAL DEFAULT 0,
+        n_candidates INTEGER DEFAULT 0, n_pooled INTEGER DEFAULT 0,
+        hit_rate REAL DEFAULT 0, replaced_by TEXT DEFAULT '',
+        product TEXT DEFAULT '', replaced_at TEXT DEFAULT '',
+        status TEXT DEFAULT 'pending')""")
+    c.execute("""CREATE TABLE IF NOT EXISTS optimize_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        date TEXT, api_key TEXT DEFAULT '', tier TEXT DEFAULT '',
+        product TEXT DEFAULT '',
+        n_new_kw INTEGER DEFAULT 0, n_new_sub INTEGER DEFAULT 0,
+        n_replaced INTEGER DEFAULT 0, ts TEXT)""")
+
+
+def _weak_kws(c, product_id: int, limit: int = OPTIMIZE_N) -> list[str]:
+    """该产品专属词表低效词: 无 kw_feedback 表现 或 avg_score 最低。"""
+    rows = c.execute(
+        "SELECT pk.kw FROM product_keywords pk "
+        "LEFT JOIN kw_feedback f ON f.kw = pk.kw "
+        "WHERE pk.product_id=? AND pk.status='active' "
+        "ORDER BY COALESCE(f.avg_score, 0) ASC LIMIT ?",
+        (product_id, limit)).fetchall()
+    return [r[0] for r in rows]
+
+
+def _has_observation(c, product: str, product_id: int) -> bool:
+    """观测门槛: 产品有专属词 + 跑过管线 (product_subs.last_run_at) + 词观测≥3。"""
+    sub = c.execute(
+        "SELECT 1 FROM product_subs WHERE product=? AND status='active' "
+        "AND last_run_at != '' LIMIT 1", (product,)).fetchone()
+    if not sub:
+        return False
+    n_kw = c.execute(
+        "SELECT COUNT(*) FROM product_keywords WHERE product_id=? AND status='active'",
+        (product_id,)).fetchone()[0]
+    if n_kw == 0:
+        return False
+    try:
+        row = c.execute("SELECT MAX(query_count) FROM kw_feedback").fetchone()
+        return bool(row and row[0] and row[0] >= 3)
+    except sqlite3.OperationalError:
+        return False
+
+
+def optimize_product(product_id: int, product: str, api_key: str,
+                     tier: str, cfg=None) -> dict:
+    """专属词表优化闭环 (1 个产品): LLM 生成新词 → V3 替换 → 备份 → 日志。"""
+    from vibedollar_v2.pipeline import word_pool
+    from vibedollar_v2.pipeline.optimizer import llm_optimize_kw_subs
+
+    # cfg 传 DEEPSEEK 环境 (llm_optimize_kw_subs 内部用 os.getenv)
+    if cfg is not None and cfg.deepseek_key:
+        os.environ["DEEPSEEK_API_KEY"] = cfg.deepseek_key
+
+    c = _conn()
+    try:
+        _ensure_opt_tables(c)
+        if not _has_observation(c, product, product_id):
+            return {"ok": False, "reason": "no observation", "product": product[:30]}
+        # 产品 24h 冷却
+        last = c.execute(
+            "SELECT ts FROM optimize_log WHERE product=? ORDER BY id DESC LIMIT 1",
+            (product,)).fetchone()
+        if last and last[0]:
+            try:
+                lt = time.mktime(time.strptime(last[0], "%Y-%m-%d %H:%M:%S"))
+                if time.time() - lt < PRODUCT_COOLDOWN:
+                    return {"ok": False, "reason": "cooldown", "product": product[:30]}
+            except ValueError:
+                pass
+    finally:
+        c.close()
+
+    # LLM 生成新词 (复用 v2, 失败返回 {})
+    optimized = llm_optimize_kw_subs(product) or {}
+    new_kws = [k.strip().lower() for k in optimized.get("new_keywords", [])
+               if k and k.strip()]
+    if not new_kws:
+        return {"ok": False, "reason": "llm empty", "product": product[:30]}
+
+    # V3 替换: 1:1 配对 (低效词 → 新词), 引用联动
+    c = _conn()
+    n_replaced = 0
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        _ensure_opt_tables(c)
+        weak = _weak_kws(c, product_id, limit=len(new_kws))
+        pairs: list[tuple[str, str]] = []
+        for i, new_kw in enumerate(new_kws[:len(weak)]):
+            old_kw = weak[i]
+            if not old_kw or old_kw == new_kw:
+                continue
+            # 备份旧词
+            row = c.execute(
+                "SELECT avg_score, COALESCE(n_candidates,0), COALESCE(n_pooled,0) "
+                "FROM kw_feedback WHERE kw=?", (old_kw,)).fetchone()
+            if row:
+                avg, nc, np_ = row
+                hr = round(np_ / nc, 3) if nc else 0
+            else:
+                avg, hr = 0, 0
+            c.execute(
+                "INSERT INTO kw_backup (kw, avg_score, n_candidates, n_pooled, hit_rate, "
+                "replaced_by, product, replaced_at, status) VALUES (?,?,?,?,?,?,?,?,?)",
+                (old_kw, avg, row[1] if row else 0, row[2] if row else 0,
+                 hr, new_kw, product, now, "pending"))
+            pairs.append((old_kw, new_kw))
+        # 日志 (对齐 v2 列)
+        c.execute(
+            "INSERT INTO optimize_log (date, api_key, tier, product, "
+            "n_new_kw, n_new_sub, n_replaced, ts) VALUES (?,?,?,?,?,?,?,?)",
+            (time.strftime("%Y-%m-%d"), api_key, tier, product,
+             len(new_kws), 0, len(pairs), now))
+        c.commit()
+    finally:
+        c.close()
+    # V3 引用联动 (事务外, word_pool 独立连接 — 防 database is locked)
+    n_replaced = 0
+    for old_kw, new_kw in pairs:
+        r1 = word_pool.remove_kw(product_id, old_kw)
+        word_pool.add_kw(product_id, new_kw)
+        if r1.get("ok"):
+            n_replaced += 1
+    return {"ok": True, "product": product[:30], "n_new": len(new_kws),
+            "n_replaced": n_replaced, "new_kws": [p[1] for p in pairs]}
+
+
+def optimize_daily(cfg=None) -> dict:
+    """每日优化: 缺口最大用户 → 其活跃产品优化 (上限 3 次 + 冷却)。"""
+    from vibedollar_v2.pipeline.optimizer import (_optimize_available,
+                                                  check_all_users_commitment)
+    today_done, today_keys = _optimize_available()
+    if today_done >= OPTIMIZE_DAILY_CAP:
+        return {"triggered": False, "reason": "daily cap reached"}
+
+    candidates = check_all_users_commitment()
+    if not candidates:
+        return {"triggered": False, "reason": "no under-fulfilling user"}
+
+    c = _conn()
+    try:
+        _ensure_opt_tables(c)
+        for s in candidates:
+            if s["api_key"] in today_keys:
+                continue
+            # 该用户 active 产品 (V3: 取有 product_id 的)
+            rows = c.execute(
+                "SELECT id, product, product_id, tier FROM product_subs "
+                "WHERE api_key=? AND status='active' AND product_id > 0",
+                (s["api_key"],)).fetchall()
+            if not rows:
+                continue
+            sid, product, pid, tier = rows[0]
+            r = optimize_product(pid, product, s["api_key"], tier or s.get("tier", ""), cfg)
+            return {"triggered": r.get("ok", False), "api_key": s["api_key"],
+                    "product": product[:30], **r}
+        return {"triggered": False, "reason": "all candidates exhausted"}
+    finally:
+        c.close()
