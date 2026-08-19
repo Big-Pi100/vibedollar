@@ -81,18 +81,28 @@ def migrate_sub_id(c) -> dict:
 
 
 def verify(c) -> dict:
-    """一致性校验: 无孤儿引用。"""
+    """一致性校验: 无孤儿引用。
+
+    delivered_log.sub_id=0 分两类:
+      - 历史遗留 (v2.2 订阅模式前 vibe_reddit/测试交付, api_key 无订阅) → 允许, 报告
+      - 真孤儿 (api_key 有订阅但交付未归属) → 必须为 0
+    """
     orphans_sub = c.execute(
         "SELECT COUNT(*) FROM product_subs s LEFT JOIN products p "
         "ON p.product_id = s.product_id WHERE s.product_id IS NULL OR s.product_id=0 "
         "OR p.product_id IS NULL").fetchone()[0]
+    # 真孤儿: 该账号有订阅但交付 sub_id=0
     orphans_del = c.execute(
-        "SELECT COUNT(*) FROM delivered_log d LEFT JOIN product_subs s ON s.id=d.sub_id "
-        "WHERE d.sub_id IS NULL OR d.sub_id=0 OR s.id IS NULL").fetchone()[0]
+        "SELECT COUNT(*) FROM delivered_log d WHERE (d.sub_id IS NULL OR d.sub_id=0) "
+        "AND EXISTS (SELECT 1 FROM product_subs ps WHERE ps.api_key=d.api_key)").fetchone()[0]
+    # 历史遗留: 该账号无订阅 (v2.2 前交付)
+    legacy_del = c.execute(
+        "SELECT COUNT(*) FROM delivered_log d WHERE (d.sub_id IS NULL OR d.sub_id=0) "
+        "AND NOT EXISTS (SELECT 1 FROM product_subs ps WHERE ps.api_key=d.api_key)").fetchone()[0]
     dup_products = c.execute(
         "SELECT name, COUNT(*) FROM products GROUP BY name HAVING COUNT(*)>1").fetchall()
     return {"orphan_product_subs": orphans_sub, "orphan_delivered": orphans_del,
-            "dup_products": len(dup_products)}
+            "legacy_delivered": legacy_del, "dup_products": len(dup_products)}
 
 
 def main():
@@ -109,8 +119,8 @@ def main():
         print("迁移结果:")
         print(f"  product_subs 回填: {r1['product_subs_updated']} (products 总 {r1['products_total']})")
         print(f"  delivered_log 回填: {r2['delivered_updated']}")
-        print(f"  校验: 孤儿订阅={v['orphan_product_subs']} 孤儿交付={v['orphan_delivered']} "
-              f"重复产品={v['dup_products']}")
+        print(f"  校验: 孤儿订阅={v['orphan_product_subs']} 真孤儿交付={v['orphan_delivered']} "
+              f"历史遗留交付={v['legacy_delivered']} 重复产品={v['dup_products']}")
         ok = v["orphan_product_subs"] == 0 and v["orphan_delivered"] == 0 and v["dup_products"] == 0
         print("M7 迁移" + ("全部通过 ✅" if ok else "存在残留 ❌"))
     finally:
