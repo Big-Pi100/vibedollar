@@ -31,6 +31,12 @@ from fastmcp.server.dependencies import CurrentHeaders
 mcp = FastMCP("vibedollar-v2")
 
 ROOT = Path(__file__).parent
+# 2026-08-19 bug 修复: 双插入 — import vibedollar_v2.xxx 需要上级目录在 sys.path
+# (之前只在函数内 insert(ROOT), 上级缺失 → vibe_delivered 报 No module named 'vibedollar_v2';
+#  vibe_subscribe 的 V3 立即触发也被吞; 对比 sub_backend.start_backend 双插入)
+import sys as _sys
+_sys.path.insert(0, str(ROOT))
+_sys.path.insert(0, str(ROOT.parent))
 DATA_DIR = ROOT / "data"
 # DB 路径: 生产用 VIBEDOLLAR_DB 环境变量覆盖 (与 v1 共用 /opt/vibedollar/data/mcp_store.db,
 # 老用户 key/配额不丢); 本地默认 vibedollar_v2/data/mcp_store.db (隔离测试库)。
@@ -281,7 +287,6 @@ def vibe_delivered(
 ) -> dict:
     """已交付线索列表 (回访入口, 列表级不记回访防虚高)。"""
     key = _require_auth(headers)
-    sys.path.insert(0, str(ROOT))
     from vibedollar_v2.pipeline.metrics import list_delivered
     return {"ok": True, "data": list_delivered(key, limit, offset)}
 
