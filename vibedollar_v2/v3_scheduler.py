@@ -251,12 +251,17 @@ def scheduler_loop():
                     run_log.log("rollback_kw", True, product=x.get("product", ""),
                                 detail=f"old={x.get('old')} new={x.get('new')}")
                 w = r.get("word", {})
-                run_log.log("optimize_product", w.get("ok", False),
+                # 修复1 (2026-08-20): 冷却/观测不足等"跳过"不是失败 → ok=True
+                skip_reasons = {"cooldown", "no observation", "no product",
+                                "llm empty", "daily cap reached"}
+                w_ok = w.get("ok", False) or w.get("reason") in skip_reasons
+                run_log.log("optimize_product", w_ok,
                             product=w.get("product", ""),
                             detail=f"n_new={w.get('n_new', 0)} "
                                    f"replaced={w.get('n_replaced', 0)} "
-                                   f"added={w.get('n_added', 0)}",
-                            err=str(w.get("reason", w.get("err", "")))[:200])
+                                   f"added={w.get('n_added', 0)} "
+                                   f"reason={w.get('reason', '')}",
+                            err=str(w.get("err", ""))[:200])
                 for cm in r.get("commitment", []):
                     run_log.log("commit_account", True,
                                 product=str(cm.get("api_key", ""))[:12],
