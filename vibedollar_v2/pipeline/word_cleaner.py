@@ -19,10 +19,6 @@ DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 
 CLEAN_PROMPT = """你是营销关键词评审。判断每个搜索关键词与产品的相关性。
 
-产品: {product}
-该产品的专属关键词表（用于在 Reddit 找目标客户）:
-{kw_list}
-
 规则:
 - 相关: 该词的搜索意图与产品直接相关（产品是这些人的解决方案，或目标客户会用这个词描述问题）
 - 不相关: 与产品无关（例如产品是 AI 编码助手，但词是"lawn guy never shows up"）
@@ -43,12 +39,13 @@ def _conn() -> sqlite3.Connection:
 def _call_llm(product: str, kws: list[str], cfg) -> dict:
     """LLM 判定: 返回 {"remove": [...], "keep": [...]}。"""
     from pipeline.llm import call_llm
-    prompt = CLEAN_PROMPT.format(
-        product=product, kw_list="\n".join(f"- {k}" for k in kws))
+    context = f"产品: {product}\n该产品的专属关键词表（用于在 Reddit 找目标客户）:\n" + \
+              "\n".join(f"- {k}" for k in kws)
     try:
-        out = call_llm(prompt, config=cfg, json_mode=True)
+        out = call_llm(CLEAN_PROMPT, context, cfg, max_tokens=1024, timeout=30)
+        if isinstance(out, dict) and out.get("error"):
+            raise RuntimeError(str(out["error"]))
         if isinstance(out, str):
-            # 提取 JSON 块
             import re
             m = re.search(r"\{.*\}", out, re.S)
             out = json.loads(m.group(0)) if m else {}
