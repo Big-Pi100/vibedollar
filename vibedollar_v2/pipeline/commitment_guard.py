@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent.parent
 DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 
-DAILY_OUTPUT_CAP = 2        # 日线缺口触发优化: 每账号每日最多 2 次 (防 LLM 反复调)
+DAILY_OUTPUT_CAP = 6        # 日线缺口触发优化: 每账号每日最多 6 次 (2026-08-20 用户定稿放开: 交付保底优先)
 MONTH_DAYS = 30             # 日线分母
 
 

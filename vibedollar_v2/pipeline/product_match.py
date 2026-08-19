@@ -128,7 +128,8 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
         return {"ok": False, "err": "no product_id (M7 前需先建 products)", "sub_id": sub_id}
 
     # 1. 稳态取词源 = 专属词表 active 词
-    kws = word_pool.get_product_kws(pid, limit=12)
+    # 2026-08-20 用户定稿: 匹配词数上限 12→30 (批量初始化 25 词全参与, 命中率提升)
+    kws = word_pool.get_product_kws(pid, limit=30)
     if not kws:
         return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
                 "pooled": 0, "err": "no kws (专属词表空, 待 M3 生成)", "t": round(time.time() - t0, 1)}

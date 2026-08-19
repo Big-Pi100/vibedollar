@@ -137,7 +137,7 @@ def sync_ref_counts() -> dict:
 
 # ── 稳态取词源 ──────────────────────────────────────────
 
-def get_product_kws(product_id: int, limit: int = 12) -> list[str]:
+def get_product_kws(product_id: int, limit: int = 30) -> list[str]:
     """稳态取词源 (v3.1): product_keywords 该产品 active 词 (词池非取词源)。"""
     c = _conn()
     try:

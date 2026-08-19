@@ -18,8 +18,8 @@ ROOT = Path(__file__).parent.parent.parent
 DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 
 OPTIMIZE_N = 3          # 每次替换词数 (对齐 v2)
-OPTIMIZE_DAILY_CAP = 3  # 每日上限
-PRODUCT_COOLDOWN = 86400  # 产品 24h 冷却
+OPTIMIZE_DAILY_CAP = 6  # 每日上限 (2026-08-20 用户定稿放开: 交付保底优先)
+PRODUCT_COOLDOWN = 3600   # 产品冷却 24h→1h (2026-08-20 用户定稿放开: 每日交付保底优先)
 
 
 def _conn() -> sqlite3.Connection:
