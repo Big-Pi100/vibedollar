@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""V3 product_match 产品侧匹配打分 (M4, 2026-08-19 V3 方案 §4.2b)。
+
+打分只在这里发生 (v3.1 决策):
+  专属词表 active 词 → post_store FTS5 匹配 → 产品上下文打分 → lead_pool(sub_id)
+
+流程:
+  run_product_pipeline(sub_id, cfg):
+    1. product_subs 读 product/sd_json (供需恒值)
+    2. product_keywords 该产品 active 词 (稳态取词源)
+    3. post_store FTS5 逐词匹配 → 合并去重 → score 排序截断 ≤40 (打分预算)
+    4. batch_score (product + sd_json 上下文) → score≥20 → lead_pool 入池(sub_id)
+"""
+import json
+import os
+import sqlite3
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).parent.parent.parent
+DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
+
+SCORE_THRESHOLD = 20     # 入池门槛 (对齐 v2)
+SCORE_BUDGET = 40        # 打分预算: 每产品每管线 ≤40 条 (v3.1 防风暴)
+MATCH_LIMIT_PER_KW = 20  # 每词匹配上限 (合并去重后截断 40)
+
+
+def _conn() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(DB_PATH), timeout=10)
+    return conn
+
+
+def _sub_info(sub_id: int) -> dict | None:
+    """订阅信息: product / api_key / sd_json (供需恒值)。"""
+    c = _conn()
+    try:
+        row = c.execute(
+            "SELECT product, api_key, sd_json, status FROM product_subs WHERE id=?",
+            (sub_id,)).fetchone()
+        if not row:
+            return None
+        sd = None
+        if row[2]:
+            try:
+                sd = json.loads(row[2])
+            except json.JSONDecodeError:
+                sd = None
+        return {"product": row[0], "api_key": row[1], "sd_json": sd, "status": row[3]}
+    finally:
+        c.close()
+
+
+def _product_id(sub_id: int) -> int | None:
+    """订阅 → product_id (product_subs.product_id, M7 前兼容: 用名称匹配 products)。"""
+    c = _conn()
+    try:
+        row = c.execute("SELECT product FROM product_subs WHERE id=?", (sub_id,)).fetchone()
+        if not row:
+            return None
+        p = c.execute("SELECT product_id FROM products WHERE name=?", (row[0],)).fetchone()
+        return p[0] if p else None
+    finally:
+        c.close()
+
+
+def match_posts(product_id: int, kws: list[str], limit: int = SCORE_BUDGET) -> list[dict]:
+    """专属词表词 → post_store FTS5 逐词匹配 → 合并去重 → score 排序截断。"""
+    from vibedollar_v2.pipeline import post_store
+    seen: dict[str, dict] = {}
+    for kw in kws:
+        for p in post_store.fts_match(kw, limit=MATCH_LIMIT_PER_KW):
+            pid = p["post_id"]
+            if pid not in seen:
+                p["kw"] = kw  # 来源词 (归因)
+                seen[pid] = p
+    return sorted(seen.values(), key=lambda x: x.get("score") or 0,
+                  reverse=True)[:limit]
+
+
+def _lead_text(p: dict) -> str:
+    return f"{p.get('title') or ''}\n{p.get('body') or ''}"
+
+
+def run_product_pipeline(sub_id: int, cfg=None) -> dict:
+    """产品侧完整管线: 取词 → 匹配 → 打分 → 入池。返回统计。"""
+    from vibedollar_v2.pipeline import word_pool
+    from pipeline.llm_scorer import batch_score  # v2 打分器 (根 pipeline/, 与 sub_backend 同源)
+    t0 = time.time()
+    info = _sub_info(sub_id)
+    if not info or info["status"] != "active":
+        return {"ok": False, "err": "sub not found/inactive", "sub_id": sub_id}
+
+    pid = _product_id(sub_id)
+    if pid is None:
+        return {"ok": False, "err": "no product_id (M7 前需先建 products)", "sub_id": sub_id}
+
+    # 1. 稳态取词源 = 专属词表 active 词
+    kws = word_pool.get_product_kws(pid, limit=12)
+    if not kws:
+        return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
+                "pooled": 0, "err": "no kws (专属词表空, 待 M3 生成)", "t": round(time.time() - t0, 1)}
+
+    # 2. FTS5 匹配 (打分预算 ≤40)
+    posts = match_posts(pid, kws, limit=SCORE_BUDGET)
+    if not posts:
+        return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
+                "pooled": 0, "t": round(time.time() - t0, 1)}
+
+    # 3. 产品上下文打分 (product + sd_json 供需恒值)
+    items = [{"id": i, "text": _lead_text(p), "comments": []}
+             for i, p in enumerate(posts)]
+    if cfg is None:
+        from pipeline.config import Config
+        cfg = Config(deepseek_key="", prompt_dir=ROOT / "prompts")
+    scores = batch_score(items, info["product"], cfg, timeout=60,
+                         supply_demand=info["sd_json"]) or {}
+
+    # 4. score≥20 → lead_pool 入池 (sub_id)
+    c = _conn()
+    pooled = 0
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        for i, p in enumerate(posts):
+            s = scores.get(i) or {}
+            sc = int(s.get("score") or 0)
+            if sc < SCORE_THRESHOLD:
+                continue
+            intent = "strong" if sc >= 60 else "medium" if sc >= 30 else "weak"
+            cur = c.execute(
+                "INSERT OR IGNORE INTO lead_pool "
+                "(sub_id, api_key, url, title, subreddit, score, reason, intent, status, created_at, kw) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (sub_id, info["api_key"], p.get("url") or "", p.get("title") or "",
+                 p.get("sub") or "", sc, s.get("reason", "")[:300], intent,
+                 "new", now, p.get("kw") or ""))
+            pooled += cur.rowcount
+        c.commit()
+    finally:
+        c.close()
+
+    return {"ok": True, "sub_id": sub_id, "kws": len(kws), "matched": len(posts),
+            "scored": len(scores), "pooled": pooled,
+            "t": round(time.time() - t0, 1)}

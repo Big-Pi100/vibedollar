@@ -48,10 +48,15 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
         title TEXT DEFAULT '',
         body TEXT DEFAULT '',
         author TEXT DEFAULT '',
+        url TEXT DEFAULT '',
         score INTEGER DEFAULT 0,
         comments_count INTEGER DEFAULT 0,
         created_utc INTEGER DEFAULT 0,
         fetched_at TEXT)""")
+    # M4 (2026-08-19): 老库补 url 列 (fts_match/lead_pool 需要)
+    cols = {r[1] for r in c.execute("PRAGMA table_info(post_store)").fetchall()}
+    if "url" not in cols:
+        c.execute("ALTER TABLE post_store ADD COLUMN url TEXT DEFAULT ''")
     c.execute("CREATE INDEX IF NOT EXISTS idx_post_sub_utc ON post_store(sub, created_utc)")
     # FTS5 全文索引 (v3.2: M4 即做)
     c.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS post_store_fts
@@ -103,10 +108,11 @@ def upsert_posts(posts: list[dict]) -> int:
             body = (p.get("body") or "")[:BODY_TRUNCATE]
             cur = c.execute(
                 "INSERT OR IGNORE INTO post_store "
-                "(post_id, sub, title, body, author, score, comments_count, created_utc, fetched_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?)",
+                "(post_id, sub, title, body, author, url, score, comments_count, created_utc, fetched_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (pid, sub, (p.get("title") or "")[:500], body,
-                 p.get("author") or "", int(p.get("score") or 0),
+                 p.get("author") or "", p.get("url") or "",
+                 int(p.get("score") or 0),
                  int(p.get("comments_count") or 0),
                  int(p.get("created_utc") or int(time.time())), now))
             if cur.rowcount:
@@ -156,10 +162,11 @@ def count_posts() -> dict:
 
 
 def fts_match(query: str, sub: str | None = None, limit: int = 50) -> list[dict]:
-    """FTS5 匹配 (v3.2: M4 产品侧匹配用)。sub 限定时加普通列过滤。"""
+    """FTS5 匹配 (v3.2: M4 产品侧匹配用)。sub 限定时加普通列过滤。
+    (2026-08-19 M4: 补 url 字段 — 缺 url 导致 lead_pool 空 url 撞 UNIQUE)"""
     c = _conn()
     try:
-        sql = ("SELECT p.post_id, p.sub, p.title, p.body, p.score, p.created_utc "
+        sql = ("SELECT p.post_id, p.sub, p.title, p.body, p.score, p.created_utc, p.url "
                "FROM post_store_fts f JOIN post_store p ON p.rowid = f.rowid "
                "WHERE post_store_fts MATCH ?")
         args: list = [query]
@@ -167,7 +174,7 @@ def fts_match(query: str, sub: str | None = None, limit: int = 50) -> list[dict]
             sql += " AND p.sub = ?"
             args.append(sub.lstrip("r/"))
         sql += f" ORDER BY p.score DESC LIMIT {int(limit)}"
-        return [dict(zip(["post_id", "sub", "title", "body", "score", "created_utc"], r))
+        return [dict(zip(["post_id", "sub", "title", "body", "score", "created_utc", "url"], r))
                 for r in c.execute(sql, args).fetchall()]
     finally:
         c.close()
