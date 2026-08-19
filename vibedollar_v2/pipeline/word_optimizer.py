@@ -156,8 +156,18 @@ def optimize_product(product_id: int, product: str, api_key: str,
         word_pool.add_kw(product_id, new_kw)
         if r1.get("ok"):
             n_replaced += 1
+    # 扩词追加 (2026-08-19 日线守卫发现: 纯替换不扩词 — 1:1 配对外的新词丢弃,
+    # 词表不长 → 日线缺口持续) → 剩余新词全部追加进专属词表
+    n_added = 0
+    paired_new = {p[1] for p in pairs}
+    for new_kw in new_kws:
+        if new_kw in paired_new:
+            continue
+        if word_pool.add_kw(product_id, new_kw).get("ok"):
+            n_added += 1
     return {"ok": True, "product": product[:30], "n_new": len(new_kws),
-            "n_replaced": n_replaced, "new_kws": [p[1] for p in pairs]}
+            "n_replaced": n_replaced, "n_added": n_added,
+            "new_kws": [p[1] for p in pairs]}
 
 
 def optimize_daily(cfg=None) -> dict:
