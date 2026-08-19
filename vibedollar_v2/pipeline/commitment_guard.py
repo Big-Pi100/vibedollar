@@ -41,20 +41,26 @@ def daily_output(api_key: str, tier: str) -> dict:
     today = time.strftime("%Y-%m-%d")
     c = _conn()
     try:
-        # 当日已交付 (delivered_log ts 今日)
+        # 当日已交付 (delivered_log ts 今日) = 用户今日领取数
         delivered_today = c.execute(
             "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND ts LIKE ?",
             (api_key, today + "%")).fetchone()[0]
-        # 当日新入池 (lead_pool created_at 今日) — 系统当天产出的新线索
+        # 当日新入池 (lead_pool created_at 今日) = 系统今日产出
         pooled_today = c.execute(
             "SELECT COUNT(*) FROM lead_pool WHERE api_key=? AND created_at LIKE ?",
             (api_key, today + "%")).fetchone()[0]
+        # 去重 (2026-08-20 用户指出): 今日入池且今日领取的线索只算一次
+        # (lead_pool.delivered_at 领取时写入, 与 delivered_log ts 同源)
+        overlap = c.execute(
+            "SELECT COUNT(*) FROM lead_pool WHERE api_key=? "
+            "AND created_at LIKE ? AND delivered_at LIKE ?",
+            (api_key, today + "%", today + "%")).fetchone()[0]
     finally:
         c.close()
-    today_total = delivered_today + pooled_today
+    today_total = delivered_today + pooled_today - overlap
     return {"api_key": api_key, "tier": tier, "quota": quota, "line": line,
             "delivered_today": delivered_today, "pooled_today": pooled_today,
-            "today": today_total, "ok": today_total >= line}
+            "overlap": overlap, "today": today_total, "ok": today_total >= line}
 
 
 def _today_opt_count(c, api_key: str) -> int:
