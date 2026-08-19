@@ -42,6 +42,13 @@ def _conn() -> sqlite3.Connection:
         ok INTEGER DEFAULT 1,
         detail TEXT DEFAULT '',
         err TEXT DEFAULT '')""")
+    # 迁移 (v1→v2): 旧表无 product 列 → 幂等 ALTER
+    try:
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(run_log)")]
+        if "product" not in cols:
+            conn.execute("ALTER TABLE run_log ADD COLUMN product TEXT DEFAULT ''")
+    except sqlite3.OperationalError:
+        pass
     conn.commit()
     return conn
 
