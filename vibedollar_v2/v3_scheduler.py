@@ -30,7 +30,7 @@ DAILY_INTERVAL = 86400       # 换血/承诺 每日
 
 def _cfg() -> Config:
     env = {}
-    env_path = ROOT.parent / ".env"
+    env_path = ROOT / ".env"  # .env 在仓库根 (vibedollar 根), 非上级
     if env_path.exists():
         for line in env_path.read_text(encoding="utf-8").splitlines():
             if line and not line.startswith("#") and "=" in line:
