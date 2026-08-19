@@ -117,10 +117,10 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
                          supply_demand=info["sd_json"]) or {}
 
     # 4. score≥20 → lead_pool 入池 (sub_id)
-    from vibedollar_v2.pipeline.sub_system import record_top_kws  # M5: 词关联
     c = _conn()
     pooled = 0
     now = time.strftime("%Y-%m-%d %H:%M:%S")
+    top_kws_pairs: list[tuple[str, str]] = []  # M5: (sub, kw) 关联, 循环外统一记录
     try:
         for i, p in enumerate(posts):
             s = scores.get(i) or {}
@@ -137,10 +137,14 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
                  "new", now, p.get("kw") or ""))
             if cur.rowcount:
                 pooled += 1
-                record_top_kws(p.get("sub") or "", p.get("kw") or "")  # (sub, kw) 关联
+                top_kws_pairs.append((p.get("sub") or "", p.get("kw") or ""))
         c.commit()
     finally:
         c.close()
+    # M5: (sub,kw) 关联 — 事务外记录 (防 database is locked, 独立连接)
+    from vibedollar_v2.pipeline.sub_system import record_top_kws
+    for sub, kw in top_kws_pairs:
+        record_top_kws(sub, kw)
 
     return {"ok": True, "sub_id": sub_id, "kws": len(kws), "matched": len(posts),
             "scored": len(scores), "pooled": pooled,
