@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""V3 post_store 仓库层 (M1, 2026-08-19 V3 方案 §3.4/§十一)。
+
+拉取入库 + 本地匹配解耦:
+- products 实体 (M1 前置: M3 词体系依赖 product_id FK)
+- post_store 全量帖库 (90 天滚动窗口, post_id 幂等去重)
+- post_store_fts FTS5 全文索引 (V3 v3.2: M4 即做, 高频匹配路径)
+- 锚点拉取 → INSERT OR IGNORE 入库 (自适应重复拉取不浪费)
+
+与 v2 生产 (sub_backend/mcp_server) 同库 (VIBEDOLLAR_DB), 独立表互不干扰。
+"""
+import os
+import re
+import sqlite3
+import time
+from pathlib import Path
+
+# 生产: VIBEDOLLAR_DB 环境变量覆盖 (与 mcp_server/sub_backend 共用 mcp_store.db)
+ROOT = Path(__file__).parent.parent.parent  # vibedollar_v2/ 的上级 = 仓库根
+DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
+
+POST_WINDOW_DAYS = 90  # 90 天滚动窗口 (V3 §3.4)
+BODY_TRUNCATE = 4000   # body 截断 (与 eval_pool 一致, 防膨胀)
+
+
+def _conn() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(DB_PATH), timeout=10)
+    init_tables(conn)
+    return conn
+
+
+def init_tables(conn: sqlite3.Connection | None = None) -> None:
+    """幂等建表: products / post_store / post_store_fts (FTS5)。
+
+    FTS 同步用代码双写 + 全量重建 (不用 trigger — FTS5 delete 命令语义脆弱,
+    实测 trigger 静默失败/报 SQL logic error)。
+    """
+    own = conn is None
+    c = conn or sqlite3.connect(str(DB_PATH))
+    c.execute("""CREATE TABLE IF NOT EXISTS products (
+        product_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT UNIQUE,
+        created_at TEXT)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS post_store (
+        post_id TEXT PRIMARY KEY,
+        sub TEXT,
+        title TEXT DEFAULT '',
+        body TEXT DEFAULT '',
+        author TEXT DEFAULT '',
+        score INTEGER DEFAULT 0,
+        comments_count INTEGER DEFAULT 0,
+        created_utc INTEGER DEFAULT 0,
+        fetched_at TEXT)""")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_post_sub_utc ON post_store(sub, created_utc)")
+    # FTS5 全文索引 (v3.2: M4 即做)
+    c.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS post_store_fts
+                 USING fts5(title, body)""")
+    c.commit()
+    if own:
+        c.close()
+
+
+def ensure_product(name: str) -> int:
+    """products 实体: 不存在则插入, 返回 product_id (M1 前置)。"""
+    name = (name or "").strip()
+    c = _conn()
+    try:
+        row = c.execute("SELECT product_id FROM products WHERE name=?", (name,)).fetchone()
+        if row:
+            return row[0]
+        c.execute("INSERT OR IGNORE INTO products (name, created_at) VALUES (?,?)",
+                  (name, time.strftime("%Y-%m-%d %H:%M:%S")))
+        c.commit()
+        row = c.execute("SELECT product_id FROM products WHERE name=?", (name,)).fetchone()
+        return row[0]
+    finally:
+        c.close()
+
+
+def _post_id(p: dict) -> str:
+    """帖唯一键: 从 url 提取 reddit post id, 失败 fallback url。"""
+    url = p.get("url") or ""
+    m = re.search(r"reddit\.com/r/\w+/comments/([A-Za-z0-9]+)", url)
+    if m:
+        return m.group(1)
+    if p.get("post_id"):
+        return str(p["post_id"])
+    return url
+
+
+def upsert_posts(posts: list[dict]) -> int:
+    """帖入库 (幂等): INSERT OR IGNORE by post_id; FTS 代码双写 (rowid 关联)。返回新增数。"""
+    if not posts:
+        return 0
+    c = _conn()
+    new = 0
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        for p in posts:
+            pid = _post_id(p)
+            sub = (p.get("subreddit") or p.get("sub") or "").lstrip("r/")
+            body = (p.get("body") or "")[:BODY_TRUNCATE]
+            cur = c.execute(
+                "INSERT OR IGNORE INTO post_store "
+                "(post_id, sub, title, body, author, score, comments_count, created_utc, fetched_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
+                (pid, sub, (p.get("title") or "")[:500], body,
+                 p.get("author") or "", int(p.get("score") or 0),
+                 int(p.get("comments_count") or 0),
+                 int(p.get("created_utc") or int(time.time())), now))
+            if cur.rowcount:
+                # 双写 FTS (rowid 关联 post_store)
+                c.execute("INSERT INTO post_store_fts(rowid, title, body) VALUES (?,?,?)",
+                          (cur.lastrowid, (p.get("title") or "")[:500], body))
+                new += 1
+        c.commit()
+        return new
+    finally:
+        c.close()
+
+
+def _rebuild_fts(c: sqlite3.Connection) -> None:
+    """FTS 全量重建 (清理后保证与主表一致, 8 万帖秒级)。"""
+    c.execute("DELETE FROM post_store_fts")
+    c.execute("INSERT INTO post_store_fts(rowid, title, body) "
+              "SELECT rowid, title, body FROM post_store")
+    c.commit()
+
+
+def cleanup_expired(now_ts: int | None = None) -> int:
+    """90 天滚动: 删除过期帖 + FTS 全量重建。返回删除数。"""
+    now_ts = now_ts or int(time.time())
+    cutoff = now_ts - POST_WINDOW_DAYS * 86400
+    c = _conn()
+    try:
+        cur = c.execute("DELETE FROM post_store WHERE created_utc < ?", (cutoff,))
+        if cur.rowcount:
+            _rebuild_fts(c)
+        c.commit()
+        return cur.rowcount
+    finally:
+        c.close()
+
+
+def count_posts() -> dict:
+    """仓库状态。"""
+    c = _conn()
+    try:
+        total = c.execute("SELECT COUNT(*) FROM post_store").fetchone()[0]
+        by_sub = c.execute(
+            "SELECT sub, COUNT(*) FROM post_store GROUP BY sub ORDER BY 2 DESC LIMIT 5").fetchall()
+        return {"total": total, "top_subs": by_sub}
+    finally:
+        c.close()
+
+
+def fts_match(query: str, sub: str | None = None, limit: int = 50) -> list[dict]:
+    """FTS5 匹配 (v3.2: M4 产品侧匹配用)。sub 限定时加普通列过滤。"""
+    c = _conn()
+    try:
+        sql = ("SELECT p.post_id, p.sub, p.title, p.body, p.score, p.created_utc "
+               "FROM post_store_fts f JOIN post_store p ON p.rowid = f.rowid "
+               "WHERE post_store_fts MATCH ?")
+        args: list = [query]
+        if sub:
+            sql += " AND p.sub = ?"
+            args.append(sub.lstrip("r/"))
+        sql += f" ORDER BY p.score DESC LIMIT {int(limit)}"
+        return [dict(zip(["post_id", "sub", "title", "body", "score", "created_utc"], r))
+                for r in c.execute(sql, args).fetchall()]
+    finally:
+        c.close()
+
+
+def pull_sub(sub: str, provider, limit: int = 50, days: int = POST_WINDOW_DAYS,
+             before: int | None = None) -> dict:
+    """拉取一个 sub → 入库 (M1b)。返回 {fetched, new, err?}。"""
+    t0 = time.time()
+    try:
+        posts = provider.fetch_subreddit_posts(sub, limit=limit, days=days, before=before)
+    except Exception as e:  # noqa: BLE001
+        return {"sub": sub, "fetched": 0, "new": 0, "err": str(e)[:80],
+                "t": round(time.time() - t0, 1)}
+    n = upsert_posts(posts)
+    cleanup_expired()
+    return {"sub": sub, "fetched": len(posts), "new": n,
+            "t": round(time.time() - t0, 1)}
