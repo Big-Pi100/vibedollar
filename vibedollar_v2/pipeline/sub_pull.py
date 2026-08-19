@@ -189,11 +189,24 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
 
     for sub, interval, last_pull, last_ids_json, empty_streak, rfull in rows:
         try:
+            # M6 (2026-08-19): 熔断检查 (死代码接线) — arctic open → 跳过, 避免 422 风暴
+            from vibedollar_v2.pipeline.monitoring import (circuit_state, update_circuit,
+                                                           record_source_stats)
+            SRC = "arctic_shift"
+            cst = circuit_state(SRC)
+            if cst["skip"]:
+                errors.append({"sub": sub, "err": "circuit open (skip)"})
+                continue
             if provider is None:
                 from vibedollar_v2.pipeline.providers.arctic_shift_provider import (
                     ArcticShiftProvider)
                 provider = ArcticShiftProvider()
             res = post_store.pull_sub(sub, provider)
+            # M6: 健康记录 + 熔断更新 (每次拉取后)
+            ok = res.get("err") is None
+            update_circuit(SRC, ok)
+            record_source_stats(sub, {SRC: {"ok": ok, "n": res.get("fetched", 0),
+                                            "t": res.get("t", 0)}})
             cur_ids = _extract_ids(res)
             # 更新间隔
             new_interval, new_empty = _adjust_interval(
