@@ -5,8 +5,9 @@
 平均线 → 用户怀疑能力" → 日线机制: 当日产出 < 配额/30 → 触发优化流程。
 
 日线定义: quota / 30 (starter 800→27/天, pro 3000→100/天)
-当日产出 = 当日 delivered_log 新增 (ts 今日) + 当日 lead_pool 新增 (created_at 今日)
-  —— 无论用户领没领, 系统当天产出的新线索量必须 ≥ 日线
+当日产出 = 当日 lead_pool 入池数 (2026-08-20 用户定稿: 只看入池)
+  —— delivered_log 是用户领取动作, 不参与系统能力判定;
+     系统只要每天持续产出 ≥ 日线, 用户随时来领都有货
 缺口 → 触发: 词优化 (扩词, 提高产品侧匹配候选) + sub 换血 (提高数据源)
 
 防抖: 每账号每日最多触发 N 次优化 (成本保护), 冷却独立于月投影优化。
@@ -32,7 +33,12 @@ def _conn() -> sqlite3.Connection:
 
 
 def daily_output(api_key: str, tier: str) -> dict:
-    """当日产出 vs 日线。quota: starter 800 / pro 3000 (对齐 QUOTA_BY_TIER)。"""
+    """当日产出 vs 日线 (2026-08-20 用户定稿: 只看入池)。
+
+    日线判定的是【系统生产能力】: 当日 lead_pool 入池数
+    (delivered_log 是用户领取动作, 领不领是用户节奏, 不参与系统能力判定)
+    quota: starter 800 / pro 3000 (对齐 QUOTA_BY_TIER)。
+    """
     quota = {"starter": 800, "pro": 3000}.get(tier, 0)
     if quota == 0:
         return {"api_key": api_key, "tier": tier, "quota": 0,
@@ -41,26 +47,16 @@ def daily_output(api_key: str, tier: str) -> dict:
     today = time.strftime("%Y-%m-%d")
     c = _conn()
     try:
-        # 当日已交付 (delivered_log ts 今日) = 用户今日领取数
-        delivered_today = c.execute(
-            "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND ts LIKE ?",
-            (api_key, today + "%")).fetchone()[0]
         # 当日新入池 (lead_pool created_at 今日) = 系统今日产出
         pooled_today = c.execute(
             "SELECT COUNT(*) FROM lead_pool WHERE api_key=? AND created_at LIKE ?",
             (api_key, today + "%")).fetchone()[0]
-        # 去重 (2026-08-20 用户指出): 今日入池且今日领取的线索只算一次
-        # (lead_pool.delivered_at 领取时写入, 与 delivered_log ts 同源)
-        overlap = c.execute(
-            "SELECT COUNT(*) FROM lead_pool WHERE api_key=? "
-            "AND created_at LIKE ? AND delivered_at LIKE ?",
-            (api_key, today + "%", today + "%")).fetchone()[0]
     finally:
         c.close()
-    today_total = delivered_today + pooled_today - overlap
+    today_total = pooled_today
     return {"api_key": api_key, "tier": tier, "quota": quota, "line": line,
-            "delivered_today": delivered_today, "pooled_today": pooled_today,
-            "overlap": overlap, "today": today_total, "ok": today_total >= line}
+            "pooled_today": pooled_today, "today": today_total,
+            "ok": today_total >= line}
 
 
 def _today_opt_count(c, api_key: str) -> int:
