@@ -52,14 +52,14 @@ def _sub_info(sub_id: int) -> dict | None:
 
 
 def _product_id(sub_id: int) -> int | None:
-    """订阅 → product_id (product_subs.product_id, M7 前兼容: 用名称匹配 products)。"""
+    """订阅 → product_id (M7 后 product_subs.product_id 列已迁移回填)。"""
     c = _conn()
     try:
-        row = c.execute("SELECT product FROM product_subs WHERE id=?", (sub_id,)).fetchone()
-        if not row:
+        row = c.execute("SELECT product_id FROM product_subs WHERE id=?",
+                        (sub_id,)).fetchone()
+        if not row or not row[0]:
             return None
-        p = c.execute("SELECT product_id FROM products WHERE name=?", (row[0],)).fetchone()
-        return p[0] if p else None
+        return row[0]
     finally:
         c.close()
 
