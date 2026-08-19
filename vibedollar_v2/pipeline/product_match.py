@@ -117,6 +117,7 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
                          supply_demand=info["sd_json"]) or {}
 
     # 4. score≥20 → lead_pool 入池 (sub_id)
+    from vibedollar_v2.pipeline.sub_system import record_top_kws  # M5: 词关联
     c = _conn()
     pooled = 0
     now = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -134,7 +135,9 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
                 (sub_id, info["api_key"], p.get("url") or "", p.get("title") or "",
                  p.get("sub") or "", sc, s.get("reason", "")[:300], intent,
                  "new", now, p.get("kw") or ""))
-            pooled += cur.rowcount
+            if cur.rowcount:
+                pooled += 1
+                record_top_kws(p.get("sub") or "", p.get("kw") or "")  # (sub, kw) 关联
         c.commit()
     finally:
         c.close()

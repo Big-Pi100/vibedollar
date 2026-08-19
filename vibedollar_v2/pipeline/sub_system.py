@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""V3 sub_system sub 体系 (M5, 2026-08-19 V3 方案 §12/§4.4)。
+
+- MAX_SUB_MONITOR = 100 (独立常量, 2026-08-19 用户定调)
+- sub_feedback.top_kws: 词关联 (v5: sub 与 keyword 相关, 不绑 product)
+  → product_match 入池时按 (sub, kw) 记录; 供稳态匹配限 sub 范围
+- LLM 换血闭环 (与词同构): 表现差/容量不足 → expand_subreddits 生成新 sub → 替换低效
+- sub_optimize_log: 换血日志
+"""
+import os
+import sqlite3
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).parent.parent.parent
+DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
+
+MAX_SUB_MONITOR = 100        # sub 池容量 (v8 用户定调; 词池保持 20)
+TOP_KWS_LIMIT = 20           # top_kws 每 sub 最多词数
+SUB_REPLACE_PER_RUN = 5      # 每次换血最多替换数
+
+
+def _conn() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(DB_PATH), timeout=10)
+    init_tables(conn)
+    return conn
+
+
+def init_tables(conn: sqlite3.Connection | None = None) -> None:
+    """幂等: sub_feedback.top_kws 迁移 + sub_optimize_log 表。"""
+    own = conn is None
+    c = conn or sqlite3.connect(str(DB_PATH))
+    c.execute("""CREATE TABLE IF NOT EXISTS sub_feedback (
+        sub TEXT PRIMARY KEY,
+        query_count INT DEFAULT 0, hit_count INT DEFAULT 0,
+        avg_score REAL DEFAULT 0, last_observed TEXT DEFAULT '',
+        status TEXT DEFAULT 'active')""")
+    cols = {r[1] for r in c.execute("PRAGMA table_info(sub_feedback)").fetchall()}
+    if "top_kws" not in cols:
+        c.execute("ALTER TABLE sub_feedback ADD COLUMN top_kws TEXT DEFAULT ''")
+    c.execute("""CREATE TABLE IF NOT EXISTS sub_optimize_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        date TEXT, api_key TEXT DEFAULT '', product TEXT DEFAULT '',
+        n_new_sub INTEGER DEFAULT 0, n_replaced_sub INTEGER DEFAULT 0,
+        ts TEXT)""")
+    c.commit()
+    if own:
+        c.close()
+
+
+# ── top_kws 词关联 (v5) ─────────────────────────────────
+
+def record_top_kws(sub: str, kw: str) -> None:
+    """命中帖入池时记录 (sub, kw) 关联: top_kws 追加去重 (限 20)。"""
+    if not sub or not kw:
+        return
+    sub = sub.lstrip("r/")
+    c = _conn()
+    try:
+        row = c.execute("SELECT top_kws FROM sub_feedback WHERE sub=?", (sub,)).fetchone()
+        kws = []
+        if row and row[0]:
+            kws = [x for x in row[0].split(",") if x]
+        if kw not in kws:
+            kws.append(kw)
+            kws = kws[-TOP_KWS_LIMIT:]
+            c.execute("INSERT INTO sub_feedback (sub, top_kws, last_observed) VALUES (?,?,?) "
+                      "ON CONFLICT(sub) DO UPDATE SET top_kws=?, last_observed=?",
+                      (sub, ",".join(kws), time.strftime("%Y-%m-%d %H:%M:%S"),
+                       ",".join(kws), time.strftime("%Y-%m-%d %H:%M:%S")))
+            c.commit()
+    finally:
+        c.close()
+
+
+def get_top_kws(sub: str) -> list[str]:
+    """读 sub 关联词 (稳态匹配限 sub 范围用)。"""
+    c = _conn()
+    try:
+        row = c.execute("SELECT top_kws FROM sub_feedback WHERE sub=?", (sub,)).fetchone()
+        return [x for x in (row[0].split(",") if row and row[0] else []) if x]
+    finally:
+        c.close()
+
+
+# ── 容量 (MAX_SUB_MONITOR=100) ───────────────────────────
+
+def capacity_evict() -> list[str]:
+    """超 100 挤出最不活跃 (v3 版, 独立常量; 对齐 v2 evict_sub_low_value)。"""
+    c = _conn()
+    evicted = []
+    try:
+        active = c.execute(
+            "SELECT sub FROM sub_monitor WHERE status='active' ORDER BY "
+            "last_observed DESC, query_count DESC").fetchall()
+        if len(active) > MAX_SUB_MONITOR:
+            excess = [r[0] for r in active[MAX_SUB_MONITOR:]]
+            for sub in excess:
+                c.execute("UPDATE sub_monitor SET status='retired' WHERE sub=?", (sub,))
+                evicted.append(sub)
+            c.commit()
+        return evicted
+    finally:
+        c.close()
+
+
+def pool_state() -> dict:
+    c = _conn()
+    try:
+        n_active = c.execute(
+            "SELECT COUNT(*) FROM sub_monitor WHERE status='active'").fetchone()[0]
+        return {"active": n_active, "limit": MAX_SUB_MONITOR}
+    finally:
+        c.close()
+
+
+# ── LLM 换血闭环 (与词同构, §12.2) ─────────────────────
+
+def optimize_sub_pool(product: str, cfg=None, api_key: str = "") -> dict:
+    """换血: 表现差/容量不足 → LLM 生成新 sub → 替换低效 → sub_optimize_log。
+
+    触发 (调用方判定): 池容量不足 或 sub_feedback 整体表现差。
+    新 sub 候选: expand_subreddits(product) (复用 M-sub 生成能力)。
+    """
+    from vibedollar_v2.pipeline.modules.sub_expander import expand_subreddits
+    from vibedollar_v2.pipeline.sub_pull import ensure_sub
+    c = _conn()
+    try:
+        # 1. 找低效 sub (观察≥3 且 avg_score ≤ 1/3; 或最不活跃)
+        low = c.execute(
+            "SELECT sub, query_count, avg_score FROM sub_feedback "
+            "WHERE status='active' AND query_count >= 3 AND avg_score <= 0.33 "
+            "ORDER BY avg_score ASC").fetchall()
+        replace_targets = [r[0] for r in low[:SUB_REPLACE_PER_RUN]]
+        if not replace_targets and pool_state()["active"] >= MAX_SUB_MONITOR * 0.9:
+            # 容量近满 → 挤最不活跃
+            tgt = c.execute(
+                "SELECT s.sub FROM sub_monitor s LEFT JOIN sub_feedback f ON f.sub=s.sub "
+                "WHERE s.status='active' ORDER BY COALESCE(f.avg_score, 999) ASC LIMIT 3").fetchall()
+            replace_targets = [r[0] for r in tgt]
+        if not replace_targets:
+            return {"ok": True, "n_new": 0, "n_replaced": 0, "reason": "no weak sub"}
+    finally:
+        c.close()
+
+    # 2. LLM 生成新 sub 候选
+    if cfg is None:
+        from pipeline.config import Config
+        cfg = Config(deepseek_key="", prompt_dir=ROOT / "prompts")
+    try:
+        candidates = expand_subreddits(product, None, cfg)
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "err": str(e)[:80], "n_new": 0, "n_replaced": 0}
+    new_subs = [s["sub"].lstrip("r/") for s in (candidates or []) if s.get("sub")]
+
+    # 3. 替换: 新 sub 入池 (10min 起步) + 低效 sub retired
+    n_replaced = 0
+    for sub in replace_targets[:len(new_subs)]:
+        c = _conn()
+        try:
+            c.execute("UPDATE sub_monitor SET status='retired' WHERE sub=?", (sub,))
+            c.commit()
+        finally:
+            c.close()
+        n_replaced += 1
+    for sub in new_subs[:SUB_REPLACE_PER_RUN]:
+        ensure_sub(sub)
+    n_new = min(len(new_subs), SUB_REPLACE_PER_RUN)
+
+    # 4. 日志
+    c = _conn()
+    try:
+        c.execute("INSERT INTO sub_optimize_log (date, api_key, product, n_new_sub, "
+                  "n_replaced_sub, ts) VALUES (?,?,?,?,?,?)",
+                  (time.strftime("%Y-%m-%d"), api_key, product, n_new, n_replaced,
+                   time.strftime("%Y-%m-%d %H:%M:%S")))
+        c.commit()
+    finally:
+        c.close()
+    return {"ok": True, "n_new": n_new, "n_replaced": n_replaced,
+            "candidates": new_subs[:SUB_REPLACE_PER_RUN]}
