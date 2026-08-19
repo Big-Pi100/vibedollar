@@ -29,14 +29,17 @@ REPEAT_DOWN_THRESHOLD = 0.20   # 重复率 >20% → 降频
 # 废止信号参数 (v3.3 §4.4b)
 PAUSE_OBSERVE_DAYS = 7         # paused → retired 观察期
 EMPTY_STREAK_LIMIT = 3         # 连续 3 次空结果
-REPEAT_FULL_STREAK_LIMIT = 3   # 24h 上限且连续 3 次重复率 100%
+DEAD_WINDOW_DAYS = 7           # 方案 B (2026-08-19): 窗口内无新帖判定 (max created_utc > 7d)
 MIN_OBS = 3                    # 产出信号最低观测 (对齐 feedback)
 LOW_HIT_RATIO = 1 / 3          # avg_score ≤ 1/3 (每 3 次拉取 ≤1 帖命中)
 
 
 def _conn() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH), timeout=10)
+    conn = sqlite3.connect(str(DB_PATH), timeout=15)
+    # 2026-08-19: WAL + busy_timeout — 多进程 (mcp-server/v3-backend) 写冲突防护
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=10000")
     init_tables(conn)
     return conn
 
@@ -135,8 +138,7 @@ def _adjust_interval(prev_ids: list[str], cur_ids: list[str],
     return interval, 0
 
 
-def _check_pause_signals(sub: str, empty_streak: int,
-                         repeat_full_streak: int) -> str | None:
+def _check_pause_signals(sub: str, empty_streak: int) -> str | None:
     """3 信号 (v3.3 §4.4b, 任一 → paused)。返回 reason 或 None。
     容错: sub_feedback/source_circuit 表可能不存在 (M2 阶段未建) → 跳过该信号。"""
     c = _conn()
@@ -159,9 +161,16 @@ def _check_pause_signals(sub: str, empty_streak: int,
         # 信号 2a: 连续 3 次空结果
         if empty_streak >= EMPTY_STREAK_LIMIT:
             return f"dead_sub: {empty_streak} empty"
-        # 信号 2b: 24h 上限 + 连续 3 次重复率 100%
-        if repeat_full_streak >= REPEAT_FULL_STREAK_LIMIT:
-            return "dead_sub: repeat_full"
+        # 信号 2b (方案 B, 2026-08-19 用户定稿): 24h 上限 + post_store 窗口内无新帖
+        # 不再累计 repeat_full_streak (冷清 sub 100% 重复属正常, 不判死)
+        iv_row = c.execute("SELECT current_interval FROM sub_pull_state WHERE sub=?",
+                           (sub,)).fetchone()
+        if iv_row and iv_row[0] >= MAX_INTERVAL:
+            ps_row = c.execute(
+                "SELECT MAX(created_utc) FROM post_store WHERE sub=?", (sub,)).fetchone()
+            max_utc = ps_row[0] if ps_row and ps_row[0] else 0
+            if max_utc and (int(time.time()) - max_utc) > DEAD_WINDOW_DAYS * 86400:
+                return f"dead_sub: no new posts {DEAD_WINDOW_DAYS}d (max_utc={max_utc})"
         return None
     finally:
         c.close()
@@ -179,7 +188,7 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
     try:
         rows = c.execute(
             "SELECT s.sub, s.current_interval, s.last_pull_at, s.last_post_ids, "
-            "       s.empty_streak, s.repeat_full_streak "
+            "       s.empty_streak "
             "FROM sub_pull_state s JOIN sub_monitor m "
             "  ON m.sub = s.sub AND m.status='active' "
             "WHERE s.last_pull_at = '' OR s.last_pull_at <= ?",
@@ -187,7 +196,7 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
     finally:
         c.close()
 
-    for sub, interval, last_pull, last_ids_json, empty_streak, rfull in rows:
+    for sub, interval, last_pull, last_ids_json, empty_streak in rows:
         try:
             # M6 (2026-08-19): 熔断检查 (死代码接线) — arctic open → 跳过, 避免 422 风暴
             from vibedollar_v2.pipeline.monitoring import (circuit_state, update_circuit,
@@ -226,9 +235,8 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
                 c.close()
             pulled.append({"sub": sub, "new": res.get("new", 0),
                            "fetched": res.get("fetched", 0), "interval": new_interval})
-            # 信号检查 → paused
-            reason = _check_pause_signals(sub, new_empty,
-                                          rfull + (1 if repeat_rate >= 0.99 else 0))
+            # 信号检查 → paused (方案 B: 不再传 repeat_full_streak)
+            reason = _check_pause_signals(sub, new_empty)
             if reason:
                 pause_sub(sub, reason)
                 paused.append({"sub": sub, "reason": reason})
