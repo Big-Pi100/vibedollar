@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
-"""V3 调度模块 (2026-08-19, V3 方案 §六里程碑 M7 后接入)。
+"""V3 调度模块 (2026-08-19, V3 方案 §六里程碑 M7 后接入; review 修复: +词搜层)。
 
-三层调度:
+四层调度:
 - 60s:   sub_pull.tick_once() — sub 自适应拉取 → post_store (含三态/熔断)
 - 30min: product_match.run_product_pipeline — 全部 active 订阅匹配打分 → lead_pool
-- 每日:  sub_system.optimize_sub_pool 换血 + v2 承诺检查报告
+- 30min: run_word_searches — 词池排期搜索 (AnySearch → post_store, §4.2 承诺落地)
+- 每日:  sub_system.optimize_sub_pool 换血 + 词优化 + 承诺检查报告
 
-CLI: python -m vibedollar_v2.v3_scheduler --daemon / --once / --pipeline / --daily
+CLI: python -m vibedollar_v2.v3_scheduler --once / --pipeline / --words / --daily / --daemon
 """
 import os
 import sys
 import time
 from pathlib import Path
+
+WORD_SEARCH_INTERVAL = 1800  # 词搜 30min
+WORD_SEARCH_BUDGET = 10      # 每轮最多搜 10 词 (控制预算)
+WORD_SEARCH_LIMIT = 10       # 每词最多 10 条入库
 
 ROOT = Path(__file__).parent.parent  # vibedollar_v2/
 sys.path.insert(0, str(ROOT))
@@ -72,9 +77,20 @@ def run_daily(cfg) -> dict:
               f"{word.get('reason', '')}")
     except Exception as e:  # noqa: BLE001
         word = {"err": str(e)[:80]}
-    # 1. sub 换血 (各订阅产品)
+    # 1. sub 换血 (各订阅产品) — review 修复: 每日每产品最多 1 次 (sub_optimize_log 冷却)
     blood = []
+    today = time.strftime("%Y-%m-%d")
+    c2 = sub_system._conn()
+    try:
+        done_products = {r[0] for r in c2.execute(
+            "SELECT product FROM sub_optimize_log WHERE date=?",
+            (today,)).fetchall() if r[0]}
+    finally:
+        c2.close()
     for sid, product, api_key in subs:
+        if product in done_products:
+            blood.append({"sub_id": sid, "ok": False, "reason": "daily cap"})
+            continue
         try:
             r = sub_system.optimize_sub_pool(product, cfg, api_key)
             blood.append({"sub_id": sid, **r})
@@ -90,11 +106,46 @@ def run_daily(cfg) -> dict:
     return {"word": word, "blood": blood, "commitment": commit}
 
 
+def run_word_searches() -> dict:
+    """词池排期搜索 (§4.2 review 修复: 兑现 '词池→搜索→入库' 承诺)。
+
+    pending + ref_count>0 + 当日未搜 → AnySearch 全站搜 → upsert post_store
+    → mark_searched (当日去重) / 失败 mark_failed (退避→超限 failed)
+    """
+    from vibedollar_v2.pipeline import word_pool, post_store
+    from vibedollar_v2.pipeline.providers.anysearch_provider import AnySearchProvider
+    today = time.strftime("%Y-%m-%d")
+    c = word_pool._conn()
+    try:
+        kws = [r[0] for r in c.execute(
+            "SELECT kw FROM word_queue WHERE ref_count>0 AND status='pending' "
+            "AND (last_searched_date='' OR last_searched_date != ?) "
+            "LIMIT ?", (today, WORD_SEARCH_BUDGET)).fetchall()]
+    finally:
+        c.close()
+    if not kws:
+        return {"searched": 0, "detail": []}
+    prov = AnySearchProvider()
+    detail, n_new_total = [], 0
+    for kw in kws:
+        try:
+            posts = prov.search_posts(kw, limit=WORD_SEARCH_LIMIT)
+            n = post_store.upsert_posts(posts)
+            word_pool.mark_searched(kw)
+            detail.append({"kw": kw[:30], "fetched": len(posts), "new": n})
+            n_new_total += n
+        except Exception as e:  # noqa: BLE001
+            word_pool.mark_failed(kw)
+            detail.append({"kw": kw[:30], "err": str(e)[:60]})
+    return {"searched": len(kws), "new_total": n_new_total, "detail": detail}
+
+
 def scheduler_loop():
-    """常驻调度: 60s 拉取 + 30min 管线 + 每日换血/承诺。"""
+    """常驻调度: 60s 拉取 + 30min 管线 + 30min 词搜 + 每日换血/优化/承诺。"""
     cfg = _cfg()
-    print("[v3-scheduler] 启动 (pull 60s / pipeline 30min / daily 24h)")
+    print("[v3-scheduler] 启动 (pull 60s / pipeline 30min / words 30min / daily 24h)")
     last_pipeline = 0
+    last_words = 0
     last_daily = 0
     while True:
         try:
@@ -113,6 +164,13 @@ def scheduler_loop():
             except Exception as e:  # noqa: BLE001
                 print(f"[v3-scheduler] pipeline 异常: {e}")
             last_pipeline = now
+        if now - last_words >= WORD_SEARCH_INTERVAL:
+            try:
+                r = run_word_searches()
+                print(f"[v3-scheduler] words: searched={r['searched']} new={r.get('new_total', 0)}")
+            except Exception as e:  # noqa: BLE001
+                print(f"[v3-scheduler] words 异常: {e}")
+            last_words = now
         if now - last_daily >= DAILY_INTERVAL:
             try:
                 r = run_daily(cfg)
@@ -134,9 +192,11 @@ if __name__ == "__main__":
         print(json.dumps(r, ensure_ascii=False, indent=1)[:2000])
     elif "--pipeline" in sys.argv:
         print(json.dumps(run_pipelines(_cfg()), ensure_ascii=False, indent=1)[:2000])
+    elif "--words" in sys.argv:
+        print(json.dumps(run_word_searches(), ensure_ascii=False, indent=1)[:2000])
     elif "--daily" in sys.argv:
         print(json.dumps(run_daily(_cfg()), ensure_ascii=False, indent=1)[:2000])
     elif "--daemon" in sys.argv:
         scheduler_loop()
     else:
-        print("用法: --once / --pipeline / --daily / --daemon")
+        print("用法: --once / --pipeline / --words / --daily / --daemon")

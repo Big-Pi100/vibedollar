@@ -2,7 +2,7 @@
 """V3 sub_pull 拉取调度 (M2, 2026-08-19 V3 方案 §4.1/§4.4b/§4.4c)。
 
 sub 自适应拉取频率 + 三态废止机制 (active/paused/retired):
-- sub_pull_state: 每 sub 独立间隔, 重复率反馈 ±5min (10min 起步, 5min~24h 边界)
+- sub_pull_state: 每 sub 独立间隔, 重复率反馈 ±5min/±30min (1h 起步, §10.5 校准; 5min~24h 边界)
 - 三态: active(拉取) → paused(停拉观察7天) → retired(出池删记录)
 - 3 信号 (任一 → paused): 产出低 / 活跃死亡 / 源熔断
 - 调度: tick_once() JOIN sub_monitor status='active' 到期拉取
@@ -72,8 +72,8 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
 
 
 def ensure_sub(sub: str) -> dict:
-    """新 sub 入池 (v3.3 §4.4b): sub_monitor active + sub_pull_state 10min 起步。
-    重新发现同名 retired sub → re-active (10min 起步重建)。"""
+    """新 sub 入池 (v3.3 §4.4b): sub_monitor active + sub_pull_state 1h 起步 (§10.5 校准)。
+    重新发现同名 retired sub → re-active (1h 起步重建)。"""
     sub = sub.lstrip("r/")
     c = _conn()
     try:

@@ -54,11 +54,11 @@ def migrate(c) -> dict:
     else:
         r["product_en_col"] = "exists"
 
-    # 3. sub_monitor active → sub_pull_state (幂等)
+    # 3. sub_monitor active → sub_pull_state (幂等) — 1h 起步 (§10.5 校准, review 修正)
     n_sub = 0
     for (sub,) in c.execute("SELECT sub FROM sub_monitor WHERE status='active'"):
         c.execute("INSERT OR IGNORE INTO sub_pull_state "
-                  "(sub, current_interval, created_at) VALUES (?, 600, ?)",
+                  "(sub, current_interval, created_at) VALUES (?, 3600, ?)",
                   (sub, time.strftime("%Y-%m-%d %H:%M:%S")))
         n_sub += 1
     r["sub_pull_state_seeded"] = n_sub

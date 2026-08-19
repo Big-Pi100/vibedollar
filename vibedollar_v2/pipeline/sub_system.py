@@ -157,7 +157,7 @@ def optimize_sub_pool(product: str, cfg=None, api_key: str = "") -> dict:
         return {"ok": False, "err": str(e)[:80], "n_new": 0, "n_replaced": 0}
     new_subs = [s["sub"].lstrip("r/") for s in (candidates or []) if s.get("sub")]
 
-    # 3. 替换: 新 sub 入池 (10min 起步) + 低效 sub retired
+    # 3. 替换: 新 sub 入池 (1h 起步, §10.5 校准) + 低效 sub retired
     n_replaced = 0
     for sub in replace_targets[:len(new_subs)]:
         c = _conn()
