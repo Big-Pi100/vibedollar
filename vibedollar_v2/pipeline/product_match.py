@@ -32,11 +32,11 @@ def _conn() -> sqlite3.Connection:
 
 
 def _sub_info(sub_id: int) -> dict | None:
-    """订阅信息: product / api_key / sd_json (供需恒值)。"""
+    """订阅信息: product / product_en / api_key / sd_json (供需恒值)。"""
     c = _conn()
     try:
         row = c.execute(
-            "SELECT product, api_key, sd_json, status FROM product_subs WHERE id=?",
+            "SELECT product, api_key, sd_json, status, product_en FROM product_subs WHERE id=?",
             (sub_id,)).fetchone()
         if not row:
             return None
@@ -46,9 +46,38 @@ def _sub_info(sub_id: int) -> dict | None:
                 sd = json.loads(row[2])
             except json.JSONDecodeError:
                 sd = None
-        return {"product": row[0], "api_key": row[1], "sd_json": sd, "status": row[3]}
+        return {"product": row[0], "api_key": row[1], "sd_json": sd, "status": row[3],
+                "product_en": row[4] or ""}
     finally:
         c.close()
+
+
+def _product_en(sub_id: int, product: str, cfg) -> str:
+    """中文→英文翻译 (V2→V3 切换: V3 打分/匹配需英文, 翻译缓存 product_en 列)。"""
+    import re
+    if not re.search(r"[\u4e00-\u9fff]", product):
+        return product  # 纯英文/ASCII, 无需翻译
+    c = _conn()
+    try:
+        row = c.execute("SELECT product_en FROM product_subs WHERE id=?",
+                        (sub_id,)).fetchone()
+        if row and row[0]:
+            return row[0]  # 已缓存
+    finally:
+        c.close()
+    # 翻译并缓存
+    from pipeline.modules.hypothesis_generator import translate_product
+    try:
+        en = translate_product(product, cfg) or product
+    except Exception:  # noqa: BLE001
+        en = product
+    c = _conn()
+    try:
+        c.execute("UPDATE product_subs SET product_en=? WHERE id=?", (en, sub_id))
+        c.commit()
+    finally:
+        c.close()
+    return en
 
 
 def _product_id(sub_id: int) -> int | None:
@@ -107,13 +136,14 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
         return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
                 "pooled": 0, "t": round(time.time() - t0, 1)}
 
-    # 3. 产品上下文打分 (product + sd_json 供需恒值)
+    # 3. 产品上下文打分 (product_en 英文 + sd_json 供需恒值) — V2→V3 切换: 中文需翻译
+    product_for_score = _product_en(sub_id, info["product"], cfg)
     items = [{"id": i, "text": _lead_text(p), "comments": []}
              for i, p in enumerate(posts)]
     if cfg is None:
         from pipeline.config import Config
         cfg = Config(deepseek_key="", prompt_dir=ROOT / "prompts")
-    scores = batch_score(items, info["product"], cfg, timeout=60,
+    scores = batch_score(items, product_for_score, cfg, timeout=60,
                          supply_demand=info["sd_json"]) or {}
 
     # 4. score≥20 → lead_pool 入池 (sub_id)

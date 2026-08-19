@@ -340,9 +340,29 @@ def vibe_subscribe(
     finally:
         conn.close()
 
-    # 立即触发后台搜索 (非阻塞)
-    from sub_backend import trigger_immediate
-    trigger_immediate(sub_id, product, key)
+    # 立即触发后台搜索 (非阻塞) — V2→V3 切换 (2026-08-19): 走 V3 产品管线
+    import threading
+    from vibedollar_v2.pipeline import product_match
+
+    def _v3_immediate(sid):
+        try:
+            from pipeline.config import Config
+            from pathlib import Path
+            env = {}
+            _envp = Path(__file__).parent.parent / ".env"
+            if _envp.exists():
+                for line in _envp.read_text(encoding="utf-8").splitlines():
+                    if line and not line.startswith("#") and "=" in line:
+                        k, v = line.split("=", 1)
+                        env[k.strip()] = v.strip()
+            cfg = Config(deepseek_key=env.get("DEEPSEEK_API_KEY", ""),
+                         prompt_dir=Path(__file__).parent.parent / "prompts")
+            r = product_match.run_product_pipeline(sid, cfg)
+            print(f"[v3-immediate] sub={sid} pooled={r.get('pooled')}")
+        except Exception as e:  # noqa: BLE001
+            print(f"[v3-immediate] sub={sid} err={e}")
+
+    threading.Thread(target=_v3_immediate, args=(sub_id,), daemon=True).start()
 
     return {
         "ok": True,
@@ -535,8 +555,10 @@ def main():
 
     if args.transport == "http":
         _init_db()  # 确保表存在 (后台线程启动前)
-        from sub_backend import start_backend
-        start_backend()  # 订阅后台线程 (每天一次管线)
+        # V2→V3 切换 (2026-08-19): V2 job_queue 后台停用, 由独立 v3-backend 服务接管
+        if os.getenv("V3_SWITCH") != "1":
+            from sub_backend import start_backend
+            start_backend()  # 仅回滚时启用 (V3_SWITCH!=1)
         if args.cors_origins.strip():
             # 网页自助链路: CORS middleware 应答浏览器 preflight
             from starlette.middleware import Middleware
