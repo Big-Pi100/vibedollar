@@ -79,7 +79,7 @@ def call_llm(prompt: str, context: str, config: Config, max_tokens: int = None,
             # 剥离markdown代码块包裹
             text = re.sub(r"^```(?:json)?\s*\n?", "", text.strip(), flags=re.MULTILINE)
             text = re.sub(r"\n?```\s*$", "", text, flags=re.MULTILINE)
-            # 健壮的 JSON 提取：逐层找匹配的 {}
+            # 健壮的 JSON 提取：逐层找匹配的 {} (2026-08-20: +[] 数组支持)
             depth = 0
             start = -1
             for i, c in enumerate(text):
@@ -91,9 +91,15 @@ def call_llm(prompt: str, context: str, config: Config, max_tokens: int = None,
                     depth -= 1
                     if depth == 0 and start >= 0:
                         return json.loads(text[start:i+1])
-            # fallback: regex
+            # fallback: regex 对象 → 数组 (2026-08-20: 纯数组返回被 {"raw"} 吞掉,
+            # 修复 — word_initializer 批量初始化发现)
             match = re.search(r"\{.*\}", text, re.DOTALL)
-            return json.loads(match.group()) if match else {"raw": text[:200]}
+            if match:
+                return json.loads(match.group())
+            match_arr = re.search(r"\[.*\]", text, re.DOTALL)
+            if match_arr:
+                return json.loads(match_arr.group())
+            return {"raw": text[:200]}
         except Exception as e:
             if attempt < 2:
                 time.sleep(5)

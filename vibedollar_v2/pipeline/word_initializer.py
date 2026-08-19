@@ -47,6 +47,14 @@ def _gen_kws(product: str, cfg, n: int = INIT_KW_COUNT) -> list[str]:
         out = call_llm(INIT_PROMPT, context, cfg, max_tokens=1024, timeout=60)
         if isinstance(out, dict) and out.get("error"):
             return []
+        # 容错 (2026-08-20): LLM 可能返回对象 {"keywords": [...]} 而非纯数组
+        if isinstance(out, dict):
+            for key in ("keywords", "kws", "words", "phrases"):
+                if isinstance(out.get(key), list):
+                    out = out[key]
+                    break
+            else:
+                return []
         if isinstance(out, str):
             import re
             m = re.search(r"\[.*\]", out, re.S)
