@@ -19,11 +19,12 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent.parent
 DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 
-# 自适应频率参数 (v6 §10.2)
-INIT_INTERVAL = 600        # 10min 起步
+# 自适应频率参数 (v6 §10.2, §10.5 实测校准 2026-08-19)
+INIT_INTERVAL = 3600       # 1h 起步 (实测: 20 sub 建议间隔全 >2.5h, 600s 纯浪费)
 MIN_INTERVAL = 300         # 5min 下限 (防 422)
 MAX_INTERVAL = 86400       # 24h 上限 (防饿死)
-STEP_INTERVAL = 300        # ±5min 步进
+STEP_INTERVAL = 300        # ±5min 步进 (部分重复)
+BIG_STEP_INTERVAL = 1800   # 100% 重复大步降 +30min (快速收敛到低频)
 REPEAT_DOWN_THRESHOLD = 0.20   # 重复率 >20% → 降频
 
 # 废止信号参数 (v3.3 §4.4b)
@@ -118,7 +119,10 @@ def retire_sub(sub: str) -> None:
 
 def _adjust_interval(prev_ids: list[str], cur_ids: list[str],
                      interval: int, empty_streak: int) -> tuple[int, int]:
-    """自适应频率 (v6 §10.2): 重复率反馈 ±5min。
+    """自适应频率 (v6 §10.2 + §10.5 实测校准 2026-08-19): 重复率反馈。
+
+    实测: 20 sub 建议间隔全部 >2.5h (最快 171min), 10min 起步纯浪费
+    → INIT_INTERVAL 600→3600; 降频步长分级 (100% 重复大步降, 快速收敛)
     返回 (新间隔, 新 empty_streak)。"""
     if not cur_ids:
         # 空结果 → 不提升频率 (sub 冷清, 非漏帖), empty_streak 递增
@@ -129,8 +133,9 @@ def _adjust_interval(prev_ids: list[str], cur_ids: list[str],
     inter = len(set(prev_ids) & set(cur_ids))
     rate = inter / len(prev_ids) if prev_ids else 0
     if rate > REPEAT_DOWN_THRESHOLD:
-        # 太勤 (大多是旧帖) → 降频
-        return min(interval + STEP_INTERVAL, MAX_INTERVAL), 0
+        # 太勤 (大多是旧帖) → 降频; 分级步长: >95% 完全没新帖 → 大步 +30min
+        step = BIG_STEP_INTERVAL if rate >= 0.95 else STEP_INTERVAL
+        return min(interval + step, MAX_INTERVAL), 0
     if rate <= 0:
         # 无重复且两次都有帖 → 太稀 (limit 截断漏帖) → 提频
         return max(interval - STEP_INTERVAL, MIN_INTERVAL), 0
