@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17)。
+"""vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19)。
 
-工具面 (11 个):
+工具面 (10 个):
   vibe_register / vibe_verify / vibe_balance   — 计费 (复用 v1 成熟逻辑)
-  vibe_reddit                                   — 实时检索: 输入产品→输出客户 (v2 管线)
   vibe_mark_leads / vibe_get_delivered          — 指标采集 (北极星)
   vibe_delivered                                — 已交付列表 (回访入口)
   vibe_subscribe / vibe_leads / vibe_list_subs / vibe_unsubscribe  — 订阅模式 (v2.2)
 
 订阅模式 (v2.2): 用户订阅 product → 后台持续分析 Reddit → 线索积累 → vibe_leads 秒回。
-  - vibe_reddit 保留 (实时检索与订阅并行, 共用月配额)
+  - 纯订阅模式 (2026-08-19: vibe_reddit 实时检索已删除, 无推广无老客户兼容)
   - 后台有时间: 重试失败源/源波动时后台补偿
   - 用户只给 product, 系统自动完成分析
 
@@ -223,32 +222,6 @@ def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
         conn.close()
 
 
-# ── vibe_reddit (已下线实时模式, 2026-08-17 产品决策: 纯订阅) ──
-# 背景: 实时检索受客户端超时窗口限制 (60s abort 不可控) → 产品只提供订阅模式
-# 保留工具不报错 (老客户端兼容), 返回引导文案指向 vibe_subscribe
-@mcp.tool()
-def vibe_reddit(
-    product: str = "",
-    max_results: int = 5,
-    keywords: list[str] | None = None,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """实时检索已由订阅模式取代 — 请使用 vibe_subscribe。
-
-    订阅你的产品后, 系统持续分析 Reddit, 线索自动积累,
-    随时用 vibe_leads 领取 (更稳定, 无实时超时窗口)。
-
-    推荐流程:
-      1. vibe_subscribe(product) → 订阅产品监控
-      2. 等后台积累 (几分钟到几十分钟)
-      3. vibe_leads(subscription_id) → 领取线索
-    """
-    key = _require_auth(headers)
-    return {"ok": False, "error": "vibe_reddit 实时检索已下线",
-            "hint": "请用 vibe_subscribe 订阅产品, 后台持续分析 Reddit, 线索自动积累; "
-                    "然后用 vibe_leads 领取。vibe_list_subs 查看订阅。"}
-
-
 # ── 指标采集 (v2 新增) ─────────────────────────────
 @mcp.tool()
 def vibe_mark_leads(
@@ -302,7 +275,7 @@ def vibe_subscribe(
     用户只给 product (如 "lawn care scheduling app"), 系统自动完成分析。
     创建后立即开始, 之后每天持续运行。
 
-    消耗现有配额: vibe_leads 领取线索时计入月配额 (与 vibe_reddit 共用)。
+    消耗现有配额: vibe_leads 领取线索时计入月配额。
     """
     key = _require_auth(headers)
     product = product.strip()
@@ -385,7 +358,7 @@ def vibe_leads(
 ) -> dict:
     """领取订阅线索 — 秒回已积累的潜在客户线索。
 
-    领取后计入月配额 (与 vibe_reddit 共用)。
+    领取后计入月配额。
     系统持续跟踪, 线索自动积累, 随时领取。
     """
     key = _require_auth(headers)
