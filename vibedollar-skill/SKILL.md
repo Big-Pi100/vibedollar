@@ -49,7 +49,7 @@ description: >-
 | `vibe_balance` | `（无）` | 查余额/tier/配额余量（key 走 Header） | 免费 | Header |
 | `vibe_reddit` | `product, keywords, max_results` | **已下线**（保留兼容）——实时检索由订阅模式取代，调用返回引导文案指向 `vibe_subscribe` | — | Header |
 | `vibe_subscribe` | `product` | **订阅持续监控**：输入产品描述，系统持续跟踪，线索自动积累（关键词/来源由系统管理，无需你操心） | 领取线索时扣档位额度 | Header |
-| `vibe_leads` | `subscription_id, limit` | **领取订阅线索**：秒回已积累的潜在客户线索（不触发实时搜索）；领取后计入月配额 | 扣档位额度 | Header |
+| `vibe_leads` | `subscription_id, limit` | **领取订阅线索**：秒回已积累的潜在客户线索（不触发搜索）；领取后计入月配额 | 扣档位额度 | Header |
 | `vibe_list_subs` | `（无）` | 查看我的订阅列表及每条待领取线索数 | 免费 | Header |
 | `vibe_unsubscribe` | `subscription_id` | 取消订阅（已积累的线索保留） | 免费 | Header |
 | `vibe_mark_leads` | `lead_ids, outcome` | 标记线索结果（valid 有效 / invalid 无效 / contacted 已触达）——帮你跟踪线索跟进质量 | 免费 | Header |
@@ -61,7 +61,7 @@ description: >-
 
 ## 获客方式（订阅即所有，2026-08-17 起纯订阅模式）
 
-vibedollar 只提供**订阅模式**——实时检索（vibe_reddit）已下线，因为它受客户端超时窗口限制，无法保证稳定交付；订阅模式由后台管线运行，无超时压力，线索质量更高（更多搜索时间 + 失败源重试）。
+vibedollar 只提供**订阅模式**——输入产品描述，系统持续跟踪，线索自动积累，随时领取。
 
 | 方式 | 工具 | 适用 | 输出 |
 |------|------|------|------|
