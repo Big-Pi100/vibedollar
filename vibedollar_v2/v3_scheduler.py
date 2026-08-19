@@ -171,13 +171,6 @@ def scheduler_loop():
         except Exception as e:  # noqa: BLE001
             print(f"[v3-scheduler] pull 异常: {e}")
         now = time.time()
-        if now - last_pipeline >= PIPELINE_INTERVAL:
-            try:
-                r = run_pipelines(cfg)
-                print(f"[v3-scheduler] pipeline: subs={r['subs']} pooled={r['pooled']}")
-            except Exception as e:  # noqa: BLE001
-                print(f"[v3-scheduler] pipeline 异常: {e}")
-            last_pipeline = now
         if now - last_words >= WORD_SEARCH_INTERVAL:
             try:
                 r = run_word_searches()
@@ -185,7 +178,21 @@ def scheduler_loop():
             except Exception as e:  # noqa: BLE001
                 print(f"[v3-scheduler] words 异常: {e}")
             last_words = now
-        if now - last_daily >= DAILY_INTERVAL:
+        if now - last_pipeline >= PIPELINE_INTERVAL:
+            try:
+                r = run_pipelines(cfg)
+                print(f"[v3-scheduler] pipeline: subs={r['subs']} pooled={r['pooled']}")
+            except Exception as e:  # noqa: BLE001
+                print(f"[v3-scheduler] pipeline 异常: {e}")
+            # 日线守卫 (2026-08-19 用户定稿): 当日产出 < 配额/30 → 触发优化
+            try:
+                from vibedollar_v2.pipeline import commitment_guard
+                g = commitment_guard.guard(cfg)
+                if g.get("triggered"):
+                    print(f"[v3-scheduler] guard: 触发 {g['triggered']} 个缺口账号优化")
+            except Exception as e:  # noqa: BLE001
+                print(f"[v3-scheduler] guard 异常: {e}")
+            last_pipeline = now
             try:
                 r = run_daily(cfg)
                 print(f"[v3-scheduler] daily: blood={len(r['blood'])} "

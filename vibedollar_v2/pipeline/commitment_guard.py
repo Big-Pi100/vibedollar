@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""V3 承诺日线守卫 (2026-08-19 用户定稿: 承诺检测加每日最低量维度)。
+
+用户核心关切: "套餐可以提前兑现完, 但不能用户需要时没有; 每天交付低于
+平均线 → 用户怀疑能力" → 日线机制: 当日产出 < 配额/30 → 触发优化流程。
+
+日线定义: quota / 30 (starter 800→27/天, pro 3000→100/天)
+当日产出 = 当日 delivered_log 新增 (ts 今日) + 当日 lead_pool 新增 (created_at 今日)
+  —— 无论用户领没领, 系统当天产出的新线索量必须 ≥ 日线
+缺口 → 触发: 词优化 (扩词, 提高产品侧匹配候选) + sub 换血 (提高数据源)
+
+防抖: 每账号每日最多触发 N 次优化 (成本保护), 冷却独立于月投影优化。
+"""
+import os
+import sqlite3
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).parent.parent.parent
+DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
+
+DAILY_OUTPUT_CAP = 2        # 日线缺口触发优化: 每账号每日最多 2 次 (防 LLM 反复调)
+MONTH_DAYS = 30             # 日线分母
+
+
+def _conn() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(DB_PATH), timeout=15)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=10000")
+    return conn
+
+
+def daily_output(api_key: str, tier: str) -> dict:
+    """当日产出 vs 日线。quota: starter 800 / pro 3000 (对齐 QUOTA_BY_TIER)。"""
+    quota = {"starter": 800, "pro": 3000}.get(tier, 0)
+    if quota == 0:
+        return {"api_key": api_key, "tier": tier, "quota": 0,
+                "line": 0, "today": 0, "ok": True}
+    line = max(1, quota // MONTH_DAYS)
+    today = time.strftime("%Y-%m-%d")
+    c = _conn()
+    try:
+        # 当日已交付 (delivered_log ts 今日)
+        delivered_today = c.execute(
+            "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND ts LIKE ?",
+            (api_key, today + "%")).fetchone()[0]
+        # 当日新入池 (lead_pool created_at 今日) — 系统当天产出的新线索
+        pooled_today = c.execute(
+            "SELECT COUNT(*) FROM lead_pool WHERE api_key=? AND created_at LIKE ?",
+            (api_key, today + "%")).fetchone()[0]
+    finally:
+        c.close()
+    today_total = delivered_today + pooled_today
+    return {"api_key": api_key, "tier": tier, "quota": quota, "line": line,
+            "delivered_today": delivered_today, "pooled_today": pooled_today,
+            "today": today_total, "ok": today_total >= line}
+
+
+def _today_opt_count(c, api_key: str) -> int:
+    """今日该账号日线缺口已触发次数 (optimize_log date+api_key)。"""
+    return c.execute(
+        "SELECT COUNT(*) FROM optimize_log WHERE date=? AND api_key=?",
+        (time.strftime("%Y-%m-%d"), api_key)).fetchone()[0]
+
+
+def guard(cfg=None) -> dict:
+    """日线守卫: 检查所有 active 订阅账号 → 当日产出 < 日线 → 触发优化。
+
+    返回缺口账号与处理结果。防抖: 每账号每日 ≤ DAILY_OUTPUT_CAP 次 (含月投影优化)。
+    """
+    from vibedollar_v2.pipeline import word_optimizer, sub_system
+    c = _conn()
+    try:
+        # 全部 active 订阅账号 + tier
+        rows = c.execute(
+            "SELECT DISTINCT s.api_key, a.tier FROM product_subs s "
+            "JOIN api_keys a ON a.api_key = s.api_key "
+            "WHERE s.status='active' AND a.status='active'").fetchall()
+        today = time.strftime("%Y-%m-%d")
+        results = []
+        for api_key, tier in rows:
+            d = daily_output(api_key, tier)
+            if d.get("ok"):
+                results.append({**d, "triggered": False, "reason": "ok"})
+                continue
+            # 缺口 → 优化该账号缺口最大的产品
+            if _today_opt_count(c, api_key) >= DAILY_OUTPUT_CAP:
+                results.append({**d, "triggered": False,
+                                "reason": "daily opt cap"})
+                continue
+            # 找该账号缺口最大的 active 产品 (交付最少优先)
+            prod = c.execute(
+                "SELECT s.id, s.product, s.product_id FROM product_subs s "
+                "WHERE s.api_key=? AND s.status='active' AND s.product_id>0 "
+                "ORDER BY (SELECT COUNT(*) FROM lead_pool lp WHERE lp.sub_id=s.id) ASC "
+                "LIMIT 1", (api_key,)).fetchone()
+            if not prod:
+                results.append({**d, "triggered": False, "reason": "no product"})
+                continue
+            sid, product, pid = prod
+            opt = word_optimizer.optimize_product(pid, product, api_key, tier, cfg)
+            results.append({**d, "triggered": True, "optimize": opt,
+                            "product": product[:30]})
+    finally:
+        c.close()
+    return {"checked": len(results),
+            "triggered": sum(1 for r in results if r.get("triggered")),
+            "detail": results}
+
+
+if __name__ == "__main__":
+    import json
+    from pipeline.config import Config
+    env = {}
+    env_path = ROOT / ".env"
+    if env_path.exists():
+        for line in env_path.read_text(encoding="utf-8").splitlines():
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                env[k.strip()] = v.strip()
+    cfg = Config(deepseek_key=env.get("DEEPSEEK_API_KEY", ""),
+                 prompt_dir=ROOT / "prompts")
+    r = guard(cfg)
+    print(json.dumps(r, ensure_ascii=False, indent=1)[:1500])

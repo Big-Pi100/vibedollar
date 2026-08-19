@@ -380,7 +380,10 @@ def vibe_leads(
         if not sub:
             return {"ok": False, "error": "订阅不存在或不属于你"}
         if sub[2] != "active":
-            return {"ok": False, "error": f"订阅状态为 {sub[2]}, 无法领取"}
+            # 4.4 修复 (2026-08-19 用户定稿): 取消订阅的保留线索仍可领取
+            # (vibe_unsubscribe 承诺"线索保留" → 兑现语义: 保留即可导出)
+            if sub[2] != "cancelled":
+                return {"ok": False, "error": f"订阅状态为 {sub[2]}, 无法领取"}
 
         # 月配额校验
         quota_str = TIER_LIMITS.get(tier, TIER_LIMITS["free"])["delivered_scope"]
