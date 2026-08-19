@@ -163,50 +163,61 @@ def run_word_searches() -> dict:
 
 
 def scheduler_loop():
-    """常驻调度: 60s 拉取 + 30min 管线 + 30min 词搜 + 每日换血/优化/承诺。"""
+    """常驻调度: 60s 拉取 + 30min 管线/词搜/守卫 + 每日。全部事件写 run_log。"""
+    from vibedollar_v2.pipeline import run_log
     cfg = _cfg()
     print("[v3-scheduler] 启动 (pull 60s / pipeline 30min / words 30min / daily 24h)")
     last_pipeline = 0
     last_words = 0
     last_daily = 0
     while True:
+        # 1. sub 拉取 (60s)
         try:
             from vibedollar_v2.pipeline import sub_pull
             r = sub_pull.tick_once()
-            if r.get("pulled") or r.get("paused") or r.get("retired"):
-                print(f"[v3-scheduler] pull: {r['ts']} pulled={len(r['pulled'])} "
-                      f"paused={len(r['paused'])} retired={len(r['retired'])}")
+            pulled = len(r.get("pulled", []))
+            if pulled or r.get("paused") or r.get("retired"):
+                run_log.log("pull", True,
+                            f"pulled={pulled} paused={len(r.get('paused', []))} "
+                            f"retired={len(r.get('retired', []))}")
         except Exception as e:  # noqa: BLE001
-            print(f"[v3-scheduler] pull 异常: {e}")
+            run_log.log("pull", False, "tick_once", str(e)[:200])
         now = time.time()
+        # 2. 词搜 (30min)
         if now - last_words >= WORD_SEARCH_INTERVAL:
             try:
                 r = run_word_searches()
-                print(f"[v3-scheduler] words: searched={r['searched']} new={r.get('new_total', 0)}")
+                run_log.log("words", True,
+                            f"searched={r['searched']} new={r.get('new_total', 0)} "
+                            f"new_subs={r.get('new_subs', 0)}")
             except Exception as e:  # noqa: BLE001
-                print(f"[v3-scheduler] words 异常: {e}")
+                run_log.log("words", False, "run_word_searches", str(e)[:200])
             last_words = now
+        # 3. 管线 + 守卫 (30min)
         if now - last_pipeline >= PIPELINE_INTERVAL:
             try:
                 r = run_pipelines(cfg)
-                print(f"[v3-scheduler] pipeline: subs={r['subs']} pooled={r['pooled']}")
+                run_log.log("pipeline", True,
+                            f"subs={r['subs']} pooled={r['pooled']}")
             except Exception as e:  # noqa: BLE001
-                print(f"[v3-scheduler] pipeline 异常: {e}")
-            # 日线守卫 (2026-08-19 用户定稿): 当日产出 < 配额/30 → 触发优化
+                run_log.log("pipeline", False, "run_pipelines", str(e)[:200])
             try:
                 from vibedollar_v2.pipeline import commitment_guard
                 g = commitment_guard.guard(cfg)
-                if g.get("triggered"):
-                    print(f"[v3-scheduler] guard: 触发 {g['triggered']} 个缺口账号优化")
+                run_log.log("guard", True,
+                            f"checked={g.get('checked', 0)} triggered={g.get('triggered', 0)}")
             except Exception as e:  # noqa: BLE001
-                print(f"[v3-scheduler] guard 异常: {e}")
+                run_log.log("guard", False, "commitment_guard", str(e)[:200])
             last_pipeline = now
+        # 4. 每日 (换血/词优化/回滚/承诺)
+        if now - last_daily >= DAILY_INTERVAL:
             try:
                 r = run_daily(cfg)
-                print(f"[v3-scheduler] daily: blood={len(r['blood'])} "
-                      f"commitment={len(r['commitment'])}")
+                run_log.log("daily", True,
+                            f"blood={len(r['blood'])} commitment={len(r['commitment'])} "
+                            f"word={r.get('word', {}).get('triggered')}")
             except Exception as e:  # noqa: BLE001
-                print(f"[v3-scheduler] daily 异常: {e}")
+                run_log.log("daily", False, "run_daily", str(e)[:200])
             last_daily = now
         time.sleep(60)
 
