@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""V3 调度模块 (2026-08-19, V3 方案 §六里程碑 M7 后接入)。
+
+三层调度:
+- 60s:   sub_pull.tick_once() — sub 自适应拉取 → post_store (含三态/熔断)
+- 30min: product_match.run_product_pipeline — 全部 active 订阅匹配打分 → lead_pool
+- 每日:  sub_system.optimize_sub_pool 换血 + v2 承诺检查报告
+
+CLI: python -m vibedollar_v2.v3_scheduler --daemon / --once / --pipeline / --daily
+"""
+import os
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).parent.parent  # vibedollar_v2/
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT.parent))
+
+from pipeline.config import Config
+
+PIPELINE_INTERVAL = 1800     # 产品侧匹配打分 30min
+DAILY_INTERVAL = 86400       # 换血/承诺 每日
+
+
+def _cfg() -> Config:
+    env = {}
+    env_path = ROOT.parent / ".env"
+    if env_path.exists():
+        for line in env_path.read_text(encoding="utf-8").splitlines():
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                env[k.strip()] = v.strip()
+    return Config(deepseek_key=env.get("DEEPSEEK_API_KEY", ""),
+                  prompt_dir=ROOT.parent / "prompts")
+
+
+def run_pipelines(cfg) -> dict:
+    """产品侧管线: 全部 active 订阅匹配打分 → lead_pool。"""
+    from vibedollar_v2.pipeline import product_match, sub_pull
+    c = sub_pull._conn()
+    try:
+        subs = c.execute(
+            "SELECT id FROM product_subs WHERE status='active'").fetchall()
+    finally:
+        c.close()
+    results = []
+    for (sid,) in subs:
+        try:
+            r = product_match.run_product_pipeline(sid, cfg)
+            results.append(r)
+        except Exception as e:  # noqa: BLE001
+            results.append({"sub_id": sid, "ok": False, "err": str(e)[:80]})
+    pooled = sum(r.get("pooled", 0) for r in results if r.get("ok"))
+    return {"subs": len(subs), "pooled": pooled, "detail": results}
+
+
+def run_daily(cfg) -> dict:
+    """每日: sub 换血 + 承诺检查报告。"""
+    from vibedollar_v2.pipeline import sub_system, sub_pull
+    c = sub_pull._conn()
+    try:
+        subs = c.execute(
+            "SELECT id, product, api_key FROM product_subs WHERE status='active'").fetchall()
+    finally:
+        c.close()
+    # 1. sub 换血 (各订阅产品)
+    blood = []
+    for sid, product, api_key in subs:
+        try:
+            r = sub_system.optimize_sub_pool(product, cfg, api_key)
+            blood.append({"sub_id": sid, **r})
+        except Exception as e:  # noqa: BLE001
+            blood.append({"sub_id": sid, "ok": False, "err": str(e)[:80]})
+    # 2. 承诺检查报告 (v2 函数, 只报告不触发 v2 词优化)
+    commit = []
+    try:
+        from vibedollar_v2.pipeline.optimizer import check_all_users_commitment
+        commit = check_all_users_commitment()
+    except Exception as e:  # noqa: BLE001
+        commit = [{"err": str(e)[:80]}]
+    return {"blood": blood, "commitment": commit}
+
+
+def scheduler_loop():
+    """常驻调度: 60s 拉取 + 30min 管线 + 每日换血/承诺。"""
+    cfg = _cfg()
+    print("[v3-scheduler] 启动 (pull 60s / pipeline 30min / daily 24h)")
+    last_pipeline = 0
+    last_daily = 0
+    while True:
+        try:
+            from vibedollar_v2.pipeline import sub_pull
+            r = sub_pull.tick_once()
+            if r.get("pulled") or r.get("paused") or r.get("retired"):
+                print(f"[v3-scheduler] pull: {r['ts']} pulled={len(r['pulled'])} "
+                      f"paused={len(r['paused'])} retired={len(r['retired'])}")
+        except Exception as e:  # noqa: BLE001
+            print(f"[v3-scheduler] pull 异常: {e}")
+        now = time.time()
+        if now - last_pipeline >= PIPELINE_INTERVAL:
+            try:
+                r = run_pipelines(cfg)
+                print(f"[v3-scheduler] pipeline: subs={r['subs']} pooled={r['pooled']}")
+            except Exception as e:  # noqa: BLE001
+                print(f"[v3-scheduler] pipeline 异常: {e}")
+            last_pipeline = now
+        if now - last_daily >= DAILY_INTERVAL:
+            try:
+                r = run_daily(cfg)
+                print(f"[v3-scheduler] daily: blood={len(r['blood'])} "
+                      f"commitment={len(r['commitment'])}")
+            except Exception as e:  # noqa: BLE001
+                print(f"[v3-scheduler] daily 异常: {e}")
+            last_daily = now
+        time.sleep(60)
+
+
+if __name__ == "__main__":
+    import json
+    if "--once" in sys.argv:
+        cfg = _cfg()
+        r = {}
+        from vibedollar_v2.pipeline import sub_pull
+        r["pull"] = sub_pull.tick_once()
+        print(json.dumps(r, ensure_ascii=False, indent=1)[:2000])
+    elif "--pipeline" in sys.argv:
+        print(json.dumps(run_pipelines(_cfg()), ensure_ascii=False, indent=1)[:2000])
+    elif "--daily" in sys.argv:
+        print(json.dumps(run_daily(_cfg()), ensure_ascii=False, indent=1)[:2000])
+    elif "--daemon" in sys.argv:
+        scheduler_loop()
+    else:
+        print("用法: --once / --pipeline / --daily / --daemon")
