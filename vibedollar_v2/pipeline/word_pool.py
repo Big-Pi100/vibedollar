@@ -68,9 +68,15 @@ def add_kw(product_id: int, kw: str) -> dict:
     c = _conn()
     try:
         now = time.strftime("%Y-%m-%d %H:%M:%S")
-        c.execute("INSERT OR IGNORE INTO product_keywords "
-                  "(product_id, kw, status, created_at) VALUES (?,?,?,?)",
-                  (product_id, kw, "active", now))
+        cur = c.execute("INSERT OR IGNORE INTO product_keywords "
+                        "(product_id, kw, status, created_at) VALUES (?,?,?,?)",
+                        (product_id, kw, "active", now))
+        if cur.rowcount == 0:
+            # 2026-08-20 修复: 词曾被 remove (status='removed') → INSERT OR IGNORE
+            # 撞 UNIQUE 跳过 → 无法复活。回滚场景 (remove 后 add 同一词) 必踩。
+            # 检测到已存在行 → 更新为 active。
+            c.execute("UPDATE product_keywords SET status='active' "
+                      "WHERE product_id=? AND kw=?", (product_id, kw))
         # ref_count 重算 (INSERT OR IGNORE 不重复计数, 直接聚合最稳)
         rc = c.execute(
             "SELECT COUNT(*) FROM product_keywords WHERE kw=? AND status='active'",

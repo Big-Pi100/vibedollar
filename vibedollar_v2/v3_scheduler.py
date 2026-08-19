@@ -61,7 +61,7 @@ def run_pipelines(cfg) -> dict:
 
 
 def run_daily(cfg) -> dict:
-    """每日: 专属词表优化 (M3.5) + sub 换血 + 承诺检查报告。"""
+    """每日: 回滚检查 + 专属词表优化 (M3.5) + sub 换血 + 承诺检查报告。"""
     from vibedollar_v2.pipeline import sub_system, sub_pull, word_optimizer
     c = sub_pull._conn()
     try:
@@ -69,6 +69,14 @@ def run_daily(cfg) -> dict:
             "SELECT id, product, api_key FROM product_subs WHERE status='active'").fetchall()
     finally:
         c.close()
+    # -1. 回滚检查 (兜底阶梯第 2 层: 新词表现差 → 旧词回归)
+    roll = {}
+    try:
+        roll = word_optimizer.rollback_pending()
+        if roll.get("rolled_back"):
+            print(f"[v3-scheduler] daily: 回滚 {roll['rolled_back']} 个新词")
+    except Exception as e:  # noqa: BLE001
+        roll = {"err": str(e)[:80]}
     # 0. 专属词表 LLM 优化 (M3.5): 缺口最大用户 → optimize_product (上限3次+冷却)
     word = {}
     try:

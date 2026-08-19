@@ -170,6 +170,57 @@ def optimize_product(product_id: int, product: str, api_key: str,
             "new_kws": [p[1] for p in pairs]}
 
 
+# ── 回滚检查 (2026-08-20 补线: V3 kw_backup 无消费方) ──
+ROLLBACK_OBS = 3          # 新词观察窗口: query_count >= 3 后评估 (对齐 v2)
+ROLLBACK_HIT_RATIO = 0.5  # 新词 hit_rate < 旧词 hit_rate × 0.5 → 回滚
+ROLLBACK_MIN_ABS = 1.0    # 绝对下界: 新词 avg_score < 1 才回滚 (防旧词 avg 极低永不回滚)
+
+
+def rollback_pending() -> dict:
+    """V3 回滚: kw_backup pending → 新词观察满 → 命中差 → 旧词回专属词表。
+
+    兜底阶梯第 2 层: 扩词不劣化。每日调度调用。
+    """
+    from vibedollar_v2.pipeline import word_pool
+    c = _conn()
+    try:
+        _ensure_opt_tables(c)
+        rows = c.execute(
+            "SELECT id, kw, hit_rate, replaced_by, product FROM kw_backup "
+            "WHERE status='pending'").fetchall()
+    finally:
+        c.close()
+    rolled = []
+    for bid, old_kw, old_hr, new_kw, product in rows:
+        c = _conn()
+        try:
+            # 新词表现 (kw_feedback)
+            nq = c.execute(
+                "SELECT query_count, COALESCE(avg_score,0), COALESCE(n_candidates,0), "
+                "COALESCE(n_pooled,0) FROM kw_feedback WHERE kw=?", (new_kw,)).fetchone()
+            if not nq or nq[0] < ROLLBACK_OBS:
+                continue  # 观察不足, 再等
+            new_hr = (nq[3] / nq[2]) if nq[2] else 0
+            worse = (new_hr < old_hr * ROLLBACK_HIT_RATIO) if old_hr > 0 else (nq[1] < ROLLBACK_MIN_ABS)
+            if not worse:
+                c.execute("UPDATE kw_backup SET status='kept' WHERE id=?", (bid,))
+                c.commit()
+                continue
+            # 回滚: 旧词回专属表 (按产品名找 product_id), 新词移除
+            pid = c.execute(
+                "SELECT product_id FROM products WHERE name=?", (product,)).fetchone()
+            if not pid:
+                continue
+            word_pool.add_kw(pid[0], old_kw)
+            word_pool.remove_kw(pid[0], new_kw)
+            c.execute("UPDATE kw_backup SET status='rolled_back' WHERE id=?", (bid,))
+            c.commit()
+            rolled.append({"old": old_kw, "new": new_kw, "product": product[:30]})
+        finally:
+            c.close()
+    return {"rolled_back": len(rolled), "detail": rolled}
+
+
 def optimize_daily(cfg=None) -> dict:
     """每日优化: 缺口最大用户 → 其活跃产品优化 (上限 3 次 + 冷却)。"""
     from vibedollar_v2.pipeline.optimizer import (_optimize_available,
