@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""V3 word_pool 词体系 (M3, 2026-08-19 V3 方案 §3.2/§4.3)。
+
+专属词表 + 词池引用计数两层 (产品语义/调度语义解耦):
+- product_keywords: 每产品专属词库 (M3 生成/优化对象, 稳态取词源)
+- word_queue: 全局搜索调度队列 (ref_count>0 才排期; 只管引用/当日去重/退避)
+
+生命周期:
+  M3 生成 → add_kw(product_id, kw) → 专属词表(active) + 词池 ref_count+1
+  → 排期搜索 (M4) → 验证
+  → 表现差 → remove_kw(product_id, kw) → 专属词表(removed) + ref_count-1
+  → ref_count 归 0 → 词池退队 (不再排期)
+"""
+import os
+import sqlite3
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).parent.parent.parent
+DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
+
+MAX_ATTEMPTS = 4      # 词池退避最大尝试 (对齐 job_queue)
+
+
+def _conn() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(DB_PATH), timeout=10)
+    init_tables(conn)
+    return conn
+
+
+def init_tables(conn: sqlite3.Connection | None = None) -> None:
+    """幂等建表: product_keywords (专属词表) + word_queue (词池)。"""
+    own = conn is None
+    c = conn or sqlite3.connect(str(DB_PATH))
+    c.execute("""CREATE TABLE IF NOT EXISTS product_keywords (
+        product_id INTEGER NOT NULL,
+        kw TEXT NOT NULL,
+        status TEXT DEFAULT 'active',   -- active/removed
+        created_at TEXT,
+        removed_at TEXT DEFAULT '',
+        PRIMARY KEY (product_id, kw))""")
+    c.execute("""CREATE TABLE IF NOT EXISTS word_queue (
+        kw TEXT PRIMARY KEY,
+        ref_count INTEGER DEFAULT 0,
+        status TEXT DEFAULT 'pending',  -- pending/running/success/failed
+        attempts INTEGER DEFAULT 0,
+        max_attempts INTEGER DEFAULT 4,
+        next_run_at TEXT DEFAULT '',
+        last_error TEXT DEFAULT '',
+        last_searched_date TEXT DEFAULT '',
+        created_at TEXT)""")
+    c.commit()
+    if own:
+        c.close()
+
+
+# ── 引用计数核心 ──────────────────────────────────────────
+
+def add_kw(product_id: int, kw: str) -> dict:
+    """M3 生成词进专属词表 (active) + 词池 ref_count+1 (不存在则建行)。"""
+    kw = (kw or "").strip()
+    if not kw:
+        return {"ok": False, "err": "empty kw"}
+    c = _conn()
+    try:
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        c.execute("INSERT OR IGNORE INTO product_keywords "
+                  "(product_id, kw, status, created_at) VALUES (?,?,?,?)",
+                  (product_id, kw, "active", now))
+        # ref_count 重算 (INSERT OR IGNORE 不重复计数, 直接聚合最稳)
+        rc = c.execute(
+            "SELECT COUNT(*) FROM product_keywords WHERE kw=? AND status='active'",
+            (kw,)).fetchone()[0]
+        c.execute(
+            "INSERT INTO word_queue (kw, ref_count, status, created_at) VALUES (?,?,?,?) "
+            "ON CONFLICT(kw) DO UPDATE SET ref_count=?",
+            (kw, rc, "pending", now, rc))
+        c.commit()
+        return {"ok": True, "kw": kw, "ref_count": rc}
+    finally:
+        c.close()
+
+
+def remove_kw(product_id: int, kw: str) -> dict:
+    """表现差 → 专属词表 removed + ref_count-1 (归 0 → 词池退队)。"""
+    kw = (kw or "").strip()
+    c = _conn()
+    try:
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        cur = c.execute(
+            "UPDATE product_keywords SET status='removed', removed_at=? "
+            "WHERE product_id=? AND kw=? AND status='active'",
+            (now, product_id, kw))
+        if not cur.rowcount:
+            return {"ok": False, "err": "not active"}
+        rc = c.execute(
+            "SELECT COUNT(*) FROM product_keywords WHERE kw=? AND status='active'",
+            (kw,)).fetchone()[0]
+        c.execute("UPDATE word_queue SET ref_count=?, "
+                  "status=CASE WHEN ?=0 THEN 'failed' ELSE status END WHERE kw=?",
+                  (rc, rc, kw))
+        c.commit()
+        return {"ok": True, "kw": kw, "ref_count": rc,
+                "retired": rc == 0}  # 归 0 → 退队
+    finally:
+        c.close()
+
+
+def sync_ref_counts() -> dict:
+    """一致性: 从 product_keywords 全量重算 ref_count (幂等, 防漂移)。"""
+    c = _conn()
+    try:
+        rows = c.execute(
+            "SELECT kw, COUNT(*) FROM product_keywords WHERE status='active' "
+            "GROUP BY kw").fetchall()
+        updated = 0
+        for kw, rc in rows:
+            c.execute(
+                "INSERT INTO word_queue (kw, ref_count, status, created_at) "
+                "VALUES (?,?,?,?) ON CONFLICT(kw) DO UPDATE SET ref_count=?",
+                (kw, rc, "pending", time.strftime("%Y-%m-%d %H:%M:%S"), rc))
+            updated += 1
+        # 归零词退队
+        zero = c.execute("SELECT kw FROM word_queue WHERE ref_count=0 "
+                         "AND status != 'failed'").fetchall()
+        for (kw,) in zero:
+            c.execute("UPDATE word_queue SET status='failed' WHERE kw=?", (kw,))
+        c.commit()
+        return {"synced": updated, "zero_retired": len(zero)}
+    finally:
+        c.close()
+
+
+# ── 稳态取词源 ──────────────────────────────────────────
+
+def get_product_kws(product_id: int, limit: int = 12) -> list[str]:
+    """稳态取词源 (v3.1): product_keywords 该产品 active 词 (词池非取词源)。"""
+    c = _conn()
+    try:
+        return [r[0] for r in c.execute(
+            "SELECT kw FROM product_keywords WHERE product_id=? AND status='active' "
+            "ORDER BY created_at LIMIT ?", (product_id, limit)).fetchall()]
+    finally:
+        c.close()
+
+
+# ── 词池状态 (M4 排期用, M3 提供基础) ───────────────────
+
+def mark_searched(kw: str) -> None:
+    """当日检索标记 (共享词当天只搜一次)。"""
+    c = _conn()
+    try:
+        c.execute("UPDATE word_queue SET status='success', last_searched_date=?, "
+                  "attempts=0 WHERE kw=?",
+                  (time.strftime("%Y-%m-%d"), kw))
+        c.commit()
+    finally:
+        c.close()
+
+
+def mark_failed(kw: str) -> dict:
+    """失败 → attempts+1, 退避 next_run_at; 超限 failed (对齐 job_queue)。"""
+    c = _conn()
+    try:
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        row = c.execute("SELECT attempts, max_attempts FROM word_queue WHERE kw=?", (kw,)).fetchone()
+        if not row:
+            return {"ok": False, "err": "no kw"}
+        attempts = row[0] + 1
+        if attempts >= row[1]:
+            c.execute("UPDATE word_queue SET attempts=?, status='failed', last_error=? WHERE kw=?",
+                      (attempts, "max attempts", kw))
+            c.commit()  # 2026-08-19: 漏 commit 导致 DB 未提交 (返回 failed 但状态没落库)
+            return {"ok": True, "failed": True, "attempts": attempts}
+        # 退避: 10/20/40min (对齐 job_queue 模式)
+        backoff = 10 * 60 * (2 ** (attempts - 1))
+        next_at = time.strftime("%Y-%m-%d %H:%M:%S",
+                                time.localtime(time.time() + backoff))
+        c.execute("UPDATE word_queue SET attempts=?, status='pending', next_run_at=?, "
+                  "last_error=? WHERE kw=?",
+                  (attempts, next_at, f"retry {attempts}", kw))
+        c.commit()
+        return {"ok": True, "failed": False, "attempts": attempts, "next_run_at": next_at}
+    finally:
+        c.close()
+
+
+def queue_state() -> dict:
+    """词池状态。"""
+    c = _conn()
+    try:
+        total = c.execute("SELECT COUNT(*) FROM word_queue").fetchone()[0]
+        by_status = c.execute("SELECT status, COUNT(*) FROM word_queue GROUP BY status").fetchall()
+        return {"total": total, "by_status": dict(by_status)}
+    finally:
+        c.close()
