@@ -151,11 +151,14 @@ def get_product_kws(product_id: int, limit: int = 12) -> list[str]:
 # ── 词池状态 (M4 排期用, M3 提供基础) ───────────────────
 
 def mark_searched(kw: str) -> None:
-    """当日检索标记 (共享词当天只搜一次)。"""
+    """当日检索标记 (共享词当天只搜一次)。
+
+    (2026-08-19 review 修复): 不再设 status='success' — status 管失败退避
+    (pending/failed), 当日去重由 last_searched_date 控制。
+    原实现设 success 后查询(status='pending')永不命中 → 词搜层一轮后永久失效。"""
     c = _conn()
     try:
-        c.execute("UPDATE word_queue SET status='success', last_searched_date=?, "
-                  "attempts=0 WHERE kw=?",
+        c.execute("UPDATE word_queue SET last_searched_date=?, attempts=0 WHERE kw=?",
                   (time.strftime("%Y-%m-%d"), kw))
         c.commit()
     finally:
