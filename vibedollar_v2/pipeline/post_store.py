@@ -116,9 +116,11 @@ def upsert_posts(posts: list[dict]) -> int:
                  int(p.get("comments_count") or 0),
                  int(p.get("created_utc") or int(time.time())), now))
             if cur.rowcount:
-                # 双写 FTS (rowid 关联 post_store)
+                # 双写 FTS (rowid 关联 post_store) — 幂等: 先删同 rowid (防残留/复用冲突)
+                rid = cur.lastrowid
+                c.execute("DELETE FROM post_store_fts WHERE rowid=?", (rid,))
                 c.execute("INSERT INTO post_store_fts(rowid, title, body) VALUES (?,?,?)",
-                          (cur.lastrowid, (p.get("title") or "")[:500], body))
+                          (rid, (p.get("title") or "")[:500], body))
                 new += 1
         c.commit()
         return new
