@@ -111,7 +111,7 @@ def run_daily(cfg) -> dict:
         commit = check_all_users_commitment()
     except Exception as e:  # noqa: BLE001
         commit = [{"err": str(e)[:80]}]
-    return {"word": word, "blood": blood, "commitment": commit}
+    return {"word": word, "blood": blood, "commitment": commit, "roll": roll}
 
 
 def run_word_searches() -> dict:
@@ -163,7 +163,7 @@ def run_word_searches() -> dict:
 
 
 def scheduler_loop():
-    """常驻调度: 60s 拉取 + 30min 管线/词搜/守卫 + 每日。全部事件写 run_log。"""
+    """常驻调度: 60s 拉取 + 30min 管线/词搜/守卫 + 每日。全闭环明细打点。"""
     from vibedollar_v2.pipeline import run_log
     cfg = _cfg()
     print("[v3-scheduler] 启动 (pull 60s / pipeline 30min / words 30min / daily 24h)")
@@ -171,54 +171,105 @@ def scheduler_loop():
     last_words = 0
     last_daily = 0
     while True:
-        # 1. sub 拉取 (60s)
+        # 1. sub 拉取 (60s) — 汇总 + 每 sub 明细
         try:
             from vibedollar_v2.pipeline import sub_pull
             r = sub_pull.tick_once()
-            pulled = len(r.get("pulled", []))
-            if pulled or r.get("paused") or r.get("retired"):
-                run_log.log("pull", True,
-                            f"pulled={pulled} paused={len(r.get('paused', []))} "
-                            f"retired={len(r.get('retired', []))}")
+            pulled = r.get("pulled", [])
+            run_log.log("pull", True, f"pulled={len(pulled)} "
+                        f"paused={len(r.get('paused', []))} "
+                        f"retired={len(r.get('retired', []))}")
+            for p in pulled:
+                run_log.log("pull_sub", True, product=p.get("sub", ""),
+                            detail=f"new={p.get('new', 0)} fetched={p.get('fetched', 0)} "
+                                   f"interval={p.get('interval', 0)}")
+            for s in r.get("paused", []):
+                run_log.log("pull_sub", False, product=s,
+                            detail="paused", err="signal")
+            for s in r.get("retired", []):
+                run_log.log("pull_sub", False, product=s,
+                            detail="retired", err="7d observe")
         except Exception as e:  # noqa: BLE001
             run_log.log("pull", False, "tick_once", str(e)[:200])
         now = time.time()
-        # 2. 词搜 (30min)
+        # 2. 词搜 (30min) — 汇总 + 每词明细
         if now - last_words >= WORD_SEARCH_INTERVAL:
             try:
                 r = run_word_searches()
                 run_log.log("words", True,
                             f"searched={r['searched']} new={r.get('new_total', 0)} "
                             f"new_subs={r.get('new_subs', 0)}")
+                for d in r.get("detail", []):
+                    run_log.log("word_kw", True, product=d.get("kw", ""),
+                                detail=f"fetched={d.get('fetched', 0)} new={d.get('new', 0)} "
+                                       f"new_subs={d.get('new_subs', [])}")
             except Exception as e:  # noqa: BLE001
                 run_log.log("words", False, "run_word_searches", str(e)[:200])
             last_words = now
-        # 3. 管线 + 守卫 (30min)
+        # 3. 管线 (30min) — 汇总 + 每订阅明细 (候选/打分/入池)
         if now - last_pipeline >= PIPELINE_INTERVAL:
             try:
                 r = run_pipelines(cfg)
-                run_log.log("pipeline", True,
-                            f"subs={r['subs']} pooled={r['pooled']}")
+                run_log.log("pipeline", True, f"subs={r['subs']} pooled={r['pooled']}")
+                for d in r.get("detail", []):
+                    run_log.log("pipeline_sub", d.get("ok", True),
+                                product=f"sub{d.get('sub_id', '')}",
+                                detail=f"kws={d.get('kws', 0)} matched={d.get('matched', 0)} "
+                                       f"scored={d.get('scored', 0)} pooled={d.get('pooled', 0)}",
+                                err=str(d.get("err", ""))[:200])
             except Exception as e:  # noqa: BLE001
                 run_log.log("pipeline", False, "run_pipelines", str(e)[:200])
+            # 守卫 (30min) — 汇总 + 每账号明细 (触发/结果/缺口原因)
             try:
                 from vibedollar_v2.pipeline import commitment_guard
                 g = commitment_guard.guard(cfg)
                 run_log.log("guard", True,
                             f"checked={g.get('checked', 0)} triggered={g.get('triggered', 0)}")
+                for d in g.get("detail", []):
+                    run_log.log("guard_account", True,
+                                product=str(d.get("api_key", ""))[:12],
+                                detail=f"line={d.get('line')} today={d.get('today')} "
+                                       f"ok={d.get('ok')} triggered={d.get('triggered')} "
+                                       f"reason={d.get('reason', '')}")
             except Exception as e:  # noqa: BLE001
                 run_log.log("guard", False, "commitment_guard", str(e)[:200])
             last_pipeline = now
-        # 4. 每日 (换血/词优化/回滚/承诺)
+        # 4. 每日 (24h) — 回滚/换血/优化/承诺 明细
         if now - last_daily >= DAILY_INTERVAL:
             try:
                 r = run_daily(cfg)
                 run_log.log("daily", True,
-                            f"blood={len(r['blood'])} commitment={len(r['commitment'])} "
-                            f"word={r.get('word', {}).get('triggered')}")
+                            f"blood={len(r['blood'])} commitment={len(r['commitment'])}")
+                for b in r.get("blood", []):
+                    run_log.log("blood_sub", b.get("ok", True),
+                                product=f"sub{b.get('sub_id', '')}",
+                                detail=f"new={b.get('new_sub', b.get('n_new_sub', 0))} "
+                                       f"replaced={b.get('n_replaced_sub', b.get('replaced', 0))}",
+                                err=str(b.get("err", ""))[:200])
+                rb = r.get("roll", {})
+                for x in rb.get("detail", []):
+                    run_log.log("rollback_kw", True, product=x.get("product", ""),
+                                detail=f"old={x.get('old')} new={x.get('new')}")
+                w = r.get("word", {})
+                run_log.log("optimize_product", w.get("ok", False),
+                            product=w.get("product", ""),
+                            detail=f"n_new={w.get('n_new', 0)} "
+                                   f"replaced={w.get('n_replaced', 0)} "
+                                   f"added={w.get('n_added', 0)}",
+                            err=str(w.get("reason", w.get("err", "")))[:200])
+                for cm in r.get("commitment", []):
+                    run_log.log("commit_account", True,
+                                product=str(cm.get("api_key", ""))[:12],
+                                detail=f"projected={cm.get('projected')} quota={cm.get('quota')} "
+                                       f"can_fulfill={cm.get('can_fulfill')} active={cm.get('is_active')}")
             except Exception as e:  # noqa: BLE001
                 run_log.log("daily", False, "run_daily", str(e)[:200])
             last_daily = now
+        # 保留清理 (每天一次)
+        try:
+            run_log.cleanup()
+        except Exception:  # noqa: BLE001
+            pass
         time.sleep(60)
 
 
