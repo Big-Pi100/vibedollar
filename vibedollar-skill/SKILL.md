@@ -23,7 +23,7 @@ description: >-
 | 冷启动获客 | `vibe_subscribe` → 系统持续跟踪，线索自动积累，点进帖子直接触达潜在客户 |
 | 验证产品点子 | 订阅后看积累的线索：有 N 条强需求信号 → 值得做 |
 | 持续获客 | `vibe_subscribe` → 系统持续跟踪，候选自动积累，`vibe_leads` 领候选 → 评分通过进交付 |
-| 给投资人/团队证明 | 积累线索的 relevance 标注就是现成的"需求真实性论证" |
+| 给投资人/团队证明 | 积累的线索（你评分确认相关的）就是现成的"需求真实性论证" |
 
 ## 快速开始
 
@@ -114,7 +114,7 @@ vibe_submit_score(scores=[{"id": 1, "verdict": "relevant", "score": 90, "reason"
 - 产品定位已确定，希望**持续获取**新出现的潜在客户，而不是想起来才查一次
 - 关键词/来源不用自己维护——订阅产品描述即可，系统管理搜索方向
 - **评分通过才消耗配额**（按效果付费），订阅本身不额外收费
-- **不评分回传会锁住下一批候选**（处理完已领取的候选后自动解锁）
+- **先处理再取下一批**：已领取的候选需全部评分（相关/不相关都算）后，才能领取下一批；未处理完会提示先完成当前批次。长期未评分的候选（7 天）会自动过期释放，不会永久锁住订阅。
 
 **取消订阅**用 `vibe_unsubscribe`（已积累线索保留）。
 
@@ -137,7 +137,7 @@ vibe_subscribe(product="team wiki tool for small teams")
 vibe_list_subs()
 # → {"ok": true, "data": {"subscriptions": [{"id": 12, "product": "team wiki tool for small teams", "new_leads": 7}]}}
 vibe_leads(subscription_id=12, limit=10)
-# → {"ok": true, "data": {"posts": [{"title": "...", "url": "...", "subreddit": "...", "score": 90, "reason": "..."}], "count": 7}}
+# → {"ok": true, "data": {"posts": [{"id": 1, "title": "...", "url": "...", "subreddit": "...", "score": 90, "reason": "..."}], "count": 7}}
 
 # 3. 查余额/tier/配额（key 从 Header 读取）
 vibe_balance()
