@@ -79,7 +79,7 @@ Windows 可靠后台运行：`scripts/run_batch.bat`（顺序执行每日流水�
 | [docs/module-architecture.md](docs/module-architecture.md) | 基础 8 模块架构（M1-M8 管线） |
 | [docs/knowledge-architecture.md](docs/knowledge-architecture.md) | 知识库架构（YAML schema / 索引 / 派生数据） |
 | [docs/class-diagram.mermaid](docs/class-diagram.mermaid) / [docs/sequence-diagram.mermaid](docs/sequence-diagram.mermaid) | Phase 2 类图 / 时序图 |
-| [scripts/deploy.md](scripts/deploy.md) | 部署指南（域名 NS 迁移 / VPS / Cloudflare / MCP 隧道） |
+| [scripts/deploy.md](scripts/deploy.md) | 部署指南（域名 / VPS / 服务） |
 | [vibedollar-skill/SKILL.md](vibedollar-skill/SKILL.md) | SKILL 发布物（BYOK 说明 + 工具表 + 示例） |
 
 ### 🗄️ 历史文档（已归档至 docs/archive/，仅供追溯）
@@ -94,14 +94,14 @@ Windows 可靠后台运行：`scripts/run_batch.bat`（顺序执行每日流水�
 ```
 pipeline/          # 核心管线
   vibe_product_demo.py   # batch 导入入口（checkpoint/grounding/founder 确定性）
-  batch_fetch_starter.py # Starter Story 抓取 + 官方页解析
+  batch_fetch_starter.py # 案例抓取 + 官方页解析
   enrich_cases.py        # 字段补全流水线（EnrichRunner）
   story_writer.py        # Tier1 故事重写（8-gram + grounding 双门）
-  geo_site_generator.py  # 静态站生成（案例页模板 + JSON-LD）
+  geo_site_generator.py  # 静态站生成（JSON-LD 结构化）
   enrich_common.py       # 公共层（checkpoint/原子写/Grounding/_norm_number）
   llm.py / search.py / config.py
 knowledge/         # 知识库（cases/*.yaml + index.yaml + toolchains/）
-data/              # 候选池 / checkpoint / 日志 / mcp_store.db
+data/              # 线索数据 / checkpoint / 日志 / mcp_store.db
 prompts/           # LLM 提示词（vibe_discover / enrich_fields / story_rewrite）
 scripts/           # run_batch.bat 等运维脚本
 docs/              # 文档
