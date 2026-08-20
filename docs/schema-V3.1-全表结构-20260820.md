@@ -35,11 +35,12 @@
 |------|------|------|
 | api_key | TEXT PK | 主键（vibedollar_ 前缀）|
 | email | TEXT | 注册邮箱 |
-| credit_usd | REAL | 钱包余额（美元）|
+| credit_usd | REAL | 钱包余额（美元, 超额扣费扣减）|
 | created_at | TEXT | 注册时间 |
 | status | TEXT | active 等 |
 | tier | TEXT | free / starter / pro |
-| last_active_at | TEXT | 最近活跃 |
+| last_active_at | TEXT | 最近活跃（承诺检查防污染）|
+| notify_leads | INTEGER | 邮件提醒开关（1 开 / 0 关, 默认 1, 2026-08-20）|
 
 ### subscriptions — 订阅档位（支付）【v1 遗留】
 > 根 mcp_server.py（v1 计费）建表；V3 计费按档位走 TIER_LIMITS，此表仅兼容历史支付数据。
@@ -201,6 +202,14 @@ keyword → results_json。
 ### keyword_monitor — 词监控（v2 遗留, 被 word_queue+kw_feedback 取代）
 
 ## 六、管线状态 / 监控
+
+### notification_log — 候选积压邮件通知记录（2026-08-20）
+| 字段 | 说明 |
+|------|------|
+| api_key, sub_id | 归属订阅 |
+| n_leads | 通知时候选数 |
+| week | 周标识（UNIQUE(api_key, sub_id, week) 冷却去重）|
+| sent_at | 发送时间 |
 
 ### sub_pull_state — sub 拉取状态（自适应频率）
 | 字段 | 说明 |
