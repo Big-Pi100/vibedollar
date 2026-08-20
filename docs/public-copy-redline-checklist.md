@@ -35,10 +35,20 @@ grep -nE "used_keywords|候选|排除后|池中剩余|内部" vibedollar_v2/mcp_
 | 阈值（20/60/5/2 等）| 打分阈值是核心资产 |
 | 产品词 vs 痛点表达对照示例（如 notion alternative → "we keep losing our wiki pages..."）| 等于免费教出关键词扩展核心洞察 |
 
+### 1.5 v3.1 用户评分模式专项（2026-08-20 新增）
+| 禁词/禁写 | 说明 |
+|-----------|------|
+| sent / locked / expired / new（lead_pool 状态词）| 内部数据模型状态，禁入 SKILL/站点；对外用用户语言"未处理/已锁定/已过期"|
+| 候选池 / 池中剩余 / 评分处理 | 内部"池"概念 → 对外"候选线索" |
+| 批次闸门 / 闸门 / grace | 内部防白嫖机制名 → 对外"先处理再取下一批" |
+| scoring_feedback / feedback_trust / sys_verdict / 一致率 / 抽检 | 内部数据表/护栏名 → 对外"评分分歧对齐 / 系统参考评分" |
+| **允许**：评分回传、评分通过才计费、候选免费、每批取完评分后解锁下一批、系统参考分（score 字段）、"7 天自动过期释放"（行为承诺）| 用户规则 = 可公开；内部机制 = 保密 |
+
 ### 2. 服务模式泄露类
 | 禁词/禁写 | 说明 |
 |-----------|------|
-| BYOK / Bring Your Own Key / 零 LLM 依赖 / "分析由你的 LLM 完成" | v1 旧说法。**v2 已定 #6 服务端打分**——对外口径是"相关性/需求分析已含在服务里" |
+| ~~BYOK / Bring Your Own Key / "分析由你的 LLM 完成"~~ | ~~v1 旧说法。v2 已定 #6 服务端打分~~ **⚠️ 2026-08-20 已反转**：v3.1 定稿**纯用户评分**（用户 agent 用自己的 LLM 评分）。对外口径 = "你的 agent 用你的 LLM 评分判断相关性，我们负责线索抓取与优化"。**不再禁 BYOK 类表述**，反而禁止旧口径："相关性/需求分析服务端完成 / 无需你配置任何模型" |
+| "服务端完成" / "无需你配置模型" | **2026-08-20 起为禁写**（与纯用户评分模式矛盾，误导用户）|
 | keyword research needed / no keyword research | 暗示内部做搜索词管理 |
 
 ### 3. 基础设施泄露类
@@ -80,7 +90,7 @@ grep -nE "used_keywords|候选|排除后|池中剩余|内部" vibedollar_v2/mcp_
 
 ```bash
 # 全量红线扫描（site/ + 公开文档 + MCP 工具描述）
-grep -rn -iE "BYOK|bring your own key|zero LLM|keyword research|关键词研究|扩词|关键词扩展|翻译成|翻译为|客户的语言|方法保密|内部环节|signal_lexicon|lexicon|阈值|cloudflare|隧道|database of|indie hacker|founder interview|case-study|vibe_knowledge|知识库|案例库|483|480|470|mcp_server" \
+grep -rn -iE "BYOK|bring your own key|zero LLM|keyword research|关键词研究|扩词|关键词扩展|翻译成|翻译为|客户的语言|方法保密|内部环节|signal_lexicon|lexicon|阈值|cloudflare|隧道|database of|indie hacker|founder interview|case-study|vibe_knowledge|知识库|案例库|483|480|470|mcp_server|scoring_feedback|feedback_trust|sys_verdict|sent|批次闸门|候选池|抽检|一致率" \
   site/*.html site/*.txt site/*.xml site/js/*.js \
   vibedollar-skill/SKILL.md publish/vibedollar-skill/README.md \
   vibedollar_v2/mcp_server.py
