@@ -8,16 +8,23 @@
 
 ## 表分组总览
 
-| 分组 | 表 |
-|------|-----|
-| 账户/计费 | api_keys, subscriptions, credit_logs, usage_log, verification_codes, email_verifications |
-| 订阅/产品 | products, product_subs, product_keywords |
-| 候选/交付 | lead_pool, scored_posts, delivered_log, scoring_feedback, feedback_trust |
-| 数据仓库 | post_store, post_store_fts(5 影子表), word_queue, search_cache |
-| 表现反馈 | kw_feedback, kw_backup, sub_feedback, sub_monitor, expansion_feedback |
-| 管线状态 | sub_pull_state, source_circuit, source_health, keyword_monitor, job_queue |
-| 优化审计 | optimize_log, sub_optimize_log, run_log, llm_usage, recall_trace, eval_pool, distilled_rules, supply_demand_cache |
-| 系统 | sqlite_sequence |
+| 分组 | 表 | 来源/活跃度 |
+|------|-----|------------|
+| 账户/计费 | api_keys | **v1+v3 共用**（老用户 key 不丢）|
+| | verification_codes | v3 活动（v2 注册验证）|
+| | subscriptions, credit_logs, usage_log, email_verifications | **v1 遗留**（支付/计费兼容，V3 不写）|
+| 订阅/产品 | products, product_subs, product_keywords | v3 活动 |
+| 候选/交付 | lead_pool, scored_posts, delivered_log, scoring_feedback, feedback_trust | v3 活动 |
+| 数据仓库 | post_store, post_store_fts(5 影子表), word_queue, search_cache | v3 活动 |
+| 表现反馈 | kw_feedback, kw_backup, sub_feedback, sub_monitor | v3 活动 |
+| | expansion_feedback, keyword_monitor | **v1/v2 遗留**（被 kw_feedback+word_queue 取代，无 v3 写入方）|
+| 管线状态 | sub_pull_state, source_circuit, source_health | v3 活动 |
+| | job_queue | **v2 遗留**（V3_SWITCH 停用 sub_backend）|
+| 优化审计 | optimize_log, sub_optimize_log, run_log, llm_usage, supply_demand_cache | v3 活动 |
+| | recall_trace, eval_pool, distilled_rules | **v1/v2 遗留**（离线评估/蒸馏）|
+| 系统 | sqlite_sequence | 系统 |
+
+> **双 mcp_server 并存（2026-08-20 Review 明确）**：根 `mcp_server.py`（v1 计费：subscriptions/credit_logs/usage_log/email_verifications/eval_pool/expansion_feedback/recall_trace）+ `vibedollar_v2/mcp_server.py`（v3 业务：product_subs/scoring_feedback/lead_pool/verification_codes），共用 mcp_store.db。生产由 V3_SWITCH=1 走 v2 入口；v1 表保留兼容老数据。
 
 ---
 
@@ -34,7 +41,8 @@
 | tier | TEXT | free / starter / pro |
 | last_active_at | TEXT | 最近活跃 |
 
-### subscriptions — 订阅档位（支付）
+### subscriptions — 订阅档位（支付）【v1 遗留】
+> 根 mcp_server.py（v1 计费）建表；V3 计费按档位走 TIER_LIMITS，此表仅兼容历史支付数据。
 | 字段 | 说明 |
 |------|------|
 | api_key | 用户 |
@@ -44,14 +52,16 @@
 | current_period_start/end | 计费周期 |
 | plan_price_usd | 价格 |
 
-### credit_logs — 充值流水
+### credit_logs — 充值流水 【v1 遗留】
+> internal_api.py（v1 支付）建表；V3 钱包余额读 api_keys.credit_usd。
 | 字段 | 说明 |
 |------|------|
 | api_key, amount_usd, provider, provider_sub_id | 充值记录 |
 | credit_type | 类型 |
 | ts | 时间 |
 
-### usage_log — 工具计费流水（v1 遗留）
+### usage_log — 工具计费流水 【v1 遗留】
+> V3 计费改配额制（delivered_log 计数），此表不再写入。
 | 字段 | 说明 |
 |------|------|
 | api_key, tool, cost_usd, leads_used, ts | 按工具计费记录 |
@@ -158,7 +168,7 @@ title/body 双写，rowid 关联 post_store。
 |------|------|
 | kw | 主键 |
 | ref_count | 引用计数（被多少产品词表引用）|
-| status | pending/failed（当日去重由 last_searched_date）|
+| status | **pending（初始/成功不改变）/ failed** —— 成功由 last_searched_date 当日去重控制，无 success/running 态（2026-08-20 Review 明确）|
 | attempts, max_attempts, next_run_at | 退避 |
 | last_searched_date | 当日去重 |
 
@@ -186,7 +196,8 @@ keyword → results_json。
 | top_kws | 关联词（M5）|
 
 ### sub_monitor — sub 池（active/paused/retired 三态）
-### expansion_feedback — 词扩展反馈
+### expansion_feedback — 词扩展反馈 【v1 遗留】
+> 无 v3 写入方（v2 词扩展已由 kw_feedback+word_queue 取代）。
 ### keyword_monitor — 词监控（v2 遗留, 被 word_queue+kw_feedback 取代）
 
 ## 六、管线状态 / 监控
@@ -223,8 +234,8 @@ keyword → results_json。
 ### llm_usage — LLM 成本统计（v3.1 新增）
 | ts, model, caller, prompt_tokens, completion_tokens, ok, err, err_ms | 每次调用（成本 = tokens × 官方价加权 in ¥1.94/M out ¥5.81/M）|
 
-### recall_trace / eval_pool / distilled_rules — 评估/蒸馏（离线）
-### supply_demand_cache — 供需结构缓存（product → sd_json）
+### recall_trace / eval_pool / distilled_rules — 评估/蒸馏 【v1/v2 遗留·离线】
+### supply_demand_cache — 供需结构缓存（product → sd_json）【v3 活动】
 
 ---
 
