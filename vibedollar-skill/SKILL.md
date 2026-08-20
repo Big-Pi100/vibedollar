@@ -21,7 +21,7 @@ description: >-
 |------|------|
 | 冷启动获客 | `vibe_subscribe` → 系统持续跟踪，线索自动积累，点进帖子直接触达潜在客户 |
 | 验证产品点子 | 订阅后看积累的线索：有 N 条强需求信号 → 值得做 |
-| 持续获客 | `vibe_subscribe` → 系统持续跟踪，线索自动积累，随时 `vibe_leads` 领取 |
+| 持续获客 | `vibe_subscribe` → 系统持续跟踪，候选自动积累，`vibe_leads` 领候选 → 评分通过进交付 |
 | 给投资人/团队证明 | 积累线索的 relevance 标注就是现成的"需求真实性论证" |
 
 ## 快速开始
@@ -47,9 +47,10 @@ description: >-
 | `vibe_register` | `email` | 注册第 1 步: 发送 6 位邮箱验证码 | 免费 | 无需 |
 | `vibe_verify` | `email, code` | 注册第 2 步: 验证码验证, 返回 api_key（同时邮件发送） | 免费 | 无需 |
 | `vibe_balance` | `（无）` | 查余额/tier/配额余量（key 走 Header） | 免费 | Header |
-| `vibe_subscribe` | `product` | **订阅持续监控**：输入产品描述，系统持续跟踪，线索自动积累（关键词/来源由系统管理，无需你操心） | 领取线索时扣档位额度 | Header |
-| `vibe_leads` | `subscription_id, limit` | **领取订阅线索**：秒回已积累的潜在客户线索（不触发搜索）；领取后计入月配额 | 扣档位额度 | Header |
-| `vibe_list_subs` | `（无）` | 查看我的订阅列表及每条待领取线索数 | 免费 | Header |
+| `vibe_subscribe` | `product` | **订阅持续监控**：输入产品描述，系统持续跟踪，候选线索自动积累（关键词/来源由系统管理，无需你操心） | 免费（候选免费） | Header |
+| `vibe_leads` | `subscription_id, limit` | **领取候选线索**（免费）：返回候选（含系统参考分），供你评分。评分通过才计费 | **免费** | Header |
+| `vibe_submit_score` | `scores` | **评分回传**：对候选评分，`relevant` 才计入交付（扣 1 配额/条），`irrelevant` 回灌优化 | 通过才扣档位额度 | Header |
+| `vibe_list_subs` | `（无）` | 查看我的订阅列表及候选线索积累状态 | 免费 | Header |
 | `vibe_unsubscribe` | `subscription_id` | 取消订阅（已积累的线索保留） | 免费 | Header |
 | `vibe_mark_leads` | `lead_ids, outcome` | 标记线索结果（valid 有效 / invalid 无效 / contacted 已触达）——帮你跟踪线索跟进质量 | 免费 | Header |
 | `vibe_get_delivered` | `lead_id` | 单条已交付线索详情（回访用） | 免费 | Header |
@@ -58,15 +59,36 @@ description: >-
 > 除 `vibe_register` 外，所有工具通过 HTTP 请求头 `Authorization: Bearer <api_key>` 鉴权，
 > **工具参数中不再出现 api_key**（key 不裸奔、不进调用日志）。
 
-## 获客方式（订阅即所有，2026-08-17 起纯订阅模式）
+## 获客方式（订阅即所有，2026-08-17 起纯订阅模式；2026-08-20 起候选+评分计费）
 
-vibedollar 只提供**订阅模式**——输入产品描述，系统持续跟踪，线索自动积累，随时领取。
+vibedollar 只提供**订阅模式**——输入产品描述，系统持续跟踪，候选线索自动积累，随时领取评分。
 
 | 方式 | 工具 | 适用 | 输出 |
 |------|------|------|------|
-| **订阅监控** | `vibe_subscribe` + `vibe_leads` | 所有场景：验证需求 / 持续获客 / 冷启动 | 线索自动积累，随时秒回领取 |
+| **订阅监控** | `vibe_subscribe` + `vibe_leads` + `vibe_submit_score` | 所有场景：验证需求 / 持续获客 / 冷启动 | 候选免费，评分通过才计费 |
 
-**推荐流程**：`vibe_subscribe(product)` 订阅你的产品 → 后台持续分析 Reddit，线索自动积累 → `vibe_leads` 随时领取。预算有限时，领取的线索即含相关性标注，可直接验证需求。
+**推荐流程**：`vibe_subscribe(product)` 订阅你的产品 → 后台持续分析 Reddit，候选线索自动积累 → `vibe_leads` 免费领取候选 → **你用自己的 LLM 评分 → `vibe_submit_score` 回传** → 评"相关"的才计入交付（才扣配额）。
+
+### 评分回传格式（用户 agent 调用规范）
+
+```
+vibe_leads(subscription_id=12, limit=10)
+    → 候选列表: [{"id": 1, "title": "...", "url": "...", "score": 系统参考分, ...}, ...]
+
+vibe_submit_score(scores=[
+    {"id": 1, "verdict": "relevant",   "score": 90, "reason": "直接求方案"},
+    {"id": 2, "verdict": "irrelevant", "score": 10, "reason": "与产品无关"},
+    ...
+])
+    → {"ok": true, "passed": 1, "rejected": 1, "quota_used": 1, "quota_limit": 3000}
+```
+
+规则：
+- **候选免费**：`vibe_leads` 不扣任何配额
+- **通过才计费**：`verdict="relevant"` 的候选扣 1 配额/条，计入交付列表（`vibe_delivered` 可查）
+- **不相关也请回传**（`irrelevant`）：这是系统学习你评价标准的方式，回传越多推送越准
+- 每条候选只能评分一次（重复回传会被拒绝）
+- 候选的 `score` 字段是系统参考分（仅供你参考，以你的判断为准）
 
 ## 订阅模式（持续监控，不用反复调用）
 
