@@ -1,9 +1,9 @@
 ---
 name: vibedollar
 description: >-
-  vibedollar 帮独立开发者找到第一批客户——基于你的产品描述，返回 Reddit 上正在抱怨/求方案的
-  潜在客户线索（帖子+评论+相关性标注+需求论证报告），支持单次检索与订阅持续监控。
-  远程托管免部署，零配置即用（含相关性/需求分析，服务端完成）。付费解锁：Starter $39/mo 或 Pro $79/mo；也可自由充值钱包额度（微信 ¥1~¥1000 / Creem $1~$200，任意次数）。
+  vibedollar 帮独立开发者找到第一批客户——基于你的产品描述，持续抓取 Reddit 上正在抱怨/求方案的
+  潜在客户线索（帖子+评论），支持订阅持续监控。你的 agent 用自己的 LLM 判断相关性，
+  评分通过的才计费（按效果付费）。远程托管免部署。付费解锁：Starter $39/mo 或 Pro $79/mo；也可自由充值钱包额度（微信 ¥1~¥1000 / Creem $1~$200，任意次数）。
 ---
 
 # vibedollar — 帮你找到正在等你的客户
@@ -11,9 +11,10 @@ description: >-
 **你要的客户正在 Reddit 上抱怨、求方案，vibedollar 把他们带给你。**
 
 产品做出来了，但那些正在解决你问题的帖子和评论，你用常规搜索找不到。
-输入你的产品描述，vibedollar 返回一批**潜在客户线索**：相关帖子与评论，每条都带作者和"为什么相关"的标注——点进去就能直接触达。
+输入你的产品描述，vibedollar 持续抓取**潜在客户线索**（候选帖子与评论，含作者与正文）——**由你的 agent 评分判断相关性**，评分通过的进交付列表，点进去就能直接触达。
 
-**相关性/需求分析已含在服务里** —— 每条线索标注为什么相关，附需求论证报告，无需你配置任何模型。
+**我们负责线索抓取与持续优化**（搜索词、数据源自动调优），**你负责判断什么算好客户**（你的 agent 用你的 LLM 评分）——两边各做最擅长的事，推送会越来越准。
+
 
 ## 什么时候用它
 
@@ -101,14 +102,18 @@ vibe_subscribe(product="team wiki tool for small teams")   # 创建订阅（只�
 vibe_list_subs()                                          # 查看订阅状态 + 待领取数
     → {"ok": true, "data": {"subscriptions": [{"id": 12, "product": "...", "new_leads": 7}]}}
     ↓
-vibe_leads(subscription_id=12, limit=10)                  # 领取积累的线索（秒回）
-    → {"ok": true, "data": {"posts": [{"title": "...", "url": "...", "subreddit": "...", "score": 90}], "count": 7}}
+vibe_leads(subscription_id=12, limit=10)                  # 领取候选线索（免费，秒回）
+    → {"ok": true, "data": {"posts": [{"id": 1, "title": "...", "url": "...", "subreddit": "...", "score": 90}], "count": 7}}
+    ↓ 你的 agent 评分后回传
+vibe_submit_score(scores=[{"id": 1, "verdict": "relevant", "score": 90, "reason": "..."}])
+    → {"ok": true, "passed": 1, "quota_used": 1, ...}
 ```
 
 **适用场景**：
 - 产品定位已确定，希望**持续获取**新出现的潜在客户，而不是想起来才查一次
 - 关键词/来源不用自己维护——订阅产品描述即可，系统管理搜索方向
-- 领取线索才消耗配额，订阅本身不额外收费
+- **评分通过才消耗配额**（按效果付费），订阅本身不额外收费
+- **不评分回传会锁住下一批候选**（处理完已领取的候选后自动解锁）
 
 **取消订阅**用 `vibe_unsubscribe`（已积累线索保留）。
 
@@ -123,8 +128,7 @@ vibe_verify(email="founder@example.com", code="123456")
 #   (api_key 同时通过邮件发送到邮箱, 请妥善保存)
 
 # 2. 配置好 Authorization: Bearer <key> 后直接调用，不再传 api_key
-# 订阅产品 → 后台持续跟踪 → 领取线索（订阅档内免费; free 档 0 线索 → 超量按 $0.05/条线索扣费 从钱包扣;
-#    无余额则返回 "Insufficient credit" 引导充值/订阅）
+# 订阅产品 → 后台持续跟踪 → 领取候选 → 评分通过才计费（配额内）
 vibe_subscribe(product="team wiki tool for small teams")
 # → {"ok": true, "subscription_id": 12, "product": "team wiki tool for small teams",
 #     "message": "订阅创建成功, 后台正在搜索线索。几分钟后用 vibe_leads 查看。"}
@@ -145,24 +149,25 @@ vibe_balance()
 - **始终先注册再配置 Header**：注册返回的 key 配到客户端请求头（`Authorization: Bearer <key>`），
   未带 Header 会返回 `"Missing API key"`，未注册的 key 返回 `"Unknown API key"`。
 - **看 `quota` 块做自我管理**：每次调用响应带 `quota: {scope, used, limit}`（如 `{"scope": "3000/mo", "used": 5, "limit": 3000}` = 已用 5/3000），
-  用尽前主动提示用户升级（Starter/Pro）或接受订阅线索超量按“超出额度后按 $0.05/条线索扣费”扣费。
-- **检查 `remaining_credit`**：余额不足时订阅线索超量扣费返回 `"Insufficient credit"`。
-- **`vibe_leads` 返回帖子 + 评论（带相关性标注）**：每条线索都带作者和**相关性标注：为什么像潜在客户**——点进帖子即可触达，这些人就是你的潜在客户。
-- **订阅模式**：`vibe_subscribe(product)` 创建持续监控 → `vibe_list_subs()` 看状态 → `vibe_leads(subscription_id)` 秒回领取；`vibe_unsubscribe` 取消（线索保留）。
-- **典型工作流**：`vibe_subscribe`（订阅产品，后台持续分析）→ `vibe_leads` 领取线索（验证需求 + 找到第一批客户）→ 用你自己的 LLM 综合分析。
+  用尽前主动提示用户升级（Starter/Pro）。
+- **`vibe_leads` 返回候选线索（完整帖子+评论，免费）**：候选含 `id`、title、url、正文——你的 agent 读内容判断相关性，用 `vibe_submit_score` 回传评分。
+- **评分通过才计费**：`verdict="relevant"` 的候选计 1 配额并进交付列表（`vibe_delivered` 可查）；`irrelevant` 也请回传（我们据此优化搜索方向，推送会越来越准）。
+- **先处理再取下一批**：已领取的候选评分处理完后，才能领取下一批（未处理时会提示先完成当前批次的评分）。
+- **订阅模式**：`vibe_subscribe(product)` 创建持续监控 → `vibe_list_subs()` 看状态 → `vibe_leads(subscription_id)` 领候选 → `vibe_submit_score` 评分 → `vibe_unsubscribe` 取消（候选保留）。
+- **典型工作流**：`vibe_subscribe`（订阅产品，后台持续抓取）→ `vibe_leads` 领候选 → 你的 agent 用你的 LLM 评分 → `vibe_submit_score` 回传 → 通过的进交付列表（验证需求 + 找到第一批客户）。
 
 ## 定价
 
-| 档位 | 价格 | **帮你找到潜在客户**（订阅线索） | 限速 |
+| 档位 | 价格 | **帮你找到潜在客户**（评分通过的交付） | 限速 |
 |------|------|----------------------------------------|------|
-| **Starter** | **$39/mo** | **800 个/月**（帖子+评论+相关性标注，点进即触达；含订阅模式领取） | 60 req/min |
-| **Pro** | **$79/mo** | **3000 个/月**（帖子+评论+相关性标注，点进即触达；含订阅模式领取） | 120 req/min |
-| **Wallet Top-up** | **自由金额**（Creem $1~$200 / 微信 ¥1~¥1000，任意次数） | 不占订阅档位；钱包额度用于订阅线索超量扣费（超出额度后按 $0.05/条线索扣费） | 无 |
+| **Starter** | **$39/mo** | **800 个/月**（评分通过的线索才计费；候选免费无限取，通过才消耗额度） | 60 req/min |
+| **Pro** | **$79/mo** | **3000 个/月**（评分通过的线索才计费；候选免费无限取，通过才消耗额度） | 120 req/min |
+| **Wallet Top-up** | **自由金额**（Creem $1~$200 / 微信 ¥1~¥1000，任意次数） | 不占订阅档位；钱包额度用于候选超量/增值场景 | 无 |
 
-- **"个"= 潜在客户线索**：1 个帖子或 1 条评论 = 1 线索（发帖人/评论者都是潜在客户，点进帖子即可触达）；线索额度按实际领取的帖子数+评论数消耗，剩余不足时单次自动限制，不会超卖。**订阅模式（`vibe_leads` 领取）计费**，领取时才计费，订阅本身不额外收费。
-- **注册不送额度**：注册获取 API key 后，需选择 Starter/Pro 订阅，或自由充值钱包额度（微信 ¥1~¥1000 / Creem $1~$200，任意次数）用于订阅线索超量扣费（**超出额度后按 $0.05/条线索扣费**）；另有 **$1 Welcome Credit** 新客福利（每人限一次）。
+- **"个"= 评分通过的线索**：1 个帖子或 1 条评论 = 1 线索（发帖人/评论者都是潜在客户）；**候选免费**，`vibe_submit_score` 判定 `relevant` 才计 1 配额，剩余不足时自动限制，不会超卖。**按效果计费**：没评上不花钱。
+- **注册不送额度**：注册获取 API key 后，需选择 Starter/Pro 订阅解锁交付额度，或自由充值钱包额度；另有 **$1 Welcome Credit** 新客福利（每人限一次）。
 - **订阅升级（Starter/Pro）**：Creem（海外）或微信扫码支付开通（`mcp.vibedollar.net`，支付后自动置档）；**年付 8 折**（后续启用）；**无试用**。
-- **自由充值（Wallet Top-up）**：钱包支持自由金额充值（微信 ¥1~¥1000 / Creem $1~$200，任意次数），余额用于订阅线索超量扣费（超出额度后按 $0.05/条线索扣费）；另保留 $1 Welcome Credit 新客福利（每人限一次）。
+- **自由充值（Wallet Top-up）**：钱包支持自由金额充值（微信 ¥1~¥1000 / Creem $1~$200，任意次数），余额用于订阅/交付增值场景；另保留 $1 Welcome Credit 新客福利（每人限一次）。
 
 ## 支付与订阅开通（Agent 工作流）
 
@@ -217,4 +222,4 @@ MCP 客户端配置示例（**关键：在 headers 里配 `Authorization: Bearer
 
 > 兼容备选：若客户端不允许自定义 `Authorization` 头，也可用 `Api-Key: <key>` 请求头，服务端同样识别。
 
-连接后先 `vibe_register` 注册获取 `api_key`，再把它配到请求头，之后直接调用数据工具（相关性/需求分析服务端完成，开箱即用）。
+连接后先 `vibe_register` 注册获取 `api_key`，再把它配到请求头，之后直接调用数据工具（线索抓取与搜索方向优化由我们完成，你负责评分判断）。
