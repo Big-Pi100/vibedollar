@@ -221,6 +221,47 @@ def rollback_pending() -> dict:
     return {"rolled_back": len(rolled), "detail": rolled}
 
 
+# ── 回灌消费 (2026-08-20 用户评审: scoring_feedback 只有写入无消费方) ──
+FEEDBACK_PENALTY = -3.0   # 每条 irrelevant → avg_score -3 (进 _weak_kws 更快)
+SENT_EXPIRE_DAYS = 7      # sent 超 7 天未评 → expired (防循环白嫖: 不再重发同一用户)
+
+
+def consume_feedback() -> dict:
+    """消费 scoring_feedback: irrelevant → 关联 kw 降权; 顺带清理过期 sent。
+
+    每日调度调用。返回 {penalized, expired, detail}。
+    """
+    from vibedollar_v2.pipeline import word_pool
+    c = _conn()
+    try:
+        _ensure_opt_tables(c)
+        # 未消费的 irrelevant 反馈 (consumed=0)
+        rows = c.execute(
+            "SELECT id, kw FROM scoring_feedback "
+            "WHERE user_verdict='irrelevant' AND kw != '' AND consumed=0").fetchall()
+        penalized = []
+        for fid, kw in rows:
+            # kw_feedback 降权 (avg_score -3, 命中下调 → _weak_kws 排序靠前)
+            c.execute(
+                "UPDATE kw_feedback SET avg_score = MAX(avg_score + ?, 0) WHERE kw=?",
+                (FEEDBACK_PENALTY, kw))
+            c.execute("UPDATE scoring_feedback SET consumed=1 WHERE id=?", (fid,))
+            penalized.append(kw)
+        # sent 过期 → expired (防循环白嫖: 不回 new 重发)
+        expire_before = time.strftime(
+            "%Y-%m-%d %H:%M:%S",
+            time.localtime(time.time() - SENT_EXPIRE_DAYS * 86400))
+        n_expired = c.execute(
+            "UPDATE lead_pool SET status='expired', delivered_at=? "
+            "WHERE status='sent' AND sent_at != '' AND sent_at < ?",
+            (time.strftime("%Y-%m-%d %H:%M:%S"), expire_before)).rowcount
+        c.commit()
+        return {"penalized": len(penalized), "expired": n_expired,
+                "detail": penalized[:20]}
+    finally:
+        c.close()
+
+
 def optimize_daily(cfg=None) -> dict:
     """每日优化: 缺口最大用户 → 其活跃产品优化 (上限 3 次 + 冷却)。"""
     from vibedollar_v2.pipeline.optimizer import (_optimize_available,

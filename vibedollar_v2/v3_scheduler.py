@@ -61,7 +61,7 @@ def run_pipelines(cfg) -> dict:
 
 
 def run_daily(cfg) -> dict:
-    """每日: 回滚检查 + 专属词表优化 (M3.5) + sub 换血 + 承诺检查报告。"""
+    """每日: 回灌消费 + 回滚检查 + 专属词表优化 (M3.5) + sub 换血 + 承诺检查报告。"""
     from vibedollar_v2.pipeline import sub_system, sub_pull, word_optimizer
     c = sub_pull._conn()
     try:
@@ -69,6 +69,15 @@ def run_daily(cfg) -> dict:
             "SELECT id, product, api_key FROM product_subs WHERE status='active'").fetchall()
     finally:
         c.close()
+    # -2. 回灌消费 (用户评分 irrelevant → kw 降权; sent 过期清理)
+    fb = {}
+    try:
+        fb = word_optimizer.consume_feedback()
+        if fb.get("penalized") or fb.get("expired"):
+            print(f"[v3-scheduler] daily: 回灌 {fb['penalized']} kw 降权, "
+                  f"{fb['expired']} sent 过期")
+    except Exception as e:  # noqa: BLE001
+        fb = {"err": str(e)[:80]}
     # -1. 回滚检查 (兜底阶梯第 2 层: 新词表现差 → 旧词回归)
     roll = {}
     try:
