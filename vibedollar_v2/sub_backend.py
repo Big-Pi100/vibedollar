@@ -558,16 +558,12 @@ def scheduler_loop():
             print(f"[sub-backend] 蒸馏跳过: {e}")
 
         # M4 (2026-08-18 方案 v4.1.1): 自适应优化 — 承诺不兑现才触发 LLM (每日≤3次)
+        # 2026-08-21 Review F1 修复: 移除 v2 优化调用 (maybe_optimize/rollback_check)
+        # V3 由 v3-backend 接管 (word_optimizer/commitment_guard, 全局上限 6)
+        # 残留调用会绕过 V3 词体系 + 写 v2 表 (keyword_monitor/kw_feedback) + 双上限
+        # optimizer.py 三件套标注废弃, 不再从任何生产入口调用
         try:
-            from vibedollar_v2.pipeline.optimizer import maybe_optimize, rollback_check
-            o = maybe_optimize()
-            if o.get("triggered"):
-                print(f"[sub-backend] 优化触发: {o.get('api_key','')[:12]} "
-                      f"产品[{o.get('product','')[:20]}] 替换 {o.get('n_replaced',0)} 词 "
-                      f"(今日 {o.get('done')}/3)")
-            rb = rollback_check()
-            if rb.get("rolled_back"):
-                print(f"[sub-backend] 回滚 {len(rb['rolled_back'])} 词: {rb['rolled_back'][:3]}")
+            pass  # v2 优化已移除 (F1 修复, 2026-08-21)
         except Exception as e:
             print(f"[sub-backend] 优化调度跳过: {e}")
 

@@ -250,15 +250,28 @@ def _load_opt_prompt() -> str:
     return ""  # prompt 缺失 → 不触发优化
 
 
-def _build_kw_table(product: str, limit: int = 30) -> str:
-    """组装表现表 (v4.1.1 §4.4): kw_feedback 全局词, 按 hit_rate 排序取 top N。"""
+def _build_kw_table(product: str, limit: int = 30, product_id: int = 0) -> str:
+    """组装表现表 (v4.1.1 §4.4): 该产品词表关联的 kw_feedback, 按 query_count 排序。
+
+    2026-08-21 Review F2 修复: product_id>0 时按专属词表过滤 (原: 全局词混入
+    优化上下文 → LLM 新词可能偏离该产品)。
+    """
     conn = _conn()
     try:
-        rows = conn.execute(
-            "SELECT kw, query_count, avg_score, COALESCE(n_candidates,0), "
-            "COALESCE(n_pooled,0), last_observed FROM kw_feedback "
-            "WHERE status='active' AND query_count > 0 "
-            "ORDER BY query_count DESC LIMIT ?", (limit,)).fetchall()
+        if product_id > 0:
+            rows = conn.execute(
+                "SELECT f.kw, f.query_count, f.avg_score, COALESCE(f.n_candidates,0), "
+                "COALESCE(f.n_pooled,0), f.last_observed FROM product_keywords pk "
+                "JOIN kw_feedback f ON f.kw = pk.kw "
+                "WHERE pk.product_id=? AND pk.status='active' AND f.status='active' "
+                "AND f.query_count > 0 ORDER BY f.query_count DESC LIMIT ?",
+                (product_id, limit)).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT kw, query_count, avg_score, COALESCE(n_candidates,0), "
+                "COALESCE(n_pooled,0), last_observed FROM kw_feedback "
+                "WHERE status='active' AND query_count > 0 "
+                "ORDER BY query_count DESC LIMIT ?", (limit,)).fetchall()
     finally:
         conn.close()
     lines = ["keyword | queries | avg_score | n_candidates | n_pooled | hit_rate | last_observed"]
@@ -285,8 +298,11 @@ def _build_sub_table(limit: int = 30) -> str:
     return "\n".join(lines) if len(lines) > 1 else "  (no subreddit data yet)"
 
 
-def llm_optimize_kw_subs(product: str) -> dict:
-    """LLM 基于表现表生成新词/sub + 标记替换 (1:1 配对)。失败返回空 dict。"""
+def llm_optimize_kw_subs(product: str, product_id: int = 0) -> dict:
+    """LLM 基于表现表生成新词/sub + 标记替换 (1:1 配对)。失败返回空 dict。
+
+    2026-08-21 Review F2: product_id>0 时优化上下文仅该产品词表 (原全局混词)。
+    """
     prompt = _load_opt_prompt()
     if not prompt:
         return {}
@@ -298,10 +314,12 @@ def llm_optimize_kw_subs(product: str) -> dict:
         # 环境: 服务 .env 或环境变量
         cfg = Config(deepseek_key=_os.getenv("DEEPSEEK_API_KEY", ""),
                      prompt_dir=_P(__file__).parent.parent.parent / "prompts")
-        ctx = (f"## Keyword performance\n{_build_kw_table(product)}\n\n"
+        # F2 修复: 该产品词表 (product_id>0) — 全局词不再混入优化上下文
+        kw_table = _build_kw_table(product, product_id=product_id)
+        ctx = (f"## Keyword performance\n{kw_table}\n\n"
                f"## Subreddit performance\n{_build_sub_table()}\n\n"
                f"## Product\n{product}")
-        prompt_filled = prompt.replace("{kw_table}", _build_kw_table(product)) \
+        prompt_filled = prompt.replace("{kw_table}", kw_table) \
                               .replace("{sub_table}", _build_sub_table()) \
                               .replace("{product}", product) \
                               .replace("{n}", str(OPTIMIZE_N))

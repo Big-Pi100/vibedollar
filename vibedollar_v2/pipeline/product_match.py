@@ -196,10 +196,16 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     pooled = 0
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     top_kws_pairs: list[tuple[str, str]] = []  # M5: (sub, kw) 关联, 循环外统一记录
+    per_kw: dict[str, list[int]] = {}  # E6: kw → [matched, pooled] 回填统计
     try:
         for i, p in enumerate(posts):
             s = scores.get(i) or {}
             sc = int(s.get("score") or 0)
+            # E6: 每词命中计数 (matched)
+            _kw = p.get("kw") or ""
+            if _kw:
+                st = per_kw.setdefault(_kw, [0, 0])
+                st[0] += 1
             # v5.0 (2026-08-20 用户定稿): 已评分排除 — 所有候选记 scored_posts
             # (含 <20 弱帖, 防止每轮重复打分; 语义: 同一订阅已评过永不重评)
             if p.get("url"):
@@ -216,10 +222,12 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
                 "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (sub_id, info["api_key"], p.get("url") or "", p.get("title") or "",
                  p.get("sub") or "", sc, s.get("reason", "")[:300], intent,
-                 "new", now, p.get("kw") or ""))
+                 "new", now, _kw))
             if cur.rowcount:
                 pooled += 1
-                top_kws_pairs.append((p.get("sub") or "", p.get("kw") or ""))
+                top_kws_pairs.append((p.get("sub") or "", _kw))
+                if _kw:
+                    per_kw[_kw][1] += 1
         c.commit()
     finally:
         c.close()
@@ -227,6 +235,14 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     from vibedollar_v2.pipeline.sub_system import record_top_kws
     for sub, kw in top_kws_pairs:
         record_top_kws(sub, kw)
+    # 2026-08-21 Review E6 修复: 词表现回填 kw_feedback (V3 主链路原无写入方)
+    # 完整 record 语义: query_count+1 / hit=该词匹配帖数 / n_pooled=该词入池数
+    try:
+        from vibedollar_v2.pipeline.feedback import record_kw
+        for kw, (matched, n_pooled) in per_kw.items():
+            record_kw(kw, "", matched, False, n_pooled)
+    except Exception:  # noqa: BLE001 — 回填失败不影响主流程
+        pass
 
     return {"ok": True, "sub_id": sub_id, "kws": len(kws), "matched": len(posts),
             "scored": len(scores), "pooled": pooled,

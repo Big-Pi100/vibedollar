@@ -112,7 +112,8 @@ def optimize_product(product_id: int, product: str, api_key: str,
         c.close()
 
     # LLM 生成新词 (复用 v2, 失败返回 {})
-    optimized = llm_optimize_kw_subs(product) or {}
+    # F2 修复: 传 product_id → 优化上下文仅该产品词表
+    optimized = llm_optimize_kw_subs(product, product_id=product_id) or {}
     new_kws = [k.strip().lower() for k in optimized.get("new_keywords", [])
                if k and k.strip()]
     if not new_kws:

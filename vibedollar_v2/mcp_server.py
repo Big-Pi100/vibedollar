@@ -96,6 +96,17 @@ def _init_db() -> sqlite3.Connection:
         title TEXT DEFAULT '', subreddit TEXT DEFAULT '',
         outcome TEXT DEFAULT '', marked_at TEXT DEFAULT '',
         revisit_count INT DEFAULT 0, last_revisit TEXT DEFAULT '')""")
+    # 2026-08-21 Review D5 修复: UNIQUE(api_key,url) — 防并发竞态双计
+    # (INSERT OR IGNORE 依赖 UNIQUE 约束; 先清存量重复再建索引, 幂等)
+    try:
+        conn.execute(
+            "DELETE FROM delivered_log WHERE id NOT IN "
+            "(SELECT MIN(id) FROM delivered_log GROUP BY api_key, url)")
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_delivered_log "
+            "ON delivered_log(api_key, url)")
+    except sqlite3.OperationalError:
+        pass
     # ── 订阅模式 (v2.2: product 监控订阅) ──
     # 2026-08-20 Review P0: products 实体表 (subscribe 关联 product_id 用)
     conn.execute("""CREATE TABLE IF NOT EXISTS products (
