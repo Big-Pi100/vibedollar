@@ -256,7 +256,9 @@ def run_word_searches() -> dict:
                 if not sub:
                     continue
                 r = sub_pull.ensure_sub(sub)
-                if r.get("interval") == 3600:
+                # 2026-08-20 Review D3 修复: 用 created 判新增 (原 interval==3600
+                # 误报已存在且间隔恰为 1h 的 sub; 刚复活也误报)
+                if r.get("created"):
                     new_subs.append(sub)  # 新增入池 (非已存在)
             detail.append({"kw": kw[:30], "fetched": len(posts), "new": n,
                            "new_subs": new_subs})

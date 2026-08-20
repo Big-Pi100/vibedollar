@@ -91,6 +91,14 @@ def guard(cfg=None) -> dict:
                 results.append({**d, "triggered": False,
                                 "reason": "daily opt cap"})
                 continue
+            # 2026-08-20 Review B1 修复: 全局闸门检查 — guard 绕过 optimize_daily
+            # 的全局上限 (两入口同写 optimize_log, 口径不同 → 每日 ≤6×Nkey 次成本失控)
+            from vibedollar_v2.pipeline.optimizer import _optimize_available
+            g_done, _ = _optimize_available()
+            if g_done >= word_optimizer.OPTIMIZE_DAILY_CAP:
+                results.append({**d, "triggered": False,
+                                "reason": "global opt cap"})
+                continue
             # 找该账号缺口最大的 active 产品 (交付最少优先)
             prod = c.execute(
                 "SELECT s.id, s.product, s.product_id FROM product_subs s "

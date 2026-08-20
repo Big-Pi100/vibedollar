@@ -91,7 +91,9 @@ def ensure_sub(sub: str) -> dict:
         now = time.strftime("%Y-%m-%d %H:%M:%S")
         row = c.execute("SELECT status FROM sub_monitor WHERE sub=?", (sub,)).fetchone()
         if row:
-            if row[0] != "active":
+            # 2026-08-20 Review D2 修复: 仅 retired (出池后重新发现) 才复活;
+            # paused (低产观察期) 保持 — 否则词搜每 30min 会立即复活暂停 sub
+            if row[0] == "retired":
                 c.execute("UPDATE sub_monitor SET status='active' WHERE sub=?", (sub,))
         else:
             c.execute("INSERT OR IGNORE INTO sub_monitor "
@@ -100,11 +102,13 @@ def ensure_sub(sub: str) -> dict:
         cur = c.execute("INSERT OR IGNORE INTO sub_pull_state "
                         "(sub, current_interval, created_at) VALUES (?, ?, ?)",
                         (sub, INIT_INTERVAL, now))
-        interval = cur.rowcount and INIT_INTERVAL or \
+        created = cur.rowcount > 0
+        interval = created and INIT_INTERVAL or \
             c.execute("SELECT current_interval FROM sub_pull_state WHERE sub=?",
                       (sub,)).fetchone()[0]
         c.commit()
-        return {"sub": sub, "interval": interval}
+        # 2026-08-20 Review D3 修复: 返回 created (调用方不再用 interval==3600 猜)
+        return {"sub": sub, "interval": interval, "created": created}
     finally:
         c.close()
 
@@ -159,6 +163,14 @@ def _adjust_interval(prev_ids: list[str], cur_ids: list[str],
         return min(interval + step, MAX_INTERVAL), 0
     if rate <= 0:
         # 无重复且两次都有帖 → 太稀 (limit 截断漏帖) → 提频
+        # 2026-08-20 Review D1 修复: 增量模式按新帖数分档 —
+        #   增量时 prev=旧水位 cur=全新帖, rate 恒 0, 原逻辑每次提频 → 5min 风暴
+        #   分档: 新帖多(≥10) → 小步提频(活跃需更勤); 新帖少(1-9) → 维持;
+        #         空 → 上方分支微升。冷启动(非增量)仍用原重复率逻辑
+        if is_incremental:
+            if len(cur_ids) >= 10:
+                return max(interval - STEP_INTERVAL, MIN_INTERVAL), 0
+            return interval, 0
         return max(interval - STEP_INTERVAL, MIN_INTERVAL), 0
     # 0 < rate ≤ 20% → 合适, 维持
     return interval, 0

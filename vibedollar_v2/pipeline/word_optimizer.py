@@ -212,8 +212,11 @@ def rollback_pending() -> dict:
                 c.commit()
                 continue
             # 回滚: 旧词回专属表 (按产品名找 product_id), 新词移除
+            # 2026-08-20 Review B2 修复: LOWER(TRIM) 归一 (与冷却查询一致,
+            # 否则大小写/空格差异 → 查不到 → 该词永不回滚)
             pid = c.execute(
-                "SELECT product_id FROM products WHERE name=?", (product,)).fetchone()
+                "SELECT product_id FROM products WHERE LOWER(TRIM(name))=LOWER(TRIM(?))",
+                (product,)).fetchone()
             if not pid:
                 continue
             word_pool.add_kw(pid[0], old_kw)
@@ -357,7 +360,7 @@ def audit_sample(cfg=None) -> dict:
         c.commit()
     finally:
         c.close()
-    return {"sampled": len(audited), "trust_downgraded": trusts, "detail": audited[:10]}
+    return {"sampled": len(audited), "trust_downgraded": downgraded, "detail": audited[:10]}
 
 
 def _lead_text_by_url(url: str) -> str:
