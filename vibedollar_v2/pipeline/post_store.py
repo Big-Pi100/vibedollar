@@ -108,6 +108,11 @@ def upsert_posts(posts: list[dict]) -> int:
         for p in posts:
             pid = _post_id(p)
             sub = (p.get("subreddit") or p.get("sub") or "").lstrip("r/")
+            # 2026-08-20 6.2 修复: 词搜入库 sub 常空 → 从 url /r/<sub>/ 提取
+            if not sub and p.get("url"):
+                m = re.search(r"/r/([A-Za-z0-9_]+)", p.get("url") or "")
+                if m:
+                    sub = m.group(1)
             body = (p.get("body") or "")[:BODY_TRUNCATE]
             cur = c.execute(
                 "INSERT OR IGNORE INTO post_store "

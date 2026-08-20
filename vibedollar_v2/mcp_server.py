@@ -742,15 +742,36 @@ def main():
             from starlette.middleware.cors import CORSMiddleware
             import uvicorn
             cors_origins = [o.strip() for o in args.cors_origins.split(",") if o.strip()]
+
+            # 2026-08-20 诊断 6.1: 请求耗时埋点 — 定位间歇超时在服务端还是网络
+            class TimeLogMiddleware:
+                """记录每次请求耗时 (access log 无耗时字段 → 无法区分慢端)。"""
+                def __init__(self, app_): self.app = app_
+                async def __call__(self, scope, receive, send):
+                    if scope["type"] != "http":
+                        await self.app(scope, receive, send)
+                        return
+                    t0 = time.perf_counter()
+                    async def _send(message):
+                        if message["type"] == "http.response.start":
+                            ms_ = int((time.perf_counter() - t0) * 1000)
+                            if ms_ >= 300:  # 只打慢请求 (≥300ms), 避免日志噪音
+                                print(f"[slow-req] {scope.get('path','')} {ms_}ms")
+                        await send(message)
+                    await self.app(scope, receive, _send)
+
             app = mcp.http_app(
-                middleware=[Middleware(
-                    CORSMiddleware,
-                    allow_origins=cors_origins,
-                    allow_methods=["GET", "POST", "OPTIONS"],
-                    allow_headers=["*"],
-                    expose_headers=["mcp-session-id"],
-                    allow_credentials=False,
-                )]
+                middleware=[
+                    Middleware(TimeLogMiddleware),
+                    Middleware(
+                        CORSMiddleware,
+                        allow_origins=cors_origins,
+                        allow_methods=["GET", "POST", "OPTIONS"],
+                        allow_headers=["*"],
+                        expose_headers=["mcp-session-id"],
+                        allow_credentials=False,
+                    ),
+                ]
             )
             uvicorn.run(app, host=args.host, port=args.port)
         else:
