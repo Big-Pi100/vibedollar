@@ -65,6 +65,16 @@ def _migrate_add_column(conn: sqlite3.Connection, table: str, col: str,
         conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
 
 
+def _parse_ts(ts: str) -> float:
+    """'%Y-%m-%d %H:%M:%S' → epoch (批次闸门 grace 判定)。空 → 0。"""
+    if not ts:
+        return 0.0
+    try:
+        return time.mktime(time.strptime(ts, "%Y-%m-%d %H:%M:%S"))
+    except ValueError:
+        return 0.0
+
+
 def _init_db() -> sqlite3.Connection:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(DB_PATH))
@@ -118,6 +128,13 @@ def _init_db() -> sqlite3.Connection:
         created_at TEXT,
         delivered_at TEXT DEFAULT '',
         UNIQUE(sub_id, url))""")
+    # v3.1 P0 (2026-08-20): sent 状态 + sent_at (批次闸门)
+    try:
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(lead_pool)")]
+        if "sent_at" not in cols:
+            conn.execute("ALTER TABLE lead_pool ADD COLUMN sent_at TEXT DEFAULT ''")
+    except sqlite3.OperationalError:
+        pass
     conn.commit()
     return conn
 
@@ -403,6 +420,19 @@ def vibe_leads(
         cap = TIER_LIMITS.get(tier, TIER_LIMITS["free"])["max_results"]
         fetch_n = min(limit, cap)
 
+        # v3.1 P0 批次闸门 (2026-08-20 用户评审): 白嫖防线 — 闸门在批次间
+        # 存在未处理的 sent (已发给用户未评分) → 锁下一批 (立即锁, 防 24h 内连拿空池)
+        sent_n = conn.execute(
+            "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? AND status='sent'",
+            (subscription_id, key)).fetchone()[0]
+        if sent_n > 0:
+            return {"ok": True, "data": {"posts": [], "count": 0,
+                    "source_status": "locked",
+                    "message": f"你有 {sent_n} 条候选未评分处理 — 请先对已领取的候选调用 "
+                               "vibe_submit_score 评分（评分通过才计费，不相关也请回传），"
+                               "处理完后再取下一批"},
+                    "cost_usd": 0.0}
+
         # 取候选 (status='new', 未评分状态, 不扣费)
         leads = conn.execute(
             "SELECT id, url, title, subreddit, score, reason, intent, created_at, kw "
@@ -420,8 +450,8 @@ def vibe_leads(
                     else "候选池已清空, 等待后台下次搜索"},
                     "cost_usd": 0.0}
 
-        # 候选返回 (v3.1): 免费, 不更新状态 — 用户 agent 评分后经
-        # vibe_submit_score 回传, relevant 才计费进 delivered
+        # 候选返回 (v3.1): 免费, 标记 sent (已发未评 — 闸门锁定依据)
+        now_ts = time.strftime("%Y-%m-%d %H:%M:%S")
         posts_out = []
         for lid, url, title, subreddit, score, reason, intent, created, kw in leads:
             posts_out.append({
@@ -429,6 +459,9 @@ def vibe_leads(
                 "score": score, "reason": reason, "intent": {"level": intent},
                 "found_at": created, "kw": kw,
             })
+            conn.execute(
+                "UPDATE lead_pool SET status='sent', sent_at=? WHERE id=?",
+                (now_ts, lid))
         conn.commit()
 
         return {"ok": True, "data": {"posts": posts_out, "count": len(posts_out),
@@ -497,10 +530,11 @@ def vibe_submit_score(
                 if verdict not in ("relevant", "irrelevant"):
                     errors.append({"id": lid, "err": f"bad verdict: {verdict}"})
                     continue
-                # 校验候选归属 (该用户该订阅)
+                # 校验候选归属 (该用户该订阅; new=池中 / sent=已发未评 — 都可评)
                 lead = conn.execute(
                     "SELECT sub_id, url, title, subreddit, kw FROM lead_pool "
-                    "WHERE id=? AND api_key=? AND status='new'", (lid, key)).fetchone()
+                    "WHERE id=? AND api_key=? AND status IN ('new','sent')",
+                    (lid, key)).fetchone()
                 if not lead:
                     errors.append({"id": lid, "err": "not found / not yours / already scored"})
                     continue
