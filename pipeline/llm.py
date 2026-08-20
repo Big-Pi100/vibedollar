@@ -14,9 +14,11 @@ from pipeline.config import Config
 
 # ── LLM 用量统计 (2026-08-20 用户: tokens 消耗有统计吗 → 无 → 补) ──
 # llm_usage 表: 每次 call_llm 记录 (ts/model/caller/tokens/ok/err_ms)
-# 费用估算: 价格可调 (deepseek-v4-flash 近似价, 待确认后可改)
-LLM_PRICE_IN = 0.5    # ¥ / 1M input tokens (近似)
-LLM_PRICE_OUT = 2.0   # ¥ / 1M output tokens (近似)
+# 费用估算: deepseek-v4-flash 官方价 (2026-08-20 确认):
+#   输入未命中: 空闲 1.5 / 高峰 3.0 ¥每M; 输出: 空闲 4.5 / 高峰 9.0 ¥每M
+#   高峰 = 9:00-12:00 + 14:00-18:00 (7h/天), 空闲 17h → 加权:
+LLM_PRICE_IN = 1.94   # (1.5×17 + 3.0×7) / 24, ¥ / 1M input tokens
+LLM_PRICE_OUT = 5.81  # (4.5×17 + 9.0×7) / 24, ¥ / 1M output tokens
 
 
 def _usage_db() -> sqlite3.Connection:
