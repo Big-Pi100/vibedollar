@@ -133,14 +133,20 @@ def retire_sub(sub: str) -> None:
 
 
 def _adjust_interval(prev_ids: list[str], cur_ids: list[str],
-                     interval: int, empty_streak: int) -> tuple[int, int]:
+                     interval: int, empty_streak: int,
+                     is_incremental: bool = False) -> tuple[int, int]:
     """自适应频率 (v6 §10.2 + §10.5 实测校准 2026-08-19): 重复率反馈。
 
     实测: 20 sub 建议间隔全部 >2.5h (最快 171min), 10min 起步纯浪费
     → INIT_INTERVAL 600→3600; 降频步长分级 (100% 重复大步降, 快速收敛)
+    v5.0 (2026-08-20 增量水位): is_incremental=True 时空结果(无新帖)不判死 —
+      增量拉取 fetched=0 是小 sub 正常更新慢, 不是 dead (防误暂停)。
     返回 (新间隔, 新 empty_streak)。"""
     if not cur_ids:
-        # 空结果 → 不提升频率 (sub 冷清, 非漏帖), empty_streak 递增
+        if is_incremental:
+            # 增量模式: 无新帖 → 间隔适度拉长, empty_streak 不累计 (不判死)
+            return min(interval + STEP_INTERVAL, MAX_INTERVAL), empty_streak
+        # 冷启动空结果 → 不提升频率 (sub 冷清, 非漏帖), empty_streak 递增
         return max(interval, MIN_INTERVAL), empty_streak + 1
     if not prev_ids:
         # 首次拉取, 维持
@@ -253,10 +259,11 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
                 except Exception:  # noqa: BLE001 — 水位失败不影响主流程
                     pass
             cur_ids = _extract_ids(res)
-            # 更新间隔
+            # 更新间隔 (v5.0: 增量模式空结果不判死)
             new_interval, new_empty = _adjust_interval(
                 json.loads(last_ids_json) if last_ids_json else [],
-                cur_ids, interval, empty_streak)
+                cur_ids, interval, empty_streak,
+                is_incremental=after_ts is not None)
             repeat_rate = (_repeat_rate(json.loads(last_ids_json) if last_ids_json else [],
                                         cur_ids))
             c = _conn()
