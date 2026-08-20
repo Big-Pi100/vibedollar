@@ -273,6 +273,7 @@ def consume_feedback() -> dict:
 # ── 抽检 15% + 一致率护栏 (2026-08-20 用户评审: 防作弊防线不能空转) ──
 SAMPLE_RATE = 0.15        # 用户已评候选抽 15% 做系统复核
 TRUST_THRESHOLD = 0.60    # 用户 vs 系统一致率 < 60% → 降权反馈可信度
+MIN_SAMPLE_FOR_TRUST = 3  # 最少抽检样本才判定降权 (防新用户 1 条分歧误降权)
 
 
 def audit_sample(cfg=None) -> dict:
@@ -336,7 +337,9 @@ def audit_sample(cfg=None) -> dict:
         downgraded = []
         for api_key, t in trusts.items():
             rate = t["agree"] / t["n"] if t["n"] else 1.0
-            if rate < TRUST_THRESHOLD:
+            # 2026-08-20 Review: 最少抽检样本才判定 — 新用户 1 条分歧
+            # (1/1=0.0) 会误降权 → 对齐 MIN_OBS 哲学 (≥3 条才可信)
+            if t["n"] >= MIN_SAMPLE_FOR_TRUST and rate < TRUST_THRESHOLD:
                 c.execute(
                     "INSERT INTO feedback_trust (api_key, trust_rate, checked_at) "
                     "VALUES (?,?,?) ON CONFLICT(api_key) DO UPDATE SET trust_rate=?, checked_at=?",
