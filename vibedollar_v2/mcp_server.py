@@ -119,6 +119,10 @@ def _init_db() -> sqlite3.Connection:
         cols = [r[1] for r in conn.execute("PRAGMA table_info(scoring_feedback)")]
         if "consumed" not in cols:
             conn.execute("ALTER TABLE scoring_feedback ADD COLUMN consumed INTEGER DEFAULT 0")
+        if "reply" not in cols:
+            conn.execute("ALTER TABLE scoring_feedback ADD COLUMN reply TEXT DEFAULT ''")
+        if "replied_at" not in cols:
+            conn.execute("ALTER TABLE scoring_feedback ADD COLUMN replied_at TEXT DEFAULT ''")
     except sqlite3.OperationalError:
         pass
     conn.execute("""CREATE TABLE IF NOT EXISTS lead_pool (
@@ -588,6 +592,56 @@ def vibe_submit_score(
             "errors": errors, "quota_used": used_after,
             "quota_limit": qty if qty else 0,
             "note": "relevant 计费已入交付列表; irrelevant 已回灌优化"}
+
+
+@mcp.tool()
+def vibe_score_discuss(
+    limit: int = 10,
+    respond_id: int = 0,
+    response: str = "",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """v3.1 双向评分交互: 查看/回应你与系统的评分分歧 (标准对齐, 免费)。
+
+    无 respond_id: 返回该用户的开放分歧列表 (你评的 vs 系统参考评的不一致)。
+    respond_id + response: 提交你对某条分歧的说明 (标记已回应, 我们据此校准标准)。
+
+    分歧 = 你的评分与系统参考评分不一致 — 我们想理解你的标准,
+    这样推送会更符合你的判断 (类似客户回访)。回复免费。
+    """
+    key = _require_auth(headers)
+    conn = _init_db()
+    try:
+        if respond_id and response:
+            # 提交校准回复 → resolved (该条分歧不再展示)
+            cur = conn.execute(
+                "UPDATE scoring_feedback SET reply=?, replied_at=? "
+                "WHERE id=? AND api_key=? AND sys_verdict != '' "
+                "AND sys_verdict != user_verdict",
+                (str(response)[:500], time.strftime("%Y-%m-%d %H:%M:%S"),
+                 respond_id, key))
+            conn.commit()
+            return {"ok": True, "resolved": cur.rowcount > 0,
+                    "message": "已记录你的说明 — 我们会据此校准评价标准" if cur.rowcount else
+                    "未找到该分歧 (可能已回应或不存在)"}
+        # 开放分歧列表 (未回应的, 抽检后有 sys 评分的)
+        rows = conn.execute(
+            "SELECT f.id, f.lead_id, f.url, f.user_verdict, f.user_score, "
+            "f.user_reason, f.sys_verdict, f.sys_score, COALESCE(f.reply,'') "
+            "FROM scoring_feedback f "
+            "WHERE f.api_key=? AND f.sys_verdict != '' "
+            "AND f.sys_verdict != f.user_verdict "
+            "ORDER BY f.id DESC LIMIT ?", (key, limit)).fetchall()
+        disputes = [{
+            "id": r[0], "lead_id": r[1], "url": r[2],
+            "user_verdict": r[3], "user_score": r[4], "user_reason": r[5] or "",
+            "sys_verdict": r[6], "sys_score": r[7],
+            "status": "resolved" if r[8] else "open", "reply": r[8],
+        } for r in rows]
+        return {"ok": True, "disputes": disputes, "count": len(disputes),
+                "note": "分歧=你的评分与系统参考不一致; respond_id+response 可提交你的说明"}
+    finally:
+        conn.close()
 
 
 @mcp.tool()
