@@ -1,68 +1,61 @@
-# vibedollar — 需求发现数据资产平台
+# vibedollar — 帮你找到正在等你的客户
 
-> **把真实独立开发者（indie hacker）市场变成 AI 引擎愿意引用、Agent 能主动调用的数据资产。**
+> **Reddit 上正在抱怨、求方案的潜在客户，vibedollar 把他们带给你。**
 
-vibedollar 从「需求发现管线」进化而来：一条流水线持续抓取真实创业案例（Starter Story 公开访谈）→ 清洗入库 → 双重出口：
+vibedollar 基于你的产品描述，**持续抓取** Reddit 上的潜在客户线索（帖子+评论，含作者与正文），你的 agent 用自己的 LLM 判断相关性，**评分通过的才计费**（按效果付费）。
 
-1. **GEO 内容站**（被动引用）—— 452+ 案例页 + 结构化数据，让 ChatGPT / Gemini / Perplexity 在回答"XX 月收入多少 / 怎么做的"类问题时引用 vibedollar
-2. **MCP 服务**（主动调用）—— Agent 直接调 `vibe_*` 工具获取数据，**零 LLM 依赖（BYOK）**，用户自带模型做分析
-3. **SKILL**（免费获客）—— prompt 方法论 + 编排，让 vibedollar 数据能力变成 agent 的"肌肉记忆"
+1. **MCP 服务**（mcp.vibedollar.net）—— Agent 注册后订阅产品，候选线索自动积累，你的 agent 评分后领取，**零配置**（只输入产品描述）
+2. **SKILL**（vibedollar-skill/）—— 让 vibedollar 能力变成 agent 的"肌肉记忆"
 
 ---
 
-## 一、三大产品形态
+## 一、产品形态
 
 | 形态 | 面向 | 模式 | 状态 |
 |:-----|:-----|:-----|:-----|
-| **GEO 内容站**（vibedollar.net） | AI 引擎爬虫 + 人类用户 | 静态站，CDN 缓存，被引用 | 🟢 已上线（480+ 案例页，每日自动更新） |
-| **MCP 服务**（mcp.vibedollar.net） | AI Agent 直接调用 | FastMCP，数据端点，按量计费 | 🟢 已上线（付费解锁） |
-| **SKILL**（vibedollar-skill/） | 任何 AI Agent | 免费 / BYOK（用户自带 LLM） | 🟢 已就绪 |
+| **MCP 服务**（mcp.vibedollar.net） | AI Agent 直接调用 | FastMCP，订阅制：候选免费，**评分通过才计费** | 🟢 已上线 |
+| **SKILL**（vibedollar-skill/） | 任何 AI Agent | 免费（含工具接入说明） | 🟢 已就绪 |
 
-**核心商业模式：BYOK（用户自带 LLM）** —— vibedollar 只卖数据端点，不卖计算。边际成本趋零（VPS + AnySearch ≈ $10-20/月）。
+**核心商业模式：按效果付费** —— 候选线索免费给你，你（你的 agent）评分判断相关性，`relevant` 的才计费（1 条 = 1 配额）。没评上的不花钱。
 
 ---
 
-## 二、MCP 服务：提供潜在客户
+## 二、MCP 服务：候选线索 + 你的评分
 
-通过 MCP，任何 AI Agent 注册获取 API key（两步注册：邮箱验证码，key 邮件送达）→ 付费解锁后调用数据工具。注册不送额度；付费方式：订阅 Starter/Pro，或自由充值钱包（微信 ¥1~¥1000 / Creem $1~$200），另有 $1 Welcome Credit 新客福利：
+通过 MCP，任何 AI Agent 注册获取 API key（两步注册：邮箱验证码，key 邮件送达）→ 订阅后领取候选 → 评分计费。注册不送额度；付费方式：订阅 Starter/Pro（$39/$79 月），或自由充值钱包（微信 ¥1~¥1000 / Creem $1~$200），另有 $1 Welcome Credit 新客福利：
 
 | 工具 | 能干什么 | 成本 |
 |:-----|:---------|:-----|
 | `vibe_register` / `vibe_verify` | 两步注册获取 API key | 免费 |
 | `vibe_balance` | 查余额 / tier / 配额余量 | 免费 |
-| `vibe_reddit` | **提供潜在客户**：搜 Reddit 返回帖子+评论（作者可见，点进帖子直接触达） | 订阅档额度内 / 超出后按 $0.05/条线索 |
-| `vibe_knowledge` | 查知识库：类似案例 + 获客渠道 + 工具链（市场验证） | 订阅档内 / 超出后 $0.05/次 |
+| `vibe_subscribe` | 订阅产品（输入描述，后台持续抓取候选） | 免费 |
+| `vibe_leads` | 领取候选线索（含作者/正文/系统参考分） | **免费** |
+| `vibe_submit_score` | 评分回传：`relevant` 计 1 配额进交付，`irrelevant` 回灌优化 | **通过才扣** |
+| `vibe_score_discuss` | 查看/回应你与系统参考评分的分歧（标准对齐） | 免费 |
+| `vibe_list_subs` / `vibe_unsubscribe` | 订阅管理 | 免费 |
+| `vibe_delivered` / `vibe_get_delivered` | 已交付线索（回访） | 免费 |
+| `vibe_mark_leads` | 标记线索结果（valid/contacted） | 免费 |
 
 > 详细能力说明、示例、工作流见 **[docs/mcp-service-guide.md](docs/mcp-service-guide.md)**。
 
-**充值说明**：钱包支持自由金额充值（微信 ¥1~¥1000 / Creem $1~$200，任意次数），余额用于 vibe_reddit 超量扣费（$0.05/条线索）；另有 $1 Welcome Credit 新客福利（每人限一次）。
+**计费说明**：候选线索**免费**；`vibe_submit_score` 判定 `relevant` 的候选计 1 配额/条并进交付列表，`irrelevant` 不计费（回灌优化，推送越来越准）。每批候选需全部评分后再取下一批。另有 $1 Welcome Credit 新客福利（每人限一次）。
 
 ---
 
-## 三、当前状态（2026-08-13）
+## 三、当前状态（2026-08-20）
 
-- **知识库**：484 案例（YAML 结构化，含 founder/tagline/description/revenue/methodology/story），每日 09:00 自动增量增长
-- **内容增强**：字段补全（description/url/platform/founder.background/paying_users）+ Tier1 高价值案例（232 个）AI 故事重写（grounded + n-gram 双门防幻觉）
-- **站点**：vibedollar.net 部署中（Cloudflare CDN + 新加坡 VPS），案例页含 story/About/Key facts/Methodology/合规标注
-- **每日流水线**：刷新候选池 → batch 导入（checkpoint 断点续跑）→ enrich 补全/故事 → git push → CI 自动部署
+- **v3.1 用户评分模式**：候选免费 → 你的 agent 评分 → `relevant` 才计费（按效果付费）
+- **后台管线**：订阅产品后持续抓取 Reddit（搜索方向/数据源自动优化），候选自动积累
+- **反馈闭环**：你的评分（含不相关）回灌优化推送；分歧可查看对齐（标准校准）
+- **防滥用**：候选批次解锁制 + 已领取校验 + 一致性护栏
 
 ---
 
 ## 四、快速开始（开发环境）
 
 ```bash
-# 知识库导入（断点续跑，checkpoint 自动跳过已完成）
-python pipeline/vibe_product_demo.py --batch
-
-# 字段补全 + 故事生成（每日限量 30，checkpoint 幂等）
-python pipeline/enrich_cases.py --scan-fields --limit 30 --tier all
-python pipeline/enrich_cases.py --scan-stories --limit 30
-
 # MCP 服务（stdio 模式）
 python mcp_server.py
-
-# 生成站点（CI 也会自动做）
-python pipeline/geo_site_generator.py
 
 # 测试
 python -m pytest tests/ -q
