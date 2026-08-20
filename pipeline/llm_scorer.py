@@ -122,11 +122,14 @@ def _score_one(payload: dict, product: str, config, supply_demand: dict | None =
                 return None
             data = r.json()
             # 用量统计 (2026-08-20: 打分是最大 LLM 消耗源, 复用 pipeline.llm 统计)
+            # 2026-08-21 Review H3 修复: 显式 caller — 线程内 inspect.stack 失真
+            # (原: 恒归 _score_one, 成本归因粒度失效)
             try:
                 from pipeline.llm import _record_usage
                 _u = (data.get("usage") or {})
                 _record_usage(config.llm_model, _u.get("prompt_tokens", 0),
-                              _u.get("completion_tokens", 0))
+                              _u.get("completion_tokens", 0),
+                              caller=f"score:{product[:20]}")
             except Exception:  # noqa: BLE001 — 统计不影响打分
                 pass
             text_out = data["choices"][0]["message"]["content"]

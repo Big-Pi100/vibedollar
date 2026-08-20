@@ -660,18 +660,23 @@ def vibe_submit_score(
                         pass  # 配额内, 免费
                     else:
                         # 配额用完 / free 超 demo 上限 → 钱包扣费
-                        cred = conn.execute(
-                            "SELECT credit_usd FROM api_keys WHERE api_key=?",
-                            (key,)).fetchone()
-                        bal = cred[0] if cred and cred[0] else 0.0
-                        if bal < OVER_QUOTA_PRICE:
+                        # 2026-08-21 Review G3 修复: 原子守卫 + ROUND 精度 (对齐 v1)
+                        # 原: 先读后扣 (并发可负余额); 浮点 0.05 边界误判
+                        cur = conn.execute(
+                            "UPDATE api_keys SET credit_usd = credit_usd - ? "
+                            "WHERE api_key=? AND ROUND(credit_usd*100) >= ROUND(?*100)",
+                            (OVER_QUOTA_PRICE, key, OVER_QUOTA_PRICE))
+                        if cur.rowcount == 0:
+                            # 区分: key 失效 vs 余额不足 (避免误报)
+                            alive = conn.execute(
+                                "SELECT 1 FROM api_keys WHERE api_key=? AND status='active'",
+                                (key,)).fetchone()
+                            if not alive:
+                                return {"ok": False, "error": "invalid API key"}
                             errors.append({"id": lid,
                                            "err": f"配额已用完 ({used}/{qty}) 且钱包余额不足 "
-                                                  f"(${bal:.2f}) — 请充值或升级套餐"})
+                                                  f"— 请充值或升级套餐"})
                             continue
-                        conn.execute(
-                            "UPDATE api_keys SET credit_usd = credit_usd - ? WHERE api_key=?",
-                            (OVER_QUOTA_PRICE, key))
                         conn.execute(
                             "INSERT INTO credit_logs (api_key, amount_usd, provider, "
                             "provider_sub_id, credit_type, ts) VALUES (?,?,?,?,?,?)",

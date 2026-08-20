@@ -44,6 +44,9 @@ def mark_leads(api_key: str, lead_ids: list[int], outcome: str) -> dict:
     """
     if outcome not in ("valid", "invalid", "contacted"):
         return {"ok": False, "error": f"outcome 必须是 valid/invalid/contacted, 收到: {outcome}"}
+    # 2026-08-21 Review I1 修复: 空列表早返回 (原: IN () SQL 语法错误 → 500)
+    if not lead_ids:
+        return {"ok": True, "updated": 0}
     conn = _conn()
     try:
         now = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -80,7 +83,9 @@ def get_delivered_detail(api_key: str, lead_id: int) -> dict | None:
             "id": row[0], "url": row[1], "title": row[2],
             "subreddit": row[3], "delivered_at": row[4],
             "outcome": row[5] or None, "marked_at": row[6] or None,
-            "revisit_count": row[7],
+            # 2026-08-21 Review G1 修复: 返回更新后值 (+1)
+            # (原: 返回旧值 → 回访计数永远滞后 1, 北极星指标偏差)
+            "revisit_count": row[7] + 1,
         }
     finally:
         conn.close()

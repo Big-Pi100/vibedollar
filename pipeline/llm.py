@@ -43,14 +43,17 @@ def _usage_db() -> sqlite3.Connection:
 
 
 def _record_usage(model: str, prompt_tokens: int, completion_tokens: int,
-                  ok: bool = True, err: str = "", err_ms: int = 0) -> None:
+                  ok: bool = True, err: str = "", err_ms: int = 0,
+                  caller: str | None = None) -> None:
     """记录一次 LLM 调用 (失败也记, tokens=0)。统计失败不影响调用。"""
     try:
-        # 调用方识别: call_llm 的上层函数名
+        # 调用方识别: 显式 caller 优先 (2026-08-21 Review H3 —
+        # 线程内 inspect.stack 失真, 调用方显式传), 否则 call_llm 上层函数名
         try:
-            caller = inspect.stack()[2].function
+            if not caller:
+                caller = inspect.stack()[2].function
         except Exception:  # noqa: BLE001
-            caller = "?"
+            caller = caller or "?"
         c = _usage_db()
         try:
             c.execute(

@@ -156,6 +156,9 @@ def optimize_sub_pool(product: str, cfg=None, api_key: str = "") -> dict:
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "err": str(e)[:80], "n_new": 0, "n_replaced": 0}
     new_subs = [s["sub"].lstrip("r/") for s in (candidates or []) if s.get("sub")]
+    # 2026-08-21 Review H1 修复: 排除交集 — 被替换的低效 sub 不应是 LLM 刚推荐的
+    # (否则 retired 后立即被 ensure_sub 复活 → 换血空转)
+    replace_targets = [s for s in replace_targets if s not in new_subs]
 
     # 3. 替换: 新 sub 入池 (1h 起步, §10.5 校准) + 低效 sub retired
     n_replaced = 0

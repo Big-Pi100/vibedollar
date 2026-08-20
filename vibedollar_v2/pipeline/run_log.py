@@ -79,9 +79,10 @@ def cleanup() -> dict:
         n1 = c.execute(
             f"DELETE FROM run_log WHERE event IN ({','.join('?' * len(DETAIL_EVENTS))}) "
             "AND ts < ?", (*DETAIL_EVENTS, detail_before)).rowcount
+        # H2 (2026-08-21): 统一 f-string 风格 (原 .format, 参数化语义相同)
         n2 = c.execute(
-            "DELETE FROM run_log WHERE event NOT IN ({}) AND ts < ?".format(
-                ",".join("?" * len(DETAIL_EVENTS))),
+            f"DELETE FROM run_log WHERE event NOT IN ({','.join('?' * len(DETAIL_EVENTS))}) "
+            "AND ts < ?",
             (*DETAIL_EVENTS, sum_before)).rowcount
         c.commit()
         return {"detail_deleted": n1, "summary_deleted": n2}
