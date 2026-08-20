@@ -97,6 +97,11 @@ def _init_db() -> sqlite3.Connection:
         outcome TEXT DEFAULT '', marked_at TEXT DEFAULT '',
         revisit_count INT DEFAULT 0, last_revisit TEXT DEFAULT '')""")
     # ── 订阅模式 (v2.2: product 监控订阅) ──
+    # 2026-08-20 Review P0: products 实体表 (subscribe 关联 product_id 用)
+    conn.execute("""CREATE TABLE IF NOT EXISTS products (
+        product_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT UNIQUE,
+        created_at TEXT)""")
     conn.execute("""CREATE TABLE IF NOT EXISTS product_subs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         api_key TEXT NOT NULL,
@@ -106,6 +111,10 @@ def _init_db() -> sqlite3.Connection:
         last_run_at TEXT DEFAULT '',
         last_run_n INTEGER DEFAULT 0,
         total_leads INTEGER DEFAULT 0)""")
+    # 2026-08-20 Review P0: product_id/product_en 幂等迁移 (老库补列)
+    _migrate_add_column(conn, "product_subs", "sd_json", "TEXT DEFAULT ''")
+    _migrate_add_column(conn, "product_subs", "product_id", "INTEGER DEFAULT 0")
+    _migrate_add_column(conn, "product_subs", "product_en", "TEXT DEFAULT ''")
     conn.execute("""CREATE TABLE IF NOT EXISTS scoring_feedback (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         api_key TEXT NOT NULL,
@@ -153,11 +162,13 @@ def _init_db() -> sqlite3.Connection:
         created_at TEXT,
         delivered_at TEXT DEFAULT '',
         UNIQUE(sub_id, url))""")
-    # v3.1 P0 (2026-08-20): sent 状态 + sent_at (批次闸门)
+    # v3.1 P0 (2026-08-20): sent 状态 + sent_at (批次闸门); kw 列迁移 (老库补)
     try:
         cols = [r[1] for r in conn.execute("PRAGMA table_info(lead_pool)")]
         if "sent_at" not in cols:
             conn.execute("ALTER TABLE lead_pool ADD COLUMN sent_at TEXT DEFAULT ''")
+        if "kw" not in cols:
+            conn.execute("ALTER TABLE lead_pool ADD COLUMN kw TEXT DEFAULT ''")
     except sqlite3.OperationalError:
         pass
     conn.commit()
@@ -388,6 +399,15 @@ def vibe_subscribe(
             "INSERT INTO product_subs (api_key, product, status, created_at) VALUES (?,?,?,?)",
             (key, product, "active", now))
         sub_id = cur.lastrowid
+        # 2026-08-20 Review P0 修复: products 实体关联 (product_id=0 → 词表挂不上 → 0 候选)
+        conn.execute(
+            "INSERT OR IGNORE INTO products (name, created_at) VALUES (?,?)",
+            (product, now))
+        prow = conn.execute(
+            "SELECT product_id FROM products WHERE name=?", (product,)).fetchone()
+        if prow:
+            conn.execute("UPDATE product_subs SET product_id=? WHERE id=?",
+                         (prow[0], sub_id))
         # M2: 订阅即活跃
         conn.execute("UPDATE api_keys SET last_active_at=? WHERE api_key=?",
                      (now, key))
@@ -591,12 +611,20 @@ def vibe_submit_score(
                     "WHERE id=? AND api_key=? AND status='sent'",
                     (lid, key)).fetchone()
                 if not lead:
-                    # 区分: 存在但未领取 → 提示先领取; 不存在 → 拒绝
+                    # 2026-08-20 Review P1-2: 区分状态提示 (已评分 vs 未领取 vs 过期)
                     owned = conn.execute(
-                        "SELECT 1 FROM lead_pool WHERE id=? AND api_key=?",
+                        "SELECT status FROM lead_pool WHERE id=? AND api_key=?",
                         (lid, key)).fetchone()
-                    err = ("尚未领取该候选 — 请先通过 vibe_leads 领取后再评分"
-                           if owned else "not found / not yours / already scored")
+                    if owned:
+                        st = owned[0]
+                        if st in ("delivered", "rejected"):
+                            err = "该候选已评分处理过 (不可重复评分)"
+                        elif st == "expired":
+                            err = "该候选已过期 (超 7 天未评分, 不再处理)"
+                        else:
+                            err = "尚未领取该候选 — 请先通过 vibe_leads 领取后再评分"
+                    else:
+                        err = "not found / not yours"
                     errors.append({"id": lid, "err": err})
                     continue
                 # 评分反馈记录 (回灌用)

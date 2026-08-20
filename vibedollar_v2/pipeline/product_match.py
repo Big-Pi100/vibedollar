@@ -157,8 +157,23 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     # 2026-08-20 用户定稿: 匹配词数上限 12→30 (批量初始化 25 词全参与, 命中率提升)
     kws = word_pool.get_product_kws(pid, limit=30)
     if not kws:
-        return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
-                "pooled": 0, "err": "no kws (专属词表空, 待 M3 生成)", "t": round(time.time() - t0, 1)}
+        # 2026-08-20 Review P0 修复: 空词表自愈 — 自动初始化 25 词 (LLM 生成)
+        # (原: 直接跳过 = 新订阅永远 0 候选, 获客链路断裂)
+        try:
+            from vibedollar_v2.pipeline import word_initializer
+            init = word_initializer.init_product(pid, info["product"], cfg)
+            if init.get("ok") and init.get("added", 0) > 0:
+                kws = word_pool.get_product_kws(pid, limit=30)
+                return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
+                        "pooled": 0,
+                        "note": f"词表自动初始化完成 ({init['added']} 词), 下轮开始匹配",
+                        "t": round(time.time() - t0, 1)}
+            return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
+                    "pooled": 0, "err": f"词表空, 自动初始化失败: {init.get('reason')}",
+                    "t": round(time.time() - t0, 1)}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
+                    "pooled": 0, "err": f"词表空, 自动初始化异常: {e}", "t": round(time.time() - t0, 1)}
 
     # 2. FTS5 匹配 (打分预算 ≤40)
     posts = match_posts(pid, kws, limit=SCORE_BUDGET, sub_id=sub_id)

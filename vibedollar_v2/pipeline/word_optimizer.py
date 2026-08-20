@@ -229,6 +229,7 @@ def rollback_pending() -> dict:
 # ── 回灌消费 (2026-08-20 用户评审: scoring_feedback 只有写入无消费方) ──
 FEEDBACK_PENALTY = -3.0   # 每条 irrelevant → avg_score -3 (进 _weak_kws 更快)
 SENT_EXPIRE_DAYS = 7      # sent 超 7 天未评 → expired (防循环白嫖: 不再重发同一用户)
+REJECTED_RETENTION_DAYS = 30  # rejected 保留 30 天 → 清理 (2026-08-20 Review P1-1)
 
 
 def consume_feedback() -> dict:
@@ -263,9 +264,16 @@ def consume_feedback() -> dict:
             "UPDATE lead_pool SET status='expired', delivered_at=? "
             "WHERE status='sent' AND sent_at != '' AND sent_at < ?",
             (time.strftime("%Y-%m-%d %H:%M:%S"), expire_before)).rowcount
+        # 2026-08-20 Review P1-1: rejected 30 天清理 (兑现文档 §7 承诺)
+        clean_before = time.strftime(
+            "%Y-%m-%d %H:%M:%S",
+            time.localtime(time.time() - REJECTED_RETENTION_DAYS * 86400))
+        n_clean = c.execute(
+            "DELETE FROM lead_pool WHERE status='rejected' AND delivered_at != '' "
+            "AND delivered_at < ?", (clean_before,)).rowcount
         c.commit()
         return {"penalized": len(penalized), "expired": n_expired,
-                "detail": penalized[:20]}
+                "cleaned_rejected": n_clean, "detail": penalized[:20]}
     finally:
         c.close()
 
