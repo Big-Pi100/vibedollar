@@ -469,15 +469,24 @@ def vibe_leads(
 
         # v3.1 P0 批次闸门 (2026-08-20 用户评审): 白嫖防线 — 闸门在批次间
         # 存在未处理的 sent (已发给用户未评分) → 锁下一批 (立即锁, 防 24h 内连拿空池)
-        sent_n = conn.execute(
-            "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? AND status='sent'",
-            (subscription_id, key)).fetchone()[0]
-        if sent_n > 0:
+        # 2026-08-20 修复 (用户发现: id 丢失 → 订阅死锁):
+        #   locked 时返回 pending 待处理候选 (含 id) — 找回通道, 直接评分解锁
+        sent_rows = conn.execute(
+            "SELECT id, title, url, subreddit, score FROM lead_pool "
+            "WHERE sub_id=? AND api_key=? AND status='sent' "
+            "ORDER BY id LIMIT ?",
+            (subscription_id, key, fetch_n)).fetchall()
+        if sent_rows:
+            pending = [{
+                "id": r[0], "title": r[1] or "", "url": r[2],
+                "subreddit": r[3] or "", "score": r[4],
+            } for r in sent_rows]
             return {"ok": True, "data": {"posts": [], "count": 0,
                     "source_status": "locked",
-                    "message": f"你有 {sent_n} 条候选未评分处理 — 请先对已领取的候选调用 "
-                               "vibe_submit_score 评分（评分通过才计费，不相关也请回传），"
-                               "处理完后再取下一批"},
+                    "pending": pending, "pending_count": len(pending),
+                    "message": f"你有 {len(sent_rows)} 条候选待评分 — 这是你已领取但未评分的 "
+                               "候选（含 id），请用这些 id 调用 vibe_submit_score 评分"
+                               "（评分通过才计费，不相关也请回传），全部处理完即可领取下一批"},
                     "cost_usd": 0.0}
 
         # 取候选 (status='new', 未评分状态, 不扣费)
