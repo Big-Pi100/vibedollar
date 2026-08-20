@@ -66,6 +66,13 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
         repeat_full_streak INTEGER DEFAULT 0,
         paused_at TEXT DEFAULT '',
         created_at TEXT)""")
+    # v5.0 (2026-08-20 增量水位): 记录已拉到的最高帖子时间戳
+    try:
+        cols = [r[1] for r in c.execute("PRAGMA table_info(sub_pull_state)")]
+        if "last_max_utc" not in cols:
+            c.execute("ALTER TABLE sub_pull_state ADD COLUMN last_max_utc INTEGER DEFAULT 0")
+    except sqlite3.OperationalError:
+        pass
     c.commit()
     if own:
         c.close()
@@ -201,7 +208,7 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
     try:
         rows = c.execute(
             "SELECT s.sub, s.current_interval, s.last_pull_at, s.last_post_ids, "
-            "       s.empty_streak "
+            "       s.empty_streak, s.last_max_utc "
             "FROM sub_pull_state s JOIN sub_monitor m "
             "  ON m.sub = s.sub AND m.status='active' "
             "WHERE s.last_pull_at = '' OR s.last_pull_at <= ?",
@@ -209,7 +216,7 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
     finally:
         c.close()
 
-    for sub, interval, last_pull, last_ids_json, empty_streak in rows:
+    for sub, interval, last_pull, last_ids_json, empty_streak, last_max_utc in rows:
         try:
             # M6 (2026-08-19): 熔断检查 (死代码接线) — arctic open → 跳过, 避免 422 风暴
             from vibedollar_v2.pipeline.monitoring import (circuit_state, update_circuit,
@@ -223,12 +230,29 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
                 from vibedollar_v2.pipeline.providers.arctic_shift_provider import (
                     ArcticShiftProvider)
                 provider = ArcticShiftProvider()
-            res = post_store.pull_sub(sub, provider)
+            # v5.0 增量水位: 有水位 → 只拉水位之后的新帖 (new>0 → 自适应提频)
+            # 冷启动 (水位=0) → after=None → 近 30 天全量首拉
+            after_ts = int(last_max_utc) if last_max_utc else None
+            res = post_store.pull_sub(sub, provider, after=after_ts)
             # M6: 健康记录 + 熔断更新 (每次拉取后)
             ok = res.get("err") is None
             update_circuit(SRC, ok)
             record_source_stats(sub, {SRC: {"ok": ok, "n": res.get("fetched", 0),
                                             "t": res.get("t", 0)}})
+            # v5.0 水位推进: 该 sub 已入库最高 created_utc
+            if ok and res.get("fetched", 0) > 0:
+                try:
+                    max_utc = _advance_watermark(sub)
+                    if max_utc:
+                        c2 = _conn()
+                        try:
+                            c2.execute("UPDATE sub_pull_state SET last_max_utc=? WHERE sub=?",
+                                       (max_utc, sub))
+                            c2.commit()
+                        finally:
+                            c2.close()
+                except Exception:  # noqa: BLE001 — 水位失败不影响主流程
+                    pass
             cur_ids = _extract_ids(res)
             # 更新间隔
             new_interval, new_empty = _adjust_interval(
@@ -270,6 +294,18 @@ def _repeat_rate(prev: list[str], cur: list[str]) -> float:
     if not prev:
         return 0.0
     return len(set(prev) & set(cur)) / len(prev)
+
+
+def _advance_watermark(sub: str) -> int | None:
+    """v5.0 增量水位: 该 sub 已入库最高 created_utc (从 post_store 聚合)。"""
+    from vibedollar_v2.pipeline import post_store
+    c = post_store._conn()
+    try:
+        r = c.execute("SELECT MAX(created_utc) FROM post_store WHERE sub=?",
+                      (sub,)).fetchone()
+    finally:
+        c.close()
+    return int(r[0]) if r and r[0] else None
 
 
 def _finalize_paused() -> list[str]:

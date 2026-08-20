@@ -110,12 +110,16 @@ class ArcticShiftProvider(BaseProvider):
         }
 
     def fetch_subreddit_posts(self, subreddit: str, limit: int = 50, days: int = 30,
-                              before: int | None = None) -> list[dict]:
+                              before: int | None = None,
+                              after_override: int | None = None) -> list[dict]:
         """按 subreddit 拉帖子 (Arctic Shift 主能力) — 滚动时间窗口 + 过滤被删帖。
 
         v2.8.1 时间窗口滚动: before 参数控制窗口上界, 支持深采更老的高价值帖。
           - 窗口 [after, before]: after = now - days, before = 指定时间戳 (可选)
           - 例: 拉 30-60 天前 → before=now-30d, days=30
+        v5.0 (2026-08-20 增量水位): after_override 直传下界 — 主流程增量拉取。
+          - 冷启动: after_override=None → after=now-days (近 days 天全量首拉)
+          - 增量: after_override=上次水位 → 只拉水位之后的新帖 (new>0 → 自适应提频)
         limit 上限 100 (ArcticShift 单次最大), 充分利用单次请求。
         不按 title/关键词过滤 — 关键词可能在内容/评论里, 评论=线索核心资产。
         v4.3 (2026-08-18 文档实测): 大版块纯 fetch 稳定 (limit≤100 重试后成功);
@@ -126,7 +130,9 @@ class ArcticShiftProvider(BaseProvider):
         # 窗口语义: after=下界(较老), before=上界(较新), 取 [after, before] 区间
         # 无 before: after = now - days (近 days 天)
         # 有 before: before 是窗口上界(较新), after = before - days (往前滚 days 天)
-        if before:
+        if after_override:
+            after = after_override  # 增量水位 (v5.0): 只拉水位之后的新帖
+        elif before:
             after = before - days * 86400
         else:
             after = int(time.time()) - days * 86400

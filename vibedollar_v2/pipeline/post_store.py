@@ -186,11 +186,15 @@ def fts_match(query: str, sub: str | None = None, limit: int = 50) -> list[dict]
 
 
 def pull_sub(sub: str, provider, limit: int = 50, days: int = POST_WINDOW_DAYS,
-             before: int | None = None) -> dict:
-    """拉取一个 sub → 入库 (M1b)。返回 {fetched, new, ids, err?}。"""
+             before: int | None = None, after: int | None = None) -> dict:
+    """拉取一个 sub → 入库 (M1b)。返回 {fetched, new, ids, err?}。
+
+    v5.0 (2026-08-20 增量水位): after=水位 → 只拉水位之后的新帖。
+    """
     t0 = time.time()
     try:
-        posts = provider.fetch_subreddit_posts(sub, limit=limit, days=days, before=before)
+        posts = provider.fetch_subreddit_posts(sub, limit=limit, days=days,
+                                               before=before, after_override=after)
     except Exception as e:  # noqa: BLE001
         return {"sub": sub, "fetched": 0, "new": 0, "ids": [], "err": str(e)[:80],
                 "t": round(time.time() - t0, 1)}
