@@ -159,6 +159,13 @@ def run_daily(cfg) -> dict:
             print(f"[v3-scheduler] daily: 邮件通知 {notif['sent']} 封")
     except Exception as e:  # noqa: BLE001
         notif = {"err": str(e)[:80]}
+    # -3.5. FTS 每日重建 (2026-08-20 Review E2: 覆盖崩溃窗口 FTS 缺行)
+    try:
+        from vibedollar_v2.pipeline import post_store
+        n = post_store.rebuild_fts_daily()
+        print(f"[v3-scheduler] daily: FTS 重建 {n} 帖")
+    except Exception as e:  # noqa: BLE001
+        pass
     # -2. 回灌消费 (用户评分 irrelevant → kw 降权; sent 过期清理)
     fb = {}
     try:

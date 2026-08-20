@@ -32,30 +32,38 @@ def _conn() -> sqlite3.Connection:
     return conn
 
 
-def daily_output(api_key: str, tier: str) -> dict:
-    """当日产出 vs 日线 (2026-08-20 用户定稿: 只看入池)。
+def daily_output(api_key: str, tier: str, sub_id: int = 0) -> dict:
+    """当日产出 vs 日线 (2026-08-20 用户定稿: 只看入池; E3 修复: 按 sub_id 粒度)。
 
     日线判定的是【系统生产能力】: 当日 lead_pool 入池数
     (delivered_log 是用户领取动作, 领不领是用户节奏, 不参与系统能力判定)
     quota: starter 800 / pro 3000 (对齐 QUOTA_BY_TIER)。
+    E3 (2026-08-20 Review): sub_id 隔离 — 多订阅账号各自独立判线,
+    欠产订阅不被其他订阅产出补平。
     """
     quota = {"starter": 800, "pro": 3000}.get(tier, 0)
     if quota == 0:
-        return {"api_key": api_key, "tier": tier, "quota": 0,
+        return {"api_key": api_key, "sub_id": sub_id, "tier": tier, "quota": 0,
                 "line": 0, "today": 0, "ok": True}
     line = max(1, quota // MONTH_DAYS)
     today = time.strftime("%Y-%m-%d")
     c = _conn()
     try:
-        # 当日新入池 (lead_pool created_at 今日) = 系统今日产出
-        pooled_today = c.execute(
-            "SELECT COUNT(*) FROM lead_pool WHERE api_key=? AND created_at LIKE ?",
-            (api_key, today + "%")).fetchone()[0]
+        # 当日该订阅新入池 (lead_pool created_at 今日 + sub_id) = 该订阅今日产出
+        if sub_id:
+            pooled_today = c.execute(
+                "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? "
+                "AND created_at LIKE ?",
+                (sub_id, api_key, today + "%")).fetchone()[0]
+        else:
+            pooled_today = c.execute(
+                "SELECT COUNT(*) FROM lead_pool WHERE api_key=? AND created_at LIKE ?",
+                (api_key, today + "%")).fetchone()[0]
     finally:
         c.close()
     today_total = pooled_today
-    return {"api_key": api_key, "tier": tier, "quota": quota, "line": line,
-            "pooled_today": pooled_today, "today": today_total,
+    return {"api_key": api_key, "sub_id": sub_id, "tier": tier, "quota": quota,
+            "line": line, "pooled_today": pooled_today, "today": today_total,
             "ok": today_total >= line}
 
 
@@ -74,19 +82,20 @@ def guard(cfg=None) -> dict:
     from vibedollar_v2.pipeline import word_optimizer, sub_system
     c = _conn()
     try:
-        # 全部 active 订阅账号 + tier
+        # 全部 active 订阅 (每订阅独立判线 — 2026-08-20 Review E3 修复:
+        # 原按 api_key 聚合, 多订阅用户总产出补平单订阅缺口 → 欠产订阅不优化)
         rows = c.execute(
-            "SELECT DISTINCT s.api_key, a.tier FROM product_subs s "
+            "SELECT s.id, s.api_key, a.tier FROM product_subs s "
             "JOIN api_keys a ON a.api_key = s.api_key "
-            "WHERE s.status='active' AND a.status='active'").fetchall()
+            "WHERE s.status='active' AND a.status='active' AND s.product_id>0").fetchall()
         today = time.strftime("%Y-%m-%d")
         results = []
-        for api_key, tier in rows:
-            d = daily_output(api_key, tier)
+        for sid, api_key, tier in rows:
+            d = daily_output(api_key, tier, sid)
             if d.get("ok"):
                 results.append({**d, "triggered": False, "reason": "ok"})
                 continue
-            # 缺口 → 优化该账号缺口最大的产品
+            # 缺口 → 优化该订阅产品
             if _today_opt_count(c, api_key) >= DAILY_OUTPUT_CAP:
                 results.append({**d, "triggered": False,
                                 "reason": "daily opt cap"})
@@ -99,12 +108,11 @@ def guard(cfg=None) -> dict:
                 results.append({**d, "triggered": False,
                                 "reason": "global opt cap"})
                 continue
-            # 找该账号缺口最大的 active 产品 (交付最少优先)
+            # 直接优化该订阅 (E3: 订阅级缺口 → 该订阅产品)
             prod = c.execute(
                 "SELECT s.id, s.product, s.product_id FROM product_subs s "
-                "WHERE s.api_key=? AND s.status='active' AND s.product_id>0 "
-                "ORDER BY (SELECT COUNT(*) FROM lead_pool lp WHERE lp.sub_id=s.id) ASC "
-                "LIMIT 1", (api_key,)).fetchone()
+                "WHERE s.id=? AND s.api_key=? AND s.status='active' AND s.product_id>0",
+                (sid, api_key)).fetchone()
             if not prod:
                 results.append({**d, "triggered": False, "reason": "no product"})
                 continue

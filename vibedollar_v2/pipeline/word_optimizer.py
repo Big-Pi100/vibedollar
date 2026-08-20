@@ -372,9 +372,21 @@ def _lead_text_by_url(url: str) -> str:
                       (url,)).fetchone()
     finally:
         c.close()
-    if not r:
-        return url or ""
-    return f"{r[0] or ''}\n{r[1] or ''}"
+    if r and (r[0] or r[1]):
+        return f"{r[0] or ''}\n{r[1] or ''}"
+    # 2026-08-20 Review E1 修复: post_store 90 天清理后回退 lead_pool 字段
+    # (title/subreddit/url 兜底, 避免 LLM 只看到裸 url)
+    from vibedollar_v2.pipeline import sub_pull
+    c2 = sub_pull._conn()
+    try:
+        lr = c2.execute(
+            "SELECT title, subreddit FROM lead_pool WHERE url=?",
+            (url,)).fetchone()
+    finally:
+        c2.close()
+    if lr and (lr[0] or lr[1]):
+        return f"{lr[0] or ''}\n[r/{lr[1] or ''}]"
+    return url or ""
 
 
 def optimize_daily(cfg=None) -> dict:

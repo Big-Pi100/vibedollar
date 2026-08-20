@@ -159,6 +159,19 @@ def cleanup_expired(now_ts: int | None = None) -> int:
         c.close()
 
 
+def rebuild_fts_daily() -> int:
+    """2026-08-20 Review E2 修复: 每日无条件 FTS 全量重建 —
+    覆盖崩溃窗口 (主表有帖 FTS 缺行 → 永不被匹配) 的残留不一致。
+    8 万帖秒级, 每日 1 次成本可忽略。"""
+    c = _conn()
+    try:
+        _rebuild_fts(c)
+        c.commit()
+        return c.execute("SELECT COUNT(*) FROM post_store").fetchone()[0]
+    finally:
+        c.close()
+
+
 def count_posts() -> dict:
     """仓库状态。"""
     c = _conn()
