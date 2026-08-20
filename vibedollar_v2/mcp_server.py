@@ -44,7 +44,7 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 # ── 权限/配额 (方案定稿) ──────────────────────────────
 TIER_LIMITS = {
-    "free":    {"max_results": 10,  "delivered_scope": "demo"},
+    "free":    {"max_results": 20,  "delivered_scope": "demo"},
     "starter": {"max_results": 30,  "delivered_scope": "800/mo"},
     "pro":     {"max_results": 50,  "delivered_scope": "3000/mo"},
 }
@@ -57,7 +57,7 @@ SEARCH_DEADLINE = 40.0    # 搜索阶段独立上限 (v2: M3/M-sub 不占搜索�
 # ── 订阅模式 (v2.2: product 监控订阅) ──────────────────
 # 2026-08-18 20:11 收紧 (用户定调: 开发者聚焦 1-2 产品, 线索密度决定销售可行性):
 #   starter 5→2, pro 20→10 — 3000÷10=300 条/产品/月 有销售意义 (vs ÷20=150 太少)
-SUB_LIMITS = {"free": 2, "starter": 2, "pro": 10}  # 每档最大订阅数 (2026-08-20: free 1→2 提升首次体验)
+SUB_LIMITS = {"free": 1, "starter": 2, "pro": 10}  # 每档最大订阅数 (2026-08-20: free 回 1, 月交付限制才是关键)
 
 
 def _migrate_add_column(conn: sqlite3.Connection, table: str, col: str,
