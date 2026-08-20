@@ -209,3 +209,35 @@ def send_api_key_email(email: str, api_key: str) -> bool:
         f"如需帮助, 请联系 support@vibedollar.net。\n"
     )
     return send_mail(email, subject, body)
+
+
+def send_lead_notification(email: str, product: str, n: int) -> bool:
+    """候选积压通知邮件 (2026-08-20 用户定稿文案: 直接说结果不说机制)。
+
+    触发: 订阅候选 ≥ 阈值且 7 天冷却期外 (调度侧判定, 本函数只发信)。
+    文案红线: 只说「新客户正在等你」+ 行动指引 (领取/评分), 不含任何
+    方法论/内部机制 (候选池/词表/调度)。
+
+    Args:
+        email: 收件人邮箱
+        product: 订阅的产品描述
+        n: 候选数量
+
+    Returns:
+        bool: True=发送成功; False=未配置/发送失败 (降级, 不抛异常)。
+    """
+    if not email or not product:
+        logger.warning("send_lead_notification 收到空 email/product")
+        return False
+    subject = f"你的「{product[:30]}」有 {n} 个新客户正在等你"
+    body = (
+        f"「{product}」的客户正在 Reddit 上聊他们的问题——他们是真实的潜在客户，\n"
+        f"而且新鲜（越早触达，越可能成交）。\n\n"
+        f"让 agent 调用 vibe_leads 领取这批候选并评分：\n"
+        f"· 评分相关（relevant）→ 计入交付，可触达\n"
+        f"· 评分不相关 → 也会让推送越来越准\n"
+        f"评分通过才计费，没评上的不花钱。\n\n"
+        f"登录 https://vibedollar.net/account.html 或直接告诉你的 agent 即可。\n"
+        f"如需停止此类通知，回复本邮件即可。\n"
+    )
+    return send_mail(email, subject, body)

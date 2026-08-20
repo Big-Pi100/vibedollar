@@ -74,8 +74,79 @@ def run_pipelines(cfg) -> dict:
     return {"subs": len(subs), "pooled": pooled, "detail": results}
 
 
+# ── 候选积压邮件通知 (2026-08-20 用户定稿) ──────────────
+NOTIFY_MIN_LEADS = 10      # 候选 ≥ 10 才通知
+NOTIFY_COOLDOWN_DAYS = 7   # 每订阅 7 天冷却 (安静产品)
+
+
+def check_lead_notifications() -> dict:
+    """每日检查: active 订阅候选积压 ≥ 阈值 + 冷却期外 + 用户开启 → 发邮件。
+
+    - notification_log 去重 (api_key+sub_id+周)
+    - api_keys.notify_leads=0 跳过 (用户关闭)
+    - cancelled 订阅不通知
+    """
+    from vibedollar_v2.pipeline import sub_pull
+    c = sub_pull._conn()
+    try:
+        c.execute("""CREATE TABLE IF NOT EXISTS notification_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            api_key TEXT NOT NULL,
+            sub_id INTEGER NOT NULL,
+            n_leads INTEGER DEFAULT 0,
+            week TEXT DEFAULT '',
+            sent_at TEXT DEFAULT '',
+            UNIQUE(api_key, sub_id, week))""")
+        week = time.strftime("%Y-%W")
+        sent, skipped, failed = 0, 0, 0
+        subs = c.execute(
+            "SELECT s.id, s.product, s.api_key, u.email, COALESCE(u.notify_leads,1) "
+            "FROM product_subs s JOIN api_keys u ON u.api_key = s.api_key "
+            "WHERE s.status='active'").fetchall()
+        for sid, product, api_key, email, notify_on in subs:
+            if not notify_on:
+                skipped += 1
+                continue
+            if not email:
+                continue
+            # 候选数 (未领取 new)
+            n_new = c.execute(
+                "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? AND status='new'",
+                (sid, api_key)).fetchone()[0]
+            if n_new < NOTIFY_MIN_LEADS:
+                continue
+            # 冷却检查 (本周已发 or 7 天内发过)
+            recent = c.execute(
+                "SELECT 1 FROM notification_log WHERE api_key=? AND sub_id=? "
+                "AND (week=? OR sent_at >= ?) LIMIT 1",
+                (api_key, sid, week,
+                 time.strftime("%Y-%m-%d %H:%M:%S",
+                               time.localtime(time.time() - NOTIFY_COOLDOWN_DAYS * 86400)))).fetchone()
+            if recent:
+                skipped += 1
+                continue
+            # 发信
+            try:
+                from mailer import send_lead_notification
+                ok = send_lead_notification(email, product, n_new)
+            except Exception:  # noqa: BLE001
+                ok = False
+            if ok:
+                c.execute(
+                    "INSERT OR IGNORE INTO notification_log (api_key, sub_id, n_leads, sent_at, week) "
+                    "VALUES (?,?,?,?,?)",
+                    (api_key, sid, n_new, time.strftime("%Y-%m-%d %H:%M:%S"), week))
+                sent += 1
+            else:
+                failed += 1
+        c.commit()
+        return {"sent": sent, "skipped": skipped, "failed": failed}
+    finally:
+        c.close()
+
+
 def run_daily(cfg) -> dict:
-    """每日: 回灌消费 + 回滚检查 + 专属词表优化 (M3.5) + sub 换血 + 承诺检查报告。"""
+    """每日: 邮件通知 + 回灌消费 + 回滚检查 + 专属词表优化 (M3.5) + sub 换血 + 承诺检查报告。"""
     from vibedollar_v2.pipeline import sub_system, sub_pull, word_optimizer
     c = sub_pull._conn()
     try:
@@ -83,6 +154,13 @@ def run_daily(cfg) -> dict:
             "SELECT id, product, api_key FROM product_subs WHERE status='active'").fetchall()
     finally:
         c.close()
+    # -3. 候选积压邮件通知 (用户定稿: "有 N 个新客户正在等你")
+    try:
+        notif = check_lead_notifications()
+        if notif.get("sent"):
+            print(f"[v3-scheduler] daily: 邮件通知 {notif['sent']} 封")
+    except Exception as e:  # noqa: BLE001
+        notif = {"err": str(e)[:80]}
     # -2. 回灌消费 (用户评分 irrelevant → kw 降权; sent 过期清理)
     fb = {}
     try:

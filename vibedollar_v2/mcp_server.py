@@ -86,6 +86,8 @@ def _init_db() -> sqlite3.Connection:
         created_at TEXT, status TEXT DEFAULT 'active', tier TEXT DEFAULT 'free')""")
     # M2 (2026-08-18 方案 v4.1.1): last_active_at — 活跃过滤 (承诺检查防"不领取"污染)
     _migrate_add_column(conn, "api_keys", "last_active_at", "TEXT DEFAULT ''")
+    # 2026-08-20: 邮件通知开关 (opt-out)
+    _migrate_add_column(conn, "api_keys", "notify_leads", "INTEGER DEFAULT 1")
     conn.execute("""CREATE TABLE IF NOT EXISTS verification_codes (
         email TEXT PRIMARY KEY, code TEXT, created_at TEXT, verified INTEGER DEFAULT 0,
         attempts INTEGER DEFAULT 0, locked_until TEXT)""")
@@ -271,6 +273,28 @@ def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
                 "max_results": limits["max_results"],
                 "quota": {"scope": scope, "used": quota_used, "limit": q_limit},
                 "quota_used": quota_used}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_set_notify(
+    enabled: bool,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """邮件通知开关 (2026-08-20): 候选积压时是否发邮件提醒你领取。
+
+    默认开启 (有候选会收到 "有 N 个新客户正在等你" 邮件)。
+    enabled=false 停止此类邮件 (不影响其他邮件)。
+    """
+    key = _require_auth(headers)
+    conn = _init_db()
+    try:
+        conn.execute("UPDATE api_keys SET notify_leads=? WHERE api_key=?",
+                     (1 if enabled else 0, key))
+        conn.commit()
+        return {"ok": True, "notify_leads": enabled,
+                "message": "候选积压邮件提醒已开启" if enabled else "候选积压邮件提醒已关闭"}
     finally:
         conn.close()
 
