@@ -31,6 +31,16 @@ def _conn() -> sqlite3.Connection:
     # 2026-08-19: WAL + busy_timeout — 多进程 (mcp-server/v3-backend) 写冲突防护
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")
+    # v5.0 (2026-08-20 用户定稿): 已评分排除 — 防重复打分 (sub_id+url 粒度,
+    # 不同订阅同一帖子可重评: 评分上下文 = 产品描述+供需, 订阅级正确)
+    conn.execute("""CREATE TABLE IF NOT EXISTS scored_posts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sub_id INTEGER NOT NULL,
+        url TEXT NOT NULL,
+        score INTEGER DEFAULT 0,
+        scored_at TEXT DEFAULT '',
+        UNIQUE(sub_id, url))""")
+    conn.commit()
     return conn
 
 
@@ -96,16 +106,32 @@ def _product_id(sub_id: int) -> int | None:
         c.close()
 
 
-def match_posts(product_id: int, kws: list[str], limit: int = SCORE_BUDGET) -> list[dict]:
-    """专属词表词 → post_store FTS5 逐词匹配 → 合并去重 → score 排序截断。"""
+def match_posts(product_id: int, kws: list[str], limit: int = SCORE_BUDGET,
+                sub_id: int | None = None) -> list[dict]:
+    """专属词表词 → post_store FTS5 逐词匹配 → 合并去重 → score 排序截断。
+
+    v5.0 (2026-08-20 用户定稿): sub_id 给定时排除已评分帖子 (scored_posts),
+    防每轮重复打分已评过的候选 (弱帖 <20 不入池 → 之前无限重评)。
+    """
     from vibedollar_v2.pipeline import post_store
     seen: dict[str, dict] = {}
+    scored: set[str] = set()
+    if sub_id is not None:
+        c = _conn()
+        try:
+            scored = {r[0] for r in c.execute(
+                "SELECT url FROM scored_posts WHERE sub_id=?", (sub_id,)).fetchall()}
+        finally:
+            c.close()
     for kw in kws:
         for p in post_store.fts_match(kw, limit=MATCH_LIMIT_PER_KW):
             pid = p["post_id"]
-            if pid not in seen:
-                p["kw"] = kw  # 来源词 (归因)
-                seen[pid] = p
+            if pid in seen:
+                continue
+            if p.get("url") in scored:
+                continue  # 已评分 (含弱帖) → 跳过
+            p["kw"] = kw  # 来源词 (归因)
+            seen[pid] = p
     return sorted(seen.values(), key=lambda x: x.get("score") or 0,
                   reverse=True)[:limit]
 
@@ -135,7 +161,7 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
                 "pooled": 0, "err": "no kws (专属词表空, 待 M3 生成)", "t": round(time.time() - t0, 1)}
 
     # 2. FTS5 匹配 (打分预算 ≤40)
-    posts = match_posts(pid, kws, limit=SCORE_BUDGET)
+    posts = match_posts(pid, kws, limit=SCORE_BUDGET, sub_id=sub_id)
     if not posts:
         return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
                 "pooled": 0, "t": round(time.time() - t0, 1)}
@@ -150,7 +176,7 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     scores = batch_score(items, product_for_score, cfg, timeout=60,
                          supply_demand=info["sd_json"]) or {}
 
-    # 4. score≥20 → lead_pool 入池 (sub_id)
+    # 4. score≥20 → lead_pool 入池 (sub_id); 所有已评分 → scored_posts (去重)
     c = _conn()
     pooled = 0
     now = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -159,6 +185,13 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
         for i, p in enumerate(posts):
             s = scores.get(i) or {}
             sc = int(s.get("score") or 0)
+            # v5.0 (2026-08-20 用户定稿): 已评分排除 — 所有候选记 scored_posts
+            # (含 <20 弱帖, 防止每轮重复打分; 语义: 同一订阅已评过永不重评)
+            if p.get("url"):
+                c.execute(
+                    "INSERT OR IGNORE INTO scored_posts (sub_id, url, score, scored_at) "
+                    "VALUES (?,?,?,?)",
+                    (sub_id, p.get("url"), sc, now))
             if sc < SCORE_THRESHOLD:
                 continue
             intent = "strong" if sc >= 60 else "medium" if sc >= 30 else "weak"
