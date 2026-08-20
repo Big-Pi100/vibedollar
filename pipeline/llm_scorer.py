@@ -120,7 +120,16 @@ def _score_one(payload: dict, product: str, config, supply_demand: dict | None =
                 return None
             if r.status_code != 200:
                 return None
-            text_out = r.json()["choices"][0]["message"]["content"]
+            data = r.json()
+            # 用量统计 (2026-08-20: 打分是最大 LLM 消耗源, 复用 pipeline.llm 统计)
+            try:
+                from pipeline.llm import _record_usage
+                _u = (data.get("usage") or {})
+                _record_usage(config.llm_model, _u.get("prompt_tokens", 0),
+                              _u.get("completion_tokens", 0))
+            except Exception:  # noqa: BLE001 — 统计不影响打分
+                pass
+            text_out = data["choices"][0]["message"]["content"]
             # 解析单个 JSON 对象 (容错: 剥离 markdown 代码块)
             text_out = re.sub(r"^```(?:json)?\s*\n?", "", text_out.strip(), flags=re.MULTILINE)
             text_out = re.sub(r"\n?```\s*$", "", text_out, flags=re.MULTILINE)
