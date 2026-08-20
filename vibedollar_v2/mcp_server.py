@@ -672,7 +672,10 @@ def vibe_submit_score(
                                 "SELECT 1 FROM api_keys WHERE api_key=? AND status='active'",
                                 (key,)).fetchone()
                             if not alive:
-                                return {"ok": False, "error": "invalid API key"}
+                                # 2026-08-21 Review J1: 不提前 return (绕过 commit
+                                # 会丢前序成功评分) — 记错误 + break, 走正常 commit
+                                errors.append({"id": lid, "err": "invalid API key"})
+                                break
                             errors.append({"id": lid,
                                            "err": f"配额已用完 ({used}/{qty}) 且钱包余额不足 "
                                                   f"— 请充值或升级套餐"})
