@@ -56,6 +56,20 @@ def run_pipelines(cfg) -> dict:
             results.append(r)
         except Exception as e:  # noqa: BLE001
             results.append({"sub_id": sid, "ok": False, "err": str(e)[:80]})
+    # 2026-08-20 修复: last_run_at 死字段 — 回写 (消除"调度停滞"误判源,
+    # 测试报告 6.3: last_run 冻结 08-19 但管线在跑 = 字段没人更新)
+    now_str = time.strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        c = sub_pull._conn()
+        try:
+            for (sid,) in subs:
+                c.execute("UPDATE product_subs SET last_run_at=? WHERE id=?",
+                          (now_str, sid))
+            c.commit()
+        finally:
+            c.close()
+    except Exception:  # noqa: BLE001
+        pass
     pooled = sum(r.get("pooled", 0) for r in results if r.get("ok"))
     return {"subs": len(subs), "pooled": pooled, "detail": results}
 

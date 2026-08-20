@@ -541,13 +541,20 @@ def vibe_submit_score(
                 if verdict not in ("relevant", "irrelevant"):
                     errors.append({"id": lid, "err": f"bad verdict: {verdict}"})
                     continue
-                # 校验候选归属 (该用户该订阅; new=池中 / sent=已发未评 — 都可评)
+                # 校验候选归属 (2026-08-20 6.4 修复: 只受理已领取 sent;
+                # new=未领取池中候选 — id 探测不可清空候选池)
                 lead = conn.execute(
                     "SELECT sub_id, url, title, subreddit, kw FROM lead_pool "
-                    "WHERE id=? AND api_key=? AND status IN ('new','sent')",
+                    "WHERE id=? AND api_key=? AND status='sent'",
                     (lid, key)).fetchone()
                 if not lead:
-                    errors.append({"id": lid, "err": "not found / not yours / already scored"})
+                    # 区分: 存在但未领取 → 提示先领取; 不存在 → 拒绝
+                    owned = conn.execute(
+                        "SELECT 1 FROM lead_pool WHERE id=? AND api_key=?",
+                        (lid, key)).fetchone()
+                    err = ("尚未领取该候选 — 请先通过 vibe_leads 领取后再评分"
+                           if owned else "not found / not yours / already scored")
+                    errors.append({"id": lid, "err": err})
                     continue
                 # 评分反馈记录 (回灌用)
                 conn.execute(
