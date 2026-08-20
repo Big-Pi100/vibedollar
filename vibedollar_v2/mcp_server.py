@@ -91,6 +91,19 @@ def _init_db() -> sqlite3.Connection:
         last_run_at TEXT DEFAULT '',
         last_run_n INTEGER DEFAULT 0,
         total_leads INTEGER DEFAULT 0)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS scoring_feedback (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        api_key TEXT NOT NULL,
+        sub_id INTEGER DEFAULT 0,
+        lead_id INTEGER DEFAULT 0,
+        url TEXT DEFAULT '',
+        user_verdict TEXT DEFAULT '',
+        user_score INTEGER DEFAULT 0,
+        user_reason TEXT DEFAULT '',
+        kw TEXT DEFAULT '',
+        sys_verdict TEXT DEFAULT '',
+        sys_score INTEGER DEFAULT 0,
+        scored_at TEXT DEFAULT '')""")
     conn.execute("""CREATE TABLE IF NOT EXISTS lead_pool (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         sub_id INTEGER NOT NULL,
@@ -385,29 +398,14 @@ def vibe_leads(
             if sub[2] != "cancelled":
                 return {"ok": False, "error": f"订阅状态为 {sub[2]}, 无法领取"}
 
-        # 月配额校验
-        quota_str = TIER_LIMITS.get(tier, TIER_LIMITS["free"])["delivered_scope"]
-        if quota_str.endswith("/mo"):
-            qty = int(quota_str.split("/")[0])
-            month_prefix = time.strftime("%Y-%m")
-            used = conn.execute(
-                "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND ts LIKE ?",
-                (key, month_prefix + "%")).fetchone()[0]
-            remaining_quota = qty - used
-            if remaining_quota <= 0:
-                return {"ok": False, "error": f"月配额已用完 ({used}/{qty}) — 请升级套餐"}
-        elif quota_str == "demo":
-            remaining_quota = TIER_LIMITS["free"]["max_results"]
-        else:
-            remaining_quota = limit
-
+        # v3.1 (2026-08-20 用户定稿): 候选免费 — 无配额校验, 评分通过才计费
         # 单次上限
         cap = TIER_LIMITS.get(tier, TIER_LIMITS["free"])["max_results"]
-        fetch_n = min(limit, cap, remaining_quota)
+        fetch_n = min(limit, cap)
 
-        # 取 new 线索
+        # 取候选 (status='new', 未评分状态, 不扣费)
         leads = conn.execute(
-            "SELECT id, url, title, subreddit, score, reason, intent, created_at "
+            "SELECT id, url, title, subreddit, score, reason, intent, created_at, kw "
             "FROM lead_pool WHERE sub_id=? AND api_key=? AND status='new' "
             "ORDER BY score DESC LIMIT ?",
             (subscription_id, key, fetch_n)).fetchall()
@@ -418,31 +416,27 @@ def vibe_leads(
                 (subscription_id,)).fetchone()[0]
             return {"ok": True, "data": {"posts": [], "count": 0,
                     "source_status": "waiting" if pool_count == 0 else "exhausted",
-                    "message": "暂无新线索, 后台正在搜索中, 请稍后查看" if pool_count == 0
-                    else "所有线索已领取, 等待后台下次搜索"},
+                    "message": "暂无候选线索, 后台正在搜索中, 请稍后查看" if pool_count == 0
+                    else "候选池已清空, 等待后台下次搜索"},
                     "cost_usd": 0.0}
 
-        # 领取: new → delivered + 计入 delivered_log
-        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        # 候选返回 (v3.1): 免费, 不更新状态 — 用户 agent 评分后经
+        # vibe_submit_score 回传, relevant 才计费进 delivered
         posts_out = []
-        for lid, url, title, subreddit, score, reason, intent, created in leads:
+        for lid, url, title, subreddit, score, reason, intent, created, kw in leads:
             posts_out.append({
                 "id": lid, "title": title, "url": url, "subreddit": subreddit,
                 "score": score, "reason": reason, "intent": {"level": intent},
-                "found_at": created,
+                "found_at": created, "kw": kw,
             })
-            conn.execute(
-                "UPDATE lead_pool SET status='delivered', delivered_at=? WHERE id=?",
-                (now, lid))
-            conn.execute(
-                "INSERT OR IGNORE INTO delivered_log (api_key, url, title, subreddit, ts) "
-                "VALUES (?,?,?,?,?)", (key, url, title, subreddit, now))
         conn.commit()
 
         return {"ok": True, "data": {"posts": posts_out, "count": len(posts_out),
                 "source_status": "ok",
-                "source_detail": f"本次领取 {len(posts_out)} 条, 还有 {pool_count_after(conn, subscription_id)} 条未领取",
-                "subscription_id": subscription_id, "product": sub[1]},
+                "source_detail": f"候选 {len(posts_out)} 条 (免费, 评分通过才计费), "
+                                 f"还有 {pool_count_after(conn, subscription_id)} 条候选",
+                "subscription_id": subscription_id, "product": sub[1],
+                "score_note": "候选含系统预评分(参考), 请用 vibe_submit_score 回传你的评分"},
                 "cost_usd": 0.0}
     finally:
         conn.close()
@@ -453,6 +447,106 @@ def pool_count_after(conn, sub_id):
     return conn.execute(
         "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='new'",
         (sub_id,)).fetchone()[0]
+
+
+@mcp.tool()
+def vibe_submit_score(
+    scores: list[dict],
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """v3.1 评分回传 (用户定稿): 对候选评分, relevant 才计费进交付。
+
+    scores 格式 (用户 agent 用自己的 LLM 评分后按此回传):
+      [{"id": 候选id, "verdict": "relevant|irrelevant",
+        "score": 0-100, "reason": "简短理由"}]
+    - relevant: 计月配额 1 条 → 进 delivered_log (交付列表)
+    - irrelevant: 记反馈回灌 (该候选关联词降权 → 推送更精准), 不计费
+    候选本身免费 (vibe_leads 不扣费)。
+    """
+    key = _require_auth(headers)
+    conn = _init_db()
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    passed, rejected, errors = 0, 0, []
+    try:
+        # 月配额 (relevant 才消耗)
+        tier_row = conn.execute(
+            "SELECT tier FROM api_keys WHERE api_key=? AND status='active'",
+            (key,)).fetchone()
+        if not tier_row:
+            return {"ok": False, "error": "invalid API key"}
+        tier = tier_row[0]
+        quota_str = TIER_LIMITS.get(tier, TIER_LIMITS["free"])["delivered_scope"]
+        qty = 0
+        if quota_str.endswith("/mo"):
+            qty = int(quota_str.split("/")[0])
+            month_prefix = time.strftime("%Y-%m")
+            used = conn.execute(
+                "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND ts LIKE ?",
+                (key, month_prefix + "%")).fetchone()[0]
+        elif quota_str == "demo":
+            qty = TIER_LIMITS["free"]["max_results"]
+        else:
+            qty = 0
+
+        for s in (scores or []):
+            try:
+                lid = int(s.get("id") or 0)
+                verdict = str(s.get("verdict") or "").strip().lower()
+                uscore = int(s.get("score") or 0)
+                reason = str(s.get("reason") or "")[:300]
+                if verdict not in ("relevant", "irrelevant"):
+                    errors.append({"id": lid, "err": f"bad verdict: {verdict}"})
+                    continue
+                # 校验候选归属 (该用户该订阅)
+                lead = conn.execute(
+                    "SELECT sub_id, url, title, subreddit, kw FROM lead_pool "
+                    "WHERE id=? AND api_key=? AND status='new'", (lid, key)).fetchone()
+                if not lead:
+                    errors.append({"id": lid, "err": "not found / not yours / already scored"})
+                    continue
+                # 评分反馈记录 (回灌用)
+                conn.execute(
+                    "INSERT INTO scoring_feedback (api_key, sub_id, lead_id, url, "
+                    "user_verdict, user_score, user_reason, kw, scored_at) "
+                    "VALUES (?,?,?,?,?,?,?,?,?)",
+                    (key, lead[0], lid, lead[1], verdict, uscore, reason,
+                     lead[4] or "", now))
+                if verdict == "relevant":
+                    # 配额校验 (通过才扣)
+                    if qty > 0:
+                        used = conn.execute(
+                            "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND ts LIKE ?",
+                            (key, month_prefix + "%")).fetchone()[0]
+                        if used >= qty:
+                            errors.append({"id": lid,
+                                           "err": f"月配额已用完 ({used}/{qty})"})
+                            continue
+                    conn.execute(
+                        "UPDATE lead_pool SET status='delivered', delivered_at=? WHERE id=?",
+                        (now, lid))
+                    conn.execute(
+                        "INSERT OR IGNORE INTO delivered_log "
+                        "(api_key, url, title, subreddit, ts) VALUES (?,?,?,?,?)",
+                        (key, lead[1], lead[2] or "", lead[3] or "", now))
+                    passed += 1
+                else:
+                    # irrelevant: 标记 rejected + 回灌 (词降权由后台消费)
+                    conn.execute(
+                        "UPDATE lead_pool SET status='rejected', delivered_at=? WHERE id=?",
+                        (now, lid))
+                    rejected += 1
+            except Exception as e:  # noqa: BLE001
+                errors.append({"id": s.get("id"), "err": str(e)[:80]})
+        conn.commit()
+        used_after = conn.execute(
+            "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND ts LIKE ?",
+            (key, (time.strftime("%Y-%m") + "%"))).fetchone()[0]
+    finally:
+        conn.close()
+    return {"ok": True, "passed": passed, "rejected": rejected,
+            "errors": errors, "quota_used": used_after,
+            "quota_limit": qty if qty else 0,
+            "note": "relevant 计费已入交付列表; irrelevant 已回灌优化"}
 
 
 @mcp.tool()
