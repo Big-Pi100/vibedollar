@@ -78,6 +78,14 @@ def run_daily(cfg) -> dict:
                   f"{fb['expired']} sent 过期")
     except Exception as e:  # noqa: BLE001
         fb = {"err": str(e)[:80]}
+    # -1.5. 抽检 15% + 一致率护栏 (用户评审: 防作弊防线不空转)
+    try:
+        au = word_optimizer.audit_sample(cfg)
+        if au.get("sampled"):
+            print(f"[v3-scheduler] daily: 抽检 {au['sampled']} 条, "
+                  f"一致率降权 {len(au.get('trust_downgraded') or {})} 用户")
+    except Exception as e:  # noqa: BLE001
+        pass
     # -1. 回滚检查 (兜底阶梯第 2 层: 新词表现差 → 旧词回归)
     roll = {}
     try:

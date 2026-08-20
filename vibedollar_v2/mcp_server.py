@@ -114,6 +114,13 @@ def _init_db() -> sqlite3.Connection:
         sys_verdict TEXT DEFAULT '',
         sys_score INTEGER DEFAULT 0,
         scored_at TEXT DEFAULT '')""")
+    # 回灌消费 (2026-08-20): consumed 列幂等迁移
+    try:
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(scoring_feedback)")]
+        if "consumed" not in cols:
+            conn.execute("ALTER TABLE scoring_feedback ADD COLUMN consumed INTEGER DEFAULT 0")
+    except sqlite3.OperationalError:
+        pass
     conn.execute("""CREATE TABLE IF NOT EXISTS lead_pool (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         sub_id INTEGER NOT NULL,

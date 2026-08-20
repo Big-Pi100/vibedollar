@@ -45,6 +45,11 @@ def _ensure_opt_tables(c) -> None:
         product TEXT DEFAULT '',
         n_new_kw INTEGER DEFAULT 0, n_new_sub INTEGER DEFAULT 0,
         n_replaced INTEGER DEFAULT 0, ts TEXT)""")
+    # 抽检护栏 (2026-08-20): 用户反馈可信度
+    c.execute("""CREATE TABLE IF NOT EXISTS feedback_trust (
+        api_key TEXT PRIMARY KEY,
+        trust_rate REAL DEFAULT 1.0,
+        checked_at TEXT DEFAULT '')""")
 
 
 def _weak_kws(c, product_id: int, limit: int = OPTIMIZE_N) -> list[str]:
@@ -235,16 +240,19 @@ def consume_feedback() -> dict:
     c = _conn()
     try:
         _ensure_opt_tables(c)
-        # 未消费的 irrelevant 反馈 (consumed=0)
+        # 未消费的 irrelevant 反馈 (consumed=0), 带用户可信度 (抽检护栏)
         rows = c.execute(
-            "SELECT id, kw FROM scoring_feedback "
-            "WHERE user_verdict='irrelevant' AND kw != '' AND consumed=0").fetchall()
+            "SELECT f.id, f.kw, COALESCE(t.trust_rate, 1.0) FROM scoring_feedback f "
+            "LEFT JOIN feedback_trust t ON t.api_key = f.api_key "
+            "WHERE f.user_verdict='irrelevant' AND f.kw != '' AND f.consumed=0").fetchall()
         penalized = []
-        for fid, kw in rows:
+        for fid, kw, trust in rows:
             # kw_feedback 降权 (avg_score -3, 命中下调 → _weak_kws 排序靠前)
+            # 护栏: 不可信用户 (一致率<60%) 降权减半 — 防恶意污染
+            penalty = FEEDBACK_PENALTY * (0.5 if trust < TRUST_THRESHOLD else 1.0)
             c.execute(
                 "UPDATE kw_feedback SET avg_score = MAX(avg_score + ?, 0) WHERE kw=?",
-                (FEEDBACK_PENALTY, kw))
+                (penalty, kw))
             c.execute("UPDATE scoring_feedback SET consumed=1 WHERE id=?", (fid,))
             penalized.append(kw)
         # sent 过期 → expired (防循环白嫖: 不回 new 重发)
@@ -260,6 +268,99 @@ def consume_feedback() -> dict:
                 "detail": penalized[:20]}
     finally:
         c.close()
+
+
+# ── 抽检 15% + 一致率护栏 (2026-08-20 用户评审: 防作弊防线不能空转) ──
+SAMPLE_RATE = 0.15        # 用户已评候选抽 15% 做系统复核
+TRUST_THRESHOLD = 0.60    # 用户 vs 系统一致率 < 60% → 降权反馈可信度
+
+
+def audit_sample(cfg=None) -> dict:
+    """抽检: 对用户已回传的候选 (consumed=1 未抽检) 抽 15% → 系统 LLM 打分
+    → 写 sys_verdict/sys_score → 计算各用户一致率 → <60% 标记不可信 (后续降权反馈)。
+
+    每日调度调用。打分复用 llm_scorer.batch_score (订阅产品上下文)。
+    """
+    from vibedollar_v2.pipeline import product_match
+    c = _conn()
+    try:
+        _ensure_opt_tables(c)
+        # 未抽检的已消费反馈
+        rows = c.execute(
+            "SELECT id, api_key, sub_id, url FROM scoring_feedback "
+            "WHERE consumed=1 AND (sys_verdict='' OR sys_verdict IS NULL) "
+            "ORDER BY id").fetchall()
+    finally:
+        c.close()
+    if not rows:
+        return {"sampled": 0, "detail": []}
+    import random
+    sampled = [r for r in rows if random.random() < SAMPLE_RATE]
+    audited = []
+    for fid, api_key, sub_id, url in sampled:
+        try:
+            # 产品上下文 (订阅的产品描述 + sd)
+            info = product_match._sub_info(sub_id)
+            if not info:
+                continue
+            from pipeline.llm_scorer import batch_score
+            items = [{"id": 0, "text": _lead_text_by_url(url), "comments": []}]
+            scores = batch_score(items, info.get("product_en") or info["product"],
+                                 cfg, timeout=60, supply_demand=info.get("sd_json")) or {}
+            s = scores.get(0) or {}
+            sys_verdict = "relevant" if int(s.get("score") or 0) >= 20 else "irrelevant"
+            c = _conn()
+            try:
+                c.execute(
+                    "UPDATE scoring_feedback SET sys_verdict=?, sys_score=? WHERE id=?",
+                    (sys_verdict, int(s.get("score") or 0), fid))
+                c.commit()
+            finally:
+                c.close()
+            audited.append({"id": fid, "sys_verdict": sys_verdict,
+                            "sys_score": int(s.get("score") or 0)})
+        except Exception:  # noqa: BLE001 — 单条抽检失败不影响
+            continue
+    # 一致率: 用户 vs 系统 (api_key 粒度)
+    trusts = {}
+    c = _conn()
+    try:
+        rows2 = c.execute(
+            "SELECT api_key, user_verdict, sys_verdict FROM scoring_feedback "
+            "WHERE sys_verdict != '' AND sys_verdict IS NOT NULL").fetchall()
+        for api_key, uv, sv in rows2:
+            agree = 1 if uv == sv else 0
+            t = trusts.setdefault(api_key, {"n": 0, "agree": 0})
+            t["n"] += 1
+            t["agree"] += agree
+        downgraded = []
+        for api_key, t in trusts.items():
+            rate = t["agree"] / t["n"] if t["n"] else 1.0
+            if rate < TRUST_THRESHOLD:
+                c.execute(
+                    "INSERT INTO feedback_trust (api_key, trust_rate, checked_at) "
+                    "VALUES (?,?,?) ON CONFLICT(api_key) DO UPDATE SET trust_rate=?, checked_at=?",
+                    (api_key, round(rate, 2), time.strftime("%Y-%m-%d %H:%M:%S"),
+                     round(rate, 2), time.strftime("%Y-%m-%d %H:%M:%S")))
+                downgraded.append({"api_key": api_key[:12], "rate": round(rate, 2)})
+        c.commit()
+    finally:
+        c.close()
+    return {"sampled": len(audited), "trust_downgraded": trusts, "detail": audited[:10]}
+
+
+def _lead_text_by_url(url: str) -> str:
+    """从 lead_pool 取候选文本用于抽检打分。"""
+    from vibedollar_v2.pipeline import post_store
+    c = post_store._conn()
+    try:
+        r = c.execute("SELECT title, body FROM post_store WHERE url=?",
+                      (url,)).fetchone()
+    finally:
+        c.close()
+    if not r:
+        return url or ""
+    return f"{r[0] or ''}\n{r[1] or ''}"
 
 
 def optimize_daily(cfg=None) -> dict:
