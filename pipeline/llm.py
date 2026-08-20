@@ -1,13 +1,99 @@
 """LLM 调用 + prompt 管理"""
 
+import inspect
 import json
+import os
 import re
+import sqlite3
 import time
 from pathlib import Path
 
 import requests
 
 from pipeline.config import Config
+
+# ── LLM 用量统计 (2026-08-20 用户: tokens 消耗有统计吗 → 无 → 补) ──
+# llm_usage 表: 每次 call_llm 记录 (ts/model/caller/tokens/ok/err_ms)
+# 费用估算: 价格可调 (deepseek-v4-flash 近似价, 待确认后可改)
+LLM_PRICE_IN = 0.5    # ¥ / 1M input tokens (近似)
+LLM_PRICE_OUT = 2.0   # ¥ / 1M output tokens (近似)
+
+
+def _usage_db() -> sqlite3.Connection:
+    db = Path(os.getenv("VIBEDOLLAR_DB", ""))
+    if not db.is_absolute():
+        db = Path(__file__).parent.parent / "data" / "mcp_store.db"
+    db.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db), timeout=10)
+    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute("""CREATE TABLE IF NOT EXISTS llm_usage (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts TEXT NOT NULL,
+        model TEXT DEFAULT '',
+        caller TEXT DEFAULT '',
+        prompt_tokens INTEGER DEFAULT 0,
+        completion_tokens INTEGER DEFAULT 0,
+        ok INTEGER DEFAULT 1,
+        err TEXT DEFAULT '',
+        err_ms INTEGER DEFAULT 0)""")
+    conn.commit()
+    return conn
+
+
+def _record_usage(model: str, prompt_tokens: int, completion_tokens: int,
+                  ok: bool = True, err: str = "", err_ms: int = 0) -> None:
+    """记录一次 LLM 调用 (失败也记, tokens=0)。统计失败不影响调用。"""
+    try:
+        # 调用方识别: call_llm 的上层函数名
+        try:
+            caller = inspect.stack()[2].function
+        except Exception:  # noqa: BLE001
+            caller = "?"
+        c = _usage_db()
+        try:
+            c.execute(
+                "INSERT INTO llm_usage (ts, model, caller, prompt_tokens, "
+                "completion_tokens, ok, err, err_ms) VALUES (?,?,?,?,?,?,?,?)",
+                (time.strftime("%Y-%m-%d %H:%M:%S"), model, caller[:40],
+                 int(prompt_tokens or 0), int(completion_tokens or 0),
+                 int(ok), str(err)[:100], int(err_ms)))
+            c.commit()
+        finally:
+            c.close()
+    except Exception:  # noqa: BLE001 — 统计绝不阻断 LLM
+        pass
+
+
+def llm_usage_summary(hours: int = 24) -> dict:
+    """按 caller 汇总 tokens + 费用估算。"""
+    since = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - hours * 3600))
+    c = _usage_db()
+    try:
+        rows = c.execute(
+            "SELECT caller, COUNT(*), SUM(prompt_tokens), SUM(completion_tokens), "
+            "SUM(CASE WHEN ok=0 THEN 1 ELSE 0 END), SUM(err_ms) "
+            "FROM llm_usage WHERE ts >= ? GROUP BY caller ORDER BY 3 DESC",
+            (since,)).fetchall()
+        total = c.execute(
+            "SELECT COUNT(*), SUM(prompt_tokens), SUM(completion_tokens), "
+            "SUM(CASE WHEN ok=0 THEN 1 ELSE 0 END) FROM llm_usage WHERE ts >= ?",
+            (since,)).fetchone()
+    finally:
+        c.close()
+    callers = []
+    for caller, n, pt, ct, fail, ms in rows:
+        pt = pt or 0
+        ct = ct or 0
+        cost = pt / 1e6 * LLM_PRICE_IN + ct / 1e6 * LLM_PRICE_OUT
+        callers.append({"caller": caller, "calls": n, "prompt_tokens": pt,
+                        "completion_tokens": ct, "fail": fail or 0,
+                        "cost_yuan": round(cost, 3), "err_ms": ms or 0})
+    tot = {"calls": total[0] or 0, "prompt_tokens": total[1] or 0,
+           "completion_tokens": total[2] or 0, "fail": total[3] or 0,
+           "cost_yuan": round((total[1] or 0) / 1e6 * LLM_PRICE_IN
+                              + (total[2] or 0) / 1e6 * LLM_PRICE_OUT, 3)}
+    return {"hours": hours, "total": tot, "by_caller": callers,
+            "price": {"input_per_m": LLM_PRICE_IN, "output_per_m": LLM_PRICE_OUT}}
 
 
 def load_prompt(name: str, config: Config) -> str:
@@ -74,7 +160,12 @@ def call_llm(prompt: str, context: str, config: Config, max_tokens: int = None,
                 },
                 timeout=tmo,
             )
-            msg = r.json()["choices"][0]["message"]
+            data = r.json()
+            # 用量统计 (2026-08-20): usage 来自 API 响应, 失败不影响调用
+            _u = (data.get("usage") or {})
+            _record_usage(config.llm_model, _u.get("prompt_tokens", 0),
+                          _u.get("completion_tokens", 0))
+            msg = data["choices"][0]["message"]
             text = msg.get("content") or msg.get("reasoning_content") or ""
             # 剥离markdown代码块包裹
             text = re.sub(r"^```(?:json)?\s*\n?", "", text.strip(), flags=re.MULTILINE)
@@ -104,6 +195,7 @@ def call_llm(prompt: str, context: str, config: Config, max_tokens: int = None,
             if attempt < 2:
                 time.sleep(5)
             else:
+                _record_usage(config.llm_model, 0, 0, ok=False, err=str(e)[:100])
                 return {"error": str(e)}
 
 
