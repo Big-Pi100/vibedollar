@@ -178,11 +178,15 @@ def run_daily(cfg) -> dict:
     # -1.5. 抽检 15% + 一致率护栏 (用户评审: 防作弊防线不空转)
     try:
         au = word_optimizer.audit_sample(cfg)
+        n_downgraded = len(au.get("trust_downgraded") or [])  # B3 修复后是 list
         if au.get("sampled"):
             print(f"[v3-scheduler] daily: 抽检 {au['sampled']} 条, "
-                  f"一致率降权 {len(au.get('trust_downgraded') or {})} 用户")
+                  f"一致率降权 {n_downgraded} 用户")
+        # 2026-08-20 用户建议: run_log 记录降权用户数 (可观测, 不只 print)
+        run_log.log("audit", True,
+                    f"sampled={au.get('sampled', 0)} downgraded={n_downgraded}")
     except Exception as e:  # noqa: BLE001
-        pass
+        run_log.log("audit", False, "audit_sample", str(e)[:200])
     # -1. 回滚检查 (兜底阶梯第 2 层: 新词表现差 → 旧词回归)
     roll = {}
     try:
