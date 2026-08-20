@@ -1,7 +1,7 @@
 # vibedollar 全项目 Bug 审查（第二轮）— 核实报告
 
 > **日期**: 2026-08-20 23:58
-> **性质**: 用户提供第二轮审查报告 → 逐项代码核实 → 修复方案（待审批）
+> **性质**: 用户提供第二轮审查报告 → 逐项代码核实 → 修复方案 → 已实施（b8112ac）
 > **范围**: optimizer.py / feedback.py / monitoring.py / mcp_server 工具面 / 残留路径
 
 ---
@@ -113,9 +113,9 @@ E4 env 路径 / E5 free 语义自洽 / 前轮已验证项
 3. **观察**：D7（公平性）
 4. **排除**：F3 / D6 / E4 / E5
 
-## 审批
+## 审批状态
 
-- [ ] F1 方案通过（sub_backend v2 优化调用加 V3 停用防护）
-- [ ] F2 方案通过（_build_kw_table 产品过滤）
-- [ ] D5 方案通过（delivered_log UNIQUE 迁移）
-- [ ] E6 方案通过（product_match 回填 record_kw_pooled）
+- [x] F1 ✅ 已修复（移除 sub_backend v2 优化调用）
+- [x] F2 ✅ 已修复（product_keywords JOIN kw_feedback 过滤，llm_optimize_kw_subs 加 product_id）
+- [x] D5 ✅ 已修复（delivered_log UNIQUE(api_key,url)，先清重再建索引）
+- [x] E6 ✅ 已修复（product_match 回填 record_kw 完整语义）
