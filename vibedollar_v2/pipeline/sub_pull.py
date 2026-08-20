@@ -239,18 +239,17 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
             update_circuit(SRC, ok)
             record_source_stats(sub, {SRC: {"ok": ok, "n": res.get("fetched", 0),
                                             "t": res.get("t", 0)}})
-            # v5.0 水位推进: 该 sub 已入库最高 created_utc
-            if ok and res.get("fetched", 0) > 0:
+            # v5.0 水位推进: 用拉取返回的 max created_utc (覆盖 new=0 冷启动,
+            # 不再依赖 post_store 旧数据 created_utc=0 的聚合)
+            if ok and res.get("max_utc", 0):
                 try:
-                    max_utc = _advance_watermark(sub)
-                    if max_utc:
-                        c2 = _conn()
-                        try:
-                            c2.execute("UPDATE sub_pull_state SET last_max_utc=? WHERE sub=?",
-                                       (max_utc, sub))
-                            c2.commit()
-                        finally:
-                            c2.close()
+                    c2 = _conn()
+                    try:
+                        c2.execute("UPDATE sub_pull_state SET last_max_utc=? WHERE sub=?",
+                                   (int(res["max_utc"]), sub))
+                        c2.commit()
+                    finally:
+                        c2.close()
                 except Exception:  # noqa: BLE001 — 水位失败不影响主流程
                     pass
             cur_ids = _extract_ids(res)
