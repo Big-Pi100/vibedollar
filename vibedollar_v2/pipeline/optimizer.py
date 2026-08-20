@@ -162,7 +162,10 @@ def _has_observation(product: str) -> bool:
 
 
 def maybe_optimize() -> dict:
-    """调度内调用: 找缺口最大用户 → (M3 占位: LLM 生成 → 替换)。每日上限 3 次。"""
+    """【废弃 · F1 2026-08-21】v2 优化路径 — V3 由 word_optimizer.optimize_product /
+    commitment_guard 接管（全局上限 6, 专属词表体系）。仅 __main__ 调试可触发,
+    生产无调度入口。勿从生产代码调用。
+    """
     today_done, today_keys = _optimize_available()
     if today_done >= OPTIMIZE_DAILY_CAP:
         return {"triggered": False, "reason": "daily cap reached",
@@ -340,9 +343,8 @@ def llm_optimize_kw_subs(product: str, product_id: int = 0) -> dict:
 
 
 def replace_low_value(optimized: dict, product: str) -> dict:
-    """替换: 旧词备份 kw_backup → deactivate; 新词入 keyword_monitor 池。
-
-    v4.1.1 §4.5: 1:1 索引配对 + min 裁剪防御; sub 替换不回滚 (只换池)。
+    """【废弃 · F1 2026-08-21】v2 词替换 — 写 v2 表 (keyword_monitor/kw_feedback),
+    勿从生产调用 (V3 由 word_optimizer 接管)。
     """
     conn = _conn()
     # 建 kw_backup 表 (幂等)
@@ -429,10 +431,8 @@ def replace_low_value(optimized: dict, product: str) -> dict:
 
 
 def rollback_check() -> dict:
-    """每日调度: kw_backup pending → 新词观察满 → hit_rate 差 → 恢复旧词。
-
-    v4.1.1 §4.5: status=pending/kept/rolled_back 防重复判定。
-    表不存在 (未发生过替换) → 返回空, 不抛异常 (调度日志干净)。
+    """【废弃 · F1 2026-08-21】v2 回滚 — V3 由 word_optimizer.rollback_pending 接管,
+    勿从生产调用。
     """
     conn = _conn()
     try:
@@ -485,5 +485,7 @@ if __name__ == "__main__":
                   f"delivered={s['delivered_actual']} projected={s['projected']} "
                   f"quota={s['quota']} active={s['is_active']}")
     else:
+        # F1 警告: maybe_optimize 已废弃 (V3 由 word_optimizer 接管), 仅调试
+        print("【废弃路径警告 F1】maybe_optimize 已废弃 — 仅用于调试, 勿在生产使用")
         r = maybe_optimize()
         print(r)

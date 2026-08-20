@@ -97,14 +97,20 @@ def _init_db() -> sqlite3.Connection:
         outcome TEXT DEFAULT '', marked_at TEXT DEFAULT '',
         revisit_count INT DEFAULT 0, last_revisit TEXT DEFAULT '')""")
     # 2026-08-21 Review D5 修复: UNIQUE(api_key,url) — 防并发竞态双计
-    # (INSERT OR IGNORE 依赖 UNIQUE 约束; 先清存量重复再建索引, 幂等)
+    # (INSERT OR IGNORE 依赖 UNIQUE 约束; 先清存量重复再建索引)
+    # 复评修正: DELETE 仅在索引不存在时执行 (幂等 — 否则每次请求全表
+    # 扫描+GROUP BY, 并发锁竞争; 索引已建 → 跳过)
     try:
-        conn.execute(
-            "DELETE FROM delivered_log WHERE id NOT IN "
-            "(SELECT MIN(id) FROM delivered_log GROUP BY api_key, url)")
-        conn.execute(
-            "CREATE UNIQUE INDEX IF NOT EXISTS uq_delivered_log "
-            "ON delivered_log(api_key, url)")
+        idx_exists = any(
+            r[1] == "uq_delivered_log"
+            for r in conn.execute("PRAGMA index_list('delivered_log')"))
+        if not idx_exists:
+            conn.execute(
+                "DELETE FROM delivered_log WHERE id NOT IN "
+                "(SELECT MIN(id) FROM delivered_log GROUP BY api_key, url)")
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_delivered_log "
+                "ON delivered_log(api_key, url)")
     except sqlite3.OperationalError:
         pass
     # ── 订阅模式 (v2.2: product 监控订阅) ──

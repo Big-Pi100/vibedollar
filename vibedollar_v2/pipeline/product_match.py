@@ -237,9 +237,12 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
         record_top_kws(sub, kw)
     # 2026-08-21 Review E6 修复: 词表现回填 kw_feedback (V3 主链路原无写入方)
     # 完整 record 语义: query_count+1 / hit=该词匹配帖数 / n_pooled=该词入池数
+    # 复评修正: 无匹配词也 record (hit=0) — 保 query_count 完整 (词被使用过)
     try:
         from vibedollar_v2.pipeline.feedback import record_kw
-        for kw, (matched, n_pooled) in per_kw.items():
+        all_kws = dict.fromkeys(list(per_kw.keys()) + [k for k in kws])
+        for kw in all_kws:
+            matched, n_pooled = per_kw.get(kw, (0, 0))
             record_kw(kw, "", matched, False, n_pooled)
     except Exception:  # noqa: BLE001 — 回填失败不影响主流程
         pass
