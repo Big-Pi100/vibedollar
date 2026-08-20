@@ -48,6 +48,9 @@ TIER_LIMITS = {
     "starter": {"max_results": 20,  "delivered_scope": "800/mo"},
     "pro":     {"max_results": 50,  "delivered_scope": "3000/mo"},
 }
+# 2026-08-20 用户定稿: 配额用完 → 钱包兜底扣费 (按效果付费延伸)
+OVER_QUOTA_PRICE = 0.05    # 超额单价 $/条 (与 starter 单价等价, 超额略贵合理)
+FREE_MONTHLY_CAP = 30      # free 档月交付上限 (demo 试用量, 防无限白嫖)
 PIPELINE_DEADLINE = 50.0  # 全流程上限 (M3 30s + 搜索 15s + 打分余量)
 SEARCH_DEADLINE = 40.0    # 搜索阶段独立上限 (v2: M3/M-sub 不占搜索预算)
 
@@ -125,6 +128,15 @@ def _init_db() -> sqlite3.Connection:
             conn.execute("ALTER TABLE scoring_feedback ADD COLUMN replied_at TEXT DEFAULT ''")
     except sqlite3.OperationalError:
         pass
+    # 2026-08-20: 超额钱包扣费流水 (对齐 internal_api 的 v1 表结构)
+    conn.execute("""CREATE TABLE IF NOT EXISTS credit_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        api_key TEXT NOT NULL,
+        amount_usd REAL NOT NULL,
+        provider TEXT NOT NULL,
+        provider_sub_id TEXT NOT NULL,
+        credit_type TEXT DEFAULT '',
+        ts TEXT NOT NULL)""")
     conn.execute("""CREATE TABLE IF NOT EXISTS lead_pool (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         sub_id INTEGER NOT NULL,
@@ -523,14 +535,12 @@ def vibe_submit_score(
         qty = 0
         if quota_str.endswith("/mo"):
             qty = int(quota_str.split("/")[0])
-            month_prefix = time.strftime("%Y-%m")
-            used = conn.execute(
-                "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND ts LIKE ?",
-                (key, month_prefix + "%")).fetchone()[0]
         elif quota_str == "demo":
-            qty = TIER_LIMITS["free"]["max_results"]
+            # 2026-08-20 用户定稿: free demo = 月交付上限 30 条 (非单次 max_results)
+            qty = FREE_MONTHLY_CAP
         else:
             qty = 0
+        month_prefix = time.strftime("%Y-%m")
 
         for s in (scores or []):
             try:
@@ -564,15 +574,30 @@ def vibe_submit_score(
                     (key, lead[0], lid, lead[1], verdict, uscore, reason,
                      lead[4] or "", now))
                 if verdict == "relevant":
-                    # 配额校验 (通过才扣)
-                    if qty > 0:
-                        used = conn.execute(
-                            "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND ts LIKE ?",
-                            (key, month_prefix + "%")).fetchone()[0]
-                        if used >= qty:
+                    # 计费 (2026-08-20 用户定稿: 配额优先 → 超额钱包兜底 $0.05/条)
+                    used = conn.execute(
+                        "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND ts LIKE ?",
+                        (key, month_prefix + "%")).fetchone()[0]
+                    if qty > 0 and used < qty:
+                        pass  # 配额内, 免费
+                    else:
+                        # 配额用完 / free 超 demo 上限 → 钱包扣费
+                        cred = conn.execute(
+                            "SELECT credit_usd FROM api_keys WHERE api_key=?",
+                            (key,)).fetchone()
+                        bal = cred[0] if cred and cred[0] else 0.0
+                        if bal < OVER_QUOTA_PRICE:
                             errors.append({"id": lid,
-                                           "err": f"月配额已用完 ({used}/{qty})"})
+                                           "err": f"配额已用完 ({used}/{qty}) 且钱包余额不足 "
+                                                  f"(${bal:.2f}) — 请充值或升级套餐"})
                             continue
+                        conn.execute(
+                            "UPDATE api_keys SET credit_usd = credit_usd - ? WHERE api_key=?",
+                            (OVER_QUOTA_PRICE, key))
+                        conn.execute(
+                            "INSERT INTO credit_logs (api_key, amount_usd, provider, "
+                            "provider_sub_id, credit_type, ts) VALUES (?,?,?,?,?,?)",
+                            (key, -OVER_QUOTA_PRICE, "wallet-over", "", "lead-over", now))
                     conn.execute(
                         "UPDATE lead_pool SET status='delivered', delivered_at=? WHERE id=?",
                         (now, lid))
