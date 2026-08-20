@@ -74,15 +74,15 @@ def run_pipelines(cfg) -> dict:
     return {"subs": len(subs), "pooled": pooled, "detail": results}
 
 
-# ── 候选积压邮件通知 (2026-08-20 用户定稿) ──────────────
-NOTIFY_MIN_LEADS = 10      # 候选 ≥ 10 才通知
-NOTIFY_COOLDOWN_DAYS = 7   # 每订阅 7 天冷却 (安静产品)
+# ── 候选积压邮件通知 (2026-08-20 用户定稿 v2) ──────────
+NOTIFY_MIN_LEADS = 100     # 候选 ≥ 100 才通知 (10 太低 → 100, 用户定稿)
+NOTIFY_COOLDOWN_DAYS = 1   # 每订阅每天最多 1 封 (7 天 → 1 天, 用户定稿)
 
 
 def check_lead_notifications() -> dict:
-    """每日检查: active 订阅候选积压 ≥ 阈值 + 冷却期外 + 用户开启 → 发邮件。
+    """每日检查: active 订阅候选积压 ≥ 阈值 + 当天未发 + 用户开启 → 发邮件。
 
-    - notification_log 去重 (api_key+sub_id+周)
+    - notification_log 去重 (api_key+sub_id+date, 每天最多 1 封)
     - api_keys.notify_leads=0 跳过 (用户关闭)
     - cancelled 订阅不通知
     """
@@ -97,7 +97,7 @@ def check_lead_notifications() -> dict:
             week TEXT DEFAULT '',
             sent_at TEXT DEFAULT '',
             UNIQUE(api_key, sub_id, week))""")
-        week = time.strftime("%Y-%W")
+        day = time.strftime("%Y-%m-%d")  # week 列语义 = 日期 (每天去重)
         sent, skipped, failed = 0, 0, 0
         subs = c.execute(
             "SELECT s.id, s.product, s.api_key, u.email, COALESCE(u.notify_leads,1) "
@@ -115,13 +115,11 @@ def check_lead_notifications() -> dict:
                 (sid, api_key)).fetchone()[0]
             if n_new < NOTIFY_MIN_LEADS:
                 continue
-            # 冷却检查 (本周已发 or 7 天内发过)
+            # 冷却检查 (当天已发 → 跳过; 每天最多 1 封)
             recent = c.execute(
                 "SELECT 1 FROM notification_log WHERE api_key=? AND sub_id=? "
-                "AND (week=? OR sent_at >= ?) LIMIT 1",
-                (api_key, sid, week,
-                 time.strftime("%Y-%m-%d %H:%M:%S",
-                               time.localtime(time.time() - NOTIFY_COOLDOWN_DAYS * 86400)))).fetchone()
+                "AND week=? LIMIT 1",
+                (api_key, sid, day)).fetchone()
             if recent:
                 skipped += 1
                 continue
@@ -135,7 +133,7 @@ def check_lead_notifications() -> dict:
                 c.execute(
                     "INSERT OR IGNORE INTO notification_log (api_key, sub_id, n_leads, sent_at, week) "
                     "VALUES (?,?,?,?,?)",
-                    (api_key, sid, n_new, time.strftime("%Y-%m-%d %H:%M:%S"), week))
+                    (api_key, sid, n_new, time.strftime("%Y-%m-%d %H:%M:%S"), day))
                 sent += 1
             else:
                 failed += 1
