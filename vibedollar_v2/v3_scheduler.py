@@ -146,6 +146,9 @@ def check_lead_notifications() -> dict:
 def run_daily(cfg) -> dict:
     """每日: 邮件通知 + 回灌消费 + 回滚检查 + 专属词表优化 (M3.5) + sub 换血 + 承诺检查报告。"""
     from vibedollar_v2.pipeline import sub_system, sub_pull, word_optimizer
+    # 2026-08-21 Review K1 修复: run_daily 内 run_log import
+    # (audit 可观测化加的调用, 原顶部未导入 → NameError → daily 链断裂)
+    from vibedollar_v2.pipeline import run_log
     c = sub_pull._conn()
     try:
         subs = c.execute(
