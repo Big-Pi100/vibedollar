@@ -284,6 +284,18 @@ def vibe_verify(email: str, code: str) -> dict:
             "VALUES (?,?,?,?,?)", (api_key, email, now, "active", "free"))
         conn.execute("UPDATE verification_codes SET verified=1 WHERE email=?", (email,))
         conn.commit()
+        # 2026-08-21 修复: api_key 邮件发送缺失 (文档声明"key 同时邮件发送"但代码没发)
+        try:
+            from mailer import send_mail
+            send_mail(
+                email,
+                "[vibedollar] 你的 API Key",
+                f"你的 vibedollar API Key 是:\n\n{api_key}\n\n"
+                f"配置方式: MCP 客户端请求头 Authorization: Bearer {api_key}\n"
+                f"（或网页自助: https://vibedollar.net/account.html）\n\n"
+                f"请妥善保存, 不要泄露给他人。")
+        except Exception as e:  # noqa: BLE001 — key 已在响应返回, 邮件失败不影响注册
+            print(f"[verify] key 邮件发送失败 {email}: {e}")
         return {"ok": True, "api_key": api_key, "credit_usd": 0.0, "tier": "free",
                 "email": email}
     finally:
