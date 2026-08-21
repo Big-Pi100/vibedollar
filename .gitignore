@@ -52,3 +52,8 @@ data/posts.db.backup-*
 libs/xpoz/
 node_modules/
 vibedollar_v2/data/*.db
+
+# 每小时巡检报告 (自动生成, 不入库)
+docs/reports/
+# 本地测试库
+vibedollar_v2/data/*.db*
