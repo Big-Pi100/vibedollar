@@ -1,7 +1,7 @@
 # vibedollar Review（第六轮 · 结合运行数据）— 核实报告
 
 > **日期**: 2026-08-21 12:35
-> **性质**: 用户结合 run-status-20260821 运行数据 + 代码核实 → 修复方案（待审批）
+> **性质**: 用户结合运行数据核实 → 方案评估（🟠 本周）→ 已实施（cf4175c）
 > **核心发现**: word_queue failed 永久累积（🔴 数据级，与观测 failed=64 对应）
 
 ---
@@ -74,9 +74,9 @@
 其余为改进建议 (获客关注 / 巡检指标)
 ```
 
-## 审批
+## 审批状态（用户评估：🟠 本周实施）
 
-- [ ] ① add_kw / sync_ref_counts failed→pending 重置
-- [ ] ② run_daily 接入 sync_ref_counts
-- [ ] ③ failed 次日重试（ref_count>0 重置 pending）
-- [ ] ④ 巡检加 word_queue failed 占比指标
+- [x] ① ✅ 已修复（add_kw / sync_ref_counts ON CONFLICT failed→pending）
+- [x] ② ✅ 已修复（run_daily 接入 sync_ref_counts）
+- [x] ③ ✅ 已修复（每日 failed AND ref_count>0 → pending, attempts=0）
+- [x] ④ ✅ 已更新（巡检加 failed 占比 >30% 告警）
