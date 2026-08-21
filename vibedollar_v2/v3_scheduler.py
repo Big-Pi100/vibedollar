@@ -178,6 +178,21 @@ def run_daily(cfg) -> dict:
                   f"{fb['expired']} sent 过期")
     except Exception as e:  # noqa: BLE001
         fb = {"err": str(e)[:80]}
+    # -2.5. 词池维护 (2026-08-21 Review R6: failed 词永不恢复 → 每日恢复)
+    try:
+        from vibedollar_v2.pipeline import word_pool
+        r = word_pool.sync_ref_counts()          # 幂等防漂移 + failed→pending 重置
+        n_retry = 0
+        with word_pool._conn() as cq:
+            n_retry = cq.execute(
+                "UPDATE word_queue SET status='pending', attempts=0, last_error='' "
+                "WHERE status='failed' AND ref_count > 0").rowcount
+            cq.commit()
+        if r.get("updated") or n_retry:
+            print(f"[v3-scheduler] daily: 词池 sync={r.get('updated',0)} "
+                  f"failed 恢复 {n_retry}")
+    except Exception as e:  # noqa: BLE001
+        pass
     # -1.5. 抽检 15% + 一致率护栏 (用户评审: 防作弊防线不空转)
     try:
         au = word_optimizer.audit_sample(cfg)

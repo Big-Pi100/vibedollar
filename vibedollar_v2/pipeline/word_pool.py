@@ -83,7 +83,8 @@ def add_kw(product_id: int, kw: str) -> dict:
             (kw,)).fetchone()[0]
         c.execute(
             "INSERT INTO word_queue (kw, ref_count, status, created_at) VALUES (?,?,?,?) "
-            "ON CONFLICT(kw) DO UPDATE SET ref_count=?",
+            "ON CONFLICT(kw) DO UPDATE SET ref_count=?, "
+            "status=CASE WHEN status='failed' THEN 'pending' ELSE status END",
             (kw, rc, "pending", now, rc))
         c.commit()
         return {"ok": True, "kw": kw, "ref_count": rc}
@@ -125,9 +126,11 @@ def sync_ref_counts() -> dict:
             "GROUP BY kw").fetchall()
         updated = 0
         for kw, rc in rows:
+            # 2026-08-21 Review R6: failed → pending 重置 (新引用 → 重新排期)
             c.execute(
                 "INSERT INTO word_queue (kw, ref_count, status, created_at) "
-                "VALUES (?,?,?,?) ON CONFLICT(kw) DO UPDATE SET ref_count=?",
+                "VALUES (?,?,?,?) ON CONFLICT(kw) DO UPDATE SET ref_count=?, "
+                "status=CASE WHEN status='failed' THEN 'pending' ELSE status END",
                 (kw, rc, "pending", time.strftime("%Y-%m-%d %H:%M:%S"), rc))
             updated += 1
         # 归零词退队
