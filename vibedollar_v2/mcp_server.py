@@ -303,6 +303,90 @@ def vibe_verify(email: str, code: str) -> dict:
 
 
 @mcp.tool()
+def vibe_recover_key(email: str) -> dict:
+    """找回 API key 第 1 步: 给已注册邮箱发验证码 (无鉴权)。"""
+    email = email.strip().lower()
+    if not EMAIL_RE.match(email):
+        return {"ok": False, "error": "Invalid email"}
+    conn = _init_db()
+    try:
+        has = conn.execute("SELECT 1 FROM api_keys WHERE email=? AND status='active'",
+                           (email,)).fetchone()
+        if not has:
+            return {"ok": False, "error": "该邮箱未注册, 请先用 vibe_register 注册"}
+        code = f"{secrets.randbelow(1000000):06d}"
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        conn.execute(
+            "INSERT INTO verification_codes (email, code, created_at) VALUES (?,?,?) "
+            "ON CONFLICT(email) DO UPDATE SET code=?, created_at=?, attempts=0, "
+            "locked_until=''", (email, code, now, code, now))
+        conn.commit()
+        sent = False
+        try:
+            from mailer import send_mail
+            sent = bool(send_mail(
+                email,
+                "[vibedollar] API Key 找回验证码",
+                f"你请求找回 vibedollar API Key。验证码: {code}\n\n"
+                f"请在 10 分钟内完成验证。如果这不是你操作的, 请忽略此邮件。"))
+        except Exception as e:  # noqa: BLE001
+            print(f"[recover] 邮件发送失败 {email}: {e}")
+        if not sent:
+            return {"ok": False, "error": "验证码邮件发送失败, 请稍后重试"}
+        return {"ok": True, "status": "pending", "email": email,
+                "message": "verification code sent"}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_recover_verify(email: str, code: str) -> dict:
+    """找回 API key 第 2 步: 验证码验证后, 把 key 邮件发送到邮箱 (无鉴权)。"""
+    email = email.strip().lower()
+    conn = _init_db()
+    try:
+        row = conn.execute(
+            "SELECT code, created_at, attempts, locked_until FROM verification_codes "
+            "WHERE email=?", (email,)).fetchone()
+        if not row or not row[0]:
+            return {"ok": False, "error": "请先调用 vibe_recover_key 获取验证码"}
+        if row[3] and row[3] > time.strftime("%Y-%m-%d %H:%M:%S"):
+            return {"ok": False, "error": "too many attempts, try again later"}
+        if row[0] != code or (time.time() - time.mktime(
+                time.strptime(row[1], "%Y-%m-%d %H:%M:%S")) > 600):
+            conn.execute(
+                "UPDATE verification_codes SET attempts=attempts+1 WHERE email=?",
+                (email,))
+            conn.commit()
+            return {"ok": False, "error": "invalid or expired code"}
+        key_row = conn.execute(
+            "SELECT api_key FROM api_keys WHERE email=? AND status='active'",
+            (email,)).fetchone()
+        if not key_row:
+            return {"ok": False, "error": "该邮箱未注册"}
+        conn.execute(
+            "UPDATE verification_codes SET attempts=0 WHERE email=?", (email,))
+        conn.commit()
+        # 把 key 邮件发送到邮箱
+        sent = False
+        try:
+            from mailer import send_mail
+            sent = bool(send_mail(
+                email,
+                "[vibedollar] 你的 API Key",
+                f"你的 vibedollar API Key 是:\n\n{key_row[0]}\n\n"
+                f"配置方式: MCP 客户端请求头 Authorization: Bearer {key_row[0]}\n"
+                f"请妥善保存, 不要泄露给他人。"))
+        except Exception as e:  # noqa: BLE001
+            print(f"[recover] key 邮件发送失败 {email}: {e}")
+        if not sent:
+            return {"ok": False, "error": "API Key 邮件发送失败, 请稍后重试"}
+        return {"ok": True, "message": "API Key 已发送到你的邮箱", "email": email}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
 def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
     """查余额/配额 (鉴权)。"""
     key = _require_auth(headers)
