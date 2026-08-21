@@ -159,7 +159,7 @@
   }
 
   // ── 步骤切换 ────────────────────────────────────────────────────────
-  var PANELS = { 1: 'panel-register', 2: 'panel-verify', 3: 'panel-account', 4: 'panel-pay' };
+  var PANELS = { 1: 'panel-register', 2: 'panel-verify', 3: 'panel-account', 4: 'panel-pay', 5: 'panel-recover' };
 
   function setStep(n) {
     state.step = n;
@@ -222,6 +222,69 @@
 
   function isValidEmail(email) {
     return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email);
+  }
+
+  // ── Recover API key (2026-08-21: 丢 key 找回入口) ────────────────
+  function handleRecoverSend() {
+    var emailInput = $('recover-email');
+    var email = (emailInput && emailInput.value || '').trim();
+    if (!isValidEmail(email)) {
+      showMsg('recover-msg', 'Please enter a valid email address.', true);
+      return;
+    }
+    if (!mcp) {
+      showMsg('recover-msg', 'Client failed to initialize. Please reload the page.', true);
+      return;
+    }
+    clearMsg('recover-msg');
+    clearMsg('recover-verify-msg');
+    setBtnBusy($('recover-send'), true, 'Sending…');
+    mcp
+      .callTool('vibe_recover_key', { email: email })
+      .then(function (res) {
+        if (res && res.ok) {
+          showMsg('recover-msg', res.message || 'Verification code sent. Check your inbox.', false);
+          $('recover-code-wrap').style.display = 'block';
+        } else {
+          showMsg('recover-msg', (res && res.error) || 'Failed to send code.', true);
+        }
+      })
+      .catch(function (err) {
+        showMsg('recover-msg', 'Network error: ' + (err && err.message ? err.message : err), true);
+      })
+      .finally(function () {
+        setBtnBusy($('recover-send'), false);
+      });
+  }
+
+  function handleRecoverVerify() {
+    var email = ($('recover-email') && $('recover-email').value || '').trim();
+    var code = ($('recover-code') && $('recover-code').value || '').trim();
+    if (!/^\d{6}$/.test(code)) {
+      showMsg('recover-verify-msg', 'Please enter the 6-digit code.', true);
+      return;
+    }
+    if (!mcp) {
+      showMsg('recover-verify-msg', 'Client failed to initialize. Please reload the page.', true);
+      return;
+    }
+    clearMsg('recover-verify-msg');
+    setBtnBusy($('recover-verify-btn'), true, 'Verifying…');
+    mcp
+      .callTool('vibe_recover_verify', { email: email, code: code })
+      .then(function (res) {
+        if (res && res.ok) {
+          showMsg('recover-verify-msg', res.message || 'API key sent to your email.', false);
+        } else {
+          showMsg('recover-verify-msg', (res && res.error) || 'Verification failed.', true);
+        }
+      })
+      .catch(function (err) {
+        showMsg('recover-verify-msg', 'Network error: ' + (err && err.message ? err.message : err), true);
+      })
+      .finally(function () {
+        setBtnBusy($('recover-verify-btn'), false);
+      });
   }
 
   // ── Step B: 验证 ────────────────────────────────────────────────────
@@ -1085,6 +1148,22 @@
     $('pay-creem-topup').addEventListener('click', payCreemTopup);
     $('pay-wechat-topup').addEventListener('click', payWechatTopup);
     $('recheck-btn').addEventListener('click', recheckOrder);
+    // Recover API key 绑定 (2026-08-21)
+    var recoverToggle = $('recover-toggle');
+    if (recoverToggle) {
+      recoverToggle.addEventListener('click', function () { setStep(5); });
+    }
+    $('recover-send').addEventListener('click', handleRecoverSend);
+    $('recover-verify-btn').addEventListener('click', handleRecoverVerify);
+    var recoverBack = $('recover-back');
+    if (recoverBack) {
+      recoverBack.addEventListener('click', function () {
+        setStep(1);
+        clearMsg('recover-msg');
+        clearMsg('recover-verify-msg');
+        $('recover-code-wrap').style.display = 'none';
+      });
+    }
     bindTopupPresetButtons();
 
     var cards = document.querySelectorAll('.plan-card');

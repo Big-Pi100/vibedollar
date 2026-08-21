@@ -134,6 +134,34 @@
         </div>
         <div id="existing-msg" class="msg"></div>
       </div>
+      <div class="row">
+        <button class="link" id="recover-toggle" style="display:inline-block">Lost your API key? Recover it</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Recover API key -->
+  <div id="panel-recover" class="panel">
+    <div class="card">
+      <h2>Recover your API key</h2>
+      <p>Enter the email you registered with — we’ll send a verification code, then email your API key to you.</p>
+      <label for="recover-email">Registered email</label>
+      <input type="email" id="recover-email" placeholder="you@example.com" autocomplete="email">
+      <div class="row">
+        <button class="btn" id="recover-send">Send verification code</button>
+      </div>
+      <div id="recover-msg" class="msg"></div>
+      <div id="recover-code-wrap" style="display:none">
+        <label for="recover-code">Verification code</label>
+        <input type="text" id="recover-code" placeholder="123456" maxlength="6" inputmode="numeric" autocomplete="one-time-code">
+        <div class="row">
+          <button class="btn" id="recover-verify-btn">Verify &amp; email my key</button>
+        </div>
+        <div id="recover-verify-msg" class="msg"></div>
+      </div>
+      <div class="row">
+        <button class="link" id="recover-back">Back to register</button>
+      </div>
     </div>
   </div>
 
