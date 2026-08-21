@@ -1,7 +1,7 @@
 # 评论级线索接入方案（vibedollar）
 
 > **日期**: 2026-08-21 15:45
-> **状态**: 已验证（2 项实证）→ 方案待审批实施
+> **状态**: 已验证 + 方案审批实施完成（d02aea2，C1/C3 已定）
 > **背景**: 用户指出评论区有强购买信号（"这 100% 是我们的客户"——r/SaaS 评论 p4t5cz9），需把评论纳入线索
 
 ---
@@ -94,9 +94,16 @@ r_c = prov.search_comments_by_body(sub, kw, limit=5, days=7)
 3. ④ lead_pool 扩展 + vibe_leads 返回（依赖 ③）
 4. 生产验证: 跑一轮词搜 → 确认评论线索入池 → 用你给的 p4t5cz9 同类评论核对召回
 
-## 审批
+## 实施状态
 
-- [ ] ① 补评论字段（comment_id/permalink/parent_id）
-- [ ] ② body 短语单引号处理
-- [ ] ③ 词搜管线接入评论搜索层
-- [ ] ④ lead_pool 加 comment_id + vibe_leads 返回
+- [x] ① ✅ 已实施（comment_id/permalink/parent_id + 单引号包裹）
+- [x] ② ✅ 已实施（多词短语自动单引号，双引号 422 规避）
+- [x] ③ ✅ 已实施（C1: 帖子结果 sub top3 锚点 → comment_store → FTS 匹配入池）
+- [x] ④ ✅ 已实施（lead_pool.comment_id 迁移 + vibe_leads 返回 is_comment/comment_id）
+
+## 实施要点（C1/C3 用户定稿）
+
+- C1: 评论搜索 sub 锚点 = 帖子搜结果 sub（top3）
+- C3: 评论候选基础分 50 直入 lead_pool（词命中=强信号，不二次 LLM 打分 → 零增量成本）；title=评论截断；scored_posts 语义由 url 唯一覆盖
+- 验证: 采集幂等 / FTS 命中 / 入池（p4t5cz9）/ 单引号不崩 — 全绿
+- 生产: 422 为 ArcticShift 限流（本地实测端点可用），词搜 except 兜底，下轮自动重试
