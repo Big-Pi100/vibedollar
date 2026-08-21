@@ -42,11 +42,14 @@ def _classify_size(subscribers: int) -> str:
 
 
 def _fetch_subscribers(sub_name: str) -> int | None:
-    """ArcticShift subreddits/search 实测 subscribers (v1.6 参数: subreddit_prefix)。"""
+    """ArcticShift subreddits/search 实测 subscribers (v1.6 参数: subreddit_prefix)。
+    2026-08-21 Review M1 修复: limit=20 + 精确匹配 — 原 limit=1 时精确匹配失败
+    返回 data[0] 体量 (前缀匹配的体量最多者, 可能非目标 sub) → M-sub 422 误判。
+    无精确匹配 → 返回 None (调用方降级 LLM 猜测 size=unknown)。"""
     import urllib.parse
     import urllib.request
     url = ("https://arctic-shift.photon-reddit.com/api/subreddits/search"
-           f"?subreddit_prefix={urllib.parse.quote(sub_name)}&limit=1&sort=desc&sort_type=subscribers")
+           f"?subreddit_prefix={urllib.parse.quote(sub_name)}&limit=20&sort=desc&sort_type=subscribers")
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
@@ -54,8 +57,7 @@ def _fetch_subscribers(sub_name: str) -> int | None:
             for s in data.get("data", []):
                 if str(s.get("display_name", "")).lower() == sub_name.lower():
                     return int(s.get("subscribers") or 0)
-            if data.get("data"):
-                return int(data["data"][0].get("subscribers") or 0)
+            # M1 修复: 无精确匹配 → None (降级), 不返回前缀匹配的 data[0] 体量
     except Exception:  # noqa: BLE001 — 标定失败返回 None, 走 LLM 猜测降级
         return None
     return None

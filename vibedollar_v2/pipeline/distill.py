@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""v2 阶段 3: eval_pool → 规则追赶 (P3)。
+"""【废弃 · P3 2026-08-21】eval_pool/signal_lexicon 链路 — V3 纯 LLM 评分,
+规则库无消费方。仅保留历史, 不接生产调度 (原 v2 阶段 3: eval_pool → 规则追赶)。
 
 从 LLM 判定的训练数据 (eval_pool) 中提取高频 signal 模式,
 生成候选规则 (distilled_rules), 供人工审阅后更新 signal_lexicon。

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""eval_pool 样本 LLM 补判 (P2: 在线数据管道 — 训练集持续扩充)。
+"""【废弃 · P3 2026-08-21】eval_pool 链路 — V3 纯 LLM 评分, 规则库无消费方。仅保留历史, 不接生产调度。eval_pool 样本 LLM 补判 (P2: 在线数据管道 — 训练集持续扩充)。
 
 从 eval_pool 抽「未补判」样本 (llm_relevant IS NULL) → LLM 判断
 (relevant + is_signal) → 写回。补判后的样本 = 训练 ground truth。
