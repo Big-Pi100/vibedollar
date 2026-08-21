@@ -96,7 +96,9 @@ class WebhookService:
             self._alert("webhook body 解析失败", error=str(e))
             return 400, {"ok": False, "error": "invalid json"}
 
-        event_name = str(payload.get("type") or "").strip()
+        # 2026-08-21 修复: Creem payload 用 eventType 字段 (代码原只读 type → 事件名
+        # 恒空 → 全部 unhandled → 付款成功但不置 tier/加 credit)
+        event_name = str(payload.get("type") or payload.get("eventType") or "").strip()
         event_id = self._build_event_id(payload, event_name)
         obj = self._get_object(payload)
 
@@ -570,8 +572,8 @@ class WebhookService:
 
     @staticmethod
     def _get_object(payload: dict) -> dict:
-        data = payload.get("data") or {}
-        obj = data.get("object") or {}
+        # 2026-08-21 修复: Creem payload 的 object 在顶层 (data.object 兼容保留)
+        obj = payload.get("object") or (payload.get("data") or {}).get("object") or {}
         return obj if isinstance(obj, dict) else {}
 
     @staticmethod
