@@ -23,6 +23,7 @@ DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 SCORE_THRESHOLD = 20     # 入池门槛 (对齐 v2)
 SCORE_BUDGET = 40        # 打分预算: 每产品每管线 ≤40 条 (v3.1 防风暴)
 MATCH_LIMIT_PER_KW = 20  # 每词匹配上限 (合并去重后截断 40)
+COMMENT_MATCH_LIMIT = 10  # 2026-08-21 评论级线索: 每词评论匹配上限
 
 
 def _conn() -> sqlite3.Connection:
@@ -247,6 +248,55 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     except Exception:  # noqa: BLE001 — 回填失败不影响主流程
         pass
 
+    # 2026-08-21 评论级线索: 专属词表 → comment_store FTS 匹配 → 入池
+    # (评论短 + 词直接命中 = 强信号, 基础分 50; 用户评分定最终去留)
+    comments_pooled = _match_comments(pid, kws, info, sub_id, kws)
+    if comments_pooled:
+        pooled += comments_pooled
+
     return {"ok": True, "sub_id": sub_id, "kws": len(kws), "matched": len(posts),
             "scored": len(scores), "pooled": pooled,
+            "comments_pooled": comments_pooled,
             "t": round(time.time() - t0, 1)}
+
+
+def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
+                    all_kws: list[str]) -> int:
+    """评论线索匹配: 词表词 FTS 搜 comment_store → 直接入 lead_pool。
+
+    url=permalink 天然唯一 (现有 UNIQUE(sub_id,url) 查重覆盖);
+    comment_id 仅定位; title=评论正文截断 (评论即信号, 用户评分定去留)。
+    """
+    from vibedollar_v2.pipeline import post_store
+    n_pooled = 0
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    seen_urls = set()
+    try:
+        c = post_store._conn()
+        try:
+            for kw in kws:
+                hits = post_store.fts_match_comments(kw, limit=COMMENT_MATCH_LIMIT)
+                for cm in hits:
+                    url = cm.get("url") or ""
+                    if not url or url in seen_urls:
+                        continue
+                    seen_urls.add(url)
+                    body = (cm.get("body") or "")[:120]
+                    title = body if body else "comment"
+                    cur = c.execute(
+                        "INSERT OR IGNORE INTO lead_pool "
+                        "(sub_id, api_key, url, title, subreddit, score, reason, intent, "
+                        "status, created_at, kw, comment_id) "
+                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (sub_id, info["api_key"], url, title,
+                         cm.get("sub") or "", 50,
+                         f"评论线索 (词: {kw})", "medium", "new", now, kw,
+                         cm.get("comment_id") or ""))
+                    if cur.rowcount:
+                        n_pooled += 1
+            c.commit()  # 2026-08-21: 缺 commit → close 回滚, 入池丢失
+        finally:
+            c.close()
+    except Exception:  # noqa: BLE001 — 评论匹配失败不影响帖子主流程
+        pass
+    return n_pooled

@@ -290,11 +290,18 @@ class ArcticShiftProvider(BaseProvider):
         """v2.0: 在锚点 sub 内按 body 搜评论 (评论=线索资产)。
 
         ArcticShift: subreddit=X + body=关键词 → 该 sub 内正文含关键词的评论。
-        返回评论 dict: {author, text, link_id, subreddit} — 评论作者=潜在客户。
+        返回评论 dict: {author, text, link_id, subreddit, comment_id, permalink,
+        parent_id} — 评论作者=潜在客户; comment_id/permalink 供下游精确定位回帖。
+        2026-08-21: 补 comment_id/permalink/parent_id (精确定位回帖) +
+        body 短语单引号包裹 (双引号 422, FTS 语法)。
         """
         import urllib.parse
         q = urllib.parse.quote(subreddit)
-        kw = urllib.parse.quote(body_kw)
+        # FTS5: 多词短语用单引号包裹 (实测: 双引号 422, 单引号/单词正常)
+        raw_kw = body_kw.strip()
+        if " " in raw_kw:
+            raw_kw = f"'{raw_kw}'"
+        kw = urllib.parse.quote(raw_kw)
         after = int(time.time()) - days * 86400
         url = (f"{ENDPOINT}/comments/search?subreddit={q}&limit={min(limit * 3, 100)}"
                f"&after={after}&body={kw}&sort=desc")
@@ -308,10 +315,21 @@ class ArcticShiftProvider(BaseProvider):
                 continue
             if not c.get("author"):
                 continue
+            link_id = c.get("link_id") or ""
+            cid = c.get("id") or ""
+            permalink = c.get("permalink") or ""
+            if not permalink and link_id and cid:
+                # 兜底拼: /r/{sub}/comments/{post_id}/comment/{comment_id}/
+                post_id = link_id[3:] if link_id.startswith("t3_") else link_id
+                permalink = (f"https://www.reddit.com/r/{c.get('subreddit') or ''}/"
+                             f"comments/{post_id}/comment/{cid}/")
             out.append({
                 "author": c.get("author") or "",
                 "text": body[:500],
-                "link_id": c.get("link_id") or "",
+                "link_id": link_id,
+                "comment_id": cid,
+                "permalink": permalink,
+                "parent_id": c.get("parent_id") or "",
                 "subreddit": c.get("subreddit") or "",
             })
             if len(out) >= limit:

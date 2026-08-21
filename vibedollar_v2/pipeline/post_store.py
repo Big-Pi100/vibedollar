@@ -64,6 +64,19 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
     # FTS5 全文索引 (v3.2: M4 即做)
     c.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS post_store_fts
                  USING fts5(title, body)""")
+    # 2026-08-21 评论级线索: comment_store (词搜采集 → 订阅匹配打分 → lead_pool)
+    c.execute("""CREATE TABLE IF NOT EXISTS comment_store (
+        comment_id TEXT PRIMARY KEY,
+        post_id TEXT DEFAULT '',
+        sub TEXT DEFAULT '',
+        author TEXT DEFAULT '',
+        body TEXT DEFAULT '',
+        url TEXT DEFAULT '',
+        kw TEXT DEFAULT '',
+        score INTEGER DEFAULT 0,
+        fetched_at TEXT)""")
+    c.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS comment_store_fts
+                 USING fts5(body)""")
     c.commit()
     if own:
         c.close()
@@ -231,3 +244,58 @@ def pull_sub(sub: str, provider, limit: int = 50, days: int = POST_WINDOW_DAYS,
     return {"sub": sub, "fetched": len(posts), "new": n,
             "ids": [_post_id(p) for p in posts], "max_utc": max_utc,
             "t": round(time.time() - t0, 1)}
+
+
+# ── 评论级线索 (2026-08-21: 词搜采集 → 订阅匹配打分 → lead_pool) ──
+
+def upsert_comments(comments: list[dict]) -> int:
+    """评论入库 (幂等, comment_id 主键; FTS 同步)。返回新增数。"""
+    if not comments:
+        return 0
+    c = _conn()
+    new = 0
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        for cm in comments:
+            cid = cm.get("comment_id") or ""
+            body = (cm.get("text") or cm.get("body") or "")[:BODY_TRUNCATE]
+            if not cid or not body:
+                continue
+            link_id = cm.get("link_id") or ""
+            post_id = link_id[3:] if link_id.startswith("t3_") else link_id
+            cur = c.execute(
+                "INSERT OR IGNORE INTO comment_store "
+                "(comment_id, post_id, sub, author, body, url, kw, score, fetched_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
+                (cid, post_id, (cm.get("subreddit") or "").lstrip("r/"),
+                 cm.get("author") or "", body, cm.get("permalink") or "",
+                 cm.get("kw") or "", 0, now))
+            if cur.rowcount:
+                new += 1
+                c.execute("INSERT OR IGNORE INTO comment_store_fts (rowid, body) "
+                          "VALUES (?,?)", (c.execute(
+                              "SELECT rowid FROM comment_store WHERE comment_id=?",
+                              (cid,)).fetchone()[0], body))
+        c.commit()
+    finally:
+        c.close()
+    return new
+
+
+def fts_match_comments(query: str, sub: str | None = None, limit: int = 30) -> list[dict]:
+    """FTS5 评论匹配 (与 fts_match 同构; 词含单引号自动短语包裹)。"""
+    safe_q = '"' + query.replace('"', '""') + '"'
+    c = _conn()
+    try:
+        sql = ("SELECT cs.comment_id, cs.post_id, cs.sub, cs.author, cs.body, cs.url "
+               "FROM comment_store_fts f JOIN comment_store cs ON cs.rowid = f.rowid "
+               "WHERE comment_store_fts MATCH ?")
+        args: list = [safe_q]
+        if sub:
+            sql += " AND cs.sub = ?"
+            args.append(sub)
+        sql += f" ORDER BY cs.score DESC LIMIT {int(limit)}"
+        return [dict(zip(["comment_id", "post_id", "sub", "author", "body", "url"], r))
+                for r in c.execute(sql, args).fetchall()]
+    finally:
+        c.close()

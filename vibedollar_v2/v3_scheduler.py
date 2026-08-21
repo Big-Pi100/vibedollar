@@ -17,6 +17,10 @@ from pathlib import Path
 WORD_SEARCH_INTERVAL = 1800  # 词搜 30min
 WORD_SEARCH_BUDGET = 10      # 每轮最多搜 10 词 (控制预算)
 WORD_SEARCH_LIMIT = 10       # 每词最多 10 条入库
+# 2026-08-21 评论级线索: 帖子结果 sub 锚点数 / 每 sub 评论数 / 时间窗
+COMMENT_ANCHOR_SUBS = 3
+COMMENT_SEARCH_LIMIT = 5
+COMMENT_SEARCH_DAYS = 30
 
 ROOT = Path(__file__).parent.parent  # vibedollar_v2/
 sys.path.insert(0, str(ROOT))
@@ -293,6 +297,28 @@ def run_word_searches() -> dict:
                            "new_subs": new_subs})
             n_new_total += n
             n_new_sub += len(new_subs)
+            # 2026-08-21 评论级线索 (C1: 帖子搜结果 sub 锚点):
+            # 结果帖 sub → 评论搜 (body 含词) → comment_store (订阅匹配再打分)
+            try:
+                from vibedollar_v2.pipeline.providers.arctic_shift_provider import (
+                    ArcticShiftProvider)
+                c_subs = [s.lstrip("r/") for p in posts
+                          if (s := (p.get("subreddit") or "").lstrip("r/"))]
+                c_subs = list(dict.fromkeys(c_subs))[:COMMENT_ANCHOR_SUBS]
+                if c_subs:
+                    arctic = ArcticShiftProvider()
+                    n_comm = 0
+                    for csub in c_subs:
+                        rc = arctic.search_comments_by_body(
+                            csub, kw, limit=COMMENT_SEARCH_LIMIT, days=COMMENT_SEARCH_DAYS)
+                        for cm in (rc.get("data") or []):
+                            cm["kw"] = kw
+                        n_comm += post_store.upsert_comments(rc.get("data") or [])
+                    if n_comm:
+                        detail[-1]["comments"] = n_comm
+                        n_new_total += 0  # 评论不计入帖子 new 口径
+            except Exception:  # noqa: BLE001 — 评论层失败不影响词搜主流程
+                pass
         except Exception as e:  # noqa: BLE001
             word_pool.mark_failed(kw)
             detail.append({"kw": kw[:30], "err": str(e)[:60]})

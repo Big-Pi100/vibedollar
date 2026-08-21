@@ -180,12 +180,15 @@ def _init_db() -> sqlite3.Connection:
         delivered_at TEXT DEFAULT '',
         UNIQUE(sub_id, url))""")
     # v3.1 P0 (2026-08-20): sent 状态 + sent_at (批次闸门); kw 列迁移 (老库补)
+    # 2026-08-21 评论级线索: comment_id 列 (定位字段, 不参与查重 — url 唯一已覆盖)
     try:
         cols = [r[1] for r in conn.execute("PRAGMA table_info(lead_pool)")]
         if "sent_at" not in cols:
             conn.execute("ALTER TABLE lead_pool ADD COLUMN sent_at TEXT DEFAULT ''")
         if "kw" not in cols:
             conn.execute("ALTER TABLE lead_pool ADD COLUMN kw TEXT DEFAULT ''")
+        if "comment_id" not in cols:
+            conn.execute("ALTER TABLE lead_pool ADD COLUMN comment_id TEXT DEFAULT ''")
     except sqlite3.OperationalError:
         pass
     conn.commit()
@@ -528,7 +531,8 @@ def vibe_leads(
 
         # 取候选 (status='new', 未评分状态, 不扣费)
         leads = conn.execute(
-            "SELECT id, url, title, subreddit, score, reason, intent, created_at, kw "
+            "SELECT id, url, title, subreddit, score, reason, intent, created_at, "
+            "kw, comment_id "
             "FROM lead_pool WHERE sub_id=? AND api_key=? AND status='new' "
             "ORDER BY score DESC LIMIT ?",
             (subscription_id, key, fetch_n)).fetchall()
@@ -546,7 +550,7 @@ def vibe_leads(
         # 候选返回 (v3.1): 免费, 标记 sent (已发未评 — 闸门锁定依据)
         now_ts = time.strftime("%Y-%m-%d %H:%M:%S")
         posts_out = []
-        for lid, url, title, subreddit, score, reason, intent, created, kw in leads:
+        for lid, url, title, subreddit, score, reason, intent, created, kw, comment_id in leads:
             # 2026-08-21: 加 post_id — 下游 MCP/API 免解析 URL 直接定位回帖
             # (从标准 URL /comments/{post_id}/{slug}/ 提取, 兼容 praw submission(id=))
             post_id = ""
@@ -562,6 +566,9 @@ def vibe_leads(
                 "subreddit": subreddit,
                 "score": score, "reason": reason, "intent": {"level": intent},
                 "found_at": created, "kw": kw,
+                # 2026-08-21 评论级线索: comment_id 非空 = 评论候选
+                "is_comment": bool(comment_id),
+                "comment_id": comment_id or "",
             })
             conn.execute(
                 "UPDATE lead_pool SET status='sent', sent_at=? WHERE id=?",
