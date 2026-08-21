@@ -37,6 +37,10 @@ Key tools:
 
 Billing: candidates are free; you pay only for leads you score as `relevant` (pay-per-outcome). Starter 800/mo, Pro 3000/mo, over-quota $0.05/lead from wallet.
 
+## Blog
+
+- [GummySearch Alternatives (2026)](https://vibedollar.net/blog/gummysearch-alternatives/): 7 tools for finding customers on Reddit after GummySearch shut down.
+
 ## Developer resources
 
 - [SKILL (agent guide)](https://github.com/Big-Pi100/vibedollar-skill/blob/main/SKILL.md) — full tool reference and agent workflow.
