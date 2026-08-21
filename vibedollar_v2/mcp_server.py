@@ -226,7 +226,22 @@ def vibe_register(email: str) -> dict:
             "ON CONFLICT(email) DO UPDATE SET code=?, created_at=?, attempts=0, "
             "locked_until=''", (email, code, now, code, now))
         conn.commit()
-        print(f"[register] {email} code={code}")  # v2 本地: 打印验证码 (生产走邮件)
+        # 2026-08-21 修复: 验证码邮件发送缺失 (原只 print 日志, 用户收不到码)
+        sent = False
+        try:
+            from mailer import send_mail
+            sent = bool(send_mail(
+                email,
+                "[vibedollar] 你的验证码",
+                f"你的 vibedollar 注册验证码是: {code}\n\n"
+                f"请在 10 分钟内完成验证。如果这不是你操作的, 请忽略此邮件。"))
+        except Exception as e:  # noqa: BLE001
+            print(f"[register] 邮件发送失败 {email}: {e}")
+            sent = False
+        print(f"[register] {email} code={code} sent={sent}")
+        if not sent:
+            return {"ok": False, "error": "验证码邮件发送失败, 请稍后重试",
+                    "email": email}
         return {"ok": True, "status": "pending", "email": email,
                 "message": "verification code sent"}
     finally:
