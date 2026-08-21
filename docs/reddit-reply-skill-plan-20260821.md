@@ -88,11 +88,24 @@ scripts/reddit_reply_test.py
 ### 流程（agent 执行）
 ```
 1. 加载线索 → 用 praw 定位（submission(id=post_id) / comment(id=comment_id)）
-2. 读上下文（帖 title/正文/已有回复）→ 判断是否仍值得回复（时效性）
-3. LLM 生成回复草稿（约束: 非推销、提供价值、提及产品自然融入）
+2. 读上下文（帖 title/正文/已有回复）→ 判断是否仍值得回复（时效性, 帖子 >14 天不回复）
+3. LLM 生成回复草稿（约束: 非推销、提供价值、提及产品自然融入; markdown 转义）
 4. 人工确认（可配 SKIP_CONFIRM=1 自动提交）
-5. 提交 → 记录回复 id + 标记 vibedollar lead 为 contacted
-6. 频率守卫: 每账号每 5 分钟 ≤1 条、每日 ≤10 条
+5. 提交 → 记录回复 id
+6. 回写 contacted（R2 链路, id 体系注意）:
+   a. 线索 id 来自 vibe_leads = lead_pool.id（候选池）
+   b. 回复前确认该线索已评分通过（vibe_submit_score relevant → delivered_log）
+   c. 用 vibe_delivered 取 delivered id（delivered_log.id, 与 lead_pool.id 不同!）
+   d. 回复后调用 vibe_mark_leads(lead_ids=[delivered_id], outcome="contacted")
+7. 频率守卫: 每账号每 5 分钟 ≤1 条、每日 ≤10 条
+```
+
+### ⚠️ id 体系提醒（R2, 2026-08-21 用户审批）
+```
+vibe_leads 返回 id = lead_pool.id（候选）
+vibe_mark_leads 需要 delivered_log.id（已交付）
+→ 中间必须经过 vibe_delivered（评分通过的交付列表）取 delivered id
+   （或请求 vibe_mark_leads 支持按 lead_pool id 标记——待产品决策）
 ```
 
 ### 草稿生成约束（合规核心）

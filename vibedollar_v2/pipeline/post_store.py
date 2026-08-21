@@ -77,6 +77,13 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
         fetched_at TEXT)""")
     c.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS comment_store_fts
                  USING fts5(body)""")
+    # 2026-08-21 N1 修复: 水位去重列 (评论入池后置位 → 不再重复匹配白跑)
+    try:
+        ccols = {r[1] for r in c.execute("PRAGMA table_info(comment_store)").fetchall()}
+        if "matched_at" not in ccols:
+            c.execute("ALTER TABLE comment_store ADD COLUMN matched_at TEXT DEFAULT ''")
+    except sqlite3.OperationalError:
+        pass
     c.commit()
     if own:
         c.close()
@@ -282,8 +289,10 @@ def upsert_comments(comments: list[dict]) -> int:
     return new
 
 
-def fts_match_comments(query: str, sub: str | None = None, limit: int = 30) -> list[dict]:
-    """FTS5 评论匹配 (与 fts_match 同构; 词含单引号自动短语包裹)。"""
+def fts_match_comments(query: str, sub: str | None = None, limit: int = 30,
+                       only_new: bool = False) -> list[dict]:
+    """FTS5 评论匹配 (与 fts_match 同构; 词含单引号自动短语包裹)。
+    2026-08-21 N1: only_new=True → 只查未匹配水位 (matched_at='') 的评论。"""
     safe_q = '"' + query.replace('"', '""') + '"'
     c = _conn()
     try:
@@ -291,6 +300,8 @@ def fts_match_comments(query: str, sub: str | None = None, limit: int = 30) -> l
                "FROM comment_store_fts f JOIN comment_store cs ON cs.rowid = f.rowid "
                "WHERE comment_store_fts MATCH ?")
         args: list = [safe_q]
+        if only_new:
+            sql += " AND cs.matched_at = ''"
         if sub:
             sql += " AND cs.sub = ?"
             args.append(sub)

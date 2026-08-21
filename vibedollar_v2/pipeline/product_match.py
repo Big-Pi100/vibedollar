@@ -266,6 +266,8 @@ def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
 
     url=permalink 天然唯一 (现有 UNIQUE(sub_id,url) 查重覆盖);
     comment_id 仅定位; title=评论正文截断 (评论即信号, 用户评分定去留)。
+    2026-08-21 N1 修复: only_new 水位 — 已入池评论置 matched_at,
+    后续轮次不再重复 FTS 匹配 (防每 30min 白跑)。
     """
     from vibedollar_v2.pipeline import post_store
     n_pooled = 0
@@ -275,7 +277,8 @@ def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
         c = post_store._conn()
         try:
             for kw in kws:
-                hits = post_store.fts_match_comments(kw, limit=COMMENT_MATCH_LIMIT)
+                hits = post_store.fts_match_comments(kw, limit=COMMENT_MATCH_LIMIT,
+                                                     only_new=True)
                 for cm in hits:
                     url = cm.get("url") or ""
                     if not url or url in seen_urls:
@@ -294,6 +297,10 @@ def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
                          cm.get("comment_id") or ""))
                     if cur.rowcount:
                         n_pooled += 1
+                    # N1: 水位置位 (无论本订阅是否重复, 已匹配即标记 → 防全局白跑)
+                    c.execute(
+                        "UPDATE comment_store SET matched_at=? WHERE comment_id=? AND "
+                        "matched_at=''", (now, cm.get("comment_id") or ""))
             c.commit()  # 2026-08-21: 缺 commit → close 回滚, 入池丢失
         finally:
             c.close()
