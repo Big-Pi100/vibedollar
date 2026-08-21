@@ -5,6 +5,7 @@
 ## Product
 
 - [Home](https://vibedollar.net/): Find the customers who are already looking for you.
+- [About](https://vibedollar.net/about.html): What vibedollar is, why we built it, and pricing.
 - [Pricing](https://vibedollar.net/pricing.html): Starter $39/mo (800 leads), Pro $79/mo (3,000 leads), Wallet Top-up $1–$200, Welcome Credit $1 one-time.
 - [Account](https://vibedollar.net/account.html): Register for an API key, check balance, recover a lost key, and unlock a plan.
 - [Terms of Service](https://vibedollar.net/terms.html): Terms governing use of the vibedollar service.
