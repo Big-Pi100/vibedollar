@@ -88,45 +88,54 @@ $1 Welcome Credit for new users. Try it: https://vibedollar.net/account.html
 
 ## 三、创始人 Outreach 邮件（B 线热点产品）
 
-### 策略
+### 策略（2026-08-22 用户澄清——"我们这里有你的客户"）
 ```
-目标: B 线监控的热点产品创始人（Starter Story 案例）
-方式: 个性化邮件（非模板）——提产品名 + 真实需求信号 + 文章链接
+目标: B 线监控的【有创始人邮箱】的热点产品创始人
+核心: 邮件不是推销工具——是给创始人看【他们的客户在哪】
+  真实需求帖引用（敲门砖）→ 需求文链接（佐证）→ 创始人自然想要持续监控
+方式: 全个性化（非模板群发）——每封基于该产品真实候选
 频率: 每周 ≤5 封（QQ SMTP 发件，人工小规模验证）
 ```
 
 ### 模板（每封按产品定制填充 [ ]）
 ```
-Subject: Found [N] Reddit posts about what you build
+Subject: [N] people on Reddit are asking for what you build
 
 Hi [Founder Name],
 
-I'm the founder of vibedollar, a Reddit demand-discovery tool. I noticed your
-Starter Story [link] on [Product Name] and ran it through our monitoring —
-[Product Name] has a real signal on Reddit right now.
+While researching [category] on Reddit I found [N] posts and comments from
+people who want exactly what [Product Name] does. A few verbatim examples:
 
-Examples (verbatim):
-- [quote post title 1] — [subreddit] [link]
-- [quote post title 2] — [subreddit] [link]
-- [quote post title 3] — [subreddit] [link]
+- "[quote post title 1]" — r/[subreddit 1]
+- "[quote post title 2]" — r/[subreddit 2]
+- "[quote post title 3]" — r/[subreddit 3]
 
-I wrote up the full breakdown here: [article link]
+Full breakdown with links here: [article link]
 
-No ask — just thought you'd want to see the demand. If useful, vibedollar can
-keep watching [category] for you. [vibedollar.net]
+I figured you'd want to know — these are conversations you could be in.
 
 Best,
 [Your name]
-vibedollar founder
+[Your title, vibedollar]
+[vibedollar.net]（不发链接? 邮件后附, 或只放文章链接——文章页有产品信息）
 ```
 
 ### 邮件变量说明
 ```
-[Founder Name]      ← Starter Story 页面/官网查
+[Founder Name]      ← Starter Story 页面/官网查（选产品时优先有邮箱的）
 [Product Name]      ← 产品名
+[category]          ← 产品品类
 [N]                 ← 需求帖数量（B 线候选）
 [quote post title]  ← 真实需求帖标题（product_signal 表）
+[subreddit]         ← 对应 sub
 [article link]      ← 对应需求文 URL（B 线产出后）
+```
+
+### 选择优先序（B 线产品选择标准）
+```
+1️⃣ 有创始人邮箱（Starter Story 案例页 / 官网 Contact / WHOIS）
+2️⃣ Reddit 需求信号强（候选多、意图强）
+3️⃣ 品类有代表性（文章有传播性）
 ```
 
 ---
