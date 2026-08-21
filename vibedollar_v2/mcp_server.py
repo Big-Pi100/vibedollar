@@ -547,8 +547,19 @@ def vibe_leads(
         now_ts = time.strftime("%Y-%m-%d %H:%M:%S")
         posts_out = []
         for lid, url, title, subreddit, score, reason, intent, created, kw in leads:
+            # 2026-08-21: 加 post_id — 下游 MCP/API 免解析 URL 直接定位回帖
+            # (从标准 URL /comments/{post_id}/{slug}/ 提取, 兼容 praw submission(id=))
+            post_id = ""
+            try:
+                if url:
+                    m = url.split("/comments/")
+                    if len(m) > 1:
+                        post_id = m[1].split("/")[0]
+            except Exception:  # noqa: BLE001
+                post_id = ""
             posts_out.append({
-                "id": lid, "title": title, "url": url, "subreddit": subreddit,
+                "id": lid, "title": title, "url": url, "post_id": post_id,
+                "subreddit": subreddit,
                 "score": score, "reason": reason, "intent": {"level": intent},
                 "found_at": created, "kw": kw,
             })
