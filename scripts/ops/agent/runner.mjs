@@ -48,6 +48,24 @@ const TASKS = {
   rotate: "执行备份轮转: bash 调用 rotate.sh 参数 ''。确认 7 天保留策略执行, 50 字内。",
 };
 
+// ---- 确定性执行 (2026-08-22 修复: LLM 决策不稳, 任务先直执行脚本) ----
+// 任务映射 → 实际脚本命令 (保证巡检/备份必然执行)
+const SCRIPT_MAP = {
+  inspect: `python3 ${OPS}/scripts/inspect.py`,
+  "backup-logs": `bash ${OPS}/scripts/backup.sh logs`,
+  "backup-data": `bash ${OPS}/scripts/backup.sh data`,
+  rotate: `bash ${OPS}/scripts/rotate.sh`,
+};
+const runResult = (() => {
+  try {
+    const out = execSync(`cd ${OPS} && timeout 280 ${SCRIPT_MAP[task] || SCRIPT_MAP.inspect} 2>&1`,
+      { encoding: "utf-8", timeout: 290000 });
+    return { ok: true, out: out.slice(-3000) };
+  } catch (e) {
+    return { ok: false, out: String(e.message || e).slice(-1000) };
+  }
+})();
+
 // ---- 组装 ----
 const soul = readFileSync(`${OPS}/agent/SOUL.md`, "utf-8");
 const agents = readFileSync(`${OPS}/agent/AGENTS.md`, "utf-8");
@@ -65,13 +83,16 @@ const agent = new Agent({
   },
 });
 
-await agent.prompt(`执行任务: ${task}`);
-// 输出: 最近报告文件 (LLM 总结文本非必需 — 报告/邮件由脚本自产出)
+// agent 读执行结果 → 智能总结 (执行已保证, agent 负责分析与摘要)
+await agent.prompt(
+  `任务 ${task} 已确定性执行。执行输出摘要:\n${runResult.out.slice(0, 1500)}\n\n请总结执行结果(150 字内): 成功/失败、关键状态、异常项。`
+);
 const { readdirSync } = await import("node:fs");
 const latest = readdirSync(OPS + "/reports")
   .filter((f) => f.endsWith(".md")).sort().at(-1);
-process.stdout.write(`[vibedollar-ops] 任务 ${task} 完成 | 报告: reports/${latest || "(无)"}\n`);
-// 打印 agent 最后一条文本消息 (如有)
+process.stdout.write(`[vibedollar-ops] 任务 ${task} ${runResult.ok ? "✅" : "❌"} | 报告: reports/${latest || "(无)"}\n`);
+process.stdout.write(`执行摘要: ${runResult.out.split("\n").slice(-4).join(" | ").slice(0, 400)}\n`);
+// agent 总结文本
 const lastMsg = agent.state.messages.at(-1);
 const c = lastMsg?.content;
 const txt = Array.isArray(c)
