@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# vibedollar 备份 (运维机 43.160.194.26 执行, SSH 到业务机 214.151 拉取)
+# 用法: backup.sh data|logs|all
+# data: 每日全量 (mcp_store.db + creem_events.db + site/) → backup/data/<date>/
+# logs: 每小时增量 (run_log 导出 + 服务日志) → backup/logs/<date>/
+# 保留: 7 天滚动 (rotate.sh 由 agent 每日调用)
+set -uo pipefail
+
+BIZ="ubuntu@43.160.214.151"
+KEY="-i /home/ubuntu/.ssh/vibedollar_ops -o ConnectTimeout=20 -o StrictHostKeyChecking=accept-new"
+BASE="/opt/vibedollar-ops/backup"
+DATE=$(date +%Y%m%d)
+
+mode="${1:-all}"
+mkdir -p "$BASE/data/$DATE" "$BASE/logs/$DATE"
+
+if [[ "$mode" == "data" || "$mode" == "all" ]]; then
+  echo "[backup] 数据全量 → $BASE/data/$DATE"
+  for f in mcp_store.db creem_events.db; do
+    rsync -az --timeout=60 -e "ssh $KEY" "$BIZ:/opt/vibedollar/data/$f" "$BASE/data/$DATE/" \
+      && echo "  ✅ $f" || echo "  ❌ $f"
+  done
+  rsync -az --timeout=60 -e "ssh $KEY" "$BIZ:/opt/vibedollar/site/" "$BASE/data/$DATE/site/" \
+    && echo "  ✅ site/" || echo "  ❌ site/"
+fi
+
+if [[ "$mode" == "logs" || "$mode" == "all" ]]; then
+  echo "[backup] 日志增量 → $BASE/logs/$DATE"
+  # run_log 全表导出 (轻量, sqlite 只读)
+  ssh $KEY "$BIZ" "/opt/vibedollar/venv/bin/python -c \"
+import sqlite3
+c = sqlite3.connect('/opt/vibedollar/data/mcp_store.db')
+c.execute(\\\"CREATE TABLE IF NOT EXISTS _tmp_runlog_export AS SELECT * FROM run_log\\\")
+rows = c.execute(\\\"SELECT ts,event,ok,detail FROM run_log WHERE ts >= datetime('now','localtime','-25 hours')\\\").fetchall()
+with open('/tmp/runlog_export.tsv','w') as f:
+    for r in rows:
+        f.write('\\\\t'.join(str(x) for x in r) + '\\\\n')
+print(f'exported {len(rows)} rows')
+c.close()\"" > /dev/null 2>&1
+  rsync -az --timeout=60 -e "ssh $KEY" "$BIZ:/tmp/runlog_export.tsv" "$BASE/logs/$DATE/" \
+    && echo "  ✅ run_log (24h)" || echo "  ❌ run_log"
+  # 服务日志
+  ssh $KEY "$BIZ" "sudo journalctl -u mcp-server -u v3-backend --since '25 hours ago' --no-pager 2>/dev/null | tail -2000" \
+    > "$BASE/logs/$DATE/services.log" && echo "  ✅ services.log"
+fi
+
+echo "[backup] 完成 ($mode)"
