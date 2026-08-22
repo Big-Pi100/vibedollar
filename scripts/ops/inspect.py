@@ -141,7 +141,15 @@ def main():
     except Exception:
         pass
 
-    # 7. 业务运营告警 (2026-08-22 定稿逻辑)
+    # 8. SEO/GEO 告警 (每日基础检查)
+    seo = d.get("seo", {}) or {}
+    for name, item in seo.items():
+        if isinstance(item, dict) and item.get("code") != "200":
+            issues.append(("🔴", f"SEO {name}: HTTP {item.get('code')}"))
+        if name == "robots" and isinstance(item, dict) and item.get("code") == "200" and not item.get("has_sitemap_ref"):
+            issues.append(("🟡", "robots.txt 缺 Sitemap 引用"))
+        if name == "sitemap" and isinstance(item, dict) and item.get("code") == "200" and not item.get("urls"):
+            issues.append(("🟡", "sitemap.xml 空"))
     biz = d.get("biz", {}) or {}
     if biz.get("err"):
         issues.append(("🟡", f"业务指标读取失败: {biz['err'][:40]}"))
@@ -190,6 +198,20 @@ def main():
         L.append(f"- 充值: 今日 ${biz.get('credit_today_usd', 0)} ({biz.get('credit_today_n', 0)} 笔) | 累计 ${biz.get('credit_total_usd', 0)}")
         L.append(f"- 订阅: active {biz.get('subs_active', 0)} | 扣费线索今日 {biz.get('delivered_today', '?')}")
         L.append(f"- 付费事件: {biz.get('creem_events', '?')} 条 / 未处理 {biz.get('creem_unhandled', '?')} 条")
+    L.append("\n## SEO/GEO (每日基础)")
+    seo = d.get("seo", {}) or {}
+    if seo:
+        for name, item in seo.items():
+            if isinstance(item, dict):
+                extra = ""
+                if name == "robots" and "has_sitemap_ref" in item:
+                    extra = f" sitemap_ref={'✅' if item.get('has_sitemap_ref') else '❌'}"
+                elif name == "sitemap":
+                    extra = f" urls={item.get('urls', 0)}"
+                elif name == "llms" and "has_mcp" in item:
+                    extra = f" mcp={'✅' if item.get('has_mcp') else '❌'}"
+                mark = "✅" if item.get("code") == "200" else "🔴"
+                L.append(f"- {mark} {name}: HTTP {item.get('code')}{extra}")
     cost = d.get("cost", {})
     if cost:
         L.append(f"\n## LLM 成本: ¥{cost.get('yuan', 0)} 今日 ({cost.get('n', 0)} 次调用)")

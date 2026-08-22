@@ -146,4 +146,27 @@ try:
 except Exception as e:
     OUT["biz"] = {"err": str(e)[:60]}
 
+# 8. SEO/GEO 每日基础检查 (2026-08-22: 爬虫视角站点可访问性)
+try:
+    seo = OUT.setdefault("seo", {})
+    for name, url, check in [
+        ("home", "https://vibedollar.net/", "200"),
+        ("robots", "https://vibedollar.net/robots.txt", "robots"),
+        ("sitemap", "https://vibedollar.net/sitemap.xml", "sitemap"),
+        ("llms", "https://vibedollar.net/llms.txt", "llms"),
+    ]:
+        code = sh(f"curl -s -m 12 -o /dev/null -w '%{{http_code}}' '{url}'")
+        seo[name] = {"code": code}
+        if check == "robots" and code == "200":
+            body = sh(f"curl -s -m 12 '{url}'")
+            seo[name]["has_sitemap_ref"] = "Sitemap" in body
+        if check == "sitemap" and code == "200":
+            body = sh(f"curl -s -m 12 '{url}'")
+            seo[name]["urls"] = body.count("<url>")
+        if check == "llms" and code == "200":
+            body = sh(f"curl -s -m 12 '{url}'")
+            seo[name]["has_mcp"] = "mcp" in body.lower()
+except Exception as e:
+    OUT["seo"] = {"err": str(e)[:60]}
+
 print(json.dumps(OUT, ensure_ascii=False))
