@@ -185,7 +185,14 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
         return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
                 "pooled": 0, "t": round(time.time() - t0, 1)}
 
-    # 3. 产品上下文打分 (product_en 英文 + sd_json 供需恒值) — V2→V3 切换: 中文需翻译
+    # 3. 方案 C (2026-08-22 用户定稿, 见 investigation-scoring-path §6-C):
+    #    评分历史 ≥ GRACE_SCORE_THRESHOLD → 交还用户 (raw 入池, 不调系统 LLM)
+    #    冷启动 → 现有系统预打分 (用户拿到排序好的候选, 体验更优)
+    #    语义: v3.1 决策 5 纯用户评分 — 用户评分定去留, 系统只做抽检 (audit_sample)
+    if _has_user_scoring(sub_id):
+        return _pool_raw(posts, pid, kws, sub_id, info, t0)
+
+    # 4. 产品上下文打分 (product_en 英文 + sd_json 供需恒值) — V2→V3 切换: 中文需翻译
     product_for_score = _product_en(sub_id, info["product"], cfg)
     items = [{"id": i, "text": _lead_text(p), "comments": []}
              for i, p in enumerate(posts)]
@@ -259,6 +266,82 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
 
     return {"ok": True, "sub_id": sub_id, "kws": len(kws), "matched": len(posts),
             "scored": len(scores), "pooled": pooled,
+            "comments_pooled": comments_pooled,
+            "t": round(time.time() - t0, 1)}
+
+
+# ── 方案 C: 冷启动预打分 → 评分历史 ≥3 → 交还用户 (2026-08-22) ──
+GRACE_SCORE_THRESHOLD = 3  # 交还判定: 对齐 word_optimizer.MIN_SAMPLE_FOR_TRUST
+
+
+def _has_user_scoring(sub_id: int) -> bool:
+    """该订阅是否有 ≥N 条用户评分历史 (交还判定: 用户已证明会自己打分)。"""
+    c = _conn()
+    try:
+        n = c.execute(
+            "SELECT COUNT(*) FROM scoring_feedback WHERE sub_id=? AND user_verdict != ''",
+            (sub_id,)).fetchone()[0]
+        return n >= GRACE_SCORE_THRESHOLD
+    finally:
+        c.close()
+
+
+def _pool_raw(posts: list[dict], pid: int, kws: list[str], sub_id: int,
+              info: dict, t0: float) -> dict:
+    """交还模式: raw 入池 (不调系统 LLM, 用户评分定去留)。
+
+    score=post_store.score (红迪热度) 排序; reason 标注"候选（未预评分）"
+    让用户知道这是原始候选 (v3.1 决策 2); 写 scored_posts 防重复匹配;
+    评论线索照常 (评论本来就 raw 模式, 与交还语义一致)。
+    """
+    c = _conn()
+    pooled = 0
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    top_kws_pairs: list[tuple[str, str]] = []
+    per_kw: dict[str, list[int]] = {}
+    try:
+        for p in posts:
+            sc = int(p.get("score") or 0)
+            _kw = p.get("kw") or ""
+            if _kw:
+                st = per_kw.setdefault(_kw, [0, 0])
+                st[0] += 1
+            # 防重: 与预打分同语义 — 已入池/已评分永不重入
+            if p.get("url"):
+                c.execute(
+                    "INSERT OR IGNORE INTO scored_posts (sub_id, url, score, scored_at) "
+                    "VALUES (?,?,?,?)",
+                    (sub_id, p.get("url"), sc, now))
+            cur = c.execute(
+                "INSERT OR IGNORE INTO lead_pool "
+                "(sub_id, api_key, url, title, subreddit, score, reason, intent, status, created_at, kw) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (sub_id, info["api_key"], p.get("url") or "", p.get("title") or "",
+                 p.get("sub") or "", sc, "候选（未预评分）", "unknown",
+                 "new", now, _kw))
+            if cur.rowcount:
+                pooled += 1
+                top_kws_pairs.append((p.get("sub") or "", _kw))
+                if _kw:
+                    per_kw[_kw][1] += 1
+        c.commit()
+    finally:
+        c.close()
+    from vibedollar_v2.pipeline.sub_system import record_top_kws
+    for sub, kw in top_kws_pairs:
+        record_top_kws(sub, kw)
+    try:
+        from vibedollar_v2.pipeline.feedback import record_kw
+        for kw in dict.fromkeys(list(per_kw.keys()) + [k for k in kws]):
+            matched, n_pooled = per_kw.get(kw, (0, 0))
+            record_kw(kw, "", matched, False, n_pooled)
+    except Exception:  # noqa: BLE001
+        pass
+    comments_pooled = _match_comments(pid, kws, info, sub_id, kws)
+    if comments_pooled:
+        pooled += comments_pooled
+    return {"ok": True, "sub_id": sub_id, "kws": len(kws), "matched": len(posts),
+            "scored": 0, "pooled": pooled, "mode": "raw",
             "comments_pooled": comments_pooled,
             "t": round(time.time() - t0, 1)}
 
