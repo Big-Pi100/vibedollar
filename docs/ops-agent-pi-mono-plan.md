@@ -1,7 +1,16 @@
 # vibedollar 运维 Agent 方案（pi-mono + 独立 VPS）
 
 > **日期**: 2026-08-22
-> **状态**: 方案初稿，待用户确认后实施
+> **状态**: 调查完成（E://pi + 43.160.194.26 已有信息已核实），待确认后实施
+> **关键调查发现**:
+> - E://pi = pi-mono 本地源码 clone（packages: agent/ai/client/coding-agent/server/storage/tui 等 9 包）
+> - 43.160.194.26 = 已有腾讯云新加坡 VPS（非新购）——Agent 生存实验系统部署地
+>   SSH: ubuntu@43.160.194.26 + sg_key.pem（E://WorkBuddy//2026-07-20-14-46-37//）
+>   Node v22.23.1 ✅ / nginx ✅ / 面板 pi.keyievolution.fun（127.0.0.1:8088 反代 80）
+> - **内存约束**: 957M 总（541M 已用 / 268M available）——常驻 Node 服务不可行
+>   （dsh 部署教训: Node web 初始化 600-800M 直接 OOM）→ **必须 cron 触发型**
+> - 磁盘: 23G 可用（备份空间充足 ✅）
+> - SURVIVAL 系统当前未运行（无 pi/survival 服务，仅 nginx/warp）
 > **目标**: 巡检任务 + 日志备份 + 数据备份迁至 43.160.194.26 VPS，
 >          用 pi-mono 构建执行 agent —— **隔离故障域**（业务 VPS 挂了也能恢复数据）
 
@@ -75,6 +84,13 @@ github.com/badlogic/pi-mono — TypeScript Agent 框架（OpenClaw/ClawdBot 内�
   sessions/        — 会话树 JSONL（每次运行留痕）
 ```
 
+### 触发方式（2026-08-22 调查后调整: cron 触发型, 非常驻）
+```
+约束: 957M 内存仅 268M 可用 → 常驻 Node agent 会 OOM（dsh 教训）
+方案: cron 每次触发拉起 agent → 执行任务 → 退出
+  峰值内存: Node 脚本 50-100M（可接受）✅
+```
+
 ### 定时（cron）
 ```
 每小时: inspect_* → 报告邮件
@@ -120,15 +136,24 @@ github.com/badlogic/pi-mono — TypeScript Agent 框架（OpenClaw/ClawdBot 内�
 
 ---
 
-## 七、待确认（实施前）
+## 七、调查结论 + 剩余待确认
 
+### 已调查确认（无需再问）
 ```
-① 43.160.194.26 登录方式（SSH 用户/密钥/IP 段——配 ~/.ssh/config 别名）
-② 备份范围确认（数据 2 DB + 日志 + 站点 site/？）
-③ pi-mono 安装方式（npm 包轻量 vs 源码 clone 功能全）
-④ 巡检范围（沿用 6 项？）
-⑤ 切换方式（本地 automation 停掉由 agent 接管 / 双跑观察）
-⑥ LLM 配置（DeepSeek API key 用于 agent——复用现有 key？）
+✅ ① SSH: ubuntu@43.160.194.26 + sg_key.pem（E://WorkBuddy//2026-07-20-14-46-37//）
+       实测连通（free 957M/268M avail, disk 23G）
+✅ ② pi-mono: E://pi 本地源码（9 包 monorepo）——部署到 VPS 用源码或构建产物
+✅ ③ VPS 基建: Node 22.23.1 / nginx（反代 80）/ 面板 pi.keyievolution.fun
+✅ ④ 触发方式: cron 触发型（内存约束 268M available）
+```
+
+### 剩余确认（默认值 + 用户可改）
+```
+⑤ 巡检范围: 默认沿用现有 6 项（服务/调度/数据/成本/资源/邮件）
+⑥ 备份范围: 默认 mcp_store.db + creem_events.db + site/ + run_log（7 天滚动）
+⑦ agent LLM: 默认复用 DeepSeek（业务 .env 的 DEEPSEEK_API_KEY）
+⑧ 切换方式: 默认双跑观察 3 天再停本地 automation
+⑨ 备份拉取方向: 运维机 SSH 到业务机 rsync（业务机只读密钥）
 ```
 
 ---
