@@ -11,6 +11,12 @@
 >   （dsh 部署教训: Node web 初始化 600-800M 直接 OOM）→ **必须 cron 触发型**
 > - 磁盘: 23G 可用（备份空间充足 ✅）
 > - SURVIVAL 系统当前未运行（无 pi/survival 服务，仅 nginx/warp）
+> - **VPS 现有服务 (2026-08-22 18:30 调查)**:
+>   - Reddit API 代理（/opt/reddit——OAuth 中转, express+redis+限流, 运行中）
+>   - Reddit CDN 静态代理（/usr/local/bin/reddit-proxy-v8.py, 运行中）
+>   - Xray socks（127.0.0.1:10001）+ cloudflared 隧道
+>     → socks.keyievolution.fun（新加坡出口代理——"VPN 转接代码"）
+>   - **pi-mono 未安装**（本地 E://pi 有源码, 需部署）
 > **目标**: 巡检任务 + 日志备份 + 数据备份迁至 43.160.194.26 VPS，
 >          用 pi-mono 构建执行 agent —— **隔离故障域**（业务 VPS 挂了也能恢复数据）
 
