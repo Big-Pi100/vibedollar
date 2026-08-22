@@ -140,7 +140,8 @@ def run_subscription_pipeline(sub_id: int, product: str, api_key: str) -> int:
     from vibedollar_v2.pipeline.modules.reddit_collector import (
         collect_multi_source, exclude_delivered,
     )
-    from vibedollar_v2.pipeline.providers.anysearch_provider import AnySearchProvider
+    # 2026-08-22 清理: AnySearch 移除 (返回网页非 Reddit, 词搜已弃用 —
+    # 订阅后台与词搜统一纯 ArcticShift 锚点式)
     from vibedollar_v2.pipeline.providers.arctic_shift_provider import ArcticShiftProvider
     from vibedollar_v2.pipeline.providers.prowlo_provider import ProwloProvider
 
@@ -222,8 +223,8 @@ def run_subscription_pipeline(sub_id: int, product: str, api_key: str) -> int:
         keywords = [x["kw"] for x in kw_angles][:12]
         print(f"[sub-backend] sub={sub_id} 稳态: {len(keywords)} 词 + {len(subs)} subs")
 
-    # [2] 多源搜索
-    providers = [ArcticShiftProvider(), AnySearchProvider()]
+    # [2] 多源搜索 (2026-08-22: AnySearch 移除 — 纯 ArcticShift 锚点式)
+    providers = [ArcticShiftProvider()]
     if os.getenv("PROWLO_KEY"):
         providers.append(ProwloProvider())
 
@@ -241,8 +242,6 @@ def run_subscription_pipeline(sub_id: int, product: str, api_key: str) -> int:
             retry_providers = []
             if "arctic_shift" in failed:
                 retry_providers.append(ArcticShiftProvider())
-            if "anysearch" in failed:
-                retry_providers.append(AnySearchProvider())
             if retry_providers:
                 posts2, meta2 = collect_multi_source(
                     keywords[:6], retry_providers, max_results=15, sub_anchors=subs,
