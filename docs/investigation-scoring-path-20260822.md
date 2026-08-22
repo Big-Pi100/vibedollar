@@ -140,3 +140,60 @@ _gen_kws                       4 次 ¥0.007  （词生成）
 
 - [ ] 方案选择（A 保留+同步 / B 彻底迁移 / C 混合）
 - [ ] 实施
+
+---
+
+## 七、补充核实（2026-08-22 20:50 第二轮：优化循环 + 回传打分消费方）
+
+### 7.1 用户评分后自动优化词池/sub 池？（有 ✅）
+```
+词池回灌 consume_feedback（daily）:
+  用户评 irrelevant → 关联词 avg_score -3 降权（带信任度护栏:
+  一致率<60% 用户降权减半, 防恶意污染）→ _weak_kws → 弱词淘汰/换新
+sub 关联 record_top_kws（命中入池时）: (sub↔kw) → sub_feedback.top_kws(≤20)
+sub 换血（daily）: 各订阅产品每日≤1 次（sub_optimize_log 冷却）
+今日: [guard] 20:31 checked=8 triggered=0（运行正常, 未触发=达标/冷却）
+```
+
+### 7.2 判断能否达到订阅承诺？（有 ✅）
+```
+check_user_commitment（daily 承诺检查）: active 订阅 → projected/quota 缺口
+  → can_fulfill + is_active → 缺口最大优先
+commitment_guard（V3 接管, 全局上限 6）: 承诺不兑现才触发 LLM 词优化
+今日: daily commitment=2（2 用户缺口, B 线新订阅积累期, 预期内）
+     guard triggered=0（每日上限/冷却/缺口阈值未满足）
+```
+
+### 7.3 优化循环在跑吗？（在跑 ✅ 今日 run_log 验证）
+```
+[guard] 20:31 checked=8 triggered=0 ✅
+[audit] 16:29 sampled=1 downgraded=1 ✅（抽检 15% + 一致率降权执行）
+[daily] 16:29 blood=8 commitment=2 ✅（sub 换血 + 承诺报告）
+```
+
+### 7.4 需要用户回传打分吗？（需要, 闸门强制 ✅）
+```
+vibe_leads 领取 → sent → 未回传 → 锁下一批（pending 带 id 要求回传）
+用户实测"回传打分才解锁下一批" = 批次闸门（v3.1 决策 6）✅
+```
+
+### 7.5 回传打分在交叉验证和优化循环中的消费方（都在用 ✅）
+| 消费方 | 时机 | 用途 |
+|--------|------|------|
+| 闸门/计费 | 领取后即时 | relevant → 计费（配额→钱包）+ 解锁；irrelevant → 也解锁 |
+| 优化循环 | daily consume_feedback | irrelevant → 词降权（信任度护栏）→ 词池优化 |
+| 交叉验证 | daily audit_sample | 已回传抽 15% → 系统复核 → 一致率<60% 且样本≥3 → 用户反馈降权（防污染）|
+
+### 7.6 交叉验证语义澄清
+```
+audit_sample = 系统抽检复核（v3.1 决策 3 防作弊）✅
+但不否决计费（relevant 照常计费; audit 只影响用户反馈可信度）
+"无交叉验证"若指"用户评分不被系统推翻"——设计如此; 系统有抽检护栏
+```
+
+### 7.7 结论（补充后）
+```
+优化闭环完整且在跑（评分→回灌→优化→承诺检查→抽检护栏）
+用户评分 = 主流程关键（闸门/计费/优化/验证全依赖回传）
+路径①系统预打分仍在（见 §五/§六, 待用户定夺 A/B/C）
+```
