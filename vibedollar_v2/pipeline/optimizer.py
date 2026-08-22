@@ -240,7 +240,7 @@ def maybe_optimize() -> dict:
 ROLLBACK_OBS = 3          # 观察窗口: 新词 query_count >= 3 后评估
 ROLLBACK_HIT_RATIO = 0.5  # 新词 hit_rate < 被替换词 hit_rate × 0.5 → 回滚
 ROLLBACK_MIN_ABS = 1.0    # 绝对下界: 新词 avg_score < 1 才回滚 (防旧词 avg 极低永不回滚)
-OPTIMIZE_N = 3            # 每次生成新词/sub 数量
+OPTIMIZE_N = 5            # 每次生成新词/sub 数量 (2026-08-22 用户定调: 3→5)
 
 
 def _load_opt_prompt() -> str:

@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent.parent
 DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 
-INIT_KW_COUNT = 25   # 每产品初始词数
+INIT_KW_COUNT = 40   # 每产品初始词数 (2026-08-22 用户定调: 扩大长尾词匹配源)
 
 INIT_PROMPT = """你是 Reddit 获客关键词研究员。基于产品描述, 生成目标客户会使用的搜索词/短语。
 
