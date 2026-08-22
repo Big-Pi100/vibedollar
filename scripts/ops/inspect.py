@@ -172,7 +172,8 @@ def main():
     L.append("\n## 调度心跳")
     for evt, info in hb.items():
         if info:
-            L.append(f"- {evt}: {info['ts']} ok={info['ok']}")
+            det = f" | {info.get('detail','')}" if info.get("detail") else ""
+            L.append(f"- {evt}: {info['ts']} ok={info['ok']}{det}")
         else:
             L.append(f"- {evt}: (无)")
     L.append("\n## 数据健康")

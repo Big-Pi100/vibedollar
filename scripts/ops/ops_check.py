@@ -29,9 +29,9 @@ try:
     c = sqlite3.connect(DB)
     for e in ("pull_sub", "pipeline", "words", "guard", "daily"):
         r = c.execute(
-            "SELECT ts, ok FROM run_log WHERE event=? ORDER BY id DESC LIMIT 1",
+            "SELECT ts, ok, substr(detail,1,80) FROM run_log WHERE event=? ORDER BY id DESC LIMIT 1",
             (e,)).fetchone()
-        OUT["hb"][e] = {"ts": r[0], "ok": r[1]} if r else None
+        OUT["hb"][e] = {"ts": r[0], "ok": r[1], "detail": r[2] or ""} if r else None
     # 3. 数据
     for k, sql in [
         ("lead_new", "SELECT COUNT(*) FROM lead_pool WHERE status='new'"),
