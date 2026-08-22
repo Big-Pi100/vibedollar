@@ -28,8 +28,8 @@ Key tools:
 
 - `vibe_register` / `vibe_verify` — two-step signup; the API key is emailed to you.
 - `vibe_recover_key` / `vibe_recover_verify` — recover a lost API key via email verification.
-- `vibe_subscribe` — subscribe a product (describe it); candidate leads accumulate in the background.
-- `vibe_leads` — claim candidate leads (free): posts and comments with author, full text, subreddit, system reference score, and post_id / comment_id for precise location.
+- `vibe_subscribe` — subscribe a product (describe it); candidate leads accumulate in the background. Optional `enable_competitor_kw=false` to exclude competitor-comparison signals.
+- `vibe_leads` — claim candidate leads (free): posts and comments with author, full text, subreddit, system reference score, source type (direct demand / competitor comparison / comment), and post_id / comment_id for precise location.
 - `vibe_submit_score` — score candidates; only `relevant` verdicts are billed (1 lead = 1 quota).
 - `vibe_delivered` / `vibe_get_delivered` — your delivered leads (scored relevant) for follow-up.
 - `vibe_mark_leads` — mark lead outcome (valid / invalid / contacted).
