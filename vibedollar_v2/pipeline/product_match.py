@@ -180,6 +180,22 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
                     "pooled": 0, "err": f"词表空, 自动初始化异常: {e}", "t": round(time.time() - t0, 1)}
 
     # 2. FTS5 匹配 (打分预算 ≤40)
+    # 2026-08-22: 竞品词开关 — enable_competitor_kw=0 → 排除 competitor 词
+    try:
+        _en = _conn()
+        en = _en.execute(
+            "SELECT enable_competitor_kw FROM product_subs WHERE id=?",
+            (sub_id,)).fetchone()
+        _en.close()
+        if en is not None and en[0] == 0:
+            _ct = _conn()
+            comp_words = {r[0] for r in _ct.execute(
+                "SELECT kw FROM product_keywords WHERE product_id=? AND kw_type='competitor'",
+                (pid,)).fetchall()}
+            _ct.close()
+            kws = [k for k in kws if k not in comp_words]
+    except Exception:
+        pass  # 配置读取失败 → 全量匹配 (保守)
     posts = match_posts(pid, kws, limit=SCORE_BUDGET, sub_id=sub_id)
     if not posts:
         return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,

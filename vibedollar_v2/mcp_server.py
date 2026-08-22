@@ -132,6 +132,8 @@ def _init_db() -> sqlite3.Connection:
     _migrate_add_column(conn, "product_subs", "sd_json", "TEXT DEFAULT ''")
     _migrate_add_column(conn, "product_subs", "product_id", "INTEGER DEFAULT 0")
     _migrate_add_column(conn, "product_subs", "product_en", "TEXT DEFAULT ''")
+    # 2026-08-22 用户定调: 竞品词开关 (默认开启; 关闭后领取/匹配跳过竞品对比帖)
+    _migrate_add_column(conn, "product_subs", "enable_competitor_kw", "INTEGER DEFAULT 1")
     conn.execute("""CREATE TABLE IF NOT EXISTS scoring_feedback (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         api_key TEXT NOT NULL,
@@ -487,12 +489,17 @@ def vibe_delivered(
 @mcp.tool()
 def vibe_subscribe(
     product: str,
+    enable_competitor_kw: bool = True,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """订阅一个产品监控 — 后台持续分析 Reddit, 线索自动积累, 随时 vibe_leads 秒回。
 
     用户只给 product (如 "lawn care scheduling app"), 系统自动完成分析。
     创建后立即开始, 之后每天持续运行。
+
+    enable_competitor_kw (可选, 默认 True):
+      开启时包含竞品对比信号 (如 "X alternative" 类帖, 供参考);
+      关闭时只给直接需求帖 (长尾痛点/求方案), 过滤竞品对比帖。
 
     消耗现有配额: vibe_leads 领取线索时计入月配额。
     """
@@ -527,8 +534,9 @@ def vibe_subscribe(
         # 创建订阅
         now = time.strftime("%Y-%m-%d %H:%M:%S")
         cur = conn.execute(
-            "INSERT INTO product_subs (api_key, product, status, created_at) VALUES (?,?,?,?)",
-            (key, product, "active", now))
+            "INSERT INTO product_subs (api_key, product, status, created_at, enable_competitor_kw) "
+            "VALUES (?,?,?,?,?)",
+            (key, product, "active", now, 1 if enable_competitor_kw else 0))
         sub_id = cur.lastrowid
         # 2026-08-20 Review P0 修复: products 实体关联 (product_id=0 → 词表挂不上 → 0 候选)
         conn.execute(
@@ -603,7 +611,7 @@ def vibe_leads(
 
         # 验证订阅归属
         sub = conn.execute(
-            "SELECT id, product, status FROM product_subs WHERE id=? AND api_key=?",
+            "SELECT id, product, status, enable_competitor_kw FROM product_subs WHERE id=? AND api_key=?",
             (subscription_id, key)).fetchone()
         if not sub:
             return {"ok": False, "error": "订阅不存在或不属于你"}
@@ -641,11 +649,13 @@ def vibe_leads(
                     "cost_usd": 0.0}
 
         # 取候选 (status='new', 未评分状态, 不扣费)
+        # 2026-08-22: 竞品词开关 — enable=0 时领取过滤竞品对比帖
+        comp_filter = "" if (sub[3] if len(sub) > 3 else 1) else " AND kw_type != 'competitor'"
         leads = conn.execute(
             "SELECT id, url, title, subreddit, score, reason, intent, created_at, "
             "kw, comment_id, kw_type "
-            "FROM lead_pool WHERE sub_id=? AND api_key=? AND status='new' "
-            "ORDER BY score DESC LIMIT ?",
+            "FROM lead_pool WHERE sub_id=? AND api_key=? AND status='new'" + comp_filter +
+            " ORDER BY score DESC LIMIT ?",
             (subscription_id, key, fetch_n)).fetchall()
 
         if not leads:
