@@ -4,7 +4,7 @@
 四层调度:
 - 60s:   sub_pull.tick_once() — sub 自适应拉取 → post_store (含三态/熔断)
 - 30min: product_match.run_product_pipeline — 全部 active 订阅匹配打分 → lead_pool
-- 30min: run_word_searches — 词池排期搜索 (AnySearch → post_store, §4.2 承诺落地)
+- 30min: run_word_searches — 词池排期搜索 (ArcticShift 锚点式 → post_store)
 - 每日:  sub_system.optimize_sub_pool 换血 + 词优化 + 承诺检查报告
 
 CLI: python -m vibedollar_v2.v3_scheduler --once / --pipeline / --words / --daily / --daemon
@@ -254,16 +254,84 @@ def run_daily(cfg) -> dict:
     return {"word": word, "blood": blood, "commitment": commit, "roll": roll}
 
 
-def run_word_searches() -> dict:
-    """词池排期搜索 (§4.2 + §4.5 review 修复: '发现新 sub' 闭环)。
+_STOPWORDS = {"a", "an", "the", "to", "for", "from", "with", "without", "and",
+              "or", "of", "in", "on", "how", "what", "where", "why", "reddit",
+              "people", "someone", "anyone", "make", "get", "find", "best",
+              "free", "online", "tool", "software", "app", "into", "your", "my",
+              # 2026-08-22: 意图动词 (非核心名词, 跳过取核心名词短语)
+              "write", "turn", "create", "convert", "explain", "use", "learn",
+              "need", "want", "build", "start", "grow", "help", "without",
+              "knowing", "anything", "plain", "english", "sentence", "words"}
 
-    pending + ref_count>0 + 当日未搜 → AnySearch 全站搜 → post_store 入库
-    → 结果帖 subreddit 提取 → sub_pull.ensure_sub 入池 (新 sub 1h 起步)
-      (§4.5: 词搜发现新 sub 候选入池 — 不再只依赖 M-sub 换血)
-    → mark_searched (当日去重) / 失败 mark_failed (退避→超限 failed)
+
+def _kw_query(kw: str, max_words: int = 2) -> str:
+    """词核心短语 (2026-08-22: 长短语 sub 内 title 搜索精确匹配命中率低)。
+
+    "excel formula from text description" → "excel formula" (2 词)
+    实测: 2 词短语 r/excel 有结果, 3 词精确短语基本无命中。
+    """
+    words = [w.lower() for w in kw.split()
+             if w.lower() not in _STOPWORDS and len(w) >= 3]
+    return " ".join(words[:max_words]) or kw
+
+
+def _kw_core(kw: str) -> str:
+    """词核心词 (首个非停用词) — fallback 前缀搜 sub 用。"""
+    for w in kw.split():
+        w2 = w.lower()
+        if w2 not in _STOPWORDS and len(w2) >= 3:
+            return w2
+    return (kw.split() or [""])[0]
+
+
+def _kw_anchor_subs(kw: str, c, prov=None, limit: int = 3) -> list[str]:
+    """词 → 锚点 sub (2026-08-22 改造: 词搜改 ArcticShift 锚点式)。
+
+    ① 词关联订阅 (product_keywords → product_subs) → 订阅历史命中 sub
+       (lead_pool.subreddit)
+    ② 无历史 → 词核心词前缀搜 sub (search_subreddits_by_prefix, 相关性锚点)
+    ③ 最终 fallback → 全局活跃 sub 池 (interval 升序, 高频优先)
+    """
+    sub_ids = [r[0] for r in c.execute(
+        "SELECT DISTINCT ps.id FROM product_keywords pk JOIN product_subs ps "
+        "ON ps.product_id = pk.product_id WHERE pk.kw=? AND pk.status='active'",
+        (kw,))]
+    subs: list[str] = []
+    for sid in sub_ids:
+        subs += [r[0] for r in c.execute(
+            "SELECT DISTINCT subreddit FROM lead_pool "
+            "WHERE sub_id=? AND subreddit!='' LIMIT ?", (sid, limit))]
+    subs = list(dict.fromkeys(s for s in subs if s))
+    if not subs and prov is not None:
+        core = _kw_core(kw)
+        if core:
+            try:
+                subs = prov.search_subreddits_by_prefix(core, limit=limit) or []
+            except Exception:  # noqa: BLE001 — 前缀搜失败降级全局池
+                subs = []
+    if not subs:
+        subs = [r[0] for r in c.execute(
+            "SELECT sub FROM sub_pull_state "
+            "WHERE sub!='' ORDER BY current_interval ASC, last_pull_at ASC LIMIT ?",
+            (limit,))]
+    return subs[:limit]
+
+
+def run_word_searches() -> dict:
+    """词池排期搜索 (2026-08-22 改造: AnySearch 全局搜 → ArcticShift 锚点式)。
+
+    背景: AnySearch CLI 返回网页而非 Reddit 帖 (解析空转, 全系统词搜断)。
+    ArcticShift 无全局搜索 → 词搜改 sub 锚点 + sub 内关键词搜索
+    (search_by_query), 与用户架构理解一致 (sub 为锚点 + 关键词)。
+
+    pending + ref_count>0 + 当日未搜 → 每词取锚点 sub
+    → ArcticShift search_by_query(sub, kw) sub 内搜词 → post_store 入库
+    → 新命中 sub ensure_sub 入池 (保留 §4.5) + 评论层 (C1 锚点搜评论, 保留)
+    → mark_searched / mark_failed
     """
     from vibedollar_v2.pipeline import word_pool, post_store, sub_pull
-    from vibedollar_v2.pipeline.providers.anysearch_provider import AnySearchProvider
+    from vibedollar_v2.pipeline.providers.arctic_shift_provider import (
+        ArcticShiftProvider)
     today = time.strftime("%Y-%m-%d")
     c = word_pool._conn()
     try:
@@ -275,48 +343,58 @@ def run_word_searches() -> dict:
         c.close()
     if not kws:
         return {"searched": 0, "detail": []}
-    prov = AnySearchProvider()
+    prov = ArcticShiftProvider()
     detail, n_new_total, n_new_sub = [], 0, 0
     for kw in kws:
         try:
-            posts = prov.search_posts(kw, limit=WORD_SEARCH_LIMIT)
+            # 词 → 锚点 sub → sub 内关键词搜 (ArcticShift)
+            c2 = word_pool._conn()
+            try:
+                anchor_subs = _kw_anchor_subs(kw, c2, prov=prov)
+            finally:
+                c2.close()
+            posts: list[dict] = []
+            fetched_subs: list[str] = []
+            # 2026-08-22: 长短语 sub 内搜返回 0 → 用核心短语 (2-3 词)
+            query = _kw_query(kw)
+            for sub in anchor_subs:
+                rc = prov.search_by_query(sub, query, limit=5, days=30)
+                got = rc if isinstance(rc, list) else (rc.get("data") or [])
+                if got:
+                    for p in got:
+                        if isinstance(p, dict):
+                            p.setdefault("subreddit", sub)
+                    posts.extend(got)
+                    fetched_subs.append(sub)
             n = post_store.upsert_posts(posts)
             word_pool.mark_searched(kw)
-            # §4.5: 结果帖 subreddit → sub 入池 (幂等; ensure_sub 已存在保留间隔)
+            # §4.5: 结果帖 subreddit → sub 入池 (幂等)
             new_subs: list[str] = []
             for p in posts:
                 sub = (p.get("subreddit") or "").lstrip("r/")
                 if not sub:
                     continue
                 r = sub_pull.ensure_sub(sub)
-                # 2026-08-20 Review D3 修复: 用 created 判新增 (原 interval==3600
-                # 误报已存在且间隔恰为 1h 的 sub; 刚复活也误报)
                 if r.get("created"):
-                    new_subs.append(sub)  # 新增入池 (非已存在)
-            detail.append({"kw": kw[:30], "fetched": len(posts), "new": n,
+                    new_subs.append(sub)
+            detail.append({"kw": kw[:30], "anchor_subs": fetched_subs,
+                           "fetched": len(posts), "new": n,
                            "new_subs": new_subs})
             n_new_total += n
             n_new_sub += len(new_subs)
-            # 2026-08-21 评论级线索 (C1: 帖子搜结果 sub 锚点):
-            # 结果帖 sub → 评论搜 (body 含词) → comment_store (订阅匹配再打分)
+            # 评论级线索 (C1): 命中 sub 锚点 → 评论搜 (body 含词)
             try:
-                from vibedollar_v2.pipeline.providers.arctic_shift_provider import (
-                    ArcticShiftProvider)
-                c_subs = [s.lstrip("r/") for p in posts
-                          if (s := (p.get("subreddit") or "").lstrip("r/"))]
-                c_subs = list(dict.fromkeys(c_subs))[:COMMENT_ANCHOR_SUBS]
+                c_subs = [s for s in fetched_subs if s][:COMMENT_ANCHOR_SUBS]
                 if c_subs:
-                    arctic = ArcticShiftProvider()
                     n_comm = 0
                     for csub in c_subs:
-                        rc = arctic.search_comments_by_body(
-                            csub, kw, limit=COMMENT_SEARCH_LIMIT, days=COMMENT_SEARCH_DAYS)
+                        rc = prov.search_comments_by_body(
+                            csub, query, limit=COMMENT_SEARCH_LIMIT, days=COMMENT_SEARCH_DAYS)
                         for cm in (rc.get("data") or []):
                             cm["kw"] = kw
                         n_comm += post_store.upsert_comments(rc.get("data") or [])
                     if n_comm:
                         detail[-1]["comments"] = n_comm
-                        n_new_total += 0  # 评论不计入帖子 new 口径
             except Exception:  # noqa: BLE001 — 评论层失败不影响词搜主流程
                 pass
         except Exception as e:  # noqa: BLE001

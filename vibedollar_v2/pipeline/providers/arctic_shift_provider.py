@@ -209,7 +209,11 @@ class ArcticShiftProvider(BaseProvider):
         """
         import urllib.parse
         q = urllib.parse.quote(subreddit)
-        kw = urllib.parse.quote(query)
+        # 2026-08-22: 多词 title 短语 FTS 需单引号 (同 comments body 处理, 否则 422)
+        raw_kw = query.strip()
+        if " " in raw_kw:
+            raw_kw = f"'{raw_kw}'"
+        kw = urllib.parse.quote(raw_kw)
         after = int(time.time()) - days * 86400
         before = int(time.time())  # v4.0: 显式 before 时间窗 (实测必须, 否则大版块超时)
         url = (f"{ENDPOINT}/posts/search?subreddit={q}&limit={min(limit, 5)}"
@@ -272,8 +276,9 @@ class ArcticShiftProvider(BaseProvider):
             return []
         out = []
         for s in data["data"]:
-            name = s.get("name") or ""
-            if not name:
+            # Reddit sub 对象: name=t5_xxx (id), display_name=真实 sub 名
+            name = s.get("display_name") or s.get("name") or ""
+            if not name or name.startswith("t5_"):
                 continue
             subs = int(s.get("subscribers") or 0)
             if subs < 500:  # 过滤垃圾/空 sub
