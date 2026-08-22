@@ -111,3 +111,53 @@ sub 池扩展: guard 优化触发 → llm_optimize_kw_subs 生成新 sub（现�
 - [ ] ② 提示词允许竞品名（optimize_kw_subs + INIT_PROMPT）
 - [ ] ③ competitor 表接入 optimize_product 上下文
 - [ ] ① sub 池扩展（明天自动, 无需操作）
+
+---
+
+## 六、补充核实（2026-08-22 22:30 用户交叉审查 3 点）
+
+### 6.1 product_why.md 品牌名规则（M3 主扩词提示词）
+```
+product_why.md L43: "NOT product names or marketing language"（不要产品名）
+L45: "covering: pain venting, solution seeking, competitor comparison"
+→ 【矛盾】: "不要产品名" vs "竞品对比维度" —— 模棱两可, LLM 可能排竞品名
+product_why_v2.md: 无品牌名规则（verbatim 短语, 更宽松）✅
+→ 实施②时一并改: product_why.md 澄清为
+  "不要【你自己产品】的品牌名; 允许竞品名变体（X alternative / X vs Y）"
+```
+
+### 6.2 competitor 表 DB 归属：表【尚不存在】
+```
+全库 grep: 无 CREATE TABLE competitor（只有 geo_competitor_scans——GEO 无关）
+→ seo-plan 数据线 A 基建（建 competitor 表）【未实施】
+→ "无消费方"根因 = 表还没建（不是建了没人用）
+→ ③ 实施前提 = 先建 competitor 表（数据线 A）或降级
+```
+
+### 6.3 word_cleaner 对竞品名词的判定：大概率 keep，需实测
+```
+CLEAN_PROMPT 规则: "相关 = 词的搜索意图与产品直接相关（...或目标客户会用
+  这个词描述问题）"
+→ "Buffer alternative" 对社媒工具: 目标客户搜它 = 对比/迁移意图 → 【应判相关】
+→ LLM 判定有歧义空间 → 实施②后跑一次 clean dry-run 实测确认（防误清）
+```
+
+### 6.4 修正后的实施建议（②优先, ③降级）
+```
+② 提示词允许竞品名（必做, ~10 行）:
+   optimize_kw_subs.md + INIT_PROMPT + product_why.md（三处）
+   → LLM 自己生成竞品名变体词（不需要 competitor 表数据）
+③ 降级为后续增强: competitor 表建好后（数据线 A）再接 optimize_product
+   （数据驱动竞品词; 当前提示词生成已够用）
+① sub 池扩展: 明天自动 + 若候选仍少可主动加 sub
+验证: ②部署后跑 word_cleaner --dry-run 确认竞品词不被误清
+```
+
+### 6.5 结论
+```
+报告事实准确; 补充 3 点:
+1. product_why.md 也需改（一并允许竞品名）
+2. competitor 表不存在 → ③降级（提示词生成即可）
+3. word_cleaner 需 dry-run 验证（大概率 keep）
+实施范围收敛: ②（三处提示词 ~10 行）+ 验证, ③延后
+```
