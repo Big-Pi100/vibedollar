@@ -643,7 +643,7 @@ def vibe_leads(
         # 取候选 (status='new', 未评分状态, 不扣费)
         leads = conn.execute(
             "SELECT id, url, title, subreddit, score, reason, intent, created_at, "
-            "kw, comment_id "
+            "kw, comment_id, kw_type "
             "FROM lead_pool WHERE sub_id=? AND api_key=? AND status='new' "
             "ORDER BY score DESC LIMIT ?",
             (subscription_id, key, fetch_n)).fetchall()
@@ -661,7 +661,7 @@ def vibe_leads(
         # 候选返回 (v3.1): 免费, 标记 sent (已发未评 — 闸门锁定依据)
         now_ts = time.strftime("%Y-%m-%d %H:%M:%S")
         posts_out = []
-        for lid, url, title, subreddit, score, reason, intent, created, kw, comment_id in leads:
+        for lid, url, title, subreddit, score, reason, intent, created, kw, comment_id, kw_type in leads:
             # 2026-08-21: 加 post_id — 下游 MCP/API 免解析 URL 直接定位回帖
             # (从标准 URL /comments/{post_id}/{slug}/ 提取, 兼容 praw submission(id=))
             post_id = ""
@@ -680,18 +680,29 @@ def vibe_leads(
                 # 2026-08-21 评论级线索: comment_id 非空 = 评论候选
                 "is_comment": bool(comment_id),
                 "comment_id": comment_id or "",
+                # 2026-08-22 用户定调: 候选来源透明 — tail(长尾痛点词)/
+                # competitor(竞品对比词)/comment(评论线索)
+                "kw_type": kw_type or "tail",
             })
             conn.execute(
                 "UPDATE lead_pool SET status='sent', sent_at=? WHERE id=?",
                 (now_ts, lid))
         conn.commit()
+        # 2026-08-22 用户定调: 交付注明 — 候选来源分布 (竞品词/长尾词/评论)
+        n_comp = sum(1 for p in posts_out if p.get("kw_type") == "competitor")
+        n_tail = sum(1 for p in posts_out if p.get("kw_type") == "tail")
+        n_comm = sum(1 for p in posts_out if p.get("kw_type") == "comment")
+        src_note = (f"交付分布: 长尾需求 {n_tail} / 竞品对比 {n_comp} / 评论 {n_comm}。"
+                    "kw_type=competitor 的候选来自竞品对比帖(参考信号, 意图弱于长尾需求帖); "
+                    "tail 为直接痛点/需求帖(优先处理); 每条候选均带 kw_type 字段可过滤")
 
         return {"ok": True, "data": {"posts": posts_out, "count": len(posts_out),
                 "source_status": "ok",
                 "source_detail": f"候选 {len(posts_out)} 条 (免费, 评分通过才计费), "
                                  f"还有 {pool_count_after(conn, subscription_id)} 条候选",
                 "subscription_id": subscription_id, "product": sub[1],
-                "score_note": "候选含系统预评分(参考), 请用 vibe_submit_score 回传你的评分"},
+                "score_note": "候选含系统预评分(参考), 请用 vibe_submit_score 回传你的评分",
+                "source_note": src_note},
                 "cost_usd": 0.0}
     finally:
         conn.close()
