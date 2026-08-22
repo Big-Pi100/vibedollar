@@ -208,8 +208,14 @@ def fts_match(query: str, sub: str | None = None, limit: int = 50) -> list[dict]
     """FTS5 匹配 (v3.2: M4 产品侧匹配用)。sub 限定时加普通列过滤。
     (2026-08-19 M4: 补 url 字段 — 缺 url 导致 lead_pool 空 url 撞 UNIQUE)
     2026-08-21 Review K2 修复: 含单引号词 (it's/don't) 导致 FTS5 语法错 →
-    用双引号包裹为短语匹配 (FTS5 字符串字面量用双引号)"""
-    safe_q = '"' + query.replace('"', '""') + '"'
+    用双引号包裹为短语匹配 (FTS5 字符串字面量用双引号)
+    2026-08-22 修复: 双引号=精确短语 (要求词连续), 帖子标题词常分散
+    (formula ... in Excel) → 匹配 0。普通多词改空格 AND (FTS5 隐式 AND),
+    仅含单引号词才包裹短语。"""
+    if "'" in query:
+        safe_q = '"' + query.replace('"', '""') + '"'
+    else:
+        safe_q = query
     c = _conn()
     try:
         sql = ("SELECT p.post_id, p.sub, p.title, p.body, p.score, p.created_utc, p.url "

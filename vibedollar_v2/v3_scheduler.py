@@ -254,36 +254,6 @@ def run_daily(cfg) -> dict:
     return {"word": word, "blood": blood, "commitment": commit, "roll": roll}
 
 
-_STOPWORDS = {"a", "an", "the", "to", "for", "from", "with", "without", "and",
-              "or", "of", "in", "on", "how", "what", "where", "why", "reddit",
-              "people", "someone", "anyone", "make", "get", "find", "best",
-              "free", "online", "tool", "software", "app", "into", "your", "my",
-              # 2026-08-22: 意图动词 (非核心名词, 跳过取核心名词短语)
-              "write", "turn", "create", "convert", "explain", "use", "learn",
-              "need", "want", "build", "start", "grow", "help", "without",
-              "knowing", "anything", "plain", "english", "sentence", "words"}
-
-
-def _kw_query(kw: str, max_words: int = 2) -> str:
-    """词核心短语 (2026-08-22: 长短语 sub 内 title 搜索精确匹配命中率低)。
-
-    "excel formula from text description" → "excel formula" (2 词)
-    实测: 2 词短语 r/excel 有结果, 3 词精确短语基本无命中。
-    """
-    words = [w.lower() for w in kw.split()
-             if w.lower() not in _STOPWORDS and len(w) >= 3]
-    return " ".join(words[:max_words]) or kw
-
-
-def _kw_core(kw: str) -> str:
-    """词核心词 (首个非停用词) — fallback 前缀搜 sub 用。"""
-    for w in kw.split():
-        w2 = w.lower()
-        if w2 not in _STOPWORDS and len(w2) >= 3:
-            return w2
-    return (kw.split() or [""])[0]
-
-
 def _kw_anchor_subs(kw: str, c, prov=None, limit: int = 3) -> list[str]:
     """词 → 锚点 sub (2026-08-22 改造: 词搜改 ArcticShift 锚点式)。
 
@@ -292,6 +262,7 @@ def _kw_anchor_subs(kw: str, c, prov=None, limit: int = 3) -> list[str]:
     ② 无历史 → 词核心词前缀搜 sub (search_subreddits_by_prefix, 相关性锚点)
     ③ 最终 fallback → 全局活跃 sub 池 (interval 升序, 高频优先)
     """
+    from vibedollar_v2.pipeline.kw_utils import kw_core
     sub_ids = [r[0] for r in c.execute(
         "SELECT DISTINCT ps.id FROM product_keywords pk JOIN product_subs ps "
         "ON ps.product_id = pk.product_id WHERE pk.kw=? AND pk.status='active'",
@@ -303,7 +274,7 @@ def _kw_anchor_subs(kw: str, c, prov=None, limit: int = 3) -> list[str]:
             "WHERE sub_id=? AND subreddit!='' LIMIT ?", (sid, limit))]
     subs = list(dict.fromkeys(s for s in subs if s))
     if not subs and prov is not None:
-        core = _kw_core(kw)
+        core = kw_core(kw)
         if core:
             try:
                 subs = prov.search_subreddits_by_prefix(core, limit=limit) or []
@@ -356,7 +327,8 @@ def run_word_searches() -> dict:
             posts: list[dict] = []
             fetched_subs: list[str] = []
             # 2026-08-22: 长短语 sub 内搜返回 0 → 用核心短语 (2-3 词)
-            query = _kw_query(kw)
+            from vibedollar_v2.pipeline.kw_utils import kw_query
+            query = kw_query(kw)
             for sub in anchor_subs:
                 rc = prov.search_by_query(sub, query, limit=5, days=30)
                 got = rc if isinstance(rc, list) else (rc.get("data") or [])

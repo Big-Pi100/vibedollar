@@ -125,7 +125,10 @@ def match_posts(product_id: int, kws: list[str], limit: int = SCORE_BUDGET,
         finally:
             c.close()
     for kw in kws:
-        for p in post_store.fts_match(kw, limit=MATCH_LIMIT_PER_KW):
+        # 2026-08-22: 词表词长短语 FTS5 匹配 0 (帖不含完整短语) →
+        # 用核心短语匹配 (与词搜入库口径一致, 词搜/匹配闭环)
+        from vibedollar_v2.pipeline.kw_utils import kw_query
+        for p in post_store.fts_match(kw_query(kw), limit=MATCH_LIMIT_PER_KW):
             pid = p["post_id"]
             if pid in seen:
                 continue
