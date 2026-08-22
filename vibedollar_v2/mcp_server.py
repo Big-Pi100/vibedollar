@@ -134,6 +134,9 @@ def _init_db() -> sqlite3.Connection:
     _migrate_add_column(conn, "product_subs", "product_en", "TEXT DEFAULT ''")
     # 2026-08-22 用户定调: 竞品词开关 (默认开启; 关闭后领取/匹配跳过竞品对比帖)
     _migrate_add_column(conn, "product_subs", "enable_competitor_kw", "INTEGER DEFAULT 1")
+    # 2026-08-23 Review 修复: kw_type 列迁移入代码 (此前仅手动 ALTER — 部署不可复现)
+    _migrate_add_column(conn, "product_keywords", "kw_type", "TEXT DEFAULT 'tail'")
+    _migrate_add_column(conn, "lead_pool", "kw_type", "TEXT DEFAULT 'tail'")
     conn.execute("""CREATE TABLE IF NOT EXISTS scoring_feedback (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         api_key TEXT NOT NULL,

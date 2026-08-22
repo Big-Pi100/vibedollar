@@ -225,8 +225,13 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     top_kws_pairs: list[tuple[str, str]] = []  # M5: (sub, kw) 关联, 循环外统一记录
     per_kw: dict[str, list[int]] = {}  # E6: kw → [matched, pooled] 回填统计
     # 2026-08-22 用户定调: 候选来源透明 — kw_type (tail/competitor/comment)
-    kw_type_map = dict(c.execute(
-        "SELECT kw, kw_type FROM product_keywords WHERE product_id=?", (pid,)).fetchall())
+    # 2026-08-23 Review 修复: 防御 — 列缺失时空 map (管线不挂, 迁移由 mcp_server init 兜底)
+    kw_type_map = {}
+    try:
+        kw_type_map = dict(c.execute(
+            "SELECT kw, kw_type FROM product_keywords WHERE product_id=?", (pid,)).fetchall())
+    except Exception:
+        kw_type_map = {}
     try:
         for i, p in enumerate(posts):
             s = scores.get(i) or {}
@@ -319,8 +324,12 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str], sub_id: int,
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     top_kws_pairs: list[tuple[str, str]] = []
     per_kw: dict[str, list[int]] = {}
-    kw_type_map = dict(c.execute(
-        "SELECT kw, kw_type FROM product_keywords WHERE product_id=?", (pid,)).fetchall())
+    kw_type_map = {}
+    try:
+        kw_type_map = dict(c.execute(
+            "SELECT kw, kw_type FROM product_keywords WHERE product_id=?", (pid,)).fetchall())
+    except Exception:
+        kw_type_map = {}
     try:
         for p in posts:
             sc = int(p.get("score") or 0)
