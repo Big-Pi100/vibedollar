@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""vibedollar 运维巡检 (运维机 43.160.194.26 执行, SSH 到业务机 214.151 检查)。
+"""vibedollar 运维巡检 (运维机 43.160.194.26 执行)。
 
 cron 每小时触发 (cron 触发型, 非常驻 — 内存约束 268M)。
-只读巡检, 不修改业务机任何东西。报告 → QQ SMTP 邮件 + 本地存档。
+SSH 到业务机调 ops_check.py (JSON) → 汇总报告 → QQ SMTP 邮件 + 本地存档。
+业务机宕机时仍能独立发邮件 (故障域隔离)。
 
 用法: python3 /opt/vibedollar-ops/scripts/inspect.py [--quiet]
 """
-import subprocess, sys, time, smtplib, os, json
+import subprocess, sys, time, smtplib, ssl, json
 from email.mime.text import MIMEText
 from pathlib import Path
 
@@ -16,7 +17,7 @@ SSH_KEY = "/home/ubuntu/.ssh/vibedollar_ops"
 ENV_PATH = "/opt/vibedollar-ops/.env"
 REPORT_DIR = "/opt/vibedollar-ops/reports"
 MAIL_TO = "690861018@qq.com"
-DB = "/opt/vibedollar/data/mcp_store.db"
+
 
 def load_env():
     env = {}
@@ -28,22 +29,15 @@ def load_env():
                 env[k.strip()] = v.strip().strip("'\"")
     return env
 
-def ssh(cmd, timeout=40):
-    """SSH 到业务机执行命令, 返回 stdout 文本。失败返回 ''。"""
-    r = subprocess.run(
-        ["ssh", "-i", SSH_KEY, "-o", "ConnectTimeout=20",
-         "-o", "StrictHostKeyChecking=accept-new",
-         f"{BIZ_USER}@{BIZ_HOST}", cmd],
-        capture_output=True, text=True, timeout=timeout)
-    return r.stdout.strip()
 
-def ssh_ok(cmd, timeout=40):
+def ssh(cmd, timeout=40):
     r = subprocess.run(
         ["ssh", "-i", SSH_KEY, "-o", "ConnectTimeout=20",
          "-o", "StrictHostKeyChecking=accept-new",
          f"{BIZ_USER}@{BIZ_HOST}", cmd],
         capture_output=True, text=True, timeout=timeout)
-    return r.returncode == 0, r.stdout.strip()
+    return r.returncode, r.stdout.strip()
+
 
 def send_mail(subject, body, env):
     try:
@@ -51,11 +45,9 @@ def send_mail(subject, body, env):
         msg["Subject"] = subject
         msg["From"] = env.get("SMTP_USER", "mr.bigpi100@qq.com")
         msg["To"] = MAIL_TO
-        import ssl
-        ctx = ssl.create_default_context()
         with smtplib.SMTP_SSL(env.get("SMTP_HOST", "smtp.qq.com"),
                               int(env.get("SMTP_PORT", "465")),
-                              timeout=30, context=ctx) as s:
+                              timeout=30, context=ssl.create_default_context()) as s:
             s.login(env.get("SMTP_USER", "mr.bigpi100@qq.com"),
                     env.get("SMTP_PASS", ""))
             s.sendmail(msg["From"], [MAIL_TO], msg.as_string())
@@ -64,19 +56,20 @@ def send_mail(subject, body, env):
         print(f"[mail] FAIL: {e}")
         return False
 
+
 def main():
     quiet = "--quiet" in sys.argv
     env = load_env()
     ts = time.strftime("%Y-%m-%d %H:%M")
     ts_file = time.strftime("%Y%m%d-%H%M")
-    issues = []  # (level, item)
+    issues = []
 
-    # 0. SSH 可达性
-    ok, _ = ssh_ok("echo ping")
-    if not ok:
-        body = (f"# vibedollar 巡检报告 {ts}\n\n## 🔴 业务机 SSH 不可达\n"
-                f"{BIZ_HOST} 连接失败——机器可能宕机或网络断开。\n"
-                f"备份数据在运维机 /opt/vibedollar-ops/backup/（不受影响）。")
+    # 业务机可达 + 远端检查
+    rc, out = ssh("python3 /opt/vibedollar/ops/ops_check.py", timeout=90)
+    if rc != 0 or not out.strip():
+        body = (f"# vibedollar 巡检报告 {ts}\n\n"
+                f"## 🔴 业务机检查失败 (SSH rc={rc})\n"
+                f"{out[:200]}\n\n备份数据在运维机 /opt/vibedollar-ops/backup/（不受影响）。")
         Path(REPORT_DIR).mkdir(parents=True, exist_ok=True)
         Path(f"{REPORT_DIR}/health-{ts_file}.md").write_text(body, encoding="utf-8")
         print(body)
@@ -84,155 +77,113 @@ def main():
             send_mail(f"[vibedollar巡检] {ts} 🔴", body, env)
         return 1
 
-    # 1. 服务状态
-    svc = {}
-    for s in ["mcp-server", "v3-backend", "cloudflared", "creem-pay"]:
-        okv, out = ssh_ok(f"systemctl is-active {s} 2>/dev/null || echo inactive")
-        svc[s] = out.strip() or "unknown"
-        if svc[s] != "active":
-            issues.append(("🔴", f"服务 {s}: {svc[s]}"))
+    try:
+        d = json.loads(out)
+    except Exception as e:
+        body = f"# vibedollar 巡检报告 {ts}\n\n## 🔴 检查输出解析失败\n{str(e)}"
+        print(body)
+        return 1
 
-    # 2. 调度心跳 (最近事件)
-    hb = ssh("""/opt/vibedollar/venv/bin/python -c "
-import sqlite3
-c = sqlite3.connect('/opt/vibedollar/data/mcp_store.db')
-for e in ('pull_sub','pipeline','words','guard','daily'):
-    r = c.execute('SELECT ts, ok, substr(detail,1,50) FROM run_log WHERE event=? ORDER BY id DESC LIMIT 1', (e,)).fetchone()
-    print(e, '|', r[0] if r else '-', '|', 'ok=' + str(r[1]) if r else '')
-c.close()" """)
-    hb_ok = True
-    now_ts = time.time()
-    for line in hb.splitlines()[:5]:
-        parts = line.split("|")
-        if len(parts) >= 2 and parts[1].strip() != "-":
-            try:
-                evt_ts = time.mktime(time.strptime(parts[1].strip(), "%Y-%m-%d %H:%M:%S"))
-                age = (now_ts - evt_ts) / 60
-                if parts[0].strip() == "pull_sub" and age > 15:
-                    issues.append(("🔴", f"sub_pull 心跳超时 {int(age)}min"))
-                    hb_ok = False
-                if parts[0].strip() in ("pipeline", "words") and age > 60:
-                    issues.append(("🟡", f"{parts[0].strip()} 超过 60min 未跑"))
-            except Exception:
-                pass
+    # 1. 服务
+    svc = d.get("svc", {})
+    for s, st in svc.items():
+        if st != "active":
+            issues.append(("🔴", f"服务 {s}: {st}"))
 
-    # 3. 数据健康
-    data = ssh(f"""sqlite3 {DB} "
-    SELECT 'lead_new', COUNT(*) FROM lead_pool WHERE status='new'
-    UNION ALL SELECT 'lead_sent', COUNT(*) FROM lead_pool WHERE status='sent'
-    UNION ALL SELECT 'lead_delivered', COUNT(*) FROM lead_pool WHERE status='delivered'
-    UNION ALL SELECT 'post_store', COUNT(*) FROM post_store
-    UNION ALL SELECT 'word_pending', COUNT(*) FROM word_queue WHERE status='pending'
-    UNION ALL SELECT 'word_failed_ref', COUNT(*) FROM word_queue WHERE status='failed' AND ref_count>0
-    UNION ALL SELECT 'word_active', COUNT(*) FROM word_queue WHERE ref_count>0;" 2>/dev/null""" if ssh_ok(f"which sqlite3")[0] else "")
-    data_lines = {}
-    if data:
-        for line in data.splitlines():
-            parts = line.split("|")
-            if len(parts) == 2:
-                data_lines[parts[0].strip()] = parts[1].strip()
-    failed_ref = int(data_lines.get("word_failed_ref", "0") or 0)
-    active = int(data_lines.get("word_active", "0") or 0)
-    pending = int(data_lines.get("word_pending", "0") or 0)
-    failed_ratio = failed_ref / (pending + failed_ref) if (pending + failed_ref) > 0 else 0
-    if failed_ratio > 0.3:
-        issues.append(("🟡", f"活跃词 failed 占比 {failed_ratio:.0%}"))
-    lead_sent = int(data_lines.get("lead_sent", "0") or 0)
-    if lead_sent > 20:
-        issues.append(("🟡", f"候选积压 sent={lead_sent}（用户未评分）"))
+    # 2. 调度心跳
+    hb = d.get("hb", {})
+    now = time.time()
+    for evt, info in hb.items():
+        if not info:
+            issues.append(("🟡", f"{evt} 无记录"))
+            continue
+        try:
+            age = (now - time.mktime(time.strptime(info["ts"], "%Y-%m-%d %H:%M:%S"))) / 60
+        except Exception:
+            continue
+        if evt == "pull_sub" and age > 15:
+            issues.append(("🔴", f"sub_pull 心跳超时 {int(age)}min"))
+        if evt in ("pipeline", "words", "guard") and age > 60:
+            issues.append(("🟡", f"{evt} 超 60min 未跑 ({int(age)}min)"))
 
-    # 4. 邮件注册链路
-    mail_cfg, _ = ssh_ok("grep -cE 'SMTP_HOST|SMTP_USER|SMTP_PASS|MAIL_PROXY_URL' /opt/vibedollar/.env 2>/dev/null")
-    if mail_cfg and int(mail_cfg) < 3:
-        issues.append(("🔴", "SMTP 配置缺失（用户收不到验证码）"))
-    reg_fail, out = ssh_ok("journalctl -u mcp-server --since '24 hours ago' 2>/dev/null | grep -c '邮件发送失败\\|sent=False' || echo 0")
-    if reg_fail and int(out or 0) > 0:
-        issues.append(("🔴", f"24h 内邮件发送失败 {out} 次"))
+    # 3. 数据
+    dt = d.get("data", {})
+    pending = int(dt.get("word_pending", 0) or 0)
+    failed_ref = int(dt.get("word_failed_ref", 0) or 0)
+    ratio = failed_ref / (pending + failed_ref) if (pending + failed_ref) > 0 else 0
+    if ratio > 0.3:
+        issues.append(("🟡", f"活跃词 failed 占比 {ratio:.0%}"))
+    if int(dt.get("lead_sent", 0) or 0) > 20:
+        issues.append(("🟡", f"候选积压 sent={dt.get('lead_sent')}"))
 
-    # 5. 付款链路 (curl 探测)
-    for name, url, expect in [
-        ("Creem 海外支付", "https://mcp.vibedollar.net/creem/checkout", "4xx"),
-        ("微信支付网关", "https://pay.keyievolution.fun/api/pay/native", "4xx"),
-    ]:
-        code, out = ssh_ok(f"curl -s -m 12 -o /dev/null -w '%{{http_code}}' -X POST '{url}'")
-        if code and out:
-            c = int(out)
+    # 4. 邮件链路
+    mail = d.get("mail", {})
+    if int(mail.get("env_ok", 0) or 0) < 3:
+        issues.append(("🔴", "SMTP 配置缺失"))
+    if int(mail.get("send_fail_24h", 0) or 0) > 0:
+        issues.append(("🔴", f"24h 邮件发送失败 {mail.get('send_fail_24h')} 次"))
+
+    # 5. 付款链路
+    pay = d.get("pay", {})
+    for name, code in pay.items():
+        try:
+            c = int(code)
             if c >= 500 or c == 0:
-                issues.append(("🔴", f"付款端点 {name}: HTTP {out}"))
-        else:
-            issues.append(("🟡", f"付款端点 {name}: 探测失败"))
+                issues.append(("🔴", f"付款端点 {name}: HTTP {code}"))
+        except ValueError:
+            issues.append(("🟡", f"付款端点 {name}: {code}"))
 
-    # 6. 系统资源
-    res = ssh("df -h / | tail -1; free -m | head -2 | tail -1")
-    disk_pct, mem_line = "", ""
-    for line in res.splitlines():
-        if "/" in line and line.strip().startswith("/dev"):
-            disk_pct = line.split()[4].rstrip("%")
-        elif "Mem" in line:
-            parts = line.split()
-            if len(parts) >= 3:
-                used, total = int(parts[2]), int(parts[1])
-                mem_line = f"{used}/{total}MB ({used * 100 // total}%)"
-    if disk_pct and int(disk_pct) > 85:
-        issues.append(("🟡", f"磁盘使用 {disk_pct}%"))
-    if not disk_pct:
-        issues.append(("🟡", "资源信息读取失败"))
+    # 6. 资源
+    res = d.get("res", {})
+    try:
+        if int(str(res.get("disk_pct", "?").rstrip("%")) ) > 85:
+            issues.append(("🟡", f"磁盘 {res.get('disk_pct')}"))
+    except Exception:
+        pass
 
-    # 7. LLM 成本
-    cost = ssh("""/opt/vibedollar/venv/bin/python -c "
-import sqlite3
-c = sqlite3.connect('/opt/vibedollar/data/mcp_store.db')
-r = c.execute(\\"SELECT COUNT(*), COALESCE(SUM(prompt_tokens),0), COALESCE(SUM(completion_tokens),0) FROM llm_usage WHERE date(created_at,'localtime')=date('now','localtime')\\").fetchone()
-if r:
-    n, pt, ct = r
-    cost = pt * 1.94e-6 + ct * 5.81e-6
-    print(f'调用 {n} 次 | tokens {pt}/{ct} | ¥{cost:.2f}')
-c.close()" """)
-
-    # 汇总报告
+    # 汇总
     status = "🔴 异常" if any(l == "🔴" for l, _ in issues) else (
         "🟡 警告" if issues else "✅ 正常")
-    lines = [f"# vibedollar 巡检报告 {ts}  [{status}]"]
-    lines.append(f"\n## 服务状态")
+    L = [f"# vibedollar 巡检报告 {ts}  [{status}]", "\n## 服务状态"]
     for s, st in svc.items():
-        mark = "✅" if st == "active" else "🔴"
-        lines.append(f"- {mark} {s}: {st}")
-    lines.append(f"\n## 调度心跳")
-    for l in hb.splitlines()[:5]:
-        lines.append(f"- {l}")
-    lines.append(f"\n## 数据健康")
-    for k, v in data_lines.items():
-        lines.append(f"- {k}: {v}")
-    if failed_ratio:
-        lines.append(f"- 活跃词 failed 占比: {failed_ratio:.0%}")
-    lines.append(f"\n## 邮件注册链路")
-    lines.append(f"- SMTP 配置: {'✅' if mail_cfg and int(mail_cfg) >= 3 else '🔴'}")
-    lines.append(f"- 24h 发送失败: {out if reg_fail else '0'}")
-    lines.append(f"\n## 付款链路")
-    for name, url, expect in [
-        ("Creem 海外支付", "https://mcp.vibedollar.net/creem/checkout", "4xx"),
-        ("微信支付网关", "https://pay.keyievolution.fun/api/pay/native", "4xx"),
-    ]:
-        code, out = ssh_ok(f"curl -s -m 12 -o /dev/null -w '%{{http_code}}' -X POST '{url}'")
-        lines.append(f"- {name}: HTTP {out if code else 'fail'}")
-    lines.append(f"\n## LLM 成本: {cost or '读取失败'}")
-    lines.append(f"## 系统资源: 磁盘 {disk_pct or '?'}% / 内存 {mem_line or '?'}")
-    lines.append(f"\n## 异常汇总")
-    if not issues:
-        lines.append("(无)")
+        L.append(f"- {'✅' if st == 'active' else '🔴'} {s}: {st}")
+    L.append("\n## 调度心跳")
+    for evt, info in hb.items():
+        if info:
+            L.append(f"- {evt}: {info['ts']} ok={info['ok']}")
+        else:
+            L.append(f"- {evt}: (无)")
+    L.append("\n## 数据健康")
+    for k, v in dt.items():
+        L.append(f"- {k}: {v}")
+    if ratio:
+        L.append(f"- 活跃词 failed 占比: {ratio:.0%}")
+    L.append("\n## 邮件注册链路")
+    L.append(f"- SMTP 配置: {'✅' if int(mail.get('env_ok', 0) or 0) >= 3 else '🔴'} / "
+             f"Proxy: {'✅' if mail.get('proxy_ok') else '🔴'}")
+    L.append(f"- 24h 发送失败: {mail.get('send_fail_24h')}")
+    L.append(f"- 最近验证码: {mail.get('last_verify') or '-'}")
+    L.append("\n## 付款链路")
+    for name, code in pay.items():
+        L.append(f"- {name}: HTTP {code}")
+    cost = d.get("cost", {})
+    if cost:
+        L.append(f"\n## LLM 成本: ¥{cost.get('yuan', 0)} 今日 ({cost.get('n', 0)} 次调用)")
     else:
-        for lvl, item in issues:
-            lines.append(f"- {lvl} {item}")
-    body = "\n".join(lines)
+        L.append("\n## LLM 成本: 读取失败")
+    L.append(f"## 系统资源: 磁盘 {res.get('disk_pct', '?')} / 内存 {res.get('mem', '?')}")
+    L.append("\n## 异常汇总")
+    L += [f"- {lvl} {item}" for lvl, item in issues] or ["(无)"]
+    body = "\n".join(L)
 
     Path(REPORT_DIR).mkdir(parents=True, exist_ok=True)
     Path(f"{REPORT_DIR}/health-{ts_file}.md").write_text(body, encoding="utf-8")
     print(body)
     if not quiet:
-        ok_send = send_mail(f"[vibedollar巡检] {ts} {status}", body, env)
-        if not ok_send:
-            print("[mail] 发送失败——邮件链路可能断")
+        ok = send_mail(f"[vibedollar巡检] {ts} {status}", body, env)
+        print("[mail]", "sent ✅" if ok else "FAIL ❌")
     return 0
+
 
 if __name__ == "__main__":
     sys.exit(main())
