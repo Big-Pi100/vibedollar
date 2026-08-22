@@ -141,6 +141,20 @@ def main():
     except Exception:
         pass
 
+    # 7. 业务运营告警 (2026-08-22 定稿逻辑)
+    biz = d.get("biz", {}) or {}
+    if biz.get("err"):
+        issues.append(("🟡", f"业务指标读取失败: {biz['err'][:40]}"))
+    # 🔴 付费事件但未入账 (P0 型: creem 事件 unhandled)
+    if int(biz.get("creem_events", 0) or 0) > 0 and int(biz.get("creem_unhandled", 0) or 0) > 0:
+        issues.append(("🔴", f"付费事件 {biz.get('creem_events')} 条, 未处理 {biz.get('creem_unhandled')} 条 (付款链路)"))
+    # 🟡 订阅付费但无活跃订阅 (订阅型付费应置 tier)
+    if int(biz.get("subs_active", 0) or 0) == 0 and int(biz.get("credit_today_n", 0) or 0) > 0:
+        issues.append(("🟡", "今日有充值但无活跃订阅 (onetime 充值属正常, 观察)"))
+    # 🟡 获客停滞: 今日注册 0 且邮件链路正常
+    if int(biz.get("users_today", 0) or 0) == 0 and int(mail.get("env_ok", 0) or 0) >= 3:
+        issues.append(("🟡", "今日注册 0 (获客停滞信号, 非故障)"))
+
     # 汇总
     status = "🔴 异常" if any(l == "🔴" for l, _ in issues) else (
         "🟡 警告" if issues else "✅ 正常")
@@ -166,6 +180,16 @@ def main():
     L.append("\n## 付款链路")
     for name, code in pay.items():
         L.append(f"- {name}: HTTP {code}")
+    L.append("\n## 业务运营 (获客/收入/扣费)")
+    biz = d.get("biz", {}) or {}
+    if biz:
+        tiers = biz.get("tiers") or {}
+        tier_str = " ".join(f"{k}={v}" for k, v in tiers.items())
+        L.append(f"- 用户: {biz.get('users_total')} 总 (今日 +{biz.get('users_today', 0)}) | tiers: {tier_str or '-'}")
+        L.append(f"- 验证码: 今日 {biz.get('verify_today', 0)} 发 / {biz.get('verify_ok_today', 0)} 验证成功")
+        L.append(f"- 充值: 今日 ${biz.get('credit_today_usd', 0)} ({biz.get('credit_today_n', 0)} 笔) | 累计 ${biz.get('credit_total_usd', 0)}")
+        L.append(f"- 订阅: active {biz.get('subs_active', 0)} | 扣费线索今日 {biz.get('delivered_today', '?')}")
+        L.append(f"- 付费事件: {biz.get('creem_events', '?')} 条 / 未处理 {biz.get('creem_unhandled', '?')} 条")
     cost = d.get("cost", {})
     if cost:
         L.append(f"\n## LLM 成本: ¥{cost.get('yuan', 0)} 今日 ({cost.get('n', 0)} 次调用)")
