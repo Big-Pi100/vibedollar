@@ -320,7 +320,7 @@ A：Starter/Pro 订阅档内不限次数；超出辅助配额后按 **$0.05/次*
 A：超量扣费返回 `"Insufficient credit — please top up"`，该次调用不会成功；充值后即可继续。
 
 **Q：为什么 vibe_reddit 超量要按线索收费？**
-A：它底层调用第三方搜索 API（AnySearch），配额内由 vibedollar 承担成本；超量按实际返回的线索数（帖子+评论）**$0.05/条** 转嫁，其余工具读本地案例库，零成本。
+A：它底层调用 Reddit 公开数据 API（ArcticShift），配额内由 vibedollar 承担成本；超量按实际返回的线索数（帖子+评论）**$0.05/条** 转嫁，其余工具读本地案例库，零成本。
 
 **Q：api_key 为什么改从 Header 传？**
 A：早期版本把 api_key 作为工具参数明文传入，key 会暴露在调用参数/框架日志里。现在改为
@@ -330,7 +330,7 @@ HTTP Header `Authorization: Bearer <key>`（兼容备选 `Api-Key: <key>`），k
 A：海外用户走 Creem（`mcp.vibedollar.net/creem/checkout`），国内用户走微信扫码（`mcp.vibedollar.net/pay/native`）；支付成功后 webhook 自动置档，`vibe_balance` 即返回对应 tier 与配额。也可打开 `https://vibedollar.net/account.html` 网页自助完成注册/验证/支付全流程。
 
 **Q：数据会不会过时？**
-A：知识库持续更新，当前 **484+ 真实独立开发案例**；Reddit 数据实时抓取（AnySearch）。
+A：知识库持续更新，当前 **484+ 真实独立开发案例**；Reddit 数据实时抓取（ArcticShift 订阅式监控）。
 
 **Q：LLM 调用花谁的钱？**
 A：**你的**。vibedollar 只返回数据，分析由你的模型做（BYOK）——这也是定价能这么低的原因。

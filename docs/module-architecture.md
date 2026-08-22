@@ -337,7 +337,7 @@ Each module exposed as a standalone endpoint:
 | `GET /knowledge/cases` | M7 | per-query |
 | `GET /discover/cases` | M8 | per-discovery |
 
-Key insight: **M7 (KnowledgeService) is the cheapest and most reusable** — it doesn't call any external APIs, just reads pre-built YAML files. Everything else calls LLM + AnySearch.
+Key insight: **M7 (KnowledgeService) is the cheapest and most reusable** — it doesn't call any external APIs, just reads pre-built YAML files. Everything else calls LLM + Reddit data API (ArcticShift; AnySearch 弃用 2026-08-22).
 
 ---
 
