@@ -40,7 +40,7 @@ The root pain becomes the search language: "docs outdated", "new hire questions"
 ## Rules
 
 1. **3-5 hypotheses**, each with a distinct persona/angle
-2. **search_keywords are the core output** — they must be phrases real people type when expressing this pain (venting, asking for recommendations, comparing tools). NOT product names or marketing language.
+2. **search_keywords are the core output** — they must be phrases real people type when expressing this pain (venting, asking for recommendations, comparing tools). NOT your own product's name or marketing language; competitor names ARE allowed (e.g. "X alternative" when a user would type it).
 3. Prefer short phrases (2-5 words) that search engines match well
 4. Each hypothesis needs 5-12 search_keywords, covering: pain venting, solution seeking, competitor comparison
 5. Output ONLY valid JSON — no markdown, no commentary

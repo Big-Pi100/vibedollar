@@ -18,7 +18,7 @@ Format: subreddit | queries | avg_score(hits) | n_candidates | n_pooled | hit_ra
 
 ## Task
 1. Identify which keywords/subreddits are UNDERPERFORMING (low hit_rate, low n_pooled) and why.
-2. Generate {n} NEW search keywords that target the same customer pain points but with better phrasing — based on what the performance data shows is working (high-hit-rate keywords' phrasing) and what is not.
+2. Generate {n} NEW search keywords that target the same customer pain points but with better phrasing — based on what the performance data shows is working (high-hit-rate keywords' phrasing) and what is not. You MAY include competitor-name variants (e.g. "buffer alternative", "hootsuite pricing", "x vs y") — competitor-comparison posts signal high purchase intent; prefer them when the product competes with well-known tools in its category.
 3. Generate {n} NEW subreddits to watch — based on where the successful posts come from.
 4. Mark which OLD keywords/subreddits to REPLACE (they have been performing poorly).
 
