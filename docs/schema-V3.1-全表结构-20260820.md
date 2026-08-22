@@ -94,7 +94,11 @@
 | product_id | 关联 products |
 | product_en | 产品英文描述（评分上下文）|
 
+### product_subs — 订阅
+- enable_competitor_kw INTEGER DEFAULT 1  # 竞品词开关 (2026-08-22)
+
 ### product_keywords — 专属词表（产品词库）
+- kw_type TEXT DEFAULT 'tail'  # tail长尾/competitor竞品 (2026-08-22)
 | 字段 | 说明 |
 |------|------|
 | product_id, kw | 复合主键 |
@@ -104,6 +108,7 @@
 ## 三、候选 / 交付（v3.1 核心）
 
 ### lead_pool — 候选池 + 状态机
+- kw_type TEXT DEFAULT 'tail'  # tail/competitor/comment 来源标注 (2026-08-22)
 | 字段 | 说明 |
 |------|------|
 | id | 候选 ID（评分回传用）|
