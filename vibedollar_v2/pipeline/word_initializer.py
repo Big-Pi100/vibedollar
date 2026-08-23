@@ -24,7 +24,9 @@ INIT_PROMPT = """你是 Reddit 获客关键词研究员。基于产品描述, �
 - 词是【目标客户】在 Reddit 上会搜/会说的话(痛点、求方案、口语化表达)
 - 覆盖多个角度: 直接痛点 / 求方案 / 替代说法 / 相关场景 / 竞品问题
 - 3-8 个词的短语优先 (Reddit 搜索效果好)
-- 允许竞品名变体 (如 "X alternative"、"X pricing"、"X vs Y" — 竞品对比帖=高购买意图)
+- 允许竞品名变体 (如 "X alternative" — 竞品对比帖=高购买意图)
+- 禁止 "vs X" 格式 (Reddit 帖标题不写), 禁止 "self hosted"/"vps"/"linux" 等
+  部署类词 (SEO 词非 Reddit 口语) — 必须是 Reddit 帖标题/正文真实会出现的短语
 - 不要【你自己产品】的品牌名, 不要泛词 (如 "reddit"、"help")
 - 全部小写英文
 

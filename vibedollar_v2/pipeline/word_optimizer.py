@@ -136,12 +136,50 @@ def optimize_product(product_id: int, product: str, api_key: str,
 
     # LLM 生成新词 (复用 v2, 失败返回 {})
     # F2 修复: 传 product_id → 优化上下文仅该产品词表
-    optimized = llm_optimize_kw_subs(product, product_id=product_id) or {}
+    # 方案 C (2026-08-23): 最近 2 轮 optimized 均 0 命中 → 场景模式
+    _direction = "normal"
+    try:
+        _c2 = _conn()
+        _hits = [r[0] for r in _c2.execute(
+            "SELECT reason FROM optimize_events WHERE product=? AND outcome='optimized' "
+            "AND reason LIKE 'hit0%' ORDER BY id DESC LIMIT 2", (product,)).fetchall()]
+        _c2.close()
+        if len(_hits) >= 2:
+            _direction = "scene"
+    except Exception:
+        pass
+    optimized = llm_optimize_kw_subs(product, product_id=product_id, direction=_direction) or {}
     new_kws = [k.strip().lower() for k in optimized.get("new_keywords", [])
                if k and k.strip()]
     if not new_kws:
         _record_opt_event(c, api_key, tier, product, product_id, "failed", "llm empty")
         return {"ok": False, "reason": "llm empty", "product": product[:30]}
+
+    # 2026-08-23 方案 B (调查报告): 新词 FTS 验证 — 拆核心词试匹配 post_store,
+    # 0 命中丢弃 (滤掉 SEO 长尾词), 30% 兜底防冷门缩空; 仅优化替换路径 (初始化豁免)
+    try:
+        from vibedollar_v2.pipeline import post_store
+        from vibedollar_v2.pipeline.kw_utils import kw_query
+
+        def _kw_hits(k):
+            try:
+                return len(post_store.fts_match(kw_query(k), limit=1))
+            except Exception:
+                return 0
+        kept = [k for k in new_kws if _kw_hits(k) > 0]
+        if not kept and new_kws:
+            # 兜底: 全部 0 命中 → 保留 30% (防词表缩空)
+            kept = new_kws[:max(1, int(len(new_kws) * 0.3))]
+        new_kws = kept
+        # 记录 0 命中丢弃数 (供方案 C 方向切换信号)
+        if dropped := (len(new_kws) - len(kept)):
+            _record_opt_event(c, api_key, tier, product, product_id, "optimized",
+                              f"hit0 dropped={dropped}", len(kept), 0, 0)
+    except Exception:
+        pass  # 验证失败 → 全量使用 (保守)
+    if not new_kws:
+        _record_opt_event(c, api_key, tier, product, product_id, "failed", "0-hit filtered")
+        return {"ok": False, "reason": "0-hit filtered", "product": product[:30]}
 
     # V3 替换: 1:1 配对 (低效词 → 新词), 引用联动
     c = _conn()

@@ -21,6 +21,7 @@ ROOT = Path(__file__).parent.parent.parent
 DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 
 DAILY_OUTPUT_CAP = 6        # 日线缺口触发优化: 每账号每日最多 6 次 (2026-08-20 用户定稿放开: 交付保底优先)
+OPT_TRIGGER_THRESHOLD = 20  # 方案 A (2026-08-23): 候选存量(new+sent) < 20 才是优化信号
 MONTH_DAYS = 30             # 日线分母
 
 
@@ -90,10 +91,20 @@ def guard(cfg=None) -> dict:
             "WHERE s.status='active' AND a.status='active' AND s.product_id>0").fetchall()
         today = time.strftime("%Y-%m-%d")
         results = []
+        # 2026-08-23 方案 A (调查报告): 触发信号 = 候选存量 < 阈值 (new+sent),
+        # 优先级按存量升序 (0 候选先优化) — 替代"今日产出<日线"的全触发
+        cand_rows = []
         for sid, api_key, tier in rows:
+            cand = c.execute(
+                "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? "
+                "AND status IN ('new','sent')", (sid,)).fetchone()[0]
+            cand_rows.append((cand, sid, api_key, tier))
+        cand_rows.sort(key=lambda x: x[0])
+        for cand, sid, api_key, tier in cand_rows:
             d = daily_output(api_key, tier, sid)
-            if d.get("ok"):
-                results.append({**d, "triggered": False, "reason": "ok"})
+            if d.get("ok") or cand >= OPT_TRIGGER_THRESHOLD:
+                results.append({**d, "triggered": False,
+                                "reason": "ok" if d.get("ok") else "stock ok"})
                 continue
             # 缺口 → 优化该订阅产品
             # 2026-08-23 方案 A v2 (用户定调): 账号额度 = 档位 product 数 × 6

@@ -301,12 +301,19 @@ def _build_sub_table(limit: int = 30) -> str:
     return "\n".join(lines) if len(lines) > 1 else "  (no subreddit data yet)"
 
 
-def llm_optimize_kw_subs(product: str, product_id: int = 0) -> dict:
+def llm_optimize_kw_subs(product: str, product_id: int = 0, direction: str = "normal") -> dict:
     """LLM 基于表现表生成新词/sub + 标记替换 (1:1 配对)。失败返回空 dict。
 
     2026-08-21 Review F2: product_id>0 时优化上下文仅该产品词表 (原全局混词)。
+    2026-08-23 方案 C: direction='scene' → Reddit 求助/推荐场景词模式
+      (连续 2 轮 0 命中词后由 word_optimizer 传入)。
     """
     prompt = _load_opt_prompt()
+    if direction == "scene":
+        prompt = (prompt + "\n\n本产品多轮优化仍无 Reddit 帖命中。请改为生成【Reddit 用户求助/推荐场景】的短语: "
+                  "如 \"recommend a tool to schedule posts\" / \"what do you use to post on instagram\" / "
+                  "\"best way to manage social accounts\" — 必须是真实帖子里会出现的口语表达, 不要再生成任何"
+                  " \"vs X\"/\"self hosted\"/部署类词。")
     if not prompt:
         return {}
     try:
