@@ -100,6 +100,9 @@ def guard(cfg=None) -> dict:
             # (free 6 / starter 12 / pro 60) — tier 已由 rows 带入
             _prod_lim = {"free": 1, "starter": 2, "pro": 10}.get(tier, 1)
             if _today_opt_count(c, api_key) >= word_optimizer.OPTIMIZE_PER_PRODUCT * _prod_lim:
+                word_optimizer._record_opt_event(
+                    c, api_key, tier, d.get("product", ""), d.get("product_id", 0),
+                    "skipped", "daily opt cap")
                 results.append({**d, "triggered": False,
                                 "reason": "daily opt cap"})
                 continue
@@ -107,6 +110,9 @@ def guard(cfg=None) -> dict:
             from vibedollar_v2.pipeline.optimizer import _optimize_available
             g_done, _ = _optimize_available()
             if g_done >= word_optimizer.GLOBAL_OPT_ABNORMAL_CAP:
+                word_optimizer._record_opt_event(
+                    c, api_key, tier, d.get("product", ""), d.get("product_id", 0),
+                    "skipped", "global abnormal cap")
                 results.append({**d, "triggered": False,
                                 "reason": "global abnormal cap"})
                 continue

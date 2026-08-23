@@ -233,6 +233,11 @@ def main():
         starv = opt.get("starv") or []
         L.append(f"- 饿死订阅 {len(starv)} 个" +
                  (f": {'; '.join(starv)}" if starv else " ✅"))
+        ev = opt.get("events") or {}
+        if ev:
+            L.append(f"- 事件历史: 成功 {ev.get('optimized',0)} / 失败 {ev.get('failed',0)} / 跳过 {ev.get('skipped',0)}")
+        for x in opt.get("ev_fail", []):
+            L.append(f"  - 🔴 {x}")
 
     # 10. 订阅交付达标深度 (2026-08-23)
     L.append("\n## 订阅交付达标")

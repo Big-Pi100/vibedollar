@@ -31,8 +31,28 @@ def _conn() -> sqlite3.Connection:
     return conn
 
 
+def _record_opt_event(c, api_key, tier, product, product_id, outcome, reason, n_new=0, n_new_sub=0, n_replaced=0):
+    """优化事件完整历史 (2026-08-23 用户定调: 成功/失败/跳过全记, 供分析)。"""
+    try:
+        c.execute(
+            "INSERT INTO optimize_events (ts, date, api_key, tier, product, product_id, "
+            "outcome, reason, n_new_kw, n_new_sub, n_replaced) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (time.strftime("%Y-%m-%d %H:%M:%S"), time.strftime("%Y-%m-%d"), api_key, tier,
+             product, product_id, outcome, reason[:120], n_new, n_new_sub, n_replaced))
+    except Exception:  # noqa: BLE001
+        pass  # 事件日志失败不影响主流程
+
+
 def _ensure_opt_tables(c) -> None:
-    """对齐 v2: kw_backup + optimize_log 表。"""
+    """对齐 v2: kw_backup + optimize_log + optimize_events (完整历史)。"""
+    c.execute("""CREATE TABLE IF NOT EXISTS optimize_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts TEXT, date TEXT, api_key TEXT DEFAULT '', tier TEXT DEFAULT '',
+        product TEXT DEFAULT '', product_id INTEGER DEFAULT 0,
+        outcome TEXT DEFAULT 'optimized',   -- optimized / failed / skipped
+        reason TEXT DEFAULT '',             -- 成功: "+N词/-M词"; 失败: 原因
+        n_new_kw INTEGER DEFAULT 0, n_new_sub INTEGER DEFAULT 0,
+        n_replaced INTEGER DEFAULT 0)""")
     c.execute("""CREATE TABLE IF NOT EXISTS kw_backup (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         kw TEXT NOT NULL, avg_score REAL DEFAULT 0,
@@ -97,6 +117,7 @@ def optimize_product(product_id: int, product: str, api_key: str,
     try:
         _ensure_opt_tables(c)
         if not _has_observation(c, product, product_id):
+            _record_opt_event(c, api_key, tier, product, product_id, "failed", "no observation")
             return {"ok": False, "reason": "no observation", "product": product[:30]}
         # 产品 24h 冷却 (review 修复: product 归一化 strip+lower, 防大小写漏冷却)
         last = c.execute(
@@ -106,6 +127,7 @@ def optimize_product(product_id: int, product: str, api_key: str,
             try:
                 lt = time.mktime(time.strptime(last[0], "%Y-%m-%d %H:%M:%S"))
                 if time.time() - lt < PRODUCT_COOLDOWN:
+                    _record_opt_event(c, api_key, tier, product, product_id, "failed", "cooldown")
                     return {"ok": False, "reason": "cooldown", "product": product[:30]}
             except ValueError:
                 pass
@@ -118,6 +140,7 @@ def optimize_product(product_id: int, product: str, api_key: str,
     new_kws = [k.strip().lower() for k in optimized.get("new_keywords", [])
                if k and k.strip()]
     if not new_kws:
+        _record_opt_event(c, api_key, tier, product, product_id, "failed", "llm empty")
         return {"ok": False, "reason": "llm empty", "product": product[:30]}
 
     # V3 替换: 1:1 配对 (低效词 → 新词), 引用联动
@@ -153,6 +176,8 @@ def optimize_product(product_id: int, product: str, api_key: str,
             "n_new_kw, n_new_sub, n_replaced, ts) VALUES (?,?,?,?,?,?,?,?)",
             (time.strftime("%Y-%m-%d"), api_key, tier, product,
              len(new_kws), 0, len(pairs), now))
+        _record_opt_event(c, api_key, tier, product, product_id, "optimized",
+                          f"+{len(new_kws)}词/-{len(pairs)}", len(new_kws), 0, len(pairs))
         c.commit()
     finally:
         c.close()

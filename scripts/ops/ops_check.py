@@ -202,6 +202,16 @@ try:
         "SELECT COUNT(*) FROM run_log WHERE event='guard' AND ts LIKE ? "
         "AND detail LIKE '%triggered>0%'", (f"{today_ts}%",)).fetchone()[0]
     opt["fail_candidates"] = g_trig
+    # 完整事件历史统计 (optimize_events, 2026-08-23)
+    opt["events"] = dict(c.execute(
+        "SELECT outcome, COUNT(*) FROM optimize_events WHERE date=? GROUP BY outcome",
+        (today_ts,)).fetchall())
+    opt["ev_fail"] = []
+    for r in c.execute(
+            "SELECT ts, product, reason FROM optimize_events "
+            "WHERE date=? AND outcome='failed' ORDER BY id DESC LIMIT 5",
+            (today_ts,)):
+        opt["ev_fail"].append(f"{r[0][11:16]}|{str(r[1])[:18]}|{r[2]}")
 
     # ── 9b. 订阅交付是否达标 ──
     subs = OUT.setdefault("subs", {})
