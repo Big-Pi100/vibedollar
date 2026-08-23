@@ -115,14 +115,13 @@ SEO 轨:
 ```
 ✅ 已有: 产品管线（订阅→候选→软文素材自动积累）
 ✅ 已有: 博客管道（site/blog + schema + sitemap + llms.txt）
-⏳ 需建: 营销邮件通道【🔴 M1/M4 前置依赖】
-   现状: mailer.py + mailproxy = QQ SMTP 事务通道（验证码/告警）
-   —— 无营销能力（外发易进垃圾箱/无 DKIM/发件身份不专业）
-   方案（需用户注册）:
-     A. Resend（API, DKIM 自动, 高送达, 免费 3K/月够用）— 推荐
-     B. Zoho Mail（免费 5 用户, SMTP + DKIM/SPF 手动配）
-     C. Cloudflare Email Routing（仅收件转发, 发件仍需 A/B）
-   红线: 营销邮件需退订处理 + 内容合规（CAN-SPAM）
+✅ 已建: 营销邮件通道【M1/M4 解决, 2026-08-23】
+   发件: Resend（API + DKIM, hello@vibedollar.net 已验证）
+     脚本: /opt/vibedollar/scripts/outreach_mail.py（send() 封装）
+     测试: hello@vibedollar.net 发信 + 收件转发均成功 ✅
+   收件: Cloudflare Email Routing（hello@vibedollar.net → 转发）
+   key: RESEND_API_KEY 存生产 .env（不进 git）
+   红线: 全个性化 + 每周≤5 封 + 退订处理（后续补）
 ⏳ 需要: 产品清单持续扩充（每周 3-5 个）
 ```
 
