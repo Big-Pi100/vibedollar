@@ -110,3 +110,30 @@
 | Flown | flown.app | 📋 待找 | 航班地图 |
 
 > 当前清单 ≈65 → 目标 100 (继续收集)
+
+## indie SaaS 知名清单 (2026-08-24 追加, 有创始人)
+
+| 产品 | 官网 | 创始人 | 邮箱状态 |
+|------|------|--------|---------|
+| Carrd | carrd.co | AJ | 📋 待找 |
+| Nomad List | nomadlist.com | Pieter Levels | 📋 待找 |
+| Remote OK | remoteok.com | Pieter Levels | 📋 待找 |
+| Bannerbear | bannerbear.com | Jon Yongfook | 📋 待找 |
+| Buttondown | buttondown.email | Justin Duke | 📋 待找 |
+| Simple Analytics | simpleanalytics.com | Adriaan van Rossum | 📋 待找 |
+| ScreenshotOne | screenshotone.com | Dmytro Krasun | 📋 待找 |
+| SavvyCal | savvycal.com | Derrick Reimer | 📋 待找 |
+| TypingMind | typingmind.com | Tony Dinh | 📋 待找 |
+| TestimonialTo | testimonial.to | Damon Chen | 📋 待找 |
+| ShipFast | shipfa.st | Marc Lou | 📋 待找 |
+| Fathom Analytics | usefathom.com | Jack Ellis | 📋 待找 |
+| Plausible | plausible.io | Uku Taht | 📋 待找 |
+| Transistor | transistor.fm | Justin Jackson | 📋 待找 |
+| Senja | senja.io | Sudhanshu | 📋 待找 |
+| Churnkey | churnkey.co | Jacob | 📋 待找 |
+| Crisp | crisp.chat | Valerian | 📋 待找 |
+| Mailbrew | mailbrew.com | Fabrizio | 📋 待找 |
+| Wispr Flow | wisprflow.ai | solo team | 📋 待找 |
+| Feather | usefeather.com | Team | 📋 待找 |
+
+> 当前清单 ≈85/100 (原 65 + indie 20)
