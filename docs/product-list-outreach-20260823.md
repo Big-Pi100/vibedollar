@@ -16,7 +16,7 @@
 
 | 产品 | 来源 | 创始人 | 状态 | 备注 |
 |------|------|--------|------|------|
-| SchedPilot | whatlaunched.today (2026-05, 2 upvotes) | andrei saioc | 📋 待找邮箱 | $5/月起, AI 排期 |
+| SchedPilot | whatlaunched.today (2026-05, 2 upvotes) | Andrei Saioc | ✅ admin@schedpilot.com + andreisaioc@gmail.com | ✅ sub154 (2026-08-23) | 204 活跃用户, 刚发布, $5-29/月 |
 | TryPost.it | Product Hunt | Paulo Castellano | 📋 待找邮箱 | 开源排期, MCP 内置 |
 | Posthive | whatlaunched (2026-07) | Guna Sheelan | 📋 待找邮箱 | agentic 开源排期 |
 | SocialCal | Indie Hackers | janors | 📋 待找邮箱 | 9 平台排期 |
