@@ -39,6 +39,7 @@ Billing: candidates are free; you pay only for leads you score as `relevant` (pa
 
 ## Blog
 
+- [SchedPilot-style Scheduler Demand on Reddit (2026)](https://vibedollar.net/blog/schedpilot-reddit-demand/): 22 real signals, agency multi-account and MCP scheduling.
 - [Social Media Scheduling Demand on Reddit (2026)](https://vibedollar.net/blog/social-media-scheduling-reddit-demand/): 28 real signals from founders asking for scheduling help.
 - [GummySearch Alternatives (2026)](https://vibedollar.net/blog/gummysearch-alternatives/): 7 tools for finding customers on Reddit after GummySearch shut down.
 

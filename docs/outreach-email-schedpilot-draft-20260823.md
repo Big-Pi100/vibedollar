@@ -36,11 +36,13 @@ vibedollar — find the customers who are already looking for you
 
 ---
 
-## 待补
+## 状态: ✅ 已发送 (2026-08-23 13:38)
 
-- [ ] 3 条帖子的真实 URL（从 lead_pool 拉 post_id 拼）
-- [ ] 发送人署名（用户真实姓名/身份）
-- [ ] 完整报告链接（发布 blog or 暂挂——先邮件里用 3 条引用即可）
-- [ ] 用户确认后发送（每周 ≤5 封纪律）
+- 收件: admin@schedpilot.com (id 587af05d) ✅
+- 收件: andreisaioc@gmail.com (id 77b45093) ✅
+- 报告链接: https://vibedollar.net/blog/schedpilot-reddit-demand/（已发布）
+- 文案 v2 过 AI 味检测（humanizer 原则）✅
+- 每周预算: 2/5 封（余 3）
+- 下一步: 回复跟进（回复→试用引导）; Hookle 第二封同结构
 
 ## 备选: Hookle（36 候选）——邮件结构同上（主题改 Hookle）
