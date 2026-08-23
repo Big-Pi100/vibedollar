@@ -167,12 +167,14 @@ def optimize_product(product_id: int, product: str, api_key: str,
             except Exception:
                 return 0
         kept = [k for k in new_kws if _kw_hits(k) > 0]
+        # 🔴 2026-08-23 复评修复: dropped 必须在 new_kws 赋值前算 (原恒 0 → 方案 C 信号失效)
+        dropped = len(new_kws) - len(kept)
         if not kept and new_kws:
             # 兜底: 全部 0 命中 → 保留 30% (防词表缩空)
             kept = new_kws[:max(1, int(len(new_kws) * 0.3))]
         new_kws = kept
         # 记录 0 命中丢弃数 (供方案 C 方向切换信号)
-        if dropped := (len(new_kws) - len(kept)):
+        if dropped:
             _record_opt_event(c, api_key, tier, product, product_id, "optimized",
                               f"hit0 dropped={dropped}", len(kept), 0, 0)
     except Exception:
