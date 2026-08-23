@@ -219,6 +219,28 @@ def main():
     else:
         L.append("\n## LLM 成本: 读取失败")
     L.append(f"## 系统资源: 磁盘 {res.get('disk_pct', '?')} / 内存 {res.get('mem', '?')}")
+    # 9. 优化流程 (2026-08-23)
+    L.append("\n## 优化流程")
+    opt = d.get("opt", {}) or {}
+    if opt.get("err"):
+        L.append(f"- 🔴 检查失败: {opt['err']}")
+    else:
+        L.append(f"- 今日优化 {opt.get('today', 0)} 次")
+        starv = opt.get("starv") or []
+        L.append(f"- 饿死订阅 {len(starv)} 个: " + ("; ".join(starv) if starv else "(无)"))
+
+    # 10. 订阅交付 (2026-08-23)
+    L.append("\n## 订阅交付")
+    subs = d.get("subs", {}) or {}
+    if subs.get("err"):
+        L.append(f"- 🔴 检查失败: {subs['err']}")
+    else:
+        stalled = subs.get("stalled") or []
+        flag = "🔴" if stalled else "✅"
+        L.append(f"- active {subs.get('active', 0)} | {flag} 停滞(0候选) {len(stalled)} 个: " +
+                 ("; ".join(stalled) if stalled else "(无)"))
+        L.append(f"- 今日交付 {subs.get('delivered_24h', 0)} 条")
+
     L.append("\n## 异常汇总")
     L += [f"- {lvl} {item}" for lvl, item in issues] or ["(无)"]
     body = "\n".join(L)

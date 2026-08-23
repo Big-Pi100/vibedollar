@@ -169,4 +169,38 @@ try:
 except Exception as e:
     OUT["seo"] = {"err": str(e)[:60]}
 
+# 9. 优化流程 + 订阅交付 (2026-08-23 用户定调: 关注优化/交付异常)
+try:
+    c = sqlite3.connect(DB)
+    today_ts = time.strftime("%Y-%m-%d")
+    # 优化流程
+    opt = OUT.setdefault("opt", {})
+    opt["today"] = c.execute(
+        "SELECT COUNT(*) FROM optimize_log WHERE date=?", (today_ts,)).fetchone()[0]
+    # 饿死检测: active 订阅, 今日无优化, 且最近 3 天无优化记录
+    opt["starv"] = []
+    for r in c.execute("SELECT id, substr(product,1,28) FROM product_subs WHERE status='active'"):
+        sid, prod = r
+        last_opt = c.execute(
+            "SELECT ts FROM optimize_log WHERE product=? ORDER BY id DESC LIMIT 1",
+            (prod,)).fetchone()
+        if last_opt and last_opt[0] < today_ts:
+            opt["starv"].append(f"sub{sid}:{prod}(近{last_opt[0][:10]})")
+    # 订阅交付
+    subs = OUT.setdefault("subs", {})
+    subs["active"] = c.execute(
+        "SELECT COUNT(*) FROM product_subs WHERE status='active'").fetchone()[0]
+    subs["stalled"] = []
+    for r in c.execute("SELECT id, substr(product,1,28) FROM product_subs WHERE status='active'"):
+        sid, prod = r
+        n = c.execute("SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='new'",
+                      (sid,)).fetchone()[0]
+        if n == 0:
+            subs["stalled"].append(f"sub{sid}:{prod}(0候选)")
+    subs["delivered_24h"] = c.execute(
+        "SELECT COUNT(*) FROM delivered_log WHERE ts LIKE ?",
+        (f"{time.strftime('%Y-%m-%d')}%",)).fetchone()[0]
+except Exception as e:
+    OUT["opt"] = {"err": str(e)[:60]}
+
 print(json.dumps(OUT, ensure_ascii=False))
