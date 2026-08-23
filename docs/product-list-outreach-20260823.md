@@ -123,7 +123,7 @@
 | Simple Analytics | simpleanalytics.com | Adriaan van Rossum | 📋 待找 |
 | ScreenshotOne | screenshotone.com | Dmytro Krasun | 📋 待找 |
 | SavvyCal | savvycal.com | Derrick Reimer | 📋 待找 |
-| TypingMind | typingmind.com | Tony Dinh | 📋 待找 |
+| TypingMind | typingmind.com | Tony Dinh | ✅ support@typingmind.com (GitHub README) |
 | TestimonialTo | testimonial.to | Damon Chen | 📋 待找 |
 | ShipFast | shipfa.st | Marc Lou | 📋 待找 |
 | Fathom Analytics | usefathom.com | Jack Ellis | 📋 待找 |
@@ -137,3 +137,12 @@
 | Feather | usefeather.com | Team | 📋 待找 |
 
 > 当前清单 ≈85/100 (原 65 + indie 20)
+
+
+## 邮箱验证策略 (2026-08-24 01:30 实测)
+
+- 官网首页常无邮箱 (TestimonialTo/Senja/Churnkey/SavvyCal 首页均无)
+- 最高效渠道: Terms/Privacy 页 (support@) / GitHub README / Chrome Store
+- 已验证 1: TypingMind (support@typingmind.com)
+- 待验证: ~84 个 — 按 Terms/Privacy 优先批量做
+- 并发测试备选: 已验证产品 × 多账号可先行 (不依赖 100 个邮箱)
