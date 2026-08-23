@@ -137,6 +137,8 @@ def _init_db() -> sqlite3.Connection:
     # 2026-08-23 Review 修复: kw_type 列迁移入代码 (此前仅手动 ALTER — 部署不可复现)
     _migrate_add_column(conn, "product_keywords", "kw_type", "TEXT DEFAULT 'tail'")
     _migrate_add_column(conn, "lead_pool", "kw_type", "TEXT DEFAULT 'tail'")
+    # 2026-08-23 用户定调: 订阅双轨 — seo(热门→SEO 内容) / outreach(冷门→获客邮件)
+    _migrate_add_column(conn, "product_subs", "track_type", "TEXT DEFAULT 'outreach'")
     conn.execute("""CREATE TABLE IF NOT EXISTS scoring_feedback (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         api_key TEXT NOT NULL,
