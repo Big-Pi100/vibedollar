@@ -165,3 +165,42 @@
 | Rankpad | sidehunt.io/launches/project-rankpad-app | 📋 待找 |
 
 > 当前清单 ≈79/100 (67 + Sidehunt 12)
+
+## whatlaunched archive 追加 (2026-08-24, 带域名, 全待邮箱)
+
+| 产品 | 官网 | 邮箱状态 |
+|------|------|---------|
+| XAutoDM | xautodm.com | 📋 待找 |
+| AudioToText.run | audiototext.run | 📋 待找 |
+| LeadSleuth | leads.zalize.com | 📋 待找 |
+| Toon Tone | toontone.page | 📋 待找 |
+| LyricFast | lyricfast.com | 📋 待找 |
+| SameMuse | samemuse.com | 📋 待找 |
+| QuizSparrow | quizsparrow.com | 📋 待找 |
+| Thinkesta | thinkesta.com | 📋 待找 |
+| Xquik | xquik.com | 📋 待找 |
+| nexxround | nexxround.com | 📋 待找 |
+| Kinetic Pricing | kineticpricing.com | 📋 待找 |
+| GrowWithReddit | growwithreddit.com | 📋 待找 |
+| ThoughtStack.ai | thoughtstack.ai | 📋 待找 |
+| Ownichat | owni.chat | 📋 待找 |
+| SkipBait | skipbait.app | 📋 待找 |
+| Odin Fitness | odin.fitness | 📋 待找 |
+| ABC Tools | abc.tools | 📋 待找 |
+| Perimetery PRO | perimetery.pro | 📋 待找 |
+| T-Shirt Design AI | tshirtdesignai.com | 📋 待找 |
+| Partykin | partykin.app | 📋 待找 |
+| Nektr | nektr.dev | 📋 待找 |
+| AI Poster Generator | aipostergenerator.ai | 📋 待找 |
+| overrank | overrank.ai | 📋 待找 |
+| PodTyper | podtyper.com | 📋 待找 |
+| Simple PostgreSQL | simplepostgresql.com | 📋 待找 |
+| RankLocal | ranklocal.cc | 📋 待找 |
+| Sumzy | sumzy.io | 📋 待找 |
+| MCP Radar | mcpradars.com | 📋 待找 |
+| WellWired | wellwired.ai | 📋 待找 |
+| Voris | voris.ai | 📋 待找 |
+| ChartUp | chartup.io | 📋 待找 |
+| imagetogif | imagetogif.com | 📋 待找 |
+
+> 当前清单 ≈112/100 ✅ 数量达成 → 下一步: 邮箱批量验证 (自动化管线规则)
