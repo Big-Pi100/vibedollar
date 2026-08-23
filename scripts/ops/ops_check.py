@@ -44,10 +44,12 @@ try:
         ("word_active", "SELECT COUNT(*) FROM word_queue WHERE ref_count>0"),
     ]:
         OUT["data"][k] = c.execute(sql).fetchone()[0]
-    # 7. LLM 成本 (llm_usage.ts 时间戳列, 2026-08-22 修正)
+    # 7. LLM 成本 (llm_usage.ts 时间戳列; 2026-08-24 修正: 滚动24h跨日误判
+    #    → 改今日口径: ts >= 当日00:00 文本比较, 巡检=当日累计)
+    _today0 = time.strftime("%Y-%m-%d 00:00:00")
     r = c.execute("""SELECT COUNT(*), COALESCE(SUM(prompt_tokens),0),
         COALESCE(SUM(completion_tokens),0) FROM llm_usage
-        WHERE ts >= datetime('now','localtime','-24 hours')""").fetchone()
+        WHERE ts >= ?""", (_today0,)).fetchone()
     if r:
         n, pt, ct = r
         OUT["cost"] = {"n": n, "pt": pt, "ct": ct,
