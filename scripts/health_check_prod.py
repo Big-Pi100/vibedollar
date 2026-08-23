@@ -41,6 +41,18 @@ rows = q("SELECT status, count(*) c FROM word_queue GROUP BY status ORDER BY c D
 for r in rows:
     print(f"  {r['status']}: {r['c']}")
 
+print('===== 4b. 活跃词池 failed 占比 (2026-08-21 口径: 只统计 ref_count>0) =====')
+try:
+    failed_active = q("SELECT count(*) c FROM word_queue WHERE status='failed' AND ref_count > 0")
+    pending_all = q("SELECT count(*) c FROM word_queue WHERE status='pending'")
+    failed_active_cnt = failed_active[0]['c'] if failed_active else 0
+    pending_cnt = pending_all[0]['c'] if pending_all else 0
+    denom = pending_cnt + failed_active_cnt
+    ratio = failed_active_cnt / denom * 100 if denom else 0
+    print(f"  pending={pending_cnt}, failed(ref>0)={failed_active_cnt}, 占比={ratio:.1f}%")
+except Exception as e:
+    print(f"  ERR: {e}")
+
 print('===== 5. 词表空订阅 (active 订阅 + 词数=0) =====')
 try:
     rows = q("""SELECT s.id, s.api_key, s.product, s.status,
@@ -52,7 +64,7 @@ try:
         print(f"  active 订阅总数: {len(rows)}")
     if empty_subs:
         for r in empty_subs[:10]:
-            print(f"  EMPTY: sub_id={r['id']} api_key={r['api_key']} tier={r['tier']} kw_cnt={r['kw_cnt']}")
+            print(f"  EMPTY: sub_id={r['id']} api_key={r['api_key']} product={r['product']} status={r['status']} kw_cnt={r['kw_cnt']}")
         print(f"  词表空订阅数: {len(empty_subs)}")
     else:
         print("  无词表空订阅")

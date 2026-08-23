@@ -149,6 +149,26 @@ SEO 计划 = 内容生产细节（数据线 A 竞品文 + 数据线 B 需求文�
 
 ---
 
+## 六-d、SEO/GEO 指标验证（2026-08-23 补, 用户指出缺失）
+
+```
+目标: 内容/SEO 投入可度量 — 不只"发了文章"要"看到效果"
+
+指标 (数据可得性已核实):
+  ① 访问量: nginx access.log 统计 blog/ 路径访问 (日报/文章级) ✅
+  ② 收录: sitemap.xml urls + robots sitemap_ref + llms.txt mcp (巡检已有) ✅
+  ③ AI 爬虫: access.log 查 GPTBot/CCBot/AnthropicBot 抓取命中 (llms.txt/文章) ✅
+  ④ 文章健康: 5 篇 blog URL HTTP 200 (巡检已有 SEO 节) ✅
+  ⑤ GEO 引用: llms.txt 被抓取次数 (③ 细化) — 间接代理
+
+执行:
+  巡检每日: ① 访问量 (blog 路径 UV/日) + ③ 爬虫命中数
+  GEO 周报 (已有 automation): ② 收录 + ④ 文章健康 + 访问趋势
+  KPI 验收: 发布 4 周后 blog 访问 >0 且爬虫命中 >0 (内容开始被消费)
+
+状态: 巡检加 ①③ (ops_check 新查 nginx 日志) — 待实施
+```
+
 ## 七、启动决策（今天可做）
 
 ```

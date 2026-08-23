@@ -4,7 +4,8 @@
 输出 JSON 单行: 全部检查结果 — 服务/调度/数据/邮件/付款/资源/成本。
 用法: python3 /opt/vibedollar/ops/ops_check.py
 """
-import json, sqlite3, subprocess, time, sys
+import json
+import os, sqlite3, subprocess, time, sys
 
 DB = "/opt/vibedollar/data/mcp_store.db"
 OUT = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "svc": {}, "hb": {},
@@ -166,6 +167,16 @@ try:
         if check == "llms" and code == "200":
             body = sh(f"curl -s -m 12 '{url}'")
             seo[name]["has_mcp"] = "mcp" in body.lower()
+    # 2026-08-23: SEO/GEO 指标验证 — nginx 访问日志 (blog 访问 + AI 爬虫)
+    alog = "/var/log/nginx/access.log"
+    if os.path.exists(alog):
+        seo["visits_blog_today"] = sh(
+            f"grep -c 'blog/' {alog} | head -1") or "0"
+        seo["crawlers"] = {}
+        for bot in ("GPTBot", "CCBot", "anthropic", "claude", "Googlebot"):
+            n = sh(f"grep -c '{bot}' {alog}") or "0"
+            if n != "0":
+                seo["crawlers"][bot] = n
 except Exception as e:
     OUT["seo"] = {"err": str(e)[:60]}
 
