@@ -18,7 +18,8 @@ ROOT = Path(__file__).parent.parent.parent
 DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 
 OPTIMIZE_N = 5          # 每次替换词数 (2026-08-22 用户定调: 3→5 加快探索)
-OPTIMIZE_DAILY_CAP = 6  # 每日上限 (2026-08-20 用户定稿放开: 交付保底优先)
+OPTIMIZE_PER_PRODUCT = 6  # 每 product 每日优化次数 (2026-08-23 用户定调: 非账号非全局)
+GLOBAL_OPT_ABNORMAL_CAP = 1000  # 仅防单账号 bug 死循环 (不随规模限制正常使用)
 PRODUCT_COOLDOWN = 3600   # 产品冷却 24h→1h (2026-08-20 用户定稿放开: 每日交付保底优先)
 
 
@@ -395,8 +396,8 @@ def optimize_daily(cfg=None) -> dict:
     from vibedollar_v2.pipeline.optimizer import (_optimize_available,
                                                   check_all_users_commitment)
     today_done, today_keys = _optimize_available()
-    if today_done >= OPTIMIZE_DAILY_CAP:
-        return {"triggered": False, "reason": "daily cap reached"}
+    if today_done >= GLOBAL_OPT_ABNORMAL_CAP:
+        return {"triggered": False, "reason": "global abnormal cap"}
 
     candidates = check_all_users_commitment()
     if not candidates:

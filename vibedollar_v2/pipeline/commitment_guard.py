@@ -96,17 +96,19 @@ def guard(cfg=None) -> dict:
                 results.append({**d, "triggered": False, "reason": "ok"})
                 continue
             # 缺口 → 优化该订阅产品
-            if _today_opt_count(c, api_key) >= DAILY_OUTPUT_CAP:
+            # 2026-08-23 方案 A v2 (用户定调): 账号额度 = 档位 product 数 × 6
+            # (free 6 / starter 12 / pro 60) — tier 已由 rows 带入
+            _prod_lim = {"free": 1, "starter": 2, "pro": 10}.get(tier, 1)
+            if _today_opt_count(c, api_key) >= word_optimizer.OPTIMIZE_PER_PRODUCT * _prod_lim:
                 results.append({**d, "triggered": False,
                                 "reason": "daily opt cap"})
                 continue
-            # 2026-08-20 Review B1 修复: 全局闸门检查 — guard 绕过 optimize_daily
-            # 的全局上限 (两入口同写 optimize_log, 口径不同 → 每日 ≤6×Nkey 次成本失控)
+            # 2026-08-23 方案 A v2: 去掉全局硬闸门 — 仅防异常 (1000)
             from vibedollar_v2.pipeline.optimizer import _optimize_available
             g_done, _ = _optimize_available()
-            if g_done >= word_optimizer.OPTIMIZE_DAILY_CAP:
+            if g_done >= word_optimizer.GLOBAL_OPT_ABNORMAL_CAP:
                 results.append({**d, "triggered": False,
-                                "reason": "global opt cap"})
+                                "reason": "global abnormal cap"})
                 continue
             # 直接优化该订阅 (E3: 订阅级缺口 → 该订阅产品)
             prod = c.execute(
