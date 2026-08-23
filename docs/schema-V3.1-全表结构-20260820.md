@@ -96,6 +96,7 @@
 
 ### product_subs — 订阅
 - enable_competitor_kw INTEGER DEFAULT 1  # 竞品词开关 (2026-08-22)
+- track_type TEXT DEFAULT 'outreach'  # 双轨: seo(热门→SEO 内容) / outreach(冷门→获客邮件) (2026-08-23)
 
 ### product_keywords — 专属词表（产品词库）
 - kw_type TEXT DEFAULT 'tail'  # tail长尾/competitor竞品 (2026-08-22)
