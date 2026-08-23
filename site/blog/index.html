@@ -19,14 +19,26 @@
   p { margin:6px 0; color:var(--muted); }
   .nav { display:flex; gap:18px; padding:20px; justify-content:center; }
   .foot { text-align:center; padding:30px 20px; color:var(--muted); font-size:14px; }
+  header.site { background:#1a1a2e; color:#fff; padding:14px 0; }
+  header.site .container { display:flex; align-items:center; justify-content:space-between; max-width:960px; margin:0 auto; padding:0 20px; }
+  header.site .brand { color:#fff; font-weight:700; font-size:18px; text-decoration:none; }
+  header.site nav a { color:#c4b5fd; margin-left:16px; text-decoration:none; font-size:14px; }
+  @media (max-width:640px){ header.site .container{flex-wrap:wrap;gap:8px;} header.site nav a{margin-left:10px;font-size:13px;} }
 </style>
 </head>
 <body>
-<div class="nav">
-  <a href="/">Home</a>
-  <a href="/pricing.html">Pricing</a>
-  <a href="/about.html">About</a>
-</div>
+<header class="site">
+  <div class="container">
+    <a class="brand" href="/">vibedollar<span>.</span></a>
+    <nav>
+      <a href="/">Home</a>
+      <a href="/pricing.html">Pricing</a>
+      <a href="/about.html">About</a>
+      <a href="/blog/">Blog</a>
+      <a href="/account.html">Account</a>
+    </nav>
+  </div>
+</header>
 <div class="container">
   <h1>vibedollar Blog</h1>
   <p style="margin-bottom:20px">Guides, comparisons, and real demand signals — how indie founders find their first customers on Reddit.</p>

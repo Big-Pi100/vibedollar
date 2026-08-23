@@ -22,6 +22,11 @@
   a { color:var(--accent); }
   .back { display:inline-block; margin-top:30px; color:var(--muted); text-decoration:none; font-size:13px; }
   .back:hover { color:var(--accent); }
+  header.site { background:#1a1a2e; color:#fff; padding:14px 0; }
+  header.site .container { display:flex; align-items:center; justify-content:space-between; max-width:960px; margin:0 auto; padding:0 20px; }
+  header.site .brand { color:#fff; font-weight:700; font-size:18px; text-decoration:none; }
+  header.site nav a { color:#c4b5fd; margin-left:16px; text-decoration:none; font-size:14px; }
+  @media (max-width:640px){ header.site .container{flex-wrap:wrap;gap:8px;} header.site nav a{margin-left:10px;font-size:13px;} }
 </style>
 </head>
 <body>

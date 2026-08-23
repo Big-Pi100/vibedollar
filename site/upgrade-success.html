@@ -31,12 +31,26 @@
     .card { padding:26px 18px; }
     .btn { width:100%; text-align:center; }
   }
+  header.site { background:#1a1a2e; color:#fff; padding:14px 0; }
+  header.site .container { display:flex; align-items:center; justify-content:space-between; max-width:960px; margin:0 auto; padding:0 20px; }
+  header.site .brand { color:#fff; font-weight:700; font-size:18px; text-decoration:none; }
+  header.site nav a { color:#c4b5fd; margin-left:16px; text-decoration:none; font-size:14px; }
+  @media (max-width:640px){ header.site .container{flex-wrap:wrap;gap:8px;} header.site nav a{margin-left:10px;font-size:13px;} }
 </style>
 </head>
 <body>
-<div class="nav">
-  <a href="/">← vibedollar</a>
-</div>
+<header class="site">
+  <div class="container">
+    <a class="brand" href="/">vibedollar<span>.</span></a>
+    <nav>
+      <a href="/">Home</a>
+      <a href="/pricing.html">Pricing</a>
+      <a href="/about.html">About</a>
+      <a href="/blog/">Blog</a>
+      <a href="/account.html">Account</a>
+    </nav>
+  </div>
+</header>
 <div class="wrap">
   <div class="card">
     <div class="icon">✓</div>
