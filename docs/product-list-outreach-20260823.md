@@ -146,3 +146,22 @@
 - 已验证 1: TypingMind (support@typingmind.com)
 - 待验证: ~84 个 — 按 Terms/Privacy 优先批量做
 - 并发测试备选: 已验证产品 × 多账号可先行 (不依赖 100 个邮箱)
+
+## Sidehunt 追加 (2026-08-24, 源 https://sidehunt.io/launches, 域名待补)
+
+| 产品 | 源 slug | 邮箱状态 |
+|------|--------|---------|
+| Chart Echo | sidehunt.io/launches/project-chart-echo | 📋 待找 |
+| Arceus Legal | sidehunt.io/launches/project-arceus-legal | 📋 待找 |
+| BookCoverAI | sidehunt.io/launches/project-bookcoverai | 📋 待找 |
+| Anomaly AI | sidehunt.io/launches/project-anomaly-ai | 📋 待找 |
+| AI Recall | sidehunt.io/launches/project-ai-recall | 📋 待找 |
+| DogeSMS | sidehunt.io/launches/project-dogesms | 📋 待找 |
+| Echos | sidehunt.io/launches/project-echos | 📋 待找 |
+| Push My App | sidehunt.io/launches/project-push-my-app | 📋 待找 |
+| Audax Data Manager | sidehunt.io/launches/project-audax-data-manager | 📋 待找 |
+| AdClaw | sidehunt.io/launches/project-adclaw | 📋 待找 |
+| Analook | sidehunt.io/launches/project-analook | 📋 待找 |
+| Rankpad | sidehunt.io/launches/project-rankpad-app | 📋 待找 |
+
+> 当前清单 ≈79/100 (67 + Sidehunt 12)
