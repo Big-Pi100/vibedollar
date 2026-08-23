@@ -169,38 +169,78 @@ try:
 except Exception as e:
     OUT["seo"] = {"err": str(e)[:60]}
 
-# 9. 优化流程 + 订阅交付 (2026-08-23 用户定调: 关注优化/交付异常)
+# 9. 优化流程 + 订阅交付深度检查 (2026-08-23 用户定调: 达标/正常判断)
+QUOTAS = {"free": 800, "starter": 800, "pro": 3000}
 try:
     c = sqlite3.connect(DB)
     today_ts = time.strftime("%Y-%m-%d")
-    # 优化流程
+    month = today_ts[:7]
+
+    # ── 9a. 优化是否正常 ──
     opt = OUT.setdefault("opt", {})
     opt["today"] = c.execute(
         "SELECT COUNT(*) FROM optimize_log WHERE date=?", (today_ts,)).fetchone()[0]
-    # 饿死检测: active 订阅, 今日无优化, 且最近 3 天无优化记录
+    # 优化明细 (今日各产品: 时间/新词数)
+    opt["detail"] = []
+    for r in c.execute(
+            "SELECT ts, product, n_new_kw, n_replaced FROM optimize_log "
+            "WHERE date=? ORDER BY ts", (today_ts,)):
+        opt["detail"].append(f"{r[0][11:16]}|{str(r[1])[:20]}|+{r[2]}/-{r[3]}")
+    # 饿死: 承诺缺口 (0候选) 且 今日无优化 (用完整 product 名匹配)
     opt["starv"] = []
-    for r in c.execute("SELECT id, substr(product,1,28) FROM product_subs WHERE status='active'"):
-        sid, prod = r
+    for r in c.execute("SELECT id, product FROM product_subs WHERE status='active'"):
+        sid, prod_full = r
+        n = c.execute("SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='new'",
+                      (sid,)).fetchone()[0]
         last_opt = c.execute(
             "SELECT ts FROM optimize_log WHERE product=? ORDER BY id DESC LIMIT 1",
-            (prod,)).fetchone()
-        if last_opt and last_opt[0] < today_ts:
-            opt["starv"].append(f"sub{sid}:{prod}(近{last_opt[0][:10]})")
-    # 订阅交付
+            (prod_full,)).fetchone()
+        if n == 0 and (last_opt is None or last_opt[0][:10] < today_ts):
+            opt["starv"].append(f"sub{sid}:{prod_full[:26]}")
+    # 优化失败检测: guard 触发数 vs optimize_log 新增 (触发但无记录 = 失败)
+    g_trig = c.execute(
+        "SELECT COUNT(*) FROM run_log WHERE event='guard' AND ts LIKE ? "
+        "AND detail LIKE '%triggered>0%'", (f"{today_ts}%",)).fetchone()[0]
+    opt["fail_candidates"] = g_trig
+
+    # ── 9b. 订阅交付是否达标 ──
     subs = OUT.setdefault("subs", {})
     subs["active"] = c.execute(
         "SELECT COUNT(*) FROM product_subs WHERE status='active'").fetchone()[0]
-    subs["stalled"] = []
-    for r in c.execute("SELECT id, substr(product,1,28) FROM product_subs WHERE status='active'"):
-        sid, prod = r
-        n = c.execute("SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='new'",
-                      (sid,)).fetchone()[0]
-        if n == 0:
-            subs["stalled"].append(f"sub{sid}:{prod}(0候选)")
+    subs["per_sub"] = []
+    subs["abnormal"] = []
+    for r in c.execute(
+            "SELECT s.id, s.api_key, substr(s.product,1,24), s.product_id "
+            "FROM product_subs s WHERE s.status='active'"):
+        sid, key, prod, pid = r
+        # 配额 (按 api_key tier)
+        tier = c.execute("SELECT tier FROM api_keys WHERE api_key=?",
+                         (key,)).fetchone()
+        tier = (tier[0] if tier else "free") or "free"
+        quota = QUOTAS.get(tier, 800)
+        used = c.execute(
+            "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND ts LIKE ?",
+            (key, f"{month}%")).fetchone()[0]
+        # 候选: 存量 + 今日新增
+        cand = c.execute("SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='new'",
+                         (sid,)).fetchone()[0]
+        cand_today = c.execute(
+            "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND created_at LIKE ?",
+            (sid, f"{today_ts}%")).fetchone()[0]
+        # 达标判断: 候选积累足够 (存量+今日) 或 已交付达标
+        met = (cand + cand_today >= 20) or (used >= quota)
+        status = "OK" if met else ("WARN" if cand + cand_today >= 5 else "LOW")
+        subs["per_sub"].append(
+            f"sub{sid}:{prod}|{tier}|候选{cand}+{cand_today}/日|交付{used}/{quota}|{status}")
+        if status != "OK":
+            subs["abnormal"].append(f"sub{sid}:{prod}({status})")
     subs["delivered_24h"] = c.execute(
         "SELECT COUNT(*) FROM delivered_log WHERE ts LIKE ?",
-        (f"{time.strftime('%Y-%m-%d')}%",)).fetchone()[0]
+        (f"{today_ts}%",)).fetchone()[0]
+    subs["delivered_month"] = c.execute(
+        "SELECT COUNT(*) FROM delivered_log WHERE ts LIKE ?",
+        (f"{month}%",)).fetchone()[0]
 except Exception as e:
-    OUT["opt"] = {"err": str(e)[:60]}
+    OUT["opt"] = {"err": str(e)[:80]}
 
 print(json.dumps(OUT, ensure_ascii=False))
