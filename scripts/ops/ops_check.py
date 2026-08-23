@@ -261,6 +261,20 @@ try:
     subs["delivered_month"] = c.execute(
         "SELECT COUNT(*) FROM delivered_log WHERE ts LIKE ?",
         (f"{month}%",)).fetchone()[0]
+    # 邮件健康 (2026-08-23 养号监控: 发送/退信 — 退信+回复间接监控)
+    mail = OUT.setdefault("mail", {})
+    try:
+        mail["sent_today"] = c.execute(
+            "SELECT COUNT(*) FROM outreach_log WHERE ts LIKE ?",
+            (f"{today_ts}%",)).fetchone()[0]
+        mail["sent_week"] = c.execute(
+            "SELECT COUNT(*) FROM outreach_log WHERE ts >= ?",
+            (time.strftime("%Y-%m-%d", time.localtime(time.time() - 7*86400)),)).fetchone()[0]
+        mail["fail_total"] = c.execute(
+            "SELECT COUNT(*) FROM outreach_log WHERE ok=0").fetchone()[0]
+        mail["replied"] = 0  # 回复走 hello@ 转发 — 人工在邮箱确认后更新 (暂占位)
+    except Exception as e2:
+        mail["outreach_err"] = str(e2)[:50]
 except Exception as e:
     OUT["opt"] = {"err": str(e)[:80]}
 
