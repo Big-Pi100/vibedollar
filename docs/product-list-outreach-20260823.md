@@ -95,3 +95,18 @@
 | Life Path | life.pathcalculator.app | 📋 待找 | 命理计算 |
 
 > 当前清单: 8(原) + 46(whatlaunched) ≈ 54 → 目标 100 (继续 PH/IH 收集)
+
+## PH 追加 (2026-08-24, 全待邮箱)
+
+| 产品 | 官网 | 邮箱状态 | 备注 |
+|------|------|---------|------|
+| Construct Computer | constructcomputer.com | 📋 待找 | AI 助手电脑 |
+| FetchSandbox | fetchsandbox.com | 📋 待找 | MCP 集成测试 |
+| OpenLogi | openlogi.com | 📋 待找 | 开源 Logitech 替代 |
+| Yatko | yatko.com | 📋 待找 | GitHub 下载按钮 |
+| KanaSensei | kanasensei.com | 📋 待找 | 日语假名学习 |
+| Tab Notes | tabnotes.app | 📋 待找 | 新标签笔记 |
+| Aximote | aximote.app | 📋 待找 | 汽车数据 App |
+| Flown | flown.app | 📋 待找 | 航班地图 |
+
+> 当前清单 ≈65 → 目标 100 (继续收集)
