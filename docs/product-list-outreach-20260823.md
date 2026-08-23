@@ -54,3 +54,44 @@
 - 周配额 5 → 15 封（每天 ~3 封; 渐进, 防新域名信誉受损）
 - 本周已发 6 封: SchedPilot×2 + Hookle + Posthive + SocialCal + TryPost
 - 本周余 9 封 → 148/150 达标后 + 新订阅候选
+
+
+## 批量扩充 (2026-08-24 用户定调: 清单 → 100, 顺带多用户并发测试)
+
+来源: whatlaunched.today 近期发布 (2026-08-24 拉取, 全待邮箱)
+
+| 产品 | 官网 | 邮箱状态 | 备注 |
+|------|------|---------|------|
+| UntilFire | untilfire.com | 📋 待找 | 个人理财 |
+| TwisterTools | twistertools.com | 📋 待找 | 网页工具 |
+| Geeke | geeke.app | 📋 待找 | 书籍社交 |
+| AltFTool | altftool.com | 📋 待找 | 生产力工具 |
+| Spenza | spenza.com | 📋 待找 | MVNO 零代码 |
+| BrandReply | brandreply.ai | 📋 待找 | AI 品牌监控 |
+| Frictionless Guest | frictionlessguest.com | 📋 待找 | 数字礼宾 |
+| Wisegrid | wisegrid.co | 📋 待找 | 表格项目管理 |
+| Guide2Japan | guide2japan.com | 📋 待找 | 日本旅行指南 |
+| Mailtwine | mailtwine.com | 📋 待找 | AI 邮件分类 |
+| OnboardHive | onboardhive.com | 📋 待找 | 代理客户入职 |
+| Zyncli | zyncli.com | 📋 待找 | 文章可视化 |
+| Attenditai | attenditai.com | 📋 待找 | 考勤跟踪 |
+| CDP Bluebot | bluebotanalytics.com | 📋 待找 | 客户数据平台 |
+| Trademark Wing | trademarkwing.com | 📋 待找 | 商标保护 |
+| RankedByAI | rank.zalize.com | 📋 待找 | AI 可见度 |
+| Swyft POS | swyftpos.com | 📋 待找 | 支付终端 |
+| DapDip | dapdip.com | 📋 待找 | AI 增长评分 |
+| BetaBloom | betabloom.app | 📋 待找 | 反馈交换市场 |
+| PlayHub | multiplayerhub.online | 📋 待找 | 多人游戏 |
+| PlainToolbox | plaintoolbox.com | 📋 待找 | 工具箱 |
+| AdmissionsOS | admissionsos.ai | 📋 待找 | AI 升学顾问 |
+| Orbia AI | orbiaai.com | 📋 待找 | AI 图像提示词 |
+| saasrocket | saasrocket.space | 📋 待找 | SaaS 发布 |
+| SocioMee AI | sociomeeai.com | 📋 待找 | 创作者 OS |
+| Let's Calendar | letscalendar.com | 📋 待找 | 批量日历邀请 |
+| Refine | getrefine.ai | 📋 待找 | AI 搜索优化 |
+| Toolali | toolali.com | 📋 待找 | 工具箱多语言 |
+| SnapSeek | snapseek.app | 📋 待找 | 摄影 AI |
+| Flower Wand | flowerwandgarden.com | 📋 待找 | AR 玩具 |
+| Life Path | life.pathcalculator.app | 📋 待找 | 命理计算 |
+
+> 当前清单: 8(原) + 46(whatlaunched) ≈ 54 → 目标 100 (继续 PH/IH 收集)
