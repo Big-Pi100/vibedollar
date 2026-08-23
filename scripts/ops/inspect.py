@@ -201,6 +201,9 @@ def main():
         L.append(f"- 付费事件: {biz.get('creem_events', '?')} 条 / 未处理 {biz.get('creem_unhandled', '?')} 条")
     L.append("\n## SEO/GEO (每日基础)")
     seo = d.get("seo", {}) or {}
+    if seo.get("visits_blog_today") or seo.get("crawlers"):
+        L.append(f"- 博客访问 {seo.get('visits_blog_today','?')} | 爬虫: " +
+                 ("; ".join(f"{k}={v}" for k, v in (seo.get("crawlers") or {}).items()) if seo.get("crawlers") else "无"))
     if seo:
         for name, item in seo.items():
             if isinstance(item, dict):
