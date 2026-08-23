@@ -144,7 +144,10 @@ def main():
     # 8. SEO/GEO 告警 (每日基础检查)
     seo = d.get("seo", {}) or {}
     for name, item in seo.items():
-        if isinstance(item, dict) and item.get("code") != "200":
+        # 仅 URL 检查项 (home/robots/sitemap/llms — 有 code 键); 统计项 (visits/crawlers) 跳过
+        if not (isinstance(item, dict) and "code" in item):
+            continue
+        if item.get("code") != "200":
             issues.append(("🔴", f"SEO {name}: HTTP {item.get('code')}"))
         if name == "robots" and isinstance(item, dict) and item.get("code") == "200" and not item.get("has_sitemap_ref"):
             issues.append(("🟡", "robots.txt 缺 Sitemap 引用"))
