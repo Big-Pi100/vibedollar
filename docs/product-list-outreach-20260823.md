@@ -11,6 +11,16 @@
 | **Publer** | publer.com | Ervin Kalemi (Albania) | ❌ 无公开邮箱 (live chat/help) | 跳过 | $200K/月, 独立创始 |
 | **Sprout Social** | sproutsocial.com | Justyn Howard (CEO) | ⚠️ info@sproutsocial.com | 待定 | 大公司 ($199/月), 目标匹配低 |
 
+## 冷门项目轨（用户定调 2026-08-23: 不热项目对 vibedollar 需求更大）
+> 刚发布/小规模/缺客户 → 更可能付费 vibedollar
+
+| 产品 | 来源 | 创始人 | 状态 | 备注 |
+|------|------|--------|------|------|
+| SchedPilot | whatlaunched.today (2026-05, 2 upvotes) | andrei saioc | 📋 待找邮箱 | $5/月起, AI 排期 |
+| TryPost.it | Product Hunt | Paulo Castellano | 📋 待找邮箱 | 开源排期, MCP 内置 |
+| Posthive | whatlaunched (2026-07) | Guna Sheelan | 📋 待找邮箱 | agentic 开源排期 |
+| SocialCal | Indie Hackers | janors | 📋 待找邮箱 | 9 平台排期 |
+
 ## 待收集（下一批, 2026-08-24）
 
 - [ ] Metricool / SocialBee / Loomly / Crowdfire / Replug（官网 contact 邮箱）
