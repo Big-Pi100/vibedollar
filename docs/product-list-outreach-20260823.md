@@ -21,7 +21,7 @@
 | 产品 | 来源 | 创始人 | 状态 | 备注 |
 |------|------|--------|------|------|
 | SchedPilot | whatlaunched.today (2026-05, 2 upvotes) | Andrei Saioc | ✅ admin@schedpilot.com + andreisaioc@gmail.com | ✅ sub154 (2026-08-23) | 204 活跃用户, 刚发布, $5-29/月 |
-| TryPost.it | Product Hunt / IH | Paulo Castellano | ✅ hello@paulocastellano.com (GitHub 提交验证) | ✅ sub155 (2026-08-23) outreach | $10K MRR 辞职目标, 500+ 用户 |
+| TryPost.it | Product Hunt / IH | Paulo Castellano | ✅ hello@paulocastellano.com (GitHub 提交验证) | ✅ sub157 邮件已发 (2026-08-23) outreach | $10K MRR 辞职目标, 候选 15 → 已发 |
 | Posthive | whatlaunched (2026-07) | Guna Sheelan | ✅ guna@posthive.co (GitHub 提交验证) | ✅ sub156 (2026-08-23) outreach | 无活跃订阅, 刚发布 |
 | SocialCal | socialcal.app (Terms) | Jan Oršula (CZ) | ✅ support@socialcal.app | ✅ sub159 (2026-08-23) outreach | 9 平台, 捷克独立创始人 |
 
@@ -47,3 +47,10 @@
 - 邮件全个性化 + 每周 ≤5 封
 - 邮件 = 自身获客（产品边界 OK）
 - 对外文案方法论零泄露
+
+
+## 邮件量调整 (2026-08-23 用户定调: 个位数触达=撞大运)
+
+- 周配额 5 → 15 封（每天 ~3 封; 渐进, 防新域名信誉受损）
+- 本周已发 6 封: SchedPilot×2 + Hookle + Posthive + SocialCal + TryPost
+- 本周余 9 封 → 148/150 达标后 + 新订阅候选
