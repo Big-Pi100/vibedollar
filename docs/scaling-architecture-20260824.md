@@ -390,6 +390,50 @@ post_store 高帖 sub: AI_Agents(374)/sales(329)/productivity(260)/
 → 不需新机制 — 只在扩池启动前清一次 (快: 人工一次 vs 三态 7 天)
 ```
 
+## 五-k、行业词库产生机制（2026-08-24 用户方案定稿）
+
+### 三层词体系
+```
+① product_keywords (专属词表, 缩减为定制词: 竞品/长尾)
+② word_queue (词池, 全局调度队列: ref_count 聚合)
+③ industry_keywords (新, 行业共享词: 跨产品存一份)
+产品有效词 = 行业词(共享) ∪ 定制词(专属)
+```
+
+### 三阶段流水线
+```
+阶段 0: 扩 sub 池先行 (42→100-500) — 行业词验证依赖 post_store 覆盖
+阶段 1 种子词: 每行业 LLM 生成 200-500 候选 → fts_match 验证
+  (命中>0 保留, 0 丢弃 — 复用方案 B) + 30% 兜底防缩空
+  成本: 200 行业 × 1 次 LLM ≈ 200 次 (非 10 万产品 × 40)
+  补充 (2026-08-24): 500 词单次生成质量稀释 → 每行业分批
+  (50-100 词/次 × 2-4 次) — D5 定 200 词起步
+阶段 2 运行中提炼: 高命中 product_keywords (n_pooled≥3/avg_score≥4)
+  → 聚类到行业 → 补行业词库 (词库随订阅自生长)
+阶段 3 行业词入词池: word_queue (ref_count=引用产品数) — 持续验证
+```
+
+### 数据模型
+```
+industry_keywords (industry_id, kw, source=seed|distilled, hit_count)
+industries (industry_id, name)
+product_industries (product_id, industry_id) — 产品→行业映射
+映射回验 (补充): 映射后看候选命中率回验 (防映射错→词错配→候选错, R7)
+```
+
+### 匹配流程（帖驱动）
+```
+新帖 → tsvector @@ 行业词组 (GIN) → 命中行业 → product_industries
+  分配产品 → ∪ 定制词 → 候选 (每帖算一次 — 行业词 1 次匹配 N 产品)
+```
+
+### 决策定稿
+```
+D2: 100-200 行业 (与扩池矩阵一致, 成本 4 万词非 100 万) ✅
+D5: 200 词起步 (分批生成, 验证后按命中率调整) ✅
+D6: n_pooled≥3 或 avg_score≥4 (对齐 MIN_OBS) ✅
+```
+
 ## 六、关键决策点
 
 ```
