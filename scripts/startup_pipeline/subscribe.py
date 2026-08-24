@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db import conn
 
 BASE = "http://127.0.0.1:8769/mcp"
-MKT_KEYS = [f"vibedollar_mkt_{i:02d}_" + "m" * 24 for i in range(1, 6)]
+MKT_KEYS = [f"vibedollar_mkt_{i:02d}_" + "m" * 24 for i in range(1, 9)]
 SUBSCRIPTION_LIMIT = {"free": 1, "starter": 2, "pro": 10}
 
 
@@ -63,6 +63,7 @@ def subscribe_one(key, product):
     m = re.search(r'"subscription_id":(\d+)', r)
     if m:
         return True, int(m.group(1))
+    print(f"    [err] 响应: {r[:150]}")
     return False, 0
 
 
@@ -87,11 +88,11 @@ def run(limit=10, dry_run=False):
     for sid, name, domain in rows:
         key = None
         for k in MKT_KEYS:
-            if _active_subs(c, k) < 2:  # starter 上限 2
+            if _active_subs(c, k) < 10:  # 营销账号 pro 上限 10 (2026-08-24 扩池)
                 key = k
                 break
         if not key:
-            print(f"  ⏸ 账号池满 (5×starter 10 订阅) — 停止")
+            print(f"  ⏸ 账号池满 ({len(MKT_KEYS)}×pro {len(MKT_KEYS)*10} 订阅) — 停止")
             break
         product = name[:80]
         if dry_run:
