@@ -326,8 +326,8 @@ P5 = 抽检 worker 池 (15% × 万人 × 20 候选 = 3 万/天 — 匹配 S3 成
 
 ### 🔴 高影响（P1 前须决策）
 ```
-R1 Reddit 数据合规: 商业产品用 ArcticShift (免费社区镜像) 支撑收费
-  → 政策边界需评估 (Reddit ToS/ArcticShift 条款) — 万人商业化放大风险
+R1 Reddit 数据合规: ⏸ 暂不考虑 (2026-08-24 用户决策 — 不阻塞, 商业化
+  前再评估; 记录: 现有 B 线已在用, 风险已知)
 R2 ArcticShift 单点: 无 SLA — 挂了产品全停
   → 备源 (官方 API/PullPush 降级) + 自建库 3-7 天缓冲 (拉取中断不影响服务)
 R3 PG 迁移期: SQLite→PG 双写过渡 + 分批 (先 post_store 再 lead_pool)
