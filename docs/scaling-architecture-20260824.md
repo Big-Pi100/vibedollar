@@ -434,6 +434,40 @@ D5: 200 词起步 (分批生成, 验证后按命中率调整) ✅
 D6: n_pooled≥3 或 avg_score≥4 (对齐 MIN_OBS) ✅
 ```
 
+## 五-l、代码影响范围分析（2026-08-24 调查）
+
+### 影响面（PG 迁移/帖驱动/行业词库）
+```
+DB 连接点: 23 文件 (vibedollar_v2/ 16 核心 + tools 7)
+  mcp_server/sub_backend/v3_scheduler 及 pipeline/*.py 15 个
+方言敏感点: INSERT OR IGNORE 28 / PRAGMA 33 / AUTOINCREMENT 23 (~84 处)
+  ✅ SQL 内无 date()/strftime() 方言 — 时间戳全 Python 生成 (PG 兼容)
+  ⚠️ LIKE 大小写 (SQLite 不区分 vs PG 区分) — 需查 (潜在)
+其他系统联动: ops_check/inspect (巡检) + startup_pipeline (营销)
+  → DB 路径变更需同步 — 否则巡检/营销查错库
+不影响: 邮件(Resend)/支付(creem/wechat)/cloudflared/CoEvo (独立)
+```
+
+### 迁移策略（兼容层方案, 最小影响）
+```
+建议: 新建 pipeline/db.py 统一抽象
+  db_conn() → SQLite/PG 双后端 (环境变量切换)
+  方言转换: INSERT OR IGNORE→ON CONFLICT / PRAGMA→information_schema /
+  AUTOINCREMENT→SERIAL / LIKE→ILIKE (适配层处理)
+23 文件: 仅改连接函数 (import db_conn) — SQL 主体不动 (适配层吞方言)
+巡检/营销: 同用 db.py (DB 路径环境变量) — 一处改全同步
+```
+
+### 影响其他系统风险
+```
+🔴 巡检 (每时): 若 DB 迁移不同步 → ops_check 连 PG 前查 SQLite
+  → 迁移期双轨: SQLite 只读继续跑 (巡检) + PG 新写 (管线)
+  → 切 PG 时同步改 ops_check/inspect (DB 环境变量)
+🟡 营销管线: startup_pipeline/db.py 已用 VIBEDOLLAR_DB 环境变量
+  → PG 后指向 PG — 天然适配 (已抽象)
+🟢 邮件/支付/隧道: 不连 mcp_store.db — 零影响
+```
+
 ## 六、关键决策点
 
 ```
