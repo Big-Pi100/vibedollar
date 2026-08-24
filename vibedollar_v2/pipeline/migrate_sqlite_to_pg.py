@@ -1,0 +1,109 @@
+"""SQLite → PG 迁移脚本 (2026-08-24 P1)。
+
+用法: python migrate_sqlite_to_pg.py [--dry-run]
+- 读 SQLite 表结构 → PG schema 转换 (AUTOINCREMENT→BIGSERIAL 等)
+- 逐表数据复制 (INSERT)
+- 验证: 行数对比
+"""
+import os
+import sqlite3
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from vibedollar_v2.pipeline.db import db_conn, is_pg, placeholder
+
+# 跳过的表 (会话/临时)
+SKIP_TABLES = {"verification_codes", "run_log"}
+
+
+def pg_type(t):
+    """SQLite 类型 → PG 类型。"""
+    t = t.upper()
+    if "INT" in t or "BOOL" in t:
+        return "BIGINT" if "BIG" in t else "INTEGER"
+    if "REAL" in t or "FLOA" in t or "DOUB" in t:
+        return "DOUBLE PRECISION"
+    if "BLOB" in t:
+        return "BYTEA"
+    return "TEXT"
+
+
+def build_pg_schema(c_sqlite, table):
+    """从 SQLite PRAGMA table_info 生成 PG CREATE TABLE。"""
+    cols = c_sqlite.execute(f"PRAGMA table_info({table})").fetchall()
+    if not cols:
+        return None, []
+    defs = []
+    pk_cols = []
+    for cid, name, ctype, notnull, dflt, pk in cols:
+        ptype = pg_type(ctype)
+        parts = [name, ptype]
+        if notnull:
+            parts.append("NOT NULL")
+        if dflt is not None:
+            d = str(dflt).replace("'", "''")
+            if d.upper() == "CURRENT_TIMESTAMP":
+                parts.append("DEFAULT now()")
+            elif "strftime" in d.lower():
+                parts.append("DEFAULT ''")
+            else:
+                parts.append(f"DEFAULT '{d}'")
+        if pk:
+            pk_cols.append(name)
+        defs.append(" ".join(parts))
+    if pk_cols and pk_cols == [cols[0][1]] and "AUTOINCREMENT" in str(
+            c_sqlite.execute(f"SELECT sql FROM sqlite_master WHERE name='{table}'").fetchone() or ""):
+        # 单列自增主键 → BIGSERIAL
+        defs = [f"{pk_cols[0]} BIGSERIAL PRIMARY KEY" if c[1] == pk_cols[0] else c
+                for c in defs]
+        return f"CREATE TABLE IF NOT EXISTS {table} ({', '.join(defs)})", cols
+    if pk_cols:
+        defs.append(f"PRIMARY KEY ({', '.join(pk_cols)})")
+    return f"CREATE TABLE IF NOT EXISTS {table} ({', '.join(defs)})", cols
+
+
+def migrate(dry_run=True):
+    sqlite_path = os.environ.get("VIBEDOLLAR_DB", "/opt/vibedollar/data/mcp_store.db")
+    c = sqlite3.connect(sqlite_path)
+    tables = [r[0] for r in c.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
+    tables = [t for t in tables if not t.startswith("sqlite_") and t not in SKIP_TABLES]
+    pg = db_conn()
+    pg.autocommit = True
+    cur = pg.cursor()
+    print(f"迁移表: {len(tables)} 个 (跳过: {list(SKIP_TABLES)})")
+    for t in tables:
+        schema, cols = build_pg_schema(c, t)
+        if not schema:
+            continue
+        n_sqlite = c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+        if dry_run:
+            print(f"  [dry] {t}: {n_sqlite} 行 | {schema[:70]}...")
+            continue
+        try:
+            cur.execute(f"DROP TABLE IF EXISTS {t}")
+            cur.execute(schema)
+            if n_sqlite > 0 and cols:
+                names = ", ".join(col[1] for col in cols)
+                ph = ", ".join(placeholder() for _ in cols)
+                rows = c.execute(f"SELECT * FROM {t}").fetchall()
+                # 分批插入 (1000/批)
+                for i in range(0, len(rows), 1000):
+                    batch = rows[i:i + 1000]
+                    args = [tuple(r) for r in batch]
+                    cur.executemany(
+                        f"INSERT INTO {t} ({names}) VALUES ({ph})", args)
+            cur.execute(f"SELECT COUNT(*) FROM {t}")
+            n_pg = cur.fetchone()[0]
+            flag = "✅" if n_pg == n_sqlite else f"⚠️ {n_sqlite}→{n_pg}"
+            print(f"  {t}: {n_pg} 行 {flag}")
+        except Exception as e:
+            print(f"  ❌ {t}: {str(e)[:80]}")
+    pg.commit()
+    pg.close()
+    c.close()
+
+
+if __name__ == "__main__":
+    migrate(dry_run="--dry-run" in sys.argv)
