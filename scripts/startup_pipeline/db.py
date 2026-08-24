@@ -21,13 +21,19 @@ def conn():
     return c
 
 def upsert_startup(name, domain, source, source_url, founder=""):
-    """按 (name+domain) 去重插入。"""
+    """按 domain 判重 (2026-08-24: name 变体不再重复行); name 清洗 (去 markdown **)。"""
+    name = (name or "").replace("*", "").strip()[:60]
+    domain = (domain or "").lower().replace("www.", "")
     c = conn()
-    ex = c.execute("SELECT id FROM startup_pipeline WHERE name=? AND domain=?",
-                   (name, domain)).fetchone()
-    if ex:
-        c.close()
-        return ex[0]
+    if domain:
+        ex = c.execute("SELECT id FROM startup_pipeline WHERE domain=?",
+                       (domain,)).fetchone()
+        if ex:
+            c.execute("UPDATE startup_pipeline SET name=?, source=?, founder=? WHERE id=?",
+                      (name, source, founder, ex[0]))
+            c.commit()
+            c.close()
+            return ex[0]
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     cur = c.execute(
         "INSERT INTO startup_pipeline (name, domain, source, source_url, founder, created_at) "
