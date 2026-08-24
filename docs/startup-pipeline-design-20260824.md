@@ -80,7 +80,8 @@ CREATE TABLE startup_pipeline (
   ④ 官网 contact 页 (mailto: — Fathom 验证)
   ⑤ 搜索引擎聚合 ("产品名 contact email")
 提取: 正则 email 模式 + 排除常见假邮箱 (noreply@/support@example)
-验证: 格式正则 + MX 记录查询 (python dns 库 或 简化: 仅格式+域名存在)
+验证 (D1 决策): 简化 — 格式正则 + 域名存在性 (HEAD 检查官网已隐式验证域名);
+  不做 MX 查询 (依赖+收益低); 真实有效性靠 Resend 退信反馈迭代
 失败: email_status=none → 记录原因 (供人工/重试)
 ```
 
@@ -91,14 +92,21 @@ CREATE TABLE startup_pipeline (
 输出: 候选订阅队列 (优先级: 有创始人 > 付费产品 > 独立)
 ```
 
-### 3.4 订阅器（MCP 批量）
+### 3.4 订阅器（营销账号体系, v2 审查修正 H1/H2/H3）
 ```
-账号池: vibedollar_stress_01..10 (Pro×10, 每账号10订阅上限)
-轮转: 每账号装满10 → 换下个账号 (100产品=10账号)
-调用: MCP 公网 vibe_subscribe (mcp.vibedollar.net, 严格产品路径)
-   → 词表自动初始化 → 管线积累 (30min tick)
-重试: 失败 → 队列尾部重试 (≤3次)
-多用户并发: 10 账号并行订阅 = 顺带多用户并发测试
+营销账号: vibedollar_mkt_01..10 (Pro×10, 每账号10订阅上限)
+标记: api_keys.is_marketing=1 (新列, 2026-08-24 审查 H1 修正)
+  → 不进: 承诺检查/guard 优化触发/巡检订阅统计/北极星数据(delivered_log)
+  → 营销订阅是"获客对象"不是"客户" — 候选素材用于需求文/敲门砖
+tier: Pro (订阅上限10, 100产品=10账号轮转)
+
+调用 (H3 修正): 【本地直连, 不走公网 MCP】
+  本地调 mcp_server 函数 (同服务进程) 或 127.0.0.1:8769
+  → 避免公网自打生产 API + 限速 1 订阅/秒 (防 _v3_immediate LLM 线程风暴)
+  → 订阅后词表立即初始化 (LLM) — 限速控制瞬时并发
+
+重试: 失败 → 队列尾部重试 (≤3次, 对齐 word_queue 退避模式)
+并发测试: 多账号订阅本身验证系统稳定性 (观察管线/DB/资源)
 ```
 
 ### 3.5 触达器（邮件, 人审关口）
@@ -108,6 +116,8 @@ CREATE TABLE startup_pipeline (
 审批: 邮件进"待发队列" → 人工抽查 (每日 1 次批量确认) → 发送
 配额: 养号计划 15/周 渐进 (Resend + warm-up)
 记录: outreach_log (已有) + startup_pipeline.email_sent_at
+发布边界 (D2): 需求文只引用公开 Reddit 数据 — 不关联"我们订阅了X/已发邮件"
+  状态 (发布前检查: 无 sub_id/无邮箱记录引用)
 跟进: 回复 (hello@ 转发) → 登记 → 试用引导 (半自动)
 ```
 
@@ -129,11 +139,21 @@ CREATE TABLE startup_pipeline (
 | P3 触达 | 邮件自动生成 + 待发队列 + 人审关口 + 回复跟进 | 2-3 天 |
 | P4 闭环 | 监控扩展 + 管线状态机 + 周报 | 持续 |
 
+## 四-b、现有种子回填 (审查细节①)
+```
+已订阅 7 个 (Postiz/Hookle/SchedPilot/TryPost/Posthive/SocialCal + B线148-151)
+  → 管线启动时回填: startup_pipeline.sub_id/sub_status='subscribed'
+  → 邮箱已验证 6 个 (TypingMind/SavvyCal/Plausible/Transistor/Fathom/Buttondown)
+    → email/email_status='found' 回填
+重试退避: email_failed/sub_failed → ≤3 次 + 间隔递增 (对齐 word_queue)
+```
+
 ## 五、依赖/风险
 
 ```
 ✅ 已有: 产品管线 (订阅→候选) / Resend+养号 / 巡检监控 / 112 清单种子
-⏳ 需建: 采集器 / 邮箱提取器 / 账号池 / 待发队列
+⏳ 需建: 采集器 / 邮箱提取器 / 营销账号池(is_marketing) / 待发队列
+✅ 已修: H1/H2 (营销账号隔离) / H3 (本地直连+限速) / D1 (验证简化) / D2 (发布边界)
 风险:
   ① 邮箱提取命中率 (~30%/产品) → 过滤后 112→~60 有效订阅 → 达标测试够用
   ② 养号限速 → 触达是渐进 (15→50/周), 管线产出可先积累
