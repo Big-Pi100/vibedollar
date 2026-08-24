@@ -88,6 +88,8 @@ def _init_db() -> sqlite3.Connection:
     _migrate_add_column(conn, "api_keys", "last_active_at", "TEXT DEFAULT ''")
     # 2026-08-20: 邮件通知开关 (opt-out)
     _migrate_add_column(conn, "api_keys", "notify_leads", "INTEGER DEFAULT 1")
+    # 2026-08-24 管线 v3: is_marketing — 北极星隔离 (营销评分不进 delivered_log)
+    _migrate_add_column(conn, "api_keys", "is_marketing", "INTEGER DEFAULT 0")
     conn.execute("""CREATE TABLE IF NOT EXISTS verification_codes (
         email TEXT PRIMARY KEY, code TEXT, created_at TEXT, verified INTEGER DEFAULT 0,
         attempts INTEGER DEFAULT 0, locked_until TEXT)""")
@@ -842,10 +844,15 @@ def vibe_submit_score(
                     conn.execute(
                         "UPDATE lead_pool SET status='delivered', delivered_at=? WHERE id=?",
                         (now, lid))
-                    conn.execute(
-                        "INSERT OR IGNORE INTO delivered_log "
-                        "(api_key, url, title, subreddit, ts) VALUES (?,?,?,?,?)",
-                        (key, lead[1], lead[2] or "", lead[3] or "", now))
+                    # 2026-08-24 管线 v3: 北极星隔离 — 营销账号评分不写 delivered_log
+                    _mkt = conn.execute(
+                        "SELECT is_marketing FROM api_keys WHERE api_key=?",
+                        (key,)).fetchone()
+                    if not (_mkt and _mkt[0]):
+                        conn.execute(
+                            "INSERT OR IGNORE INTO delivered_log "
+                            "(api_key, url, title, subreddit, ts) VALUES (?,?,?,?,?)",
+                            (key, lead[1], lead[2] or "", lead[3] or "", now))
                     passed += 1
                 else:
                     # irrelevant: 标记 rejected + 回灌 (词降权由后台消费)
