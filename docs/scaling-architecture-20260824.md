@@ -95,7 +95,50 @@ ArcticShift 串行: 2-3s/词 → 50 万词 = 41 天 ❌
 
 ---
 
-## 五、关键决策点
+## 五、审查定稿（2026-08-24 用户审查 S1/S2/S3 + 细节）
+
+### S1 行业词库两层模型（数据模型已核实）
+```
+现状: product_keywords (product_id, kw) 专属 + word_queue (kw 全局 ref_count)
+→ 两层模型:
+  ① industry_keywords (industry_id, kw) — 行业共享词库（P3 预生成）
+  ② product_keywords 保留 — 产品定制词（竞品/长尾）
+  匹配时: product 有效词 = 行业词(共享引用) ∪ 产品定制词
+  → word_queue.ref_count 天然支持（行业词被多产品引用计数）
+  → 避免 10 万产品 × 200 词 = 2000 万行爆炸（行业词只存一份）
+```
+
+### S2 帖驱动匹配预留（无需重构）
+```
+已核实: lead_pool/scored_posts 均以 url 为关联键（M4 已修 url UNIQUE）
+→ 帖驱动: 新帖入库 → 匹配词表 → 候选（url 关联现成）
+→ 预留项: 候选表加 url 索引（P1 迁移时建）+ post_store.id 引用（可选）
+→ P4 不重构（关联键已就绪）
+```
+
+### S3 万人级成本模型（P6 前验证）
+```
+打分: 万人 × 20 候选/日 × 抽检 15% = 3 万次/天 ≈ ¥150/天（¥0.005/次）
+  ≈ ¥4500/月（DeepSeek）— 需压测验证真实单价
+API: ArcticShift 免费（150 万请求/14h ✅）
+服务器: PG(4C8G ¥300-500/月) + MCP 多 worker(2-4C ¥200-400/月) ≈ ¥600-900/月
+总成本 ≈ ¥5000-5500/月 vs 收入（万人 × ¥15-30/月 = ¥15-30 万/月）
+→ 毛利空间 ✅（成本 < 收入 3%）
+风险: 打分单价是估算——P6 压测用真实 token 量校准
+```
+
+### 细节定稿
+```
+PG 迁移表清单: 全库 30+ 表（product_subs/product_keywords/word_queue/
+  kw_feedback/scored_posts/lead_pool/optimize_events 等全迁;
+  run_log 留 SQLite 本地）
+词搜并发: 当前实测锚点 2/词 3（422 风暴教训）— P2 前梯度压测
+  （5/10/20 并发 × 422 率观察 — 不直接上 20-50）
+FastMCP: 单进程 → gunicorn/uvicorn 多 worker（共享 PG 无状态）
+  + 健康检查/滚动重启
+```
+
+## 六、关键决策点
 
 ```
 D1: PG 部署（云 RDS vs 自建）——腾讯云 PG（同 VPS 区域）
