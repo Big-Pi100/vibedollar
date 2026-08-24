@@ -382,6 +382,14 @@ post_store 高帖 sub: AI_Agents(374)/sales(329)/productivity(260)/
 预计: 矩阵 1 天 + 生成/过滤 1 天 + 验证 1-2 天
 ```
 
+### W1 低相关清理时机（2026-08-24 定稿）
+```
+一次性清理: 启动扩池前, 人工确认清单 (lawnporn/socialism/coinbase
+  等已知低相关 42 sub 里挑) → 手动 remove
+之后: 新 sub 靠三态废止自动收敛 (产出低 → paused → retired — 现成机制)
+→ 不需新机制 — 只在扩池启动前清一次 (快: 人工一次 vs 三态 7 天)
+```
+
 ## 六、关键决策点
 
 ```
