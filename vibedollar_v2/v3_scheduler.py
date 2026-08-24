@@ -15,7 +15,8 @@ import time
 from pathlib import Path
 
 WORD_SEARCH_INTERVAL = 1800  # 词搜 30min
-WORD_SEARCH_BUDGET = 10      # 每轮最多搜 10 词 (控制预算)
+WORD_SEARCH_BUDGET = 40      # 每轮最多搜 40 词 (2026-08-24: ArcticShift 免费 12万/h,
+                                #   用量仅 0.2% — 10 词/轮是性能保守非成本; 4x 消化 3410 积压)
 WORD_SEARCH_LIMIT = 10       # 每词最多 10 条入库
 # 2026-08-21 评论级线索: 帖子结果 sub 锚点数 / 每 sub 评论数 / 时间窗
 COMMENT_ANCHOR_SUBS = 3
