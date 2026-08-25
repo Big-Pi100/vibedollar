@@ -183,8 +183,18 @@ def _ensure_wal() -> None:
         _WAL_INIT_DB = str(DB_PATH)
 
 
-def _connect() -> sqlite3.Connection:
-    """连接 mcp_store.db; WAL 由 _ensure_wal 一次性初始化, 本连接仅设 busy_timeout。"""
+def _connect():
+    """连接 DB (双后端)。
+
+    P1 (2026-08-25 Review 6 修复): 原 sqlite3.connect(DB_PATH) — 充值/
+    置 tier 写 SQLite 而主系统 (v2) 读 PG → 交易后余额/tier 不生效
+    (架构脱节) → PG 模式 (VIBEDOLLAR_DB_MODE=postgres) 走 db_conn()
+    与主系统同库; SQLite 模式保持原样 (回滚路径)。PgConn 兼容
+    row["id"] 访问 (dict 包装) + PRAGMA 兼容桥吞掉。
+    """
+    if os.environ.get("VIBEDOLLAR_DB_MODE") == "postgres":
+        from vibedollar_v2.pipeline.db import db_conn
+        return db_conn()
     _ensure_wal()
     conn = sqlite3.connect(str(DB_PATH))
     conn.row_factory = sqlite3.Row  # 支持 row["id"] 访问
