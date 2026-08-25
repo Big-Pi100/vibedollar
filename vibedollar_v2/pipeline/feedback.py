@@ -78,7 +78,8 @@ def record_kw(kw: str, angle: str, hit: int, pool_empty: bool,
         now = time.strftime("%Y-%m-%d %H:%M:%S")
         row = conn.execute(
             "SELECT query_count, hit_count, avg_score, status, "
-            "COALESCE(n_candidates,0), COALESCE(n_pooled,0) FROM kw_feedback WHERE kw=?",
+            "COALESCE(n_candidates,0) AS n_candidates, "
+            "COALESCE(n_pooled,0) AS n_pooled FROM kw_feedback WHERE kw=?",
             (kw,)).fetchone()
         if row:
             qc, hc, avg, status, nc, np = row
@@ -130,7 +131,8 @@ def record_sub(sub: str, hit: int, pool_empty: bool) -> None:
         now = time.strftime("%Y-%m-%d %H:%M:%S")
         row = conn.execute(
             "SELECT query_count, hit_count, avg_score, "
-            "COALESCE(n_candidates,0), COALESCE(n_pooled,0) FROM sub_feedback WHERE sub=?",
+            "COALESCE(n_candidates,0) AS n_candidates, "
+            "COALESCE(n_pooled,0) AS n_pooled FROM sub_feedback WHERE sub=?",
             (sub,)).fetchone()
         if row:
             qc, hc, avg, nc, np = row

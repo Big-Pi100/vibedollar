@@ -264,16 +264,18 @@ def _build_kw_table(product: str, limit: int = 30, product_id: int = 0) -> str:
     try:
         if product_id > 0:
             rows = conn.execute(
-                "SELECT f.kw, f.query_count, f.avg_score, COALESCE(f.n_candidates,0), "
-                "COALESCE(f.n_pooled,0), f.last_observed FROM product_keywords pk "
+                "SELECT f.kw, f.query_count, f.avg_score, "
+                "COALESCE(f.n_candidates,0) AS n_candidates, "
+                "COALESCE(f.n_pooled,0) AS n_pooled, f.last_observed FROM product_keywords pk "
                 "JOIN kw_feedback f ON f.kw = pk.kw "
                 "WHERE pk.product_id=? AND pk.status='active' AND f.status='active' "
                 "AND f.query_count > 0 ORDER BY f.query_count DESC LIMIT ?",
                 (product_id, limit)).fetchall()
         else:
             rows = conn.execute(
-                "SELECT kw, query_count, avg_score, COALESCE(n_candidates,0), "
-                "COALESCE(n_pooled,0), last_observed FROM kw_feedback "
+                "SELECT kw, query_count, avg_score, "
+                "COALESCE(n_candidates,0) AS n_candidates, "
+                "COALESCE(n_pooled,0) AS n_pooled, last_observed FROM kw_feedback "
                 "WHERE status='active' AND query_count > 0 "
                 "ORDER BY query_count DESC LIMIT ?", (limit,)).fetchall()
     finally:
@@ -289,8 +291,9 @@ def _build_sub_table(limit: int = 30) -> str:
     conn = _conn()
     try:
         rows = conn.execute(
-            "SELECT sub, query_count, avg_score, COALESCE(n_candidates,0), "
-            "COALESCE(n_pooled,0), last_observed FROM sub_feedback "
+            "SELECT sub, query_count, avg_score, "
+            "COALESCE(n_candidates,0) AS n_candidates, "
+            "COALESCE(n_pooled,0) AS n_pooled, last_observed FROM sub_feedback "
             "WHERE status='active' AND query_count > 0 "
             "ORDER BY query_count DESC LIMIT ?", (limit,)).fetchall()
     finally:

@@ -1098,7 +1098,8 @@ def vibe_score_discuss(
         # 开放分歧列表 (未回应的, 抽检后有 sys 评分的)
         rows = conn.execute(
             "SELECT f.id, f.lead_id, f.url, f.user_verdict, f.user_score, "
-            "f.user_reason, f.sys_verdict, f.sys_score, COALESCE(f.reply,'') "
+            "f.user_reason, f.sys_verdict, f.sys_score, "
+            "COALESCE(f.reply,'') AS reply "
             "FROM scoring_feedback f "
             "WHERE f.api_key=? AND f.sys_verdict != '' "
             "AND f.sys_verdict != f.user_verdict "
