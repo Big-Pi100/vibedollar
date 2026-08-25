@@ -32,23 +32,26 @@ SEARCH_CACHE_DB = None  # 延迟初始化 (与 sub_backend 同库)
 
 
 def _cache_db():
-    """词级搜索缓存 DB (与主库同路径, 幂等建表)。"""
-    import os
-    import sqlite3
-    from pathlib import Path
+    """词级搜索缓存 DB (2026-08-25 Y2 修复: db_conn 双后端 + 线程本地连接)。
+
+    切 PG 后原 sqlite3.connect 写 SQLite 旧库 (数据分裂) — 改 db_conn()。
+    PG 连接非线程安全 (词级并行 worker 线程调用) — 每线程独立连接 (threading.local)。
+    """
+    import threading
     global SEARCH_CACHE_DB
-    if SEARCH_CACHE_DB:
-        return SEARCH_CACHE_DB
-    db_path = Path(os.getenv("VIBEDOLLAR_DB",
-                              str(Path(__file__).parent.parent.parent.parent / "data" / "mcp_store.db")))
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    # check_same_thread=False: _set_search_cache 在词级并行 worker 线程调用 (v3.3 线程池)
-    # SQLite 自带串行化 + timeout=10 保护并发写
-    conn = sqlite3.connect(str(db_path), timeout=10, check_same_thread=False)
+    tls = getattr(_cache_db, "_tls", None)
+    if tls is None:
+        tls = threading.local()
+        _cache_db._tls = tls
+    conn = getattr(tls, "conn", None)
+    if conn is not None:
+        return conn
+    from vibedollar_v2.pipeline.db import db_conn
+    conn = db_conn()
     conn.execute("""CREATE TABLE IF NOT EXISTS search_cache (
         keyword TEXT PRIMARY KEY, results_json TEXT, ts TEXT)""")
     conn.commit()
-    SEARCH_CACHE_DB = conn
+    tls.conn = conn
     return conn
 
 
@@ -80,10 +83,16 @@ def _set_search_cache(keyword: str, results: list) -> None:
         if not results:
             return  # 空结果不缓存 (下次重搜, 防词永远命中空)
         conn = _cache_db()
+        # 2026-08-25 Y2 修复: OR REPLACE (SQLite 删旧插新) → IGNORE+UPDATE
+        # 组合 (双后端 REPLACE 语义一致 — PG 兼容桥 OR REPLACE→DO NOTHING 会缓存死)
         conn.execute(
-            "INSERT OR REPLACE INTO search_cache (keyword, results_json, ts) VALUES (?,?,?)",
+            "INSERT OR IGNORE INTO search_cache (keyword, results_json, ts) VALUES (?,?,?)",
             (keyword, _json.dumps(results, ensure_ascii=False),
              time.strftime("%Y-%m-%d %H:%M:%S")))
+        conn.execute(
+            "UPDATE search_cache SET results_json=?, ts=? WHERE keyword=?",
+            (_json.dumps(results, ensure_ascii=False),
+             time.strftime("%Y-%m-%d %H:%M:%S"), keyword))
         conn.commit()
     except Exception:  # noqa: BLE001
         pass

@@ -489,6 +489,32 @@ DB 连接点: 23 文件 (vibedollar_v2/ 16 核心 + tools 7)
 → 23 文件统一接根 db.py (避免两个 DB 抽象并存)
 ```
 
+## 五-m、当前实施状态标注（2026-08-25 复评 Y1/Y2 定稿）
+
+### Y1 seed_words/map_products = 一次性初始化脚本（非持续管线）
+```
+当前: scripts/industry/seed_words.py + map_products.py 是手动/批量跑脚本
+  (if __name__ == "__main__") — v3_scheduler 不调度 — 行业词库 2593 词
+  是初始化时生成, 不会自动更新
+→ 标注: 一次性初始化工具 (非持续管线)
+运行提炼 (阶段 2: 高命中 product_keywords → 行业词) = 后续迭代 —
+  当前静态词库 2593 词够帖驱动跑 (9407 候选验证)
+INDUSTRIES 静态 60 行业 (与扩池矩阵 100 差异: 扩展 40 行业暂无种子词,
+  需扩行业时手动补跑 seed_words)
+```
+
+### Y2 search_cache OR REPLACE 语义修复（实测确认 + 修复）
+```
+核实: search_cache key = keyword (无时间戳) — _get TTL 超时重搜 →
+  _set OR REPLACE 更新同 key — PG 兼容桥 OR REPLACE→DO NOTHING =
+  缓存永不刷新 (每次 TTL 超时重搜, 表里永远旧值) ❌ 确认
+且: reddit_collector 硬编码 sqlite3.connect (切 PG 后词搜写 SQLite
+  旧库 — 数据分裂 — 19 文件切换漏 modules/ 子目录) 🔴
+修复: ① _cache_db → db_conn() 双后端 + 线程本地连接 (PG 非线程安全)
+  ② OR REPLACE → INSERT OR IGNORE + UPDATE (双后端 REPLACE 语义)
+验证: PG 模式 set/get/覆盖/单行全通过
+```
+
 ## 六、关键决策点
 
 ```
