@@ -30,14 +30,18 @@ def _match_batch(c, offset_id, limit=BATCH):
     for pid, sub, title, url in rows:
         if not url or not title:
             continue
-        # 帖 → 命中行业 (tsvector @@ 行业词)
-        hits = c.execute("""
-            SELECT DISTINCT k.industry_id, count(*) AS n
-            FROM industry_keywords k
-            WHERE to_tsvector('english', coalesce(%s,'') || ' ' || coalesce(%s,''))
-                  @@ websearch_to_tsquery('english', k.kw)
-            GROUP BY k.industry_id
-        """, (title, "")).fetchall()
+        # 帖 → 命中行业 (预计算 tsv @@ 行业词 — 2026-08-25 G2 修复:
+        # 用 post_store.tsv 列 [title+body 入库时预计算 + GIN 索引], 非查询时逐行)
+        try:
+            hits = c.execute("""
+                SELECT DISTINCT k.industry_id, count(*) AS n
+                FROM industry_keywords k, post_store p
+                WHERE p.pid = %s AND p.tsv @@ websearch_to_tsquery('english', k.kw)
+                GROUP BY k.industry_id
+            """, (pid,)).fetchall()
+        except Exception:
+            c.rollback()  # 部分行业词 websearch 语法失败 — 回滚跳过该帖
+            continue
         if not hits:
             continue
         # 行业 → 产品 (sub_id)
@@ -57,7 +61,8 @@ def _match_batch(c, offset_id, limit=BATCH):
                               (sub_id, api_key, url, title[:200], sub, n_hit, f"industry:{iid}", now))
                     made += 1
                 except Exception:
-                    pass
+                    c.rollback()  # 事务中止恢复 — 防 InFailedSqlTransaction 连锁
+                    break
         c.commit()
     return max_id, made
 
