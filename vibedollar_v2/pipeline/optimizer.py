@@ -9,6 +9,7 @@
   optimize_log (date, api_key, tier, product, n_new_kw, n_new_sub, n_replaced, ts)
 """
 import os
+from vibedollar_v2.pipeline.db import db_conn
 import sqlite3
 import time
 from pathlib import Path
@@ -25,9 +26,9 @@ SAME_KEY_DAILY = 1         # 同一 api_key 每日 ≤1 次 (防单用户占满)
 PRODUCT_COOLDOWN = 24 * 3600  # 同一产品优化后 24h 冷却
 
 
-def _conn() -> sqlite3.Connection:
+def _conn():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH))
+    conn = db_conn()
     conn.execute("""CREATE TABLE IF NOT EXISTS optimize_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         date TEXT NOT NULL, api_key TEXT NOT NULL, tier TEXT,

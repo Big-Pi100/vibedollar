@@ -10,6 +10,7 @@
 与 v2 生产 (sub_backend/mcp_server) 同库 (VIBEDOLLAR_DB), 独立表互不干扰。
 """
 import os
+from vibedollar_v2.pipeline.db import db_conn
 import re
 import sqlite3
 import time
@@ -23,9 +24,9 @@ POST_WINDOW_DAYS = 90  # 90 天滚动窗口 (V3 §3.4)
 BODY_TRUNCATE = 4000   # body 截断 (与 eval_pool 一致, 防膨胀)
 
 
-def _conn() -> sqlite3.Connection:
+def _conn():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH), timeout=15)
+    conn = db_conn()
     # 2026-08-19: WAL + busy_timeout — 多进程 (mcp-server/v3-backend) 写冲突防护
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")
@@ -40,7 +41,7 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
     实测 trigger 静默失败/报 SQL logic error)。
     """
     own = conn is None
-    c = conn or sqlite3.connect(str(DB_PATH))
+    c = conn or db_conn()
     c.execute("""CREATE TABLE IF NOT EXISTS products (
         product_id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT UNIQUE,

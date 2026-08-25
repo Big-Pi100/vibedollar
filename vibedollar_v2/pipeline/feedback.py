@@ -13,6 +13,7 @@
 status: active | monitor (沉淀) | retire (淘汰)
 """
 import os
+from vibedollar_v2.pipeline.db import db_conn
 import sqlite3
 import time
 from pathlib import Path
@@ -26,9 +27,9 @@ MIN_QUERIES = 3       # 至少观测 N 次才做决策 (防单次误判)
 # 注: avg_score 语义 = 平均每次查询的进池候选数 (hit 数, 非 0-100 相关率)
 
 
-def _conn() -> sqlite3.Connection:
+def _conn():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH))
+    conn = db_conn()
     _migrate(conn)
     return conn
 

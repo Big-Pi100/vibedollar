@@ -11,6 +11,7 @@ sub 自适应拉取频率 + 三态废止机制 (active/paused/retired):
       source_circuit (健康信号)
 """
 import json
+from vibedollar_v2.pipeline.db import db_conn
 import os
 import sqlite3
 import time
@@ -35,9 +36,9 @@ MIN_OBS = 3                    # 产出信号最低观测 (对齐 feedback)
 LOW_HIT_RATIO = 1 / 3          # avg_score ≤ 1/3 (每 3 次拉取 ≤1 帖命中)
 
 
-def _conn() -> sqlite3.Connection:
+def _conn():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH), timeout=15)
+    conn = db_conn()
     # 2026-08-19: WAL + busy_timeout — 多进程 (mcp-server/v3-backend) 写冲突防护
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")
@@ -48,7 +49,7 @@ def _conn() -> sqlite3.Connection:
 def init_tables(conn: sqlite3.Connection | None = None) -> None:
     """幂等建表: sub_pull_state + sub_monitor (对齐 monitor.py, 干净库可用)。"""
     own = conn is None
-    c = conn or sqlite3.connect(str(DB_PATH))
+    c = conn or db_conn()
     c.execute("""CREATE TABLE IF NOT EXISTS sub_monitor (
         sub TEXT PRIMARY KEY,
         avg_hit REAL DEFAULT 0,

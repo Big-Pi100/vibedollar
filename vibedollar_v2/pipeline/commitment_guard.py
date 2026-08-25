@@ -13,6 +13,7 @@
 防抖: 每账号每日最多触发 N 次优化 (成本保护), 冷却独立于月投影优化。
 """
 import os
+from vibedollar_v2.pipeline.db import db_conn
 import sqlite3
 import time
 from pathlib import Path
@@ -25,9 +26,9 @@ OPT_TRIGGER_THRESHOLD = 20  # 方案 A (2026-08-23): 候选存量(new+sent) < 20
 MONTH_DAYS = 30             # 日线分母
 
 
-def _conn() -> sqlite3.Connection:
+def _conn():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH), timeout=15)
+    conn = db_conn()
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")
     return conn

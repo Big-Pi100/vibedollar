@@ -9,6 +9,7 @@
    - 不关联 api_key (只存公开 Reddit 文本 + product 词)
 """
 import os
+from vibedollar_v2.pipeline.db import db_conn
 import sqlite3
 import time
 import json
@@ -19,9 +20,9 @@ DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(Path(__file__).parent.parent.paren
 DEGRADE_THRESHOLD = 3   # 连续失败 N 次 → degraded
 
 
-def _conn() -> sqlite3.Connection:
+def _conn():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH))
+    conn = db_conn()
     _migrate(conn)
     return conn
 

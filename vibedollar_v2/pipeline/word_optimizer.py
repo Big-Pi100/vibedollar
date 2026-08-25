@@ -10,6 +10,7 @@
 替换操作 V3 化: keyword_monitor → product_keywords + word_queue (v3.1 稳态取词源)
 """
 import os
+from vibedollar_v2.pipeline.db import db_conn
 import sqlite3
 import time
 from pathlib import Path
@@ -23,9 +24,9 @@ GLOBAL_OPT_ABNORMAL_CAP = 1000  # 仅防单账号 bug 死循环 (不随规模限
 PRODUCT_COOLDOWN = 3600   # 产品冷却 24h→1h (2026-08-20 用户定稿放开: 每日交付保底优先)
 
 
-def _conn() -> sqlite3.Connection:
+def _conn():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH), timeout=15)
+    conn = db_conn()
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")
     return conn

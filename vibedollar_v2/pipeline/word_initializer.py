@@ -7,6 +7,7 @@
 用法: python -m vibedollar_v2.pipeline.word_initializer --product "..." [--dry-run]
 """
 import json
+from vibedollar_v2.pipeline.db import db_conn
 import os
 import sqlite3
 import sys
@@ -34,9 +35,9 @@ INIT_PROMPT = """你是 Reddit 获客关键词研究员。基于产品描述, �
 """
 
 
-def _conn() -> sqlite3.Connection:
+def _conn():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH), timeout=15)
+    conn = db_conn()
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")
     return conn

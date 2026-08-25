@@ -12,6 +12,7 @@
   sub_monitor    (sub, avg_hit, query_count, last_observed, status, created_at)
 """
 import os
+from vibedollar_v2.pipeline.db import db_conn
 import sqlite3
 import time
 from pathlib import Path
@@ -24,9 +25,9 @@ LOW_HIT = 2.0           # 池中词返回率 < 此值 → 出池候选
 MIN_OBS = 3             # 入池最低观测数
 
 
-def _conn() -> sqlite3.Connection:
+def _conn():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH))
+    conn = db_conn()
     conn.execute("""CREATE TABLE IF NOT EXISTS keyword_monitor (
         kw TEXT PRIMARY KEY,
         source_products TEXT DEFAULT '',

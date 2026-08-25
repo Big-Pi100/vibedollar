@@ -8,6 +8,7 @@
 用法: python -m vibedollar_v2.pipeline.word_cleaner --dry-run / --apply
 """
 import json
+from vibedollar_v2.pipeline.db import db_conn
 import os
 import sqlite3
 import sys
@@ -28,9 +29,9 @@ CLEAN_PROMPT = """你是营销关键词评审。判断每个搜索关键词与�
 """
 
 
-def _conn() -> sqlite3.Connection:
+def _conn():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH), timeout=15)
+    conn = db_conn()
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")
     return conn

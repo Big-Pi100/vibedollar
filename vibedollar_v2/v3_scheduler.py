@@ -10,6 +10,7 @@
 CLI: python -m vibedollar_v2.v3_scheduler --once / --pipeline / --words / --daily / --daemon
 """
 import os
+from vibedollar_v2.pipeline.db import db_conn
 import sys
 import time
 from pathlib import Path

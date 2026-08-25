@@ -8,6 +8,7 @@
 - sub_optimize_log: 换血日志
 """
 import os
+from vibedollar_v2.pipeline.db import db_conn
 import sqlite3
 import time
 from pathlib import Path
@@ -20,9 +21,9 @@ TOP_KWS_LIMIT = 20           # top_kws 每 sub 最多词数
 SUB_REPLACE_PER_RUN = 5      # 每次换血最多替换数
 
 
-def _conn() -> sqlite3.Connection:
+def _conn():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH), timeout=15)
+    conn = db_conn()
     # 2026-08-19: WAL + busy_timeout — 多进程 (mcp-server/v3-backend) 写冲突防护
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")
@@ -33,7 +34,7 @@ def _conn() -> sqlite3.Connection:
 def init_tables(conn: sqlite3.Connection | None = None) -> None:
     """幂等: sub_feedback.top_kws 迁移 + sub_optimize_log 表。"""
     own = conn is None
-    c = conn or sqlite3.connect(str(DB_PATH))
+    c = conn or db_conn()
     c.execute("""CREATE TABLE IF NOT EXISTS sub_feedback (
         sub TEXT PRIMARY KEY,
         query_count INT DEFAULT 0, hit_count INT DEFAULT 0,

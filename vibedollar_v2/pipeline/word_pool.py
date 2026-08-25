@@ -12,6 +12,7 @@
   → ref_count 归 0 → 词池退队 (不再排期)
 """
 import os
+from vibedollar_v2.pipeline.db import db_conn
 import sqlite3
 import time
 from pathlib import Path
@@ -22,9 +23,9 @@ DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 MAX_ATTEMPTS = 4      # 词池退避最大尝试 (对齐 job_queue)
 
 
-def _conn() -> sqlite3.Connection:
+def _conn():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH), timeout=15)
+    conn = db_conn()
     # 2026-08-19: WAL + busy_timeout — 多进程 (mcp-server/v3-backend) 写冲突防护
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")
@@ -35,7 +36,7 @@ def _conn() -> sqlite3.Connection:
 def init_tables(conn: sqlite3.Connection | None = None) -> None:
     """幂等建表: product_keywords (专属词表) + word_queue (词池)。"""
     own = conn is None
-    c = conn or sqlite3.connect(str(DB_PATH))
+    c = conn or db_conn()
     c.execute("""CREATE TABLE IF NOT EXISTS product_keywords (
         product_id INTEGER NOT NULL,
         kw TEXT NOT NULL,

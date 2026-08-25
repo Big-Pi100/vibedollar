@@ -11,6 +11,7 @@
   - 排除该用户所有已交付 + 该订阅已入池的 URL
 """
 import os
+from vibedollar_v2.pipeline.db import db_conn
 import sys
 import time
 import sqlite3
@@ -48,7 +49,7 @@ def _migrate_add_column(conn: sqlite3.Connection, table: str, col: str,
 
 def _get_conn() -> sqlite3.Connection:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH))
+    conn = db_conn()
     # 幂等建表 (防后台线程先于 mcp_server 建表)
     conn.execute("""CREATE TABLE IF NOT EXISTS product_subs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -14,6 +14,7 @@ recent_errors: 故障列表
 CLI: python -m vibedollar_v2.pipeline.run_log --hours 24 [--errors] [--event X] [--product Y]
 """
 import os
+from vibedollar_v2.pipeline.db import db_conn
 import sqlite3
 import time
 from pathlib import Path
@@ -29,9 +30,9 @@ DETAIL_RETENTION_DAYS = 7
 SUMMARY_RETENTION_DAYS = 30
 
 
-def _conn() -> sqlite3.Connection:
+def _conn():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH), timeout=15)
+    conn = db_conn()
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")
     conn.execute("""CREATE TABLE IF NOT EXISTS run_log (

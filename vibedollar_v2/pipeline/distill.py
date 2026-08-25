@@ -14,6 +14,7 @@
     规则更新 lexicon 是人工决策 (正则核心资产不自动改)
 """
 import os
+from vibedollar_v2.pipeline.db import db_conn
 import re
 import sqlite3
 import time
@@ -48,9 +49,9 @@ STOPWORDS = {
 }
 
 
-def _conn() -> sqlite3.Connection:
+def _conn():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH))
+    conn = db_conn()
     conn.execute("""CREATE TABLE IF NOT EXISTS distilled_rules (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         phrase TEXT, freq INTEGER,

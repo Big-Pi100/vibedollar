@@ -15,6 +15,7 @@
 计费逻辑 (v1 移植): 两步注册 + 验证码防爆破 + credit/leads 配额。
 """
 import os
+from vibedollar_v2.pipeline.db import db_conn
 import re
 import secrets
 import sqlite3
@@ -78,9 +79,10 @@ def _parse_ts(ts: str) -> float:
         return 0.0
 
 
-def _init_db() -> sqlite3.Connection:
+def _init_db():
+    # 2026-08-24 P1: 双后端 (VIBEDOLLAR_DB_MODE) — 兼容桥转换 SQLite SQL
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH))
+    conn = db_conn()
     conn.execute("""CREATE TABLE IF NOT EXISTS api_keys (
         api_key TEXT PRIMARY KEY, email TEXT, credit_usd REAL DEFAULT 0,
         created_at TEXT, status TEXT DEFAULT 'active', tier TEXT DEFAULT 'free')""")
