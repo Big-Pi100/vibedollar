@@ -31,9 +31,10 @@ def _llm(prompt):
 
 def gen_subs(industry, prompt_words):
     """LLM 生成行业代表 sub 清单。"""
-    prompt = (f"List 10 active subreddits where indie founders/small business owners "
-              f"discuss: {prompt_words}. Return ONLY subreddit names, one per line, "
-              f"no r/ prefix, no explanation.")
+    prompt = (f"List 12 active subreddits where indie founders/small business owners "
+              f"discuss: {prompt_words}. Include adjacent/related communities "
+              f"(clients of such tools, hobbyists, practitioners). "
+              f"Return ONLY subreddit names, one per line, no r/ prefix, no explanation.")
     try:
         text = _llm(prompt)
         subs = [s.strip().lower() for s in text.splitlines() if s.strip() and "/" not in s]
