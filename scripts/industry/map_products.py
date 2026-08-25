@@ -1,0 +1,95 @@
+"""P3 产品→行业映射 (2026-08-25): 现有订阅 LLM 分类 → product_industries。
+
+用法: python map_products.py [--batch N] [--dry-run]
+以后机制: vibe_subscribe 时自动分类 (本脚本逻辑并入订阅流程)
+"""
+import json
+import os
+import re
+import sqlite3
+import sys
+import time
+import urllib.request
+
+ROOT = "/opt/vibedollar"
+DB = os.environ.get("VIBEDOLLAR_DB", f"{ROOT}/data/mcp_store.db")
+
+# 行业 slug 清单 (seed_words.INDUSTRIES keys)
+INDUSTRY_SLUGS = ["social-media-scheduling","ai-writing-assistant","crm-small-business",
+    "project-management","email-marketing","form-builder","web-analytics","payment-processing",
+    "recruitment-ats","design-tools","code-review","customer-support","accounting","hr-management",
+    "elearning","fitness-app","ecommerce","legal-docs","consulting-tools","freelance-mgmt",
+    "video-editing","podcast-hosting","newsletter","link-in-bio","chatbot","landing-page",
+    "screenshot-api","pdf-tools","password-manager","backup","monitoring","cdn",
+    "database-service","hosting","domain","seo-tool","social-analytics","influencer",
+    "affiliate","referral","customer-feedback","onboarding","saas-boilerplate","api-testing",
+    "docs-tool","note-taking","automation","ai-image","ai-video","ai-voice","transcription",
+    "translation","local-marketing","scheduling","invoicing-freelance","expense-tracking",
+    "stock-photo","typography","ab-testing","survey"]
+
+
+def _llm(prompt):
+    api = os.environ.get("DEEPSEEK_API_KEY", "")
+    if not api:
+        env = open(f"{ROOT}/.env").read()
+        m = re.search(r"DEEPSEEK_API_KEY=(\S+)", env)
+        api = m.group(1) if m else ""
+    body = json.dumps({"model": "deepseek-chat", "messages": [{"role": "user", "content": prompt}],
+                       "temperature": 0.2, "max_tokens": 100}).encode()
+    req = urllib.request.Request("https://api.deepseek.com/chat/completions", body,
+                                 headers={"Content-Type": "application/json",
+                                          "Authorization": f"Bearer {api}"})
+    with urllib.request.urlopen(req, timeout=40) as r:
+        return json.loads(r.read())["choices"][0]["message"]["content"]
+
+
+def classify(product, subs):
+    """LLM 从行业选最匹配 (返回 slug 列表)。"""
+    prompt = (f"Product: {product}\nRelated subreddits: {subs}\n"
+              f"Pick the 1-2 best matching industry from this list (return ONLY slugs comma-separated):\n"
+              f"{', '.join(INDUSTRY_SLUGS)}")
+    try:
+        text = _llm(prompt)
+        slugs = [s.strip() for s in text.lower().split(",") if s.strip() in INDUSTRY_SLUGS]
+        return slugs[:2]
+    except Exception:
+        return []
+
+
+def run(batch=10, dry=False):
+    c = sqlite3.connect(DB)
+    c.execute("""CREATE TABLE IF NOT EXISTS product_industries (
+        product_id INTEGER NOT NULL, industry_id INTEGER NOT NULL,
+        PRIMARY KEY (product_id, industry_id))""")
+    # 所有有专属词表的产品
+    rows = c.execute("""SELECT DISTINCT p.product_id, ps.product FROM product_subs ps
+        LEFT JOIN products p ON p.product_id=ps.product_id
+        WHERE ps.status='active' AND p.product_id IS NOT NULL
+        AND ps.product NOT LIKE 'vibedollar%' LIMIT ?""", (batch,)).fetchall()
+    done = 0
+    for pid, product in rows:
+        if dry:
+            print(f"  [dry] #{pid} {product[:35]}")
+            done += 1
+            continue
+        slugs = classify(product, "")
+        if not slugs:
+            print(f"  ⬜ #{pid} {product[:30]}: 无映射")
+            continue
+        for slug in slugs:
+            iid = c.execute("SELECT industry_id FROM industries WHERE name=?", (slug,)).fetchone()
+            if iid:
+                c.execute("INSERT OR IGNORE INTO product_industries (product_id, industry_id) VALUES (?,?)",
+                          (pid, iid[0]))
+        c.commit()
+        print(f"  ✅ #{pid} {product[:30]}: → {slugs}")
+        done += 1
+        time.sleep(0.5)
+    c.close()
+    print(f"映射完成: {done} 个")
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    run(batch=int(args[args.index("--batch") + 1]) if "--batch" in args else 10,
+        dry="--dry-run" in args)
