@@ -36,9 +36,16 @@ def _cache_db():
 
     切 PG 后原 sqlite3.connect 写 SQLite 旧库 (数据分裂) — 改 db_conn()。
     PG 连接非线程安全 (词级并行 worker 线程调用) — 每线程独立连接 (threading.local)。
+
+    2026-08-25 R9 修复 (连接泄漏): PG 模式【不缓存】— tls 缓存永不
+    close = 池 getconn 不归还 → 多轮词搜池耗尽 (max 20) 全链路阻塞。
+    PG: 每次 db_conn() + 调用方用完 close (归还池); SQLite: 保持 tls 缓存。
     """
     import threading
     global SEARCH_CACHE_DB
+    from vibedollar_v2.pipeline.db import db_conn, is_pg
+    if is_pg():
+        return db_conn()  # 连接池 — 用完归还 (见 get/set 的 close)
     tls = getattr(_cache_db, "_tls", None)
     if tls is None:
         tls = threading.local()
@@ -46,7 +53,6 @@ def _cache_db():
     conn = getattr(tls, "conn", None)
     if conn is not None:
         return conn
-    from vibedollar_v2.pipeline.db import db_conn
     conn = db_conn()
     conn.execute("""CREATE TABLE IF NOT EXISTS search_cache (
         keyword TEXT PRIMARY KEY, results_json TEXT, ts TEXT)""")
@@ -59,11 +65,24 @@ def _get_search_cache(keyword: str) -> list | None:
     """读词缓存 (命中且 < TTL → 返回 dict 列表; 否则 None)。"""
     try:
         import json as _json
+        from vibedollar_v2.pipeline.db import is_pg as _is_pg
         conn = _cache_db()
-        row = conn.execute("SELECT results_json, ts FROM search_cache WHERE keyword=?",
-                           (keyword,)).fetchone()
-        if not row or not row[0]:
+        try:
+            row = conn.execute("SELECT results_json, ts FROM search_cache WHERE keyword=?",
+                               (keyword,)).fetchone()
+            if not row or not row[0]:
+                return None
+            try:
+                ts = time.mktime(time.strptime(row[1], "%Y-%m-%d %H:%M:%S"))
+                if time.time() - ts < SEARCH_CACHE_TTL:
+                    data = _json.loads(row[0])
+                    return data if isinstance(data, list) else None
+            except (ValueError, _json.JSONDecodeError):
+                pass
             return None
+        finally:
+            if _is_pg():
+                conn.close()  # R9: PG 归还池 (tls 不缓存 — 防泄漏)
         try:
             ts = time.mktime(time.strptime(row[1], "%Y-%m-%d %H:%M:%S"))
             if time.time() - ts < SEARCH_CACHE_TTL:
@@ -82,18 +101,23 @@ def _set_search_cache(keyword: str, results: list) -> None:
         import json as _json
         if not results:
             return  # 空结果不缓存 (下次重搜, 防词永远命中空)
+        from vibedollar_v2.pipeline.db import is_pg as _is_pg
         conn = _cache_db()
-        # 2026-08-25 Y2 修复: OR REPLACE (SQLite 删旧插新) → IGNORE+UPDATE
-        # 组合 (双后端 REPLACE 语义一致 — PG 兼容桥 OR REPLACE→DO NOTHING 会缓存死)
-        conn.execute(
-            "INSERT OR IGNORE INTO search_cache (keyword, results_json, ts) VALUES (?,?,?)",
-            (keyword, _json.dumps(results, ensure_ascii=False),
-             time.strftime("%Y-%m-%d %H:%M:%S")))
-        conn.execute(
-            "UPDATE search_cache SET results_json=?, ts=? WHERE keyword=?",
-            (_json.dumps(results, ensure_ascii=False),
-             time.strftime("%Y-%m-%d %H:%M:%S"), keyword))
-        conn.commit()
+        try:
+            # 2026-08-25 Y2 修复: OR REPLACE (SQLite 删旧插新) → IGNORE+UPDATE
+            # 组合 (双后端 REPLACE 语义一致 — PG 兼容桥 OR REPLACE→DO NOTHING 会缓存死)
+            conn.execute(
+                "INSERT OR IGNORE INTO search_cache (keyword, results_json, ts) VALUES (?,?,?)",
+                (keyword, _json.dumps(results, ensure_ascii=False),
+                 time.strftime("%Y-%m-%d %H:%M:%S")))
+            conn.execute(
+                "UPDATE search_cache SET results_json=?, ts=? WHERE keyword=?",
+                (_json.dumps(results, ensure_ascii=False),
+                 time.strftime("%Y-%m-%d %H:%M:%S"), keyword))
+            conn.commit()
+        finally:
+            if _is_pg():
+                conn.close()  # R9: PG 归还池 (tls 不缓存 — 防泄漏)
     except Exception:  # noqa: BLE001
         pass
 
