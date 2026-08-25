@@ -388,9 +388,15 @@ def run_word_searches() -> dict:
                     for csub in c_subs:
                         rc = prov.search_comments_by_body(
                             csub, query, limit=COMMENT_SEARCH_LIMIT, days=COMMENT_SEARCH_DAYS)
-                        for cm in (rc.get("data") or []):
-                            cm["kw"] = kw
-                        n_comm += post_store.upsert_comments(rc.get("data") or [])
+                        # R15 (2026-08-26): search_comments_by_body 返回
+                        # list (Provider._ok 透传 list) — 原 list.get("data")
+                        # → AttributeError 被外层 except 静默吞 → 评论线索
+                        # 从未入库 (静默空转 — 与 R13 tsv 同家族)
+                        cms = rc if isinstance(rc, list) else (rc.get("data") or [])
+                        for cm in cms:
+                            if isinstance(cm, dict):
+                                cm["kw"] = kw
+                        n_comm += post_store.upsert_comments(cms)
                     if n_comm:
                         detail[-1]["comments"] = n_comm
             except Exception:  # noqa: BLE001 — 评论层失败不影响词搜主流程
