@@ -75,6 +75,45 @@ def classify(product, sd_json, subs=""):
         return []
 
 
+def run_unmapped(batch=5, dry=False):
+    """R16 (2026-08-26): 行业映射每日兜底 — 只处理"无 product_industries
+    的 products 实体" (全新订阅/products 表实体 — map_products 一次性
+    工具后的新实体). 防抖天然 (已映射跳过) + 失败次日重试.
+    """
+    c = db_conn()
+    c.execute("""CREATE TABLE IF NOT EXISTS product_industries (
+        product_id INTEGER NOT NULL, industry_id INTEGER NOT NULL,
+        PRIMARY KEY (product_id, industry_id))""")
+    rows = c.execute("""SELECT DISTINCT p.product_id, ps.product, ps.sd_json
+        FROM product_subs ps
+        JOIN products p ON p.product_id = ps.product_id
+        LEFT JOIN product_industries pi ON pi.product_id = p.product_id
+        WHERE ps.status='active' AND pi.industry_id IS NULL
+        AND ps.product NOT LIKE 'vibedollar%' LIMIT ?""", (batch,)).fetchall()
+    done = 0
+    for pid, product, sd_json in rows:
+        if dry:
+            print(f"  [dry] #{pid} {product[:35]}")
+            done += 1
+            continue
+        slugs = classify(product, sd_json or "")
+        if not slugs:
+            print(f"  ⬜ #{pid} {product[:30]}: 无映射")
+            continue
+        for slug in slugs:
+            iid = c.execute("SELECT industry_id FROM industries WHERE name=?", (slug,)).fetchone()
+            if iid:
+                c.execute("INSERT OR IGNORE INTO product_industries (product_id, industry_id) VALUES (?,?)",
+                          (pid, iid[0]))
+        c.commit()
+        print(f"  ✅ #{pid} {product[:30]}: → {slugs}")
+        done += 1
+        time.sleep(0.5)
+    c.close()
+    print(f"无映射兜底完成: {done} 个")
+    return done
+
+
 def run(batch=10, dry=False):
     c = db_conn()
     c.execute("""CREATE TABLE IF NOT EXISTS product_industries (

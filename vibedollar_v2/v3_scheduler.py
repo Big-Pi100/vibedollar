@@ -180,6 +180,20 @@ def run_daily(cfg) -> dict:
             print(f"[v3-scheduler] daily: 邮件通知 {notif['sent']} 封")
     except Exception as e:  # noqa: BLE001
         notif = {"err": str(e)[:80]}
+    # -3.4. 行业映射兜底 (R16 2026-08-26: 全新订阅无 product_industries
+    # → 帖驱动 0 候选 — map_products 一次性工具后无自动分类; 每日只处理
+    # 无映射实体 — 防抖 + 失败次日重试)
+    try:
+        import sys as _sys
+        _root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if _root not in _sys.path:
+            _sys.path.insert(0, _root)
+        from scripts.industry.map_products import run_unmapped
+        n_map = run_unmapped(batch=5)
+        if n_map:
+            print(f"[v3-scheduler] daily: 行业映射回填 {n_map} 个")
+    except Exception as e:  # noqa: BLE001 — 兜底失败不影响 daily
+        print(f"[v3-scheduler] daily: 行业映射兜底跳过 ({str(e)[:60]})")
     # -3.5. FTS 每日重建 (2026-08-20 Review E2: 覆盖崩溃窗口 FTS 缺行)
     try:
         from vibedollar_v2.pipeline import post_store
