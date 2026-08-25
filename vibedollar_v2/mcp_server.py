@@ -139,8 +139,11 @@ def _init_db():
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         conn = db_conn()
     conn.execute("""CREATE TABLE IF NOT EXISTS api_keys (
-        api_key TEXT PRIMARY KEY, email TEXT, credit_usd REAL DEFAULT 0,
+        api_key TEXT PRIMARY KEY, email TEXT UNIQUE, credit_usd REAL DEFAULT 0,
         created_at TEXT, status TEXT DEFAULT 'active', tier TEXT DEFAULT 'free')""")
+    # R19 复评 (2026-08-26): email UNIQUE — 防并发 verify 双 key
+    # (UNIQUE 允许多个 NULL — 空 email 不冲突; INSERT OR IGNORE 对
+    # email 冲突自动忽略 → 并发闭环)
     # M2 (2026-08-18 方案 v4.1.1): last_active_at — 活跃过滤 (承诺检查防"不领取"污染)
     _migrate_add_column(conn, "api_keys", "last_active_at", "TEXT DEFAULT ''")
     # 2026-08-20: 邮件通知开关 (opt-out)
@@ -186,7 +189,10 @@ def _init_db():
         created_at TEXT,
         last_run_at TEXT DEFAULT '',
         last_run_n INTEGER DEFAULT 0,
-        total_leads INTEGER DEFAULT 0)""")
+        total_leads INTEGER DEFAULT 0,
+        -- R19 复评 (2026-08-26): 防并发重复订阅 (热修同步到模板 —
+        -- 重建库不再复发)
+        UNIQUE(api_key, product))""")
     # 2026-08-20 Review P0: product_id/product_en 幂等迁移 (老库补列)
     _migrate_add_column(conn, "product_subs", "sd_json", "TEXT DEFAULT ''")
     _migrate_add_column(conn, "product_subs", "product_id", "INTEGER DEFAULT 0")
