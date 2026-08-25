@@ -6,6 +6,10 @@
 """
 import json
 import os
+
+# W3 模式 (2026-08-25 M1): 显式 PG — 独立脚本手动跑时环境未设
+# 默认 sqlite (与主系统 PG 分裂) — 同 industry 脚本 setdefault 模式
+os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
 import sqlite3
 import subprocess
 import sys
@@ -13,12 +17,18 @@ import time
 
 
 def _log_send(to, subject, ok, msg):
-    """发送日志 (2026-08-23: 退信+回复间接监控的前提)。"""
+    """发送日志 (2026-08-23: 退信+回复间接监控的前提)。
+
+    2026-08-25 M1 修复: 原 sqlite3.connect(VIBEDOLLAR_DB) — 生产
+    环境未设 → 日志静默全丢 (发件无痕) → 改 db_conn() 双后端:
+    PG 模式写 PG outreach_log (与主系统同库)。历史邮件无日志 (标注)。
+    """
     try:
-        db = os.environ.get("VIBEDOLLAR_DB", "")
-        if not db:
-            return
-        c = sqlite3.connect(db)
+        _root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if _root not in sys.path:
+            sys.path.insert(0, _root)
+        from vibedollar_v2.pipeline.db import db_conn
+        c = db_conn()
         c.execute("CREATE TABLE IF NOT EXISTS outreach_log ("
                   "id INTEGER PRIMARY KEY AUTOINCREMENT,"
                   "ts TEXT, to_addr TEXT, subject TEXT DEFAULT '',"

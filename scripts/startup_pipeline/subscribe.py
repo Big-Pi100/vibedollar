@@ -16,8 +16,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db import conn
 
 BASE = "http://127.0.0.1:8769/mcp"
-MKT_KEYS = [f"vibedollar_mkt_{i:02d}_" + "m" * 24 for i in range(1, 9)]
-SUBSCRIPTION_LIMIT = {"free": 1, "starter": 2, "pro": 10}
+# M2 (2026-08-25): 环境变量注入 (MKT_KEYS="k1,k2" — 防硬编码弱密钥);
+# 无 env 时保持默认 (mkt_01-08 真实 pro 营销账号)
+MKT_KEYS = [k.strip() for k in os.environ.get("MKT_KEYS", "").split(",") if k.strip()] or \
+    [f"vibedollar_mkt_{i:02d}_" + "m" * 24 for i in range(1, 9)]
+# 账号上限见服务端校验 (营销账号 pro 10 — 判断 L91 用 10)# 2026-08-25 M3: 删残留定义 (原 starter 2 注释过时 — 账号全 pro)
 
 
 def _mcp_call(payload, session=None, key=""):
