@@ -38,6 +38,11 @@ def _migrate(conn: sqlite3.Connection):
     conn.commit()
 
 
+# MAX_MARK_LEADS (2026-08-26): lead_ids 上限 — 超大列表生成超长
+# IN (...) 语句 (单用户自伤/资源滥用 — PG 参数上限 65535 附近 500)
+MAX_MARK_LEADS = 500
+
+
 def mark_leads(api_key: str, lead_ids: list[int], outcome: str) -> dict:
     """标记线索结果 (vibe_mark_leads 实现)。
 
@@ -48,6 +53,8 @@ def mark_leads(api_key: str, lead_ids: list[int], outcome: str) -> dict:
     # 2026-08-21 Review I1 修复: 空列表早返回 (原: IN () SQL 语法错误 → 500)
     if not lead_ids:
         return {"ok": True, "updated": 0}
+    if len(lead_ids) > MAX_MARK_LEADS:
+        return {"ok": False, "error": f"lead_ids 超过上限 {MAX_MARK_LEADS} 条, 请分批处理"}
     conn = _conn()
     try:
         now = time.strftime("%Y-%m-%d %H:%M:%S")
