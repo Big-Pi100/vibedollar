@@ -11,7 +11,12 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from vibedollar_v2.pipeline.db import db_conn, is_pg, placeholder
+from vibedollar_v2.pipeline.db import placeholder
+import psycopg2
+
+def _pg_conn():
+    """迁移用原生 psycopg2 (不经兼容桥 — SQL 已 PG 化)。"""
+    return psycopg2.connect("postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar")
 
 # 跳过的表 (会话/临时)
 SKIP_TABLES = {"verification_codes", "run_log"}
@@ -69,7 +74,7 @@ def migrate(dry_run=True):
     tables = [r[0] for r in c.execute(
         "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
     tables = [t for t in tables if not t.startswith("sqlite_") and t not in SKIP_TABLES]
-    pg = db_conn()
+    pg = _pg_conn()
     pg.autocommit = True
     cur = pg.cursor()
     print(f"迁移表: {len(tables)} 个 (跳过: {list(SKIP_TABLES)})")

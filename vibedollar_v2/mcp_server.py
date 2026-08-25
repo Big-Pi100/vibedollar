@@ -15,6 +15,9 @@
 计费逻辑 (v1 移植): 两步注册 + 验证码防爆破 + credit/leads 配额。
 """
 import os
+import sys as _sys
+import os as _os
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from vibedollar_v2.pipeline.db import db_conn
 import re
 import secrets
