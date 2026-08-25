@@ -249,7 +249,15 @@ class PgConn:
             else:
                 cur.execute(pg_sql)
             self.lastrowid = cur.lastrowid if hasattr(cur, "lastrowid") else 0
-            return _PgCursor(cur, self._conn)
+            # R11 (2026-08-25): 转发 psycopg2 真实 rowcount — 原硬编码 0
+            # → PG 下所有 rowcount 业务判断失效 (add_credit 幂等/扣费守卫/
+            # remove_kw/报告 — 静默腐化). psycopg2 rowcount 与 SQLite 语义
+            # 一致 (INSERT OR IGNORE 冲突→0 / ON CONFLICT DO NOTHING 冲突→0
+            # / UPDATE 未匹配→0) — 转发即对齐
+            pc = _PgCursor(cur, self._conn)
+            pc.rowcount = cur.rowcount
+            pc.lastrowid = self.lastrowid  # 双保险 (RETURNING 已覆盖主路径)
+            return pc
         except Exception as e:
             cur.close()
             if isinstance(e, (self._pg.OperationalError, self._pg.InterfaceError)):
