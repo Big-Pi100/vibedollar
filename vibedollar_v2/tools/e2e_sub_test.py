@@ -5,6 +5,10 @@
 流程: subscribe → 等后台产出 → vibe_leads 秒回 → list_subs → unsubscribe
 """
 import json
+import sys as _sys
+import os as _os
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+from vibedollar_v2.pipeline.db import db_conn  # 2026-08-25 PG 适配 (VIBEDOLLAR_DB_MODE)
 import os
 import secrets
 import sqlite3
@@ -58,7 +62,7 @@ def main():
     # 2. 注册 + 验证
     email = f"sub_{secrets.token_hex(4)}@vibedollar.test"
     mcp_call(sid, "vibe_register", {"email": email})
-    db = sqlite3.connect(DB)
+    db = db_conn()
     code = db.execute("SELECT code FROM verification_codes WHERE email=?", (email,)).fetchone()[0]
     ver = mcp_call(sid, "vibe_verify", {"email": email, "code": code})
     api_key = ver["api_key"]

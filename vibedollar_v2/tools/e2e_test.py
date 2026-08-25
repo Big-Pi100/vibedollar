@@ -4,6 +4,10 @@
 用法: cd vibedollar_v2 && python tools/e2e_test.py
 """
 import asyncio
+import sys as _sys
+import os as _os
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+from vibedollar_v2.pipeline.db import db_conn  # 2026-08-25 PG 适配 (VIBEDOLLAR_DB_MODE)
 import os
 import sys
 import json
@@ -33,8 +37,7 @@ async def main():
             print(f"[register] {reg.structuredContent if hasattr(reg,'structuredContent') else reg}")
 
             # 2. 验证 (从日志拿码, 简化: 直接查 DB)
-            import sqlite3
-            db = sqlite3.connect("data/mcp_store.db")
+            db = db_conn()
             code = db.execute(
                 "SELECT code FROM verification_codes WHERE email=?", (email,)).fetchone()[0]
             ver = await s.call_tool("vibe_verify", {"email": email, "code": code})

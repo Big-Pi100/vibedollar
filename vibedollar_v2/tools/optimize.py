@@ -5,6 +5,10 @@
       python tools/optimize.py --apply    → 应用决策 (更新状态) + 显示
 """
 import os
+import sys as _sys
+import os as _os
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+from vibedollar_v2.pipeline.db import db_conn  # 2026-08-25 PG 适配 (VIBEDOLLAR_DB_MODE)
 import sys
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -50,11 +54,7 @@ def main():
 
     print("\n=== M3 提示词 A/B 对比 (阶段 2.4) ===")
     try:
-        import sqlite3
-        from pathlib import Path
-        import os
-        db = Path(os.getenv("VIBEDOLLAR_DB", str(Path(__file__).parent.parent.parent / "data" / "mcp_store.db")))
-        conn = sqlite3.connect(str(db))
+        conn = db_conn()
         rows = conn.execute(
             "SELECT angle, COUNT(*), SUM(avg_score), AVG(avg_score) FROM kw_feedback "
             "WHERE angle LIKE 'A:%' OR angle LIKE 'B:%' GROUP BY angle").fetchall()

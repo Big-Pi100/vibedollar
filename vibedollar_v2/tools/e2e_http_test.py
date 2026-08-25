@@ -4,6 +4,10 @@
 用法: 先起服务 (python mcp_server.py http), 再 python tools/e2e_http_test.py
 """
 import json
+import sys as _sys
+import os as _os
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))))
+from vibedollar_v2.pipeline.db import db_conn  # 2026-08-25 PG 适配 (VIBEDOLLAR_DB_MODE)
 import os
 import secrets
 import sqlite3
@@ -60,7 +64,7 @@ def main():
     print("[register]", mcp_call(sid, "vibe_register", {"email": email}))
 
     # 3. 验证 (从 DB 拿码)
-    db = sqlite3.connect("data/mcp_store.db")
+    db = db_conn()
     code = db.execute("SELECT code FROM verification_codes WHERE email=?",
                       (email,)).fetchone()[0]
     ver = mcp_call(sid, "vibe_verify", {"email": email, "code": code})
