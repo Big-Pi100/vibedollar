@@ -15,6 +15,9 @@ import time
 
 ROOT = "/opt/vibedollar"
 DB = os.environ.get("VIBEDOLLAR_DB", f"{ROOT}/data/mcp_store.db")
+sys.path.insert(0, ROOT)
+# 2026-08-25 G1 修复: 双后端 (PG 模式写 PG — 行业词持续生成进生产库)
+from vibedollar_v2.pipeline.db import db_conn, is_pg
 
 # 核心 60 行业 (从行业矩阵提取: 行业名 + 词示例)
 INDUSTRIES = {
@@ -117,13 +120,18 @@ def _llm(prompt, key=None):
 
 
 def _fts_hit(kw):
-    """post_store fts 命中数 (SQLite FTS5)。"""
-    c = sqlite3.connect(DB)
+    """post_store 命中数 (双后端: PG tsv@@ / SQLite FTS5)。"""
+    c = db_conn()
     try:
         try:
-            n = c.execute(
-                "SELECT COUNT(*) FROM post_store_fts WHERE post_store_fts MATCH ?",
-                (f'"{kw}"',)).fetchone()[0]
+            if is_pg():
+                n = c.execute(
+                    "SELECT COUNT(*) FROM post_store WHERE tsv @@ websearch_to_tsquery('english', %s)",
+                    (kw,)).fetchone()[0]
+            else:
+                n = c.execute(
+                    "SELECT COUNT(*) FROM post_store_fts WHERE post_store_fts MATCH ?",
+                    (f'"{kw}"',)).fetchone()[0]
         except Exception:
             n = 0
         return n
@@ -149,7 +157,7 @@ def gen_industry(name, prompt_words, dry_run=False):
     if dry_run:
         print(f"  [dry] {name}: 生成 {len(words)} | 验证命中 {len(keep)} | 样本: {[w for w,_ in keep[:3]]}")
         return len(keep), len(words)
-    c = sqlite3.connect(DB)
+    c = db_conn()
     c.execute("""CREATE TABLE IF NOT EXISTS industry_keywords (
         industry_id INTEGER NOT NULL, kw TEXT NOT NULL, source TEXT DEFAULT 'seed',
         hit_count INTEGER DEFAULT 0, status TEXT DEFAULT 'active',

@@ -13,6 +13,9 @@ import urllib.request
 
 ROOT = "/opt/vibedollar"
 DB = os.environ.get("VIBEDOLLAR_DB", f"{ROOT}/data/mcp_store.db")
+sys.path.insert(0, ROOT)
+# 2026-08-25 G1 修复: 双后端 (PG 模式写 PG — 供需映射进生产库)
+from vibedollar_v2.pipeline.db import db_conn, is_pg
 
 # 行业 slug 清单 (seed_words.INDUSTRIES keys)
 INDUSTRY_SLUGS = ["social-media-scheduling","ai-writing-assistant","crm-small-business",
@@ -70,7 +73,7 @@ def classify(product, sd_json, subs=""):
 
 
 def run(batch=10, dry=False):
-    c = sqlite3.connect(DB)
+    c = db_conn()
     c.execute("""CREATE TABLE IF NOT EXISTS product_industries (
         product_id INTEGER NOT NULL, industry_id INTEGER NOT NULL,
         PRIMARY KEY (product_id, industry_id))""")

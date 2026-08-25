@@ -89,16 +89,23 @@ def _convert_sql(sql: str) -> str | None:
     # CREATE VIRTUAL TABLE (SQLite FTS5) → 吞掉 (PG 用 tsvector, P4 帖驱动)
     if "VIRTUAL TABLE" in s.upper() or "USING FTS" in s.upper() or "fts5(" in s.lower():
         return None
-    # INSERT OR IGNORE → ON CONFLICT DO NOTHING
+    # INSERT OR IGNORE → ON CONFLICT DO NOTHING (2026-08-25 修复:
+    # 之前只删 OR IGNORE 不加冲突处理 → PG 裸 INSERT UniqueViolation;
+    # 34 处使用点 (mcp_server/optimizer/post_store/product_match 等) 全依赖)
+    had_ignore = "INSERT OR IGNORE INTO" in s
     s = s.replace("INSERT OR IGNORE INTO", "INSERT INTO")
     if " OR IGNORE " in s:
         s = _re.sub(r"\s+OR\s+IGNORE\s+", " ", s)
-    # INSERT OR REPLACE → ON CONFLICT DO UPDATE (兜底 DELETE+INSERT)
+    # INSERT OR REPLACE → ON CONFLICT DO NOTHING (近似: search_cache 缓存
+    # 冲突保留旧值 — reddit_collector 1 处, 语义损失可接受)
+    had_replace = "INSERT OR REPLACE INTO" in s
     s = s.replace("INSERT OR REPLACE INTO", "INSERT INTO")
     # AUTOINCREMENT → 主键自增 (任意列名: id/product_id/... INTEGER PRIMARY KEY AUTOINCREMENT)
     s = _re.sub(r"(\b\w+\b) INTEGER PRIMARY KEY AUTOINCREMENT",
                 r"\1 BIGSERIAL PRIMARY KEY", s)
-    # 参数占位 ? → %s (跳过字符串内的)
+    # 参数占位 ? → %s; 字面量 % → %% (2026-08-25 C2 修复:
+    # SQL 字符串内 % 如 NOT LIKE 'vibedollar%' 与 psycopg2 占位符冲突
+    # → IndexError: tuple index out of range — 字面量 % 转义 %% (PG 还原为 %))
     out, in_str, i = [], False, 0
     while i < len(s):
         ch = s[i]
@@ -107,10 +114,15 @@ def _convert_sql(sql: str) -> str | None:
             out.append(ch)
         elif ch == "?" and not in_str:
             out.append("%s")
+        elif ch == "%" and in_str:
+            out.append("%%")
         else:
             out.append(ch)
         i += 1
-    return "".join(out)
+    sql = "".join(out)
+    if had_ignore or had_replace:
+        sql = sql.rstrip().rstrip(";") + " ON CONFLICT DO NOTHING"
+    return sql
 
 
 class _PgCursor:
