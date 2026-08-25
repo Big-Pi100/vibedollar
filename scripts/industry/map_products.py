@@ -43,9 +43,22 @@ def _llm(prompt):
         return json.loads(r.read())["choices"][0]["message"]["content"]
 
 
-def classify(product, subs):
-    """LLM 从行业选最匹配 (返回 slug 列表)。"""
-    prompt = (f"Product: {product}\nRelated subreddits: {subs}\n"
+def classify(product, sd_json, subs=""):
+    """LLM 从行业选最匹配 (基于供需分析 sd_json — 2026-08-25 用户定调)。
+
+    订阅第一步就是供需分析 (supply_side/demand_side/core_friction)
+    → 供需分析即分类依据 (产品本质+目标客户+痛点) — 比裸描述精准。
+    """
+    context = product
+    if sd_json:
+        try:
+            sd = json.loads(sd_json)
+            ctx = f"{sd.get('supply_side','')} | {sd.get('demand_side','')} | {sd.get('core_friction','')}"
+            if ctx.strip(" |"):
+                context = f"{product}. Supply: {sd.get('supply_side','')}. Demand: {sd.get('demand_side','')}."
+        except Exception:
+            pass
+    prompt = (f"Context: {context[:500]}\n"
               f"Pick the 1-2 best matching industry from this list (return ONLY slugs comma-separated):\n"
               f"{', '.join(INDUSTRY_SLUGS)}")
     try:
@@ -62,17 +75,17 @@ def run(batch=10, dry=False):
         product_id INTEGER NOT NULL, industry_id INTEGER NOT NULL,
         PRIMARY KEY (product_id, industry_id))""")
     # 所有有专属词表的产品
-    rows = c.execute("""SELECT DISTINCT p.product_id, ps.product FROM product_subs ps
+    rows = c.execute("""SELECT DISTINCT p.product_id, ps.product, ps.sd_json FROM product_subs ps
         LEFT JOIN products p ON p.product_id=ps.product_id
         WHERE ps.status='active' AND p.product_id IS NOT NULL
         AND ps.product NOT LIKE 'vibedollar%' LIMIT ?""", (batch,)).fetchall()
     done = 0
-    for pid, product in rows:
+    for pid, product, sd_json in rows:
         if dry:
             print(f"  [dry] #{pid} {product[:35]}")
             done += 1
             continue
-        slugs = classify(product, "")
+        slugs = classify(product, sd_json or "")
         if not slugs:
             print(f"  ⬜ #{pid} {product[:30]}: 无映射")
             continue
