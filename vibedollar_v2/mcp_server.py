@@ -838,8 +838,13 @@ def vibe_leads(
         now_ts = time.strftime("%Y-%m-%d %H:%M:%S")
         leads = conn.execute(
             "UPDATE lead_pool SET status='sent', sent_at=? "
-            "WHERE id IN (SELECT id FROM lead_pool WHERE sub_id=? AND api_key=? "
-            "AND status='new'" + comp_filter + " ORDER BY score DESC LIMIT ?) "
+            # R19 (2026-08-26): 外层 status='new' — PG READ COMMITTED 下
+            # EPQ 重查外层 WHERE (子查询不换快照) — 无外层条件则并发
+            # 第二个请求把已 sent 行再置 sent 重复领取 → 外层加目标表
+            # 列直比较 → EPQ 用最新行版本 (已 sent) → 行被跳过 → 原子
+            "WHERE status='new' AND id IN (SELECT id FROM lead_pool "
+            "WHERE sub_id=? AND api_key=? AND status='new'"
+            + comp_filter + " ORDER BY score DESC LIMIT ?) "
             "RETURNING id, url, title, subreddit, score, reason, intent, "
             "created_at, kw, comment_id, kw_type",
             (now_ts, subscription_id, key, fetch_n)).fetchall()
@@ -924,6 +929,11 @@ def vibe_submit_score(
     key = _require_auth(headers)
     conn = _init_db()
     now = time.strftime("%Y-%m-%d %H:%M:%S")
+    # R19 (2026-08-26): 配额行锁 — used 先读后写 (PG 同 key 并发双请求
+    # 都读到 used=9/配额10 → 超计免费). 事务内先 UPDATE api_keys 获行锁
+    # → 同 key 并发评分串行 (锁持到 commit) → used 计数准确 (SQLite
+    # 写锁天然串行 — 行为不变)
+    conn.execute("UPDATE api_keys SET last_active_at=? WHERE api_key=?", (now, key))
     passed, rejected, errors = 0, 0, []
     try:
         # 月配额 (relevant 才消耗)
