@@ -1,3 +1,7 @@
+#!/usr/bin/env python3
+# ⚠️ 废弃 (2026-08-25 Review 7 标注): v1 MCP 计费版 — 无 PG 适配,
+# 写 SQLite (分裂风险) — 生产部署的是 vibedollar_v2/mcp_server.py
+# (v2, --transport http --port 8769)。禁止手动启动本文件。
 """vibedollar MCP Server — 需求发现数据服务
 
 商业模式: BYOK (用户自带LLM), vibedollar 卖数据端点
