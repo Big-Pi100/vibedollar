@@ -153,16 +153,53 @@ class _PgCursor:
 
     def _rows(self, rows):
         cols = [d[0] for d in (self._cur.description or [])]
-        class _R(dict):
+
+        class _R:
+            """R20 (2026-08-26): 保序元组实现 — 根治匿名表达式列名冲突。
+
+            原 dict(zip(cols, row)) — PG 对匿名 COALESCE/SUM 列名重复
+            (都叫 'coalesce'/'sum') → 键冲突合并丢列 → 解包 ValueError
+            (optimizer 取词/备份/回滚全炸 14h). 新实现保列序 (整数
+            索引/解包/迭代) + 列名映射 (row['col'] 取首个匹配 — 重名
+            安全) + dict 兼容 (get/keys/values)。
+            """
+            def __init__(self, cols, vals):
+                self._cols = list(cols)
+                self._vals = list(vals)
+
             def __getitem__(self, k):
                 if isinstance(k, str):
-                    return dict.get(self, k)
-                return list(self.values())[k]
+                    try:
+                        return self._vals[self._cols.index(k)]
+                    except ValueError:
+                        return None
+                return self._vals[k]
 
             def __iter__(self):
                 # sqlite3.Row 兼容: 序列解包返回值 (for (a,b) in rows)
-                return iter(self.values())
-        return [_R(zip(cols, r)) for r in rows]
+                return iter(self._vals)
+
+            def __len__(self):
+                return len(self._vals)
+
+            def get(self, k, default=None):
+                if isinstance(k, str) and k in self._cols:
+                    return self[k]
+                return default
+
+            def keys(self):
+                return list(self._cols)
+
+            def values(self):
+                return list(self._vals)
+
+            def __contains__(self, k):
+                return k in self._cols
+
+            def __repr__(self):
+                return str(dict(zip(self._cols, self._vals)))
+
+        return [_R(cols, r) for r in rows]
 
     def fetchone(self):
         # 2026-08-25 C1 修复: UPDATE 等无结果集语句 — psycopg2 fetch 抛
