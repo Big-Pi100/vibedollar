@@ -10,7 +10,7 @@
 与 v2 生产 (sub_backend/mcp_server) 同库 (VIBEDOLLAR_DB), 独立表互不干扰。
 """
 import os
-from vibedollar_v2.pipeline.db import db_conn
+from vibedollar_v2.pipeline.db import db_conn, is_pg
 import re
 import sqlite3
 import time
@@ -62,9 +62,11 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
     if "url" not in cols:
         c.execute("ALTER TABLE post_store ADD COLUMN url TEXT DEFAULT ''")
     c.execute("CREATE INDEX IF NOT EXISTS idx_post_sub_utc ON post_store(sub, created_utc)")
-    # FTS5 全文索引 (v3.2: M4 即做)
-    c.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS post_store_fts
-                 USING fts5(title, body)""")
+    # FTS5 全文索引 (v3.2: M4 即做) — 2026-08-25 O4: PG 跳过
+    # (兼容桥吞 VIRTUAL TABLE — PG 用 tsv 生成列 @@ websearch, 无 FTS5)
+    if not is_pg():
+        c.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS post_store_fts
+                     USING fts5(title, body)""")
     # 2026-08-21 评论级线索: comment_store (词搜采集 → 订阅匹配打分 → lead_pool)
     c.execute("""CREATE TABLE IF NOT EXISTS comment_store (
         comment_id TEXT PRIMARY KEY,
@@ -76,8 +78,9 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
         kw TEXT DEFAULT '',
         score INTEGER DEFAULT 0,
         fetched_at TEXT)""")
-    c.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS comment_store_fts
-                 USING fts5(body)""")
+    if not is_pg():
+        c.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS comment_store_fts
+                     USING fts5(body)""")
     # 2026-08-21 N1 修复: 水位去重列 (评论入池后置位 → 不再重复匹配白跑)
     try:
         ccols = {r[1] for r in c.execute("PRAGMA table_info(comment_store)").fetchall()}
@@ -145,11 +148,13 @@ def upsert_posts(posts: list[dict]) -> int:
                  int(p.get("comments_count") or 0),
                  int(p.get("created_utc") or int(time.time())), now))
             if cur.rowcount:
-                # 双写 FTS (rowid 关联 post_store) — 幂等: 先删同 rowid (防残留/复用冲突)
-                rid = cur.lastrowid
-                c.execute("DELETE FROM post_store_fts WHERE rowid=?", (rid,))
-                c.execute("INSERT INTO post_store_fts(rowid, title, body) VALUES (?,?,?)",
-                          (rid, (p.get("title") or "")[:500], body))
+                # 双写 FTS (rowid 关联 post_store) — 2026-08-25: PG 跳过
+                # (无 rowid 列 — 帖驱动用 tsv 生成列; 仅 SQLite 模式双写)
+                if not is_pg():
+                    rid = cur.lastrowid
+                    c.execute("DELETE FROM post_store_fts WHERE rowid=?", (rid,))
+                    c.execute("INSERT INTO post_store_fts(rowid, title, body) VALUES (?,?,?)",
+                              (rid, (p.get("title") or "")[:500], body))
                 new += 1
         c.commit()
         return new
@@ -158,7 +163,13 @@ def upsert_posts(posts: list[dict]) -> int:
 
 
 def _rebuild_fts(c: sqlite3.Connection) -> None:
-    """FTS 全量重建 (清理后保证与主表一致, 8 万帖秒级)。"""
+    """FTS 全量重建 (清理后保证与主表一致, 8 万帖秒级)。
+
+    2026-08-25 B2: PG 模式跳过 (无 FTS5 — 帖驱动用 tsv 列; 避免
+    rowid 不存在每日静默失败)。
+    """
+    if is_pg():
+        return
     c.execute("DELETE FROM post_store_fts")
     c.execute("INSERT INTO post_store_fts(rowid, title, body) "
               "SELECT rowid, title, body FROM post_store")
@@ -213,6 +224,9 @@ def fts_match(query: str, sub: str | None = None, limit: int = 50) -> list[dict]
     2026-08-22 修复: 双引号=精确短语 (要求词连续), 帖子标题词常分散
     (formula ... in Excel) → 匹配 0。普通多词改空格 AND (FTS5 隐式 AND),
     仅含单引号词才包裹短语。"""
+    # 2026-08-25 B1: PG 模式词驱动 FTS 废弃 (走帖驱动 tsv @@) — 返回空
+    if is_pg():
+        return []
     if "'" in query:
         safe_q = '"' + query.replace('"', '""') + '"'
     else:

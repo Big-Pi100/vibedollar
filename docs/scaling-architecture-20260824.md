@@ -131,8 +131,9 @@ API: ArcticShift 免费（150 万请求/14h ✅）
 ### 细节定稿
 ```
 PG 迁移表清单: 全库 30+ 表（product_subs/product_keywords/word_queue/
-  kw_feedback/scored_posts/lead_pool/optimize_events 等全迁;
-  run_log 留 SQLite 本地）
+  kw_feedback/scored_posts/lead_pool/optimize_events/run_log 等全迁 —
+  2026-08-25 修正: run_log 实际已迁 PG (6257 行), 原"留 SQLite"过时 —
+  巡检心跳查询已改 PG; SQLite 旧库仅作迁移前快照）
 词搜并发: 当前实测锚点 2/词 3（422 风暴教训）— P2 前梯度压测
   （5/10/20 并发 × 422 率观察 — 不直接上 20-50）
 FastMCP: 单进程 → gunicorn/uvicorn 多 worker（共享 PG 无状态）
