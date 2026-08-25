@@ -27,17 +27,29 @@ def sh(cmd, timeout=20):
 
 # 1. 服务
 for s in ["mcp-server", "v3-backend", "cloudflared", "vibedollar-creem"]:
-    OUT["svc"][s] = sh(f"systemctl is-active {s}") or "unknown"
+    _st = (sh(f"systemctl is-active {s}") or "unknown").strip()
+    OUT["svc"][s] = {"status": "✅" if _st == "active" else "🔴", "state": _st}
 
 # 2. 调度心跳 (2026-08-25 修复: run_log 实际迁 PG — 切 PG 后 daemon 写
 # PG run_log — 查 SQLite 旧库导致心跳永远显示停摆)
 try:
     c = db_conn()
+    _EXPECT = {"pull_sub": 900, "pipeline": 2700, "words": 10800,
+              "guard": 2700, "daily": 93600}  # 预期间隔秒 (pull_sub 批量
+    # 自适应周期可达 ~15min; 其余 1.5× 常规周期)
+    _now_epoch = time.time()
     for e in ("pull_sub", "pipeline", "words", "guard", "daily"):
         r = c.execute(
             "SELECT ts, ok, substr(detail,1,80) FROM run_log WHERE event=? ORDER BY id DESC LIMIT 1",
             (e,)).fetchone()
-        OUT["hb"][e] = {"ts": r[0], "ok": r[1], "detail": r[2] or ""} if r else None
+        if not r:
+            OUT["hb"][e] = {"status": "🔴", "detail": "无记录"}
+            continue
+        age = max(0, int(_now_epoch - time.mktime(time.strptime(r[0], "%Y-%m-%d %H:%M:%S"))))
+        # R21 (2026-08-26): 自动判定 — age 超预期间隔 → ⚠️ (数据仍到但停摆风险)
+        st = "✅" if age <= _EXPECT.get(e, 3600) else "⚠️"
+        OUT["hb"][e] = {"ts": r[0], "ok": r[1], "detail": r[2] or "",
+                        "age_s": age, "status": st}
     # 3. 数据
     for k, sql in [
         ("lead_new", "SELECT COUNT(*) FROM lead_pool WHERE status='new'"),
@@ -49,6 +61,9 @@ try:
         ("word_active", "SELECT COUNT(*) FROM word_queue WHERE ref_count>0"),
     ]:
         OUT["data"][k] = c.execute(sql).fetchone()[0]
+    # R21: sent 积压判定 (闸门语义: >20 提示未评分候选积压)
+    OUT["data"]["sent_status"] = (
+        "⚠️" if (OUT["data"].get("lead_sent") or 0) > 20 else "✅")
     # 7. LLM 成本 (llm_usage.ts 时间戳列; 2026-08-24 修正: 滚动24h跨日误判
     #    → 改今日口径: ts >= 当日00:00 文本比较, 巡检=当日累计)
     _today0 = time.strftime("%Y-%m-%d 00:00:00")
@@ -69,7 +84,28 @@ try:
             OUT["cost"]["n_24h"] = n24
             OUT["cost"]["yuan_24h"] = round(pt24 * 1.94e-6 + ct24 * 5.81e-6, 2)
             OUT["cost"]["n_day_prev"] = max(0, n24 - n)
-    c.close()
+            # R21 (2026-08-26): LLM 归零自动判定 — 今日 0 且昨日 >0 →
+            # 🔴 链路断裂; 最后调用 >24h → ⚠️ (低流量期可能正常)
+            _last = c.execute("SELECT MAX(ts) FROM llm_usage").fetchone()[0]
+            OUT["cost"]["last_ts"] = _last
+            if n == 0 and OUT["cost"]["n_day_prev"] > 0:
+                OUT["cost"]["status"] = "🔴"
+                OUT["cost"]["alert"] = "今日 LLM 调用归零 (昨日有调用) — 疑似链路断裂"
+            elif _last and (time.time() - time.mktime(
+                    time.strptime(_last, "%Y-%m-%d %H:%M:%S"))) > 86400:
+                OUT["cost"]["status"] = "⚠️"
+                OUT["cost"]["alert"] = f"最后 LLM 调用 {_last} (>24h) — 低流量或链路异常"
+            else:
+                OUT["cost"]["status"] = "✅"
+        # R21: journalctl 优化失败检测 (stderr 未落库的桥接异常)
+        _fail_n = 0
+        for _ln in sh("journalctl -u v3-backend --since 24h --no-pager 2>/dev/null"):
+            if "LLM 优化失败" in _ln or "not enough values" in _ln or "optimizer" in _ln and "error" in _ln.lower():
+                _fail_n += 1
+        if _fail_n:
+            OUT["cost"]["opt_fail_24h"] = _fail_n
+            OUT["cost"]["status"] = "🔴"
+            OUT["cost"]["alert"] = f"24h 内 {_fail_n} 条优化失败日志 (stderr)"
 except Exception as e:
     OUT["data"]["db_err"] = str(e)[:60]
 
@@ -136,7 +172,7 @@ try:
     _rows = c.execute(
         "SELECT ts_hour, SUM(req_count) AS n FROM mcp_usage "
         "WHERE ts_hour >= ? GROUP BY ts_hour ORDER BY ts_hour", (_h24,)).fetchall()
-    _TRIG = 15120  # 4.2 req/s × 3600 — 吞吐 >30% 容量 (14 req/s) 持续 = 多 worker 触发点
+    _TRIG = 15120  # R21 注释: 4.2 req/s × 3600s — 假设 gunicorn 30% 容量, worker 数变化需同步  # 4.2 req/s × 3600 — 吞吐 >30% 容量 (14 req/s) 持续 = 多 worker 触发点
     if _rows:
         _peak = max(r[1] for r in _rows)
         OUT["mcp"] = {"peak_req_h": _peak, "trigger_req_h": _TRIG,
@@ -234,7 +270,9 @@ except Exception as e:
     OUT["seo"] = {"err": str(e)[:60]}
 
 # 9. 优化流程 + 订阅交付深度检查 (2026-08-23 用户定调: 达标/正常判断)
-QUOTAS = {"free": 800, "starter": 800, "pro": 3000}
+# R21 (2026-08-26): free 达标线 = FREE_MONTHLY_CAP 30 (demo 上限) —
+# 原 800 远高于实际 → free 订阅永久 LOW 误报 (与 mcp_server R17 同口径)
+QUOTAS = {"free": 30, "starter": 800, "pro": 3000}
 try:
     c = db_conn()
     today_ts = time.strftime("%Y-%m-%d")
@@ -333,8 +371,12 @@ except Exception as e:
 
 # 10. 数据完整性检查 (2026-08-26: R12/R13 监控 — 约束存在/重复/生成列/映射)
 try:
-    c10 = db_conn()
-    ci = OUT.setdefault("integrity", {})
+    from vibedollar_v2.pipeline.db import is_pg as _is_pg
+    if not _is_pg():
+        OUT["integrity"] = {"status": "⚪", "note": "非 PG 模式跳过"}
+    else:
+        c10 = db_conn()
+        ci = OUT.setdefault("integrity", {})
     ci["unique"] = {}
     for t, con in (("lead_pool", "uq_lead_pool_sub_url"),
                    ("credit_logs", "uq_credit_provider_sub"),
@@ -360,8 +402,17 @@ try:
         "LEFT JOIN product_industries pi ON pi.product_id=p.product_id "
         "WHERE pi.industry_id IS NULL AND s.status='active'").fetchone()[0]
     ci["unmapped_subs"] = int(n_map or 0)
+    # R21: delivered_log 唯一索引 (D5 补建 — R12 同族监控)
+    try:
+        _idx = c10.execute(
+            "SELECT COUNT(*) FROM pg_indexes WHERE indexname=%s",
+            ("uq_delivered_log",)).fetchone()
+        ci["delivered_idx"] = bool(_idx and _idx[0])
+    except Exception:
+        ci["delivered_idx"] = False
     ci["status"] = ("✅" if (n_dup == 0 and n_null == 0
-                             and all(ci["unique"].values())) else "⚠️")
+                             and all(ci["unique"].values())
+                             and ci.get("delivered_idx")) else "⚠️")
 except Exception as e:
     OUT["integrity"] = {"err": str(e)[:80], "status": "❌"}
 
