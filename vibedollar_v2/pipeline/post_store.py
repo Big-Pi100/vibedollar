@@ -57,6 +57,14 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
         comments_count INTEGER DEFAULT 0,
         created_utc INTEGER DEFAULT 0,
         fetched_at TEXT)""")
+    # R13 (2026-08-25): PG 模式 tsv 生成列 — 帖驱动匹配核心 (新帖自动算
+    # — 原仅 pg_sync_posts 手工补一次 → 增量新帖 tsv 恒 NULL → 帖驱动
+    # 候选枯竭). SQLite 模式无 tsvector 不建.
+    if is_pg():
+        c.execute("""ALTER TABLE post_store ADD COLUMN IF NOT EXISTS tsv tsvector
+            GENERATED ALWAYS AS (to_tsvector('english',
+            coalesce(title,'') || ' ' || coalesce(body,''))) STORED""")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_post_tsv_gin ON post_store USING GIN(tsv)")
     # M4 (2026-08-19): 老库补 url 列 (fts_match/lead_pool 需要)
     cols = {r[1] for r in c.execute("PRAGMA table_info(post_store)").fetchall()}
     if "url" not in cols:

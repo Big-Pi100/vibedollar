@@ -67,11 +67,18 @@ def _match_batch(c, offset_id, limit=BATCH):
     return max_id, made
 
 
+# R13 P1 (2026-08-25): 增量断点 — 原每轮 last_id=0 全表重扫 (2.4万帖 ×
+# 2593 行业词 JOIN 每 30min — 持续负载浪费); 模块级断点进程内记忆,
+# 只扫新帖 (重启后回扫一次可接受)
+_LAST_PID = 0
+
+
 def backfill(limit=100000):
-    """全量回填: 现有 post_store → 候选 (帖驱动)。"""
+    """全量回填: 现有 post_store → 候选 (帖驱动)。增量: 断点后只扫新帖。"""
+    global _LAST_PID
     c = db_conn()
     c.execute("CREATE INDEX IF NOT EXISTS idx_lead_sub_url ON lead_pool (sub_id, url)")
-    last_id = 0
+    last_id = _LAST_PID
     total = 0
     t0 = time.time()
     while True:
@@ -79,6 +86,7 @@ def backfill(limit=100000):
         if new_id is None:
             break
         last_id = new_id
+        _LAST_PID = new_id  # R13 P1: 断点持久化 (进程内)
         total += made
         print(f"  批次至 #{last_id}: +{made} 候选 (累计 {total})")
         if made == 0 and new_id == last_id:
