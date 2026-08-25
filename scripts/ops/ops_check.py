@@ -331,4 +331,38 @@ try:
 except Exception as e:
     OUT["opt"] = {"err": str(e)[:80]}
 
+# 10. 数据完整性检查 (2026-08-26: R12/R13 监控 — 约束存在/重复/生成列/映射)
+try:
+    c10 = db_conn()
+    ci = OUT.setdefault("integrity", {})
+    ci["unique"] = {}
+    for t, con in (("lead_pool", "uq_lead_pool_sub_url"),
+                   ("credit_logs", "uq_credit_provider_sub"),
+                   ("products", "uq_products_name"),
+                   ("notification_log", "uq_notification_log")):
+        try:
+            r = c10.execute("SELECT COUNT(*) FROM pg_constraint WHERE conname=%s",
+                            (con,)).fetchone()
+            ci["unique"][t] = bool(r and r[0])
+        except Exception:
+            ci["unique"][t] = False
+    # lead_pool 重复 (约束应防 — >0 = 去重失效)
+    n_dup = c10.execute(
+        "SELECT COALESCE(SUM(x.c),0) FROM (SELECT COUNT(*)-1 AS c FROM lead_pool "
+        "GROUP BY sub_id, url HAVING COUNT(*)>1) x").fetchone()[0]
+    ci["lead_dup"] = int(n_dup or 0)
+    # post_store tsv NULL (生成列应全算 — >0 = 生成列异常)
+    n_null = c10.execute("SELECT COUNT(*) FROM post_store WHERE tsv IS NULL").fetchone()[0]
+    ci["tsv_null"] = int(n_null or 0)
+    # 行业映射未回填活跃订阅 (趋势 — 应递减)
+    n_map = c10.execute(
+        "SELECT COUNT(*) FROM product_subs s JOIN products p ON p.product_id=s.product_id "
+        "LEFT JOIN product_industries pi ON pi.product_id=p.product_id "
+        "WHERE pi.industry_id IS NULL AND s.status='active'").fetchone()[0]
+    ci["unmapped_subs"] = int(n_map or 0)
+    ci["status"] = ("✅" if (n_dup == 0 and n_null == 0
+                             and all(ci["unique"].values())) else "⚠️")
+except Exception as e:
+    OUT["integrity"] = {"err": str(e)[:80], "status": "❌"}
+
 print(json.dumps(OUT, ensure_ascii=False))
