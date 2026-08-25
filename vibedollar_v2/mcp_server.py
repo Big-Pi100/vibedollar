@@ -584,7 +584,11 @@ def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
         # v4.2 (2026-08-18 选项A): quota 升级结构化对象 {scope, used, limit}
         # 之前是字符串 "3000/mo" → 用户无法核对月配额消耗 (可发现性问题)
         # 保留 quota_used 兼容旧客户端; quota 对象一目了然 "已用 5/3000"
-        q_limit = int(scope.split("/")[0]) if scope.endswith("/mo") else quota_used
+        # R17 (2026-08-26): free 档 scope="demo" 非 "/mo" 结尾 — 原逻辑
+        # q_limit=quota_used → 永远显示 limit=used (误导"配额已满")
+        # → demo 实际上限 FREE_MONTHLY_CAP=30 (评分侧 929 行同语义)
+        q_limit = FREE_MONTHLY_CAP if scope == "demo" else (
+            int(scope.split("/")[0]) if scope.endswith("/mo") else quota_used)
         return {"ok": True, "credit_usd": row[0], "tier": row[1],
                 "delivered_count": delivered, "delivered_month": quota_used,
                 "max_results": limits["max_results"],
