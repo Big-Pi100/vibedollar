@@ -21,14 +21,18 @@ LLM_PRICE_IN = 1.94   # (1.5×17 + 3.0×7) / 24, ¥ / 1M input tokens
 LLM_PRICE_OUT = 5.81  # (4.5×17 + 9.0×7) / 24, ¥ / 1M output tokens
 
 
-def _usage_db() -> sqlite3.Connection:
-    db = Path(os.getenv("VIBEDOLLAR_DB", ""))
-    if not db.is_absolute():
-        db = Path(__file__).parent.parent / "data" / "mcp_store.db"
-    db.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db), timeout=10)
-    conn.execute("PRAGMA busy_timeout=5000")
-    conn.execute("""CREATE TABLE IF NOT EXISTS llm_usage (
+def _usage_db():
+    """LLM 用量记录 DB (双后端)。
+
+    R14 (2026-08-25): 原硬编码 sqlite3.connect — PG 模式下生产每次
+    LLM 调用仍写旧 SQLite (llm_usage PG 冻结在迁移时刻 — 与 R6
+    internal_api 同款架构分裂漏网) → PG 模式走 db_conn() 与主系统
+    同库; SQLite 模式保持原样。
+    """
+    import os as _os
+    from pathlib import Path as _Path
+    from vibedollar_v2.pipeline.db import is_pg, db_conn
+    _TEMPLATE = """CREATE TABLE IF NOT EXISTS llm_usage (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         ts TEXT NOT NULL,
         model TEXT DEFAULT '',
@@ -37,7 +41,19 @@ def _usage_db() -> sqlite3.Connection:
         completion_tokens INTEGER DEFAULT 0,
         ok INTEGER DEFAULT 1,
         err TEXT DEFAULT '',
-        err_ms INTEGER DEFAULT 0)""")
+        err_ms INTEGER DEFAULT 0)"""
+    if is_pg():
+        conn = db_conn()
+        conn.execute(_TEMPLATE)
+        conn.commit()
+        return conn
+    db = _Path(_os.getenv("VIBEDOLLAR_DB", ""))
+    if not db.is_absolute():
+        db = _Path(__file__).parent.parent / "data" / "mcp_store.db"
+    db.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db), timeout=10)
+    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute(_TEMPLATE)
     conn.commit()
     return conn
 
