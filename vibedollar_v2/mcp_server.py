@@ -830,13 +830,19 @@ def vibe_leads(
 
         # 取候选 (status='new', 未评分状态, 不扣费)
         # 2026-08-22: 竞品词开关 — enable=0 时领取过滤竞品对比帖
+        # O1 (2026-08-26 观察项处理): 原子抢占 — 原 SELECT new + 逐条
+        # UPDATE sent 两步 → 并发请求可重复领取同批 (竞态) →
+        # UPDATE ... RETURNING 一体 (SELECT 子查询 + 标记 + 返回 —
+        # PG/SQLite 3.35+ 双兼容, 单语句原子)
         comp_filter = "" if (sub[3] if len(sub) > 3 else 1) else " AND kw_type != 'competitor'"
+        now_ts = time.strftime("%Y-%m-%d %H:%M:%S")
         leads = conn.execute(
-            "SELECT id, url, title, subreddit, score, reason, intent, created_at, "
-            "kw, comment_id, kw_type "
-            "FROM lead_pool WHERE sub_id=? AND api_key=? AND status='new'" + comp_filter +
-            " ORDER BY score DESC LIMIT ?",
-            (subscription_id, key, fetch_n)).fetchall()
+            "UPDATE lead_pool SET status='sent', sent_at=? "
+            "WHERE id IN (SELECT id FROM lead_pool WHERE sub_id=? AND api_key=? "
+            "AND status='new'" + comp_filter + " ORDER BY score DESC LIMIT ?) "
+            "RETURNING id, url, title, subreddit, score, reason, intent, "
+            "created_at, kw, comment_id, kw_type",
+            (now_ts, subscription_id, key, fetch_n)).fetchall()
 
         if not leads:
             pool_count = conn.execute(
@@ -848,8 +854,7 @@ def vibe_leads(
                     else "候选池已清空, 等待后台下次搜索"},
                     "cost_usd": 0.0}
 
-        # 候选返回 (v3.1): 免费, 标记 sent (已发未评 — 闸门锁定依据)
-        now_ts = time.strftime("%Y-%m-%d %H:%M:%S")
+        # 候选返回 (v3.1): 免费 — 原子 UPDATE 已标记 sent (闸门锁定依据)
         posts_out = []
         for lid, url, title, subreddit, score, reason, intent, created, kw, comment_id, kw_type in leads:
             # 2026-08-21: 加 post_id — 下游 MCP/API 免解析 URL 直接定位回帖
@@ -874,9 +879,6 @@ def vibe_leads(
                 # competitor(竞品对比词)/comment(评论线索)
                 "kw_type": kw_type or "tail",
             })
-            conn.execute(
-                "UPDATE lead_pool SET status='sent', sent_at=? WHERE id=?",
-                (now_ts, lid))
         conn.commit()
         # 2026-08-22 用户定调: 交付注明 — 候选来源分布 (竞品词/长尾词/评论)
         n_comp = sum(1 for p in posts_out if p.get("kw_type") == "competitor")
