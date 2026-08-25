@@ -15,8 +15,10 @@ import sys
 import time
 from pathlib import Path
 
-WORD_SEARCH_INTERVAL = 1800  # 词搜 30min
-WORD_SEARCH_BUDGET = 40      # 每轮最多搜 40 词 (2026-08-24: ArcticShift 免费 12万/h,
+WORD_SEARCH_INTERVAL = 7200  # 词搜 2h (2026-08-25 C 修复: 词搜=低频补充
+                                #   定位 — 帖驱动主路径 30min 已够新候选)
+WORD_SEARCH_BUDGET = 5       # 每轮最多搜 5 词 (2026-08-25 C 修复: 40 词×3sub=120
+                                #   请求全撞 429 阻塞调度 — 帖驱动主路径下词搜低频补充)
                                 #   用量仅 0.2% — 10 词/轮是性能保守非成本; 4x 消化 3410 积压)
 WORD_SEARCH_LIMIT = 10       # 每词最多 10 条入库
 # 2026-08-21 评论级线索: 帖子结果 sub 锚点数 / 每 sub 评论数 / 时间窗
@@ -327,8 +329,20 @@ def run_word_searches() -> dict:
     if not kws:
         return {"searched": 0, "detail": []}
     prov = ArcticShiftProvider()
+    from vibedollar_v2.pipeline.providers import arctic_shift_provider as _asp
     detail, n_new_total, n_new_sub = [], 0, 0
+    _t0 = time.time()
     for kw in kws:
+        # D (2026-08-25 调度死锁修复): 词搜总超时 5min 硬限 — 防任何
+        # 慢因 (网络/重试) 卡单线程调度 (pull_sub/pipeline 排队)
+        if time.time() - _t0 > 300:
+            print(f"[words] 总超时 5min — 提前结束 ({len(detail)} 词完成)")
+            break
+        # B (2026-08-25): ArcticShift 429 限流中 → break 整轮 (不 mark_failed —
+        # 词保持 pending 下轮再试; 避免 40 次无效请求 + 不污染 failed 状态)
+        if _asp._RATE_LIMITED and time.time() - _asp._RATE_LIMITED < 300:
+            print(f"[words] ArcticShift 429 限流中 — 本轮中止 ({len(detail)} 词完成)")
+            break
         try:
             # 词 → 锚点 sub → sub 内关键词搜 (ArcticShift)
             c2 = word_pool._conn()
@@ -395,7 +409,8 @@ def scheduler_loop():
     print("[v3-scheduler] 启动 (pull 60s / pipeline 30min / words 30min / daily 24h)")
     last_pipeline = 0
     last_words = 0
-    last_daily = 0
+    last_daily = time.time()  # 2026-08-25: 启动不立即跑 daily (首轮邮件通知
+    #   网络阻塞会卡单线程调度 — 延后 24h 按周期跑; 调度循环立即恢复)
     while True:
         # 1. sub 拉取 (60s) — 汇总 + 每 sub 明细
         try:

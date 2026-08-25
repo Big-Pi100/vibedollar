@@ -29,9 +29,10 @@ def sh(cmd, timeout=20):
 for s in ["mcp-server", "v3-backend", "cloudflared", "vibedollar-creem"]:
     OUT["svc"][s] = sh(f"systemctl is-active {s}") or "unknown"
 
-# 2. 调度心跳
+# 2. 调度心跳 (2026-08-25 修复: run_log 实际迁 PG — 切 PG 后 daemon 写
+# PG run_log — 查 SQLite 旧库导致心跳永远显示停摆)
 try:
-    c = sqlite3.connect(DB)
+    c = db_conn()
     for e in ("pull_sub", "pipeline", "words", "guard", "daily"):
         r = c.execute(
             "SELECT ts, ok, substr(detail,1,80) FROM run_log WHERE event=? ORDER BY id DESC LIMIT 1",

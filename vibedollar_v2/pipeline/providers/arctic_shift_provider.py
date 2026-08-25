@@ -21,6 +21,7 @@ ENDPOINT = "https://arctic-shift.photon-reddit.com/api"
 # 2+ worker 同时请求 → 422 风暴 (每个重试 3 次 5s/15s/45s 仍超时)。
 # 全局信号量: 全进程最多 1 个 arctic 请求在途 → 串行化 arctic, 杜绝风暴。
 _ARCTIC_LOCK = threading.Semaphore(1)
+_RATE_LIMITED = 0.0  # 最近 429 时间戳 (v4.5 B 修复 — 调用方 break 整轮用)
 
 
 # v2.9.2: 浏览器 UA + meta-app (社区实践: 伪装官方下载工具, 降低被限流识别概率)
@@ -45,7 +46,12 @@ def _get(url: str, timeout: int = 15, retries: int = 3, wait_sec: int = 15) -> d
     422 是瞬时限流 (实测重试 1-3 次即成功, 如 limit=50 第2次重试成功)。
     退避序列: 5s → 15s → 30s (不再固定 wait_sec, 快失败让上层并发兜底)。
     v4.4: 全局信号量串行化 (防多 worker 并发 422 风暴)。
+    v4.5 (2026-08-25 调度死锁修复 B): 429 = 持久限流 → 快速失败不重试
+      (重试 5→15→30 纯浪费 + 阻塞单线程调度 — 实测 120 请求全 429 卡 2h);
+      设 _RATE_LIMITED flag 供调用方 break 整轮 (不 mark_failed);
+      422 = 瞬时限流 → 保留重试 (5→15→30)。
     """
+    global _RATE_LIMITED
     with _ARCTIC_LOCK:  # 全进程 1 请求在途
         req = urllib.request.Request(url, headers=_HEADERS)
         for attempt in range(retries):
@@ -53,9 +59,14 @@ def _get(url: str, timeout: int = 15, retries: int = 3, wait_sec: int = 15) -> d
                 with urllib.request.urlopen(req, timeout=timeout) as r:
                     return json.loads(r.read().decode())
             except urllib.error.HTTPError as e:
-                if e.code in (429, 422) and attempt < retries - 1:
-                    backoff = 5 * (3 ** attempt)  # 5 → 15 → 30
-                    print(f"    ⚠️ ArcticShift HTTP {e.code} (限流), {backoff}s 后重试 {attempt + 1}/{retries}")
+                if e.code == 429:
+                    # 429 持久限流 — 快速失败 + 标记 (调用方 break 整轮)
+                    _RATE_LIMITED = time.time()
+                    print(f"    ⚠️ ArcticShift HTTP 429 (限流中) — 快速失败: {url[:70]}")
+                    return None
+                if e.code == 422 and attempt < retries - 1:
+                    backoff = 5 * (3 ** attempt)  # 5 → 15 → 30 (瞬时限流可重试)
+                    print(f"    ⚠️ ArcticShift HTTP 422 (瞬时), {backoff}s 后重试 {attempt + 1}/{retries}")
                     time.sleep(backoff)
                     continue
                 print(f"    ⚠️ ArcticShift HTTP {e.code}: {url[:80]}")
