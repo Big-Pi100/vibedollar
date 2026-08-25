@@ -1,7 +1,10 @@
-"""startup_pipeline 数据层 (2026-08-24 管线 v3)。"""
-import sqlite3, os, time
+"""startup_pipeline 数据层 (2026-08-24 管线 v3)。
 
-DB = os.environ.get("VIBEDOLLAR_DB", "/opt/vibedollar/data/mcp_store.db")
+2026-08-25 O1 修复: 原 sqlite3.connect 写 SQLite (与主系统 PG 分裂 —
+  sub_id 关联跨库断裂) → 改 db_conn() 双后端: PG 模式写 PG 与主系统
+  同库; SQLite 模式保持原样 (VIBEDOLLAR_DB_MODE 控制)。
+"""
+import os, time, sys
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS startup_pipeline (
@@ -16,8 +19,14 @@ CREATE TABLE IF NOT EXISTS startup_pipeline (
 """
 
 def conn():
-    c = sqlite3.connect(DB)
-    c.execute(SCHEMA)
+    # 项目根入 path (脚本可从任意 cwd 运行)
+    _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    if _root not in sys.path:
+        sys.path.insert(0, _root)
+    from vibedollar_v2.pipeline.db import db_conn
+    c = db_conn()
+    c.execute(SCHEMA)  # 幂等建表 (兼容桥转换 — PG: AUTOINCREMENT→BIGSERIAL)
+    c.commit()
     return c
 
 def upsert_startup(name, domain, source, source_url, founder=""):

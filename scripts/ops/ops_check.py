@@ -114,6 +114,21 @@ if len(parts) >= 3:
 else:
     OUT["res"]["mem"] = "?"
 
+# 6.4 营销管线 DB 归属 (2026-08-25 O3: startup_pipeline 防 SQLite/PG 分裂)
+try:
+    import sqlite3 as _sq
+    _sq_c = _sq.connect(DB)
+    _n_sq = _sq_c.execute("SELECT COUNT(*) FROM startup_pipeline").fetchone()[0]
+    _sq_c.close()
+    _pg_c = db_conn()
+    _n_pg = _pg_c.execute("SELECT COUNT(*) FROM startup_pipeline").fetchone()[0]
+    _pg_c.close()
+    OUT["mkt"] = {"sqlite": _n_sq, "pg": _n_pg,
+                  "status": ("🔴 分裂! 营销脚本写了 SQLite (PG 是权威)"
+                             if _n_sq > _n_pg else "✅")}
+except Exception as e:
+    OUT["mkt"] = {"err": str(e)[:60], "status": "❌"}
+
 # 6.5 MCP 吞吐 (2026-08-25: gunicorn 触发点监控 — mcp_usage 计数)
 try:
     c = db_conn()

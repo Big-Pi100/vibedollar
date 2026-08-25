@@ -1168,9 +1168,12 @@ def main():
     if args.transport == "http":
         _init_db()  # 确保表存在 (后台线程启动前)
         # V2→V3 切换 (2026-08-19): V2 job_queue 后台停用, 由独立 v3-backend 服务接管
-        if os.getenv("V3_SWITCH") != "1":
+        # 2026-08-25 O2: 默认不启动 V2 后台 (V3 主路径) — 原逻辑
+        # V3_SWITCH 未设 → 启动 V2 (环境漂移 → 双后台风险) 反转:
+        # 显式 V3_SWITCH=0 才回滚启用; 未设/1 均不启动 (默认安全)
+        if os.getenv("V3_SWITCH") == "0":
             from sub_backend import start_backend
-            start_backend()  # 仅回滚时启用 (V3_SWITCH!=1)
+            start_backend()  # 仅显式回滚时启用 (V3_SWITCH=0)
         if args.cors_origins.strip():
             # 网页自助链路: CORS middleware 应答浏览器 preflight
             from starlette.middleware import Middleware
