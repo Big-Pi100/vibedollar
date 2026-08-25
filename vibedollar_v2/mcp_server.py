@@ -230,7 +230,11 @@ def _init_db():
         provider TEXT NOT NULL,
         provider_sub_id TEXT NOT NULL,
         credit_type TEXT DEFAULT '',
-        ts TEXT NOT NULL)""")
+        ts TEXT NOT NULL,
+        -- R12 (2026-08-25): 补 UNIQUE — 原"对齐 internal_api v1 表结构"
+        -- 漏了对齐 UNIQUE(provider,provider_sub_id) → add_credit 的
+        -- ON CONFLICT 在 PG 无约束可命中直接抛错 (充值不可用)
+        UNIQUE(provider, provider_sub_id))""")
     conn.execute("""CREATE TABLE IF NOT EXISTS lead_pool (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         sub_id INTEGER NOT NULL,

@@ -6,6 +6,7 @@
 - 验证: 行数对比
 """
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -58,22 +59,35 @@ def build_pg_schema(c_sqlite, table):
             pk_cols.append(name)
         defs.append(" ".join(parts))
     # 2026-08-25 Review 10 延伸修复: SQLite INTEGER PRIMARY KEY 无论有无
-    # AUTOINCREMENT 都是 rowid 别名自动自增 → 统一转 BIGSERIAL。
-    # 原条件只看 AUTOINCREMENT — 无 AUTOINCREMENT 的 INTEGER PRIMARY KEY
-    # (老库常见) 转成无序列 id INTEGER PRIMARY KEY → 迁移后 INSERT 不带
-    # id 即 not-null 报错 (生产 22 表 id 无默认值, source_health 14674 NULL)
+    # AUTOINCREMENT 都是 rowid 别名自动自增 → 统一转 BIGSERIAL (不提前
+    # return — UNIQUE 解析需在 defs 完整后统一追加)
+    _pk_done = False
     if pk_cols and pk_cols == [cols[0][1]]:
         _pk_type = dict((c[1], c[2]) for c in cols).get(pk_cols[0], "")
         if "INTEGER" in str(_pk_type).upper():
-            # 单列 INTEGER 主键 (含/不含 AUTOINCREMENT) → BIGSERIAL。
-            # 2026-08-25 复评: 原 defs 列表推导 c[1] 是字符串第二字符
-            # ('id INTEGER' 的 'd') 与列名永不相等 — 替换从未执行 (新旧
-            # 代码皆然 — 生产 22 表无序列正是此缺陷现场) → 直接替换 defs[0]
-            # (条件已保证单列主键 = 第一列)
             defs[0] = f"{pk_cols[0]} BIGSERIAL PRIMARY KEY"
-            return f"CREATE TABLE IF NOT EXISTS {table} ({', '.join(defs)})", cols
-    if pk_cols:
+            _pk_done = True
+    if not _pk_done and pk_cols:
         defs.append(f"PRIMARY KEY ({', '.join(pk_cols)})")
+    # R12 (2026-08-25): 迁移 UNIQUE 约束 — PRAGMA table_info 只有列级,
+    # 非 PK 唯一约束全丢 (lead_pool 15万重复/credit_logs 幂等缺失) →
+    # 从 sqlite_master.sql 解析 UNIQUE (表级 UNIQUE(...) + 列级 X TYPE
+    # UNIQUE 均转表级 CONSTRAINT; 去重防同列重复)
+    try:
+        _ddl = str(c_sqlite.execute(
+            f"SELECT sql FROM sqlite_master WHERE name='{table}'").fetchone() or "")
+        _uq: set[tuple] = set()
+        for _m in re.finditer(r"UNIQUE\s*\(([^)]+)\)", _ddl, re.IGNORECASE):
+            _uq.add(tuple(x.strip().strip('"') for x in _m.group(1).split(",")))
+        for _m in re.finditer(
+                r"\b(\w+)\s+(?:TEXT|INTEGER|REAL|NUMERIC)\s+UNIQUE\b",
+                _ddl, re.IGNORECASE):
+            _uq.add((_m.group(1),))
+        for _cols in _uq:
+            _cname = f"uq_{table}_{'_'.join(_cols)}"
+            defs.append(f"CONSTRAINT {_cname} UNIQUE ({', '.join(_cols)})")
+    except Exception:
+        pass
     return f"CREATE TABLE IF NOT EXISTS {table} ({', '.join(defs)})", cols
 
 
