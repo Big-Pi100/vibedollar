@@ -378,9 +378,13 @@ def add_credit(
 
     conn = _connect()
     try:
-        # 显式控制事务 (Python 3.11/3.12 默认行为差异): isolation_level=None 后手动 BEGIN IMMEDIATE
-        conn.isolation_level = None
-        conn.execute("BEGIN IMMEDIATE")
+        # P1-2 (2026-08-25 Review 10): BEGIN IMMEDIATE 是 SQLite 写锁语义 —
+        # PG 无此修饰符 (syntax error → 充值 500 永久重试)。PG 模式跳过
+        # (psycopg2 非 autocommit execute 即开事务, commit 生效 — set_tier 已验证);
+        # SQLite 模式保持显式事务 (Python 3.11/3.12 默认行为差异防护)
+        if os.environ.get("VIBEDOLLAR_DB_MODE") != "postgres":
+            conn.isolation_level = None
+            conn.execute("BEGIN IMMEDIATE")
         try:
             # ① 校验 api_key 存在 (先查后写, 避免无谓写流水)
             row = conn.execute(

@@ -702,11 +702,14 @@ def vibe_subscribe(
 
         # 创建订阅
         now = time.strftime("%Y-%m-%d %H:%M:%S")
+        # P0-1 (2026-08-25 Review 10): lastrowid → RETURNING id — _PgCursor
+        # lastrowid 硬编码 0 (PG 下 sub_id 恒 0 → 订阅全链路废); SQLite 3.35+/PG 双兼容
         cur = conn.execute(
             "INSERT INTO product_subs (api_key, product, status, created_at, enable_competitor_kw) "
-            "VALUES (?,?,?,?,?)",
+            "VALUES (?,?,?,?,?) RETURNING id",
             (key, product, "active", now, 1 if enable_competitor_kw else 0))
-        sub_id = cur.lastrowid
+        row = cur.fetchone()
+        sub_id = row[0] if row else cur.lastrowid
         # 2026-08-20 Review P0 修复: products 实体关联 (product_id=0 → 词表挂不上 → 0 候选)
         conn.execute(
             "INSERT OR IGNORE INTO products (name, created_at) VALUES (?,?)",
