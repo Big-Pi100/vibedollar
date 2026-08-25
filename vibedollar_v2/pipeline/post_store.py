@@ -60,7 +60,10 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
     # R13 (2026-08-25): PG 模式 tsv 生成列 — 帖驱动匹配核心 (新帖自动算
     # — 原仅 pg_sync_posts 手工补一次 → 增量新帖 tsv 恒 NULL → 帖驱动
     # 候选枯竭). SQLite 模式无 tsvector 不建.
+    # R13 复评: 同批补 pid 列 (原仅 pg_sync_posts 手工建 — 重建库后
+    # post_driven_match 的 p.pid > %s 直接 column does not exist)
     if is_pg():
+        c.execute("ALTER TABLE post_store ADD COLUMN IF NOT EXISTS pid BIGSERIAL")
         c.execute("""ALTER TABLE post_store ADD COLUMN IF NOT EXISTS tsv tsvector
             GENERATED ALWAYS AS (to_tsvector('english',
             coalesce(title,'') || ' ' || coalesce(body,''))) STORED""")
