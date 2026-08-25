@@ -1,0 +1,91 @@
+"""P4 帖驱动匹配 (2026-08-25): 新帖 → tsvector @@ 行业词 → 候选 (PG 模式)。
+
+原理 (架构 §五-f Q1): 帖驱动 = 帖 tsvector @@ 行业词 (每帖 1 次查询, 非笛卡尔积)
+  新帖入库 → 命中行业 → product_industries → 产品 (sub_id) → lead_pool 候选
+  复杂度: 帖 × 命中词 (远小于 帖 × 总词数)
+用法: python -m vibedollar_v2.pipeline.post_driven_match --backfill [--limit N]
+"""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from vibedollar_v2.pipeline.db import db_conn
+
+BATCH = 500
+
+
+def _match_batch(c, offset_id, limit=BATCH):
+    """匹配一批新帖 (pid > offset): 帖 tsvector @@ 行业词 → 产品候选。"""
+    rows = c.execute("""
+        SELECT p.pid, p.sub, p.title, p.url
+        FROM post_store p WHERE p.pid > %s ORDER BY p.pid LIMIT %s
+    """, (offset_id, limit)).fetchall()
+    if not rows:
+        return None, 0
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    made = 0
+    max_id = rows[-1][0]
+    for pid, sub, title, url in rows:
+        if not url or not title:
+            continue
+        # 帖 → 命中行业 (tsvector @@ 行业词)
+        hits = c.execute("""
+            SELECT DISTINCT k.industry_id, count(*) AS n
+            FROM industry_keywords k
+            WHERE to_tsvector('english', coalesce(%s,'') || ' ' || coalesce(%s,''))
+                  @@ websearch_to_tsquery('english', k.kw)
+            GROUP BY k.industry_id
+        """, (title, "")).fetchall()
+        if not hits:
+            continue
+        # 行业 → 产品 (sub_id)
+        for iid, n_hit in hits:
+            subs = c.execute("""
+                SELECT DISTINCT ps.id, ps.api_key FROM product_subs ps
+                JOIN products p2 ON p2.product_id = ps.product_id
+                JOIN product_industries pi ON pi.product_id = p2.product_id
+                WHERE pi.industry_id = %s AND ps.status = 'active'
+            """, (iid,)).fetchall()
+            for sub_id, api_key in subs:
+                try:
+                    c.execute("""INSERT INTO lead_pool
+                        (sub_id, api_key, url, title, subreddit, score, reason, intent, status, created_at)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,'', 'new', %s)
+                        ON CONFLICT DO NOTHING""",
+                              (sub_id, api_key, url, title[:200], sub, n_hit, f"industry:{iid}", now))
+                    made += 1
+                except Exception:
+                    pass
+        c.commit()
+    return max_id, made
+
+
+def backfill(limit=100000):
+    """全量回填: 现有 post_store → 候选 (帖驱动)。"""
+    c = db_conn()
+    c.execute("CREATE INDEX IF NOT EXISTS idx_lead_sub_url ON lead_pool (sub_id, url)")
+    last_id = 0
+    total = 0
+    t0 = time.time()
+    while True:
+        new_id, made = _match_batch(c, last_id)
+        if new_id is None:
+            break
+        last_id = new_id
+        total += made
+        print(f"  批次至 #{last_id}: +{made} 候选 (累计 {total})")
+        if made == 0 and new_id == last_id:
+            break
+    c.close()
+    print(f"回填完成: {total} 候选, {time.time()-t0:.0f}s")
+    return total
+
+
+if __name__ == "__main__":
+    if "--backfill" in sys.argv:
+        n = int(sys.argv[sys.argv.index("--limit") + 1]) if "--limit" in sys.argv else 100000
+        backfill(n)
+    else:
+        print("用法: --backfill [--limit N]")
