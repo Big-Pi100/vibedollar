@@ -5,6 +5,9 @@
 """
 import json
 import os
+
+# W3 (2026-08-25): 显式 PG 模式 (防环境未设默认 sqlite 写旧库)
+os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
 import re
 import sqlite3
 import sys
