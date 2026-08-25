@@ -86,6 +86,9 @@ def _convert_sql(sql: str) -> str | None:
         if "index_list" in low or "journal_mode" in low or "index_info" in low:
             return None
         return None
+    # CREATE VIRTUAL TABLE (SQLite FTS5) → 吞掉 (PG 用 tsvector, P4 帖驱动)
+    if "VIRTUAL TABLE" in s.upper() or "USING FTS" in s.upper() or "fts5(" in s.lower():
+        return None
     # INSERT OR IGNORE → ON CONFLICT DO NOTHING
     s = s.replace("INSERT OR IGNORE INTO", "INSERT INTO")
     if " OR IGNORE " in s:
@@ -123,7 +126,13 @@ class _PgCursor:
         cols = [d[0] for d in (self._cur.description or [])]
         class _R(dict):
             def __getitem__(self, k):
-                return dict.get(self, k) if isinstance(k, str) else list(self.values())[k]
+                if isinstance(k, str):
+                    return dict.get(self, k)
+                return list(self.values())[k]
+
+            def __iter__(self):
+                # sqlite3.Row 兼容: 序列解包返回值 (for (a,b) in rows)
+                return iter(self.values())
         return [_R(zip(cols, r)) for r in rows]
 
     def fetchone(self):
