@@ -366,11 +366,19 @@ def _require_auth(headers: Mapping[str, str]) -> str:
 
 # ── 计费 (v1 移植) ──────────────────────────────────
 @mcp.tool()
-def vibe_register(email: str) -> dict:
+def vibe_register(email: str,
+                  headers: Mapping[str, str] = CurrentHeaders()) -> dict:
     """注册: 发送 6 位邮箱验证码 (无鉴权)。验证通过后由 vibe_verify 发放 API key。
 
     两步注册防滥用: register 只发码, verify 才发 key。
     """
+    # F1/F2 (2026-08-25 复评): register 是注册轰炸核心入口 — email 1/min
+    # + IP 5/min (CF-Connecting-IP — Cloudflare 必带; X-Forwarded-For 兜底)
+    _reg_limit(f"e:{email.strip().lower()}", _REG_LIMIT["email"])
+    _ip = ((headers or {}).get("CF-Connecting-IP", "") or
+           (headers or {}).get("X-Forwarded-For", "").split(",")[0].strip())
+    if _ip:
+        _reg_limit(f"ip:{_ip}", _REG_LIMIT["ip"])
     email = email.strip().lower()
     if not EMAIL_RE.match(email):
         return {"ok": False, "error": "Invalid email"}
