@@ -266,6 +266,9 @@ class PgConn:
             cur.close()
         except Exception as e:
             cur.close()
+            # 2026-08-25 D2 修复: 同 execute — 坏连接标 _broken 防污染池
+            if isinstance(e, (self._pg.OperationalError, self._pg.InterfaceError)):
+                self._broken = True
             raise
 
     def commit(self):

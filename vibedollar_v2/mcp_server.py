@@ -119,10 +119,25 @@ def _count_usage(tool: str):
         pass
 
 
+# B2 (2026-08-25): _init_db 模块级缓存 — 首次跑全套建表/迁移, 后续跳过
+# (每请求 20+ PG 元数据查询 → 万人级 200 万次/天浪费; 表结构已存在)
+_INIT_DONE = False
+_INIT_LOCK = None
+
+
 def _init_db():
+    global _INIT_DONE, _INIT_LOCK
     # 2026-08-24 P1: 双后端 (VIBEDOLLAR_DB_MODE) — 兼容桥转换 SQLite SQL
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    conn = db_conn()
+    if _INIT_DONE:
+        return db_conn()
+    import threading
+    if _INIT_LOCK is None:
+        _INIT_LOCK = threading.Lock()
+    with _INIT_LOCK:
+        if _INIT_DONE:
+            return db_conn()
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        conn = db_conn()
     conn.execute("""CREATE TABLE IF NOT EXISTS api_keys (
         api_key TEXT PRIMARY KEY, email TEXT, credit_usd REAL DEFAULT 0,
         created_at TEXT, status TEXT DEFAULT 'active', tier TEXT DEFAULT 'free')""")
@@ -243,6 +258,7 @@ def _init_db():
     except Exception:  # 2026-08-25: PG 抛 psycopg2 异常非 sqlite3 — 宽捕获防 aborted 逃逸
         pass
     conn.commit()
+    _INIT_DONE = True  # B2: 全套建表/迁移完成 — 后续请求跳过
     return conn
 
 
@@ -259,8 +275,54 @@ _RATE_HIST = {}  # {api_key: deque[ts]}
 _RATE_TIER_CACHE = {}  # {api_key: (tier, cache_ts)} — 5min 缓存
 
 
+# B1 (2026-08-25): 无鉴权接口限流 (注册/验证码/找回) — 独立于账号 QPS
+_REG_LIMIT = {"email": 1, "ip": 5, "verify": 5}   # email 1注册/min, IP 5/min, 验证 5/min
+_REG_HIST = {}  # {f"e:{email}"/f"ip:{ip}"/f"v:{email}": deque[ts]}
+
+
+def _reg_limit(key: str, limit: int) -> None:
+    """无鉴权接口限流 (email/IP 维度) — 防注册轰炸。"""
+    try:
+        import time as _t
+        from collections import deque
+        now = _t.time()
+        h = _REG_HIST.get(key)
+        if h is None:
+            h = deque()
+            _REG_HIST[key] = h
+        while h and now - h[0] > 60:
+            h.popleft()
+        if len(h) >= limit:
+            raise ValueError(f"too many requests ({limit}/min) — try later")
+        h.append(now)
+    except ValueError:
+        raise
+    except Exception:
+        pass
+
+
+# D1 (2026-08-25): 限流 dict 定期清理 — 防 key 无界增长
+_RATE_LAST_CLEAN = [0.0]
+
+
+def _clean_rate_dicts():
+    """顺带清理 (每 10min 一次): 空 deque >10min / tier 缓存 >600s 删。"""
+    import time as _t
+    now = _t.time()
+    if now - _RATE_LAST_CLEAN[0] < 600:
+        return
+    _RATE_LAST_CLEAN[0] = now
+    for k in [x for x, h in _RATE_HIST.items() if not h or now - h[-1] > 600]:
+        _RATE_HIST.pop(k, None)
+    for k in [x for x, (_, ts) in _RATE_TIER_CACHE.items() if now - ts > 600]:
+        _RATE_TIER_CACHE.pop(k, None)
+    for k in [x for x, h in _REG_HIST.items() if not h or now - h[-1] > 600]:
+        _REG_HIST.pop(k, None)
+
+
 def _rate_limit(key: str) -> None:
     """滑动窗口限流: 超限 raise ValueError (限流故障静默不阻塞)。"""
+    _clean_rate_dicts()  # D1: 顺带清理
     try:
         import time as _t
         from collections import deque
@@ -271,9 +333,10 @@ def _rate_limit(key: str) -> None:
             _RATE_HIST[key] = h
         while h and now - h[0] > _RATE_WINDOW:
             h.popleft()
-        # tier (5min 缓存 — 减少 PG 查询)
+        # tier 缓存 60s (2026-08-25 E1: 5min→60s — 升级跨进程无法直接清
+        # 缓存 (internal_api vs mcp_server), 缩短 TTL 使升级后 1min 生效)
         tier, cts = _RATE_TIER_CACHE.get(key, ("", 0))
-        if now - cts > 300:
+        if now - cts > 60:
             try:
                 conn = db_conn()
                 row = conn.execute("SELECT tier FROM api_keys WHERE api_key=?", (key,)).fetchone()
@@ -345,6 +408,8 @@ def vibe_register(email: str) -> dict:
 @mcp.tool()
 def vibe_verify(email: str, code: str) -> dict:
     """用邮箱验证码完成注册: 发放 API key (Free 档, 不送余额)。"""
+    # B1: 验证码尝试限流 (防暴力破解) — email 5/min
+    _reg_limit(f"v:{email.strip().lower()}", _REG_LIMIT["verify"])
     email = email.strip().lower()
     conn = _init_db()
     try:
@@ -399,6 +464,8 @@ def vibe_verify(email: str, code: str) -> dict:
 @mcp.tool()
 def vibe_recover_key(email: str) -> dict:
     """找回 API key 第 1 步: 给已注册邮箱发验证码 (无鉴权)。"""
+    # B1: 找回发送限流 (email 1/min — 防邮件轰炸)
+    _reg_limit(f"e:{email.strip().lower()}", _REG_LIMIT["email"])
     email = email.strip().lower()
     if not EMAIL_RE.match(email):
         return {"ok": False, "error": "Invalid email"}
@@ -436,6 +503,8 @@ def vibe_recover_key(email: str) -> dict:
 @mcp.tool()
 def vibe_recover_verify(email: str, code: str) -> dict:
     """找回 API key 第 2 步: 验证码验证后, 把 key 邮件发送到邮箱 (无鉴权)。"""
+    # B1: 验证码尝试限流 (防暴力枚举) — email 5/min
+    _reg_limit(f"v:{email.strip().lower()}", _REG_LIMIT["verify"])
     email = email.strip().lower()
     conn = _init_db()
     try:
