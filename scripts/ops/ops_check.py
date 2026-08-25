@@ -99,7 +99,7 @@ try:
                 OUT["cost"]["status"] = "✅"
         # R21: journalctl 优化失败检测 (stderr 未落库的桥接异常)
         _fail_n = 0
-        for _ln in sh("journalctl -u v3-backend --since 24h --no-pager 2>/dev/null"):
+        for _ln in sh("journalctl -u v3-backend --since 24h --no-pager 2>/dev/null").splitlines():
             if "LLM 优化失败" in _ln or "not enough values" in _ln or "optimizer" in _ln and "error" in _ln.lower():
                 _fail_n += 1
         if _fail_n:
@@ -377,40 +377,40 @@ try:
     else:
         c10 = db_conn()
         ci = OUT.setdefault("integrity", {})
-    ci["unique"] = {}
-    for t, con in (("lead_pool", "uq_lead_pool_sub_url"),
-                   ("credit_logs", "uq_credit_provider_sub"),
-                   ("products", "uq_products_name"),
-                   ("notification_log", "uq_notification_log")):
+        ci["unique"] = {}
+        for t, con in (("lead_pool", "uq_lead_pool_sub_url"),
+                       ("credit_logs", "uq_credit_provider_sub"),
+                       ("products", "uq_products_name"),
+                       ("notification_log", "uq_notification_log")):
+            try:
+                r = c10.execute("SELECT COUNT(*) FROM pg_constraint WHERE conname=%s",
+                                (con,)).fetchone()
+                ci["unique"][t] = bool(r and r[0])
+            except Exception:
+                ci["unique"][t] = False
+        # lead_pool 重复 (约束应防 — >0 = 去重失效)
+        n_dup = c10.execute(
+            "SELECT COALESCE(SUM(x.c),0) FROM (SELECT COUNT(*)-1 AS c FROM lead_pool "
+            "GROUP BY sub_id, url HAVING COUNT(*)>1) x").fetchone()[0]
+        ci["lead_dup"] = int(n_dup or 0)
+        # post_store tsv NULL (生成列应全算 — >0 = 生成列异常)
+        n_null = c10.execute("SELECT COUNT(*) FROM post_store WHERE tsv IS NULL").fetchone()[0]
+        ci["tsv_null"] = int(n_null or 0)
+        # 行业映射未回填活跃订阅 (趋势 — 应递减)
+        n_map = c10.execute(
+            "SELECT COUNT(*) FROM product_subs s JOIN products p ON p.product_id=s.product_id "
+            "LEFT JOIN product_industries pi ON pi.product_id=p.product_id "
+            "WHERE pi.industry_id IS NULL AND s.status='active'").fetchone()[0]
+        ci["unmapped_subs"] = int(n_map or 0)
+        # R21: delivered_log 唯一索引 (D5 补建 — R12 同族监控)
         try:
-            r = c10.execute("SELECT COUNT(*) FROM pg_constraint WHERE conname=%s",
-                            (con,)).fetchone()
-            ci["unique"][t] = bool(r and r[0])
+            _idx = c10.execute(
+                "SELECT COUNT(*) FROM pg_indexes WHERE indexname=%s",
+                ("uq_delivered_log",)).fetchone()
+            ci["delivered_idx"] = bool(_idx and _idx[0])
         except Exception:
-            ci["unique"][t] = False
-    # lead_pool 重复 (约束应防 — >0 = 去重失效)
-    n_dup = c10.execute(
-        "SELECT COALESCE(SUM(x.c),0) FROM (SELECT COUNT(*)-1 AS c FROM lead_pool "
-        "GROUP BY sub_id, url HAVING COUNT(*)>1) x").fetchone()[0]
-    ci["lead_dup"] = int(n_dup or 0)
-    # post_store tsv NULL (生成列应全算 — >0 = 生成列异常)
-    n_null = c10.execute("SELECT COUNT(*) FROM post_store WHERE tsv IS NULL").fetchone()[0]
-    ci["tsv_null"] = int(n_null or 0)
-    # 行业映射未回填活跃订阅 (趋势 — 应递减)
-    n_map = c10.execute(
-        "SELECT COUNT(*) FROM product_subs s JOIN products p ON p.product_id=s.product_id "
-        "LEFT JOIN product_industries pi ON pi.product_id=p.product_id "
-        "WHERE pi.industry_id IS NULL AND s.status='active'").fetchone()[0]
-    ci["unmapped_subs"] = int(n_map or 0)
-    # R21: delivered_log 唯一索引 (D5 补建 — R12 同族监控)
-    try:
-        _idx = c10.execute(
-            "SELECT COUNT(*) FROM pg_indexes WHERE indexname=%s",
-            ("uq_delivered_log",)).fetchone()
-        ci["delivered_idx"] = bool(_idx and _idx[0])
-    except Exception:
-        ci["delivered_idx"] = False
-    ci["status"] = ("✅" if (n_dup == 0 and n_null == 0
+            ci["delivered_idx"] = False
+        ci["status"] = ("✅" if (n_dup == 0 and n_null == 0
                              and all(ci["unique"].values())
                              and ci.get("delivered_idx")) else "⚠️")
 except Exception as e:
