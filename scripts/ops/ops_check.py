@@ -58,6 +58,16 @@ try:
         n, pt, ct = r
         OUT["cost"] = {"n": n, "pt": pt, "ct": ct,
                        "yuan": round(pt * 1.94e-6 + ct * 5.81e-6, 2)}
+        # R8 (2026-08-25): 24h 增量成本 (vs 昨日前 24h — 上浮趋势监控)
+        _h24 = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - 86400))
+        r24 = c.execute("""SELECT COUNT(*), COALESCE(SUM(prompt_tokens),0),
+            COALESCE(SUM(completion_tokens),0) FROM llm_usage
+            WHERE ts >= ?""", (_h24,)).fetchone()
+        if r24:
+            n24, pt24, ct24 = r24
+            OUT["cost"]["n_24h"] = n24
+            OUT["cost"]["yuan_24h"] = round(pt24 * 1.94e-6 + ct24 * 5.81e-6, 2)
+            OUT["cost"]["n_day_prev"] = max(0, n24 - n)
     c.close()
 except Exception as e:
     OUT["data"]["db_err"] = str(e)[:60]
