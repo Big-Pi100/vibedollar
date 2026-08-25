@@ -251,10 +251,53 @@ def _extract_key(headers: Mapping[str, str] | None) -> str:
     return auth.replace("Bearer ", "").strip() if auth else ""
 
 
+# R4 (2026-08-25 N2 定稿): 每账号 QPS 限流 — 滑动窗口 (单进程内存;
+# 多 worker 后需共享存储 — 架构 N2 已规划 Redis)
+_RATE_LIMIT = {"free": 5, "starter": 10, "pro": 20}
+_RATE_WINDOW = 60  # 秒
+_RATE_HIST = {}  # {api_key: deque[ts]}
+_RATE_TIER_CACHE = {}  # {api_key: (tier, cache_ts)} — 5min 缓存
+
+
+def _rate_limit(key: str) -> None:
+    """滑动窗口限流: 超限 raise ValueError (限流故障静默不阻塞)。"""
+    try:
+        import time as _t
+        from collections import deque
+        now = _t.time()
+        h = _RATE_HIST.get(key)
+        if h is None:
+            h = deque()
+            _RATE_HIST[key] = h
+        while h and now - h[0] > _RATE_WINDOW:
+            h.popleft()
+        # tier (5min 缓存 — 减少 PG 查询)
+        tier, cts = _RATE_TIER_CACHE.get(key, ("", 0))
+        if now - cts > 300:
+            try:
+                conn = db_conn()
+                row = conn.execute("SELECT tier FROM api_keys WHERE api_key=?", (key,)).fetchone()
+                conn.close()
+                tier = (row[0] if row else "free") or "free"
+            except Exception:
+                tier = "free"
+            _RATE_TIER_CACHE[key] = (tier, now)
+        limit = _RATE_LIMIT.get(tier, 5)
+        if len(h) >= limit:
+            raise ValueError(
+                f"rate limit exceeded ({limit} req/{_RATE_WINDOW}s for {tier} tier)")
+        h.append(now)
+    except ValueError:
+        raise
+    except Exception:
+        pass  # 限流故障不阻塞主流程
+
+
 def _require_auth(headers: Mapping[str, str]) -> str:
     key = _extract_key(headers)
     if not key:
         raise ValueError("missing API key (Authorization: Bearer <key>)")
+    _rate_limit(key)  # R4: 每账号 QPS (统一鉴权入口 — 11 工具覆盖)
     return key
 
 
