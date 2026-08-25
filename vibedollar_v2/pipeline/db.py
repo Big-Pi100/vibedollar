@@ -83,7 +83,24 @@ def _convert_sql(sql: str) -> str | None:
                     "JOIN information_schema.key_column_usage kcu ON tc.constraint_name=kcu.constraint_name "
                     "WHERE tc.table_name=" + tq + " AND tc.constraint_type='PRIMARY KEY') THEN 1 ELSE 0 END AS pk "
                     "FROM information_schema.columns WHERE table_name=" + tq + " ORDER BY ordinal_position")
-        if "index_list" in low or "journal_mode" in low or "index_info" in low:
+        if "index_list" in low:
+            # 2026-08-25 修复: PRAGMA index_list 被吞 → 永远空 → 每次
+            # 执行 DELETE+CREATE UNIQUE INDEX (并发竞争 aborted)。
+            # → information_schema 兼容 (seq, name, unique, origin, partial)
+            m = _re.search(r"index_list\(\s*['\"]?(\w+)['\"]?\s*\)", s)
+            if m:
+                tq = "'" + m.group(1) + "'"
+                return ("SELECT row_number() OVER (ORDER BY i.relname) - 1 AS seq, "
+                        "i.relname AS name, "
+                        "CASE WHEN ix.indisunique THEN 1 ELSE 0 END AS \"unique\", "
+                        "'c' AS origin, 0 AS partial "
+                        "FROM pg_class i JOIN pg_index ix ON i.oid = ix.indexrelid "
+                        "JOIN pg_class t ON t.oid = ix.indrelid "
+                        "JOIN pg_namespace n ON n.oid = t.relnamespace "
+                        "WHERE t.relname = " + tq + " AND n.nspname = 'public' "
+                        "ORDER BY i.relname")
+            return None
+        if "journal_mode" in low or "index_info" in low:
             return None
         return None
     # CREATE VIRTUAL TABLE (SQLite FTS5) → 吞掉 (PG 用 tsvector, P4 帖驱动)
@@ -191,13 +208,32 @@ class _EmptyCursor:
         return iter(())
 
 
+_PG_POOL = None
+
+
+def _get_pg_pool():
+    """PG 连接池 (2026-08-25 M3 实施: ThreadedConnectionPool, db_conn 层复用)。
+
+    23 文件只调 db_conn() — 池化零感知; 短事务 (execute→commit→close)
+    归还安全; putconn 默认 reset 连接; 坏连接销毁 (close=True) 池自动补建。
+    """
+    global _PG_POOL
+    if _PG_POOL is None:
+        import psycopg2.pool
+        _PG_POOL = psycopg2.pool.ThreadedConnectionPool(1, 20, _PG_DSN)
+    return _PG_POOL
+
+
 class PgConn:
-    """sqlite3.Connection 兼容 → psycopg2 (SQL 自动转换)。"""
+    """sqlite3.Connection 兼容 → psycopg2 (SQL 自动转换, 连接池复用)。"""
     def __init__(self, dsn):
         import psycopg2
-        self._conn = psycopg2.connect(dsn)
-        self._conn.autocommit = False
+        self._pg = psycopg2
+        self._pool = _get_pg_pool()
+        self._conn = self._pool.getconn()  # 阻塞排队 (短事务释放快)
         self.row_factory = None
+        self._closed = False
+        self._broken = False
 
     def execute(self, sql, args=None):
         pg_sql = _convert_sql(sql)
@@ -216,6 +252,8 @@ class PgConn:
             return _PgCursor(cur, self._conn)
         except Exception as e:
             cur.close()
+            if isinstance(e, (self._pg.OperationalError, self._pg.InterfaceError)):
+                self._broken = True  # 坏连接 → close 时销毁 (防污染池)
             raise
 
     def executemany(self, sql, seq_of_args):
@@ -237,7 +275,25 @@ class PgConn:
         self._conn.rollback()
 
     def close(self):
-        self._conn.close()
+        # 2026-08-25 M3: 归还池 (非真关闭 — 复用); 坏连接销毁 (池自动补建)
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            # 归还前清理事务: 中止事务 (InFailedSqlTransaction) 不 rollback
+            # 会以 aborted 状态进池 → 下次使用连环报错 (实测 16 个残留)
+            if self._conn is not None and not self._conn.closed:
+                try:
+                    self._conn.rollback()  # IDLE 无操作 / aborted 恢复 / 未提交回滚
+                except Exception:
+                    self._broken = True
+            self._pool.putconn(self._conn, close=self._broken)
+        except Exception:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+        self._conn = None
 
     def cursor(self):
         return _PgCursor(self._conn.cursor(), self._conn)

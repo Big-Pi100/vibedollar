@@ -155,7 +155,7 @@ def _init_db():
             conn.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS uq_delivered_log "
                 "ON delivered_log(api_key, url)")
-    except sqlite3.OperationalError:
+    except Exception:  # 2026-08-25: PG 抛 psycopg2 异常非 sqlite3 — 宽捕获防 aborted 逃逸
         pass
     # ── 订阅模式 (v2.2: product 监控订阅) ──
     # 2026-08-20 Review P0: products 实体表 (subscribe 关联 product_id 用)
@@ -205,7 +205,7 @@ def _init_db():
             conn.execute("ALTER TABLE scoring_feedback ADD COLUMN reply TEXT DEFAULT ''")
         if "replied_at" not in cols:
             conn.execute("ALTER TABLE scoring_feedback ADD COLUMN replied_at TEXT DEFAULT ''")
-    except sqlite3.OperationalError:
+    except Exception:  # 2026-08-25: PG 抛 psycopg2 异常非 sqlite3 — 宽捕获防 aborted 逃逸
         pass
     # 2026-08-20: 超额钱包扣费流水 (对齐 internal_api 的 v1 表结构)
     conn.execute("""CREATE TABLE IF NOT EXISTS credit_logs (
@@ -240,7 +240,7 @@ def _init_db():
             conn.execute("ALTER TABLE lead_pool ADD COLUMN kw TEXT DEFAULT ''")
         if "comment_id" not in cols:
             conn.execute("ALTER TABLE lead_pool ADD COLUMN comment_id TEXT DEFAULT ''")
-    except sqlite3.OperationalError:
+    except Exception:  # 2026-08-25: PG 抛 psycopg2 异常非 sqlite3 — 宽捕获防 aborted 逃逸
         pass
     conn.commit()
     return conn

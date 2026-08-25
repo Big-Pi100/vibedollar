@@ -46,10 +46,12 @@ tables = [r[0] for r in src.execute(
 bad = []
 for t in tables:
     try:
-        n_src = len(src.execute(f"PRAGMA table_info({t})").fetchall())
-        n_pg = len(c.execute(f"PRAGMA table_info('{t}')").fetchall())
-        if n_src != n_pg:
-            bad.append((t, n_src, n_pg))
+        src_cols = [x[1] for x in src.execute(f"PRAGMA table_info({t})").fetchall()]
+        pg_cols = [x[1] for x in c.execute(f"PRAGMA table_info('{t}')").fetchall()]
+        # PG 可多列 (帖驱动扩展 pid/tsv) — 缺 SQLite 列才算差异
+        missing = set(src_cols) - set(pg_cols)
+        if missing:
+            bad.append((t, src_cols, pg_cols, sorted(missing)))
     except Exception as e:
         bad.append((t, "ERR", str(e)[:40]))
 check(f"C3 PRAGMA 全表列数一致 ({len(tables)} 表)", not bad)
