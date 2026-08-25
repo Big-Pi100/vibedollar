@@ -8,6 +8,8 @@ import json
 import os, sqlite3, subprocess, time, sys
 
 DB = "/opt/vibedollar/data/mcp_store.db"
+sys.path.insert(0, "/opt/vibedollar")
+from vibedollar_v2.pipeline.db import db_conn  # PG 数据连接 (2026-08-25)
 OUT = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "svc": {}, "hb": {},
        "data": {}, "mail": {}, "pay": {}, "res": {}, "cost": {}}
 
@@ -71,7 +73,7 @@ try:
 except Exception:
     OUT["mail"]["send_fail_24h"] = -1
 try:
-    c = sqlite3.connect(DB)
+    c = db_conn()
     r = c.execute("SELECT created_at FROM verification_codes ORDER BY id DESC LIMIT 1").fetchone()
     OUT["mail"]["last_verify"] = r[0] if r else ""
     c.close()
@@ -101,7 +103,7 @@ else:
 
 # 7. 业务运营指标 (2026-08-22 用户定稿: 获客漏斗/收入/扣费/钱包)
 try:
-    c = sqlite3.connect(DB)
+    c = db_conn()
     biz = OUT.setdefault("biz", {})
     # 获客漏斗
     biz["users_total"] = c.execute("SELECT COUNT(*) FROM api_keys").fetchone()[0]
@@ -185,7 +187,7 @@ except Exception as e:
 # 9. 优化流程 + 订阅交付深度检查 (2026-08-23 用户定调: 达标/正常判断)
 QUOTAS = {"free": 800, "starter": 800, "pro": 3000}
 try:
-    c = sqlite3.connect(DB)
+    c = db_conn()
     today_ts = time.strftime("%Y-%m-%d")
     month = today_ts[:7]
 
