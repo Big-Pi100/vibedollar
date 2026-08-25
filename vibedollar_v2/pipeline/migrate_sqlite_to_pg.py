@@ -57,12 +57,18 @@ def build_pg_schema(c_sqlite, table):
         if pk:
             pk_cols.append(name)
         defs.append(" ".join(parts))
-    if pk_cols and pk_cols == [cols[0][1]] and "AUTOINCREMENT" in str(
-            c_sqlite.execute(f"SELECT sql FROM sqlite_master WHERE name='{table}'").fetchone() or ""):
-        # 单列自增主键 → BIGSERIAL
-        defs = [f"{pk_cols[0]} BIGSERIAL PRIMARY KEY" if c[1] == pk_cols[0] else c
-                for c in defs]
-        return f"CREATE TABLE IF NOT EXISTS {table} ({', '.join(defs)})", cols
+    # 2026-08-25 Review 10 延伸修复: SQLite INTEGER PRIMARY KEY 无论有无
+    # AUTOINCREMENT 都是 rowid 别名自动自增 → 统一转 BIGSERIAL。
+    # 原条件只看 AUTOINCREMENT — 无 AUTOINCREMENT 的 INTEGER PRIMARY KEY
+    # (老库常见) 转成无序列 id INTEGER PRIMARY KEY → 迁移后 INSERT 不带
+    # id 即 not-null 报错 (生产 22 表 id 无默认值, source_health 14674 NULL)
+    if pk_cols and pk_cols == [cols[0][1]]:
+        _pk_type = dict((c[1], c[2]) for c in cols).get(pk_cols[0], "")
+        if "INTEGER" in str(_pk_type).upper():
+            # 单列 INTEGER 主键 (含/不含 AUTOINCREMENT) → BIGSERIAL
+            defs = [f"{pk_cols[0]} BIGSERIAL PRIMARY KEY" if c[1] == pk_cols[0] else c
+                    for c in defs]
+            return f"CREATE TABLE IF NOT EXISTS {table} ({', '.join(defs)})", cols
     if pk_cols:
         defs.append(f"PRIMARY KEY ({', '.join(pk_cols)})")
     return f"CREATE TABLE IF NOT EXISTS {table} ({', '.join(defs)})", cols
