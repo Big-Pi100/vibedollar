@@ -47,8 +47,18 @@ def _cfg() -> Config:
 
 
 def run_pipelines(cfg) -> dict:
-    """产品侧管线: 全部 active 订阅匹配打分 → lead_pool。"""
+    """产品侧管线: 全部 active 订阅匹配打分 → lead_pool。
+
+    2026-08-25 P4: PG 模式走帖驱动 (post_driven_match — 帖 tsvector @@ 行业词),
+    SQLite 模式保持词驱动 (product_match)。
+    """
     from vibedollar_v2.pipeline import product_match, sub_pull
+    from vibedollar_v2.pipeline.db import is_pg
+    if is_pg():
+        # 帖驱动: 新帖 → tsvector @@ 行业词 → 候选 (增量游标)
+        from vibedollar_v2.pipeline import post_driven_match
+        n = post_driven_match.backfill(limit=100000)
+        return {"subs": 0, "pooled": n, "mode": "post-driven", "detail": []}
     c = sub_pull._conn()
     try:
         subs = c.execute(
