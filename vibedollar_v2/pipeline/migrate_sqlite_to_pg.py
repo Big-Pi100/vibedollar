@@ -65,9 +65,12 @@ def build_pg_schema(c_sqlite, table):
     if pk_cols and pk_cols == [cols[0][1]]:
         _pk_type = dict((c[1], c[2]) for c in cols).get(pk_cols[0], "")
         if "INTEGER" in str(_pk_type).upper():
-            # 单列 INTEGER 主键 (含/不含 AUTOINCREMENT) → BIGSERIAL
-            defs = [f"{pk_cols[0]} BIGSERIAL PRIMARY KEY" if c[1] == pk_cols[0] else c
-                    for c in defs]
+            # 单列 INTEGER 主键 (含/不含 AUTOINCREMENT) → BIGSERIAL。
+            # 2026-08-25 复评: 原 defs 列表推导 c[1] 是字符串第二字符
+            # ('id INTEGER' 的 'd') 与列名永不相等 — 替换从未执行 (新旧
+            # 代码皆然 — 生产 22 表无序列正是此缺陷现场) → 直接替换 defs[0]
+            # (条件已保证单列主键 = 第一列)
+            defs[0] = f"{pk_cols[0]} BIGSERIAL PRIMARY KEY"
             return f"CREATE TABLE IF NOT EXISTS {table} ({', '.join(defs)})", cols
     if pk_cols:
         defs.append(f"PRIMARY KEY ({', '.join(pk_cols)})")

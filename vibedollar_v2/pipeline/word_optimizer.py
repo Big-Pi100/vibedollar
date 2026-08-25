@@ -323,9 +323,12 @@ def consume_feedback() -> dict:
             # 护栏: 不可信用户 (一致率<60%) 降权减半 — 防恶意污染
             penalty = FEEDBACK_PENALTY * (0.5 if trust < TRUST_THRESHOLD else 1.0)
             c.execute(
-                # P1-3 (2026-08-25): MAX(a,0) 标量 PG 无 — GREATEST 双兼容
-                "UPDATE kw_feedback SET avg_score = GREATEST(avg_score + ?, 0) WHERE kw=?",
-                (penalty, kw))
+                # P1-3 (2026-08-25 复评): MAX(a,0) PG 无 — GREATEST SQLite
+                # 也无 (从未内建) — CASE WHEN 双兼容 (语义 max(x,0) 钳位)
+                "UPDATE kw_feedback SET avg_score = "
+                "CASE WHEN avg_score + ? < 0 THEN 0 ELSE avg_score + ? END "
+                "WHERE kw=?",
+                (penalty, penalty, kw))
             c.execute("UPDATE scoring_feedback SET consumed=1 WHERE id=?", (fid,))
             penalized.append(kw)
         # sent 过期 → expired (防循环白嫖: 不回 new 重发)
