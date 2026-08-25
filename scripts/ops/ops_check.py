@@ -9,9 +9,11 @@ import os, sqlite3, subprocess, time, sys
 
 DB = "/opt/vibedollar/data/mcp_store.db"
 sys.path.insert(0, "/opt/vibedollar")
+# 2026-08-25 修复: 巡检数据必须查生产 PG (run_log 心跳留 SQLite — 显式连接)
+os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
 from vibedollar_v2.pipeline.db import db_conn  # PG 数据连接 (2026-08-25)
 OUT = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "svc": {}, "hb": {},
-       "data": {}, "mail": {}, "pay": {}, "res": {}, "cost": {}}
+       "data": {}, "mail": {}, "pay": {}, "res": {}, "cost": {}, "mcp": {}}
 
 
 def sh(cmd, timeout=20):
@@ -100,6 +102,27 @@ if len(parts) >= 3:
     OUT["res"]["mem"] = f"{parts[2]}/{parts[1]}MB"
 else:
     OUT["res"]["mem"] = "?"
+
+# 6.5 MCP 吞吐 (2026-08-25: gunicorn 触发点监控 — mcp_usage 计数)
+try:
+    c = db_conn()
+    _h24 = time.strftime("%Y-%m-%d %H:00", time.localtime(time.time() - 86400))
+    _rows = c.execute(
+        "SELECT ts_hour, SUM(req_count) AS n FROM mcp_usage "
+        "WHERE ts_hour >= ? GROUP BY ts_hour ORDER BY ts_hour", (_h24,)).fetchall()
+    _TRIG = 15120  # 4.2 req/s × 3600 — 吞吐 >30% 容量 (14 req/s) 持续 = 多 worker 触发点
+    if _rows:
+        _peak = max(r[1] for r in _rows)
+        OUT["mcp"] = {"peak_req_h": _peak, "trigger_req_h": _TRIG,
+                      "recent_1h": _rows[-1][1],
+                      "status": ("🟠 超触发点 — 建议 gunicorn 多 worker"
+                                 if _peak >= _TRIG else "✅")}
+    else:
+        OUT["mcp"] = {"peak_req_h": 0, "trigger_req_h": _TRIG,
+                      "status": "ℹ️ 无数据 (埋点后积累)"}
+    c.close()
+except Exception as e:
+    OUT["mcp"] = {"err": str(e)[:60], "status": "❌"}
 
 # 7. 业务运营指标 (2026-08-22 用户定稿: 获客漏斗/收入/扣费/钱包)
 try:

@@ -148,12 +148,18 @@ class _PgCursor:
         return [_R(zip(cols, r)) for r in rows]
 
     def fetchone(self):
+        # 2026-08-25 C1 修复: UPDATE 等无结果集语句 — psycopg2 fetch 抛
+        # ProgrammingError (description None) → 返回 None (sqlite3 语义)
+        if self._cur.description is None:
+            return None
         r = self._cur.fetchone()
         if r is None:
             return None
         return self._rows([r])[0]
 
     def fetchall(self):
+        if self._cur.description is None:
+            return []
         rows = self._cur.fetchall()
         return self._rows(rows)
 

@@ -31,7 +31,24 @@ from fastmcp import FastMCP
 from fastmcp.server import Context
 from fastmcp.server.dependencies import CurrentHeaders
 
-mcp = FastMCP("vibedollar-v2")
+
+class _VibedollarMCP(FastMCP):
+    """2026-08-25: MCP 吞吐计数 (gunicorn 触发点监控 — mcp_usage 表)。
+
+    每 tools/call +1 (ts_hour 粒度) — 巡检读最近 24h 峰值 req/h,
+    超触发点 (4.2 req/s 持续 = 15120 req/h) 🟠 告警提示多 worker。
+    失败静默 (不阻塞主流程)。
+    """
+
+    def call_tool(self, name, arguments=None, **kw):
+        try:
+            _count_usage(name)
+        except Exception:
+            pass
+        return super().call_tool(name, arguments, **kw)
+
+
+mcp = _VibedollarMCP("vibedollar-v2")
 
 ROOT = Path(__file__).parent
 # 2026-08-19 bug 修复: 双插入 — import vibedollar_v2.xxx 需要上级目录在 sys.path
@@ -80,6 +97,26 @@ def _parse_ts(ts: str) -> float:
         return time.mktime(time.strptime(ts, "%Y-%m-%d %H:%M:%S"))
     except ValueError:
         return 0.0
+
+
+def _count_usage(tool: str):
+    """2026-08-25: 吞吐计数 — mcp_usage (ts_hour, tool) 每调用 +1。
+    单条 UPSERT (ON CONFLICT DO UPDATE) — 兼容桥原样透传 PG 语法。
+    """
+    try:
+        conn = db_conn()
+        conn.execute("""CREATE TABLE IF NOT EXISTS mcp_usage (
+            ts_hour TEXT NOT NULL, tool TEXT NOT NULL, req_count INTEGER DEFAULT 0,
+            PRIMARY KEY (ts_hour, tool))""")
+        hour = time.strftime("%Y-%m-%d %H:00")
+        conn.execute(
+            "INSERT INTO mcp_usage (ts_hour, tool, req_count) VALUES (?,?,1) "
+            "ON CONFLICT(ts_hour, tool) DO UPDATE SET req_count = mcp_usage.req_count + 1",
+            (hour, tool))
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
 
 
 def _init_db():
