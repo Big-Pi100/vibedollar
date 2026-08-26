@@ -17,6 +17,10 @@
 
 ### 08-23（Outreach 首发 + 内容上线 + 邮件通道）
 ```
+✅ 营销邮件通道就绪（1b19b94——Resend + Cloudflare 转发——M1 解决）
+✅ SEO 轨首炮——需求文《Social Media Scheduling Tools on Reddit》
+  （5bf5170——blog 第一篇——post_store 素材）
+✅ 全站导航栏统一（afe0374——Home/Pricing/About/Blog/Account）
 ✅ SchedPilot 敲门砖邮件草稿（a883db8——用户确认）
 ✅ SchedPilot 敲门砖已发（4a74c8b——Outreach 首发！36 候选）
 ✅ Hookle 敲门砖已发（e0fbd70——第二封）
@@ -28,10 +32,12 @@
 ✅ 发送日志 + 巡检邮件健康（a23b2bd——退信+回复间接监控）
 ✅ SEO/GEO 指标验证入计划+巡检（f69e079）
 ✅ 营销计划 v1 定稿（docs/marketing-plan-20260823.md——双轨整合）
+✅ 邮箱养号计划（494ea1c——用户定调"邮箱也要养号"）+ 并入六-e（02dd872）
 ```
 
 ### 08-24（营销管线自动化 + 冷门清单大批量）
 ```
+✅ 清单扩充: PH 追加 8（8d94adc）+ indie SaaS 20（24103f5）——≈85/100
 ✅ 管线 v3 实施（364b603——is_marketing + 北极星隔离 + 营销账号池）
 ✅ P2 订阅器跑通（81aef69——采集→邮箱→订阅 全自动闭环）
 ✅ P2 批量订阅 7 新（6fc7e60——营销账号池满 10/10）
@@ -53,6 +59,13 @@
 ✅ seo-plan 误删事故修复（08-22 版恢复——权威版）
 ✅ 邮箱调研结论: Reddit 帖主邮箱不可得（正文仅 60 条自推广邮箱）→
   收件人策略 = 产品官网邮箱 + Reddit DM 为辅
+✅ SEO/GEO 指标调查: 站点健康（vibedollar.net 200）但真实访问 ≈0
+  （blog 访问 = 扫描器 34.96.36.178 恶意探测）+ AI 爬虫 0 抓取
+  （GPTBot 1）——新域名冷启动基线确立
+✅ 冷启动加速计划（seo-cold-start-plan-20260826.md——四维行动 +
+  W1-W4 日历 + KPI）
+✅ sitemap 核实: Bing 已验证（BingSiteAuth）+ 9 篇 blog 已上线——
+  但 sitemap 缺 hookle（手动维护漏）——待自动化
 ```
 
 ---
@@ -92,3 +105,35 @@
 ```
 
 *执行人: 主 agent（用户审核文案/发送）| 本日志每次动作后追加 | 计划文档: marketing-plan-20260823.md*
+
+---
+
+## 五、Plan 逐条核实表（2026-08-26 17:47）
+
+### 营销计划渠道矩阵（08-23）
+| 渠道 | 计划 | 核实 | 状态 |
+|---|---|---|---|
+| Outreach 邮件 | ≤5/周 | 首发 5 封（SchedPilot/Hookle/Posthive/SocialCal/TryPost——W1 5/5 满）| ✅ 发完——⏳ 回复跟进 |
+| 需求文博客 | 1-2/周 | 9 篇上线（08-23——social-media 首炮 + 8 需求/竞品文）| ✅ 已产——⏳ 新范文待发布 |
+| 竞品对比文 | 1/周 | 3 篇（gummysearch/f5bot alternatives + syften-vs）| ✅ |
+| Reddit 分享 | 2-3/周 | 未做 | ❌ 待第 2 周 |
+| IH build-in-public | 1/周 | 未做 | ❌ 待启动 |
+| X/Twitter | 1-2/日 | 未做 | ❌ 待启动 |
+| GEO | 自动 | llms/schema 运行中（爬虫 0——待带动）| ✅ 运行 |
+| 案例复盘 | 转化后 | 无转化用户 | ⏳ |
+
+### 冷启动计划四维（08-26）
+| 维度 | 动作 | 核实 | 状态 |
+|---|---|---|---|
+| A 收录 | sitemap 自动化/IndexNow/GSC | 未实施（sitemap 缺 hookle——手动维护）| ❌ W1 待做 |
+| B 内容 | 素材→文章→发布流程 | 9 篇 + 范文就绪——发布流程（sitemap 自动更新）未建 | 🟡 半程 |
+| C 分发 | PH/IH/r-SaaS | 未做 | ❌ W2-W3 待做 |
+| D GEO | llms 更新/爬虫带动 | llms 就绪——被动等 | 🟡 依赖内容/分发 |
+
+### 遗漏动作（已补入本日志）
+```
+✅ 08-23 13:20 邮件通道（M1）| 13:26 SEO 首炮文章 | 13:28 导航栏
+✅ 08-23 21:26 养号计划 + 六-e 并入
+✅ 08-24 01:09 清单 PH 8 + indie 20（≈85/100）
+✅ 08-26 SEO/GEO 调查 + 冷启动计划 + sitemap 核实
+```
