@@ -48,6 +48,12 @@ def _cfg() -> Config:
                   prompt_dir=ROOT.parent / "prompts")
 
 
+# R35 (V2 复兴阶段 1-b): 帖驱动降频间隔 (3h — 词驱动主路径下行业
+# 词候选补充级 — 每 3h 或新订阅/新映射触发)
+POST_DRIVEN_INTERVAL = 10800
+_last_pd_ts = 0.0
+
+
 def run_pipelines(cfg) -> dict:
     """产品侧管线: 全部 active 订阅匹配打分 → lead_pool。
 
@@ -56,35 +62,20 @@ def run_pipelines(cfg) -> dict:
     """
     from vibedollar_v2.pipeline import product_match, sub_pull
     from vibedollar_v2.pipeline.db import is_pg
+    # R35 (V2 复兴 1-b): 词驱动为主路径 (PG 也走 — Plan C 打分) —
+    # 帖驱动降频补充 (每 3h — 行业词候选补充级 — 只补词驱动未覆盖)
+    _pd_ran = False
     if is_pg():
-        # 帖驱动: 新帖 → tsvector @@ 行业词 → 候选 (增量游标)
-        from vibedollar_v2.pipeline import post_driven_match
-        _bf = post_driven_match.backfill(limit=100000)
-        n = _bf.get("total", _bf) if isinstance(_bf, dict) else _bf
-        # R35 (2026-08-27 候选质量修复 P0-③): 帖驱动写 sub_feedback —
-        # record_sub 的 sub = subreddit (按 by_sub 聚合本轮新增 —
-        # 断点 4 解除 → optimize_sub_pool 换血有数据)
-        try:
-            from vibedollar_v2.pipeline import feedback
-            _by_sub = _bf.get("by_sub", {}) if isinstance(_bf, dict) else {}
-            for _sub_r, _hit in _by_sub.items():
-                feedback.record_sub(_sub_r, _hit, _hit == 0)
-        except Exception:  # noqa: BLE001 — sub 反馈失败不影响主流程
-            pass
-        # R29 (2026-08-26 狗粮实测): 原提前 return 跳过 last_run_at 回写
-        # → 用户侧 vibe_list_subs 冻结在迁移时刻 (误判"订阅停跑" —
-        # 08-20 已修 SQLite 分支, PG 帖驱动分支漏) → 补回写 (全 active)
-        try:
-            _c = sub_pull._conn()
+        global _last_pd_ts
+        _now_t = time.time()
+        if _now_t - _last_pd_ts > POST_DRIVEN_INTERVAL:
+            _last_pd_ts = _now_t
+            _pd_ran = True
             try:
-                _c.execute("UPDATE product_subs SET last_run_at=? WHERE status='active'",
-                           (time.strftime("%Y-%m-%d %H:%M:%S"),))
-                _c.commit()
-            finally:
-                _c.close()
-        except Exception:  # noqa: BLE001 — 回写失败不影响主流程
-            pass
-        return {"subs": 0, "pooled": n, "mode": "post-driven", "detail": []}
+                from vibedollar_v2.pipeline import post_driven_match
+                post_driven_match.backfill(limit=100000)
+            except Exception:  # noqa: BLE001 — 帖驱动失败不影响词驱动
+                pass
     c = sub_pull._conn()
     try:
         subs = c.execute(
@@ -113,7 +104,9 @@ def run_pipelines(cfg) -> dict:
     except Exception:  # noqa: BLE001
         pass
     pooled = sum(r.get("pooled", 0) for r in results if r.get("ok"))
-    return {"subs": len(subs), "pooled": pooled, "detail": results}
+    return {"subs": len(subs), "pooled": pooled,
+            "mode": "word-driven" + ("+post" if _pd_ran else ""),
+            "detail": results}
 
 
 # ── 候选积压邮件通知 (2026-08-20 用户定稿 v2) ──────────
@@ -374,6 +367,11 @@ def _kw_anchor_subs(kw: str, c, prov=None, limit: int = 3) -> list[str]:
     return subs[:limit]
 
 
+# R35 (V2 复兴阶段 1-c): 词搜库内化开关 — internal=库内 tsv @@
+# (sub_pull 持续入库 — 零外部) / external=ArcticShift (过渡/回退)
+WORDS_LIB_MODE = os.environ.get("WORDS_LIB_MODE", "internal")
+
+
 def run_word_searches() -> dict:
     """词池排期搜索 (2026-08-22 改造: AnySearch 全局搜 → ArcticShift 锚点式)。
 
@@ -416,7 +414,7 @@ def run_word_searches() -> dict:
             print(f"[words] ArcticShift 429 限流中 — 本轮中止 ({len(detail)} 词完成)")
             break
         try:
-            # 词 → 锚点 sub → sub 内关键词搜 (ArcticShift)
+            # 词 → 锚点 sub → sub 内关键词搜 (库内 tsv 或 ArcticShift)
             c2 = word_pool._conn()
             try:
                 anchor_subs = _kw_anchor_subs(kw, c2, prov=prov)
@@ -428,12 +426,19 @@ def run_word_searches() -> dict:
             from vibedollar_v2.pipeline.kw_utils import kw_query
             query = kw_query(kw)
             for sub in anchor_subs:
-                rc = prov.search_by_query(sub, query, limit=5, days=30)
-                got = rc if isinstance(rc, list) else (rc.get("data") or [])
-                if got:
+                if WORDS_LIB_MODE == "internal":
+                    # R35: 库内匹配 (post_store tsv @@ — sub_pull 已
+                    # 持续入库 — 零外部 API)
+                    got = post_store.fts_match(query, sub=sub, limit=5)
+                    for p in got:
+                        p["subreddit"] = p.get("sub", sub)
+                else:
+                    rc = prov.search_by_query(sub, query, limit=5, days=30)
+                    got = rc if isinstance(rc, list) else (rc.get("data") or [])
                     for p in got:
                         if isinstance(p, dict):
                             p.setdefault("subreddit", sub)
+                if got:
                     posts.extend(got)
                     fetched_subs.append(sub)
             n = post_store.upsert_posts(posts)
@@ -458,8 +463,21 @@ def run_word_searches() -> dict:
                 if c_subs:
                     n_comm = 0
                     for csub in c_subs:
-                        rc = prov.search_comments_by_body(
-                            csub, query, limit=COMMENT_SEARCH_LIMIT, days=COMMENT_SEARCH_DAYS)
+                        if WORDS_LIB_MODE == "internal":
+                            # R35: 评论搜库内 (comment_store body ILIKE —
+                            # 低精确但零外部 — 评论为辅助线索)
+                            _cc = word_pool._conn()
+                            try:
+                                _crows = _cc.execute(
+                                    "SELECT comment_id, post_id, body, sub FROM comment_store "
+                                    "WHERE sub=? AND body ILIKE ? LIMIT ?",
+                                    (csub, f"%{query}%", COMMENT_SEARCH_LIMIT)).fetchall()
+                                rc = [dict(r) for r in _crows]
+                            finally:
+                                _cc.close()
+                        else:
+                            rc = prov.search_comments_by_body(
+                                csub, query, limit=COMMENT_SEARCH_LIMIT, days=COMMENT_SEARCH_DAYS)
                         # R15 (2026-08-26): search_comments_by_body 返回
                         # list (Provider._ok 透传 list) — 原 list.get("data")
                         # → AttributeError 被外层 except 静默吞 → 评论线索

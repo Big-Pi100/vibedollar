@@ -261,9 +261,26 @@ def fts_match(query: str, sub: str | None = None, limit: int = 50) -> list[dict]
     2026-08-22 修复: 双引号=精确短语 (要求词连续), 帖子标题词常分散
     (formula ... in Excel) → 匹配 0。普通多词改空格 AND (FTS5 隐式 AND),
     仅含单引号词才包裹短语。"""
-    # 2026-08-25 B1: PG 模式词驱动 FTS 废弃 (走帖驱动 tsv @@) — 返回空
+    # R35 (2026-08-27 V2 复兴阶段 1-a): PG 分支用 tsv @@ 替代 FTS5 —
+    # 词驱动库内匹配恢复 (B1 废弃 → 恢复 — Plan C 打分主路径前置)。
+    # 返回契约与 SQLite 分支一致 (post_id/sub/title/body/score/created_utc/url)。
+    # 注意: SQL 字符串内不写注释 (R35 # 教训) — 注释放 Python。
     if is_pg():
-        return []
+        _sql = ("SELECT p.post_id, p.sub, p.title, p.body, p.score, "
+                "p.created_utc, p.url FROM post_store p "
+                "WHERE p.tsv @@ websearch_to_tsquery('english', %s)")
+        _args = [query]
+        if sub:
+            # 兼容带/不带 r/ 前缀 (anchor_subs 多来源格式不一)
+            _sql += " AND p.sub = %s"
+            _args.append(sub.lstrip("r/"))
+        _sql += " ORDER BY p.score DESC LIMIT %s"
+        _args.append(limit)
+        _c2 = _conn()
+        try:
+            return [dict(r) for r in _c2.execute(_sql, _args).fetchall()]
+        finally:
+            _c2.close()
     if "'" in query:
         safe_q = '"' + query.replace('"', '""') + '"'
     else:
