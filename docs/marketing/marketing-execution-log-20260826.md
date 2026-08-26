@@ -145,3 +145,32 @@
 ✅ 08-24 01:09 清单 PH 8 + indie 20（≈85/100）
 ✅ 08-26 SEO/GEO 调查 + 冷启动计划 + sitemap 核实
 ```
+### 08-27（首个真实回复——SchedPilot 创始人 Andrei）
+```
+✅ 收到敲门砖回复（第一封——outreach 链路验证成功!）:
+  Andrei Saioc（SchedPilot 创始人——andreisaioc@gmail.com）
+  回复内容: "they have banned the name, whenever i write about it,
+  they delete the post"——账号被 Reddit 检测为营销 → 禁言+删帖
+  → 无法自己发声推广
+  附: WhatsApp +40786944658（高意向信号——主动留联系方式）
+✅ 回复方案（用户确认文案——docs 本段留档）:
+  Subject: Re: 22 people on Reddit are asking for what SchedPilot does
+  Body:
+    Hi Andrei,
+    Got it — that's rough. Getting flagged for marketing and having
+    your posts removed makes it hard to get the word out, and that's
+    not something we can fix.
+    What we can do is narrower: our monitoring picks up posts from
+    other people — founders and freelancers describing the problems
+    SchedPilot solves, not anything about SchedPilot itself. If
+    reaching those people directly (DM or email) is useful to you,
+    the list is yours. If it's not the fit you need, no worries at all.
+    The 22-post report is yours either way.
+    Best, vibedollar
+⏳ 状态: 待发送（Resend 通道——hello@vibedollar.net——同线索回复——
+  回复跟进不计入 5/周 outreach 限额）
+📌 教训（营销铁律补充）: 不把客户痛点扭曲成卖点——"被 ban 证明
+  需求真实"式反转不真诚——诚实承认能力边界（"that's not something
+  we can fix"）+ 提供真实替代路径（信号来自他人——非自我推广）——
+  尊重困境优先于销售话术
+```
