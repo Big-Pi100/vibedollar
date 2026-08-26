@@ -329,6 +329,30 @@ def consume_feedback() -> dict:
                 "CASE WHEN avg_score + ? < 0 THEN 0 ELSE avg_score + ? END "
                 "WHERE kw=?",
                 (penalty, penalty, kw))
+            # R35 (2026-08-27 候选质量修复 P0-②): 行业词降权 —
+            # irrelevant 反馈关联行业词 (P0-① 后帖驱动候选带 kw) →
+            # hit_count 衰减 (行业词质量信号 — 低效词可识别)
+            # 样本门槛 ≥3 (对齐 MIN_SAMPLE_FOR_TRUST — 防低样本误伤)
+            # trust 护栏: 可信用户 -2 / 不可信 -1 (整数粒度表达)
+            try:
+                _ik = c.execute(
+                    "SELECT industry_id FROM industry_keywords "
+                    "WHERE kw=? AND status='active'", (kw,)).fetchone()
+                if _ik:
+                    _nfb = c.execute(
+                        "SELECT COUNT(*) FROM scoring_feedback WHERE kw=?",
+                        (kw,)).fetchone()[0]
+                    if _nfb >= 3:
+                        _drop = 2 if trust >= TRUST_THRESHOLD else 1
+                        c.execute(
+                            "UPDATE industry_keywords SET hit_count = "
+                            "CASE WHEN hit_count - ? < 0 THEN 0 "
+                            "ELSE hit_count - ? END "
+                            "WHERE industry_id=? AND kw=?",
+                            (_drop, _drop, _ik[0], kw))
+                        penalized.append(f"{kw}(industry)")
+            except Exception:  # noqa: BLE001 — 行业词降权失败不影响主流程
+                pass
             c.execute("UPDATE scoring_feedback SET consumed=1 WHERE id=?", (fid,))
             penalized.append(kw)
         # sent 过期 → expired (防循环白嫖: 不回 new 重发)

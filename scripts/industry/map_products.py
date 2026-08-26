@@ -66,9 +66,16 @@ def classify(product, sd_json, subs=""):
             pass
     prompt = (f"Context: {context[:500]}\n"
               f"Pick the 1-2 best matching industry from this list (return ONLY slugs comma-separated):\n"
-              f"{', '.join(INDUSTRY_SLUGS)}")
+              f"{', '.join(INDUSTRY_SLUGS)}\n"
+              # R35 (2026-08-27 候选质量修复 4-②): 无匹配约束 — 原 LLM
+              # 无匹配时硬选通用行业 (1/2/57 过度附加 — 30+ 订阅污染
+              # 根因) → 允许 null 待补行业 (走 R16 兜底/人工映射)
+              f"If NO industry matches, return exactly: null")
     try:
         text = _llm(prompt)
+        # R35 4-②: null 解析 — 无匹配行业时不硬选 (防过度附加)
+        if text and text.strip().lower().startswith("null"):
+            return []
         slugs = [s.strip() for s in text.lower().split(",") if s.strip() in INDUSTRY_SLUGS]
         return slugs[:2]
     except Exception:

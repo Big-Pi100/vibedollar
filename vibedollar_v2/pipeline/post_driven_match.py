@@ -55,9 +55,10 @@ def _match_batch(c, offset_id, limit=BATCH):
         FROM post_store p WHERE p.pid > %s ORDER BY p.pid LIMIT %s
     """, (offset_id, limit)).fetchall()
     if not rows:
-        return None, 0
+        return None, 0, {}
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     made = 0
+    by_sub = {}  # R35 P0-③: subreddit → 本轮新增数
     max_id = rows[-1][0]
     for pid, sub, title, url in rows:
         if not url or not title:
@@ -65,11 +66,15 @@ def _match_batch(c, offset_id, limit=BATCH):
         # 帖 → 命中行业 (预计算 tsv @@ 行业词 — 2026-08-25 G2 修复:
         # 用 post_store.tsv 列 [title+body 入库时预计算 + GIN 索引], 非查询时逐行)
         try:
+            # R35 (2026-08-27 候选质量修复 P0-①): 带命中词 kw —
+            # 每行业取命中数最大词 (DISTINCT ON + count DESC — 行为
+            # 确定) → 入池带 kw → 用户评分可关联行业词 (断点 2 解除)
             hits = c.execute("""
-                SELECT DISTINCT k.industry_id, count(*) AS n
+                SELECT DISTINCT ON (k.industry_id) k.industry_id, k.kw, count(*) AS n
                 FROM industry_keywords k, post_store p
                 WHERE p.pid = %s AND p.tsv @@ websearch_to_tsquery('english', k.kw)
-                GROUP BY k.industry_id
+                GROUP BY k.industry_id, k.kw
+                ORDER BY k.industry_id, count(*) DESC
             """, (pid,)).fetchall()
         except Exception:
             c.rollback()  # 部分行业词 websearch 语法失败 — 回滚跳过该帖
@@ -77,7 +82,7 @@ def _match_batch(c, offset_id, limit=BATCH):
         if not hits:
             continue
         # 行业 → 产品 (sub_id)
-        for iid, n_hit in hits:
+        for iid, kw, n_hit in hits:
             subs = c.execute("""
                 SELECT DISTINCT ps.id, ps.api_key FROM product_subs ps
                 JOIN products p2 ON p2.product_id = ps.product_id
@@ -87,16 +92,19 @@ def _match_batch(c, offset_id, limit=BATCH):
             for sub_id, api_key in subs:
                 try:
                     c.execute("""INSERT INTO lead_pool
-                        (sub_id, api_key, url, title, subreddit, score, reason, intent, status, created_at)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,'', 'new', %s)
+                        (sub_id, api_key, url, title, subreddit, score, reason, intent, kw, kw_type, status, created_at)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,'',%s,'industry', 'new', %s)
                         ON CONFLICT DO NOTHING""",
-                              (sub_id, api_key, url, title[:200], sub, n_hit, f"industry:{iid}", now))
+                              (sub_id, api_key, url, title[:200], sub, n_hit,
+                               f"industry:{iid}", kw, now))
                     made += 1
+                    # R35 P0-③: by_sub 聚合 (record_sub 数据源 — sub=subreddit)
+                    by_sub[sub] = by_sub.get(sub, 0) + 1
                 except Exception:
                     c.rollback()  # 事务中止恢复 — 防 InFailedSqlTransaction 连锁
                     break
         c.commit()
-    return max_id, made
+    return max_id, made, by_sub
 
 
 # R13 P1 (2026-08-25): 增量断点 — 原每轮 last_id=0 全表重扫 (2.4万帖 ×
@@ -123,24 +131,27 @@ def backfill(limit=100000, from_zero=False):
     if from_zero:
         _LAST_PID = 0
     total = 0
+    by_sub = {}  # R35 P0-③: subreddit → 新增 (record_sub 数据源)
     t0 = time.time()
     while True:
         if time.time() - t0 > BACKFILL_TIMEOUT_SEC:
             print(f"  ⏱ {BACKFILL_TIMEOUT_SEC}s 超时 — 断点 #{last_id} — 下轮续跑")
             break
-        new_id, made = _match_batch(c, last_id)
+        new_id, made, bs = _match_batch(c, last_id)
         if new_id is None:
             break
         last_id = new_id
         _LAST_PID = new_id  # R13 P1: 断点持久化 (进程内)
         _save_cursor(new_id)  # R34: DB 断点 (崩溃重扫 ≤1 批)
         total += made
+        for k, v in bs.items():
+            by_sub[k] = by_sub.get(k, 0) + v
         print(f"  批次至 #{last_id}: +{made} 候选 (累计 {total})")
         if made == 0 and new_id == last_id:
             break
     c.close()
     print(f"回填完成: {total} 候选, {time.time()-t0:.0f}s")
-    return total
+    return {"total": total, "by_sub": by_sub}
 
 
 if __name__ == "__main__":

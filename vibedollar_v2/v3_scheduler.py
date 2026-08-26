@@ -59,7 +59,18 @@ def run_pipelines(cfg) -> dict:
     if is_pg():
         # 帖驱动: 新帖 → tsvector @@ 行业词 → 候选 (增量游标)
         from vibedollar_v2.pipeline import post_driven_match
-        n = post_driven_match.backfill(limit=100000)
+        _bf = post_driven_match.backfill(limit=100000)
+        n = _bf.get("total", _bf) if isinstance(_bf, dict) else _bf
+        # R35 (2026-08-27 候选质量修复 P0-③): 帖驱动写 sub_feedback —
+        # record_sub 的 sub = subreddit (按 by_sub 聚合本轮新增 —
+        # 断点 4 解除 → optimize_sub_pool 换血有数据)
+        try:
+            from vibedollar_v2.pipeline import feedback
+            _by_sub = _bf.get("by_sub", {}) if isinstance(_bf, dict) else {}
+            for _sub_r, _hit in _by_sub.items():
+                feedback.record_sub(_sub_r, _hit, _hit == 0)
+        except Exception:  # noqa: BLE001 — sub 反馈失败不影响主流程
+            pass
         # R29 (2026-08-26 狗粮实测): 原提前 return 跳过 last_run_at 回写
         # → 用户侧 vibe_list_subs 冻结在迁移时刻 (误判"订阅停跑" —
         # 08-20 已修 SQLite 分支, PG 帖驱动分支漏) → 补回写 (全 active)
