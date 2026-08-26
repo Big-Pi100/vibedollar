@@ -35,11 +35,19 @@ from pipeline.batch_fetch_starter import fetch_business_page
 
 
 def _get_key() -> str:
-    old_file = WORK_DIR / "pipeline.py"
-    if old_file.exists():
-        m = re.search(r'DEEPSEEK_KEY\s*=\s*"([^"]+)"', old_file.read_text(encoding="utf-8"))
-        if m:
-            return m.group(1)
+    """DeepSeek key: 直读 .env (2026-08-27 修复 — 对齐 v3_scheduler._cfg)。
+
+    原实现从 pipeline.py 源码正则提取硬编码 DEEPSEEK_KEY — pipeline.py
+    迁移 .env 方案 (os.getenv) 后正则失配 → 空 key → LLM 401 → daily
+    pipeline 入库 0 连续 11 天 (根因调查报告 2026-08-27)。旧正则已废弃。
+    """
+    env_path = WORK_DIR / ".env"
+    if env_path.exists():
+        for line in env_path.read_text(encoding="utf-8").splitlines():
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                if k.strip() == "DEEPSEEK_API_KEY":
+                    return v.strip()
     return ""
 
 
