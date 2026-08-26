@@ -171,7 +171,9 @@ SEO 计划 = 内容生产细节（数据线 A 竞品文 + 数据线 B 需求文�
   GEO 周报 (已有 automation): ② 收录 + ④ 文章健康 + 访问趋势
   KPI 验收: 发布 4 周后 blog 访问 >0 且爬虫命中 >0 (内容开始被消费)
 
-状态: 巡检加 ①③ (ops_check 新查 nginx 日志) — 待实施
+状态: ✅ 已实施 (ops_check SEO 节: visits_blog_today nginx access.log
+  + crawlers GPTBot/CCBot/Anthropic/Googlebot — 2026-08-23 代码先行,
+  文档 08-26 同步)
 ```
 
 ## 六-e、邮箱养号（Warm-up）——Outreach 量的前提（2026-08-23 补）
