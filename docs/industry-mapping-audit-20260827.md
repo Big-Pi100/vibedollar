@@ -91,6 +91,31 @@ vibedollar 卖点: "帮你找到正在等你的客户"
 → 候选质量 = 产品生命线——错配直接威胁付费价值
 ```
 
+## 五-b、全量相关性评估（2026-08-27 扩展调研——75 订阅）
+
+```
+方法: 每订阅抽高分候选帖 5 条 → DeepSeek 判断与产品相关性 (0-100)
+结果: 平均 65 分
+  ✅ 相关 (>=70): 46 个 (61%)
+  🟡 部分相关 (40-69): 13 个 (17%)
+  🔴 严重错配 (<40): 15 个 (20%)
+
+严重错配 15 个: UntilFire/AdmissionsOS/Flower Wand/T-Shirt Design
+  AI/Partykin/Pizzaboxbanksiagrove/Trademark Wing/DapDip/
+  PlainToolbox/ScreenshotOne/LyricFast/Kinetic Pricing/Perimetery
+  PRO/Voris/Wisegrid
+
+错配模式: 行业词 1(社媒发布)/2(AI文章)/57(SaaS boilerplate) 被过度
+  附加到 30+ 订阅 → 非营销类产品收到获客/营销帖 = 噪音
+  （营销类产品 GrowWithReddit/LeadSleuth 相关 85+——判断有效——
+  错配集中在非营销产品）
+注意: LLM 判断为启发式 — 少数可能误判 (LyricFast 等) — 精确修复
+  需逐个人工确认
+
+→ 结论: 错配是普遍问题 (37% 订阅受影响: 20% 严重 + 17% 部分) —
+  候选质量整体被稀释 — P0 修复范围从 PlayHub 扩到 15 个严重错配
+```
+
 ## 六、修复建议（分层）
 
 ```
