@@ -73,6 +73,8 @@ def _match_batch(c, offset_id, limit=BATCH):
                 SELECT DISTINCT ON (k.industry_id) k.industry_id, k.kw, count(*) AS n
                 FROM industry_keywords k, post_store p
                 WHERE p.pid = %s AND p.tsv @@ websearch_to_tsquery('english', k.kw)
+                # R35 P1-①: 只匹配 active 词 (retired 低效词跳过)
+                AND k.status='active'
                 GROUP BY k.industry_id, k.kw
                 ORDER BY k.industry_id, count(*) DESC
             """, (pid,)).fetchall()

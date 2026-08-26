@@ -218,6 +218,15 @@ def run_daily(cfg) -> dict:
             print(f"[v3-scheduler] daily: 行业映射回填 {n_map} 个")
     except Exception as e:  # noqa: BLE001 — 兜底失败不影响 daily
         print(f"[v3-scheduler] daily: 行业映射兜底跳过 ({str(e)[:60]})")
+    # -3.3b. 行业词优化 (R35 阶段 3 P1-①: 低效词淘汰 — 每日;
+    # 缺口生成由每周 audit 触发 — 此处先跑淘汰)
+    try:
+        import subprocess as _sp
+        _sp.run(["/opt/vibedollar/venv/bin/python",
+                 "/opt/vibedollar/scripts/industry/optimize_industry_words.py",
+                 "--retire"], timeout=120, capture_output=True)
+    except Exception:  # noqa: BLE001 — 行业词优化失败不影响 daily
+        pass
     # -3.4b. 滚动清理接线 (R23 2026-08-26: cleanup_expired 仅 __main__
     # 手动调用从未每日调度 → post_store 主表只增不删; comment_store
     # 词搜索恢复后持续写入无清理; word_queue ref=0 failed 永久残留)
