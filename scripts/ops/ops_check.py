@@ -27,8 +27,10 @@ def sh(cmd, timeout=20):
 
 # 1. 服务
 for s in ["mcp-server", "v3-backend", "cloudflared", "vibedollar-creem"]:
+    # R21b (2026-08-26): 恢复字符串格式 — dict 结构导致 LLM 消费端
+    # (stream-deepseek 报告渲染) 误把 active 标 🔴 (结构变化未适配)
     _st = (sh(f"systemctl is-active {s}") or "unknown").strip()
-    OUT["svc"][s] = {"status": "✅" if _st == "active" else "🔴", "state": _st}
+    OUT["svc"][s] = "active" if _st == "active" else f"INACTIVE({_st})"
 
 # 2. 调度心跳 (2026-08-25 修复: run_log 实际迁 PG — 切 PG 后 daemon 写
 # PG run_log — 查 SQLite 旧库导致心跳永远显示停摆)
