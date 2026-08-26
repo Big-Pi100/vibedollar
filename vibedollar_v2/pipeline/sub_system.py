@@ -91,18 +91,43 @@ def get_top_kws(sub: str) -> list[str]:
 # ── 容量 (MAX_SUB_MONITOR=100) ───────────────────────────
 
 def capacity_evict() -> list[str]:
-    """超 100 挤出最不活跃 (v3 版, 独立常量; 对齐 v2 evict_sub_low_value)。"""
+    """超 100 挤出最不活跃 (v3 版, 独立常量; 对齐 v2 evict_sub_low_value)。
+
+    V2 复兴阶段 2-A3: 承诺保护 — 关联欠产订阅的 sub (gap>0) 且 14 天内
+    有新帖 → 不参与挤出; 无关联/健康订阅的 sub 优先挤出 (按活跃度)。
+    """
+    from vibedollar_v2.pipeline.sub_pull import _sub_commitment_map
     c = _conn()
     evicted = []
     try:
-        active = c.execute(
-            "SELECT sub FROM sub_monitor WHERE status='active' ORDER BY "
-            "last_observed DESC, query_count DESC").fetchall()
-        if len(active) > MAX_SUB_MONITOR:
-            excess = [r[0] for r in active[MAX_SUB_MONITOR:]]
-            for sub in excess:
-                c.execute("UPDATE sub_monitor SET status='retired' WHERE sub=?", (sub,))
-                evicted.append(sub)
+        active = [r[0] for r in c.execute(
+            "SELECT sub FROM sub_monitor WHERE status='active'").fetchall()]
+        over = len(active) - MAX_SUB_MONITOR
+        if over <= 0:
+            return evicted
+        gap = _sub_commitment_map(c, active)
+        today_ts = int(time.time())
+        protected: set[str] = set()
+        for sub in active:
+            if gap.get(sub, 0) > 0:
+                r = c.execute(
+                    "SELECT MAX(created_utc) FROM post_store WHERE sub=?",
+                    (sub,)).fetchone()
+                max_utc = r[0] if r and r[0] else 0
+                if max_utc and today_ts - max_utc < 14 * 86400:
+                    protected.add(sub)
+        candidates = [s for s in active if s not in protected]
+        # 活跃度 key: (last_observed, query_count) 升序 = 最不活跃在前 (优先挤出)
+        def _activity_key(sub: str):
+            fb = c.execute(
+                "SELECT last_observed, query_count FROM sub_feedback WHERE sub=?",
+                (sub,)).fetchone()
+            return ((fb[0] or "") if fb else "", fb[1] if fb else 0)
+        ordered = sorted(candidates, key=_activity_key)
+        for sub in ordered[:over]:
+            c.execute("UPDATE sub_monitor SET status='retired' WHERE sub=?", (sub,))
+            evicted.append(sub)
+        if evicted:
             c.commit()
         return evicted
     finally:

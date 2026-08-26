@@ -34,6 +34,9 @@ from pipeline.config import Config
 
 PIPELINE_INTERVAL = 1800     # 产品侧匹配打分 30min
 DAILY_INTERVAL = 86400       # 换血/承诺 每日
+# V2 复兴阶段 2 (用户 review P1-1 修复建议): 词驱动循环硬超时 —
+# 对齐词搜 R8/backfill 300s; 超时未处理订阅下轮继续 (scored_posts 断点防重)
+PIPELINE_TIMEOUT_SEC = 300
 
 
 def _cfg() -> Config:
@@ -50,7 +53,10 @@ def _cfg() -> Config:
 
 # R35 (V2 复兴阶段 1-b): 帖驱动降频间隔 (3h — 词驱动主路径下行业
 # 词候选补充级 — 每 3h 或新订阅/新映射触发)
-POST_DRIVEN_INTERVAL = 10800
+# V2 复兴阶段 2-B1 (2026-08-27 用户确认): 数据管道并重 — 帖驱动提升为
+# 常规路径 1h (pd_cursor 增量断点 + 300s 硬超时已就绪; 30min 与词驱动
+# 同频会让 PG tsv 峰值叠加, 1h 保守起步, 观察负载后可再收紧到 1800)
+POST_DRIVEN_INTERVAL = 3600
 _last_pd_ts = 0.0
 
 
@@ -59,36 +65,71 @@ def run_pipelines(cfg) -> dict:
 
     2026-08-25 P4: PG 模式走帖驱动 (post_driven_match — 帖 tsvector @@ 行业词),
     SQLite 模式保持词驱动 (product_match)。
+
+    V2 复兴阶段 2-B (用户 review R35 P1 修复): 执行顺序 = 词驱动循环在前
+    (Plan C LLM 打分优先入池 — 质量优先主路径), 帖驱动降频在后 (只补行业词
+    命中但专属词未覆盖的帖 — ON CONFLICT DO NOTHING 不覆盖已打分候选)。
+    原顺序 (帖驱动先入池) → 词驱动打分版本被 UNIQUE(sub_id,url) 去重丢弃 +
+    每轮重复打分已入池帖 (LLM 成本浪费)。
+
+    V2 复兴阶段 2 (用户 review P1-1 修复建议): 词驱动循环 5min 硬超时
+    (PIPELINE_TIMEOUT_SEC, 对齐词搜/backfill 300s) — 超时 break, 剩余订阅
+    计入 skipped (下轮继续; scored_posts 已评分帖断点防重, 无重复打分)。
     """
     from vibedollar_v2.pipeline import product_match, sub_pull
     from vibedollar_v2.pipeline.db import is_pg
-    # R35 (V2 复兴 1-b): 词驱动为主路径 (PG 也走 — Plan C 打分) —
-    # 帖驱动降频补充 (每 3h — 行业词候选补充级 — 只补词驱动未覆盖)
+    global _last_pd_ts
     _pd_ran = False
-    if is_pg():
-        global _last_pd_ts
-        _now_t = time.time()
-        if _now_t - _last_pd_ts > POST_DRIVEN_INTERVAL:
-            _last_pd_ts = _now_t
-            _pd_ran = True
-            try:
-                from vibedollar_v2.pipeline import post_driven_match
-                post_driven_match.backfill(limit=100000)
-            except Exception:  # noqa: BLE001 — 帖驱动失败不影响词驱动
-                pass
     c = sub_pull._conn()
     try:
         subs = c.execute(
             "SELECT id FROM product_subs WHERE status='active'").fetchall()
     finally:
         c.close()
+    # 1. 词驱动循环在前 (Plan C 打分优先 — 主路径质量)
+    # V2 复兴阶段 2 (用户 review P1-1 修复建议): 词驱动循环加 5min 硬超时
+    # (对齐词搜/backfill 300s) — 超时未处理的订阅下轮继续 (scored_posts
+    # 天然断点: 已评分帖不重评 — 无重复打分/无重复入池)
     results = []
+    skipped: list[int] = []
+    _t0 = time.time()
     for (sid,) in subs:
+        if time.time() - _t0 > PIPELINE_TIMEOUT_SEC:
+            skipped.append(sid)
+            break
         try:
             r = product_match.run_product_pipeline(sid, cfg)
             results.append(r)
         except Exception as e:  # noqa: BLE001
             results.append({"sub_id": sid, "ok": False, "err": str(e)[:80]})
+    if skipped:
+        print(f"[v3-scheduler] 词驱动循环 {PIPELINE_TIMEOUT_SEC}s 超时 — "
+              f"剩余 {len(skipped)} 订阅下轮继续")
+    # 2. 帖驱动降频在后 (R35 review P1 修复: 只补词驱动未覆盖 — 行业词命中
+    #    但专属词未匹配的帖; by_sub 回馈 sub_feedback 正反馈闭环)
+    if is_pg():
+        _now_t = time.time()
+        if _now_t - _last_pd_ts > POST_DRIVEN_INTERVAL:
+            _last_pd_ts = _now_t
+            _pd_ran = True
+            try:
+                from vibedollar_v2.pipeline import post_driven_match, feedback
+                pd_r = post_driven_match.backfill(limit=100000)
+                # V2 复兴阶段 2-B2: 帖驱动命中 sub 健康信号回馈 sub_feedback
+                # (sub_pull 自适应提频的依据 — 行业词管道发现活跃 sub → 更勤拉
+                # → 更多新帖 → 帖驱动再命中, 正反馈闭环; record_sub 幂等累加)
+                _n_fb = 0
+                for _sub, _n in (pd_r.get("by_sub") or {}).items():
+                    try:
+                        feedback.record_sub(_sub.lstrip("r/"), _n,
+                                            pool_empty=False)
+                        _n_fb += 1
+                    except Exception:  # noqa: BLE001 — 单 sub 回馈失败跳过
+                        pass
+                if _n_fb:
+                    print(f"[v3-scheduler] 帖驱动 by_sub 回馈 {_n_fb} sub")
+            except Exception:  # noqa: BLE001 — 帖驱动失败不影响词驱动
+                pass
     # 2026-08-20 修复: last_run_at 死字段 — 回写 (消除"调度停滞"误判源,
     # 测试报告 6.3: last_run 冻结 08-19 但管线在跑 = 字段没人更新)
     now_str = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -105,6 +146,7 @@ def run_pipelines(cfg) -> dict:
         pass
     pooled = sum(r.get("pooled", 0) for r in results if r.get("ok"))
     return {"subs": len(subs), "pooled": pooled,
+            "skipped": len(skipped), "skipped_ids": skipped[:20],
             "mode": "word-driven" + ("+post" if _pd_ran else ""),
             "detail": results}
 
@@ -536,7 +578,8 @@ def scheduler_loop():
             pulled = r.get("pulled", [])
             run_log.log("pull", True, f"pulled={len(pulled)} "
                         f"paused={len(r.get('paused', []))} "
-                        f"retired={len(r.get('retired', []))}")
+                        f"retired={len(r.get('retired', []))} "
+                        f"prioritized={r.get('prioritized', 0)}")
             for p in pulled:
                 run_log.log("pull_sub", True, product=p.get("sub", ""),
                             detail=f"new={p.get('new', 0)} fetched={p.get('fetched', 0)} "
@@ -568,7 +611,8 @@ def scheduler_loop():
         if now - last_pipeline >= PIPELINE_INTERVAL:
             try:
                 r = run_pipelines(cfg)
-                run_log.log("pipeline", True, f"subs={r['subs']} pooled={r['pooled']}")
+                run_log.log("pipeline", True, f"subs={r['subs']} pooled={r['pooled']} "
+                                               f"skipped={r.get('skipped', 0)}")
                 for d in r.get("detail", []):
                     run_log.log("pipeline_sub", d.get("ok", True),
                                 product=f"sub{d.get('sub_id', '')}",

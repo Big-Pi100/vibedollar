@@ -215,13 +215,80 @@ def _check_pause_signals(sub: str, empty_streak: int) -> str | None:
         c.close()
 
 
+# ── V2 复兴阶段 2-A1: sub → 承诺缺口映射 (2026-08-27) ──────────
+# 复用 commitment_guard.daily_output 日线口径: 当日入池 < quota/30 → 欠产。
+# gap_level: 0=健康/无关联, 1=欠产 (当日入池>0 但 <日线), 2=严重欠产 (当日入池=0)
+# 用途: A2 tick_once 拉取优先级 + A3 capacity_evict 承诺保护。
+def _sub_commitment_map(c, subs: list[str], now_str: str = "") -> dict[str, int]:
+    """sub → 承诺缺口等级 (阶段 2-A1, 拉取优先级排序用)。
+
+    关联路径: lead_pool.subreddit → sub_id → product_subs(api_key,tier)
+    日线口径与 commitment_guard.daily_output 一致 (quota/30, starter 27, pro 100)。
+    每轮到期 sub 通常 0-3 个 → 开销可忽略; 失败降级全 0 (不影响拉取)。
+    """
+    if not subs:
+        return {}
+    today = now_str[:10] or time.strftime("%Y-%m-%d")
+    gap = {s: 0 for s in subs}
+    try:
+        in_marks = ",".join("?" * len(subs))
+        rows = c.execute(
+            "SELECT subreddit, sub_id FROM lead_pool "
+            "WHERE subreddit != '' AND sub_id > 0 AND subreddit IN (" + in_marks + ")",
+            list(subs)).fetchall()
+        sub_to_sids: dict[str, set[int]] = {}
+        for sr, sid in rows:
+            s = (sr or "").lstrip("r/")
+            if s in gap:
+                sub_to_sids.setdefault(s, set()).add(sid)
+        if not sub_to_sids:
+            return gap
+        sids = {x for v in sub_to_sids.values() for x in v}
+        sid_marks = ",".join("?" * len(sids))
+        sub_meta = {}
+        for r in c.execute(
+            "SELECT s.id, s.api_key, a.tier FROM product_subs s "
+            "JOIN api_keys a ON a.api_key = s.api_key "
+            "WHERE s.status='active' AND s.id IN (" + sid_marks + ")", list(sids)).fetchall():
+            sub_meta[r[0]] = (r[1], r[2])
+        for s, ids in sub_to_sids.items():
+            worst = 0
+            for sid in ids:
+                meta = sub_meta.get(sid)
+                if not meta:
+                    continue
+                api_key, tier = meta
+                quota = {"starter": 800, "pro": 3000}.get(tier, 0)
+                if quota <= 0:
+                    continue
+                line = max(1, quota // 30)
+                n_today = c.execute(
+                    "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? "
+                    "AND created_at LIKE ?", (sid, api_key, today + "%")).fetchone()[0]
+                if n_today == 0:
+                    worst = max(worst, 2)
+                elif n_today < line:
+                    worst = max(worst, 1)
+            if worst:
+                gap[s] = worst
+    except Exception:  # noqa: BLE001 — 承诺映射失败降级全 0 (不影响拉取)
+        pass
+    return gap
+
+
 def tick_once(provider=None, now_ts: int | None = None) -> dict:
     """单次调度 (§4.4c): JOIN sub_monitor status='active' 到期拉取。
-    provider: 传入或延迟构造 ArcticShiftProvider。返回统计。"""
+    provider: 传入或延迟构造 ArcticShiftProvider。返回统计。
+
+    V2 复兴阶段 2-A2: 承诺优先排序 — 同到期窗口内, 关联欠产订阅的
+    sub 先拉 (gap_level DESC), 其余按到期先后; 不绕过到期条件 (防饿死)。
+    """
     from vibedollar_v2.pipeline import post_store
     now_ts = now_ts or int(time.time())
     now_str = time.strftime("%Y-%m-%d %H:%M:%S")
     pulled, paused, errors = [], [], []
+    n_prioritized = 0
+    _gap: dict[str, int] = {}
 
     c = _conn()
     try:
@@ -232,10 +299,15 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
             "  ON m.sub = s.sub AND m.status='active' "
             "WHERE s.last_pull_at = '' OR s.last_pull_at <= ?",
             (now_str,)).fetchall()
+        if len(rows) > 1:
+            _gap = _sub_commitment_map(c, [r[0] for r in rows], now_str)
+            rows = sorted(rows, key=lambda r: (-_gap.get(r[0], 0), r[2] or ""))
     finally:
         c.close()
 
     for sub, interval, last_pull, last_ids_json, empty_streak, last_max_utc in rows:
+        if _gap.get(sub, 0) > 0:
+            n_prioritized += 1
         try:
             # M6 (2026-08-19): 熔断检查 (死代码接线) — arctic open → 跳过, 避免 422 风暴
             from vibedollar_v2.pipeline.monitoring import (circuit_state, update_circuit,
@@ -301,7 +373,8 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
 
     retired = _finalize_paused()
     return {"pulled": pulled, "paused": paused, "errors": errors,
-            "retired": retired, "ts": now_str}
+            "retired": retired, "ts": now_str,
+            "prioritized": n_prioritized}
 
 
 def _extract_ids(res: dict) -> list[str]:
