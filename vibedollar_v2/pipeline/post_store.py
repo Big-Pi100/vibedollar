@@ -38,6 +38,7 @@ def _conn():
 
 
 def init_tables(conn: sqlite3.Connection | None = None) -> None:
+    global _PG_SCHEMA_DONE  # R32b (2026-08-26 复评): 缺 global → 函数内赋值视为局部 → 读时 UnboundLocalError → PG 全断
     """幂等建表: products / post_store / post_store_fts (FTS5)。
 
     FTS 同步用代码双写 + 全量重建 (不用 trigger — FTS5 delete 命令语义脆弱,
