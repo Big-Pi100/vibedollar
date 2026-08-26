@@ -110,6 +110,14 @@ try:
             OUT["cost"]["alert"] = f"24h 内 {_fail_n} 条优化失败日志 (stderr)"
 except Exception as e:
     OUT["data"]["db_err"] = str(e)[:60]
+finally:
+    # R32 (2026-08-26): 主 try 的 c 从未 close (每次巡检泄漏 1 连接
+    # → idle in transaction 755789 阻塞 post_store DDL 全卡 2h32min
+    # 实锤) → finally 必须归还 — 对齐 R24 模式
+    try:
+        c.close()
+    except Exception:
+        pass
 
 # 4. 邮件链路
 env_ok = 0

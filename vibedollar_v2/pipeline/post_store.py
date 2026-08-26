@@ -24,6 +24,9 @@ POST_WINDOW_DAYS = 90  # 90 天滚动窗口 (V3 §3.4)
 BODY_TRUNCATE = 4000   # body 截断 (与 eval_pool 一致, 防膨胀)
 
 
+_PG_SCHEMA_DONE = False  # R32: PG DDL 一次性标记 (热路径免 DDL 锁)
+
+
 def _conn():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = db_conn()
@@ -62,7 +65,11 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
     # 候选枯竭). SQLite 模式无 tsvector 不建.
     # R13 复评: 同批补 pid 列 (原仅 pg_sync_posts 手工建 — 重建库后
     # post_driven_match 的 p.pid > %s 直接 column does not exist)
-    if is_pg():
+    if is_pg() and not _PG_SCHEMA_DONE:
+        # R32 (2026-08-26): DDL 只跑一次 — 原每次连接执行 ALTER ADD
+        # COLUMN IF NOT EXISTS (PG 即使列已存在也拿 ACCESS EXCLUSIVE
+        # 锁) → 高频连接 (pull/词搜/帖驱动) 全碰表锁 → 任一 idle
+        # 事务 (ops_check 泄漏) 即全卡 2h32min → 模块级标记跳过
         c.execute("ALTER TABLE post_store ADD COLUMN IF NOT EXISTS pid BIGSERIAL")
         c.execute("""ALTER TABLE post_store ADD COLUMN IF NOT EXISTS tsv tsvector
             GENERATED ALWAYS AS (to_tsvector('english',
@@ -78,6 +85,8 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
     if not is_pg():
         c.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS post_store_fts
                      USING fts5(title, body)""")
+    if is_pg():
+        _PG_SCHEMA_DONE = True
     # 2026-08-21 评论级线索: comment_store (词搜采集 → 订阅匹配打分 → lead_pool)
     c.execute("""CREATE TABLE IF NOT EXISTS comment_store (
         comment_id TEXT PRIMARY KEY,
