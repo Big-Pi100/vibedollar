@@ -135,7 +135,11 @@ def sync_ref_counts() -> dict:
             c.execute(
                 "INSERT INTO word_queue (kw, ref_count, status, created_at) "
                 "VALUES (?,?,?,?) ON CONFLICT(kw) DO UPDATE SET ref_count=?, "
-                "status=CASE WHEN status='failed' THEN 'pending' ELSE status END",
+                # R22b (2026-08-26): 与 add_kw 同款 — DO UPDATE 内裸 status
+                # PG ambiguous (run_daily 每日调用 → R6 failed→pending 复活
+                # 生产从未生效 — failed=1503 证据) → word_queue.status 前缀
+                "status=CASE WHEN word_queue.status='failed' THEN 'pending' "
+                "ELSE word_queue.status END",
                 (kw, rc, "pending", time.strftime("%Y-%m-%d %H:%M:%S"), rc))
             updated += 1
         # 归零词退队
