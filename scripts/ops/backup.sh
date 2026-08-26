@@ -16,10 +16,14 @@ mkdir -p "$BASE/data/$DATE" "$BASE/logs/$DATE"
 
 if [[ "$mode" == "data" || "$mode" == "all" ]]; then
   echo "[backup] 数据全量 → $BASE/data/$DATE"
-  for f in mcp_store.db creem_events.db; do
+  for f in mcp_store.db; do
     rsync -az --timeout=60 -e "ssh $KEY" "$BIZ:/opt/vibedollar/data/$f" "$BASE/data/$DATE/" \
       && echo "  ✅ $f" || echo "  ❌ $f"
   done
+  # R28b (2026-08-26 核实): creem_events.db 实际在 creem_payment/ 下
+  # (config BASE_DIR) — 原 data/creem_events.db 每次拉取 ❌ 噪音
+  rsync -az --timeout=60 -e "ssh $KEY" "$BIZ:/opt/vibedollar/creem_payment/creem_events.db" "$BASE/data/$DATE/" \
+    && echo "  ✅ creem_events.db" || echo "  ❌ creem_events.db"
   # R28 (2026-08-26): PG dump 异地 — 生产权威数据 (原仅业务机本地,
   # 整机丢失即全丢) → 随每日拉取同步 (业务机 7 天轮转 + 运维机保留)
   rsync -az --timeout=120 -e "ssh $KEY" "$BIZ:/opt/vibedollar/data/backups/" "$BASE/data/$DATE/pg/" \
