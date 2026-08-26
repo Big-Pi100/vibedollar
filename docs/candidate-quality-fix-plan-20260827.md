@@ -28,9 +28,14 @@
   intent, status, created_at) —— 无 kw/kw_type（lead_pool 列已存在
   迁移 2026-08-23——只是帖驱动不写）
 改动:
-  hits 查询 SELECT DISTINCT k.industry_id, k.kw, count(*)（加 k.kw
-  取代表命中词）→ INSERT 加 kw=k.kw、kw_type='industry'
-  （一帖多行业 → 每 (帖,行业) 一行——kw 用该行业代表词）
+  hits 查询 SELECT DISTINCT k.industry_id, k.kw, count(*)（加 k.kw）
+  → 每行业取命中数最大词（review 补设计——行为确定）:
+    DISTINCT ON (k.industry_id) k.industry_id, k.kw, count(*) AS n
+    ORDER BY k.industry_id, count(*) DESC
+    ——每 (帖,行业) 一行——kw = 该行业命中数最大词
+  INSERT 加 kw=代表词、kw_type='industry'
+  （一帖多行业 → 每 (帖,行业) 一行——UNIQUE(sub_id,url) 兜底——最终
+   落库 kw 为插入成功行——行为确定后不再随机）
 效果:
   ✓ 用户评分反馈落到 scoring_feedback.kw=行业词（不再空）
   ✓ consume_feedback 可关联（见 P0-②）
@@ -64,13 +69,17 @@
 ```
 文件: vibedollar_v2/v3_scheduler.py（run_pipelines PG 分支）
 现状: backfill 后只回写 last_run_at——不写 sub_feedback
-改动: backfill 返回后对 active 订阅调 record_sub(sub, hit, pool_empty)
-  ——hit=该 sub 本轮新增候选数、pool_empty=是否 0 候选
-  （record_sub 签名已确认: feedback.py:127）
+改动: backfill 返回后按 subreddit 聚合命中 → record_sub(subreddit,
+  hit, pool_empty)——每 subreddit 调一次
+  （review 补设计——关键澄清: record_sub 的 sub = subreddit（sub_
+  feedback 键——与 sub_pull 同维度）——非 sub_id（产品订阅）——
+  帖驱动候选关联的是帖的 subreddit（_match_batch hits 循环已拿到
+  p.sub——按 p.sub 聚合本轮新增数即可——低改动但需明确）
+  签名已确认: feedback.py:127 record_sub(sub, hit, pool_empty)
 效果: sub_feedback 恢复数据 → optimize_sub_pool（换血）有依据
-边界: backfill 是全量增量——hit 取"本轮新增"（非全量）——需要
-  backfill 返回每 sub 增量（当前只返回总数——小改返回明细）
-验证: run_pipelines 后 sub_feedback 有当日记录
+边界: hit=本轮新增（backfill 增量——非全量）——需 backfill 返回
+  按 subreddit 统计的增量明细（比原方案略大——聚合 p.sub）
+验证: run_pipelines 后 sub_feedback 有当日记录（subreddit 粒度）
 ```
 
 ---
@@ -217,7 +226,9 @@
   ✓ 帖驱动候选 kw 非空 + kw_type='industry'（MCP 领取实测）
   ✓ 行业词 irrelevant 反馈 → hit_count 下降（脚本验证）
   ✓ sub_feedback 每日有记录（run_log/sub_feedback 查询）
-  ✓ 重跑相关性审计 → 错配数下降（P0-① 后反馈可拦截新错配）
+  ✓ review 口径澄清: 阶段 1 验收 = "新错配可被反馈拦截"（评分
+    关联行业词生效——用户标 irrelevant → 该词降权）——存量错配
+    修正归阶段 2 验收（重跑审计错配数下降）
 
 阶段 2 验收:
   ✓ 15 个错配订阅候选主题与产品相关（审计复跑 <40 分归零）
@@ -233,6 +244,22 @@
 ```
 
 ---
+
+## 七-b、行业 id 实证（review 后终核——2026-08-27 直接查表）
+
+```
+⚠️ 行业 id 一律以 industries 表查询为准（AUTOINCREMENT 插入序——
+  不等于 INDUSTRY_SLUGS 清单索引序——按清单推断会错）:
+  生产实证（SELECT industry_id, name FROM industries）:
+    id=1 social-media-scheduling | id=2 ai-writing-assistant
+    id=34 link-in-bio | id=43 database-service | id=57 automation
+  行业表 51 行 | industry_keywords distinct 50 | slug 清单 60
+  （清单 60 = 代码定义——实际灌入 51——部分 slug 未建行业）
+  过度附加行业（audit3 映射清单实证）: 1（社媒）/2（AI 文章）
+    /57（automation）——被 30+ 订阅附加
+  （有审查意见称 43=saas-boilerplate/57=stock-photo——生产实证
+    不符——操作前必须查询确认——本方案以实证为准）
+```
 
 ## 八、涉及文件清单
 
