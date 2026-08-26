@@ -31,7 +31,9 @@ INDUSTRY_SLUGS = ["social-media-scheduling","ai-writing-assistant","crm-small-bu
     "affiliate","referral","customer-feedback","onboarding","saas-boilerplate","api-testing",
     "docs-tool","note-taking","automation","ai-image","ai-video","ai-voice","transcription",
     "translation","local-marketing","scheduling","invoicing-freelance","expense-tracking",
-    "stock-photo","typography","ab-testing","survey"]
+    "stock-photo","typography","ab-testing","survey",
+    "gaming","fintech-personal-finance","event-planning","toys-ar",
+    "education-admissions","print-on-demand","network-ip-tools"]
 
 
 def _llm(prompt):

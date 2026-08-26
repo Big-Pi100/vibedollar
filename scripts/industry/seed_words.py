@@ -84,6 +84,16 @@ INDUSTRIES = {
     "typography": "fonts, typography, font tool, type design, font pairing",
     "ab-testing": "a/b testing, experiment, conversion optimization, split test, experiment tool",
     "survey": "survey tool, polls, market research, questionnaire, form survey",
+    # R35 (2026-08-27 候选质量阶段 3): 非 SaaS 向行业扩充 — 覆盖
+    # 无行业可映射的存量产品 (PlayHub 多人游戏/UntilFire 理财/Partykin
+    # 聚会/Flower Wand AR 玩具/AdmissionsOS 升学/T-Shirt 印花/网络工具)
+    "gaming": "game discovery, multiplayer games, party games, game night, co-op games, board games",
+    "fintech-personal-finance": "personal finance, budgeting app, passive income tracking, savings app, money management, expense planner",
+    "event-planning": "party planning, event planning, birthday party, surprise party, event checklist, party ideas",
+    "toys-ar": "ar toys, kids toys, interactive toys, smart toys, toy reviews, educational toys",
+    "education-admissions": "college admissions, university application, scholarship search, student application, admission essay, study abroad",
+    "print-on-demand": "t-shirt design, print on demand, custom merch, shirt printing, design upload, merch store",
+    "network-ip-tools": "ip address lookup, network tools, domain lookup, dns tools, whois, ip checker",
 }
 
 
