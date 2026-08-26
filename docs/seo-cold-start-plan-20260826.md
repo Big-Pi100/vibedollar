@@ -44,7 +44,10 @@ W4 末:
 ② Bing 提交: Bing Webmaster 已验证（BingSiteAuth）——补提交 sitemap
    （一次性——Bing 定期爬）
 ③ Google: Search Console 验证（DNS/TXT）→ 提交 sitemap
-   （需 GSC 账号——用户操作）
+   ❌ 阻塞（2026-08-26）: 用户无 Google 账号且无法注册（谷歌注册
+   需手机扫码）→ GSC 不可行 → **Google 侧改被动等爬**（robots/
+   sitemap 已就绪——Google 最终会收录只是慢——无账号也能被收录）
+   → 观测用巡检 SEO 节（访问/爬虫）替代 GSC 数据
 ④ IndexNow（Bing/Yandex/Seznam——免费 key）: 新文章发布即推送——
    比等爬快——覆盖 Bing 侧
 ⑤ 巡检补: blog 访问计数排除扫描器路径（api/.env/.git/wp-）
@@ -89,7 +92,8 @@ W4 末:
 ⏳ sitemap 自动化脚本（补 hookle + 生成器）——未实施（2026-08-26 复评修正标记）
 ⏳ 巡检扫描器过滤（blog 计数准确）——未实施（同上）
 ⏳ IndexNow key 注册 + 推送脚本——未实施（同上）
-⏳ Search Console 验证（需 GSC 账号——用户）
+❌ Search Console 验证——阻塞（无 Google 账号——见 §三-A-③——
+   Google 被动等爬替代）
 ⏳ SEO 范文发布（六-b 抽验）
 ⏳ 需求文 x2（instagram 增长 / Reddit 监控）
 ```
@@ -134,8 +138,9 @@ W4 末:
 ## 六、依赖/待办
 
 ```
-⏳ 用户: Search Console 验证（GSC 账号——DNS/TXT）+ IndexNow key
-   （或给我方式代做）
+❌ GSC: 用户无 Google 账号（2026-08-26 记忆固化）——不可行——
+   Google 被动等爬替代（robots/sitemap 已就绪）
+✅ IndexNow key: 已配置（site 根 + 推送脚本——202 Accepted 实测）
 ✅ 已有: 站点/llms/sitemap/robots/schema/巡检 SEO 节/素材库
 🔴 红线: 方法论零泄露（红线清单每次发布前）/ 无真实用户数据 /
    发布前六-b 抽验

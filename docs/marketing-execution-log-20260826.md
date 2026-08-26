@@ -69,7 +69,10 @@
 ✅ R30 W1 实施 ①②: 巡检扫描器过滤（blog 访问 231→205 排除恶意
   探测——34.96/.env/.git/wp-）+ sitemap 生成器（scripts/gen_sitemap.py
   ——扫描固定页+blog 目录自动生成——16 urls 含 hookle——发布流程调用）
-⏳ R30 W1 ③④⑤: IndexNow 推送 / GSC 验证（需账号）/ SEO 范文发布
+✅ R30 W1 ③: IndexNow 已配（key site 根 + 推送脚本 202 实测）
+❌ R30 W1 ④: GSC 阻塞——用户无 Google 账号（谷歌注册需手机扫码——
+   记忆固化）——Google 被动等爬替代（巡检观测）
+⏳ R30 W1 ⑤: SEO 范文发布
 ```
 
 ---
