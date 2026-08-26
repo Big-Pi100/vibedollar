@@ -174,3 +174,18 @@
   we can fix"）+ 提供真实替代路径（信号来自他人——非自我推广）——
   尊重困境优先于销售话术
 ```
+
+### 08-27（收件自动化——R35 人工转发终结）
+```
+✅ 背景: hello@vibedollar.net 转发 mr.bigpi100@qq.com — 回复靠
+  人工转发给 agent（瓶颈）
+✅ 实施: scripts/ops/fetch_inbound.py — QQ IMAP 每 5min 轮询 →
+  inbound_mail 入库（uid 增量去重 + 业务过滤 to 含 vibedollar.net
+  — 隐私保护 — 凭据 .env 不落仓库）— cron 已配
+✅ 首次验证: 23 封入库 + Andrei 回复自动捕获（uid=23——就是那封
+  "被 ban"回复——现已入库存档）
+✅ 效果: 回复监控自动化——新回复 5 分钟内入库——agent 主动告知
+  用户无需再转发邮件
+📌 附带: PostMaster 退信 x9（QQ 退信通知——outreach 退信检测素材
+  ——W2 邮件前可解析）| Creem 通知 x2 等业务邮件同步入库
+```
