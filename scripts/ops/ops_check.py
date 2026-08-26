@@ -430,6 +430,23 @@ try:
 except Exception as e:
     OUT["integrity"] = {"err": str(e)[:80], "status": "❌"}
 
+# 11.5. 候选质量 (R35 P2-③ 2026-08-27: 数据流健康 — 带 kw 率/
+# 行业词自愈状态 — 静态信号无 LLM 成本)
+try:
+    q = OUT.setdefault("quality", {})
+    _qt = c.execute("SELECT COUNT(*) FROM lead_pool WHERE status IN ('new','sent')").fetchone()[0]
+    _qk = c.execute("SELECT COUNT(*) FROM lead_pool WHERE status IN ('new','sent') AND kw != ''").fetchone()[0]
+    q["kw_rate"] = round(_qk / max(_qt, 1) * 100, 1)
+    _qa = c.execute("SELECT COUNT(*) FROM industry_keywords WHERE status='active'").fetchone()[0]
+    _qr = c.execute("SELECT COUNT(*) FROM industry_keywords WHERE status='retired'").fetchone()[0]
+    q["ind_active"] = _qa
+    q["ind_retired"] = _qr
+    # 判定: 帖驱动候选应带 kw (P0-① 后新候选全带 — >50% 即健康
+    # 方向; 旧候选无 kw 占存量 — 趋势应上升)
+    q["status"] = "✅" if _qk > 0 and _qa > 0 else "⚠️"
+except Exception as e:
+    OUT["quality"] = {"err": str(e)[:60], "status": "⚠️"}
+
 # 11. 备份健康 (R28 2026-08-26: PG dump 新鲜度/大小/轮转 — 备份故障可巡检)
 try:
     bd = OUT.setdefault("backup", {})

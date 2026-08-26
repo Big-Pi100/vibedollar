@@ -127,7 +127,10 @@ score>=70=related（候选就是目标客户）; 40-69=mixed（部分相关）; 
             print(f"  sub{r['sub_id']} {str(r['product'])[:24]:26} 分={r['score']} 类别={r['category']} 主题={r['theme']}")
 
     # 存档
-    out_path = _ROOT / "docs" / "candidate-relevance-audit-result.json"
+    # R35 P2-①: 输出到 reports/ (生产可写 — docs 目录生产不存在)
+    _rep = _ROOT / "reports"
+    _rep.mkdir(exist_ok=True)
+    out_path = _rep / "candidate-relevance-audit-result.json"
     out_path.write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"\n结果存档: {out_path}")
     c.close()
