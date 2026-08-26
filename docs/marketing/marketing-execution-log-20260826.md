@@ -167,8 +167,8 @@
     the list is yours. If it's not the fit you need, no worries at all.
     The 22-post report is yours either way.
     Best, vibedollar
-⏳ 状态: 待发送（Resend 通道——hello@vibedollar.net——同线索回复——
-  回复跟进不计入 5/周 outreach 限额）
+✅ 已发送（2026-08-27 00:24——Resend id cc67fa58——回复跟进不计入
+  5/周 outreach 限额——同线索 Re: 主题）
 📌 教训（营销铁律补充）: 不把客户痛点扭曲成卖点——"被 ban 证明
   需求真实"式反转不真诚——诚实承认能力边界（"that's not something
   we can fix"）+ 提供真实替代路径（信号来自他人——非自我推广）——
