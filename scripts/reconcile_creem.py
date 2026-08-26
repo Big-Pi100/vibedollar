@@ -42,8 +42,14 @@ def _now_str() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def _connect(db_path: Path) -> sqlite3.Connection:
-    """连接 mcp_store.db; WAL 单次初始化 (与 internal_api 同款 BugFix 2)。"""
+def _connect(db_path: Path):
+    """R25 (2026-08-26): 双后端 — 原纯 sqlite3.connect (生产 PG 到期
+    降级从未执行 — R6 分裂家族最后一处漏网). PG 模式走主库 (db_conn
+    _R 字符串索引兼容 r["api_key"]); SQLite 原逻辑 (WAL + busy_timeout).
+    """
+    if os.environ.get("VIBEDOLLAR_DB_MODE") == "postgres":
+        from vibedollar_v2.pipeline.db import db_conn
+        return db_conn()
     global _WAL_INIT_DB
     db = str(db_path)
     if _WAL_INIT_DB != db:
