@@ -170,3 +170,9 @@ wrong-mapped 无纠正 三层机制缺失的共同结果。
 ```
 
 *报告: 2026-08-27 01:30 | 数据源: 生产 PG（product_industries/industry_keywords/lead_pool）| 待审批*
+*更新 3（2026-08-27 02:30）: 阶段 2 已执行——15 个"错配"复核后仅 3 个真错配
+  ——修正完成: Trademark Wing 删 social-media（保留 legal-docs/consulting）/
+  Flower Wand 删全映射走 R16 兜底 / UntilFire 删社媒×2（保留 monitoring）——
+  其余 12 个为 LLM 审计误判或部分相关（保留观察——P0-① 带 kw 后重审）*
+*教训: LLM 0-100 相关性审计偏严（高分候选按匹配分排序——营销帖占比高
+  → 误判"相关但主题偏营销"）——审计结果必须人工复核再执行*
