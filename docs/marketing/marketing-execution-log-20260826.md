@@ -10,7 +10,7 @@
 
 ### 08-22（SEO 计划 + B 线奠基）
 ```
-✅ SEO 计划 v2 定稿（数据线驱动——docs/seo-plan-20260822.md）
+✅ SEO 计划 v2 定稿（数据线驱动——docs/marketing/seo-plan-20260822.md）
 ✅ B 线双轨同步（vibe_b_line 独立账号 + schema track_type——42b9757）
 ✅ B 线产品化方案（独立账号 vibe_b_line@test.com + 完整管线——c6ff6c5）
 ```
@@ -31,7 +31,7 @@
 ✅ 邮件量加至 15/周（8544ff7——用户定调"个位数触达撞大运"）+ TryPost 已发
 ✅ 发送日志 + 巡检邮件健康（a23b2bd——退信+回复间接监控）
 ✅ SEO/GEO 指标验证入计划+巡检（f69e079）
-✅ 营销计划 v1 定稿（docs/marketing-plan-20260823.md——双轨整合）
+✅ 营销计划 v1 定稿（docs/marketing/marketing-plan-20260823.md——双轨整合）
 ✅ 邮箱养号计划（494ea1c——用户定调"邮箱也要养号"）+ 并入六-e（02dd872）
 ```
 

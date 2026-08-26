@@ -151,7 +151,7 @@ W4 末:
 ## 七、记录
 
 ```
-执行动作 → 追加 docs/marketing-execution-log-20260826.md
+执行动作 → 追加 docs/marketing/marketing-execution-log-20260826.md
 本文档为计划（要做什么）——执行日志为记录（做了什么）
 ```
 
