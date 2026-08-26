@@ -418,4 +418,38 @@ try:
 except Exception as e:
     OUT["integrity"] = {"err": str(e)[:80], "status": "❌"}
 
+# 11. 备份健康 (R28 2026-08-26: PG dump 新鲜度/大小/轮转 — 备份故障可巡检)
+try:
+    bd = OUT.setdefault("backup", {})
+    _bdir = "/opt/vibedollar/data/backups"
+    dumps = []
+    for _f in os.listdir(_bdir):
+        if _f.endswith(".dump"):
+            _p = os.path.join(_bdir, _f)
+            dumps.append((os.path.getmtime(_p), os.path.getsize(_p), _f))
+    dumps.sort(reverse=True)
+    if not dumps:
+        bd["status"] = "🔴"
+        bd["alert"] = "无 PG dump (备份从未成功)"
+    else:
+        _latest_ts, _size, _name = dumps[0]
+        age_h = (time.time() - _latest_ts) / 3600
+        bd["latest"] = _name
+        bd["age_h"] = round(age_h, 1)
+        bd["size_mb"] = round(_size / 1048576, 1)
+        bd["count"] = len(dumps)
+        if age_h > 26:
+            bd["status"] = "🔴"
+            bd["alert"] = f"最新 dump {age_h:.0f}h 前 (超 24h — 备份停摆?)"
+        elif _size == 0:
+            bd["status"] = "🔴"
+            bd["alert"] = "最新 dump 大小 0 (损坏?)"
+        elif len(dumps) > 8:
+            bd["status"] = "⚠️"
+            bd["alert"] = f"dump 数 {len(dumps)} > 8 (轮转失效?)"
+        else:
+            bd["status"] = "✅"
+except Exception as e:
+    OUT["backup"] = {"status": "⚠️", "err": str(e)[:60]}
+
 print(json.dumps(OUT, ensure_ascii=False))

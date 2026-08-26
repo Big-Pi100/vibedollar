@@ -20,6 +20,10 @@ if [[ "$mode" == "data" || "$mode" == "all" ]]; then
     rsync -az --timeout=60 -e "ssh $KEY" "$BIZ:/opt/vibedollar/data/$f" "$BASE/data/$DATE/" \
       && echo "  ✅ $f" || echo "  ❌ $f"
   done
+  # R28 (2026-08-26): PG dump 异地 — 生产权威数据 (原仅业务机本地,
+  # 整机丢失即全丢) → 随每日拉取同步 (业务机 7 天轮转 + 运维机保留)
+  rsync -az --timeout=120 -e "ssh $KEY" "$BIZ:/opt/vibedollar/data/backups/" "$BASE/data/$DATE/pg/" \
+    && echo "  ✅ pg dumps" || echo "  ❌ pg dumps"
   rsync -az --timeout=60 -e "ssh $KEY" "$BIZ:/opt/vibedollar/site/" "$BASE/data/$DATE/site/" \
     && echo "  ✅ site/" || echo "  ❌ site/"
 fi
