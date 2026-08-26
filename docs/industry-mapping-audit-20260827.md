@@ -1,6 +1,7 @@
 # 行业映射错配审计报告（2026-08-27）——候选帖与产品不匹配根因
 
 > **状态**: 当前（调查结论——待审批修复）
+> **更新 2**: 2026-08-27 02:00——全量审计（20% 严重错配实证）+ 反馈闭环缺口调查（评分三路径/4 断点/优化对象缺口——见文末附录）
 > **触发**: PlayHub 样板文素材拉取时发现候选帖（获客/社媒主题）与产品（多人游戏平台）完全无关——用户质疑"这种帖子用户要来干什么"
 
 ---
@@ -116,6 +117,21 @@ vibedollar 卖点: "帮你找到正在等你的客户"
   候选质量整体被稀释 — P0 修复范围从 PlayHub 扩到 15 个严重错配
 ```
 
+## 五-c、行业 id 实证表（2026-08-27 核实——industries 表生产实证）
+
+```
+关键行业 id 定义（SELECT industry_id, name FROM industries 实证）:
+  id=1  social-media-scheduling | id=2  ai-writing-assistant
+  id=24 hr-management            | id=34 link-in-bio
+  id=41 monitoring               | id=43 database-service
+  id=47 social-analytics         | id=57 automation
+行业总数: 50（非 60——distinct industry_id 实测）
+过度附加行业实证: 1（社媒）/2（AI 文章）/57（automation）——
+  被 30+ 订阅广泛附加——非营销产品收获客帖噪音
+（注: 有审查意见称 34=hosting/57=stock-photo/43=saas-boilerplate
+  ——生产实证不符——以本表为准）
+```
+
 ## 六、修复建议（分层）
 
 ```
@@ -123,6 +139,10 @@ P0（立即——止损）: 修正 PlayHub 等严重错配映射
    - 删除 PlayHub 的 industry 1/34（错配）→ 走 R16 兜底重新分类
    - 或补"游戏/娱乐"行业（seed_words 扩充）+ 重映射游戏类产品
    - 清理已污染的候选（sub179 的获客/社媒帖——标记或删除）
+   - 范围扩展（2026-08-27 全量审计）: 15 个严重错配订阅（见五-b）
+   - 根治偏置（2026-08-27 补充）: map_products 分类 prompt 加
+     "无匹配 → 输出 null 待补行业"约束（行业词 1/2/57 过度附加根因
+     = LLM 无匹配时硬选通用行业——比逐个删映射治本）
 
 P1（机制——防复发）:
    - seed_words.INDUSTRIES 扩充（游戏/娱乐/教育/健康等非 SaaS 向）
@@ -132,6 +152,8 @@ P1（机制——防复发）:
 
 P2（观测——长期）:
    - 候选质量指标（每订阅候选帖与产品的相关性评分——巡检监控）
+   - ✅ 审计工具已建（2026-08-27）: scripts/industry/candidate_relevance
+     _audit.py（75 订阅已跑——可复用）——待接定期调度防复发
    - 映射变更历史记录（product_industries 加 audit 列）
    - 营销素材生产前置校验（样板文/敲门砖用候选前先验证相关性）
 ```
