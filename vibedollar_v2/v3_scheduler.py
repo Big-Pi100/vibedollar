@@ -60,6 +60,19 @@ def run_pipelines(cfg) -> dict:
         # 帖驱动: 新帖 → tsvector @@ 行业词 → 候选 (增量游标)
         from vibedollar_v2.pipeline import post_driven_match
         n = post_driven_match.backfill(limit=100000)
+        # R29 (2026-08-26 狗粮实测): 原提前 return 跳过 last_run_at 回写
+        # → 用户侧 vibe_list_subs 冻结在迁移时刻 (误判"订阅停跑" —
+        # 08-20 已修 SQLite 分支, PG 帖驱动分支漏) → 补回写 (全 active)
+        try:
+            _c = sub_pull._conn()
+            try:
+                _c.execute("UPDATE product_subs SET last_run_at=? WHERE status='active'",
+                           (time.strftime("%Y-%m-%d %H:%M:%S"),))
+                _c.commit()
+            finally:
+                _c.close()
+        except Exception:  # noqa: BLE001 — 回写失败不影响主流程
+            pass
         return {"subs": 0, "pooled": n, "mode": "post-driven", "detail": []}
     c = sub_pull._conn()
     try:
