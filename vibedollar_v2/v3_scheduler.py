@@ -460,6 +460,26 @@ def run_word_searches() -> dict:
             "new_subs": n_new_sub, "detail": detail}
 
 
+def _load_last_daily() -> float:
+    """R34 (2026-08-26): daily 断点持久化 — 从 run_log 读上次 daily 时间
+    (权威 — 重启不重置 → 部署不再顺延 24h → 超 24h 立即补跑)。
+    无历史 (首次部署) → now (R13 防启动即卡语义保留)。"""
+    try:
+        from vibedollar_v2.pipeline import sub_pull
+        c = sub_pull._conn()
+        try:
+            r = c.execute(
+                "SELECT ts FROM run_log WHERE event='daily' ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            if r and r[0]:
+                return time.mktime(time.strptime(r[0], "%Y-%m-%d %H:%M:%S"))
+        finally:
+            c.close()
+    except Exception:  # noqa: BLE001 — 读失败退化为启动时刻
+        pass
+    return time.time()
+
+
 def scheduler_loop():
     """常驻调度: 60s 拉取 + 30min 管线/词搜/守卫 + 每日。全闭环明细打点。"""
     from vibedollar_v2.pipeline import run_log
@@ -467,8 +487,9 @@ def scheduler_loop():
     print("[v3-scheduler] 启动 (pull 60s / pipeline 30min / words 30min / daily 24h)")
     last_pipeline = 0
     last_words = 0
-    last_daily = time.time()  # 2026-08-25: 启动不立即跑 daily (首轮邮件通知
-    #   网络阻塞会卡单线程调度 — 延后 24h 按周期跑; 调度循环立即恢复)
+    # R34: 持久化断点 (读上次 daily) — 原 time.time() 重启即顺延 24h →
+    # 频繁部署 daily 长期空窗 (08-25 16:29 后 31h+ 实证)
+    last_daily = _load_last_daily()
     while True:
         # 1. sub 拉取 (60s) — 汇总 + 每 sub 明细
         try:

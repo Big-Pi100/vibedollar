@@ -14,6 +14,38 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from vibedollar_v2.pipeline.db import db_conn
 
 BATCH = 500
+# R34 (2026-08-26): backfill 硬超时 (对齐词搜索 R8 的 300s) — 防重启后
+# 全量重扫同步阻塞调度 (3h31min 停摆实证) — 独立常量便于调整
+BACKFILL_TIMEOUT_SEC = 300
+
+
+def _load_cursor() -> int:
+    """R34: 断点持久化读 — pd_cursor 表 (DB — 重启不丢) → 增量恢复。"""
+    try:
+        c = db_conn()
+        try:
+            r = c.execute("SELECT value FROM pd_cursor WHERE key='last_pid'").fetchone()
+            if r and r[0]:
+                return int(r[0])
+        finally:
+            c.close()
+    except Exception:  # noqa: BLE001 — 断点读失败退化为进程内
+        pass
+    return 0
+
+
+def _save_cursor(pid: int) -> None:
+    """R34: 断点持久化写 — 每批后存 (崩溃最多重扫 1 批 500 帖)。"""
+    try:
+        c = db_conn()
+        try:
+            c.execute("""INSERT INTO pd_cursor (key, value) VALUES ('last_pid', ?)
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value""", (str(pid),))
+            c.commit()
+        finally:
+            c.close()
+    except Exception:  # noqa: BLE001 — 断点写失败不影响匹配
+        pass
 
 
 def _match_batch(c, offset_id, limit=BATCH):
@@ -73,20 +105,35 @@ def _match_batch(c, offset_id, limit=BATCH):
 _LAST_PID = 0
 
 
-def backfill(limit=100000):
-    """全量回填: 现有 post_store → 候选 (帖驱动)。增量: 断点后只扫新帖。"""
+def backfill(limit=100000, from_zero=False):
+    """全量回填: 现有 post_store → 候选 (帖驱动)。增量: 断点后只扫新帖。
+
+    R34 (2026-08-26): 断点持久化 (pd_cursor — 重启不丢) + 5min 硬超时
+    (对齐词搜索 — 防全扫同步阻塞调度) — --from-zero 强制全量 (手动)。
+    """
     global _LAST_PID
     c = db_conn()
-    c.execute("CREATE INDEX IF NOT EXISTS idx_lead_sub_url ON lead_pool (sub_id, url)")
-    last_id = _LAST_PID
+    try:
+        c.execute("CREATE INDEX IF NOT EXISTS idx_lead_sub_url ON lead_pool (sub_id, url)")
+        c.execute("CREATE TABLE IF NOT EXISTS pd_cursor (key TEXT PRIMARY KEY, value TEXT)")
+        c.commit()
+    except Exception:  # noqa: BLE001
+        pass
+    last_id = 0 if from_zero else (_load_cursor() or _LAST_PID)
+    if from_zero:
+        _LAST_PID = 0
     total = 0
     t0 = time.time()
     while True:
+        if time.time() - t0 > BACKFILL_TIMEOUT_SEC:
+            print(f"  ⏱ {BACKFILL_TIMEOUT_SEC}s 超时 — 断点 #{last_id} — 下轮续跑")
+            break
         new_id, made = _match_batch(c, last_id)
         if new_id is None:
             break
         last_id = new_id
         _LAST_PID = new_id  # R13 P1: 断点持久化 (进程内)
+        _save_cursor(new_id)  # R34: DB 断点 (崩溃重扫 ≤1 批)
         total += made
         print(f"  批次至 #{last_id}: +{made} 候选 (累计 {total})")
         if made == 0 and new_id == last_id:
@@ -99,6 +146,6 @@ def backfill(limit=100000):
 if __name__ == "__main__":
     if "--backfill" in sys.argv:
         n = int(sys.argv[sys.argv.index("--limit") + 1]) if "--limit" in sys.argv else 100000
-        backfill(n)
+        backfill(n, from_zero="--from-zero" in sys.argv)  # R34: 手动全量重置
     else:
         print("用法: --backfill [--limit N]")
