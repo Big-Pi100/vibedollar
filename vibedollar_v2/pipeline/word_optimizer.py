@@ -422,13 +422,18 @@ def audit_sample(cfg=None) -> dict:
             rate = t["agree"] / t["n"] if t["n"] else 1.0
             # 2026-08-20 Review: 最少抽检样本才判定 — 新用户 1 条分歧
             # (1/1=0.0) 会误降权 → 对齐 MIN_OBS 哲学 (≥3 条才可信)
-            if t["n"] >= MIN_SAMPLE_FOR_TRUST and rate < TRUST_THRESHOLD:
+            if t["n"] >= MIN_SAMPLE_FOR_TRUST:
+                # R27 (2026-08-26): 恢复机制 — 原仅 rate<0.6 才 UPSERT →
+                # 用户一致率回升不更新 → 永久降权 0.5x 无自我修复 →
+                # 每次抽检都写 trust_rate (rate 实时) — 用户纠正后自动
+                # 恢复 (consume_feedback penalty 0.5x→1x)
                 c.execute(
                     "INSERT INTO feedback_trust (api_key, trust_rate, checked_at) "
                     "VALUES (?,?,?) ON CONFLICT(api_key) DO UPDATE SET trust_rate=?, checked_at=?",
                     (api_key, round(rate, 2), time.strftime("%Y-%m-%d %H:%M:%S"),
                      round(rate, 2), time.strftime("%Y-%m-%d %H:%M:%S")))
-                downgraded.append({"api_key": api_key[:12], "rate": round(rate, 2)})
+                if rate < TRUST_THRESHOLD:
+                    downgraded.append({"api_key": api_key[:12], "rate": round(rate, 2)})
         c.commit()
     finally:
         c.close()
