@@ -1,3 +1,8 @@
+> ⚠️ **已废弃（2026-08-26）**——v1 时代计划（AnySearch 299 词每日 5980 次 + posts.db SQLite 需求库）——已被 V3 替代: post_store（PG 帖驱动）+ ArcticShift 采集 + 行业词库（industry_keywords 2593 词）+ 词搜索 BUDGET=5。
+> 请勿按此实施（AnySearch 返回网页非 Reddit——采集路径已弃用）。保留供架构演进参考。
+
+---
+
 # 需求库大规模入库计划（现金池增长机制）
 
 > 版本：v1 ｜ 日期：2026-08-14 ｜ 状态：待审阅
