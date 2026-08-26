@@ -194,6 +194,24 @@ def run_daily(cfg) -> dict:
             print(f"[v3-scheduler] daily: 行业映射回填 {n_map} 个")
     except Exception as e:  # noqa: BLE001 — 兜底失败不影响 daily
         print(f"[v3-scheduler] daily: 行业映射兜底跳过 ({str(e)[:60]})")
+    # -3.4b. 滚动清理接线 (R23 2026-08-26: cleanup_expired 仅 __main__
+    # 手动调用从未每日调度 → post_store 主表只增不删; comment_store
+    # 词搜索恢复后持续写入无清理; word_queue ref=0 failed 永久残留)
+    try:
+        from vibedollar_v2.pipeline import post_store, word_pool
+        n_post = post_store.cleanup_expired()          # post_store 90 天
+        n_comm = post_store.cleanup_comments(90)       # comment_store 90 天
+        _n_del = c.execute(
+            "DELETE FROM word_queue WHERE status='failed' AND ref_count=0 "
+            "AND created_at < ?",
+            (time.strftime("%Y-%m-%d %H:%M:%S",
+                           time.localtime(time.time() - 7 * 86400)),)).rowcount
+        c.commit()
+        if n_post or n_comm or _n_del:
+            print(f"[v3-scheduler] daily: 清理 post_store={n_post} "
+                  f"comment_store={n_comm} word_queue_failed={_n_del}")
+    except Exception as _ce:  # noqa: BLE001 — 清理失败不影响 daily
+        print(f"[v3-scheduler] daily: 清理跳过 ({str(_ce)[:60]})")
     # -3.5. FTS 每日重建 (2026-08-20 Review E2: 覆盖崩溃窗口 FTS 缺行)
     try:
         from vibedollar_v2.pipeline import post_store

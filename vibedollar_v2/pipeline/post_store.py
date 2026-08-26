@@ -202,6 +202,22 @@ def cleanup_expired(now_ts: int | None = None) -> int:
         c.close()
 
 
+def cleanup_comments(days: int = 90) -> int:
+    """R23 (2026-08-26): comment_store 滚动清理 (90 天) — 词搜索 C1
+    修复后持续写入 (只增不删) — 对齐 post_store cleanup_expired。
+    PG 无 FTS (无需重建); SQLite 清理后由 rebuild_fts_daily 兜底。
+    """
+    cutoff_ts = int(time.time()) - days * 86400
+    cutoff = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(cutoff_ts))
+    c = _conn()
+    try:
+        cur = c.execute("DELETE FROM comment_store WHERE fetched_at < ?", (cutoff,))
+        c.commit()
+        return cur.rowcount
+    finally:
+        c.close()
+
+
 def rebuild_fts_daily() -> int:
     """2026-08-20 Review E2 修复: 每日无条件 FTS 全量重建 —
     覆盖崩溃窗口 (主表有帖 FTS 缺行 → 永不被匹配) 的残留不一致。
