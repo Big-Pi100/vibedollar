@@ -85,7 +85,11 @@ def add_kw(product_id: int, kw: str) -> dict:
         c.execute(
             "INSERT INTO word_queue (kw, ref_count, status, created_at) VALUES (?,?,?,?) "
             "ON CONFLICT(kw) DO UPDATE SET ref_count=?, "
-            "status=CASE WHEN status='failed' THEN 'pending' ELSE status END",
+            # R22 (2026-08-26): DO UPDATE 内裸 status PG 报 ambiguous —
+            # CASE 里 status 无前缀 (目标表 vs excluded 解析歧义) → 显式
+            # word_queue.status (guard 三轮失败根因: add_kw 炸 → 整轮 guard 丢)
+            "status=CASE WHEN word_queue.status='failed' THEN 'pending' "
+            "ELSE word_queue.status END",
             (kw, rc, "pending", now, rc))
         c.commit()
         return {"ok": True, "kw": kw, "ref_count": rc}

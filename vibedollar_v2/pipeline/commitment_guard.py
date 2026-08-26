@@ -137,7 +137,15 @@ def guard(cfg=None) -> dict:
                 results.append({**d, "triggered": False, "reason": "no product"})
                 continue
             sid, product, pid = prod
-            opt = word_optimizer.optimize_product(pid, product, api_key, tier, cfg)
+            try:
+                # R22 (2026-08-26): 单订阅 try/except 隔离 — 任一订阅
+                # optimize 抛异常不再炸整轮 guard (其余订阅触发全丢)
+                opt = word_optimizer.optimize_product(pid, product, api_key, tier, cfg)
+            except Exception as _oe:  # noqa: BLE001 — 失败订阅记 detail
+                opt = {"ok": False, "reason": "err", "err": str(_oe)[:100],
+                       "product": product[:30]}
+                word_optimizer._record_opt_event(
+                    c, api_key, tier, product, pid, "failed", str(_oe)[:60])
             results.append({**d, "triggered": True, "optimize": opt,
                             "product": product[:30]})
     finally:
