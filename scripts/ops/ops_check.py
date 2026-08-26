@@ -261,8 +261,12 @@ try:
     # 2026-08-23: SEO/GEO 指标验证 — nginx 访问日志 (blog 访问 + AI 爬虫)
     alog = "/var/log/nginx/access.log"
     if os.path.exists(alog):
+        # R30 (2026-08-26 冷启动计划 W1): 排除扫描器/探测路径 —
+        # 34.96.36.178 等恶意探测 (/blog/api/v1 .env .git wp- admin)
+        # 污染计数 (231 假访问) → 只数真实文章访问
         seo["visits_blog_today"] = sh(
-            f"grep -c 'blog/' {alog} | head -1") or "0"
+            f"grep 'blog/' {alog} | grep -vE 'api|graphql|rest|[.]env|[.]git|wp-|admin' "
+            f"| grep -c 'blog/' | head -1") or "0"
         seo["crawlers"] = {}
         for bot in ("GPTBot", "CCBot", "anthropic", "claude", "Googlebot"):
             n = sh(f"grep -c '{bot}' {alog}") or "0"

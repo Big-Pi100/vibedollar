@@ -86,9 +86,9 @@ W4 末:
 
 ### W1（本周——基建+收录）
 ```
-✅ sitemap 自动化脚本（补 hookle + 生成器）
-✅ 巡检扫描器过滤（blog 计数准确）
-✅ IndexNow key 注册 + 推送脚本
+⏳ sitemap 自动化脚本（补 hookle + 生成器）——未实施（2026-08-26 复评修正标记）
+⏳ 巡检扫描器过滤（blog 计数准确）——未实施（同上）
+⏳ IndexNow key 注册 + 推送脚本——未实施（同上）
 ⏳ Search Console 验证（需 GSC 账号——用户）
 ⏳ SEO 范文发布（六-b 抽验）
 ⏳ 需求文 x2（instagram 增长 / Reddit 监控）
