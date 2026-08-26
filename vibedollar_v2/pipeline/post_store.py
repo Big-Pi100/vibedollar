@@ -288,7 +288,9 @@ def pull_sub(sub: str, provider, limit: int = 50, days: int = POST_WINDOW_DAYS,
         return {"sub": sub, "fetched": 0, "new": 0, "ids": [], "err": str(e)[:80],
                 "t": round(time.time() - t0, 1)}
     n = upsert_posts(posts)
-    cleanup_expired()
+    # R26 (2026-08-26): 移除冗余 cleanup_expired — R23 已每日接线
+    # (run_daily -3.4b) — 此处每 60s 拉取调用 → 全表扫描 (created_utc
+    # 非复合索引首列) — 每日 ~16 万次冗余扫描 (纯性能浪费)
     # v5.0 水位: 返回拉取数据中的最高 created_utc (即使 new=0,
     # 冷启动也有真实时间戳 — 避免 post_store 旧数据 created_utc=0 卡水位)
     max_utc = 0
