@@ -201,12 +201,19 @@ def run_daily(cfg) -> dict:
         from vibedollar_v2.pipeline import post_store, word_pool
         n_post = post_store.cleanup_expired()          # post_store 90 天
         n_comm = post_store.cleanup_comments(90)       # comment_store 90 天
-        _n_del = c.execute(
-            "DELETE FROM word_queue WHERE status='failed' AND ref_count=0 "
-            "AND created_at < ?",
-            (time.strftime("%Y-%m-%d %H:%M:%S",
-                           time.localtime(time.time() - 7 * 86400)),)).rowcount
-        c.commit()
+        # R23b (2026-08-26 复评): 独立连接 — 原 c 是 sub_pull._conn()
+        # 已 close (175 行) → word_queue 清理每次抛被 except 吞 (从未
+        # 生效 — ref=0 failed 继续累积 1503+) → 用 word_pool._conn()
+        _wc = word_pool._conn()
+        try:
+            _n_del = _wc.execute(
+                "DELETE FROM word_queue WHERE status='failed' AND ref_count=0 "
+                "AND created_at < ?",
+                (time.strftime("%Y-%m-%d %H:%M:%S",
+                               time.localtime(time.time() - 7 * 86400)),)).rowcount
+            _wc.commit()
+        finally:
+            _wc.close()
         if n_post or n_comm or _n_del:
             print(f"[v3-scheduler] daily: 清理 post_store={n_post} "
                   f"comment_store={n_comm} word_queue_failed={_n_del}")
