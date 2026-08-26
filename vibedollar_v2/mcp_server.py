@@ -103,6 +103,7 @@ def _count_usage(tool: str):
     """2026-08-25: 吞吐计数 — mcp_usage (ts_hour, tool) 每调用 +1。
     单条 UPSERT (ON CONFLICT DO UPDATE) — 兼容桥原样透传 PG 语法。
     """
+    conn = None
     try:
         conn = db_conn()
         conn.execute("""CREATE TABLE IF NOT EXISTS mcp_usage (
@@ -114,9 +115,13 @@ def _count_usage(tool: str):
             "ON CONFLICT(ts_hour, tool) DO UPDATE SET req_count = mcp_usage.req_count + 1",
             (hour, tool))
         conn.commit()
-        conn.close()
     except Exception:
         pass
+    finally:
+        # R24 (2026-08-26): 异常路径连接归还 — 原 try 内 close 异常时
+        # 跳过 → 每工具调用泄漏 (DB 故障时池耗尽级联卡死)
+        if conn is not None:
+            conn.close()
 
 
 # B2 (2026-08-25): _init_db 模块级缓存 — 首次跑全套建表/迁移, 后续跳过
@@ -347,10 +352,16 @@ def _rate_limit(key: str) -> None:
         # 缓存 (internal_api vs mcp_server), 缩短 TTL 使升级后 1min 生效)
         tier, cts = _RATE_TIER_CACHE.get(key, ("", 0))
         if now - cts > 60:
+            conn = None
             try:
                 conn = db_conn()
-                row = conn.execute("SELECT tier FROM api_keys WHERE api_key=?", (key,)).fetchone()
-                conn.close()
+                try:
+                    row = conn.execute("SELECT tier FROM api_keys WHERE api_key=?", (key,)).fetchone()
+                finally:
+                    # R24 (2026-08-26): 查询异常路径连接归还 (原异常跳过
+                    # close → 每 60s/key 泄漏 — DB 故障池耗尽级联)
+                    conn.close()
+                    conn = None
                 tier = (row[0] if row else "free") or "free"
             except Exception:
                 tier = "free"
