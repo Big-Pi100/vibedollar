@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sqlite3
 import sys
 import threading
@@ -48,6 +49,10 @@ def _connect(db_path: Path):
     _R 字符串索引兼容 r["api_key"]); SQLite 原逻辑 (WAL + busy_timeout).
     """
     if os.environ.get("VIBEDOLLAR_DB_MODE") == "postgres":
+        import sys as _sys
+        _root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if _root not in _sys.path:
+            _sys.path.insert(0, _root)
         from vibedollar_v2.pipeline.db import db_conn
         return db_conn()
     global _WAL_INIT_DB
