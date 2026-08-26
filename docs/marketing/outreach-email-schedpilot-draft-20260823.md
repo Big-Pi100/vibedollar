@@ -1,4 +1,5 @@
 # SchedPilot 敲门砖邮件（草稿, 待用户确认）
+> **状态**: 历史（已发送）
 
 > 收件人: admin@schedpilot.com / andreisaioc@gmail.com（Andrei Saioc）
 > 发件: hello@vibedollar.net（Resend）

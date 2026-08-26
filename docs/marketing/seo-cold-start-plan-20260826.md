@@ -1,4 +1,5 @@
 # vibedollar SEO/GEO 冷启动加速计划（2026-08-26）
+> **状态**: 当前（W1 执行中）
 
 > 背景: SEO/GEO 基建全就绪（vibedollar.net 200/llms/sitemap/robots）
 > 但零真实流量 + 零 AI 爬虫（GPTBot 1 次）——新域名信誉 0 冷启动
