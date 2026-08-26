@@ -876,18 +876,23 @@ def vibe_leads(
                     else "候选池已清空, 等待后台下次搜索"},
                     "cost_usd": 0.0}
 
-        # R31 (2026-08-26): Reddit 热度字段 — post_store JOIN 带出
-        # heat_score (赞数) / heat_comments — 热度二次创作素材用。
-        # 评论候选 (url=permalink — post_store 无行) → COALESCE 0
+        # R31b (2026-08-26 复评修复): 热度字段 — lead_pool 无 post_id 列
+        # (R31 原 JOIN lp.post_id 报错被吞 → heat 恒 0 静默失效) →
+        # 从 url 提取 post_id 查 post_store (评论候选无帖 → 默认 0)
         _heat = {}
         try:
-            _ids = [l[0] for l in leads]
-            _ph = ",".join("?" * len(_ids))
-            for _r in conn.execute(
-                    f"SELECT lp.id, p.score, p.comments_count FROM lead_pool lp "
-                    f"JOIN post_store p ON p.post_id = lp.post_id "
-                    f"WHERE lp.id IN ({_ph})", _ids).fetchall():
-                _heat[_r[0]] = (int(_r[1] or 0), int(_r[2] or 0))
+            _pids = []
+            for _l in leads:
+                _u = _l[1] or ""
+                if "/comments/" in _u:
+                    _pids.append(_u.split("/comments/")[1].split("/")[0])
+            _pids = list(set(p for p in _pids if p))
+            if _pids:
+                _ph = ",".join("?" * len(_pids))
+                for _r in conn.execute(
+                        f"SELECT post_id, score, comments_count FROM post_store "
+                        f"WHERE post_id IN ({_ph})", _pids).fetchall():
+                    _heat[_r[0]] = (int(_r[1] or 0), int(_r[2] or 0))
         except Exception:  # noqa: BLE001 — 热度获取失败不影响候选
             pass
         # 候选返回 (v3.1): 免费 — 原子 UPDATE 已标记 sent (闸门锁定依据)
@@ -914,10 +919,10 @@ def vibe_leads(
                 # 2026-08-22 用户定调: 候选来源透明 — tail(长尾痛点词)/
                 # competitor(竞品对比词)/comment(评论线索)
                 "kw_type": kw_type or "tail",
-                # R31 (2026-08-26): Reddit 社区热度 (赞数/评论数 —
-                # 社区验证维度 — 匹配分 score 保留, 热度独立字段)
-                "heat_score": _heat.get(lid, (0, 0))[0],
-                "heat_comments": _heat.get(lid, (0, 0))[1],
+                # R31b: Reddit 社区热度 (赞数/评论数 — post_id 键 —
+                # 评论候选无帖默认 0)
+                "heat_score": _heat.get(post_id, (0, 0))[0],
+                "heat_comments": _heat.get(post_id, (0, 0))[1],
             })
         conn.commit()
         # 2026-08-22 用户定调: 交付注明 — 候选来源分布 (竞品词/长尾词/评论)
