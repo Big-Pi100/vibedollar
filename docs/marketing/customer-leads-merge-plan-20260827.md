@@ -78,14 +78,29 @@ Starter Story 案例也是"目标客户线索"——应**并入营销订阅体�
 
 ```
 ✅ 分轨扫描: 482 案例解析 = 热门(mrr>=50K) 322 + 冷门(mrr<50K) 160
-✅ 首批邮件筛选 (6 个冷门头部): 4 个通过 → 建订阅成功
-   TypingMind sub237 (tony@typingmind.com 创始人) / Banner Bear sub238
-   Scalestack sub239 / CloudForecast sub240 — 负载均衡到 mkt_08
-✅ 停独立管线: automation-1786113825224 → PAUSED (客户线索库 daily 不再跑)
-✅ 脚本: scripts/merge_case_to_sub.py (后续批次复用)
-📌 洞察: 热门轨无需邮箱 (seo 需求文监控), 冷门轨才需邮箱 (敲门砖)
-⏳ 后续批次: 冷门剩余 156 个继续邮件筛选 (每批 20-30); 热门轨 322 个
-   无需邮箱可直接建 (补 seo 轨)
+✅ 首批冷门邮件筛选: 4 通过 → TypingMind(237)/Banner Bear(238)/Scalestack(239)/CloudForecast(240)
+✅ 热门第一批 20 个已建 (sub 241-260, mkt_09/10 各 10): ButcherBox/Zapier/Cursor/Linear...
+✅ 停独立管线: automation-1786113825224 → PAUSED
+✅ 脚本: scripts/merge_case_to_sub.py --track cold|hot (双轨账号池)
+📌 容量发现: pro 每账号订阅上限 10 (SUB_LIMITS) — 10 账号 = 100 容量, 已用 99
+📌 替换模型 (用户定稿): 不扩容 — 订阅池滚动替换 (vibe_unsubscribe 退订
+   后候选保留, 只停跟踪) — 处理完一批 → 退订 → 补新案例
+```
+
+## 4c. 订阅池滚动替换模型（用户定稿 14:50）
+
+```
+池容量: 10 账号 × 10 = 100 个同时在盯 (冷门 80 / 热门 20)
+482 案例 = 订阅队列 (非一次性全建)
+
+循环:
+  1. 订阅 product (进池, 候选开始积累)
+  2. 候选积累 → 处理 (冷门: 敲门砖邮件 | 热门: blog 需求文/对比文)
+  3. 处理完 → vibe_unsubscribe (候选保留, 停跟踪)
+  4. 腾出名额 → 下一个案例建订阅
+
+当前: 冷门 79/80 + 热门 20/20 = 99/100 池满
+下一步: 处理完首批 → 退订 → 补下一批 (热门剩 302, 冷门剩 156)
 ```
 
 ## 5. 实施影响
