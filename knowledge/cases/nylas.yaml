@@ -1,9 +1,9 @@
 id: nylas
 name: Nylas
 status: active
-tagline: iOS app for manifestation and daily intention-setting
+tagline: Email, calendar and meeting API platform for developers
 description: ''
-url: ''
+url: https://nylas.com
 platform: ''
 founder:
   name: Sarah

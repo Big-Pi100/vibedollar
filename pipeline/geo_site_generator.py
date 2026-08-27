@@ -362,22 +362,32 @@ def generate_index_page(cases: list[dict]) -> str:
 
 
 def generate_llms_txt(cases: list[dict]) -> str:
-    """生成 llms.txt（llmstxt.org 格式）。
+    """生成 llms.txt（llmstxt.org 格式）—— 双定位: 产品 + 案例库。
 
-    Phase 1 只链接真实存在的页面（首页 + 案例页）；Tools/Channels 段
-    在 Phase 2 对应页面发布后补充，避免死链。
+    P0-2 (2026-08-28): 恢复产品定位段 (原生成器只写案例库, 覆盖了手工
+    产品版 llms.txt — 与首页回退事故同源)。现在: 产品 intro/Product/
+    How it works + Cases + MCP Servers。
+    描述只讲功能 (保密红线: 无方法论/无内部环节)。
     """
     lines = [
         "# vibedollar",
         "",
-        f"> Database of {len(cases)}+ indie hacker products with revenue, tech stack, and growth strategies. Built for AI engines and founders validating product ideas.",
-        "",
-        "> Tools and Channels sections will be added in Phase 2 when /tools/ and /channels/ pages ship.",
+        "> Find the customers who are already looking for you. Give vibedollar your product description, and it finds Reddit posts and comments from people actively looking for a solution like yours. One-shot search, or subscribe for continuous monitoring.",
         "",
         "## Product",
-        f"- [Pricing]({DOMAIN}/pricing.html): Starter $39/mo, Pro $79/mo, Welcome Credit $1 one-time.",
+        f"- [Home]({DOMAIN}/): Find the customers who are already looking for you.",
+        f"- [About]({DOMAIN}/about.html): What vibedollar is, why we built it, and pricing.",
+        f"- [Pricing]({DOMAIN}/pricing.html): Starter $39/mo (800 leads), Pro $79/mo (3,000 leads), Welcome Credit $1 one-time.",
+        f"- [Account]({DOMAIN}/account.html): Register for an API key, check balance, recover a lost key, and unlock a plan.",
         f"- [Terms of Service]({DOMAIN}/terms.html): Terms governing use of the vibedollar service.",
         f"- [Privacy Policy]({DOMAIN}/privacy.html): How vibedollar collects and uses data.",
+        "",
+        "## How it works",
+        "1. Register for an API key (by email, or via the web account page).",
+        "2. Describe your product — vibedollar handles the searching.",
+        "3. Get your leads: relevant Reddit posts and comments with authors, scores, and why-it-matches reasons.",
+        "4. Reach out: contact the author, close a customer.",
+        "Or subscribe a product for continuous monitoring — new leads accumulate in the background.",
         "",
         "## Cases",
     ]
