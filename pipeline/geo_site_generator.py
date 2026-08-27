@@ -753,7 +753,11 @@ def generate_all() -> dict:
     cases_dir = SITE_DIR / "cases"
     cases_dir.mkdir(parents=True, exist_ok=True)
 
-    (SITE_DIR / "index.html").write_text(generate_index_page(cases), encoding="utf-8")
+    # 2026-08-27 修复 (首页回退事故): 不再覆盖 site/index.html —
+    # 首页 = 手写产品 landing (Find the customers...), geo_generator 只
+    # 生成 cases/tools/channels/sitemap/llms (案例库内容页)。
+    # 事故: deploy.yml 修复后 Actions 跑 geo_generator 覆盖首页 →
+    # 产品 landing 变案例库首页 (vibedollar.net 严重回退)。
 
     # 列表页: cases/tools/channels
     (SITE_DIR / "cases").mkdir(parents=True, exist_ok=True)
