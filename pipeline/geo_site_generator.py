@@ -389,6 +389,13 @@ def generate_llms_txt(cases: list[dict]) -> str:
         if tag:
             desc += f" — {tag}"
         lines.append(f"- [{name}]({DOMAIN}/cases/{c['slug']}/): {desc}")
+    # 2026-08-28: MCP Servers 段 (GEO 完整性 — 巡检确认 llms mcp=❌)
+    # 描述只讲功能 (保密红线: 无方法论/无内部环节)
+    lines += [
+        "",
+        "## MCP Servers",
+        f"- [vibedollar MCP](https://mcp.vibedollar.net/mcp): Subscribe to any product and receive qualified Reddit leads (vibe_subscribe, vibe_leads, vibe_reddit).",
+    ]
     return "\n".join(lines) + "\n"
 
 
