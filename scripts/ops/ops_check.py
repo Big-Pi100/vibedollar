@@ -509,4 +509,37 @@ try:
 except Exception as e:
     OUT["backup"] = {"status": "⚠️", "err": str(e)[:60]}
 
+# 13. site 页面完整性 (2026-08-27 首页回退事故防复发 — geo_generator
+# 曾覆盖产品首页为案例库首页)
+OUT["site"] = {}
+try:
+    site_dir = "/opt/vibedollar/site"
+
+    def _page(name):
+        try:
+            return open(os.path.join(site_dir, name),
+                        encoding="utf-8", errors="ignore").read()
+        except Exception:
+            return ""
+
+    _idx = _page("index.html")
+    _issues = []
+    if "Find the customers who are already looking for you" not in _idx:
+        _issues.append("首页缺产品 landing 标题")
+    if "Indie Hacker Revenue" in _idx:
+        _issues.append("首页是案例库版 (geo 误覆盖)")
+    for _pg in ("pricing.html", "about.html", "blog/index.html", "sitemap.xml"):
+        if not _page(_pg):
+            _issues.append(f"缺页面 {_pg}")
+    _blog = _page("blog/index.html")
+    if _blog and "b2b-leadgen-reddit-demand" not in _blog:
+        _issues.append("blog 目录页缺最新文 (b2b-leadgen)")
+    _sm = _page("sitemap.xml")
+    if _sm and "/blog/" not in _sm:
+        _issues.append("sitemap 无 blog 项")
+    OUT["site"] = {"status": "✅" if not _issues else "🔴",
+                   "issues": _issues[:5] if _issues else "ok"}
+except Exception as e:
+    OUT["site"] = {"status": "⚠️", "err": str(e)[:60]}
+
 print(json.dumps(OUT, ensure_ascii=False))

@@ -47,6 +47,16 @@ jobs:
           echo "sitemap urls:"
           grep -c '<url>' site/sitemap.xml
 
+      # 首页完整性断言 (2026-08-27 回退事故防复发): 生成器覆盖产品首页
+      # → 中止部署 (geo_generator 曾把 landing 覆盖成案例库首页)
+      - name: Verify homepage integrity
+        run: |
+          grep -q 'Find the customers who are already looking for you' site/index.html \
+            || { echo '❌ 首页断言失败: 产品 landing 被覆盖? (应含 "Find the customers")'; exit 1; }
+          grep -q 'Indie Hacker Revenue' site/index.html \
+            && { echo '❌ 首页断言失败: 首页是案例库版 (geo 误覆盖)'; exit 1; } || true
+          echo '✅ 首页断言通过 (产品 landing 完好)'
+
       - name: Deploy to VPS (rsync)
         uses: easingthemes/ssh-deploy@v5.1.0
         with:
