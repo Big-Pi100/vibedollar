@@ -38,8 +38,10 @@ from pipeline.enrich_common import (
     infer_category,
 )
 
-# 6 个缺口字段（§3.1 字段总表）
+# 7 个缺口字段（§3.1 字段总表；2026-08-28 加 tagline —
+# 案例错位事故: tegus/nylas 等 tagline 张冠李戴, grounding 兜底防复发）
 ALL_FIELDS = [
+    "tagline",
     "description",
     "url",
     "platform",
