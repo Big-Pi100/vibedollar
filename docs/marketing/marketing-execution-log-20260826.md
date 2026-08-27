@@ -274,3 +274,18 @@
    RankedByAI 1712 / Plausible 1675 / Zyncli 1629 / Voris 1578
 ⚠️ 教训: vibe_unsubscribe 需 VIBEDOLLAR_DB_MODE=postgres (否则写 SQLite 错库)
 ```
+
+## 十、竞品监控体系建立（08-27 19:35 用户定稿）
+
+```
+✅ 竞品判定: RankedByAI + Scalestack 均确认为直接竞品
+✅ 竞品账号: vibedollar_comp_01 (pro, 独立于营销账号池)
+✅ 竞品订阅 7 个 (sub262-268): Zyncli/LeadSleuth/F5Bot/Syften/
+   GummySearch/RankedByAI/Scalestack — 匹配竞品帖子 = 竞争情报
+✅ 营销池竞品清理 (退订 3): Zyncli(sub173)/RankedByAI(sub177)/
+   Scalestack(sub239) — 竞品由 comp 账号统一监控, 不进目标客户池
+✅ 腾位补入 4 个新筛选: Kommodo(269)/Gymdesk(270)/Jennifer Maker(271)/
+   Live Tourney(272) — 池 100/100
+📌 竞品候选积累: 下轮 pipeline 起匹配竞品相关帖 (口碑/动向/用户痛点)
+📌 剩 3 新候选取待位: Parseur/Puff Count/Truebase
+```
