@@ -243,3 +243,19 @@
   （blog 部署靠 knowledge 变更捎带, 不可靠）——本次手动 scp 部署;
   修复待请示
 ```
+
+## 八、冷门筛选第二批 + Andrei 跟进（08-27 18:30）
+
+```
+✅ 敲门砖跟进: Andrei 无新回复 (00:24 回信后) — 等待回应/试用引导
+✅ 冷门筛选第二批 (批量工具 scripts/email_screen_cases.py):
+   20 案例 → 8 个有效邮箱 (进订阅队列, 池满待替换位):
+   Gymdesk(support@) / Jennifer Maker(hello@) / Live Tourney(hello@)
+   Parseur(support@) / Puff Count(hello@) / Truebase(inquire@)
+   Kommodo(support@komododecks.com) / Marketing Max(max@martycapital.com 创始人直邮)
+   ⚠️ 甄别无效: Ben's Bites(Substack 平台邮箱) / Vivor(abuse@) /
+      Mostly Metrics+Strategy Breakdowns(Sentry DSN) / OutboundSync(错域)
+   ❌ 未找到 6: Superpath Job Board / Notion Forms / viral.app /
+      StandOut CV / Typeshare / ProsperStack
+📌 订阅池 99/100 满 — 8 个待位: 现有产品处理完 (敲门砖/blog) 退订后补
+```
