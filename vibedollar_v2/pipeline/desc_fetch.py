@@ -70,8 +70,52 @@ def fetch_product_desc(name: str) -> str:
     return ""
 
 
+def _gen_sd_json(product_en: str) -> str:
+    """LLM 从产品描述生成供需侧写 JSON (supply/demand) — 2026-08-27 补齐。
+
+    返回 {"supply": "...", "demand": "..."} 的 JSON 串; 失败返回 ""。
+    注意: 不传 max_tokens (LLM 铁律 — 用 config.max_tokens 默认)。
+    """
+    try:
+        import json
+        import sys
+        from pathlib import Path as _P
+
+        root = _P(__file__).parent.parent.parent  # /opt/vibedollar 或仓库根
+        if str(root) not in sys.path:
+            sys.path.insert(0, str(root))
+        from pipeline.config import Config
+        from pipeline.llm import call_llm
+
+        env = {}
+        _envp = root / ".env"
+        if _envp.exists():
+            for line in _envp.read_text(encoding="utf-8").splitlines():
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    env[k.strip()] = v.strip()
+        cfg = Config(deepseek_key=env.get("DEEPSEEK_API_KEY", ""),
+                     prompt_dir=root / "prompts")
+        prompt = (
+            "Extract the supply-demand profile of this product from its description.\n"
+            "Return JSON only:\n"
+            '{"supply": "<what it provides: category + core value, 1-2 lines>", '
+            '"demand": "<who needs it and the pain driving them, 1-2 lines>"}\n'
+            "No markdown, no extra text.")
+        r = call_llm(prompt, product_en, cfg, timeout=30)
+        if not isinstance(r, dict) or r.get("error"):
+            return ""
+        supply = str(r.get("supply", "")).strip()
+        demand = str(r.get("demand", "")).strip()
+        if supply or demand:
+            return json.dumps({"supply": supply, "demand": demand}, ensure_ascii=False)
+    except Exception:  # noqa: BLE001 - 供需生成失败降级, 不阻塞订阅
+        return ""
+    return ""
+
+
 def fetch_and_save_desc(sub_id: int, product: str, conn=None) -> bool:
-    """抓取官网简介 → 填 product_subs.product_en (幂等, 已填跳过)。"""
+    """抓取官网简介 → 填 product_en (+ sd_json 供需) — 幂等 (已填跳过)。"""
     try:
         if conn is None:
             from vibedollar_v2.pipeline.db import db_conn
@@ -88,6 +132,15 @@ def fetch_and_save_desc(sub_id: int, product: str, conn=None) -> bool:
         conn.execute("UPDATE product_subs SET product_en=? WHERE id=?",
                      (desc, sub_id))
         conn.commit()
+        # sd_json 供需侧写 (2026-08-27 补齐 — LLM 从描述生成)
+        row2 = conn.execute(
+            "SELECT sd_json FROM product_subs WHERE id=?", (sub_id,)).fetchone()
+        if row2 and not (row2[0] or "").strip():
+            sd = _gen_sd_json(desc)
+            if sd:
+                conn.execute("UPDATE product_subs SET sd_json=? WHERE id=?",
+                             (sd, sub_id))
+                conn.commit()
         return True
     except Exception:  # noqa: BLE001 - 失败降级, 不阻塞订阅
         return False
