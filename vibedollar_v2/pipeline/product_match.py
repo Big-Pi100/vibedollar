@@ -68,19 +68,28 @@ def _sub_info(sub_id: int) -> dict | None:
 
 
 def _product_en(sub_id: int, product: str, cfg) -> str:
-    """中文→英文翻译 (V2→V3 切换: V3 打分/匹配需英文, 翻译缓存 product_en 列)。"""
+    """打分上下文 = 产品名 + product_en 描述 (2026-08-27 补: 英文产品也拼接描述)。
+
+    原逻辑: 纯英文 → 直接返回产品名 (product_en 描述被忽略 — 打分无定位
+    信息, Wisegrid 类误判根源)。现: product_en 有值 → "名称: 描述";
+    中文名无描述 → 翻译兜底 (保持原行为)。
+    """
     import re
-    if not re.search(r"[\u4e00-\u9fff]", product):
-        return product  # 纯英文/ASCII, 无需翻译
     c = _conn()
     try:
         row = c.execute("SELECT product_en FROM product_subs WHERE id=?",
                         (sub_id,)).fetchone()
-        if row and row[0]:
-            return row[0]  # 已缓存
+        desc = row[0] if (row and row[0]) else ""
     finally:
         c.close()
-    # 翻译并缓存
+    if desc and desc.strip():
+        # 描述已含产品名时避免 "Crisp: Crisp: ..." 重复
+        if product.lower() in desc.lower()[:len(product) + 2]:
+            return desc
+        return f"{product}: {desc.strip()}"
+    if not re.search(r"[\u4e00-\u9fff]", product):
+        return product  # 纯英文/ASCII, 无描述, 无需翻译
+    # 中文 → 翻译并缓存
     from pipeline.modules.hypothesis_generator import translate_product
     try:
         en = translate_product(product, cfg) or product
