@@ -6,13 +6,13 @@ description: ''
 url: https://beefree.io
 platform: ''
 founder:
-  name: Ovi Negrean
+  name: ''
   age: 0
   background: ''
   prev_experience: ''
 build:
   tools: []
-  team_size: 1
+  team_size: ''
   tech_stack: ''
 business:
   revenue_mrr: 850000
@@ -27,9 +27,13 @@ acquisition:
   cold_start: ''
   growth_loop: ''
 methodology:
-  core_insight: Built internal tools for a previous startup (Nugget), realized the
-    tool itself had market demand, validated with Kickstarter ($150K in 2 months)
+  core_insight: ''
   key_quote: ''
+  pain_points: []
+  product_insight: ''
+  primary: []
+  cold_start: ''
+  growth_loop: ''
 sources:
 - type: web
   platform: Starter Story
@@ -66,52 +70,5 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-13T15:49:47Z'
-story:
-  paragraphs:
-  - Ovi Negrean first encountered the pain of social media management while working
-    on Nugget, an earlier startup that delivered condensed quotes from books to readers.
-    As his team promoted Nugget across social platforms, they built internal utilities
-    to schedule, curate, and automate posts, saving hours every week. Those internal
-    tools worked so well that Negrean suspected the market might pay for them directly.
-    The earliest version of what became SocialBee was a concierge MVP built on Google
-    Sheets with manual processes, and it was refined through months of iteration rather
-    than a single product sprint.
-  - The idea was validated with a Kickstarter campaign that raised $150,000 within
-    two months, with early backers receiving a 10% discount on future subscriptions.
-    That capital and the accompanying feedback helped Negrean turn the prototype into
-    an all-in-one dashboard designed for small businesses, prioritizing simplicity
-    alongside scheduling, content curation, and automation. A significant engineering
-    hurdle was gaining access to essential APIs, such as Instagram's, which at the
-    time made integrations difficult. Persisting through those challenges let the
-    product reach users who had previously relied on disjointed manual workflows.
-  - After launching, SocialBee grew steadily and became profitable by 2016, eventually
-    surpassing $850,000 in monthly recurring revenue. The platform now serves entrepreneurs
-    and small teams who want to manage multiple social channels from a single dashboard
-    without the cost of an agency. Negrean ran the company with a lean operation,
-    relying on the subscription model and continuous product improvements driven by
-    customer requests. The trajectory demonstrates that a focused tool built from
-    real internal need can produce durable revenue over time.
-  - 'The broader lesson from the project is to treat your own operational pain as
-    a source of ideas: automate what you struggle with, then test whether strangers
-    will pay for the same relief. Negrean''s experience also reinforced the value
-    of validating with real users early and staying open to pivoting when the feedback
-    demanded it. He did not chase a large feature set; instead, he shipped a simple
-    product, let usage shape the roadmap, and let the market guide each iteration.'
-  ai_generated: true
-  verified: false
-  grounded: true
-  ngram_pass: true
-  facts:
-  - '10'
-  - '150000'
-  - '2016'
-  - '850000'
-  - google
-  - instagram
-  - kickstarter
-  - negrean
-  - nugget
-  - ovi
-  - sheets
-  created_at: '2026-08-09T02:09:59Z'
+story: null
 category: content

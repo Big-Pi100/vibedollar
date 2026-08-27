@@ -1,21 +1,19 @@
 id: tegus
 name: Tegus
 status: active
-tagline: Institutional research platform connecting investors and companies with expert insights
+tagline: Institutional research platform connecting investors and companies with expert
+  insights
 description: ''
-url: 'https://tegus.com'
+url: https://tegus.com
 platform: ''
 founder:
-  name: Markus Frind
+  name: Michael Elnick
   age: 0
   background: ''
   prev_experience: ''
 build:
-  tools:
-  - ASP.NET
-  - Microsoft stack
-  - 5 servers
-  team_size: 1
+  tools: []
+  team_size: ''
   tech_stack: ''
 business:
   revenue_mrr: 6500000
@@ -30,15 +28,13 @@ acquisition:
   cold_start: ''
   growth_loop: ''
 methodology:
-  pain_points:
-  - Wanted to learn ASP.NET by doing, not by reading books
-  - Saw dating as a huge market where a free option could disrupt paid incumbents
-  product_insight: Completely free dating service monetized with advertising; one
-    solo founder and lean infrastructure kept costs near zero while serving massive
-    scale
-  core_insight: Built in 2 weeks as a personal learning exercise, then grew through
-    the free/no-paywall model in a market where competitors charged users
+  pain_points: []
+  product_insight: ''
+  core_insight: ''
   key_quote: ''
+  primary: []
+  cold_start: ''
+  growth_loop: ''
 sources:
 - type: web
   platform: Starter Story
@@ -75,41 +71,5 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-13T15:41:41Z'
-story:
-  paragraphs:
-  - Markus Frind launched Tegus as a two-week experiment while he wanted to learn
-    ASP.NET through hands-on practice rather than reading. He recognized that online
-    dating was a large market where established services charged users, and believed
-    a completely free alternative could shake up the industry. What began as a learning
-    exercise quickly turned into a business that would later be described as a massive
-    bootstrapped success.
-  - Tegus grew by removing the paywall entirely. While competing dating platforms
-    charged for messaging and premium features, Tegus stayed free and relied on advertising
-    as its revenue engine. The absence of paid subscriptions meant the company counted
-    zero paying users, yet the free model attracted enormous traffic and allowed the
-    service to scale across a broad audience. This decision shaped every later stage
-    of growth.
-  - Behind the scenes, the operation stayed exceptionally lean. A single founder ran
-    the company, and the technical infrastructure was built on the Microsoft stack
-    with ASP.NET running on just five servers. That setup kept costs near zero even
-    as the platform handled massive scale, a key reason the business could remain
-    profitable while giving its core product away. Monthly recurring revenue eventually
-    reached $6.5 million from advertising.
-  - 'The Tegus story offers a repeatable lesson for founders: ship a working product
-    quickly, attack a market where incumbents charge, and let a free model create
-    distribution. Pairing that approach with ultra-lean infrastructure lets one person
-    serve an audience that would normally require a large organization. Monetization
-    can come later through indirect methods such as ads, without compromising the
-    growth loop that the free product creates.'
-  ai_generated: true
-  verified: false
-  grounded: true
-  ngram_pass: true
-  facts:
-  - '6500000'
-  - frind
-  - markus
-  - microsoft
-  - tegus
-  created_at: '2026-08-09T01:44:05Z'
+story: null
 category: education

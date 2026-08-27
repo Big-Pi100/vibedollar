@@ -6,26 +6,14 @@ description: ''
 url: https://railsautoscale.com
 platform: ''
 founder:
-  name: Two founders with 14 years of e-commerce experience (names not disclosed in
-    snippet)
+  name: ''
   age: 0
   background: ''
   prev_experience: ''
 build:
-  tools:
-  - AWS
-  - go
-  - rust
-  - Ruby
-  - Python
-  - NodeJS
-  - Rails
-  - Node.js
-  - JavaScript
-  - Tailwind
-  - React
-  team_size: 1
-  tech_stack: and tools that Rails Autoscale uses
+  tools: []
+  team_size: ''
+  tech_stack: ''
 business:
   revenue_mrr: 25000
   timeline: Not specified (tool developed over time, agency started in 2022)
@@ -41,9 +29,13 @@ acquisition:
   cold_start: ''
   growth_loop: ''
 methodology:
-  core_insight: Offered free website speed test tool to build trust, then upsold optimization
-    services; leveraged deep e-commerce expertise and a team of 10 developers.
+  core_insight: ''
   key_quote: ''
+  pain_points: []
+  product_insight: ''
+  primary: []
+  cold_start: ''
+  growth_loop: ''
 sources:
 - type: web
   platform: Starter Story
