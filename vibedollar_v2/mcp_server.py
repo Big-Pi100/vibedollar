@@ -719,8 +719,10 @@ def vibe_subscribe(
             return {"ok": False, "error": f"订阅数已达上限 ({active_count}/{sub_limit}), 请升级套餐"}
 
         # 重复订阅检查 (同一 product 不允许重复)
+        # 2026-08-28 (#138 事故): 只查 active 漏 cancelled 旧行 → 重复创建 →
+        # R19 去重误删新 active 行。改为非 cancelled 均视为占用 (含 pending 等)。
         dup = conn.execute(
-            "SELECT id FROM product_subs WHERE api_key=? AND product=? AND status='active'",
+            "SELECT id FROM product_subs WHERE api_key=? AND product=? AND status != 'cancelled'",
             (key, product)).fetchone()
         if dup:
             return {"ok": False, "error": f"已订阅此产品 (id={dup[0]})", "subscription_id": dup[0]}

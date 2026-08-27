@@ -67,3 +67,32 @@ vibe_subscribe 重复检查只查 active → cancelled 行导致重复创建风�
 1. **恢复 138？**（你确认 138 原 status——若 active 且在用 → 建议恢复）
 2. **修 R19 去重逻辑**（保留 active 删除 cancelled）？
 3. **vibe_subscribe 重复检查**含 cancelled？
+
+## 善后执行记录（08-28 04:20 用户批准三项）
+
+### ① 138 已恢复 ✅
+```
+BEGIN;
+DELETE FROM product_subs WHERE id=5;  -- cancelled 旧行 (撞 UNIQUE)
+INSERT INTO product_subs (id=138, api_key=944c..., product='reddit lead
+  generation tool...', status='active', product_id=2, ...);
+COMMIT;
+验证: 138 active | 候选 683 (555 new) 完整保留 (lead_pool sub_id=138
+已关联 — 无需迁移) | 词表 65 (product_id=2 未受影响) | 序列无冲突
+```
+
+### ② R19 去重逻辑（一次性 SQL — 补正确模板）
+```
+正确去重: 保留 active/最近创建, 删 cancelled:
+DELETE FROM product_subs a USING product_subs b
+WHERE a.id < b.id AND a.api_key=b.api_key AND a.product=b.product
+  AND a.status='cancelled';   -- 删旧 cancelled, 保留 active
+错误模式 (R19 事故): GROUP BY min(id) 保留旧行 — 未考虑 status
+```
+
+### ③ vibe_subscribe 重复检查已修 ✅
+```
+mcp_server.py:723 — status='active' → status != 'cancelled'
+(非 cancelled 均视为占用 — 防 cancelled 旧行导致重复创建)
+已部署 + mcp-server 重启
+```
