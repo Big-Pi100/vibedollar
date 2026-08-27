@@ -169,6 +169,26 @@ wrong-mapped 无纠正 三层机制缺失的共同结果。
 相关性审计）——防止同类错配继续污染候选池。
 ```
 
+## 八、存量错配处理执行记录（2026-08-27 13:00，用户确认温和方案）
+
+```
+✅ 标记存量: 14 个错配订阅的 industry 候选 784 条 → reason 前缀
+  [mapping-fixed]（幂等, 0 误标——全 kw_type=industry）——用户评分
+  reject → consume_feedback 30 天自动清理（审计可追溯）
+✅ 删除错配映射: 5 订阅 × 营销类行业 10 条 product_industries 记录
+  （ai-writing-assistant/automation/social-media-scheduling 过度附加）
+  - PlainToolbox: -ai-writing-assistant, -automation（剩 consulting/project-mgmt）
+  - Wisegrid: -automation（剩 consulting/customer-feedback/project-mgmt）
+  - Voris AI tool: -ai-writing-assistant, -automation（剩 chatbot）
+  - DapDip: -3 全删（剩 0——R16 兜底重新分类; 用户实测其获客候选
+    来自词驱动 tail, industry 补漏为噪音——删映射不伤 tail 高分候选）
+  - LyricFast: -2 全删（剩 0——R16 兜底重新分类）
+📌 防复发: R35 已修 map_products null 约束（无匹配→null 待补行业——
+  不再硬选通用行业）+ 周审计 candidate_relevance_audit
+📌 剩余: 词驱动 tail 候选不受影响（高分相关候选保留——DapDip
+  LinkedIn cold outbound 等 72-85 分候选仍在）
+```
+
 *报告: 2026-08-27 01:30 | 数据源: 生产 PG（product_industries/industry_keywords/lead_pool）| 待审批*
 *更新 3（2026-08-27 02:30）: 阶段 2 已执行——15 个"错配"复核后仅 3 个真错配
   ——修正完成: Trademark Wing 删 social-media（保留 legal-docs/consulting）/
