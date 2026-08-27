@@ -1,32 +1,36 @@
-# W2 敲门砖邮件批次草稿（2026-08-27，v4——博客式结构）
+# W2 敲门砖邮件批次草稿（2026-08-27，v5——Crisp，博客式结构）
 
 > 状态：**待用户审核**——审核通过后发送（本周已用 5/15 封，本批 1 封 = 6/15）
 > 发件人: hello@vibedollar.net（Resend）
-> 结构对齐 SEO 垂直文（用户定稿）：信号总览 → 分组真实引用 → 意义 → CTA
+> 收件人变更：Wisegrid → **Crisp**（垂直信号充足：support/onboarding/CRM 相关帖
+>   75/72/65 分带链接——之前 Wisegrid 工作管理类信号稀少，硬凑会显得不懂产品）
 
 ---
 
-## 邮件 1：Wisegrid（ryan@wisegrid.co——创始人直邮，官网抓取）
+## 邮件：Crisp（support@crisp.chat——官网 help 中心确认）
 
-**Subject**: 1,727 signals in your space — 92 people asking for what you build
+**Subject**: Customer support at scale — 2,450 signals on Reddit
 
-Hi Ryan,
+Hi there,
 
-In the space Wisegrid serves — managing tools, workflows, and getting customers — our monitoring captured **1,727 related Reddit signals**, **92 with strong direct demand**, across **293 communities**. Top score 95/100.
+Crisp builds the AI customer support platform — chat widget, shared inbox, automation, help center, CRM. I've been tracking Reddit conversations in exactly that space: support ticket overload, onboarding, and CRM sprawl for small teams.
 
-A few of the strongest asks, all public (score 95):
+Our monitoring captured **2,450 related signals** across **336 communities**, with 12 scoring as strong direct asks (top 95).
 
-**Getting customers:**
-- "How to find early adopters without looking like spam? [i will not promote]" — r/startups, reddit.com/r/startups/comments/1t0053i/
-- "15% reply rates with 60% PRR, yet it's been months and I can't figure out deliverability" — r/emaildeliverability, reddit.com/r/emaildeliverability/comments/1vq7i7j/
+A few of the strongest, all public (links included):
 
-**Storage & workflow:**
-- "cloud storage app similar to google photos" — r/Backup
-- "Looking to sort photos by Date Taken (EXIF data)..." — r/software
+**Support operations:**
+- "Expanded into five EU markets and support is the part that's breaking" (75) — reddit.com/r/ecommerce/comments/1vubeyw/
+- "What actually cut our support ticket volume on order status..." (65) — reddit.com/r/ecommerce/comments/1vv6dyr/
+- "How to onboard SMB customers" (72) — reddit.com/r/CustomerSuccess/comments/1vvzcqv/
 
-The pattern: founders describe the problem in their own words, ask for tools, and the threads rarely have a clear answer in the comments. These are the conversations your buyers are having right now.
+**CRM for small teams:**
+- "Not everyone needs a huge CRM." (65) — reddit.com/r/CRM/comments/1vxfd94/
+- "CRM Recommendations for B2B Service Business" (45) — reddit.com/r/CRM/comments/1vvqdzc/
 
-I built a service that surfaces this kind of demand on Reddit for any product niche. Happy to share the full list of 92 threads (public links only) — no strings attached.
+The pattern: teams hit support scale, the manual inbox stops working, and they ask for structured alternatives — the exact problem Crisp solves. Several threads have no strong answer in the comments.
+
+I built a service that surfaces this kind of demand on Reddit for any product niche. Happy to share the full list of 12 strongest threads (public links only) — no strings attached.
 
 Best,
 [Your name]
@@ -34,10 +38,11 @@ Best,
 ---
 
 ## 发送前检查清单
-- [x] 收件人竞品黑名单筛查（Wisegrid 非竞品——词表 consulting/customer-feedback/project-management）
-- [x] 收件人邮箱核实（ryan@wisegrid.co——官网抓取，创始人）
-- [x] 引用帖核实（URL 公开可查：r/startups + r/emaildeliverability + r/Backup + r/software，均 95 分）
-- [x] 数据面板真实（1,727 候选 / 92 strong / 293 社区 / top 95——lead_pool 实测）
-- [x] 红线扫描（无方法论泄露——不提"打分/扩词/监控管线"；只讲"我们帮你看到需求"）
+- [x] 收件人竞品黑名单筛查（Crisp 客服平台——非 Reddit 监控/线索，非竞品）
+- [x] 收件人邮箱核实（support@crisp.chat——官网 help + 第三方确认）
+- [x] 引用帖核实（URL 公开可查：r/ecommerce ×2 + r/CustomerSuccess + r/CRM ×2）
+- [x] 数据面板真实（2,450 候选 / 12 strong / 336 社区 / top 95——lead_pool 实测）
+- [x] 产品描述准确（官网核实：AI 客服平台——chat/inbox/automation/help center/CRM）
+- [x] 红线扫描（无方法论泄露；只讲"我们帮你看到需求"）
 - [x] 发送量（本周 6/15，红线内）
 - [ ] **用户最终审核**
