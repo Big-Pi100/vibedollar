@@ -225,3 +225,21 @@
 ```
 ⏳ 待首批评分（营销订阅评分历史 0——自本规范起, 每次领用候选后补评分）
 ```
+
+---
+
+## 七、SEO 范文发布（08-27——六-f 单产品垂直文首篇）
+
+```
+✅ 范文 v1 复查: 中文/跨产品泛盘点/无 SEO 定向 → 弃用（六-f 驳回原因实锤）
+✅ 重做: 单产品垂直文《Small B2B Operators Are Asking for ZoomInfo
+  Alternatives on Reddit (12 Signals)》——LeadSleuth 垂直领域
+  （B2B 线索获取）: 12 条 95 分真实帖 → 4 类求助聚类 + 失败模式
+✅ 流程: 英文（对齐 blog 体系）+ humanizer 去 AI 味 + 红线扫描通过
+  + 六-b URL 抽验（来自监控库, 公开可查）
+✅ 发布: site/blog/b2b-leadgen-reddit-demand/（生产 HTTP 200）
+  + sitemap 17 urls + IndexNow 推送 200
+📌 发现: deploy.yml paths 不含 site/** → site 变更不触发 Actions
+  （blog 部署靠 knowledge 变更捎带, 不可靠）——本次手动 scp 部署;
+  修复待请示
+```
