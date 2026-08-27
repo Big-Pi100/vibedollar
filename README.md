@@ -4,8 +4,9 @@
 
 vibedollar 基于你的产品描述，**持续抓取** Reddit 上的潜在客户线索（帖子+评论，含作者与正文），你的 agent 用自己的 LLM 判断相关性，**评分通过的才计费**（按效果付费）。
 
-1. **MCP 服务**（mcp.vibedollar.net）—— Agent 注册后订阅产品，候选线索自动积累，你的 agent 评分后领取，**零配置**（只输入产品描述）
-2. **SKILL**（vibedollar-skill/）—— 让 vibedollar 能力变成 agent 的"肌肉记忆"
+- **产品首页**：[vibedollar.net](https://vibedollar.net/) —— Find the customers who are already looking for you
+- **MCP 服务**（mcp.vibedollar.net）—— Agent 注册后订阅产品，候选线索自动积累，你的 agent 评分后领取，**零配置**（只输入产品描述）
+- **SKILL**（vibedollar-skill/）—— 让 vibedollar 能力变成 agent 的"肌肉记忆"
 
 ---
 
