@@ -287,18 +287,26 @@ def _build_kw_table(product: str, limit: int = 30, product_id: int = 0) -> str:
     return "\n".join(lines) if len(lines) > 1 else "  (no keyword data yet)"
 
 
-def _get_product_desc(product: str) -> str:
+def _get_product_desc(product: str, product_id: int = 0) -> str:
     """读 product_subs 的 product_en/sd_json 作为产品描述上下文 (2026-08-27 B2)。
 
+    优先按 product_id 查 (同名变体防漏), 兜底按 product 名。
     描述为空时返回空串 (扩词上下文不含描述, 兼容旧数据)。
     """
     try:
         from vibedollar_v2.pipeline.db import db_conn
         conn = db_conn()
-        row = conn.execute(
-            "SELECT product_en, sd_json FROM product_subs "
-            "WHERE product=? AND status='active' ORDER BY id DESC LIMIT 1",
-            (product,)).fetchone()
+        row = None
+        if product_id > 0:
+            row = conn.execute(
+                "SELECT product_en, sd_json FROM product_subs "
+                "WHERE product_id=? AND status='active' ORDER BY id DESC LIMIT 1",
+                (product_id,)).fetchone()
+        if not row:
+            row = conn.execute(
+                "SELECT product_en, sd_json FROM product_subs "
+                "WHERE product=? AND status='active' ORDER BY id DESC LIMIT 1",
+                (product,)).fetchone()
         if row:
             parts = [p for p in (row[0] or "", row[1] or "") if p and p.strip()]
             if parts:
@@ -357,7 +365,7 @@ def llm_optimize_kw_subs(product: str, product_id: int = 0, direction: str = "no
                f"## Product\n{product}")
         # 2026-08-27 (product-description-fix-plan B2): 产品描述上下文 —
         # product_en/sd_json 填充后扩词立即受益 (无描述则原样)
-        _desc = _get_product_desc(product)
+        _desc = _get_product_desc(product, product_id)
         if _desc:
             ctx += f"\n## Product description\n{_desc}"
         prompt_filled = prompt.replace("{kw_table}", kw_table) \

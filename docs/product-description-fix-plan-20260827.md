@@ -62,3 +62,17 @@
 📌 失败 19 待人工补 (域名探测猜错: Marketing Max/Kommodo/Gymdesk 等)
 📌 待部署: mcp_server.py/optimizer.py 生产生效需重启 v3-backend (请示中)
 ```
+
+## 部署与补查（21:10）
+
+```
+✅ v3-backend + mcp-server 重启 (用户 review 授权) — B1/B2 生产生效
+   (v3-scheduler 启动 + Uvicorn 8769 正常)
+✅ _get_product_desc 支持 product_id 优先 (review 观察 1)
+✅ TestimonialTo 补填 (官网确认: capture/measure/showcase customer love)
+📌 product_en 非空 101/119
+📌 待人工补 6 (不猜 — 刚学教训): Frictionless Guest / CDP Bluebot /
+   Flower Wand / AudioToText.run / Perimetery PRO / Pizzaboxbanksiagrove
+📌 sd_json 仍空 (review 观察 2 — 打分 supply_demand 上下文待 LLM 提取路,
+   后续)
+```
