@@ -102,7 +102,17 @@ def guard(cfg=None) -> dict:
             cand_rows.append((cand, sid, api_key, tier))
         cand_rows.sort(key=lambda x: x[0])
         for cand, sid, api_key, tier in cand_rows:
-            d = daily_output(api_key, tier, sid)
+            # A 修复 (2026-08-28 guard 降级): 循环体整体 try/except —
+            # daily_output 等前置步骤抛异常 (如 LLM connection pool
+            # exhausted — 词驱动规模副作用) 不再炸整轮 guard:
+            # 该订阅记 fail continue, 其余订阅继续检查
+            try:
+                d = daily_output(api_key, tier, sid)
+            except Exception as _de:  # noqa: BLE001
+                results.append({"api_key": str(api_key)[:12], "sid": sid,
+                                "triggered": False,
+                                "reason": f"guard err {str(_de)[:80]}"})
+                continue
             if d.get("ok") or cand >= OPT_TRIGGER_THRESHOLD:
                 results.append({**d, "triggered": False,
                                 "reason": "ok" if d.get("ok") else "stock ok"})

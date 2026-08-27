@@ -181,6 +181,12 @@ def call_llm(prompt: str, context: str, config: Config, max_tokens: int = None,
                 },
                 timeout=tmo,
             )
+            # C 修复 (2026-08-28): HTTP 错误识别 — 429/5xx 显式抛错触发
+            # 重试 (当前 3 次/退避), 避免 JSON 解析含糊错误; 错误文本保留
+            if r.status_code >= 400:
+                _body = r.text[:160].replace("\n", " ")
+                raise ConnectionError(
+                    f"DeepSeek HTTP {r.status_code}: {_body}")
             data = r.json()
             # 用量统计 (2026-08-20): usage 来自 API 响应, 失败不影响调用
             _u = (data.get("usage") or {})
