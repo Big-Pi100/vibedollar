@@ -49,3 +49,10 @@
 | GummySearch | Reddit 找客户 |
 | RankedByAI | AI 搜索可见性监控 |
 | Scalestack | B2B 数据 enrichment |
+
+## 追加（2026-08-27 19:50 候选帖筛查）
+- **Nektr**（Reddit 营销/找客户——候选帖: first users/get clients from
+  Reddit/monitor Reddit for lead gen）
+- **Voris AI tool**（Reddit 找客户/品牌监控——候选帖: find leads/brand
+  mentions on Reddit/find potential users）
+- 均由营销池退订 → 竞品账号 comp_01 统一监控
