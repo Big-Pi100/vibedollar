@@ -1,6 +1,8 @@
-# Small B2B Operators Are Asking for ZoomInfo Alternatives on Reddit (12 Signals)
+# Who's Asking for a B2B Lead Finder Like LeadSleuth on Reddit (12 Signals)
 
 > Data source: 12 posts collected from public Reddit communities, Aug 2026. Quotes are verbatim, links included.
+
+LeadSleuth is a B2B lead-finding tool: you feed it a company or a person, and it returns contact emails, identifies anonymous website visitors, and builds prospect lists — the kind of data that normally comes with an enterprise price tag. This report looks at whether small B2B operators on Reddit are actually asking for that.
 
 ## The signal, at a glance
 
