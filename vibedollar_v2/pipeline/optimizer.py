@@ -287,7 +287,29 @@ def _build_kw_table(product: str, limit: int = 30, product_id: int = 0) -> str:
     return "\n".join(lines) if len(lines) > 1 else "  (no keyword data yet)"
 
 
+def _get_product_desc(product: str) -> str:
+    """读 product_subs 的 product_en/sd_json 作为产品描述上下文 (2026-08-27 B2)。
+
+    描述为空时返回空串 (扩词上下文不含描述, 兼容旧数据)。
+    """
+    try:
+        from vibedollar_v2.pipeline.db import db_conn
+        conn = db_conn()
+        row = conn.execute(
+            "SELECT product_en, sd_json FROM product_subs "
+            "WHERE product=? AND status='active' ORDER BY id DESC LIMIT 1",
+            (product,)).fetchone()
+        if row:
+            parts = [p for p in (row[0] or "", row[1] or "") if p and p.strip()]
+            if parts:
+                return "\n".join(parts)[:500]
+    except Exception:  # noqa: BLE001 - 描述读取失败不影响扩词主流程
+        return ""
+    return ""
+
+
 def _build_sub_table(limit: int = 30) -> str:
+    """构建 subreddit 表现表 (V3 表现, 限 top limit)。"""
     conn = _conn()
     try:
         rows = conn.execute(
@@ -333,6 +355,11 @@ def llm_optimize_kw_subs(product: str, product_id: int = 0, direction: str = "no
         ctx = (f"## Keyword performance\n{kw_table}\n\n"
                f"## Subreddit performance\n{_build_sub_table()}\n\n"
                f"## Product\n{product}")
+        # 2026-08-27 (product-description-fix-plan B2): 产品描述上下文 —
+        # product_en/sd_json 填充后扩词立即受益 (无描述则原样)
+        _desc = _get_product_desc(product)
+        if _desc:
+            ctx += f"\n## Product description\n{_desc}"
         prompt_filled = prompt.replace("{kw_table}", kw_table) \
                               .replace("{sub_table}", _build_sub_table()) \
                               .replace("{product}", product) \

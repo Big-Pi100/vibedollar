@@ -775,6 +775,18 @@ def vibe_subscribe(
 
     threading.Thread(target=_v3_immediate, args=(sub_id,), daemon=True).start()
 
+    # 异步抓官网简介填 product_en (2026-08-27, product-description-fix-plan B1)
+    # 不阻塞订阅返回; 失败降级留空 (C 存量回填/人工兜底)
+    def _fetch_desc(sid: int, prod: str):
+        try:
+            from vibedollar_v2.pipeline.desc_fetch import fetch_and_save_desc
+            ok = fetch_and_save_desc(sid, prod)
+            print(f"[desc-fetch] sub={sid} {prod[:20]}: {'ok' if ok else 'skip/no-tagline'}")
+        except Exception as e:  # noqa: BLE001
+            print(f"[desc-fetch] sub={sid} err={e}")
+
+    threading.Thread(target=_fetch_desc, args=(sub_id, product), daemon=True).start()
+
     return {
         "ok": True,
         "subscription_id": sub_id,
