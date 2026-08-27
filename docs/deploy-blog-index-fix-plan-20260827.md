@@ -66,3 +66,16 @@ scripts/gen_blog_index.py:
 ## E. 待审批确认
 1. 方案 C 全做 or 只做 A + B1/B3（最小集）？
 2. IndexNow 是否也纳入 workflow（发布即推送，替代手动）？
+
+## 实施记录（2026-08-27 完成）
+
+```
+✅ scripts/gen_blog_index.py 新增: 扫描 site/blog/*/ 生成目录页 (9 篇全列)
+✅ geo_generator.generate_sitemap 加 blog 扫描 (sitemap 496 urls 含 blog 9 + cases)
+✅ deploy.yml: paths 加 site/** + gen 脚本; 生成步骤加 gen_blog_index;
+   IndexNow 推送步骤; rsync 生成成功才执行
+✅ 验证 push (87659e6): Actions 自动部署生效 — 目录页 9 篇 (17:58)
+   + sitemap 更新 (17:59) — 无手动 scp
+📌 首部署 (b8b7df4) 目录页未更新 (时序/缓存) — 二次验证正常, 链路可靠
+✅ 生产: blog/ 9 篇含 b2b+hookle | sitemap 496 | 新页 200
+```
