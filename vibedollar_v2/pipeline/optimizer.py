@@ -308,7 +308,11 @@ def _get_product_desc(product: str, product_id: int = 0) -> str:
                 "WHERE product=? AND status='active' ORDER BY id DESC LIMIT 1",
                 (product,)).fetchone()
         if row:
-            parts = [p for p in (row[0] or "", row[1] or "") if p and p.strip()]
+            parts = []
+            for _p in (row[0] or "", row[1] or ""):
+                _p = (_p or "").strip()
+                if _p and _p not in ("''", '"'):
+                    parts.append(_p)
             if parts:
                 return "\n".join(parts)[:500]
     except Exception:  # noqa: BLE001 - 描述读取失败不影响扩词主流程

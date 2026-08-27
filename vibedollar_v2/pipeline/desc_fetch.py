@@ -124,8 +124,8 @@ def fetch_and_save_desc(sub_id: int, product: str, conn=None) -> bool:
             "SELECT product_en FROM product_subs WHERE id=?", (sub_id,)).fetchone()
         if not row:
             return False
-        if row[0] and row[0].strip():
-            return True  # 已填, 跳过
+        if row[0] and row[0].strip() and row[0].strip() not in ("''", '"'):
+            return True  # 已填 (排除字面引号污染 — 2026-08-27 事故 f34470b)
         desc = fetch_product_desc(product)
         if not desc:
             return False  # 未找到官网/tagline, 留空等 C/人工
