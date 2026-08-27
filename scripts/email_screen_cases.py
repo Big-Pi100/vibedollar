@@ -12,7 +12,7 @@ import urllib.request
 
 socket.setdefaulttimeout(8)
 
-TARGETS = ["Voris AI tool", "Zyncli", "RankedByAI", "Ben's Bites", "Kommodo", "LUMIQ", "Marketing Max", "Mostly Metrics",
+TARGETS = ["Crisp", "Refine", "Flower Wand", "Nektr", "Wisegrid", "PlainToolbox", "Voris AI tool", "Ben's Bites", "Kommodo", "LUMIQ", "Marketing Max", "Mostly Metrics",
            "Strategy Breakdowns", "Superpath Job Board App", "Vivor", "Gymdesk",
            "Jennifer Maker", "Live Tourney", "Parseur", "Puff Count", "Truebase",
            "Notion Forms", "viral.app", "StandOut CV", "OutboundSync", "Typeshare",
