@@ -339,3 +339,24 @@
    评分≥3 走 _pool_raw 免系统打分 → LLM 成本回落
    (当前 0 评分 → 永续全量打分 → ¥85.98/日高位)
 ```
+
+## 十四、SEO/GEO P0 内容层硬伤修复（08-28 02:53 完成）
+
+```
+✅ P0-1 案例错位 14 个修复 (官网查证):
+   知名品牌 6: tegus/nylas/jotform/linear/happyfox/cloudforecast
+   重复组 8: beefree/beel/LACRM/rails_autoscale/pluma/seotesting/convertcom/sniply
+   → 页面 + llms.txt 验证生效 (Tegus dating 3→0 次)
+✅ P0-2 llms.txt 双定位 (产品 intro/Product/How it works + Cases + MCP)
+✅ P0-3 robots 澄清: 双段=Cloudflare Content-Signal 注入 (search=yes/
+   ai-train=no) — 与 GEO 意图一致, 无需改
+✅ P0-4 IndexNow 验证: key URL 200 + 推送 202 接收; GSC 受无 Google
+   账号约束 (被动等爬)
+✅ enrich ALL_FIELDS 加 tagline grounding (防复发)
+📌 待办: founder 字段查证 (tegus Markus Frind 等 — 页面显示错位 founder)
+```
+
+## 待办队列（追加）
+```
+⑩ founder 字段查证 (案例页错误 founder — tegus=Markus Frind(PoF) 等)
+```
