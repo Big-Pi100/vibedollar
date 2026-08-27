@@ -70,6 +70,16 @@ def main():
     for product in products:
         if not load:
             print("  ⚠️ 账号池耗尽"); break
+        # 入库过滤 (2026-08-27 用户定稿): 域名抓不到官网的产品不入库 —
+        # 无产品描述基础 (扩词/打分/邮件全依赖)
+        try:
+            from vibedollar_v2.pipeline.desc_fetch import fetch_product_desc
+            _desc = fetch_product_desc(product)
+            if not _desc:
+                print(f"  ⛔ {product}: 官网抓取失败 (域名探测无结果) — 过滤不入库")
+                continue
+        except Exception as _e:  # noqa: BLE001 - 过滤逻辑失败不阻塞 (保守放行)
+            print(f"  ⚠️ {product}: 域名预检异常 {str(_e)[:40]} — 放行")
         best = min(load.items(), key=lambda x: x[1][1])
         key, (tier, n) = best
         try:
