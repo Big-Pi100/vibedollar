@@ -39,12 +39,23 @@ def _usage_db():
         caller TEXT DEFAULT '',
         prompt_tokens INTEGER DEFAULT 0,
         completion_tokens INTEGER DEFAULT 0,
+        cache_hit_tokens INTEGER DEFAULT 0,
+        cache_miss_tokens INTEGER DEFAULT 0,
         ok INTEGER DEFAULT 1,
         err TEXT DEFAULT '',
         err_ms INTEGER DEFAULT 0)"""
     if is_pg():
         conn = db_conn()
         conn.execute(_TEMPLATE)
+        # 2026-08-28: 缓存字段 (PG 已有表 ALTER 加列 — 巡检观察降本)
+        try:
+            conn.execute("ALTER TABLE llm_usage ADD COLUMN IF NOT EXISTS "
+                         "cache_hit_tokens INTEGER DEFAULT 0")
+            conn.execute("ALTER TABLE llm_usage ADD COLUMN IF NOT EXISTS "
+                         "cache_miss_tokens INTEGER DEFAULT 0")
+            conn.commit()
+        except Exception:  # noqa: BLE001
+            pass
         conn.commit()
         return conn
     db = _Path(_os.getenv("VIBEDOLLAR_DB", ""))
@@ -60,8 +71,12 @@ def _usage_db():
 
 def _record_usage(model: str, prompt_tokens: int, completion_tokens: int,
                   ok: bool = True, err: str = "", err_ms: int = 0,
-                  caller: str | None = None) -> None:
-    """记录一次 LLM 调用 (失败也记, tokens=0)。统计失败不影响调用。"""
+                  caller: str | None = None,
+                  cache_hit: int = 0, cache_miss: int = 0) -> None:
+    """记录一次 LLM 调用 (失败也记, tokens=0)。统计失败不影响调用。
+
+    2026-08-28: 加 cache_hit/cache_miss (巡检观察缓存降本)。
+    """
     try:
         # 调用方识别: 显式 caller 优先 (2026-08-21 Review H3 —
         # 线程内 inspect.stack 失真, 调用方显式传), 否则 call_llm 上层函数名
@@ -74,9 +89,11 @@ def _record_usage(model: str, prompt_tokens: int, completion_tokens: int,
         try:
             c.execute(
                 "INSERT INTO llm_usage (ts, model, caller, prompt_tokens, "
-                "completion_tokens, ok, err, err_ms) VALUES (?,?,?,?,?,?,?,?)",
+                "completion_tokens, cache_hit_tokens, cache_miss_tokens, "
+                "ok, err, err_ms) VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (time.strftime("%Y-%m-%d %H:%M:%S"), model, caller[:40],
                  int(prompt_tokens or 0), int(completion_tokens or 0),
+                 int(cache_hit or 0), int(cache_miss or 0),
                  int(ok), str(err)[:100], int(err_ms)))
             c.commit()
         finally:

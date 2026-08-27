@@ -74,8 +74,19 @@ try:
         WHERE ts >= ?""", (_today0,)).fetchone()
     if r:
         n, pt, ct = r
+        # 2026-08-28: 缓存命中观察 (DeepSeek context caching 降本)
+        # 实际成本 = miss×全价 + hit×0.02/1M + completion×全价
+        _cr = c.execute("""SELECT COALESCE(SUM(cache_hit_tokens),0),
+            COALESCE(SUM(cache_miss_tokens),0) FROM llm_usage
+            WHERE ts >= ?""", (_today0,)).fetchone()
+        hit, miss = (_cr or (0, 0))
         OUT["cost"] = {"n": n, "pt": pt, "ct": ct,
-                       "yuan": round(pt * 1.94e-6 + ct * 5.81e-6, 2)}
+                       "yuan": round(pt * 1.94e-6 + ct * 5.81e-6, 2),
+                       "cache_hit": hit, "cache_miss": miss,
+                       "cache_hit_rate": round(100.0 * hit / (hit + miss), 1)
+                       if (hit + miss) > 0 else 0.0,
+                       "yuan_real": round(miss * 1.94e-6 + hit * 0.04e-6
+                                          + ct * 5.81e-6, 2)}
         # R8 (2026-08-25): 24h 增量成本 (vs 昨日前 24h — 上浮趋势监控)
         _h24 = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - 86400))
         r24 = c.execute("""SELECT COUNT(*), COALESCE(SUM(prompt_tokens),0),

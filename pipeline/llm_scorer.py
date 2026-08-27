@@ -134,7 +134,9 @@ def _score_one(payload: dict, product: str, config, supply_demand: dict | None =
                 _u = (data.get("usage") or {})
                 _record_usage(config.llm_model, _u.get("prompt_tokens", 0),
                               _u.get("completion_tokens", 0),
-                              caller=f"score:{product[:20]}")
+                              caller=f"score:{product[:20]}",
+                              cache_hit=_u.get("prompt_cache_hit_tokens", 0),
+                              cache_miss=_u.get("prompt_cache_miss_tokens", 0))
             except Exception:  # noqa: BLE001 — 统计不影响打分
                 pass
             text_out = data["choices"][0]["message"]["content"]
