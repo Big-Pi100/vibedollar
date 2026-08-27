@@ -259,3 +259,18 @@
       StandOut CV / Typeshare / ProsperStack
 📌 订阅池 99/100 满 — 8 个待位: 现有产品处理完 (敲门砖/blog) 退订后补
 ```
+
+## 九、释放替换位（08-27 18:50 滚动模型首轮运转）
+
+```
+✅ LeadSleuth(sub202, mkt_04) 退订 — blog 已产 (垂直文 b2b-leadgen
+   reddit-demand) = 完整管线完成 → vibe_unsubscribe (候选保留)
+✅ Marketing Max 补位 (sub261, mkt_04) — 冷门筛选第二批 8 候选中
+   价值最高 (max@martycapital.com 创始人直邮)
+📌 池 99/100 — 剩 7 候选取待位
+📌 替换位机制: 处理动作 (写 blog/敲门砖) → 退订 → 补位
+📌 候选最充足待处理 (垂直文素材): Crisp 2450 / Nektr 2097 /
+   Refine 1988 / PlainToolbox 1937 / Wisegrid 1882 / Flower Wand 1853 /
+   RankedByAI 1712 / Plausible 1675 / Zyncli 1629 / Voris 1578
+⚠️ 教训: vibe_unsubscribe 需 VIBEDOLLAR_DB_MODE=postgres (否则写 SQLite 错库)
+```
