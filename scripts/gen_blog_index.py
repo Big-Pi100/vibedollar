@@ -1,6 +1,6 @@
 """生成 blog 目录页 — 扫描 site/blog/*/index.html 自动列文章 (2026-08-27)。
 
-替代手写列表 (hookle/b2b 漏页教训): 扫描目录 → 提取日期/标题/描述
+替代手写列表 (hookle/b2b 漏页教训); 部署链修复后随 site 变更触发: 扫描目录 → 提取日期/标题/描述
 → 按日期倒序生成卡片 → 保留 head/style/header/footer。
 
 用法: python gen_blog_index.py [--site-dir /opt/vibedollar/site] [--dry]
