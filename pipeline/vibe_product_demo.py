@@ -1,5 +1,10 @@
 """
-案例知识库自动发现管线 — 搜索成功产品案例入库
+客户线索库（案例知识库自动发现管线）— 搜索成功产品案例入库
+
+（用户定名 2026-08-27: "batch" 命令行参数名废弃, 功能名 = 客户线索库——
+ 从 Starter Story 抓成功产品案例 → LLM 提取 → 写入 knowledge/cases）
+数据源: Starter Story 官网 (batch_fetch_starter.get_slugs 428 slugs) —
+  与营销订阅 Reddit 候选 (lead_pool) 是两条独立线。
 
 用法：
   python pipeline/vibe_product_demo.py              # 全自动：搜索→提取→展示候选案例
