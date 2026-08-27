@@ -1,9 +1,14 @@
 name: Deploy vibedollar site
 
 # 自动部署: push 到 main 且涉及站点数据/生成器变化时
-# ① 重新生成 site/ → ② rsync 到 VPS
+# ① 重新生成 site/ → ② rsync 到 VPS → ③ IndexNow 推送
 # 缓存策略: Nginx 已对 HTML/txt/xml 设置 60s 短缓存, 部署后 1 分钟内自动生效, 无需 purge
-# 注意: 若未来要恢复 purge, 需要 token 含 Zone>Cache Purge>Purge 权限
+# 2026-08-27 修复 (deploy-blog-index-fix-plan-20260827):
+#   - paths 加 site/** + gen 脚本 (B1/B2: site 变更此前不触发部署)
+#   - 生成步骤加 gen_blog_index (A: 目录页自动更新, 替代手写漏页)
+#   - sitemap 由 geo_generator.generate_sitemap 生成 (已含 blog, B3)
+#   - rsync 生成成功才执行 (原生顺序保证, B4)
+#   - IndexNow 推送步骤 (发布即推送, 替代手动)
 on:
   push:
     branches: [main]
@@ -12,6 +17,10 @@ on:
       - 'pipeline/geo_site_generator.py'
       - 'pipeline/geo_store.py'
       - 'pipeline/geo_models.py'
+      - 'site/**'
+      - 'scripts/gen_blog_index.py'
+      - 'scripts/gen_sitemap.py'
+      - 'scripts/push_indexnow.py'
   workflow_dispatch: # 手动触发: Actions → Deploy → Run workflow
 
 jobs:
@@ -32,8 +41,11 @@ jobs:
       - name: Generate static site
         run: |
           PYTHONPATH=. python pipeline/geo_site_generator.py
+          python scripts/gen_blog_index.py --site-dir site
           echo "Generated files:"
           find site -name '*.html' | wc -l
+          echo "sitemap urls:"
+          grep -c '<url>' site/sitemap.xml
 
       - name: Deploy to VPS (rsync)
         uses: easingthemes/ssh-deploy@v5.1.0
@@ -43,7 +55,7 @@ jobs:
           REMOTE_USER: ubuntu
           SOURCE: 'site/'
           TARGET: '/opt/vibedollar/site'
-          EXCLUDE: ''
+          EXCLUDE: 'node_modules'
           ARGS: '-avz --delete --exclude=node_modules'
 
       # ① 知识库同步: rsync 只部署 site/, knowledge/ 需单独同步到 mcp-server 数据源
@@ -58,3 +70,13 @@ jobs:
           ssh -o StrictHostKeyChecking=no -i /tmp/ssh_key ubuntu@43.160.214.151 \
             "tar xzf /tmp/kb.tar.gz -C /opt/vibedollar/knowledge/ && echo 'knowledge synced'"
           rm -f /tmp/ssh_key /tmp/kb.tar.gz
+
+      # ② IndexNow 推送 (2026-08-27 新增): 部署后推送 sitemap URL 前 5 条
+      # (生产机跑, key 文件在 site 根; push_indexnow.py 接收位置参数 urls)
+      - name: Push IndexNow
+        run: |
+          echo "${{ secrets.VPS_SSH_KEY }}" > /tmp/ssh_key
+          chmod 600 /tmp/ssh_key
+          ssh -o StrictHostKeyChecking=no -i /tmp/ssh_key ubuntu@43.160.214.151 \
+            "cd /opt/vibedollar && URLS=\$(grep -oE '<loc>[^<]+' site/sitemap.xml | sed 's/<loc>//' | head -5) && /opt/vibedollar/venv/bin/python scripts/push_indexnow.py \$URLS 2>&1 | tail -2 || echo 'IndexNow skip (key/脚本缺失)'"
+          rm -f /tmp/ssh_key

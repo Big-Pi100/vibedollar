@@ -393,7 +393,11 @@ def generate_llms_txt(cases: list[dict]) -> str:
 
 
 def generate_sitemap(cases: list[dict]) -> str:
-    """生成 sitemap.xml — 首页 + 案例页 + 产品页 (pricing/terms/privacy)。"""
+    """生成 sitemap.xml — 首页 + 案例页 + 产品页 + blog 文章页 (2026-08-27 补 blog)。
+
+    blog 扫描: site/blog/*/index.html 存在 → 文章页 URL (R30 gen_sitemap 同思路,
+    修复 blog 从未进 sitemap 的 SEO 缺陷——deploy-blog-index-fix-plan-20260827)。
+    """
     urls = [f"<url><loc>{DOMAIN}/</loc></url>"]
     urls += [
         f"<url><loc>{DOMAIN}/pricing.html</loc></url>",
@@ -401,6 +405,11 @@ def generate_sitemap(cases: list[dict]) -> str:
         f"<url><loc>{DOMAIN}/privacy.html</loc></url>",
     ]
     urls += [f'<url><loc>{DOMAIN}/cases/{c["slug"]}/</loc></url>' for c in cases]
+    blog_dir = SITE_DIR / "blog"
+    if blog_dir.is_dir():
+        for d in sorted(blog_dir.iterdir()):
+            if d.is_dir() and (d / "index.html").exists():
+                urls.append(f"<url><loc>{DOMAIN}/blog/{d.name}/</loc></url>")
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
