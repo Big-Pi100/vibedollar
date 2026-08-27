@@ -49,3 +49,16 @@
 1. 全做 or 最小集？
 2. product_desc 参数：手动传 or 自动抓官网（建议**自动抓**——清单产品大多有官网，减少人工）
 3. 回填范围：营销池 98 + 竞品池 9 = 107 全回填？
+
+## 实施记录（2026-08-27 批准全做）
+
+```
+✅ B1 vibe_subscribe 异步抓官网 (desc_fetch.py) — 订阅后自动填 product_en,
+   不阻塞返回, 失败降级留空
+✅ B2 扩词接收描述 — llm_optimize_kw_subs ctx 加 Product description
+   (读 product_en/sd_json)
+✅ C 存量回填 — backfill_product_desc.py: 已填 63 | 跳过 37 | 失败 19
+   (119 active) → product_en 非空 100/119; Crisp 等已填
+📌 失败 19 待人工补 (域名探测猜错: Marketing Max/Kommodo/Gymdesk 等)
+📌 待部署: mcp_server.py/optimizer.py 生产生效需重启 v3-backend (请示中)
+```
