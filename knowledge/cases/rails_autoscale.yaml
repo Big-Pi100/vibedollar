@@ -1,10 +1,9 @@
 id: rails_autoscale
 name: Rails Autoscale
 status: active
-tagline: Website speed optimization agency offering free speed tests and paid optimization
-  services for e-commerce sites.
+tagline: Autoscaling that just works for Ruby, Node, Python
 description: ''
-url: ''
+url: https://railsautoscale.com
 platform: ''
 founder:
   name: Two founders with 14 years of e-commerce experience (names not disclosed in
