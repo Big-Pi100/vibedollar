@@ -6,6 +6,8 @@ LeadSleuth is a B2B lead-finding tool: you feed it a company or a person, and it
 
 ## The signal, at a glance
 
+Full monitoring picture for the B2B lead-finding niche: **1,430 related signals** captured, **120 strong**, 12 medium, across **273 communities**. Top score 95/100. The 12 posts below are the highest-signal subset — direct asks, deduplicated, all scoring 95 (one 92).
+
 Three separate threads in r/digital_marketing ask the same thing, almost word for word:
 
 > "small business zoominfo alternatives? need contact data minus the enterprise pricing"
