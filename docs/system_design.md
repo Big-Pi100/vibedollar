@@ -6,6 +6,8 @@
 > 上游输入：Phase 2 内容增强 PRD（已确认）、`docs/vibedollar-product-decisions.md`、`docs/vibedollar-data-growth.md`、`docs/geo-phase1-design.md`、knowledge/ 实际数据抽样
 > 约束：只读设计（不改代码）；复用现有能力（`fetch_business_page` / `_extract_page_signals` / `call_llm` / `anysearch` / checkpoint 模式）；不引入新第三方依赖；与现有 batch/grounding 架构保持一致。
 
+> **术语定名（2026-08-27 用户拍板）**：本文档中 "batch 导入"（`vibe_product_demo.py --batch`）的功能名 = **客户线索库**（从 Starter Story 抓成功产品案例 → LLM 提取 → `knowledge/cases`）。CLI 参数名 `--batch` 保留（代码兼容），日常叫法/报告统一用"客户线索库"。与营销订阅 Reddit 候选（lead_pool）独立。
+
 ---
 
 # Part A: 系统设计
