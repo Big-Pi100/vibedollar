@@ -1,18 +1,18 @@
 id: nylas
 name: Nylas
 status: active
-tagline: iOS app for manifestation and daily intention-setting
+tagline: Email, calendar and meeting API platform for developers
 description: ''
-url: ''
+url: https://nylas.com
 platform: ''
 founder:
-  name: Sarah
+  name: Gleb Polyakov
   age: 0
   background: ''
   prev_experience: ''
 build:
   tools: []
-  team_size: 1
+  team_size: ''
   tech_stack: ''
 business:
   revenue_mrr: 6300000
@@ -27,15 +27,13 @@ acquisition:
   cold_start: ''
   growth_loop: ''
 methodology:
-  pain_points:
-  - People struggle to stay consistent with manifestation and journaling practices
-  - No dedicated, engaging mobile experience for this ritual
-  product_insight: A simple, focused iOS app built in 60 days that rode the 'Year
-    of iOS' wave and leveraged the founder's existing personal following for initial
-    traction.
-  core_insight: Fast solo build + founder audience + timely App Store trend = $300K/month
-    breakout
+  pain_points: []
+  product_insight: ''
+  core_insight: ''
   key_quote: ''
+  primary: []
+  cold_start: ''
+  growth_loop: ''
 sources:
 - type: web
   platform: Starter Story
@@ -72,48 +70,5 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-13T15:42:19Z'
-story:
-  paragraphs:
-  - Sarah noticed that many people who were drawn to manifestation and journaling
-    struggled to stay consistent, and no dedicated mobile experience made the ritual
-    feel engaging enough. She decided to build a simple, focused iOS app called Nylas
-    for daily intention-setting. Working alone, she shipped the first version in 60
-    days, deliberately keeping the feature set small to support a core habit rather
-    than trying to cover every possible use case. The pain point was clear, and she
-    wanted to validate it before adding complexity.
-  - 'Because Sarah had already built a personal following, she could place the app
-    in front of an interested audience from day one. The timing also helped: the release
-    came as part of the "Year of iOS" wave and rode a broader App Store trend that
-    pushed wellness and ritual apps into the spotlight. That combination of founder-led
-    distribution and a favorable platform moment produced early traction quickly.
-    Instead of spending heavily on paid ads, she leaned on her existing credibility,
-    and the momentum carried the app past the initial launch and into breakout status.'
-  - On the business side, Nylas reached roughly $300K in monthly revenue, an unusual
-    result for a solo builder running a lean product. That revenue came from giving
-    users a dedicated, engaging place to set intentions every day, a specific solution
-    to a clearly felt frustration. With a small codebase and a 60-day build cycle,
-    the operation stayed affordable and nimble, and the App Store trend amplified
-    what was already a well-matched product. The economics worked because growth and
-    revenue came from the intersection of product focus, audience trust, and timing.
-  - 'The reusable lesson from this case is that a fast solo build can be enough when
-    the founder already has an audience and is willing to ride a rising platform wave.
-    Sarah shipped within 60 days instead of waiting for perfection, used her personal
-    following to create initial traction, and let the "Year of iOS" trend carry the
-    rest. For other builders, the playbook is clear: choose one narrow ritual, solve
-    it with a small feature set, launch quickly, and lean into existing distribution
-    before expanding. The simplicity of the product and the speed of delivery were
-    the real advantages.'
-  ai_generated: true
-  verified: false
-  grounded: true
-  ngram_pass: true
-  facts:
-  - '300000'
-  - '60'
-  - app
-  - nylas
-  - sarah
-  - store
-  - year
-  created_at: '2026-08-09T01:45:02Z'
+story: null
 category: mobile_app

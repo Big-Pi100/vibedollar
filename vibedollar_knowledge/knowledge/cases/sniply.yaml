@@ -1,20 +1,18 @@
 id: sniply
 name: Snip.ly
 status: active
-tagline: Scheduling software for maid service owners to manage teams and appointments.
+tagline: Link enhancement and CTA tool for shared content
 description: ''
-url: ''
+url: https://sniply.io
 platform: ''
 founder:
-  name: Amar Ghose
+  name: ''
   age: 0
   background: ''
   prev_experience: ''
 build:
-  tools:
-  - Custom SaaS stack
-  - not AI-powered
-  team_size: 1
+  tools: []
+  team_size: ''
   tech_stack: ''
 business:
   revenue_mrr: 33000
@@ -29,10 +27,13 @@ acquisition:
   cold_start: ''
   growth_loop: ''
 methodology:
-  core_insight: Founder identified a clear pain point from running his own maid service,
-    validated through cold outreach, and built a minimal scheduling tool that grew
-    through word-of-mouth and exceptional support.
+  core_insight: ''
   key_quote: ''
+  pain_points: []
+  product_insight: ''
+  primary: []
+  cold_start: ''
+  growth_loop: ''
 sources:
 - type: web
   platform: Starter Story

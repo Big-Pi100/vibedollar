@@ -1,21 +1,18 @@
 id: beel
 name: BeeL
 status: active
-tagline: All-in-one social media management tool for scheduling, curating, and automating
-  content.
+tagline: AI that reconciles every EVV visit against Medicaid claims
 description: ''
-url: ''
+url: https://beel.ai
 platform: ''
 founder:
-  name: Ovi Negrean
+  name: ''
   age: 0
   background: ''
   prev_experience: ''
 build:
-  tools:
-  - Google Sheets
-  - Kickstarter
-  team_size: 1
+  tools: []
+  team_size: ''
   tech_stack: ''
 business:
   revenue_mrr: 1000
@@ -31,17 +28,13 @@ acquisition:
   cold_start: ''
   growth_loop: ''
 methodology:
-  pain_points:
-  - No affordable all-in-one social media management solution for small businesses
-  - Took too much time manually managing social media for their previous startup Nugget
-  - Hard to access essential APIs like Instagram links in early development
-  product_insight: Built as an internal tool for their own startup, then validated
-    demand through a Kickstarter campaign that raised $150K in two months; used a
-    concierge MVP with Google Sheets to test the concept before building the full
-    platform.
-  core_insight: Validated through Kickstarter pre-sales; focused on simplicity for
-    small business owners and iterated based on customer feedback.
+  pain_points: []
+  product_insight: ''
+  core_insight: ''
   key_quote: ''
+  primary: []
+  cold_start: ''
+  growth_loop: ''
 sources:
 - type: web
   platform: Starter Story

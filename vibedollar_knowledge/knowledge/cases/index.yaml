@@ -2509,7 +2509,7 @@ cases:
   name: JotForm
   revenue_mrr: 8400000
   category: marketplace
-  founder_name: Jaime Nacach
+  founder_name: Aytekin Tank
   founder_age: 0
   build_time: Not specified (launched with one-page landing page)
   tags:
@@ -3042,7 +3042,7 @@ cases:
   name: Linear
   revenue_mrr: 8400000
   category: saas
-  founder_name: Hunter Hammonds
+  founder_name: Karri Saarinen
   founder_age: 0
   build_time: 21 days
   tags:
@@ -3937,7 +3937,7 @@ cases:
   category: ai_tool
   founder_name: Amar Ghose
   founder_age: 0
-  build_time: 6 months
+  build_time: ''
   tags:
   - vibecoding
   - batch_import
@@ -4056,9 +4056,9 @@ cases:
   name: Less Annoying CRM
   revenue_mrr: 335000
   category: utility
-  founder_name: Amar Ghose
+  founder_name: Tyler King
   founder_age: 0
-  build_time: 180 days
+  build_time: ''
   tags:
   - vibecoding
   - batch_import
@@ -4208,9 +4208,9 @@ cases:
   name: Nylas
   revenue_mrr: 6300000
   category: mobile_app
-  founder_name: Sarah
+  founder_name: Gleb Polyakov
   founder_age: 0
-  build_time: 60 days
+  build_time: ''
   tags:
   - vibecoding
   - batch_import
@@ -4238,7 +4238,7 @@ cases:
   category: mobile_app
   founder_name: Sarah (@hhpriestess)
   founder_age: 0
-  build_time: 60 days
+  build_time: ''
   tags:
   - vibecoding
   - batch_import
@@ -4347,10 +4347,10 @@ cases:
 - id: tegus
   name: Tegus
   revenue_mrr: 6500000
-  category: education
-  founder_name: Markus Frind
+  category: ''
+  founder_name: Michael Elnick
   founder_age: 0
-  build_time: 2 weeks
+  build_time: ''
   tags:
   - vibecoding
   - batch_import
@@ -4702,8 +4702,7 @@ cases:
   category: content
   founder_name: Ovi Negrean
   founder_age: 0
-  build_time: Not explicitly stated; started as concierge MVP with Google Sheets before
-    full platform
+  build_time: ''
   tags:
   - vibecoding
   - batch_import
@@ -5062,8 +5061,7 @@ cases:
   category: content
   founder_name: Seva Ustinov
   founder_age: 0
-  build_time: 6 weeks to working prototype; full product continued after that. Initially
-    prototyped in Lovable before hiring 7 part-time senior engineers.
+  build_time: ''
   tags:
   - vibecoding
   - batch_import
@@ -5102,8 +5100,7 @@ cases:
   category: ai_tool
   founder_name: Seva Ustinov (co-founder Kirill Kasimsky)
   founder_age: 0
-  build_time: 6 weeks for tangible prototypes from 3 parallel engineers; ~6 months
-    to full product
+  build_time: ''
   tags:
   - vibecoding
   - batch_import

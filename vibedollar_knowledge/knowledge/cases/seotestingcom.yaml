@@ -1,19 +1,18 @@
 id: seotestingcom
 name: SEOTesting.com
 status: active
-tagline: Website speed optimization agency offering free speed tests and paid optimization
-  services.
+tagline: SEO testing and audit platform
 description: ''
-url: ''
+url: https://seotesting.com
 platform: ''
 founder:
-  name: 2 founders (names not disclosed)
+  name: ''
   age: 0
   background: ''
   prev_experience: ''
 build:
   tools: []
-  team_size: 1
+  team_size: ''
   tech_stack: ''
 business:
   revenue_mrr: 18000
@@ -28,9 +27,13 @@ acquisition:
   cold_start: ''
   growth_loop: ''
 methodology:
-  core_insight: Used a free page speed test tool to generate leads, then upsold optimization
-    services. Focused on actionable recommendations.
+  core_insight: ''
   key_quote: ''
+  pain_points: []
+  product_insight: ''
+  primary: []
+  cold_start: ''
+  growth_loop: ''
 sources:
 - type: web
   platform: Starter Story

@@ -1,20 +1,18 @@
 id: linear
 name: Linear
 status: active
-tagline: Design subscription service delivering top-tier design and branding solutions
-  quickly.
+tagline: Issue tracking and product planning tool for software teams
 description: ''
-url: ''
+url: https://linear.app
 platform: ''
 founder:
-  name: Hunter Hammonds
+  name: Karri Saarinen
   age: 0
   background: ''
   prev_experience: ''
 build:
-  tools:
-  - traditional design tools (not AI)
-  team_size: 1
+  tools: []
+  team_size: ''
   tech_stack: ''
 business:
   revenue_mrr: 8400000
@@ -29,9 +27,13 @@ acquisition:
   cold_start: ''
   growth_loop: ''
 methodology:
-  core_insight: Solo founder leveraged design background to build quickly; service-based
-    business with clear value proposition.
+  core_insight: ''
   key_quote: ''
+  pain_points: []
+  product_insight: ''
+  primary: []
+  cold_start: ''
+  growth_loop: ''
 sources:
 - type: web
   platform: Starter Story

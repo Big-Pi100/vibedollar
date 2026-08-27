@@ -1,22 +1,18 @@
 id: jotform
 name: JotForm
 status: active
-tagline: Marketplace connecting US businesses with pre-vetted virtual assistants from
-  Latin America
+tagline: Drag-and-drop form builder and survey tool
 description: ''
-url: ''
+url: https://jotform.com
 platform: ''
 founder:
-  name: Jaime Nacach
+  name: Aytekin Tank
   age: 0
   background: ''
   prev_experience: ''
 build:
-  tools:
-  - Custom web platform
-  - Figma
-  - SurveyMonkey
-  team_size: 1
+  tools: []
+  team_size: ''
   tech_stack: ''
 business:
   revenue_mrr: 8400000
@@ -31,9 +27,13 @@ acquisition:
   cold_start: ''
   growth_loop: ''
 methodology:
-  core_insight: Started from personal hiring frustration; validated with a simple
-    landing page; leveraged founder’s marketing background and bilingual network.
+  core_insight: ''
   key_quote: ''
+  pain_points: []
+  product_insight: ''
+  primary: []
+  cold_start: ''
+  growth_loop: ''
 sources:
 - type: web
   platform: Starter Story

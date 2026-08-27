@@ -1,29 +1,20 @@
 id: cloudforecast
 name: CloudForecast
 status: active
-tagline: Year-long mentorship and capital for bootstrapped SaaS companies, avoiding
-  unicorn pressure.
+tagline: AWS cost management and cloud spend optimization platform
 description: CloudForecast is a tool that provides visibility into cloud spending
   by sending daily spend summaries and flags to teams, helping them un...
-url: ''
+url: https://cloudforecast.io
 platform: ''
 founder:
-  name: Rob Walling (co-founder with Einar Vollset)
+  name: ''
   age: 0
   background: ''
   prev_experience: ''
 build:
-  tools:
-  - php
-  - python
-  - Ruby
-  - JavaScript
-  - aws
-  - rust
-  - go
-  - react
-  team_size: 1
-  tech_stack: Stack | CloudForecast Technology Profile
+  tools: []
+  team_size: ''
+  tech_stack: ''
 business:
   revenue_mrr: 42000
   timeline: Not specified in the snippet; likely months to years.
@@ -39,10 +30,13 @@ acquisition:
   cold_start: ''
   growth_loop: ''
 methodology:
-  core_insight: Leveraged founder's existing podcast/community audience, validated
-    demand with a landing page tweet, and built a profit/dividend share model aligning
-    founders & investors.
+  core_insight: ''
   key_quote: ''
+  pain_points: []
+  product_insight: ''
+  primary: []
+  cold_start: ''
+  growth_loop: ''
 sources:
 - type: web
   platform: Starter Story

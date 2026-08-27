@@ -1,22 +1,18 @@
 id: pluma
 name: Pluma
 status: active
-tagline: AI agent that manages the full performance marketing cycle for growth teams
-  spending hundreds of thousands to millions per month on paid media.
+tagline: AI platform designed to power business workflows
 description: ''
-url: ''
+url: https://pluma.ai
 platform: ''
 founder:
-  name: Seva Ustinov
+  name: ''
   age: 0
   background: ''
   prev_experience: ''
 build:
-  tools:
-  - Lovable
-  - Python
-  - React.js
-  team_size: 1
+  tools: []
+  team_size: ''
   tech_stack: ''
 business:
   revenue_mrr: 1500
@@ -32,22 +28,13 @@ acquisition:
   cold_start: ''
   growth_loop: ''
 methodology:
-  pain_points:
-  - Performance marketers spent 4 hours a day manually comparing campaigns and deciding
-    what to scale or pause
-  - User acquisition leads were drowning in ad accounts, analytics, traffic, media
-    buyers, agencies, and creative production
-  - Long funnels, delayed conversions, and long LTVs required forecasting and judgment
-    that legacy software couldn't automate
-  product_insight: 'Instead of building another dashboard, Plurio became an autonomous
-    agent that owns the decision loop: it stops losing experiments, scales winners,
-    and answers analytics in 10 minutes. It also treats the organizational change
-    as part of the product—teams that learn to work with agents make faster decisions.'
-  core_insight: Founder spent 20 years running a performance marketing agency, so
-    he knew the exact problem. When advanced AI models arrived at the end of 2024,
-    he used Lovable to prototype the entire product before writing production code,
-    then parallelized engineering with multiple senior engineers.
+  pain_points: []
+  product_insight: ''
+  core_insight: ''
   key_quote: ''
+  primary: []
+  cold_start: ''
+  growth_loop: ''
 sources:
 - type: web
   platform: Starter Story
