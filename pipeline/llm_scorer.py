@@ -92,9 +92,14 @@ def _score_one(payload: dict, product: str, config, supply_demand: dict | None =
             f"核心摩擦: {supply_demand.get('core_friction', '')}\n"
             f"需求方痛点: {supply_demand.get('demand_pain', '')}"
         )
-        ctx = f"product: {product}\n\n供需结构:\n{sd_ctx}\n\npost: {text}"
+        # 2026-08-28 缓存优化: 固定内容（产品描述+供需）拼入 system 前缀
+        # → 同一订阅连续打分跨请求命中 DeepSeek context cache (¥0.02/1M)
+        # 变量内容（帖子/评论）留在 user 段 — 前缀固定才可命中
+        _sys = SINGLE_PROMPT + f"\n\n[产品与供需背景]\nproduct: {product}\n供需结构:\n{sd_ctx}"
+        ctx = f"post: {text}"
     else:
-        ctx = f"product: {product}\n\npost: {text}"
+        _sys = SINGLE_PROMPT + f"\n\n[产品背景]\nproduct: {product}"
+        ctx = f"post: {text}"
     if comments:
         ctx += f"\n\ncomments: {comments[:1500]}"
     for attempt in range(SCORE_RETRY + 1):
@@ -105,7 +110,7 @@ def _score_one(payload: dict, product: str, config, supply_demand: dict | None =
                 json={
                     "model": config.llm_model,
                     "messages": [
-                        {"role": "system", "content": SINGLE_PROMPT},
+                        {"role": "system", "content": _sys},
                         {"role": "user", "content": ctx[: config.input_chars]},
                     ],
                     "temperature": SCORE_TEMPERATURE,
