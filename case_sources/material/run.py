@@ -48,6 +48,10 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=20, help="领取条数")
     ap.add_argument("--claim-only", action="store_true",
                     help="只领取落盘 (不评分 — 调试)")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="LLM 评分预览 (不提交 — 不消耗配额)")
+    ap.add_argument("--product-desc", default="",
+                    help="产品描述 (评分上下文 — 也可用 MATERIAL_PRODUCT_DESC env)")
     ap.add_argument("--out", default="", help="素材库输出目录 (默认 data/materials)")
     args = ap.parse_args()
 
@@ -79,8 +83,18 @@ def main() -> int:
             print("无候选 (池空或闸门锁定 — 需先评分解锁)")
             return 0
         # LLM 评分 (agent 自己 LLM — 判 relevant + 0-100 + reason)
-        # 注: 评分器可插拔 — 默认调用 _score_batch (本文件) — 生产可换 DeepSeek
-        scores = _score_batch(posts)
+        # dry_run: 评分不提交 (调试/预览 — 不消耗配额)
+        product_desc = args.product_desc or os.getenv("MATERIAL_PRODUCT_DESC", "")
+        scores = _score_batch(posts, product_desc=product_desc,
+                              dry_run=args.dry_run)
+        if args.dry_run:
+            print(f"[dry-run] 评分预览 (不提交): "
+                  f"relevant={sum(1 for s in scores if s.get('verdict')=='relevant')}"
+                  f"/{len(scores)}")
+            for s in scores[:5]:
+                print(f"  - {s.get('id')} {s.get('verdict')} {s.get('score')} "
+                      f"{str(s.get('reason'))[:60]}")
+            return 0
         res = mc.submit_score(scores, key)
         print(f"评分回传: passed={res.get('passed')} rejected={res.get('rejected')} "
               f"errors={len(res.get('errors') or [])} quota={res.get('quota_used')}")
@@ -110,14 +124,64 @@ def main() -> int:
     return 1
 
 
-def _score_batch(posts: list[dict]) -> list[dict]:
-    """LLM 评分 (占位实现 — 判 relevant/irrelevant + 0-100 + reason)。
+def _score_batch(posts: list[dict], product_desc: str = "",
+                 dry_run: bool = False) -> list[dict]:
+    """LLM 评分 (DeepSeek — 复用生产 call_llm): 判 relevant + 0-100 + reason。
 
-    生产: 替换为 DeepSeek/OpenAI 调用 (读 title+body 判产品相关性)。
-    当前: 保守标记 irrelevant (不浪费配额) — 由后续 LLM 集成覆盖。
+    读 title+body (完整判断 — 非只看 title); 产品描述作上下文。
+    dry_run=True 时不调用 LLM (只落盘候选 — 调试/预览)。
+    遵守 LLM 铁律: 不硬编码 max_tokens (config.max_tokens 默认);
+    输入截断用 config.input_chars (64000) — 不手写切片。
     """
-    return [{"id": p.get("id"), "verdict": "irrelevant",
-             "score": 0, "reason": "placeholder — LLM 评分器待集成"}
+    if dry_run or not os.getenv("DEEPSEEK_API_KEY"):
+        return [{"id": p.get("id"), "verdict": "irrelevant",
+                 "score": 0, "reason": "dry-run / 无 DEEPSEEK_API_KEY — 未评分"}
+                for p in posts]
+    from pipeline.llm import call_llm
+    from pipeline.config import Config
+
+    cfg = Config(deepseek_key=os.getenv("DEEPSEEK_API_KEY", ""),
+                 prompt_dir=ROOT / "prompts")
+    prompt = (
+        "你是产品需求信号筛选器。根据产品描述，逐个判断每个 Reddit 帖子是否为"
+        "【真需求信号】。\n"
+        "真需求 = 帖主正在寻找/抱怨/询问与产品直接相关的问题（有采用或购买意图，"
+        "如 'looking for', 'any tool that', 'we need', 'how do I'）。\n"
+        "非真需求 = 成功故事 / 广告 / 招聘 / 与产品无关 / 泛泛行业讨论。\n"
+        "只输出 JSON 数组，不要其他文字: "
+        '[{"id": <帖子id>, "verdict": "relevant|irrelevant", "score": 0-100, '
+        '"reason": "简短英文理由"}]'
+    )
+    ctx_lines = [f"产品描述: {product_desc}\n"]
+    for p in posts:
+        body = (p.get("body") or "").strip()
+        ctx_lines.append(
+            f"[id={p.get('id')}] title: {p.get('title')}\n"
+            f"subreddit: {p.get('subreddit')}\n"
+            f"body: {body[:1200]}\n---")
+    try:
+        resp = call_llm(prompt, "\n".join(ctx_lines), cfg)
+        content = resp.get("content") or resp.get("text") or ""
+        # DeepSeek content 可能是 JSON 字符串 (可能带 markdown 围栏)
+        content = content.strip()
+        if content.startswith("```"):
+            content = content.split("```")[1]
+            if content.startswith("json"):
+                content = content[4:]
+        scores = json.loads(content)
+        if not isinstance(scores, list):
+            scores = scores.get("scores") or scores.get("results") or []
+    except Exception as e:  # noqa: BLE001 — 评分失败保守 irrelevant
+        print(f"⚠️ LLM 评分失败: {str(e)[:120]} — 保守 irrelevant")
+        return [{"id": p.get("id"), "verdict": "irrelevant",
+                 "score": 0, "reason": f"scoring error: {str(e)[:60]}"}
+                for p in posts]
+    # 对齐 posts 顺序 (LLM 可能漏/多)
+    by_id = {s.get("id"): s for s in scores}
+    return [{"id": p.get("id"),
+             "verdict": by_id.get(p.get("id"), {}).get("verdict", "irrelevant"),
+             "score": int(by_id.get(p.get("id"), {}).get("score", 0) or 0),
+             "reason": by_id.get(p.get("id"), {}).get("reason", "")[:200]}
             for p in posts]
 
 
