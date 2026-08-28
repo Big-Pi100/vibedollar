@@ -123,13 +123,21 @@ class MaterialCollector:
         return data if isinstance(data, list) else []
 
     def claim_leads(self, sub_id: int, limit: int = 20,
-                    key: str | None = None) -> list:
-        """vibe_leads — 领取候选 (含 body/heat/kw/kw_type)。免费 (不扣配额)。"""
+                    key: str | None = None,
+                    include_pending: bool = False) -> list | dict:
+        """vibe_leads — 领取候选 (含 body/heat/kw/kw_type)。免费 (不扣配额)。
+
+        include_pending=True: 返回 {"posts": [...], "pending": [...]} —
+        pending = 已领取未评分的候选 (sent — 需先 submit_score 解锁闸门)。
+        """
         limit = min(limit, MAX_SCORE_BATCH)
         r = self._call("vibe_leads",
                        {"subscription_id": sub_id, "limit": limit}, key)
         data = r.get("data", r)
-        return data.get("posts", []) if isinstance(data, dict) else []
+        posts = data.get("posts", []) if isinstance(data, dict) else []
+        if include_pending and isinstance(data, dict):
+            return {"posts": posts, "pending": data.get("pending", [])}
+        return posts
 
     def submit_score(self, scores: list[dict],
                      key: str | None = None) -> dict:

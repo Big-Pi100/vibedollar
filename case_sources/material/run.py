@@ -69,9 +69,13 @@ def main() -> int:
         return 0
 
     if args.sub:
-        # 领取 (免费 — 不扣配额)
-        posts = mc.claim_leads(args.sub, args.limit, key)
-        print(f"领取 {len(posts)} 候选 (sub={args.sub})")
+        product_desc = args.product_desc or os.getenv("MATERIAL_PRODUCT_DESC", "")
+        # 领取 (免费 — 不扣配额) — include_pending 拿未评分 sent (解锁用)
+        claimed = mc.claim_leads(args.sub, args.limit, key,
+                                 include_pending=True)
+        posts = claimed.get("posts", []) if isinstance(claimed, dict) else claimed
+        pending = claimed.get("pending", []) if isinstance(claimed, dict) else []
+        print(f"领取 {len(posts)} 候选 + {len(pending)} 待评分 (sub={args.sub})")
         if args.claim_only:
             out = Path(args.out or MATERIALS_DIR) / str(args.sub)
             out.mkdir(parents=True, exist_ok=True)
@@ -79,12 +83,26 @@ def main() -> int:
                 json.dumps(posts, ensure_ascii=False, indent=1), encoding="utf-8")
             print(f"已落盘: {out}")
             return 0
+        # 先评 pending (解锁闸门 — 设计 §2.3b: 评分必须)
+        if pending:
+            pend_scores = _score_batch(pending, product_desc=product_desc,
+                                       dry_run=args.dry_run)
+            if args.dry_run:
+                print(f"[dry-run] pending 评分预览 ({len(pend_scores)} 条): "
+                      f"relevant={sum(1 for s in pend_scores if s.get('verdict')=='relevant')}")
+            else:
+                rp = mc.submit_score(pend_scores, key)
+                print(f"pending 评分提交: passed={rp.get('passed')} "
+                      f"rejected={rp.get('rejected')}")
+            # 评分后重领 (解锁的新候选)
+            claimed2 = mc.claim_leads(args.sub, args.limit, key)
+            if not posts:
+                posts = claimed2
         if not posts:
             print("无候选 (池空或闸门锁定 — 需先评分解锁)")
             return 0
         # LLM 评分 (agent 自己 LLM — 判 relevant + 0-100 + reason)
         # dry_run: 评分不提交 (调试/预览 — 不消耗配额)
-        product_desc = args.product_desc or os.getenv("MATERIAL_PRODUCT_DESC", "")
         scores = _score_batch(posts, product_desc=product_desc,
                               dry_run=args.dry_run)
         if args.dry_run:
@@ -133,9 +151,13 @@ def _score_batch(posts: list[dict], product_desc: str = "",
     遵守 LLM 铁律: 不硬编码 max_tokens (config.max_tokens 默认);
     输入截断用 config.input_chars (64000) — 不手写切片。
     """
-    if dry_run or not os.getenv("DEEPSEEK_API_KEY"):
+    if dry_run and not os.getenv("DEEPSEEK_API_KEY"):
         return [{"id": p.get("id"), "verdict": "irrelevant",
-                 "score": 0, "reason": "dry-run / 无 DEEPSEEK_API_KEY — 未评分"}
+                 "score": 0, "reason": "dry-run 且无 DEEPSEEK_API_KEY — 未评分"}
+                for p in posts]
+    if not os.getenv("DEEPSEEK_API_KEY"):
+        return [{"id": p.get("id"), "verdict": "irrelevant",
+                 "score": 0, "reason": "无 DEEPSEEK_API_KEY — 未评分"}
                 for p in posts]
     from pipeline.llm import call_llm
     from pipeline.config import Config
@@ -161,16 +183,16 @@ def _score_batch(posts: list[dict], product_desc: str = "",
             f"body: {body[:1200]}\n---")
     try:
         resp = call_llm(prompt, "\n".join(ctx_lines), cfg)
-        content = resp.get("content") or resp.get("text") or ""
-        # DeepSeek content 可能是 JSON 字符串 (可能带 markdown 围栏)
-        content = content.strip()
-        if content.startswith("```"):
-            content = content.split("```")[1]
-            if content.startswith("json"):
-                content = content[4:]
-        scores = json.loads(content)
+        # call_llm 返回已解析 JSON (dict/list) — 或 {"error":...}/{"raw":...}
+        if isinstance(resp, list):
+            scores = resp
+        elif isinstance(resp, dict) and not resp.get("error"):
+            scores = (resp.get("scores") or resp.get("results")
+                      or resp.get("data") or [])
+        else:
+            raise RuntimeError(str(resp)[:120])
         if not isinstance(scores, list):
-            scores = scores.get("scores") or scores.get("results") or []
+            raise RuntimeError(f"LLM 返回非数组: {str(scores)[:120]}")
     except Exception as e:  # noqa: BLE001 — 评分失败保守 irrelevant
         print(f"⚠️ LLM 评分失败: {str(e)[:120]} — 保守 irrelevant")
         return [{"id": p.get("id"), "verdict": "irrelevant",
