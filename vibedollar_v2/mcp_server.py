@@ -1097,8 +1097,8 @@ def vibe_submit_score(
                     if not (_mkt and _mkt[0]):
                         conn.execute(
                             "INSERT OR IGNORE INTO delivered_log "
-                            "(api_key, url, title, subreddit, ts) VALUES (?,?,?,?,?)",
-                            (key, lead[1], lead[2] or "", lead[3] or "", now))
+                            "(api_key, url, title, subreddit, ts, sub_id) VALUES (?,?,?,?,?,?)",
+                            (key, lead[1], lead[2] or "", lead[3] or "", now, lead[0]))
                     passed += 1
                 else:
                     # irrelevant: 标记 rejected + 回灌 (词降权由后台消费)
