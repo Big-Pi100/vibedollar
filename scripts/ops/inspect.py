@@ -221,7 +221,14 @@ def main():
                 L.append(f"- {mark} {name}: HTTP {item.get('code')}{extra}")
     cost = d.get("cost", {})
     if cost:
-        L.append(f"\n## LLM 成本: ¥{cost.get('yuan', 0)} 今日 ({cost.get('n', 0)} 次调用)")
+        # 2026-08-28: 缓存降本观察 (ops_check 提供 cache_hit_rate/yuan_real)
+        _hr = cost.get('cache_hit_rate') or 0
+        _real = cost.get('yuan_real')
+        _cache = ""
+        if _hr:
+            _save = round((cost.get('yuan', 0) or 0) - (_real or 0), 2)
+            _cache = f" | 缓存命中 {_hr}% (实际 ¥{_real}, 省 ¥{_save})"
+        L.append(f"\n## LLM 成本: ¥{cost.get('yuan', 0)} 今日 ({cost.get('n', 0)} 次调用){_cache}")
     else:
         L.append("\n## LLM 成本: 读取失败")
     L.append(f"## 系统资源: 磁盘 {res.get('disk_pct', '?')} / 内存 {res.get('mem', '?')}")
