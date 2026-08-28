@@ -107,7 +107,12 @@ def run_pipelines(cfg) -> dict:
               f"剩余 {len(skipped)} 订阅下轮继续")
     # 2. 帖驱动降频在后 (R35 review P1 修复: 只补词驱动未覆盖 — 行业词命中
     #    但专属词未匹配的帖; by_sub 回馈 sub_feedback 正反馈闭环)
-    if is_pg():
+    # 2026-08-28 用户拍板停用 (见 docs/sub138-score-investigation-20260828.md):
+    #   行业词入池违背 V2 复兴定调 — 行业词机制需数据基础 (≥10万条评分-交付)
+    #   阶段 3 重建。停用帖驱动 backfill 入池 + by_sub 回馈; 词驱动主路径
+    #   /sub_pull/commitment_guard 不受影响。post_driven_match.py 保留
+    #   (脚本可手动调用回退), 仅调度停用。
+    if False and is_pg():
         _now_t = time.time()
         if _now_t - _last_pd_ts > POST_DRIVEN_INTERVAL:
             _last_pd_ts = _now_t
