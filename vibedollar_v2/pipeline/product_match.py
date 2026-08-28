@@ -312,9 +312,11 @@ GRACE_SCORE_THRESHOLD = 3  # 交还判定: 对齐 word_optimizer.MIN_SAMPLE_FOR_
 def _has_user_scoring(sub_id: int) -> bool:
     """该订阅是否有 ≥N 条用户评分历史 (交还判定: 用户已证明会自己打分)。
 
-    P0-1 (2026-08-28 #138 事故): 加时间跨度校验 — 脚本批量评分
-    (drain 类 judge 秒级集中提交) 可瞬间填满 ≥3 伪装用户触发交还 →
-    关闭 LLM 打分。跨度 <60s 视为脚本 → 不交还。
+    P0-1 v2 (2026-08-28 review 修正): 窗口密度校验 — 任意 60s 窗口
+    内 ≥3 条评分 = 批量脚本特征 → 不交还。
+    v1 缺陷修复: ① 首尾跨度可被分批绕过 (3 批间隔>60s) → 改滑窗密度;
+    ② 空串/解析失败 → 保守返回 False (不交还, 不放行漏洞);
+    ③ 真实用户 60s 内集中评 3 条 → 不交还 (方向保守, 轻微误伤可接受)。
     """
     c = _conn()
     try:
@@ -324,16 +326,32 @@ def _has_user_scoring(sub_id: int) -> bool:
             (sub_id,)).fetchall()
         if len(rows) < GRACE_SCORE_THRESHOLD:
             return False
-        ts = [str(r[0])[:19] for r in rows]
         try:
             import time as _tm
-            t0 = _tm.mktime(_tm.strptime(ts[0], "%Y-%m-%d %H:%M:%S"))
-            t1 = _tm.mktime(_tm.strptime(ts[-1], "%Y-%m-%d %H:%M:%S"))
-            if t1 - t0 < 60:
-                return False  # 秒级批量 = 脚本评分 → 不交还 (防伪装)
-        except Exception:  # noqa: BLE001 — 解析失败保守按条数判定
-            pass
-        return True
+            t = []
+            for r in rows:
+                s = str(r[0])[:19]
+                if len(s) == 19:
+                    try:
+                        t.append(_tm.mktime(_tm.strptime(s, "%Y-%m-%d %H:%M:%S")))
+                    except Exception:  # noqa: BLE001
+                        pass
+            if len(t) < GRACE_SCORE_THRESHOLD:
+                return False  # 空串/解析失败条目过多 → 保守不交还
+            # 总跨度 <60s (整体批量) → 脚本
+            if t[-1] - t[0] < 60:
+                return False
+            # 滑窗密度: 任意 [t[i], t[i]+60) 内 ≥3 条 → 批量脚本
+            n = len(t)
+            for i in range(n):
+                j = i
+                while j < n and t[j] - t[i] < 60:
+                    j += 1
+                if j - i >= GRACE_SCORE_THRESHOLD:
+                    return False
+            return True
+        except Exception:  # noqa: BLE001
+            return False  # 解析异常 → 保守不交还
     finally:
         c.close()
 
