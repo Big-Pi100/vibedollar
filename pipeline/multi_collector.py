@@ -1,3 +1,4 @@
+# DEPRECATED (2026-08-28): v1 旧采集管线 — 已被 v3 词搜+sub_pull 取代; 保留作后备通道, 无调度
 #!/usr/bin/env python3
 """多渠道并行采集调度器 (v2.8)
 

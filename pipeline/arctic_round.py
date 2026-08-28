@@ -1,3 +1,4 @@
+# DEPRECATED (2026-08-28): v1 旧采集管线 — 已被 v3 词搜+sub_pull 取代; 保留作后备通道, 无调度
 #!/usr/bin/env python3
 """ArcticShift 一轮入库 (v2.8) — 高频需求 subreddit 深采帖+评论
 
