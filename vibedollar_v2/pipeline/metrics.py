@@ -76,9 +76,14 @@ def get_delivered_detail(api_key: str, lead_id: int) -> dict | None:
     """
     conn = _conn()
     try:
+        # 2026-08-28: 详情加 body — JOIN lead_pool (url 关联, 同 api_key)
+        # delivered_log 无 body 列 — 完整正文在 lead_pool (40000)
         row = conn.execute(
-            "SELECT id, url, title, subreddit, ts, outcome, marked_at, revisit_count "
-            "FROM delivered_log WHERE api_key=? AND id=?", (api_key, lead_id)
+            "SELECT dl.id, dl.url, dl.title, dl.subreddit, dl.ts, dl.outcome, "
+            "dl.marked_at, dl.revisit_count, COALESCE(lp.body, '') "
+            "FROM delivered_log dl LEFT JOIN lead_pool lp "
+            "ON lp.url = dl.url AND lp.api_key = dl.api_key "
+            "WHERE dl.api_key=? AND dl.id=?", (api_key, lead_id)
         ).fetchone()
         if not row:
             return None
@@ -94,6 +99,8 @@ def get_delivered_detail(api_key: str, lead_id: int) -> dict | None:
             # 2026-08-21 Review G1 修复: 返回更新后值 (+1)
             # (原: 返回旧值 → 回访计数永远滞后 1, 北极星指标偏差)
             "revisit_count": row[7] + 1,
+            # 2026-08-28: 详情返回完整 body (JOIN lead_pool — 40000)
+            "body": row[8] or "",
         }
     finally:
         conn.close()
