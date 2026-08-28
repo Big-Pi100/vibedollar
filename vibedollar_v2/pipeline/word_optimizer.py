@@ -314,12 +314,18 @@ def consume_feedback() -> dict:
     try:
         _ensure_opt_tables(c)
         # 未消费的 irrelevant 反馈 (consumed=0), 带用户可信度 (抽检护栏)
+        # 2026-08-29 P0 修复: JOIN product_subs 桥接 — scoring_feedback.sub_id
+        # (订阅 id) → product_subs.product_id (产品实体 id — product_keywords 维度)
         rows = c.execute(
-            "SELECT f.id, f.kw, f.sub_id, COALESCE(t.trust_rate, 1.0) FROM scoring_feedback f "
+            "SELECT f.id, f.kw, COALESCE(ps.product_id, 0), "
+            "COALESCE(t.trust_rate, 1.0) FROM scoring_feedback f "
+            "LEFT JOIN product_subs ps ON ps.id = f.sub_id "
             "LEFT JOIN feedback_trust t ON t.api_key = f.api_key "
             "WHERE f.user_verdict='irrelevant' AND f.kw != '' AND f.consumed=0").fetchall()
         penalized = []
-        for fid, kw, sub_id, trust in rows:
+        for fid, kw, product_id, trust in rows:
+            if not product_id:
+                continue  # 无产品实体 id — 跳过 (无法定位 product_keywords 行)
             # A'' (2026-08-29): 降权写 product_keywords (按 sub_id→product_id + kw 隔离)
             # avg_score 专供降权 (决策 A) — 低=差 → get_product_kws 排序后置 / _weak_kws 弱词
             # 护栏: 不可信用户 (一致率<60%) 降权减半 — 防恶意污染
@@ -334,7 +340,7 @@ def consume_feedback() -> dict:
                 "last_observed=? "
                 "WHERE product_id=? AND kw=? AND status='active'",
                 (penalty, penalty, time.strftime("%Y-%m-%d %H:%M:%S"),
-                 sub_id, kw))
+                 product_id, kw))
             # R35 (2026-08-27 候选质量修复 P0-②): 行业词降权 —
             # irrelevant 反馈关联行业词 (P0-① 后帖驱动候选带 kw) →
             # hit_count 衰减 (行业词质量信号 — 低效词可识别)

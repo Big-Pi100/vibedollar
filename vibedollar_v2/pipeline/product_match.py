@@ -291,8 +291,9 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
         all_kws = dict.fromkeys(list(per_kw.keys()) + [k for k in kws])
         for kw in all_kws:
             matched, n_pooled = per_kw.get(kw, (0, 0))
-            # A'' (2026-08-29): 传 product_id=sub_id — 写 product_keywords 表现列
-            record_kw(kw, "", matched, False, n_pooled, sub_id)
+            # A'' (2026-08-29): 传 product_id=pid (产品实体 id — _product_id 桥接;
+            # sub_id 是订阅 id 序列 — 误传会写错 product_keywords 行)
+            record_kw(kw, "", matched, False, n_pooled, pid or 0)
     except Exception:  # noqa: BLE001 — 回填失败不影响主流程
         pass
 

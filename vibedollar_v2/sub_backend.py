@@ -266,10 +266,19 @@ def run_subscription_pipeline(sub_id: int, product: str, api_key: str) -> int:
         kw_hits = meta.get("kw_hits") or {}
         sub_hits = meta.get("sub_hits") or {}
         for kw in keywords:
-            # A'' (2026-08-29): 传 product_id=sub_id — 写 product_keywords 表现列
+            # A'' (2026-08-29): 传 product_id (产品实体 id — product_subs 桥接;
+            # sub_id 是订阅 id — 误传写错行)
+            _pid = None
+            try:
+                _row = _get_conn().execute(
+                    "SELECT product_id FROM product_subs WHERE id=?",
+                    (sub_id,)).fetchone()
+                _pid = (_row and _row[0]) or 0
+            except Exception:  # noqa: BLE001 — 查不到兜底 0 (旧路径)
+                _pid = 0
             record_kw(kw, kw_angle_map.get(kw, ""),
                       hit=kw_hits.get(kw, 0), pool_empty=pool_empty,
-                      product_id=sub_id)
+                      product_id=_pid)
         for s in subs:
             record_sub(s["sub"].lstrip("r/"),  # r/ 归一 (坑1: 计数键已裸名, sub 参数可能带前缀)
                        hit=sub_hits.get(s["sub"].lstrip("r/"), 0), pool_empty=pool_empty)
