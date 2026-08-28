@@ -1,0 +1,581 @@
+#!/usr/bin/env python3
+"""vibedollar 业务机检查 (部署在业务机 214.151, 运维机 SSH 调用)。
+
+输出 JSON 单行: 全部检查结果 — 服务/调度/数据/邮件/付款/资源/成本。
+用法: python3 /opt/vibedollar/ops/ops_check.py
+"""
+import json
+import os, sqlite3, subprocess, time, sys
+
+DB = "/opt/vibedollar/data/mcp_store.db"
+sys.path.insert(0, "/opt/vibedollar")
+# 2026-08-25 修复: 巡检数据必须查生产 PG (run_log 心跳留 SQLite — 显式连接)
+os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
+from vibedollar_v2.pipeline.db import db_conn  # PG 数据连接 (2026-08-25)
+OUT = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "svc": {}, "hb": {},
+       "data": {}, "mail": {}, "pay": {}, "res": {}, "cost": {}, "mcp": {}}
+
+
+def sh(cmd, timeout=20):
+    try:
+        r = subprocess.run(cmd, shell=True, capture_output=True,
+                           text=True, timeout=timeout)
+        return r.stdout.strip()
+    except Exception:
+        return ""
+
+
+# 1. 服务
+for s in ["mcp-server", "v3-backend", "cloudflared", "vibedollar-creem"]:
+    # R21b (2026-08-26): 恢复字符串格式 — dict 结构导致 LLM 消费端
+    # (stream-deepseek 报告渲染) 误把 active 标 🔴 (结构变化未适配)
+    _st = (sh(f"systemctl is-active {s}") or "unknown").strip()
+    OUT["svc"][s] = "active" if _st == "active" else f"INACTIVE({_st})"
+
+# 2. 调度心跳 (2026-08-25 修复: run_log 实际迁 PG — 切 PG 后 daemon 写
+# PG run_log — 查 SQLite 旧库导致心跳永远显示停摆)
+try:
+    c = db_conn()
+    _EXPECT = {"pull_sub": 900, "pipeline": 2700, "words": 10800,
+              "guard": 2700, "daily": 93600}  # 预期间隔秒 (pull_sub 批量
+    # 自适应周期可达 ~15min; 其余 1.5× 常规周期)
+    _now_epoch = time.time()
+    for e in ("pull_sub", "pipeline", "words", "guard", "daily"):
+        r = c.execute(
+            "SELECT ts, ok, substr(detail,1,80) FROM run_log WHERE event=? ORDER BY id DESC LIMIT 1",
+            (e,)).fetchone()
+        if not r:
+            OUT["hb"][e] = {"status": "🔴", "detail": "无记录"}
+            continue
+        age = max(0, int(_now_epoch - time.mktime(time.strptime(r[0], "%Y-%m-%d %H:%M:%S"))))
+        # R21 (2026-08-26): 自动判定 — age 超预期间隔 → ⚠️ (数据仍到但停摆风险)
+        st = "✅" if age <= _EXPECT.get(e, 3600) else "⚠️"
+        OUT["hb"][e] = {"ts": r[0], "ok": r[1], "detail": r[2] or "",
+                        "age_s": age, "status": st}
+    # 3. 数据
+    for k, sql in [
+        ("lead_new", "SELECT COUNT(*) FROM lead_pool WHERE status='new'"),
+        ("lead_sent", "SELECT COUNT(*) FROM lead_pool WHERE status='sent'"),
+        ("lead_delivered", "SELECT COUNT(*) FROM lead_pool WHERE status='delivered'"),
+        ("post_store", "SELECT COUNT(*) FROM post_store"),
+        ("word_pending", "SELECT COUNT(*) FROM word_queue WHERE status='pending'"),
+        ("word_failed_ref", "SELECT COUNT(*) FROM word_queue WHERE status='failed' AND ref_count>0"),
+        ("word_active", "SELECT COUNT(*) FROM word_queue WHERE ref_count>0"),
+    ]:
+        OUT["data"][k] = c.execute(sql).fetchone()[0]
+    # R21: sent 积压判定 (闸门语义: >20 提示未评分候选积压)
+    OUT["data"]["sent_status"] = (
+        "⚠️" if (OUT["data"].get("lead_sent") or 0) > 20 else "✅")
+    # 7. LLM 成本 (llm_usage.ts 时间戳列; 2026-08-24 修正: 滚动24h跨日误判
+    #    → 改今日口径: ts >= 当日00:00 文本比较, 巡检=当日累计)
+    _today0 = time.strftime("%Y-%m-%d 00:00:00")
+    r = c.execute("""SELECT COUNT(*), COALESCE(SUM(prompt_tokens),0),
+        COALESCE(SUM(completion_tokens),0) FROM llm_usage
+        WHERE ts >= ?""", (_today0,)).fetchone()
+    if r:
+        n, pt, ct = r
+        # 2026-08-28: 缓存命中观察 (DeepSeek context caching 降本)
+        # 实际成本 = miss×全价 + hit×0.02/1M + completion×全价
+        _cr = c.execute("""SELECT COALESCE(SUM(cache_hit_tokens),0),
+            COALESCE(SUM(cache_miss_tokens),0) FROM llm_usage
+            WHERE ts >= ?""", (_today0,)).fetchone()
+        hit, miss = (_cr or (0, 0))
+        OUT["cost"] = {"n": n, "pt": pt, "ct": ct,
+                       "yuan": round(pt * 1.94e-6 + ct * 5.81e-6, 2),
+                       "cache_hit": hit, "cache_miss": miss,
+                       "cache_hit_rate": round(100.0 * hit / (hit + miss), 1)
+                       if (hit + miss) > 0 else 0.0,
+                       "yuan_real": round(miss * 1.94e-6 + hit * 0.04e-6
+                                          + ct * 5.81e-6, 2)}
+        # R8 (2026-08-25): 24h 增量成本 (vs 昨日前 24h — 上浮趋势监控)
+        _h24 = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - 86400))
+        r24 = c.execute("""SELECT COUNT(*), COALESCE(SUM(prompt_tokens),0),
+            COALESCE(SUM(completion_tokens),0) FROM llm_usage
+            WHERE ts >= ?""", (_h24,)).fetchone()
+        if r24:
+            n24, pt24, ct24 = r24
+            OUT["cost"]["n_24h"] = n24
+            OUT["cost"]["yuan_24h"] = round(pt24 * 1.94e-6 + ct24 * 5.81e-6, 2)
+            OUT["cost"]["n_day_prev"] = max(0, n24 - n)
+            # R21 (2026-08-26): LLM 归零自动判定 — 今日 0 且昨日 >0 →
+            # 🔴 链路断裂; 最后调用 >24h → ⚠️ (低流量期可能正常)
+            _last = c.execute("SELECT MAX(ts) FROM llm_usage").fetchone()[0]
+            OUT["cost"]["last_ts"] = _last
+            if n == 0 and OUT["cost"]["n_day_prev"] > 0:
+                OUT["cost"]["status"] = "🔴"
+                OUT["cost"]["alert"] = "今日 LLM 调用归零 (昨日有调用) — 疑似链路断裂"
+            elif _last and (time.time() - time.mktime(
+                    time.strptime(_last, "%Y-%m-%d %H:%M:%S"))) > 86400:
+                OUT["cost"]["status"] = "⚠️"
+                OUT["cost"]["alert"] = f"最后 LLM 调用 {_last} (>24h) — 低流量或链路异常"
+            else:
+                OUT["cost"]["status"] = "✅"
+        # R21: journalctl 优化失败检测 (stderr 未落库的桥接异常)
+        _fail_n = 0
+        for _ln in sh("journalctl -u v3-backend --since 24h --no-pager 2>/dev/null").splitlines():
+            if "LLM 优化失败" in _ln or "not enough values" in _ln or "optimizer" in _ln and "error" in _ln.lower():
+                _fail_n += 1
+        if _fail_n:
+            OUT["cost"]["opt_fail_24h"] = _fail_n
+            OUT["cost"]["status"] = "🔴"
+            OUT["cost"]["alert"] = f"24h 内 {_fail_n} 条优化失败日志 (stderr)"
+        # V2 复兴阶段 2 (用户 ③④): 营销订阅评分收敛监控 —
+        # 领取 (sent) vs 评分 (scoring_feedback) — 成本收敛前提:
+        # 营销订阅评分 ≥3 后交还 _pool_raw (不再 LLM 打分), 成本自然降。
+        # 领取>0 但评分=0 → 收敛前提缺失 (营销流程未评分)。
+        try:
+            _mkt = c.execute("""
+                SELECT
+                  (SELECT COUNT(*) FROM lead_pool lp JOIN api_keys a
+                   ON a.api_key=lp.api_key
+                   WHERE a.is_marketing=1 AND lp.status='sent'
+                     AND lp.created_at >= ?),
+                  (SELECT COUNT(*) FROM scoring_feedback f JOIN api_keys a
+                   ON a.api_key=f.api_key
+                   WHERE a.is_marketing=1 AND f.scored_at >= ?)
+            """, (_h24, _h24)).fetchone()
+            if _mkt:
+                OUT["cost"]["mkt_sent_24h"] = _mkt[0]
+                OUT["cost"]["mkt_scored_24h"] = _mkt[1]
+                if _mkt[0] > 0 and _mkt[1] == 0:
+                    OUT["cost"]["status"] = "⚠️"
+                    OUT["cost"]["alert"] = (OUT["cost"].get("alert") or "") + \
+                        f" 营销订阅 24h 领取 {_mkt[0]} 但评分 0 — 成本收敛前提缺失"
+                elif _mkt[1] > 0:
+                    OUT["cost"]["status"] = "✅"
+                    OUT["cost"]["alert"] = (OUT["cost"].get("alert") or "") + \
+                        f" 营销订阅评分 {_mkt[1]}/24h 收敛进行中"
+        except Exception:  # noqa: BLE001 — 营销收敛观察失败不影响巡检
+            pass
+except Exception as e:
+    OUT["data"]["db_err"] = str(e)[:60]
+finally:
+    # R32 (2026-08-26): 主 try 的 c 从未 close (每次巡检泄漏 1 连接
+    # → idle in transaction 755789 阻塞 post_store DDL 全卡 2h32min
+    # 实锤) → finally 必须归还 — 对齐 R24 模式
+    try:
+        c.close()
+    except Exception:
+        pass
+
+# 4. 邮件链路
+env_ok = 0
+for k in ("SMTP_HOST", "SMTP_USER", "SMTP_PASS"):
+    if sh(f"grep -c '^{k}' /opt/vibedollar/.env") != "0":
+        env_ok += 1
+OUT["mail"]["env_ok"] = env_ok
+OUT["mail"]["proxy_ok"] = sh("grep -c '^MAIL_PROXY_URL' /opt/vibedollar/.env") != "0"
+fail_n = sh("journalctl -u mcp-server --since '24 hours ago' --no-pager 2>/dev/null | grep -c '邮件发送失败\\|sent=False' || echo 0")
+try:
+    OUT["mail"]["send_fail_24h"] = int(fail_n.strip().splitlines()[-1])
+except Exception:
+    OUT["mail"]["send_fail_24h"] = -1
+try:
+    c = db_conn()
+    r = c.execute("SELECT created_at FROM verification_codes ORDER BY id DESC LIMIT 1").fetchone()
+    OUT["mail"]["last_verify"] = r[0] if r else ""
+    c.close()
+except Exception:
+    OUT["mail"]["last_verify"] = ""
+
+# 5. 付款链路
+for name, url in [
+    ("creem", "https://mcp.vibedollar.net/creem/checkout"),
+    ("wechat", "https://pay.keyievolution.fun/api/pay/native"),
+]:
+    code = sh(f"curl -s -m 12 -o /dev/null -w '%{{http_code}}' -X POST '{url}'")
+    OUT["pay"][name] = code or "fail"
+
+# 6. 资源
+disk = sh("df -h / | tail -1")
+try:
+    OUT["res"]["disk_pct"] = [x for x in disk.split() if x.endswith("%")][0]
+except Exception:
+    OUT["res"]["disk_pct"] = "?"
+mem = sh("free -m | head -2 | tail -1")
+parts = mem.split()
+if len(parts) >= 3:
+    OUT["res"]["mem"] = f"{parts[2]}/{parts[1]}MB"
+else:
+    OUT["res"]["mem"] = "?"
+
+# 6.4 营销管线 DB 归属 (2026-08-25 O3: startup_pipeline 防 SQLite/PG 分裂)
+try:
+    import sqlite3 as _sq
+    _sq_c = _sq.connect(DB)
+    _n_sq = _sq_c.execute("SELECT COUNT(*) FROM startup_pipeline").fetchone()[0]
+    _sq_c.close()
+    _pg_c = db_conn()
+    _n_pg = _pg_c.execute("SELECT COUNT(*) FROM startup_pipeline").fetchone()[0]
+    _pg_c.close()
+    OUT["mkt"] = {"sqlite": _n_sq, "pg": _n_pg,
+                  "status": ("🔴 分裂! 营销脚本写了 SQLite (PG 是权威)"
+                             if _n_sq > _n_pg else "✅")}
+except Exception as e:
+    OUT["mkt"] = {"err": str(e)[:60], "status": "❌"}
+
+# 6.5 MCP 吞吐 (2026-08-25: gunicorn 触发点监控 — mcp_usage 计数)
+try:
+    c = db_conn()
+    _h24 = time.strftime("%Y-%m-%d %H:00", time.localtime(time.time() - 86400))
+    _rows = c.execute(
+        "SELECT ts_hour, SUM(req_count) AS n FROM mcp_usage "
+        "WHERE ts_hour >= ? GROUP BY ts_hour ORDER BY ts_hour", (_h24,)).fetchall()
+    _TRIG = 15120  # R21 注释: 4.2 req/s × 3600s — 假设 gunicorn 30% 容量, worker 数变化需同步  # 4.2 req/s × 3600 — 吞吐 >30% 容量 (14 req/s) 持续 = 多 worker 触发点
+    if _rows:
+        _peak = max(r[1] for r in _rows)
+        OUT["mcp"] = {"peak_req_h": _peak, "trigger_req_h": _TRIG,
+                      "recent_1h": _rows[-1][1],
+                      "status": ("🟠 超触发点 — 建议 gunicorn 多 worker"
+                                 if _peak >= _TRIG else "✅")}
+    else:
+        OUT["mcp"] = {"peak_req_h": 0, "trigger_req_h": _TRIG,
+                      "status": "ℹ️ 无数据 (埋点后积累)"}
+    c.close()
+except Exception as e:
+    OUT["mcp"] = {"err": str(e)[:60], "status": "❌"}
+
+# 7.5 爬虫抓取观察 (2026-08-28 GSC DNS 验证后 — Google/AI 爬虫主动抓取监控)
+# 数据源: nginx access.log (CF 回源保留 UA — Googlebot/GPTBot 等可见)
+try:
+    _crawl = {}
+    for _ua, _key in (("Googlebot", "google"), ("GPTBot", "gptbot"),
+                      ("Bingbot", "bing"), ("ClaudeBot", "claude"),
+                      ("PerplexityBot", "perplexity"),
+                      ("Bytespider", "bytespider")):
+        _f = "/var/log/nginx/access.log"
+        if os.path.exists(_f):
+            _n = 0
+            _last = ""
+            with open(_f, errors="ignore") as _fh:
+                for _l in _fh:
+                    if _ua in _l:
+                        _n += 1
+                        try:
+                            _last = _l.split()[3].strip("[").split(":")[0] or _last
+                        except Exception:  # noqa: BLE001
+                            pass
+            _crawl[_key] = {"n24h": _n, "last": _last}
+    OUT["crawl"] = _crawl
+except Exception as e:
+    OUT["crawl"] = {"err": str(e)[:60]}
+
+# 7. 业务运营指标 (2026-08-22 用户定稿: 获客漏斗/收入/扣费/钱包)
+try:
+    c = db_conn()
+    biz = OUT.setdefault("biz", {})
+    # 获客漏斗
+    biz["users_total"] = c.execute("SELECT COUNT(*) FROM api_keys").fetchone()[0]
+    biz["users_today"] = c.execute(
+        "SELECT COUNT(*) FROM api_keys WHERE created_at LIKE '2026-08-22%'").fetchone()[0]
+    biz["tiers"] = dict(c.execute(
+        "SELECT tier, COUNT(*) FROM api_keys GROUP BY tier").fetchall())
+    biz["verify_today"] = c.execute(
+        "SELECT COUNT(*) FROM verification_codes WHERE created_at LIKE '2026-08-22%'").fetchone()[0]
+    biz["verify_ok_today"] = c.execute(
+        "SELECT COUNT(*) FROM verification_codes WHERE verified=1 AND created_at LIKE '2026-08-22%'").fetchone()[0]
+    # 收入: 充值入账 (今日)
+    biz["credit_today_usd"] = round(c.execute(
+        "SELECT COALESCE(SUM(amount_usd),0) FROM credit_logs WHERE ts LIKE '2026-08-22%'").fetchone()[0], 2)
+    biz["credit_today_n"] = c.execute(
+        "SELECT COUNT(*) FROM credit_logs WHERE ts LIKE '2026-08-22%'").fetchone()[0]
+    biz["credit_total_usd"] = round(c.execute(
+        "SELECT COALESCE(SUM(amount_usd),0) FROM credit_logs").fetchone()[0], 2)
+    # 订阅
+    biz["subs_active"] = c.execute(
+        "SELECT COUNT(*) FROM subscriptions WHERE status='active'").fetchone()[0]
+    # 扣费: delivered_log 今日 (需确认列, 用 count 兜底)
+    dcols = [r[1] for r in c.execute("PRAGMA table_info(delivered_log)")]
+    if "delivered_at" in dcols:
+        biz["delivered_today"] = c.execute(
+            "SELECT COUNT(*) FROM delivered_log WHERE delivered_at LIKE '2026-08-22%'").fetchone()[0]
+    elif "ts" in dcols:
+        biz["delivered_today"] = c.execute(
+            "SELECT COUNT(*) FROM delivered_log WHERE ts LIKE '2026-08-22%'").fetchone()[0]
+    else:
+        biz["delivered_today"] = -1  # 列不确定, 标记待人工
+    c.close()
+    # 付费事件异常信号 (creem_events.db): 事件存在但未处理
+    try:
+        c2 = sqlite3.connect("/opt/vibedollar/creem_payment/creem_events.db")
+        ev = c2.execute("SELECT COUNT(*) FROM creem_webhook_events").fetchone()[0]
+        unh = c2.execute(
+            "SELECT COUNT(*) FROM creem_webhook_events WHERE status != 'handled'").fetchone()[0]
+        biz["creem_events"] = ev
+        biz["creem_unhandled"] = unh
+        c2.close()
+    except Exception:
+        biz["creem_events"] = -1
+        biz["creem_unhandled"] = -1
+except Exception as e:
+    OUT["biz"] = {"err": str(e)[:60]}
+
+# 8. SEO/GEO 每日基础检查 (2026-08-22: 爬虫视角站点可访问性)
+try:
+    seo = OUT.setdefault("seo", {})
+    for name, url, check in [
+        ("home", "https://vibedollar.net/", "200"),
+        ("robots", "https://vibedollar.net/robots.txt", "robots"),
+        ("sitemap", "https://vibedollar.net/sitemap.xml", "sitemap"),
+        ("llms", "https://vibedollar.net/llms.txt", "llms"),
+    ]:
+        code = sh(f"curl -s -m 12 -o /dev/null -w '%{{http_code}}' '{url}'")
+        seo[name] = {"code": code}
+        if check == "robots" and code == "200":
+            body = sh(f"curl -s -m 12 '{url}'")
+            seo[name]["has_sitemap_ref"] = "Sitemap" in body
+        if check == "sitemap" and code == "200":
+            body = sh(f"curl -s -m 12 '{url}'")
+            seo[name]["urls"] = body.count("<url>")
+        if check == "llms" and code == "200":
+            body = sh(f"curl -s -m 12 '{url}'")
+            seo[name]["has_mcp"] = "mcp" in body.lower()
+    # 2026-08-23: SEO/GEO 指标验证 — nginx 访问日志 (blog 访问 + AI 爬虫)
+    alog = "/var/log/nginx/access.log"
+    if os.path.exists(alog):
+        # R30 (2026-08-26 冷启动计划 W1): 排除扫描器/探测路径 —
+        # 34.96.36.178 等恶意探测 (/blog/api/v1 .env .git wp- admin)
+        # 污染计数 (231 假访问) → 只数真实文章访问
+        seo["visits_blog_today"] = sh(
+            f"grep 'blog/' {alog} | grep -vE 'api|graphql|rest|[.]env|[.]git|wp-|admin' "
+            f"| grep -c 'blog/' | head -1") or "0"
+        seo["crawlers"] = {}
+        for bot in ("GPTBot", "CCBot", "anthropic", "claude", "Googlebot"):
+            n = sh(f"grep -c '{bot}' {alog}") or "0"
+            if n != "0":
+                seo["crawlers"][bot] = n
+except Exception as e:
+    OUT["seo"] = {"err": str(e)[:60]}
+
+# 9. 优化流程 + 订阅交付深度检查 (2026-08-23 用户定调: 达标/正常判断)
+# R21 (2026-08-26): free 达标线 = FREE_MONTHLY_CAP 30 (demo 上限) —
+# 原 800 远高于实际 → free 订阅永久 LOW 误报 (与 mcp_server R17 同口径)
+QUOTAS = {"free": 30, "starter": 800, "pro": 3000}
+try:
+    c = db_conn()
+    today_ts = time.strftime("%Y-%m-%d")
+    month = today_ts[:7]
+
+    # ── 9a. 优化是否正常 ──
+    opt = OUT.setdefault("opt", {})
+    opt["today"] = c.execute(
+        "SELECT COUNT(*) FROM optimize_log WHERE date=?", (today_ts,)).fetchone()[0]
+    # 优化明细 (今日各产品: 时间/新词数)
+    opt["detail"] = []
+    for r in c.execute(
+            "SELECT ts, product, n_new_kw, n_replaced FROM optimize_log "
+            "WHERE date=? ORDER BY ts", (today_ts,)):
+        opt["detail"].append(f"{r[0][11:16]}|{str(r[1])[:20]}|+{r[2]}/-{r[3]}")
+    # 饿死: 承诺缺口 (0候选) 且 今日无优化 (用完整 product 名匹配)
+    opt["starv"] = []
+    for r in c.execute("SELECT id, product FROM product_subs WHERE status='active'"):
+        sid, prod_full = r
+        n = c.execute("SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='new'",
+                      (sid,)).fetchone()[0]
+        last_opt = c.execute(
+            "SELECT ts FROM optimize_log WHERE product=? ORDER BY id DESC LIMIT 1",
+            (prod_full,)).fetchone()
+        if n == 0 and (last_opt is None or last_opt[0][:10] < today_ts):
+            opt["starv"].append(f"sub{sid}:{prod_full[:26]}")
+    # 优化失败检测: guard 触发数 vs optimize_log 新增 (触发但无记录 = 失败)
+    g_trig = c.execute(
+        "SELECT COUNT(*) FROM run_log WHERE event='guard' AND ts LIKE ? "
+        "AND detail LIKE '%triggered>0%'", (f"{today_ts}%",)).fetchone()[0]
+    opt["fail_candidates"] = g_trig
+    # 完整事件历史统计 (optimize_events, 2026-08-23)
+    opt["events"] = dict(c.execute(
+        "SELECT outcome, COUNT(*) FROM optimize_events WHERE date=? GROUP BY outcome",
+        (today_ts,)).fetchall())
+    opt["ev_fail"] = []
+    for r in c.execute(
+            "SELECT ts, product, reason FROM optimize_events "
+            "WHERE date=? AND outcome='failed' ORDER BY id DESC LIMIT 5",
+            (today_ts,)):
+        opt["ev_fail"].append(f"{r[0][11:16]}|{str(r[1])[:18]}|{r[2]}")
+
+    # ── 9b. 订阅交付是否达标 ──
+    subs = OUT.setdefault("subs", {})
+    subs["active"] = c.execute(
+        "SELECT COUNT(*) FROM product_subs WHERE status='active'").fetchone()[0]
+    subs["per_sub"] = []
+    subs["abnormal"] = []
+    for r in c.execute(
+            "SELECT s.id, s.api_key, substr(s.product,1,24), s.product_id "
+            "FROM product_subs s WHERE s.status='active'"):
+        sid, key, prod, pid = r
+        # 配额 (按 api_key tier)
+        tier = c.execute("SELECT tier FROM api_keys WHERE api_key=?",
+                         (key,)).fetchone()
+        tier = (tier[0] if tier else "free") or "free"
+        quota = QUOTAS.get(tier, 800)
+        used = c.execute(
+            "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND ts LIKE ?",
+            (key, f"{month}%")).fetchone()[0]
+        # 候选: 存量 + 今日新增
+        cand = c.execute("SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='new'",
+                         (sid,)).fetchone()[0]
+        cand_today = c.execute(
+            "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND created_at LIKE ?",
+            (sid, f"{today_ts}%")).fetchone()[0]
+        # 达标判断: 候选积累足够 (存量+今日) 或 已交付达标
+        met = (cand + cand_today >= 20) or (used >= quota)
+        status = "OK" if met else ("WARN" if cand + cand_today >= 5 else "LOW")
+        subs["per_sub"].append(
+            f"sub{sid}:{prod}|{tier}|候选{cand}+{cand_today}/日|交付{used}/{quota}|{status}")
+        if status != "OK":
+            subs["abnormal"].append(f"sub{sid}:{prod}({status})")
+    subs["delivered_24h"] = c.execute(
+        "SELECT COUNT(*) FROM delivered_log WHERE ts LIKE ?",
+        (f"{today_ts}%",)).fetchone()[0]
+    subs["delivered_month"] = c.execute(
+        "SELECT COUNT(*) FROM delivered_log WHERE ts LIKE ?",
+        (f"{month}%",)).fetchone()[0]
+    # 邮件健康 (2026-08-23 养号监控: 发送/退信 — 退信+回复间接监控)
+    mail = OUT.setdefault("mail", {})
+    try:
+        mail["sent_today"] = c.execute(
+            "SELECT COUNT(*) FROM outreach_log WHERE ts LIKE ?",
+            (f"{today_ts}%",)).fetchone()[0]
+        mail["sent_week"] = c.execute(
+            "SELECT COUNT(*) FROM outreach_log WHERE ts >= ?",
+            (time.strftime("%Y-%m-%d", time.localtime(time.time() - 7*86400)),)).fetchone()[0]
+        mail["fail_total"] = c.execute(
+            "SELECT COUNT(*) FROM outreach_log WHERE ok=0").fetchone()[0]
+        mail["replied"] = 0  # 回复走 hello@ 转发 — 人工在邮箱确认后更新 (暂占位)
+    except Exception as e2:
+        mail["outreach_err"] = str(e2)[:50]
+except Exception as e:
+    OUT["opt"] = {"err": str(e)[:80]}
+
+# 10. 数据完整性检查 (2026-08-26: R12/R13 监控 — 约束存在/重复/生成列/映射)
+try:
+    from vibedollar_v2.pipeline.db import is_pg as _is_pg
+    if not _is_pg():
+        OUT["integrity"] = {"status": "⚪", "note": "非 PG 模式跳过"}
+    else:
+        c10 = db_conn()
+        ci = OUT.setdefault("integrity", {})
+        ci["unique"] = {}
+        for t, con in (("lead_pool", "uq_lead_pool_sub_url"),
+                       ("credit_logs", "uq_credit_provider_sub"),
+                       ("products", "uq_products_name"),
+                       ("notification_log", "uq_notification_log")):
+            try:
+                r = c10.execute("SELECT COUNT(*) FROM pg_constraint WHERE conname=%s",
+                                (con,)).fetchone()
+                ci["unique"][t] = bool(r and r[0])
+            except Exception:
+                ci["unique"][t] = False
+        # lead_pool 重复 (约束应防 — >0 = 去重失效)
+        n_dup = c10.execute(
+            "SELECT COALESCE(SUM(x.c),0) FROM (SELECT COUNT(*)-1 AS c FROM lead_pool "
+            "GROUP BY sub_id, url HAVING COUNT(*)>1) x").fetchone()[0]
+        ci["lead_dup"] = int(n_dup or 0)
+        # post_store tsv NULL (生成列应全算 — >0 = 生成列异常)
+        n_null = c10.execute("SELECT COUNT(*) FROM post_store WHERE tsv IS NULL").fetchone()[0]
+        ci["tsv_null"] = int(n_null or 0)
+        # 行业映射未回填活跃订阅 (趋势 — 应递减)
+        n_map = c10.execute(
+            "SELECT COUNT(*) FROM product_subs s JOIN products p ON p.product_id=s.product_id "
+            "LEFT JOIN product_industries pi ON pi.product_id=p.product_id "
+            "WHERE pi.industry_id IS NULL AND s.status='active'").fetchone()[0]
+        ci["unmapped_subs"] = int(n_map or 0)
+        # R21: delivered_log 唯一索引 (D5 补建 — R12 同族监控)
+        try:
+            _idx = c10.execute(
+                "SELECT COUNT(*) FROM pg_indexes WHERE indexname=%s",
+                ("uq_delivered_log",)).fetchone()
+            ci["delivered_idx"] = bool(_idx and _idx[0])
+        except Exception:
+            ci["delivered_idx"] = False
+        ci["status"] = ("✅" if (n_dup == 0 and n_null == 0
+                             and all(ci["unique"].values())
+                             and ci.get("delivered_idx")) else "⚠️")
+except Exception as e:
+    OUT["integrity"] = {"err": str(e)[:80], "status": "❌"}
+
+# 11.5. 候选质量 (R35 P2-③ 2026-08-27: 数据流健康 — 带 kw 率/
+# 行业词自愈状态 — 静态信号无 LLM 成本)
+try:
+    q = OUT.setdefault("quality", {})
+    _qt = c.execute("SELECT COUNT(*) FROM lead_pool WHERE status IN ('new','sent')").fetchone()[0]
+    _qk = c.execute("SELECT COUNT(*) FROM lead_pool WHERE status IN ('new','sent') AND kw != ''").fetchone()[0]
+    q["kw_rate"] = round(_qk / max(_qt, 1) * 100, 1)
+    _qa = c.execute("SELECT COUNT(*) FROM industry_keywords WHERE status='active'").fetchone()[0]
+    _qr = c.execute("SELECT COUNT(*) FROM industry_keywords WHERE status='retired'").fetchone()[0]
+    q["ind_active"] = _qa
+    q["ind_retired"] = _qr
+    # 判定: 帖驱动候选应带 kw (P0-① 后新候选全带 — >50% 即健康
+    # 方向; 旧候选无 kw 占存量 — 趋势应上升)
+    q["status"] = "✅" if _qk > 0 and _qa > 0 else "⚠️"
+except Exception as e:
+    OUT["quality"] = {"err": str(e)[:60], "status": "⚠️"}
+
+# 11. 备份健康 (R28 2026-08-26: PG dump 新鲜度/大小/轮转 — 备份故障可巡检)
+try:
+    bd = OUT.setdefault("backup", {})
+    _bdir = "/opt/vibedollar/data/backups"
+    dumps = []
+    for _f in os.listdir(_bdir):
+        if _f.endswith(".dump"):
+            _p = os.path.join(_bdir, _f)
+            dumps.append((os.path.getmtime(_p), os.path.getsize(_p), _f))
+    dumps.sort(reverse=True)
+    if not dumps:
+        bd["status"] = "🔴"
+        bd["alert"] = "无 PG dump (备份从未成功)"
+    else:
+        _latest_ts, _size, _name = dumps[0]
+        age_h = (time.time() - _latest_ts) / 3600
+        bd["latest"] = _name
+        bd["age_h"] = round(age_h, 1)
+        bd["size_mb"] = round(_size / 1048576, 1)
+        bd["count"] = len(dumps)
+        if age_h > 26:
+            bd["status"] = "🔴"
+            bd["alert"] = f"最新 dump {age_h:.0f}h 前 (超 24h — 备份停摆?)"
+        elif _size == 0:
+            bd["status"] = "🔴"
+            bd["alert"] = "最新 dump 大小 0 (损坏?)"
+        elif len(dumps) > 8:
+            bd["status"] = "⚠️"
+            bd["alert"] = f"dump 数 {len(dumps)} > 8 (轮转失效?)"
+        else:
+            bd["status"] = "✅"
+except Exception as e:
+    OUT["backup"] = {"status": "⚠️", "err": str(e)[:60]}
+
+# 13. site 页面完整性 (2026-08-27 首页回退事故防复发 — geo_generator
+# 曾覆盖产品首页为案例库首页)
+OUT["site"] = {}
+try:
+    site_dir = "/opt/vibedollar/site"
+
+    def _page(name):
+        try:
+            return open(os.path.join(site_dir, name),
+                        encoding="utf-8", errors="ignore").read()
+        except Exception:
+            return ""
+
+    _idx = _page("index.html")
+    _issues = []
+    if "Find the customers who are already looking for you" not in _idx:
+        _issues.append("首页缺产品 landing 标题")
+    if "Indie Hacker Revenue" in _idx:
+        _issues.append("首页是案例库版 (geo 误覆盖)")
+    for _pg in ("pricing.html", "about.html", "blog/index.html", "sitemap.xml"):
+        if not _page(_pg):
+            _issues.append(f"缺页面 {_pg}")
+    _blog = _page("blog/index.html")
+    if _blog and "b2b-leadgen-reddit-demand" not in _blog:
+        _issues.append("blog 目录页缺最新文 (b2b-leadgen)")
+    _sm = _page("sitemap.xml")
+    if _sm and "/blog/" not in _sm:
+        _issues.append("sitemap 无 blog 项")
+    OUT["site"] = {"status": "✅" if not _issues else "🔴",
+                   "issues": _issues[:5] if _issues else "ok"}
+except Exception as e:
+    OUT["site"] = {"status": "⚠️", "err": str(e)[:60]}
+
+print(json.dumps(OUT, ensure_ascii=False))

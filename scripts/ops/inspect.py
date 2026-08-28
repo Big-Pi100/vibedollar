@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""vibedollar 运维巡检 (运维机 43.160.194.26 执行)。
+
+cron 每小时触发 (cron 触发型, 非常驻 — 内存约束 268M)。
+SSH 到业务机调 ops_check.py (JSON) → 汇总报告 → QQ SMTP 邮件 + 本地存档。
+业务机宕机时仍能独立发邮件 (故障域隔离)。
+
+用法: python3 /opt/vibedollar-ops/scripts/inspect.py [--quiet]
+"""
+import subprocess, sys, time, smtplib, ssl, json
+from email.mime.text import MIMEText
+from pathlib import Path
+
+BIZ_USER = "ubuntu"
+BIZ_HOST = "43.160.214.151"
+SSH_KEY = "/home/ubuntu/.ssh/vibedollar_ops"
+ENV_PATH = "/opt/vibedollar-ops/.env"
+REPORT_DIR = "/opt/vibedollar-ops/reports"
+MAIL_TO = "690861018@qq.com"
+
+
+def load_env():
+    env = {}
+    p = Path(ENV_PATH)
+    if p.exists():
+        for line in p.read_text(encoding="utf-8").splitlines():
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                env[k.strip()] = v.strip().strip("'\"")
+    return env
+
+
+def ssh(cmd, timeout=40):
+    r = subprocess.run(
+        ["ssh", "-i", SSH_KEY, "-o", "ConnectTimeout=20",
+         "-o", "StrictHostKeyChecking=accept-new",
+         f"{BIZ_USER}@{BIZ_HOST}", cmd],
+        capture_output=True, text=True, timeout=timeout)
+    return r.returncode, r.stdout.strip()
+
+
+def send_mail(subject, body, env):
+    try:
+        msg = MIMEText(body, "plain", "utf-8")
+        msg["Subject"] = subject
+        msg["From"] = env.get("SMTP_USER", "mr.bigpi100@qq.com")
+        msg["To"] = MAIL_TO
+        with smtplib.SMTP_SSL(env.get("SMTP_HOST", "smtp.qq.com"),
+                              int(env.get("SMTP_PORT", "465")),
+                              timeout=30, context=ssl.create_default_context()) as s:
+            s.login(env.get("SMTP_USER", "mr.bigpi100@qq.com"),
+                    env.get("SMTP_PASS", ""))
+            s.sendmail(msg["From"], [MAIL_TO], msg.as_string())
+        return True
+    except Exception as e:
+        print(f"[mail] FAIL: {e}")
+        return False
+
+
+def main():
+    quiet = "--quiet" in sys.argv
+    env = load_env()
+    ts = time.strftime("%Y-%m-%d %H:%M")
+    ts_file = time.strftime("%Y%m%d-%H%M")
+    issues = []
+
+    # 业务机可达 + 远端检查
+    rc, out = ssh("python3 /opt/vibedollar/ops/ops_check.py", timeout=90)
+    if rc != 0 or not out.strip():
+        body = (f"# vibedollar 巡检报告 {ts}\n\n"
+                f"## 🔴 业务机检查失败 (SSH rc={rc})\n"
+                f"{out[:200]}\n\n备份数据在运维机 /opt/vibedollar-ops/backup/（不受影响）。")
+        Path(REPORT_DIR).mkdir(parents=True, exist_ok=True)
+        Path(f"{REPORT_DIR}/health-{ts_file}.md").write_text(body, encoding="utf-8")
+        print(body)
+        if not quiet:
+            send_mail(f"[vibedollar巡检] {ts} 🔴", body, env)
+        return 1
+
+    try:
+        d = json.loads(out)
+    except Exception as e:
+        body = f"# vibedollar 巡检报告 {ts}\n\n## 🔴 检查输出解析失败\n{str(e)}"
+        print(body)
+        return 1
+
+    # 1. 服务
+    svc = d.get("svc", {})
+    for s, st in svc.items():
+        if st != "active":
+            issues.append(("🔴", f"服务 {s}: {st}"))
+
+    # 2. 调度心跳
+    hb = d.get("hb", {})
+    now = time.time()
+    for evt, info in hb.items():
+        if not info:
+            issues.append(("🟡", f"{evt} 无记录"))
+            continue
+        try:
+            age = (now - time.mktime(time.strptime(info["ts"], "%Y-%m-%d %H:%M:%S"))) / 60
+        except Exception:
+            continue
+        if evt == "pull_sub" and age > 15:
+            issues.append(("🔴", f"sub_pull 心跳超时 {int(age)}min"))
+        if evt in ("pipeline", "words", "guard") and age > 60:
+            issues.append(("🟡", f"{evt} 超 60min 未跑 ({int(age)}min)"))
+
+    # 3. 数据
+    dt = d.get("data", {})
+    pending = int(dt.get("word_pending", 0) or 0)
+    failed_ref = int(dt.get("word_failed_ref", 0) or 0)
+    ratio = failed_ref / (pending + failed_ref) if (pending + failed_ref) > 0 else 0
+    if ratio > 0.3:
+        issues.append(("🟡", f"活跃词 failed 占比 {ratio:.0%}"))
+    if int(dt.get("lead_sent", 0) or 0) > 20:
+        issues.append(("🟡", f"候选积压 sent={dt.get('lead_sent')}"))
+
+    # 4. 邮件链路
+    mail = d.get("mail", {})
+    if int(mail.get("env_ok", 0) or 0) < 3:
+        issues.append(("🔴", "SMTP 配置缺失"))
+    if int(mail.get("send_fail_24h", 0) or 0) > 0:
+        issues.append(("🔴", f"24h 邮件发送失败 {mail.get('send_fail_24h')} 次"))
+
+    # 5. 付款链路
+    pay = d.get("pay", {})
+    for name, code in pay.items():
+        try:
+            c = int(code)
+            if c >= 500 or c == 0:
+                issues.append(("🔴", f"付款端点 {name}: HTTP {code}"))
+        except ValueError:
+            issues.append(("🟡", f"付款端点 {name}: {code}"))
+
+    # 6. 资源
+    res = d.get("res", {})
+    try:
+        if int(str(res.get("disk_pct", "?").rstrip("%")) ) > 85:
+            issues.append(("🟡", f"磁盘 {res.get('disk_pct')}"))
+    except Exception:
+        pass
+
+    # 8. SEO/GEO 告警 (每日基础检查)
+    seo = d.get("seo", {}) or {}
+    for name, item in seo.items():
+        # 仅 URL 检查项 (home/robots/sitemap/llms — 有 code 键); 统计项 (visits/crawlers) 跳过
+        if not (isinstance(item, dict) and "code" in item):
+            continue
+        if item.get("code") != "200":
+            issues.append(("🔴", f"SEO {name}: HTTP {item.get('code')}"))
+        if name == "robots" and isinstance(item, dict) and item.get("code") == "200" and not item.get("has_sitemap_ref"):
+            issues.append(("🟡", "robots.txt 缺 Sitemap 引用"))
+        if name == "sitemap" and isinstance(item, dict) and item.get("code") == "200" and not item.get("urls"):
+            issues.append(("🟡", "sitemap.xml 空"))
+    biz = d.get("biz", {}) or {}
+    if biz.get("err"):
+        issues.append(("🟡", f"业务指标读取失败: {biz['err'][:40]}"))
+    # 🔴 付费事件但未入账 (P0 型: creem 事件 unhandled)
+    if int(biz.get("creem_events", 0) or 0) > 0 and int(biz.get("creem_unhandled", 0) or 0) > 0:
+        issues.append(("🔴", f"付费事件 {biz.get('creem_events')} 条, 未处理 {biz.get('creem_unhandled')} 条 (付款链路)"))
+    # 🟡 订阅付费但无活跃订阅 (订阅型付费应置 tier)
+    if int(biz.get("subs_active", 0) or 0) == 0 and int(biz.get("credit_today_n", 0) or 0) > 0:
+        issues.append(("🟡", "今日有充值但无活跃订阅 (onetime 充值属正常, 观察)"))
+    # 🟡 获客停滞: 今日注册 0 且邮件链路正常
+    if int(biz.get("users_today", 0) or 0) == 0 and int(mail.get("env_ok", 0) or 0) >= 3:
+        issues.append(("🟡", "今日注册 0 (获客停滞信号, 非故障)"))
+
+    # 汇总
+    status = "🔴 异常" if any(l == "🔴" for l, _ in issues) else (
+        "🟡 警告" if issues else "✅ 正常")
+    L = [f"# vibedollar 巡检报告 {ts}  [{status}]", "\n## 服务状态"]
+    for s, st in svc.items():
+        L.append(f"- {'✅' if st == 'active' else '🔴'} {s}: {st}")
+    L.append("\n## 调度心跳")
+    for evt, info in hb.items():
+        if info:
+            det = f" | {info.get('detail','')}" if info.get("detail") else ""
+            L.append(f"- {evt}: {info['ts']} ok={info['ok']}{det}")
+        else:
+            L.append(f"- {evt}: (无)")
+    L.append("\n## 数据健康")
+    for k, v in dt.items():
+        L.append(f"- {k}: {v}")
+    if ratio:
+        L.append(f"- 活跃词 failed 占比: {ratio:.0%}")
+    L.append("\n## 邮件注册链路")
+    L.append(f"- SMTP 配置: {'✅' if int(mail.get('env_ok', 0) or 0) >= 3 else '🔴'} / "
+             f"Proxy: {'✅' if mail.get('proxy_ok') else '🔴'}")
+    L.append(f"- 24h 发送失败: {mail.get('send_fail_24h')}")
+    L.append(f"- 最近验证码: {mail.get('last_verify') or '-'}")
+    L.append("\n## 付款链路")
+    for name, code in pay.items():
+        L.append(f"- {name}: HTTP {code}")
+    L.append("\n## 业务运营 (获客/收入/扣费)")
+    biz = d.get("biz", {}) or {}
+    if biz:
+        tiers = biz.get("tiers") or {}
+        tier_str = " ".join(f"{k}={v}" for k, v in tiers.items())
+        L.append(f"- 用户: {biz.get('users_total')} 总 (今日 +{biz.get('users_today', 0)}) | tiers: {tier_str or '-'}")
+        L.append(f"- 验证码: 今日 {biz.get('verify_today', 0)} 发 / {biz.get('verify_ok_today', 0)} 验证成功")
+        L.append(f"- 充值: 今日 ${biz.get('credit_today_usd', 0)} ({biz.get('credit_today_n', 0)} 笔) | 累计 ${biz.get('credit_total_usd', 0)}")
+        L.append(f"- 订阅: active {biz.get('subs_active', 0)} | 扣费线索今日 {biz.get('delivered_today', '?')}")
+        L.append(f"- 付费事件: {biz.get('creem_events', '?')} 条 / 未处理 {biz.get('creem_unhandled', '?')} 条")
+    L.append("\n## SEO/GEO (每日基础)")
+    seo = d.get("seo", {}) or {}
+    if seo.get("visits_blog_today") or seo.get("crawlers"):
+        L.append(f"- 博客访问 {seo.get('visits_blog_today','?')} | 爬虫: " +
+                 ("; ".join(f"{k}={v}" for k, v in (seo.get("crawlers") or {}).items()) if seo.get("crawlers") else "无"))
+    if seo:
+        for name, item in seo.items():
+            if isinstance(item, dict):
+                extra = ""
+                if name == "robots" and "has_sitemap_ref" in item:
+                    extra = f" sitemap_ref={'✅' if item.get('has_sitemap_ref') else '❌'}"
+                elif name == "sitemap":
+                    extra = f" urls={item.get('urls', 0)}"
+                elif name == "llms" and "has_mcp" in item:
+                    extra = f" mcp={'✅' if item.get('has_mcp') else '❌'}"
+                mark = "✅" if item.get("code") == "200" else "🔴"
+                L.append(f"- {mark} {name}: HTTP {item.get('code')}{extra}")
+    cost = d.get("cost", {})
+    if cost:
+        # 2026-08-28: 缓存降本观察 (ops_check 提供 cache_hit_rate/yuan_real)
+        _hr = cost.get('cache_hit_rate') or 0
+        _real = cost.get('yuan_real')
+        _cache = ""
+        if _hr:
+            _save = round((cost.get('yuan', 0) or 0) - (_real or 0), 2)
+            _cache = f" | 缓存命中 {_hr}% (实际 ¥{_real}, 省 ¥{_save})"
+        L.append(f"\n## LLM 成本: ¥{cost.get('yuan', 0)} 今日 ({cost.get('n', 0)} 次调用){_cache}")
+    else:
+        L.append("\n## LLM 成本: 读取失败")
+    L.append(f"## 系统资源: 磁盘 {res.get('disk_pct', '?')} / 内存 {res.get('mem', '?')}")
+    # 8.5 爬虫抓取观察 (2026-08-28 GSC 验证后 — Google/AI 爬虫监控)
+    cr = d.get("crawl", {}) or {}
+    if cr and not cr.get("err"):
+        _parts = []
+        for _k in ("google", "gptbot", "bing", "claude", "perplexity", "bytespider"):
+            _v = cr.get(_k) or {}
+            if _v.get("n24h"):
+                _parts.append(f"{_k}={_v['n24h']}(最近{_v.get('last', '?')})")
+        L.append(f"## 爬虫抓取 24h: " + (" | ".join(_parts) if _parts else "无爬虫记录"))
+    # 9. 优化流程深度 (2026-08-23)
+    L.append("\n## 优化流程")
+    opt = d.get("opt", {}) or {}
+    if opt.get("err"):
+        L.append(f"- 🔴 检查失败: {opt['err']}")
+    else:
+        L.append(f"- 今日优化 {opt.get('today', 0)} 次" +
+                 (f" (guard 触发 {opt.get('fail_candidates',0)} 轮)" if opt.get('today') else ""))
+        det = opt.get("detail") or []
+        for x in det[-6:]:
+            L.append(f"  - {x}")
+        starv = opt.get("starv") or []
+        L.append(f"- 饿死订阅 {len(starv)} 个" +
+                 (f": {'; '.join(starv)}" if starv else " ✅"))
+        ev = opt.get("events") or {}
+        if ev:
+            L.append(f"- 事件历史: 成功 {ev.get('optimized',0)} / 失败 {ev.get('failed',0)} / 跳过 {ev.get('skipped',0)}")
+        for x in opt.get("ev_fail", []):
+            L.append(f"  - 🔴 {x}")
+
+    # 10. 订阅交付达标深度 (2026-08-23)
+    L.append("\n## 订阅交付达标")
+    subs = d.get("subs", {}) or {}
+    if subs.get("err"):
+        L.append(f"- 🔴 检查失败: {subs['err']}")
+    else:
+        L.append(f"- active {subs.get('active', 0)} | 本月交付 {subs.get('delivered_month',0)} | 今日 {subs.get('delivered_24h',0)}")
+        for x in subs.get("per_sub", []):
+            L.append(f"  - {x}")
+        abn = subs.get("abnormal") or []
+        flag = "🔴" if abn else "✅"
+        L.append(f"- {flag} 未达标 {len(abn)} 个: " + ("; ".join(abn) if abn else "(无)"))
+
+    L.append("\n## 异常汇总")
+    L += [f"- {lvl} {item}" for lvl, item in issues] or ["(无)"]
+    body = "\n".join(L)
+
+    Path(REPORT_DIR).mkdir(parents=True, exist_ok=True)
+    Path(f"{REPORT_DIR}/health-{ts_file}.md").write_text(body, encoding="utf-8")
+    print(body)
+    if not quiet:
+        ok = send_mail(f"[vibedollar巡检] {ts} {status}", body, env)
+        print("[mail]", "sent ✅" if ok else "FAIL ❌")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
