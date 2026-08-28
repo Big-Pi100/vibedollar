@@ -235,6 +235,31 @@ try:
 except Exception as e:
     OUT["mcp"] = {"err": str(e)[:60], "status": "❌"}
 
+# 7.5 爬虫抓取观察 (2026-08-28 GSC DNS 验证后 — Google/AI 爬虫主动抓取监控)
+# 数据源: nginx access.log (CF 回源保留 UA — Googlebot/GPTBot 等可见)
+try:
+    _crawl = {}
+    for _ua, _key in (("Googlebot", "google"), ("GPTBot", "gptbot"),
+                      ("Bingbot", "bing"), ("ClaudeBot", "claude"),
+                      ("PerplexityBot", "perplexity"),
+                      ("Bytespider", "bytespider")):
+        _f = "/var/log/nginx/access.log"
+        if os.path.exists(_f):
+            _n = 0
+            _last = ""
+            with open(_f, errors="ignore") as _fh:
+                for _l in _fh:
+                    if _ua in _l:
+                        _n += 1
+                        try:
+                            _last = _l.split()[3].strip("[").split(":")[0] or _last
+                        except Exception:  # noqa: BLE001
+                            pass
+            _crawl[_key] = {"n24h": _n, "last": _last}
+    OUT["crawl"] = _crawl
+except Exception as e:
+    OUT["crawl"] = {"err": str(e)[:60]}
+
 # 7. 业务运营指标 (2026-08-22 用户定稿: 获客漏斗/收入/扣费/钱包)
 try:
     c = db_conn()

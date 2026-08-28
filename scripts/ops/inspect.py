@@ -232,6 +232,15 @@ def main():
     else:
         L.append("\n## LLM 成本: 读取失败")
     L.append(f"## 系统资源: 磁盘 {res.get('disk_pct', '?')} / 内存 {res.get('mem', '?')}")
+    # 8.5 爬虫抓取观察 (2026-08-28 GSC 验证后 — Google/AI 爬虫监控)
+    cr = d.get("crawl", {}) or {}
+    if cr and not cr.get("err"):
+        _parts = []
+        for _k in ("google", "gptbot", "bing", "claude", "perplexity", "bytespider"):
+            _v = cr.get(_k) or {}
+            if _v.get("n24h"):
+                _parts.append(f"{_k}={_v['n24h']}(最近{_v.get('last', '?')})")
+        L.append(f"## 爬虫抓取 24h: " + (" | ".join(_parts) if _parts else "无爬虫记录"))
     # 9. 优化流程深度 (2026-08-23)
     L.append("\n## 优化流程")
     opt = d.get("opt", {}) or {}
