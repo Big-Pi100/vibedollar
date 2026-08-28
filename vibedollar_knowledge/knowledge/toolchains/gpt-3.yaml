@@ -1,8 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: gpt-3
-derived_from_cases: 3
-derived_from:
-  - jenni_ai: "$650,000 MRR | ? | build: 2 years from MVP to $5M ARR"
-  - metabase: "$1,100,000 MRR | ? | build: 2 days"
-  - my_askai: "$25,000 MRR | Uses OpenAI API (GPT-3); integrates with Zendesk, Intercom, HubSpot. | build: ?"
-

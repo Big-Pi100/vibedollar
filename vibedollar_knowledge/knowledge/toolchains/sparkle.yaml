@@ -1,6 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: sparkle
-derived_from_cases: 1
-derived_from:
-  - boltai: "$30,000 MRR | Swift + SwiftUI + AppKit + SQLite + Sparkle | build: Weekend prototype; launched May 2023; 100+ iterative updates since"
-

@@ -1,7 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: swiftui
-derived_from_cases: 2
-derived_from:
-  - structured: "$200,000 MRR | ? | build: 120 days / 4 months"
-  - boltai: "$30,000 MRR | Swift + SwiftUI + AppKit + SQLite + Sparkle | build: Weekend prototype; launched May 2023; 100+ iterative updates since"
-

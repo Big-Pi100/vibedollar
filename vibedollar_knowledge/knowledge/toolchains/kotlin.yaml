@@ -1,8 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: kotlin
-derived_from_cases: 3
-derived_from:
-  - calbuddy: "$100,000 MRR | | | --- | | AI powered Mobile Application | build: Unknown"
-  - rork: "$85,000 MRR | | | --- | --- | | Server Framework | Hono | | API Layer | tRPC | ### When to Use A backend is recommended for: - Social applications with user-to-user interactions - Multiplayer or real-time collabora | build: Unknown"
-  - netlify: "$2,800,000 MRR | Tech stack | build: 1 week for MVP"
-

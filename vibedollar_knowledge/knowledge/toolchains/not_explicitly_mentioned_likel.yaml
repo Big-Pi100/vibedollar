@@ -1,7 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: not_explicitly_mentioned_likel
-derived_from_cases: 2
-derived_from:
-  - vibesail: "$8,000 MRR | ? | build: Not specified in snippet, but iterative development over months"
-  - enfuce: "$600,000 MRR | ? | build: Over 7 years ago (started as a side project)"
-

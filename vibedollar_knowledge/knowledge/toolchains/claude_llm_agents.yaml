@@ -1,6 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: claude_llm_agents
-derived_from_cases: 1
-derived_from:
-  - convertcom: "$130,000 MRR | ? | build: 6 weeks for tangible prototypes from 3 parallel engineers; ~6 months to full product"
-

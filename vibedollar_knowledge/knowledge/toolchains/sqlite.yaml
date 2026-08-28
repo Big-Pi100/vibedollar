@@ -1,7 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: sqlite
-derived_from_cases: 2
-derived_from:
-  - photo_ai: "$100,000 MRR | PHP + jQuery + SQLite on Hetzner VPS | build: ?"
-  - boltai: "$30,000 MRR | Swift + SwiftUI + AppKit + SQLite + Sparkle | build: Weekend prototype; launched May 2023; 100+ iterative updates since"
-

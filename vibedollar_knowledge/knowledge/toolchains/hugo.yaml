@@ -1,6 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: hugo
-derived_from_cases: 1
-derived_from:
-  - netlify: "$2,800,000 MRR | Tech stack | build: 1 week for MVP"
-

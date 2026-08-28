@@ -1,8 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: ai_coding_tools
-derived_from_cases: 3
-derived_from:
-  - toneadapt: "$25,000 MRR | Next.js + Supabase + Stripe + OpenAI + Swift | build: 7 days"
-  - pep_ai: "$11,000 MRR | Swift/SwiftUI | build: ~2 weeks"
-  - cat_on_chair: "$20,000 MRR | ? | build: First version by August; stable around December/January"
-

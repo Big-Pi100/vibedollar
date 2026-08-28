@@ -1,7 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: vue.js
-derived_from_cases: 2
-derived_from:
-  - buddy_media: "$4,200,000 MRR | ? | build: Started in 2016, alpha release on GitHub"
-  - bootdev: "$900,000 MRR | ? | build: 2 months for first Go course; platform built from scratch"
-

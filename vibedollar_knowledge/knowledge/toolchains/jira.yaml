@@ -1,6 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: jira
-derived_from_cases: 1
-derived_from:
-  - benand39s_bites: "$42,000 MRR | ? | build: ~6 months (started Jan 2023, pre-launch revenue by Sep 2023)"
-

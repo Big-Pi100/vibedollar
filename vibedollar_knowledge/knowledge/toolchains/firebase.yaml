@@ -1,8 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: firebase
-derived_from_cases: 3
-derived_from:
-  - max_28_apps: "$10,000 MRR | Flutter cross-platform + Firebase backend | build: Built over time while working full-time"
-  - calbuddy: "$100,000 MRR | | | --- | | AI powered Mobile Application | build: Unknown"
-  - learn_grant_writing: "$100,000 MRR | natural language processing and machine learning to identify grants that align with their work | build: Not specified"
-

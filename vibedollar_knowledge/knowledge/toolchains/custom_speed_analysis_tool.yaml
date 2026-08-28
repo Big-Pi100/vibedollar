@@ -1,6 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: custom_speed_analysis_tool
-derived_from_cases: 1
-derived_from:
-  - vital_vitalio: "$1,300,000 MRR | ? | build: Built incrementally over months while servicing clients"
-

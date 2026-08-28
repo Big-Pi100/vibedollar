@@ -1,8 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: custom_stack
-derived_from_cases: 3
-derived_from:
-  - castos: "$85,000 MRR | Analysis of Castos | Frameworks, Hosting, SEO Tools & More – Renifler | build: 2 years (730 days)"
-  - starpop: "$10,000 MRR | ? | build: Initial version built over several months (launched ~2016)"
-  - chatprd: "$100,000 MRR | ? | build: Initial version built over a weekend? (not specified, but iterative development over years)"
-

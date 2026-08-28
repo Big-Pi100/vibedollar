@@ -1,8 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: react.js
-derived_from_cases: 3
-derived_from:
-  - stravito: "$650,000 MRR | ? | build: 6 months for first version; interactive Lovable prototype built before hiring engineers"
-  - pluma: "$1,500 MRR | ? | build: 6 weeks to working prototype; full product continued after that. Initially prototyped in Lovable before hiring 7 part-time senior engineers."
-  - convertcom: "$130,000 MRR | ? | build: 6 weeks for tangible prototypes from 3 parallel engineers; ~6 months to full product"
-

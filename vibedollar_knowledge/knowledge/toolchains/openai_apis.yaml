@@ -1,6 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: openai_apis
-derived_from_cases: 1
-derived_from:
-  - audiopen: "$15,000 MRR | ? | build: 12 hours (MVP), months of refinement"
-

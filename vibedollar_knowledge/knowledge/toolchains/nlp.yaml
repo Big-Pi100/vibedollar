@@ -1,6 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: nlp
-derived_from_cases: 1
-derived_from:
-  - taker: "$85,000 MRR | ``` const STATUSES = [ 'NO_STATUS' => 0, 'PENDING' => 11, 'ASSIGNED' => 12, 'WAY_TO_STORE' => 13, 'ARRIVED_AT_STORE' => 14, 'WAY_TO_CUSTOMER' => 15, 'NEAR_CUSTOMER' => 16, 'DELIVERED' => 21, 'CANCELED | build: 60 days"
-
