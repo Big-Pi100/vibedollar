@@ -209,6 +209,8 @@ def _init_db():
     _migrate_add_column(conn, "lead_pool", "kw_type", "TEXT DEFAULT 'tail'")
     # 2026-08-23 用户定调: 订阅双轨 — seo(热门→SEO 内容) / outreach(冷门→获客邮件)
     _migrate_add_column(conn, "product_subs", "track_type", "TEXT DEFAULT 'outreach'")
+    # 2026-08-28 (sub138 综合修复 5.2): lead_pool 加 body — 用户评分可看正文
+    _migrate_add_column(conn, "lead_pool", "body", "TEXT DEFAULT ''")
     conn.execute("""CREATE TABLE IF NOT EXISTS scoring_feedback (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         api_key TEXT NOT NULL,
@@ -876,7 +878,7 @@ def vibe_leads(
             "WHERE status='new' AND id IN (SELECT id FROM lead_pool "
             "WHERE sub_id=? AND api_key=? AND status='new'"
             + comp_filter + " ORDER BY score DESC LIMIT ?) "
-            "RETURNING id, url, title, subreddit, score, reason, intent, "
+            "RETURNING id, url, title, body, subreddit, score, reason, intent, "
             "created_at, kw, comment_id, kw_type",
             (now_ts, subscription_id, key, fetch_n)).fetchall()
 
@@ -911,7 +913,7 @@ def vibe_leads(
             pass
         # 候选返回 (v3.1): 免费 — 原子 UPDATE 已标记 sent (闸门锁定依据)
         posts_out = []
-        for lid, url, title, subreddit, score, reason, intent, created, kw, comment_id, kw_type in leads:
+        for lid, url, title, body, subreddit, score, reason, intent, created, kw, comment_id, kw_type in leads:
             # 2026-08-21: 加 post_id — 下游 MCP/API 免解析 URL 直接定位回帖
             # (从标准 URL /comments/{post_id}/{slug}/ 提取, 兼容 praw submission(id=))
             post_id = ""
@@ -924,6 +926,8 @@ def vibe_leads(
                 post_id = ""
             posts_out.append({
                 "id": lid, "title": title, "url": url, "post_id": post_id,
+                # 2026-08-28 (综合修复 5.2): body 交付 — 用户评分可看正文
+                "body": (body or "")[:1000],
                 "subreddit": subreddit,
                 "score": score, "reason": reason, "intent": {"level": intent},
                 "found_at": created, "kw": kw,

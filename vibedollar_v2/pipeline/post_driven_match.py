@@ -92,12 +92,13 @@ def _match_batch(c, offset_id, limit=BATCH):
             """, (iid,)).fetchall()
             for sub_id, api_key in subs:
                 try:
+                    # 2026-08-28 (综合修复 5.2): 加 body 列 (停用中 — 重建时补真 body)
                     c.execute("""INSERT INTO lead_pool
-                        (sub_id, api_key, url, title, subreddit, score, reason, intent, kw, kw_type, status, created_at)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,'',%s,'industry', 'new', %s)
+                        (sub_id, api_key, url, title, body, subreddit, score, reason, intent, kw, kw_type, status, created_at)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'',%s,'industry', 'new', %s)
                         ON CONFLICT DO NOTHING""",
-                              (sub_id, api_key, url, title[:200], sub, n_hit,
-                               f"industry:{iid}", kw, now))
+                              (sub_id, api_key, url, title[:200], "",
+                               sub, n_hit, f"industry:{iid}", kw, now))
                     made += 1
                     # R35 P0-③: by_sub 聚合 (record_sub 数据源 — sub=subreddit)
                     by_sub[sub] = by_sub.get(sub, 0) + 1

@@ -264,10 +264,10 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
             _kwt = kw_type_map.get(_kw, "tail") or "tail"
             cur = c.execute(
                 "INSERT OR IGNORE INTO lead_pool "
-                "(sub_id, api_key, url, title, subreddit, score, reason, intent, status, created_at, kw, kw_type) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                "(sub_id, api_key, url, title, body, subreddit, score, reason, intent, status, created_at, kw, kw_type) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (sub_id, info["api_key"], p.get("url") or "", p.get("title") or "",
-                 p.get("sub") or "", sc, s.get("reason", "")[:300], intent,
+                 (p.get("body") or "")[:1000], p.get("sub") or "", sc, s.get("reason", "")[:300], intent,
                  "new", now, _kw, _kwt))
             if cur.rowcount:
                 pooled += 1
@@ -391,10 +391,10 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str], sub_id: int,
             _kwt = kw_type_map.get(_kw, "tail") or "tail"
             cur = c.execute(
                 "INSERT OR IGNORE INTO lead_pool "
-                "(sub_id, api_key, url, title, subreddit, score, reason, intent, status, created_at, kw, kw_type) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                "(sub_id, api_key, url, title, body, subreddit, score, reason, intent, status, created_at, kw, kw_type) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (sub_id, info["api_key"], p.get("url") or "", p.get("title") or "",
-                 p.get("sub") or "", sc, "候选（未预评分）", "unknown",
+                 (p.get("body") or "")[:1000], p.get("sub") or "", sc, "候选（未预评分）", "unknown",
                  "new", now, _kw, _kwt))
             if cur.rowcount:
                 pooled += 1
@@ -451,11 +451,11 @@ def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
                     title = body if body else "comment"
                     cur = c.execute(
                         "INSERT OR IGNORE INTO lead_pool "
-                        "(sub_id, api_key, url, title, subreddit, score, reason, intent, "
+                        "(sub_id, api_key, url, title, body, subreddit, score, reason, intent, "
                         "status, created_at, kw, comment_id, kw_type) "
-                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (sub_id, info["api_key"], url, title,
-                         cm.get("sub") or "", 50,
+                         (cm.get("body") or "")[:1000], cm.get("sub") or "", 50,
                          f"评论线索 (词: {kw})", "medium", "new", now, kw,
                          cm.get("comment_id") or "", "comment"))
                     if cur.rowcount:
