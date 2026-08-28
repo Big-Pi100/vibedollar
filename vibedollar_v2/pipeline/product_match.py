@@ -151,7 +151,9 @@ def match_posts(product_id: int, kws: list[str], limit: int = SCORE_BUDGET,
 
 
 def _lead_text(p: dict) -> str:
-    return f"{p.get('title') or ''}\n{p.get('body') or ''}"
+    # 2026-08-28: 打分输入护栏 — body 完整存 (40000) 但打分用前 8000
+    # (相关性判断足够 + LLM 成本可控 — 完整正文用户领取时可见)
+    return f"{p.get('title') or ''}\n{(p.get('body') or '')[:8000]}"
 
 
 def run_product_pipeline(sub_id: int, cfg=None) -> dict:
@@ -267,7 +269,7 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
                 "(sub_id, api_key, url, title, body, subreddit, score, reason, intent, status, created_at, kw, kw_type) "
                 "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (sub_id, info["api_key"], p.get("url") or "", p.get("title") or "",
-                 (p.get("body") or "")[:4000], p.get("sub") or "", sc, s.get("reason", "")[:300], intent,
+                 (p.get("body") or "")[:40000], p.get("sub") or "", sc, s.get("reason", "")[:300], intent,
                  "new", now, _kw, _kwt))
             if cur.rowcount:
                 pooled += 1
@@ -394,7 +396,7 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str], sub_id: int,
                 "(sub_id, api_key, url, title, body, subreddit, score, reason, intent, status, created_at, kw, kw_type) "
                 "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (sub_id, info["api_key"], p.get("url") or "", p.get("title") or "",
-                 (p.get("body") or "")[:4000], p.get("sub") or "", sc, "候选（未预评分）", "unknown",
+                 (p.get("body") or "")[:40000], p.get("sub") or "", sc, "候选（未预评分）", "unknown",
                  "new", now, _kw, _kwt))
             if cur.rowcount:
                 pooled += 1
@@ -455,7 +457,7 @@ def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
                         "status, created_at, kw, comment_id, kw_type) "
                         "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (sub_id, info["api_key"], url, title,
-                         (cm.get("body") or "")[:4000], cm.get("sub") or "", 50,
+                         (cm.get("body") or "")[:40000], cm.get("sub") or "", 50,
                          f"评论线索 (词: {kw})", "medium", "new", now, kw,
                          cm.get("comment_id") or "", "comment"))
                     if cur.rowcount:

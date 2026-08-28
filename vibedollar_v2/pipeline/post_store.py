@@ -21,7 +21,7 @@ ROOT = Path(__file__).parent.parent.parent  # vibedollar_v2/ 的上级 = 仓库�
 DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 
 POST_WINDOW_DAYS = 90  # 90 天滚动窗口 (V3 §3.4)
-BODY_TRUNCATE = 4000   # body 截断 (与 eval_pool 一致, 防膨胀)
+BODY_TRUNCATE = 40000   # body 截断 (Reddit selftext 官方上限 40000 — 完整保存)
 
 
 _PG_SCHEMA_DONE = False  # R32: PG DDL 一次性标记 (热路径免 DDL 锁)
