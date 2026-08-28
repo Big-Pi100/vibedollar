@@ -315,3 +315,22 @@ Sidehunt 追加 ← sidehunt.io/launches
 2 处轻微出入（tagline 计数口径 / track_type 表达力）——不改变任何结论
 报告可作执行依据（§六 清理方案分级 + 设计文档指引）
 ```
+
+---
+
+## 附录 C：误删事故记录（2026-08-28 23:38——审计 §六 联动）
+
+```
+事故: c837541 把 scripts/ 73 个文件当"历史遗留未提交删除"固化 —
+      含在用业务脚本 (outreach_mail/map_products/ops_check/gen_sitemap/
+      merge_case_to_sub — v3_scheduler L255 import + deploy.yml L22/L44 依赖)
+根因: 对来源不明的未提交删除未做引用核验 (import/调度/部署依赖) 直接固化
+恢复: c059167 从 c837541~1 恢复整个 scripts/ (git diff 空验证 —
+      调试脚本 859b4cc 正确删除的未误恢复; 生产机 deploy 旧版不受影响)
+复盘教训: 清理/提交删除前三步 — ① grep 引用 ② 确认调度 ③ 确认产物性质
+          (运行时依赖 vs 一次性产物)
+后续: 73 个恢复文件中的真临时脚本 (tmp_*/probe_* 5 个) 已确认零引用删除
+      (已提交); 其余可疑项先保留 (宁缺毋滥 — 逐个确认再删)
+环境备注: Windows 工作区出现 checkout 未落盘/文件反复消失现象 —
+          git 操作后用 checkout -f 对齐磁盘 + 验证 (23:38 观察)
+```
