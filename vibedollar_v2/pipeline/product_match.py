@@ -310,13 +310,30 @@ GRACE_SCORE_THRESHOLD = 3  # 交还判定: 对齐 word_optimizer.MIN_SAMPLE_FOR_
 
 
 def _has_user_scoring(sub_id: int) -> bool:
-    """该订阅是否有 ≥N 条用户评分历史 (交还判定: 用户已证明会自己打分)。"""
+    """该订阅是否有 ≥N 条用户评分历史 (交还判定: 用户已证明会自己打分)。
+
+    P0-1 (2026-08-28 #138 事故): 加时间跨度校验 — 脚本批量评分
+    (drain 类 judge 秒级集中提交) 可瞬间填满 ≥3 伪装用户触发交还 →
+    关闭 LLM 打分。跨度 <60s 视为脚本 → 不交还。
+    """
     c = _conn()
     try:
-        n = c.execute(
-            "SELECT COUNT(*) FROM scoring_feedback WHERE sub_id=? AND user_verdict != ''",
-            (sub_id,)).fetchone()[0]
-        return n >= GRACE_SCORE_THRESHOLD
+        rows = c.execute(
+            "SELECT scored_at FROM scoring_feedback "
+            "WHERE sub_id=? AND user_verdict != '' ORDER BY scored_at",
+            (sub_id,)).fetchall()
+        if len(rows) < GRACE_SCORE_THRESHOLD:
+            return False
+        ts = [str(r[0])[:19] for r in rows]
+        try:
+            import time as _tm
+            t0 = _tm.mktime(_tm.strptime(ts[0], "%Y-%m-%d %H:%M:%S"))
+            t1 = _tm.mktime(_tm.strptime(ts[-1], "%Y-%m-%d %H:%M:%S"))
+            if t1 - t0 < 60:
+                return False  # 秒级批量 = 脚本评分 → 不交还 (防伪装)
+        except Exception:  # noqa: BLE001 — 解析失败保守按条数判定
+            pass
+        return True
     finally:
         c.close()
 
