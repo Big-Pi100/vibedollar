@@ -927,7 +927,7 @@ def vibe_leads(
             posts_out.append({
                 "id": lid, "title": title, "url": url, "post_id": post_id,
                 # 2026-08-28 (综合修复 5.2): body 交付 — 用户评分可看正文
-                "body": (body or "")[:1000],
+                "body": (body or "")[:4000],
                 "subreddit": subreddit,
                 "score": score, "reason": reason, "intent": {"level": intent},
                 "found_at": created, "kw": kw,
