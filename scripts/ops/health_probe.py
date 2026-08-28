@@ -101,6 +101,8 @@ def main():
           count(*) FILTER (WHERE ok=0) AS fails,
           sum(prompt_tokens) AS prompt_tokens,
           sum(completion_tokens) AS completion_tokens,
+          sum(cache_hit_tokens) AS cache_hit,
+          sum(cache_miss_tokens) AS cache_miss,
           max(ts) AS last_ts
         FROM llm_usage WHERE substr(ts,1,10) = to_char(now(), 'YYYY-MM-DD')
     """)
