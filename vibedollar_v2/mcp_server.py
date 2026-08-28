@@ -839,17 +839,6 @@ def vibe_leads(
         cap = TIER_LIMITS.get(tier, TIER_LIMITS["free"])["max_results"]
         fetch_n = min(limit, cap)
 
-        # 综合修复 5.1 (2026-08-28): 每日领取条数上限 — 防脚本全量拉池
-        # (drain 类 judge 评分循环可领完全池 — 闸门只看 sent 清零)。
-        # 正常用户 300 条/日足够 (pro 3000/月 ≈ 100/日); 脚本全量被截断。
-        DAILY_CLAIM_CAP = 300
-        _today0 = time.strftime("%Y-%m-%d") + " 00:00:00"
-        claimed_today = conn.execute(
-            "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? "
-            "AND sent_at >= ?", (subscription_id, key, _today0)).fetchone()[0]
-        if claimed_today >= DAILY_CLAIM_CAP:
-            return {"ok": False, "error": f"今日已领取 {claimed_today} 条候选 (上限 {DAILY_CLAIM_CAP}/日), 明日再来"}
-
         # v3.1 P0 批次闸门 (2026-08-20 用户评审): 白嫖防线 — 闸门在批次间
         # 存在未处理的 sent (已发给用户未评分) → 锁下一批 (立即锁, 防 24h 内连拿空池)
         # 2026-08-20 修复 (用户发现: id 丢失 → 订阅死锁):
