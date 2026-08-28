@@ -33,6 +33,13 @@ def _conn():
     return conn
 
 
+def _migrate_col(c, table: str, col: str, ddl: str) -> None:
+    """幂等加列 (A'' — 老库补表现列不报错)。"""
+    cols = {r[1] for r in c.execute(f"PRAGMA table_info({table})").fetchall()}
+    if col not in cols:
+        c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+
+
 def init_tables(conn: sqlite3.Connection | None = None) -> None:
     """幂等建表: product_keywords (专属词表) + word_queue (词池)。"""
     own = conn is None
@@ -44,6 +51,14 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
         created_at TEXT,
         removed_at TEXT DEFAULT '',
         PRIMARY KEY (product_id, kw))""")
+    # A'' (2026-08-29, 设计文档 §七): 表现列并入 — kw_feedback 冗余消灭
+    # 决策 A: record_kw 只写 query_count/hit_count/n_pooled/last_observed;
+    #         avg_score 专供降权 (consume_feedback 写 — 低=差=弱词)
+    _migrate_col(c, "product_keywords", "query_count", "INTEGER DEFAULT 0")
+    _migrate_col(c, "product_keywords", "hit_count", "INTEGER DEFAULT 0")
+    _migrate_col(c, "product_keywords", "n_pooled", "INTEGER DEFAULT 0")
+    _migrate_col(c, "product_keywords", "avg_score", "REAL DEFAULT 0")
+    _migrate_col(c, "product_keywords", "last_observed", "TEXT DEFAULT ''")
     c.execute("""CREATE TABLE IF NOT EXISTS word_queue (
         kw TEXT PRIMARY KEY,
         ref_count INTEGER DEFAULT 0,
@@ -156,12 +171,16 @@ def sync_ref_counts() -> dict:
 # ── 稳态取词源 ──────────────────────────────────────────
 
 def get_product_kws(product_id: int, limit: int = 30) -> list[str]:
-    """稳态取词源 (v3.1): product_keywords 该产品 active 词 (词池非取词源)。"""
+    """稳态取词源 (v3.1): product_keywords 该产品 active 词 (词池非取词源)。
+
+    A'' (2026-08-29): ORDER BY avg_score — 降权后弱词后置 (词搜优先强词)。
+    avg_score 专供降权 (consume_feedback 写) — 低=差 → 排序靠后。
+    """
     c = _conn()
     try:
         return [r[0] for r in c.execute(
             "SELECT kw FROM product_keywords WHERE product_id=? AND status='active' "
-            "ORDER BY created_at LIMIT ?", (product_id, limit)).fetchall()]
+            "ORDER BY avg_score DESC, created_at LIMIT ?", (product_id, limit)).fetchall()]
     finally:
         c.close()
 

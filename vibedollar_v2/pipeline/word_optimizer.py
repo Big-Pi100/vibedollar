@@ -75,12 +75,11 @@ def _ensure_opt_tables(c) -> None:
 
 
 def _weak_kws(c, product_id: int, limit: int = OPTIMIZE_N) -> list[str]:
-    """该产品专属词表低效词: 无 kw_feedback 表现 或 avg_score 最低。"""
+    """该产品专属词表低效词: 降权分最低 (A'' — avg_score 专供降权, 无表现=0 也弱)。"""
     rows = c.execute(
-        "SELECT pk.kw FROM product_keywords pk "
-        "LEFT JOIN kw_feedback f ON f.kw = pk.kw "
+        "SELECT kw FROM product_keywords pk "
         "WHERE pk.product_id=? AND pk.status='active' "
-        "ORDER BY COALESCE(f.avg_score, 0) ASC LIMIT ?",
+        "ORDER BY COALESCE(pk.avg_score, 0) ASC LIMIT ?",
         (product_id, limit)).fetchall()
     return [r[0] for r in rows]
 
@@ -98,7 +97,7 @@ def _has_observation(c, product: str, product_id: int) -> bool:
     if n_kw == 0:
         return False
     try:
-        row = c.execute("SELECT MAX(query_count) FROM kw_feedback").fetchone()
+        row = c.execute("SELECT MAX(query_count) FROM product_keywords").fetchone()
         return bool(row and row[0] and row[0] >= 3)
     except sqlite3.OperationalError:
         return False
@@ -196,10 +195,11 @@ def optimize_product(product_id: int, product: str, api_key: str,
             old_kw = weak[i]
             if not old_kw or old_kw == new_kw:
                 continue
-            # 备份旧词
+            # 备份旧词 (A'': 查 product_keywords — avg_score 降权分 / hit_count 累计候选)
             row = c.execute(
-                "SELECT avg_score, COALESCE(n_candidates,0), COALESCE(n_pooled,0) "
-                "FROM kw_feedback WHERE kw=?", (old_kw,)).fetchone()
+                "SELECT avg_score, COALESCE(hit_count,0), COALESCE(n_pooled,0) "
+                "FROM product_keywords WHERE product_id=? AND kw=?",
+                (product_id, old_kw)).fetchone()
             if row:
                 avg, nc, np_ = row
                 hr = round(np_ / nc, 3) if nc else 0
@@ -267,10 +267,16 @@ def rollback_pending() -> dict:
     for bid, old_kw, old_hr, new_kw, product in rows:
         c = _conn()
         try:
-            # 新词表现 (kw_feedback)
+            # A'': 新词表现查 product_keywords (先取 pid — 与回滚共用)
+            pid = c.execute(
+                "SELECT product_id FROM products WHERE LOWER(TRIM(name))=LOWER(TRIM(?))",
+                (product,)).fetchone()
+            if not pid:
+                continue
             nq = c.execute(
-                "SELECT query_count, COALESCE(avg_score,0), COALESCE(n_candidates,0), "
-                "COALESCE(n_pooled,0) FROM kw_feedback WHERE kw=?", (new_kw,)).fetchone()
+                "SELECT query_count, COALESCE(avg_score,0), COALESCE(hit_count,0), "
+                "COALESCE(n_pooled,0) FROM product_keywords "
+                "WHERE product_id=? AND kw=?", (pid[0], new_kw)).fetchone()
             if not nq or nq[0] < ROLLBACK_OBS:
                 continue  # 观察不足, 再等
             new_hr = (nq[3] / nq[2]) if nq[2] else 0
@@ -279,14 +285,9 @@ def rollback_pending() -> dict:
                 c.execute("UPDATE kw_backup SET status='kept' WHERE id=?", (bid,))
                 c.commit()
                 continue
-            # 回滚: 旧词回专属表 (按产品名找 product_id), 新词移除
+            # 回滚: 旧词回专属表 (pid 已取), 新词移除
             # 2026-08-20 Review B2 修复: LOWER(TRIM) 归一 (与冷却查询一致,
             # 否则大小写/空格差异 → 查不到 → 该词永不回滚)
-            pid = c.execute(
-                "SELECT product_id FROM products WHERE LOWER(TRIM(name))=LOWER(TRIM(?))",
-                (product,)).fetchone()
-            if not pid:
-                continue
             word_pool.add_kw(pid[0], old_kw)
             word_pool.remove_kw(pid[0], new_kw)
             c.execute("UPDATE kw_backup SET status='rolled_back' WHERE id=?", (bid,))
@@ -314,21 +315,26 @@ def consume_feedback() -> dict:
         _ensure_opt_tables(c)
         # 未消费的 irrelevant 反馈 (consumed=0), 带用户可信度 (抽检护栏)
         rows = c.execute(
-            "SELECT f.id, f.kw, COALESCE(t.trust_rate, 1.0) FROM scoring_feedback f "
+            "SELECT f.id, f.kw, f.sub_id, COALESCE(t.trust_rate, 1.0) FROM scoring_feedback f "
             "LEFT JOIN feedback_trust t ON t.api_key = f.api_key "
             "WHERE f.user_verdict='irrelevant' AND f.kw != '' AND f.consumed=0").fetchall()
         penalized = []
-        for fid, kw, trust in rows:
-            # kw_feedback 降权 (avg_score -3, 命中下调 → _weak_kws 排序靠前)
+        for fid, kw, sub_id, trust in rows:
+            # A'' (2026-08-29): 降权写 product_keywords (按 sub_id→product_id + kw 隔离)
+            # avg_score 专供降权 (决策 A) — 低=差 → get_product_kws 排序后置 / _weak_kws 弱词
             # 护栏: 不可信用户 (一致率<60%) 降权减半 — 防恶意污染
+            # 2026-08-29 A'' 修正: 钳位下限 -30 (非 0) — avg_score 是降权分,
+            #   钳 0 会与"未降权新词"同分 → 排序失效 (降权对取词零影响)
             penalty = FEEDBACK_PENALTY * (0.5 if trust < TRUST_THRESHOLD else 1.0)
             c.execute(
                 # P1-3 (2026-08-25 复评): MAX(a,0) PG 无 — GREATEST SQLite
-                # 也无 (从未内建) — CASE WHEN 双兼容 (语义 max(x,0) 钳位)
-                "UPDATE kw_feedback SET avg_score = "
-                "CASE WHEN avg_score + ? < 0 THEN 0 ELSE avg_score + ? END "
-                "WHERE kw=?",
-                (penalty, penalty, kw))
+                # 也无 (从未内建) — CASE WHEN 双兼容 (语义 max(x, -30) 钳下限)
+                "UPDATE product_keywords SET avg_score = "
+                "CASE WHEN avg_score + ? < -30 THEN -30 ELSE avg_score + ? END, "
+                "last_observed=? "
+                "WHERE product_id=? AND kw=? AND status='active'",
+                (penalty, penalty, time.strftime("%Y-%m-%d %H:%M:%S"),
+                 sub_id, kw))
             # R35 (2026-08-27 候选质量修复 P0-②): 行业词降权 —
             # irrelevant 反馈关联行业词 (P0-① 后帖驱动候选带 kw) →
             # hit_count 衰减 (行业词质量信号 — 低效词可识别)

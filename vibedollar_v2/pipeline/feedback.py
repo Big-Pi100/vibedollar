@@ -63,19 +63,46 @@ def _migrate_add_column(conn: sqlite3.Connection, table: str, col: str,
 
 
 def record_kw(kw: str, angle: str, hit: int, pool_empty: bool,
-              n_pooled: int = 0) -> None:
-    """记录词返回率 (每次查询后)。M1: 累计 n_candidates + n_pooled。
+              n_pooled: int = 0, product_id: int = 0) -> None:
+    """记录词返回率 (每次查询后) — A'' 并入 product_keywords (2026-08-29)。
+
+    决策 A (设计文档 §七): 只写 query_count/hit_count/n_pooled/last_observed;
+    avg_score 专供降权 (consume_feedback 写) — record 不再写 avg_score。
 
     Args:
         kw: 搜索词
-        angle: 来源角度
+        angle: 来源角度 (保留 — 兼容旧签名)
         hit: 进池候选数 (该词搜出的帖子数)
-        pool_empty: 排除前是否无帖 (True=池耗尽, 不降分 — 防污染)
-        n_pooled: 该词本次入 lead_pool 数 (M1, [4] 后回填用, 默认 0)
+        pool_empty: 排除前是否无帖 (True=池耗尽, 不累计命中 — 防污染)
+        n_pooled: 该词本次入 lead_pool 数 (M1, 默认 0)
+        product_id: 订阅/产品 id (product_keywords PK 维度 — A'')
     """
     conn = _conn()
     try:
         now = time.strftime("%Y-%m-%d %H:%M:%S")
+        if product_id > 0:
+            # A'': 写入 product_keywords (按 product_id 隔离)
+            row = conn.execute(
+                "SELECT query_count, hit_count, n_pooled FROM product_keywords "
+                "WHERE product_id=? AND kw=?", (product_id, kw)).fetchone()
+            if row:
+                qc, hc, np = row
+                new_qc = qc + 1
+                new_hc = hc + (hit if not pool_empty else 0)
+                conn.execute(
+                    "UPDATE product_keywords SET query_count=?, hit_count=?, "
+                    "n_pooled=?, last_observed=? WHERE product_id=? AND kw=?",
+                    (new_qc, new_hc, np + n_pooled, now, product_id, kw))
+            else:
+                conn.execute(
+                    "INSERT INTO product_keywords (product_id, kw, status, created_at, "
+                    "query_count, hit_count, n_pooled, avg_score, last_observed) "
+                    "VALUES (?,?,'active',?,?,?,?,0,?)",
+                    (product_id, kw, now, 1, hit if not pool_empty else 0,
+                     n_pooled, now))
+            conn.commit()
+            return
+        # 旧路径 (product_id=0): 兼容 — 写 kw_feedback (v2 遗留, 只读巡检)
         row = conn.execute(
             "SELECT query_count, hit_count, avg_score, status, "
             "COALESCE(n_candidates,0) AS n_candidates, "
@@ -107,18 +134,25 @@ def record_kw(kw: str, angle: str, hit: int, pool_empty: bool,
         conn.close()
 
 
-def record_kw_pooled(kw: str, n_pooled: int) -> None:
+def record_kw_pooled(kw: str, n_pooled: int, product_id: int = 0) -> None:
     """[4] 入池后回填: 该词本次入 lead_pool 数累计进 n_pooled (M1)。
 
     入池发生在打分后, 晚于 record_kw (搜索后) — 单独回填保持幂等。
+    A'' (2026-08-29): product_id>0 写 product_keywords; 否则旧 kw_feedback。
     """
     if n_pooled <= 0:
         return
     conn = _conn()
     try:
-        conn.execute(
-            "UPDATE kw_feedback SET n_pooled = COALESCE(n_pooled,0) + ? WHERE kw=?",
-            (n_pooled, kw))
+        if product_id > 0:
+            conn.execute(
+                "UPDATE product_keywords SET n_pooled = COALESCE(n_pooled,0) + ? "
+                "WHERE product_id=? AND kw=?",
+                (n_pooled, product_id, kw))
+        else:
+            conn.execute(
+                "UPDATE kw_feedback SET n_pooled = COALESCE(n_pooled,0) + ? WHERE kw=?",
+                (n_pooled, kw))
         conn.commit()
     finally:
         conn.close()
@@ -156,17 +190,20 @@ def record_sub(sub: str, hit: int, pool_empty: bool) -> None:
 
 
 def decide_kw() -> dict:
-    """扩词优化决策 (阶段 2): 沉淀/淘汰/保留。
+    """扩词优化决策 — A'' 改查 product_keywords (2026-08-29)。
 
-    Returns:
-        {"monitor": [...], "retire": [...], "keep": [...]}
+    avg_score 语义 = 降权分 (低=差) — 无降权=0 (中性); 负值被钳位 0。
+    retire: avg_score <= 0 且 有观测且 query_count >= MIN_QUERIES (弱词淘汰候选)
+    monitor: 保留 (高 hit_count 沉淀 — 表现好)
     """
     conn = _conn()
     try:
         now = time.time()
-        rows = conn.execute("SELECT kw, query_count, avg_score, last_observed, status FROM kw_feedback").fetchall()
+        rows = conn.execute(
+            "SELECT product_id, kw, query_count, avg_score, last_observed, status, "
+            "hit_count FROM product_keywords WHERE status='active'").fetchall()
         monitor, retire, keep = [], [], []
-        for kw, qc, avg, obs, status in rows:
+        for pid, kw, qc, avg, obs, status, hc in rows:
             if status == "monitor":
                 monitor.append(kw)
                 continue
@@ -180,12 +217,16 @@ def decide_kw() -> dict:
             if obs and (now - time.mktime(time.strptime(obs, "%Y-%m-%d %H:%M:%S"))) > RETIRE_DAYS * 86400:
                 keep.append(kw)
                 continue
-            if avg >= MONITOR_SCORE:
-                conn.execute("UPDATE kw_feedback SET status='monitor' WHERE kw=?", (kw,))
-                monitor.append(kw)
-            elif avg <= RETIRE_SCORE:
-                conn.execute("UPDATE kw_feedback SET status='retire' WHERE kw=?", (kw,))
+            if avg <= RETIRE_SCORE and hc <= 1:
+                conn.execute(
+                    "UPDATE product_keywords SET status='retire' "
+                    "WHERE product_id=? AND kw=?", (pid, kw))
                 retire.append(kw)
+            elif hc >= MONITOR_SCORE:
+                conn.execute(
+                    "UPDATE product_keywords SET status='monitor' "
+                    "WHERE product_id=? AND kw=?", (pid, kw))
+                monitor.append(kw)
             else:
                 keep.append(kw)
         conn.commit()
@@ -229,12 +270,19 @@ def decide_sub() -> dict:
 
 
 def summary() -> dict:
-    """反馈汇总 (北极星: 词/sub 返回率)。"""
+    """反馈汇总 — A'' 改查 product_keywords (2026-08-29; kw_feedback 兼容兜底)。"""
     conn = _conn()
     try:
-        kw_total = conn.execute("SELECT COUNT(*) FROM kw_feedback").fetchone()[0]
+        try:
+            kw_total = conn.execute(
+                "SELECT COUNT(*) FROM product_keywords WHERE status='active'").fetchone()[0]
+            kw_avg = conn.execute(
+                "SELECT AVG(avg_score) FROM product_keywords "
+                "WHERE status='active'").fetchone()[0]
+        except Exception:  # noqa: BLE001 — 旧表结构兜底
+            kw_total = conn.execute("SELECT COUNT(*) FROM kw_feedback").fetchone()[0]
+            kw_avg = conn.execute("SELECT AVG(avg_score) FROM kw_feedback").fetchone()[0]
         sub_total = conn.execute("SELECT COUNT(*) FROM sub_feedback").fetchone()[0]
-        kw_avg = conn.execute("SELECT AVG(avg_score) FROM kw_feedback").fetchone()[0]
         sub_avg = conn.execute("SELECT AVG(avg_score) FROM sub_feedback").fetchone()[0]
         return {"kw_count": kw_total, "kw_avg_relevant": round(kw_avg or 0, 1),
                 "sub_count": sub_total, "sub_avg_relevant": round(sub_avg or 0, 1)}

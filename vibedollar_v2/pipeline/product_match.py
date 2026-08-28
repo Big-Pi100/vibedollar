@@ -291,7 +291,8 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
         all_kws = dict.fromkeys(list(per_kw.keys()) + [k for k in kws])
         for kw in all_kws:
             matched, n_pooled = per_kw.get(kw, (0, 0))
-            record_kw(kw, "", matched, False, n_pooled)
+            # A'' (2026-08-29): 传 product_id=sub_id — 写 product_keywords 表现列
+            record_kw(kw, "", matched, False, n_pooled, sub_id)
     except Exception:  # noqa: BLE001 — 回填失败不影响主流程
         pass
 
@@ -413,7 +414,8 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str], sub_id: int,
         from vibedollar_v2.pipeline.feedback import record_kw
         for kw in dict.fromkeys(list(per_kw.keys()) + [k for k in kws]):
             matched, n_pooled = per_kw.get(kw, (0, 0))
-            record_kw(kw, "", matched, False, n_pooled)
+            # A'' (2026-08-29): 传 product_id=pid — 写 product_keywords 表现列
+            record_kw(kw, "", matched, False, n_pooled, pid)
     except Exception:  # noqa: BLE001
         pass
     comments_pooled = _match_comments(pid, kws, info, sub_id, kws)
