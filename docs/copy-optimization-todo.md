@@ -62,5 +62,10 @@
 *下次会话开头: 读本文件 + 执行 P1（pricing/about/account/邮件模板）*
 
 ## Review 补充（08-30 01:05——已处理）
-
-
+（上轮 bash 反引号吞内容——重新补写）
+⑩ 根目录 vibedollar-skill/SKILL.md 旧副本（08-20 中文——停更）vs
+   publish/（08-30 英文——submodule 源）——差异 358 行——
+   ✅ 确认 publish 为源 + 根目录标注 + README 链接改指 publish
+⑪ MCP 返回 message（mcp_server.py tool message——对外运行时文本）——
+   ✅ 扫描 9 处——2 处 em dash 清零——其余达标
+   下轮检查项: 新增 MCP message 时 grep em dash/AI tell
