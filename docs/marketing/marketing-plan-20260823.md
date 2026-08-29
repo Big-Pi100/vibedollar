@@ -241,8 +241,8 @@ SEO 计划 = 内容生产细节（数据线 A 竞品文 + 数据线 B 需求文�
      （用户驳回: 框架八股/引用标签化/无 SEO 定向/无产品垂直）
   ⏳ 样板重做: 单产品垂直文（热度二次创作——选产品→取词→取帖
      →拆解→二次创作→软植入）
-     🔄 08-29 大纲完成: 弃单挽留邮件（Netcore 垂直文——优化词+证据帖+
-     骨架+软植入）——[seo-sample-outline-netcore-20260829](seo-sample-outline-netcore-20260829.md)
+     🔄 08-29 大纲完成: 在 Reddit 上找到第一批用户（vibedollar 垂直文——sub 278 自订阅
+     候选帖——优化词+证据帖+骨架+软植入）——[seo-sample-outline-vibedollar-20260829](seo-sample-outline-vibedollar-20260829.md)
      ——待写全文
 
 五、纪律（复用六-b/五 红线）
