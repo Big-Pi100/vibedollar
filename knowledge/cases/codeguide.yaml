@@ -1,7 +1,7 @@
 id: codeguide
 name: CodeGuide.dev
 status: active
-tagline: Helps AI developers write detailed documentation for AI codi
+tagline: ''
 description: Helps AI developers write detailed documentation for AI coding models.
   Fixes AI hallucination by building knowledge bases.
 url: ''

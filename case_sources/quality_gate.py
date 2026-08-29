@@ -34,14 +34,12 @@ BOUNDARY = {40, 45, 50, 60, 80, 120, 200}
 
 
 def _tagline_ok(t: str) -> bool:
+    """半截判定 — 统一到 tagline_check (2026-08-29 收官 review 修复:
+    黑名单+白名单+边界启发式 — 不再漏判 fr/to/st/ref 等)。"""
     if not t:
         return True  # 空 tagline 不判失败 (可选字段)
-    tail = re.search(r"([a-z]{2,10})$", t)
-    if tail and tail.group(1) in TRUNC_TAILS:
-        return False
-    if len(t) in BOUNDARY and re.search(r"[a-z] [a-z]$| [a-z]$", t):
-        return False
-    return True
+    from case_sources.tagline_check import is_truncated
+    return not is_truncated(t)
 
 
 def _tech_ok(ts: str) -> bool:

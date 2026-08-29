@@ -27,16 +27,11 @@ TRUNC_TAILS = ("founde", "ema", "tio", "platfor", "managemen", "marketin",
 def clean_tagline(t: str) -> str:
     """半截词截断 → 清空 (不可恢复); 完整保留。
 
-    检测: 边界长度 + 半截后缀 (审计 §1.3 口径) — 或任意长度 + 明确截断后缀。
+    2026-08-29 收官 review: 判定统一到 tagline_check (黑名单+白名单+
+    边界启发式 — 覆盖 fr/to/st/ref 等实测半截尾词)。
     """
-    if not t:
-        return t
-    tail = re.search(r"([a-z]{2,10})$", t)
-    if tail and tail.group(1) in TRUNC_TAILS:
-        return ""
-    if len(t) in BOUNDARY and re.search(r"[a-z] [a-z]$| [a-z]$", t):
-        return ""  # 边界长度 + 半截词结尾
-    return t
+    from case_sources.tagline_check import is_truncated
+    return "" if is_truncated(t) else t
 
 
 def clean_tech_stack(ts: str) -> str:
