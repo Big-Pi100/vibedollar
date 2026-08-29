@@ -331,6 +331,8 @@
       - 候选重积累: sub278 new 116 + 营销订阅队列 97 已接入 cron
       - 邮箱可得性: domain 列 + backfill (6 可靠) + emails_by_sub JOIN 机制
       → 待 W2 软文素材 (Truebase/Netcore — 邮箱人工确认) 恢复发送
+   ✅ W2 素材已备 (outreach-w2-draft——存活帖引用 #3/#6)
+   ✅ 人工抽验发现: 采集帖存活率 2/6——版块删帖率差异 (见六-b 教训)
 ```
 
 ## 十三、guard 修复 + 成本收敛路径（08-28 00:30 review 确认）
