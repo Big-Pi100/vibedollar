@@ -1,8 +1,19 @@
 """Outreach 敲门砖邮件发送 (Resend API, 2026-08-23)。
 
-用法: python outreach_mail.py --test | <to> <subject> <body>
+用法:
+  python outreach_mail.py --test                  # 通道测试 (发送到测试箱, 跳过同名校验)
+  python outreach_mail.py --self-test             # 发前同名校验单测 (不发信)
+  python outreach_mail.py <to> <subject> <body> [product]
+                                                 # product 可选 (第 4 参): 触发
+                                                 #   发前同名校验 (邮箱域名 vs 案例库官网域名)
 红线: 全个性化 + 周配额 (养号计划 warm-up); 方法论零泄露。
 发送日志: outreach_log 表 (退信+回复间接监控的前提, 2026-08-23)。
+
+发前同名校验 (2026-08-29 ④ — Truebase .com/.io 错配教训):
+  收件邮箱域名必须与 knowledge/cases/{id}.yaml 中对应产品 url 的域名一致。
+  例: inquire@truebase.com (域 truebase.com) vs 案例库 url truebase.io → 拦截。
+  子域忽略: a@b.truebase.io 与官网 truebase.io 视为一致。
+  无案例 url (无法判断) → 放行 (宁缺勿误伤, 不静默发错公司)。
 """
 import json
 import os
@@ -10,10 +21,98 @@ import os
 # W3 模式 (2026-08-25 M1): 显式 PG — 独立脚本手动跑时环境未设
 # 默认 sqlite (与主系统 PG 分裂) — 同 industry 脚本 setdefault 模式
 os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
+import re
 import sqlite3
 import subprocess
 import sys
 import time
+from pathlib import Path
+
+
+def _case_url(product_name: str) -> str:
+    """案例库官网 URL (knowledge/cases/{id}.yaml → url 字段)。
+
+    与 email_screen_cases._case_url 同规则: name 小写规范化 → 文件名
+    (Truebase → truebase.yaml); 不中则扫 index.yaml 按 name 找 id。
+    返回 '' = 案例库无 url (无法判断 → 放行)。
+    """
+    root = Path(__file__).resolve().parent.parent
+    cases_dir = root / "knowledge" / "cases"
+    norm = re.sub(r"[^a-z0-9]+", "_", product_name.lower()).strip("_")
+    for cand in (norm, product_name.lower().replace(" ", "_")):
+        f = cases_dir / f"{cand}.yaml"
+        if f.exists():
+            try:
+                import yaml
+                case = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+                return str(case.get("url") or "").strip()
+            except Exception:  # noqa: BLE001
+                return ""
+    idx = cases_dir / "index.yaml"
+    if idx.exists():
+        try:
+            import yaml
+            for it in yaml.safe_load(idx.read_text(encoding="utf-8")) or []:
+                if str(it.get("name") or "").lower() == product_name.lower():
+                    f = cases_dir / f"{it.get('id')}.yaml"
+                    if f.exists():
+                        case = yaml.safe_load(
+                            f.read_text(encoding="utf-8")) or {}
+                        return str(case.get("url") or "").strip()
+        except Exception:  # noqa: BLE001
+            return ""
+    return ""
+
+
+def _domain_from_url(url: str) -> str:
+    """官网 URL → 规范域名 (剥 scheme/www./端口/路径/查询/尾点)。
+
+    例: https://www.truebase.io:443/contact?x=1 → truebase.io
+    无 scheme 时补 https:// 再解析 (容忍裸域名)。
+    """
+    import urllib.parse
+    u = (url or "").strip()
+    if not u:
+        return ""
+    if "://" not in u:
+        u = "https://" + u
+    try:
+        host = (urllib.parse.urlsplit(u).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return ""
+    if host.startswith("www."):
+        host = host[4:]
+    return host
+
+
+def _domain_ok(to_email: str, product_name: str) -> tuple[bool, str]:
+    """发前同名校验: 收件邮箱域名 vs 案例库对应产品官网域名。
+
+    规则 (2026-08-29 ④):
+      - 邮箱域以官网域结尾或相等 → 一致放行 (子域忽略: a@b.truebase.io ✓)
+      - 不一致 → 拦截 (返回 ok=False + 错误原因 — Truebase .com/.io 教训)
+      - 无案例 url / 官网域解析失败 → 放行 (宁缺勿误伤)
+    返回 (ok, reason)。
+    """
+    addr = to_email.strip()
+    m = re.search(r"<([^>]+@[^>]+)>", addr)  # 容忍 "Name <email>" 形式
+    if m:
+        addr = m.group(1)
+    if "@" not in addr:
+        return True, "收件地址无 @ — 无法判断, 放行"
+    email_dom = addr.rsplit("@", 1)[1].strip().lower().rstrip(".")
+    if not email_dom:
+        return True, "收件域为空 — 无法判断, 放行"
+    case_url = _case_url(product_name)
+    if not case_url:
+        return True, f"案例库无 url ({product_name}) — 无法判断, 放行"
+    site_dom = _domain_from_url(case_url)
+    if not site_dom:
+        return True, f"官网域解析失败 ({case_url}) — 无法判断, 放行"
+    if email_dom == site_dom or email_dom.endswith("." + site_dom):
+        return True, f"域名一致: {email_dom} ⊆ {site_dom}"
+    return False, (f"domain mismatch: 收件 {email_dom} ≠ 官网 {site_dom} "
+                   f"(case.url={case_url}) — 疑似同名错配, 已拦截")
 
 
 def _log_send(to, subject, ok, msg):
@@ -44,7 +143,19 @@ def _log_send(to, subject, ok, msg):
         pass
 
 
-def send(to, subject, body, from_addr="hello@vibedollar.net"):
+def send(to, subject, body, from_addr="hello@vibedollar.net", product=None):
+    """发送敲门砖邮件。
+
+    2026-08-29 ④: 传 product (案例库产品名) 时, 调 Resend API 前执行
+    发前同名校验 — 邮箱域名 ≠ 案例库官网域名 → 拒绝发送 (不静默发错公司)。
+    product 为空 (无法判断) → 跳过校验放行 (宁缺勿误伤)。
+    """
+    if product:
+        ok, reason = _domain_ok(to, product)
+        if not ok:
+            print(f"[BLOCKED] 发前同名校验拦截: {reason}")
+            _log_send(to, subject, False, reason)
+            return {"ok": False, "error": reason}
     key = os.environ.get("RESEND_API_KEY", "")
     if not key:
         _log_send(to, subject, False, "no key")
@@ -69,13 +180,59 @@ def send(to, subject, body, from_addr="hello@vibedollar.net"):
         return {"ok": False, "error": out[:200]}
 
 
+def _self_test() -> int:
+    """单测式自检 (发前同名校验) — python outreach_mail.py --self-test。
+
+    覆盖: 一致放行 / 不一致拦截 / www 剥离 / 子域忽略 / 无 url 放行。
+    不发信, 不依赖网络。
+    """
+    fails = 0
+
+    def check(label, got, want):
+        nonlocal fails
+        ok = got == want
+        print(f"{'[PASS]' if ok else '[FAIL]'} {label}: got={got!r} want={want!r}")
+        if not ok:
+            fails += 1
+
+    # 域名剥离 (www/端口/路径/查询/无 scheme)
+    check("www+端口+路径剥离",
+          _domain_from_url("https://www.truebase.io:443/contact?x=1"),
+          "truebase.io")
+    check("裸域", _domain_from_url("https://truebase.io"), "truebase.io")
+    check("无 scheme 容忍", _domain_from_url("truebase.io"), "truebase.io")
+    # 一致放行 (truebase.yaml url=https://truebase.io)
+    ok, reason = _domain_ok("wissam@truebase.io", "Truebase")
+    check("一致放行", ok, True)
+    # 子域忽略放行
+    ok, reason = _domain_ok("a@b.truebase.io", "Truebase")
+    check("子域一致放行", ok, True)
+    # 不一致拦截 (错配根源: inquire@truebase.com vs 官网 truebase.io)
+    ok, reason = _domain_ok("inquire@truebase.com", "Truebase")
+    check("不一致拦截", ok, False)
+    if not ok:
+        print(f"    原因: {reason}")
+    # 无案例/无 url → 放行 (宁缺勿误伤)
+    ok, reason = _domain_ok("someone@nowhere.test", "ThisProductDoesNotExist123")
+    check("无案例 url 放行", ok, True)
+
+    print(f"\n自检完成: {'全部通过' if fails == 0 else f'{fails} 项失败'}")
+    return 1 if fails else 0
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--test":
+        # 通道测试: 发送到测试箱 — product 为空 → 跳过同名校验 (与旧行为一致)
         r = send("690861018@qq.com", "vibedollar outreach test",
                  "测试: outreach 通道 + 发送日志就绪 (Resend)")
         print(r)
+    elif len(sys.argv) > 1 and sys.argv[1] == "--self-test":
+        raise SystemExit(_self_test())
     elif len(sys.argv) >= 4:
-        r = send(sys.argv[1], sys.argv[2], sys.argv[3])
+        # <to> <subject> <body> [product] — product 可选 (第 4 参, 触发同名校验)
+        product = sys.argv[4] if len(sys.argv) >= 5 else None
+        r = send(sys.argv[1], sys.argv[2], sys.argv[3], product=product)
         print(r)
     else:
-        print("用法: outreach_mail.py --test | <to> <subject> <body>")
+        print("用法: outreach_mail.py --test | --self-test | "
+              "<to> <subject> <body> [product]")
