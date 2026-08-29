@@ -1,12 +1,11 @@
 """冷门案例邮件筛选 — 官网邮箱提取 (2026-08-27, 2026-08-29 改造)。
 
-v2 (2026-08-29 case-url-extraction-fix ③): 基于案例库官网 URL 探测,
-不再猜域名 (猜域名 → 同名公司错配: Truebase .com vs .io 教训)。
+v2 (2026-08-29 case-url-extraction-fix ③ + 用户定调): 基于案例库官网
+URL 探测邮箱; 信息源-官网拿不到邮箱 → 直接过滤 (不猜域名/不找创始人/
+不用推断格式弥补 —— Truebase 同名错配教训, 2026-08-29 用户定调)。
 
-优先: 读 knowledge/cases/{id}.yaml 的 url 字段 (正确官网 — 数据源
-Visit 链接回填) → 探测该官网邮箱。
-兜底: 案例库 url 空 → 跳过 (不猜 — 宁缺毋错, 防发错公司)。
-可选 --legacy-guess: 保留旧猜域名模式 (仅诊断用)。
+流程: 读 knowledge/cases/{id}.yaml 的 url 字段 (正确官网 — 数据源
+Visit 链接回填) → 探测该官网邮箱 → 无则 SKIP。
 
 输出: 有邮箱的进队列 (后续建订阅)。
 """
@@ -104,7 +103,6 @@ def _emails(text: str) -> list[str]:
 
 
 def main():
-    legacy = "--legacy-guess" in sys.argv
     results = {}
     for name in TARGETS:
         found = []
@@ -123,24 +121,10 @@ def main():
                     break
             if not found:
                 print(f"SKIP {name}: 官网 {site} 无公开邮箱 (留空)")
-        elif legacy:
-            # 旧模式 (诊断用 — 猜域名, 已知错配风险)
-            for dom in _domains(name):
-                for path in ("/", "/contact", "/contact-us", "/support",
-                             "/privacy", "/about"):
-                    url = f"https://{dom}{path}"
-                    text = _fetch(url)
-                    if not text:
-                        continue
-                    em = _emails(text)
-                    if em:
-                        found.append({"domain": dom, "page": path,
-                                      "emails": em})
-                        break
-                if found:
-                    break
         else:
-            print(f"SKIP {name}: 案例库无 url — 跳过 (不猜域名 — 防同名错配)")
+            # 2026-08-29 用户定调: 信息源-官网拿不到邮箱 → 直接过滤,
+            # 不猜域名/不找创始人/不用推断格式弥补 (Truebase 错配教训)
+            print(f"SKIP {name}: 案例库无 url — 直接过滤 (不猜域名)")
         results[name] = found
         if found:
             print(f"OK {name}: {found[0]['emails']}")

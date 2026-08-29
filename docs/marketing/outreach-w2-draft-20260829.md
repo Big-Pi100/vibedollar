@@ -2,7 +2,7 @@
 
 > 状态: v4 定稿（基于 2 子代理 + cognlay/hunter/saleshandy 研究 + SchedPilot 复盘）
 > 核心: 短版（<100 词）+ 证据开场（不提"我"）+ 软 CTA + 1 证据链接
-> 收件人: Truebase (**待定** —— inquire@truebase.com 已撤, 属错配, 见下方 ⑤ 调研) / Netcore Cloud (delight@netcorecloud.com)
+> 收件人: **Netcore Cloud** (delight@netcorecloud.com) —— Truebase 已移除（2026-08-29 用户定调: 信息源-官网拿不到邮箱的直接过滤, 不弥补）
 > 发件/署名: hello@vibedollar.net（Resend）
 > 红线: 全个性化 + 真实需求证据 + 非推销 + ≤5/周 + 披露（极简中段）
 
@@ -53,35 +53,15 @@ vibedollar — find the customers who are already looking for you
 
 ---
 
-## Email 1: Truebase（sales intelligence）
-
-**Subject**: Your buyers want cheaper contact data
+## Email 1: ~~Truebase~~（已移除——2026-08-29 用户定调）
 
 ```
-Hi Truebase team,
-
-Small B2B teams keep asking for a cheaper Zoominfo alternative on
-public Reddit threads — how to get quality contact data for outreach
-without the enterprise price. Examples:
-
-- u/Dependent-Piglet-640, r/GrowthHacking — "What's the cheapest way
-  to scrape leads (emails/contacts) for B2B outreach?"
-- Multiple threads in r/digital_marketing asking for Zoominfo
-  alternatives with contact data minus enterprise pricing
-
-We run vibedollar, a Reddit demand-discovery service — we track public
-discussions to find people actively looking for products like yours.
-That's exactly the contact-data problem Truebase solves.
-
-Want the recent threads from the last 30 days? Happy to send them
-over — no cost. Not relevant, just say so — no need to reply.
-
-Best,
-hello@vibedollar.net
-vibedollar — find the customers who are already looking for you
+❌ 移除原因: 信息源-官网无法获得邮箱（truebase.io 无公开销售邮箱）
+✅ 新规则（用户定调）: 无法通过信息源-官网获得邮箱的产品,
+   不再通过其他方式弥补（不猜域名/不找创始人/不用推断格式）——直接过滤
+❌ 错配教训归档: Truebase 曾因猜域名抓到 truebase.com（认知科学公司）
+   邮箱 inquire@ —— 该路径已永久关闭（见 case-url-extraction-fix ③）
 ```
-
-**字数**: ~95 词 ✓ | **链接**: 0 | **身份交代**: 4T 句 2（"We run vibedollar..."——非开头自我介绍, 证据之后）| **披露**: "public discussions" 融入身份句 ✓
 
 ---
 
@@ -202,5 +182,7 @@ v4 研究定稿（短版证据开场——2 子代理 + cognlay/hunter 交叉验
 ### 发送决策
 - W2 只发 **Netcore Cloud**（delight@netcorecloud.com —— 官网公开, 域名与
   netcorecloud.com 一致, 过校验）→ 本周 1/5 封。
-- Truebase 邮件草稿保留（正文有效）, 收件人行保持「待定」, 待表单/InMail
-  渠道有回复或人工确认邮箱后再发。
+- **Truebase 移除（2026-08-29 用户定调）**: 不再寻找/弥补——信息源-官网
+  拿不到邮箱的产品直接过滤。上述替代路径（表单/InMail/w@truebase.io
+  推断）**全部废弃**, 不做人工弥补。规则已固化进 email_screen_cases.py
+  （移除 legacy-guess 猜域名路径——官网拿不到就 SKIP）。
