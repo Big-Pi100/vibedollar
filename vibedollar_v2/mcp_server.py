@@ -592,7 +592,7 @@ def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
             "SELECT credit_usd, tier FROM api_keys WHERE api_key=? AND status='active'",
             (key,)).fetchone()
         if not row:
-            return {"ok": False, "error": "invalid API key"}
+            return {"ok": False, "error": "invalid API key: 请检查 Authorization header 是否正确，或调用 vibe_recover_key 找回（验证码发送到注册邮箱）"}
         delivered = conn.execute(
             "SELECT COUNT(*) FROM delivered_log WHERE api_key=?", (key,)).fetchone()[0]
         # 当月已消耗 (quota_used — 复测报告 3.3: 客户端自助查看当月用量)
@@ -712,7 +712,7 @@ def vibe_subscribe(
         row = conn.execute(
             "SELECT tier FROM api_keys WHERE api_key=? AND status='active'", (key,)).fetchone()
         if not row:
-            return {"ok": False, "error": "invalid API key"}
+            return {"ok": False, "error": "invalid API key: 请检查 Authorization header 是否正确，或调用 vibe_recover_key 找回（验证码发送到注册邮箱）"}
         tier = row[0]
 
         # 订阅数上限校验
@@ -823,7 +823,7 @@ def vibe_leads(
         row = conn.execute(
             "SELECT tier FROM api_keys WHERE api_key=? AND status='active'", (key,)).fetchone()
         if not row:
-            return {"ok": False, "error": "invalid API key"}
+            return {"ok": False, "error": "invalid API key: 请检查 Authorization header 是否正确，或调用 vibe_recover_key 找回（验证码发送到注册邮箱）"}
         tier = row[0]
         # M2: 领取即活跃 (活跃过滤: 最近 7 天有领取才触发优化)
         conn.execute("UPDATE api_keys SET last_active_at=? WHERE api_key=?",
@@ -1009,7 +1009,7 @@ def vibe_submit_score(
             "SELECT tier FROM api_keys WHERE api_key=? AND status='active'",
             (key,)).fetchone()
         if not tier_row:
-            return {"ok": False, "error": "invalid API key"}
+            return {"ok": False, "error": "invalid API key: 请检查 Authorization header 是否正确，或调用 vibe_recover_key 找回（验证码发送到注册邮箱）"}
         tier = tier_row[0]
         quota_str = TIER_LIMITS.get(tier, TIER_LIMITS["free"])["delivered_scope"]
         qty = 0
@@ -1084,7 +1084,7 @@ def vibe_submit_score(
                             if not alive:
                                 # 2026-08-21 Review J1: 不提前 return (绕过 commit
                                 # 会丢前序成功评分) — 记错误 + break, 走正常 commit
-                                errors.append({"id": lid, "err": "invalid API key"})
+                                errors.append({"id": lid, "err": "invalid API key: check header or use vibe_recover_key"})
                                 break
                             errors.append({"id": lid,
                                            "err": f"配额已用完 ({used}/{qty}) 且钱包余额不足 "
@@ -1189,7 +1189,7 @@ def vibe_list_subs(
         row = conn.execute(
             "SELECT tier FROM api_keys WHERE api_key=? AND status='active'", (key,)).fetchone()
         if not row:
-            return {"ok": False, "error": "invalid API key"}
+            return {"ok": False, "error": "invalid API key: 请检查 Authorization header 是否正确，或调用 vibe_recover_key 找回（验证码发送到注册邮箱）"}
 
         subs = conn.execute(
             "SELECT id, product, status, created_at, last_run_at, last_run_n, total_leads "
