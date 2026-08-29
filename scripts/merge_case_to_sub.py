@@ -37,6 +37,29 @@ ACCOUNT_POOL = {
 POOL_TIER = {k: "pro" for p in ACCOUNT_POOL.values() for k in p}
 
 
+def _competitor_check(product: str) -> tuple[str, str]:
+    """产品名 → 案例库竞品标签: ('blocked', type) / ('warn', '') / ('', '')。
+
+    2026-08-30 (competitor-identification-plan v3 步骤 2): 营销订阅入口
+    订阅前校验 — 案例库 is_competitor=true 拒绝; 不在案例库警示 (弱防护
+    — 不硬拦 — 保留调试场景)。comp_01 竞品监控入口不走本脚本 (不受限)。
+    """
+    import re as _re
+    from pathlib import Path
+    slug = _re.sub(r"[^a-z0-9]+", "-", product.strip().lower()).strip("-")
+    f = Path(__file__).resolve().parent.parent / "knowledge" / "cases" / f"{slug}.yaml"
+    if not f.exists():
+        return ("warn", "")
+    try:
+        import yaml
+        doc = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001
+        return ("", "")
+    if doc.get("is_competitor") is True:
+        return ("blocked", str(doc.get("competitor_type") or "direct"))
+    return ("", "")
+
+
 def _sub_load(mc: MaterialCollector, key: str) -> int:
     """账号订阅负载 (vibe_list_subs 实测 — 公网 MCP)。"""
     try:
@@ -78,6 +101,16 @@ def main():
     for product in products:
         if not load:
             print("  ⚠️ 账号池耗尽"); break
+        # 竞品校验 (2026-08-30 — competitor-identification-plan v3 步骤 2):
+        # 营销订阅入口 — 案例库 is_competitor=true 拒绝; 不在库警示
+        comp, ctype = _competitor_check(product)
+        if comp == "blocked":
+            print(f"  [BLOCKED] {product}: 竞品 (案例库标记 type={ctype}) "
+                  f"— 不建订阅 (营销入口拦截)")
+            continue
+        if comp == "warn":
+            print(f"  ⚠️ {product}: 不在案例库 — 无法核验竞品 — "
+                  f"请确认非竞品后订阅")
         # 入库过滤 (2026-08-27 用户定稿): 域名抓不到官网的产品不入库 —
         # 无产品描述基础 (扩词/打分/邮件全依赖)
         # #6: desc_fetch 结果同时作 vibe_subscribe 的 product 完整描述 (§2.2b)

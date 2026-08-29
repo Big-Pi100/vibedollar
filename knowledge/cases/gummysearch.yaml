@@ -56,3 +56,8 @@ enrichment:
       status: ai_compiled
       source: starter_story_ai
       fetched_at: '2026-08-29 11:34:50'
+    is_competitor:
+      status: manual_verified
+is_competitor: true
+competitor_type: direct
+competitor_verified: '2026-08-30'

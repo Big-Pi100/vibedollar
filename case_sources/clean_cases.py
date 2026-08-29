@@ -77,6 +77,28 @@ def main() -> int:
                 changed = True
             elif ts and ts.strip():
                 stats["tech_kept"] += 1
+        # 疑似竞品提示 (2026-08-30 — competitor-identification-plan v3
+        # 步骤 5): description 规则判定 (官网/案例库描述=产品定位 — 非
+        # 候选帖主题) — 只提示不自动标 is_competitor (宁缺毋错 — 人工
+        # 确认)。manual_verified 已有判定不覆盖 (幂等)。
+        _desc = str(case.get("description") or "").lower()
+        _name = str(case.get("name") or "")
+        if _desc and "reddit" in _desc:
+            _SUSPECT = ("lead gen", "lead generation", "monitor", "intent",
+                        "prospect", "find customer", "find first",
+                        "demand", "audience research", "alternative")
+            _hits = sum(1 for w in _SUSPECT if w in _desc)
+            if _hits >= 1:
+                enr = case.setdefault("enrichment", {})
+                fld = enr.setdefault("fields", {}).setdefault(
+                    "is_competitor", {})
+                if fld.get("suspected") is not True and                         fld.get("status") != "manual_verified":
+                    fld["suspected"] = True
+                    changed = True
+                    stats["suspect"] = stats.get("suspect", 0) + 1
+                    print(f"  🔎 疑似竞品: {_name} — description 含 "
+                          f"reddit+需求词 ({_hits} 命中) — 请人工确认后"
+                          f"标 is_competitor")
         if changed:
             path.write_text(yaml.safe_dump(case, allow_unicode=True,
                                            sort_keys=False), encoding="utf-8")

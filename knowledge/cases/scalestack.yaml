@@ -44,3 +44,8 @@ tags:
 - vibecoding
 - batch_import
 category: utility
+competitor_verified: '2026-08-30'
+enrichment:
+  fields:
+    is_competitor:
+      status: manual_verified

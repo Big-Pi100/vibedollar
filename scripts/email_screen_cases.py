@@ -69,6 +69,22 @@ def _case_url(name: str) -> str:
     return ""
 
 
+def _is_competitor(name: str) -> bool:
+    """案例库 is_competitor=true? (2026-08-30 — competitor-identification
+    plan v3 步骤 3 — 邮件候选过滤竞品)。"""
+    from pathlib import Path
+    slug = re.sub(r"[^a-z0-9]+", "-", name.strip().lower()).strip("-")
+    f = Path(__file__).resolve().parent.parent / "knowledge" / "cases" / f"{slug}.yaml"
+    if not f.exists():
+        return False
+    try:
+        import yaml
+        case = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001
+        return False
+    return case.get("is_competitor") is True
+
+
 def _norm(name: str) -> str:
     n = name.lower().strip()
     n = re.sub(r"[^a-z0-9.]+", "", n)
@@ -110,6 +126,11 @@ def _emails(text: str) -> list[str]:
 def main():
     results = {}
     for name in TARGETS:
+        # 竞品过滤 (2026-08-30 — v3 步骤 3): 案例库 is_competitor=true 跳过
+        if _is_competitor(name):
+            print(f"SKIP {name}: 竞品 (案例库标记) — 不输出为候选")
+            results[name] = []
+            continue
         found = []
         site = _case_url(name)
         if site:
