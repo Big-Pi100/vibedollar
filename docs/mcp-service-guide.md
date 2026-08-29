@@ -42,6 +42,27 @@
 4. **查余额/配额**: `vibe_balance()`（key 自动从请求头读取，返回 tier + 各工具配额余量）
 5. **也支持网页自助注册**：打开 `https://vibedollar.net/account.html` 可完成注册/验证/支付全流程（用户可直接在网页操作，无需配置 MCP）
 
+### 标准使用流程（订阅 → 领取 → 评分 → 交付）
+
+核心循环（推荐照此执行，避免踩坑）:
+
+1. **订阅产品**: `vibe_subscribe(product="你的产品描述")` → 返回 `subscription_id`
+2. **领取候选**: `vibe_leads(subscription_id, limit)` → **保存返回的全部字段**
+   （id/title/url/subreddit/score 等——id 是后续取详情的凭证——勿只存标题）
+3. **评分解锁**: `vibe_submit_score(scores=[{id, verdict, reason}, ...])`
+   - 评分标准 = **候选帖作者是否该订阅产品的潜在客户**（帖子主题是否在该
+     产品解决的问题领域 + 信号强度）
+   - **claim 后必须全评**（relevant 或 irrelevant 都要回传）——否则订阅暂停
+     （locked）——全评后自动解锁下一批
+   - **评分不可逆**——提交前先判断，评了不能改
+4. **取详情**: 评 relevant 的走 `vibe_get_delivered(lead_id)` 拿完整正文做触达
+
+常见状态说明:
+- `source_status: locked` + `pending` 列表 = **正常流程**（有待评候选）——
+  照第 3 步评完即解锁——不是故障
+- 订阅状态非 active（如已取消）→ 领取会被拒——用 `vibe_list_subs` 查状态——
+  需要继续采集则 `vibe_subscribe` 重建
+
 ### 接入方式（MCP 客户端配置）
 
 MCP 客户端配置示例（**关键：在 headers 里配 `Authorization: Bearer <key>`**）：
