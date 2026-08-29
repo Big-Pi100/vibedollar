@@ -46,9 +46,8 @@ hello@vibedollar.net
 Hi Truebase team,
 
 Small B2B teams keep asking for a cheaper Zoominfo alternative on
-Reddit — how to get quality contact data for outreach without the
-enterprise price (e.g. r/GrowthHacking, public post for reference:
-https://www.reddit.com/r/GrowthHacking/comments/1ns65fr/).
+public Reddit threads — how to get quality contact data for outreach
+without the enterprise price (r/GrowthHacking and others).
 
 That's exactly the contact-data problem Truebase solves.
 
@@ -59,7 +58,7 @@ Best,
 hello@vibedollar.net
 ```
 
-**字数**: ~75 词 ✓ | **链接**: 1 个（存活帖 #3）✓ | **CTA**: 软问句+出口 ✓ | **原话**: 概括非直引 ✓
+**字数**: ~70 词 ✓ | **链接**: 0（正文零链接——Hormozi 式; 回复后给清单）✓ | **披露**: "public Reddit threads" 自然融入 ✓ | **原话**: 概括非直引 ✓
 
 ---
 
@@ -71,9 +70,8 @@ hello@vibedollar.net
 Hi Netcore team,
 
 Ecommerce teams keep asking what works for automated email flows on
-Reddit — abandoned-cart timing, sequences plus SMS combos not
-converting (e.g. r/Emailmarketing, public post for reference:
-https://www.reddit.com/r/Emailmarketing/comments/1w04hkm/).
+public Reddit threads — abandoned-cart timing, sequences plus SMS
+combos not converting (r/Emailmarketing and others).
 
 That's exactly the problem Netcore's email stack is built for.
 
@@ -84,7 +82,7 @@ Best,
 hello@vibedollar.net
 ```
 
-**字数**: ~70 词 ✓ | **链接**: 1 个（存活帖 #6）✓ | **CTA**: 软问句+出口 ✓ | **原话**: 概括非直引 ✓
+**字数**: ~65 词 ✓ | **链接**: 0（正文零链接——Hormozi 式; 回复后给清单）✓ | **披露**: "public Reddit threads" 自然融入 ✓ | **原话**: 概括非直引 ✓
 
 ---
 
@@ -114,20 +112,22 @@ hello@vibedollar.net
 
 ```
 ✅ 英文正文（与已发 4 封一致——海外收件）
-✅ 短版 <100 词（75/70 词——50-125 甜点区间）
+✅ 短版 <100 词（70/65 词——50-125 甜点区间; Hormozi 40-80 词对齐）
 ✅ 第一句不提"我"——证据开场（回复率第一预测变量）
-✅ 第三方帖概括非直引（cognlay: 原话有监控味）+ 1 链接供核验
-✅ 不提"我们监控 Reddit"（Cognlay: "Usually no"——除非收件人卖
-   sales intelligence; Truebase 例外可明说但 v4.1 未主动提——保守合规）
-✅ 披露: "public post" 中段（极简——terms/privacy 已有完整披露）
-✅ 证据: 存活帖 #3/#6（人工确认）——无死链 URL
+✅ 正文零链接（v4.2 裁决: Hormozi 无链接 + 子代理2 "夹链接拉低送达";
+   子代理1 "附链接核验" 由 CTA 承接——回复后发清单含链接——
+   且零链接彻底避开死链风险）
+✅ 第三方帖概括非直引（cognlay: 原话有监控味）
+✅ 不提"我们监控 Reddit"（Cognlay: "Usually no"）
+✅ 披露自然融入: "public Reddit threads"（非小字/链接——合规+可信）
+✅ 证据: 模式化描述（版块名+需求概括）——不依赖任何单帖存活
 ✅ CTA: 软问句 + 低压力出口（一邮一 CTA——"Want the recent threads
    from the last 30 days?"——零成本递送, 天然对话）
-✅ 1 链接（核验用）——不夹产品/报告/日历链接（投递率保护）
 ✅ 无方法论泄露 / 无真实用户数据 / 全个性化
 ✅ 收件人邮箱核实（Truebase inquire@ / Netcore delight@——官网公开）
 ⚠️ 发送前: 用户最终确认（Subject/CTA/署名 3 点）→ outreach_mail.py
    （Resend——本周 2/5 封）
+⚠️ 基准预期: 首封回复率 3-8% 即正常（行业平均 3-4%）——靠跟进提总量
 ```
 
 *修订: v1 需求报告 → v2 补能力/痛点/dogfooding → v3 长版报告载体 →
