@@ -62,7 +62,12 @@ def main() -> int:
             done += 1
             continue
         for k, v in marks.items():
-            if v:
+            # 2026-08-30 review 修复: 原 `if v:` 对 False 不写入 —
+            # is_competitor: false 漏写 (scalestack 误判标记落空) —
+            # 改为显式: is_competitor 值 (True/False) 都写, 空值跳过
+            if k == "is_competitor":
+                doc[k] = bool(v)
+            elif v:
                 doc[k] = v
         doc["competitor_verified"] = VERIFIED
         # enrichment 记录 (manual_verified — 深度分析人工核实)

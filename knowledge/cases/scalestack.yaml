@@ -49,3 +49,4 @@ enrichment:
   fields:
     is_competitor:
       status: manual_verified
+is_competitor: false
