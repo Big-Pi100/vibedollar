@@ -92,21 +92,27 @@ def main():
                 sub_product = f"{product}. {_desc}"[:4000]
             except Exception as _e:  # noqa: BLE001 - 过滤逻辑失败不阻塞 (保守放行)
                 print(f"  ⚠️ {product}: 域名预检异常 {str(_e)[:40]} — 放行")
-        best = min(load.items(), key=lambda x: x[1][1])
-        key, (tier, n) = best
-        try:
-            # #14: 轨道绑定 — cold→outreach / hot→seo
-            r = mc.subscribe(sub_product, key,
-                             track_type="outreach" if args.track == "cold"
-                             else "seo")
-            ok = bool(r)
-            sub_id = r
-            print(f"  {'✅' if ok else '❌'} {product}: sub_id={sub_id} "
-                  f"| 账号={key[:18]}...")
-            if ok:
-                load[key] = (tier, n + 1)
-        except Exception as e:  # noqa: BLE001
-            print(f"  ❌ {product}: 异常 {str(e)[:80]}")
+        # 2026-08-29 防御性修复: 选负载最少但可能已满 (10/10) — subscribe
+        # 失败 → 换下一账号重试 (配额满的跳过 — 不再卡死)
+        best = sorted(load.items(), key=lambda x: x[1][1])
+        ok = False
+        sub_id = 0
+        key_used = ""
+        for key, (tier, n) in best:
+            try:
+                # #14: 轨道绑定 — cold→outreach / hot→seo
+                r = mc.subscribe(sub_product, key,
+                                 track_type="outreach" if args.track == "cold"
+                                 else "seo")
+                if r:
+                    ok, sub_id, key_used = True, r, key
+                    load[key] = (tier, n + 1)
+                    break
+                print(f"  ⚠️ {product}: {key[:18]}... 上限满, 换下一账号")
+            except Exception as e:  # noqa: BLE001
+                print(f"  ⚠️ {product}: {key[:18]}... 异常 {str(e)[:50]}, 换下一账号")
+        print(f"  {'✅' if ok else '❌'} {product}: sub_id={sub_id} "
+              f"| 账号={key_used[:18]}...")
 
 
 if __name__ == "__main__":
