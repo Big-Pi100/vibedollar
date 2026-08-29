@@ -161,11 +161,17 @@ class MaterialCollector:
                 break
         return out
 
-    def subscribe(self, product_desc: str, key: str | None = None) -> int:
-        """vibe_subscribe — 建立订阅。product = 完整描述 ≤4000 字符 (§2.2b)。"""
+    def subscribe(self, product_desc: str, key: str | None = None,
+                  track_type: str = "outreach") -> int:
+        """vibe_subscribe — 建立订阅。product = 完整描述 ≤4000 字符 (§2.2b)。
+
+        track_type: outreach(冷门敲门砖) / seo(热门博客) / hot_content(自订阅) — #14。
+        """
         if len(product_desc) > 4000:
             raise ValueError("product 描述超 4000 字符")
-        r = self._call("vibe_subscribe", {"product": product_desc}, key)
+        r = self._call("vibe_subscribe",
+                       {"product": product_desc, "track_type": track_type},
+                       key)
         data = r.get("data", r) if isinstance(r, dict) else r
         return data.get("subscription_id") or data.get("id") or 0
 

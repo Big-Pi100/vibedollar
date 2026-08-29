@@ -95,7 +95,10 @@ def main():
         best = min(load.items(), key=lambda x: x[1][1])
         key, (tier, n) = best
         try:
-            r = mc.subscribe(sub_product, key)
+            # #14: 轨道绑定 — cold→outreach / hot→seo
+            r = mc.subscribe(sub_product, key,
+                             track_type="outreach" if args.track == "cold"
+                             else "seo")
             ok = bool(r)
             sub_id = r
             print(f"  {'✅' if ok else '❌'} {product}: sub_id={sub_id} "

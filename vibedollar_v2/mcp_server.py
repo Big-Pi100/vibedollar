@@ -686,6 +686,7 @@ def vibe_delivered(
 def vibe_subscribe(
     product: str,
     enable_competitor_kw: bool = True,
+    track_type: str = "outreach",
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """订阅一个产品监控 — 后台持续分析 Reddit, 线索自动积累, 随时 vibe_leads 秒回。
@@ -733,10 +734,14 @@ def vibe_subscribe(
         now = time.strftime("%Y-%m-%d %H:%M:%S")
         # P0-1 (2026-08-25 Review 10): lastrowid → RETURNING id — _PgCursor
         # lastrowid 硬编码 0 (PG 下 sub_id 恒 0 → 订阅全链路废); SQLite 3.35+/PG 双兼容
+        # #14 (2026-08-29): track_type 轨道绑定 (outreach/seo/hot_content)
         cur = conn.execute(
-            "INSERT INTO product_subs (api_key, product, status, created_at, enable_competitor_kw) "
-            "VALUES (?,?,?,?,?) RETURNING id",
-            (key, product, "active", now, 1 if enable_competitor_kw else 0))
+            "INSERT INTO product_subs (api_key, product, status, created_at, "
+            "enable_competitor_kw, track_type) "
+            "VALUES (?,?,?,?,?,?) RETURNING id",
+            (key, product, "active", now, 1 if enable_competitor_kw else 0,
+             track_type if track_type in ("outreach", "seo", "hot_content")
+             else "outreach"))
         row = cur.fetchone()
         sub_id = row[0] if row else cur.lastrowid
         # 2026-08-20 Review P0 修复: products 实体关联 (product_id=0 → 词表挂不上 → 0 候选)
