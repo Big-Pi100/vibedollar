@@ -3,7 +3,7 @@
 > 问题: Truebase 邮件收件人张冠李戴（truebase.com 认知科学公司 vs
 > truebase.io GTM 平台）——根因是案例库官网 URL 丢失 → 下游猜域名
 > 目标: 信息源插件提取官网 URL → 案例库 url 非空 → 邮箱探测基于正确官网
-> 状态: 方案（待实施——用户已确认问题层次: "订阅没错, 邮件找错"）
+> 状态: **①③ 已实施（3adb455——本地验证通过）; ② 存量回填待 VPS 跑全量**
 
 ---
 
@@ -80,22 +80,24 @@ scripts/backfill_case_url.py:
 
 ## 四、验收
 
-| 项 | 标准 |
-|---|---|
-| ① 提取规则 | starterstory_provider 对 truebase 页面输出 url=truebase.io |
-| ② 存量回填 | 434 空 url 中回填数 >300 (页面有 Visit 链接的) |
-| ③ 邮箱流程 | email_screen_cases 不再猜域名——基于 case.url |
-| ④ 错配归零 | 同名校验: 邮箱域名 = 官网域名 (发前检查加断言) |
+| 项 | 标准 | 状态 |
+|---|---|---|
+| ① 提取规则 | starterstory_provider 对 truebase 页面输出 url=truebase.io | ✅ 实测通过 |
+| ① 写回 | truebase.yaml url: https://truebase.io | ✅ 实测通过 |
+| ② 存量回填 | 434 空 url 中回填数 >300 (页面有 Visit 链接的) | ⏳ 本地 limit10 验证 5 个正确; 全量 VPS 跑 |
+| ③ 邮箱流程 | email_screen_cases 不再猜域名——基于 case.url | ✅ 实测: Truebase→legal@truebase.io (域名对) / StandOut CV→hello@standout-cv.com / url 空→跳过 |
+| ④ 错配归零 | 同名校验: 邮箱域名 = 官网域名 (发前检查加断言) | ⏳ 待发前检查补 |
 
 ## 五、附加防护（防止再犯）
 
 ```
-发前检查增加"同名校验" (outreach 邮件发送前):
-  - 收件邮箱域名 vs 案例库 url 域名必须一致 (truebase.com ≠ truebase.io → 拦截)
-  - 不一致 → 标记人工核实 (不静默发)
-邮箱-订阅关联 (email-sub-linkage-fix) 的 domain 列与此互补:
-  - product_subs.domain = 官网域名 (现在有来源了——不再猜)
-  - emails_by_sub JOIN 也基于真实官网
+✅ 发前检查加"同名校验" (outreach 邮件发送前):
+   - 收件邮箱域名 vs 案例库 url 域名必须一致 (truebase.com ≠ truebase.io → 拦截)
+   - 不一致 → 标记人工核实 (不静默发)   ← 待补进 outreach_mail.py
+✅ 占位邮箱过滤: BLOCK 补 you@company / you@your / you@email (已实施)
+✅ 邮箱-订阅关联 (email-sub-linkage-fix) 的 domain 列与此互补:
+   - product_subs.domain = 官网域名 (现在有来源了——不再猜)
+   - emails_by_sub JOIN 也基于真实官网
 ```
 
 ## 六、红线保持
