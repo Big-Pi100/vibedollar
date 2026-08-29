@@ -91,13 +91,40 @@ def _domain_from_url(url: str) -> str:
     return host
 
 
+def _page_email_domains(site_url: str) -> set[str]:
+    """官网页面实时探测 → 页面公开邮箱的域集合 (A 方案通用版 2026-08-29)。
+
+    规则化白名单: 邮箱域 ∈ 官网页面提取的邮箱域 → 放行 (页面公开即合规)。
+    覆盖创业公司用不同域收件 (Kommodo: kommodo.ai 页面公开
+    support@komododecks.com — 非官网域但页面公开 — 放行)。
+    滤占位/no-reply; 失败返回空集 (走后续规则)。
+    """
+    import urllib.request
+    try:
+        req = urllib.request.Request(
+            site_url if "://" in site_url else "https://" + site_url,
+            headers={"User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                                    "AppleWebKit/537.36 Chrome/126.0 Safari/537.36")})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            html = r.read(200000).decode("utf-8", errors="ignore")
+    except Exception:  # noqa: BLE001 - 探测失败不阻塞 (走后续规则)
+        return set()
+    skip = ("no-reply", "noreply", "donotreply", "example",
+            "your@", "name@", "user@", "test@")
+    return {e.rsplit("@", 1)[1].strip().lower().rstrip(".")
+            for e in re.findall(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-z]{2,}",
+                                html)
+            if not any(s in e.lower() for s in skip)}
+
+
 def _domain_ok(to_email: str, product_name: str) -> tuple[bool, str]:
     """发前同名校验: 收件邮箱域名 vs 案例库对应产品官网域名。
 
-    规则 (2026-08-29 ④):
+    规则 (2026-08-29 ④ + A 方案通用版):
       - 邮箱域以官网域结尾或相等 → 一致放行 (子域忽略: a@b.truebase.io ✓)
-      - 不一致 → 拦截 (返回 ok=False + 错误原因 — Truebase .com/.io 教训)
+      - 官网页面公开的邮箱域 (页面提取 — 不同域收件) → 放行 (Kommodo 场景)
       - 无案例 url / 官网域解析失败 → 放行 (宁缺勿误伤)
+      - 其余 → 拦截 (返回 ok=False + 错误原因 — Truebase .com/.io 教训)
     返回 (ok, reason)。
     """
     addr = to_email.strip()
@@ -117,6 +144,11 @@ def _domain_ok(to_email: str, product_name: str) -> tuple[bool, str]:
         return True, f"官网域解析失败 ({case_url}) — 无法判断, 放行"
     if email_dom == site_dom or email_dom.endswith("." + site_dom):
         return True, f"域名一致: {email_dom} ⊆ {site_dom}"
+    # A 方案通用版: 页面公开邮箱域补充 (不同域收件 — Kommodo 场景)
+    page_doms = _page_email_domains(case_url)
+    if email_dom in page_doms:
+        return True, (f"页面公开邮箱域: {email_dom} 在 {site_dom} 官网页面"
+                      f"公开 (A 方案通用版放行)")
     return False, (f"domain mismatch: 收件 {email_dom} ≠ 官网 {site_dom} "
                    f"(case.url={case_url}) — 疑似同名错配, 已拦截")
 
@@ -216,6 +248,12 @@ def _self_test() -> int:
     # 不一致拦截 (错配根源: inquire@truebase.com vs 官网 truebase.io)
     ok, reason = _domain_ok("inquire@truebase.com", "Truebase")
     check("不一致拦截", ok, False)
+    if not ok:
+        print(f"    原因: {reason}")
+    # A 方案通用版: 页面公开邮箱域放行 (Kommodo — komododecks.com 在
+    # kommodo.ai 页面公开 — 非官网域但页面公开) — 网络依赖 (需可访问官网)
+    ok, reason = _domain_ok("support@komododecks.com", "Kommodo")
+    check("页面公开域放行 (Kommodo)", ok, True)
     if not ok:
         print(f"    原因: {reason}")
     # 无案例/无 url → 放行 (宁缺勿误伤)
