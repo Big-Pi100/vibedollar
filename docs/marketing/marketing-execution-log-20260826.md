@@ -327,6 +327,10 @@
 ## 待办队列（追加）
 ```
 ⑧ 邮件发送暂缓 — 候选重跑积累后 (新打分上下文产物) 再评估
+   ✅ 解除条件已满足 (2026-08-29 email-sub-linkage-fix):
+      - 候选重积累: sub278 new 116 + 营销订阅队列 97 已接入 cron
+      - 邮箱可得性: domain 列 + backfill (6 可靠) + emails_by_sub JOIN 机制
+      → 待 W2 软文素材 (Truebase/Netcore — 邮箱人工确认) 恢复发送
 ```
 
 ## 十三、guard 修复 + 成本收敛路径（08-28 00:30 review 确认）
