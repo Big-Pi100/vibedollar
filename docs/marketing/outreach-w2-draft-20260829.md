@@ -8,38 +8,46 @@
 
 ---
 
-## 模板骨架 v4.3（W3/W4 可复用——Hormozi 4 句短结构 + 可核验证据）
+## 模板骨架 v4.4（W3/W4 可复用——4T 四句结构 + 可核验证据 + 身份交代）
 
 ```
 Subject: {≤6 词——买家公开需求钩子}
 
 Hi {Company} team,
 
-{第一句 = Reddit 证据开场（不提"我"）:
+{句1 = Reddit 证据开场（不提"我"）:
    买家群体在公开说这个需求——"public Reddit threads"}
 
 {具体证据 1-2 条（可核验——无 URL）:
    - u/{author}, r/{subreddit} — "{post title}"
    - Multiple threads in r/{sub} about {pain}}
 
-{相关性 1 句: 这正是你们产品做的事}
+{句2 = 身份交代 + 披露（证据之后, 非开头——4T）:
+   "We run vibedollar, a Reddit demand-discovery service — we track
+    public discussions to find people actively looking for products
+    like yours."}
 
-{软 CTA: 想要最近 30 天这类帖子吗? 发你——无成本}
-{低压力出口: 不相关直接说一声, 不用回}
+{句3 = 相关性 1 句: 这正是你们产品做的事}
+
+{句4 = 软 CTA + 低压力出口:
+   "Want the recent threads from the last 30 days? Happy to send them
+    over — no cost. Not relevant, just say so — no need to reply."}
 
 Best,
 hello@vibedollar.net
 vibedollar — find the customers who are already looking for you
 ```
 
-**模板规则**（研究验证 + 用户定调）:
-- ≤100 词（50-125 甜点; 85 词实例）
-- 第一句不提"我"——证据开场是回复率第一预测变量
+**模板规则**（研究验证 + 用户定调 ×2）:
+- ≤100 词（50-125 甜点; 90-95 词实例）
+- 句1 证据开场不提"我"（回复率第一预测变量）
+- 句2 **身份交代必留**（用户定调: "完全不介绍 vibedollar?"——
+  "We run vibedollar, a Reddit demand-discovery service..."——
+  非开头自我介绍, 证据之后自然承接"为什么你有这些数据"）
 - Subject ≤6 词 + 帖内容钩子
-- **证据 = 作者+标题+版块**（可核验——用户定调 2026-08-29:
-  "除了链接我们有标题、内容和作者, 这些都是可验证的"）——无 URL
-  （避开链接投递风险 + 避开死链——但证据具体可查）
-- 披露融入: "public Reddit threads"（合规+可信）
+- **证据 = 作者+标题+版块**（可核验——用户定调: 标题/内容/作者可验证）——
+  无 URL（避投递风险+死链）
+- 披露融入身份句: "public discussions"（合规+可信）
 - 一邮一 CTA（软问句 + 低压力出口）
 - 署名 + slogan（用户确认加）
 
@@ -61,6 +69,8 @@ without the enterprise price. Examples:
 - Multiple threads in r/digital_marketing asking for Zoominfo
   alternatives with contact data minus enterprise pricing
 
+We run vibedollar, a Reddit demand-discovery service — we track public
+discussions to find people actively looking for products like yours.
 That's exactly the contact-data problem Truebase solves.
 
 Want the recent threads from the last 30 days? Happy to send them
@@ -71,7 +81,7 @@ hello@vibedollar.net
 vibedollar — find the customers who are already looking for you
 ```
 
-**字数**: ~85 词 ✓ | **链接**: 0 | **证据**: 作者+标题+版块（可核验——u/Dependent-Piglet-640 已确认）| **披露**: "public Reddit threads" ✓
+**字数**: ~95 词 ✓ | **链接**: 0 | **身份交代**: 4T 句 2（"We run vibedollar..."——非开头自我介绍, 证据之后）| **披露**: "public discussions" 融入身份句 ✓
 
 ---
 
@@ -91,6 +101,8 @@ combos not converting. Examples:
 - Multiple threads in r/ecommercemarketing and r/ecommerce about
   cart-abandonment and email sequences not converting
 
+We run vibedollar, a Reddit demand-discovery service — we track public
+discussions to find people actively looking for products like yours.
 That's exactly the problem Netcore's email stack is built for.
 
 Want the recent threads from the last 30 days? Happy to send them
@@ -101,7 +113,7 @@ hello@vibedollar.net
 vibedollar — find the customers who are already looking for you
 ```
 
-**字数**: ~85 词 ✓ | **链接**: 0 | **证据**: 作者+标题+版块（可核验——u/chetandabli 已确认）| **披露**: "public Reddit threads" ✓
+**字数**: ~90 词 ✓ | **链接**: 0 | **身份交代**: 4T 句 2（"We run vibedollar..."——非开头自我介绍, 证据之后）| **披露**: "public discussions" 融入身份句 ✓
 
 ---
 
@@ -127,18 +139,20 @@ vibedollar — find the customers who are already looking for you
    （价值不是"报告"而是"发你最近帖子清单"——即发即得, 天然引对话）
 ```
 
-## 发送前检查（六-b + 红线 + 研究校准 + 用户定调）
+## 发送前检查（六-b + 红线 + 研究校准 + 用户定调 ×2）
 
 ```
 ✅ 英文正文（与已发 4 封一致——海外收件）
-✅ 短版 85 词（50-125 甜点; Hormozi 对齐）
-✅ 第一句不提"我"——证据开场（回复率第一预测变量）
-✅ 正文零 URL（链接投递风险 + 死链双避）——证据由作者+标题+版块承担
-✅ 证据可核验（用户定调: 标题/内容/作者都是可验证的公开信息——
-   u/Dependent-Piglet-640 / u/chetandabli 已 Arctic Shift 确认）
-✅ 第三方帖概括为主 + 标题引用（cognlay 平衡: 不贴大段原话）
-✅ 不提"我们监控 Reddit"（Cognlay: "Usually no"）
-✅ 披露自然融入: "public Reddit threads"（合规+可信）
+✅ 短版 90-95 词（50-125 甜点; Hormozi 对齐）
+✅ 句1 证据开场不提"我"（回复率第一预测变量）
+✅ 句2 身份交代（用户定调: 不能完全不介绍 vibedollar——
+   "We run vibedollar, a Reddit demand-discovery service..."——
+   证据后自然承接, 非开头自我介绍）——同时承担披露
+✅ 证据 = 作者+标题+版块（用户定调: 可验证; u/Dependent-Piglet-640 /
+   u/chetandabli 已 Arctic Shift 确认）——零 URL
+✅ 第三方帖标题引用为主 + 概括（cognlay 平衡: 不贴大段原话）
+✅ 不提"我们监控 Reddit"（Cognlay: "Usually no"——身份句用
+   "track public discussions" 表述）
 ✅ CTA: 软问句 + 低压力出口（一邮一 CTA——"Want the recent threads
    from the last 30 days?"——零成本递送, 天然对话）
 ✅ 署名 + slogan（用户确认: "vibedollar — find the customers who
