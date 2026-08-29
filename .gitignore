@@ -57,3 +57,8 @@ vibedollar_v2/data/*.db
 docs/reports/
 # 本地测试库
 vibedollar_v2/data/*.db*
+
+# 素材运行时产物 (VPS 跑 — 本地不入库)
+data/materials/
+# 第三方产品创始人邮箱 (隐私 — 防泄露, 不入库)
+data/source_lists/emails.json

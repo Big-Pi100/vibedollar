@@ -6,7 +6,7 @@
 
 三场景权重 (用户定稿 2026-08-28):
   RANK_SEO    = {score: 0.7, heat: 0.2, comments: 0.1}  # SEO 证据帖选材
-  RANK_CREATE = {score: 0.3, heat: 0.5, comments: 0.2}  # 热度二次创作选材
+  RANK_CREATE = {score: 0.5, heat: 0.3, comments: 0.2}  # 热度二次创作 (score 主导 — #14)
   RANK_EMAIL  = {score: 0.5, heat: 0.3, comments: 0.2}  # 敲门砖佐证选材
 
 归一化: 每维 (值-min)/(max-min) → 0-1 → 加权求和。
@@ -14,7 +14,8 @@
 from __future__ import annotations
 
 RANK_SEO = {"score": 0.7, "heat": 0.2, "comments": 0.1}
-RANK_CREATE = {"score": 0.3, "heat": 0.5, "comments": 0.2}
+# #14 修正 (2026-08-29 用户 review): Q3 反转后 — score 过滤真需求后热度排序
+RANK_CREATE = {"score": 0.5, "heat": 0.3, "comments": 0.2}
 RANK_EMAIL = {"score": 0.5, "heat": 0.3, "comments": 0.2}
 
 
