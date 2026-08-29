@@ -36,11 +36,11 @@
   ⑤ blog 旧文 10 篇 em dash 全清 ✓（标点微调——URL/内容不变——
      收录无忧）⑥ SKILL.md 全文 em dash 27→3（表格占位保留）✓
 
-🟢 P3（对外但风格中性/内部——酌情）:
-  ⑦ README.md 全文（中文——em dash 是中文标点惯例——酌情不硬删——
-     查权威套话/AI 词汇）
-  ⑧ docs/mcp-service-guide.md 全文（内部参考——优先级低）
-  ⑨ site/terms.html / privacy.html（合规文档——中性风格——一般不需 humanizer）
+✅ P3（08-30 判定——保留）:
+  ⑦ README 中文 em dash 17——规范用法（解释/列举——非 AI tell）——保留
+  ⑧ mcp-guide 内部——中文标点——保留
+  ⑨ terms/privacy 合规——中性——保留
+  中文 AI 味检查 0（值得注意的是/总而言之 等）——全部达标
 ```
 
 ---
