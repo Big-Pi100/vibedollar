@@ -1,38 +1,50 @@
-# 推广数据底座竞品识别方案（2026-08-30）
+# 推广数据底座竞品识别方案（2026-08-30——案例库标记为主·最终版）
 
 > 问题: 推广数据底座（案例库/订阅池/选材链路）的竞品识别全靠人工
 > 黑名单——刚被深度竞品分析证明会误判（5 个误判: Zyncli 实为插图
 > 生成器/Nektr 实为建站/RankedByAI 域名已死/Scalestack 实为企业数据层/
 > Voris 实为 AI 归因——全因"按候选帖主题推断"）
-> 目标: 竞品识别系统化——自动判定 + 代码层强校验（不靠"人记得查文档"）
+> 目标: 竞品识别系统化——案例库打标签 + 代码层强校验（不靠"人记得查文档"）
 > 依据: docs/marketing/competitor-analysis-vibedollar-20260830.md
 >       （深度分析——真同类清单已确认）
+> 方案沿革: 初版（案例库字段）→ Review 误判（改独立清单——过度设计）
+>   → 用户纠正（案例库标记即可——核实选材入口全从案例库出发——成立）
 
 ---
 
-## 一、现状核实（2026-08-30 实证——修正版）
+## 〇、为什么"案例库标记"足够（用户纠正——核实成立）
+
+```
+关键事实（2026-08-30 核实）: 所有营销选材入口都从案例库出发:
+  - merge_case_to_sub（案例→订阅）: 输入 = 案例库案例
+  - email_screen_cases（候选→邮箱→订阅）: TARGETS 硬编码 + _case_url
+    查案例库
+  - 垂直文/敲门砖选材: 案例库/订阅池（订阅池由案例库建）
+
+推论: 竞品要进入选材 → 必须先"在案例库"（作为候选案例）
+  → 在案例库打 is_competitor 标签 → 所有选材入口天然拦截
+  → 不在案例库的竞品（如 F5Bot）根本不会进入选材流程（无案例不会被
+    选中）——不需要独立清单去覆盖它们
+✅ 结论: 案例库 is_competitor 标签 = 全部所需——无需第二份数据源
+❌ 之前的"独立竞品清单"是过度设计（把校验源与选材输入源割裂——
+   实际选材从案例库挑, 非"任意产品来订阅"）
+```
+
+---
+
+## 一、现状核实（2026-08-30 实证）
 
 ```
 ❌ 案例库（486 案例）无竞品标记字段（knowledge/cases/*.yaml 无
-   is_competitor 字段——gummysearch.yaml 实测无此字段, 仅 id/name/
-   status/tagline/description/url 等）
+   is_competitor——gummysearch.yaml 实测无此字段）
 ❌ merge_case_to_sub.py 无黑名单校验（订阅前不查竞品——靠"人记得查
    文档"——Zyncli 事故同源）
 ❌ 黑名单是人工文档（competitor-blacklist——刚证明人工会误判 5 个）
-🔴 关键事实（Review 修正）: 竞品在案例库覆盖率极低——
-   实测 21 个目标竞品/误判中, 案例库只有 gummysearch + scalestack
-   （2/21）——其余 19 个（LeadSleuth/F5Bot/Syften/RedLeads/reddapi/
-   Linkeddit/Peec/Profound/Otterly/Zyncli/Nektr/RankedByAI/Voris/
-   长尾 6 个）都不在库
-   → 原因: 案例库是"已被选材的案例"——竞品常被选材流程天然排除
-     ——竞品在库率天然低
-   → 影响: 靠"案例库 is_competitor 字段"做校验——竞品大多不在库 →
-     查不到 → 视为非竞品放行——正是要防的误判（校验兜不住）
 ✅ 有: comp_01 竞品监控账号（人工订阅 9 个——竞争情报——但也是
    人工清单）
 ```
 
-## 二、真同类清单（深度分析确认——回填判定依据）
+## 二、真同类清单（深度分析确认——打标签判定依据）
 
 ```
 直接竞品（Reddit lead gen/监控/线索——与 vibedollar 同赛道）:
@@ -41,71 +53,51 @@
   RedToLead/LeadsFromURL/Buska）
 GEO 延伸竞品（vibedollar 官网 SEO/GEO 优化对手）:
   Peec AI / Profound / Otterly.ai + HubSpot AEO Grader/Semrush AI Toolkit
-非竞品（深度分析移出——曾误判）:
+非竞品（深度分析移出——曾误判——标 false 防再误判）:
   Zyncli(插图)/Nektr(建站)/RankedByAI(域名死)/Scalestack(企业数据层)/
   Voris(AI归因)
 ```
 
-## 三、修复方案（3 层——Review 修正: 核心校验层 = 独立竞品清单）
+## 三、修复方案（案例库标记为主——3 步）
 
-### ① 独立竞品清单（核心校验数据源——新增）
+### ① 案例库打 is_competitor 标签（数据层——核心）
 
-```json
-// data/competitors.json（机器可读——覆盖全量 21+ 竞品——不依赖案例库）
-[
-  {"name": "LeadSleuth", "url": "leads.zalize.com",
-   "type": "direct", "verified": "2026-08-30"},
-  {"name": "F5Bot", "url": "f5bot.com", "type": "direct", "verified": "2026-08-30"},
-  ...
-  {"name": "Peec AI", "url": "peec.ai", "type": "geo", "verified": "2026-08-30"},
-  ...
-]
+```yaml
+# knowledge/cases/{id}.yaml 新增:
+is_competitor: true        # true=竞品（选材排除）; false/缺失=非竞品
+competitor_type: direct    # direct(Reddit lead gen) / geo(延伸)
+competitor_verified: '2026-08-30'   # 核实日期（深度分析确认）
 ```
 
-- **依据**: 深度分析确认的真同类清单（12 direct + 4 geo）+ 长尾 6 +
-  误判 5（标 false——防未来再误判）
-- **为什么独立清单**: 案例库覆盖率 2/21（竞品天然不在库）——
-  校验数据源必须独立覆盖全量, 不能靠案例库字段
-- **全量覆盖**: 直接竞品 12 + GEO 4 + 长尾 6 + 误判 5 = 27 条
+- **回填**（scripts/backfill_competitor.py）:
+  - 按真同类清单匹配案例库 id/name → 在库的标 true（GummySearch 等）
+  - 误判的（Scalestack 等在库的）→ 标 false（防再误判）
+  - **不在库的竞品不需要造案例**（它们不会进入选材——见 §〇）
+  - 幂等（已有标记不覆盖）
+- **覆盖范围说明**: 只标记"案例库中存在的竞品/误判"——在库的标上
+  即全部所需（选材入口全从案例库出发）
 
-### ② merge_case_to_sub 代码层强校验（强制——查清单不查案例库）
+### ② 选材链路代码层强校验（强制——不靠人记）
 
 ```
-订阅前: 查 data/competitors.json（按名称/域名匹配）→
-  type=direct|geo → 拒绝并提示"竞品（清单核实 2026-08-30）"
-  （不再靠"人记得查黑名单文档"——代码强制 + 覆盖全量）
+订阅前（merge_case_to_sub）: 查案例 is_competitor → true → 拒绝并提示
+  "竞品（案例库标记——核实日期）——不建订阅"
+候选筛选（email_screen_cases）: 输出过滤 is_competitor=true
+垂直文主角 / 敲门砖对象: 排除 is_competitor=true
 入口区分（关键）:
   ✅ merge_case_to_sub（营销订阅入口——outreach/seo 轨）→ 拒绝竞品
   ✅ comp_01 竞品监控入口（hot_content 轨）→ 不受限（订阅竞品是
      故意的——竞争情报）——两个入口分开校验
-选材链路同步:
-  - 邮件收件人选择（email_screen_cases）: 输出过滤竞品清单
-  - 垂直文主角（SEO 选材）: 排除竞品（LeadSleuth 事故教训）
-  - 敲门砖对象: 排除竞品
 ```
 
-### ③ 案例库 is_competitor 标记（次要层——数据完整性）
-
-```yaml
-# knowledge/cases/{id}.yaml 新增（仅对在库的竞品/误判标——2/21 覆盖）:
-is_competitor: true        # true=竞品（选材排除）
-competitor_type: direct    # direct / geo
-competitor_verified: '2026-08-30'
-```
-
-- **回填**: 在库的 gummysearch=true / scalestack=false（其余不在库——
-  不强制造案例——独立清单已覆盖）
-- **作用**: 数据完整性 + 案例库内查询可用（非校验主力）
-
-### ④ 新竞品自动判定（补丁式——防未来新增漏标）
+### ③ 新案例入库疑似竞品提示（补丁式——防未来漏标）
 
 ```
 信息源插件入库时:
-  规则判定: description 含 Reddit+lead gen/监控/线索/alternative 语义
-  → 提示"疑似竞品——请人工确认"（写入待确认队列, 不自动标）
-  确认后: 加入 data/competitors.json（校验生效）+ 案例库标记
-📌 判定依据 = 官网/案例库描述（产品定位）——非候选帖主题
-  （深度分析教训——Zyncli 误判根因）
+  规则判定: description（官网/案例库描述——产品定位——非候选帖主题）
+  含 Reddit+lead gen/监控/线索/alternative 语义 → 提示"疑似竞品——
+  请人工确认"（写入待确认队列, 不自动标）
+  确认后: 标 is_competitor（校验生效）
 宁缺毋错: 不确定留空人工复核——不误伤非竞品
 ```
 
@@ -113,19 +105,16 @@ competitor_verified: '2026-08-30'
 
 | 项 | 标准 |
 |---|---|
-| ① 独立清单 | data/competitors.json 覆盖 27 条（12 direct+4 geo+6 长尾+5 误判）|
-| ② 强校验 | merge_case_to_sub 对清单内竞品返回拒绝（不建订阅）——营销入口生效、comp_01 监控入口不受限 |
-| ③ 案例库标记 | 在库的 gummysearch=true / scalestack=false（数据完整性）|
-| ④ 自动判定 | 新入库疑似竞品进待确认队列（不自动标——宁缺毋错）|
-| ⑤ 选材链路 | email_screen/垂直文/敲门砖均排除清单内竞品 |
+| ① 标签 | 案例库中存在的竞品/误判全部标记（在库覆盖——GummySearch=true 等）|
+| ② 强校验 | merge_case_to_sub 对 is_competitor=true 案例返回拒绝; email_screen/垂直文/敲门砖过滤——营销入口生效、comp_01 监控入口不受限 |
+| ③ 自动提示 | 新入库疑似竞品进待确认队列（不自动标——宁缺毋错）|
 
 ## 五、红线保持
 
 ```
 ✅ 竞品监控（comp_01）不变——竞品识别 ≠ 不监控: 监控竞品情报仍进行
-   （自动标记只影响营销选材排除——不建订阅/不发邮件/不当垂直文主角）
+   （标签只影响营销选材排除——不建订阅/不发邮件/不当垂直文主角）
 ✅ 入口区分: 校验只作用于营销订阅入口——comp_01 监控订阅入口不受限
-   （两个入口分开校验——方案 §三② 已写明）
 ✅ 宁缺毋错: 自动判定不确定留空（人工复核）——不误伤非竞品
 ✅ 判断依据 = 官网/案例库描述（产品定位）——非候选帖主题
    （深度分析教训——Zyncli 误判根因）
@@ -135,18 +124,21 @@ competitor_verified: '2026-08-30'
 
 ```
 competitor-blacklist-20260827.md（人工文档）→ 保留作"决策记录 + 人工
-  复核入口"; 数据底座校验以 data/competitors.json 为准（代码读清单
-  非读文档）——两者同步: 黑名单更新时同步更新清单
+  复核入口"; 数据底座校验以案例库 is_competitor 字段为准（代码读字段
+  非读文档）——两者同步: 黑名单更新时同步打标签
 ```
 
-## 七、Review 修正记录（2026-08-30）
+## 七、方案沿革记录（Review 修正过程）
 
 ```
-❌ 原方案假设: 竞品在案例库（靠 is_competitor 字段校验）
-✅ Review 修正: 实测案例库覆盖率仅 2/21——竞品天然不在库（选材
-   流程排除）——校验数据源改为独立竞品清单（覆盖全量 27 条）——
-   案例库字段降为次要（数据完整性）
-❌ 原方案 §一 表述: "gummysearch.yaml 含 competitor: False"——实测
-   是无此字段（非 False 值）——已修正
-✅ 新增: 入口区分（营销订阅 vs comp_01 监控）——校验作用域明确
+v1（初版）: 案例库 is_competitor 字段为主 —— 方向正确
+v2（Review 误判）: 改成独立竞品清单（data/competitors.json）——
+  理由"案例库覆盖率仅 2/21 校验兜不住"
+  ❌ 错误: 把校验源与选材输入源割裂——实际选材全从案例库出发,
+     不在库的竞品根本不会进入选材——独立清单是过度设计
+v3（最终——用户纠正）: 回到案例库标记为主——核实选材入口全从
+  案例库出发（merge_case_to_sub/email_screen 均查案例库）——
+  案例库 is_competitor = 全部所需
+📌 教训: 方案设计先核实"数据从哪来、选材从哪出发"——不预设
+   数据缺口（覆盖率 2/21 不是缺口——不在库=不参与选材=无需覆盖）
 ```
