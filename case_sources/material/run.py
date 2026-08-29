@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT))
 
 from case_sources.material.collector import MaterialCollector  # noqa: E402
 from case_sources.material.ranking import rank_posts, RANK_CREATE  # noqa: E402
+from case_sources.material import budget  # noqa: E402
 
 MATERIALS_DIR = ROOT / "data" / "materials"
 
@@ -70,14 +71,22 @@ def main() -> int:
 
     if args.sub:
         product_desc = args.product_desc or os.getenv("MATERIAL_PRODUCT_DESC", "")
+        root = Path(args.out or MATERIALS_DIR)
+        # #4 配额预算 (§2.3c): 评分量受 daily_budget 约束 (本地计数)
+        bs = budget.budget_status(key, ROOT)
+        if bs["remaining"] <= 0:
+            print(f"⛔ 今日配额已用完 ({bs['used']}/{bs['daily_budget']}) — 停止")
+            return 0
         # 领取 (免费 — 不扣配额) — include_pending 拿未评分 sent (解锁用)
-        claimed = mc.claim_leads(args.sub, args.limit, key,
+        eff_limit = budget.claim_limit(key, args.limit, ROOT)
+        claimed = mc.claim_leads(args.sub, eff_limit, key,
                                  include_pending=True)
         posts = claimed.get("posts", []) if isinstance(claimed, dict) else claimed
         pending = claimed.get("pending", []) if isinstance(claimed, dict) else []
-        print(f"领取 {len(posts)} 候选 + {len(pending)} 待评分 (sub={args.sub})")
+        print(f"领取 {len(posts)} 候选 + {len(pending)} 待评分 (sub={args.sub}) "
+              f"| 预算 {bs['used']}/{bs['daily_budget']}")
         if args.claim_only:
-            out = Path(args.out or MATERIALS_DIR) / str(args.sub)
+            out = root / str(args.sub)
             out.mkdir(parents=True, exist_ok=True)
             (out / f"claimed_{time.strftime('%Y%m%d_%H%M')}.json").write_text(
                 json.dumps(posts, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -94,6 +103,8 @@ def main() -> int:
                 rp = mc.submit_score(pend_scores, key)
                 print(f"pending 评分提交: passed={rp.get('passed')} "
                       f"rejected={rp.get('rejected')}")
+                if rp.get("passed"):
+                    budget.record_passed(key, rp["passed"], ROOT)
             # 评分后重领 (解锁的新候选)
             claimed2 = mc.claim_leads(args.sub, args.limit, key)
             if not posts:
@@ -116,6 +127,10 @@ def main() -> int:
         res = mc.submit_score(scores, key)
         print(f"评分回传: passed={res.get('passed')} rejected={res.get('rejected')} "
               f"errors={len(res.get('errors') or [])} quota={res.get('quota_used')}")
+        # #4 配额预算: 累加 passed (relevant 计费量)
+        if res.get("passed"):
+            used = budget.record_passed(key, res["passed"], ROOT)
+            print(f"预算累计: {used}/{budget.daily_budget()}")
         # 素材库落盘 (相关帖 + 排名)
         relevant = [{"id": s["id"], "title": s.get("title"),
                      "url": s.get("url"), "body": (s.get("body") or "")[:2000],
