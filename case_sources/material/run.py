@@ -28,6 +28,25 @@ from case_sources.material import budget  # noqa: E402
 MATERIALS_DIR = ROOT / "data" / "materials"
 
 
+def _load_env() -> None:
+    """加载生产/本地 .env (DEEPSEEK_API_KEY 等 — 直接跑 run.py 时评分可用)。
+
+    2026-08-29 review 边界消除: 正常路径经 scheduler (已加载 .env) —
+    直接跑 run.py 也需评分 key。KEY=VALUE 解析 — 不覆盖已有 env。
+    """
+    for base in (ROOT, Path("/opt/vibedollar")):
+        f = base / ".env"
+        if f.exists():
+            try:
+                for line in f.read_text(encoding="utf-8").splitlines():
+                    line = line.strip()
+                    if line and "=" in line and not line.startswith("#"):
+                        k, _, v = line.partition("=")
+                        os.environ.setdefault(k.strip(), v.strip().strip('"'))
+            except OSError:
+                pass
+
+
 def _load_key(path: Path) -> str:
     """从 env 或文件读营销账号 key。"""
     key = os.getenv("VIBEDOLLAR_MKT_KEY", "")
@@ -39,6 +58,7 @@ def _load_key(path: Path) -> str:
 
 
 def main() -> int:
+    _load_env()  # DEEPSEEK_API_KEY 等 (直接跑 run.py 评分可用)
     ap = argparse.ArgumentParser(description="素材采集器 (MCP — 架构红线)")
     ap.add_argument("--key", default="", help="营销账号 api_key (默认读 env/文件)")
     ap.add_argument("--keyfile", default=str(ROOT / "data" / ".mkt_key"),
