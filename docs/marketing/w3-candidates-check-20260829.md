@@ -58,7 +58,7 @@
 ```
 有邮箱 6/27:
   Crisp: dpo@crisp.chat + security@crisp.chat（⚠️ 法律/安全邮箱——敲门砖不合适——标注）
-  Kommodo: support@komododecks.com ✅（正确域名——非 kommodo.com——回填后修正）
+  Kommodo: support@komododecks.com ✅（官网 kommodo.ai 首页公开——但域名≠官网域——见 ⚠️）
   Gymdesk: support@gymdesk.com ✅
   Truebase: legal@truebase.io（⚠️ 正确域名 truebase.io——但 legal 邮箱——敲门砖待定）
   StandOut CV / OutboundSync: 有邮箱（非 W3 候选——外部页 url 噪声——跳过）
@@ -69,4 +69,21 @@ W3 敲门砖候选（7 候选内通过）: Gymdesk + Kommodo（support@——匹
 
 下一步: Gymdesk/Kommodo 订阅（outreach 轨）→ 管线积累候选 → v4.4 敲门砖
   （2 条可核验帖证据）→ W3 发送
+```
+
+## 四、Review 发现（2026-08-29 复核——④ 同名校验误伤 Kommodo）
+
+```
+❌ 事实: Kommodo 官网 = kommodo.ai（已核实——AI screen recording/video-to-docs）
+   但官网首页公开邮箱 = support@komododecks.com（不同域——创业公司常见）
+   → ④ 同名校验（邮箱域 vs 官网域一致）会拦截:
+     support@komododecks.com vs kommodo.ai → domain mismatch
+❌ 影响: W3 发 Kommodo 时会卡在 domain mismatch（邮箱真实但被误伤）
+✅ 根因: ④ 假设"官网域 = 邮箱域"——Kommodo 类（用不同域收件）不成立
+📌 处理选项（待定——不阻塞 P1-3）:
+   A. ④ 加白名单（komododecks.com 显式允许——人工核实后）
+   B. ④ 降级为"警告不拦截"（邮箱来源=官网首页公开——可信）
+   C. W3 发 Kommodo 前人工确认后临时绕过（一次性）
+   注: 不改 ④ 的默认拦截（Truebase 教训——宁严勿松）;
+   选项 A 最稳——白名单需人工核实邮箱确实来自官网
 ```
