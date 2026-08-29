@@ -788,8 +788,14 @@ def generate_all() -> dict:
             generate_listing_page(ptype, cases), encoding="utf-8"
         )
 
-    llms = generate_llms_txt(cases)
-    (SITE_DIR / "llms.txt").write_text(llms, encoding="utf-8")
+    # 2026-08-30 修复: llms.txt 手工维护优先 (需求词/数据用途/MCP 清单
+    # 是人工优化版 — 生成器旧模板会覆盖回退 — 已存在则跳过生成)
+    llms_path = SITE_DIR / "llms.txt"
+    if llms_path.exists():
+        print("llms.txt: 存在 — 跳过生成 (手工维护优先)")
+    else:
+        (SITE_DIR / "llms.txt").write_text(
+            generate_llms_txt(cases), encoding="utf-8")
 
     sitemap = generate_sitemap(cases)
     (SITE_DIR / "sitemap.xml").write_text(sitemap, encoding="utf-8")
@@ -809,7 +815,9 @@ def generate_all() -> dict:
     # DB 失败不阻断静态站发布，仅告警。
     try:
         _ensure_geo_db()
-        save_site_asset(DB_PATH, "llms.txt", llms)
+        save_site_asset(DB_PATH, "llms.txt",
+                        llms_path.read_text(encoding="utf-8")
+                        if llms_path.exists() else "")
         save_site_asset(DB_PATH, "sitemap.xml", sitemap)
         save_site_asset(DB_PATH, "robots.txt", robots)
     except Exception as exc:  # noqa: BLE001 - 防御性：站点生成是主任务
