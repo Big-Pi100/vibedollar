@@ -2,7 +2,8 @@ id: usermaven
 name: Usermaven
 status: active
 tagline: Free SEO and digital marketing tools for users
-description: ''
+description: Usermaven is a privacy-first, AI-powered analytics and attribution platform
+  that helps SaaS marketers and product teams understand which ...
 url: ''
 platform: ''
 founder:
@@ -48,3 +49,9 @@ tags:
 - vibecoding
 - batch_import
 category: content
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:39:55'

@@ -1,7 +1,7 @@
 id: metabase
 name: Metabase
 status: active
-tagline: open-source business intelligence tool that h
+tagline: ''
 description: Metabase is an open-source business intelligence tool that helps teams
   turn raw data into charts and dashboards easily.
 url: ''
@@ -35,7 +35,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Not yet researched
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -79,4 +79,8 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-09T01:34:09Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:36:26'
 category: ai_tool

@@ -26,7 +26,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Advertising on social media
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -85,6 +85,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-10T02:20:22Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:32'
 story:
   paragraphs:
   - Kyle Racki trained as a graphic designer and spent years working at agencies,

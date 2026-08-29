@@ -2,7 +2,8 @@ id: orshot
 name: Orshot
 status: active
 tagline: AI visual content generator
-description: ''
+description: Orshot is an AI-driven content automation platform that helps marketing
+  and product teams create scalable marketing visuals, PDFs, and vi...
 url: ''
 platform: ''
 founder:
@@ -24,7 +25,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Organic social media / Building in public
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -40,3 +41,13 @@ tags:
 - vibecoding
 - batch_import
 category: content
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:36:54'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:36:54'

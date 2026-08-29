@@ -25,7 +25,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Brand storytelling / Founder-led sales / Pilots with enterprise clients
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -77,4 +77,8 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-13T02:41:49Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:36:15'
 category: dev_tool

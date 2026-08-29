@@ -2,7 +2,8 @@ id: plasso
 name: Plasso
 status: active
 tagline: Simple, one-page website builder
-description: ''
+description: Plasso made it easy for creators and small businesses to accept recurring
+  payments and run subscription commerce without custom code.
 url: ''
 platform: ''
 founder:
@@ -48,3 +49,9 @@ tags:
 - vibecoding
 - batch_import
 category: dev_tool
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:21'

@@ -12,7 +12,7 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -24,7 +24,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Newsletter / Events
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -73,4 +73,12 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-13T02:43:00Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:36:36'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:36:36'
 category: content

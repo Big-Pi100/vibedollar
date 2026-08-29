@@ -27,7 +27,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Not yet researched
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -69,3 +69,7 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-13T16:21:02Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:39:14'

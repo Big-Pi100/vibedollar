@@ -2,7 +2,8 @@ id: transistor
 name: Transistor
 status: active
 tagline: Podcast hosting and analytics platform
-description: ''
+description: Transistor is a podcast hosting and analytics platform that also supports
+  video podcast hosting.
 url: ''
 platform: ''
 founder:
@@ -48,3 +49,9 @@ tags:
 - vibecoding
 - batch_import
 category: content
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:39:37'

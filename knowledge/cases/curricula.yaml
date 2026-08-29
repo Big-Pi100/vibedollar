@@ -26,7 +26,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Email marketing / Direct sales
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -71,4 +71,8 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-13T02:45:03Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:33:18'
 category: education

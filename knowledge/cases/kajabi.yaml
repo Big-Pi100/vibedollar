@@ -28,7 +28,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Word of mouth / TikTok Hashtags
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -72,4 +72,8 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-08T03:14:08Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:35:45'
 category: education

@@ -3,7 +3,8 @@ name: Mailbrew
 status: active
 tagline: A distraction-free platform for writing, scheduling, and analyzing Twitter
   threads.
-description: ''
+description: Mailbrew is a service that creates personalized daily email digests by
+  aggregating content from newsletters, social media, RSS feeds, and...
 url: ''
 platform: ''
 founder:
@@ -42,3 +43,9 @@ tags:
 - vibecoding
 - batch_import
 category: content
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:36:17'

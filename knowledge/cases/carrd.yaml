@@ -2,7 +2,8 @@ id: carrd
 name: Carrd
 status: active
 tagline: Simplest way to build a one-page website.
-description: ''
+description: Carrd is a sleek, intuitive one-page website builder designed with simplicity
+  and speed in mind. It caters to a variety of needs, from pe...
 url: ''
 platform: ''
 founder:
@@ -26,7 +27,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Advertising on social media
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -49,3 +50,13 @@ tags:
 - vibecoding
 - batch_import
 category: education
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:32:46'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:32:46'

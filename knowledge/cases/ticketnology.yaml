@@ -12,9 +12,9 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
-  tech_stack: Tech stack
+  tech_stack: ''
 business:
   revenue_mrr: 165000
   timeline: Not specified
@@ -24,7 +24,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Events / Outbound / Open-source community
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -69,6 +69,14 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-12T02:26:06Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:39:28'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:39:28'
 story:
   paragraphs:
   - 'Morgan Katz founded Ticketnology after spotting an overlooked problem: companies

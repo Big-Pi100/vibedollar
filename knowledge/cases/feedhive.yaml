@@ -12,9 +12,9 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
-  tech_stack: Tech stack
+  tech_stack: ''
 business:
   revenue_mrr: 17000
   timeline: ''
@@ -24,7 +24,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Video content / Pay Per Click Advertising
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -73,4 +73,12 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-08T02:41:58Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:34:09'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:34:09'
 category: ai_tool

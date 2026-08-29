@@ -12,7 +12,7 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -24,7 +24,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Word of mouth / Email marketing
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -73,6 +73,14 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-07T16:37:51Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:34:52'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:34:52'
 story:
   paragraphs:
   - 'Sahil Lavingia, then a self-taught developer at Pinterest, had already shipped

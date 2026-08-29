@@ -12,7 +12,7 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -71,6 +71,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-08T01:27:03Z'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:36:43'
 story:
   paragraphs:
   - OddsJam came from founder Alex Monahan's decision to build a dedicated sports

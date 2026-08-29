@@ -74,9 +74,9 @@ enrichment:
     acquisition.primary:
       status: ai_compiled
       source: starter_story_ai
-      fetched_at: '2026-08-29 11:05:21'
+      fetched_at: '2026-08-29 11:31:48'
     build.tools:
       status: ai_compiled
       source: starter_story_ai
-      fetched_at: '2026-08-29 11:05:21'
+      fetched_at: '2026-08-29 11:31:48'
 category: utility

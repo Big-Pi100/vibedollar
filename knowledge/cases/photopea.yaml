@@ -12,7 +12,7 @@ founder:
   background: Ivan Kutskir, solo founder of Photopea.
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -24,7 +24,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Organic social media / Reddit
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -79,4 +79,12 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-08T02:16:55Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:19'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:19'
 category: utility

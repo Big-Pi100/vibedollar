@@ -26,7 +26,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Advertising on social media
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -70,4 +70,8 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-13T02:43:40Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:39:07'
 category: ecommerce

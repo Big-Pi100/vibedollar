@@ -27,7 +27,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Guest posts / Email marketing
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -80,4 +80,8 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-09T01:33:28Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:34:13'
 category: ecommerce

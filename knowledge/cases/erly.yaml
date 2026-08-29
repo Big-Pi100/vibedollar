@@ -17,8 +17,7 @@ build:
   - rust
   - react
   team_size: 1
-  tech_stack: behind a $25K/month timer app?April 24th, 2026 0:19Bro's app hit $147K
-    revenue with absolutely no marketingJuly 4th, 2026 Jake built it in 19 days
+  tech_stack: ''
 business:
   revenue_mrr: 50000
   timeline: Not specified (launch to $50K/mo in 4 months)
@@ -49,26 +48,8 @@ tags:
 - batch_import
 category: content
 enrichment:
-  last_run_at: '2026-08-16T02:32:14Z'
   fields:
     description:
-      status: verified
-      sources:
-      - page
-      updated_at: '2026-08-16T02:32:14Z'
-    url:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T02:32:14Z'
-    platform:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T02:32:14Z'
-    founder.background:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T02:32:14Z'
-    business.paying_users:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T02:32:14Z'
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:33:50'

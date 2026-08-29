@@ -12,7 +12,7 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -40,30 +40,12 @@ tags:
 - batch_import
 category: finance
 enrichment:
-  last_run_at: '2026-08-16T03:01:19Z'
   fields:
     description:
-      status: verified
-      sources:
-      - page
-      updated_at: '2026-08-16T03:01:19Z'
-    url:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:01:19Z'
-    platform:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:01:19Z'
-    founder.background:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:01:19Z'
-    build.tech_stack:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:01:19Z'
-    business.paying_users:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:01:19Z'
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:40:06'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:40:06'

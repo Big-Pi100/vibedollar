@@ -45,26 +45,8 @@ tags:
 - high_value
 category: content
 enrichment:
-  last_run_at: '2026-08-14T01:02:24Z'
   fields:
     description:
-      status: verified
-      sources:
-      - page
-      updated_at: '2026-08-14T01:02:24Z'
-    url:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T01:02:24Z'
-    platform:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T01:02:24Z'
-    founder.background:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T01:02:24Z'
-    business.paying_users:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T01:02:24Z'
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:38:32'

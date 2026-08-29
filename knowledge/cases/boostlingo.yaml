@@ -19,7 +19,7 @@ build:
   - Cloud infrastructure
   - Zoom/Webex integrations
   team_size: 1
-  tech_stack: Tech stack
+  tech_stack: ''
 business:
   revenue_mrr: 500000
   timeline: 2 years

@@ -30,7 +30,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Organic social media / Influencer partnerships
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -88,6 +88,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-10T02:20:40Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:34:27'
 story:
   paragraphs:
   - Nathan Chan, an IT professional in Melbourne, launched Foundr as a side project

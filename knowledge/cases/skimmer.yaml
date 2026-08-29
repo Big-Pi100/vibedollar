@@ -3,7 +3,8 @@ name: Skimmer
 status: active
 tagline: Free SEO and digital marketing tools for users, monetized via ads and affiliate
   marketing.
-description: ''
+description: Skimmer is software that helps pool service companies manage their businesses
+  all in one place, including route scheduling, customer comm...
 url: ''
 platform: ''
 founder:
@@ -45,25 +46,8 @@ tags:
 - high_value
 category: utility
 enrichment:
-  last_run_at: '2026-08-15T02:13:19Z'
   fields:
     description:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-15T02:13:19Z'
-    url:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-15T02:13:19Z'
-    platform:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-15T02:13:19Z'
-    founder.background:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-15T02:13:19Z'
-    business.paying_users:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-15T02:13:19Z'
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:38:30'

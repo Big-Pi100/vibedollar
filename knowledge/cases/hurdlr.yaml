@@ -3,7 +3,8 @@ name: Hurdlr
 status: active
 tagline: Finds unclaimed crypto airdrops and notifies Ethereum users about free money
   they didn't know they had.
-description: ''
+description: Hurdlr is a mobile app that automatically tracks mileage, expenses, income,
+  and taxes for independent contractors, freelancers, and small...
 url: ''
 platform: ''
 founder:
@@ -26,7 +27,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Word of mouth / Email marketing
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -53,9 +54,9 @@ enrichment:
   last_run_at: '2026-08-13T16:18:50Z'
   fields:
     description:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-13T16:18:50Z'
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:35:19'
     url:
       status: unresolvable
       sources: []
@@ -76,3 +77,7 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-13T16:18:50Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:35:19'

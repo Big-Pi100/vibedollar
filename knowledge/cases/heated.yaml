@@ -2,7 +2,8 @@ id: heated
 name: Heated
 status: active
 tagline: Climate change newsletter on Substack
-description: ''
+description: Heated is a newsletter focused on climate change, providing reporting
+  and commentary on the climate crisis.
 url: ''
 platform: ''
 founder:
@@ -24,7 +25,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Word of mouth / Organic social media / Online Community
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -40,3 +41,13 @@ tags:
 - vibecoding
 - batch_import
 category: content
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:35:03'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:35:03'

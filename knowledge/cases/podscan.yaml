@@ -3,7 +3,8 @@ name: Podscan
 status: active
 tagline: One-person productized design service charging clients up to $5k for ongoing
   design work.
-description: ''
+description: Podscan is a podcast intelligence platform that transcribes and indexes
+  millions of podcast episodes in near-real time and delivers alert...
 url: ''
 platform: ''
 founder:
@@ -12,7 +13,7 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -24,7 +25,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Organic social media / Building in public / Direct sales
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -45,3 +46,17 @@ tags:
 - vibecoding
 - batch_import
 category: saas
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:24'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:24'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:24'

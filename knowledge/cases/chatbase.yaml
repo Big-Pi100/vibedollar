@@ -33,7 +33,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Product-led growth / Organic social media
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -90,6 +90,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-10T02:19:15Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:32:57'
 story:
   paragraphs:
   - Yasser Elsaid was a 24-year-old software engineer and university student when

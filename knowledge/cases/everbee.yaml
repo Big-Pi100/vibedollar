@@ -12,7 +12,7 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: '- Tech Stack (showing 50 of 57): amplitude, playwright, elastic, kubernetes,
     stripe, chrome, youtube, jira, sidekiq, rds, elasticsearch, shopify, docker, typescript,
@@ -46,26 +46,12 @@ tags:
 - high_value
 category: utility
 enrichment:
-  last_run_at: '2026-08-14T00:59:28Z'
   fields:
     description:
-      status: verified
-      sources:
-      - page
-      updated_at: '2026-08-14T00:59:28Z'
-    url:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T00:59:28Z'
-    platform:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T00:59:28Z'
-    founder.background:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T00:59:28Z'
-    business.paying_users:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T00:59:28Z'
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:33:55'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:33:55'

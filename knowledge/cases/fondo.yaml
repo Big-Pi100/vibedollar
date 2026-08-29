@@ -12,7 +12,7 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -75,6 +75,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-10T02:25:08Z'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:34:22'
 story:
   paragraphs:
   - 'David J. Phillips and Chris Lokhnel founded Fondo to put startup accounting on

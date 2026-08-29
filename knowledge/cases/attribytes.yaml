@@ -16,7 +16,7 @@ build:
   - 自有技术栈
   - 程序员团队
   team_size: 1
-  tech_stack: Tech stack
+  tech_stack: ''
 business:
   revenue_mrr: 415000
   timeline: 数年（从2016年开始，逐步增长）

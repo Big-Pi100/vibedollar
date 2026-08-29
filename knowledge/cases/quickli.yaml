@@ -1,7 +1,7 @@
 id: quickli
 name: Quickli
 status: active
-tagline: B2B SaaS company that provides software solutio
+tagline: ''
 description: Quickli is a B2B SaaS company that provides software solutions for mortgage
   brokers in Australia to solve manual industry problems.
 url: ''
@@ -19,7 +19,7 @@ build:
   - DigitalOcean
   - AWS S3
   team_size: 1
-  tech_stack: Tech stack
+  tech_stack: ''
 business:
   revenue_mrr: 415000
   timeline: 2 weeks (MVP)
@@ -29,7 +29,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Word of mouth / Facebook Community
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -74,6 +74,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-11T01:10:03Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:45'
 story:
   paragraphs:
   - 'Quickli was built to fix a headache that most software companies ignored: mortgage

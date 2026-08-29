@@ -27,7 +27,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Organic social media / Referrals / Open-source community
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -82,4 +82,8 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-08T01:16:14Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:28'
 category: ai_tool

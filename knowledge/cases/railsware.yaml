@@ -13,7 +13,7 @@ founder:
     manager from Ukraine with over 30 years of experience in technology.
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -25,7 +25,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Not yet researched
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -78,6 +78,14 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-08T03:56:18Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:49'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:49'
 story:
   paragraphs:
   - Railsware was founded in 2007 by Yaroslav Lazor, a Ukraine-born software engineer

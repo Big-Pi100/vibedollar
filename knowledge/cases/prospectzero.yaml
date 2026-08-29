@@ -3,7 +3,8 @@ name: ProspectZero
 status: active
 tagline: AI email assistant that works alongside Gmail/Outlook to help you reach inbox
   zero faster
-description: ''
+description: ProspectZero is an AI-powered LinkedIn demand capture tool that autonomously
+  detects buying intent signals, scores prospects, and launche...
 url: ''
 platform: ''
 founder:
@@ -27,7 +28,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: LinkedIn outreach / Reddit
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -51,3 +52,13 @@ tags:
 - vibecoding
 - batch_import
 category: ai_tool
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:35'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:35'

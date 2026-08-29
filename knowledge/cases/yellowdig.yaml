@@ -29,7 +29,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Word of mouth / Email marketing
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -84,6 +84,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-11T01:14:49Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:40:22'
 story:
   paragraphs:
   - 'Yu-An (Alan) Chan launched Yellowdig after wrestling with a familiar problem:

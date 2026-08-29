@@ -12,7 +12,7 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -24,7 +24,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Freemium / Organic social media / Product-led growth
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -71,6 +71,14 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-08T01:45:23Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:33:15'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:33:15'
 story:
   paragraphs:
   - Crisp was founded by Baptiste Jamin after he recognized how scattered customer

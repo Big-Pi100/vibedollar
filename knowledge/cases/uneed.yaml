@@ -14,7 +14,7 @@ founder:
     development, design, and business.
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: NuxtJS for frontend, Supabase for database, Tailwind CSS for styling,
     and Bento for email marketing and automation.
@@ -27,7 +27,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Organic social media
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -82,4 +82,12 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-12T02:09:56Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:39:48'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:39:48'
 category: finance

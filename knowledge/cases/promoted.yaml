@@ -25,9 +25,7 @@ build:
   - Stripe
   - PostgreSQL
   team_size: 1
-  tech_stack: '- 04:44 Start building with AI - 05:40 How to find a great app idea
-    - 06:51 Identifying viral ideas - 08:09 Find ideas on social media - 09:11 Review
-    existing apps - 09:59 Growth and Marketing - 12:06'
+  tech_stack: ''
 business:
   revenue_mrr: 85000
   timeline: Started in 2018, iterated over months
@@ -58,26 +56,8 @@ tags:
 - high_value
 category: ecommerce
 enrichment:
-  last_run_at: '2026-08-14T00:59:08Z'
   fields:
     description:
-      status: verified
-      sources:
-      - page
-      updated_at: '2026-08-14T00:59:08Z'
-    url:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T00:59:08Z'
-    platform:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T00:59:08Z'
-    founder.background:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T00:59:08Z'
-    business.paying_users:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T00:59:08Z'
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:30'

@@ -28,7 +28,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Facebook Community / Word of mouth / Referral Program
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -86,6 +86,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-08T03:45:08Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:34:15'
 story:
   paragraphs:
   - Flodesk began with a shared frustration. Rebecca Shostak, a designer familiar

@@ -3,7 +3,8 @@ name: RiseApp
 status: active
 tagline: A structured 66-day habit-building app that helps users rebuild discipline
   through a rigid, simple program
-description: ''
+description: RiseApp is a mobile app that helps users build consistent habits through
+  a structured, simple 66-day program focused on discipline and pe...
 url: ''
 platform: ''
 founder:
@@ -49,3 +50,9 @@ tags:
 - vibecoding
 - batch_import
 category: dev_tool
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:56'

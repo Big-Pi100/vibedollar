@@ -2,7 +2,7 @@ id: keytomic
 name: Keytomic
 status: active
 tagline: SEO automation tool built for indie founders
-description: ''
+description: Keytomic is an SEO automation tool built for indie founders.
 url: ''
 platform: ''
 founder:
@@ -11,7 +11,7 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -23,7 +23,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Reddit
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -42,3 +42,17 @@ tags:
 - vibecoding
 - batch_import
 category: utility
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:35:48'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:35:48'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:35:48'

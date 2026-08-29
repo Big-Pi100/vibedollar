@@ -12,9 +12,9 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
-  tech_stack: Tech stack
+  tech_stack: ''
 business:
   revenue_mrr: 340000
   timeline: Not disclosed
@@ -24,7 +24,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Partnerships / Inbound
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -68,6 +68,14 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-11T01:15:12Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:35:33'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:35:33'
 story:
   paragraphs:
   - 'InsuredMine began as a focused bet on a neglected niche: independent insurance

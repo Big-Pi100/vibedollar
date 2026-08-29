@@ -1,7 +1,7 @@
 id: talkingparents
 name: TalkingParents
 status: active
-tagline: Talking Parents is software that manages communication for c
+tagline: ''
 description: Talking Parents is software that manages communication for co-parents,
   especially those who are divorced or separated, providing a regula...
 url: ''
@@ -17,7 +17,7 @@ build:
   - Microsoft stack
   - 5 dedicated servers
   team_size: 1
-  tech_stack: Tech stack
+  tech_stack: ''
 business:
   revenue_mrr: 1700000
   timeline: 2 weeks
@@ -27,7 +27,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Word of mouth / Pay Per Click Advertising / Community marketing
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -79,6 +79,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-08T03:57:27Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:39:23'
 story:
   paragraphs:
   - TalkingParents started as a personal experiment rather than a polished business

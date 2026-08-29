@@ -2,7 +2,8 @@ id: budgetsheet
 name: BudgetSheet
 status: active
 tagline: Online resume building tool with templates and export features
-description: ''
+description: BudgetSheet is a Google Sheets extension that imports bank transactions
+  and tracks balance updates over time.
 url: ''
 platform: ''
 founder:
@@ -27,7 +28,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Distribution Partnerships
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -43,3 +44,13 @@ tags:
 - vibecoding
 - batch_import
 category: utility
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:32:37'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:32:37'

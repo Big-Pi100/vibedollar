@@ -3,7 +3,8 @@ name: SignWell
 status: active
 tagline: Automated webinar platform that turns any video into recurring interactive
   webinars for demos, onboarding, and training.
-description: ''
+description: SignWell is an easy-to-use electronic signature app that helps people
+  get their documents signed legally and securely.
 url: ''
 platform: ''
 founder:
@@ -12,7 +13,7 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -24,7 +25,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Word of mouth
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -54,9 +55,9 @@ enrichment:
   last_run_at: '2026-08-13T15:57:46Z'
   fields:
     description:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-13T15:57:46Z'
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:38:26'
     url:
       status: unresolvable
       sources: []
@@ -77,6 +78,14 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-13T15:57:46Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:38:26'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:38:26'
 story:
   paragraphs:
   - Melissa Kwan, co-founder and CEO, started building SignWell alongside David Dawson

@@ -28,7 +28,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Organic social media / Email marketing
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -79,4 +79,8 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-08T02:06:11Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:39:51'
 category: utility

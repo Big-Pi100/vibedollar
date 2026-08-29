@@ -27,7 +27,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: LinkedIn / Email List Growth
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -49,3 +49,9 @@ tags:
 - vibecoding
 - batch_import
 category: ai_tool
+enrichment:
+  fields:
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:35:43'

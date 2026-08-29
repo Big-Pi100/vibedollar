@@ -1,7 +1,7 @@
 id: veed
 name: VEED
 status: active
-tagline: simple online video editing platform that allows u
+tagline: ''
 description: VEED is a simple online video editing platform that allows users to edit
   videos directly in the browser.
 url: ''
@@ -12,7 +12,7 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -25,7 +25,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Word of mouth
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -76,6 +76,14 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-08T03:18:28Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:39:57'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:39:57'
 story:
   paragraphs:
   - VEED began as Tim's final-year university project. He wanted to build an automated

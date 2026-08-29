@@ -1,7 +1,7 @@
 id: typeshare
 name: Typeshare
 status: active
-tagline: writing platform made to create and publish t
+tagline: ''
 description: Typeshare is a writing platform made to create and publish texts across
   the internet.
 url: ''
@@ -12,9 +12,9 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
-  tech_stack: Tech stack
+  tech_stack: ''
 business:
   revenue_mrr: 34000
   timeline: ''
@@ -24,7 +24,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Partnerships
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -71,4 +71,12 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-09T01:05:22Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:39:44'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:39:44'
 category: content

@@ -3,7 +3,8 @@ name: DelightChat
 status: active
 tagline: WhatsApp plugin for Shopify eCommerce stores that enables customer communication
   and marketing via WhatsApp.
-description: ''
+description: DelightChat is a Shopify-focused helpdesk and WhatsApp support tool that
+  helps eCommerce brands manage customer support and marketing fro...
 url: ''
 platform: ''
 founder:
@@ -50,3 +51,9 @@ tags:
 - vibecoding
 - batch_import
 category: ecommerce
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:33:20'

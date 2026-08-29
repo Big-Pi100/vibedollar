@@ -2,7 +2,8 @@ id: starpop
 name: Starpop
 status: active
 tagline: Simple, one-page website builder for various needs
-description: ''
+description: A portfolio of small AI tools focused on helping ecommerce brands create
+  AI-generated ads and visual content.
 url: ''
 platform: ''
 founder:
@@ -28,7 +29,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Organic social media / Reddit
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -45,3 +46,13 @@ tags:
 - vibecoding
 - batch_import
 category: dev_tool
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:38:53'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:38:53'

@@ -46,26 +46,8 @@ tags:
 - batch_import
 category: health
 enrichment:
-  last_run_at: '2026-08-16T03:03:32Z'
   fields:
     description:
-      status: verified
-      sources:
-      - page
-      updated_at: '2026-08-16T03:03:32Z'
-    url:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:03:32Z'
-    platform:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:03:32Z'
-    founder.background:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:03:32Z'
-    business.paying_users:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:03:32Z'
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:34:54'

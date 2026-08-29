@@ -2,7 +2,8 @@ id: statusgator
 name: StatusGator
 status: active
 tagline: Free high-performance Minecraft server hosting platform
-description: ''
+description: StatusGator monitors thousands of cloud services and provides early outage
+  alerts along with a unified status page for teams.
 url: ''
 platform: ''
 founder:
@@ -24,7 +25,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Referral Program
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -41,3 +42,13 @@ tags:
 - vibecoding
 - batch_import
 category: saas
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:38:55'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:38:55'

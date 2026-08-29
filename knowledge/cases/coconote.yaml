@@ -12,7 +12,7 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -75,4 +75,8 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-10T02:23:42Z'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:33:13'
 category: ai_tool

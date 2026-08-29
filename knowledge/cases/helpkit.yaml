@@ -2,7 +2,8 @@ id: helpkit
 name: Helpkit
 status: active
 tagline: Turns Notion pages into a professional knowledge base / help center
-description: ''
+description: HelpKit is a tool that turns Notion pages into professional knowledge
+  bases, help centers, or documentation sites.
 url: ''
 platform: ''
 founder:
@@ -25,7 +26,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Reddit
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -41,3 +42,13 @@ tags:
 - vibecoding
 - batch_import
 category: dev_tool
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:35:07'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:35:07'

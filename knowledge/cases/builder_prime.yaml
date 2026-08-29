@@ -45,32 +45,32 @@ tags:
 - batch_import
 - high_value
 enrichment:
-  last_run_at: '2026-08-15T02:28:20Z'
+  last_run_at: '2026-08-11T01:06:10Z'
   fields:
     description:
       status: unresolvable
       sources: []
-      updated_at: '2026-08-15T02:28:20Z'
+      updated_at: '2026-08-11T01:06:10Z'
     url:
       status: unresolvable
       sources: []
-      updated_at: '2026-08-15T02:28:20Z'
+      updated_at: '2026-08-11T01:06:10Z'
     platform:
       status: unresolvable
       sources: []
-      updated_at: '2026-08-15T02:28:20Z'
+      updated_at: '2026-08-11T01:06:10Z'
     founder.background:
       status: unresolvable
       sources: []
-      updated_at: '2026-08-15T02:28:20Z'
+      updated_at: '2026-08-11T01:06:10Z'
     build.tech_stack:
       status: unresolvable
       sources: []
-      updated_at: '2026-08-15T02:28:20Z'
+      updated_at: '2026-08-11T01:06:10Z'
     business.paying_users:
       status: unresolvable
       sources: []
-      updated_at: '2026-08-15T02:28:20Z'
+      updated_at: '2026-08-11T01:06:10Z'
 story:
   paragraphs:
   - Jonathan Weinberg noticed that home improvement businesses were juggling customer

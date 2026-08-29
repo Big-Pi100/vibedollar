@@ -3,7 +3,8 @@ name: Distribb
 status: active
 tagline: A set of free SEO and digital marketing tools generating $2k/month profit
   via ads and affiliate marketing.
-description: ''
+description: Distribb is an AI-powered SEO platform that automates keyword research,
+  generates long-form SEO-optimized content, and builds contextual ...
 url: ''
 platform: ''
 founder:
@@ -25,7 +26,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Not yet researched
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -41,3 +42,13 @@ tags:
 - vibecoding
 - batch_import
 category: utility
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:33:22'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:33:22'

@@ -28,7 +28,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Word of mouth / Press
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -73,6 +73,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-12T02:24:04Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:32:01'
 story:
   paragraphs:
   - Astropad began with two veteran Mac software engineers, Matt Ronge and Giovanni

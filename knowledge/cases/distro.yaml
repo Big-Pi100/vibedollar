@@ -14,9 +14,9 @@ founder:
     Distro.
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
-  tech_stack: Tech stack
+  tech_stack: ''
 business:
   revenue_mrr: 285000
   timeline: 8 months to $2M ARR (simultaneous process prototyping and coding)
@@ -74,4 +74,8 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-12T02:18:03Z'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:33:24'
 category: marketplace

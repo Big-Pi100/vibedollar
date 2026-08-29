@@ -2,7 +2,8 @@ id: roamer
 name: Roamer
 status: active
 tagline: AI meme generator that turns text prompts into shareable memes
-description: ''
+description: Roamer is a Chrome extension that overlays reliable internet-speed data
+  on vacation rentals, helping users verify WiFi quality.
 url: ''
 platform: ''
 founder:
@@ -25,7 +26,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Not yet researched
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -47,3 +48,13 @@ tags:
 - vibecoding
 - batch_import
 category: ai_tool
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:58'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:58'

@@ -18,7 +18,7 @@ build:
   - PayPal
   - MailChimp
   team_size: 1
-  tech_stack: Tech stack
+  tech_stack: ''
 business:
   revenue_mrr: 750000
   timeline: Not mentioned
@@ -28,7 +28,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Distribution Partnerships / Trade shows
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -74,6 +74,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-10T02:18:57Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:39:04'
 story:
   paragraphs:
   - Tom Dunlop started Summize as a solo founder after seeing how much time contract

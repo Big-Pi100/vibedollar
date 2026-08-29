@@ -36,7 +36,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Reddit / Instagram Awareness Campaign
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -53,26 +53,12 @@ tags:
 - high_value
 category: ai_tool
 enrichment:
-  last_run_at: '2026-08-14T01:00:16Z'
   fields:
     description:
-      status: verified
-      sources:
-      - page
-      updated_at: '2026-08-14T01:00:16Z'
-    url:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T01:00:16Z'
-    platform:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T01:00:16Z'
-    founder.background:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T01:00:16Z'
-    business.paying_users:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T01:00:16Z'
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:38:03'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:38:03'

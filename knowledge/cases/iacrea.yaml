@@ -14,7 +14,7 @@ founder:
     studied initially at a joint venture between A
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -26,7 +26,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Word of mouth / Direct sales
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -83,4 +83,12 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-12T02:11:21Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:35:25'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:35:25'
 category: ai_tool

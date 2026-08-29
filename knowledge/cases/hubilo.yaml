@@ -13,9 +13,9 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
-  tech_stack: Tech stack
+  tech_stack: ''
 business:
   revenue_mrr: 8100000
   timeline: Unknown (first prototype built before 2004 launch)
@@ -75,6 +75,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-07T16:35:48Z'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:35:15'
 story:
   paragraphs:
   - 'Bhanu Chopra, an ex-Deloitte consultant with a master''s degree in Finance and

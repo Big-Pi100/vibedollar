@@ -28,7 +28,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Pay Per Click Advertising / Word of mouth
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -73,6 +73,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-09T01:37:07Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:31:57'
 story:
   paragraphs:
   - ArcAds is an AI-powered platform that helps businesses produce video ads using

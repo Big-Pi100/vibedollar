@@ -2,7 +2,8 @@ id: feather
 name: Feather
 status: active
 tagline: Blogging platform using Notion as CMS to publish SEO-friendly blogs
-description: ''
+description: Feather is a no-code blogging platform that uses Notion as a CMS to create
+  and manage SEO-optimized blogs.
 url: ''
 platform: ''
 founder:
@@ -43,3 +44,9 @@ tags:
 - vibecoding
 - batch_import
 category: dev_tool
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:34:04'

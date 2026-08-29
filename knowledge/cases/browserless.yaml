@@ -31,7 +31,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Online Community / Organic social media / Building in public
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -95,6 +95,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-08T02:10:29Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:32:34'
 story:
   paragraphs:
   - 'Joel Griffith was tinkering with side projects, including a family wishlist app,

@@ -18,9 +18,7 @@ build:
   - Custom AI models
   - Generative AI
   team_size: 1
-  tech_stack: to spot ideas - 06:24 How Max ships fast - 07:46 28APPS - 08:56 6-Step
-    Building and Shipping process - 10:55 Tech stack and costs - 12:18 Final piece
-    of advice - 13:05 Pat's notes and reflections Stac
+  tech_stack: ''
 business:
   revenue_mrr: 42000
   timeline: Weekend MVP (first version), second MVP in April (refined over ~6 months
@@ -53,22 +51,3 @@ tags:
 - vibecoding
 - batch_import
 category: ecommerce
-enrichment:
-  last_run_at: '2026-08-16T03:00:33Z'
-  fields:
-    url:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:00:33Z'
-    platform:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:00:33Z'
-    founder.background:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:00:33Z'
-    business.paying_users:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:00:33Z'

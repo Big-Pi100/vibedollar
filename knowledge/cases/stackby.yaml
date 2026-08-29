@@ -46,26 +46,8 @@ tags:
 - high_value
 category: health
 enrichment:
-  last_run_at: '2026-08-14T00:54:14Z'
   fields:
     description:
-      status: verified
-      sources:
-      - page
-      updated_at: '2026-08-14T00:54:14Z'
-    url:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T00:54:14Z'
-    platform:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T00:54:14Z'
-    founder.background:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T00:54:14Z'
-    business.paying_users:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T00:54:14Z'
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:38:49'

@@ -17,7 +17,7 @@ build:
   - machine learning
   - A/B testing infrastructure
   team_size: 1
-  tech_stack: Tech stack
+  tech_stack: ''
 business:
   revenue_mrr: 850000
   timeline: ~180 days initial; iterated over ~2 years

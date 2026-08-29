@@ -26,7 +26,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Partnerships
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -72,6 +72,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-12T02:20:38Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:33:41'
 story:
   paragraphs:
   - Guy Rubin, the founder and CEO of Ebsta, came to the project with a background

@@ -33,7 +33,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Reddit / Word of mouth
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -86,6 +86,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-11T01:13:08Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:36:31'
 story:
   paragraphs:
   - 'MoveitPro began life not as a polished SaaS launch but as an ongoing, iterative

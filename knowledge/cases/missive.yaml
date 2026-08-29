@@ -27,7 +27,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Word of mouth / Organic social media
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -83,6 +83,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-10T02:26:27Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:36:29'
 story:
   paragraphs:
   - Missive began as a side exploration for Philippe Lehoux and his co-founders, including

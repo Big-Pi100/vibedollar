@@ -25,7 +25,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Direct sales / Account-based marketing
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -44,26 +44,12 @@ tags:
 - high_value
 category: health
 enrichment:
-  last_run_at: '2026-08-15T02:32:15Z'
   fields:
     description:
-      status: verified
-      sources:
-      - page
-      updated_at: '2026-08-15T02:32:15Z'
-    url:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-15T02:32:15Z'
-    platform:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-15T02:32:15Z'
-    founder.background:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-15T02:32:15Z'
-    business.paying_users:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-15T02:32:15Z'
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:38:05'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:38:05'

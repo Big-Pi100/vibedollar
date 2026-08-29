@@ -31,7 +31,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Thought Leadership / Brand storytelling
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -82,6 +82,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-08T01:05:26Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:35:59'
 story:
   paragraphs:
   - Guillaume Moubeche started Lemlist while running his own B2B lead generation agency,

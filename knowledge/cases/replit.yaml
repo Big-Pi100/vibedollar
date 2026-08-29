@@ -1,0 +1,46 @@
+id: replit
+name: "Replit"
+status: active
+
+tagline: "Mobile app for safely tracking peptide protocols, vials, doses, and side effects"
+description: ""
+url: ""
+platform: ""
+
+founder:
+  name: "Cedric Roberge, 22-year-old business student at University of Oregon, founder of Zode Development LLC"
+  age: 0
+  background: ""
+  prev_experience: ""
+
+build:
+  tools: ["Replit", "Claude"]
+  team_size: 1
+  tech_stack: ""
+
+business:
+  revenue_mrr: 25000000
+  timeline: "1 month"
+  paying_users: 0
+  app_store_rating: 0
+
+model:
+  type: ""
+  monetization: ""
+
+acquisition:
+  primary: []
+  cold_start: ""
+  growth_loop: ""
+
+methodology:
+  core_insight: "Founder validated in Reddit/Discord peptide communities before building — got people asking 'when can I download?' before launch; posted to those same communities at launch night and woke up to first paying subscriber within hours."
+  key_quote: ""
+
+sources:
+  - type: "web"
+    platform: "Starter Story"
+    url: "https://starterstory.com/businesses/replit"
+    format: "batch_import"
+
+tags: ["vibecoding", "batch_import", "high_value"]

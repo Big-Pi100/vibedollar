@@ -12,7 +12,7 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -79,6 +79,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-11T01:12:28Z'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:36:08'
 story:
   paragraphs:
   - The founder built Loomly after spending too much time on email while running earlier

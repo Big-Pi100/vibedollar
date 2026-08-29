@@ -2,7 +2,8 @@ id: gojiberry
 name: Gojiberry
 status: active
 tagline: Intent-based outreach tool that leverages Reddit for customer acquisition
-description: ''
+description: Gojiberry is an AI-powered outreach tool that detects buying intent and
+  runs personalized LinkedIn outreach to turn warm signals into boo...
 url: ''
 platform: ''
 founder:
@@ -46,3 +47,9 @@ tags:
 - vibecoding
 - batch_import
 category: ai_tool
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:34:41'

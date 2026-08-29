@@ -2,7 +2,8 @@ id: blockthrough
 name: Blockthrough
 status: active
 tagline: Open-source DocSend alternative providing real-time document engagement analytics
-description: ''
+description: Blockthrough is an advertising technology that enables publishers to
+  monetize users who use ad blockers by serving compliant, lighter ads...
 url: ''
 platform: ''
 founder:
@@ -58,9 +59,9 @@ enrichment:
   last_run_at: '2026-08-09T01:10:27Z'
   fields:
     description:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-09T01:10:27Z'
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:32:25'
     url:
       status: unresolvable
       sources: []

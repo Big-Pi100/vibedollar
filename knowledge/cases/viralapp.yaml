@@ -15,7 +15,7 @@ build:
   - AI UGC tools (unspecified)
   - Polar for payments
   team_size: 1
-  tech_stack: '## Indie hacker products built with viral'
+  tech_stack: ''
 business:
   revenue_mrr: 37000
   timeline: ~2 months (April to mid-May launch)
@@ -47,26 +47,3 @@ tags:
 - vibecoding
 - batch_import
 category: content
-enrichment:
-  last_run_at: '2026-08-16T03:15:44Z'
-  fields:
-    description:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:15:44Z'
-    url:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:15:44Z'
-    platform:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:15:44Z'
-    founder.background:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:15:44Z'
-    business.paying_users:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:15:44Z'

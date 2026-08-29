@@ -49,26 +49,8 @@ tags:
 - batch_import
 category: content
 enrichment:
-  last_run_at: '2026-08-16T02:25:06Z'
   fields:
     description:
-      status: verified
-      sources:
-      - page
-      updated_at: '2026-08-16T02:25:06Z'
-    url:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T02:25:06Z'
-    platform:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T02:25:06Z'
-    founder.background:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T02:25:06Z'
-    business.paying_users:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T02:25:06Z'
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:40'

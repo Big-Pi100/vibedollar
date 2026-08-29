@@ -50,26 +50,8 @@ tags:
 - high_value
 category: saas
 enrichment:
-  last_run_at: '2026-08-14T01:00:37Z'
   fields:
     description:
-      status: verified
-      sources:
-      - page
-      updated_at: '2026-08-14T01:00:37Z'
-    url:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T01:00:37Z'
-    platform:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T01:00:37Z'
-    founder.background:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T01:00:37Z'
-    business.paying_users:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T01:00:37Z'
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:32:50'

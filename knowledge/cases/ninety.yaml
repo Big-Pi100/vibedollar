@@ -27,7 +27,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Advertising on social media / Word of mouth
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -77,4 +77,8 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-09T01:30:44Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:36:38'
 category: content

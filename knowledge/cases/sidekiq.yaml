@@ -26,7 +26,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Word of mouth / Organic social media / Speaking at conferences
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -70,6 +70,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-13T16:04:27Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:38:23'
 story:
   paragraphs:
   - 'Sidekiq grew out of Mike Perham''s frustration with a problem every serious Ruby

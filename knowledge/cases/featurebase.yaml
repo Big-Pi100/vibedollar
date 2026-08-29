@@ -3,7 +3,8 @@ name: Featurebase
 status: active
 tagline: A no-code marketing tool that helps founders create and distribute content,
   especially video-based Twitter content.
-description: ''
+description: Featurebase is a modern SaaS tool that bundles live chat, help center,
+  feedback boards, roadmaps, and changelogs into one affordable plat...
 url: ''
 platform: ''
 founder:
@@ -26,7 +27,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Email List Growth
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -50,3 +51,13 @@ tags:
 - vibecoding
 - batch_import
 category: content
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:34:07'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:34:07'

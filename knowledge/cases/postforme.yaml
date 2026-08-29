@@ -3,7 +3,8 @@ name: PostForMe
 status: active
 tagline: Unified social-posting API and automation tool that lets teams integrate
   and manage social media posting across multiple platforms.
-description: ''
+description: PostForMe is a unified social-posting API and automation tool that lets
+  teams integrate and manage social media posting across multiple p...
 url: ''
 platform: ''
 founder:
@@ -29,7 +30,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Twitter
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -53,3 +54,13 @@ tags:
 - vibecoding
 - batch_import
 category: dev_tool
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:26'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:26'

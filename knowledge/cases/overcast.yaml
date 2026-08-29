@@ -3,7 +3,8 @@ name: Overcast
 status: active
 tagline: A digital version of the classic Mexican Train dominoes game for mobile and
   web.
-description: ''
+description: Overcast is a podcast player app for iOS that offers features like smart
+  speed, voice boost, and personalized playlists to improve podcas...
 url: ''
 platform: ''
 founder:
@@ -29,7 +30,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Leveraging existing platforms
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -46,3 +47,13 @@ tags:
 - vibecoding
 - batch_import
 category: mobile_app
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:01'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:01'

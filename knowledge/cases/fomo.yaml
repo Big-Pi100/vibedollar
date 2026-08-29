@@ -58,26 +58,8 @@ tags:
 - high_value
 category: ecommerce
 enrichment:
-  last_run_at: '2026-08-14T00:53:04Z'
   fields:
     description:
-      status: verified
-      sources:
-      - page
-      updated_at: '2026-08-14T00:53:04Z'
-    url:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T00:53:04Z'
-    platform:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T00:53:04Z'
-    founder.background:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T00:53:04Z'
-    business.paying_users:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-14T00:53:04Z'
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:34:20'

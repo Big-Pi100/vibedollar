@@ -12,7 +12,7 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -24,7 +24,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Word of mouth / LinkedIn
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -43,30 +43,16 @@ tags:
 - high_value
 category: education
 enrichment:
-  last_run_at: '2026-08-15T02:25:52Z'
   fields:
     description:
-      status: verified
-      sources:
-      - page
-      updated_at: '2026-08-15T02:25:52Z'
-    url:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-15T02:25:52Z'
-    platform:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-15T02:25:52Z'
-    founder.background:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-15T02:25:52Z'
-    build.tech_stack:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-15T02:25:52Z'
-    business.paying_users:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-15T02:25:52Z'
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:36:49'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:36:49'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:36:49'

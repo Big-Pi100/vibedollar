@@ -31,7 +31,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Pay Per Click Advertising / Organic social media
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -94,4 +94,8 @@ enrichment:
       updated_at: '2026-08-08T01:30:24Z'
       approximate: true
       value: ~7,000
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:32:30'
 category: mobile_app

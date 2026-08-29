@@ -11,7 +11,7 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -23,7 +23,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Organic social media / Leveraging existing platforms
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -77,4 +77,12 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-12T02:14:35Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:38:14'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:38:14'
 category: dev_tool

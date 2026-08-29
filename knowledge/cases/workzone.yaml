@@ -16,7 +16,7 @@ build:
   - Claude
   - ChatGPT
   team_size: 1
-  tech_stack: Tech stack
+  tech_stack: ''
 business:
   revenue_mrr: 485000
   timeline: Not specified, but multiple iterations; initial MVP failed

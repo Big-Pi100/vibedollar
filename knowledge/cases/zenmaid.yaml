@@ -28,7 +28,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Advertising on social media
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -78,6 +78,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-12T02:24:22Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:40:26'
 story:
   paragraphs:
   - Amar Ghose came across a Reddit post about the struggles of running a maid service

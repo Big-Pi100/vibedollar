@@ -2,7 +2,8 @@ id: mentions
 name: Mentions
 status: active
 tagline: AI chatbot that lets you chat with your own data
-description: ''
+description: Mentions is a tool that tracks and analyzes how brands appear in AI assistant
+  answers across major large language models.
 url: ''
 platform: ''
 founder:
@@ -46,3 +47,9 @@ tags:
 - vibecoding
 - batch_import
 category: ai_tool
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:36:24'

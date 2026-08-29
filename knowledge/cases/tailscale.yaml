@@ -25,7 +25,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Word of mouth / Product-led growth / Organic social media
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -68,4 +68,8 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-08T03:18:11Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:39:19'
 category: ai_tool

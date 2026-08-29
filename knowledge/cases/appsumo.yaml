@@ -16,7 +16,7 @@ build:
   - PHP
   - PayPal
   team_size: 1
-  tech_stack: Tech stack
+  tech_stack: ''
 business:
   revenue_mrr: 6700000
   timeline: 2 days
@@ -26,7 +26,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: AppSumo Launch / Organic social media
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -83,6 +83,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-08T02:21:55Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:31:54'
 story:
   paragraphs:
   - 'Noah Kagan, who had worked in marketing at Mint.com, spotted a mismatch: startups

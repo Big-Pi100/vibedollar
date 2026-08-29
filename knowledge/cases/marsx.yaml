@@ -13,7 +13,7 @@ founder:
     side; CEO and co-founder of MarsX Inc.
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -25,7 +25,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Word of mouth / Press
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -83,6 +83,14 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-09T01:28:23Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:36:19'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:36:19'
 story:
   paragraphs:
   - Before founding MarsX, John Rush had spent 15 years building startups, mostly

@@ -12,7 +12,7 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -74,6 +74,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-08T03:46:26Z'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:40:01'
 story:
   paragraphs:
   - VinSolutions was founded by Matt Watson as a vertical software play for automotive

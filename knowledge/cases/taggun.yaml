@@ -3,7 +3,8 @@ name: TagGun
 status: active
 tagline: Automated job search platform that helps job seekers apply to jobs faster
   and land more interviews.
-description: ''
+description: TagGun provides an AI-powered OCR API that automatically scans and extracts
+  data from receipts and invoices into structured digital formats.
 url: ''
 platform: ''
 founder:
@@ -42,3 +43,9 @@ tags:
 - vibecoding
 - batch_import
 category: utility
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:39:17'

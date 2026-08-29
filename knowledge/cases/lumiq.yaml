@@ -12,9 +12,9 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
-  tech_stack: Tech stack
+  tech_stack: ''
 business:
   revenue_mrr: 42000
   timeline: 18 months
@@ -24,7 +24,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Direct sales
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -79,4 +79,12 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-09T01:12:21Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:36:11'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:36:11'
 category: finance

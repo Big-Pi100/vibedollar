@@ -3,7 +3,8 @@ name: GummySearch
 status: active
 tagline: Reddit audience research tool that helps startup founders understand community
   conversations for ideation, validation, and customer discovery
-description: ''
+description: Gummy Search is a platform that helps early stage founders research Reddit
+  audiences and online communities for market and customer insig...
 url: ''
 platform: ''
 founder:
@@ -28,7 +29,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Reddit / Community marketing
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -45,3 +46,13 @@ tags:
 - vibecoding
 - batch_import
 category: content
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:34:50'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:34:50'

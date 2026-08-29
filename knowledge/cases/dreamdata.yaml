@@ -1,7 +1,7 @@
 id: dreamdata
 name: Dreamdata
 status: active
-tagline: B2B revenue attribution and analytics platfor
+tagline: ''
 description: Dreamdata is a B2B revenue attribution and analytics platform that provides
   companies with a complete map of their customer journey to me...
 url: ''
@@ -12,7 +12,7 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -24,7 +24,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Word of mouth / Pay Per Click Advertising
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -74,4 +74,12 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-13T02:45:16Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:33:31'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:33:31'
 category: utility

@@ -14,7 +14,7 @@ founder:
     product meetings.
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: ''
 business:
@@ -26,7 +26,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Word of mouth / Guest posts
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -80,6 +80,14 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-10T02:23:06Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:32:13'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:32:13'
 story:
   paragraphs:
   - 'Giacomo "Peldi" Guilizzoni founded Balsamiq in 2008 after repeatedly hitting

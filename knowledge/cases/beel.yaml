@@ -2,16 +2,17 @@ id: beel
 name: BeeL
 status: active
 tagline: AI that reconciles every EVV visit against Medicaid claims
-description: ''
+description: BeeL is a simple invoicing SaaS built specifically for Spanish freelancers
+  (autónomos) that ensures timely compliance with VeriFactu regu...
 url: https://beel.ai
 platform: ''
 founder:
-  name: ''
+  name: Overview, Revenue, Monetization
   age: 0
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: ''
   tech_stack: ''
 business:
@@ -24,7 +25,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Not yet researched
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -44,3 +45,21 @@ tags:
 - vibecoding
 - batch_import
 category: content
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:32:20'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:32:20'
+    founder.name:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:32:20'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:32:20'

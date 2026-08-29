@@ -28,7 +28,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Reddit
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -87,6 +87,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-12T02:21:22Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:39:09'
 story:
   paragraphs:
   - Joseph Lee, co-founder and CEO of Supademo, had spent six years trying to sell

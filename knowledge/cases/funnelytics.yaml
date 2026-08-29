@@ -17,7 +17,7 @@ build:
   tools:
   - Custom software stack (not AI-based)
   team_size: 1
-  tech_stack: Tech stack
+  tech_stack: ''
 business:
   revenue_mrr: 165000
   timeline: 180 days
@@ -27,7 +27,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Not yet researched
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -75,6 +75,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-12T02:25:51Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:34:34'
 story:
   paragraphs:
   - Funnelytics grew out of founder Mikel Dia's daily frustration while operating

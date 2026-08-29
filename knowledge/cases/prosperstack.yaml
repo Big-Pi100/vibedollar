@@ -47,26 +47,8 @@ tags:
 - batch_import
 category: ecommerce
 enrichment:
-  last_run_at: '2026-08-16T03:16:49Z'
   fields:
     description:
-      status: verified
-      sources:
-      - page
-      updated_at: '2026-08-16T03:16:49Z'
-    url:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:16:49Z'
-    platform:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:16:49Z'
-    founder.background:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:16:49Z'
-    business.paying_users:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-16T03:16:49Z'
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:37:38'

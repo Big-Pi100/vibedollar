@@ -12,9 +12,9 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
-  tech_stack: Tech stack
+  tech_stack: ''
 business:
   revenue_mrr: 70000
   timeline: Started 2018; prototype validated with merchants before scaled launch
@@ -24,7 +24,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Advertising on social media
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -80,6 +80,14 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-12T02:16:51Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:40:31'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:40:31'
 story:
   paragraphs:
   - Jason Zigelbaum launched Zigpoll in 2018 after failing to understand why shoppers

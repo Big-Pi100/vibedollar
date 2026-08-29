@@ -3,7 +3,8 @@ name: HabitKit
 status: active
 tagline: A visually appealing and simple habit tracking mobile app that helps users
   build and maintain daily habits
-description: ''
+description: HabitKit is a minimalist cross-platform habit tracking app that helps
+  users build and maintain daily habits through a visual grid-based i...
 url: ''
 platform: ''
 founder:
@@ -15,9 +16,7 @@ build:
   tools:
   - Flutter
   team_size: 1
-  tech_stack: '- 10:36 Cost to run the business - 11:15 Biggest lessons - 11:53 Advice
-    - 12:58 Final Word Stack - Shopify(link) - WooCommerce(link) - Habit Tracking
-    App(link) I turned a simple habit tracker into a 1'
+  tech_stack: ''
 business:
   revenue_mrr: 30000
   timeline: 2 months
@@ -46,3 +45,9 @@ tags:
 - vibecoding
 - batch_import
 category: content
+enrichment:
+  fields:
+    description:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:34:57'
