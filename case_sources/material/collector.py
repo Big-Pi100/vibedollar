@@ -175,6 +175,16 @@ class MaterialCollector:
         data = r.get("data", r) if isinstance(r, dict) else r
         return data.get("subscription_id") or data.get("id") or 0
 
+    def unsubscribe(self, sub_id: int, key: str | None = None) -> dict:
+        """vibe_unsubscribe — 退订 (滚动替换: 数据足够后腾位换下个产品)。
+
+        设计 §2.3b: 收集足够 → 退订 → 换下个。退订后素材库保留快照
+        (不依赖订阅活跃 — 已设计)。
+        """
+        r = self._call("vibe_unsubscribe",
+                       {"subscription_id": sub_id}, key)
+        return r if isinstance(r, dict) else {"ok": False, "raw": str(r)[:120]}
+
 
 def _parse_mcp_response(raw: str) -> dict:
     """解析 FastMCP 响应 (JSON 或 SSE 流 — 取最后一个 JSON)。"""

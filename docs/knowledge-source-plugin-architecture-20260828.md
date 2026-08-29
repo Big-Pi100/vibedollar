@@ -260,6 +260,29 @@ Q3 张力不存在:
       relevant 才计费 → 预算约束的是"评分通过数"而非领取数
 ```
 
+### 2.3d 素材采集 cron 调度（用户定稿 2026-08-29）
+
+```
+部署: VPS (24h 在线, 素材落 VPS) — cron: 0 6 * * * (每日 1 次)
+入口: python -m case_sources.material.scheduler
+  [--dry-run 预览 / --keyfile 营销账号 key]
+
+待采集队列 (data/materials/.queue/products.json):
+  [{"desc": "完整描述≤4000", "track": "outreach|seo|hot_content",
+    "sub_id": 123, "threshold": {"relevant": 10, "score90": 5}}]
+  → 由 merge_case_to_sub 填充 (产品→订阅), scheduler 读取执行
+
+调度逻辑 (滚动替换 §2.3b-2 Q2):
+  ① 遍历队列: 素材已足够 (relevant≥10 + score90≥5) → 退订腾位
+  ② 未足够 → 采集一轮 (领取→LLM 评分→落盘 — 预算约束 §2.3c)
+  ③ 预算用完 (100/日/账号) → 停止本轮
+  ④ 日志: data/materials/.schedule.log (采集/退订/预算记录)
+
+滚动阈值 (用户定稿 2026-08-28):
+  relevant ≥10 且 score≥90 ≥5 条 → 退订换下个产品
+  (素材库保留快照 — 不依赖订阅活跃)
+```
+
 ### 2.4 账号分配方案（用户定稿 2026-08-28）
 
 | 账号 | 数量 | 用途 | 现状核实 | 容量 |

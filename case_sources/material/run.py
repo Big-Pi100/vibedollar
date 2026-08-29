@@ -49,6 +49,8 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=20, help="领取条数")
     ap.add_argument("--claim-only", action="store_true",
                     help="只领取落盘 (不评分 — 调试)")
+    ap.add_argument("--unsubscribe", type=int, default=0,
+                    help="退订订阅 (滚动替换 — 数据足够后腾位, §2.3b)")
     ap.add_argument("--dry-run", action="store_true",
                     help="LLM 评分预览 (不提交 — 不消耗配额)")
     ap.add_argument("--product-desc", default="",
@@ -68,6 +70,13 @@ def main() -> int:
         sid = mc.subscribe(args.subscribe, key)
         print(f"✅ 订阅建立: subscription_id={sid}")
         return 0
+
+    if args.unsubscribe:
+        r = mc.unsubscribe(args.unsubscribe, key)
+        ok = r.get("ok", False)
+        print(f"{'✅' if ok else '⚠️'} 退订 sub{args.unsubscribe}: "
+              f"{'成功' if ok else str(r)[:120]}")
+        return 0 if ok else 1
 
     if args.sub:
         product_desc = args.product_desc or os.getenv("MATERIAL_PRODUCT_DESC", "")
