@@ -132,6 +132,15 @@ def fetch_and_save_desc(sub_id: int, product: str, conn=None) -> bool:
         conn.execute("UPDATE product_subs SET product_en=? WHERE id=?",
                      (desc, sub_id))
         conn.commit()
+        # 回填 domain (2026-08-29 email-sub-linkage-fix ②: 描述 URL 提取 —
+        # 新订阅自动带 JOIN 邮箱键; 无 URL 留空 — backfill 定时补)
+        import re as _re
+        md = _re.search(r"https?://([a-z0-9.-]+\.[a-z]{2,})", product.lower())
+        if md:
+            dom = md.group(1).removeprefix("www.").split("/")[0]
+            conn.execute("UPDATE product_subs SET domain=? WHERE id=? "
+                         "AND (domain IS NULL OR domain='')", (dom, sub_id))
+            conn.commit()
         # sd_json 供需侧写 (2026-08-27 补齐 — LLM 从描述生成)
         row2 = conn.execute(
             "SELECT sd_json FROM product_subs WHERE id=?", (sub_id,)).fetchone()
