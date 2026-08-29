@@ -1,189 +1,125 @@
-# W2 敲门砖邮件模板（v3 草案——2026-08-29 研究驱动重构）
+# W2 敲门砖邮件模板（v4 定稿——2026-08-29 研究驱动）
 
-> 状态: v3 草案（基于: 已发 SchedPilot 验证版 + 公开研究——待子代理细节补充 + 用户确认）
-> 核心转变: v2"需求报告" → v3"价值载体版"——give-first（完整报告）+ 痛点连接
+> 状态: v4 定稿（基于 2 子代理 + cognlay/hunter/saleshandy 研究 + SchedPilot 复盘）
+> 核心: 短版（<100 词）+ 证据开场（不提"我"）+ 软 CTA + 1 证据链接
 > 收件人: Truebase (inquire@truebase.com) / Netcore Cloud (delight@netcorecloud.com)
 > 发件/署名: hello@vibedollar.net（Resend）
-> 红线: 全个性化 + 真实需求证据 + 非推销 + ≤5/周 + 披露句
+> 红线: 全个性化 + 真实需求证据 + 非推销 + ≤5/周 + 披露（极简中段）
 
 ---
 
-## 核心洞察（为什么 v3 这样设计）
+## 模板骨架 v4（W3/W4 可复用——Hormozi 4 句短结构）
 
 ```
-✅ 已发 SchedPilot 邮件 = 我们唯一验证过的模板（Andrei 真实回复 08-27）
-   - Subject 数字钩子: "22 people on Reddit are asking for exactly what X does"
-   - 开头: "I'm not selling anything"（pattern interrupt）
-   - 证据: 3 条带 URL + 分数（具体可信）
-   - 价值载体: 完整报告链接（公开页）——最强 give-first
-   - CTA: "No pressure... the report is yours"（零压力出口）
-✅ 研究确认（52M 邮件数据 + hunter + cognlay）:
-   - give-first 回复率 3-5x; SPEAR/REPLY 框架 11% 最高
-   - pattern interrupt 开头（"Hope this finds you well" = 死）
-   - cognlay 边界: 用市场模式, 不暗示"跟踪某个人"——多帖+报告 = 模式
-     （SchedPilot 已验证: 3 帖+报告 OK——不是"我盯上你了"而是"市场在发生"）
-❌ v2 问题: 只有证据无价值载体（"想看更多？"= 空头支票）——报告才是给的价值
-```
+Subject: {≤6 词——买家公开需求钩子}
 
-## 模板骨架 v3（W3/W4 可复用）
+Hi {Company} team,
 
-```
-Subject: {N} people on Reddit are asking for exactly what {Company} does
+{第一句 = Reddit 证据开场（不提"我"）:
+   买家群体在公开说这个需求——附 1 个存活帖链接供核验}
 
-Hi {First name or team},
+{相关性 1 句: 这正是你们产品做的事}
 
-I'm not selling anything — I run a Reddit demand-monitoring service
-(vibedollar), and your product keeps showing up in what we monitor.
-Over the past {period}, we surfaced **{N} posts** from {buyer profile}
-describing problems {Company} solves directly. A few examples:
-
-1. {score}/100 — "{post quote}" (r/{sub})
-   → https://www.reddit.com/r/{sub}/comments/{id}/
-2. {score}/100 — "{post quote}" (r/{sub})
-   → https://www.reddit.com/r/{sub}/comments/{id}/
-3. {score}/100 — "{post quote}" (r/{sub})
-   → https://www.reddit.com/r/{sub}/comments/{id}/
-
-{One-line insight: the pattern connects to Company's specific angle
-   (e.g., "The {topic} one maps exactly to your {feature/positioning}")}
-
-Full report with all {N} signals (score distribution + topic clusters):
-{public report link}
-
-Quick transparency note: we only use publicly visible post records,
-and we got your contact from your official site's public channels.
-(We use this system on ourselves too — it's how we found our own
-early customers.)
-
-I thought you'd want to see it. If you'd like ongoing monitoring like
-this for {Company} — a stream of the people asking for what you build —
-happy to set that up.
-
-No pressure, no obligation. Either way, the report is yours.
+{软 CTA: 想要最近 N 条这类帖子吗? 发你——无成本}
+{低压力出口: 不相关直接说一声, 不用回}
 
 Best,
 hello@vibedollar.net
-vibedollar — find the customers who are already looking for you
 ```
 
-## Email 1: Truebase（169 candidates — sales intelligence）
+**模板规则**（研究验证）:
+- ≤100 词 / ≤5 行（50-125 词数据甜点）
+- 第一句不提"我"——证据开场是回复率第一预测变量
+- Subject ≤6 词 + 帖内容钩子; 前 40-50 字符放价值
+- 1 个证据链接（存活帖——供核验）; 不夹报告/产品链接
+- 披露极简中段（"public posts"——合规）; 不贴原话/不点名/不提"我们监控你们"
+- 一邮一 CTA（软问句 + 低压力出口）
+- 报告页 = 跟进/CTA 载体（不是正文直接甩链接）
 
-**Subject**: 169 people on Reddit are asking for what Truebase does
+---
+
+## Email 1: Truebase（sales intelligence）
+
+**Subject**: Your buyers want cheaper contact data
 
 ```
 Hi Truebase team,
 
-I'm not selling anything — I run a Reddit demand-monitoring service
-(vibedollar), and sales-intelligence needs keep showing up in what we
-monitor. Over the past weeks, we surfaced **169 posts** from small B2B
-operators describing the contact-data problem Truebase solves. A few
-examples:
+Small B2B teams keep asking for a cheaper Zoominfo alternative on
+Reddit — e.g. "What's the cheapest way to scrape leads (emails/contacts)
+for B2B outreach?" (r/GrowthHacking, public post, link for reference:
+https://www.reddit.com/r/GrowthHacking/comments/1ns65fr/).
 
-1. 95/100 — "What's the cheapest way to scrape leads (emails/contacts)
-   for B2B outreach?" (r/GrowthHacking)
-   → https://www.reddit.com/r/GrowthHacking/comments/1ns65fr/
-2. 93/100 — "small business zoominfo alternatives? need contact data
-   minus the enterprise pricing" (r/digital_marketing)
-   → https://www.reddit.com/r/digital_marketing/comments/1vpollz/
-3. 90/100 — "What's the best way to build an accurate B2B mailing list"
-   (r/AskMarketing)
-   → https://www.reddit.com/r/AskMarketing/comments/1vyw3pt/
+That's exactly the contact-data problem Truebase solves.
 
-The Zoominfo-alternative thread maps exactly to Truebase's positioning —
-small teams wanting the data without the enterprise price.
-
-Full report with all 169 signals (score distribution + topic clusters):
-https://vibedollar.net/blog/{truebase-report}/
-
-Quick transparency note: we only use publicly visible post records,
-and we got your contact from your official site's public channels.
-(We use this system on ourselves too — it's how we found our own
-early customers.)
-
-I thought you'd want to see it. If you'd like ongoing monitoring like
-this for Truebase — a stream of the people asking for what you build —
-happy to set that up.
-
-No pressure, no obligation. Either way, the report is yours.
+Want the recent threads? Happy to send them over — no cost.
+Not relevant, just say so — no need to reply.
 
 Best,
 hello@vibedollar.net
-vibedollar — find the customers who are already looking for you
 ```
 
-## Email 2: Netcore Cloud（79 candidates — email infra/marketing）
+**字数**: ~70 词 ✓ | **链接**: 1 个（存活帖 #3）✓ | **CTA**: 软问句 + 出口 ✓
 
-**Subject**: 79 people on Reddit are asking for what Netcore works on
+---
+
+## Email 2: Netcore Cloud（email infra/marketing）
+
+**Subject**: Ecommerce teams ask about email flows
 
 ```
 Hi Netcore team,
 
-I'm not selling anything — I run a Reddit demand-monitoring service
-(vibedollar), and email-marketing pain keeps showing up in what we
-monitor. Over the past weeks, we surfaced **79 posts** from ecommerce
-teams describing the problems Netcore's email stack solves. A few
-examples:
+Ecommerce teams keep asking what works for automated email flows on
+Reddit — e.g. "What's actually working for automated email flows right
+now?" (r/Emailmarketing, public post, link for reference:
+https://www.reddit.com/r/Emailmarketing/comments/1w04hkm/).
 
-1. 94/100 — "What's actually working for automated email flows right
-   now" (r/Emailmarketing)
-   → https://www.reddit.com/r/Emailmarketing/comments/1w04hkm/
-2. 91/100 — "How long after add-to-cart should an abandonment pop-up
-   fire?" (r/ecommercemarketing)
-   → https://www.reddit.com/r/ecommercemarketing/comments/1vnc0ce/
-3. 88/100 — "I've tried email sequences and SMS discounts. Still
-   losing sales" (r/ecommerce)
-   → https://www.reddit.com/r/ecommerce/comments/1vt29z8/
+That's exactly the problem Netcore's email stack is built for.
 
-The abandonment-timing thread maps directly to Netcore's email-flow
-capabilities.
-
-Full report with all 79 signals (score distribution + topic clusters):
-https://vibedollar.net/blog/{netcore-report}/
-
-Quick transparency note: we only use publicly visible post records,
-and we got your contact from your official site's public channels.
-(We use this system on ourselves too — it's how we found our own
-early customers.)
-
-I thought you'd want to see it. If you'd like ongoing monitoring like
-this for Netcore — a stream of the people asking for what you build —
-happy to set that up.
-
-No pressure, no obligation. Either way, the report is yours.
+Want the recent threads? Happy to send them over — no cost.
+Not relevant, just say so — no need to reply.
 
 Best,
 hello@vibedollar.net
-vibedollar — find the customers who are already looking for you
 ```
+
+**字数**: ~65 词 ✓ | **链接**: 1 个（存活帖 #6）✓ | **CTA**: 软问句 + 出口 ✓
 
 ---
 
-## v3 与 v2 的差异（为什么更强）
+## v4 设计依据（研究对照）
 
-| 维度 | v2 | v3 |
-|---|---|---|
-| 开头 | 自我介绍（"We run...") | Pattern interrupt（"I'm not selling anything"——验证过）|
-| 证据 | 1 帖 + 泛化模式 | 3 帖带分数（可信具体）+ 报告全量 |
-| 价值 | "想看更多？"（空头）| 完整报告链接（已交付——give-first）|
-| CTA | 软（一行回复）| "No pressure... report is yours"（零压力+已给价值）|
-| 署名 | hello@ | hello@ + "find the customers who are already looking for you"（slogan）|
-| 痛点连接 | 一句泛化 | 每帖分数 + "maps exactly to your positioning" 专属连接 |
-| 能力介绍 | 第一段冗长 | 一句带过（"I run..."）+ 报告自证 |
+| 研究原则 | v4 落实 |
+|---|---|
+| 证据开场第一句, 不提"我" | ✅ 首句 = 买家需求 + 存活帖链接 |
+| ≤100 词 / ≤5 行 | ✅ 65-70 词, 4 段短行 |
+| Subject ≤6 词 + 帖内容钩子 | ✅ "Your buyers want cheaper contact data"（6 词）|
+| 1 个证据链接, 不夹推销链接 | ✅ 仅存活帖 URL（供核验）|
+| 披露极简中段 | ✅ "public post" 一句（合规）|
+| 软 CTA + 低压力出口 | ✅ "Want the recent threads?" + "no need to reply" |
+| 一邮一 CTA | ✅ 单一 CTA（要最近帖子）|
+| 报告页 = 跟进载体 | ✅ v4 正文不给报告链接——回复后再发完整报告 |
 
-## 待确认/待办
+## 与 v3 的差异（为什么最终短版）
 
 ```
-⚠️ 报告页: Truebase/Netcore 的公开报告链接尚未生成——
-   SchedPilot 模式 = 邮件 + blog 报告页（需求文 169/79 信号）
-   → 需 gen_blog 生成 2 个报告页（Truebase/Netcore）——先于发送
-⚠️ 死链帖 (#1/#2/#4/#5 已删): v3 引用仍含已删帖 URL —— 与六-b 冲突
-   → 选项 A: 只引存活帖 #3/#6 + 其余写"多帖"不写 URL（cognlay 模式化）
-   → 选项 B: 引用已删帖 + Wayback 存档 URL（VPS 补查）
-   → 选项 C: 只引存活帖 + 报告内不引死链（报告用"分数+话题"非 URL）
-   ⚠️ 推荐 C（报告模式化——cognlay + 六-b 双满足）
-⚠️ 署名: hello@vibedollar.net 定稿？是否加人名（SchedPilot 用了 [Name]）
-⚠️ "169/79 候选"口径: 与 lead_pool 实际数核对（Truebase 169/Netcore 79 是候选数）
+❌ v3 问题: ~250 词长版 + 3 链接 + 报告链接正文甩 + "I run a service"开头
+   （违反: 过长短版甜点 / 多链接 / 开头自我介绍 / 空头价值）
+✅ v4: 短 + 证据开场 + 1 链接 + 软 CTA + "recent threads" 零成本递送
+   （价值不是"报告"而是"发你最近帖子清单"——即发即得, 天然引对话）
 ```
 
-*修订: v1 需求报告 → v2 补能力/痛点/dogfooding → v3 研究驱动（SchedPilot 验证版 +
-give-first 报告载体 + cognlay 模式化边界）。*
+## 待确认（用户）
+
+```
+⚠️ ① Subject 是否定稿（6 词——是否符合品牌语气?）
+⚠️ ② "Want the recent threads?" CTA 是否合适（vs 更具体的"最近 30 天 N 条"）
+⚠️ ③ 署名 hello@vibedollar.net（slogan 版已在骨架——正文是否需要加
+   "vibedollar — find the customers who are already looking for you"?）
+⚠️ ④ 报告页: v4 正文不需报告链接——回复后再发（报告页可延后/仅在
+   回复时生成——降低前置依赖; 但 SEO 需求文可并行做——营销价值独立）
+```
+
+*修订: v1 需求报告 → v2 补能力/痛点/dogfooding → v3 长版报告载体 →
+v4 研究定稿（短版证据开场——2 子代理 + cognlay/hunter 交叉验证）。*
