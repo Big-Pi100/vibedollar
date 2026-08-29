@@ -26,7 +26,12 @@ QPATH = ROOT / "data" / "materials" / ".queue" / "products.json"
 if not QPATH.exists() and Path("/opt/vibedollar/data/materials/.queue/products.json").exists():
     QPATH = Path("/opt/vibedollar/data/materials/.queue/products.json")
 
+# comp_01 自订阅 (sub 278 — vibedollar 领域热度内容源 — SEO 样板文数据源)
+# 2026-08-30 review 修复: v2 账号池缺 comp_01 — 278 从队列丢失 — 素材停更
+COMP_01_KEY = "vibedollar_comp_01_mmmmmmmmmmmmmmmmmmmmmmmm"
+
 ACCOUNT_POOL = [
+    COMP_01_KEY,
     "vibedollar_mkt_01_mmmmmmmmmmmmmmmmmmmmmmmm",
     "vibedollar_mkt_02_mmmmmmmmmmmmmmmmmmmmmmmm",
     "vibedollar_mkt_03_mmmmmmmmmmmmmmmmmmmmmmmm",
@@ -57,8 +62,9 @@ def main() -> int:
                 if not sid or not prod or sid in seen:
                     continue
                 seen.add(sid)
+                track = "hot_content" if key == COMP_01_KEY else "outreach"
                 items.append({
-                    "desc": prod[:4000], "track": "outreach",
+                    "desc": prod[:4000], "track": track,
                     "sub_id": sid, "api_key": key,
                     "threshold": {"relevant": 10, "score90": 5}})
         except Exception as e:  # noqa: BLE001
