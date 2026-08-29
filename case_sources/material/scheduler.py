@@ -39,6 +39,25 @@ LOG_FILE = MATERIALS_DIR / ".schedule.log"
 DEFAULT_THRESHOLD = {"relevant": 10, "score90": 5}
 
 
+def _load_env() -> None:
+    """加载生产/本地 .env (DEEPSEEK_API_KEY 等 — cron/手动跑无 systemd 环境)。
+
+    2026-08-29 部署实测: 不加载 .env → 评分无 key → 全保守 irrelevant →
+    素材不积累 (闭环断)。KEY=VALUE 行解析 — 不覆盖已有 env。
+    """
+    for base in (ROOT, Path("/opt/vibedollar")):
+        f = base / ".env"
+        if f.exists():
+            try:
+                for line in f.read_text(encoding="utf-8").splitlines():
+                    line = line.strip()
+                    if line and "=" in line and not line.startswith("#"):
+                        k, _, v = line.partition("=")
+                        os.environ.setdefault(k.strip(), v.strip().strip('"'))
+            except OSError:
+                pass
+
+
 def _log(msg: str) -> None:
     line = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}"
     print(line)
@@ -82,6 +101,7 @@ def _count_material(sub_id: int) -> dict:
 
 
 def run(dry_run: bool = False, keyfile: str = "") -> int:
+    _load_env()  # DEEPSEEK_API_KEY 等 (cron/手动跑)
     queue = _load_queue()
     if not queue:
         _log("队列为空 — 无可采集产品 (待 merge_case_to_sub 填充)")
