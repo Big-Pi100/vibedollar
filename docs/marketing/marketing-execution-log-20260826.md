@@ -372,6 +372,20 @@
 📌 待办: founder 字段查证 (tegus Markus Frind 等 — 页面显示错位 founder)
 ```
 
+## 十五、W2 首封: Netcore 敲门砖已发（08-29 21:37）
+
+```
+✅ W2 Email 2: Netcore Cloud 敲门砖已发 (delight@netcorecloud.com)
+   Subject: Ecommerce teams ask about email marketing (v4 模板, 2 条可核验 Reddit 证据)
+   product="Netcore" 触发发前同名校验 ④ → 域名一致放行 (netcorecloud.com ⊆ netcorecloud.com)
+   Resend id: 3cb47c7f-7814-438e-87bb-87dc530a60a0 (ok=True)
+   outreach_log 落库确认 (PG — ok=1, resend_id 匹配)
+   同轮验证 ④ 真实生效: x@netcore.io → domain mismatch 拦截 (不发) — 日志 ok=0 在案
+✅ 前置: 最新 outreach_mail.py (④ 含 index.yaml 前缀匹配) 已部署 VPS
+   + VPS --self-test 7/7 通过 + netcore_cloud.yaml url 同步 (VPS 知识库此前落后)
+❌ Truebase 未发 (2026-08-29 用户定调移除 — 官网无邮箱直接过滤, 不弥补)
+```
+
 ## 待办队列（追加）
 ```
 ⑩ founder 字段查证 (案例页错误 founder — tegus=Markus Frind(PoF) 等)
