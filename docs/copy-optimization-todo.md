@@ -27,12 +27,10 @@
 ## ⏳ 待优化（下一轮——按优先级）
 
 ```
-🔴 P1（对外可见——优先）:
-  ① site/pricing.html 正文段（plan desc/note——em dash/AI tell 未查）
-  ② site/about.html 正文段（H1/段落——em dash 未查——关键词已有）
-  ③ site/account.html / upgrade-success.html（完全未检查——注册/成功页——
-     用户流程触点——文案质量影响转化）
-  ④ 注册/欢迎邮件模板（mcp_server.py 内——对外触达——em dash/AI tell 未查）
+✅ P1（08-30 完成）:
+  ① pricing 正文 em 7→0 ✓  ② about 正文 em 12→0 ✓
+  ③ account/upgrade em 7/2→0 ✓  ④ 注册/找回邮件——功能邮件
+    （简单验证码——无 em dash——无需 humanizer）✓
 
 🟡 P2（对外——已发布/权衡）:
   ⑤ blog 旧文章 8 篇（b2b-leadgen/hookle/schedpilot/socialcal/
