@@ -43,6 +43,12 @@ Billing: candidates are free; you pay only for leads you score as `relevant` (pa
 - [Social Media Scheduling Demand on Reddit (2026)](https://vibedollar.net/blog/social-media-scheduling-reddit-demand/): 28 real signals from founders asking for scheduling help.
 - [GummySearch Alternatives (2026)](https://vibedollar.net/blog/gummysearch-alternatives/): 7 tools for finding customers on Reddit after GummySearch shut down.
 
+## What you can do with the data
+
+- Customer interviews: reach the authors of relevant posts via Reddit DMs or their public contact info, and run short discovery calls to validate demand.
+- First 100 customers: demand signals are a customer list in disguise. Score how directly each person asks for a solution, reach out with a relevant first message, and turn replies into paying users.
+- SEO & GEO optimization: the words your customers actually use in their posts are what search engines and AI assistants reward. Reuse them in your landing page, FAQ, and content.
+
 ## Developer resources
 
 - [SKILL (agent guide)](https://github.com/Big-Pi100/vibedollar-skill/blob/main/SKILL.md) — full tool reference and agent workflow.
