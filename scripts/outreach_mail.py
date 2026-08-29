@@ -52,8 +52,14 @@ def _case_url(product_name: str) -> str:
     if idx.exists():
         try:
             import yaml
-            for it in yaml.safe_load(idx.read_text(encoding="utf-8")) or []:
-                if str(it.get("name") or "").lower() == product_name.lower():
+            data = yaml.safe_load(idx.read_text(encoding="utf-8")) or {}
+            items = data.get("cases", data) if isinstance(data, dict) else data
+            pl = product_name.lower()
+            for it in items or []:
+                nm = str(it.get("name") or "").lower()
+                # 精确匹配或前缀匹配 ("Netcore" → "Netcore Cloud") —
+                # 2026-08-29 W3 检查发现: product 参数用简称时匹配不上
+                if nm == pl or (len(pl) >= 4 and nm.startswith(pl)):
                     f = cases_dir / f"{it.get('id')}.yaml"
                     if f.exists():
                         case = yaml.safe_load(

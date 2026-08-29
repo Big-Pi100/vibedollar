@@ -52,30 +52,34 @@ scripts/backfill_case_url.py:
   → 预计 434 条中大部分可回填 (页面有 Visit 链接的)
 ```
 
-### ③ 邮箱探测流程改造 (消解 L3——不再猜域名)
+### ③ 邮箱探测流程改造 (消解 L3——不再猜域名)【已实施 + 用户定调强化】
 
 ```
 现状: email_screen_cases.py 用产品名猜域名 → 抓邮箱 (错配源)
-改后: 邮箱探测基于 case.url (正确官网):
-  - 案例库 url 非空 → email_enrich.py 直接探测该 url (已有工具 ✓)
-  - 案例库 url 空 → 跳过 (不猜——人工补 url 或标记待办)
-  - email_screen_cases 加 --from-case-url 模式: 读案例 url → 探测
-    (替代 _domains 猜测)
+改后 (v2, 2026-08-29 ③): 邮箱探测基于 case.url (正确官网):
+  - 案例库 url 非空 → 探测该官网 (email_enrich/email_screen 路径)
+  - 案例库 url 空 → SKIP (不猜)
+🔒 用户定调 (2026-08-29, Truebase 移除时): 
+   "以后无法通过信息源-官网获得邮箱的不再通过其他方式弥补, 直接过滤掉"
+   → legacy-guess 猜域名路径已从 email_screen_cases.py 彻底删除
+   → 不找创始人 / 不用推断格式 (如 w@truebase.io) / 不人工弥补
 红线: 宁缺毋错——猜域名产生的"看似有效实为错配"邮箱,
       比没有邮箱更危险 (发错公司 = 信誉损伤)
 ```
 
-## 三、Truebase 收件人修正（本方案落地前先止血）
+## 三、Truebase 收件人修正【已定调——直接移除】
 
 ```
 ✅ 事实: 订阅描述 (AI sales prospecting) + 候选 169 全对 → 对的是 truebase.io
 ❌ 邮箱错: inquire@truebase.com 属于认知科学公司 (Truth 符号系统)
-修正:
-  - truebase.io 公开邮箱仅 legal@truebase.io (法律用——非销售收件)
-  - 创始人: Wissam Tabbara (podcast/GoGloby 可查——AI B2B prospecting)
-  - 路径: 官网表单 / LinkedIn / GitHub (paul-go 是 truebase.com 的——
-    别混) → 人工找 truebase.io 创始人邮箱
-  - 找到前: W2 只发 Netcore (C 方案止血——本周 1/5 封)
+🔒 用户定调 (2026-08-29): Truebase 直接移除——
+   truebase.io 无公开销售邮箱 → 不找创始人/不用推断格式 (w@truebase.io)
+   /不走表单/不走 InMail——信息源-官网拿不到邮箱 = 直接过滤
+✅ 移除落地 (fef3efd):
+   - W2 草稿 Email 1 删除 (错配教训归档)
+   - email_screen_cases.py 删 legacy-guess (规则固化)
+   - ⑤ 调研的替代路径全部废弃
+✅ 错配根源已除: truebase.yaml url: https://truebase.io (回填正确)
 ```
 
 ## 四、验收
@@ -84,17 +88,21 @@ scripts/backfill_case_url.py:
 |---|---|---|
 | ① 提取规则 | starterstory_provider 对 truebase 页面输出 url=truebase.io | ✅ 实测通过 |
 | ① 写回 | truebase.yaml url: https://truebase.io | ✅ 实测通过 |
-| ② 存量回填 | 434 空 url 中回填数 >300 (页面有 Visit 链接的) | ⏳ 本地 limit10 验证 5 个正确; 全量 VPS 跑 |
-| ③ 邮箱流程 | email_screen_cases 不再猜域名——基于 case.url | ✅ 实测: Truebase→legal@truebase.io (域名对) / StandOut CV→hello@standout-cv.com / url 空→跳过 |
-| ④ 错配归零 | 同名校验: 邮箱域名 = 官网域名 (发前检查加断言) | ⏳ 待发前检查补 |
+| ② 存量回填 | 434 空 url 中回填数 >300 (页面有 Visit 链接的) | ⏳ VPS 全量回填 (agent ⑥) |
+| ③ 邮箱流程 | email_screen_cases 基于 case.url, url 空 → SKIP | ✅ 实测: Truebase→legal@truebase.io / StandOut CV→hello@standout-cv.com / url 空→SKIP |
+| ③ 过滤规则 | 官网拿不到邮箱 → 直接过滤 (不猜/不找/不推断) | ✅ 用户定调 (fef3efd——legacy-guess 已删) |
+| ④ 同名校验 | 邮箱域名 ≠ 官网域名 → 拦截 | ✅ 已实施 (d8a6ee1——自检 7/7 通过) |
+| ⑤ 收件人修正 | Truebase 移除 (官网无邮箱 → 过滤) | ✅ 用户定调 (fef3efd) |
 
 ## 五、附加防护（防止再犯）
 
 ```
-✅ 发前检查加"同名校验" (outreach 邮件发送前):
-   - 收件邮箱域名 vs 案例库 url 域名必须一致 (truebase.com ≠ truebase.io → 拦截)
-   - 不一致 → 标记人工核实 (不静默发)   ← 待补进 outreach_mail.py
+✅ 发前同名校验 (已实施 d8a6ee1): outreach_mail.py _domain_ok —
+   收件邮箱域名 vs 案例库 url 域名必须一致 (不一致 → 拦截不发送)
+   CLI 第 4 参传 product 触发; --self-test 7/7 通过
 ✅ 占位邮箱过滤: BLOCK 补 you@company / you@your / you@email (已实施)
+✅ 过滤规则 (用户定调): 信息源-官网拿不到邮箱 → 直接过滤
+   (不猜域名 / 不找创始人 / 不用推断格式——Truebase 教训固化)
 ✅ 邮箱-订阅关联 (email-sub-linkage-fix) 的 domain 列与此互补:
    - product_subs.domain = 官网域名 (现在有来源了——不再猜)
    - emails_by_sub JOIN 也基于真实官网

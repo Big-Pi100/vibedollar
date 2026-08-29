@@ -5,7 +5,7 @@ tagline: ''
 description: AI-powered customer engagement and marketing automation platform that
   helps brands retain customers through personalized omnichannel interactions across
   email, SMS, push, and more.
-url: ''
+url: https://netcorecloud.com
 platform: web
 founder:
   name: Rajesh Jain
@@ -66,9 +66,9 @@ enrichment:
       - search
       updated_at: '2026-08-08T03:13:46Z'
     url:
-      status: unresolvable
-      sources: []
-      updated_at: '2026-08-08T03:13:46Z'
+      status: manual_backfill
+      sources: [web]
+      updated_at: '2026-08-29'
     business.paying_users:
       status: unresolvable
       sources: []
