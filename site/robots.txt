@@ -22,3 +22,4 @@ User-agent: Google-Extended
 Allow: /
 
 Sitemap: https://vibedollar.net/sitemap.xml
+# deploy-owner-fix: CI rsync permission repair (2026-08-30)
