@@ -18,7 +18,7 @@
 | 案例库扩充 | StarterStory 202 案例（desc/revenue/增长渠道） | 需求文/对比文数据 |
 | 数据清洗 | meerkats 错位 + tagline 39 + tech_stack 39 | 发布前真实性（六-b） |
 | 轨道绑定 | track_type（outreach/seo/hot_content） | §二 双轨渠道分配 |
-| 冷门数据源 | whatlaunched 45 + sidehunt 12 + failory 25 | 清单扩充 |
+| 冷门数据源 | whatlaunched 45 + sidehunt 12 + failory 3（25 目标——--limit 扩充） | 清单扩充 |
 
 ---
 
@@ -36,15 +36,20 @@
 影响: 冷门轨从"每周 3-5 个手动"→"批量 30 起步"
 ```
 
-### 🟡 B. 样板文选材——用营销订阅候选（不等自订阅素材）
+### 🟡 B. 样板文选材——营销订阅候选需 agent LLM 评分（关键修正）
 ```
 计划 §七①: 样板文"确认线索充足后创作"——六-f 热度二次创作
-数据底座后: sub 278 首轮 20 条评分 relevant 0（严格评分泛帖 rejected）
-  ——自订阅热度素材待积累（3 天观察）
-但: 营销订阅候选充足（Truebase 277 new=157 等 10 账号）——
-  六-f ①候选帖源=营销订阅（score≥90）——主素材源可用
-调整: 样板文选材 = 营销订阅高分帖（277/270/183 等）——不等自订阅
-  ——自订阅只是 ③热度内容补充（非主源）
+⚠️ 关键修正 (2026-08-29 review): 营销订阅大量交还模式（178/180/182/183
+  ——138 同款——sub138-score-investigation 确认）——交还下 vibe_leads
+  返回的 score = 赞数（heat——非相关度）——"score≥90"是赞数语义 ≠
+  六-f 定义的"score≥90 痛点证据"（相关度）
+  → 直接按 vibe_leads score 选材 = 高赞泛帖（可能 irrelevant——sub278
+    首轮 20 全 rejected 正是此现象）
+调整: 样板文选材 = 营销订阅领候选（免费）→ agent LLM 评分（title+body
+  判真需求——与自订阅同法）→ 按 agent 相关度分 ≥90 选材
+  （非 vibe_leads 返回 score）
+行动: 选材流程 = run.py 评分链路（领→评分→按 agent 分选）——与
+  sub278 流程一致（只是产品不同）
 ```
 
 ### 🟡 C. 需求文模板——加"基本面数据段"（StarterStory 解锁）
