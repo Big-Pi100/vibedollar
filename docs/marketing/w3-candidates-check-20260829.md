@@ -52,3 +52,21 @@
 ③ W3 邮件素材: 回填后官网有邮箱的候选 → 订阅候选充足 → 敲门砖模板
    （v4.4 骨架复用——每封 2 条可核验帖证据）
 ```
+
+## 三、回填后重判（2026-08-29 21:50——email_screen_cases v2 实测）
+
+```
+有邮箱 6/27:
+  Crisp: dpo@crisp.chat + security@crisp.chat（⚠️ 法律/安全邮箱——敲门砖不合适——标注）
+  Kommodo: support@komododecks.com ✅（正确域名——非 kommodo.com——回填后修正）
+  Gymdesk: support@gymdesk.com ✅
+  Truebase: legal@truebase.io（⚠️ 正确域名 truebase.io——但 legal 邮箱——敲门砖待定）
+  StandOut CV / OutboundSync: 有邮箱（非 W3 候选——外部页 url 噪声——跳过）
+
+W3 敲门砖候选（7 候选内通过）: Gymdesk + Kommodo（support@——匹配——敲门砖合适）
+被过滤: Jennifer Maker/Live Tourney/Parseur/Puff Count/Marketing Max
+  （url 空/官网无邮箱——宁缺毋错——规则固化）
+
+下一步: Gymdesk/Kommodo 订阅（outreach 轨）→ 管线积累候选 → v4.4 敲门砖
+  （2 条可核验帖证据）→ W3 发送
+```
