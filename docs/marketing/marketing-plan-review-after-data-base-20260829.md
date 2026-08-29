@@ -122,3 +122,52 @@ sub 278 首轮 20 条全 rejected（词表泛词搜出的泛帖——严格评�
 执行效率（清单扩充自动化 + 素材自动积累）与素材维度（案例库基本面）。
 最大风险 = 自订阅热度素材首轮 0——但主素材源（营销订阅）不受影响，
 样板文可从营销订阅先行。*
+
+---
+
+## 五、官网 SEO/GEO 优化（2026-08-29 补——自订阅词表驱动）
+
+### 5.1 核心逻辑
+```
+sub 278 词表 = Reddit 用户真实表达的需求词（六-f ②专属词库——命中排序:
+  how to find customers on reddit 20 / reddit demand signals for saas 19 /
+  reddit prospecting for saas 18 / find b2b leads on reddit 16 ...）
+官网 = 转化最终落点——用需求语言优化官网 = 用户搜什么、官网说什么
+```
+
+### 5.2 优化点（词表 → 官网映射）
+| # | 页面 | 现 | 改（融入命中词） |
+|---|---|---|---|
+| ① | index title/H1 | "Find customers looking for you" | + "on Reddit — how to find customers looking for you"（20 命中词） |
+| ② | index How it works（产品介绍） | 功能描述 | 需求语言（"people asking for tool recommendations / buyers complaining"） |
+| ③ | index FAQ | 通用问题 | + 需求词问题（"How do I find B2B leads on Reddit?" 等长尾） |
+| ④ | 使用引导步骤 | 描述式 | 需求语言（"tell us who's looking for you"） |
+| ⑤ | llms.txt / about / pricing | 基础描述 | + 需求词（reddit lead generation / prospecting / demand signals） |
+
+### 5.3 自动优化流程评估（2026-08-29 用户问——结论: 半自动）
+```
+全自动（词表→自动改官网）: ❌ 不推荐
+  ① 官网是生产资产——自动改 HTML 破坏风险（排版/文案质量）
+  ② 机器生成文案生硬（AI 味——违反 humanizer 双审查红线）
+  ③ 词表每日变——全自动改造成网站内容抖动（SEO 反效果）
+
+半自动（推荐）: 词表 → LLM 生成优化建议 → 人工确认 → 应用
+  ① 工具: 读 sub278 词表（hit_count 排序）→ LLM 生成"页面/段落/
+     FAQ 建议文案"（需求语言）→ 输出建议文件
+  ② 人工: 审阅建议（humanizer 双审查——已红线）→ 确认 → 应用到 site/
+  ③ 节奏: 每周 1 次（词表稳定后月度）——非每日
+  ④ 巡检: 巡检加"官网关键词对齐"节（词表 top10 vs 官网文本命中率）
+
+触发条件（何时值得做）:
+  词表 hit_count≥10 的词 ≥5 个（需求词稳定浮现）——当前 16 个达标
+  → 半自动工具价值成立（建议生成省人工分析——但应用仍人工）
+```
+
+### 5.4 行动（本周）
+```
+① 手动一轮: 按 5.2 表改 site/index.html + llms.txt（5 处——已确认方向）
+② 半自动工具: case_sources/site_kw_optimizer.py（词表→建议文案生成）
+   ——LLM 生成 + humanizer 审查标记（人工确认后应用）
+③ 巡检加官网关键词节（词表 top10 vs 官网命中）
+```
+
