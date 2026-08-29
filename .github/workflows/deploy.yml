@@ -18,6 +18,12 @@ on:
       - 'pipeline/geo_store.py'
       - 'pipeline/geo_models.py'
       - 'site/**'
+      - 'case_sources/**'
+      - 'scripts/backfill_sub_domain.py'
+      - 'scripts/email_screen_cases.py'
+      - 'scripts/outreach_mail.py'
+      - 'scripts/gen_emails_by_sub.py'
+      - 'scripts/gen_queue.py'
       - 'scripts/gen_blog_index.py'
       - 'scripts/gen_sitemap.py'
       - 'scripts/push_indexnow.py'
@@ -80,6 +86,27 @@ jobs:
           ssh -o StrictHostKeyChecking=no -i /tmp/ssh_key ubuntu@43.160.214.151 \
             "tar xzf /tmp/kb.tar.gz -C /opt/vibedollar/knowledge/ && echo 'knowledge synced'"
           rm -f /tmp/ssh_key /tmp/kb.tar.gz
+
+      # ③ 素材采集/脚本同步 (2026-08-29 补 — 用户指出真实缺口):
+      # case_sources + scripts 此前不在 CI — VPS 靠手动 tar (易漏/易错)
+      # 部署前语法验证 (py_compile — 防坏代码上线), 排除 __pycache__/ops
+      - name: Deploy scripts & case_sources to VPS
+        run: |
+          python -m py_compile \
+            case_sources/material/collector.py case_sources/material/run.py \
+            case_sources/material/scheduler.py case_sources/material/ranking.py \
+            scripts/backfill_sub_domain.py scripts/gen_emails_by_sub.py \
+            scripts/outreach_mail.py scripts/email_screen_cases.py \
+            || { echo '❌ 语法验证失败 — 中止部署'; exit 1; }
+          echo "${{ secrets.VPS_SSH_KEY }}" > /tmp/ssh_key
+          chmod 600 /tmp/ssh_key
+          tar czf /tmp/sc.tar.gz --exclude='__pycache__' \
+            case_sources scripts/backfill_sub_domain.py scripts/gen_emails_by_sub.py \
+            scripts/outreach_mail.py scripts/email_screen_cases.py scripts/gen_queue.py
+          scp -o StrictHostKeyChecking=no -i /tmp/ssh_key /tmp/sc.tar.gz ubuntu@43.160.214.151:/tmp/sc.tar.gz
+          ssh -o StrictHostKeyChecking=no -i /tmp/ssh_key ubuntu@43.160.214.151 \
+            "tar xzf /tmp/sc.tar.gz -C /opt/vibedollar/ && rm -rf /opt/vibedollar/case_sources/__pycache__ /opt/vibedollar/case_sources/material/__pycache__ && echo 'scripts synced'"
+          rm -f /tmp/ssh_key /tmp/sc.tar.gz
 
       # ② IndexNow 推送 (2026-08-27): 部署后推送全部 blog 文章 URL
       # (sitemap 顺序首页/产品页在前, 前 N 条会漏掉新 blog — 改为提取
