@@ -269,8 +269,10 @@ Q3 张力不存在:
 
 待采集队列 (data/materials/.queue/products.json):
   [{"desc": "完整描述≤4000", "track": "outreach|seo|hot_content",
-    "sub_id": 123, "threshold": {"relevant": 10, "score90": 5}}]
-  → 由 merge_case_to_sub 填充 (产品→订阅), scheduler 读取执行
+    "sub_id": 123, "api_key": "vibedollar_mkt_01_...",  ← 所属账号 key (多账号调度)
+    "threshold": {"relevant": 10, "score90": 5}}]
+  → 由 merge_case_to_sub 填充 (产品→订阅 — 按负载分配 10 账号), scheduler 读取执行
+  → api_key 缺省 → 用默认 key (env/keyfile — 单账号向后兼容)
 
 调度逻辑 (滚动替换 §2.3b-2 Q2):
   ① 遍历队列: 素材已足够 (relevant≥10 + score90≥5) → 退订腾位

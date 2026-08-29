@@ -87,17 +87,19 @@ def run(dry_run: bool = False, keyfile: str = "") -> int:
         _log("队列为空 — 无可采集产品 (待 merge_case_to_sub 填充)")
         return 0
 
-    # key: 每产品可用任意营销账号 (round-robin 由 collector 处理)
-    key = os.getenv("VIBEDOLLAR_MKT_KEY", "")
-    if not key:
+    # 默认 key: env 或 keyfile (单账号队列 — 向后兼容)
+    default_key = os.getenv("VIBEDOLLAR_MKT_KEY", "")
+    if not default_key:
         kf = Path(keyfile or (ROOT / "data" / ".mkt_key"))
         if kf.exists():
-            key = kf.read_text(encoding="utf-8").strip()
-    if not key:
+            default_key = kf.read_text(encoding="utf-8").strip()
+    if not default_key:
         _log("❌ 无营销账号 key (VIBEDOLLAR_MKT_KEY 或 --keyfile)")
         return 1
 
-    mc = MaterialCollector(api_keys=[key])
+    # A 方案 (2026-08-29 review): 队列条目可带 api_key — 多账号调度
+    # (merge_case_to_sub 按负载分配 10 账号 — 订阅分散 — 每条用所属账号 key)
+    # 无 api_key 条目 → 默认 key (向后兼容单账号)
     collected = 0
     unsubscribed = 0
 
@@ -106,9 +108,12 @@ def run(dry_run: bool = False, keyfile: str = "") -> int:
         desc = item.get("desc") or ""
         track = item.get("track") or "outreach"
         th = item.get("threshold") or DEFAULT_THRESHOLD
+        key = item.get("api_key") or default_key
         if not sub_id:
             _log(f"⚠️ 队列条目缺 sub_id: {str(item)[:80]}")
             continue
+
+        mc = MaterialCollector(api_keys=[key])
 
         # 素材已足够? → 退订腾位
         cur = _count_material(sub_id)
@@ -136,10 +141,12 @@ def run(dry_run: bool = False, keyfile: str = "") -> int:
             _log(f"[dry] sub{sub_id} 领取 {eff} (预算 {bs['used']}/{bs['daily_budget']})")
             collected += 1
             continue
-        # 调 run.py 单订阅采集 (复用现有逻辑)
+        # 调 run.py 单订阅采集 (复用现有逻辑 — 传条目 key)
         import subprocess
         cmd = [sys.executable, "-m", "case_sources.material.run",
                "--sub", str(sub_id), "--limit", str(eff)]
+        if key != default_key:
+            cmd += ["--key", key]  # 多账号: 显式传条目所属账号 key
         if desc:
             cmd += ["--product-desc", desc]
         r = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True,
