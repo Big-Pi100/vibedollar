@@ -286,6 +286,15 @@ def _extract_key(headers: Mapping[str, str] | None) -> str:
     return auth.replace("Bearer ", "").strip() if auth else ""
 
 
+# C-4 (2026-08-30): 拒绝返回统一封装 — 机器可读 hint 字段
+# 用户原则: 任何拒绝/限制都应自带解决方案 (message 给人类读, hint 给 agent 读)
+def _err(msg: str, hint: str = "") -> dict:
+    d = {"ok": False, "error": msg}
+    if hint:
+        d["hint"] = hint
+    return d
+
+
 # R4 (2026-08-25 N2 定稿): 每账号 QPS 限流 — 滑动窗口 (单进程内存;
 # 多 worker 后需共享存储 — 架构 N2 已规划 Redis)
 _RATE_LIMIT = {"free": 5, "starter": 10, "pro": 20}
@@ -406,7 +415,7 @@ def vibe_register(email: str,
         _reg_limit(f"ip:{_ip}", _REG_LIMIT["ip"])
     email = email.strip().lower()
     if not EMAIL_RE.match(email):
-        return {"ok": False, "error": "Invalid email"}
+        return _err("Invalid email", "check the email format and retry")
     conn = _init_db()
     try:
         code = f"{secrets.randbelow(1000000):06d}"
@@ -430,8 +439,7 @@ def vibe_register(email: str,
             sent = False
         print(f"[register] {email} code={code} sent={sent}")
         if not sent:
-            return {"ok": False, "error": "验证码邮件发送失败, 请稍后重试",
-                    "email": email}
+            return {**_err("验证码邮件发送失败, 请稍后重试", "retry after a short wait"), "email": email}
         return {"ok": True, "status": "pending", "email": email,
                 "message": "verification code sent"}
     finally:
@@ -450,12 +458,12 @@ def vibe_verify(email: str, code: str) -> dict:
             "SELECT code, created_at, verified, attempts, locked_until "
             "FROM verification_codes WHERE email=?", (email,)).fetchone()
         if not row:
-            return {"ok": False, "error": "invalid or expired code"}
+            return _err("invalid or expired code, 请重新调用 vibe_register / vibe_recover_key 发送新验证码", "re-send a code via vibe_register or vibe_recover_key")
         stored, created, verified, attempts, locked = row
         if verified:
-            return {"ok": False, "error": "already registered"}
+            return _err("already registered", "this email already has an account, use vibe_recover_key or verify")
         if locked and locked > time.strftime("%Y-%m-%d %H:%M:%S"):
-            return {"ok": False, "error": "too many attempts, try again later"}
+            return _err("too many attempts, try again later", "wait for the rate-limit window then retry")
         if code != stored or (time.time() - time.mktime(
                 time.strptime(created, "%Y-%m-%d %H:%M:%S")) > 600):
             new_attempts = attempts + 1
@@ -467,7 +475,7 @@ def vibe_verify(email: str, code: str) -> dict:
                 "UPDATE verification_codes SET attempts=?, locked_until=? WHERE email=?",
                 (new_attempts, locked_until, email))
             conn.commit()
-            return {"ok": False, "error": "invalid or expired code"}
+            return _err("invalid or expired code, 请重新调用 vibe_register / vibe_recover_key 发送新验证码", "re-send a code via vibe_register or vibe_recover_key")
         # 通过 → 发 key
         api_key = "vibedollar_" + secrets.token_hex(24)
         now = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -501,13 +509,13 @@ def vibe_recover_key(email: str) -> dict:
     _reg_limit(f"e:{email.strip().lower()}", _REG_LIMIT["email"])
     email = email.strip().lower()
     if not EMAIL_RE.match(email):
-        return {"ok": False, "error": "Invalid email"}
+        return _err("Invalid email", "check the email format and retry")
     conn = _init_db()
     try:
         has = conn.execute("SELECT 1 FROM api_keys WHERE email=? AND status='active'",
                            (email,)).fetchone()
         if not has:
-            return {"ok": False, "error": "该邮箱未注册, 请先用 vibe_register 注册"}
+            return _err("该邮箱未注册, 请先用 vibe_register 注册", "call vibe_register first")
         code = f"{secrets.randbelow(1000000):06d}"
         now = time.strftime("%Y-%m-%d %H:%M:%S")
         conn.execute(
@@ -526,7 +534,7 @@ def vibe_recover_key(email: str) -> dict:
         except Exception as e:  # noqa: BLE001
             print(f"[recover] 邮件发送失败 {email}: {e}")
         if not sent:
-            return {"ok": False, "error": "验证码邮件发送失败, 请稍后重试"}
+            return _err("验证码邮件发送失败, 请稍后重试", "retry after a short wait")
         return {"ok": True, "status": "pending", "email": email,
                 "message": "verification code sent"}
     finally:
@@ -545,21 +553,21 @@ def vibe_recover_verify(email: str, code: str) -> dict:
             "SELECT code, created_at, attempts, locked_until FROM verification_codes "
             "WHERE email=?", (email,)).fetchone()
         if not row or not row[0]:
-            return {"ok": False, "error": "请先调用 vibe_recover_key 获取验证码"}
+            return _err("请先调用 vibe_recover_key 获取验证码", "call vibe_recover_key to get a verification code")
         if row[3] and row[3] > time.strftime("%Y-%m-%d %H:%M:%S"):
-            return {"ok": False, "error": "too many attempts, try again later"}
+            return _err("too many attempts, try again later", "wait for the rate-limit window then retry")
         if row[0] != code or (time.time() - time.mktime(
                 time.strptime(row[1], "%Y-%m-%d %H:%M:%S")) > 600):
             conn.execute(
                 "UPDATE verification_codes SET attempts=attempts+1 WHERE email=?",
                 (email,))
             conn.commit()
-            return {"ok": False, "error": "invalid or expired code"}
+            return _err("invalid or expired code, 请重新调用 vibe_register / vibe_recover_key 发送新验证码", "re-send a code via vibe_register or vibe_recover_key")
         key_row = conn.execute(
             "SELECT api_key FROM api_keys WHERE email=? AND status='active'",
             (email,)).fetchone()
         if not key_row:
-            return {"ok": False, "error": "该邮箱未注册"}
+            return _err("该邮箱未注册", "call vibe_register first")
         conn.execute(
             "UPDATE verification_codes SET attempts=0 WHERE email=?", (email,))
         conn.commit()
@@ -576,7 +584,7 @@ def vibe_recover_verify(email: str, code: str) -> dict:
         except Exception as e:  # noqa: BLE001
             print(f"[recover] key 邮件发送失败 {email}: {e}")
         if not sent:
-            return {"ok": False, "error": "API Key 邮件发送失败, 请稍后重试"}
+            return _err("API Key 邮件发送失败, 请稍后重试", "retry after a short wait")
         return {"ok": True, "message": "API Key 已发送到你的邮箱", "email": email}
     finally:
         conn.close()
@@ -592,7 +600,7 @@ def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
             "SELECT credit_usd, tier FROM api_keys WHERE api_key=? AND status='active'",
             (key,)).fetchone()
         if not row:
-            return {"ok": False, "error": "invalid API key: 请检查 Authorization header 是否正确，或调用 vibe_recover_key 找回（验证码发送到注册邮箱）"}
+            return _err("invalid API key: 请检查 Authorization header 是否正确，或调用 vibe_recover_key 找回（验证码发送到注册邮箱）", "check the Authorization header or use vibe_recover_key to get a new key")
         delivered = conn.execute(
             "SELECT COUNT(*) FROM delivered_log WHERE api_key=?", (key,)).fetchone()[0]
         # 当月已消耗 (quota_used — 复测报告 3.3: 客户端自助查看当月用量)
@@ -667,7 +675,7 @@ def vibe_get_delivered(
     from vibedollar_v2.pipeline.metrics import get_delivered_detail
     d = get_delivered_detail(key, lead_id)
     if not d:
-        return {"ok": False, "error": "lead not found or not yours"}
+        return _err("lead not found or not yours", "check the lead_id or that it belongs to this account")
     return {"ok": True, "data": d}
 
 
@@ -705,14 +713,14 @@ def vibe_subscribe(
     key = _require_auth(headers)
     product = product.strip()
     if not product or len(product) < 3:
-        return {"ok": False, "error": "product 描述太短 (至少 3 字符)"}
+        return _err("product 描述太短 (至少 3 字符)", "provide at least 3 characters for the product description")
 
     conn = _init_db()
     try:
         row = conn.execute(
             "SELECT tier FROM api_keys WHERE api_key=? AND status='active'", (key,)).fetchone()
         if not row:
-            return {"ok": False, "error": "invalid API key: 请检查 Authorization header 是否正确，或调用 vibe_recover_key 找回（验证码发送到注册邮箱）"}
+            return _err("invalid API key: 请检查 Authorization header 是否正确，或调用 vibe_recover_key 找回（验证码发送到注册邮箱）", "check the Authorization header or use vibe_recover_key to get a new key")
         tier = row[0]
 
         # 订阅数上限校验
@@ -721,7 +729,7 @@ def vibe_subscribe(
             "SELECT COUNT(*) FROM product_subs WHERE api_key=? AND status='active'",
             (key,)).fetchone()[0]
         if active_count >= sub_limit:
-            return {"ok": False, "error": f"订阅数已达上限 ({active_count}/{sub_limit}), 请升级套餐"}
+            return _err(f"订阅数已达上限 ({active_count}/{sub_limit}), 请升级套餐", "upgrade your plan for more subscriptions")
 
         # 重复订阅检查 (同一 product 不允许重复)
         # 2026-08-28 (#138 事故): 只查 active 漏 cancelled 旧行 → 重复创建 →
@@ -730,7 +738,7 @@ def vibe_subscribe(
             "SELECT id FROM product_subs WHERE api_key=? AND product=? AND status != 'cancelled'",
             (key, product)).fetchone()
         if dup:
-            return {"ok": False, "error": f"已订阅此产品 (id={dup[0]})", "subscription_id": dup[0]}
+            return {**_err(f"已订阅此产品 (id={dup[0]})", "use the returned subscription_id to continue"), "subscription_id": dup[0]}
 
         # 创建订阅
         now = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -823,7 +831,7 @@ def vibe_leads(
         row = conn.execute(
             "SELECT tier FROM api_keys WHERE api_key=? AND status='active'", (key,)).fetchone()
         if not row:
-            return {"ok": False, "error": "invalid API key: 请检查 Authorization header 是否正确，或调用 vibe_recover_key 找回（验证码发送到注册邮箱）"}
+            return _err("invalid API key: 请检查 Authorization header 是否正确，或调用 vibe_recover_key 找回（验证码发送到注册邮箱）", "check the Authorization header or use vibe_recover_key to get a new key")
         tier = row[0]
         # M2: 领取即活跃 (活跃过滤: 最近 7 天有领取才触发优化)
         conn.execute("UPDATE api_keys SET last_active_at=? WHERE api_key=?",
@@ -834,15 +842,16 @@ def vibe_leads(
             "SELECT id, product, status, enable_competitor_kw FROM product_subs WHERE id=? AND api_key=?",
             (subscription_id, key)).fetchone()
         if not sub:
-            return {"ok": False, "error": "订阅不存在或不属于你"}
+            return _err("订阅不存在或不属于你", "check the subscription_id or use vibe_list_subs")
         if sub[2] != "active":
             # 4.4 修复 (2026-08-19 用户定稿): 取消订阅的保留线索仍可领取
             # (vibe_unsubscribe 承诺"线索保留" → 兑现语义: 保留即可导出)
             if sub[2] != "cancelled":
                 # C-3 (2026-08-30): 拒绝自带方案 — 订阅状态异常给处理指引
-                return {"ok": False, "error": (
+                return _err(
                     f"订阅状态为 {sub[2]}, 无法领取: 请用 vibe_list_subs 查看订阅状态, "
-                    "如需继续采集请用 vibe_subscribe 重新订阅（原订阅的已保留线索可继续领取）")}
+                    "如需继续采集请用 vibe_subscribe 重新订阅（原订阅的已保留线索可继续领取）",
+                    "use vibe_list_subs to check status, re-subscribe with vibe_subscribe if not active")
 
         # v3.1 (2026-08-20 用户定稿): 候选免费 — 无配额校验, 评分通过才计费
         # 单次上限
@@ -1012,7 +1021,7 @@ def vibe_submit_score(
             "SELECT tier FROM api_keys WHERE api_key=? AND status='active'",
             (key,)).fetchone()
         if not tier_row:
-            return {"ok": False, "error": "invalid API key: 请检查 Authorization header 是否正确，或调用 vibe_recover_key 找回（验证码发送到注册邮箱）"}
+            return _err("invalid API key: 请检查 Authorization header 是否正确，或调用 vibe_recover_key 找回（验证码发送到注册邮箱）", "check the Authorization header or use vibe_recover_key to get a new key")
         tier = tier_row[0]
         quota_str = TIER_LIMITS.get(tier, TIER_LIMITS["free"])["delivered_scope"]
         qty = 0
@@ -1192,7 +1201,7 @@ def vibe_list_subs(
         row = conn.execute(
             "SELECT tier FROM api_keys WHERE api_key=? AND status='active'", (key,)).fetchone()
         if not row:
-            return {"ok": False, "error": "invalid API key: 请检查 Authorization header 是否正确，或调用 vibe_recover_key 找回（验证码发送到注册邮箱）"}
+            return _err("invalid API key: 请检查 Authorization header 是否正确，或调用 vibe_recover_key 找回（验证码发送到注册邮箱）", "check the Authorization header or use vibe_recover_key to get a new key")
 
         subs = conn.execute(
             "SELECT id, product, status, created_at, last_run_at, last_run_n, total_leads "
@@ -1226,7 +1235,7 @@ def vibe_unsubscribe(
             "SELECT id FROM product_subs WHERE id=? AND api_key=?",
             (subscription_id, key)).fetchone()
         if not sub:
-            return {"ok": False, "error": "订阅不存在或不属于你"}
+            return _err("订阅不存在或不属于你", "check the subscription_id or use vibe_list_subs")
         conn.execute(
             "UPDATE product_subs SET status='cancelled' WHERE id=?", (subscription_id,))
         conn.commit()
