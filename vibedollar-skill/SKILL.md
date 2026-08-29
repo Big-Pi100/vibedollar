@@ -1,3 +1,8 @@
+<!--
+⚠️ 旧副本 (2026-08-20 中文版 — 已停更)
+发布源: publish/vibedollar-skill/SKILL.md (submodule — 英文 — 最新)
+本副本保留仅供对照 — 对外以 publish/ 为准 (2026-08-30 审计标注)
+-->
 ---
 name: vibedollar
 description: >-

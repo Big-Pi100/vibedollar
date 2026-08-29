@@ -863,7 +863,7 @@ def vibe_leads(
             return {"ok": True, "data": {"posts": [], "count": 0,
                     "source_status": "locked",
                     "pending": pending, "pending_count": len(pending),
-                    "message": f"你有 {len(sent_rows)} 条候选待评分 — 这是你已领取但未评分的 "
+                    "message": f"你有 {len(sent_rows)} 条候选待评分，这是你已领取但未评分的 "
                                "候选（含 id），请用这些 id 调用 vibe_submit_score 评分"
                                "（评分通过才计费，不相关也请回传），全部处理完即可领取下一批"},
                     "cost_usd": 0.0}
@@ -1155,7 +1155,7 @@ def vibe_score_discuss(
                  respond_id, key))
             conn.commit()
             return {"ok": True, "resolved": cur.rowcount > 0,
-                    "message": "已记录你的说明 — 我们会据此校准评价标准" if cur.rowcount else
+                    "message": "已记录你的说明，我们会据此校准评价标准" if cur.rowcount else
                     "未找到该分歧 (可能已回应或不存在)"}
         # 开放分歧列表 (未回应的, 抽检后有 sys 评分的)
         rows = conn.execute(

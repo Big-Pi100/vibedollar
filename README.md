@@ -11,7 +11,7 @@ vibedollar 基于你的产品描述，**持续抓取** Reddit 上的潜在客户
 
 - **产品首页**：[vibedollar.net](https://vibedollar.net/) —— Find the customers who are already looking for you
 - **MCP 服务**（mcp.vibedollar.net）—— Agent 注册后订阅产品，候选线索自动积累，你的 agent 评分后领取，**零配置**（只输入产品描述）
-- **SKILL**（vibedollar-skill/）—— 让 vibedollar 能力变成 agent 的"肌肉记忆"
+- **SKILL**（publish/vibedollar-skill/——submodule）—— 让 vibedollar 能力变成 agent 的"肌肉记忆"
 
 ---
 
@@ -86,7 +86,7 @@ Windows 可靠后台运行：`scripts/run_batch.bat`（顺序执行每日流水�
 | [docs/knowledge-architecture.md](docs/knowledge-architecture.md) | 知识库架构（YAML schema / 索引 / 派生数据） |
 | [docs/class-diagram.mermaid](docs/class-diagram.mermaid) / [docs/sequence-diagram.mermaid](docs/sequence-diagram.mermaid) | Phase 2 类图 / 时序图 |
 | [scripts/deploy.md](scripts/deploy.md) | 部署指南（域名 / VPS / 服务） |
-| [vibedollar-skill/SKILL.md](vibedollar-skill/SKILL.md) | SKILL 发布物（BYOK 说明 + 工具表 + 示例） |
+| [publish/vibedollar-skill/SKILL.md](publish/vibedollar-skill/SKILL.md) | SKILL 发布物（submodule——源）（BYOK 说明 + 工具表 + 示例） |
 
 ### 🗄️ 历史文档（已归档至 docs/archive/，仅供追溯）
 
@@ -113,7 +113,8 @@ scripts/           # run_batch.bat 等运维脚本
 docs/              # 文档
 tests/             # 测试
 mcp_server.py      # MCP 服务（FastMCP，5 个工具）
-vibedollar-skill/  # SKILL 发布物
+publish/vibedollar-skill/  # SKILL 发布物 (submodule——源)
+vibedollar-skill/  # ⚠️ 旧副本 (2026-08-20 中文——停更——仅对照)
 ```
 
 ---
