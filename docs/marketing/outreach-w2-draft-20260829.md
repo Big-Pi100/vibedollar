@@ -138,9 +138,9 @@ vibedollar — find the customers who are already looking for you
 ✅ 署名 + slogan（用户确认: "vibedollar — find the customers who
    are already looking for you"）
 ✅ 无方法论泄露 / 无真实用户数据 / 全个性化
-✅ 收件人邮箱核实（Netcore delight@ 官网公开; **Truebase 待定**——
-   inquire@truebase.com 为错配 (truebase.com 认知科学公司), 已撤,
-   见文末 "⑤ Truebase 收件人调研 (2026-08-29)"）
+✅ 收件人邮箱核实（Netcore delight@ 官网公开——域名一致过 ④ 校验;
+   **Truebase 已移除** (2026-08-29 用户定调 fef3efd——官网拿不到邮箱直接过滤,
+   不弥补); 调研记录见文末 "⑤ Truebase 收件人调研")
 ⚠️ 发送前: 用户最终确认 → outreach_mail.py（Resend——本周 2/5 封）
 ⚠️ 基准预期: 首封回复率 3-8% 即正常（行业平均 3-4%）——靠跟进提总量
 ```

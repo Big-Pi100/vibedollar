@@ -4,7 +4,7 @@ status: active
 tagline: NextJS+TailwindCSS+ExpressJS+NodeJS+ChatGPT API搭建的ChatGPT UI
 description: NextJS+TailwindCSS+ExpressJS+NodeJS+ChatGPT API搭建的ChatGPT UI改良版。用户自带API
   Key，一次性付费$39，数据存本地浏览器。无需服务器，无需数据库，边际成本为零。
-url: ''
+url: https://typingmind.com
 platform: web
 founder:
   name: Tony Dinh

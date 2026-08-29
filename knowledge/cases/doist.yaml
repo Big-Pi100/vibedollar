@@ -3,7 +3,7 @@ name: Doist
 status: active
 tagline: builds productivity and workplace apps such as Todoist
 description: Doist builds productivity and workplace apps such as Todoist and Twist.
-url: ''
+url: https://doist.com
 platform: cross
 founder:
   name: Amir Salihefendic

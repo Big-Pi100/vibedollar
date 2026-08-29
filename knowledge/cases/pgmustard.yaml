@@ -4,7 +4,7 @@ status: active
 tagline: product that helps people speed up and unders
 description: pgMustard is a product that helps people speed up and understand Postgres
   database queries.
-url: ''
+url: https://pgmustard.com
 platform: web
 founder:
   name: Michael Christofides

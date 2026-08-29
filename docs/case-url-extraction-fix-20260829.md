@@ -3,7 +3,8 @@
 > 问题: Truebase 邮件收件人张冠李戴（truebase.com 认知科学公司 vs
 > truebase.io GTM 平台）——根因是案例库官网 URL 丢失 → 下游猜域名
 > 目标: 信息源插件提取官网 URL → 案例库 url 非空 → 邮箱探测基于正确官网
-> 状态: **①③ 已实施（3adb455——本地验证通过）; ② 存量回填待 VPS 跑全量**
+> 状态: **①②③④ 已实施（①③ = 3adb455; ② 存量回填 = 2026-08-29 VPS 全量
+> 完成 — 215 回填, 263/486 非空; ④ 同名校验 = d8a6ee1）**
 
 ---
 
@@ -88,7 +89,7 @@ scripts/backfill_case_url.py:
 |---|---|---|
 | ① 提取规则 | starterstory_provider 对 truebase 页面输出 url=truebase.io | ✅ 实测通过 |
 | ① 写回 | truebase.yaml url: https://truebase.io | ✅ 实测通过 |
-| ② 存量回填 | 434 空 url 中回填数 >300 (页面有 Visit 链接的) | ⏳ VPS 全量回填 (agent ⑥) |
+| ② 存量回填 | 434 空 url 中回填数 >300 (页面有 Visit 链接的) | ⚠️ VPS 全量完成: 215 回填 → 263/486 非空 (未达 300); 223 留空全为 starterstory 页面已移除 (实测 404), 宁缺毋错留空 |
 | ③ 邮箱流程 | email_screen_cases 基于 case.url, url 空 → SKIP | ✅ 实测: Truebase→legal@truebase.io / StandOut CV→hello@standout-cv.com / url 空→SKIP |
 | ③ 过滤规则 | 官网拿不到邮箱 → 直接过滤 (不猜/不找/不推断) | ✅ 用户定调 (fef3efd——legacy-guess 已删) |
 | ④ 同名校验 | 邮箱域名 ≠ 官网域名 → 拦截 | ✅ 已实施 (d8a6ee1——自检 7/7 通过) |

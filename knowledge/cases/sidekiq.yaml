@@ -4,7 +4,7 @@ status: active
 tagline: provides background job processing for Ruby applicat
 description: Sidekiq provides background job processing for Ruby applications, with
   paid Pro and Enterprise tiers that add reliability, scaling, and o...
-url: ''
+url: https://sidekiq.org
 platform: ''
 founder:
   name: Unknown (case study on Starter Story)

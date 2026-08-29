@@ -4,7 +4,7 @@ status: active
 tagline: builds open source security solutions specificall
 description: Chainguard builds open source security solutions specifically focused
   on software supply chain security and securing container images.
-url: ''
+url: https://chainguard.dev
 platform: web
 founder:
   name: Dan Lorenc (CEO), with co-founders Matt Moore and another engineer.

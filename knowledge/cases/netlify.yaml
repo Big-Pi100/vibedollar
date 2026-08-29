@@ -4,7 +4,7 @@ status: active
 tagline: platform that enables developers to build, depl
 description: Netlify is a platform that enables developers to build, deploy, and scale
   modern web applications using a serverless and Jamstack archite...
-url: ''
+url: https://netlify.com
 platform: web
 founder:
   name: Angus Cheng

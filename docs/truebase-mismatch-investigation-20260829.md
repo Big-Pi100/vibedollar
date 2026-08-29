@@ -1,7 +1,8 @@
 # Truebase 收件人错配调查报告（2026-08-29）
 
 > 性质: 用户质疑收件人后调查——发现数据底座系统性缺陷（官网 URL 丢失 → 猜域名 → 同名错配）
-> 状态: 调查完成; ①③ 已实施（3adb455）; ②④⑤ 待 agent 执行
+> 状态: 调查完成; ①③ 已实施 (3adb455); ④ 同名校验 (d8a6ee1); ⑤ 调研 (faddea3);
+>       ⑥ VPS 全量回填完成 (见验收 — 215 回填/263 非空)
 
 ---
 
@@ -68,36 +69,53 @@ L4 抓错邮箱: inquire@truebase.com（认知科学公司——与订阅描述�
 
 ---
 
-## 三、待 agent 执行（④⑤）
+## 三、待 agent 执行（④⑤⑥——已全部完成）
 
-### ④ 发前同名校验（outreach_mail.py 加断言）
+### ④ 发前同名校验（outreach_mail.py 加断言）— 已实施 d8a6ee1
 
 ```python
 # outreach_mail.py send() 发送前:
-# 邮箱域名 vs 案例库 url 域名必须一致
+# 邮箱域名 vs 案例库 url 域名必须一致 (传 product 参数触发)
 # 不一致 → 拒绝发送 + 标记人工核实（不静默发）
 # 例: inquire@truebase.com(域 truebase.com) vs case.url(truebase.io) → 拦截
+# 实现: _domain_ok(to_email, product_name) + _domain_from_url (www/端口/路径剥离)
+#       子域忽略: a@b.truebase.io 与 truebase.io 视为一致
+#       无案例 url → 放行 (宁缺勿误伤)
+# 自检: python outreach_mail.py --self-test (7 项全过)
+# CLI: <to> <subject> <body> [product] — product 第 4 参触发校验, 旧用法兼容
 ```
 
-### ⑤ Truebase 收件人修正
+### ⑤ Truebase 收件人修正 — 调研完成 faddea3（未找到公开邮箱 → 用户定调移除 fef3efd）
 
 ```
 ✅ 案例库 url 已修正 = truebase.io（错配根源消除）
 ⚠️ truebase.io 公开邮箱仅 legal@truebase.io（法律用——不宜发敲门砖）
-路径: 找 Wissam Tabbara（truebase.io 创始人——AI B2B prospecting 的 CEO）
-  ① 官网表单（truebase.io 有 Book a Demo 入口）
-  ② LinkedIn（Wissam Tabbara——podcast/GoGloby 访谈有）
-  ③ GitHub（注意: paul-go 是 truebase.com 的——别混）
-找到前: W2 只发 Netcore（C 方案——数据全核实）
+⚠️ Wissam Tabbara（truebase.io 创始人 & CEO）公开邮箱: 未找到
+   已查: 官网 (首页/contact 仅表单+占位邮箱, /privacy 仅 legal@) / Prospeo
+   (格式推断 {first initial}@truebase.io → w@truebase.io, 未验证) / The Org /
+   Crunchbase / aiHit / hunter.io / iVoox / Apple Podcasts / me.sh
+   调研详情: docs/marketing/outreach-w2-draft-20260829.md 文末 ⑤ 节
+🔒 用户定调 (fef3efd): 官网拿不到邮箱 → 直接过滤, 不找创始人/不用推断格式
+   (w@truebase.io)/不走表单/不走 InMail — Truebase 从 W2 移除, 只发 Netcore
 ```
 
-### ⑥ VPS 全量回填（② 的部署）
+### ⑥ VPS 全量回填（② 的部署）— 已完成 2026-08-29
 
 ```
-1. backfill_case_url.py 部署到 VPS（case_sources 部署链——与 material 同方式）
-2. 跑全量: python scripts/backfill_case_url.py
-3. 验收: 434 空 url → 回填数 >300（页面有 Visit 链接的）
-4. 注意: VPS 网络稳（本地超时问题不存在）; 限速 1s/条 ≈ 7-8 分钟
+1. backfill_case_url.py 已 scp 部署到 VPS /opt/vibedollar/scripts/（与 deploy_material.sh 同方式;
+   deploy.yml 确认无 case_sources/scripts 部署链——CI 只同步 knowledge/, 脚本链仍手动）
+2. VPS 跑全量两轮: python scripts/backfill_case_url.py（PYTHONIOENCODING=utf-8, nohup 后台）
+   第一轮: 回填 215 / 已有跳过 48 / 留空 223
+   第二轮: 回填 0（223 全为持续失败——非瞬时）
+3. 验收:
+   - VPS 486 案例: url 非空 263（48 既有 + 215 回填）
+   - 抽查 5 域名 curl -I 全 200: truebase.io / ticketnology.com / trackier.com / veed.io / upvoty.com
+   - 回填结果已合并回本地 git（209 文件补 url, 0 冲突）→ 本地 264 非空
+   - ⚠️ 未达 >300: 223 留空全部为 starterstory 页面已移除（实测 404:
+     clickfunnels/cursor/coderpad/dailydev/countly/zm_rails/warmly 等）→ 无法提取 Visit 链接,
+     宁缺勿误伤留空; 需其他源补（whatlaunched 已提取 / failory 有 founder 名可续挖）
+4. 备注: 部分回填 url 是 App Store/Substack 等外部页（如 calbuddy→apps.apple.com）——
+   与 starterstory Visit 链接一致, 下游邮箱探测无邮箱即跳过, 不产生错配
 ```
 
 ---
@@ -107,10 +125,10 @@ L4 抓错邮箱: inquire@truebase.com（认知科学公司——与订阅描述�
 | 项 | 标准 | 状态 |
 |---|---|---|
 | ① 提取规则 | truebase 页面 → url=truebase.io | ✅ 实测 |
-| ② 存量回填 | VPS 全量回填 >300 | ⏳ agent |
+| ② 存量回填 | VPS 全量回填 >300 | ⚠️ 263/486 非空 (回填 215; 223 留空=starterstory 页面已移除 404) |
 | ③ 邮箱流程 | email_screen 基于 case.url, url 空跳过 | ✅ 实测 |
-| ④ 同名校验 | 邮箱域名 ≠ 官网域名 → 拦截 | ⏳ agent |
-| ⑤ 收件人修正 | Truebase → truebase.io 创始人邮箱 | ⏳ agent（找到前只发 Netcore）|
+| ④ 同名校验 | 邮箱域名 ≠ 官网域名 → 拦截 | ✅ d8a6ee1 (self-test 7/7) |
+| ⑤ 收件人修正 | Truebase → truebase.io 创始人邮箱 | ⚠️ 未找到公开邮箱 (保持待定, W2 只发 Netcore) |
 
 ---
 

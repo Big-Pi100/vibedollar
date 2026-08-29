@@ -5,7 +5,7 @@ tagline: A digital camera review and resource website with buying guides, review
   and comparison tools.
 description: PyImageSearch is an educational platform that provides tutorials, courses,
   and books to teach computer vision, deep learning, and OpenCV.
-url: ''
+url: https://pyimagesearch.com
 platform: ''
 founder:
   name: Itai Danan

@@ -3,7 +3,7 @@ name: ScreenshotOne
 status: active
 tagline: simple API to turn any website URL into a
 description: ScreenshotOne is a simple API to turn any website URL into a screenshot.
-url: ''
+url: https://screenshotone.com
 platform: web
 founder:
   name: Dmytro Krasun
