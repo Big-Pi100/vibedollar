@@ -1,6 +1,6 @@
 # vibedollar
 
-> Find the customers who are already complaining about, or asking for, exactly what you build. Give vibedollar your product description, and it finds Reddit posts and comments from people actively looking for a solution like yours — each with a why-it-matches annotation. One-shot search, or subscribe for continuous monitoring.
+> How to find customers on Reddit: vibedollar is a Reddit lead generation tool for indie founders and SaaS teams. Give it your product description and it finds Reddit posts and comments from people actively looking for a solution like yours — sales prospecting, demand signals, and first customers — each with a why-it-matches annotation. One-shot search, or subscribe for continuous monitoring.
 
 ## Product
 
