@@ -18,9 +18,9 @@ Hi {Company} team,
 {句1 = Reddit 证据开场（不提"我"）:
    买家群体在公开说这个需求——"public Reddit threads"}
 
-{具体证据 1-2 条（可核验——无 URL）:
+{具体证据 2 条（可核验——无 URL; 1-3 条为宜, 不超 3——cognlay）:
    - u/{author}, r/{subreddit} — "{post title}"
-   - Multiple threads in r/{sub} about {pain}}
+   - u/{author}, r/{subreddit} — "{post title}"  (第二条取直接求购信号)}
 
 {句2 = 身份交代 + 披露（证据之后, 非开头——4T）:
    "We run vibedollar, a Reddit demand-discovery service — we track
@@ -87,19 +87,19 @@ vibedollar — find the customers who are already looking for you
 
 ## Email 2: Netcore Cloud（email infra/marketing）
 
-**Subject**: Ecommerce teams ask about email flows
+**Subject**: Ecommerce teams ask about email marketing
 
 ```
 Hi Netcore team,
 
-Ecommerce teams keep asking what works for automated email flows on
-public Reddit threads — abandoned-cart timing, sequences plus SMS
-combos not converting. Examples:
+Ecommerce teams keep asking what works for email marketing on public
+Reddit threads — abandoned-cart timing, sequences plus SMS combos not
+converting. Examples:
 
 - u/chetandabli, r/Emailmarketing — "What's actually working for
   automated email flows right now"
-- Multiple threads in r/ecommercemarketing and r/ecommerce about
-  cart-abandonment and email sequences not converting
+- u/Lucky-Biscotti-2555, r/Emailmarketing — "Retail email marketing
+  platform?"
 
 We run vibedollar, a Reddit demand-discovery service — we track public
 discussions to find people actively looking for products like yours.
@@ -113,7 +113,7 @@ hello@vibedollar.net
 vibedollar — find the customers who are already looking for you
 ```
 
-**字数**: ~90 词 ✓ | **链接**: 0 | **身份交代**: 4T 句 2（"We run vibedollar..."——非开头自我介绍, 证据之后）| **披露**: "public discussions" 融入身份句 ✓
+**字数**: ~95 词 ✓ | **链接**: 0 | **证据**: 2 条可核验帖（u/chetandabli + u/Lucky-Biscotti-2555——后者为直接求购信号）| **措辞**: "email flows" → "email marketing"（Netcore 共享语言）| **披露**: "public discussions" 融入身份句 ✓
 
 ---
 
@@ -148,9 +148,9 @@ vibedollar — find the customers who are already looking for you
 ✅ 句2 身份交代（用户定调: 不能完全不介绍 vibedollar——
    "We run vibedollar, a Reddit demand-discovery service..."——
    证据后自然承接, 非开头自我介绍）——同时承担披露
-✅ 证据 = 作者+标题+版块（用户定调: 可验证; u/Dependent-Piglet-640 /
-   u/chetandabli 已 Arctic Shift 确认）——零 URL
-✅ 第三方帖标题引用为主 + 概括（cognlay 平衡: 不贴大段原话）
+✅ 证据 = 作者+标题+版块（用户定调: 可验证; u/chetandabli +
+   u/Lucky-Biscotti-2555 已 Arctic Shift 确认——2 条可核验帖）——零 URL
+✅ 第三方帖标题引用为主（cognlay 平衡: 不贴大段原话）
 ✅ 不提"我们监控 Reddit"（Cognlay: "Usually no"——身份句用
    "track public discussions" 表述）
 ✅ CTA: 软问句 + 低压力出口（一邮一 CTA——"Want the recent threads
