@@ -4,7 +4,7 @@ status: active
 tagline: A resume building tool for creating professional resumes
 description: Truebase is an AI-driven sales prospecting platform that automates lead
   discovery, qualification, enrichment, and personalized outreach f...
-url: ''
+url: https://truebase.io
 platform: ''
 founder:
   name: Unknown (1 founder, name not disclosed)
@@ -50,3 +50,7 @@ enrichment:
       status: ai_compiled
       source: starter_story_ai
       fetched_at: '2026-08-29 11:39:39'
+    url:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 20:30:57'

@@ -1,11 +1,17 @@
-"""冷门案例邮件筛选 — 批量域名探测 + 官网邮箱提取 (2026-08-27)。
+"""冷门案例邮件筛选 — 官网邮箱提取 (2026-08-27, 2026-08-29 改造)。
 
-对每个产品: 探测候选域名 → 抓首页/常见路径 → 正则提取邮箱。
+v2 (2026-08-29 case-url-extraction-fix ③): 基于案例库官网 URL 探测,
+不再猜域名 (猜域名 → 同名公司错配: Truebase .com vs .io 教训)。
+
+优先: 读 knowledge/cases/{id}.yaml 的 url 字段 (正确官网 — 数据源
+Visit 链接回填) → 探测该官网邮箱。
+兜底: 案例库 url 空 → 跳过 (不猜 — 宁缺毋错, 防发错公司)。
+可选 --legacy-guess: 保留旧猜域名模式 (仅诊断用)。
+
 输出: 有邮箱的进队列 (后续建订阅)。
 """
 import json
 import re
-import socket
 import socket
 import sys
 import urllib.request
@@ -20,7 +26,43 @@ TARGETS = ["Crisp", "Refine", "Flower Wand", "Nektr", "Wisegrid", "PlainToolbox"
 
 EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9-]+\.[a-zA-Z]{2,}")
 BLOCK = {"png", "jpg", "jpeg", "gif", "webp", "svg", "example", "domain",
-         "yourdomain", "email@example", "email.com", "name@", "user@", "support@you"}
+         "yourdomain", "email@example", "email.com", "name@", "user@",
+         "support@you", "you@company", "you@your", "you@email"}
+
+
+def _case_url(name: str) -> str:
+    """案例库官网 URL (knowledge/cases/{id}.yaml → url 字段)。
+
+    name 匹配: 小写规范化 → 文件名 (Truebase → truebase.yaml);
+    不中则扫 index.yaml 按 name 找 id。返回 '' = 案例库无 url (跳过)。
+    """
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parent.parent
+    cases_dir = root / "knowledge" / "cases"
+    norm = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+    for cand in (norm, name.lower().replace(" ", "_")):
+        f = cases_dir / f"{cand}.yaml"
+        if f.exists():
+            try:
+                import yaml
+                case = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+                return str(case.get("url") or "").strip()
+            except Exception:  # noqa: BLE001
+                return ""
+    idx = cases_dir / "index.yaml"
+    if idx.exists():
+        try:
+            import yaml
+            for it in yaml.safe_load(idx.read_text(encoding="utf-8")) or []:
+                if str(it.get("name") or "").lower() == name.lower():
+                    f = cases_dir / f"{it.get('id')}.yaml"
+                    if f.exists():
+                        case = yaml.safe_load(
+                            f.read_text(encoding="utf-8")) or {}
+                        return str(case.get("url") or "").strip()
+        except Exception:  # noqa: BLE001
+            return ""
+    return ""
 
 
 def _norm(name: str) -> str:
@@ -62,24 +104,46 @@ def _emails(text: str) -> list[str]:
 
 
 def main():
+    legacy = "--legacy-guess" in sys.argv
     results = {}
     for name in TARGETS:
         found = []
-        for dom in _domains(name):
-            for path in ("/", "/contact", "/contact-us", "/support", "/privacy", "/about"):
-                url = f"https://{dom}{path}"
-                text = _fetch(url)
+        site = _case_url(name)
+        if site:
+            # v2: 基于案例库官网 URL (正确官网 — 不猜域名)
+            for path in ("/", "/contact", "/contact-us", "/support",
+                         "/privacy", "/about"):
+                text = _fetch(f"{site.rstrip('/')}{path}")
                 if not text:
                     continue
                 em = _emails(text)
                 if em:
-                    found.append({"domain": dom, "page": path, "emails": em})
+                    found.append({"domain": site, "page": path,
+                                  "emails": em})
                     break
-            if found:
-                break
+            if not found:
+                print(f"SKIP {name}: 官网 {site} 无公开邮箱 (留空)")
+        elif legacy:
+            # 旧模式 (诊断用 — 猜域名, 已知错配风险)
+            for dom in _domains(name):
+                for path in ("/", "/contact", "/contact-us", "/support",
+                             "/privacy", "/about"):
+                    url = f"https://{dom}{path}"
+                    text = _fetch(url)
+                    if not text:
+                        continue
+                    em = _emails(text)
+                    if em:
+                        found.append({"domain": dom, "page": path,
+                                      "emails": em})
+                        break
+                if found:
+                    break
+        else:
+            print(f"SKIP {name}: 案例库无 url — 跳过 (不猜域名 — 防同名错配)")
         results[name] = found
-        status = "✅" if found else "❌"
-        print(f"{status} {name}: {found[0]['emails'] if found else '未找到'}")
+        if found:
+            print(f"OK {name}: {found[0]['emails']}")
     print("\n=== 汇总 ===")
     ok = {k: v for k, v in results.items() if v}
     print(f"有邮箱: {len(ok)}/{len(TARGETS)}")

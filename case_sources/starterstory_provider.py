@@ -89,6 +89,21 @@ def parse_sections(html: str) -> dict:
     note = re.search(r"Triangulated from\s+([^<]{0,80})", html)
     if note:
         out["revenue_note"] = note.group(1).strip()
+    # 官网 URL (2026-08-29 case-url-extraction-fix ①): h1 旁外链图标
+    # 结构: <a aria-label="Open truebase.io" href="https://truebase.io"
+    #        title="Visit truebase.io">
+    # 提取优先级: title="Visit X" → aria-label="Open X" → 都无则空 (不猜)
+    site = ""
+    m3 = re.search(r'title="Visit\s+[^"]*"[^>]*href="(https?://[^"]+)"',
+                   html, re.I)
+    if not m3:
+        m3 = re.search(r'aria-label="Open\s+[^"]*"[^>]*href="(https?://[^"]+)"',
+                       html, re.I)
+    if m3:
+        u = m3.group(1).strip()
+        if u and not u.endswith((".png", ".jpg", ".svg")):
+            site = u
+    out["website"] = site
     # 区块标题定位 (Monetization/Growth channels/Founders/Tools)
     for title, key in [(">Monetization<", "monetization"),
                        (">Growth channels<", "growth"),
@@ -153,6 +168,10 @@ def apply_to_case(data: dict) -> dict:
     case = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
     sec = data.get("sections", {})
     changes: dict = {}
+    # 官网 URL (2026-08-29 ①: Visit 链接提取 — 空才补, 不覆盖)
+    if sec.get("website") and not str(case.get("url") or "").strip():
+        case["url"] = sec["website"]
+        changes["url"] = "ai_compiled"
     # Overview → description (空才补)
     if sec.get("overview") and not str(case.get("description") or "").strip():
         case["description"] = sec["overview"]
