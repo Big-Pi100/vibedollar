@@ -46,20 +46,20 @@ hello@vibedollar.net
 Hi Truebase team,
 
 Small B2B teams keep asking for a cheaper Zoominfo alternative on
-Reddit — e.g. "What's the cheapest way to scrape leads (emails/contacts)
-for B2B outreach?" (r/GrowthHacking, public post, link for reference:
+Reddit — how to get quality contact data for outreach without the
+enterprise price (e.g. r/GrowthHacking, public post for reference:
 https://www.reddit.com/r/GrowthHacking/comments/1ns65fr/).
 
 That's exactly the contact-data problem Truebase solves.
 
-Want the recent threads? Happy to send them over — no cost.
-Not relevant, just say so — no need to reply.
+Want the recent threads from the last 30 days? Happy to send them
+over — no cost. Not relevant, just say so — no need to reply.
 
 Best,
 hello@vibedollar.net
 ```
 
-**字数**: ~70 词 ✓ | **链接**: 1 个（存活帖 #3）✓ | **CTA**: 软问句 + 出口 ✓
+**字数**: ~75 词 ✓ | **链接**: 1 个（存活帖 #3）✓ | **CTA**: 软问句+出口 ✓ | **原话**: 概括非直引 ✓
 
 ---
 
@@ -71,20 +71,20 @@ hello@vibedollar.net
 Hi Netcore team,
 
 Ecommerce teams keep asking what works for automated email flows on
-Reddit — e.g. "What's actually working for automated email flows right
-now?" (r/Emailmarketing, public post, link for reference:
+Reddit — abandoned-cart timing, sequences plus SMS combos not
+converting (e.g. r/Emailmarketing, public post for reference:
 https://www.reddit.com/r/Emailmarketing/comments/1w04hkm/).
 
 That's exactly the problem Netcore's email stack is built for.
 
-Want the recent threads? Happy to send them over — no cost.
-Not relevant, just say so — no need to reply.
+Want the recent threads from the last 30 days? Happy to send them
+over — no cost. Not relevant, just say so — no need to reply.
 
 Best,
 hello@vibedollar.net
 ```
 
-**字数**: ~65 词 ✓ | **链接**: 1 个（存活帖 #6）✓ | **CTA**: 软问句 + 出口 ✓
+**字数**: ~70 词 ✓ | **链接**: 1 个（存活帖 #6）✓ | **CTA**: 软问句+出口 ✓ | **原话**: 概括非直引 ✓
 
 ---
 
@@ -110,15 +110,24 @@ hello@vibedollar.net
    （价值不是"报告"而是"发你最近帖子清单"——即发即得, 天然引对话）
 ```
 
-## 待确认（用户）
+## 发送前检查（六-b + 红线 + 研究校准）
 
 ```
-⚠️ ① Subject 是否定稿（6 词——是否符合品牌语气?）
-⚠️ ② "Want the recent threads?" CTA 是否合适（vs 更具体的"最近 30 天 N 条"）
-⚠️ ③ 署名 hello@vibedollar.net（slogan 版已在骨架——正文是否需要加
-   "vibedollar — find the customers who are already looking for you"?）
-⚠️ ④ 报告页: v4 正文不需报告链接——回复后再发（报告页可延后/仅在
-   回复时生成——降低前置依赖; 但 SEO 需求文可并行做——营销价值独立）
+✅ 英文正文（与已发 4 封一致——海外收件）
+✅ 短版 <100 词（75/70 词——50-125 甜点区间）
+✅ 第一句不提"我"——证据开场（回复率第一预测变量）
+✅ 第三方帖概括非直引（cognlay: 原话有监控味）+ 1 链接供核验
+✅ 不提"我们监控 Reddit"（Cognlay: "Usually no"——除非收件人卖
+   sales intelligence; Truebase 例外可明说但 v4.1 未主动提——保守合规）
+✅ 披露: "public post" 中段（极简——terms/privacy 已有完整披露）
+✅ 证据: 存活帖 #3/#6（人工确认）——无死链 URL
+✅ CTA: 软问句 + 低压力出口（一邮一 CTA——"Want the recent threads
+   from the last 30 days?"——零成本递送, 天然对话）
+✅ 1 链接（核验用）——不夹产品/报告/日历链接（投递率保护）
+✅ 无方法论泄露 / 无真实用户数据 / 全个性化
+✅ 收件人邮箱核实（Truebase inquire@ / Netcore delight@——官网公开）
+⚠️ 发送前: 用户最终确认（Subject/CTA/署名 3 点）→ outreach_mail.py
+   （Resend——本周 2/5 封）
 ```
 
 *修订: v1 需求报告 → v2 补能力/痛点/dogfooding → v3 长版报告载体 →
