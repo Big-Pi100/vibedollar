@@ -209,6 +209,8 @@ def _init_db():
     _migrate_add_column(conn, "lead_pool", "kw_type", "TEXT DEFAULT 'tail'")
     # 2026-08-23 用户定调: 订阅双轨 — seo(热门→SEO 内容) / outreach(冷门→获客邮件)
     _migrate_add_column(conn, "product_subs", "track_type", "TEXT DEFAULT 'outreach'")
+    # 2026-08-29 (email-sub-linkage-fix): 订阅关联官网域名 — 邮箱 JOIN 键 (冷门轨门槛)
+    _migrate_add_column(conn, "product_subs", "domain", "TEXT DEFAULT ''")
     # 2026-08-28 (sub138 综合修复 5.2): lead_pool 加 body — 用户评分可看正文
     _migrate_add_column(conn, "lead_pool", "body", "TEXT DEFAULT ''")
     conn.execute("""CREATE TABLE IF NOT EXISTS scoring_feedback (
