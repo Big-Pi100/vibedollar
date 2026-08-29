@@ -2,7 +2,7 @@
 
 > 状态: v4 定稿（基于 2 子代理 + cognlay/hunter/saleshandy 研究 + SchedPilot 复盘）
 > 核心: 短版（<100 词）+ 证据开场（不提"我"）+ 软 CTA + 1 证据链接
-> 收件人: Truebase (inquire@truebase.com) / Netcore Cloud (delight@netcorecloud.com)
+> 收件人: Truebase (**待定** —— inquire@truebase.com 已撤, 属错配, 见下方 ⑤ 调研) / Netcore Cloud (delight@netcorecloud.com)
 > 发件/署名: hello@vibedollar.net（Resend）
 > 红线: 全个性化 + 真实需求证据 + 非推销 + ≤5/周 + 披露（极简中段）
 
@@ -158,10 +158,49 @@ vibedollar — find the customers who are already looking for you
 ✅ 署名 + slogan（用户确认: "vibedollar — find the customers who
    are already looking for you"）
 ✅ 无方法论泄露 / 无真实用户数据 / 全个性化
-✅ 收件人邮箱核实（Truebase inquire@ / Netcore delight@——官网公开）
+✅ 收件人邮箱核实（Netcore delight@ 官网公开; **Truebase 待定**——
+   inquire@truebase.com 为错配 (truebase.com 认知科学公司), 已撤,
+   见文末 "⑤ Truebase 收件人调研 (2026-08-29)"）
 ⚠️ 发送前: 用户最终确认 → outreach_mail.py（Resend——本周 2/5 封）
 ⚠️ 基准预期: 首封回复率 3-8% 即正常（行业平均 3-4%）——靠跟进提总量
 ```
 
 *修订: v1 需求报告 → v2 补能力/痛点/dogfooding → v3 长版报告载体 →
 v4 研究定稿（短版证据开场——2 子代理 + cognlay/hunter 交叉验证）。*
+
+---
+
+## ⑤ Truebase 收件人调研（2026-08-29 — case-url-fix 待办⑤）
+
+**结论: 未找到 Wissam Tabbara（truebase.io 创始人 & CEO）公开确认的
+个人/销售邮箱。Truebase 收件人保持「待定」, W2 只发 Netcore（C 方案止血）。**
+
+### 事实确认（与错配无关的另一条核实链）
+- truebase.io = AI GTM/B2B 销售代理平台; 创始人 & CEO Wissam Tabbara;
+  Seattle, 2021 年成立, 种子轮 $1.8M + 天使轮 $475K（prospeo/Crunchbase 数据）。
+- 案例库 truebase.yaml `url: https://truebase.io` 已回填正确（错配根源已除）。
+
+### 已查来源（2026-08-29, 全部实证）
+| 来源 | 结果 | 可信度 |
+|---|---|---|
+| truebase.io 官网首页 /contact | 仅联系表单（无邮箱字面量; 占位 you@company.com）| — |
+| truebase.io /privacy | 唯一公开邮箱 **legal@truebase.io**（法律用——不宜发敲门砖）| 高（官网自证）|
+| Prospeo (prospeo.io/c/truebase) | 公司邮箱域 truebase.io; 格式推断 **{first initial}@truebase.io**（示例 j@truebase.io, 声称 100%）→ 即 **w@truebase.io**; 实际邮箱脱敏 | **中低——推断格式, 未验证, 可能退信** |
+| The Org (theorg.com/org/truebase) | 仅职位信息（Founder & CEO）, 无邮箱 | — |
+| Crunchbase / aiHit / hunter.io / iVoox / me.sh / Apple Podcasts | 均无公开邮箱（登录墙或未披露）| — |
+| GitHub | paul-go/Truth 是 truebase.com 的——已排除, 不混 | — |
+
+### 建议替代路径（不写进邮件, 由人工执行）
+1. **官网表单**: https://truebase.io/contact（Book a Demo 入口——转化意图最高）
+2. **LinkedIn InMail**: 公司页 linkedin.com/company/truebase/; 创始人 Wissam Tabbara 个人页
+   （me.sh 汇总页可见, 个人 URL 未公开抓取到）
+3. **X/Twitter**: @truebaseio（公开 DM）
+4. 若后续必须用邮箱: 唯一可试候选 `w@truebase.io`（prospeo 格式推断）——
+   **但属推断未验证, 发送前需过 outreach_mail.py 同名校验（域名 truebase.io ✓ 会放行）,
+   风险是退信; 建议优先表单/InMail**
+
+### 发送决策
+- W2 只发 **Netcore Cloud**（delight@netcorecloud.com —— 官网公开, 域名与
+  netcorecloud.com 一致, 过校验）→ 本周 1/5 封。
+- Truebase 邮件草稿保留（正文有效）, 收件人行保持「待定」, 待表单/InMail
+  渠道有回复或人工确认邮箱后再发。
