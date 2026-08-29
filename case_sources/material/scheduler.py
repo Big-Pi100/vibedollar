@@ -88,14 +88,13 @@ def run(dry_run: bool = False, keyfile: str = "") -> int:
         return 0
 
     # 默认 key: env 或 keyfile (单账号队列 — 向后兼容)
+    # 2026-08-29 部署修复: 全局 key 非硬门槛 — 队列条目可带 api_key
+    # (多账号 — A 方案) — 无默认 key 且条目缺 api_key 时再报错
     default_key = os.getenv("VIBEDOLLAR_MKT_KEY", "")
     if not default_key:
         kf = Path(keyfile or (ROOT / "data" / ".mkt_key"))
         if kf.exists():
             default_key = kf.read_text(encoding="utf-8").strip()
-    if not default_key:
-        _log("❌ 无营销账号 key (VIBEDOLLAR_MKT_KEY 或 --keyfile)")
-        return 1
 
     # A 方案 (2026-08-29 review): 队列条目可带 api_key — 多账号调度
     # (merge_case_to_sub 按负载分配 10 账号 — 订阅分散 — 每条用所属账号 key)
@@ -109,6 +108,9 @@ def run(dry_run: bool = False, keyfile: str = "") -> int:
         track = item.get("track") or "outreach"
         th = item.get("threshold") or DEFAULT_THRESHOLD
         key = item.get("api_key") or default_key
+        if not key:
+            _log(f"⚠️ 条目缺 api_key 且无默认 key: sub{sub_id} — 跳过")
+            continue
         if not sub_id:
             _log(f"⚠️ 队列条目缺 sub_id: {str(item)[:80]}")
             continue
