@@ -12,7 +12,7 @@ founder:
   background: ''
   prev_experience: ''
 build:
-  tools: []
+  tools: Overview
   team_size: 1
   tech_stack: Tech stack
 business:
@@ -24,7 +24,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Word of mouth / Direct sales / Outbound
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -74,6 +74,14 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-10T02:03:23Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:03:16'
+    build.tools:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:03:16'
 story:
   paragraphs:
   - 'Jonathan Kazarian founded Accelevents to fix a problem many organizers faced:

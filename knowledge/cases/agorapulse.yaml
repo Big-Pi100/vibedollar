@@ -28,7 +28,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Organic social media / Webinars / Product-led growth
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -73,4 +73,8 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-09T01:32:31Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:05:01'
 category: dev_tool

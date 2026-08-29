@@ -29,7 +29,7 @@ model:
   type: ''
   monetization: ''
 acquisition:
-  primary: []
+  primary: Word of mouth / Twitter
   cold_start: ''
   growth_loop: ''
 methodology:
@@ -82,6 +82,10 @@ enrichment:
       status: unresolvable
       sources: []
       updated_at: '2026-08-08T03:20:28Z'
+    acquisition.primary:
+      status: ai_compiled
+      source: starter_story_ai
+      fetched_at: '2026-08-29 11:05:06'
 story:
   paragraphs:
   - Dmytro Gerasymenko founded Ahrefs after years of watching technical decisions
