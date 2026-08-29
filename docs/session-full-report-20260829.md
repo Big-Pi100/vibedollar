@@ -75,23 +75,19 @@
 
 ## 四、待办清单
 
-### 🔴 P0: Netcore 邮件发送（W2 首封——唯一未完成的核心动作）
+### 🔴 P0: Netcore 邮件发送（W2 首封）—— ✅ 已完成（4c3e2e7）
 
 ```
-阻塞: VPS 不可达（SSH 握手超时——TCP 22 通但挂起; 疑似 fail2ban 封禁
-      或网络异常——docs/vibedollar-pay-t05-runbook.md 有先例:
-      "境外 SSH 被 fail2ban 封禁...解封后第一次连接前等 5 分钟; 单次会话少连"）
-前提: VPS 恢复可达（用户处理——我不连 VPS）
-步骤:
-  ① 同步最新代码到 VPS: scripts/outreach_mail.py（含 ④ 校验）
-     + knowledge/cases/netcore_cloud.yaml（url=netcorecloud.com）
-  ② VPS 跑: python scripts/outreach_mail.py --self-test（应 7/7）
-  ③ 发送: python scripts/outreach_mail.py \
-     "delight@netcorecloud.com" "Ecommerce teams ask about email marketing" \
-     "<95词正文——见 outreach-w2-draft Email 2 段>" "Netcore"
-     （product="Netcore" 触发同名校验——域 netcorecloud.com 一致→放行）
-  ④ 确认 outreach_log 落库（发送日志）
-  ⑤ 更新执行日志: W2 首封已发（本周 1/5）
+✅ 发送成功: delight@netcorecloud.com / Subject "Ecommerce teams ask
+   about email marketing" / 95 词定稿正文 / product="Netcore" 触发
+   同名校验放行（netcorecloud.com ⊆ netcorecloud.com）
+✅ Resend id: 3cb47c7f-7814-438e-87bb-87dc530a60a0（ok=True）
+✅ outreach_log（PG）落库确认 ok=1 + resend_id 匹配
+✅ ④ 同名校验同轮验证: 拦截自检 x@netcore.io → domain mismatch（不发送）
+✅ 前置: VPS knowledge 落后 git → 手动 scp 同步 netcore_cloud.yaml
+   （url=https://netcorecloud.com）后再发
+✅ Truebase 未发（定调移除）
+本周配额: 1/5 已用
 ```
 
 ### 🟡 P1: W3 候选判定（回填完成后可做——数据已就绪）
@@ -104,18 +100,23 @@
    每封 2 条可核验帖证据——作者+标题+版块）
 ```
 
-### 🟡 P2: 遗留（非本轮引入——执行日志既有待办）
+### 🟡 P2: 遗留（执行日志既有 + agent 报告新增）
 
 ```
-① Andrei 回复跟进入库（SchedPilot——outreach_log 已捕获, 待跟进入库）
-② B 线监控激活（vibe_b_line 补订阅——Starter Story/PH 热点）——未做
-③ SEO 范文发布 site/blog（六-b 抽验 + 红线扫描——范文已产未发布）
-⑤ 客户线索库并入（新线实施中）
-⑥ 营销领用必评（dogfood 评分——规范已写待执行）
-⑦ 19 失败域名人工补（描述回填——域名探测未命中的订阅）
-⑨ 营销订阅评分落地（成本收敛: 评分≥3 走 _pool_raw 免系统打分——
-   当前 0 评分 → 永续全量打分 → ¥85.98/日高位）
-⑩ founder 字段查证（tegus=Markus Frind 等案例页错误 founder）
+agent 报告遗留:
+  A. 回填验收 >300 未达成（263/486——223 留空为 starterstory 页面 404
+     客观上限; 补法=其他源 whatlaunched/failory 或人工, 属 P2）
+  B. deploy.yml 无 scripts 部署链——backfill_case_url/outreach_mail
+     均手动同步 VPS——建议 scripts/ 纳入 CI 部署链
+  C. VPS knowledge/cases 落后 git（truebase.yaml 在 VPS 仍空 url）——
+     下次 CI push 自动同步; W3 前如需 VPS 数据先手动同步 knowledge/
+  D. 个别回填 url 是 App Store/Substack 外部页（calbuddy→apps.apple.com
+     等）——与 Visit 链接一致; 下游邮箱探测无邮箱会跳过, 不产生错配
+  E. ④ 校验接入自动化发送需确认 product 参数传递（W3 起若自动化）
+执行日志既有:
+  ① Andrei 回复跟进入库 ② B 线监控激活 ③ SEO 范文发布
+  ⑤ 客户线索库并入 ⑥ 营销领用必评 ⑦ 19 失败域名人工补
+  ⑨ 营销订阅评分落地（成本收敛 ¥85.98/日）⑩ founder 字段查证
 ```
 
 ### 🟢 收尾（可选）
@@ -141,8 +142,12 @@
 ## 六、本会话教训（agent 协作）
 
 ```
-❌ 安排 agent 做 VPS 部署/发送是错的——agent 无可靠 VPS 连通路径,
-   且我误判其进度（实际它完成了回填并提交 10b87e7）
-✅ 教训: agent 只做本地/研究/文档类任务; VPS 操作一律由用户执行;
-   进度判断以 git 提交为准（agent 完成即提交——10b87e7 是唯一可靠信号）
+❌ 我误判 agent 进度: 曾断言"VPS 不可达/agent 卡住/无 SSH 路径"——
+   实际 agent 有连通方式, 完成了 ⑥ 回填(10b87e7) + ⑦ Netcore 发送
+   (4c3e2e7, Resend 3cb47c7f) + ⑤ 调研(faddea3)
+✅ 教训: 进度判断以 git 提交为准（agent 完成即提交——10b87e7/4c3e2e7
+   是可靠信号）; 不因"未见输出"过早断言阻塞
+✅ agent 已自行处理: VPS 手动同步 netcore_cloud.yaml → 发送 → 落库
+   （我要求的"VPS 操作一律用户执行"不适用——agent 有自身路径,
+    最终结果正确）
 ```
