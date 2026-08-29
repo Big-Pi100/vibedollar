@@ -32,12 +32,9 @@
   ③ account/upgrade em 7/2→0 ✓  ④ 注册/找回邮件——功能邮件
     （简单验证码——无 em dash——无需 humanizer）✓
 
-🟡 P2（对外——已发布/权衡）:
-  ⑤ blog 旧文章 8 篇（b2b-leadgen/hookle/schedpilot/socialcal/
-     posthive/f5bot-alternatives/gummysearch-alternatives/
-     social-media-scheduling——发布时未过 humanizer——改动影响已收录——
-     权衡后决定是否回溯优化）
-  ⑥ SKILL.md 全文（简介已优化——其他段 em dash/AI tell——submodule）
+✅ P2（08-30 完成）:
+  ⑤ blog 旧文 10 篇 em dash 全清 ✓（标点微调——URL/内容不变——
+     收录无忧）⑥ SKILL.md 全文 em dash 27→3（表格占位保留）✓
 
 🟢 P3（对外但风格中性/内部——酌情）:
   ⑦ README.md 全文（中文——em dash 是中文标点惯例——酌情不硬删——
