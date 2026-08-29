@@ -89,14 +89,15 @@ jobs:
 
       # ③ 素材采集/脚本同步 (2026-08-29 补 — 用户指出真实缺口):
       # case_sources + scripts 此前不在 CI — VPS 靠手动 tar (易漏/易错)
-      # 部署前语法验证 (py_compile — 防坏代码上线), 排除 __pycache__/ops
+      # 部署前语法验证 (py_compile — 防坏代码上线), 排除 __pycache__
+      # 2026-08-29 review 补强: glob 覆盖 case_sources 全部 py (9 顶层
+      # + material 全部) — 不再只验证 4 个 — 加 gen_queue.py
       - name: Deploy scripts & case_sources to VPS
         run: |
-          python -m py_compile \
-            case_sources/material/collector.py case_sources/material/run.py \
-            case_sources/material/scheduler.py case_sources/material/ranking.py \
+          python -m py_compile case_sources/*.py case_sources/material/*.py \
             scripts/backfill_sub_domain.py scripts/gen_emails_by_sub.py \
             scripts/outreach_mail.py scripts/email_screen_cases.py \
+            scripts/gen_queue.py \
             || { echo '❌ 语法验证失败 — 中止部署'; exit 1; }
           echo "${{ secrets.VPS_SSH_KEY }}" > /tmp/ssh_key
           chmod 600 /tmp/ssh_key
