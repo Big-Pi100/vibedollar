@@ -85,3 +85,27 @@ Best,
 
 *备注: 邮件框架符合敲门砖逻辑（真实需求证据 → 轻量价值 → 软 CTA）——
 证据已补全（Truebase 3 条 + Netcore 3 条——公开 URL）。*
+
+---
+
+## 抽验记录（2026-08-29 六-b 流程）
+
+```
+✅ ① URL 结构合法（/comments/{id}/{slug}/——自动化）
+✅ ② post_store 采集记录存在（6 条全有——采集时帖真实——created_utc
+   1786xxx ≈ 2026-08）
+✅ ③ 内容与产品相关（agent 评分 strong 90+——需求表达明确）
+⚠️ ⑤ curl 层验证不可行（Reddit 全面反爬 403——www/old/.json/jina 全挡
+   ——六-b 预期"发布前人工打开确认"）
+⚠️ 帖可能采集后被删（低概率）——发布前人工浏览器打开 6 条 URL 最终确认:
+
+[Truebase 邮件]
+1. https://www.reddit.com/r/digital_marketing/comments/1vpollz/
+2. https://www.reddit.com/r/AskMarketing/comments/1vyw3pt/
+3. https://www.reddit.com/r/GrowthHacking/comments/1ns65fr/
+
+[Netcore 邮件]
+4. https://www.reddit.com/r/ecommercemarketing/comments/1vnc0ce/
+5. https://www.reddit.com/r/ecommerce/comments/1vt29z8/
+6. https://www.reddit.com/r/Emailmarketing/comments/1w04hkm/
+```
