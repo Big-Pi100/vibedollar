@@ -109,6 +109,94 @@ competitor_verified: '2026-08-30'   # 核实日期（深度分析确认）
 | ② 强校验 | merge_case_to_sub 对 is_competitor=true 案例返回拒绝; email_screen/垂直文/敲门砖过滤——营销入口生效、comp_01 监控入口不受限 |
 | ③ 自动提示 | 新入库疑似竞品进待确认队列（不自动标——宁缺毋错）|
 
+## 四b、细化实施步骤（可执行）
+
+### 步骤 1: backfill_competitor.py（打标签——范围已核实）
+
+```
+范围（2026-08-30 实测——深度分析 21 个竞品/误判中, 案例库只在库 2 个）:
+  ✅ gummysearch.yaml → is_competitor: true, competitor_type: direct
+  ✅ scalestack.yaml → is_competitor: false（误判——防再误判）
+  （其余 19 个不在案例库——不造案例——见 §〇: 不在库=不参与选材）
+
+实现:
+  scripts/backfill_competitor.py:
+    MARKS = {
+      "gummysearch": {"is_competitor": True, "competitor_type": "direct"},
+      "scalestack":  {"is_competitor": False, "competitor_type": ""},
+    }
+    对 knowledge/cases/{id}.yaml: 存在 → 写字段（幂等——已有 is_competitor
+    不覆盖）+ enrichment.fields.is_competitor.status=manual_verified
+    不存在 → skip（不造案例）
+  运行: python scripts/backfill_competitor.py
+  验收: gummysearch.yaml/scalestack.yaml 含 is_competitor 字段
+```
+
+### 步骤 2: merge_case_to_sub 校验（订阅前拦截）
+
+```
+插入点: merge_case_to_sub.py L78 `for product in products:` 循环内,
+  vibe_subscribe 调用前:
+  def _is_competitor(product: str) -> str:
+      """产品名 → 案例库 → is_competitor? 返回类型或 ''。"""
+      slug = product 规范化（小写去空格→连字符/下划线）
+      f = knowledge/cases/{slug}.yaml
+      存在 → 读 is_competitor / competitor_type
+      不存在 → ''（非竞品——不拦截）
+  # 循环内:
+  comp = _is_competitor(product)
+  if comp:
+      print(f"[BLOCKED] 竞品 {product} (type={comp})——不建订阅")
+      continue   # 跳过——不调 vibe_subscribe
+  # 否则正常订阅流程
+入口区分: 本脚本 = 营销订阅入口——校验生效;
+  comp_01 竞品监控订阅不走本脚本（另一入口）——不受影响
+验收: 传 gummysearch 参数 → 输出 [BLOCKED]; 传非竞品 → 正常
+```
+
+### 步骤 3: email_screen_cases 过滤（候选筛选）
+
+```
+email_screen_cases.py: 结果输出前, 对每个 name 调 _case_url(name) 拿到
+  slug → 读 is_competitor → true 则标记"竞品——跳过"（不输出为候选）
+  （email_screen 的 TARGETS 含 Nektr/Voris 等——其中 Nektr/Voris 虽非
+    竞品（深度分析移出）但若案例库标 false 不拦截——正常）
+验收: TARGETS 里加 gummysearch → 输出"竞品跳过"
+```
+
+### 步骤 4: 垂直文/敲门砖选材排除（含人工确认）
+
+```
+垂直文主角选择: 选材逻辑前过滤 is_competitor=true 案例
+  （现状: 垂直文选材在素材管线/人工判断——加"查案例库标签"步骤）
+敲门砖对象: outreach 选收件人时过滤 is_competitor=true
+  （W3 起——v4.4 模板复用——排除竞品）
+验收: 选材清单不含 gummysearch
+```
+
+### 步骤 5: 新入库疑似竞品提示（补丁）
+
+```
+信息源插件（starterstory/whatlaunched 等）入库 apply_to_case 时:
+  规则（description 含: reddit + (lead gen|monitor|intent|线索|
+    alternative) 或 name 含 known competitor 词）→ 写
+  enrichment.fields.is_competitor.suspected=true（待确认——不自动标）
+  + 打印"疑似竞品: {name}——请人工确认后标 is_competitor"
+  人工确认: 编辑 yaml 标 is_competitor true/false
+验收: 入库含"reddit lead generation"描述的案例 → suspected 提示
+```
+
+### 步骤 6: 回归验证
+
+```
+① 订阅 gummysearch → BLOCKED（merge 校验生效）
+② email_screen 跑 TARGETS → gummysearch 跳过
+③ 垂直文/敲门砖选材 → 不含竞品
+④ comp_01 竞品监控订阅 gummysearch → 不受限（另一入口）
+⑤ 误判防复发: scalestack 案例标 false——若未来又被选材 → 放行
+   （但深度分析已确认非竞品——正确）
+```
+
 ## 五、红线保持
 
 ```
