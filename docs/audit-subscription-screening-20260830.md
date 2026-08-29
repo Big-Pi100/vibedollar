@@ -117,3 +117,30 @@
 | 276 | Puff Count | — | 6 | 淘汰
 | 279 | SniperLead Finder | — | 136 | 淘汰
 | 281 | Gymdesk is a gym management software f | https://gymdesk.com | 0 | 淘汰
+
+## 审查修正（2026-08-30 review——Netcore 误退）
+
+```
+❌ 误退: 247 Netcore（80 候选 + 案例 url netcorecloud.com + 官网公开
+   delight@netcorecloud.com（销售邮箱）——全符合保留标准——却被标淘汰
+   并退订。
+根因: 判定脚本 email_ok 白名单硬编码 6 个（crisp/kommodo/gymdesk/
+   truebase/standout/outboundsync）——Netcore 不在白名单（email_screen
+   跑时 Netcore 案例 url 空被 SKIP）——但 W2 已人工确认 delight@ 是
+   官网公开销售邮箱。
+修复:
+  ✅ 重建 Netcore 订阅（sub 282——mkt_01——outreach 轨——公网 MCP）
+  ✅ 旧候选 247 快照保留（lead_pool 不删——可回溯）
+教训: audit 判定应逐条可复核——保留标准 = 案例 url + 官网销售/支持
+  邮箱——判定必须用 email_screen 实测（官网探测）而非硬编码白名单
+  （白名单会过期/漏——Netcore 案例）——未来判定流程:
+  email_screen 探测（官网）→ 邮箱类型过滤（销售/支持保留——
+  dpo/legal/security 退）→ 逐条落盘。
+```
+
+## 最终状态（00:25）
+
+```
+保留 3: 269 Kommodo / 270 Gymdesk / 282 Netcore（重建）
+素材: 全部退订订阅的 lead_pool 快照保留（247 Netcore 80 候选等可回溯）
+```
