@@ -71,18 +71,13 @@ def main() -> int:
             print(f"  ⚠️ {key[:16]}... list 异常 {str(e)[:60]}")
         time.sleep(0.3)
 
-    # 合并现有队列 (保留已有条目 — 如 sub 278 自订阅)
-    cur = json.loads(QPATH.read_text(encoding="utf-8")) if QPATH.exists() else []
-    seen2 = {i.get("sub_id") for i in cur}
-    for it in items:
-        if it["sub_id"] not in seen2:
-            cur.append(it)
-
+    # 2026-08-30 修正: 以公网 active 订阅为准 — 直接覆盖 (合并会残留已退订
+    # 订阅 — 实测 262/267/268/273/274 退订后仍在队列 — scheduler 每轮浪费)
     QPATH.parent.mkdir(parents=True, exist_ok=True)
-    QPATH.write_text(json.dumps(cur, ensure_ascii=False, indent=1),
+    QPATH.write_text(json.dumps(items, ensure_ascii=False, indent=1),
                      encoding="utf-8")
-    print(f"✅ 队列写入: {len(cur)} 条 (公网订阅 {len(items)} + 已有 "
-          f"{len(cur) - len(items)}) → {QPATH}")
+    print(f"✅ 队列写入: {len(items)} 条 (公网 active 订阅 — 权威覆盖) "
+          f"→ {QPATH}")
     return 0
 
 

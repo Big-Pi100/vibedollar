@@ -94,3 +94,22 @@
 📌 教训: 竞品判定必须核实官网/产品实际定位——不能按候选帖主题推断
    （候选帖是"用户需求"不是"竞品能力"——Zyncli 事故同源）
 ```
+
+## 订阅调整记录（2026-08-30——黑名单修正落地）
+
+```
+✅ 退订 5 个误判（公网 MCP——素材保留）:
+   sub262 Zyncli / sub267 RankedByAI / sub268 Scalestack /
+   sub273 Nektr / sub274 Voris AI
+   ——实证非竞品（AI 插图/建站/停放域名/GTM 数据/AI 引用——不同赛道）
+✅ 订阅 3 个真竞品（comp_01——hot_content 轨——公网 MCP）:
+   sub283 reddapi.dev（概念最接近——语义向量 + MCP）
+   sub284 RedLeads（redleads.app——纯 Reddit 意图情报）
+   sub285 Linkeddit（全栈 Reddit 营销——MCP 主打——观察）
+✅ comp_01 最终 8 个 active: 263 LeadSleuth / 264 F5Bot / 265 Syften /
+   266 GummySearch（真同类）+ 278 自订阅 + 283/284/285（新增）
+✅ gen_queue 修复（部署实测）: 合并逻辑残留已退订订阅 →
+   改为公网 active 权威覆盖——队列 16→11 干净
+📌 教训固化: 竞品判定必须核实官网实际定位——不能按候选帖主题推断
+   （候选帖是"用户需求"不是"竞品能力"）
+```
