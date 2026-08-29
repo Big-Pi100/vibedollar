@@ -1,3 +1,10 @@
+> **相关文档**（相互引用）:
+> 📎 [marketing-plan-20260823](marketing-plan-20260823.md)
+> 📎 [marketing-plan-review-after-data-base-20260829](marketing-plan-review-after-data-base-20260829.md)
+> 📎 [seo-plan-20260822](seo-plan-20260822.md)
+
+---
+
 # vibedollar 内容/知识体系调查与现状梳理（2026-08-28）
 
 > 调查背景：用户纠正"文章体系"理解——案例库+订阅线索融合创作（热门博客/冷门邮件）——

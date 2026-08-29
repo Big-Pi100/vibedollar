@@ -1,3 +1,11 @@
+> **相关文档**（相互引用）:
+> 📎 [marketing-plan-review-after-data-base-20260829](marketing-plan-review-after-data-base-20260829.md)
+> 📎 [seo-plan-20260822](seo-plan-20260822.md)
+> 📎 [email-warmup-plan-20260823](email-warmup-plan-20260823.md)
+> 📎 [marketing-execution-log-20260826](marketing-execution-log-20260826.md)
+
+---
+
 # vibedollar 系统性推广计划（v1, 2026-08-23）
 
 > 定位: "帮你找到正在等你的客户"（候选免费, 评分通过才计费）

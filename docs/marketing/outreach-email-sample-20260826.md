@@ -1,3 +1,10 @@
+> **相关文档**（相互引用）:
+> 📎 [marketing-plan-20260823](marketing-plan-20260823.md)
+> 📎 [email-warmup-plan-20260823](email-warmup-plan-20260823.md)
+> 📎 [marketing-execution-log-20260826](marketing-execution-log-20260826.md)
+
+---
+
 # 敲门砖邮件范文（真实痛点开篇——发布前需用户确认文案 + 收件人核实）
 > **状态**: 当前（素材待审）
 

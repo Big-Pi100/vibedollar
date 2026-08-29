@@ -1,3 +1,9 @@
+> **相关文档**（相互引用）:
+> 📎 [seo-plan-20260822](seo-plan-20260822.md)
+> 📎 [seo-cold-start-plan-20260826](seo-cold-start-plan-20260826.md)
+
+---
+
 # Who's Asking for a B2B Lead Finder Like LeadSleuth on Reddit (12 Signals)
 
 > Data source: 12 posts collected from public Reddit communities, Aug 2026. Quotes are verbatim, links included.

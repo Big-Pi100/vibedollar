@@ -1,3 +1,10 @@
+> **相关文档**（相互引用）:
+> 📎 [seo-plan-20260822](seo-plan-20260822.md)
+> 📎 [content-system-investigation-20260828](content-system-investigation-20260828.md)
+> 📎 [marketing-plan-20260823](marketing-plan-20260823.md)
+
+---
+
 # vibedollar SEO/GEO 冷启动加速计划（2026-08-26）
 > **状态**: 当前（W1 执行中）
 

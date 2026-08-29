@@ -1,3 +1,9 @@
+> **相关文档**（相互引用）:
+> 📎 [marketing-plan-20260823](marketing-plan-20260823.md)
+> 📎 [outreach-email-sample-20260826](outreach-email-sample-20260826.md)
+
+---
+
 # 邮箱养号（Warm-up）计划（2026-08-23 启动）
 > **状态**: 当前（W1 养号）
 

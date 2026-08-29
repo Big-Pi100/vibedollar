@@ -1,3 +1,10 @@
+> **相关文档**（相互引用）:
+> 📎 [marketing-plan-20260823](marketing-plan-20260823.md)
+> 📎 [outreach-email-sample-20260826](outreach-email-sample-20260826.md)
+> 📎 [email-warmup-plan-20260823](email-warmup-plan-20260823.md)
+
+---
+
 # vibedollar 推广执行日志（2026-08-26 起——持续追加）
 > **状态**: 当前（持续追加）
 

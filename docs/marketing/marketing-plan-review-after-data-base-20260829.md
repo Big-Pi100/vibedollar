@@ -1,3 +1,10 @@
+> **相关文档**（相互引用）:
+> 📎 [marketing-plan-20260823](marketing-plan-20260823.md)
+> 📎 [seo-plan-20260822](seo-plan-20260822.md)
+> 📎 [content-system-investigation-20260828](content-system-investigation-20260828.md)
+
+---
+
 # 推广计划 Review（数据底座完成后）——2026-08-29
 
 > 前置: 素材底座架构 16 项 + cron 调度全部完成（采集器/素材库/预算/轨道/
