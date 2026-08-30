@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS emails (
 CREATE TABLE IF NOT EXISTS articles (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL,
+    body TEXT DEFAULT '',                -- B2 六-f 全文 (HTML 正文)
     evidence TEXT DEFAULT '[]',
     keywords TEXT DEFAULT '[]',
     status TEXT NOT NULL DEFAULT 'draft',
@@ -143,10 +144,14 @@ def connect() -> sqlite3.Connection:
 
 
 def init_db() -> None:
-    """建表 (幂等)。"""
+    """建表 (幂等) + 兼容已有库的增量列。"""
     conn = connect()
     try:
         conn.executescript(_SCHEMA)
+        # 增量列兼容 (2026-08-31): articles.body — B2 六-f 全文存储
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(articles)").fetchall()}
+        if "body" not in cols:
+            conn.execute("ALTER TABLE articles ADD COLUMN body TEXT DEFAULT ''")
         conn.commit()
     finally:
         conn.close()

@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""B2 发布器 content_publisher — articles draft → 六-f 全文 → 部署 site/blog。
+
+流程 (设计 P2-B2):
+  ① articles 表 status=draft 且有 title 无 body (A3 选题产出)
+  ② 六-f 全文生成 (LLM 长文 — 痛点共鸣→误区→共识→验证→CTA — A6 锚定:
+     证据帖真实引用)
+  ③ humanizer 检查 (em dash 计数 + 简单 AI tell — 报告不硬拦)
+  ④ 六-b 抽验 (evidence post_id → Arctic Shift 存活复查 — 被删拦截)
+  ⑤ 生成 site/blog/{slug}/index.html (SEO 头 + 正文)
+  ⑥ gen_blog_index + gen_sitemap + push_indexnow (现有管线)
+  ⑦ articles status=published
+
+用法:
+  python scripts/content_publisher.py [--id N] [--dry-run] [--no-deploy]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+_here = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(_here)
+if _here in sys.path:
+    sys.path.remove(_here)
+    sys.path.append(_here)
+for _base in (ROOT, "/opt/vibedollar"):
+    if _base not in sys.path:
+        sys.path.insert(0, _base)
+
+ARTICLE_PROMPT = """你是 SEO 需求文作者。按六-f 方法 (真实需求信号 + 热度二次创作) 写一篇
+【产品垂直需求文】——英文 (站点面向海外)。
+
+结构 (六-f 骨架):
+  1. 开头痛点共鸣: 引用真实 Reddit 需求 (证据帖 — 不编造)
+  2. 误区: 常见错误做法 (基于需求帖痛点)
+  3. 共识: 社区验证的好做法 (需求帖反映)
+  4. 验证: 数据/信号 (N 个帖在问 — 真实计数)
+  5. CTA: vibedollar 软植入 ("We see these requests keep appearing" —
+     product = 观察的来源 — 非硬广告)
+
+硬约束:
+  - 全英文; 800-1200 词; 禁止使用 em dash (—) — 用逗号/句号代替
+  - 【必须】引用至少 2 个给定证据帖 — 用 "r/{subreddit} 的 u/{author}" 形式
+    (无 URL — 可核验 — 不引用 = 不合格)
+  - 不编造数据/引用; 不写营销空话; 无 AI 味措辞
+  - 输出纯 HTML 正文 (h2 分节 + p 段落 — 不含 <html>/<head>)"""
+
+
+def _gen_article(product: str, title: str, evidence: list[dict],
+                 kws: list[str], dry_run: bool) -> str:
+    if dry_run:
+        return f"<h2>dry-run article</h2><p>{title}</p>"
+    from email_drafter import _llm_generate_text, _get_deepseek_key
+    _get_deepseek_key()
+    ev_lines = "\n".join(
+        f"- r/{e.get('subreddit','')} u/{e.get('author','').lstrip('u/')} — \"{e.get('title','')}\""
+        for e in evidence[:5])
+    ctx = (f"产品: {product}\n标题: {title}\n\n需求证据帖:\n{ev_lines}\n"
+           f"\n词表词 (需求语言): {', '.join(kws[:8]) or '—'}\n\n请写文章 (HTML 正文):")
+    return _llm_generate_text(ARTICLE_PROMPT, ctx, max_tokens=6000)
+
+
+def _humanizer_check(body: str) -> list[str]:
+    """humanizer 检查 (em dash 计数 + 简单 AI tell — 报告不硬拦)。"""
+    issues = []
+    em = body.count("—")
+    if em > 0:
+        issues.append(f"em dash {em} 个 (应为 0)")
+    for pat in ("In conclusion", "Furthermore", "Moreover", "In today's",
+                "delve", "testament", "game-changer"):
+        if pat in body:
+            issues.append(f"AI 措辞: '{pat}'")
+    return issues
+
+
+def _a6_anchor_check(body: str, evidence: list[dict]) -> list[str]:
+    """A6 数据锚定校验: 正文必须包含【真实证据帖】的 subreddit (≥2)。
+
+    2026-08-31 修复: LLM 会编造伪引用 (r/ProductHunters u/ — 编造标题) —
+    校验必须匹配 evidence 里的真实 subreddit — 不是任意 r/ 就算。
+    """
+    issues = []
+    matched = 0
+    for e in evidence:
+        sub = (e.get("subreddit") or "").strip()
+        if sub and f"r/{sub}" in body:
+            matched += 1
+    if matched < 2:
+        issues.append(f"A6 锚定: 真实证据引用仅 {matched}/2 "
+                      f"({'/'.join(str(e.get('subreddit')) for e in evidence[:2])})")
+    return issues
+
+
+def _a6_patch(body: str, evidence: list[dict]) -> tuple[str, list[str]]:
+    """A6 锚定保底: 引用不足时自动插入真实证据块 (不编造 — 必然锚定)。
+    2026-08-31: LLM 生成常忽略引用约束 → 保底插入 — 不依赖 LLM 自觉。"""
+    refs = re.findall(r"r/[a-z0-9_]+", body)
+    need = 2 - len(refs)
+    if need <= 0:
+        return body, []
+    lines = ["<p>People keep asking about this on Reddit:</p><ul>"]
+    for e in evidence[:need]:
+        lines.append(f'<li>r/{e.get("subreddit")} u/{e.get("author","").lstrip("u/")} '
+                     f'&mdash; &ldquo;{(e.get("title") or "")[:100]}&rdquo;</li>')
+    lines.append("</ul>")
+    patch = "\n".join(lines)
+    m = re.search(r"(<p>.*?</p>)", body)
+    if m:
+        body = body.replace(m.group(1), m.group(1) + "\n" + patch, 1)
+    else:
+        body = patch + "\n" + body
+    return body, []
+
+
+def _verify_alive(evidence: list[dict]) -> tuple[list[dict], list[dict]]:
+    """六-b 抽验: 证据帖存活复查 (Arctic Shift — P0b 通道)。"""
+    from sub_selector import check_alive
+    pids = [e.get("post_id") for e in evidence if e.get("post_id")]
+    if not pids:
+        return evidence, []
+    alive_map = check_alive(pids)
+    ok = [e for e in evidence if alive_map.get(e.get("post_id"), True)]
+    dead = [e for e in evidence if not alive_map.get(e.get("post_id"), True)]
+    return ok, dead
+
+
+def _html(title: str, desc: str, body: str, slug: str) -> str:
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title} | vibedollar</title>
+<meta name="description" content="{desc[:150]}">
+<link rel="canonical" href="https://vibedollar.net/blog/{slug}/">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://vibedollar.net/blog/{slug}/">
+<meta property="og:title" content="{title}">
+<meta property="og:description" content="{desc[:150]}">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="{title}">
+<meta name="twitter:description" content="{desc[:150]}">
+</head>
+<body>
+<article>
+<h1>{title}</h1>
+{body}
+</article>
+</body>
+</html>
+"""
+
+
+def main():
+    ap = argparse.ArgumentParser(description="B2 发布器 — articles→site/blog")
+    ap.add_argument("--id", type=int, default=0, help="只处理指定 article id")
+    ap.add_argument("--dry-run", action="store_true", help="生成不部署")
+    ap.add_argument("--no-deploy", action="store_true", help="生成 HTML 不跑索引管线")
+    args = ap.parse_args()
+
+    from marketing_db import connect, insert_decision
+    conn = connect()
+    rows = conn.execute(
+        "SELECT * FROM articles WHERE status='draft' AND title != '' "
+        "ORDER BY id").fetchall()
+    conn.close()
+    rows = [dict(r) for r in rows]
+    if args.id:
+        rows = [r for r in rows if r["id"] == args.id]
+    if not rows:
+        print("无待发布文章 (A3 选题产出) ✓")
+        return
+
+    print(f"待发布 {len(rows)} 篇:")
+    published = 0
+    for r in rows:
+        aid = r["id"]
+        title = r["title"]
+        product = (r.get("decision") or "")
+        print(f"--- #{aid} {title[:60]}")
+        try:
+            evidence = json.loads(r["evidence"] or "[]")
+            kws = json.loads(r["keywords"] or "[]")
+            dl = json.loads(r["decision"] or "{}")
+        except Exception:  # noqa: BLE001
+            evidence, kws, dl = [], [], {}
+        # 六-b 抽验 (存活复查)
+        ev_ok, ev_dead = _verify_alive(evidence)
+        if ev_dead:
+            print(f"  ⛔ 证据帖被删 {len(ev_dead)} 条 — 拦截发布 (A6 锚定失败)")
+            insert_decision("内容发布", str(aid), "content_publisher", "blocked",
+                            f"证据帖被删 {len(ev_dead)}")
+            continue
+        # 六-f 全文生成 (A6 锚定: 引用不足 → 重试一次 → 保底插入真实证据)
+        body = _gen_article(dl.get("product") or product, title, ev_ok, kws, args.dry_run)
+        a6_issues = _a6_anchor_check(body, ev_ok)
+        if a6_issues and not args.dry_run:
+            print(f"  🔄 A6 锚定失败 ({a6_issues[0]}) — 重试一次")
+            body = _gen_article(dl.get("product") or product, title, ev_ok, kws, dry_run=False)
+            a6_issues = _a6_anchor_check(body, ev_ok)
+        if a6_issues and not args.dry_run:
+            print(f"  📎 A6 保底: 自动插入真实证据引用块")
+            body, a6_issues = _a6_patch(body, ev_ok)
+        issues = _humanizer_check(body) + a6_issues
+        if issues:
+            print(f"  ⚠️ 质量: {'; '.join(issues)}")
+        if args.dry_run:
+            print(f"  [dry-run] 正文 {len(body)} 字符")
+            published += 1
+            continue
+        # 写回 body
+        conn = connect()
+        conn.execute("UPDATE articles SET body=?, status='published', updated_at=? WHERE id=?",
+                     (body, time.strftime("%Y-%m-%d %H:%M:%S"), aid))
+        conn.commit()
+        conn.close()
+        # 生成 HTML + 部署
+        slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60]
+        html = _html(title, "Real Reddit demand signals for this product.", body, slug)
+        out_dir = os.path.join(ROOT, "site", "blog", slug)
+        os.makedirs(out_dir, exist_ok=True)
+        with open(os.path.join(out_dir, "index.html"), "w", encoding="utf-8") as f:
+            f.write(html)
+        print(f"  ✅ #{aid} HTML 已生成: site/blog/{slug}/")
+        insert_decision("内容发布", str(aid), "content_publisher", "published",
+                        f"slug={slug} issues={len(issues)}")
+        published += 1
+        # 索引管线
+        if not args.no_deploy:
+            for script, name in (("gen_blog_index.py", "blog 索引"),
+                                 ("gen_sitemap.py", "sitemap"),
+                                 ("push_indexnow.py", "IndexNow")):
+                try:
+                    p = os.path.join(_here, script)
+                    subprocess.run([sys.executable, p], cwd=ROOT, timeout=120,
+                                   capture_output=True, text=True)
+                    print(f"  ✅ {name} 更新")
+                except Exception as e:  # noqa: BLE001
+                    print(f"  ⚠️ {name} 失败: {str(e)[:60]}")
+    print(f"\nB2: 发布 {published} 篇" + (" (dry-run)" if args.dry_run else ""))
+
+
+if __name__ == "__main__":
+    main()

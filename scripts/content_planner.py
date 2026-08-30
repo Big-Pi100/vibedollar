@@ -116,13 +116,27 @@ def main():
             hot = [p for p in leads if int(p.get("score") or 0) >= 90] or leads[:5]
             if not hot:
                 continue
-            ev_list = [{
-                "author": f"u/{p.get('author','').lstrip('u/')}",
-                "subreddit": p.get("subreddit") or "",
-                "title": (p.get("title") or "")[:150],
-                "post_id": str(p.get("id") or p.get("post_id") or ""),
-                "score": int(p.get("score") or 0),
-            } for p in hot[:5]]
+            ev_list = []
+            for p in hot[:5]:
+                # post_id 必须从 url 提取 (Reddit 真实 post id — lead.id 是内部 id —
+                # 抽验 posts/ids 需要 t3_ 真实 id — 2026-08-31 修复)
+                pid = ""
+                url = p.get("url") or ""
+                m = re.search(r"/comments/([a-z0-9]+)", url)
+                if m:
+                    pid = m.group(1)
+                if not pid:
+                    continue  # 无真实 post_id — 无法抽验 — 不入选 (宁缺勿猜)
+                ev_list.append({
+                    "author": f"u/{p.get('author','').lstrip('u/')}",
+                    "subreddit": p.get("subreddit") or "",
+                    "title": (p.get("title") or "")[:150],
+                    "post_id": pid,
+                    "score": int(p.get("score") or 0),
+                })
+            if not ev_list:
+                print("  无可用证据 (缺真实 post_id) — 跳过")
+                continue
             ev_titles = [e["title"] for e in ev_list]
             # 词表词 (lead 自带 kw — 需求语言)
             kws = []
@@ -145,7 +159,8 @@ def main():
                 "VALUES (?,?,?,?,?,?,?)",
                 (title, json.dumps(ev_list, ensure_ascii=False),
                  json.dumps(kws, ensure_ascii=False), "draft",
-                 json.dumps({"source": "content_planner", "sub_id": sub_id}, ensure_ascii=False),
+                 json.dumps({"source": "content_planner", "sub_id": sub_id,
+                             "product": product}, ensure_ascii=False),
                  __import__("time").strftime("%Y-%m-%d %H:%M:%S"),
                  __import__("time").strftime("%Y-%m-%d %H:%M:%S")))
             conn.commit()
