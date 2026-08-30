@@ -545,9 +545,15 @@
 
   // ── Step D: 支付 ────────────────────────────────────────────────────
   function selectPlan(plan) {
+    if (plan === 'free') {
+      // Free 档注册即得, 无需在此解锁 — 点击提示而非选中
+      showMsg('pay-msg', 'Free tier is yours at signup: 30 delivered leads / month demo. No payment needed; upgrade when you need more.', false);
+      return;
+    }
     if (VALID_PLANS.indexOf(plan) === -1) {
       return;
     }
+    clearMsg('pay-msg');
     state.plan = plan;
     var cards = document.querySelectorAll('.plan-card');
     for (var i = 0; i < cards.length; i++) {
