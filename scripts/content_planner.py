@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""A3 选题器 content_planner — 订阅候选 → 内容选题 (articles 表 draft)。
+
+流程 (设计 P2-A3):
+  ① 遍历 mkt_01~10 active 订阅 → claim_leads (评分后相关候选)
+  ② 高分帖 (score≥90 — 需求证据 — 热度基因) + kw (词表词 — 需求语言)
+  ③ A3b 治理: 产品 slug 查 site/blog/ — 已有需求文 → 更新标注 (不新建);
+     新产品 → 新建选题 (需求文一产品一篇)
+  ④ LLM 生成标题 (六-f 需求文风格 — 文本通道 _llm_generate_text)
+  ⑤ 写 articles 表 (status=draft — evidence/kw/decision — 正文由 B2 生成)
+
+用法:
+  python scripts/content_planner.py [--dry-run] [--sub N]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+
+_here = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(_here)
+# VPS 防遮蔽 (scripts/inspect.py — 标准库优先)
+if _here in sys.path:
+    sys.path.remove(_here)
+    sys.path.append(_here)
+for _base in (ROOT, "/opt/vibedollar"):
+    if _base not in sys.path:
+        sys.path.insert(0, _base)
+
+MKT_KEYS = [f"vibedollar_mkt_{i:02d}_" + "m" * 24 for i in range(1, 11)]
+BLOG_DIR = os.path.join(ROOT, "site", "blog")
+
+TITLE_PROMPT = """你是内容选题器。为【产品垂直需求文】生成标题——"《X 在 Reddit 上被需要》"
+风格的 SEO 长尾文章 (六-f: 真实需求信号 + 热度二次创作)。
+
+规则:
+  - 英文标题 (站点面向海外)
+  - 含产品领域 + 需求主题 (SEO 长尾命中)
+  - ≤12 词 — 有信息量不标题党
+  - 只输出标题文本 — 不要其他
+
+输入: 产品描述 + 需求证据帖标题 (真实 Reddit 需求)"""
+
+
+def _gen_title(product: str, evidence_titles: list[str], dry_run: bool) -> str:
+    if dry_run:
+        return f"[dry-run] {product.split('(')[0].strip()[:30]} Reddit demand"
+    from email_drafter import _llm_generate_text, _get_deepseek_key
+    _get_deepseek_key()
+    ctx = (f"产品: {product}\n\n需求证据帖 (真实 Reddit 帖):\n"
+           + "\n".join(f"- {t[:120]}" for t in evidence_titles[:5])
+           + "\n\n请生成标题:")
+    text = _llm_generate_text(TITLE_PROMPT, ctx, max_tokens=120)
+    title = text.strip().strip('"').strip("'").split("\n")[0][:120]
+    return title
+
+
+def _blog_exists(product: str) -> bool:
+    """A3b 治理: 产品 → site/blog 是否已有需求文 (一产品一篇 — 不重复)。"""
+    slug = re.sub(r"[^a-z0-9]+", "-", (product.split("(")[0] or product).strip().lower()).strip("-")
+    if not slug:
+        return False
+    # 需求文模式: {slug}-reddit-demand / {slug}-demand
+    for d in os.listdir(BLOG_DIR) if os.path.isdir(BLOG_DIR) else []:
+        if d.startswith(f"{slug}-") and ("demand" in d or slug in d):
+            return True
+    return False
+
+
+def main():
+    ap = argparse.ArgumentParser(description="A3 选题器 — 候选→选题→articles draft")
+    ap.add_argument("--dry-run", action="store_true", help="不写库 (调试)")
+    ap.add_argument("--sub", type=int, default=0, help="只处理指定 sub_id")
+    args = ap.parse_args()
+
+    from case_sources.material.collector import MaterialCollector
+    from marketing_db import insert_decision
+
+    mc = MaterialCollector(api_keys=MKT_KEYS)
+    made = 0
+    skip_existing = 0
+    for key in MKT_KEYS:
+        try:
+            subs = mc.list_subscriptions(key)
+        except Exception as e:  # noqa: BLE001
+            print(f"  ⚠️ {key[:18]}... 订阅列表失败: {str(e)[:50]}")
+            continue
+        for s in subs:
+            if s.get("status") != "active":
+                continue
+            sub_id = s.get("id")
+            if args.sub and sub_id != args.sub:
+                continue
+            product = s.get("product", "")
+            print(f"=== sub {sub_id} ({key[:14]}...) {product[:40]}")
+            # A3b 治理: 已有需求文 → 更新标注 (不新建)
+            if _blog_exists(product):
+                print(f"  ⏭️ site/blog 已有该产品需求文 — 不新建 (A3b 一产品一篇)")
+                skip_existing += 1
+                continue
+            try:
+                r = mc.claim_leads(sub_id, limit=15, key=key, include_pending=True)
+            except Exception as e:  # noqa: BLE001
+                print(f"  ⚠️ 领候选失败: {str(e)[:60]}")
+                continue
+            posts = (r.get("posts") if isinstance(r, dict) else None) or []
+            pending = (r.get("pending") if isinstance(r, dict) else []) or []
+            leads = posts + pending
+            if not leads:
+                print("  候选 0 — 跳过")
+                continue
+            # 高分帖 (score≥90 — 需求证据 — 热度基因) — 无 score 字段时取全部
+            hot = [p for p in leads if int(p.get("score") or 0) >= 90] or leads[:5]
+            if not hot:
+                continue
+            ev_list = [{
+                "author": f"u/{p.get('author','').lstrip('u/')}",
+                "subreddit": p.get("subreddit") or "",
+                "title": (p.get("title") or "")[:150],
+                "post_id": str(p.get("id") or p.get("post_id") or ""),
+                "score": int(p.get("score") or 0),
+            } for p in hot[:5]]
+            ev_titles = [e["title"] for e in ev_list]
+            # 词表词 (lead 自带 kw — 需求语言)
+            kws = []
+            for p in leads:
+                k = p.get("kw") or p.get("keywords")
+                if isinstance(k, list):
+                    kws.extend(str(x) for x in k)
+                elif isinstance(k, str) and k:
+                    kws.append(k)
+            kws = list(dict.fromkeys(kws))[:8]
+            title = _gen_title(product, ev_titles, args.dry_run)
+            if args.dry_run:
+                print(f"  [dry-run] 选题: {title}")
+                made += 1
+                continue
+            from marketing_db import connect
+            conn = connect()
+            cur = conn.execute(
+                "INSERT INTO articles (title, evidence, keywords, status, decision, created_at, updated_at) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (title, json.dumps(ev_list, ensure_ascii=False),
+                 json.dumps(kws, ensure_ascii=False), "draft",
+                 json.dumps({"source": "content_planner", "sub_id": sub_id}, ensure_ascii=False),
+                 __import__("time").strftime("%Y-%m-%d %H:%M:%S"),
+                 __import__("time").strftime("%Y-%m-%d %H:%M:%S")))
+            conn.commit()
+            aid = int(cur.lastrowid)
+            conn.close()
+            insert_decision("内容选题", str(aid), "content_planner", "ok",
+                            f"sub={sub_id} 证据 {len(ev_list)} 条 词表 {len(kws)}")
+            print(f"  ✅ 选题 #{aid}: {title}")
+            made += 1
+    print(f"\nA3: 新选题 {made} / 已有跳过 {skip_existing}" + (" (dry-run)" if args.dry_run else ""))
+
+
+if __name__ == "__main__":
+    main()
