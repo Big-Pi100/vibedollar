@@ -192,6 +192,33 @@ def update_email_status(email_id: int, status: str, extra: dict | None = None) -
         conn.close()
 
 
+def update_email_content(email_id: int, subject: str, body: str,
+                         decision_log: dict | None = None) -> bool:
+    """A2 草稿器填充 subject/body (并更新 decision_log)。"""
+    conn = connect()
+    try:
+        dl = None
+        if decision_log:
+            row = conn.execute(
+                "SELECT decision_log FROM emails WHERE id = ?", (email_id,)).fetchone()
+            if row and row["decision_log"]:
+                try:
+                    dl = json.loads(row["decision_log"])
+                except Exception:  # noqa: BLE001
+                    dl = {}
+            dl = dl or {}
+            dl.update(decision_log)
+        cur = conn.execute(
+            "UPDATE emails SET subject = ?, body = ?, decision_log = ?, updated_at = ? "
+            "WHERE id = ?",
+            (subject, body,
+             json.dumps(dl or {}, ensure_ascii=False), _now(), email_id))
+        conn.commit()
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
 def list_emails(status: str | None = None) -> list[dict]:
     conn = connect()
     try:
