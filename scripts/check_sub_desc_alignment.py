@@ -9,7 +9,8 @@
 用法:
   python scripts/check_sub_desc_alignment.py            # 全量 mkt_01~10
   python scripts/check_sub_desc_alignment.py --key mkt_08  # 单账号
-  python scripts/check_sub_desc_alignment.py --dry-run  # 只打印不落盘
+  python scripts/check_sub_desc_alignment.py --out <path>  # 落盘报告
+LLM 失败即报错退出 (Review 定调 2026-08-30: 不降级 — 无 dry-run)。
 """
 from __future__ import annotations
 
@@ -82,15 +83,20 @@ def _load_case(slug: str) -> dict | None:
 
 
 # ── LLM 判定 ─────────────────────────────────────────────────────────
-def _llm_judge(sub_desc: str, case_desc: str, cfg, dry_run: bool) -> dict:
-    """LLM 判断订阅描述与案例库描述是否描述同一产品的同一件事。"""
-    if dry_run or not getattr(cfg, "deepseek_key", ""):
-        return {"verdict": "uncertain", "reason": "dry-run 或无 DEEPSEEK_API_KEY — 未调用 LLM"}
+def _llm_judge(sub_desc: str, case_desc: str, cfg) -> dict:
+    """LLM 判断订阅描述与案例库描述是否描述同一产品的同一件事。
+
+    2026-08-30 Review 定调: LLM 失败必须明确报错 — 不静默降级
+    (uncertain 只作 LLM 判定的正常输出态 — 信息不足/边界 — 不是失败兜底)。
+    """
+    if not getattr(cfg, "deepseek_key", ""):
+        sys.exit("ERROR: 无 DEEPSEEK_API_KEY — 校验必须调用 LLM (不降级)。"
+                 "请在 .env 或环境变量配置。")
     try:
         from pipeline.llm import call_llm
-    except ImportError:
-        sys.path.insert(0, ROOT)
-        from pipeline.llm import call_llm
+    except ImportError as e:
+        sys.exit(f"ERROR: 无法导入 pipeline.llm — 校验必须调用 LLM (不降级)。"
+                 f"请确认依赖 (pip install requests) — {e}")
 
     prompt = (
         "你是产品定位一致性校验器。判断两个产品描述是否描述【同一个产品的同一件事/定位】。\n"
@@ -110,16 +116,15 @@ def _llm_judge(sub_desc: str, case_desc: str, cfg, dry_run: bool) -> dict:
         resp = call_llm(prompt, context, cfg)
         if isinstance(resp, dict) and resp.get("verdict") in ("consistent", "conflict", "uncertain"):
             return resp
-        return {"verdict": "uncertain", "reason": f"LLM 返回异常: {str(resp)[:120]}"}
+        sys.exit(f"ERROR: LLM 返回异常 — 校验失败不降级: {str(resp)[:200]}")
     except Exception as e:
-        return {"verdict": "uncertain", "reason": f"LLM 调用失败: {str(e)[:120]}"}
+        sys.exit(f"ERROR: LLM 调用失败 — 校验失败不降级: {str(e)[:200]}")
 
 
 # ── 主流程 ───────────────────────────────────────────────────────────
 def main():
     ap = argparse.ArgumentParser(description="订阅描述一致性校验 (官网确认规则 §三②)")
     ap.add_argument("--key", default="", help="账号序号 (mkt_08) 或完整 key; 空=全部 mkt_01~10")
-    ap.add_argument("--dry-run", action="store_true", help="不调 LLM 不落盘")
     ap.add_argument("--out", default="", help="报告落盘路径 (默认 docs/reports/sub-desc-alignment-YYYYMMDD.md)")
     args = ap.parse_args()
 
@@ -162,7 +167,7 @@ def main():
                 row["verdict"] = "nocase"
                 stats["nocase"] += 1
             else:
-                judge = _llm_judge(sub_desc, case.get("description", ""), cfg, args.dry_run)
+                judge = _llm_judge(sub_desc, case.get("description", ""), cfg)
                 row["verdict"] = judge.get("verdict", "uncertain")
                 row["reason"] = judge.get("reason", "")
                 row["case_desc"] = case.get("description", "")[:120]
@@ -186,7 +191,7 @@ def main():
         print(f"    → {c.get('reason','')}")
 
     # 落盘
-    if not args.dry_run and args.out:
+    if args.out:
         with open(args.out, "w", encoding="utf-8") as f:
             f.write("# 订阅描述一致性校验报告\n\n")
             f.write(f"统计: {json.dumps(stats, ensure_ascii=False)}\n\n")
