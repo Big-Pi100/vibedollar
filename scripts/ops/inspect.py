@@ -209,7 +209,9 @@ def main():
                  ("; ".join(f"{k}={v}" for k, v in (seo.get("crawlers") or {}).items()) if seo.get("crawlers") else "无"))
     if seo:
         for name, item in seo.items():
-            if isinstance(item, dict):
+            # 2026-08-30 修复: 渲染段与告警循环一致 — 统计项 (crawlers/
+            # visits — 无 code 键) 跳过 — 之前渲染 "crawlers: HTTP None"
+            if isinstance(item, dict) and "code" in item:
                 extra = ""
                 if name == "robots" and "has_sitemap_ref" in item:
                     extra = f" sitemap_ref={'✅' if item.get('has_sitemap_ref') else '❌'}"

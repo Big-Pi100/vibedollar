@@ -55,7 +55,11 @@ try:
     # 3. 数据
     for k, sql in [
         ("lead_new", "SELECT COUNT(*) FROM lead_pool WHERE status='new'"),
-        ("lead_sent", "SELECT COUNT(*) FROM lead_pool WHERE status='sent'"),
+        # 2026-08-30: sent 只统计活跃订阅 (退订订阅的 sent 残留不可评 —
+        # 已退订重建多次产生误报 — R21 判定失真)
+        ("lead_sent", "SELECT COUNT(*) FROM lead_pool lp JOIN product_subs ps "
+                      "ON ps.id=lp.sub_id WHERE lp.status='sent' "
+                      "AND ps.status='active'"),
         ("lead_delivered", "SELECT COUNT(*) FROM lead_pool WHERE status='delivered'"),
         ("post_store", "SELECT COUNT(*) FROM post_store"),
         ("word_pending", "SELECT COUNT(*) FROM word_queue WHERE status='pending'"),
@@ -179,11 +183,13 @@ except Exception:
     OUT["mail"]["last_verify"] = ""
 
 # 5. 付款链路
+# 2026-08-30: 探测改 GET 服务根 — 原 POST checkout API (无 body → 422
+# 预期 — 非服务故障 — 误报)。语义 = 服务在线可达即可。
 for name, url in [
-    ("creem", "https://mcp.vibedollar.net/creem/checkout"),
-    ("wechat", "https://pay.keyievolution.fun/api/pay/native"),
+    ("creem", "https://mcp.vibedollar.net/"),
+    ("wechat", "https://pay.keyievolution.fun/"),
 ]:
-    code = sh(f"curl -s -m 12 -o /dev/null -w '%{{http_code}}' -X POST '{url}'")
+    code = sh(f"curl -s -m 12 -o /dev/null -w '%{{http_code}}' '{url}'")
     OUT["pay"][name] = code or "fail"
 
 # 6. 资源
