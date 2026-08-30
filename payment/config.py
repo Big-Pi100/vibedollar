@@ -40,10 +40,12 @@ ALLOWED_TIERS = frozenset(TIER_PRICES.keys())
 MAX_TEST_AMOUNT_CENTS = 1_000_000
 
 # Welcome Credit (v1.3): 花 ¥0.01 解锁 $1 测试额度 (产品决策, 与订阅档位解耦)
+# 2026-08-30 取消: 下单入口禁 (Creem ALLOWED_PLANS / 微信 tier 白名单均拦截)。
+# 以下常量仅供**存量订单 webhook 兼容** (历史 welcome_credit 订单入账走
+# _apply_credit_flow), 不再用于新下单。
 # 注意: welcome_credit 不是 tier, 不进 TIER_PRICES / price_cny (不走汇率换算)
 WELCOME_CREDIT_ORDER_TYPE = "welcome_credit"   # 订单类型 (复用 orders.tier 列承载, 零迁移)
-WELCOME_CREDIT_AMOUNT_CENTS = 1               # ¥0.01 = 1 分, 固定写死 (不经 price_cny)
-WELCOME_CREDIT_CREDIT_USD = 1.0               # 入账 $1 额度 (1 分人民币买 $1 额度是产品补贴)
+WELCOME_CREDIT_CREDIT_USD = 1.0               # 存量订单入账 $1 额度 (credit_logs 幂等)
 
 # 自由充值 (v1.1 产品决策: 双渠道自由输入金额, 替代固定档位 topup_5~topup_100)
 # 微信侧: 用户输入人民币金额 ¥1 ~ ¥1000, 金额来源 = 前端传 amount_cents (人民币分)。
