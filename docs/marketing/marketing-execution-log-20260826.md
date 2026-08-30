@@ -390,3 +390,20 @@
 ```
 ⑩ founder 字段查证 (案例页错误 founder — tegus=Markus Frind(PoF) 等)
 ```
+
+## 08-30 订阅描述重建（10:00——素材卡点根因修复）
+
+```
+🔴 根因: 6/11 订阅 desc 超短（5-11 字符——只有产品名——词表无法
+   聚焦——泛 SaaS 帖——scheduler LLM 判 relevant 全 0——素材不积累）
+   ——代码实证 word_initializer L49 context=f"产品: {product}"
+✅ 重建 6 个（退订保留素材——完整描述——同账号同轨）:
+   263→286 LeadSleuth  264→287 F5Bot  265→288 Syften
+   266→289 GummySearch（comp_01——hot_content——监控情报聚焦）
+   269→290 Kommodo  270→291 Gymdesk（mkt——outreach——敲门砖素材）
+✅ 队列 11 条全完整 desc（180-295 字符）——部署 VPS
+⏳ 验证指标（2-3 天观察）: 新候选 relevant 率 > 0 / Kommodo 候选帖主题
+   = AI 演示文稿 / Gymdesk = 健身房管理 / 监控 4 = 讨论竞品
+   ——若仍 0 → 词表/阈值再调（非描述问题）
+📌 教训: 订阅必须带完整产品描述（名称+定位+目标用户+官网）——
+   只有产品名 = 词表泛化 = 素材质量崩（生成器/merge 建订阅时强制）
