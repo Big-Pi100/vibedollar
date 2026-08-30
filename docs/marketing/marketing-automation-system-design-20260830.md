@@ -54,8 +54,12 @@ A0 数据契约（模块间传什么——2026-08-30 review 补全 + SQLite 定�
      并发: SQLite WAL（cron 写 + 控制台审批同时安全）
    保留文件（少量——符合直觉）:
        content_pack.json  待分发内容包（人复制去社区——文件直觉）
-       materials/ 素材 posts.json → **迁移进 marketing.db.materials**
-         （2026-08-30 定调——统一存储——不再 JSON/SQLite 双轨）
+       materials/ 素材（2026-08-30 定调——方案 B——**不用 posts.json**）:
+         run.py 落盘 claimed_{ts}.json → **改写入 marketing.db.materials**
+         （素材直接进库——scheduler/run.py 是营销系统组件——改造写入
+         目标——真统一——不再 JSON 双轨——2026-08-30 用户定调）
+         scheduler 的 .queue/products.json（采集队列——底座已有——
+         保留——它是调度输入非素材存储）
    输入源（只读——沿用）:
        - 案例库: knowledge/cases/*.yaml（本地）
        - 订阅池: vibe_list_subs（公网 MCP——active）
@@ -342,9 +346,10 @@ B6 案例复盘器 case_study_gen.py（低优先级——信任放大）
       marketing_flow.service   # 独立 systemd unit（每日 06:00）
       marketing_flow.log       # 独立日志
     scripts/                   # 执行器（outreach_mail 等——已有）
-    data/materials/            # 素材库（scheduler 生成——迁移进
-                               # marketing.db.materials——collector/run.py
-                               # 改写库——2026-08-30 定调）
+    data/materials/            # 素材库（scheduler 采集——run.py 落盘
+                               # claimed_*.json → **改写入
+                               # marketing.db.materials**——方案 B——
+                               # 2026-08-30 定调——不用 posts.json）
     knowledge/cases/           # 案例库（CI 同步——同机读）
 
 何时才拆独立 VPS（演进条件——当前不满足）:
@@ -359,6 +364,9 @@ B6 案例复盘器 case_study_gen.py（低优先级——信任放大）
 C1 主调度 marketing_flow.py（cron 每日 06:00）
    阶段1 数据: 信息源采集 → 清洗 → 官网确认 → 订阅更新
    阶段2 素材: scheduler 采集 → 评分（已有——VPS）
+     📌 素材落库（方案 B——2026-08-30 定调）: run.py 落盘
+       claimed_*.json → 改写入 marketing.db.materials（素材直接进库
+       ——不用 posts.json——统一存储——随素材链实施改造）
    阶段2b 营销评分（2026-08-30 缺口 D2 补全——素材成本收敛机制）:
      营销订阅领候选（vibe_leads）→ 评分（vibe_submit_score——
      verdict=relevant|irrelevant + score + reason）→ 每订阅评分 ≥3
