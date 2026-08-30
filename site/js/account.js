@@ -554,13 +554,15 @@
         cards0[i].classList.toggle('selected', cards0[i].getAttribute('data-plan') === 'free');
       }
       selectTopup(false);
-      showMsg('pay-msg', 'Free tier is yours at signup: 30 delivered leads / month demo. No payment needed; upgrade when you need more.', false);
+      // 提示显示在卡片正下方 (#free-hint), 不用底部 #pay-msg (看不见)
+      showMsg('free-hint', 'Free tier is yours at signup: 30 delivered leads / month demo. No payment needed; upgrade when you need more.', false);
       return;
     }
     if (VALID_PLANS.indexOf(plan) === -1) {
       return;
     }
     clearMsg('pay-msg');
+    clearMsg('free-hint');
     state.plan = plan;
     var cards = document.querySelectorAll('.plan-card');
     for (var i = 0; i < cards.length; i++) {
@@ -580,7 +582,7 @@
 
   function payCreem() {
     if (state.plan === 'free') {
-      showMsg('pay-msg', 'Free tier needs no payment: it is yours at signup. Upgrade to Starter/Pro when you need more.', false);
+      showMsg('free-hint', 'Free tier needs no payment: it is yours at signup. Upgrade to Starter/Pro when you need more.', false);
       return;
     }
     if (state.plan === 'topup') {
@@ -634,7 +636,7 @@
 
   function payWechat() {
     if (state.plan === 'free') {
-      showMsg('pay-msg', 'Free tier needs no payment: it is yours at signup. Upgrade to Starter/Pro when you need more.', false);
+      showMsg('free-hint', 'Free tier needs no payment: it is yours at signup. Upgrade to Starter/Pro when you need more.', false);
       return;
     }
     if (state.plan === 'topup') {
