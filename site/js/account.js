@@ -546,7 +546,14 @@
   // ── Step D: 支付 ────────────────────────────────────────────────────
   function selectPlan(plan) {
     if (plan === 'free') {
-      // Free 档注册即得, 无需在此解锁 — 点击提示而非选中
+      // Free 档注册即得 — 点击给选中态 + 提示 (state.plan='free' 仅视觉一致;
+      // 付款按钮对 free 有保护, 见 payCreem/payWechat)
+      state.plan = plan;
+      var cards0 = document.querySelectorAll('.plan-card');
+      for (var i = 0; i < cards0.length; i++) {
+        cards0[i].classList.toggle('selected', cards0[i].getAttribute('data-plan') === 'free');
+      }
+      selectTopup(false);
       showMsg('pay-msg', 'Free tier is yours at signup: 30 delivered leads / month demo. No payment needed; upgrade when you need more.', false);
       return;
     }
@@ -572,6 +579,10 @@
   }
 
   function payCreem() {
+    if (state.plan === 'free') {
+      showMsg('pay-msg', 'Free tier needs no payment: it is yours at signup. Upgrade to Starter/Pro when you need more.', false);
+      return;
+    }
     if (state.plan === 'topup') {
       payCreemTopup(); // ?plan=topup 时老按钮走充值流程
       return;
@@ -622,6 +633,10 @@
   }
 
   function payWechat() {
+    if (state.plan === 'free') {
+      showMsg('pay-msg', 'Free tier needs no payment: it is yours at signup. Upgrade to Starter/Pro when you need more.', false);
+      return;
+    }
     if (state.plan === 'topup') {
       payWechatTopup(); // ?plan=topup 时老按钮走充值流程
       return;
