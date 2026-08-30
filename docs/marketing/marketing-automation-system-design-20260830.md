@@ -60,6 +60,15 @@ A0 数据契约（模块间传什么——2026-08-30 review 补全 + SQLite 定�
          目标——真统一——不再 JSON 双轨——2026-08-30 用户定调）
          scheduler 的 .queue/products.json（采集队列——底座已有——
          保留——它是调度输入非素材存储）
+         📌 消费方同步（2026-08-30 review 补——方案 B 完整改造批次）:
+           posts.json 消费者 = run.py（写）+ **scheduler._count_material
+           （读——统计素材量 relevant/score≥90——退订判定依据）**——
+           run.py 改写 db 后 posts.json 不再更新 → _count_material 统计
+           归零 → 退订滚动机制失效——**scheduler._count_material 必须
+           同批次改读 marketing.db.materials**
+         部署顺序: ① 建 marketing.db 表 → ② run.py + scheduler.
+           _count_material 同步改造 → ③ 存量 posts.json 一次性导入 db
+           → ④ 验证（同订阅新旧统计一致）
    输入源（只读——沿用）:
        - 案例库: knowledge/cases/*.yaml（本地）
        - 订阅池: vibe_list_subs（公网 MCP——active）
@@ -367,6 +376,8 @@ C1 主调度 marketing_flow.py（cron 每日 06:00）
      📌 素材落库（方案 B——2026-08-30 定调）: run.py 落盘
        claimed_*.json → 改写入 marketing.db.materials（素材直接进库
        ——不用 posts.json——统一存储——随素材链实施改造）
+       **scheduler._count_material 同批次改读 marketing.db.materials**
+       （退订判定依据——防 posts.json 停更后统计归零——见 A0）
    阶段2b 营销评分（2026-08-30 缺口 D2 补全——素材成本收敛机制）:
      营销订阅领候选（vibe_leads）→ 评分（vibe_submit_score——
      verdict=relevant|irrelevant + score + reason）→ 每订阅评分 ≥3
