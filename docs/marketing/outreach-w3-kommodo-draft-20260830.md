@@ -1,29 +1,30 @@
-# W3 敲门砖邮件草稿：Kommodo（2026-08-30——v4.4 模板）
+# W3 敲门砖邮件草稿：Kommodo（2026-08-30——v4.4 模板·句2 价值型重写）
 
 > 收件人: support@komododecks.com（官网公开——komododecks.com——域名校验 A 方案已通过）
-> 模板: **v4.4——唯一权威模板 [outreach-template-v44](outreach-template-v44.md)（4T 结构——4T 检查见模板文档）**
+> 模板: **v4.4——唯一权威模板 [outreach-template-v44](outreach-template-v44.md)（4T 结构——句2 价值型三用法 + 披露归句1——2026-08-30 更新）**
 > 证据: sub 290（重建后词表聚焦）——2 条直接相关帖（85/80 分）
-> 状态: 草稿 v2（v4.4 重写——待用户审文案 → 抽验 → 发送）
+> 状态: 草稿 v3（v4.4 新规则重写——待用户审文案 → 抽验 → 发送）
 
 ---
 
 ## Email: Kommodo（support@komododecks.com）
 
-**Subject**: People keep asking for a Powerpoint alternative
+**Subject**: People keep asking for Powerpoint alternatives
 
 ```
 Hi Kommodo team,
 
-People on Reddit are openly asking for better ways to create
-presentations and slide decks.
+People on Reddit are openly asking for Powerpoint alternatives and
+slide deck tools on public Reddit threads.
 
 - u/GrowthbyAkanksha, r/edtech — "Is there a worthy alternative to
   Powerpoint for people who don't care about..."
 - u/_-mg-_, r/notebooklm — "Slide deck generation got removed from
   notebooklm?"
 
-We run vibedollar, a Reddit demand-discovery service. We track public
-discussions to find people actively looking for products like yours.
+We run vibedollar, a Reddit demand-discovery service. The leads it
+surfaces are real people describing the problem you solve — usable
+for customer interviews, finding first customers, and content.
 
 Slide deck generation and Powerpoint alternatives are exactly what
 Kommodo does.
@@ -38,26 +39,29 @@ vibedollar | find the customers who are already looking for you
 
 ---
 
-## v4.4 合规检查
+## v4.4 合规检查（新规则）
 
 ```
-✅ 句1 证据开场不提"我"（"People on Reddit are openly asking..."）
+✅ 句1 证据开场不提"我" + 披露归句1（"public Reddit threads" 承担披露）
 ✅ 证据 = 作者+版块+标题（可核验——无 URL——避投递风险/死链）
-✅ 句2 身份交代 + 披露融入（"We run vibedollar... We track public
-   discussions..."）
+✅ 句2 身份交代 + 价值（三用法 customer interviews / finding first
+   customers / content——SKILL 口径一致——介绍价值而非原理——不再讲
+   "怎么找"原理）
 ✅ 句3 相关性 1 句（Slide deck/Powerpoint = Kommodo 领域）
 ✅ 句4 软 CTA + 低压力出口（"no cost / no need to reply"）
-✅ ≤100 词左右（~110——50-125 甜点内）
+✅ Subject ≤6 词（"People keep asking for Powerpoint alternatives" = 6 词）
+✅ ≤100 词左右（~105——50-125 甜点内）
 ✅ 署名 + 品牌行（hello@vibedollar.net + vibedollar 定位句）
-✅ 英文（海外团队）+ 披露（public discussions）
+✅ 英文（海外团队）+ 披露（句1 public Reddit threads）
 ```
 
 ## 发送前检查清单
 
 ```
-⚠️ 抽验: 2 条帖（六-b——post_store 采集记录已确认 2 条存在 +
-   作者已拿——浏览器人工确认仍建议）
+⚠️ 抽验: 2 条帖（post_store 采集记录已确认 2 条存在 + 作者已拿——
+   发送前浏览器人工确认存活仍建议——被删换下一条候选）
 ⚠️ 文案审阅（你）——通过后 outreach_mail.py 发送（本周 2/5 封）
 ```
 
-*备注: 这是 4T 结构（证据→身份→相关→CTA）——与 W2 Netcore 已发定稿同模板——证据帖是重建后词表聚焦的首批直接相关素材。*
+*备注: v3 = v4.4 新规则重写（句2 价值型三用法 + 披露归句1——对齐
+d8387be/1d54282 更新）——v2 的句2 是旧结构（讲"怎么找"原理 + 披露在句2）已废弃。*
