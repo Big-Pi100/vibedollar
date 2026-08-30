@@ -37,32 +37,42 @@
 ### A. 决策引擎（新增——核心——"数据→动作"）
 
 ```
-A0 数据契约（模块间传什么——2026-08-30 review 补全）
+A0 数据契约（模块间传什么——2026-08-30 review 补全 + SQLite 定调）
 
-   存储: data/marketing/queue/（决策引擎产物——中间件）
-     - emails.json     待发邮件队列 [{subject, body, to, product,
-                        evidence[], status: draft|approved|sent,
-                        decision_log{...}}]
-     - articles.json   待发文章队列 [{title, evidence[], keywords,
-                        status, decision_log}]
-     - content_pack.json 待分发内容包（数据卡/故事——人复制去社区）
-     - decisions.log   决策记录（证据来源/判定理由/拦截原因——追溯）
-   输入源（只读）:
-     - 案例库: knowledge/cases/*.yaml（本地）
-     - 订阅池: vibe_list_subs（公网 MCP——active）
-     - 候选:   vibe_leads（公网 MCP——证据帖）
-     - 素材库: data/materials/*/posts.json（评分后落盘）
-     - 词表:   sub278 词表 / product_keywords（hit_count 排序）
+   存储: data/marketing/marketing.db（SQLite——2026-08-30 用户定调——
+     队列/素材/决策/指标统一入库——替代 queue/*.json 双轨）
+     表:
+       emails      待发邮件队列（subject/body/to/product/evidence/
+                    status draft|approved|sent/decision_log）
+       articles    待发文章队列（title/evidence/keywords/status/决策）
+       subscriptions 待订阅清单（case/sub/email/官网确认状态）
+       materials   素材库（posts——从 posts.json 迁移——2026-08-30）
+       decisions   决策记录（证据来源/判定理由/拦截原因——可追溯）
+       metrics     每日指标聚合（C3/D0）
+       stop_contact 退订列表（合规——B1）
+     状态流转: draft → approved → sent（UPDATE——审批 CLI/控制台）
+     并发: SQLite WAL（cron 写 + 控制台审批同时安全）
+   保留文件（少量——符合直觉）:
+       content_pack.json  待分发内容包（人复制去社区——文件直觉）
+       materials/ 素材 posts.json → **迁移进 marketing.db.materials**
+         （2026-08-30 定调——统一存储——不再 JSON/SQLite 双轨）
+   输入源（只读——沿用）:
+       - 案例库: knowledge/cases/*.yaml（本地）
+       - 订阅池: vibe_list_subs（公网 MCP——active）
+       - 候选:   vibe_leads（公网 MCP——证据帖）
+       - 词表:   sub278 词表 / product_keywords（hit_count 排序）
    接口契约:
-     决策引擎读输入 → 产出 queue/*.json（决策记录 decisions.log）
-     → 执行器消费 queue → 动作后回写 status（发送/发布/拦截）
+       决策引擎读输入 → 写 marketing.db（决策记录 decisions 表）
+       → 执行器消费（emails/articles 表——status 流转）
+       → 动作后回写 status（发送/发布/拦截）
+       → 控制台（Bd）读 marketing.db（仪表盘/审批——API 桥）
 
 A1 订阅选材器 sub_selector.py
    输入: 案例库（官网确认）+ 订阅池（active）+ 邮箱可得性
    规则（官网确认规则）:
      官网确认 → 进候选；无法确定 → 过滤
      描述达标（≥20词）→ 订阅；邮箱可得（冷门轨）→ 敲门砖
-   输出: 待订阅清单（queue/subscriptions.json）/ 待发邮件清单 /
+   输出: 待订阅清单（marketing.db.subscriptions）/ 待发邮件清单 /
          待写内容清单
    📌 邮箱探测前置（2026-08-30 review 补全——A1 输入前提）:
      冷门轨邮箱可得性 = email_screen_cases 探测（基于 case.url——
@@ -86,7 +96,7 @@ A2 邮件草稿生成器 email_drafter.py
         真实证据帖（2 条可核验——作者+标题+版块）已天然保证每封
         差异——humanizer 审查 + 人工审批已兜底——无需机器指纹校验
         （周配额 ≤5——量小无趋同风险）
-   输出: queue/emails.json（subject+body+收件人——过同名校验）
+   输出: marketing.db.emails（subject+body+收件人——过同名校验）
    📌 证据存活抽验（2026-08-30 缺口 D1 补全——选材时即剔除死链）:
      证据选材时自动过抽验（不是发布前才发现）:
        ① post_store 采集记录存在（采集时真实——自动化 ✅）
@@ -99,7 +109,7 @@ A2 邮件草稿生成器 email_drafter.py
 A3 内容选题器 content_planner.py
    输入: 订阅候选（需求信号）+ 词表（sub278/订阅词表）+ 热度基因
    规则: 六-f 二次创作（痛点共鸣→误区→共识→验证→CTA）
-   输出: queue/articles.json（选题+证据帖+词表——SEO/GEO）
+   输出: marketing.db.articles（选题+证据帖+词表——SEO/GEO）
    📌 内容治理（2026-08-30 用户定调——新建 vs 更新判断——见 A3b）:
      选材先查现有内容（slug 匹配）——已存在 → 更新；不存在 → 新建
      ——固定页/对比页只更新不新建；常青指南数据滚动更新；
@@ -267,7 +277,7 @@ B6 案例复盘器 case_study_gen.py（低优先级——信任放大）
    - 每动作: 证据来源/判定理由/拦截原因/审批人/时间
 
 关键设计:
-   ✅ 前端只读写 queue/*.json + decisions.log + metrics——
+   ✅ 前端只读写 marketing.db（emails/articles/decisions/metrics）——
       不碰数据底座/DB（架构红线保持——走公网 MCP 的操作仍由
       执行器做——前端只触发/审批）
    ✅ 市场人员 = 唯一人工介入者——前端是其工作台
@@ -325,12 +335,16 @@ B6 案例复盘器 case_study_gen.py（低优先级——信任放大）
 落地结构:
   /opt/vibedollar/
     marketing/                 # 营销系统独立目录
-      queue/                   # 待发邮件/文章/订阅队列（A0 数据契约）
-      decisions.log            # 决策记录（追溯）
+      marketing.db             # SQLite 统一存储（emails/articles/
+                               # subscriptions/materials/decisions/
+                               # metrics/stop_contact——A0）
+      content_pack.json        # 待分发内容包（人复制去社区——文件直觉）
       marketing_flow.service   # 独立 systemd unit（每日 06:00）
       marketing_flow.log       # 独立日志
     scripts/                   # 执行器（outreach_mail 等——已有）
-    data/materials/            # 素材库（scheduler 生成——同机读）
+    data/materials/            # 素材库（scheduler 生成——迁移进
+                               # marketing.db.materials——collector/run.py
+                               # 改写库——2026-08-30 定调）
     knowledge/cases/           # 案例库（CI 同步——同机读）
 
 何时才拆独立 VPS（演进条件——当前不满足）:
@@ -407,7 +421,7 @@ D4 转化 → 订阅调整（转化产品 → 扩大订阅；无回复 → 退�
    同名校验 / 竞品标记 / 一致性校验（check_sub_desc_alignment）
    内容索引（gen_blog_index/sitemap/IndexNow）
 ✅ 新增（本设计）:
-   决策引擎 5 模块（A1-A5）+ 数据契约（A0——queue/*.json）
+   决策引擎 5 模块（A1-A5）+ 数据契约（A0——marketing.db）
    执行器升级 6 模块（B1-B6——基于已有升级）
    编排层（C1-C3）
    反馈闭环 4 模块（D1-D4——D1 已有复用 + D0 数据源）
@@ -450,7 +464,7 @@ D4 转化 → 订阅调整（转化产品 → 扩大订阅；无回复 → 退�
 ④ 每封邮件/文章可追溯（决策引擎记录: 证据来源/判定理由/拦截原因）
 ⑤ 人保留最终审批权——审批 CLI（2026-08-30 review 补全——具体交互）:
    scripts/approve_drafts.py
-     --list                    # 列待审（queue/emails.json status=draft）
+     --list                    # 列待审（marketing.db.emails status=draft）
      --show <id>               # 看单封（含 evidence/理由——决策记录）
      --approve <id1,id2,...>   # 批量批准（status=draft→approved）
      --reject <id> --reason    # 拒绝（回 decision_log）
@@ -471,7 +485,7 @@ D4 转化 → 订阅调整（转化产品 → 扩大订阅；无回复 → 退�
 | 内容闭环 | 候选→六-f 文章→humanizer→发布→IndexNow——全自动 |
 | 六-b 抽验 | 发布前证据帖抽验（URL/采集/存活）——失败拦截 |
 | 合规保持 | 官网确认/竞品拦截/描述达标/邮箱域/周配额——全拦截有效 |
-| 数据契约 | 决策引擎产出 queue/*.json——执行器消费——可追溯 |
+| 数据契约 | 决策引擎产出 marketing.db（emails/articles/decisions）——执行器消费——可追溯 |
 | 成本可控 | 素材评分预算 + 决策 LLM 预算（分账）+ 邮件周配额 |
 | 反馈闭环 | D2-D4 基于 metrics 聚合——回复率/表现/转化驱动优化 |
 
