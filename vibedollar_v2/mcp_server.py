@@ -713,14 +713,23 @@ def vibe_subscribe(
     key = _require_auth(headers)
     product = product.strip()
     # 2026-08-30 固化: 订阅描述强制完整 (词表聚焦前提 — 短描述=词表泛化
-    # =素材质量崩 — 6 个订阅事故根因)。要求 ≥40 字符 + 至少 2 个词
-    # (产品名+定位起步)。所有入口 (agent/脚本/监控) 统一拦截。
-    if not product or len(product.strip()) < 40 or len(product.split()) < 2:
+    # =素材质量崩 — 6 个订阅事故根因)。双标准 (中英): 中文 ≥20 字 或
+    # 英文 ≥20 词 — "能清晰描述产品的长度"。所有入口统一拦截。
+    if not product:
+        return _err("product 描述为空", "provide a product description")
+    import re as _re
+    _cn = len(_re.findall(r"[\u4e00-\u9fff]", product))     # 中文字符数
+    _words = len([w for w in product.split()
+                  if any(c.isalnum() for c in w)])             # 有效英文词数
+    if _cn < 20 and _words < 20:
         return _err(
-            "product 描述太短: 需要完整描述 (产品名 + 一句话定位 + 目标用户, "
-            "建议 ≥40 字符, 可附官网 URL) — 短描述会导致关键词泛化, 候选"
-            "相关性差", "provide a full product description: name + one-line "
-            "positioning + target users (≥40 chars, optionally with website URL)")
+            f"product 描述太短: 需要能清晰描述产品的完整描述 (中文 ≥20 字 "
+            f"或英文 ≥20 词 — 当前 中文{_cn}字/英文{_words}词), 内容: 产品名 + "
+            "一句话定位 + 目标用户, 可附官网 URL — 短描述会导致关键词泛化, "
+            "候选相关性差",
+            "provide a full product description: name + one-line positioning "
+            "+ target users (Chinese ≥20 chars or English ≥20 words, "
+            "optionally with website URL)")
 
     conn = _init_db()
     try:
