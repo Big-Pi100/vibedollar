@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""P1b: 看 vibe_leads 返回结构 + 试领候选。"""
+"""P1b: 看 vibe_leads 返回结构 + 试领候选。临时诊断工具 (P1b 探测用 —
+结构确认后正式评分由 mkt_scoring.py 承担 — 可留作结构自查)。"""
 import sys
 sys.path.insert(0, "/opt/vibedollar")
 sys.path.insert(0, "/opt/vibedollar/case_sources")

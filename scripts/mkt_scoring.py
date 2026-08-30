@@ -27,6 +27,8 @@ for _base in (ROOT, "/opt/vibedollar"):
     if _base not in sys.path:
         sys.path.insert(0, _base)
 
+# 营销账号 key — 与 repo 既有脚本同模式 (pg-review5 M2 已审查: key 真实有效/
+# tier=pro — 硬编码=🟡已知项 — subscribe.py 已有 MKT_KEYS env 注入先例 — 收敛时统一)
 MKT_KEYS = [f"vibedollar_mkt_{i:02d}_" + "m" * 24 for i in range(1, 11)]
 
 SCORE_PROMPT = """你是产品需求信号评分器。根据产品描述，判断每个候选帖是否为【真需求信号】
@@ -55,19 +57,32 @@ def _score_posts(product: str, leads: list[dict], dry_run: bool) -> list[dict]:
                      f"subreddit: {p.get('subreddit')}\n"
                      f"body: {(p.get('body') or '')[:800]}\n---")
     text = _llm_generate_text(SCORE_PROMPT, "\n".join(lines), max_tokens=4000)
-    m = _re.search(r"\[.*\]", text, _re.S)
-    if not m:
+    # 解析: 剥离 markdown 代码块 → 从第一个 "[" 起 raw_decode 严格解析
+    # (不用贪婪正则 — reason 含 "]" 或尾部解释文字会误截 — 2026-08-31 review)
+    stripped = _re.sub(r"```(?:json)?", "", text)
+    start = stripped.find("[")
+    if start < 0:
         sys.exit(f"ERROR: P1b LLM 返回无 JSON 数组: {text[:100]} (不降级)")
     try:
-        arr = json.loads(m.group())
+        arr = json.JSONDecoder().raw_decode(stripped[start:])[0]
     except Exception as e:  # noqa: BLE001
         sys.exit(f"ERROR: P1b LLM 数组解析失败: {str(e)[:100]} (不降级)")
+    if not isinstance(arr, list):
+        sys.exit("ERROR: P1b LLM 返回非数组 JSON (不降级)")
     scores = []
     for j in arr:
-        if isinstance(j, dict) and j.get("id") is not None:
-            scores.append({"id": j["id"], "verdict": j.get("verdict", "irrelevant"),
-                           "score": int(j.get("score") or 0),
-                           "reason": str(j.get("reason") or "")[:200]})
+        if not isinstance(j, dict) or j.get("id") is None:
+            continue
+        # verdict 归一化 (白名单 — LLM 大小写/变体)
+        v = str(j.get("verdict", "")).lower()
+        verdict = ("relevant" if (v.startswith("relevant") or v in ("yes", "true", "1"))
+                   else "irrelevant")
+        # score 防御: 提取数字 + 0-100 clamp (LLM 非数字/越界 → 不崩溃 — review)
+        m = _re.search(r"\d+", str(j.get("score") or ""))
+        score = max(0, min(100, int(m.group()))) if m else 0
+        scores.append({"id": j["id"], "verdict": verdict,
+                       "score": score,
+                       "reason": str(j.get("reason") or "")[:200]})
     return scores
 
 
@@ -81,6 +96,7 @@ def main():
     mc = MaterialCollector(api_keys=MKT_KEYS)
     total_scored = 0
     total_claimed = 0
+    fail_submits = 0
     for key in MKT_KEYS:
         try:
             subs = mc.list_subscriptions(key)
@@ -108,12 +124,10 @@ def main():
                 continue
             scores = _score_posts(product, leads, args.dry_run)
             if args.dry_run:
-                rel = sum(1 for x in scores if x.get("verdict") == "relevant")
-                print(f"  [dry-run] 将评分 {len(scores)} 条 (relevant {rel})")
-                total_scored += len(scores)
+                print(f"  [dry-run] 共 {len(leads)} 条候选 — 不调 LLM 不提交 (仅查看领取)")
                 continue
             if not scores:
-                print(f"  ⚠️ 评分结果空 — 跳过")
+                print(f"  ⚠️ 评分结果空 — 跳过 (不降级)")
                 continue
             try:
                 resp = mc.submit_score(scores, key=key)
@@ -122,9 +136,11 @@ def main():
                 print(f"  ✅ 已提交评分 {len(scores)} 条 (relevant {rel}) — {str(resp)[:100]}")
             except Exception as e:  # noqa: BLE001
                 print(f"  ❌ 提交评分失败: {str(e)[:60]}")
-    print(f"\nP1b: 领取 {total_claimed} / 评分 {total_scored}"
+                fail_submits += 1
+    print(f"\nP1b: 领取 {total_claimed} / 评分 {total_scored} / 提交失败 {fail_submits}"
           + (" (dry-run)" if args.dry_run else "")
-          + " — 每订阅评分≥3 自动交还 (服务端机制 — 成本收敛)")
+          + " — 每订阅评分≥3 自动交还 (服务端机制 — 成本收敛)"
+          + (" — ⚠️ 失败>0 巡检盯 mkt_scored_24h" if fail_submits else ""))
 
 
 if __name__ == "__main__":
