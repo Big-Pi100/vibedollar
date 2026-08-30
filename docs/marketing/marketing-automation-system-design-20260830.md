@@ -201,6 +201,40 @@ B6 案例复盘器 case_study_gen.py（低优先级——信任放大）
    → 不自动发帖（避免自推被封 + 社区规则——红线保持）
 ```
 
+### Bc. 部署架构（2026-08-30 定调——同业务 VPS）
+
+```
+决策: 营销系统与 vibedollar 主服务【同业务 VPS 部署】——
+      独立目录 + 独立 systemd unit（进程级隔离——非机器级）
+
+理由（数据面决定——已核实）:
+  ① 数据面已聚: 案例库（knowledge/cases——CI 部署）+ 素材库
+     （data/materials——scheduler 同机生成）+ scripts（CI 部署链）
+     都在业务 VPS——同机零同步（独立 VPS 要解决跨机同步）
+  ② 先例: material scheduler cron 已是同机（每日 06:00 正常）
+  ③ 架构红线已隔离: 营销操作走公网 MCP——不直连 DB——同机无
+     数据风险（营销脚本碰不到主服务内部）
+  ④ 进程级隔离够用: systemd 独立 unit + 独立日志——故障隔离
+     通过进程（非机器）——当前量级（周 5 封/周 1-2 篇）同机无压力
+  ⑤ 成本: 不加机器
+
+落地结构:
+  /opt/vibedollar/
+    marketing/                 # 营销系统独立目录
+      queue/                   # 待发邮件/文章/订阅队列（A0 数据契约）
+      decisions.log            # 决策记录（追溯）
+      marketing_flow.service   # 独立 systemd unit（每日 06:00）
+      marketing_flow.log       # 独立日志
+    scripts/                   # 执行器（outreach_mail 等——已有）
+    data/materials/            # 素材库（scheduler 生成——同机读）
+    knowledge/cases/           # 案例库（CI 同步——同机读）
+
+何时才拆独立 VPS（演进条件——当前不满足）:
+  ⚠️ 营销系统量大到影响主服务资源（海量邮件/内容吃 CPU/内存）
+  ⚠️ 需要独立安全边界（但走公网 MCP 已隔离——不构成理由）
+  → 当前不拆——同机部署为基线
+```
+
 ### C. 编排层（全链自动运转）
 
 ```
@@ -282,6 +316,7 @@ D4 转化 → 订阅调整（转化产品 → 扩大订阅；无回复 → 退�
    邮箱探测前置（A1——冷门轨 1/27 改善）
    审批 CLI（approve_drafts.py——§五⑤）
    语种约束 + humanizer 闸（A2）
+   部署架构（Bc——同业务 VPS——独立目录 + systemd unit）
 ```
 
 ## 四、实施阶段（依赖排序）
