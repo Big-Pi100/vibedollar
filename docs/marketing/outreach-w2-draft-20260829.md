@@ -23,10 +23,12 @@ Hi {Company} team,
    - u/{author}, r/{subreddit} — "{post title}"
    - u/{author}, r/{subreddit} — "{post title}"  (第二条取直接求购信号)}
 
-{句2 = 身份交代 + 披露（证据之后, 非开头——4T）:
-   "We run vibedollar, a Reddit demand-discovery service — we track
-    public discussions to find people actively looking for products
-    like yours."}
+{句2 = 身份交代 + 价值（证据之后, 非开头——4T）:
+   "We run vibedollar, a Reddit demand-discovery service. The leads it
+    surfaces are real people describing the problem you solve — usable
+    for customer interviews, finding first customers, and content."
+   （价值型——三用法——不再讲"怎么找"原理——用户定调 08-30:
+    "介绍我们的价值而非原理"; 披露由句1 "public Reddit threads" 承担）}
 
 {句3 = 相关性 1 句: 这正是你们产品做的事}
 
@@ -39,12 +41,12 @@ hello@vibedollar.net
 vibedollar — find the customers who are already looking for you
 ```
 
-**模板规则**（研究验证 + 用户定调 ×2）:
-- ≤100 词（50-125 甜点; 90-95 词实例）
+**模板规则**（研究验证 + 用户定调 ×3）:
+- ≤100 词（50-125 甜点; 95-100 词实例）
 - 句1 证据开场不提"我"（回复率第一预测变量）
-- 句2 **身份交代必留**（用户定调: "完全不介绍 vibedollar?"——
-  "We run vibedollar, a Reddit demand-discovery service..."——
-  非开头自我介绍, 证据之后自然承接"为什么你有这些数据"）
+- 句2 **身份交代 + 价值**（用户定调 ×3: ①"完全不介绍 vibedollar?"
+  ②"介绍价值而非原理"——三用法 interviews/first customers/content——
+  SKILL 口径一致——证据后承接"为什么你有这些数据 + 数据对你有什么用"）
 - Subject ≤6 词 + 帖内容钩子
 - **证据 = 作者+标题+版块**（可核验——用户定调: 标题/内容/作者可验证）——
   无 URL（避投递风险+死链）
@@ -82,8 +84,9 @@ converting. Examples:
 - u/Lucky-Biscotti-2555, r/Emailmarketing — "Retail email marketing
   platform?"
 
-We run vibedollar, a Reddit demand-discovery service — we track public
-discussions to find people actively looking for products like yours.
+We run vibedollar, a Reddit demand-discovery service. The leads it
+surfaces are real people describing the problem you solve — usable
+for customer interviews, finding first customers, and content.
 That's exactly the problem Netcore's email stack is built for.
 
 Want the recent threads from the last 30 days? Happy to send them
@@ -94,7 +97,7 @@ hello@vibedollar.net
 vibedollar — find the customers who are already looking for you
 ```
 
-**字数**: ~95 词 ✓ | **链接**: 0 | **证据**: 2 条可核验帖（u/chetandabli + u/Lucky-Biscotti-2555——后者为直接求购信号）| **措辞**: "email flows" → "email marketing"（Netcore 共享语言）| **披露**: "public discussions" 融入身份句 ✓
+**字数**: ~100 词 | **链接**: 0 | **证据**: 2 条可核验帖 | **句2 = 价值型**: 三用法（interviews/first customers/content——SKILL 口径一致）——不再讲"怎么找"原理 | **披露**: "public Reddit threads" 首句保留 | **CTA**: 软问句+出口
 
 ---
 
@@ -126,9 +129,9 @@ vibedollar — find the customers who are already looking for you
 ✅ 英文正文（与已发 4 封一致——海外收件）
 ✅ 短版 90-95 词（50-125 甜点; Hormozi 对齐）
 ✅ 句1 证据开场不提"我"（回复率第一预测变量）
-✅ 句2 身份交代（用户定调: 不能完全不介绍 vibedollar——
-   "We run vibedollar, a Reddit demand-discovery service..."——
-   证据后自然承接, 非开头自我介绍）——同时承担披露
+✅ 句2 身份交代 + 价值（用户定调: "介绍价值而非原理"——三用法
+   interviews/first customers/content——SKILL 口径一致——不再讲
+   "怎么找"原理）——披露由句1 "public Reddit threads" 承担
 ✅ 证据 = 作者+标题+版块（用户定调: 可验证; u/chetandabli +
    u/Lucky-Biscotti-2555 已 Arctic Shift 确认——2 条可核验帖）——零 URL
 ✅ 第三方帖标题引用为主（cognlay 平衡: 不贴大段原话）
