@@ -52,8 +52,10 @@ PLAN_TO_VARIANT_ENV: dict[str, str] = {
     TOPUP_PLAN: "CREEM_VARIANT_TOPUP_ID",      # 新增: PWYW 充值产品 (用户后台创建后填入)
 }
 
-# checkout/price 白名单: tier ∪ {welcome_credit, topup} (设计 §2.4.1)
-ALLOWED_PLANS: frozenset[str] = frozenset(TIER_PRICES.keys()) | {WELCOME_CREDIT_PLAN, TOPUP_PLAN}
+# checkout/price 白名单: tier ∪ {topup} (设计 §2.4.1)
+# 2026-08-30: welcome_credit 取消 (cancel-welcome-credit-plan) — 入口禁
+# — WELCOME_CREDIT_PLAN 常量保留 (存量订单 webhook 处理 + 历史记录)
+ALLOWED_PLANS: frozenset[str] = frozenset(TIER_PRICES.keys()) | {TOPUP_PLAN}
 
 
 @dataclass

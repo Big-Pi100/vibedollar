@@ -36,7 +36,7 @@
    调用工具: vibe_verify(email="you@example.com", code="123456")  # 验证码验证, 返回 api_key
    ```
    > 验证成功后，API key **同时通过邮件发送**到你的邮箱（也可在注册成功页一次性查看）。请妥善保存 key。
-   > 付费解锁方式：订阅 Starter/Pro，或自由充值钱包额度（微信 ¥1~¥1000 / Creem $1~$200，任意次数）；另有 **$1 Welcome Credit** 新客福利（每人限一次）。钱包余额用于 Reddit 线索超量扣费。
+   > 注册即用 **free 档**（30 条/月 demo——体验完整流程：订阅→候选→评分）；升级 Starter/Pro，或自由充值钱包额度（微信 ¥1~¥1000 / Creem $1~$200，任意次数）。钱包余额用于 Reddit 线索超量扣费。
 3. **配置鉴权 Header**: 把拿到的 key 配到 MCP 客户端请求头（见下方「接入方式」），
    之后调用数据工具**不需要再传 api_key 参数**
 4. **查余额/配额**: `vibe_balance()`（key 自动从请求头读取，返回 tier + 各工具配额余量）
@@ -284,11 +284,10 @@ vibe_balance()
 |------|------|----------------------------------------|--------|------|
 | **Starter** | **$39/mo**（微信 ¥280.8/mo） | **800 个/月**（帖子+评论+相关性标注+需求论证报告，点进即触达） | 全量明细（limit≤20+筛选） | 60 req/min |
 | **Pro** | **$79/mo**（微信 ¥568.8/mo） | **3000 个/月**（帖子+评论+相关性标注+需求论证报告，点进即触达） | 全量明细（limit≤50） | 120 req/min |
-| **Welcome Credit** | **$1 一次性**（微信 ¥0.01，每人限一次） | 得 $1 钱包额度，用于 vibe_reddit 超量扣费 | 无 | 无 |
 | **Wallet Top-up** | **自由金额**（Creem $1~$200 / 微信 ¥1~¥1000，任意次数） | 不占订阅档位；钱包额度用于 vibe_reddit 超量扣费 | 无 | 无 |
 
 - **"个"= 潜在客户线索**：1 个帖子或 1 条评论 = 1 线索（发帖人/评论者都是潜在客户，点进帖子即可触达）；线索额度按实际返回的帖子数+评论数消耗，剩余不足时单次自动限制，不会超卖。
-- **注册不送额度**：注册获取 API key 后，需选择 Starter/Pro 订阅，或自由充值钱包额度（微信 ¥1~¥1000 / Creem $1~$200，任意次数）用于 vibe_reddit 超量扣费（**超出额度后按 $0.05/条线索扣费**）；另有 **$1 Welcome Credit** 新客福利（每人限一次）。
+- **注册即用 free 档**（30 条/月 demo——体验完整流程：订阅→候选→评分）；需要更多时升级 Starter/Pro，或自由充值钱包额度（微信 ¥1~¥1000 / Creem $1~$200，任意次数）用于 vibe_reddit 超量扣费（**超出额度后按 $0.05/条线索扣费**）。
 - **计费口径（v1.5 统一）**：
   - `vibe_reddit` 超出档位线索额度后，按 **$0.05/条线索** 从钱包扣（帖子+评论都算线索；Starter/Pro 额度内不额外扣费）
   - `vibe_knowledge` 超出档位辅助次数后，按 **$0.05/次** 从钱包扣（辅助工具按次计费，非线索）
@@ -311,12 +310,12 @@ vibe_balance()
 
 | 用户位置 | 渠道 | 价格 |
 |---------|------|------|
-| 海外（默认） | **Creem**（美元卡）| Starter $39/mo / Pro $79/mo / Welcome Credit $1.00 / Wallet Top-up $1~$200（Pay What You Want） |
-| 中国大陆 | **微信支付**（人民币）| Starter ¥280.8/mo / Pro ¥568.8/mo / Welcome Credit ¥0.01 / Wallet Top-up ¥1~¥1000 |
+| 海外（默认） | **Creem**（美元卡）| Starter $39/mo / Pro $79/mo / Wallet Top-up $1~$200（Pay What You Want） |
+| 中国大陆 | **微信支付**（人民币）| Starter ¥280.8/mo / Pro ¥568.8/mo / Wallet Top-up ¥1~¥1000 |
 
 ### 步骤 3：生成支付入口
-- **Creem（海外）**：调 `POST https://mcp.vibedollar.net/creem/checkout`（body: `{"api_key": "<key>", "plan": "starter|pro|welcome_credit|topup", "email": "..."}`）→ 返回 `{"ok": true, "url": "<支付链接>"}` → 把 `url` 发给用户（充值 `plan=topup` 时，用户会在 Creem 页面自行输入金额 $1~$200）。**不要把 api_key 放进 URL**（GET 直链已下线：api_key 进 URL 会落入隧道/访问日志与浏览器历史）
-- **微信（国内）**：调 `POST https://mcp.vibedollar.net/pay/native`（body: `{"api_key": "<key>", "email": "...", "tier": "starter|pro|welcome_credit|topup"}`）→ 返回 `code_url` → **把 code_url 生成二维码**（或提示用户用微信扫一扫）→ 发给用户扫码（充值 `tier: "topup"` 时 body 需加 `"amount_cents": <人民币×100>`，如 ¥36 → 3600）
+- **Creem（海外）**：调 `POST https://mcp.vibedollar.net/creem/checkout`（body: `{"api_key": "<key>", "plan": "starter|pro|topup", "email": "..."}`）→ 返回 `{"ok": true, "url": "<支付链接>"}` → 把 `url` 发给用户（充值 `plan=topup` 时，用户会在 Creem 页面自行输入金额 $1~$200）。**不要把 api_key 放进 URL**（GET 直链已下线：api_key 进 URL 会落入隧道/访问日志与浏览器历史）
+- **微信（国内）**：调 `POST https://mcp.vibedollar.net/pay/native`（body: `{"api_key": "<key>", "email": "...", "tier": "starter|pro|topup"}`）→ 返回 `code_url` → **把 code_url 生成二维码**（或提示用户用微信扫一扫）→ 发给用户扫码（充值 `tier: "topup"` 时 body 需加 `"amount_cents": <人民币×100>`，如 ¥36 → 3600）
 
 ### 步骤 4：用户扫码付款 → 确认开通
 - 用户扫码付款后，轮询订单状态：`GET https://mcp.vibedollar.net/pay/orders/<out_trade_no>` 或再次调 `vibe_balance()` 确认 tier/credit 已更新
@@ -334,7 +333,7 @@ vibe_balance()
 ## 常见问题
 
 **Q：注册后能直接用数据工具吗？**
-A：注册免费获取 API key（**不送额度**）。要使用数据工具，需订阅 Starter（$39/mo，500 线索/月）或 Pro（$79/mo，3000 线索/月），或自由充值钱包额度（微信 ¥1~¥1000 / Creem $1~$200，任意次数）用于 vibe_reddit 超量扣费；另有 **$1 Welcome Credit** 新客福利（每人限一次，微信 ¥0.01 / 海外 $1.00）。
+A：注册即得 **free 档**（30 条/月 demo——体验完整流程）。需要更多时升级 Starter（$39/mo，800 线索/月）或 Pro（$79/mo，3000 线索/月），或自由充值钱包额度（微信 ¥1~¥1000 / Creem $1~$200，任意次数）用于 vibe_reddit 超量扣费。
 
 **Q：reddit 线索配额用完了怎么办？**
 A：不会断供——超出额度后按 **$0.05/条线索** 从钱包扣（需钱包有余额）；或升级 Starter（$39/mo，500 线索/月）/ Pro（$79/mo，3000 线索/月）。
@@ -368,6 +367,18 @@ A：**你的**。vibedollar 只返回数据，分析由你的模型做（BYOK）
 A：验证码 10 分钟内有效；同一邮箱 60 秒后可重新调用 `vibe_register` 重发。连续多次输错会被临时锁定，请稍后再试。
 
 ---
+
+## 如何取消
+
+```
+① 产品订阅（Reddit 产品监控）: 调 vibe_unsubscribe(subscription_id)——
+   取消后已积累线索保留
+② 付费套餐（Starter/Pro）: 通过支付平台取消——
+   Creem 客户门户（海外）/ 微信支付管理（国内）——
+   取消后套餐保留到当前周期结束——到期自动降级 free——
+   已交付线索保留
+（2026-08-30 方案②b——合规指引——消费者知情权）
+```
 
 ## 支持
 

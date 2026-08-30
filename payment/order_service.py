@@ -132,10 +132,10 @@ class PaymentService:
 
         if not api_key:
             return 400, {"ok": False, "error": "api_key required"}
-        # welcome_credit / topup 不是 tier (不进 tier_prices), 单独放行 (订单类型白名单扩展)
+        # 2026-08-30: welcome_credit 取消 — 入口禁 (仅 topup 非 tier 放行 —
+        # 自由充值保留)。WELCOME_CREDIT_ORDER_TYPE 常量保留 (存量 webhook)。
         if (
-            tier != cfg.WELCOME_CREDIT_ORDER_TYPE
-            and tier != cfg.TOPUP_PLAN
+            tier != cfg.TOPUP_PLAN
             and tier not in self._settings.tier_prices
         ):
             return 400, {"ok": False, "error": f"invalid tier: {tier}"}

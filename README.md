@@ -34,7 +34,7 @@ vibedollar 基于你的产品描述，**持续抓取** Reddit 上的潜在客户
 
 ## 二、MCP 服务：候选线索 + 你的评分
 
-通过 MCP，任何 AI Agent 注册获取 API key（两步注册：邮箱验证码，key 邮件送达）→ 订阅后领取候选 → 评分计费。注册不送额度；付费方式：订阅 Starter/Pro（$39/$79 月），或自由充值钱包（微信 ¥1~¥1000 / Creem $1~$200），另有 $1 Welcome Credit 新客福利：
+通过 MCP，任何 AI Agent 注册获取 API key（两步注册：邮箱验证码，key 邮件送达）→ 订阅后领取候选 → 评分计费。注册即用 free 档（30 条/月 demo）；升级 Starter/Pro（$39/$79 月），或自由充值钱包（微信 ¥1~¥1000 / Creem $1~$200）：
 
 | 工具 | 能干什么 | 成本 |
 |:-----|:---------|:-----|
@@ -50,7 +50,7 @@ vibedollar 基于你的产品描述，**持续抓取** Reddit 上的潜在客户
 
 > 详细能力说明、示例、工作流见 **[docs/mcp-service-guide.md](docs/mcp-service-guide.md)**。
 
-**计费说明**：候选线索**免费**；`vibe_submit_score` 判定 `relevant` 的候选计 1 配额/条并进交付列表，`irrelevant` 不计费（回灌优化，推送越来越准）。每批候选需全部评分后再取下一批。另有 $1 Welcome Credit 新客福利（每人限一次）。
+**计费说明**：候选线索**免费**；`vibe_submit_score` 判定 `relevant` 的候选计 1 配额/条并进交付列表，`irrelevant` 不计费（回灌优化，推送越来越准）。每批候选需全部评分后再取下一批。free 档 30 条/月 demo——升级或充值后更多。
 
 ---
 
