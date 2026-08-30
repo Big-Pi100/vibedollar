@@ -1171,7 +1171,10 @@
       });
     }
     bindTopupPresetButtons();
+  }
 
+  /** 套餐卡片点击绑定 — 独立于 mcp, 必须在 init 最前执行 (mcp 加载失败也能点卡)。 */
+  function bindPlanCards() {
     var cards = document.querySelectorAll('.plan-card');
     for (var i = 0; i < cards.length; i++) {
       cards[i].addEventListener('click', function () {
@@ -1181,6 +1184,8 @@
   }
 
   function init() {
+    // 卡片绑定不依赖 mcp: 即使 mcp-client 加载失败 (CDN 瞬时/网络), 套餐卡仍可点击
+    bindPlanCards();
     if (!mcp) {
       var panels = document.querySelectorAll('.panel');
       for (var i = 0; i < panels.length; i++) {
