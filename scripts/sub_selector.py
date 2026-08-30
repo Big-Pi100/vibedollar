@@ -200,6 +200,23 @@ def main():
             posts = _llm_judge_real_demand(product, posts, args.dry_run)
             rel = [p for p in posts if p.get("judge") == "relevant"]
             print(f"  真需求 {len(rel)}/{len(posts)}")
+            # 评分回传 (2026-08-31 方案A — claim 后必须 submit_score 闭合状态:
+            # 否则候选未闭合 → 服务端标 pending → posts 池枯竭 + pending 堆积 —
+            # 端到端验证发现的设计衔接缺口)
+            if not args.dry_run:
+                scores = [{
+                    "id": p.get("id") or p.get("post_id"),
+                    "verdict": "relevant" if p.get("judge") == "relevant" else "irrelevant",
+                    "score": int(p.get("score") or 0) if p.get("judge") == "relevant" else 0,
+                    "reason": (p.get("judge_reason") or "A1 判真需求")[:200],
+                } for p in posts if (p.get("id") or p.get("post_id"))]
+                if scores:
+                    try:
+                        r = mc.submit_score(scores, key=key)
+                        print(f"  评分回传 {len(scores)} 条 (relevant {len(rel)}) — "
+                              f"passed {r.get('passed')} rejected {r.get('rejected')}")
+                    except Exception as e:  # noqa: BLE001
+                        print(f"  ⚠️ 评分回传失败: {str(e)[:60]} — 候选状态未闭合")
             if not rel:
                 continue
             # 选 2 条证据 + 邮箱
