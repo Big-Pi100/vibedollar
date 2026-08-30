@@ -101,6 +101,12 @@ def main():
     for product in products:
         if not load:
             print("  ⚠️ 账号池耗尽"); break
+        # 2026-08-30 固化: 描述强制完整 (服务端 ≥40 字符) — --desc 跳过
+        # desc_fetch 时仍校验 — 短描述订阅 (6 个事故) 不允许再建
+        if args.desc and len(product.strip()) < 40:
+            print(f"  ⛔ {product}: --desc 模式但描述过短 (<40 字符 — "
+                  f"需完整描述: 产品名+定位+目标用户) — 跳过")
+            continue
         # 竞品校验 (2026-08-30 — competitor-identification-plan v3 步骤 2):
         # 营销订阅入口 — 案例库 is_competitor=true 拒绝; 不在库警示
         comp, ctype = _competitor_check(product)

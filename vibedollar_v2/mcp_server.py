@@ -712,8 +712,15 @@ def vibe_subscribe(
     """
     key = _require_auth(headers)
     product = product.strip()
-    if not product or len(product) < 3:
-        return _err("product 描述太短 (至少 3 字符)", "provide at least 3 characters for the product description")
+    # 2026-08-30 固化: 订阅描述强制完整 (词表聚焦前提 — 短描述=词表泛化
+    # =素材质量崩 — 6 个订阅事故根因)。要求 ≥40 字符 + 至少 2 个词
+    # (产品名+定位起步)。所有入口 (agent/脚本/监控) 统一拦截。
+    if not product or len(product.strip()) < 40 or len(product.split()) < 2:
+        return _err(
+            "product 描述太短: 需要完整描述 (产品名 + 一句话定位 + 目标用户, "
+            "建议 ≥40 字符, 可附官网 URL) — 短描述会导致关键词泛化, 候选"
+            "相关性差", "provide a full product description: name + one-line "
+            "positioning + target users (≥40 chars, optionally with website URL)")
 
     conn = _init_db()
     try:

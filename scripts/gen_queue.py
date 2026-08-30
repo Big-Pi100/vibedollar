@@ -76,6 +76,11 @@ def main() -> int:
     QPATH.parent.mkdir(parents=True, exist_ok=True)
     QPATH.write_text(json.dumps(items, ensure_ascii=False, indent=1),
                      encoding="utf-8")
+    short = [i["sub_id"] for i in items
+             if len(str(i.get("desc") or "")) < 40]
+    if short:
+        print(f"⚠️ 短描述订阅 {short} (desc<40 字符 — 词表会泛化 — "
+              f"建议重建订阅带完整描述)")
     print(f"✅ 队列写入: {len(items)} 条 (公网 active 订阅 — 权威覆盖) "
           f"→ {QPATH}")
     return 0

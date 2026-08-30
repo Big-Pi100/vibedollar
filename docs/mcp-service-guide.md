@@ -47,6 +47,9 @@
 核心循环（推荐照此执行，避免踩坑）:
 
 1. **订阅产品**: `vibe_subscribe(product="你的产品描述")` → 返回 `subscription_id`
+   - ⚠️ **描述必须完整**（≥40 字符——服务端强制）：产品名 + 一句话定位 +
+     目标用户（可附官网 URL）。短描述（只有产品名）会被拒绝——会导致
+     关键词泛化、候选相关性差（素材质量崩）——这是 2026-08-30 固化的规范
 2. **领取候选**: `vibe_leads(subscription_id, limit)` → **保存返回的全部字段**
    （id/title/url/subreddit/score 等——id 是后续取详情的凭证——勿只存标题）
 3. **评分解锁**: `vibe_submit_score(scores=[{id, verdict, reason}, ...])`
