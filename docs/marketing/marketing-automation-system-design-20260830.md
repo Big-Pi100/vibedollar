@@ -121,9 +121,12 @@ B1 邮件执行器 mail_sender.py（outreach_mail.py 升级）
    队列: 待发邮件（A2 产出）→ 排程（周配额 ≤5 → 自动发）
    链路: 同名校验 → Resend 发送 → outreach_log 落库 → 标记已发
    ✅ 已有: 发送/校验/日志——补: 队列排程 + 自动触发
-   📌 养号节奏: email-warmup-plan（W1-W4 15→40/周渐进）——通过编排
-      发件节奏实现（非独立系统——发件队列按周渐进放量——红线 ≤5/周
-      内由 warmup 阶段控制实际量）
+   📌 养号节奏与红线口径（2026-08-30 review 澄清）: 两个数字不同口径——
+     敲门砖（outreach）≤5/周 = 硬红线（仅 outreach 邮件——B1 排程只放行
+     此部分）;
+     email-warmup-plan 的 W1-W4 15→40 渐进 = **含 warmup 种子/测试邮件的
+     总发件量**（非 outreach 部分）——两账分开——B1 排程始终 ≤5/周
+     outreach——warmup 量不占用敲门砖配额
    📌 退订处理（2026-08-30 缺口 D3 补全——合规必要）:
      邮件含退订链接（footer）→ 收件人退订 → 退订检测（review 细化）:
        ① Resend webhook（若支持退订事件——首选——可靠）
@@ -327,7 +330,7 @@ D4 转化 → 订阅调整（转化产品 → 扩大订阅；无回复 → 退�
 | **P0b 抽验通道** | 存活探测通道验证（Reddit API/代理/Jina/快照化——Arctic Shift 不行）→ 接入 A2 选材剔除死链 | 通道验证 | 证据自动存活校验 |
 | **P1 邮件链** | A1 选材器（含邮箱探测前置）+ A2 草稿器（humanizer/语种）+ B1 执行器（幂等/去重/退订/养号）+ 审批 CLI + C1 阶段3-4 | v4.4 模板/outreach_mail | **敲门砖自动化闭环（质量+合规完整）** |
 | **P1b 营销评分** | C1 阶段2b——营销订阅评分动作（领→评→交还）+ 巡检 mkt_scored_24h | 评分规范（已有）| 素材成本收敛（动作执行——非开发）|
-| **P2 内容链** | A3 选题器 + B2 发布器（humanizer + 六-b 抽验）+ 待分发内容包 | 六-f 方法/SEO 管线 | 内容自动生成+发布（分发手工）|
+| **P2 内容链** | A3 选题器 + B2 发布器（humanizer + 六-b 抽验）+ 待分发内容包——格式锚定 = 已有样板文（seo-sample-article-how-to-find-first-customers——已发布实例——A3 学其格式）| 六-f 方法/SEO 管线 | 内容自动生成+发布（分发手工）|
 | **P3 官网优化** | B5 site_kw_optimizer（§五——词表→建议→人工应用）| sub278 词表 | 官网 SEO/GEO 半自动 |
 | **P4 跟进** | B3 跟进器 + 回复分类 | fetch_inbound | 回复自动处理 |
 | **P5 编排** | C1 主调度全链 + C2 状态机 + C3 指标 + B6 案例复盘 | P1-P4 | **系统全自动运转** |
@@ -345,7 +348,7 @@ D4 转化 → 订阅调整（转化产品 → 扩大订阅；无回复 → 退�
 ⑤ 人保留最终审批权——审批 CLI（2026-08-30 review 补全——具体交互）:
    scripts/approve_drafts.py
      --list                    # 列待审（queue/emails.json status=draft）
-     --show <id>               # 看单封（含 diversity/evidence/理由）
+     --show <id>               # 看单封（含 evidence/理由——决策记录）
      --approve <id1,id2,...>   # 批量批准（status=draft→approved）
      --reject <id> --reason    # 拒绝（回 decision_log）
      --similarity-top3         # 批内抽样比对 Top3（人工终审——防批量雷同）
