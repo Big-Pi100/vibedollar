@@ -129,12 +129,16 @@ A3 内容选题器 content_planner.py
   ① 标题/主题 slug 是否已存在（site/blog/ + 固定页）?
      → 存在 → 更新（查 slug 匹配）
      → 不存在 → 新建
-  ② 更新触发条件:
-     - 固定页/对比页: 词表新词（hit_count 变化）/ 竞品动态变化 → 更新
+  ② 更新触发条件（2026-08-30 review 补阈值——防天天触发）:
+     - 固定页/对比页: 词表新词（hit_count 变化）→ 更新——
+       阈值: hit_count≥10 的新词 ≥5 个才触发（复用 B5 官网优化标准）
+     - 竞品动态变化（comp_01 情报——新竞品/口碑变化）→ 更新
      - 竞品对比: 新竞品出现 → 统一对比页加一行（非新建）
-     - 常青指南: 同一主题新证据帖 N 条 / 新需求词 → 更新
+     - 常青指南: 同一主题新证据帖 ≥5 条 → 更新
        （内容越积越深——比新写一篇更值）
-     - 需求文: 同产品已写过 → 不重复
+     - 需求文: 同产品已写过 → **不新建第二篇——但数据滚动更新**
+       （新证据帖 ≥5 条/新高分帖 → 更新需求文——SEO 新鲜度 + 内容
+       深化——与常青指南同逻辑——2026-08-30 review 补全）
   ③ 新建触发条件:
      - 新订阅产品（无对应需求文）→ 新建
      - 新主题（无对应内容）→ 新建指南/洞察
@@ -270,6 +274,17 @@ B6 案例复盘器 case_study_gen.py（低优先级——信任放大）
    ✅ 与 CLI 等价（approve_drafts.py——前端是它的 GUI——
       底层同一套 queue 操作）
    ✅ 部署: site/ 静态页 + 读本地 queue（同 VPS——Bc 架构）
+   📌 API 桥（2026-08-30 review 补全——Bd 实现关键）:
+     queue/ 在 /opt/vibedollar/marketing/（nginx root 外——
+     root=site/）——静态页无法直接读 → 需 API 桥:
+       nginx location /ops-api/ → 内部端点（FastAPI/小服务）——
+       操作员 key 鉴权 → 读写 queue/decisions/metrics
+     （P5 实施时落地——设计明确桥的存在）
+   📌 安全暴露面（review 补全——合规）:
+     decisions.log 含收件人邮箱/正文/证据帖——必须确认 nginx
+     不暴露 /opt/vibedollar/marketing/（root=site/ 目前不暴露 ✓）
+     → 补: nginx 屏蔽 marketing/ 目录（仅内部 API 可达——
+        /ops-api/ 鉴权端点——不列目录）
 ```
 ```
 
