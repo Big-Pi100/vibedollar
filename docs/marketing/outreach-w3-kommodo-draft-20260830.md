@@ -13,9 +13,9 @@
 ```
 Hi Kommodo team,
 
-We passively monitor Reddit for public demand signals (public-post records
-only; contact via your website's public channels). Two posts in the last
-few days caught our attention:
+We passively monitor Reddit for public demand signals. We only use public
+post records, and your contact details are from your website's public
+pages. Two posts in the last few days caught our attention:
 
 - "Is there a worthy alternative to Powerpoint for people who don't care about..."
   (r/edtech) — https://www.reddit.com/r/edtech/comments/1vqtq1s/
