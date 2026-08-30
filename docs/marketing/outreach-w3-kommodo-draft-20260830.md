@@ -3,7 +3,10 @@
 > 收件人: support@komododecks.com（官网公开——komododecks.com——域名校验 A 方案已通过）
 > 模板: **v4.4——唯一权威模板 [outreach-template-v44](outreach-template-v44.md)（4T 结构——句2 价值型三用法 + 披露归句1——2026-08-30 更新）**
 > 证据: sub 290（重建后词表聚焦）——2 条直接相关帖（85/80 分）
-> 状态: 草稿 v3（v4.4 新规则重写——待用户审文案 → 抽验 → 发送）
+> 状态: ⛔ **已作废（2026-08-30）——定位错误**——Kommodo 官网实证 = AI Screen Recorder（录屏），非 PPT/Deck
+>   工具——证据帖（PPT 替代/slide deck）与产品错配。订阅已重建（293 录屏定位——见
+>   [official-website-confirmation-rule-20260830](official-website-confirmation-rule-20260830.md) 验收⑥）——
+>   **等待新候选积累后按录屏定位重写**
 
 ---
 

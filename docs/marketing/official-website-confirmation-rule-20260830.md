@@ -82,4 +82,4 @@ Kommodo（域名推断 Deck → 邮件错定位）: 订阅描述绕过案例库�
 | ③ 无法确定过滤 | 无官网产品不进订阅（冷门轨选材过滤）|
 | ④ 订阅描述强制 | vibe_subscribe product = 案例库官网/描述实证（非推断）|
 | ⑤ 冲突校验 | 订阅描述 vs 案例库 description 冲突 → 拒绝/告警 |
-| ⑥ Kommodo 修正 | 订阅描述重建 = 官网 kommodo.ai + 录屏定位（非 Deck）|
+| ⑥ Kommodo 修正 | ✅ **已完成（2026-08-30）**: 退订 290（Deck 错误描述）→ 重订 293（kommodo.ai 录屏定位）——描述 = 官网实证 "AI screen recorder: unlimited recording, AI transcription, auto-generated step-by-step guides and SOPs"——后台重新积累 |
