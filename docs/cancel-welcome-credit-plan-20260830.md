@@ -55,6 +55,27 @@ free 用完 → "Insufficient credit - please top up"（用户自己决定）
    - 文档口径修正: "free 档注册即用——30 条/月 demo——体验完整流程
      （订阅→候选→评分）——觉得有用再升级"（不再说"需付费解锁数据工具"）
    - 评估: free 档订阅数 1→2（可选——让用户测 2 个产品再决定升级）
+
+### ②b 取消订阅入口（方案 A——文档指引——2026-08-30 补充）
+
+```
+现状核实:
+  ✅ 产品订阅退订（vibe_unsubscribe——MCP 工具）——用户可调
+     "取消订阅（已积累线索保留）"——退 Reddit 产品监控
+  ⚠️ 付费套餐（Starter/Pro）自助取消: 无 vibedollar 侧入口——
+     入口在支付平台（Creem 客户门户 / 微信支付管理）——
+     webhook 已能处理取消事件（canceled/scheduled_cancel → 标
+     cancelled——tier 保留到 period_end——到期降级 free）
+
+补（方案 A——零代码——合规指引）:
+  ① SKILL.md 取消说明补全:
+     - 产品订阅: vibe_unsubscribe（已有）
+     - 付费套餐: "Starter/Pro 通过支付平台取消（Creem 客户门户 /
+       微信支付管理）——取消后保留到当前周期结束——到期自动降级
+       free——线索保留"
+  ② account.html / mcp-service-guide: 同口径（"如何取消订阅"一节）
+  ③ 目的: 合规满足（用户知道怎么取消——消费者保护）——
+     不新增自助工具（方案 B 重——Creem/微信取消 API 复杂——暂不做）
 ```
 
 ## 三、验收
@@ -65,6 +86,7 @@ free 用完 → "Insufficient credit - please top up"（用户自己决定）
 | 存量兼容 | 已购 welcome_credit 用户额度保留（credit_logs 不删）|
 | 文档干净 | pricing/SKILL/guide 无 Welcome Credit 残留 |
 | free 体验 | 注册即用 30 条 demo——文案正确引导升级 |
+| 取消指引 | SKILL/account 注明"付费套餐经支付平台取消——到期降级 free——线索保留"（产品订阅 vibe_unsubscribe 已有）|
 
 ## 四、风险与缓解
 
