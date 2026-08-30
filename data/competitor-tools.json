@@ -3,14 +3,16 @@
     "page_url": "https://vibedollar.net/blog/reddit-customer-discovery-tools/",
     "schema_version": 1,
     "verified_at": "2026-08-31",
-    "note": "竞品事实基线 — 2026-08-31 首次人工核实 (官方源) — 之后由 competitor_pricing_check.py 自动核对更新"
+    "note": "竞品事实基线 — 首次人工核实 (2026-08-31) + competitor_pricing_check.py 自动核对更新 (Syften 涨价/OpinionDeck 定价/Brand24 annual/Octolens 试用)"
   },
   "tools": [
     {
       "name": "vibedollar",
       "what": "Describe your product once, get a continuous stream of Reddit leads with intent scores and the reason each one matters",
       "price": "$39/mo",
-      "price_tiers": ["$39/mo"],
+      "price_tiers": [
+        "$39/mo"
+      ],
       "free_tier": true,
       "best_for": "Founders who want customers, not notifications",
       "source_url": "https://vibedollar.net/pricing.html",
@@ -20,7 +22,10 @@
       "name": "F5Bot",
       "what": "Email alerts when your keywords appear on Reddit, Hacker News and Lobsters",
       "price": "Free / $9.99+",
-      "price_tiers": ["Free", "$9.99/mo+"],
+      "price_tiers": [
+        "Free",
+        "$9.99/mo+"
+      ],
       "free_tier": true,
       "best_for": "Simple brand and keyword monitoring on a budget",
       "source_url": "https://f5bot.com",
@@ -29,9 +34,13 @@
     {
       "name": "Syften",
       "what": "18-platform keyword alerts with boolean logic",
-      "price": "$19.95/mo",
-      "price_tiers": ["$19.95/mo"],
-      "free_tier": false,
+      "price": "$29.95/mo",
+      "price_tiers": [
+        "$29.95/mo",
+        "$49.95/mo",
+        "$119.95/mo"
+      ],
+      "free_tier": true,
       "best_for": "Cross-platform monitoring (Reddit + HN + GitHub)",
       "source_url": "https://syften.com",
       "verified_at": "2026-08-31"
@@ -40,7 +49,11 @@
       "name": "ReddLeads",
       "what": "AI intent scoring (Hot/Warm/Cold) on Reddit posts",
       "price": "Free trial, ~$29/mo",
-      "price_tiers": ["$19.99/mo", "$29.99/mo", "$59.99/mo"],
+      "price_tiers": [
+        "$19.99/mo",
+        "$29.99/mo",
+        "$59.99/mo"
+      ],
       "free_tier": true,
       "best_for": "Filtering signal from noise semantically",
       "source_url": "https://reddleads.com",
@@ -49,48 +62,68 @@
     {
       "name": "OpinionDeck",
       "what": "Paste a competitor URL, get a list of unhappy customers",
-      "price": "Free trial / Pro $19/mo",
-      "price_tiers": ["Free trial", "$19/mo", "$49/mo"],
-      "free_tier": true,
+      "price": "$39/mo",
+      "price_tiers": [
+        "$39/mo"
+      ],
+      "free_tier": false,
       "best_for": "Instant, ad-hoc lead discovery before outreach",
       "source_url": "https://opiniondeck.com",
-      "verified_at": "2026-08-31"
+      "verified_at": "2026-08-31",
+      "note": "官网定价混乱 (可见 $12 pass + $39/mo) — 2026-08-31 自动核对"
     },
     {
       "name": "Redreach",
       "what": "Reply and DM outreach on threads that already mention your brand",
       "price": "$19/mo",
-      "price_tiers": ["$19/mo", "$39/mo", "$79/mo"],
+      "price_tiers": [
+        "$19/mo",
+        "$39/mo",
+        "$79/mo"
+      ],
       "free_tier": false,
       "best_for": "Founders who want reply workflows built in",
-      "source_url": "https://redreach.ai",
-      "verified_at": "2026-08-31"
+      "source_url": "https://redreach.ai/alerts/reddit/keyword-alerts-email",
+      "verified_at": "2026-08-31",
+      "note": "$19 起多源确认 — 首页 JS 渲染抓不到价格 — source_url 指向定价可见页"
     },
     {
       "name": "Brand24",
       "what": "Enterprise social listening across 25+ sources",
-      "price": "$249/mo",
-      "price_tiers": ["$249/mo"],
-      "free_tier": false,
+      "price": "$199/mo (annual)",
+      "price_tiers": [
+        "$199/mo",
+        "$299/mo",
+        "$399/mo"
+      ],
+      "free_tier": true,
       "best_for": "Brand teams needing sentiment reports",
       "source_url": "https://brand24.com/prices",
-      "verified_at": "2026-08-31"
+      "verified_at": "2026-08-31",
+      "note": "14 天免费试用 — 官网 $199 起 (annual)"
     },
     {
       "name": "Octolens",
       "what": "B2B mention tracking for developer audiences",
       "price": "$159/mo",
-      "price_tiers": ["$159/mo", "$499/mo"],
-      "free_tier": false,
+      "price_tiers": [
+        "$159/mo",
+        "$499/mo"
+      ],
+      "free_tier": true,
       "best_for": "Teams targeting developers",
       "source_url": "https://octolens.com/pricing",
-      "verified_at": "2026-08-31"
+      "verified_at": "2026-08-31",
+      "note": "7 天免费试用"
     },
     {
       "name": "Reddit Monitor",
       "what": "Keyword alerts with AND/OR logic and BYOK AI filters",
       "price": "Free self-serve",
-      "price_tiers": ["Free self-serve", "$299/mo+"],
+      "price_tiers": [
+        "Free self-serve",
+        "$299/mo+"
+      ],
       "free_tier": true,
       "best_for": "Tinkerers who want to bring their own AI key",
       "source_url": "https://www.grabbit.sh/blog/best-reddit-monitoring-tools",
