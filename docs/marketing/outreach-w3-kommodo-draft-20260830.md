@@ -1,52 +1,63 @@
-# W3 敲门砖邮件草稿：Kommodo（2026-08-30）
+# W3 敲门砖邮件草稿：Kommodo（2026-08-30——v4.4 模板）
 
 > 收件人: support@komododecks.com（官网公开——komododecks.com——域名校验 A 方案已通过）
-> 证据: sub 290（重建后词表聚焦）候选——2 条直接相关帖（85/80 分——agent 视角强需求）
-> 状态: 草稿——待用户审文案 → 抽验 URL → outreach_mail.py 发送
+> 模板: **v4.4（4T 结构——证据作者+标题+版块——无 URL——身份交代——软 CTA——品牌行）**
+> 证据: sub 290（重建后词表聚焦）——2 条直接相关帖（85/80 分）
+> 状态: 草稿 v2（v4.4 重写——待用户审文案 → 抽验 → 发送）
 
 ---
 
 ## Email: Kommodo（support@komododecks.com）
 
-**Subject**: People on Reddit keep asking for what Kommodo does
+**Subject**: People keep asking for a Powerpoint alternative
 
 ```
 Hi Kommodo team,
 
-We passively monitor Reddit for public demand signals. We only use public
-post records, and your contact details are from your website's public
-pages. Two posts in the last few days caught our attention:
+People on Reddit are openly asking for better ways to create
+presentations and slide decks.
 
-- "Is there a worthy alternative to Powerpoint for people who don't care about..."
-  (r/edtech) — https://www.reddit.com/r/edtech/comments/1vqtq1s/
-- "Slide deck generation got removed from notebooklm?"
-  (r/notebooklm) — https://www.reddit.com/r/notebooklm/comments/1vrn8dr/
+- u/GrowthbyAkanksha, r/edtech — "Is there a worthy alternative to
+  Powerpoint for people who don't care about..."
+- u/_-mg-_, r/notebooklm — "Slide deck generation got removed from
+  notebooklm?"
 
-Both are people looking for better ways to create presentations and slide
-decks, which seems to be exactly the space Kommodo works in. This pattern
-(shifting away from Powerpoint, deck generation as a feature people want)
-keeps showing up across Reddit.
+We run vibedollar, a Reddit demand-discovery service. We track public
+discussions to find people actively looking for products like yours.
 
-If this observation is useful to you, we can share more of these public
-threads (no cost, just links). Happy to send a short list anytime.
+Slide deck generation and Powerpoint alternatives are exactly what
+Kommodo does.
+
+Want the recent threads from the last 30 days? Happy to send them over,
+no cost. Not relevant, just say so, no need to reply.
 
 Best,
 hello@vibedollar.net
+vibedollar | find the customers who are already looking for you
 ```
 
 ---
 
+## v4.4 合规检查
+
+```
+✅ 句1 证据开场不提"我"（"People on Reddit are openly asking..."）
+✅ 证据 = 作者+版块+标题（可核验——无 URL——避投递风险/死链）
+✅ 句2 身份交代 + 披露融入（"We run vibedollar... We track public
+   discussions..."）
+✅ 句3 相关性 1 句（Slide deck/Powerpoint = Kommodo 领域）
+✅ 句4 软 CTA + 低压力出口（"no cost / no need to reply"）
+✅ ≤100 词左右（~110——50-125 甜点内）
+✅ 署名 + 品牌行（hello@vibedollar.net + vibedollar 定位句）
+✅ 英文（海外团队）+ 披露（public discussions）
+```
+
 ## 发送前检查清单
 
 ```
-✅ 证据: 2 条真实帖（85/80 分——sub 290 候选——重建后词表聚焦）
-✅ 披露句已含（public-post records + 官网公开渠道）
-✅ 无死链风险（新帖——采集 1 小时内——低概率被删）
-✅ 英文（收件人海外团队——与 W2 一致）
-✅ 署名: hello@vibedollar.net（定稿）
-⚠️ 抽验: 2 条 URL（六-b——post_store 采集记录确认 + 浏览器人工确认）
-⚠️ 文案审阅（你）
-→ 通过后 outreach_mail.py 发送（Resend——本周 2/5 封——W2 Netcore + W3 Kommodo）
+⚠️ 抽验: 2 条帖（六-b——post_store 采集记录已确认 2 条存在 +
+   作者已拿——浏览器人工确认仍建议）
+⚠️ 文案审阅（你）——通过后 outreach_mail.py 发送（本周 2/5 封）
 ```
 
-*备注: 85 分帖（Powerpoint alternative）与 Kommodo（AI 演示工具）直接相关——词表聚焦修复后的首批敲门砖证据——验证了重建价值。*
+*备注: 这是 4T 结构（证据→身份→相关→CTA）——与 W2 Netcore 已发定稿同模板——证据帖是重建后词表聚焦的首批直接相关素材。*
