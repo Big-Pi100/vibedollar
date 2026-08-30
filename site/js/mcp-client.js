@@ -105,26 +105,36 @@
     this.timeoutMs = options.timeoutMs || 30000;
   }
 
-  /** 显式初始化（重置会话, 失败可重试）。 */
+  /** 显式初始化（重置会话, 失败可重试; 并发调用去重 — 只初始化一次）。 */
   McpClient.prototype.initialize = async function () {
-    this.sessionId = null;
-    var result = await this._request(
-      'initialize',
-      {
-        protocolVersion: this.protocolVersion,
-        capabilities: {},
-        clientInfo: this.clientInfo,
-      },
-      { retryOnSession: false }
-    );
-    this.initialized = true;
-    // 可选通知: 告知服务端客户端已完成初始化（失败不阻塞）
-    try {
-      await this._sendNotification('notifications/initialized', {});
-    } catch (e) {
-      /* 忽略 */
+    if (this._initPromise) {
+      return this._initPromise;
     }
-    return result && result.result ? result.result : {};
+    this.sessionId = null;
+    this._initPromise = (async () => {
+      var result = await this._request(
+        'initialize',
+        {
+          protocolVersion: this.protocolVersion,
+          capabilities: {},
+          clientInfo: this.clientInfo,
+        },
+        { retryOnSession: false }
+      );
+      this.initialized = true;
+      // 可选通知: 告知服务端客户端已完成初始化（失败不阻塞）
+      try {
+        await this._sendNotification('notifications/initialized', {});
+      } catch (e) {
+        /* 忽略 */
+      }
+      return result && result.result ? result.result : {};
+    })();
+    try {
+      return await this._initPromise;
+    } finally {
+      this._initPromise = null; // 完成后清除, 失败后可重试
+    }
   };
 
   /**
@@ -155,6 +165,12 @@
   /** 内部: 发送一条 JSON-RPC 请求, 返回解析后的消息帧。 */
   McpClient.prototype._request = async function (method, params, opts) {
     opts = opts || {};
+    // 初始化屏障: 除 initialize 自身外, 所有请求必须先完成 initialize —
+    // 否则 FastMCP 对无 Mcp-Session-Id 的 tools/call 返回 HTTP 400
+    // (刷新页面时 loadBalance 抢先发请求的竞态根因, 2026-08-30)
+    if (method !== 'initialize' && !this.initialized) {
+      await this.initialize();
+    }
     var retryOnSession = opts.retryOnSession !== false;
     var id = this.nextId++;
     var body = { jsonrpc: '2.0', id: id, method: method, params: params || {} };
