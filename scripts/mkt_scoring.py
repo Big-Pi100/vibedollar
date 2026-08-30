@@ -23,6 +23,12 @@ import time
 
 _here = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(_here)
+# VPS 防遮蔽 (2026-08-31): /opt/vibedollar/scripts/inspect.py (巡检副本) 与
+# 标准库 inspect 同名 — typing/urllib 等内部 import inspect 会被遮蔽 (venv
+# cron 下崩溃) — 脚本目录后置 → 标准库优先 (同目录模块仍在 path 末尾可用)
+if _here in sys.path:
+    sys.path.remove(_here)
+    sys.path.append(_here)
 for _base in (ROOT, "/opt/vibedollar"):
     if _base not in sys.path:
         sys.path.insert(0, _base)
