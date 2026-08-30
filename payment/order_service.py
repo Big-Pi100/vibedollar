@@ -118,8 +118,9 @@ class PaymentService:
     ) -> tuple[int, dict]:
         """POST /api/pay/native: 校验 tier → 算金额 → 微信下单 → 落库 NOTPAY。
 
-        Welcome Credit (v1.3): tier="welcome_credit" → 金额固定 1 分 (¥0.01,
-        不走 test_token 覆盖路径, 防漏洞), description 更新为解锁文案。
+        2026-08-30: welcome_credit 取消 — 入口禁 (下方 tier 白名单校验拦截,
+        invalid tier)。存量 welcome_credit 订单的入账走 webhook/_apply_credit_flow
+        (见文件头), 不受影响。
         自由充值 (v1.1): tier="topup" → 金额由前端 amount_cents 提供 (人民币分),
         **专门放行** (不走 test_token 路径), 服务端白名单范围校验 [100, 100000]
         (¥1 ~ ¥1000), 越界 400; description 更新为充值文案。
@@ -140,12 +141,9 @@ class PaymentService:
         ):
             return 400, {"ok": False, "error": f"invalid tier: {tier}"}
 
-        # 金额: welcome_credit 固定 1 分; topup 自由输入 (白名单范围校验, 不走 test_token);
+        # 金额: topup 自由输入 (白名单范围校验, 不走 test_token);
         # 订阅走测试覆盖 (amount_cents + test_token) 或 tier 定价 (原路径)
-        if tier == cfg.WELCOME_CREDIT_ORDER_TYPE:
-            amount = cfg.WELCOME_CREDIT_AMOUNT_CENTS
-            test_amount = False
-        elif tier == cfg.TOPUP_PLAN:
+        if tier == cfg.TOPUP_PLAN:
             # 自由充值: 前端传人民币分, 服务端白名单范围校验 [100, 100000] (¥1 ~ ¥1000)
             if amount_cents is None:
                 return 400, {"ok": False, "error": "amount_cents required for topup"}
@@ -178,9 +176,7 @@ class PaymentService:
                     return 400, {"ok": False, "error": str(e)}
 
         out_trade_no = self._gen_out_trade_no()
-        if tier == cfg.WELCOME_CREDIT_ORDER_TYPE:
-            description = "vibedollar Welcome Credit（解锁 $1 测试额度）"
-        elif tier == cfg.TOPUP_PLAN:
+        if tier == cfg.TOPUP_PLAN:
             description = f"vibedollar 钱包充值 ¥{amount / 100:.2f}"
         else:
             description = f"vibedollar {tier} 月付"

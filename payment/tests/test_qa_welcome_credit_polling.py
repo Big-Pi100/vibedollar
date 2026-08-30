@@ -1,9 +1,9 @@
-"""QA 独立补充测试 (严过关, Round 1) — 微信渠道 welcome_credit 轮询路径。
+"""QA 独立补充测试 (严过关, Round 1) — 微信渠道 welcome_credit 轮询路径 (存量订单)。
 
-工程师 test_welcome_credit.py 覆盖了回调 (notify) 路径; 本文件独立补充**轮询路径**
-(GET /api/pay/orders/{no}: NOTPAY → 向微信 query_order → SUCCESS → mark_paid →
-_apply_credit_flow → add_credit), 该路径是回调之外的第二个入账入口, 同样可能
-重复触发, 必须断言 add_credit 请求体正确 + 幂等 + already_used 告警。
+入口已禁 (2026-08-30 取消) 后, 本文件改为种存量 welcome_credit 订单 (NOTPAY)
+验证**轮询路径兼容**: GET /api/pay/orders/{no}: NOTPAY → 向微信 query_order →
+SUCCESS → mark_paid → _apply_credit_flow → add_credit。该路径是回调之外的第二个
+入账入口, 同样可能重复触发, 必须断言 add_credit 请求体正确 + 幂等 + already_used 告警。
 
 零网络: 微信 API monkeypatch 假实现; internal add_credit 用 httpx.MockTransport 捕获。
 """
@@ -17,6 +17,7 @@ import pytest
 
 from conftest import API_V3_KEY, MCH_ID, build_notify
 from internal_client import InternalSetTierClient
+from models import Order
 from order_service import PaymentService
 from wechat_pay import NativeOrderResp
 
@@ -24,6 +25,23 @@ CODE_URL = "weixin://wxpay/bizpayurl?pr=WC_POLL"
 API_KEY = "vibedollar_test0000000000"
 INTERNAL_TOKEN = "test-internal-token"
 BASE_URL = "http://internal.test"
+
+OUT_TRADE_NO = "wc_poll_seed_0001"  # 存量订单固定单号
+
+
+def _seed_wc_order(store, out_trade_no: str = OUT_TRADE_NO) -> None:
+    """种存量 welcome_credit 订单 (NOTPAY), 模拟入口禁用前已创建、待支付回执的订单。"""
+    store.create(
+        Order(
+            out_trade_no=out_trade_no,
+            api_key=API_KEY,
+            email="buyer@example.com",
+            tier="welcome_credit",
+            amount_cents=1,
+            status="NOTPAY",
+            created_at="2026-08-29T12:00:00+08:00",
+        )
+    )
 
 
 class _CaptureInternal:
@@ -69,10 +87,9 @@ def wc_service(store, wechat, settings, monkeypatch):
 
 
 async def test_welcome_credit_polling_triggers_add_credit(wc_service, store):
-    """轮询路径: NOTPAY → 微信 query SUCCESS → add_credit (断言请求体字段)。"""
-    status, resp = await wc_service.create_payment(API_KEY, "buyer@example.com", "welcome_credit")
-    assert status == 200
-    out_trade_no = resp["out_trade_no"]
+    """轮询路径: 存量订单 NOTPAY → 微信 query SUCCESS → add_credit (断言请求体字段)。"""
+    _seed_wc_order(store)
+    out_trade_no = OUT_TRADE_NO
 
     # NOTPAY 状态轮询 → 触发 _apply_credit_flow
     poll_status, poll = await wc_service.get_order_status(out_trade_no)
@@ -105,8 +122,8 @@ async def test_welcome_credit_polling_already_used_success_alert(wc_service, sto
         },
     )
 
-    status, resp = await wc_service.create_payment(API_KEY, "buyer@example.com", "welcome_credit")
-    out_trade_no = resp["out_trade_no"]
+    _seed_wc_order(store)
+    out_trade_no = OUT_TRADE_NO
 
     poll_status, poll = await wc_service.get_order_status(out_trade_no)
     assert poll_status == 200
@@ -127,8 +144,8 @@ async def test_welcome_credit_polling_5xx_need_retry(wc_service, store):
         500, json={"ok": False, "error": "internal error"}
     )
 
-    status, resp = await wc_service.create_payment(API_KEY, "buyer@example.com", "welcome_credit")
-    out_trade_no = resp["out_trade_no"]
+    _seed_wc_order(store)
+    out_trade_no = OUT_TRADE_NO
 
     poll_status, poll = await wc_service.get_order_status(out_trade_no)
     assert poll_status == 200

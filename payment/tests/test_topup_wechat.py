@@ -26,6 +26,7 @@ import pytest
 
 from conftest import API_V3_KEY, MCH_ID, build_notify
 from internal_client import InternalSetTierClient
+from models import Order
 from order_service import PaymentService
 from wechat_pay import NativeOrderResp
 
@@ -367,10 +368,20 @@ async def test_starter_pro_regression_still_set_tier(topup_service, store, rsa_k
 
 
 async def test_topup_does_not_break_welcome_credit(topup_service, store, rsa_keypair, settings):
-    """welcome_credit 限次逻辑不受影响: credit_type 仍为 welcome_credit。"""
-    status, resp = await topup_service.create_payment(API_KEY, "buyer@example.com", "welcome_credit")
-    assert status == 200 and resp["amount_cents"] == 1
-    out_trade_no = resp["out_trade_no"]
+    """welcome_credit 取消后 (入口禁) 存量订单限次逻辑不受影响: credit_type 仍为 welcome_credit。"""
+    # 种存量 welcome_credit 订单 (入口禁用前已创建), 验证 webhook 兼容路径仍限次
+    store.create(
+        Order(
+            out_trade_no="wc_legacy_0001",
+            api_key=API_KEY,
+            email="buyer@example.com",
+            tier="welcome_credit",
+            amount_cents=1,
+            status="NOTPAY",
+            created_at="2026-08-29T12:00:00+08:00",
+        )
+    )
+    out_trade_no = "wc_legacy_0001"
 
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,

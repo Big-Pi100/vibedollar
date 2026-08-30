@@ -1,14 +1,10 @@
-"""Welcome Credit 微信渠道全流程测试 (v1.3)。
+"""Welcome Credit 微信渠道测试 (取消后语义, 2026-08-30)。
 
-覆盖 (架构 §2.5.3 / 任务 T03 验收):
-  - welcome_credit 下单: 金额固定 1 分 (¥0.01, 不走汇率换算), description 正确;
-    不读 test_token / amount_cents 覆盖路径 (防漏洞)
-  - 回调 → add_credit 调用: MockTransport 捕获真实请求体, 断言
-    credit_type="welcome_credit"、provider="wechat"、amount_usd=1.0、provider_sub_id=out_trade_no
-  - 幂等: 同单重复回调只处理一次 (add_credit 仅 1 次调用)
-  - add_credit 5xx → 订单 NEED_RETRY + 回调 500 → 微信重试 → SUCCESS
-  - 限次命中 (already_used) → 订单 SUCCESS + 告警 (人工退款 ¥0.01), 不重试
-  - 404 api_key not found → 订单 SUCCESS + last_error 透出 (决策 4 同款语义)
+覆盖:
+  - 下单入口已禁: tier="welcome_credit" → 400 invalid tier (含大小写/带金额变体)
+  - 存量订单 webhook 兼容 (入口禁不影响历史订单): 直接种存量 welcome_credit
+    订单 → notify → _apply_credit_flow → add_credit 入账 (credit_type=welcome_credit)
+  - 幂等 / 5xx 重试 / 限次告警 / 404 透出 (存量订单路径不变)
   - starter/pro 置 tier 回归零影响 (分流不破坏原路径)
 
 零网络: 微信 API monkeypatch 假实现; internal add_credit 用 httpx.MockTransport。
@@ -23,6 +19,7 @@ import pytest
 
 from conftest import API_V3_KEY, MCH_ID, build_notify
 from internal_client import InternalSetTierClient
+from models import Order
 from order_service import PaymentService
 from wechat_pay import NativeOrderResp
 
@@ -31,9 +28,26 @@ API_KEY = "vibedollar_test0000000000"
 INTERNAL_TOKEN = "test-internal-token"
 BASE_URL = "http://internal.test"
 
-# 2026-08-12 产品变更: Welcome Credit 实付 $1.00 (原 ¥0.01 会被 Creem 固定费 $0.40 倒扣),
-# 与 payment/order_service.py 的 description 文案保持一致。
-WELCOME_CREDIT_DESC = "vibedollar Welcome Credit（解锁 $1 测试额度）"
+OUT_TRADE_NO = "wc_seed_0001"  # 存量订单固定单号 (入口已禁后模拟历史订单)
+
+
+def _seed_wc_order(store, out_trade_no: str = OUT_TRADE_NO) -> None:
+    """种存量 welcome_credit 订单 (NOTPAY), 模拟入口禁用前已创建、待支付回执的订单。
+
+    入口已禁后 create_payment 不再接受 welcome_credit, 但存量订单的
+    webhook/轮询路径 (_apply_credit_flow) 必须继续可用 — 这是本文件的兼容回归测试。
+    """
+    store.create(
+        Order(
+            out_trade_no=out_trade_no,
+            api_key=API_KEY,
+            email="buyer@example.com",
+            tier="welcome_credit",
+            amount_cents=1,
+            status="NOTPAY",
+            created_at="2026-08-29T12:00:00+08:00",
+        )
+    )
 
 
 class _CaptureInternal:
@@ -80,36 +94,31 @@ def wc_service(store, wechat, settings, monkeypatch):
     return svc
 
 
-# ── 下单 ────────────────────────────────────────────────────
+# ── 下单入口已禁 (2026-08-30 取消) ─────────────────────────
 
 
-async def test_create_payment_welcome_credit_amount_and_description(wc_service):
-    """welcome_credit 下单: 金额固定 1 分 (¥0.01), description 解锁文案。"""
+async def test_create_payment_welcome_credit_rejected(wc_service):
+    """welcome_credit 取消: 下单入口拒绝 (400 invalid tier), 不创建订单。"""
     status, resp = await wc_service.create_payment(API_KEY, "buyer@example.com", "welcome_credit")
-    assert status == 200 and resp["ok"] is True
-    assert resp["amount_cents"] == 1
-    assert resp["code_url"] == CODE_URL
-    assert resp["out_trade_no"].startswith("VD")
-
-    # 传给微信下单的 description / 金额
-    assert wc_service._created == [(resp["out_trade_no"], WELCOME_CREDIT_DESC, 1)]
+    assert status == 400 and resp["ok"] is False
+    assert resp["error"] == "invalid tier: welcome_credit"
 
 
-async def test_create_payment_welcome_credit_ignores_test_amount(wc_service):
-    """welcome_credit 不走 test_token/amount_cents 覆盖 (防漏洞): 即使带巨款也固定 1 分。"""
+async def test_create_payment_welcome_credit_rejected_even_with_amount(wc_service):
+    """即使携带 amount_cents/test_token, welcome_credit 入口仍拒绝 (400)。"""
     status, resp = await wc_service.create_payment(
         API_KEY, "buyer@example.com", "welcome_credit",
         amount_cents=999_999, test_token="any-token",
     )
-    assert status == 200 and resp["ok"] is True
-    assert resp["amount_cents"] == 1  # 固定 1 分, 不被 amount_cents 覆盖
+    assert status == 400 and resp["ok"] is False
+    assert resp["error"] == "invalid tier: welcome_credit"
 
 
 async def test_create_payment_welcome_credit_case_insensitive(wc_service):
-    """tier 大小写归一: Welcome_Credit → welcome_credit。"""
+    """tier 大小写归一后 welcome_credit 仍被拒 (400, error 含归一后值)。"""
     status, resp = await wc_service.create_payment(API_KEY, "buyer@example.com", "Welcome_Credit")
-    assert status == 200 and resp["ok"] is True
-    assert resp["amount_cents"] == 1
+    assert status == 400 and resp["ok"] is False
+    assert resp["error"] == "invalid tier: welcome_credit"
 
 
 async def test_create_payment_welcome_credit_requires_api_key(wc_service):
@@ -123,10 +132,9 @@ async def test_create_payment_welcome_credit_requires_api_key(wc_service):
 
 
 async def test_welcome_credit_notify_calls_add_credit(wc_service, store, rsa_keypair, settings):
-    """回调 → _apply_credit_flow → add_credit (断言请求体字段)。"""
-    status, resp = await wc_service.create_payment(API_KEY, "buyer@example.com", "welcome_credit")
-    assert status == 200
-    out_trade_no = resp["out_trade_no"]
+    """存量订单回调 → _apply_credit_flow → add_credit (断言请求体字段)。"""
+    _seed_wc_order(store)
+    out_trade_no = OUT_TRADE_NO
 
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
@@ -160,8 +168,8 @@ async def test_welcome_credit_notify_calls_add_credit(wc_service, store, rsa_key
 
 async def test_welcome_credit_duplicate_notify_once(wc_service, store, rsa_keypair, settings):
     """幂等: 同单重复回调只处理一次 (add_credit 仅 1 次调用, 第二次短路)。"""
-    status, resp = await wc_service.create_payment(API_KEY, "buyer@example.com", "welcome_credit")
-    out_trade_no = resp["out_trade_no"]
+    _seed_wc_order(store)
+    out_trade_no = OUT_TRADE_NO
 
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
@@ -186,8 +194,8 @@ async def test_welcome_credit_add_credit_5xx_then_retry(wc_service, store, rsa_k
         500, json={"ok": False, "error": "internal error"}
     )
 
-    status, resp = await wc_service.create_payment(API_KEY, "buyer@example.com", "welcome_credit")
-    out_trade_no = resp["out_trade_no"]
+    _seed_wc_order(store)
+    out_trade_no = OUT_TRADE_NO
 
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
@@ -229,8 +237,8 @@ async def test_welcome_credit_already_used_success_with_alert(
         },
     )
 
-    status, resp = await wc_service.create_payment(API_KEY, "buyer@example.com", "welcome_credit")
-    out_trade_no = resp["out_trade_no"]
+    _seed_wc_order(store)
+    out_trade_no = OUT_TRADE_NO
 
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
@@ -263,8 +271,8 @@ async def test_welcome_credit_idempotent_duplicate_log(wc_service, store, rsa_ke
         },
     )
 
-    status, resp = await wc_service.create_payment(API_KEY, "buyer@example.com", "welcome_credit")
-    out_trade_no = resp["out_trade_no"]
+    _seed_wc_order(store)
+    out_trade_no = OUT_TRADE_NO
 
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
@@ -286,8 +294,8 @@ async def test_welcome_credit_api_key_not_found(wc_service, store, rsa_keypair, 
         404, json={"ok": False, "error": "api_key not found"}
     )
 
-    status, resp = await wc_service.create_payment(API_KEY, "buyer@example.com", "welcome_credit")
-    out_trade_no = resp["out_trade_no"]
+    _seed_wc_order(store)
+    out_trade_no = OUT_TRADE_NO
 
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
