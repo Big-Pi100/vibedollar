@@ -105,7 +105,28 @@ free 用完 → "Insufficient credit - please top up"（用户自己决定）
    ③ free 档成本观察: 30 条 demo 若用户评 relevant——服务端 LLM 成本
       = 30 条/月 × free 用户数——邮箱/IP 限制已防滥用——
       实施后观察 1 周 free 转化率
-   ④ 超量引导明确: free 30 条用完 → "Insufficient credit - please
-      top up"——引导文案具体指向 Wallet Top-up（非 welcome_credit
-      ——避免用户困惑）
+   ④ 超量引导明确（Review 修正——双选项）: free 30 条用完 →
+      "配额已用完 且 钱包余额不足"——引导明确两个选项:
+      ① 升级订阅套餐（Starter $39/Pro $79——配额提升——长期需求）
+      ② Wallet Top-up（任意金额充值——按量 $0.05/条——临时需求）
+      ——套餐升级路径已验证通（set_tier 链路成熟: 支付→webhook→
+        置tier→tier_applied——只升不降/幂等/失败补偿全有测试覆盖）——
+        双引导成立（非仅 Top-up——用户修正）
+
+## 七、升级路径核实（2026-08-30——套餐升级通吗? 通 ✓）
+
+```
+完整链路: 用户付 Starter/Pro → Creem checkout webhook / 微信 pay
+  notify → 验签+金额核对 → internal_api set_tier（provider 显式）→
+  api_keys.tier 更新（只升不降）→ 订单 tier_applied=1 → 前端轮询确认
+测试覆盖（成熟）:
+  ✅ 只升不降（pro→starter 拒绝）
+  ✅ 跨渠道不降级（wechat pro + creem starter → 保持 pro）
+  ✅ 幂等（同单重复回调不重复置）
+  ✅ 失败补偿（NEED_RETRY + 轮询恢复 + reconcile_orders 兜底）
+  ✅ 升级路径（free→starter ✓ / starter→pro ✓）
+超量返回现状（mcp_server L1118-1119）:
+  "配额已用完 ({used}/{qty}) 且钱包余额不足 — 请充值或升级套餐"
+  ——已含双引导 ✓——取消 Welcome Credit 后保持（指向 Top-up + 套餐）
+```
 ```
