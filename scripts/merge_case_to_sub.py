@@ -21,7 +21,8 @@ import argparse
 
 # 兼容本地/生产机运行: 本地→仓库根; 生产机→/opt/vibedollar
 _here = os.path.dirname(os.path.abspath(__file__))
-for _base in (os.path.dirname(_here), "/opt/vibedollar"):
+ROOT = os.path.dirname(_here)
+for _base in (ROOT, "/opt/vibedollar"):
     if _base not in sys.path:
         sys.path.insert(0, _base)
 
@@ -58,6 +59,100 @@ def _competitor_check(product: str) -> tuple[str, str]:
     if doc.get("is_competitor") is True:
         return ("blocked", str(doc.get("competitor_type") or "direct"))
     return ("", "")
+
+
+def _load_case(slug: str) -> dict:
+    """案例库 yaml → dict (空 dict = 无/读取失败)。
+
+    兼容两种文件名: 连字符 slug (3ak-track-and-field) + 下划线变体
+    (3ak_track_and_field.yaml — 案例库历史命名)。
+    """
+    from pathlib import Path
+    base = Path(__file__).resolve().parent.parent / "knowledge" / "cases"
+    for fn in (f"{slug}.yaml", f"{slug.replace('-', '_')}.yaml"):
+        f = base / fn
+        if f.exists():
+            try:
+                import yaml
+                return yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+            except Exception:  # noqa: BLE001
+                return {}
+    return {}
+
+
+def _desc_compare(site_desc: str, case_desc: str) -> str:
+    """LLM 两源一致性判定 (官网抓取 vs 案例库描述): consistent/conflict/uncertain。
+
+    2026-08-30 P0 官网确认强制闸 — 规则② 两源语义一致才确定。
+    无 DEEPSEEK_API_KEY / LLM 失败 → 明确报错 (不降级 — 对齐定调)。
+    """
+    import os
+    import sys as _sys
+    from pipeline.config import Config
+    from pipeline.llm import call_llm
+
+    key = os.getenv("DEEPSEEK_API_KEY", "")
+    if not key:
+        env_path = os.path.join(ROOT, ".env")
+        if os.path.exists(env_path):
+            for line in open(env_path, encoding="utf-8"):
+                line = line.strip()
+                if line.startswith("DEEPSEEK_API_KEY="):
+                    key = line.split("=", 1)[1]
+    if not key:
+        _sys.exit("ERROR: 无 DEEPSEEK_API_KEY — 官网确认强制闸必须 LLM 对比 (不降级)")
+    cfg = Config(deepseek_key=key, prompt_dir=os.path.join(ROOT, "prompts"))
+    prompt = (
+        "你是产品官网一致性校验器。判断两个描述是否描述【同一个产品的同一件事/定位】。\n"
+        "规则:\n"
+        '  - 指同一产品且定位一致 → {"verdict": "consistent"}\n'
+        '  - 同一产品但定位明显不同 (如 录屏工具 vs 演示文稿工具) → {"verdict": "conflict"}\n'
+        '  - 信息不足/边界 → {"verdict": "uncertain"} (宁缺毋错)\n'
+        '只输出 JSON: {"verdict": "consistent|conflict|uncertain", "reason": "一句话理由"}\n'
+        "注意: 同义近义 (screen recorder vs recording app) 属于 consistent。"
+    )
+    context = f"官网描述 A: {site_desc}\n\n案例库描述 B (信息源实证): {case_desc}\n\n输出:"
+    try:
+        resp = call_llm(prompt, context, cfg)
+        if isinstance(resp, dict) and resp.get("verdict") in ("consistent", "conflict", "uncertain"):
+            return resp["verdict"]
+        _sys.exit(f"ERROR: 官网确认 LLM 返回异常 — 不降级: {str(resp)[:120]}")
+    except Exception as e:
+        _sys.exit(f"ERROR: 官网确认 LLM 调用失败 — 不降级: {str(e)[:120]}")
+
+
+def _website_gate(product: str) -> tuple[str, str]:
+    """官网确认强制闸 (P0 — 官网确认规则 §三 事前强制 — 订阅入口)。
+
+    返回: ("ok", detail) 通过 / ("block", reason) 过滤不订阅。
+    规则: ① case.url 存在 = 官网确认 (信息源 Visit 链接 — 100% 可信)
+          ② 官网描述 (desc_fetch) vs 案例库 description — LLM 对比 —
+             两源语义一致才确定 (规则②)
+          ③ 无官网 / 无法确定 → 过滤 (宁缺勿猜 — 规则③)
+    意义: 把"事后巡检" (check_sub_desc_alignment) 变"事前强制" —
+          Kommodo 类 (订阅描述绕案例库推断) 在入口被拦。
+    """
+    import re as _re
+    slug = _re.sub(r"[^a-z0-9]+", "-", product.strip().lower()).strip("-")
+    doc = _load_case(slug)
+    if not doc:
+        return ("block", f"案例库无 {slug}.yaml — 官网未确认 — 过滤")
+    case_url = (doc.get("url") or "").strip()
+    case_desc = (doc.get("description") or "").strip()
+    if not case_url:
+        return ("block", "案例库 url 空 — 官网未确认 — 过滤 (宁缺勿猜)")
+    # 两源对比 (规则②): 官网抓取描述 vs 案例库描述 — 一致才订阅
+    try:
+        from vibedollar_v2.pipeline.desc_fetch import fetch_product_desc
+        site_desc = fetch_product_desc(product) or ""
+    except Exception as e:  # noqa: BLE001
+        return ("block", f"官网抓取失败 {str(e)[:40]} — 无法两源对比 — 过滤")
+    if not site_desc:
+        return ("block", "官网抓取无描述 — 无法两源对比 — 过滤")
+    verdict = _desc_compare(site_desc, case_desc)
+    if verdict != "consistent":
+        return ("block", f"官网 vs 案例库描述 {verdict} — 两源不一致 — 拦截")
+    return ("ok", f"官网确认 {case_url} + 两源一致")
 
 
 def _sub_load(mc: MaterialCollector, key: str) -> int:
@@ -117,6 +212,14 @@ def main():
         if comp == "warn":
             print(f"  ⚠️ {product}: 不在案例库 — 无法核验竞品 — "
                   f"请确认非竞品后订阅")
+        # P0 官网确认强制闸 (2026-08-30 — 官网确认规则 §三 — 事前强制):
+        # 案例库 url = 官网确认 → 官网描述 vs 案例库描述两源对比 → 一致才订阅
+        # (无官网/无法确定 → 过滤 — Kommodo 类推断在入口被拦)
+        gate, detail = _website_gate(product)
+        if gate != "ok":
+            print(f"  ⛔ {product}: [官网确认] {detail} — 不订阅")
+            continue
+        print(f"  ✅ {product}: [官网确认] {detail}")
         # 入库过滤 (2026-08-27 用户定稿): 域名抓不到官网的产品不入库 —
         # 无产品描述基础 (扩词/打分/邮件全依赖)
         # #6: desc_fetch 结果同时作 vibe_subscribe 的 product 完整描述 (§2.2b)
