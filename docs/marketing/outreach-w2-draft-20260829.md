@@ -1,6 +1,7 @@
 # W2 敲门砖邮件模板（v4 定稿——2026-08-29 研究驱动）
 
 > 状态: v4 定稿（基于 2 子代理 + cognlay/hunter/saleshandy 研究 + SchedPilot 复盘）
+> 📎 模板已抽为独立文档: [outreach-template-v44](outreach-template-v44.md)（唯一权威——2026-08-30 固化——后续 W3/W4 用它）
 > 核心: 短版（<100 词）+ 证据开场（不提"我"）+ 软 CTA + 1 证据链接
 > 收件人: **Netcore Cloud** (delight@netcorecloud.com) —— Truebase 已移除（2026-08-29 用户定调: 信息源-官网拿不到邮箱的直接过滤, 不弥补）
 > 发件/署名: hello@vibedollar.net（Resend）

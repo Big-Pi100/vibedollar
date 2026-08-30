@@ -1,7 +1,7 @@
 # W3 敲门砖邮件草稿：Kommodo（2026-08-30——v4.4 模板）
 
 > 收件人: support@komododecks.com（官网公开——komododecks.com——域名校验 A 方案已通过）
-> 模板: **v4.4（4T 结构——证据作者+标题+版块——无 URL——身份交代——软 CTA——品牌行）**
+> 模板: **v4.4——唯一权威模板 [outreach-template-v44](outreach-template-v44.md)（4T 结构——4T 检查见模板文档）**
 > 证据: sub 290（重建后词表聚焦）——2 条直接相关帖（85/80 分）
 > 状态: 草稿 v2（v4.4 重写——待用户审文案 → 抽验 → 发送）
 
