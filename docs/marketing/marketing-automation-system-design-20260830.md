@@ -214,6 +214,12 @@ A3 内容选题器 content_planner.py
 A4 竞争情报器 competitor_intel.py
    输入: comp_01 订阅候选（fetch_competitor_leads 已有）
    输出: 竞品动态报告（周报——被讨论/对比/抱怨）
+   扩展 (2026-08-31 用户定调——竞品事实双通道):
+     通道① Reddit 动态（comp_01——原能力）
+     通道② 官网定价核对（competitor_pricing_check.py——抓竞品 pricing 页 →
+        LLM 提取 → 比对 data/competitor-tools.json → 差异写 decisions 表 →
+        确认后 gen_competitor_page.py 重生成对比页——价格变动/工具关闭
+        自动发现——周跑 cron）
 
 A5 风险拦截器 risk_gate.py（贯穿——决策引擎每步产出过闸）
    官网未确认 → 过滤（不订阅）
@@ -291,6 +297,9 @@ B5 官网优化执行器 site_kw_optimizer.py（§五 半自动——重要）
    节奏: 每周 1 次（词表稳定后月度）——触发: hit_count≥10 词 ≥5 个
    ✅ 已有: 手动一轮已做（5.2 表——index/llms 5 处）——
      补: site_kw_optimizer.py 工具（词表→建议文案）
+   兜底降级 (2026-08-31 用户定调): 竞品事实人工核实清单 → 降级为兜底
+     （competitor_pricing_check.py 自动核对失败/存疑时才人工——
+     ——正常由 A4 通道②自动发现价格变动）
 
 B6 案例复盘器 case_study_gen.py（低优先级——信任放大）
    输入: 转化事件（付费/试用用户——vibe 数据）
