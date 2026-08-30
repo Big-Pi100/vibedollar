@@ -50,7 +50,7 @@ vibedollar — find the customers who are already looking for you
 - Subject ≤6 词 + 帖内容钩子
 - **证据 = 作者+标题+版块**（可核验——用户定调: 标题/内容/作者可验证）——
   无 URL（避投递风险+死链）
-- 披露融入身份句: "public discussions"（合规+可信）
+- 披露由句1 承担: "public Reddit threads"（合规+可信——句2 专注价值不背披露）
 - 一邮一 CTA（软问句 + 低压力出口）
 - 署名 + slogan（用户确认加）
 
