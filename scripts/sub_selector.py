@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""A1 选材器 sub_selector — 营销订阅候选 → 待发邮件清单 (draft 队列)。
+
+流程 (设计 P1 — A1):
+  ① 遍历 mkt_01~10 active 订阅 (vibe_list_subs — 公网 MCP)
+  ② 领候选 (vibe_leads — 含 body/heat/kw)
+  ③ 证据存活抽验 (Arctic Shift posts/ids — P0b 通道 — removed_by_category
+     None=存活 — 死链剔除)
+  ④ LLM 判真需求 (agent 判定 — 是否产品潜在客户 — 非 vibe_leads score)
+  ⑤ 选 2 条证据 → 邮箱 (官网探测 — email_screen 复用) → 写 emails 表
+     (status=draft — subject/body 由 A2 生成)
+
+用法:
+  python scripts/sub_selector.py [--sub N] [--limit M] [--dry-run]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import time
+import urllib.request
+
+_here = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(_here)
+for _base in (ROOT, "/opt/vibedollar"):
+    if _base not in sys.path:
+        sys.path.insert(0, _base)
+
+from case_sources.material.collector import MaterialCollector  # noqa: E402
+
+MKT_KEYS = [f"vibedollar_mkt_{i:02d}_" + "m" * 24 for i in range(1, 11)]
+ARCTIC = "https://arctic-shift.photon-reddit.com/api"
+ARCTIC_HEADERS = {
+    "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                   "Chrome/146.0.0.0 Safari/537.36"),
+    "referer": "https://arctic-shift.photon-reddit.com/download-tool",
+    "meta-app": "download-tool",
+}
+
+
+# ── 存活抽验 (P0b 通道 — Arctic Shift posts/ids) ────────────────────
+def check_alive(post_ids: list[str]) -> dict[str, bool]:
+    """批量查帖存活: post_id → True(存活)/False(被删)。removed_by_category=None=存活。"""
+    if not post_ids:
+        return {}
+    result = {pid: True for pid in post_ids}
+    ids = ",".join(f"t3_{p}" for p in post_ids)
+    try:
+        req = urllib.request.Request(f"{ARCTIC}/posts/ids?ids={ids}", headers=ARCTIC_HEADERS)
+        with urllib.request.urlopen(req, timeout=25) as r:
+            data = json.loads(r.read().decode()).get("data", [])
+        found = {p.get("id"): p for p in data if p.get("id")}
+        for pid in post_ids:
+            p = found.get(pid)
+            if p is None or p.get("removed_by_category") or p.get("removed_by"):
+                result[pid] = False
+    except Exception as e:  # noqa: BLE001 — 抽验失败保守处理: 标记被删 (宁缺勿猜)
+        print(f"  ⚠️ 存活抽验失败 ({str(e)[:50]}) — 全标不可用 (宁缺勿猜)")
+        result = {pid: False for pid in post_ids}
+    return result
+
+
+# ── LLM 判真需求 (agent 判定 — 非 vibe_leads score) ─────────────────
+def _llm_judge_real_demand(product: str, posts: list[dict], dry_run: bool) -> list[dict]:
+    """判断候选帖是否该产品潜在客户 (真需求 — 有采用/购买意图)。"""
+    if dry_run:
+        return [{**p, "judge": "dry-run"} for p in posts]
+    import os as _os
+    import sys as _sys_mod
+    # VPS 防遮蔽: scripts/inspect.py 遮蔽标准库 (merge_case_to_sub 同款)
+    _here_dir = _os.path.dirname(_os.path.abspath(__file__))
+    _moved = False
+    if _here_dir in _sys_mod.path:
+        _sys_mod.path.remove(_here_dir)
+        _moved = True
+    try:
+        from pipeline.config import Config
+        from pipeline.llm import call_llm
+    finally:
+        if _moved:
+            _sys_mod.path.append(_here_dir)
+    key = _os.getenv("DEEPSEEK_API_KEY", "")
+    if not key:
+        env_path = _os.path.join(ROOT, ".env")
+        if _os.path.exists(env_path):
+            for line in open(env_path, encoding="utf-8"):
+                line = line.strip()
+                if line.startswith("DEEPSEEK_API_KEY="):
+                    key = line.split("=", 1)[1]
+    if not key:
+        sys.exit("ERROR: 无 DEEPSEEK_API_KEY — A1 判真需求必须 LLM (不降级)")
+    cfg = Config(deepseek_key=key, prompt_dir=_os.path.join(ROOT, "prompts"))
+    prompt = (
+        "你是产品需求信号判定器。判断每个 Reddit 帖子是否为【该产品】的"
+        "真需求信号 (帖主正在寻找/抱怨/询问与产品直接相关的问题 — 有采用"
+        "或购买意图)。\n"
+        "非真需求 = 成功故事/广告/招聘/与产品无关/泛泛行业讨论。\n"
+        '只输出 JSON 数组: [{"id": "<post_id>", "verdict": "relevant|irrelevant", '
+        '"reason": "简短英文理由"}]'
+    )
+    lines = [f"产品: {product}\n"]
+    for p in posts:
+        lines.append(f"[id={p.get('id')}] title: {p.get('title')}\n"
+                     f"subreddit: {p.get('subreddit')}\n"
+                     f"body: {(p.get('body') or p.get('selftext') or '')[:800]}\n---")
+    resp = call_llm(prompt, "\n".join(lines), cfg)
+    judged = {}
+    if isinstance(resp, list):
+        for j in resp:
+            if isinstance(j, dict) and j.get("id"):
+                judged[str(j.get("id"))] = j
+    elif isinstance(resp, dict):
+        for j in (resp.get("results") or resp.get("data") or []):
+            if isinstance(j, dict) and j.get("id"):
+                judged[str(j.get("id"))] = j
+    out = []
+    for p in posts:
+        j = judged.get(str(p.get("id")))
+        p["judge"] = (j or {}).get("verdict", "irrelevant")
+        p["judge_reason"] = (j or {}).get("reason", "")
+        out.append(p)
+    return out
+
+
+# ── 邮箱 (官网探测 — email_screen 复用) ─────────────────────────────
+EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9-]+\.[a-zA-Z]{2,}")
+BLOCK = {"png", "jpg", "jpeg", "gif", "webp", "svg", "example", "domain",
+         "yourdomain", "email@example", "name@", "user@", "support@you",
+         "you@company", "you@your", "you@email"}
+
+
+def find_email(case_url: str) -> str:
+    """官网探测邮箱 (复用 email_screen 逻辑 — 无则空串 — 宁缺勿猜)。"""
+    if not case_url:
+        return ""
+    try:
+        req = urllib.request.Request(case_url, headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/146.0"})
+        with urllib.request.urlopen(req, timeout=12) as r:
+            html = r.read(40000).decode("utf-8", "ignore")
+    except Exception:  # noqa: BLE001
+        return ""
+    for m in EMAIL_RE.findall(html):
+        low = m.lower()
+        if any(b in low for b in BLOCK):
+            continue
+        if "support" in low or "hello" in low or "contact" in low or "team" in low:
+            return m
+    return ""
+
+
+# ── 主流程 ──────────────────────────────────────────────────────────
+def main():
+    ap = argparse.ArgumentParser(description="A1 选材器 — 候选→证据→draft 队列")
+    ap.add_argument("--sub", type=int, default=0, help="只处理指定 sub_id (0=全部)")
+    ap.add_argument("--limit", type=int, default=20, help="每订阅领候选数")
+    ap.add_argument("--dry-run", action="store_true", help="不写库 (调试)")
+    args = ap.parse_args()
+
+    from marketing_db import insert_email, insert_decision
+
+    mc = MaterialCollector(api_keys=MKT_KEYS)
+    made = 0
+    for key in MKT_KEYS:
+        try:
+            subs = mc.list_subscriptions(key)
+        except Exception as e:  # noqa: BLE001
+            print(f"  ⚠️ {key[:18]}... 订阅列表失败: {str(e)[:50]}")
+            continue
+        for s in subs:
+            if s.get("status") != "active":
+                continue
+            sub_id = s.get("id")
+            if args.sub and sub_id != args.sub:
+                continue
+            product = s.get("product", "")
+            print(f"=== sub {sub_id} ({key[:14]}...) {product[:40]}")
+            # 领候选
+            try:
+                r = mc.claim_leads(sub_id, limit=args.limit, key=key)
+            except Exception as e:  # noqa: BLE001
+                print(f"  ⚠️ 领候选失败: {str(e)[:60]}")
+                continue
+            posts = (r.get("posts") if isinstance(r, dict) else None) or \
+                    (r if isinstance(r, list) else [])
+            if not posts:
+                print("  候选 0 — 跳过")
+                continue
+            # 存活抽验
+            pids = [str(p.get("id") or p.get("post_id") or "") for p in posts if p.get("id") or p.get("post_id")]
+            alive = check_alive(pids)
+            posts = [p for p in posts if alive.get(str(p.get("id") or p.get("post_id")), True)]
+            print(f"  存活 {len(posts)}/{len(pids)}")
+            if not posts:
+                continue
+            # LLM 判真需求
+            posts = _llm_judge_real_demand(product, posts, args.dry_run)
+            rel = [p for p in posts if p.get("judge") == "relevant"]
+            print(f"  真需求 {len(rel)}/{len(posts)}")
+            if not rel:
+                continue
+            # 选 2 条证据 + 邮箱
+            evidence = rel[:2]
+            ev_list = [{
+                "author": f"u/{p.get('author','').lstrip('u/')}",
+                "subreddit": p.get("subreddit") or "",
+                "title": (p.get("title") or "")[:120],
+                "post_id": str(p.get("id") or p.get("post_id") or ""),
+            } for p in evidence]
+            # 邮箱: 案例库 url → 官网探测
+            from merge_case_to_sub import _load_case
+            import re as _re
+            slug = _re.sub(r"[^a-z0-9]+", "-", (product.split("(")[0] or product).strip().lower()).strip("-")
+            case = _load_case(slug)
+            case_url = (case.get("url") or "").strip()
+            email = find_email(case_url) if case_url else ""
+            if not email:
+                print(f"  ⛔ 无官网邮箱 ({case_url or '无官网'}) — 跳过 (宁缺勿猜)")
+                continue
+            if args.dry_run:
+                print(f"  [dry-run] 将写草稿: {product[:30]} → {email} (证据 {len(ev_list)} 条)")
+                made += 1
+                continue
+            eid = insert_email(
+                subject="", body="", to_addr=email, product=product,
+                evidence=ev_list,
+                decision_log={"source": "sub_selector", "sub_id": sub_id,
+                              "judge": "relevant", "alive": True})
+            insert_decision("邮件选材", str(eid), "vibe_leads+arctic", "ok",
+                            f"sub={sub_id} 证据 {len(ev_list)} 条")
+            print(f"  ✅ 草稿 #{eid}: {email} — 待 A2 生成正文")
+            made += 1
+    print(f"\n共产出 {made} 封草稿" + (" (dry-run)" if args.dry_run else ""))
+
+
+if __name__ == "__main__":
+    main()
