@@ -433,7 +433,7 @@ D4 转化 → 订阅调整（转化产品 → 扩大订阅；无回复 → 退�
 | **P0b 抽验通道** | 存活探测通道验证（Reddit API/代理/Jina/快照化——Arctic Shift 不行）→ 接入 A2 选材剔除死链 | 通道验证 | 证据自动存活校验 |
 | **P1 邮件链** | A1 选材器（含邮箱探测前置）+ A2 草稿器（humanizer/语种）+ B1 执行器（幂等/去重/退订/养号）+ 审批 CLI + C1 阶段3-4 | v4.4 模板/outreach_mail | **敲门砖自动化闭环（质量+合规完整）** |
 | **P1b 营销评分** | C1 阶段2b——营销订阅评分动作（领→评→交还）+ 巡检 mkt_scored_24h | 评分规范（已有）| 素材成本收敛（动作执行——非开发）|
-| **P2 内容链** | A3 选题器 + B2 发布器（humanizer + 六-b 抽验）+ 待分发内容包——格式锚定 = 已有样板文（seo-sample-article-how-to-find-first-customers——已发布实例——A3 学其格式）| 六-f 方法/SEO 管线 | 内容自动生成+发布（分发手工）|
+| **P2 内容链** | A3 选题器 + B2 发布器（humanizer + 六-b 抽验）+ 待分发内容包——格式锚定 = 已有样板文（seo-sample-article-how-to-find-first-customers——已发布实例——A3 学其格式）\| **竞品页收敛迁移**（2026-08-30 review 补——A3b 统一横向页落地）: f5bot-alternatives / gummysearch-alternatives / syften-vs 3 分散页 → 统一横向对比页（新竞品=加行）——旧 URL 301 重定向 | 六-f 方法/SEO 管线 | 内容自动生成+发布（分发手工）+ 竞品对比统一页 |
 | **P3 官网优化** | B5 site_kw_optimizer（§五——词表→建议→人工应用）| sub278 词表 | 官网 SEO/GEO 半自动 |
 | **P4 跟进** | B3 跟进器 + 回复分类 | fetch_inbound | 回复自动处理 |
 | **P5 编排** | C1 主调度全链 + C2 状态机 + C3 指标 + B6 案例复盘 + **Bd 控制台**（仪表盘/工作台/日志——人工介入统一入口）| P1-P4 | **系统全自动运转 + 人工工作台** |
