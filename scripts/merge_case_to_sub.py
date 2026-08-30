@@ -85,11 +85,23 @@ def _desc_compare(site_desc: str, case_desc: str) -> str:
 
     2026-08-30 P0 官网确认强制闸 — 规则② 两源语义一致才确定。
     无 DEEPSEEK_API_KEY / LLM 失败 → 明确报错 (不降级 — 对齐定调)。
+    VPS 防遮蔽: /opt/vibedollar/scripts/inspect.py (巡检副本) 与标准库
+    inspect 同名 — dataclasses 依赖标准 inspect — 脚本目录在 sys.path
+    前会遮蔽 → import pipeline 前临时移除脚本目录 (import 后恢复)。
     """
     import os
-    import sys as _sys
-    from pipeline.config import Config
-    from pipeline.llm import call_llm
+    import sys as _sys_mod
+    _here_dir = os.path.dirname(os.path.abspath(__file__))
+    _moved = False
+    if _here_dir in _sys_mod.path:
+        _sys_mod.path.remove(_here_dir)
+        _moved = True
+    try:
+        from pipeline.config import Config
+        from pipeline.llm import call_llm
+    finally:
+        if _moved:
+            _sys_mod.path.append(_here_dir)
 
     key = os.getenv("DEEPSEEK_API_KEY", "")
     if not key:
