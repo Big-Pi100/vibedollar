@@ -85,3 +85,27 @@ free 用完 → "Insufficient credit - please top up"（用户自己决定）
 ⚠️ 损失: $1 钩子的"低门槛付费测试"转化——但那是反常规的
    （真实用户不想要"付钱才能试"）
 ```
+
+## 六、Review 补充（2026-08-30——4 点纳入实施）
+
+```
+✅ 前提核实（Review 确认）:
+   - free 档 SUB_LIMITS free=1——free 用户能订阅 1 个产品——
+     "体验完整流程（订阅→候选→评分）"成立 ✓
+   - welcome_credit 实现面 = Creem（WELCOME_CREDIT_PLAN + variant
+     白名单）+ 微信（WELCOME_CREDIT_ORDER_TYPE + 人工退款）——准确
+   - 存量兼容: webhook 分流保留（存量订单）+ add_credit 保留
+     （Top-up——credit_type="" 路径——两个 credit 通道不混）✓
+
+🟡 实施时纳入（4 点）:
+   ① 推广文档同步: 官网/README/SKILL 免费档描述"注册即用 30 条 demo"
+      ——与推广获客文案一致（实施时同步改——防免费档口径不一致）
+   ② 逐处确认展示点: pricing.html 是否有 Welcome Credit 卡?
+      account.html 档位列表——逐处 grep 确认再删（防残留）
+   ③ free 档成本观察: 30 条 demo 若用户评 relevant——服务端 LLM 成本
+      = 30 条/月 × free 用户数——邮箱/IP 限制已防滥用——
+      实施后观察 1 周 free 转化率
+   ④ 超量引导明确: free 30 条用完 → "Insufficient credit - please
+      top up"——引导文案具体指向 Wallet Top-up（非 welcome_credit
+      ——避免用户困惑）
+```
