@@ -98,14 +98,27 @@ def _a6_anchor_check(body: str, evidence: list[dict]) -> list[str]:
 
 
 def _a6_patch(body: str, evidence: list[dict]) -> tuple[str, list[str]]:
-    """A6 锚定保底: 引用不足时自动插入真实证据块 (不编造 — 必然锚定)。
-    2026-08-31: LLM 生成常忽略引用约束 → 保底插入 — 不依赖 LLM 自觉。"""
-    refs = re.findall(r"r/[a-z0-9_]+", body)
-    need = 2 - len(refs)
+    """A6 锚定保底: 真实证据引用不足 → 插入真实证据块 (不编造 — 必然锚定)。
+    2026-08-31 review: need 按【真实匹配缺口】算 — 任意 r/ 伪引用不计入
+    (LLM 编造 ≥2 伪引用时旧逻辑 need≤0 不插且吞掉 A6 失败 — 文章带伪引用
+    发布 — 已修)。"""
+    matched = 0
+    for e in evidence:
+        sub = (e.get("subreddit") or "").strip()
+        if sub and f"r/{sub}" in body:
+            matched += 1
+    need = 2 - matched
     if need <= 0:
         return body, []
+    # 补插【未引用】的证据 (review 修复: 旧逻辑 evidence[:need] 可能重复插
+    # 已引用条 — 覆盖缺失条仍没补上 — 且返回 [] 掩盖真实缺口)
+    missing = [e for e in evidence
+               if (e.get("subreddit") or "").strip()
+               and f"r/{e['subreddit']}" not in body]
+    if not missing:
+        return body, _a6_anchor_check(body, evidence)  # 无可用未引用证据 — 诚实报告
     lines = ["<p>People keep asking about this on Reddit:</p><ul>"]
-    for e in evidence[:need]:
+    for e in missing[:need]:
         lines.append(f'<li>r/{e.get("subreddit")} u/{e.get("author","").lstrip("u/")} '
                      f'&mdash; &ldquo;{(e.get("title") or "")[:100]}&rdquo;</li>')
     lines.append("</ul>")
@@ -115,7 +128,18 @@ def _a6_patch(body: str, evidence: list[dict]) -> tuple[str, list[str]]:
         body = body.replace(m.group(1), m.group(1) + "\n" + patch, 1)
     else:
         body = patch + "\n" + body
-    return body, []
+    return body, _a6_anchor_check(body, evidence)  # 补插后复查 — 达标返回 []
+
+
+def _kw_anchor_check(body: str, kws: list[str]) -> list[str]:
+    """A6 词表锚定 (设计 A6 ②): 正文命中 ≥2 词表词 (需求语言 — 防凭空造词)。
+    2026-08-31 review 补: 此前只实现证据锚定 (①) — 词表锚定未落地。"""
+    if not kws:
+        return []  # 无词表 (A3 词表缺失) — 不拦发布 (记录于 decision)
+    hits = [k for k in kws if k and k.lower() in body.lower()]
+    if len(hits) < 2:
+        return [f"A6 词表锚定: 正文词表词命中 {len(hits)}/2 ({', '.join(str(k) for k in kws[:4])})"]
+    return []
 
 
 def _verify_alive(evidence: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -125,8 +149,8 @@ def _verify_alive(evidence: list[dict]) -> tuple[list[dict], list[dict]]:
     if not pids:
         return evidence, []
     alive_map = check_alive(pids)
-    ok = [e for e in evidence if alive_map.get(e.get("post_id"), True)]
-    dead = [e for e in evidence if not alive_map.get(e.get("post_id"), True)]
+    ok = [e for e in evidence if alive_map.get(e.get("post_id"), False)]
+    dead = [e for e in evidence if not alive_map.get(e.get("post_id"), False)]
     return ok, dead
 
 
@@ -207,7 +231,7 @@ def main():
         if a6_issues and not args.dry_run:
             print(f"  📎 A6 保底: 自动插入真实证据引用块")
             body, a6_issues = _a6_patch(body, ev_ok)
-        issues = _humanizer_check(body) + a6_issues
+        issues = _humanizer_check(body) + a6_issues + _kw_anchor_check(body, kws)
         if issues:
             print(f"  ⚠️ 质量: {'; '.join(issues)}")
         if args.dry_run:

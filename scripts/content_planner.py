@@ -19,6 +19,7 @@ import json
 import os
 import re
 import sys
+import time
 
 _here = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(_here)
@@ -45,28 +46,57 @@ TITLE_PROMPT = """你是内容选题器。为【产品垂直需求文】生成�
 输入: 产品描述 + 需求证据帖标题 (真实 Reddit 需求)"""
 
 
-def _gen_title(product: str, evidence_titles: list[str], dry_run: bool) -> str:
+def _gen_title(product: str, evidence_titles: list[str], kws: list[str],
+               dry_run: bool) -> str:
     if dry_run:
         return f"[dry-run] {product.split('(')[0].strip()[:30]} Reddit demand"
     from email_drafter import _llm_generate_text, _get_deepseek_key
     _get_deepseek_key()
     ctx = (f"产品: {product}\n\n需求证据帖 (真实 Reddit 帖):\n"
            + "\n".join(f"- {t[:120]}" for t in evidence_titles[:5])
+           + f"\n词表词 (需求语言 — 标题尽量含): {', '.join(kws[:8]) or '—'}"
            + "\n\n请生成标题:")
     text = _llm_generate_text(TITLE_PROMPT, ctx, max_tokens=120)
     title = text.strip().strip('"').strip("'").split("\n")[0][:120]
     return title
 
 
+def _score_int(v) -> int:
+    """score 防御解析 (lead 字段可能是 str/float/None — 不崩溃 — review)。"""
+    m = re.search(r"\d+", str(v or ""))
+    return int(m.group()) if m else 0
+
+
 def _blog_exists(product: str) -> bool:
-    """A3b 治理: 产品 → site/blog 是否已有需求文 (一产品一篇 — 不重复)。"""
-    slug = re.sub(r"[^a-z0-9]+", "-", (product.split("(")[0] or product).strip().lower()).strip("-")
+    """A3b 治理: 产品 → 是否已有需求文 (一产品一篇 — 不重复)。
+    2026-08-31 review: 目录查重只匹配旧命名 ({slug}-reddit-demand) — B2 自动
+    生成 slug 是标题 slug (无产品名) → 需补 articles 表 decision.product 查重。"""
+    base = (product.split("(")[0] or product).strip()
+    slug = re.sub(r"[^a-z0-9]+", "-", base.lower()).strip("-")
     if not slug:
         return False
-    # 需求文模式: {slug}-reddit-demand / {slug}-demand
-    for d in os.listdir(BLOG_DIR) if os.path.isdir(BLOG_DIR) else []:
-        if d.startswith(f"{slug}-") and ("demand" in d or slug in d):
-            return True
+    # ① 目录查重 (旧命名 {slug}-reddit-demand / 含 slug)
+    if os.path.isdir(BLOG_DIR):
+        for d in os.listdir(BLOG_DIR):
+            if d.startswith(f"{slug}-") and ("demand" in d or slug in d):
+                return True
+    # ② articles 表查重 (B2 自动产物 — decision JSON 存 product — 标题 slug 目录)
+    try:
+        from marketing_db import connect
+        conn = connect()
+        rows = conn.execute(
+            "SELECT decision FROM articles WHERE status IN ('draft','published')"
+        ).fetchall()
+        conn.close()
+        for r in rows:
+            try:
+                dl = json.loads(r["decision"] or "{}")
+            except Exception:  # noqa: BLE001
+                continue
+            if (dl.get("product") or "").strip().lower() == base.lower():
+                return True
+    except Exception:  # noqa: BLE001 — db 不可达时退回目录查重
+        pass
     return False
 
 
@@ -113,7 +143,7 @@ def main():
                 print("  候选 0 — 跳过")
                 continue
             # 高分帖 (score≥90 — 需求证据 — 热度基因) — 无 score 字段时取全部
-            hot = [p for p in leads if int(p.get("score") or 0) >= 90] or leads[:5]
+            hot = [p for p in leads if _score_int(p.get("score")) >= 90] or leads[:5]
             if not hot:
                 continue
             ev_list = []
@@ -132,7 +162,7 @@ def main():
                     "subreddit": p.get("subreddit") or "",
                     "title": (p.get("title") or "")[:150],
                     "post_id": pid,
-                    "score": int(p.get("score") or 0),
+                    "score": _score_int(p.get("score")),
                 })
             if not ev_list:
                 print("  无可用证据 (缺真实 post_id) — 跳过")
@@ -147,7 +177,7 @@ def main():
                 elif isinstance(k, str) and k:
                     kws.append(k)
             kws = list(dict.fromkeys(kws))[:8]
-            title = _gen_title(product, ev_titles, args.dry_run)
+            title = _gen_title(product, ev_titles, kws, args.dry_run)
             if args.dry_run:
                 print(f"  [dry-run] 选题: {title}")
                 made += 1
@@ -161,8 +191,8 @@ def main():
                  json.dumps(kws, ensure_ascii=False), "draft",
                  json.dumps({"source": "content_planner", "sub_id": sub_id,
                              "product": product}, ensure_ascii=False),
-                 __import__("time").strftime("%Y-%m-%d %H:%M:%S"),
-                 __import__("time").strftime("%Y-%m-%d %H:%M:%S")))
+                 time.strftime("%Y-%m-%d %H:%M:%S"),
+                 time.strftime("%Y-%m-%d %H:%M:%S")))
             conn.commit()
             aid = int(cur.lastrowid)
             conn.close()
