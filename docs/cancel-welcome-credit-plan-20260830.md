@@ -1,0 +1,87 @@
+# 取消 Welcome Credit 方案（2026-08-30）
+
+> 决策（用户定调）: Welcome Credit 取消——注册后 free/starter/pro 三选一
+> ——常规 SaaS 模式（无"二次付费解锁测试额度"门槛）
+> 问题: ①免费用户无法体验完整功能（文档误导 + 30 条后撞付费墙）
+>      ②支付门槛挡真实用户注册（付 ¥0.01/$1 解锁测试额度——反常规）
+
+---
+
+## 一、现状（Welcome Credit 是什么——2026-08-30 核实）
+
+```
+Welcome Credit = 独立支付渠道 + 独立订单类型 + add_credit 限次:
+  - 付 ¥0.01（微信）/$1.00（Creem）→ 得 $1 钱包额度（credit_usd +1.0）
+  - 用于 Reddit 线索超量扣费（$0.05/条——free 档 30 条用完后的
+    "继续体验通道"）
+  - 实现面: Creem plan + 微信 tier + webhook 分流 + add_credit
+    限次（UNIQUE(api_key, credit_type)）+ 人工退款约定
+  - 本质: 一个"付 1 分钱解锁 $1 测试额度"的钩子
+
+问题:
+  ① 双重门槛——free 档 30 条 demo 后要付费才有 $1 继续
+  ② 挡真实用户注册（为"测试"付钱反常规）
+  ③ 与 free 档功能重叠（free 本就能体验完整流程）
+```
+
+## 二、方案：取消 Welcome Credit——free/starter/pro 三选一
+
+### 核心逻辑（常规 SaaS 模式）
+
+```
+注册 → free 档（30 条/月 demo——体验完整流程）
+体验完 → 三选一:
+  Starter $39/mo（800 线索）/ Pro $79/mo（3000 线索）/ Wallet Top-up
+free 用完 → "Insufficient credit - please top up"（用户自己决定）
+→ 无"付费解锁测试额度"中间层
+```
+
+### 实施（3 步）
+
+```
+① 服务端（禁 welcome_credit 入口）:
+   - Creem checkout_service ALLOWED_PLANS 移除 welcome_credit
+   - 微信 order_service tier 白名单移除 welcome_credit
+   - webhook 分流保留（存量订单仍处理——防已购用户失效）
+   - add_credit 保留（Wallet Top-up 用——credit_type="" 路径）
+
+② 前端/文档（移除 Welcome Credit 展示）:
+   - pricing.html: 删 Welcome Credit 卡（保留 Starter/Pro/Wallet Top-up）
+   - account.html: 删 welcome_credit 档位
+   - SKILL.md / mcp-service-guide.md / README: 删 "另有 $1 Welcome Credit"
+     → 改 "注册即用 free 档（30 条/月 demo）——升级 Starter/Pro 或充值"
+
+③ free 档体验修正（配合——解决"无法体验完整功能"）:
+   - 文档口径修正: "free 档注册即用——30 条/月 demo——体验完整流程
+     （订阅→候选→评分）——觉得有用再升级"（不再说"需付费解锁数据工具"）
+   - 评估: free 档订阅数 1→2（可选——让用户测 2 个产品再决定升级）
+```
+
+## 三、验收
+
+| 项 | 标准 |
+|---|---|
+| 入口禁 | 传 welcome_credit plan/tier → 拒绝（400）|
+| 存量兼容 | 已购 welcome_credit 用户额度保留（credit_logs 不删）|
+| 文档干净 | pricing/SKILL/guide 无 Welcome Credit 残留 |
+| free 体验 | 注册即用 30 条 demo——文案正确引导升级 |
+
+## 四、风险与缓解
+
+```
+✅ 白嫖风险: free 档 30 条/月 + 邮箱/IP 注册限制（已有）——可控
+⚠️ 存量 welcome_credit 用户: 额度保留——不影响
+⚠️ 已购重复退款约定: 取消后不再触发（入口禁了）
+📌 与 topup 区分: Wallet Top-up（任意金额充值）保留——
+   它是有价值的（自由充值超量用）——只取消"$1 测试额度钩子"
+```
+
+## 五、为什么这样更优（vs 保留）
+
+```
+✅ 常规: 注册→试用→升级（无中间付费解锁层——用户心智清晰）
+✅ 降摩擦: 真实用户零付费体验完整流程——转化阻力小
+✅ 简化: 支付面少一个 plan/tier/分流分支——维护成本降
+⚠️ 损失: $1 钩子的"低门槛付费测试"转化——但那是反常规的
+   （真实用户不想要"付钱才能试"）
+```
