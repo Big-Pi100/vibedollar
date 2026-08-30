@@ -39,13 +39,16 @@
 ```
 A0 数据契约（模块间传什么——2026-08-30 review 补全 + SQLite 定调）
 
-   存储: data/marketing/marketing.db（SQLite——2026-08-30 用户定调——
+   存储: data/marketing/marketing.db（SQLite——本地开发路径——VPS 部署为
+     /opt/vibedollar/marketing/marketing.db（Bc）——2026-08-30 用户定调——
      队列/素材/决策/指标统一入库——替代 queue/*.json 双轨）
      表:
        emails      待发邮件队列（subject/body/to/product/evidence/
-                    status draft|approved|sent/decision_log）
-       articles    待发文章队列（title/evidence/keywords/status/决策）
-       subscriptions 待订阅清单（case/sub/email/官网确认状态）
+                    status draft|approved|sent|replied|followed|closed（C2 全生命周期）/decision_log/
+                     resend_id+message_id 发送记录——幂等键）
+       articles    待发文章队列（title/evidence/keywords/status draft|approved|published/决策）
+       subscriptions 待订阅清单（case/sub/email/官网确认状态/status
+                     采集中|候选足|已触达|有回复|跟进中|转化|关闭——C2）
        materials   素材库（posts——从 posts.json 迁移——2026-08-30）
        decisions   决策记录（证据来源/判定理由/拦截原因——可追溯）
        metrics     每日指标聚合（C3/D0）
@@ -54,7 +57,8 @@ A0 数据契约（模块间传什么——2026-08-30 review 补全 + SQLite 定�
                        版本化——D5 loop 更新）
        distributions 分发监控（Reddit/IH/X 发帖互动——API/人工
                        回填——D6）
-     状态流转: draft → approved → sent（UPDATE——审批 CLI/控制台）
+     状态流转: 发送链 draft → approved → sent（UPDATE——审批 CLI/控制台）
+     ——回复/跟进/关闭链与订阅生命周期见 C2 状态机（全生命周期落库）
      并发: SQLite WAL（cron 写 + 控制台审批同时安全）
    保留文件（少量——符合直觉）:
        content_pack.json  待分发内容包（人复制去社区——文件直觉）
@@ -89,15 +93,15 @@ A1 订阅选材器 sub_selector.py
    规则（官网确认规则）:
      官网确认 → 进候选；无法确定 → 过滤
      描述达标（≥20词）→ 订阅；邮箱可得（冷门轨）→ 敲门砖
-   输出: 待订阅清单（marketing.db.subscriptions）/ 待发邮件清单 /
-         待写内容清单
+   输出: 待订阅清单（marketing.db.subscriptions）/ 待发邮件清单
+         （marketing.db.emails）/ 待写内容清单（marketing.db.articles）
    📌 邮箱探测前置（2026-08-30 review 补全——A1 输入前提）:
      冷门轨邮箱可得性 = email_screen_cases 探测（基于 case.url——
      已有）——但**冷门清单 1/27 达标率**（执行日志 L416——官网描述
      短是常态）——选材器输入需邮箱探测扩展:
        ① email_screen 探测面扩展（contact/terms/GitHub 多路径）
        ② LLM 从官网描述补全邮箱线索（描述短→辅助定位）
-       ③ 仍无邮箱 → 冷门轨过滤（官网确认规则③——宁缺勿猜）
+       ③ 仍无邮箱 → 冷门轨过滤（官网确认规则——宁缺勿猜）
      → 邮箱探测能力是 A1 选材的输入前提——并入 P0/P1 前置
 
 A2 邮件草稿生成器 email_drafter.py
@@ -125,12 +129,14 @@ A2 邮件草稿生成器 email_drafter.py
 
 A3 内容选题器 content_planner.py
    输入: 订阅候选（需求信号）+ 词表（sub278/订阅词表）+ 热度基因
+        + 样板文格式锚定（seo-sample-article-how-to-find-first-customers——已发布实例——P2）
    规则: 六-f 二次创作（痛点共鸣→误区→共识→验证→CTA）
    输出: marketing.db.articles（选题+证据帖+词表——SEO/GEO）
    📌 内容治理（2026-08-30 用户定调——新建 vs 更新判断——见 A3b）:
      选材先查现有内容（slug 匹配）——已存在 → 更新；不存在 → 新建
      ——固定页/对比页只更新不新建；常青指南数据滚动更新；
        需求文一产品一篇
+```
 
 ### A3b 内容治理规则（新建 vs 更新——2026-08-30 用户定调）
 
@@ -150,7 +156,7 @@ A3 内容选题器 content_planner.py
        非新建单独对比文
      → 现有分散对比页（f5bot-alternatives/gummysearch-alternatives/
        syften-vs——3 个独立页）→ 收敛为统一页（迁移合并——
-       旧页重定向或并入统一表）
+       旧页 301 重定向到统一页）
 
 判断规则（A3 选材先执行）:
   ① 标题/主题 slug 是否已存在（site/blog/ + 固定页）?
@@ -180,7 +186,7 @@ A3 内容选题器 content_planner.py
   ✅ 判断依据 = slug 匹配（A3 选材先查 site/blog/ + 固定页）
 ```
 
-### A6 数据锚定校验器（2026-08-30 用户定调——创作质量保障）
+### A6 数据锚定校验器（2026-08-30 用户定调——创作质量保障——贯穿模块: 随 A2/A3/B5 生成即校验——非独立阶段）
 
 ```
 目的: 生成内容必须基于真实数据——防 LLM 泛化/幻觉——
@@ -213,17 +219,20 @@ A5 风险拦截器 risk_gate.py（贯穿——决策引擎每步产出过闸）
    官网未确认 → 过滤（不订阅）
    竞品 → 拦截（不敲门砖/不垂直文——is_competitor）
    描述冲突 → 拦截（check_sub_desc_alignment）
-   邮箱域不符 → 拦截（④ 同名校验）
+   邮箱域不符 → 拦截（同名校验）
    周配额超限 → 拦截（≤5/周）
    六-b 抽验失败 → 拦截（证据帖存活——见 B2）
-```
 
 ### B. 执行器（编排决策输出）
 
 ```
 B1 邮件执行器 mail_sender.py（outreach_mail.py 升级）
    队列: 待发邮件（A2 产出）→ 排程（周配额 ≤5 → 自动发）
-   链路: 同名校验 → Resend 发送 → outreach_log 落库 → 标记已发
+   链路: 同名校验 → Resend 发送 → 双写落库 → 标记已发
+   📌 双写（2026-08-30 review 补——巡检兼容）: 发送记录写 marketing.db.emails
+     （主——状态机/审批/幂等）+ 底座 PG outreach_log（outreach_mail._log_send
+     保留——ops_check 邮件健康 sent_today/sent_week/fail_total 依赖——
+     只写 marketing.db 会断养号/退信监控）
    ✅ 已有: 发送/校验/日志——补: 队列排程 + 自动触发
    📌 养号节奏与红线口径（2026-08-30 review 澄清）: 两个数字不同口径——
      敲门砖（outreach）≤5/周 = 硬红线（仅 outreach 邮件——B1 排程只放行
@@ -240,7 +249,7 @@ B1 邮件执行器 mail_sender.py（outreach_mail.py 升级）
      ⚠️ 营销红线: 计划 §六"退订处理（后续补）"——合规必要项——
        不做会被标记垃圾邮件（邮件服务商红线）
    📌 发送幂等（2026-08-30 review 补全——cron 重跑防重复）:
-     发送前查 outreach_log（resend_id/message_id 幂等键——
+     发送前查发送记录（marketing.db.emails——resend_id/message_id 幂等键——
      已发不重复发——cron 中断重跑安全）
    📌 同域名去重（review 补全）: 排程时每域名 ≤1 封/周——
      同一收件人/域名多个产品订阅不重复触达
@@ -288,7 +297,8 @@ B6 案例复盘器 case_study_gen.py（低优先级——信任放大）
    流程: 转化用户 → 匿名案例素材（产品/痛点/结果——脱敏）→
          case study 草稿 → 人工确认发布
    目的: 首批转化 → case study → 官网/内容佐证 → 转化更多
-   📌 当前转化数据少（33 用户）——自动化价值低——P5 后做
+   📌 当前转化数据少（33 用户）——自动化价值低——P5 阶段做（低优先）
+```
 
 ### Bd. 市场运营控制台（前端——2026-08-30 用户定调）
 
@@ -307,7 +317,7 @@ B6 案例复盘器 case_study_gen.py（低优先级——信任放大）
 
 二、工作台（人工介入——队列驱动）:
    - 待审批邮件: 列表 → 打开（evidence/理由——决策记录）→
-     批准/拒绝/编辑（= approve_drafts CLI 等价 API——queue status
+     批准/拒绝/编辑（= approve_drafts CLI 等价 API——marketing.db status
      流转 draft→approved→sent）
    - 待发布内容: 同上（含 humanizer 标记——语种/em dash 检查显示）
    - 待分发内容包: 一键复制（数据卡/故事/洞察文本——人复制去社区）
@@ -318,7 +328,7 @@ B6 案例复盘器 case_study_gen.py（低优先级——信任放大）
      （品类差异大需人工判断——A3b）
    - 异常处理: 冲突告警/抽验失败/预算超限——列表 → 处理
 
-三、执行日志（可追溯——decisions.log 可视化）:
+三、执行日志（可追溯——decisions 表可视化）:
    - 每动作: 证据来源/判定理由/拦截原因/审批人/时间
 
 关键设计:
@@ -327,20 +337,19 @@ B6 案例复盘器 case_study_gen.py（低优先级——信任放大）
       执行器做——前端只触发/审批）
    ✅ 市场人员 = 唯一人工介入者——前端是其工作台
    ✅ 与 CLI 等价（approve_drafts.py——前端是它的 GUI——
-      底层同一套 queue 操作）
-   ✅ 部署: site/ 静态页 + 读本地 queue（同 VPS——Bc 架构）
+      底层同一套 marketing.db 操作）
+   ✅ 部署: site/ 静态页 + 读本地 marketing.db（经 API 桥——同 VPS——Bc 架构）
    📌 API 桥（2026-08-30 review 补全——Bd 实现关键）:
-     queue/ 在 /opt/vibedollar/marketing/（nginx root 外——
+     marketing.db 在 /opt/vibedollar/marketing/（nginx root 外——
      root=site/）——静态页无法直接读 → 需 API 桥:
        nginx location /ops-api/ → 内部端点（FastAPI/小服务）——
-       操作员 key 鉴权 → 读写 queue/decisions/metrics
+       操作员 key 鉴权 → 读写 marketing.db（emails/articles/decisions/metrics）
      （P5 实施时落地——设计明确桥的存在）
    📌 安全暴露面（review 补全——合规）:
-     decisions.log 含收件人邮箱/正文/证据帖——必须确认 nginx
+     decisions 表（marketing.db）含收件人邮箱/正文/证据帖——必须确认 nginx
      不暴露 /opt/vibedollar/marketing/（root=site/ 目前不暴露 ✓）
      → 补: nginx 屏蔽 marketing/ 目录（仅内部 API 可达——
         /ops-api/ 鉴权端点——不列目录）
-```
 ```
 
 ### Bb. 内容自动产出 + 分发边界（用户定调 08-30 明确）
@@ -382,7 +391,8 @@ B6 案例复盘器 case_study_gen.py（低优先级——信任放大）
     marketing/                 # 营销系统独立目录
       marketing.db             # SQLite 统一存储（emails/articles/
                                # subscriptions/materials/decisions/
-                               # metrics/stop_contact——A0）
+                               # metrics/stop_contact/creation_params/
+                               # distributions——A0）
       content_pack.json        # 待分发内容包（人复制去社区——文件直觉）
       marketing_flow.service   # 独立 systemd unit（每日 06:00）
       marketing_flow.log       # 独立日志
@@ -429,11 +439,12 @@ C2 状态机
    每条邮件: 草稿 → 待发 → 已发 → 有回复 → 跟进 → 关闭
 
 C3 指标与告警
-   邮件: 发送数/回复率/转化（outreach_log + inbound）
+   邮件: 发送数/回复率/转化（marketing.db.emails + inbound）
    内容: 发布数/SEO 抓取（site 指标）
    素材: 候选/相关率/成本（巡检已有）
    决策 LLM 预算（2026-08-30 review 补全——防成本失控）:
-     决策引擎（A2/A3/A4/B5）LLM 调用独立预算——
+     决策引擎 LLM 调用独立预算——覆盖 A1 邮箱线索补全（低频）/
+     A2/A3/A4/B5——A6 锚定失败重写计入对应生成模块（A5 纯规则无 LLM）——
      与素材采集预算（100/日/账号——底座已有）分开——两账分列:
        素材预算: 100/日/账号（底座——采集+评分——已有）
        决策预算: 邮件草稿 ≤5 次/日（周配额对齐）
@@ -450,12 +461,12 @@ C3 指标与告警
 
 ```
 D0 反馈数据源（2026-08-30 review 补全——D2/D3/D4 依赖）:
-   回复率: outreach_log（已发）↔ inbound_mail（回复）——
+   回复率: marketing.db.emails（已发）↔ inbound_mail（回复）——
      按 product 聚合 → 回复率
    内容表现: site 访问（巡检——排除扫描器口径）+ 爬虫统计
      （GPTBot/Googlebot 24h——巡检已有）
    转化: vibe_balance/付费事件（用户状态——巡检已有）
-   存储: data/marketing/metrics/（每日聚合——巡检/调度写入）
+   存储: marketing.db.metrics 表（每日聚合——巡检/调度写入——A0 统一入库）
 
 D1 评分反馈 → 词表优化（已有——vibe_submit_score → 词表迭代）
 D2 邮件回复 → 选材优化（回复率 > 阈值的产品 → 优先同类订阅——
@@ -469,7 +480,7 @@ D5 创作优化 loop（2026-08-30 用户定调——类比 vibedollar 评分→�
    内容 loop: 发布→表现追踪→优化创作参数→下篇更准
    ① 发布后追踪（metrics——C3/D0 已有）:
       - SEO: 收录/爬取/访问（site 指标——D3 同源）
-      - 邮件: 回复率（outreach_log↔inbound——D2 同源）
+      - 邮件: 回复率（marketing.db.emails↔inbound——D2 同源）
    ② 表现 → 创作参数优化（类比词表迭代——存 marketing.db）:
       - 高表现文章话题 → 同类选题权重 +（热度基因/词表调整）
       - 低表现文章 → 分析（证据质量？词表偏差？措辞？）→ 调整
@@ -567,7 +578,7 @@ D6 分发监控（2026-08-30 用户定调——最重要——Reddit 等平台�
    决策引擎 5 模块（A1-A5）+ 数据契约（A0——marketing.db）
    执行器升级 6 模块（B1-B6——基于已有升级）
    编排层（C1-C3）
-   反馈闭环 4 模块（D1-D4——D1 已有复用 + D0 数据源）
+   反馈闭环（D0 数据源 + D1-D6——D1 已有复用）
    创作优化 loop（D5——表现→参数迭代）+ 数据锚定校验（A6）
    分发监控（D6——Reddit/IH/X 发帖互动——API/人工回填）
    六-b 抽验接入（B2 发布闸）+ 证据存活抽验（A2 选材剔除死链）
@@ -590,13 +601,13 @@ D6 分发监控（2026-08-30 用户定调——最重要——Reddit 等平台�
 |---|---|---|---|
 | **P0 合规** | 官网确认规则实施（G3）——订阅描述强制实证 + 无法确定过滤 | 已有规则文档 | 底座质量前提 |
 | **P0b 抽验通道** | 存活探测通道验证（Reddit API/代理/Jina/快照化——Arctic Shift 不行）→ 接入 A2 选材剔除死链——**Reddit OAuth API 一验两用（2026-08-30 review 补）: 存活探测 + D6 分发互动抓取同通道——一次 PoC 验证两用——API 不可行则抽验走替代通道（Jina/快照）+ D6 降级人工回填** | 通道验证 | 证据自动存活校验 + D6 互动通道 |
-| **P1 邮件链** | A1 选材器（含邮箱探测前置）+ A2 草稿器（humanizer/语种）+ B1 执行器（幂等/去重/退订/养号）+ 审批 CLI + C1 阶段3-4 | v4.4 模板/outreach_mail | **敲门砖自动化闭环（质量+合规完整）** |
+| **P1 邮件链** | A1 选材器（含邮箱探测前置）+ **B4 订阅执行器**（订阅/退订/滚动补位——选材→订阅前置）+ A2 草稿器（humanizer/语种/A6 锚定校验）+ B1 执行器（幂等/去重/退订/养号）+ 审批 CLI + C1 阶段3-4 | v4.4 模板/outreach_mail/merge_case_to_sub | **敲门砖自动化闭环（质量+合规完整）** |
 | **P1b 营销评分** | C1 阶段2b——营销订阅评分动作（领→评→交还）+ 巡检 mkt_scored_24h | 评分规范（已有）| 素材成本收敛（动作执行——非开发）|
-| **P2 内容链** | A3 选题器 + B2 发布器（humanizer + 六-b 抽验）+ 待分发内容包——格式锚定 = 已有样板文（seo-sample-article-how-to-find-first-customers——已发布实例——A3 学其格式）\| **竞品页收敛迁移**（2026-08-30 review 补——A3b 统一横向页落地）: f5bot-alternatives / gummysearch-alternatives / syften-vs 3 分散页 → 统一横向对比页（新竞品=加行）——旧 URL 301 重定向 | 六-f 方法/SEO 管线 | 内容自动生成+发布（分发手工）+ 竞品对比统一页 |
-| **P3 官网优化** | B5 site_kw_optimizer（§五——词表→建议→人工应用）| sub278 词表 | 官网 SEO/GEO 半自动 |
+| **P2 内容链** | A3 选题器（A6 锚定校验）+ **A4 竞争情报器**（竞品动态→对比页数据——comp_01）+ B2 发布器（humanizer + 六-b 抽验）+ 待分发内容包——格式锚定 = 已有样板文（seo-sample-article-how-to-find-first-customers——已发布实例——A3 学其格式）\| **竞品页收敛迁移**（2026-08-30 review 补——A3b 统一横向页落地）: f5bot-alternatives / gummysearch-alternatives / syften-vs 3 分散页 → 统一横向对比页（新竞品=加行）——旧 URL 301 重定向 | 六-f 方法/SEO 管线 | 内容自动生成+发布（分发手工）+ 竞品对比统一页 |
+| **P3 官网优化** | B5 site_kw_optimizer（§五——词表→建议→人工应用 + A6 锚定校验）| sub278 词表 | 官网 SEO/GEO 半自动 |
 | **P4 跟进** | B3 跟进器 + 回复分类 | fetch_inbound | 回复自动处理 |
 | **P5 编排** | C1 主调度全链 + C2 状态机 + C3 指标 + B6 案例复盘 + **Bd 控制台**（仪表盘/工作台/日志——人工介入统一入口）| P1-P4 | **系统全自动运转 + 人工工作台** |
-| **P6 反馈** | D2-D5 优化闭环（含 D5 创作 loop——表现→参数迭代）+ A6 数据锚定校验接入 | 邮件/内容数据积累 | 系统自优化 |
+| **P6 反馈** | D2-D5 优化闭环（含 D5 创作 loop——表现→参数迭代）| 邮件/内容数据积累 | 系统自优化 |
 
 ## 五、关键设计决策
 
@@ -612,7 +623,7 @@ D6 分发监控（2026-08-30 用户定调——最重要——Reddit 等平台�
      --list                    # 列待审（marketing.db.emails status=draft）
      --show <id>               # 看单封（含 evidence/理由——决策记录）
      --approve <id1,id2,...>   # 批量批准（status=draft→approved）
-     --reject <id> --reason    # 拒绝（回 decision_log）
+     --reject <id> --reason    # 拒绝（写 decisions 表——含理由）
      --similarity-top3         # 批内抽样比对 Top3（人工终审——防批量雷同）
    status 流转: draft → approved → sent（B1 发送后回写）
    → 发送/发布 = approved 才执行（审批闸具体化）
@@ -649,9 +660,9 @@ D6 分发监控（2026-08-30 用户定调——最重要——Reddit 等平台�
 
 | 计划文档 | 推广动作 | 系统覆盖 |
 |---|---|---|
-| marketing-plan §二 渠道矩阵 | Outreach 邮件 | ✅ A1/A2/B1 |
+| marketing-plan §二 渠道矩阵 | Outreach 邮件 | ✅ A1/B4/A2/B1 |
 | | 需求文博客（每周1-2）| ✅ A3/B2 |
-| | 竞品对比文 | ✅ A4/B2（统一横向对比页——新竞品加行——非新建单独页）|
+| | 竞品对比文 | ✅ A4 情报 → A3b 更新 → B2 发布（统一横向对比页——新竞品加行——非新建单独页）|
 | | Reddit 分享（每周2-3）| ✅ 内容自动产出——**分发手工**（Bb 定调）|
 | | Indie Hackers | ✅ 内容自动产出——分发手工 |
 | | X/Twitter（每日1-2）| ✅ 内容自动产出——分发手工 |
@@ -667,9 +678,9 @@ D6 分发监控（2026-08-30 用户定调——最重要——Reddit 等平台�
 | 竞品相关（黑名单/识别/一致性）| 竞品拦截/校验 | ✅ A5 风险拦截 + 底座已有 |
 | 官网确认规则 | 订阅定位权威 | ✅ P0（A1/A5 用）|
 | 营销成本收敛 | 营销评分交还 _pool_raw | ✅ C1 阶段2b（P1b——动作机制）|
-| 退订合规 | 邮件退订链接/处理 | ✅ B1（D3——退订列表 stop_contact）|
+| 退订合规 | 邮件退订链接/处理 | ✅ B1（退订列表 stop_contact）|
 | 预算 | 素材/决策 LLM 成本 | ✅ C3（两账分列）|
 
 **结论**: 系统设计覆盖 docs/marketing 全部推广动作 + 12 项缺口清单全部
-纳入（D1 抽验/D2 评分/D3 退订/D4 预算——P0b/P1b 阶段新增）。分发渠道
+纳入（抽验通道/营销评分/退订/预算——P0b/P1b 阶段新增）。分发渠道
 （Reddit/X/IH）按定调 = 内容自动产出 + 手工发布。
