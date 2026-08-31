@@ -123,6 +123,20 @@ CREATE TABLE IF NOT EXISTS distributions (
     collected_at TEXT NOT NULL,
     source TEXT DEFAULT 'manual'         -- api|manual
 );
+CREATE TABLE IF NOT EXISTS objection_kb (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    category TEXT NOT NULL,              -- 封号/联系障碍/定价/功能/信任/迁移/数据
+    objection TEXT NOT NULL,             -- 障碍描述 (社区原话提炼)
+    objection_hash TEXT UNIQUE,          -- 去重键: md5(规范化 objection) — 仅 objection (防 LLM 分类漂移)
+    solution TEXT NOT NULL,              -- 社区共识解决方案
+    evidence_urls TEXT DEFAULT '[]',     -- JSON: 证据帖 URL
+    source_sub TEXT DEFAULT '',          -- 来源 subreddit
+    source TEXT DEFAULT 'community',     -- community (1-3 端) / inbound (缺口 A — 真实客户回复高置信)
+    usage_count INTEGER DEFAULT 0,       -- 被 B3 引用总次数
+    effective_count INTEGER DEFAULT 0,   -- 有效使用次数 (客户回应/接受/成交) — 采纳率 = effective/usage (缺口 C)
+    verified INTEGER DEFAULT 0,          -- 人工确认 (可信条目)
+    created_at TEXT NOT NULL
+);
 """
 
 
