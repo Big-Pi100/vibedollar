@@ -201,12 +201,12 @@ pre{white-space:pre-wrap;background:#0d1117;padding:10px;border-radius:6px;font-
 <h3>未处理 inbound</h3><div id="inbound"></div>
 <script>
 let KEY=localStorage.getItem('ops_key')||'';
-function saveKey(){KEY=document.getElementById('key').value;localStorage.setItem('ops_key',KEY);loadAll()}
+function saveKey(){KEY=document.getElementById('key').value.trim();localStorage.setItem('ops_key',KEY);loadAll()}
 async function api(path,opt={}){opt.headers=opt.headers||{};opt.headers['X-Ops-Key']=KEY;
 // 相对路径 (nginx /ops/ 代理只匹配 /ops/* — 绝对 /api/ 会 404 — 2026-08-31 fix)
 const rel=path.replace(/^\\//,'');
 const r=await fetch(rel,opt);const d=await r.json();if(d.error)alert(d.error);return d}
-function esc(s){return (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function esc(s){return (typeof s==='string'?s:JSON.stringify(s)||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 async function loadAll(){
   const ov=await api('api/overview');const q=await api('api/queue?all=1');
   document.getElementById('cards').innerHTML=Object.entries(ov).filter(([k])=>k!=='ts')
@@ -239,7 +239,7 @@ class Handler(BaseHTTPRequestHandler):
         # 2026-08-31 review: OPS_KEY 为空时返回 True = 公网无鉴权 (nginx 代理
         # 127.0.0.1 时等同裸奔) — 改为启动时强制 OPS_KEY (main sys.exit) —
         # 此处直接比对 (OPS_KEY 已保证非空)
-        return self.headers.get("X-Ops-Key", "") == OPS_KEY
+        return self.headers.get("X-Ops-Key", "").strip() == OPS_KEY.strip()
 
     def do_GET(self):
         path = urlparse(self.path).path
