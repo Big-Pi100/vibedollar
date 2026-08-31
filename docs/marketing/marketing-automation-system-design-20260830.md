@@ -60,9 +60,14 @@ A0 数据契约（模块间传什么——2026-08-30 review 补全 + SQLite 定�
        objection_kb 销售障碍客服知识库（category/objection/objection_hash
                      UNIQUE——去重键仅 objection 规范化（2026-08-31 第三轮
                      review——含 category 会因 LLM 分类漂移失效）/solution/
-                     evidence_urls/source_sub/usage_count/verified——
-                     P4 objection_kb_builder 落表 + B3 客服 agent 引用——
-                     见 objection-kb-design-20260831.md）
+                     evidence_urls/source_sub/source（community|inbound——
+                     缺口 A 高置信）/usage_count/effective_count（缺口 C——
+                     采纳率 = effective/usage——≥5 样本门槛）/verified——
+                     入料 4 端（comp_01/sub278/post_store+评论/inbound 筛选）
+                     消费 4 层（B3 回复/内部看板/内容供给 B5·A3·A4·A2/
+                     v2.3 试点）——P4 objection_kb_builder + B3 客服 agent——
+                     见 objection-kb-design-20260831.md 与
+                     improvement-signals-v2.3-design-20260831.md）
      状态流转: 发送链 draft → approved → sent（UPDATE——审批 CLI/控制台）
      ——回复/跟进/关闭链与订阅生命周期见 C2 状态机（全生命周期落库）
      并发: SQLite WAL（cron 写 + 控制台审批同时安全）
@@ -293,7 +298,11 @@ B3 跟进执行器 followup_sender.py
      分类 objection 后 → 匹配 objection_kb（障碍关键词初筛 + LLM 近义
      判定）→ 用社区真实方案起草（针对性——非泛泛价值递送——Andrei
      案例: banned 封名 → 联系障碍 → 私信方案）——新回复障碍自动入库
-     （待 verified——闭环优化）——见 objection-kb-design-20260831.md
+     （待 verified——闭环优化）——**入料端**（缺口 A）: fetch_inbound
+     回复 → LLM 判障碍 → 入库 source=inbound（高置信——与 D2 同源
+     不同用）——**自身循环**（缺口 C）: 采纳率 effective/usage（≥5 样本
+     门槛——对齐 D5）——高采纳加权 + verified 升级 / 低采纳降权——
+     见 objection-kb-design-20260831.md（内部话术库——消费层 1+2）
 
 B4 订阅执行器 sub_operator.py（merge_case_to_sub 升级）
    自动: 订阅（选材器输出）→ 退订（处理完滚动替换）→
@@ -654,8 +663,8 @@ D6 分发监控（2026-08-30 用户定调——最重要——Reddit 等平台�
 | **P1b 营销评分** | C1 阶段2b——营销订阅评分动作（领→评→交还）+ 巡检 mkt_scored_24h | 评分规范（已有）| 素材成本收敛（动作执行——非开发）|
 | **P2 内容链** | A3 选题器（A6 锚定校验）+ **A4 竞争情报器**（竞品动态→对比页数据——comp_01）+ B2 发布器（humanizer + 六-b 抽验）+ 待分发内容包——格式锚定 = 已有样板文（seo-sample-article-how-to-find-first-customers——已发布实例——A3 学其格式）\| **竞品页收敛迁移**（2026-08-30 review 补——A3b 统一横向页落地）: f5bot-alternatives / gummysearch-alternatives / syften-vs 3 分散页 → 统一横向对比页（新竞品=加行）——旧 URL 301 重定向 | 六-f 方法/SEO 管线 | 内容自动生成+发布（分发手工）+ 竞品对比统一页 |
 | **P3 官网优化** | B5 site_kw_optimizer（§五——词表→建议→人工应用 + A6 锚定校验）| sub278 词表 | 官网 SEO/GEO 半自动 |
-| **P4 跟进** | B3 跟进器 + 回复分类 + **objection_kb 客服知识库**（objection_kb_builder 采集→评论→提炼→落表 + B3 客服 agent 增强——obstacle 匹配 → 社区真实方案起草——2026-08-31 用户定调）| fetch_inbound + comp_01/sub278/post_store | 回复自动处理 + 针对性答复 |
-| **P4b 双维打分** | 词表方案词扩展（signal_lexicon——解决/对比/经验类）+ 打分双维化（score_lead + score_improve——verdict {lead/improvement/both/none}）+ 客户消费层（vibe_leads 分型 + 订阅看板含 improvement）——**原子变更 + 服务端配合**（2026-08-31 用户定调——'What you can do with the data' 第四用途 Product optimization 的机制底座）| signal_lexicon + 评分核心 | 优化线索 = 客户可见价值（公开只见结果——机制保密）|
+| **P4 跟进** | B3 跟进器 + 回复分类 + **objection_kb 客服知识库**（入料 4 端: comp_01/sub278/post_store+评论/inbound 筛选 source=inbound——builder 采集→评论→提炼→落表 + B3 客服 agent 增强（obstacle 匹配 → 社区真实方案起草）+ 自身循环（采纳率——缺口 C）+ **内容供给消费 4**（B5 FAQ / A3 选题 / A4 竞品弱点 / A2 措辞——知识库 = D3/D5 输入素材层——2026-08-31 审视补）| fetch_inbound + comp_01/sub278/post_store | 回复自动处理 + 针对性答复 + 内容素材供给 |
+| **P4b 双维打分** | 词表方案词扩展（signal_lexicon——解决/对比/经验类）+ 打分双维化（score_lead + score_improve——verdict {lead/improvement/both/none}——**relevant→lead / irrelevant→none 迁移映射**——兼容期 ≥1 发布周期）+ 客户消费层（vibe_leads 分型 + 订阅看板含 improvement）——**原子变更 + 服务端配合**（2026-08-31 用户定调——'What you can do with the data' 第四用途 Product optimization 的机制底座——营销侧采纳率 = 分型质量验证源）——**由主程序主导**（见 improvement-signals-v2.3-design-20260831.md）| signal_lexicon + 评分核心 | 优化线索 = 客户可见价值（公开只见结果——机制保密）|
 | **P5 编排** | C1 主调度全链 + C2 状态机 + C3 指标 + B6 案例复盘 + **Bd 控制台**（仪表盘/工作台/日志——人工介入统一入口）| P1-P4 | **系统全自动运转 + 人工工作台** |
 | **P6 反馈** | D2-D5 优化闭环（含 D5 创作 loop——表现→参数迭代）| 邮件/内容数据积累 | 系统自优化 |
 
