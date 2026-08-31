@@ -83,6 +83,34 @@ CREATE TABLE IF NOT EXISTS objection_kb (
 - 新回复障碍不在库 → 起草后自动入库（待人工 verified）
 - usage_count 追踪——被引用越多价值越高（排序展示）
 
+## 元认知层（能力边界——2026-08-31 用户定调：不能胡编乱造）
+
+**B3 起草前必须回答：这个问题我能解决吗？**——无匹配/无方案时 LLM 会编（幻觉）——Andrei 案例第一版草稿即乱答的教训延伸。
+
+```
+① 知识库匹配 (关键词初筛 + LLM 近义):
+   - 命中 + solution 非空 → 知识库方案起草 (走②置信分级)
+   - 命中 + solution 空 → 不引用 (无方案不编 — 走③)
+   - 未命中 → 走③
+② 置信分级 (方案可用性):
+   verified=1 (人工确认)         → 直接可用 (最高)
+   source=inbound (真实客户回复) → 高置信可用
+   community (社区提炼未人工核)  → 可用 — 起草注明社区来源 (不冒充官方)
+   solution 空                    → 不可用 (红线: 不编造方案)
+③ 不能解决 (无匹配/无方案/低置信) → 三条兜底:
+   a. 诚实回应: "I don't have a solid answer for that one yet — let
+      me check with the team and get back to you." (承认不知道 —
+      承诺跟进 — 比编造好 — 尊重真实用户)
+   b. 升级人工: emails status=needs_human (人工回复队列 — 控制台/CLI
+      待办) — 首次回复人工确认边界之上再兜一层
+   c. 知识库补料: 该障碍记入 objection_kb (solution 空 — verified=0) —
+      builder 持续找方案 — 找不到保持"未解决"状态 (不标记完成)
+④ 红线: 任何情况不得编造解决方案 — 无方案宁诚实 (LLM 幻觉防护 —
+   起草 prompt 硬约束 + 落库前检查 solution 来源)
+```
+
+> **元认知落点**：followup_sender 起草流程改为——分类 → 匹配 → **置信判定** →（可用）知识库方案起草 /（不可用）诚实兜底 + needs_human + 补料。与首次回复人工确认边界叠加：即使知识库可用，首封回复仍人工审后发。
+
 ## 首期种子（手工+自动混合）
 
 - 手工：Andrei 案例（banned → 联系障碍 → 私信方案）→ 首条已验证条目
