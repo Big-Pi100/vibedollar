@@ -5,7 +5,7 @@
 用法: python3 /opt/vibedollar/ops/ops_check.py
 """
 import json
-import os, sqlite3, subprocess, time, sys
+import os, re, sqlite3, subprocess, time, sys
 
 DB = "/opt/vibedollar/data/mcp_store.db"
 sys.path.insert(0, "/opt/vibedollar")
@@ -182,16 +182,6 @@ try:
     c.close()
 except Exception:
     OUT["mail"]["last_verify"] = ""
-
-# 4.5 站点健康 (2026-08-31 首页覆盖事故防复发 — 首页 title 巡检:
-# index-overwrite-incident — 部署误覆盖 site/index.html 9.5h 无人发现)
-try:
-    _t = sh("curl -s -m 10 http://127.0.0.1/ 2>/dev/null | grep -o '<title>[^<]*</title>' | head -1")
-    OUT["site"]["home_title"] = str(_t).strip()
-    OUT["site"]["home_ok"] = "Find customers on Reddit" in str(_t)
-except Exception as _e:  # noqa: BLE001
-    OUT["site"]["home_ok"] = False
-    OUT["site"]["home_err"] = str(_e)[:80]
 
 # 5. 付款链路
 # 2026-08-30: 探测改 GET 服务根 — 原 POST checkout API (无 body → 422
@@ -577,8 +567,15 @@ try:
 
     _idx = _page("index.html")
     _issues = []
-    if "Find the customers who are already looking for you" not in _idx:
-        _issues.append("首页缺产品 landing 标题")
+    # 首页 title 级检查 (2026-08-31 事故复盘: 原 body 检查 "Find the
+    # customers..." 被 blog 页 footer 品牌行共享 — 首页=blog 版时不触发 —
+    # 改为 title 级 "Find customers on Reddit" — blog 版 title 是 Blog —
+    # 唯一性验证通过 (index-overwrite-incident-20260831))
+    _home_title = (re.search(r"<title[^>]*>(.*?)</title>", _idx, re.S)
+                   .group(1).strip() if _idx else "")
+    OUT["site"]["home_title"] = _home_title[:80]
+    if "Find customers on Reddit" not in _home_title:
+        _issues.append(f"首页 title 异常: {_home_title[:40]}")
     if "Indie Hacker Revenue" in _idx:
         _issues.append("首页是案例库版 (geo 误覆盖)")
     for _pg in ("pricing.html", "about.html", "blog/index.html", "sitemap.xml"):
@@ -591,7 +588,8 @@ try:
     if _sm and "/blog/" not in _sm:
         _issues.append("sitemap 无 blog 项")
     OUT["site"] = {"status": "✅" if not _issues else "🔴",
-                   "issues": _issues[:5] if _issues else "ok"}
+                   "issues": _issues[:5] if _issues else "ok",
+                   "home_title": OUT["site"].get("home_title", "")}
 except Exception as e:
     OUT["site"] = {"status": "⚠️", "err": str(e)[:60]}
 
