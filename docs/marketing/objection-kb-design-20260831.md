@@ -18,31 +18,42 @@ Andrei 案例暴露 B3 跟进缺陷：泛泛"价值递送"解决不了真实销�
 
 > **客服 agent 定位**：B3 增强（followup_sender 起草匹配知识库）= 客服 agent 的第一实现——知识库驱动的针对性回复。后续对话链（多轮）同属 B3 范畴。**消费层 3 与双维打分不在本文档**（主程序 v2.3——见系统边界）。
 
-## 数据源（盘点实证）
+## 数据源（盘点实证——3+1 入料端）
 
-| 源 | 数据 | 用途 |
-|---|---|---|
-| **comp_01 竞品订阅** | 用户对 F5Bot/Syften 等工具的讨论 | **真实抱怨金矿**（现有工具缺陷/被封/定价——vibedollar 潜在客户） |
-| **sub278 自订阅** | 需求讨论 + vibedollar 品牌提及（lead_pool 200 rejected 含讨论） | 需求信号 + 品牌障碍 |
-| **post_store**（58,273 帖） | 90 天仓库（title/body/url） | 障碍关键词检索 |
-| **Arctic Shift comments API** | 帖内评论（按 link_id 查——已验证接口存在） | **社区解决方案**（抱怨下的回复——用户说的"整合这些抱怨下的回复"） |
+| 端 | 源 | 数据 | 用途 |
+|---|---|---|---|
+| **1** | **comp_01 竞品订阅** | 用户对 F5Bot/Syften 等工具的讨论 | **真实抱怨金矿**（现有工具缺陷/被封/定价——vibedollar 潜在客户） |
+| **2** | **sub278 自订阅** | 需求讨论 + vibedollar 品牌提及（lead_pool 200 rejected 含讨论） | 需求信号 + 品牌障碍 |
+| **3** | **post_store**（58,273 帖） | 90 天仓库（title/body/url）+ Arctic Shift comments/tree | 障碍关键词检索 + 社区解决方案 |
+| **4** | **inbound 回复筛选**（缺口 A——2026-08-31 审视补）| fetch_inbound 捕获的用户回复（已发邮件的回信）| **最真实的客户障碍**（我们的销售对话 vs 社区抱怨）——`source=inbound` 高置信 |
+
+> **第 4 端（inbound 筛选）**：每封回复（无论是否 B3 触发）→ LLM 判"是否含障碍/疑虑/拒绝理由"→ 入库（verified=0，source=inbound）——真实客户说给我们听的，优先级高于社区抱怨（可信度标记）。与 D2（回复率聚合——"哪个产品回复多"）**同源不同用**：同一 inbound 流的两个视角，不冲突。
 
 ## 架构
 
 ```
+入料（3+1 端）: comp_01 抱怨 + sub278 需求 + post_store 障碍词+评论
+  + inbound 回复筛选（缺口A——source=inbound 高置信——LLM 判障碍入库）
+       ↓
 objection_kb_builder.py（每周增量——cron 周一）
-  ① 采集: comp_01 + sub278 候选 + post_store 障碍关键词命中
-     (障碍词: banned/deleted/price/expensive/refund/limit/cannot/
-      blocked/no api/steep/overpriced...)
+  ① 采集: 3 端社区源 + 障碍关键词命中 (banned/deleted/price/expensive/
+     refund/limit/cannot/blocked/no api/steep/overpriced...)
   ② 评论采集: Arctic Shift comments/tree → 帖内回复
   ③ 提取: LLM 判障碍 + 分类 (封号/联系障碍/定价/功能/信任/迁移/数据)
   ④ 整合: LLM 提炼 → {障碍, 社区共识方案, 证据 URL, 来源 sub}
-  ⑤ 落表: objection_kb (去重——UNIQUE(objection_hash))
+  ⑤ 落表: objection_kb (去重——UNIQUE(objection_hash) + source 标记)
+  ⑥ inbound 筛选: fetch_inbound 回复 → LLM 判障碍 → 入库 (source=inbound)
 
 B3 客服 agent（followup_sender 起草时）
-  ⑥ 匹配: 回复障碍 → objection_kb 同/近义条目 → 针对性起草
+  ⑦ 匹配: 回复障碍 → objection_kb 同/近义条目 → 针对性起草
      (障碍关键词初筛 + LLM 近义判定——引用社区真实方案)
-  ⑦ 闭环: 新回复障碍 → 自动入库 (增量优化——用户: 不断优化)
+  ⑧ 闭环: 新回复障碍 → 自动入库 (增量优化——用户: 不断优化)
+
+自身优化循环（缺口 C——采纳率驱动）
+  使用（B3 用条目 X）→ 客户后续回应/接受/成交 vs 无回应/再拒
+  → 采纳率 = 有效使用/总使用（≥5 次才评——对齐 D5 样本门槛）
+  → 高采纳 → 加权优先匹配 + verified 自动升级
+  → 低采纳/零使用 N 周 → 降权/待人工复核
 ```
 
 ## 表结构（marketing.db — objection_kb）
@@ -56,7 +67,9 @@ CREATE TABLE IF NOT EXISTS objection_kb (
     solution TEXT NOT NULL,          -- 社区共识解决方案
     evidence_urls TEXT DEFAULT '[]', -- JSON: 证据帖 URL
     source_sub TEXT DEFAULT '',      -- 来源 subreddit
-    usage_count INTEGER DEFAULT 0,   -- 被 B3 引用次数 (价值证明)
+    source TEXT DEFAULT 'community', -- 来源端: community (1-3 端) / inbound (缺口A——真实客户回复——高置信)
+    usage_count INTEGER DEFAULT 0,   -- 被 B3 引用总次数
+    effective_count INTEGER DEFAULT 0, -- 有效使用次数 (客户后续回应/接受/成交) — 采纳率 = effective/usage (缺口C)
     verified INTEGER DEFAULT 0,      -- 人工确认 (可信条目)
     created_at TEXT NOT NULL
 );
@@ -92,6 +105,35 @@ CREATE TABLE IF NOT EXISTS objection_kb (
 - 营销角色 = **产品能力试点（dogfooding）**：先用内部话术库跑出方案词/分类质量，验证后产品化（由主程序主导）
 - **产品机制改动（双维打分/signal_lexicon 扩展）由主程序主导**——营销侧只消费结果，不直连主程序内部
 
+## 内容供给出口（消费 4——2026-08-31 审视缺口 B 补）
+
+objection = 内容金矿——知识库在内容优化循环中扮演**素材供给源**（同 post_store 角色）——不是 D3/D5 的替代：
+
+| 内容模块 | 知识库供给 | 关系定义 |
+|---|---|---|
+| **B5 官网优化** | FAQ/llms.txt 直接取知识库（真实障碍 + 社区方案 = 现成 FAQ 对）| **最高杠杆** |
+| **A3 选题** | 高频障碍 → 需求文选题素材（"用户卡在 X" = 文章主题）| D3 决定"写什么话题"（表现驱动）——知识库提供"话题里有什么真痛点"（内容驱动） |
+| **A4 竞品情报** | 竞品抱怨条目 = 竞品弱点清单（对比页"为什么选我们"段落）| 供给素材 |
+| **A2 邮件模板** | 障碍语言 → v4.4 模板的价值句/相关性句措辞（D5 参数之一）| D5 决定"怎么写"（参数驱动）——知识库提供"该写什么语言"（障碍措辞） |
+| **B2 案例/洞察** | 高频障碍+方案 → 洞察文素材 | 供给素材 |
+
+> **关系**：知识库 = **D3/D5 的输入素材层**——不重叠：D3 表现驱动选题、D5 参数驱动写法、知识库内容驱动供给。
+
+## 自身优化循环（缺口 C——2026-08-31 审视补）
+
+usage_count（引用次数）≠ 有效性——补采纳率闭环（对齐 D5 样本门槛模式）：
+
+```
+使用（B3 回复用条目 X）→ 效果反馈（客户后续回应/接受/成交 vs 无回应/再拒）
+  → 采纳率 = effective_count / usage_count（≥5 次使用才评——防噪声）
+  → 采纳率高 → 加权优先匹配 + verified 自动升级
+  → 采纳率低 / 零使用 N 周 → 降权 / 标记待人工复核
+```
+
+- 五层保障对齐 D5：**样本门槛**（≥5 次才评有效性）/ **指标驱动**（采纳率 = 真实回复结果，非 LLM 判"好不好"）/ **人工 verified 保留**（高置信条目）
+- 这是**内容质量循环**（条目有效性）——与 D5 创作参数循环（怎么写）层级不同，不重叠
+- **试点价值**：营销侧采纳率数据可作为 v2.3 improvement 分型的质量验证源（见 v2.3 文档）
+
 ## 保密红线
 
 - **本设计文档在仓库 OK**（docs/marketing/）
@@ -108,7 +150,10 @@ CREATE TABLE IF NOT EXISTS objection_kb (
 | 3 | B3 客服 agent 增强（起草匹配知识库）| P4 跟进链 | 本地 | 障碍关键词初筛 + LLM 近义判定 |
 | 4 | 首期种子（Andrei 手工 + builder 首跑）| P4 跟进链 | 本地 | 冷启动 |
 | 5 | 内部改进看板（消费层 2——抱怨分类聚合展示）| P4 跟进链 | 本地 | 产品团队消费 |
-| 6 | 同步主文档（A0 表清单 9→10 张 + B3 客服 agent 增强 + P4 阶段 objection_kb）| P4 跟进链 | 本地 | 防主文档过期（review 第三轮——拆分时丢失项补回）|
+| 6 | inbound 回复筛选入料（缺口 A——source=inbound 高置信）| P4 跟进链 | 本地 | fetch_inbound 回复 → LLM 判障碍 → 入库（与 B3 同期）|
+| 7 | 内容供给出口（消费 4——B5 FAQ / A3 选题 / A4 竞品弱点 / A2 措辞）| P4 跟进链 | 本地 | 各模块消费端接入（随各模块排期）|
+| 8 | 自身优化循环（缺口 C——采纳率 effective/usage——≥5 样本门槛 + 加权/淘汰）| P4 跟进链 | 本地 | 对齐 D5 五层保障 |
+| 9 | 同步主文档（A0 表清单 + B3 客服 agent + P4 阶段 + D 部分知识库供给关系）| P4 跟进链 | 本地 | 防主文档过期（review 第三轮——拆分时丢失项补回）|
 
 > **消费层 3 + 双维打分 = 主程序 v2.3**（不在本文档——见 `docs/improvement-signals-v2.3-design-20260831.md`——产品机制由主程序主导，营销 = 试点验证）
 
