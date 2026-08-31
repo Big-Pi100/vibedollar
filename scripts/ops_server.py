@@ -381,7 +381,7 @@ async function loadAll(){
     ({warn:'var(--yellow)',good:'var(--green)',alert:'var(--red)'}[c]||'var(--blue)')+'">'+
     '<div class="n">'+esc(v)+'</div><div class="k">'+esc(k)+'</div></div>').join('');
   renderEmail(q.emails||[]);renderKb(q.kb||[]);renderInbound(q.inbound||[]);
-  renderSubs(await api('api/subs'));renderKbAll(await api('api/kb'));
+  renderSubs(await api('api/subs'));window._kbRows=await api('api/kb');renderKbAll(window._kbRows);
   renderHist(await api('api/history'));}
 function renderEmail(rows){
   const el=document.getElementById('emails');
@@ -453,14 +453,31 @@ function renderSubs(rows){
 function renderKbAll(rows){
   const el=document.getElementById('kbAll');
   if(!rows||!rows.length){el.innerHTML='<div class="empty">知识库为空 — builder 周跑入料中</div>';return}
-  el.innerHTML='<table><tr><th>ID</th><th>分类</th><th>来源</th><th>障碍</th><th>方案</th><th>采纳</th><th>验证</th></tr>'+
+  el.innerHTML='<table><tr><th>ID</th><th>分类</th><th>来源</th><th>障碍</th><th>方案</th><th>采纳</th><th>验证</th><th></th></tr>'+
   rows.map(r=>{const us=+r.usage_count||0,ef=+r.effective_count||0;
     const rate=us>=5?(ef/us>=0.5?'✓':(ef/us>0?'⚠️':'⚠️ 低')):'样本不足';
+    const obj=String(r.objection||''),sol=String(r.solution||'');
     return '<tr><td>#'+r.id+'</td><td>'+esc(r.category)+'</td><td>'+esc(r.source)+'</td>'+
-    '<td style="max-width:280px">'+esc(String(r.objection||'').slice(0,80))+'</td>'+
-    '<td style="max-width:280px">'+(r.solution?'<span style="color:var(--green)">✓</span> '+esc(String(r.solution).slice(0,70)):'<span style="color:var(--yellow)">待补方案</span>')+'</td>'+
+    '<td style="max-width:240px" title="'+esc(obj)+'">'+esc(obj.slice(0,60))+(obj.length>60?'…':'')+'</td>'+
+    '<td style="max-width:240px" title="'+esc(sol)+'">'+(sol?'<span style="color:var(--green)">✓</span> '+esc(sol.slice(0,50))+(sol.length>50?'…':''):'<span style="color:var(--yellow)">待补方案</span>')+'</td>'+
     '<td class="cell-sub">'+us+'/'+ef+' '+esc(rate)+'</td>'+
-    '<td>'+(r.verified?'<span style="color:var(--green)">✓ 已验</span>':'<span style="color:var(--yellow)">待验证</span>')+'</td></tr>'}).join('')+'</table>'}
+    '<td>'+(r.verified?'<span style="color:var(--green)">✓ 已验</span>':'<span style="color:var(--yellow)">待验证</span>')+'</td>'+
+    '<td><button class="ghost" onclick="showKb('+r.id+')">详情</button></td></tr>'}).join('')+'</table>'}
+
+function showKb(id){
+  const rows=window._kbRows||[];const r=rows.find(x=>+x.id===id);if(!r)return;
+  const obj=String(r.objection||''),sol=String(r.solution||'');
+  let ev='';try{ev=JSON.parse(r.evidence_urls||'[]').map(u=>'<pre>'+esc(u)+'</pre>').join('')}catch(e){}
+  const dlg=document.createElement('div');dlg.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:50';
+  dlg.onclick=(ev2)=>{if(ev2.target===dlg)dlg.remove()};
+  dlg.innerHTML='<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;max-width:680px;width:92%;max-height:84vh;overflow:auto;padding:24px">'+
+    '<h3 style="font-size:15px;margin-bottom:14px">知识库 #'+r.id+' — '+esc(r.category)+' ('+esc(r.source)+')</h3>'+
+    '<div class="lbl">障碍 (完整)</div><pre style="white-space:pre-wrap;font-size:13px;line-height:1.7">'+esc(obj)+'</pre>'+
+    '<div class="lbl">方案 (完整)</div><pre style="white-space:pre-wrap;font-size:13px;line-height:1.7">'+(sol?esc(sol):'<span style="color:var(--yellow)">待补方案</span>')+'</pre>'+
+    (ev?'<div class="lbl">证据</div>'+ev:'')+
+    '<div class="lbl">元数据</div><pre style="font-size:12px;color:var(--muted)">来源sub: '+esc(r.source_sub||'-')+' | 采纳: '+(+r.usage_count||0)+'/'+(+r.effective_count||0)+' | 验证: '+(r.verified?'✓ 已验':'待验证')+' | 创建: '+fmt(r.created_at)+'</pre>'+
+    '<div style="margin-top:16px;text-align:right"><button class="ghost" onclick="this.closest(&quot;div&quot;).parentNode.remove()">关闭</button></div></div>';
+  document.body.appendChild(dlg)}
 
 async function act(kind,id){
   const r=await api('api/action',{method:'POST',headers:{'Content-Type':'application/json'},
