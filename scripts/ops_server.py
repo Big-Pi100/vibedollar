@@ -112,6 +112,15 @@ def _history() -> dict:
         c.close()
 
 
+def _article_detail(aid: int) -> dict | None:
+    c = _db()
+    try:
+        r = c.execute("SELECT * FROM articles WHERE id=?", (aid,)).fetchone()
+        return dict(r) if r else None
+    finally:
+        c.close()
+
+
 def _subs() -> list[dict]:
     """营销/竞品订阅目录 (PG product_subs — active) — 2026-08-31 新增。
     轨道判定 (对齐 sub_operator): mkt_01/02→cold / mkt_09/10→hot / comp→comp。"""
@@ -159,6 +168,12 @@ def _kb_all() -> list[dict]:
 def _queue(kind: str) -> list[dict]:
     c = _db()
     try:
+        if kind == "articles":
+            # 内容待审批 (2026-08-31 内容审批闸 — draft 有正文待批)
+            return [dict(r) for r in c.execute(
+                "SELECT id, title, status, decision, created_at, updated_at "
+                "FROM articles WHERE status='draft' AND body != '' "
+                "ORDER BY id DESC LIMIT 20").fetchall()]
         if kind == "emails":
             return [dict(r) for r in c.execute(
                 "SELECT id, subject, to_addr, status, decision_log, created_at "
@@ -247,6 +262,35 @@ def _action(kind: str, payload: dict) -> tuple[bool, str]:
                       "VALUES ('知识库删除',?,?,?,?,?)",
                       (str(payload["id"]), "控制台", "reject",
                        str((r["objection"] if r else "")[:100]),
+                       time.strftime("%Y-%m-%d %H:%M:%S")))
+        elif kind == "content_approve":
+            # 内容审批闸 — 触发发布链 (content_publisher --publish)
+            import subprocess as _sp
+            import sys as _sys
+            r = _sp.run(
+                ["/opt/vibedollar/venv/bin/python",
+                 "/opt/vibedollar/scripts/content_publisher.py",
+                 "--publish", str(payload["id"])],
+                capture_output=True, text=True, timeout=300)
+            ok = "已发布" in r.stdout
+            if not ok:
+                return False, (r.stdout[-200:] or r.stderr[-200:])
+            c.execute("INSERT INTO decisions (action, entity_id, source, "
+                      "verdict, reason, created_at) "
+                      "VALUES ('内容发布',?,?,?,?,?)",
+                      (str(payload["id"]), "控制台", "approve", "",
+                       time.strftime("%Y-%m-%d %H:%M:%S")))
+        elif kind == "content_reject":
+            c.execute("UPDATE articles SET status='rejected', updated_at=? "
+                      "WHERE id=?", (time.strftime("%Y-%m-%d %H:%M:%S"),
+                                     payload["id"]))
+            r = c.execute("SELECT title FROM articles WHERE id=?",
+                          (payload["id"],)).fetchone()
+            c.execute("INSERT INTO decisions (action, entity_id, source, "
+                      "verdict, reason, created_at) "
+                      "VALUES ('内容拒绝',?,?,?,?,?)",
+                      (str(payload["id"]), "控制台", "reject",
+                       str((r["title"] if r else "")[:100]),
                        time.strftime("%Y-%m-%d %H:%M:%S")))
         elif kind == "inbound_process":
             # 2026-08-31 review 修复: inbound_mail 在 PG — 原实现用 SQLite
@@ -346,6 +390,7 @@ input{width:100%}}
 <h2>二、工作台</h2>
 <h3 style="margin:0 0 10px;font-size:13px;color:var(--muted)">待审批邮件</h3><div id="emails"></div>
 <h3 style="margin:20px 0 10px;font-size:13px;color:var(--muted)">知识库待验证</h3><div id="kb"></div>
+<h3 style="margin:20px 0 10px;font-size:13px;color:var(--muted)">待审批内容 (内容审批闸 — draft 有正文)</h3><div id="artQ"></div>
 <h3 style="margin:20px 0 10px;font-size:13px;color:var(--muted)">未处理 inbound</h3><div id="inbound"></div>
 </div>
 <h2>三、订阅目录</h2><div class="empty" id="subs" style="margin-bottom:8px">加载中...</div>
@@ -389,6 +434,7 @@ async function loadAll(){
   renderMktCards(ov.mkt_daily||{});
   renderEmail(q.emails||[]);renderKb(q.kb||[]);renderInbound(q.inbound||[]);
   renderSubs(await api('api/subs'));window._kbRows=await api('api/kb');renderKbAll(window._kbRows);
+  renderArtQ(q.articles||[]);
   renderHist(await api('api/history'));}
 function renderMktCards(mk){
   const el=document.getElementById('mktCards');
@@ -458,6 +504,31 @@ function renderHist(h){
     h.sent.map(r=>'<tr><td>'+r.id+'</td><td class="cell-main">'+esc(r.to_addr)+'</td>'+
       '<td style="max-width:340px">'+esc(String(r.subject||'').slice(0,70))+'</td>'+
       '<td>'+badge(r.status)+'</td><td>'+fmt(r.created_at)+'</td></tr>').join('')+'</table>'}}
+
+function renderArtQ(rows){
+  const el=document.getElementById('artQ');
+  if(!rows.length){el.innerHTML='<div class="empty">暂无待审批内容</div>';return}
+  el.innerHTML='<table><tr><th>ID</th><th>标题</th><th>创建</th><th>操作</th></tr>'+
+  rows.map(r=>'<tr><td>'+r.id+'</td><td class="cell-main" style="max-width:400px">'+esc(String(r.title||'').slice(0,80))+'</td>'+
+    '<td>'+fmt(r.created_at)+'</td>'+
+    '<td><div class="sec"><button onclick="showArticle('+r.id+')">预览</button>'+
+    '<button class="ok" onclick="act(&quot;content_approve&quot;,'+r.id+')">批准发布</button>'+
+    '<button class="danger" onclick="act(&quot;content_reject&quot;,'+r.id+')">拒绝</button></div></td></tr>').join('')+'</table>'}
+
+async function showArticle(id){
+  const a=await api('api/article/'+id);if(!a)return;
+  const dlg=document.createElement('div');dlg.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:50';
+  dlg.onclick=(ev)=>{if(ev.target===dlg)dlg.remove()};
+  dlg.innerHTML='<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;max-width:720px;width:92%;max-height:84vh;overflow:auto;padding:24px">'+
+    '<h3 style="font-size:15px;margin-bottom:14px">内容 #'+a.id+' — 待审批</h3>'+
+    '<div class="lbl">标题</div><div class="cell-main">'+esc(a.title||'')+'</div>'+
+    '<div class="lbl">决策记录 (来源/产品)</div><pre style="font-size:12px;color:var(--muted);white-space:pre-wrap">'+esc(a.decision||'-')+'</pre>'+
+    '<div class="lbl">正文 (全文预览)</div><pre style="white-space:pre-wrap;font-size:12px;line-height:1.7;max-height:50vh;overflow:auto">'+esc(String(a.body||'').slice(0,12000))+'</pre>'+
+    '<div style="margin-top:16px;display:flex;gap:10px;justify-content:flex-end">'+
+    '<button class="ok" onclick="act(&quot;content_approve&quot;,'+a.id+');document.body.removeChild(this.closest(&quot;div&quot;).parentNode)">批准发布</button>'+
+    '<button class="danger" onclick="act(&quot;content_reject&quot;,'+a.id+');document.body.removeChild(this.closest(&quot;div&quot;).parentNode)">拒绝</button>'+
+    '<button class="ghost" onclick="this.closest(&quot;div&quot;).parentNode.remove()">关闭</button></div></div>';
+  document.body.appendChild(dlg)}
 
 function renderSubs(rows){
   const el=document.getElementById('subs');
@@ -544,7 +615,19 @@ class Handler(BaseHTTPRequestHandler):
                 data["kb"] = _queue("kb")
             if kind == "" or kind == "inbound":
                 data["inbound"] = _queue("inbound")
+            if kind == "" or kind == "articles":
+                data["articles"] = _queue("articles")
             return self._send(200, json.dumps(data, ensure_ascii=False).encode())
+        if path == "/api/article/":
+            return self._send(200, b'{"error":"need id"}')
+        if path.startswith("/api/article/"):
+            try:
+                aid = int(path.rsplit("/", 1)[1])
+                a = _article_detail(aid)
+                return self._send(200, json.dumps(a or {"error": "not found"},
+                                                  ensure_ascii=False).encode())
+            except Exception:  # noqa: BLE001
+                return self._send(400, b'{"error":"bad id"}')
         if path == "/api/history":
             return self._send(200, json.dumps(_history(), ensure_ascii=False).encode())
         if path == "/api/subs":

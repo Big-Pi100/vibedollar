@@ -7,16 +7,24 @@
      证据帖真实引用)
   ③ humanizer 检查 (em dash 计数 + 简单 AI tell — 报告不硬拦)
   ④ 六-b 抽验 (evidence post_id → Arctic Shift 存活复查 — 被删拦截)
-  ⑤ 生成 site/blog/{slug}/index.html (SEO 头 + 正文)
-  ⑥ gen_blog_index + gen_sitemap + push_indexnow (现有管线)
-  ⑦ articles status=published
+  ⑤ 生成全文 → status='draft' 停 (内容审批闸 2026-08-31 — 不自动发布)
+  ⑥ 审批 (控制台 content_approve) → --publish {id} → 生成 HTML +
+     gen_blog_index + gen_sitemap + push_indexnow → status='published'
+
+⚠️ 内容审批闸 (2026-08-31 用户指正): 原流程生成→校验→直发公网无审批
+   对比邮件链 draft→approved→sent 有闸 — 内容上公网反而无闸 (首页事故
+   教训的反面)。改: 默认生成后停 draft (校验照跑 — 不部署) → 控制台
+   「内容待审批」队列 → content_approve 触发 --publish (部署链) →
+   published; content_reject → rejected (decisions 留痕)。
 
 ⚠️ 部署红线 (2026-08-31 首页覆盖事故教训): site/ 部署一律走
    scripts/deploy_site.sh (逐文件指定目标 + tar 备份 + md5 校验 + 公网冒烟)
    — 禁止手写 scp 多文件到同一目录 (blog/index.html 误传 site/ 覆盖首页事故)
+   — content_publisher 在 VPS 原地生成 site/blog/ (无 scp — 不碰 index.html 根)
 
 用法:
-  python scripts/content_publisher.py [--id N] [--dry-run] [--no-deploy]
+  python scripts/content_publisher.py [--id N] [--dry-run]   # 生成停 draft
+  python scripts/content_publisher.py --publish {id}          # 审批后发布
 """
 from __future__ import annotations
 
@@ -185,14 +193,65 @@ def _html(title: str, desc: str, body: str, slug: str) -> str:
 """
 
 
+def _publish_article(aid: int, _here: str, ROOT: str, py_exec: str,
+                      insert_decision, connect) -> int:
+    """内容审批闸 — 审批后发布: 生成 HTML + 索引管线 → published。
+    2026-08-31: 控制台 content_approve 触发 — 正文已在 draft 阶段生成
+    并过校验 — 此处只部署 (不重生成)。"""
+    from marketing_db import connect as _c
+    conn = _c()
+    r = conn.execute(
+        "SELECT * FROM articles WHERE id=? AND status='draft' AND body != ''",
+        (aid,)).fetchone()
+    conn.close()
+    if not r:
+        print(f"⛔ 文章 #{aid} 不存在/无正文/非 draft — 拒绝发布")
+        return 0
+    r = dict(r)
+    title, body = r["title"], r["body"]
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60]
+    html = _html(title, "Real Reddit demand signals for this product.", body, slug)
+    out_dir = os.path.join(ROOT, "site", "blog", slug)
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, "index.html"), "w", encoding="utf-8") as f:
+        f.write(html)
+    # 索引管线 (gen_blog_index → gen_sitemap → IndexNow)
+    for script, name in (("gen_blog_index.py", "blog 索引"),
+                         ("gen_sitemap.py", "sitemap"),
+                         ("push_indexnow.py", "IndexNow")):
+        try:
+            p = os.path.join(_here, script)
+            subprocess.run([py_exec, p], cwd=ROOT, timeout=120,
+                           capture_output=True, text=True)
+            print(f"  ✅ {name} 更新")
+        except Exception as e:  # noqa: BLE001
+            print(f"  ⚠️ {name} 失败: {str(e)[:60]}")
+    conn = _c()
+    conn.execute("UPDATE articles SET status='published', updated_at=? WHERE id=?",
+                 (time.strftime("%Y-%m-%d %H:%M:%S"), aid))
+    conn.commit()
+    conn.close()
+    insert_decision("内容发布", str(aid), "content_publisher", "published",
+                    f"slug={slug} 审批后发布")
+    print(f"✅ #{aid} 已发布: https://vibedollar.net/blog/{slug}/")
+    return 1
+
+
 def main():
     ap = argparse.ArgumentParser(description="B2 发布器 — articles→site/blog")
     ap.add_argument("--id", type=int, default=0, help="只处理指定 article id")
     ap.add_argument("--dry-run", action="store_true", help="生成不部署")
-    ap.add_argument("--no-deploy", action="store_true", help="生成 HTML 不跑索引管线")
+    ap.add_argument("--publish", type=int, default=0,
+                    help="内容审批闸 — 审批后发布 (控制台 content_approve 触发)")
     args = ap.parse_args()
 
     from marketing_db import connect, insert_decision
+
+    # ── 内容审批闸: --publish 发布已审批文章 (2026-08-31) ──
+    if args.publish:
+        return _publish_article(args.publish, _here, ROOT, sys.executable,
+                                insert_decision, connect)
+
     conn = connect()
     rows = conn.execute(
         "SELECT * FROM articles WHERE status='draft' AND title != '' "
@@ -242,35 +301,16 @@ def main():
             print(f"  [dry-run] 正文 {len(body)} 字符")
             published += 1
             continue
-        # 写回 body
+        # 内容审批闸: 写 body → 停 draft (不部署 — 待控制台审批)
         conn = connect()
-        conn.execute("UPDATE articles SET body=?, status='published', updated_at=? WHERE id=?",
+        conn.execute("UPDATE articles SET body=?, status='draft', updated_at=? WHERE id=?",
                      (body, time.strftime("%Y-%m-%d %H:%M:%S"), aid))
         conn.commit()
         conn.close()
-        # 生成 HTML + 部署
-        slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60]
-        html = _html(title, "Real Reddit demand signals for this product.", body, slug)
-        out_dir = os.path.join(ROOT, "site", "blog", slug)
-        os.makedirs(out_dir, exist_ok=True)
-        with open(os.path.join(out_dir, "index.html"), "w", encoding="utf-8") as f:
-            f.write(html)
-        print(f"  ✅ #{aid} HTML 已生成: site/blog/{slug}/")
-        insert_decision("内容发布", str(aid), "content_publisher", "published",
-                        f"slug={slug} issues={len(issues)}")
+        insert_decision("内容发布", str(aid), "content_publisher", "draft",
+                        f"全文已生成待审批 issues={len(issues)}")
+        print(f"  ⏸ #{aid} 全文已生成 (draft 待审批 — 控制台 content_approve)")
         published += 1
-        # 索引管线
-        if not args.no_deploy:
-            for script, name in (("gen_blog_index.py", "blog 索引"),
-                                 ("gen_sitemap.py", "sitemap"),
-                                 ("push_indexnow.py", "IndexNow")):
-                try:
-                    p = os.path.join(_here, script)
-                    subprocess.run([sys.executable, p], cwd=ROOT, timeout=120,
-                                   capture_output=True, text=True)
-                    print(f"  ✅ {name} 更新")
-                except Exception as e:  # noqa: BLE001
-                    print(f"  ⚠️ {name} 失败: {str(e)[:60]}")
     print(f"\nB2: 发布 {published} 篇" + (" (dry-run)" if args.dry_run else ""))
 
 
