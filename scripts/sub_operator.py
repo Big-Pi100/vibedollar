@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""B4 订阅执行器 sub_operator — 自动订阅链 + 轨道感知退订链 (2026-08-31)。
+
+设计 (主文档 B4 段 — 轨道感知判定器):
+  自动订阅链: subscriptions (status=采集中 — A1 写入) → 竞品检查 →
+     轨道内负载分配 (订阅最少 key) → vibe_subscribe (公网 MCP — 红线)
+     → 回写 sub_id + status
+  轨道感知退订 (三轨目的不同 — 不能一刀切):
+     cold (mkt_01~08 敲门砖): emails 驱动 — replied 正面 → 转化退;
+       sent 无 replied N 周 + 候选未消费 → 释放 (滚动替换)
+     hot (mkt_09~10 SEO blog 素材): articles 已产 + 词表归零 N 周
+       + lead_pool 无 new N 周才退 — 默认保留 (防断需求文滚动更新源)
+     comp (comp_01 竞品监控): 永不自动退 (objection 知识库入料端永续
+       — 仅人工关停 — 不纳入滚动)
+  阈值 (N 周): creation_params (版本化 — D5 同表 — 默认兜底)
+  防误退: delivered_log 有消费记录 → cold 不自动退 (有数据产品)
+  额度保护: vibe_subscribe 上限错误 → 跳过 + 告警 (死锁防线 — 不静默)
+  幂等: subscriptions.status 流转 (采集中→已订阅→已退订) — cron 重跑安全
+
+用法 (cron 每日 06:00 — 与 C1 同频):
+  python sub_operator.py [--subscribe] [--unsubscribe] [--dry-run]
+"""
+import argparse
+import json
+import os
+import sys
+import time
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(_HERE)
+if _HERE in sys.path:
+    sys.path.remove(_HERE)
+    sys.path.append(_HERE)
+for _base in (ROOT, "/opt/vibedollar"):
+    if _base not in sys.path:
+        sys.path.insert(0, _base)
+
+MKT_KEYS = [f"vibedollar_mkt_{i:02d}_" + "m" * 24 for i in range(1, 11)]
+COLD_KEYS = MKT_KEYS[:8]     # mkt_01~08 — 敲门砖轨
+HOT_KEYS = MKT_KEYS[8:]      # mkt_09~10 — SEO 内容轨
+COMP_KEY = "vibedollar_comp_01_" + "m" * 24
+
+# 阈值默认 (creation_params 覆盖)
+DEF_NO_REPLY_WEEKS = 4       # cold: sent 无 replied N 周退
+DEF_KW_ZERO_WEEKS = 3        # hot: 词表归零 N 周退
+
+
+def _get_param(mk, key: str, default: int) -> int:
+    try:
+        r = mk.execute("SELECT pvalue FROM creation_params WHERE pkey=?",
+                       (key,)).fetchone()
+        return int(r["pvalue"]) if r else default
+    except Exception:  # noqa: BLE001
+        return default
+
+
+def _track_of(api_key: str) -> str:
+    if api_key.startswith("vibedollar_comp_"):
+        return "comp"
+    if api_key in COLD_KEYS or api_key[:21] in [k[:21] for k in COLD_KEYS]:
+        return "cold"
+    if api_key in HOT_KEYS or api_key[:21] in [k[:21] for k in HOT_KEYS]:
+        return "hot"
+    return "cold"  # 未知默认 cold (敲门砖轨)
+
+
+def _subscribe_chain(mk, mc, dry_run: bool) -> int:
+    """自动订阅链: subscriptions 采集中 → 竞品检查 → 负载分配 → subscribe。"""
+    made = 0
+    rows = mk.execute(
+        "SELECT id, case_name, email FROM subscriptions "
+        "WHERE status='采集中' ORDER BY id").fetchall()
+    for s in rows:
+        if s["sub_id"] and s["sub_id"] > 0:
+            # 已订阅过但状态未回写 — 幂等修正
+            mk.execute("UPDATE subscriptions SET status='候选足' WHERE id=?",
+                       (s["id"],))
+            continue
+        product = s["case_name"]
+        # 竞品检查 (复用 merge_case_to_sub)
+        from merge_case_to_sub import _competitor_check
+        is_comp, comp_name = _competitor_check(product)
+        keys = [COMP_KEY] if is_comp else COLD_KEYS
+        if dry_run:
+            print(f"  [dry-run] 订阅 {product[:30]} → {keys[0][:16]}...")
+            made += 1
+            continue
+        # 轨道内负载分配 (active 最少 key)
+        best_key, best_n = None, 10 ** 9
+        for k in keys:
+            try:
+                subs = mc.list_subscriptions(k)
+                n = len([x for x in subs if x.get("status") == "active"])
+            except Exception:  # noqa: BLE001
+                continue
+            if n < best_n:
+                best_key, best_n = k, n
+        if not best_key:
+            print(f"  ⚠️ 订阅 {product[:30]} 无可用 key — 跳过")
+            continue
+        try:
+            r = mc.subscribe(product, key=best_key)
+            sub_id = r.get("subscription_id") or (r.get("data") or {}).get("id")
+            if not sub_id:
+                msg = str(r)[:80]
+                if "上限" in msg or "limit" in msg.lower():
+                    print(f"  ⚠️ 额度上限 {product[:30]}: {msg} — 告警跳过")
+                    continue
+                print(f"  ⚠️ 订阅失败 {product[:30]}: {msg}")
+                continue
+            mk.execute(
+                "UPDATE subscriptions SET sub_id=?, status='候选足', "
+                "updated_at=? WHERE id=?",
+                (int(sub_id), time.strftime("%Y-%m-%d %H:%M:%S"), s["id"]))
+            mk.commit()
+            print(f"  ✅ 订阅 {product[:30]} → sub {sub_id} ({best_key[:16]}...)")
+            made += 1
+        except Exception as e:  # noqa: BLE001
+            print(f"  ⚠️ 订阅异常 {product[:30]}: {str(e)[:60]}")
+    return made
+
+
+def _unsubscribe_chain(mk, mc, dry_run: bool) -> int:
+    """轨道感知退订: cold (emails 驱动) / hot (词表归零) / comp (永退跳过)。"""
+    from vibedollar_v2.sub_backend import _get_conn
+    import datetime
+    pg = _get_conn()
+    no_reply_w = _get_param(mk, "b4_cold_no_reply_weeks", DEF_NO_REPLY_WEEKS)
+    kw_zero_w = _get_param(mk, "b4_hot_kw_zero_weeks", DEF_KW_ZERO_WEEKS)
+    now = time.time()
+    made = 0
+    subs = pg.execute(
+        "SELECT id, api_key, product FROM product_subs WHERE status='active'"
+    ).fetchall()
+    for s in subs:
+        track = _track_of(str(s["api_key"]))
+        if track == "comp":
+            continue  # comp 永不自动退
+        # 防误退: 候选已消费 (delivered_log 有记录) → 保留
+        dl = pg.execute(
+            "SELECT COUNT(*) FROM delivered_log WHERE sub_id=?",
+            (s["id"],)).fetchone()[0]
+        if track == "cold":
+            # emails 驱动: replied 正面 → 转化 (退); sent 无 replied N 周退
+            r_em = mk.execute(
+                "SELECT status, updated_at FROM emails "
+                "WHERE decision_log LIKE ? ORDER BY id DESC LIMIT 1",
+                (f'%{s["id"]}%',)).fetchone()
+            if r_em and r_em["status"] in ("replied", "closed"):
+                print(f"  ✅ {s['product'][:30]} 转化 (replied) — 退订释放")
+            elif r_em and r_em["status"] == "sent" and dl == 0:
+                # sent 后 N 周无 replied + 候选未消费 → 退
+                try:
+                    sent_ts = time.mktime(datetime.datetime.strptime(
+                        str(r_em["updated_at"])[:10], "%Y-%m-%d").timetuple())
+                    if now - sent_ts > no_reply_w * 7 * 86400:
+                        print(f"  🔄 {s['product'][:30]} sent {no_reply_w}w 无回复"
+                              f" + 候选未消费 — 退订释放")
+                    else:
+                        continue
+                except Exception:  # noqa: BLE001
+                    continue
+            else:
+                continue
+        elif track == "hot":
+            # articles 已产 + 词表归零 N 周 → 退; 默认保留
+            ar = mk.execute(
+                "SELECT COUNT(*) FROM articles WHERE status='published' AND "
+                "decision LIKE ?", (f'%{s["product"][:20]}%',)).fetchone()[0]
+            lp = pg.execute(
+                "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND "
+                "status='new'", (s["id"],)).fetchone()[0]
+            if ar and lp == 0 and kw_zero_w > 0:
+                # 词表归零观察期 (简化: lead_pool 无 new 即视词表归零 — 精确
+                # 词表 hit_count 归零判定待 D5 数据 — 当前 lead_pool 代理)
+                print(f"  🔄 {s['product'][:30]} hot 词表归零 — 退订 (轨道内滚动)")
+            else:
+                continue
+        else:
+            continue
+        if dry_run:
+            print(f"  [dry-run] 退订 sub {s['id']} ({s['product'][:30]})")
+            made += 1
+            continue
+        try:
+            mc.unsubscribe(s["id"], key=s["api_key"])
+            mk.execute(
+                "UPDATE subscriptions SET status='已退订', updated_at=? "
+                "WHERE sub_id=?", (time.strftime("%Y-%m-%d %H:%M:%S"), s["id"]))
+            mk.commit()
+            print(f"  ✅ 已退订 sub {s['id']} ({s['product'][:30]})")
+            made += 1
+        except Exception as e:  # noqa: BLE001
+            print(f"  ⚠️ 退订失败 sub {s['id']}: {str(e)[:60]}")
+    pg.close()
+    return made
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="B4 订阅执行器 (轨道感知)")
+    ap.add_argument("--subscribe", action="store_true", help="自动订阅链")
+    ap.add_argument("--unsubscribe", action="store_true", help="轨道感知退订链")
+    ap.add_argument("--dry-run", action="store_true", help="不写库/不调 API")
+    args = ap.parse_args()
+    if not args.subscribe and not args.unsubscribe:
+        args.subscribe = args.unsubscribe = True
+
+    import marketing_db
+    marketing_db.init_db()
+    mk = marketing_db.connect()
+    from case_sources.material.collector import MaterialCollector
+    mc = MaterialCollector(api_keys=MKT_KEYS + [COMP_KEY])
+
+    if args.subscribe:
+        n = _subscribe_chain(mk, mc, args.dry_run)
+        print(f"订阅链: 处理 {n} 条")
+    if args.unsubscribe:
+        n = _unsubscribe_chain(mk, mc, args.dry_run)
+        print(f"退订链: 处理 {n} 条")
+    mk.close()
+
+
+if __name__ == "__main__":
+    main()

@@ -282,6 +282,28 @@ def main():
                             f"sub={sub_id} 证据 {len(ev_list)} 条")
             print(f"  ✅ 草稿 #{eid}: {email} — 待 A2 生成正文")
             made += 1
+            # B4 自动订阅链 (2026-08-31): 官网确认✓+描述达标+邮箱可得 →
+            # subscriptions (待订阅 — sub_operator 每日 06:00 订阅)
+            from marketing_db import connect as _mk_conn
+            _mk = _mk_conn()
+            try:
+                _dup = _mk.execute(
+                    "SELECT 1 FROM subscriptions WHERE case_name=?",
+                    (product,)).fetchone()
+                if not _dup:
+                    _mk.execute(
+                        "INSERT INTO subscriptions (case_name, email, "
+                        "website_status, status, created_at, updated_at) "
+                        "VALUES (?,?,?,?,?,?)",
+                        (product, email, "ok", "采集中",
+                         time.strftime("%Y-%m-%d %H:%M:%S"),
+                         time.strftime("%Y-%m-%d %H:%M:%S")))
+                    _mk.commit()
+                    print(f"  📥 待订阅写入 subscriptions: {product[:30]}")
+            except Exception as _e:  # noqa: BLE001
+                print(f"  ⚠️ subscriptions 写入失败: {str(_e)[:50]}")
+            finally:
+                _mk.close()
     print(f"\n共产出 {made} 封草稿" + (" (dry-run)" if args.dry_run else ""))
 
 
