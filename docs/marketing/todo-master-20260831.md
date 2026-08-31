@@ -1,12 +1,13 @@
 # 营销自动化待办总览（2026-08-31）
 
 > 整合任务清单（TaskCreate #584-595）——每项标注文档引用。
+> **编号说明**：编号 = TaskCreate 创建顺序，**非执行顺序**——执行优先级见各组排列（A/B/C/D/E/F）。
 
 ## A. 端到端验证（P1——候选到位后）
 
 | # | 任务 | 文档引用 |
 |---|---|---|
-| 584 | **端到端验证全链**（A1→A2→用户审→B1——验收 6 项）| `docs/marketing/e2e-verification-and-manual-trigger-report-20260831.md`（验收标准节）+ 主文档 P1 |
+| 584 | **端到端验证全链**（A1→A2→用户审→B1）——验收 6 项：①A1 产草稿（evidence ≥2 存活帖 + 官网邮箱）②A2 v4.4 完整（校验 0 问题）③用户审批（decisions 记录）④B1 发送成功（sent + resend_id/message_id）⑤双写 PG outreach_log ⑥同域名去重拦截（282 Netcore 验证）| `docs/marketing/e2e-verification-and-manual-trigger-report-20260831.md`（验收标准节）+ 主文档 P1 |
 | ⏳ | 前置：营销优先排序生效验证（v3-backend 30min pipeline——营销订阅先处理）| `vibedollar_v2/v3_scheduler.py`（ORDER BY 营销优先——4210469）|
 
 ## B. B3 跟进序列（P4）
@@ -44,7 +45,7 @@
 
 | # | 任务 | 文档引用 |
 |---|---|---|
-| 595 | **文案优化 P1**（pricing/about 正文 + 注册邮件模板——em dash 0）+ **素材采集收尾**（comp_01/StarterStory/邮箱关联）+ **运维双跑观察切换** | `docs/copy-optimization-todo.md` + 主文档 P0/P1 |
+| 595 | **文案优化 P1**（pricing/about 正文 + 注册邮件模板——em dash 0）+ **素材采集收尾**（comp_01/StarterStory/邮箱关联）+ **运维双跑观察切换** + **无斜杠 301 补**（/blog/f5bot-alternatives 等旧 URL 无尾斜杠 404 边角——下次部署顺手补——记忆 2026-08-30 跟进项）| `docs/copy-optimization-todo.md` + 主文档 P0/P1 |
 
 ## 关键前置
 
