@@ -155,9 +155,27 @@ def _queue(kind: str) -> list[dict]:
             from vibedollar_v2.pipeline.db import db_conn
             pg = db_conn()
             try:
+                # 2026-08-31 用户指正: 原零筛选 — 22 条全噪音 (退信/系统
+                # 验证码/Creem 收款/官方通知)。过滤: 系统/自动/通知发件人 +
+                # 退信特征 — 只留真实客户人工回复 (与 B3 同口径 Re:)
+                _noise = (
+                    "LOWER(sender) NOT LIKE '%noreply%' AND "
+                    "LOWER(sender) NOT LIKE '%no-reply%' AND "
+                    "LOWER(sender) NOT LIKE '%postmaster%' AND "
+                    "LOWER(sender) NOT LIKE '%mailer-daemon%' AND "
+                    "LOWER(sender) NOT LIKE '%mr.bigpi100%' AND "
+                    "LOWER(sender) NOT LIKE '%10000@qq.com%' AND "
+                    "LOWER(sender) NOT LIKE '%weixinmphelper%' AND "
+                    "LOWER(sender) NOT LIKE '%creem.io%' AND "
+                    "LOWER(sender) NOT LIKE '%reddit.com%' AND "
+                    "LOWER(sender) NOT LIKE '%cloudflare%' AND "
+                    "LOWER(subject) NOT LIKE '%退信%' AND "
+                    "LOWER(subject) NOT LIKE '%verification%' AND "
+                    "LOWER(subject) NOT LIKE '%验证码%'")
                 return [dict(r) for r in pg.execute(
                     "SELECT id, sender, subject FROM inbound_mail "
-                    "WHERE processed=0 ORDER BY id DESC LIMIT 20").fetchall()]
+                    "WHERE processed=0 AND " + _noise +
+                    " ORDER BY id DESC LIMIT 20").fetchall()]
             finally:
                 pg.close()
         return []
