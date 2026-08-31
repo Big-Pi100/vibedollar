@@ -66,6 +66,8 @@ def main():
 
     # 业务机可达 + 远端检查
     rc, out = ssh("python3 /opt/vibedollar/ops/ops_check.py", timeout=90)
+    # 营销巡检 (2026-08-31 — mkt_check.py — 10 项 — 独立 JSON)
+    rc_m, out_m = ssh("python3 /opt/vibedollar/ops/mkt_check.py", timeout=60)
     if rc != 0 or not out.strip():
         body = (f"# vibedollar 巡检报告 {ts}\n\n"
                 f"## 🔴 业务机检查失败 (SSH rc={rc})\n"
@@ -83,6 +85,18 @@ def main():
         body = f"# vibedollar 巡检报告 {ts}\n\n## 🔴 检查输出解析失败\n{str(e)}"
         print(body)
         return 1
+    dm = {}
+    if rc_m == 0 and out_m.strip():
+        try:
+            dm = json.loads(out_m).get("mkt", {})
+        except Exception:  # noqa: BLE001
+            dm = {}
+    elif rc_m != 0:
+        dm = {"status": "🔴", "issues": [["🔴", "mkt_check 调用失败"]]}
+
+    # 0. 营销系统 (mkt_check — 2026-08-31)
+    for lvl, msg in (dm.get("issues") or []):
+        issues.append((lvl, f"[营销] {msg}"))
 
     # 1. 服务
     svc = d.get("svc", {})
@@ -189,6 +203,20 @@ def main():
              f"Proxy: {'✅' if mail.get('proxy_ok') else '🔴'}")
     L.append(f"- 24h 发送失败: {mail.get('send_fail_24h')}")
     L.append(f"- 最近验证码: {mail.get('last_verify') or '-'}")
+    # 4.4 营销系统 (mkt_check — 2026-08-31 — 10 项)
+    L.append("\n## 营销系统")
+    L.append(f"- 状态: {dm.get('status', '?')} | 控制台: {'✅' if dm.get('ops_ok') else '🔴'} | "
+             f"fetch 心跳: {'✅' if dm.get('fetch_heartbeat') else '🔴'}")
+    L.append(f"- C1 主调度今日: {'✅' if dm.get('flow_today') else '🔴'} | "
+             f"B4 订阅器今日: {'✅' if dm.get('b4_today') else '🔴'} | "
+             f"builder 本周: {'✅' if dm.get('builder_week') else '🟡'}")
+    L.append(f"- 发送失败 24h: {dm.get('send_fail_24h', '-')} | 审批积压: "
+             f"{dm.get('backlog_n', 0)} 封最长 {dm.get('backlog_oldest_days', 0)} 天 | "
+             f"周配额: {dm.get('week_sent', 0)}/5")
+    L.append(f"- 订阅池: active {dm.get('subs_active', '-')} | comp 余量 "
+             f"{dm.get('comp_quota_left', '-')}/10 | 知识库本周 +{dm.get('kb_new_week', 0)} "
+             f"(上周 +{dm.get('kb_new_prev', 0)})")
+
     # 4.5 站点健康 (2026-08-31 首页覆盖事故防复发 — #13 site 完整性)
     site = d.get("site", {})
     if str(site.get("status")) != "✅":
