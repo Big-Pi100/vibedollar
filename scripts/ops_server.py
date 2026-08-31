@@ -256,7 +256,7 @@ toast('Key 已保存','ok');loadAll()}
 function toast(msg,kind){const t=document.getElementById('toast');t.textContent=msg;
 t.className='toast show '+(kind||'');setTimeout(()=>t.className='toast',2200)}
 async function api(path,opt={}){opt.headers=opt.headers||{};opt.headers['X-Ops-Key']=KEY;
-const rel=path.replace(/^\\//,'');
+const rel=path.startsWith('/')?path.slice(1):path;
 const r=await fetch(rel,opt);let d;try{d=await r.json()}catch(e){d={error:'bad response'}}
 if(r.status===401){toast('Key 无效 — 请重新输入','err');return null}
 if(d&&d.error){toast(String(d.error),'err');return null}return d}
@@ -287,8 +287,8 @@ function renderEmail(rows){
     '<td class="cell-main" style="max-width:340px;word-break:break-all">'+esc(r.subject)+'</td>'+
     '<td>'+badge(r.status)+'</td><td>'+fmt(r.created_at)+'</td>'+
     '<td><div class="sec"><button onclick="showEmail('+r.id+')">详情</button>'+
-    (r.status==='draft'?'<button class="ok" onclick="act(\'email_approve\','+r.id+')">批准</button>':'')+
-    '<button class="danger" onclick="act(\'email_reject\','+r.id+')">拒绝</button></div></td></tr>').join('')+'</table>'}
+    (r.status==='draft'?'<button class="ok" onclick="act(&quot;email_approve&quot;,'+r.id+')">批准</button>':'')+
+    '<button class="danger" onclick="act(&quot;email_reject&quot;,'+r.id+')">拒绝</button></div></td></tr>').join('')+'</table>'}
 async function showEmail(id){
   const e=await api('api/email/'+id);if(!e)return;
   const dlg=document.createElement('div');dlg.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:50';
@@ -301,9 +301,9 @@ async function showEmail(id){
     '<div class="lbl">正文</div><pre style="white-space:pre-wrap;font-size:13px;line-height:1.7">'+esc(e.body)+'</pre>'+
     '<div class="lbl">决策记录</div>'+log+
     '<div style="margin-top:18px;display:flex;gap:10px">'+
-    (e.status==='draft'?'<button class="ok" onclick="act(\'email_approve\','+e.id+');document.body.removeChild(this.parentNode.parentNode.parentNode.parentNode)">批准</button>':'')+
-    '<button class="danger" onclick="act(\'email_reject\','+e.id+');document.body.removeChild(this.parentNode.parentNode.parentNode.parentNode)">拒绝</button>'+
-    '<button class="ghost" onclick="this.closest(\'div\').parentNode.remove()">关闭</button></div></div>';
+    (e.status==='draft'?'<button class="ok" onclick="act(&quot;email_approve&quot;,'+e.id+');document.body.removeChild(this.parentNode.parentNode.parentNode.parentNode)">批准</button>':'')+
+    '<button class="danger" onclick="act(&quot;email_reject&quot;,'+e.id+');document.body.removeChild(this.parentNode.parentNode.parentNode.parentNode)">拒绝</button>'+
+    '<button class="ghost" onclick="this.closest(&quot;div&quot;).parentNode.remove()">关闭</button></div></div>';
   document.body.appendChild(dlg)}
 function renderKb(rows){
   const el=document.getElementById('kb');
@@ -313,15 +313,15 @@ function renderKb(rows){
     '<td style="max-width:300px">'+esc(String(r.objection||'').slice(0,90))+'</td>'+
     '<td>'+esc(r.source)+'</td>'+
     '<td style="max-width:240px">'+(r.solution?'<span style="color:var(--green)">✓ 有方案</span>':'<span style="color:var(--yellow)">待补方案</span>')+'</td>'+
-    '<td><div class="sec"><button class="ok" onclick="act(\'kb_verify\','+r.id+')">验证</button>'+
-    '<button class="danger" onclick="act(\'kb_reject\','+r.id+')">删除</button></div></td></tr>').join('')+'</table>'}
+    '<td><div class="sec"><button class="ok" onclick="act(&quot;kb_verify&quot;,'+r.id+')">验证</button>'+
+    '<button class="danger" onclick="act(&quot;kb_reject&quot;,'+r.id+')">删除</button></div></td></tr>').join('')+'</table>'}
 function renderInbound(rows){
   const el=document.getElementById('inbound');
   if(!rows.length){el.innerHTML='<div class="empty">暂无未处理回复</div>';return}
   el.innerHTML='<table><tr><th>ID</th><th>发件人</th><th>主题</th><th>操作</th></tr>'+
   rows.map(r=>'<tr><td>#'+r.id+'</td><td class="cell-main">'+esc(r.sender)+'</td>'+
     '<td>'+esc(r.subject)+'</td>'+
-    '<td><button class="ghost" onclick="act(\'inbound_process\','+r.id+')">标记处理</button></td></tr>').join('')+'</table>'}
+    '<td><button class="ghost" onclick="act(&quot;inbound_process&quot;,'+r.id+')">标记处理</button></td></tr>').join('')+'</table>'}
 async function act(kind,id){
   const r=await api('api/action',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({kind,id})});
