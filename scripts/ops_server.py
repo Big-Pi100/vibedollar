@@ -92,6 +92,23 @@ def _overview() -> dict:
         c.close()
 
 
+def _history() -> dict:
+    """运营查询: 内容发布历史 + 邮件发送历史 — 2026-08-31 用户指正
+    (运营查询不到任何历史)。"""
+    c = _db()
+    try:
+        arts = [dict(r) for r in c.execute(
+            "SELECT id, title, status, created_at, updated_at, decision "
+            "FROM articles ORDER BY id DESC LIMIT 30").fetchall()]
+        sents = [dict(r) for r in c.execute(
+            "SELECT id, to_addr, subject, status, created_at "
+            "FROM emails WHERE status IN ('sent','approved','replied','closed') "
+            "ORDER BY id DESC LIMIT 30").fetchall()]
+        return {"articles": arts, "sent": sents}
+    finally:
+        c.close()
+
+
 def _subs() -> list[dict]:
     """营销/竞品订阅目录 (PG product_subs — active) — 2026-08-31 新增。
     轨道判定 (对齐 sub_operator): mkt_01/02→cold / mkt_09/10→hot / comp→comp。"""
@@ -329,6 +346,10 @@ input{width:100%}}
 <div class="lbl" style="margin-top:-6px">轨道: cold=敲门砖 / hot=内容源 / comp=竞品监控(永续)</div>
 
 <h2>四、知识库全览</h2><div class="empty" id="kbAll" style="margin-bottom:8px">加载中...</div>
+
+<h2>五、发布与发送历史</h2>
+<h3 style="margin:0 0 10px;font-size:13px;color:var(--muted)">内容发布历史 (articles)</h3><div id="artHist"></div>
+<h3 style="margin:20px 0 10px;font-size:13px;color:var(--muted)">邮件发送历史 (sent/approved/replied)</h3><div id="mailHist"></div>
 <div class="toast" id="toast"></div>
 <script>
 let KEY=localStorage.getItem('ops_key')||'';
@@ -360,7 +381,8 @@ async function loadAll(){
     ({warn:'var(--yellow)',good:'var(--green)',alert:'var(--red)'}[c]||'var(--blue)')+'">'+
     '<div class="n">'+esc(v)+'</div><div class="k">'+esc(k)+'</div></div>').join('');
   renderEmail(q.emails||[]);renderKb(q.kb||[]);renderInbound(q.inbound||[]);
-  renderSubs(await api('api/subs'));renderKbAll(await api('api/kb'));}
+  renderSubs(await api('api/subs'));renderKbAll(await api('api/kb'));
+  renderHist(await api('api/history'));}
 function renderEmail(rows){
   const el=document.getElementById('emails');
   if(!rows.length){el.innerHTML='<div class="empty">暂无待审批邮件</div>';return}
@@ -404,6 +426,21 @@ function renderInbound(rows){
   rows.map(r=>'<tr><td>#'+r.id+'</td><td class="cell-main">'+esc(r.sender)+'</td>'+
     '<td>'+esc(r.subject)+'</td>'+
     '<td><button class="ghost" onclick="act(&quot;inbound_process&quot;,'+r.id+')">标记处理</button></td></tr>').join('')+'</table>'}
+function renderHist(h){
+  const ae=document.getElementById('artHist');
+  const st={'draft':'草稿','published':'已发布','rejected':'已拒绝'};
+  if(!h.articles||!h.articles.length){ae.innerHTML='<div class="empty">暂无内容记录</div>'}
+  else{ae.innerHTML='<table><tr><th>ID</th><th>标题</th><th>状态</th><th>发布/创建</th></tr>'+
+    h.articles.map(r=>'<tr><td>'+r.id+'</td><td class="cell-main" style="max-width:420px">'+esc(String(r.title||'').slice(0,80))+'</td>'+
+      '<td><span class="badge bd-'+esc(r.status)+'">'+esc(st[r.status]||r.status)+'</span></td><td>'+fmt(r.updated_at||r.created_at)+'</td></tr>').join('')+'</table>'}
+  const me=document.getElementById('mailHist');
+  const ms={'sent':'已发送','approved':'已批准','replied':'已回复','closed':'已关闭'};
+  if(!h.sent||!h.sent.length){me.innerHTML='<div class="empty">暂无已发送邮件</div>'}
+  else{me.innerHTML='<table><tr><th>ID</th><th>收件人</th><th>主题</th><th>状态</th><th>时间</th></tr>'+
+    h.sent.map(r=>'<tr><td>'+r.id+'</td><td class="cell-main">'+esc(r.to_addr)+'</td>'+
+      '<td style="max-width:340px">'+esc(String(r.subject||'').slice(0,70))+'</td>'+
+      '<td>'+badge(r.status)+'</td><td>'+fmt(r.created_at)+'</td></tr>').join('')+'</table>'}}
+
 function renderSubs(rows){
   const el=document.getElementById('subs');
   if(!rows||!rows.length){el.innerHTML='<div class="empty">暂无 active 营销/竞品订阅</div>';return}
@@ -465,6 +502,8 @@ class Handler(BaseHTTPRequestHandler):
             if kind == "" or kind == "inbound":
                 data["inbound"] = _queue("inbound")
             return self._send(200, json.dumps(data, ensure_ascii=False).encode())
+        if path == "/api/history":
+            return self._send(200, json.dumps(_history(), ensure_ascii=False).encode())
         if path == "/api/subs":
             return self._send(200, json.dumps(_subs(), ensure_ascii=False).encode())
         if path == "/api/kb":
