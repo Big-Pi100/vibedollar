@@ -67,8 +67,23 @@ P1 邮件链（A1 选材 → A2 草稿 → 审批 → B1 执行）4 模块落地
 
 **遗留**：
 1. 营销订阅候选积累慢（词表聚焦）——是否需要扩展词表/加订阅，属产品决策
-2. v3 pipeline 按 id 顺序遍历——营销订阅（id 282+）排最后，5min 超时偶尔轮不到——可选优化（如营销订阅提前处理）
+2. v3 pipeline 按 id 顺序遍历——营销订阅（id 282+）排最后，5min 超时偶尔轮不到——**已升级为实施项**（review 观察点 2——营销优先排序，动生产组件待请示）
 3. `job_queue_cleanup_20260831` 备份表可保留（误触发审计留痕）
+
+## 端到端验收标准（review 观察点 3 补——候选积累后执行）
+
+候选到位后，端到端跑通 = 以下全满足：
+
+| # | 验收项 | 判定 |
+|---|---|---|
+| 1 | A1 产出草稿 | `sub_selector --sub N` 成功 insert_email（draft——evidence ≥2 条真实存活帖 + 官网邮箱） |
+| 2 | A2 生成正文 | `email_drafter --id N` v4.4 完整（句1+披露/证据 2 条/句2 价值三用法/软 CTA/品牌行）——校验 0 问题 |
+| 3 | 用户审批 | `approve_drafts --show` 用户审 → `--approve`（status draft→approved，decisions 记录） |
+| 4 | B1 发送成功 | `mail_sender` 发送——marketing.db `emails.status=sent` + `resend_id/message_id` 落库 |
+| 5 | 双写完整 | PG `outreach_log` 同步记录（巡检邮件健康可见）——双写不破 |
+| 6 | 幂等/去重验证 | 同域名重复发送被拦（282 Netcore W2 已发——验证去重） |
+
+验收未过项 → 记录缺陷 → 修复后再验（不降级放行）。
 
 ## 建议
 
