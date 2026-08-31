@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS objection_kb (
 | 3 | B3 客服 agent 增强（起草匹配知识库）| P4 跟进链 | 本地 | 障碍关键词初筛 + LLM 近义判定 |
 | 4 | 首期种子（Andrei 手工 + builder 首跑）| P4 跟进链 | 本地 | 冷启动 |
 | 5 | 内部改进看板（消费层 2——抱怨分类聚合展示）| P4 跟进链 | 本地 | 产品团队消费 |
+| 6 | 同步主文档（A0 表清单 9→10 张 + B3 客服 agent 增强 + P4 阶段 objection_kb）| P4 跟进链 | 本地 | 防主文档过期（review 第三轮——拆分时丢失项补回）|
 
 > **消费层 3 + 双维打分 = 主程序 v2.3**（不在本文档——见 `docs/improvement-signals-v2.3-design-20260831.md`——产品机制由主程序主导，营销 = 试点验证）
 

@@ -68,6 +68,17 @@ Andrei 案例（banned 封名 → 无法联系线索用户 → 拒绝成交）�
 
 **兼容**：verdict 新增值向后兼容（旧客户端默认 lead 语义不变）；新字段可选。
 
+**verdict 词汇迁移映射**（review 第三轮——代码级正确性）：
+
+| 现有（v2.x）| v2.3 新词汇 | 语义 |
+|---|---|---|
+| `relevant` | `lead`（或 `both`——同时有优化价值）| 潜在客户——现有消费路径不变 |
+| `irrelevant` | `none` | 拒绝——现有路径不变 |
+| （新）| `improvement` | 仅优化价值（非购买意图——方案帖/抱怨帖）|
+
+- **迁移策略**：`vibe_submit_score` 旧值（relevant/irrelevant）**继续接受**（映射到 lead/none）——兼容期 ≥ 1 个发布周期；vibe_leads 返回含新分型（旧客户端忽略未知字段——向后兼容）
+- **内部映射**：营销侧 mkt_scoring 提交结构在 v2.3 上线时同步迁移（原子变更内）
+
 ## 客户消费层（数据流向）
 
 ```
@@ -99,7 +110,7 @@ Andrei 案例（banned 封名 → 无法联系线索用户 → 拒绝成交）�
 | 2 | 打分双维化（score_lead + score_improve + verdict）| 服务端 | 评分核心改动——pipeline 评分器 + 提交结构 |
 | 3 | 产品 API（vibe_submit_score 收双维 / vibe_leads 分型）| 服务端 | 客户消费层 |
 | 4 | 客户交付（订阅看板/报告含 improvement）| 服务端 | "What you can do with the data" 第四用途落地 |
-| 5 | 官网三处文案（index/llms/mcp-guide）| 需授权 | 生产资产——随 v2.3 上线单独请示 |
+| 5 | 官网三处文案（index/llms/mcp-guide）| 需授权 | **随 1–3 原子变更上线后发布**（机制未上文案先上 = 过度承诺——review 第三轮）|
 
 ## 保密红线
 
