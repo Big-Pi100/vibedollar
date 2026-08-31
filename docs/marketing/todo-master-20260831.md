@@ -25,7 +25,7 @@
 | 587 | **builder**（4 端入料 + comments/tree + LLM 提炼 + cron 周跑）| objection-kb-design 架构节（清单 2/6）+ 附录 Arctic 证据 |
 | 588 | **B3 客服 agent 增强**（知识库匹配 + 采纳率循环——≥5 门槛）| objection-kb-design 自身优化循环节（清单 3/8）|
 | 589 | **种子**（Andrei 手工 + builder 首跑人工 verified）| objection-kb-design 首期种子节（清单 4）|
-| 590 | **内部看板（消费 2）+ 内容供给（消费 4——B5/A3/A4/A2）**| objection-kb-design 内容供给出口节（清单 5/7）+ 主文档 D 部分 |
+| 590 | **内部看板（消费 2）+ 内容供给（消费 4——B5/A3/A4/A2）**——素材文件已产出；**消费端接入随各模块排期**（A3 读 topics 并入 #591/A3 迭代——review 标注）| objection-kb-design 内容供给出口节（清单 5/7）+ 主文档 D 部分 |
 
 ## D. 主程序 v2.3（P4b——主程序主导——原子变更）
 

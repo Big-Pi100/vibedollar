@@ -61,7 +61,7 @@ def dashboard(mk) -> None:
     for r in usable:
         ratio = r["effective_count"] / r["usage_count"] if r["usage_count"] else 0
         mark = "✓" if r["usage_count"] >= 5 and ratio >= 0.5 else (
-            "…" if r["usage_count"] >= 5 else "样本不足")
+            "⚠️ 低采纳率" if r["usage_count"] >= 5 else "样本不足")
         print(f"  #{r['id']} [{r['category']}] 使用{r['usage_count']} "
               f"有效{r['effective_count']} ({ratio:.0%}) {mark} "
               f"| {str(r['objection'])[:45]}")
@@ -115,7 +115,11 @@ def topics(mk) -> None:
 def competitor(mk) -> None:
     """A4 竞品弱点清单: 竞品相关条目 → '为什么选我们' 对比页素材。"""
     rows = [r for r in _rows(mk) if r["source_sub"] or r["source"] == "community"]
-    comp = [r for r in rows if "comp" in str(r["source_sub"]).lower() or
+    # 竞品识别 (review 前瞻标注 — 2026-08-31): builder ④ comp 入料时统一
+    # source='comp' 标记 — 此过滤按标记兼容 (source_sub 是来源 subreddit
+    # 非竞品标识 — 旧逻辑 comp 入料后失效 — 前瞻修)
+    comp = [r for r in rows if r["source"] == "comp" or
+            "comp" in str(r["source_sub"]).lower() or
             str(r["source_sub"]).lower().startswith("f5bot")]
     lines = ["# 竞品弱点清单 (A4 — 消费层 4)", ""]
     if comp:
