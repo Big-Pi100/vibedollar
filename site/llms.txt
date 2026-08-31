@@ -1,6 +1,6 @@
 # vibedollar
 
-> How to find customers on Reddit: vibedollar is a Reddit lead generation tool for indie founders and SaaS teams. Give it your product description and it finds Reddit posts and comments from people actively looking for a solution like yours: sales prospecting, demand signals, and first customers, each with a why-it-matches annotation. One-shot search, or subscribe for continuous monitoring.
+> How to find customers on Reddit: vibedollar is a Reddit lead generation tool for indie founders and SaaS teams. Give it your product description and it finds Reddit posts and comments from people actively looking for a solution like yours — sales prospecting, demand signals, and first customers — each with a why-it-matches annotation. One-shot search, or subscribe for continuous monitoring.
 
 ## Product
 
@@ -14,26 +14,26 @@
 ## How it works
 
 1. Register for an API key (by email, or via the web account page).
-2. Describe your product (e.g. "lawn care scheduling app". vibedollar handles the searching.
+2. Describe your product — e.g. "lawn care scheduling app". vibedollar handles the searching.
 3. Get your leads: relevant Reddit posts and comments with authors, scores, and why-it-matches reasons.
 4. Reach out: click through, contact the author, close a customer.
 
-Or subscribe a product for continuous monitoring: new leads accumulate in the background and can be claimed anytime.
+Or subscribe a product for continuous monitoring — new leads accumulate in the background and can be claimed anytime.
 
 ## MCP service (mcp.vibedollar.net)
 
-vibedollar is delivered as a remote API over the Model Context Protocol (MCP). Connect any MCP client to `https://mcp.vibedollar.net/mcp`, register with an email, and call the tools below. Auth via the request header `Authorization: Bearer <api_key>` (or `Api-Key: <key>`).
+vibedollar is delivered as a remote API over the Model Context Protocol (MCP) — connect any MCP client to `https://mcp.vibedollar.net/mcp`, register with an email, and call the tools below. Auth via the request header `Authorization: Bearer <api_key>` (or `Api-Key: <key>`).
 
 Key tools:
 
-- `vibe_register` / `vibe_verify`: two-step signup; the API key is emailed to you.
-- `vibe_recover_key` / `vibe_recover_verify`: recover a lost API key via email verification.
-- `vibe_subscribe`: subscribe a product (describe it); candidate leads accumulate in the background. Optional `enable_competitor_kw=false` to exclude competitor-comparison signals.
-- `vibe_leads`: claim candidate leads (free): posts and comments with author, full text, subreddit, system reference score, source type (direct demand / competitor comparison / comment), and post_id / comment_id for precise location.
-- `vibe_submit_score`: score candidates; only `relevant` verdicts are billed (1 lead = 1 quota).
-- `vibe_delivered` / `vibe_get_delivered`: your delivered leads (scored relevant) for follow-up.
-- `vibe_mark_leads`: mark lead outcome (valid / invalid / contacted).
-- `vibe_balance`: check balance, tier, and monthly quota remaining.
+- `vibe_register` / `vibe_verify` — two-step signup; the API key is emailed to you.
+- `vibe_recover_key` / `vibe_recover_verify` — recover a lost API key via email verification.
+- `vibe_subscribe` — subscribe a product (describe it); candidate leads accumulate in the background. Optional `enable_competitor_kw=false` to exclude competitor-comparison signals.
+- `vibe_leads` — claim candidate leads (free): posts and comments with author, full text, subreddit, system reference score, source type (direct demand / competitor comparison / comment), and post_id / comment_id for precise location.
+- `vibe_submit_score` — score candidates; only `relevant` verdicts are billed (1 lead = 1 quota).
+- `vibe_delivered` / `vibe_get_delivered` — your delivered leads (scored relevant) for follow-up.
+- `vibe_mark_leads` — mark lead outcome (valid / invalid / contacted).
+- `vibe_balance` — check balance, tier, and monthly quota remaining.
 
 Billing: candidates are free; you pay only for leads you score as `relevant` (pay-per-outcome). Starter 800/mo, Pro 3000/mo, over-quota $0.05/lead from wallet.
 
@@ -52,5 +52,5 @@ Billing: candidates are free; you pay only for leads you score as `relevant` (pa
 
 ## Developer resources
 
-- [SKILL (agent guide)](https://github.com/Big-Pi100/vibedollar-skill/blob/main/SKILL.md): full tool reference and agent workflow.
-- [README (bilingual)](https://github.com/Big-Pi100/vibedollar-skill): product overview in English and Chinese.
+- [SKILL (agent guide)](https://github.com/Big-Pi100/vibedollar-skill/blob/main/SKILL.md) — full tool reference and agent workflow.
+- [README (bilingual)](https://github.com/Big-Pi100/vibedollar-skill) — product overview in English and Chinese.
