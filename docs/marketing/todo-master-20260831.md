@@ -1,6 +1,7 @@
 # 营销自动化待办总览（2026-08-31）
 
 > 整合任务清单（TaskCreate #584-595）——每项标注文档引用。
+> **2026-08-31 补充完成**：巡检体系（mkt_check 10 项 + inspect 营销节 + 日志规范化 + logrotate + mkt_daily KPI——bb60db0/b6f4e2a/e02b70c/4861195）+ 内容审批闸设计（cf6f1c4——实施待批）+ 退订 17 条旧订阅 + comp 交付豁免（2936241）。
 > **编号说明**：编号 = TaskCreate 创建顺序，**非执行顺序**——执行优先级见各组排列（A/B/C/D/E/F）。
 
 ## A. 端到端验证（P1——候选到位后）
@@ -21,11 +22,11 @@
 
 | # | 任务 | 文档引用（实施清单 1-9）|
 |---|---|---|
-| 586 | **表迁移**（objection_hash UNIQUE + source + effective_count）| objection-kb-design 表结构节（清单 1）|
-| 587 | **builder**（4 端入料 + comments/tree + LLM 提炼 + cron 周跑）| objection-kb-design 架构节（清单 2/6）+ 附录 Arctic 证据 |
-| 588 | **B3 客服 agent 增强**（知识库匹配 + 采纳率循环——≥5 门槛）| objection-kb-design 自身优化循环节（清单 3/8）|
+| 586 | **表迁移** ✅（5d4fa6a）（objection_hash UNIQUE + source + effective_count）| objection-kb-design 表结构节（清单 1）|
+| 587 | **builder** ✅（7f809a1 + 915d219）（4 端入料 + comments/tree + LLM 提炼 + cron 周跑）| objection-kb-design 架构节（清单 2/6）+ 附录 Arctic 证据 |
+| 588 | **B3 客服 agent 增强** ✅（942f33b + 63b8673）（知识库匹配 + 采纳率循环——≥5 门槛）| objection-kb-design 自身优化循环节（清单 3/8）|
 | 589 | **种子**（Andrei 手工 + builder 首跑人工 verified）| objection-kb-design 首期种子节（清单 4）|
-| 590 | **内部看板（消费 2）+ 内容供给（消费 4——B5/A3/A4/A2）**——素材文件已产出；**消费端接入随各模块排期**（A3 读 topics 并入 #591/A3 迭代——review 标注）| objection-kb-design 内容供给出口节（清单 5/7）+ 主文档 D 部分 |
+| 590 | **内部看板（消费 2）** ✅（6bb8778 + dcab534）+ 内容供给（消费 4——B5/A3/A4/A2）**——素材文件已产出；**消费端接入随各模块排期**（A3 读 topics 并入 #591/A3 迭代——review 标注）| objection-kb-design 内容供给出口节（清单 5/7）+ 主文档 D 部分 |
 
 ## D. 主程序 v2.3（P4b——主程序主导——原子变更）
 
@@ -38,8 +39,8 @@
 | # | 任务 | 文档引用 |
 |---|---|---|
 | 591 | **P3 官网优化（B5 site_kw_optimizer）**——FAQ 素材取知识库 | 主文档 P3 + objection-kb 消费 4 + 首页事故报告（deploy_site.sh 部署）|
-| 593 | **B4 订阅执行器升级**（轨道感知——cold 自动滚动退订 / hot 保留仅词表归零退 / comp 永不自动退——A1 写 subscriptions 表 + 负载分配 + 补位——阈值 creation_params）| 主文档 B4 段（2026-08-31 轨道感知补充）+ 订阅池分布查证 |
-| 594 | **P5 编排（Bd 控制台）+ P6 反馈闭环**（知识库 = D3/D5 素材层）| 主文档 P5/P6 + D 部分 |
+| 593 | **B4 订阅执行器** ✅（62a99ed + 63fe8fc）（轨道感知——cold 自动滚动退订 / hot 保留仅词表归零退 / comp 永不自动退——A1 写 subscriptions 表 + 负载分配 + 补位——阈值 creation_params）| 主文档 B4 段（2026-08-31 轨道感知补充）+ 订阅池分布查证 |
+| 594 | **P5 编排（Bd 控制台）+ P6 反馈** ✅（C1 fd6ad1d / P6 9bb2b14 / Bd 78b6dcc 起 10+ 轮）+ P6 反馈闭环**（知识库 = D3/D5 素材层）| 主文档 P5/P6 + D 部分 |
 
 ## F. 并行/收尾
 
