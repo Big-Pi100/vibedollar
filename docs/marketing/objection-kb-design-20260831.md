@@ -60,13 +60,63 @@ CREATE TABLE IF NOT EXISTS objection_kb (
 - 手工：Andrei 案例（banned → 联系障碍 → 私信方案）→ 首条已验证条目
 - 自动：builder 首跑（comp_01 + post_store 障碍词检索 → 评论 → 条目候选 → 人工 verified）
 
+## 三用引擎（2026-08-31 用户扩展——知识库价值边界）
+
+"真实抱怨-解决方案"不止用于邮件答复——**三个消费层**：
+
+| # | 用途 | 消费者 | 说明 |
+|---|---|---|---|
+| 1 | **邮件答复** | 我们（B3 跟进） | 针对性回复（原设计——匹配障碍 → 社区真实方案） |
+| 2 | **vibedollar 自身优化** | 我们（产品） | 真实抱怨 → vibedollar 能否解决？→ 产品改进信号（内部看板） |
+| 3 | **客户服务** | vibedollar 客户 | 客户拿到"优化线索"（谁的抱怨 + 谁解决了）→ 客户优化自己的产品 |
+
+## 关键词逻辑优化（用户定调——机制核心）
+
+**现状缺口**：真实抱怨（obstacle 词）通过关键词进候选池——但**解决方案的关键词并未进池**。
+
+```
+现在:  抱怨词 (banned/deleted/expensive/cannot/blocked) → 候选池 ✓
+      解决方案词 (I fixed it by/what worked/solved it/switched to/
+      better than/worked for me...) → 候选池 ✗ ← 缺口
+优化:  词表加"方案词"维度 → 用户同时拿到:
+      "谁在抱怨什么" + "谁用什么方案解决了" → 产品优化闭环
+```
+
+**方案词表**（signal_lexicon 扩展）：
+- 解决类：fixed/solved/workaround/switched/替代/migrated/settled on...
+- 对比类：better than/difference/recommend/choose between...
+- 经验类：what worked/lesson learned/my setup...
+
+## 打分逻辑双维化（用户定调——评分核心扩展）
+
+```
+现在:  score = 潜在客户度（购买意图——lead 一维）
+拓展:  双维:
+  score_lead       = 潜在客户度（现有逻辑——是否在找类似方案）
+  score_improve    = 优化价值（新增——抱怨/方案的改进信号强度）
+  verdict ∈ {lead, improvement, both, none}
+      lead        → 敲门槛/跟进（现有）
+      improvement → 优化线索（产品反馈——可展示给客户）
+      both        → 双用途
+      none        → rejected
+```
+
+影响面：
+- signal_lexicon（词表加方案词）
+- mkt_scoring/vibe_submit_score（评分回传双维）
+- vibe_leads 返回（verdict 分型标记）
+- 客户交付（订阅报告/看板可含 improvement 分型）
+
 ## 保密红线
 
-知识库内容 = 社区公开讨论提炼——**公开文案禁含方法论**（vibedollar 侧话术用 public Reddit threads 口径）；知识库本身是内部资产（不入公开仓库文档）。
+知识库内容 = 社区公开讨论提炼——**公开文案禁含方法论**（vibedollar 侧话术用 public Reddit threads 口径）；知识库本身是内部资产（不入公开仓库文档）。"方案词/双维打分"属内部机制——**客户可见的只是结果**（优化线索帖），不见机制。
 
-## 实施清单
+## 实施清单（更新）
 
 1. objection_kb 表（marketing_db 迁移）
 2. objection_kb_builder.py（采集→评论→提炼→落表——cron 周跑）
 3. B3 增强（起草匹配知识库——针对性回复）
 4. 首期种子（Andrei 条目手工 + builder 首跑）
+5. **词表方案词扩展**（signal_lexicon——解决/对比/经验类）
+6. **打分双维化**（score_improve + verdict 分型——评分核心改动）
+7. **客户消费层**（vibe_leads 返回分型 + 订阅看板/报告含 improvement）
