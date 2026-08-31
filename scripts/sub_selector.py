@@ -196,18 +196,20 @@ def main():
                 print("  候选 0 — 跳过")
                 continue
             # 存活抽验 (post_id 从 url 提取 — lead.id 是内部 id 非 Reddit id —
-            # content_planner 同款修复 — 2026-08-31)
+            # content_planner 同款修复 — 2026-08-31;
+            # review 加固: 无 url 无真实 post_id → 宁缺勿猜跳过 — post_id
+            # 字段 fallback 可能仍是内部 id 重蹈误判)
             pids = []
             for p in posts:
                 _u = str(p.get("url") or p.get("permalink") or "")
                 _m = re.search(r"/comments/([a-z0-9]+)", _u)
-                _pid = _m.group(1) if _m else str(p.get("post_id") or "")
-                p["_post_id"] = _pid
-                if _pid:
-                    pids.append(_pid)
+                p["_post_id"] = _m.group(1) if _m else ""
+                if p["_post_id"]:
+                    pids.append(p["_post_id"])
+            posts = [p for p in posts if p.get("_post_id")]  # 无真实 id → 跳过
             alive = check_alive(pids)
-            dead = [p for p in posts if p.get("_post_id") and not alive.get(p["_post_id"], False)]
-            posts = [p for p in posts if not (p.get("_post_id") and not alive.get(p["_post_id"], False))]
+            dead = [p for p in posts if not alive.get(p["_post_id"], False)]
+            posts = [p for p in posts if alive.get(p["_post_id"], False)]
             print(f"  存活 {len(posts)}/{len(pids)}")
             # 评分回传 (2026-08-31 方案A — claim 后必须 submit_score 闭合状态:
             # 存活死帖也回传 irrelevant — 防 pending 堆积 — 状态全闭合)
