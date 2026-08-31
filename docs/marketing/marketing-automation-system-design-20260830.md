@@ -46,7 +46,7 @@ A0 数据契约（模块间传什么——2026-08-30 review 补全 + SQLite 定�
        emails      待发邮件队列（subject/body/to/product/evidence/
                     status draft|approved|sent|replied|followed|closed|needs_human（C2 全生命周期——needs_human = 元认知兜底 b 人工回复队列——2026-08-31）/decision_log/
                      resend_id+message_id 发送记录——幂等键）
-       articles    待发文章队列（title/evidence/keywords/status draft|approved|published/决策）
+       articles    待发文章队列（title/evidence/keywords/status draft|approved|published|rejected——内容审批闸 2026-08-31：B2 产出停 draft → 控制台 content_approve 发布 / content_reject 拒绝/决策）
        subscriptions 待订阅清单（case/sub/email/官网确认状态/status
                      采集中|候选足|已触达|有回复|跟进中|转化|关闭——C2）
        materials   素材库（posts——从 posts.json 迁移——2026-08-30）
@@ -272,9 +272,21 @@ B1 邮件执行器 mail_sender.py（outreach_mail.py 升级）
      同一收件人/域名多个产品订阅不重复触达
 
 B2 内容发布器 content_publisher.py
-   队列: 待发文章（A3 产出）→ humanizer 双审查 → gen_blog_index →
-         gen_sitemap → IndexNow → 部署（CI 自动）
+   队列: 待发文章（A3 产出）→ humanizer 双审查 → **人工审批闸（draft
+         停——控制台 content_approve）** → 审批后触发部署链
+         （gen_blog_index → gen_sitemap → IndexNow → deploy_site.sh）→
+         status=published
    ✅ 已有: 索引/站点/推送/部署——补: 文章生成 + 审查自动接入
+   📌 内容审批闸（2026-08-31 用户指正——B2 原直发公网无审批）:
+     原设计生成全文 → 校验 → 直接部署 site/blog + published（无人工
+     审批——对比邮件链 draft→approved→sent 有闸——内容上公网反而
+     无闸——首页事故教训的反面）。改: 生成全文后 status=draft 停
+     （校验照跑——六-f/humanizer/抽验——不发布）→ 控制台工作台
+     「内容待审批」队列（正文预览/决策记录/证据可见）→
+     content_approve 触发部署链（deploy_site.sh——tar 备份 + md5 +
+     冒烟——防重蹈首页事故）→ published；content_reject → rejected
+     （decisions 留痕）。C1 阶段 3 内容产出后停 draft——审批只走
+     控制台（与邮件同——人工介入统一入口）
    📌 六-b 抽验接入（2026-08-30 review 补全——发布前证据闸）:
      发布前每篇证据帖过抽验:
        ① URL 结构合法（/comments/{id}/{slug}/——自动化 ✅）
@@ -375,7 +387,11 @@ B6 案例复盘器 case_study_gen.py（低优先级——信任放大）
      流转 draft→approved→sent）
    - 待人工回复（needs_human——2026-08-31 元认知兜底 b）: B3 无法解决的
      回复队列 → 人工起草/回复（处理后回 replied/closed）
-   - 待发布内容: 同上（含 humanizer 标记——语种/em dash 检查显示）
+   - 待审批内容（2026-08-31 内容审批闸——B2 产出停 draft）: 列表 →
+     打开（正文预览——决策记录/证据/关键词）→ content_approve 触发
+     部署链（gen_blog_index + gen_sitemap + IndexNow + deploy_site.sh）
+     → published / content_reject → rejected（decisions 留痕——含
+     humanizer 标记——语种/em dash 检查显示）
    - 待分发内容包: 一键复制（数据卡/故事/洞察文本——人复制去社区）
    - 分发回填（D6——2026-08-30 用户定调）: 发帖后填互动数据
      （URL/浏览/评论/互动——表单或批量导入——API 不可用时
@@ -502,7 +518,7 @@ C1 主调度 marketing_flow.py（cron 每日 06:00）
      📌 这是【动作机制】非开发项: 机制已在底座（评分→交还）——
        断在"营销订阅从不评分"（评分历史 0）——调度阶段 2b 强制执行
        评分动作 + 巡检盯 mkt_scored_24h（领取>0 评分=0 → 告警）
-   阶段3 决策: 选材 → 草稿（邮件/内容）→ 拦截校验
+   阶段3 决策: 选材 → 草稿（邮件/内容——**内容停 draft 待审批——内容审批闸 2026-08-31**）→ 拦截校验
    阶段4 执行: 邮件发送（配额内）→ 内容发布 → 跟进处理
    阶段5 反馈: 回复/点击/转化 → 指标 → 底座优化
 
