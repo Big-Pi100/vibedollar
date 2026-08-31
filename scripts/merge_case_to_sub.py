@@ -50,6 +50,8 @@ def _competitor_check(product: str) -> tuple[str, str]:
     # 2026-08-31: 只取产品名 (":" 前) — 完整描述 slug 化超文件名限制
     # (OSError 36 — 手动触发订阅链暴露)
     _name = product.strip().split(":")[0].strip() or product.strip()
+    # 2026-08-31 加固: 无冒号时截前 3 词 — 防完整描述 slug 超长 (OSError 36)
+    _name = " ".join(_name.split()[:3])
     slug = _re.sub(r"[^a-z0-9]+", "-", _name.lower()).strip("-")
     f = Path(__file__).resolve().parent.parent / "knowledge" / "cases" / f"{slug}.yaml"
     if not f.exists():
@@ -148,7 +150,12 @@ def _website_gate(product: str) -> tuple[str, str]:
           Kommodo 类 (订阅描述绕案例库推断) 在入口被拦。
     """
     import re as _re
-    slug = _re.sub(r"[^a-z0-9]+", "-", product.strip().lower()).strip("-")
+    # 2026-08-31: 只取产品名 (":" 前) — 与 _competitor_check 同修 — 完整
+    # 描述 slug 化超文件名限制 (OSError 36 — casebase_launcher 触发)
+    _name = product.strip().split(":")[0].strip() or product.strip()
+    # 2026-08-31 加固: 无冒号时截前 3 词 — 防完整描述 slug 超长 (OSError 36)
+    _name = " ".join(_name.split()[:3])
+    slug = _re.sub(r"[^a-z0-9]+", "-", _name.lower()).strip("-")
     doc = _load_case(slug)
     if not doc:
         return ("block", f"案例库无 {slug}.yaml — 官网未确认 — 过滤")
