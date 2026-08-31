@@ -189,6 +189,66 @@ try:
 except Exception as e:  # noqa: BLE001
     M["kb_err"] = str(e)[:60]
 
+# ── 11. 案例库规模 (knowledge/cases — 启动器输入源) ──
+M["casebase_n"] = -1
+try:
+    _kb_dir = os.path.join(ROOT, "knowledge", "cases")
+    if not os.path.isdir(_kb_dir):
+        _kb_dir = "/opt/vibedollar/knowledge/cases"
+    M["casebase_n"] = len([f for f in os.listdir(_kb_dir)
+                           if f.endswith(".yaml")]) if os.path.isdir(_kb_dir) else -1
+except Exception as e:  # noqa: BLE001
+    M["casebase_err"] = str(e)[:60]
+
+# ── 12. 订阅来源统计 (自动 vs 历史 — 全链启动证据) + hot 轨道 ──
+M["subs_by_track"] = {}
+M["hot_subs"] = -1
+try:
+    pg = pg_db()
+    rows = pg.execute(
+        "SELECT api_key, COUNT(*) FROM product_subs WHERE status='active' "
+        "GROUP BY api_key").fetchall()
+    trk = {"cold": 0, "hot": 0, "comp": 0, "other": 0}
+    for r in rows:
+        k = str(r[0] or "")
+        if "comp_" in k:
+            trk["comp"] += r[1]
+        elif "mkt_09" in k or "mkt_10" in k:
+            trk["hot"] += r[1]
+        elif "mkt_" in k or "b_line" in k:
+            trk["cold"] += r[1]
+        else:
+            trk["other"] += r[1]
+    M["subs_by_track"] = trk
+    M["hot_subs"] = trk["hot"]
+    pg.close()
+except Exception as e:  # noqa: BLE001
+    M["subs_err2"] = str(e)[:60]
+
+# ── 13. sent 堆积 (已领未评分 — 全链断裂证据) ──
+M["sent_stuck"] = -1
+try:
+    pg = pg_db()
+    r = pg.execute("SELECT COUNT(*) FROM lead_pool WHERE status='sent'").fetchone()
+    M["sent_stuck"] = r[0]
+    pg.close()
+except Exception as e:  # noqa: BLE001
+    M["sent_err2"] = str(e)[:60]
+
+# ── 14. 全链数据节点计数 (C1 flow 今日产出验证) ──
+M["chain"] = {}
+try:
+    c = mkt_db()
+    M["chain"]["draft"] = c.execute(
+        "SELECT COUNT(*) FROM emails WHERE status='draft'").fetchone()[0]
+    M["chain"]["approved"] = c.execute(
+        "SELECT COUNT(*) FROM emails WHERE status='approved'").fetchone()[0]
+    M["chain"]["sent_emails"] = c.execute(
+        "SELECT COUNT(*) FROM emails WHERE status='sent'").fetchone()[0]
+    c.close()
+except Exception as e:  # noqa: BLE001
+    M["chain_err"] = str(e)[:60]
+
 # ── 汇总: issues (供 inspect 🔴🟡) ─────────────────────
 _issues = []
 if M.get("ops_ok") is False:
@@ -212,6 +272,13 @@ if isinstance(M.get("comp_quota_left"), int) and M["comp_quota_left"] <= 2:
     _issues.append(("🟡", f"comp 订阅余量 {M['comp_quota_left']}/10"))
 if M.get("kb_new_week", 1) == 0 and M.get("kb_new_prev", 0) > 0:
     _issues.append(("🟡", "知识库本周零增长 (上周有增量)"))
+if isinstance(M.get("hot_subs"), int) and M["hot_subs"] == 0:
+    _issues.append(("🟡", "hot 内容源轨道 0 订阅 (案例库启动器未跑)"))
+if isinstance(M.get("sent_stuck"), int) and M["sent_stuck"] >= 50:
+    _issues.append(("🟡", f"sent 未评分堆积 {M['sent_stuck']} 条 (全链断裂 — cancelled 残留)"))
+_tk = M.get("subs_by_track") or {}
+if _tk.get("cold", 0) == 0 and _tk.get("hot", 0) == 0:
+    _issues.append(("🔴", "敲门砖/内容源轨道全空 — 自动订阅链从未产出订阅"))
 
 M["issues"] = _issues[:6]
 M["status"] = "✅" if not _issues else "🔴" if any(

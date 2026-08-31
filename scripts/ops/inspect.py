@@ -216,6 +216,13 @@ def main():
     L.append(f"- 订阅池: active {dm.get('subs_active', '-')} | comp 余量 "
              f"{dm.get('comp_quota_left', '-')}/10 | 知识库本周 +{dm.get('kb_new_week', 0)} "
              f"(上周 +{dm.get('kb_new_prev', 0)})")
+    _tk = dm.get('subs_by_track') or {}
+    L.append(f"- 全链节点: 案例库 {dm.get('casebase_n', '-')} | 轨道 cold "
+             f"{_tk.get('cold', 0)}/hot {_tk.get('hot', 0)}/comp {_tk.get('comp', 0)}"
+             f" | sent 未评 {dm.get('sent_stuck', '-')} | 草稿 "
+             f"{(dm.get('chain') or {}).get('draft', '-')}/审批 "
+             f"{(dm.get('chain') or {}).get('approved', '-')}/发送 "
+             f"{(dm.get('chain') or {}).get('sent_emails', '-')}")
 
     # 4.5 站点健康 (2026-08-31 首页覆盖事故防复发 — #13 site 完整性)
     site = d.get("site", {})
