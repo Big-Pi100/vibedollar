@@ -71,8 +71,7 @@ def _overview() -> dict:
             try:
                 n_active = _pg.execute(
                     "SELECT COUNT(*) FROM product_subs WHERE status='active' "
-                    "AND (api_key LIKE 'vibedollar_mkt_%' OR "
-                    "api_key LIKE 'vibedollar_comp_%')").fetchone()[0]
+                    "AND api_key LIKE 'vibedollar_%'").fetchone()[0]
             finally:
                 _pg.close()
         except Exception:  # noqa: BLE001
@@ -121,8 +120,7 @@ def _subs() -> list[dict]:
             "(SELECT COUNT(*) FROM lead_pool lp WHERE lp.sub_id=ps.id "
             " AND lp.status='new') AS new_cnt "
             "FROM product_subs ps WHERE ps.status='active' "
-            "AND (ps.api_key LIKE 'vibedollar_mkt_%' OR "
-            "ps.api_key LIKE 'vibedollar_comp_%') ORDER BY ps.id").fetchall()
+            "AND ps.api_key LIKE 'vibedollar_%' ORDER BY ps.id").fetchall()
         out = []
         for r in rows:
             d = dict(r)
@@ -131,6 +129,8 @@ def _subs() -> list[dict]:
                 d["track"] = "comp"
             elif "mkt_09" in key or "mkt_10" in key:
                 d["track"] = "hot"
+            elif "b_line" in key:
+                d["track"] = "cold"  # 案例库敲门砖 (SchedPilot 154 等 — 2026-08-31)
             else:
                 d["track"] = "cold"
             d["api_key"] = key[:22] + "..."
