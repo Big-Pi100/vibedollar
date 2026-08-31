@@ -39,7 +39,9 @@ CLASSIFY_PROMPT = """你是邮件跟进分类器。判断这条回复的类型�
   - thanks: 感谢/感兴趣 (表达感谢或进一步了解意愿)
   - trial: 试用引导 (询问价格/怎么开始/功能)
   - irrelevant: 不相关 (自动回复/退订/非人工)
-只输出 JSON: {"type": "objection|thanks|trial|irrelevant", "reason": "一句话理由"}"""
+objection 时输出 category: 封号|联系障碍|定价|功能|信任|迁移|数据
+只输出 JSON: {"type": "objection|thanks|trial|irrelevant",
+              "category": "7 类之一 (非 objection 时空)", "reason": "一句话理由"}"""
 
 DRAFT_PROMPT = """你是邮件跟进起草器。为收到的回复写跟进回复。
 
@@ -50,6 +52,41 @@ DRAFT_PROMPT = """你是邮件跟进起草器。为收到的回复写跟进回�
   - 低压力出口: "No worries if it's not relevant — no need to reply."
   - 简洁 ≤80 词; 全英文; 无 AI 味 (不用 Furthermore/Moreover/delve)
 输出纯文本回复 (无主题行)。"""
+
+HONEST_FALLBACK = (
+    "Honestly, that's a fair question and I don't have a solid answer "
+    "for that one yet. Let me check with the team and get back to you "
+    "properly — I'd rather not hand you a guess.\n\n"
+    "No worries if it's not relevant — no need to reply."
+)
+
+
+def _match_kb(mk, objection_text: str, category: str = "") -> dict | None:
+    """知识库匹配 (元认知层①): 关键词重叠 OR 同类别 — solution 非空最高置信。
+
+    跨语言兼容 (2026-08-31 实测: 知识库条目可能中文提炼 — 英文回复关键词
+    重叠 0 → 加 category 维度): 重叠 ≥2 或 (category 相同 AND 重叠 ≥1)。
+    置信分级 (②): verified=1 > source=inbound > community。"""
+    if not objection_text:
+        return None
+    words = set(re.findall(r"[a-z]{4,}", objection_text.lower()))
+    try:
+        rows = mk.execute(
+            "SELECT id, category, objection, solution, source, verified "
+            "FROM objection_kb WHERE solution != ''").fetchall()
+    except Exception:  # noqa: BLE001
+        return None
+    best = None
+    for r in rows:
+        kw = set(re.findall(r"[a-z]{4,}", str(r["objection"]).lower()))
+        overlap = len(words & kw)
+        same_cat = bool(category) and str(r["category"]) == category
+        if overlap < 2 and not (same_cat and overlap >= 1):
+            continue
+        lvl = 3 if r["verified"] else (2 if r["source"] == "inbound" else 1)
+        if best is None or lvl > best["_lvl"]:
+            best = {**dict(r), "_lvl": lvl}
+    return best
 
 
 def _get_deepseek_key() -> str:
@@ -95,7 +132,13 @@ def _classify(subject: str, body: str) -> dict:
         sys.exit(f"ERROR: 分类 JSON 解析失败: {str(e)[:80]} (不降级)")
 
 
-def _draft_reply(rt: str, subject: str, body: str) -> str:
+def _draft_reply(rt: str, subject: str, body: str, kb: dict | None = None) -> str:
+    if kb and kb.get("solution"):
+        # 元认知层②: 知识库方案可用 — 带社区方案上下文针对性起草 (不编造)
+        ctx = (f"回复类型: {rt}\n原主题: {subject}\n原始回复:\n{body[:1000]}\n\n"
+               f"知识库方案 (社区提炼 — 引用其思路 — 不照抄):\n"
+               f"{str(kb.get('solution'))[:600]}\n\n请写跟进回复 (≤80 词):")
+        return _llm_text(DRAFT_PROMPT, ctx, max_tokens=300).strip()
     ctx = (f"回复类型: {rt}\n原主题: {subject}\n原始回复:\n{body[:1200]}\n\n请写跟进回复:")
     return _llm_text(DRAFT_PROMPT, ctx, max_tokens=300).strip()
 
@@ -108,6 +151,7 @@ def main() -> None:
     args = ap.parse_args()
 
     from vibedollar_v2.pipeline.db import db_conn  # PG
+    import marketing_db
     from marketing_db import insert_email, get_email, update_email_status
 
     conn = db_conn()
@@ -158,13 +202,54 @@ def main() -> None:
                 print(f"  # {c['id']} 不相关 — 标记 processed 跳过")
                 continue
             reply = _draft_reply(rt, c["subject"], c["body"])
+            # 元认知层 (2026-08-31 用户定调 — 不编造红线): objection 类 →
+            # 匹配知识库 → 方案起草 / 诚实兜底 + needs_human + 补料
+            dl_extra = {}
+            if rt == "objection":
+                mk = marketing_db.connect()
+                kb = _match_kb(mk, c["body"], str(cl.get("category") or ""))
+                if kb:
+                    reply = _draft_reply(rt, c["subject"], c["body"], kb=kb)
+                    dl_extra = {"kb_id": kb["id"], "kb_solution": str(kb["solution"])[:80]}
+                    print(f"  # {c['id']} 知识库命中 #{kb['id']} ({kb['category']})")
+                else:
+                    reply = HONEST_FALLBACK
+                    dl_extra = {"kb": "none", "fallback": "honest"}
+                    # 补料 (③c): 记 objection_kb — solution 空 — verified=0 —
+                    # builder 持续找方案 (找不到保持未解决状态)
+                    try:
+                        import hashlib as _hl
+                        _obj = re.sub(r"\s+", " ", str(c["body"])[:300].strip())
+                        _h = _hl.md5(_obj.lower().encode("utf-8")).hexdigest()
+                        dup = mk.execute(
+                            "SELECT 1 FROM objection_kb WHERE objection_hash=?",
+                            (_h,)).fetchone()
+                        if not dup:
+                            mk.execute(
+                                "INSERT INTO objection_kb (category, objection, "
+                                "objection_hash, solution, evidence_urls, "
+                                "source_sub, source_id, source, created_at) "
+                                "VALUES (?,?,?,?,?,?,?,?,?)",
+                                (cl.get("type") or "功能", _obj[:500], _h, "",
+                                 "[]", "inbound", str(c["id"]), "inbound",
+                                 time.strftime("%Y-%m-%d %H:%M:%S")))
+                            mk.commit()
+                            print(f"  # {c['id']} 障碍已补料入库 (solution 空 — 待方案)")
+                    except Exception as _e:  # noqa: BLE001
+                        print(f"  ⚠️ 补料失败: {str(_e)[:60]}")
+                mk.close()
             subj = "Re: " + re.sub(r"^Re:\s*", "", str(c["subject"])).strip()
             eid = insert_email(
                 subject=subj[:200], body=reply, to_addr=c["sender"],
                 product="(followup)",
                 evidence=[],  # 跟进无证据帖
                 decision_log={"source": "followup", "inbound_id": c["id"],
-                              "type": rt, "reason": cl.get("reason", "")[:100]})
+                              "type": rt, "reason": cl.get("reason", "")[:100],
+                              **dl_extra})
+            if rt == "objection" and dl_extra.get("kb") == "none":
+                # 诚实兜底 → needs_human (元认知③b — 人工回复队列)
+                update_email_status(eid, "needs_human", None)
+                print(f"  ⚠️ #{eid} 无知识库方案 — needs_human (人工回复队列)")
             print(f"  ✅ 草稿 #{eid} ({rt}): {subj[:40]} → {c['sender'][:30]}")
             made += 1
         except Exception as e:  # noqa: BLE001

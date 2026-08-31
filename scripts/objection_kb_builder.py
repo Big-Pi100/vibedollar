@@ -52,7 +52,8 @@ JUDGE_PROMPT = """你是销售障碍判定器。判断以下 Reddit 帖子/回�
 工具或做法的【真实抱怨/疑虑/阻碍】（如被 ban、联系不到人、定价贵、功能缺失、
 数据问题、迁移困难等）。
 输出 JSON: {"objection": true|false, "category": "封号|联系障碍|定价|功能|
-信任|迁移|数据", "reason": "一句话"}" """
+信任|迁移|数据", "reason": "一句话"}" — objection/reason 一律输出英文 (社区
+讨论是英文 — 防跨语言匹配失效 — 2026-08-31 实测教训)"""
 
 DRAFT_PROMPT = """你是客服知识库提炼器。从 Reddit 帖子及评论中提炼【销售障碍 + 社区解决方案】。
 
@@ -62,7 +63,8 @@ DRAFT_PROMPT = """你是客服知识库提炼器。从 Reddit 帖子及评论中
 (有可行方案则提炼——无则空字符串)", "evidence_urls": ["证据帖 URL"],
 "category": "封号|联系障碍|定价|功能|信任|迁移|数据"}
 要求: objection 用社区原话风格 (不加工成营销话术) — solution 用社区实际
-讨论的方案 (不编造) — 无方案就空。"""
+讨论的方案 (不编造) — 无方案就空 — objection/solution 一律输出英文
+(2026-08-31 实测: 中文提炼致客服匹配跨语言失效 — 强制英文)"""
 
 
 def _llm_json(prompt: str, ctx: str, max_tokens: int = 400) -> dict:
