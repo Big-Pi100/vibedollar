@@ -305,9 +305,34 @@ B3 跟进执行器 followup_sender.py
      见 objection-kb-design-20260831.md（内部话术库——消费层 1+2）
 
 B4 订阅执行器 sub_operator.py（merge_case_to_sub 升级）
-   自动: 订阅（选材器输出）→ 退订（处理完滚动替换）→
-         补位（池空位）
-   ✅ 已有: 订阅/退订——补: 选材自动接入 + 滚动替换自动触发
+   自动订阅链: A1 选材（官网确认 ✓ + 描述达标 + 邮箱可得——冷门轨敲门砖）
+     → 写 marketing_db.subscriptions（status=待订阅——2026-08-31 review:
+       当前 schema 有表无写入者——A1 需改造）
+     → sub_operator（cron 每日 06:00——与 C1 同频）: 取待订阅清单 →
+       竞品检查（复用 merge_case_to_sub._competitor_check）→ 轨道内平均
+       负载分配（订阅数最少 key——复用现有逻辑）→ vibe_subscribe（公网
+       MCP——红线）→ 回写 status=已订阅 + sub_id
+   自动退订链（2026-08-31 review——**轨道感知判定器**——不能一刀切
+     emails 表——三轨目的不同）:
+     cold（mkt_01~08——敲门砖邮件）: emails 表驱动——
+       转化（replied 正面）→ 数据充分退订；sent 后无 replied N 周 → 释放
+       ——滚动替换适用（腾位补新案例）
+     hot（mkt_09~10——SEO blog 素材——不发邮件——emails 表无记录）:
+       判定 = articles 已 published + product_keywords hit_count 归零 N 周
+       + lead_pool 无 new N 周——**默认保留**（需求文产出后仍需滚动更新
+       新证据——A3b——退订断更新源）——仅词表归零 N 周才退（轨道内滚动）
+     comp（comp_01——竞品监控——永续跟踪）: **永不自动退**——竞品随时
+       出新动态（对比页/周报/objection 数据源）——仅竞品关停/业务转向
+       人工退——不纳入滚动替换（余量 2 紧——2026-08-31 查证）
+   阈值（N 周/拒绝次数）: 存 creation_params（版本化——D5 同表——可回滚）
+   防误退: 候选已消费（delivered_log 有记录）或 vibe_unsubscribe 数据保留
+     语义——不误退有数据的产品
+   额度保护: vibe_subscribe 返回上限错误 → 跳过 + 告警（死锁防线——不静默）
+   幂等: subscriptions.status 流转（待订阅→已订阅→已退订）——cron 重跑安全
+   现状差距（2026-08-31 实证）: 订阅手动（merge_case_to_sub stdin）、退订
+     手动（batch_unsub_invalid 淘汰清单）、滚动替换零——B4 全链路待实现
+   ✅ 已有: 订阅/退订（公网 MCP）——补: 选材自动接入 + 轨道感知退订 +
+     滚动替换自动触发
 
 B5 官网优化执行器 site_kw_optimizer.py（§五 半自动——重要）
    输入: 自订阅 sub278 词表（hit_count 排序——需求词）
