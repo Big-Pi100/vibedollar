@@ -1,4 +1,7 @@
-# 销售障碍客服知识库（objection_kb）设计 — 2026-08-31
+# 销售障碍客服知识库（objection_kb）设计 — 内部话术库（2026-08-31）
+
+> **归属**：营销自动化内部资产（docs/marketing/）。
+> **系统边界**（2026-08-31 整体审视定调）：本设计只覆盖**内部消费层 1+2**（B3 回复 + 我们自己的产品改进看板）。**消费层 3（客户拿"谁抱怨+谁解决"优化产品）与双维打分 = 主程序产品能力（v2.3）**——已移入 `docs/improvement-signals-v2.3-design-20260831.md`（主程序侧——产品机制由主程序主导，营销自动化 = 第一个消费者 + 试点 dogfooding）。
 
 ## 背景（用户定调）
 
@@ -6,23 +9,14 @@ Andrei 案例暴露 B3 跟进缺陷：泛泛"价值递送"解决不了真实销�
 
 > 从 vibedollar 自订阅（sub278）和竞品贴（comp_01）中找到真实抱怨 → 整合抱怨下的回复（社区解决方案）→ 找到更多解决方案 → 建立完整的"客服知识库" → 解决用户疑问和销售阻碍，而不是泛泛回复。持续优化（数据 → 新条目）。
 
-## 价值定位（2026-08-31 用户定调——"What you can do with the data" 衍生）
+## 内部定位（消费层 1+2——营销自动化范畴）
 
-本方案不仅是内部话术库——**是 vibedollar 产品价值主张的一部分**：
+| 消费层 | 用途 | 消费者 |
+|---|---|---|
+| **1** | **B3 客服回复**（知识库驱动的针对性答复——非泛泛价值递送）| 我们（跟进） |
+| **2** | **vibedollar 自身产品改进信号**（真实抱怨 → 能否解决 → 内部看板）| 我们（产品） |
 
-> "建立知识库，构建客服 agent，优化自己的产品"——知识库/客服 agent 三件事一体：
-> ① **客服 agent**（B3 增强——知识库驱动的针对性回复——我们的销售障碍解决）
-> ② **优化自己的产品**（vibedollar 自身——真实抱怨 → 产品改进信号——消费层 2）
-> ③ **客户价值**（"What you can do with the data" 的衍生——客户拿"谁在抱怨 + 谁解决了"优化自己的产品——消费层 3）
->
-> 即：**客服知识库 = 数据用途的第三个落地形态**（前两个 = 线索/需求信号）——"vibedollar 的数据不止帮你找客户，还能帮你解决客户疑虑、优化产品"——**对外可承诺的能力**。
-
-客户叙事口径（公开可用）：*"Beyond leads, vibedollar surfaces the conversations that tell you what to fix — complaints and the workarounds people actually use."*——公开文案禁含内部机制（方案词/双维打分），但"优化线索"结果是可承诺的。
-
-**客户可见落点 = "What you can do with the data" 第四用途**（2026-08-31 用户定调）：
-- 官网 `site/index.html` §What you can do with the data 现有三用途（Customer interviews / First 100 customers / SEO & GEO optimization）→ **本方案 = 第四用途 Product optimization**（complaints + community workarounds → 修该修的 + 用真实社区答案答复客户疑虑）
-- 同步落点：`site/llms.txt`（同节）+ `docs/mcp-service-guide.md`（数据用途行）
-- ⚠️ **官网三处为生产资产——改动需单独授权**（2026-08-31 教训：未授权改官网被纠正——先落设计文档，官网更新待功能落地后另行请示）
+> **客服 agent 定位**：B3 增强（followup_sender 起草匹配知识库）= 客服 agent 的第一实现——知识库驱动的针对性回复。后续对话链（多轮）同属 B3 范畴。**消费层 3 与双维打分不在本文档**（主程序 v2.3——见系统边界）。
 
 ## 数据源（盘点实证）
 
@@ -40,14 +34,14 @@ objection_kb_builder.py（每周增量——cron 周一）
   ① 采集: comp_01 + sub278 候选 + post_store 障碍关键词命中
      (障碍词: banned/deleted/price/expensive/refund/limit/cannot/
       blocked/no api/steep/overpriced...)
-  ② 评论采集: Arctic Shift comments/search?link_id → 帖内回复
+  ② 评论采集: Arctic Shift comments/tree → 帖内回复
   ③ 提取: LLM 判障碍 + 分类 (封号/联系障碍/定价/功能/信任/迁移/数据)
   ④ 整合: LLM 提炼 → {障碍, 社区共识方案, 证据 URL, 来源 sub}
   ⑤ 落表: objection_kb (去重——UNIQUE(objection_hash))
-  
-B3 增强（followup_sender 起草时）
-  ⑥ 匹配: 回复障碍 → objection_kb 同分类条目 → 针对性起草
-     (引用社区真实方案——不是泛泛价值递送)
+
+B3 客服 agent（followup_sender 起草时）
+  ⑥ 匹配: 回复障碍 → objection_kb 同/近义条目 → 针对性起草
+     (障碍关键词初筛 + LLM 近义判定——引用社区真实方案)
   ⑦ 闭环: 新回复障碍 → 自动入库 (增量优化——用户: 不断优化)
 ```
 
@@ -70,7 +64,7 @@ CREATE TABLE IF NOT EXISTS objection_kb (
 -- (category 是 LLM 分类 — 7 类边界可能漂移 — 含 category 会致同障碍不同 hash)
 ```
 
-## 应用（B3 跟进闭环）
+## 应用（B3 客服 agent 闭环）
 
 - followup_sender 分类 objection 后 → 查 objection_kb（同/近义障碍）→ 起草时带社区真实方案上下文 → **针对性回复**
 - 新回复障碍不在库 → 起草后自动入库（待人工 verified）
@@ -81,85 +75,41 @@ CREATE TABLE IF NOT EXISTS objection_kb (
 - 手工：Andrei 案例（banned → 联系障碍 → 私信方案）→ 首条已验证条目
 - 自动：builder 首跑（comp_01 + post_store 障碍词检索 → 评论 → 条目候选 → 人工 verified）
 
-## 三用引擎（2026-08-31 用户扩展——知识库价值边界）
+## 系统边界（2026-08-31 整体审视定调——重要）
 
-"真实抱怨-解决方案"不止用于邮件答复——**三个消费层**：
-
-| # | 用途 | 消费者 | 说明 |
-|---|---|---|---|
-| 1 | **邮件答复** | 我们（B3 跟进） | 针对性回复（原设计——匹配障碍 → 社区真实方案） |
-| 2 | **vibedollar 自身优化** | 我们（产品） | 真实抱怨 → vibedollar 能否解决？→ 产品改进信号（内部看板） |
-| 3 | **客户服务** | vibedollar 客户 | 客户拿到"优化线索"（谁的抱怨 + 谁解决了）→ 客户优化自己的产品 |
-
-## 关键词逻辑优化（用户定调——机制核心）
-
-**现状缺口**：真实抱怨（obstacle 词）通过关键词进候选池——但**解决方案的关键词并未进池**。
+**知识库内部资产 vs 产品交付数据——数据流向明确**：
 
 ```
-现在:  抱怨词 (banned/deleted/expensive/cannot/blocked) → 候选池 ✓
-      解决方案词 (I fixed it by/what worked/solved it/switched to/
-      better than/worked for me...) → 候选池 ✗ ← 缺口
-优化:  词表加"方案词"维度 → 用户同时拿到:
-      "谁在抱怨什么" + "谁用什么方案解决了" → 产品优化闭环
+内部消费（本文档）: objection_kb 表（marketing.db）← builder 采集提炼
+                    → B3 回复 + 内部改进看板 —— 全程营销自动化内部
+
+产品交付（主程序 v2.3 — 见 improvement-signals-v2.3-design）:
+  客户拿"优化线索"→ 经产品 API 导出（vibe_leads 分型——verdict 含
+  improvement）—— 不直连营销 DB —— 主程序主导数据流
 ```
 
-**方案词表**（signal_lexicon 扩展）：
-- 解决类：fixed/solved/workaround/switched/替代/migrated/settled on...
-- 对比类：better than/difference/recommend/choose between...
-- 经验类：what worked/lesson learned/my setup...
-
-## 打分逻辑双维化（用户定调——评分核心扩展）
-
-> ⚠️ **服务端配合项**（review 标注）：双维打分落地的 `vibe_submit_score` 收双维字段、`vibe_leads` 返回 verdict 分型、客户订阅看板/报告含 improvement——**均为公网 MCP 服务端能力**。本地侧只能改 signal_lexicon 词表 + mkt_scoring prompt/提交结构。**实施时需服务端配合（单独排期/协调）**。
-
-> ⚠️ **原子变更**（review 标注）：方案词入池会污染 P1b mkt_scoring 的 relevant 判定（方案帖误判 lead）——**方案词扩展 + 双维打分 + 服务端分型必须一起上线**（原子变更），不能单独上方案词。
-
-```
-现在:  score = 潜在客户度（购买意图——lead 一维）
-拓展:  双维:
-  score_lead       = 潜在客户度（现有逻辑——是否在找类似方案）
-  score_improve    = 优化价值（新增——抱怨/方案的改进信号强度）
-  verdict ∈ {lead, improvement, both, none}
-      lead        → 敲门槛/跟进（现有）
-      improvement → 优化线索（产品反馈——可展示给客户）
-      both        → 双用途
-      none        → rejected
-```
-
-**评分命名区分**（review 标注——防混淆）：
-| 名称 | 归属 | 含义 |
-|---|---|---|
-| 素材评分（relevance）| P1b mkt_scoring | 候选与订阅相关度（现状） |
-| 内容效果评分 | D5 反馈链 | 已发内容的表现 |
-| **优化价值评分（score_improve）** | 本设计 | 抱怨/方案的改进信号强度 |
-
-影响面：
-- signal_lexicon（词表加方案词）——**与双维打分原子上线**
-- mkt_scoring/vibe_submit_score（评分回传双维）——**服务端配合**
-- vibe_leads 返回（verdict 分型标记）——**服务端配合**
-- 客户交付（订阅报告/看板可含 improvement 分型）——**服务端配合**
+- **营销自动化 = 主程序的客户**（公网 MCP 操作——与普通客户同一 API——Bc 红线不变）
+- 营销角色 = **产品能力试点（dogfooding）**：先用内部话术库跑出方案词/分类质量，验证后产品化（由主程序主导）
+- **产品机制改动（双维打分/signal_lexicon 扩展）由主程序主导**——营销侧只消费结果，不直连主程序内部
 
 ## 保密红线
 
-- **设计文档在仓库 OK**（docs/marketing/——本文件）
+- **本设计文档在仓库 OK**（docs/marketing/）
 - **知识库数据（db 条目/证据帖）不入公开仓库**——内部资产
 - 公开文案禁含方法论（vibedollar 侧话术用 public Reddit threads 口径——与 A2/B2 一致）
-- "方案词/双维打分"属内部机制——**客户可见的只是结果**（优化线索帖），不见机制
+- 知识库的**方案词/双维打分机制**属主程序内部（v2.3 保密）——客户可见的只是结果（优化线索帖），不见机制
 
-## 实施清单（阶段/依赖列 — review 标注）
+## 实施清单（内部话术库——消费层 1+2）
 
-| # | 项 | 阶段 | 依赖/服务端 | 说明 |
+| # | 项 | 阶段 | 依赖 | 说明 |
 |---|---|---|---|---|
 | 1 | objection_kb 表（含 objection_hash 去重列）| **P4 跟进链** | 本地 | marketing_db 迁移 |
 | 2 | objection_kb_builder.py | P4 跟进链 | 本地 + Arctic Shift comments/tree | 采集→评论→提炼→落表——cron 周跑（P4 挂载）|
-| 3 | B3 增强（起草匹配知识库）| P4 跟进链 | 本地 | 匹配机制：障碍关键词初筛 + LLM 近义判定（review 验证项 3）|
+| 3 | B3 客服 agent 增强（起草匹配知识库）| P4 跟进链 | 本地 | 障碍关键词初筛 + LLM 近义判定 |
 | 4 | 首期种子（Andrei 手工 + builder 首跑）| P4 跟进链 | 本地 | 冷启动 |
-| 5 | 词表方案词扩展（signal_lexicon）| **P4b 双维打分**（新阶段——原子变更）| 本地（词表）| **与 6/7 原子上线**（方案词入池污染 relevant——review）|
-| 6 | 打分双维化（score_improve + verdict）| P4b | **服务端配合**（vibe_submit_score 收双维）| 评分核心改动 |
-| 7 | 客户消费层（vibe_leads 分型 + 看板）| P4b | **服务端配合** | 客户交付 |
+| 5 | 内部改进看板（消费层 2——抱怨分类聚合展示）| P4 跟进链 | 本地 | 产品团队消费 |
 
-> **5-7 原子变更**：词表 + 双维打分 + 服务端分型一起上线——单独上方案词会污染现有 lead 评分。
-> **主文档同步**（review 标注——**已完成**，见营销主文档 P4/P4b 段）：A0 表清单（9→10 张）+ B3 章节知识库增强 + C3 决策预算（builder/B3 的 LLM 调用）+ P4 阶段（objection_kb/B3 增强）+ **P4b 新阶段（双维打分——服务端配合）**。
+> **消费层 3 + 双维打分 = 主程序 v2.3**（不在本文档——见 `docs/improvement-signals-v2.3-design-20260831.md`——产品机制由主程序主导，营销 = 试点验证）
 
 ## 附录：Arctic Shift 评论接口验证证据（review 固化）
 
