@@ -68,7 +68,7 @@ def _subscribe_chain(mk, mc, dry_run: bool) -> int:
     """自动订阅链: subscriptions 采集中 → 竞品检查 → 负载分配 → subscribe。"""
     made = 0
     rows = mk.execute(
-        "SELECT id, case_name, email FROM subscriptions "
+        "SELECT id, case_name, email, sub_id FROM subscriptions "
         "WHERE status='采集中' ORDER BY id").fetchall()
     for s in rows:
         if s["sub_id"] and s["sub_id"] > 0:
@@ -108,10 +108,9 @@ def _subscribe_chain(mk, mc, dry_run: bool) -> int:
             print(f"  ⚠️ 订阅 {product[:30]} 无可用 key — 跳过")
             continue
         try:
-            r = mc.subscribe(product, key=best_key)
-            sub_id = r.get("subscription_id") or (r.get("data") or {}).get("id")
+            sub_id = mc.subscribe(product, key=best_key)  # 返回 int (collector 封装)
             if not sub_id:
-                msg = str(r)[:80]
+                msg = f"订阅返回空 sub_id"
                 if "上限" in msg or "limit" in msg.lower():
                     print(f"  ⚠️ 额度上限 {product[:30]}: {msg} — 告警跳过")
                     continue

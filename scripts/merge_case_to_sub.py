@@ -47,7 +47,10 @@ def _competitor_check(product: str) -> tuple[str, str]:
     """
     import re as _re
     from pathlib import Path
-    slug = _re.sub(r"[^a-z0-9]+", "-", product.strip().lower()).strip("-")
+    # 2026-08-31: 只取产品名 (":" 前) — 完整描述 slug 化超文件名限制
+    # (OSError 36 — 手动触发订阅链暴露)
+    _name = product.strip().split(":")[0].strip() or product.strip()
+    slug = _re.sub(r"[^a-z0-9]+", "-", _name.lower()).strip("-")
     f = Path(__file__).resolve().parent.parent / "knowledge" / "cases" / f"{slug}.yaml"
     if not f.exists():
         return ("warn", "")
