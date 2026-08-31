@@ -142,12 +142,23 @@ def _fetch_comments(post_id: str, limit: int = 50) -> list[dict]:
     return out
 
 
-def _fetch_inbound(conn) -> list[dict]:
-    """inbound_mail (PG) — 回复中疑似障碍 (未 processed 或 B3 未处理)。"""
+def _fetch_inbound(conn, mk) -> list[dict]:
+    """inbound_mail (PG) — 回复中疑似障碍 (未 processed 或 B3 未处理)。
+
+    2026-08-31 review: B3 (followup_sender) 与 builder 共享 processed 字段 —
+    B3 先置 1 → builder 下次跑看不到该回复 (缺口 A 障碍丢失)。方案: 不碰
+    PG processed — builder 用 marketing.db objection_kb.source_id 记录已入料
+    inbound id — 查询排除已入料 (幂等防重 — 两模块独立消费同一回复流)。
+    """
     rows = conn.execute(
         "SELECT id, sender, subject, body FROM inbound_mail "
         "WHERE processed=0 AND subject ILIKE 'Re:%' ORDER BY id").fetchall()
-    return [dict(r) for r in rows]
+    if not rows:
+        return []
+    done = {r["source_id"] for r in mk.execute(
+        "SELECT source_id FROM objection_kb WHERE source='inbound' AND source_id != ''"
+    ).fetchall()}
+    return [dict(r) for r in rows if str(r["id"]) not in done]
 
 
 def _obj_hash(obj: str) -> str:
@@ -207,7 +218,7 @@ def main() -> None:
         })
 
     # ④ inbound 筛选 (source=inbound — 高置信)
-    for m in _fetch_inbound(pg):
+    for m in _fetch_inbound(pg, mk):
         ctx = f"主题: {m['subject']}\n回复:\n{m['body'][:1000]}"
         try:
             j = _llm_json(JUDGE_PROMPT, ctx, max_tokens=150)
@@ -224,6 +235,7 @@ def main() -> None:
             "evidence_urls": r.get("evidence_urls") or [],
             "source_sub": "inbound",
             "source": "inbound",
+            "source_id": str(m["id"]),
         })
 
     # ⑤ 落表 (hash 去重)
@@ -242,11 +254,12 @@ def main() -> None:
             continue
         mk.execute(
             "INSERT INTO objection_kb (category, objection, objection_hash, "
-            "solution, evidence_urls, source_sub, source, created_at) "
-            "VALUES (?,?,?,?,?,?,?,?)",
+            "solution, evidence_urls, source_sub, source_id, source, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
             (c["category"], c["objection"], h, c["solution"],
              json.dumps(c["evidence_urls"], ensure_ascii=False),
-             c["source_sub"], c["source"], time.strftime("%Y-%m-%d %H:%M:%S")))
+             c["source_sub"], c.get("source_id", ""), c["source"],
+             time.strftime("%Y-%m-%d %H:%M:%S")))
         made += 1
     mk.commit()
     mk.close()

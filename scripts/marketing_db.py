@@ -131,6 +131,7 @@ CREATE TABLE IF NOT EXISTS objection_kb (
     solution TEXT NOT NULL,              -- 社区共识解决方案
     evidence_urls TEXT DEFAULT '[]',     -- JSON: 证据帖 URL
     source_sub TEXT DEFAULT '',          -- 来源 subreddit
+    source_id TEXT DEFAULT '',           -- inbound 时存 inbound_mail.id (与 B3 processed 竞争防重 — review)
     source TEXT DEFAULT 'community',     -- community (1-3 端) / inbound (缺口 A — 真实客户回复高置信)
     usage_count INTEGER DEFAULT 0,       -- 被 B3 引用总次数
     effective_count INTEGER DEFAULT 0,   -- 有效使用次数 (客户回应/接受/成交) — 采纳率 = effective/usage (缺口 C)
@@ -166,6 +167,10 @@ def init_db() -> None:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(articles)").fetchall()}
         if "body" not in cols:
             conn.execute("ALTER TABLE articles ADD COLUMN body TEXT DEFAULT ''")
+        # objection_kb.source_id (2026-08-31 review): inbound 去重 — B3 processed 竞争防重
+        kcols = {r[1] for r in conn.execute("PRAGMA table_info(objection_kb)").fetchall()}
+        if "source_id" not in kcols:
+            conn.execute("ALTER TABLE objection_kb ADD COLUMN source_id TEXT DEFAULT ''")
         conn.commit()
     finally:
         conn.close()
