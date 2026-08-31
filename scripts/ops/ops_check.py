@@ -13,7 +13,8 @@ sys.path.insert(0, "/opt/vibedollar")
 os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
 from vibedollar_v2.pipeline.db import db_conn  # PG 数据连接 (2026-08-25)
 OUT = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "svc": {}, "hb": {},
-       "data": {}, "mail": {}, "pay": {}, "res": {}, "cost": {}, "mcp": {}}
+       "data": {}, "mail": {}, "pay": {}, "res": {}, "cost": {}, "mcp": {},
+       "site": {}}
 
 
 def sh(cmd, timeout=20):
@@ -181,6 +182,16 @@ try:
     c.close()
 except Exception:
     OUT["mail"]["last_verify"] = ""
+
+# 4.5 站点健康 (2026-08-31 首页覆盖事故防复发 — 首页 title 巡检:
+# index-overwrite-incident — 部署误覆盖 site/index.html 9.5h 无人发现)
+try:
+    _t = sh("curl -s -m 10 http://127.0.0.1/ 2>/dev/null | grep -o '<title>[^<]*</title>' | head -1")
+    OUT["site"]["home_title"] = str(_t).strip()
+    OUT["site"]["home_ok"] = "Find customers on Reddit" in str(_t)
+except Exception as _e:  # noqa: BLE001
+    OUT["site"]["home_ok"] = False
+    OUT["site"]["home_err"] = str(_e)[:80]
 
 # 5. 付款链路
 # 2026-08-30: 探测改 GET 服务根 — 原 POST checkout API (无 body → 422

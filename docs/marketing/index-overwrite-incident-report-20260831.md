@@ -6,6 +6,7 @@
 |---|---|
 | **现象** | `https://vibedollar.net/` 首页显示 Blog 页面内容（title=Blog — vibedollar，canonical=/blog/） |
 | **影响范围** | 公网首页（/）——从 **2026-08-31 01:46** 起持续至 **11:05 发现**（约 9.5 小时） |
+| **发现途径** | **人工发现**（用户报告）——巡检无站点首页健康项，9.5h 无人知（监控盲区 = 事故第二根因） |
 | **严重度** | 高（站点门面错误——SEO/转化受损） |
 | **状态** | ✅ 已恢复（11:08） |
 
@@ -43,14 +44,15 @@ scp /e/vibedollar/site/blog/index.html /e/vibedollar/site/sitemap.xml \
 2. md5 校验：本地 = VPS = `441403e89aff75238a814fa7729f5496` ✓
 3. 公网验证：首页 title/hero 正确 ✓ + blog 页正常 ✓ + sitemap 200 ✓
 
-## 防复发（建议）
+## 防复发（Review 强化 4 点 — 2026-08-31 已实施）
 
-| # | 措施 | 说明 |
+| # | 措施 | 状态 |
 |---|---|---|
-| 1 | **部署后关键页面校验** | site 部署流程加校验步骤：上传后检查首页 title 含 "Find customers" + 关键文件 md5 与本地一致（可脚本化 `scripts/deploy_verify.py` 或检查清单） |
-| 2 | **scp 多文件目标路径复核** | 多文件 scp 到同一目录前，逐一确认源文件归属该目录（blog/index.html → site/blog/）——部署前检查清单固化 |
-| 3 | **公网冒烟测试** | 部署后 curl 关键 URL（/、/pricing.html、/account.html、/blog/）title 抽查 |
+| 1 | **巡检加站点首页健康**（ops_check `site.home_ok`——首页 title 含 "Find customers" 巡检——inspect 报告 🔴 告警）——监控盲区消除 | ✅ 已实施（待部署 VPS） |
+| 2 | **部署前 tar 备份**（deploy_site.sh 内置 `site.bak_${TS}.tar.gz`——nginx 备份同先例）| ✅ 已实施 |
+| 3 | **部署脚本固化**（`scripts/deploy_site.sh`——逐文件指定目标路径 + 上传后 md5 校验 + 公网冒烟——替换手写 scp）| ✅ 已实施 |
+| 4 | **B2 部署衔接**（content_publisher 部署环节标注"部署后必跑 deploy_site.sh 冒烟"）| ✅ 文档标注 |
 
 ## 结论
 
-**事故 = 部署命令目标路径错误（人为失误）+ 部署后验证盲区**——营销管线代码本身无问题（A1/A2/B1/gen 脚本均未触碰 site/index.html）。根因是**部署执行环节**，已通过恢复 + 校验闭环。
+**事故 = 部署命令目标路径错误（人为失误）+ 部署后验证盲区 + 巡检无站点健康项（监控盲区）**——营销管线代码本身无问题（A1/A2/B1/gen 脚本均未触碰 site/index.html）。根因是**部署执行环节**，已通过恢复 + 校验 + 巡检 + 部署脚本四层闭环防复发。

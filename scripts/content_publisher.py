@@ -11,6 +11,10 @@
   ⑥ gen_blog_index + gen_sitemap + push_indexnow (现有管线)
   ⑦ articles status=published
 
+⚠️ 部署红线 (2026-08-31 首页覆盖事故教训): site/ 部署一律走
+   scripts/deploy_site.sh (逐文件指定目标 + tar 备份 + md5 校验 + 公网冒烟)
+   — 禁止手写 scp 多文件到同一目录 (blog/index.html 误传 site/ 覆盖首页事故)
+
 用法:
   python scripts/content_publisher.py [--id N] [--dry-run] [--no-deploy]
 """

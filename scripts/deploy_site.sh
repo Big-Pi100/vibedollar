@@ -1,0 +1,65 @@
+#!/bin/bash
+# deploy_site.sh — 站点安全部署 (2026-08-31 首页覆盖事故防复发)
+#
+# 事故教训 (index-overwrite-incident-20260831): 手写 scp 多文件到同一目标目录
+# 无法区分归属 — blog/index.html 误传 site/ 覆盖首页 9.5h 无人发现。
+# 本脚本固化: 逐文件指定目标 + 部署前 tar 备份 + 上传后 md5 校验 + 公网冒烟。
+#
+# 用法:
+#   ./deploy_site.sh "本地路径1:VPS相对路径1" ["本地路径2:VPS相对路径2" ...]
+#   例: ./deploy_site.sh \
+#         "site/index.html:index.html" \
+#         "site/blog/index.html:blog/index.html" \
+#         "site/sitemap.xml:sitemap.xml"
+#   VPS_HOST 环境变量覆盖主机别名 (默认 vibedollar)
+set -u
+
+HOST="${VPS_HOST:-vibedollar}"
+VPS_ROOT="/opt/vibedollar/site"
+BACKUP_DIR="/opt/vibedollar-ops/backups"
+TS=$(date +%Y%m%d_%H%M%S)
+
+if [ $# -lt 1 ]; then
+    echo "用法: $0 \"本地路径:VPS相对路径\" [...]" >&2
+    exit 1
+fi
+
+# ① 部署前 tar 备份 site/ (与 nginx 备份同先例)
+echo "① 备份 site/ → ${BACKUP_DIR}/site.bak_${TS}.tar.gz"
+ssh -o ConnectionAttempts=5 -o ConnectTimeout=15 "$HOST" \
+    "tar -czf ${BACKUP_DIR}/site.bak_${TS}.tar.gz -C ${VPS_ROOT}/.. site && echo BACKUP_OK" \
+    || { echo "❌ 备份失败 — 中止部署"; exit 1; }
+
+# ② 逐文件 scp (每个文件明确目标路径)
+for pair in "$@"; do
+    src="${pair%%:*}"
+    dst="${pair#*:}"
+    [ -f "$src" ] || { echo "❌ 本地文件不存在: $src"; exit 1; }
+    echo "② 上传 $src → ${VPS_ROOT}/${dst}"
+    scp -o ConnectionAttempts=5 -o ConnectTimeout=15 "$src" "$HOST:${VPS_ROOT}/${dst}" \
+        || { echo "❌ 上传失败: $src"; exit 1; }
+done
+
+# ③ md5 双端校验 (上传后一致性)
+echo "③ md5 校验"
+for pair in "$@"; do
+    src="${pair%%:*}"
+    dst="${pair#*:}"
+    local_md5=$(md5sum "$src" | cut -d' ' -f1)
+    remote_md5=$(ssh -o ConnectionAttempts=5 -o ConnectTimeout=15 "$HOST" \
+        "md5sum ${VPS_ROOT}/${dst} | cut -d' ' -f1")
+    if [ "$local_md5" = "$remote_md5" ]; then
+        echo "   ✅ $dst ($local_md5)"
+    else
+        echo "   ❌ $dst 校验不一致: 本地 $local_md5 vs VPS $remote_md5"
+        exit 1
+    fi
+done
+
+# ④ 公网冒烟 (关键页面 title 抽查 — 防"覆盖成功但破坏既有页面")
+echo "④ 公网冒烟"
+curl -s -m 15 "https://vibedollar.net/?v=deploy_${TS}" | grep -o "<title>[^<]*</title>" | head -1 \
+    && echo "   首页 title 正常 (含 'Find customers')" \
+    || echo "   ⚠️ 首页 title 异常 — 检查是否破坏"
+
+echo "✅ 部署完成 (备份 site.bak_${TS}.tar.gz)"

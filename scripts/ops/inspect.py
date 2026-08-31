@@ -189,6 +189,12 @@ def main():
              f"Proxy: {'✅' if mail.get('proxy_ok') else '🔴'}")
     L.append(f"- 24h 发送失败: {mail.get('send_fail_24h')}")
     L.append(f"- 最近验证码: {mail.get('last_verify') or '-'}")
+    # 4.5 站点健康 (2026-08-31 首页覆盖事故防复发)
+    site = d.get("site", {})
+    if not site.get("home_ok"):
+        issues.append(("🔴", "站点首页 title 异常（可能被部署覆盖）"))
+    L.append("\n## 站点健康")
+    L.append(f"- 首页: {'✅ ' + str(site.get('home_title') or '') if site.get('home_ok') else '🔴 ' + str(site.get('home_title') or site.get('home_err') or '未知')}")
     L.append("\n## 付款链路")
     for name, code in pay.items():
         L.append(f"- {name}: HTTP {code}")
