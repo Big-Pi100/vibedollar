@@ -77,10 +77,19 @@ def _subscribe_chain(mk, mc, dry_run: bool) -> int:
                        (s["id"],))
             continue
         product = s["case_name"]
-        # 竞品检查 (复用 merge_case_to_sub)
+        # 竞品检查 (复用 merge_case_to_sub): blocked = 竞品拦截 (A5 — 不订阅
+        # 敲门砖); warn(不在案例库)/'' = 正常冷门轨。2026-08-31 review:
+        # 原实现把 blocked/warn 都路由 COMP_KEY — 错误 (blocked 应拒绝 —
+        # warn 应正常敲门砖 — comp 监控由 comp_01 领域订阅承担非逐产品)
         from merge_case_to_sub import _competitor_check
-        is_comp, comp_name = _competitor_check(product)
-        keys = [COMP_KEY] if is_comp else COLD_KEYS
+        flag, comp_name = _competitor_check(product)
+        if flag == "blocked":
+            print(f"  ⛔ {product[:30]} 竞品拦截 (A5) — 不订阅")
+            mk.execute("UPDATE subscriptions SET status='已拦截' WHERE id=?",
+                       (s["id"],))
+            mk.commit()
+            continue
+        keys = COLD_KEYS  # warn/'' 均正常冷门轨 (敲门砖)
         if dry_run:
             print(f"  [dry-run] 订阅 {product[:30]} → {keys[0][:16]}...")
             made += 1
@@ -122,9 +131,10 @@ def _subscribe_chain(mk, mc, dry_run: bool) -> int:
 
 def _unsubscribe_chain(mk, mc, dry_run: bool) -> int:
     """轨道感知退订: cold (emails 驱动) / hot (词表归零) / comp (永退跳过)。"""
-    from vibedollar_v2.sub_backend import _get_conn
+    from vibedollar_v2.pipeline.db import db_conn  # 与 followup_sender 同源
+    # (2026-08-31 review — 原用 sub_backend._get_conn 私有 API — 脆弱)
     import datetime
-    pg = _get_conn()
+    pg = db_conn()
     no_reply_w = _get_param(mk, "b4_cold_no_reply_weeks", DEF_NO_REPLY_WEEKS)
     kw_zero_w = _get_param(mk, "b4_hot_kw_zero_weeks", DEF_KW_ZERO_WEEKS)
     now = time.time()
@@ -163,17 +173,26 @@ def _unsubscribe_chain(mk, mc, dry_run: bool) -> int:
             else:
                 continue
         elif track == "hot":
-            # articles 已产 + 词表归零 N 周 → 退; 默认保留
+            # articles 已产 + lead_pool 无 new 持续 N 周 → 退; 默认保留
+            # (2026-08-31 review: 原实现无时间窗口 — 无 new 即退可能过早 —
+            # 加 kw_zero_w 窗口 — 精确 hit_count 归零判定待 D5 数据)
             ar = mk.execute(
                 "SELECT COUNT(*) FROM articles WHERE status='published' AND "
                 "decision LIKE ?", (f'%{s["product"][:20]}%',)).fetchone()[0]
-            lp = pg.execute(
-                "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND "
+            lp_new_ts = pg.execute(
+                "SELECT MAX(created_at) FROM lead_pool WHERE sub_id=? AND "
                 "status='new'", (s["id"],)).fetchone()[0]
-            if ar and lp == 0 and kw_zero_w > 0:
-                # 词表归零观察期 (简化: lead_pool 无 new 即视词表归零 — 精确
-                # 词表 hit_count 归零判定待 D5 数据 — 当前 lead_pool 代理)
-                print(f"  🔄 {s['product'][:30]} hot 词表归零 — 退订 (轨道内滚动)")
+            lp_stale = True
+            if lp_new_ts:
+                try:
+                    lp_ts = time.mktime(datetime.datetime.strptime(
+                        str(lp_new_ts)[:10], "%Y-%m-%d").timetuple())
+                    lp_stale = (now - lp_ts) > kw_zero_w * 7 * 86400
+                except Exception:  # noqa: BLE001
+                    lp_stale = False
+            if ar and lp_stale and kw_zero_w > 0:
+                print(f"  🔄 {s['product'][:30]} hot lead_pool 无 new "
+                      f"{kw_zero_w}w — 退订 (轨道内滚动)")
             else:
                 continue
         else:

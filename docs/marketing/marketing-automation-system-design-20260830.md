@@ -451,6 +451,10 @@ B6 案例复盘器 case_study_gen.py（低优先级——信任放大）
     signals-v2.3-design-20260831.md）
   - 边界: 产品机制改动（双维打分/signal_lexicon 扩展/vibe_leads 分型）
     由主程序主导——营销侧只消费结果——不直连主程序内部
+  - 只读判定例外（2026-08-31 B4 review 补）: B4 退订判定**只读** PG
+    product_subs/delivered_log/lead_pool（公网 MCP 无订阅状态/交付记录
+    接口——判定必需）——只读不改写——写操作（退订/订阅）仍走公网 MCP
+    ——红线保持（营销不写主库）
   - 知识库内部资产（marketing.db objection_kb）≠ 产品交付数据
     （经产品 API 导出的分型候选）——两条数据流边界清晰
 

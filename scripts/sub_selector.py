@@ -283,7 +283,10 @@ def main():
             print(f"  ✅ 草稿 #{eid}: {email} — 待 A2 生成正文")
             made += 1
             # B4 自动订阅链 (2026-08-31): 官网确认✓+描述达标+邮箱可得 →
-            # subscriptions (待订阅 — sub_operator 每日 06:00 订阅)
+            # subscriptions (登记 — 2026-08-31 review: A1 在已有订阅上产草稿
+            # — 产品已订阅 — 状态写'候选足'非'采集中' — 否则 B4 会对已订阅
+            # 产品发起订阅 API (服务端去重但语义混乱)。'采集中'(真正待订阅)
+            # 留给未来案例库扫描 — 见主文档 B4 段)
             from marketing_db import connect as _mk_conn
             _mk = _mk_conn()
             try:
@@ -295,11 +298,11 @@ def main():
                         "INSERT INTO subscriptions (case_name, email, "
                         "website_status, status, created_at, updated_at) "
                         "VALUES (?,?,?,?,?,?)",
-                        (product, email, "ok", "采集中",
+                        (product, email, "ok", "候选足",
                          time.strftime("%Y-%m-%d %H:%M:%S"),
                          time.strftime("%Y-%m-%d %H:%M:%S")))
                     _mk.commit()
-                    print(f"  📥 待订阅写入 subscriptions: {product[:30]}")
+                    print(f"  📥 订阅登记 subscriptions (候选足): {product[:30]}")
             except Exception as _e:  # noqa: BLE001
                 print(f"  ⚠️ subscriptions 写入失败: {str(_e)[:50]}")
             finally:
