@@ -21,15 +21,23 @@
 ```
 vibe_knowledge 案例库（486 案例）
   ① 过滤: 已订阅（product_subs 存在）/ 竞品（is_competitor / 规则命中）
-  ② 挑选: 未订阅案例 → 取 name+tagline+description → 组装 ≥20 词描述
-  ③ 登记: subscriptions（status=采集中——模拟 A1 输出）
-  ④ 触发: 调 sub_operator --subscribe（真实 B4 自动订阅链——
+  ② 挑选（2026-08-31 review 补——敲门砖前提）:
+     优先"官网确认 ✓ + 邮箱可得"的案例（knowledge 案例含 founder/
+     url/email 字段时优先）——冷门轨敲门砖的前提（A1 草稿卡邮箱探测——
+     订阅了邮箱探测不到的案例 = 无效订阅——候选白积累）
+     无邮箱信息的案例排在候选队列尾部（可后续人工补邮箱再激活）
+  ③ 组装: name+tagline+description → 组装 ≥20 词描述
+  ④ 登记: subscriptions（status=采集中——模拟 A1 输出）
+  ⑤ 触发: 调 sub_operator --subscribe（真实 B4 自动订阅链——
            竞品检查 → 负载分配 → vibe_subscribe → 回写）
-  ⑤ 节奏: 每次跑选 N 条（默认 3——防订阅池膨胀/额度上限）
+  ⑥ 节奏: 每次跑选 N 条（默认 3——防订阅池膨胀/额度上限）
           N 由 creation_params b4_launch_batch 控制（版本化）
 ```
 
-**轨道分流**：默认 cold（敲门砖）；`category` 命中内容型（教育/工具类）→ hot 轨道（mkt_09/10——需求文内容源）——首批先全 cold（hot key 待创建）。
+**轨道分流**：默认 cold（敲门砖）。**首批全 cold**（hot key mkt_09/10 未启用）。
+**hot 分流判定启用时重定义（2026-08-31 review）**：原"category 命中教育/工具类 → hot"
+不成立——hot 轨是"需求文内容源"（Reddit 需求讨论多的产品）——应基于
+**需求信号适用性**（如候选池历史需求帖密度）而非产品类型——启用时另定。
 
 **幂等**：案例 slug 去重（已订阅/已登记跳过——重跑安全）。
 
