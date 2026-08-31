@@ -43,6 +43,32 @@ def _show(e: dict, full: bool = False) -> None:
             pass
 
 
+
+def _kb_feedback(e: dict):
+    """2026-08-31 用户定调: 邮件拒绝 → 若草稿用过知识库 (decision_log.kb_id)
+    → usage_count+1 (引用已发生) + decisions '知识库无效使用' (采纳率分母
+    增长分子不增 — 降权信号 — 进入优化循环)。"""
+    import json as _json
+    from marketing_db import connect as _mk_connect, insert_decision as _id
+    try:
+        log = _json.loads(e.get("decision_log") or "{}")
+        kb_id = log.get("kb_id")
+    except Exception:  # noqa: BLE001
+        return
+    if not kb_id:
+        return
+    try:
+        mk = _mk_connect()
+        mk.execute("UPDATE objection_kb SET usage_count=usage_count+1 "
+                   "WHERE id=?", (kb_id,))
+        mk.commit()
+        mk.close()
+        _id("知识库反馈", str(kb_id), "approve_drafts", "invalid",
+            "邮件拒绝 — 该条方案未获认可")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def main():
     ap = argparse.ArgumentParser(description="邮件草稿审批 (draft→approved→sent)")
     ap.add_argument("--list", action="store_true", help="列待审草稿")
@@ -97,6 +123,7 @@ def main():
             update_email_status(i, "closed")  # 拒绝 = 关闭 (不再触达)
             insert_decision("邮件拒绝", str(i), "approve_drafts", "rejected",
                             args.reason or "无理由")
+            _kb_feedback(e)  # 2026-08-31: 拒绝 → 知识库无效反馈 (采纳率)
             print(f"  ❌ #{i} → closed (拒绝)")
         return
 

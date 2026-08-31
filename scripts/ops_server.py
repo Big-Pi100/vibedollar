@@ -250,6 +250,25 @@ def _action(kind: str, payload: dict) -> tuple[bool, str]:
                       (str(payload["id"]), "控制台", "reject",
                        str(payload.get("reason", ""))[:200],
                        time.strftime("%Y-%m-%d %H:%M:%S")))
+            # 2026-08-31: 拒绝 → 知识库无效反馈 (草稿用过 kb 则 usage+1)
+            _e = c.execute("SELECT decision_log FROM emails WHERE id=?",
+                           (payload["id"],)).fetchone()
+            if _e:
+                try:
+                    import json as _json
+                    _log = _json.loads(_e["decision_log"] or "{}")
+                    _kb = _log.get("kb_id")
+                    if _kb:
+                        c.execute("UPDATE objection_kb SET usage_count=usage_count+1 "
+                                  "WHERE id=?", (_kb,))
+                        c.execute("INSERT INTO decisions (action, entity_id, source, "
+                                  "verdict, reason, created_at) "
+                                  "VALUES ('知识库反馈',?,?,?,?,?)",
+                                  (str(_kb), "控制台", "invalid",
+                                   "邮件拒绝 — 该条方案未获认可",
+                                   time.strftime("%Y-%m-%d %H:%M:%S")))
+                except Exception:  # noqa: BLE001
+                    pass
         elif kind == "kb_verify":
             c.execute("UPDATE objection_kb SET verified=1 WHERE id=?",
                       (payload["id"],))
