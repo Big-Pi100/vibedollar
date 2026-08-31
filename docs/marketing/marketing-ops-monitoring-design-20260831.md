@@ -46,7 +46,7 @@
 
 **触发**：每小时 `15 * * * *`（错开 ops_check 的 05 分）
 
-**检查项（8 项）**：
+**检查项（10 项）**：
 
 | # | 检查 | 判定 |
 |---|---|---|
@@ -55,7 +55,7 @@
 | 3 | **C1 flow 今日已跑** | metrics flow_daily date=今日 → 缺失 🔴 |
 | 4 | **B4 sub_operator 今日已跑** | sub_operator.log 最新行时间=今日 → 缺失 🔴 |
 | 5 | **builder 本周已跑** | objection_kb.log 本周有成功标记 → 缺失 🟡（周一 08:00 前豁免）|
-| 6 | **B1 发送失败 24h** | outreach_log status=failed 24h 计数 → >0 🔴 |
+| 6 | **B1 发送失败 24h** | outreach_log **ok=0** 24h 计数（2026-08-31 review 修正: 表结构无 status 列——ok INTEGER 0/1——对齐 ops_check fail_total L448——与 ops_check mail 健康同源——分工: ops_check 看总量、mkt_check 看 24h 窗口）→ >0 🔴 |
 | 7 | 审批积压 | emails draft+needs_human 数 + 最长停留天数 → >N 天 🟡 |
 | 8 | 营销配额 | 本周已发（delivered_log）vs 5 上限 → ≥4 🟡 |
 | 9 | 订阅池健康 | active 订阅数 + comp 余量（10 上限）→ 余量 ≤2 🟡 |
