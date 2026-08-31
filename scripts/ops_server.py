@@ -61,17 +61,76 @@ def _overview() -> dict:
             "SELECT COUNT(*) FROM articles").fetchone()[0]
         n_art_draft = c.execute(
             "SELECT COUNT(*) FROM articles WHERE status='draft'").fetchone()[0]
+        # 订阅目录 = PG 营销/竞品 active 订阅数 (2026-08-31 口径修正 —
+        # 原统计 marketing.db subscriptions 待订阅登记表 — 用户困惑'订阅 0')
+        n_active = -1
+        try:
+            os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
+            from vibedollar_v2.pipeline.db import db_conn
+            _pg = db_conn()
+            try:
+                n_active = _pg.execute(
+                    "SELECT COUNT(*) FROM product_subs WHERE status='active' "
+                    "AND (api_key LIKE 'vibedollar_mkt_%' OR "
+                    "api_key LIKE 'vibedollar_comp_%')").fetchone()[0]
+            finally:
+                _pg.close()
+        except Exception:  # noqa: BLE001
+            n_active = -1
         m = c.execute(
             "SELECT value FROM metrics WHERE key='flow_daily' AND date=?",
             (time.strftime("%Y-%m-%d"),)).fetchone()
         return {
-            "订阅": n_sub, "邮件": n_email, "待审批": n_draft,
+            "订阅": n_active, "待订阅": n_sub, "邮件": n_email, "待审批": n_draft,
             "人工回复": n_human, "已发": n_sent,
             "知识库": n_kb, "待验证": n_kb_v,
             "内容": n_art, "待发布": n_art_draft,
             "flow_daily": json.loads(m["value"]) if m else {},
             "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
         }
+    finally:
+        c.close()
+
+
+def _subs() -> list[dict]:
+    """营销/竞品订阅目录 (PG product_subs — active) — 2026-08-31 新增。
+    轨道判定 (对齐 sub_operator): mkt_01/02→cold / mkt_09/10→hot / comp→comp。"""
+    os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
+    from vibedollar_v2.pipeline.db import db_conn
+    _pg = db_conn()
+    try:
+        rows = _pg.execute(
+            "SELECT ps.id, ps.product, ps.api_key, ps.status, ps.last_run_at, "
+            "(SELECT COUNT(*) FROM lead_pool lp WHERE lp.sub_id=ps.id "
+            " AND lp.status='new') AS new_cnt "
+            "FROM product_subs ps WHERE ps.status='active' "
+            "AND (ps.api_key LIKE 'vibedollar_mkt_%' OR "
+            "ps.api_key LIKE 'vibedollar_comp_%') ORDER BY ps.id").fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            key = str(d.get("api_key") or "")
+            if "comp_01" in key:
+                d["track"] = "comp"
+            elif "mkt_09" in key or "mkt_10" in key:
+                d["track"] = "hot"
+            else:
+                d["track"] = "cold"
+            d["api_key"] = key[:22] + "..."
+            out.append(d)
+        return out
+    finally:
+        _pg.close()
+
+
+def _kb_all() -> list[dict]:
+    """知识库全览 (含 verified — 工作台只显示待验证 — 2026-08-31 新增)。"""
+    c = _db()
+    try:
+        return [dict(r) for r in c.execute(
+            "SELECT id, category, objection, solution, source, source_sub, "
+            "verified, usage_count, effective_count, evidence_urls, created_at "
+            "FROM objection_kb ORDER BY id DESC").fetchall()]
     finally:
         c.close()
 
@@ -248,6 +307,10 @@ input{width:100%}}
 <h3 style="margin:20px 0 10px;font-size:13px;color:var(--muted)">知识库待验证</h3><div id="kb"></div>
 <h3 style="margin:20px 0 10px;font-size:13px;color:var(--muted)">未处理 inbound</h3><div id="inbound"></div>
 </div>
+<h2>三、订阅目录</h2><div class="empty" id="subs" style="margin-bottom:8px">加载中...</div>
+<div class="lbl" style="margin-top:-6px">轨道: cold=敲门砖 / hot=内容源 / comp=竞品监控(永续)</div>
+
+<h2>四、知识库全览</h2><div class="empty" id="kbAll" style="margin-bottom:8px">加载中...</div>
 <div class="toast" id="toast"></div>
 <script>
 let KEY=localStorage.getItem('ops_key')||'';
@@ -270,15 +333,16 @@ async function loadAll(){
   const ov=await api('api/overview');if(!ov)return;
   const q=await api('api/queue?all=1');
   // 仪表盘卡
-  const cards=[['待审批邮件',ov['待审批'],'warn'],['人工回复',ov['人工回复'],'warn'],
-    ['已发送',ov['已发'],'good'],['订阅',ov['订阅']],['邮件总数',ov['邮件']],
-    ['知识库',ov['知识库']],['待验证',ov['待验证'],'warn'],['内容',ov['内容']],
-    ['待发布',ov['待发布']]];
+  const cards=[['订阅(active)',ov['订阅']||0],['待订阅登记',ov['待订阅']||0,'warn'],
+    ['待审批邮件',ov['待审批']||0,'warn'],['人工回复',ov['人工回复']||0,'warn'],
+    ['已发送',ov['已发']||0,'good'],['邮件总数',ov['邮件']||0],['知识库',ov['知识库']||0],
+    ['待验证',ov['待验证']||0,'warn'],['内容',ov['内容']||0],['待发布',ov['待发布']||0]];
   document.getElementById('cards').innerHTML=cards.map(([k,v,c])=>
     '<div class="card '+(c||'')+'" style="--card-c:'+
     ({warn:'var(--yellow)',good:'var(--green)',alert:'var(--red)'}[c]||'var(--blue)')+'">'+
     '<div class="n">'+esc(v)+'</div><div class="k">'+esc(k)+'</div></div>').join('');
-  renderEmail(q.emails||[]);renderKb(q.kb||[]);renderInbound(q.inbound||[]);}
+  renderEmail(q.emails||[]);renderKb(q.kb||[]);renderInbound(q.inbound||[]);
+  renderSubs(await api('api/subs'));renderKbAll(await api('api/kb'));}
 function renderEmail(rows){
   const el=document.getElementById('emails');
   if(!rows.length){el.innerHTML='<div class="empty">暂无待审批邮件</div>';return}
@@ -322,6 +386,27 @@ function renderInbound(rows){
   rows.map(r=>'<tr><td>#'+r.id+'</td><td class="cell-main">'+esc(r.sender)+'</td>'+
     '<td>'+esc(r.subject)+'</td>'+
     '<td><button class="ghost" onclick="act(&quot;inbound_process&quot;,'+r.id+')">标记处理</button></td></tr>').join('')+'</table>'}
+function renderSubs(rows){
+  const el=document.getElementById('subs');
+  if(!rows||!rows.length){el.innerHTML='<div class="empty">暂无 active 营销/竞品订阅</div>';return}
+  const trk={'cold':'敲门砖','hot':'内容源','comp':'竞品'};
+  el.innerHTML='<table><tr><th>ID</th><th>产品</th><th>轨道</th><th>新候选</th><th>最近运行</th><th>Key</th></tr>'+
+  rows.map(r=>'<tr><td>'+r.id+'</td><td class="cell-main">'+esc(r.product)+'</td>'+
+    '<td><span class="badge bd-'+esc(r.track)+'">'+esc(trk[r.track]||r.track)+'</span></td>'+
+    '<td>'+(+r.new_cnt||0)+'</td><td>'+fmt(r.last_run_at)+'</td><td class="cell-sub">'+esc(r.api_key)+'</td></tr>').join('')+'</table>'}
+
+function renderKbAll(rows){
+  const el=document.getElementById('kbAll');
+  if(!rows||!rows.length){el.innerHTML='<div class="empty">知识库为空 — builder 周跑入料中</div>';return}
+  el.innerHTML='<table><tr><th>ID</th><th>分类</th><th>来源</th><th>障碍</th><th>方案</th><th>采纳</th><th>验证</th></tr>'+
+  rows.map(r=>{const us=+r.usage_count||0,ef=+r.effective_count||0;
+    const rate=us>=5?(ef/us>=0.5?'✓':(ef/us>0?'⚠️':'⚠️ 低')):'样本不足';
+    return '<tr><td>#'+r.id+'</td><td>'+esc(r.category)+'</td><td>'+esc(r.source)+'</td>'+
+    '<td style="max-width:280px">'+esc(String(r.objection||'').slice(0,80))+'</td>'+
+    '<td style="max-width:280px">'+(r.solution?'<span style="color:var(--green)">✓</span> '+esc(String(r.solution).slice(0,70)):'<span style="color:var(--yellow)">待补方案</span>')+'</td>'+
+    '<td class="cell-sub">'+us+'/'+ef+' '+esc(rate)+'</td>'+
+    '<td>'+(r.verified?'<span style="color:var(--green)">✓ 已验</span>':'<span style="color:var(--yellow)">待验证</span>')+'</td></tr>'}).join('')+'</table>'}
+
 async function act(kind,id){
   const r=await api('api/action',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({kind,id})});
@@ -362,6 +447,10 @@ class Handler(BaseHTTPRequestHandler):
             if kind == "" or kind == "inbound":
                 data["inbound"] = _queue("inbound")
             return self._send(200, json.dumps(data, ensure_ascii=False).encode())
+        if path == "/api/subs":
+            return self._send(200, json.dumps(_subs(), ensure_ascii=False).encode())
+        if path == "/api/kb":
+            return self._send(200, json.dumps(_kb_all(), ensure_ascii=False).encode())
         if path.startswith("/api/email/"):
             try:
                 eid = int(path.rsplit("/", 1)[1])
