@@ -122,6 +122,11 @@ def _action(kind: str, payload: dict) -> tuple[bool, str]:
             c.execute("UPDATE emails SET status='approved', updated_at=? "
                       "WHERE id=?", (time.strftime("%Y-%m-%d %H:%M:%S"),
                                      payload["id"]))
+            c.execute("INSERT INTO decisions (action, entity_id, source, "
+                      "verdict, reason, created_at) "
+                      "VALUES ('邮件批准',?,?,?,?,?)",
+                      (str(payload["id"]), "控制台", "approve", "",
+                       time.strftime("%Y-%m-%d %H:%M:%S")))
         elif kind == "email_reject":
             c.execute("UPDATE emails SET status='closed', updated_at=? "
                       "WHERE id=?", (time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -136,10 +141,29 @@ def _action(kind: str, payload: dict) -> tuple[bool, str]:
             c.execute("UPDATE objection_kb SET verified=1 WHERE id=?",
                       (payload["id"],))
         elif kind == "kb_reject":
+            r = c.execute("SELECT objection FROM objection_kb WHERE id=?",
+                          (payload["id"],)).fetchone()
             c.execute("DELETE FROM objection_kb WHERE id=?", (payload["id"],))
+            c.execute("INSERT INTO decisions (action, entity_id, source, "
+                      "verdict, reason, created_at) "
+                      "VALUES ('知识库删除',?,?,?,?,?)",
+                      (str(payload["id"]), "控制台", "reject",
+                       str((r["objection"] if r else "")[:100]),
+                       time.strftime("%Y-%m-%d %H:%M:%S")))
         elif kind == "inbound_process":
-            c.execute("UPDATE inbound_mail SET processed=1 WHERE id=?",
-                      (payload["id"],))
+            # 2026-08-31 review 修复: inbound_mail 在 PG — 原实现用 SQLite
+            # 连接更新 PG 表 (必然失败 — 队列可见但标记动作无效)
+            import os as _os
+            _os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
+            from vibedollar_v2.pipeline.db import db_conn
+            pg = db_conn()
+            try:
+                pg.execute("UPDATE inbound_mail SET processed=1 WHERE id=?",
+                           (payload["id"],))
+                pg.commit()
+            finally:
+                pg.close()
+            return True, "ok"
         else:
             return False, f"未知动作 {kind}"
         c.commit()
@@ -210,8 +234,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _auth(self) -> bool:
-        if not OPS_KEY:
-            return True  # 未配置 key — 仅本机监听时可用 (安全由监听地址保证)
+        # 2026-08-31 review: OPS_KEY 为空时返回 True = 公网无鉴权 (nginx 代理
+        # 127.0.0.1 时等同裸奔) — 改为启动时强制 OPS_KEY (main sys.exit) —
+        # 此处直接比对 (OPS_KEY 已保证非空)
         return self.headers.get("X-Ops-Key", "") == OPS_KEY
 
     def do_GET(self):
@@ -268,7 +293,8 @@ if __name__ == "__main__":
     ap.add_argument("--host", default="127.0.0.1")
     args = ap.parse_args()
     if not OPS_KEY:
-        print("⚠️ OPS_KEY 未设置 — 仅本机访问可用 (建议 systemd Environment)")
+        sys.exit("ERROR: OPS_KEY 未设置 — 拒绝启动 (公网无鉴权风险 — "
+                 "systemd Environment/EnvironmentFile 必配 — 2026-08-31 review)")
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"Bd 控制台: http://{args.host}:{args.port}/ops.html")
     srv.serve_forever()
