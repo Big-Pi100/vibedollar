@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""objection_kb_builder — 销售障碍客服知识库构建器 (P4 内部话术库)。
+
+流程 (docs/marketing/objection-kb-design-20260831.md 架构节):
+  入料 4 端:
+    ① Arctic Shift posts/search — 障碍词命中 (banned/deleted/price/
+       expensive/refund/limit/cannot/blocked/no api/steep/overpriced...)
+       + 定向 subreddit (SaaS/indiehackers/Entrepreneur/marketing...)
+    ② comments/tree — 每候选帖评论 (社区解决方案)
+    ③ inbound_mail (PG — fetch_inbound 捕获) — LLM 判障碍 → source=inbound
+    ④ (预留) comp_01/sub278 词表 — 后续接入
+  LLM 提炼: 判障碍 + 分类 (7 类) + 提炼 {障碍, 社区共识方案, 证据 URL}
+  落表: objection_kb (objection_hash 去重 — source 标记)
+
+红线: 独立 Arctic Shift 采集 (不消费主程序候选池/不直连主库业务表 —
+inbound_mail 是营销自有数据 — followup_sender 同源)。接口漂移明确报错不降级。
+
+用法 (VPS cron 周跑):
+  python objection_kb_builder.py [--limit N] [--subr SUB,RED] [--dry-run]
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(_HERE)
+# 防遮蔽 (VPS 已知坑 — scripts/inspect.py 遮蔽标准库)
+if _HERE in sys.path:
+    sys.path.remove(_HERE)
+    sys.path.append(_HERE)
+for _base in (ROOT, "/opt/vibedollar"):
+    if _base not in sys.path:
+        sys.path.insert(0, _base)
+os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
+
+OBSTACLE_WORDS = (
+    "banned,deleted,price,expensive,refund,limit,cannot,blocked,"
+    "no api,steep,overpriced,stopped working,broke,support,"
+    "unsubscribed,canceled,cancelled,restricted,suspended"
+).split(",")
+
+DEFAULT_SUBREDDITS = ("SaaS", "indiehackers", "Entrepreneur", "marketing",
+                      "smallbusiness", "startups", "sales")
+
+CATEGORIES = ("封号", "联系障碍", "定价", "功能", "信任", "迁移", "数据")
+
+JUDGE_PROMPT = """你是销售障碍判定器。判断以下 Reddit 帖子/回复是否包含对某类
+工具或做法的【真实抱怨/疑虑/阻碍】（如被 ban、联系不到人、定价贵、功能缺失、
+数据问题、迁移困难等）。
+输出 JSON: {"objection": true|false, "category": "封号|联系障碍|定价|功能|
+信任|迁移|数据", "reason": "一句话"}" """
+
+DRAFT_PROMPT = """你是客服知识库提炼器。从 Reddit 帖子及评论中提炼【销售障碍 + 社区解决方案】。
+
+输入: 帖子标题/正文 + 评论列表
+输出 JSON:
+{"objection": "障碍一句话 (社区原话提炼)", "solution": "社区共识解决方案
+(有可行方案则提炼——无则空字符串)", "evidence_urls": ["证据帖 URL"],
+"category": "封号|联系障碍|定价|功能|信任|迁移|数据"}
+要求: objection 用社区原话风格 (不加工成营销话术) — solution 用社区实际
+讨论的方案 (不编造) — 无方案就空。"""
+
+
+def _llm_json(prompt: str, ctx: str, max_tokens: int = 400) -> dict:
+    from email_drafter import _llm_generate_text
+    text = _llm_generate_text(prompt, ctx, max_tokens=max_tokens)
+    m = re.search(r"\{.*\}", text, re.S)
+    if not m:
+        sys.exit(f"ERROR: LLM 未返回 JSON: {text[:120]} (不降级)")
+    return json.loads(m.group())
+
+
+def _as_get(path: str, params: dict, retries: int = 3) -> dict | None:
+    """Arctic Shift 请求 — 422/429 退避重试 (对齐 v3-backend: 422 瞬时、
+    429 限流 — 均瞬时)。耗尽返回 None — 调用方跳过 (批量任务不因限流全挂)。
+    结构性错误 (4xx 非 422/429, 5xx) 同样 None — 计 skipped。"""
+    import requests
+    H = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                       "AppleWebKit/537.36 Chrome/126.0 Safari/537.36"}
+    url = f"https://arctic-shift.photon-reddit.com/api/{path}"
+    for i in range(retries):
+        try:
+            r = requests.get(url, headers=H, timeout=20, params=params)
+            if r.status_code == 200:
+                return r.json()
+            # 422 瞬时 / 429 限流 — 退避重试
+            if r.status_code in (422, 429):
+                if i < retries - 1:
+                    time.sleep(5 * (i + 1) + 10)  # 15s/20s/25s
+                    continue
+            print(f"  ⚠️ Arctic Shift {path} HTTP {r.status_code} — 跳过")
+            return None
+        except Exception as e:  # noqa: BLE001
+            print(f"  ⚠️ Arctic Shift {path} 请求异常: {str(e)[:50]} — 跳过")
+            return None
+    print(f"  ⚠️ Arctic Shift {path} 重试耗尽 — 跳过")
+    return None
+
+
+def _search_posts(subreddits, days=90, limit=30) -> list[dict]:
+    """Arctic Shift posts/search — 障碍词命中 + 定向 sub。"""
+    out = []
+    import datetime
+    after = (datetime.datetime.utcnow()
+             - datetime.timedelta(days=days)).strftime("%Y-%m-%d")
+    for sub in subreddits:
+        for w in OBSTACLE_WORDS[:6]:  # 每 sub 前 6 词 — 控制量
+            try:
+                d = _as_get("posts/search", {
+                    "subreddit": sub, "after": after, "limit": min(limit, 100),
+                    "query": w, "fields": "id,title,selftext,url,subreddit,created_utc",
+                })
+                if d is None:
+                    continue
+                for p in (d.get("data") or []):
+                    out.append({
+                        "id": p.get("id"), "title": p.get("title", ""),
+                        "body": (p.get("selftext") or "")[:2000],
+                        "url": p.get("url", ""), "sub": p.get("subreddit", ""),
+                    })
+            except SystemExit:
+                raise
+            except Exception:  # noqa: BLE001
+                continue
+    return out
+
+
+def _fetch_comments(post_id: str, limit: int = 50) -> list[dict]:
+    d = _as_get("comments/tree", {"link_id": f"t3_{post_id}", "limit": limit})
+    out = []
+    if d is None:
+        return out
+    for item in (d.get("data") or []):
+        c = item.get("data") or {}
+        body = c.get("body")
+        if body and c.get("kind") != "more":
+            out.append({"body": body[:1500], "author": c.get("author", "")})
+    return out
+
+
+def _fetch_inbound(conn) -> list[dict]:
+    """inbound_mail (PG) — 回复中疑似障碍 (未 processed 或 B3 未处理)。"""
+    rows = conn.execute(
+        "SELECT id, sender, subject, body FROM inbound_mail "
+        "WHERE processed=0 AND subject ILIKE 'Re:%' ORDER BY id").fetchall()
+    return [dict(r) for r in rows]
+
+
+def _obj_hash(obj: str) -> str:
+    """去重键: md5(空白归一 objection.lower()) — 仅 objection (防分类漂移)。"""
+    norm = re.sub(r"\s+", " ", obj.strip().lower())
+    return hashlib.md5(norm.encode("utf-8")).hexdigest()
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="objection_kb_builder")
+    ap.add_argument("--limit", type=int, default=30, help="每 sub 每词帖数上限")
+    ap.add_argument("--subr", default=",".join(DEFAULT_SUBREDDITS),
+                    help="定向 subreddit (逗号分隔)")
+    ap.add_argument("--dry-run", action="store_true", help="不写库")
+    args = ap.parse_args()
+
+    from vibedollar_v2.pipeline.db import db_conn  # PG (inbound)
+    from marketing_db import connect as _mk, init_db
+
+    init_db()
+    mk = _mk()
+    pg = db_conn()
+    made = skipped = 0
+
+    # ① 障碍帖 (Arctic Shift 独立采集)
+    subs = [s.strip() for s in args.subr.split(",") if s.strip()]
+    posts = _search_posts(subs, limit=args.limit)
+    print(f"① 障碍帖 {len(posts)} 条 (subs: {len(subs)})")
+
+    # ② 评论 + ③ LLM 提炼
+    candidates = []
+    for p in posts[:12]:  # 首跑控制 12 帖 (LLM 成本)
+        if not p.get("id"):
+            continue
+        comments = _fetch_comments(p["id"])
+        ctx = (f"标题: {p.get('title','')}\n正文: {p.get('body','')[:800]}\n"
+               f"评论 ({len(comments)}):\n" +
+               "\n".join(f"- {c['body'][:200]}" for c in comments[:8]))
+        try:
+            j = _llm_json(JUDGE_PROMPT, ctx, max_tokens=150)
+            if not j.get("objection"):
+                skipped += 1
+                continue
+            r = _llm_json(DRAFT_PROMPT, ctx, max_tokens=300)
+        except SystemExit:
+            raise
+        except Exception as e:  # noqa: BLE001
+            print(f"  ⚠️ 提炼失败 {p['id']}: {str(e)[:60]}")
+            continue
+        candidates.append({
+            "category": r.get("category") or j.get("category") or "功能",
+            "objection": (r.get("objection") or "")[:500],
+            "solution": (r.get("solution") or "")[:1000],
+            "evidence_urls": r.get("evidence_urls") or [p.get("url", "")],
+            "source_sub": p.get("sub", ""),
+            "source": "community",
+        })
+
+    # ④ inbound 筛选 (source=inbound — 高置信)
+    for m in _fetch_inbound(pg):
+        ctx = f"主题: {m['subject']}\n回复:\n{m['body'][:1000]}"
+        try:
+            j = _llm_json(JUDGE_PROMPT, ctx, max_tokens=150)
+            if not j.get("objection"):
+                continue
+            r = _llm_json(DRAFT_PROMPT, ctx, max_tokens=300)
+        except Exception as e:  # noqa: BLE001
+            print(f"  ⚠️ inbound #{m['id']} 提炼失败: {str(e)[:60]}")
+            continue
+        candidates.append({
+            "category": r.get("category") or j.get("category") or "功能",
+            "objection": (r.get("objection") or "")[:500],
+            "solution": (r.get("solution") or "")[:1000],
+            "evidence_urls": r.get("evidence_urls") or [],
+            "source_sub": "inbound",
+            "source": "inbound",
+        })
+
+    # ⑤ 落表 (hash 去重)
+    for c in candidates:
+        if not c["objection"]:
+            continue
+        h = _obj_hash(c["objection"])
+        dup = mk.execute("SELECT 1 FROM objection_kb WHERE objection_hash=?",
+                         (h,)).fetchone()
+        if dup:
+            skipped += 1
+            continue
+        if args.dry_run:
+            print(f"  [dry-run] {c['category']} | {c['objection'][:50]}")
+            made += 1
+            continue
+        mk.execute(
+            "INSERT INTO objection_kb (category, objection, objection_hash, "
+            "solution, evidence_urls, source_sub, source, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (c["category"], c["objection"], h, c["solution"],
+             json.dumps(c["evidence_urls"], ensure_ascii=False),
+             c["source_sub"], c["source"], time.strftime("%Y-%m-%d %H:%M:%S")))
+        made += 1
+    mk.commit()
+    mk.close()
+    pg.close()
+    print(f"\n入库 {made} 条 (跳过 {skipped})" + (" [dry-run]" if args.dry_run else ""))
+
+
+if __name__ == "__main__":
+    main()
