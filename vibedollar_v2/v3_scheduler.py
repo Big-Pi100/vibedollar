@@ -82,8 +82,12 @@ def run_pipelines(cfg) -> dict:
     _pd_ran = False
     c = sub_pull._conn()
     try:
+        # 2026-08-31 营销优先排序 (用户 review 观察点2): 营销订阅 (mkt key —
+        # 端到端验证候选源) 排最前 — 5min 超时内优先处理; 普通订阅顺序后移
+        # 但 30min 一轮 + scored_posts 断点 — 总会处理无丢失。
         subs = c.execute(
-            "SELECT id FROM product_subs WHERE status='active'").fetchall()
+            "SELECT id FROM product_subs WHERE status='active' "
+            "ORDER BY (api_key LIKE 'vibedollar_mkt_%') DESC, id").fetchall()
     finally:
         c.close()
     # 1. 词驱动循环在前 (Plan C 打分优先 — 主路径质量)
