@@ -444,11 +444,19 @@ function renderHist(h){
 function renderSubs(rows){
   const el=document.getElementById('subs');
   if(!rows||!rows.length){el.innerHTML='<div class="empty">暂无 active 营销/竞品订阅</div>';return}
-  const trk={'cold':'敲门砖','hot':'内容源','comp':'竞品'};
-  el.innerHTML='<table><tr><th>ID</th><th>产品</th><th>轨道</th><th>新候选</th><th>最近运行</th><th>Key</th></tr>'+
-  rows.map(r=>'<tr><td>'+r.id+'</td><td class="cell-main">'+esc(r.product)+'</td>'+
-    '<td><span class="badge bd-'+esc(r.track)+'">'+esc(trk[r.track]||r.track)+'</span></td>'+
-    '<td>'+(+r.new_cnt||0)+'</td><td>'+fmt(r.last_run_at)+'</td><td class="cell-sub">'+esc(r.api_key)+'</td></tr>').join('')+'</table>'}
+  const groups={cold:[],hot:[],comp:[]};
+  rows.forEach(r=>{(groups[r.track]||groups.cold).push(r)});
+  const secs=[['cold','敲门砖轨道 (cold — 邮件找客户)'],['hot','内容源轨道 (hot — 需求文滚动源)'],['comp','竞品监控轨道 (comp — 永不退订)']];
+  let html='';
+  for(const [k,label] of secs){
+    const g=groups[k]||[];if(!g.length)continue;
+    const tot=g.reduce((s,r)=>s+(+r.new_cnt||0),0);
+    html+='<h3 style="margin:14px 0 8px;font-size:13px;color:var(--muted)">'+esc(label)+' ('+g.length+' 订阅 · 新候选 '+tot+')</h3>'+
+    '<table><tr><th>ID</th><th>产品</th><th>新候选</th><th>最近运行</th><th>Key</th></tr>'+
+    g.map(r=>'<tr><td>'+r.id+'</td><td class="cell-main">'+esc(r.product)+'</td>'+
+      '<td>'+(+r.new_cnt||0)+'</td><td>'+fmt(r.last_run_at)+'</td><td class="cell-sub">'+esc(r.api_key)+'</td></tr>').join('')+'</table>';
+  }
+  el.innerHTML=html}
 
 function renderKbAll(rows){
   const el=document.getElementById('kbAll');
