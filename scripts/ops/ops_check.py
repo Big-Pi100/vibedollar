@@ -425,6 +425,14 @@ try:
             "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND created_at LIKE ?",
             (sid, f"{today_ts}%")).fetchone()[0]
         # 达标判断: 候选积累足够 (存量+今日) 或 已交付达标
+        # comp 竞品监控订阅豁免 (2026-08-31): comp_01 key = 知识库入料端
+        # (永不退订 — B4 轨道感知) — 交付 0 是设计行为 (内部监控不消费
+        # 交付配额) — 原判定误报 WARN/LOW (sub285/278/287/288)
+        if "vibedollar_comp_" in str(key):
+            subs["per_sub"].append(
+                f"sub{sid}:{prod}|{tier}|候选{cand}+{cand_today}/日|"
+                f"交付{used}/{quota}|OK(comp豁免)")
+            continue
         met = (cand + cand_today >= 20) or (used >= quota)
         status = "OK" if met else ("WARN" if cand + cand_today >= 5 else "LOW")
         subs["per_sub"].append(
