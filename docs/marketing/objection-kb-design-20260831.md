@@ -19,6 +19,11 @@ Andrei 案例暴露 B3 跟进缺陷：泛泛"价值递送"解决不了真实销�
 
 客户叙事口径（公开可用）：*"Beyond leads, vibedollar surfaces the conversations that tell you what to fix — complaints and the workarounds people actually use."*——公开文案禁含内部机制（方案词/双维打分），但"优化线索"结果是可承诺的。
 
+**客户可见落点 = "What you can do with the data" 第四用途**（2026-08-31 用户定调）：
+- 官网 `site/index.html` §What you can do with the data 现有三用途（Customer interviews / First 100 customers / SEO & GEO optimization）→ **本方案 = 第四用途 Product optimization**（complaints + community workarounds → 修该修的 + 用真实社区答案答复客户疑虑）
+- 同步落点：`site/llms.txt`（同节）+ `docs/mcp-service-guide.md`（数据用途行）
+- ⚠️ **官网三处为生产资产——改动需单独授权**（2026-08-31 教训：未授权改官网被纠正——先落设计文档，官网更新待功能落地后另行请示）
+
 ## 数据源（盘点实证）
 
 | 源 | 数据 | 用途 |
