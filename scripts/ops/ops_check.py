@@ -568,19 +568,29 @@ try:
     _idx = _page("index.html")
     _issues = []
     # 首页 title 级检查 (2026-08-31 事故复盘: 原 body 检查 "Find the
-    # customers..." 被 blog 页 footer 品牌行共享 — 首页=blog 版时不触发 —
-    # 改为 title 级 "Find customers on Reddit" — blog 版 title 是 Blog —
-    # 唯一性验证通过 (index-overwrite-incident-20260831))
-    _home_title = (re.search(r"<title[^>]*>(.*?)</title>", _idx, re.S)
-                   .group(1).strip() if _idx else "")
+    # customers..." 被 blog 页 footer 品牌行共享 — 首页=blog 版时不触发。
+    # review 加固: 结构性检查 (title 非空 + 含 'vibedollar' + 非 'Blog' 前缀)
+    # — 对 B5 改 title 措辞鲁棒 — 不耦合业务文案; search None 保护)
+    _t = re.search(r"<title[^>]*>(.*?)</title>", _idx, re.S) if _idx else None
+    _home_title = _t.group(1).strip() if _t else ""
     OUT["site"]["home_title"] = _home_title[:80]
-    if "Find customers on Reddit" not in _home_title:
-        _issues.append(f"首页 title 异常: {_home_title[:40]}")
+    if not _home_title:
+        _issues.append("首页无 title 标签 (可能被覆盖为非 HTML)")
+    elif "vibedollar" not in _home_title.lower():
+        _issues.append(f"首页 title 缺品牌词: {_home_title[:40]}")
+    elif _home_title.startswith("Blog"):
+        _issues.append(f"首页 title 是 blog 版: {_home_title[:40]}")
     if "Indie Hacker Revenue" in _idx:
         _issues.append("首页是案例库版 (geo 误覆盖)")
     for _pg in ("pricing.html", "about.html", "blog/index.html", "sitemap.xml"):
         if not _page(_pg):
             _issues.append(f"缺页面 {_pg}")
+    # 对称加固 (review 建议3): pricing/about title 级检查 (同类多文件覆盖事故)
+    for _pg in ("pricing.html", "about.html"):
+        _pg_t = re.search(r"<title[^>]*>(.*?)</title>", _page(_pg), re.S)
+        _pg_title = _pg_t.group(1).strip() if _pg_t else ""
+        if _pg_title and "vibedollar" not in _pg_title.lower():
+            _issues.append(f"{_pg} title 缺品牌词: {_pg_title[:30]}")
     _blog = _page("blog/index.html")
     if _blog and "b2b-leadgen-reddit-demand" not in _blog:
         _issues.append("blog 目录页缺最新文 (b2b-leadgen)")

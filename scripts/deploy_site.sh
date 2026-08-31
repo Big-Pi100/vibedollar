@@ -56,10 +56,15 @@ for pair in "$@"; do
     fi
 done
 
-# ④ 公网冒烟 (关键页面 title 抽查 — 防"覆盖成功但破坏既有页面")
+# ④ 公网冒烟 (关键页面 title 内容抽查 — 防"覆盖成功但破坏既有页面" — 失败即中止)
 echo "④ 公网冒烟"
-curl -s -m 15 "https://vibedollar.net/?v=deploy_${TS}" | grep -o "<title>[^<]*</title>" | head -1 \
-    && echo "   首页 title 正常 (含 'Find customers')" \
-    || echo "   ⚠️ 首页 title 异常 — 检查是否破坏"
+_home_title=$(curl -s -m 15 "https://vibedollar.net/?v=deploy_${TS}" \
+    | grep -o "<title>[^<]*</title>" | head -1)
+if echo "$_home_title" | grep -q "Find customers"; then
+    echo "   首页 title 正常: $_home_title"
+else
+    echo "   ❌ 首页 title 异常: ${_home_title:-'无 title 标签'} — 中止部署"
+    exit 1
+fi
 
 echo "✅ 部署完成 (备份 site.bak_${TS}.tar.gz)"
