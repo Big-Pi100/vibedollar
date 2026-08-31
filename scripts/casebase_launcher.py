@@ -98,9 +98,7 @@ def _build_desc(c) -> str:
     if c["description"]:
         parts.append(c["description"])
     desc = " ".join(parts)
-    # 若仍 <20 词 — 补通用定位 (name: 产品名 + tagline 本身通常够)
-    if len(desc.split()) < 20:
-        desc = f"{c['name']}: {c['tagline']}. Independent software product for founders and small teams."
+    # 2026-08-31 review: <20 词由挑选层跳过 (宁缺勿猜) — 这里不补通用话术
     return desc[:4000]
 
 
@@ -129,6 +127,10 @@ def main():
         cands.append(c)
 
     # 挑选: 描述完整优先 (词数降序 — 组装 ≥20 词前提)
+    # 2026-08-31 review: <20 词案例**跳过不订阅** (宁缺勿猜 — 原实现
+    # 兜底补通用话术 "Independent software product..." — 词表生成基于
+    # 通用话术 → 订阅搜索跑偏全噪音 — 宁可少订阅不可假订阅)
+    cands = [c for c in cands if c["words"] >= 20]
     cands.sort(key=lambda c: c["words"], reverse=True)
     picks = cands[: args.n]
 
