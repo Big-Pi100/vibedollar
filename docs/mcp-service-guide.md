@@ -3,7 +3,7 @@
 > 版本：v1.5 ｜ 更新：2026-08-13
 > 面向：任何想用 vibedollar 数据做「市场验证 / 需求发现 / 竞品分析 / 产品点子评估」的 AI Agent 或开发者
 > 核心价值：**在 Reddit 上找客户（find customers on Reddit）**——持续发现正在找解决方案的潜在客户
-> 数据用途：目标客户访谈 / 前 100 位客户 / SEO-GEO 优化 / 产品优化（详见官网「What you can do with the data」）
+> 数据用途：目标客户访谈 / 前 100 位客户 / SEO-GEO 优化（详见官网「What you can do with the data」）
 
 ---
 
