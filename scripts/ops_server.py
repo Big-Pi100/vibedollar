@@ -272,8 +272,9 @@ def _action(kind: str, payload: dict) -> tuple[bool, str]:
                  "/opt/vibedollar/scripts/content_publisher.py",
                  "--publish", str(payload["id"])],
                 capture_output=True, text=True, timeout=300)
-            ok = "已发布" in r.stdout
-            if not ok:
+            # 2026-08-31 review: 判定改用退出码 (content_publisher sys.exit
+            # 0/1) — 原 stdout 字符串匹配脆弱 (编码/截断误判 — 已发布误报失败)
+            if r.returncode != 0:
                 return False, (r.stdout[-200:] or r.stderr[-200:])
             c.execute("INSERT INTO decisions (action, entity_id, source, "
                       "verdict, reason, created_at) "

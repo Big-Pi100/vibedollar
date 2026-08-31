@@ -33,7 +33,7 @@ else:
 # 状态常量 (C2 状态机 — 与表 status 对齐)
 EMAIL_STATUS = ("draft", "approved", "sent", "replied", "followed", "closed",
                 "needs_human")  # needs_human: 元认知兜底 b — B3 无法解决 → 人工回复队列 (2026-08-31)
-ARTICLE_STATUS = ("draft", "approved", "published")
+ARTICLE_STATUS = ("draft", "approved", "published", "rejected")  # rejected: 内容审批闸拒绝 (2026-08-31)
 SUB_STATUS = ("采集中", "候选足", "已触达", "有回复", "跟进中", "转化", "关闭")
 
 _SCHEMA = """

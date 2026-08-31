@@ -249,8 +249,11 @@ def main():
 
     # ── 内容审批闸: --publish 发布已审批文章 (2026-08-31) ──
     if args.publish:
-        return _publish_article(args.publish, _here, ROOT, sys.executable,
-                                insert_decision, connect)
+        # 2026-08-31 review: 退出码供 ops_server content_approve 判定
+        # (原返回 1 被丢弃 — 恒 0 — 控制台靠 stdout 字符串匹配脆弱)
+        sys.exit(0 if _publish_article(args.publish, _here, ROOT,
+                                       sys.executable,
+                                       insert_decision, connect) else 1)
 
     conn = connect()
     rows = conn.execute(
