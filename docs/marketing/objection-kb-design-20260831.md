@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS objection_kb (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     category TEXT NOT NULL,          -- 封号/联系障碍/定价/功能/信任/迁移/数据
     objection TEXT NOT NULL,         -- 障碍描述 (社区原话提炼)
+    objection_hash TEXT UNIQUE,      -- 去重键: md5(category+规范化 objection) (review 修复 — 上轮 L28 引用但表缺列)
     solution TEXT NOT NULL,          -- 社区共识解决方案
     evidence_urls TEXT DEFAULT '[]', -- JSON: 证据帖 URL
     source_sub TEXT DEFAULT '',      -- 来源 subreddit
@@ -47,6 +48,7 @@ CREATE TABLE IF NOT EXISTS objection_kb (
     verified INTEGER DEFAULT 0,      -- 人工确认 (可信条目)
     created_at TEXT NOT NULL
 );
+-- 落表前生成: hash = md5(category.lower() + "|" + objection.strip().lower())
 ```
 
 ## 应用（B3 跟进闭环）
@@ -89,6 +91,10 @@ CREATE TABLE IF NOT EXISTS objection_kb (
 
 ## 打分逻辑双维化（用户定调——评分核心扩展）
 
+> ⚠️ **服务端配合项**（review 标注）：双维打分落地的 `vibe_submit_score` 收双维字段、`vibe_leads` 返回 verdict 分型、客户订阅看板/报告含 improvement——**均为公网 MCP 服务端能力**。本地侧只能改 signal_lexicon 词表 + mkt_scoring prompt/提交结构。**实施时需服务端配合（单独排期/协调）**。
+
+> ⚠️ **原子变更**（review 标注）：方案词入池会污染 P1b mkt_scoring 的 relevant 判定（方案帖误判 lead）——**方案词扩展 + 双维打分 + 服务端分型必须一起上线**（原子变更），不能单独上方案词。
+
 ```
 现在:  score = 潜在客户度（购买意图——lead 一维）
 拓展:  双维:
@@ -101,22 +107,48 @@ CREATE TABLE IF NOT EXISTS objection_kb (
       none        → rejected
 ```
 
+**评分命名区分**（review 标注——防混淆）：
+| 名称 | 归属 | 含义 |
+|---|---|---|
+| 素材评分（relevance）| P1b mkt_scoring | 候选与订阅相关度（现状） |
+| 内容效果评分 | D5 反馈链 | 已发内容的表现 |
+| **优化价值评分（score_improve）** | 本设计 | 抱怨/方案的改进信号强度 |
+
 影响面：
-- signal_lexicon（词表加方案词）
-- mkt_scoring/vibe_submit_score（评分回传双维）
-- vibe_leads 返回（verdict 分型标记）
-- 客户交付（订阅报告/看板可含 improvement 分型）
+- signal_lexicon（词表加方案词）——**与双维打分原子上线**
+- mkt_scoring/vibe_submit_score（评分回传双维）——**服务端配合**
+- vibe_leads 返回（verdict 分型标记）——**服务端配合**
+- 客户交付（订阅报告/看板可含 improvement 分型）——**服务端配合**
 
 ## 保密红线
 
-知识库内容 = 社区公开讨论提炼——**公开文案禁含方法论**（vibedollar 侧话术用 public Reddit threads 口径）；知识库本身是内部资产（不入公开仓库文档）。"方案词/双维打分"属内部机制——**客户可见的只是结果**（优化线索帖），不见机制。
+- **设计文档在仓库 OK**（docs/marketing/——本文件）
+- **知识库数据（db 条目/证据帖）不入公开仓库**——内部资产
+- 公开文案禁含方法论（vibedollar 侧话术用 public Reddit threads 口径——与 A2/B2 一致）
+- "方案词/双维打分"属内部机制——**客户可见的只是结果**（优化线索帖），不见机制
 
-## 实施清单（更新）
+## 实施清单（阶段/依赖列 — review 标注）
 
-1. objection_kb 表（marketing_db 迁移）
-2. objection_kb_builder.py（采集→评论→提炼→落表——cron 周跑）
-3. B3 增强（起草匹配知识库——针对性回复）
-4. 首期种子（Andrei 条目手工 + builder 首跑）
-5. **词表方案词扩展**（signal_lexicon——解决/对比/经验类）
-6. **打分双维化**（score_improve + verdict 分型——评分核心改动）
-7. **客户消费层**（vibe_leads 返回分型 + 订阅看板/报告含 improvement）
+| # | 项 | 阶段 | 依赖/服务端 | 说明 |
+|---|---|---|---|---|
+| 1 | objection_kb 表（含 objection_hash 去重列）| **P4 跟进链** | 本地 | marketing_db 迁移 |
+| 2 | objection_kb_builder.py | P4 跟进链 | 本地 + Arctic Shift comments/tree | 采集→评论→提炼→落表——cron 周跑（P4 挂载）|
+| 3 | B3 增强（起草匹配知识库）| P4 跟进链 | 本地 | 匹配机制：障碍关键词初筛 + LLM 近义判定（review 验证项 3）|
+| 4 | 首期种子（Andrei 手工 + builder 首跑）| P4 跟进链 | 本地 | 冷启动 |
+| 5 | 词表方案词扩展（signal_lexicon）| **P4b 双维打分**（新阶段——原子变更）| 本地（词表）| **与 6/7 原子上线**（方案词入池污染 relevant——review）|
+| 6 | 打分双维化（score_improve + verdict）| P4b | **服务端配合**（vibe_submit_score 收双维）| 评分核心改动 |
+| 7 | 客户消费层（vibe_leads 分型 + 看板）| P4b | **服务端配合** | 客户交付 |
+
+> **5-7 原子变更**：词表 + 双维打分 + 服务端分型一起上线——单独上方案词会污染现有 lead 评分。
+> **主文档同步**（review 标注）：实施时同步 `marketing-automation-system-design-20260830.md` —— A0 表清单（9→10 张）+ B3 章节知识库增强 + C3 决策预算（builder/B3 的 LLM 调用）+ P4 阶段。
+
+## 附录：Arctic Shift 评论接口验证证据（review 固化）
+
+```
+GET https://arctic-shift.photon-reddit.com/api/comments/tree
+    ?link_id=t3_1rpsdp5&limit=50
+HTTP 200 → {"data": [{"kind": "t1", "data": {id, body, author, score, ...}}, ...]}
+实测: t3_1rpsdp5 (Cold outreach: Worth it or not?) → 27 条评论 ✓
+变体: /api/comments/search?link_id={id无t3前缀}&limit=100 (ID 查找)
+注意: 接口漂移会断链 — builder 采集失败时明确报错 (不降级)
+```
