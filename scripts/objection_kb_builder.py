@@ -76,10 +76,20 @@ def _llm_json(prompt: str, ctx: str, max_tokens: int = 400) -> dict:
     return json.loads(m.group())
 
 
+_RATE_FAILS = 0          # 连续限流计数 (全局限流熔断 — 2026-08-31)
+_RATE_MAX = 5            # 连续 5 次 422/429 → 熔断 (暂停 120s 后继续)
+_RATE_BREAK = 120
+
+
 def _as_get(path: str, params: dict, retries: int = 3) -> dict | None:
-    """Arctic Shift 请求 — 422/429 退避重试 (对齐 v3-backend: 422 瞬时、
-    429 限流 — 均瞬时)。耗尽返回 None — 调用方跳过 (批量任务不因限流全挂)。
-    结构性错误 (4xx 非 422/429, 5xx) 同样 None — 计 skipped。"""
+    """Arctic Shift 请求 — 422/429 退避重试 + 全局限流熔断 (2026-08-31)。
+
+    晚间高峰 Arctic Shift 422 密集 — 原 15/20/25s×3 次×多词多 sub 累积
+    死等 (30min+ 空转 — exit 124)。优化:
+      ① 连续限流计数 — 连续 5 次 422/429 → 熔断暂停 120s (给限流恢复窗口)
+      ② 熔断恢复后仍限流 → 返回 None 跳过 (不无限重试 — 批量继续)
+    结构性错误 (其他 4xx/5xx) 同样 None — 计 skipped。"""
+    global _RATE_FAILS
     import requests
     H = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                        "AppleWebKit/537.36 Chrome/126.0 Safari/537.36"}
@@ -88,11 +98,17 @@ def _as_get(path: str, params: dict, retries: int = 3) -> dict | None:
         try:
             r = requests.get(url, headers=H, timeout=20, params=params)
             if r.status_code == 200:
+                _RATE_FAILS = 0  # 成功 — 重置熔断计数
                 return r.json()
-            # 422 瞬时 / 429 限流 — 退避重试
             if r.status_code in (422, 429):
+                _RATE_FAILS += 1
+                if _RATE_FAILS >= _RATE_MAX:
+                    print(f"  🔥 连续限流 {_RATE_FAILS} 次 — 熔断暂停 {_RATE_BREAK}s")
+                    time.sleep(_RATE_BREAK)
+                    _RATE_FAILS = 0  # 熔断后重置 — 给恢复窗口
+                    continue  # 熔断后重试本次
                 if i < retries - 1:
-                    time.sleep(5 * (i + 1) + 10)  # 15s/20s/25s
+                    time.sleep(5 * (i + 1) + 5)  # 10s/15s/20s (比原稍快)
                     continue
             print(f"  ⚠️ Arctic Shift {path} HTTP {r.status_code} — 跳过")
             return None
@@ -112,6 +128,7 @@ def _search_posts(subreddits, days=90, limit=30) -> list[dict]:
     for sub in subreddits:
         for w in OBSTACLE_WORDS[:6]:  # 每 sub 前 6 词 — 控制量
             try:
+                print(f"  [搜索] r/{sub} 词 '{w}' ...", flush=True)
                 d = _as_get("posts/search", {
                     "subreddit": sub, "after": after, "limit": min(limit, 100),
                     "query": w, "fields": "id,title,selftext,url,subreddit,created_utc",
