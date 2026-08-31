@@ -173,60 +173,161 @@ def _action(kind: str, payload: dict) -> tuple[bool, str]:
 
 
 HTML = """<!DOCTYPE html>
-<html lang="zh"><head><meta charset="utf-8"><title>vibedollar 运营控制台</title>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>vibedollar 运营控制台</title>
 <style>
-body{font-family:system-ui;background:#12151a;color:#e8eaed;margin:0;padding:20px}
-h1{font-size:20px} h2{font-size:16px;margin-top:24px}
-.cards{display:flex;flex-wrap:wrap;gap:10px}
-.card{background:#1c2128;border:1px solid #2d333b;border-radius:8px;padding:12px 16px;min-width:120px}
-.card .n{font-size:24px;font-weight:700}.card .k{font-size:12px;color:#9aa4b2}
-table{width:100%;border-collapse:collapse;margin-top:8px;background:#1c2128;border-radius:8px}
-th,td{padding:8px 12px;border-bottom:1px solid #2d333b;font-size:13px;text-align:left}
-th{color:#9aa4b2;font-weight:600}
-button{background:#2f81f7;color:#fff;border:0;border-radius:6px;padding:6px 14px;cursor:pointer;margin-right:6px}
-button.gray{background:#444c56}button.red{background:#da3633}
-.warn{color:#f0b429}
-pre{white-space:pre-wrap;background:#0d1117;padding:10px;border-radius:6px;font-size:12px}
-#keybox{margin:20px 0}
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2128;--border:#2d333b;--text:#e6edf3;
+--muted:#8b949e;--blue:#2f81f7;--green:#3fb950;--yellow:#d29922;--red:#f85149;
+--purple:#a371f7;--radius:10px}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+background:var(--bg);color:var(--text);min-height:100vh}
+.wrap{max-width:1200px;margin:0 auto;padding:24px 28px 60px}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;
+padding:16px 20px;background:var(--panel);border:1px solid var(--border);
+border-radius:var(--radius);margin-bottom:20px}
+header h1{font-size:17px;font-weight:700;letter-spacing:.2px}
+header .sub{font-size:12px;color:var(--muted);margin-top:2px}
+.hd-actions{display:flex;gap:8px;align-items:center}
+input{background:var(--panel2);border:1px solid var(--border);color:var(--text);
+border-radius:6px;padding:7px 10px;font-size:13px;outline:none;width:280px}
+input:focus{border-color:var(--blue)}
+button{background:var(--blue);color:#fff;border:0;border-radius:6px;padding:7px 14px;
+font-size:13px;font-weight:600;cursor:pointer;transition:opacity .15s}
+button:hover{opacity:.88}button.ghost{background:var(--panel2);color:var(--text);border:1px solid var(--border)}
+button.danger{background:var(--red)}button.ok{background:var(--green)}
+h2{font-size:15px;font-weight:700;margin:28px 0 14px;display:flex;align-items:center;gap:8px}
+h2 .cnt{font-size:12px;color:var(--muted);font-weight:400}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);
+padding:16px 18px;position:relative;overflow:hidden}
+.card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--card-c,var(--blue))}
+.card .n{font-size:26px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+.card .k{font-size:12px;color:var(--muted);margin-top:6px}
+.card.warn .n{color:var(--yellow)}.card.alert .n{color:var(--red)}.card.good .n{color:var(--green)}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--border);
+border-radius:var(--radius);overflow:hidden;margin-bottom:8px}
+th{background:var(--panel2);color:var(--muted);font-size:12px;font-weight:600;
+text-align:left;padding:10px 14px;border-bottom:1px solid var(--border)}
+td{padding:11px 14px;border-bottom:1px solid var(--border);font-size:13px;vertical-align:top}
+tr:last-child td{border-bottom:0}tr:hover td{background:#1a2029}
+.badge{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:600}
+.bd-draft{background:#2d333b;color:var(--muted)}.bd-needs_human{background:#4d3200;color:var(--yellow)}
+.bd-approved{background:#1f3a5f;color:#79c0ff}.bd-sent{background:#1f3b2c;color:var(--green)}
+.bd-replied{background:#3a2145;color:#d2a8ff}
+.empty{color:var(--muted);font-size:13px;padding:14px;background:var(--panel);
+border:1px solid var(--border);border-radius:var(--radius)}
+.cell-main{font-weight:600;font-size:13px}.cell-sub{color:var(--muted);font-size:12px;margin-top:3px}
+.detail{background:#0a0d12;border:1px solid var(--border);border-radius:8px;
+padding:12px 14px;margin-top:8px;font-size:12px;line-height:1.6;display:none}
+.detail.open{display:block}
+.detail pre{white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#c9d1d9}
+.lbl{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.5px;margin:8px 0 3px}
+.toast{position:fixed;right:24px;bottom:24px;background:var(--panel2);border:1px solid var(--border);
+border-radius:8px;padding:12px 18px;font-size:13px;z-index:99;opacity:0;transition:opacity .25s;
+box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.toast.show{opacity:1}.toast.ok{border-color:var(--green)}.toast.err{border-color:var(--red)}
+.sec{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:768px){.wrap{padding:14px}.hd-actions{flex-direction:column;align-items:stretch}
+input{width:100%}}
 </style></head><body>
-<h1>vibedollar 运营控制台 <span style="font-size:12px;color:#9aa4b2">(Bd — 人工介入统一入口)</span></h1>
-<div id="keybox">操作 Key: <input id="key" type="password" placeholder="X-Ops-Key">
-<button onclick="saveKey()">保存</button></div>
-<button onclick="loadAll()">刷新</button>
+<div class="wrap">
+<header>
+  <div><h1>vibedollar 运营控制台</h1><div class="sub">Bd — 人工介入统一入口 · 仪表盘 / 工作台 / 审计</div></div>
+  <div class="hd-actions">
+    <input id="key" type="password" placeholder="操作 Key (X-Ops-Key)">
+    <button onclick="saveKey()">保存</button>
+    <button class="ghost" onclick="loadAll()">刷新</button>
+  </div>
+</header>
+
 <h2>一、仪表盘</h2><div class="cards" id="cards"></div>
+
 <h2>二、工作台</h2>
-<h3>待审批邮件 (draft/needs_human)</h3>
-<div id="emails"></div>
-<h3>知识库待验证</h3><div id="kb"></div>
-<h3>未处理 inbound</h3><div id="inbound"></div>
+<h3 style="margin:0 0 10px;font-size:13px;color:var(--muted)">待审批邮件</h3><div id="emails"></div>
+<h3 style="margin:20px 0 10px;font-size:13px;color:var(--muted)">知识库待验证</h3><div id="kb"></div>
+<h3 style="margin:20px 0 10px;font-size:13px;color:var(--muted)">未处理 inbound</h3><div id="inbound"></div>
+</div>
+<div class="toast" id="toast"></div>
 <script>
 let KEY=localStorage.getItem('ops_key')||'';
-function saveKey(){KEY=document.getElementById('key').value.trim();localStorage.setItem('ops_key',KEY);loadAll()}
+function saveKey(){KEY=document.getElementById('key').value.trim();localStorage.setItem('ops_key',KEY);
+toast('Key 已保存','ok');loadAll()}
+function toast(msg,kind){const t=document.getElementById('toast');t.textContent=msg;
+t.className='toast show '+(kind||'');setTimeout(()=>t.className='toast',2200)}
 async function api(path,opt={}){opt.headers=opt.headers||{};opt.headers['X-Ops-Key']=KEY;
-// 相对路径 (nginx /ops/ 代理只匹配 /ops/* — 绝对 /api/ 会 404 — 2026-08-31 fix)
 const rel=path.replace(/^\\//,'');
-const r=await fetch(rel,opt);const d=await r.json();if(d.error)alert(d.error);return d}
-function esc(s){return (typeof s==='string'?s:JSON.stringify(s)||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+const r=await fetch(rel,opt);let d;try{d=await r.json()}catch(e){d={error:'bad response'}}
+if(r.status===401){toast('Key 无效 — 请重新输入','err');return null}
+if(d&&d.error){toast(String(d.error),'err');return null}return d}
+function esc(s){return (typeof s==='string'?s:JSON.stringify(s)||'').replace(/[&<>"]/g,
+c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function badge(st){const m={'draft':'待审批','needs_human':'待人工回复','approved':'已批准',
+'sent':'已发送','replied':'已回复','closed':'已关闭'};
+return '<span class="badge bd-'+esc(st)+'">'+esc(m[st]||st)+'</span>'}
+function fmt(t){return t?String(t).slice(0,16):'-'}
 async function loadAll(){
-  const ov=await api('api/overview');const q=await api('api/queue?all=1');
-  document.getElementById('cards').innerHTML=Object.entries(ov).filter(([k])=>k!=='ts')
-    .map(([k,v])=>'<div class="card"><div class="n">'+esc(typeof v==='object'?JSON.stringify(v):v)+'</div><div class="k">'+esc(k)+'</div></div>').join('');
-  const em=q.emails||[];document.getElementById('emails').innerHTML=em.length?table(em,'emails'):'<p>无</p>';
-  const kb=q.kb||[];document.getElementById('kb').innerHTML=kb.length?table(kb,'kb'):'<p>无</p>';
-  const ib=q.inbound||[];document.getElementById('inbound').innerHTML=ib.length?table(ib,'inbound'):'<p>无</p>';}
-function table(rows,kind){return '<table><tr>'+Object.keys(rows[0]).map(k=>'<th>'+esc(k)+'</th>').join('')+'<th>操作</th></tr>'+rows.map(r=>{
-  const id=r.id;
-  let btns='';
-  if(kind==='emails'){btns='<button onclick="act(\\'email_approve\\','+id+')">批准</button><button class="red" onclick="act(\\'email_reject\\','+id+')">拒绝</button>'}
-  if(kind==='kb'){btns='<button onclick="act(\\'kb_verify\\','+id+')">验证</button><button class="red" onclick="act(\\'kb_reject\\','+id+')">删除</button>'}
-  if(kind==='inbound'){btns='<button class="gray" onclick="act(\\'inbound_process\\','+id+')">标记处理</button>'}
-  return '<tr>'+Object.values(r).map(v=>'<td>'+esc(String(v).slice(0,80))+'</td>').join('')+'<td>'+btns+'</td></tr>'}).join('')+'</table>'}
-async function act(kind,id){const r=await api('api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,id})});
-  if(!r.error){loadAll()}}
+  const ov=await api('api/overview');if(!ov)return;
+  const q=await api('api/queue?all=1');
+  // 仪表盘卡
+  const cards=[['待审批邮件',ov['待审批'],'warn'],['人工回复',ov['人工回复'],'warn'],
+    ['已发送',ov['已发'],'good'],['订阅',ov['订阅']],['邮件总数',ov['邮件']],
+    ['知识库',ov['知识库']],['待验证',ov['待验证'],'warn'],['内容',ov['内容']],
+    ['待发布',ov['待发布']]];
+  document.getElementById('cards').innerHTML=cards.map(([k,v,c])=>
+    '<div class="card '+(c||'')+'" style="--card-c:'+
+    ({warn:'var(--yellow)',good:'var(--green)',alert:'var(--red)'}[c]||'var(--blue)')+'">'+
+    '<div class="n">'+esc(v)+'</div><div class="k">'+esc(k)+'</div></div>').join('');
+  renderEmail(q.emails||[]);renderKb(q.kb||[]);renderInbound(q.inbound||[]);}
+function renderEmail(rows){
+  const el=document.getElementById('emails');
+  if(!rows.length){el.innerHTML='<div class="empty">暂无待审批邮件</div>';return}
+  el.innerHTML='<table><tr><th>ID</th><th>收件人</th><th>主题</th><th>状态</th><th>创建</th><th>操作</th></tr>'+
+  rows.map(r=>'<tr><td>#'+r.id+'</td><td class="cell-main">'+esc(r.to_addr)+'</td>'+
+    '<td class="cell-main" style="max-width:340px;word-break:break-all">'+esc(r.subject)+'</td>'+
+    '<td>'+badge(r.status)+'</td><td>'+fmt(r.created_at)+'</td>'+
+    '<td><div class="sec"><button onclick="showEmail('+r.id+')">详情</button>'+
+    (r.status==='draft'?'<button class="ok" onclick="act(\'email_approve\','+r.id+')">批准</button>':'')+
+    '<button class="danger" onclick="act(\'email_reject\','+r.id+')">拒绝</button></div></td></tr>').join('')+'</table>'}
+async function showEmail(id){
+  const e=await api('api/email/'+id);if(!e)return;
+  const dlg=document.createElement('div');dlg.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:50';
+  dlg.onclick=(ev)=>{if(ev.target===dlg)dlg.remove()};
+  let log='';try{const l=JSON.parse(e.decision_log||'{}');log=Object.entries(l).map(([k,v])=>'<span class="lbl">'+esc(k)+'</span><pre>'+esc(typeof v==='string'?v:JSON.stringify(v,null,2))+'</pre>').join('')}catch(err){log='<pre>'+esc(e.decision_log||'')+'</pre>'}
+  dlg.innerHTML='<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;max-width:640px;width:90%;max-height:82vh;overflow:auto;padding:24px">'+
+    '<h3 style="font-size:15px;margin-bottom:14px">邮件 #'+e.id+' — '+badge(e.status)+'</h3>'+
+    '<div class="lbl">收件人</div><div class="cell-main">'+esc(e.to_addr)+'</div>'+
+    '<div class="lbl">主题</div><div class="cell-main">'+esc(e.subject)+'</div>'+
+    '<div class="lbl">正文</div><pre style="white-space:pre-wrap;font-size:13px;line-height:1.7">'+esc(e.body)+'</pre>'+
+    '<div class="lbl">决策记录</div>'+log+
+    '<div style="margin-top:18px;display:flex;gap:10px">'+
+    (e.status==='draft'?'<button class="ok" onclick="act(\'email_approve\','+e.id+');document.body.removeChild(this.parentNode.parentNode.parentNode.parentNode)">批准</button>':'')+
+    '<button class="danger" onclick="act(\'email_reject\','+e.id+');document.body.removeChild(this.parentNode.parentNode.parentNode.parentNode)">拒绝</button>'+
+    '<button class="ghost" onclick="this.closest(\'div\').parentNode.remove()">关闭</button></div></div>';
+  document.body.appendChild(dlg)}
+function renderKb(rows){
+  const el=document.getElementById('kb');
+  if(!rows.length){el.innerHTML='<div class="empty">暂无待验证条目</div>';return}
+  el.innerHTML='<table><tr><th>ID</th><th>分类</th><th>障碍</th><th>来源</th><th>方案</th><th>操作</th></tr>'+
+  rows.map(r=>'<tr><td>#'+r.id+'</td><td>'+esc(r.category)+'</td>'+
+    '<td style="max-width:300px">'+esc(String(r.objection||'').slice(0,90))+'</td>'+
+    '<td>'+esc(r.source)+'</td>'+
+    '<td style="max-width:240px">'+(r.solution?'<span style="color:var(--green)">✓ 有方案</span>':'<span style="color:var(--yellow)">待补方案</span>')+'</td>'+
+    '<td><div class="sec"><button class="ok" onclick="act(\'kb_verify\','+r.id+')">验证</button>'+
+    '<button class="danger" onclick="act(\'kb_reject\','+r.id+')">删除</button></div></td></tr>').join('')+'</table>'}
+function renderInbound(rows){
+  const el=document.getElementById('inbound');
+  if(!rows.length){el.innerHTML='<div class="empty">暂无未处理回复</div>';return}
+  el.innerHTML='<table><tr><th>ID</th><th>发件人</th><th>主题</th><th>操作</th></tr>'+
+  rows.map(r=>'<tr><td>#'+r.id+'</td><td class="cell-main">'+esc(r.sender)+'</td>'+
+    '<td>'+esc(r.subject)+'</td>'+
+    '<td><button class="ghost" onclick="act(\'inbound_process\','+r.id+')">标记处理</button></td></tr>').join('')+'</table>'}
+async function act(kind,id){
+  const r=await api('api/action',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({kind,id})});
+  if(r&&r.ok){toast('操作成功','ok');loadAll()}else if(r){toast(r.msg||'操作失败','err')}}
 loadAll();
 </script></body></html>"""
-
-
 class Handler(BaseHTTPRequestHandler):
     def _send(self, code: int, body: bytes, ctype: str = "application/json"):
         self.send_response(code)
