@@ -44,7 +44,7 @@ A0 数据契约（模块间传什么——2026-08-30 review 补全 + SQLite 定�
      队列/素材/决策/指标统一入库——替代 queue/*.json 双轨）
      表:
        emails      待发邮件队列（subject/body/to/product/evidence/
-                    status draft|approved|sent|replied|followed|closed（C2 全生命周期）/decision_log/
+                    status draft|approved|sent|replied|followed|closed|needs_human（C2 全生命周期——needs_human = 元认知兜底 b 人工回复队列——2026-08-31）/decision_log/
                      resend_id+message_id 发送记录——幂等键）
        articles    待发文章队列（title/evidence/keywords/status draft|approved|published/决策）
        subscriptions 待订阅清单（case/sub/email/官网确认状态/status
@@ -348,6 +348,8 @@ B6 案例复盘器 case_study_gen.py（低优先级——信任放大）
    - 待审批邮件: 列表 → 打开（evidence/理由——决策记录）→
      批准/拒绝/编辑（= approve_drafts CLI 等价 API——marketing.db status
      流转 draft→approved→sent）
+   - 待人工回复（needs_human——2026-08-31 元认知兜底 b）: B3 无法解决的
+     回复队列 → 人工起草/回复（处理后回 replied/closed）
    - 待发布内容: 同上（含 humanizer 标记——语种/em dash 检查显示）
    - 待分发内容包: 一键复制（数据卡/故事/洞察文本——人复制去社区）
    - 分发回填（D6——2026-08-30 用户定调）: 发帖后填互动数据
@@ -478,6 +480,8 @@ C1 主调度 marketing_flow.py（cron 每日 06:00）
 C2 状态机
    每个订阅: 采集中 → 候选足 → 已触达 → 有回复 → 跟进中 → 转化/关闭
    每条邮件: 草稿 → 待发 → 已发 → 有回复 → 跟进 → 关闭
+   （分支——元认知兜底 b: B3 无法解决 → needs_human 人工回复队列
+     → 人工处理后回 replied/closed——2026-08-31）
 
 C3 指标与告警
    邮件: 发送数/回复率/转化（marketing.db.emails + inbound）
@@ -526,17 +530,6 @@ D5 创作优化 loop（2026-08-30 用户定调——类比 vibedollar 评分→�
       - 邮件: 回复率（marketing.db.emails↔inbound——D2 同源）
    ② 表现 → 创作参数优化（类比词表迭代——存 marketing.db）:
       - 高表现文章话题 → 同类选题权重 +（热度基因/词表调整）
-
-📌 知识库供给关系（2026-08-31 审视补——objection_kb 在反馈闭环的位置）:
-   objection_kb = D2/D3/D5 的【输入素材层】——不重叠:
-   - D2（回复率聚合——"哪个产品回复多"）↔ 知识库 inbound 筛选
-     （"回复里有什么障碍"）——同一 inbound 流两个视角（同源不同用）
-   - D3（表现驱动——"写什么话题"）← 知识库供"话题里有什么真痛点"
-   - D5（参数驱动——"怎么写"）← 知识库供"该写什么语言"（障碍措辞——
-     A2 模板价值句/相关性句）
-   - 消费方: B5 FAQ / A3 选题 / A4 竞品弱点 / A2 措辞（各并入自身预算
-     ——C3 已含 builder/B3）
-   - 见 docs/marketing/objection-kb-design-20260831.md（内容供给出口节）
       - 低表现文章 → 分析（证据质量？词表偏差？措辞？）→ 调整
       - 邮件回复率低 → 调模板措辞/证据选材标准
       - 创作参数表（词表权重/选题阈值/模板变量）——loop 迭代更新
@@ -617,6 +610,18 @@ D6 分发监控（2026-08-30 用户定调——最重要——Reddit 等平台�
      D0 = 自有渠道指标（SEO 收录/邮件回复/转化——metrics）
      D6 = 外部平台发帖指标（Reddit/IH/X 互动——distributions）
      → 两者合流（metrics 完整反馈——内容质量从自有+外部双向验证）
+
+📌 知识库供给关系（2026-08-31 审视补——objection_kb 在反馈闭环的位置——
+   D 章节末尾总览——不打断 D5）:
+   objection_kb = D2/D3/D5 的【输入素材层】——不重叠:
+   - D2（回复率聚合——"哪个产品回复多"）↔ 知识库 inbound 筛选
+     （"回复里有什么障碍"）——同一 inbound 流两个视角（同源不同用）
+   - D3（表现驱动——"写什么话题"）← 知识库供"话题里有什么真痛点"
+   - D5（参数驱动——"怎么写"）← 知识库供"该写什么语言"（障碍措辞——
+     A2 模板价值句/相关性句）
+   - 消费方: B5 FAQ / A3 选题 / A4 竞品弱点 / A2 措辞（各并入自身预算
+     ——C3 已含 builder/B3）
+   - 见 docs/marketing/objection-kb-design-20260831.md（内容供给出口节）
 ```
 
 ## 三、与底座的关系（不重造——复用清单）
