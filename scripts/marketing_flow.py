@@ -67,6 +67,9 @@ def stage_2b(dry: bool) -> dict:
     return _run("mkt_scoring.py", [], timeout=400)
 
 
+FLOW_STATS = {"llm_calls": 0}  # 营销 KPI — 当日 LLM 调用计数 (2026-08-31)
+
+
 def stage_3(dry: bool) -> dict:
     """决策: A1 选材 → A2 草稿 (未生成正文的 draft 补正文)。"""
     if dry:
@@ -86,6 +89,7 @@ def stage_3(dry: bool) -> dict:
             r2["ok"] = False
             r2["err"] = rr["tail"]
             break
+        FLOW_STATS["llm_calls"] += 1  # 营销 KPI 成本估算 (2026-08-31)
     return {"select": r1, "draft": r2}
 
 
@@ -116,6 +120,32 @@ def stage_5(dry: bool) -> dict:
             "ON CONFLICT(date, key) DO UPDATE SET value=excluded.value",
             (time.strftime("%Y-%m-%d"), "flow_daily",
              json.dumps(metric, ensure_ascii=False),
+             time.strftime("%Y-%m-%d %H:%M:%S")))
+        # 营销 KPI (2026-08-31 — mkt_daily — 控制台营销健康卡)
+        _today = time.strftime("%Y-%m-%d")
+        _wk = time.strftime("%Y-%m-%d", time.localtime(time.time() - 7 * 86400))
+        _replied = mk.execute(
+            "SELECT COUNT(*) FROM emails WHERE status='replied'").fetchone()[0]
+        _draft = mk.execute(
+            "SELECT COUNT(*) FROM emails WHERE status='draft'").fetchone()[0]
+        _human = mk.execute(
+            "SELECT COUNT(*) FROM emails WHERE status='needs_human'").fetchone()[0]
+        _kb_wk = mk.execute(
+            "SELECT COUNT(*) FROM objection_kb WHERE created_at >= ?",
+            (_wk,)).fetchone()[0]
+        _sent_today = mk.execute(
+            "SELECT COUNT(*) FROM emails WHERE status='sent' AND created_at >= ?",
+            (_today,)).fetchone()[0]
+        mkt = {"sent_today": _sent_today, "replied_total": _replied,
+               "draft": _draft, "needs_human": _human,
+               "kb_new_week": _kb_wk, "llm_calls": FLOW_STATS.get("llm_calls", 0),
+               "llm_cost_est": round(FLOW_STATS.get("llm_calls", 0) * 0.02, 2),
+               "ts": _today}
+        mk.execute(
+            "INSERT INTO metrics (date, key, value, created_at) VALUES (?,?,?,?) "
+            "ON CONFLICT(date, key) DO UPDATE SET value=excluded.value",
+            (_today, "mkt_daily",
+             json.dumps(mkt, ensure_ascii=False),
              time.strftime("%Y-%m-%d %H:%M:%S")))
         mk.commit()
     finally:

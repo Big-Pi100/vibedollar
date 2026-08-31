@@ -79,12 +79,16 @@ def _overview() -> dict:
         m = c.execute(
             "SELECT value FROM metrics WHERE key='flow_daily' AND date=?",
             (time.strftime("%Y-%m-%d"),)).fetchone()
+        _mk = c.execute(
+            "SELECT value FROM metrics WHERE key='mkt_daily' AND date=?",
+            (time.strftime("%Y-%m-%d"),)).fetchone()
         return {
             "订阅": n_active, "待订阅": n_sub, "邮件": n_email, "待审批": n_draft,
             "人工回复": n_human, "已发": n_sent,
             "知识库": n_kb, "待验证": n_kb_v,
             "内容": n_art, "待发布": n_art_draft,
             "flow_daily": json.loads(m["value"]) if m else {},
+            "mkt_daily": json.loads(_mk["value"]) if _mk else {},
             "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
         }
     finally:
@@ -336,6 +340,8 @@ input{width:100%}}
 </header>
 
 <h2>一、仪表盘</h2><div class="cards" id="cards"></div>
+<h3 style="margin:18px 0 8px;font-size:13px;color:var(--muted)">营销健康 (今日 C1)</h3>
+<div class="cards" id="mktCards"></div>
 
 <h2>二、工作台</h2>
 <h3 style="margin:0 0 10px;font-size:13px;color:var(--muted)">待审批邮件</h3><div id="emails"></div>
@@ -380,9 +386,21 @@ async function loadAll(){
     '<div class="card '+(c||'')+'" style="--card-c:'+
     ({warn:'var(--yellow)',good:'var(--green)',alert:'var(--red)'}[c]||'var(--blue)')+'">'+
     '<div class="n">'+esc(v)+'</div><div class="k">'+esc(k)+'</div></div>').join('');
+  renderMktCards(ov.mkt_daily||{});
   renderEmail(q.emails||[]);renderKb(q.kb||[]);renderInbound(q.inbound||[]);
   renderSubs(await api('api/subs'));window._kbRows=await api('api/kb');renderKbAll(window._kbRows);
   renderHist(await api('api/history'));}
+function renderMktCards(mk){
+  const el=document.getElementById('mktCards');
+  const cards=[['今日发送',mk.sent_today||0,'good'],['累计回复',mk.replied_total||0],
+    ['草稿积压',mk.draft||0,'warn'],['人工回复',mk.needs_human||0,'warn'],
+    ['知识库本周',mk.kb_new_week||0],['LLM 调用',mk.llm_calls||0],
+    ['成本估算',(mk.llm_cost_est||0)+' 元','warn']];
+  el.innerHTML=cards.map(([k,v,c])=>
+    '<div class="card '+(c||'')+'" style="--card-c:'+
+    ({warn:'var(--yellow)',good:'var(--green)'}[c]||'var(--blue)')+'">'+
+    '<div class="n">'+esc(v)+'</div><div class="k">'+esc(k)+'</div></div>').join('')}
+
 function renderEmail(rows){
   const el=document.getElementById('emails');
   if(!rows.length){el.innerHTML='<div class="empty">暂无待审批邮件</div>';return}
