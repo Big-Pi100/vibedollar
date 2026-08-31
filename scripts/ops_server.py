@@ -203,10 +203,12 @@ pre{white-space:pre-wrap;background:#0d1117;padding:10px;border-radius:6px;font-
 let KEY=localStorage.getItem('ops_key')||'';
 function saveKey(){KEY=document.getElementById('key').value;localStorage.setItem('ops_key',KEY);loadAll()}
 async function api(path,opt={}){opt.headers=opt.headers||{};opt.headers['X-Ops-Key']=KEY;
-const r=await fetch(path,opt);const d=await r.json();if(d.error)alert(d.error);return d}
+// 相对路径 (nginx /ops/ 代理只匹配 /ops/* — 绝对 /api/ 会 404 — 2026-08-31 fix)
+const rel=path.replace(/^\\//,'');
+const r=await fetch(rel,opt);const d=await r.json();if(d.error)alert(d.error);return d}
 function esc(s){return (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 async function loadAll(){
-  const ov=await api('/api/overview');const q=await api('/api/queue?all=1');
+  const ov=await api('api/overview');const q=await api('api/queue?all=1');
   document.getElementById('cards').innerHTML=Object.entries(ov).filter(([k])=>k!=='ts')
     .map(([k,v])=>'<div class="card"><div class="n">'+esc(typeof v==='object'?JSON.stringify(v):v)+'</div><div class="k">'+esc(k)+'</div></div>').join('');
   const em=q.emails||[];document.getElementById('emails').innerHTML=em.length?table(em,'emails'):'<p>无</p>';
@@ -219,7 +221,7 @@ function table(rows,kind){return '<table><tr>'+Object.keys(rows[0]).map(k=>'<th>
   if(kind==='kb'){btns='<button onclick="act(\\'kb_verify\\','+id+')">验证</button><button class="red" onclick="act(\\'kb_reject\\','+id+')">删除</button>'}
   if(kind==='inbound'){btns='<button class="gray" onclick="act(\\'inbound_process\\','+id+')">标记处理</button>'}
   return '<tr>'+Object.values(r).map(v=>'<td>'+esc(String(v).slice(0,80))+'</td>').join('')+'<td>'+btns+'</td></tr>'}).join('')+'</table>'}
-async function act(kind,id){const r=await api('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,id})});
+async function act(kind,id){const r=await api('api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,id})});
   if(!r.error){loadAll()}}
 loadAll();
 </script></body></html>"""
