@@ -54,11 +54,11 @@ def main():
     args = ap.parse_args()
 
     if args.list:
-        drafts = list_emails("draft")
+        drafts = list_emails("draft") + list_emails("needs_human")
         if not drafts:
             print("无待审草稿 ✓")
             return
-        print(f"待审草稿 {len(drafts)} 封:")
+        print(f"待审 {len(drafts)} 封 (draft + needs_human 人工回复):")
         for e in drafts:
             _show(e)
         return
@@ -78,13 +78,13 @@ def main():
             if not e:
                 print(f"  ⚠️ #{i} 不存在 — 跳过")
                 continue
-            if e["status"] != "draft":
-                print(f"  ⚠️ #{i} 状态 {e['status']} (非 draft) — 跳过")
+            if e["status"] not in ("draft", "needs_human"):
+                print(f"  ⚠️ #{i} 状态 {e['status']} (非 draft/needs_human) — 跳过")
                 continue
             update_email_status(i, "approved")
             insert_decision("邮件批准", str(i), "approve_drafts", "approved",
-                            f"subject={e['subject'][:50]}")
-            print(f"  ✅ #{i} draft → approved")
+                            f"subject={e['subject'][:50]} from={e['status']}")
+            print(f"  ✅ #{i} {e['status']} → approved")
         return
 
     if args.reject:

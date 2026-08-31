@@ -211,7 +211,13 @@ def main() -> None:
                 if kb:
                     reply = _draft_reply(rt, c["subject"], c["body"], kb=kb)
                     dl_extra = {"kb_id": kb["id"], "kb_solution": str(kb["solution"])[:80]}
-                    print(f"  # {c['id']} 知识库命中 #{kb['id']} ({kb['category']})")
+                    try:  # 采纳率 usage 侧 (缺口 C — 2026-08-31 review 补)
+                        mk.execute("UPDATE objection_kb SET usage_count = usage_count + 1 "
+                                   "WHERE id = ?", (kb["id"],))
+                        mk.commit()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    print(f"  # {c['id']} 知识库命中 #{kb['id']} ({kb['category']}) — usage+1")
                 else:
                     reply = HONEST_FALLBACK
                     dl_extra = {"kb": "none", "fallback": "honest"}
@@ -230,7 +236,7 @@ def main() -> None:
                                 "objection_hash, solution, evidence_urls, "
                                 "source_sub, source_id, source, created_at) "
                                 "VALUES (?,?,?,?,?,?,?,?,?)",
-                                (cl.get("type") or "功能", _obj[:500], _h, "",
+                                (cl.get("category") or "功能", _obj[:500], _h, "",
                                  "[]", "inbound", str(c["id"]), "inbound",
                                  time.strftime("%Y-%m-%d %H:%M:%S")))
                             mk.commit()
@@ -251,6 +257,27 @@ def main() -> None:
                 update_email_status(eid, "needs_human", None)
                 print(f"  ⚠️ #{eid} 无知识库方案 — needs_human (人工回复队列)")
             print(f"  ✅ 草稿 #{eid} ({rt}): {subj[:40]} → {c['sender'][:30]}")
+            # 采纳率反馈 (缺口 C effective 侧 — 轻量 — 2026-08-31 review): 该 sender
+            # 历史 followup 用过知识库方案 → 本次继续对话 = 有回应 → effective_count+1
+            try:
+                _mk2 = marketing_db.connect()
+                _hist = _mk2.execute(
+                    "SELECT decision_log FROM emails WHERE to_addr=? AND "
+                    "decision_log LIKE '%kb_id%' ORDER BY id DESC LIMIT 1",
+                    (c["sender"],)).fetchone()
+                if _hist:
+                    _kid = (json.loads(_hist["decision_log"] or "{}") or {}).get("kb_id")
+                    if _kid:
+                        _mk2.execute("UPDATE objection_kb SET effective_count = "
+                                     "effective_count + 1 WHERE id = ?", (_kid,))
+                        _mk2.commit()
+                        print(f"  # {c['id']} 客户继续对话 — kb #{_kid} effective+1")
+                _mk2.close()
+            except Exception:  # noqa: BLE001
+                pass
+            # 落库后置 processed (防下次重跑重复处理 — 2026-08-31 review)
+            conn.execute("UPDATE inbound_mail SET processed=1 WHERE id=?", (c["id"],))
+            conn.commit()
             made += 1
         except Exception as e:  # noqa: BLE001
             sys.exit(f"ERROR: 处理 #{c['id']} 失败: {str(e)[:120]} (不降级)")
