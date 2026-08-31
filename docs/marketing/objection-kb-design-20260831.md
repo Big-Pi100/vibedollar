@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS objection_kb (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     category TEXT NOT NULL,          -- 封号/联系障碍/定价/功能/信任/迁移/数据
     objection TEXT NOT NULL,         -- 障碍描述 (社区原话提炼)
-    objection_hash TEXT UNIQUE,      -- 去重键: md5(category+规范化 objection) (review 修复 — 上轮 L28 引用但表缺列)
+    objection_hash TEXT UNIQUE,      -- 去重键: md5(规范化 objection) — 仅 objection (review 第三轮: 含 category 会因 LLM 分类漂移致去重失效)
     solution TEXT NOT NULL,          -- 社区共识解决方案
     evidence_urls TEXT DEFAULT '[]', -- JSON: 证据帖 URL
     source_sub TEXT DEFAULT '',      -- 来源 subreddit
@@ -66,7 +66,8 @@ CREATE TABLE IF NOT EXISTS objection_kb (
     verified INTEGER DEFAULT 0,      -- 人工确认 (可信条目)
     created_at TEXT NOT NULL
 );
--- 落表前生成: hash = md5(category.lower() + "|" + objection.strip().lower())
+-- 落表前生成: hash = md5(空白归一后的 objection.lower()) — 仅 objection
+-- (category 是 LLM 分类 — 7 类边界可能漂移 — 含 category 会致同障碍不同 hash)
 ```
 
 ## 应用（B3 跟进闭环）
@@ -158,7 +159,7 @@ CREATE TABLE IF NOT EXISTS objection_kb (
 | 7 | 客户消费层（vibe_leads 分型 + 看板）| P4b | **服务端配合** | 客户交付 |
 
 > **5-7 原子变更**：词表 + 双维打分 + 服务端分型一起上线——单独上方案词会污染现有 lead 评分。
-> **主文档同步**（review 标注）：实施时同步 `marketing-automation-system-design-20260830.md` —— A0 表清单（9→10 张）+ B3 章节知识库增强 + C3 决策预算（builder/B3 的 LLM 调用）+ P4 阶段。
+> **主文档同步**（review 标注——**已完成**，见营销主文档 P4/P4b 段）：A0 表清单（9→10 张）+ B3 章节知识库增强 + C3 决策预算（builder/B3 的 LLM 调用）+ P4 阶段（objection_kb/B3 增强）+ **P4b 新阶段（双维打分——服务端配合）**。
 
 ## 附录：Arctic Shift 评论接口验证证据（review 固化）
 
