@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""C1 主调度 marketing_flow — 每日 06:00 一键跑全链 (P5 编排)。
+
+设计 (主文档 C1):
+  阶段2b 素材评分: mkt_scoring 领→评→交还 (强制执行 — 防营销订阅从不评分)
+  阶段3 决策: A1 选材 → A2 草稿 (未生成正文的 draft)
+  阶段4 执行: B1 发送 approved (配额内) → B3 跟进检测 (objection 草稿化)
+  阶段5 反馈: 指标聚合 (C3 轻量 — emails/inbound/lead 计数 → decisions)
+
+人工介入点 (C2 状态机 — 不进 C1): 审批 (approve_drafts CLI/Bd 控制台) —
+C1 只发 approved 邮件 (B1 自带检查) — objection 跟进草稿化待人工审。
+
+容错: 每阶段独立 try — 失败记 run_log 不阻断后续。幂等: 各模块自身幂等
+(status 流转) — cron 重跑安全。
+
+用法 (VPS cron 每日 06:00):
+  python marketing_flow.py [--stage 2b|3|4|5] [--dry-run]
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(_HERE)
+if _HERE in sys.path:
+    sys.path.remove(_HERE)
+    sys.path.append(_HERE)
+for _base in (ROOT, "/opt/vibedollar"):
+    if _base not in sys.path:
+        sys.path.insert(0, _base)
+
+PY = os.path.join(ROOT, "venv", "bin", "python") if os.path.isdir(
+    os.path.join(ROOT, "venv")) else sys.executable
+LOG = "/opt/vibedollar/marketing/flow.log" if os.path.isdir("/opt/vibedollar") \
+    else os.path.join(ROOT, "data", "marketing", "flow.log")
+
+
+def _run(name: str, args: list[str], timeout: int = 300) -> dict:
+    """调子模块 (隔离 + 独立容错)。"""
+    t0 = time.time()
+    try:
+        r = subprocess.run([PY, os.path.join(_HERE, name), *args],
+                           capture_output=True, text=True, timeout=timeout)
+        ok = r.returncode == 0
+        tail = (r.stdout or "").strip().splitlines()[-3:]
+        return {"ok": ok, "code": r.returncode, "tail": tail,
+                "sec": round(time.time() - t0, 1)}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "code": -1, "tail": [str(e)[:80]],
+                "sec": round(time.time() - t0, 1)}
+
+
+def _log(stage: str, results: dict) -> None:
+    os.makedirs(os.path.dirname(LOG), exist_ok=True)
+    with open(LOG, "a", encoding="utf-8") as f:
+        f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {stage} "
+                f"{json.dumps(results, ensure_ascii=False)}\n")
+
+
+def stage_2b(dry: bool) -> dict:
+    """素材评分 (强制执行 — 营销订阅领→评→交还)。"""
+    if dry:
+        return {"ok": True, "dry": True, "note": "阶段2b 素材评分"}
+    return _run("mkt_scoring.py", [], timeout=400)
+
+
+def stage_3(dry: bool) -> dict:
+    """决策: A1 选材 → A2 草稿 (未生成正文的 draft 补正文)。"""
+    if dry:
+        return {"ok": True, "dry": True, "note": "阶段3 A1+A2"}
+    r1 = _run("sub_selector.py", [], timeout=400)
+    # A2: 找 draft 且无正文的草稿 — 交给 email_drafter 生成
+    import marketing_db
+    mk = marketing_db.connect()
+    pending = mk.execute(
+        "SELECT id FROM emails WHERE status='draft' AND (body='' OR body IS NULL)"
+    ).fetchall()
+    mk.close()
+    r2 = {"ok": True, "n_draft": len(pending)}
+    for (eid,) in pending[:10]:  # 每日上限 10 — 防 LLM 成本失控
+        rr = _run("email_drafter.py", [f"--id={eid}"], timeout=120)
+        if not rr["ok"]:
+            r2["ok"] = False
+            r2["err"] = rr["tail"]
+            break
+    return {"select": r1, "draft": r2}
+
+
+def stage_4(dry: bool) -> dict:
+    """执行: B1 发送 approved (配额内) + B3 跟进检测。"""
+    if dry:
+        return {"ok": True, "dry": True, "note": "阶段4 B1+B3"}
+    r1 = _run("mail_sender.py", [], timeout=300)
+    r2 = _run("followup_sender.py", ["--process", "10"], timeout=300)
+    return {"send": r1, "followup": r2}
+
+
+def stage_5(dry: bool) -> dict:
+    """反馈: C3 轻量指标聚合 (emails/inbound/objection_kb 计数)。"""
+    import marketing_db
+    mk = marketing_db.connect()
+    try:
+        n_emails = mk.execute("SELECT COUNT(*) FROM emails").fetchone()[0]
+        n_sent = mk.execute(
+            "SELECT COUNT(*) FROM emails WHERE status='sent'").fetchone()[0]
+        n_kb = mk.execute("SELECT COUNT(*) FROM objection_kb").fetchone()[0]
+        n_kb_unsolved = mk.execute(
+            "SELECT COUNT(*) FROM objection_kb WHERE solution=''").fetchone()[0]
+        metric = {"emails": n_emails, "sent": n_sent, "kb": n_kb,
+                  "kb_unsolved": n_kb_unsolved, "ts": time.strftime("%Y-%m-%d")}
+        mk.execute(
+            "INSERT INTO metrics (date, key, value, created_at) VALUES (?,?,?,?) "
+            "ON CONFLICT(date, key) DO UPDATE SET value=excluded.value",
+            (time.strftime("%Y-%m-%d"), "flow_daily",
+             json.dumps(metric, ensure_ascii=False),
+             time.strftime("%Y-%m-%d %H:%M:%S")))
+        mk.commit()
+    finally:
+        mk.close()
+    return {"ok": True, "metric": metric} if dry is False else {
+        "ok": True, "dry": True}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="C1 主调度 (每日 06:00)")
+    ap.add_argument("--stage", default="all", help="2b|3|4|5|all")
+    ap.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args()
+    stages = ("2b", "3", "4", "5") if args.stage == "all" else (args.stage,)
+    for s in stages:
+        fn = {"2b": stage_2b, "3": stage_3, "4": stage_4,
+              "5": stage_5}[s]
+        r = fn(args.dry_run)
+        status = "✅" if r.get("ok") else "🔴"
+        print(f"{status} 阶段{s}: {json.dumps(r, ensure_ascii=False)[:200]}")
+        _log(f"stage{s}", r)
+
+
+if __name__ == "__main__":
+    main()
