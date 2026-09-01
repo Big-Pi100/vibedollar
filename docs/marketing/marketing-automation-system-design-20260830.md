@@ -161,6 +161,9 @@ A3 内容选题器 content_planner.py
      文章发布后不再手动维护——系统自动:
        ① 内链自动注册（新文章发布 → 自动加首页 footer/blog index/
           llms.txt 条目——权重传递——2026-09-01 手动补内链教训）
+       ①b hot 轨道登记（2026-09-01 补——发布后产品登记 hot 订阅——
+          mkt_09~10——持续供证据给 A3b 滚动更新——不发邮件——
+          hot 轨道 0 缺口补齐——content_publisher _register_hot_subscription）
        ② SEO 体检（title/H1/内链/关键词覆盖——发布时自动校验——A6）
        ③ 排名跟踪（2026-09-01 方案定稿——GSC API 凭证受阻——回退组合）:
           GSC API（service account）需要 Google Cloud 税务验证——无新加坡
