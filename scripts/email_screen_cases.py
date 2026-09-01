@@ -23,6 +23,8 @@ TARGETS = ["Crisp", "Refine", "Flower Wand", "Nektr", "Wisegrid", "PlainToolbox"
            "Notion Forms", "viral.app", "StandOut CV", "OutboundSync", "Typeshare",
            "ProsperStack"]
 
+_ED_MOD = None  # 2026-09-01: email_drafter 惰性加载 (防遮蔽同目录)
+
 EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9-]+\.[a-zA-Z]{2,}")
 BLOCK = {"png", "jpg", "jpeg", "gif", "webp", "svg", "example", "domain",
          "yourdomain", "email@example", "email.com", "name@", "user@",
@@ -187,8 +189,14 @@ def _domain_ok(email: str, site: str) -> bool:
 
 
 def _probe(site: str, paths: list[str], use_llm: bool) -> dict:
-    """抓取路径集找邮箱（正则先行 → LLM 兜底 → 联系页递归深度 1）。"""
+    """抓取路径集找邮箱（正则先行 → LLM 兜底 → 联系页递归深度 1）。
+
+    2026-09-01 修补 (opencli 浏览器核实实证): 静态 urllib 抓取对【JS 渲染页】
+    是结构性盲区 — LUMIQ(有 info@lumiq.com 首页) / ProsperStack(3 社媒)
+    静态无料 — 真实浏览器可见。补: 静态文本极少 → 标记 js_render 待浏览器核实
+    （宁缺勿猜——不误判"无邮箱"——JS 页需浏览器兜底）。"""
     found = []
+    js_render = []
     for path in paths:
         text = _fetch(f"{site.rstrip('/')}{path}")
         if not text:
@@ -216,6 +224,14 @@ def _probe(site: str, paths: list[str], use_llm: bool) -> dict:
                 if em3:
                     return {"domain": site, "page": cp, "emails": em3,
                             "via": "llm-recursive", "note": r2["note"]}
+        # JS 渲染识别 (2026-09-01 修补): 静态 HTML 正文极少（渲染壳——无内容
+        # 无邮箱）→ 待浏览器核实——不误判"无邮箱"（LUMIQ/ProsperStack 类）
+        body_text = re.sub(r"<[^>]+>", " ", text)
+        if len(body_text.strip()) < 300 and path in ("/", "/contact"):
+            js_render.append(path)
+    if js_render:
+        return {"domain": site, "js_render": js_render,
+                "note": "疑似 JS 渲染页——静态无料——需浏览器核实（opencli browser）"}
     return {}
 
 
@@ -262,11 +278,21 @@ LLM_SOCIAL_PROMPT = """你是官网社媒账号提取器。从网页文本中提
 
 
 def _llm_social(page_text: str) -> list[dict]:
+    # 2026-09-01: 防遮蔽后同目录 import — importlib 加载 (同 _llm_extract)
+    global _ED_MOD
+    if _ED_MOD is None:
+        import importlib.util as _iu
+        import os as _os
+        _spec = _iu.spec_from_file_location(
+            "email_drafter", _os.path.join(
+                _os.path.dirname(_os.path.abspath(__file__)),
+                "email_drafter.py"))
+        _ED_MOD = _iu.module_from_spec(_spec)
+        _spec.loader.exec_module(_ED_MOD)
     """LLM 兜底提取（JS 渲染/混淆——提取非猜——2026-09-01）。"""
     import json as _j
-    from email_drafter import _llm_generate_text, _get_deepseek_key
-    _get_deepseek_key()
-    text = _llm_generate_text(LLM_SOCIAL_PROMPT,
+    _ED_MOD._get_deepseek_key()
+    text = _ED_MOD._llm_generate_text(LLM_SOCIAL_PROMPT,
                               f"网页文本:\n{page_text[:6000]}\n\n输出:", max_tokens=200)
     m = re.search(r"\{.*\}", text, re.S)
     if not m:
@@ -343,9 +369,28 @@ def main():
         results[name] = found
         if found:
             if args.social:
+                socials = found.get("social", [])
                 print(f"OK {name}: " + ", ".join(
-                    f"{s['platform']}@{s['handle']}" for s in found.get("social", []))
+                    f"{s['platform']}@{s['handle']}" for s in socials)
                     + f" (via {found.get('via','regex')})")
+                # 存库 social_accounts (2026-09-01 — 社交触达数据底座 — 去重)
+                try:
+                    from marketing_db import connect as _mk
+                    _mk2 = _mk()
+                    _now = time.strftime("%Y-%m-%d %H:%M:%S")
+                    for s in socials:
+                        _mk2.execute(
+                            "INSERT OR IGNORE INTO social_accounts "
+                            "(case_name, platform, handle, url, source_page, "
+                            "via, created_at) VALUES (?,?,?,?,?,?,?)",
+                            (name, s.get("platform", ""), s.get("handle", ""),
+                             s.get("url", ""), found.get("page", "/"),
+                             found.get("via", "regex"), _now))
+                    _mk2.commit()
+                    _mk2.close()
+                    print(f"  📥 social_accounts 存库 {len(socials)} 条")
+                except Exception as _e:  # noqa: BLE001
+                    print(f"  ⚠️ social_accounts 存库失败: {str(_e)[:50]}")
             else:
                 print(f"OK {name}: {found['emails']} (via {found.get('via','regex')})")
     print("\n=== 汇总 ===")

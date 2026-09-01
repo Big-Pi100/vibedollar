@@ -139,6 +139,17 @@ CREATE TABLE IF NOT EXISTS objection_kb (
     verified INTEGER DEFAULT 0,          -- 人工确认 (可信条目)
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS social_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_name TEXT NOT NULL,             -- 案例名（产品）
+    platform TEXT NOT NULL,              -- X/IndieHackers/LinkedIn/YouTube/GitHub/Facebook/Instagram
+    handle TEXT NOT NULL,                -- 账号名
+    url TEXT DEFAULT '',                 -- 完整链接
+    source_page TEXT DEFAULT '',         -- 提取页面（/ /contact — 2026-09-01）
+    via TEXT DEFAULT 'regex',            -- regex/llm
+    created_at TEXT NOT NULL,
+    UNIQUE(case_name, platform, handle)  -- 去重（同案例同平台同账号）
+);
 """
 
 
