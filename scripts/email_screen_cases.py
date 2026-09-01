@@ -123,42 +123,110 @@ def _emails(text: str) -> list[str]:
     return out[:5]
 
 
+# ── LLM 补全 (2026-09-01 用户定调 — 马上解决邮件抓取难) ────────────────
+LLM_EMAIL_PROMPT = """你是官网联系信息提取器。从给定网页文本中提取【真实存在】的联系信息。
+
+规则:
+  - 只提取页面中【实际出现】的邮箱——含混淆格式（"xxx [at] yyy [dot] com"、
+    "email: name at domain.com"）、图片 alt、footer、表格文本
+  - 页面无邮箱 → 指出页面中真实存在的联系页链接（href——/contact /team
+    /get-in-touch /say-hi 等——只列页面里有的）
+  - 【禁止编造】——页面没有就没有——不猜 support@域名（宁缺勿猜——猜错
+    邮箱 = 发错人/退信——敲门砖第一印象崩）
+输出 JSON: {"emails": ["真实邮箱..."], "contact_urls": ["真实联系页相对路径..."],
+"note": "一句话说明"}"""
+
+
+def _llm_extract(page_text: str) -> dict:
+    """LLM 提取邮箱变体/联系页线索（提取定位非猜——2026-09-01）。"""
+    import json as _j
+    from email_drafter import _llm_generate_text, _get_deepseek_key
+    _get_deepseek_key()
+    text = _llm_generate_text(LLM_EMAIL_PROMPT,
+                              f"网页文本:\n{page_text[:6000]}\n\n输出:", max_tokens=200)
+    m = re.search(r"\{.*\}", text, re.S)
+    if not m:
+        return {"emails": [], "contact_urls": [], "note": "LLM 无 JSON"}
+    try:
+        d = _j.loads(m.group())
+        emails = [e for e in d.get("emails", []) if "@" in e
+                  and not any(b in str(e).lower() for b in BLOCK)][:3]
+        return {"emails": emails,
+                "contact_urls": [u for u in d.get("contact_urls", [])
+                                 if u.startswith("/") or "http" in str(u)][:3],
+                "note": str(d.get("note", ""))[:80]}
+    except Exception:  # noqa: BLE001
+        return {"emails": [], "contact_urls": [], "note": "LLM JSON 解析失败"}
+
+
+def _probe(site: str, paths: list[str], use_llm: bool) -> dict:
+    """抓取路径集找邮箱（正则先行 → LLM 兜底 → 联系页递归深度 1）。"""
+    found = []
+    for path in paths:
+        text = _fetch(f"{site.rstrip('/')}{path}")
+        if not text:
+            continue
+        em = _emails(text)
+        if em:
+            return {"domain": site, "page": path, "emails": em, "via": "regex"}
+        if use_llm:
+            r = _llm_extract(text)
+            if r["emails"]:
+                return {"domain": site, "page": path, "emails": r["emails"],
+                        "via": "llm", "note": r["note"]}
+            # LLM 联系页定位 → 递归抓取（深度 1）
+            for cp in r["contact_urls"]:
+                ctext = _fetch(f"{site.rstrip('/')}{cp}")
+                if not ctext:
+                    continue
+                cem = _emails(ctext)
+                if cem:
+                    return {"domain": site, "page": cp, "emails": cem,
+                            "via": "llm-recursive"}
+                r2 = _llm_extract(ctext)
+                if r2["emails"]:
+                    return {"domain": site, "page": cp, "emails": r2["emails"],
+                            "via": "llm-recursive", "note": r2["note"]}
+    return {}
+
+
 def main():
+    import argparse
+    ap = argparse.ArgumentParser(description="冷门案例邮箱筛选（正则 + LLM 补全）")
+    ap.add_argument("--llm", action="store_true",
+                    help="启用 LLM 补全（提取变体/联系页递归——默认关——快筛）")
+    ap.add_argument("--name", default="", help="只处理指定案例名（调试）")
+    args = ap.parse_args()
     results = {}
     for name in TARGETS:
+        if args.name and args.name.lower() not in name.lower():
+            continue
         # 竞品过滤 (2026-08-30 — v3 步骤 3): 案例库 is_competitor=true 跳过
         if _is_competitor(name):
             print(f"SKIP {name}: 竞品 (案例库标记) — 不输出为候选")
             results[name] = []
             continue
-        found = []
         site = _case_url(name)
         if site:
-            # v2: 基于案例库官网 URL (正确官网 — 不猜域名)
-            for path in ("/", "/contact", "/contact-us", "/support",
-                         "/privacy", "/about"):
-                text = _fetch(f"{site.rstrip('/')}{path}")
-                if not text:
-                    continue
-                em = _emails(text)
-                if em:
-                    found.append({"domain": site, "page": path,
-                                  "emails": em})
-                    break
+            # v2: 基于案例库官网 URL (正确官网 — 不猜域名) + 多路径
+            paths = ("/", "/contact", "/contact-us", "/support",
+                     "/privacy", "/about", "/team")
+            found = _probe(site, list(paths), use_llm=args.llm)
             if not found:
-                print(f"SKIP {name}: 官网 {site} 无公开邮箱 (留空)")
+                print(f"SKIP {name}: 官网 {site} 无公开邮箱 (留空"
+                      + (" — LLM 也未定位" if args.llm else " — 可 --llm 再试") + ")")
         else:
             # 2026-08-29 用户定调: 信息源-官网拿不到邮箱 → 直接过滤,
             # 不猜域名/不找创始人/不用推断格式弥补 (Truebase 错配教训)
             print(f"SKIP {name}: 案例库无 url — 直接过滤 (不猜域名)")
         results[name] = found
         if found:
-            print(f"OK {name}: {found[0]['emails']}")
+            print(f"OK {name}: {found['emails']} (via {found.get('via','regex')})")
     print("\n=== 汇总 ===")
     ok = {k: v for k, v in results.items() if v}
     print(f"有邮箱: {len(ok)}/{len(TARGETS)}")
     for k, v in ok.items():
-        print(f"  {k}: {v[0]['emails']}")
+        print(f"  {k}: {v['emails']} (via {v.get('via','regex')})")
 
 
 if __name__ == "__main__":
