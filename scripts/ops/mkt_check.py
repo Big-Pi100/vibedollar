@@ -90,18 +90,26 @@ if NOW.hour >= 6:
 # ── 4. B4 sub_operator 今日已跑 (log 今日行 — 06:00 前豁免)
 M["b4_today"] = None
 if NOW.hour >= 6:
-    _log = "/opt/vibedollar/marketing/sub_operator.log"
-    if os.path.exists(_log):
-        _last = sh(f"grep -c '{TODAY}' {_log} 2>/dev/null || echo 0")
-        M["b4_today"] = _last.strip() not in ("", "0")
-    else:
-        M["b4_today"] = False  # 日志缺失 = 未跑
+    # 2026-09-01 修正: sub_operator 输出无日期前缀 — grep 日期永远 0 误报 —
+    # 改用 mtime 判断 (今日修改 = 跑过)。logs/ 新路径优先。
+    _b4_mtime = 0.0
+    for _p in ("/opt/vibedollar/marketing/logs/sub_operator.log",
+               "/opt/vibedollar/marketing/sub_operator.log"):
+        if os.path.exists(_p):
+            _b4_mtime = max(_b4_mtime, os.path.getmtime(_p))
+    # launcher 触发兜底 (subprocess capture 不落 sub_operator.log)
+    if _b4_mtime == 0.0 and os.path.exists(
+            "/opt/vibedollar/marketing/logs/launcher.log"):
+        _b4_mtime = os.path.getmtime("/opt/vibedollar/marketing/logs/launcher.log")
+    M["b4_today"] = _b4_mtime > 0 and (time.time() - _b4_mtime) < 86400
+    M["b4_last_run"] = time.strftime(
+        "%m-%d %H:%M", time.localtime(_b4_mtime)) if _b4_mtime else "-"
 
 # ── 5. builder 本周已跑 (周一 08:00 前豁免) ────────────
 M["builder_week"] = None
 _wd = NOW.weekday()  # 0=周一
 if not (_wd == 0 and NOW.hour < 8):
-    _log = "/opt/vibedollar/marketing/objection_kb.log"
+    _log = "/opt/vibedollar/marketing/logs/objection_kb.log"  # 2026-09-01: logs/ 新路径 (旧路径不存在 — 误报)
     if os.path.exists(_log):
         _wk_start = (NOW - timedelta(days=7)).strftime("%Y-%m-%d")
         _n = sh(f"grep -c '2026-0[0-9]-[0-9]' {_log} 2>/dev/null || echo 0")
