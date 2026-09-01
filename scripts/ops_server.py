@@ -213,6 +213,19 @@ def _kb_all() -> list[dict]:
         c.close()
 
 
+def _social() -> list[dict]:
+    """社交触达账号 (social_accounts — 官网社媒 — 2026-09-01 新增)。"""
+    c = _db()
+    try:
+        return [dict(r) for r in c.execute(
+            "SELECT id, case_name, platform, handle, url, source_page, via, "
+            "created_at FROM social_accounts ORDER BY case_name, platform").fetchall()]
+    except Exception:  # noqa: BLE001 — 表未建（旧库）容错
+        return []
+    finally:
+        c.close()
+
+
 def _queue(kind: str) -> list[dict]:
     c = _db()
     try:
@@ -467,7 +480,12 @@ input{width:100%}}
 
 <h2>四、知识库全览</h2><div class="empty" id="kbAll" style="margin-bottom:8px">加载中...</div>
 
-<h2>五、发布与发送历史</h2>
+<h2>四、知识库全览</h2><div class="empty" id="kbAll" style="margin-bottom:8px">加载中...</div>
+
+<h2>五、社交触达 (social_accounts — 官网社媒 — 2026-09-01)</h2><div class="empty" id="social" style="margin-bottom:8px">加载中...</div>
+<div class="lbl" style="margin-top:-6px">冷门产品社交触达通道 (替代邮箱 — 关注/互动/私信 — 分发手工定调)</div>
+
+<h2>六、发布与发送历史</h2>
 <h3 style="margin:0 0 10px;font-size:13px;color:var(--muted)">内容发布历史 (articles)</h3><div id="artHist"></div>
 <h3 style="margin:20px 0 10px;font-size:13px;color:var(--muted)">邮件发送历史 (sent/approved/replied)</h3><div id="mailHist"></div>
 <div class="toast" id="toast"></div>
@@ -505,7 +523,17 @@ async function loadAll(){
   renderSubs(await api('api/subs'));window._kbRows=await api('api/kb');renderKbAll(window._kbRows);
   renderArtQ(q.articles||[]);
   renderSitekw(await api('api/sitekw'));
+  renderSocial(await api('api/social'));
   renderHist(await api('api/history'));}
+function renderSocial(rows){
+  const el=document.getElementById('social');
+  if(!Array.isArray(rows)||!rows.length){el.innerHTML='<div class="empty">暂无社交触达账号 (跑 email_screen_cases --social 入库)</div>';return}
+  const byCase={};rows.forEach(r=>{(byCase[r.case_name]=byCase[r.case_name]||[]).push(r)});
+  el.innerHTML='<table><tr><th>案例</th><th>社媒账号 (X/IH/LinkedIn 等)</th></tr>'+
+    Object.keys(byCase).sort().map(cn=>'<tr><td class="cell-main">'+esc(cn)+'</td><td>'+
+      byCase[cn].map(s=>'<a href="'+esc(s.url||'#')+'" target="_blank" rel="noopener">'+
+        esc(s.platform)+'@'+esc(s.handle)+'</a>').join(' &nbsp; ')+'</td></tr>').join('')+
+    '<tr><td colspan="2" class="lbl">共 '+rows.length+' 个账号 / '+Object.keys(byCase).length+' 案例</td></tr></table>'}
 function renderMktCards(mk){
   const el=document.getElementById('mktCards');
   const cards=[['今日发送',mk.sent_today||0,'good'],['累计回复',mk.replied_total||0],
@@ -722,6 +750,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, b'{"error":"bad id"}')
         if path == "/api/history":
             return self._send(200, json.dumps(_history(), ensure_ascii=False).encode())
+        if path == "/api/social":
+            return self._send(200, json.dumps(_social(), ensure_ascii=False).encode())
         if path == "/api/sitekw":
             return self._send(200, json.dumps(_sitekw(), ensure_ascii=False).encode())
         if path == "/api/sitekw_action":
