@@ -104,7 +104,30 @@ def main():
     ap = argparse.ArgumentParser(description="A3 选题器 — 候选→选题→articles draft")
     ap.add_argument("--dry-run", action="store_true", help="不写库 (调试)")
     ap.add_argument("--sub", type=int, default=0, help="只处理指定 sub_id")
+    # 2026-09-01 用户定调: 证据门槛 — 判真相关候选 ≥N 条才选题 (不足跳过)
+    ap.add_argument("--min-evidence", type=int, default=0,
+                    help="近 7 天判真相关 (scoring_feedback relevant) 阈值 — 不足跳过 (默认 0=不检查)")
     args = ap.parse_args()
+
+    # 证据门槛检查 (2026-09-01): 判真相关候选累计 < 阈值 → 跳过 (素材不足不硬凑)
+    if args.min_evidence > 0:
+        _recent = 0
+        try:
+            import sqlite3 as _sq
+            _mk = "/opt/vibedollar/marketing/marketing.db"
+            if os.path.exists(_mk):
+                _c = _sq.connect(_mk)
+                _recent = _c.execute(
+                    "SELECT COUNT(*) FROM scoring_feedback WHERE "
+                    "user_verdict='relevant' AND scored_at >= datetime('now','-7 days')"
+                ).fetchone()[0]
+                _c.close()
+        except Exception:  # noqa: BLE001
+            pass
+        if _recent < args.min_evidence:
+            print(f"⏭️ 证据不足: 近 7 天判真相关 {_recent} 条 < 阈值 "
+                  f"{args.min_evidence} — 跳过选题 (素材不足不硬凑)")
+            return
 
     from case_sources.material.collector import MaterialCollector
     from marketing_db import insert_decision
