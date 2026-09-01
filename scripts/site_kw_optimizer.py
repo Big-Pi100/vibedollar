@@ -135,9 +135,32 @@ def _llm(kws: list[dict], uncovered: list[str], target: dict) -> str:
         return ""
 
 
+def _filter_by_feedback(kws: list[dict]) -> list[dict]:
+    """评分相关率过滤 (2026-09-01 — 与 --purify 同源): 评过 ≥3 次且
+    相关率 <30% 的词剔除 — 不调 LLM — 复用 scoring_feedback 统计。"""
+    pg = _pg()
+    rows = pg.execute(
+        "SELECT kw, COUNT(*) AS n, "
+        "SUM(CASE WHEN user_verdict='relevant' THEN 1 ELSE 0 END) AS rel "
+        "FROM scoring_feedback WHERE kw IS NOT NULL AND kw != '' "
+        "GROUP BY kw HAVING COUNT(*) >= 3").fetchall()
+    pg.close()
+    stats = {r["kw"]: (r["rel"] or 0) / r["n"] for r in rows}
+    bad = [k["kw"] for k in kws if k["kw"] in stats and stats[k["kw"]] < 0.3]
+    if bad:
+        print(f"  ⓪ 评分相关率过滤: 剔除 {len(bad)} 词 "
+              f"({' / '.join(bad[:4])}{'...' if len(bad) > 4 else ''})")
+    return [k for k in kws if k["kw"] not in bad]
+
+
 def _gen() -> str:
-    """生成建议文件 (待审)。"""
+    """生成建议文件 (待审)。
+
+    2026-09-01 修正 (用户指正): 输入 = hit_count 排序 + 【评分相关率过滤】
+    (scoring_feedback 统计 — 评过 ≥3 次相关率 <30% 的词剔除 — 与 --purify
+    同源 — 不调 LLM) — 有效词表才提交官网优化。"""
     kws = _kws()
+    kws = _filter_by_feedback(kws)
     text = _read_site_text()
     uncovered = [k["kw"] for k in kws
                  if not any(w in text for w in k["kw"].split())]
