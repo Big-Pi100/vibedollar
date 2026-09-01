@@ -218,6 +218,9 @@ def _publish_article(aid: int, _here: str, ROOT: str, py_exec: str,
     # 内链注册 (2026-09-01 用户定调 — 文章生命周期自动化①): 发布后自动
     # 加 llms.txt Blog 区 + 首页 footer — 权重传递 (手动补内链是最后一次)
     _register_internal_links(ROOT, slug, title)
+    # hot 轨道登记 (2026-09-01 用户定调补 — 已发布文章产品登记 hot 订阅 —
+    # mkt_09~10 — 持续供证据给 A3b 滚动更新 — SEO blog 素材)
+    _register_hot_subscription(title, slug)
     # 索引管线 (gen_blog_index → gen_sitemap → IndexNow)
     for script, name in (("gen_blog_index.py", "blog 索引"),
                          ("gen_sitemap.py", "sitemap"),
@@ -280,6 +283,40 @@ def _register_internal_links(ROOT: str, slug: str, title: str) -> None:
                 print(f"  ✅ index footer +{slug}")
     except Exception as e:  # noqa: BLE001
         print(f"  ⚠️ 内链注册失败: {str(e)[:60]}")
+
+
+def _register_hot_subscription(title: str, slug: str) -> None:
+    """hot 轨道登记 (2026-09-01): 文章发布 → 产品登记 hot 订阅 (mkt_09~10)
+    — 持续产生该主题候选 → A3b 需求文滚动更新证据 — 不发邮件。"""
+    try:
+        # 复用 sub_operator 的 HOT_KEYS (避免重复定义)
+        import importlib.util as _iu
+        _spec = _iu.spec_from_file_location(
+            "sub_operator", os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                         "sub_operator.py"))
+        _so = _iu.module_from_spec(_spec)
+        _spec.loader.exec_module(_so)
+        _key = _so.HOT_KEYS[0]  # mkt_09
+        from case_sources.material.collector import MaterialCollector
+        _mc = MaterialCollector(api_keys=[_key])
+        # 产品描述 = 文章主题 (发布过的文章 — 持续供证据)
+        _prod = f"{title}. Topic research feed for ongoing evidence collection."
+        _sub_id = _mc.subscribe(_prod, key=_key)
+        if _sub_id:
+            from marketing_db import connect as _c
+            _conn = _c()
+            _conn.execute(
+                "INSERT OR IGNORE INTO subscriptions "
+                "(case_name, sub_id, status, created_at, updated_at) "
+                "VALUES (?,?,?,?,?)",
+                (f"hot_{slug}", int(_sub_id), "候选足",
+                 time.strftime("%Y-%m-%d %H:%M:%S"),
+                 time.strftime("%Y-%m-%d %H:%M:%S")))
+            _conn.commit()
+            _conn.close()
+            print(f"  🔥 hot 订阅登记: {slug} → sub {_sub_id} (mkt_09)")
+    except Exception as e:  # noqa: BLE001
+        print(f"  ⚠️ hot 登记失败: {str(e)[:60]}")
 
 
 def main():
