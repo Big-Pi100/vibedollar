@@ -195,6 +195,11 @@ def main():
             if not posts:
                 print("  候选 0 — 跳过")
                 continue
+            # 词效过滤 (2026-09-01 — 应用侧数据驱动): 低相关率 kw 的候选剔除
+            from kw_effect import filter_posts as _kf
+            posts, _drop = _kf(posts)
+            if _drop:
+                print(f"  ⓪ 词效过滤: 剔除 {_drop} 条 (kw 相关率 <30%)")
             # 存活抽验 (post_id 从 url 提取 — lead.id 是内部 id 非 Reddit id —
             # content_planner 同款修复 — 2026-08-31;
             # review 加固: 无 url 无真实 post_id → 宁缺勿猜跳过 — post_id

@@ -177,6 +177,11 @@ def main():
                 elif isinstance(k, str) and k:
                     kws.append(k)
             kws = list(dict.fromkeys(kws))[:8]
+            # 词效过滤 (2026-09-01 — 应用侧数据驱动): 低相关率词剔除
+            from kw_effect import filter_kws as _kf
+            kws, _drop = _kf(kws)
+            if _drop:
+                print(f"  ⓪ 词效过滤: 剔除 {_drop} 词 (相关率 <30%)")
             title = _gen_title(product, ev_titles, kws, args.dry_run)
             if args.dry_run:
                 print(f"  [dry-run] 选题: {title}")
