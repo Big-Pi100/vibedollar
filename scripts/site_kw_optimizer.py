@@ -226,6 +226,7 @@ def _gen() -> str:
         _sug, _reason = "", ""
         try:
             import json as _j
+            import re as _re  # 2026-09-01: 模块级只有 import re — _re 别名缺失
             _m = _re.search(r"\{.*\}", suggested or "", _re.S)
             if _m:
                 _d = _j.loads(_m.group(0))
