@@ -378,7 +378,7 @@ try:
     # 生成 + pipeline 首轮未跑) — 不算饿死 (重建 14 订阅被误标暴露)
     opt["starv"] = []
     _new_cutoff = time.strftime("%Y-%m-%d %H:%M:%S",
-                                time.localtime(time.time() - 24 * 3600))
+                                time.localtime(time.time() - 3600))  # 用户定调: 24h→1h
     for r in c.execute(
             "SELECT id, product, created_at FROM product_subs WHERE status='active'"):
         sid, prod_full, created_at = r
