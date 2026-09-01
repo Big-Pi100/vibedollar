@@ -95,8 +95,10 @@ def _llm_judge_real_demand(product: str, posts: list[dict], dry_run: bool) -> li
     cfg = Config(deepseek_key=key, prompt_dir=_os.path.join(ROOT, "prompts"))
     prompt = (
         "你是产品需求信号判定器。判断每个 Reddit 帖子是否为【该产品】的"
-        "真需求信号 (帖主正在寻找/抱怨/询问与产品直接相关的问题 — 有采用"
-        "或购买意图)。\n"
+        "真需求信号 (帖主正在寻找/抱怨/询问与产品直接相关的问题 — "
+        "2026-09-01 校准: 放宽到与 P1b 服务端评分对齐 — 帖主在问建议/"
+        "求推荐/抱怨痛点也计 relevant — 不要求明确'购买意图' — "
+        "Reddit 用户多是在咨询而非下单)。\n"
         "非真需求 = 成功故事/广告/招聘/与产品无关/泛泛行业讨论。\n"
         '只输出 JSON 数组: [{"id": "<post_id>", "verdict": "relevant|irrelevant", '
         '"reason": "简短英文理由"}]'
@@ -170,7 +172,10 @@ def main():
 
     mc = MaterialCollector(api_keys=MKT_KEYS)
     made = 0
-    for key in MKT_KEYS:
+    # 2026-09-01: 轨道过滤 — hot (mkt_09~10) 跳过 (SEO 内容轨 — 不发
+    # 邮件 — 仅供证据给 A3b — 不走邮件选材判真)
+    COLD_KEYS = MKT_KEYS[:8]  # mkt_01~08 敲门砖轨
+    for key in COLD_KEYS:
         try:
             subs = mc.list_subscriptions(key)
         except Exception as e:  # noqa: BLE001
