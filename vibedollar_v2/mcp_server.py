@@ -826,7 +826,9 @@ def vibe_subscribe(
         "ok": True,
         "subscription_id": sub_id,
         "product": product,
-        "message": "订阅创建成功, 后台正在搜索线索。几分钟后用 vibe_leads 查看。",
+        "message": ("订阅创建成功, 后台持续搜索 Reddit。首条候选通常 30 分钟~"
+                    "数小时内积累（冷门领域可能更久——真实需求信号 = 等真实"
+                    "帖子出现）——就绪后用 vibe_leads 领取。"),
     }
 
 
