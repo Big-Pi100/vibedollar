@@ -11,8 +11,8 @@
 | `*/5` | fetch_inbound（inbound 捕获）| **`/tmp/fetch_inbound.log`** ⚠️ | 临时目录——重启丢失 |
 | 每日 06:00 | **C1 marketing_flow**（主调度全链）| marketing/flow.log（304B）| 无失败告警 |
 | 每日 06:00 | **B4 sub_operator**（订阅执行器）| marketing/sub_operator.log（未生成）| 无失败告警 |
-| 周一 08:00 | objection_kb_builder（知识库周跑）| marketing/objection_kb.log（未生成）| 无失败告警 |
-| 周日 07:00 | feedback_loop（P6 反馈）| marketing/feedback_loop.log（未生成）| 无失败告警 |
+| 每日 08:00 | objection_kb_builder（知识库入料——稳定前每日——稳定后降周跑）| marketing/objection_kb.log（未生成）| 无失败告警 |
+| 每日 07:00 | feedback_loop（P6 反馈——稳定前每日——稳定后降周跑）| marketing/feedback_loop.log（未生成）| 无失败告警 |
 | 周一 09:00 | competitor_pricing_check | marketing/competitor_pricing.log（1.1KB）| ✅ 唯一有内容 |
 
 ### 巡检现状
@@ -54,13 +54,13 @@
 | 2 | fetch_inbound 心跳 | /tmp→marketing/logs/fetch_inbound.log 最近 10min 有写入 |
 | 3 | **C1 flow 今日已跑** | metrics flow_daily date=今日 → 缺失 🔴 |
 | 4 | **B4 sub_operator 今日已跑** | sub_operator.log 最新行时间=今日 → 缺失 🔴 |
-| 5 | **builder 本周已跑** | objection_kb.log 本周有成功标记 → 缺失 🟡（周一 08:00 前豁免）|
+| 5 | **builder 今日已跑** | objection_kb.log 今日有成功标记 → 缺失 🟡（08:00 前豁免——稳定前每日——2026-09-01）|
 | 6 | **B1 发送失败 24h** | outreach_log **ok=0** 24h 计数（2026-08-31 review 修正: 表结构无 status 列——ok INTEGER 0/1——对齐 ops_check fail_total L448——与 ops_check mail 健康同源——分工: ops_check 看总量、mkt_check 看 24h 窗口）→ >0 🔴 |
 | 7 | 审批积压 | emails draft+needs_human 数 + 最长停留天数 → >N 天 🟡 |
 | 8 | 营销配额 | 本周已发（delivered_log）vs 5 上限 → ≥4 🟡 |
 | 9 | 订阅池健康 | active 订阅数 + comp 余量（10 上限）→ 余量 ≤2 🟡 |
 | 10 | 知识库增量 | objection_kb 本周新增 vs 上周 → 0 且未验证堆积 🟡 |
-| 11 | **B5 sitekw 效果**（2026-09-01 B5 效果反馈环②——待实施）| sitekw_applied 基线 7 天回读——AI 爬虫抓取（GPTBot/Claude/Perplexity）vs 基线 → 无变化且基线存在 🟡 |
+| 11 | **B5 sitekw 效果**（2026-09-01 B5 效果反馈环②——待实施）| sitekw_applied 基线 7 天回读——AI 爬虫抓取（GPTBot/Claude/Perplexity）vs 基线 → 无变化且基线存在 🟡（**实现落 ops_check 7.7**——与 blog_perf 7.6 同源 access.log——非 mkt_check——2026-09-01 实现核对）|
 
 **输出**：JSON（对齐 ops_check `OUT` 结构——`{"mkt": {...}, "ts": ...}`）→ 供 inspect.py 渲染
 

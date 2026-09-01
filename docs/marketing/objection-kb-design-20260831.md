@@ -35,7 +35,7 @@ Andrei 案例暴露 B3 跟进缺陷：泛泛"价值递送"解决不了真实销�
 入料（3+1 端）: comp_01 抱怨 + sub278 需求 + post_store 障碍词+评论
   + inbound 回复筛选（缺口A——source=inbound 高置信——LLM 判障碍入库）
        ↓
-objection_kb_builder.py（每周增量——cron 周一）
+objection_kb_builder.py（每日增量——稳定前每日——稳定后降周跑——2026-09-01 用户指正: 稳定前不设周节奏）
   ① 采集: 3 端社区源 + 障碍关键词命中 (banned/deleted/price/expensive/
      refund/limit/cannot/blocked/no api/steep/overpriced...)
   ② 评论采集: Arctic Shift comments/tree → 帖内回复
@@ -174,7 +174,7 @@ usage_count（引用次数）≠ 有效性——补采纳率闭环（对齐 D5 �
 | # | 项 | 阶段 | 依赖 | 说明 |
 |---|---|---|---|---|
 | 1 | objection_kb 表（含 objection_hash 去重列）| **P4 跟进链** | 本地 | marketing_db 迁移 |
-| 2 | objection_kb_builder.py | P4 跟进链 | 本地 + Arctic Shift comments/tree | 采集→评论→提炼→落表——cron 周跑（P4 挂载）|
+| 2 | objection_kb_builder.py | P4 跟进链 | 本地 + Arctic Shift comments/tree | 采集→评论→提炼→落表——cron 每日（稳定前——稳定后降周跑——2026-09-01）|
 | 3 | B3 客服 agent 增强（起草匹配知识库）| P4 跟进链 | 本地 | 障碍关键词初筛 + LLM 近义判定 |
 | 4 | 首期种子（Andrei 手工 + builder 首跑）| P4 跟进链 | 本地 | 冷启动 |
 | 5 | 内部改进看板（消费层 2——抱怨分类聚合展示）| P4 跟进链 | 本地 | 产品团队消费 |
