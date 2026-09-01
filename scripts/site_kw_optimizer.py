@@ -92,7 +92,7 @@ def _humanizer(s: str) -> list[str]:
 
 
 def _llm(kws: list[dict], uncovered: list[str], target: dict,
-         prod_intro: str = "", seo: str = "") -> str:
+         prod_intro: str = "", seo: str = "", rejected: list[str] | None = None) -> str:
     """LLM 生成指定位置的优化建议 (需求语言 — 词表带命中数 + 产品介绍
     + SEO/GEO 数据 — 2026-09-01 用户指正: 写价值主张需要知道产品)。
 
@@ -135,6 +135,7 @@ def _llm(kws: list[dict], uncovered: list[str], target: dict,
         + (f"位置用途: {target.get('usage', '')}\n" if target.get('usage') else "")
         + (f"产品介绍: {prod_intro}\n" if prod_intro else "")
         + (f"SEO/GEO 现状: {seo}\n" if seo else "")
+        + (f"被拒过的建议 (该位置 — 不要重复类似): {rejected}\n" if rejected else "")
         + f"需求词表 (可选植入 — 选 1-2 个最自然的): "
         + ", ".join(f"{k['kw']} ({k['hit']})" for k in kws[:8]) + "\n"
         "只输出 JSON (无其他内容/无 markdown 标记/无中文标签): "
@@ -151,6 +152,25 @@ def _llm(kws: list[dict], uncovered: list[str], target: dict,
         return (r.json()["choices"][0]["message"]["content"] or "").strip()
     except Exception:  # noqa: BLE001
         return ""
+
+
+def _rejected_examples() -> dict:
+    """拒绝反馈 (2026-09-01): 读上次建议文件的'已拒绝'条目 — 按位置 →
+    下次 _gen 作为反例注入 LLM (该位置避免重复被拒风格)。"""
+    import glob as _g
+    fs = _g.glob("/opt/vibedollar/marketing/site-kw-suggestions/*.json")
+    if not fs:
+        return {}
+    try:
+        data = json.load(open(sorted(fs)[-1], encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+    out = {}
+    for x in data:
+        if x.get("status") == "已拒绝" and x.get("suggested"):
+            key = f"{x.get('file')}:{x.get('loc')}"
+            out.setdefault(key, []).append(x["suggested"])
+    return out
 
 
 def _product_intro() -> str:
@@ -219,7 +239,8 @@ def _gen() -> str:
             continue
         _prod = _product_intro()
         _seo = _seo_geo_data()
-        suggested = _llm(kws, uncovered, t, _prod, _seo)
+        _rej = _rejected_examples().get(f"{t['file']}:{t['loc']}", [])
+        suggested = _llm(kws, uncovered, t, _prod, _seo, _rej)
         issues = _humanizer(suggested)
         # 引用词带命中数 (2026-09-01 用户要求: 展示引用统计)
         _refs = [{"kw": k["kw"], "hit": k["hit"]} for k in kws[:6]]

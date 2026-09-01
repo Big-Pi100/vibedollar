@@ -148,6 +148,20 @@ def _sitekw_action(kind: str, idx: int) -> tuple[bool, str]:
             data[idx]["status"] = "已批准"
         elif kind == "sitekw_reject":
             data[idx]["status"] = "已拒绝"
+            # 2026-09-01 拒绝反馈环: 记录 decisions (被拒建议信息 — 供
+            # 下次生成作反例 + 审计)
+            _d = data[idx]
+            try:
+                c.execute(
+                    "INSERT INTO decisions (action, entity_id, source, "
+                    "verdict, reason, created_at) "
+                    "VALUES ('官网建议拒绝',?,?,?,?,?)",
+                    (f"{_d.get('file','')} {_d.get('loc','')}",
+                     "控制台", "reject",
+                     str(_d.get("suggested", ""))[:200],
+                     time.strftime("%Y-%m-%d %H:%M:%S")))
+            except Exception:  # noqa: BLE001
+                pass
         with open(fname, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
         return True, f"#{idx} → {data[idx]['status']}"
