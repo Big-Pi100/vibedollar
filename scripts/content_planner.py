@@ -109,9 +109,10 @@ def main():
                     help="近 7 天判真相关 (scoring_feedback relevant) 阈值 — 不足跳过 (默认 0=不检查)")
     args = ap.parse_args()
 
-    # 证据门槛检查 (2026-09-01 修正 — 用户指正: hot 与 cold 无关):
-    # A3 证据 = hot 轨订阅 (mkt_09~10 — 已发布文章主题) 的候选 (lead_pool new)
-    # — 非 cold 判真相关 (那是 A1 邮件的事) — hot 候选 < 阈值 → 跳过
+    # 证据门槛检查 (2026-09-01 修正2 — 用户指正: A3 是新内容创作器):
+    # A3 新文章创作素材 = 【cold 订阅候选】(mkt_01~08 各订阅需求信号 —
+    # lead_pool new) — hot (mkt_09~10) 是已发布文章的 A3b 更新专用 —
+    # 不拦新创作 — cold 候选 < 阈值 → 跳过 (新文章素材不足不硬凑)
     if args.min_evidence > 0:
         _recent = 0
         try:
@@ -123,14 +124,18 @@ def main():
             _recent = _pg.execute(
                 "SELECT COUNT(*) FROM lead_pool lp JOIN product_subs ps "
                 "ON lp.sub_id = ps.id WHERE lp.status='new' AND "
-                "(ps.api_key LIKE 'vibedollar_mkt_09%' OR ps.api_key LIKE "
-                "'vibedollar_mkt_10%')").fetchone()[0]
+                "(ps.api_key LIKE 'vibedollar_mkt_01%' OR ps.api_key LIKE "
+                "'vibedollar_mkt_02%' OR ps.api_key LIKE 'vibedollar_mkt_03%' "
+                "OR ps.api_key LIKE 'vibedollar_mkt_04%' OR ps.api_key LIKE "
+                "'vibedollar_mkt_05%' OR ps.api_key LIKE 'vibedollar_mkt_06%' "
+                "OR ps.api_key LIKE 'vibedollar_mkt_07%' OR ps.api_key LIKE "
+                "'vibedollar_mkt_08%')").fetchone()[0]
             _pg.close()
         except Exception:  # noqa: BLE001
             pass
         if _recent < args.min_evidence:
-            print(f"⏭️ 证据不足: hot 轨候选 {_recent} 条 < 阈值 "
-                  f"{args.min_evidence} — 跳过选题 (hot 证据未积累)")
+            print(f"⏭️ 证据不足: cold 轨候选 {_recent} 条 < 阈值 "
+                  f"{args.min_evidence} — 跳过新文章选题 (素材不足不硬凑)")
             return
 
     from case_sources.material.collector import MaterialCollector
