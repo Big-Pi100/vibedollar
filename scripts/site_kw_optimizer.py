@@ -241,25 +241,25 @@ def _purify(top_n: int = 40) -> int:
     if not kws:
         print("无 active 词")
         return 0
-    import requests
-    _moved = False
-    if HERE in sys.path:
-        sys.path.remove(HERE)
-        _moved = True
-    try:
-        import requests
-    finally:
-        if _moved:
-            sys.path.insert(0, HERE)
-    key = ""
-    env_path = os.path.join(ROOT, ".env")
-    if os.path.exists(env_path):
-        for line in open(env_path, encoding="utf-8"):
-            line = line.strip()
-            if line.startswith("DEEPSEEK_API_KEY="):
-                key = line.split("=", 1)[1]
-    if not key:
-        key = os.getenv("DEEPSEEK_API_KEY", "")
+    # 2026-09-01 修正 (用户指正): 复用既有评分回传机制的 LLM 判定通道
+    # (mkt_scoring._score_posts — _llm_generate_text + raw_decode 严格解析
+    # — vibedollar 式) — 不新写独立 requests 直调。importlib 从文件加载
+    # (脚本运行时 HERE 已移除 — 同目录模块需 spec 加载)。
+    import importlib.util
+    import json as _json
+    import re as _re
+
+    def _load_scripts(mod: str):
+        _p = os.path.join(HERE, f"{mod}.py")
+        _spec = importlib.util.spec_from_file_location(mod, _p)
+        _m = importlib.util.module_from_spec(_spec)
+        _spec.loader.exec_module(_m)
+        return _m
+
+    _ed = _load_scripts("email_drafter")
+    _llm_generate_text = _ed._llm_generate_text
+    _get_deepseek_key = _ed._get_deepseek_key
+    _get_deepseek_key()
     prompt = (
         "你是 Reddit 营销词表净化器。产品: vibedollar — 从 Reddit 帖子找"
         "潜在客户线索的 SaaS 工具 (客户用产品描述订阅 — 自动匹配 Reddit 上"
@@ -270,32 +270,20 @@ def _purify(top_n: int = 40) -> int:
         '只输出 JSON 数组: [{"kw": "...", "verdict": "keep|drop", "reason": "简短"}]'
     )
     lines = "\n".join(f"- {k['kw']} (hit={k['hit']})" for k in kws)
-    r = requests.post(
-        "https://api.deepseek.com/v1/chat/completions",
-        headers={"Authorization": f"Bearer {key}"},
-        json={"model": "deepseek-chat", "messages": [
-            {"role": "system", "content": prompt},
-            {"role": "user", "content": lines},
-        ], "max_tokens": 1200, "temperature": 0.2},
-        timeout=120)
+    text = _llm_generate_text(prompt, lines, max_tokens=1200)
     verdicts = {}
-    try:
-        import json as _json
-        import re as _re
-        data = r.json()["choices"][0]["message"]["content"] or ""
-        data = data.strip()
-        # 容错: 去掉 ```json / ``` 代码块包裹 (LLM 偶发 markdown 返回)
-        m = _re.search(r"\[.*\]", data, _re.S)
-        if m:
-            data = m.group(0)
+    # 复用 mkt_scoring 同款解析: 剥离代码块 → 从第一个 "[" raw_decode 严格解析
+    stripped = _re.sub(r"```(?:json)?", "", text or "")
+    start = stripped.find("[")
+    if start >= 0:
         try:
-            arr = _json.loads(data) if data.startswith("[") else []
-            for j in arr:
+            arr = _json.JSONDecoder().raw_decode(stripped[start:])[0]
+            for j in arr if isinstance(arr, list) else []:
                 if isinstance(j, dict) and j.get("kw"):
                     verdicts[str(j["kw"])] = j.get("verdict")
         except Exception:  # noqa: BLE001
-            # 2026-09-01: 整段失败 → 逐行容错 (LLM 偶发尾行非法/引号未闭)
-            for _line in data.splitlines():
+            # 容错: 逐行解析 (尾行引号未闭场景)
+            for _line in stripped.splitlines():
                 _s = _line.strip()
                 if not _s.startswith("{"):
                     continue
@@ -305,8 +293,6 @@ def _purify(top_n: int = 40) -> int:
                         verdicts[str(j["kw"])] = j.get("verdict")
                 except Exception:  # noqa: BLE001
                     continue
-    except Exception as _e:  # noqa: BLE001
-        print(f"  ⚠️ 解析异常: {str(_e)[:80]} (data前80: {str(data)[:80]})")
     if not verdicts:
         print("LLM 判定解析失败 — 未净化")
         return 0
