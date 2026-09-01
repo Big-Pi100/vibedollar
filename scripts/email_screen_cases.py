@@ -140,7 +140,17 @@ LLM_EMAIL_PROMPT = """你是官网联系信息提取器。从给定网页文本�
 def _llm_extract(page_text: str) -> dict:
     """LLM 提取邮箱变体/联系页线索（提取定位非猜——2026-09-01）。"""
     import json as _j
-    from email_drafter import _llm_generate_text, _get_deepseek_key
+    # 2026-09-01: 脚本目录已移除 (防遮蔽) — email_drafter 同目录 —
+    # importlib 从文件加载
+    import importlib.util as _iu
+    import os as _os
+    _spec = _iu.spec_from_file_location(
+        "email_drafter", _os.path.join(
+            _os.path.dirname(_os.path.abspath(__file__)), "email_drafter.py"))
+    _ed = _iu.module_from_spec(_spec)
+    _spec.loader.exec_module(_ed)
+    _llm_generate_text = _ed._llm_generate_text
+    _get_deepseek_key = _ed._get_deepseek_key
     _get_deepseek_key()
     text = _llm_generate_text(LLM_EMAIL_PROMPT,
                               f"网页文本:\n{page_text[:6000]}\n\n输出:", max_tokens=200)
@@ -159,6 +169,23 @@ def _llm_extract(page_text: str) -> dict:
         return {"emails": [], "contact_urls": [], "note": "LLM JSON 解析失败"}
 
 
+def _domain_ok(email: str, site: str) -> bool:
+    """邮箱域名 vs 官网域名一致性（防停放域名/页面串——2026-09-01）。
+
+    OutboundSync 官网页面出现 jane@goldennuggetpastries.com（饼干店）——
+    域名停放/页面串——邮箱域 ≠ 官网域 → 可疑剔除（发错人 = 敲门砖大忌）。
+    """
+    import re as _re
+    m = _re.search(r"@([a-z0-9.-]+)", str(email).lower())
+    if not m:
+        return False
+    em_dom = m.group(1).rstrip(".")
+    site_dom = _re.sub(r"https?://(www\.)?", "", str(site).lower()).split("/")[0]
+    if em_dom == site_dom or em_dom.endswith("." + site_dom):
+        return True
+    return False  # 不同域 = 可疑（停放/串页）——宁缺勿猜
+
+
 def _probe(site: str, paths: list[str], use_llm: bool) -> dict:
     """抓取路径集找邮箱（正则先行 → LLM 兜底 → 联系页递归深度 1）。"""
     found = []
@@ -166,31 +193,40 @@ def _probe(site: str, paths: list[str], use_llm: bool) -> dict:
         text = _fetch(f"{site.rstrip('/')}{path}")
         if not text:
             continue
-        em = _emails(text)
+        em = [e for e in _emails(text) if _domain_ok(e, site)]
         if em:
             return {"domain": site, "page": path, "emails": em, "via": "regex"}
         if use_llm:
             r = _llm_extract(text)
-            if r["emails"]:
-                return {"domain": site, "page": path, "emails": r["emails"],
+            em2 = [e for e in r["emails"] if _domain_ok(e, site)]
+            if em2:
+                return {"domain": site, "page": path, "emails": em2,
                         "via": "llm", "note": r["note"]}
             # LLM 联系页定位 → 递归抓取（深度 1）
             for cp in r["contact_urls"]:
                 ctext = _fetch(f"{site.rstrip('/')}{cp}")
                 if not ctext:
                     continue
-                cem = _emails(ctext)
+                cem = [e for e in _emails(ctext) if _domain_ok(e, site)]
                 if cem:
                     return {"domain": site, "page": cp, "emails": cem,
                             "via": "llm-recursive"}
                 r2 = _llm_extract(ctext)
-                if r2["emails"]:
-                    return {"domain": site, "page": cp, "emails": r2["emails"],
+                em3 = [e for e in r2["emails"] if _domain_ok(e, site)]
+                if em3:
+                    return {"domain": site, "page": cp, "emails": em3,
                             "via": "llm-recursive", "note": r2["note"]}
     return {}
 
 
 def main():
+    # 模块级防遮蔽 (2026-09-01): scripts/inspect.py 遮蔽标准库 — requests
+    # 运行时 typing→inspect — 运行期移除脚本目录 (本脚本只用 ROOT 依赖)
+    import os as _os
+    _here = _os.path.dirname(_os.path.abspath(__file__))
+    import sys as _s
+    if _here in _s.path:
+        _s.path.remove(_here)
     import argparse
     ap = argparse.ArgumentParser(description="冷门案例邮箱筛选（正则 + LLM 补全）")
     ap.add_argument("--llm", action="store_true",
