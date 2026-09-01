@@ -136,20 +136,19 @@ def _llm(kws: list[dict], uncovered: list[str], target: dict) -> str:
 
 
 def _filter_by_feedback(kws: list[dict]) -> list[dict]:
-    """评分相关率过滤 (2026-09-01 — 与 --purify 同源): 评过 ≥3 次且
-    相关率 <30% 的词剔除 — 不调 LLM — 复用 scoring_feedback 统计。"""
-    pg = _pg()
-    rows = pg.execute(
-        "SELECT kw, COUNT(*) AS n, "
-        "SUM(CASE WHEN user_verdict='relevant' THEN 1 ELSE 0 END) AS rel "
-        "FROM scoring_feedback WHERE kw IS NOT NULL AND kw != '' "
-        "GROUP BY kw HAVING COUNT(*) >= 3").fetchall()
-    pg.close()
-    stats = {r["kw"]: (r["rel"] or 0) / r["n"] for r in rows}
-    bad = [k["kw"] for k in kws if k["kw"] in stats and stats[k["kw"]] < 0.3]
-    if bad:
-        print(f"  ⓪ 评分相关率过滤: 剔除 {len(bad)} 词 "
-              f"({' / '.join(bad[:4])}{'...' if len(bad) > 4 else ''})")
+    """评分相关率过滤 (2026-09-01 — 与 --purify/kw_effect 同源 — 统一
+    共享 helper — 不调 LLM): 评过 ≥3 次且相关率 <30% 的词剔除。"""
+    import importlib.util as _iu
+    _spec = _iu.spec_from_file_location("kw_effect", os.path.join(HERE, "kw_effect.py"))
+    _m = _iu.module_from_spec(_spec)
+    _spec.loader.exec_module(_m)
+    bad = _m.low_rel_kws()
+    if not bad:
+        return kws
+    _d = [k for k in kws if k["kw"] in bad]
+    if _d:
+        print(f"  ⓪ 词效过滤: 剔除 {len(_d)} 词 "
+              f"({' / '.join(k['kw'] for k in _d[:4])}{'...' if len(_d) > 4 else ''})")
     return [k for k in kws if k["kw"] not in bad]
 
 
