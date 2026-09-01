@@ -348,12 +348,24 @@ B4 订阅执行器 sub_operator.py（merge_case_to_sub 升级）
 
 B5 官网优化执行器 site_kw_optimizer.py（§五 半自动——重要）
    输入: 自订阅 sub278 词表（hit_count 排序——需求词）
-   流程: 词表 → LLM 生成官网优化建议（title/H1/FAQ/llms/段落——
-         需求语言）→ humanizer 标记 → 输出建议文件
-   人工: 审阅建议 → 应用到 site/（生产资产——不自动改——5.3 定调）
+   流程: 词表（带命中数——LLM 数据驱动优先高命中词——2026-09-01）→
+         LLM 生成官网优化建议（title/H1/FAQ/llms/段落——需求语言）→
+         humanizer 标记 → 输出建议文件（含理由+引用词命中——待审）
+   人工: 控制台审阅建议（理由/引用词可见）→ 批准/拒绝 → 应用
+         （--apply 仅已批准 + 备份 site-kw-bak/——生产资产不自动改）
    节奏: 每周 1 次（词表稳定后月度）——触发: hit_count≥10 词 ≥5 个
-   ✅ 已有: 手动一轮已做（5.2 表——index/llms 5 处）——
-     补: site_kw_optimizer.py 工具（词表→建议文案）
+   ✅ 已有: 手动一轮已做（5.2 表——index/llms 5 处）+ site_kw_optimizer
+     工具（2026-09-01 实施——9fd61b9）+ 控制台审批区（8af5b9d）
+   📌 效果反馈环（2026-09-01 用户定调——面向 SEO/GEO 数据负责——待实施）:
+     应用建议必须能回答"有没有效"——四步闭环:
+       ① 应用时存基线（--apply 写 metrics sitekw_applied——应用前文案
+          快照 + SEO/GEO 基线 + 引用词 + applied_at）
+       ② 应用后 7 天回读（mkt_check 巡检加 sitekw 效果项——爬虫抓取
+          量 GPTBot/Claude/Perplexity + sitemap/llms 抓取 vs 基线）
+       ③ 归因（按引用词: 高命中词建议 vs 抓取增长——词有效性评分）
+       ④ 反馈词表（有效词保留加权 / 无效词降权——下次生成参考）
+     SEO/GEO 代理指标: AI 爬虫计数（Claude/GPTBot/Perplexity）比
+     Google 排名反馈快——llms.txt/H1 文案对 AI 爬虫敏感——效果可测
    兜底降级 (2026-08-31 用户定调): 竞品事实人工核实清单 → 降级为兜底
      （competitor_pricing_check.py 自动核对失败/存疑时才人工——
      ——正常由 A4 通道②自动发现价格变动）
@@ -501,6 +513,9 @@ B6 案例复盘器 case_study_gen.py（低优先级——信任放大）
 
 ```
 C1 主调度 marketing_flow.py（cron 每日 06:00）
+   （2026-08-31 盘点标注: 阶段1 数据/阶段2 素材由**底座承担**（v3-backend
+     product_pipeline + scheduler——已有 cron）——marketing_flow 只编排
+     营销侧 2b/3/4/5——阶段1/2 的营销侧消费（materials 落库改造）随素材链实施）
    阶段1 数据: 信息源采集 → 清洗 → 官网确认 → 订阅更新
    阶段2 素材: scheduler 采集 → 评分（已有——VPS）
      📌 素材落库（方案 B——2026-08-30 定调）: run.py 落盘
