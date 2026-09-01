@@ -109,24 +109,28 @@ def main():
                     help="近 7 天判真相关 (scoring_feedback relevant) 阈值 — 不足跳过 (默认 0=不检查)")
     args = ap.parse_args()
 
-    # 证据门槛检查 (2026-09-01): 判真相关候选累计 < 阈值 → 跳过 (素材不足不硬凑)
+    # 证据门槛检查 (2026-09-01 修正 — 用户指正: hot 与 cold 无关):
+    # A3 证据 = hot 轨订阅 (mkt_09~10 — 已发布文章主题) 的候选 (lead_pool new)
+    # — 非 cold 判真相关 (那是 A1 邮件的事) — hot 候选 < 阈值 → 跳过
     if args.min_evidence > 0:
         _recent = 0
         try:
-            import sqlite3 as _sq
-            _mk = "/opt/vibedollar/marketing/marketing.db"
-            if os.path.exists(_mk):
-                _c = _sq.connect(_mk)
-                _recent = _c.execute(
-                    "SELECT COUNT(*) FROM scoring_feedback WHERE "
-                    "user_verdict='relevant' AND scored_at >= datetime('now','-7 days')"
-                ).fetchone()[0]
-                _c.close()
+            os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
+            import sys as _sys2
+            _sys2.path.insert(0, "/opt/vibedollar")
+            from vibedollar_v2.pipeline.db import db_conn as _db
+            _pg = _db()
+            _recent = _pg.execute(
+                "SELECT COUNT(*) FROM lead_pool lp JOIN product_subs ps "
+                "ON lp.sub_id = ps.id WHERE lp.status='new' AND "
+                "(ps.api_key LIKE 'vibedollar_mkt_09%' OR ps.api_key LIKE "
+                "'vibedollar_mkt_10%')").fetchone()[0]
+            _pg.close()
         except Exception:  # noqa: BLE001
             pass
         if _recent < args.min_evidence:
-            print(f"⏭️ 证据不足: 近 7 天判真相关 {_recent} 条 < 阈值 "
-                  f"{args.min_evidence} — 跳过选题 (素材不足不硬凑)")
+            print(f"⏭️ 证据不足: hot 轨候选 {_recent} 条 < 阈值 "
+                  f"{args.min_evidence} — 跳过选题 (hot 证据未积累)")
             return
 
     from case_sources.material.collector import MaterialCollector

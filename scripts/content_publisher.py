@@ -303,8 +303,15 @@ def _register_hot_subscription(title: str, slug: str) -> None:
         _prod = f"{title}. Topic research feed for ongoing evidence collection."
         _sub_id = _mc.subscribe(_prod, key=_key)
         if _sub_id:
-            from marketing_db import connect as _c
-            _conn = _c()
+            # 2026-09-01 修: 脚本目录已移出 (防遮蔽) — marketing_db 同目录 —
+            # importlib 从文件加载 (原 from marketing_db import 失败)
+            import importlib.util as _iu2
+            _mk = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "marketing_db.py")
+            _spec2 = _iu2.spec_from_file_location("marketing_db", _mk)
+            _mdb = _iu2.module_from_spec(_spec2)
+            _spec2.loader.exec_module(_mdb)
+            _conn = _mdb.connect()
             _conn.execute(
                 "INSERT OR IGNORE INTO subscriptions "
                 "(case_name, sub_id, status, created_at, updated_at) "
