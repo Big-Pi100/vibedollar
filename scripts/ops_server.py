@@ -121,6 +121,40 @@ def _article_detail(aid: int) -> dict | None:
         c.close()
 
 
+def _sitekw() -> list[dict]:
+    """B5 官网优化建议 (site-kw-suggestions/*.json — 2026-09-01 控制台接入)。"""
+    import glob as _g
+    fs = sorted(_g.glob("/opt/vibedollar/marketing/site-kw-suggestions/*.json"))
+    if not fs:
+        return []
+    try:
+        return json.load(open(fs[-1], encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _sitekw_action(kind: str, idx: int) -> tuple[bool, str]:
+    """批准/拒绝官网优化建议 (改 json status — 与内容审批同模式)。"""
+    import glob as _g
+    fs = sorted(_g.glob("/opt/vibedollar/marketing/site-kw-suggestions/*.json"))
+    if not fs:
+        return False, "无建议文件 — 先 --gen"
+    fname = fs[-1]
+    try:
+        data = json.load(open(fname, encoding="utf-8"))
+        if idx >= len(data):
+            return False, f"索引 {idx} 越界"
+        if kind == "sitekw_approve":
+            data[idx]["status"] = "已批准"
+        elif kind == "sitekw_reject":
+            data[idx]["status"] = "已拒绝"
+        with open(fname, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        return True, f"#{idx} → {data[idx]['status']}"
+    except Exception as e:  # noqa: BLE001
+        return False, str(e)[:100]
+
+
 def _subs() -> list[dict]:
     """营销/竞品订阅目录 (PG product_subs — active) — 2026-08-31 新增。
     轨道判定 (对齐 sub_operator): mkt_01/02→cold / mkt_09/10→hot / comp→comp。"""
@@ -411,6 +445,7 @@ input{width:100%}}
 <h3 style="margin:0 0 10px;font-size:13px;color:var(--muted)">待审批邮件</h3><div id="emails"></div>
 <h3 style="margin:20px 0 10px;font-size:13px;color:var(--muted)">知识库待验证</h3><div id="kb"></div>
 <h3 style="margin:20px 0 10px;font-size:13px;color:var(--muted)">待审批内容 (内容审批闸 — draft 有正文)</h3><div id="artQ"></div>
+<h3 style="margin:20px 0 10px;font-size:13px;color:var(--muted)">官网优化建议 (B5 — 待审 — 批准后点应用)</h3><div id="sitekw"></div>
 <h3 style="margin:20px 0 10px;font-size:13px;color:var(--muted)">未处理 inbound</h3><div id="inbound"></div>
 </div>
 <h2>三、订阅目录</h2><div class="empty" id="subs" style="margin-bottom:8px">加载中...</div>
@@ -455,6 +490,7 @@ async function loadAll(){
   renderEmail(q.emails||[]);renderKb(q.kb||[]);renderInbound(q.inbound||[]);
   renderSubs(await api('api/subs'));window._kbRows=await api('api/kb');renderKbAll(window._kbRows);
   renderArtQ(q.articles||[]);
+  renderSitekw(await api('api/sitekw'));
   renderHist(await api('api/history'));}
 function renderMktCards(mk){
   const el=document.getElementById('mktCards');
@@ -524,6 +560,26 @@ function renderHist(h){
     h.sent.map(r=>'<tr><td>'+r.id+'</td><td class="cell-main">'+esc(r.to_addr)+'</td>'+
       '<td style="max-width:340px">'+esc(String(r.subject||'').slice(0,70))+'</td>'+
       '<td>'+badge(r.status)+'</td><td>'+fmt(r.created_at)+'</td></tr>').join('')+'</table>'}}
+
+async function sitekwAct(kind, idx){const r=await api('api/sitekw_action?kind='+kind+'&idx='+idx);toast(r.msg||'?','ok');loadAll()}
+async function sitekwApply(){
+  const rows=await api('api/sitekw');
+  const ap=rows.filter(x=>x.status==='已批准');
+  if(!ap.length){toast('无已批准建议 — 先批准','warn');return}
+  const r=await api('api/sitekw_apply');toast(r&&r.msg||'应用完成','ok');loadAll()}
+function renderSitekw(rows){
+  const el=document.getElementById('sitekw');
+  if(!rows||!rows.length){el.innerHTML='<div class="empty">暂无建议 — 先跑 site_kw_optimizer --gen</div>';return}
+  const st={'待审':'待审','已批准':'✅ 已批准','已拒绝':'❌ 已拒绝'};
+  el.innerHTML='<table><tr><th>#</th><th>位置</th><th>当前</th><th>建议</th><th>状态</th><th>操作</th></tr>'+
+  rows.map((r,i)=>'<tr><td>'+i+'</td><td class="cell-main">'+esc(r.file+' '+r.loc)+'</td>'+
+    '<td class="cell-main" style="max-width:300px">'+esc(r.current||'')+'</td>'+
+    '<td class="cell-main" style="max-width:320px">'+esc(r.suggested||'')+
+    (r.issues&&r.issues.length?'<div class="lbl" style="color:var(--yellow)">⚠️ '+esc(r.issues.join('; '))+'</div>':'')+'</td>'+
+    '<td>'+esc(st[r.status]||r.status)+'</td>'+
+    '<td><div class="sec"><button class="ok" onclick="sitekwAct(&quot;sitekw_approve&quot;,'+i+')">批准</button>'+
+    '<button class="danger" onclick="sitekwAct(&quot;sitekw_reject&quot;,'+i+')">拒绝</button></div></td></tr>').join('')+
+  '</table><div style="margin-top:8px"><button class="ok" onclick="sitekwApply()">应用已批准 (备份+替换)</button></div>'}
 
 function renderArtQ(rows){
   const el=document.getElementById('artQ');
@@ -650,6 +706,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, b'{"error":"bad id"}')
         if path == "/api/history":
             return self._send(200, json.dumps(_history(), ensure_ascii=False).encode())
+        if path == "/api/sitekw":
+            return self._send(200, json.dumps(_sitekw(), ensure_ascii=False).encode())
+        if path == "/api/sitekw_action":
+            q = urlparse(self.path).query
+            p = dict(kv.split("=", 1) for kv in q.split("&") if "=" in kv)
+            ok, msg = _sitekw_action(p.get("kind", ""), int(p.get("idx", -1)))
+            return self._send(200, json.dumps({"ok": ok, "msg": msg},
+                                              ensure_ascii=False).encode())
+        if path == "/api/sitekw_apply":
+            import subprocess as _sp
+            r = _sp.run(
+                ["/opt/vibedollar/venv/bin/python",
+                 "/opt/vibedollar/scripts/site_kw_optimizer.py", "--apply"],
+                capture_output=True, text=True, timeout=120)
+            ok = "已应用" in r.stdout or "应用" in r.stdout
+            return self._send(200, json.dumps(
+                {"ok": ok, "msg": (r.stdout[-300:] or r.stderr[-200:])},
+                ensure_ascii=False).encode())
         if path == "/api/subs":
             return self._send(200, json.dumps(_subs(), ensure_ascii=False).encode())
         if path == "/api/kb":
