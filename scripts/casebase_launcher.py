@@ -89,16 +89,32 @@ def _already_subscribed(conn, name: str) -> bool:
 
 
 def _build_desc(c) -> str:
-    """组装 ≥20 词描述 (≤4000 字符)。"""
-    # name 后加 ":" — 保证按 ":" 截产品名有效 (无冒号 → split 失效 → slug
-    # 全描述超长 — OSError 36 — 2026-08-31)
+    """组装 ≥20 词描述 (≤4000 字符)。
+
+    2026-09-01 用户定调: 用【官网提取的产品描述】— 泛案例描述 → 词表泛化
+    → 候选弱信号 → A1 判真 relevant 0。官网 tagline = 产品真实定位/痛点
+    语言 (fetch_product_desc — 按产品名猜域名抓 og:description) — 词表聚焦。
+    官网抓取失败/过短 → 回退案例库描述 (宁缺勿猜 — <20 词由挑选层跳过)。"""
+    # ① 官网定位优先 (聚焦)
+    site = ""
+    try:
+        from vibedollar_v2.pipeline.desc_fetch import fetch_product_desc
+        site = (fetch_product_desc(c["name"]) or "").strip()
+    except Exception:  # noqa: BLE001
+        site = ""
+    if site:
+        desc = site
+        if c["description"]:
+            desc += " " + c["description"]  # 官网定位 + 案例库细节补足
+        if len(desc.split()) >= 20:
+            return desc[:4000]
+    # ② 回退: name: + tagline + description (name 后加 ":" — 按 ":" 截产品名)
     parts = [c["name"] + ":"]
     if c["tagline"]:
         parts.append(c["tagline"])
     if c["description"]:
         parts.append(c["description"])
     desc = " ".join(parts)
-    # 2026-08-31 review: <20 词由挑选层跳过 (宁缺勿猜) — 这里不补通用话术
     return desc[:4000]
 
 

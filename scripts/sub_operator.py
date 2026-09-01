@@ -122,6 +122,8 @@ def _subscribe_chain(mk, mc, dry_run: bool) -> int:
                 (int(sub_id), time.strftime("%Y-%m-%d %H:%M:%S"), s["id"]))
             mk.commit()
             print(f"  ✅ 订阅 {product[:30]} → sub {sub_id} ({best_key[:16]}...)")
+            time.sleep(4)  # 2026-09-01: 订阅间节流 — 防 20 req/60s 限流
+                             # (13 条连续订阅被限 — 重建暴露)
             made += 1
         except Exception as e:  # noqa: BLE001
             print(f"  ⚠️ 订阅异常 {product[:30]}: {str(e)[:60]}")
