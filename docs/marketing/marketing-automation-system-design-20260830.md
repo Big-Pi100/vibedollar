@@ -43,6 +43,9 @@ A0 数据契约（模块间传什么——2026-08-30 review 补全 + SQLite 定�
      /opt/vibedollar/marketing/marketing.db（Bc）——2026-08-30 用户定调——
      队列/素材/决策/指标统一入库——替代 queue/*.json 双轨）
      表:
+       **有效词表 = product_keywords active + 评分相关率过滤**
+         （scoring_feedback 评过 ≥3 次相关率 <30% 剔除——B5/A3/A1/
+         主管线共用——2026-09-01 全链共享——见 B5 段 ⓪）
        emails      待发邮件队列（subject/body/to/product/evidence/
                     status draft|approved|sent|replied|followed|closed|needs_human（C2 全生命周期——needs_human = 元认知兜底 b 人工回复队列——2026-08-31）/decision_log/
                      resend_id+message_id 发送记录——幂等键）
@@ -351,11 +354,17 @@ B4 订阅执行器 sub_operator.py（merge_case_to_sub 升级）
 B5 官网优化执行器 site_kw_optimizer.py（§五 半自动——重要）
    输入: 自订阅 sub278 词表（hit_count 排序——需求词）
    ⓪ 词表净化（2026-09-01 用户定调——入口层）: hit_count 是客观频次
-      **含噪音**（无关语境命中/泛词——如 banned 高命中但非产品语境、
-      Reddit 行业泛词）——词表进 B5/A3/A1 前先过 **LLM 相关性判定过滤**:
-      命中但 LLM 判与产品不相关的词 → 剔除（有效词表 = 命中 + 相关）
-      ——与效果环④（有效性指标归因）两维度: 相关性 LLM 判（入口防噪音）、
-      有效性指标判（出口防 LLM 猜效果——对齐 D5 五层保障②）
+      **含噪音**（无关语境命中/泛词）——词表进 B5/A3/A1 前先过
+      **评分相关率过滤**（2026-09-01 修正——用户指正: 不调 LLM 判词——
+      复用评分回传统计 scoring_feedback——评过 ≥3 次且相关率 <30% 的
+      词剔除——数据驱动——与 daily 回灌降权同源——两维度:
+      ⓪ 相关性 = 评分统计判（入口防噪音）、④ 有效性 = 指标归因判
+      （出口防 LLM 猜效果——对齐 D5 五层保障②））
+   📌 有效词表全链共享（2026-09-01 用户指正——待实施）: 相关率过滤
+      当前只接入 B5（--purify/_gen）——A1 选材/A3 选题/主管线匹配
+      未接。实施: word_pool.get_product_kws 加相关率过滤参数
+      （min_relevance——一处改——候选产生/选材/选题全链生效——
+      而非各模块分别接）
    流程: 词表（带命中数——LLM 数据驱动优先高命中词——2026-09-01）→
          LLM 生成官网优化建议（title/H1/FAQ/llms/段落——需求语言）→
          humanizer 标记 → 输出建议文件（含理由+引用词命中——待审）
