@@ -374,9 +374,16 @@ try:
             "WHERE date=? ORDER BY ts", (today_ts,)):
         opt["detail"].append(f"{r[0][11:16]}|{str(r[1])[:20]}|+{r[2]}/-{r[3]}")
     # 饿死: 承诺缺口 (0候选) 且 今日无优化 (用完整 product 名匹配)
+    # 2026-09-01: 新订阅豁免 — created_at <24h 候选 0 是积累窗口 (词表刚
+    # 生成 + pipeline 首轮未跑) — 不算饿死 (重建 14 订阅被误标暴露)
     opt["starv"] = []
-    for r in c.execute("SELECT id, product FROM product_subs WHERE status='active'"):
-        sid, prod_full = r
+    _new_cutoff = time.strftime("%Y-%m-%d %H:%M:%S",
+                                time.localtime(time.time() - 24 * 3600))
+    for r in c.execute(
+            "SELECT id, product, created_at FROM product_subs WHERE status='active'"):
+        sid, prod_full, created_at = r
+        if (created_at or "") >= _new_cutoff:
+            continue  # 新订阅积累窗口豁免
         n = c.execute("SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='new'",
                       (sid,)).fetchone()[0]
         last_opt = c.execute(
