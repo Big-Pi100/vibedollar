@@ -33,15 +33,20 @@ TOP_N = 12  # 词表取 top N
 # 待优化位置 (文件 → 要检测/建议的文案片段锚点)
 TARGETS = [
     {"file": "index.html", "loc": "h1", "anchor": "<h1",
-     "desc": "首页 H1 (核心需求词覆盖)"},
+     "desc": "首页 H1",
+     "usage": "首页核心标题 — SEO 权重最高 — 访客第一眼 + 搜索引擎收录 — 一句话品牌价值 (40-60 字符)"},
     {"file": "index.html", "loc": "og:description", "anchor": 'property="og:description"',
-     "desc": "首页 meta 描述 (SEO 摘要)"},
+     "desc": "首页 meta 描述",
+     "usage": "SEO 摘要 — 搜索结果展示片段 — 125 字符内 — 完整价值句含收益"},
     {"file": "llms.txt", "loc": "header", "anchor": "# vibedollar",
-     "desc": "llms.txt 首段 (AI 摘要)"},
+     "desc": "llms.txt 首段",
+     "usage": "AI 爬虫读的站点摘要 — GEO 关键 — 事实性 + 用途 (产品做什么/给谁用) 100-200 字符"},
     {"file": "pricing.html", "loc": "h1", "anchor": "<h1",
-     "desc": "定价页 H1"},
+     "desc": "定价页 H1",
+     "usage": "定价页标题 — 转化导向 — 明确价值锚点"},
     {"file": "about.html", "loc": "h1", "anchor": "<h1",
-     "desc": "关于页 H1"},
+     "desc": "关于页 H1",
+     "usage": "品牌介绍标题 — 信任建立 — 一句话说清产品使命/差异"},
 ]
 
 
@@ -127,6 +132,7 @@ def _llm(kws: list[dict], uncovered: list[str], target: dict,
         "  ④ 禁止 em dash (—) / 无营销空话 / 无 AI 味措辞 (unlock, "
         "seamless, game-changer 等)\n"
         f"目标位置: {target['desc']} ({target['file']} 的 {target['loc']})\n"
+        + (f"位置用途: {target.get('usage', '')}\n" if target.get('usage') else "")
         + (f"产品介绍: {prod_intro}\n" if prod_intro else "")
         + (f"SEO/GEO 现状: {seo}\n" if seo else "")
         + f"需求词表 (可选植入 — 选 1-2 个最自然的): "
@@ -142,6 +148,33 @@ def _llm(kws: list[dict], uncovered: list[str], target: dict,
         timeout=90)
     try:
         return (r.json()["choices"][0]["message"]["content"] or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _product_intro() -> str:
+    """vibedollar 产品介绍 (sub278 product 描述 — LLM 写价值主张的依据)。"""
+    pg = _pg()
+    r = pg.execute(
+        "SELECT product FROM product_subs WHERE id=278").fetchone()
+    pg.close()
+    return str(r["product"][:400]) if r else ""
+
+
+def _seo_geo_data() -> str:
+    """SEO/GEO 数据 (2026-09-01 补 — 词级 Reddit 需求热度 — post_store
+    实时统计 — 优化 LLM 知道词的市场热度 — 不依赖外部 JSON 源)。"""
+    try:
+        pg = _pg()
+        rows = pg.execute(
+            "SELECT kw, COUNT(*) AS n, COALESCE(AVG(score),0) AS avg_score "
+            "FROM post_store WHERE kw IS NOT NULL AND kw != '' "
+            "GROUP BY kw ORDER BY n DESC LIMIT 8").fetchall()
+        pg.close()
+        if not rows:
+            return ""
+        parts = [f"{r['kw']} (帖{r['n']}·均热{r['avg_score']:.0f})" for r in rows]
+        return "Reddit 需求热度 top: " + ", ".join(parts)
     except Exception:  # noqa: BLE001
         return ""
 
@@ -183,7 +216,9 @@ def _gen() -> str:
         current = _read_target(p, t["anchor"])
         if not current:
             continue
-        suggested = _llm(kws, uncovered, t)
+        _prod = _product_intro()
+        _seo = _seo_geo_data()
+        suggested = _llm(kws, uncovered, t, _prod, _seo)
         issues = _humanizer(suggested)
         # 引用词带命中数 (2026-09-01 用户要求: 展示引用统计)
         _refs = [{"kw": k["kw"], "hit": k["hit"]} for k in kws[:6]]
