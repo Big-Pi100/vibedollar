@@ -215,6 +215,9 @@ def _publish_article(aid: int, _here: str, ROOT: str, py_exec: str,
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "index.html"), "w", encoding="utf-8") as f:
         f.write(html)
+    # 内链注册 (2026-09-01 用户定调 — 文章生命周期自动化①): 发布后自动
+    # 加 llms.txt Blog 区 + 首页 footer — 权重传递 (手动补内链是最后一次)
+    _register_internal_links(ROOT, slug, title)
     # 索引管线 (gen_blog_index → gen_sitemap → IndexNow)
     for script, name in (("gen_blog_index.py", "blog 索引"),
                          ("gen_sitemap.py", "sitemap"),
@@ -235,6 +238,48 @@ def _publish_article(aid: int, _here: str, ROOT: str, py_exec: str,
                     f"slug={slug} 审批后发布")
     print(f"✅ #{aid} 已发布: https://vibedollar.net/blog/{slug}/")
     return 1
+
+
+def _register_internal_links(ROOT: str, slug: str, title: str) -> None:
+    """文章发布后自动注册内链 (2026-09-01):
+      ① llms.txt Blog 区加条目 (AI 爬虫发现 — GEO)
+      ② 首页 footer 加最新文章链接 (权重传递 — 每次发布覆盖为最新)
+    blog/index 由 gen_blog_index 自动扫描 (已有)。"""
+    try:
+        # ① llms.txt
+        p_llms = os.path.join(ROOT, "site", "llms.txt")
+        if os.path.exists(p_llms):
+            txt = open(p_llms, encoding="utf-8").read()
+            if f"/blog/{slug}/" not in txt:
+                line = (f"- [{title}](https://vibedollar.net/blog/{slug}/): "
+                        f"Reddit demand signals and real conversations.")
+                if "## Blog" in txt:
+                    txt = txt.replace("## Blog", f"## Blog\n{line}", 1)
+                else:
+                    txt += f"\n## Blog\n{line}\n"
+                open(p_llms, "w", encoding="utf-8").write(txt)
+                print(f"  ✅ llms.txt +{slug}")
+        # ② 首页 footer 最新文章
+        p_idx = os.path.join(ROOT, "site", "index.html")
+        if os.path.exists(p_idx):
+            txt = open(p_idx, encoding="utf-8").read()
+            if f"/blog/{slug}/" not in txt:
+                # 替换 footer 的"最新文章"行 (无则插版权行前)
+                pat = re.compile(r'<p><a href="/blog/[^"]*/">[^<]*</a> '
+                                 r'&middot; <a href="/blog/">Blog</a>')
+                rep = (f'<p><a href="/blog/{slug}/">{title}</a> '
+                       '&middot; <a href="/blog/">Blog</a>')
+                if pat.search(txt):
+                    txt = pat.sub(rep, txt, count=1)
+                else:
+                    txt = txt.replace(
+                        '© 2026 vibedollar.',
+                        f'Latest: <a href="/blog/{slug}/">{title}</a> — '
+                        '© 2026 vibedollar.', 1)
+                open(p_idx, "w", encoding="utf-8").write(txt)
+                print(f"  ✅ index footer +{slug}")
+    except Exception as e:  # noqa: BLE001
+        print(f"  ⚠️ 内链注册失败: {str(e)[:60]}")
 
 
 def main():
