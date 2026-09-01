@@ -330,7 +330,15 @@ def _apply() -> int:
     bak = os.path.join(ROOT, "marketing", "site-kw-bak")
     os.makedirs(bak, exist_ok=True)
     n = 0
+    _blocked = 0
     for s in approved:
+        # 2026-09-01 em dash 硬闸 (用户定调): 含 em dash 的建议拒绝应用
+        # (about h1 带 em dash 上线教训) — 人工修正后重新批准
+        if "—" in str(s.get("suggested") or ""):
+            print(f"  ⛔ {s['file']} {s['loc']} 含 em dash — 拒绝应用 "
+                  f"(人工修正建议文案后重新批准)")
+            _blocked += 1
+            continue
         p = os.path.join(SITE, s["file"])
         if not os.path.exists(p):
             continue
