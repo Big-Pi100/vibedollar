@@ -137,7 +137,8 @@ def _llm(kws: list[dict], uncovered: list[str], target: dict,
         + (f"SEO/GEO 现状: {seo}\n" if seo else "")
         + f"需求词表 (可选植入 — 选 1-2 个最自然的): "
         + ", ".join(f"{k['kw']} ({k['hit']})" for k in kws[:8]) + "\n"
-        "输出: 建议文案 | 一句话理由 (用 | 分隔)")
+        "只输出 JSON (无其他内容/无 markdown 标记/无中文标签): "
+        '{"suggested": "建议文案 (纯英文一句话)", "reason": "一句话理由 (可中文)"}')
     r = requests.post(
         "https://api.deepseek.com/v1/chat/completions",
         headers={"Authorization": f"Bearer {key}"},
@@ -222,18 +223,31 @@ def _gen() -> str:
         issues = _humanizer(suggested)
         # 引用词带命中数 (2026-09-01 用户要求: 展示引用统计)
         _refs = [{"kw": k["kw"], "hit": k["hit"]} for k in kws[:6]]
-        _sug = suggested.split("|")[0].strip()
-        # 清理 LLM 偶发前缀 ("建议文案：/suggested text:/Suggestion:" 等)
-        for _pfx in ("建议文案：", "建议文案:", "Suggestion:", "Suggested text:",
-                     "Suggested:", "文案："):
-            if _sug.startswith(_pfx):
-                _sug = _sug[len(_pfx):].strip()
-                break
+        _sug, _reason = "", ""
+        try:
+            import json as _j
+            _m = _re.search(r"\{.*\}", suggested or "", _re.S)
+            if _m:
+                _d = _j.loads(_m.group(0))
+                _sug = str(_d.get("suggested") or "").strip()
+                _reason = str(_d.get("reason") or "").strip()
+        except Exception:  # noqa: BLE001
+            _sug, _reason = "", ""
+        # 清理残留 (markdown 加粗/中文前缀/首字母小写)
+        if _sug:
+            for _pfx in ("**建议文案**", "建议文案：", "建议文案:", "Suggestion:",
+                         "Suggested text:", "Suggested:", "**"):
+                if _sug.startswith(_pfx):
+                    _sug = _sug[len(_pfx):].strip(" *").strip()
+                    break
+            _sug = _sug[0].upper() + _sug[1:] if _sug else _sug
+        if _reason:
+            _reason = _reason.strip(" *")
         sugg.append({
             "file": t["file"], "loc": t["loc"], "anchor": t["anchor"],
             "desc": t["desc"], "current": current,
             "suggested": _sug,
-            "reason": (suggested.split("|")[1].strip() if "|" in suggested else ""),
+            "reason": _reason,
             "issues": issues,
             "refs": _refs, "kws": uncovered[:5],
             "status": "待审", "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
