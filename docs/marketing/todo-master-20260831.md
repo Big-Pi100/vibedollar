@@ -64,3 +64,12 @@
 报告:   docs/marketing/e2e-verification-and-manual-trigger-report-20260831.md（验收标准）
         docs/marketing/index-overwrite-incident-report-20260831.md（部署防复发）
 ```
+```
+
+## post_store 扩池（2026-09-02 用户定调——数据底座——营销试点受益）
+| # | 任务 | 状态 |
+|---|---|---|
+| **#597** | post_store 扩池——sub 全量拉（L1 30 sub 起——27.7 万帖/90天——Arctic 实测密度）——池从"词交集"变"sub 全集"——候选供给根治（冷门 2 条→全集相关）——chat 即时搜索前置 | 📋 设计就绪（post-store-expansion-design-20260901.md）——实施待 VPS 磁盘确认 + 主程序排期 |
+| #598 | 巡检加 post_store 容量项（接近预算告警——8GB/133万帖 起步）| 📋 随扩池实施 |
+
+**实施注意（review 2026-09-02）**: ①采集限额/耗时（L1 ≈2700 请求——分批拉——多轮）②FTS 插入量（增量优先——首次全量后增量维护）③磁盘确认（80GB——L1+L2 可行——L3 看余量）
