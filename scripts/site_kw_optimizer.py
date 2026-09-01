@@ -247,8 +247,16 @@ def _gen() -> str:
 
 
 def _read_target(path: str, anchor: str) -> str:
+    """提取当前位置文案 — 2026-09-01 修复: ①meta 类型 (og:description —
+    content="..." 属性) ②短文本 (h1 'Pricing' 7 字符 — 原 {10,200} 要求
+    ≥10 跳过 — 放宽 {5,200})。"""
     txt = open(path, encoding="utf-8").read()
-    m = re.search(re.escape(anchor) + r"[^>]*>([^<]{10,200})", txt)
+    # ① meta 类型: property="..." content="..."
+    m = re.search(re.escape(anchor) + r'[^>]*content="([^"]+)"', txt)
+    if m:
+        return m.group(1).strip()
+    # ② 元素文本 (放宽 5-200)
+    m = re.search(re.escape(anchor) + r"[^>]*>([^<]{5,200})", txt)
     return m.group(1).strip() if m else ""
 
 
