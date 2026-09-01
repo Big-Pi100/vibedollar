@@ -242,6 +242,8 @@ def main():
             print(f"SKIP {name}: 竞品 (案例库标记) — 不输出为候选")
             results[name] = []
             continue
+        found = {}  # 2026-09-01 修: 每案例重置 — else 分支 (url 空) 不赋值
+                    # 残留上一个案例结果 → 串案例 (Notion Forms 显示 Truebase 邮箱)
         site = _case_url(name)
         if site:
             # v2: 基于案例库官网 URL (正确官网 — 不猜域名) + 多路径
