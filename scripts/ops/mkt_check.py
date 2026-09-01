@@ -74,7 +74,9 @@ for _p in (os.path.join(LOG_DIR, "fetch_inbound.log"),
 M["fetch_heartbeat"] = (time.time() - _mtime) < 600 if _mtime else False
 
 # ── 3. C1 flow 今日已跑 (metrics flow_daily date=今日 — 06:00 前豁免)
-M["flow_today"] = False
+# 2026-09-02: 初始 None (06:00 前豁免 — 00 点巡检不误报) — False 只由
+# 06:00 后检查失败设置
+M["flow_today"] = None
 if NOW.hour >= 6:
     try:
         c = mkt_db()
