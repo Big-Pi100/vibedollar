@@ -219,6 +219,84 @@ def _probe(site: str, paths: list[str], use_llm: bool) -> dict:
     return {}
 
 
+# ── 官网社媒账号提取 (2026-09-01 用户指正 — 除 Reddit 外 — 官网抓取) ──
+SOCIAL_PLATFORMS = (
+    ("X", r"(?:x\.com|twitter\.com)/([A-Za-z0-9_]{3,})"),
+    ("IndieHackers", r"indiehackers\.com/(?:product/)?([A-Za-z0-9_]{3,})"),
+    ("LinkedIn", r"linkedin\.com/(?:company|in)/([A-Za-z0-9_-]{3,})"),
+    ("YouTube", r"youtube\.com/(@[A-Za-z0-9_]{2,}|channel/[A-Za-z0-9_-]{8,})"),
+    ("GitHub", r"github\.com/([A-Za-z0-9_-]{3,})"),
+    ("Facebook", r"facebook\.com/([A-Za-z0-9._]{3,})"),
+    ("Instagram", r"instagram\.com/([A-Za-z0-9._]{3,})"),
+)
+SOCIAL_BLOCK = {"example", "yourname", "yourcompany", "username", "yourusername",
+                "placeholder", "your-company", "facebook", "twitter", "x", "linkedin"}
+
+
+def _social_links(text: str) -> list[dict]:
+    """正则提取官网 HTML 中的社媒账号链接（除 Reddit 外——X/IH/LinkedIn 等）。"""
+    out, seen = [], set()
+    for platform, pat in SOCIAL_PLATFORMS:
+        for m in re.finditer(pat, text, re.I):
+            handle = m.group(1).strip().rstrip("/")
+            if any(b in handle.lower() for b in SOCIAL_BLOCK):
+                continue
+            if handle.lower() in seen:
+                continue
+            seen.add(handle.lower())
+            out.append({"platform": platform, "handle": handle,
+                        "url": m.group(0).rstrip("/")})
+            break  # 每平台取首个（官网 footer 通常一个）
+    return out[:8]
+
+
+LLM_SOCIAL_PROMPT = """你是官网社媒账号提取器。从网页文本中提取【真实存在】的社媒账号
+（除 Reddit 外——X/Twitter、Indie Hackers、LinkedIn、YouTube、GitHub 等）。
+
+规则:
+  - 只提取页面中实际出现的账号链接（含 JS 渲染/混淆格式——"twitter: @handle"、
+    "follow us on X" 等）
+  - 【禁止编造】——页面没有就没有——不猜 handle
+输出 JSON: {"social": [{"platform": "X|IndieHackers|LinkedIn|YouTube|GitHub|其他",
+"handle": "账号名", "url": "链接"}]}"""
+
+
+def _llm_social(page_text: str) -> list[dict]:
+    """LLM 兜底提取（JS 渲染/混淆——提取非猜——2026-09-01）。"""
+    import json as _j
+    from email_drafter import _llm_generate_text, _get_deepseek_key
+    _get_deepseek_key()
+    text = _llm_generate_text(LLM_SOCIAL_PROMPT,
+                              f"网页文本:\n{page_text[:6000]}\n\n输出:", max_tokens=200)
+    m = re.search(r"\{.*\}", text, re.S)
+    if not m:
+        return []
+    try:
+        d = _j.loads(m.group())
+        return [s for s in d.get("social", [])
+                if s.get("handle") and not any(b in str(s.get("handle","")).lower()
+                                               for b in SOCIAL_BLOCK)][:5]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _social_probe(site: str, paths: list[str], use_llm: bool) -> dict:
+    """官网多路径 → 社媒账号（正则 → LLM 兜底）。返回 {"social": [...]}。"""
+    all_text = ""
+    for path in paths:
+        text = _fetch(f"{site.rstrip('/')}{path}")
+        if text:
+            all_text += f"\n{text}"
+    social = _social_links(all_text)
+    via = "regex"
+    if not social and use_llm:
+        social = _llm_social(all_text)
+        via = "llm"
+    if social:
+        return {"domain": site, "social": social, "via": via}
+    return {}
+
+
 def main():
     # 模块级防遮蔽 (2026-09-01): scripts/inspect.py 遮蔽标准库 — requests
     # 运行时 typing→inspect — 运行期移除脚本目录 (本脚本只用 ROOT 依赖)
@@ -231,6 +309,8 @@ def main():
     ap = argparse.ArgumentParser(description="冷门案例邮箱筛选（正则 + LLM 补全）")
     ap.add_argument("--llm", action="store_true",
                     help="启用 LLM 补全（提取变体/联系页递归——默认关——快筛）")
+    ap.add_argument("--social", action="store_true",
+                    help="提取官网社媒账号（X/IH/LinkedIn 等——除 Reddit 外）")
     ap.add_argument("--name", default="", help="只处理指定案例名（调试）")
     args = ap.parse_args()
     results = {}
@@ -249,9 +329,12 @@ def main():
             # v2: 基于案例库官网 URL (正确官网 — 不猜域名) + 多路径
             paths = ("/", "/contact", "/contact-us", "/support",
                      "/privacy", "/about", "/team")
-            found = _probe(site, list(paths), use_llm=args.llm)
+            if args.social:
+                found = _social_probe(site, list(paths), use_llm=args.llm)
+            else:
+                found = _probe(site, list(paths), use_llm=args.llm)
             if not found:
-                print(f"SKIP {name}: 官网 {site} 无公开邮箱 (留空"
+                print(f"SKIP {name}: 官网 {site} 无{'社媒账号' if args.social else '公开邮箱'}"
                       + (" — LLM 也未定位" if args.llm else " — 可 --llm 再试") + ")")
         else:
             # 2026-08-29 用户定调: 信息源-官网拿不到邮箱 → 直接过滤,
@@ -259,12 +342,21 @@ def main():
             print(f"SKIP {name}: 案例库无 url — 直接过滤 (不猜域名)")
         results[name] = found
         if found:
-            print(f"OK {name}: {found['emails']} (via {found.get('via','regex')})")
+            if args.social:
+                print(f"OK {name}: " + ", ".join(
+                    f"{s['platform']}@{s['handle']}" for s in found.get("social", []))
+                    + f" (via {found.get('via','regex')})")
+            else:
+                print(f"OK {name}: {found['emails']} (via {found.get('via','regex')})")
     print("\n=== 汇总 ===")
     ok = {k: v for k, v in results.items() if v}
-    print(f"有邮箱: {len(ok)}/{len(TARGETS)}")
+    print(f"有{'社媒' if args.social else '邮箱'}: {len(ok)}/{len(TARGETS)}")
     for k, v in ok.items():
-        print(f"  {k}: {v['emails']} (via {v.get('via','regex')})")
+        if args.social:
+            print(f"  {k}: " + ", ".join(
+                f"{s['platform']}@{s['handle']}" for s in v.get("social", [])))
+        else:
+            print(f"  {k}: {v['emails']} (via {v.get('via','regex')})")
 
 
 if __name__ == "__main__":
