@@ -86,9 +86,10 @@ def _humanizer(s: str) -> list[str]:
     return issues
 
 
-def _llm(kws: list[dict], uncovered: list[str], target: dict) -> str:
-    """LLM 生成指定位置的优化建议 (需求语言 — 词表带命中数 — LLM 数据
-    驱动优先高命中词 — 2026-09-01 用户要求)。
+def _llm(kws: list[dict], uncovered: list[str], target: dict,
+         prod_intro: str = "", seo: str = "") -> str:
+    """LLM 生成指定位置的优化建议 (需求语言 — 词表带命中数 + 产品介绍
+    + SEO/GEO 数据 — 2026-09-01 用户指正: 写价值主张需要知道产品)。
 
     内联 DeepSeek 直调 (email_drafter 同通道 — 但独立实现 — 绕开
     scripts/inspect.py 遮蔽标准库 + 同目录 import 的两难)。"""
@@ -126,7 +127,9 @@ def _llm(kws: list[dict], uncovered: list[str], target: dict) -> str:
         "  ④ 禁止 em dash (—) / 无营销空话 / 无 AI 味措辞 (unlock, "
         "seamless, game-changer 等)\n"
         f"目标位置: {target['desc']} ({target['file']} 的 {target['loc']})\n"
-        f"需求词表 (可选植入 — 选 1-2 个最自然的): "
+        + (f"产品介绍: {prod_intro}\n" if prod_intro else "")
+        + (f"SEO/GEO 现状: {seo}\n" if seo else "")
+        + f"需求词表 (可选植入 — 选 1-2 个最自然的): "
         + ", ".join(f"{k['kw']} ({k['hit']})" for k in kws[:8]) + "\n"
         "输出: 建议文案 | 一句话理由 (用 | 分隔)")
     r = requests.post(
