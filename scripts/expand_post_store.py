@@ -127,7 +127,7 @@ def main():
             if not chunk:
                 break
             print(f"--- 轮 {i + 1}/{args.rounds}: {len(chunk)} sub ---")
-            expand(chunk)
+            expand(chunk, scroll=args.scroll)
             if i < args.rounds - 1:
                 time.sleep(20)  # 轮间限流窗口
         return
