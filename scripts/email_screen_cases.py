@@ -332,6 +332,7 @@ def main():
     if _here in _s.path:
         _s.path.remove(_here)
     import argparse
+    import time
     ap = argparse.ArgumentParser(description="冷门案例邮箱筛选（正则 + LLM 补全）")
     ap.add_argument("--llm", action="store_true",
                     help="启用 LLM 补全（提取变体/联系页递归——默认关——快筛）")
@@ -375,8 +376,16 @@ def main():
                     + f" (via {found.get('via','regex')})")
                 # 存库 social_accounts (2026-09-01 — 社交触达数据底座 — 去重)
                 try:
-                    from marketing_db import connect as _mk
-                    _mk2 = _mk()
+                    import importlib.util as _iu2
+                    import os as _os2
+                    _spec2 = _iu2.spec_from_file_location(
+                        "marketing_db", _os2.path.join(
+                            _os2.path.dirname(_os2.path.abspath(__file__)),
+                            "marketing_db.py"))
+                    _mdb = _iu2.module_from_spec(_spec2)
+                    _spec2.loader.exec_module(_mdb)
+                    _mdb.init_db()  # 2026-09-01: 表仅在 init_db 建 (connect 不建)
+                    _mk2 = _mdb.connect()
                     _now = time.strftime("%Y-%m-%d %H:%M:%S")
                     for s in socials:
                         _mk2.execute(
