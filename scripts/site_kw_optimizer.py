@@ -338,12 +338,19 @@ def _apply() -> int:
         # 备份
         with open(os.path.join(bak, s["file"]), "w", encoding="utf-8") as f:
             f.write(txt)
-        # 替换 anchor 后的首个文案片段
-        m = re.search(re.escape(s["anchor"]) + r"[^>]*>([^<]{10,200})", txt)
+        # 替换 (2026-09-01 与 _read_target 同款修复: meta content= 属性 +
+        # 短文本 {5,200} — og:description/pricing h1 原未找到锚点)
+        _new = None
+        m = re.search(re.escape(s["anchor"]) + r'[^>]*content="([^"]+)"', txt)
         if m:
-            new = txt[:m.start(1)] + s["suggested"] + txt[m.end(1):]
+            _new = txt[:m.start(1)] + s["suggested"] + txt[m.end(1):]
+        else:
+            m = re.search(re.escape(s["anchor"]) + r"[^>]*>([^<]{5,200})", txt)
+            if m:
+                _new = txt[:m.start(1)] + s["suggested"] + txt[m.end(1):]
+        if _new is not None:
             with open(p, "w", encoding="utf-8") as f:
-                f.write(new)
+                f.write(_new)
             n += 1
             print(f"  ✅ {s['file']} {s['loc']} 已应用")
         else:
