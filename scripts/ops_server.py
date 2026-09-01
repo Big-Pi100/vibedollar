@@ -575,6 +575,8 @@ function renderSitekw(rows){
   rows.map((r,i)=>'<tr><td>'+i+'</td><td class="cell-main">'+esc(r.file+' '+r.loc)+'</td>'+
     '<td class="cell-main" style="max-width:300px">'+esc(r.current||'')+'</td>'+
     '<td class="cell-main" style="max-width:320px">'+esc(r.suggested||'')+
+    (r.reason?'<div class="lbl" style="color:var(--blue)">📌 '+esc(r.reason)+'</div>':'')+
+    ((r.refs||[]).length?'<div class="lbl">引用词: '+r.refs.map(x=>'<span class="badge bd-cold">'+esc(x.kw)+' ('+x.hit+')</span>').join(' ')+'</div>':'')+
     (r.issues&&r.issues.length?'<div class="lbl" style="color:var(--yellow)">⚠️ '+esc(r.issues.join('; '))+'</div>':'')+'</td>'+
     '<td>'+esc(st[r.status]||r.status)+'</td>'+
     '<td><div class="sec"><button class="ok" onclick="sitekwAct(&quot;sitekw_approve&quot;,'+i+')">批准</button>'+

@@ -150,12 +150,15 @@ def _gen() -> str:
             continue
         suggested = _llm(kws_str, uncovered, t)
         issues = _humanizer(suggested)
+        # 引用词带命中数 (2026-09-01 用户要求: 展示引用统计)
+        _refs = [{"kw": k["kw"], "hit": k["hit"]} for k in kws[:6]]
         sugg.append({
             "file": t["file"], "loc": t["loc"], "anchor": t["anchor"],
             "desc": t["desc"], "current": current,
             "suggested": suggested.split("|")[0].strip(),
             "reason": (suggested.split("|")[1].strip() if "|" in suggested else ""),
-            "issues": issues, "kws": uncovered[:5],
+            "issues": issues,
+            "refs": _refs, "kws": uncovered[:5],
             "status": "待审", "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
         })
     os.makedirs(SUGG_DIR, exist_ok=True)
