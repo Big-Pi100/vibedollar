@@ -112,15 +112,23 @@ def _llm(kws: list[dict], uncovered: list[str], target: dict) -> str:
     if not key:
         key = os.getenv("DEEPSEEK_API_KEY", "")
     prompt = (
-        "你是官网文案优化师。用【Reddit 真实需求语言】(给定词表 — 潜在"
-        "客户在论坛上说的话) 优化官网文案。\n"
-        "要求: ①植入需求词但要自然 (非关键词堆砌) ②不写营销空话 ③禁止"
-        "em dash (—) ④输出纯文案 (无 HTML 标签)\n"
+        "你是官网文案优化师。优化 vibedollar 官网文案 — 一句话价值主张"
+        "风格 (不是功能列表)。\n"
+        "风格参照 (现有首页 H1 — 保持这个水准):\n"
+        "  'Find customers on Reddit who are already looking for you'\n"
+        "  分析: 一句话价值 (找到正在等你的客户) — 无功能动词堆砌 — "
+        "40-60 字符 — 自然口语。\n"
+        "硬要求:\n"
+        "  ① 一句话【价值主张】(为什么用 vibedollar — 找到正在等你的客户/"
+        "线索) — 禁止 'find X, spot Y, join Z' 功能动作列表句式\n"
+        "  ② 从需求词表选 1-2 个核心词自然融入 (不堆砌 — 最多 2 个)\n"
+        "  ③ 长度 40-80 字符 (H1 理想 40-60)\n"
+        "  ④ 禁止 em dash (—) / 无营销空话 / 无 AI 味措辞 (unlock, "
+        "seamless, game-changer 等)\n"
         f"目标位置: {target['desc']} ({target['file']} 的 {target['loc']})\n"
-        f"需求词表 (词: 候选帖命中数 — 优先用高命中词): "
+        f"需求词表 (可选植入 — 选 1-2 个最自然的): "
         + ", ".join(f"{k['kw']} ({k['hit']})" for k in kws[:8]) + "\n"
-        f"当前文案未覆盖的需求词: {', '.join(uncovered[:5]) or '无'}\n"
-        "输出: 建议文案 (80-160 字符英文) + 一句话理由 (用 | 分隔)")
+        "输出: 建议文案 | 一句话理由 (用 | 分隔)")
     r = requests.post(
         "https://api.deepseek.com/v1/chat/completions",
         headers={"Authorization": f"Bearer {key}"},
@@ -176,10 +184,17 @@ def _gen() -> str:
         issues = _humanizer(suggested)
         # 引用词带命中数 (2026-09-01 用户要求: 展示引用统计)
         _refs = [{"kw": k["kw"], "hit": k["hit"]} for k in kws[:6]]
+        _sug = suggested.split("|")[0].strip()
+        # 清理 LLM 偶发前缀 ("建议文案：/suggested text:/Suggestion:" 等)
+        for _pfx in ("建议文案：", "建议文案:", "Suggestion:", "Suggested text:",
+                     "Suggested:", "文案："):
+            if _sug.startswith(_pfx):
+                _sug = _sug[len(_pfx):].strip()
+                break
         sugg.append({
             "file": t["file"], "loc": t["loc"], "anchor": t["anchor"],
             "desc": t["desc"], "current": current,
-            "suggested": suggested.split("|")[0].strip(),
+            "suggested": _sug,
             "reason": (suggested.split("|")[1].strip() if "|" in suggested else ""),
             "issues": issues,
             "refs": _refs, "kws": uncovered[:5],
