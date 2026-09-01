@@ -409,6 +409,12 @@ B5 官网优化执行器 site_kw_optimizer.py（§五 半自动——重要）
           快照 + SEO/GEO 基线 + 引用词 + applied_at）
        ② 应用后 7 天回读（mkt_check 巡检加 sitekw 效果项——爬虫抓取
           量 GPTBot/Claude/Perplexity + sitemap/llms 抓取 vs 基线）
+         ——与 A3 ③a（文章爬虫表现）同源但不同粒度（2026-09-01 定稿）:
+           A3 ③a = 文章级（/blog/{slug}/ 持续趋势——已实施 ops_check 7.6）
+           B5 #28 = 页面级（index/llms.txt/pricing/about——B5 应用页面——
+           应用前后基线对比——实验评估）
+           复用: #28 扩展 ③a 的 nginx 日志解析到页面粒度 + sitekw_applied
+           基线存储（不重复造轮子——同源 access.log）
        ③ 归因（按引用词: 高命中词建议 vs 抓取增长——词有效性评分）
        ④ 反馈词表（有效词保留加权 / 无效词降权——下次生成参考）
       ⚠️ 影响面（2026-09-01 review 注）: sitekw 反馈加权的是 sub278
