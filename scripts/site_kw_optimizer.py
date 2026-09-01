@@ -234,82 +234,43 @@ def _apply() -> int:
 
 
 def _purify(top_n: int = 40) -> int:
-    """⓪ 词表净化 (2026-09-01 用户定调): hit_count 客观频次含噪音 —
-    LLM 相关性过滤 — 命中但判与产品不相关 → 剔除 (removed_at) —
-    B5/A3/A1 共用有效词表 (入口净化)。"""
+    """⓪ 词表净化 — 2026-09-01 修正 (用户指正): 词有效性由评分回传
+    机制承担 (vibe_submit_score irrelevant → scoring_feedback → daily
+    回灌 kw 降权 — 数据驱动) — 不调 LLM 判词 (重叠)。本函数只做
+    【评分统计驱动的显式剔除】: 查 scoring_feedback 按词相关率 —
+    评过 ≥N 次且相关率 < 阈值 → 剔除 (removed_at — 加速淘汰)。"""
     kws = _kws(pid=139, limit=top_n)
     if not kws:
         print("无 active 词")
         return 0
-    # 2026-09-01 修正 (用户指正): 复用既有评分回传机制的 LLM 判定通道
-    # (mkt_scoring._score_posts — _llm_generate_text + raw_decode 严格解析
-    # — vibedollar 式) — 不新写独立 requests 直调。importlib 从文件加载
-    # (脚本运行时 HERE 已移除 — 同目录模块需 spec 加载)。
-    import importlib.util
-    import json as _json
-    import re as _re
-
-    def _load_scripts(mod: str):
-        _p = os.path.join(HERE, f"{mod}.py")
-        _spec = importlib.util.spec_from_file_location(mod, _p)
-        _m = importlib.util.module_from_spec(_spec)
-        _spec.loader.exec_module(_m)
-        return _m
-
-    _ed = _load_scripts("email_drafter")
-    _llm_generate_text = _ed._llm_generate_text
-    _get_deepseek_key = _ed._get_deepseek_key
-    _get_deepseek_key()
-    prompt = (
-        "你是 Reddit 营销词表净化器。产品: vibedollar — 从 Reddit 帖子找"
-        "潜在客户线索的 SaaS 工具 (客户用产品描述订阅 — 自动匹配 Reddit 上"
-        "正在找类似产品的人)。\n"
-        "判断每个关键词是否与该产品【直接相关】(是潜在客户搜索/表达需求的"
-        "话 — 与 Reddit 客户开发/线索挖掘/需求信号相关)。\n"
-        "不相关 = 泛行业词/与产品无关/歧义词。\n"
-        '只输出 JSON 数组: [{"kw": "...", "verdict": "keep|drop", "reason": "简短"}]'
-    )
-    lines = "\n".join(f"- {k['kw']} (hit={k['hit']})" for k in kws)
-    text = _llm_generate_text(prompt, lines, max_tokens=1200)
-    verdicts = {}
-    # 复用 mkt_scoring 同款解析: 剥离代码块 → 从第一个 "[" raw_decode 严格解析
-    stripped = _re.sub(r"```(?:json)?", "", text or "")
-    start = stripped.find("[")
-    if start >= 0:
-        try:
-            arr = _json.JSONDecoder().raw_decode(stripped[start:])[0]
-            for j in arr if isinstance(arr, list) else []:
-                if isinstance(j, dict) and j.get("kw"):
-                    verdicts[str(j["kw"])] = j.get("verdict")
-        except Exception:  # noqa: BLE001
-            # 容错: 逐行解析 (尾行引号未闭场景)
-            for _line in stripped.splitlines():
-                _s = _line.strip()
-                if not _s.startswith("{"):
-                    continue
-                try:
-                    j = _json.loads(_s.rstrip(","))
-                    if isinstance(j, dict) and j.get("kw"):
-                        verdicts[str(j["kw"])] = j.get("verdict")
-                except Exception:  # noqa: BLE001
-                    continue
-    if not verdicts:
-        print("LLM 判定解析失败 — 未净化")
+    # 2026-09-01 修正 (用户指正): 不调 LLM 判词 — 复用评分回传统计
+    # (scoring_feedback: kw + user_verdict — daily 回灌已降权) — 显式
+    # 剔除: 评过 ≥3 次且相关率 <30% 的词 (数据说话 — 非 LLM 猜)。
+    pg = _pg()
+    rows = pg.execute(
+        "SELECT kw, COUNT(*) AS n, "
+        "SUM(CASE WHEN user_verdict='relevant' THEN 1 ELSE 0 END) AS rel "
+        "FROM scoring_feedback WHERE kw IS NOT NULL AND kw != '' "
+        "GROUP BY kw HAVING COUNT(*) >= 3").fetchall()
+    stats = {r["kw"]: (r["rel"] or 0) / r["n"] for r in rows}
+    drop = [k for k in kws if k["kw"] in stats and stats[k["kw"]] < 0.3]
+    keep = [k for k in kws if k not in drop]
+    pg.close()
+    if not stats:
+        print("⓪ 暂无评分统计 (scoring_feedback <3 次/词) — 等评分回传积累")
         return 0
-    drop = [k for k in kws if verdicts.get(k["kw"]) == "drop"]
-    keep = [k for k in kws if verdicts.get(k["kw"]) != "drop"]
     if drop:
-        pg = _pg()
+        pg2 = _pg()
         for k in drop:
-            pg.execute(
+            pg2.execute(
                 "UPDATE product_keywords SET removed_at=%s, status='removed' "
                 "WHERE product_id=139 AND kw=%s AND status='active'",
                 (time.strftime("%Y-%m-%d %H:%M:%S"), k["kw"]))
-        pg.commit()
-        pg.close()
-    print(f"⓪ 净化: {len(kws)} 词 → 保留 {len(keep)} / 剔除 {len(drop)}")
+        pg2.commit()
+        pg2.close()
+    print(f"⓪ 净化: {len(kws)} 词 | 评过统计 {len(stats)} 词 | 相关率<30% 剔除 {len(drop)}")
     for k in drop:
-        print(f"  ✗ 剔除: {k['kw']} (hit={k['hit']})")
+        print(f"  ✗ 剔除: {k['kw']} (hit={k['hit']}, 相关率 {stats[k['kw']]:.0%})")
     return len(drop)
 
 
