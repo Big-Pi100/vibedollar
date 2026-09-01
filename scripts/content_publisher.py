@@ -299,8 +299,11 @@ def _register_hot_subscription(title: str, slug: str) -> None:
         _key = _so.HOT_KEYS[0]  # mkt_09
         from case_sources.material.collector import MaterialCollector
         _mc = MaterialCollector(api_keys=[_key])
-        # 产品描述 = 文章主题 (发布过的文章 — 持续供证据)
-        _prod = f"{title}. Topic research feed for ongoing evidence collection."
+        # 产品描述 = 文章主题 (≥20 词 — vibe_subscribe 要求 — 2026-09-01
+        # 修: 原 15 词被拒 — 加定位/目标/用途)
+        _prod = (f"{title}. Topic research feed collecting real Reddit "
+                 "conversations about this subject for ongoing SEO content "
+                 "updates and demand evidence.")
         _sub_id = _mc.subscribe(_prod, key=_key)
         if _sub_id:
             # 2026-09-01 修: 脚本目录已移出 (防遮蔽) — marketing_db 同目录 —
