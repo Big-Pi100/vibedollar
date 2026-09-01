@@ -60,6 +60,7 @@
 | 8 | 营销配额 | 本周已发（delivered_log）vs 5 上限 → ≥4 🟡 |
 | 9 | 订阅池健康 | active 订阅数 + comp 余量（10 上限）→ 余量 ≤2 🟡 |
 | 10 | 知识库增量 | objection_kb 本周新增 vs 上周 → 0 且未验证堆积 🟡 |
+| 11 | **B5 sitekw 效果**（2026-09-01 B5 效果反馈环②——待实施）| sitekw_applied 基线 7 天回读——AI 爬虫抓取（GPTBot/Claude/Perplexity）vs 基线 → 无变化且基线存在 🟡 |
 
 **输出**：JSON（对齐 ops_check `OUT` 结构——`{"mkt": {...}, "ts": ...}`）→ 供 inspect.py 渲染
 

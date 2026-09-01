@@ -92,7 +92,9 @@ A0 数据契约（模块间传什么——2026-08-30 review 补全 + SQLite 定�
        - 案例库: knowledge/cases/*.yaml（本地）
        - 订阅池: vibe_list_subs（公网 MCP——active）
        - 候选:   vibe_leads（公网 MCP——证据帖）
-       - 词表:   sub278 词表 / product_keywords（hit_count 排序）
+       - 词表:   sub278 词表 / product_keywords（hit_count 排序——2026-09-01
+                 **LLM 相关性过滤**（命中但判不相关 → 剔除——B5/A3/A1 共用
+                 有效词表——见 B5 段 ⓪ 词表净化））
    接口契约:
        决策引擎读输入 → 写 marketing.db（决策记录 decisions 表）
        → 执行器消费（emails/articles 表——status 流转）
@@ -348,6 +350,12 @@ B4 订阅执行器 sub_operator.py（merge_case_to_sub 升级）
 
 B5 官网优化执行器 site_kw_optimizer.py（§五 半自动——重要）
    输入: 自订阅 sub278 词表（hit_count 排序——需求词）
+   ⓪ 词表净化（2026-09-01 用户定调——入口层）: hit_count 是客观频次
+      **含噪音**（无关语境命中/泛词——如 banned 高命中但非产品语境、
+      Reddit 行业泛词）——词表进 B5/A3/A1 前先过 **LLM 相关性判定过滤**:
+      命中但 LLM 判与产品不相关的词 → 剔除（有效词表 = 命中 + 相关）
+      ——与效果环④（有效性指标归因）两维度: 相关性 LLM 判（入口防噪音）、
+      有效性指标判（出口防 LLM 猜效果——对齐 D5 五层保障②）
    流程: 词表（带命中数——LLM 数据驱动优先高命中词——2026-09-01）→
          LLM 生成官网优化建议（title/H1/FAQ/llms/段落——需求语言）→
          humanizer 标记 → 输出建议文件（含理由+引用词命中——待审）
@@ -364,6 +372,10 @@ B5 官网优化执行器 site_kw_optimizer.py（§五 半自动——重要）
           量 GPTBot/Claude/Perplexity + sitemap/llms 抓取 vs 基线）
        ③ 归因（按引用词: 高命中词建议 vs 抓取增长——词有效性评分）
        ④ 反馈词表（有效词保留加权 / 无效词降权——下次生成参考）
+      ⚠️ 影响面（2026-09-01 review 注）: sitekw 反馈加权的是 sub278
+         全局词表（A1 选材/A3 选题共享同一词表）——加权会波及候选/选题
+         语义——需谨慎: 默认 sitekw 用词表子集（官网场景词——如 H1/FAQ
+         命中词）加权——全表加权需人工确认后生效（对齐 D5 参数审批）
      SEO/GEO 代理指标: AI 爬虫计数（Claude/GPTBot/Perplexity）比
      Google 排名反馈快——llms.txt/H1 文案对 AI 爬虫敏感——效果可测
    兜底降级 (2026-08-31 用户定调): 竞品事实人工核实清单 → 降级为兜底
