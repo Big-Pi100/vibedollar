@@ -51,13 +51,13 @@ def _pg():
     return db_conn()
 
 
-def _kws(pid: int = 139) -> list[dict]:
+def _kws(pid: int = 139, limit: int | None = None) -> list[dict]:
     """sub278 词表 — active + hit_count 排序。"""
     pg = _pg()
     rows = pg.execute(
         "SELECT kw, hit_count FROM product_keywords "
         "WHERE product_id=%s AND status='active' "
-        "ORDER BY hit_count DESC, kw LIMIT %s", (pid, TOP_N)).fetchall()
+        "ORDER BY hit_count DESC, kw LIMIT %s", (pid, limit or TOP_N)).fetchall()
     pg.close()
     return [{"kw": r["kw"], "hit": r["hit_count"]} for r in rows]
 
@@ -86,8 +86,9 @@ def _humanizer(s: str) -> list[str]:
     return issues
 
 
-def _llm(kws: list[str], uncovered: list[str], target: dict) -> str:
-    """LLM 生成指定位置的优化建议 (需求语言)。
+def _llm(kws: list[dict], uncovered: list[str], target: dict) -> str:
+    """LLM 生成指定位置的优化建议 (需求语言 — 词表带命中数 — LLM 数据
+    驱动优先高命中词 — 2026-09-01 用户要求)。
 
     内联 DeepSeek 直调 (email_drafter 同通道 — 但独立实现 — 绕开
     scripts/inspect.py 遮蔽标准库 + 同目录 import 的两难)。"""
@@ -116,7 +117,8 @@ def _llm(kws: list[str], uncovered: list[str], target: dict) -> str:
         "要求: ①植入需求词但要自然 (非关键词堆砌) ②不写营销空话 ③禁止"
         "em dash (—) ④输出纯文案 (无 HTML 标签)\n"
         f"目标位置: {target['desc']} ({target['file']} 的 {target['loc']})\n"
-        f"需求词表 (命中排序): {', '.join(kws[:8])}\n"
+        f"需求词表 (词: 候选帖命中数 — 优先用高命中词): "
+        + ", ".join(f"{k['kw']} ({k['hit']})" for k in kws[:8]) + "\n"
         f"当前文案未覆盖的需求词: {', '.join(uncovered[:5]) or '无'}\n"
         "输出: 建议文案 (80-160 字符英文) + 一句话理由 (用 | 分隔)")
     r = requests.post(
@@ -148,7 +150,7 @@ def _gen() -> str:
         current = _read_target(p, t["anchor"])
         if not current:
             continue
-        suggested = _llm(kws_str, uncovered, t)
+        suggested = _llm(kws, uncovered, t)
         issues = _humanizer(suggested)
         # 引用词带命中数 (2026-09-01 用户要求: 展示引用统计)
         _refs = [{"kw": k["kw"], "hit": k["hit"]} for k in kws[:6]]
@@ -231,14 +233,117 @@ def _apply() -> int:
     return n
 
 
+def _purify(top_n: int = 40) -> int:
+    """⓪ 词表净化 (2026-09-01 用户定调): hit_count 客观频次含噪音 —
+    LLM 相关性过滤 — 命中但判与产品不相关 → 剔除 (removed_at) —
+    B5/A3/A1 共用有效词表 (入口净化)。"""
+    kws = _kws(pid=139, limit=top_n)
+    if not kws:
+        print("无 active 词")
+        return 0
+    import requests
+    _moved = False
+    if HERE in sys.path:
+        sys.path.remove(HERE)
+        _moved = True
+    try:
+        import requests
+    finally:
+        if _moved:
+            sys.path.insert(0, HERE)
+    key = ""
+    env_path = os.path.join(ROOT, ".env")
+    if os.path.exists(env_path):
+        for line in open(env_path, encoding="utf-8"):
+            line = line.strip()
+            if line.startswith("DEEPSEEK_API_KEY="):
+                key = line.split("=", 1)[1]
+    if not key:
+        key = os.getenv("DEEPSEEK_API_KEY", "")
+    prompt = (
+        "你是 Reddit 营销词表净化器。产品: vibedollar — 从 Reddit 帖子找"
+        "潜在客户线索的 SaaS 工具 (客户用产品描述订阅 — 自动匹配 Reddit 上"
+        "正在找类似产品的人)。\n"
+        "判断每个关键词是否与该产品【直接相关】(是潜在客户搜索/表达需求的"
+        "话 — 与 Reddit 客户开发/线索挖掘/需求信号相关)。\n"
+        "不相关 = 泛行业词/与产品无关/歧义词。\n"
+        '只输出 JSON 数组: [{"kw": "...", "verdict": "keep|drop", "reason": "简短"}]'
+    )
+    lines = "\n".join(f"- {k['kw']} (hit={k['hit']})" for k in kws)
+    r = requests.post(
+        "https://api.deepseek.com/v1/chat/completions",
+        headers={"Authorization": f"Bearer {key}"},
+        json={"model": "deepseek-chat", "messages": [
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": lines},
+        ], "max_tokens": 1200, "temperature": 0.2},
+        timeout=120)
+    verdicts = {}
+    try:
+        import json as _json
+        import re as _re
+        data = r.json()["choices"][0]["message"]["content"] or ""
+        data = data.strip()
+        # 容错: 去掉 ```json / ``` 代码块包裹 (LLM 偶发 markdown 返回)
+        m = _re.search(r"\[.*\]", data, _re.S)
+        if m:
+            data = m.group(0)
+        try:
+            arr = _json.loads(data) if data.startswith("[") else []
+            for j in arr:
+                if isinstance(j, dict) and j.get("kw"):
+                    verdicts[str(j["kw"])] = j.get("verdict")
+        except Exception:  # noqa: BLE001
+            # 2026-09-01: 整段失败 → 逐行容错 (LLM 偶发尾行非法/引号未闭)
+            for _line in data.splitlines():
+                _s = _line.strip()
+                if not _s.startswith("{"):
+                    continue
+                try:
+                    j = _json.loads(_s.rstrip(","))
+                    if isinstance(j, dict) and j.get("kw"):
+                        verdicts[str(j["kw"])] = j.get("verdict")
+                except Exception:  # noqa: BLE001
+                    continue
+    except Exception as _e:  # noqa: BLE001
+        print(f"  ⚠️ 解析异常: {str(_e)[:80]} (data前80: {str(data)[:80]})")
+    if not verdicts:
+        print("LLM 判定解析失败 — 未净化")
+        return 0
+    drop = [k for k in kws if verdicts.get(k["kw"]) == "drop"]
+    keep = [k for k in kws if verdicts.get(k["kw"]) != "drop"]
+    if drop:
+        pg = _pg()
+        for k in drop:
+            pg.execute(
+                "UPDATE product_keywords SET removed_at=%s, status='removed' "
+                "WHERE product_id=139 AND kw=%s AND status='active'",
+                (time.strftime("%Y-%m-%d %H:%M:%S"), k["kw"]))
+        pg.commit()
+        pg.close()
+    print(f"⓪ 净化: {len(kws)} 词 → 保留 {len(keep)} / 剔除 {len(drop)}")
+    for k in drop:
+        print(f"  ✗ 剔除: {k['kw']} (hit={k['hit']})")
+    return len(drop)
+
+
 def main():
+    # 模块级防遮蔽 (2026-09-01): scripts/inspect.py 遮蔽标准库 inspect —
+    # requests 运行时 (post 内部 typing→inspect) 也会触发 — 运行期永久
+    # 移除脚本目录 (本脚本只用 ROOT/vibedollar_v2 — 不需要 scripts/ in path)
+    if HERE in sys.path:
+        sys.path.remove(HERE)
     ap = argparse.ArgumentParser()
     ap.add_argument("--gen", action="store_true", help="生成优化建议 (待审)")
     ap.add_argument("--show", action="store_true", help="显示当前建议")
     ap.add_argument("--apply", action="store_true", help="应用已批准建议")
+    ap.add_argument("--purify", action="store_true",
+                    help="⓪ 词表净化 — LLM 相关性过滤 (剔除不相关词 — 2026-09-01)")
     args = ap.parse_args()
     if args.gen:
         _gen()
+    elif args.purify:
+        _purify()
     elif args.apply:
         _apply()
     else:
