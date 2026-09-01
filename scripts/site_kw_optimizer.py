@@ -364,7 +364,52 @@ def _apply() -> int:
         else:
             print(f"  ⚠️ {s['file']} {s['loc']} 未找到锚点")
     print(f"应用 {n} 条 — 备份在 {bak}/ — 公网刷新即生效 (VPS 原地)")
+    if n:
+        _record_baseline(approved)
     return n
+
+
+def _record_baseline(approved: list[dict]) -> None:
+    """#27 (2026-09-01): 应用时记录基线 — metrics sitekw_applied
+    (应用页面当前 bot 抓取 + 引用词 + applied_at) — 7 天回读对比用。"""
+    import json as _j
+    _pages = {"/": "home", "/llms.txt": "llms", "/pricing.html": "pricing",
+              "/about.html": "about"}
+    _crawl = {}
+    _f = "/var/log/nginx/access.log"
+    _bots = ("Googlebot", "GPTBot", "ClaudeBot", "PerplexityBot")
+    if os.path.exists(_f):
+        for _l in open(_f, errors="ignore"):
+            if not any(_b in _l for _b in _bots):
+                continue
+            try:
+                _path = _l.split('"')[1].split(" ")[1] if '"' in _l else ""
+            except Exception:  # noqa: BLE001
+                continue
+            for _p, _k in _pages.items():
+                if _path == _p:
+                    _crawl[_k] = _crawl.get(_k, 0) + 1
+    _refs = []
+    for s in approved:
+        for r in (s.get("refs") or []):
+            if r.get("kw") not in _refs:
+                _refs.append(r.get("kw"))
+    _v = _j.dumps({"applied_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                   "pages_crawl": _crawl, "refs": _refs,
+                   "n": len(approved)}, ensure_ascii=False)
+    try:
+        from marketing_db import connect as _c
+        conn = _c()
+        conn.execute("INSERT INTO metrics (date, key, value, created_at) "
+                     "VALUES (?,?,?,?)",
+                     (time.strftime("%Y-%m-%d"), "sitekw_applied", _v,
+                      time.strftime("%Y-%m-%d %H:%M:%S")))
+        conn.commit()
+        conn.close()
+        print(f"  📌 基线已记录 (sitekw_applied — 页面爬虫 {_crawl} — "
+              f"引用词 {len(_refs)} 个)")
+    except Exception as _e:  # noqa: BLE001
+        print(f"  ⚠️ 基线记录失败: {str(_e)[:60]}")
 
 
 def _purify(top_n: int = 40) -> int:

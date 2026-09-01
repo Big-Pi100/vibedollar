@@ -267,6 +267,70 @@ try:
 except Exception as e:
     OUT["crawl"] = {"err": str(e)[:60]}
 
+# 7.6 文章爬虫表现 (2026-09-01 — 文章生命周期③a — nginx 日志文章级统计)
+# 每篇文章 (/blog/{slug}/) 被 Googlebot/GPTBot/Claude/Perplexity 抓取次数
+# — SEO/GEO 代理信号 (GSC API 凭证受阻的自动替代)
+try:
+    _bp = {}
+    _bots = ("Googlebot", "GPTBot", "ClaudeBot", "PerplexityBot", "Bingbot")
+    _f = "/var/log/nginx/access.log"
+    if os.path.exists(_f):
+        for _l in open(_f, errors="ignore"):
+            if "/blog/" not in _l:
+                continue
+            if not any(_b in _l for _b in _bots):
+                continue
+            _m = re.search(r"/blog/([a-z0-9-]{5,80})/", _l)
+            if _m:
+                _s = _m.group(1)
+                _e = _bp.setdefault(_s, {"n24h": 0, "bots": []})
+                _e["n24h"] += 1
+                _bot = next((_b for _b in _bots if _b in _l), "")
+                if _bot and _bot not in _e["bots"]:
+                    _e["bots"].append(_bot)
+    OUT["blog_perf"] = dict(sorted(_bp.items(), key=lambda x: -x[1]["n24h"])[:8])
+except Exception as e:
+    OUT["blog_perf"] = {"err": str(e)[:60]}
+
+# 7.7 sitekw 效果回读 (#28 — 2026-09-01 — B5 效果反馈环②)
+# 读 metrics sitekw_applied 基线 → 当前页面 bot 抓取 → 对比 (7 天窗口)
+try:
+    _skw = {"has_baseline": False}
+    import json as _j2
+    _mk = "/opt/vibedollar/marketing/marketing.db"
+    if os.path.exists(_mk):
+        _c2 = sqlite3.connect(_mk)
+        _row = _c2.execute(
+            "SELECT value, created_at FROM metrics WHERE key='sitekw_applied' "
+            "ORDER BY created_at DESC LIMIT 1").fetchone()
+        _c2.close()
+        if _row:
+            _base = _j2.loads(_row[0])
+            _skw = {"has_baseline": True, "applied_at": _row[1],
+                    "base_pages": _base.get("pages_crawl", {}),
+                    "refs_n": len(_base.get("refs", []))}
+            # 当前页面爬虫 (同基线解析)
+            _pages = {"/": "home", "/llms.txt": "llms",
+                      "/pricing.html": "pricing", "/about.html": "about"}
+            _cur = {}
+            _bots = ("Googlebot", "GPTBot", "ClaudeBot", "PerplexityBot")
+            _f = "/var/log/nginx/access.log"
+            if os.path.exists(_f):
+                for _l in open(_f, errors="ignore"):
+                    if not any(_b in _l for _b in _bots):
+                        continue
+                    try:
+                        _path = _l.split('"')[1].split(" ")[1] if '"' in _l else ""
+                    except Exception:  # noqa: BLE001
+                        continue
+                    for _p, _k in _pages.items():
+                        if _path == _p:
+                            _cur[_k] = _cur.get(_k, 0) + 1
+            _skw["cur_pages"] = _cur
+    OUT["sitekw_effect"] = _skw
+except Exception as e:
+    OUT["sitekw_effect"] = {"err": str(e)[:60]}
+
 # 7. 业务运营指标 (2026-08-22 用户定稿: 获客漏斗/收入/扣费/钱包)
 try:
     c = db_conn()

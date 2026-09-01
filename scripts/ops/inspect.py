@@ -285,6 +285,23 @@ def main():
             if _v.get("n24h"):
                 _parts.append(f"{_k}={_v['n24h']}(最近{_v.get('last', '?')})")
         L.append(f"## 爬虫抓取 24h: " + (" | ".join(_parts) if _parts else "无爬虫记录"))
+    # 8.6 文章爬虫表现 (2026-09-01 — 文章生命周期③a — nginx 日志文章级)
+    bp = d.get("blog_perf", {}) or {}
+    if bp and not bp.get("err"):
+        _bp_parts = [f"{_s} {_v['n24h']}次" for _s, _v in list(bp.items())[:6]]
+        L.append(f"## 文章爬虫抓取 24h: " + (" | ".join(_bp_parts) if _bp_parts else "无"))
+    # 8.7 sitekw 效果回读 (#28 — 2026-09-01 — B5 效果反馈环)
+    sk = d.get("sitekw_effect", {}) or {}
+    if sk.get("has_baseline"):
+        _bp = sk.get("base_pages", {})
+        _cp = sk.get("cur_pages", {})
+        _chg = []
+        for _k in ("home", "llms", "pricing", "about"):
+            _b = _bp.get(_k, 0); _c = _cp.get(_k, 0)
+            _arrow = "↑" if _c > _b else ("↓" if _c < _b else "=")
+            _chg.append(f"{_k} {_b}→{_c}{_arrow}")
+        L.append(f"## sitekw 效果 (应用 {sk.get('applied_at','?')[:16]} 基线): "
+                 + "; ".join(_chg) + f" (引用词 {sk.get('refs_n',0)})")
     # 9. 优化流程深度 (2026-08-23)
     L.append("\n## 优化流程")
     opt = d.get("opt", {}) or {}
