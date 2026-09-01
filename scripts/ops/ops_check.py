@@ -306,10 +306,22 @@ try:
         _c2.close()
         if _row:
             _base = _j2.loads(_row[0])
+            # 2026-09-01 review: 7 天窗口 — 基线距今 >7 天标注过期 (待下次
+            # 应用覆盖 — 否则旧基线对比无限显示); 基线/回读均为 access.log
+            # 累计计数 (非 24h — 注释修正 — 差值 = 应用后增长)
             _skw = {"has_baseline": True, "applied_at": _row[1],
                     "base_pages": _base.get("pages_crawl", {}),
                     "refs_n": len(_base.get("refs", []))}
-            # 当前页面爬虫 (同基线解析)
+            try:
+                import datetime as _dt
+                _age = (time.time() - time.mktime(_dt.datetime.strptime(
+                    str(_row[1])[:10], "%Y-%m-%d").timetuple())) / 86400
+                _skw["age_days"] = int(_age)
+                _skw["window"] = ("观察中(<7天)" if _age < 7
+                                  else "基线过期(待下次应用)")
+            except Exception:  # noqa: BLE001
+                _skw["window"] = "?"
+            # 当前页面爬虫 (同基线解析 — 累计计数)
             _pages = {"/": "home", "/llms.txt": "llms",
                       "/pricing.html": "pricing", "/about.html": "about"}
             _cur = {}

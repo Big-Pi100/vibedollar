@@ -400,7 +400,7 @@ def _record_baseline(approved: list[dict]) -> None:
     try:
         from marketing_db import connect as _c
         conn = _c()
-        conn.execute("INSERT INTO metrics (date, key, value, created_at) "
+        conn.execute("INSERT OR REPLACE INTO metrics (date, key, value, created_at) "
                      "VALUES (?,?,?,?)",
                      (time.strftime("%Y-%m-%d"), "sitekw_applied", _v,
                       time.strftime("%Y-%m-%d %H:%M:%S")))
