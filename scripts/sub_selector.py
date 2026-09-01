@@ -238,29 +238,13 @@ def main():
                         print(f"  ⚠️ 死帖回传失败: {str(e)[:50]}")
             if not posts:
                 continue
-            # LLM 判真需求
-            posts = _llm_judge_real_demand(product, posts, args.dry_run)
-            rel = [p for p in posts if p.get("judge") == "relevant"]
-            print(f"  真需求 {len(rel)}/{len(posts)}")
-            # 评分回传 (2026-08-31 方案A — claim 后必须 submit_score 闭合状态:
-            # 否则候选未闭合 → 服务端标 pending → posts 池枯竭 + pending 堆积 —
-            # 端到端验证发现的设计衔接缺口)
-            if not args.dry_run:
-                scores = [{
-                    "id": p.get("id") or p.get("post_id"),
-                    "verdict": "relevant" if p.get("judge") == "relevant" else "irrelevant",
-                    "score": _score_int(p.get("score")) if p.get("judge") == "relevant" else 0,
-                    "reason": (p.get("judge_reason") or "A1 判真需求")[:200],
-                } for p in posts if (p.get("id") or p.get("post_id"))]
-                if scores:
-                    try:
-                        r = mc.submit_score(scores, key=key)
-                        print(f"  评分回传 {len(scores)} 条 (relevant {len(rel)}) — "
-                              f"passed {r.get('passed')} rejected {r.get('rejected')}")
-                    except Exception as e:  # noqa: BLE001
-                        print(f"  ⚠️ 评分回传失败: {str(e)[:60]} — 候选状态未闭合")
-            if not rel:
-                continue
+            # 判真 = 服务端已评 (2026-09-01 用户定调 — 复用 vibe_submit_score
+            # 机制: posts 池 = 服务端判'真需求信号'的相关候选 — 不再应用侧
+            # LLM 判真 (删 _llm_judge_real_demand) — 消除两套 LLM 不一致 +
+            # call_llm 数组坑 100% 全拒 (audit_321 实证: 5/5 误杀 — 含预算已批
+            # 采购信号) — 无需判真后回传 (posts 已评闭合 — claim 不产生 pending)
+            rel = posts
+            print(f"  服务端已评候选 {len(posts)} (复用评分 — 不再应用侧判真)")
             # 选 2 条证据 + 邮箱
             evidence = rel[:2]
             ev_list = [{

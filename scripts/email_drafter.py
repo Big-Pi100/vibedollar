@@ -48,7 +48,7 @@ V4_4_PROMPT = """你是 B2B 敲门砖邮件写手。按 v4.4 模板生成一封�
 
 硬约束:
   - 全英文; 全文 50-125 词 (不含署名); Subject ≤6 词
-  - 禁止: URL/链接、营销话术、AI 味措辞、重复句式
+  - 禁止: URL/链接、营销话术、AI 味措辞、重复句式、em dash (—) — 用逗号/句号代替
   - 句1 不提"我"; 披露只由 "public Reddit threads" 承担
   - 只输出邮件全文（含 Subject 行和正文——不要其他解释）"""
 
@@ -141,6 +141,15 @@ def _validate(subject: str, body: str, product: str) -> list[str]:
     # A6 证据锚定: 正文应含证据帖的版块/标题线索 (LLM 不得编造证据)
     if "reddit" not in body.lower() and "public Reddit" not in body:
         issues.append("A6 锚定: 正文缺少 'Reddit' 披露线索 (句1)")
+    # humanizer (2026-09-01 review 补 — 设计 A2 质量闸① — 邮件是敏感触达
+    # 收件人海外团队 — 与 B2 _humanizer_check 同标准 — em dash 清零/AI tell)
+    em = body.count("—")
+    if em > 0:
+        issues.append(f"humanizer: em dash {em} 个 (应为 0)")
+    for pat in ("In conclusion", "Furthermore", "Moreover", "In today's",
+                "delve", "testament", "game-changer"):
+        if pat in body:
+            issues.append(f"humanizer: AI 措辞 '{pat}'")
     return issues
 
 

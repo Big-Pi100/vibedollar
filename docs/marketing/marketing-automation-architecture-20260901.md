@@ -343,7 +343,7 @@ post_store + Arctic Shift（社区方案/帖存活）
 | 环节 | 代码定位 | 目的 |
 |---|---|---|
 | **数据** | `merge_case_to_sub.py::_load_case`（案例库 yaml）+ `collector.py::claim_leads`（vibe_leads 候选）+ `site_kw_optimizer.py::_purify`（词表净化）+ `sub_selector.py::find_email`（官网邮箱探测）| 敲门砖前提：官网确认案例 + 存活候选 + 有效词表 + 邮箱可得 |
-| **筛选** | `sub_selector.py::main`（词效过滤 → `check_alive` 存活抽验 → `_llm_judge_real_demand` LLM 判真 → `submit_score` 评分回传闭合）| 只留「存活 + 真需求」候选（证据 ≥2 可核验帖——A6 锚定前置）——评分回传防候选池枯竭 |
+| **筛选** | `sub_selector.py::main`（词效过滤 → `check_alive` 存活抽验 → 邮箱/草稿——**判真复用服务端 vibe_submit_score**（posts 池 = 服务端已判真需求相关——2026-09-01 用户定调删应用侧 LLM 判真——消除两套 LLM 不一致 + call_llm 数组坑 100% 全拒——audit_321 实证 5/5 误杀））| 只留「服务端真需求 + 存活」候选（证据 ≥2 可核验帖——A6 锚定前置）——死帖回传 irrelevant（防重领）|
 | **创作** | `email_drafter.py::_llm_draft`（v4.4 模板）+ `_validate`（语种/词数/A6/humanizer）→ `approve_drafts.py` / Bd 审批 → `outreach_mail.py::send`（双写 marketing.db + PG outreach_log——幂等/去重/退订）| v4.4 合规正文（英文 50-125 词 + em dash 0 + 无 AI 味 + 证据锚定）+ 人工审批 + 配额 ≤5/周内发送 |
 | **反馈** | `followup_sender.py::main`（inbound 回复处理）+ `objection_kb_builder.py::_fetch_inbound`（回复障碍入料 source=inbound）| 回复捕获 → 障碍入料 → 跟进草稿（B3）——回复数据回流 |
 | **优化** | `feedback_loop.py`（D2 回复率→选材优先/退订）+ `objection_kb_export.py::dashboard`（采纳率 usage/effective）| 回复率驱动选材调整 + 障碍驱动客服针对性——手段持续改进 |
