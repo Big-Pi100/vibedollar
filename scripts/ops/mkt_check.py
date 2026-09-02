@@ -296,6 +296,26 @@ try:
 except Exception as e:  # noqa: BLE001
     M["judge_err"] = str(e)[:60]
 
+# ── 17. 退信统计 (2026-09-02 审计 2.3 闭环消费: fetch_inbound 识别的
+# is_bounce — 24h 退信数 — 🟡 ≥1 域名信誉告警)
+M["bounce_24h"] = -1
+try:
+    pg = pg_db()
+    _ts24 = (NOW - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
+    r = pg.execute(
+        "SELECT COUNT(*) FROM inbound_mail WHERE is_bounce=1 "
+        "AND created_at >= %s", (_ts24,)).fetchone()
+    M["bounce_24h"] = r[0]
+    # 被退地址数 (去重 — 可达性闭环效果)
+    r2 = pg.execute(
+        "SELECT COUNT(DISTINCT bounce_for) FROM inbound_mail "
+        "WHERE is_bounce=1 AND bounce_for != '' AND created_at >= %s",
+        (_ts24,)).fetchone()
+    M["bounce_addr_24h"] = r2[0]
+    pg.close()
+except Exception as e:  # noqa: BLE001
+    M["bounce_err"] = str(e)[:60]
+
 # ── 汇总: issues (供 inspect 🔴🟡) ─────────────────────
 _issues = []
 if M.get("ops_ok") is False:
@@ -332,6 +352,8 @@ if _js and NOW.hour >= 6 and _js.get("claimed", 0) > 0 and _js.get("stored", 0) 
     _issues.append(("🔴", f"判真同步异常: 领取 {_js.get('claimed')} 但落库 0 (lead_judge_sync)"))
 elif _js is None and NOW.hour >= 6:
     _issues.append(("🟡", "判真同步今日未跑 (lead_judge_sync — 06:00 后)"))
+if isinstance(M.get("bounce_24h"), int) and M["bounce_24h"] > 0:
+    _issues.append(("🟡", f"退信 24h: {M['bounce_24h']} 封 ({M.get('bounce_addr_24h', 0)} 地址 — 已关停)"))
 _tk = M.get("subs_by_track") or {}
 if _tk.get("cold", 0) == 0 and _tk.get("hot", 0) == 0:
     _issues.append(("🔴", "敲门砖/内容源轨道全空 — 自动订阅链从未产出订阅"))
