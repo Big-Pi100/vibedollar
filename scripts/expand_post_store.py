@@ -20,6 +20,10 @@ import os
 import sys
 import time
 
+# 2026-09-02 修: 强制生产 PG (v3-backend 生产模式=postgres — 默认 sqlite
+# 会把扩池写入 SQLite 旧库 — 生产不生效 — 扩池必须写 PG)
+os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for _base in (ROOT, "/opt/vibedollar"):
     if _base not in sys.path:
