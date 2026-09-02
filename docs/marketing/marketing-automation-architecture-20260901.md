@@ -217,6 +217,17 @@ marketing_flow 只编排营销侧（2026-09-02 现况——默认 all 跑 3/4/5/
 同业务 VPS（/opt/vibedollar/marketing/——独立目录 + systemd 进程隔离）
 site 部署一律走 deploy_site.sh（逐文件目标 + tar 备份 + md5 校验 + 公网冒烟
   ——首页覆盖事故防线——禁止手写 scp 多文件同目录）
+
+营销脚本部署纪律（2026-09-03 补——VPS 非 git repo——scp/CI 同步后无自动生效）:
+  ⚠️ VPS /opt/vibedollar 非 git repo——代码靠 CI/手动 scp——同步后
+     【每日 cron (06:00) 前的改动要等次日 cron 才生效】——阶段/任务
+     若需立即验证/生效 → 部署后【手动补跑】:
+     python scripts/marketing_flow.py --stage 6     # 补给守护 (注册/复活)
+     python scripts/marketing_flow.py --stage 3     # 判真同步+A1 链 (可 dry)
+     python scripts/sub_operator.py --dry-run       # B4 订阅链
+     python scripts/ops/mkt_check.py                # 巡检 15-18 号
+     （部署清单每批含"补跑关键 stage"步骤——09-02 教训: stage_6 注册
+      从未真实跑——L1 14 sub 未注册/retired——因新版代码等 06:00 cron）
 ```
 
 ---
