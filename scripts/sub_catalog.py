@@ -63,6 +63,15 @@ def _get(url: str, timeout: int = 25) -> dict | None:
             return json.loads(r.read().decode())
     except Exception as e:  # noqa: BLE001
         print(f"  ⚠️ 请求失败 {url[:90]}: {str(e)[:60]}")
+        if "422" in str(e):
+            time.sleep(15)  # 2026-09-02: 422 限流退避 — 重试一次 (大区间
+                            # 扫描常被 422 打断 — 不加退避必中断)
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "vibedollar-subcat/1.0"})
+                r = urllib.request.urlopen(req, timeout=20)
+                return json.loads(r.read())
+            except Exception as e2:  # noqa: BLE001
+                print(f"  ⚠️ 422 重试失败: {str(e2)[:50]}")
         return None
 
 
