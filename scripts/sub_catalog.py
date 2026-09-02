@@ -39,14 +39,24 @@ HEADERS = {
 
 # 营销相关话题关键词 (sub 名命中 — 需求信号垂直社区)
 # 对齐 L1/L2 扩池目标: SaaS/小企业/营销/增长/独立开发/垂直工具
+# 2026-09-02 实测补: 覆盖 L1 27 全部 (buildinpublic/facebookads/sidehustle/
+# marketresearch/juststart 等) — 防漏扩
 TOPIC_KWS = (
     "saas", "smallbusiness", "small_business", "startup", "startups", "entrepreneur",
     "marketing", "digitalmarketing", "b2b", "growth", "sales", "seo", "ppc",
     "leadgen", "lead_generation", "indiehacker", "sideproject", "side_hustle",
-    "freelanc", "webdev", "nocode", "no_code", "product", "crm", "emailmarket",
-    "automation", "api", "ai", "chatbot", "ecommerce", "shopify", "saasmarketing",
-    "contentmarket", "socialmedia", "affiliate", "onlinemarketing",
+    "sidehustle", "freelanc", "webdev", "nocode", "no_code", "product", "crm",
+    "emailmarket", "automation", "chatbot", "ecommerce", "shopify",
+    "saasmarketing", "contentmarket", "socialmedia", "affiliate", "onlinemarketing",
     "email", "coldemail", "outreach", "landingpage", "conversion",
+    "buildinpublic", "build_in_public", "facebookads", "marketresearch",
+    "juststart", "just_start", "advertising", "digitalagency", "funnel",
+    "copywriting", "coworking", "bootstrap", "growthhacking", "branding",
+    "ux", "userexperience", "customersuccess", "salesforce", "hubspot",
+    "marketingautomation", "contentcreation", "influencermarketing", "paidads",
+    "googleads", "sem", "cpc", "roi", "analytics", "dataanalysis", "dropshipping",
+    "smallbiz", "momandpop", "soloentrepreneur", "indiemaker", "microsaas",
+    "mvp", "producthunt", "bettermarketing", "onlinebusiness", "ecom",
 )
 
 # sub 名黑名单 (垃圾/NSFW/泛主题 — 宁缺勿猜)
@@ -76,41 +86,78 @@ def _get(url: str, timeout: int = 25) -> dict | None:
 
 
 def _topic_hit(name: str) -> tuple[str, int]:
-    """sub 名 → (命中关键词, 命中数) — 小写规范化匹配。"""
-    n = re.sub(r"[^a-z0-9]", "", name.lower())
-    hits = [k for k in TOPIC_KWS if k in n]
-    # 取最长命中作代表 (防 email 命中 emailmarket 噪音 — 宁缺勿猜)
-    rep = max(hits, key=len) if hits else ""
+    """sub 名 → (命中关键词, 命中数) — 小写规范化匹配。
+
+    2026-09-02 实测修: sub 名多为连写/驼峰 (SaaS/StartUpIndia/Emailmarketing)
+    — 分词脆弱 (驼峰转换破坏 SaaS→sa_as)。简化: 直接小写原名子串匹配 —
+    短词 (≤3 字符: ai/api/crm/b2b/ppc/seo) 需词边界 (前后非字母 — 独立词
+    罕见 → 几乎不命中 — 防 ai 海啸 — 主 ai sub 由 L1/长词覆盖);
+    4+ 字符词子串即可 (email/sales/startup/product 特异性可接受 —
+    productivity 误命中 product 属轻微 — topic_score 排序可容忍)。
+    返回 (代表词, 命中数) — 0 = 非营销 (宁缺勿猜 — 防噪音目录)。"""
+    n = name.lower()
+    hits = set()
+    for k in TOPIC_KWS:
+        if len(k) <= 3:
+            # 超短词 (ai/api/...): 需独立词边界 — 防 Mains/Staiy 海啸
+            if re.search(rf"(?<![a-z0-9]){re.escape(k)}(?![a-z0-9])", n):
+                hits.add(k)
+        elif k in n:
+            # 4+ 字符: 子串 (SaaS 模式 sub 名 — 特异性可接受)
+            hits.add(k)
+    if not hits:
+        return "", 0
+    rep = max(hits, key=len)
     return rep, len(hits)
 
 
-def scan(min_subs: int, max_subs: int, dry: bool = False) -> int:
-    """按订阅数区间枚举 sub 目录 → 营销关键词过滤 → 入库 sub_catalog。
+def scan(min_subs: int, max_subs: int, dry: bool = False,
+         page_limit: int = 100, max_pages: int = 2000,
+         interval: float = 4.0, after_start: int = 0) -> int:
+    """游标翻页枚举 sub 目录 → 营销关键词过滤 → 入库 sub_catalog。
 
-    翻页: sort_type=subscribers&sort=desc — 用每页最后一个 subscribers 做
-    max 下界推进 (Arctic 无游标 — 分页用区间收缩)。"""
+    2026-09-02 实测 (本地长程): subreddits/search 用
+    【sort_type=created_utc&sort=asc + after 游标】(after=上页末 created_utc)
+    → 每页只查游标后 sub — 请求轻量稳定 — 25 页 × 100 = 2500 sub 连续
+    零 422 (4s 间隔)。原 min/max_subscribers 区间收缩大区间即 422 (免费层
+    — 扫描成本随区间 — 脆弱)。sub 清单不需即时 — 慢速游标翻完 5000+
+    订阅全量即可 (相对完整 — 一次拉取后续增量更新)。"""
     import marketing_db
     marketing_db.init_db()
     mk = marketing_db.connect()
     added = skipped = 0
     now = time.strftime("%Y-%m-%d %H:%M:%S")
-    cur_max = max_subs
+    after = after_start  # created_utc asc 游标起点 (断点续跑用 --after)
     page = 0
     try:
-        while cur_max > min_subs and page < 200:  # 页数上限保护
+        while page < max_pages:
+            # 2026-09-02 实测: 游标方案【不传 max_subscribers】— created_utc
+            # asc 每页只查游标后 sub (轻量) — max_subscribers 大区间 (如
+            # 5k-50万) 触发 422 (免费层区间扫描成本) — 游标天然无区间。
+            # min_subscribers=下限过滤 (≥5k 保质量); 可选 max 用户显式收窄。
+            # after=0 无效 (Arctic 400) — 首轮不拼 after (从最早 sub 开始)
             url = (f"{ENDPOINT}/subreddits/search?min_subscribers={min_subs}"
-                   f"&max_subscribers={cur_max}&limit=100"
-                   f"&sort_type=subscribers&sort=desc")
+                   f"&limit={page_limit}&sort_type=created_utc&sort=asc")
+            if after > 0:
+                url += f"&after={after}"
+            if max_subs and max_subs < 10 ** 9:
+                url += f"&max_subscribers={max_subs}"
             d = _get(url)
             if not d or not d.get("data"):
-                break
+                # 422/空: sleep 15 重试一次 (免费层限流 — 实测游标方案少触发)
+                print(f"  页 {page+1}: 限流/空 — sleep 15s 重试...")
+                time.sleep(15)
+                d = _get(url)
+                if not d or not d.get("data"):
+                    print(f"  页 {page+1}: 重试仍失败 — 停 (已 {page} 页)"
+                          f" — 续跑加 --after {after}")
+                    break
             rows = d["data"]
             if not rows:
-                break
-            # 本页最低 subscribers → 下轮 max (区间推进)
-            page_low = min(int(r.get("subscribers") or 0) for r in rows)
-            cur_max = page_low - 1 if page_low > min_subs else min_subs
+                break  # 拉完
+            after = int(rows[-1].get("created_utc") or 0)  # 游标推进
             page += 1
+            page_added = 0
             for r in rows:
                 name = str(r.get("display_name") or "").strip()
                 subs = int(r.get("subscribers") or 0)
@@ -123,7 +170,7 @@ def scan(min_subs: int, max_subs: int, dry: bool = False) -> int:
                     continue
                 if dry:
                     print(f"  [dry] r/{name} subs={subs} kw={kw} score={score}")
-                    added += 1
+                    page_added += 1
                     continue
                 mk.execute(
                     "INSERT INTO sub_catalog (display_name, subscribers, "
@@ -135,18 +182,21 @@ def scan(min_subs: int, max_subs: int, dry: bool = False) -> int:
                     "updated_at",
                     (name, subs, int(r.get("created_utc") or 0),
                      1 if r.get("over18") else 0, kw, score, now, now))
-                added += 1
-            if dry:
-                continue
-            mk.commit()
-            print(f"  页 {page}: 入库 {added} 累计 (本页低点 {cur_max})")
-            time.sleep(1.2)  # 限流 (Arctic 免费 — 慢但稳)
+                page_added += 1
+            added += page_added
+            if not dry:
+                mk.commit()
+            if page % 25 == 0 or page == 1:
+                print(f"  页 {page}: 本页 {page_added} 入库 — 累计 {added}"
+                      f" (游标 {after} — {time.strftime('%H:%M:%S')})")
+            time.sleep(interval)  # 限流间隔 (实测 4s 稳 — VPS 严可加大)
     finally:
         if not dry:
             mk.commit()
         mk.close()
     print(f"\n目录扫描: 新增/更新 {added} | 跳过 {skipped}"
-          + (" (dry-run)" if dry else "") + f" (区间 {min_subs}-{max_subs})")
+          + (" (dry-run)" if dry else "")
+          + f" (游标 {page} 页 — subs {min_subs}-{max_subs})")
     return added
 
 
@@ -196,9 +246,15 @@ def verify(limit: int = 200) -> int:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="sub_catalog — 数据驱动扩池目录")
-    ap.add_argument("--scan", action="store_true", help="枚举+过滤入库")
+    ap.add_argument("--scan", action="store_true", help="枚举+过滤入库 (游标翻页)")
     ap.add_argument("--min", type=int, default=5000, help="最小订阅数")
-    ap.add_argument("--max", type=int, default=500000, help="最大订阅数")
+    ap.add_argument("--max", type=int, default=0,
+                    help="最大订阅数 (可选收窄 — 默认 0=不限制 — 游标天然翻完)")
+    ap.add_argument("--after", type=int, default=0,
+                    help="created_utc 游标起点 (断点续跑 — 默认 0 从头)")
+    ap.add_argument("--pages", type=int, default=2000, help="页数上限")
+    ap.add_argument("--interval", type=float, default=4.0,
+                    help="翻页间隔秒 (实测 4s 稳 — VPS 严可加大)")
     ap.add_argument("--dry-run", action="store_true", help="只看不写")
     ap.add_argument("--verify", action="store_true", help="试拉验证帖量")
     ap.add_argument("--top", type=int, default=0, help="看 top N 候选 (score)")
@@ -207,7 +263,9 @@ def main() -> None:
     args = ap.parse_args()
 
     if args.scan:
-        scan(args.min, args.max, dry=args.dry_run)
+        scan(args.min, args.max, dry=args.dry_run,
+             max_pages=args.pages, interval=args.interval,
+             after_start=args.after)
         return
     if args.verify:
         verify()
