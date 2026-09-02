@@ -257,7 +257,10 @@ def main():
             from merge_case_to_sub import _load_case
             import re as _re
             slug = _re.sub(r"[^a-z0-9]+", "-", (product.split("(")[0] or product).strip().lower()).strip("-")
-            case = _load_case(slug)
+            try:
+                case = _load_case(slug)
+            except OSError:  # 超长路径 — 案例不存在 (2026-09-02)
+                case = {}
             case_url = (case.get("url") or "").strip()
             email = find_email(case_url) if case_url else ""
             if not email:

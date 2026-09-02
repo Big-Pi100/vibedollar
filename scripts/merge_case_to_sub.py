@@ -76,7 +76,13 @@ def _load_case(slug: str) -> dict:
     base = Path(__file__).resolve().parent.parent / "knowledge" / "cases"
     for fn in (f"{slug}.yaml", f"{slug.replace('-', '_')}.yaml"):
         f = base / fn
-        if f.exists():
+        # 2026-09-02: 超长 slug (产品名全文) 超 OS 255 限制 — pathlib exists
+        # 抛 OSError (36) — 容错跳过 (案例不存在)
+        try:
+            _ok = f.exists()
+        except OSError:
+            continue
+        if _ok:
             try:
                 import yaml
                 return yaml.safe_load(f.read_text(encoding="utf-8")) or {}
