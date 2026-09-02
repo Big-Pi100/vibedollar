@@ -86,6 +86,36 @@ CREATE TABLE IF NOT EXISTS materials (
 -- 2026-09-02 判真独立服务 (lead_judge_sync) 扩容列 — 与 A1 证据契约 +
 -- 服务端判定字段对齐 (judge-sync-service-design-20260902.md)
 CREATE INDEX IF NOT EXISTS idx_mat_sub_post ON materials(sub_id, post_id);
+-- 2026-09-02 营销管线正式数据层 pipeline_leads (用户定调: 判真独立服务 +
+-- 本地数据化 — 领取→判真→选材 中间产物正式建表 — A1/A3 消费此表 —
+-- judge-sync-service-design-20260902.md 阶段3)
+CREATE TABLE IF NOT EXISTS pipeline_leads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sub_id INTEGER NOT NULL,             -- 主程序订阅 id (vibe_subscribe)
+    api_key TEXT DEFAULT '',             -- 轨道 key (cold/hot/comp 前缀)
+    track TEXT DEFAULT 'cold',           -- cold/hot/comp (api_key 推导)
+    product TEXT DEFAULT '',             -- 产品名 (订阅描述)
+    post_id TEXT NOT NULL,               -- Reddit 真实 id (/comments/{id} 提取)
+    url TEXT DEFAULT '',
+    title TEXT DEFAULT '',
+    author TEXT DEFAULT '',
+    subreddit TEXT DEFAULT '',
+    body TEXT DEFAULT '',
+    score INTEGER DEFAULT 0,             -- 服务端热度/相关分
+    reason TEXT DEFAULT '',              -- 判真理由 (服务端判定存证)
+    intent TEXT DEFAULT '',              -- strong/medium/weak (服务端)
+    kw TEXT DEFAULT '',                  -- 来源词 (回溯 n_pooled)
+    verdict TEXT DEFAULT 'relevant',     -- 服务端判定 (判真单点化 — 池=已判相关)
+    judge_source TEXT DEFAULT 'server',  -- server/llm/human
+    status TEXT NOT NULL DEFAULT 'new',  -- new/claimed/drafted/sent/closed
+    claimed_at TEXT DEFAULT '',          -- A1/A3 领走时间 (状态机)
+    consumer TEXT DEFAULT '',            -- 消费方 (sub_selector/content_planner)
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(sub_id, post_id)              -- 幂等 (同 sub 同帖不重复 — 重跑安全)
+);
+CREATE INDEX IF NOT EXISTS idx_pl_status_sub ON pipeline_leads(status, sub_id);
+CREATE INDEX IF NOT EXISTS idx_pl_sub ON pipeline_leads(sub_id);
 CREATE TABLE IF NOT EXISTS decisions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     action TEXT NOT NULL,                -- 邮件草稿/订阅/拦截...

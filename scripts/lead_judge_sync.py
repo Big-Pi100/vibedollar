@@ -2,18 +2,19 @@
 """判真独立服务 lead_judge_sync — 营销侧唯一 MCP 领取/回传入口 (2026-09-02)。
 
 设计 (docs/marketing/judge-sync-service-design-20260902.md — 审计 2.2 定调):
-  判真 = 独立服务: 从 vibedollar 领取 → 评分 → 保存为独立数据 (营销本地
-  materials 表) → 营销系统调用本地已评数据 — 不再每模块各自直接 MCP。
+  判真 = 独立服务: 从 vibedollar 领取 → 评分 → 保存为营销管线正式数据层
+  pipeline_leads 表 → 营销系统 (A1/A3) 消费本地管线表 — 不再每模块各自
+  直接 MCP。
 
 流程 (每订阅):
   ① vibe_leads 领取 (posts — 服务端已评相关候选 — 判真单点化 2026-09-01;
      pending — 上次领取未评分 — 先回传闭合防批次闸)
-  ② 落库: 帖全文 + 服务端判定字段 (verdict/reason/intent/kw) 存 materials
-     (幂等 — (sub_id, post_id) 查重 — 同帖不同订阅分属独立行)
+  ② 落库: 帖全文 + 服务端判定字段 (verdict/reason/intent/kw) 存 pipeline_leads
+     (status=new — 幂等 — (sub_id, post_id) 查重 — 同帖不同订阅分属独立行)
   ③ 回传: 领取帖全量 submit_score (verdict=relevant — 状态闭合 — 防 sent
      堆积/批次闸锁定 — 同 A1 存活回传机制)
   ④ 复核采样 (2.2 缺口): 当日新帖抽 N 条落 audits/ 标注文件 (待人工补
-     TRUE=relevant|irrelevant — 数据源本地 — 不干扰生产领取)
+     TRUE=relevant|irrelevant — 数据源 pipeline_leads — 不干扰生产领取)
   ⑤ 记录 metrics judge_sync_daily — mkt_check 消费 (领取>0 评分=0 → 告警)
 
 用法 (VPS cron — 稳定前每日 — C1 06:00 后):
@@ -58,9 +59,17 @@ def _post_id_of(p: dict) -> str:
     return m.group(1) if m else str(p.get("post_id") or "")
 
 
+def _track_of(key: str) -> str:
+    if "comp_" in key:
+        return "comp"
+    if "mkt_09" in key or "mkt_10" in key:
+        return "hot"
+    return "cold"
+
+
 def sync_sub(mc, key: str, sub_id: int, product: str,
              limit: int = 20, dry_run: bool = False) -> dict:
-    """单订阅: 领取 → 落库 → 闭合。返回统计。"""
+    """单订阅: 领取 → 落库 pipeline_leads → 闭合。返回统计。"""
     import marketing_db
     try:
         r = mc.claim_leads(sub_id, limit=limit, key=key, include_pending=True)
@@ -75,6 +84,7 @@ def sync_sub(mc, key: str, sub_id: int, product: str,
         return {"sub_id": sub_id, "ok": True, "claimed": len(leads),
                 "dry": True, "note": "不落库不回传"}
 
+    track = _track_of(key)
     mk = marketing_db.connect()
     try:
         stored = 0
@@ -83,22 +93,23 @@ def sync_sub(mc, key: str, sub_id: int, product: str,
             if not pid:
                 continue  # 无真实 Reddit id — 不落库
             dup = mk.execute(
-                "SELECT 1 FROM materials WHERE sub_id=? AND post_id=?",
+                "SELECT 1 FROM pipeline_leads WHERE sub_id=? AND post_id=?",
                 (sub_id, pid)).fetchone()
             if dup:
                 continue  # 幂等
             mk.execute(
-                "INSERT INTO materials (sub_id, post_id, title, author, "
-                "subreddit, body, score, url, reason, intent, kw, verdict, "
-                "judge_source, claimed_at, created_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (sub_id, pid,
+                "INSERT INTO pipeline_leads (sub_id, api_key, track, product, "
+                "post_id, url, title, author, subreddit, body, score, reason, "
+                "intent, kw, verdict, judge_source, status, claimed_at, "
+                "consumer, created_at, updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'new','','',?,?)",
+                (sub_id, key[:60], track, product[:300], pid,
+                 str(p.get("url") or "")[:500],
                  str(p.get("title") or "")[:300],
                  str(p.get("author") or "")[:120],
                  str(p.get("subreddit") or "")[:120],
                  str(p.get("body") or "")[:4000],
                  int(p.get("score") or 0),
-                 str(p.get("url") or "")[:500],
                  str(p.get("reason") or "")[:400],
                  str(p.get("intent") or "")[:20],
                  str(p.get("kw") or "")[:200],
@@ -128,15 +139,15 @@ def sync_sub(mc, key: str, sub_id: int, product: str,
 
 
 def _sample_write(sub_id: int, product: str, n: int) -> str | None:
-    """复核采样 (2.2): 从本地 materials 抽 N 条 → audits/ 标注文件。
+    """复核采样 (2.2): 从 pipeline_leads 抽 N 条 → audits/ 标注文件。
     人工补 TRUE=relevant|irrelevant 后 a1_judge_audit --score 统计误杀率。
-    数据源 = 本地 (不再现场 claim — 不干扰生产领取状态)。"""
+    数据源 = 本地管线表 (不再现场 claim — 不干扰生产领取状态)。"""
     import marketing_db
     os.makedirs(AUDIT_DIR, exist_ok=True)
     mk = marketing_db.connect()
     try:
         rows = mk.execute(
-            "SELECT post_id, subreddit, title, body, score FROM materials "
+            "SELECT post_id, subreddit, title, body, score FROM pipeline_leads "
             "WHERE sub_id=? AND verdict='relevant' ORDER BY score DESC, id DESC "
             "LIMIT ?", (sub_id, n)).fetchall()
     finally:

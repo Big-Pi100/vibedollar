@@ -2,11 +2,12 @@
 """C1 主调度 marketing_flow — 每日 06:00 一键跑全链 (P5 编排)。
 
 设计 (主文档 C1):
-  阶段2b 素材评分: mkt_scoring 领→评→交还 (强制执行 — 防营销订阅从不评分)
-  阶段3 决策: A1 选材 → A2 草稿 (未生成正文的 draft)
+  阶段3 决策: 判真同步 (lead_judge_sync) → A1 选材 → A2 草稿 → 内容链 A3+B2
   阶段4 执行: B1 发送 approved (配额内) → B3 跟进检测 (objection 草稿化)
   阶段5 反馈: 指标聚合 (C3 轻量 — emails/inbound/lead 计数 → decisions)
   阶段6 补给: post_store 90 天衰减防回归 — L1 sub 每日增量拉新 (审计 1.6)
+  阶段2b 素材评分 mkt_scoring: 已退役 (2026-09-02 — lead_judge_sync 承担
+    领→评→交还 — 判真单点化后其 LLM 判真废弃) — 手动 --stage 2b 保留
 
 人工介入点 (C2 状态机 — 不进 C1): 审批 (approve_drafts CLI/Bd 控制台) —
 C1 只发 approved 邮件 (B1 自带检查) — objection 跟进草稿化待人工审。
@@ -15,7 +16,7 @@ C1 只发 approved 邮件 (B1 自带检查) — objection 跟进草稿化待人�
 (status 流转) — cron 重跑安全。
 
 用法 (VPS cron 每日 06:00):
-  python marketing_flow.py [--stage 2b|3|4|5|6] [--dry-run]
+  python marketing_flow.py [--stage 3|4|5|6] [--dry-run]
 """
 import argparse
 import json
@@ -62,9 +63,13 @@ def _log(stage: str, results: dict) -> None:
 
 
 def stage_2b(dry: bool) -> dict:
-    """素材评分 (强制执行 — 营销订阅领→评→交还)。"""
+    """[已退役 — 2026-09-02 用户定调] 素材评分 mkt_scoring — 领→评→交还
+    由 lead_judge_sync 承担 (判真单点化后 mkt_scoring 的 LLM 判真废弃 +
+    lead_judge_sync 先领空 new 候选 — 同功能双跑冲突)。保留手动入口
+    (--stage 2b 应急用) — 默认 all 不含本阶段。"""
     if dry:
-        return {"ok": True, "dry": True, "note": "阶段2b 素材评分"}
+        return {"ok": True, "dry": True,
+                "note": "阶段2b 已退役 (mkt_scoring — lead_judge_sync 承担)"}
     return _run("mkt_scoring.py", [], timeout=400)
 
 
@@ -72,13 +77,17 @@ FLOW_STATS = {"llm_calls": 0}  # 营销 KPI — 当日 LLM 调用计数 (2026-08
 
 
 def stage_3(dry: bool) -> dict:
-    """决策: A1 选材 → A2 草稿 + 内容链 (A3 选题 → B2 生成正文)。
+    """决策: 判真同步 → A1 选材 → A2 草稿 + 内容链 (A3 选题 → B2 生成正文)。
 
     2026-09-02 系统审查 1.3 修复: 内容链补入编排 — 否则 A3 产 title-only
     draft 无人生成正文 (content_approve 要求 body) — 内容链停 draft 静默。
+    2026-09-02 阶段3 (用户定调): A1/A3 数据源切 pipeline_leads (营销管线
+    正式表) — lead_judge_sync 必须先跑 (领取+服务端判真落库 status=new) —
+    否则 A1/A3 无新候选 (不再直接 MCP claim)。
     """
     if dry:
-        return {"ok": True, "dry": True, "note": "阶段3 A1+A2+内容链"}
+        return {"ok": True, "dry": True, "note": "阶段3 判真同步+A1+A2+内容链"}
+    r0 = _run("lead_judge_sync.py", ["--sample", "3"], timeout=600)
     r1 = _run("sub_selector.py", [], timeout=400)
     # A2: 找 draft 且无正文的草稿 — 交给 email_drafter 生成
     import marketing_db
@@ -99,7 +108,8 @@ def stage_3(dry: bool) -> dict:
     # — 内容审批闸 — 控制台 content_approve 发布)
     r3 = _run("content_planner.py", [], timeout=400)
     r4 = _run("content_publisher.py", [], timeout=600)
-    return {"select": r1, "draft": r2, "content_select": r3, "content_gen": r4}
+    return {"judge_sync": r0, "select": r1, "draft": r2,
+            "content_select": r3, "content_gen": r4}
 
 
 def stage_4(dry: bool) -> dict:
@@ -195,10 +205,14 @@ def stage_6(dry: bool) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="C1 主调度 (每日 06:00)")
-    ap.add_argument("--stage", default="all", help="2b|3|4|5|6|all")
+    ap.add_argument("--stage", default="all",
+                    help="3|4|5|6|all (2b 已退役 — 2026-09-02)")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
-    stages = ("2b", "3", "4", "5", "6") if args.stage == "all" else (args.stage,)
+    # 2b mkt_scoring 退役 (2026-09-02 用户定调): 领→评→交还由 lead_judge_sync
+    # 承担 (判真单点化后其 LLM 判真废弃 + 候选被 lead_judge_sync 先领空) —
+    # 默认 all 不含 2b; 手动 --stage 2b 保留 (应急手动跑)
+    stages = ("3", "4", "5", "6") if args.stage == "all" else (args.stage,)
     for s in stages:
         fn = {"2b": stage_2b, "3": stage_3, "4": stage_4,
               "5": stage_5, "6": stage_6}[s]

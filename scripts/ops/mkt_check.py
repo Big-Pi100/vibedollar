@@ -279,6 +279,23 @@ try:
 except Exception as e:  # noqa: BLE001
     M["pricing_err"] = str(e)[:60]
 
+# ── 16. 判真同步服务心跳 (2026-09-02 阶段2: lead_judge_sync 每日落库 —
+# 领取>0 但落库=0 → 异常 — judge_sync_daily metrics 消费)
+M["judge_sync"] = None
+try:
+    c = mkt_db()
+    r = c.execute(
+        "SELECT value FROM metrics WHERE key='judge_sync_daily' AND date=?",
+        (TODAY,)).fetchone()
+    if r:
+        v = json.loads(r["value"] or "{}")
+        M["judge_sync"] = {"claimed": v.get("claimed", 0),
+                           "stored": v.get("stored", 0),
+                           "err_subs": v.get("err_subs", 0)}
+    c.close()
+except Exception as e:  # noqa: BLE001
+    M["judge_err"] = str(e)[:60]
+
 # ── 汇总: issues (供 inspect 🔴🟡) ─────────────────────
 _issues = []
 if M.get("ops_ok") is False:
@@ -310,6 +327,11 @@ if M.get("pricing_fail_24h", 0) > 0:
     _issues.append(("🔴", f"竞品定价核对失败 24h: {M['pricing_fail_24h']} 个 (抓取/解析)"))
 elif M.get("pricing_diff_24h", 0) > 0:
     _issues.append(("🟡", f"竞品定价差异 24h: {M['pricing_diff_24h']} 个 (需人工确认)"))
+_js = M.get("judge_sync") or {}
+if _js and NOW.hour >= 6 and _js.get("claimed", 0) > 0 and _js.get("stored", 0) == 0:
+    _issues.append(("🔴", f"判真同步异常: 领取 {_js.get('claimed')} 但落库 0 (lead_judge_sync)"))
+elif _js is None and NOW.hour >= 6:
+    _issues.append(("🟡", "判真同步今日未跑 (lead_judge_sync — 06:00 后)"))
 _tk = M.get("subs_by_track") or {}
 if _tk.get("cold", 0) == 0 and _tk.get("hot", 0) == 0:
     _issues.append(("🔴", "敲门砖/内容源轨道全空 — 自动订阅链从未产出订阅"))

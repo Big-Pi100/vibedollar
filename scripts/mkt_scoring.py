@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""P1b 素材评分 mkt_scoring — 营销订阅领→评→交还 (素材成本收敛 — 设计 C1 阶段2b)。
+"""P1b 素材评分 mkt_scoring — [已退役 2026-09-02 用户定调] 领→评→交还。
+
+退役原因: 判真独立服务 lead_judge_sync 承担领→评→交还 (唯一 MCP 领取/回传
+入口 — pipeline_leads 落库) — 判真单点化后本脚本的 LLM 判真已废弃 + 候选
+被 lead_judge_sync 先领空 (同功能双跑冲突 — C1 stage_2b 退役)。
+保留文件 (应急手动跑 — 不挂任何调度 cron)。
 
 流程 (动作机制 — 非开发项 — 机制已在底座):
   ① 遍历 mkt_01~10 active 订阅
