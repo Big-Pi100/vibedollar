@@ -10,10 +10,18 @@ Visit 链接回填) → 探测该官网邮箱 → 无则 SKIP。
 输出: 有邮箱的进队列 (后续建订阅)。
 """
 import json
+import os
 import re
 import socket
 import sys
 import urllib.request
+
+# 模块级防遮蔽 (2026-09-02): 被 importlib 加载时 (launcher _contact_ok) —
+# 脚本目录 scripts/inspect.py 遮蔽标准库 — 模块级移除 (自跑也安全 — 只
+# 用标准库 + ROOT 依赖)
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE in sys.path:
+    sys.path.remove(_HERE)
 
 socket.setdefaulttimeout(8)
 

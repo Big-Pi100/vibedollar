@@ -81,13 +81,14 @@ def _contact_ok(c: dict) -> bool:
             "email_screen_cases", _os.path.join(_here, "email_screen_cases.py"))
         _es = _iu.module_from_spec(_spec)
         _spec.loader.exec_module(_es)
-        text = _es._fetch(url.rstrip("/") + "/")
-        if not text:
-            return False
-        if _es._emails(text):
-            return True
-        if _es._social_links(text):
-            return True
+        # 2026-09-02 修: 多路径探测 (首页 + contact/privacy/about — 邮箱
+        # 常在联系页 — 只抓首页漏掉) — 任一页有邮箱/社媒即通过
+        for _p in ("/", "/contact", "/contact-us", "/privacy", "/about"):
+            text = _es._fetch(url.rstrip("/") + _p)
+            if not text:
+                continue
+            if _es._emails(text) or _es._social_links(text):
+                return True
         return False
     except Exception:  # noqa: BLE001
         # 探测失败 (网络/限流) — 保守跳过 (不阻塞 launcher — 下轮再试)
