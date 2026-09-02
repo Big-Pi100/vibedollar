@@ -59,50 +59,45 @@ def _save(posts: list[dict]) -> int:
     return upsert_posts(posts)
 
 
-def expand(subs: list[str], pause: float = 3.0, scroll: bool = False) -> dict:
-    """拉取指定 sub → 入库 — scroll=True 滚动拉完 90 天全量 (每 sub 多轮)。
-    滚动: fetch before 参数滚窗口 (before=最早帖) — 拉完整个 90 天 —
-    幂等 (INSERT OR IGNORE — 已存在跳过) — 限流 (每轮退避 + pause)。"""
+def _expand_one(sub: str, pause: float, scroll: bool) -> tuple:
+    """单个 sub 滚动全量 (线程内串行按天 — 线程间并行) — 返回 (sub, stat)。"""
     prov = _provider()
+    t0 = time.time()
+    total = 0
+    try:
+        if not scroll:
+            posts = prov.fetch_subreddit_posts(sub, limit=LIMIT, days=DAYS)
+            total = _save(posts)
+        else:
+            for _day in range(90):
+                _before = int(time.time()) - _day * 86400
+                posts = prov.fetch_subreddit_posts(
+                    sub, limit=LIMIT, days=1, before=_before)
+                if not posts:
+                    continue
+                total += _save(posts)
+                time.sleep(pause)
+        return sub, {"new": total, "sec": round(time.time() - t0, 1)}
+    except Exception as e:  # noqa: BLE001
+        return sub, {"new": total, "sec": 0, "err": str(e)[:50]}
+
+
+def expand(subs: list[str], pause: float = 3.0, scroll: bool = False,
+           workers: int = 3) -> dict:
+    """拉取指定 sub → 入库 — 2026-09-02 并行 (ThreadPoolExecutor — 每 sub
+    独立线程 — 各自限流退避 — API 限流是请求级 — 并行 3-5 可加速)。
+    串行保底 (workers=1) — 默认 3 并行。"""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
     out = {}
-    for sub in subs:
-        t0 = time.time()
-        total = 0
-        try:
-            before = None
-            while True:
-                if not scroll:
-                    # 单轮验证: 拉最新 100
-                    posts = prov.fetch_subreddit_posts(
-                        sub, limit=LIMIT, days=DAYS)
-                    new = _save(posts)
-                    total += new
-                    break
-                # 滚动: 按天窗口推进 (after=now-(i+1)天, days=1 — 90 轮/
-                # sub — 不依赖 before 滚动语义 — 2026-09-02 修: before 未滚
-                # 动入 0 — 改按天推进)
-                for _day in range(90):
-                    # VPS 兼容: 用 before (旧 provider 无 after_override) —
-                    # 窗口 [before-1d, before] — before 每天推进 (按天滚动)
-                    _before = int(time.time()) - _day * 86400
-                    posts = prov.fetch_subreddit_posts(
-                        sub, limit=LIMIT, days=1, before=_before)
-                    if not posts:
-                        continue
-                    new = _save(posts)
-                    total += new
-                    time.sleep(pause)
-                break
-            out[sub] = {"new": total, "sec": round(time.time() - t0, 1)}
-            _tag = "全量" if scroll else "单轮100"
-            print(f"  ✅ r/{sub}: 入 {total} 条 ({out[sub]['sec']}s — {_tag})")
-        except Exception as e:  # noqa: BLE001
-            out[sub] = {"new": total, "sec": 0, "err": str(e)[:50]}
-            print(f"  ⚠️ r/{sub}: {str(e)[:50]}")
-        time.sleep(pause)  # 限流间隔
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
+        futs = {ex.submit(_expand_one, s, pause, scroll): s for s in subs}
+        for f in as_completed(futs):
+            sub, stat = f.result()
+            out[sub] = stat
+            print(f"  ✅ r/{sub}: 入 {stat['new']} 条 ({stat['sec']}s"
+                  + (f" — 全量)" if not stat.get("err")
+                     else f" — err: {stat['err']})"))
     return out
-
-
 def main():
     # 模块级防遮蔽 (2026-09-02): scripts/inspect.py 遮蔽标准库 — providers
     # →dataclasses→inspect — 运行期移除脚本目录 (只用 ROOT 依赖)
@@ -113,6 +108,9 @@ def main():
     ap.add_argument("--subs", type=int, default=5, help="本轮处理前 N sub (默认 5)")
     ap.add_argument("--scroll", action="store_true",
                     help="滚动拉完 90 天全量 (默认单轮 100 验证)")
+    ap.add_argument("--workers", type=int, default=3, help="并行 sub 数 (默认 3)")
+    ap.add_argument("--skip-done", action="store_true",
+                    help="跳过 log 中已完成的 sub (断点续跑)")
     ap.add_argument("--all", action="store_true", help="全 L1 (分轮 — --rounds)")
     ap.add_argument("--rounds", type=int, default=6, help="全量分几轮 (默认 6)")
     ap.add_argument("--list", action="store_true", help="显示 L1 清单")
@@ -124,20 +122,31 @@ def main():
             print(f"  {s}")
         return
 
+    _skip = set()
+    if args.skip_done:
+        _lf = "/opt/vibedollar/marketing/logs/expand_post_store.log"
+        if os.path.exists(_lf):
+            import re as _re
+            for _l in open(_lf, errors="ignore"):
+                _m = _re.search(r"\u2705 r/(\w+)", _l)
+                if _m:
+                    _skip.add(_m.group(1))
+        print(f"跳过已完成 {len(_skip)} 个")
+
+    def _todo(chunk):
+        return [s for s in chunk if s not in _skip]
+
     if args.all:
-        # 全 L1 分轮 — 每轮 pause 间隔 — 覆盖全部
         for i in range(args.rounds):
-            chunk = L1_SUBS[i * args.subs:(i + 1) * args.subs]
+            chunk = _todo(L1_SUBS[i * args.subs:(i + 1) * args.subs])
             if not chunk:
-                break
-            print(f"--- 轮 {i + 1}/{args.rounds}: {len(chunk)} sub ---")
-            expand(chunk, scroll=args.scroll)
-            if i < args.rounds - 1:
-                time.sleep(20)  # 轮间限流窗口
+                continue
+            print(f"--- 轮 {i + 1}/{args.rounds}: {len(chunk)} sub (并行 {args.workers}) ---")
+            expand(chunk, scroll=args.scroll, workers=args.workers)
         return
 
-    # 默认: 前 N sub
-    expand(L1_SUBS[:args.subs], scroll=args.scroll)
+    expand(_todo(L1_SUBS[:args.subs]), scroll=args.scroll,
+           workers=args.workers)
 
 
 if __name__ == "__main__":
