@@ -158,13 +158,24 @@ def _unsubscribe_chain(mk, mc, dry_run: bool) -> int:
             (s["id"],)).fetchone()[0]
         if track == "cold":
             # emails 驱动: replied 正面 → 转化 (退); sent 无 replied N 周退
+            # R-14 (2026-09-02 rereview): 查最新【已发送流】行 — 原取最新任意
+            # 行 (A1 每轮新 draft 堆积 → 恒 draft/approved → else continue —
+            # cold 释放被压制 — 额度不回收 — launcher 新订阅失败容量死锁)。
+            # decision_log 用 json_extract 等值 (原 LIKE 子串 %123% 命中 1123)
             r_em = mk.execute(
                 "SELECT status, updated_at FROM emails "
-                "WHERE decision_log LIKE ? ORDER BY id DESC LIMIT 1",
-                (f'%{s["id"]}%',)).fetchone()
-            if r_em and r_em["status"] in ("replied", "closed"):
-                print(f"  ✅ {s['product'][:30]} 转化 (replied) — 退订释放")
-            elif r_em and r_em["status"] == "sent" and dl == 0:
+                "WHERE json_extract(decision_log, '$.sub_id') = ? "
+                "AND status IN ('sent','replied','followed','closed') "
+                "ORDER BY id DESC LIMIT 1", (s["id"],)).fetchone()
+            # 无已发送流 (从未 sent) → 不释放 (等 launcher 新候选/人工)
+            if not r_em:
+                continue
+            if r_em["status"] in ("replied", "followed"):
+                print(f"  ✅ {s['product'][:30]} 转化 (replied/followed) — 退订释放")
+            elif r_em["status"] in ("closed",):
+                # closed: 需看原因 — 退信/拒绝关停 → 释放; 转化后 closed 也释放
+                print(f"  🔄 {s['product'][:30]} 邮件 closed (退信/拒绝) — 退订释放")
+            elif r_em["status"] == "sent" and dl == 0:
                 # sent 后 N 周无 replied + 候选未消费 → 退
                 try:
                     sent_ts = time.mktime(datetime.datetime.strptime(

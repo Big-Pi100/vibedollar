@@ -137,6 +137,16 @@ CREATE TABLE IF NOT EXISTS stop_contact (
     reason TEXT DEFAULT '',
     created_at TEXT NOT NULL
 );
+-- R-6 (2026-09-02 rereview): 退信持久黑名单 — 地址不可达 (硬退) —
+-- 与 stop_contact (用户主动退订合规) 分开 — A1 选材/B1 发送前置排除 —
+-- 防退信地址被重新选材再发 (域名信誉损害 — bounce-closure-design 防重发目的)
+CREATE TABLE IF NOT EXISTS bounce_suppress (
+    email TEXT PRIMARY KEY,
+    first_bounced_at TEXT NOT NULL,
+    last_bounced_at TEXT NOT NULL,
+    bounce_count INTEGER DEFAULT 1,
+    source TEXT DEFAULT 'fetch_inbound'   -- fetch_inbound/人工
+);
 CREATE TABLE IF NOT EXISTS creation_params (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     pkey TEXT NOT NULL,                  -- 词表权重/选题阈值/模板变量
@@ -391,6 +401,35 @@ def add_stop_contact(email: str, reason: str = "") -> None:
         conn.execute(
             "INSERT OR REPLACE INTO stop_contact (email, reason, created_at) VALUES (?,?,?)",
             (email, reason, _now()))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+# ── bounce_suppress (退信黑名单 — R-6 2026-09-02 rereview) ────────────
+def is_bounced(email: str) -> bool:
+    """地址曾硬退 (不可达) — A1 选材/B1 发送前置排除。"""
+    conn = connect()
+    try:
+        r = conn.execute(
+            "SELECT 1 FROM bounce_suppress WHERE email = ?", (email,)).fetchone()
+        return r is not None
+    finally:
+        conn.close()
+
+
+def add_bounce(email: str, source: str = "fetch_inbound") -> None:
+    """记录硬退地址 (幂等 — 已存在则更新计数/时间)。"""
+    conn = connect()
+    try:
+        now = _now()
+        conn.execute(
+            "INSERT INTO bounce_suppress (email, first_bounced_at, "
+            "last_bounced_at, bounce_count, source) VALUES (?,?,?,1,?) "
+            "ON CONFLICT(email) DO UPDATE SET last_bounced_at=excluded."
+            "last_bounced_at, bounce_count=bounce_count+1, "
+            "source=excluded.source",
+            (email, now, now, source))
         conn.commit()
     finally:
         conn.close()

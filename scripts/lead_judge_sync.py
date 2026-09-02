@@ -146,10 +146,14 @@ def _sample_write(sub_id: int, product: str, n: int) -> str | None:
     os.makedirs(AUDIT_DIR, exist_ok=True)
     mk = marketing_db.connect()
     try:
+        # P3 (2026-09-02 rereview): 采样加当日窗口 — 原全史 top-N 高分帖
+        # (FP 天然最低 — 假阳性率系统性低估 + 跨日重复标注) — 取今日落库
+        # (created_at = lead_judge_sync 落库时间 — claimed_at 是 A1 领走空)
         rows = mk.execute(
             "SELECT post_id, subreddit, title, body, score FROM pipeline_leads "
-            "WHERE sub_id=? AND verdict='relevant' ORDER BY score DESC, id DESC "
-            "LIMIT ?", (sub_id, n)).fetchall()
+            "WHERE sub_id=? AND verdict='relevant' AND created_at >= ? "
+            "ORDER BY score DESC, id DESC LIMIT ?",
+            (sub_id, time.strftime("%Y-%m-%d 00:00:00"), n)).fetchall()
     finally:
         mk.close()
     if not rows:

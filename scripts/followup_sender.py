@@ -191,10 +191,13 @@ def main() -> None:
         if e["status"] != "approved":
             sys.exit(f"ERROR: #{args.send} 状态 {e['status']} — 需先 approve (人工确认)")
         from outreach_mail import send as _send
-        r = _send(e["to_addr"], e["subject"], e["body"], sender="hello@vibedollar.net")
+        # R-10 (2026-09-02 rereview): 原用 sender= — outreach_mail.send 签名
+        # 是 from_addr — TypeError 必崩 (B3 人工发送死路径) — 修正参数名
+        r = _send(e["to_addr"], e["subject"], e["body"], from_addr="hello@vibedollar.net")
         if not r or not r.get("ok"):
             sys.exit(f"ERROR: 发送失败: {str(r)[:120]} (不降级)")
-        update_email_status(args.send, "sent", {"message_id": r.get("message_id")})
+        update_email_status(args.send, "sent",
+                            {"resend_id": r.get("id") or r.get("message_id") or ""})
         # 标记 inbound processed
         try:
             dl = json.loads(e.get("decision_log") or "{}")
@@ -216,6 +219,34 @@ def main() -> None:
             rt = str(cl.get("type") or "thanks")
             if rt not in ("objection", "thanks", "trial", "irrelevant"):
                 rt = "thanks"
+            # R-12 (2026-09-02 rereview): 退订意图识别 — 原 unsubscribe/退订
+            # 回复被当 irrelevant 跳过 — stop_contact 表恒空 — B1 检查空转 —
+            # 退订合规红线失效。命中 → 写 stop_contact + 关停该地址所有邮件
+            _unsub_text = (str(c["subject"]) + " " + str(c["body"])).lower()
+            if any(w in _unsub_text for w in
+                   ("unsubscribe", "退订", "stop email", "remove me",
+                    "no more emails", "don't email", "dont email",
+                    "take me off")):
+                try:
+                    from marketing_db import add_stop_contact
+                    add_stop_contact(c["sender"], reason="用户退订 (inbound)")
+                    mkU = marketing_db.connect()
+                    mkU.execute(
+                        "UPDATE emails SET status='closed', updated_at=? "
+                        "WHERE to_addr=? AND status IN ('sent','approved',"
+                        "'draft','needs_human')",
+                        (time.strftime("%Y-%m-%d %H:%M:%S"), c["sender"]))
+                    mkU.commit()
+                    mkU.close()
+                    conn.execute(
+                        "UPDATE inbound_mail SET processed=1 WHERE id=?",
+                        (c["id"],))
+                    conn.commit()
+                    print(f"  🚫 # {c['id']} 用户退订 — stop_contact + 关停 "
+                          f"{c['sender'][:40]}")
+                except Exception as _ue:  # noqa: BLE001
+                    print(f"  ⚠️ 退订处理失败: {str(_ue)[:60]}")
+                continue
             if rt == "irrelevant":
                 conn.execute("UPDATE inbound_mail SET processed=1 WHERE id=?", (c["id"],))
                 conn.commit()
@@ -281,6 +312,35 @@ def main() -> None:
                 update_email_status(eid, "needs_human", None)
                 print(f"  ⚠️ #{eid} 无知识库方案 — needs_human (人工回复队列)")
             print(f"  ✅ 草稿 #{eid} ({rt}): {subj[:40]} → {c['sender'][:30]}")
+            # R-11 (2026-09-02 rereview): 真实回复 → 回写原 sent 邮件标 replied
+            # (全仓无 replied 写入方 → D2 回复率恒 0 / B4 误释放 / C2 半实现)
+            # 匹配: 该回复者 (sender) 最新一条 sent 邮件 (to_addr=sender)
+            try:
+                _mkR = marketing_db.connect()
+                _orig = _mkR.execute(
+                    "SELECT id, decision_log FROM emails WHERE to_addr=? "
+                    "AND status='sent' ORDER BY id DESC LIMIT 1",
+                    (c["sender"],)).fetchone()
+                if _orig:
+                    import json as _j
+                    _dl = {}
+                    try:
+                        _dl = _j.loads(_orig["decision_log"] or "{}")
+                    except Exception:  # noqa: BLE001
+                        _dl = {}
+                    _dl["reply_draft"] = eid
+                    _dl["inbound_id"] = c["id"]
+                    _dl["replied_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                    _mkR.execute(
+                        "UPDATE emails SET status='replied', decision_log=?, "
+                        "updated_at=? WHERE id=?",
+                        (_j.dumps(_dl, ensure_ascii=False),
+                         time.strftime("%Y-%m-%d %H:%M:%S"), _orig["id"]))
+                    _mkR.commit()
+                    print(f"  ↪ 原邮件 #{_orig['id']} → replied (回复数据回流 D2)")
+                _mkR.close()
+            except Exception as _re:  # noqa: BLE001 — 回写失败不阻断主流程
+                print(f"  ⚠️ replied 回写失败: {str(_re)[:60]}")
             # 采纳率反馈 (缺口 C effective 侧 — 轻量 — 2026-08-31 review): 该 sender
             # 历史 followup 用过知识库方案 → 本次继续对话 = 有回应 → effective_count+1
             try:
@@ -306,7 +366,7 @@ def main() -> None:
         except Exception as e:  # noqa: BLE001
             sys.exit(f"ERROR: 处理 #{c['id']} 失败: {str(e)[:120]} (不降级)")
     conn.close()
-    print(f"\n跟进草稿 {made} 条 → 人工审 (approve_drafts --show {', '.join(str(i) for i in range(0)) or '...'}) → --send 发送")
+    print(f"\n跟进草稿 {made} 条 → 人工审 (approve_drafts --list/--show) → --send 发送")
 
 
 if __name__ == "__main__":

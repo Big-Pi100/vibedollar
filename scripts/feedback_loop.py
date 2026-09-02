@@ -39,18 +39,23 @@ def main() -> None:
     now = time.strftime("%Y-%m-%d %H:%M:%S")
 
     # D2: 邮件回复率聚合 (per product)
+    # R-16 (2026-09-02 rereview): 聚合含 followed (进入跟进态) — 原遗漏 —
+    # 回复率被系统性低估; closed (退信/拒绝关闭) 不计入任何桶 (非有效样本)
     rows = mk.execute(
         "SELECT product, status, COUNT(*) FROM emails "
-        "WHERE status IN ('sent','replied','closed') "
+        "WHERE status IN ('sent','replied','followed') "
         "GROUP BY product, status").fetchall()
     agg: dict[str, dict] = {}
     for r in rows:
         p = str(r["product"])[:40]
+        if p == "(followup)":
+            continue  # 跟进草稿行噪音桶
         a = agg.setdefault(p, {"sent": 0, "replied": 0})
         a[r["status"]] = int(r["count"])
     print("D2 回复率 (product):")
     hot = []
     for p, a in sorted(agg.items(), key=lambda x: x[1]["replied"], reverse=True):
+        # 分母 = 实际发送 (sent) — 分子 = replied + followed (回复后跟进)
         rate = a["replied"] / a["sent"] if a["sent"] else 0
         flag = "🔥 高回复" if rate >= 0.3 and a["sent"] >= 3 else ""
         print(f"  {p:<36} sent={a['sent']} replied={a['replied']} "
@@ -66,14 +71,16 @@ def main() -> None:
         print(f"  ✅ D2 决策: {len(hot)} 产品标记优先同类订阅")
 
     # D4: 转化产品 → 订阅策略 (decisions — 扩大/保留)
+    # R-16: 只计 replied/followed (真实回复 — 转化信号) — 排除 closed —
+    # closed 含退信 (不可达)/拒绝关停 — 当转化会反向"扩大订阅" (反馈污染)
     conv = mk.execute(
         "SELECT product, COUNT(*) FROM emails "
-        "WHERE status IN ('replied','closed') GROUP BY product").fetchall()
+        "WHERE status IN ('replied','followed') GROUP BY product").fetchall()
     if conv and not args.dry_run:
         from marketing_db import insert_decision
         for r in conv:
             insert_decision("反馈转化", str(r["product"])[:50], "D4 转化",
-                            "扩大订阅", f"replied/closed {r['count']} 条")
+                            "扩大订阅", f"replied/followed {r['count']} 条")
         print(f"  ✅ D4 决策: {len(conv)} 产品标记扩大订阅")
 
     # D5: 创作参数迭代 (基础版 — 回复率 → 阈值/词表权重微调)

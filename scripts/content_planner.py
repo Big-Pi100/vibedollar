@@ -135,14 +135,19 @@ def main():
     mk = _mk_conn()
     try:
         if args.sub:
+            # R-7: --sub 调试也按 cold (A3 新建语义一致)
             rows = mk.execute(
-                "SELECT * FROM pipeline_leads WHERE sub_id=? AND track IN "
-                "('cold','hot') AND verdict='relevant' "
+                "SELECT * FROM pipeline_leads WHERE sub_id=? AND track='cold' "
+                "AND verdict='relevant' "
                 "ORDER BY score DESC, id DESC LIMIT 30",
                 (args.sub,)).fetchall()
         else:
+            # R-7 (2026-09-02 rereview): 新建选题只查 cold — 原含 hot — hot
+            # 轨证据 (标题产品订阅) _blog_exists 判不存在 → 新建重复文 →
+            # 发布再注册订阅 → 自增殖。架构语义: 新建 = cold 素材; hot 只
+            # 应走 A3b 更新 (滚动更新已发布文章 — 未实现 — 见 rereview)
             rows = mk.execute(
-                "SELECT * FROM pipeline_leads WHERE track IN ('cold','hot') "
+                "SELECT * FROM pipeline_leads WHERE track='cold' "
                 "AND verdict='relevant' ORDER BY sub_id, score DESC, id DESC "
                 "LIMIT 2000").fetchall()
     finally:

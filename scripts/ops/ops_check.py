@@ -345,23 +345,32 @@ except Exception as e:
 
 # 7. 业务运营指标 (2026-08-22 用户定稿: 获客漏斗/收入/扣费/钱包)
 try:
+    # R-18 (2026-09-02 rereview): 原 6 处硬编码 '2026-08-22' (上线日) —
+    # 今日指标永远统计上线日数据 — inspect '今日注册 0' 告警永久失效 —
+    # 改动态日期
+    _biz_today = time.strftime("%Y-%m-%d") + "%"
     c = db_conn()
     biz = OUT.setdefault("biz", {})
     # 获客漏斗
     biz["users_total"] = c.execute("SELECT COUNT(*) FROM api_keys").fetchone()[0]
     biz["users_today"] = c.execute(
-        "SELECT COUNT(*) FROM api_keys WHERE created_at LIKE '2026-08-22%'").fetchone()[0]
+        "SELECT COUNT(*) FROM api_keys WHERE created_at LIKE ?",
+        (_biz_today,)).fetchone()[0]
     biz["tiers"] = dict(c.execute(
         "SELECT tier, COUNT(*) FROM api_keys GROUP BY tier").fetchall())
     biz["verify_today"] = c.execute(
-        "SELECT COUNT(*) FROM verification_codes WHERE created_at LIKE '2026-08-22%'").fetchone()[0]
+        "SELECT COUNT(*) FROM verification_codes WHERE created_at LIKE ?",
+        (_biz_today,)).fetchone()[0]
     biz["verify_ok_today"] = c.execute(
-        "SELECT COUNT(*) FROM verification_codes WHERE verified=1 AND created_at LIKE '2026-08-22%'").fetchone()[0]
+        "SELECT COUNT(*) FROM verification_codes WHERE verified=1 AND created_at LIKE ?",
+        (_biz_today,)).fetchone()[0]
     # 收入: 充值入账 (今日)
     biz["credit_today_usd"] = round(c.execute(
-        "SELECT COALESCE(SUM(amount_usd),0) FROM credit_logs WHERE ts LIKE '2026-08-22%'").fetchone()[0], 2)
+        "SELECT COALESCE(SUM(amount_usd),0) FROM credit_logs WHERE ts LIKE ?",
+        (_biz_today,)).fetchone()[0], 2)
     biz["credit_today_n"] = c.execute(
-        "SELECT COUNT(*) FROM credit_logs WHERE ts LIKE '2026-08-22%'").fetchone()[0]
+        "SELECT COUNT(*) FROM credit_logs WHERE ts LIKE ?",
+        (_biz_today,)).fetchone()[0]
     biz["credit_total_usd"] = round(c.execute(
         "SELECT COALESCE(SUM(amount_usd),0) FROM credit_logs").fetchone()[0], 2)
     # 订阅
@@ -371,10 +380,12 @@ try:
     dcols = [r[1] for r in c.execute("PRAGMA table_info(delivered_log)")]
     if "delivered_at" in dcols:
         biz["delivered_today"] = c.execute(
-            "SELECT COUNT(*) FROM delivered_log WHERE delivered_at LIKE '2026-08-22%'").fetchone()[0]
+            "SELECT COUNT(*) FROM delivered_log WHERE delivered_at LIKE ?",
+            (_biz_today,)).fetchone()[0]
     elif "ts" in dcols:
         biz["delivered_today"] = c.execute(
-            "SELECT COUNT(*) FROM delivered_log WHERE ts LIKE '2026-08-22%'").fetchone()[0]
+            "SELECT COUNT(*) FROM delivered_log WHERE ts LIKE ?",
+            (_biz_today,)).fetchone()[0]
     else:
         biz["delivered_today"] = -1  # 列不确定, 标记待人工
     c.close()

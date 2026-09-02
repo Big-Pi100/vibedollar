@@ -289,12 +289,31 @@ try:
         (TODAY,)).fetchone()
     if r:
         v = json.loads(r["value"] or "{}")
+        # R-2 (2026-09-02 rereview): 补 closed — 告警语义 = 闭合 (提交评分
+        # 成功) 非 stored (新落库数 — 恢复日 pending 全重复 stored=0 假红)
         M["judge_sync"] = {"claimed": v.get("claimed", 0),
                            "stored": v.get("stored", 0),
+                           "closed": v.get("closed", 0),
                            "err_subs": v.get("err_subs", 0)}
     c.close()
 except Exception as e:  # noqa: BLE001
     M["judge_err"] = str(e)[:60]
+
+# ── 18. 池补给守护心跳 (2026-09-02 rereview R-8: stage_6 写 pool_replenish
+# 零消费 — expand 注册连败/停跑 → 174k 池静默衰减无告警 — audit 1.6 半闭环)
+M["pool_replenish"] = None
+try:
+    c = mkt_db()
+    r = c.execute(
+        "SELECT value FROM metrics WHERE key='pool_replenish' AND date=?",
+        (TODAY,)).fetchone()
+    if r:
+        v = json.loads(r["value"] or "{}")
+        M["pool_replenish"] = {"code": v.get("code", -1),
+                               "tail": str(v.get("tail", ""))[:80]}
+    c.close()
+except Exception as e:  # noqa: BLE001
+    M["pool_err"] = str(e)[:60]
 
 # ── 17. 退信统计 (2026-09-02 审计 2.3 闭环消费: fetch_inbound 识别的
 # is_bounce — 24h 退信数 — 🟡 ≥1 域名信誉告警)
@@ -348,10 +367,23 @@ if M.get("pricing_fail_24h", 0) > 0:
 elif M.get("pricing_diff_24h", 0) > 0:
     _issues.append(("🟡", f"竞品定价差异 24h: {M['pricing_diff_24h']} 个 (需人工确认)"))
 _js = M.get("judge_sync") or {}
-if _js and NOW.hour >= 6 and _js.get("claimed", 0) > 0 and _js.get("stored", 0) == 0:
-    _issues.append(("🔴", f"判真同步异常: 领取 {_js.get('claimed')} 但落库 0 (lead_judge_sync)"))
+# R-2 (2026-09-02 rereview): 告警用 closed (闭合=评分提交成功) 非 stored —
+# 恢复日 pending 全重复 stored=0 假红 / 失败日 stored>0 但 closed=0 假绿
+if _js and NOW.hour >= 6:
+    if _js.get("err_subs", 0) > 0:
+        _issues.append(("🔴", f"判真同步失败订阅 {_js.get('err_subs')} 个 "
+                        f"(领取 {_js.get('claimed')} — 闭合 {_js.get('closed')})"))
+    elif _js.get("claimed", 0) > 0 and _js.get("closed", 0) == 0:
+        _issues.append(("🔴", f"判真同步异常: 领取 {_js.get('claimed')} "
+                        f"但闭合 0 (lead_judge_sync)"))
 elif _js is None and NOW.hour >= 6:
     _issues.append(("🟡", "判真同步今日未跑 (lead_judge_sync — 06:00 后)"))
+# R-8 (2026-09-02 rereview): pool_replenish 消费 — stage_6 补给守护心跳
+_pr = M.get("pool_replenish")
+if _pr is not None and NOW.hour >= 6 and _pr.get("code", 0) != 0:
+    _issues.append(("🔴", f"池补给守护失败 (stage_6 — {_pr.get('tail', '')[:60]})"))
+elif _pr is None and NOW.hour >= 7:
+    _issues.append(("🟡", "池补给守护今日未跑 (stage_6 — 06:30 后)"))
 if isinstance(M.get("bounce_24h"), int) and M["bounce_24h"] > 0:
     _issues.append(("🟡", f"退信 24h: {M['bounce_24h']} 封 ({M.get('bounce_addr_24h', 0)} 地址 — 已关停)"))
 _tk = M.get("subs_by_track") or {}

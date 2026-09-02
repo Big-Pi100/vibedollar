@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""a1_judge_audit — 判真质量复核（抽样真值法——本地 materials 数据源）。
+"""a1_judge_audit — 判真质量复核（抽样真值法——pipeline_leads 数据源）。
 
-2026-09-02 阶段 2 改造（judge-sync-service-design-20260902.md）:
+2026-09-02 阶段 2/3 改造（judge-sync-service-design-20260902.md）:
   判真已单点化（2026-09-01——服务端 vibe_submit_score 判真）→ 独立服务
-  lead_judge_sync 落库 materials（verdict=relevant——服务端已判）→ 本工具
-  复核 = 人工标注验证【服务端判 relevant 是否属实】= 池内假阳性率审计。
-  数据源 = 本地 materials（不再现场 claim——不干扰生产领取状态）。
+  lead_judge_sync 落库 pipeline_leads（营销管线正式表——verdict=relevant
+  ——服务端已判）→ 本工具复核 = 人工标注验证【服务端判 relevant 是否属实】
+  = 池内假阳性率审计。数据源 = 本地 pipeline_leads（不再现场 claim——不
+  干扰生产领取状态——P3 2026-09-02: docstring 同步——原仍写 materials）。
 
 流程:
-  ① --extract: 读本地 materials（sub_id 过滤 + verdict=relevant + score 排序）
+  ① --extract: 读 pipeline_leads（sub_id 过滤 + verdict=relevant + score 排序）
      → 输出标注表（title/body 前 200 字/server 判定/空标注栏）— 存 audits/
   ② 人工标注: 每行补 TRUE=relevant|irrelevant（看 body 判意图——帖主在找
      工具/求推荐 = relevant——分享/故事/广告 = irrelevant）
@@ -17,7 +18,7 @@
      → 高 → 服务端判真过宽/词表太泛（池里垃圾多 → A1 草稿质量差）
      → 低 → 池质量 OK（判真单点化有效）
 
-用法（VPS——本地 marketing.db 有 materials 即可）:
+用法（VPS——本地 marketing.db 有 pipeline_leads 即可）:
   python a1_judge_audit.py --extract --sub 284 --n 10 --out audit_284.md
   # 人工编辑 audit_284.md 每行补 TRUE=relevant|irrelevant
   python a1_judge_audit.py --score audit_284.md

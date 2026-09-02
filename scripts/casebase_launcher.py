@@ -200,6 +200,10 @@ def main():
     # 2026-09-02 用户指正: 无邮箱/社媒不订阅 — 前置探测 (官网抓取 — 逐
     # 个探测 picks 数 — 不通过的剔除 — 不足补位下轮)
     # 3.2 (2026-09-02 audit 修复): 探测结果落库 (email/socials) — 不再即弃
+    # R-15 (2026-09-02 rereview): cold 轨 = 敲门砖邮件轨 — 社媒-only (无
+    # email) 案例不注册 cold 订阅 (A1 无邮箱永不出 draft → B4 永不释放 →
+    # 永久占额度白领候选 — 14 cold 全退订复发路径)。社媒账号仍落
+    # social_accounts (社交触达数据底座 — 待社交渠道启用)。
     picks = []
     for c in cands:
         if len(picks) >= args.n:
@@ -207,6 +211,25 @@ def main():
         contact = _probe_contact(c)
         if not contact:
             print(f"  ⏭️ {c['name']}: 无邮箱/社媒 (官网探测) — 不订阅")
+            continue
+        if not contact.get("email"):
+            print(f"  ⏭️ {c['name']}: 仅社媒无邮箱 (cold 轨需邮箱) — "
+                  f"社媒 {len(contact.get('socials', []))} 个落目录不订阅")
+            # 社媒账号仍落 social_accounts (社交触达数据底座)
+            if contact.get("socials"):
+                try:
+                    _now_s = time.strftime("%Y-%m-%d %H:%M:%S")
+                    for _s in contact["socials"]:
+                        conn.execute(
+                            "INSERT OR IGNORE INTO social_accounts "
+                            "(case_name, platform, handle, url, source_page, "
+                            "via, created_at) VALUES (?,?,?,?,?,?,?)",
+                            (c["name"], _s.get("platform", ""),
+                             _s.get("handle", ""), _s.get("url", ""), "/",
+                             contact.get("via", "regex"), _now_s))
+                    conn.commit()
+                except Exception:  # noqa: BLE001
+                    pass
             continue
         c["contact"] = contact
         picks.append(c)

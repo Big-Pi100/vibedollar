@@ -245,7 +245,11 @@ def decide_sub() -> dict:
     conn = _conn()
     try:
         now = time.time()
-        rows = conn.execute("SELECT sub, query_count, avg_score, last_observed, status FROM sub_feedback").fetchall()
+        # R-21 (2026-09-02 rereview): 过滤 status='active' — 原查全表 —
+        # 历史 monitor/retire 行每轮回显 (M/R 计数虚高 — 与 decide_kw 对齐)
+        rows = conn.execute(
+            "SELECT sub, query_count, avg_score, last_observed, status "
+            "FROM sub_feedback WHERE status='active'").fetchall()
         monitor, retire, keep = [], [], []
         for sub, qc, avg, obs, status in rows:
             if status == "monitor":

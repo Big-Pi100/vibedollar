@@ -94,8 +94,10 @@ def add_kw(product_id: int, kw: str) -> dict:
             c.execute("UPDATE product_keywords SET status='active' "
                       "WHERE product_id=? AND kw=?", (product_id, kw))
         # ref_count 重算 (INSERT OR IGNORE 不重复计数, 直接聚合最稳)
+        # R-5: 纳入 monitor (沉淀词继续占引用 — 防退队)
         rc = c.execute(
-            "SELECT COUNT(*) FROM product_keywords WHERE kw=? AND status='active'",
+            "SELECT COUNT(*) FROM product_keywords WHERE kw=? "
+            "AND status IN ('active','monitor')",
             (kw,)).fetchone()[0]
         c.execute(
             "INSERT INTO word_queue (kw, ref_count, status, created_at) VALUES (?,?,?,?) "
@@ -142,8 +144,9 @@ def sync_ref_counts() -> dict:
     c = _conn()
     try:
         rows = c.execute(
-            "SELECT kw, COUNT(*) FROM product_keywords WHERE status='active' "
-            "GROUP BY kw").fetchall()
+            # R-5: 纳入 monitor (沉淀词继续占引用 — 防 ref 归零退队)
+            "SELECT kw, COUNT(*) FROM product_keywords "
+            "WHERE status IN ('active','monitor') GROUP BY kw").fetchall()
         updated = 0
         for kw, rc in rows:
             # 2026-08-21 Review R6: failed → pending 重置 (新引用 → 重新排期)
@@ -171,16 +174,21 @@ def sync_ref_counts() -> dict:
 # ── 稳态取词源 ──────────────────────────────────────────
 
 def get_product_kws(product_id: int, limit: int = 30) -> list[str]:
-    """稳态取词源 (v3.1): product_keywords 该产品 active 词 (词池非取词源)。
+    """稳态取词源 (v3.1): product_keywords 该产品词 (词池非取词源)。
 
     A'' (2026-08-29): ORDER BY avg_score — 降权后弱词后置 (词搜优先强词)。
     avg_score 专供降权 (consume_feedback 写) — 低=差 → 排序靠后。
+    R-5 (2026-09-02 rereview): 纳入 status='monitor' — 原只认 active —
+    decide_kw 把真实好词标 monitor 后次日被摘除 (沉淀=移除 — 效果同 retire
+    — 候选量收缩)。monitor 语义 = 沉淀保留强化 — 应继续供词。
     """
     c = _conn()
     try:
         return [r[0] for r in c.execute(
-            "SELECT kw FROM product_keywords WHERE product_id=? AND status='active' "
-            "ORDER BY avg_score DESC, created_at LIMIT ?", (product_id, limit)).fetchall()]
+            "SELECT kw FROM product_keywords WHERE product_id=? "
+            "AND status IN ('active','monitor') "
+            "ORDER BY (status='monitor') DESC, avg_score DESC, created_at "
+            "LIMIT ?", (product_id, limit)).fetchall()]
     finally:
         c.close()
 

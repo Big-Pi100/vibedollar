@@ -36,26 +36,27 @@ def _domain(email: str) -> str:
 
 
 def _count_sent_this_week() -> int:
-    """本周已发数 (sent 状态 — 时间戳本周)。"""
+    """本周已发数 (sent 状态 — 发送时刻 updated_at — R-19: 原用 created_at
+    = 草稿生成时间 — 老草稿跨周发送逃逸当周配额 — 超 5/周红线)。"""
     from marketing_db import connect
     conn = connect()
     try:
         r = conn.execute(
             "SELECT COUNT(*) c FROM emails WHERE status IN ('sent','replied','followed','closed') "
-            "AND created_at >= date('now', 'weekday 0', '-7 days')").fetchone()
+            "AND updated_at >= date('now', 'weekday 0', '-7 days')").fetchone()
         return int(r["c"]) if r else 0
     finally:
         conn.close()
 
 
 def _sent_domains_this_week() -> set[str]:
-    """本周已发域名 (去重用)。"""
+    """本周已发域名 (去重用 — 发送时刻)。"""
     from marketing_db import connect
     conn = connect()
     try:
         rows = conn.execute(
             "SELECT to_addr FROM emails WHERE status IN ('sent','replied','followed') "
-            "AND created_at >= date('now', 'weekday 0', '-7 days')").fetchall()
+            "AND updated_at >= date('now', 'weekday 0', '-7 days')").fetchall()
         return {_domain(r["to_addr"]) for r in rows if r["to_addr"]}
     finally:
         conn.close()
@@ -93,10 +94,39 @@ def main():
             print(f"  ⛔ #{e['id']} 退订列表 — 标记 closed")
             skipped += 1
             continue
+        # R-6 (2026-09-02 rereview): 退信黑名单排除 — 硬退地址不重发
+        from marketing_db import is_bounced
+        if is_bounced(e["to_addr"]):
+            update_email_status(e["id"], "closed")
+            insert_decision("发送跳过", str(e["id"]), "bounce_suppress", "blocked",
+                            "退信黑名单 (地址不可达)")
+            print(f"  ⛔ #{e['id']} 退信黑名单 — 标记 closed")
+            skipped += 1
+            continue
         # 同域名去重 (本周该域名已发)
         dom = _domain(e["to_addr"])
         if dom in sent_doms:
             print(f"  ⏭️ #{e['id']} 域名 {dom} 本周已触达 — 跳过")
+            skipped += 1
+            continue
+        # R-13 (2026-09-02 rereview): 同地址历史去重 — 防"Resend 已收但响应
+        # 丢失 → ok=False 重试 → 同收件人双封" (敲门砖一地址一封)
+        _hist = None
+        _mk13 = None
+        try:
+            from marketing_db import connect as _mk13c
+            _mk13 = _mk13c()
+            _hist = _mk13.execute(
+                "SELECT 1 FROM emails WHERE to_addr=? AND status IN "
+                "('sent','replied','followed') LIMIT 1",
+                (e["to_addr"],)).fetchone()
+        except Exception:  # noqa: BLE001 — 查重失败不阻断 (默认放行)
+            _hist = None
+        finally:
+            if _mk13:
+                _mk13.close()
+        if _hist:
+            print(f"  ⏭️ #{e['id']} 地址 {e['to_addr']} 历史已发过 — 跳过 (防双发)")
             skipped += 1
             continue
         # 周配额 (逐封检查)

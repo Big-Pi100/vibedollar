@@ -348,9 +348,12 @@ def main():
                                        insert_decision, connect) else 1)
 
     conn = connect()
+    # R-4 (2026-09-02 rereview): 只处理 title-only 草稿 (body 空) — 原查
+    # status='draft' AND title!='' 无 body 过滤 — C1 每日重生成覆盖已生成
+    # 正文的待审稿 (审批对象漂移: 审 A 发 B + ~6000 token/篇/日 浪费)
     rows = conn.execute(
         "SELECT * FROM articles WHERE status='draft' AND title != '' "
-        "ORDER BY id").fetchall()
+        "AND (body='' OR body IS NULL) ORDER BY id").fetchall()
     conn.close()
     rows = [dict(r) for r in rows]
     if args.id:

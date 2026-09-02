@@ -112,11 +112,15 @@ def main():
                 ok_url = f"https://{d}"
                 break
         if ok_url:
+            # R-20 (2026-09-02 rereview): 回填 url 打来源标记 — HTTP 品牌词
+            # 验证弱 (同名他司/目录站可能命中) — 下游 launcher/merge 可识别
+            # 低置信来源做两源一致性校验 (官网 og:description vs 案例描述)
             c["doc"]["url"] = ok_url
+            c["doc"]["url_source"] = "http_verify"  # 回填来源标记 (人工/原始无此键)
             yaml.safe_dump(c["doc"], open(c["file"], "w", encoding="utf-8"),
                            allow_unicode=True, sort_keys=False)
             filled += 1
-            print(f"  ✅ {c['name'][:25]:<25} → {ok_url}")
+            print(f"  ✅ {c['name'][:25]:<25} → {ok_url} (url_source=http_verify)")
         else:
             print(f"  ⏭ {c['name'][:25]:<25} 候选 {len(cands)} 均未验证通过")
         time.sleep(0.5)  # 限速

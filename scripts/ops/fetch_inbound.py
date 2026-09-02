@@ -211,12 +211,21 @@ def _close_bounced_emails(bounce_for: list[str]) -> int:
                     pass
                 closed += 1
         mk.commit()
+        # R-6 (2026-09-02 rereview): 持久黑名单 — 原只关现存行 — A1 仍可从
+        # subscriptions.email 重新选材再发硬退地址 — 写 bounce_suppress 供
+        # A1 选材/B1 发送前置排除
+        for addr in bounce_for:
+            try:
+                from marketing_db import add_bounce
+                add_bounce(addr, source="fetch_inbound")
+            except Exception:  # noqa: BLE001
+                pass
         # decisions 留痕 (每地址一条 — 幂等去重靠人工/巡检看 24h 计数)
         for addr in bounce_for:
             try:
                 from marketing_db import insert_decision
                 insert_decision("退信", addr, "fetch_inbound", "bounce",
-                                f"地址不可达 — 已关停 emails")
+                                f"地址不可达 — 已关停 emails + 黑名单")
             except Exception:  # noqa: BLE001
                 pass
         return closed

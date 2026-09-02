@@ -144,12 +144,21 @@ def main():
     if args.register_only:
         # 2026-09-02 审计 1.6: 每日保底 — 确保 L1 sub 都在主程序 sub_pull 名单
         # (主程序 60s tick 自动增量拉新帖 — 防个别 sub 被 retire/pause 漏补给)
-        ok = reg = 0
+        # R-8 (2026-09-02 rereview): 失败>0 非零退出 — 原恒 exit 0 — stage_6
+        # ok 恒真 — 补给守护连败静默 (metrics pool_replenish 现在被巡检消费)
+        new = fail = 0
+        errs = []
         for s in L1_SUBS:
             r = _register_sub(s)
-            ok += 1 if r.get("registered") else 0
-            reg += 1 if not r.get("err") else 0
-        print(f"L1 注册守护: {len(L1_SUBS)} sub — 新注册 {ok} | 在册/幂等 {reg} | 失败 {len(L1_SUBS) - reg}")
+            if r.get("registered"):
+                new += 1
+            elif r.get("err"):
+                fail += 1
+                errs.append(f"{s}:{r.get('err')}")
+        print(f"L1 注册守护: {len(L1_SUBS)} sub — 新注册 {new} | "
+              f"失败 {fail}" + (f" | {errs[:5]}" if errs else ""))
+        if fail > 0:
+            sys.exit(1)  # stage_6 ok=False — 巡检 18 号 🔴
         return
 
     _skip = set()

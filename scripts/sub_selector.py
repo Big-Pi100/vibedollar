@@ -173,10 +173,12 @@ def main():
             try:
                 ph = ",".join("?" * len(dead_ids))
                 mk.execute(
+                    # R-1 (2026-09-02 rereview): UPDATE 限定 sub_id — 原只按
+                    # post_id — 同帖入多订阅 (多产品/多轨) 会跨轨流转偷候选
                     f"UPDATE pipeline_leads SET status='closed', "
-                    f"consumer='sub_selector', updated_at=? WHERE post_id IN "
-                    f"({ph}) AND status='new'",
-                    [time.strftime("%Y-%m-%d %H:%M:%S")] + dead_ids)
+                    f"consumer='sub_selector', updated_at=? WHERE sub_id=? "
+                    f"AND post_id IN ({ph}) AND status='new'",
+                    [time.strftime("%Y-%m-%d %H:%M:%S"), sub_id] + dead_ids)
                 mk.commit()
                 print(f"  死帖标记 closed: {len(dead_ids)} 条")
             except Exception as _e2:  # noqa: BLE001
@@ -199,9 +201,9 @@ def main():
                     ph = ",".join("?" * len(ids))
                     mk.execute(
                         f"UPDATE pipeline_leads SET status='closed', "
-                        f"consumer='sub_selector', updated_at=? WHERE post_id "
-                        f"IN ({ph}) AND status='new'",
-                        [time.strftime("%Y-%m-%d %H:%M:%S")] + ids)
+                        f"consumer='sub_selector', updated_at=? WHERE sub_id=? "
+                        f"AND post_id IN ({ph}) AND status='new'",
+                        [time.strftime("%Y-%m-%d %H:%M:%S"), sub_id] + ids)
                     mk.commit()
                 finally:
                     mk.close()
@@ -230,13 +232,17 @@ def main():
         slug = _re.sub(r"[^a-z0-9]+", "-", _prod_name).strip("-")[:60]
         # 3.2 (2026-09-02 audit 修复): 先消费 launcher/email_screen 落库的
         # email (subscriptions.email — 探测结果不即弃) — 命中免官网重扫
-        # (弱重扫: 每次草稿全页抓取 — 慢且限流风险) — 未命中才兜底探测
+        # R-3 (2026-09-02 rereview): case_name 存全文 (≤4000) 而 pipeline
+        # product 截断 300 — 精确等值落空 — 改前缀匹配 (case_name 以
+        # "产品名:" 开头 — product 截断含前缀 — LIKE 命中)
         email = ""
         _mk0 = _mk_conn()
         try:
+            _prod_hit = (product.split(":")[0] or product).strip()[:60]
             _row = _mk0.execute(
-                "SELECT email FROM subscriptions WHERE case_name=? "
-                "AND email != '' LIMIT 1", (product,)).fetchone()
+                "SELECT email FROM subscriptions WHERE case_name LIKE ? "
+                "AND email != '' LIMIT 1",
+                (_prod_hit + "%",)).fetchone()
             email = (_row[0] if _row else "") or ""
         except Exception:  # noqa: BLE001 — 查库失败回退探测
             email = ""
@@ -261,13 +267,35 @@ def main():
                     _ph = ",".join("?" * len(_ids))
                     _mkC.execute(
                         f"UPDATE pipeline_leads SET status='closed', "
-                        f"consumer='sub_selector', updated_at=? WHERE "
-                        f"post_id IN ({_ph}) AND status='new'",
-                        [time.strftime("%Y-%m-%d %H:%M:%S")] + _ids)
+                        f"consumer='sub_selector', updated_at=? WHERE sub_id=? "
+                        f"AND post_id IN ({_ph}) AND status='new'",
+                        [time.strftime("%Y-%m-%d %H:%M:%S"), sub_id] + _ids)
                     _mkC.commit()
                 finally:
                     _mkC.close()
             continue
+        # R-6 (2026-09-02 rereview): 退信黑名单排除 — 硬退地址不重新选材
+        # (防周而复始退信 — 域名信誉损害) — 命中标记 closed 防重试
+        try:
+            from marketing_db import is_bounced
+            if is_bounced(email):
+                print(f"  ⛔ {email} 退信黑名单 (不可达) — 跳过 (R-6)")
+                if not args.dry_run:
+                    _mkB = _mk_conn()
+                    try:
+                        _ids = [p["post_id"] for p in rel]
+                        _ph = ",".join("?" * len(_ids))
+                        _mkB.execute(
+                            f"UPDATE pipeline_leads SET status='closed', "
+                            f"consumer='sub_selector', updated_at=? WHERE "
+                            f"sub_id=? AND post_id IN ({_ph}) AND status='new'",
+                            [time.strftime("%Y-%m-%d %H:%M:%S"), sub_id] + _ids)
+                        _mkB.commit()
+                    finally:
+                        _mkB.close()
+                continue
+        except Exception:  # noqa: BLE001 — 黑名单检查失败不阻断 (默认放行)
+            pass
         if args.dry_run:
             print(f"  [dry-run] 将写草稿: {product[:30]} → {email} "
                   f"(证据 {len(ev_list)} 条)")
@@ -290,17 +318,17 @@ def main():
             _ph = ",".join("?" * len(_use_ids))
             _mkU.execute(
                 f"UPDATE pipeline_leads SET status='drafted', "
-                f"consumer='sub_selector', updated_at=? WHERE post_id "
-                f"IN ({_ph}) AND status='new'",
-                [time.strftime("%Y-%m-%d %H:%M:%S")] + _use_ids)
+                f"consumer='sub_selector', updated_at=? WHERE sub_id=? "
+                f"AND post_id IN ({_ph}) AND status='new'",
+                [time.strftime("%Y-%m-%d %H:%M:%S"), sub_id] + _use_ids)
             _rest = [p["post_id"] for p in rel[2:]]
             if _rest:
                 _ph2 = ",".join("?" * len(_rest))
                 _mkU.execute(
                     f"UPDATE pipeline_leads SET status='closed', "
-                    f"consumer='sub_selector', updated_at=? WHERE "
-                    f"post_id IN ({_ph2}) AND status='new'",
-                    [time.strftime("%Y-%m-%d %H:%M:%S")] + _rest)
+                    f"consumer='sub_selector', updated_at=? WHERE sub_id=? "
+                    f"AND post_id IN ({_ph2}) AND status='new'",
+                    [time.strftime("%Y-%m-%d %H:%M:%S"), sub_id] + _rest)
             _mkU.commit()
         finally:
             _mkU.close()
@@ -311,9 +339,11 @@ def main():
         # 留给未来案例库扫描 — 见主文档 B4 段)
         _mk = _mk_conn()
         try:
+            # R-3: dup 检查前缀匹配 (防同产品双行 — 精确等值对截断串落空)
+            _prod_hit2 = (product.split(":")[0] or product).strip()[:60]
             _dup = _mk.execute(
-                "SELECT 1 FROM subscriptions WHERE case_name=?",
-                (product,)).fetchone()
+                "SELECT 1 FROM subscriptions WHERE case_name LIKE ?",
+                (_prod_hit2 + "%",)).fetchone()
             if not _dup:
                 _mk.execute(
                     "INSERT INTO subscriptions (case_name, email, "
