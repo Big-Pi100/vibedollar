@@ -236,6 +236,21 @@ def main():
                         print(f"  死帖回传 {len(_all_scores)} 条 (irrelevant)")
                     except Exception as e:  # noqa: BLE001
                         print(f"  ⚠️ 死帖回传失败: {str(e)[:50]}")
+            # 存活帖闭合 (2026-09-02 审查 HIGH 修复): 存活帖也回传 relevant
+            # — 否则 claim 的 sent 永不闭合 → 服务端批次闸锁定 → 下轮领 0
+            # (审查实证: include_pending=False + 存活不回传 = sent 堆积根因)
+            if not args.dry_run and posts:
+                _ok_scores = [{
+                    "id": p.get("id") or p.get("post_id"),
+                    "verdict": "relevant",
+                    "score": 0,
+                    "reason": "A1 服务端已评候选确认 (状态闭合 — 防 sent 堆积)",
+                } for p in posts]
+                try:
+                    mc.submit_score(_ok_scores, key=key)
+                    print(f"  存活回传 {len(_ok_scores)} 条 (relevant 闭合)")
+                except Exception as e:  # noqa: BLE001
+                    print(f"  ⚠️ 存活回传失败: {str(e)[:50]}")
             if not posts:
                 continue
             # 判真 = 服务端已评 (2026-09-01 用户定调 — 复用 vibe_submit_score

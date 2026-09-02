@@ -42,7 +42,12 @@ DB = "/opt/vibedollar/marketing/marketing.db"
 
 
 def _load_cases() -> list[dict]:
-    """读案例库 yaml — 返回 [{name, tagline, description, is_competitor}]。"""
+    """读案例库 yaml — 返回 [{name, tagline, description, is_competitor, url}]。
+
+    2026-09-02 系统审查修复（链路 4 问——触达闸输入断）: 原实现不读 url
+    字段 → _contact_ok 第一步 c.get('url') 恒空 → 恒 False → launcher 永远
+    选 0 案例——冷门轨第一环停摆（#600 声称已修实际断——数据血缘审查抓到）。
+    """
     import glob
     import yaml
     out = []
@@ -60,7 +65,10 @@ def _load_cases() -> list[dict]:
             "name": name,
             "tagline": tagline,
             "description": desc,
+            "url": str(doc.get("url") or "").strip(),  # 2026-09-02 审查修: 读 url
+                                                       # 字段 — _contact_ok 恒空断
             "is_competitor": bool(doc.get("is_competitor")),
+            "url": str(doc.get("url") or "").strip(),  # 2026-09-02 修复: 触达闸输入
             "words": len((tagline + " " + desc).split()),
         })
     return out
