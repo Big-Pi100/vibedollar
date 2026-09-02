@@ -2,13 +2,14 @@
 
 > 整合任务清单（TaskCreate #584-595）——每项标注文档引用。
 > **2026-08-31 补充完成**：巡检体系（mkt_check 14 节点 + inspect 营销节/全链节点行 + 日志规范化 + logrotate + mkt_daily KPI——bb60db0/b6f4e2a/e02b70c/4861195/ee10a12）+ 内容审批闸设计（cf6f1c4——实施待批）+ 退订 17 条旧订阅 + comp 交付豁免（2936241）+ **案例库→订阅启动器**（ff6e45f/6da7c23——管线自启动首次成功——8 订阅）+ sent 229 归档 + 手动触发自动订阅链修 4 bug（de2ceeb）。
+> **2026-09-02 批量完成**：系统审查 16 项处置（`system-audit-20260902.md`——1.1/1.2/1.3/1.4/1.5/1.6/2.2/2.3/2.5/2.6/2.7/2.8/2.9/3.1/3.2/3.3 已修 + 2.1 误报澄清）+ **判真独立服务全落地**（judge-sync-service-design-20260902.md——pipeline_leads 管线表 + A1/A3 切本地消费 + mkt_scoring stage_2b 退役）+ **退信闭环**（bounce-closure-design-20260902.md）+ **扩池补给**（audit 1.6——stage_6）——提交链 668d4e3/abc8397/a395c38/4b79aba/4b485f2——VPS 部署验证 9 步全过（vps-deploy-verification-checklist-20260902.md）+ 运行态自查 8 项全过（post-deploy-health-check-20260902.md）。
 > **编号说明**：编号 = TaskCreate 创建顺序，**非执行顺序**——执行优先级见各组排列（A/B/C/D/E/F）。
 
 ## A. 端到端验证（P1——候选到位后）
 
 | # | 任务 | 文档引用 |
 |---|---|---|
-| 584 | **端到端验证全链**（A1→A2→用户审→B1）——验收 6 项：①A1 产草稿（evidence ≥2 存活帖 + 官网邮箱）②A2 v4.4 完整（校验 0 问题）③用户审批（decisions 记录）④B1 发送成功（sent + resend_id/message_id）⑤双写 PG outreach_log ⑥同域名去重拦截（282 Netcore 验证）| `docs/marketing/e2e-verification-and-manual-trigger-report-20260831.md`（验收标准节）+ 主文档 P1 |
+| 584 | **端到端验证全链** ✅（2026-09-02——真实草稿 #17/#18 产出 support@sparktoro.com/support@leadbomb.io——A1 切 pipeline_leads 本地消费——见 post-deploy-health-check-20260902.md）| `docs/marketing/e2e-verification-and-manual-trigger-report-20260831.md`（验收标准节）+ 主文档 P1 |
 | ⏳ | 前置：营销优先排序生效验证（v3-backend 30min pipeline——营销订阅先处理）| `vibedollar_v2/v3_scheduler.py`（ORDER BY 营销优先——4210469）|
 
 ## B. B3 跟进序列（P4）
@@ -69,13 +70,13 @@
 ## post_store 扩池（2026-09-02 用户定调——数据底座——营销试点受益）
 | # | 任务 | 状态 |
 |---|---|---|
-| **#597** | post_store 扩池——sub 全量拉（L1 30 sub 起——27.7 万帖/90天——Arctic 实测密度——**L1 清单见设计文档——27/30 可达已实测**）——池从"词交集"变"sub 全集"——候选供给根治（冷门 2 条→全集相关）——chat 即时搜索前置 | 📋 设计就绪（post-store-expansion-design-20260901.md）+ **磁盘已确认（80GB——L1+L2 可行——L3 看余量）**——待主程序排期 |
-| #598 | 巡检加 post_store 容量项（接近预算告警——8GB/133万帖 起步）| 📋 随扩池实施 |
+| **#597** | post_store 扩池——sub 全量拉（L1 27 sub——174,615 帖——2026-09-02 实施并行 3）——池从"词交集"变"sub 全集"——候选供给根治——**补给闭环**（audit 1.6——expand 拉后 _register_sub 注册主程序 sub_pull + stage_6 每日保底）| ✅ 已实施（expand_post_store.py——VPS 验证）+ 补给守护（marketing_flow stage_6）|
+| #598 | 巡检加 post_store 容量项（接近预算告警——8GB/133万帖 起步）| 📋 随 L2/L3 扩层（容量监控——ops_check 已有 post_store 计数）|
 | **#599** | 案例库官网 url 补全（敲门砖重建前置——2026-09-02）——485 案例 221 无 url（官网不可得→邮箱探测无输入→14 cold 全退订）——`casebase_url_fill.py`（域名候选 + HTTP 验证——宁缺勿猜——本地 3/5 验证通过——Cloudflare 拦需 VPS）——含后缀 18 优先 | 🔄 工具就绪（已提交）——**VPS 批量（--limit 20）→ 全量 221 排期**——回填后 launcher 前置探测重建可触达 cold |
-| **#600** | **launcher 触达闸**（2026-09-02 用户指正——无 url/邮箱/社媒不该进订阅）——`_contact_ok` 已修: ①url 缺失→跳过 ②多路径（/contact/privacy/about）探测邮箱/社媒——任一可得即订阅——探测失败保守跳过——**email_screen 抓取与订阅流程打通**（不再订不可触达——14 个教训）| ✅ 已修（编译通过——VPS 跑 launcher --dry-run 验证过滤效果）|
-| **#601** | **服务端 PG 连接池耗尽**（2026-09-02 诊断——订阅重建唯一阻塞）——MCP vibe_subscribe 失败 = psycopg PoolError（getconn 超时）——**根因: desc_fetch 连接泄漏**（详见下——主程序侧）| 📋 主程序排期（修复方案已详述——见下）——营销侧低峰重试（治标——非根因）|
+| **#600** | **launcher 触达闸**（2026-09-02 用户指正——无 url/邮箱/社媒不该进订阅）——`_contact_ok` 已修 → **`_probe_contact` 结构化落库**（audit 3.2——email 落 subscriptions.email + social 落 social_accounts——A1 先查库免重扫）| ✅ 已修 + VPS 验证（launcher 探测落库——audit 3.2）|
+| **#601** | **服务端 PG 连接池耗尽**（2026-09-02 诊断——订阅重建唯一阻塞）——MCP vibe_subscribe 失败 = psycopg PoolError——**根因: desc_fetch 连接泄漏** | ✅ 已修（ea0dc59/0638c25——P0-① try/finally close + P0-② 池 20→40 + P1-③ Semaphore(3) + P1-④ pg_conn 巡检——VPS 验证订阅重建恢复）|
 
-**#601 详细修复方案（2026-09-02 落——主程序实施）**:
+**#601 详细修复方案（2026-09-02 落——✅ 已实施 ea0dc59/0638c25——VPS 验证订阅重建恢复）**:
 ```
 根因（代码实证）:
   连接池 ThreadedConnectionPool(1, 20)（db.py L260）——getconn 阻塞（L270）

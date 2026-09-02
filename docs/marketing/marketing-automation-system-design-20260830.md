@@ -6,6 +6,12 @@
 > 不重造底座，在其上建系统
 > 架构: 数据底座（已有）→ 决策引擎（新增）→ 执行器（已有+新增）→
 > 反馈闭环（已有+新增）
+> **2026-09-02 架构更新**：判真独立服务 + 营销管线正式表 pipeline_leads
+> （领取→判真→选材中间产物正式建表——lead_judge_sync 单同步方 + A1/A3
+> 本地消费——不再直接 MCP claim）+ stage_2b mkt_scoring 退役 + 退信闭环 +
+> 扩池补给——详见 `judge-sync-service-design-20260902.md`、
+> `bounce-closure-design-20260902.md`、`system-audit-20260902.md`——正文
+> 为设计基准，C1 编排现况见下 C1 段 2026-09-02 批注。
 
 ---
 
@@ -582,6 +588,11 @@ C1 主调度 marketing_flow.py（cron 每日 06:00）
    （2026-08-31 盘点标注: 阶段1 数据/阶段2 素材由**底座承担**（v3-backend
      product_pipeline + scheduler——已有 cron）——marketing_flow 只编排
      营销侧 2b/3/4/5——阶段1/2 的营销侧消费（materials 落库改造）随素材链实施）
+   （2026-09-02 架构更新——编排现况: 默认 all 跑 阶段 3/4/5/6——
+     stage_2b mkt_scoring 已退役（用户定调——判真独立服务 lead_judge_sync
+     承担领→评→交还——手动 --stage 2b 保留应急）——stage_3 前置判真同步
+     ——A1/A3 数据源 = 本地 pipeline_leads（不再直接 MCP claim）——
+     详见 judge-sync-service-design-20260902.md）
    阶段1 数据: 信息源采集 → 清洗 → 官网确认 → 订阅更新
    阶段2 素材: scheduler 采集 → 评分（已有——VPS）
      📌 素材落库（方案 B——2026-08-30 定调）: run.py 落盘
@@ -589,6 +600,8 @@ C1 主调度 marketing_flow.py（cron 每日 06:00）
        ——不用 posts.json——统一存储——随素材链实施改造）
        **scheduler._count_material 同批次改读 marketing.db.materials**
        （退订判定依据——防 posts.json 停更后统计归零——见 A0）
+       （2026-09-02: materials 已迁移至 pipeline_leads 正式管线表——
+        见 judge-sync-service-design——materials 留作迁移源/存档）
    阶段2b 素材评分（2026-08-30 缺口 D2 补全——素材成本收敛机制——
      命名: **素材评分** = 候选帖相关度判断（LLM 语义——vibedollar 式——
      与 D5 的【内容效果评分】区分——见 D5 评分质量保障——两个
@@ -599,9 +612,20 @@ C1 主调度 marketing_flow.py（cron 每日 06:00）
      📌 这是【动作机制】非开发项: 机制已在底座（评分→交还）——
        断在"营销订阅从不评分"（评分历史 0）——调度阶段 2b 强制执行
        评分动作 + 巡检盯 mkt_scored_24h（领取>0 评分=0 → 告警）
-   阶段3 决策: 选材 → 草稿（邮件/内容——**内容停 draft 待审批——内容审批闸 2026-08-31**）→ 拦截校验
-   阶段4 执行: 邮件发送（配额内）→ 内容发布 → 跟进处理
+     🔄 **2026-09-02 已退役**: 判真单点化后 LLM 判真废弃——领/评/交还
+       由 lead_judge_sync（判真独立服务）统一承担——mkt_scored_24h 为
+       主程序 scoring_feedback 服务端指标（由 lead_judge_sync 回传驱动
+       ——不受退役影响）——C1 默认 all 不含 2b
+   阶段3 决策（2026-09-02 编排: 判真同步 lead_judge_sync → A1 选材
+     （sub_selector——pipeline_leads 本地消费）→ A2 草稿（email_drafter）
+     → 内容链 A3 选题（content_planner——pipeline_leads）→ B2 生成正文
+     （content_publisher——**内容停 draft 待审批——内容审批闸 2026-08-31**））
+   阶段4 执行: B1 邮件发送（配额内——mail_sender）→ B3 跟进检测
+     （followup_sender——objection 草稿化）→ 内容发布
    阶段5 反馈: 回复/点击/转化 → 指标 → 底座优化
+   阶段6 补给（2026-09-02 新增——audit 1.6）: post_store 90 天衰减防
+     回归——expand_post_store --register-only（L1 sub 注册守护——
+     metrics pool_replenish）
 
 C2 状态机
    每个订阅: 采集中 → 候选足 → 已触达 → 有回复 → 跟进中 → 转化/关闭
@@ -789,6 +813,13 @@ D6 分发监控（2026-08-30 用户定调——最重要——Reddit 等平台�
 ```
 
 ## 四、实施阶段（依赖排序）
+
+> **2026-09-02 状态更新**：P1 邮件链核心闭环完成（A1 切 pipeline_leads 本地消费——
+> 真实草稿 #17/#18 产出）；P1b 营销评分退役（mkt_scoring stage_2b——lead_judge_sync 承担）；
+> P2 内容链完成（A3 切 pipeline_leads——content_publisher 内容审批闸）；
+> P5 编排完成（C1 阶段 3/4/5/6——stage_2b 退役 + stage_6 补给）；系统审查 16 项处置
+> （`system-audit-20260902.md`）。判真独立服务 + pipeline_leads 详见
+> `judge-sync-service-design-20260902.md`。
 
 | 阶段 | 内容 | 依赖 | 产出 |
 |---|---|---|---|

@@ -1,6 +1,10 @@
 # 营销自动化巡检与日志体系方案 — 2026-08-31
 
 > 用户指令：为营销自动化系统建立完整的巡检和日志体系。方案类——先落文档，实施待批。
+> **2026-09-02 更新**：mkt_check 已实施并扩展至 **17 项**（15 pricing 消费 / 16 judge_sync 心跳 /
+> 17 退信统计——见 §A 表）——对应巡检设计落地 + 判真独立服务（lead_judge_sync）心跳监控 +
+> 退信闭环（fetch_inbound bounce 识别）监控——详见 `judge-sync-service-design-20260902.md` 与
+> `bounce-closure-design-20260902.md`。
 
 ## 一、现状盘点（实证——VPS cron/logs）
 
@@ -8,12 +12,12 @@
 
 | 频率 | 任务 | 日志位置 | 现状 |
 |---|---|---|---|
-| `*/5` | fetch_inbound（inbound 捕获）| **`/tmp/fetch_inbound.log`** ⚠️ | 临时目录——重启丢失 |
-| 每日 06:00 | **C1 marketing_flow**（主调度全链）| marketing/flow.log（304B）| 无失败告警 |
-| 每日 06:00 | **B4 sub_operator**（订阅执行器）| marketing/sub_operator.log（未生成）| 无失败告警 |
-| 每日 08:00 | objection_kb_builder（知识库入料——稳定前每日——稳定后降周跑）| marketing/objection_kb.log（未生成）| 无失败告警 |
-| 每日 07:00 | feedback_loop（P6 反馈——稳定前每日——稳定后降周跑）| marketing/feedback_loop.log（未生成）| 无失败告警 |
-| 周一 09:00 | competitor_pricing_check | marketing/competitor_pricing.log（1.1KB）| ✅ 唯一有内容 |
+| `*/5` | fetch_inbound（inbound 捕获 + 退信识别 2026-09-02）| **`marketing/logs/fetch_inbound.log`**（已迁入——2026-09-01）| 退信 → PG inbound_mail.is_bounce |
+| 每日 06:00 | **C1 marketing_flow**（主调度——阶段 3/4/5/6——stage_2b 已退役 2026-09-02）| marketing/logs/flow.log | 阶段 3 前置判真同步 |
+| 每日 06:00 | **B4 sub_operator**（订阅执行器）| marketing/logs/sub_operator.log | 轨道感知订阅/退订 |
+| 每日 08:00 | objection_kb_builder（知识库入料——稳定前每日——稳定后降周跑）| marketing/logs/objection_kb.log | 4 端入料 |
+| 每日 07:00 | feedback_loop（P6 反馈——稳定前每日——稳定后降周跑）| marketing/logs/feedback_loop.log | D2/D4/D5 |
+| 每日 09:00 | competitor_pricing_check（2026-08-31 起每日——价格变动时效）| marketing/competitor_pricing.log | 差异/失败 → decisions（2026-09-02 修复参数错位）|
 
 ### 巡检现状
 
@@ -46,21 +50,27 @@
 
 **触发**：每小时 `15 * * * *`（错开 ops_check 的 05 分）
 
-**检查项（10 项）**：
+**检查项（17 项——2026-09-02 扩至 17）**：
 
 | # | 检查 | 判定 |
 |---|---|---|
 | 1 | ops_server 存活 | curl 127.0.0.1:8788/ops.html → 200 |
-| 2 | fetch_inbound 心跳 | /tmp→marketing/logs/fetch_inbound.log 最近 10min 有写入 |
+| 2 | fetch_inbound 心跳 | marketing/logs/fetch_inbound.log 最近 10min 有写入 |
 | 3 | **C1 flow 今日已跑** | metrics flow_daily date=今日 → 缺失 🔴 |
 | 4 | **B4 sub_operator 今日已跑** | sub_operator.log 最新行时间=今日 → 缺失 🔴 |
 | 5 | **builder 今日已跑** | objection_kb.log 今日有成功标记 → 缺失 🟡（08:00 前豁免——稳定前每日——2026-09-01）|
 | 6 | **B1 发送失败 24h** | outreach_log **ok=0** 24h 计数（2026-08-31 review 修正: 表结构无 status 列——ok INTEGER 0/1——对齐 ops_check fail_total L448——与 ops_check mail 健康同源——分工: ops_check 看总量、mkt_check 看 24h 窗口）→ >0 🔴 |
 | 7 | 审批积压 | emails draft+needs_human 数 + 最长停留天数 → >N 天 🟡 |
-| 8 | 营销配额 | 本周已发（delivered_log）vs 5 上限 → ≥4 🟡 |
+| 8 | 营销配额 | 本周已发 vs 5 上限 → ≥4 🟡 |
 | 9 | 订阅池健康 | active 订阅数 + comp 余量（10 上限）→ 余量 ≤2 🟡 |
 | 10 | 知识库增量 | objection_kb 本周新增 vs 上周 → 0 且未验证堆积 🟡 |
-| 11 | **B5 sitekw 效果**（2026-09-01 B5 效果反馈环②——待实施）| sitekw_applied 基线 7 天回读——AI 爬虫抓取（GPTBot/Claude/Perplexity）vs 基线 → 无变化且基线存在 🟡（**实现落 ops_check 7.7**——与 blog_perf 7.6 同源 access.log——非 mkt_check——2026-09-01 实现核对）|
+| 11 | **B5 sitekw 效果** | sitekw_applied 基线回读——AI 爬虫抓取 vs 基线 → 无变化且基线存在 🟡（实现落 ops_check 7.7——与 blog_perf 7.6 同源）|
+| 12 | **案例库规模** | knowledge/cases yaml 数（启动器输入源）→ 异常 -1 🟡 |
+| 13 | **订阅来源统计 + hot 轨道** | product_subs 按轨分组（cold/hot/comp）→ hot 0 + 启动器未跑 🟡 |
+| 14 | **sent 堆积** | lead_pool sent 未评分 → ≥50 🟡（全链断裂证据——判真单点化后应趋零）|
+| 15 | **pricing 决策消费**（2026-09-02——audit 3.3）| decisions action=competitor_pricing_check 24h verdict=fail → 🔴；diff → 🟡 |
+| 16 | **judge_sync 心跳**（2026-09-02——audit 2.2）| metrics judge_sync_daily 今日——领取>0 但落库=0 → 🔴；06:00 后未跑 → 🟡 |
+| 17 | **退信统计**（2026-09-02——audit 2.3）| PG inbound_mail is_bounce=1 24h 计数 + 去重地址 → ≥1 🟡（域名信誉）|
 
 **输出**：JSON（对齐 ops_check `OUT` 结构——`{"mkt": {...}, "ts": ...}`）→ 供 inspect.py 渲染
 
@@ -87,20 +97,26 @@ flow 阶段 5 扩展写 `mkt_daily`（date 维度）：
 {"sent": n, "replied": n, "draft": n, "needs_human": n,
  "kb_new_week": n, "subs_active": n, "quota_left": n, "llm_cost_est": n}
 ```
+2026-09-02 新增 metrics 键（巡检 16/17 号消费）：
+```json
+{"judge_sync_daily": {"claimed": n, "stored": n, "closed": n, "err_subs": n},   // lead_judge_sync 每日
+ "pool_replenish": {"code": n, "sec": n},                                        // stage_6 池补给守护
+}
+```
 Bd 控制台仪表盘加"营销健康"卡组（读 mkt_daily + mkt_check 输出）。
 
 ## 四、实施清单（1-6）
 
 | # | 项 | 说明 | 依赖 |
 |---|---|---|---|
-| 1 | **mkt_check.py** | 巡检器（10 项检查 → JSON）| 无 |
+| 1 | **mkt_check.py** | 巡检器（17 项检查 → JSON——2026-09-02 扩至 17）| 无 |
 | 2 | **inspect.py 渲染营销节** | 消费 mkt_check JSON——🔴 告警 + 报告行 | 1 |
 | 3 | **日志规范化** | logs/ 目录 + fetch_inbound 迁移 + 各脚本日志头 | 无 |
 | 4 | **logrotate 配置** | vibedollar-marketing 轮转 | 3 |
-| 5 | **营销 KPI** | flow 阶段 5 写 mkt_daily + 控制台营销健康卡 | 3 |
+| 5 | **营销 KPI** | flow 阶段 5 写 mkt_daily + judge_sync_daily/pool_replenish + 控制台营销健康卡 | 3 |
 | 6 | **cron 挂载** | mkt_check 每小时 15 分 | 1-5 |
 
-**验收**：每小时巡检邮件含"营销系统"节（C1/B4/发送/积压/配额/知识库 6 项状态）；营销任一 🔴 项 1 小时内暴露。
+**验收**：每小时巡检邮件含"营销系统"节（C1/B4/发送/积压/配额/知识库/判真同步/退信状态）；营销任一 🔴 项 1 小时内暴露。
 
 ## 五、边界
 

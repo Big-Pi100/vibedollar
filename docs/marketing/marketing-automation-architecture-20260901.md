@@ -3,6 +3,14 @@
 > **定位**：架构视图（先整体后细节）——按「目标 → 编排层 → 数据层」三层组织。
 > **详细模块设计**：见 `docs/marketing/marketing-automation-system-design-20260830.md`（A0-A6/B1-B6/C/D 逐模块——本总览与其互链，不重复细节）。
 > **原则**：底座已自动化 90%——本系统补「数据→动作」决策 + 编排层——不重造底座，在其上建系统。
+> **2026-09-02 架构更新**：判真独立服务 + 营销管线正式表 **pipeline_leads**
+> （领取→判真→选材中间产物正式建表——lead_judge_sync 单同步方 + A1/A3 本地
+> 消费——不再直接 MCP claim——单点领取消除多消费方竞争）+ C1 **stage_2b
+> mkt_scoring 退役** + **stage_6 池补给** + **退信闭环**（fetch_inbound bounce
+> 识别）+ 系统审查 16 项处置（2.1 误报澄清）。详见 §2.3 C1 段批注、
+> `judge-sync-service-design-20260902.md`、`bounce-closure-design-20260902.md`、
+> `system-audit-20260902.md`——VPS 部署验证 9 步 + 运行态自查 8 项全过
+> （vps-deploy-verification-checklist-20260902.md / post-deploy-health-check-20260902.md）。
 
 ---
 
@@ -105,15 +113,15 @@
 | 频率 | 任务 | 说明 |
 |---|---|---|
 | 30min（底座）| v3-backend product_pipeline | 候选积累（**营销优先**——4210469）|
-| 5min（底座）| fetch_inbound | 回复捕获 → PG inbound_mail |
-| **每日 06:00** | **C1 marketing_flow** | 全链主调度（2b 评分 → 3 决策 → 4 执行 → 5 反馈）|
+| 5min（底座）| fetch_inbound | 回复捕获 → PG inbound_mail（2026-09-02: +退信识别 is_bounce）|
+| **每日 06:00** | **C1 marketing_flow** | 全链主调度（3 判真同步+决策 → 4 执行 → 5 反馈 → 6 补给——**stage_2b 已退役 2026-09-02**——判真同步 lead_judge_sync 在 stage_3 内置）|
 | **每日 06:10** | casebase_launcher | 案例库 → 新订阅（管线自启动——鸡生蛋根因修复）|
 | 每日 06:00 | B4 sub_operator | 轨道感知订阅/退订/补位 |
 | **每日 08:00** | objection_kb_builder | 知识库 4 端入料（稳定前每日——稳定后降周跑）|
-| **每日 09:00** | competitor_pricing_check | 竞品定价核对（每日——价格变动及时暴露）|
-| **每日 09:30** | A3 content_planner | 新文章选题（证据门槛 --min-evidence 20——cold 候选 ≥20 才选题——不足跳过不硬凑——2026-09-01 用户定调）|
+| **每日 09:00** | competitor_pricing_check | 竞品定价核对（每日——价格变动及时暴露——差异/失败 → decisions——mkt_check 15 号消费）|
+| **每日 09:30** | A3 content_planner | 新文章选题（数据源 pipeline_leads——2026-09-02 切本地——证据门槛 --min-evidence 20）|
 | **每日 07:00** | feedback_loop | D2/D4/D5 反馈（稳定前每日——稳定后降周跑——数据积累后低频）|
-| **每小时** | ops_check + mkt_check → inspect → QQ 邮件 | 巡检告警（全链节点）|
+| **每小时** | ops_check + mkt_check（17 项）→ inspect → QQ 邮件 | 巡检告警（全链节点——15 pricing/16 judge_sync/17 退信）|
 | **每日（触发阈值）** | B5 site_kw_optimizer | 官网优化（每日检查触发——hit_count≥10 词 ≥5 个才生成——稳定前每日可跑）|
 
 ### 2.2 最速测试节奏（验证链路——与运营节奏分离）
@@ -154,11 +162,18 @@
 
 ```
 阶段1 数据 / 阶段2 素材: 底座承担（v3-backend + scheduler——已有 cron）
-marketing_flow 只编排营销侧:
-  阶段2b 素材评分: mkt_scoring 领→评→交还（强制——成本收敛——巡检 mkt_scored_24h）
-  阶段3 决策: A1 选材（词效过滤+抽验+判真）→ A2 草稿
+marketing_flow 只编排营销侧（2026-09-02 现况——默认 all 跑 3/4/5/6）:
+  阶段3 决策: 判真同步 lead_judge_sync（前置——领取+服务端判真落库
+    pipeline_leads）→ A1 选材（sub_selector——pipeline_leads 本地消费
+    ——不再 MCP claim）→ A2 草稿（email_drafter）→ 内容链 A3 选题 +
+    B2 生成正文（content_publisher——内容审批闸）
   阶段4 执行: B1 发送 approved（配额内）→ B3 跟进检测（objection 草稿化）
   阶段5 反馈: 指标聚合（C3 轻量 → decisions）
+  阶段6 补给（2026-09-02 新增——audit 1.6）: post_store 90 天衰减防回归
+    ——expand_post_store --register-only（L1 sub 注册守护）
+  stage_2b mkt_scoring: 已退役（2026-09-02 用户定调——领→评→交还由
+    lead_judge_sync 承担——判真单点化后其 LLM 判真废弃——手动 --stage 2b
+    保留应急）
 容错: 每阶段独立 try——失败记 run_log 不阻断后续
 幂等: 各模块自身幂等（status 流转）——cron 重跑安全
 人工介入点（不进 C1）: 审批（CLI/Bd——C1 只发 approved）
@@ -214,16 +229,19 @@ site 部署一律走 deploy_site.sh（逐文件目标 + tar 备份 + md5 校验 
 |---|---|
 | emails | 待发邮件队列（status 全生命周期 + decision_log + resend_id/message_id 幂等键）|
 | articles | 待发文章队列（status draft/published/rejected + evidence/kw）|
-| subscriptions | 待订阅清单（轨道登记——采集中→…→关闭）|
-| materials | 素材库（posts.json 迁移——方案 B）|
-| decisions | 决策记录（证据来源/判定理由/拦截原因——可追溯）|
-| metrics | 每日指标聚合（C3/D0 + flow_daily + sitekw_applied 基线）|
+| subscriptions | 待订阅清单（轨道登记——采集中→…→关闭——email 落库 2026-09-02）|
+| materials | 素材库（posts.json 迁移——方案 B——**2026-09-02 已迁移 pipeline_leads——留作迁移源/存档**）|
+| **pipeline_leads** | **营销管线正式表（2026-09-02 新增）——领取→判真→选材中间产物——全帖 + verdict/reason/intent/kw/judge_source + 状态机 new/claimed/drafted/sent/closed + 轨道 cold/hot/comp——(sub_id,post_id) unique 幂等——lead_judge_sync 写入 status=new——A1/A3 消费** |
+| social_accounts | 官网社媒账号（X/IH/LinkedIn 等——社交触达数据底座——launcher/email_screen 落库——2026-09-02）|
+| decisions | 决策记录（证据来源/判定理由/拦截原因——可追溯——含退信/判真复核）|
+| metrics | 每日指标聚合（C3/D0 + flow_daily + sitekw_applied 基线 + judge_sync_daily + pool_replenish——2026-09-02）|
 | stop_contact | 退订列表（合规——B1）|
 | creation_params | 创作参数（版本化——D5/B4 阈值）|
 | distributions | 分发监控（D6——API/人工回填）|
 | objection_kb | 客服知识库（objection_hash 去重 + source 高置信 + 采纳率）|
 
 状态流转：发送链 draft→approved→sent（审批 CLI/控制台）——回复/跟进/关闭见 C2——WAL 并发（cron 写 + 控制台审批安全）。
+管线候选状态机：pipeline_leads new（judge_sync 落库）→ claimed（A1 领）→ drafted（证据已用）/ closed（审视过/死帖/无邮箱）——防重消费——lead_judge_sync 每日供新帖。
 
 ### 3.2 数据源（输入——只读沿用）
 
@@ -237,17 +255,25 @@ post_store + Arctic Shift（社区方案/帖存活）
 ### 3.3 主数据流（案例库 → 转化）
 
 ```
-案例库 → launcher 订阅（06:10）→ 订阅池 → pipeline 候选积累（30min）
-  → A1 选材（词效过滤 + 存活抽验 + LLM 判真 + 评分回传闭合）→ emails draft
+案例库 → launcher 订阅（06:10——官网探测 email/social 落库）→ 订阅池
+  → pipeline 候选积累（30min——服务端判真）→ 【判真同步 lead_judge_sync
+    （C1 stage_3 前置——唯一 MCP 领取/回传入口——vibe_leads 领 → 落库
+    pipeline_leads status=new → submit_score 闭合 → 复核采样 audits/）】
+  → A1 选材（sub_selector——**pipeline_leads 本地消费**——词效过滤 + 存活
+    抽验 + 选 2 证据 → 邮箱（subscriptions.email → 官网兜底）→ emails
+    draft——审视过帖标 drafted/closed 防重消费）
   → A2 草稿（v4.4 + humanizer + 语种 + A6 锚定）→ 人工审批 → B1 发送（双写
     marketing.db + PG outreach_log——幂等/去重/退订）
-  → 回复（inbound）→ B3 跟进（objection_kb 匹配 → 方案起草 / 诚实兜底
-    + needs_human + 补料——采纳率循环）
-  → A3 选题（词效过滤 + A3b 治理）→ B2 生成（六-f + A6 + humanizer + 抽验）
-    → 审批闸 → 发布（内链注册 + 索引管线）
+  → 回复（inbound——fetch_inbound 退信识别 is_bounce 2026-09-02）→ B3 跟进
+    （objection_kb 匹配 → 方案起草 / 诚实兜底 + needs_human + 补料——采纳率循环）
+  → A3 选题（content_planner——pipeline_leads relevant 帖——A3b 治理——
+    一产品一篇）→ B2 生成（六-f + A6 + humanizer + 抽验）→ 审批闸 → 发布
   → 反馈（D——表现 → 词表/选题/创作参数/订阅调整）
 数据锚定（A6）: 证据帖锚定（真实候选链）/ 词表锚定（标题 ≥1 词表词 + 正文 ≥2）
   / 需求锚定（痛点来自候选帖）——校验失败重写或拦截（不降级）
+领取架构（2026-09-02）: 单同步方（lead_judge_sync）+ 多本地消费方（A1/A3）
+  ——领取只在服务端定期发生一次——营销内部从 pipeline_leads 消费（幂等
+  状态机）——消除多模块各自 MCP claim 的 sent 堆积/闸门竞争
 ```
 
 ### 3.4 反馈闭环（数据回流）
@@ -305,20 +331,26 @@ post_store + Arctic Shift（社区方案/帖存活）
 
 ---
 
-## 四、实施状态（阶段进度——2026-09-01）
+## 四、实施状态（阶段进度——2026-09-01 / 2026-09-02 更新）
+
+> **2026-09-02**：系统审查 16 项处置（`system-audit-20260902.md`——1.1-1.6/
+> 2.2/2.3/2.5-2.9/3.1-3.3 已修 + 2.1 误报澄清）+ 判真独立服务 + pipeline_leads
+> + A1/A3 切本地 + stage_2b 退役 + stage_6 补给 + 退信闭环——VPS 部署 9 步 +
+> 运行态自查 8 项全过——端到端真实草稿 #17/#18。
 
 | 阶段 | 状态 | 说明 |
 |---|---|---|
 | P0 合规 | ✅ | 官网确认强制闸（merge_case_to_sub）|
 | P0b 抽验 | ✅ PoC 完成 | Arctic Shift 通道（一验两用）|
-| P1 邮件链 | ✅ | A1/A2/B1/审批 CLI/db（A6 + needs_human 7 态）|
-| P1b 营销评分 | ✅ | mkt_scoring（成本收敛）|
-| P2 内容链 | ✅ | A3/B2/竞品页迁移/定价核对 |
+| P1 邮件链 | ✅ | A1/A2/B1/审批 CLI/db（A6 + needs_human 7 态——2026-09-02: A1 切 pipeline_leads 本地消费——真实草稿产出）|
+| P1b 营销评分 | 🔄 退役 | mkt_scoring（stage_2b——2026-09-02 用户定调退役——lead_judge_sync 承担领→评→交还——手动保留）|
+| P2 内容链 | ✅ | A3/B2/竞品页迁移/定价核对（2026-09-02: A3 切 pipeline_leads——pricing 决策消费 mkt_check 15）|
 | P3 官网优化 | 📋 | B5（词表净化 + 效果环文档就位——#591 待实施）|
 | P4 跟进+知识库 | ✅ | B3 + objection_kb 全链（#586-590）|
 | P4b 双维打分 | 📋 | 主程序 v2.3（#592——原子变更）|
-| P5 编排 | ✅（B6 除外）| C1/Bd/C2/C3（B6 悬空低优先——#596）|
-| P6 反馈 | ✅ | feedback_loop（D2/D4/D5 v1）|
+| P5 编排 | ✅（B6 除外）| C1/Bd/C2/C3（2026-09-02: stage_3 前置判真同步 + stage_6 补给 + stage_2b 退役——B6 悬空低优先——#596）|
+| P6 反馈 | ✅ | feedback_loop（D2/D4/D5 v1——2026-09-02: decide_* 每日接线主程序 run_daily）|
+| 判真独立服务 | ✅ | 2026-09-02 全落地（judge-sync-service-design——见 3.3 数据流）|
 | 巡检体系 | ✅ | mkt_check 11 项 + inspect + mkt_daily |
 | 管线自启动 | ✅ | launcher（案例库→订阅——0→8 首跑）|
 
@@ -352,19 +384,19 @@ post_store + Arctic Shift（社区方案/帖存活）
 
 | 环节 | 代码定位 | 目的 |
 |---|---|---|
-| **数据** | `merge_case_to_sub.py::_load_case`（案例库 yaml）+ `collector.py::claim_leads`（vibe_leads 候选）+ `site_kw_optimizer.py::_purify`（词表净化）+ `sub_selector.py::find_email`（官网邮箱探测）| 敲门砖前提：官网确认案例 + 存活候选 + 有效词表 + 邮箱可得 |
-| **筛选** | `sub_selector.py::main`（词效过滤 → `check_alive` 存活抽验 → 邮箱/草稿——**判真复用服务端 vibe_submit_score**（posts 池 = 服务端已判真需求相关——2026-09-01 用户定调删应用侧 LLM 判真——消除两套 LLM 不一致 + call_llm 数组坑 100% 全拒——audit_321 实证 5/5 误杀））| 只留「服务端真需求 + 存活」候选（证据 ≥2 可核验帖——A6 锚定前置）——死帖回传 irrelevant（防重领）|
+| **数据** | `merge_case_to_sub.py::_load_case`（案例库 yaml）+ **`lead_judge_sync.py`（判真同步——唯一 MCP 领取——pipeline_leads 落库）** + `sub_selector.py::find_email`（官网邮箱探测——subscriptions.email 优先）+ `site_kw_optimizer.py::_purify`（词表净化）| 敲门砖前提：官网确认案例 + 存活候选（pipeline_leads 本地） + 有效词表 + 邮箱可得 |
+| **筛选** | `sub_selector.py::main`（**pipeline_leads status=new track=cold 本地消费**——词效过滤 → `check_alive` 存活抽验 → 证据/邮箱/草稿——判真复用服务端（lead_judge_sync 落库即服务端已判——2026-09-01 单点化）——审视过帖标 drafted/closed 防重消费——2026-09-02 切本地）| 只留「服务端真需求 + 存活」候选（证据 ≥2 可核验帖——A6 锚定前置）——不再直接 MCP claim（领取收敛 lead_judge_sync）|
 | **创作** | `email_drafter.py::_llm_draft`（v4.4 模板）+ `_validate`（语种/词数/A6/humanizer）→ `approve_drafts.py` / Bd 审批 → `outreach_mail.py::send`（双写 marketing.db + PG outreach_log——幂等/去重/退订）| v4.4 合规正文（英文 50-125 词 + em dash 0 + 无 AI 味 + 证据锚定）+ 人工审批 + 配额 ≤5/周内发送 |
 | **反馈** | `followup_sender.py::main`（inbound 回复处理）+ `objection_kb_builder.py::_fetch_inbound`（回复障碍入料 source=inbound）| 回复捕获 → 障碍入料 → 跟进草稿（B3）——回复数据回流 |
 | **优化** | `feedback_loop.py`（D2 回复率→选材优先/退订）+ `objection_kb_export.py::dashboard`（采纳率 usage/effective）| 回复率驱动选材调整 + 障碍驱动客服针对性——手段持续改进 |
 
-断点：🟡 邮箱探测率低（冷门轨 1/27——`find_email` 官网短描述常态）；🟡 候选积累依赖词表匹配（量少——营销优先后仍慢）。
+断点：🟡 邮箱探测率仍低（冷门轨官网公开邮箱结构性稀缺——4/27——launcher/A1 探测落库 subscriptions.email 免重扫——2026-09-02 audit 3.2 已修探测结果即弃）；🟡 冷门候选积累依赖服务端判真节奏（lead_judge_sync 每日同步——首日空候选正常等积累）。
 
 ### 6.2 SEO 需求文博客（每周 1-2）
 
 | 环节 | 代码定位 | 目的 |
 |---|---|---|
-| **数据** | `content_planner.py::main`（claim_leads 候选 + 词表 + 样板文格式锚定）| 需求信号 + 需求语言 + 格式标准（seo-sample 已发布实例）|
+| **数据** | `content_planner.py::main`（**pipeline_leads relevant 帖**——判真同步落库——2026-09-02 切本地 + 词表 + 样板文格式锚定）| 需求信号 + 需求语言 + 格式标准（seo-sample 已发布实例）|
 | **筛选** | `content_planner.py::main`（--min-evidence 20 证据门槛——cold 候选 ≥20 才选题——不足跳过 + 词效过滤 + `_blog_exists` A3b slug 查重——新建 vs 更新）| 一产品一篇（A3b 治理）——只选未覆盖主题/需更新主题——素材不足不硬凑 |
 | **更新证据** | hot 轨订阅（mkt_09~10——已发布文章主题——每篇一个——sub 321-329）→ 候选 → A3b 滚动更新（新证据 ≥5 条）| 已发布需求文持续供证据——退订断更新源（hot 默认保留）|
 | **创作** | `content_publisher.py::_gen_article`（六-f 长文 + A6 锚定重试/保底）→ `_humanizer_check` + `_kw_anchor_check` + `_verify_alive` 抽验 → 审批闸 `_publish_article`（停 draft → content_approve 发布 + 内链注册 + 索引管线）| 六-f 需求文（em dash 0 + 真实证据锚定 + 词表命中）——审批后才上线 |

@@ -84,6 +84,17 @@ L3 长尾（容量富余时——150-500 sub）:
 chat 形态: 输入产品介绍 → 即时相关线索（池大是前提——66k 小池搜不出）
 ```
 
+## 五.5、实施状态（2026-09-02 更新）
+
+```
+✅ 扩池实施: scripts/expand_post_store.py（L1 27 sub — Arctic 90 天窗口全量
+   — 2026-09-02 并行 3 — 66,868 → 174,615 帖 — VPS 验证）
+✅ 补给闭环 (audit 1.6): expand 拉后 _register_sub 注册主程序 sub_pull 名单
+   （60s tick 接管每日增量拉新 — 90 天 cleanup 衰减防回归）+
+   C1 marketing_flow stage_6 每日 --register-only 保底 + metrics pool_replenish
+📋 待续: L2/L3 sub 覆盖扩层（容量监控触发 — 见系统审查 20260902）
+```
+
 ## 六、待确认
 
 1. VPS 磁盘容量（决定 sub 覆盖数——L1/L2/L3 分层）
