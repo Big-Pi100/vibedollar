@@ -195,15 +195,20 @@ def decide_kw() -> dict:
     avg_score 语义 = 降权分 (低=差) — 无降权=0 (中性); 负值被钳位 0。
     retire: avg_score <= 0 且 有观测且 query_count >= MIN_QUERIES (弱词淘汰候选)
     monitor: 保留 (高 hit_count 沉淀 — 表现好)
+
+    2.6 (2026-09-02 audit 修复): monitor 沉淀要求【真实入池供给】— n_pooled>0 —
+    原实现只看 hit_count: 命中多但全部判真不过/死帖 (n_pooled=0) 的"假信号词"
+    仍被沉淀 — 判真单点化后入池数 = 真实需求信号供给 — 零入池不沉淀。
     """
     conn = _conn()
     try:
         now = time.time()
         rows = conn.execute(
             "SELECT product_id, kw, query_count, avg_score, last_observed, status, "
-            "hit_count FROM product_keywords WHERE status='active'").fetchall()
+            "hit_count, COALESCE(n_pooled,0) FROM product_keywords "
+            "WHERE status='active'").fetchall()
         monitor, retire, keep = [], [], []
-        for pid, kw, qc, avg, obs, status, hc in rows:
+        for pid, kw, qc, avg, obs, status, hc, n_pooled in rows:
             if status == "monitor":
                 monitor.append(kw)
                 continue
@@ -222,7 +227,7 @@ def decide_kw() -> dict:
                     "UPDATE product_keywords SET status='retire' "
                     "WHERE product_id=? AND kw=?", (pid, kw))
                 retire.append(kw)
-            elif hc >= MONITOR_SCORE:
+            elif hc >= MONITOR_SCORE and n_pooled > 0:  # 2.6: 真实入池才沉淀
                 conn.execute(
                     "UPDATE product_keywords SET status='monitor' "
                     "WHERE product_id=? AND kw=?", (pid, kw))

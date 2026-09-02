@@ -347,6 +347,23 @@ def run_daily(cfg) -> dict:
             print(f"[v3-scheduler] daily: 回滚 {roll['rolled_back']} 个新词")
     except Exception as e:  # noqa: BLE001
         roll = {"err": str(e)[:80]}
+    # -0.9. decide_* 每日迁移 (2026-09-02 audit 3.1 修复: v3_scheduler daily
+    # 不调 decide_kw/decide_sub — 原只在 sub_backend 拉取路径跑 (无新帖订阅
+    # 永不触发) → product_keywords/sub_feedback 状态迁移冻结 (monitor/retire
+    # 永不落) — 每日独立接线 (幂等: decide 只改状态 — 可重跑))
+    try:
+        from vibedollar_v2.pipeline import feedback as _fb
+        _dk = _fb.decide_kw()
+        _ds = _fb.decide_sub()
+        _nm = len(_dk.get("monitor") or [])
+        _nr = len(_dk.get("retire") or [])
+        _sm = len(_ds.get("monitor") or [])
+        _sr = len(_ds.get("retire") or [])
+        if _nm or _nr or _sm or _sr:
+            print(f"[v3-scheduler] daily: decide 词 M{_nm}/R{_nr} "
+                  f"sub M{_sm}/R{_sr}")
+    except Exception as _fe:  # noqa: BLE001 — decide 失败不影响 daily
+        print(f"[v3-scheduler] daily: decide 跳过 ({str(_fe)[:60]})")
     # 0. 专属词表 LLM 优化 (M3.5): 缺口最大用户 → optimize_product (上限3次+冷却)
     word = {}
     try:

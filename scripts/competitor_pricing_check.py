@@ -151,9 +151,14 @@ def main() -> None:
             found = _extract_llm(name, page_text)
             diffs = _compare(t, found)
             verdict = "diff" if diffs else "ok"
-            insert_decision("competitor_pricing_check", name, verdict,
+            # 3.3 (2026-09-02 audit 修复): 原参数错位 — verdict 传进 source 位
+            # (insert_decision(action, entity_id, source, verdict, reason)) —
+            # decisions.verdict 永空 — 消费端查 verdict 查不到。修正对齐。
+            insert_decision("competitor_pricing_check", name, "官网核对",
+                            verdict,
                             json.dumps({"source_url": url, "found": found,
-                                        "diffs": diffs}, ensure_ascii=False)[:400])
+                                        "diffs": diffs},
+                                       ensure_ascii=False)[:400])
             all_diffs.extend(diffs)
             checked += 1
             if diffs:
@@ -163,6 +168,12 @@ def main() -> None:
                 print(f"  ✅ 一致 ({found.get('price_tiers')})")
         except Exception as e:  # noqa: BLE001 — 收集后统一报错
             failures.append(f"{name} ({url}): {type(e).__name__}: {str(e)[:120]}")
+            # 3.3: 失败也留痕 (verdict=fail) — 消费端据此告警 (原静默丢)
+            try:
+                insert_decision("competitor_pricing_check", name, "官网核对",
+                                "fail", str(e)[:300])
+            except Exception:  # noqa: BLE001 — 留痕失败不阻断
+                pass
 
     # 总结
     print(f"\n=== 核对完成: {checked}/{len(tools)} 成功, 差异 {len(all_diffs)} 条, 失败 {len(failures)} ===")

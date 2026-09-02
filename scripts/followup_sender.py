@@ -144,6 +144,25 @@ def _draft_reply(rt: str, subject: str, body: str, kb: dict | None = None) -> st
     return _llm_text(DRAFT_PROMPT, ctx, max_tokens=300).strip()
 
 
+def _reply_validate(reply: str) -> list[str]:
+    """2.8 (2026-09-02 audit 修复): B3 回复质量校验 (词数/语种/humanizer —
+    A2 同标准 — 报告不硬拦 — 人工审兜底)。"""
+    issues = []
+    words = [w for w in re.split(r"\s+", str(reply)) if w.strip()]
+    if len(words) > 80:
+        issues.append(f"词数 {len(words)} (>80)")
+    non_ascii = sum(1 for c in str(reply) if ord(c) >= 128) / max(len(str(reply)), 1)
+    if non_ascii > 0.02:
+        issues.append(f"非英文 {non_ascii:.0%}")
+    em = str(reply).count("—")
+    if em > 0:
+        issues.append(f"em dash {em}")
+    for pat in ("In conclusion", "Furthermore", "Moreover", "delve", "testament"):
+        if pat in str(reply):
+            issues.append(f"AI 措辞 '{pat}'")
+    return issues
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="B3 跟进执行器")
     ap.add_argument("--list", action="store_true", help="列未处理跟进候选")
@@ -246,13 +265,17 @@ def main() -> None:
                         print(f"  ⚠️ 补料失败: {str(_e)[:60]}")
                 mk.close()
             subj = "Re: " + re.sub(r"^Re:\s*", "", str(c["subject"])).strip()
+            # 2.8: 回复质量校验 (提示不硬拦 — 人工审兜底 — 记录 issues)
+            _rq = _reply_validate(reply)
+            if _rq:
+                print(f"  ⚠️ 回复质量: {'; '.join(_rq)}")
             eid = insert_email(
                 subject=subj[:200], body=reply, to_addr=c["sender"],
                 product="(followup)",
                 evidence=[],  # 跟进无证据帖
                 decision_log={"source": "followup", "inbound_id": c["id"],
                               "type": rt, "reason": cl.get("reason", "")[:100],
-                              **dl_extra})
+                              "quality": _rq, **dl_extra})
             if rt == "objection" and dl_extra.get("kb") == "none":
                 # 诚实兜底 → needs_human (元认知③b — 人工回复队列)
                 update_email_status(eid, "needs_human", None)

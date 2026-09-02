@@ -6,6 +6,7 @@
   阶段3 决策: A1 选材 → A2 草稿 (未生成正文的 draft)
   阶段4 执行: B1 发送 approved (配额内) → B3 跟进检测 (objection 草稿化)
   阶段5 反馈: 指标聚合 (C3 轻量 — emails/inbound/lead 计数 → decisions)
+  阶段6 补给: post_store 90 天衰减防回归 — L1 sub 每日增量拉新 (审计 1.6)
 
 人工介入点 (C2 状态机 — 不进 C1): 审批 (approve_drafts CLI/Bd 控制台) —
 C1 只发 approved 邮件 (B1 自带检查) — objection 跟进草稿化待人工审。
@@ -14,7 +15,7 @@ C1 只发 approved 邮件 (B1 自带检查) — objection 跟进草稿化待人�
 (status 流转) — cron 重跑安全。
 
 用法 (VPS cron 每日 06:00):
-  python marketing_flow.py [--stage 2b|3|4|5] [--dry-run]
+  python marketing_flow.py [--stage 2b|3|4|5|6] [--dry-run]
 """
 import argparse
 import json
@@ -162,15 +163,45 @@ def stage_5(dry: bool) -> dict:
         "ok": True, "dry": True}
 
 
+def stage_6(dry: bool) -> dict:
+    """池补给守护 (2026-09-02 审计 1.6 修复): post_store 90 天 cleanup 每日
+    删旧帖 (v3_scheduler daily cleanup_expired) — 若 L1 sub 不在主程序
+    sub_pull 名单则只靠 expand 一次性回填 → 174k 池衰减回饿死水位。
+    修复: expand_post_store 拉后 _register_sub 注册 (主程序 60s tick 接管
+    每日增量拉新) — 本阶段每日保底: --register-only 确保 L1 sub 全在名单
+    (防个别 sub 被 retire/pause 漏补给) + 记录 metrics pool_replenish
+    (mkt_check 水位监控消费)。轻量 (~27 ensure_sub 幂等 — 无拉取成本)。"""
+    if dry:
+        return {"ok": True, "dry": True, "note": "阶段6 池补给守护(注册+水位)"}
+    r = _run("expand_post_store.py", ["--register-only"], timeout=300)
+    # 记录补给指标 — 供 mkt_check 水位监控
+    import marketing_db
+    mk = marketing_db.connect()
+    try:
+        metric = {"code": r.get("code"), "sec": r.get("sec"),
+                  "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
+                  "tail": r.get("tail", [])[-1] if r.get("tail") else ""}
+        mk.execute(
+            "INSERT INTO metrics (date, key, value, created_at) VALUES (?,?,?,?) "
+            "ON CONFLICT(date, key) DO UPDATE SET value=excluded.value",
+            (time.strftime("%Y-%m-%d"), "pool_replenish",
+             json.dumps(metric, ensure_ascii=False),
+             time.strftime("%Y-%m-%d %H:%M:%S")))
+        mk.commit()
+    finally:
+        mk.close()
+    return r
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="C1 主调度 (每日 06:00)")
-    ap.add_argument("--stage", default="all", help="2b|3|4|5|all")
+    ap.add_argument("--stage", default="all", help="2b|3|4|5|6|all")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
-    stages = ("2b", "3", "4", "5") if args.stage == "all" else (args.stage,)
+    stages = ("2b", "3", "4", "5", "6") if args.stage == "all" else (args.stage,)
     for s in stages:
         fn = {"2b": stage_2b, "3": stage_3, "4": stage_4,
-              "5": stage_5}[s]
+              "5": stage_5, "6": stage_6}[s]
         r = fn(args.dry_run)
         status = "✅" if r.get("ok") else "🔴"
         print(f"{status} 阶段{s}: {json.dumps(r, ensure_ascii=False)[:200]}")

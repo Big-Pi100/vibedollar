@@ -141,23 +141,28 @@ def _score_int(v) -> int:
 
 
 def find_email(case_url: str) -> str:
-    """官网探测邮箱 (复用 email_screen 逻辑 — 无则空串 — 宁缺勿猜)。"""
+    """官网探测邮箱 (复用 email_screen 逻辑 — 无则空串 — 宁缺勿猜)。
+
+    2.5 (2026-09-02 audit 修复): 复用 email_screen_cases._probe — 多路径
+    (首页/contact/privacy/about) + 域名一致性校验 (_domain_ok 防停放/串页)
+    — 原单页弱探测 (邮箱常在联系页 — 只抓首页漏掉)。LLM 兜底不在此
+    (A1 每次草稿调用成本高 — 留给 email_screen --llm 批量)。"""
     if not case_url:
         return ""
     try:
-        req = urllib.request.Request(case_url, headers={
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/146.0"})
-        with urllib.request.urlopen(req, timeout=12) as r:
-            html = r.read(40000).decode("utf-8", "ignore")
+        import importlib.util as _iu
+        import os as _os
+        _here = _os.path.dirname(_os.path.abspath(__file__))
+        _spec = _iu.spec_from_file_location(
+            "email_screen_cases", _os.path.join(_here, "email_screen_cases.py"))
+        _es = _iu.module_from_spec(_spec)
+        _spec.loader.exec_module(_es)
+        r = _es._probe(case_url, ["/", "/contact", "/contact-us", "/privacy",
+                                  "/about"], use_llm=False)
+        ems = r.get("emails") or []
+        return ems[0] if ems else ""
     except Exception:  # noqa: BLE001
         return ""
-    for m in EMAIL_RE.findall(html):
-        low = m.lower()
-        if any(b in low for b in BLOCK):
-            continue
-        if "support" in low or "hello" in low or "contact" in low or "team" in low:
-            return m
-    return ""
 
 
 # ── 主流程 ──────────────────────────────────────────────────────────
@@ -261,13 +266,31 @@ def main():
             rel = posts
             print(f"  服务端已评候选 {len(posts)} (复用评分 — 不再应用侧判真)")
             # 选 2 条证据 + 邮箱
+            # 2.4 (2026-09-02 audit 修复): evidence ≥2 强制 — 不足跳过
+            # (宁缺勿猜 — e2e 验收要求 ≥2 — 1 条存活帖不产草稿)
+            if len(rel) < 2:
+                print(f"  存活相关不足 2 条 ({len(rel)}) — 跳过 (证据闸)")
+                continue
             evidence = rel[:2]
-            ev_list = [{
-                "author": f"u/{p.get('author','').lstrip('u/')}",
-                "subreddit": p.get("subreddit") or "",
-                "title": (p.get("title") or "")[:120],
-                "post_id": str(p.get("id") or p.get("post_id") or ""),
-            } for p in evidence]
+            ev_list = []
+            for p in evidence:
+                # 2.4 (2026-09-02 audit 修复): post_id 用 url 提取的真实
+                # Reddit id (/comments/{id}) — 原内部 id 优先 — B2 抽验
+                # 100% 误判死链风险
+                _u = str(p.get("url") or p.get("permalink") or "")
+                _m = re.search(r"/comments/([a-z0-9]+)", _u)
+                _pid = _m.group(1) if _m else str(p.get("post_id") or "")
+                if not _pid:
+                    continue  # 无真实 id — 不入选
+                ev_list.append({
+                    "author": f"u/{p.get('author','').lstrip('u/')}",
+                    "subreddit": p.get("subreddit") or "",
+                    "title": (p.get("title") or "")[:120],
+                    "post_id": _pid,
+                })
+            if len(ev_list) < 2:
+                print(f"  有效证据不足 2 条 (缺真实 post_id) — 跳过")
+                continue
             # 邮箱: 案例库 url → 官网探测
             from merge_case_to_sub import _load_case
             import re as _re
@@ -275,12 +298,28 @@ def main():
             # 案例文件名 zernio.yaml (原 split("(") 无效 — 超长 slug 不匹配)
             _prod_name = (product.split(":")[0] or product).strip().lower()
             slug = _re.sub(r"[^a-z0-9]+", "-", _prod_name).strip("-")[:60]
+            # 3.2 (2026-09-02 audit 修复): 先消费 launcher/email_screen 落库的
+            # email (subscriptions.email — 探测结果不即弃) — 命中免官网重扫
+            # (弱重扫: 每次草稿全页抓取 — 慢且限流风险) — 未命中才兜底探测
+            email = ""
+            from marketing_db import connect as _mk_conn  # 3.2: 落库 email 消费
+            _mk0 = _mk_conn()
             try:
-                case = _load_case(slug)
-            except OSError:  # 超长路径 — 案例不存在 (2026-09-02)
-                case = {}
-            case_url = (case.get("url") or "").strip()
-            email = find_email(case_url) if case_url else ""
+                _row = _mk0.execute(
+                    "SELECT email FROM subscriptions WHERE case_name=? "
+                    "AND email != '' LIMIT 1", (product,)).fetchone()
+                email = (_row[0] if _row else "") or ""
+            except Exception:  # noqa: BLE001 — 查库失败回退探测
+                email = ""
+            finally:
+                _mk0.close()
+            if not email:
+                try:
+                    case = _load_case(slug)
+                except OSError:  # 超长路径 — 案例不存在 (2026-09-02)
+                    case = {}
+                case_url = (case.get("url") or "").strip()
+                email = find_email(case_url) if case_url else ""
             if not email:
                 print(f"  ⛔ 无官网邮箱 ({case_url or '无官网'}) — 跳过 (宁缺勿猜)")
                 continue

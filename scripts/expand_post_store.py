@@ -59,6 +59,21 @@ def _save(posts: list[dict]) -> int:
     return upsert_posts(posts)
 
 
+def _register_sub(sub: str) -> dict:
+    """扩池后注册进主程序 sub_pull 名单 (2026-09-02 审计 1.6 修复) —
+    post_store 90 天 cleanup 每日删旧帖 (v3_scheduler daily cleanup_expired) —
+    若 L1 sub 只在 expand 一次性直拉、不进 sub_pull_state, 主程序 60s tick
+    不会持续增量拉新帖 → 回填帖 90 天后删光 → 池衰减回饿死水位。
+    ensure_sub 幂等 (INSERT OR IGNORE — 已 active 保留自适应间隔) — 注册后
+    主程序自动接管每日增量补给 (C1 stage_6 为保底兜底)。"""
+    try:
+        from vibedollar_v2.pipeline import sub_pull
+        r = sub_pull.ensure_sub(sub)
+        return {"registered": bool(r.get("created")), "interval": r.get("interval")}
+    except Exception as e:  # noqa: BLE001 — 注册失败不阻断扩池
+        return {"registered": False, "err": str(e)[:60]}
+
+
 def _expand_one(sub: str, pause: float, scroll: bool) -> tuple:
     """单个 sub 滚动全量 (线程内串行按天 — 线程间并行) — 返回 (sub, stat)。"""
     prov = _provider()
@@ -77,7 +92,9 @@ def _expand_one(sub: str, pause: float, scroll: bool) -> tuple:
                     continue
                 total += _save(posts)
                 time.sleep(pause)
-        return sub, {"new": total, "sec": round(time.time() - t0, 1)}
+        reg = _register_sub(sub)  # 审计 1.6: 注册主程序持续拉取名单
+        return sub, {"new": total, "sec": round(time.time() - t0, 1),
+                     "register": reg}
     except Exception as e:  # noqa: BLE001
         return sub, {"new": total, "sec": 0, "err": str(e)[:50]}
 
@@ -113,6 +130,8 @@ def main():
                     help="跳过 log 中已完成的 sub (断点续跑)")
     ap.add_argument("--all", action="store_true", help="全 L1 (分轮 — --rounds)")
     ap.add_argument("--rounds", type=int, default=6, help="全量分几轮 (默认 6)")
+    ap.add_argument("--register-only", action="store_true",
+                    help="只注册 L1 sub 进主程序拉取名单 (不拉帖 — C1 stage_6 每日保底)")
     ap.add_argument("--list", action="store_true", help="显示 L1 清单")
     args = ap.parse_args()
 
@@ -120,6 +139,17 @@ def main():
         print(f"L1 sub ({len(L1_SUBS)}):")
         for s in L1_SUBS:
             print(f"  {s}")
+        return
+
+    if args.register_only:
+        # 2026-09-02 审计 1.6: 每日保底 — 确保 L1 sub 都在主程序 sub_pull 名单
+        # (主程序 60s tick 自动增量拉新帖 — 防个别 sub 被 retire/pause 漏补给)
+        ok = reg = 0
+        for s in L1_SUBS:
+            r = _register_sub(s)
+            ok += 1 if r.get("registered") else 0
+            reg += 1 if not r.get("err") else 0
+        print(f"L1 注册守护: {len(L1_SUBS)} sub — 新注册 {ok} | 在册/幂等 {reg} | 失败 {len(L1_SUBS) - reg}")
         return
 
     _skip = set()

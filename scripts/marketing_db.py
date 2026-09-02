@@ -83,6 +83,9 @@ CREATE TABLE IF NOT EXISTS materials (
     score INTEGER DEFAULT 0,
     created_at TEXT NOT NULL
 );
+-- 2026-09-02 判真独立服务 (lead_judge_sync) 扩容列 — 与 A1 证据契约 +
+-- 服务端判定字段对齐 (judge-sync-service-design-20260902.md)
+CREATE INDEX IF NOT EXISTS idx_mat_sub_post ON materials(sub_id, post_id);
 CREATE TABLE IF NOT EXISTS decisions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     action TEXT NOT NULL,                -- 邮件草稿/订阅/拦截...
@@ -183,6 +186,17 @@ def init_db() -> None:
         kcols = {r[1] for r in conn.execute("PRAGMA table_info(objection_kb)").fetchall()}
         if "source_id" not in kcols:
             conn.execute("ALTER TABLE objection_kb ADD COLUMN source_id TEXT DEFAULT ''")
+        # materials 扩容列 (2026-09-02 判真独立服务 — 幂等)
+        mcols = {r[1] for r in conn.execute("PRAGMA table_info(materials)").fetchall()}
+        for _col, _ddl in (("url", "TEXT DEFAULT ''"),
+                           ("reason", "TEXT DEFAULT ''"),
+                           ("intent", "TEXT DEFAULT ''"),
+                           ("kw", "TEXT DEFAULT ''"),
+                           ("verdict", "TEXT DEFAULT ''"),
+                           ("judge_source", "TEXT DEFAULT 'server'"),
+                           ("claimed_at", "TEXT DEFAULT ''")):
+            if _col not in mcols:
+                conn.execute(f"ALTER TABLE materials ADD COLUMN {_col} {_ddl}")
         conn.commit()
     finally:
         conn.close()

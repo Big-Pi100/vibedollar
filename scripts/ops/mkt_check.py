@@ -259,6 +259,26 @@ try:
 except Exception as e:  # noqa: BLE001
     M["chain_err"] = str(e)[:60]
 
+# ── 15. pricing 决策消费 (2026-09-02 审计 3.3 修复: 差异/失败零消费 —
+# 纯留痕无告警 — 24h 内 competitor_pricing_check verdict=diff/fail → 告警)
+M["pricing_diff_24h"] = 0
+M["pricing_fail_24h"] = 0
+try:
+    c = mkt_db()
+    _ts24 = (NOW - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
+    _pd = c.execute(
+        "SELECT verdict, COUNT(*) AS n FROM decisions WHERE action=? "
+        "AND created_at >= ? GROUP BY verdict",
+        ("competitor_pricing_check", _ts24)).fetchall()
+    for r in _pd:
+        if r["verdict"] == "diff":
+            M["pricing_diff_24h"] = r["n"]
+        elif r["verdict"] == "fail":
+            M["pricing_fail_24h"] = r["n"]
+    c.close()
+except Exception as e:  # noqa: BLE001
+    M["pricing_err"] = str(e)[:60]
+
 # ── 汇总: issues (供 inspect 🔴🟡) ─────────────────────
 _issues = []
 if M.get("ops_ok") is False:
@@ -286,6 +306,10 @@ if isinstance(M.get("hot_subs"), int) and M["hot_subs"] == 0:
     _issues.append(("🟡", "hot 内容源轨道 0 订阅 (案例库启动器未跑)"))
 if isinstance(M.get("sent_stuck"), int) and M["sent_stuck"] >= 50:
     _issues.append(("🟡", f"sent 未评分堆积 {M['sent_stuck']} 条 (全链断裂 — cancelled 残留)"))
+if M.get("pricing_fail_24h", 0) > 0:
+    _issues.append(("🔴", f"竞品定价核对失败 24h: {M['pricing_fail_24h']} 个 (抓取/解析)"))
+elif M.get("pricing_diff_24h", 0) > 0:
+    _issues.append(("🟡", f"竞品定价差异 24h: {M['pricing_diff_24h']} 个 (需人工确认)"))
 _tk = M.get("subs_by_track") or {}
 if _tk.get("cold", 0) == 0 and _tk.get("hot", 0) == 0:
     _issues.append(("🔴", "敲门砖/内容源轨道全空 — 自动订阅链从未产出订阅"))

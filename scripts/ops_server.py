@@ -293,18 +293,36 @@ def _action(kind: str, payload: dict) -> tuple[bool, str]:
     c = _db()
     try:
         if kind == "email_approve":
+            # 守卫 (2026-09-02 audit minor): 只允许 draft/needs_human → approved
+            # (原无条件 UPDATE — sent/closed 邮件可被改回 approved — 状态机
+            # 回跳 — B1 可能重发已发邮件)
+            _cur = c.execute("SELECT status FROM emails WHERE id=?",
+                             (payload["id"],)).fetchone()
+            if not _cur:
+                return False, f"邮件 {payload['id']} 不存在"
+            if _cur[0] not in ("draft", "needs_human"):
+                return False, f"邮件 {payload['id']} 状态 {_cur[0]} — 不可批准 (守卫)"
             c.execute("UPDATE emails SET status='approved', updated_at=? "
-                      "WHERE id=?", (time.strftime("%Y-%m-%d %H:%M:%S"),
-                                     payload["id"]))
+                      "WHERE id=? AND status IN ('draft','needs_human')",
+                      (time.strftime("%Y-%m-%d %H:%M:%S"),
+                       payload["id"]))
             c.execute("INSERT INTO decisions (action, entity_id, source, "
                       "verdict, reason, created_at) "
                       "VALUES ('邮件批准',?,?,?,?,?)",
                       (str(payload["id"]), "控制台", "approve", "",
                        time.strftime("%Y-%m-%d %H:%M:%S")))
         elif kind == "email_reject":
+            # 守卫: 只允许 draft/needs_human → closed (sent 已发不可拒)
+            _cur = c.execute("SELECT status FROM emails WHERE id=?",
+                             (payload["id"],)).fetchone()
+            if not _cur:
+                return False, f"邮件 {payload['id']} 不存在"
+            if _cur[0] not in ("draft", "needs_human"):
+                return False, f"邮件 {payload['id']} 状态 {_cur[0]} — 不可拒绝 (守卫)"
             c.execute("UPDATE emails SET status='closed', updated_at=? "
-                      "WHERE id=?", (time.strftime("%Y-%m-%d %H:%M:%S"),
-                                     payload["id"]))
+                      "WHERE id=? AND status IN ('draft','needs_human')",
+                      (time.strftime("%Y-%m-%d %H:%M:%S"),
+                       payload["id"]))
             c.execute("INSERT INTO decisions (action, entity_id, source, "
                       "verdict, reason, created_at) "
                       "VALUES ('邮件拒绝',?,?,?,?,?)",

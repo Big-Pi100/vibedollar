@@ -74,13 +74,18 @@ def _load_cases() -> list[dict]:
     return out
 
 
-def _contact_ok(c: dict) -> bool:
+def _probe_contact(c: dict) -> dict:
     """订阅前邮箱/社媒前置探测 (2026-09-02 用户指正 — 无邮箱/社媒不该订阅):
-    官网抓取 → 邮箱 (正则) 或 社媒链接 (X/LinkedIn 等) — 任一可得即通过 —
-    都无 → 不订阅 (宁缺勿假 — 订阅了也产不出邮件/触达 — 白占额度)。"""
+    官网抓取 → 邮箱或社媒链接 (X/LinkedIn 等) — 任一可得即通过 → 都无 →
+    不订阅 (宁缺勿假 — 订阅了也产不出邮件/触达 — 白占额度)。
+
+    3.2 (2026-09-02 audit 修复): 原实现只返回布尔 — 探测结果即弃 — A1
+    每草稿重扫官网 (弱重扫)。改为返回结构化结果 {email, socials, via} —
+    登记时落库 subscriptions.email + social_accounts — A1 先查库命中免重扫。
+    """
     url = (c.get("url") or "").strip()
     if not url:
-        return False
+        return {}
     try:
         import importlib.util as _iu
         import os as _os
@@ -89,18 +94,25 @@ def _contact_ok(c: dict) -> bool:
             "email_screen_cases", _os.path.join(_here, "email_screen_cases.py"))
         _es = _iu.module_from_spec(_spec)
         _spec.loader.exec_module(_es)
-        # 2026-09-02 修: 多路径探测 (首页 + contact/privacy/about — 邮箱
-        # 常在联系页 — 只抓首页漏掉) — 任一页有邮箱/社媒即通过
-        for _p in ("/", "/contact", "/contact-us", "/privacy", "/about"):
-            text = _es._fetch(url.rstrip("/") + _p)
-            if not text:
-                continue
-            if _es._emails(text) or _es._social_links(text):
-                return True
-        return False
+        paths = ["/", "/contact", "/contact-us", "/privacy", "/about"]
+        # 邮箱探测 (多路径 — 2026-09-02 修 — 与 email_screen._probe 同逻辑)
+        email, via = "", ""
+        r = _es._probe(url, paths, use_llm=False)
+        if r.get("emails"):
+            email = r["emails"][0]
+            via = r.get("via", "regex")
+        # 社媒探测 (无邮箱时 — 任一可得即通过 — 登记存 social_accounts)
+        socials = []
+        if not email:
+            rs = _es._social_probe(url, paths, use_llm=False)
+            socials = rs.get("social", []) or []
+        if email or socials:
+            return {"email": email, "via": via, "socials": socials,
+                    "page": r.get("page", "/") if email else "/"}
+        return {}
     except Exception:  # noqa: BLE001
         # 探测失败 (网络/限流) — 保守跳过 (不阻塞 launcher — 下轮再试)
-        return False
+        return {}
 
 
 def _already_subscribed(conn, name: str) -> bool:
@@ -187,13 +199,16 @@ def main():
     cands.sort(key=lambda c: c["words"], reverse=True)
     # 2026-09-02 用户指正: 无邮箱/社媒不订阅 — 前置探测 (官网抓取 — 逐
     # 个探测 picks 数 — 不通过的剔除 — 不足补位下轮)
+    # 3.2 (2026-09-02 audit 修复): 探测结果落库 (email/socials) — 不再即弃
     picks = []
     for c in cands:
         if len(picks) >= args.n:
             break
-        if not _contact_ok(c):
+        contact = _probe_contact(c)
+        if not contact:
             print(f"  ⏭️ {c['name']}: 无邮箱/社媒 (官网探测) — 不订阅")
             continue
+        c["contact"] = contact
         picks.append(c)
     if len(picks) < args.n:
         print(f"  ⚠️ 探测后仅 {len(picks)} 个可达 (阈值 {args.n} — 下轮补)")
@@ -201,7 +216,9 @@ def main():
     print(f"案例库 {len(cases)} | 过滤后候选 {len(cands)} | 本次选 {len(picks)}")
     if args.dry_run:
         for c in picks:
-            print(f"  [dry] {c['name']} ({c['words']} 词)")
+            print(f"  [dry] {c['name']} ({c['words']} 词) — "
+                  f"邮箱 {c['contact'].get('email') or '无'}"
+                  f" | 社媒 {len(c['contact'].get('socials', []))} 个")
         conn.close()
         return
 
@@ -210,12 +227,32 @@ def main():
     made = 0
     for c in picks:
         desc = _build_desc(c)
+        email = c["contact"].get("email", "")
         conn.execute(
-            "INSERT INTO subscriptions (case_name, status, created_at, "
-            "updated_at) VALUES (?,?,?,?)",
-            (desc, "采集中", now, now))
+            "INSERT INTO subscriptions (case_name, email, status, created_at, "
+            "updated_at) VALUES (?,?,?,?,?)",
+            (desc, email, "采集中", now, now))
+        # 3.2: 社媒落库 social_accounts (社交触达数据底座 — 与 email_screen
+        # --social 同表同格式 — case_name 用产品名对齐 — A1/社交轨直接消费)
+        socials = c["contact"].get("socials", [])
+        if socials:
+            try:
+                for s in socials:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO social_accounts "
+                        "(case_name, platform, handle, url, source_page, via, "
+                        "created_at) VALUES (?,?,?,?,?,?,?)",
+                        (c["name"], s.get("platform", ""), s.get("handle", ""),
+                         s.get("url", ""), c["contact"].get("page", "/"),
+                         c["contact"].get("via", "regex"), now))
+            except Exception as _e:  # noqa: BLE001
+                print(f"  ⚠️ social_accounts 写入失败: {str(_e)[:50]}")
         made += 1
-        print(f"  ✅ 登记 {c['name']} (采集中 — {c['words']} 词描述)")
+        if email:
+            _tag = f"邮箱 {email}"
+        else:
+            _tag = f"社媒 {len(socials)} 个 (无邮箱)"
+        print(f"  ✅ 登记 {c['name']} (采集中 — {c['words']} 词描述 — {_tag})")
     conn.commit()
     conn.close()
     print(f"登记 {made} 条 — 触发 sub_operator 订阅链...")
