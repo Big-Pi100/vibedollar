@@ -20,6 +20,7 @@ import json
 import os
 import re
 import sys
+import time  # 2026-09-02 系统审查 2.7 修复: 缺 import time — 补料 L241 NameError 静默吞
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(_HERE)

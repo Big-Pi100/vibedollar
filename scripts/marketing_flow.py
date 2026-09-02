@@ -71,9 +71,13 @@ FLOW_STATS = {"llm_calls": 0}  # 营销 KPI — 当日 LLM 调用计数 (2026-08
 
 
 def stage_3(dry: bool) -> dict:
-    """决策: A1 选材 → A2 草稿 (未生成正文的 draft 补正文)。"""
+    """决策: A1 选材 → A2 草稿 + 内容链 (A3 选题 → B2 生成正文)。
+
+    2026-09-02 系统审查 1.3 修复: 内容链补入编排 — 否则 A3 产 title-only
+    draft 无人生成正文 (content_approve 要求 body) — 内容链停 draft 静默。
+    """
     if dry:
-        return {"ok": True, "dry": True, "note": "阶段3 A1+A2"}
+        return {"ok": True, "dry": True, "note": "阶段3 A1+A2+内容链"}
     r1 = _run("sub_selector.py", [], timeout=400)
     # A2: 找 draft 且无正文的草稿 — 交给 email_drafter 生成
     import marketing_db
@@ -90,7 +94,11 @@ def stage_3(dry: bool) -> dict:
             r2["err"] = rr["tail"]
             break
         FLOW_STATS["llm_calls"] += 1  # 营销 KPI 成本估算 (2026-08-31)
-    return {"select": r1, "draft": r2}
+    # 内容链 (2026-09-02 审查 1.3): A3 选题 → B2 生成正文 (默认停 draft 待审批
+    # — 内容审批闸 — 控制台 content_approve 发布)
+    r3 = _run("content_planner.py", [], timeout=400)
+    r4 = _run("content_publisher.py", [], timeout=600)
+    return {"select": r1, "draft": r2, "content_select": r3, "content_gen": r4}
 
 
 def stage_4(dry: bool) -> dict:

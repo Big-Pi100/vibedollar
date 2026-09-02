@@ -174,6 +174,22 @@ def main():
             if not leads:
                 print("  候选 0 — 跳过")
                 continue
+            # 评分回传闭合 (2026-09-02 系统审查 1.2 修复 — 同 A1): claim 后
+            # 必须 submit_score 闭合 — 否则 sent 堆积 → 服务端批次闸锁定 →
+            # 下轮领 0 (审查实证: A3 claim 后从不回传 = 同 A1 断点)
+            if not args.dry_run:
+                _scores = [{
+                    "id": p.get("id") or p.get("post_id"),
+                    "verdict": "relevant",
+                    "score": _score_int(p.get("score")),
+                    "reason": "A3 内容选题确认 (状态闭合 — 防 sent 堆积)",
+                } for p in leads if (p.get("id") or p.get("post_id"))]
+                if _scores:
+                    try:
+                        mc.submit_score(_scores, key=key)
+                        print(f"  评分回传 {len(_scores)} 条 (relevant 闭合)")
+                    except Exception as e:  # noqa: BLE001
+                        print(f"  ⚠️ 评分回传失败: {str(e)[:50]}")
             # 高分帖 (score≥90 — 需求证据 — 热度基因) — 无 score 字段时取全部
             hot = [p for p in leads if _score_int(p.get("score")) >= 90] or leads[:5]
             if not hot:

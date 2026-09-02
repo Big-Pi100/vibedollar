@@ -57,6 +57,24 @@ def send_mail(subject, body, env):
         return False
 
 
+def _mk_flow(v):
+    """巡检状态渲染 (2026-09-02 审查 2.9 修复): None(未到点) → ⏳ 不假红;
+    True → ✅; False → 🔴。"""
+    if v is True:
+        return "✅"
+    if v is None:
+        return "⏳ 未到点"
+    return "🔴"
+
+
+def _mk_n(v):
+    """数值渲染 (2026-09-02 审查 2.9 修复): -1/None(采集异常) → N/A
+    — 不伪装真实数据 (假绿/假红疲劳根因)。"""
+    if v is None or v == -1:
+        return "N/A"
+    return str(v)
+
+
 def main():
     quiet = "--quiet" in sys.argv
     env = load_env()
@@ -207,22 +225,22 @@ def main():
     L.append("\n## 营销系统")
     L.append(f"- 状态: {dm.get('status', '?')} | 控制台: {'✅' if dm.get('ops_ok') else '🔴'} | "
              f"fetch 心跳: {'✅' if dm.get('fetch_heartbeat') else '🔴'}")
-    L.append(f"- C1 主调度今日: {'✅' if dm.get('flow_today') else '🔴'} | "
-             f"B4 订阅器今日: {'✅' if dm.get('b4_today') else '🔴'} | "
+    L.append(f"- C1 主调度今日: {_mk_flow(dm.get('flow_today'))} | "
+             f"B4 订阅器今日: {_mk_flow(dm.get('b4_today'))} | "
              f"builder 本周: {'✅' if dm.get('builder_week') else '🟡'}")
-    L.append(f"- 发送失败 24h: {dm.get('send_fail_24h', '-')} | 审批积压: "
+    L.append(f"- 发送失败 24h: {_mk_n(dm.get('send_fail_24h'))} | 审批积压: "
              f"{dm.get('backlog_n', 0)} 封最长 {dm.get('backlog_oldest_days', 0)} 天 | "
              f"周配额: {dm.get('week_sent', 0)}/5")
     L.append(f"- 订阅池: active {dm.get('subs_active', '-')} | comp 余量 "
-             f"{dm.get('comp_quota_left', '-')}/10 | 知识库本周 +{dm.get('kb_new_week', 0)} "
-             f"(上周 +{dm.get('kb_new_prev', 0)})")
+             f"{_mk_n(dm.get('comp_quota_left'))}/10 | 知识库本周 +{_mk_n(dm.get('kb_new_week'))} "
+             f"(上周 +{_mk_n(dm.get('kb_new_prev'))})")
     _tk = dm.get('subs_by_track') or {}
     L.append(f"- 全链节点: 案例库 {dm.get('casebase_n', '-')} | 轨道 cold "
-             f"{_tk.get('cold', 0)}/hot {_tk.get('hot', 0)}/comp {_tk.get('comp', 0)}"
-             f" | sent 未评 {dm.get('sent_stuck', '-')} | 草稿 "
-             f"{(dm.get('chain') or {}).get('draft', '-')}/审批 "
-             f"{(dm.get('chain') or {}).get('approved', '-')}/发送 "
-             f"{(dm.get('chain') or {}).get('sent_emails', '-')}")
+             f"{_tk.get('cold', 'N/A')}/hot {_tk.get('hot', 'N/A')}/comp {_tk.get('comp', 'N/A')}"
+             f" | sent 未评 {_mk_n(dm.get('sent_stuck'))} | 草稿 "
+             f"{(dm.get('chain') or {}).get('draft', 'N/A')}/审批 "
+             f"{(dm.get('chain') or {}).get('approved', 'N/A')}/发送 "
+             f"{(dm.get('chain') or {}).get('sent_emails', 'N/A')}")
 
     # 4.5 站点健康 (2026-08-31 首页覆盖事故防复发 — #13 site 完整性)
     site = d.get("site", {})

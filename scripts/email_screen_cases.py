@@ -409,7 +409,14 @@ def main():
                 except Exception as _e:  # noqa: BLE001
                     print(f"  ⚠️ social_accounts 存库失败: {str(_e)[:50]}")
             else:
-                print(f"OK {name}: {found['emails']} (via {found.get('via','regex')})")
+                # 2026-09-02 系统审查 1.5 修复: found 可能为 js_render 返回
+                # （无 emails 键）— KeyError 中断整轮 — 防御分支
+                if found.get("emails"):
+                    print(f"OK {name}: {found['emails']} (via {found.get('via','regex')})")
+                elif found.get("js_render"):
+                    print(f"⏳ {name}: 疑似 JS 渲染页 — 静态无料 — 待浏览器核实")
+                else:
+                    print(f"⏭ {name}: 探测异常返回 — 跳过")
     print("\n=== 汇总 ===")
     ok = {k: v for k, v in results.items() if v}
     print(f"有{'社媒' if args.social else '邮箱'}: {len(ok)}/{len(TARGETS)}")

@@ -1,123 +1,125 @@
 # -*- coding: utf-8 -*-
-"""vibedollar 每小时巡检 - 数据探测脚本（VPS 端执行）
-只读操作：查 PG run_log/lead_pool/post_store/word_queue/product_keywords/
-product_subs/sub_pull_state/llm_usage 等。
-"""
-import sys, json, os
-sys.path.insert(0, "/opt/vibedollar")
-import psycopg2
+"""vibedollar 每小时巡检探测脚本（在 VPS 上运行，只读）"""
+import psycopg2, os, sys, json
 
-# 2026-08-28 脱敏: DSN 从环境读 (不再硬编码密码 — 密码曾明文入库风险)
-# VPS 端 .env 或 systemd Environment 提供 VIBEDOLLAR_PG_DSN
-DSN = os.environ.get(
-    "VIBEDOLLAR_PG_DSN",
-    os.environ.get("PG_DSN",
-                   "postgresql://vibedollar@127.0.0.1:5432/vibedollar"))
+conn = psycopg2.connect(os.environ["VIBEDOLLAR_PG_DSN"])
+cur = conn.cursor()
 
-def q(cur, sql, args=None):
-    cur.execute(sql, args or ())
-    cols = [d[0] for d in cur.description]
-    return [dict(zip(cols, r)) for r in cur.fetchall()]
+def q(sql):
+    cur.execute(sql)
+    return cur.fetchall()
 
-def main():
-    out = {}
-    conn = psycopg2.connect(DSN)
-    conn.set_client_encoding("UTF8")
-    cur = conn.cursor()
+print("===RUNLOG_RECENT===")
+rows = q("""SELECT event, ts, ok, left(detail,60) FROM run_log
+            WHERE ts >= (SELECT to_char(now() - interval '40 minutes','YYYY-MM-DD HH24:MI:SS'))
+            ORDER BY ts DESC LIMIT 30""")
+for r in rows:
+    print(r[0], "|", r[1], "| ok=", r[2], "|", (r[3] or "")[:60])
 
-    # 1. run_log 最近 40 分钟
-    out["run_log_40min"] = q(cur, """
-        SELECT event, ts, ok, left(coalesce(detail,''),60) AS detail
-        FROM run_log
-        WHERE ts >= to_char(now() - interval '40 minutes', 'YYYY-MM-DD HH24:MI:SS')
-        ORDER BY ts DESC LIMIT 60
-    """)
-    # 24h ok=0 事件
-    out["run_log_ok0_24h"] = q(cur, """
-        SELECT event, count(*) AS n, max(ts) AS last_ts
-        FROM run_log
-        WHERE ts >= to_char(now() - interval '24 hours', 'YYYY-MM-DD HH24:MI:SS') AND ok=0
-        GROUP BY event ORDER BY n DESC
-    """)
+print("===RUNLOG_LAST_EACH===")
+seen = set()
+rows = q("""SELECT event, ts, ok, left(detail,60) FROM run_log
+            WHERE event IN ('pull','pipeline','words','guard','daily','pull_sub')
+            AND ts >= '2026-08-30' ORDER BY event, ts DESC""")
+for r in rows:
+    if r[0] not in seen:
+        seen.add(r[0])
+        print(r[0], "|", r[1], "| ok=", r[2], "|", (r[3] or "")[:60])
 
-    # 2. lead_pool 状态分布
-    out["lead_pool"] = q(cur, """
-        SELECT status, count(*) AS n FROM lead_pool GROUP BY status ORDER BY n DESC
-    """)
-    out["lead_pool_total_unique"] = q(cur, """
-        SELECT count(*) AS total, count(DISTINCT url) AS unique_url FROM lead_pool
-    """)
+print("===OK0_40MIN===")
+rows = q("""SELECT event, ts, ok, left(detail,80) FROM run_log
+            WHERE ts >= (SELECT to_char(now() - interval '40 minutes','YYYY-MM-DD HH24:MI:SS'))
+            AND ok=0 ORDER BY ts DESC""")
+print(len(rows), "rows" if rows else "none")
+for r in rows:
+    print(r[0], r[1], r[2], (r[3] or "")[:80])
 
-    # 3. post_store 规模
-    out["post_store"] = q(cur, "SELECT count(*) AS n FROM post_store")
-    out["post_store_fetched"] = q(cur, """
-        SELECT max(ts) AS last_ts FROM run_log WHERE event='pull' AND ok=1
-    """)
+print("===OK0_24H===")
+rows = q("""SELECT event, count(*) FROM run_log
+            WHERE ts >= (SELECT to_char(now() - interval '24 hours','YYYY-MM-DD HH24:MI:SS'))
+            AND ok=0 GROUP BY event ORDER BY 2 DESC""")
+for r in rows:
+    print(r[0], r[1])
 
-    # 4. word_queue 状态分布 + 活跃词 failed 占比（2026-08-21 口径：ref_count>0）
-    out["word_queue"] = q(cur, """
-        SELECT status, count(*) AS n FROM word_queue GROUP BY status ORDER BY n DESC
-    """)
-    out["word_queue_active"] = q(cur, """
-        SELECT
-          count(*) FILTER (WHERE status='pending') AS pending,
-          count(*) FILTER (WHERE status='failed' AND ref_count>0) AS failed_active,
-          count(*) FILTER (WHERE status='failed' AND (ref_count=0 OR ref_count IS NULL)) AS failed_sleep,
-          count(*) FILTER (WHERE status='delivered') AS delivered,
-          count(*) FILTER (WHERE status='sent') AS sent
-        FROM word_queue
-    """)
+print("===SUB_PULL_STATE===")
+rows = q("""SELECT current_interval, count(*) FROM sub_pull_state GROUP BY current_interval ORDER BY 2 DESC""")
+for r in rows:
+    print("interval", r[0], "count", r[1])
+rows = q("""SELECT count(*) FROM sub_pull_state
+            WHERE current_interval=300 AND last_pull_at >= (SELECT to_char(now() - interval '40 minutes','YYYY-MM-DD HH24:MI:SS'))""")
+print("5min_dense_40min:", rows[0][0])
 
-    # 5. 词表空订阅（product_keywords active 词数=0 且订阅 active）
-    out["empty_kw_subs"] = q(cur, """
-        SELECT s.product, count(k.kw) AS kw_cnt
-        FROM product_subs s
-        LEFT JOIN product_keywords k ON k.product_id = s.product_id AND k.status='active'
-        WHERE s.status='active'
-        GROUP BY s.product
-        HAVING count(k.kw) = 0
-        ORDER BY s.product
-    """)
-    out["active_subs_total"] = q(cur, """
-        SELECT count(*) AS n FROM product_subs WHERE status='active'
-    """)
+print("===LEAD_POOL===")
+rows = q("""SELECT status, count(*) FROM lead_pool GROUP BY status ORDER BY 2 DESC""")
+for r in rows:
+    print(r[0], r[1])
+print("total:", q("SELECT count(*) FROM lead_pool")[0][0])
 
-    # 6. sub_pull_state 间隔分布
-    out["sub_pull_state"] = q(cur, """
-        SELECT
-          count(*) AS total,
-          count(*) FILTER (WHERE current_interval <= 300) AS dense_le300
-        FROM sub_pull_state
-    """)
-    out["sub_pull_state_iv"] = q(cur, """
-        SELECT current_interval, count(*) AS n FROM sub_pull_state
-        GROUP BY current_interval ORDER BY n DESC LIMIT 12
-    """)
+print("===POST_STORE===")
+print("post_store:", q("SELECT count(*) FROM post_store")[0][0])
 
-    # 7. llm_usage 当日
-    out["llm_today"] = q(cur, """
-        SELECT
-          count(*) AS calls,
-          count(*) FILTER (WHERE ok=0) AS fails,
-          sum(prompt_tokens) AS prompt_tokens,
-          sum(completion_tokens) AS completion_tokens,
-          sum(cache_hit_tokens) AS cache_hit,
-          sum(cache_miss_tokens) AS cache_miss,
-          max(ts) AS last_ts
-        FROM llm_usage WHERE substr(ts,1,10) = to_char(now(), 'YYYY-MM-DD')
-    """)
-    out["llm_caller_top"] = q(cur, """
-        SELECT caller, count(*) AS n
-        FROM llm_usage WHERE substr(ts,1,10) = to_char(now(), 'YYYY-MM-DD')
-        GROUP BY caller ORDER BY n DESC LIMIT 5
-    """)
-    out["llm_last_call"] = q(cur, """
-        SELECT ts, caller, model FROM llm_usage
-        ORDER BY ts DESC LIMIT 1
-    """)
+print("===WORD_QUEUE===")
+rows = q("""SELECT status, count(*) FROM word_queue GROUP BY status ORDER BY 2 DESC""")
+for r in rows:
+    print(r[0], r[1])
+rows = q("""SELECT
+  count(*) FILTER (WHERE status='failed' AND ref_count>0) AS failed_ref,
+  count(*) FILTER (WHERE status='pending') AS pending
+FROM word_queue""")
+fr, pe = rows[0]
+print("failed_ref_gt0:", fr, "pending:", pe)
+if (pe + fr) > 0:
+    print("failed_ratio_pct: %.2f" % (100.0 * fr / (pe + fr)))
+else:
+    print("failed_ratio_pct: n/a")
 
-    cur.close(); conn.close()
-    print(json.dumps(out, ensure_ascii=False, default=str))
+print("===PRODUCT_KEYWORDS===")
+print("kw_active:", q("SELECT count(*) FROM product_keywords WHERE status='active'")[0][0])
+rows = q("""SELECT p.id, p.product, count(k.kw) AS kw
+            FROM product_subs p LEFT JOIN product_keywords k
+              ON k.product_id=p.id AND k.status='active'
+            WHERE p.status='active'
+            GROUP BY p.id, p.product HAVING count(k.kw)=0""")
+print("empty_kw_active_subs:", len(rows))
+for r in rows[:10]:
+    print(r)
+rows = q("""SELECT status, count(*) FROM product_subs GROUP BY status ORDER BY 2 DESC""")
+for r in rows:
+    print("subs", r[0], r[1])
 
-if __name__ == "__main__":
-    main()
+print("===LLM_USAGE===")
+TODAY = "to_char(CURRENT_DATE,'YYYY-MM-DD') || ' 00:00:00'"
+rows = q("""SELECT count(*), COALESCE(sum(prompt_tokens),0), COALESCE(sum(completion_tokens),0),
+            COALESCE(sum(cache_hit_tokens),0), COALESCE(sum(cache_miss_tokens),0)
+            FROM llm_usage WHERE ts >= (SELECT %s)""" % TODAY)
+n, pt, ct, ch, cm = rows[0]
+cost = (pt * 1.94 + ct * 5.81) / 1e6
+print("calls:", n, "prompt:", pt, "comp:", ct, "cache_hit:", ch, "cache_miss:", cm)
+print("cost_cny: %.2f" % cost)
+rows = q("""SELECT caller, count(*) FROM llm_usage
+            WHERE ts >= (SELECT %s)
+            GROUP BY caller ORDER BY 2 DESC LIMIT 5""" % TODAY)
+for r in rows:
+    print("caller", r[0], r[1])
+rows = q("""SELECT max(ts) FROM llm_usage""")
+print("last_llm:", rows[0][0])
+rows = q("""SELECT count(*) FROM llm_usage WHERE ok=0 AND ts >= (SELECT to_char(now() - interval '24 hours','YYYY-MM-DD HH24:MI:SS'))""")
+print("llm_fail_24h:", rows[0][0])
+rows = q("""SELECT count(*) FROM llm_usage WHERE ok=0 AND ts >= (SELECT %s)""" % TODAY)
+print("llm_fail_today:", rows[0][0])
+
+print("===EMAIL===")
+rows = q("""SELECT created_at, email, verified FROM verification_codes ORDER BY created_at DESC LIMIT 3""")
+for r in rows:
+    print("vc:", r[0], r[1], "verified=", r[2])
+rows = q("""SELECT created_at FROM email_verifications ORDER BY created_at DESC LIMIT 1""")
+print("email_verifications_last:", rows[0][0] if rows else None)
+
+print("===PG_STATS===")
+rows = q("SELECT count(*) FROM pg_stat_activity WHERE state='idle in transaction'")
+print("idle_in_txn:", rows[0][0])
+rows = q("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type IS NOT NULL AND state='active'")
+print("waiting:", rows[0][0])
+
+conn.close()
+print("===DONE===")
