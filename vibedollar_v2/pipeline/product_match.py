@@ -236,6 +236,11 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     top_kws_pairs: list[tuple[str, str]] = []  # M5: (sub, kw) 关联, 循环外统一记录
     per_kw: dict[str, list[int]] = {}  # E6: kw → [matched, pooled] 回填统计
+    # 2026-09-02 (rereview A1): sub 反馈生产写入 — 按帖 sub 聚合入池数
+    # (sub 全量拉取架构下 sub 级信号 — sub_feedback 主键 sub 无 product 维度
+    # = 跨产品全局聚合 — 单产品退订不误杀共享 sub — 见 rereview-deploy 待续)
+    per_sub_matched: dict[str, int] = {}  # sub → 本轮该 sub 帖被匹配数
+    per_sub_pooled: dict[str, int] = {}   # sub → 本轮该 sub 帖入池数
     # 2026-08-22 用户定调: 候选来源透明 — kw_type (tail/competitor/comment)
     # 2026-08-23 Review 修复: 防御 — 列缺失时空 map (管线不挂, 迁移由 mcp_server init 兜底)
     kw_type_map = {}
@@ -248,6 +253,10 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
         for i, p in enumerate(posts):
             s = scores.get(i) or {}
             sc = int(s.get("score") or 0)
+            # A1: sub 帖被匹配计数 (matched — 该 sub 帖进本轮评估)
+            _psub = (p.get("sub") or "").lstrip("r/")
+            if _psub:
+                per_sub_matched[_psub] = per_sub_matched.get(_psub, 0) + 1
             # E6: 每词命中计数 (matched)
             _kw = p.get("kw") or ""
             if _kw:
@@ -274,6 +283,8 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
             if cur.rowcount:
                 pooled += 1
                 top_kws_pairs.append((p.get("sub") or "", _kw))
+                if _psub:
+                    per_sub_pooled[_psub] = per_sub_pooled.get(_psub, 0) + 1
                 if _kw:
                     per_kw[_kw][1] += 1
         c.commit()
@@ -283,6 +294,15 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     from vibedollar_v2.pipeline.sub_system import record_top_kws
     for sub, kw in top_kws_pairs:
         record_top_kws(sub, kw)
+    # A1 (2026-09-02 rereview): sub 反馈生产写入 — 该 sub 帖被匹配/入池数喂
+    # record_sub (sub_feedback.query_count/hit_count/avg_score 恢复累计 —
+    # 供 decide_sub → sub_pull 保留/淘汰 — sub 全量拉取架构下必需)
+    try:
+        from vibedollar_v2.pipeline.feedback import record_sub
+        for _s, _m in per_sub_matched.items():
+            record_sub(_s, hit=per_sub_pooled.get(_s, 0), pool_empty=False)
+    except Exception:  # noqa: BLE001 — sub 反馈失败不影响主流程
+        pass
     # 2026-08-21 Review E6 修复: 词表现回填 kw_feedback (V3 主链路原无写入方)
     # 完整 record 语义: query_count+1 / hit=该词匹配帖数 / n_pooled=该词入池数
     # 复评修正: 无匹配词也 record (hit=0) — 保 query_count 完整 (词被使用过)
@@ -373,6 +393,9 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str], sub_id: int,
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     top_kws_pairs: list[tuple[str, str]] = []
     per_kw: dict[str, list[int]] = {}
+    # A1: sub 反馈聚合 (交还路径同款 — 见主打分路径)
+    per_sub_matched: dict[str, int] = {}
+    per_sub_pooled: dict[str, int] = {}
     kw_type_map = {}
     try:
         kw_type_map = dict(c.execute(
@@ -383,6 +406,9 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str], sub_id: int,
         for p in posts:
             sc = int(p.get("score") or 0)
             _kw = p.get("kw") or ""
+            _psub = (p.get("sub") or "").lstrip("r/")
+            if _psub:
+                per_sub_matched[_psub] = per_sub_matched.get(_psub, 0) + 1
             if _kw:
                 st = per_kw.setdefault(_kw, [0, 0])
                 st[0] += 1
@@ -403,6 +429,8 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str], sub_id: int,
             if cur.rowcount:
                 pooled += 1
                 top_kws_pairs.append((p.get("sub") or "", _kw))
+                if _psub:
+                    per_sub_pooled[_psub] = per_sub_pooled.get(_psub, 0) + 1
                 if _kw:
                     per_kw[_kw][1] += 1
         c.commit()
@@ -411,6 +439,13 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str], sub_id: int,
     from vibedollar_v2.pipeline.sub_system import record_top_kws
     for sub, kw in top_kws_pairs:
         record_top_kws(sub, kw)
+    # A1: sub 反馈 (交还路径同款)
+    try:
+        from vibedollar_v2.pipeline.feedback import record_sub
+        for _s, _m in per_sub_matched.items():
+            record_sub(_s, hit=per_sub_pooled.get(_s, 0), pool_empty=False)
+    except Exception:  # noqa: BLE001
+        pass
     try:
         from vibedollar_v2.pipeline.feedback import record_kw
         for kw in dict.fromkeys(list(per_kw.keys()) + [k for k in kws]):

@@ -95,6 +95,35 @@ chat 形态: 输入产品介绍 → 即时相关线索（池大是前提——66
 📋 待续: L2/L3 sub 覆盖扩层（容量监控触发 — 见系统审查 20260902）
 ```
 
+## 五.6、数据驱动 sub 目录 + 信号/复活机制（2026-09-02 rereview 定稿）
+
+```
+问题: ① L1/行业矩阵 sub 清单 = 知识驱动 (人工+LLM) — 有盲猜成分
+      ② sub_pull 淘汰 (信号 1 sub_feedback 产出低 → pause→retire) 用产品
+         匹配率判死供给健康 sub — 信号因客户产品不同 — 误杀共享 sub
+      ③ 缺复活机制 (retire 后无自动回来通道)
+
+修复 (A1/A3/B — 本次实施):
+  A1 product_match 入池按帖 sub 聚合 → record_sub (V3 生产写入方恢复 —
+     两路径: 打分/交还 — sub_feedback 计数真实累计)
+  A3 sub_pull._check_pause_signals 移除信号 1 (产品信号不判拉停 — 只按
+     供给侧: 空结果/窗口无新帖) + _finalize_paused retire 前查 post_store
+     是否重新有新帖 → 有则复活 active (供给侧恢复) — 真死才 retire
+     — retire 后 ensure_sub (词搜/扩池/L1 stage_6) 重新发现即复活
+  B  sub_catalog (scripts/sub_catalog.py + marketing.db 表): Arctic
+     /api/subreddits/search?min/max_subscribers 枚举全量 sub 目录 (实测
+     200 — 数据驱动非盲猜) → 营销关键词过滤 (41 词 topic_hit) →
+     落 sub_catalog (subscribers/created/topic_score) → --verify 试拉 90d
+     帖量 (密度实证) → 选入 L2/L3 扩层
+
+sub 信号分层 (架构定稿):
+  拉取侧 (sub_pull — 产品无关): 供给侧新鲜度 (帖量/空结果) 决定拉取频率
+    与停拉 — 与产品无关 — sub 全量拉下正确工作
+  保留侧 (decide_sub — 产品聚合): sub_feedback 全局聚合 (sub 主键无产品
+    维度 — 单产品退订不清零) — 产品匹配率只影响优先级/观测 — 不删
+    sub_pull_state — 复活靠 ensure_sub 重新发现
+```
+
 ## 六、待确认
 
 1. VPS 磁盘容量（决定 sub 覆盖数——L1/L2/L3 分层）

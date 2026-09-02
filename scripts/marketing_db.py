@@ -147,6 +147,23 @@ CREATE TABLE IF NOT EXISTS bounce_suppress (
     bounce_count INTEGER DEFAULT 1,
     source TEXT DEFAULT 'fetch_inbound'   -- fetch_inbound/人工
 );
+-- 2026-09-02 sub_catalog — 数据驱动扩池 sub 目录 (Arctic subreddits/search
+-- 枚举 — 非 LLM 盲猜 — sub_catalog.py 填充) — 营销选 L1/L2 sub 依据:
+--   display_name/subscribers/created_utc (真实目录数据) + topic_kw (营销相关
+--   关键词命中) + fetched (试拉验证) + 90d_posts (帖量密度实证)
+CREATE TABLE IF NOT EXISTS sub_catalog (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    display_name TEXT UNIQUE NOT NULL,     -- 真实 sub 名 (无 r/ 前缀)
+    subscribers INTEGER DEFAULT 0,         -- 订阅数 (目录数据)
+    created_utc INTEGER DEFAULT 0,         -- 建 sub 时间 (Arctic epoch)
+    over18 INTEGER DEFAULT 0,
+    topic_kw TEXT DEFAULT '',              -- 命中的营销相关关键词 (过滤依据)
+    topic_score INTEGER DEFAULT 0,         -- 命中词数 (相关性排序)
+    fetched INTEGER DEFAULT 0,             -- 已试拉验证 (0/1)
+    posts_90d INTEGER DEFAULT -1,          -- 90 天帖量实测 (-1=未拉)
+    listed_at TEXT NOT NULL,               -- 入目录时间
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS creation_params (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     pkey TEXT NOT NULL,                  -- 词表权重/选题阈值/模板变量

@@ -178,25 +178,20 @@ def _adjust_interval(prev_ids: list[str], cur_ids: list[str],
 
 
 def _check_pause_signals(sub: str, empty_streak: int) -> str | None:
-    """3 信号 (v3.3 §4.4b, 任一 → paused)。返回 reason 或 None。
-    容错: sub_feedback/source_circuit 表可能不存在 (M2 阶段未建) → 跳过该信号。"""
+    """2 信号 (v3.3 §4.4b, 任一 → paused)。返回 reason 或 None。
+
+    2026-09-02 (rereview A3 — 复活机制/信号口径修正): **移除原信号 1
+    (sub_feedback 产出低 low_output)** — sub 全量拉取架构下 post_store 供给
+    与产品词匹配解耦: sub_pull 拉帖 = 无条件供给 (给所有产品共享匹配);
+    sub_feedback.avg_score = 产品词命中率 (产品侧信号 — 因客户产品不同而
+    不同 — 单产品词表变化/退订会拉低) — 用它判 sub 停拉 = 产品信号误杀
+    供给健康 sub (帖仍新鲜 — 未来词/新产品仍可命中)。sub_pull 只按
+    【供给侧】判死 (信号 2: 空结果/窗口无新帖)。产品侧信号由 decide_sub
+    管 (只影响优先级 — 不删 sub_pull_state — 复活靠 ensure_sub: 词搜/
+    扩池注册重新发现 retired → active — L1 由 stage_6 每日 ensure)。
+    容错: sub_feedback/source_circuit 表可能不存在 (M2 阶段未建) → 跳过。"""
     c = _conn()
     try:
-        # 信号 1: 产出低 (sub_feedback)
-        try:
-            fb = c.execute(
-                "SELECT query_count, avg_score, last_observed FROM sub_feedback WHERE sub=?",
-                (sub,)).fetchone()
-            if fb and fb[0] >= MIN_OBS and fb[1] is not None and fb[1] <= LOW_HIT_RATIO:
-                if fb[2]:
-                    try:
-                        obs_ts = time.mktime(time.strptime(fb[2], "%Y-%m-%d %H:%M:%S"))
-                        if time.time() - obs_ts < 7 * 86400:  # 近 7 天观测过
-                            return f"low_output: avg={fb[1]:.2f} qc={fb[0]}"
-                    except ValueError:
-                        pass
-        except sqlite3.OperationalError:
-            pass  # sub_feedback 表未建 → 跳过
         # 信号 2a: 连续 3 次空结果
         if empty_streak >= EMPTY_STREAK_LIMIT:
             return f"dead_sub: {empty_streak} empty"
@@ -401,22 +396,49 @@ def _advance_watermark(sub: str) -> int | None:
 
 
 def _finalize_paused() -> list[str]:
-    """paused 满 7 天仍无改善 → retired + 删除 sub_pull_state (v3.3)。"""
+    """paused 满 7 天仍无改善 → retired + 删除 sub_pull_state (v3.3)。
+
+    2026-09-02 (rereview A3 — 复活机制): retire 前检查【供给侧是否恢复】—
+    paused 期间若该 sub 有新帖被拉入 (post_store max_utc 近 DEAD_WINDOW_DAYS)
+    → 复活回 active (不 retire — 供给恢复了 — 删除仅因产品侧误判的旧 pause);
+    无新帖 → 真死 → retired。复活 = ensure_sub 重新发现 (词搜/扩池 —
+    L1 由 stage_6 每日 ensure) — retired 后任何重新注册即 active (1h 起步)。
+    """
     c = _conn()
     retired = []
+    revived = []
     try:
         rows = c.execute(
             "SELECT sub, paused_at FROM sub_pull_state WHERE paused_at != ''").fetchall()
         for sub, paused_at in rows:
             try:
                 pts = time.mktime(time.strptime(paused_at, "%Y-%m-%d %H:%M:%S"))
-                if time.time() - pts >= PAUSE_OBSERVE_DAYS * 86400:
-                    c.execute("UPDATE sub_monitor SET status='retired' WHERE sub=?", (sub,))
-                    c.execute("DELETE FROM sub_pull_state WHERE sub=?", (sub,))
-                    retired.append(sub)
+                if time.time() - pts < PAUSE_OBSERVE_DAYS * 86400:
+                    continue
+                # 复活检查: paused 期间该 sub 是否重新有新帖 (供给侧恢复)
+                ps_row = c.execute(
+                    "SELECT MAX(created_utc) FROM post_store WHERE sub=?",
+                    (sub,)).fetchone()
+                max_utc = ps_row[0] if ps_row and ps_row[0] else 0
+                if max_utc and (int(time.time()) - max_utc) <= DEAD_WINDOW_DAYS * 86400:
+                    # 供给恢复 → 复活 (清 paused — 保持 active 从 1h 重新拉)
+                    c.execute(
+                        "UPDATE sub_monitor SET status='active' WHERE sub=?", (sub,))
+                    c.execute(
+                        "UPDATE sub_pull_state SET paused_at='', "
+                        "current_interval=?, empty_streak=0, last_pull_at='' "
+                        "WHERE sub=?", (INIT_INTERVAL, sub))
+                    revived.append(sub)
+                    continue
+                # 真死 (窗口内无新帖) → retired + 删除 (等待 ensure_sub 复活)
+                c.execute("UPDATE sub_monitor SET status='retired' WHERE sub=?", (sub,))
+                c.execute("DELETE FROM sub_pull_state WHERE sub=?", (sub,))
+                retired.append(sub)
             except ValueError:
                 pass
         c.commit()
+        if revived:
+            print(f"[sub-pull] paused 复活 {len(revived)}: {revived[:5]} (供给恢复)")
         return retired
     finally:
         c.close()
