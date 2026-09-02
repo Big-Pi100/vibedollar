@@ -224,7 +224,7 @@ def main():
         r = subprocess.run(
             ["/opt/vibedollar/venv/bin/python",
              os.path.join(HERE, "sub_operator.py"), "--subscribe"],
-            capture_output=True, text=True, timeout=180)
+            capture_output=True, text=True, timeout=540)  # 2026-09-02: 订阅链限速
         print(r.stdout[-500:] if r.stdout else r.stderr[-400:])
     print("完成")
 

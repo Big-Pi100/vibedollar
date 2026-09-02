@@ -269,9 +269,10 @@ class PgConn:
         import psycopg2
         self._pg = psycopg2
         self._pool = _get_pg_pool()
-        # 2026-09-02 #601 P0-②: getconn timeout 5s — 池满快速失败可诊断
-        # (原无限阻塞 — 订阅线程挂死 — PoolError 难定位)
-        self._conn = self._pool.getconn(timeout=5)  # 5s 超时快速失败
+        # 2026-09-02 #601 P0-②: getconn 阻塞 (psycopg2 ThreadedConnectionPool
+        # 无 timeout 参数 — TypeError 实证) — 池已扩 40 + desc-fetch 泄漏已修
+        # — 阻塞风险低 (原 getconn())
+        self._conn = self._pool.getconn()  # 阻塞排队 (短事务释放快)
         self.row_factory = None
         self._closed = False
         self._broken = False
