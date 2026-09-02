@@ -96,17 +96,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_mat_sub_post ON materials(sub_id, post_id)
 ## 六、实施步骤（分阶段 — 每步可验证）
 
 ```
-阶段 1 (本轮): materials 表扩容 (marketing_db _SCHEMA + migrate) +
-   lead_judge_sync.py 独立服务 (领取→落库→闭合→metrics) —
-   dry-run 验证领取/落库幂等
-阶段 2: a1_judge_audit 改读本地 materials (复核不再现场 claim) +
-   C1 编排接线 (stage_2b 前/独立 cron) + mkt_check 消费 judge_sync_daily
-阶段 3 (观察): A1/A3 证据源逐步切本地 materials — 需 VPS 实测数据验证后定
+阶段 1 ✅ (2026-09-02 — VPS 真实验证): lead_judge_sync 独立服务 (领195/
+   落库195/闭合195/幂等 ✓) + 复核采样落 audits/
+阶段 2 ✅ (2026-09-02): a1_judge_audit 改读本地 + mkt_check 16 号心跳告警
+阶段 3 ✅ (2026-09-02 — VPS 部署 9 步全过): 营销管线正式表 pipeline_leads
+   (materials 295 行迁移幂等 ✓) + A1/A3 消费切 pipeline_leads (不再 MCP
+   claim — 状态机防重消费 — 真实草稿 #17/#18) + C1 stage_3 前置 judge_sync
+   + mkt_scoring (stage_2b) 退役
 ```
 
 ## 七、验收
 
-- 本地 materials 有当日落库帖（judge_sync_daily stored>0 — 巡检可见）
-- 重跑幂等（同 sub 同帖不重复入库 — unique 索引）
-- a1_judge_audit --extract 从本地读（不干扰生产领取状态）
-- mkt_check 显示 judge_sync 心跳 + 复核样本待人工
+- pipeline_leads 落库 (judge_sync_daily stored>0 — 巡检 16 号消费) ✅
+- 重跑幂等 (unique(sub_id,post_id)) ✅ VPS 实测
+- A1/A3 消费 pipeline_leads 真实草稿产出 (sparktoro/leadbomb) ✅
+- mkt_check 16 号 judge_sync 心跳 (claimed 99/stored 99/err 0) ✅
+- a1_judge_audit 从 pipeline_leads 复核 (不干扰生产领取) ✅
