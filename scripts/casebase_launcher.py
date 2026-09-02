@@ -66,6 +66,34 @@ def _load_cases() -> list[dict]:
     return out
 
 
+def _contact_ok(c: dict) -> bool:
+    """订阅前邮箱/社媒前置探测 (2026-09-02 用户指正 — 无邮箱/社媒不该订阅):
+    官网抓取 → 邮箱 (正则) 或 社媒链接 (X/LinkedIn 等) — 任一可得即通过 —
+    都无 → 不订阅 (宁缺勿假 — 订阅了也产不出邮件/触达 — 白占额度)。"""
+    url = (c.get("url") or "").strip()
+    if not url:
+        return False
+    try:
+        import importlib.util as _iu
+        import os as _os
+        _here = _os.path.dirname(_os.path.abspath(__file__))
+        _spec = _iu.spec_from_file_location(
+            "email_screen_cases", _os.path.join(_here, "email_screen_cases.py"))
+        _es = _iu.module_from_spec(_spec)
+        _spec.loader.exec_module(_es)
+        text = _es._fetch(url.rstrip("/") + "/")
+        if not text:
+            return False
+        if _es._emails(text):
+            return True
+        if _es._social_links(text):
+            return True
+        return False
+    except Exception:  # noqa: BLE001
+        # 探测失败 (网络/限流) — 保守跳过 (不阻塞 launcher — 下轮再试)
+        return False
+
+
 def _already_subscribed(conn, name: str) -> bool:
     """已订阅/已登记过滤 — name 出现在 product_subs.product 或
     subscriptions.case_name 前缀。"""
@@ -148,7 +176,18 @@ def main():
     # 通用话术 → 订阅搜索跑偏全噪音 — 宁可少订阅不可假订阅)
     cands = [c for c in cands if c["words"] >= 20]
     cands.sort(key=lambda c: c["words"], reverse=True)
-    picks = cands[: args.n]
+    # 2026-09-02 用户指正: 无邮箱/社媒不订阅 — 前置探测 (官网抓取 — 逐
+    # 个探测 picks 数 — 不通过的剔除 — 不足补位下轮)
+    picks = []
+    for c in cands:
+        if len(picks) >= args.n:
+            break
+        if not _contact_ok(c):
+            print(f"  ⏭️ {c['name']}: 无邮箱/社媒 (官网探测) — 不订阅")
+            continue
+        picks.append(c)
+    if len(picks) < args.n:
+        print(f"  ⚠️ 探测后仅 {len(picks)} 个可达 (阈值 {args.n} — 下轮补)")
 
     print(f"案例库 {len(cases)} | 过滤后候选 {len(cands)} | 本次选 {len(picks)}")
     if args.dry_run:
