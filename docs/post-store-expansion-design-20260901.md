@@ -41,6 +41,10 @@ VPS 磁盘预算（2026-09-01 确认——系统盘 80GB——post_store 预算 
 
 ## 三、sub 覆盖策略（分层——容量内尽可能多）
 
+> ⚠️ **2026-09-02 用户定稿取代**：本节 L1/L2/L3 分层（知识驱动——人工+LLM
+> 选 sub）已被 §5.6 双轨储备架构取代（全量注册表 + 热度/命中动态分层——
+> 关键词不预设——vibe 客户各行业）。本节保留作历史 + 容量估算依据。
+
 ```
 L1 核心（需求信号密集——30 sub——2026-09-01 Arctic 实测 90 天量级）:
   SaaS 33.4k | smallbusiness 22.9k | SideProject ~123k* | buildinpublic 12.6k |
@@ -95,46 +99,81 @@ chat 形态: 输入产品介绍 → 即时相关线索（池大是前提——66
 📋 待续: L2/L3 sub 覆盖扩层（容量监控触发 — 见系统审查 20260902）
 ```
 
-## 五.6、数据驱动 sub 目录 + 信号/复活机制（2026-09-02 rereview 定稿）
+## 五.6、数据驱动 sub 目录 + 双轨储备架构（2026-09-02 用户定稿）
 
 ```
-问题: ① L1/行业矩阵 sub 清单 = 知识驱动 (人工+LLM) — 有盲猜成分
-      ② sub_pull 淘汰 (信号 1 sub_feedback 产出低 → pause→retire) 用产品
-         匹配率判死供给健康 sub — 信号因客户产品不同 — 误杀共享 sub
-      ③ 缺复活机制 (retire 后无自动回来通道)
+⚠️ 本节替代早前 463de2e 的"营销词过滤 + L1 为主"结论 — 用户指正: vibe
+客户 = 所有行业初创公司 (户外帐篷/厨房用品/软件/蛋糕...) — 不局限
+SaaS/marketing — 关键词不预设 — 扩池按热度 + 订阅动态, 非营销词窄集。
+```
 
-修复 (A1/A3/B — 本次实施):
-  A1 product_match 入池按帖 sub 聚合 → record_sub (V3 生产写入方恢复 —
-     两路径: 打分/交还 — sub_feedback 计数真实累计)
-  A3 sub_pull._check_pause_signals 移除信号 1 (产品信号不判拉停 — 只按
-     供给侧: 空结果/窗口无新帖) + _finalize_paused retire 前查 post_store
-     是否重新有新帖 → 有则复活 active (供给侧恢复) — 真死才 retire
-     — retire 后 ensure_sub (词搜/扩池/L1 stage_6) 重新发现即复活
-  B  sub_catalog (scripts/sub_catalog.py + marketing.db 表): Arctic
-     /api/subreddits/search?min/max_subscribers 枚举全量 sub 目录 (实测
-     200 — 数据驱动非盲猜) → 营销关键词过滤 (41 词 topic_hit) →
-     落 sub_catalog (subscribers/created/topic_score) → --verify 试拉 90d
-     帖量 (密度实证) → 选入 L2/L3 扩层
+### 5.6.1 sub_catalog = 全量 sub 注册表（非过滤窄集）
 
-sub 信号分层 (架构定稿):
-  拉取侧 (sub_pull — 产品无关): 供给侧新鲜度 (帖量/空结果) 决定拉取频率
-    与停拉 — 与产品无关 — sub 全量拉下正确工作
-  保留侧 (decide_sub — 产品聚合): sub_feedback 全局聚合 (sub 主键无产品
-    维度 — 单产品退订不清零) — 产品匹配率只影响优先级/观测 — 不删
-    sub_pull_state — 复活靠 ensure_sub 重新发现
+```
+目的: 完整 sub 清单 — name + 活跃度 + 简介 (真实 Reddit 热度 — 非 post_store
+      反推) — 供订阅匹配 + 储备分层依据
+数据: Arctic subreddits/search 返回全字段 (实测 200):
+      display_name / subscribers / active_user_count (真实活跃度) /
+      description + public_description (简介) / title / created_utc / over18
+入库: 全量 (剔 NSFW/黑名单即可 — 关键词不预设不过滤)
+      topic_kw 降级为【标注】(可选项 — 仅供人工参考 — 不挡入库)
+更新频率: 低频 (月度级可接受 — 数天分片慢拉 OK — sub 清单不需经常变动)
+      — 探索增量更新可能 (Arctic _meta/retrieved_on)
+```
 
-数据驱动验证结论 (2026-09-02 VPS — 463de2e):
-  ❌ Arctic subreddits/search 免费层限流严重: 连续请求即 422 — 大区间
-     (5k-50k) 立即拒绝 — sub_catalog 枚举可行但限流受限 (已加 422 退避
-     15s 重试 — 可选慢速用)
-  ✅ 替代数据 (post_store 高频 sub top 25): 18+ 已被 L1 覆盖 (SideProject
-     16475/SaaS 10589/smallbusiness 9520...) — 扩池 L1 选对了 — L2 增量
-     候选少 (AI_Agents/startups 等少数)
-  → 【扩池供给已充足 — L1 为主】— L2 扩层增量有限 — sub_catalog 作
-    慢速补充工具 (限流窗口内) 或接受 L1 为主 (数据证明足够)
+### 5.6.2 储备双轨（post_store 两窗口 — 核心定稿）
+
+```
+🟢 7 天浅储备 = 【热度高的 sub】(subscribers/active_users 大 — 广谱):
+   任意行业客户订阅第一时间有【基础结果】— 轻量轮拉
+🔵 90 天深储备 = 【被订阅产品高命中的 sub】(该产品需求信号完整历史):
+   深度拉取 + 持续补给 (60s tick / stage_6)
+
+动态调整 (热度 ↔ 命中联动):
+  热度高 sub + 被订阅产品高命中 → 升级 90 天深储备
+  命中低 (高热度但无产品订阅命中) → 保持/降回 7 天浅储备
+  (90 天窗口持续补给; 7 天窗口轻量轮拉 — 容量不浪费在低命中深度)
+
+90 天 vs 7 天 = 两层储备 (非替换): 热度高 = 广谱浅储备; 产品命中高 =
+  深度储备 — 热度 + 命中联动决定升降级
+```
+
+### 5.6.3 订阅驱动（动态匹配 — 关键词不预设）
+
+```
+客户订阅产品 (帐篷/厨房/软件/蛋糕...) → 产品描述匹配 sub 目录:
+  - 相关 sub 已在储备 (7/90 天) → 评估命中 → 高命中升级 90 天
+  - 相关 sub 欠缺 → 补拉 (先 7 天浅储备 → 命中高再升 90 天深储备)
+机制: M-sub LLM 扩 sub (订阅时) + sub_catalog 目录查询 (补数据) 结合
+```
+
+### 5.6.4 sub 信号分层（保留 — 早前定稿）
+
+```
+拉取侧 (sub_pull — 产品无关): 供给侧新鲜度 (帖量/空结果) 决定拉取频率
+  与停拉 — 与产品无关 — 双轨储备下正确工作 (A3: 移除产品信号判停 —
+  retire 前供给复活检查 — 已实施 5a0fe76)
+保留侧 (decide_sub — 产品聚合): sub_feedback 全局聚合 — 产品匹配率影响
+  储备层级 (升降 7/90 天) 与优先级 — 不删 sub_pull_state
+```
+
+### 5.6.5 实施状态
+
+```
+✅ 已实施: sub_catalog.py 游标翻页 (created_utc+after — 零 422 实测) +
+   topic 标注函数 + verify 帖量 (8618c3b/3764bed)
+✅ 已实施: A1 record_sub 恢复 + A3 复活机制 (5a0fe76)
+📋 待改 (对齐 5.6.1-5.6.3 定稿):
+  B1 sub_catalog 去营销词过滤 → 全量注册表 (加 active_users/public_description)
+  B2 储备双轨调度: 热度 top → 7 天浅储备; 命中 sub → 90 天深储备;
+     热度↔命中联动升降级 (替代当前 L1 硬编码 90 天一刀切)
+  B3 订阅驱动补拉: 产品匹配目录 → 欠缺补 7 天 → 高命中升 90 天
+  ⚠️ 早前"营销词过滤 + L1 为主"方向作废 — 见本节头
 ```
 
 ## 六、待确认
 
-1. VPS 磁盘容量（决定 sub 覆盖数——L1/L2/L3 分层）
-2. 首期 sub 清单（L1 30-50 个——先跑通——再扩 L2/L3）
+1. VPS 磁盘容量（决定双轨储备规模——活跃 top N 的 7 天窗口 + 命中 sub 的 90 天窗口）
+2. 热度阈值（subscribers/active_users 多少算"热度高"入 7 天储备）
+3. 命中阈值（产品匹配后多高命中升 90 天）
+4. sub 目录更新频率（月度? 或增量 _meta 检测）
