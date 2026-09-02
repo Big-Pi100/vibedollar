@@ -122,6 +122,16 @@ sub 信号分层 (架构定稿):
   保留侧 (decide_sub — 产品聚合): sub_feedback 全局聚合 (sub 主键无产品
     维度 — 单产品退订不清零) — 产品匹配率只影响优先级/观测 — 不删
     sub_pull_state — 复活靠 ensure_sub 重新发现
+
+数据驱动验证结论 (2026-09-02 VPS — 463de2e):
+  ❌ Arctic subreddits/search 免费层限流严重: 连续请求即 422 — 大区间
+     (5k-50k) 立即拒绝 — sub_catalog 枚举可行但限流受限 (已加 422 退避
+     15s 重试 — 可选慢速用)
+  ✅ 替代数据 (post_store 高频 sub top 25): 18+ 已被 L1 覆盖 (SideProject
+     16475/SaaS 10589/smallbusiness 9520...) — 扩池 L1 选对了 — L2 增量
+     候选少 (AI_Agents/startups 等少数)
+  → 【扩池供给已充足 — L1 为主】— L2 扩层增量有限 — sub_catalog 作
+    慢速补充工具 (限流窗口内) 或接受 L1 为主 (数据证明足够)
 ```
 
 ## 六、待确认
