@@ -176,17 +176,25 @@ SaaS/marketing — 关键词不预设 — 扩池按热度 + 订阅动态, 非营
    90 天名单建议 43 (≥500帖); 小命中 sub 走 7 天浅储备观察
 ✅ 调查: Arctic 增量检测 = _meta.num_posts_updated_at 批次戳 (全库统一
    2026-06-29/07-27 — 月度刷新) — 1 请求探测批次戳变化才重扫目录
-📋 待改 (对齐 5.6.1-5.6.3 定稿):
-  B1 sub_catalog 去营销词过滤 → 全量注册表 (加 active_users/public_description
-     + num_posts 热度 — 7 天浅储备按 num_posts 纯热度排序)
-  B2 储备双轨调度: 热度 top (num_posts) → 7 天浅储备; 命中 ≥3 产品 +
-     帖量 ≥500 → 90 天深储备; 动态清单巡检 (每日命中统计 — 升降级)
-  B3 订阅驱动补拉: 产品匹配目录 → 欠缺补 7 天 → 高命中升 90 天
+✅ 已实现 (843ddd8): 双轨储备 D1-D4 + B1
+   D1 sub_reserve 表 (sub/tier shallow|deep/none + hit_products/pooled_posts)
+   D2 cleanup_expired 按 tier 分窗口 (deep 90 天 / 其余 7 天 — 实测: deep
+      20 天帖保留 — shallow 删)
+   D3 reserve_sync 8h 巡检 (命中≥3 + 入池≥500 → deep; 被命中+热度 → shallow;
+      动态升降级 — 实测: SideProject/SaaS deep / small shallow)
+   D4 v3_scheduler 8h 接线 (RESERVE_INTERVAL — run_log reserve) + --reserve CLI
+   B1 sub_catalog 全量注册表 (去营销词过滤 — +active_users/num_posts/
+      public_description — topic_kw 降标注)
+📋 待续:
+  B2 浅储备拉取调度 (shallow sub 7 天窗口轮拉 — 频率/覆盖容量实测调)
+  B3 订阅驱动补拉 (产品匹配目录 → 欠缺补拉 — 见 5.6.3)
+  sub_catalog 全量首扫 (VPS 慢拉 — 月度级 — 批次戳增量)
+  deep 名单首灌 (VPS 跑 reserve_sync --once — 从现有命中数据分层)
   ⚠️ 早前"营销词过滤 + L1 为主"方向作废 — 见本节头
 ```
 
 ## 六、待确认
 
-1. 90 天深储备名单：命中 ≥3 产品 + 帖量 ≥500 = 43 sub（L1 27 + 非 L1 16）——是否采纳
-2. 7 天浅储备规模：num_posts 热度 top N（N 按容量——8GB 起步）
-3. 动态清单巡检频率（每日命中统计——每日/低频）
+1. ✅ 90 天深储备规则定稿: 命中 ≥3 产品 + 入池 ≥500 (动态 — 符合即入)
+2. ✅ 7 天浅储备定稿: num_posts 热度 top N (N 按容量 — 8GB 起步 — SHALLOW_TOP_N=500)
+3. ✅ 动态清单巡检频率定稿: 8h (v3_scheduler reserve 段)
