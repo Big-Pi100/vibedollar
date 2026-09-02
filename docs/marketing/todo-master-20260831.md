@@ -73,7 +73,34 @@
 | #598 | 巡检加 post_store 容量项（接近预算告警——8GB/133万帖 起步）| 📋 随扩池实施 |
 | **#599** | 案例库官网 url 补全（敲门砖重建前置——2026-09-02）——485 案例 221 无 url（官网不可得→邮箱探测无输入→14 cold 全退订）——`casebase_url_fill.py`（域名候选 + HTTP 验证——宁缺勿猜——本地 3/5 验证通过——Cloudflare 拦需 VPS）——含后缀 18 优先 | 🔄 工具就绪（已提交）——**VPS 批量（--limit 20）→ 全量 221 排期**——回填后 launcher 前置探测重建可触达 cold |
 | **#600** | **launcher 触达闸**（2026-09-02 用户指正——无 url/邮箱/社媒不该进订阅）——`_contact_ok` 已修: ①url 缺失→跳过 ②多路径（/contact/privacy/about）探测邮箱/社媒——任一可得即订阅——探测失败保守跳过——**email_screen 抓取与订阅流程打通**（不再订不可触达——14 个教训）| ✅ 已修（编译通过——VPS 跑 launcher --dry-run 验证过滤效果）|
-| **#601** | **服务端 PG 连接池耗尽**（2026-09-02 诊断——订阅重建唯一阻塞）——MCP vibe_subscribe 失败 = psycopg PoolError（getconn 超时——desc-fetch 等长任务占用连接——主程序侧——非营销）——订阅链连续调用撞池 | 📋 主程序排期（连接池调大/泄漏排查）——营销侧低峰重试（治标——非根因）|
+| **#601** | **服务端 PG 连接池耗尽**（2026-09-02 诊断——订阅重建唯一阻塞）——MCP vibe_subscribe 失败 = psycopg PoolError（getconn 超时）——**根因: desc_fetch 连接泄漏**（详见下——主程序侧）| 📋 主程序排期（修复方案已详述——见下）——营销侧低峰重试（治标——非根因）|
+
+**#601 详细修复方案（2026-09-02 落——主程序实施）**:
+```
+根因（代码实证）:
+  连接池 ThreadedConnectionPool(1, 20)（db.py L260）——getconn 阻塞（L270）
+  fetch_and_save_desc（desc_fetch.py L117-155）:
+    ① 自建 db_conn()（L122）——函数体含网络抓取 fetch_product_desc
+       （L129——HTTP 12s+）+ LLM _gen_sd_json（L148——30s）
+    ② 【无 try/finally close】——成功 L153 return 前不关——异常 L154 也不关
+       → 每次 desc-fetch 泄漏 1 连接（占 10-40s 阻塞期）
+    ③ 订阅时并发触发（mcp_server L817 线程非阻塞）→ 多个 desc-fetch 占满 20
+修复 5 项:
+  P0-① desc_fetch 连接归还（根因）: fetch_and_save_desc 改 try/finally——
+     自建连接（conn is None）用完必 close（成功/异常路径都关）——
+     外部传入不关（调用方负责）——一行级
+  P0-② 连接池扩容 + 超时（缓冲）: ThreadedConnectionPool(1,20) → max 40
+     （2核8GB 可行）+ getconn timeout（如 5s——池满快速失败可诊断非悬挂）
+  P1-③ desc-fetch 并发限流: mcp_server L817 触发处信号量/锁（全局并发 ≤3
+     ——防批量叠加占池）——或串行触发
+  P1-④ 池占用巡检: ops_check 加 pg_stat_activity 计数（active+idle >15 告警
+     ——池健康可见——防再发）
+  P2-⑤ 泄漏审计: 203 处 db_conn 全量查（异常路径 return 前漏 close 的——
+     desc_fetch 同类）——建「连接归还审计」
+验证: 并发 20+ desc-fetch → 池不耗尽 / 单测成功+异常都 close / 巡检 <15 /
+      营销 launcher 订阅重建恢复
+最小集（立即解阻塞）: P0-① + P0-②
+```
 
 **实施注意（2026-09-02 review）**: ①验证在 VPS 跑（本地 urllib 被 Cloudflare 拦——误判未通过）②多词名（~106）需搜索/Reddit 源（排期）③验证不通过不填（宁缺勿猜——Truebase 错配教训）
 
