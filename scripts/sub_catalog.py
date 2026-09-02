@@ -188,23 +188,32 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
                 if not name or name.lower() in BLOCK_SUB or r.get("over18"):
                     skipped += 1
                     continue
+                # 2026-09-03 定稿: 去营销词过滤 — 全量入库 (注册表 — 客户
+                # 各行业) — topic_kw 降级为标注 (仅供参考 — 不挡入库)
                 kw, score = _topic_hit(name)
-                if score == 0:
-                    skipped += 1  # 非营销话题 — 不入目录 (宁缺勿猜)
-                    continue
+                meta = r.get("_meta") or {}
+                num_posts = int(meta.get("num_posts") or -1)
+                pub_desc = str(r.get("public_description") or "")[:2000]
+                act = r.get("active_user_count")
+                act = int(act) if isinstance(act, int) else -1
                 if dry:
-                    print(f"  [dry] r/{name} subs={subs} kw={kw} score={score}")
+                    print(f"  [dry] r/{name} subs={subs} posts={num_posts} "
+                          f"kw={kw or '-'}")
                     page_added += 1
                     continue
                 mk.execute(
                     "INSERT INTO sub_catalog (display_name, subscribers, "
-                    "created_utc, over18, topic_kw, topic_score, fetched, "
-                    "listed_at, updated_at) VALUES (?,?,?,?,?,?,0,?,?) "
+                    "active_users, num_posts, public_description, created_utc, "
+                    "over18, topic_kw, topic_score, fetched, listed_at, "
+                    "updated_at) VALUES (?,?,?,?,?,?,?,?,?,0,?,?) "
                     "ON CONFLICT(display_name) DO UPDATE SET subscribers="
-                    "excluded.subscribers, topic_kw=excluded.topic_kw, "
+                    "excluded.subscribers, active_users=excluded.active_users, "
+                    "num_posts=excluded.num_posts, public_description=excluded."
+                    "public_description, topic_kw=excluded.topic_kw, "
                     "topic_score=excluded.topic_score, updated_at=excluded."
                     "updated_at",
-                    (name, subs, int(r.get("created_utc") or 0),
+                    (name, subs, act, num_posts, pub_desc,
+                     int(r.get("created_utc") or 0),
                      1 if r.get("over18") else 0, kw, score, now, now))
                 page_added += 1
             added += page_added

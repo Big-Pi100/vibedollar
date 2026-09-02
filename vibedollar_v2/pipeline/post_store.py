@@ -21,6 +21,7 @@ ROOT = Path(__file__).parent.parent.parent  # vibedollar_v2/ 的上级 = 仓库�
 DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 
 POST_WINDOW_DAYS = 90  # 90 天滚动窗口 (V3 §3.4)
+SHALLOW_WINDOW_DAYS = 7  # 2026-09-03 双轨: 7 天浅储备窗口 (shallow/none — 用户定稿)
 BODY_TRUNCATE = 40000   # body 截断 (Reddit selftext 官方上限 40000 — 完整保存)
 
 
@@ -99,6 +100,16 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
         kw TEXT DEFAULT '',
         score INTEGER DEFAULT 0,
         fetched_at TEXT)""")
+    # 2026-09-03 双轨储备 (用户定稿 — post-store-expansion-design §5.6):
+    # sub_reserve — 每 sub 储备层 (7 天浅 = 热度; 90 天深 = 命中≥3+帖量≥500)
+    # cleanup_expired 按 tier 分窗口删 — 8h 巡检动态升降 (见 reserve_sync)
+    c.execute("""CREATE TABLE IF NOT EXISTS sub_reserve (
+        sub TEXT PRIMARY KEY,
+        tier TEXT DEFAULT 'shallow',      -- shallow(7天) / deep(90天) / none
+        hit_products INTEGER DEFAULT 0,   -- 命中产品数 (lead_pool 实际入池)
+        pooled_posts INTEGER DEFAULT 0,   -- 入池帖数
+        heat_posts INTEGER DEFAULT 0,     -- Arctic num_posts (热度 — 纯热度入 7 天)
+        updated_at TEXT)""")
     if not is_pg():
         c.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS comment_store_fts
                      USING fts5(body)""")
@@ -198,16 +209,114 @@ def _rebuild_fts(c: sqlite3.Connection) -> None:
 
 
 def cleanup_expired(now_ts: int | None = None) -> int:
-    """90 天滚动: 删除过期帖 + FTS 全量重建。返回删除数。"""
+    """储备层滚动清理 (2026-09-03 双轨): 按 sub_reserve.tier 分窗口删。
+
+    - deep (90 天深储备 — 命中≥3+帖量≥500): 删 >90 天 (完整需求历史)
+    - shallow/none (7 天浅储备 — 纯热度/未储备): 删 >7 天 (轻量窗口 —
+      容量控制 — 8GB 起步覆盖 num_posts top N)
+    无 sub_reserve 记录 → 默认 shallow (7 天 — 防未评估 sub 占 90 天容量)。
+    """
     now_ts = now_ts or int(time.time())
-    cutoff = now_ts - POST_WINDOW_DAYS * 86400
     c = _conn()
     try:
-        cur = c.execute("DELETE FROM post_store WHERE created_utc < ?", (cutoff,))
-        if cur.rowcount:
+        # 90 天窗口 (deep) + 7 天窗口 (shallow/none) 两组删除
+        deep_cutoff = now_ts - POST_WINDOW_DAYS * 86400      # 90 天
+        shallow_cutoff = now_ts - SHALLOW_WINDOW_DAYS * 86400  # 7 天
+        n = 0
+        # deep sub: 删 90 天前
+        cur = c.execute(
+            "DELETE FROM post_store WHERE created_utc < ? AND sub IN "
+            "(SELECT sub FROM sub_reserve WHERE tier='deep')",
+            (deep_cutoff,))
+        n += cur.rowcount
+        # 非 deep (shallow/none/未记录): 删 7 天前 — 保留 deep 90 天窗口
+        cur2 = c.execute(
+            "DELETE FROM post_store WHERE created_utc < ? AND sub NOT IN "
+            "(SELECT sub FROM sub_reserve WHERE tier='deep')",
+            (shallow_cutoff,))
+        n += cur2.rowcount
+        if n:
             _rebuild_fts(c)
         c.commit()
-        return cur.rowcount
+        return n
+    finally:
+        c.close()
+
+
+# ── 双轨储备动态名单 (2026-09-03 用户定稿 — §5.6) ─────────────
+DEEP_MIN_PRODUCTS = 3    # 90 天深储备: 命中 ≥3 产品
+DEEP_MIN_POOLED = 500    # + 入池帖量 ≥500 (防长尾小命中占深储备)
+SHALLOW_TOP_N = 500      # 7 天浅储备: num_posts 热度 top N (容量 8GB 起步 —
+                         # 500×7天×~6KB ≈ 实测后调 — 巡检记录覆盖)
+
+
+def reserve_sync() -> dict:
+    """8h 动态名单巡检 (用户定稿): 从 lead_pool 实际命中统计 → sub_reserve
+    分层 (deep = 命中≥3 + 帖量≥500; shallow = 其余被命中 + 热度 top N)。
+
+    deep 名单动态: 符合规则即入 (新订阅命中 → 升 90 天); 跌出 (命中<3 持续)
+    降回 — 不手工维护。巡检频率 8h (v3_scheduler run 或独立 cron)。
+    返回 {deep_n, shallow_n, upgraded, downgraded}。"""
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    c = _conn()
+    try:
+        # ① 命中统计 (lead_pool 实际入池 — sub → 产品数/入池帖数)
+        hits = c.execute(
+            "SELECT subreddit, COUNT(DISTINCT sub_id), COUNT(*) FROM lead_pool "
+            "WHERE subreddit != '' GROUP BY subreddit").fetchall()
+        hit_map = {str(r[0]): (int(r[1]), int(r[2])) for r in hits}
+        # ② 全部候选 sub (被命中 + 当前在 reserve)
+        subs = set(hit_map.keys())
+        for (s,) in c.execute("SELECT sub FROM sub_reserve").fetchall():
+            subs.add(str(s))
+        # ③ 现有 deep 集 (跌出判定基准)
+        prev_deep = {str(r[0]) for r in c.execute(
+            "SELECT sub FROM sub_reserve WHERE tier='deep'").fetchall()}
+        new_deep, new_shallow = set(), set()
+        for s in subs:
+            prod, pooled = hit_map.get(s, (0, 0))
+            if prod >= DEEP_MIN_PRODUCTS and pooled >= DEEP_MIN_POOLED:
+                new_deep.add(s)
+            elif s in hit_map:  # 被命中但未达 deep → shallow (7 天观察)
+                new_shallow.add(s)
+        # ④ 热度 top N 补 shallow (纯热度 — num_posts — 未命中但也储备)
+        # (热读来自 post_store 已有帖的 sub 近似 — 完整 num_posts 需 Arctic)
+        heat = c.execute(
+            "SELECT sub, COUNT(*) FROM post_store GROUP BY sub "
+            "ORDER BY COUNT(*) DESC LIMIT ?", (SHALLOW_TOP_N,)).fetchall()
+        for s, cnt in heat:
+            if s not in new_deep:
+                new_shallow.add(str(s))
+        # ⑤ 落库 (upsert tier)
+        for s in new_deep:
+            prod, pooled = hit_map.get(s, (0, 0))
+            c.execute(
+                "INSERT INTO sub_reserve (sub, tier, hit_products, "
+                "pooled_posts, updated_at) VALUES (?, 'deep', ?, ?, ?) "
+                "ON CONFLICT(sub) DO UPDATE SET tier='deep', "
+                "hit_products=?, pooled_posts=?, updated_at=?",
+                (s, prod, pooled, now, prod, pooled, now))
+        for s in new_shallow:
+            prod, pooled = hit_map.get(s, (0, 0))
+            c.execute(
+                "INSERT INTO sub_reserve (sub, tier, hit_products, "
+                "pooled_posts, updated_at) VALUES (?, 'shallow', ?, ?, ?) "
+                "ON CONFLICT(sub) DO UPDATE SET tier='shallow', "
+                "hit_products=?, pooled_posts=?, updated_at=?",
+                (s, prod, pooled, now, prod, pooled, now))
+        # ⑥ 跌出 deep → shallow (保留记录 — 窗口降 7 天)
+        dropped = prev_deep - new_deep
+        for s in dropped:
+            prod, pooled = hit_map.get(s, (0, 0))
+            c.execute(
+                "UPDATE sub_reserve SET tier='shallow', hit_products=?, "
+                "pooled_posts=?, updated_at=? WHERE sub=?",
+                (prod, pooled, now, s))
+        c.commit()
+        upgraded = new_deep - prev_deep
+        return {"deep_n": len(new_deep), "shallow_n": len(new_shallow),
+                "upgraded": sorted(upgraded)[:20],
+                "downgraded": sorted(dropped)[:20]}
     finally:
         c.close()
 

@@ -48,6 +48,7 @@ except Exception as _m_err:  # noqa: BLE001 — 邮件模块缺失不阻断调�
 
 PIPELINE_INTERVAL = 1800     # 产品侧匹配打分 30min
 DAILY_INTERVAL = 86400       # 换血/承诺 每日
+RESERVE_INTERVAL = 8 * 3600  # 2026-09-03: 双轨储备名单巡检 8h (用户定稿)
 # V2 复兴阶段 2 (用户 review P1-1 修复建议): 词驱动循环硬超时 —
 # 对齐词搜 R8/backfill 300s; 超时未处理订阅下轮继续 (scored_posts 断点防重)
 PIPELINE_TIMEOUT_SEC = 300
@@ -616,9 +617,10 @@ def scheduler_loop():
     """常驻调度: 60s 拉取 + 30min 管线/词搜/守卫 + 每日。全闭环明细打点。"""
     from vibedollar_v2.pipeline import run_log
     cfg = _cfg()
-    print("[v3-scheduler] 启动 (pull 60s / pipeline 30min / words 30min / daily 24h)")
+    print("[v3-scheduler] 启动 (pull 60s / pipeline 30min / words 30min / reserve 8h / daily 24h)")
     last_pipeline = 0
     last_words = 0
+    last_reserve = 0  # 2026-09-03: 双轨储备名单巡检 8h
     # R34: 持久化断点 (读上次 daily) — 原 time.time() 重启即顺延 24h →
     # 频繁部署 daily 长期空窗 (08-25 16:29 后 31h+ 实证)
     last_daily = _load_last_daily()
@@ -724,6 +726,20 @@ def scheduler_loop():
             except Exception as e:  # noqa: BLE001
                 run_log.log("daily", False, "run_daily", str(e)[:200])
             last_daily = now
+        # 5. 双轨储备名单巡检 (8h — 2026-09-03 用户定稿: 动态清单 —
+        # 命中≥3+帖量≥500 → 90 天深; 热度 → 7 天浅; 升降级自动)
+        if now - last_reserve >= RESERVE_INTERVAL:
+            try:
+                from vibedollar_v2.pipeline.post_store import reserve_sync
+                rs = reserve_sync()
+                run_log.log("reserve", True,
+                            f"deep={rs.get('deep_n', 0)} "
+                            f"shallow={rs.get('shallow_n', 0)} "
+                            f"upgraded={len(rs.get('upgraded', []))} "
+                            f"downgraded={len(rs.get('downgraded', []))}")
+            except Exception as e:  # noqa: BLE001
+                run_log.log("reserve", False, "reserve_sync", str(e)[:200])
+            last_reserve = now
         # 保留清理 (每天一次)
         try:
             run_log.cleanup()
@@ -746,6 +762,9 @@ if __name__ == "__main__":
         print(json.dumps(run_word_searches(), ensure_ascii=False, indent=1)[:2000])
     elif "--daily" in sys.argv:
         print(json.dumps(run_daily(_cfg()), ensure_ascii=False, indent=1)[:2000])
+    elif "--reserve" in sys.argv:
+        from vibedollar_v2.pipeline.post_store import reserve_sync
+        print(json.dumps(reserve_sync(), ensure_ascii=False, indent=1)[:2000])
     elif "--daemon" in sys.argv:
         scheduler_loop()
     else:
