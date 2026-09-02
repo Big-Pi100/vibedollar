@@ -81,6 +81,9 @@ def _subscribe_chain(mk, mc, dry_run: bool) -> int:
         # 敲门砖); warn(不在案例库)/'' = 正常冷门轨。2026-08-31 review:
         # 原实现把 blocked/warn 都路由 COMP_KEY — 错误 (blocked 应拒绝 —
         # warn 应正常敲门砖 — comp 监控由 comp_01 领域订阅承担非逐产品)
+        import time as _t
+        _t.sleep(13)  # 2026-09-02: free tier 限速 5 req/60s — 每次订阅间
+                      # 隔 ≥12s (list_subs 已耗配额 — PoolError/超限根因)
         from merge_case_to_sub import _competitor_check
         flag, comp_name = _competitor_check(product)
         if flag == "blocked":
@@ -102,6 +105,8 @@ def _subscribe_chain(mk, mc, dry_run: bool) -> int:
                 n = len([x for x in subs if x.get("status") == "active"])
             except Exception:  # noqa: BLE001
                 continue
+            time.sleep(13)  # 2026-09-02: free tier 5 req/60s — list_subs
+                            # 8 key 循环也限速 (批量超限根因)
             if n < best_n:
                 best_key, best_n = k, n
         if not best_key:
