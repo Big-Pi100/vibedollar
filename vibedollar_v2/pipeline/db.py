@@ -257,7 +257,9 @@ def _get_pg_pool():
     global _PG_POOL
     if _PG_POOL is None:
         import psycopg2.pool
-        _PG_POOL = psycopg2.pool.ThreadedConnectionPool(1, 20, _PG_DSN)
+        # 2026-09-02 #601 P0-②: 扩容 20→40 (desc-fetch 泄漏缓冲) — 原
+        # 20 池 + desc-fetch 泄漏 → PoolError (订阅并发)
+        _PG_POOL = psycopg2.pool.ThreadedConnectionPool(1, 40, _PG_DSN)
     return _PG_POOL
 
 
@@ -267,7 +269,9 @@ class PgConn:
         import psycopg2
         self._pg = psycopg2
         self._pool = _get_pg_pool()
-        self._conn = self._pool.getconn()  # 阻塞排队 (短事务释放快)
+        # 2026-09-02 #601 P0-②: getconn timeout 5s — 池满快速失败可诊断
+        # (原无限阻塞 — 订阅线程挂死 — PoolError 难定位)
+        self._conn = self._pool.getconn(timeout=5)  # 5s 超时快速失败
         self.row_factory = None
         self._closed = False
         self._broken = False

@@ -308,6 +308,12 @@ def main():
     if bp and not bp.get("err"):
         _bp_parts = [f"{_s} {_v['n24h']}次" for _s, _v in list(bp.items())[:6]]
         L.append(f"## 文章爬虫抓取 24h: " + (" | ".join(_bp_parts) if _bp_parts else "无"))
+    # 8.7b PG 连接巡检 (#601 P1-④)
+    pgc = d.get("pg_conn", {}) or {}
+    if pgc and not pgc.get("err"):
+        _w = "🔴" if pgc.get("warn") else "✅"
+        L.append(f"## PG 活动连接: {_w} {pgc.get('n', '?')}/40"
+                 + (" (池接近满 — 检查 desc-fetch 泄漏)" if pgc.get("warn") else ""))
     # 8.7 sitekw 效果回读 (#28 — 2026-09-01 — B5 效果反馈环)
     sk = d.get("sitekw_effect", {}) or {}
     if sk.get("has_baseline"):

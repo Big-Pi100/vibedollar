@@ -393,6 +393,25 @@ try:
 except Exception as e:
     OUT["biz"] = {"err": str(e)[:60]}
 
+# 7.8 PG 活动连接巡检 (#601 P1-④ — 2026-09-02 — 连接池健康可见)
+# pg_stat_activity 计数 — >15 告警 (池 40 — desc-fetch 泄漏曾占满 20)
+try:
+    import os as _os_pg
+    _os_pg.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
+    _os_pg.environ.setdefault("VIBEDOLLAR_PG_DSN",
+        "postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar")
+    import sys as _sys_pg
+    _sys_pg.path.insert(0, "/opt/vibedollar")
+    from vibedollar_v2.pipeline.db import db_conn as _pgc
+    _pg = _pgc()
+    _n = _pg.execute(
+        "SELECT COUNT(*) FROM pg_stat_activity WHERE datname='vibedollar'"
+    ).fetchone()[0]
+    _pg.close()
+    OUT["pg_conn"] = {"n": _n, "warn": _n > 15}
+except Exception as e:
+    OUT["pg_conn"] = {"err": str(e)[:60]}
+
 # 8. SEO/GEO 每日基础检查 (2026-08-22: 爬虫视角站点可访问性)
 try:
     seo = OUT.setdefault("seo", {})

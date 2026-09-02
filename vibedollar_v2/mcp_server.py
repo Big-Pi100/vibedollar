@@ -297,6 +297,9 @@ def _err(msg: str, hint: str = "") -> dict:
 
 # R4 (2026-08-25 N2 定稿): 每账号 QPS 限流 — 滑动窗口 (单进程内存;
 # 多 worker 后需共享存储 — 架构 N2 已规划 Redis)
+_DESC_FETCH_SEM = threading.Semaphore(3)  # 2026-09-02 #601 P1-③: desc-fetch
+                                             # 并发 ≤3 (防占池)
+
 _RATE_LIMIT = {"free": 5, "starter": 10, "pro": 20}
 _RATE_WINDOW = 60  # 秒
 _RATE_HIST = {}  # {api_key: deque[ts]}
@@ -814,9 +817,17 @@ def vibe_subscribe(
     # 不阻塞订阅返回; 失败降级留空 (C 存量回填/人工兜底)
     def _fetch_desc(sid: int, prod: str):
         try:
-            from vibedollar_v2.pipeline.desc_fetch import fetch_and_save_desc
-            ok = fetch_and_save_desc(sid, prod)
-            print(f"[desc-fetch] sub={sid} {prod[:20]}: {'ok' if ok else 'skip/no-tagline'}")
+            # 2026-09-02 #601 P1-③: 并发信号量 ≤3 — 防多订阅叠加占池
+            # (泄漏期 20 池 3 并发已危险 — 修复期更稳)
+            if not _DESC_FETCH_SEM.acquire(timeout=1):
+                print(f"[desc-fetch] sub={sid} 并发满 (≥3) 跳过 — 下次订阅再补")
+                return
+            try:
+                from vibedollar_v2.pipeline.desc_fetch import fetch_and_save_desc
+                ok = fetch_and_save_desc(sid, prod)
+                print(f"[desc-fetch] sub={sid} {prod[:20]}: {'ok' if ok else 'skip/no-tagline'}")
+            finally:
+                _DESC_FETCH_SEM.release()
         except Exception as e:  # noqa: BLE001
             print(f"[desc-fetch] sub={sid} err={e}")
 

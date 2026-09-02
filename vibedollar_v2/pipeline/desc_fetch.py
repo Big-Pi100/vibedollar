@@ -116,10 +116,11 @@ def _gen_sd_json(product_en: str) -> str:
 
 def fetch_and_save_desc(sub_id: int, product: str, conn=None) -> bool:
     """抓取官网简介 → 填 product_en (+ sd_json 供需) — 幂等 (已填跳过)。"""
+    _own = conn is None
+    if conn is None:
+        from vibedollar_v2.pipeline.db import db_conn
+        conn = db_conn()
     try:
-        if conn is None:
-            from vibedollar_v2.pipeline.db import db_conn
-            conn = db_conn()
         row = conn.execute(
             "SELECT product_en FROM product_subs WHERE id=?", (sub_id,)).fetchone()
         if not row:
@@ -153,6 +154,14 @@ def fetch_and_save_desc(sub_id: int, product: str, conn=None) -> bool:
         return True
     except Exception:  # noqa: BLE001 - 失败降级, 不阻塞订阅
         return False
+    finally:
+        # 2026-09-02 #601 P0-①: 自建 conn 必须归还 — 原无 close — 每次
+        # 泄漏 1 连接 (HTTP+LLM 10-40s) — 占满 20 池 (订阅并发 PoolError)
+        if _own:
+            try:
+                conn.close()
+            except Exception:  # noqa: BLE001
+                pass
 
 
 if __name__ == "__main__":
