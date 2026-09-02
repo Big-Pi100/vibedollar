@@ -271,7 +271,10 @@ def main():
             # 邮箱: 案例库 url → 官网探测
             from merge_case_to_sub import _load_case
             import re as _re
-            slug = _re.sub(r"[^a-z0-9]+", "-", (product.split("(")[0] or product).strip().lower()).strip("-")
+            # 2026-09-02 修: 分隔符 (→: — 描述 "Zernio: ..." 取产品名 —
+            # 案例文件名 zernio.yaml (原 split("(") 无效 — 超长 slug 不匹配)
+            _prod_name = (product.split(":")[0] or product).strip().lower()
+            slug = _re.sub(r"[^a-z0-9]+", "-", _prod_name).strip("-")[:60]
             try:
                 case = _load_case(slug)
             except OSError:  # 超长路径 — 案例不存在 (2026-09-02)
