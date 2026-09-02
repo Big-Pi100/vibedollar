@@ -147,29 +147,9 @@ CREATE TABLE IF NOT EXISTS bounce_suppress (
     bounce_count INTEGER DEFAULT 1,
     source TEXT DEFAULT 'fetch_inbound'   -- fetch_inbound/人工
 );
--- 2026-09-02 sub_catalog — 数据驱动扩池 sub 目录 (Arctic subreddits/search
--- 枚举 — 非 LLM 盲猜 — sub_catalog.py 填充) — 营销选 L1/L2 sub 依据:
---   display_name/subscribers/created_utc (真实目录数据) + topic_kw (营销相关
---   关键词命中) + fetched (试拉验证) + 90d_posts (帖量密度实证)
--- 2026-09-03 定稿 (post-store-expansion §5.6): 全量注册表 — 去营销词过滤 —
--- 存真实热度 (num_posts/active_users) + 简介 (public_description) — 7 天浅
--- 储备按 num_posts 热度; topic_kw 降级标注 (不挡入库)
-CREATE TABLE IF NOT EXISTS sub_catalog (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    display_name TEXT UNIQUE NOT NULL,     -- 真实 sub 名 (无 r/ 前缀)
-    subscribers INTEGER DEFAULT 0,         -- 订阅数 (目录数据 — Arctic 快照旧)
-    active_users INTEGER DEFAULT -1,       -- 活跃用户 (Arctic — 可能 null)
-    num_posts INTEGER DEFAULT -1,          -- 帖总数 (Arctic _meta — 2026-06 权威热度)
-    public_description TEXT DEFAULT '',    -- 简介 (订阅匹配数据)
-    created_utc INTEGER DEFAULT 0,         -- 建 sub 时间 (Arctic epoch)
-    over18 INTEGER DEFAULT 0,
-    topic_kw TEXT DEFAULT '',              -- 标注 (营销词命中 — 不挡入库 — 2026-09-03)
-    topic_score INTEGER DEFAULT 0,         -- 标注分数 (仅供参考)
-    fetched INTEGER DEFAULT 0,             -- 已试拉验证 (0/1)
-    posts_90d INTEGER DEFAULT -1,          -- 90 天帖量实测 (-1=未拉)
-    listed_at TEXT NOT NULL,               -- 入目录时间
-    updated_at TEXT NOT NULL
-);
+-- 2026-09-03 (B1 迁主库 — 用户定稿): sub_catalog (全量注册表) 迁主库
+-- (post_store.init_tables 建表 — 消费者 reserve_sync/B3 均主侧) — 本库
+-- 不再维护该表 (早前建的表留存量 — 无引用方 — 无害)。
 CREATE TABLE IF NOT EXISTS creation_params (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     pkey TEXT NOT NULL,                  -- 词表权重/选题阈值/模板变量
@@ -260,18 +240,6 @@ def init_db() -> None:
                            ("claimed_at", "TEXT DEFAULT ''")):
             if _col not in mcols:
                 conn.execute(f"ALTER TABLE materials ADD COLUMN {_col} {_ddl}")
-        # sub_catalog 扩容列 (2026-09-03 全量注册表 — 幂等)
-        try:
-            scols = {r[1] for r in conn.execute(
-                "PRAGMA table_info(sub_catalog)").fetchall()}
-            for _col2, _ddl2 in (("active_users", "INTEGER DEFAULT -1"),
-                                 ("num_posts", "INTEGER DEFAULT -1"),
-                                 ("public_description", "TEXT DEFAULT ''")):
-                if _col2 not in scols:
-                    conn.execute(
-                        f"ALTER TABLE sub_catalog ADD COLUMN {_col2} {_ddl2}")
-        except Exception:  # noqa: BLE001 — 表未建 (旧库) 容错
-            pass
         conn.commit()
     finally:
         conn.close()

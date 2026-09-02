@@ -5,9 +5,11 @@
 - 60s:   sub_pull.tick_once() — sub 自适应拉取 → post_store (含三态/熔断)
 - 30min: product_match.run_product_pipeline — 全部 active 订阅匹配打分 → lead_pool
 - 30min: run_word_searches — 词池排期搜索 (ArcticShift 锚点式 → post_store)
+- 30min: sub_discovery.run_for_new — B3 订阅驱动补拉 (新订阅 → catalog 匹配
+         + M-sub → 欠缺 sub 补拉 7 天浅储备 — 2026-09-03)
 - 每日:  sub_system.optimize_sub_pool 换血 + 词优化 + 承诺检查报告
 
-CLI: python -m vibedollar_v2.v3_scheduler --once / --pipeline / --words / --daily / --daemon
+CLI: python -m vibedollar_v2.v3_scheduler --once / --pipeline / --words / --daily / --daemon / --discover
 """
 import os
 from vibedollar_v2.pipeline.db import db_conn
@@ -49,6 +51,8 @@ except Exception as _m_err:  # noqa: BLE001 — 邮件模块缺失不阻断调�
 PIPELINE_INTERVAL = 1800     # 产品侧匹配打分 30min
 DAILY_INTERVAL = 86400       # 换血/承诺 每日
 RESERVE_INTERVAL = 8 * 3600  # 2026-09-03: 双轨储备名单巡检 8h (用户定稿)
+DISCOVERY_LIMIT = 2          # 2026-09-03 (B3): 每轮发现订阅数上限 (LLM ~45s/订阅
+                             # + 补拉 — 防 Arctic/LLM 风暴 — 存量多轮消化)
 # V2 复兴阶段 2 (用户 review P1-1 修复建议): 词驱动循环硬超时 —
 # 对齐词搜 R8/backfill 300s; 超时未处理订阅下轮继续 (scored_posts 断点防重)
 PIPELINE_TIMEOUT_SEC = 300
@@ -663,6 +667,24 @@ def scheduler_loop():
             last_words = now
         # 3. 管线 (30min) — 汇总 + 每订阅明细 (候选/打分/入池)
         if now - last_pipeline >= PIPELINE_INTERVAL:
+            # 3a. B3 订阅驱动补拉 (2026-09-03): 先发现补拉 (新订阅 → catalog
+            # 匹配 + M-sub → 欠缺 sub 7 天首拉) — 再跑匹配打分 — 同轮新拉
+            # 内容即可被本轮管线命中 (订阅后 ≤30min 出首结果)
+            try:
+                from vibedollar_v2.pipeline import sub_discovery
+                dr = sub_discovery.run_for_new(limit=DISCOVERY_LIMIT, cfg=cfg)
+                run_log.log("discover", True,
+                            f"checked={dr['checked']} "
+                            f"pulled_total={dr.get('pulled_total', 0)}")
+                for d in dr.get("detail", []):
+                    run_log.log("discover_sub", d.get("ok", True),
+                                product=f"sub{d.get('sub_id', '')}",
+                                detail=f"catalog={d.get('n_catalog', 0)} "
+                                       f"llm={d.get('n_llm', 0)} "
+                                       f"pulled={d.get('n_pulled', 0)}",
+                                err=str(d.get("err", ""))[:200])
+            except Exception as e:  # noqa: BLE001
+                run_log.log("discover", False, "run_for_new", str(e)[:200])
             try:
                 r = run_pipelines(cfg)
                 run_log.log("pipeline", True, f"subs={r['subs']} pooled={r['pooled']} "
@@ -765,6 +787,14 @@ if __name__ == "__main__":
     elif "--reserve" in sys.argv:
         from vibedollar_v2.pipeline.post_store import reserve_sync
         print(json.dumps(reserve_sync(), ensure_ascii=False, indent=1)[:2000])
+    elif "--discover" in sys.argv:
+        # B3 手动补跑 (部署后存量订阅消化 / 单轮调试)
+        from vibedollar_v2.pipeline.sub_discovery import run_for_new
+        _lim = 10
+        if "--limit" in sys.argv:
+            _lim = int(sys.argv[sys.argv.index("--limit") + 1])
+        print(json.dumps(run_for_new(limit=_lim, cfg=_cfg()),
+                         ensure_ascii=False, indent=1)[:3000])
     elif "--daemon" in sys.argv:
         scheduler_loop()
     else:

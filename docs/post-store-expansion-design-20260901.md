@@ -117,6 +117,11 @@ SaaS/marketing — 关键词不预设 — 扩池按热度 + 订阅动态, 非营
       description + public_description (简介) / title / created_utc / over18
 入库: 全量 (剔 NSFW/黑名单即可 — 关键词不预设不过滤)
       topic_kw 降级为【标注】(可选项 — 仅供人工参考 — 不挡入库)
+落点: 【主程序库】 (2026-09-03 B1 迁主库 — 用户定稿: 主产品数据资产 —
+      服务所有客户 — 消费者 reserve_sync 热度排名 / B3 订阅匹配 均主侧 —
+      原 marketing.db 落点 (工具历史) 作废 — sub_catalog.py 扫描改经
+      vibedollar_v2.pipeline.post_store helpers 写主库 — 与 expand_post_store
+      同模式 — 生产强制 PG)
 更新频率: 低频 (月度级可接受 — 数天分片慢拉 OK — sub 清单不需经常变动)
       — 探索增量更新可能 (Arctic _meta/retrieved_on)
 ```
@@ -185,11 +190,31 @@ SaaS/marketing — 关键词不预设 — 扩池按热度 + 订阅动态, 非营
    D4 v3_scheduler 8h 接线 (RESERVE_INTERVAL — run_log reserve) + --reserve CLI
    B1 sub_catalog 全量注册表 (去营销词过滤 — +active_users/num_posts/
       public_description — topic_kw 降标注)
-📋 待续:
-  B2 浅储备拉取调度 (shallow sub 7 天窗口轮拉 — 频率/覆盖容量实测调)
-  B3 订阅驱动补拉 (产品匹配目录 → 欠缺补拉 — 见 5.6.3)
-  sub_catalog 全量首扫 (VPS 慢拉 — 月度级 — 批次戳增量)
-  deep 名单首灌 (VPS 跑 reserve_sync --once — 从现有命中数据分层)
+✅ 已实现 (2026-09-03 B2/B3 — 用户 4 项定稿: catalog 迁主库 / B2 并入
+   sub_pull_state / B3 30min 段 / 词法目录匹配+M-sub):
+   B1b sub_catalog 迁主库 (post_store.init_tables DDL — reserve_sync 热度源
+      切 catalog.num_posts (空表降级 post_store 近似) — heat_posts 落库 —
+      sub_catalog.py 改主库写 (生产强制 PG) — marketing_db DDL 移除)
+   B2 浅储备拉取调度: reserve_sync 巡检末把储备名单内非 paused 的 sub
+      ensure_sub 注册 → 60s tick 自适应增量接管 (三态/水位/熔断复用);
+      tick 冷启动窗口按 tier 推导 (deep 90 / 其余 7 — 防浅储备拉 90 天浪费)
+   B3 订阅驱动补拉: sub_discovery.py (新) — 30min 管线段前跑 run_for_new:
+      未发现订阅 (sub_discovery_log 去重 — 每订阅一次) → 产品描述实义词
+      (非预设行业词 — 停用词过滤) ↔ catalog name/简介 LOWER LIKE → 命中词/
+      活跃度排名 + M-sub LLM (expand_subreddits) 补充 → 欠缺 sub (非
+      active/paused) ensure_sub + 7 天窗口首拉 → 命中高由 8h 巡检升 90 天。
+      大小写变体防护: catalog 原 case + 存量名 (LOWER 查找) 防双拉同 sub。
+      CLI: python -m vibedollar_v2.v3_scheduler --discover [--limit N]
+   ✅ 本地逻辑测试 17/17 (SQLite 隔离库 — catalog/热度/搜索/分层/注册/
+      发现记档/补拉 fake/窗口推导) + py_compile + AST globcheck
+📋 待续 (部署阶段):
+  sub_catalog 全量首扫 (VPS 慢拉 — 月度级 — 批次戳增量 — 扫完热度 top N
+     自动接管浅储备排名)
+  deep 名单首灌 + B2 注册 (VPS 部署后立即跑 --reserve — 必须在每日 06:00
+     cleanup 前 — 防非 deep 存量 90 天帖被 7 天窗口误删)
+  存量订阅 B3 发现消化 (VPS 跑 --discover --limit 大 数轮 — 27 active)
+  v3-backend 重启 (D1-D4+B2+B3 全量上线 — 用户确认 unit 名)
+  容量实测调: SHALLOW_TOP_N=500 / 浅储备拉取频率 / LLM 腿每订阅成本
   ⚠️ 早前"营销词过滤 + L1 为主"方向作废 — 见本节头
 ```
 

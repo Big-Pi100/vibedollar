@@ -110,6 +110,25 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
         pooled_posts INTEGER DEFAULT 0,   -- 入池帖数
         heat_posts INTEGER DEFAULT 0,     -- Arctic num_posts (热度 — 纯热度入 7 天)
         updated_at TEXT)""")
+    # 2026-09-03 (B1 迁主库 — 用户定稿: sub_catalog = 全量注册表 — 主产品
+    # 数据资产 — 服务所有客户 — 消费者 reserve_sync(热度排名)/B3(订阅匹配)
+    # 均在主侧 — 原落 marketing.db (工具历史) → 迁主库同域 (营销仅消费者)
+    # 列与早前 marketing_db.sub_catalog 契约一致 (无生产存量 — 干净切换)
+    c.execute("""CREATE TABLE IF NOT EXISTS sub_catalog (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        display_name TEXT UNIQUE NOT NULL,     -- 真实 sub 名 (无 r/ 前缀)
+        subscribers INTEGER DEFAULT 0,         -- 订阅数 (Arctic 快照)
+        active_users INTEGER DEFAULT -1,       -- 活跃用户 (Arctic — 可能 null)
+        num_posts INTEGER DEFAULT -1,          -- 帖总数 (Arctic _meta — 热度权威)
+        public_description TEXT DEFAULT '',    -- 简介 (B3 订阅匹配数据)
+        created_utc INTEGER DEFAULT 0,
+        over18 INTEGER DEFAULT 0,
+        topic_kw TEXT DEFAULT '',              -- 标注 (营销词命中 — 不挡入库)
+        topic_score INTEGER DEFAULT 0,
+        fetched INTEGER DEFAULT 0,             -- 已试拉验证 (0/1)
+        posts_90d INTEGER DEFAULT -1,          -- 90 天帖量实测 (-1=未拉)
+        listed_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL)""")
     if not is_pg():
         c.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS comment_store_fts
                      USING fts5(body)""")
@@ -248,6 +267,171 @@ DEEP_MIN_PRODUCTS = 3    # 90 天深储备: 命中 ≥3 产品
 DEEP_MIN_POOLED = 500    # + 入池帖量 ≥500 (防长尾小命中占深储备)
 SHALLOW_TOP_N = 500      # 7 天浅储备: num_posts 热度 top N (容量 8GB 起步 —
                          # 500×7天×~6KB ≈ 实测后调 — 巡检记录覆盖)
+# 2026-09-03 (B1 迁主库): sub_catalog 入库黑名单 — 垃圾/NSFW/泛主题
+# (与早前 scripts/sub_catalog.py BLOCK_SUB 对齐 — 主侧注册表自己的口径 —
+# 宁缺勿猜 — 泛娱乐大 sub 占浅储备容量无需求信号)
+CATALOG_BLOCK = {"announcements", "funny", "gaming", "askreddit", "pics",
+                 "aww", "worldnews", "todayilearned", "videos", "politics",
+                 "nsfw", "gonewild", "memes", "dankmemes", "cryptocurrency",
+                 "wallstreetbets", "relationship_advice", "amitheasshole",
+                 "tifu", "technology", "movies", "music", "television",
+                 "sports", "news", "science", "askscience", "explainlikeimfive",
+                 "lifehacks", "food", "travel", "art", "books", "history"}
+
+
+def _catalog_conn_guard():
+    """catalog 查询/写入统一连接 (init_tables 已建表)。"""
+    c = _conn()
+    return c
+
+
+def catalog_upsert(rows: list[dict]) -> int:
+    """sub_catalog 入库 (幂等 upsert — sub_catalog.py 扫描工具调用 —
+    2026-09-03 B1 迁主库后主侧统一写入)。
+
+    rows: [{display_name, subscribers, active_users, num_posts,
+            public_description, created_utc, over18, topic_kw, topic_score}]
+    """
+    if not rows:
+        return 0
+    c = _conn()
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    n = 0
+    try:
+        for r in rows:
+            name = str(r.get("display_name") or "").strip()
+            if not name:
+                continue
+            cur = c.execute(
+                "INSERT INTO sub_catalog (display_name, subscribers, "
+                "active_users, num_posts, public_description, created_utc, "
+                "over18, topic_kw, topic_score, fetched, posts_90d, "
+                "listed_at, updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,0,-1,?,?) "
+                "ON CONFLICT(display_name) DO UPDATE SET subscribers="
+                "excluded.subscribers, active_users=excluded.active_users, "
+                "num_posts=excluded.num_posts, "
+                "public_description=excluded.public_description, "
+                "created_utc=excluded.created_utc, over18=excluded.over18, "
+                "topic_kw=excluded.topic_kw, topic_score=excluded.topic_score, "
+                "updated_at=excluded.updated_at",
+                (name, int(r.get("subscribers") or 0),
+                 int(r.get("active_users") if r.get("active_users") is not None else -1),
+                 int(r.get("num_posts") if r.get("num_posts") is not None else -1),
+                 str(r.get("public_description") or "")[:2000],
+                 int(r.get("created_utc") or 0),
+                 1 if r.get("over18") else 0,
+                 str(r.get("topic_kw") or ""),
+                 int(r.get("topic_score") or 0), now, now))
+            n += cur.rowcount
+        c.commit()
+        return n
+    finally:
+        c.close()
+
+
+def catalog_count() -> int:
+    """注册表行数 (0 = 未扫 — 调用方降级备用热度源)。"""
+    c = _conn()
+    try:
+        r = c.execute("SELECT COUNT(*) FROM sub_catalog").fetchone()
+        return int(r[0]) if r else 0
+    finally:
+        c.close()
+
+
+def catalog_top_heat(n: int = SHALLOW_TOP_N) -> list[dict]:
+    """num_posts 热度 top N (真实 Reddit 热度 — Arctic — §5.6.2 定稿源)。
+    排除黑名单/NSFW — 泛娱乐大 sub 不入浅储备 (容量留给需求信号社区)。"""
+    c = _conn()
+    try:
+        if not CATALOG_BLOCK:
+            rows = c.execute(
+                "SELECT display_name, subscribers, active_users, num_posts "
+                "FROM sub_catalog WHERE num_posts > 0 AND over18 = 0 "
+                "ORDER BY num_posts DESC LIMIT ?", (int(n),)).fetchall()
+        else:
+            marks = ",".join("?" * len(CATALOG_BLOCK))
+            rows = c.execute(
+                "SELECT display_name, subscribers, active_users, num_posts "
+                "FROM sub_catalog WHERE num_posts > 0 AND over18 = 0 "
+                f"AND display_name NOT IN ({marks}) "
+                "ORDER BY num_posts DESC LIMIT ?",
+                list(CATALOG_BLOCK) + [int(n)]).fetchall()
+        return [{"sub": str(r[0]), "subscribers": int(r[1] or 0),
+                 "active_users": int(r[2] if r[2] is not None else -1),
+                 "num_posts": int(r[3] or 0)} for r in rows]
+    finally:
+        c.close()
+
+
+def catalog_search(terms: list[str], limit: int = 15) -> list[dict]:
+    """B3 订阅匹配: 产品实义词 → catalog name/简介 LOWER LIKE 子串匹配。
+    跨 SQLite/PG 可移植 (LOWER LIKE — 不依赖 ILIKE)。排名: 命中词数 >
+    活跃用户 > 订阅数 (需求信号社区优先)。返回 {sub, subscribers,
+    active_users, num_posts, matched}。"""
+    terms = [str(t).strip().lower() for t in terms
+             if t and len(str(t).strip()) >= 3]
+    if not terms:
+        return []
+    c = _conn()
+    try:
+        # 逐词独立查询 → 内存并集 (避免 OR LIKE 组合的索引劣势 —
+        # catalog 量级 ≤ 数万 — 低频 (订阅发现) 可接受)
+        out: dict[str, dict] = {}
+        for t in terms:
+            pat = f"%{t}%"
+            conds = "LOWER(display_name) LIKE ? OR LOWER(public_description) LIKE ?"
+            rows = c.execute(
+                "SELECT display_name, subscribers, active_users, num_posts, "
+                "over18, public_description FROM sub_catalog "
+                f"WHERE ({conds}) AND over18 = 0 AND length(public_description) > 0 "
+                "ORDER BY subscribers DESC LIMIT ?",
+                (pat, pat, int(limit))).fetchall()
+            for r in rows:
+                s = str(r[0])
+                if s in CATALOG_BLOCK:
+                    continue
+                e = out.setdefault(s, {"sub": s, "matched": 0,
+                                       "subscribers": int(r[1] or 0),
+                                       "active_users": int(r[2] if r[2] is not None else -1),
+                                       "num_posts": int(r[3] or 0)})
+                e["matched"] += 1
+        ranked = sorted(out.values(),
+                        key=lambda x: (-x["matched"], -max(x["active_users"], 0),
+                                       -x["subscribers"]))
+        return ranked[:limit]
+    finally:
+        c.close()
+
+
+def catalog_mark_fetched(name: str, posts_90d: int) -> None:
+    """试拉验证回填 (sub_catalog.py --verify — fetched/posts_90d)。"""
+    c = _conn()
+    try:
+        c.execute("UPDATE sub_catalog SET fetched=1, posts_90d=? "
+                  "WHERE display_name=?", (int(posts_90d), name))
+        c.commit()
+    finally:
+        c.close()
+
+
+def catalog_list(kw: str = "", top: int = 0) -> list[dict]:
+    """目录浏览 (sub_catalog.py --list/--top — topic_kw 标注过滤可选)。"""
+    c = _conn()
+    try:
+        sql = ("SELECT display_name, subscribers, topic_kw, topic_score, "
+               "fetched, posts_90d, num_posts FROM sub_catalog")
+        args: list = []
+        if kw:
+            sql += " WHERE topic_kw = ?"
+            args.append(kw)
+        sql += " ORDER BY topic_score DESC, subscribers DESC"
+        if top:
+            sql += f" LIMIT {int(top)}"
+        return [dict(r) for r in c.execute(sql, args).fetchall()]
+    finally:
+        c.close()
 
 
 def reserve_sync() -> dict:
@@ -256,7 +440,16 @@ def reserve_sync() -> dict:
 
     deep 名单动态: 符合规则即入 (新订阅命中 → 升 90 天); 跌出 (命中<3 持续)
     降回 — 不手工维护。巡检频率 8h (v3_scheduler run 或独立 cron)。
-    返回 {deep_n, shallow_n, upgraded, downgraded}。"""
+
+    2026-09-03 (B2 — 用户定稿 并入 sub_pull_state): 名单即拉取名单 —
+    巡检把 reserve 内未 active 的 sub ensure_sub 注册 (60s tick 自适应
+    增量接管; paused 观察中不动 — retired/缺失 → 复活 1h 起步) — 浅储备
+    保证持续轮拉 7 天窗口 — 深度内容在 deep 90 天窗口持续补给。
+
+    2026-09-03 (B1 迁主库): 热度 top N 源 = sub_catalog.num_posts (真实
+    Arctic 热度) — catalog 未扫 (空表) → 降级 post_store 存量近似。
+
+    返回 {deep_n, shallow_n, upgraded, downgraded, registered}。"""
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     c = _conn()
     try:
@@ -279,44 +472,74 @@ def reserve_sync() -> dict:
                 new_deep.add(s)
             elif s in hit_map:  # 被命中但未达 deep → shallow (7 天观察)
                 new_shallow.add(s)
-        # ④ 热度 top N 补 shallow (纯热度 — num_posts — 未命中但也储备)
-        # (热读来自 post_store 已有帖的 sub 近似 — 完整 num_posts 需 Arctic)
-        heat = c.execute(
-            "SELECT sub, COUNT(*) FROM post_store GROUP BY sub "
-            "ORDER BY COUNT(*) DESC LIMIT ?", (SHALLOW_TOP_N,)).fetchall()
-        for s, cnt in heat:
-            if s not in new_deep:
-                new_shallow.add(str(s))
-        # ⑤ 落库 (upsert tier)
+        # ④ 热度 top N 补 shallow (纯热度 — 2026-09-03: num_posts 真实热度
+        # 源 — catalog 未扫时降级 post_store 存量近似)
+        heat = catalog_top_heat(SHALLOW_TOP_N) if catalog_count() > 0 else []
+        if heat:
+            for h in heat:
+                if h["sub"] not in new_deep:
+                    new_shallow.add(h["sub"])
+        else:
+            h2 = c.execute(
+                "SELECT sub, COUNT(*) FROM post_store GROUP BY sub "
+                "ORDER BY COUNT(*) DESC LIMIT ?", (SHALLOW_TOP_N,)).fetchall()
+            heat = [{"sub": str(s), "num_posts": int(cnt)} for s, cnt in h2]
+            for h3 in heat:
+                if h3["sub"] not in new_deep:
+                    new_shallow.add(h3["sub"])
+        # ⑤ 落库 (upsert tier + heat_posts 热度列)
+        def _heat_posts(s: str) -> int:
+            return next((h["num_posts"] for h in heat if h["sub"] == s), 0)
         for s in new_deep:
             prod, pooled = hit_map.get(s, (0, 0))
             c.execute(
                 "INSERT INTO sub_reserve (sub, tier, hit_products, "
-                "pooled_posts, updated_at) VALUES (?, 'deep', ?, ?, ?) "
+                "pooled_posts, heat_posts, updated_at) "
+                "VALUES (?, 'deep', ?, ?, ?, ?) "
                 "ON CONFLICT(sub) DO UPDATE SET tier='deep', "
-                "hit_products=?, pooled_posts=?, updated_at=?",
-                (s, prod, pooled, now, prod, pooled, now))
+                "hit_products=?, pooled_posts=?, heat_posts=?, updated_at=?",
+                (s, prod, pooled, _heat_posts(s), now,
+                 prod, pooled, _heat_posts(s), now))
         for s in new_shallow:
             prod, pooled = hit_map.get(s, (0, 0))
             c.execute(
                 "INSERT INTO sub_reserve (sub, tier, hit_products, "
-                "pooled_posts, updated_at) VALUES (?, 'shallow', ?, ?, ?) "
+                "pooled_posts, heat_posts, updated_at) "
+                "VALUES (?, 'shallow', ?, ?, ?, ?) "
                 "ON CONFLICT(sub) DO UPDATE SET tier='shallow', "
-                "hit_products=?, pooled_posts=?, updated_at=?",
-                (s, prod, pooled, now, prod, pooled, now))
+                "hit_products=?, pooled_posts=?, heat_posts=?, updated_at=?",
+                (s, prod, pooled, _heat_posts(s), now,
+                 prod, pooled, _heat_posts(s), now))
         # ⑥ 跌出 deep → shallow (保留记录 — 窗口降 7 天)
         dropped = prev_deep - new_deep
         for s in dropped:
             prod, pooled = hit_map.get(s, (0, 0))
             c.execute(
                 "UPDATE sub_reserve SET tier='shallow', hit_products=?, "
-                "pooled_posts=?, updated_at=? WHERE sub=?",
-                (prod, pooled, now, s))
+                "pooled_posts=?, heat_posts=?, updated_at=? WHERE sub=?",
+                (prod, pooled, _heat_posts(s), now, s))
         c.commit()
+        # ⑦ B2: 名单 → sub_pull_state 注册 (60s tick 接管增量拉取 —
+        # paused 观察中不动 (供给观察合法) — retired/缺失复活)
+        registered: list[str] = []
+        try:
+            from vibedollar_v2.pipeline import sub_pull
+            sub_pull.init_tables(c)  # 确保 sub_monitor/sub_pull_state 存在 (同库)
+            paused = {str(r[0]) for r in c.execute(
+                "SELECT sub FROM sub_monitor WHERE status='paused'").fetchall()}
+            for s in sorted(new_deep | new_shallow):
+                if s in paused:
+                    continue
+                r = sub_pull.ensure_sub(s)
+                if r.get("created"):
+                    registered.append(s)
+        except Exception as _be:  # noqa: BLE001 — 注册失败不影响名单巡检
+            pass
         upgraded = new_deep - prev_deep
         return {"deep_n": len(new_deep), "shallow_n": len(new_shallow),
                 "upgraded": sorted(upgraded)[:20],
-                "downgraded": sorted(dropped)[:20]}
+                "downgraded": sorted(dropped)[:20],
+                "registered": registered}
     finally:
         c.close()
 

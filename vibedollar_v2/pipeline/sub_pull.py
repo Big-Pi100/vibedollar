@@ -317,9 +317,28 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
                     ArcticShiftProvider)
                 provider = ArcticShiftProvider()
             # v5.0 增量水位: 有水位 → 只拉水位之后的新帖 (new>0 → 自适应提频)
-            # 冷启动 (水位=0) → after=None → 近 30 天全量首拉
+            # 冷启动 (水位=0) → after=None → 近 7/90 天全量首拉 (2026-09-03 B2:
+            # 拉取窗口按储备层推导 — deep 90 天深储备全量历史; shallow/none 7 天
+            # 轻量首拉 — 防浅储备 sub 冷启动拉 90 天 (cleanup 每日只留 7 天 —
+            # API 浪费 + 存量瞬时膨胀))
             after_ts = int(last_max_utc) if last_max_utc else None
-            res = post_store.pull_sub(sub, provider, after=after_ts)
+            _days = post_store.POST_WINDOW_DAYS
+            if after_ts is None:
+                _tier = "shallow"
+                try:
+                    _c3 = _conn()
+                    try:
+                        _rr = _c3.execute(
+                            "SELECT tier FROM sub_reserve WHERE sub=?", (sub,)).fetchone()
+                        if _rr:
+                            _tier = _rr[0]
+                    finally:
+                        _c3.close()
+                except Exception:  # noqa: BLE001 — sub_reserve 未建/不可读 → 默认浅
+                    pass
+                _days = (post_store.POST_WINDOW_DAYS if _tier == "deep"
+                         else post_store.SHALLOW_WINDOW_DAYS)
+            res = post_store.pull_sub(sub, provider, days=_days, after=after_ts)
             # M6: 健康记录 + 熔断更新 (每次拉取后)
             ok = res.get("err") is None
             update_circuit(SRC, ok)
