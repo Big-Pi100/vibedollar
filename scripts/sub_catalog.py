@@ -30,6 +30,24 @@ for _base in (ROOT, "/opt/vibedollar"):
     if _base not in sys.path:
         sys.path.insert(0, _base)
 
+# 模块级防遮蔽 (2026-09-02): scripts/inspect.py 遮蔽标准库 — verify import
+# providers → dataclasses → inspect 崩 — 移除脚本目录 (只用 ROOT 依赖)
+import os as _os_sc
+_HERE_SC = _os_sc.path.dirname(_os_sc.path.abspath(__file__))
+if _HERE_SC in sys.path:
+    sys.path.remove(_HERE_SC)
+
+def _load_marketing_db():
+    """marketing_db 惰性加载 (防遮蔽后同目录 — importlib — 2026-09-02)。"""
+    import importlib.util as _iu
+    _spec = _iu.spec_from_file_location(
+        "marketing_db", os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "marketing_db.py"))
+    _m = _iu.module_from_spec(_spec)
+    _spec.loader.exec_module(_m)
+    return _m
+
+
 ENDPOINT = "https://arctic-shift.photon-reddit.com/api"
 HEADERS = {
     "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -122,9 +140,15 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
     零 422 (4s 间隔)。原 min/max_subscribers 区间收缩大区间即 422 (免费层
     — 扫描成本随区间 — 脆弱)。sub 清单不需即时 — 慢速游标翻完 5000+
     订阅全量即可 (相对完整 — 一次拉取后续增量更新)。"""
-    import marketing_db
-    marketing_db.init_db()
-    mk = marketing_db.connect()
+    import importlib.util as _iu_md
+    _spec_md = _iu_md.spec_from_file_location(
+        "marketing_db", _os_sc.path.join(
+            _os_sc.path.dirname(_os_sc.path.abspath(__file__)),
+            "marketing_db.py"))
+    _mdb = _iu_md.module_from_spec(_spec_md)
+    _spec_md.loader.exec_module(_mdb)
+    _mdb.init_db()
+    mk = _md.connect()
     added = skipped = 0
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     after = after_start  # created_utc asc 游标起点 (断点续跑用 --after)
@@ -206,8 +230,8 @@ def verify(limit: int = 200) -> int:
     from vibedollar_v2.pipeline.providers.arctic_shift_provider import (
         ArcticShiftProvider)
     prov = ArcticShiftProvider()
-    import marketing_db
-    mk = marketing_db.connect()
+    _md = _load_marketing_db()
+    mk = _md.connect()
     try:
         rows = mk.execute(
             "SELECT display_name FROM sub_catalog WHERE fetched=0 "
@@ -223,7 +247,7 @@ def verify(limit: int = 200) -> int:
         try:
             posts = prov.fetch_subreddit_posts(name, limit=100, days=90)
             cnt = len(posts or [])
-            mk = marketing_db.connect()
+            mk = _md.connect()
             mk.execute(
                 "UPDATE sub_catalog SET fetched=1, posts_90d=? WHERE "
                 "display_name=?", (cnt, name))
@@ -232,7 +256,7 @@ def verify(limit: int = 200) -> int:
             print(f"  ✅ r/{name}: 90d 抽样 {cnt} 帖")
             n += 1
         except Exception as e:  # noqa: BLE001
-            mk = marketing_db.connect()
+            mk = _md.connect()
             mk.execute(
                 "UPDATE sub_catalog SET fetched=1, posts_90d=-2 WHERE "
                 "display_name=?", (name,))
@@ -270,9 +294,9 @@ def main() -> None:
     if args.verify:
         verify()
         return
-    import marketing_db
-    marketing_db.init_db()
-    mk = marketing_db.connect()
+    _md = _load_marketing_db()
+    _md.init_db()
+    mk = _md.connect()
     try:
         if args.list or args.top:
             q = ("SELECT display_name, subscribers, topic_kw, topic_score, "
