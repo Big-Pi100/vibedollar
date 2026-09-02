@@ -107,6 +107,14 @@ P3（文档/卫生——observation 批量）:
 
 ## 七、处置状态（按优先级逐批——2026-09-02 用户批准后执行）
 
+> **部署验证 ✅（2026-09-02 — rereview-deploy-verification-20260902.md 11 步全过）**:
+> 主程序重启 v3-backend active（R-5/R-21 生效）→ bounce_suppress 建表 → judge_sync
+> 领 233/闭合 233 → A1 6 草稿 dry-run（R-1/R-3/R-6 工作）→ B3 跑通不崩（R-10）→
+> B1 配额 2/5 → 内容链新建只 cold（R-4/R-7）→ 订阅链逻辑加载（R-14/R-15）→ 巡检
+> judge 16/bounce 17/issues 0（R-2/R-8/R-16/R-18）→ C1 4 阶段全 ok（R-8 stage_6）。
+> 观察点: R-11 replied 回写后 D2 回复率积累 1-2 天确认 B4 不误释放; R-15 存量
+> 社媒-only cold 待清理。
+
 ```
 P0 ✅ 全部完成 (代码+编译):
   R-10 followup sender→from_addr (TypeError 必崩 — 一行) — followup_sender.py
@@ -135,11 +143,13 @@ P3 择要 ✅:
   lead_judge_sync 采样加当日窗口 (created_at — 防全史高分重复标注)
   followup_sender 清理 range(0) 死代码
 📋 待续 (需主程序/人工/更大改动):
-  R-9  inspect 部署路径 VPS 核实 (/opt/vibedollar/ops vs scripts/ops)
+  R-9  inspect 部署路径 VPS 核实 (/opt/vibedollar/ops vs scripts/ops — 巡检 15-17
+       生效实证 = 部署路径正确 — 可关闭或确认 symlink)
   R-17 D3 内容表现反馈接线 (blog_perf → 选题权重 — 需新 consumer)
   A3b 滚动更新实现 (hot 轨证据更新已发布文章 — 架构宣称无代码)
   objection_kb comp 端入料 (A4 竞品弱点素材链)
   2.7 objection_kb_builder processed=0 谓词去除 (B3 竞争 — 需协调两模块)
+  R-15 存量社媒-only cold 清理 (新订阅已防 — 存量需人工/B4 滚动)
 ```
 
 > **编译验证**: P0-P3 全部改动 18 文件 py_compile 通过 + AST 全局名检查无真 NameError。
