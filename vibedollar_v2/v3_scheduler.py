@@ -32,6 +32,20 @@ sys.path.insert(0, str(ROOT.parent))
 
 from pipeline.config import Config
 
+# 1.4 (2026-09-02 audit 修复): mailer 顶部导入 — 原 check_lead_notifications
+# 内 `from mailer import send_lead_notification` 每次失败静默吞 (except
+# Exception 无日志 → ok=False → notification_log 永空 — 订阅用户收不到就绪
+# 通知且无人知晓原因)。模块级导入: 失败立即显式告警 (启动即暴露 — 不静默)。
+try:
+    from mailer import send_lead_notification, send_mail as _mailer_send_mail
+    _MAILER_OK = True
+except Exception as _m_err:  # noqa: BLE001 — 邮件模块缺失不阻断调度 — 显式记录
+    _MAILER_OK = False
+    _MAILER_ERR = f"{type(_m_err).__name__}: {str(_m_err)[:120]}"
+    print(f"[v3-scheduler] ⚠️ mailer 导入失败 (通知功能停用): {_MAILER_ERR}")
+    send_lead_notification = None
+    _mailer_send_mail = None
+
 PIPELINE_INTERVAL = 1800     # 产品侧匹配打分 30min
 DAILY_INTERVAL = 86400       # 换血/承诺 每日
 # V2 复兴阶段 2 (用户 review P1-1 修复建议): 词驱动循环硬超时 —
@@ -209,12 +223,22 @@ def check_lead_notifications() -> dict:
             if recent:
                 skipped += 1
                 continue
-            # 发信
+            # 发信 (1.4: 用模块级 mailer — 失败显式记录原因 — 不再静默吞)
+            if not _MAILER_OK:
+                failed += 1
+                # 显式告警 (首次失败打印一次 — 防每订阅刷屏)
+                if not getattr(check_lead_notifications, "_warned", False):
+                    print(f"[v3-scheduler] ⚠️ 通知邮件跳过: {_MAILER_ERR} "
+                          f"(sub {sid} {product[:20]})")
+                    check_lead_notifications._warned = True
+                continue
             try:
-                from mailer import send_lead_notification
                 ok = send_lead_notification(email, product, n_new)
-            except Exception:  # noqa: BLE001
-                ok = False
+            except Exception as _e:  # noqa: BLE001 — 发信失败记录原因
+                failed += 1
+                print(f"[v3-scheduler] ⚠️ 通知发送异常 sub {sid}: "
+                      f"{type(_e).__name__}: {str(_e)[:120]}")
+                continue
             if ok:
                 c.execute(
                     "INSERT OR IGNORE INTO notification_log (api_key, sub_id, n_leads, sent_at, week) "
@@ -223,6 +247,8 @@ def check_lead_notifications() -> dict:
                 sent += 1
             else:
                 failed += 1
+                print(f"[v3-scheduler] ⚠️ 通知发送返回 False (sub {sid} {product[:20]}) "
+                      f"— SMTP 未配置或失败 (邮件功能降级)")
         c.commit()
         return {"sent": sent, "skipped": skipped, "failed": failed}
     finally:
