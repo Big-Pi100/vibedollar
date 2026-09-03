@@ -218,6 +218,15 @@ SaaS/marketing — 关键词不预设 — 扩池按热度 + 订阅动态, 非营
       leg 异常逐腿记 err (sub_discovery_log.err 可观测)
    F4 reserve_sync ⑧ prune — 掉出当前名单的旧 reserve 行删除 (防残留
       垃圾 sub 永存 + 持续被 tick 拉) — 返回 pruned/pruned_n
+   F5 (运维一次性 — VPS): retire 不在 reserve 且无命中 (lead_pool) 的
+      pull-state 伪影 39 个 (零内容小写变体/死注册 — saas/sideproject 等
+      case 重复行) — ensure_sub 可复活
+   F6 discover _lookup_monitor ORDER BY status 优先 (active→paused→retired)
+      — 原 LIMIT 1 无排序命中 retired 死变体 → 误复活小写孪生 (VPS 实证
+      discover 复活 'saas' 于 'SaaS' active 旁) — 生产验证 n_llm=7/pulled=0
+部署实证 (2026-09-03): deep 38 (入池≥40 名单) / shallow 480 / B2 注册后
+  pull_state 504 / 冒烟 catalog 120 行仍为热度腿禁用态 (真扫后接管 —
+  伪 heat sub 届时自动出局)
 📋 待续 (部署阶段):
   sub_catalog 全量首扫 (VPS 慢拉 — 月度级 — 批次戳增量 — 扫完热度 top N
      自动接管浅储备排名)
