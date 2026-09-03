@@ -82,13 +82,54 @@ def _overview() -> dict:
         _mk = c.execute(
             "SELECT value FROM metrics WHERE key='mkt_daily' AND date=?",
             (time.strftime("%Y-%m-%d"),)).fetchone()
+        mkt_daily = json.loads(_mk["value"]) if _mk else {}
+        # LLM 成本口径修正 (2026-09-03 用户: 'LLM调用 0 对吗?' — 原 mkt_daily 的
+        # llm_calls 只计 marketing_flow 补稿子环节 (FLOW_STATS) — 与真实全模块
+        # 用量 (PG llm_usage) 严重不符. 改为读 PG llm_usage 当日真实聚合,
+        # 成本算法与 ops_check 巡检同源 (deepseek-chat: 输入 1.94/输出 5.81 元
+        # 每百万 token; 缓存命中仅 0.04/百万 — 2026-08-28 缓存观察口径).
+        llm = {"calls": 0, "yuan": 0.0, "tokens": 0}
+        try:
+            _pg = _pg_conn()
+            try:
+                _today0 = time.strftime("%Y-%m-%d 00:00:00")
+                _r = _pg.execute(
+                    "SELECT COUNT(*), COALESCE(SUM(prompt_tokens),0), "
+                    "COALESCE(SUM(completion_tokens),0), "
+                    "COALESCE(SUM(cache_hit_tokens),0), "
+                    "COALESCE(SUM(cache_miss_tokens),0) "
+                    "FROM llm_usage WHERE ts >= ?",
+                    (_today0,)).fetchone()
+                if _r:
+                    _n, _pt, _ct, _hit, _miss = (list(_r) + [0, 0, 0, 0, 0])[:5]
+                    llm = {
+                        "calls": int(_n or 0),
+                        "tokens": int((_pt or 0) + (_ct or 0)),
+                        # 名义 (无缓存): 全价; 实付: miss 全价 + hit 0.04/百万
+                        "yuan": round((_miss or 0) * 1.94e-6
+                                      + (_hit or 0) * 0.04e-6
+                                      + (_ct or 0) * 5.81e-6, 2),
+                        "cache_hit_rate": round(100.0 * (_hit or 0)
+                                                / ((_hit or 0) + (_miss or 0)), 1)
+                        if ((_hit or 0) + (_miss or 0)) > 0 else 0.0,
+                    }
+            finally:
+                _pg.close()
+        except Exception:  # noqa: BLE001 — PG 不可达时保持 mkt_daily 原值
+            pass
+        # 覆盖过时口径 (mkt_daily 内 llm_calls/llm_cost_est 仅计补稿环节)
+        mkt_daily["llm_calls"] = llm["calls"]
+        mkt_daily["llm_cost_est"] = llm["yuan"]
+        mkt_daily["llm_tokens"] = llm["tokens"]
+        mkt_daily["llm_cache_hit_rate"] = llm["cache_hit_rate"]
+        mkt_daily["llm_ts"] = time.strftime("%Y-%m-%d %H:%M:%S")
         return {
             "订阅": n_active, "待订阅": n_sub, "邮件": n_email, "待审批": n_draft,
             "人工回复": n_human, "已发": n_sent,
             "知识库": n_kb, "待验证": n_kb_v,
             "内容": n_art, "待发布": n_art_draft,
             "flow_daily": json.loads(m["value"]) if m else {},
-            "mkt_daily": json.loads(_mk["value"]) if _mk else {},
+            "mkt_daily": mkt_daily,
             "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
         }
     finally:
@@ -920,8 +961,8 @@ function section(html){return '<div class="block">'+html+'</div>'}
 function kpi(v,k,cls,goto){
   return '<div class="kpi '+(cls||'')+(goto?' goto':'')+'"'+(goto?' onclick="go(\''+goto+'\')"':'')+'>'+
     '<span class="go">›</span><div class="n">'+esc(v)+'</div><div class="k">'+esc(k)+'</div></div>'}
-function kpimini(v,k,cls){
-  return '<div class="kpi mini-kpi '+(cls||'')+'"><div class="n">'+esc(v)+'</div><div class="k">'+esc(k)+'</div></div>'}
+function kpimini(v,k,cls,tip){
+  return '<div class="kpi mini-kpi '+(cls||'')+'"'+(tip?' title="'+esc(tip)+'"':'')+'><div class="n">'+esc(v)+'</div><div class="k">'+esc(k)+'</div></div>'}
 
 /* ---------- trend chart engine (zero-dep SVG · lieflat 语法 2026-09-03) ----------
    视觉纪律 (lieflat-charts 原则, 暗底适配):
@@ -1041,8 +1082,12 @@ function rvOverview(){
     kpimini(nz(mk.draft),'草稿积压',mk.draft>0?'warn':'')+
     kpimini(nz(mk.needs_human),'待人工回复',mk.needs_human>0?'warn':'')+
     kpimini(nz(mk.kb_new_week),'知识库本周新增','')+
-    kpimini(nz(mk.llm_calls),'LLM 调用','')+
-    kpimini(esc((mk.llm_cost_est||0)+' 元'),'成本估算',mk.llm_cost_est>2?'warn':'')+
+    kpimini(nz(mk.llm_calls),'LLM 调用',
+      mk.llm_calls===0?'warn':'',
+      'PG llm_usage 全模块当日真实调用 (非营销补稿子环节) · 缓存命中率 '+(mk.llm_cache_hit_rate||0)+'%')+
+    kpimini(esc((mk.llm_cost_est||0)+' 元'),'成本估算',
+      (mk.llm_cost_est||0)>2?'warn':'',
+      'deepseek-chat 实付 (巡检同源): 输入 1.94/百万 · 输出 5.81/百万 · 缓存命中 0.04/百万 · 当日 tokens '+(mk.llm_tokens||0))+
     '</div>');
   /* 趋势区 */
   html+=section('<div class="block-h"><h3>趋势</h3><span class="hint">抓取 / 候选供给 / LLM 活跃 / 外联漏斗 — 悬停看每日值</span></div>'+
