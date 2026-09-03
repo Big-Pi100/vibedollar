@@ -413,313 +413,759 @@ def _action(kind: str, payload: dict) -> tuple[bool, str]:
         c.close()
 
 
-HTML = """<!DOCTYPE html>
+HTML = r"""<!DOCTYPE html>
 <html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>vibedollar 运营控制台</title>
 <style>
-:root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2128;--border:#2d333b;--text:#e6edf3;
---muted:#8b949e;--blue:#2f81f7;--green:#3fb950;--yellow:#d29922;--red:#f85149;
---purple:#a371f7;--radius:10px}
+:root{
+  --bg:#0b0f16; --bg2:#090d13;
+  --panel:#121826; --panel2:#182136; --panel3:#1e2a3f;
+  --border:#223049; --border2:#2d3d5a;
+  --text:#e8edf5; --mut:#9aa8c0; --faint:#64748f;
+  --acc:#5c9dff; --acc2:#8abaff; --acc-soft:rgba(92,157,255,.13);
+  --ok:#43c46b; --warn:#d9a441; --bad:#e5534b; --teal:#3ec9c0; --info:#6cb6ff;
+  --r-lg:14px; --r-md:8px; --r-sm:5px;
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,"Cascadia Mono",Consolas,"Liberation Mono",monospace;
+}
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
-background:var(--bg);color:var(--text);min-height:100vh}
-.wrap{max-width:1200px;margin:0 auto;padding:24px 28px 60px}
-header{display:flex;align-items:center;justify-content:space-between;gap:16px;
-padding:16px 20px;background:var(--panel);border:1px solid var(--border);
-border-radius:var(--radius);margin-bottom:20px}
-header h1{font-size:17px;font-weight:700;letter-spacing:.2px}
-header .sub{font-size:12px;color:var(--muted);margin-top:2px}
-.hd-actions{display:flex;gap:8px;align-items:center}
-input{background:var(--panel2);border:1px solid var(--border);color:var(--text);
-border-radius:6px;padding:7px 10px;font-size:13px;outline:none;width:280px}
-input:focus{border-color:var(--blue)}
-button{background:var(--blue);color:#fff;border:0;border-radius:6px;padding:7px 14px;
-font-size:13px;font-weight:600;cursor:pointer;transition:opacity .15s}
-button:hover{opacity:.88}button.ghost{background:var(--panel2);color:var(--text);border:1px solid var(--border)}
-button.danger{background:var(--red)}button.ok{background:var(--green)}
-h2{font-size:15px;font-weight:700;margin:28px 0 14px;display:flex;align-items:center;gap:8px}
-h2 .cnt{font-size:12px;color:var(--muted);font-weight:400}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
-.card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);
-padding:16px 18px;position:relative;overflow:hidden}
-.card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--card-c,var(--blue))}
-.card .n{font-size:26px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
-.card .k{font-size:12px;color:var(--muted);margin-top:6px}
-.card.warn .n{color:var(--yellow)}.card.alert .n{color:var(--red)}.card.good .n{color:var(--green)}
-table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--border);
-border-radius:var(--radius);overflow:hidden;margin-bottom:8px}
-th{background:var(--panel2);color:var(--muted);font-size:12px;font-weight:600;
-text-align:left;padding:10px 14px;border-bottom:1px solid var(--border)}
-td{padding:11px 14px;border-bottom:1px solid var(--border);font-size:13px;vertical-align:top}
-tr:last-child td{border-bottom:0}tr:hover td{background:#1a2029}
-.badge{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:600}
-.bd-draft{background:#2d333b;color:var(--muted)}.bd-needs_human{background:#4d3200;color:var(--yellow)}
-.bd-approved{background:#1f3a5f;color:#79c0ff}.bd-sent{background:#1f3b2c;color:var(--green)}
-.bd-replied{background:#3a2145;color:#d2a8ff}
-.empty{color:var(--muted);font-size:13px;padding:14px;background:var(--panel);
-border:1px solid var(--border);border-radius:var(--radius)}
-.cell-main{font-weight:600;font-size:13px}.cell-sub{color:var(--muted);font-size:12px;margin-top:3px}
-.detail{background:#0a0d12;border:1px solid var(--border);border-radius:8px;
-padding:12px 14px;margin-top:8px;font-size:12px;line-height:1.6;display:none}
-.detail.open{display:block}
-.detail pre{white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#c9d1d9}
-.lbl{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.5px;margin:8px 0 3px}
-.toast{position:fixed;right:24px;bottom:24px;background:var(--panel2);border:1px solid var(--border);
-border-radius:8px;padding:12px 18px;font-size:13px;z-index:99;opacity:0;transition:opacity .25s;
-box-shadow:0 8px 24px rgba(0,0,0,.4)}
-.toast.show{opacity:1}.toast.ok{border-color:var(--green)}.toast.err{border-color:var(--red)}
-.sec{display:flex;gap:8px;flex-wrap:wrap}
-@media(max-width:768px){.wrap{padding:14px}.hd-actions{flex-direction:column;align-items:stretch}
-input{width:100%}}
+html{-webkit-text-size-adjust:100%}
+body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:13px;line-height:1.55}
+button{font-family:inherit}
+a{color:var(--acc);text-decoration:none}
+a:hover{text-decoration:underline}
+
+/* ===== shell ===== */
+.app{display:flex;min-height:100vh}
+.side{width:236px;flex:none;background:var(--bg2);border-right:1px solid var(--border);
+  display:flex;flex-direction:column;position:sticky;top:0;height:100vh;overflow-y:auto}
+.brand{display:flex;align-items:center;gap:10px;padding:18px 18px 14px}
+.mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--acc),#2f6fce);
+  display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:15px;flex:none}
+.brand h1{font-size:15px;font-weight:700;letter-spacing:.2px;line-height:1.2}
+.brand .sub{font-size:11px;color:var(--faint);margin-top:1px}
+nav{flex:1;padding:4px 10px}
+.nav-sec{font-size:10px;color:var(--faint);letter-spacing:.14em;text-transform:uppercase;
+  padding:14px 10px 6px;font-weight:600}
+.goal{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:9px;
+  color:var(--mut);cursor:pointer;background:transparent;border:0;text-align:left;font-size:12.5px;
+  transition:background .13s ease,color .13s ease}
+.goal:hover{background:var(--panel);color:var(--text)}
+.goal.on{background:var(--acc-soft);color:var(--acc2)}
+.goal svg{flex:none;opacity:.9}
+.goal .nm{flex:1;font-weight:600}
+.goal .en{font-size:10px;color:var(--faint);display:block;margin-top:0px;font-weight:400}
+.goal .bdg{min-width:22px;height:18px;padding:0 6px;border-radius:6px;background:var(--panel3);
+  color:var(--text);font:600 11px/18px var(--mono);text-align:center}
+.goal .bdg.warn{background:rgba(217,164,65,.16);color:var(--warn)}
+.sidefoot{padding:14px 18px 16px;border-top:1px solid var(--border);font-size:11px;color:var(--faint)}
+.sidefoot .row{display:flex;justify-content:space-between;margin-top:2px}
+
+/* ===== main ===== */
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;
+  padding:18px 26px 12px;border-bottom:1px solid var(--border);position:sticky;top:0;
+  background:rgba(11,15,22,.92);backdrop-filter:blur(6px);z-index:20}
+.ttl h2{font-size:17px;font-weight:700;letter-spacing:.2px}
+.ttl p{font-size:12px;color:var(--faint);margin-top:2px}
+.tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.stamp{font:11px var(--mono);color:var(--faint);margin-right:4px}
+.content{padding:20px 26px 60px;max-width:1180px;width:100%;margin:0 auto}
+
+/* ===== block & headings ===== */
+.block{margin:22px 0 0}
+.block-h{display:flex;align-items:baseline;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.block-h h3{font-size:13.5px;font-weight:700}
+.block-h .hint{font-size:11.5px;color:var(--faint)}
+.chiprow{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 10px}
+.chip{background:var(--panel);border:1px solid var(--border);color:var(--mut);
+  border-radius:8px;padding:3px 11px;font-size:11.5px;cursor:pointer;transition:all .13s ease}
+.chip:hover{color:var(--text);border-color:var(--border2)}
+.chip.on{background:var(--acc-soft);border-color:rgba(92,157,255,.55);color:var(--acc2)}
+.chip .n{font-family:var(--mono);margin-left:5px;opacity:.8}
+
+/* ===== KPI ===== */
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:10px}
+.dual{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:880px){.dual{grid-template-columns:1fr}}
+.kpi{background:var(--panel);border:1px solid var(--border);border-radius:var(--r-lg);
+  padding:13px 15px;position:relative;overflow:hidden;transition:border-color .13s ease}
+.kpi.goto{cursor:pointer}
+.kpi.goto:hover{border-color:rgba(92,157,255,.6)}
+.kpi .n{font:700 22px/1.2 var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.3px}
+.kpi .k{font-size:11.5px;color:var(--mut);margin-top:4px;display:flex;align-items:center;gap:6px}
+.kpi .k .dot{width:6px;height:6px;border-radius:2px;flex:none}
+.kpi.warn .n{color:var(--warn)}.kpi.bad .n{color:var(--bad)}.kpi.good .n{color:var(--ok)}
+.kpi .go{position:absolute;right:12px;top:12px;color:var(--faint);font-size:15px;opacity:0;transition:opacity .13s}
+.kpi.goto:hover .go{opacity:1}
+.mini-kpi .n{font-size:17px}
+
+/* ===== table ===== */
+.tbl{border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--panel)}
+.tbl .scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+thead th{background:var(--panel2);color:var(--faint);font-size:10.5px;font-weight:600;
+  text-align:left;padding:8px 13px;letter-spacing:.04em;white-space:nowrap;border-bottom:1px solid var(--border)}
+tbody td{padding:9px 13px;border-bottom:1px solid rgba(34,48,73,.6);vertical-align:top}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:#16202f}
+td.num,td.id{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+td.time{font-family:var(--mono);font-size:11.5px;color:var(--faint);white-space:nowrap}
+td.main{font-weight:600}
+td.sub-line{color:var(--mut);font-size:11.5px}
+.ops{white-space:nowrap;text-align:right}
+.ops .btn{margin-left:6px}
+
+/* ===== buttons ===== */
+.btn{display:inline-flex;align-items:center;gap:5px;border-radius:var(--r-md);padding:4px 11px;
+  font-size:11.5px;font-weight:600;cursor:pointer;border:1px solid transparent;line-height:1.6;
+  transition:filter .12s ease,transform .05s ease,background .12s ease;background:var(--panel3);color:var(--text)}
+.btn:active{transform:scale(.97)}
+.btn.ghost{background:transparent;border-color:var(--border2);color:var(--mut)}
+.btn.ghost:hover{color:var(--text);border-color:var(--faint)}
+.btn.ok{background:rgba(67,196,107,.13);color:var(--ok)}
+.btn.ok:hover{filter:brightness(1.25)}
+.btn.danger{background:rgba(229,83,75,.12);color:#ff8a82}
+.btn.danger:hover{filter:brightness(1.2)}
+.btn.acc{background:var(--acc);color:#071120}
+.btn.acc:hover{filter:brightness(1.12)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.btn .spin{display:inline-block;width:10px;height:10px;border:2px solid currentColor;border-right-color:transparent;
+  border-radius:50%;animation:rot .7s linear infinite}
+@keyframes rot{to{transform:rotate(360deg)}}
+
+/* ===== status ===== */
+.st{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:11.5px;color:var(--mut)}
+.st::before{content:"";width:7px;height:7px;border-radius:3px;flex:none;background:var(--faint)}
+.st.draft{color:var(--mut)}.st.draft::before{background:#8296b3}
+.st.needs_human{color:var(--warn)}.st.needs_human::before{background:var(--warn)}
+.st.approved{color:var(--info)}.st.approved::before{background:var(--info)}
+.st.sent{color:var(--ok)}.st.sent::before{background:var(--ok)}
+.st.replied{color:var(--teal)}.st.replied::before{background:var(--teal)}
+.st.closed{color:var(--faint)}.st.closed::before{background:var(--faint)}
+.st.published{color:var(--ok)}.st.published::before{background:var(--ok)}
+.st.rejected{color:var(--bad)}.st.rejected::before{background:var(--bad)}
+.sq{display:inline-block;padding:0 8px;border-radius:4px;font-size:11px;font-weight:600;line-height:18px}
+.sq.blue{background:rgba(92,157,255,.14);color:var(--acc2)}
+.sq.green{background:rgba(67,196,107,.13);color:var(--ok)}
+.sq.amber{background:rgba(217,164,65,.15);color:var(--warn)}
+.sq.gray{background:var(--panel3);color:var(--mut)}
+.trk{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--faint)}
+.trk::before{content:"";width:8px;height:8px;border-radius:2px;flex:none}
+.trk.cold::before{background:var(--info)}.trk.hot::before{background:var(--warn)}.trk.comp::before{background:var(--teal)}
+
+/* ===== states ===== */
+.empty{border:1px dashed var(--border2);border-radius:12px;padding:18px;color:var(--mut);font-size:12px;
+  background:var(--panel);text-align:center}
+.empty b{display:block;color:var(--text);font-size:13px;margin-bottom:4px}
+.err{border:1px solid rgba(229,83,75,.5);background:rgba(229,83,75,.08);color:#ffb0aa;border-radius:10px;
+  padding:10px 14px;font-size:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;margin:14px 0 0}
+.skel{background:var(--panel);border-radius:10px;overflow:hidden;border:1px solid var(--border)}
+.skel .bar{height:38px;background:linear-gradient(90deg,var(--panel) 25%,#1c2740 50%,var(--panel) 75%);
+  background-size:200% 100%;animation:shim 1.2s ease infinite}
+.skel .bar:not(:last-child){border-bottom:1px solid rgba(34,48,73,.6)}
+@keyframes shim{to{background-position:-200% 0}}
+
+/* ===== drawer & overlay ===== */
+.overlay{position:fixed;inset:0;background:rgba(4,7,12,.6);z-index:40;opacity:0;pointer-events:none;
+  transition:opacity .16s ease}
+.overlay.on{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(620px,96vw);background:var(--panel);
+  border-left:1px solid var(--border2);z-index:45;transform:translateX(102%);transition:transform .2s ease;
+  display:flex;flex-direction:column;box-shadow:-18px 0 40px rgba(2,5,10,.4)}
+.drawer.on{transform:none}
+.dhead{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--border);
+  flex:none;background:var(--panel2)}
+.dhead h3{font-size:13.5px;font-weight:700;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dhead .x{background:transparent;border:0;color:var(--faint);font-size:18px;cursor:pointer;padding:2px 6px;border-radius:6px;line-height:1}
+.dhead .x:hover{color:var(--text);background:var(--panel3)}
+.dbody{flex:1;overflow-y:auto;padding:16px 20px 24px;font-size:12.5px}
+.dfoot{flex:none;border-top:1px solid var(--border);padding:12px 18px;display:flex;gap:8px;
+  justify-content:flex-end;background:var(--panel2)}
+.fld{font-size:10px;color:var(--faint);letter-spacing:.1em;text-transform:uppercase;margin:14px 0 5px;font-weight:600}
+.fld:first-child{margin-top:0}
+.fv{font-size:12.5px;line-height:1.6}
+.fv.mono{font-family:var(--mono);font-size:12px}
+pre.body{white-space:pre-wrap;word-break:break-word;font-size:12.5px;line-height:1.75;color:#d6dfee;
+  font-family:var(--font)}
+.kv{border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-top:6px}
+.kv .row{display:flex;gap:12px;padding:7px 12px;border-bottom:1px solid rgba(34,48,73,.6);font-size:12px}
+.kv .row:last-child{border-bottom:0}
+.kv .row b{flex:none;width:86px;color:var(--faint);font-weight:600;font-family:var(--mono);font-size:11px;padding-top:1px}
+.kv .row span{word-break:break-all}
+.evid a{display:block;margin-top:4px}
+
+/* ===== toast ===== */
+.toasts{position:fixed;right:16px;bottom:16px;z-index:60;display:flex;flex-direction:column;gap:8px}
+.toast{background:var(--panel2);border:1px solid var(--border2);border-left:3px solid var(--acc);
+  border-radius:10px;padding:9px 14px;font-size:12px;box-shadow:0 10px 26px rgba(3,6,12,.5);
+  animation:tin .16s ease-out;max-width:340px}
+.toast.ok{border-left-color:var(--ok)}.toast.err{border-left-color:var(--bad)}
+@keyframes tin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+@media(max-width:880px){
+  .app{flex-direction:column}
+  .side{width:100%;height:auto;position:static;flex-direction:column}
+  .brand{padding:12px 16px 8px}
+  nav{display:flex;flex-wrap:wrap;gap:4px;padding:4px 12px 8px}
+  .nav-sec{display:none}
+  .goal{width:auto;flex:1 1 120px}
+  .sidefoot{display:none}
+  .topbar{position:static;flex-direction:column;align-items:flex-start;padding:14px 16px}
+  .content{padding:14px 16px 40px}
+  .kpis{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+}
 </style></head><body>
-<div class="wrap">
-<header>
-  <div><h1>vibedollar 运营控制台</h1><div class="sub">Bd — 人工介入统一入口 · 仪表盘 / 工作台 / 审计</div></div>
-  <div class="hd-actions">
-    <input id="key" type="password" placeholder="操作 Key (X-Ops-Key)">
-    <button onclick="saveKey()">保存</button>
-    <button class="ghost" onclick="loadAll()">刷新</button>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><div class="mark">V</div>
+      <div><h1>vibedollar</h1><div class="sub">运营控制台 · 人工介入统一入口</div></div>
+    </div>
+    <nav id="nav"></nav>
+    <div class="sidefoot">
+      <div class="row"><span>接口</span><span id="envTag">127.0.0.1:8788</span></div>
+      <div class="row"><span>Key</span><span id="keyTag" style="color:var(--ok)">已保存</span></div>
+      <div class="row"><span>刷新</span><span id="stamp2" style="font-family:var(--mono)">-</span></div>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="ttl"><h2 id="pgTitle"></h2><p id="pgSub"></p></div>
+      <div class="tools">
+        <input id="key" type="password" placeholder="操作 Key (X-Ops-Key)" autocomplete="off"
+          style="background:var(--panel);border:1px solid var(--border);color:var(--text);border-radius:8px;
+          padding:5px 10px;font-size:12px;outline:none;width:210px">
+        <button class="btn ghost" id="saveKey">保存</button>
+        <button class="btn acc" id="reload">刷新数据</button>
+      </div>
+    </header>
+    <div class="content" id="content"></div>
   </div>
-</header>
-
-<h2>一、仪表盘</h2><div class="cards" id="cards"></div>
-<h3 style="margin:18px 0 8px;font-size:13px;color:var(--muted)">营销健康 (今日 C1)</h3>
-<div class="cards" id="mktCards"></div>
-
-<h2>二、工作台</h2>
-<h3 style="margin:0 0 10px;font-size:13px;color:var(--muted)">待审批邮件</h3><div id="emails"></div>
-<h3 style="margin:20px 0 10px;font-size:13px;color:var(--muted)">知识库待验证</h3><div id="kb"></div>
-<h3 style="margin:20px 0 10px;font-size:13px;color:var(--muted)">待审批内容 (内容审批闸 — draft 有正文)</h3><div id="artQ"></div>
-<h3 style="margin:20px 0 10px;font-size:13px;color:var(--muted)">官网优化建议 (B5 — 待审 — 批准后点应用)</h3><div id="sitekw"></div>
-<h3 style="margin:20px 0 10px;font-size:13px;color:var(--muted)">未处理 inbound</h3><div id="inbound"></div>
 </div>
-<h2>三、订阅目录</h2><div class="empty" id="subs" style="margin-bottom:8px">加载中...</div>
-<div class="lbl" style="margin-top:-6px">轨道: cold=敲门砖 / hot=内容源 / comp=竞品监控(永续)</div>
-
-<h2>四、知识库全览</h2><div class="empty" id="kbAll" style="margin-bottom:8px">加载中...</div>
-
-<h2>四、知识库全览</h2><div class="empty" id="kbAll" style="margin-bottom:8px">加载中...</div>
-
-<h2>五、社交触达 (social_accounts — 官网社媒 — 2026-09-01)</h2><div class="empty" id="social" style="margin-bottom:8px">加载中...</div>
-<div class="lbl" style="margin-top:-6px">冷门产品社交触达通道 (替代邮箱 — 关注/互动/私信 — 分发手工定调)</div>
-
-<h2>六、发布与发送历史</h2>
-<h3 style="margin:0 0 10px;font-size:13px;color:var(--muted)">内容发布历史 (articles)</h3><div id="artHist"></div>
-<h3 style="margin:20px 0 10px;font-size:13px;color:var(--muted)">邮件发送历史 (sent/approved/replied)</h3><div id="mailHist"></div>
-<div class="toast" id="toast"></div>
+<div class="overlay" id="overlay"></div>
+<aside class="drawer" id="drawer">
+  <div class="dhead"><h3 id="dTitle"></h3><button class="x" onclick="closeDrawer()">×</button></div>
+  <div class="dbody" id="dBody"></div>
+  <div class="dfoot" id="dFoot"></div>
+</aside>
+<div class="toasts" id="toasts"></div>
 <script>
+/* ---------- state & helpers ---------- */
+const TABS=[
+ {id:'overview', nm:'概览', en:'Overview', ic:'grid'},
+ {id:'outreach', nm:'触达', en:'外联 · 邮件与社媒', ic:'send'},
+ {id:'content', nm:'内容生产', en:'审批闸 · 发布历史', ic:'doc'},
+ {id:'sitekw', nm:'官网优化', en:'关键词建议 B5', ic:'search'},
+ {id:'kb', nm:'客服知识', en:'待验证 · 全览', ic:'book'},
+ {id:'comp', nm:'竞争情报', en:'竞品监控 · 弱点', ic:'target'},
+ {id:'subs', nm:'订阅与系统', en:'轨道 · 候选供给', ic:'layers'},
+];
+const ICONS={
+ grid:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+ send:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>',
+ doc:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h6"/></svg>',
+ search:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>',
+ book:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+ target:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/></svg>',
+ layers:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 6-10 6L2 8z"/><path d="m2 14 10 6 10-6"/></svg>',
+};
 let KEY=localStorage.getItem('ops_key')||'';
-function saveKey(){KEY=document.getElementById('key').value.trim();localStorage.setItem('ops_key',KEY);
-toast('Key 已保存','ok');loadAll()}
-function toast(msg,kind){const t=document.getElementById('toast');t.textContent=msg;
-t.className='toast show '+(kind||'');setTimeout(()=>t.className='toast',2200)}
-async function api(path,opt={}){opt.headers=opt.headers||{};opt.headers['X-Ops-Key']=KEY;
-const rel=path.startsWith('/')?path.slice(1):path;
-const r=await fetch(rel,opt);let d;try{d=await r.json()}catch(e){d={error:'bad response'}}
-if(r.status===401){toast('Key 无效 — 请重新输入','err');return null}
-if(d&&d.error){toast(String(d.error),'err');return null}return d}
-function esc(s){return (typeof s==='string'?s:JSON.stringify(s)||'').replace(/[&<>"]/g,
-c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
-function badge(st){const m={'draft':'待审批','needs_human':'待人工回复','approved':'已批准',
-'sent':'已发送','replied':'已回复','closed':'已关闭'};
-return '<span class="badge bd-'+esc(st)+'">'+esc(m[st]||st)+'</span>'}
+let CUR='overview';
+let D=null;                 /* cached data */
+let Dbusy=false;
+let siteF='all', kbF='all', kbQ='';
+
+const $=id=>document.getElementById(id);
+function esc(s){return (typeof s==='string'?s:String(s==null?'':s)).replace(/[&<>"]/g,
+ c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function fmt(t){return t?String(t).slice(0,16):'-'}
-async function loadAll(){
-  const ov=await api('api/overview');if(!ov)return;
-  const q=await api('api/queue?all=1');
-  // 仪表盘卡
-  const cards=[['订阅(active)',ov['订阅']||0],['待订阅登记',ov['待订阅']||0,'warn'],
-    ['待审批邮件',ov['待审批']||0,'warn'],['人工回复',ov['人工回复']||0,'warn'],
-    ['已发送',ov['已发']||0,'good'],['邮件总数',ov['邮件']||0],['知识库',ov['知识库']||0],
-    ['待验证',ov['待验证']||0,'warn'],['内容',ov['内容']||0],['待发布',ov['待发布']||0]];
-  document.getElementById('cards').innerHTML=cards.map(([k,v,c])=>
-    '<div class="card '+(c||'')+'" style="--card-c:'+
-    ({warn:'var(--yellow)',good:'var(--green)',alert:'var(--red)'}[c]||'var(--blue)')+'">'+
-    '<div class="n">'+esc(v)+'</div><div class="k">'+esc(k)+'</div></div>').join('');
-  renderMktCards(ov.mkt_daily||{});
-  renderEmail(q.emails||[]);renderKb(q.kb||[]);renderInbound(q.inbound||[]);
-  renderSubs(await api('api/subs'));window._kbRows=await api('api/kb');renderKbAll(window._kbRows);
-  renderArtQ(q.articles||[]);
-  renderSitekw(await api('api/sitekw'));
-  renderSocial(await api('api/social'));
-  renderHist(await api('api/history'));}
-function renderSocial(rows){
-  const el=document.getElementById('social');
-  if(!Array.isArray(rows)||!rows.length){el.innerHTML='<div class="empty">暂无社交触达账号 (跑 email_screen_cases --social 入库)</div>';return}
-  const byCase={};rows.forEach(r=>{(byCase[r.case_name]=byCase[r.case_name]||[]).push(r)});
-  el.innerHTML='<table><tr><th>案例</th><th>社媒账号 (X/IH/LinkedIn 等)</th></tr>'+
-    Object.keys(byCase).sort().map(cn=>'<tr><td class="cell-main">'+esc(cn)+'</td><td>'+
-      byCase[cn].map(s=>'<a href="'+esc(s.url||'#')+'" target="_blank" rel="noopener">'+
-        esc(s.platform)+'@'+esc(s.handle)+'</a>').join(' &nbsp; ')+'</td></tr>').join('')+
-    '<tr><td colspan="2" class="lbl">共 '+rows.length+' 个账号 / '+Object.keys(byCase).length+' 案例</td></tr></table>'}
-function renderMktCards(mk){
-  const el=document.getElementById('mktCards');
-  const cards=[['今日发送',mk.sent_today||0,'good'],['累计回复',mk.replied_total||0],
-    ['草稿积压',mk.draft||0,'warn'],['人工回复',mk.needs_human||0,'warn'],
-    ['知识库本周',mk.kb_new_week||0],['LLM 调用',mk.llm_calls||0],
-    ['成本估算',(mk.llm_cost_est||0)+' 元','warn']];
-  el.innerHTML=cards.map(([k,v,c])=>
-    '<div class="card '+(c||'')+'" style="--card-c:'+
-    ({warn:'var(--yellow)',good:'var(--green)'}[c]||'var(--blue)')+'">'+
-    '<div class="n">'+esc(v)+'</div><div class="k">'+esc(k)+'</div></div>').join('')}
+function nz(v){return (v===null||v===undefined||v===-1)?'–':v}
+function stCls(st){return 'st '+esc(st)}
+function stTxt(st){return ({draft:'待审批',needs_human:'人工回复',approved:'已批准',sent:'已发送',
+  replied:'已回复',closed:'已关闭',published:'已发布',rejected:'已拒绝'}[st]||esc(st))}
+function toast(msg,kind){const t=document.createElement('div');t.className='toast '+(kind||'');
+  t.textContent=msg;$('toasts').appendChild(t);setTimeout(()=>{t.style.opacity='0';
+  t.style.transition='opacity .2s';setTimeout(()=>t.remove(),220)},2600)}
 
-function renderEmail(rows){
-  const el=document.getElementById('emails');
-  if(!rows.length){el.innerHTML='<div class="empty">暂无待审批邮件</div>';return}
-  el.innerHTML='<table><tr><th>ID</th><th>收件人</th><th>主题</th><th>状态</th><th>创建</th><th>操作</th></tr>'+
-  rows.map(r=>'<tr><td>#'+r.id+'</td><td class="cell-main">'+esc(r.to_addr)+'</td>'+
-    '<td class="cell-main" style="max-width:340px;word-break:break-all">'+esc(r.subject)+'</td>'+
-    '<td>'+badge(r.status)+'</td><td>'+fmt(r.created_at)+'</td>'+
-    '<td><div class="sec"><button onclick="showEmail('+r.id+')">详情</button>'+
-    (r.status==='draft'?'<button class="ok" onclick="act(&quot;email_approve&quot;,'+r.id+')">批准</button>':'')+
-    '<button class="danger" onclick="act(&quot;email_reject&quot;,'+r.id+')">拒绝</button></div></td></tr>').join('')+'</table>'}
-async function showEmail(id){
-  const e=await api('api/email/'+id);if(!e)return;
-  const dlg=document.createElement('div');dlg.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:50';
-  dlg.onclick=(ev)=>{if(ev.target===dlg)dlg.remove()};
-  let log='';try{const l=JSON.parse(e.decision_log||'{}');log=Object.entries(l).map(([k,v])=>'<span class="lbl">'+esc(k)+'</span><pre>'+esc(typeof v==='string'?v:JSON.stringify(v,null,2))+'</pre>').join('')}catch(err){log='<pre>'+esc(e.decision_log||'')+'</pre>'}
-  dlg.innerHTML='<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;max-width:640px;width:90%;max-height:82vh;overflow:auto;padding:24px">'+
-    '<h3 style="font-size:15px;margin-bottom:14px">邮件 #'+e.id+' — '+badge(e.status)+'</h3>'+
-    '<div class="lbl">收件人</div><div class="cell-main">'+esc(e.to_addr)+'</div>'+
-    '<div class="lbl">主题</div><div class="cell-main">'+esc(e.subject)+'</div>'+
-    '<div class="lbl">正文</div><pre style="white-space:pre-wrap;font-size:13px;line-height:1.7">'+esc(e.body)+'</pre>'+
-    '<div class="lbl">决策记录</div>'+log+
-    '<div style="margin-top:18px;display:flex;gap:10px">'+
-    (e.status==='draft'?'<button class="ok" onclick="act(&quot;email_approve&quot;,'+e.id+');document.body.removeChild(this.parentNode.parentNode.parentNode.parentNode)">批准</button>':'')+
-    '<button class="danger" onclick="act(&quot;email_reject&quot;,'+e.id+');document.body.removeChild(this.parentNode.parentNode.parentNode.parentNode)">拒绝</button>'+
-    '<button class="ghost" onclick="this.closest(&quot;div&quot;).parentNode.remove()">关闭</button></div></div>';
-  document.body.appendChild(dlg)}
-function renderKb(rows){
-  const el=document.getElementById('kb');
-  if(!rows.length){el.innerHTML='<div class="empty">暂无待验证条目</div>';return}
-  el.innerHTML='<table><tr><th>ID</th><th>分类</th><th>障碍</th><th>来源</th><th>方案</th><th>操作</th></tr>'+
-  rows.map(r=>'<tr><td>#'+r.id+'</td><td>'+esc(r.category)+'</td>'+
-    '<td style="max-width:300px">'+esc(String(r.objection||'').slice(0,90))+'</td>'+
-    '<td>'+esc(r.source)+'</td>'+
-    '<td style="max-width:240px">'+(r.solution?'<span style="color:var(--green)">✓ 有方案</span>':'<span style="color:var(--yellow)">待补方案</span>')+'</td>'+
-    '<td><div class="sec"><button class="ok" onclick="act(&quot;kb_verify&quot;,'+r.id+')">验证</button>'+
-    '<button class="danger" onclick="act(&quot;kb_reject&quot;,'+r.id+')">删除</button></div></td></tr>').join('')+'</table>'}
-function renderInbound(rows){
-  const el=document.getElementById('inbound');
-  if(!rows.length){el.innerHTML='<div class="empty">暂无未处理回复</div>';return}
-  el.innerHTML='<table><tr><th>ID</th><th>发件人</th><th>主题</th><th>操作</th></tr>'+
-  rows.map(r=>'<tr><td>#'+r.id+'</td><td class="cell-main">'+esc(r.sender)+'</td>'+
-    '<td>'+esc(r.subject)+'</td>'+
-    '<td><button class="ghost" onclick="act(&quot;inbound_process&quot;,'+r.id+')">标记处理</button></td></tr>').join('')+'</table>'}
-function renderHist(h){
-  const ae=document.getElementById('artHist');
-  const st={'draft':'草稿','published':'已发布','rejected':'已拒绝'};
-  if(!h.articles||!h.articles.length){ae.innerHTML='<div class="empty">暂无内容记录</div>'}
-  else{ae.innerHTML='<table><tr><th>ID</th><th>标题</th><th>状态</th><th>发布/创建</th></tr>'+
-    h.articles.map(r=>'<tr><td>'+r.id+'</td><td class="cell-main" style="max-width:420px">'+esc(String(r.title||'').slice(0,80))+'</td>'+
-      '<td><span class="badge bd-'+esc(r.status)+'">'+esc(st[r.status]||r.status)+'</span></td><td>'+fmt(r.updated_at||r.created_at)+'</td></tr>').join('')+'</table>'}
-  const me=document.getElementById('mailHist');
-  const ms={'sent':'已发送','approved':'已批准','replied':'已回复','closed':'已关闭'};
-  if(!h.sent||!h.sent.length){me.innerHTML='<div class="empty">暂无已发送邮件</div>'}
-  else{me.innerHTML='<table><tr><th>ID</th><th>收件人</th><th>主题</th><th>状态</th><th>时间</th></tr>'+
-    h.sent.map(r=>'<tr><td>'+r.id+'</td><td class="cell-main">'+esc(r.to_addr)+'</td>'+
-      '<td style="max-width:340px">'+esc(String(r.subject||'').slice(0,70))+'</td>'+
-      '<td>'+badge(r.status)+'</td><td>'+fmt(r.created_at)+'</td></tr>').join('')+'</table>'}}
+async function api(path,opt={}){
+  opt.headers=opt.headers||{};opt.headers['X-Ops-Key']=KEY;
+  const rel=path.startsWith('/')?path.slice(1):path;
+  let r;
+  try{r=await fetch(rel,opt)}catch(e){toast('网络错误 — 服务不可达','err');return null}
+  let d;try{d=await r.json()}catch(e){toast('响应解析失败','err');return null}
+  if(r.status===401){toast('Key 无效 — 请重新输入','err');return null}
+  if(d&&d.error){toast(String(d.error),'err');return null}
+  return d;
+}
 
-async function sitekwAct(kind, idx){const r=await api('api/sitekw_action?kind='+kind+'&idx='+idx);toast(r.msg||'?','ok');loadAll()}
-async function sitekwApply(){
-  const rows=await api('api/sitekw');
-  const ap=rows.filter(x=>x.status==='已批准');
-  if(!ap.length){toast('无已批准建议 — 先批准','warn');return}
-  const r=await api('api/sitekw_apply');toast(r&&r.msg||'应用完成','ok');loadAll()}
-function renderSitekw(rows){
-  const el=document.getElementById('sitekw');
-  if(!rows||!rows.length){el.innerHTML='<div class="empty">暂无建议 — 先跑 site_kw_optimizer --gen</div>';return}
-  const st={'待审':'待审','已批准':'✅ 已批准','已拒绝':'❌ 已拒绝'};
-  el.innerHTML='<table><tr><th>#</th><th>位置</th><th>当前</th><th>建议</th><th>状态</th><th>操作</th></tr>'+
-  rows.map((r,i)=>'<tr><td>'+i+'</td><td class="cell-main">'+esc(r.file+' '+r.loc)+'</td>'+
-    '<td class="cell-main" style="max-width:300px">'+esc(r.current||'')+'</td>'+
-    '<td class="cell-main" style="max-width:320px">'+esc(r.suggested||'')+
-    (r.reason?'<div class="lbl" style="color:var(--blue)">📌 '+esc(r.reason)+'</div>':'')+
-    ((r.refs||[]).length?'<div class="lbl">引用词: '+r.refs.map(x=>'<span class="badge bd-cold">'+esc(x.kw)+' ('+x.hit+')</span>').join(' ')+'</div>':'')+
-    (r.issues&&r.issues.length?'<div class="lbl" style="color:var(--yellow)">⚠️ '+esc(r.issues.join('; '))+'</div>':'')+'</td>'+
-    '<td>'+esc(st[r.status]||r.status)+'</td>'+
-    '<td><div class="sec"><button class="ok" onclick="sitekwAct(&quot;sitekw_approve&quot;,'+i+')">批准</button>'+
-    '<button class="danger" onclick="sitekwAct(&quot;sitekw_reject&quot;,'+i+')">拒绝</button></div></td></tr>').join('')+
-  '</table><div style="margin-top:8px"><button class="ok" onclick="sitekwApply()">应用已批准 (备份+替换)</button></div>'}
+/* ---------- navigation ---------- */
+function buildNav(){
+  const nav=$('nav');
+  nav.innerHTML=TABS.map(t=>
+    '<button class="goal" data-id="'+t.id+'" onclick="go(\''+t.id+'\')">'+ICONS[t.ic]+
+    '<span class="nm">'+t.nm+'<span class="en">'+t.en+'</span></span>'+
+    '<span class="bdg" id="bdg-'+t.id+'"></span></button>').join('');
+  const k=$('key');k.value=KEY;
+  $('saveKey').onclick=()=>{KEY=k.value.trim();localStorage.setItem('ops_key',KEY);
+    toast('Key 已保存 — 数据将刷新','ok');refreshAll()};
+  k.addEventListener('keydown',e=>{if(e.key==='Enter')$('saveKey').click()});
+  $('reload').onclick=()=>refreshAll();
+  window.addEventListener('hashchange',()=>{const h=location.hash.replace('#/','');
+    if(TABS.find(t=>t.id===h)){CUR=h;render()}});
+}
+function go(id){location.hash='#/'+id}
+function badge(id,n,warn){
+  const el=$('bdg-'+id);if(!el)return;
+  if(n&&n>0){el.textContent=n;el.className='bdg'+(warn?' warn':'')}
+  else{el.textContent='';el.className='bdg'}
+}
 
-function renderArtQ(rows){
-  const el=document.getElementById('artQ');
-  if(!rows.length){el.innerHTML='<div class="empty">暂无待审批内容</div>';return}
-  el.innerHTML='<table><tr><th>ID</th><th>标题</th><th>创建</th><th>操作</th></tr>'+
-  rows.map(r=>'<tr><td>'+r.id+'</td><td class="cell-main" style="max-width:400px">'+esc(String(r.title||'').slice(0,80))+'</td>'+
-    '<td>'+fmt(r.created_at)+'</td>'+
-    '<td><div class="sec"><button onclick="showArticle('+r.id+')">预览</button>'+
-    '<button class="ok" onclick="act(&quot;content_approve&quot;,'+r.id+')">批准发布</button>'+
-    '<button class="danger" onclick="act(&quot;content_reject&quot;,'+r.id+')">拒绝</button></div></td></tr>').join('')+'</table>'}
+/* ---------- data ---------- */
+async function refreshAll(){
+  if(Dbusy)return;Dbusy=true;
+  const btn=$('reload');btn.disabled=true;btn.innerHTML='<span class="spin"></span>刷新中';
+  const [ov,q,su,sk,kb,so,hi]=await Promise.all([
+    api('api/overview'),api('api/queue?all=1'),api('api/subs'),
+    api('api/sitekw'),api('api/kb'),api('api/social'),api('api/history')]);
+  D={ov,q,su,sk,kb,so,hi};
+  const stamp=ov&&ov.ts?ov.ts.slice(0,16):new Date().toISOString().slice(0,16).replace('T',' ');
+  $('stamp2').textContent=stamp.slice(5);
+  $('keyTag').textContent=KEY?'已保存':'未设置';
+  updateBadges();
+  render();
+  btn.disabled=false;btn.textContent='刷新数据';Dbusy=false;
+}
+function updateBadges(){
+  if(!D)return;
+  const ov=D.ov||{};
+  const sk=D.sk||[],su=D.su||[],q=D.q||{};
+  badge('outreach',(ov['待审批']||0)+(ov['人工回复']||0)+((q.inbound||[]).length),true);
+  badge('content',ov['待发布']||0,true);
+  badge('sitekw',sk.filter(x=>x.status==='待审').length,true);
+  badge('kb',ov['待验证']||0,true);
+  const cn=(su.filter(x=>x.track==='comp').reduce((s,r)=>s+(+r.new_cnt||0),0));
+  badge('comp',cn>0?cn:0,true);
+  badge('overview');badge('subs');
+}
 
-async function showArticle(id){
-  const a=await api('api/article/'+id);if(!a)return;
-  const dlg=document.createElement('div');dlg.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:50';
-  dlg.onclick=(ev)=>{if(ev.target===dlg)dlg.remove()};
-  dlg.innerHTML='<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;max-width:720px;width:92%;max-height:84vh;overflow:auto;padding:24px">'+
-    '<h3 style="font-size:15px;margin-bottom:14px">内容 #'+a.id+' — 待审批</h3>'+
-    '<div class="lbl">标题</div><div class="cell-main">'+esc(a.title||'')+'</div>'+
-    '<div class="lbl">决策记录 (来源/产品)</div><pre style="font-size:12px;color:var(--muted);white-space:pre-wrap">'+esc(a.decision||'-')+'</pre>'+
-    '<div class="lbl">正文 (全文预览)</div><pre style="white-space:pre-wrap;font-size:12px;line-height:1.7;max-height:50vh;overflow:auto">'+esc(String(a.body||'').slice(0,12000))+'</pre>'+
-    '<div style="margin-top:16px;display:flex;gap:10px;justify-content:flex-end">'+
-    '<button class="ok" onclick="act(&quot;content_approve&quot;,'+a.id+');document.body.removeChild(this.closest(&quot;div&quot;).parentNode)">批准发布</button>'+
-    '<button class="danger" onclick="act(&quot;content_reject&quot;,'+a.id+');document.body.removeChild(this.closest(&quot;div&quot;).parentNode)">拒绝</button>'+
-    '<button class="ghost" onclick="this.closest(&quot;div&quot;).parentNode.remove()">关闭</button></div></div>';
-  document.body.appendChild(dlg)}
+/* ---------- render router ---------- */
+function render(){
+  if(!D){$('content').innerHTML='<div class="skel"><div class="bar"></div><div class="bar"></div><div class="bar"></div></div>';
+    refreshAll();return}
+  document.querySelectorAll('.goal').forEach(g=>g.classList.toggle('on',g.dataset.id===CUR));
+  const tab=TABS.find(t=>t.id===CUR)||TABS[0];
+  $('pgTitle').textContent=tab.nm;$('pgSub').textContent=tab.en;
+  ({overview:rvOverview,outreach:rvOutreach,content:rvContent,sitekw:rvSitekw,
+    kb:rvKb,comp:rvComp,subs:rvSubs}[CUR]||rvOverview)();
+}
 
-function renderSubs(rows){
-  const el=document.getElementById('subs');
-  if(!rows||!rows.length){el.innerHTML='<div class="empty">暂无 active 营销/竞品订阅</div>';return}
-  const groups={cold:[],hot:[],comp:[]};
-  rows.forEach(r=>{(groups[r.track]||groups.cold).push(r)});
-  const secs=[['cold','敲门砖轨道 (cold — 邮件找客户)'],['hot','内容源轨道 (hot — 需求文滚动源)'],['comp','竞品监控轨道 (comp — 永不退订)']];
+/* ---------- shared ui builders ---------- */
+function section(html){return '<div class="block">'+html+'</div>'}
+function kpi(v,k,cls,goto){
+  return '<div class="kpi '+(cls||'')+(goto?' goto':'')+'"'+(goto?' onclick="go(\''+goto+'\')"':'')+'>'+
+    '<span class="go">›</span><div class="n">'+esc(v)+'</div><div class="k">'+esc(k)+'</div></div>'}
+function kpimini(v,k,cls){
+  return '<div class="kpi mini-kpi '+(cls||'')+'"><div class="n">'+esc(v)+'</div><div class="k">'+esc(k)+'</div></div>'}
+
+/* ================= overview ================= */
+function rvOverview(){
+  const ov=D.ov||{};
   let html='';
-  for(const [k,label] of secs){
-    const g=groups[k]||[];if(!g.length)continue;
-    const tot=g.reduce((s,r)=>s+(+r.new_cnt||0),0);
-    html+='<h3 style="margin:14px 0 8px;font-size:13px;color:var(--muted)">'+esc(label)+' ('+g.length+' 订阅 · 新候选 '+tot+')</h3>'+
-    '<table><tr><th>ID</th><th>产品</th><th>新候选</th><th>最近运行</th><th>Key</th></tr>'+
-    g.map(r=>'<tr><td>'+r.id+'</td><td class="cell-main">'+esc(r.product)+'</td>'+
-      '<td>'+(+r.new_cnt||0)+'</td><td>'+fmt(r.last_run_at)+'</td><td class="cell-sub">'+esc(r.api_key)+'</td></tr>').join('')+'</table>';
+  html+=section('<div class="kpis">'+
+    kpi(nz(ov['订阅']),'订阅 (active · 点击查看轨道)',ov['订阅']<0?'':'good','subs')+
+    kpi(nz(ov['待订阅']),'待订阅登记',ov['待订阅']>0?'warn':'','subs')+
+    kpi(nz(ov['待审批']),'待审批邮件',ov['待审批']>0?'warn':'','outreach')+
+    kpi(nz(ov['人工回复']),'人工回复 (needs_human)',ov['人工回复']>0?'warn':'','outreach')+
+    kpi(nz(ov['已发']),'已发送 (累计)','good','outreach')+
+    kpi(nz(ov['知识库']),'知识库条目','','kb')+
+    kpi(nz(ov['待验证']),'待验证 (知识库)',ov['待验证']>0?'warn':'','kb')+
+    kpi(nz(ov['待发布']),'待发布内容',ov['待发布']>0?'warn':'','content')+
+    kpi(nz(ov['内容']),'内容总数','','content')+
+    '</div>');
+  /* 营销健康 */
+  const mk=ov.mkt_daily||{};
+  html+=section('<div class="block-h"><h3>营销健康 (今日 C1)</h3><span class="hint">来自 mkt_check 每日指标 — 成本与草稿积压监控</span></div>'+
+    '<div class="kpis">'+
+    kpimini(nz(mk.sent_today),'今日发送',mk.sent_today>0?'good':'')+
+    kpimini(nz(mk.replied_total),'累计回复','good')+
+    kpimini(nz(mk.draft),'草稿积压',mk.draft>0?'warn':'')+
+    kpimini(nz(mk.needs_human),'待人工回复',mk.needs_human>0?'warn':'')+
+    kpimini(nz(mk.kb_new_week),'知识库本周新增','')+
+    kpimini(nz(mk.llm_calls),'LLM 调用','')+
+    kpimini(esc((mk.llm_cost_est||0)+' 元'),'成本估算',mk.llm_cost_est>2?'warn':'')+
+    '</div>');
+  /* 最近动态 */
+  const hi=D.hi||{};
+  const arts=(hi.articles||[]).filter(a=>a.status==='published').slice(0,5);
+  const mails=(hi.sent||[]).filter(m=>m.status==='sent'||m.status==='replied').slice(0,6);
+  html+=section('<div class="block-h"><h3>最近动态</h3><span class="hint">最近发布内容 / 最近发送邮件</span></div>'+
+    '<div class="dual">'+
+      '<div class="tbl"><div class="scroll"><table><thead><tr><th>标题</th><th>时间</th></tr></thead><tbody>'+
+      (arts.length?arts.map(a=>'<tr><td class="main" style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(String(a.title||'').slice(0,60))+'</td>'+
+        '<td class="time">'+fmt(a.updated_at||a.created_at)+'</td></tr>').join(''):
+        '<tr><td colspan="2" class="sub-line">暂无已发布内容</td></tr>')+'</tbody></table></div></div>'+
+      '<div class="tbl"><div class="scroll"><table><thead><tr><th>收件人</th><th>主题</th><th>状态</th></tr></thead><tbody>'+
+      (mails.length?mails.map(m=>'<tr><td class="main" style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(m.to_addr)+'</td>'+
+        '<td class="sub-line" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(String(m.subject||'').slice(0,40))+'</td>'+
+        '<td><span class="'+stCls(m.status)+'">'+stTxt(m.status)+'</span></td></tr>').join(''):
+        '<tr><td colspan="3" class="sub-line">暂无发送记录</td></tr>')+'</tbody></table></div></div>'+
+    '</div>');
+  $('content').innerHTML=html;
+}
+
+/* ================= outreach ================= */
+function renderEmailTable(rows,actable){
+  const q=D.q||{};
+  if(!rows.length)return '<div class="empty"><b>队列已清空</b>草稿由营销流程生成 — 有新草稿会出现在这里</div>';
+  return '<div class="tbl"><div class="scroll"><table><thead><tr><th>ID</th><th>收件人</th><th>主题</th>'+
+    '<th>状态</th><th>创建</th><th style="text-align:right">操作</th></tr></thead><tbody>'+
+    rows.map(r=>'<tr><td class="id">#'+r.id+'</td>'+
+      '<td class="main">'+esc(r.to_addr)+'</td>'+
+      '<td class="sub-line" style="max-width:300px">'+esc(String(r.subject||'').slice(0,80))+'</td>'+
+      '<td><span class="'+stCls(r.status)+'">'+stTxt(r.status)+'</span></td>'+
+      '<td class="time">'+fmt(r.created_at)+'</td>'+
+      '<td class="ops"><button class="btn ghost" onclick="showEmail('+r.id+')">详情</button>'+
+      (actable.approve&&r.status==='draft'?'<button class="btn ok" onclick="act(\'email_approve\','+r.id+')">批准</button>':'')+
+      (actable.reject&&(r.status==='draft'||r.status==='needs_human')?'<button class="btn danger" onclick="act(\'email_reject\','+r.id+')">拒绝</button>':'')+
+      '</td></tr>').join('')+'</tbody></table></div></div>';
+}
+function renderInbound(rows){
+  if(!rows.length)return '<div class="empty"><b>无未处理回复</b>客户人工回复经 fetch_inbound 入队 — 处理后即消失</div>';
+  return '<div class="tbl"><div class="scroll"><table><thead><tr><th>ID</th><th>发件人</th><th>主题</th>'+
+    '<th style="text-align:right">操作</th></tr></thead><tbody>'+
+    rows.map(r=>'<tr><td class="id">#'+r.id+'</td><td class="main">'+esc(r.sender)+'</td>'+
+      '<td class="sub-line">'+esc(r.subject)+'</td>'+
+      '<td class="ops"><button class="btn ok" onclick="act(\'inbound_process\','+r.id+')">标记处理</button></td></tr>').join('')+
+    '</tbody></table></div></div>';
+}
+function rvOutreach(){
+  const q=D.q||{};
+  const ems=(q.emails||[]).filter(e=>e.status==='draft');
+  const hum=(q.emails||[]).filter(e=>e.status==='needs_human');
+  const inb=q.inbound||[];
+  const so=D.so||[];
+  const hi=D.hi||{};
+  let html='';
+  html+=section('<div class="block-h"><h3>待审批邮件 (草稿)</h3><span class="hint">人工定调 — 批准后进入发送队列</span></div>'+
+    renderEmailTable(ems,{approve:true,reject:true}));
+  html+=section('<div class="block-h"><h3>人工回复 (needs_human)</h3><span class="hint">判定需人工介入 — 查看详情后处理</span></div>'+
+    renderEmailTable(hum,{approve:false,reject:true}));
+  html+=section('<div class="block-h"><h3>未处理 inbound</h3><span class="hint">真实客户人工回复 (噪音已滤) — 标记处理后确认回复完成</span></div>'+
+    renderInbound(inb));
+  /* 社媒目录 */
+  const byCase={};so.forEach(r=>{(byCase[r.case_name]=byCase[r.case_name]||[]).push(r)});
+  const cases=Object.keys(byCase).sort();
+  html+=section('<div class="block-h"><h3>社媒目录</h3><span class="hint">官网社媒触达账号 (X / LinkedIn / IH 等) — 冷门产品替代邮箱通道</span></div>'+
+    (cases.length?'<div class="tbl"><div class="scroll"><table><thead><tr><th>案例</th><th>账号</th></tr></thead><tbody>'+
+      cases.map(cn=>'<tr><td class="main">'+esc(cn)+'</td><td>'+
+        byCase[cn].map(s=>'<a href="'+esc(s.url||'#')+'" target="_blank" rel="noopener" style="margin-right:14px">'+
+          esc(s.platform)+' @ '+esc(s.handle)+'</a>').join('')+'</td></tr>').join('')+
+      '</tbody></table></div></div>':
+      '<div class="empty"><b>暂无社交账号</b>运行 <b>email_screen_cases --social</b> 将账号入库</div>'));
+  /* 邮件历史 */
+  const hist=(hi.sent||[]).slice(0,20);
+  html+=section('<div class="block-h"><h3>邮件历史</h3><span class="hint">sent / approved / replied / closed — 最近 20</span></div>'+
+    '<div class="tbl"><div class="scroll"><table><thead><tr><th>ID</th><th>收件人</th><th>主题</th><th>状态</th><th>时间</th></tr></thead><tbody>'+
+    (hist.length?hist.map(m=>'<tr><td class="id">#'+m.id+'</td><td class="main">'+esc(m.to_addr)+'</td>'+
+      '<td class="sub-line" style="max-width:300px">'+esc(String(m.subject||'').slice(0,70))+'</td>'+
+      '<td><span class="'+stCls(m.status)+'">'+stTxt(m.status)+'</span></td>'+
+      '<td class="time">'+fmt(m.created_at)+'</td></tr>').join(''):
+      '<tr><td colspan="5" class="sub-line">暂无记录</td></tr>')+'</tbody></table></div></div>');
+  $('content').innerHTML=html;
+}
+
+/* ================= content ================= */
+function rvContent(){
+  const q=D.q||{};
+  const arts=q.articles||[];
+  const hi=D.hi||{};
+  const hist=(hi.articles||[]).slice(0,25);
+  let html='';
+  html+=section('<div class="block-h"><h3>待审批内容</h3><span class="hint">内容审批闸 — draft 有正文，批准后触发 content_publisher 发布</span></div>'+
+    (arts.length?'<div class="tbl"><div class="scroll"><table><thead><tr><th>ID</th><th>标题</th><th>创建</th>'+
+      '<th style="text-align:right">操作</th></tr></thead><tbody>'+
+      arts.map(r=>'<tr><td class="id">#'+r.id+'</td>'+
+        '<td class="main" style="max-width:400px">'+esc(String(r.title||'').slice(0,90))+'</td>'+
+        '<td class="time">'+fmt(r.created_at)+'</td>'+
+        '<td class="ops"><button class="btn ghost" onclick="showArticle('+r.id+')">预览</button>'+
+        '<button class="btn ok" onclick="act(\'content_approve\','+r.id+')">批准发布</button>'+
+        '<button class="btn danger" onclick="act(\'content_reject\','+r.id+')">拒绝</button></td></tr>').join('')+
+      '</tbody></table></div></div>':
+      '<div class="empty"><b>暂无待审批内容</b>由 content_planner 生成 (cron 09:30) — 有草稿会出现在这里</div>'));
+  html+=section('<div class="block-h"><h3>内容记录</h3><span class="hint">最近 25 条 — published / rejected / draft (草稿)</span></div>'+
+    '<div class="tbl"><div class="scroll"><table><thead><tr><th>ID</th><th>标题</th><th>状态</th><th>时间</th></tr></thead><tbody>'+
+    (hist.length?hist.map(r=>'<tr><td class="id">#'+r.id+'</td>'+
+      '<td class="main" style="max-width:420px">'+esc(String(r.title||'').slice(0,90))+'</td>'+
+      '<td><span class="'+stCls(r.status)+'">'+stTxt(r.status)+'</span></td>'+
+      '<td class="time">'+fmt(r.updated_at||r.created_at)+'</td></tr>').join(''):
+      '<tr><td colspan="4" class="sub-line">暂无记录</td></tr>')+'</tbody></table></div></div>');
+  $('content').innerHTML=html;
+}
+
+/* ================= sitekw ================= */
+function siteRows(){return (D.sk||[])}
+function rvSitekw(){
+  const rows=siteRows();
+  const fs={all:rows.length,'待审':rows.filter(r=>r.status==='待审').length,
+    '已批准':rows.filter(r=>r.status==='已批准').length,'已拒绝':rows.filter(r=>r.status==='已拒绝').length};
+  const shown=rows.filter(r=>siteF==='all'||r.status===siteF);
+  const nAppr=rows.filter(r=>r.status==='已批准').length;
+  const stTxt2={'待审':'待审','已批准':'已批准','已拒绝':'已拒绝'};
+  const stCls2={'待审':'amber','已批准':'green','已拒绝':'gray'};
+  let html='';
+  html+=section('<div class="block-h"><h3>官网优化建议</h3><span class="hint">site_kw_optimizer 生成 (B5) — 批准后一键应用到官网 (备份+替换)</span></div>'+
+    '<div class="chiprow">'+['all','待审','已批准','已拒绝'].map(f=>
+      '<button class="chip'+(siteF===f?' on':'')+'" onclick="setSiteF(\''+f+'\')">'+
+      ({all:'全部',['待审']:'待审',['已批准']:'已批准',['已拒绝']:'已拒绝'}[f])+
+      '<span class="n">'+fs[f]+'</span></button>').join('')+'</div>'+
+    (rows.length?(shown.length?
+      '<div class="tbl"><div class="scroll"><table><thead><tr><th>#</th><th>位置</th><th>当前 → 建议</th>'+
+      '<th>状态</th><th style="text-align:right">操作</th></tr></thead><tbody>'+
+      shown.map((r,i)=>{const idx=rows.indexOf(r);
+        return '<tr><td class="id">'+idx+'</td>'+
+        '<td class="main">'+esc(r.file+' : '+r.loc)+'</td>'+
+        '<td style="max-width:340px"><span style="color:var(--faint);text-decoration:line-through">'+esc(String(r.current||'').slice(0,50))+'</span>'+
+        '<div style="color:var(--acc2);margin-top:3px">'+esc(String(r.suggested||'').slice(0,60))+'</div>'+
+        (r.reason?'<div class="sub-line" style="margin-top:4px">'+esc(String(r.reason).slice(0,120))+'</div>':'')+
+        ((r.refs||[]).length?'<div style="margin-top:5px">'+r.refs.map(x=>'<span class="sq gray" style="margin-right:5px">'+esc(x.kw)+' ×'+esc(x.hit)+'</span>').join('')+'</div>':'')+
+        ((r.issues||[]).length?'<div style="color:var(--warn);margin-top:4px;font-size:11px">'+esc(r.issues.join('; '))+'</div>':'')+
+        '</td>'+
+        '<td><span class="sq '+stCls2[r.status]+'">'+stTxt2[r.status]+'</span></td>'+
+        '<td class="ops">'+(r.status==='待审'?'<button class="btn ok" onclick="sitekwAct(\'sitekw_approve\','+idx+')">批准</button>'+
+          '<button class="btn danger" onclick="sitekwAct(\'sitekw_reject\','+idx+')">拒绝</button>':'')+'</td></tr>'}).join('')+
+      '</tbody></table></div></div>':
+      '<div class="empty"><b>该状态暂无条目</b>切换上方过滤查看其它状态</div>'):
+      '<div class="empty"><b>暂无建议</b>运行 <b>site_kw_optimizer --gen</b> 生成官网优化建议</div>'));
+  html+=section('<div class="block-h"><h3>应用</h3><span class="hint">将已批准建议一次性应用到官网文件 (自动备份 .bak)</span></div>'+
+    '<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">'+
+    '<button class="btn acc" id="applyBtn"'+(nAppr?'':' disabled')+' onclick="sitekwApply()">应用已批准'+
+    (nAppr?' ('+nAppr+')':'')+'</button>'+
+    '<span style="font-size:11.5px;color:var(--faint)">'+(nAppr?'已批准 '+nAppr+' 条待应用':'当前无已批准建议 — 先在上方批准')+'</span></div>');
+  $('content').innerHTML=html;
+}
+function setSiteF(f){siteF=f;rvSitekw()}
+
+/* ================= kb ================= */
+function kbRows(){return (D.kb||[])}
+function rvKb(){
+  const rows=kbRows();
+  const pend=rows.filter(r=>!r.verified);
+  let html='';
+  /* 待验证队列 */
+  html+=section('<div class="block-h"><h3>待验证</h3><span class="hint">新入库条目 — 验证后进入正式知识库</span></div>'+
+    (pend.length?'<div class="tbl"><div class="scroll"><table><thead><tr><th>ID</th><th>分类</th><th>来源</th>'+
+      '<th>障碍</th><th>方案</th><th style="text-align:right">操作</th></tr></thead><tbody>'+
+      pend.map(r=>'<tr><td class="id">#'+r.id+'</td><td>'+esc(r.category)+'</td><td>'+esc(r.source)+'</td>'+
+        '<td class="sub-line" style="max-width:240px">'+esc(String(r.objection||'').slice(0,60))+'</td>'+
+        '<td class="sub-line" style="max-width:220px">'+(r.solution?'<span style="color:var(--ok)">有方案</span>':'<span style="color:var(--warn)">待补方案</span>')+'</td>'+
+        '<td class="ops"><button class="btn ghost" onclick="showKb('+r.id+')">详情</button>'+
+        '<button class="btn ok" onclick="act(\'kb_verify\','+r.id+')">验证</button>'+
+        '<button class="btn danger" onclick="act(\'kb_reject\','+r.id+')">删除</button></td></tr>').join('')+
+      '</tbody></table></div></div>':
+      '<div class="empty"><b>待验证队列为空</b>新知识由 builder / 竞品轨道入库</div>'));
+  /* 全览 */
+  const srcs=[...new Set(rows.map(r=>r.source).filter(Boolean))].sort();
+  let all=rows;
+  if(kbF==='verified')all=all.filter(r=>r.verified);
+  if(kbF==='pending')all=all.filter(r=>!r.verified);
+  if(kbQ)all=all.filter(r=>String(r.objection||'').toLowerCase().includes(kbQ.toLowerCase())||
+    String(r.solution||'').toLowerCase().includes(kbQ.toLowerCase()));
+  html+=section('<div class="block-h"><h3>知识库全览</h3><span class="hint">'+rows.length+' 条 — 采纳率 = effective / usage (样本 &ge;5 才判)</span></div>'+
+    '<div class="chiprow">'+
+    '<button class="chip'+(kbF==='all'?' on':'')+'" onclick="setKbF(\'all\')">全部<span class="n">'+rows.length+'</span></button>'+
+    '<button class="chip'+(kbF==='pending'?' on':'')+'" onclick="setKbF(\'pending\')">待验证<span class="n">'+rows.filter(r=>!r.verified).length+'</span></button>'+
+    '<button class="chip'+(kbF==='verified'?' on':'')+'" onclick="setKbF(\'verified\')">已验证<span class="n">'+rows.filter(r=>r.verified).length+'</span></button>'+
+    '</div>'+
+    '<div style="margin-bottom:10px"><input id="kbSearch" placeholder="搜索障碍 / 方案文本…" value="'+esc(kbQ)+'" style="background:var(--panel);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:6px 12px;font-size:12px;outline:none;width:280px;max-width:100%"></div>'+
+    '<div class="tbl"><div class="scroll"><table><thead><tr><th>ID</th><th>分类</th><th>来源</th>'+
+      '<th>障碍</th><th>方案</th><th>采纳</th><th>验证</th><th style="text-align:right">操作</th></tr></thead><tbody>'+
+    (all.length?all.map(r=>{const us=+r.usage_count||0,ef=+r.effective_count||0;
+      const rate=us>=5?(ef/us>=0.5?'采纳 '+ef+'/'+us:(ef>0?'偏低 '+ef+'/'+us:'低效 '+ef+'/'+us)):(ef>0?ef+'/'+us:'样本不足');
+      return '<tr><td class="id">#'+r.id+'</td><td>'+esc(r.category)+'</td><td>'+esc(r.source)+'</td>'+
+      '<td class="sub-line" style="max-width:220px" title="'+esc(r.objection||'')+'">'+esc(String(r.objection||'').slice(0,50))+'</td>'+
+      '<td class="sub-line" style="max-width:200px" title="'+esc(r.solution||'')+'">'+(r.solution?esc(String(r.solution).slice(0,40)):'<span style="color:var(--warn)">待补方案</span>')+'</td>'+
+      '<td class="num">'+esc(rate)+'</td>'+
+      '<td>'+(r.verified?'<span class="st sent">已验证</span>':'<span class="st needs_human">待验证</span>')+'</td>'+
+      '<td class="ops"><button class="btn ghost" onclick="showKb('+r.id+')">详情</button></td></tr>'}).join(''):
+      '<tr><td colspan="8" class="sub-line">无匹配条目</td></tr>')+'</tbody></table></div></div>');
+  $('content').innerHTML=html;
+  const inp=$('kbSearch');
+  inp.addEventListener('keydown',e=>{if(e.key==='Enter'){kbQ=inp.value.trim();rvKb()}});
+}
+function setKbF(f){kbF=f;rvKb()}
+
+/* ================= comp ================= */
+function rvComp(){
+  const su=D.su||[];
+  const comps=su.filter(x=>x.track==='comp');
+  const kb=kbRows().filter(r=>String(r.source||'').toLowerCase().includes('comp')||
+    String(r.source_sub||'').toLowerCase().includes('comp'));
+  let html='';
+  html+=section('<div class="block-h"><h3>竞品监控订阅</h3><span class="hint">comp 轨道 — 永续监控，新候选进入 pipeline_leads 由 builder 消费</span></div>'+
+    (comps.length?'<div class="tbl"><div class="scroll"><table><thead><tr><th>ID</th><th>产品</th><th>新候选</th>'+
+      '<th>最近运行</th><th>Key</th></tr></thead><tbody>'+
+      comps.map(r=>'<tr><td class="id">'+r.id+'</td><td class="main">'+esc(r.product)+'</td>'+
+        '<td class="num">'+(+r.new_cnt||0)+'</td><td class="time">'+fmt(r.last_run_at)+'</td>'+
+        '<td class="id">'+esc(r.api_key)+'</td></tr>').join('')+
+      '</tbody></table></div></div>':
+      '<div class="empty"><b>无 comp 订阅</b>由 sub_operator 登记 (key 含 comp_) — 见订阅与系统页轨道说明</div>'));
+  html+=section('<div class="block-h"><h3>竞品弱点知识</h3><span class="hint">objection_kb 来源 comp — 用于竞品产品回复与对比</span></div>'+
+    (kb.length?'<div class="tbl"><div class="scroll"><table><thead><tr><th>ID</th><th>分类</th><th>障碍</th><th>方案</th><th style="text-align:right">操作</th></tr></thead><tbody>'+
+      kb.map(r=>'<tr><td class="id">#'+r.id+'</td><td>'+esc(r.category)+'</td>'+
+        '<td class="sub-line" style="max-width:260px">'+esc(String(r.objection||'').slice(0,70))+'</td>'+
+        '<td class="sub-line" style="max-width:240px">'+(r.solution?esc(String(r.solution).slice(0,60)):'<span style="color:var(--warn)">待补方案</span>')+'</td>'+
+        '<td class="ops"><button class="btn ghost" onclick="showKb('+r.id+')">详情</button></td></tr>').join('')+
+      '</tbody></table></div></div>':
+      '<div class="empty"><b>暂无竞品弱点条目</b>数据源当前稀疏 — competitor_discovery 半自动维护，post_store 扩容后回访</div>'));
+  html+=section('<div class="block-h"><h3>说明</h3><span class="hint">竞品情报工具</span></div>'+
+    '<div class="tbl"><div class="scroll"><table><tbody>'+
+    '<tr><td class="sub-line" style="width:130px">competitor_discovery</td><td class="sub-line">半自动发现 (无 cron) — 自有池内竞品信号稀疏，待 post_store 扩容后加大覆盖</td></tr>'+
+    '<tr><td class="sub-line">builder 消费</td><td class="sub-line">每日 07:40 comp-only 增量拉取 comp 新候选入稿 (pipeline_leads)</td></tr>'+
+    '<tr><td class="sub-line">Phase-2 扩规模</td><td class="sub-line">comp_02 新账号 + ReddLeads / OpinionDeck / Redreach — 待新账号开通流程</td></tr>'+
+    '</tbody></table></div></div>');
+  $('content').innerHTML=html;
+}
+
+/* ================= subs ================= */
+function renderTrack(track,label,rows){
+  if(!rows.length)return '';
+  const tot=rows.reduce((s,r)=>s+(+r.new_cnt||0),0);
+  return '<div class="block-h"><h3>'+esc(label)+'</h3><span class="hint">'+rows.length+' 订阅 · 新候选 '+tot+'</span></div>'+
+    '<div class="tbl"><div class="scroll"><table><thead><tr><th>ID</th><th>产品</th><th>新候选</th>'+
+    '<th>最近运行</th><th>Key</th></tr></thead><tbody>'+
+    rows.map(r=>'<tr><td class="id">'+r.id+'</td><td class="main">'+esc(r.product)+'</td>'+
+      '<td class="num">'+(+r.new_cnt||0)+'</td><td class="time">'+fmt(r.last_run_at)+'</td>'+
+      '<td class="id">'+esc(r.api_key)+'</td></tr>').join('')+
+    '</tbody></table></div></div>';
+}
+function rvSubs(){
+  const su=D.su||[];
+  const cold=su.filter(x=>x.track==='cold');
+  const hot=su.filter(x=>x.track==='hot');
+  const ov=D.ov||{};
+  let html='';
+  html+=section('<div class="kpis">'+
+    kpi(cold.length,'cold 敲门砖轨道','','')+
+    kpi(hot.length,'hot 内容源轨道','','')+
+    kpi(nz(ov['待订阅']),'待订阅登记',ov['待订阅']>0?'warn':'','')+
+    kpi(su.length,'全部 active 订阅','','')+
+    '</div>');
+  if(!cold.length&&!hot.length){
+    html+=section('<div class="empty"><b>暂无 active 营销订阅</b>由 sub_operator 登记 (mkt_/comp_ key) — cron 每日 06:20</div>');
+  }else{
+    html+=section(renderTrack('cold','敲门砖轨道 (cold — 邮件找客户)',cold));
+    html+=section(renderTrack('hot','内容源轨道 (hot — 需求文滚动源)',hot));
+    html+=section('<div class="block-h"><h3>竞品轨道</h3><span class="hint">comp 订阅已独立至「竞争情报」页 — 永不退订</span></div>'+
+      '<div class="empty" style="text-align:left"><b>跳转</b>查看竞品订阅与弱点 → <a href="javascript:go(\'comp\')">竞争情报</a></div>');
   }
-  el.innerHTML=html}
+  html+=section('<div class="block-h"><h3>候选供给管线</h3><span class="hint">新候选流向</span></div>'+
+    '<div class="tbl"><div class="scroll"><table><tbody>'+
+    '<tr><td class="sub-line" style="width:150px">订阅新候选</td><td class="sub-line">product_subs → lead_pool (new) — cold/hot/comp 各轨道独立累计</td></tr>'+
+    '<tr><td class="sub-line">营销日跑</td><td class="sub-line">marketing_flow 06:00 · builder 08:00 · comp-only 07:40 · content_planner 09:30</td></tr>'+
+    '<tr><td class="sub-line">数据层</td><td class="sub-line">营销队列 SQLite (marketing.db) · 订阅/候选中枢 PostgreSQL (vibedollar)</td></tr>'+
+    '</tbody></table></div></div>');
+  $('content').innerHTML=html;
+}
 
-function renderKbAll(rows){
-  const el=document.getElementById('kbAll');
-  if(!rows||!rows.length){el.innerHTML='<div class="empty">知识库为空 — builder 周跑入料中</div>';return}
-  el.innerHTML='<table><tr><th>ID</th><th>分类</th><th>来源</th><th>障碍</th><th>方案</th><th>采纳</th><th>验证</th><th></th></tr>'+
-  rows.map(r=>{const us=+r.usage_count||0,ef=+r.effective_count||0;
-    const rate=us>=5?(ef/us>=0.5?'✓':(ef/us>0?'⚠️':'⚠️ 低')):'样本不足';
-    const obj=String(r.objection||''),sol=String(r.solution||'');
-    return '<tr><td>#'+r.id+'</td><td>'+esc(r.category)+'</td><td>'+esc(r.source)+'</td>'+
-    '<td style="max-width:240px" title="'+esc(obj)+'">'+esc(obj.slice(0,60))+(obj.length>60?'…':'')+'</td>'+
-    '<td style="max-width:240px" title="'+esc(sol)+'">'+(sol?'<span style="color:var(--green)">✓</span> '+esc(sol.slice(0,50))+(sol.length>50?'…':''):'<span style="color:var(--yellow)">待补方案</span>')+'</td>'+
-    '<td class="cell-sub">'+us+'/'+ef+' '+esc(rate)+'</td>'+
-    '<td>'+(r.verified?'<span style="color:var(--green)">✓ 已验</span>':'<span style="color:var(--yellow)">待验证</span>')+'</td>'+
-    '<td><button class="ghost" onclick="showKb('+r.id+')">详情</button></td></tr>'}).join('')+'</table>'}
-
-function showKb(id){
-  const rows=window._kbRows||[];const r=rows.find(x=>+x.id===id);if(!r)return;
-  const obj=String(r.objection||''),sol=String(r.solution||'');
-  let ev='';try{ev=JSON.parse(r.evidence_urls||'[]').map(u=>'<pre>'+esc(u)+'</pre>').join('')}catch(e){}
-  const dlg=document.createElement('div');dlg.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:50';
-  dlg.onclick=(ev2)=>{if(ev2.target===dlg)dlg.remove()};
-  dlg.innerHTML='<div style="background:var(--panel);border:1px solid var(--border);border-radius:12px;max-width:680px;width:92%;max-height:84vh;overflow:auto;padding:24px">'+
-    '<h3 style="font-size:15px;margin-bottom:14px">知识库 #'+r.id+' — '+esc(r.category)+' ('+esc(r.source)+')</h3>'+
-    '<div class="lbl">障碍 (完整)</div><pre style="white-space:pre-wrap;font-size:13px;line-height:1.7">'+esc(obj)+'</pre>'+
-    '<div class="lbl">方案 (完整)</div><pre style="white-space:pre-wrap;font-size:13px;line-height:1.7">'+(sol?esc(sol):'<span style="color:var(--yellow)">待补方案</span>')+'</pre>'+
-    (ev?'<div class="lbl">证据</div>'+ev:'')+
-    '<div class="lbl">元数据</div><pre style="font-size:12px;color:var(--muted)">来源sub: '+esc(r.source_sub||'-')+' | 采纳: '+(+r.usage_count||0)+'/'+(+r.effective_count||0)+' | 验证: '+(r.verified?'✓ 已验':'待验证')+' | 创建: '+fmt(r.created_at)+'</pre>'+
-    '<div style="margin-top:16px;text-align:right"><button class="ghost" onclick="this.closest(&quot;div&quot;).parentNode.remove()">关闭</button></div></div>';
-  document.body.appendChild(dlg)}
-
+/* ================= actions ================= */
 async function act(kind,id){
   const r=await api('api/action',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({kind,id})});
-  if(r&&r.ok){toast('操作成功','ok');loadAll()}else if(r){toast(r.msg||'操作失败','err')}}
-loadAll();
-</script></body></html>"""
+  if(!r)return;
+  if(r.ok){const m={email_approve:'邮件已批准',email_reject:'邮件已拒绝',content_approve:'发布任务已提交 — 发布后状态更新',
+    content_reject:'内容已拒绝',kb_verify:'知识已验证',kb_reject:'条目已删除',inbound_process:'已标记处理'}[kind]||'操作成功';
+    toast(m,'ok')}else{toast(r.msg||'操作失败','err')}
+  await refreshAll();
+  if(DRAWER.id===('email_'+id)||DRAWER.id===('article_'+id)||DRAWER.id===('kb_'+id))closeDrawer();
+}
+async function sitekwAct(kind,idx){
+  const r=await api('api/sitekw_action?kind='+kind+'&idx='+idx);
+  if(!r)return;
+  toast(r.msg||(r.ok?'成功':'失败'),r.ok?'ok':'err');
+  await refreshAll();
+}
+async function sitekwApply(){
+  const btn=$('applyBtn');if(!btn||btn.disabled)return;
+  btn.disabled=true;btn.innerHTML='<span class="spin"></span>应用中…';
+  const r=await api('api/sitekw_apply');
+  btn.disabled=false;
+  if(r){toast(r.ok?'已应用 (官网文件已备份替换)':'应用失败: '+String(r.msg||'').slice(0,200),r.ok?'ok':'err')}
+  await refreshAll();
+}
+
+/* ================= drawer ================= */
+const DRAWER={id:''};
+function openDrawer(title,body,foot,id){
+  DRAWER.id=id||'';
+  $('dTitle').textContent=title;
+  $('dBody').innerHTML=body;
+  $('dFoot').innerHTML=foot||'';
+  $('overlay').classList.add('on');$('drawer').classList.add('on');
+  document.body.style.overflow='hidden';
+}
+function closeDrawer(){
+  $('overlay').classList.remove('on');$('drawer').classList.remove('on');
+  document.body.style.overflow='';DRAWER.id='';
+}
+$('overlay').addEventListener('click',closeDrawer);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawer()});
+
+async function showEmail(id){
+  const e=await api('api/email/'+id);if(!e)return;
+  let log='';
+  try{const l=JSON.parse(e.decision_log||'{}');
+    log=Object.keys(l).length?'<div class="kv">'+Object.entries(l).map(([k,v])=>
+      '<div class="row"><b>'+esc(k)+'</b><span>'+esc(typeof v==='string'?v:JSON.stringify(v))+'</span></div>').join('')+'</div>':
+      '<div class="fv" style="color:var(--faint)">无决策记录</div>';
+  }catch(err){log='<pre class="fv mono">'+esc(e.decision_log||'')+'</pre>'}
+  const foot='<button class="btn ghost" onclick="closeDrawer()">关闭</button>'+
+    (e.status==='draft'?'<button class="btn ok" onclick="act(\'email_approve\','+e.id+')">批准</button>':'')+
+    (e.status==='draft'||e.status==='needs_human'?'<button class="btn danger" onclick="act(\'email_reject\','+e.id+')">拒绝</button>':'');
+  openDrawer('邮件 #'+e.id+' · '+stTxt(e.status),
+    '<div class="fld">收件人</div><div class="fv main">'+esc(e.to_addr)+'</div>'+
+    '<div class="fld">主题</div><div class="fv main">'+esc(e.subject||'')+'</div>'+
+    '<div class="fld">创建</div><div class="fv mono">'+esc(e.created_at||'')+'</div>'+
+    '<div class="fld">正文</div><pre class="body">'+esc(e.body||'')+'</pre>'+
+    '<div class="fld">决策记录</div>'+log,foot,'email_'+id);
+}
+async function showArticle(id){
+  const a=await api('api/article/'+id);if(!a)return;
+  const foot='<button class="btn ghost" onclick="closeDrawer()">关闭</button>'+
+    (a.status==='draft'?'<button class="btn ok" onclick="act(\'content_approve\','+a.id+')">批准发布</button>'+
+      '<button class="btn danger" onclick="act(\'content_reject\','+a.id+')">拒绝</button>':'');
+  openDrawer('内容 #'+a.id+' · '+(a.status==='draft'?'待审批':stTxt(a.status)),
+    '<div class="fld">标题</div><div class="fv main">'+esc(a.title||'')+'</div>'+
+    '<div class="fld">决策记录 (来源/产品)</div><pre class="body" style="color:var(--mut);font-size:12px">'+esc(a.decision||'-')+'</pre>'+
+    '<div class="fld">正文全文</div><pre class="body">'+esc(String(a.body||'').slice(0,16000))+'</pre>',foot,'article_'+id);
+}
+function showKb(id){
+  const r=kbRows().find(x=>+x.id===id);if(!r)return;
+  let ev='';
+  try{const urls=JSON.parse(r.evidence_urls||'[]');
+    ev=urls.length?'<div class="evid">'+urls.map(u=>'<a href="'+esc(u)+'" target="_blank" rel="noopener">'+esc(u)+'</a>').join('')+'</div>':
+      '<div class="fv" style="color:var(--faint)">无证据链接</div>';
+  }catch(err){ev='<div class="fv mono">'+esc(r.evidence_urls||'')+'</div>'}
+  const us=+r.usage_count||0,ef=+r.effective_count||0;
+  const foot='<button class="btn ghost" onclick="closeDrawer()">关闭</button>'+
+    (!r.verified?'<button class="btn ok" onclick="act(\'kb_verify\','+r.id+')">验证</button>'+
+      '<button class="btn danger" onclick="act(\'kb_reject\','+r.id+')">删除</button>':'');
+  openDrawer('知识库 #'+r.id+' · '+esc(r.category),
+    '<div class="fld">分类</div><div class="fv">'+esc(r.category)+'</div>'+
+    '<div class="fld">来源</div><div class="fv mono">'+esc(r.source||'-')+(r.source_sub?' · '+esc(r.source_sub):'')+'</div>'+
+    '<div class="fld">障碍</div><pre class="body">'+esc(r.objection||'')+'</pre>'+
+    '<div class="fld">方案</div><pre class="body">'+(r.solution?esc(r.solution):'<span style="color:var(--warn)">待补方案</span>')+'</pre>'+
+    '<div class="fld">证据</div>'+ev+
+    '<div class="fld">元数据</div><div class="fv mono">采纳 '+(us>0?ef+'/'+us+' ('+Math.round(ef*100/us)+'%)':'无')+
+    ' · 验证 '+(r.verified?'已验':'待验证')+' · 创建 '+fmt(r.created_at)+'</div>',foot,'kb_'+id);
+}
+
+/* ---------- boot ---------- */
+buildNav();
+(function init(){const h=location.hash.replace('#/','');
+  if(TABS.find(t=>t.id===h))CUR=h;
+  render()})();
+</script></body></html>
+"""
 class Handler(BaseHTTPRequestHandler):
     def _send(self, code: int, body: bytes, ctype: str = "application/json"):
         self.send_response(code)
