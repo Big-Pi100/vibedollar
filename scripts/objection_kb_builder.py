@@ -162,16 +162,23 @@ def _fetch_comments(post_id: str, limit: int = 50) -> list[dict]:
 
 
 def _fetch_inbound(conn, mk) -> list[dict]:
-    """inbound_mail (PG) — 回复中疑似障碍 (未 processed 或 B3 未处理)。
+    """inbound_mail (PG) — 回复中疑似障碍 (source=inbound 高置信)。
 
-    2026-08-31 review: B3 (followup_sender) 与 builder 共享 processed 字段 —
-    B3 先置 1 → builder 下次跑看不到该回复 (缺口 A 障碍丢失)。方案: 不碰
-    PG processed — builder 用 marketing.db objection_kb.source_id 记录已入料
-    inbound id — 查询排除已入料 (幂等防重 — 两模块独立消费同一回复流)。
+    2026-08-31 review + 2026-09-03 (rereview 2.7 收口): B3 (followup_sender)
+    与 builder 共享 processed 字段 — B3 每轮处理落草稿后即置 processed=1 →
+    builder (周跑) `WHERE processed=0` 恒空 → 缺口 A 障碍丢失 (饿死)。
+    方案 (2026-09-03 定稿): 不碰 PG processed — builder 独立消费回复流:
+      ① 去掉 processed 谓词 (B3 已处理/未处理都扫 — 幂等靠 source_id)
+      ② objection_kb.source_id 记录已入料 — 查询排除 (含 B3 补料行 — 防重)
+      ③ is_bounce 排除 (退信非障碍 — 2.3 闭环后 hygiene)
+      ④ 90 天窗口 (周跑有界 — 旧回复障碍时效低)
     """
+    cutoff = time.strftime("%Y-%m-%d %H:%M:%S",
+                           time.localtime(time.time() - 90 * 86400))
     rows = conn.execute(
         "SELECT id, sender, subject, body FROM inbound_mail "
-        "WHERE processed=0 AND subject ILIKE 'Re:%' ORDER BY id").fetchall()
+        "WHERE subject ILIKE 'Re:%' AND COALESCE(is_bounce,0)=0 "
+        "AND created_at >= ? ORDER BY id", (cutoff,)).fetchall()
     if not rows:
         return []
     done = {r["source_id"] for r in mk.execute(
