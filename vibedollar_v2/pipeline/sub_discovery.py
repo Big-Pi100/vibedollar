@@ -126,12 +126,15 @@ def _catalog_candidates(desc: str) -> list[dict]:
 
 def _lookup_monitor(sub: str, c) -> tuple[str | None, str | None]:
     """存量 sub_monitor 查找 (大小写不敏感 — 返回 (存量规范名, status))。
-    存在同 sub 大小写变体 → 返回存量名 (补拉用存量名 — 防新变体 —
-    PRIMARY KEY 大小写敏感)。表缺失/异常 → (None, None)。"""
+    F6 (2026-09-03): ORDER BY status 优先级 (active→paused→retired) — 原
+    LIMIT 1 无排序 → 可能命中 retired 死变体 (看不到 active 真 case) →
+    误复活死变体 (VPS 实证: 'saas' 死行 vs 'SaaS' active — discover 复活了
+    'saas')。返回最健康行 → 补拉用其规范名 (防新变体 + 不打扰 active)。"""
     try:
         r = c.execute(
             "SELECT sub, status FROM sub_monitor WHERE LOWER(sub)=LOWER(?) "
-            "LIMIT 1", (sub,)).fetchone()
+            "ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 "
+            "ELSE 2 END, sub LIMIT 1", (sub,)).fetchone()
         if r:
             return str(r[0]), str(r[1])
     except Exception:  # noqa: BLE001 — 表未建 → 未注册
