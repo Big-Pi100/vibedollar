@@ -23,21 +23,27 @@ INIT_KW_COUNT = 20   # 每产品实体词数 (2026-09-03 两步召回: 实体词
 # (原混合长尾 "cheap alternative to nail salon" → kw_query 截 2 词丢实体 → FTS
 #  召回无关帖 → LLM 全低分 → 0 入池 — sub345 诊断教训。需求动机过滤交给
 #  signal_lexicon 通用信号层, 不再揉进词表。)
-ENTITY_PROMPT = """你是 Reddit 获客关键词研究员。基于产品描述, 生成目标客户会
-【谈论的产品/品类的核心名词短语】——即 Reddit 帖子里会出现的、指代这类东西的词。
+# v2 (2026-09-03 scorer-context-fix 后续): 实体域从【产品侧】改为【客户侧】—
+# 潜在客户不谈论产品 (sub345 教训: 20 个机器词全 0 命中), 他们谈论自己正在做的
+# 事/用的品类/想解决的问题对象。实体词 = 客户语境词, 帖子里真实会出现。
+ENTITY_PROMPT = """你是 Reddit 获客关键词研究员。基于产品描述, 生成目标客户在 Reddit 帖子里
+【实际谈论的场景/行为/品类的名词短语】——指代"客户正在做的事 / 用的东西 / 想解决
+的问题对象", 而不是指代你产品的词 (潜在客户不会在帖子里谈论你的产品, 直接点名
+产品的是成交客户)。
 
 规则:
-- 只输出【名词短语】(实体: 产品/机器/工具/设备/服务 的核心指代), 不含意图动词
-  (looking for/help/worth 等 — 那些是需求信号, 由通用信号层处理)
-- 每个词 1-4 个词的名词短语, 是 Reddit 标题/正文真实会出现的说法
-- 覆盖: 直接产品名说法 / 品类泛称 / 场景说法 (在家做 X 的设备) / 相近品类
-- 例 (AI 美甲机): "nail painting machine" / "nail printer" / "ai nail machine" /
-  "nail art machine" / "home manicure device" / "automated nail painter"
-- 例 (排期工具): "content scheduler" / "social media scheduler" / "post scheduler"
-- 不要自己产品品牌名, 不要泛词 (reddit/help/tool), 不要完整句子
+- 只输出【名词短语】(1-4 词, 客户语境: 他们在做的行为 / 用的品类 / 想买的东西)
+- 不是产品名 / 品牌 / 设备词 (例: AI 美甲机产品不要生成 "nail painting machine",
+  要生成客户会说的 "gel nails" / "builder gel" / "press on nails" / "nail stamping")
+- 是 Reddit 标题/正文真实会出现的说法, 覆盖: 品类泛称 / 场景说法 / 行为说法
+- 例 (AI 美甲机 → 客户在家做美甲的品类/行为): "gel nails" / "builder gel" /
+  "press on nails" / "nail stamping" / "acrylic nails" / "nail polish" / "home manicure"
+- 例 (客户调研 SaaS → 客户在做的增长行为): "cold email" / "lead generation" /
+  "customer discovery" / "app store ranking"
+- 不要自己产品品牌名, 不要泛词 (reddit/help/tool/machine/software), 不要完整句子
 - 全部小写英文
 
-只输出 JSON 数组, 如: ["nail painting machine", "nail printer", ...]
+只输出 JSON 数组, 如: ["gel nails", "builder gel", ...]
 """
 
 
