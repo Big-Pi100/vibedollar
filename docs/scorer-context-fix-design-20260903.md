@@ -127,12 +127,37 @@ reason 一句话说明判定依据。
    下开始入池, pooled>0）；
 3. **污染复查**: 回填后 sd_json 有效数 = 202。
 
-## 6. 范围外（后续单独决策）
-- 345 召回域改"社区制"（候选 = 目标美甲社区全量帖, 弃机器词 FTS）；
-- signal_min_weight 门槛是否对"晒成果帖"放行；
-- 晒成果帖入池口径与交付分级。
+## 6. 范围外（实施后更新）
+- ~~345 召回域改"社区制"~~ — **已改为客户域实体词 + 全库 FTS（不限定 sub，用户拍板）**，
+  LLM 量由 SCORE_BUDGET=40/轮 + scored_posts 去重约束，非社区全量逐条打分；
+- signal_min_weight 门槛对"晒成果帖"：**实测 345 首轮 matched 33 全过闸**（晒成果帖正文
+  含信号词可过）；阈值本身仍可按订阅调（product_subs.signal_min_weight）；
+- 晒成果帖入池口径：345 已含晒成果帖（65-75 分入池）——交付分级（哪些帖优先外联）
+  仍未定，属产品层决策。
 
 ## 7. 风险
 - prompt 变更影响**所有订阅**（共享打分器）→ 部署后 1-2 轮观察 + 旧文本备份可回滚；
 - sd demand_side 宽度是产品级定义 → 回填用"宽而准"模板；dogfood 订阅（341-344）如偏宽可手工调窄；
 - DDL ALTER 会短暂拿锁 → 低峰执行。
+
+## 8. 实施记录（2026-09-03 已部署）
+- 代码（提交 cd20d24 + 4592782，VPS 备份 .bak-20260903-scf）：llm_scorer SINGLE_PROMPT v3.8
+  （注入驱动）；sub_backend._get_supply_demand_cached 污染/2-key→重生成；desc_fetch._gen_sd_json
+  改 4-key + sd 门排除污染；product_match._product_en 污染当空；mcp_server 注册显式空；
+  migrate_sqlite_to_pg 默认值转义修复；word_initializer ENTITY_PROMPT 产品域→客户域；
+  scripts/backfill_sd_json.py（active 重建 4-key / inactive 归一）。
+- 数据：31 active 全 4-key（345 按用户 ICP 精调、344 demand_side 放宽恢复）；全库污染=0；
+  345 scored_posts 清 180 条（旧 judge 误判作废）+ 23 旧机器词停用 + 20 客户域词重生成
+  → 手动管线验证 **matched 33 / scored 33 / pooled 9**（含晒成果帖 65-75 分）。
+- 服务：v3-backend + mcp-server 重启生效（22:30）。
+
+## 9. 运维备注：cancelled → active 恢复订阅
+背景：inactive 归一后两类 sd 是残缺的——① 101 个 ok2 改名行 core_friction/demand_pain
+为空；② 污染行被清成真空 `''`。恢复 active 不会丢数据，但 V3 主轨道（product_match._sub_info）
+**只读不修** → 会用残缺上下文一直打分（真空行 = 回到无 sd 硬猜；改名行 = 痛点锚点缺位）。
+
+操作（恢复 active 时先补后翻）：
+1. 先跑 `cd /opt/vibedollar && python3 -m backfill_sd_json --mode active`（幂等：ok4 跳过，
+   只补残缺/空行；单订阅 1 次 LLM，几秒；也可对单个 sub 手写 UPDATE）；
+2. 确认 sd_json 为完整 4-key 后再把 product_subs.status 从 cancelled 改为 active。
+风险评级：低（reactivate 低频人工操作；残缺只是上下文弱，非坏数据）。
