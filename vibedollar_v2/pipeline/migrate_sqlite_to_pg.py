@@ -48,13 +48,23 @@ def build_pg_schema(c_sqlite, table):
         if notnull:
             parts.append("NOT NULL")
         if dflt is not None:
-            d = str(dflt).replace("'", "''")
-            if d.upper() == "CURRENT_TIMESTAMP":
+            # scorer-context-fix (2026-09-03): 修复默认值双重转义 — 原
+            # str(dflt).replace("'","''") 把 SQLite 字面量 '' 再转义一层 →
+            # PG 列默认值变成字面 "''" (迁移事故 f34470b: 新 INSERT 不写列
+            # 就继承污染默认)。正确做法: 先剥外层引号还原内容, 再按 PG 规则
+            # 单层转义 (SQLite 与 PG 字面量规则相同: '' 表示空串/转义引号)。
+            _raw = str(dflt)
+            if len(_raw) >= 2 and _raw.startswith("'") and _raw.endswith("'"):
+                _inner = _raw[1:-1].replace("''", "'")
+            else:
+                _inner = _raw
+            _d = _inner.replace("'", "''")
+            if dflt == "CURRENT_TIMESTAMP":
                 parts.append("DEFAULT now()")
-            elif "strftime" in d.lower():
+            elif "strftime" in str(dflt).lower():
                 parts.append("DEFAULT ''")
             else:
-                parts.append(f"DEFAULT '{d}'")
+                parts.append(f"DEFAULT '{_d}'")
         if pk:
             pk_cols.append(name)
         defs.append(" ".join(parts))

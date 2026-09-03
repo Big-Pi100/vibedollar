@@ -99,16 +99,21 @@ def _gen_sd_json(product_en: str) -> str:
         prompt = (
             "Extract the supply-demand profile of this product from its description.\n"
             "Return JSON only:\n"
-            '{"supply": "<what it provides: category + core value, 1-2 lines>", '
-            '"demand": "<who needs it and the pain driving them, 1-2 lines>"}\n'
+            '{"supply_side": "<who provides: category + core value, 1 line>", '
+            '"demand_side": "<who needs it — broad persona + the scene they are in, '
+            '1-2 lines (people actually doing/investing in this, not just interested)>", '
+            '"core_friction": "<the core inefficiency between supply and demand, 1 line>", '
+            '"demand_pain": "<the demand side\'s main pain without this product, 1 line, '
+            'how they would complain on Reddit>"}\n'
             "No markdown, no extra text.")
         r = call_llm(prompt, product_en, cfg, timeout=30)
         if not isinstance(r, dict) or r.get("error"):
             return ""
-        supply = str(r.get("supply", "")).strip()
-        demand = str(r.get("demand", "")).strip()
-        if supply or demand:
-            return json.dumps({"supply": supply, "demand": demand}, ensure_ascii=False)
+        sd = {k: str(r.get(k, "")).strip()
+              for k in ("supply_side", "demand_side",
+                        "core_friction", "demand_pain")}
+        if any(sd.values()):
+            return json.dumps(sd, ensure_ascii=False)
     except Exception:  # noqa: BLE001 - 供需生成失败降级, 不阻塞订阅
         return ""
     return ""
@@ -143,9 +148,11 @@ def fetch_and_save_desc(sub_id: int, product: str, conn=None) -> bool:
                          "AND (domain IS NULL OR domain='')", (dom, sub_id))
             conn.commit()
         # sd_json 供需侧写 (2026-08-27 补齐 — LLM 从描述生成)
+        # scorer-context-fix (2026-09-03): 门条件排除字面引号污染 "''"/'"'
+        # (原只判真空 — 污染值被当"已填"跳过 → 永不生成)
         row2 = conn.execute(
             "SELECT sd_json FROM product_subs WHERE id=?", (sub_id,)).fetchone()
-        if row2 and not (row2[0] or "").strip():
+        if row2 and (row2[0] or "").strip() in ("", "''", '"'):
             sd = _gen_sd_json(desc)
             if sd:
                 conn.execute("UPDATE product_subs SET sd_json=? WHERE id=?",

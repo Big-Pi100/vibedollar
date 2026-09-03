@@ -103,10 +103,15 @@ def _product_en(sub_id: int, product: str, cfg) -> str:
     finally:
         c.close()
     if desc and desc.strip():
-        # 描述已含产品名时避免 "Crisp: Crisp: ..." 重复
-        if product.lower() in desc.lower()[:len(product) + 2]:
-            return desc
-        return f"{product}: {desc.strip()}"
+        # 字面引号污染 (2026-08-27 迁移事故 f34470b) 当空处理 — 否则拼出
+        # "blurb: ''" 垃圾尾注入打分 (scorer-context-fix 2026-09-03)
+        if desc.strip() in ("''", '"'):
+            desc = ""
+        else:
+            # 描述已含产品名时避免 "Crisp: Crisp: ..." 重复
+            if product.lower() in desc.lower()[:len(product) + 2]:
+                return desc
+            return f"{product}: {desc.strip()}"
     if not re.search(r"[\u4e00-\u9fff]", product):
         return product  # 纯英文/ASCII, 无描述, 无需翻译
     # 中文 → 翻译并缓存

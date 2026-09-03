@@ -777,11 +777,13 @@ def vibe_subscribe(
         # #14 (2026-08-29): track_type 轨道绑定 (outreach/seo/hot_content)
         cur = conn.execute(
             "INSERT INTO product_subs (api_key, product, status, created_at, "
-            "enable_competitor_kw, track_type) "
-            "VALUES (?,?,?,?,?,?) RETURNING id",
+            "enable_competitor_kw, track_type, product_en, sd_json) "
+            "VALUES (?,?,?,?,?,?,?,?) RETURNING id",
             (key, product, "active", now, 1 if enable_competitor_kw else 0,
              track_type if track_type in ("outreach", "seo", "hot_content")
-             else "outreach"))
+             else "outreach",
+             "", ""))  # product_en/sd_json 显式空 — 不依赖列默认值
+            # (PG 迁移事故 f34470b: 默认值 = 字面 "''" — scorer-context-fix)
         row = cur.fetchone()
         sub_id = row[0] if row else cur.lastrowid
         # 2026-08-20 Review P0 修复: products 实体关联 (product_id=0 → 词表挂不上 → 0 候选)

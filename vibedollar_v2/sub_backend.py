@@ -104,15 +104,28 @@ def _get_supply_demand_cached(sub_id: int, product: str, cfg) -> dict | None:
     try:
         from pipeline.modules.hypothesis_generator import analyze_supply_demand
         import json as _json
+        cached = None
         conn = _get_conn()
         try:
             row = conn.execute(
                 "SELECT sd_json FROM product_subs WHERE id=?", (sub_id,)).fetchone()
-            if row and row[0]:
-                return _json.loads(row[0])  # 已算过, 直接返回 (恒值)
+            raw = (row[0] if row else "") or ""
         finally:
             conn.close()
-        # 未算过 → 调 LLM
+        # 恒值缓存: 仅当 4-key 完整 JSON 才直接复用 (scorer-context-fix
+        # 2026-09-03): 字面引号污染 "''" (迁移事故 f34470b) 曾使 json.loads
+        # 抛异常 → 永不生成; 旧 2-key ({"supply","demand"}) llm_scorer 读不到
+        # (需 supply_side/demand_side/core_friction/demand_pain) → 均视为无效重生成
+        if raw.strip() not in ("", "''", '"'):
+            try:
+                _d = _json.loads(raw)
+                if isinstance(_d, dict) and {
+                        "supply_side", "demand_side",
+                        "core_friction", "demand_pain"} <= set(_d):
+                    return _d  # 已算过, 直接返回 (恒值)
+            except Exception:  # noqa: BLE001 — 非法 JSON → 走生成
+                pass
+        # 未算过/缓存无效 → 调 LLM
         sd = analyze_supply_demand(product, cfg)
         if sd:
             conn = _get_conn()
