@@ -226,6 +226,130 @@ def _social() -> list[dict]:
         c.close()
 
 
+def _pg_conn():
+    """PG 连接 (vibedollar_v2.pipeline.db — 主库)。"""
+    import os as _os
+    _os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
+    from vibedollar_v2.pipeline.db import db_conn
+    return db_conn()
+
+
+def _series_day(sqlite_sql: str | None = None, pg_sql: str | None = None,
+                limit: int = 45) -> list[dict]:
+    """通用按天序列查询 — sqlite 或 pg 二选一, 返回 [{d, ...}] 升序。
+    2026-09-03 趋势端点复用 (crawl 由 crawl_daily.py 每日聚合)。"""
+    rows: list[dict] = []
+    if sqlite_sql:
+        c = _db()
+        try:
+            rows = [dict(r) for r in c.execute(sqlite_sql).fetchall()]
+        finally:
+            c.close()
+    elif pg_sql:
+        pg = _pg_conn()
+        try:
+            rows = [dict(r) for r in pg.execute(pg_sql).fetchall()]
+        finally:
+            pg.close()
+    # 归并同日期行 + 截断
+    merged: dict[str, dict] = {}
+    for r in rows:
+        d = str(r.get("d") or "")[:10]
+        if not d:
+            continue
+        m = merged.setdefault(d, {"d": d})
+        for k, v in r.items():
+            if k != "d":
+                m[k] = m.get(k, 0) + (v or 0)
+    return sorted(merged.values(), key=lambda x: x["d"])[-limit:]
+
+
+def _trends() -> dict:
+    """趋势序列集 (控制台概览/各页 — 2026-09-03)。
+
+    crawl   : nginx 爬虫抓取按天 (crawl_daily — SEO google/bing + GEO gpt/claude/
+              perplexity/bytespider; total=全部请求 human=真人请求)
+    supply  : lead_pool 新候选按天 (PG — 候选供给量)
+    llm     : llm_usage 按天 (PG — 调用次数 + tokens, 机器活跃度/成本代理)
+    funnel  : emails 按天 by status (SQLite — 草稿生成/已发送/已回复)
+    content : articles 按天 (SQLite — 内容生产)
+    subs    : product_subs 注册按天? — 用 lead_pool 之外 cold/hot 源: subscription 登记表
+              (SQLite subscriptions — 待订阅登记)
+    kb      : objection_kb 按天新增 (SQLite)
+    delivered: 评论投放 delivered_log 按天 (PG — 社媒/评论外联动作)
+    """
+    out: dict[str, list[dict]] = {}
+    # 1. crawl (SQLite crawl_daily — crawl_daily.py 每日 00:10 聚合)
+    try:
+        out["crawl"] = _series_day(
+            sqlite_sql="SELECT date AS d, total, google, bing, gpt, claude, "
+                       "perplexity, bytespider, human FROM crawl_daily",
+            limit=45)
+    except Exception:  # noqa: BLE001
+        out["crawl"] = []
+    # 2. supply (PG lead_pool — 候选供给)
+    try:
+        out["supply"] = _series_day(
+            pg_sql="SELECT substr(created_at, 1, 10) AS d, COUNT(*) AS n "
+                   "FROM lead_pool GROUP BY 1",
+            limit=45)
+    except Exception:  # noqa: BLE001
+        out["supply"] = []
+    # 3. llm (PG llm_usage)
+    try:
+        out["llm"] = _series_day(
+            pg_sql="SELECT substr(ts, 1, 10) AS d, COUNT(*) AS calls, "
+                   "SUM(COALESCE(prompt_tokens,0)+COALESCE(completion_tokens,0)) AS tokens "
+                   "FROM llm_usage GROUP BY 1",
+            limit=45)
+    except Exception:  # noqa: BLE001
+        out["llm"] = []
+    # 4. funnel (SQLite emails)
+    try:
+        out["funnel"] = _series_day(
+            sqlite_sql="SELECT substr(created_at, 1, 10) AS d, "
+                       "SUM(CASE WHEN status='draft' THEN 1 ELSE 0 END) AS draft, "
+                       "SUM(CASE WHEN status='needs_human' THEN 1 ELSE 0 END) AS human, "
+                       "SUM(CASE WHEN status='sent' THEN 1 ELSE 0 END) AS sent, "
+                       "SUM(CASE WHEN status='replied' THEN 1 ELSE 0 END) AS replied "
+                       "FROM emails GROUP BY 1")
+    except Exception:  # noqa: BLE001
+        out["funnel"] = []
+    # 5. content (SQLite articles)
+    try:
+        out["content"] = _series_day(
+            sqlite_sql="SELECT substr(created_at, 1, 10) AS d, "
+                       "SUM(CASE WHEN status='draft' THEN 1 ELSE 0 END) AS draft, "
+                       "SUM(CASE WHEN status='published' THEN 1 ELSE 0 END) AS pub, "
+                       "SUM(CASE WHEN status='rejected' THEN 1 ELSE 0 END) AS rej "
+                       "FROM articles GROUP BY 1")
+    except Exception:  # noqa: BLE001
+        out["content"] = []
+    # 6. subs (SQLite subscriptions 待订阅登记)
+    try:
+        out["subs"] = _series_day(
+            sqlite_sql="SELECT substr(created_at, 1, 10) AS d, COUNT(*) AS n "
+                       "FROM subscriptions GROUP BY 1")
+    except Exception:  # noqa: BLE001
+        out["subs"] = []
+    # 7. kb (SQLite objection_kb)
+    try:
+        out["kb"] = _series_day(
+            sqlite_sql="SELECT substr(created_at, 1, 10) AS d, COUNT(*) AS n "
+                       "FROM objection_kb GROUP BY 1")
+    except Exception:  # noqa: BLE001
+        out["kb"] = []
+    # 8. delivered (PG delivered_log — 评论投放)
+    try:
+        out["delivered"] = _series_day(
+            pg_sql="SELECT substr(ts, 1, 10) AS d, COUNT(*) AS n "
+                   "FROM delivered_log GROUP BY 1",
+            limit=45)
+    except Exception:  # noqa: BLE001
+        out["delivered"] = []
+    return out
+
+
 def _queue(kind: str) -> list[dict]:
     c = _db()
     try:
@@ -500,6 +624,24 @@ nav{flex:1;padding:4px 10px}
 .kpi.goto:hover .go{opacity:1}
 .mini-kpi .n{font-size:17px}
 
+/* ===== trend charts ===== */
+.trend-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
+.trendcard{background:var(--panel);border:1px solid var(--border);border-radius:var(--r-lg);padding:13px 15px}
+.tc-h{display:flex;align-items:baseline;gap:10px;justify-content:space-between;margin-bottom:2px}
+.tc-h h4{font-size:12.5px;font-weight:700;color:var(--text)}
+.tc-h .span{font-size:10.5px;color:var(--faint);font-family:var(--mono)}
+.tc-legend{display:flex;gap:14px;flex-wrap:wrap;margin:6px 0 2px;font-size:11px;color:var(--mut)}
+.tc-legend .lg{display:inline-flex;align-items:center;gap:6px}
+.tc-legend i{width:9px;height:3px;border-radius:2px;flex:none}
+.tc-legend b{font-family:var(--mono);color:var(--text);font-weight:600}
+.tc-svg{width:100%;overflow:hidden}
+.tc-svg svg{display:block;width:100%;height:auto}
+.tc-svg .gl{stroke:rgba(100,116,143,.14);stroke-width:1}
+.tc-svg .gx{stroke:rgba(100,116,143,.3);stroke-width:1}
+.tc-svg text{fill:var(--faint);font:9.5px var(--mono)}
+.tc-svg .tt{font:600 10px var(--mono)}
+.tc-note{font-size:10.5px;color:var(--faint);margin-top:4px;line-height:1.5}
+
 /* ===== table ===== */
 .tbl{border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--panel)}
 .tbl .scroll{overflow-x:auto}
@@ -724,10 +866,11 @@ function badge(id,n,warn){
 async function refreshAll(){
   if(Dbusy)return;Dbusy=true;
   const btn=$('reload');btn.disabled=true;btn.innerHTML='<span class="spin"></span>刷新中';
-  const [ov,q,su,sk,kb,so,hi]=await Promise.all([
+  const [ov,q,su,sk,kb,so,hi,tr]=await Promise.all([
     api('api/overview'),api('api/queue?all=1'),api('api/subs'),
-    api('api/sitekw'),api('api/kb'),api('api/social'),api('api/history')]);
-  D={ov,q,su,sk,kb,so,hi};
+    api('api/sitekw'),api('api/kb'),api('api/social'),api('api/history'),
+    api('api/trends')]);
+  D={ov,q,su,sk,kb,so,hi,tr};
   const stamp=ov&&ov.ts?ov.ts.slice(0,16):new Date().toISOString().slice(0,16).replace('T',' ');
   $('stamp2').textContent=stamp.slice(5);
   $('keyTag').textContent=KEY?'已保存':'未设置';
@@ -767,6 +910,72 @@ function kpi(v,k,cls,goto){
 function kpimini(v,k,cls){
   return '<div class="kpi mini-kpi '+(cls||'')+'"><div class="n">'+esc(v)+'</div><div class="k">'+esc(k)+'</div></div>'}
 
+/* ---------- trend chart engine (zero-dep SVG) ---------- */
+const PAL=['#7db8ff','#3ec9c0','#d9a441','#43c46b','#e5534b','#a78bfa','#9aa8c0'];
+function fmtNum(v){v=Math.round(v||0);
+  return v>=100000?(v/10000).toFixed(1)+'w':v>=1000?(v/1000).toFixed(1)+'k':String(v)}
+function _tv(r,s){return +(s.get?s.get(r):(r[s.k]||0))||0}
+function trendSVG(rows,series){
+  if(!rows||rows.length<2||!series.length)return '';
+  const W=560,H=170,P={l:34,r:10,t:14,b:20};
+  const iw=W-P.l-P.r,ih=H-P.t-P.b,n=rows.length;
+  let mx=1;rows.forEach(r=>series.forEach(s=>{const v=_tv(r,s);if(v>mx)mx=v}));
+  mx=Math.ceil(mx*1.12);
+  const X=i=>P.l+(n===1?iw/2:iw*i/(n-1)),Y=v=>P.t+ih*(1-(+v||0)/mx);
+  const dlab=r=>String(r.d||'').slice(5);
+  let h='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="trend">';
+  for(let g=0;g<=3;g++){const y=P.t+ih*g/3,val=mx*(1-g/3);
+    h+='<line class="gl" x1="'+P.l+'" y1="'+y.toFixed(1)+'" x2="'+(W-P.r)+'" y2="'+y.toFixed(1)+'"/>'+
+       '<text x="'+(P.l-6)+'" y="'+(y+3).toFixed(1)+'" text-anchor="end">'+fmtNum(val)+'</text>'}
+  [0,Math.floor((n-1)/2),n-1].forEach(i=>{
+    h+='<text x="'+X(i).toFixed(1)+'" y="'+(H-7)+'" text-anchor="middle">'+dlab(rows[i])+'</text>'});
+  series.forEach((s,si)=>{
+    const col=s.color||PAL[si%PAL.length];
+    const pts=rows.map((r,i)=>X(i).toFixed(1)+','+Y(_tv(r,s)).toFixed(1)).join(' ');
+    const last=_tv(rows[n-1],s);
+    const midY=Y(rows[n-1])-3;
+    h+='<polyline fill="none" stroke="'+col+'" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" points="'+pts+'"/>'+
+       '<polygon fill="'+col+'" opacity="0.06" points="'+P.l+','+(P.t+ih)+' '+pts+' '+(W-P.r)+','+(P.t+ih)+'"/>';
+    rows.forEach((r,i)=>{const v=_tv(r,s);
+      const tip=series.map(ss=>esc(ss.label||ss.k)+': '+fmtNum(_tv(r,ss))).join(' · ');
+      h+='<circle cx="'+X(i).toFixed(1)+'" cy="'+Y(v).toFixed(1)+'" r="2.4" fill="'+col+'" opacity="0.9">'+
+         '<title>'+dlab(r)+' · '+tip+'</title></circle>'});
+    h+='<text class="tt" x="'+(W-P.r)+'" y="'+(midY<14?16:midY)+'" text-anchor="end" fill="'+col+'">'+
+       fmtNum(last)+'</text>';
+  });
+  return h+'</svg>';
+}
+function trendCard(rows,series,o){
+  o=o||{};
+  const last=rows&&rows.length?rows[rows.length-1]:null;
+  const lg=series.map((s,i)=>{const col=s.color||PAL[i%PAL.length];
+    const v=last?_tv(last,s):0;
+    return '<span class="lg"><i style="background:'+col+'"></i>'+esc(s.label||s.k)+'<b>'+fmtNum(v)+'</b></span>'}).join('');
+  const svg=trendSVG(rows,series);
+  return '<div class="trendcard"><div class="tc-h"><h4>'+esc(o.title||'')+'</h4>'+
+    '<span class="span">'+(o.span||(rows&&rows.length?String(rows[0].d).slice(5)+' → '+String(rows[rows.length-1].d).slice(5):''))+'</span></div>'+
+    (svg?'<div class="tc-legend">'+lg+'</div><div class="tc-svg">'+svg+'</div>':
+      '<div class="tc-legend">'+lg+'</div><div class="empty" style="padding:14px;margin-top:6px"><b>数据积累中</b>'+
+      esc(o.empty||'该序列需要更多历史数据 — 每日 cron 聚合后自动出现')+'</div>')+
+    (o.note?'<div class="tc-note">'+o.note+'</div>':'')+'</div>';
+}
+function tail(rows,n){return rows&&rows.length?rows.slice(-n):[]}
+const DAYS='近15天';
+/* trend 序列构造 (从 /api/trends 原始行派生多序列) */
+function trSeries(rows, defs){
+  return defs.map(d=>({k:d.k,label:d.label,color:d.color,
+    get:d.fn? (r=>d.fn(r)) : (r=>(r[d.k]||0))}));
+}
+/* ---- 各图数据 ---- */
+function tCrawl(){return tail((D.tr&&D.tr.crawl)||[],15)}
+function tSupply(){return tail((D.tr&&D.tr.supply)||[],30)}
+function tLlm(){return tail((D.tr&&D.tr.llm)||[],15)}
+function tFunnel(){return tail((D.tr&&D.tr.funnel)||[],15)}
+function tContent(){return tail((D.tr&&D.tr.content)||[],15)}
+function tSubs(){return tail((D.tr&&D.tr.subs)||[],15)}
+function tKb(){return tail((D.tr&&D.tr.kb)||[],15)}
+function tDelivered(){return tail((D.tr&&D.tr.delivered)||[],30)}
+
 /* ================= overview ================= */
 function rvOverview(){
   const ov=D.ov||{};
@@ -793,6 +1002,26 @@ function rvOverview(){
     kpimini(nz(mk.kb_new_week),'知识库本周新增','')+
     kpimini(nz(mk.llm_calls),'LLM 调用','')+
     kpimini(esc((mk.llm_cost_est||0)+' 元'),'成本估算',mk.llm_cost_est>2?'warn':'')+
+    '</div>');
+  /* 趋势区 */
+  html+=section('<div class="block-h"><h3>趋势</h3><span class="hint">抓取 / 候选供给 / LLM 活跃 / 外联漏斗 — 悬停看每日值</span></div>'+
+    '<div class="trend-grid">'+
+    trendCard(tCrawl(),trSeries(tCrawl(),[
+      {k:'seo',label:'SEO (google+bing)',color:PAL[0],fn:r=>(r.google||0)+(r.bing||0)},
+      {k:'geo',label:'GEO (AI 爬虫)',color:PAL[1],fn:r=>(r.gpt||0)+(r.claude||0)+(r.perplexity||0)+(r.bytespider||0)},
+      {k:'human',label:'真人访问',color:PAL[2],fn:r=>(r.human||0)}]),
+      {title:'官网抓取 — SEO vs GEO',span:'每日 · nginx 日志',note:'GEO=GPTBot/ClaudeBot/PerplexityBot/Bytespider — AI 引擎对官网的抓取即被引用的前兆'})+
+    trendCard(tSupply(),trSeries(tSupply(),[{k:'n',label:'新候选',color:PAL[0]}]),
+      {title:'候选供给 (lead_pool)',span:'每日新增 · PG'})+
+    trendCard(tLlm(),trSeries(tLlm(),[
+      {k:'calls',label:'LLM 调用',color:PAL[0]},
+      {k:'tokens',label:'tokens (M)',color:PAL[1],fn:r=>Math.round((r.tokens||0)/1e6)}]),
+      {title:'LLM 活跃 (llm_usage)',span:'每日 · 调用/tokens',note:'tokens 以百万计 — 机器工作量与成本代理'})+
+    trendCard(tFunnel(),trSeries(tFunnel(),[
+      {k:'draft',label:'草稿',color:PAL[0]},
+      {k:'sent',label:'已发送',color:PAL[3]},
+      {k:'replied',label:'已回复',color:PAL[1]}]),
+      {title:'邮件外联漏斗',span:'每日 · emails',note:'草稿生成 vs 实际发送 — 反映审批闸通过率'})+
     '</div>');
   /* 最近动态 */
   const hi=D.hi||{};
@@ -846,6 +1075,18 @@ function rvOutreach(){
   const so=D.so||[];
   const hi=D.hi||{};
   let html='';
+  html+=section('<div class="block-h"><h3>外联趋势</h3><span class="hint">邮件漏斗 / 评论投放 — 悬停看每日值</span></div>'+
+    '<div class="trend-grid">'+
+    trendCard(tFunnel(),trSeries(tFunnel(),[
+      {k:'draft',label:'草稿',color:PAL[0]},
+      {k:'human',label:'人工回复',color:PAL[4]},
+      {k:'sent',label:'已发送',color:PAL[3]},
+      {k:'replied',label:'已回复',color:PAL[1]}]),
+      {title:'邮件外联漏斗',span:'每日 · emails',note:'needs_human 需人工介入 — 点击上方队列处理'})+
+    trendCard(tDelivered(),trSeries(tDelivered(),[
+      {k:'n',label:'评论投放',color:PAL[1]}]),
+      {title:'评论投放 (delivered)',span:'每日 · 投放动作',empty:'投放记录集中在 8 月中下旬 — 近期无新投放动作'})+
+    '</div>');
   html+=section('<div class="block-h"><h3>待审批邮件 (草稿)</h3><span class="hint">人工定调 — 批准后进入发送队列</span></div>'+
     renderEmailTable(ems,{approve:true,reject:true}));
   html+=section('<div class="block-h"><h3>人工回复 (needs_human)</h3><span class="hint">判定需人工介入 — 查看详情后处理</span></div>'+
@@ -881,6 +1122,14 @@ function rvContent(){
   const hi=D.hi||{};
   const hist=(hi.articles||[]).slice(0,25);
   let html='';
+  html+=section('<div class="block-h"><h3>内容生产趋势</h3><span class="hint">每日生成 / 发布 / 拒绝 — 悬停看每日值</span></div>'+
+    '<div class="trend-grid">'+
+    trendCard(tContent(),trSeries(tContent(),[
+      {k:'draft',label:'生成 (draft)',color:PAL[0]},
+      {k:'pub',label:'已发布',color:PAL[3]},
+      {k:'rej',label:'已拒绝',color:PAL[4]}]),
+      {title:'内容生产 (articles)',span:'每日 · SQLite',note:'draft=当日生成待审批 — 发布经内容审批闸 (下方队列)'})+
+    '</div>');
   html+=section('<div class="block-h"><h3>待审批内容</h3><span class="hint">内容审批闸 — draft 有正文，批准后触发 content_publisher 发布</span></div>'+
     (arts.length?'<div class="tbl"><div class="scroll"><table><thead><tr><th>ID</th><th>标题</th><th>创建</th>'+
       '<th style="text-align:right">操作</th></tr></thead><tbody>'+
@@ -913,6 +1162,14 @@ function rvSitekw(){
   const stTxt2={'待审':'待审','已批准':'已批准','已拒绝':'已拒绝'};
   const stCls2={'待审':'amber','已批准':'green','已拒绝':'gray'};
   let html='';
+  html+=section('<div class="block-h"><h3>官网抓取效果</h3><span class="hint">优化动作的效果最终体现在爬虫抓取 — 悬停看每日值</span></div>'+
+    '<div class="trend-grid">'+
+    trendCard(tCrawl(),trSeries(tCrawl(),[
+      {k:'seo',label:'SEO (google+bing)',color:PAL[0],fn:r=>(r.google||0)+(r.bing||0)},
+      {k:'geo',label:'GEO (AI 爬虫)',color:PAL[1],fn:r=>(r.gpt||0)+(r.claude||0)+(r.perplexity||0)+(r.bytespider||0)},
+      {k:'human',label:'真人访问',color:PAL[2],fn:r=>(r.human||0)}]),
+      {title:'官网抓取 — SEO vs GEO',span:'每日 · nginx 日志',note:'9/2 Google 153 次 (GSC DNS 验证后爆发) — 建议应用后观察抓取抬升'})+
+    '</div>');
   html+=section('<div class="block-h"><h3>官网优化建议</h3><span class="hint">site_kw_optimizer 生成 (B5) — 批准后一键应用到官网 (备份+替换)</span></div>'+
     '<div class="chiprow">'+['all','待审','已批准','已拒绝'].map(f=>
       '<button class="chip'+(siteF===f?' on':'')+'" onclick="setSiteF(\''+f+'\')">'+
@@ -951,6 +1208,11 @@ function rvKb(){
   const rows=kbRows();
   const pend=rows.filter(r=>!r.verified);
   let html='';
+  html+=section('<div class="block-h"><h3>知识库增长</h3><span class="hint">每日新增条目 — 悬停看每日值</span></div>'+
+    '<div class="trend-grid">'+
+    trendCard(tKb(),trSeries(tKb(),[{k:'n',label:'新增',color:PAL[1]}]),
+      {title:'知识库新增 (objection_kb)',span:'每日 · SQLite',note:'待验证队列由下方处理 — 验证后进入正式库'})+
+    '</div>');
   /* 待验证队列 */
   html+=section('<div class="block-h"><h3>待验证</h3><span class="hint">新入库条目 — 验证后进入正式知识库</span></div>'+
     (pend.length?'<div class="tbl"><div class="scroll"><table><thead><tr><th>ID</th><th>分类</th><th>来源</th>'+
@@ -1058,6 +1320,17 @@ function rvSubs(){
     html+=section('<div class="block-h"><h3>竞品轨道</h3><span class="hint">comp 订阅已独立至「竞争情报」页 — 永不退订</span></div>'+
       '<div class="empty" style="text-align:left"><b>跳转</b>查看竞品订阅与弱点 → <a href="javascript:go(\'comp\')">竞争情报</a></div>');
   }
+  html+=section('<div class="block-h"><h3>供给与成本趋势</h3><span class="hint">候选供给量 / 订阅登记 / LLM 活跃 — 悬停看每日值</span></div>'+
+    '<div class="trend-grid">'+
+    trendCard(tSupply(),trSeries(tSupply(),[{k:'n',label:'新候选',color:PAL[0]}]),
+      {title:'候选供给 (lead_pool)',span:'每日新增 · PG',note:'9/1-9/2 供给 1300-2400/日 — 质量 vs 数量需在队列消费中验证'})+
+    trendCard(tSubs(),trSeries(tSubs(),[{k:'n',label:'登记',color:PAL[1]}]),
+      {title:'订阅登记 (subscriptions)',span:'每日 · SQLite'})+
+    trendCard(tLlm(),trSeries(tLlm(),[
+      {k:'calls',label:'LLM 调用',color:PAL[0]},
+      {k:'tokens',label:'tokens (M)',color:PAL[1],fn:r=>Math.round((r.tokens||0)/1e6)}]),
+      {title:'LLM 活跃 (llm_usage)',span:'每日 · 调用/tokens',note:'tokens 以百万计 — 机器工作量与成本代理'})+
+    '</div>');
   html+=section('<div class="block-h"><h3>候选供给管线</h3><span class="hint">新候选流向</span></div>'+
     '<div class="tbl"><div class="scroll"><table><tbody>'+
     '<tr><td class="sub-line" style="width:150px">订阅新候选</td><td class="sub-line">product_subs → lead_pool (new) — cold/hot/comp 各轨道独立累计</td></tr>'+
@@ -1188,6 +1461,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(401, json.dumps({"error": "unauthorized"}).encode())
         if path == "/api/overview":
             return self._send(200, json.dumps(_overview(), ensure_ascii=False).encode())
+        if path == "/api/trends":
+            return self._send(200, json.dumps(_trends(), ensure_ascii=False).encode())
         if path == "/api/queue":
             q = urlparse(self.path).query
             kind = dict(p.split("=", 1) for p in q.split("&") if "=" in p).get(
