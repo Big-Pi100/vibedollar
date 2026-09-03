@@ -5,10 +5,15 @@
   ① 数据源 = pipeline_leads (营销管线正式表 — lead_judge_sync 每日领取+
      服务端判真落库 — 不再直接 MCP claim)
   ② 高分帖 (score≥90 — 需求证据 — 热度基因) + kw (词表词 — 需求语言)
-  ③ A3b 治理: 产品 slug 查 site/blog/ — 已有需求文 → 更新标注 (不新建);
-     新产品 → 新建选题 (需求文一产品一篇)
-  ④ LLM 生成标题 (六-f 需求文风格 — 文本通道 _llm_generate_text)
-  ⑤ 写 articles 表 (status=draft — evidence/kw/decision — 正文由 B2 生成)
+  ③ A3b 治理 (2026-09-03 rereview 收口 — 用户定稿 追加证据+回 draft):
+     - 产品 slug 查 site/blog/ + articles 行 — 已有文 → 滚动更新候选 (不新建)
+     - 新证据 (score≥90 不在文章 evidence) ≥5 → 追加 evidence/kw + 回 draft
+       + body 清空 (B2 重生成 → 审批闸 → 重发布 — SEO 新鲜度+内容深化)
+     - 不足 5 → 不触发 (A3B_MIN_NEW); 每轮 A3B_BUDGET 上限
+  ④ D3 内容表现接线 (R-17 2026-09-03 — 用户定稿: blog_perf → 刷新优先级):
+     nginx access.log 每文章 24h 被爬数 (bot) → 滚动更新排序 — 表现好先刷
+  ⑤ LLM 生成标题 (六-f 需求文风格 — 文本通道 _llm_generate_text)
+  ⑥ 写 articles 表 (status=draft — evidence/kw/decision — 正文由 B2 生成)
 
 用法:
   python scripts/content_planner.py [--dry-run] [--sub N] [--min-evidence N]
@@ -34,6 +39,16 @@ for _base in (ROOT, "/opt/vibedollar"):
 
 MKT_KEYS = [f"vibedollar_mkt_{i:02d}_" + "m" * 24 for i in range(1, 11)]
 BLOG_DIR = os.path.join(ROOT, "site", "blog")
+
+# A3b 滚动更新 (2026-09-03 rereview 收口 — 设计文档 A3b 规则:
+# 需求文同产品不新建 — 新证据帖 ≥5 → 数据滚动更新 — SEO 新鲜度+内容深化)
+A3B_MIN_NEW = 5        # 同产品新证据 (score≥90 不在文章 evidence) ≥5 触发
+A3B_BUDGET = 2         # 每轮滚动更新篇数上限 (B2 重生成 token 预算)
+A3B_EV_CAP = 20        # 文章 evidence 上限 (追加后截断 — 防无限膨胀)
+# D3 (R-17 2026-09-03): blog_perf (每文章 24h 被爬次数) → 滚动刷新优先级 —
+# 被爬多 (表现好) 的文章同产品先刷 (用户定稿: blog_perf → A3b 优先级)
+D3_BOTS = ("Googlebot", "GPTBot", "ClaudeBot", "PerplexityBot", "Bingbot")
+D3_NGINX_LOG = "/var/log/nginx/access.log"
 
 TITLE_PROMPT = """你是内容选题器。为【产品垂直需求文】生成标题——"《X 在 Reddit 上被需要》"
 风格的 SEO 长尾文章 (六-f: 真实需求信号 + 热度二次创作)。
@@ -101,6 +116,122 @@ def _blog_exists(product: str) -> bool:
     return False
 
 
+def _existing_article(product: str) -> dict | None:
+    """产品 → articles 行 (draft/published — decision.product 匹配 — A3b 滚动
+    更新目标)。无行 (仅旧目录或未登记) → None。"""
+    base = (product.split("(")[0] or product).strip()
+    try:
+        from marketing_db import connect
+        conn = connect()
+        rows = conn.execute(
+            "SELECT * FROM articles WHERE status IN ('draft','published')"
+        ).fetchall()
+        conn.close()
+        for r in rows:
+            try:
+                dl = json.loads(r["decision"] or "{}")
+            except Exception:  # noqa: BLE001
+                continue
+            if (dl.get("product") or "").strip().lower() == base.lower():
+                return dict(r)
+    except Exception:  # noqa: BLE001 — db 不可达 → None (走新建/跳过)
+        pass
+    return None
+
+
+def _slug_of_title(title: str) -> str:
+    """文章标题 → site/blog slug (与 content_publisher 同构 — D3 匹配用)。"""
+    return re.sub(r"[^a-z0-9]+", "-", (title or "").lower()).strip("-")
+
+
+def _blog_crawl_24h(slug: str) -> int:
+    """D3 (R-17): 单文章被爬次数 (nginx access.log — /blog/{slug}/ + bot —
+    ops_check 同口径: logrotate 日切 → 文件≈24h)。失败返回 0 (不阻断)。"""
+    if not slug or len(slug) < 5:
+        return 0
+    try:
+        if not os.path.exists(D3_NGINX_LOG):
+            return 0
+        n = 0
+        with open(D3_NGINX_LOG, errors="ignore") as f:
+            for line in f:
+                if f"/blog/{slug}/" not in line:
+                    continue
+                if any(b in line for b in D3_BOTS):
+                    n += 1
+        return n
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _rolling_update(sub_id: int, product: str, rows_sub: list,
+                    art: dict, dry_run: bool) -> tuple[str, str]:
+    """A3b (2026-09-03): 同产品已发文 → 新证据 ≥5 触发数据滚动更新 —
+    追加 evidence/kw + 回 draft + body 清空 (B2 重生成→审批闸→重发布 —
+    设计 A3b 规则: SEO 新鲜度 + 内容深化 — 同产品不新建第二篇)。
+    返回 (状态, 说明)。"""
+    try:
+        old_ev = json.loads(art.get("evidence") or "[]")
+    except Exception:  # noqa: BLE001
+        old_ev = []
+    old_ids = {str(e.get("post_id") or "") for e in old_ev if e.get("post_id")}
+    new_ev: list[dict] = []
+    seen: set[str] = set()
+    for p in rows_sub:
+        pid = str(p.get("post_id") or "")
+        if not pid or pid in old_ids or pid in seen:
+            continue
+        if _score_int(p.get("score")) < 90:
+            continue
+        seen.add(pid)
+        new_ev.append({
+            "author": f"u/{str(p.get('author', '')).lstrip('u/')}",
+            "subreddit": p.get("subreddit") or "",
+            "title": (p.get("title") or "")[:150],
+            "post_id": pid, "score": _score_int(p.get("score")),
+        })
+    if len(new_ev) < A3B_MIN_NEW:
+        return "skipped", f"新证据 {len(new_ev)} < {A3B_MIN_NEW} 不触发"
+    merged = (list(old_ev) + new_ev)[:A3B_EV_CAP]
+    try:
+        old_kw = json.loads(art.get("keywords") or "[]")
+    except Exception:  # noqa: BLE001
+        old_kw = []
+    kw_new: list[str] = []
+    for p in rows_sub:
+        k = p.get("kw") or ""
+        if isinstance(k, str) and k:
+            kw_new.append(k)
+    merged_kw = list(dict.fromkeys(list(old_kw) + kw_new))[:12]
+    try:
+        dl = json.loads(art.get("decision") or "{}")
+    except Exception:  # noqa: BLE001
+        dl = {}
+    rc = int(dl.get("roll_count") or 0) + 1
+    dl.update({"source": "content_planner", "sub_id": sub_id,
+               "product": product, "rolling": True,
+               "rolled_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+               "n_new": len(new_ev), "roll_count": rc})
+    if dry_run:
+        return "updated(dry)", (f"滚动 #{art['id']} 追加 {len(new_ev)} "
+                                f"证据 (共 {len(merged)})")
+    from marketing_db import connect
+    conn = connect()
+    conn.execute(
+        "UPDATE articles SET evidence=?, keywords=?, status='draft', body='', "
+        "decision=?, updated_at=? WHERE id=?",
+        (json.dumps(merged, ensure_ascii=False),
+         json.dumps(merged_kw, ensure_ascii=False),
+         json.dumps(dl, ensure_ascii=False),
+         time.strftime("%Y-%m-%d %H:%M:%S"), int(art["id"])))
+    conn.commit()
+    conn.close()
+    from marketing_db import insert_decision
+    insert_decision("内容滚动更新", str(art["id"]), "content_planner", "ok",
+                    f"追加 {len(new_ev)} 证据 (共 {len(merged)}) → 回 draft 重生成")
+    return "updated", f"#{art['id']} 追加 {len(new_ev)} 证据 → 回 draft 重生成"
+
+
 def main():
     ap = argparse.ArgumentParser(description="A3 选题器 — pipeline_leads → articles draft")
     ap.add_argument("--dry-run", action="store_true", help="不写库 (调试)")
@@ -162,15 +293,41 @@ def main():
         return
 
     made = 0
+    rolled = 0
     skip_existing = 0
+    # ── 分桶: 已发文 (A3b 滚动候选) vs 无文 (新建候选) ──
+    rolling_cands: list = []   # (crawl, sub_id, rows_sub, product, article)
+    new_cands: list = []       # (sub_id, rows_sub, product)
+    no_row_skip = 0
     for sub_id, rows_sub in by_sub.items():
         product = str(rows_sub[0]["product"] or "") or ""
-        print(f"=== sub {sub_id} 候选 {len(rows_sub)} — {product[:40]}")
-        # A3b 治理: 已有需求文 → 更新标注 (不新建)
-        if _blog_exists(product):
-            print(f"  ⏭️ site/blog 已有该产品需求文 — 不新建 (A3b 一产品一篇)")
+        art = _existing_article(product)
+        if art:
+            # D3 (R-17): 已发文表现 (被爬数) → 滚动刷新优先级
+            crawl = _blog_crawl_24h(_slug_of_title(str(art.get("title") or "")))
+            rolling_cands.append((crawl, sub_id, rows_sub, product, art))
+        elif _blog_exists(product):
+            no_row_skip += 1  # 已有文章但无 articles 行 — 不可滚动不新建
+        else:
+            new_cands.append((sub_id, rows_sub, product))
+    # ── Phase 1 (A3b + D3): 滚动更新 — 表现好先刷 (A3B_BUDGET 限预算) ──
+    for crawl, sub_id, rows_sub, product, art in sorted(
+            rolling_cands, key=lambda x: -x[0]):
+        if rolled >= A3B_BUDGET:
             skip_existing += 1
             continue
+        print(f"=== sub {sub_id} 滚动候选 — {product[:40]} "
+              f"(文章 #{art['id']} 24h被爬 {crawl})")
+        st, note = _rolling_update(sub_id, product, rows_sub, art,
+                                   args.dry_run)
+        print(f"  {'🔁' if st.startswith('updated') else '⏭️'} {note}")
+        if st.startswith("updated"):
+            rolled += 1
+        else:
+            skip_existing += 1
+    # ── Phase 2: 新建 (无已有文 — 原逻辑不变) ──
+    for sub_id, rows_sub, product in new_cands:
+        print(f"=== sub {sub_id} 候选 {len(rows_sub)} — {product[:40]}")
         # 高分帖 (score≥90 — 需求证据 — 热度基因) — 无高分取前 5
         leads = [dict(r) for r in rows_sub]
         hot = [p for p in leads if _score_int(p.get("score")) >= 90] or leads[:5]
@@ -230,7 +387,9 @@ def main():
                         f"sub={sub_id} 证据 {len(ev_list)} 条 词表 {len(kws)}")
         print(f"  ✅ 选题 #{aid}: {title}")
         made += 1
-    print(f"\nA3: 新选题 {made} / 已有跳过 {skip_existing}" + (" (dry-run)" if args.dry_run else ""))
+    print(f"\nA3: 新选题 {made} | A3b 滚动更新 {rolled} | 跳过/无触发 "
+          f"{skip_existing}" + (f" | 已有文无行 {no_row_skip}" if no_row_skip else "")
+          + (" (dry-run)" if args.dry_run else ""))
 
 
 if __name__ == "__main__":
