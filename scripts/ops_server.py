@@ -629,7 +629,7 @@ nav{flex:1;padding:4px 10px}
 .kpi.goto:hover .go{opacity:1}
 .mini-kpi .n{font-size:17px}
 
-/* ===== trend charts ===== */
+/* ===== trend charts (lieflat 语法 2026-09-03) ===== */
 .trend-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
 .trendcard{background:var(--panel);border:1px solid var(--border);border-radius:var(--r-lg);padding:13px 15px}
 .tc-h{display:flex;align-items:baseline;gap:10px;justify-content:space-between;margin-bottom:2px}
@@ -637,14 +637,19 @@ nav{flex:1;padding:4px 10px}
 .tc-h .span{font-size:10.5px;color:var(--faint);font-family:var(--mono)}
 .tc-legend{display:flex;gap:14px;flex-wrap:wrap;margin:6px 0 2px;font-size:11px;color:var(--mut)}
 .tc-legend .lg{display:inline-flex;align-items:center;gap:6px}
-.tc-legend i{width:9px;height:3px;border-radius:2px;flex:none}
-.tc-legend b{font-family:var(--mono);color:var(--text);font-weight:600}
+.tc-legend .lg i{width:9px;height:3px;border-radius:2px;flex:none}
+.tc-legend .lg b{font-family:var(--mono);color:var(--text);font-weight:600}
+.tc-legend .lg.hero{color:var(--text);font-weight:700}
+.tc-legend .lg.hero b{font-weight:800;color:#fff}
+.tc-legend .lg.aux{opacity:.65}
+.tc-legend .lg.aux b{color:var(--faint)}
 .tc-svg{width:100%;overflow:hidden}
 .tc-svg svg{display:block;width:100%;height:auto}
-.tc-svg .gl{stroke:rgba(100,116,143,.14);stroke-width:1}
-.tc-svg .gx{stroke:rgba(100,116,143,.3);stroke-width:1}
-.tc-svg text{fill:var(--faint);font:9.5px var(--mono)}
-.tc-svg .tt{font:600 10px var(--mono)}
+.tc-svg .gl{stroke:rgba(120,138,164,.10);stroke-width:1}
+.tc-svg .gx{fill:var(--faint);font:9.5px var(--mono);letter-spacing:.02em}
+.tc-svg text{fill:var(--faint);font:600 9.5px var(--mono)}
+.tc-svg .tt{font:800 11px var(--mono);fill:var(--text);paint-order:stroke;stroke:var(--panel);stroke-width:3px}
+.tc-svg .hero-area{fill:#5c9dff;opacity:.07}
 .tc-note{font-size:10.5px;color:var(--faint);margin-top:4px;line-height:1.5}
 
 /* ===== table ===== */
@@ -918,47 +923,74 @@ function kpi(v,k,cls,goto){
 function kpimini(v,k,cls){
   return '<div class="kpi mini-kpi '+(cls||'')+'"><div class="n">'+esc(v)+'</div><div class="k">'+esc(k)+'</div></div>'}
 
-/* ---------- trend chart engine (zero-dep SVG) ---------- */
+/* ---------- trend chart engine (zero-dep SVG · lieflat 语法 2026-09-03) ----------
+   视觉纪律 (lieflat-charts 原则, 暗底适配):
+   - 明度即数据: main 主角最亮 2.2px + 淡面积; 常规 1.5px 语义色; aux 辅助自动
+     灰化 1.1px 虚线 — 不彩虹平铺
+   - 一律实心不渐变; 无阴影; 网格发丝 1px
+   - 线尾只标主角 (800) — 装不下进 hover, 不缩字号硬塞
+   - 可见点只给主角端点; 每日值 hover 由透明热区承接 (title) */
 const PAL=['#7db8ff','#3ec9c0','#d9a441','#43c46b','#e5534b','#a78bfa','#9aa8c0'];
+const AUXCOL='#5a6a80';
 function fmtNum(v){v=Math.round(v||0);
   return v>=100000?(v/10000).toFixed(1)+'w':v>=1000?(v/1000).toFixed(1)+'k':String(v)}
 function _tv(r,s){return +(s.get?s.get(r):(r[s.k]||0))||0}
 function trendSVG(rows,series){
   if(!rows||rows.length<2||!series.length)return '';
-  const W=560,H=170,P={l:34,r:10,t:14,b:20};
+  const W=560,H=172,P={l:36,r:10,t:16,b:22};
   const iw=W-P.l-P.r,ih=H-P.t-P.b,n=rows.length;
   let mx=1;rows.forEach(r=>series.forEach(s=>{const v=_tv(r,s);if(v>mx)mx=v}));
-  mx=Math.ceil(mx*1.12);
+  mx=Math.ceil(mx*1.1);
   const X=i=>P.l+(n===1?iw/2:iw*i/(n-1)),Y=v=>P.t+ih*(1-(+v||0)/mx);
   const dlab=r=>String(r.d||'').slice(5);
   let h='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="trend">';
-  for(let g=0;g<=3;g++){const y=P.t+ih*g/3,val=mx*(1-g/3);
+  /* 发丝网格 (lieflat: 网格极淡, 轴线只到数据区) */
+  const gridVals=[0,0.5,1].map(g=>mx*g);
+  [0,0.5,1].forEach((g,gi)=>{const y=P.t+ih*(1-g);
     h+='<line class="gl" x1="'+P.l+'" y1="'+y.toFixed(1)+'" x2="'+(W-P.r)+'" y2="'+y.toFixed(1)+'"/>'+
-       '<text x="'+(P.l-6)+'" y="'+(y+3).toFixed(1)+'" text-anchor="end">'+fmtNum(val)+'</text>'}
+       '<text x="'+(P.l-7)+'" y="'+(y+3).toFixed(1)+'" text-anchor="end">'+fmtNum(gridVals[gi])+'</text>'});
   [0,Math.floor((n-1)/2),n-1].forEach(i=>{
-    h+='<text x="'+X(i).toFixed(1)+'" y="'+(H-7)+'" text-anchor="middle">'+dlab(rows[i])+'</text>'});
+    h+='<text class="gx" x="'+X(i).toFixed(1)+'" y="'+(H-6)+'" text-anchor="middle">'+dlab(rows[i])+'</text>'});
+  /* 主角淡面积先画 (垫底 — 仅显式 main 或单序列) */
+  let heroIdx=series.findIndex(s=>s.main);
+  if(heroIdx<0&&series.length===1)heroIdx=0;
+  const heroS=heroIdx>=0?series[heroIdx]:null;
+  if(heroS){const pts=rows.map((r,i)=>X(i).toFixed(1)+','+Y(_tv(r,heroS)).toFixed(1)).join(' ');
+    h+='<polygon class="hero-area" points="'+P.l+','+(P.t+ih)+' '+pts+' '+(W-P.r)+','+(P.t+ih)+'"/>';}
+  /* 序列线 */
   series.forEach((s,si)=>{
-    const col=s.color||PAL[si%PAL.length];
+    const isHero=si===heroIdx;
+    const isAux=s.aux&&!isHero;
+    const col=isAux?AUXCOL:(s.color||PAL[si%PAL.length]);
+    const w=isHero?2.2:(isAux?1.1:1.5);
+    const dash=isAux?'4 3':'';
     const pts=rows.map((r,i)=>X(i).toFixed(1)+','+Y(_tv(r,s)).toFixed(1)).join(' ');
-    const last=_tv(rows[n-1],s);
-    const midY=Y(rows[n-1])-3;
-    h+='<polyline fill="none" stroke="'+col+'" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" points="'+pts+'"/>'+
-       '<polygon fill="'+col+'" opacity="0.06" points="'+P.l+','+(P.t+ih)+' '+pts+' '+(W-P.r)+','+(P.t+ih)+'"/>';
+    h+='<polyline fill="none" stroke="'+col+'" stroke-width="'+w+'" stroke-dasharray="'+dash+'"'+
+       ' stroke-linejoin="round" stroke-linecap="round" points="'+pts+'"/>';
     rows.forEach((r,i)=>{const v=_tv(r,s);
       const tip=series.map(ss=>esc(ss.label||ss.k)+': '+fmtNum(_tv(r,ss))).join(' · ');
-      h+='<circle cx="'+X(i).toFixed(1)+'" cy="'+Y(v).toFixed(1)+'" r="2.4" fill="'+col+'" opacity="0.9">'+
-         '<title>'+dlab(r)+' · '+tip+'</title></circle>'});
-    h+='<text class="tt" x="'+(W-P.r)+'" y="'+(midY<14?16:midY)+'" text-anchor="end" fill="'+col+'">'+
-       fmtNum(last)+'</text>';
+      /* 透明热区 — hover 承接每日值 (可见点只给主角) */
+      h+='<circle cx="'+X(i).toFixed(1)+'" cy="'+Y(v).toFixed(1)+'" r="9" fill="transparent">'+
+         '<title>'+dlab(r)+' · '+tip+'</title></circle>';
+      if(isHero&&i===n-1)
+        h+='<circle cx="'+X(i).toFixed(1)+'" cy="'+Y(v).toFixed(1)+'" r="3" fill="'+col+'"/>';
+    });
+    if(isHero){const lv=_tv(rows[n-1],s);
+      h+='<text class="tt" x="'+(W-P.r)+'" y="'+(Y(lv)-8).toFixed(1)+'" text-anchor="end" fill="'+col+'">'+
+         fmtNum(lv)+'</text>';}
   });
   return h+'</svg>';
 }
 function trendCard(rows,series,o){
   o=o||{};
   const last=rows&&rows.length?rows[rows.length-1]:null;
-  const lg=series.map((s,i)=>{const col=s.color||PAL[i%PAL.length];
+  const heroIdx=series.findIndex(s=>s.main);
+  const hi=heroIdx>=0?heroIdx:0;
+  const lg=series.map((s,i)=>{const col=s.aux&&i!==hi?AUXCOL:(s.color||PAL[i%PAL.length]);
     const v=last?_tv(last,s):0;
-    return '<span class="lg"><i style="background:'+col+'"></i>'+esc(s.label||s.k)+'<b>'+fmtNum(v)+'</b></span>'}).join('');
+    const hero= i===hi;
+    return '<span class="lg'+(hero?' hero':'')+(s.aux?' aux':'')+'"><i style="background:'+col+'"></i>'+
+      esc(s.label||s.k)+'<b>'+fmtNum(v)+'</b></span>'}).join('');
   const svg=trendSVG(rows,series);
   return '<div class="trendcard"><div class="tc-h"><h4>'+esc(o.title||'')+'</h4>'+
     '<span class="span">'+(o.span||(rows&&rows.length?String(rows[0].d).slice(5)+' → '+String(rows[rows.length-1].d).slice(5):''))+'</span></div>'+
@@ -969,9 +1001,10 @@ function trendCard(rows,series,o){
 }
 function tail(rows,n){return rows&&rows.length?rows.slice(-n):[]}
 const DAYS='近15天';
-/* trend 序列构造 (从 /api/trends 原始行派生多序列) */
+/* trend 序列构造 (从 /api/trends 原始行派生多序列 — 保留 main/aux 视觉标记) */
 function trSeries(rows, defs){
   return defs.map(d=>({k:d.k,label:d.label,color:d.color,
+    main:d.main?true:false,aux:d.aux?true:false,
     get:d.fn? (r=>d.fn(r)) : (r=>(r[d.k]||0))}));
 }
 /* ---- 各图数据 ---- */
@@ -1018,17 +1051,17 @@ function rvOverview(){
       {k:'seo',label:'SEO (google+bing)',color:PAL[0],fn:r=>(r.google||0)+(r.bing||0)},
       {k:'geo',label:'GEO (AI 爬虫)',color:PAL[1],fn:r=>(r.gpt||0)+(r.claude||0)+(r.perplexity||0)+(r.bytespider||0)},
       {k:'vis',label:'官网访客 (IP去重)',color:PAL[2],fn:r=>(r.browser_visitors||0)},
-      {k:'hit',label:'浏览器请求',color:PAL[3],fn:r=>(r.browser_hits||0)},
-      {k:'scanner',label:'扫描/攻击 (已剔除)',color:PAL[6],fn:r=>(r.scanner||0)}]),
+      {k:'hit',label:'浏览器请求',color:PAL[6],aux:true,fn:r=>(r.browser_hits||0)},
+      {k:'scanner',label:'扫描/攻击 (已剔除)',color:PAL[6],aux:true,fn:r=>(r.scanner||0)}]),
       {title:'官网请求 — SEO vs GEO',span:'每日 · nginx 日志',note:'口径 (v3): 官网访客=剔除 /ops/ 控制台后按 IP 去重的浏览器请求 (CF 回源下界 — 缓存命中不计); scanner=curl/扫描器/攻击路径 (.env/.git/wp-) 不计真人; GEO=GPTBot/ClaudeBot/PerplexityBot/Bytespider/Google-Extended/CCBot'})+
     trendCard(tSupply(),trSeries(tSupply(),[{k:'n',label:'新候选',color:PAL[0]}]),
       {title:'候选供给 (lead_pool)',span:'每日新增 · PG'})+
     trendCard(tLlm(),trSeries(tLlm(),[
-      {k:'calls',label:'LLM 调用',color:PAL[0]},
-      {k:'tokens',label:'tokens (M)',color:PAL[1],fn:r=>Math.round((r.tokens||0)/1e6)}]),
-      {title:'LLM 活跃 (llm_usage)',span:'每日 · 调用/tokens',note:'tokens 以百万计 — 机器工作量与成本代理'})+
+      {k:'calls',label:'LLM 调用',color:PAL[0],main:true},
+      {k:'tokens',label:'tokens (M)',color:PAL[1],aux:true,fn:r=>Math.round((r.tokens||0)/1e6)}]),
+      {title:'LLM 活跃 (llm_usage)',span:'每日 · 调用/tokens',note:'tokens 以百万计 — 机器工作量与成本代理 (辅助虚线)'})+
     trendCard(tFunnel(),trSeries(tFunnel(),[
-      {k:'draft',label:'草稿',color:PAL[0]},
+      {k:'draft',label:'草稿',color:PAL[0],main:true},
       {k:'sent',label:'已发送',color:PAL[3]},
       {k:'replied',label:'已回复',color:PAL[1]}]),
       {title:'邮件外联漏斗',span:'每日 · emails',note:'草稿生成 vs 实际发送 — 反映审批闸通过率'})+
@@ -1088,13 +1121,13 @@ function rvOutreach(){
   html+=section('<div class="block-h"><h3>外联趋势</h3><span class="hint">邮件漏斗 / 评论投放 — 悬停看每日值</span></div>'+
     '<div class="trend-grid">'+
     trendCard(tFunnel(),trSeries(tFunnel(),[
-      {k:'draft',label:'草稿',color:PAL[0]},
-      {k:'human',label:'人工回复',color:PAL[4]},
+      {k:'draft',label:'草稿',color:PAL[0],main:true},
       {k:'sent',label:'已发送',color:PAL[3]},
-      {k:'replied',label:'已回复',color:PAL[1]}]),
-      {title:'邮件外联漏斗',span:'每日 · emails',note:'needs_human 需人工介入 — 点击上方队列处理'})+
+      {k:'replied',label:'已回复',color:PAL[1]},
+      {k:'human',label:'人工回复',color:PAL[4],aux:true}]),
+      {title:'邮件外联漏斗',span:'每日 · emails',note:'草稿(主) → 发送/回复 — needs_human 需人工介入 (辅助虚线)'})+
     trendCard(tDelivered(),trSeries(tDelivered(),[
-      {k:'n',label:'评论投放',color:PAL[1]}]),
+      {k:'n',label:'评论投放',color:PAL[1],main:true}]),
       {title:'评论投放 (delivered)',span:'每日 · 投放动作',empty:'投放记录集中在 8 月中下旬 — 近期无新投放动作'})+
     '</div>');
   html+=section('<div class="block-h"><h3>待审批邮件 (草稿)</h3><span class="hint">人工定调 — 批准后进入发送队列</span></div>'+
@@ -1135,10 +1168,10 @@ function rvContent(){
   html+=section('<div class="block-h"><h3>内容生产趋势</h3><span class="hint">每日生成 / 发布 / 拒绝 — 悬停看每日值</span></div>'+
     '<div class="trend-grid">'+
     trendCard(tContent(),trSeries(tContent(),[
-      {k:'draft',label:'生成 (draft)',color:PAL[0]},
+      {k:'draft',label:'生成 (draft)',color:PAL[0],main:true},
       {k:'pub',label:'已发布',color:PAL[3]},
-      {k:'rej',label:'已拒绝',color:PAL[4]}]),
-      {title:'内容生产 (articles)',span:'每日 · SQLite',note:'draft=当日生成待审批 — 发布经内容审批闸 (下方队列)'})+
+      {k:'rej',label:'已拒绝',color:PAL[4],aux:true}]),
+      {title:'内容生产 (articles)',span:'每日 · SQLite',note:'draft=当日生成待审批 (主) — 发布经内容审批闸 (下方队列)'})+
     '</div>');
   html+=section('<div class="block-h"><h3>待审批内容</h3><span class="hint">内容审批闸 — draft 有正文，批准后触发 content_publisher 发布</span></div>'+
     (arts.length?'<div class="tbl"><div class="scroll"><table><thead><tr><th>ID</th><th>标题</th><th>创建</th>'+
@@ -1177,8 +1210,8 @@ function rvSitekw(){
     trendCard(tCrawl(),trSeries(tCrawl(),[
       {k:'seo',label:'SEO (google+bing)',color:PAL[0],fn:r=>(r.google||0)+(r.bing||0)},
       {k:'geo',label:'GEO (AI 爬虫)',color:PAL[1],fn:r=>(r.gpt||0)+(r.claude||0)+(r.perplexity||0)+(r.bytespider||0)},
-      {k:'vis',label:'官网访客 (IP去重)',color:PAL[2],fn:r=>(r.browser_visitors||0)}]),
-      {title:'官网请求 — SEO vs GEO',span:'每日 · nginx 日志',note:'官网访客=剔 /ops/ 后按 IP 去重 (CF 回源下界); 9/2 Google 153 次 (GSC DNS 验证后爆发) — 建议应用后观察抓取抬升'})+
+      {k:'vis',label:'官网访客 (IP去重)',color:PAL[2],aux:true,fn:r=>(r.browser_visitors||0)}]),
+      {title:'官网请求 — SEO vs GEO',span:'每日 · nginx 日志',note:'官网访客=剔 /ops/ 后按 IP 去重 (CF 回源下界, 辅助虚线); 9/2 Google 153 次 (GSC DNS 验证后爆发) — 建议应用后观察抓取抬升'})+
     '</div>');
   html+=section('<div class="block-h"><h3>官网优化建议</h3><span class="hint">site_kw_optimizer 生成 (B5) — 批准后一键应用到官网 (备份+替换)</span></div>'+
     '<div class="chiprow">'+['all','待审','已批准','已拒绝'].map(f=>
@@ -1353,9 +1386,9 @@ function rvSubs(){
     trendCard(tSubs(),trSeries(tSubs(),[{k:'n',label:'登记',color:PAL[1]}]),
       {title:'订阅登记 (subscriptions)',span:'每日 · SQLite'})+
     trendCard(tLlm(),trSeries(tLlm(),[
-      {k:'calls',label:'LLM 调用',color:PAL[0]},
-      {k:'tokens',label:'tokens (M)',color:PAL[1],fn:r=>Math.round((r.tokens||0)/1e6)}]),
-      {title:'LLM 活跃 (llm_usage)',span:'每日 · 调用/tokens',note:'tokens 以百万计 — 机器工作量与成本代理'})+
+      {k:'calls',label:'LLM 调用',color:PAL[0],main:true},
+      {k:'tokens',label:'tokens (M)',color:PAL[1],aux:true,fn:r=>Math.round((r.tokens||0)/1e6)}]),
+      {title:'LLM 活跃 (llm_usage)',span:'每日 · 调用/tokens',note:'tokens 以百万计 — 机器工作量与成本代理 (辅助虚线)'})+
     '</div>');
   html+=section('<div class="block-h"><h3>候选供给管线</h3><span class="hint">新候选流向</span></div>'+
     '<div class="tbl"><div class="scroll"><table><tbody>'+
