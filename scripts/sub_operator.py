@@ -116,10 +116,20 @@ def _subscribe_chain(mk, mc, dry_run: bool) -> int:
             sub_id = mc.subscribe(product, key=best_key)  # 返回 int (collector 封装)
             if not sub_id:
                 msg = f"订阅返回空 sub_id"
-                if "上限" in msg or "limit" in msg.lower():
-                    print(f"  ⚠️ 额度上限 {product[:30]}: {msg} — 告警跳过")
-                    continue
-                print(f"  ⚠️ 订阅失败 {product[:30]}: {msg}")
+                # P3 卫生 (2026-09-03): 原只 print — 额度上限/失败静默 (告警
+                # 分支死代码: msg 恒 '空 sub_id' — '上限' 永不命中) — decisions
+                # 留痕 (mkt_check/巡检可见 — 采集中滞留不再无监控)
+                try:
+                    mk.execute(
+                        "INSERT INTO decisions (action, entity_id, source, "
+                        "verdict, reason, created_at) VALUES (?,?,?,?,?,?)",
+                        ("订阅", str(product)[:120], "sub_operator", "fail",
+                         f"key={str(best_key)[:14]} {msg} — 采集中滞留待处理",
+                         time.strftime("%Y-%m-%d %H:%M:%S")))
+                    mk.commit()
+                except Exception:  # noqa: BLE001
+                    pass
+                print(f"  ⚠️ 订阅失败 {product[:30]}: {msg} — decisions 留痕")
                 continue
             mk.execute(
                 "UPDATE subscriptions SET sub_id=?, status='候选足', "
@@ -131,7 +141,18 @@ def _subscribe_chain(mk, mc, dry_run: bool) -> int:
                              # (13 条连续订阅被限 — 重建暴露)
             made += 1
         except Exception as e:  # noqa: BLE001
-            print(f"  ⚠️ 订阅异常 {product[:30]}: {str(e)[:60]}")
+            try:
+                mk.execute(
+                    "INSERT INTO decisions (action, entity_id, source, "
+                    "verdict, reason, created_at) VALUES (?,?,?,?,?,?)",
+                    ("订阅", str(product)[:120], "sub_operator", "fail",
+                     f"key={str(best_key)[:14]} 异常 {type(e).__name__}: "
+                     f"{str(e)[:80]} — 采集中滞留待处理",
+                     time.strftime("%Y-%m-%d %H:%M:%S")))
+                mk.commit()
+            except Exception:  # noqa: BLE001
+                pass
+            print(f"  ⚠️ 订阅异常 {product[:30]}: {str(e)[:60]} — decisions 留痕")
     return made
 
 

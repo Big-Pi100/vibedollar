@@ -106,7 +106,9 @@ def stage_3(dry: bool) -> dict:
         FLOW_STATS["llm_calls"] += 1  # 营销 KPI 成本估算 (2026-08-31)
     # 内容链 (2026-09-02 审查 1.3): A3 选题 → B2 生成正文 (默认停 draft 待审批
     # — 内容审批闸 — 控制台 content_approve 发布)
-    r3 = _run("content_planner.py", [], timeout=400)
+    # 2026-09-03 (P3 卫生): A3 证据门槛生效 — 传 --min-evidence 5 (近 7 天判真
+    # 相关候选 ≥5 才选题 — 原 C1 内调用不带参 = 默认 0 关闸 — 门槛空转)
+    r3 = _run("content_planner.py", ["--min-evidence", "5"], timeout=400)
     r4 = _run("content_publisher.py", [], timeout=600)
     return {"judge_sync": r0, "select": r1, "draft": r2,
             "content_select": r3, "content_gen": r4}
@@ -213,13 +215,23 @@ def main() -> None:
     # 承担 (判真单点化后其 LLM 判真废弃 + 候选被 lead_judge_sync 先领空) —
     # 默认 all 不含 2b; 手动 --stage 2b 保留 (应急手动跑)
     stages = ("3", "4", "5", "6") if args.stage == "all" else (args.stage,)
+    # P3 卫生 (2026-09-03): 每阶段独立 try — 原无兜底 — stage fn 内部直连 db
+    # 抛异常 (marketing_db 等) 即中断整链 → 后续阶段连带跳过 (docstring 声称
+    # 独立容错但 main 未实现)。失败 → 记 ok=False + 继续后续 (各阶段幂等)。
+    overall_ok = True
     for s in stages:
         fn = {"2b": stage_2b, "3": stage_3, "4": stage_4,
               "5": stage_5, "6": stage_6}[s]
-        r = fn(args.dry_run)
+        try:
+            r = fn(args.dry_run)
+        except Exception as e:  # noqa: BLE001 — 阶段异常不阻断后续
+            r = {"ok": False, "err": f"{type(e).__name__}: {str(e)[:120]}"}
         status = "✅" if r.get("ok") else "🔴"
+        if not r.get("ok"):
+            overall_ok = False
         print(f"{status} 阶段{s}: {json.dumps(r, ensure_ascii=False)[:200]}")
         _log(f"stage{s}", r)
+    print("C1 全链 " + ("✅ 完成" if overall_ok else "🔴 有阶段失败 (见上/flow.log)"))
 
 
 if __name__ == "__main__":

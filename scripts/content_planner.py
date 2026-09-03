@@ -246,16 +246,22 @@ def main():
 
     # 证据门槛检查 (2026-09-02 阶段3: 数据源切 pipeline_leads — cold 轨
     # status=new 已评候选计数 — 不足跳过 (新文章素材不足不硬凑))
+    # P3 卫生 (2026-09-03): 原 SQL 无 7 天窗口 — 全史 relevant 恒过阈值 —
+    # 门槛空转 (rereview observation) — 加近 7 天窗口
     if args.min_evidence > 0:
         _mk_g = _mk_conn()
         try:
+            _cut7 = time.strftime(
+                "%Y-%m-%d %H:%M:%S",
+                time.localtime(time.time() - 7 * 86400))
             _recent = _mk_g.execute(
                 "SELECT COUNT(*) FROM pipeline_leads WHERE track='cold' "
-                "AND verdict='relevant'").fetchone()[0]
+                "AND verdict='relevant' AND created_at >= ?",
+                (_cut7,)).fetchone()[0]
         finally:
             _mk_g.close()
         if _recent < args.min_evidence:
-            print(f"⏭️ 证据不足: cold 轨候选 {_recent} 条 < 阈值 "
+            print(f"⏭️ 证据不足: cold 轨近 7 天相关候选 {_recent} 条 < 阈值 "
                   f"{args.min_evidence} — 跳过新文章选题 (素材不足不硬凑)")
             return
 

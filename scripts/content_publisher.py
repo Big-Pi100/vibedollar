@@ -222,23 +222,33 @@ def _publish_article(aid: int, _here: str, ROOT: str, py_exec: str,
     # mkt_09~10 — 持续供证据给 A3b 滚动更新 — SEO blog 素材)
     _register_hot_subscription(title, slug)
     # 索引管线 (gen_blog_index → gen_sitemap → IndexNow)
+    # P3 卫生 (2026-09-03): 原只捕异常不看 returncode — 脚本静默失败仍标 ✅
+    # (blog 索引缺篇) — 检查 rc + decisions 留痕 (rereview observation)
+    idx_fail: list[str] = []
     for script, name in (("gen_blog_index.py", "blog 索引"),
                          ("gen_sitemap.py", "sitemap"),
                          ("push_indexnow.py", "IndexNow")):
         try:
             p = os.path.join(_here, script)
-            subprocess.run([py_exec, p], cwd=ROOT, timeout=120,
-                           capture_output=True, text=True)
-            print(f"  ✅ {name} 更新")
+            rr = subprocess.run([py_exec, p], cwd=ROOT, timeout=120,
+                                capture_output=True, text=True)
+            if rr.returncode == 0:
+                print(f"  ✅ {name} 更新")
+            else:
+                idx_fail.append(name)
+                print(f"  ⚠️ {name} 失败 rc={rr.returncode}: "
+                      f"{(rr.stderr or rr.stdout or '')[:80]}")
         except Exception as e:  # noqa: BLE001
-            print(f"  ⚠️ {name} 失败: {str(e)[:60]}")
+            idx_fail.append(name)
+            print(f"  ⚠️ {name} 异常: {str(e)[:60]}")
     conn = _c()
     conn.execute("UPDATE articles SET status='published', updated_at=? WHERE id=?",
                  (time.strftime("%Y-%m-%d %H:%M:%S"), aid))
     conn.commit()
     conn.close()
     insert_decision("内容发布", str(aid), "content_publisher", "published",
-                    f"slug={slug} 审批后发布")
+                    f"slug={slug} 审批后发布"
+                    + (f" | ⚠️ 索引失败: {','.join(idx_fail)}" if idx_fail else ""))
     print(f"✅ #{aid} 已发布: https://vibedollar.net/blog/{slug}/")
     return 1
 

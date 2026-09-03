@@ -59,6 +59,17 @@ def _post_id_of(p: dict) -> str:
     return m.group(1) if m else str(p.get("post_id") or "")
 
 
+def _intent_of(v) -> str:
+    """intent 归一化 (P3 卫生 2026-09-03): 服务端返回 intent 可能是 dict
+    ({'level': 'strong'} — 实证) — 原 str(dict)[:20] 落库成 dict-repr 截断
+    → A1/A3 按 'strong' 等值判断失效。归一: dict→level/intent; 字符串
+    strong/medium/weak 原样; 其他截断兜底。"""
+    if isinstance(v, dict):
+        return str(v.get("level") or v.get("intent") or "")[:20]
+    s = str(v or "").strip()
+    return s[:20]
+
+
 def _track_of(key: str) -> str:
     if "comp_" in key:
         return "comp"
@@ -111,7 +122,7 @@ def sync_sub(mc, key: str, sub_id: int, product: str,
                  str(p.get("body") or "")[:4000],
                  int(p.get("score") or 0),
                  str(p.get("reason") or "")[:400],
-                 str(p.get("intent") or "")[:20],
+                 _intent_of(p.get("intent")),
                  str(p.get("kw") or "")[:200],
                  "relevant",  # 服务端已判 (判真单点化)
                  "server", _now(), _now()))

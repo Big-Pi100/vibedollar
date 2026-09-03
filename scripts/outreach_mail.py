@@ -177,8 +177,10 @@ def _log_send(to, subject, ok, msg):
                    1 if ok else 0, msg if ok else "", msg if not ok else ""))
         c.commit()
         c.close()
-    except Exception:
-        pass
+    except Exception as e:  # noqa: BLE001
+        # P3 卫生 (2026-09-03): 原静默吞 — 发送无痕且无人知 (audit 1.4 同型)
+        # — 打印一次可见 (outreach_log 是退信/回复间接监控前提)
+        print(f"  ⚠️ outreach_log 写入失败: {type(e).__name__}: {str(e)[:60]}")
 
 
 def send(to, subject, body, from_addr="hello@vibedollar.net", product=None):

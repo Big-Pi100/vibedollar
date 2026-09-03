@@ -65,10 +65,10 @@ def _load_cases() -> list[dict]:
             "name": name,
             "tagline": tagline,
             "description": desc,
-            "url": str(doc.get("url") or "").strip(),  # 2026-09-02 审查修: 读 url
-                                                       # 字段 — _contact_ok 恒空断
+            # 2026-09-02 审查修: 读 url 字段 — _contact_ok 恒空断 (#600 回归)
+            # P3 卫生 (2026-09-03): 原 dict 字面量 url 键重复两次 (同值) — 去重
+            "url": str(doc.get("url") or "").strip(),
             "is_competitor": bool(doc.get("is_competitor")),
-            "url": str(doc.get("url") or "").strip(),  # 2026-09-02 修复: 触达闸输入
             "words": len((tagline + " " + desc).split()),
         })
     return out
@@ -110,7 +110,22 @@ def _probe_contact(c: dict) -> dict:
             return {"email": email, "via": via, "socials": socials,
                     "page": r.get("page", "/") if email else "/"}
         return {}
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        # P3 卫生 (2026-09-03): 原宽 except 静默 skip — 系统性探测故障
+        # (网络/限流/代码) 不可见 — decisions 留痕 (rereview observation)
+        try:
+            import sqlite3 as _sq
+            _c = _sq.connect(DB)
+            _c.execute(
+                "INSERT INTO decisions (action, entity_id, source, verdict, "
+                "reason, created_at) VALUES (?,?,?,?,?,?)",
+                ("官网探测失败", str(c.get("name"))[:120], "casebase_launcher",
+                 "fail", f"{type(e).__name__}: {str(e)[:100]}",
+                 time.strftime("%Y-%m-%d %H:%M:%S")))
+            _c.commit()
+            _c.close()
+        except Exception:  # noqa: BLE001 — 留痕失败不阻断
+            pass
         # 探测失败 (网络/限流) — 保守跳过 (不阻塞 launcher — 下轮再试)
         return {}
 
