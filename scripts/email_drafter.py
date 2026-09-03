@@ -24,6 +24,12 @@ import time
 
 _here = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(_here)
+# VPS 防遮蔽 (2026-09-03 实测): scripts/inspect.py 遮蔽标准库 — A2 以
+# `python scripts/email_drafter.py` 运行时 sys.path[0]=scripts → requests
+# 惰性导入 typing→inspect → ImportError getattr_static — 模块级移除脚本目录
+# (与其他脚本同模式 — email_screen_cases 等)
+if _here in sys.path:
+    sys.path.remove(_here)
 for _base in (ROOT, "/opt/vibedollar"):
     if _base not in sys.path:
         sys.path.insert(0, _base)

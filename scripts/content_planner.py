@@ -170,6 +170,9 @@ def _rolling_update(sub_id: int, product: str, rows_sub: list,
     追加 evidence/kw + 回 draft + body 清空 (B2 重生成→审批闸→重发布 —
     设计 A3b 规则: SEO 新鲜度 + 内容深化 — 同产品不新建第二篇)。
     返回 (状态, 说明)。"""
+    # 2026-09-03 实测修: rows_sub 是 sqlite3.Row (非 dict — 无 .get) —
+    # 转 dict 列表 (与新建路径 [dict(r)] 同口径)
+    rows_sub = [dict(r) for r in rows_sub]
     try:
         old_ev = json.loads(art.get("evidence") or "[]")
     except Exception:  # noqa: BLE001
