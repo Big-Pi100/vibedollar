@@ -5,7 +5,8 @@
 delaycompress ≈ 15-16 天可回溯。每次运行全量扫描所有日志文件 (幂等 upsert)，
 cron 每日 00:10 运行即可持续积累 (文件小, 全量秒级)。
 
-分类 (2026-09-03 v2 — 修正: 原 human 列把扫描器/curl/攻击探测算作真人 — 误导):
+分类 (2026-09-03 v3 — 修正: 原 human 列把扫描器/curl/攻击探测算作真人 — 误导;
+v3 把 browser 拆为 hits 与 visitors):
   SEO   : Googlebot / Bingbot (传统搜索引擎)
   GEO   : GPTBot / OAI-SearchBot / ClaudeBot / anthropic-ai / PerplexityBot /
           Bytespider / Google-Extended / CCBot (AI 引擎/训练爬虫)
@@ -13,11 +14,13 @@ cron 每日 00:10 运行即可持续积累 (文件小, 全量秒级)。
   scanner: 扫描器/工具/攻击探测 (curl/python-requests/Go-http/zgrab/Censys/
           credhunt/libredtail/research-scan 等 UA, 或 .env/.git/wp-/install.php
           等攻击路径, 或 UA 为裸 URL) — 剔除, 不计真人
-  browser: 浏览器指纹 UA (Chrome/Safari/Firefox/Edge) 且非上述 — ≈ 真人访问
+  browser_hits   : 浏览器指纹 UA 请求行数 (Chrome/Safari/Firefox/Edge, 含 /ops/)
+  browser_visitors: 剔 /ops/ 控制台路径后按 IP 去重的浏览器请求数 (≈官网独立访客,
+                     CF 回源下界近似 — 缓存命中不在此日志)
   unknown: 其余 (空 UA/TLS 垃圾等)
 
 列: date(主键) total google bing gpt claude perplexity bytespider gext ccbot
-    other_ai scanner browser unknown bots updated_at
+    other_ai scanner browser_hits browser_visitors unknown bots updated_at
 
 用法: python crawl_daily.py [--db PATH]
 """
@@ -149,6 +152,7 @@ def main() -> int:
     args = ap.parse_args()
 
     agg: dict[str, dict[str, int]] = {}
+    visitors: dict[str, set] = {}   # date -> set(ip) — browser 且非 /ops/
     n = 0
     for line in _iter_logs():
         d = _date_of(line)
@@ -159,15 +163,26 @@ def main() -> int:
         bucket["total"] = bucket.get("total", 0) + 1
         key = _classify(line)
         bucket[key] = bucket.get(key, 0) + 1
+        if key == "browser":
+            # browser_hits 已计入 bucket; browser_visitors: 剔 /ops/ 控制台 + 按 IP 去重
+            try:
+                ip = line.split(None, 1)[0]
+            except Exception:  # noqa: BLE001
+                ip = ""
+            rq = REQ_RE.search(line)
+            path = (rq.group(2) if rq else "") or ""
+            if ip and not path.startswith("/ops"):
+                visitors.setdefault(d, set()).add(ip)
 
     if not agg:
         print("no log lines parsed")
         return 1
 
     conn = sqlite3.connect(args.db, timeout=30)
-    # v2 schema (2026-09-03): 弃 human 列, 换 browser/scanner/unknown — 旧表重建
+    # v3 schema (2026-09-03): browser → browser_hits + browser_visitors (IP 去重,
+    # 剔 /ops/ 控制台) — 旧表缺列即重建
     cols = [r[1] for r in conn.execute("PRAGMA table_info(crawl_daily)").fetchall()]
-    if "browser" not in cols:
+    if "browser_visitors" not in cols:
         conn.execute("DROP TABLE IF EXISTS crawl_daily")
     conn.execute("""CREATE TABLE IF NOT EXISTS crawl_daily (
         date TEXT PRIMARY KEY,
@@ -182,7 +197,8 @@ def main() -> int:
         ccbot INTEGER DEFAULT 0,
         other_ai INTEGER DEFAULT 0,
         scanner INTEGER DEFAULT 0,
-        browser INTEGER DEFAULT 0,
+        browser_hits INTEGER DEFAULT 0,
+        browser_visitors INTEGER DEFAULT 0,
         unknown INTEGER DEFAULT 0,
         bots INTEGER DEFAULT 0,
         updated_at TEXT
@@ -195,27 +211,32 @@ def main() -> int:
         nb = sum(b.get(k, 0) for k in bot_keys)
         conn.execute(
             """INSERT INTO crawl_daily (date,total,google,bing,gpt,claude,perplexity,
-               bytespider,gext,ccbot,other_ai,scanner,browser,unknown,bots,updated_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+               bytespider,gext,ccbot,other_ai,scanner,browser_hits,browser_visitors,
+               unknown,bots,updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(date) DO UPDATE SET
                  total=excluded.total, google=excluded.google, bing=excluded.bing,
                  gpt=excluded.gpt, claude=excluded.claude, perplexity=excluded.perplexity,
                  bytespider=excluded.bytespider, gext=excluded.gext, ccbot=excluded.ccbot,
                  other_ai=excluded.other_ai, scanner=excluded.scanner,
-                 browser=excluded.browser, unknown=excluded.unknown,
+                 browser_hits=excluded.browser_hits,
+                 browser_visitors=excluded.browser_visitors,
+                 unknown=excluded.unknown,
                  bots=excluded.bots, updated_at=excluded.updated_at""",
             (d, b.get("total", 0), b.get("google", 0), b.get("bing", 0),
              b.get("gpt", 0), b.get("claude", 0), b.get("perplexity", 0),
              b.get("bytespider", 0), b.get("gext", 0), b.get("ccbot", 0),
              b.get("other_ai", 0), b.get("scanner", 0), b.get("browser", 0),
-             b.get("unknown", 0), nb, now))
+             len(visitors.get(d, set())), b.get("unknown", 0), nb, now))
     conn.commit()
     rows = conn.execute("SELECT COUNT(*) FROM crawl_daily").fetchone()[0]
     conn.close()
     print(f"parsed {n} lines -> {len(agg)} days aggregated (table total {rows})")
     for d in sorted(agg)[-5:]:
         b = agg[d]
-        print(f"  {d}: total={b.get('total',0)} browser={b.get('browser',0)} "
+        print(f"  {d}: total={b.get('total',0)} "
+              f"browser_hits={b.get('browser',0)} "
+              f"browser_visitors={len(visitors.get(d, set()))} "
               f"scanner={b.get('scanner',0)} unknown={b.get('unknown',0)} "
               f"google={b.get('google',0)} gpt={b.get('gpt',0)}")
     return 0

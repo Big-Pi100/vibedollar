@@ -267,9 +267,10 @@ def _series_day(sqlite_sql: str | None = None, pg_sql: str | None = None,
 def _trends() -> dict:
     """趋势序列集 (控制台概览/各页 — 2026-09-03)。
 
-    crawl   : nginx 请求按天分类 (crawl_daily v2 — 2026-09-03 口径修正:
+    crawl   : nginx 请求按天分类 (crawl_daily v3 — 2026-09-03 口径修正:
               SEO google/bing + GEO gpt/claude/perplexity/bytespider/gext/ccbot;
-              browser=浏览器指纹≈真人; scanner=扫描/工具/攻击; unknown=其余;
+              browser_visitors=剔 /ops/ 后按 IP 去重的浏览器请求 ≈ 官网访客;
+              browser_hits=浏览器请求行数; scanner=扫描/工具/攻击; unknown=其余;
               human 列已废弃 — 原把扫描器误计真人)
     supply  : lead_pool 新候选按天 (PG — 候选供给量)
     llm     : llm_usage 按天 (PG — 调用次数 + tokens, 机器活跃度/成本代理)
@@ -286,7 +287,8 @@ def _trends() -> dict:
         out["crawl"] = _series_day(
             sqlite_sql="SELECT date AS d, total, google, bing, gpt, claude, "
                        "perplexity, bytespider, gext, ccbot, other_ai, "
-                       "scanner, browser, unknown FROM crawl_daily",
+                       "scanner, browser_hits, browser_visitors, unknown "
+                       "FROM crawl_daily",
             limit=45)
     except Exception:  # noqa: BLE001
         out["crawl"] = []
@@ -1012,9 +1014,10 @@ function rvOverview(){
     trendCard(tCrawl(),trSeries(tCrawl(),[
       {k:'seo',label:'SEO (google+bing)',color:PAL[0],fn:r=>(r.google||0)+(r.bing||0)},
       {k:'geo',label:'GEO (AI 爬虫)',color:PAL[1],fn:r=>(r.gpt||0)+(r.claude||0)+(r.perplexity||0)+(r.bytespider||0)},
-      {k:'browser',label:'浏览器 (≈真人)',color:PAL[2],fn:r=>(r.browser||0)},
+      {k:'vis',label:'官网访客 (IP去重)',color:PAL[2],fn:r=>(r.browser_visitors||0)},
+      {k:'hit',label:'浏览器请求',color:PAL[3],fn:r=>(r.browser_hits||0)},
       {k:'scanner',label:'扫描/攻击 (已剔除)',color:PAL[6],fn:r=>(r.scanner||0)}]),
-      {title:'官网请求 — SEO vs GEO',span:'每日 · nginx 日志',note:'口径 (v2): 浏览器=Chrome/Safari/Firefox 指纹; scanner=curl/扫描器/攻击路径 (.env/.git/wp-) 不计真人; GEO=GPTBot/ClaudeBot/PerplexityBot/Bytespider/Google-Extended/CCBot'})+
+      {title:'官网请求 — SEO vs GEO',span:'每日 · nginx 日志',note:'口径 (v3): 官网访客=剔除 /ops/ 控制台后按 IP 去重的浏览器请求 (CF 回源下界 — 缓存命中不计); scanner=curl/扫描器/攻击路径 (.env/.git/wp-) 不计真人; GEO=GPTBot/ClaudeBot/PerplexityBot/Bytespider/Google-Extended/CCBot'})+
     trendCard(tSupply(),trSeries(tSupply(),[{k:'n',label:'新候选',color:PAL[0]}]),
       {title:'候选供给 (lead_pool)',span:'每日新增 · PG'})+
     trendCard(tLlm(),trSeries(tLlm(),[
@@ -1171,8 +1174,8 @@ function rvSitekw(){
     trendCard(tCrawl(),trSeries(tCrawl(),[
       {k:'seo',label:'SEO (google+bing)',color:PAL[0],fn:r=>(r.google||0)+(r.bing||0)},
       {k:'geo',label:'GEO (AI 爬虫)',color:PAL[1],fn:r=>(r.gpt||0)+(r.claude||0)+(r.perplexity||0)+(r.bytespider||0)},
-      {k:'browser',label:'浏览器 (≈真人)',color:PAL[2],fn:r=>(r.browser||0)}]),
-      {title:'官网请求 — SEO vs GEO',span:'每日 · nginx 日志',note:'9/2 Google 153 次 (GSC DNS 验证后爆发) — 建议应用后观察抓取抬升'})+
+      {k:'vis',label:'官网访客 (IP去重)',color:PAL[2],fn:r=>(r.browser_visitors||0)}]),
+      {title:'官网请求 — SEO vs GEO',span:'每日 · nginx 日志',note:'官网访客=剔 /ops/ 后按 IP 去重 (CF 回源下界); 9/2 Google 153 次 (GSC DNS 验证后爆发) — 建议应用后观察抓取抬升'})+
     '</div>');
   html+=section('<div class="block-h"><h3>官网优化建议</h3><span class="hint">site_kw_optimizer 生成 (B5) — 批准后一键应用到官网 (备份+替换)</span></div>'+
     '<div class="chiprow">'+['all','待审','已批准','已拒绝'].map(f=>
