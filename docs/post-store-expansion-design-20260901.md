@@ -207,6 +207,17 @@ SaaS/marketing — 关键词不预设 — 扩池按热度 + 订阅动态, 非营
       CLI: python -m vibedollar_v2.v3_scheduler --discover [--limit N]
    ✅ 本地逻辑测试 17/17 (SQLite 隔离库 — catalog/热度/搜索/分层/注册/
       发现记档/补拉 fake/窗口推导) + py_compile + AST globcheck
+✅ 已实现 (2026-09-03 复评 F1-F4 — VPS 部署实证后修复):
+   F1 deep 帖量门槛定稿 = lead_pool 入池 ≥40 (原 500 过严 — VPS 实证仅 2;
+      40 → 38 个干净需求 sub — 防 Music/TooAfraidToAsk 等入池个位泛 sub)
+   F2 catalog 热度腿启用门槛 CATALOG_HEAT_MIN_ROWS=3000 (冒烟/半扫 <3000
+      行 → 禁用 num_posts 排名 → 降级 post_store 近似 — 防 120 行微型 sub
+      样本污染浅储备 68 行垃圾注册实证)
+   F3 discover desc 归一化 (product_en 字面量 ''/垃圾值回落 product —
+      VPS 实证 278/283 product_en="''" → 词法空+LLM 空串静默空转) +
+      leg 异常逐腿记 err (sub_discovery_log.err 可观测)
+   F4 reserve_sync ⑧ prune — 掉出当前名单的旧 reserve 行删除 (防残留
+      垃圾 sub 永存 + 持续被 tick 拉) — 返回 pruned/pruned_n
 📋 待续 (部署阶段):
   sub_catalog 全量首扫 (VPS 慢拉 — 月度级 — 批次戳增量 — 扫完热度 top N
      自动接管浅储备排名)

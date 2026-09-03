@@ -264,9 +264,18 @@ def cleanup_expired(now_ts: int | None = None) -> int:
 
 # ── 双轨储备动态名单 (2026-09-03 用户定稿 — §5.6) ─────────────
 DEEP_MIN_PRODUCTS = 3    # 90 天深储备: 命中 ≥3 产品
-DEEP_MIN_POOLED = 500    # + 入池帖量 ≥500 (防长尾小命中占深储备)
+DEEP_MIN_POOLED = 40     # + 入池帖数 ≥40 (用户定稿 2026-09-03 复评: lead_pool
+                         # 实际入池帖数 — 累计不清零 → 规则 retention 稳定 —
+                         # 防长尾泛 sub (Music 入池 5/TooAfraidToAsk 等不入);
+                         # VPS 实证: ≥3产品 205 sub 中入池≥40 → 38 个干净需求
+                         # 名单 (SaaS/SideProject/startups/smallbusiness/AI_Agents...)
+                         # — 原实现误用 500 (仅 2 个 — 过严 — 偏离文档口径))
 SHALLOW_TOP_N = 500      # 7 天浅储备: num_posts 热度 top N (容量 8GB 起步 —
                          # 500×7天×~6KB ≈ 实测后调 — 巡检记录覆盖)
+CATALOG_HEAT_MIN_ROWS = 3000  # 2026-09-03 (F2): catalog 热度腿启用门槛 —
+                         # 注册表 count≥3000 (真扫进行中) 才用 num_posts 排名;
+                         # 冒烟/半扫 (<3000 行 — 如 120 行微型 sub 样本) → 禁用
+                         # 热度腿 → 降级 post_store 存量近似 (防伪热度污染浅储备)
 # 2026-09-03 (B1 迁主库): sub_catalog 入库黑名单 — 垃圾/NSFW/泛主题
 # (与早前 scripts/sub_catalog.py BLOCK_SUB 对齐 — 主侧注册表自己的口径 —
 # 宁缺勿猜 — 泛娱乐大 sub 占浅储备容量无需求信号)
@@ -436,20 +445,26 @@ def catalog_list(kw: str = "", top: int = 0) -> list[dict]:
 
 def reserve_sync() -> dict:
     """8h 动态名单巡检 (用户定稿): 从 lead_pool 实际命中统计 → sub_reserve
-    分层 (deep = 命中≥3 + 帖量≥500; shallow = 其余被命中 + 热度 top N)。
+    分层 (deep = 命中≥3 + 入池≥40; shallow = 其余被命中 + 热度 top N)。
 
     deep 名单动态: 符合规则即入 (新订阅命中 → 升 90 天); 跌出 (命中<3 持续)
     降回 — 不手工维护。巡检频率 8h (v3_scheduler run 或独立 cron)。
+    入池口径 (2026-09-03 复评定稿): lead_pool COUNT(*) 累计不清零 →
+    retention 稳定 — 阈值 40 → VPS 实证 38 个干净需求 sub (防 Music/
+    TooAfraidToAsk 等入池个位泛 sub 占深储备 — 原 500 仅 2 个过严)。
 
     2026-09-03 (B2 — 用户定稿 并入 sub_pull_state): 名单即拉取名单 —
     巡检把 reserve 内未 active 的 sub ensure_sub 注册 (60s tick 自适应
     增量接管; paused 观察中不动 — retired/缺失 → 复活 1h 起步) — 浅储备
     保证持续轮拉 7 天窗口 — 深度内容在 deep 90 天窗口持续补给。
 
-    2026-09-03 (B1 迁主库): 热度 top N 源 = sub_catalog.num_posts (真实
-    Arctic 热度) — catalog 未扫 (空表) → 降级 post_store 存量近似。
+    2026-09-03 (B1 迁主库 + F2): 热度 top N 源 = sub_catalog.num_posts (真实
+    Arctic 热度) — catalog 未扫/半扫 (count<CATALOG_HEAT_MIN_ROWS — 冒烟
+    数据会污染排名) → 降级 post_store 存量近似。
+    2026-09-03 (F4): ⑧ prune — 掉出当前名单的旧 reserve 行删除 (防残留
+    垃圾 sub 永存 + 持续被拉)。
 
-    返回 {deep_n, shallow_n, upgraded, downgraded, registered}。"""
+    返回 {deep_n, shallow_n, upgraded, downgraded, registered, pruned_n}。"""
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     c = _conn()
     try:
@@ -473,8 +488,11 @@ def reserve_sync() -> dict:
             elif s in hit_map:  # 被命中但未达 deep → shallow (7 天观察)
                 new_shallow.add(s)
         # ④ 热度 top N 补 shallow (纯热度 — 2026-09-03: num_posts 真实热度
-        # 源 — catalog 未扫时降级 post_store 存量近似)
-        heat = catalog_top_heat(SHALLOW_TOP_N) if catalog_count() > 0 else []
+        # 源 — catalog 未扫/半扫 (count<CATALOG_HEAT_MIN_ROWS — 冒烟数据会
+        # 污染排名) → 降级 post_store 存量近似)
+        heat: list[dict] = []
+        if catalog_count() >= CATALOG_HEAT_MIN_ROWS:
+            heat = catalog_top_heat(SHALLOW_TOP_N)
         if heat:
             for h in heat:
                 if h["sub"] not in new_deep:
@@ -535,11 +553,28 @@ def reserve_sync() -> dict:
                     registered.append(s)
         except Exception as _be:  # noqa: BLE001 — 注册失败不影响名单巡检
             pass
+        # ⑧ prune (2026-09-03 F4): 掉出当前名单的旧行删除 — 原实现只 upsert
+        # 不删 → 热度名单变动 (catalog 冒烟/扫描前后) 残留行永存 (垃圾 sub
+        # 持续被 tick 拉)。deep 跌出已由 ⑥ 降 shallow; 此处清完全出局行。
+        pruned: list[str] = []
+        try:
+            cur_set = new_deep | new_shallow
+            old_rows = [str(r[0]) for r in c.execute(
+                "SELECT sub FROM sub_reserve").fetchall()]
+            gone = [s for s in old_rows if s not in cur_set]
+            if gone:
+                marks = ",".join("?" * len(gone))
+                c.execute(f"DELETE FROM sub_reserve WHERE sub IN ({marks})", gone)
+                pruned = gone
+                c.commit()
+        except Exception as _pe:  # noqa: BLE001 — prune 失败不影响名单巡检
+            pass
         upgraded = new_deep - prev_deep
         return {"deep_n": len(new_deep), "shallow_n": len(new_shallow),
                 "upgraded": sorted(upgraded)[:20],
                 "downgraded": sorted(dropped)[:20],
-                "registered": registered}
+                "registered": registered, "pruned": pruned[:20],
+                "pruned_n": len(pruned)}
     finally:
         c.close()
 

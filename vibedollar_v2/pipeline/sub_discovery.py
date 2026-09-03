@@ -99,30 +99,26 @@ def _extract_terms(text: str) -> list[str]:
     return uniq[:12]
 
 
-def _llm_candidates(text: str, cfg) -> list[dict]:
-    """M-sub LLM 补充 (目录外候选 — 失败降级空 — 不阻断词法主腿)。"""
-    try:
-        from vibedollar_v2.pipeline.modules.sub_expander import expand_subreddits
-        subs = expand_subreddits(text, None, cfg) or []
-        return [{"sub": str(s.get("sub") or "").lstrip("r/").lower(),
-                 "src": "llm", "reason": str(s.get("reason") or "")[:60]}
-                for s in subs if s.get("sub")]
-    except Exception as _e:  # noqa: BLE001 — LLM 失败降级
-        return []
+def _clean_desc(product: str, product_en: str) -> str:
+    """desc 归一化 (2026-09-03 F3): product_en 存过垃圾字面量 (''
+    — desc_fetch 早期写入产物 — VPS 实证 278/283 等 product_en=\"''\" 两字符)
+    → 词法空 + LLM 收到空串返 0 — 静默空转。规则: product_en strip 后为空/
+    垃圾字面量/过短 (<3) → 回落 product。"""
+    pe = (product_en or "").strip()
+    if pe and pe not in ("''", '""', "None", "null", "nan", "-") and len(pe) >= 3:
+        return pe
+    return (product or "").strip()
 
 
 def _catalog_candidates(desc: str) -> list[dict]:
     """词法目录匹配 (注册表 — 5.6.3 主腿 — 非预设词 — 描述实义词)。
     sub 名保留 catalog 原 case (display_name — 与注册表/存量拉取一致 —
-    防 LLM 小写变体重复入名单)。"""
+    防 LLM 小写变体重复入名单)。catalog 异常向上抛 (discover_one 记录)。"""
     from vibedollar_v2.pipeline import post_store
     terms = _extract_terms(desc)
     if not terms:
         return []
-    try:
-        hits = post_store.catalog_search(terms, limit=CATALOG_TOP)
-    except Exception:  # noqa: BLE001 — catalog 未建/不可读 → 空 (LLM 腿兜底)
-        return []
+    hits = post_store.catalog_search(terms, limit=CATALOG_TOP)
     return [{"sub": str(h["sub"]).lstrip("r/"), "src": "catalog",
              "matched": h.get("matched", 0),
              "num_posts": h.get("num_posts", 0)} for h in hits]
@@ -160,17 +156,30 @@ def discover_one(sub_id: int, cfg=None, pull: bool = True) -> dict:
                     "note": "非 active — 跳过 (不记档 — 激活后可重发现)"}
     finally:
         c.close()
-    desc = (product_en or product or "").strip()
+    desc = _clean_desc(product, product_en)  # F3: product_en 垃圾值归一化回落
     if not desc:
         return {"sub_id": sub_id, "ok": True, "note": "无描述 — 跳过",
                 "err": "no desc"}
 
     # 1. 候选: catalog 词法 (主) + M-sub LLM (补) — 大小写不敏感合并去重
     # (catalog 原 case 优先 — LLM 小写变体不重复 — 防双拉同一 sub)
-    catalog_hits = _catalog_candidates(desc)
+    # F3: leg 异常逐腿捕获记 err (原静默吞 — n_llm=0 无痕迹不可观测)
+    leg_err: list[str] = []
+    catalog_hits: list[dict] = []
+    try:
+        catalog_hits = _catalog_candidates(desc)
+    except Exception as _ce:  # noqa: BLE001
+        leg_err.append(f"catalog:{type(_ce).__name__}:{str(_ce)[:60]}")
     llm_hits: list[dict] = []
     if cfg is not None:
-        llm_hits = _llm_candidates(desc, cfg)
+        try:
+            from vibedollar_v2.pipeline.modules.sub_expander import expand_subreddits
+            subs = expand_subreddits(desc, None, cfg) or []
+            llm_hits = [{"sub": str(s.get("sub") or "").lstrip("r/").lower(),
+                         "src": "llm", "reason": str(s.get("reason") or "")[:60]}
+                        for s in subs if s.get("sub")]
+        except Exception as _le:  # noqa: BLE001 — LLM 腿失败记 err (不阻断词法主腿)
+            leg_err.append(f"llm:{type(_le).__name__}:{str(_le)[:60]}")
     merged: dict[str, dict] = {}
     for cd in catalog_hits + llm_hits:
         s = cd["sub"]
@@ -210,7 +219,10 @@ def discover_one(sub_id: int, cfg=None, pull: bool = True) -> dict:
                     n_pull_err += 1
         finally:
             c2.close()
-    # 3. 记档 (每订阅一次 — 幂等 upsert)
+    # 3. 记档 (每订阅一次 — 幂等 upsert) — F3: err 含 leg 失败 (可观测)
+    _err_all = ";".join(leg_err)
+    if n_pull_err:
+        _err_all = (_err_all + "; " if _err_all else "") + f"pull_err={n_pull_err}"
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     c = _conn()
     try:
@@ -224,13 +236,13 @@ def discover_one(sub_id: int, cfg=None, pull: bool = True) -> dict:
             "err=excluded.err, discovered_at=excluded.discovered_at",
             (sub_id, len(candidates), len(catalog_hits), len(llm_hits),
              len(pulled), json.dumps(pulled, ensure_ascii=False),
-             f"pull_err={n_pull_err}" if n_pull_err else "", now))
+             _err_all, now))
         c.commit()
     finally:
         c.close()
     return {"sub_id": sub_id, "ok": True, "n_candidates": len(candidates),
             "n_catalog": len(catalog_hits), "n_llm": len(llm_hits),
-            "n_pulled": len(pulled), "pulled": pulled[:5],
+            "n_pulled": len(pulled), "pulled": pulled[:5], "err": _err_all,
             "t": round(time.time() - t0, 1)}
 
 
