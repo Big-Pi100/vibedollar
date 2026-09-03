@@ -357,17 +357,40 @@ class ArcticShiftProvider(BaseProvider):
 
     def fetch_post_comments(self, post_id: str, limit: int = 50,
                             timeout: int | None = None) -> list[dict]:
-        """按 post_id 拉评论 (评论=线索资产)。v2.5: timeout 由 deadline 驱动"""
+        """按 post_id 拉评论 (评论=线索资产)。v2.5: timeout 由 deadline 驱动
+        2026-09-03 (评论线索恢复): 扩字段 comment_id/permalink/subreddit/
+        link_id/parent_id + text 截断 500 + 剔 deleted — 供 comment_store 入库
+        (原只 {author,text} — 下游无法精确定位/去重 — v2 旧调用方兼容加键)。
+        """
         link_id = post_id if post_id.startswith("t3_") else f"t3_{post_id}"
-        url = f"{ENDPOINT}/comments/search?link_id={link_id}&limit={limit}"
-        data = _get(url, timeout=timeout or 15)
+        url = f"{ENDPOINT}/comments/search?link_id={link_id}&limit={min(limit * 2, 100)}"
+        data = _get(url, timeout=timeout or 15, retries=3, wait_sec=5)
         if not data or not data.get("data"):
             return self._fail(Exception(f"empty comments: {post_id}"))
-        comments = [{
-            "author": f"u/{c.get('author')}" if c.get("author") else "",
-            "text": c.get("body") or "",
-        } for c in data["data"][:limit]]
-        return self._ok(comments)
+        out = []
+        for c in data["data"][:limit]:
+            body = c.get("body") or ""
+            if not body or body in ("[deleted]", "[removed]"):
+                continue
+            if not c.get("author"):
+                continue
+            cid = c.get("id") or ""
+            permalink = c.get("permalink") or ""
+            sub = c.get("subreddit") or ""
+            if not permalink and cid:
+                pid = post_id.lstrip("t3_")
+                permalink = (f"https://www.reddit.com/r/{sub}/comments/"
+                             f"{pid}/comment/{cid}/")
+            out.append({
+                "author": c.get("author") or "",
+                "text": body[:500],
+                "link_id": c.get("link_id") or link_id,
+                "comment_id": cid,
+                "permalink": permalink,
+                "parent_id": c.get("parent_id") or "",
+                "subreddit": sub,
+            })
+        return self._ok(out)
 
 
 def hashlib_md5(s: str) -> str:

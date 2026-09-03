@@ -139,6 +139,14 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
             c.execute("ALTER TABLE comment_store ADD COLUMN matched_at TEXT DEFAULT ''")
     except sqlite3.OperationalError:
         pass
+    # 2026-09-03 (评论线索恢复 — 帖评论富集): comment_fetch_log — 已拉过评论的
+    # 帖标记 (防跨产品/跨轮重复拉同一帖评论 — Arctic link_id 请求去重)。
+    # 旧 C1 (词搜 body 搜评论) 端点 Arctic /comments/search?body= 已死 (422/
+    # 超时 — body 全表扫描被禁) — 采集改需求帖 (lead_pool) 评论富集。
+    c.execute("""CREATE TABLE IF NOT EXISTS comment_fetch_log (
+        post_id TEXT PRIMARY KEY,
+        n_comments INTEGER DEFAULT 0,
+        fetched_at TEXT)""")
     c.commit()
     if own:
         c.close()

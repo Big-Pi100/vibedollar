@@ -7,9 +7,11 @@
 - 30min: run_word_searches — 词池排期搜索 (ArcticShift 锚点式 → post_store)
 - 30min: sub_discovery.run_for_new — B3 订阅驱动补拉 (新订阅 → catalog 匹配
          + M-sub → 欠缺 sub 补拉 7 天浅储备 — 2026-09-03)
+- 30min: comment_enrich.run_batch — 评论线索恢复 (2026-09-03: 需求帖评论
+         富集 → comment_store — 旧 C1 body 搜评论端点死 → link_id 富集)
 - 每日:  sub_system.optimize_sub_pool 换血 + 词优化 + 承诺检查报告
 
-CLI: python -m vibedollar_v2.v3_scheduler --once / --pipeline / --words / --daily / --daemon / --discover
+CLI: python -m vibedollar_v2.v3_scheduler --once / --pipeline / --words / --daily / --daemon / --discover / --comments
 """
 import os
 from vibedollar_v2.pipeline.db import db_conn
@@ -23,10 +25,9 @@ WORD_SEARCH_BUDGET = 5       # 每轮最多搜 5 词 (2026-08-25 C 修复: 40 �
                                 #   请求全撞 429 阻塞调度 — 帖驱动主路径下词搜低频补充)
                                 #   用量仅 0.2% — 10 词/轮是性能保守非成本; 4x 消化 3410 积压)
 WORD_SEARCH_LIMIT = 10       # 每词最多 10 条入库
-# 2026-08-21 评论级线索: 帖子结果 sub 锚点数 / 每 sub 评论数 / 时间窗
-COMMENT_ANCHOR_SUBS = 3
-COMMENT_SEARCH_LIMIT = 5
-COMMENT_SEARCH_DAYS = 30
+# 2026-09-03 (评论线索恢复): 原 C1 评论常量 (COMMENT_ANCHOR_SUBS 3 /
+# COMMENT_SEARCH_LIMIT 5 / COMMENT_SEARCH_DAYS 30) 移除 — 评论采集改
+# comment_enrich (COMMENT_BATCH) — 见调度段 3c
 
 ROOT = Path(__file__).parent.parent  # = 仓库根 (v3_scheduler 位于 vibedollar_v2/
 # 下 — parent.parent = 仓库根 — .env/prompts 都在仓库根 — 2026-09-03 F7 注释修正)
@@ -54,6 +55,8 @@ DAILY_INTERVAL = 86400       # 换血/承诺 每日
 RESERVE_INTERVAL = 8 * 3600  # 2026-09-03: 双轨储备名单巡检 8h (用户定稿)
 DISCOVERY_LIMIT = 2          # 2026-09-03 (B3): 每轮发现订阅数上限 (LLM ~45s/订阅
                              # + 补拉 — 防 Arctic/LLM 风暴 — 存量多轮消化)
+COMMENT_BATCH = 10           # 2026-09-03 (评论线索恢复): 每轮富集帖数上限
+                             # (Arctic link_id ≤10 请求/30min — comment_fetch_log 去重)
 # V2 复兴阶段 2 (用户 review P1-1 修复建议): 词驱动循环硬超时 —
 # 对齐词搜 R8/backfill 300s; 超时未处理订阅下轮继续 (scored_posts 断点防重)
 PIPELINE_TIMEOUT_SEC = 300
@@ -562,40 +565,9 @@ def run_word_searches() -> dict:
                            "new_subs": new_subs})
             n_new_total += n
             n_new_sub += len(new_subs)
-            # 评论级线索 (C1): 命中 sub 锚点 → 评论搜 (body 含词)
-            try:
-                c_subs = [s for s in fetched_subs if s][:COMMENT_ANCHOR_SUBS]
-                if c_subs:
-                    n_comm = 0
-                    for csub in c_subs:
-                        if WORDS_LIB_MODE == "internal":
-                            # R35: 评论搜库内 (comment_store body ILIKE —
-                            # 低精确但零外部 — 评论为辅助线索)
-                            _cc = word_pool._conn()
-                            try:
-                                _crows = _cc.execute(
-                                    "SELECT comment_id, post_id, body, sub FROM comment_store "
-                                    "WHERE sub=? AND body ILIKE ? LIMIT ?",
-                                    (csub, f"%{query}%", COMMENT_SEARCH_LIMIT)).fetchall()
-                                rc = [dict(r) for r in _crows]
-                            finally:
-                                _cc.close()
-                        else:
-                            rc = prov.search_comments_by_body(
-                                csub, query, limit=COMMENT_SEARCH_LIMIT, days=COMMENT_SEARCH_DAYS)
-                        # R15 (2026-08-26): search_comments_by_body 返回
-                        # list (Provider._ok 透传 list) — 原 list.get("data")
-                        # → AttributeError 被外层 except 静默吞 → 评论线索
-                        # 从未入库 (静默空转 — 与 R13 tsv 同家族)
-                        cms = rc if isinstance(rc, list) else (rc.get("data") or [])
-                        for cm in cms:
-                            if isinstance(cm, dict):
-                                cm["kw"] = kw
-                        n_comm += post_store.upsert_comments(cms)
-                    if n_comm:
-                        detail[-1]["comments"] = n_comm
-            except Exception:  # noqa: BLE001 — 评论层失败不影响词搜主流程
-                pass
+            # 2026-09-03 (评论线索恢复): 原 C1 评论腿 (词搜锚点 Arctic
+            # comments/search?body=) 已移除 — 端点死 (422/超时实证) — 评论
+            # 采集改 comment_enrich (需求帖评论富集 — 独立 30min 段)
         except Exception as e:  # noqa: BLE001
             word_pool.mark_failed(kw)
             detail.append({"kw": kw[:30], "err": str(e)[:60]})
@@ -717,6 +689,20 @@ def scheduler_loop():
                                        f"reason={d.get('reason', '')}")
             except Exception as e:  # noqa: BLE001
                 run_log.log("guard", False, "commitment_guard", str(e)[:200])
+            # 3c. 评论线索恢复 — 帖评论富集 (2026-09-03): lead_pool 需求帖 →
+            # Arctic fetch_post_comments → comment_store (comment_fetch_log
+            # 去重 — 旧 C1 body 搜评论端点死) — 下轮 product_match.
+            # _match_comments 按产品词 FTS 匹配评论正文 → 评论线索入池
+            try:
+                from vibedollar_v2.pipeline import comment_enrich
+                ce = comment_enrich.run_batch(limit=COMMENT_BATCH)
+                run_log.log("comment", True,
+                            f"posts={ce.get('posts', 0)} "
+                            f"comments={ce.get('comments', 0)} "
+                            f"new={ce.get('new', 0)}")
+            except Exception as _ce2:  # noqa: BLE001
+                run_log.log("comment", False, "comment_enrich",
+                            str(_ce2)[:200])
             last_pipeline = now
         # 4. 每日 (24h) — 回滚/换血/优化/承诺 明细
         if now - last_daily >= DAILY_INTERVAL:
@@ -801,6 +787,13 @@ if __name__ == "__main__":
             _lim = int(sys.argv[sys.argv.index("--limit") + 1])
         print(json.dumps(run_for_new(limit=_lim, cfg=_cfg()),
                          ensure_ascii=False, indent=1)[:3000])
+    elif "--comments" in sys.argv:
+        # 评论线索恢复: 手动富集一轮 (需求帖评论 → comment_store)
+        from vibedollar_v2.pipeline.comment_enrich import run_batch
+        _clim = 10
+        if "--limit" in sys.argv:
+            _clim = int(sys.argv[sys.argv.index("--limit") + 1])
+        print(json.dumps(run_batch(limit=_clim), ensure_ascii=False, indent=1))
     elif "--daemon" in sys.argv:
         scheduler_loop()
     else:
