@@ -124,34 +124,11 @@ try:
             OUT["cost"]["opt_fail_24h"] = _fail_n
             OUT["cost"]["status"] = "🔴"
             OUT["cost"]["alert"] = f"24h 内 {_fail_n} 条优化失败日志 (stderr)"
-        # V2 复兴阶段 2 (用户 ③④): 营销订阅评分收敛监控 —
-        # 领取 (sent) vs 评分 (scoring_feedback) — 成本收敛前提:
-        # 营销订阅评分 ≥3 后交还 _pool_raw (不再 LLM 打分), 成本自然降。
-        # 领取>0 但评分=0 → 收敛前提缺失 (营销流程未评分)。
-        try:
-            _mkt = c.execute("""
-                SELECT
-                  (SELECT COUNT(*) FROM lead_pool lp JOIN api_keys a
-                   ON a.api_key=lp.api_key
-                   WHERE a.is_marketing=1 AND lp.status='sent'
-                     AND lp.created_at >= ?),
-                  (SELECT COUNT(*) FROM scoring_feedback f JOIN api_keys a
-                   ON a.api_key=f.api_key
-                   WHERE a.is_marketing=1 AND f.scored_at >= ?)
-            """, (_h24, _h24)).fetchone()
-            if _mkt:
-                OUT["cost"]["mkt_sent_24h"] = _mkt[0]
-                OUT["cost"]["mkt_scored_24h"] = _mkt[1]
-                if _mkt[0] > 0 and _mkt[1] == 0:
-                    OUT["cost"]["status"] = "⚠️"
-                    OUT["cost"]["alert"] = (OUT["cost"].get("alert") or "") + \
-                        f" 营销订阅 24h 领取 {_mkt[0]} 但评分 0 — 成本收敛前提缺失"
-                elif _mkt[1] > 0:
-                    OUT["cost"]["status"] = "✅"
-                    OUT["cost"]["alert"] = (OUT["cost"].get("alert") or "") + \
-                        f" 营销订阅评分 {_mkt[1]}/24h 收敛进行中"
-        except Exception:  # noqa: BLE001 — 营销收敛观察失败不影响巡检
-            pass
+        # P3-3 (2026-09-03): 移除 stage_2b 时代"营销订阅自评分收敛"监控 —
+        # mkt_scoring 已退役 (2026-09-02 判真单点化 — 领→评→交还由
+        # lead_judge_sync + 服务端承担) — 营销 scoring_feedback 恒 0 →
+        # 原块每次假 ⚠️ "领取>0 评分 0 — 收敛前提缺失" (过时监控误报)。
+        # 判真健康由 mkt_check item16 (judge_sync_daily 心跳) 覆盖。
 except Exception as e:
     OUT["data"]["db_err"] = str(e)[:60]
 finally:

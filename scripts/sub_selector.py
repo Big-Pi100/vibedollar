@@ -153,9 +153,33 @@ def main():
                   "kw": r["kw"], "score": r["score"]} for r in rows_sub]
         try:
             from kw_effect import filter_posts as _kf
+            _orig_ids = {p["post_id"] for p in posts if p.get("post_id")}
             posts, _drop = _kf(posts)
             if _drop:
                 print(f"  ⓪ 词效过滤: 剔除 {_drop} 条 (kw 相关率 <30%)")
+                # P3-3 (2026-09-03): 剔除帖不流转 — 原仅从本地列表移除 —
+                # pipeline_leads 仍 status='new' → 每轮重读重滤 (计数 inflate +
+                # 白跑) — 与死帖/证据不足同语义标记 closed (审视完毕不重审 —
+                # 新帖由 lead_judge_sync 持续供给 — kw 恢复由新帖自然承接)
+                _kept_ids = {p["post_id"] for p in posts if p.get("post_id")}
+                _drop_ids = [i for i in _orig_ids if i not in _kept_ids]
+                if _drop_ids and not args.dry_run:
+                    _mkK = _mk_conn()
+                    try:
+                        _ph = ",".join("?" * len(_drop_ids))
+                        _nowK = time.strftime("%Y-%m-%d %H:%M:%S")
+                        _mkK.execute(
+                            f"UPDATE pipeline_leads SET status='closed', "
+                            f"consumer='sub_selector', claimed_at=?, "
+                            f"updated_at=? WHERE sub_id=? "
+                            f"AND post_id IN ({_ph}) AND status='new'",
+                            [_nowK, _nowK, sub_id] + _drop_ids)
+                        _mkK.commit()
+                        print(f"  词效剔除帖标记 closed: {len(_drop_ids)} 条")
+                    except Exception as _e3:  # noqa: BLE001
+                        print(f"  ⚠️ 词效剔除标记失败: {str(_e3)[:50]}")
+                    finally:
+                        _mkK.close()
         except Exception as _e:  # noqa: BLE001 — 词效过滤失败不阻断
             print(f"  ⚠️ 词效过滤失败 ({str(_e)[:40]}) — 不过滤")
         # 存活抽验 (post_id = pipeline_leads 存的真实 Reddit id — 宁缺勿猜)
@@ -316,19 +340,22 @@ def main():
         try:
             _use_ids = [e["post_id"] for e in ev_list]
             _ph = ",".join("?" * len(_use_ids))
+            _nowU = time.strftime("%Y-%m-%d %H:%M:%S")
+            # P3-3 (2026-09-03): 补 claimed_at (A1 领走时间 — 原恒空 —
+            # 状态机 schema 注释称 A1/A3 领走时间但 UPDATE 不写 — 文档漂移)
             _mkU.execute(
                 f"UPDATE pipeline_leads SET status='drafted', "
-                f"consumer='sub_selector', updated_at=? WHERE sub_id=? "
-                f"AND post_id IN ({_ph}) AND status='new'",
-                [time.strftime("%Y-%m-%d %H:%M:%S"), sub_id] + _use_ids)
+                f"consumer='sub_selector', claimed_at=?, updated_at=? "
+                f"WHERE sub_id=? AND post_id IN ({_ph}) AND status='new'",
+                [_nowU, _nowU, sub_id] + _use_ids)
             _rest = [p["post_id"] for p in rel[2:]]
             if _rest:
                 _ph2 = ",".join("?" * len(_rest))
                 _mkU.execute(
                     f"UPDATE pipeline_leads SET status='closed', "
-                    f"consumer='sub_selector', updated_at=? WHERE sub_id=? "
-                    f"AND post_id IN ({_ph2}) AND status='new'",
-                    [time.strftime("%Y-%m-%d %H:%M:%S"), sub_id] + _rest)
+                    f"consumer='sub_selector', claimed_at=?, updated_at=? "
+                    f"WHERE sub_id=? AND post_id IN ({_ph2}) AND status='new'",
+                    [_nowU, _nowU, sub_id] + _rest)
             _mkU.commit()
         finally:
             _mkU.close()
