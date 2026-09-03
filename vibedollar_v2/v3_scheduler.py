@@ -28,7 +28,8 @@ COMMENT_ANCHOR_SUBS = 3
 COMMENT_SEARCH_LIMIT = 5
 COMMENT_SEARCH_DAYS = 30
 
-ROOT = Path(__file__).parent.parent  # vibedollar_v2/
+ROOT = Path(__file__).parent.parent  # = 仓库根 (v3_scheduler 位于 vibedollar_v2/
+# 下 — parent.parent = 仓库根 — .env/prompts 都在仓库根 — 2026-09-03 F7 注释修正)
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT.parent))
 
@@ -66,8 +67,13 @@ def _cfg() -> Config:
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
                 env[k.strip()] = v.strip()
+    # F7 (2026-09-03): prompt_dir 原 ROOT.parent/"prompts" = /opt/prompts (不存
+    # 在) — VPS 实证调度器进程内一切 cfg 驱动 LLM (B3 discover M-sub) 抛
+    # FileNotFoundError 静默挂 (CLI 直测用显式 /opt/vibedollar/prompts 才正常)。
+    # ROOT = 仓库根 (file parent.parent) → prompts 在仓库根 — 与 mcp_server/
+    # product_match (ROOT/"prompts") 对齐。
     return Config(deepseek_key=env.get("DEEPSEEK_API_KEY", ""),
-                  prompt_dir=ROOT.parent / "prompts")
+                  prompt_dir=ROOT / "prompts")
 
 
 # R35 (V2 复兴阶段 1-b): 帖驱动降频间隔 (3h — 词驱动主路径下行业
