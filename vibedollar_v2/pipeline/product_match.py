@@ -426,48 +426,21 @@ GRACE_SCORE_THRESHOLD = 3  # 交还判定: 对齐 word_optimizer.MIN_SAMPLE_FOR_
 
 
 def _has_user_scoring(sub_id: int) -> bool:
-    """该订阅是否有 ≥N 条用户评分历史 (交还判定: 用户已证明会自己打分)。
+    """该订阅是否有 ≥N 条用户/agent 评分历史 (交还判定: 订阅方已证明会自己判真)。
 
-    P0-1 v2 (2026-08-28 review 修正): 窗口密度校验 — 任意 60s 窗口
-    内 ≥3 条评分 = 批量脚本特征 → 不交还。
-    v1 缺陷修复: ① 首尾跨度可被分批绕过 (3 批间隔>60s) → 改滑窗密度;
-    ② 空串/解析失败 → 保守返回 False (不交还, 不放行漏洞);
-    ③ 真实用户 60s 内集中评 3 条 → 不交还 (方向保守, 轻微误伤可接受)。
+    2026-09-03 (用户定稿): 删 60s 滑窗/跨度守卫 — vibedollar 是 MCP 服务,
+    agent 批量评分是合法用户行为 (第一公民用例, 产品本身就是给 agent 用的)。
+    旧守卫为防内部脚本 (营销闭合) 误翻交还而设 — 过度设计; 营销侧改走真实
+    agent 模块 (lead_judge_sync: MCP 领贴 → 主程序判真 → MCP 交还, 非豁免)。
+    判定 = 该订阅 scoring_feedback 用户/agent 评分 (user_verdict) ≥ N 条即交还。
     """
     c = _conn()
     try:
-        rows = c.execute(
-            "SELECT scored_at FROM scoring_feedback "
-            "WHERE sub_id=? AND user_verdict != '' ORDER BY scored_at",
-            (sub_id,)).fetchall()
-        if len(rows) < GRACE_SCORE_THRESHOLD:
-            return False
-        try:
-            import time as _tm
-            t = []
-            for r in rows:
-                s = str(r[0])[:19]
-                if len(s) == 19:
-                    try:
-                        t.append(_tm.mktime(_tm.strptime(s, "%Y-%m-%d %H:%M:%S")))
-                    except Exception:  # noqa: BLE001
-                        pass
-            if len(t) < GRACE_SCORE_THRESHOLD:
-                return False  # 空串/解析失败条目过多 → 保守不交还
-            # 总跨度 <60s (整体批量) → 脚本
-            if t[-1] - t[0] < 60:
-                return False
-            # 滑窗密度: 任意 [t[i], t[i]+60) 内 ≥3 条 → 批量脚本
-            n = len(t)
-            for i in range(n):
-                j = i
-                while j < n and t[j] - t[i] < 60:
-                    j += 1
-                if j - i >= GRACE_SCORE_THRESHOLD:
-                    return False
-            return True
-        except Exception:  # noqa: BLE001
-            return False  # 解析异常 → 保守不交还
+        row = c.execute(
+            "SELECT COUNT(*) FROM scoring_feedback "
+            "WHERE sub_id=? AND user_verdict != ''",
+            (sub_id,)).fetchone()
+        return bool(row and row[0] and row[0] >= GRACE_SCORE_THRESHOLD)
     finally:
         c.close()
 

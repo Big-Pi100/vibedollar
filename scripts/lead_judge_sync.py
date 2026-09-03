@@ -1,21 +1,19 @@
 #!/usr/bin/env python3
-"""判真独立服务 lead_judge_sync — 营销侧唯一 MCP 领取/回传入口 (2026-09-02)。
+"""营销 agent 模块 lead_judge_sync — vibedollar 自家营销舰队模拟真实 MCP agent (2026-09-03)。
 
-设计 (docs/marketing/judge-sync-service-design-20260902.md — 审计 2.2 定调):
-  判真 = 独立服务: 从 vibedollar 领取 → 评分 → 保存为营销管线正式数据层
-  pipeline_leads 表 → 营销系统 (A1/A3) 消费本地管线表 — 不再每模块各自
-  直接 MCP。
-
-流程 (每订阅):
-  ① vibe_leads 领取 (posts — 服务端已评相关候选 — 判真单点化 2026-09-01;
-     pending — 上次领取未评分 — 先回传闭合防批次闸)
-  ② 落库: 帖全文 + 服务端判定字段 (verdict/reason/intent/kw) 存 pipeline_leads
-     (status=new — 幂等 — (sub_id, post_id) 查重 — 同帖不同订阅分属独立行)
-  ③ 回传: 领取帖全量 submit_score (verdict=relevant — 状态闭合 — 防 sent
-     堆积/批次闸锁定 — 同 A1 存活回传机制)
-  ④ 复核采样 (2.2 缺口): 当日新帖抽 N 条落 audits/ 标注文件 (待人工补
-     TRUE=relevant|irrelevant — 数据源 pipeline_leads — 不干扰生产领取)
-  ⑤ 记录 metrics judge_sync_daily — mkt_check 消费 (领取>0 评分=0 → 告警)
+设计 (用户定稿 — 替代 judge-sync-service-design 旧版"信任服务端判定"):
+  营销舰队不是特殊通道, 是 vibedollar 的第一个真实 agent 客户 — 完整走产品主循环,
+  交还同样适用, 不豁免:
+    ① MCP vibe_leads 领取候选 (含 pending — 上次未评分先闭合解锁闸门)
+    ② 复用主程序判真代码 (pipeline.llm_scorer.batch_score — v3.8 注入驱动 +
+       产品描述 + 供需 sd) 对每条候选判真 → verdict/score/reason
+    ③ MCP vibe_submit_score 交还 (relevant 计配额进交付 — 真实消耗;
+       irrelevant 记反馈回灌 → 关联词降权 → 词表向真实需求收敛)
+    ④ 仅把自己判 relevant 的行落 pipeline_leads 为营销证据
+       (judge_source='agent' — 与 'server'(服务端预评) 区分 — 诚实可溯源)
+  交还语义: 订阅方评分 ≥3 后服务端让位 (raw 入池) — agent 模块自评 raw 候选
+  = 模拟真实用户接管判真, 非缺陷。raw 行 (reason 含"未预评分"/intent unknown)
+  由本模块自己判真后决定去留 — 不再有任何 "raw 伪装成服务端判真" 的路径。
 
 用法 (VPS cron — 稳定前每日 — C1 06:00 后):
   python scripts/lead_judge_sync.py [--dry-run] [--sub N] [--limit 20] [--sample 3]
@@ -38,6 +36,11 @@ for _base in (ROOT, "/opt/vibedollar"):
     if _base not in sys.path:
         sys.path.insert(0, _base)
 
+os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
+os.environ.setdefault(
+    "VIBEDOLLAR_PG_DSN",
+    "postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar")
+
 # 营销账号 key — 与既有脚本同模式
 MKT_KEYS = [f"vibedollar_mkt_{i:02d}_" + "m" * 24 for i in range(1, 11)]
 COMP_KEY = "vibedollar_comp_01_" + "m" * 24
@@ -46,9 +49,22 @@ AUDIT_DIR = os.path.join(os.path.dirname(_here), "data", "marketing", "audits")
 if os.path.isdir("/opt/vibedollar"):
     AUDIT_DIR = "/opt/vibedollar/marketing/audits"
 
+AGENT_JUDGE_THRESHOLD = 20  # 与主程序入池阈值一致: score>=20 → verdict=relevant
+
 
 def _now() -> str:
     return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _load_env() -> dict:
+    env = {}
+    for p in (os.path.join(ROOT, ".env"), "/opt/vibedollar/.env"):
+        if os.path.exists(p):
+            for line in open(p, encoding="utf-8").read().splitlines():
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    env.setdefault(k.strip(), v.strip())
+    return env
 
 
 def _post_id_of(p: dict) -> str:
@@ -60,10 +76,8 @@ def _post_id_of(p: dict) -> str:
 
 
 def _intent_of(v) -> str:
-    """intent 归一化 (P3 卫生 2026-09-03): 服务端返回 intent 可能是 dict
-    ({'level': 'strong'} — 实证) — 原 str(dict)[:20] 落库成 dict-repr 截断
-    → A1/A3 按 'strong' 等值判断失效。归一: dict→level/intent; 字符串
-    strong/medium/weak 原样; 其他截断兜底。"""
+    """intent 归一化: 服务端返回 intent 可能是 dict ({'level':'strong'}) —
+    归一 level/intent; 字符串原样; 其他截断兜底。"""
     if isinstance(v, dict):
         return str(v.get("level") or v.get("intent") or "")[:20]
     s = str(v or "").strip()
@@ -78,9 +92,44 @@ def _track_of(key: str) -> str:
     return "cold"
 
 
+def _agent_cfg():
+    """判真 cfg (主程序同源): deepseek .env + prompts 目录。"""
+    from pipeline.config import Config
+    env = _load_env()
+    return Config(deepseek_key=env.get("DEEPSEEK_API_KEY", ""),
+                  prompt_dir=os.path.join(ROOT, "prompts"))
+
+
+def _sub_ctx(sub_id: int) -> tuple[str, dict | None]:
+    """vibedollar 主库产品上下文 (product 文本 + 4-key sd_json) — 判真注入。
+    读失败降级: product 空 → None, sd None (judge 用领取的 product 文本)。"""
+    try:
+        from vibedollar_v2.pipeline.db import db_conn
+        c = db_conn()
+        try:
+            row = c.execute(
+                "SELECT product, sd_json FROM product_subs WHERE id=?",
+                (sub_id,)).fetchone()
+            if not row:
+                return "", None
+            sd = None
+            if row[1]:
+                try:
+                    _d = json.loads(row[1])
+                    if isinstance(_d, dict) and _d.get("demand_side"):
+                        sd = _d
+                except Exception:
+                    sd = None
+            return str(row[0] or ""), sd
+        finally:
+            c.close()
+    except Exception:
+        return "", None
+
+
 def sync_sub(mc, key: str, sub_id: int, product: str,
              limit: int = 20, dry_run: bool = False) -> dict:
-    """单订阅: 领取 → 落库 pipeline_leads → 闭合。返回统计。"""
+    """单订阅 agent 循环: 领取 → 判真(主程序代码) → 交还 → 自判 relevant 落库。"""
     import marketing_db
     try:
         r = mc.claim_leads(sub_id, limit=limit, key=key, include_pending=True)
@@ -93,13 +142,26 @@ def sync_sub(mc, key: str, sub_id: int, product: str,
         return {"sub_id": sub_id, "ok": True, "claimed": 0, "note": "候选 0"}
     if dry_run:
         return {"sub_id": sub_id, "ok": True, "claimed": len(leads),
-                "dry": True, "note": "不落库不回传"}
+                "dry": True, "note": "不判真不落库不交还"}
+
+    # 判真 (复用主程序打分代码 — 模拟真实 agent 自评)
+    _sub_prod, _sd = _sub_ctx(sub_id)
+    judge_product = _sub_prod or product
+    _jd = _judge_leads(leads, judge_product, _agent_cfg(), supply_demand=_sd)
 
     track = _track_of(key)
     mk = marketing_db.connect()
     try:
         stored = 0
-        for p in leads:
+        judged = 0
+        # 先落库 (仅 agent 判 relevant 的证据) — 再交还
+        for i, p in enumerate(leads):
+            j = _jd.get(i)
+            if not j:
+                continue  # 判真失败 → 不落库不交还 (下轮 pending 重试)
+            judged += 1
+            if j["verdict"] != "relevant":
+                continue
             pid = _post_id_of(p)
             if not pid:
                 continue  # 无真实 Reddit id — 不落库
@@ -113,57 +175,85 @@ def sync_sub(mc, key: str, sub_id: int, product: str,
                 "post_id, url, title, author, subreddit, body, score, reason, "
                 "intent, kw, verdict, judge_source, status, claimed_at, "
                 "consumer, created_at, updated_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'new','','',?,?)",
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'agent','new','','',?,?)",
                 (sub_id, key[:60], track, product[:300], pid,
                  str(p.get("url") or "")[:500],
                  str(p.get("title") or "")[:300],
                  str(p.get("author") or "")[:120],
                  str(p.get("subreddit") or "")[:120],
                  str(p.get("body") or "")[:4000],
-                 int(p.get("score") or 0),
-                 str(p.get("reason") or "")[:400],
+                 int(j["score"]),
+                 str(j["reason"])[:400],
                  _intent_of(p.get("intent")),
                  str(p.get("kw") or "")[:200],
-                 "relevant",  # 服务端已判 (判真单点化)
-                 "server", _now(), _now()))
+                 "relevant", _now(), _now()))
             stored += 1
         mk.commit()
     finally:
         mk.close()
 
-    # 闭合回传 (全量 relevant — 服务端已判候选确认 — 防 sent 堆积)
+    # 交还 (MCP submit_score — relevant 计配额进交付 / irrelevant 反馈降权)
     closed = 0
-    scores = [{"id": p.get("id") or p.get("post_id"),
-               "verdict": "relevant", "score": 0,
-               "reason": "judge_sync 领取闭合 (服务端已判)"}
-              for p in leads if (p.get("id") or p.get("post_id"))]
+    scores = []
+    for i, p in enumerate(leads):
+        j = _jd.get(i)
+        if not j:
+            continue
+        lid = p.get("id")
+        if lid is None:
+            continue
+        scores.append({"id": int(lid), "verdict": j["verdict"],
+                       "score": j["score"], "reason": j["reason"]})
     if scores:
         try:
             resp = mc.submit_score(scores, key=key)
-            closed = len(scores)
+            closed = int(resp.get("passed") or 0) if isinstance(resp, dict) else len(scores)
         except Exception as e:  # noqa: BLE001
             return {"sub_id": sub_id, "ok": False,
-                    "claimed": len(leads), "stored": stored,
-                    "err": f"回传失败: {str(e)[:60]}"}
+                    "claimed": len(leads), "judged": judged, "stored": stored,
+                    "err": f"交还失败: {str(e)[:60]}"}
     return {"sub_id": sub_id, "ok": True, "claimed": len(leads),
-            "stored": stored, "closed": closed}
+            "judged": judged, "stored": stored, "closed": closed}
+
+
+def _judge_leads(leads, product, cfg, supply_demand=None) -> dict[int, dict]:
+    """判真封装 (sync_sub 调用): batch_score + 阈值 → verdict。"""
+    from pipeline.llm_scorer import batch_score
+    items = [{"id": i,
+              "text": f"{p.get('title') or ''}\n{(p.get('body') or '')[:8000]}"}
+             for i, p in enumerate(leads)
+             if (p.get('title') or p.get('body'))]
+    if not items:
+        return {}
+    res = batch_score(items, product, cfg, timeout=60,
+                      supply_demand=supply_demand) or {}
+    out: dict[int, dict] = {}
+    for it in items:
+        s = res.get(it["id"]) or {}
+        sc = s.get("score")
+        if sc is None:
+            continue  # 判真失败 → 跳过 (下轮 pending 重试)
+        sc = int(sc)
+        out[it["id"]] = {
+            "verdict": "relevant" if sc >= AGENT_JUDGE_THRESHOLD else "irrelevant",
+            "score": sc,
+            "reason": str(s.get("reason") or "")[:300],
+            "is_signal": bool(s.get("is_signal")),
+        }
+    return out
 
 
 def _sample_write(sub_id: int, product: str, n: int) -> str | None:
-    """复核采样 (2.2): 从 pipeline_leads 抽 N 条 → audits/ 标注文件。
-    人工补 TRUE=relevant|irrelevant 后 a1_judge_audit --score 统计误杀率。
-    数据源 = 本地管线表 (不再现场 claim — 不干扰生产领取状态)。"""
+    """复核采样: 从 pipeline_leads (agent 判 relevant) 抽 N 条 → audits/ 标注文件。
+    人工补 TRUE=relevant|irrelevant 后 a1_judge_audit --score 统计误杀率。"""
     import marketing_db
     os.makedirs(AUDIT_DIR, exist_ok=True)
     mk = marketing_db.connect()
     try:
-        # P3 (2026-09-02 rereview): 采样加当日窗口 — 原全史 top-N 高分帖
-        # (FP 天然最低 — 假阳性率系统性低估 + 跨日重复标注) — 取今日落库
-        # (created_at = lead_judge_sync 落库时间 — claimed_at 是 A1 领走空)
         rows = mk.execute(
-            "SELECT post_id, subreddit, title, body, score FROM pipeline_leads "
-            "WHERE sub_id=? AND verdict='relevant' AND created_at >= ? "
-            "ORDER BY score DESC, id DESC LIMIT ?",
+            "SELECT post_id, subreddit, title, body, score, judge_source "
+            "FROM pipeline_leads WHERE sub_id=? AND verdict='relevant' "
+            "AND created_at >= ? ORDER BY score DESC, id DESC LIMIT ?",
             (sub_id, time.strftime("%Y-%m-%d 00:00:00"), n)).fetchall()
     finally:
         mk.close()
@@ -176,9 +266,10 @@ def _sample_write(sub_id: int, product: str, n: int) -> str | None:
              f"分享/故事/广告 = irrelevant。每行补 TRUE=relevant|irrelevant", ""]
     for r in rows:
         body = (r["body"] or "")[:200].replace("\n", " ")
+        src = r["judge_source"] or "agent"
         lines.append(f"- [post={r['post_id']}] r/{r['subreddit']} — \"{r['title']}\"")
         lines.append(f"  body: {body}")
-        lines.append(f"  server=relevant (score {r['score']}) → TRUE=______")
+        lines.append(f"  {src}=relevant (score {r['score']}) → TRUE=______")
         lines.append("")
     with open(fname, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
@@ -186,8 +277,7 @@ def _sample_write(sub_id: int, product: str, n: int) -> str | None:
 
 
 def _prune_audits(retain_days: int = 45) -> int:
-    """P3 卫生 (2026-09-03): audits/ 无清理策略 — 每日 27+ 文件累积 —
-    删 >retain_days 的 judge_*.md (标注过期文件无保留价值)。返回删除数。"""
+    """P3 卫生: audits/ 无清理策略 — 每日文件累积 — 删 >retain_days 的 judge_*.md。"""
     import glob as _gl
     n = 0
     cutoff = time.time() - retain_days * 86400
@@ -204,8 +294,9 @@ def _prune_audits(retain_days: int = 45) -> int:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="判真独立服务 — 领取→落库→闭合→采样")
-    ap.add_argument("--dry-run", action="store_true", help="只查看领取不落库")
+    ap = argparse.ArgumentParser(
+        description="营销 agent 模块 — 模拟真实 MCP agent: 领贴→判真(主程序)→交还→落库")
+    ap.add_argument("--dry-run", action="store_true", help="只查看领取不判真不落库")
     ap.add_argument("--sub", type=int, default=0, help="只处理指定 sub_id")
     ap.add_argument("--limit", type=int, default=20, help="每订阅领取上限")
     ap.add_argument("--sample", type=int, default=3,
@@ -242,8 +333,9 @@ def main() -> None:
             tot["err"] += 0 if r.get("ok") else 1
             flag = "✅" if r.get("ok") else "❌"
             note = (f"领 {r.get('claimed', 0)}"
+                    + (f" 判 {r.get('judged', 0)}" if not args.dry_run else "")
                     + (f" 落 {r.get('stored', 0)}" if not args.dry_run else "")
-                    + (f" 闭合 {r.get('closed', 0)}" if not args.dry_run else ""))
+                    + (f" 交还 {r.get('closed', 0)}" if not args.dry_run else ""))
             print(f"  {flag} sub {sub_id} ({key[:14]}...) {product[:24]}: {note}"
                   + (f" — {r.get('err', '')}" if not r.get("ok") else ""))
             # 复核采样 (本地数据 — 不干扰生产)
@@ -270,7 +362,7 @@ def main() -> None:
             mk.close()
 
     print(f"\n判真同步: 订阅 {len(all_results)} | 领取 {tot['claimed']} "
-          f"| 落库 {tot['stored']} | 闭合 {tot['closed']} | 失败 {tot['err']}"
+          f"| 落库 {tot['stored']} | 交还 {tot['closed']} | 失败 {tot['err']}"
           + (" (dry-run)" if args.dry_run else ""))
 
 
