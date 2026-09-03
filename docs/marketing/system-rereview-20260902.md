@@ -143,7 +143,21 @@ P3 择要 ✅:
   lead_judge_sync 采样加当日窗口 (created_at — 防全史高分重复标注)
   followup_sender 清理 range(0) 死代码
 📋 待续状态 (2026-09-03 复评收口):
-  ✅ R-9  inspect 部署路径 — 巡检 15-17 生效实证 (部署路径正确) — 关闭 (无需 symlink)
+  ✅ R-9  inspect 部署路径 — 2026-09-03 运维机直连实证 (sg_key):
+      拓扑 = 运维机 (43.160.194.26 /opt/vibedollar-ops/scripts/inspect.py —
+      巡检渲染+邮件) → SSH 业务机 (214.151) 跑 /opt/vibedollar/ops/ops_check.py
+      + /opt/vibedollar/ops/mkt_check.py (cron: mkt_check 每小时 15 分用 ops/ 路径)
+      — /opt/vibedollar/ops 是独立目录【非 symlink】到 scripts/ops — 关闭
+      部署路径映射 (2026-09-03 实证):
+        inspect.py        → 运维机 /opt/vibedollar-ops/scripts/
+        ops_check/mkt_check → 业务机 /opt/vibedollar/ops/
+        fetch_inbound      → 业务机 /opt/vibedollar/scripts/ops/ (cron 路径)
+        marketing 脚本     → 业务机 /opt/vibedollar/scripts/
+      ⚠️ 业务机 ops/ 内有陈旧 fetch_inbound/mkt_check 副本 (未用 — cron 走
+      scripts/ops/ 与 ops/) — 后续部署按上表路径勿混
+      ⚠️ A3 独立 cron 09:30 content_planner --min-evidence 20 (用户定调 —
+      7 天窗口化后生效); C1 flow 06:00 stage_3 亦跑 A3 (min-evidence 5 —
+      二道 — 幂等)
   ✅ R-17 D3 内容表现反馈接线 — 2315f36: blog_perf (nginx bot 被爬) → content_planner
       滚动更新优先级 (用户定稿 — 表现好先刷)
   ✅ A3b 滚动更新实现 — 2315f36: 需求文同产品新证据≥5 → 追加 evidence + 回 draft
