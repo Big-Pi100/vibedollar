@@ -124,7 +124,10 @@ def stage_4(dry: bool) -> dict:
 
 
 def stage_5(dry: bool) -> dict:
-    """反馈: C3 轻量指标聚合 (emails/inbound/objection_kb 计数)。"""
+    """反馈: C3 轻量指标聚合 (emails/inbound/objection_kb 计数)。
+    2026-09-03 (用户定稿): 并入 feedback_loop (反馈闭环聚合器 — D2 回复率/
+    D4 转化/D5 文案对照组归因+调权) — 原无调度 (手动) — 现每日 stage_4
+    (发送+跟进 replied 回写) 后跑 — D5 最小样本守卫防乱调。"""
     import marketing_db
     mk = marketing_db.connect()
     try:
@@ -171,8 +174,15 @@ def stage_5(dry: bool) -> dict:
         mk.commit()
     finally:
         mk.close()
-    return {"ok": True, "metric": metric} if dry is False else {
-        "ok": True, "dry": True}
+    # 反馈闭环 (D2/D4/D5 — 2026-09-03 并入 — stage_4 后跑 — 见 docstring)
+    fb = _run("feedback_loop.py", ["--dry-run"] if dry else [], timeout=300)
+    ok = True
+    if not dry and not fb["ok"]:
+        ok = False
+        print(f"  ⚠️ feedback_loop 失败: {fb.get('tail', [])[-1] if fb.get('tail') else ''}")
+    if dry:
+        return {"ok": True, "dry": True, "feedback": fb}
+    return {"ok": ok, "metric": metric, "feedback": fb}
 
 
 def stage_6(dry: bool) -> dict:
