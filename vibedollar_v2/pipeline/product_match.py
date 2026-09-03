@@ -67,6 +67,26 @@ def _sub_info(sub_id: int) -> dict | None:
         c.close()
 
 
+def sync_total_leads(sub_id: int) -> None:
+    """同步订阅累计线索数 → product_subs.total_leads (2026-09-03 用户:
+    累计恒 0 — product_match 入池后从不更新 total_leads; v3_scheduler
+    每轮管线后调用, 幂等)."""
+    try:
+        c = _conn()
+        try:
+            total = c.execute(
+                "SELECT COUNT(*) FROM lead_pool WHERE sub_id=?", (sub_id,)).fetchone()[0]
+            now = time.strftime("%Y-%m-%d %H:%M:%S")
+            c.execute(
+                "UPDATE product_subs SET total_leads=?, last_run_at=? WHERE id=?",
+                (total, now, sub_id))
+            c.commit()
+        finally:
+            c.close()
+    except Exception as e:  # noqa: BLE001
+        print(f"[product_match] sync_total_leads sub={sub_id} 失败: {e}")
+
+
 def _product_en(sub_id: int, product: str, cfg) -> str:
     """打分上下文 = 产品名 + product_en 描述 (2026-08-27 补: 英文产品也拼接描述)。
 

@@ -131,6 +131,12 @@ def run_pipelines(cfg) -> dict:
             break
         try:
             r = product_match.run_product_pipeline(sid, cfg)
+            # 同步订阅累计线索数 (2026-09-03 用户: 累计恒 0 —
+            # product_match 入池后从不更新 product_subs.total_leads)
+            try:
+                product_match.sync_total_leads(sid)
+            except Exception as _e:  # noqa: BLE001
+                print(f"[v3-scheduler] sync total sub={sid} 失败: {_e}")
             results.append(r)
         except Exception as e:  # noqa: BLE001
             results.append({"sub_id": sid, "ok": False, "err": str(e)[:80]})
