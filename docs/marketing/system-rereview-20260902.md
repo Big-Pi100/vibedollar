@@ -151,10 +151,15 @@ P3 择要 ✅:
   ✅ 2.7 objection_kb_builder processed=0 谓词去除 — 7e34125: 去 processed 依赖
       (B3 即置 1 → builder 周跑恒空 — 饿死) — 独立消费回复流 (90 天窗 +
       is_bounce 排除) — source_id 幂等 (含 B3 补料行防重)
-  📋 仍待续:
-  objection_kb comp 端入料 (A4 竞品弱点素材链 — builder source='comp' 未实现)
-  R-20 url_source 下游两源校验接线 (标记已加 — 校验消费未接)
-  R-15 存量社媒-only cold 清理 (新订阅已防 — 存量需人工/B4 滚动)
+  ✅ objection_kb comp 端入料 — 6be114b: builder _fetch_comp (comp_01 竞品讨论
+      JSON → LLM 抱怨判 → source='comp' — A4 弱点素材链补齐) — 部署 09-03
+  ✅ R-20 url_source 下游两源校验 — 6be114b: email_screen_cases _identity_check
+      (http_verify 源官网首页须含 tagline 身份特征 — 同名他司/目录站拦截 +
+      decisions 留痕 — 人工源豁免) — 部署 09-03
+  ✅ R-15 存量社媒-only cold — 09-03 清单分析: 现网几乎无 (09-02 后走修复 launcher);
+      内容证据 feed 321-329 (A3b 需 — 保留) / 年轻真实案例 333-343 (保留);
+      错配官网 331 BBCS (domain-for-sale) 已关停 — 后续同类由 R-20 复核闸拦截
+  📋 rereview 断点清单全部收口 (R-1~R-21 + A3b/2.7/comp/R-20/R-15 — 代码级验证)
 ```
 
 > **编译验证**: P0-P3 全部改动 18 文件 py_compile 通过 + AST 全局名检查无真 NameError。
