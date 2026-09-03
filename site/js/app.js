@@ -53,6 +53,18 @@
     if (obj) Object.keys(obj).forEach(function (k) { out[k] = obj[k]; });
     return out;
   }
+  /**
+   * URL 归一化: 兼容 delivered_log 历史脏数据 'reddit:{post_id}' (v1 深挖
+   * _norm_url 去重键误存 — 440 条) → https://www.reddit.com/comments/{post_id}
+   * 2026-09-03 用户: 点"在 Reddit 打开原文"跳到 reddit:1xxx 错误页.
+   */
+  function normUrl(u) {
+    u = String(u || '');
+    if (/^reddit:[A-Za-z0-9]+$/.test(u)) {
+      return 'https://www.reddit.com/comments/' + u.slice(7);
+    }
+    return u;
+  }
   function fmt(t) {
     return t ? String(t).slice(0, 16) : '—';
   }
@@ -523,7 +535,7 @@
           : '<button class="btn ok sm act-rel" data-id="' + l.id + '">✓ ' + esc(T('lead.relevant')) + '</button>' +
             '<button class="btn sm act-irr" data-id="' + l.id + '" style="background:#ff6b6b;color:#fff">✗ ' + esc(T('lead.irrelevant')) + '</button>') +
         '<button class="btn ghost sm act-detail" data-id="' + l.id + '">' + esc(T('lead.detail')) + '</button>' +
-        (l.url ? '<a class="btn ghost sm" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a>' : '') +
+        (l.url ? '<a class="btn ghost sm" href="' + esc(normUrl(l.url)) + '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a>' : '') +
         '</div></div></div></div>';
     }).join('');
     // 事件
@@ -583,7 +595,7 @@
           '<div class="lmeta">' +
           '<span class="tag sub">r/' + esc(d.subreddit || '?') + '</span>' +
           (d.delivered_at ? '<span>' + esc(T('lead.delivered')) + ' ' + esc(fmt(d.delivered_at)) + '</span>' : '') +
-          (d.url ? '<a href="' + esc(d.url) + '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a>' : '') +
+          (d.url ? '<a href="' + esc(normUrl(d.url)) + '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a>' : '') +
           '</div>' +
           '<div class="lacts">' +
           '<button class="btn ok sm oc-valid" data-id="' + d.id + '"' + (oc === 'valid' ? ' disabled' : '') + '>' + esc(T('lead.markValid')) + '</button>' +
@@ -720,7 +732,7 @@
       (lead.score != null ? '<span class="tag sub">' + esc(T('lead.score')) + ' ' + esc(lead.score) + '</span>' : '') +
       (lead.found_at ? '<span class="tag sub">' + esc(fmt(lead.found_at)) + '</span>' : '') +
       '</div>' +
-      (lead.url ? '<div class="fld">' + esc(T('lead.openReddit')) + '</div><div><a href="' + esc(lead.url) + '" target="_blank" rel="noopener">' + esc(lead.url) + '</a></div>' : '') +
+      (lead.url ? '<div class="fld">' + esc(T('lead.openReddit')) + '</div><div><a href="' + esc(normUrl(lead.url)) + '" target="_blank" rel="noopener">' + esc(normUrl(lead.url)) + '</a></div>' : '') +
       (reason ? '<div class="fld">' + esc(T('lead.reason')) + '</div><pre class="body" style="color:var(--muted);font-size:12.5px">' + esc(reason) + '</pre>' : '') +
       '<div class="fld">' + esc(T('lead.body')) + '</div><pre class="body">' + esc(body) + '</pre>';
     openDrawer();
