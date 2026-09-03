@@ -193,35 +193,63 @@ def _obj_hash(obj: str) -> str:
     return hashlib.md5(norm.encode("utf-8")).hexdigest()
 
 
-def _fetch_comp(args) -> list[dict]:
-    """comp 端入料 (2026-09-03 rereview 收口 — 设计 3+1 端 comp_01):
-    读 fetch_competitor_leads 产物 (data/competitor-subscriptions-data-full.json
-    — comp_01 竞品讨论全字段) → 每帖 LLM 判"对竞品工具的抱怨/缺陷"
-    (F5Bot/Syften 被封/漏线索/定价 — vibedollar 潜在客户痛点) →
-    objection_kb source='comp' (A4 竞品弱点素材 — objection_kb_export.
-    competitor 消费 — 原 builder 从不写 comp → 占位)。
-    数据缺失 → 跳过并提示先跑 fetch_competitor_leads (不降级不伪造)。"""
-    f = getattr(args, "comp_file", "") or os.path.join(ROOT, "data",
-        "competitor-subscriptions-data-full.json")
-    if not os.path.exists(f):
-        print(f"  ⏭️ comp 数据缺失: {f} — 先跑 fetch_competitor_leads.py (跳过)")
-        return []
+def _fetch_comp(mk, args) -> list[dict]:
+    """comp 端入料 (2026-09-03 收口 — 设计 3+1 端 comp_01):
+    2026-09-03 (v2 — 消费先行定稿): 数据源 = pipeline_leads track='comp'
+    (judge_sync 每日领 comp 轨落库 — 本地正式表 — comp 豁免) — 原读
+    fetch_competitor_leads JSON (与 judge_sync 双领冲突 → 文件恒缺 —
+    根因修正: comp 数据已由 judge_sync 落库 — 弃 JSON/弃 fetch 脚本)。
+    每帖 LLM 判"对竞品工具的抱怨/缺陷" (F5Bot/Syften 被封/漏线索/定价 —
+    vibedollar 潜在客户痛点) → objection_kb source='comp' (A4 素材 —
+    objection_kb_export.competitor 消费)。
+    审视过的行标 closed (consumer=objection_kb_builder — 防每周重读重滤 —
+    与 A1 审视语义一致 — objection 落表由 hash 去重)。"""
     try:
-        leads = json.loads(open(f, encoding="utf-8").read())
+        from marketing_db import connect as _mk_c
+    except Exception:  # noqa: BLE001
+        _mk_c = None
+    conn = mk if mk is not None else (_mk_c() if _mk_c else None)
+    if conn is None:
+        print("  ⏭️ comp 端: marketing.db 不可用 (跳过)")
+        return []
+    # 已入料 URL 集 (source='comp' — evidence_urls 内含) — 防重复入料
+    ingested: set[str] = set()
+    try:
+        for r in conn.execute(
+                "SELECT evidence_urls FROM objection_kb WHERE source='comp'").fetchall():
+            try:
+                for u in json.loads(r["evidence_urls"] or "[]"):
+                    if isinstance(u, str) and u:
+                        ingested.add(u.rstrip("/"))
+            except Exception:  # noqa: BLE001
+                pass
+    except Exception:  # noqa: BLE001 — 读失败按空 (hash 去重兜底)
+        pass
+    try:
+        rows = conn.execute(
+            "SELECT id, post_id, url, title, body, subreddit, product "
+            "FROM pipeline_leads WHERE track='comp' AND status='new' "
+            "ORDER BY id DESC LIMIT ?",
+            (int(getattr(args, "comp_limit", 12) * 4),)).fetchall()
     except Exception as e:  # noqa: BLE001
-        print(f"  ⏭️ comp 数据读取失败: {str(e)[:60]} (跳过)")
+        print(f"  ⏭️ comp 端查询失败: {str(e)[:60]} (跳过)")
         return []
     n_checked = n_obj = 0
     out = []
-    for l in reversed(leads):  # 追加序 = 新到先
+    examined: list[int] = []
+    for r in rows:
         if len(out) >= getattr(args, "comp_limit", 12):
             break
-        url = str(l.get("url") or "")
-        title = str(l.get("title") or "")
-        body = str(l.get("body") or l.get("selftext") or "")[:800]
-        if not url or not (title or body):
+        url = str(r["url"] or "")
+        pid = str(r["post_id"] or "")
+        if not url or url.rstrip("/") in ingested:
             continue
-        comp = str(l.get("comp") or "")
+        examined.append(int(r["id"]))
+        title = str(r["title"] or "")
+        body = str(r["body"] or "")[:800]
+        if not (title or body):
+            continue
+        comp = str(r["product"] or "")
         n_checked += 1
         ctx = (f"主题: {title}\n正文: {body[:800]}"
                + (f"\n(竞品工具背景: 讨论对象 {comp})" if comp else ""))
@@ -229,7 +257,7 @@ def _fetch_comp(args) -> list[dict]:
             j = _llm_json(JUDGE_PROMPT, ctx, max_tokens=150)
             if not j.get("objection"):
                 continue
-            r = _llm_json(DRAFT_PROMPT, ctx, max_tokens=300)
+            rr = _llm_json(DRAFT_PROMPT, ctx, max_tokens=300)
         except SystemExit:
             raise
         except Exception as e:  # noqa: BLE001
@@ -237,14 +265,27 @@ def _fetch_comp(args) -> list[dict]:
             continue
         n_obj += 1
         out.append({
-            "category": r.get("category") or j.get("category") or "功能",
-            "objection": (r.get("objection") or "")[:500],
-            "solution": (r.get("solution") or "")[:1000],
-            "evidence_urls": r.get("evidence_urls") or [url],
-            "source_sub": str(l.get("subreddit") or ""),
+            "category": rr.get("category") or j.get("category") or "功能",
+            "objection": (rr.get("objection") or "")[:500],
+            "solution": (rr.get("solution") or "")[:1000],
+            "evidence_urls": rr.get("evidence_urls") or [url],
+            "source_sub": str(r["subreddit"] or ""),
             "source": "comp",
             "source_id": "",
         })
+    # 审视过的行标 closed (非 dry — 防每周重读重滤 — objection 已 hash 去重)
+    if examined and not getattr(args, "dry_run", False):
+        try:
+            ph = ",".join("?" * len(examined))
+            _now = time.strftime("%Y-%m-%d %H:%M:%S")
+            conn.execute(
+                f"UPDATE pipeline_leads SET status='closed', "
+                f"consumer='objection_kb_builder', claimed_at=?, "
+                f"updated_at=? WHERE id IN ({ph}) AND status='new'",
+                [_now, _now] + examined)
+            conn.commit()
+        except Exception as e:  # noqa: BLE001
+            print(f"  ⚠️ comp 行标记失败: {str(e)[:60]}")
     print(f"  comp 端: 检查 {n_checked} 帖 → 抱怨 {n_obj} 条")
     return out
 
@@ -255,9 +296,10 @@ def main() -> None:
     ap.add_argument("--subr", default=",".join(DEFAULT_SUBREDDITS),
                     help="定向 subreddit (逗号分隔)")
     ap.add_argument("--dry-run", action="store_true", help="不写库")
-    ap.add_argument("--comp-file", default="", help="comp_01 数据文件路径")
     ap.add_argument("--comp-limit", type=int, default=12,
                     help="comp 端每轮处理帖数上限")
+    ap.add_argument("--comp-only", action="store_true",
+                    help="只跑 comp 端 (pipeline_leads comp — 验证/专注)")
     args = ap.parse_args()
 
     from vibedollar_v2.pipeline.db import db_conn  # PG (inbound)
@@ -268,10 +310,13 @@ def main() -> None:
     pg = db_conn()
     made = skipped = 0
 
-    # ① 障碍帖 (Arctic Shift 独立采集)
-    subs = [s.strip() for s in args.subr.split(",") if s.strip()]
-    posts = _search_posts(subs, limit=args.limit)
-    print(f"① 障碍帖 {len(posts)} 条 (subs: {len(subs)})")
+    # ① 障碍帖 (Arctic Shift 独立采集) — comp-only 跳过 (专注 comp 验证)
+    subs = []
+    posts = []
+    if not args.comp_only:
+        subs = [s.strip() for s in args.subr.split(",") if s.strip()]
+        posts = _search_posts(subs, limit=args.limit)
+        print(f"① 障碍帖 {len(posts)} 条 (subs: {len(subs)})")
 
     # ② 评论 + ③ LLM 提炼
     candidates = []
@@ -302,29 +347,31 @@ def main() -> None:
             "source": "community",
         })
 
-    # ④ comp 端入料 (comp_01 竞品抱怨 — source='comp' — 2026-09-03)
-    candidates += _fetch_comp(args)
+    # ④ comp 端入料 (comp_01 竞品抱怨 — source='comp' — 2026-09-03 v2:
+    # 数据源 pipeline_leads track='comp' — judge_sync 每日落库 — 弃 JSON)
+    candidates += _fetch_comp(mk, args)
 
-    # ⑤ inbound 筛选 (source=inbound — 高置信)
-    for m in _fetch_inbound(pg, mk):
-        ctx = f"主题: {m['subject']}\n回复:\n{m['body'][:1000]}"
-        try:
-            j = _llm_json(JUDGE_PROMPT, ctx, max_tokens=150)
-            if not j.get("objection"):
+    # ⑤ inbound 筛选 (source=inbound — 高置信) — comp-only 跳过
+    if not args.comp_only:
+        for m in _fetch_inbound(pg, mk):
+            ctx = f"主题: {m['subject']}\n回复:\n{m['body'][:1000]}"
+            try:
+                j = _llm_json(JUDGE_PROMPT, ctx, max_tokens=150)
+                if not j.get("objection"):
+                    continue
+                r = _llm_json(DRAFT_PROMPT, ctx, max_tokens=300)
+            except Exception as e:  # noqa: BLE001
+                print(f"  ⚠️ inbound #{m['id']} 提炼失败: {str(e)[:60]}")
                 continue
-            r = _llm_json(DRAFT_PROMPT, ctx, max_tokens=300)
-        except Exception as e:  # noqa: BLE001
-            print(f"  ⚠️ inbound #{m['id']} 提炼失败: {str(e)[:60]}")
-            continue
-        candidates.append({
-            "category": r.get("category") or j.get("category") or "功能",
-            "objection": (r.get("objection") or "")[:500],
-            "solution": (r.get("solution") or "")[:1000],
-            "evidence_urls": r.get("evidence_urls") or [],
-            "source_sub": "inbound",
-            "source": "inbound",
-            "source_id": str(m["id"]),
-        })
+            candidates.append({
+                "category": r.get("category") or j.get("category") or "功能",
+                "objection": (r.get("objection") or "")[:500],
+                "solution": (r.get("solution") or "")[:1000],
+                "evidence_urls": r.get("evidence_urls") or [],
+                "source_sub": "inbound",
+                "source": "inbound",
+                "source_id": str(m["id"]),
+            })
 
     # ⑥ 落表 (hash 去重)
     for c in candidates:
