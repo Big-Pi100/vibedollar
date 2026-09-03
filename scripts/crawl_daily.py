@@ -1,15 +1,23 @@
 #!/usr/bin/env python3
-"""crawl_daily — 官网爬虫抓取统计 → marketing.db crawl_daily 表 (控制台趋势数据源)。
+"""crawl_daily — 官网请求分类统计 → marketing.db crawl_daily 表 (控制台趋势数据源)。
 
 数据源: /var/log/nginx/access.log{,.[0-9],.[0-9]*.gz} — logrotate daily rotate 14 +
 delaycompress ≈ 15-16 天可回溯。每次运行全量扫描所有日志文件 (幂等 upsert)，
 cron 每日 00:10 运行即可持续积累 (文件小, 全量秒级)。
 
-Bot 分类 (SEO / GEO 双轨 — 2026-09-03 控制台趋势版):
-  SEO : Googlebot / Bingbot
-  GEO : GPTBot / OAI-SearchBot / ClaudeBot / anthropic-ai / PerplexityBot /
-        Bytespider / Google-Extended / CCBot
-列: date(主键) total google bing gpt claude perplexity bytespider other_ai human
+分类 (2026-09-03 v2 — 修正: 原 human 列把扫描器/curl/攻击探测算作真人 — 误导):
+  SEO   : Googlebot / Bingbot (传统搜索引擎)
+  GEO   : GPTBot / OAI-SearchBot / ClaudeBot / anthropic-ai / PerplexityBot /
+          Bytespider / Google-Extended / CCBot (AI 引擎/训练爬虫)
+  other_ai: 其他已知爬虫 (Semrush/Ahrefs/Yandex/Baidu/Applebot/facebook 等)
+  scanner: 扫描器/工具/攻击探测 (curl/python-requests/Go-http/zgrab/Censys/
+          credhunt/libredtail/research-scan 等 UA, 或 .env/.git/wp-/install.php
+          等攻击路径, 或 UA 为裸 URL) — 剔除, 不计真人
+  browser: 浏览器指纹 UA (Chrome/Safari/Firefox/Edge) 且非上述 — ≈ 真人访问
+  unknown: 其余 (空 UA/TLS 垃圾等)
+
+列: date(主键) total google bing gpt claude perplexity bytespider gext ccbot
+    other_ai scanner browser unknown bots updated_at
 
 用法: python crawl_daily.py [--db PATH]
 """
@@ -25,18 +33,46 @@ import time
 DB = "/opt/vibedollar/marketing/marketing.db"
 LOG_GLOB = "/var/log/nginx/access.log*"
 
-# UA 子串 → 分类键
-UA_MAP = [
-    ("Googlebot", "google"),
-    ("Bingbot", "bing"),
-    ("GPTBot", "gpt"),
-    ("OAI-SearchBot", "gpt"),
-    ("ClaudeBot", "claude"),
-    ("anthropic-ai", "claude"),
+# 已知 bot UA 子串 → 分类键 (顺序即优先级; 必须放 scanner 之前)
+BOT_UA = [
+    # SEO
+    ("Googlebot", "google"), ("bingbot", "bing"), ("BingPreview", "bing"),
+    # GEO / AI
+    ("GPTBot", "gpt"), ("OAI-SearchBot", "gpt"),
+    ("ClaudeBot", "claude"), ("anthropic-ai", "claude"), ("Claude-Web", "claude"),
     ("PerplexityBot", "perplexity"),
     ("Bytespider", "bytespider"),
     ("Google-Extended", "gext"),
     ("CCBot", "ccbot"),
+    # 其他已知爬虫 → other_ai
+    ("SemrushBot", "other_ai"), ("AhrefsBot", "other_ai"), ("MJ12bot", "other_ai"),
+    ("DotBot", "other_ai"), ("YandexBot", "other_ai"), ("YandexImages", "other_ai"),
+    ("Baiduspider", "other_ai"), ("PetalBot", "other_ai"), ("Applebot", "other_ai"),
+    ("facebookexternalhit", "other_ai"), ("Facebot", "other_ai"),
+    ("Amazonbot", "other_ai"), ("DuckDuckBot", "other_ai"),
+    ("LinkedInBot", "other_ai"), ("Twitterbot", "other_ai"),
+    ("ia_archiver", "other_ai"), ("archive.org_bot", "other_ai"),
+    ("Sogou", "other_ai"), ("360Spider", "other_ai"), ("Barkrowler", "other_ai"),
+    ("DataForSeoBot", "other_ai"), ("SeznamBot", "other_ai"), ("Slurp", "other_ai"),
+]
+
+# 扫描器/工具 UA 子串 → scanner
+SCANNER_UA = [
+    "curl", "wget", "python-requests", "python-urllib", "python-httpx",
+    "go-http-client", "zgrab", "censysinspect", "masscan", "nmap",
+    "credhunt", "opendirme", "libredtail-http", "research-scan", "sqlmap",
+    "nikto", "nuclei", "httpx", "whatweb", "wpscan", "fofa", "okhttp",
+    "axios", "node-fetch", "fasthttp", "java/", "libwww-perl", "scrapy",
+    "aria2", "internetmeasurement", "mtr-data", "l9explore", "maubot",
+    "pandalytics", "xenu", "teleport", "blackwidow", "netsparker",
+]
+
+# 攻击/探测路径特征 → scanner (无论 UA; 需小写包含)
+BAD_PATH = [
+    "/.env", "/.git", "/wp-", "/wp-admin", "/wp-login", "install.php",
+    "/config/", "/view/", "/webui/", "/sdk/", "/v1/models", "/actuator",
+    "/phpmyadmin", "/shell", "/cgi-bin", "xmlrpc", "/console", "/manager",
+    "login.php", ".aws", "/backup", "/.ssh", "cmd.php", "/eval", "/boaform",
 ]
 
 MONTHS = {m: i + 1 for i, m in enumerate(
@@ -45,6 +81,7 @@ MONTHS = {m: i + 1 for i, m in enumerate(
 
 LINE_RE = re.compile(r"\[(\d{2})/([A-Za-z]{3})/(\d{4}):")
 UA_RE = re.compile(r'"([^"]*)"\s*$')
+REQ_RE = re.compile(r'"([A-Z]+) ([^ "]+) HTTP')
 
 
 def _date_of(line: str) -> str | None:
@@ -57,12 +94,33 @@ def _date_of(line: str) -> str | None:
         return None
 
 
-def _classify(ua: str) -> str:
-    low = ua.lower()
-    for frag, key in UA_MAP:
-        if frag.lower() in low:
+def _classify(line: str) -> str:
+    """返回分类键: bot 键 / browser / scanner / unknown。"""
+    m = UA_RE.search(line)
+    ua = (m.group(1) if m else "").strip()
+    low_ua = ua.lower()
+    # 1. 已知 bot (最高优先 — 避免 Googlebot 抓 wp-login 被误判 scanner)
+    for frag, key in BOT_UA:
+        if frag.lower() in low_ua:
             return key
-    return ""
+    # 2. 攻击/探测路径 (先于 UA — 伪装浏览器 UA 的攻击也拦)
+    rq = REQ_RE.search(line)
+    path = (rq.group(2) if rq else "").lower()
+    if any(b in path for b in BAD_PATH):
+        return "scanner"
+    # 3. 扫描器/工具 UA
+    if any(s in low_ua for s in SCANNER_UA):
+        return "scanner"
+    # 4. UA 为裸 URL (攻击探测常见: UA=http://target/...)
+    if ua.startswith("http://") or ua.startswith("https://"):
+        return "scanner"
+    # 5. 浏览器指纹 (需 Mozilla 前缀 + 浏览器 token)
+    if "mozilla" in low_ua:
+        if any(t in ua for t in ("Chrome", "Safari", "Firefox", "Edg/",
+                                 "OPR/", "CriOS", "FxiOS")):
+            return "browser"
+    # 6. 其余 (空 UA / TLS 垃圾 / 未知) — 不计真人
+    return "unknown"
 
 
 def _iter_logs():
@@ -99,20 +157,18 @@ def main() -> int:
         n += 1
         bucket = agg.setdefault(d, {})
         bucket["total"] = bucket.get("total", 0) + 1
-        m = UA_RE.search(line)
-        ua = m.group(1) if m else ""
-        key = _classify(ua)
-        if key:
-            bucket[key] = bucket.get(key, 0) + 1
-            bucket["bots"] = bucket.get("bots", 0) + 1
-        else:
-            bucket["human"] = bucket.get("human", 0) + 1
+        key = _classify(line)
+        bucket[key] = bucket.get(key, 0) + 1
 
     if not agg:
         print("no log lines parsed")
         return 1
 
     conn = sqlite3.connect(args.db, timeout=30)
+    # v2 schema (2026-09-03): 弃 human 列, 换 browser/scanner/unknown — 旧表重建
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(crawl_daily)").fetchall()]
+    if "browser" not in cols:
+        conn.execute("DROP TABLE IF EXISTS crawl_daily")
     conn.execute("""CREATE TABLE IF NOT EXISTS crawl_daily (
         date TEXT PRIMARY KEY,
         total INTEGER DEFAULT 0,
@@ -125,36 +181,43 @@ def main() -> int:
         gext INTEGER DEFAULT 0,
         ccbot INTEGER DEFAULT 0,
         other_ai INTEGER DEFAULT 0,
-        human INTEGER DEFAULT 0,
+        scanner INTEGER DEFAULT 0,
+        browser INTEGER DEFAULT 0,
+        unknown INTEGER DEFAULT 0,
         bots INTEGER DEFAULT 0,
         updated_at TEXT
     )""")
     now = time.strftime("%Y-%m-%d %H:%M:%S")
+    bot_keys = ("google", "bing", "gpt", "claude", "perplexity",
+                "bytespider", "gext", "ccbot", "other_ai")
     for d in sorted(agg):
         b = agg[d]
+        nb = sum(b.get(k, 0) for k in bot_keys)
         conn.execute(
             """INSERT INTO crawl_daily (date,total,google,bing,gpt,claude,perplexity,
-               bytespider,gext,ccbot,other_ai,human,bots,updated_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+               bytespider,gext,ccbot,other_ai,scanner,browser,unknown,bots,updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(date) DO UPDATE SET
                  total=excluded.total, google=excluded.google, bing=excluded.bing,
                  gpt=excluded.gpt, claude=excluded.claude, perplexity=excluded.perplexity,
                  bytespider=excluded.bytespider, gext=excluded.gext, ccbot=excluded.ccbot,
-                 other_ai=excluded.other_ai, human=excluded.human, bots=excluded.bots,
-                 updated_at=excluded.updated_at""",
+                 other_ai=excluded.other_ai, scanner=excluded.scanner,
+                 browser=excluded.browser, unknown=excluded.unknown,
+                 bots=excluded.bots, updated_at=excluded.updated_at""",
             (d, b.get("total", 0), b.get("google", 0), b.get("bing", 0),
              b.get("gpt", 0), b.get("claude", 0), b.get("perplexity", 0),
              b.get("bytespider", 0), b.get("gext", 0), b.get("ccbot", 0),
-             b.get("other_ai", 0), b.get("human", 0), b.get("bots", 0), now))
+             b.get("other_ai", 0), b.get("scanner", 0), b.get("browser", 0),
+             b.get("unknown", 0), nb, now))
     conn.commit()
     rows = conn.execute("SELECT COUNT(*) FROM crawl_daily").fetchone()[0]
     conn.close()
     print(f"parsed {n} lines -> {len(agg)} days aggregated (table total {rows})")
     for d in sorted(agg)[-5:]:
         b = agg[d]
-        print(f"  {d}: total={b.get('total',0)} google={b.get('google',0)} "
-              f"bing={b.get('bing',0)} gpt={b.get('gpt',0)} "
-              f"claude={b.get('claude',0)} bytespider={b.get('bytespider',0)}")
+        print(f"  {d}: total={b.get('total',0)} browser={b.get('browser',0)} "
+              f"scanner={b.get('scanner',0)} unknown={b.get('unknown',0)} "
+              f"google={b.get('google',0)} gpt={b.get('gpt',0)}")
     return 0
 
 
