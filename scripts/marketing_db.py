@@ -48,6 +48,9 @@ CREATE TABLE IF NOT EXISTS emails (
     decision_log TEXT DEFAULT '{}',      -- JSON: {source, verdict, reason, gate}
     resend_id TEXT DEFAULT '',
     message_id TEXT DEFAULT '',
+    dedup_key TEXT DEFAULT '',           -- P3 (2026-09-03): A1 草稿去重键 —
+                                         -- md5(product|to_addr|排序证据post_id)
+                                         -- 崩溃窗口重产拦截 (部分唯一索引)
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -240,6 +243,19 @@ def init_db() -> None:
                            ("claimed_at", "TEXT DEFAULT ''")):
             if _col not in mcols:
                 conn.execute(f"ALTER TABLE materials ADD COLUMN {_col} {_ddl}")
+        # emails.dedup_key (P3 2026-09-03 — A1 草稿去重键 — 幂等迁移 +
+        # 部分唯一索引 (key='' 排除 — 跟进/无证据邮件不冲突))
+        try:
+            ecols = {r[1] for r in conn.execute(
+                "PRAGMA table_info(emails)").fetchall()}
+            if "dedup_key" not in ecols:
+                conn.execute(
+                    "ALTER TABLE emails ADD COLUMN dedup_key TEXT DEFAULT ''")
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_emails_dedup "
+                "ON emails(dedup_key) WHERE dedup_key != ''")
+        except Exception:  # noqa: BLE001 — 迁移失败 (旧库异常) 容错
+            pass
         # P3 卫生 (2026-09-03): 存量退信地址归一 (大小写变体漏关修复)
         try:
             conn.execute(
@@ -253,17 +269,49 @@ def init_db() -> None:
 
 
 # ── emails 操作 ──────────────────────────────────────────────────────
+def email_dedup_key(product: str, to_addr: str,
+                    evidence: list | None = None) -> str:
+    """A1 草稿去重键 (P3 2026-09-03): md5(product|to_addr|排序证据post_id)。
+    同证据批重试 (崩溃窗口 — draft 已插但状态未迁移) → 同 key → 唯一索引
+    拦截重产; 新证据 (不同 post_id 集) → 不同 key → 正常新建。
+    无证据 (跟进等) → '' (不参与去重)。"""
+    import hashlib as _hl
+    ids = sorted(str(e.get("post_id") or "") for e in (evidence or [])
+                 if isinstance(e, dict) and e.get("post_id"))
+    if not ids:
+        return ""
+    raw = f"{str(product)}|{str(to_addr)}|{'|'.join(ids)}"
+    return _hl.md5(raw.encode("utf-8")).hexdigest()
+
+
+def get_email_by_dedup(dedup_key: str) -> dict | None:
+    """按去重键查已有草稿 (崩溃恢复 — 命中复用不重产)。"""
+    if not dedup_key:
+        return None
+    conn = connect()
+    try:
+        r = conn.execute(
+            "SELECT * FROM emails WHERE dedup_key=? ORDER BY id LIMIT 1",
+            (dedup_key,)).fetchone()
+        return dict(r) if r else None
+    finally:
+        conn.close()
+
+
 def insert_email(subject: str, body: str, to_addr: str, product: str,
-                 evidence: list | None = None, decision_log: dict | None = None) -> int:
+                 evidence: list | None = None,
+                 decision_log: dict | None = None) -> int:
     conn = connect()
     try:
         cur = conn.execute(
             "INSERT INTO emails (subject, body, to_addr, product, evidence, "
-            "status, decision_log, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            "status, decision_log, dedup_key, created_at, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?)",
             (subject, body, to_addr, product,
              json.dumps(evidence or [], ensure_ascii=False),
              "draft",
              json.dumps(decision_log or {}, ensure_ascii=False),
+             email_dedup_key(product, to_addr, evidence),
              _now(), _now()))
         conn.commit()
         return int(cur.lastrowid)

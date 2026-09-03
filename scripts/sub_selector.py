@@ -325,11 +325,27 @@ def main():
                   f"(证据 {len(ev_list)} 条)")
             made += 1
             continue
-        eid = insert_email(
-            subject="", body="", to_addr=email, product=product,
-            evidence=ev_list,
-            decision_log={"source": "sub_selector", "sub_id": sub_id,
-                          "judge": "relevant", "alive": True})
+        # P3-3 (2026-09-03): A1 草稿原子性 — emails.dedup_key 唯一索引
+        # (md5 product|to_addr|证据post_id) — 崩溃窗口 (draft 已插但状态未
+        # 迁移 → posts 仍 new → 重跑重产) → 冲突拦截 → 复用已有草稿 (不双产)
+        try:
+            eid = insert_email(
+                subject="", body="", to_addr=email, product=product,
+                evidence=ev_list,
+                decision_log={"source": "sub_selector", "sub_id": sub_id,
+                              "judge": "relevant", "alive": True})
+        except Exception as _dup:
+            import sqlite3 as _sq3
+            if not isinstance(_dup, _sq3.IntegrityError):
+                raise
+            from marketing_db import email_dedup_key as _edk
+            from marketing_db import get_email_by_dedup as _ged
+            _exist = _ged(_edk(product, email, ev_list))
+            if _exist:
+                eid = int(_exist["id"])
+                print(f"  ⏭️ 草稿 #{eid} 已存在 (同证据批 — 崩溃恢复) — 复用不重产")
+            else:
+                raise
         insert_decision("邮件选材", str(eid), "pipeline_leads+arctic", "ok",
                         f"sub={sub_id} 证据 {len(ev_list)} 条")
         print(f"  ✅ 草稿 #{eid}: {email} — 待 A2 生成正文")
