@@ -558,7 +558,9 @@
   // ── 已交付线索 (vibe_mark_leads outcome — 北极星) ───
   async function loadDelivered() {
     try {
-      var r = await call('vibe_delivered', { limit: 50 });
+      var sid = state.curSub ? state.curSub.id : 0;
+      // 2026-09-03 (用户: 已交付区混入无关订阅记录): 按当前订阅过滤
+      var r = await call('vibe_delivered', { limit: 100, subscription_id: sid });
       if (r && r.ok) {
         state.delivered = (r.data && r.data.delivered) || [];
         renderDelivered();
@@ -569,11 +571,8 @@
   function renderDelivered() {
     var list = $('lead-list');
     if (!list) return;
-    var rows = state.delivered.filter(function (d) {
-      // 与当前订阅相关: delivered_log.sub_id 未返回, 只能按全部展示 —
-      // 工作台视图下显示所有已交付 (属本 key), 顶部注明
-      return true;
-    });
+    // 已按当前订阅过滤 (loadDelivered 传 subscription_id)
+    var rows = state.delivered;
     // 追加已交付区 (若有)
     var existing = list.querySelector('.delivered-sec');
     if (existing) existing.remove();

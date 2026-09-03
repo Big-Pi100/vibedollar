@@ -687,12 +687,18 @@ def vibe_get_delivered(
 def vibe_delivered(
     limit: int = 50,
     offset: int = 0,
+    subscription_id: int = 0,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """已交付线索列表 (回访入口, 列表级不记回访防虚高)。"""
+    """已交付线索列表 (回访入口, 列表级不记回访防虚高)。
+
+    subscription_id (可选): 只返回该订阅的已交付线索 (工作台按订阅展示 —
+    2026-09-03 用户: 已交付区混入无关订阅记录); 0/缺省返回全部。
+    """
     key = _require_auth(headers)
     from vibedollar_v2.pipeline.metrics import list_delivered
-    return {"ok": True, "data": list_delivered(key, limit, offset)}
+    return {"ok": True, "data": list_delivered(
+        key, limit, offset, sub_id=subscription_id if subscription_id > 0 else None)}
 
 
 # ── 订阅模式 (v2.2: product 监控订阅) ──────────────────

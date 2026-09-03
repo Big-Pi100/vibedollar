@@ -106,14 +106,24 @@ def get_delivered_detail(api_key: str, lead_id: int) -> dict | None:
         conn.close()
 
 
-def list_delivered(api_key: str, limit: int = 50, offset: int = 0) -> dict:
-    """列表 (vibe_delivered 保留) — 列表级不记回访 (防虚高)。"""
+def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
+                   sub_id: int | None = None) -> dict:
+    """列表 (vibe_delivered 保留) — 列表级不记回访 (防虚高)。
+
+    2026-09-03 (用户: 工作台已交付区显示无关订阅记录): 加 sub_id 过滤 —
+    前端按当前订阅展示; 兼容旧调用 (sub_id=None → 全量, 营销内部用)。
+    """
     conn = _conn()
     try:
+        cond = "WHERE api_key=?"
+        params: list = [api_key]
+        if sub_id is not None and sub_id > 0:
+            cond += " AND sub_id=?"
+            params.append(sub_id)
         rows = conn.execute(
             "SELECT id, url, title, subreddit, ts, outcome FROM delivered_log "
-            "WHERE api_key=? ORDER BY id DESC LIMIT ? OFFSET ?",
-            (api_key, limit, offset)).fetchall()
+            + cond + " ORDER BY id DESC LIMIT ? OFFSET ?",
+            params + [limit, offset]).fetchall()
         total = conn.execute(
             "SELECT COUNT(*) FROM delivered_log WHERE api_key=?", (api_key,)).fetchone()[0]
         return {"delivered": [
