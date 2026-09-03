@@ -32,6 +32,7 @@
     curSub: null,        // 当前工作台订阅 {id, product, ...}
     leads: [],           // 当前工作台线索 [{id, verdict:null|'relevant'|'irrelevant', ...}]
     delivered: [],       // 当前已交付线索 (delivered_log — 含 outcome)
+    loadError: false,    // 订阅首载网络错误 (2026-09-03)
     fetching: false,
   };
 
@@ -107,7 +108,13 @@
   }
 
   // ── MCP 调用封装 ─────────────────────────────────────
-  function initMcp() {
+  // 网络抖动 (ERR_NETWORK_CHANGED / 瞬时断连) 自动重试 —
+  // 2026-09-03 用户: 网络切换后 MCP init 失败页面空白.
+  function sleep(ms) {
+    return new Promise(function (res) { setTimeout(res, ms); });
+  }
+  function initMcp(attempt) {
+    attempt = attempt || 1;
     mcp = new window.McpClient(MCP_ENDPOINT, {
       headers: function () {
         var h = {};
@@ -116,13 +123,30 @@
       },
     });
     return mcp.initialize().catch(function (err) {
-      console.warn('[app] MCP init failed:', err && err.message ? err.message : err);
+      console.warn('[app] MCP init failed (attempt ' + attempt + '):',
+        err && err.message ? err.message : err);
+      if (attempt < 3) {
+        // 递增退避: 1.5s / 3s — 网络抖动恢复窗口
+        return sleep(1500 * attempt).then(function () { return initMcp(attempt + 1); });
+      }
+      throw err; // 耗尽重试 — 交调用方显性处理
     });
   }
-  async function call(name, args) {
-    if (!mcp) await initMcp();
-    var res = await mcp.callTool(name, args || {});
-    return res || {};
+  async function call(name, args, _retried) {
+    try {
+      if (!mcp) await initMcp();
+      var res = await mcp.callTool(name, args || {});
+      return res || {};
+    } catch (e) {
+      // 传输错误 (网络抖动) 自动重试一次; 业务错误 ({ok:false}) 不重试
+      var msg = (e && e.message) || '';
+      var isNet = e && (e.name === 'McpTransportError' || /Failed to fetch|network|Network/i.test(msg));
+      if (isNet && !_retried) {
+        await sleep(1200);
+        return call(name, args, true);
+      }
+      throw e;
+    }
   }
 
   // ── 语言 ─────────────────────────────────────────────
@@ -208,7 +232,14 @@
       applyLang();
       return;
     }
-    initMcp().then(loadDashboard);
+    initMcp().then(loadDashboard).catch(function (err) {
+      // 重试耗尽 (网络持续不可达) — 显性错误, 不空白 (2026-09-03)
+      showView('auth');
+      applyLang();
+      setMsg('auth-msg',
+        T('net.failed') + ' — ' + ((err && err.message) || ''),
+        true);
+    });
   }
 
   function handleAuthSubmit() {
@@ -229,6 +260,8 @@
           try { sessionStorage.removeItem(KEY_STORAGE); } catch (e2) { /* ignore */ }
         }
       });
+    }).catch(function (err) {
+      setMsg('auth-msg', T('net.failed') + ' — ' + ((err && err.message) || ''), true);
     });
   }
 
@@ -266,11 +299,16 @@
       var r = await call('vibe_list_subs', {});
       if (r && r.ok) {
         state.subs = (r.data && r.data.subscriptions) || [];
+        state.loadError = false;
         renderSubs();
       } else if (!silent) {
+        state.loadError = true;
+        renderSubs();
         toast((r && (r.error || r.error_en)) || T('common.error'), 'err');
       }
     } catch (e) {
+      state.loadError = true;
+      renderSubs();
       if (!silent) toast((e && e.message) || T('common.error'), 'err');
     }
   }
@@ -280,6 +318,19 @@
     if (!list) return;
     var count = state.subs.length;
     $('sub-subcount').textContent = count + ' ' + T('sub.count');
+    if (state.loadError && !state.subs.length) {
+      // 首载网络失败 — 显性错误 + 重试 (2026-09-03)
+      list.innerHTML = '<div class="empty"><b>' + esc(T('net.failed')) + '</b>' +
+        '<button class="btn sm" style="margin-top:10px" id="sub-retry">' +
+        esc(T('common.retry')) + '</button></div>';
+      var rb = $('sub-retry');
+      if (rb) rb.addEventListener('click', function () {
+        state.loadError = false;
+        list.innerHTML = '<div class="empty"><b>' + esc(T('common.loading')) + '</b></div>';
+        loadSubs(true);
+      });
+      return;
+    }
     if (!state.subs.length) {
       list.innerHTML = '<div class="empty"><b>' + esc(T('sub.empty')) + '</b></div>';
       return;

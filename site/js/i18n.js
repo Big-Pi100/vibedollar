@@ -128,6 +128,7 @@
       'common.cancel': '取消',
       'common.confirm': '确认',
       'common.lang': '语言',
+      'net.failed': '网络连接失败 — 请检查网络后重试',
     },
     en: {
       'app.title': 'vibedollar App',
@@ -241,6 +242,7 @@
       'common.cancel': 'Cancel',
       'common.confirm': 'Confirm',
       'common.lang': 'Language',
+      'net.failed': 'Network error — check your connection and retry',
     },
   };
 
