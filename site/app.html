@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -147,19 +147,19 @@
     </div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
       <div class="langsw" id="langSw">
-        <button data-lang="zh">中文</button><button data-lang="en">EN</button>
+        <button data-lang="zh">涓枃</button><button data-lang="en">EN</button>
       </div>
       <div class="statbar" id="topStats"></div>
     </div>
   </div>
 
-  <!-- auth gate (初始可见兜底: JS 异常时仍显示而非空白) -->
+  <!-- auth gate (鍒濆鍙鍏滃簳: JS 寮傚父鏃朵粛鏄剧ず鑰岄潪绌虹櫧) -->
   <div id="view-auth" class="view on">
     <div class="card">
-      <h2 id="authNeedKey">需要 API Key</h2>
+      <h2 id="authNeedKey">闇€瑕?API Key</h2>
       <p id="authDesc">An API key is required to use the workbench.</p>
       <label id="authPasteLbl" for="auth-key">Paste API key</label>
-      <input type="password" id="auth-key" placeholder="vibe_…">
+      <input type="password" id="auth-key" placeholder="vibe_鈥?>
       <div class="row">
         <button class="btn" id="auth-submit">Enter workbench</button>
         <a class="btn ghost" id="auth-register" href="/account.html">Register for a key</a>
@@ -172,7 +172,7 @@
   <div id="view-subs" class="view">
     <div class="card">
       <h2 id="subNewTitle">New subscription</h2>
-      <p id="subNewDesc">Describe your product — the system monitors Reddit and accumulates leads for you.</p>
+      <p id="subNewDesc">Describe your product 鈥?the system monitors Reddit and accumulates leads for you.</p>
       <label id="subDescLbl" for="sub-desc">Product description</label>
       <textarea id="sub-desc" placeholder=""></textarea>
       <div class="hint" id="sub-desc-hint"></div>
@@ -201,18 +201,18 @@
   </div>
 
   <footer class="site">
-    <p>© 2026 vibedollar · <a href="/pricing.html">Pricing</a> · <a href="/terms.html">Terms</a> · <a href="/privacy.html">Privacy</a> · <a href="mailto:support@vibedollar.net">Support</a></p>
+    <p>漏 2026 vibedollar 路 <a href="/pricing.html">Pricing</a> 路 <a href="/terms.html">Terms</a> 路 <a href="/privacy.html">Privacy</a> 路 <a href="mailto:support@vibedollar.net">Support</a></p>
   </footer>
 </div>
 
 <div class="overlay" id="overlay"></div>
 <aside class="drawer" id="drawer">
-  <div class="dhead"><h3 id="dTitle"></h3><button class="x" id="dClose">×</button></div>
+  <div class="dhead"><h3 id="dTitle"></h3><button class="x" id="dClose">脳</button></div>
   <div class="dbody" id="dBody"></div>
 </aside>
 
-<script src="/js/i18n.js?v=20260903"></script>
+<script src="/js/i18n.js?v=20260903b"></script>
 <script src="/js/mcp-client.js?v=20260830c"></script>
-<script src="/js/app.js?v=20260903"></script>
+<script src="/js/app.js?v=20260903b"></script>
 </body>
 </html>
