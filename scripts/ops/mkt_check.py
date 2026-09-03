@@ -236,10 +236,16 @@ except Exception as e:  # noqa: BLE001
     M["subs_err2"] = str(e)[:60]
 
 # ── 13. sent 堆积 (已领未评分 — 全链断裂证据) ──
+# P3 (2026-09-03): 只计 active 订阅 — cancelled 订阅的 sent 残留 (早前
+# mkt_scoring 时代 claim — 评分退役后永不消解) 非全链断裂证据 — 污染告警
+# (105 条 cancelled 残留实证) — 残留由一次性清理处理
 M["sent_stuck"] = -1
 try:
     pg = pg_db()
-    r = pg.execute("SELECT COUNT(*) FROM lead_pool WHERE status='sent'").fetchone()
+    r = pg.execute(
+        "SELECT COUNT(*) FROM lead_pool lp JOIN product_subs ps "
+        "ON ps.id = lp.sub_id "
+        "WHERE lp.status='sent' AND ps.status='active'").fetchone()
     M["sent_stuck"] = r[0]
     pg.close()
 except Exception as e:  # noqa: BLE001
@@ -361,7 +367,7 @@ if M.get("kb_new_week", 1) == 0 and M.get("kb_new_prev", 0) > 0:
 if isinstance(M.get("hot_subs"), int) and M["hot_subs"] == 0:
     _issues.append(("🟡", "hot 内容源轨道 0 订阅 (案例库启动器未跑)"))
 if isinstance(M.get("sent_stuck"), int) and M["sent_stuck"] >= 50:
-    _issues.append(("🟡", f"sent 未评分堆积 {M['sent_stuck']} 条 (全链断裂 — cancelled 残留)"))
+    _issues.append(("🟡", f"sent 未评分堆积 {M['sent_stuck']} 条 (active 订阅 — 全链断裂)"))
 if M.get("pricing_fail_24h", 0) > 0:
     _issues.append(("🔴", f"竞品定价核对失败 24h: {M['pricing_fail_24h']} 个 (抓取/解析)"))
 elif M.get("pricing_diff_24h", 0) > 0:

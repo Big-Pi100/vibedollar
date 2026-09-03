@@ -144,8 +144,12 @@ def main():
             continue
         if evt == "pull_sub" and age > 15:
             issues.append(("🔴", f"sub_pull 心跳超时 {int(age)}min"))
-        if evt in ("pipeline", "words", "guard") and age > 60:
+        if evt in ("pipeline", "guard") and age > 60:
             issues.append(("🟡", f"{evt} 超 60min 未跑 ({int(age)}min)"))
+        # P3 (2026-09-03): words 间隔 2h (v3 WORD_SEARCH_INTERVAL) — 原 60min
+        # 阈值必误报 (79min 就被标 🟡) — 放宽 170min (覆盖 2-3h 排期余量)
+        if evt == "words" and age > 170:
+            issues.append(("🟡", f"words 超 170min 未跑 ({int(age)}min)"))
 
     # 3. 数据
     dt = d.get("data", {})
@@ -274,7 +278,12 @@ def main():
              f"({'✅' if str(site.get('status')) == '✅' else '🔴 ' + str(site.get('issues') or '')[:60]})")
     L.append("\n## 付款链路")
     for name, code in pay.items():
-        L.append(f"- {name}: HTTP {code}")
+        # P3 (2026-09-03): 探测服务根 404 = 可达 (无根路由) — 非故障 —
+        # 仅 'down' (curl 000/超时) 标 🔴
+        if code == "down":
+            L.append(f"- {name}: 🔴 down (不可达)")
+        else:
+            L.append(f"- {name}: HTTP {code}")
     L.append("\n## 业务运营 (获客/收入/扣费)")
     biz = d.get("biz", {}) or {}
     if biz:

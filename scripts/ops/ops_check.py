@@ -163,12 +163,14 @@ except Exception:
 # 5. 付款链路
 # 2026-08-30: 探测改 GET 服务根 — 原 POST checkout API (无 body → 422
 # 预期 — 非服务故障 — 误报)。语义 = 服务在线可达即可。
+# P3 (2026-09-03): 服务根多无路由 (404) — 404/4xx/5xx = 可达 (服务在线) —
+# 仅 curl 000 (连接失败/超时) = down (不可达) — 供 inspect 标 🔴
 for name, url in [
     ("creem", "https://mcp.vibedollar.net/"),
     ("wechat", "https://pay.keyievolution.fun/"),
 ]:
     code = sh(f"curl -s -m 12 -o /dev/null -w '%{{http_code}}' '{url}'")
-    OUT["pay"][name] = code or "fail"
+    OUT["pay"][name] = code if code and code.strip() not in ("000", "") else "down"
 
 # 6. 资源
 disk = sh("df -h / | tail -1")
