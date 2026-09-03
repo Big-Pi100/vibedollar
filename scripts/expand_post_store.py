@@ -88,6 +88,19 @@ def _expand_one(sub: str, pause: float, scroll: bool) -> tuple:
                 _before = int(time.time()) - _day * 86400
                 posts = prov.fetch_subreddit_posts(
                     sub, limit=LIMIT, days=1, before=_before)
+                # P3 收口 (2026-09-03): scroll 429 限流中断 — 原空结果 continue
+                # 静默跨过限流窗口 → 该窗口帖永久缺失 — 检测限流 flag break
+                # (帖待下轮/补拉 — 不丢窗口)
+                try:
+                    from vibedollar_v2.pipeline.providers import (
+                        arctic_shift_provider as _asp)
+                    if _asp._RATE_LIMITED and \
+                            time.time() - _asp._RATE_LIMITED < 300:
+                        print(f"  ⚠️ {sub}: Arctic 429 限流 — 滚动中断 "
+                              f"(窗口帖待续 — 下轮补拉)")
+                        break
+                except Exception:  # noqa: BLE001
+                    pass
                 if not posts:
                     continue
                 total += _save(posts)

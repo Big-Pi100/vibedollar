@@ -607,8 +607,18 @@ try:
         ci["status"] = ("✅" if (n_dup == 0 and n_null == 0
                              and all(ci["unique"].values())
                              and ci.get("delivered_idx")) else "⚠️")
+        # P3 收口 (2026-09-03): c10 未 close — 成功路径归还
+        try:
+            c10.close()
+        except Exception:  # noqa: BLE001
+            pass
 except Exception as e:
     OUT["integrity"] = {"err": str(e)[:80], "status": "❌"}
+    # P3 收口: 异常路径也归还 c10 (若已定义)
+    try:
+        c10.close()
+    except Exception:  # noqa: BLE001
+        pass
 
 # 11.5. 候选质量 (R35 P2-③ 2026-08-27: 数据流健康 — 带 kw 率/
 # 行业词自愈状态 — 静态信号无 LLM 成本)

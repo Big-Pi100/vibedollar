@@ -17,7 +17,8 @@
   额度保护: vibe_subscribe 上限错误 → 跳过 + 告警 (死锁防线 — 不静默)
   幂等: subscriptions.status 流转 (采集中→已订阅→已退订) — cron 重跑安全
 
-用法 (cron 每日 06:00 — 与 C1 同频):
+用法 (cron 每日 06:20 — 2026-09-03 P3 错峰: 原 06:00 与 C1 stage_4 (B3
+  replied 回写) 同窗竞态 — 提前释放 objection 回复产品 — 改为 C1 后跑):
   python sub_operator.py [--subscribe] [--unsubscribe] [--dry-run]
 """
 import argparse
