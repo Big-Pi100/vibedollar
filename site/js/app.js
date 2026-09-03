@@ -31,6 +31,7 @@
     subTimer: null,
     curSub: null,        // 当前工作台订阅 {id, product, ...}
     leads: [],           // 当前工作台线索 [{id, verdict:null|'relevant'|'irrelevant', ...}]
+    delivered: [],       // 当前已交付线索 (delivered_log — 含 outcome)
     fetching: false,
   };
 
@@ -355,6 +356,7 @@
     showView('wb');
     applyLang();
     renderWorkbench();
+    loadDelivered();
     await fetchLeads();
   }
 
@@ -367,6 +369,19 @@
     var pendingN = state.leads.filter(function (l) { return !l.verdict; }).length;
     var relN = state.leads.filter(function (l) { return l.verdict === 'relevant'; }).length;
     var irrN = state.leads.filter(function (l) { return l.verdict === 'irrelevant'; }).length;
+    // 来源分布 (已领取线索的 kw_type — 轻量可视化)
+    var nTail = 0, nComp = 0, nComm = 0;
+    state.leads.forEach(function (l) {
+      var t = l.kw_type || 'tail';
+      if (t === 'competitor') nComp++;
+      else if (t === 'comment') nComm++;
+      else nTail++;
+    });
+    var srcTotal = Math.max(1, state.leads.length);
+    var srcBar = function (n, cls) {
+      return '<div style="flex:1;min-width:70px"><div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted)"><span>' + esc(cls === 'tail' ? T('lead.kwTail') : (cls === 'competitor' ? T('lead.kwCompetitor') : T('lead.kwComment'))) + '</span><b style="color:var(--fg);font-family:ui-monospace,Consolas,monospace">' + n + '</b></div>' +
+        '<div class="scbar" style="width:100%;margin-top:3px"><i class="' + cls + '" style="width:' + Math.round(100 * n / srcTotal) + '%;background:' + (cls === 'tail' ? 'var(--blue)' : cls === 'competitor' ? 'var(--amber)' : 'var(--teal)') + '"></i></div></div>';
+    };
     head.innerHTML =
       '<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">' +
       '<div><div class="product">' + esc(s.product) + '</div>' +
@@ -384,7 +399,11 @@
       '<div class="mini-stat"><div class="lbl">' + esc(T('lead.todo')) + '</div><div class="num todo">' + pendingN + '</div></div>' +
       '<div class="mini-stat"><div class="lbl">' + esc(T('lead.relevant')) + '</div><div class="num rel">' + relN + '</div></div>' +
       '<div class="mini-stat"><div class="lbl">' + esc(T('lead.irrelevant')) + '</div><div class="num irr">' + irrN + '</div></div>' +
-      '</div>';
+      '</div>' +
+      (state.leads.length ? '<div style="display:flex;gap:16px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">' +
+        '<div style="font-size:11px;color:var(--muted);align-self:center">' + esc(T('lead.source')) + ':</div>' +
+        srcBar(nTail, 'tail') + srcBar(nComp, 'competitor') + srcBar(nComm, 'comment') +
+        '</div>' : '');
     $('wb-back').addEventListener('click', function () { backToSubs(); });
     var fetchBtn = $('wb-fetch');
     if (fetchBtn) fetchBtn.addEventListener('click', function () { fetchLeads(); });
@@ -509,6 +528,82 @@
       cb.addEventListener('change', renderBatchBar);
     });
     renderBatchBar();
+    renderDelivered();
+  }
+
+  // ── 已交付线索 (vibe_mark_leads outcome — 北极星) ───
+  async function loadDelivered() {
+    try {
+      var r = await call('vibe_delivered', { limit: 50 });
+      if (r && r.ok) {
+        state.delivered = (r.data && r.data.delivered) || [];
+        renderDelivered();
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  function renderDelivered() {
+    var list = $('lead-list');
+    if (!list) return;
+    var rows = state.delivered.filter(function (d) {
+      // 与当前订阅相关: delivered_log.sub_id 未返回, 只能按全部展示 —
+      // 工作台视图下显示所有已交付 (属本 key), 顶部注明
+      return true;
+    });
+    // 追加已交付区 (若有)
+    var existing = list.querySelector('.delivered-sec');
+    if (existing) existing.remove();
+    if (!rows.length) return;
+    var sec = document.createElement('div');
+    sec.className = 'delivered-sec';
+    sec.style.marginTop = '22px';
+    sec.innerHTML =
+      '<div class="empty" style="text-align:left;padding:14px 16px;border-radius:12px;margin-bottom:10px">' +
+      '<b style="font-size:13px">' + esc(T('lead.deliveredSection')) + '</b></div>' +
+      rows.map(function (d) {
+        var oc = d.outcome;
+        var ocTag = oc === 'valid' ? '<span class="st active">' + esc(T('lead.outcomeValid')) + '</span>'
+          : oc === 'invalid' ? '<span class="st cancelled">' + esc(T('lead.outcomeInvalid')) + '</span>'
+          : oc === 'contacted' ? '<span class="st pending">' + esc(T('lead.outcomeContacted')) + '</span>'
+          : '';
+        return '<div class="lead" style="opacity:.92">' +
+          '<div class="lt" style="cursor:default">' + esc(d.title || '(untitled)') + ' ' + ocTag + '</div>' +
+          '<div class="lmeta">' +
+          '<span class="tag sub">r/' + esc(d.subreddit || '?') + '</span>' +
+          (d.delivered_at ? '<span>' + esc(T('lead.delivered')) + ' ' + esc(fmt(d.delivered_at)) + '</span>' : '') +
+          (d.url ? '<a href="' + esc(d.url) + '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a>' : '') +
+          '</div>' +
+          '<div class="lacts">' +
+          '<button class="btn ok sm oc-valid" data-id="' + d.id + '"' + (oc === 'valid' ? ' disabled' : '') + '>' + esc(T('lead.markValid')) + '</button>' +
+          '<button class="btn sm oc-contact" data-id="' + d.id + '" style="background:#f5b942;color:#1a1204"' + (oc === 'contacted' ? ' disabled' : '') + '>' + esc(T('lead.markContacted')) + '</button>' +
+          '<button class="btn sm oc-invalid" data-id="' + d.id + '" style="background:#ff6b6b;color:#fff"' + (oc === 'invalid' ? ' disabled' : '') + '>' + esc(T('lead.markInvalid')) + '</button>' +
+          '</div></div>';
+      }).join('');
+    list.appendChild(sec);
+    sec.querySelectorAll('.oc-valid').forEach(function (b) {
+      b.addEventListener('click', function () { markDelivered(Number(b.getAttribute('data-id')), 'valid'); });
+    });
+    sec.querySelectorAll('.oc-contact').forEach(function (b) {
+      b.addEventListener('click', function () { markDelivered(Number(b.getAttribute('data-id')), 'contacted'); });
+    });
+    sec.querySelectorAll('.oc-invalid').forEach(function (b) {
+      b.addEventListener('click', function () { markDelivered(Number(b.getAttribute('data-id')), 'invalid'); });
+    });
+  }
+
+  async function markDelivered(did, outcome) {
+    try {
+      var r = await call('vibe_mark_leads', { lead_ids: [did], outcome: outcome });
+      if (r && r.ok) {
+        state.delivered.forEach(function (d) { if (d.id === did) d.outcome = outcome; });
+        toast(T('lead.outcomeOk'), 'ok');
+        renderDelivered();
+      } else {
+        toast((r && (r.error || r.error_en)) || T('common.error'), 'err');
+      }
+    } catch (e) {
+      toast((e && e.message) || T('common.error'), 'err');
+    }
   }
 
   // ── 批量评分 ─────────────────────────────────────────
@@ -567,6 +662,10 @@
         toast(T('lead.scoredOk'), 'ok');
         renderWorkbench();
         await loadBalanceLight();
+        // relevant → 进交付列表 — 刷新已交付区供 outcome 标记
+        if (scores.some(function (sc) { return sc.verdict === 'relevant'; })) {
+          await loadDelivered();
+        }
       } else {
         var err = (r && r.error) || (r && r.error_en) || T('common.error');
         // 配额相关错误保留后端语义
