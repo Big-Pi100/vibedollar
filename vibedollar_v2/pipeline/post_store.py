@@ -87,8 +87,6 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
     if not is_pg():
         c.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS post_store_fts
                      USING fts5(title, body)""")
-    if is_pg():
-        _PG_SCHEMA_DONE = True
     # 2026-08-21 评论级线索: comment_store (词搜采集 → 订阅匹配打分 → lead_pool)
     c.execute("""CREATE TABLE IF NOT EXISTS comment_store (
         comment_id TEXT PRIMARY KEY,
@@ -147,6 +145,17 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
         post_id TEXT PRIMARY KEY,
         n_comments INTEGER DEFAULT 0,
         fetched_at TEXT)""")
+    # 2026-09-03 (评论线索恢复 PG): comment_store tsv 生成列 — PG 无 FTS5 —
+    # 评论匹配用 tsv @@ websearch (与 post_store tsv 同构)。_PG_SCHEMA_DONE
+    # 一次性标记移到此处 (两处 ALTER 都完成后才置 True — 防热路径重复
+    # ACCESS EXCLUSIVE)。
+    if is_pg() and not _PG_SCHEMA_DONE:
+        c.execute("ALTER TABLE comment_store ADD COLUMN IF NOT EXISTS tsv tsvector "
+                  "GENERATED ALWAYS AS (to_tsvector('english', "
+                  "coalesce(body, ''))) STORED")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_comment_tsv_gin "
+                  "ON comment_store USING GIN(tsv)")
+        _PG_SCHEMA_DONE = True
     c.commit()
     if own:
         c.close()
@@ -731,10 +740,15 @@ def upsert_comments(comments: list[dict]) -> int:
                  cm.get("kw") or "", 0, now))
             if cur.rowcount:
                 new += 1
-                c.execute("INSERT OR IGNORE INTO comment_store_fts (rowid, body) "
-                          "VALUES (?,?)", (c.execute(
-                              "SELECT rowid FROM comment_store WHERE comment_id=?",
-                              (cid,)).fetchone()[0], body))
+                # 2026-09-03 (评论线索恢复 PG 修复): FTS 双写 SQLite 专用
+                # (rowid/虚拟表 — PG 无 → 原无守卫 → PG 下入库即崩 —
+                # comment_store 空时从未触发 — 恢复采集后暴露)。PG 用 tsv
+                # 生成列 (自动索引 — 无需双写)。
+                if not is_pg():
+                    c.execute("INSERT OR IGNORE INTO comment_store_fts (rowid, body) "
+                              "VALUES (?,?)", (c.execute(
+                                  "SELECT rowid FROM comment_store WHERE comment_id=?",
+                                  (cid,)).fetchone()[0], body))
         c.commit()
     finally:
         c.close()
@@ -743,11 +757,26 @@ def upsert_comments(comments: list[dict]) -> int:
 
 def fts_match_comments(query: str, sub: str | None = None, limit: int = 30,
                        only_new: bool = False) -> list[dict]:
-    """FTS5 评论匹配 (与 fts_match 同构; 词含单引号自动短语包裹)。
+    """FTS 评论匹配 (与 fts_match 同构; SQLite FTS5 词含单引号自动短语包裹;
+    PG 用 comment_store.tsv @@ websearch — 2026-09-03 评论线索恢复 PG 分支)。
     2026-08-21 N1: only_new=True → 只查未匹配水位 (matched_at='') 的评论。"""
-    safe_q = '"' + query.replace('"', '""') + '"'
     c = _conn()
     try:
+        # PG: tsv 生成列 @@ websearch (与 post_store fts_match PG 分支同构)
+        if is_pg():
+            _sql = ("SELECT cs.comment_id, cs.post_id, cs.sub, cs.author, "
+                    "cs.body, cs.url FROM comment_store cs "
+                    "WHERE cs.tsv @@ websearch_to_tsquery('english', %s)")
+            _args = [query]
+            if only_new:
+                _sql += " AND cs.matched_at = ''"
+            if sub:
+                _sql += " AND cs.sub = %s"
+                _args.append(sub.lstrip("r/"))
+            _sql += " ORDER BY cs.score DESC LIMIT %s"
+            _args.append(int(limit))
+            return [dict(r) for r in c.execute(_sql, _args).fetchall()]
+        safe_q = '"' + query.replace('"', '""') + '"'
         sql = ("SELECT cs.comment_id, cs.post_id, cs.sub, cs.author, cs.body, cs.url "
                "FROM comment_store_fts f JOIN comment_store cs ON cs.rowid = f.rowid "
                "WHERE comment_store_fts MATCH ?")
