@@ -214,6 +214,10 @@ def _init_db():
     _migrate_add_column(conn, "product_subs", "domain", "TEXT DEFAULT ''")
     # 2026-08-28 (sub138 综合修复 5.2): lead_pool 加 body — 用户评分可看正文
     _migrate_add_column(conn, "lead_pool", "body", "TEXT DEFAULT ''")
+    # 2026-09-03 (两步召回 two-stage-recruit-design): 订阅需求信号门槛 —
+    # 0=不过滤 / 20=含求建议 / 25=默认强信号 / 35=最强两类
+    _migrate_add_column(conn, "product_subs", "signal_min_weight",
+                        "INTEGER DEFAULT 25")
     conn.execute("""CREATE TABLE IF NOT EXISTS scoring_feedback (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         api_key TEXT NOT NULL,

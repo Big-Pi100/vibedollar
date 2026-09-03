@@ -17,21 +17,27 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent.parent
 DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 
-INIT_KW_COUNT = 40   # 每产品初始词数 (2026-08-22 用户定调: 扩大长尾词匹配源)
+INIT_KW_COUNT = 20   # 每产品实体词数 (2026-09-03 两步召回: 实体词少而精 — 召回层)
 
-INIT_PROMPT = """你是 Reddit 获客关键词研究员。基于产品描述, 生成目标客户会使用的搜索词/短语。
+# 2026-09-03 两步召回重构: 词表只生成【实体核心名词短语】— 召回层保证不跑偏。
+# (原混合长尾 "cheap alternative to nail salon" → kw_query 截 2 词丢实体 → FTS
+#  召回无关帖 → LLM 全低分 → 0 入池 — sub345 诊断教训。需求动机过滤交给
+#  signal_lexicon 通用信号层, 不再揉进词表。)
+ENTITY_PROMPT = """你是 Reddit 获客关键词研究员。基于产品描述, 生成目标客户会
+【谈论的产品/品类的核心名词短语】——即 Reddit 帖子里会出现的、指代这类东西的词。
 
 规则:
-- 词是【目标客户】在 Reddit 上会搜/会说的话(痛点、求方案、口语化表达)
-- 覆盖多个角度: 直接痛点 / 求方案 / 替代说法 / 相关场景 / 竞品问题
-- 3-8 个词的短语优先 (Reddit 搜索效果好)
-- 允许竞品名变体 (如 "X alternative" — 竞品对比帖=高购买意图)
-- 禁止 "vs X" 格式 (Reddit 帖标题不写), 禁止 "self hosted"/"vps"/"linux" 等
-  部署类词 (SEO 词非 Reddit 口语) — 必须是 Reddit 帖标题/正文真实会出现的短语
-- 不要【你自己产品】的品牌名, 不要泛词 (如 "reddit"、"help")
+- 只输出【名词短语】(实体: 产品/机器/工具/设备/服务 的核心指代), 不含意图动词
+  (looking for/help/worth 等 — 那些是需求信号, 由通用信号层处理)
+- 每个词 1-4 个词的名词短语, 是 Reddit 标题/正文真实会出现的说法
+- 覆盖: 直接产品名说法 / 品类泛称 / 场景说法 (在家做 X 的设备) / 相近品类
+- 例 (AI 美甲机): "nail painting machine" / "nail printer" / "ai nail machine" /
+  "nail art machine" / "home manicure device" / "automated nail painter"
+- 例 (排期工具): "content scheduler" / "social media scheduler" / "post scheduler"
+- 不要自己产品品牌名, 不要泛词 (reddit/help/tool), 不要完整句子
 - 全部小写英文
 
-只输出 JSON 数组, 如: ["词1", "词2", ...]
+只输出 JSON 数组, 如: ["nail painting machine", "nail printer", ...]
 """
 
 
@@ -44,11 +50,11 @@ def _conn():
 
 
 def _gen_kws(product: str, cfg, n: int = INIT_KW_COUNT) -> list[str]:
-    """LLM 生成 n 个初始词。失败返回 []。"""
+    """LLM 生成 n 个实体词 (两步召回 — 2026-09-03)。失败返回 []。"""
     from pipeline.llm import call_llm
-    context = f"产品: {product}\n请生成 {n} 个目标客户搜索词:"
+    context = f"产品: {product}\n请生成 {n} 个产品/品类实体名词短语:"
     try:
-        out = call_llm(INIT_PROMPT, context, cfg, max_tokens=1024, timeout=60)
+        out = call_llm(ENTITY_PROMPT, context, cfg, max_tokens=1024, timeout=60)
         if isinstance(out, dict) and out.get("error"):
             return []
         # 容错 (2026-08-20): LLM 可能返回对象 {"keywords": [...]} 而非纯数组
@@ -91,10 +97,10 @@ def init_product(product_id: int, product: str, cfg, dry_run: bool = False) -> d
                 "generated": len(fresh), "kws": fresh}
     added = 0
     for k in fresh:
-        if word_pool.add_kw(product_id, k).get("ok"):
+        if word_pool.add_kw(product_id, k, kw_type="entity").get("ok"):
             added += 1
     return {"product": product[:30], "ok": True, "added": added,
-            "existing": len(existing), "kws": fresh[:5]}
+            "kw_type": "entity", "existing": len(existing), "kws": fresh[:5]}
 
 
 if __name__ == "__main__":

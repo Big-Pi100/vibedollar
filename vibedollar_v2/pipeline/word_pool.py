@@ -76,21 +76,27 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
 
 # ── 引用计数核心 ──────────────────────────────────────────
 
-def add_kw(product_id: int, kw: str) -> dict:
-    """M3 生成词进专属词表 (active) + 词池 ref_count+1 (不存在则建行)。"""
+def add_kw(product_id: int, kw: str, kw_type: str = "entity") -> dict:
+    """M3 生成词进专属词表 (active) + 词池 ref_count+1 (不存在则建行)。
+
+    kw_type (2026-09-03 两步召回): 词类型 — entity(实体核心名词, 召回层)/
+    tail(旧混合长尾兼容)/competitor/comment。默认 entity (新生成词都是实体词)。
+    """
     kw = (kw or "").strip()
     if not kw:
         return {"ok": False, "err": "empty kw"}
+    kw_type = kw_type if kw_type in ("entity", "tail", "competitor", "comment") else "entity"
     c = _conn()
     try:
         now = time.strftime("%Y-%m-%d %H:%M:%S")
         cur = c.execute("INSERT OR IGNORE INTO product_keywords "
-                        "(product_id, kw, status, created_at) VALUES (?,?,?,?)",
-                        (product_id, kw, "active", now))
+                        "(product_id, kw, status, kw_type, created_at) "
+                        "VALUES (?,?,?,?,?)",
+                        (product_id, kw, "active", kw_type, now))
         if cur.rowcount == 0:
             # 2026-08-20 修复: 词曾被 remove (status='removed') → INSERT OR IGNORE
             # 撞 UNIQUE 跳过 → 无法复活。回滚场景 (remove 后 add 同一词) 必踩。
-            # 检测到已存在行 → 更新为 active。
+            # 检测到已存在行 → 更新为 active (保留原 kw_type)
             c.execute("UPDATE product_keywords SET status='active' "
                       "WHERE product_id=? AND kw=?", (product_id, kw))
         # ref_count 重算 (INSERT OR IGNORE 不重复计数, 直接聚合最稳)
@@ -173,9 +179,12 @@ def sync_ref_counts() -> dict:
 
 # ── 稳态取词源 ──────────────────────────────────────────
 
-def get_product_kws(product_id: int, limit: int = 30) -> list[str]:
+def get_product_kws(product_id: int, limit: int = 30,
+                    kw_type: str | None = None) -> list[str]:
     """稳态取词源 (v3.1): product_keywords 该产品词 (词池非取词源)。
 
+    kw_type (2026-09-03 两步召回): None=全部 (兼容旧调用); 'entity'=只实体词
+    (召回层主取词); 传其它值按类型过滤。
     A'' (2026-08-29): ORDER BY avg_score — 降权后弱词后置 (词搜优先强词)。
     avg_score 专供降权 (consume_feedback 写) — 低=差 → 排序靠后。
     R-5 (2026-09-02 rereview): 纳入 status='monitor' — 原只认 active —
@@ -184,11 +193,15 @@ def get_product_kws(product_id: int, limit: int = 30) -> list[str]:
     """
     c = _conn()
     try:
-        return [r[0] for r in c.execute(
-            "SELECT kw FROM product_keywords WHERE product_id=? "
-            "AND status IN ('active','monitor') "
-            "ORDER BY (status='monitor') DESC, avg_score DESC, created_at "
-            "LIMIT ?", (product_id, limit)).fetchall()]
+        sql = "SELECT kw FROM product_keywords WHERE product_id=? " \
+              "AND status IN ('active','monitor')"
+        params: list = [product_id]
+        if kw_type:
+            sql += " AND kw_type=?"
+            params.append(kw_type)
+        sql += " ORDER BY (status='monitor') DESC, avg_score DESC, created_at LIMIT ?"
+        params.append(limit)
+        return [r[0] for r in c.execute(sql, params).fetchall()]
     finally:
         c.close()
 

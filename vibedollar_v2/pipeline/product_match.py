@@ -176,6 +176,54 @@ def _lead_text(p: dict) -> str:
     return f"{p.get('title') or ''}\n{(p.get('body') or '')[:8000]}"
 
 
+# ── 两步召回: 需求信号过滤 (2026-09-03 — 设计 two-stage-recruit-design) ──
+# 召回层实体词保证"在谈论这类东西", 信号过滤保证"是潜在客户"。
+# signal_lexicon = 通用需求动机词典 (零 LLM) — 门槛可调 (订阅 signal_min_weight)。
+def _signal_min_weight(sub_id: int, default: int = 25) -> int:
+    """订阅信号门槛 (product_subs.signal_min_weight — 0=不过滤/20=含求建议/
+    25=默认强信号/35=最强两类)。读失败返回 default。"""
+    try:
+        c = _conn()
+        try:
+            r = c.execute(
+                "SELECT signal_min_weight FROM product_subs WHERE id=?",
+                (sub_id,)).fetchone()
+            if r and r[0] is not None:
+                return int(r[0])
+        finally:
+            c.close()
+    except Exception:  # noqa: BLE001 — 列未建/读失败 → 默认
+        pass
+    return default
+
+
+def _signal_filter(posts: list[dict], min_weight: int) -> list[dict]:
+    """对匹配帖做需求信号过滤: 无命中或最大命中 weight < 门槛 → 丢弃。
+
+    命中帖附带 signal (首个最强命中: 类别+短语) — 入池/打分 reason 可追溯。
+    零 LLM (signal_lexicon 纯正则)。"""
+    if min_weight <= 0:
+        return posts  # 门槛 0 = 不过滤 (只实体召回)
+    try:
+        from pipeline.signal_lexicon import match_signals
+    except Exception:  # noqa: BLE001 — 词典不可用 → 不过滤 (保守)
+        return posts
+    out = []
+    for p in posts:
+        text = f"{p.get('title') or ''}\n{(p.get('body') or '')[:4000]}"
+        hits = match_signals(text)
+        if not hits:
+            continue
+        best = max(hits, key=lambda h: h.weight)
+        if best.weight < min_weight:
+            continue
+        p["signal"] = best.category
+        p["signal_phrase"] = best.phrase
+        p["signal_weight"] = best.weight
+        out.append(p)
+    return out
+
+
 def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     """产品侧完整管线: 取词 → 匹配 → 打分 → 入池。返回统计。"""
     from vibedollar_v2.pipeline import word_pool
@@ -189,9 +237,12 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     if pid is None:
         return {"ok": False, "err": "no product_id (M7 前需先建 products)", "sub_id": sub_id}
 
-    # 1. 稳态取词源 = 专属词表 active 词
+    # 1. 稳态取词源 = 专属词表 active 词 (两步召回 2026-09-03: 实体词优先 —
+    #    召回层; 无 entity 词回退全部 (迁移中旧订阅兼容))
     # 2026-08-20 用户定稿: 匹配词数上限 12→30 (批量初始化 25 词全参与, 命中率提升)
-    kws = word_pool.get_product_kws(pid, limit=30)
+    kws = word_pool.get_product_kws(pid, limit=30, kw_type="entity")
+    if not kws:
+        kws = word_pool.get_product_kws(pid, limit=30)
     if not kws:
         # 2026-08-20 Review P0 修复: 空词表自愈 — 自动初始化 25 词 (LLM 生成)
         # (原: 直接跳过 = 新订阅永远 0 候选, 获客链路断裂)
@@ -199,10 +250,11 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
             from vibedollar_v2.pipeline import word_initializer
             init = word_initializer.init_product(pid, info["product"], cfg)
             if init.get("ok") and init.get("added", 0) > 0:
-                kws = word_pool.get_product_kws(pid, limit=30)
+                kws = word_pool.get_product_kws(pid, limit=30, kw_type="entity") \
+                    or word_pool.get_product_kws(pid, limit=30)
                 return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
                         "pooled": 0,
-                        "note": f"词表自动初始化完成 ({init['added']} 词), 下轮开始匹配",
+                        "note": f"实体词表自动初始化完成 ({init['added']} 词), 下轮开始匹配",
                         "t": round(time.time() - t0, 1)}
             return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
                     "pooled": 0, "err": f"词表空, 自动初始化失败: {init.get('reason')}",
@@ -232,6 +284,17 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     if not posts:
         return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
                 "pooled": 0, "t": round(time.time() - t0, 1)}
+    # 两步召回 (2026-09-03): 实体词已召回"在谈这类东西"的帖 → 信号过滤
+    # "是潜在客户" (需求动机 — signal_lexicon 通用词典, 门槛可调)
+    _sig_min = _signal_min_weight(sub_id)
+    _posts_before = len(posts)
+    posts = _signal_filter(posts, _sig_min)
+    if not posts:
+        return {"ok": True, "sub_id": sub_id, "matched": len(posts),
+                "scored": 0, "pooled": 0,
+                "note": f"实体召回 {_posts_before} 帖, 信号过滤 (≥{_sig_min}) 后 0 — 候选非客户表达",
+                "signal_min_weight": _sig_min,
+                "t": round(time.time() - t0, 1)}
 
     # 3. 方案 C (2026-08-22 用户定稿, 见 investigation-scoring-path §6-C):
     #    评分历史 ≥ GRACE_SCORE_THRESHOLD → 交还用户 (raw 入池, 不调系统 LLM)
@@ -293,12 +356,16 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
                 continue
             intent = "strong" if sc >= 60 else "medium" if sc >= 30 else "weak"
             _kwt = kw_type_map.get(_kw, "tail") or "tail"
+            # 两步召回 (2026-09-03): reason 附需求信号 (可追溯, 不覆盖 LLM reason)
+            _reason = str(s.get("reason", "") or "")[:260]
+            if p.get("signal"):
+                _reason = f"{_reason} [信号: {p['signal']}]"
             cur = c.execute(
                 "INSERT OR IGNORE INTO lead_pool "
                 "(sub_id, api_key, url, title, body, subreddit, score, reason, intent, status, created_at, kw, kw_type) "
                 "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (sub_id, info["api_key"], p.get("url") or "", p.get("title") or "",
-                 (p.get("body") or "")[:40000], p.get("sub") or "", sc, s.get("reason", "")[:300], intent,
+                 (p.get("body") or "")[:40000], p.get("sub") or "", sc, _reason, intent,
                  "new", now, _kw, _kwt))
             if cur.rowcount:
                 pooled += 1
@@ -439,12 +506,16 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str], sub_id: int,
                     "VALUES (?,?,?,?)",
                     (sub_id, p.get("url"), sc, now))
             _kwt = kw_type_map.get(_kw, "tail") or "tail"
+            # 两步召回 (2026-09-03): reason 带需求信号 (可追溯)
+            _reason = "候选（未预评分）"
+            if p.get("signal"):
+                _reason = f"候选（未预评分）· 信号: {p['signal']}"
             cur = c.execute(
                 "INSERT OR IGNORE INTO lead_pool "
                 "(sub_id, api_key, url, title, body, subreddit, score, reason, intent, status, created_at, kw, kw_type) "
                 "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (sub_id, info["api_key"], p.get("url") or "", p.get("title") or "",
-                 (p.get("body") or "")[:40000], p.get("sub") or "", sc, "候选（未预评分）", "unknown",
+                 (p.get("body") or "")[:40000], p.get("sub") or "", sc, _reason, "unknown",
                  "new", now, _kw, _kwt))
             if cur.rowcount:
                 pooled += 1
