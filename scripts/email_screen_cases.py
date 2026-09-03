@@ -39,6 +39,104 @@ BLOCK = {"png", "jpg", "jpeg", "gif", "webp", "svg", "example", "domain",
          "support@you", "you@company", "you@your", "you@email"}
 
 
+def _case_meta(name: str) -> dict:
+    """案例库 yaml 元数据 {url, url_source, tagline, description} (R-20 复核用)。
+    同 _case_url 查法 — 返回空 dict = 无案例/无 url。"""
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parent.parent
+    cases_dir = root / "knowledge" / "cases"
+    norm = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+    for cand in (norm, name.lower().replace(" ", "_")):
+        f = cases_dir / f"{cand}.yaml"
+        if f.exists():
+            try:
+                import yaml
+                case = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+                return {"url": str(case.get("url") or "").strip(),
+                        "url_source": str(case.get("url_source") or "").strip(),
+                        "tagline": str(case.get("tagline") or case.get("description") or ""),
+                        "description": str(case.get("description") or "")}
+            except Exception:  # noqa: BLE001
+                return {}
+    idx = cases_dir / "index.yaml"
+    if idx.exists():
+        try:
+            import yaml
+            data = yaml.safe_load(idx.read_text(encoding="utf-8")) or {}
+            items = data.get("cases", data) if isinstance(data, dict) else data
+            for it in items or []:
+                nm = str(it.get("name") or "").lower()
+                if nm == name.lower() or \
+                   (len(name) >= 4 and nm.startswith(name.lower())):
+                    f = cases_dir / f"{it.get('id')}.yaml"
+                    if f.exists():
+                        case = yaml.safe_load(
+                            f.read_text(encoding="utf-8")) or {}
+                        return {"url": str(case.get("url") or "").strip(),
+                                "url_source": str(case.get("url_source") or "").strip(),
+                                "tagline": str(case.get("tagline") or case.get("description") or ""),
+                                "description": str(case.get("description") or "")}
+        except Exception:  # noqa: BLE001
+            return {}
+    return {}
+
+
+_SIG_STOP = {"the", "and", "for", "with", "your", "that", "this", "from",
+             "their", "they", "have", "has", "are", "was", "into", "more"}
+
+
+def _sig_tokens(text: str, n: int = 6) -> list[str]:
+    """身份特征词: 文本中 ≥4 字符非停用词长词 (品牌复核 token 源)。"""
+    out = []
+    for w in re.findall(r"[a-z0-9]{4,}", (text or "").lower()):
+        if w not in _SIG_STOP and w not in out:
+            out.append(w)
+            if len(out) >= n:
+                break
+    return out
+
+
+def _identity_check(name: str, meta: dict, site: str) -> bool:
+    """R-20 (2026-09-03 rereview 收口 — 双源品牌复核): http_verify 自动回填
+    url 只验 HTTP+品牌词 — 同名他司/目录站可命中 (Truebase 教训)。消费端
+    二次复核: 官网首页须含 tagline/description 身份特征 (≥1 token) —
+    纯同名无特征 → 拦截 (疑似同名他司/目录站 — 防错配发信)。人工源
+    (url_source≠http_verify) 豁免 (人工验证过)。返回 True=通过。"""
+    if not meta.get("url_source") == "http_verify":
+        return True
+    tagline = meta.get("tagline") or meta.get("description") or ""
+    toks = _sig_tokens(tagline, 6)
+    if not toks:
+        return True  # 无 tagline/description 可核 — 不拦 (宁勿误杀)
+    text = _fetch(site, timeout=12).lower()
+    if not text:
+        return False  # 页面不可达 → 拦截 (http_verify 源页面已变/挂 — 别用旧凭据)
+    hit = any(t in text for t in toks)
+    if not hit:
+        import time as _tm
+        try:
+            import pathlib as _pl
+            import importlib.util as _iu3
+            _spec3 = _iu3.spec_from_file_location(
+                "marketing_db", str(_pl.Path(__file__).resolve().parent /
+                                    "marketing_db.py"))
+            _mdb3 = _iu3.module_from_spec(_spec3)
+            _spec3.loader.exec_module(_mdb3)
+            _mdb3.init_db()
+            _mk3 = _mdb3.connect()
+            _mk3.execute(
+                "INSERT INTO decisions (action, entity_id, source, verdict, "
+                "reason, created_at) VALUES (?,?,?,?,?,?)",
+                ("官网复核拦截", name, "email_screen_cases", "blocked",
+                 f"{site} 无身份特征 ({toks[:3]}) — 疑似同名他司/目录站 (R-20)",
+                 _tm.strftime("%Y-%m-%d %H:%M:%S")))
+            _mk3.commit()
+            _mk3.close()
+        except Exception:  # noqa: BLE001 — 留痕失败不阻断拦截
+            pass
+    return hit
+
+
 def _case_url(name: str) -> str:
     """案例库官网 URL (knowledge/cases/{id}.yaml → url 字段)。
 
@@ -359,8 +457,15 @@ def main():
             continue
         found = {}  # 2026-09-01 修: 每案例重置 — else 分支 (url 空) 不赋值
                     # 残留上一个案例结果 → 串案例 (Notion Forms 显示 Truebase 邮箱)
-        site = _case_url(name)
+        meta = _case_meta(name)
+        site = meta.get("url") or _case_url(name)
         if site:
+            # R-20 (2026-09-03): http_verify 源双源品牌复核 (同名他司/目录站拦截)
+            if not _identity_check(name, meta, site):
+                print(f"SKIP {name}: 官网复核失败 — {site} 无身份特征"
+                      f" (R-20 — 疑似同名他司/目录站)")
+                results[name] = []
+                continue
             # v2: 基于案例库官网 URL (正确官网 — 不猜域名) + 多路径
             paths = ("/", "/contact", "/contact-us", "/support",
                      "/privacy", "/about", "/team")

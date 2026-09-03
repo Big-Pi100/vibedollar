@@ -193,12 +193,71 @@ def _obj_hash(obj: str) -> str:
     return hashlib.md5(norm.encode("utf-8")).hexdigest()
 
 
+def _fetch_comp(args) -> list[dict]:
+    """comp 端入料 (2026-09-03 rereview 收口 — 设计 3+1 端 comp_01):
+    读 fetch_competitor_leads 产物 (data/competitor-subscriptions-data-full.json
+    — comp_01 竞品讨论全字段) → 每帖 LLM 判"对竞品工具的抱怨/缺陷"
+    (F5Bot/Syften 被封/漏线索/定价 — vibedollar 潜在客户痛点) →
+    objection_kb source='comp' (A4 竞品弱点素材 — objection_kb_export.
+    competitor 消费 — 原 builder 从不写 comp → 占位)。
+    数据缺失 → 跳过并提示先跑 fetch_competitor_leads (不降级不伪造)。"""
+    f = getattr(args, "comp_file", "") or os.path.join(ROOT, "data",
+        "competitor-subscriptions-data-full.json")
+    if not os.path.exists(f):
+        print(f"  ⏭️ comp 数据缺失: {f} — 先跑 fetch_competitor_leads.py (跳过)")
+        return []
+    try:
+        leads = json.loads(open(f, encoding="utf-8").read())
+    except Exception as e:  # noqa: BLE001
+        print(f"  ⏭️ comp 数据读取失败: {str(e)[:60]} (跳过)")
+        return []
+    n_checked = n_obj = 0
+    out = []
+    for l in reversed(leads):  # 追加序 = 新到先
+        if len(out) >= getattr(args, "comp_limit", 12):
+            break
+        url = str(l.get("url") or "")
+        title = str(l.get("title") or "")
+        body = str(l.get("body") or l.get("selftext") or "")[:800]
+        if not url or not (title or body):
+            continue
+        comp = str(l.get("comp") or "")
+        n_checked += 1
+        ctx = (f"主题: {title}\n正文: {body[:800]}"
+               + (f"\n(竞品工具背景: 讨论对象 {comp})" if comp else ""))
+        try:
+            j = _llm_json(JUDGE_PROMPT, ctx, max_tokens=150)
+            if not j.get("objection"):
+                continue
+            r = _llm_json(DRAFT_PROMPT, ctx, max_tokens=300)
+        except SystemExit:
+            raise
+        except Exception as e:  # noqa: BLE001
+            print(f"  ⚠️ comp 提炼失败: {str(e)[:60]}")
+            continue
+        n_obj += 1
+        out.append({
+            "category": r.get("category") or j.get("category") or "功能",
+            "objection": (r.get("objection") or "")[:500],
+            "solution": (r.get("solution") or "")[:1000],
+            "evidence_urls": r.get("evidence_urls") or [url],
+            "source_sub": str(l.get("subreddit") or ""),
+            "source": "comp",
+            "source_id": "",
+        })
+    print(f"  comp 端: 检查 {n_checked} 帖 → 抱怨 {n_obj} 条")
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="objection_kb_builder")
     ap.add_argument("--limit", type=int, default=30, help="每 sub 每词帖数上限")
     ap.add_argument("--subr", default=",".join(DEFAULT_SUBREDDITS),
                     help="定向 subreddit (逗号分隔)")
     ap.add_argument("--dry-run", action="store_true", help="不写库")
+    ap.add_argument("--comp-file", default="", help="comp_01 数据文件路径")
+    ap.add_argument("--comp-limit", type=int, default=12,
+                    help="comp 端每轮处理帖数上限")
     args = ap.parse_args()
 
     from vibedollar_v2.pipeline.db import db_conn  # PG (inbound)
@@ -243,7 +302,10 @@ def main() -> None:
             "source": "community",
         })
 
-    # ④ inbound 筛选 (source=inbound — 高置信)
+    # ④ comp 端入料 (comp_01 竞品抱怨 — source='comp' — 2026-09-03)
+    candidates += _fetch_comp(args)
+
+    # ⑤ inbound 筛选 (source=inbound — 高置信)
     for m in _fetch_inbound(pg, mk):
         ctx = f"主题: {m['subject']}\n回复:\n{m['body'][:1000]}"
         try:
@@ -264,7 +326,7 @@ def main() -> None:
             "source_id": str(m["id"]),
         })
 
-    # ⑤ 落表 (hash 去重)
+    # ⑥ 落表 (hash 去重)
     for c in candidates:
         if not c["objection"]:
             continue
