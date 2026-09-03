@@ -1,0 +1,676 @@
+/**
+ * vibedollar App — 产品描述 → 客户线索 可视化工作台。
+ *
+ * 架构（设计文档 docs/leads-workbench-ui-design-20260903.md）:
+ *   纯前端零后端改动 — 直连 MCP (mcp.vibedollar.net/mcp) —
+ *   复用 site/js/mcp-client.js 与 account 的 key 安全约定。
+ *
+ * 流程: key 门 → 订阅管理(vibe_subscribe/list_subs) → 线索工作台
+ *   (vibe_leads 领取 → 卡片列表 → 详情抽屉 → vibe_submit_score 评分:
+ *   相关/不相关/批量 → 成交 vibe_mark_leads)。
+ *
+ * 关键语义 (后端契约 — UI 必须呈现):
+ *   - vibe_leads 领取 = sent (待评分) — 未评分会锁下一批 (locked+pending)。
+ *   - 评分 relevant → 计配额(free 30/月 demo, 超额 $0.05/条钱包)。
+ *   - source_status: locked(有待评) / waiting(池空) / exhausted(清空等下次)。
+ *   - 双语: site/js/i18n.js (zh/en — 下拉切换, localStorage 记忆)。
+ */
+(function () {
+  'use strict';
+
+  var MCP_ENDPOINT = 'https://mcp.vibedollar.net/mcp';
+  var KEY_STORAGE = 'vibedollar_api_key';
+  var POLL_SUBS_MS = 30000;       // 订阅列表轮询
+  var POLL_ANALYZE_MS = 60000;    // 新订阅分析中轮询(慢)
+  var LEADS_PAGE = 20;
+
+  var state = {
+    apiKey: '',
+    balance: null,
+    subs: [],
+    subTimer: null,
+    curSub: null,        // 当前工作台订阅 {id, product, ...}
+    leads: [],           // 当前工作台线索 [{id, verdict:null|'relevant'|'irrelevant', ...}]
+    fetching: false,
+  };
+
+  var els = {};
+  var mcp = null;
+
+  // ── 工具 ─────────────────────────────────────────────
+  function $(id) {
+    return document.getElementById(id);
+  }
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function fmt(t) {
+    return t ? String(t).slice(0, 16) : '—';
+  }
+  function maskKey(k) {
+    k = String(k || '');
+    return k.length <= 8 ? k : k.slice(0, 8) + '…';
+  }
+  function T(key, vars) {
+    return window.I18n ? window.I18n.t(key, vars) : key;
+  }
+  function setMsg(id, text, isErr) {
+    var el = $(id);
+    if (!el) return;
+    el.textContent = text || '';
+    el.className = 'msg' + (isErr ? ' err' : ' ok');
+  }
+  function clearMsg(id) {
+    var el = $(id);
+    if (el) el.className = 'msg';
+  }
+  function toast(text, kind) {
+    // 复用账户页无 toast — 用顶部 msg 风格: 显示在 sub-msg (轻量)
+    var el = $('sub-msg');
+    if (el) {
+      el.textContent = text || '';
+      el.className = 'msg ' + (kind === 'err' ? 'err' : 'ok');
+      setTimeout(function () { el.className = 'msg'; }, 4000);
+    }
+  }
+  function busy(btn, on, text) {
+    if (!btn) return;
+    if (on) {
+      btn.dataset.orig = btn.textContent;
+      btn.textContent = text || '…';
+      btn.disabled = true;
+    } else {
+      btn.textContent = btn.dataset.orig || btn.textContent;
+      btn.disabled = false;
+    }
+  }
+
+  // ── MCP 调用封装 ─────────────────────────────────────
+  function initMcp() {
+    mcp = new window.McpClient(MCP_ENDPOINT, {
+      headers: function () {
+        var h = {};
+        if (state.apiKey) h['Authorization'] = 'Bearer ' + state.apiKey;
+        return h;
+      },
+    });
+    return mcp.initialize().catch(function (err) {
+      console.warn('[app] MCP init failed:', err && err.message ? err.message : err);
+    });
+  }
+  async function call(name, args) {
+    if (!mcp) await initMcp();
+    var res = await mcp.callTool(name, args || {});
+    return res || {};
+  }
+
+  // ── 语言 ─────────────────────────────────────────────
+  function applyLang() {
+    if (!window.I18n) return;
+    var map = [
+      ['pgTitle', 'app.title'], ['pgTag', 'app.tagline'],
+      ['authNeedKey', 'auth.needKey'], ['authDesc', 'auth.needKey'],
+      ['authPasteLbl', 'auth.pasteKey'], ['auth-submit', 'auth.submitKey'],
+      ['auth-register', 'auth.register'], ['subNewTitle', 'sub.new'],
+      ['subNewDesc', 'sub.new'], ['subDescLbl', 'sub.descLabel'],
+      ['sub-desc-hint', 'sub.descHint'], ['sub-comp-lbl', 'sub.competitorKw'],
+      ['sub-create', 'sub.create'],
+    ];
+    map.forEach(function (pair) {
+      var el = $(pair[0]);
+      if (el) el.textContent = T(pair[1]);
+    });
+    $('sub-desc').placeholder = T('sub.descPh');
+    document.title = T('app.title');
+    // nav 高亮当前页
+    document.querySelectorAll('header.site nav a').forEach(function (a) {
+      a.style.color = a.getAttribute('href') === '/app.html' ? '#fff' : '';
+      if (a.getAttribute('href') === '/app.html') a.style.fontWeight = '700';
+    });
+    // 语言按钮高亮
+    var cur = window.I18n.getLang();
+    document.querySelectorAll('#langSw button').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-lang') === cur);
+    });
+    // 动态区重渲 (若有数据)
+    if (state.apiKey) {
+      if (state.curSub) renderWorkbench();
+      else renderSubs();
+    }
+    renderTopStats();
+  }
+
+  function bindLang() {
+    document.querySelectorAll('#langSw button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        window.I18n.setLang(this.getAttribute('data-lang'));
+        applyLang();
+      });
+    });
+  }
+
+  // ── 顶部统计条 (余额/配额) ───────────────────────────
+  function renderTopStats() {
+    var el = $('topStats');
+    if (!el) return;
+    if (!state.apiKey) { el.innerHTML = ''; return; }
+    var b = state.balance || {};
+    var q = b.quota || {};
+    var tier = esc(b.tier || 'free');
+    var credit = Number(b.credit_usd || 0).toFixed(2);
+    var qUsed = q.used != null ? q.used : '–';
+    var qLimit = q.limit != null ? q.limit : '–';
+    var out =
+      '<span class="stat">' + esc(T('top.tier')) + ' <b>' + tier + '</b></span>' +
+      '<span class="stat">' + esc(T('top.balance')) + ' <b>$' + credit + '</b></span>' +
+      '<span class="stat">' + esc(T('top.quota')) + ' <b>' + esc(qUsed) + '/' + esc(qLimit) + '</b></span>' +
+      '<button class="btn ghost sm" id="top-logout">' + esc(T('top.logout')) + '</button>';
+    el.innerHTML = out;
+    var lo = $('top-logout');
+    if (lo) lo.addEventListener('click', logout);
+  }
+
+  // ── 视图切换 ─────────────────────────────────────────
+  function showView(name) {
+    ['auth', 'subs', 'wb'].forEach(function (v) {
+      var el = $('view-' + v);
+      if (el) el.classList.toggle('on', v === name);
+    });
+  }
+
+  // ── Key 门 ───────────────────────────────────────────
+  function gate() {
+    var key = '';
+    try { key = sessionStorage.getItem(KEY_STORAGE) || ''; } catch (e) { /* ignore */ }
+    state.apiKey = key;
+    if (!key) {
+      showView('auth');
+      applyLang();
+      return;
+    }
+    initMcp().then(loadDashboard);
+  }
+
+  function handleAuthSubmit() {
+    var key = ($('auth-key') && $('auth-key').value || '').trim();
+    if (!key) { setMsg('auth-msg', T('auth.needKey'), true); return; }
+    state.apiKey = key;
+    try { sessionStorage.setItem(KEY_STORAGE, key); } catch (e) { /* ignore */ }
+    initMcp().then(function () {
+      return call('vibe_balance', {}).then(function (r) {
+        if (r && r.ok) {
+          state.balance = r;
+          applyLang();
+          loadDashboard();
+        } else {
+          // key 无效
+          setMsg('auth-msg', T('auth.invalid'), true);
+          state.apiKey = '';
+          try { sessionStorage.removeItem(KEY_STORAGE); } catch (e2) { /* ignore */ }
+        }
+      });
+    });
+  }
+
+  function logout() {
+    state.apiKey = '';
+    state.subs = [];
+    state.curSub = null;
+    state.leads = [];
+    stopSubTimer();
+    try {
+      sessionStorage.removeItem(KEY_STORAGE);
+    } catch (e) { /* ignore */ }
+    $('auth-key').value = '';
+    setMsg('auth-msg', '');
+    showView('auth');
+    applyLang();
+  }
+
+  // ── 订阅管理 ─────────────────────────────────────────
+  async function loadDashboard() {
+    stopSubTimer();
+    try {
+      var bal = await call('vibe_balance', {});
+      if (bal && bal.ok) state.balance = bal;
+    } catch (e) { /* ignore */ }
+    await loadSubs();
+    showView('subs');
+    renderTopStats();
+    applyLang();
+    startSubTimer();
+  }
+
+  async function loadSubs(silent) {
+    try {
+      var r = await call('vibe_list_subs', {});
+      if (r && r.ok) {
+        state.subs = (r.data && r.data.subscriptions) || [];
+        renderSubs();
+      } else if (!silent) {
+        toast((r && (r.error || r.error_en)) || T('common.error'), 'err');
+      }
+    } catch (e) {
+      if (!silent) toast((e && e.message) || T('common.error'), 'err');
+    }
+  }
+
+  function renderSubs() {
+    var list = $('sub-list');
+    if (!list) return;
+    var count = state.subs.length;
+    $('sub-subcount').textContent = count + ' ' + T('sub.count');
+    if (!state.subs.length) {
+      list.innerHTML = '<div class="empty"><b>' + esc(T('sub.empty')) + '</b></div>';
+      return;
+    }
+    list.innerHTML = state.subs.map(function (s) {
+      var st = s.status === 'active' ? 'active' : (s.status === 'cancelled' ? 'cancelled' : 'pending');
+      var stTxt = s.status === 'active' ? T('sub.active') : (s.status === 'cancelled' ? T('sub.cancelled') : T('sub.pending'));
+      var lastRun = s.last_run_at ? fmt(s.last_run_at) : T('sub.never');
+      var newLeads = Number(s.new_leads || 0);
+      return '<div class="subcard" data-sid="' + s.id + '">' +
+        (newLeads > 0 && s.status === 'active' ? '<span class="badge-new">' + newLeads + ' ' + esc(T('lead.inPool')) + '</span>' : '') +
+        '<div class="p">' + esc(s.product) + '</div>' +
+        '<div class="meta">' +
+        '<span class="st ' + st + '">' + esc(stTxt) + '</span>' +
+        ' · ' + esc(T('sub.newLeads')) + ': <b>' + newLeads + '</b>' +
+        ' · ' + esc(T('sub.totalLeads')) + ': <b>' + esc(s.total_leads != null ? s.total_leads : '–') + '</b>' +
+        '<br>' + esc(T('sub.lastRun')) + ': <b>' + esc(lastRun) + '</b>' +
+        ' · ' + esc(T('sub.createdAt')) + ': ' + esc(fmt(s.created_at)) +
+        '</div></div>';
+    }).join('');
+    list.querySelectorAll('.subcard').forEach(function (card) {
+      card.addEventListener('click', function () {
+        var sid = Number(card.getAttribute('data-sid'));
+        openWorkbench(sid);
+      });
+    });
+  }
+
+  function startSubTimer() {
+    stopSubTimer();
+    state.subTimer = setInterval(function () {
+      if (!state.curSub) loadSubs(true);
+    }, POLL_SUBS_MS);
+  }
+  function stopSubTimer() {
+    if (state.subTimer) {
+      clearInterval(state.subTimer);
+      state.subTimer = null;
+    }
+  }
+
+  async function handleCreateSub() {
+    var desc = ($('sub-desc') && $('sub-desc').value || '').trim();
+    var cn = (desc.match(/[\u4e00-\u9fff]/g) || []).length;
+    var words = (desc.split(/\s+/).filter(function (w) { return /[A-Za-z0-9]/.test(w); })).length;
+    if (cn < 20 && words < 20) {
+      setMsg('sub-msg', T('sub.descTooShort'), true);
+      return;
+    }
+    clearMsg('sub-msg');
+    var btn = $('sub-create');
+    busy(btn, true, T('sub.creating'));
+    try {
+      var r = await call('vibe_subscribe', {
+        product: desc,
+        enable_competitor_kw: !!$('sub-comp').checked,
+        track_type: 'outreach',
+      });
+      if (r && r.ok) {
+        setMsg('sub-msg', T('sub.created'), false);
+        $('sub-desc').value = '';
+        await loadSubs(true);
+        // 新订阅分析中 — 延长轮询 (60s)
+        stopSubTimer();
+        state.subTimer = setInterval(function () {
+          if (!state.curSub) loadSubs(true);
+        }, POLL_ANALYZE_MS);
+      } else {
+        var e = (r && r.error) || (r && r.error_en) || T('common.error');
+        setMsg('sub-msg', esc(e), true);
+        if (r && r.subscription_id) {
+          // 重复订阅 — 给跳转
+          toast(T('sub.dup') + ' (id=' + r.subscription_id + ')', 'err');
+        }
+      }
+    } catch (e2) {
+      setMsg('sub-msg', (e2 && e2.message) || T('common.error'), true);
+    } finally {
+      busy(btn, false);
+    }
+  }
+
+  // ── 线索工作台 ───────────────────────────────────────
+  async function openWorkbench(sid) {
+    var s = null;
+    state.subs.forEach(function (x) { if (x.id === sid) s = x; });
+    if (!s) { await loadSubs(true); state.subs.forEach(function (x) { if (x.id === sid) s = x; }); }
+    if (!s) return;
+    state.curSub = s;
+    state.leads = [];
+    showView('wb');
+    applyLang();
+    renderWorkbench();
+    await fetchLeads();
+  }
+
+  function renderWorkbench() {
+    var s = state.curSub;
+    if (!s) return;
+    var head = $('wbHead');
+    var st = s.status === 'active' ? 'active' : (s.status === 'cancelled' ? 'cancelled' : 'pending');
+    var stTxt = s.status === 'active' ? T('sub.active') : (s.status === 'cancelled' ? T('sub.cancelled') : T('sub.pending'));
+    var pendingN = state.leads.filter(function (l) { return !l.verdict; }).length;
+    var relN = state.leads.filter(function (l) { return l.verdict === 'relevant'; }).length;
+    var irrN = state.leads.filter(function (l) { return l.verdict === 'irrelevant'; }).length;
+    head.innerHTML =
+      '<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">' +
+      '<div><div class="product">' + esc(s.product) + '</div>' +
+      '<div style="margin-top:4px;color:var(--muted);font-size:12.5px">' +
+      '<span class="st ' + st + '">' + esc(stTxt) + '</span>' +
+      ' · id ' + s.id + ' · ' + esc(T('sub.createdAt')) + ' ' + esc(fmt(s.created_at)) +
+      '</div></div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+      '<button class="btn sm" id="wb-back">' + esc(T('lead.back')) + '</button>' +
+      (s.status === 'active' ? '<button class="btn ok sm" id="wb-fetch">' + esc(T('lead.fetch')) + '</button>' : '') +
+      '<button class="btn danger sm" id="wb-cancel">' + esc(T('sub.cancel')) + '</button>' +
+      '</div></div>' +
+      '<div class="mini-stats">' +
+      '<div class="mini-stat"><div class="lbl">' + esc(T('lead.inPool')) + '</div><div class="num">' + (Number(s.new_leads || 0)) + '</div></div>' +
+      '<div class="mini-stat"><div class="lbl">' + esc(T('lead.todo')) + '</div><div class="num todo">' + pendingN + '</div></div>' +
+      '<div class="mini-stat"><div class="lbl">' + esc(T('lead.relevant')) + '</div><div class="num rel">' + relN + '</div></div>' +
+      '<div class="mini-stat"><div class="lbl">' + esc(T('lead.irrelevant')) + '</div><div class="num irr">' + irrN + '</div></div>' +
+      '</div>';
+    $('wb-back').addEventListener('click', function () { backToSubs(); });
+    var fetchBtn = $('wb-fetch');
+    if (fetchBtn) fetchBtn.addEventListener('click', function () { fetchLeads(); });
+    var cancelBtn = $('wb-cancel');
+    if (cancelBtn) cancelBtn.addEventListener('click', handleCancelSub);
+    renderLeadList();
+    applyLang(); // nav 高亮等
+  }
+
+  function backToSubs() {
+    state.curSub = null;
+    state.leads = [];
+    showView('subs');
+    loadSubs(true);
+    renderTopStats();
+    startSubTimer();
+  }
+
+  async function fetchLeads() {
+    var s = state.curSub;
+    if (!s || state.fetching) return;
+    state.fetching = true;
+    var btn = $('wb-fetch');
+    if (btn) busy(btn, true, T('lead.fetching'));
+    try {
+      var r = await call('vibe_leads', { subscription_id: s.id, limit: LEADS_PAGE });
+      if (r && r.ok) {
+        var d = r.data || {};
+        var fresh = d.posts || [];
+        var pending = d.pending || [];
+        // 新领取 → 加入列表 (待评分)
+        fresh.forEach(function (p) {
+          // 去重 (避免重复领取/刷新重复)
+          var dup = state.leads.some(function (x) { return x.id === p.id; });
+          if (!dup) state.leads.unshift({ id: p.id, verdict: null, ...p });
+        });
+        // locked → 已领待评分 (后端找回, 字段少) — 补进列表
+        if (d.source_status === 'locked') {
+          pending.forEach(function (p) {
+            var dup = state.leads.some(function (x) { return x.id === p.id; });
+            if (!dup) state.leads.unshift({ id: p.id, verdict: null, ...p });
+          });
+          if (pending.length) {
+            toast(T('lead.pending', { n: pending.length }), 'err');
+          }
+        }
+        // 刷新订阅 new_leads 计数
+        s.new_leads = 0;
+        renderWorkbench();
+        if (!fresh.length && !pending.length) {
+          var msg = d.source_status === 'waiting' || d.source_status === 'exhausted'
+            ? T('lead.noNew') : T('lead.noNew');
+          toast(msg, 'err');
+        }
+      } else {
+        toast((r && (r.error || r.error_en)) || T('common.error'), 'err');
+      }
+    } catch (e) {
+      toast((e && e.message) || T('common.error'), 'err');
+    } finally {
+      state.fetching = false;
+      if (btn) busy(btn, false);
+    }
+  }
+
+  function renderLeadList() {
+    var list = $('lead-list');
+    if (!list) return;
+    var leads = state.leads;
+    if (!leads.length) {
+      list.innerHTML = '<div class="empty"><b>' + esc(T('lead.empty')) + '</b></div>';
+      renderBatchBar();
+      return;
+    }
+    list.innerHTML = leads.map(function (l) {
+      var verdict = l.verdict;
+      var kwType = l.kw_type || 'tail';
+      var kwLbl = kwType === 'competitor' ? T('lead.kwCompetitor') : (kwType === 'comment' ? T('lead.kwComment') : T('lead.kwTail'));
+      var kwTagCls = kwType === 'competitor' ? 'competitor' : (kwType === 'comment' ? 'comment' : 'tail');
+      var intent = (l.intent && l.intent.level) || '';
+      var heat = l.heat_score != null ? ('👍' + esc(l.heat_score) + (l.heat_comments ? ' 💬' + esc(l.heat_comments) : '')) : '';
+      var doneCls = verdict === 'relevant' ? 'done-rel' : (verdict === 'irrelevant' ? 'done-irr' : '');
+      var verdictTag = verdict === 'relevant'
+        ? '<span class="st active">' + esc(T('lead.relevant')) + '</span>'
+        : (verdict === 'irrelevant' ? '<span class="st cancelled">' + esc(T('lead.irrelevant')) + '</span>' : '');
+      var bodyPreview = l.body ? String(l.body).slice(0, 160) : '';
+      return '<div class="lead ' + doneCls + '" data-id="' + l.id + '">' +
+        '<div style="display:flex;gap:8px;align-items:flex-start">' +
+        '<span class="sel"><input type="checkbox" data-id="' + l.id + '"' + (verdict ? ' disabled' : '') + '></span>' +
+        '<div style="flex:1;min-width:0">' +
+        '<div class="lt" data-id="' + l.id + '">' + esc(l.title || '(untitled)') + ' ' + verdictTag + '</div>' +
+        (bodyPreview ? '<div style="color:var(--muted);font-size:12.5px;margin-top:4px;max-height:44px;overflow:hidden">' + esc(bodyPreview) + '</div>' : '') +
+        '<div class="lmeta">' +
+        '<span class="tag sub">r/' + esc(l.subreddit || '?') + '</span>' +
+        '<span class="tag ' + kwTagCls + '">' + esc(kwLbl) + '</span>' +
+        (l.score != null
+          ? '<span title="' + esc(T('lead.score')) + ' ' + esc(l.score) + '">' + esc(T('lead.score')) + ' <span class="scbar"><i style="width:' + Math.min(100, Number(l.score)) + '%"></i></span> ' + esc(l.score) + '</span>'
+          : '') +
+        (intent ? '<span>' + esc(T('lead.intent')) + ': ' + esc(intent) + '</span>' : '') +
+        (heat ? '<span>' + heat + '</span>' : '') +
+        (l.found_at ? '<span>' + esc(T('lead.foundAt')) + ' ' + esc(fmt(l.found_at)) + '</span>' : '') +
+        '</div>' +
+        '<div class="lacts">' +
+        (verdict ? ''
+          : '<button class="btn ok sm act-rel" data-id="' + l.id + '">✓ ' + esc(T('lead.relevant')) + '</button>' +
+            '<button class="btn sm act-irr" data-id="' + l.id + '" style="background:#ff6b6b;color:#fff">✗ ' + esc(T('lead.irrelevant')) + '</button>') +
+        '<button class="btn ghost sm act-detail" data-id="' + l.id + '">' + esc(T('lead.detail')) + '</button>' +
+        (l.url ? '<a class="btn ghost sm" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a>' : '') +
+        '</div></div></div></div>';
+    }).join('');
+    // 事件
+    list.querySelectorAll('.lt, .act-detail').forEach(function (n) {
+      n.addEventListener('click', function () { openDetail(Number(n.getAttribute('data-id'))); });
+    });
+    list.querySelectorAll('.act-rel').forEach(function (b) {
+      b.addEventListener('click', function () { scoreLead(Number(b.getAttribute('data-id')), 'relevant'); });
+    });
+    list.querySelectorAll('.act-irr').forEach(function (b) {
+      b.addEventListener('click', function () { scoreLead(Number(b.getAttribute('data-id')), 'irrelevant'); });
+    });
+    list.querySelectorAll('.sel input').forEach(function (cb) {
+      cb.addEventListener('change', renderBatchBar);
+    });
+    renderBatchBar();
+  }
+
+  // ── 批量评分 ─────────────────────────────────────────
+  function selectedIds() {
+    var ids = [];
+    document.querySelectorAll('#lead-list .sel input:checked').forEach(function (cb) {
+      ids.push(Number(cb.getAttribute('data-id')));
+    });
+    return ids;
+  }
+  function renderBatchBar() {
+    var bar = $('batchBar');
+    if (!bar) return;
+    var ids = selectedIds();
+    var info = $('batchInfo');
+    if (!ids.length) {
+      bar.classList.remove('on');
+      return;
+    }
+    bar.classList.add('on');
+    info.textContent = T('batch.selected', { n: ids.length });
+    $('batch-rel').onclick = function () { batchScore('relevant'); };
+    $('batch-irr').onclick = function () { batchScore('irrelevant'); };
+    $('batch-clear').onclick = function () {
+      document.querySelectorAll('#lead-list .sel input:checked').forEach(function (cb) { cb.checked = false; });
+      renderBatchBar();
+    };
+  }
+  async function batchScore(verdict) {
+    var ids = selectedIds();
+    if (!ids.length) return;
+    await submitScores(ids.map(function (id) {
+      return { id: id, verdict: verdict, score: verdict === 'relevant' ? 90 : 10, reason: verdict === 'relevant' ? 'batch relevant' : 'batch irrelevant' };
+    }));
+  }
+
+  // ── 单条评分 ────────────────────────────────────────
+  async function scoreLead(id, verdict) {
+    await submitScores([{
+      id: id, verdict: verdict,
+      score: verdict === 'relevant' ? 90 : 10,
+      reason: verdict === 'relevant' ? 'relevant on web' : 'irrelevant on web',
+    }]);
+  }
+
+  async function submitScores(scores) {
+    try {
+      var r = await call('vibe_submit_score', { scores: scores });
+      if (r && r.ok) {
+        // 本地更新状态
+        scores.forEach(function (sc) {
+          state.leads.forEach(function (l) {
+            if (l.id === sc.id) l.verdict = sc.verdict;
+          });
+        });
+        toast(T('lead.scoredOk'), 'ok');
+        renderWorkbench();
+        await loadBalanceLight();
+      } else {
+        var err = (r && r.error) || (r && r.error_en) || T('common.error');
+        // 配额相关错误保留后端语义
+        toast(esc(err), 'err');
+      }
+    } catch (e) {
+      toast((e && e.message) || T('common.error'), 'err');
+    }
+  }
+
+  // ── 取消订阅 ─────────────────────────────────────────
+  function handleCancelSub() {
+    var s = state.curSub;
+    if (!s) return;
+    if (!window.confirm(T('sub.cancelConfirm'))) return;
+    call('vibe_unsubscribe', { subscription_id: s.id }).then(function (r) {
+      if (r && r.ok) {
+        toast(T('sub.cancelledOk'), 'ok');
+        backToSubs();
+      } else {
+        toast((r && (r.error || r.error_en)) || T('common.error'), 'err');
+      }
+    });
+  }
+
+  // ── 详情抽屉 ─────────────────────────────────────────
+  async function openDetail(id) {
+    var lead = null;
+    state.leads.forEach(function (l) { if (l.id === id) lead = l; });
+    if (!lead) return;
+    var body = lead.body || T('lead.noBody');
+    var reason = lead.reason || '';
+    var kwType = lead.kw_type || 'tail';
+    var kwLbl = kwType === 'competitor' ? T('lead.kwCompetitor') : (kwType === 'comment' ? T('lead.kwComment') : T('lead.kwTail'));
+    $('dTitle').textContent = lead.title || '(untitled)';
+    $('dBody').innerHTML =
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">' +
+      '<span class="tag sub">r/' + esc(lead.subreddit || '?') + '</span>' +
+      '<span class="tag ' + esc(kwType === 'competitor' ? 'competitor' : (kwType === 'comment' ? 'comment' : 'tail')) + '">' + esc(kwLbl) + '</span>' +
+      (lead.score != null ? '<span class="tag sub">' + esc(T('lead.score')) + ' ' + esc(lead.score) + '</span>' : '') +
+      (lead.found_at ? '<span class="tag sub">' + esc(fmt(lead.found_at)) + '</span>' : '') +
+      '</div>' +
+      (lead.url ? '<div class="fld">' + esc(T('lead.openReddit')) + '</div><div><a href="' + esc(lead.url) + '" target="_blank" rel="noopener">' + esc(lead.url) + '</a></div>' : '') +
+      (reason ? '<div class="fld">' + esc(T('lead.reason')) + '</div><pre class="body" style="color:var(--muted);font-size:12.5px">' + esc(reason) + '</pre>' : '') +
+      '<div class="fld">' + esc(T('lead.body')) + '</div><pre class="body">' + esc(body) + '</pre>';
+    openDrawer();
+  }
+
+  // ── 抽屉 ─────────────────────────────────────────────
+  function openDrawer() {
+    $('overlay').classList.add('on');
+    $('drawer').classList.add('on');
+  }
+  function closeDrawer() {
+    $('overlay').classList.remove('on');
+    $('drawer').classList.remove('on');
+  }
+
+  // ── 余额轻刷新 ───────────────────────────────────────
+  async function loadBalanceLight() {
+    try {
+      var r = await call('vibe_balance', {});
+      if (r && r.ok) {
+        state.balance = r;
+        renderTopStats();
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  // ── 绑定 ─────────────────────────────────────────────
+  function bindEvents() {
+    $('auth-submit').addEventListener('click', handleAuthSubmit);
+    $('auth-key').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') handleAuthSubmit();
+    });
+    $('sub-create').addEventListener('click', handleCreateSub);
+    $('dClose').addEventListener('click', closeDrawer);
+    $('overlay').addEventListener('click', closeDrawer);
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeDrawer();
+    });
+    bindLang();
+  }
+
+  function init() {
+    bindEvents();
+    if (!window.McpClient) {
+      showView('auth');
+      var m = $('authNeedKey');
+      if (m) m.textContent = 'Client library failed to load. Please reload.';
+      return;
+    }
+    if (!window.I18n) {
+      // i18n 缺失 — 兜底 en
+      window.I18n = { setLang: function () {}, t: function (k) { return k; }, getLang: function () { return 'en'; } };
+    } else {
+      window.I18n.setLang(window.I18n.detect());
+    }
+    gate();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
