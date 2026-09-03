@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import re
 import sys
 import time
@@ -51,6 +52,59 @@ V4_4_PROMPT = """你是 B2B 敲门砖邮件写手。按 v4.4 模板生成一封�
   - 禁止: URL/链接、营销话术、AI 味措辞、重复句式、em dash (—) — 用逗号/句号代替
   - 句1 不提"我"; 披露只由 "public Reddit threads" 承担
   - 只输出邮件全文（含 Subject 行和正文——不要其他解释）"""
+
+# D5-v2 (2026-09-03 用户定稿 — 文案对照组): 4T 骨架固定 — 受控风格变体 —
+# 维度: 开场角度 (证据开场=默认 v4.4 / 痛点共鸣) × CTA (低压力出口=默认 /
+# 具体邀约)。A2 按 creation_params d2_copy_weights (版本化) 加权轮换 →
+# decision_log.copy_style 记档 → feedback_loop D5 按风格归因回复率 → 调权。
+# (对照组 = 风格×产品矩阵 — 冷邮不重复触达 — 回复率差异归因到写法)
+STYLES = {
+    "evidence_low": "",  # 默认 = v4.4 原样 (证据开场 + 低压力出口)
+    "evidence_call": """
+
+风格变体 (evidence_call — 证据开场 + 具体邀约):
+  - 4T 其余照旧 — 仅 句4 改为具体邀约替代软 CTA:
+    "Want a quick walkthrough of the recent threads? Happy to grab 15
+     minutes and show you the actual posts behind these — or if this
+     isn't relevant, just say so and I won't write again."
+  - 其余硬约束不变 (英文/50-125 词/无 URL/AI 味/em dash)""",
+    "pain_low": """
+
+风格变体 (pain_low — 痛点共鸣开场 + 低压力出口):
+  - 句1 改为痛点共鸣开场 (提炼买家在证据帖里自己说过的话 — 不提我 —
+    披露仍由 "public Reddit threads" 承担):
+    "\"{买家群体} keep saying the same thing in public threads — {their
+     own pain words from the evidence, condensed} —\""
+  - 句4 保持默认低压力出口 — 其余 4T 照旧、硬约束不变""",
+    "pain_call": """
+
+风格变体 (pain_call — 痛点共鸣开场 + 具体邀约):
+  - 句1 同 pain_low (痛点共鸣 — 证据帖原话提炼 — 不提我)
+  - 句4 同 evidence_call (具体邀约替代软 CTA)
+  - 其余 4T 照旧、硬约束不变""",
+}
+
+
+def _pick_style() -> str:
+    """对照组风格分配: creation_params d2_copy_weights (JSON style→weight)
+    加权随机 — 缺失/异常 → 全风格均权 (宁缺勿猜 — 不发偏)。"""
+    weights = None
+    try:
+        import marketing_db
+        c = marketing_db.connect()
+        r = c.execute(
+            "SELECT pvalue FROM creation_params WHERE pkey='d2_copy_weights'"
+        ).fetchone()
+        c.close()
+        if r and r["pvalue"]:
+            weights = json.loads(r["pvalue"] or "{}")
+    except Exception:  # noqa: BLE001
+        weights = None
+    names = list(STYLES.keys())
+    if not isinstance(weights, dict) or not weights:
+        weights = {n: 1.0 for n in names}
+    w = [max(float(weights.get(n, 0.0)), 0.01) for n in names]
+    return random.choices(names, weights=w, k=1)[0]
 
 
 def _get_deepseek_key() -> str:
@@ -103,11 +157,14 @@ def _llm_generate_text(prompt: str, context: str, max_tokens: int = 4000) -> str
     return text
 
 
-def _llm_draft(product: str, evidence: list[dict], dry_run: bool) -> tuple[str, str]:
-    """LLM 生成 → (subject, body)。"""
+def _llm_draft(product: str, evidence: list[dict], dry_run: bool,
+               style: str = "evidence_low") -> tuple[str, str]:
+    """LLM 生成 → (subject, body)。style: D5-v2 对照组变体 (prompt 追加
+    风格指令 — 默认 evidence_low = v4.4 原样)。"""
     if dry_run:
         return ("[dry-run] " + (evidence[0].get("title") or "")[:30], "[dry-run body]")
-    text = _llm_generate_text(V4_4_PROMPT, context := _build_context(product, evidence))
+    prompt = V4_4_PROMPT + STYLES.get(style, STYLES.get("evidence_low", ""))
+    text = _llm_generate_text(prompt, context := _build_context(product, evidence))
     # 解析 Subject (仅首行 — 防跨行) + 正文去 Subject 行
     m = re.search(r"Subject:\s*([^\n]+)", text)
     subject = m.group(1).strip()[:60] if m else (evidence[0].get("title") or "")[:40]
@@ -181,7 +238,10 @@ def main():
         if not evidence:
             print("  ⚠️ 无证据 — 跳过 (A6 锚定前置)")
             continue
-        subject, body = _llm_draft(e["product"], evidence, args.dry_run)
+        # D5-v2: 对照组风格分配 (加权轮换 — decision_log 记 style 归因)
+        style = _pick_style()
+        subject, body = _llm_draft(e["product"], evidence, args.dry_run,
+                                   style=style)
         issues = _validate(subject, body, e["product"])
         if issues:
             print(f"  ⚠️ 校验: {'; '.join(issues)}")
@@ -191,11 +251,13 @@ def main():
             continue
         update_email_content(e["id"], subject, body,
                              decision_log={"drafter": "email_drafter",
+                                           "copy_style": style,
                                            "issues": issues,
                                            "ts": time.strftime("%Y-%m-%d %H:%M:%S")})
         insert_decision("邮件草稿", str(e["id"]), "v4.4", "ok" if not issues else "warn",
-                        f"subject={subject[:50]}" + (f" issues={len(issues)}" if issues else ""))
-        print(f"  ✅ #{e['id']} 已生成 (校验问题 {len(issues)})")
+                        f"subject={subject[:50]} style={style}"
+                        + (f" issues={len(issues)}" if issues else ""))
+        print(f"  ✅ #{e['id']} 已生成 (style={style} 校验问题 {len(issues)})")
         done += 1
     print(f"\n生成 {done} 封" + (" (dry-run)" if args.dry_run else ""))
 
