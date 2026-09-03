@@ -142,13 +142,18 @@ P3 择要 ✅:
   a1_judge_audit docstring 数据源同步 (materials→pipeline_leads)
   lead_judge_sync 采样加当日窗口 (created_at — 防全史高分重复标注)
   followup_sender 清理 range(0) 死代码
-📋 待续 (需主程序/人工/更大改动):
-  R-9  inspect 部署路径 VPS 核实 (/opt/vibedollar/ops vs scripts/ops — 巡检 15-17
-       生效实证 = 部署路径正确 — 可关闭或确认 symlink)
-  R-17 D3 内容表现反馈接线 (blog_perf → 选题权重 — 需新 consumer)
-  A3b 滚动更新实现 (hot 轨证据更新已发布文章 — 架构宣称无代码)
-  objection_kb comp 端入料 (A4 竞品弱点素材链)
-  2.7 objection_kb_builder processed=0 谓词去除 (B3 竞争 — 需协调两模块)
+📋 待续状态 (2026-09-03 复评收口):
+  ✅ R-9  inspect 部署路径 — 巡检 15-17 生效实证 (部署路径正确) — 关闭 (无需 symlink)
+  ✅ R-17 D3 内容表现反馈接线 — 2315f36: blog_perf (nginx bot 被爬) → content_planner
+      滚动更新优先级 (用户定稿 — 表现好先刷)
+  ✅ A3b 滚动更新实现 — 2315f36: 需求文同产品新证据≥5 → 追加 evidence + 回 draft
+      (B2 重生成→审批→重发布 — A3B_MIN_NEW=5/BUDGET=2)
+  ✅ 2.7 objection_kb_builder processed=0 谓词去除 — 7e34125: 去 processed 依赖
+      (B3 即置 1 → builder 周跑恒空 — 饿死) — 独立消费回复流 (90 天窗 +
+      is_bounce 排除) — source_id 幂等 (含 B3 补料行防重)
+  📋 仍待续:
+  objection_kb comp 端入料 (A4 竞品弱点素材链 — builder source='comp' 未实现)
+  R-20 url_source 下游两源校验接线 (标记已加 — 校验消费未接)
   R-15 存量社媒-only cold 清理 (新订阅已防 — 存量需人工/B4 滚动)
 ```
 
