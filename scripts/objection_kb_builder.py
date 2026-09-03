@@ -66,6 +66,16 @@ DRAFT_PROMPT = """你是客服知识库提炼器。从 Reddit 帖子及评论中
 讨论的方案 (不编造) — 无方案就空 — objection/solution 一律输出英文
 (2026-08-31 实测: 中文提炼致客服匹配跨语言失效 — 强制英文)"""
 
+VALIDATE_PROMPT = """你是销售障碍知识库质检员。判断【方案】是否真正回应了【障碍】——
+即方案针对的是同一条问题且给出可操作做法。
+
+障碍: {objection}
+方案: {solution}
+
+判定: 方案直接回应障碍 → true; 方案跑题/答非所问/与障碍讨论的不是同一问题
+→ false (如障碍是"预约被乱塞", 方案却讲"招聘销售" — 即 false)。
+只输出 JSON: {{"relevant": true|false}}"""
+
 
 def _llm_json(prompt: str, ctx: str, max_tokens: int = 400) -> dict:
     from email_drafter import _llm_generate_text
@@ -74,6 +84,28 @@ def _llm_json(prompt: str, ctx: str, max_tokens: int = 400) -> dict:
     if not m:
         sys.exit(f"ERROR: LLM 未返回 JSON: {text[:120]} (不降级)")
     return json.loads(m.group())
+
+
+def _solution_relevant(obj: str, sol: str) -> bool:
+    """方案相关性质量门 (2026-09-03 — 用户指正: 方案与障碍牛头不对马嘴):
+    LLM 判定方案是否直接回应障碍 — 跑题/答非所问 → False (方案留空待补,
+    宁缺勿猜 — 不把跑题建议当方案入库)。失败时保守保留原方案 (不误删)。"""
+    if not sol:
+        return False
+    try:
+        from email_drafter import _llm_generate_text
+        text = _llm_generate_text(
+            VALIDATE_PROMPT.format(objection=obj[:500], solution=sol[:1000]),
+            "", max_tokens=60)
+        m = re.search(r"\{.*\}", text, re.S)
+        if not m:
+            return True  # 无 JSON — 保守保留
+        return bool(json.loads(m.group()).get("relevant", True))
+    except SystemExit:
+        raise
+    except Exception as e:  # noqa: BLE001
+        print(f"  ⚠️ 方案校验失败: {str(e)[:60]} — 保留原方案")
+        return True
 
 
 _RATE_FAILS = 0          # 连续限流计数 (全局限流熔断 — 2026-08-31)
@@ -300,6 +332,9 @@ def main() -> None:
                     help="comp 端每轮处理帖数上限")
     ap.add_argument("--comp-only", action="store_true",
                     help="只跑 comp 端 (pipeline_leads comp — 验证/专注)")
+    ap.add_argument("--audit", action="store_true",
+                    help="存量审计: 对 verified=0 且有方案的条目做方案相关性校验 — "
+                         "跑题的清空方案留空待补 (2026-09-03)")
     args = ap.parse_args()
 
     from vibedollar_v2.pipeline.db import db_conn  # PG (inbound)
@@ -307,6 +342,29 @@ def main() -> None:
 
     init_db()
     mk = _mk()
+
+    if args.audit:
+        # 存量审计模式 — 只读 marketing.db — 不采集不入新料
+        rows = mk.execute(
+            "SELECT id, objection, solution FROM objection_kb "
+            "WHERE verified=0 AND solution != '' ORDER BY id").fetchall()
+        print(f"audit: {len(rows)} 条待核 (verified=0 且有方案)")
+        cleared = 0
+        for r in rows:
+            ok = _solution_relevant(r["objection"], r["solution"])
+            print(f"  #{r['id']} relevant={ok} | {str(r['objection'])[:60]}")
+            if not ok and not args.dry_run:
+                mk.execute(
+                    "UPDATE objection_kb SET solution='' WHERE id=?",
+                    (r["id"],))
+                cleared += 1
+        if not args.dry_run:
+            mk.commit()
+        mk.close()
+        print(f"audit 完成: 清空 {cleared} 条跑题方案" +
+              (" [dry-run]" if args.dry_run else ""))
+        return
+
     pg = db_conn()
     made = skipped = 0
 
@@ -373,10 +431,14 @@ def main() -> None:
                 "source_id": str(m["id"]),
             })
 
-    # ⑥ 落表 (hash 去重)
+    # ⑥ 落表 (hash 去重 + 方案相关性质量门 — 跑题方案留空待补)
     for c in candidates:
         if not c["objection"]:
             continue
+        # 质量门: 方案必须回应障碍 (2026-09-03 — 用户指正牛头不对马嘴)
+        if c.get("solution"):
+            if not _solution_relevant(c["objection"], c["solution"]):
+                c["solution"] = ""
         h = _obj_hash(c["objection"])
         dup = mk.execute("SELECT 1 FROM objection_kb WHERE objection_hash=?",
                          (h,)).fetchone()
@@ -384,7 +446,8 @@ def main() -> None:
             skipped += 1
             continue
         if args.dry_run:
-            print(f"  [dry-run] {c['category']} | {c['objection'][:50]}")
+            print(f"  [dry-run] {c['category']} | {c['objection'][:50]}"
+                  + (f" | 方案: {c['solution'][:40]}" if c.get('solution') else " | 方案: (空 — 待补)"))
             made += 1
             continue
         mk.execute(

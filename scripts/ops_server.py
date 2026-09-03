@@ -697,6 +697,9 @@ td.sub-line{color:var(--mut);font-size:11.5px}
 .sq.green{background:rgba(67,196,107,.13);color:var(--ok)}
 .sq.amber{background:rgba(217,164,65,.15);color:var(--warn)}
 .sq.gray{background:var(--panel3);color:var(--mut)}
+.sq.comp{background:rgba(62,201,192,.12);color:var(--teal)}
+.sq.community{background:rgba(92,157,255,.12);color:var(--acc2)}
+.sq.inbound{background:rgba(67,196,107,.12);color:var(--ok)}
 .trk{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--faint)}
 .trk::before{content:"";width:8px;height:8px;border-radius:2px;flex:none}
 .trk.cold::before{background:var(--info)}.trk.hot::before{background:var(--warn)}.trk.comp::before{background:var(--teal)}
@@ -1220,18 +1223,33 @@ function rvKb(){
     trendCard(tKb(),trSeries(tKb(),[{k:'n',label:'新增',color:PAL[1]}]),
       {title:'知识库新增 (objection_kb)',span:'每日 · SQLite',note:'待验证队列由下方处理 — 验证后进入正式库'})+
     '</div>');
-  /* 待验证队列 */
-  html+=section('<div class="block-h"><h3>待验证</h3><span class="hint">新入库条目 — 验证后进入正式知识库</span></div>'+
-    (pend.length?'<div class="tbl"><div class="scroll"><table><thead><tr><th>ID</th><th>分类</th><th>来源</th>'+
-      '<th>障碍</th><th>方案</th><th style="text-align:right">操作</th></tr></thead><tbody>'+
-      pend.map(r=>'<tr><td class="id">#'+r.id+'</td><td>'+esc(r.category)+'</td><td>'+esc(r.source)+'</td>'+
-        '<td class="sub-line" style="max-width:240px">'+esc(String(r.objection||'').slice(0,60))+'</td>'+
-        '<td class="sub-line" style="max-width:220px">'+(r.solution?'<span style="color:var(--ok)">有方案</span>':'<span style="color:var(--warn)">待补方案</span>')+'</td>'+
-        '<td class="ops"><button class="btn ghost" onclick="showKb('+r.id+')">详情</button>'+
-        '<button class="btn ok" onclick="act(\'kb_verify\','+r.id+')">验证</button>'+
-        '<button class="btn danger" onclick="act(\'kb_reject\','+r.id+')">删除</button></td></tr>').join('')+
-      '</tbody></table></div></div>':
-      '<div class="empty"><b>待验证队列为空</b>新知识由 builder / 竞品轨道入库</div>'));
+  /* 待验证队列 — 按用途分两组 (2026-09-03 治理: comp=竞品/替代方案素材 — 痛点即素材
+     无方案也可验证; community/inbound=客服障碍库 — 无方案=不可用 不给验证按钮) */
+  const kbServ = rows.filter(r=>!r.verified && r.source!=='comp');
+  const kbComp = rows.filter(r=>!r.verified && r.source==='comp');
+  function srcBadge(src){const known={comp:'comp',community:'community',inbound:'inbound'};
+    const cls=known[src]||'gray';return '<span class="sq '+cls+'">'+esc(src||'unknown')+'</span>'}
+  function kbActions(r,canVerify){
+    let b='<button class="btn ghost" onclick="showKb('+r.id+')">详情</button>';
+    if(canVerify)b+='<button class="btn ok" title="验证 = 人工确认此障碍真实、方案/论点可用于回复或对比" onclick="act(\'kb_verify\','+r.id+')">验证</button>';
+    b+='<button class="btn danger" onclick="act(\'kb_reject\','+r.id+')">删除</button>';
+    return b;
+  }
+  function kbRow(r,canVerify,opt){
+    return '<tr><td class="id">#'+r.id+'</td><td>'+esc(r.category)+'</td>'+
+      (opt.src?('<td>'+srcBadge(r.source)+'</td>'):'')+
+      '<td class="sub-line" style="max-width:230px" title="'+esc(r.objection||'')+'">'+esc(String(r.objection||'').slice(0,55))+'</td>'+
+      '<td class="sub-line" style="max-width:220px">'+(r.solution?'<span style="color:var(--ok)" title="'+esc(r.solution)+'">有方案</span>':'<span style="color:var(--warn)">'+(opt.comp?'素材·无方案':'待补方案')+'</span>')+'</td>'+
+      '<td class="ops">'+kbActions(r,canVerify)+'</td></tr>';
+  }
+  html+=section('<div class="block-h"><h3>待验证 — 竞品/替代方案素材</h3><span class="hint">source=comp — 用户对现有方案/竞品的抱怨 (ZoomInfo/Meta/CRM/同类工具…) — 痛点即"为什么选我们"对比弹药 — 无方案也可验证</span></div>'+
+    (kbComp.length?'<div class="tbl"><div class="scroll"><table><thead><tr><th>ID</th><th>分类</th><th>来源</th><th>障碍</th><th>方案</th><th style="text-align:right">操作</th></tr></thead><tbody>'+
+      kbComp.map(r=>kbRow(r,true,{comp:true,src:true})).join('')+'</tbody></table></div></div>':
+      '<div class="empty"><b>无待验证竞品素材</b>comp 轨道入库后出现</div>'));
+  html+=section('<div class="block-h"><h3>待验证 — 客服障碍库</h3><span class="hint">source=community/inbound — 用于 B3 回复的障碍→方案 — 无方案=不可用 (红线: 不编造) — 仅给有方案的条目验证</span></div>'+
+    (kbServ.length?'<div class="tbl"><div class="scroll"><table><thead><tr><th>ID</th><th>分类</th><th>来源</th><th>障碍</th><th>方案</th><th style="text-align:right">操作</th></tr></thead><tbody>'+
+      kbServ.map(r=>kbRow(r,!!r.solution,{src:true})).join('')+'</tbody></table></div></div>':
+      '<div class="empty"><b>待验证队列为空</b>新知识由 builder 入库</div>'));
   /* 全览 */
   const srcs=[...new Set(rows.map(r=>r.source).filter(Boolean))].sort();
   let all=rows;
@@ -1250,11 +1268,12 @@ function rvKb(){
       '<th>障碍</th><th>方案</th><th>采纳</th><th>验证</th><th style="text-align:right">操作</th></tr></thead><tbody>'+
     (all.length?all.map(r=>{const us=+r.usage_count||0,ef=+r.effective_count||0;
       const rate=us>=5?(ef/us>=0.5?'采纳 '+ef+'/'+us:(ef>0?'偏低 '+ef+'/'+us:'低效 '+ef+'/'+us)):(ef>0?ef+'/'+us:'样本不足');
-      return '<tr><td class="id">#'+r.id+'</td><td>'+esc(r.category)+'</td><td>'+esc(r.source)+'</td>'+
+      return '<tr><td class="id">#'+r.id+'</td><td>'+esc(r.category)+'</td>'+
+      '<td>'+srcBadge(r.source)+'</td>'+
       '<td class="sub-line" style="max-width:220px" title="'+esc(r.objection||'')+'">'+esc(String(r.objection||'').slice(0,50))+'</td>'+
-      '<td class="sub-line" style="max-width:200px" title="'+esc(r.solution||'')+'">'+(r.solution?esc(String(r.solution).slice(0,40)):'<span style="color:var(--warn)">待补方案</span>')+'</td>'+
+      '<td class="sub-line" style="max-width:200px" title="'+esc(r.solution||'')+'">'+(r.solution?esc(String(r.solution).slice(0,40)):'<span style="color:var(--warn)">'+(r.source==='comp'?'素材·无方案':'待补方案')+'</span>')+'</td>'+
       '<td class="num">'+esc(rate)+'</td>'+
-      '<td>'+(r.verified?'<span class="st sent">已验证</span>':'<span class="st needs_human">待验证</span>')+'</td>'+
+      '<td>'+(r.verified?'<span class="st sent" title="人工确认可用">已验证</span>':'<span class="st needs_human">待验证</span>')+'</td>'+
       '<td class="ops"><button class="btn ghost" onclick="showKb('+r.id+')">详情</button></td></tr>'}).join(''):
       '<tr><td colspan="8" class="sub-line">无匹配条目</td></tr>')+'</tbody></table></div></div>');
   $('content').innerHTML=html;
