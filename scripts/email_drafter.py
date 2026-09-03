@@ -26,10 +26,12 @@ _here = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(_here)
 # VPS 防遮蔽 (2026-09-03 实测): scripts/inspect.py 遮蔽标准库 — A2 以
 # `python scripts/email_drafter.py` 运行时 sys.path[0]=scripts → requests
-# 惰性导入 typing→inspect → ImportError getattr_static — 模块级移除脚本目录
-# (与其他脚本同模式 — email_screen_cases 等)
+# 惰性导入 typing→inspect → ImportError getattr_static。脚本目录移到
+# 末尾 (同目录 marketing_db 仍可导入; 标准库先行不遮蔽 — objection_builder
+# 同模式)。纯移除会让 `from marketing_db import` 失败 (实测)。
 if _here in sys.path:
     sys.path.remove(_here)
+    sys.path.append(_here)
 for _base in (ROOT, "/opt/vibedollar"):
     if _base not in sys.path:
         sys.path.insert(0, _base)
