@@ -116,8 +116,11 @@
 > - 退信 BINARY 匹配: ✅ P3-2 (bounce 地址归一 + LOWER 等值)
 > - sub_operator 竞态 (06:00 同窗): ✅ P3-3 (cron 错峰 — sub_operator 06:20 —
 >   flow stage_4 B3 replied 回写后)
-> - 📋 仍开观察/排期: expand scroll 429 break / ops_check c10 close 待核 /
->   状态机 docstring 文档批 (非代码断点)
+> - expand scroll 429 不 break: ✅ b395a25 (限流 flag 检测 → 滚动中断 — 不丢窗口)
+> - ops_check c/c10 db_conn 未 close: ✅ c (R32 finally) + c10 (b395a25 双路径 close)
+> - sub_operator docstring/cron 错峰: ✅ b395a25 (06:20 标注 — 同窗竞态已修 P3-3)
+> - 📋 observation 段收口完毕 (2026-09-03) — 无代码级仍开项
+>   (剩余: 排期项 B6/社媒抓取/comp Phase-2 — 见 architecture 断点表 — 非观察断点)
 
 ## 五、处置建议（按严重度——用户定优先级）
 
