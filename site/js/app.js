@@ -47,6 +47,12 @@
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
+  /** ES5 对象拷贝 (兼容性: 避免 {...obj} 对象展开 — 老浏览器解析崩溃空白) */
+  function copyObj(obj) {
+    var out = {};
+    if (obj) Object.keys(obj).forEach(function (k) { out[k] = obj[k]; });
+    return out;
+  }
   function fmt(t) {
     return t ? String(t).slice(0, 16) : '—';
   }
@@ -135,11 +141,6 @@
     document.querySelectorAll('#langSw button').forEach(function (b) {
       b.classList.toggle('on', b.getAttribute('data-lang') === cur);
     });
-    // 动态区重渲 (若有数据)
-    if (state.apiKey) {
-      if (state.curSub) renderWorkbench();
-      else renderSubs();
-    }
     renderTopStats();
   }
 
@@ -148,6 +149,10 @@
       b.addEventListener('click', function () {
         window.I18n.setLang(this.getAttribute('data-lang'));
         applyLang();
+        // 语言切换后按当前视图重渲动态区 (修复: 原 applyLang 内部重渲 +
+        // renderWorkbench 尾调 applyLang 互相递归 → 栈溢出空白)
+        if (state.curSub) renderWorkbench();
+        else if ($('view-subs') && $('view-subs').classList.contains('on')) renderSubs();
       });
     });
   }
@@ -410,7 +415,6 @@
     var cancelBtn = $('wb-cancel');
     if (cancelBtn) cancelBtn.addEventListener('click', handleCancelSub);
     renderLeadList();
-    applyLang(); // nav 高亮等
   }
 
   function backToSubs() {
@@ -438,13 +442,21 @@
         fresh.forEach(function (p) {
           // 去重 (避免重复领取/刷新重复)
           var dup = state.leads.some(function (x) { return x.id === p.id; });
-          if (!dup) state.leads.unshift({ id: p.id, verdict: null, ...p });
+          if (!dup) {
+            var rec = copyObj(p);
+            rec.verdict = null;
+            state.leads.unshift(rec);
+          }
         });
         // locked → 已领待评分 (后端找回, 字段少) — 补进列表
         if (d.source_status === 'locked') {
           pending.forEach(function (p) {
             var dup = state.leads.some(function (x) { return x.id === p.id; });
-            if (!dup) state.leads.unshift({ id: p.id, verdict: null, ...p });
+            if (!dup) {
+              var rec2 = copyObj(p);
+              rec2.verdict = null;
+              state.leads.unshift(rec2);
+            }
           });
           if (pending.length) {
             toast(T('lead.pending', { n: pending.length }), 'err');

@@ -244,7 +244,10 @@
     },
   };
 
-  var cur = 'zh';
+  // 自举: 加载即按 detect 定语言 — 不依赖调用方 setLang (防 app.js 异常时
+  // cur 恒 'zh' 且按钮不亮 — 2026-09-03 用户: 刷新后无语言态)
+  var cur = detect();
+  // 若 localStorage 有显式选择, detect 已覆盖; 否则跟随浏览器
 
   function detect() {
     var saved = '';
