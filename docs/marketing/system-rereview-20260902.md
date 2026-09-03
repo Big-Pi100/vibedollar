@@ -80,6 +80,45 @@
 - **退信匹配 BINARY 精确等值**（大小写/显示名变体漏关）
 - **sub_operator 竞态：B4 先跑把 objection 回复产品提前释放**（06:00 同窗）
 
+> **处置状态 (2026-09-03 P3 收口 — 逐项)**: ✅=已修(含提交) / ⏳=核实陈旧(无需改) /
+> 📋=仍开(观察/排期) — 原文保留为历史记录
+> - 状态机文档漂移: ⚠️ 部分 — claimed_at 已补 (P3-3 sub_selector drafted 写);
+>   docstring 漂移剩余 (文档批 — 排期)
+> - 词效剔除帖不流转: ✅ P3-3 (剔除帖标记 closed — sub_id 限定)
+> - A1 草稿非原子: ✅ P3 (27570b3 emails.dedup_key 去重键 — 崩溃恢复复用不重产)
+> - 采样当日窗口/重跑覆盖: ✅ (当日窗口 P3 择要 + audits 45 天清理 P3-2)
+> - comp 轨双领取+零消费: ✅ (aed31dd — builder comp 端读 pipeline_leads —
+>   fetch_competitor_leads 双领源弃用 — 每日 07:40 comp-only cron)
+> - A3 证据门槛失效: ✅ P3-1 (7 天窗口 + C1 stage_3 传 --min-evidence 5;
+>   独立 09:30 cron --min-evidence 20 实证存在)
+> - D5 write-only: ✅ 93ce0b1 (D5-v2 文案对照组 — 按风格归因+最小样本守卫调权;
+>   v1 d5_priority_product 弃用停写)
+> - expand --register-only 恒 exit 0: ✅ R-8 (失败非零退出)
+> - ensure_sub 不复活 paused L1: ✅ (A3 复活机制 5a0fe76 — retire 前供给复活检查)
+> - expand scroll 429 不 break: 📋 仍开 (限流窗口帖缺失 — 观察/排期)
+> - content_publisher 索引失败仅 print: ✅ P3-1 (rc 检查 + 失败记 decisions)
+> - ops_check c/c10 db_conn 未 close: ⚠️ c 已 close (R32 finally) — c10 待核
+> - inspect 缺 15/16/17 行 + mkt JSON 静默: ✅ P3-2 (渲染补全 + 解析失败告警)
+> - C1 docstring 独立 try 实无兜底: ✅ P3-1 (main 每阶段 try — 失败不连带跳过)
+> - 跟进经 B1 发送语义漂移: ⏳ 设计语义 (followup --send 直发 — Re: 不计周配额)
+> - audits/ 无清理策略: ✅ P3-2 (_prune_audits 45 天)
+> - a1_judge_audit docstring 数据源漂移: ✅ (P3 择要 — materials→pipeline_leads)
+> - ops_check mkt_scored_24h 文案过时: ✅ P3-3 (stage_2b 块移除 — judge_sync 覆盖)
+> - launcher url 键重复: ✅ P3-1
+> - launcher _probe_contact 宽 except 静默: ✅ P3-1 (decisions 留痕)
+> - objection_kb_export.competitor 恒占位: ✅ comp 端入料 (aed31dd — 真数据供导出)
+> - followup --send 幂等键字段错位: ⏳ 核实一致 (outreach 返 id → resend_id;
+>   去重双键读) — 观察陈旧
+> - outreach_log 双写静默: ✅ P3-1 (失败打印)
+> - 订阅额度上限静默: ✅ P3-1 (sub_operator decisions 留痕)
+> - B4 decision_log LIKE 跨订阅误判: ⏳ 核实 R-14 json_extract 等值已修 — 观察陈旧
+> - pipeline_leads.intent dict-repr: ✅ P3-1 (_intent_of 归一)
+> - 退信 BINARY 匹配: ✅ P3-2 (bounce 地址归一 + LOWER 等值)
+> - sub_operator 竞态 (06:00 同窗): ✅ P3-3 (cron 错峰 — sub_operator 06:20 —
+>   flow stage_4 B3 replied 回写后)
+> - 📋 仍开观察/排期: expand scroll 429 break / ops_check c10 close 待核 /
+>   状态机 docstring 文档批 (非代码断点)
+
 ## 五、处置建议（按严重度——用户定优先级）
 
 ```

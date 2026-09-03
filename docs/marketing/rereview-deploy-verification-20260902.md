@@ -201,13 +201,17 @@ venv/bin/python scripts/marketing_flow.py --stage 6 2>&1 | tail -5
 - **bounce_suppress 表**：DROP TABLE 不影响旧逻辑（is_bounced/add_bounce 仅新路径调用）
 - **表结构向后兼容**：所有新列/新表幂等——旧代码不读新列不崩
 
-## 五、风险与观察点
+## 五、风险与观察点（2026-09-03 状态刷新）
 
 1. **主程序重启**：word_pool/feedback 改动需 v3-backend 重启生效（用户确认 unit 名）
 2. **R-11 replied 回写**：B3 --process 后原 sent 转 replied——D2 回复率数据开始积累
    ——观察 1-2 天确认 B4 不误释放（R-14 同步修正判定）
 3. **R-15 社媒-only**：已订阅的社媒-only cold（存量）需人工/B4 滚动清理——本次只防新订阅
-4. **R-20 url_source 标记**：下游两源校验未接线（待续项）——标记仅为未来校验留痕
+4. **R-20 url_source 标记**：~~下游两源校验未接线（待续项）~~ ✅ **已修**（2026-09-03
+   ——6be114b email_screen_cases `_identity_check`：http_verify 源官网首页须含
+   tagline 身份特征——同名他司/目录站拦截 + decisions 留痕——人工源豁免）
 5. **R-13 同地址去重**：若历史有合法重复触达需求（极少数）会被拦——敲门砖一地址一封
    语义符合设计
-6. **2.7 builder processed 谓词**：待续（需协调 B3/builder 两模块）——本轮未动
+6. **2.7 builder processed 谓词**：~~待续（需协调 B3/builder 两模块）~~ ✅ **已修**
+   （2026-09-03——7e34125 去 processed 依赖：builder 独立消费回复流 90 天窗 +
+   is_bounce 排除 + objection_kb.source_id 幂等——含 B3 补料行防重）
