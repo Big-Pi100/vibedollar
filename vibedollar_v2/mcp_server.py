@@ -904,16 +904,34 @@ def vibe_leads(
         # 存在未处理的 sent (已发给用户未评分) → 锁下一批 (立即锁, 防 24h 内连拿空池)
         # 2026-08-20 修复 (用户发现: id 丢失 → 订阅死锁):
         #   locked 时返回 pending 待处理候选 (含 id) — 找回通道, 直接评分解锁
+        # 2026-09-04 (app.html 空正文修复): pending 原只回 {id,title,url,
+        # subreddit,score} — 漏 body/reason/kw → 工作台已领取未评分候选
+        # 显示"（无正文）"(数据在库, 响应缺字段)。对齐新领取分支全字段。
         sent_rows = conn.execute(
-            "SELECT id, title, url, subreddit, score FROM lead_pool "
+            "SELECT id, url, title, body, subreddit, score, reason, intent, "
+            "created_at, kw, comment_id, kw_type FROM lead_pool "
             "WHERE sub_id=? AND api_key=? AND status='sent' "
             "ORDER BY id LIMIT ?",
             (subscription_id, key, fetch_n)).fetchall()
         if sent_rows:
-            pending = [{
-                "id": r[0], "title": r[1] or "", "url": r[2],
-                "subreddit": r[3] or "", "score": r[4],
-            } for r in sent_rows]
+            pending = []
+            for lid, url, title, body, subreddit, score, reason, intent, \
+                    created, kw, comment_id, kw_type in sent_rows:
+                _pid = ""
+                try:
+                    if url and "/comments/" in url:
+                        _pid = url.split("/comments/")[1].split("/")[0]
+                except Exception:  # noqa: BLE001
+                    _pid = ""
+                pending.append({
+                    "id": lid, "title": title or "", "url": url or "",
+                    "post_id": _pid, "body": (body or "")[:40000],
+                    "subreddit": subreddit or "", "score": score,
+                    "reason": reason, "intent": {"level": intent},
+                    "found_at": created, "kw": kw,
+                    "is_comment": bool(comment_id), "comment_id": comment_id or "",
+                    "kw_type": kw_type or "tail",
+                })
             return {"ok": True, "data": {"posts": [], "count": 0,
                     "source_status": "locked",
                     "stats": sub_pool_stats(conn, key).get(int(subscription_id),
