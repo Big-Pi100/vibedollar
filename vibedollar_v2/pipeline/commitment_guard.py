@@ -90,6 +90,13 @@ def guard(cfg=None) -> dict:
             "SELECT s.id, s.api_key, a.tier FROM product_subs s "
             "JOIN api_keys a ON a.api_key = s.api_key "
             "WHERE s.status='active' AND a.status='active' AND s.product_id>0").fetchall()
+        # P3 (2026-09-03 用户定稿): 内部账号排除 — vibedollar_mkt_ (自家
+        # dogfood/内容证据/自跑案例 — 无客户承诺语义 — 100/天日线不现实 →
+        # 每日 LLM 优化空转 81 次成本) 与 vibedollar_comp_ (竞品监控 —
+        # 交付 0 设计行为) 不参与承诺日线守卫/自动优化。真实客户才触发。
+        rows = [r for r in rows
+                if not (str(r[1]).startswith("vibedollar_mkt_")
+                        or "vibedollar_comp_" in str(r[1]))]
         today = time.strftime("%Y-%m-%d")
         results = []
         # 2026-08-23 方案 A (调查报告): 触发信号 = 候选存量 < 阈值 (new+sent),

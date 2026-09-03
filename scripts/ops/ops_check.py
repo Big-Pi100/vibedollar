@@ -525,6 +525,15 @@ try:
                 f"sub{sid}:{prod}|{tier}|候选{cand}+{cand_today}/日|"
                 f"交付{used}/{quota}|OK(comp豁免)")
             continue
+        # P3 (2026-09-03 用户定稿): vibedollar_mkt_ 自订阅 (营销 dogfood +
+        # 内容证据 feed + 自跑 cold 案例) — 自家账号无客户承诺语义 — 交付
+        # 0/欠产是内部管线状态非客户未达标 — 豁免 (消'未达标 12'噪音 —
+        # 原按 pro 3000/月线误报 WARN/LOW)
+        if "vibedollar_mkt_" in str(key):
+            subs["per_sub"].append(
+                f"sub{sid}:{prod}|{tier}|候选{cand}+{cand_today}/日|"
+                f"交付{used}/{quota}|OK(自订阅豁免)")
+            continue
         met = (cand + cand_today >= 20) or (used >= quota)
         status = "OK" if met else ("WARN" if cand + cand_today >= 5 else "LOW")
         subs["per_sub"].append(
