@@ -240,6 +240,13 @@ def init_db() -> None:
                            ("claimed_at", "TEXT DEFAULT ''")):
             if _col not in mcols:
                 conn.execute(f"ALTER TABLE materials ADD COLUMN {_col} {_ddl}")
+        # P3 卫生 (2026-09-03): 存量退信地址归一 (大小写变体漏关修复)
+        try:
+            conn.execute(
+                "UPDATE bounce_suppress SET email=LOWER(email) "
+                "WHERE email != LOWER(email)")
+        except Exception:  # noqa: BLE001
+            pass
         conn.commit()
     finally:
         conn.close()
@@ -410,29 +417,39 @@ def add_stop_contact(email: str, reason: str = "") -> None:
 
 
 # ── bounce_suppress (退信黑名单 — R-6 2026-09-02 rereview) ────────────
+def _norm_addr(email: str) -> str:
+    """P3 卫生 (2026-09-03): 地址归一 — 退信 BINARY 精确等值漏关 (大小写/
+    显示名变体) — 存储/查询统一小写纯地址。"""
+    return str(email or "").strip().lower()
+
+
 def is_bounced(email: str) -> bool:
-    """地址曾硬退 (不可达) — A1 选材/B1 发送前置排除。"""
+    """地址曾硬退 (不可达) — A1 选材/B1 发送前置排除 (大小写不敏感)。"""
     conn = connect()
     try:
         r = conn.execute(
-            "SELECT 1 FROM bounce_suppress WHERE email = ?", (email,)).fetchone()
+            "SELECT 1 FROM bounce_suppress WHERE email = ?",
+            (_norm_addr(email),)).fetchone()
         return r is not None
     finally:
         conn.close()
 
 
 def add_bounce(email: str, source: str = "fetch_inbound") -> None:
-    """记录硬退地址 (幂等 — 已存在则更新计数/时间)。"""
+    """记录硬退地址 (幂等 — 已存在则更新计数/时间 — 小写归一存储)。"""
     conn = connect()
     try:
         now = _now()
+        addr = _norm_addr(email)
+        if not addr:
+            return
         conn.execute(
             "INSERT INTO bounce_suppress (email, first_bounced_at, "
             "last_bounced_at, bounce_count, source) VALUES (?,?,?,1,?) "
             "ON CONFLICT(email) DO UPDATE SET last_bounced_at=excluded."
             "last_bounced_at, bounce_count=bounce_count+1, "
             "source=excluded.source",
-            (email, now, now, source))
+            (addr, now, now, source))
         conn.commit()
     finally:
         conn.close()

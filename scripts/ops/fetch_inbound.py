@@ -184,7 +184,7 @@ def _close_bounced_emails(bounce_for: list[str]) -> int:
         closed = 0
         for addr in bounce_for:
             rows = mk.execute(
-                "SELECT id, status FROM emails WHERE to_addr=? "
+                "SELECT id, status FROM emails WHERE LOWER(to_addr)=LOWER(?) "
                 "AND status IN ('sent','approved')", (addr,)).fetchall()
             for r in rows:
                 mk.execute(

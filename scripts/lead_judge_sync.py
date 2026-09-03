@@ -185,6 +185,24 @@ def _sample_write(sub_id: int, product: str, n: int) -> str | None:
     return fname
 
 
+def _prune_audits(retain_days: int = 45) -> int:
+    """P3 卫生 (2026-09-03): audits/ 无清理策略 — 每日 27+ 文件累积 —
+    删 >retain_days 的 judge_*.md (标注过期文件无保留价值)。返回删除数。"""
+    import glob as _gl
+    n = 0
+    cutoff = time.time() - retain_days * 86400
+    for f in _gl.glob(os.path.join(AUDIT_DIR, "judge_*.md")):
+        try:
+            if os.path.getmtime(f) < cutoff:
+                os.remove(f)
+                n += 1
+        except Exception:  # noqa: BLE001
+            pass
+    if n:
+        print(f"  audit 清理: 删 {n} 个过期标注文件 (> {retain_days} 天)")
+    return n
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="判真独立服务 — 领取→落库→闭合→采样")
     ap.add_argument("--dry-run", action="store_true", help="只查看领取不落库")
@@ -198,6 +216,7 @@ def main() -> None:
     import marketing_db
     marketing_db.init_db()
     mc = MaterialCollector(api_keys=MKT_KEYS + [COMP_KEY])
+    _prune_audits()  # P3 卫生: audits/ 过期标注清理 (45 天)
 
     all_results = []
     tot = {"claimed": 0, "stored": 0, "closed": 0, "err": 0}

@@ -102,13 +102,22 @@ def main():
     except Exception as e:
         body = f"# vibedollar 巡检报告 {ts}\n\n## 🔴 检查输出解析失败\n{str(e)}"
         print(body)
+        Path(REPORT_DIR).mkdir(parents=True, exist_ok=True)
+        Path(f"{REPORT_DIR}/health-{ts_file}.md").write_text(body, encoding="utf-8")
+        # P3 卫生 (2026-09-03): 原解析失败只 print 不发邮件 — 巡检邮件断 —
+        # 解析失败本身即 🔴 (ops_check 输出非 JSON — 需修) — 发告警邮件
+        if not quiet:
+            send_mail(f"[vibedollar巡检] {ts} 🔴 解析失败", body, env)
         return 1
     dm = {}
     if rc_m == 0 and out_m.strip():
         try:
             dm = json.loads(out_m).get("mkt", {})
         except Exception:  # noqa: BLE001
-            dm = {}
+            # P3 卫生 (2026-09-03): 原静默 {} — mkt_check JSON 坏 → 营销段
+            # 缺失无告警 — 显式 🟡 (营销巡检自身报错需可见)
+            dm = {"status": "🟡",
+                  "issues": [["🟡", "mkt_check 输出 JSON 解析失败"]]}
     elif rc_m != 0:
         dm = {"status": "🔴", "issues": [["🔴", "mkt_check 调用失败"]]}
 
@@ -241,6 +250,20 @@ def main():
              f"{(dm.get('chain') or {}).get('draft', 'N/A')}/审批 "
              f"{(dm.get('chain') or {}).get('approved', 'N/A')}/发送 "
              f"{(dm.get('chain') or {}).get('sent_emails', 'N/A')}")
+    # P3 卫生 (2026-09-03): 补 mkt_check 15/16/17 统计行 (原只进 issues —
+    # 正常态无告警时这些链路健康度不可见)
+    _js = dm.get('judge_sync') or {}
+    L.append(f"- 判真同步今日: claimed {_mk_n(_js.get('claimed'))} / "
+             f"stored {_mk_n(_js.get('stored'))} / closed {_mk_n(_js.get('closed'))}"
+             + (f" | 失败订阅 {_js.get('err_subs', 0)}" if _js.get('err_subs') else ""))
+    _pr = dm.get('pool_replenish')
+    L.append(f"- 池补给 (stage_6): " +
+             (f"code {_pr.get('code')} {str(_pr.get('tail', ''))[:60]}"
+              if isinstance(_pr, dict) else "今日未记录"))
+    L.append(f"- 定价 24h: diff {_mk_n(dm.get('pricing_diff_24h'))} / "
+             f"fail {_mk_n(dm.get('pricing_fail_24h'))} | 退信 24h: "
+             f"{_mk_n(dm.get('bounce_24h'))} 封"
+             f" (地址 {_mk_n(dm.get('bounce_addr_24h'))})")
 
     # 4.5 站点健康 (2026-08-31 首页覆盖事故防复发 — #13 site 完整性)
     site = d.get("site", {})
