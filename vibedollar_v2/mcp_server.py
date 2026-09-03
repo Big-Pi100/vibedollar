@@ -910,6 +910,8 @@ def vibe_leads(
             } for r in sent_rows]
             return {"ok": True, "data": {"posts": [], "count": 0,
                     "source_status": "locked",
+                    "stats": sub_pool_stats(conn, key).get(int(subscription_id),
+                             {"new": 0, "sent": 0, "delivered": 0, "rejected": 0}),
                     "pending": pending, "pending_count": len(pending),
                     "message": f"你有 {len(sent_rows)} 条候选待评分，这是你已领取但未评分的 "
                                "候选（含 id），请用这些 id 调用 vibe_submit_score 评分"
@@ -943,6 +945,8 @@ def vibe_leads(
                 (subscription_id,)).fetchone()[0]
             return {"ok": True, "data": {"posts": [], "count": 0,
                     "source_status": "waiting" if pool_count == 0 else "exhausted",
+                    "stats": sub_pool_stats(conn, key).get(int(subscription_id),
+                             {"new": 0, "sent": 0, "delivered": 0, "rejected": 0}),
                     "message": "暂无候选线索, 后台正在搜索中, 请稍后查看" if pool_count == 0
                     else "候选池已清空, 等待后台下次搜索"},
                     "cost_usd": 0.0}
@@ -1008,6 +1012,8 @@ def vibe_leads(
 
         return {"ok": True, "data": {"posts": posts_out, "count": len(posts_out),
                 "source_status": "ok",
+                "stats": sub_pool_stats(conn, key).get(int(subscription_id),
+                         {"new": 0, "sent": 0, "delivered": 0, "rejected": 0}),
                 "source_detail": f"候选 {len(posts_out)} 条 (免费, 评分通过才计费), "
                                  f"还有 {pool_count_after(conn, subscription_id)} 条候选",
                 "subscription_id": subscription_id, "product": sub[1],
@@ -1023,6 +1029,27 @@ def pool_count_after(conn, sub_id):
     return conn.execute(
         "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='new'",
         (sub_id,)).fetchone()[0]
+
+
+def sub_pool_stats(conn, api_key: str) -> dict:
+    """订阅线索库存统计 (2026-09-03 — 工作台状态模型: 前端分待领/待评分/
+    相关/不相关四区, 数字必须来自后端真实库存, 非本地会话猜测).
+
+    返回 {sub_id: {"new": n, "sent": m, "delivered": x, "rejected": y}}
+    一次 GROUP BY 覆盖全部订阅 — list_subs/leads 复用.
+    """
+    out: dict[int, dict[str, int]] = {}
+    rows = conn.execute(
+        "SELECT sub_id, status, COUNT(*) FROM lead_pool "
+        "WHERE api_key=? GROUP BY sub_id, status", (api_key,)).fetchall()
+    for sub_id, status, n in rows:
+        d = out.setdefault(int(sub_id or 0), {"new": 0, "sent": 0, "delivered": 0, "rejected": 0})
+        st = str(status or "")
+        if st in d:
+            d[st] = int(n)
+        else:
+            d["other"] = d.get("other", 0) + int(n)
+    return out
 
 
 @mcp.tool()
@@ -1242,16 +1269,19 @@ def vibe_list_subs(
         subs = conn.execute(
             "SELECT id, product, status, created_at, last_run_at, last_run_n, total_leads "
             "FROM product_subs WHERE api_key=? ORDER BY id DESC", (key,)).fetchall()
+        # 真实库存统计 (2026-09-03 — 工作台四区数字; 原逐订阅查 new 一次)
+        stats = sub_pool_stats(conn, key)
         result = []
         for sid, product, status, created, last_run, last_n, total in subs:
-            new_count = conn.execute(
-                "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='new'",
-                (sid,)).fetchone()[0]
+            st = stats.get(int(sid), {"new": 0, "sent": 0, "delivered": 0, "rejected": 0})
             result.append({
                 "id": sid, "product": product, "status": status,
                 "created_at": created, "last_run_at": last_run,
                 "last_run_new": last_n, "total_leads": total,
-                "new_leads": new_count,
+                "new_leads": st.get("new", 0),
+                "stats": {"new": st.get("new", 0), "sent": st.get("sent", 0),
+                          "delivered": st.get("delivered", 0),
+                          "rejected": st.get("rejected", 0)},
             })
         return {"ok": True, "data": {"subscriptions": result, "count": len(result)}}
     finally:

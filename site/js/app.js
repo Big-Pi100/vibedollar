@@ -30,8 +30,9 @@
     subs: [],
     subTimer: null,
     curSub: null,        // 当前工作台订阅 {id, product, ...}
-    leads: [],           // 当前工作台线索 [{id, verdict:null|'relevant'|'irrelevant', ...}]
-    delivered: [],       // 当前已交付线索 (delivered_log — 含 outcome)
+    leads: [],           // 待评分线索 (sent, 无 verdict) — 评分后移出
+    delivered: [],       // 已交付线索 (delivered_log — 含 outcome)
+    curStats: null,      // 当前订阅真实库存 {new,sent,delivered,rejected} (后端)
     loadError: false,    // 订阅首载网络错误 (2026-09-03)
     fetching: false,
   };
@@ -421,6 +422,12 @@
     if (!s) return;
     state.curSub = s;
     state.leads = [];
+    state.curStats = s.stats ? {
+      new: s.stats.new != null ? s.stats.new : (Number(s.new_leads || 0)),
+      sent: s.stats.sent != null ? s.stats.sent : 0,
+      delivered: s.stats.delivered != null ? s.stats.delivered : 0,
+      rejected: s.stats.rejected != null ? s.stats.rejected : 0,
+    } : null;
     showView('wb');
     applyLang();
     renderWorkbench();
@@ -434,10 +441,14 @@
     var head = $('wbHead');
     var st = s.status === 'active' ? 'active' : (s.status === 'cancelled' ? 'cancelled' : 'pending');
     var stTxt = s.status === 'active' ? T('sub.active') : (s.status === 'cancelled' ? T('sub.cancelled') : T('sub.pending'));
+    // 真实库存 (后端 stats — 2026-09-03 状态模型修复; 兜底 s.stats/s.new_leads)
+    var st0 = state.curStats || s.stats || {};
+    var nNew = st0.new != null ? st0.new : (Number(s.new_leads || 0));
+    var nSent = st0.sent != null ? st0.sent : state.leads.filter(function (l) { return !l.verdict; }).length;
+    var nDel = st0.delivered != null ? st0.delivered : state.delivered.length;
+    var nRej = st0.rejected != null ? st0.rejected : 0;
     var pendingN = state.leads.filter(function (l) { return !l.verdict; }).length;
-    var relN = state.leads.filter(function (l) { return l.verdict === 'relevant'; }).length;
-    var irrN = state.leads.filter(function (l) { return l.verdict === 'irrelevant'; }).length;
-    // 来源分布 (已领取线索的 kw_type — 轻量可视化)
+    // 来源分布 (待评分线索的 kw_type — 轻量可视化)
     var nTail = 0, nComp = 0, nComm = 0;
     state.leads.forEach(function (l) {
       var t = l.kw_type || 'tail';
@@ -463,10 +474,10 @@
       '<button class="btn danger sm" id="wb-cancel">' + esc(T('sub.cancel')) + '</button>' +
       '</div></div>' +
       '<div class="mini-stats">' +
-      '<div class="mini-stat"><div class="lbl">' + esc(T('lead.inPool')) + '</div><div class="num">' + (Number(s.new_leads || 0)) + '</div></div>' +
-      '<div class="mini-stat"><div class="lbl">' + esc(T('lead.todo')) + '</div><div class="num todo">' + pendingN + '</div></div>' +
-      '<div class="mini-stat"><div class="lbl">' + esc(T('lead.relevant')) + '</div><div class="num rel">' + relN + '</div></div>' +
-      '<div class="mini-stat"><div class="lbl">' + esc(T('lead.irrelevant')) + '</div><div class="num irr">' + irrN + '</div></div>' +
+      '<div class="mini-stat"><div class="lbl">' + esc(T('lead.inPool')) + '</div><div class="num">' + nNew + '</div></div>' +
+      '<div class="mini-stat"><div class="lbl">' + esc(T('lead.todo')) + '</div><div class="num todo">' + nSent + '</div></div>' +
+      '<div class="mini-stat"><div class="lbl">' + esc(T('lead.relevant')) + '</div><div class="num rel">' + nDel + '</div></div>' +
+      '<div class="mini-stat"><div class="lbl">' + esc(T('lead.irrelevant')) + '</div><div class="num irr">' + nRej + '</div></div>' +
       '</div>' +
       (state.leads.length ? '<div style="display:flex;gap:16px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">' +
         '<div style="font-size:11px;color:var(--muted);align-self:center">' + esc(T('lead.source')) + ':</div>' +
@@ -501,37 +512,36 @@
         var d = r.data || {};
         var fresh = d.posts || [];
         var pending = d.pending || [];
-        // 新领取 → 加入列表 (待评分)
+        // 后端真实库存 (2026-09-03 状态模型)
+        if (d.stats) state.curStats = d.stats;
+        // 新领取 → 待评分列表 (无 verdict)
         fresh.forEach(function (p) {
-          // 去重 (避免重复领取/刷新重复)
           var dup = state.leads.some(function (x) { return x.id === p.id; });
           if (!dup) {
             var rec = copyObj(p);
             rec.verdict = null;
-            state.leads.unshift(rec);
+            state.leads.push(rec);
           }
         });
-        // locked → 已领待评分 (后端找回, 字段少) — 补进列表
+        // locked → 已领待评分 (后端找回) — 补进待评分
         if (d.source_status === 'locked') {
           pending.forEach(function (p) {
             var dup = state.leads.some(function (x) { return x.id === p.id; });
             if (!dup) {
               var rec2 = copyObj(p);
               rec2.verdict = null;
-              state.leads.unshift(rec2);
+              state.leads.push(rec2);
             }
           });
           if (pending.length) {
             toast(T('lead.pending', { n: pending.length }), 'err');
           }
         }
-        // 刷新订阅 new_leads 计数
-        s.new_leads = 0;
         renderWorkbench();
+        renderLeadList();
         if (!fresh.length && !pending.length) {
-          var msg = d.source_status === 'waiting' || d.source_status === 'exhausted'
-            ? T('lead.noNew') : T('lead.noNew');
-          toast(msg, 'err');
+          toast(d.source_status === 'ok' || d.source_status === 'waiting' || d.source_status === 'exhausted'
+            ? T('lead.noNew') : T('lead.noNew'), 'err');
         }
       } else {
         toast((r && (r.error || r.error_en)) || T('common.error'), 'err');
@@ -547,29 +557,30 @@
   function renderLeadList() {
     var list = $('lead-list');
     if (!list) return;
-    var leads = state.leads;
+    // 只渲染待评分 (sent, 无 verdict) — 已评移出 (2026-09-03 状态模型)
+    var leads = state.leads.filter(function (l) { return !l.verdict; });
     if (!leads.length) {
-      list.innerHTML = '<div class="empty"><b>' + esc(T('lead.empty')) + '</b></div>';
+      var hasStats = state.curStats;
+      var emptyTitle = (hasStats && state.curStats.sent === 0)
+        ? T('lead.fetchPrompt') : T('lead.empty');
+      list.innerHTML = '<div class="empty"><b>' + esc(emptyTitle) + '</b>' +
+        '<div style="font-size:12px;margin-top:4px">' + esc(T('lead.emptyHint')) + '</div></div>';
       renderBatchBar();
+      renderDelivered();
       return;
     }
     list.innerHTML = leads.map(function (l) {
-      var verdict = l.verdict;
       var kwType = l.kw_type || 'tail';
       var kwLbl = kwType === 'competitor' ? T('lead.kwCompetitor') : (kwType === 'comment' ? T('lead.kwComment') : T('lead.kwTail'));
       var kwTagCls = kwType === 'competitor' ? 'competitor' : (kwType === 'comment' ? 'comment' : 'tail');
       var intent = (l.intent && l.intent.level) || '';
       var heat = l.heat_score != null ? ('👍' + esc(l.heat_score) + (l.heat_comments ? ' 💬' + esc(l.heat_comments) : '')) : '';
-      var doneCls = verdict === 'relevant' ? 'done-rel' : (verdict === 'irrelevant' ? 'done-irr' : '');
-      var verdictTag = verdict === 'relevant'
-        ? '<span class="st active">' + esc(T('lead.relevant')) + '</span>'
-        : (verdict === 'irrelevant' ? '<span class="st cancelled">' + esc(T('lead.irrelevant')) + '</span>' : '');
       var bodyPreview = l.body ? String(l.body).slice(0, 160) : '';
-      return '<div class="lead ' + doneCls + '" data-id="' + l.id + '">' +
+      return '<div class="lead" data-id="' + l.id + '">' +
         '<div style="display:flex;gap:8px;align-items:flex-start">' +
-        '<span class="sel"><input type="checkbox" data-id="' + l.id + '"' + (verdict ? ' disabled' : '') + '></span>' +
+        '<span class="sel"><input type="checkbox" data-id="' + l.id + '"></span>' +
         '<div style="flex:1;min-width:0">' +
-        '<div class="lt" data-id="' + l.id + '">' + esc(l.title || '(untitled)') + ' ' + verdictTag + '</div>' +
+        '<div class="lt" data-id="' + l.id + '">' + esc(l.title || '(untitled)') + '</div>' +
         (bodyPreview ? '<div style="color:var(--muted);font-size:12.5px;margin-top:4px;max-height:44px;overflow:hidden">' + esc(bodyPreview) + '</div>' : '') +
         '<div class="lmeta">' +
         '<span class="tag sub">r/' + esc(l.subreddit || '?') + '</span>' +
@@ -582,9 +593,8 @@
         (l.found_at ? '<span>' + esc(T('lead.foundAt')) + ' ' + esc(fmt(l.found_at)) + '</span>' : '') +
         '</div>' +
         '<div class="lacts">' +
-        (verdict ? ''
-          : '<button class="btn ok sm act-rel" data-id="' + l.id + '">✓ ' + esc(T('lead.relevant')) + '</button>' +
-            '<button class="btn sm act-irr" data-id="' + l.id + '" style="background:#ff6b6b;color:#fff">✗ ' + esc(T('lead.irrelevant')) + '</button>') +
+        '<button class="btn ok sm act-rel" data-id="' + l.id + '">✓ ' + esc(T('lead.relevant')) + '</button>' +
+        '<button class="btn sm act-irr" data-id="' + l.id + '" style="background:#ff6b6b;color:#fff">✗ ' + esc(T('lead.irrelevant')) + '</button>' +
         '<button class="btn ghost sm act-detail" data-id="' + l.id + '">' + esc(T('lead.detail')) + '</button>' +
         (l.url ? '<a class="btn ghost sm" href="' + esc(normUrl(l.url)) + '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a>' : '') +
         '</div></div></div></div>';
@@ -727,18 +737,30 @@
     try {
       var r = await call('vibe_submit_score', { scores: scores });
       if (r && r.ok) {
-        // 本地更新状态
-        scores.forEach(function (sc) {
-          state.leads.forEach(function (l) {
-            if (l.id === sc.id) l.verdict = sc.verdict;
+        // 评分成功 → 从待评分列表移除 (2026-09-03 状态模型: 已评不留列表)
+        var scoredIds = {};
+        scores.forEach(function (sc) { scoredIds[sc.id] = sc.verdict; });
+        state.leads = state.leads.filter(function (l) { return !scoredIds[l.id]; });
+        // 本地统计同步 (后端为准 — 保守加减)
+        if (state.curStats) {
+          scores.forEach(function (sc) {
+            if (sc.verdict === 'relevant') {
+              state.curStats.sent = Math.max(0, (state.curStats.sent || 0) - 1);
+              state.curStats.delivered = (state.curStats.delivered || 0) + 1;
+            } else {
+              state.curStats.sent = Math.max(0, (state.curStats.sent || 0) - 1);
+              state.curStats.rejected = (state.curStats.rejected || 0) + 1;
+            }
           });
-        });
+        }
         toast(T('lead.scoredOk'), 'ok');
         renderWorkbench();
         await loadBalanceLight();
         // relevant → 进交付列表 — 刷新已交付区供 outcome 标记
         if (scores.some(function (sc) { return sc.verdict === 'relevant'; })) {
           await loadDelivered();
+        } else {
+          renderDelivered();
         }
       } else {
         var err = (r && r.error) || (r && r.error_en) || T('common.error');
