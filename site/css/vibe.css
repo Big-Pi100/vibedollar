@@ -277,3 +277,102 @@ body {
 .note code { font-family: var(--font-mono); font-size: 12px;
   background: var(--c-surface-3); padding: 1px 6px; border-radius: 5px;
   color: var(--c-accent-2); }
+
+/* ── 页面骨架: 两栏漏斗 (account.html 同款 — 全站统一版式) ─────── */
+/* 用法: <div class="wrap page"><aside class="pitch">…</aside>
+            <main class="stage">…cards…</main></div>  */
+.wrap.page { max-width: var(--content-max); margin: 0 auto;
+  padding: clamp(24px, 5vw, 48px) 20px 64px;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 560px);
+  gap: clamp(28px, 5vw, 76px); align-items: start; }
+
+/* 左栏: 价值叙事 (sticky) */
+.pitch { position: sticky; top: 82px; padding: 4px 0 0; }
+.pitch .eyebrow { font-family: var(--font-mono); font-size: var(--fs-xs);
+  letter-spacing: .14em; text-transform: uppercase; color: var(--c-accent);
+  margin-bottom: 18px; }
+.pitch-h { font-size: var(--fs-3xl); font-weight: 800;
+  letter-spacing: var(--tracking-tight); line-height: 1.08;
+  color: var(--c-text-strong); margin: 0; }
+.pitch-h em { font-style: normal; color: var(--c-accent); }
+.pitch-sub { font-size: var(--fs-lg); color: var(--c-muted);
+  margin: 18px 0 26px; max-width: 460px; line-height: 1.6; }
+.pitch-points { list-style: none; margin: 0 0 30px; padding: 0;
+  display: grid; gap: 14px; }
+.pitch-points li { display: flex; gap: 14px; align-items: baseline;
+  color: var(--c-text); font-size: var(--fs-md); }
+.pitch-points li span { color: var(--c-accent); font-size: var(--fs-sm);
+  min-width: 22px; }
+.faux-lead { border: var(--line) solid var(--c-border);
+  background: var(--c-surface); border-radius: var(--r-lg);
+  padding: 16px 18px; box-shadow: var(--shadow-md); position: relative;
+  overflow: hidden; }
+.faux-lead::before { content: ""; position: absolute; inset: 0 0 auto;
+  height: 2px; background: linear-gradient(90deg, var(--c-accent), transparent 70%); }
+.fl-top { display: flex; justify-content: space-between; gap: 12px;
+  margin-bottom: 10px; }
+.fl-sub { color: var(--c-accent-2); font-size: var(--fs-xs); }
+.fl-score { color: var(--c-ok); font-size: var(--fs-xs); }
+.fl-body { color: var(--c-text); font-size: var(--fs-sm); line-height: 1.6; margin: 0; }
+.fl-body i { color: var(--c-muted); font-style: normal; }
+.pitch-foot { color: var(--c-faint); margin: 16px 0 0; }
+.pitch-cta { display: flex; flex-wrap: wrap; gap: 12px; margin: 26px 0 0; }
+
+/* 右栏: 内容区 */
+.stage { min-width: 0; }
+.stage > .card + .card { margin-top: 18px; }
+.stage > .note { margin-top: 26px; }
+.stage > .note + .card { margin-top: 18px; }
+
+/* 通用主卡: 顶缘光 + 表面分层 (account 质感) */
+.card { position: relative; overflow: hidden; max-width: none;
+  border: var(--line) solid var(--c-border); border-radius: var(--r-lg);
+  padding: clamp(20px, 3vw, 28px) clamp(18px, 3vw, 26px);
+  background: linear-gradient(180deg, var(--c-surface), var(--c-surface-2)); }
+.card::before { content: ""; position: absolute; inset: 0 0 auto; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--c-glass-line) 30%,
+    var(--c-glass-line) 70%, transparent); }
+.card h2 { font-size: var(--fs-xl); font-weight: 700;
+  letter-spacing: var(--tracking-tight); color: var(--c-text-strong);
+  margin: 0 0 6px; }
+.card h3 { font-size: var(--fs-md); font-weight: 600;
+  color: var(--c-text-strong); margin: 0 0 6px; }
+.card p { color: var(--c-muted); }
+.card a { color: var(--c-accent); }
+.card ul, .card ol { margin: 10px 0; padding-left: 22px; color: var(--c-text); }
+.card li { margin: 8px 0; }
+.card hr { border: 0; border-top: var(--line) solid var(--c-border); margin: 18px 0; }
+
+/* 卡片内网格 (特性/计划等) */
+.card-grid { display: grid; gap: 14px; margin-top: 16px; }
+.card-grid.cols-2 { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.card-grid.cols-3 { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.tile { background: var(--c-surface); border: var(--line) solid var(--c-border);
+  border-radius: var(--r-md); padding: 16px; }
+.tile h3 { font-size: var(--fs-md); font-weight: 600;
+  color: var(--c-text-strong); margin: 0 0 6px; }
+.tile p { margin: 0; font-size: var(--fs-sm); color: var(--c-muted); line-height: 1.65; }
+.tile .tile-num { font-family: var(--font-mono); font-size: var(--fs-xs);
+  color: var(--c-accent); display: block; margin-bottom: 8px; }
+
+/* 按钮 (account 同款) */
+.btn { display: inline-block; padding: 11px 20px; min-height: 44px;
+  border-radius: 8px; border: var(--line) solid transparent; cursor: pointer;
+  font-weight: 600; font-size: 14px; font-family: var(--font-ui);
+  background: var(--c-accent); color: var(--c-text-strong);
+  text-decoration: none; line-height: 1.4; }
+.btn:hover { filter: brightness(1.1); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.ghost, .btn.secondary { background: transparent;
+  border-color: var(--c-border); color: var(--c-text); }
+.btn.ghost:hover, .btn.secondary:hover { border-color: var(--c-accent);
+  color: var(--c-accent); filter: none; }
+
+/* 响应: 折叠为单栏 */
+@media (max-width: 920px) {
+  .wrap.page { grid-template-columns: 1fr; gap: 6px; }
+  .pitch { position: static; padding: 0 0 6px; }
+  .pitch-h { font-size: var(--fs-2xl); }
+  .faux-lead, .pitch-points, .pitch-sub { display: none; }
+  .pitch .eyebrow { margin-bottom: 12px; }
+}
