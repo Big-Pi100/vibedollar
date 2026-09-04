@@ -87,7 +87,7 @@ window.VibeLangTexts = {
   'recycle.recover': { zh: "恢复并重评", en: "Recover & rescore" },
   'recycle.recovered': { zh: "已恢复 — 候选回到待评分，管道将自动续评", en: "Recovered — back to the queue, pipeline continues automatically" },
   'recycle.recoverFail': { zh: "恢复失败 — 只有 rejected 状态可恢复", en: "Recover failed — only rejected leads can be recovered" },
-  'recycle.head': { zh: "回收 (本会话引擎判不相关)", en: "Recycle (engine-irrelevant this session)" },
+  'recycle.head': { zh: "回收 (引擎判不相关 — 可恢复)", en: "Recycle (engine-irrelevant — recoverable)" },
   'recycle.headNote': { zh: "打开原文核对后可一键恢复重评", en: "open the source to verify, then recover & rescore" },
   'eng.running': { zh: "管道运行中 — 自动领取→评分→提交", en: "Pipeline running — auto fetch → score → submit" },
   'eng.runningHint': { zh: "自动评分中 — 可随时暂停；每批评完自动领取下一批直到池空", en: "Auto-scoring — pause anytime; each batch unlocks the next until the pool is empty" },

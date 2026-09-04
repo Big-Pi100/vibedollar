@@ -1080,6 +1080,7 @@
     engLogClear();
     engRender();
     loadDelivered();
+    loadRejected();   // 2026-09-06: 回收持久化 — 从后端拉 rejected 历史
     showSkeleton(false);
     // 有引擎配置 → 自动启动管道 (领取→评分→提交→池空自停)
     // 切换订阅边界: 若旧订阅管道仍在跑, 先请求停 (批间停), 待其退出再对新订阅启动
@@ -1173,6 +1174,37 @@
     var nr = $('wbTabRelatedN'), nc = $('wbTabRecycleN');
     if (nr) nr.textContent = state.deliveredHist.length;
     if (nc) nc.textContent = state.recycled.length;
+  }
+
+  // 回收列表 = 后端 rejected 历史 (持久 — 刷新/重开不丢) + 本会话新增
+  // 2026-09-06: 打开工作台即拉; recordRecycle 只补本会话新判的 (去重)
+  async function loadRejected() {
+    try {
+      var sid = state.curSub ? state.curSub.id : 0;
+      var r = await call('vibe_rejected', { subscription_id: sid, limit: 500 });
+      if (!state.curSub || state.curSub.id !== sid) return; // 订阅切换守卫
+      if (!r || !r.ok) return;
+      var rows = (r.data && r.data.rejected) || [];
+      var seen = {};
+      state.recycled.forEach(function (x) { seen[x.id] = true; });
+      var merged = [];
+      // 历史在前 (旧的先恢复查看), 本会话新增在后保持
+      rows.forEach(function (x) {
+        if (seen[x.id]) return;
+        seen[x.id] = true;
+        merged.push({
+          id: x.id, title: x.title || '(untitled)', url: x.url || '',
+          subreddit: x.subreddit || '?', body: x.body || '',
+          reason: x.reason || '', score: x.score != null ? x.score : 0,
+          found_at: x.rejected_at || '', kw_type: x.kw_type || 'tail',
+          recovered_at: null,
+        });
+      });
+      merged = merged.concat(state.recycled);
+      state.recycled = merged;
+      renderRecyclePane();
+      renderWorkbenchHead();
+    } catch (e) { /* ignore */ }
   }
 
   // 相关线索 pane = 后端已交付 (自动提交的相关 + outcome 追踪)
