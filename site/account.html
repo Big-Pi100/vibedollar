@@ -1,23 +1,37 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="midnight">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Account | vibedollar</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
+<script>try{if(localStorage.getItem('vibe-theme')){document.documentElement.setAttribute('data-theme',localStorage.getItem('vibe-theme'));}}catch(e){}</script>
+<link rel="stylesheet" href="/css/vibe.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-  :root { --bg:#0f1117; --fg:#e6e8ee; --muted:#8b8a9e; --border:#23263a; --accent:#7c6cf0; --ok:#2ecc71; --err:#ff6b6b;
-    /* 2026-09-04 UI/UX review: token 化 (对齐 app.html) */
-    --fg-strong:#fff; --link:#c4b5fd; --input-bg:#0b0d13; --hd-bg:#1a1a2e; --warn2:#f5c26b;
-    --ok-bg:rgba(46,204,113,.12); --ok-line:rgba(46,204,113,.35);
-    --err-bg:rgba(255,107,107,.10); --err-line:rgba(255,107,107,.35);
+  :root { /* 语义色别名 → vibe.css 主题 (配色由 html[data-theme] 切换) */
+    --bg:var(--c-bg); --fg:var(--c-text); --muted:var(--c-muted);
+    --border:var(--c-border); --accent:var(--c-accent); --ok:var(--c-ok); --err:var(--c-err);
+    --fg-strong:var(--c-text-strong); --link:var(--c-accent); --link2:var(--c-accent-2);
+    --input-bg:var(--c-surface-2); --hd-bg:var(--c-bg-deep); --warn2:var(--c-warn);
+    --ok-bg:var(--c-ok-soft); --ok-line:color-mix(in srgb, var(--c-ok) 45%, transparent);
+    --err-bg:var(--c-err-soft); --err-line:color-mix(in srgb, var(--c-err) 40%, transparent);
+    --panel:var(--c-surface); --panel2:var(--c-surface-2);
   }
   * { box-sizing:border-box; margin:0; padding:0; }
-  body { background:var(--bg); color:var(--fg); font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
-  /* 2026-09-04 A1: 键盘可见焦点环 */
-  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  body { background:var(--bg); color:var(--fg); font-family:var(--font-ui); font-size:var(--fs-md); line-height:1.7; }
+  /* 2026-09-04 A1: 键盘可见焦点环 (vibe.css 已有 — 保留兼容) */
   input:focus { border-color:var(--accent); }
+  /* 主题切换控件 */
+  .vibe-theme-sw { display:inline-flex; border:1px solid var(--border); border-radius:999px; overflow:hidden; }
+  .vibe-theme-btn { background:transparent; border:0; color:var(--muted); padding:5px 11px; font-size:11px; cursor:pointer; font-family:var(--font-mono); }
+  .vibe-theme-btn.on { background:var(--accent); color:var(--c-on-accent); }
+  h1, h2, h3 { letter-spacing:-.02em; }
+  h1 { font-weight:800; }
+  .keybox code, .bal-num, .step, .btn, .preset-btn { font-variant-numeric:tabular-nums; }
   .nav { max-width:1000px; margin:0 auto; padding:24px 20px 0; display:flex; justify-content:space-between; align-items:center; }
   .nav a { color:var(--muted); text-decoration:none; font-size:14px; padding:4px 0; }
   .nav a:hover { color:var(--accent); }
@@ -120,6 +134,7 @@
       <a href="/blog/">Blog</a>
       <a href="/account.html">Account</a>
     </nav>
+    <div class="vibe-theme-sw" id="themeSwitch" title="Theme" role="group" aria-label="Theme"></div>
   </div>
 </header>
 <div class="wrap">
@@ -324,6 +339,16 @@
 </div>
 <script src="js/qrcode.min.js?v=20260830"></script>
 <script src="js/mcp-client.js?v=20260830d"></script>
+<script src="js/theme.js?v=20260904a"></script>
 <script src="js/account.js?v=20260830c"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var el = document.getElementById('themeSwitch');
+  if (el && window.VibeTheme) {
+    window.VibeTheme.renderSwitcher(el, { labels: {
+      midnight: 'Mid', aurora: 'Aura', paper: 'Paper', 'brand-violet': 'Violet' } });
+  }
+});
+</script>
 </body>
 </html>

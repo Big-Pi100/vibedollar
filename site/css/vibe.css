@@ -1,0 +1,210 @@
+/* ============================================================================
+   vibedollar Design System — vibe.css (2026-09-04)
+   分层: ① 地基 tokens(与色无关) → ② 质感配方 → ③ 语义色(页面只用 var)
+         → ④ 主题皮肤 html[data-theme=...] (配色可切换, 排版质感不动)
+   用法: <link rel="stylesheet" href="/css/vibe.css">
+         <html data-theme="midnight"> (由 js/theme.js 持久化, 默认 midnight)
+   ========================================================================== */
+
+/* ── ① 地基 tokens (与颜色无关) ─────────────────────────────── */
+:root {
+  /* 字体 (外部: Inter Variable + JetBrains Mono — display=swap) */
+  --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+             "PingFang SC", "Microsoft YaHei", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas,
+               "Liberation Mono", monospace;
+
+  /* 字号阶梯 (clamp 响应 — 小屏 ≥16 防 iOS 缩放 / 大屏放大) */
+  --fs-xs:   0.75rem;   /* 12  标签/注释 */
+  --fs-sm:   0.8125rem; /* 13 */
+  --fs-md:   0.9375rem; /* 15  正文基准 */
+  --fs-lg:   1.125rem;  /* 18 */
+  --fs-xl:   1.375rem;  /* 22 */
+  --fs-2xl:  clamp(1.625rem, 2.6vw + 1rem, 2.25rem);   /* 26→36 区块标题 */
+  --fs-3xl:  clamp(2.125rem, 4.2vw + 1rem, 3.5rem);    /* 34→56 hero */
+  --leading-tight: 1.15;
+  --leading-ui: 1.6;
+  --tracking-tight: -0.025em;
+  --tracking-mono: 0;
+
+  /* 间距 4/8 节奏 */
+  --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
+  --space-5: 24px; --space-6: 32px; --space-7: 48px; --space-8: 64px;
+
+  /* 圆角 / 描边 / 阴影 (质感档位) */
+  --r-sm: 6px; --r-md: 10px; --r-lg: 14px; --r-xl: 20px;
+  --line: 1px;
+  --shadow-sm: 0 1px 2px rgba(0,0,0,.18);
+  --shadow-md: 0 6px 16px -6px rgba(0,0,0,.35);
+  --shadow-lg: 0 18px 40px -18px rgba(0,0,0,.5);
+
+  /* 栅格宽度 */
+  --content-max: 1088px;
+  --content-narrow: 720px;
+}
+
+/* ── ③ 语义色默认 (midnight) — 页面只允许引用 --c-* ───────────── */
+:root,
+[data-theme="midnight"] {
+  color-scheme: dark;
+  --c-bg: #0d1117;
+  --c-bg-deep: #010409;
+  --c-surface: #161b22;
+  --c-surface-2: #1c2128;
+  --c-surface-3: #21262d;
+  --c-border: #30363d;
+  --c-border-strong: #3d444d;
+  --c-text: #e6edf3;
+  --c-text-strong: #ffffff;
+  --c-muted: #8b949e;
+  --c-faint: #6e7681;
+  --c-accent: #58a6ff;
+  --c-accent-2: #79c0ff;
+  --c-on-accent: #0d1117;
+  --c-ok: #3fb950;
+  --c-ok-soft: rgba(63,185,80,.14);
+  --c-warn: #d29922;
+  --c-warn-soft: rgba(210,153,34,.14);
+  --c-err: #f85149;
+  --c-err-soft: rgba(248,81,73,.13);
+  --c-glass-line: rgba(255,255,255,.07);
+  --c-aurora-a: rgba(129,140,248,.34);
+  --c-aurora-b: rgba(88,166,255,.22);
+}
+
+/* ④ Aurora — 紫→蓝渐变光晕 */
+[data-theme="aurora"] {
+  color-scheme: dark;
+  --c-bg: #0b0e17;
+  --c-bg-deep: #070912;
+  --c-surface: #12172a;
+  --c-surface-2: #191f38;
+  --c-surface-3: #212845;
+  --c-border: #2a3150;
+  --c-border-strong: #3a4370;
+  --c-text: #e7e9f5;
+  --c-text-strong: #ffffff;
+  --c-muted: #9aa3c7;
+  --c-faint: #7c84a8;
+  --c-accent: #818cf8;
+  --c-accent-2: #58a6ff;
+  --c-on-accent: #0b0e17;
+  --c-ok: #4ade80;
+  --c-ok-soft: rgba(74,222,128,.14);
+  --c-warn: #fbbf24;
+  --c-warn-soft: rgba(251,191,36,.13);
+  --c-err: #fb7185;
+  --c-err-soft: rgba(251,113,133,.12);
+  --c-glass-line: rgba(255,255,255,.08);
+  --c-aurora-a: rgba(129,140,248,.45);
+  --c-aurora-b: rgba(56,189,248,.28);
+}
+
+/* ④ Brand Violet — 现有品牌紫 (保守过渡皮) */
+[data-theme="brand-violet"] {
+  color-scheme: dark;
+  --c-bg: #0f1117;
+  --c-bg-deep: #0a0c12;
+  --c-surface: #151827;
+  --c-surface-2: #1a1e30;
+  --c-surface-3: #232840;
+  --c-border: #23263a;
+  --c-border-strong: #34395a;
+  --c-text: #e6e8ee;
+  --c-text-strong: #ffffff;
+  --c-muted: #8b8a9e;
+  --c-faint: #6f6e82;
+  --c-accent: #7c6cf0;
+  --c-accent-2: #a59bfa;
+  --c-on-accent: #ffffff;
+  --c-ok: #2ecc71;
+  --c-ok-soft: rgba(46,204,113,.13);
+  --c-warn: #f5b942;
+  --c-warn-soft: rgba(245,185,66,.13);
+  --c-err: #ff6b6b;
+  --c-err-soft: rgba(255,107,107,.12);
+  --c-glass-line: rgba(255,255,255,.08);
+  --c-aurora-a: rgba(124,108,240,.32);
+  --c-aurora-b: rgba(165,155,250,.2);
+}
+
+/* ④ Paper — 亮底明快 */
+[data-theme="paper"] {
+  color-scheme: light;
+  --c-bg: #f7f7fb;
+  --c-bg-deep: #ffffff;
+  --c-surface: #ffffff;
+  --c-surface-2: #f0f0f6;
+  --c-surface-3: #e7e7f1;
+  --c-border: #e2e2ec;
+  --c-border-strong: #c9c9da;
+  --c-text: #1a1b25;
+  --c-text-strong: #0d0e16;
+  --c-muted: #5c5e72;
+  --c-faint: #8688a0;
+  --c-accent: #5b4fd6;
+  --c-accent-2: #7c6cf0;
+  --c-on-accent: #ffffff;
+  --c-ok: #16a34a;
+  --c-ok-soft: rgba(22,163,74,.1);
+  --c-warn: #b45309;
+  --c-warn-soft: rgba(180,83,9,.1);
+  --c-err: #dc2626;
+  --c-err-soft: rgba(220,38,38,.08);
+  --c-glass-line: rgba(0,0,0,.06);
+  --c-aurora-a: rgba(124,108,240,.14);
+  --c-aurora-b: rgba(91,79,214,.1);
+}
+
+/* ── ② 质感与排版基底 (跟随主题但本身无色) ───────────────────── */
+html { font-family: var(--font-ui); }
+
+body {
+  background: var(--c-bg);
+  color: var(--c-text);
+  font-family: var(--font-ui);
+  font-size: var(--fs-md);
+  line-height: var(--leading-ui);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* 键盘可见焦点环 (UI/UX 规则 A1) */
+:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+
+/* 动效偏好 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important;
+    animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}
+
+/* 排版辅助类 (可直接用) */
+.t-display { font-weight: 700; letter-spacing: var(--tracking-tight);
+  line-height: var(--leading-tight); }
+.t-mono { font-family: var(--font-mono); }
+.t-num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.t-muted { color: var(--c-muted); }
+.t-faint { color: var(--c-faint); }
+.t-xs { font-size: var(--fs-xs); }
+.t-sm { font-size: var(--fs-sm); }
+.t-lg { font-size: var(--fs-lg); }
+.t-xl { font-size: var(--fs-xl); }
+
+/* 质感配方 */
+.surface { background: var(--c-surface); border: var(--line) solid var(--c-border);
+  border-radius: var(--r-lg); }
+.surface-2 { background: var(--c-surface-2); border: var(--line) solid var(--c-border);
+  border-radius: var(--r-lg); }
+.glass { background: color-mix(in srgb, var(--c-surface) 62%, transparent);
+  border: var(--line) solid var(--c-glass-line); border-radius: var(--r-lg);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.aurora-bg { position: relative; overflow: hidden; }
+.aurora-bg::before { content: ""; position: absolute; inset: -30% -10% auto auto;
+  width: 620px; height: 620px; border-radius: 50%;
+  background: radial-gradient(closest-side, var(--c-aurora-a), transparent 70%);
+  pointer-events: none; }
+.aurora-bg::after { content: ""; position: absolute; inset: auto auto -35% -8%;
+  width: 520px; height: 520px; border-radius: 50%;
+  background: radial-gradient(closest-side, var(--c-aurora-b), transparent 70%);
+  pointer-events: none; }
+.aurora-bg > * { position: relative; z-index: 1; }
