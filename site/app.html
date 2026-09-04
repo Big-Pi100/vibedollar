@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -13,7 +13,7 @@
     --accent:#7c6cf0; --accent2:#a59bfa; --ok:#2ecc71; --err:#ff6b6b;
     --warn:#f5b942; --panel:#151827; --panel2:#10131c;
     --blue:#6ea8fe; --teal:#3ec9c0; --amber:#f5b942;
-    /* 2026-09-04 UI/UX review: token 鍖栭噸澶嶅師濮?hex (搂6 color-semantic) */
+    /* 2026-09-04 UI/UX review: token 化重复原始 hex (6 color-semantic) */
     --fg-strong:#fff; --link:#c4b5fd; --input-bg:#0b0d13;
     --soft-border:#ffffff12; --ok-bg:#0e2b1a; --ok-line:#2ecc7166; --ok-fg:#8ff0b8;
     --err-bg:#2b1116; --err-line:#ff6b6b66; --err-fg:#ffa8a3;
@@ -23,7 +23,7 @@
   }
   * { box-sizing:border-box; margin:0; padding:0; }
   body { background:var(--bg); color:var(--fg); font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Roboto,Helvetica,Arial,sans-serif; }
-  /* 2026-09-04 UI/UX review A1: 閿洏鍙鐒︾偣鐜?鈥?淇濈暀杈撳叆妗?border 鑱氱劍, 涓嶅啀瑁?outline:none */
+  /* 2026-09-04 UI/UX review A1: 键盘可见焦点环 — 输入框保留 border 聚焦, 不裸 outline:none */
   :focus-visible { outline:2px solid var(--accent2); outline-offset:2px; }
   input:focus, textarea:focus, select:focus { border-color:var(--accent); }
   header.site { border-bottom:1px solid var(--border); background:rgba(15,17,23,.92); position:sticky; top:0; z-index:20; }
@@ -33,7 +33,7 @@
   header.site nav a { color:var(--link); margin-left:14px; text-decoration:none; font-size:14px; }
   header.site nav a:hover { color:var(--fg-strong); }
   .wrap { max-width:1100px; margin:0 auto; padding:28px 20px 80px; }
-  h1 { font-size:26px; color:#fff; }
+  h1 { font-size:26px; color:var(--fg-strong); }
   .sub { color:var(--muted); margin:4px 0 22px; }
   /* lang switch */
   .langsw { display:inline-flex; border:1px solid var(--border); border-radius:8px; overflow:hidden; }
@@ -51,7 +51,7 @@
   input[type=text], textarea, input[type=password] {
     width:100%; max-width:640px; padding:10px 12px; border-radius:8px; border:1px solid var(--border);
     background:var(--input-bg); color:var(--fg); font-family:inherit;
-    /* 2026-09-04 UI/UX review A3: 16px 闃?iOS 鑱氱劍鑷姩缂╂斁 */
+    /* 2026-09-04 UI/UX review A3: 16px 防 iOS 聚焦自动缩放 */
     font-size:16px;
   }
   textarea { min-height:84px; resize:vertical; }
@@ -123,7 +123,7 @@
   .drawer.on { transform:none; }
   .dhead { display:flex; align-items:center; gap:10px; padding:14px 18px; border-bottom:1px solid var(--border); background:var(--drawer-hd); }
   .dhead h3 { font-size:14.5px; color:var(--fg-strong); flex:1; }
-  /* 2026-09-04 UI/UX review A2: 鍏抽棴閽墿澶у懡涓尯 */
+  /* 2026-09-04 UI/UX review A2: 关闭钮扩大命中区 */
   .dhead .x { background:transparent; border:0; color:var(--muted); font-size:20px; cursor:pointer; width:36px; height:36px; line-height:1; border-radius:6px; display:flex; align-items:center; justify-content:center; }
   .dhead .x:hover { background:var(--soft-border); color:var(--fg); }
   .dbody { flex:1; overflow-y:auto; padding:16px 20px 26px; font-size:13.5px; }
@@ -137,11 +137,11 @@
   @keyframes sh { to { background-position:-200% 0; } }
   footer.site { border-top:1px solid var(--border); margin-top:40px; padding:22px 20px; color:var(--muted); font-size:13px; text-align:center; }
   footer.site a { color:var(--link); text-decoration:none; }
-  /* 2026-09-04 UI/UX review B6: reduced-motion 閫傞厤 */
+  /* 2026-09-04 UI/UX review B6: reduced-motion 适配 */
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition-duration:.01ms !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; }
   }
-  /* 2026-09-04 UI/UX review A2: 绉诲姩绔Е鎺х洰鏍?鈮?4px */
+  /* 2026-09-04 UI/UX review A2: 移动端触控目标 >=44px */
   @media (max-width:680px){
     .wrap{padding:18px 14px 60px;} .sub-grid{grid-template-columns:1fr;}
     .langsw button { min-height:44px; }
@@ -149,7 +149,7 @@
     .lead .lt { padding:6px 0; }
     .batchbar .btn { min-height:44px; }
   }
-  /* skip link (閿洏鐢ㄦ埛) 鈥?2026-09-04 B5 */
+  /* skip link (键盘用户) — 2026-09-04 B5 */
   .skip-link { position:absolute; left:-9999px; top:0; background:var(--accent); color:#fff; padding:8px 14px; border-radius:0 0 8px 0; z-index:100; }
   .skip-link:focus { left:0; }
 </style>
@@ -176,19 +176,19 @@
     </div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
       <div class="langsw" id="langSw">
-        <button data-lang="zh">涓枃</button><button data-lang="en">EN</button>
+        <button data-lang="zh">中文</button><button data-lang="en">EN</button>
       </div>
       <div class="statbar" id="topStats"></div>
     </div>
   </div>
 
-  <!-- auth gate (鍒濆鍙鍏滃簳: JS 寮傚父鏃朵粛鏄剧ず鑰岄潪绌虹櫧) -->
+  <!-- auth gate (初始可见兜底: JS 异常时仍显示而非空白) -->
   <div id="view-auth" class="view on">
     <div class="card">
-      <h2 id="authNeedKey">闇€瑕?API Key</h2>
+      <h2 id="authNeedKey">需要 API Key</h2>
       <p id="authDesc">An API key is required to use the workbench.</p>
       <label id="authPasteLbl" for="auth-key">Paste API key</label>
-      <input type="password" id="auth-key" placeholder="vibe_鈥?>
+      <input type="password" id="auth-key" placeholder="vibe_…">
       <div class="row">
         <button class="btn" id="auth-submit">Enter workbench</button>
         <a class="btn ghost" id="auth-register" href="/account.html">Register for a key</a>
@@ -201,7 +201,7 @@
   <div id="view-subs" class="view">
     <div class="card">
       <h2 id="subNewTitle">New subscription</h2>
-      <p id="subNewDesc">Describe your product 鈥?the system monitors Reddit and accumulates leads for you.</p>
+      <p id="subNewDesc">Describe your product — the system monitors Reddit and accumulates leads for you.</p>
       <label id="subDescLbl" for="sub-desc">Product description</label>
       <textarea id="sub-desc" placeholder=""></textarea>
       <div class="hint" id="sub-desc-hint"></div>
@@ -230,13 +230,13 @@
   </div>
 
   <footer class="site">
-    <p>漏 2026 vibedollar 路 <a href="/pricing.html">Pricing</a> 路 <a href="/terms.html">Terms</a> 路 <a href="/privacy.html">Privacy</a> 路 <a href="mailto:support@vibedollar.net">Support</a></p>
+    <p>© 2026 vibedollar · <a href="/pricing.html">Pricing</a> · <a href="/terms.html">Terms</a> · <a href="/privacy.html">Privacy</a> · <a href="mailto:support@vibedollar.net">Support</a></p>
   </footer>
 </div>
 
 <div class="overlay" id="overlay"></div>
 <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Lead details" tabindex="-1">
-  <div class="dhead"><h3 id="dTitle"></h3><button class="x" id="dClose" aria-label="Close" title="Close (Esc)">脳</button></div>
+  <div class="dhead"><h3 id="dTitle"></h3><button class="x" id="dClose" aria-label="Close" title="Close (Esc)">×</button></div>
   <div class="dbody" id="dBody"></div>
 </aside>
 
