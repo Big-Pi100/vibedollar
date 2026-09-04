@@ -61,13 +61,14 @@
   <div class="hdr-in">
     <a class="brand" href="/">vibedollar<span class="dot"></span></a>
     <nav aria-label="Main">
-      <a href="/">Home</a>
-      <a href="/pricing.html" aria-current="page">Pricing</a>
-      <a href="/about.html">About</a>
-      <a href="/blog/">Blog</a>
-      <a href="/app.html">App</a>
-      <a href="/account.html">Account</a>
+      <a href="/" data-i18n="nav.home">Home</a>
+      <a href="/pricing.html" aria-current="page" data-i18n="nav.pricing">Pricing</a>
+      <a href="/about.html" data-i18n="nav.about">About</a>
+      <a href="/blog/" data-i18n="nav.blog">Blog</a>
+      <a href="/app.html" data-i18n="nav.app">App</a>
+      <a href="/account.html" data-i18n="nav.account">Account</a>
     </nav>
+    <div class="vibe-lang-sw lang-sw" id="langSwitch" role="group" aria-label="Language"></div>
   </div>
 </header>
 <div class="wrap">
@@ -226,6 +227,18 @@ function gotoHowTo(ev) {
 if (window.location.hash === '#howto-cn') {
   window.addEventListener('DOMContentLoaded', () => gotoHowTo(null));
 }
+</script>
+<script src="/js/lang.js?v=20260904a"></script>
+<script>
+window.VibeLangTexts = {
+  'nav.home': { zh: '首页', en: 'Home' }, 'nav.pricing': { zh: '定价', en: 'Pricing' },
+  'nav.about': { zh: '关于', en: 'About' }, 'nav.blog': { zh: '博客', en: 'Blog' },
+  'nav.app': { zh: '应用', en: 'App' }, 'nav.account': { zh: '账户', en: 'Account' }
+};
+document.addEventListener('DOMContentLoaded', function () {
+  var l = document.getElementById('langSwitch');
+  if (l && window.VibeLang) window.VibeLang.renderSwitcher(l);
+});
 </script>
 </body>
 </html>

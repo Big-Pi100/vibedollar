@@ -183,64 +183,65 @@
   <div class="hdr-in">
     <a class="brand" href="/">vibedollar<span class="dot"></span></a>
     <nav aria-label="Main">
-      <a href="/">Home</a>
-      <a href="/pricing.html">Pricing</a>
-      <a href="/about.html">About</a>
-      <a href="/blog/">Blog</a>
-      <a href="/app.html">App</a>
-      <a href="/account.html" aria-current="page">Account</a>
+      <a href="/" data-i18n="nav.home">Home</a>
+      <a href="/pricing.html" data-i18n="nav.pricing">Pricing</a>
+      <a href="/about.html" data-i18n="nav.about">About</a>
+      <a href="/blog/" data-i18n="nav.blog">Blog</a>
+      <a href="/app.html" data-i18n="nav.app">App</a>
+      <a href="/account.html" aria-current="page" data-i18n="nav.account">Account</a>
     </nav>
     <div class="vibe-theme-sw theme-sw" id="themeSwitch" title="Theme" role="group" aria-label="Theme"></div>
+    <div class="vibe-lang-sw lang-sw" id="langSwitch" role="group" aria-label="Language"></div>
   </div>
 </header>
 <div class="wrap page">
   <aside class="pitch">
-    <p class="eyebrow t-mono">Reddit demand &middot; in real time</p>
-    <h1 class="pitch-h">Your next customers are already <em>complaining on Reddit.</em></h1>
-    <p class="pitch-sub">vibedollar turns those threads into scored leads. Register free &mdash; you only pay when a lead is worth it.</p>
+    <p class="eyebrow t-mono" data-i18n="ac.eyebrow">Reddit demand &middot; in real time</p>
+    <h1 class="pitch-h"><span data-i18n="ac.pitch1a">Your next customers are already</span> <em data-i18n="ac.pitch1b">complaining on Reddit.</em></h1>
+    <p class="pitch-sub" data-i18n="ac.sub">vibedollar turns those threads into scored leads. Register free &mdash; you only pay when a lead is worth it.</p>
     <ul class="pitch-points">
-      <li><span class="t-mono">01</span> Describe your product once</li>
-      <li><span class="t-mono">02</span> We monitor &amp; score relevant posts</li>
-      <li><span class="t-mono">03</span> Reach people already asking for it</li>
+      <li><span class="t-mono">01</span><span data-i18n="ac.pt1">Describe your product once</span></li>
+      <li><span class="t-mono">02</span><span data-i18n="ac.pt2">We monitor &amp; score relevant posts</span></li>
+      <li><span class="t-mono">03</span><span data-i18n="ac.pt3">Reach people already asking for it</span></li>
     </ul>
     <div class="faux-lead">
       <div class="fl-top"><span class="fl-sub t-mono">r/indiehackers</span><span class="fl-score t-mono">signal 82</span></div>
       <p class="fl-body"><i>&ldquo;</i>I built a tool but have no idea who needs it &mdash; cold outreach goes nowhere&hellip;<i>&rdquo;</i></p>
     </div>
-    <p class="pitch-foot t-mono t-sm">free demo &middot; 30 leads/mo &middot; pay only when relevant</p>
+    <p class="pitch-foot t-mono t-sm" data-i18n="ac.foot">free demo &middot; 30 leads/mo &middot; pay only when relevant</p>
   </aside>
   <main class="stage">
     <div class="steps" aria-label="Account flow">
-      <div class="step active" data-step="1"><span class="step-n t-mono">1</span><span class="step-l">Register</span></div>
-      <div class="step" data-step="2"><span class="step-n t-mono">2</span><span class="step-l">Verify</span></div>
-      <div class="step" data-step="3"><span class="step-n t-mono">3</span><span class="step-l">Account</span></div>
-      <div class="step" data-step="4"><span class="step-n t-mono">4</span><span class="step-l">Pay</span></div>
+      <div class="step active" data-step="1"><span class="step-n t-mono">1</span><span class="step-l" data-i18n="ac.s1">Register</span></div>
+      <div class="step" data-step="2"><span class="step-n t-mono">2</span><span class="step-l" data-i18n="ac.s2">Verify</span></div>
+      <div class="step" data-step="3"><span class="step-n t-mono">3</span><span class="step-l" data-i18n="ac.s3">Account</span></div>
+      <div class="step" data-step="4"><span class="step-n t-mono">4</span><span class="step-l" data-i18n="ac.s4">Pay</span></div>
     </div>
 
   <!-- Step A: Register -->
   <div id="panel-register" class="panel active">
     <div class="card">
-      <h2>Register</h2>
-      <p>Enter your email; we’ll send you a 6-digit verification code.</p>
-      <label for="reg-email">Email address</label>
+      <h2 data-i18n="ac.reg.h">Register</h2>
+      <p data-i18n="ac.reg.p">Enter your email; we&rsquo;ll send you a 6-digit verification code.</p>
+      <label for="reg-email" data-i18n="ac.reg.email">Email address</label>
       <input type="email" id="reg-email" placeholder="you@example.com" autocomplete="email">
       <div class="row">
-        <button class="btn" id="reg-send">Send verification code</button>
+        <button class="btn" id="reg-send" data-i18n="ac.reg.send">Send verification code</button>
       </div>
       <div id="reg-msg" class="msg"></div>
       <div class="row">
-        <button class="link" id="have-key-toggle" style="display:inline-block">Already have an API key? Enter it instead</button>
+        <button class="link" id="have-key-toggle" data-i18n="ac.reg.havekey" style="display:inline-block">Already have an API key? Enter it instead</button>
       </div>
       <div id="existing-key-wrap" style="display:none">
-        <label for="existing-key">Paste your API key</label>
-        <input type="password" id="existing-key" placeholder="vibedollar_…" autocomplete="off" spellcheck="false">
+        <label for="existing-key" data-i18n="ac.reg.paste">Paste your API key</label>
+        <input type="password" id="existing-key" placeholder="vibedollar_&hellip;" autocomplete="off" spellcheck="false">
         <div class="row">
-          <button class="btn ghost" id="existing-key-submit">Continue</button>
+          <button class="btn ghost" id="existing-key-submit" data-i18n="ac.reg.cont">Continue</button>
         </div>
         <div id="existing-msg" class="msg"></div>
       </div>
       <div class="row">
-        <button class="link" id="recover-toggle" style="display:inline-block">Lost your API key? Recover it</button>
+        <button class="link" id="recover-toggle" data-i18n="ac.reg.lost" style="display:inline-block">Lost your API key? Recover it</button>
       </div>
     </div>
   </div>
@@ -273,13 +274,13 @@
   <!-- Step B: Verify -->
   <div id="panel-verify" class="panel">
     <div class="card">
-      <h2>Verify your email</h2>
-      <p>We sent a 6-digit code to <b id="verify-email" style="color:#fff"></b>.</p>
-      <label for="verify-code">Verification code</label>
+      <h2 data-i18n="ac.verify.h">Verify your email</h2>
+      <p>We sent a 6-digit code to <b id="verify-email" style="color:var(--fg-strong)"></b>.</p>
+      <label for="verify-code" data-i18n="ac.verify.code">Verification code</label>
       <input type="text" id="verify-code" placeholder="123456" maxlength="6" inputmode="numeric" autocomplete="one-time-code">
       <div class="row">
-        <button class="btn" id="verify-btn">Verify</button>
-        <button class="btn ghost" id="resend-btn">Resend code</button>
+        <button class="btn" id="verify-btn" data-i18n="ac.verify.go">Verify</button>
+        <button class="btn ghost" id="resend-btn" data-i18n="ac.verify.resend">Resend code</button>
       </div>
       <div id="verify-msg" class="msg"></div>
     </div>
@@ -323,8 +324,8 @@
   <!-- Step D: Pay -->
   <div id="panel-pay" class="panel">
     <div class="card" style="max-width:760px">
-      <h2>Unlock a plan</h2>
-      <p>Pick a plan, then pay with a card (global) or WeChat (China). Your tier is applied automatically after payment.</p>
+      <h2 data-i18n="ac.pay.h">Unlock a plan</h2>
+      <p data-i18n="ac.pay.p">Pick a plan, then pay with a card (global) or WeChat (China). Your tier is applied automatically after payment.</p>
 
       <div class="plans">
         <div class="plan-card" data-plan="free">
@@ -399,9 +400,9 @@
   </div>
 
   <div class="note">
-    <h3>How to cancel</h3>
-    <p>Product subscriptions: use <code>vibe_unsubscribe</code> (accumulated leads are kept).</p>
-    <p>Paid plans (Starter/Pro): cancel via the payment platform (Creem customer portal / WeChat Pay management). Your tier stays until the current period ends, then downgrades to free; delivered leads are kept.</p>
+    <h3 data-i18n="ac.cancel.h">How to cancel</h3>
+    <p data-i18n="ac.cancel.p1">Product subscriptions: use <code>vibe_unsubscribe</code> (accumulated leads are kept).</p>
+    <p data-i18n="ac.cancel.p2">Paid plans (Starter/Pro): cancel via the payment platform (Creem customer portal / WeChat Pay management). Your tier stays until the current period ends, then downgrades to free; delivered leads are kept.</p>
   </div>
 </main>
 </div>
@@ -409,25 +410,65 @@
   <div class="fc-in">
     <span>&copy; 2026 vibedollar</span>
     <nav class="fc-links" aria-label="Footer">
-      <a href="/pricing.html">Pricing</a>
-      <a href="/terms.html">Terms of Service</a>
-      <a href="/privacy.html">Privacy Policy</a>
-      <a href="mailto:support@vibedollar.net">Support</a>
+      <a href="/pricing.html" data-i18n="nav.pricing">Pricing</a>
+      <a href="/terms.html" data-i18n="ft.terms">Terms of Service</a>
+      <a href="/privacy.html" data-i18n="ft.privacy">Privacy Policy</a>
+      <a href="mailto:support@vibedollar.net" data-i18n="ft.support">Support</a>
     </nav>
-    <span class="fc-right">find customers already looking for you</span>
+    <span class="fc-right" data-i18n="ft.right">find customers already looking for you</span>
   </div>
 </footer>
 <script src="js/qrcode.min.js?v=20260830"></script>
 <script src="js/mcp-client.js?v=20260830d"></script>
+<script src="js/lang.js?v=20260904a"></script>
 <script src="js/theme.js?v=20260904a"></script>
 <script src="js/account.js?v=20260830c"></script>
 <script>
+/* 页面文案字典 (静态可见文案 — 动态 JS 消息双语为下一步) */
+window.VibeLangTexts = {
+  'nav.home': { zh: '首页', en: 'Home' }, 'nav.pricing': { zh: '定价', en: 'Pricing' },
+  'nav.about': { zh: '关于', en: 'About' }, 'nav.blog': { zh: '博客', en: 'Blog' },
+  'nav.app': { zh: '应用', en: 'App' }, 'nav.account': { zh: '账户', en: 'Account' },
+  'ac.eyebrow': { zh: 'Reddit 需求 · 实时', en: 'Reddit demand &middot; in real time' },
+  'ac.pitch1a': { zh: '你的下一位客户，正在 Reddit 上', en: 'Your next customers are already' },
+  'ac.pitch1b': { zh: '抱怨你的问题。', en: 'complaining on Reddit.' },
+  'ac.sub': { zh: 'vibedollar 把这些帖子变成带评分的线索。免费注册——只有线索真的有用时才付费。', en: 'vibedollar turns those threads into scored leads. Register free — you only pay when a lead is worth it.' },
+  'ac.pt1': { zh: '一次描述你的产品', en: 'Describe your product once' },
+  'ac.pt2': { zh: '我们持续监控并评分相关帖子', en: 'We monitor & score relevant posts' },
+  'ac.pt3': { zh: '直接触达已经在求购的人', en: 'Reach people already asking for it' },
+  'ac.foot': { zh: '免费试用 · 每月 30 条线索 · 只有相关才付费', en: 'free demo &middot; 30 leads/mo &middot; pay only when relevant' },
+  'ac.s1': { zh: '注册', en: 'Register' }, 'ac.s2': { zh: '验证', en: 'Verify' },
+  'ac.s3': { zh: '账户', en: 'Account' }, 'ac.s4': { zh: '付费', en: 'Pay' },
+  'ac.reg.h': { zh: '注册', en: 'Register' },
+  'ac.reg.p': { zh: '输入邮箱，我们会发送 6 位验证码。', en: 'Enter your email; we&rsquo;ll send you a 6-digit verification code.' },
+  'ac.reg.email': { zh: '邮箱地址', en: 'Email address' },
+  'ac.reg.send': { zh: '发送验证码', en: 'Send verification code' },
+  'ac.reg.havekey': { zh: '已有 API key？改为直接输入', en: 'Already have an API key? Enter it instead' },
+  'ac.reg.paste': { zh: '粘贴你的 API key', en: 'Paste your API key' },
+  'ac.reg.cont': { zh: '继续', en: 'Continue' },
+  'ac.reg.lost': { zh: '丢失了 API key？找回', en: 'Lost your API key? Recover it' },
+  'ac.verify.h': { zh: '验证邮箱', en: 'Verify your email' },
+  'ac.verify.code': { zh: '验证码', en: 'Verification code' },
+  'ac.verify.go': { zh: '验证', en: 'Verify' },
+  'ac.verify.resend': { zh: '重发验证码', en: 'Resend code' },
+  'ac.pay.h': { zh: '解锁套餐', en: 'Unlock a plan' },
+  'ac.pay.p': { zh: '选择套餐，用卡（全球）或微信（中国）支付。付款后自动生效。', en: 'Pick a plan, then pay with a card (global) or WeChat (China). Your tier is applied automatically.' },
+  'ac.cancel.h': { zh: '如何取消', en: 'How to cancel' },
+  'ac.cancel.p1': { zh: '产品订阅：调用 vibe_unsubscribe（已积累线索保留）。', en: 'Product subscriptions: use vibe_unsubscribe (accumulated leads are kept).' },
+  'ac.cancel.p2': { zh: '付费套餐（Starter/Pro）：在支付平台取消。当前周期结束后降为免费档；已交付线索保留。', en: 'Paid plans (Starter/Pro): cancel via the payment platform. Your tier stays until the current period ends, then downgrades to free; delivered leads are kept.' },
+  'ft.right': { zh: '帮你找到正在找你的人', en: 'find customers already looking for you' },
+  'ft.terms': { zh: '服务条款', en: 'Terms of Service' },
+  'ft.privacy': { zh: '隐私政策', en: 'Privacy Policy' },
+  'ft.support': { zh: '支持', en: 'Support' }
+};
 document.addEventListener('DOMContentLoaded', function () {
-  var el = document.getElementById('themeSwitch');
-  if (el && window.VibeTheme) {
-    window.VibeTheme.renderSwitcher(el, { labels: {
+  var t = document.getElementById('themeSwitch');
+  if (t && window.VibeTheme) {
+    window.VibeTheme.renderSwitcher(t, { labels: {
       midnight: 'Mid', aurora: 'Aura', paper: 'Paper', 'brand-violet': 'Violet' } });
   }
+  var l = document.getElementById('langSwitch');
+  if (l && window.VibeLang) window.VibeLang.renderSwitcher(l);
 });
 </script>
 </body>

@@ -1,0 +1,76 @@
+/* vibe 语言系统 (2026-09-04) — 全站 zh/en, 自动(IP/浏览器)+手动, localStorage 'vibe-lang'
+   用法:
+     <html lang="zh|en"> (由本文件 DOMContentLoaded 前尽早内联设置也可)
+     <link vibe.css>  <script src="/js/lang.js" defer></script>
+   页面注册文案:
+     window.VibeLangTexts = { 'key': {zh:'中文', en:'English'} };
+     HTML: <span data-i18n="key"></span>
+   lang.js 会在就绪后: 应用语言 → 遍历 [data-i18n] 填充 → 触发 onLangChange.
+   页面可选 window.onVibeLang(lang) 做动态区重渲染 (如 app 的 I18n). */
+(function () {
+  var KEY = 'vibe-lang';
+  var GEO_URL = 'https://ipwho.is/';   // 免 key GeoIP (失败降级 navigator.language)
+
+  function detect() {
+    try { var s = localStorage.getItem(KEY); if (s === 'zh' || s === 'en') return s; } catch (e) {}
+    var nav = ((navigator.language) || 'en').toLowerCase();
+    if (nav.indexOf('zh') === 0) return 'zh';
+    return 'en'; // 非中文浏览器默认 en; IP 结果异步可再覆盖
+  }
+  function apply(lang, silent) {
+    document.documentElement.setAttribute('lang', lang);
+    document.documentElement.setAttribute('data-lang', lang);
+    if (!silent) {
+      var map = window.VibeLangTexts || {};
+      var els = document.querySelectorAll('[data-i18n]');
+      for (var i = 0; i < els.length; i++) {
+        var k = els[i].getAttribute('data-i18n');
+        var v = map[k] ? map[k][lang] : '';
+        if (v) els[i].textContent = v;
+      }
+      if (typeof window.onVibeLang === 'function') { try { window.onVibeLang(lang); } catch (e) {} }
+    }
+  }
+  function set(lang) {
+    if (lang !== 'zh' && lang !== 'en') return false;
+    try { localStorage.setItem(KEY, lang); } catch (e) {}
+    apply(lang, false);
+    window.dispatchEvent(new CustomEvent('vibe-lang', { detail: { lang: lang } }));
+    return true;
+  }
+  function renderSwitcher(el) {
+    if (!el) return;
+    var cur = detect();
+    el.classList.add('vibe-lang-sw');
+    el.innerHTML =
+      '<button type="button" class="vibe-lang-btn' + (cur === 'zh' ? ' on' : '') +
+      '" data-lang="zh">中</button>' +
+      '<button type="button" class="vibe-lang-btn' + (cur === 'en' ? ' on' : '') +
+      '" data-lang="en">EN</button>';
+    el.querySelectorAll('.vibe-lang-btn').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var l = b.getAttribute('data-lang');
+        set(l);
+        el.querySelectorAll('.vibe-lang-btn').forEach(function (x) {
+          x.classList.toggle('on', x === b);
+        });
+      });
+    });
+  }
+  // 就绪前先应用 (避免英文闪)
+  apply(detect(), true);
+  // 异步 IP 探测 (无手动偏好时) — 大陆/港/澳/台/新加坡 → zh
+  try {
+    if (!localStorage.getItem(KEY)) {
+      var ctl = new AbortController(); var to = setTimeout(function () { ctl.abort(); }, 2000);
+      fetch(GEO_URL, { signal: ctl.signal }).then(function (r) { return r.json(); }).then(function (j) {
+        clearTimeout(to);
+        if (j && (j.country_code === 'CN' || j.country_code === 'HK' ||
+                  j.country_code === 'MO' || j.country_code === 'TW' ||
+                  j.country_code === 'SG')) { set('zh'); }
+        else { set('en'); }
+      }).catch(function () { clearTimeout(to); });
+    }
+  } catch (e) {}
+  window.VibeLang = { get: detect, set: set, apply: apply, renderSwitcher: renderSwitcher };
+})();

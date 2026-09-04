@@ -230,6 +230,13 @@ body {
   height: 2px; border-radius: 2px; margin-top: 2px;
   background: var(--c-accent); }
 .site-hdr .theme-sw { margin-left: 4px; }
+.site-hdr .lang-sw { margin-left: 6px; }
+.vibe-theme-sw, .vibe-lang-sw { display: inline-flex; border: var(--line) solid var(--c-border);
+  border-radius: 999px; overflow: hidden; background: var(--c-surface-2); }
+.vibe-theme-btn, .vibe-lang-btn { background: transparent; border: 0; color: var(--c-muted);
+  padding: 4px 10px; font-size: 11px; line-height: 1.6; cursor: pointer;
+  font-family: var(--font-mono); }
+.vibe-theme-btn.on, .vibe-lang-btn.on { background: var(--c-accent); color: var(--c-on-accent); }
 @media (max-width: 720px) {
   .site-hdr .hdr-in { height: auto; min-height: 52px; flex-wrap: wrap; gap: 6px 14px; padding: 8px 14px; }
   .site-hdr nav { margin-left: 0; flex-wrap: wrap; }
