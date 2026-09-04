@@ -91,6 +91,18 @@
   .chk input { accent-color:var(--accent); }
   .view { display:none; }
   .view.on { display:block; }
+  /* 工作台 Tab 分区 (2026-09-05: 待评分/已交付分离) */
+  .wb-tabs { display:inline-flex; gap:6px; padding:4px; margin-bottom:14px;
+    border:var(--line) solid var(--c-border); border-radius:999px; background:var(--c-surface-2); }
+  .wb-tab { display:inline-flex; align-items:center; gap:7px; padding:7px 16px; border:0;
+    border-radius:999px; background:transparent; color:var(--muted); cursor:pointer;
+    font-size:13px; font-weight:600; font-family:inherit; }
+  .wb-tab:hover { color:var(--fg); }
+  .wb-tab.on { background:var(--accent); color:var(--c-on-accent); }
+  .wb-tabn { font-family:var(--font-mono); font-size:11px; font-weight:700;
+    background:color-mix(in srgb, currentColor 14%, transparent); border-radius:999px; padding:1px 8px; }
+  .wb-pane { display:none; }
+  .wb-pane.on { display:block; }
   /* auth 视图 */
   #view-auth .card { max-width: 560px; }
   /* 已交付区标题 */
@@ -285,7 +297,16 @@
     <!-- 工作台 -->
     <div id="view-wb" class="view">
       <div class="wb-head" id="wbHead"></div>
-      <div id="lead-list"></div>
+      <div class="wb-tabs" id="wbTabs" role="tablist">
+        <button class="wb-tab on" data-tab="todo" id="wbTabTodo" role="tab" aria-selected="true">
+          <span id="wbTabTodoLbl">待评分</span> <b class="wb-tabn" id="wbTabTodoN">0</b>
+        </button>
+        <button class="wb-tab" data-tab="delivered" id="wbTabDeliv" role="tab" aria-selected="false">
+          <span id="wbTabDelivLbl">已交付</span> <b class="wb-tabn" id="wbTabDelivN">0</b>
+        </button>
+      </div>
+      <div id="lead-list" class="wb-pane on"></div>
+      <div id="delivered-pane" class="wb-pane"></div>
       <div class="batchbar" id="batchBar">
         <span class="info" id="batchInfo"></span>
         <button class="btn ok sm" id="batch-rel">Batch: relevant</button>
@@ -316,11 +337,11 @@
   <div class="dbody" id="dBody"></div>
 </aside>
 
-<script src="/js/app-texts.js?v=20260915"></script>
+<script src="/js/app-texts.js?v=20260916"></script>
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830c"></script>
-<script src="/js/app.js?v=20260915"></script>
+<script src="/js/app.js?v=20260916"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (window.VibeLang) window.VibeLang.apply(window.VibeLang.get(), false);

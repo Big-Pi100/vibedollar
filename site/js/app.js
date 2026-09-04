@@ -162,7 +162,8 @@
       ['sub-desc-hint', 'sub.descHint'], ['sub-comp-lbl', 'sub.competitorKw'],
       ['sub-create', 'sub.create'], ['sideEyebrow', 'side.eyebrow'],
       ['sideNew', 'side.new'], ['sideLogout', 'top.logout'],
-      ['subEmptyTitle', 'sub.empty'],
+      ['subEmptyTitle', 'sub.empty'], ['wbTabTodoLbl', 'wb.tabTodo'],
+      ['wbTabDelivLbl', 'wb.tabDeliv'],
     ];
     map.forEach(function (pair) {
       var el = $(pair[0]);
@@ -480,6 +481,7 @@
       items[i].classList.toggle('on', Number(items[i].getAttribute('data-sid')) === sid);
     }
     showView('wb');
+    setWbTab('todo');
     applyLang();
     renderWorkbench();
     loadDelivered();
@@ -641,7 +643,7 @@
       var rb = $('lead-reload');
       if (rb) rb.addEventListener('click', function () { fetchLeads(); });
       renderBatchBar();
-      renderDelivered();
+      updateWbTabCounts();
       return;
     }
     list.innerHTML = leads.map(function (l) {
@@ -691,7 +693,7 @@
       cb.addEventListener('change', renderBatchBar);
     });
     renderBatchBar();
-    renderDelivered();
+    updateWbTabCounts();
   }
 
   // ── 已交付线索 (vibe_mark_leads outcome — 北极星) ───
@@ -707,20 +709,40 @@
     } catch (e) { /* ignore */ }
   }
 
+  // ── 工作台 Tab: 待评分 / 已交付 (2026-09-05 分离) ───
+  var wbTab = 'todo';
+  function setWbTab(tab) {
+    wbTab = (tab === 'delivered') ? 'delivered' : 'todo';
+    var pt = $('wbTabTodo'), pd = $('wbTabDeliv');
+    if (pt) pt.classList.toggle('on', wbTab === 'todo');
+    if (pd) pd.classList.toggle('on', wbTab === 'delivered');
+    if (pt) pt.setAttribute('aria-selected', wbTab === 'todo' ? 'true' : 'false');
+    if (pd) pd.setAttribute('aria-selected', wbTab === 'delivered' ? 'true' : 'false');
+    var lp = $('lead-list'), dp = $('delivered-pane');
+    if (lp) lp.classList.toggle('on', wbTab === 'todo');
+    if (dp) dp.classList.toggle('on', wbTab === 'delivered');
+    var bar = $('batchBar');
+    if (bar && wbTab !== 'todo') bar.classList.remove('on'); // 批量只属于待评分
+  }
+  function updateWbTabCounts() {
+    var nTodo = state.leads.filter(function (l) { return !l.verdict; }).length;
+    var nt = $('wbTabTodoN'), nd = $('wbTabDelivN');
+    if (nt) nt.textContent = nTodo;
+    if (nd) nd.textContent = state.delivered.length;
+  }
+
   function renderDelivered() {
-    var list = $('lead-list');
-    if (!list) return;
-    // 已按当前订阅过滤 (loadDelivered 传 subscription_id)
+    var pane = $('delivered-pane');
+    if (!pane) return;
     var rows = state.delivered;
-    // 追加已交付区 (若有)
-    var existing = list.querySelector('.delivered-sec');
-    if (existing) existing.remove();
-    if (!rows.length) return;
-    var sec = document.createElement('div');
-    sec.className = 'delivered-sec';
-    sec.style.marginTop = '22px';
-    sec.innerHTML =
-      '<div class="deliv-hd">' + esc(T('lead.deliveredSection')) + '</div>' +
+    if (!rows.length) {
+      pane.innerHTML = '<div class="empty"><div class="empty-ico">✓</div><b>' +
+        esc(T('lead.deliveredEmpty')) + '</b>' +
+        '<div style="font-size:12px;margin-top:4px">' + esc(T('lead.emptyHint')) + '</div></div>';
+      updateWbTabCounts();
+      return;
+    }
+    pane.innerHTML =
       rows.map(function (d) {
         var oc = d.outcome;
         var ocTag = oc === 'valid' ? '<span class="st active">' + esc(T('lead.outcomeValid')) + '</span>'
@@ -743,16 +765,16 @@
           '<button class="btn danger sm oc-invalid" data-id="' + d.id + '"' + (oc === 'invalid' ? ' disabled' : '') + '>' + esc(T('lead.markInvalid')) + '</button>' +
           '</div></div>';
       }).join('');
-    list.appendChild(sec);
-    sec.querySelectorAll('.oc-valid').forEach(function (b) {
+    pane.querySelectorAll('.oc-valid').forEach(function (b) {
       b.addEventListener('click', function () { markDelivered(Number(b.getAttribute('data-id')), 'valid'); });
     });
-    sec.querySelectorAll('.oc-contact').forEach(function (b) {
+    pane.querySelectorAll('.oc-contact').forEach(function (b) {
       b.addEventListener('click', function () { markDelivered(Number(b.getAttribute('data-id')), 'contacted'); });
     });
-    sec.querySelectorAll('.oc-invalid').forEach(function (b) {
+    pane.querySelectorAll('.oc-invalid').forEach(function (b) {
       b.addEventListener('click', function () { markDelivered(Number(b.getAttribute('data-id')), 'invalid'); });
     });
+    updateWbTabCounts();
   }
 
   async function markDelivered(did, outcome) {
@@ -932,6 +954,10 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') closeDrawer();
     });
+    // 工作台 tab (静态 DOM, 绑一次)
+    var t1 = $('wbTabTodo'), t2 = $('wbTabDeliv');
+    if (t1) t1.addEventListener('click', function () { setWbTab('todo'); });
+    if (t2) t2.addEventListener('click', function () { setWbTab('delivered'); });
     var sn = $('sideNew');
     if (sn) sn.addEventListener('click', function () {
       // 左栏"新建" → 切到 subs 视图并聚焦描述框

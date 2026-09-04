@@ -117,5 +117,7 @@ window.VibeLangTexts = {
   'side.eyebrow': { zh: "你的订阅", en: "your subscriptions" },
   'side.new': { zh: "新建订阅", en: "New subscription" },
   'quota.wallet': { zh: "钱包", en: "Wallet" },
-  'lead.statsPending': { zh: "已有 {n} 条领取待评分的线索", en: "{n} leads already fetched, awaiting your score" }
+  'lead.statsPending': { zh: "已有 {n} 条领取待评分的线索", en: "{n} leads already fetched, awaiting your score" },
+  'wb.tabTodo': { zh: "待评分", en: "To score" },
+  'wb.tabDeliv': { zh: "已交付", en: "Delivered" },
 };
