@@ -163,10 +163,86 @@
     eng.cfg = c;
     try { sessionStorage.setItem(ENG_KEY, JSON.stringify(c)); } catch (e) { /* ignore */ }
   }
+  // ── 厂商预设表 (2026-09-05, 源自 pi-ai 厂商图谱 — 单 API key 可浏览器直连) ──
+  // proto: openai = chat/completions (Bearer) / anthropic = messages (x-api-key)
+  //        google = generateContent (x-goog-api-key)
+  var ENG_PROVIDERS = [
+    // OpenAI 兼容系 (Bearer, POST {base}/chat/completions)
+    { id: 'deepseek', name: 'DeepSeek', proto: 'openai', url: 'https://api.deepseek.com', model: 'deepseek-chat' },
+    { id: 'openai', name: 'OpenAI', proto: 'openai', url: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+    { id: 'moonshot', name: 'Moonshot (Kimi)', proto: 'openai', url: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k' },
+    { id: 'qwen', name: 'Qwen (通义千问)', proto: 'openai', url: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus' },
+    { id: 'zai', name: 'Z.ai (智谱 GLM)', proto: 'openai', url: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash' },
+    { id: 'groq', name: 'Groq', proto: 'openai', url: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
+    { id: 'openrouter', name: 'OpenRouter (聚合)', proto: 'openai', url: 'https://openrouter.ai/api/v1', model: 'deepseek/deepseek-chat' },
+    { id: 'xai', name: 'xAI (Grok)', proto: 'openai', url: 'https://api.x.ai/v1', model: 'grok-beta' },
+    { id: 'together', name: 'Together', proto: 'openai', url: 'https://api.together.ai/v1', model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' },
+    { id: 'cerebras', name: 'Cerebras', proto: 'openai', url: 'https://api.cerebras.ai/v1', model: 'llama3.1-8b' },
+    { id: 'fireworks', name: 'Fireworks', proto: 'openai', url: 'https://api.fireworks.ai/inference/v1', model: 'accounts/fireworks/models/llama-v3p1-70b-instruct' },
+    { id: 'mistral', name: 'Mistral', proto: 'openai', url: 'https://api.mistral.ai/v1', model: 'mistral-small-latest' },
+    { id: 'nvidia', name: 'NVIDIA NIM', proto: 'openai', url: 'https://integrate.api.nvidia.com/v1', model: 'meta/llama-3.1-8b-instruct' },
+    { id: 'huggingface', name: 'HuggingFace (OpenAI)', proto: 'openai', url: 'https://router.huggingface.co/v1', model: 'meta-llama/Llama-3.3-70B-Instruct' },
+    { id: 'xiaomi', name: 'Xiaomi MiMo', proto: 'openai', url: 'https://api.xiaomimimo.com/v1', model: 'MiMo-7B-RL' },
+    { id: 'baseten', name: 'Baseten', proto: 'openai', url: 'https://inference.baseten.co/v1', model: 'meta-llama/Llama-3.1-405B-Instruct' },
+    { id: 'antling', name: 'Ant Ling', proto: 'openai', url: 'https://api.ant-ling.com/v1', model: 'glm-4.5-air' },
+    // Anthropic messages 系 (x-api-key + anthropic-version header)
+    { id: 'anthropic', name: 'Anthropic (Claude)', proto: 'anthropic', url: 'https://api.anthropic.com/v1/messages', model: 'claude-3-5-haiku-latest' },
+    { id: 'minimax', name: 'MiniMax', proto: 'anthropic', url: 'https://api.minimax.io/anthropic', model: 'MiniMax-M1-80k' },
+    { id: 'vercel', name: 'Vercel AI Gateway', proto: 'anthropic', url: 'https://ai-gateway.vercel.sh/v1', model: 'claude-3-5-haiku-latest' },
+    // Google (x-goog-api-key)
+    { id: 'gemini', name: 'Google Gemini', proto: 'google', url: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.0-flash' },
+  ];
+  function engProviderById(id) {
+    for (var i = 0; i < ENG_PROVIDERS.length; i++) {
+      if (ENG_PROVIDERS[i].id === id) return ENG_PROVIDERS[i];
+    }
+    return ENG_PROVIDERS[0];
+  }
+  function engPopulateProviders() {
+    var sel = $('engProvider');
+    if (!sel) return;
+    // 分组: OpenAI 兼容 / Anthropic / Google + Custom
+    var groups = [
+      ['openai', 'OpenAI-compatible'],
+      ['anthropic', 'Anthropic messages'],
+      ['google', 'Google'],
+    ];
+    var html = '';
+    for (var g = 0; g < groups.length; g++) {
+      var gid = groups[g][0], glbl = groups[g][1];
+      var opts = '';
+      var first = null;
+      for (var i = 0; i < ENG_PROVIDERS.length; i++) {
+        if (ENG_PROVIDERS[i].proto === gid) {
+          if (!first) first = ENG_PROVIDERS[i].id;
+          opts += '<option value="' + ENG_PROVIDERS[i].id + '">' +
+            esc(ENG_PROVIDERS[i].name) + '</option>';
+        }
+      }
+      html += '<optgroup label="' + esc(glbl) + '">' + opts + '</optgroup>';
+    }
+    html += '<optgroup label="Other"><option value="custom">Custom (OpenAI-compatible, manual URL)</option></optgroup>';
+    sel.innerHTML = html;
+    // 默认 DeepSeek
+    var cur = eng.cfg ? eng.cfg.provider : 'deepseek';
+    sel.value = cur;
+    var isCustom = cur === 'custom';
+    var ml = $('engModelLbl'), cl = $('engCustomUrlLbl');
+    if (ml) ml.style.display = isCustom ? '' : 'none';
+    if (cl) cl.style.display = isCustom ? '' : 'none';
+    var pm = engProviderMeta(isCustom ? 'openai' : cur);
+    var mEl = $('engModel');
+    if (mEl && !isCustom) mEl.value = pm.model;
+    if (mEl && isCustom) mEl.value = mEl.value || 'gpt-4o-mini';
+  }
   function engProviderMeta(prov) {
-    if (prov === 'openai') return { url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini' };
-    if (prov === 'custom') return { url: '', model: '' };
-    return { url: 'https://api.deepseek.com/v1/chat/completions', model: 'deepseek-chat' };
+    // 兼容旧 custom 值
+    if (prov === 'custom' || prov === 'openai' || prov === 'deepseek') {
+      var p = engProviderById(prov === 'custom' ? 'openai' : prov);
+      return { id: p.id, url: p.url, model: p.model, proto: p.proto, name: p.name };
+    }
+    var pp = engProviderById(prov);
+    return { id: pp.id, url: pp.url, model: pp.model, proto: pp.proto, name: pp.name };
   }
   function engUnscored() {
     // 待评分候选里 intent 未预评分 (unknown/空) 的 — 需要评分引擎
@@ -205,22 +281,16 @@
       if (prog) prog.style.display = 'none';
       var meta = $('engMeta');
       if (meta) {
-        meta.innerHTML = '<b>' + esc(eng.cfg.provider) + '</b> · <b>' + esc(eng.cfg.model) + '</b> — ' +
+        var pn = eng.cfg.provider === 'custom' ? 'Custom' :
+          (engProviderById(eng.cfg.provider) || {}).name || eng.cfg.provider;
+        meta.innerHTML = '<b>' + esc(pn) + '</b> · <b>' + esc(eng.cfg.model) + '</b> — ' +
           esc(T('eng.readyHint'));
       }
     } else {
       if (setup) setup.style.display = '';
       if (run) run.style.display = 'none';
       if (prog) prog.style.display = 'none';
-      var pvEl = $('engProvider');
-      var pv = pvEl ? pvEl.value : 'deepseek';
-      var pm = engProviderMeta(pv);
-      var isCustom = pv === 'custom';
-      var mEl = $('engModel');
-      if (mEl) mEl.value = isCustom ? (mEl.value || 'gpt-4o-mini') : pm.model;
-      var ml = $('engModelLbl'), cl = $('engCustomUrlLbl');
-      if (ml) ml.style.display = isCustom ? '' : 'none';
-      if (cl) cl.style.display = isCustom ? '' : 'none';
+      engPopulateProviders();
     }
     if (logEl) logEl.style.display = 'none';
   }
@@ -230,15 +300,10 @@
       var pm = engProviderMeta(pv.value);
       var isCustom = pv.value === 'custom';
       var ml = $('engModelLbl'), cl = $('engCustomUrlLbl');
-      if (isCustom) {
-        if (ml) ml.style.display = '';
-        if (cl) cl.style.display = '';
-      } else {
-        var m = $('engModel');
-        if (m) m.value = pm.model;
-        if (ml) ml.style.display = 'none';
-        if (cl) cl.style.display = 'none';
-      }
+      if (ml) ml.style.display = isCustom ? '' : 'none';
+      if (cl) cl.style.display = isCustom ? '' : 'none';
+      var m = $('engModel');
+      if (m && !isCustom) m.value = pm.model;
     });
     var save = $('engSave');
     if (save) save.addEventListener('click', function () {
@@ -251,8 +316,9 @@
         var cu = ($('engCustomUrl') && $('engCustomUrl').value || '').trim();
         if (!cu) { toast('Custom provider needs a base URL', 'err'); return; }
         pm.url = cu;
+        pm.id = 'custom';
       }
-      engSaveCfg({ provider: prov, key: key, model: model || pm.model, url: pm.url });
+      engSaveCfg({ provider: pm.id, key: key, model: model || pm.model, url: pm.url, proto: pm.proto || 'openai' });
       $('engKey').value = '';
       engRender();
     });
@@ -348,36 +414,90 @@
   async function engCallLLM(batch, product) {
     var cfg = eng.cfg;
     if (!cfg) return null;
-    var lines = batch.map(function (b, idx) {
-      return idx + 1 + '. title: ' + b.title + '\n   body: ' + (b.body || '(no body)');
-    }).join('\n');
-    var sys = 'You are a demand-discovery relevance scorer. Product: ' + product + '\n' +
-      'Score each Reddit post as relevant (a person describing a problem/need this product could serve, or actively looking for something like it) or irrelevant.\n' +
-      'Reply ONLY with JSON: [{"id":' + batch[0].id + '...}] — one object per post, keys: "verdict": "relevant"|"irrelevant", "score": 0-100, "reason": short. Keep ids from the input numbering order.';
-    var userMsg = 'Posts to score:\n' + lines;
-    var body = {
-      model: cfg.model,
-      temperature: 0.1,
-      max_tokens: 2000,
-      messages: [
-        { role: 'system', content: sys },
-        { role: 'user', content: userMsg },
-      ],
-    };
-    var resp = await fetch(cfg.url, {
+    var prov = engProviderById(cfg.provider) || { proto: 'openai', url: cfg.url, model: cfg.model, name: cfg.provider };
+    var model = cfg.model || prov.model || 'deepseek-chat';
+    var url = (cfg.url && !provIsPreset(cfg.provider)) ? cfg.url : prov.url;
+    // 统一评分指令 (英文 prompt — 用户定稿)
+    var sys = 'You are a demand-discovery relevance scorer for an indie product.\n' +
+      'Product to find demand for:\n' + product + '\n\n' +
+      'For each Reddit post, decide: relevant = the author describes a problem/need this product could serve, ' +
+      'or is actively looking for something like it. irrelevant = anything else (off-topic, casual mention, ' +
+      'different meaning of a word, or no real need).\n' +
+      'Reply ONLY with a JSON array, one object per post, in the same order:\n' +
+      '[{"verdict":"relevant|irrelevant","score":0-100,"reason":"one short line"}]';
+    var user = batch.map(function (b, i) {
+      return (i + 1) + '. title: ' + b.title + '\n   body: ' + (b.body || '(no body)');
+    }).join('\n\n');
+
+    var proto = prov.proto || 'openai';
+    if (proto === 'anthropic') {
+      var respA = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': cfg.key,
+          'anthropic-version': '2023-06-01',
+        },
+        body: JSON.stringify({
+          model: model, max_tokens: 2000, temperature: 0.1,
+          system: sys,
+          messages: [{ role: 'user', content: user }],
+        }),
+      });
+      return engHandleResp(respA, batch, 'anthropic');
+    }
+    if (proto === 'google') {
+      // Gemini: {contents:[{parts:[{text}]}]}, systemInstruction 支持
+      var bodyG = {
+        contents: [{ parts: [{ text: user }] }],
+        systemInstruction: { parts: [{ text: sys }] },
+        generationConfig: { temperature: 0.1, maxOutputTokens: 2000 },
+      };
+      var respG = await fetch(url + '/models/' + model + ':generateContent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.key },
+        body: JSON.stringify(bodyG),
+      });
+      return engHandleResp(respG, batch, 'google');
+    }
+    // openai 兼容
+    var resp = await fetch((url.endsWith('/chat/completions') ? url : url + '/chat/completions'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.key },
-      body: JSON.stringify(body),
+      body: JSON.stringify({
+        model: model, temperature: 0.1, max_tokens: 2000,
+        messages: [
+          { role: 'system', content: sys },
+          { role: 'user', content: user },
+        ],
+      }),
     });
+    return engHandleResp(resp, batch, 'openai');
+  }
+  function provIsPreset(id) {
+    for (var i = 0; i < ENG_PROVIDERS.length; i++) {
+      if (ENG_PROVIDERS[i].id === id) return true;
+    }
+    return false;
+  }
+  async function engHandleResp(resp, batch, proto) {
     if (!resp.ok) {
       var etxt = await resp.text().catch(function () { return ''; });
       throw new Error('LLM HTTP ' + resp.status + ' ' + etxt.slice(0, 120));
     }
     var j = await resp.json();
-    var content = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
+    var content = '';
+    if (proto === 'anthropic') {
+      content = (j.content && j.content[0] && j.content[0].text) || '';
+    } else if (proto === 'google') {
+      content = (j.candidates && j.candidates[0] && j.candidates[0].content &&
+        j.candidates[0].content.parts && j.candidates[0].content.parts[0] &&
+        j.candidates[0].content.parts[0].text) || '';
+    } else {
+      content = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
+    }
     var arr = engParseJson(content);
     if (!arr) throw new Error('bad LLM JSON');
-    // 对齐输入顺序 → 输出带真实 id
     var out = [];
     for (var i = 0; i < batch.length; i++) {
       var o = arr[i] || {};

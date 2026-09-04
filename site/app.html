@@ -358,11 +358,7 @@
         <div class="eng-setup" id="engSetup">
           <div class="eng-grid">
             <label>Provider
-              <select id="engProvider">
-                <option value="deepseek">DeepSeek</option>
-                <option value="openai">OpenAI</option>
-                <option value="custom">Custom (OpenAI-compatible)</option>
-              </select>
+              <select id="engProvider"></select>
             </label>
             <label>API key
               <input type="password" id="engKey" placeholder="sk-…" autocomplete="off" spellcheck="false">
@@ -370,8 +366,8 @@
             <label id="engModelLbl">Model
               <input type="text" id="engModel" placeholder="deepseek-chat" value="deepseek-chat">
             </label>
-            <label id="engCustomUrlLbl" style="display:none">Base URL
-              <input type="text" id="engCustomUrl" placeholder="https://…/v1/chat/completions">
+            <label id="engCustomUrlLbl" style="display:none">Base URL (custom)
+              <input type="text" id="engCustomUrl" placeholder="https://host/v1/chat/completions">
             </label>
           </div>
           <div class="eng-hint" id="engHint">Your key stays in this browser and is sent only to the model provider above — never to vibedollar. Scoring uses your own model budget.</div>
@@ -429,11 +425,11 @@
   <div class="dbody" id="dBody"></div>
 </aside>
 
-<script src="/js/app-texts.js?v=20260919"></script>
+<script src="/js/app-texts.js?v=20260920"></script>
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830c"></script>
-<script src="/js/app.js?v=20260919"></script>
+<script src="/js/app.js?v=20260920"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (window.VibeLang) window.VibeLang.apply(window.VibeLang.get(), false);
