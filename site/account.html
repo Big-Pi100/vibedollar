@@ -121,6 +121,61 @@
   header.site .brand { color:var(--fg-strong); font-weight:700; font-size:18px; text-decoration:none; }
   header.site nav a { color:var(--link); margin-left:16px; text-decoration:none; font-size:14px; }
   @media (max-width:640px){ header.site .container{flex-wrap:wrap;gap:8px;} header.site nav a{margin-left:10px;font-size:13px;} }
+
+  /* ===== 2026-09-04 layout v2: 两栏漏斗 (左侧价值叙事 + 右侧流程) ===== */
+  .wrap.page { max-width:var(--content-max); display:grid; grid-template-columns:minmax(0,1fr) minmax(0,560px);
+    gap: clamp(24px, 5vw, 72px); align-items:start; }
+  .pitch { position:sticky; top:28px; padding:8px 0 0; }
+  .pitch .eyebrow { font-size:var(--fs-xs); letter-spacing:.14em; text-transform:uppercase;
+    color:var(--c-accent); margin-bottom:18px; }
+  .pitch-h { font-size:var(--fs-3xl); font-weight:800; letter-spacing:var(--tracking-tight);
+    line-height:1.08; color:var(--c-text-strong); }
+  .pitch-h em { font-style:normal; color:var(--c-accent); }
+  .pitch-sub { font-size:var(--fs-lg); color:var(--c-muted); margin:18px 0 26px; max-width:440px; }
+  .pitch-points { list-style:none; margin:0 0 30px; display:grid; gap:14px; }
+  .pitch-points li { display:flex; gap:14px; align-items:baseline; color:var(--c-text); font-size:var(--fs-md); }
+  .pitch-points li span { color:var(--c-accent); font-size:var(--fs-sm); min-width:22px; }
+  .faux-lead { border:var(--line) solid var(--c-border); background:var(--c-surface);
+    border-radius:var(--r-lg); padding:16px 18px; box-shadow:var(--shadow-md); position:relative; overflow:hidden; }
+  .faux-lead::before { content:""; position:absolute; inset:0 0 auto; height:2px;
+    background:linear-gradient(90deg, var(--c-accent), transparent 70%); }
+  .fl-top { display:flex; justify-content:space-between; gap:12px; margin-bottom:10px; }
+  .fl-sub { color:var(--c-accent-2); font-size:var(--fs-xs); }
+  .fl-score { color:var(--c-ok); font-size:var(--fs-xs); }
+  .fl-body { color:var(--c-text); font-size:var(--fs-sm); line-height:1.6; margin:0; }
+  .fl-body i { color:var(--c-muted); font-style:normal; }
+  .pitch-foot { color:var(--c-faint); margin-top:16px; }
+  .stage { min-width:0; padding-top:4px; }
+  /* 步骤条: mono 序号胶囊 + 连接线 */
+  .steps { display:flex; margin:0 0 22px; gap:0; }
+  .step { position:relative; flex:1; display:flex; align-items:center; gap:8px;
+    padding:0 10px; border:0; border-radius:0; background:transparent;
+    font-size:var(--fs-sm); color:var(--c-muted); white-space:nowrap; }
+  .step:first-child { padding-left:0; }
+  .step:not(:last-child)::after { content:""; position:absolute; left:calc(100% - 6px); right:-10%;
+    top:50%; height:1px; background:var(--c-border); transform:translateY(-50%); }
+  .step .step-n { width:24px; height:24px; border-radius:50%; display:inline-flex; align-items:center;
+    justify-content:center; border:1px solid var(--c-border); font-size:12px; background:var(--c-surface-2); flex:none; }
+  .step .step-l { font-weight:500; }
+  .step.active { color:var(--c-text-strong); background:transparent; }
+  .step.active .step-n { background:var(--c-accent); border-color:var(--c-accent); color:var(--c-on-accent); }
+  .step.done { color:var(--c-muted); background:transparent; }
+  .step.done .step-n { border-color:var(--c-accent); color:var(--c-accent); }
+  .stage .card { max-width:none; border-radius:var(--r-lg); }
+  /* 主卡质感: 顶缘光 + 表面分层 */
+  .stage .card { position:relative; overflow:hidden; background:
+    linear-gradient(180deg, var(--c-surface), var(--c-surface-2)); }
+  .stage .card::before { content:""; position:absolute; inset:0 0 auto; height:1px;
+    background:linear-gradient(90deg, transparent, var(--c-glass-line) 30%, var(--c-glass-line) 70%, transparent); }
+  .stage .card h2 { font-size:var(--fs-xl); font-weight:700; letter-spacing:var(--tracking-tight); }
+  .stage .card > p { font-size:var(--fs-md); }
+  @media (max-width:920px){
+    .wrap.page { grid-template-columns:1fr; gap:8px; }
+    .pitch { position:static; padding:0 0 4px; }
+    .pitch-h { font-size:var(--fs-2xl); }
+    .faux-lead, .pitch-points, .pitch-sub { display:none; }
+    .eyebrow { margin-bottom:10px; }
+  }
 </style>
 </head>
 <body>
@@ -137,16 +192,29 @@
     <div class="vibe-theme-sw" id="themeSwitch" title="Theme" role="group" aria-label="Theme"></div>
   </div>
 </header>
-<div class="wrap">
-  <h1>Account</h1>
-  <p class="sub">Register for an API key, check your balance, and unlock a plan, all in one place.</p>
-
-  <div class="steps">
-    <div class="step active" data-step="1">1 · Register</div>
-    <div class="step" data-step="2">2 · Verify</div>
-    <div class="step" data-step="3">3 · Account</div>
-    <div class="step" data-step="4">4 · Pay</div>
-  </div>
+<div class="wrap page">
+  <aside class="pitch">
+    <p class="eyebrow t-mono">Reddit demand &middot; in real time</p>
+    <h1 class="pitch-h">Your next customers are already <em>complaining on Reddit.</em></h1>
+    <p class="pitch-sub">vibedollar turns those threads into scored leads. Register free &mdash; you only pay when a lead is worth it.</p>
+    <ul class="pitch-points">
+      <li><span class="t-mono">01</span> Describe your product once</li>
+      <li><span class="t-mono">02</span> We monitor &amp; score relevant posts</li>
+      <li><span class="t-mono">03</span> Reach people already asking for it</li>
+    </ul>
+    <div class="faux-lead">
+      <div class="fl-top"><span class="fl-sub t-mono">r/indiehackers</span><span class="fl-score t-mono">signal 82</span></div>
+      <p class="fl-body"><i>&ldquo;</i>I built a tool but have no idea who needs it &mdash; cold outreach goes nowhere&hellip;<i>&rdquo;</i></p>
+    </div>
+    <p class="pitch-foot t-mono t-sm">free demo &middot; 30 leads/mo &middot; pay only when relevant</p>
+  </aside>
+  <main class="stage">
+    <div class="steps" aria-label="Account flow">
+      <div class="step active" data-step="1"><span class="step-n t-mono">1</span><span class="step-l">Register</span></div>
+      <div class="step" data-step="2"><span class="step-n t-mono">2</span><span class="step-l">Verify</span></div>
+      <div class="step" data-step="3"><span class="step-n t-mono">3</span><span class="step-l">Account</span></div>
+      <div class="step" data-step="4"><span class="step-n t-mono">4</span><span class="step-l">Pay</span></div>
+    </div>
 
   <!-- Step A: Register -->
   <div id="panel-register" class="panel active">
@@ -328,6 +396,7 @@
       <p class="zh">微信支付：请用微信「扫一扫」扫描上方二维码完成付款。付款后页面会自动确认，通常几秒内到账。若长时间未确认，可点击「Check again」。</p>
     </div>
   </div>
+</main>
 </div>
 <div class="card" style="margin-top:20px;">
   <h3>How to cancel</h3>
