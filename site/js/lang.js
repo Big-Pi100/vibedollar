@@ -57,8 +57,19 @@
       });
     });
   }
-  // 就绪前先应用 (避免英文闪)
+  // 就绪前先应用 (避免英文闪) — silent: 只设 html lang/data-lang 属性
   apply(detect(), true);
+  // DOM 就绪后真正应用一次文案: 让 localStorage 的语言偏好跨页生效。
+  // (否则刷新/新开页面只设属性, 界面文字停留在 HTML 默认语言 —
+  //   表现为"每个页面语言状态独立")
+  function applyVisible() {
+    apply(detect(), false);
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', applyVisible);
+  } else {
+    applyVisible();
+  }
   // 异步 IP 探测 (无手动偏好时) — 大陆/港/澳/台/新加坡 → zh
   try {
     if (!localStorage.getItem(KEY)) {
