@@ -7,6 +7,10 @@
    ========================================================================== */
 
 /* ── ① 地基 tokens (与颜色无关) ─────────────────────────────── */
+/* 全局 reset (设计系统统一 — 页面不再各自手抄, 2026-09-05) */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-text-size-adjust: 100%; }
+
 :root {
   /* 字体 (外部: Inter Variable + JetBrains Mono — display=swap) */
   --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
@@ -345,7 +349,8 @@ body {
   margin: 0 0 6px; }
 .card h3 { font-size: var(--fs-md); font-weight: 600;
   color: var(--c-text-strong); margin: 0 0 6px; }
-.card p { color: var(--c-muted); }
+.card p { color: var(--c-muted); margin: 0 0 10px; }
+.card p:last-child { margin-bottom: 0; }
 .card a { color: var(--c-accent); }
 .card ul, .card ol { margin: 10px 0; padding-left: 22px; color: var(--c-text); }
 .card li { margin: 8px 0; }
