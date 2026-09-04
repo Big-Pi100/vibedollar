@@ -351,7 +351,10 @@ body {
   color: var(--c-text-strong); margin: 0 0 6px; }
 .card p { color: var(--c-text); margin: 0 0 10px; }
 .card p:last-child { margin-bottom: 0; }
-.card a { color: var(--c-accent); }
+/* 卡内链接 — 排除按钮 (否则 .card a 会覆盖 .btn 文字色 → 同色不可见) */
+.card a:not(.btn) { color: var(--c-accent); }
+.card a.btn { color: var(--c-text-strong); }
+.card a.btn.ghost, .card a.btn.secondary { color: var(--c-text); }
 .card ul, .card ol { margin: 10px 0; padding-left: 22px; color: var(--c-text); }
 .card li { margin: 8px 0; }
 .card hr { border: 0; border-top: var(--line) solid var(--c-border); margin: 18px 0; }
