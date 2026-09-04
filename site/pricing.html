@@ -68,6 +68,7 @@
       <a href="/app.html" data-i18n="nav.app">App</a>
       <a href="/account.html" data-i18n="nav.account">Account</a>
     </nav>
+    <div class="vibe-theme-sw theme-sw" id="themeSwitch" title="Theme" role="group" aria-label="Theme"></div>
     <div class="vibe-lang-sw lang-sw" id="langSwitch" role="group" aria-label="Language"></div>
   </div>
 </header>
@@ -228,6 +229,7 @@ if (window.location.hash === '#howto-cn') {
   window.addEventListener('DOMContentLoaded', () => gotoHowTo(null));
 }
 </script>
+<script src="/js/theme.js?v=20260904a"></script>
 <script src="/js/lang.js?v=20260904a"></script>
 <script>
 window.VibeLangTexts = {
@@ -244,6 +246,11 @@ window.onVibeLang = function (lang) {
   switchTab(lang === 'zh' ? 'china' : 'global');
 };
 document.addEventListener('DOMContentLoaded', function () {
+  var th = document.getElementById('themeSwitch');
+  if (th && window.VibeTheme) {
+    window.VibeTheme.renderSwitcher(th, { labels: {
+      midnight: 'Mid', aurora: 'Aura', paper: 'Paper', 'brand-violet': 'Violet' } });
+  }
   var l = document.getElementById('langSwitch');
   if (l && window.VibeLang) {
     window.VibeLang.renderSwitcher(l);

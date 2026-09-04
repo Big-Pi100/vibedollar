@@ -210,33 +210,45 @@ body {
 .aurora-bg > * { position: relative; z-index: 1; }
 
 /* ── 全站统一导航栏 (2026-09-04) — 各页共用同一 .site-hdr ─────────── */
+/* 2026-09-05: 头部固定深色壳 (不随页面主题变) — 保证五页导航视觉一致 */
 .site-hdr { position: sticky; top: 0; z-index: 30;
-  background: color-mix(in srgb, var(--c-bg) 82%, transparent);
+  background: rgba(9, 11, 17, 0.86);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  border-bottom: var(--line) solid var(--c-border); }
+  border-bottom: var(--line) solid rgba(255, 255, 255, 0.08); }
 .site-hdr .hdr-in { max-width: var(--content-max); margin: 0 auto; padding: 0 20px;
   height: 58px; display: flex; align-items: center; gap: 26px; }
 .site-hdr .brand { display: inline-flex; align-items: center; gap: 8px;
   font-weight: 800; font-size: 17px; letter-spacing: var(--tracking-tight);
-  color: var(--c-text-strong); text-decoration: none; }
+  color: #fff; text-decoration: none; }
 .site-hdr .brand .dot { width: 9px; height: 9px; border-radius: 3px;
-  background: linear-gradient(135deg, var(--c-accent-2), var(--c-accent)); }
+  background: linear-gradient(135deg, #79c0ff, #58a6ff); }
 .site-hdr nav { display: flex; align-items: center; gap: 2px; margin-left: auto; }
-.site-hdr nav a { color: var(--c-muted); text-decoration: none; font-size: 14px;
+.site-hdr nav a { color: #9aa3b5; text-decoration: none; font-size: 14px;
   font-weight: 500; padding: 8px 12px; border-radius: 8px; }
-.site-hdr nav a:hover { color: var(--c-text-strong); background: var(--c-surface-2); }
-.site-hdr nav a[aria-current="page"] { color: var(--c-text-strong); }
+.site-hdr nav a:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+.site-hdr nav a[aria-current="page"] { color: #fff; }
 .site-hdr nav a[aria-current="page"]::after { content: ""; display: block;
-  height: 2px; border-radius: 2px; margin-top: 2px;
-  background: var(--c-accent); }
+  height: 2px; border-radius: 2px; margin-top: 2px; background: #58a6ff; }
 .site-hdr .theme-sw { margin-left: 4px; }
 .site-hdr .lang-sw { margin-left: 6px; }
-.vibe-theme-sw, .vibe-lang-sw { display: inline-flex; border: var(--line) solid var(--c-border);
-  border-radius: 999px; overflow: hidden; background: var(--c-surface-2); }
-.vibe-theme-btn, .vibe-lang-btn { background: transparent; border: 0; color: var(--c-muted);
+/* 头部胶囊 (固定深底适配 — 与内容主题无关) */
+.site-hdr .vibe-theme-sw, .site-hdr .vibe-lang-sw { display: inline-flex;
+  border: var(--line) solid rgba(255, 255, 255, 0.16); border-radius: 999px;
+  overflow: hidden; background: rgba(255, 255, 255, 0.07); }
+.site-hdr .vibe-theme-btn, .site-hdr .vibe-lang-btn { background: transparent;
+  border: 0; color: #9aa3b5; padding: 4px 10px; font-size: 11px; line-height: 1.6;
+  cursor: pointer; font-family: var(--font-mono); }
+.site-hdr .vibe-theme-btn:hover, .site-hdr .vibe-lang-btn:hover { color: #fff; }
+.site-hdr .vibe-theme-btn.on, .site-hdr .vibe-lang-btn.on { background: #58a6ff;
+  color: #06121f; }
+/* app 遗留 .langsw → 统一成深底胶囊 */
+.site-hdr .langsw { display: inline-flex; border: var(--line) solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px; overflow: hidden; background: rgba(255, 255, 255, 0.07); }
+.site-hdr .langsw button { background: transparent; border: 0; color: #9aa3b5;
   padding: 4px 10px; font-size: 11px; line-height: 1.6; cursor: pointer;
   font-family: var(--font-mono); }
-.vibe-theme-btn.on, .vibe-lang-btn.on { background: var(--c-accent); color: var(--c-on-accent); }
+.site-hdr .langsw button:hover { color: #fff; }
+.site-hdr .langsw button.on { background: #58a6ff; color: #06121f; }
 @media (max-width: 720px) {
   .site-hdr .hdr-in { height: auto; min-height: 52px; flex-wrap: wrap; gap: 6px 14px; padding: 8px 14px; }
   .site-hdr nav { margin-left: 0; flex-wrap: wrap; }

@@ -90,6 +90,7 @@ footer.site a:hover { color: var(--c-accent); }
       <a href="/app.html" data-i18n="nav.app">App</a>
       <a href="/account.html" data-i18n="nav.account">Account</a>
     </nav>
+    <div class="vibe-theme-sw theme-sw" id="themeSwitch" title="Theme" role="group" aria-label="Theme"></div>
     <div class="vibe-lang-sw lang-sw" id="langSwitch" role="group" aria-label="Language"></div>
   </div>
 </header>
@@ -171,6 +172,7 @@ footer.site a:hover { color: var(--c-accent); }
     <p><a href="/pricing.html" data-i18n="nav.pricing">Pricing</a> &middot; <a href="/about.html" data-i18n="nav.about">About</a> &middot; <a href="/terms.html" data-i18n="ft.terms">Terms of Service</a> &middot; <a href="/privacy.html" data-i18n="ft.privacy">Privacy Policy</a> &middot; <a href="https://github.com/Big-Pi100/vibedollar-skill" data-i18n="ft.skill">GitHub / SKILL</a> &middot; <span data-i18n="ft.supportl">Support:</span> <a href="mailto:support@vibedollar.net">support@vibedollar.net</a></p>
   </div>
 </footer>
+<script src="/js/theme.js?v=20260904a"></script>
 <script src="/js/lang.js?v=20260904a"></script>
 <script>
 window.VibeLangTexts = {
@@ -243,6 +245,11 @@ window.VibeLangTexts = {
   'a8': { zh: '可以。独立开发者用 vibedollar 在 Reddit 上找到已经在求购他们产品的人，例如第一批用户、潜在客户和早期采用者。你只需描述一次产品，线索就会自动积累。', en: 'Yes. Indie founders use vibedollar to find people on Reddit who are already asking for what they build, such as first users, potential clients, and early adopters. You describe your product once and leads accumulate automatically.' }
 };
 document.addEventListener('DOMContentLoaded', function () {
+  var th = document.getElementById('themeSwitch');
+  if (th && window.VibeTheme) {
+    window.VibeTheme.renderSwitcher(th, { labels: {
+      midnight: 'Mid', aurora: 'Aura', paper: 'Paper', 'brand-violet': 'Violet' } });
+  }
   var l = document.getElementById('langSwitch');
   if (l && window.VibeLang) window.VibeLang.renderSwitcher(l);
 });
