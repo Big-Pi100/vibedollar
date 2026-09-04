@@ -100,7 +100,7 @@
       maskedEl.textContent = state.keyVisible ? state.apiKey : maskKey(state.apiKey);
     }
     if (toggleBtn) {
-      toggleBtn.textContent = state.keyVisible ? 'Hide' : 'Show';
+      toggleBtn.textContent = state.keyVisible ? VibeLang.t('ac.hide') : VibeLang.t('ac.show');
     }
     if (warnEl) {
       warnEl.hidden = !state.keyVisible;
@@ -188,7 +188,7 @@
       return;
     }
     if (!mcp) {
-      showMsg('reg-msg', 'Client failed to initialize. Please reload the page.', true);
+      showMsg('reg-msg', VibeLang.t('ac.clientfail'), true);
       return;
     }
     clearMsg('reg-msg');
@@ -213,7 +213,7 @@
         }
       })
       .catch(function (err) {
-        showMsg('reg-msg', 'Network error: ' + (err && err.message ? err.message : err), true);
+        showMsg('reg-msg', VibeLang.t('ac.neterr') + ' ' + (err && err.message ? err.message : err), true);
       })
       .finally(function () {
         setBtnBusy($('reg-send'), false);
@@ -233,7 +233,7 @@
       return;
     }
     if (!mcp) {
-      showMsg('recover-msg', 'Client failed to initialize. Please reload the page.', true);
+      showMsg('recover-msg', VibeLang.t('ac.clientfail'), true);
       return;
     }
     clearMsg('recover-msg');
@@ -250,7 +250,7 @@
         }
       })
       .catch(function (err) {
-        showMsg('recover-msg', 'Network error: ' + (err && err.message ? err.message : err), true);
+        showMsg('recover-msg', VibeLang.t('ac.neterr') + ' ' + (err && err.message ? err.message : err), true);
       })
       .finally(function () {
         setBtnBusy($('recover-send'), false);
@@ -265,7 +265,7 @@
       return;
     }
     if (!mcp) {
-      showMsg('recover-verify-msg', 'Client failed to initialize. Please reload the page.', true);
+      showMsg('recover-verify-msg', VibeLang.t('ac.clientfail'), true);
       return;
     }
     clearMsg('recover-verify-msg');
@@ -280,7 +280,7 @@
         }
       })
       .catch(function (err) {
-        showMsg('recover-verify-msg', 'Network error: ' + (err && err.message ? err.message : err), true);
+        showMsg('recover-verify-msg', VibeLang.t('ac.neterr') + ' ' + (err && err.message ? err.message : err), true);
       })
       .finally(function () {
         setBtnBusy($('recover-verify-btn'), false);
@@ -295,7 +295,7 @@
       return;
     }
     if (!mcp) {
-      showMsg('verify-msg', 'Client failed to initialize. Please reload the page.', true);
+      showMsg('verify-msg', VibeLang.t('ac.clientfail'), true);
       return;
     }
     clearMsg('verify-msg');
@@ -318,7 +318,7 @@
         }
       })
       .catch(function (err) {
-        showMsg('verify-msg', 'Network error: ' + (err && err.message ? err.message : err), true);
+        showMsg('verify-msg', VibeLang.t('ac.neterr') + ' ' + (err && err.message ? err.message : err), true);
       })
       .finally(function () {
         setBtnBusy($('verify-btn'), false);
@@ -343,7 +343,7 @@
         }
       })
       .catch(function (err) {
-        showMsg('verify-msg', 'Network error: ' + (err && err.message ? err.message : err), true);
+        showMsg('verify-msg', VibeLang.t('ac.neterr') + ' ' + (err && err.message ? err.message : err), true);
       })
       .finally(function () {
         setBtnBusy($('resend-btn'), false);
@@ -375,10 +375,10 @@
     }
     if (state.resendRemain > 0) {
       btn.disabled = true;
-      btn.textContent = 'Resend (' + state.resendRemain + 's)';
+      btn.textContent = VibeLang.t('ac.resendt') + ' (' + state.resendRemain + 's)';
     } else {
       btn.disabled = false;
-      btn.textContent = 'Resend code';
+      btn.textContent = VibeLang.t('ac.verify.resend');
     }
   }
 
@@ -431,7 +431,7 @@
     }
     var toggleBtn = $('toggle-key-btn');
     if (toggleBtn) {
-      toggleBtn.textContent = 'Show';
+      toggleBtn.textContent = VibeLang.t('ac.show');
     }
     var keyWarnEl = $('key-visible-warn');
     if (keyWarnEl) {
@@ -454,7 +454,7 @@
       return;
     }
     if (view) {
-      view.innerHTML = '<div class="msg ok">Loading account…</div>';
+      view.innerHTML = '<div class="msg ok">' + VibeLang.t('ac.loading') + '…</div>';
     }
     mcp
       .callTool('vibe_balance', {})
@@ -521,7 +521,7 @@
         wcCard.style.cursor = 'not-allowed';
         var per = wcCard.querySelector('.per');
         if (per) {
-          per.textContent = 'Claimed — one-time new-user credit';
+          per.textContent = VibeLang.t('ac.claimed');
         }
       } else {
         wcCard.style.opacity = '';
@@ -529,7 +529,7 @@
         wcCard.style.cursor = '';
         var per2 = wcCard.querySelector('.per');
         if (per2) {
-          per2.textContent = 'One-time wallet top-up';
+          per2.textContent = VibeLang.t('ac.onetime');
         }
       }
     }
@@ -627,7 +627,7 @@
         }
       })
       .catch(function (err) {
-        showMsg('pay-msg', 'Network error: ' + (err && err.message ? err.message : err), true);
+        showMsg('pay-msg', VibeLang.t('ac.neterr') + ' ' + (err && err.message ? err.message : err), true);
       })
       .finally(function () {
         setBtnBusy(btn, false);
@@ -683,7 +683,7 @@
         }
       })
       .catch(function (err) {
-        showMsg('pay-msg', 'Network error: ' + (err && err.message ? err.message : err), true);
+        showMsg('pay-msg', VibeLang.t('ac.neterr') + ' ' + (err && err.message ? err.message : err), true);
       })
       .finally(function () {
         setBtnBusy(btn, false);
@@ -780,7 +780,7 @@
         }
       })
       .catch(function (err) {
-        showMsg('pay-msg', 'Network error: ' + (err && err.message ? err.message : err), true);
+        showMsg('pay-msg', VibeLang.t('ac.neterr') + ' ' + (err && err.message ? err.message : err), true);
       })
       .finally(function () {
         setBtnBusy(btn, false);
@@ -831,7 +831,7 @@
         }
       })
       .catch(function (err) {
-        showMsg('pay-msg', 'Network error: ' + (err && err.message ? err.message : err), true);
+        showMsg('pay-msg', VibeLang.t('ac.neterr') + ' ' + (err && err.message ? err.message : err), true);
       })
       .finally(function () {
         setBtnBusy(btn, false);

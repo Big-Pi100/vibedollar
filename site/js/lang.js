@@ -72,5 +72,12 @@
       }).catch(function () { clearTimeout(to); });
     }
   } catch (e) {}
-  window.VibeLang = { get: detect, set: set, apply: apply, renderSwitcher: renderSwitcher };
+  function get() { return detect(); }
+  function t(key) {
+    var map = window.VibeLangTexts || {};
+    var m = map[key] || {};
+    var cur = detect();
+    return (m[cur] !== undefined ? m[cur] : m.en) || key;
+  }
+  window.VibeLang = { get: get, t: t, set: set, apply: apply, renderSwitcher: renderSwitcher };
 })();
