@@ -614,11 +614,32 @@
     // 只渲染待评分 (sent, 无 verdict) — 已评移出 (2026-09-03 状态模型)
     var leads = state.leads.filter(function (l) { return !l.verdict; });
     if (!leads.length) {
-      var hasStats = state.curStats;
-      var emptyTitle = (hasStats && state.curStats.sent === 0)
-        ? T('lead.fetchPrompt') : T('lead.empty');
+      // 空态文案与顶部统计对齐 (2026-09-05 修复: 统计来自后端 curStats,
+      //   leads 为本池拉取 — 不一致时不再误报"还没有线索")
+      var st0 = state.curStats || {};
+      var nNew = st0.new != null ? st0.new : 0;          // 待领池
+      var nSent = st0.sent != null ? st0.sent : 0;       // 已领取待评分
+      var emptyTitle = '', emptyHint = '', extraBtn = '';
+      if (nSent > 0) {
+        // 后端说已领取 N 条待评分, 但本池为空 (拉取失败/未领) — 给领取按钮
+        emptyTitle = T('lead.statsPending', { n: nSent });
+        emptyHint = T('lead.emptyHint');
+        extraBtn = '<button class="btn sm" style="margin-top:12px" id="lead-reload">' +
+          esc(T('lead.fetch')) + '</button>';
+      } else if (nNew > 0) {
+        emptyTitle = T('lead.fetchPrompt');
+        emptyHint = T('lead.emptyHint');
+        extraBtn = '<button class="btn sm" style="margin-top:12px" id="lead-reload">' +
+          esc(T('lead.fetch')) + '</button>';
+      } else {
+        emptyTitle = T('lead.empty');
+        emptyHint = T('lead.emptyHint');
+      }
       list.innerHTML = '<div class="empty"><b>' + esc(emptyTitle) + '</b>' +
-        '<div style="font-size:12px;margin-top:4px">' + esc(T('lead.emptyHint')) + '</div></div>';
+        (emptyHint ? '<div style="font-size:12px;margin-top:4px">' + esc(emptyHint) + '</div>' : '') +
+        (extraBtn || '') + '</div>';
+      var rb = $('lead-reload');
+      if (rb) rb.addEventListener('click', function () { fetchLeads(); });
       renderBatchBar();
       renderDelivered();
       return;
