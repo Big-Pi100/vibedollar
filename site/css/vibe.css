@@ -208,3 +208,53 @@ body {
   background: radial-gradient(closest-side, var(--c-aurora-b), transparent 70%);
   pointer-events: none; }
 .aurora-bg > * { position: relative; z-index: 1; }
+
+/* ── 全站统一导航栏 (2026-09-04) — 各页共用同一 .site-hdr ─────────── */
+.site-hdr { position: sticky; top: 0; z-index: 30;
+  background: color-mix(in srgb, var(--c-bg) 82%, transparent);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border-bottom: var(--line) solid var(--c-border); }
+.site-hdr .hdr-in { max-width: var(--content-max); margin: 0 auto; padding: 0 20px;
+  height: 58px; display: flex; align-items: center; gap: 26px; }
+.site-hdr .brand { display: inline-flex; align-items: center; gap: 8px;
+  font-weight: 800; font-size: 17px; letter-spacing: var(--tracking-tight);
+  color: var(--c-text-strong); text-decoration: none; }
+.site-hdr .brand .dot { width: 9px; height: 9px; border-radius: 3px;
+  background: linear-gradient(135deg, var(--c-accent-2), var(--c-accent)); }
+.site-hdr nav { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.site-hdr nav a { color: var(--c-muted); text-decoration: none; font-size: 14px;
+  font-weight: 500; padding: 8px 12px; border-radius: 8px; }
+.site-hdr nav a:hover { color: var(--c-text-strong); background: var(--c-surface-2); }
+.site-hdr nav a[aria-current="page"] { color: var(--c-text-strong); }
+.site-hdr nav a[aria-current="page"]::after { content: ""; display: block;
+  height: 2px; border-radius: 2px; margin-top: 2px;
+  background: var(--c-accent); }
+.site-hdr .theme-sw { margin-left: 4px; }
+@media (max-width: 720px) {
+  .site-hdr .hdr-in { height: auto; min-height: 52px; flex-wrap: wrap; gap: 6px 14px; padding: 8px 14px; }
+  .site-hdr nav { margin-left: 0; flex-wrap: wrap; }
+  .site-hdr nav a { padding: 6px 9px; font-size: 13px; }
+}
+
+/* ── 统一页脚 (2026-09-04) ───────────────────────────── */
+.foot-comp { border-top: var(--line) solid var(--c-border); margin-top: 64px;
+  padding: 26px 20px 40px; }
+.foot-comp .fc-in { max-width: var(--content-max); margin: 0 auto; display: flex;
+  flex-wrap: wrap; gap: 8px 22px; align-items: center; justify-content: space-between;
+  color: var(--c-muted); font-size: 13px; }
+.foot-comp a { color: var(--c-muted); text-decoration: none; }
+.foot-comp a:hover { color: var(--c-accent); }
+.foot-comp .fc-links { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.foot-comp .fc-right { font-family: var(--font-mono); font-size: 12px; color: var(--c-faint); }
+
+/* ── 页内小注释块 (cancel 等) ─────────────────────────── */
+.note { border: var(--line) solid var(--c-border); border-radius: var(--r-lg);
+  padding: 18px 20px; margin-top: 26px; background: var(--c-surface-2);
+  color: var(--c-muted); font-size: 13px; line-height: 1.7; }
+.note h3 { font-size: 13px; font-weight: 700; color: var(--c-text);
+  text-transform: uppercase; letter-spacing: .06em; margin-bottom: 8px; }
+.note p { margin: 0 0 6px; }
+.note p:last-child { margin-bottom: 0; }
+.note code { font-family: var(--font-mono); font-size: 12px;
+  background: var(--c-surface-3); padding: 1px 6px; border-radius: 5px;
+  color: var(--c-accent-2); }

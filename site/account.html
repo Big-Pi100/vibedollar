@@ -179,17 +179,18 @@
 </style>
 </head>
 <body>
-<header class="site">
-  <div class="container">
-    <a class="brand" href="/">vibedollar<span>.</span></a>
-    <nav>
+<header class="site-hdr">
+  <div class="hdr-in">
+    <a class="brand" href="/">vibedollar<span class="dot"></span></a>
+    <nav aria-label="Main">
       <a href="/">Home</a>
       <a href="/pricing.html">Pricing</a>
       <a href="/about.html">About</a>
       <a href="/blog/">Blog</a>
-      <a href="/account.html">Account</a>
+      <a href="/app.html">App</a>
+      <a href="/account.html" aria-current="page">Account</a>
     </nav>
-    <div class="vibe-theme-sw" id="themeSwitch" title="Theme" role="group" aria-label="Theme"></div>
+    <div class="vibe-theme-sw theme-sw" id="themeSwitch" title="Theme" role="group" aria-label="Theme"></div>
   </div>
 </header>
 <div class="wrap page">
@@ -396,16 +397,26 @@
       <p class="zh">微信支付：请用微信「扫一扫」扫描上方二维码完成付款。付款后页面会自动确认，通常几秒内到账。若长时间未确认，可点击「Check again」。</p>
     </div>
   </div>
+
+  <div class="note">
+    <h3>How to cancel</h3>
+    <p>Product subscriptions: use <code>vibe_unsubscribe</code> (accumulated leads are kept).</p>
+    <p>Paid plans (Starter/Pro): cancel via the payment platform (Creem customer portal / WeChat Pay management). Your tier stays until the current period ends, then downgrades to free; delivered leads are kept.</p>
+  </div>
 </main>
 </div>
-<div class="card" style="margin-top:20px;">
-  <h3>How to cancel</h3>
-  <p>Product subscriptions: use <code>vibe_unsubscribe</code> (accumulated leads are kept).</p>
-  <p>Paid plans (Starter/Pro): cancel via the payment platform (Creem customer portal / WeChat Pay management). Your tier stays until the current period ends, then downgrades to free; delivered leads are kept.</p>
-</div>
-<div class="foot">
-  <p>© 2026 vibedollar &middot; <a href="/pricing.html">Pricing</a> &middot; <a href="/terms.html">Terms of Service</a> &middot; <a href="/privacy.html">Privacy Policy</a> &middot; Support: <a href="mailto:support@vibedollar.net">support@vibedollar.net</a></p>
-</div>
+<footer class="foot-comp">
+  <div class="fc-in">
+    <span>&copy; 2026 vibedollar</span>
+    <nav class="fc-links" aria-label="Footer">
+      <a href="/pricing.html">Pricing</a>
+      <a href="/terms.html">Terms of Service</a>
+      <a href="/privacy.html">Privacy Policy</a>
+      <a href="mailto:support@vibedollar.net">Support</a>
+    </nav>
+    <span class="fc-right">find customers already looking for you</span>
+  </div>
+</footer>
 <script src="js/qrcode.min.js?v=20260830"></script>
 <script src="js/mcp-client.js?v=20260830d"></script>
 <script src="js/theme.js?v=20260904a"></script>

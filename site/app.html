@@ -153,16 +153,19 @@
   .skip-link { position:absolute; left:-9999px; top:0; background:var(--accent); color:#fff; padding:8px 14px; border-radius:0 0 8px 0; z-index:100; }
   .skip-link:focus { left:0; }
 </style>
+<link rel="stylesheet" href="/css/vibe.css">
 </head>
 <body>
 <a class="skip-link" href="#pgTitle" id="skipLink">Skip to content</a>
-<header class="site">
-  <div class="container">
-    <a class="brand" href="/">vibedollar<span>.</span></a>
-    <nav>
+<header class="site-hdr">
+  <div class="hdr-in">
+    <a class="brand" href="/">vibedollar<span class="dot"></span></a>
+    <nav aria-label="Main">
       <a href="/">Home</a>
       <a href="/pricing.html">Pricing</a>
-      <a href="/app.html" style="color:#fff;font-weight:700">App</a>
+      <a href="/about.html">About</a>
+      <a href="/blog/">Blog</a>
+      <a href="/app.html" aria-current="page">App</a>
       <a href="/account.html">Account</a>
     </nav>
   </div>
