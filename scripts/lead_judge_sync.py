@@ -145,9 +145,14 @@ def sync_sub(mc, key: str, sub_id: int, product: str,
                 "dry": True, "note": "不判真不落库不交还"}
 
     # 判真 (复用主程序打分代码 — 模拟真实 agent 自评)
-    _sub_prod, _sd = _sub_ctx(sub_id)
-    judge_product = _sub_prod or product
-    _jd = _judge_leads(leads, judge_product, _agent_cfg(), supply_demand=_sd)
+    try:
+        _sub_prod, _sd = _sub_ctx(sub_id)
+        judge_product = _sub_prod or product
+        _jd = _judge_leads(leads, judge_product, _agent_cfg(),
+                           supply_demand=_sd)
+    except Exception as e:  # noqa: BLE001 — 判真层异常 → 记 err (防主循环崩)
+        return {"sub_id": sub_id, "ok": False,
+                "claimed": len(leads), "err": f"判真异常: {str(e)[:80]}"}
 
     track = _track_of(key)
     mk = marketing_db.connect()
@@ -293,6 +298,20 @@ def _prune_audits(retain_days: int = 45) -> int:
     return n
 
 
+def _log_err(sub_id: int, key: str, err: str) -> None:
+    """失败留档 (营销 logs) — 判真同步失败订阅不再黑盒, 可回溯原因。"""
+    try:
+        log_dir = os.path.join(os.path.dirname(_here), "data", "marketing", "logs")
+        if os.path.isdir("/opt/vibedollar"):
+            log_dir = "/opt/vibedollar/marketing/logs"
+        os.makedirs(log_dir, exist_ok=True)
+        with open(os.path.join(log_dir, "judge_sync_err.log"), "a",
+                  encoding="utf-8") as f:
+            f.write(f"{_now()} sub={sub_id} key={str(key)[:18]}... err={err}\n")
+    except Exception:  # noqa: BLE001 — 留档失败不影响主流程
+        pass
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(
         description="营销 agent 模块 — 模拟真实 MCP agent: 领贴→判真(主程序)→交还→落库")
@@ -324,8 +343,14 @@ def main() -> None:
             if args.sub and sub_id != args.sub:
                 continue
             product = s.get("product", "")
-            r = sync_sub(mc, key, sub_id, product,
-                         limit=args.limit, dry_run=args.dry_run)
+            try:
+                r = sync_sub(mc, key, sub_id, product,
+                             limit=args.limit, dry_run=args.dry_run)
+            except Exception as e:  # noqa: BLE001 — 单订阅异常不崩整轮
+                r = {"sub_id": sub_id, "ok": False,
+                     "claimed": 0, "err": f"异常: {str(e)[:80]}"}
+            if not r.get("ok") and r.get("err"):
+                _log_err(sub_id, key, r.get("err", ""))
             all_results.append(r)
             tot["claimed"] += r.get("claimed", 0)
             tot["stored"] += r.get("stored", 0)
