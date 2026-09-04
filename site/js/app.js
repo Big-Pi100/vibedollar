@@ -649,7 +649,7 @@
     list.innerHTML = leads.map(function (l) {
       var kwType = l.kw_type || 'tail';
       var kwLbl = kwType === 'competitor' ? T('lead.kwCompetitor') : (kwType === 'comment' ? T('lead.kwComment') : T('lead.kwTail'));
-      var kwTagCls = kwType === 'competitor' ? 'competitor' : (kwType === 'comment' ? 'comment' : 'tail');
+      var kwDotCls = kwType === 'competitor' ? 'competitor' : (kwType === 'comment' ? 'comment' : 'tail');
       var intent = (l.intent && l.intent.level) || '';
       var intentTxt = intent ? '<span class="mi">' + esc(T('lead.intent')) + ': <b>' + esc(intent) + '</b></span>' : '';
       var heatTxt = (l.heat_score != null)
@@ -660,19 +660,23 @@
       var sc = (l.score != null) ? Number(l.score) : null;
       var scCls = sc >= 70 ? 'hi' : (sc >= 40 ? 'mid' : 'lo');
       return '<div class="lead" data-id="' + l.id + '">' +
+        '<div class="lead-main">' +
         '<div class="lead-top">' +
         '<span class="sel"><input type="checkbox" data-id="' + l.id + '" aria-label="select"></span>' +
         '<span class="lead-sub">r/' + esc(l.subreddit || '?') + '</span>' +
-        '<span class="tag ' + kwTagCls + ' lead-kw">' + esc(kwLbl) + '</span>' +
         (sc != null
-          ? '<span class="lead-score" style="margin-left:auto" title="' + esc(T('lead.score')) + ' ' + sc + '">' +
+          ? '<span class="lead-score" title="' + esc(T('lead.score')) + ' ' + sc + '">' +
             '<b>' + sc + '</b><span class="sb"><i class="' + scCls + '" style="width:' + Math.min(100, sc) + '%"></i></span></span>'
           : '') +
         '</div>' +
         '<div class="lt" data-id="' + l.id + '">' + esc(l.title || '(untitled)') + '</div>' +
         (bodyPreview ? '<p class="lead-body">' + esc(bodyPreview) + '</p>' : '') +
-        '<div class="lead-meta">' + intentTxt + heatTxt + foundTxt + '</div>' +
-        '<div class="lead-acts">' +
+        '<div class="lead-meta">' +
+        '<span class="mi meta-kw"><span class="kwdot ' + kwDotCls + '"></span>' + esc(kwLbl) + '</span>' +
+        intentTxt + heatTxt + foundTxt +
+        '</div>' +
+        '</div>' +
+        '<div class="lead-side">' +
         '<button class="btn ok sm act-rel" data-id="' + l.id + '">✓ ' + esc(T('lead.relevant')) + '</button>' +
         '<button class="btn danger sm act-irr" data-id="' + l.id + '">✗ ' + esc(T('lead.irrelevant')) + '</button>' +
         '<button class="btn ghost sm act-detail" data-id="' + l.id + '">' + esc(T('lead.detail')) + '</button>' +
@@ -749,17 +753,19 @@
           : oc === 'invalid' ? '<span class="st cancelled">' + esc(T('lead.outcomeInvalid')) + '</span>'
           : oc === 'contacted' ? '<span class="st pending">' + esc(T('lead.outcomeContacted')) + '</span>'
           : '';
-        return '<div class="lead" style="opacity:.9">' +
+        return '<div class="lead" style="opacity:.92">' +
+          '<div class="lead-main">' +
           '<div class="lead-top">' +
           '<span class="lead-sub">r/' + esc(d.subreddit || '?') + '</span>' +
-          (ocTag ? '<span class="lead-kw">' + ocTag + '</span>' : '') +
+          (ocTag ? '<span class="st" style="margin-left:auto">' + ocTag + '</span>' : '') +
           '</div>' +
           '<div class="lt" style="cursor:default">' + esc(d.title || '(untitled)') + '</div>' +
           '<div class="lead-meta">' +
           (d.delivered_at ? '<span class="mi">' + esc(T('lead.delivered')) + ': <b>' + esc(fmt(d.delivered_at)) + '</b></span>' : '') +
           (d.url ? '<span class="mi"><a href="' + esc(normUrl(d.url)) + '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a></span>' : '') +
           '</div>' +
-          '<div class="lead-acts">' +
+          '</div>' +
+          '<div class="lead-side">' +
           '<button class="btn ok sm oc-valid" data-id="' + d.id + '"' + (oc === 'valid' ? ' disabled' : '') + '>' + esc(T('lead.markValid')) + '</button>' +
           '<button class="btn warn sm oc-contact" data-id="' + d.id + '"' + (oc === 'contacted' ? ' disabled' : '') + '>' + esc(T('lead.markContacted')) + '</button>' +
           '<button class="btn danger sm oc-invalid" data-id="' + d.id + '"' + (oc === 'invalid' ? ' disabled' : '') + '>' + esc(T('lead.markInvalid')) + '</button>' +
