@@ -73,11 +73,17 @@
     }
   } catch (e) {}
   function get() { return detect(); }
-  function t(key) {
+  function t(key, vars) {
     var map = window.VibeLangTexts || {};
     var m = map[key] || {};
     var cur = detect();
-    return (m[cur] !== undefined ? m[cur] : m.en) || key;
+    var s = (m[cur] !== undefined ? m[cur] : m.en) || key;
+    if (vars) {
+      Object.keys(vars).forEach(function (k) {
+        s = s.split('{' + k + '}').join(String(vars[k]));
+      });
+    }
+    return s;
   }
   window.VibeLang = { get: get, t: t, set: set, apply: apply, renderSwitcher: renderSwitcher };
 })();

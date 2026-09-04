@@ -1,50 +1,47 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="midnight">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>try{if(localStorage.getItem('vibe-theme')){document.documentElement.setAttribute('data-theme',localStorage.getItem('vibe-theme'));}}catch(e){}</script>
 <title>App | vibedollar</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%237c6cf0'/%3E%3Ctext x='16' y='22' font-family='Arial,sans-serif' font-size='17' font-weight='bold' fill='white' text-anchor='middle'%3Ev%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/vibe.css?v=20260905">
 <style>
   :root {
-    --bg:#0f1117; --fg:#e6e8ee; --muted:#8b8a9e; --border:#23263a;
-    --accent:#7c6cf0; --accent2:#a59bfa; --ok:#2ecc71; --err:#ff6b6b;
-    --warn:#f5b942; --panel:#151827; --panel2:#10131c;
-    --blue:#6ea8fe; --teal:#3ec9c0; --amber:#f5b942;
-    /* 2026-09-04 UI/UX review: token 化重复原始 hex (6 color-semantic) */
-    --fg-strong:#fff; --link:#c4b5fd; --input-bg:#0b0d13;
-    --soft-border:#ffffff12; --ok-bg:#0e2b1a; --ok-line:#2ecc7166; --ok-fg:#8ff0b8;
-    --err-bg:#2b1116; --err-line:#ff6b6b66; --err-fg:#ffa8a3;
-    --warn-soft:#f5b94222; --warn-line:#f5b94255;
-    --drawer-bg:#141724; --drawer-hd:#1a1e30; --drawer-border:#2b2f4a;
-    --skel1:#141724; --skel2:#1c2035; --bar:#171a26f2; --overlay:rgba(4,6,12,.7);
+    /* 2026-09-05: 并入 vibe 系统 — 语义色全部 alias vibe.css 主题 (html[data-theme] 切换) */
+    --bg:var(--c-bg); --fg:var(--c-text); --muted:var(--c-muted); --border:var(--c-border);
+    --accent:var(--c-accent); --accent2:var(--c-accent-2); --ok:var(--c-ok); --err:var(--c-err);
+    --warn:var(--c-warn); --panel:var(--c-surface); --panel2:var(--c-surface-2);
+    --blue:var(--c-blue); --teal:var(--c-teal); --amber:var(--c-warn);
+    /* UI/UX review tokens (2026-09-04) */
+    --fg-strong:var(--c-text-strong); --link:var(--c-accent-2); --input-bg:var(--c-surface-3);
+    --soft-border:var(--c-glass-line); --ok-bg:var(--c-ok-soft); --ok-line:color-mix(in srgb, var(--c-ok) 45%, transparent); --ok-fg:var(--c-ok);
+    --err-bg:var(--c-err-soft); --err-line:color-mix(in srgb, var(--c-err) 40%, transparent); --err-fg:var(--c-err);
+    --warn-soft:var(--c-warn-soft); --warn-line:color-mix(in srgb, var(--c-warn) 40%, transparent);
+    --drawer-bg:var(--c-surface-2); --drawer-hd:var(--c-surface-3); --drawer-border:var(--c-border-strong);
+    --skel1:var(--c-surface-2); --skel2:var(--c-surface-3); --bar:color-mix(in srgb, var(--c-bg) 86%, transparent); --overlay:rgba(4,6,12,.7);
   }
   * { box-sizing:border-box; margin:0; padding:0; }
   body { background:var(--bg); color:var(--fg); font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Roboto,Helvetica,Arial,sans-serif; }
   /* 2026-09-04 UI/UX review A1: 键盘可见焦点环 — 输入框保留 border 聚焦, 不裸 outline:none */
   :focus-visible { outline:2px solid var(--accent2); outline-offset:2px; }
   input:focus, textarea:focus, select:focus { border-color:var(--accent); }
-  header.site { border-bottom:1px solid var(--border); background:rgba(15,17,23,.92); position:sticky; top:0; z-index:20; }
-  header.site .container { max-width:1100px; margin:0 auto; padding:14px 20px; display:flex; justify-content:space-between; align-items:center; }
-  .brand { color:var(--fg-strong); text-decoration:none; font-weight:800; font-size:18px; letter-spacing:-.3px; }
-  .brand span { color:var(--accent); }
-  header.site nav a { color:var(--link); margin-left:14px; text-decoration:none; font-size:14px; }
-  header.site nav a:hover { color:var(--fg-strong); }
   .wrap { max-width:1100px; margin:0 auto; padding:28px 20px 80px; }
   h1 { font-size:26px; color:var(--fg-strong); }
   .sub { color:var(--muted); margin:4px 0 22px; }
-  /* lang switch */
-  .langsw { display:inline-flex; border:1px solid var(--border); border-radius:8px; overflow:hidden; }
-  .langsw button { background:transparent; border:0; color:var(--muted); padding:5px 12px; font-size:12px; cursor:pointer; font-family:inherit; }
-  .langsw button.on { background:var(--accent); color:#fff; }
+  /* lang switch (vibe 统一胶囊在 header — 本样式保留兜底) */
   .topline { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:20px; }
   .statbar { display:flex; gap:10px; flex-wrap:wrap; }
   .stat { border:1px solid var(--border); border-radius:10px; padding:6px 14px; font-size:13px; color:var(--muted); background:var(--panel2); }
   .stat b { color:var(--fg-strong); font-family:ui-monospace,SFMono-Regular,Consolas,monospace; }
   /* auth card */
-  .card { border:1px solid var(--border); border-radius:12px; padding:26px; background:linear-gradient(180deg,#151827,#10131c); max-width:640px; margin-bottom:20px; }
+  .card { border:1px solid var(--border); border-radius:12px; padding:26px; background:linear-gradient(180deg,var(--panel),var(--panel2)); max-width:640px; margin-bottom:20px; }
   .card h2 { font-size:18px; margin-bottom:6px; color:var(--fg-strong); }
   .card p { color:var(--muted); font-size:14px; margin-bottom:12px; }
   label { display:block; font-size:13px; color:var(--muted); margin:12px 0 6px; }
@@ -61,7 +58,7 @@
   .btn:disabled { opacity:.5; cursor:not-allowed; }
   .btn.ghost { background:transparent; border-color:var(--border); color:var(--fg); }
   .btn.ok { background:var(--ok); color:#06230f; }
-  .btn.danger { background:transparent; border-color:#ff6b6b66; color:var(--err); }
+  .btn.danger { background:transparent; border-color:var(--err-line); color:var(--err); }
   .btn.sm { padding:5px 11px; font-size:12px; border-radius:6px; }
   .msg { display:none; margin-top:10px; padding:9px 13px; border-radius:8px; font-size:13px; }
   .msg.ok { display:block; background:var(--ok-bg); border:1px solid var(--ok-line); color:var(--ok-fg); }
@@ -81,9 +78,9 @@
   .subcard .meta b { color:var(--fg); font-family:ui-monospace,SFMono-Regular,Consolas,monospace; }
   .badge-new { position:absolute; top:12px; right:12px; background:var(--warn-soft); color:var(--warn); border:1px solid var(--warn-line); border-radius:8px; padding:1px 9px; font-size:12px; font-weight:700; font-family:ui-monospace,Consolas,monospace; }
   .st { display:inline-block; padding:1px 9px; border-radius:6px; font-size:11px; font-weight:600; }
-  .st.active { background:#2ecc7118; color:var(--ok-fg); }
+  .st.active { background:var(--ok-bg); color:var(--ok-fg); }
   .st.cancelled { background:var(--soft-border); color:var(--muted); }
-  .st.pending { background:#f5b9421a; color:var(--warn); }
+  .st.pending { background:var(--warn-soft); color:var(--warn); }
   /* workbench header */
   .wb-head { border:1px solid var(--border); border-radius:12px; background:var(--panel); padding:16px 18px; margin-bottom:14px; }
   .wb-head .product { font-size:17px; font-weight:700; color:var(--fg-strong); word-break:break-word; }
@@ -92,17 +89,17 @@
   .mini-stat .lbl { color:var(--muted); font-size:11px; }
   .mini-stat .num { font-size:15px; font-weight:700; font-family:ui-monospace,Consolas,monospace; }
   .mini-stat .num.tail { color:var(--blue); } .mini-stat .num.competitor { color:var(--amber); } .mini-stat .num.comment { color:var(--teal); }
-  .mini-stat .num.rel { color:#8ff0b8; } .mini-stat .num.irr { color:#ffa8a3; } .mini-stat .num.todo { color:var(--warn); }
+  .mini-stat .num.rel { color:var(--ok-fg); } .mini-stat .num.irr { color:var(--err-fg); } .mini-stat .num.todo { color:var(--warn); }
   /* lead cards */
   .lead { border:1px solid var(--border); border-radius:12px; background:var(--panel); padding:13px 15px; margin-bottom:10px; transition:border-color .12s; }
-  .lead:hover { border-color:#ffffff22; }
+  .lead:hover { border-color:var(--soft-border); }
   .lead .lt { font-weight:600; color:var(--fg-strong); font-size:14px; cursor:pointer; }
   .lead .lt:hover { color:var(--accent2); }
   .lead .lmeta { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-top:7px; font-size:12px; color:var(--muted); }
   .lead .lmeta .tag { display:inline-block; padding:1px 8px; border-radius:6px; font-size:11px; font-weight:600; }
-  .tag.tail { background:#6ea8fe1c; color:var(--blue); }
-  .tag.competitor { background:#f5b9421c; color:var(--amber); }
-  .tag.comment { background:#3ec9c01c; color:var(--teal); }
+  .tag.tail { background:color-mix(in srgb, var(--blue) 12%, transparent); color:var(--blue); }
+  .tag.competitor { background:color-mix(in srgb, var(--amber) 12%, transparent); color:var(--amber); }
+  .tag.comment { background:color-mix(in srgb, var(--teal) 12%, transparent); color:var(--teal); }
   .tag.sub { background:var(--soft-border); color:var(--muted); }
   .scbar { width:110px; height:6px; background:var(--soft-border); border-radius:4px; overflow:hidden; display:inline-block; vertical-align:middle; }
   .scbar i { display:block; height:100%; background:var(--accent); }
@@ -129,14 +126,12 @@
   .dbody { flex:1; overflow-y:auto; padding:16px 20px 26px; font-size:13.5px; }
   .fld { font-size:11px; color:var(--muted); letter-spacing:.08em; text-transform:uppercase; margin:14px 0 5px; font-weight:600; }
   .fld:first-child { margin-top:0; }
-  pre.body { white-space:pre-wrap; word-break:break-word; font-size:13px; line-height:1.75; color:#d6d9e4; font-family:inherit; }
+  pre.body { white-space:pre-wrap; word-break:break-word; font-size:13px; line-height:1.75; color:var(--fg); font-family:inherit; }
   a { color:var(--accent2); }
   .empty { border:1px dashed var(--drawer-border); border-radius:12px; padding:24px; color:var(--muted); text-align:center; }
   .empty b { display:block; color:var(--fg); font-size:14px; margin-bottom:4px; }
   .skel { border:1px solid var(--border); border-radius:12px; height:60px; margin-bottom:10px; background:linear-gradient(90deg,var(--skel1) 25%,var(--skel2) 50%,var(--skel1) 75%); background-size:200% 100%; animation:sh 1.2s infinite; }
   @keyframes sh { to { background-position:-200% 0; } }
-  footer.site { border-top:1px solid var(--border); margin-top:40px; padding:22px 20px; color:var(--muted); font-size:13px; text-align:center; }
-  footer.site a { color:var(--link); text-decoration:none; }
   /* 2026-09-04 UI/UX review B6: reduced-motion 适配 */
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition-duration:.01ms !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; }
@@ -144,16 +139,15 @@
   /* 2026-09-04 UI/UX review A2: 移动端触控目标 >=44px */
   @media (max-width:680px){
     .wrap{padding:18px 14px 60px;} .sub-grid{grid-template-columns:1fr;}
-    .langsw button { min-height:44px; }
+    
     .btn.sm { min-height:44px; padding:6px 14px; }
     .lead .lt { padding:6px 0; }
     .batchbar .btn { min-height:44px; }
   }
   /* skip link (键盘用户) — 2026-09-04 B5 */
-  .skip-link { position:absolute; left:-9999px; top:0; background:var(--accent); color:#fff; padding:8px 14px; border-radius:0 0 8px 0; z-index:100; }
+  .skip-link { position:absolute; left:-9999px; top:0; background:var(--accent); color:var(--c-on-accent); padding:8px 14px; border-radius:0 0 8px 0; z-index:100; }
   .skip-link:focus { left:0; }
 </style>
-<link rel="stylesheet" href="/css/vibe.css?v=20260905">
 </head>
 <body>
 <a class="skip-link" href="#pgTitle" id="skipLink">Skip to content</a>
@@ -161,16 +155,15 @@
   <div class="hdr-in">
     <a class="brand" href="/">vibedollar<span class="dot"></span></a>
     <nav aria-label="Main">
-      <a href="/">Home</a>
-      <a href="/pricing.html">Pricing</a>
-      <a href="/about.html">About</a>
-      <a href="/blog/">Blog</a>
-      <a href="/app.html" aria-current="page">App</a>
-      <a href="/account.html">Account</a>
+      <a href="/" data-i18n="nav.home">Home</a>
+      <a href="/pricing.html" data-i18n="nav.pricing">Pricing</a>
+      <a href="/about.html" data-i18n="nav.about">About</a>
+      <a href="/blog/" data-i18n="nav.blog">Blog</a>
+      <a href="/app.html" aria-current="page" data-i18n="nav.app">App</a>
+      <a href="/account.html" data-i18n="nav.account">Account</a>
     </nav>
-    <div class="langsw" id="langSw">
-      <button data-lang="zh">中文</button><button data-lang="en">EN</button>
-    </div>
+    <div class="vibe-theme-sw theme-sw" id="themeSwitch" title="Theme" role="group" aria-label="Theme"></div>
+    <div class="vibe-lang-sw lang-sw" id="langSwitch" role="group" aria-label="Language"></div>
   </div>
 </header>
 
@@ -227,15 +220,24 @@
     <div class="batchbar" id="batchBar">
       <span class="info" id="batchInfo"></span>
       <button class="btn ok sm" id="batch-rel">Batch: relevant</button>
-      <button class="btn sm" id="batch-irr" style="background:#ff6b6b;color:#fff">Batch: irrelevant</button>
+      <button class="btn sm" id="batch-irr" style="background:var(--err);color:#fff">Batch: irrelevant</button>
       <button class="btn ghost sm" id="batch-clear">Clear</button>
     </div>
   </div>
-
-  <footer class="site">
-    <p>© 2026 vibedollar · <a href="/pricing.html">Pricing</a> · <a href="/terms.html">Terms</a> · <a href="/privacy.html">Privacy</a> · <a href="mailto:support@vibedollar.net">Support</a></p>
-  </footer>
 </div>
+
+<footer class="foot-comp">
+  <div class="fc-in">
+    <span>&copy; 2026 vibedollar</span>
+    <nav class="fc-links" aria-label="Footer">
+      <a href="/pricing.html" data-i18n="nav.pricing">Pricing</a>
+      <a href="/terms.html" data-i18n="ft.terms">Terms of Service</a>
+      <a href="/privacy.html" data-i18n="ft.privacy">Privacy Policy</a>
+      <a href="mailto:support@vibedollar.net" data-i18n="ft.support">Support</a>
+    </nav>
+    <span class="fc-right" data-i18n="ft.right">find customers already looking for you</span>
+  </div>
+</footer>
 
 <div class="overlay" id="overlay"></div>
 <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Lead details" tabindex="-1">
@@ -243,8 +245,23 @@
   <div class="dbody" id="dBody"></div>
 </aside>
 
-<script src="/js/i18n.js?v=20260903f"></script>
+<script src="/js/app-texts.js?v=20260905"></script>
+<script src="/js/lang.js?v=20260905"></script>
+<script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830c"></script>
-<script src="/js/app.js?v=20260904a"></script>
+<script src="/js/app.js?v=20260905"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  // 主动应用一次当前语言 (工作台动态文案不依赖 GeoIP 异步)
+  if (window.VibeLang) window.VibeLang.apply(window.VibeLang.get(), false);
+  var th = document.getElementById('themeSwitch');
+  if (th && window.VibeTheme) {
+    window.VibeTheme.renderSwitcher(th, { labels: {
+      midnight: 'Mid', aurora: 'Aura', paper: 'Paper', 'brand-violet': 'Violet' } });
+  }
+  var l = document.getElementById('langSwitch');
+  if (l && window.VibeLang) window.VibeLang.renderSwitcher(l);
+});
+</script>
 </body>
 </html>

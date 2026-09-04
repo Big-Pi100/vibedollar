@@ -70,6 +70,8 @@
   --c-glass-line: rgba(255,255,255,.07);
   --c-aurora-a: rgba(129,140,248,.34);
   --c-aurora-b: rgba(88,166,255,.22);
+  --c-blue: #6ea8fe;
+  --c-teal: #3ec9c0;
 }
 
 /* ④ Aurora — 紫→蓝渐变光晕 */
@@ -98,6 +100,8 @@
   --c-glass-line: rgba(255,255,255,.08);
   --c-aurora-a: rgba(129,140,248,.45);
   --c-aurora-b: rgba(56,189,248,.28);
+  --c-blue: #7dd3fc;
+  --c-teal: #2dd4bf;
 }
 
 /* ④ Brand Violet — 现有品牌紫 (保守过渡皮) */
@@ -126,6 +130,8 @@
   --c-glass-line: rgba(255,255,255,.08);
   --c-aurora-a: rgba(124,108,240,.32);
   --c-aurora-b: rgba(165,155,250,.2);
+  --c-blue: #93b4ff;
+  --c-teal: #3ec9c0;
 }
 
 /* ④ Paper — 亮底明快 */
@@ -154,6 +160,8 @@
   --c-glass-line: rgba(0,0,0,.06);
   --c-aurora-a: rgba(124,108,240,.14);
   --c-aurora-b: rgba(91,79,214,.1);
+  --c-blue: #2563eb;
+  --c-teal: #0d9488;
 }
 
 /* ── ② 质感与排版基底 (跟随主题但本身无色) ───────────────────── */

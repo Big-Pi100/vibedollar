@@ -13,7 +13,7 @@
  *   - vibe_leads 领取 = sent (待评分) — 未评分会锁下一批 (locked+pending)。
  *   - 评分 relevant → 计配额(free 30/月 demo, 超额 $0.05/条钱包)。
  *   - source_status: locked(有待评) / waiting(池空) / exhausted(清空等下次)。
- *   - 双语: site/js/i18n.js (zh/en — 下拉切换, localStorage 记忆)。
+ *   - 双语: vibe 语言系统 (js/lang.js + js/app-texts.js — 全站统一切换)。
  */
 (function () {
   'use strict';
@@ -75,7 +75,7 @@
     return k.length <= 8 ? k : k.slice(0, 8) + '…';
   }
   function T(key, vars) {
-    return window.I18n ? window.I18n.t(key, vars) : key;
+    return window.VibeLang ? window.VibeLang.t(key, vars) : key;
   }
   function setMsg(id, text, isErr) {
     var el = $(id);
@@ -150,9 +150,9 @@
     }
   }
 
-  // ── 语言 ─────────────────────────────────────────────
+  // ── 语言 (vibe 统一: lang.js 管理切换, 本文件只响应) ──────────
   function applyLang() {
-    if (!window.I18n) return;
+    if (!window.VibeLang) return;
     var map = [
       ['pgTitle', 'app.title'], ['pgTag', 'app.tagline'],
       ['authNeedKey', 'auth.needKey'], ['authDesc', 'auth.needKey'],
@@ -168,31 +168,15 @@
     });
     $('sub-desc').placeholder = T('sub.descPh');
     document.title = T('app.title');
-    // nav 高亮当前页
-    document.querySelectorAll('header.site nav a').forEach(function (a) {
-      a.style.color = a.getAttribute('href') === '/app.html' ? '#fff' : '';
-      if (a.getAttribute('href') === '/app.html') a.style.fontWeight = '700';
-    });
-    // 语言按钮高亮
-    var cur = window.I18n.getLang();
-    document.querySelectorAll('#langSw button').forEach(function (b) {
-      b.classList.toggle('on', b.getAttribute('data-lang') === cur);
-    });
     renderTopStats();
   }
 
-  function bindLang() {
-    document.querySelectorAll('#langSw button').forEach(function (b) {
-      b.addEventListener('click', function () {
-        window.I18n.setLang(this.getAttribute('data-lang'));
-        applyLang();
-        // 语言切换后按当前视图重渲动态区 (修复: 原 applyLang 内部重渲 +
-        // renderWorkbench 尾调 applyLang 互相递归 → 栈溢出空白)
-        if (state.curSub) renderWorkbench();
-        else if ($('view-subs') && $('view-subs').classList.contains('on')) renderSubs();
-      });
-    });
-  }
+  // 语言切换 (lang.js set → apply → onVibeLang): 按当前视图重渲动态区
+  window.onVibeLang = function () {
+    applyLang();
+    if (state.curSub) renderWorkbench();
+    else if ($('view-subs') && $('view-subs').classList.contains('on')) renderSubs();
+  };
 
   // ── 顶部统计条 (余额/配额) ───────────────────────────
   function renderTopStats() {
@@ -594,7 +578,7 @@
         '</div>' +
         '<div class="lacts">' +
         '<button class="btn ok sm act-rel" data-id="' + l.id + '">✓ ' + esc(T('lead.relevant')) + '</button>' +
-        '<button class="btn sm act-irr" data-id="' + l.id + '" style="background:#ff6b6b;color:#fff">✗ ' + esc(T('lead.irrelevant')) + '</button>' +
+        '<button class="btn sm act-irr" data-id="' + l.id + '" style="background:var(--err);color:#fff">✗ ' + esc(T('lead.irrelevant')) + '</button>' +
         '<button class="btn ghost sm act-detail" data-id="' + l.id + '">' + esc(T('lead.detail')) + '</button>' +
         (l.url ? '<a class="btn ghost sm" href="' + esc(normUrl(l.url)) + '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a>' : '') +
         '</div></div></div></div>';
@@ -659,8 +643,8 @@
           '</div>' +
           '<div class="lacts">' +
           '<button class="btn ok sm oc-valid" data-id="' + d.id + '"' + (oc === 'valid' ? ' disabled' : '') + '>' + esc(T('lead.markValid')) + '</button>' +
-          '<button class="btn sm oc-contact" data-id="' + d.id + '" style="background:#f5b942;color:#1a1204"' + (oc === 'contacted' ? ' disabled' : '') + '>' + esc(T('lead.markContacted')) + '</button>' +
-          '<button class="btn sm oc-invalid" data-id="' + d.id + '" style="background:#ff6b6b;color:#fff"' + (oc === 'invalid' ? ' disabled' : '') + '>' + esc(T('lead.markInvalid')) + '</button>' +
+          '<button class="btn sm oc-contact" data-id="' + d.id + '" style="background:var(--warn);color:var(--c-bg-deep)"' + (oc === 'contacted' ? ' disabled' : '') + '>' + esc(T('lead.markContacted')) + '</button>' +
+          '<button class="btn sm oc-invalid" data-id="' + d.id + '" style="background:var(--err);color:#fff"' + (oc === 'invalid' ? ' disabled' : '') + '>' + esc(T('lead.markInvalid')) + '</button>' +
           '</div></div>';
       }).join('');
     list.appendChild(sec);
@@ -852,7 +836,6 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') closeDrawer();
     });
-    bindLang();
   }
 
   function init() {
@@ -863,12 +846,13 @@
       if (m) m.textContent = 'Client library failed to load. Please reload.';
       return;
     }
-    if (!window.I18n) {
-      // i18n 缺失 — 兜底 en
-      window.I18n = { setLang: function () {}, t: function (k) { return k; }, getLang: function () { return 'en'; } };
-    } else {
-      window.I18n.setLang(window.I18n.detect());
+    if (!window.VibeLang) {
+      // lang.js 缺失 — 兜底 en
+      window.VibeLang = { get: function () { return 'en'; }, t: function (k) { return k; } };
     }
+    // 语言文案由 lang.js 就绪后 onVibeLang 触发 (本文件顶部已注册);
+    // 初次按当前语言填充静态文案
+    applyLang();
     gate();
   }
 

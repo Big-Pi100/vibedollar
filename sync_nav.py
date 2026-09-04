@@ -36,23 +36,6 @@ ACTIVE['site/blog/reddit-customer-discovery-tools/index.template.html'] = '/blog
 # 排序保证稳定
 FILES = sorted(ACTIVE.keys())
 
-APP_HEADER = '''<header class="site-hdr">
-  <div class="hdr-in">
-    <a class="brand" href="/">vibedollar<span class="dot"></span></a>
-    <nav aria-label="Main">
-      <a href="/">Home</a>
-      <a href="/pricing.html">Pricing</a>
-      <a href="/about.html">About</a>
-      <a href="/blog/">Blog</a>
-      <a href="/app.html" aria-current="page">App</a>
-      <a href="/account.html">Account</a>
-    </nav>
-    <div class="langsw" id="langSw">
-      <button data-lang="zh">中文</button><button data-lang="en">EN</button>
-    </div>
-  </div>
-</header>'''
-
 
 def render(active_key):
     tpl = io.open(TEMPLATE, encoding='utf-8').read()
@@ -93,10 +76,7 @@ def main():
         if not f.endswith('.html'):
             continue
         s = io.open(f, encoding='utf-8').read()
-        if f == 'site/app.html':
-            new = APP_HEADER
-        else:
-            new = render(ACTIVE.get(f))
+        new = render(ACTIVE.get(f))
         new = new.rstrip('\n')
         out = replace_header(s, new)
         if out != s:
