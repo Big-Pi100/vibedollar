@@ -330,19 +330,49 @@ try:
     _biz_today = time.strftime("%Y-%m-%d") + "%"
     c = db_conn()
     biz = OUT.setdefault("biz", {})
-    # 获客漏斗 — 口径修正 (2026-09-04): 用户 = 客户 (is_marketing=0) —
-    # 原 COUNT 全表把 11 个内部营销 key (vibedollar_mkt_*/comp_*, is_marketing=1)
-    # 计入 '用户/pro 分层' → pro 22 虚高 (真实客户 pro 11)。内部舰队单列。
+    # 账号类型口径 (2026-09-04): account_kind = customer(真实客户)/test(内部
+    # 测试)/internal(营销舰队). 原 is_marketing=0 ≠ 客户 — vibe_verify 注册的
+    # 测试 key (vibedollar_+hex, 空 email/created, tier 测试赋值) 混入 →
+    # '用户34/pro22' 全假. 列缺失时降级 is_marketing=0 (旧口径, 告警).
+    _ak_col = [r[1] for r in c.execute("PRAGMA table_info(api_keys)").fetchall()]
+    if "account_kind" in _ak_col:
+        _cust_sql = "account_kind='customer'"
+        _ak_ok = True
+    else:  # 迁移未跑 → 降级 (宁可保守旧口径也要可运行)
+        _cust_sql = "is_marketing=0"
+        _ak_ok = False
+    # 获客漏斗 — 客户口径
     biz["users_total"] = c.execute(
-        "SELECT COUNT(*) FROM api_keys WHERE is_marketing=0").fetchone()[0]
-    biz["users_mkt_total"] = c.execute(
-        "SELECT COUNT(*) FROM api_keys WHERE is_marketing=1").fetchone()[0]
+        "SELECT COUNT(*) FROM api_keys WHERE " + _cust_sql).fetchone()[0]
+    if _ak_ok:
+        biz["users_internal"] = c.execute(
+            "SELECT COUNT(*) FROM api_keys WHERE account_kind='internal'"
+        ).fetchone()[0]
+        biz["users_test"] = c.execute(
+            "SELECT COUNT(*) FROM api_keys WHERE account_kind='test'"
+        ).fetchone()[0]
+    else:  # 降级: 营销舰队 + 测试特征
+        biz["users_internal"] = c.execute(
+            "SELECT COUNT(*) FROM api_keys WHERE is_marketing=1 "
+            "OR api_key LIKE 'vibedollar_b_line_%'").fetchone()[0]
+        biz["users_test"] = c.execute(
+            "SELECT COUNT(*) FROM api_keys WHERE is_marketing=0 AND "
+            "(created_at IS NULL OR email IS NULL OR email='' OR "
+            "email LIKE '%test%' OR email LIKE '%vibedollar.dev%' OR "
+            "email LIKE '%vibedollar.test%')").fetchone()[0]
     biz["users_today"] = c.execute(
-        "SELECT COUNT(*) FROM api_keys WHERE created_at LIKE ? "
-        "AND is_marketing=0", (_biz_today,)).fetchone()[0]
+        "SELECT COUNT(*) FROM api_keys WHERE created_at LIKE ? AND "
+        + _cust_sql, (_biz_today,)).fetchone()[0]
     biz["tiers"] = dict(c.execute(
-        "SELECT tier, COUNT(*) FROM api_keys WHERE is_marketing=0 "
-        "GROUP BY tier").fetchall())
+        "SELECT tier, COUNT(*) FROM api_keys WHERE " + _cust_sql
+        + " GROUP BY tier").fetchall())
+    # 付费客户: 真实充值/扣费痕迹 (排除 welcome_credit 赠额) —
+    # 2026-09-04 用户定调: 实际无付费用户 (测试 tier 赋值不算)
+    biz["paid_customers"] = c.execute(
+        "SELECT COUNT(DISTINCT a.api_key) FROM api_keys a JOIN credit_logs cl "
+        "ON cl.api_key=a.api_key WHERE " + _cust_sql.replace("account_kind", "a.account_kind")
+        + " AND cl.amount_usd > 0 AND (cl.credit_type IS NULL OR cl.credit_type='' "
+        "OR LOWER(cl.credit_type) NOT LIKE '%welcome%')").fetchone()[0]
     biz["verify_today"] = c.execute(
         "SELECT COUNT(*) FROM verification_codes WHERE created_at LIKE ?",
         (_biz_today,)).fetchone()[0]
@@ -358,13 +388,13 @@ try:
         (_biz_today,)).fetchone()[0]
     biz["credit_total_usd"] = round(c.execute(
         "SELECT COALESCE(SUM(amount_usd),0) FROM credit_logs").fetchone()[0], 2)
-    # 订阅 — 口径修正 (2026-09-04): 客户 active 订阅 (PG product_subs ×
-    # is_marketing=0) — 原读遗留 'subscriptions' 表 (登记表语义, 与真实客户
-    # 订阅无关 → 恒 0/1 误导)。
+    # 订阅 — 客户 active 订阅 (PG product_subs × account_kind='customer')
     biz["subs_active"] = c.execute(
         "SELECT COUNT(*) FROM product_subs ps JOIN api_keys a "
-        "ON a.api_key=ps.api_key WHERE ps.status='active' "
-        "AND a.is_marketing=0").fetchone()[0]
+        "ON a.api_key=ps.api_key WHERE ps.status='active' AND "
+        + _cust_sql.replace("account_kind", "a.account_kind")).fetchone()[0]
+    if not _ak_ok:
+        biz["ak_note"] = "account_kind 未迁移 — 客户口径降级 is_marketing=0 (待跑 backfill)"
     # 扣费: delivered_log 今日 (需确认列, 用 count 兜底)
     dcols = [r[1] for r in c.execute("PRAGMA table_info(delivered_log)")]
     if "delivered_at" in dcols:

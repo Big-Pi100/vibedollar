@@ -146,7 +146,8 @@ def _init_db():
         conn = db_conn()
     conn.execute("""CREATE TABLE IF NOT EXISTS api_keys (
         api_key TEXT PRIMARY KEY, email TEXT UNIQUE, credit_usd REAL DEFAULT 0,
-        created_at TEXT, status TEXT DEFAULT 'active', tier TEXT DEFAULT 'free')""")
+        created_at TEXT, status TEXT DEFAULT 'active', tier TEXT DEFAULT 'free',
+        account_kind TEXT DEFAULT 'customer')""")
     # R19 复评 (2026-08-26): email UNIQUE — 防并发 verify 双 key
     # (UNIQUE 允许多个 NULL — 空 email 不冲突; INSERT OR IGNORE 对
     # email 冲突自动忽略 → 并发闭环)
@@ -156,6 +157,11 @@ def _init_db():
     _migrate_add_column(conn, "api_keys", "notify_leads", "INTEGER DEFAULT 1")
     # 2026-08-24 管线 v3: is_marketing — 北极星隔离 (营销评分不进 delivered_log)
     _migrate_add_column(conn, "api_keys", "is_marketing", "INTEGER DEFAULT 0")
+    # 2026-09-04: account_kind — 显式账号类型 (customer 真实客户 / test 内部
+    # 测试 / internal 营销舰队). is_marketing 只挡营销; vibe_verify 注册的
+    # 测试 key (vibedollar_+hex, tier 测试赋值) 无法靠前缀区分 → 显式标记.
+    # 新注册默认 customer; 存量由 backfill_account_kind.py 分类回填.
+    _migrate_add_column(conn, "api_keys", "account_kind", "TEXT DEFAULT 'customer'")
     conn.execute("""CREATE TABLE IF NOT EXISTS verification_codes (
         email TEXT PRIMARY KEY, code TEXT, created_at TEXT, verified INTEGER DEFAULT 0,
         attempts INTEGER DEFAULT 0, locked_until TEXT)""")

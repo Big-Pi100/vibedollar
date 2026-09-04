@@ -289,7 +289,9 @@ def main():
     if biz:
         tiers = biz.get("tiers") or {}
         tier_str = " ".join(f"{k}={v}" for k, v in tiers.items())
-        L.append(f"- 用户: {biz.get('users_total')} 总 (今日 +{biz.get('users_today', 0)}) | tiers: {tier_str or '-'}")
+        L.append(f"- 用户: {biz.get('users_total')} 注册客户 (今日 +{biz.get('users_today', 0)}) "
+                 f"| 付费 {biz.get('paid_customers', 0)} | tiers: {tier_str or '-'} "
+                 f"| 内部 {biz.get('users_internal', '?')}/测试 {biz.get('users_test', '?')}")
         L.append(f"- 验证码: 今日 {biz.get('verify_today', 0)} 发 / {biz.get('verify_ok_today', 0)} 验证成功")
         L.append(f"- 充值: 今日 ${biz.get('credit_today_usd', 0)} ({biz.get('credit_today_n', 0)} 笔) | 累计 ${biz.get('credit_total_usd', 0)}")
         L.append(f"- 订阅: active {biz.get('subs_active', 0)} | 扣费线索今日 {biz.get('delivered_today', '?')}")
