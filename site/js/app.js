@@ -1186,6 +1186,10 @@
     engRender();
     loadDelivered();
     loadRejected();   // 2026-09-06: 回收持久化 — 从后端拉 rejected 历史
+    // 2026-09-06 (词表隔离显示修复): 切换订阅时词表卡若开着 → 按新订阅重渲染
+    // (否则卡片残留上一订阅词表, 误以为词表跨产品共享)
+    var kc = $('kwmgrCard');
+    if (kc && kc.style.display === 'block') renderKwMgr();
     showSkeleton(false);
     // 有引擎配置 → 自动启动管道 (领取→评分→提交→池空自停)
     // 切换订阅边界: 若旧订阅管道仍在跑, 先请求停 (批间停), 待其退出再对新订阅启动
@@ -1284,7 +1288,11 @@
       return;
     }
     var rows = (r.data && r.data.keywords) || [];
-    if (t) t.textContent = T('kwmgr.kwTitle') + ' (' + rows.length + ')';
+    if (t) {
+      var prod = state.curSub ? String(state.curSub.product).slice(0, 24) : '';
+      t.textContent = (prod ? '[' + prod + '…] ' : '') +
+        T('kwmgr.kwTitle') + ' (' + rows.length + ')';
+    }
     if (!rows.length) {
       el.innerHTML = '<div class="kwmgr-empty">' + esc(T('kwmgr.kwEmpty')) + '</div>';
       return;
@@ -1330,7 +1338,11 @@
       return;
     }
     var rows = (r.data && r.data.subs) || [];
-    if (t) t.textContent = T('kwmgr.subTitle') + ' (' + rows.length + ')';
+    if (t) {
+      var prod2 = state.curSub ? String(state.curSub.product).slice(0, 24) : '';
+      t.textContent = (prod2 ? '[' + prod2 + '…] ' : '') +
+        T('kwmgr.subTitle') + ' (' + rows.length + ')';
+    }
     if (!rows.length) {
       el.innerHTML = '<div class="kwmgr-empty">' + esc(T('kwmgr.subEmpty')) + '</div>';
       return;
