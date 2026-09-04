@@ -19,8 +19,6 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebSite", "name": "vibedollar", "url": "https://vibedollar.net", "potentialAction": {"@type": "SearchAction", "target": "https://vibedollar.net/account.html", "query-input": "required name=search_term_string"}}</script>
   <!-- Product/SaaS schema (2026-08-21 GEO) -->
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "vibedollar", "applicationCategory": "BusinessApplication", "operatingSystem": "Any", "url": "https://vibedollar.net", "description": "Continuous Reddit demand-discovery leads for indie founders: describe your product, get potential-customer leads (posts + comments), pay only for leads scored relevant.", "offers": [{"@type": "Offer", "name": "Starter", "price": "39", "priceCurrency": "USD", "description": "800 leads/month, paid on pass"}, {"@type": "Offer", "name": "Pro", "price": "79", "priceCurrency": "USD", "description": "3000 leads/month, paid on pass"}, {"@type": "Offer", "name": "Welcome Credit", "price": "1", "priceCurrency": "USD", "description": "One-time $1 wallet credit"}]}</script>
-  <!-- FAQPage schema (2026-08-21 GEO) -->
-  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "What is vibedollar?", "acceptedAnswer": {"@type": "Answer", "text": "vibedollar is a Reddit demand-discovery service for indie founders. You describe your product and it continuously collects posts and comments from people actively complaining about or asking for exactly what you build. It is delivered as a remote API over the Model Context Protocol (MCP)."}}, {"@type": "Question", "name": "How does vibedollar find leads?", "acceptedAnswer": {"@type": "Answer", "text": "You subscribe with a product description; vibedollar continuously monitors Reddit and accumulates candidate leads with the author, full text, and why-it-matches annotations. Your agent judges relevance and only leads scored relevant are billed."}}, {"@type": "Question", "name": "How much does vibedollar cost?", "acceptedAnswer": {"@type": "Answer", "text": "Candidates are free. Starter is $39/month for 800 delivered leads, Pro is $79/month for 3000 delivered leads, and there is a one-time $1 Welcome Credit. Wallet top-up is available at $0.05 per over-quota lead."}}, {"@type": "Question", "name": "Do I need to install anything?", "acceptedAnswer": {"@type": "Answer", "text": "No. vibedollar is remote-hosted: connect your MCP client to mcp.vibedollar.net, register with your email, and start receiving leads. Zero local setup."}}, {"@type": "Question", "name": "Do I own the leads I get?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Leads you score as relevant are delivered to you with the full post/comment URL, author, and text. You decide how to follow up with them."}}, {"@type": "Question", "name": "How is vibedollar different from searching Reddit myself?", "acceptedAnswer": {"@type": "Answer", "text": "Regular Reddit search misses the posts and comments where people are actively solving the problem you solve. vibedollar continuously monitors and annotates why each lead matches your product, so you get a steady stream of demand instead of a one-time search."}}, {"@type": "Question", "name": "How do I find B2B leads on Reddit?", "acceptedAnswer": {"@type": "Answer", "text": "Subscribe with your product description and vibedollar continuously monitors Reddit for posts and comments from people asking for solutions like yours, including sales prospecting, demand signals, and early adopters. Your agent scores relevance and only leads scored relevant are billed."}}, {"@type": "Question", "name": "Can vibedollar help me find my first customers as an indie hacker?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Indie founders use vibedollar to find people on Reddit who are already asking for what they build, such as first users, potential clients, and early adopters. You describe your product once and leads accumulate automatically."}}]}</script>
 <style>
 
 :root {
@@ -41,11 +39,6 @@ body {
 }
 a { color: var(--brand); }
 .container { max-width: 960px; margin: 0 auto; padding: 0 20px; }
-header.site { background: var(--ink); color: #fff; padding: 14px 0; }
-header.site .container { display: flex; align-items: center; justify-content: space-between; }
-.brand { font-weight: 700; font-size: 18px; color: #fff; text-decoration: none; }
-.brand span { color: #c4b5fd; }
-header.site nav a { color: #c4b5fd; margin-left: 16px; text-decoration: none; font-size: 14px; }
 main.container { padding: 8px 20px 40px; }
 h1 { font-size: 40px; line-height: 1.15; margin: 40px 0 12px; }
 .lede { font-size: 18px; color: #4b4a63; max-width: 680px; }
@@ -88,79 +81,79 @@ footer.site { margin-top: 48px; padding: 20px 0 48px; border-top: 1px solid var(
 <main class="container">
 
     <section class="hero">
-      <h1>Find the customers on Reddit who are already looking for you</h1>
-      <p class="lede">Your ideal customers are complaining about, or asking for, exactly what you build. Every day, on Reddit. If you're an indie founder trying to find your first customers, vibedollar finds them for you: give it your product description, and get back the posts and comments where people are actively looking for a solution like yours, each with a why-it-matches annotation.</p>
-      <a class="btn" href="/account.html">Get started, it&rsquo;s free to register</a>
-      <a class="btn secondary" href="/pricing.html">See pricing</a>
+      <h1 data-i18n="hero.h1">Find the customers on Reddit who are already looking for you</h1>
+      <p class="lede" data-i18n="hero.lede">Your ideal customers are complaining about, or asking for, exactly what you build. Every day, on Reddit. If you&rsquo;re an indie founder trying to find your first customers, vibedollar finds them for you: give it your product description, and get back the posts and comments where people are actively looking for a solution like yours, each with a why-it-matches annotation.</p>
+      <a class="btn" href="/account.html" data-i18n="hero.cta1">Get started, it&rsquo;s free to register</a>
+      <a class="btn secondary" href="/pricing.html" data-i18n="hero.cta2">See pricing</a>
     </section>
 
     <section class="features">
-      <div class="feature"><h3>Continuous monitoring</h3><p>Subscribe your product once, and vibedollar keeps analyzing Reddit in the background, and leads accumulate automatically. Check back anytime.</p></div>
-      <div class="feature"><h3>Why-it-matches annotations</h3><p>Every lead explains why they&rsquo;re relevant, so you know exactly who to reach out to and what to say.</p></div>
-      <div class="feature"><h3>Demand validation report</h3><p>Signal stats, strongest evidence, and a strong/medium/weak verdict: proof there&rsquo;s real demand.</p></div>
-      <div class="feature"><h3>One subscription, all products</h3><p>Monitor multiple products under one account; new leads surface as they appear, no repeated searching.</p></div>
+      <div class="feature"><h3 data-i18n="f1t">Continuous monitoring</h3><p data-i18n="f1b">Subscribe your product once, and vibedollar keeps analyzing Reddit in the background, and leads accumulate automatically. Check back anytime.</p></div>
+      <div class="feature"><h3 data-i18n="f2t">Why-it-matches annotations</h3><p data-i18n="f2b">Every lead explains why they&rsquo;re relevant, so you know exactly who to reach out to and what to say.</p></div>
+      <div class="feature"><h3 data-i18n="f3t">Demand validation report</h3><p data-i18n="f3b">Signal stats, strongest evidence, and a strong/medium/weak verdict: proof there&rsquo;s real demand.</p></div>
+      <div class="feature"><h3 data-i18n="f4t">One subscription, all products</h3><p data-i18n="f4b">Monitor multiple products under one account; new leads surface as they appear, no repeated searching.</p></div>
     </section>
 
     <section>
-      <h2>What you can do with the data</h2>
-      <div class="feature"><h3>Customer interviews</h3><p>The people already describing your problem are your best interview candidates. Reach the authors of relevant posts through Reddit DMs or their public contact info, and run short discovery calls to validate demand and shape your roadmap.</p></div>
-      <div class="feature"><h3>First 100 customers</h3><p>Demand signals are a customer list in disguise. Score candidates by how directly they ask for a solution, reach out with a relevant first message, and turn the replies into your first paying users.</p></div>
-      <div class="feature"><h3>SEO &amp; GEO optimization</h3><p>The words your customers actually use in their posts are the words search engines and AI assistants reward. Use them for your landing page, FAQ, and content, and you get found by the same people who are already looking.</p></div>
+      <h2 data-i18n="h2.use">What you can do with the data</h2>
+      <div class="feature"><h3 data-i18n="u1t">Customer interviews</h3><p data-i18n="u1b">The people already describing your problem are your best interview candidates. Reach the authors of relevant posts through Reddit DMs or their public contact info, and run short discovery calls to validate demand and shape your roadmap.</p></div>
+      <div class="feature"><h3 data-i18n="u2t">First 100 customers</h3><p data-i18n="u2b">Demand signals are a customer list in disguise. Score candidates by how directly they ask for a solution, reach out with a relevant first message, and turn the replies into your first paying users.</p></div>
+      <div class="feature"><h3 data-i18n="u3t">SEO &amp; GEO optimization</h3><p data-i18n="u3b">The words your customers actually use in their posts are the words search engines and AI assistants reward. Use them for your landing page, FAQ, and content, and you get found by the same people who are already looking.</p></div>
     </section>
 
     <section>
-      <h2>How it works</h2>
+      <h2 data-i18n="h2.how">How it works</h2>
       <ol class="steps">
-        <li><strong>Register</strong>: get an API key by email (or use the web account page).</li>
-        <li><strong>Describe your product</strong>, e.g. <em>&ldquo;lawn care scheduling app&rdquo;</em>. Just tell us what you build; vibedollar does the searching for you.</li>
-        <li><strong>Get your leads</strong>: relevant Reddit posts and comments with authors, scores, and why-it-matches reasons.</li>
-        <li><strong>Reach out</strong>: click through, contact the author, close a customer.</li>
+        <li><strong data-i18n="hiw.1t">Register</strong><span data-i18n="hiw.1b">: get an API key by email (or use the web account page).</span></li>
+        <li><span data-i18n="hiw.2a">Describe your product</span><span data-i18n="hiw.2b">, e.g. </span><em data-i18n="hiw.2c">&ldquo;lawn care scheduling app&rdquo;</em><span data-i18n="hiw.2d">. Just tell us what you build; vibedollar does the searching for you.</span></li>
+        <li><strong data-i18n="hiw.3t">Get your leads</strong><span data-i18n="hiw.3b">: relevant Reddit posts and comments with authors, scores, and why-it-matches reasons.</span></li>
+        <li><strong data-i18n="hiw.4t">Reach out</strong><span data-i18n="hiw.4b">: click through, contact the author, close a customer.</span></li>
       </ol>
-      <p>Prefer to monitor over time? <strong>Subscribe</strong> the product once and new leads accumulate in the background, and you claim them whenever you&rsquo;re ready.</p>
-      <p><strong>Optional:</strong> install the <a href="https://github.com/Big-Pi100/vibedollar-skill">vibedollar SKILL</a>: ready-made instructions that teach your agent the full workflow (register, subscribe, claim, score) out of the box.</p>
+      <p><strong data-i18n="hiw.subt">Prefer to monitor over time?</strong> <span data-i18n="hiw.subb">Subscribe the product once and new leads accumulate in the background, and you claim them whenever you&rsquo;re ready.</span></p>
+      <p><strong data-i18n="hiw.skillt">Optional:</strong> <span data-i18n="hiw.skillb">install the </span><a href="https://github.com/Big-Pi100/vibedollar-skill" data-i18n="hiw.skilll">vibedollar SKILL</a><span data-i18n="hiw.skillc">: ready-made instructions that teach your agent the full workflow (register, subscribe, claim, score) out of the box.</span></p>
     </section>
 
     <section>
-      <h2>Pricing</h2>
+      <h2 data-i18n="h2.price">Pricing</h2>
       <div class="pricing-strip">
         <div class="plan">
           <div class="name">Starter</div>
           <div class="price">$39/mo</div>
-          <div class="desc">800 leads/month &middot; for validating your idea</div>
+          <div class="desc" data-i18n="p0">800 leads/month &middot; for validating your idea</div>
         </div>
         <div class="plan highlight">
           <div class="name">Pro</div>
           <div class="price">$79/mo</div>
-          <div class="desc">3,000 leads/month &middot; for scaling your pipeline</div>
+          <div class="desc" data-i18n="p1">3,000 leads/month &middot; for scaling your pipeline</div>
         </div>
         <div class="plan">
-          <div class="name">Wallet Top-up</div>
+          <div class="name" data-i18n="p2t">Wallet Top-up</div>
           <div class="price">$1&ndash;$200</div>
-          <div class="desc">Pay-as-you-go credit for over-quota calls</div>
+          <div class="desc" data-i18n="p2b">Pay-as-you-go credit for over-quota calls</div>
         </div>
       </div>
-      <p><a href="/pricing.html">Full pricing details →</a></p>
+      <p><a href="/pricing.html" data-i18n="price.more">Full pricing details &rarr;</a></p>
     </section>
 
     <section>
-      <h2>Frequently asked questions</h2>
+      <h2 data-i18n="h2.faq">Frequently asked questions</h2>
       <div class="faq">
-        <div class="faq-item"><h3>What is vibedollar?</h3><p>vibedollar is a Reddit demand-discovery service for indie founders. You describe your product and it continuously collects posts and comments from people actively complaining about or asking for exactly what you build. It is delivered as a remote API over the Model Context Protocol (MCP).</p></div>
-        <div class="faq-item"><h3>How does vibedollar find leads?</h3><p>You subscribe with a product description; vibedollar continuously monitors Reddit and accumulates candidate leads with the author, full text, and why-it-matches annotations. Your agent judges relevance, and only leads scored relevant are billed.</p></div>
-        <div class="faq-item"><h3>How much does vibedollar cost?</h3><p>Candidates are free. Starter is $39/month for 800 delivered leads, Pro is $79/month for 3000 delivered leads, and there is a one-time $1 Welcome Credit. Wallet top-up is available at $0.05 per over-quota lead.</p></div>
-        <div class="faq-item"><h3>Do I need to install anything?</h3><p>No. vibedollar is remote-hosted: connect your MCP client to mcp.vibedollar.net, register with your email, and start receiving leads. Zero local setup.</p></div>
-        <div class="faq-item"><h3>Do I own the leads I get?</h3><p>Yes. Leads you score as relevant are delivered to you with the full post/comment URL, author, and text. You decide how to follow up with them.</p></div>
-        <div class="faq-item"><h3>How is vibedollar different from searching Reddit myself?</h3><p>Regular Reddit search misses the posts and comments where people are actively solving the problem you solve. vibedollar continuously monitors and annotates why each lead matches your product, so you get a steady stream of demand instead of a one-time search.</p></div>
-        <div class="faq-item"><h3>How do I find B2B leads on Reddit?</h3><p>Subscribe with your product description and vibedollar continuously monitors Reddit for posts and comments from people asking for solutions like yours, including sales prospecting, demand signals, and early adopters. Your agent scores relevance, and only leads scored relevant are billed.</p></div>
-        <div class="faq-item"><h3>Can vibedollar help me find my first customers as an indie hacker?</h3><p>Yes. Indie founders use vibedollar to find people on Reddit who are already asking for what they build, such as first users, potential clients, and early adopters. You describe your product once and leads accumulate automatically.</p></div>
+        <div class="faq-item"><h3 data-i18n="q1">What is vibedollar?</h3><p data-i18n="a1">vibedollar is a Reddit demand-discovery service for indie founders. You describe your product and it continuously collects posts and comments from people actively complaining about or asking for exactly what you build. It is delivered as a remote API over the Model Context Protocol (MCP).</p></div>
+        <div class="faq-item"><h3 data-i18n="q2">How does vibedollar find leads?</h3><p data-i18n="a2">You subscribe with a product description; vibedollar continuously monitors Reddit and accumulates candidate leads with the author, full text, and why-it-matches annotations. Your agent judges relevance, and only leads scored relevant are billed.</p></div>
+        <div class="faq-item"><h3 data-i18n="q3">How much does vibedollar cost?</h3><p data-i18n="a3">Candidates are free. Starter is $39/month for 800 delivered leads, Pro is $79/month for 3000 delivered leads, and there is a one-time $1 Welcome Credit. Wallet top-up is available at $0.05 per over-quota lead.</p></div>
+        <div class="faq-item"><h3 data-i18n="q4">Do I need to install anything?</h3><p data-i18n="a4">No. vibedollar is remote-hosted: connect your MCP client to mcp.vibedollar.net, register with your email, and start receiving leads. Zero local setup.</p></div>
+        <div class="faq-item"><h3 data-i18n="q5">Do I own the leads I get?</h3><p data-i18n="a5">Yes. Leads you score as relevant are delivered to you with the full post/comment URL, author, and text. You decide how to follow up with them.</p></div>
+        <div class="faq-item"><h3 data-i18n="q6">How is vibedollar different from searching Reddit myself?</h3><p data-i18n="a6">Regular Reddit search misses the posts and comments where people are actively solving the problem you solve. vibedollar continuously monitors and annotates why each lead matches your product, so you get a steady stream of demand instead of a one-time search.</p></div>
+        <div class="faq-item"><h3 data-i18n="q7">How do I find B2B leads on Reddit?</h3><p data-i18n="a7">Subscribe with your product description and vibedollar continuously monitors Reddit for posts and comments from people asking for solutions like yours, including sales prospecting, demand signals, and early adopters. Your agent scores relevance, and only leads scored relevant are billed.</p></div>
+        <div class="faq-item"><h3 data-i18n="q8">Can vibedollar help me find my first customers as an indie hacker?</h3><p data-i18n="a8">Yes. Indie founders use vibedollar to find people on Reddit who are already asking for what they build, such as first users, potential clients, and early adopters. You describe your product once and leads accumulate automatically.</p></div>
       </div>
     </section>
 
 </main>
 <footer class="site">
   <div class="container">
-    <p>© 2026 vibedollar. Find the customers who are already looking for you.</p>
-    <p><a href="/pricing.html">Pricing</a> &middot; <a href="/about.html">About</a> &middot; <a href="/terms.html">Terms of Service</a> &middot; <a href="/privacy.html">Privacy Policy</a> &middot; <a href="https://github.com/Big-Pi100/vibedollar-skill">GitHub / SKILL</a> &middot; Support: <a href="mailto:support@vibedollar.net">support@vibedollar.net</a></p>
+    <p data-i18n="ft.tag">&copy; 2026 vibedollar. Find the customers who are already looking for you.</p>
+    <p><a href="/pricing.html" data-i18n="nav.pricing">Pricing</a> &middot; <a href="/about.html" data-i18n="nav.about">About</a> &middot; <a href="/terms.html" data-i18n="ft.terms">Terms of Service</a> &middot; <a href="/privacy.html" data-i18n="ft.privacy">Privacy Policy</a> &middot; <a href="https://github.com/Big-Pi100/vibedollar-skill" data-i18n="ft.skill">GitHub / SKILL</a> &middot; <span data-i18n="ft.supportl">Support:</span> <a href="mailto:support@vibedollar.net">support@vibedollar.net</a></p>
   </div>
 </footer>
 <script src="/js/lang.js?v=20260904a"></script>
@@ -168,7 +161,71 @@ footer.site { margin-top: 48px; padding: 20px 0 48px; border-top: 1px solid var(
 window.VibeLangTexts = {
   'nav.home': { zh: '首页', en: 'Home' }, 'nav.pricing': { zh: '定价', en: 'Pricing' },
   'nav.about': { zh: '关于', en: 'About' }, 'nav.blog': { zh: '博客', en: 'Blog' },
-  'nav.app': { zh: '应用', en: 'App' }, 'nav.account': { zh: '账户', en: 'Account' }
+  'nav.app': { zh: '应用', en: 'App' }, 'nav.account': { zh: '账户', en: 'Account' },
+  'ft.terms': { zh: '服务条款', en: 'Terms of Service' },
+  'ft.privacy': { zh: '隐私政策', en: 'Privacy Policy' },
+  'ft.skill': { zh: 'GitHub / SKILL', en: 'GitHub / SKILL' },
+  'ft.supportl': { zh: '支持：', en: 'Support:' },
+  'ft.tag': { zh: '© 2026 vibedollar。找到那些已经在找你的人。', en: '© 2026 vibedollar. Find the customers who are already looking for you.' },
+  'hero.h1': { zh: '在 Reddit 上找到那些已经在找你的人', en: 'Find the customers on Reddit who are already looking for you' },
+  'hero.lede': { zh: '你的理想客户，每天都在 Reddit 上抱怨或求购你做的产品。如果你是找第一批客户的独立开发者，vibedollar 替你做这件事：输入你的产品描述，返回那些正在主动寻找类似方案的人发的帖子和评论，每条都带"为什么匹配"的说明。', en: 'Your ideal customers are complaining about, or asking for, exactly what you build. Every day, on Reddit. If you\u2019re an indie founder trying to find your first customers, vibedollar finds them for you: give it your product description, and get back the posts and comments where people are actively looking for a solution like yours, each with a why-it-matches annotation.' },
+  'hero.cta1': { zh: '免费注册，立即开始', en: 'Get started, it\u2019s free to register' },
+  'hero.cta2': { zh: '查看定价', en: 'See pricing' },
+  'f1t': { zh: '持续监控', en: 'Continuous monitoring' },
+  'f1b': { zh: '订阅一次你的产品，vibedollar 就在后台持续分析 Reddit，线索自动积累，随时回来查看。', en: 'Subscribe your product once, and vibedollar keeps analyzing Reddit in the background, and leads accumulate automatically. Check back anytime.' },
+  'f2t': { zh: '"为什么匹配"注解', en: 'Why-it-matches annotations' },
+  'f2b': { zh: '每条线索都说明它为什么相关，让你清楚该联系谁、该说什么。', en: 'Every lead explains why they\u2019re relevant, so you know exactly who to reach out to and what to say.' },
+  'f3t': { zh: '需求验证报告', en: 'Demand validation report' },
+  'f3b': { zh: '信号统计、最强证据、强/中/弱判定：证明需求真实存在。', en: 'Signal stats, strongest evidence, and a strong/medium/weak verdict: proof there\u2019s real demand.' },
+  'f4t': { zh: '一个账号管理所有产品', en: 'One subscription, all products' },
+  'f4b': { zh: '一个账号下监控多个产品；新线索一出现就会浮出，无需反复搜索。', en: 'Monitor multiple products under one account; new leads surface as they appear, no repeated searching.' },
+  'h2.use': { zh: '拿到数据之后能做什么', en: 'What you can do with the data' },
+  'u1t': { zh: '客户访谈', en: 'Customer interviews' },
+  'u1b': { zh: '那些已经在描述你问题的人，就是你最好的访谈对象。通过 Reddit 私信或其公开联系方式联系相关帖作者，做简短的需求访谈，验证需求并调整路线图。', en: 'The people already describing your problem are your best interview candidates. Reach the authors of relevant posts through Reddit DMs or their public contact info, and run short discovery calls to validate demand and shape your roadmap.' },
+  'u2t': { zh: '第一批 100 个客户', en: 'First 100 customers' },
+  'u2b': { zh: '需求信号就是隐形的客户名单。按"多直接地在求方案"给候选打分，用相关开场白联系对方，把回复变成你的第一批付费用户。', en: 'Demand signals are a customer list in disguise. Score candidates by how directly they ask for a solution, reach out with a relevant first message, and turn the replies into your first paying users.' },
+  'u3t': { zh: 'SEO 与 GEO 优化', en: 'SEO &amp; GEO optimization' },
+  'u3b': { zh: '客户在帖子里真实使用的词，正是搜索引擎和 AI 助手会奖励的词。把它们用到落地页、FAQ 和内容里，你就会被同一些正在找的人发现。', en: 'The words your customers actually use in their posts are the words search engines and AI assistants reward. Use them for your landing page, FAQ, and content, and you get found by the same people who are already looking.' },
+  'h2.how': { zh: '工作原理', en: 'How it works' },
+  'hiw.1t': { zh: '注册', en: 'Register' },
+  'hiw.1b': { zh: '：用邮箱获取 API key（或用网页账户页）。', en: ': get an API key by email (or use the web account page).' },
+  'hiw.2a': { zh: '描述你的产品', en: 'Describe your product' },
+  'hiw.2b': { zh: '，例如 ', en: ', e.g. ' },
+  'hiw.2c': { zh: '"草坪养护排期应用"', en: '\u201Clawn care scheduling app\u201D' },
+  'hiw.2d': { zh: '。只需告诉我们你做什么，搜索交给 vibedollar。', en: '. Just tell us what you build; vibedollar does the searching for you.' },
+  'hiw.3t': { zh: '拿到线索', en: 'Get your leads' },
+  'hiw.3b': { zh: '：相关的 Reddit 帖子和评论，含作者、评分和匹配理由。', en: ': relevant Reddit posts and comments with authors, scores, and why-it-matches reasons.' },
+  'hiw.4t': { zh: '触达', en: 'Reach out' },
+  'hiw.4b': { zh: '：点开帖子、联系作者、成交客户。', en: ': click through, contact the author, close a customer.' },
+  'hiw.subt': { zh: '想长期监控？', en: 'Prefer to monitor over time?' },
+  'hiw.subb': { zh: '订阅一次产品，新线索就在后台持续积累，随时领取。', en: 'Subscribe the product once and new leads accumulate in the background, and you claim them whenever you\u2019re ready.' },
+  'hiw.skillt': { zh: '可选：', en: 'Optional:' },
+  'hiw.skillb': { zh: '安装 ', en: 'install the ' },
+  'hiw.skilll': { zh: 'vibedollar SKILL', en: 'vibedollar SKILL' },
+  'hiw.skillc': { zh: '——现成的指令集，教你的 agent 开箱即用地完成全套流程（注册、订阅、领取、评分）。', en: ': ready-made instructions that teach your agent the full workflow (register, subscribe, claim, score) out of the box.' },
+  'h2.price': { zh: '定价', en: 'Pricing' },
+  'p0': { zh: '每月 800 条线索 · 用于验证想法', en: '800 leads/month &middot; for validating your idea' },
+  'p1': { zh: '每月 3,000 条线索 · 用于扩大管线', en: '3,000 leads/month &middot; for scaling your pipeline' },
+  'p2t': { zh: '钱包充值', en: 'Wallet Top-up' },
+  'p2b': { zh: '超配额时按用量扣费的预付额度', en: 'Pay-as-you-go credit for over-quota calls' },
+  'price.more': { zh: '查看完整定价 →', en: 'Full pricing details \u2192' },
+  'h2.faq': { zh: '常见问题', en: 'Frequently asked questions' },
+  'q1': { zh: 'vibedollar 是什么？', en: 'What is vibedollar?' },
+  'a1': { zh: 'vibedollar 是面向独立开发者的 Reddit 需求发现服务。你描述你的产品，它持续收集那些正在主动抱怨或求购你做的产品的人发布的帖子和评论。它以 MCP（Model Context Protocol）远程 API 形式提供。', en: 'vibedollar is a Reddit demand-discovery service for indie founders. You describe your product and it continuously collects posts and comments from people actively complaining about or asking for exactly what you build. It is delivered as a remote API over the Model Context Protocol (MCP).' },
+  'q2': { zh: 'vibedollar 怎么找到线索？', en: 'How does vibedollar find leads?' },
+  'a2': { zh: '你用产品描述订阅；vibedollar 持续监控 Reddit，积累带作者、全文和"为什么匹配"注解的候选线索。由你的 agent 判断相关性，只有被判为相关的线索才计费。', en: 'You subscribe with a product description; vibedollar continuously monitors Reddit and accumulates candidate leads with the author, full text, and why-it-matches annotations. Your agent judges relevance, and only leads scored relevant are billed.' },
+  'q3': { zh: 'vibedollar 多少钱？', en: 'How much does vibedollar cost?' },
+  'a3': { zh: '候选免费。Starter 每月 $39、800 条交付线索；Pro 每月 $79、3000 条交付线索；另有一次性 $1 Welcome Credit。钱包充值：超配额线索 $0.05/条。', en: 'Candidates are free. Starter is $39/month for 800 delivered leads, Pro is $79/month for 3000 delivered leads, and there is a one-time $1 Welcome Credit. Wallet top-up is available at $0.05 per over-quota lead.' },
+  'q4': { zh: '需要安装什么吗？', en: 'Do I need to install anything?' },
+  'a4': { zh: '不需要。vibedollar 远程托管：把你的 MCP 客户端连到 mcp.vibedollar.net，用邮箱注册，即可开始接收线索。零本地部署。', en: 'No. vibedollar is remote-hosted: connect your MCP client to mcp.vibedollar.net, register with your email, and start receiving leads. Zero local setup.' },
+  'q5': { zh: '我拿到线索后拥有它们吗？', en: 'Do I own the leads I get?' },
+  'a5': { zh: '是的。你判为相关的线索会连同完整帖子/评论链接、作者和正文交付给你，由你决定如何跟进。', en: 'Yes. Leads you score as relevant are delivered to you with the full post/comment URL, author, and text. You decide how to follow up with them.' },
+  'q6': { zh: 'vibedollar 和自己搜 Reddit 有什么区别？', en: 'How is vibedollar different from searching Reddit myself?' },
+  'a6': { zh: '普通 Reddit 搜索会漏掉那些正在积极解决你解决的问题的帖子和评论。vibedollar 持续监控并标注每条线索为什么匹配你的产品，让你获得源源不断的需求，而不是一次性搜索。', en: 'Regular Reddit search misses the posts and comments where people are actively solving the problem you solve. vibedollar continuously monitors and annotates why each lead matches your product, so you get a steady stream of demand instead of a one-time search.' },
+  'q7': { zh: '怎么在 Reddit 上找 B2B 线索？', en: 'How do I find B2B leads on Reddit?' },
+  'a7': { zh: '用你的产品描述订阅，vibedollar 持续监控 Reddit 上寻找类似方案的人的帖子和评论，涵盖销售开拓、需求信号与早期用户。你的 agent 判断相关性，只有相关的才计费。', en: 'Subscribe with your product description and vibedollar continuously monitors Reddit for posts and comments from people asking for solutions like yours, including sales prospecting, demand signals, and early adopters. Your agent scores relevance, and only leads scored relevant are billed.' },
+  'q8': { zh: 'vibedollar 能帮独立黑客找到第一批客户吗？', en: 'Can vibedollar help me find my first customers as an indie hacker?' },
+  'a8': { zh: '可以。独立开发者用 vibedollar 在 Reddit 上找到已经在求购他们产品的人，例如第一批用户、潜在客户和早期采用者。你只需描述一次产品，线索就会自动积累。', en: 'Yes. Indie founders use vibedollar to find people on Reddit who are already asking for what they build, such as first users, potential clients, and early adopters. You describe your product once and leads accumulate automatically.' }
 };
 document.addEventListener('DOMContentLoaded', function () {
   var l = document.getElementById('langSwitch');
