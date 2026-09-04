@@ -635,7 +635,7 @@
         emptyTitle = T('lead.empty');
         emptyHint = T('lead.emptyHint');
       }
-      list.innerHTML = '<div class="empty"><b>' + esc(emptyTitle) + '</b>' +
+      list.innerHTML = '<div class="empty"><div class="empty-ico">◎</div><b>' + esc(emptyTitle) + '</b>' +
         (emptyHint ? '<div style="font-size:12px;margin-top:4px">' + esc(emptyHint) + '</div>' : '') +
         (extraBtn || '') + '</div>';
       var rb = $('lead-reload');
@@ -649,30 +649,33 @@
       var kwLbl = kwType === 'competitor' ? T('lead.kwCompetitor') : (kwType === 'comment' ? T('lead.kwComment') : T('lead.kwTail'));
       var kwTagCls = kwType === 'competitor' ? 'competitor' : (kwType === 'comment' ? 'comment' : 'tail');
       var intent = (l.intent && l.intent.level) || '';
-      var heat = l.heat_score != null ? ('👍' + esc(l.heat_score) + (l.heat_comments ? ' 💬' + esc(l.heat_comments) : '')) : '';
-      var bodyPreview = l.body ? String(l.body).slice(0, 160) : '';
+      var intentTxt = intent ? '<span class="mi">' + esc(T('lead.intent')) + ': <b>' + esc(intent) + '</b></span>' : '';
+      var heatTxt = (l.heat_score != null)
+        ? '<span class="mi">' + esc(T('lead.heat')) + ': <b>' + esc(l.heat_score) + '</b>' +
+          (l.heat_comments ? ' <b>💬' + esc(l.heat_comments) + '</b>' : '') + '</span>' : '';
+      var foundTxt = l.found_at ? '<span class="mi">' + esc(T('lead.foundAt')) + ': <b>' + esc(fmt(l.found_at)) + '</b></span>' : '';
+      var bodyPreview = l.body ? String(l.body).slice(0, 220) : '';
+      var sc = (l.score != null) ? Number(l.score) : null;
+      var scCls = sc >= 70 ? 'hi' : (sc >= 40 ? 'mid' : 'lo');
       return '<div class="lead" data-id="' + l.id + '">' +
-        '<div style="display:flex;gap:8px;align-items:flex-start">' +
-        '<span class="sel"><input type="checkbox" data-id="' + l.id + '"></span>' +
-        '<div style="flex:1;min-width:0">' +
-        '<div class="lt" data-id="' + l.id + '">' + esc(l.title || '(untitled)') + '</div>' +
-        (bodyPreview ? '<div style="color:var(--muted);font-size:12.5px;margin-top:4px;max-height:44px;overflow:hidden">' + esc(bodyPreview) + '</div>' : '') +
-        '<div class="lmeta">' +
-        '<span class="tag sub">r/' + esc(l.subreddit || '?') + '</span>' +
-        '<span class="tag ' + kwTagCls + '">' + esc(kwLbl) + '</span>' +
-        (l.score != null
-          ? '<span title="' + esc(T('lead.score')) + ' ' + esc(l.score) + '">' + esc(T('lead.score')) + ' <span class="scbar"><i style="width:' + Math.min(100, Number(l.score)) + '%"></i></span> ' + esc(l.score) + '</span>'
+        '<div class="lead-top">' +
+        '<span class="sel"><input type="checkbox" data-id="' + l.id + '" aria-label="select"></span>' +
+        '<span class="lead-sub">r/' + esc(l.subreddit || '?') + '</span>' +
+        '<span class="tag ' + kwTagCls + ' lead-kw">' + esc(kwLbl) + '</span>' +
+        (sc != null
+          ? '<span class="lead-score" style="margin-left:auto" title="' + esc(T('lead.score')) + ' ' + sc + '">' +
+            '<b>' + sc + '</b><span class="sb"><i class="' + scCls + '" style="width:' + Math.min(100, sc) + '%"></i></span></span>'
           : '') +
-        (intent ? '<span>' + esc(T('lead.intent')) + ': ' + esc(intent) + '</span>' : '') +
-        (heat ? '<span>' + heat + '</span>' : '') +
-        (l.found_at ? '<span>' + esc(T('lead.foundAt')) + ' ' + esc(fmt(l.found_at)) + '</span>' : '') +
         '</div>' +
-        '<div class="lacts">' +
+        '<div class="lt" data-id="' + l.id + '">' + esc(l.title || '(untitled)') + '</div>' +
+        (bodyPreview ? '<p class="lead-body">' + esc(bodyPreview) + '</p>' : '') +
+        '<div class="lead-meta">' + intentTxt + heatTxt + foundTxt + '</div>' +
+        '<div class="lead-acts">' +
         '<button class="btn ok sm act-rel" data-id="' + l.id + '">✓ ' + esc(T('lead.relevant')) + '</button>' +
         '<button class="btn danger sm act-irr" data-id="' + l.id + '">✗ ' + esc(T('lead.irrelevant')) + '</button>' +
         '<button class="btn ghost sm act-detail" data-id="' + l.id + '">' + esc(T('lead.detail')) + '</button>' +
         (l.url ? '<a class="btn ghost sm" href="' + esc(normUrl(l.url)) + '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a>' : '') +
-        '</div></div></div></div>';
+        '</div></div>';
     }).join('');
     // 事件
     list.querySelectorAll('.lt, .act-detail').forEach(function (n) {
@@ -717,22 +720,24 @@
     sec.className = 'delivered-sec';
     sec.style.marginTop = '22px';
     sec.innerHTML =
-      '<div class="empty" style="text-align:left;padding:14px 16px;border-radius:12px;margin-bottom:10px">' +
-      '<b style="font-size:13px">' + esc(T('lead.deliveredSection')) + '</b></div>' +
+      '<div class="deliv-hd">' + esc(T('lead.deliveredSection')) + '</div>' +
       rows.map(function (d) {
         var oc = d.outcome;
         var ocTag = oc === 'valid' ? '<span class="st active">' + esc(T('lead.outcomeValid')) + '</span>'
           : oc === 'invalid' ? '<span class="st cancelled">' + esc(T('lead.outcomeInvalid')) + '</span>'
           : oc === 'contacted' ? '<span class="st pending">' + esc(T('lead.outcomeContacted')) + '</span>'
           : '';
-        return '<div class="lead" style="opacity:.92">' +
-          '<div class="lt" style="cursor:default">' + esc(d.title || '(untitled)') + ' ' + ocTag + '</div>' +
-          '<div class="lmeta">' +
-          '<span class="tag sub">r/' + esc(d.subreddit || '?') + '</span>' +
-          (d.delivered_at ? '<span>' + esc(T('lead.delivered')) + ' ' + esc(fmt(d.delivered_at)) + '</span>' : '') +
-          (d.url ? '<a href="' + esc(normUrl(d.url)) + '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a>' : '') +
+        return '<div class="lead" style="opacity:.9">' +
+          '<div class="lead-top">' +
+          '<span class="lead-sub">r/' + esc(d.subreddit || '?') + '</span>' +
+          (ocTag ? '<span class="lead-kw">' + ocTag + '</span>' : '') +
           '</div>' +
-          '<div class="lacts">' +
+          '<div class="lt" style="cursor:default">' + esc(d.title || '(untitled)') + '</div>' +
+          '<div class="lead-meta">' +
+          (d.delivered_at ? '<span class="mi">' + esc(T('lead.delivered')) + ': <b>' + esc(fmt(d.delivered_at)) + '</b></span>' : '') +
+          (d.url ? '<span class="mi"><a href="' + esc(normUrl(d.url)) + '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a></span>' : '') +
+          '</div>' +
+          '<div class="lead-acts">' +
           '<button class="btn ok sm oc-valid" data-id="' + d.id + '"' + (oc === 'valid' ? ' disabled' : '') + '>' + esc(T('lead.markValid')) + '</button>' +
           '<button class="btn warn sm oc-contact" data-id="' + d.id + '"' + (oc === 'contacted' ? ' disabled' : '') + '>' + esc(T('lead.markContacted')) + '</button>' +
           '<button class="btn danger sm oc-invalid" data-id="' + d.id + '"' + (oc === 'invalid' ? ' disabled' : '') + '>' + esc(T('lead.markInvalid')) + '</button>' +
