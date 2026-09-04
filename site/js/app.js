@@ -105,7 +105,50 @@
     });
   }
   var MCP_CALL_TIMEOUT_MS = 60000; // mcp 请求兜底超时 — 防止管道永久锁死
+  // ── MCP 调用 + 客户端速率节流 (2026-09-06) ──────────
+  // 后端限流: 滑动窗口按 tier (free 5 / starter 10 / pro 20 req 每 60s),
+  // 所有鉴权工具共享 (vibe_leads/submit_score/delivered/balance …)。
+  // 自动管道连批极易撞窗 (一批 2-4 次调用) → 本层在客户端排队:
+  //   1) 调用前: 60s 窗口内已用 >= limit-2 → 等到最早时间戳过期;
+  //   2) 调用后仍收到 rate limit 错误 → 解析窗口等待后重试一次。
+  var MCP_RATE_WINDOW_MS = 60000;
+  var MCP_RATE_LIMIT_BY_TIER = { free: 5, starter: 10, pro: 20 };
+  var mcpCallTimes = [];   // 本页最近 MCP 调用时间戳 (滑动窗口)
+  var MCP_RATE_MARGIN = 2; // 留余量: 其他标签页/轮询也共享后端配额
+
+  function mcpRateLimitForTier() {
+    var tier = (state.balance && state.balance.tier) || 'free';
+    return MCP_RATE_LIMIT_BY_TIER[tier] || MCP_RATE_LIMIT_BY_TIER.free;
+  }
+  // 距下一次允许调用还需等待的 ms (0 = 现在即可)
+  function mcpRateWaitMs() {
+    var limit = mcpRateLimitForTier();
+    var now = Date.now();
+    // 清理窗口外
+    while (mcpCallTimes.length && now - mcpCallTimes[0] >= MCP_RATE_WINDOW_MS) {
+      mcpCallTimes.shift();
+    }
+    var budget = Math.max(1, limit - MCP_RATE_MARGIN);
+    if (mcpCallTimes.length < budget) return 0;
+    return MCP_RATE_WINDOW_MS - (now - mcpCallTimes[0]) + 50;
+  }
+  function mcpRateMark() {
+    mcpCallTimes.push(Date.now());
+  }
+  // 解析后端 rate limit 错误 → 需要等待的秒数 (0=无法解析)
+  function mcpRateWaitFromErr(msg) {
+    var m = String(msg || '').match(/rate limit exceeded\s*\((\d+)\s*req\/(\d+)s/);
+    if (!m) return 0;
+    // 已用满 limit 条 → 等一个完整窗口最稳
+    return parseInt(m[2], 10) * 1000 + 200;
+  }
+
   async function call(name, args, _retried) {
+    // 客户端节流: 排队到窗口允许 (只对鉴权工具生效 — 全部都是)
+    var wait = mcpRateWaitMs();
+    if (wait > 0) {
+      await sleep(wait);
+    }
     var timer = null;
     var timedOut = false;
     var timeoutP = new Promise(function (_, reject) {
@@ -116,6 +159,7 @@
     });
     try {
       if (!mcp) await initMcp();
+      mcpRateMark();
       var res = await Promise.race([
         mcp.callTool(name, args || {}),
         timeoutP,
@@ -126,6 +170,13 @@
       var isNet = !timedOut && e && (e.name === 'McpTransportError' || /Failed to fetch|network|Network/i.test(msg));
       if (isNet && !_retried) {
         await sleep(1200);
+        return call(name, args, true);
+      }
+      // rate limit 兜底 (多标签页/手动操作已用掉额度): 等窗口后重试一次
+      if (/rate limit exceeded/i.test(msg) && !_retried) {
+        var rw = mcpRateWaitFromErr(msg);
+        engLogLine('err', T('eng.rateWait', { s: Math.ceil((rw || 60000) / 1000) }));
+        await sleep(rw || 60000);
         return call(name, args, true);
       }
       throw e;

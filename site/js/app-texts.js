@@ -99,6 +99,7 @@ window.VibeLangTexts = {
   'eng.noUrl': { zh: "Custom 厂商需要填写 Base URL", en: "Custom provider needs a Base URL" },
   'eng.cfgSaved': { zh: "评分引擎已配置 — 管道启动", en: "Engine configured — pipeline starting" },
   'eng.partialFail': { zh: "{n} 条评分被后端拒绝（多为配额/钱包余额不足）— 管道已暂停，请充值或升级后 Resume", en: "{n} scores rejected by backend (usually quota/wallet) — pipeline paused; top up or upgrade, then Resume" },
+  'eng.rateWait': { zh: "触发后端限流 — 等待 {s}s 后自动重试", en: "Rate limit hit — auto-retrying in {s}s" },
   'eng.errApi': { zh: "评分引擎调用失败 — 请检查 key/模型/网络后 Resume", en: "Engine call failed — check key/model/network, then Resume" },
   'eng.submitFailed': { zh: "提交评分失败", en: "Failed to submit scores" },
   'eng.claimFailed': { zh: "领取线索失败", en: "Failed to claim leads" },
