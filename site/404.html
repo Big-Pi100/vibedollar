@@ -1,40 +1,86 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="midnight">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>try{if(localStorage.getItem('vibe-theme')){document.documentElement.setAttribute('data-theme',localStorage.getItem('vibe-theme'));}}catch(e){}</script>
 <title>Page not found — vibedollar</title>
 <meta name="robots" content="noindex">
 <link rel="canonical" href="https://vibedollar.net/404.html">
-<style>
-  :root { --brand:#7c3aed; --ink:#1a1a2e; --bg:#faf9ff; --muted:#6b6a80; }
-  * { box-sizing:border-box; margin:0; padding:0; }
-  body { background:var(--bg); color:var(--ink); font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; text-align:center; }
-  .wrap { max-width:560px; margin:0 auto; padding:80px 20px; }
-  h1 { font-size:64px; color:var(--brand); margin-bottom:8px; }
-  h2 { font-size:22px; margin-bottom:12px; }
-  p { color:var(--muted); margin:10px 0; }
-  a { color:var(--brand); }
-  .links { margin-top:24px; display:flex; gap:20px; justify-content:center; }
-  header.site { background:#1a1a2e; color:#fff; padding:14px 0; }
-  header.site .container { display:flex; align-items:center; justify-content:space-between; max-width:960px; margin:0 auto; padding:0 20px; }
-  header.site .brand { color:#fff; font-weight:700; font-size:18px; text-decoration:none; }
-  header.site nav a { color:#c4b5fd; margin-left:16px; text-decoration:none; font-size:14px; }
-  @media (max-width:640px){ header.site .container{flex-wrap:wrap;gap:8px;} header.site nav a{margin-left:10px;font-size:13px;} }
-</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/vibe.css?v=20260905">
 </head>
 <body>
-<div class="wrap">
-  <h1>404</h1>
-  <h2>Page not found</h2>
-  <p>The page you&rsquo;re looking for doesn&rsquo;t exist — or it moved.</p>
-  <p>Maybe the customer you&rsquo;re looking for is on Reddit instead?</p>
-  <div class="links">
-    <a href="/">← Home</a>
-    <a href="/blog/">Blog</a>
-    <a href="/pricing.html">Pricing</a>
-    <a href="/account.html">Account</a>
+<header class="site-hdr">
+  <div class="hdr-in">
+    <a class="brand" href="/">vibedollar<span class="dot"></span></a>
+    <nav aria-label="Main">
+      <a href="/" data-i18n="nav.home">Home</a>
+      <a href="/pricing.html" data-i18n="nav.pricing">Pricing</a>
+      <a href="/about.html" data-i18n="nav.about">About</a>
+      <a href="/blog/" data-i18n="nav.blog">Blog</a>
+      <a href="/app.html" data-i18n="nav.app">App</a>
+      <a href="/account.html" data-i18n="nav.account">Account</a>
+    </nav>
+    <div class="vibe-theme-sw theme-sw" id="themeSwitch" title="Theme" role="group" aria-label="Theme"></div>
+    <div class="vibe-lang-sw lang-sw" id="langSwitch" role="group" aria-label="Language"></div>
   </div>
+</header>
+<div class="wrap page">
+  <main class="stage" style="grid-column:1/-1;max-width:560px;margin:0 auto">
+    <section class="card" style="text-align:center;padding:48px 30px">
+      <p class="eyebrow t-mono" data-i18n="e404.eyebrow">404 &middot; lost in the feed</p>
+      <h1 style="font-size:var(--fs-2xl);font-weight:800;color:var(--c-text-strong);margin-bottom:10px" data-i18n="e404.h1">Page not found</h1>
+      <p data-i18n="e404.p">The page you&rsquo;re looking for doesn&rsquo;t exist — or it moved.</p>
+      <p data-i18n="e404.p2">Maybe the customer you&rsquo;re looking for is on Reddit instead?</p>
+      <div class="pitch-cta" style="display:flex;justify-content:center">
+        <a class="btn" href="/" data-i18n="e404.home">Back to vibedollar</a>
+        <a class="btn ghost" href="/blog/" data-i18n="e404.blog">Read the blog</a>
+      </div>
+    </section>
+  </main>
 </div>
+<footer class="foot-comp">
+  <div class="fc-in">
+    <span>&copy; 2026 vibedollar</span>
+    <nav class="fc-links" aria-label="Footer">
+      <a href="/pricing.html" data-i18n="nav.pricing">Pricing</a>
+      <a href="/terms.html" data-i18n="ft.terms">Terms of Service</a>
+      <a href="/privacy.html" data-i18n="ft.privacy">Privacy Policy</a>
+      <a href="mailto:support@vibedollar.net" data-i18n="ft.support">Support</a>
+    </nav>
+    <span class="fc-right" data-i18n="ft.right">find customers already looking for you</span>
+  </div>
+</footer>
+<script src="/js/theme.js?v=20260905"></script>
+<script src="/js/lang.js?v=20260905"></script>
+<script>
+window.VibeLangTexts = {
+  'nav.home': { zh: '首页', en: 'Home' }, 'nav.pricing': { zh: '定价', en: 'Pricing' },
+  'nav.about': { zh: '关于', en: 'About' }, 'nav.blog': { zh: '博客', en: 'Blog' },
+  'nav.app': { zh: '应用', en: 'App' }, 'nav.account': { zh: '账户', en: 'Account' },
+  'ft.terms': { zh: '服务条款', en: 'Terms of Service' },
+  'ft.privacy': { zh: '隐私政策', en: 'Privacy Policy' },
+  'ft.support': { zh: '支持', en: 'Support' },
+  'ft.right': { zh: '帮你找到正在找你的人', en: 'find customers already looking for you' },
+  'e404.eyebrow': { zh: '404 · 迷失在信息流里', en: '404 &middot; lost in the feed' },
+  'e404.h1': { zh: '页面不存在', en: 'Page not found' },
+  'e404.p': { zh: '你要找的页面不存在——或者已经移动了。', en: 'The page you\u2019re looking for doesn\u2019t exist — or it moved.' },
+  'e404.p2': { zh: '也许你要找的客户正在 Reddit 上？', en: 'Maybe the customer you\u2019re looking for is on Reddit instead?' },
+  'e404.home': { zh: '返回 vibedollar', en: 'Back to vibedollar' },
+  'e404.blog': { zh: '阅读博客', en: 'Read the blog' }
+};
+document.addEventListener('DOMContentLoaded', function () {
+  var th = document.getElementById('themeSwitch');
+  if (th && window.VibeTheme) {
+    window.VibeTheme.renderSwitcher(th, { labels: {
+      midnight: 'Mid', aurora: 'Aura', paper: 'Paper', 'brand-violet': 'Violet' } });
+  }
+  var l = document.getElementById('langSwitch');
+  if (l && window.VibeLang) window.VibeLang.renderSwitcher(l);
+});
+</script>
 </body>
 </html>

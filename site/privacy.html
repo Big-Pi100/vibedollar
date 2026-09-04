@@ -1,93 +1,141 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="midnight">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>try{if(localStorage.getItem('vibe-theme')){document.documentElement.setAttribute('data-theme',localStorage.getItem('vibe-theme'));}}catch(e){}</script>
 <title>Privacy Policy — vibedollar</title>
 <meta name="description" content="Privacy Policy for vibedollar — how we collect and use data.">
 <link rel="canonical" href="https://vibedollar.net/privacy.html">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","name":"Privacy Policy","url":"https://vibedollar.net/privacy.html","isPartOf":{"@type":"WebSite","name":"vibedollar","url":"https://vibedollar.net"}}</script>
 <meta name="robots" content="index, follow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/vibe.css?v=20260905">
 <style>
-  :root { --bg:#0f1117; --fg:#e6e8ee; --muted:#8b8a9e; --border:#23263a; --accent:#7c6cf0; }
-  * { box-sizing:border-box; margin:0; padding:0; }
-  body { background:var(--bg); color:var(--fg); font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; padding:40px 20px; }
-  .wrap { max-width:760px; margin:0 auto; }
-  h1 { font-size:26px; margin-bottom:8px; color:#fff; }
-  .updated { color:var(--muted); font-size:13px; margin-bottom:28px; }
-  h2 { font-size:19px; margin:28px 0 10px; color:#fff; }
-  p { margin-bottom:14px; }
-  ul { margin:0 0 14px 20px; }
-  li { margin-bottom:6px; }
-  a { color:var(--accent); }
-  .back { display:inline-block; margin-top:30px; color:var(--muted); text-decoration:none; font-size:13px; }
-  .back:hover { color:var(--accent); }
-  header.site { background:#1a1a2e; color:#fff; padding:14px 0; }
-  header.site .container { display:flex; align-items:center; justify-content:space-between; max-width:960px; margin:0 auto; padding:0 20px; }
-  header.site .brand { color:#fff; font-weight:700; font-size:18px; text-decoration:none; }
-  header.site nav a { color:#c4b5fd; margin-left:16px; text-decoration:none; font-size:14px; }
-  @media (max-width:640px){ header.site .container{flex-wrap:wrap;gap:8px;} header.site nav a{margin-left:10px;font-size:13px;} }
+  .legal { max-width: 860px; margin: 0 auto; padding: clamp(24px, 5vw, 48px) 20px 40px; }
+  .legal .doc-h { font-size: var(--fs-3xl); font-weight: 800; letter-spacing: var(--tracking-tight);
+    line-height: 1.12; color: var(--c-text-strong); margin: 0 0 6px; }
+  .legal .updated { color: var(--c-muted); font-family: var(--font-mono); font-size: var(--fs-xs);
+    margin: 0 0 26px; }
+  .legal .card h2 { font-size: var(--fs-lg); margin: 26px 0 10px; }
+  .legal .card h2:first-child { margin-top: 0; }
+  .legal .card p { margin: 0 0 12px; color: var(--c-text); }
+  .legal .card li { color: var(--c-text); }
+  .legal .back { display: inline-block; margin-top: 24px; color: var(--c-muted);
+    text-decoration: none; font-size: var(--fs-sm); }
+  .legal .back:hover { color: var(--c-accent); }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <h1>Privacy Policy</h1>
+<header class="site-hdr">
+  <div class="hdr-in">
+    <a class="brand" href="/">vibedollar<span class="dot"></span></a>
+    <nav aria-label="Main">
+      <a href="/" data-i18n="nav.home">Home</a>
+      <a href="/pricing.html" data-i18n="nav.pricing">Pricing</a>
+      <a href="/about.html" data-i18n="nav.about">About</a>
+      <a href="/blog/" data-i18n="nav.blog">Blog</a>
+      <a href="/app.html" data-i18n="nav.app">App</a>
+      <a href="/account.html" data-i18n="nav.account">Account</a>
+    </nav>
+    <div class="vibe-theme-sw theme-sw" id="themeSwitch" title="Theme" role="group" aria-label="Theme"></div>
+    <div class="vibe-lang-sw lang-sw" id="langSwitch" role="group" aria-label="Language"></div>
+  </div>
+</header>
+<div class="legal">
+  <h1 class="doc-h">Privacy Policy</h1>
   <p class="updated">Last updated: August 11, 2026</p>
+  <div class="card">
+    <p>This Privacy Policy explains how vibedollar ("we", "us", "our") collects, uses, and protects information when you use our website (vibedollar.net) and the vibedollar data Service (the "Service").</p>
 
-  <p>This Privacy Policy explains how vibedollar ("we", "us", "our") collects, uses, and protects information when you use our website (vibedollar.net) and the vibedollar data Service (the "Service").</p>
+    <h2>1. Information We Collect</h2>
+    <p><strong>Account information.</strong> When you register for an API key, we collect your email address and a verification code. We do not require your name, phone number, or payment details to register — payment is processed by our payment processor, which collects billing information on its own behalf.</p>
+    <p><strong>Usage data.</strong> We record how the Service is used: API key, timestamps, the tool called, quota consumption, and wallet credit changes. This is used for quota enforcement, billing, and abuse prevention.</p>
+    <p><strong>Query data.</strong> The queries you submit to the Service (e.g., product descriptions or keywords) are processed to generate responses. Query content is not used to build profiles about you.</p>
+    <p><strong>Technical logs.</strong> Our servers and CDN may automatically log IP addresses and request metadata for security and operational purposes.</p>
 
-  <h2>1. Information We Collect</h2>
-  <p><strong>Account information.</strong> When you register for an API key, we collect your email address and a verification code. We do not require your name, phone number, or payment details to register — payment is processed by our payment processor, which collects billing information on its own behalf.</p>
-  <p><strong>Usage data.</strong> We record how the Service is used: API key, timestamps, the tool called, quota consumption, and wallet credit changes. This is used for quota enforcement, billing, and abuse prevention.</p>
-  <p><strong>Query data.</strong> The queries you submit to the Service (e.g., product descriptions or keywords) are processed to generate responses. Query content is not used to build profiles about you.</p>
-  <p><strong>Technical logs.</strong> Our servers and CDN may automatically log IP addresses and request metadata for security and operational purposes.</p>
+    <h2>2. How We Use Information</h2>
+    <ul>
+      <li>To provide, operate, and maintain the Service;</li>
+      <li>To enforce quotas, billing, and acceptable-use policies;</li>
+      <li>To detect and prevent fraud, abuse, and security incidents;</li>
+      <li>To communicate with you about your account, billing, or Service changes;</li>
+      <li>To comply with legal obligations.</li>
+    </ul>
+    <p>We do not sell your personal information. We do not use your personal information for advertising.</p>
 
-  <h2>2. How We Use Information</h2>
-  <ul>
-    <li>To provide, operate, and maintain the Service;</li>
-    <li>To enforce quotas, billing, and acceptable-use policies;</li>
-    <li>To detect and prevent fraud, abuse, and security incidents;</li>
-    <li>To communicate with you about your account, billing, or Service changes;</li>
-    <li>To comply with legal obligations.</li>
-  </ul>
-  <p>We do not sell your personal information. We do not use your personal information for advertising.</p>
+    <h2>3. Service Output &amp; Public Data</h2>
+    <p>The Service returns data compiled from publicly available sources (e.g., public forum discussions). The data returned is public information from those sources and is provided for informational purposes. If you believe any returned data includes your personal information and wish to have it excluded, contact us and we will review your request.</p>
+    <p><strong>Public posts captured at collection time.</strong> The discussions surfaced by the Service are captured when they are publicly visible. A post or comment may later be removed or deleted by the platform or its author, while the historical record remains in our data. Even when a post is no longer viewable on the original platform, the author may still be reachable through the platform's own private-messaging features or through publicly listed contact information. We do not collect non-public personal information beyond what is already publicly visible in the source discussion or listed by the author themselves.</p>
 
-  <h2>3. Service Output &amp; Public Data</h2>
-  <p>The Service returns data compiled from publicly available sources (e.g., public forum discussions). The data returned is public information from those sources and is provided for informational purposes. If you believe any returned data includes your personal information and wish to have it excluded, contact us and we will review your request.</p>
-  <p><strong>Public posts captured at collection time.</strong> The discussions surfaced by the Service are captured when they are publicly visible. A post or comment may later be removed or deleted by the platform or its author, while the historical record remains in our data. Even when a post is no longer viewable on the original platform, the author may still be reachable through the platform's own private-messaging features or through publicly listed contact information. We do not collect non-public personal information beyond what is already publicly visible in the source discussion or listed by the author themselves.</p>
+    <h2>4. Cookies &amp; Analytics</h2>
+    <p>Our website is a static site. We may use minimal, privacy-respecting analytics to understand aggregate traffic patterns. We do not use third-party advertising cookies.</p>
 
-  <h2>4. Cookies &amp; Analytics</h2>
-  <p>Our website is a static site. We may use minimal, privacy-respecting analytics to understand aggregate traffic patterns. We do not use third-party advertising cookies.</p>
+    <h2>5. Data Retention</h2>
+    <p>Account and usage records are retained while your account is active, and for a reasonable period afterward for billing and audit purposes. Verification codes are retained temporarily and cleared when no longer needed.</p>
 
-  <h2>5. Data Retention</h2>
-  <p>Account and usage records are retained while your account is active, and for a reasonable period afterward for billing and audit purposes. Verification codes are retained temporarily and cleared when no longer needed.</p>
+    <h2>6. Data Sharing</h2>
+    <p>We share information only with:</p>
+    <ul>
+      <li>Service providers that help us operate the Service (hosting, CDN, email delivery, payment processing), under appropriate confidentiality obligations;</li>
+      <li>Authorities, when required by law or to protect the rights, property, or safety of us, our users, or others.</li>
+    </ul>
 
-  <h2>6. Data Sharing</h2>
-  <p>We share information only with:</p>
-  <ul>
-    <li>Service providers that help us operate the Service (hosting, CDN, email delivery, payment processing), under appropriate confidentiality obligations;</li>
-    <li>Authorities, when required by law or to protect the rights, property, or safety of us, our users, or others.</li>
-  </ul>
+    <h2>7. Payment Processing</h2>
+    <p>Payments are processed by third-party payment providers (our Merchant of Record). We do not store your full payment card details. Your billing information is subject to the payment provider's own privacy and security practices.</p>
 
-  <h2>7. Payment Processing</h2>
-  <p>Payments are processed by third-party payment providers (our Merchant of Record). We do not store your full payment card details. Your billing information is subject to the payment provider's own privacy and security practices.</p>
+    <h2>8. Data Security</h2>
+    <p>We take reasonable technical and organizational measures to protect your information, including encryption in transit (TLS) and access controls on servers. No method of transmission or storage is 100% secure, and we cannot guarantee absolute security.</p>
 
-  <h2>8. Data Security</h2>
-  <p>We take reasonable technical and organizational measures to protect your information, including encryption in transit (TLS) and access controls on servers. No method of transmission or storage is 100% secure, and we cannot guarantee absolute security.</p>
+    <h2>9. Your Rights</h2>
+    <p>Depending on your jurisdiction, you may have rights to access, correct, or delete your personal information, or to object to or restrict certain processing. To exercise these rights, contact us at support@vibedollar.net. We will respond within a reasonable timeframe.</p>
 
-  <h2>9. Your Rights</h2>
-  <p>Depending on your jurisdiction, you may have rights to access, correct, or delete your personal information, or to object to or restrict certain processing. To exercise these rights, contact us at support@vibedollar.net. We will respond within a reasonable timeframe.</p>
+    <h2>10. Children's Privacy</h2>
+    <p>The Service is not directed to individuals under 16. We do not knowingly collect personal information from children.</p>
 
-  <h2>10. Children's Privacy</h2>
-  <p>The Service is not directed to individuals under 16. We do not knowingly collect personal information from children.</p>
+    <h2>11. Changes to This Policy</h2>
+    <p>We may update this Privacy Policy from time to time. Changes will be reflected by updating the "Last updated" date above. Material changes will be communicated to registered users where reasonably practicable.</p>
 
-  <h2>11. Changes to This Policy</h2>
-  <p>We may update this Privacy Policy from time to time. Changes will be reflected by updating the "Last updated" date above. Material changes will be communicated to registered users where reasonably practicable.</p>
-
-  <h2>12. Contact</h2>
-  <p>If you have questions about this Privacy Policy or your data, contact us at support@vibedollar.net.</p>
-
+    <h2>12. Contact</h2>
+    <p>If you have questions about this Privacy Policy or your data, contact us at support@vibedollar.net.</p>
+  </div>
   <a class="back" href="/">← Back to vibedollar</a>
 </div>
+<footer class="foot-comp">
+  <div class="fc-in">
+    <span>&copy; 2026 vibedollar</span>
+    <nav class="fc-links" aria-label="Footer">
+      <a href="/pricing.html" data-i18n="nav.pricing">Pricing</a>
+      <a href="/terms.html" data-i18n="ft.terms">Terms of Service</a>
+      <a href="/privacy.html" data-i18n="ft.privacy">Privacy Policy</a>
+      <a href="mailto:support@vibedollar.net" data-i18n="ft.support">Support</a>
+    </nav>
+    <span class="fc-right" data-i18n="ft.right">find customers already looking for you</span>
+  </div>
+</footer>
+<script src="/js/theme.js?v=20260905"></script>
+<script src="/js/lang.js?v=20260905"></script>
+<script>
+window.VibeLangTexts = {
+  'nav.home': { zh: '首页', en: 'Home' }, 'nav.pricing': { zh: '定价', en: 'Pricing' },
+  'nav.about': { zh: '关于', en: 'About' }, 'nav.blog': { zh: '博客', en: 'Blog' },
+  'nav.app': { zh: '应用', en: 'App' }, 'nav.account': { zh: '账户', en: 'Account' },
+  'ft.terms': { zh: '服务条款', en: 'Terms of Service' },
+  'ft.privacy': { zh: '隐私政策', en: 'Privacy Policy' },
+  'ft.support': { zh: '支持', en: 'Support' },
+  'ft.right': { zh: '帮你找到正在找你的人', en: 'find customers already looking for you' }
+};
+document.addEventListener('DOMContentLoaded', function () {
+  var th = document.getElementById('themeSwitch');
+  if (th && window.VibeTheme) {
+    window.VibeTheme.renderSwitcher(th, { labels: {
+      midnight: 'Mid', aurora: 'Aura', paper: 'Paper', 'brand-violet': 'Violet' } });
+  }
+  var l = document.getElementById('langSwitch');
+  if (l && window.VibeLang) window.VibeLang.renderSwitcher(l);
+});
+</script>
 </body>
 </html>

@@ -1,72 +1,102 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="midnight">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>try{if(localStorage.getItem('vibe-theme')){document.documentElement.setAttribute('data-theme',localStorage.getItem('vibe-theme'));}}catch(e){}</script>
 <title>Payment received | vibedollar</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/vibe.css?v=20260905">
 <style>
-  :root { --bg:#0f1117; --fg:#e6e8ee; --muted:#8b8a9e; --border:#23263a; --accent:#7c6cf0; --ok:#2ecc71; }
-  * { box-sizing:border-box; margin:0; padding:0; }
-  body { background:var(--bg); color:var(--fg); font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; min-height:100vh; display:flex; flex-direction:column; }
-  .nav { max-width:1000px; margin:0 auto; padding:24px 20px 0; width:100%; }
-  .nav a { color:var(--muted); text-decoration:none; font-size:14px; }
-  .nav a:hover { color:var(--accent); }
-  .wrap { max-width:640px; margin:auto; padding:40px 20px; width:100%; }
-  .card { border:1px solid var(--border); border-radius:12px; padding:36px 30px; background:linear-gradient(180deg,#151827,#10131c); text-align:center; }
-  .icon { font-size:52px; line-height:1; margin-bottom:16px; }
-  h1 { font-size:26px; color:#fff; margin-bottom:10px; }
-  p { color:var(--muted); font-size:15px; margin-bottom:10px; }
-  .plan-badge { display:inline-block; margin:6px 0 4px; padding:6px 16px; border:1px solid var(--accent); border-radius:999px; color:var(--accent); font-size:14px; font-weight:600; background:rgba(124,108,240,.08); }
-  .row { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; margin-top:24px; }
-  .btn { display:inline-block; padding:12px 24px; min-height:44px; border-radius:8px; font-weight:600; font-size:14px; background:var(--accent); color:#fff; text-decoration:none; }
-  .btn:hover { filter:brightness(1.1); }
-  .btn.ghost { background:transparent; border:1px solid var(--border); color:var(--fg); }
-  .foot { max-width:1000px; margin:0 auto; padding:28px 20px 44px; border-top:1px solid var(--border); font-size:13px; color:var(--muted); width:100%; }
-  .foot a { color:var(--muted); text-decoration:none; }
-  .foot a:hover { color:var(--accent); }
-  @media (max-width: 560px) {
-    .wrap { padding:24px 14px 40px; }
-    .card { padding:26px 18px; }
-    .btn { width:100%; text-align:center; }
-  }
-  header.site { background:#1a1a2e; color:#fff; padding:14px 0; }
-  header.site .container { display:flex; align-items:center; justify-content:space-between; max-width:960px; margin:0 auto; padding:0 20px; }
-  header.site .brand { color:#fff; font-weight:700; font-size:18px; text-decoration:none; }
-  header.site nav a { color:#c4b5fd; margin-left:16px; text-decoration:none; font-size:14px; }
-  @media (max-width:640px){ header.site .container{flex-wrap:wrap;gap:8px;} header.site nav a{margin-left:10px;font-size:13px;} }
+  .success-wrap { max-width: 640px; margin: 0 auto; padding: clamp(32px, 6vw, 72px) 20px; }
+  .success-card { text-align: center; }
+  .success-card .ok-icon { width: 56px; height: 56px; margin: 0 auto 18px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; font-size: 26px; line-height: 1;
+    background: var(--c-ok-soft); color: var(--c-ok); border: var(--line) solid
+    color-mix(in srgb, var(--c-ok) 40%, transparent); }
+  .success-card h1 { font-size: var(--fs-2xl); font-weight: 800; letter-spacing: var(--tracking-tight);
+    color: var(--c-text-strong); margin: 0 0 8px; }
+  .success-card .sub { color: var(--c-muted); font-size: var(--fs-md); margin: 0 auto 20px; max-width: 460px; }
+  .plan-badge { display: inline-block; margin: 2px 0 18px; padding: 6px 16px;
+    border: var(--line) solid var(--c-accent); border-radius: 999px; color: var(--c-accent);
+    font-size: 14px; font-weight: 600; font-family: var(--font-mono);
+    background: color-mix(in srgb, var(--c-accent) 8%, transparent); }
+  .success-card .actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 22px; }
+  .success-card .actions .btn { min-width: 190px; }
 </style>
 </head>
 <body>
-<header class="site">
-  <div class="container">
-    <a class="brand" href="/">vibedollar<span>.</span></a>
-    <nav>
-      <a href="/">Home</a>
-      <a href="/pricing.html">Pricing</a>
-      <a href="/about.html">About</a>
-      <a href="/blog/">Blog</a>
-      <a href="/account.html">Account</a>
+<header class="site-hdr">
+  <div class="hdr-in">
+    <a class="brand" href="/">vibedollar<span class="dot"></span></a>
+    <nav aria-label="Main">
+      <a href="/" data-i18n="nav.home">Home</a>
+      <a href="/pricing.html" data-i18n="nav.pricing">Pricing</a>
+      <a href="/about.html" data-i18n="nav.about">About</a>
+      <a href="/blog/" data-i18n="nav.blog">Blog</a>
+      <a href="/app.html" data-i18n="nav.app">App</a>
+      <a href="/account.html" data-i18n="nav.account">Account</a>
     </nav>
+    <div class="vibe-theme-sw theme-sw" id="themeSwitch" title="Theme" role="group" aria-label="Theme"></div>
+    <div class="vibe-lang-sw lang-sw" id="langSwitch" role="group" aria-label="Language"></div>
   </div>
 </header>
-<div class="wrap">
-  <div class="card">
-    <div class="icon">✓</div>
-    <h1>Payment received</h1>
-    <p id="plan-line">Your payment is being processed.</p>
+<div class="success-wrap">
+  <div class="card success-card">
+    <div class="ok-icon">✓</div>
+    <h1 data-i18n="us.h">Payment received</h1>
+    <p class="sub" id="plan-line" data-i18n="us.p">Your payment is being processed.</p>
     <div id="plan-badge-wrap" style="display:none"><span class="plan-badge" id="plan-badge"></span></div>
-    <p>Your plan is applied automatically, usually within a minute. If you don’t see it right away, open your account page and check again.</p>
-    <div class="row">
-      <a class="btn" href="/account.html">Go to my account</a>
-      <a class="btn ghost" href="/pricing.html">Back to pricing</a>
+    <p class="sub" data-i18n="us.p2">Your plan is applied automatically, usually within a minute. If you don&rsquo;t see it right away, open your account page and check again.</p>
+    <div class="actions">
+      <a class="btn" href="/account.html" data-i18n="us.go">Go to my account</a>
+      <a class="btn ghost" href="/pricing.html" data-i18n="us.back">Back to pricing</a>
     </div>
   </div>
 </div>
-<div class="foot">
-  <p>© 2026 vibedollar &middot; <a href="/pricing.html">Pricing</a> &middot; <a href="/terms.html">Terms of Service</a> &middot; <a href="/privacy.html">Privacy Policy</a></p>
-</div>
+<footer class="foot-comp">
+  <div class="fc-in">
+    <span>&copy; 2026 vibedollar</span>
+    <nav class="fc-links" aria-label="Footer">
+      <a href="/pricing.html" data-i18n="nav.pricing">Pricing</a>
+      <a href="/terms.html" data-i18n="ft.terms">Terms of Service</a>
+      <a href="/privacy.html" data-i18n="ft.privacy">Privacy Policy</a>
+      <a href="mailto:support@vibedollar.net" data-i18n="ft.support">Support</a>
+    </nav>
+    <span class="fc-right" data-i18n="ft.right">find customers already looking for you</span>
+  </div>
+</footer>
+<script src="/js/theme.js?v=20260905"></script>
+<script src="/js/lang.js?v=20260905"></script>
+<script>
+window.VibeLangTexts = {
+  'nav.home': { zh: '首页', en: 'Home' }, 'nav.pricing': { zh: '定价', en: 'Pricing' },
+  'nav.about': { zh: '关于', en: 'About' }, 'nav.blog': { zh: '博客', en: 'Blog' },
+  'nav.app': { zh: '应用', en: 'App' }, 'nav.account': { zh: '账户', en: 'Account' },
+  'ft.terms': { zh: '服务条款', en: 'Terms of Service' },
+  'ft.privacy': { zh: '隐私政策', en: 'Privacy Policy' },
+  'ft.support': { zh: '支持', en: 'Support' },
+  'ft.right': { zh: '帮你找到正在找你的人', en: 'find customers already looking for you' },
+  'us.h': { zh: '付款成功', en: 'Payment received' },
+  'us.p': { zh: '你的付款正在处理中。', en: 'Your payment is being processed.' },
+  'us.p2': { zh: '套餐会自动生效，通常在一分钟内。如果没立即看到，请打开账户页再确认一次。', en: 'Your plan is applied automatically, usually within a minute. If you don\u2019t see it right away, open your account page and check again.' },
+  'us.go': { zh: '前往我的账户', en: 'Go to my account' },
+  'us.back': { zh: '返回定价', en: 'Back to pricing' }
+};
+document.addEventListener('DOMContentLoaded', function () {
+  var th = document.getElementById('themeSwitch');
+  if (th && window.VibeTheme) {
+    window.VibeTheme.renderSwitcher(th, { labels: {
+      midnight: 'Mid', aurora: 'Aura', paper: 'Paper', 'brand-violet': 'Violet' } });
+  }
+  var l = document.getElementById('langSwitch');
+  if (l && window.VibeLang) window.VibeLang.renderSwitcher(l);
+});
+</script>
 <script>
 (function () {
   'use strict';
@@ -94,7 +124,6 @@
           badgeWrap.style.display = 'block';
         }
       }
-      // 展示后即清, 避免刷新页面残留
       sessionStorage.removeItem('vibedollar_plan');
     }
   } catch (e) {
