@@ -72,12 +72,12 @@
   </div>
 </header>
 <div class="wrap">
-  <h1>Pricing</h1>
-  <p class="sub">vibedollar is a demand-discovery data service for indie developers, delivered as a remote API over the Model Context Protocol (MCP). Register for an API key, then unlock usage with a subscription or a one-time credit top-up.</p>
+  <h1 data-i18n="p.h1">Pricing</h1>
+  <p class="sub" data-i18n="p.sub">vibedollar is a demand-discovery data service for indie developers, delivered as a remote API over the Model Context Protocol (MCP). Register for an API key, then unlock usage with a subscription or a one-time credit top-up.</p>
 
   <div class="tabs">
-    <button class="tab active" onclick="switchTab('global')">Global (USD)</button>
-    <button class="tab" onclick="switchTab('china')">China (CNY / WeChat)</button>
+    <button class="tab active" data-tab="global" onclick="switchTab('global')" data-i18n="p.tabg">Global (USD)</button>
+    <button class="tab" data-tab="china" onclick="switchTab('china')" data-i18n="p.tabc">China (CNY / WeChat)</button>
   </div>
 
   <!-- Global: Creem (USD) -->
@@ -157,7 +157,7 @@
       <div class="plan hot">
         <h2>Starter</h2>
         <div class="price">¥280.8<span>/mo</span></div>
-        <div class="per">For validating your idea</div>
+        <div class="per">用于验证想法</div>
         <ul>
           <li>800 线索/月（帖子+评论+相关性标注+需求报告）</li>
           <li>全量明细</li>
@@ -168,7 +168,7 @@
       <div class="plan">
         <h2>Pro</h2>
         <div class="price">¥568.8<span>/mo</span></div>
-        <div class="per">For scaling your pipeline</div>
+        <div class="per">用于扩大管线</div>
         <ul>
           <li>3,000 线索/月（帖子+评论+相关性标注+需求报告）</li>
           <li>全量明细</li>
@@ -205,12 +205,12 @@
 </div>
 <script>
 function switchTab(id) {
-  document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-  document.getElementById(id).classList.add('active');
-  document.querySelectorAll('.tab').forEach(t => {
-    if (t.textContent.toLowerCase().includes(id === 'global' ? 'global' : 'china')) t.classList.add('active');
+  document.querySelectorAll('.pane').forEach(function (p) { p.classList.remove('active'); });
+  document.querySelectorAll('.tab').forEach(function (t) {
+    t.classList.remove('active');
+    if (t.getAttribute('data-tab') === id) t.classList.add('active');
   });
+  document.getElementById(id).classList.add('active');
 }
 function gotoHowTo(ev) {
   if (ev) ev.preventDefault();
@@ -233,11 +233,22 @@ if (window.location.hash === '#howto-cn') {
 window.VibeLangTexts = {
   'nav.home': { zh: '首页', en: 'Home' }, 'nav.pricing': { zh: '定价', en: 'Pricing' },
   'nav.about': { zh: '关于', en: 'About' }, 'nav.blog': { zh: '博客', en: 'Blog' },
-  'nav.app': { zh: '应用', en: 'App' }, 'nav.account': { zh: '账户', en: 'Account' }
+  'nav.app': { zh: '应用', en: 'App' }, 'nav.account': { zh: '账户', en: 'Account' },
+  'p.h1': { zh: '定价', en: 'Pricing' },
+  'p.sub': { zh: 'vibedollar 是面向独立开发者的需求发现数据服务，以 MCP（Model Context Protocol）远程 API 形式提供。注册获取 API key 后，用订阅或一次性充值解锁用量。', en: 'vibedollar is a demand-discovery data service for indie developers, delivered as a remote API over the Model Context Protocol (MCP). Register for an API key, then unlock usage with a subscription or a one-time credit top-up.' },
+  'p.tabg': { zh: '全球（美元）', en: 'Global (USD)' },
+  'p.tabc': { zh: '中国（人民币 / 微信）', en: 'China (CNY / WeChat)' }
+};
+/* 语言切换 → 默认对应支付区 (en=Global, zh=China) — 手动切栏仍可用 */
+window.onVibeLang = function (lang) {
+  switchTab(lang === 'zh' ? 'china' : 'global');
 };
 document.addEventListener('DOMContentLoaded', function () {
   var l = document.getElementById('langSwitch');
-  if (l && window.VibeLang) window.VibeLang.renderSwitcher(l);
+  if (l && window.VibeLang) {
+    window.VibeLang.renderSwitcher(l);
+    switchTab(window.VibeLang.get() === 'zh' ? 'china' : 'global');
+  }
 });
 </script>
 </body>
