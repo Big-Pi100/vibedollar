@@ -518,20 +518,42 @@
     stopReq: false,  // Pause 请求 — 批间检查
   };
 
-  // 默认评分 prompt (英文 — 用户可在 engPrompt 自由改写)
+  // 默认评分 prompt (2026-09-06 对齐系统侧 llm_scorer 三段判定 —
+  // 目标人群判据引用【供需结构】, 供需背景由 engCallLLM 动态注入 [SD_CTX])
   var ENG_DEFAULT_PROMPT =
-    'You are a demand-discovery relevance scorer. A product description is given. ' +
-    'For each Reddit post decide: "relevant" = the author describes a problem/need this product could serve, ' +
-    'or is actively looking for something like it; "irrelevant" = anything else (off-topic, casual mention, ' +
-    'different sense of a word, or no real need). ' +
+    'You are a customer-research analyst. Given a product\'s supply/demand ' +
+    'structure (injected as [SUPPLY/DEMAND]) and a Reddit post, judge in three steps:\n' +
+    'STEP 1 - Is the AUTHOR the target audience? They are if they fit the DEMAND-SIDE ' +
+    'profile (people currently struggling with the problem / actively investing time, ' +
+    'money or effort toward the outcome the product serves), or if the post itself ' +
+    'expresses that need (complaint, looking for a solution, asking for recommendations).\n' +
+    'STEP 2 - Can this product\'s supply satisfy that need? Is the author\'s concrete ' +
+    'situation exactly the scenario the product serves?\n' +
+    'STEP 3 - Score.\n\n' +
+    'RELEVANT even if the post never mentions the product: author shows off / asks for ' +
+    'feedback on something they are actively building/doing in that scenario, shares ' +
+    'experience, or discusses the problem — they are a potential customer. Do NOT require ' +
+    'the words tracking/ASO/rank. Only mark irrelevant on solid evidence the author is ' +
+    'outside the demand-side scenario (pure web/SaaS with no store app, chrome extension, ' +
+    'steam game, shopify store owner, agencies, jobs, news, politics, non-actors).\n\n' +
+    'Score 0-100: 85-100 = demand-side scenario explicit + post expresses the pain/need; ' +
+    '60-84 = author clearly in demand-side audience actively investing (potential customer); ' +
+    '30-59 = borderline/tangential; 0-29 = irrelevant or out of scope.\n' +
     'Reply ONLY with a JSON array, one object per post, in the same order: ' +
-    '[{"verdict":"relevant|irrelevant","score":0-100,"reason":"one short line"}]';
+    '[{"verdict":"relevant|irrelevant","score":0-100,"reason":"one short line explaining author-prospect fit"}]';
 
   function engLoadCfg() {
     try {
       var raw = sessionStorage.getItem(ENG_KEY);
       if (raw) eng.cfg = JSON.parse(raw);
     } catch (e) { eng.cfg = null; }
+    // 2026-09-06: 旧默认 prompt 自动升级 → 新三段模板 (保留 key/model/url);
+    // 用户自定义改写过的 (非旧默认) 不动 — 旧默认特征短语 "A product description is given"
+    if (eng.cfg && eng.cfg.prompt &&
+        eng.cfg.prompt.indexOf('A product description is given') !== -1) {
+      eng.cfg.prompt = ENG_DEFAULT_PROMPT;
+      try { sessionStorage.setItem(ENG_KEY, JSON.stringify(eng.cfg)); } catch (e2) { /* ignore */ }
+    }
   }
   function engSaveCfg(c) {
     eng.cfg = c;
@@ -952,14 +974,31 @@
     });
   }
 
-  // ── LLM 调用 (cfg.prompt 可编辑 — 用户定稿) ───────────
+  // ── LLM 调用 (2026-09-06: 供需 context 注入 — 对齐系统侧 llm_scorer) ──
   async function engCallLLM(batch, product, cfg) {
     if (!cfg) return null;
     var prov = engProviderById(cfg.provider) || { proto: 'openai', url: cfg.url, model: cfg.model, name: cfg.provider };
     var model = cfg.model || prov.model || 'deepseek-chat';
     var url = (cfg.url && !provIsPreset(cfg.provider)) ? cfg.url : prov.url;
     var sys = (cfg.prompt && cfg.prompt.trim()) || ENG_DEFAULT_PROMPT;
-    var user = 'PRODUCT: ' + product + '\n\nPOSTS:\n' + batch.map(function (b, i) {
+    // 供需背景 (product_subs.sd_json — list_subs 下发, curSub 持有):
+    // 注入四段 → 目标人群/痛点判据 (无 sd_json 则退回仅 product)
+    var sd = {};
+    try {
+      if (state.curSub && state.curSub.sd_json) sd = JSON.parse(state.curSub.sd_json) || {};
+    } catch (e) { sd = {}; }
+    var hasSd = sd && (sd.demand_side || sd.demand_pain || sd.supply_side);
+    if (hasSd) {
+      sys += '\n\n[SUPPLY/DEMAND STRUCTURE]\nproduct: ' + product +
+        '\nsupply side: ' + (sd.supply_side || '') +
+        '\ndemand side (target audience): ' + (sd.demand_side || '') +
+        '\ncore friction: ' + (sd.core_friction || '') +
+        '\ndemand pain (first person): ' + (sd.demand_pain || '');
+    } else {
+      sys += '\n\n[PRODUCT]\n' + product;
+    }
+    // 固定前缀 → DeepSeek context cache 命中 (与系统侧同策略)
+    var user = 'POSTS:\n' + batch.map(function (b, i) {
       return (i + 1) + '. title: ' + b.title + '\n   body: ' + (b.body || '(no body)');
     }).join('\n\n');
     var proto = prov.proto || 'openai';
