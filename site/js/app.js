@@ -150,6 +150,259 @@
     }
   }
 
+  // ── 评分引擎 (2026-09-05: 用户自带 LLM key 前端评分 — 评完才显示) ──
+  var ENG_KEY = 'vibedollar_eng_cfg';
+  var eng = { cfg: null, running: false };
+  function engLoadCfg() {
+    try {
+      var raw = sessionStorage.getItem(ENG_KEY);
+      if (raw) eng.cfg = JSON.parse(raw);
+    } catch (e) { eng.cfg = null; }
+  }
+  function engSaveCfg(c) {
+    eng.cfg = c;
+    try { sessionStorage.setItem(ENG_KEY, JSON.stringify(c)); } catch (e) { /* ignore */ }
+  }
+  function engProviderMeta(prov) {
+    if (prov === 'openai') return { url: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini' };
+    if (prov === 'custom') return { url: '', model: '' };
+    return { url: 'https://api.deepseek.com/v1/chat/completions', model: 'deepseek-chat' };
+  }
+  function engUnscored() {
+    // 待评分候选里 intent 未预评分 (unknown/空) 的 — 需要评分引擎
+    return state.leads.filter(function (l) {
+      if (l.verdict) return false;
+      var lv = (l.intent && l.intent.level) || '';
+      return !(lv === 'strong' || lv === 'medium' || lv === 'weak');
+    });
+  }
+  function engRender() {
+    var card = $('engCard');
+    if (!card || !state.curSub) return;
+    var todo = engUnscored();
+    var n = todo.length;
+    var setup = $('engSetup'), run = $('engRun'), prog = $('engProg'), logEl = $('engLog');
+    var status = $('engStatus');
+    if (!n) {
+      card.style.display = 'none';
+      return;
+    }
+    card.style.display = '';
+    var isWb = $('view-wb') && $('view-wb').classList.contains('on');
+    var onTodo = wbTab === 'todo';
+    if (!isWb || !onTodo) { card.style.display = 'none'; return; }
+    if (eng.running) {
+      if (setup) setup.style.display = 'none';
+      if (run) run.style.display = 'none';
+      return;
+    }
+    if (status) {
+      status.textContent = n + ' ' + T('eng.unscoredCount');
+    }
+    if (eng.cfg && eng.cfg.key) {
+      if (setup) setup.style.display = 'none';
+      if (run) run.style.display = '';
+      if (prog) prog.style.display = 'none';
+      var meta = $('engMeta');
+      if (meta) {
+        meta.innerHTML = '<b>' + esc(eng.cfg.provider) + '</b> · <b>' + esc(eng.cfg.model) + '</b> — ' +
+          esc(T('eng.readyHint'));
+      }
+    } else {
+      if (setup) setup.style.display = '';
+      if (run) run.style.display = 'none';
+      if (prog) prog.style.display = 'none';
+      var pvEl = $('engProvider');
+      var pv = pvEl ? pvEl.value : 'deepseek';
+      var pm = engProviderMeta(pv);
+      var isCustom = pv === 'custom';
+      var mEl = $('engModel');
+      if (mEl) mEl.value = isCustom ? (mEl.value || 'gpt-4o-mini') : pm.model;
+      var ml = $('engModelLbl'), cl = $('engCustomUrlLbl');
+      if (ml) ml.style.display = isCustom ? '' : 'none';
+      if (cl) cl.style.display = isCustom ? '' : 'none';
+    }
+    if (logEl) logEl.style.display = 'none';
+  }
+  function engBind() {
+    var pv = $('engProvider');
+    if (pv) pv.addEventListener('change', function () {
+      var pm = engProviderMeta(pv.value);
+      var isCustom = pv.value === 'custom';
+      var ml = $('engModelLbl'), cl = $('engCustomUrlLbl');
+      if (isCustom) {
+        if (ml) ml.style.display = '';
+        if (cl) cl.style.display = '';
+      } else {
+        var m = $('engModel');
+        if (m) m.value = pm.model;
+        if (ml) ml.style.display = 'none';
+        if (cl) cl.style.display = 'none';
+      }
+    });
+    var save = $('engSave');
+    if (save) save.addEventListener('click', function () {
+      var prov = $('engProvider').value;
+      var key = ($('engKey').value || '').trim();
+      var model = ($('engModel').value || '').trim();
+      if (!key) { toast(T('eng.noKey'), 'err'); return; }
+      var pm = engProviderMeta(prov);
+      if (prov === 'custom') {
+        var cu = ($('engCustomUrl') && $('engCustomUrl').value || '').trim();
+        if (!cu) { toast('Custom provider needs a base URL', 'err'); return; }
+        pm.url = cu;
+      }
+      engSaveCfg({ provider: prov, key: key, model: model || pm.model, url: pm.url });
+      $('engKey').value = '';
+      engRender();
+    });
+    var go = $('engGo');
+    if (go) go.addEventListener('click', function () { runScoring(); });
+    var rc = $('engReconfig');
+    if (rc) rc.addEventListener('click', function () {
+      eng.cfg = null;
+      try { sessionStorage.removeItem(ENG_KEY); } catch (e) { /* ignore */ }
+      engRender();
+    });
+    var manual = $('engManual');
+    if (manual) manual.addEventListener('click', function () {
+      // 跳过引擎: 未预评分候选直接铺开 (手动逐条评)
+      state._engSkipped = true;
+      var card = $('engCard');
+      if (card) card.style.display = 'none';
+      renderLeadList();
+    });
+  }
+  function engLogLine(cls, txt) {
+    var el = $('engLog');
+    if (!el) return;
+    el.style.display = '';
+    var d = document.createElement('div');
+    d.className = cls || '';
+    d.textContent = txt;
+    el.appendChild(d);
+  }
+  async function runScoring() {
+    var todo = engUnscored();
+    if (!todo.length || eng.running) return;
+    if (!eng.cfg || !eng.cfg.key) return;
+    eng.running = true;
+    var setup = $('engSetup'), run = $('engRun'), prog = $('engProg');
+    if (setup) setup.style.display = 'none';
+    if (run) run.style.display = 'none';
+    if (prog) prog.style.display = '';
+    engLogLine('', T('eng.starting'));
+    var product = (state.curSub && state.curSub.product) || '';
+    var total = todo.length, done = 0, rel = 0, irr = 0, errs = 0;
+    var batch = [];
+    var results = [];
+    try {
+      for (var i = 0; i < total; i++) {
+        var l = todo[i];
+        batch.push({ id: l.id, title: l.title || '', body: (l.body || '').slice(0, 2000) });
+        // 每 8 条一批调用 (控制单次 prompt 长度)
+        if (batch.length >= 8 || i === total - 1) {
+          var out = await engCallLLM(batch, product);
+          if (out) {
+            for (var k = 0; k < out.length; k++) results.push(out[k]);
+          }
+          done += batch.length;
+          if (done > total) done = total;
+          var fill = $('engBarFill'), btxt = $('engBarTxt');
+          if (fill) fill.style.width = Math.round(100 * done / total) + '%';
+          if (btxt) btxt.textContent = done + ' / ' + total;
+          batch = [];
+        }
+      }
+      // 结果 → 自动 vibe_submit_score
+      if (results.length) {
+        engLogLine('', T('eng.submitting') + ' ' + results.length + '…');
+        var r = await call('vibe_submit_score', { scores: results });
+        if (r && r.ok) {
+          rel = r.passed || 0; irr = r.rejected || 0;
+          engLogLine('ok', T('eng.done', { rel: rel, irr: irr }));
+        } else {
+          errs = results.length;
+          engLogLine('err', ((r && (r.error || r.error_en)) || T('common.error')));
+        }
+      }
+    } catch (e) {
+      errs = 1;
+      engLogLine('err', (e && e.message) || T('common.error'));
+    }
+    eng.running = false;
+    var fill = $('engBarFill');
+    if (fill) fill.style.width = '100%';
+    var progTxt = $('engBarTxt');
+    if (progTxt) progTxt.textContent = T('eng.finish', { rel: rel, irr: irr });
+    setTimeout(function () {
+      // 评分已回传 — 刷新工作台 (relevant 进交付 / irrelevant 消失)
+      state.leads = [];
+      renderWorkbench();
+      loadDelivered();
+      fetchLeads();
+      var card = $('engCard');
+      if (card) card.style.display = 'none';
+    }, 800);
+  }
+  async function engCallLLM(batch, product) {
+    var cfg = eng.cfg;
+    if (!cfg) return null;
+    var lines = batch.map(function (b, idx) {
+      return idx + 1 + '. title: ' + b.title + '\n   body: ' + (b.body || '(no body)');
+    }).join('\n');
+    var sys = 'You are a demand-discovery relevance scorer. Product: ' + product + '\n' +
+      'Score each Reddit post as relevant (a person describing a problem/need this product could serve, or actively looking for something like it) or irrelevant.\n' +
+      'Reply ONLY with JSON: [{"id":' + batch[0].id + '...}] — one object per post, keys: "verdict": "relevant"|"irrelevant", "score": 0-100, "reason": short. Keep ids from the input numbering order.';
+    var userMsg = 'Posts to score:\n' + lines;
+    var body = {
+      model: cfg.model,
+      temperature: 0.1,
+      max_tokens: 2000,
+      messages: [
+        { role: 'system', content: sys },
+        { role: 'user', content: userMsg },
+      ],
+    };
+    var resp = await fetch(cfg.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.key },
+      body: JSON.stringify(body),
+    });
+    if (!resp.ok) {
+      var etxt = await resp.text().catch(function () { return ''; });
+      throw new Error('LLM HTTP ' + resp.status + ' ' + etxt.slice(0, 120));
+    }
+    var j = await resp.json();
+    var content = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
+    var arr = engParseJson(content);
+    if (!arr) throw new Error('bad LLM JSON');
+    // 对齐输入顺序 → 输出带真实 id
+    var out = [];
+    for (var i = 0; i < batch.length; i++) {
+      var o = arr[i] || {};
+      var verdict = String(o.verdict || '').toLowerCase();
+      out.push({
+        id: batch[i].id,
+        verdict: verdict === 'relevant' ? 'relevant' : 'irrelevant',
+        score: Math.max(0, Math.min(100, parseInt(o.score, 10) || (verdict === 'relevant' ? 80 : 10))),
+        reason: String(o.reason || '').slice(0, 200),
+      });
+    }
+    return out;
+  }
+  function engParseJson(txt) {
+    txt = String(txt || '').trim();
+    var m = txt.match(/\[[\s\S]*\]/);
+    if (!m) return null;
+    try { return JSON.parse(m[0]); } catch (e) {
+      // 容错: 去 ```json 围栏
+      var m2 = txt.replace(/```json|```/g, '').trim().match(/\[[\s\S]*\]/);
+      if (!m2) return null;
+      try { return JSON.parse(m2[0]); } catch (e2) { return null; }
+    }
+  }
+
   // ── 语言 (vibe 统一: lang.js 管理切换, 本文件只响应) ──────────
   function applyLang() {
     if (!window.VibeLang) return;
@@ -482,6 +735,8 @@
     }
     showView('wb');
     setWbTab('todo');
+    state._engSkipped = false;
+    engLoadCfg();
     applyLang();
     renderWorkbench();
     loadDelivered();
@@ -542,7 +797,19 @@
     if (fetchBtn) fetchBtn.addEventListener('click', function () { fetchLeads(); });
     var cancelBtn = $('wb-cancel');
     if (cancelBtn) cancelBtn.addEventListener('click', handleCancelSub);
-    renderLeadList();
+    dispatchLeadsRender();
+  }
+
+  // 2026-09-05: 统一列表渲染决策 — 未预评分候选先进引擎队列 (评完才显示);
+  // 跳过引擎或全为已预评分时铺卡片
+  function dispatchLeadsRender() {
+    if (state._engSkipped) { renderLeadList(); return; }
+    if (engUnscored().length) {
+      engRender();
+      renderLeadListFiltered();
+    } else {
+      renderLeadList();
+    }
   }
 
   function backToSubs() {
@@ -594,7 +861,8 @@
           }
         }
         renderWorkbench();
-        renderLeadList();
+        // 2026-09-05: 未预评分候选 → 引擎队列 (评完才显示)
+        dispatchLeadsRender();
         if (!fresh.length && !pending.length) {
           toast(d.source_status === 'ok' || d.source_status === 'waiting' || d.source_status === 'exhausted'
             ? T('lead.noNew') : T('lead.noNew'), 'err');
@@ -608,6 +876,32 @@
       state.fetching = false;
       if (btn) busy(btn, false);
     }
+  }
+
+  // 2026-09-05: 只渲染已预评分候选 (未预评分在评分引擎队列 — 评完才显示)
+  function renderLeadListFiltered() {
+    var list = $('lead-list');
+    if (!list) return;
+    var todo = engUnscored();
+    var prescored = state.leads.filter(function (l) {
+      if (l.verdict) return false;
+      var lv = (l.intent && l.intent.level) || '';
+      return lv === 'strong' || lv === 'medium' || lv === 'weak';
+    });
+    if (prescored.length) {
+      // 临时替换 leads 渲染已预评分部分
+      var saved = state.leads;
+      state.leads = prescored;
+      renderLeadList();
+      state.leads = saved;
+      return;
+    }
+    // 无已预评分 → 空提示指向评分引擎
+    list.innerHTML = '<div class="empty"><div class="empty-ico">◎</div><b>' +
+      esc(T('eng.queueTitle', { n: todo.length })) + '</b>' +
+      '<div style="font-size:12px;margin-top:4px">' + esc(T('eng.queueHint')) + '</div></div>';
+    renderBatchBar();
+    updateWbTabCounts();
   }
 
   function renderLeadList() {
@@ -735,6 +1029,7 @@
     if (dp) dp.classList.toggle('on', wbTab === 'delivered');
     var bar = $('batchBar');
     if (bar && wbTab !== 'todo') bar.classList.remove('on'); // 批量只属于待评分
+    engRender();
   }
   function updateWbTabCounts() {
     var nTodo = state.leads.filter(function (l) { return !l.verdict; }).length;
@@ -970,8 +1265,9 @@
     });
     // 工作台 tab (静态 DOM, 绑一次)
     var t1 = $('wbTabTodo'), t2 = $('wbTabDeliv');
-    if (t1) t1.addEventListener('click', function () { setWbTab('todo'); });
+    if (t1) t1.addEventListener('click', function () { setWbTab('todo'); engRender(); });
     if (t2) t2.addEventListener('click', function () { setWbTab('delivered'); });
+    engBind();
     var sn = $('sideNew');
     if (sn) sn.addEventListener('click', function () {
       // 左栏"新建" → 切到 subs 视图并聚焦描述框

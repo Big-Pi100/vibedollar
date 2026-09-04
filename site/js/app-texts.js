@@ -120,5 +120,16 @@ window.VibeLangTexts = {
   'lead.statsPending': { zh: "已有 {n} 条领取待评分的线索", en: "{n} leads already fetched, awaiting your score" },
   'wb.tabTodo': { zh: "待评分", en: "To score" },
   'wb.tabDeliv': { zh: "已交付", en: "Delivered" },
-  'lead.unscored': { zh: "未预评分", en: "unscored" }
+  'lead.unscored': { zh: "未预评分", en: "unscored" },
+  'eng.unscoredCount': { zh: "条候选待你的评分引擎评分", en: "candidates waiting for your scoring engine" },
+  'eng.readyHint': { zh: "点“跑一遍评分”用你的 key 批量评分当前批——相关的进已交付，不相关的消失", en: "Run scoring with your own key: relevant leads move to Delivered, irrelevant ones drop" },
+  'eng.noKey': { zh: "请填入 API key", en: "Please enter an API key" },
+  'eng.starting': { zh: "开始评分…", en: "Scoring started…" },
+  'eng.submitting': { zh: "回传评分结果", en: "Submitting scores" },
+  'eng.done': { zh: "完成: 相关 {rel} 条 / 不相关 {irr} 条", en: "Done: {rel} relevant / {irr} irrelevant" },
+  'eng.finish': { zh: "{rel} 相关 · {irr} 不相关", en: "{rel} rel · {irr} irr" },
+  'eng.queueTitle': { zh: "{n} 条候选等待评分引擎", en: "{n} candidates waiting in the scoring queue" },
+  'eng.queueHint': { zh: "上方评分引擎会用你的 LLM key 批量评分它们——评完相关的才会显示。或点“直接看线索”跳过。", en: "The engine above scores them with your LLM key; relevant ones appear only after scoring. Or click 'Just show me the leads' to skip." },
+  'eng.skipLbl': { zh: "直接看线索", en: "Just show me the leads" },
+
 };
