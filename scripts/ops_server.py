@@ -70,8 +70,9 @@ def _overview() -> dict:
             _pg = db_conn()
             try:
                 n_active = _pg.execute(
-                    "SELECT COUNT(*) FROM product_subs WHERE status='active' "
-                    "AND api_key LIKE 'vibedollar_%'").fetchone()[0]
+                    "SELECT COUNT(*) FROM product_subs ps JOIN api_keys a "
+                    "ON a.api_key=ps.api_key WHERE ps.status='active' "
+                    "AND a.is_marketing=1").fetchone()[0]
             finally:
                 _pg.close()
         except Exception:  # noqa: BLE001
@@ -229,8 +230,9 @@ def _subs() -> list[dict]:
             " AND lp.status='new') AS new_cnt, "
             "(SELECT COUNT(*) FROM lead_pool lp2 WHERE lp2.sub_id=ps.id "
             " AND lp2.created_at >= %s) AS added_24h "
-            "FROM product_subs ps WHERE ps.status='active' "
-            "AND ps.api_key LIKE 'vibedollar_%' ORDER BY ps.id", [_cut]).fetchall()
+            "FROM product_subs ps JOIN api_keys ak ON ak.api_key=ps.api_key "
+            "WHERE ps.status='active' AND ak.is_marketing=1 "
+            "ORDER BY ps.id", [_cut]).fetchall()
         out = []
         for r in rows:
             d = dict(r)

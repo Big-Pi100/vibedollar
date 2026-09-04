@@ -330,13 +330,19 @@ try:
     _biz_today = time.strftime("%Y-%m-%d") + "%"
     c = db_conn()
     biz = OUT.setdefault("biz", {})
-    # 获客漏斗
-    biz["users_total"] = c.execute("SELECT COUNT(*) FROM api_keys").fetchone()[0]
+    # 获客漏斗 — 口径修正 (2026-09-04): 用户 = 客户 (is_marketing=0) —
+    # 原 COUNT 全表把 11 个内部营销 key (vibedollar_mkt_*/comp_*, is_marketing=1)
+    # 计入 '用户/pro 分层' → pro 22 虚高 (真实客户 pro 11)。内部舰队单列。
+    biz["users_total"] = c.execute(
+        "SELECT COUNT(*) FROM api_keys WHERE is_marketing=0").fetchone()[0]
+    biz["users_mkt_total"] = c.execute(
+        "SELECT COUNT(*) FROM api_keys WHERE is_marketing=1").fetchone()[0]
     biz["users_today"] = c.execute(
-        "SELECT COUNT(*) FROM api_keys WHERE created_at LIKE ?",
-        (_biz_today,)).fetchone()[0]
+        "SELECT COUNT(*) FROM api_keys WHERE created_at LIKE ? "
+        "AND is_marketing=0", (_biz_today,)).fetchone()[0]
     biz["tiers"] = dict(c.execute(
-        "SELECT tier, COUNT(*) FROM api_keys GROUP BY tier").fetchall())
+        "SELECT tier, COUNT(*) FROM api_keys WHERE is_marketing=0 "
+        "GROUP BY tier").fetchall())
     biz["verify_today"] = c.execute(
         "SELECT COUNT(*) FROM verification_codes WHERE created_at LIKE ?",
         (_biz_today,)).fetchone()[0]
@@ -352,9 +358,13 @@ try:
         (_biz_today,)).fetchone()[0]
     biz["credit_total_usd"] = round(c.execute(
         "SELECT COALESCE(SUM(amount_usd),0) FROM credit_logs").fetchone()[0], 2)
-    # 订阅
+    # 订阅 — 口径修正 (2026-09-04): 客户 active 订阅 (PG product_subs ×
+    # is_marketing=0) — 原读遗留 'subscriptions' 表 (登记表语义, 与真实客户
+    # 订阅无关 → 恒 0/1 误导)。
     biz["subs_active"] = c.execute(
-        "SELECT COUNT(*) FROM subscriptions WHERE status='active'").fetchone()[0]
+        "SELECT COUNT(*) FROM product_subs ps JOIN api_keys a "
+        "ON a.api_key=ps.api_key WHERE ps.status='active' "
+        "AND a.is_marketing=0").fetchone()[0]
     # 扣费: delivered_log 今日 (需确认列, 用 count 兜底)
     dcols = [r[1] for r in c.execute("PRAGMA table_info(delivered_log)")]
     if "delivered_at" in dcols:
