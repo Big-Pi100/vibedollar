@@ -212,17 +212,25 @@ def _sitekw_action(kind: str, idx: int) -> tuple[bool, str]:
 
 def _subs() -> list[dict]:
     """营销/竞品订阅目录 (PG product_subs — active) — 2026-08-31 新增。
-    轨道判定 (对齐 sub_operator): mkt_01/02→cold / mkt_09/10→hot / comp→comp。"""
+    轨道判定 (对齐 sub_operator): mkt_01/02→cold / mkt_09/10→hot / comp→comp。
+    2026-09-04 (agent 化口径): 主列 added_24h = 近 24h 入池新增 (统计量) —
+    原 new_cnt (瞬时可领取) 在营销舰队被 lead_judge_sync agent 每日清空后
+    恒 0, 显示误导 (与 ops_check 饿死判据修复同口径); new_cnt 保留作
+    可领取参考 (tooltip)。"""
+    import time as _t
     os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
     from vibedollar_v2.pipeline.db import db_conn
+    _cut = _t.strftime("%Y-%m-%d %H:%M:%S", _t.localtime(_t.time() - 86400))
     _pg = db_conn()
     try:
         rows = _pg.execute(
             "SELECT ps.id, ps.product, ps.api_key, ps.status, ps.last_run_at, "
             "(SELECT COUNT(*) FROM lead_pool lp WHERE lp.sub_id=ps.id "
-            " AND lp.status='new') AS new_cnt "
+            " AND lp.status='new') AS new_cnt, "
+            "(SELECT COUNT(*) FROM lead_pool lp2 WHERE lp2.sub_id=ps.id "
+            " AND lp2.created_at >= %s) AS added_24h "
             "FROM product_subs ps WHERE ps.status='active' "
-            "AND ps.api_key LIKE 'vibedollar_%' ORDER BY ps.id").fetchall()
+            "AND ps.api_key LIKE 'vibedollar_%' ORDER BY ps.id", [_cut]).fetchall()
         out = []
         for r in rows:
             d = dict(r)
@@ -1368,10 +1376,10 @@ function rvComp(){
     String(r.source_sub||'').toLowerCase().includes('comp'));
   let html='';
   html+=section('<div class="block-h"><h3>竞品监控订阅</h3><span class="hint">comp 轨道 — 永续监控，新候选进入 pipeline_leads 由 builder 消费</span></div>'+
-    (comps.length?'<div class="tbl"><div class="scroll"><table><thead><tr><th>ID</th><th>产品</th><th>新候选</th>'+
+    (comps.length?'<div class="tbl"><div class="scroll"><table><thead><tr><th>ID</th><th>产品</th><th>24h新增</th>'+
       '<th>最近运行</th><th>Key</th></tr></thead><tbody>'+
       comps.map(r=>'<tr><td class="id">'+r.id+'</td><td class="main">'+esc(r.product)+'</td>'+
-        '<td class="num">'+(+r.new_cnt||0)+'</td><td class="time">'+fmt(r.last_run_at)+'</td>'+
+        '<td class="num" title="可领取 '+(+r.new_cnt||0)+'">'+(+r.added_24h||0)+'</td><td class="time">'+fmt(r.last_run_at)+'</td>'+
         '<td class="id">'+esc(r.api_key)+'</td></tr>').join('')+
       '</tbody></table></div></div>':
       '<div class="empty"><b>无 comp 订阅</b>由 sub_operator 登记 (key 含 comp_) — 见订阅与系统页轨道说明</div>'));
@@ -1395,12 +1403,12 @@ function rvComp(){
 /* ================= subs ================= */
 function renderTrack(track,label,rows){
   if(!rows.length)return '';
-  const tot=rows.reduce((s,r)=>s+(+r.new_cnt||0),0);
-  return '<div class="block-h"><h3>'+esc(label)+'</h3><span class="hint">'+rows.length+' 订阅 · 新候选 '+tot+'</span></div>'+
-    '<div class="tbl"><div class="scroll"><table><thead><tr><th>ID</th><th>产品</th><th>新候选</th>'+
+  const tot=rows.reduce((s,r)=>s+(+r.added_24h||0),0);
+  return '<div class="block-h"><h3>'+esc(label)+'</h3><span class="hint">'+rows.length+' 订阅 · 24h新增 '+tot+'</span></div>'+
+    '<div class="tbl"><div class="scroll"><table><thead><tr><th>ID</th><th>产品</th><th>24h新增</th>'+
     '<th>最近运行</th><th>Key</th></tr></thead><tbody>'+
     rows.map(r=>'<tr><td class="id">'+r.id+'</td><td class="main">'+esc(r.product)+'</td>'+
-      '<td class="num">'+(+r.new_cnt||0)+'</td><td class="time">'+fmt(r.last_run_at)+'</td>'+
+      '<td class="num" title="可领取 '+(+r.new_cnt||0)+'">'+(+r.added_24h||0)+'</td><td class="time">'+fmt(r.last_run_at)+'</td>'+
       '<td class="id">'+esc(r.api_key)+'</td></tr>').join('')+
     '</tbody></table></div></div>';
 }
