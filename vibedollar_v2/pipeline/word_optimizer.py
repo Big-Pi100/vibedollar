@@ -275,12 +275,25 @@ def rollback_pending() -> dict:
                 continue
             nq = c.execute(
                 "SELECT query_count, COALESCE(avg_score,0), COALESCE(hit_count,0), "
-                "COALESCE(n_pooled,0) FROM product_keywords "
+                "COALESCE(n_pooled,0), kw_type FROM product_keywords "
                 "WHERE product_id=? AND kw=?", (pid[0], new_kw)).fetchone()
             if not nq or nq[0] < ROLLBACK_OBS:
                 continue  # 观察不足, 再等
+            # A (2026-09-04 scorer-context 后续): entity 词豁免回滚 —
+            # 两步召回定稿: entity = 召回层 (客户域实体词), 生命周期归
+            # decide_kw monitor/retire; FTS 命中天然低于旧 tail 词搜时代,
+            # 回滚按命中判"差"会误删正在产线索的词 (sub345 00:34 换词
+            # 02:25 被回滚实锤: nail art pooled3/builder gel pooled1 被删)。
+            if nq[4] == "entity":
+                c.execute("UPDATE kw_backup SET status='kept' WHERE id=?", (bid,))
+                c.commit()
+                continue
             new_hr = (nq[3] / nq[2]) if nq[2] else 0
-            worse = (new_hr < old_hr * ROLLBACK_HIT_RATIO) if old_hr > 0 else (nq[1] < ROLLBACK_MIN_ABS)
+            # B (2026-09-04): avg_score = 降权分 (0=无负反馈=中性) — 原
+            # "新词 avg<1 = 绝对差" 恒真 (新词无降权恒 0) → 观察满即回滚。
+            # 改: 仅当旧词确实有产出 (old_hr>0) 且新词明显更差才回滚 —
+            # 旧词无产出时保留新词 (回滚无意义)。
+            worse = old_hr > 0 and new_hr < old_hr * ROLLBACK_HIT_RATIO
             if not worse:
                 c.execute("UPDATE kw_backup SET status='kept' WHERE id=?", (bid,))
                 c.commit()
