@@ -523,7 +523,7 @@
       '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
       '<button class="btn sm" id="wb-back">' + esc(T('lead.back')) + '</button>' +
       (s.status === 'active' ? '<button class="btn ok sm" id="wb-fetch">' + esc(T('lead.fetch')) + '</button>' : '') +
-      '<button class="btn danger sm" id="wb-cancel">' + esc(T('sub.cancel')) + '</button>' +
+      '<button class="btn ghost danger sm" id="wb-cancel">' + esc(T('sub.cancel')) + '</button>' +
       '</div></div>' +
       '<div class="mini-stats">' +
       '<div class="mini-stat"><div class="lbl">' + esc(T('lead.inPool')) + '</div><div class="num">' + nNew + '</div></div>' +
@@ -669,7 +669,7 @@
         '</div>' +
         '<div class="lacts">' +
         '<button class="btn ok sm act-rel" data-id="' + l.id + '">✓ ' + esc(T('lead.relevant')) + '</button>' +
-        '<button class="btn sm act-irr" data-id="' + l.id + '" style="background:var(--err);color:#fff">✗ ' + esc(T('lead.irrelevant')) + '</button>' +
+        '<button class="btn danger sm act-irr" data-id="' + l.id + '">✗ ' + esc(T('lead.irrelevant')) + '</button>' +
         '<button class="btn ghost sm act-detail" data-id="' + l.id + '">' + esc(T('lead.detail')) + '</button>' +
         (l.url ? '<a class="btn ghost sm" href="' + esc(normUrl(l.url)) + '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a>' : '') +
         '</div></div></div></div>';
@@ -734,8 +734,8 @@
           '</div>' +
           '<div class="lacts">' +
           '<button class="btn ok sm oc-valid" data-id="' + d.id + '"' + (oc === 'valid' ? ' disabled' : '') + '>' + esc(T('lead.markValid')) + '</button>' +
-          '<button class="btn sm oc-contact" data-id="' + d.id + '" style="background:var(--warn);color:var(--c-bg-deep)"' + (oc === 'contacted' ? ' disabled' : '') + '>' + esc(T('lead.markContacted')) + '</button>' +
-          '<button class="btn sm oc-invalid" data-id="' + d.id + '" style="background:var(--err);color:#fff"' + (oc === 'invalid' ? ' disabled' : '') + '>' + esc(T('lead.markInvalid')) + '</button>' +
+          '<button class="btn warn sm oc-contact" data-id="' + d.id + '"' + (oc === 'contacted' ? ' disabled' : '') + '>' + esc(T('lead.markContacted')) + '</button>' +
+          '<button class="btn danger sm oc-invalid" data-id="' + d.id + '"' + (oc === 'invalid' ? ' disabled' : '') + '>' + esc(T('lead.markInvalid')) + '</button>' +
           '</div></div>';
       }).join('');
     list.appendChild(sec);

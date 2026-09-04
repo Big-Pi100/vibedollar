@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<link rel="stylesheet" href="/css/vibe.css?v=20260911">
+<link rel="stylesheet" href="/css/vibe.css?v=20260914">
 <style>
   :root {
     /* 2026-09-05: 并入 vibe 系统 — 语义色全部 alias vibe.css 主题 (html[data-theme] 切换) */
@@ -83,13 +83,6 @@
     background:var(--input-bg); color:var(--fg); font-family:inherit; font-size:16px; }
   textarea { min-height:84px; resize:vertical; }
   .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:12px; }
-  .btn { display:inline-block; padding:9px 18px; border-radius:8px; border:1px solid transparent; cursor:pointer; font-weight:600; font-size:14px; background:var(--accent); color:var(--fg-strong); text-decoration:none; font-family:inherit; }
-  .btn:hover { filter:brightness(1.1); }
-  .btn:disabled { opacity:.5; cursor:not-allowed; }
-  .btn.ghost { background:transparent; border-color:var(--border); color:var(--fg); }
-  .btn.ok { background:var(--ok); color:#06230f; }
-  .btn.danger { background:transparent; border-color:var(--err-line); color:var(--err); }
-  .btn.sm { padding:5px 11px; font-size:12px; border-radius:6px; }
   .msg { display:none; margin-top:10px; padding:9px 13px; border-radius:8px; font-size:13px; }
   .msg.ok { display:block; background:var(--ok-bg); border:1px solid var(--ok-line); color:var(--ok-fg); }
   .msg.err { display:block; background:var(--err-bg); border:1px solid var(--err-line); color:var(--err-fg); }
@@ -161,9 +154,8 @@
   }
   @media (max-width:680px){
     .app-wrap{padding:16px 14px 56px;} .card{padding:18px 16px;}
-    .btn.sm { min-height:44px; padding:6px 14px; }
     .lead .lt { padding:6px 0; }
-    .batchbar .btn { min-height:44px; }
+    .batchbar .btn { min-height:40px; }
   }
 </style>
 </head>
@@ -263,7 +255,7 @@
       <div class="batchbar" id="batchBar">
         <span class="info" id="batchInfo"></span>
         <button class="btn ok sm" id="batch-rel">Batch: relevant</button>
-        <button class="btn sm" id="batch-irr" style="background:var(--err);color:#fff">Batch: irrelevant</button>
+        <button class="btn danger sm" id="batch-irr">Batch: irrelevant</button>
         <button class="btn ghost sm" id="batch-clear">Clear</button>
       </div>
     </div>
@@ -290,11 +282,11 @@
   <div class="dbody" id="dBody"></div>
 </aside>
 
-<script src="/js/app-texts.js?v=20260913"></script>
+<script src="/js/app-texts.js?v=20260914"></script>
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830c"></script>
-<script src="/js/app.js?v=20260913"></script>
+<script src="/js/app.js?v=20260914"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (window.VibeLang) window.VibeLang.apply(window.VibeLang.get(), false);

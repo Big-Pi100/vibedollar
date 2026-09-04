@@ -405,6 +405,18 @@ body {
   border-color: var(--c-border); color: var(--c-text); }
 .btn.ghost:hover, .btn.secondary:hover { border-color: var(--c-accent);
   color: var(--c-accent); filter: none; }
+/* 语义变体 (2026-09-05 全站统一 — app 工作台并入) */
+.btn.ok, .btn.green { background: var(--c-ok); color: var(--c-on-ok, #06230f); }
+.btn.danger { background: var(--c-err); color: var(--c-on-err, #fff); }
+.btn.danger:hover { filter: brightness(1.1); }
+.btn.ghost.danger, .btn.outline-danger { background: transparent;
+  border-color: var(--c-err); color: var(--c-err); }
+.btn.ghost.danger:hover, .btn.outline-danger:hover { background: var(--c-err);
+  color: var(--c-on-err, #fff); filter: none; }
+.btn.warn { background: var(--c-warn); color: var(--c-on-warn, #1a1204); }
+.btn.sm { padding: 5px 12px; min-height: 0; font-size: 12px; border-radius: 6px; }
+.btn.sm .ico { font-size: 11px; }
+.btn.block { display: block; width: 100%; text-align: center; }
 
 /* ── 文章/阅读排版 (blog 等长文页共用) ─────────────────── */
 .card h1 { font-size: var(--fs-2xl); font-weight: 800;
