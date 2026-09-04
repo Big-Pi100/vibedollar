@@ -518,41 +518,62 @@
     stopReq: false,  // Pause 请求 — 批间检查
   };
 
-  // 默认评分 prompt (2026-09-06 对齐系统侧 llm_scorer 三段判定 —
-  // 目标人群判据引用【供需结构】, 供需背景由 engCallLLM 动态注入 [SD_CTX])
-  var ENG_DEFAULT_PROMPT =
+  // ── 评分请求三段组装 (2026-09-06 用户定稿) ──────────
+  //   SYS_CORE 固定契约 (代码内, 不可编辑 — 评分标准 + 输出格式与
+  //     engHandleResp 解析 / vibe_submit_score 扣费绑定)
+  //   + [SUPPLY/DEMAND STRUCTURE] 动态注入 (sd_json 供需四段)
+  //   + [USER GUIDANCE] 用户补充要点 (engPrompt 文本框, 唯一可编辑区)
+  var ENG_SYS_CORE =
     'You are a customer-research analyst. Given a product\'s supply/demand ' +
-    'structure (injected as [SUPPLY/DEMAND]) and a Reddit post, judge in three steps:\n' +
-    'STEP 1 - Is the AUTHOR the target audience? They are if they fit the DEMAND-SIDE ' +
-    'profile (people currently struggling with the problem / actively investing time, ' +
-    'money or effort toward the outcome the product serves), or if the post itself ' +
-    'expresses that need (complaint, looking for a solution, asking for recommendations).\n' +
-    'STEP 2 - Can this product\'s supply satisfy that need? Is the author\'s concrete ' +
-    'situation exactly the scenario the product serves?\n' +
+    'structure and a Reddit post, judge in three steps:\n' +
+    'STEP 1 - Is the AUTHOR the target audience? They are if they fit the ' +
+    'DEMAND-SIDE profile (people currently struggling with the problem / actively ' +
+    'investing time, money or effort toward the outcome the product serves), or if ' +
+    'the post itself expresses that need (complaint, looking for a solution, asking ' +
+    'for recommendations).\n' +
+    'STEP 2 - Can this product\'s supply satisfy that need? Is the author\'s ' +
+    'concrete situation exactly the scenario the product serves?\n' +
     'STEP 3 - Score.\n\n' +
-    'RELEVANT even if the post never mentions the product: author shows off / asks for ' +
-    'feedback on something they are actively building/doing in that scenario, shares ' +
-    'experience, or discusses the problem — they are a potential customer. Do NOT require ' +
-    'the words tracking/ASO/rank. Only mark irrelevant on solid evidence the author is ' +
-    'outside the demand-side scenario (pure web/SaaS with no store app, chrome extension, ' +
-    'steam game, shopify store owner, agencies, jobs, news, politics, non-actors).\n\n' +
-    'Score 0-100: 85-100 = demand-side scenario explicit + post expresses the pain/need; ' +
-    '60-84 = author clearly in demand-side audience actively investing (potential customer); ' +
-    '30-59 = borderline/tangential; 0-29 = irrelevant or out of scope.\n' +
-    'Reply ONLY with a JSON array, one object per post, in the same order: ' +
+    'Relevant even if the post never mentions the product: author shows off / asks ' +
+    'for feedback on something they are actively building/doing in that scenario, ' +
+    'shares experience, or discusses the problem — they are a potential customer. ' +
+    'Only mark irrelevant on solid evidence the author is outside the demand-side ' +
+    'scenario (pure web/SaaS with no store app, chrome extension, steam game, ' +
+    'shopify store owner, agencies, jobs, news, politics, non-actors).\n\n' +
+    'SCORING (fixed, maps to billing by verdict):\n' +
+    '  85-100 = demand-side scenario explicit + post expresses the pain/need\n' +
+    '  60-84  = author clearly in demand-side audience actively investing (potential customer)\n' +
+    '  30-59  = borderline/tangential\n' +
+    '  0-29   = irrelevant or out of scope\n\n' +
+    'OUTPUT (fixed contract — must not change):\n' +
+    'Reply ONLY with a JSON array, one object per post, in the same order:\n' +
     '[{"verdict":"relevant|irrelevant","score":0-100,"reason":"one short line explaining author-prospect fit"}]';
+
+  // 用户补充要点 (engPrompt) 迁移: 旧默认全文已被 SYS_CORE 取代 — 检测到
+  // 旧默认/上一版模板全文则清空 (内容已固化进 SYS_CORE); 自定义保留为补充
+  var ENG_LEGACY_PROMPT_MARKS = [
+    'A product description is given',
+    'Reply ONLY with a JSON array, one object per post, in the same order', // 上一版整段模板
+    '[{"verdict":"relevant|irrelevant","score":0-100,"reason":"one short line explaining author-prospect fit"}]',
+  ];
 
   function engLoadCfg() {
     try {
       var raw = sessionStorage.getItem(ENG_KEY);
       if (raw) eng.cfg = JSON.parse(raw);
     } catch (e) { eng.cfg = null; }
-    // 2026-09-06: 旧默认 prompt 自动升级 → 新三段模板 (保留 key/model/url);
-    // 用户自定义改写过的 (非旧默认) 不动 — 旧默认特征短语 "A product description is given"
-    if (eng.cfg && eng.cfg.prompt &&
-        eng.cfg.prompt.indexOf('A product description is given') !== -1) {
-      eng.cfg.prompt = ENG_DEFAULT_PROMPT;
-      try { sessionStorage.setItem(ENG_KEY, JSON.stringify(eng.cfg)); } catch (e2) { /* ignore */ }
+    // 2026-09-06: 旧版 prompt (整段模板) 迁移 — SYS_CORE 已固化评分标准与
+    // 输出格式; 检测到旧模板全文 → prompt 置空 (供需/契约由组装层提供)
+    if (eng.cfg && eng.cfg.prompt) {
+      var p = eng.cfg.prompt;
+      var legacy = ENG_LEGACY_PROMPT_MARKS.some(function (m) {
+        return p.indexOf(m) !== -1;
+      });
+      // 仅当 prompt 接近整段模板长度时视为旧默认 (短自定义补充不误伤)
+      if (legacy && p.length > 300) {
+        eng.cfg.prompt = '';
+        try { sessionStorage.setItem(ENG_KEY, JSON.stringify(eng.cfg)); } catch (e2) { /* ignore */ }
+      }
     }
   }
   function engSaveCfg(c) {
@@ -719,9 +740,13 @@
       if (meta) {
         var pn = eng.cfg.provider === 'custom' ? 'Custom · ' + esc(eng.cfg.url)
           : (engProviderById(eng.cfg.provider) || {}).name || eng.cfg.provider;
-        var prShort = eng.cfg.prompt ? String(eng.cfg.prompt).slice(0, 64) + '…' : '';
+        var hasSd = !!(state.curSub && state.curSub.sd_json);
+        var notes = (eng.cfg.prompt && eng.cfg.prompt.trim())
+          ? '<br>notes: ' + esc(String(eng.cfg.prompt).slice(0, 64)) + '…' : '';
         meta.innerHTML = '<b>' + esc(pn) + '</b> · <b>' + esc(eng.cfg.model) + '</b>' +
-          (prShort ? '<br>prompt: ' + esc(prShort) : '') +
+          '<br><span class="' + (hasSd ? 'src-manual' : 'src-auto') + '">' +
+          esc(hasSd ? T('eng.sdInjected') : T('eng.sdMissing')) + '</span>' +
+          notes +
           '<br>' + esc(T('eng.autoHint'));
       }
     } else {
@@ -729,7 +754,10 @@
       if (run) run.style.display = 'none';
       engPopulateProviders();
       var pr = $('engPrompt');
-      if (pr && !pr.value.trim()) pr.value = ENG_DEFAULT_PROMPT;
+      // 用户补充要点 — 默认留空 (评分标准/输出格式在固定契约里)
+      if (pr && !pr.value.trim()) pr.value = (eng.cfg && eng.cfg.prompt) || '';
+      var ph = $('engPrompt');
+      if (ph) ph.placeholder = T('eng.promptPh');
     }
   }
 
@@ -749,7 +777,7 @@
         pm.url = cu;
         pm.id = 'custom';
       }
-      var prompt = ($('engPrompt') && $('engPrompt').value || '').trim() || ENG_DEFAULT_PROMPT;
+      var prompt = ($('engPrompt') && $('engPrompt').value || '').trim();
       engSaveCfg({ provider: pm.id, key: key, model: model || pm.model,
         url: pm.url, proto: pm.proto || 'openai', prompt: prompt });
       $('engKey').value = '';
@@ -773,7 +801,9 @@
       engLogClear();
       engPopulateProviders(eng.cfg ? eng.cfg.provider : 'deepseek');
       var pr = $('engPrompt');
-      if (pr) pr.value = (eng.cfg && eng.cfg.prompt) || ENG_DEFAULT_PROMPT;
+      if (pr) pr.value = (eng.cfg && eng.cfg.prompt) || '';
+      var ph = $('engPrompt');
+      if (ph) ph.placeholder = T('eng.promptPh');
       var m = $('engModel');
       if (m) m.value = (eng.cfg && eng.cfg.model) || '';
       eng.cfg = null;
@@ -974,21 +1004,20 @@
     });
   }
 
-  // ── LLM 调用 (2026-09-06: 供需 context 注入 — 对齐系统侧 llm_scorer) ──
+  // ── LLM 调用 (2026-09-06 v2: 三段组装 — SYS_CORE + 供需注入 + 用户要点) ──
   async function engCallLLM(batch, product, cfg) {
     if (!cfg) return null;
     var prov = engProviderById(cfg.provider) || { proto: 'openai', url: cfg.url, model: cfg.model, name: cfg.provider };
     var model = cfg.model || prov.model || 'deepseek-chat';
     var url = (cfg.url && !provIsPreset(cfg.provider)) ? cfg.url : prov.url;
-    var sys = (cfg.prompt && cfg.prompt.trim()) || ENG_DEFAULT_PROMPT;
-    // 供需背景 (product_subs.sd_json — list_subs 下发, curSub 持有):
-    // 注入四段 → 目标人群/痛点判据 (无 sd_json 则退回仅 product)
-    var sd = {};
+    // ① 固定契约 (评分标准 + 输出格式 — 不可编辑)
+    var sys = ENG_SYS_CORE;
+    // ② 供需背景 (curSub.sd_json — list_subs 下发; 缺失则退回仅 product)
+    var sd = null;
     try {
-      if (state.curSub && state.curSub.sd_json) sd = JSON.parse(state.curSub.sd_json) || {};
-    } catch (e) { sd = {}; }
-    var hasSd = sd && (sd.demand_side || sd.demand_pain || sd.supply_side);
-    if (hasSd) {
+      if (state.curSub && state.curSub.sd_json) sd = JSON.parse(state.curSub.sd_json) || null;
+    } catch (e) { sd = null; }
+    if (sd && (sd.demand_side || sd.demand_pain || sd.supply_side)) {
       sys += '\n\n[SUPPLY/DEMAND STRUCTURE]\nproduct: ' + product +
         '\nsupply side: ' + (sd.supply_side || '') +
         '\ndemand side (target audience): ' + (sd.demand_side || '') +
@@ -997,7 +1026,11 @@
     } else {
       sys += '\n\n[PRODUCT]\n' + product;
     }
-    // 固定前缀 → DeepSeek context cache 命中 (与系统侧同策略)
+    // ③ 用户补充要点 (engPrompt 文本框 — 唯一可编辑区, 可空)
+    var userNotes = (cfg.prompt && cfg.prompt.trim()) || '';
+    if (userNotes) {
+      sys += '\n\n[USER GUIDANCE]\n' + userNotes;
+    }
     var user = 'POSTS:\n' + batch.map(function (b, i) {
       return (i + 1) + '. title: ' + b.title + '\n   body: ' + (b.body || '(no body)');
     }).join('\n\n');
@@ -1100,6 +1133,17 @@
     state.curSub = s;
     state.recycled = [];
     state.deliveredHist = [];
+    // 2026-09-06 (供需注入保障): 会话缓存可能拿到无 sd_json 的旧 subs —
+    // 缺则静默刷新一次 list_subs 补齐 (curSub 引用同对象, 评分即拿到供需)
+    if (!s.sd_json) {
+      loadSubs(true).then(function () {
+        if (!state.curSub) return;
+        state.subs.forEach(function (x) {
+          if (x.id === state.curSub.id && x.sd_json) state.curSub.sd_json = x.sd_json;
+        });
+        engRender();
+      });
+    }
     state.curStats = s.stats ? {
       new: s.stats.new != null ? s.stats.new : (Number(s.new_leads || 0)),
       sent: s.stats.sent != null ? s.stats.sent : 0,
