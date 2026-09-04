@@ -27,15 +27,11 @@
     subTimer: null,
     curSub: null,        // 当前订阅 {id, product, ...}
     curStats: null,      // 后端库存 {new,sent,delivered,rejected}
-    queue: [],           // 本批已领取待评分候选 (sent)
-    related: [],         // 管道判 relevant 已自动提交 (本次会话)
     recycled: [],        // 管道判 irrelevant 已自动提交 (本次会话, 可恢复)
     deliveredHist: [],   // 历史交付 (vibe_delivered)
     loadError: false,
-    fetching: false,
   };
 
-  var els = {};
   var mcp = null;
 
   // ── 工具 ─────────────────────────────────────────────
@@ -46,11 +42,6 @@
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  }
-  function copyObj(obj) {
-    var out = {};
-    if (obj) Object.keys(obj).forEach(function (k) { out[k] = obj[k]; });
-    return out;
   }
   function normUrl(u) {
     u = String(u || '');
@@ -317,7 +308,6 @@
     state.apiKey = '';
     state.subs = [];
     state.curSub = null;
-    state.queue = [];
     state.recycled = [];
     stopSubTimer();
     try {
@@ -460,8 +450,6 @@
     cfg: null,       // {provider,key,model,url,proto,prompt}
     running: false,
     stopReq: false,  // Pause 请求 — 批间检查
-    relN: 0,         // 本会话管道累计相关
-    irrN: 0,         // 本会话管道累计不相关
   };
 
   // 默认评分 prompt (英文 — 用户可在 engPrompt 自由改写)
@@ -784,8 +772,6 @@
             ' — ' + (e1.err || ''));
         }
         if (relN + irrN > 0) {
-          eng.relN += relN;
-          eng.irrN += irrN;
           engLogLine('ok', T('eng.done', { rel: relN, irr: irrN }));
           recordRecycle(batch, results, r.errors);
           if (state.curStats) {
@@ -1007,11 +993,8 @@
     if (!s) { await loadSubs(true); state.subs.forEach(function (x) { if (x.id === sid) s = x; }); }
     if (!s) return;
     state.curSub = s;
-    state.queue = [];
     state.recycled = [];
     state.deliveredHist = [];
-    eng.relN = 0;
-    eng.irrN = 0;
     state.curStats = s.stats ? {
       new: s.stats.new != null ? s.stats.new : (Number(s.new_leads || 0)),
       sent: s.stats.sent != null ? s.stats.sent : 0,
