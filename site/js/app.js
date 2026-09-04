@@ -160,7 +160,9 @@
       ['auth-register', 'auth.register'], ['subNewTitle', 'sub.new'],
       ['subNewDesc', 'sub.new'], ['subDescLbl', 'sub.descLabel'],
       ['sub-desc-hint', 'sub.descHint'], ['sub-comp-lbl', 'sub.competitorKw'],
-      ['sub-create', 'sub.create'],
+      ['sub-create', 'sub.create'], ['sideEyebrow', 'side.eyebrow'],
+      ['sideNew', 'side.new'], ['sideLogout', 'top.logout'],
+      ['subEmptyTitle', 'sub.empty'],
     ];
     map.forEach(function (pair) {
       var el = $(pair[0]);
@@ -178,9 +180,9 @@
     else if ($('view-subs') && $('view-subs').classList.contains('on')) renderSubs();
   };
 
-  // ── 顶部统计条 (余额/配额) ───────────────────────────
+  // ── 侧栏统计 (余额/配额 — 左栏) ─────────────────────
   function renderTopStats() {
-    var el = $('topStats');
+    var el = $('sideStats');
     if (!el) return;
     if (!state.apiKey) { el.innerHTML = ''; return; }
     var b = state.balance || {};
@@ -190,24 +192,51 @@
     var qUsed = q.used != null ? q.used : '–';
     var qLimit = q.limit != null ? q.limit : '–';
     var out =
-      '<span class="stat">' + esc(T('top.tier')) + ' <b>' + tier + '</b></span>' +
-      '<span class="stat">' + esc(T('top.balance')) + ' <b>$' + credit + '</b></span>' +
-      '<span class="stat">' + esc(T('top.quota')) + ' <b>' + esc(qUsed) + '/' + esc(qLimit) + '</b></span>' +
-      '<button class="btn ghost sm" id="top-logout">' + esc(T('top.logout')) + '</button>';
+      '<div class="side-stat"><div class="lbl">' + esc(T('top.tier')) + '</div><div class="val">' + tier + '</div></div>' +
+      '<div class="side-stat"><div class="lbl">' + esc(T('top.balance')) + '</div><div class="val">$' + credit + '</div></div>' +
+      '<div class="side-stat"><div class="lbl">' + esc(T('top.quota')) + '</div><div class="val">' + esc(qUsed) + '/' + esc(qLimit) + '</div></div>' +
+      '<div class="side-stat"><div class="lbl">' + esc(T('quota.wallet')) + '</div><div class="val">' + (q.wallet != null ? esc(q.wallet) : '–') + '</div></div>';
     el.innerHTML = out;
-    var lo = $('top-logout');
-    if (lo) lo.addEventListener('click', logout);
   }
 
-  // ── 视图切换 ─────────────────────────────────────────
+  // ── 视图切换 (auth/subs/wb + 左右栏 + 骨架屏) ───────
+  function showSkeleton(on) {
+    var sk = $('skeleton');
+    if (sk) sk.classList.toggle('on', !!on);
+  }
   function showView(name) {
     ['auth', 'subs', 'wb'].forEach(function (v) {
       var el = $('view-' + v);
       if (el) el.classList.toggle('on', v === name);
     });
+    // 左右栏: auth 显示引导 / 登录后显示订阅导航
+    var auth = name === 'auth';
+    var sa = $('sideAuth'), sm = $('sideMain');
+    if (sa) sa.style.display = auth ? '' : 'none';
+    if (sm) sm.style.display = auth ? 'none' : '';
+    showSkeleton(false);
   }
 
   // ── Key 门 ───────────────────────────────────────────
+  var DASH_CACHE_KEY = 'vibedollar_app_dash';
+  var DASH_CACHE_MS = 15000; // 15s — 打开/切回时先用缓存渲染再刷新
+
+  function cachedDash() {
+    try {
+      var raw = sessionStorage.getItem(DASH_CACHE_KEY);
+      if (!raw) return null;
+      var c = JSON.parse(raw);
+      if (c && c.t && (Date.now() - c.t) < DASH_CACHE_MS && c.subs) return c;
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+  function storeDashCache() {
+    try {
+      sessionStorage.setItem(DASH_CACHE_KEY, JSON.stringify({
+        t: Date.now(), balance: state.balance, subs: state.subs }));
+    } catch (e) { /* ignore */ }
+  }
+
   function gate() {
     var key = '';
     try { key = sessionStorage.getItem(KEY_STORAGE) || ''; } catch (e) { /* ignore */ }
@@ -217,8 +246,47 @@
       applyLang();
       return;
     }
-    initMcp().then(loadDashboard).catch(function (err) {
-      // 重试耗尽 (网络持续不可达) — 显性错误, 不空白 (2026-09-03)
+    // 有缓存先渲染 (秒开), 后台刷新; 无缓存显示骨架屏
+    var cached = cachedDash();
+    if (cached) {
+      state.balance = cached.balance || null;
+      state.subs = cached.subs || [];
+      showView('subs');
+      applyLang();
+      renderSubs();
+      renderTopStats();
+      refreshDashboard();
+    } else {
+      showView('auth');
+      showSkeleton(true);
+      refreshDashboard();
+    }
+  }
+
+  function refreshDashboard() {
+    initMcp().then(function () {
+      // 并发: balance + subs 同时请求 (原串行 ~2x 等待)
+      return Promise.all([
+        call('vibe_balance', {}).catch(function () { return null; }),
+        call('vibe_list_subs', {}).catch(function () { return null; }),
+      ]).then(function (rs) {
+        var bal = rs[0], r = rs[1];
+        if (bal && bal.ok) state.balance = bal;
+        if (r && r.ok) {
+          state.subs = (r.data && r.data.subscriptions) || [];
+          state.loadError = false;
+        } else {
+          state.loadError = true;
+        }
+        storeDashCache();
+        showView('subs');
+        applyLang();
+        renderSubs();
+        renderTopStats();
+        startSubTimer();
+      });
+    }).catch(function (err) {
+      // MCP 连接失败 — 有缓存则提示重试条, 无缓存回 auth 显性错误
       showView('auth');
       applyLang();
       setMsg('auth-msg',
@@ -232,20 +300,23 @@
     if (!key) { setMsg('auth-msg', T('auth.needKey'), true); return; }
     state.apiKey = key;
     try { sessionStorage.setItem(KEY_STORAGE, key); } catch (e) { /* ignore */ }
+    showSkeleton(true);
     initMcp().then(function () {
       return call('vibe_balance', {}).then(function (r) {
         if (r && r.ok) {
           state.balance = r;
           applyLang();
-          loadDashboard();
+          refreshDashboard();
         } else {
           // key 无效
+          showSkeleton(false);
           setMsg('auth-msg', T('auth.invalid'), true);
           state.apiKey = '';
           try { sessionStorage.removeItem(KEY_STORAGE); } catch (e2) { /* ignore */ }
         }
       });
     }).catch(function (err) {
+      showSkeleton(false);
       setMsg('auth-msg', T('net.failed') + ' — ' + ((err && err.message) || ''), true);
     });
   }
@@ -258,6 +329,7 @@
     stopSubTimer();
     try {
       sessionStorage.removeItem(KEY_STORAGE);
+      sessionStorage.removeItem(DASH_CACHE_KEY);
     } catch (e) { /* ignore */ }
     $('auth-key').value = '';
     setMsg('auth-msg', '');
@@ -266,25 +338,13 @@
   }
 
   // ── 订阅管理 ─────────────────────────────────────────
-  async function loadDashboard() {
-    stopSubTimer();
-    try {
-      var bal = await call('vibe_balance', {});
-      if (bal && bal.ok) state.balance = bal;
-    } catch (e) { /* ignore */ }
-    await loadSubs();
-    showView('subs');
-    renderTopStats();
-    applyLang();
-    startSubTimer();
-  }
-
   async function loadSubs(silent) {
     try {
       var r = await call('vibe_list_subs', {});
       if (r && r.ok) {
         state.subs = (r.data && r.data.subscriptions) || [];
         state.loadError = false;
+        storeDashCache();
         renderSubs();
       } else if (!silent) {
         state.loadError = true;
@@ -298,45 +358,46 @@
     }
   }
 
+  // 左栏订阅导航
   function renderSubs() {
-    var list = $('sub-list');
+    var list = $('subList');
     if (!list) return;
     var count = state.subs.length;
-    $('sub-subcount').textContent = count + ' ' + T('sub.count');
-    if (state.loadError && !state.subs.length) {
-      // 首载网络失败 — 显性错误 + 重试 (2026-09-03)
-      list.innerHTML = '<div class="empty"><b>' + esc(T('net.failed')) + '</b>' +
-        '<button class="btn sm" style="margin-top:10px" id="sub-retry">' +
-        esc(T('common.retry')) + '</button></div>';
-      var rb = $('sub-retry');
-      if (rb) rb.addEventListener('click', function () {
-        state.loadError = false;
-        list.innerHTML = '<div class="empty"><b>' + esc(T('common.loading')) + '</b></div>';
-        loadSubs(true);
-      });
-      return;
-    }
-    if (!state.subs.length) {
-      list.innerHTML = '<div class="empty"><b>' + esc(T('sub.empty')) + '</b></div>';
+    var sc = $('sub-subcount');
+    if (sc) sc.textContent = count + ' ' + T('sub.count');
+    var emptyEl = $('subEmpty');
+    if (emptyEl) emptyEl.style.display = count ? 'none' : '';
+    if (!count) {
+      if (state.loadError) {
+        list.innerHTML = '<div class="empty" style="padding:14px"><b>' + esc(T('net.failed')) + '</b>' +
+          '<button class="btn sm" style="margin-top:8px" id="sub-retry">' +
+          esc(T('common.retry')) + '</button></div>';
+        var rb = $('sub-retry');
+        if (rb) rb.addEventListener('click', function () {
+          state.loadError = false;
+          list.innerHTML = '<div class="empty" style="padding:14px"><b>' + esc(T('common.loading')) + '</b></div>';
+          loadSubs(true);
+        });
+      } else {
+        list.innerHTML = '<div class="empty" style="padding:14px"><b>' + esc(T('sub.empty')) + '</b></div>';
+      }
       return;
     }
     list.innerHTML = state.subs.map(function (s) {
       var st = s.status === 'active' ? 'active' : (s.status === 'cancelled' ? 'cancelled' : 'pending');
       var stTxt = s.status === 'active' ? T('sub.active') : (s.status === 'cancelled' ? T('sub.cancelled') : T('sub.pending'));
-      var lastRun = s.last_run_at ? fmt(s.last_run_at) : T('sub.never');
       var newLeads = Number(s.new_leads || 0);
-      return '<div class="subcard" data-sid="' + s.id + '">' +
-        (newLeads > 0 && s.status === 'active' ? '<span class="badge-new">' + newLeads + ' ' + esc(T('lead.inPool')) + '</span>' : '') +
-        '<div class="p">' + esc(s.product) + '</div>' +
-        '<div class="meta">' +
+      var on = state.curSub && state.curSub.id === s.id ? ' on' : '';
+      return '<button class="subnav-item' + on + '" data-sid="' + s.id + '">' +
+        '<span class="n-name">' + esc(s.product) +
+        (newLeads > 0 && s.status === 'active' ? '<span class="n-new">' + newLeads + '</span>' : '') +
+        '</span>' +
+        '<span class="n-meta">' +
         '<span class="st ' + st + '">' + esc(stTxt) + '</span>' +
-        ' · ' + esc(T('sub.newLeads')) + ': <b>' + newLeads + '</b>' +
-        ' · ' + esc(T('sub.totalLeads')) + ': <b>' + esc(s.total_leads != null ? s.total_leads : '–') + '</b>' +
-        '<br>' + esc(T('sub.lastRun')) + ': <b>' + esc(lastRun) + '</b>' +
-        ' · ' + esc(T('sub.createdAt')) + ': ' + esc(fmt(s.created_at)) +
-        '</div></div>';
+        '<span>' + esc(T('sub.newLeads')) + ': <b>' + newLeads + '</b></span>' +
+        '</span></button>';
     }).join('');
-    list.querySelectorAll('.subcard').forEach(function (card) {
+    list.querySelectorAll('.subnav-item').forEach(function (card) {
       card.addEventListener('click', function () {
         var sid = Number(card.getAttribute('data-sid'));
         openWorkbench(sid);
@@ -412,11 +473,18 @@
       delivered: s.stats.delivered != null ? s.stats.delivered : 0,
       rejected: s.stats.rejected != null ? s.stats.rejected : 0,
     } : null;
+    showSkeleton(true);
+    // 左侧导航高亮当前订阅
+    var items = document.querySelectorAll('.subnav-item');
+    for (var i = 0; i < items.length; i++) {
+      items[i].classList.toggle('on', Number(items[i].getAttribute('data-sid')) === sid);
+    }
     showView('wb');
     applyLang();
     renderWorkbench();
     loadDelivered();
     await fetchLeads();
+    showSkeleton(false);
   }
 
   function renderWorkbench() {
@@ -478,6 +546,8 @@
   function backToSubs() {
     state.curSub = null;
     state.leads = [];
+    var items = document.querySelectorAll('.subnav-item');
+    for (var i = 0; i < items.length; i++) items[i].classList.remove('on');
     showView('subs');
     loadSubs(true);
     renderTopStats();
@@ -836,6 +906,15 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') closeDrawer();
     });
+    var sn = $('sideNew');
+    if (sn) sn.addEventListener('click', function () {
+      // 左栏"新建" → 切到 subs 视图并聚焦描述框
+      backToSubs();
+      var d = $('sub-desc');
+      if (d) d.focus();
+    });
+    var sl = $('sideLogout');
+    if (sl) sl.addEventListener('click', logout);
   }
 
   function init() {
@@ -850,8 +929,7 @@
       // lang.js 缺失 — 兜底 en
       window.VibeLang = { get: function () { return 'en'; }, t: function (k) { return k; } };
     }
-    // 语言文案由 lang.js 就绪后 onVibeLang 触发 (本文件顶部已注册);
-    // 初次按当前语言填充静态文案
+    // 初始无 key 时直接显示 auth (sideMain 隐藏由 showView 管)
     applyLang();
     gate();
   }

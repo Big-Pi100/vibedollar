@@ -114,4 +114,7 @@ window.VibeLangTexts = {
   'ft.support': { zh: "支持", en: "Support" },
   'ft.terms': { zh: "服务条款", en: "Terms of Service" },
   'ft.privacy': { zh: "隐私政策", en: "Privacy Policy" },
+  'side.eyebrow': { zh: "你的订阅", en: "your subscriptions" },
+  'side.new': { zh: "新建订阅", en: "New subscription" },
+  'quota.wallet': { zh: "钱包", en: "Wallet" }
 };
