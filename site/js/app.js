@@ -811,13 +811,22 @@
   }
 
   // ── 抽屉 ─────────────────────────────────────────────
+  // 2026-09-04 UI/UX review B3: 焦点管理 + Esc 关闭 (dialog 语义)
+  var _drawerLastFocus = null;
   function openDrawer() {
+    _drawerLastFocus = document.activeElement;
     $('overlay').classList.add('on');
     $('drawer').classList.add('on');
+    var c = $('dClose');
+    if (c) { try { c.focus(); } catch (e) {} }
   }
   function closeDrawer() {
     $('overlay').classList.remove('on');
     $('drawer').classList.remove('on');
+    if (_drawerLastFocus && document.contains(_drawerLastFocus)) {
+      try { _drawerLastFocus.focus(); } catch (e) {}
+    }
+    _drawerLastFocus = null;
   }
 
   // ── 余额轻刷新 ───────────────────────────────────────

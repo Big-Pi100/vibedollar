@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -13,15 +13,25 @@
     --accent:#7c6cf0; --accent2:#a59bfa; --ok:#2ecc71; --err:#ff6b6b;
     --warn:#f5b942; --panel:#151827; --panel2:#10131c;
     --blue:#6ea8fe; --teal:#3ec9c0; --amber:#f5b942;
+    /* 2026-09-04 UI/UX review: token 鍖栭噸澶嶅師濮?hex (搂6 color-semantic) */
+    --fg-strong:#fff; --link:#c4b5fd; --input-bg:#0b0d13;
+    --soft-border:#ffffff12; --ok-bg:#0e2b1a; --ok-line:#2ecc7166; --ok-fg:#8ff0b8;
+    --err-bg:#2b1116; --err-line:#ff6b6b66; --err-fg:#ffa8a3;
+    --warn-soft:#f5b94222; --warn-line:#f5b94255;
+    --drawer-bg:#141724; --drawer-hd:#1a1e30; --drawer-border:#2b2f4a;
+    --skel1:#141724; --skel2:#1c2035; --bar:#171a26f2; --overlay:rgba(4,6,12,.7);
   }
   * { box-sizing:border-box; margin:0; padding:0; }
   body { background:var(--bg); color:var(--fg); font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Roboto,Helvetica,Arial,sans-serif; }
+  /* 2026-09-04 UI/UX review A1: 閿洏鍙鐒︾偣鐜?鈥?淇濈暀杈撳叆妗?border 鑱氱劍, 涓嶅啀瑁?outline:none */
+  :focus-visible { outline:2px solid var(--accent2); outline-offset:2px; }
+  input:focus, textarea:focus, select:focus { border-color:var(--accent); }
   header.site { border-bottom:1px solid var(--border); background:rgba(15,17,23,.92); position:sticky; top:0; z-index:20; }
   header.site .container { max-width:1100px; margin:0 auto; padding:14px 20px; display:flex; justify-content:space-between; align-items:center; }
-  .brand { color:#fff; text-decoration:none; font-weight:800; font-size:18px; letter-spacing:-.3px; }
+  .brand { color:var(--fg-strong); text-decoration:none; font-weight:800; font-size:18px; letter-spacing:-.3px; }
   .brand span { color:var(--accent); }
-  header.site nav a { color:#c4b5fd; margin-left:14px; text-decoration:none; font-size:14px; }
-  header.site nav a:hover { color:#fff; }
+  header.site nav a { color:var(--link); margin-left:14px; text-decoration:none; font-size:14px; }
+  header.site nav a:hover { color:var(--fg-strong); }
   .wrap { max-width:1100px; margin:0 auto; padding:28px 20px 80px; }
   h1 { font-size:26px; color:#fff; }
   .sub { color:var(--muted); margin:4px 0 22px; }
@@ -32,29 +42,30 @@
   .topline { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:20px; }
   .statbar { display:flex; gap:10px; flex-wrap:wrap; }
   .stat { border:1px solid var(--border); border-radius:10px; padding:6px 14px; font-size:13px; color:var(--muted); background:var(--panel2); }
-  .stat b { color:#fff; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; }
+  .stat b { color:var(--fg-strong); font-family:ui-monospace,SFMono-Regular,Consolas,monospace; }
   /* auth card */
   .card { border:1px solid var(--border); border-radius:12px; padding:26px; background:linear-gradient(180deg,#151827,#10131c); max-width:640px; margin-bottom:20px; }
-  .card h2 { font-size:18px; margin-bottom:6px; color:#fff; }
+  .card h2 { font-size:18px; margin-bottom:6px; color:var(--fg-strong); }
   .card p { color:var(--muted); font-size:14px; margin-bottom:12px; }
   label { display:block; font-size:13px; color:var(--muted); margin:12px 0 6px; }
   input[type=text], textarea, input[type=password] {
     width:100%; max-width:640px; padding:10px 12px; border-radius:8px; border:1px solid var(--border);
-    background:#0b0d13; color:var(--fg); font-size:14px; font-family:inherit;
+    background:var(--input-bg); color:var(--fg); font-family:inherit;
+    /* 2026-09-04 UI/UX review A3: 16px 闃?iOS 鑱氱劍鑷姩缂╂斁 */
+    font-size:16px;
   }
   textarea { min-height:84px; resize:vertical; }
-  input:focus, textarea:focus { outline:none; border-color:var(--accent); }
   .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:12px; }
-  .btn { display:inline-block; padding:9px 18px; border-radius:8px; border:1px solid transparent; cursor:pointer; font-weight:600; font-size:14px; background:var(--accent); color:#fff; text-decoration:none; font-family:inherit; }
+  .btn { display:inline-block; padding:9px 18px; border-radius:8px; border:1px solid transparent; cursor:pointer; font-weight:600; font-size:14px; background:var(--accent); color:var(--fg-strong); text-decoration:none; font-family:inherit; }
   .btn:hover { filter:brightness(1.1); }
-  .btn:disabled { opacity:.55; cursor:not-allowed; }
+  .btn:disabled { opacity:.5; cursor:not-allowed; }
   .btn.ghost { background:transparent; border-color:var(--border); color:var(--fg); }
   .btn.ok { background:var(--ok); color:#06230f; }
   .btn.danger { background:transparent; border-color:#ff6b6b66; color:var(--err); }
   .btn.sm { padding:5px 11px; font-size:12px; border-radius:6px; }
   .msg { display:none; margin-top:10px; padding:9px 13px; border-radius:8px; font-size:13px; }
-  .msg.ok { display:block; background:#0e2b1a; border:1px solid #2ecc7166; color:#8ff0b8; }
-  .msg.err { display:block; background:#2b1116; border:1px solid #ff6b6b66; color:#ffa8a3; }
+  .msg.ok { display:block; background:var(--ok-bg); border:1px solid var(--ok-line); color:var(--ok-fg); }
+  .msg.err { display:block; background:var(--err-bg); border:1px solid var(--err-line); color:var(--err-fg); }
   .hint { color:var(--muted); font-size:12px; margin-top:5px; }
   .chk { display:inline-flex; align-items:center; gap:6px; color:var(--muted); font-size:13px; cursor:pointer; }
   .chk input { accent-color:var(--accent); }
@@ -65,17 +76,17 @@
   .sub-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:12px; margin-top:8px; }
   .subcard { border:1px solid var(--border); border-radius:12px; background:var(--panel); padding:15px 17px; cursor:pointer; transition:border-color .12s; position:relative; }
   .subcard:hover { border-color:var(--accent); }
-  .subcard .p { font-weight:700; color:#fff; font-size:14.5px; margin-bottom:8px; padding-right:70px; word-break:break-word; }
+  .subcard .p { font-weight:700; color:var(--fg-strong); font-size:14.5px; margin-bottom:8px; padding-right:70px; word-break:break-word; }
   .subcard .meta { color:var(--muted); font-size:12px; line-height:1.8; }
   .subcard .meta b { color:var(--fg); font-family:ui-monospace,SFMono-Regular,Consolas,monospace; }
-  .badge-new { position:absolute; top:12px; right:12px; background:#f5b94222; color:var(--warn); border:1px solid #f5b94255; border-radius:8px; padding:1px 9px; font-size:12px; font-weight:700; font-family:ui-monospace,Consolas,monospace; }
+  .badge-new { position:absolute; top:12px; right:12px; background:var(--warn-soft); color:var(--warn); border:1px solid var(--warn-line); border-radius:8px; padding:1px 9px; font-size:12px; font-weight:700; font-family:ui-monospace,Consolas,monospace; }
   .st { display:inline-block; padding:1px 9px; border-radius:6px; font-size:11px; font-weight:600; }
-  .st.active { background:#2ecc7118; color:#8ff0b8; }
-  .st.cancelled { background:#ffffff10; color:var(--muted); }
+  .st.active { background:#2ecc7118; color:var(--ok-fg); }
+  .st.cancelled { background:var(--soft-border); color:var(--muted); }
   .st.pending { background:#f5b9421a; color:var(--warn); }
   /* workbench header */
   .wb-head { border:1px solid var(--border); border-radius:12px; background:var(--panel); padding:16px 18px; margin-bottom:14px; }
-  .wb-head .product { font-size:17px; font-weight:700; color:#fff; word-break:break-word; }
+  .wb-head .product { font-size:17px; font-weight:700; color:var(--fg-strong); word-break:break-word; }
   .wb-head .row2 { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px; }
   .mini-stats { display:flex; gap:16px; flex-wrap:wrap; margin-top:12px; padding-top:12px; border-top:1px solid var(--border); }
   .mini-stat .lbl { color:var(--muted); font-size:11px; }
@@ -85,49 +96,66 @@
   /* lead cards */
   .lead { border:1px solid var(--border); border-radius:12px; background:var(--panel); padding:13px 15px; margin-bottom:10px; transition:border-color .12s; }
   .lead:hover { border-color:#ffffff22; }
-  .lead .lt { font-weight:600; color:#fff; font-size:14px; cursor:pointer; }
+  .lead .lt { font-weight:600; color:var(--fg-strong); font-size:14px; cursor:pointer; }
   .lead .lt:hover { color:var(--accent2); }
   .lead .lmeta { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-top:7px; font-size:12px; color:var(--muted); }
   .lead .lmeta .tag { display:inline-block; padding:1px 8px; border-radius:6px; font-size:11px; font-weight:600; }
   .tag.tail { background:#6ea8fe1c; color:var(--blue); }
   .tag.competitor { background:#f5b9421c; color:var(--amber); }
   .tag.comment { background:#3ec9c01c; color:var(--teal); }
-  .tag.sub { background:#ffffff10; color:var(--muted); }
-  .scbar { width:110px; height:6px; background:#ffffff12; border-radius:4px; overflow:hidden; display:inline-block; vertical-align:middle; }
+  .tag.sub { background:var(--soft-border); color:var(--muted); }
+  .scbar { width:110px; height:6px; background:var(--soft-border); border-radius:4px; overflow:hidden; display:inline-block; vertical-align:middle; }
   .scbar i { display:block; height:100%; background:var(--accent); }
   .lacts { display:flex; gap:6px; flex-wrap:wrap; margin-top:9px; }
   .sel { display:inline-flex; align-items:center; gap:6px; margin-right:4px; }
   .sel input { accent-color:var(--accent); }
   .lead.done-rel { border-left:3px solid var(--ok); }
-  .lead.done-irr { border-left:3px solid #ff6b6b; opacity:.72; }
+  .lead.done-irr { border-left:3px solid var(--err); opacity:.72; }
   .lead.done-rel .lt, .lead.done-irr .lt { color:var(--muted); }
   /* batch bar */
-  .batchbar { position:sticky; bottom:0; background:#171a26f2; border:1px solid var(--border); border-radius:12px; padding:10px 15px; display:none; align-items:center; gap:10px; flex-wrap:wrap; backdrop-filter:blur(4px); z-index:10; }
+  .batchbar { position:sticky; bottom:0; background:var(--bar); border:1px solid var(--border); border-radius:12px; padding:10px 15px; display:none; align-items:center; gap:10px; flex-wrap:wrap; backdrop-filter:blur(4px); z-index:10; }
   .batchbar.on { display:flex; }
   .batchbar .info { color:var(--muted); font-size:13px; }
   /* drawer */
-  .overlay { position:fixed; inset:0; background:rgba(4,6,12,.7); z-index:40; display:none; }
+  .overlay { position:fixed; inset:0; background:var(--overlay); z-index:40; display:none; }
   .overlay.on { display:block; }
-  .drawer { position:fixed; top:0; right:0; bottom:0; width:min(680px,96vw); background:#141724; border-left:1px solid #2b2f4a; z-index:45; transform:translateX(102%); transition:transform .18s ease; display:flex; flex-direction:column; }
+  .drawer { position:fixed; top:0; right:0; bottom:0; width:min(680px,96vw); background:var(--drawer-bg); border-left:1px solid var(--drawer-border); z-index:45; transform:translateX(102%); transition:transform .18s ease; display:flex; flex-direction:column; }
   .drawer.on { transform:none; }
-  .dhead { display:flex; align-items:center; gap:10px; padding:14px 18px; border-bottom:1px solid var(--border); background:#1a1e30; }
-  .dhead h3 { font-size:14.5px; color:#fff; flex:1; }
-  .dhead .x { background:transparent; border:0; color:var(--muted); font-size:20px; cursor:pointer; }
+  .dhead { display:flex; align-items:center; gap:10px; padding:14px 18px; border-bottom:1px solid var(--border); background:var(--drawer-hd); }
+  .dhead h3 { font-size:14.5px; color:var(--fg-strong); flex:1; }
+  /* 2026-09-04 UI/UX review A2: 鍏抽棴閽墿澶у懡涓尯 */
+  .dhead .x { background:transparent; border:0; color:var(--muted); font-size:20px; cursor:pointer; width:36px; height:36px; line-height:1; border-radius:6px; display:flex; align-items:center; justify-content:center; }
+  .dhead .x:hover { background:var(--soft-border); color:var(--fg); }
   .dbody { flex:1; overflow-y:auto; padding:16px 20px 26px; font-size:13.5px; }
   .fld { font-size:11px; color:var(--muted); letter-spacing:.08em; text-transform:uppercase; margin:14px 0 5px; font-weight:600; }
   .fld:first-child { margin-top:0; }
   pre.body { white-space:pre-wrap; word-break:break-word; font-size:13px; line-height:1.75; color:#d6d9e4; font-family:inherit; }
   a { color:var(--accent2); }
-  .empty { border:1px dashed #2b2f4a; border-radius:12px; padding:24px; color:var(--muted); text-align:center; }
+  .empty { border:1px dashed var(--drawer-border); border-radius:12px; padding:24px; color:var(--muted); text-align:center; }
   .empty b { display:block; color:var(--fg); font-size:14px; margin-bottom:4px; }
-  .skel { border:1px solid var(--border); border-radius:12px; height:60px; margin-bottom:10px; background:linear-gradient(90deg,#141724 25%,#1c2035 50%,#141724 75%); background-size:200% 100%; animation:sh 1.2s infinite; }
+  .skel { border:1px solid var(--border); border-radius:12px; height:60px; margin-bottom:10px; background:linear-gradient(90deg,var(--skel1) 25%,var(--skel2) 50%,var(--skel1) 75%); background-size:200% 100%; animation:sh 1.2s infinite; }
   @keyframes sh { to { background-position:-200% 0; } }
   footer.site { border-top:1px solid var(--border); margin-top:40px; padding:22px 20px; color:var(--muted); font-size:13px; text-align:center; }
-  footer.site a { color:#c4b5fd; text-decoration:none; }
-  @media (max-width:680px){ .wrap{padding:18px 14px 60px;} .sub-grid{grid-template-columns:1fr;} }
+  footer.site a { color:var(--link); text-decoration:none; }
+  /* 2026-09-04 UI/UX review B6: reduced-motion 閫傞厤 */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration:.01ms !important; animation-duration:.01ms !important; animation-iteration-count:1 !important; }
+  }
+  /* 2026-09-04 UI/UX review A2: 绉诲姩绔Е鎺х洰鏍?鈮?4px */
+  @media (max-width:680px){
+    .wrap{padding:18px 14px 60px;} .sub-grid{grid-template-columns:1fr;}
+    .langsw button { min-height:44px; }
+    .btn.sm { min-height:44px; padding:6px 14px; }
+    .lead .lt { padding:6px 0; }
+    .batchbar .btn { min-height:44px; }
+  }
+  /* skip link (閿洏鐢ㄦ埛) 鈥?2026-09-04 B5 */
+  .skip-link { position:absolute; left:-9999px; top:0; background:var(--accent); color:#fff; padding:8px 14px; border-radius:0 0 8px 0; z-index:100; }
+  .skip-link:focus { left:0; }
 </style>
 </head>
 <body>
+<a class="skip-link" href="#pgTitle" id="skipLink">Skip to content</a>
 <header class="site">
   <div class="container">
     <a class="brand" href="/">vibedollar<span>.</span></a>
@@ -148,19 +176,19 @@
     </div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
       <div class="langsw" id="langSw">
-        <button data-lang="zh">中文</button><button data-lang="en">EN</button>
+        <button data-lang="zh">涓枃</button><button data-lang="en">EN</button>
       </div>
       <div class="statbar" id="topStats"></div>
     </div>
   </div>
 
-  <!-- auth gate (初始可见兜底: JS 异常时仍显示而非空白) -->
+  <!-- auth gate (鍒濆鍙鍏滃簳: JS 寮傚父鏃朵粛鏄剧ず鑰岄潪绌虹櫧) -->
   <div id="view-auth" class="view on">
     <div class="card">
-      <h2 id="authNeedKey">需要 API Key</h2>
+      <h2 id="authNeedKey">闇€瑕?API Key</h2>
       <p id="authDesc">An API key is required to use the workbench.</p>
       <label id="authPasteLbl" for="auth-key">Paste API key</label>
-      <input type="password" id="auth-key" placeholder="vibe_…">
+      <input type="password" id="auth-key" placeholder="vibe_鈥?>
       <div class="row">
         <button class="btn" id="auth-submit">Enter workbench</button>
         <a class="btn ghost" id="auth-register" href="/account.html">Register for a key</a>
@@ -173,7 +201,7 @@
   <div id="view-subs" class="view">
     <div class="card">
       <h2 id="subNewTitle">New subscription</h2>
-      <p id="subNewDesc">Describe your product — the system monitors Reddit and accumulates leads for you.</p>
+      <p id="subNewDesc">Describe your product 鈥?the system monitors Reddit and accumulates leads for you.</p>
       <label id="subDescLbl" for="sub-desc">Product description</label>
       <textarea id="sub-desc" placeholder=""></textarea>
       <div class="hint" id="sub-desc-hint"></div>
@@ -202,18 +230,18 @@
   </div>
 
   <footer class="site">
-    <p>© 2026 vibedollar · <a href="/pricing.html">Pricing</a> · <a href="/terms.html">Terms</a> · <a href="/privacy.html">Privacy</a> · <a href="mailto:support@vibedollar.net">Support</a></p>
+    <p>漏 2026 vibedollar 路 <a href="/pricing.html">Pricing</a> 路 <a href="/terms.html">Terms</a> 路 <a href="/privacy.html">Privacy</a> 路 <a href="mailto:support@vibedollar.net">Support</a></p>
   </footer>
 </div>
 
 <div class="overlay" id="overlay"></div>
-<aside class="drawer" id="drawer">
-  <div class="dhead"><h3 id="dTitle"></h3><button class="x" id="dClose">×</button></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Lead details" tabindex="-1">
+  <div class="dhead"><h3 id="dTitle"></h3><button class="x" id="dClose" aria-label="Close" title="Close (Esc)">脳</button></div>
   <div class="dbody" id="dBody"></div>
 </aside>
 
 <script src="/js/i18n.js?v=20260903f"></script>
 <script src="/js/mcp-client.js?v=20260830c"></script>
-<script src="/js/app.js?v=20260903f"></script>
+<script src="/js/app.js?v=20260904a"></script>
 </body>
 </html>
