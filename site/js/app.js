@@ -518,11 +518,11 @@
     stopReq: false,  // Pause 请求 — 批间检查
   };
 
-  // ── 评分请求三段组装 (2026-09-06 用户定稿) ──────────
+  // ── 评分请求组装 (2026-09-06 用户定稿 v3) ────────────
   //   SYS_CORE 固定契约 (代码内, 不可编辑 — 评分标准 + 输出格式与
   //     engHandleResp 解析 / vibe_submit_score 扣费绑定)
-  //   + [SUPPLY/DEMAND STRUCTURE] 动态注入 (sd_json 供需四段)
-  //   + [USER GUIDANCE] 用户补充要点 (engPrompt 文本框, 唯一可编辑区)
+  //   + [SUPPLY/DEMAND STRUCTURE] 动态注入 (sd_json 供需四段 — 唯一用户编辑面,
+  //     工作台配置区四段文本 → vibe_sd_update 存后端)
   var ENG_SYS_CORE =
     'You are a customer-research analyst. Given a product\'s supply/demand ' +
     'structure and a Reddit post, judge in three steps:\n' +
@@ -549,36 +549,64 @@
     'Reply ONLY with a JSON array, one object per post, in the same order:\n' +
     '[{"verdict":"relevant|irrelevant","score":0-100,"reason":"one short line explaining author-prospect fit"}]';
 
-  // 用户补充要点 (engPrompt) 迁移: 旧默认全文已被 SYS_CORE 取代 — 检测到
-  // 旧默认/上一版模板全文则清空 (内容已固化进 SYS_CORE); 自定义保留为补充
-  var ENG_LEGACY_PROMPT_MARKS = [
-    'A product description is given',
-    'Reply ONLY with a JSON array, one object per post, in the same order', // 上一版整段模板
-    '[{"verdict":"relevant|irrelevant","score":0-100,"reason":"one short line explaining author-prospect fit"}]',
-  ];
-
   function engLoadCfg() {
     try {
       var raw = sessionStorage.getItem(ENG_KEY);
       if (raw) eng.cfg = JSON.parse(raw);
     } catch (e) { eng.cfg = null; }
-    // 2026-09-06: 旧版 prompt (整段模板) 迁移 — SYS_CORE 已固化评分标准与
-    // 输出格式; 检测到旧模板全文 → prompt 置空 (供需/契约由组装层提供)
+    // 2026-09-06 v3: prompt 字段废弃 (供需是唯一编辑面) — 清理残留
     if (eng.cfg && eng.cfg.prompt) {
-      var p = eng.cfg.prompt;
-      var legacy = ENG_LEGACY_PROMPT_MARKS.some(function (m) {
-        return p.indexOf(m) !== -1;
-      });
-      // 仅当 prompt 接近整段模板长度时视为旧默认 (短自定义补充不误伤)
-      if (legacy && p.length > 300) {
-        eng.cfg.prompt = '';
-        try { sessionStorage.setItem(ENG_KEY, JSON.stringify(eng.cfg)); } catch (e2) { /* ignore */ }
-      }
+      delete eng.cfg.prompt;
+      try { sessionStorage.setItem(ENG_KEY, JSON.stringify(eng.cfg)); } catch (e2) { /* ignore */ }
     }
   }
   function engSaveCfg(c) {
     eng.cfg = c;
     try { sessionStorage.setItem(ENG_KEY, JSON.stringify(c)); } catch (e) { /* ignore */ }
+  }
+
+  // ── 供需四段 (用户唯一编辑面 — 配置区填充/读取) ──────
+  function sdCurrent() {
+    var sd = {};
+    try {
+      if (state.curSub && state.curSub.sd_json) sd = JSON.parse(state.curSub.sd_json) || {};
+    } catch (e) { sd = {}; }
+    return sd;
+  }
+  function sdFillForm() {
+    var sd = sdCurrent();
+    var map = { sdSupply: 'supply_side', sdDemand: 'demand_side',
+      sdFriction: 'core_friction', sdPain: 'demand_pain' };
+    Object.keys(map).forEach(function (id) {
+      var el = $(id);
+      if (el) el.value = sd[map[id]] || '';
+    });
+  }
+  async function sdSubmit() {
+    // 收集四段 → vibe_sd_update (后端持久化, 评分自动用新版)
+    var g = function (id) { var el = $(id); return (el && el.value || '').trim(); };
+    var payload = {
+      supply_side: g('sdSupply'), demand_side: g('sdDemand'),
+      core_friction: g('sdFriction'), demand_pain: g('sdPain'),
+    };
+    if (!state.curSub) return;
+    try {
+      var r = await call('vibe_sd_update', {
+        subscription_id: state.curSub.id,
+        supply_side: payload.supply_side, demand_side: payload.demand_side,
+        core_friction: payload.core_friction, demand_pain: payload.demand_pain,
+      });
+      if (r && r.ok) {
+        if (state.curSub) state.curSub.sd_json = JSON.stringify(r.sd_json || payload);
+        toast(T('eng.sdSaved'), 'ok');
+        return true;
+      }
+      toast((r && (r.error || r.error_en)) || T('common.error'), 'err');
+      return false;
+    } catch (e) {
+      toast((e && e.message) || T('common.error'), 'err');
+      return false;
+    }
   }
 
   // ── 厂商预设表 (2026-09-05, 源自 pi-ai 厂商图谱 — 单 API key 可浏览器直连) ──
@@ -740,24 +768,17 @@
       if (meta) {
         var pn = eng.cfg.provider === 'custom' ? 'Custom · ' + esc(eng.cfg.url)
           : (engProviderById(eng.cfg.provider) || {}).name || eng.cfg.provider;
-        var hasSd = !!(state.curSub && state.curSub.sd_json);
-        var notes = (eng.cfg.prompt && eng.cfg.prompt.trim())
-          ? '<br>notes: ' + esc(String(eng.cfg.prompt).slice(0, 64)) + '…' : '';
+        var hasSd = !!((state.curSub && state.curSub.sd_json));
         meta.innerHTML = '<b>' + esc(pn) + '</b> · <b>' + esc(eng.cfg.model) + '</b>' +
           '<br><span class="' + (hasSd ? 'src-manual' : 'src-auto') + '">' +
           esc(hasSd ? T('eng.sdInjected') : T('eng.sdMissing')) + '</span>' +
-          notes +
           '<br>' + esc(T('eng.autoHint'));
       }
     } else {
       if (setup) setup.style.display = '';
       if (run) run.style.display = 'none';
       engPopulateProviders();
-      var pr = $('engPrompt');
-      // 用户补充要点 — 默认留空 (评分标准/输出格式在固定契约里)
-      if (pr && !pr.value.trim()) pr.value = (eng.cfg && eng.cfg.prompt) || '';
-      var ph = $('engPrompt');
-      if (ph) ph.placeholder = T('eng.promptPh');
+      sdFillForm();
     }
   }
 
@@ -777,15 +798,18 @@
         pm.url = cu;
         pm.id = 'custom';
       }
-      var prompt = ($('engPrompt') && $('engPrompt').value || '').trim();
       engSaveCfg({ provider: pm.id, key: key, model: model || pm.model,
-        url: pm.url, proto: pm.proto || 'openai', prompt: prompt });
+        url: pm.url, proto: pm.proto || 'openai' });
       $('engKey').value = '';
       engLogClear();
       engRender();
       toast(T('eng.cfgSaved'), 'ok');
-      // 保存即自动启动管道
-      pipelineRun();
+      // 供需四段 → 后端持久化 (评分判定口径) — 保存配置时一并提交
+      sdSubmit().then(function (ok) {
+        if (state.curSub && state.curSub.sd_json) engRender();
+        if (ok) pipelineRun();
+        else engRender();
+      });
     });
     var go = $('engGo');
     if (go) go.addEventListener('click', function () { pipelineRun(); });
@@ -799,16 +823,19 @@
     var rc = $('engReconfig');
     if (rc) rc.addEventListener('click', function () {
       engLogClear();
+      // 保留已存 key 回填 — Reconfig 编辑供需/模型时无需重输 key
+      var prevKey = eng.cfg ? eng.cfg.key : '';
       engPopulateProviders(eng.cfg ? eng.cfg.provider : 'deepseek');
-      var pr = $('engPrompt');
-      if (pr) pr.value = (eng.cfg && eng.cfg.prompt) || '';
-      var ph = $('engPrompt');
-      if (ph) ph.placeholder = T('eng.promptPh');
+      sdFillForm();
       var m = $('engModel');
       if (m) m.value = (eng.cfg && eng.cfg.model) || '';
+      var ck = $('engKey');
+      if (ck) ck.value = prevKey;
       eng.cfg = null;
       try { sessionStorage.removeItem(ENG_KEY); } catch (e) { /* ignore */ }
       engRender();
+      var ek = $('engKey');
+      if (ek && prevKey) ek.focus();
     });
   }
 
@@ -1025,11 +1052,6 @@
         '\ndemand pain (first person): ' + (sd.demand_pain || '');
     } else {
       sys += '\n\n[PRODUCT]\n' + product;
-    }
-    // ③ 用户补充要点 (engPrompt 文本框 — 唯一可编辑区, 可空)
-    var userNotes = (cfg.prompt && cfg.prompt.trim()) || '';
-    if (userNotes) {
-      sys += '\n\n[USER GUIDANCE]\n' + userNotes;
     }
     var user = 'POSTS:\n' + batch.map(function (b, i) {
       return (i + 1) + '. title: ' + b.title + '\n   body: ' + (b.body || '(no body)');

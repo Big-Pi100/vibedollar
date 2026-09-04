@@ -105,7 +105,11 @@
   .eng-meta { color:var(--c-muted); font-size:12.5px; line-height:1.7; }
   .eng-meta b { color:var(--fg); font-family:var(--font-mono); font-weight:600; }
   .eng-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
-  .eng-setup textarea#engPrompt { width:100%; max-width:none; font-size:12.5px; line-height:1.6; }
+  /* 供需编辑区 (2026-09-06) */
+  .eng-sd { margin-top:14px; padding-top:12px; border-top:var(--line) solid var(--c-border); }
+  .eng-sd-title { font-size:var(--fs-xs); letter-spacing:.14em; text-transform:uppercase;
+    color:var(--c-accent); margin-bottom:4px; }
+  .eng-sd textarea { width:100%; max-width:none; font-size:12.5px; line-height:1.55; }
   .eng-prog { display:flex; align-items:center; gap:12px; margin-top:12px; }
   .eng-bar { flex:1; height:6px; background:var(--soft-border); border-radius:99px; overflow:hidden; }
   .eng-bar i { display:block; height:100%; width:0; background:var(--accent); border-radius:99px; transition:width .2s; }
@@ -409,10 +413,19 @@
               <input type="text" id="engCustomUrl" placeholder="https://host/v1/chat/completions">
             </label>
           </div>
-          <label style="margin-top:12px" id="engPromptLbl"><span data-i18n="eng.promptLbl">Extra guidance (optional)</span>
-            <textarea id="engPrompt" rows="4" spellcheck="false"
-              placeholder="e.g. Our target is indie iOS devs — any post where a dev shows their own App Store app counts as relevant…"></textarea>
-          </label>
+          <!-- 供需分析 (2026-09-06 用户定稿: 判定口径 = 用户编辑的供需四段;
+               评分标准/输出格式固定。desc_fetch 只生成一次, 手动编辑不被覆盖) -->
+          <div class="eng-sd" id="engSdBlock">
+            <div class="eng-sd-title t-mono" id="engSdTitle">supply / demand — your judgement scope</div>
+            <label><span data-i18n="eng.supplyLbl">供给侧 (你的产品提供什么)</span>
+              <textarea id="sdSupply" rows="2" spellcheck="false"></textarea></label>
+            <label><span data-i18n="eng.demandLbl">需求侧 (目标人群画像 — 判定相关性主依据)</span>
+              <textarea id="sdDemand" rows="3" spellcheck="false"></textarea></label>
+            <label><span data-i18n="eng.frictionLbl">核心摩擦 (供需之间缺什么)</span>
+              <textarea id="sdFriction" rows="2" spellcheck="false"></textarea></label>
+            <label><span data-i18n="eng.painLbl">需求方痛点 (第一人称 — 帖子命中判定依据)</span>
+              <textarea id="sdPain" rows="2" spellcheck="false"></textarea></label>
+          </div>
           <div class="eng-hint" id="engHint" data-i18n="eng.hint"></div>
           <div class="row">
             <button class="btn sm" id="engSave" data-i18n="eng.saveBtn">Start pipeline</button>
@@ -472,11 +485,11 @@
   <div class="dbody" id="dBody"></div>
 </aside>
 
-<script src="/js/app-texts.js?v=20261004"></script>
+<script src="/js/app-texts.js?v=20261005"></script>
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830c"></script>
-<script src="/js/app.js?v=20261004"></script>
+<script src="/js/app.js?v=20261005"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (window.VibeLang) window.VibeLang.apply(window.VibeLang.get(), false);
