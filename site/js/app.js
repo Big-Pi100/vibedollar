@@ -139,12 +139,26 @@
   function mcpRateWaitFromErr(msg) {
     var m = String(msg || '').match(/rate limit exceeded\s*\((\d+)\s*req\/(\d+)s/);
     if (!m) return 0;
-    // 已用满 limit 条 → 等一个完整窗口最稳
     return parseInt(m[2], 10) * 1000 + 200;
   }
 
-  async function call(name, args, _retried) {
-    // 客户端节流: 排队到窗口允许 (只对鉴权工具生效 — 全部都是)
+  // ── MCP 串行链 (2026-09-06 v2) ──────────────────────
+  // 上一版仍命中限流: 管道里 loadDelivered/loadBalanceLight 未 await,
+  // 与下一批 vibe_leads 并发发出 → 客户端窗口判断失真 (同时 N 个在途)。
+  // 改为全局 promise 链: 任意时刻只有一个 MCP 请求在途, 客户端滑动窗口
+  // 预算精确生效 → 正常情况下永不撞后端限流; 撞了也只在任务内重试。
+  var mcpChain = Promise.resolve();
+
+  function call(name, args) {
+    var p = mcpChain.then(function () {
+      return mcpCallOnce(name, args, 0);
+    });
+    mcpChain = p.then(function () { /* 吞错, 链继续 */ }, function () {});
+    return p;
+  }
+
+  async function mcpCallOnce(name, args, retry) {
+    // 客户端节流: 排队到窗口允许
     var wait = mcpRateWaitMs();
     if (wait > 0) {
       await sleep(wait);
@@ -168,16 +182,17 @@
     } catch (e) {
       var msg = (e && e.message) || '';
       var isNet = !timedOut && e && (e.name === 'McpTransportError' || /Failed to fetch|network|Network/i.test(msg));
-      if (isNet && !_retried) {
+      if (isNet && retry < 1) {
         await sleep(1200);
-        return call(name, args, true);
+        return mcpCallOnce(name, args, retry + 1); // 任务内递归 — 不重排队
       }
-      // rate limit 兜底 (多标签页/手动操作已用掉额度): 等窗口后重试一次
-      if (/rate limit exceeded/i.test(msg) && !_retried) {
-        var rw = mcpRateWaitFromErr(msg);
-        engLogLine('err', T('eng.rateWait', { s: Math.ceil((rw || 60000) / 1000) }));
-        await sleep(rw || 60000);
-        return call(name, args, true);
+      if (/rate limit exceeded/i.test(msg) && retry < 1) {
+        // 等客户端精确剩余; 窗口不满 (其他标签页/来源占用) → 整窗
+        var rw = mcpRateWaitMs();
+        if (rw <= 0) rw = mcpRateWaitFromErr(msg) || MCP_RATE_WINDOW_MS;
+        engLogLine('err', T('eng.rateWait', { s: Math.ceil(rw / 1000) }));
+        await sleep(rw);
+        return mcpCallOnce(name, args, retry + 1);
       }
       throw e;
     } finally {
