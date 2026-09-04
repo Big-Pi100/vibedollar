@@ -45,8 +45,16 @@
     <div class="vibe-lang-sw lang-sw" id="langSwitch" role="group" aria-label="Language"></div>
   </div>
 </header>
-<div class="success-wrap">
-  <div class="card success-card">
+<div class="wrap page">
+  <aside class="pitch">
+    <p class="eyebrow t-mono">payment &middot; received</p>
+    <h1 class="pitch-h" data-i18n="us.h">Payment received</h1>
+    <p class="pitch-sub" data-i18n="us.p">Your payment is being processed.</p>
+    <p class="pitch-foot t-mono t-sm" data-i18n="us.foot">tier applies automatically &middot; usually within a minute</p>
+  </aside>
+  <main class="stage">
+  <div class="card" style="text-align:center;padding:36px 28px">
+    <div class="success-icon" style="font-size:44px;line-height:1;margin-bottom:14px;color:var(--c-ok)">&#10003;</div>
     <div class="ok-icon">✓</div>
     <h1 data-i18n="us.h">Payment received</h1>
     <p class="sub" id="plan-line" data-i18n="us.p">Your payment is being processed.</p>
@@ -57,6 +65,7 @@
       <a class="btn ghost" href="/pricing.html" data-i18n="us.back">Back to pricing</a>
     </div>
   </div>
+  </main>
 </div>
 <footer class="foot-comp">
   <div class="fc-in">
@@ -85,7 +94,8 @@ window.VibeLangTexts = {
   'us.p': { zh: '你的付款正在处理中。', en: 'Your payment is being processed.' },
   'us.p2': { zh: '套餐会自动生效，通常在一分钟内。如果没立即看到，请打开账户页再确认一次。', en: 'Your plan is applied automatically, usually within a minute. If you don\u2019t see it right away, open your account page and check again.' },
   'us.go': { zh: '前往我的账户', en: 'Go to my account' },
-  'us.back': { zh: '返回定价', en: 'Back to pricing' }
+  'us.back': { zh: '返回定价', en: 'Back to pricing' },
+  'us.foot': { zh: '套餐自动生效 · 通常在一分钟内', en: 'tier applies automatically &middot; usually within a minute' }
 };
 document.addEventListener('DOMContentLoaded', function () {
   var th = document.getElementById('themeSwitch');

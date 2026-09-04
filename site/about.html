@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="paper">
+<html lang="en" data-theme="midnight">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>try{if(localStorage.getItem('vibe-theme')){document.documentElement.setAttribute('data-theme',localStorage.getItem('vibe-theme'));}}catch(e){}</script>
 <title>About | vibedollar</title>
 <meta name="description" content="vibedollar helps indie founders find their first customers on Reddit with continuous lead generation. Describe your product, get leads from people asking for exactly what you build.">
 <link rel="canonical" href="https://vibedollar.net/about.html">
@@ -14,26 +15,17 @@
 <meta name="twitter:title" content="About | vibedollar">
 <meta name="twitter:description" content="vibedollar helps indie founders find their first customers on Reddit. Describe your product, get continuous leads from people asking for exactly what you build.">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"AboutPage","name":"About vibedollar","url":"https://vibedollar.net/about.html","about":{"@type":"Organization","name":"vibedollar","url":"https://vibedollar.net","description":"Reddit demand-discovery service for indie founders","sameAs":["https://github.com/Big-Pi100/vibedollar-skill"]}}</script>
-<style>
-  :root { --brand:#7c3aed; --ink:#1a1a2e; --bg:#faf9ff; --card:#ffffff; --border:#e6e4f0; --muted:#6b6a80; }
-  * { box-sizing:border-box; margin:0; padding:0; }
-  body { background:var(--bg); color:var(--ink); font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
-  a { color:var(--brand); }
-  .container { max-width:760px; margin:0 auto; padding:40px 20px; }
-  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:28px; margin-bottom:20px; }
-  h1 { font-size:28px; margin-bottom:12px; }
-  h2 { font-size:20px; margin:20px 0 8px; }
-  p { margin:8px 0; color:var(--ink); }
-  .muted { color:var(--muted); }
-  .nav { display:flex; gap:18px; padding:20px; justify-content:center; }
-  .foot { text-align:center; padding:30px 20px; color:var(--muted); font-size:14px; }
-  header.site { background:#1a1a2e; color:#fff; padding:14px 0; }
-  header.site .container { display:flex; align-items:center; justify-content:space-between; max-width:960px; margin:0 auto; padding:0 20px; }
-  header.site .brand { color:#fff; font-weight:700; font-size:18px; text-decoration:none; }
-  header.site nav a { color:#c4b5fd; margin-left:16px; text-decoration:none; font-size:14px; }
-  @media (max-width:640px){ header.site .container{flex-wrap:wrap;gap:8px;} header.site nav a{margin-left:10px;font-size:13px;} }
-</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/vibe.css?v=20260906">
+<style>
+  .ab-list { list-style:none; margin:10px 0 0; padding:0; display:grid; gap:8px; }
+  .ab-list li { padding:10px 14px; background:var(--c-surface); border:var(--line) solid var(--c-border);
+    border-radius:var(--r-md); font-size:var(--fs-sm); color:var(--c-text); }
+  .ab-list li code { font-family:var(--font-mono); font-size:12px; color:var(--c-accent-2); }
+  .ab-list li strong { color:var(--c-text-strong); }
+</style>
 </head>
 <body>
 <header class="site-hdr">
@@ -52,52 +44,79 @@
   </div>
 </header>
 
-<div class="container">
-  <div class="card">
-    <h1 data-i18n="ab.h1">About vibedollar</h1>
-    <p><span data-i18n="ab.p1a"><strong>vibedollar helps indie founders find their first customers on Reddit.</strong> The people who would buy what you build are already out there, complaining about the problem, asking for a solution, comparing options. vibedollar finds those conversations for you.</span></p>
-    <p><span data-i18n="ab.p2a">Beyond the leads themselves, the data is useful in three proven ways: </span><strong data-i18n="ab.p2b">customer interviews</strong><span data-i18n="ab.p2c"> (the people describing your problem are your best interview candidates), </span><strong data-i18n="ab.p2d">finding your first 100 customers</strong><span data-i18n="ab.p2e"> (demand signals become an outreach list), and </span><strong data-i18n="ab.p2f">SEO &amp; GEO optimization</strong><span data-i18n="ab.p2g"> (your customers&rsquo; own words are what search engines and AI assistants reward).</span></p>
-    <p><span data-i18n="ab.p3a">Give it a plain description of your product: </span><em data-i18n="ab.p3b">&ldquo;a lawn care scheduling app&rdquo;</em><span data-i18n="ab.p3c">, </span><em data-i18n="ab.p3d">&ldquo;an AI code review tool&rdquo;</em><span data-i18n="ab.p3e">: vibedollar continuously monitors Reddit for posts and comments from people actively looking for a solution like yours. Each lead comes with the author, the full text, and a why-it-matches annotation.</span></p>
-  </div>
-
-  <div class="card">
-    <h2 data-i18n="ab.why">Why we built it</h2>
-    <p data-i18n="ab.whyb">We kept seeing the same pattern: founders build something great, then spend months guessing where their customers are. On Reddit, the demand signals are public and specific: someone literally asking &ldquo;how do I find beta users for my B2B SaaS?&rdquo; is a customer-in-waiting. Regular search misses most of these conversations. vibedollar surfaces them continuously.</p>
-    <p class="muted" data-i18n="ab.whyc">We are a small independent team. We believe in honest tools: you only pay for leads that you judge relevant.</p>
-  </div>
-
-  <div class="card">
-    <h2 data-i18n="ab.how">How it works</h2>
-    <ol style="margin:10px 0 10px 20px">
-      <li><span data-i18n="ab.hw1a">Register for an API key (by email, or on the </span><a href="/account.html" data-i18n="ab.hw1b">account page</a><span data-i18n="ab.hw1c">).</span></li>
-      <li data-i18n="ab.hw2">Describe your product, and vibedollar handles the searching.</li>
-      <li data-i18n="ab.hw3">Get your leads: Reddit posts and comments with authors, scores, and reasons.</li>
-      <li data-i18n="ab.hw4">Reach out: click through, contact the author, close a customer.</li>
-    </ol>
-    <p data-i18n="ab.hw5">Delivered over the Model Context Protocol (MCP) at <code>mcp.vibedollar.net</code>, or via the web. Works with any MCP-capable AI client.</p>
-  </div>
-
-  <div class="card">
-    <h2 data-i18n="ab.price">Pricing</h2>
-    <p data-i18n="ab.priceb">Candidates are free. You pay only for leads you score as <code>relevant</code>:</p>
-    <ul style="margin:10px 0 10px 20px">
-      <li data-i18n="ab.pl1"><strong>Starter</strong>: $39/mo, 800 leads</li>
-      <li data-i18n="ab.pl2"><strong>Pro</strong>: $79/mo, 3,000 leads</li>
-      <li data-i18n="ab.pl3"><strong>Wallet top-up</strong>: $1&ndash;$200, over-quota at $0.05/lead</li>
+<div class="wrap page">
+  <aside class="pitch">
+    <p class="eyebrow t-mono" data-i18n="ab.eyebrow">about &middot; the demand is already public</p>
+    <h1 class="pitch-h"><span data-i18n="ab.p1a">vibedollar helps indie founders find their first customers on Reddit.</span> <em data-i18n="ab.h1em">The demand is already there &mdash; we surface it.</em></h1>
+    <p class="pitch-sub" data-i18n="ab.sub">The people who would buy what you build are already out there: complaining about the problem, asking for a solution, comparing options. vibedollar finds those conversations for you, continuously.</p>
+    <ul class="pitch-points">
+      <li><span class="t-mono">01</span><span data-i18n="ab.pt1">Customer interviews: the people describing your problem</span></li>
+      <li><span class="t-mono">02</span><span data-i18n="ab.pt2">First 100 customers: demand signals as an outreach list</span></li>
+      <li><span class="t-mono">03</span><span data-i18n="ab.pt3">SEO &amp; GEO: your customers&rsquo; own words, rewarded</span></li>
     </ul>
-    <p class="muted" data-i18n="ab.wc">New users get a one-time $1 Welcome Credit.</p>
-  </div>
+    <p class="pitch-foot t-mono t-sm" data-i18n="ab.foot">small independent team &middot; honest tools &middot; pay only when relevant</p>
+    <div class="pitch-cta">
+      <a class="btn" href="/account.html" data-i18n="ab.cta">Try it free</a>
+    </div>
+  </aside>
 
-  <div class="card">
-    <h2 data-i18n="ab.contact">Get in touch</h2>
-    <p><span data-i18n="ab.ct1">Questions or feedback? </span><a href="mailto:support@vibedollar.net">support@vibedollar.net</a></p>
-    <p><span data-i18n="ab.ct2">Developer resources: </span><a href="https://github.com/Big-Pi100/vibedollar-skill">github.com/Big-Pi100/vibedollar-skill</a></p>
-  </div>
+  <main class="stage">
+
+    <section class="card">
+      <h2 data-i18n="ab.h1">About vibedollar</h2>
+      <p data-i18n="ab.whyb">We kept seeing the same pattern: founders build something great, then spend months guessing where their customers are. On Reddit, the demand signals are public and specific: someone literally asking &ldquo;how do I find beta users for my B2B SaaS?&rdquo; is a customer-in-waiting. Regular search misses most of these conversations. vibedollar surfaces them continuously.</p>
+      <p data-i18n="ab.whyc">We are a small independent team. We believe in honest tools: you only pay for leads that you judge relevant.</p>
+    </section>
+
+    <section class="card">
+      <h2 data-i18n="ab.p2t">Beyond the leads</h2>
+      <p><span data-i18n="ab.p2a">The data is useful in three proven ways: </span><strong data-i18n="ab.p2b">customer interviews</strong><span data-i18n="ab.p2c"> (the people describing your problem are your best interview candidates), </span><strong data-i18n="ab.p2d">finding your first 100 customers</strong><span data-i18n="ab.p2e"> (demand signals become an outreach list), and </span><strong data-i18n="ab.p2f">SEO &amp; GEO optimization</strong><span data-i18n="ab.p2g"> (your customers&rsquo; own words are what search engines and AI assistants reward).</span></p>
+      <p><span data-i18n="ab.p3a">Give it a plain description of your product: </span><em data-i18n="ab.p3b">&ldquo;a lawn care scheduling app&rdquo;</em><span data-i18n="ab.p3c">, </span><em data-i18n="ab.p3d">&ldquo;an AI code review tool&rdquo;</em><span data-i18n="ab.p3e">: vibedollar continuously monitors Reddit for posts and comments from people actively looking for a solution like yours. Each lead comes with the author, the full text, and a why-it-matches annotation.</span></p>
+    </section>
+
+    <section class="card">
+      <h2 data-i18n="ab.how">How it works</h2>
+      <ol class="card-grid cols-2" style="list-style:none;padding:0">
+        <li class="tile"><span class="tile-num t-mono">01</span><span data-i18n="ab.hw1a">Register for an API key (by email, or on the </span><a href="/account.html" data-i18n="ab.hw1b">account page</a><span data-i18n="ab.hw1c">).</span></li>
+        <li class="tile"><span class="tile-num t-mono">02</span><span data-i18n="ab.hw2">Describe your product, and vibedollar handles the searching.</span></li>
+        <li class="tile"><span class="tile-num t-mono">03</span><span data-i18n="ab.hw3">Get your leads: Reddit posts and comments with authors, scores, and reasons.</span></li>
+        <li class="tile"><span class="tile-num t-mono">04</span><span data-i18n="ab.hw4">Reach out: click through, contact the author, close a customer.</span></li>
+      </ol>
+      <p data-i18n="ab.hw5">Delivered over the Model Context Protocol (MCP) at <code>mcp.vibedollar.net</code>, or via the web. Works with any MCP-capable AI client.</p>
+    </section>
+
+    <section class="card">
+      <h2 data-i18n="ab.price">Pricing</h2>
+      <p data-i18n="ab.priceb">Candidates are free. You pay only for leads you score as <code>relevant</code>:</p>
+      <ul class="ab-list">
+        <li><strong>Starter</strong><span data-i18n="ab.pl1b">: $39/mo, 800 leads</span></li>
+        <li><strong>Pro</strong><span data-i18n="ab.pl2b">: $79/mo, 3,000 leads</span></li>
+        <li><strong data-i18n="ab.pl3s">Wallet top-up</strong><span data-i18n="ab.pl3b">: $1&ndash;$200, over-quota at $0.05/lead</span></li>
+      </ul>
+      <p class="t-muted" data-i18n="ab.wc">New users get a one-time $1 Welcome Credit.</p>
+    </section>
+
+    <section class="card">
+      <h2 data-i18n="ab.contact">Get in touch</h2>
+      <p><span data-i18n="ab.ct1">Questions or feedback? </span><a href="mailto:support@vibedollar.net">support@vibedollar.net</a></p>
+      <p><span data-i18n="ab.ct2">Developer resources: </span><a href="https://github.com/Big-Pi100/vibedollar-skill">github.com/Big-Pi100/vibedollar-skill</a></p>
+    </section>
+
+  </main>
 </div>
 
-<div class="foot">
-  <p>&copy; 2026 vibedollar &middot; <a href="/">Home</a> &middot; <a href="/pricing.html">Pricing</a> &middot; <a href="/terms.html">Terms of Service</a> &middot; <a href="/privacy.html">Privacy Policy</a></p>
-</div>
+<footer class="foot-comp">
+  <div class="fc-in">
+    <span>&copy; 2026 vibedollar</span>
+    <nav class="fc-links" aria-label="Footer">
+      <a href="/pricing.html" data-i18n="nav.pricing">Pricing</a>
+      <a href="/terms.html" data-i18n="ft.terms">Terms of Service</a>
+      <a href="/privacy.html" data-i18n="ft.privacy">Privacy Policy</a>
+      <a href="mailto:support@vibedollar.net" data-i18n="ft.support">Support</a>
+    </nav>
+    <span class="fc-right" data-i18n="ft.right">find customers already looking for you</span>
+  </div>
+</footer>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/lang.js?v=20260905"></script>
 <script>
@@ -105,9 +124,24 @@ window.VibeLangTexts = {
   'nav.home': { zh: '首页', en: 'Home' }, 'nav.pricing': { zh: '定价', en: 'Pricing' },
   'nav.about': { zh: '关于', en: 'About' }, 'nav.blog': { zh: '博客', en: 'Blog' },
   'nav.app': { zh: '应用', en: 'App' }, 'nav.account': { zh: '账户', en: 'Account' },
+  'ft.terms': { zh: '服务条款', en: 'Terms of Service' },
+  'ft.privacy': { zh: '隐私政策', en: 'Privacy Policy' },
+  'ft.support': { zh: '支持', en: 'Support' },
+  'ft.right': { zh: '帮你找到正在找你的人', en: 'find customers already looking for you' },
+  'ab.eyebrow': { zh: '关于 · 需求本来就是公开的', en: 'about &middot; the demand is already public' },
+  'ab.p1a': { zh: 'vibedollar 帮独立开发者在 Reddit 上找到第一批客户。', en: 'vibedollar helps indie founders find their first customers on Reddit.' },
+  'ab.h1em': { zh: '需求早就存在——我们把它捞出来。', en: 'The demand is already there &mdash; we surface it.' },
+  'ab.sub': { zh: '会买你产品的人已经在外面：抱怨问题、寻找方案、比较选项。vibedollar 持续替你把那些对话找出来。', en: 'The people who would buy what you build are already out there: complaining about the problem, asking for a solution, comparing options. vibedollar finds those conversations for you, continuously.' },
+  'ab.pt1': { zh: '客户访谈：描述你问题的人', en: 'Customer interviews: the people describing your problem' },
+  'ab.pt2': { zh: '第一批 100 个客户：需求信号即外联名单', en: 'First 100 customers: demand signals as an outreach list' },
+  'ab.pt3': { zh: 'SEO 与 GEO：客户的真实用词会被奖励', en: 'SEO &amp; GEO: your customers\u2019 own words, rewarded' },
+  'ab.foot': { zh: '小型独立团队 · 诚实的工具 · 只为你评相关才付费', en: 'small independent team &middot; honest tools &middot; pay only when relevant' },
+  'ab.cta': { zh: '免费试用', en: 'Try it free' },
   'ab.h1': { zh: '关于 vibedollar', en: 'About vibedollar' },
-  'ab.p1a': { zh: 'vibedollar 帮独立开发者在 Reddit 上找到第一批客户。会买你产品的人已经在外面：抱怨问题、寻找方案、比较选项。vibedollar 替你把那些对话找出来。', en: 'vibedollar helps indie founders find their first customers on Reddit. The people who would buy what you build are already out there, complaining about the problem, asking for a solution, comparing options. vibedollar finds those conversations for you.' },
-  'ab.p2a': { zh: '除了线索本身，数据还有三种被验证过的用法：', en: 'Beyond the leads themselves, the data is useful in three proven ways: ' },
+  'ab.whyb': { zh: '我们反复看到同一个模式：创始人做出了很棒的产品，然后花几个月猜客户在哪里。在 Reddit 上，需求信号是公开且具体的：有人直接在问"怎么为我的 B2B SaaS 找内测用户？"，他就是等待中的客户。普通搜索会漏掉大部分这类对话，vibedollar 持续把它们捞出来。', en: 'We kept seeing the same pattern: founders build something great, then spend months guessing where their customers are. On Reddit, the demand signals are public and specific: someone literally asking \u201Chow do I find beta users for my B2B SaaS?\u201D is a customer-in-waiting. Regular search misses most of these conversations. vibedollar surfaces them continuously.' },
+  'ab.whyc': { zh: '我们是小型的独立团队。我们相信诚实的工具：只有你判定为相关的线索才付费。', en: 'We are a small independent team. We believe in honest tools: you only pay for leads that you judge relevant.' },
+  'ab.p2t': { zh: '线索之外的价值', en: 'Beyond the leads' },
+  'ab.p2a': { zh: '数据有三种被验证过的用法：', en: 'The data is useful in three proven ways: ' },
   'ab.p2b': { zh: '客户访谈', en: 'customer interviews' },
   'ab.p2c': { zh: '（描述你问题的人就是你最好的访谈对象）、', en: ' (the people describing your problem are your best interview candidates), ' },
   'ab.p2d': { zh: '找到第一批 100 个客户', en: 'finding your first 100 customers' },
@@ -119,9 +153,6 @@ window.VibeLangTexts = {
   'ab.p3c': { zh: '、', en: ', ' },
   'ab.p3d': { zh: '"AI 代码评审工具"', en: '\u201Can AI code review tool\u201D' },
   'ab.p3e': { zh: '：vibedollar 持续监控 Reddit 上正在寻找类似方案的人发的帖子和评论。每条线索都带作者、全文与"为什么匹配"注解。', en: ': vibedollar continuously monitors Reddit for posts and comments from people actively looking for a solution like yours. Each lead comes with the author, the full text, and a why-it-matches annotation.' },
-  'ab.why': { zh: '为什么做这个', en: 'Why we built it' },
-  'ab.whyb': { zh: '我们反复看到同一个模式：创始人做出了很棒的产品，然后花几个月猜客户在哪里。在 Reddit 上，需求信号是公开且具体的：有人直接在问"怎么为我的 B2B SaaS 找内测用户？"，他就是等待中的客户。普通搜索会漏掉大部分这类对话，vibedollar 持续把它们捞出来。', en: 'We kept seeing the same pattern: founders build something great, then spend months guessing where their customers are. On Reddit, the demand signals are public and specific: someone literally asking \u201Chow do I find beta users for my B2B SaaS?\u201D is a customer-in-waiting. Regular search misses most of these conversations. vibedollar surfaces them continuously.' },
-  'ab.whyc': { zh: '我们是小型的独立团队。我们相信诚实的工具：只有你判定为相关的线索才付费。', en: 'We are a small independent team. We believe in honest tools: you only pay for leads that you judge relevant.' },
   'ab.how': { zh: '工作原理', en: 'How it works' },
   'ab.hw1a': { zh: '注册获取 API key（用邮箱，或在 ', en: 'Register for an API key (by email, or on the ' },
   'ab.hw1b': { zh: '账户页', en: 'account page' },
@@ -132,9 +163,10 @@ window.VibeLangTexts = {
   'ab.hw5': { zh: '通过 MCP（Model Context Protocol）在 mcp.vibedollar.net 提供，也支持网页。兼容任何支持 MCP 的 AI 客户端。', en: 'Delivered over the Model Context Protocol (MCP) at mcp.vibedollar.net, or via the web. Works with any MCP-capable AI client.' },
   'ab.price': { zh: '定价', en: 'Pricing' },
   'ab.priceb': { zh: '候选免费，只有你判为 relevant 的线索才付费：', en: 'Candidates are free. You pay only for leads you score as relevant:' },
-  'ab.pl1': { zh: 'Starter：$39/月，800 条线索', en: 'Starter: $39/mo, 800 leads' },
-  'ab.pl2': { zh: 'Pro：$79/月，3,000 条线索', en: 'Pro: $79/mo, 3,000 leads' },
-  'ab.pl3': { zh: '钱包充值：$1–$200，超量 $0.05/条', en: 'Wallet top-up: $1\u2013$200, over-quota at $0.05/lead' },
+  'ab.pl1b': { zh: '：$39/月，800 条线索', en: ': $39/mo, 800 leads' },
+  'ab.pl2b': { zh: '：$79/月，3,000 条线索', en: ': $79/mo, 3,000 leads' },
+  'ab.pl3s': { zh: '钱包充值', en: 'Wallet top-up' },
+  'ab.pl3b': { zh: '：$1–$200，超量 $0.05/条', en: ': $1\u2013$200, over-quota at $0.05/lead' },
   'ab.wc': { zh: '新用户可获一次性 $1 Welcome Credit。', en: 'New users get a one-time $1 Welcome Credit.' },
   'ab.contact': { zh: '联系我们', en: 'Get in touch' },
   'ab.ct1': { zh: '问题或反馈？', en: 'Questions or feedback? ' },

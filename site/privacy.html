@@ -14,18 +14,6 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/vibe.css?v=20260906">
 <style>
-  .legal { max-width: 860px; margin: 0 auto; padding: clamp(24px, 5vw, 48px) 20px 40px; }
-  .legal .doc-h { font-size: var(--fs-3xl); font-weight: 800; letter-spacing: var(--tracking-tight);
-    line-height: 1.12; color: var(--c-text-strong); margin: 0 0 6px; }
-  .legal .updated { color: var(--c-muted); font-family: var(--font-mono); font-size: var(--fs-xs);
-    margin: 0 0 26px; }
-  .legal .card h2 { font-size: var(--fs-lg); margin: 26px 0 10px; }
-  .legal .card h2:first-child { margin-top: 0; }
-  .legal .card p { margin: 0 0 12px; color: var(--c-text); }
-  .legal .card li { color: var(--c-text); }
-  .legal .back { display: inline-block; margin-top: 24px; color: var(--c-muted);
-    text-decoration: none; font-size: var(--fs-sm); }
-  .legal .back:hover { color: var(--c-accent); }
 </style>
 </head>
 <body>
@@ -44,9 +32,23 @@
     <div class="vibe-lang-sw lang-sw" id="langSwitch" role="group" aria-label="Language"></div>
   </div>
 </header>
-<div class="legal">
-  <h1 class="doc-h">Privacy Policy</h1>
-  <p class="updated">Last updated: August 11, 2026</p>
+<div class="wrap page">
+  <aside class="pitch">
+    <p class="eyebrow t-mono">legal &middot; privacy policy</p>
+    <h1 class="pitch-h">Privacy Policy</h1>
+    <p class="post-meta t-mono" style="margin-top:14px">Last updated: August 11, 2026</p>
+    <p class="pitch-sub t-sm">How vibedollar collects, uses, and protects information when you use the website and the data Service.</p>
+    <ul class="pitch-points">
+      <li><span class="t-mono">01</span><span>Email + verification code only to register</span></li>
+      <li><span class="t-mono">02</span><span>No selling personal information, no ad cookies</span></li>
+      <li><span class="t-mono">03</span><span>Payments handled by third-party processors</span></li>
+    </ul>
+    <div class="pitch-cta">
+      <a class="btn ghost" href="/">Back to vibedollar</a>
+      <a class="btn" href="/account.html">Get started free</a>
+    </div>
+  </aside>
+  <main class="stage">
   <div class="card">
     <p>This Privacy Policy explains how vibedollar ("we", "us", "our") collects, uses, and protects information when you use our website (vibedollar.net) and the vibedollar data Service (the "Service").</p>
 
@@ -101,7 +103,7 @@
     <h2>12. Contact</h2>
     <p>If you have questions about this Privacy Policy or your data, contact us at support@vibedollar.net.</p>
   </div>
-  <a class="back" href="/">← Back to vibedollar</a>
+  </main>
 </div>
 <footer class="foot-comp">
   <div class="fc-in">

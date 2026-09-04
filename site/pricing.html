@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="brand-violet">
+<html lang="en" data-theme="midnight">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>try{if(localStorage.getItem('vibe-theme')){document.documentElement.setAttribute('data-theme',localStorage.getItem('vibe-theme'));}}catch(e){}</script>
 <title>Pricing | vibedollar</title>
 <meta name="robots" content="index, follow">
 <meta name="description" content="Find customers on Reddit and pay only for relevant leads. vibedollar pricing: Free tier (30 leads/mo demo), Starter $39/mo (800 leads), Pro $79/mo (3000 leads), Wallet top-up $1-$200.">
@@ -12,49 +13,36 @@
 <meta property="og:title" content="Pricing | vibedollar">
 <meta property="og:description" content="vibedollar pricing: Free tier (30 leads/mo demo), Starter $39/mo (800 leads), Pro $79/mo (3000 leads), pay only for leads you score relevant.">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"OfferCatalog","name":"vibedollar pricing","url":"https://vibedollar.net/pricing.html","itemListElement":[{"@type":"Offer","name":"Free","price":"0","priceCurrency":"USD","description":"30 leads/month demo"},{"@type":"Offer","name":"Starter","price":"39","priceCurrency":"USD","description":"800 leads/month, paid on pass"},{"@type":"Offer","name":"Pro","price":"79","priceCurrency":"USD","description":"3000 leads/month, paid on pass"},{"@type":"Offer","name":"Wallet Top-up","price":"1","priceCurrency":"USD","description":"Pay-as-you-go, $1-$200"}]}</script>
-<style>
-  :root { --bg:#0f1117; --fg:#e6e8ee; --muted:#8b8a9e; --border:#23263a; --accent:#7c6cf0; }
-  * { box-sizing:border-box; margin:0; padding:0; }
-  body { background:var(--bg); color:var(--fg); font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
-  .nav { max-width:1000px; margin:0 auto; padding:24px 20px 0; display:flex; justify-content:space-between; align-items:center; }
-  .nav a { color:var(--muted); text-decoration:none; font-size:14px; }
-  .nav a:hover { color:var(--accent); }
-  .wrap { max-width:1000px; margin:0 auto; padding:40px 20px; }
-  h1 { font-size:30px; margin-bottom:8px; color:#fff; }
-  .sub { color:var(--muted); margin-bottom:28px; max-width:680px; }
-  .tabs { display:flex; gap:10px; margin-bottom:30px; }
-  .tab { padding:10px 22px; border:1px solid var(--border); border-radius:8px; cursor:pointer; font-size:14px; color:var(--muted); background:transparent; }
-  .tab.active { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
-  .pane { display:none; }
-  .pane.active { display:block; }
-  .plans { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:20px; }
-  .plan { border:1px solid var(--border); border-radius:12px; padding:28px 24px; background:linear-gradient(180deg,#151827,#10131c); display:flex; flex-direction:column; }
-  .plan.hot { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
-  .plan h2 { font-size:20px; color:#fff; margin-bottom:6px; }
-  .plan .price { font-size:32px; font-weight:700; color:#fff; margin:12px 0 4px; }
-  .plan .price span { font-size:14px; color:var(--muted); font-weight:400; }
-  .plan .per { color:var(--muted); font-size:13px; margin-bottom:18px; }
-  .plan ul { list-style:none; margin-bottom:24px; flex:1; }
-  .plan li { padding:6px 0 6px 20px; position:relative; font-size:14px; }
-  .plan li::before { content:"✓"; position:absolute; left:0; color:var(--accent); }
-  .btn { display:block; text-align:center; padding:12px; border-radius:8px; text-decoration:none; font-weight:600; font-size:14px; background:var(--accent); color:#fff; }
-  .btn.ghost { background:transparent; border:1px solid var(--border); color:var(--fg); }
-  .note { color:var(--muted); font-size:13px; margin-top:28px; }
-  .howto { margin-top:28px; border:1px solid var(--border); border-radius:12px; padding:20px 24px; font-size:14px; }
-  .howto h3 { color:#fff; font-size:15px; margin-bottom:10px; }
-  .howto ol { margin-left:18px; color:var(--muted); }
-  .howto li { margin-bottom:6px; }
-  .howto code { color:var(--accent); }
-  .foot { max-width:1000px; margin:0 auto; padding:28px 20px 44px; border-top:1px solid var(--border); font-size:13px; color:var(--muted); }
-  .foot a { color:var(--muted); text-decoration:none; }
-  .foot a:hover { color:var(--accent); }
-  header.site { background:#1a1a2e; color:#fff; padding:14px 0; }
-  header.site .container { display:flex; align-items:center; justify-content:space-between; max-width:960px; margin:0 auto; padding:0 20px; }
-  header.site .brand { color:#fff; font-weight:700; font-size:18px; text-decoration:none; }
-  header.site nav a { color:#c4b5fd; margin-left:16px; text-decoration:none; font-size:14px; }
-  @media (max-width:640px){ header.site .container{flex-wrap:wrap;gap:8px;} header.site nav a{margin-left:10px;font-size:13px;} }
-</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/vibe.css?v=20260906">
+<style>
+  /* 定价页专用: 区域切换 + 计划卡 */
+  .region-tabs { display:flex; gap:8px; margin-bottom:18px; flex-wrap:wrap; }
+  .region-tab { padding:8px 16px; border:var(--line) solid var(--c-border); border-radius:999px;
+    cursor:pointer; font-size:var(--fs-sm); color:var(--c-muted); background:transparent; font-family:var(--font-ui); }
+  .region-tab.active { background:var(--c-accent); border-color:var(--c-accent); color:var(--c-on-accent); font-weight:600; }
+  .plan-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; margin-top:6px; }
+  .plan-tile { display:flex; flex-direction:column; }
+  .plan-tile .pl-name { font-weight:700; font-size:var(--fs-md); color:var(--c-text-strong); }
+  .plan-tile .pl-price { font-size:30px; font-weight:800; color:var(--c-text-strong);
+    letter-spacing:var(--tracking-tight); margin:8px 0 2px; }
+  .plan-tile .pl-price span { font-size:13px; color:var(--c-muted); font-weight:500; }
+  .plan-tile .pl-per { color:var(--c-muted); font-size:12px; margin-bottom:12px; }
+  .plan-tile ul { list-style:none; margin:0 0 18px; padding:0; flex:1; }
+  .plan-tile li { padding:5px 0 5px 20px; position:relative; font-size:13px; color:var(--c-text); }
+  .plan-tile li::before { content:"\2713"; position:absolute; left:0; color:var(--c-accent); font-weight:700; }
+  .plan-tile .btn { display:block; text-align:center; }
+  .plan-tile.hot { border-color:var(--c-accent); box-shadow:0 0 0 1px var(--c-accent); }
+  .howto { margin-top:18px; border:var(--line) solid var(--c-border); border-radius:var(--r-md);
+    padding:16px 18px; background:var(--c-surface-2); }
+  .howto h3 { font-size:13px; font-weight:700; color:var(--c-text); text-transform:uppercase;
+    letter-spacing:.06em; margin-bottom:8px; }
+  .howto ol { margin:0; padding-left:20px; color:var(--c-muted); font-size:13px; }
+  .howto li { margin-bottom:6px; }
+  .howto code { color:var(--c-accent-2); }
+</style>
 </head>
 <body>
 <header class="site-hdr">
@@ -72,161 +60,192 @@
     <div class="vibe-lang-sw lang-sw" id="langSwitch" role="group" aria-label="Language"></div>
   </div>
 </header>
-<div class="wrap">
-  <h1 data-i18n="p.h1">Pricing</h1>
-  <p class="sub" data-i18n="p.sub">vibedollar is a demand-discovery data service for indie developers, delivered as a remote API over the Model Context Protocol (MCP). Register for an API key, then unlock usage with a subscription or a one-time credit top-up.</p>
 
-  <div class="tabs">
-    <button class="tab active" data-tab="global" onclick="switchTab('global')" data-i18n="p.tabg">Global (USD)</button>
-    <button class="tab" data-tab="china" onclick="switchTab('china')" data-i18n="p.tabc">China (CNY / WeChat)</button>
-  </div>
+<div class="wrap page">
+  <aside class="pitch">
+    <p class="eyebrow t-mono" data-i18n="p.eyebrow">pricing &middot; pay only when relevant</p>
+    <h1 class="pitch-h"><span data-i18n="p.p1a">Simple pricing.</span> <em data-i18n="p.p1b">Pay only for leads that matter.</em></h1>
+    <p class="pitch-sub" data-i18n="p.sub">vibedollar is a demand-discovery data service for indie developers, delivered as a remote API over the Model Context Protocol (MCP). Register for an API key, then unlock usage with a subscription or a one-time credit top-up.</p>
+    <ul class="pitch-points">
+      <li><span class="t-mono">01</span><span data-i18n="p.pt1">Candidates are always free</span></li>
+      <li><span class="t-mono">02</span><span data-i18n="p.pt2">Only leads you score relevant are billed</span></li>
+      <li><span class="t-mono">03</span><span data-i18n="p.pt3">Cancel anytime &middot; wallet top-up $1&ndash;$200</span></li>
+    </ul>
+    <div class="faux-lead">
+      <div class="fl-top"><span class="fl-sub t-mono">r/Entrepreneur</span><span class="fl-score t-mono">signal 91</span></div>
+      <p class="fl-body"><i>&ldquo;</i><span data-i18n="p.flbody">Happy to pay for a tool that actually finds customers &mdash; as long as it&rsquo;s per result, not per month of hope.</span><i>&rdquo;</i></p>
+    </div>
+    <p class="pitch-foot t-mono t-sm" data-i18n="p.foot">free demo &middot; 30 leads/mo &middot; paid only when useful</p>
+    <div class="pitch-cta">
+      <a class="btn" href="/account.html" data-i18n="p.cta">Get started, it&rsquo;s free to register</a>
+    </div>
+  </aside>
 
-  <!-- Global: Creem (USD) -->
-  <div id="global" class="pane active">
-    <div class="plans">
-      <div class="plan">
-        <h2>Free</h2>
-        <div class="price">$0<span>forever</span></div>
-        <div class="per">For trying it out</div>
-        <ul>
-          <li>30 delivered leads / month (posts + comments + annotations)</li>
-          <li>Subscribe, claim, score: full flow demo</li>
-          <li>Upgrade when useful</li>
-        </ul>
-        <a class="btn ghost" href="account.html">Get started free</a>
-      </div>
-      <div class="plan hot">
-        <h2>Starter</h2>
-        <div class="price">$39<span>/mo</span></div>
-        <div class="per">For validating your idea</div>
-        <ul>
-          <li>800 leads / month (posts + comments + annotations + demand report)</li>
-          <li>Full detail view</li>
-          <li>60 req/min</li>
-        </ul>
-        <a class="btn" href="account.html?plan=starter">Upgrade</a>
-      </div>
-      <div class="plan">
-        <h2>Pro</h2>
-        <div class="price">$79<span>/mo</span></div>
-        <div class="per">For scaling your pipeline</div>
-        <ul>
-          <li>3,000 leads / month (posts + comments + annotations + demand report)</li>
-          <li>Full detail view</li>
-          <li>120 req/min</li>
-        </ul>
-        <a class="btn" href="account.html?plan=pro">Upgrade</a>
-      </div>
-      <div class="plan">
-        <h2>Wallet Top Up</h2>
-        <div class="price">$1 – $200<span>pay what you want</span></div>
-        <div class="per">Free-amount wallet credit, any time</div>
-        <ul>
-          <li>Any amount from $1 to $200</li>
-          <li>For over-quota lead delivery</li>
-          <li>Each lead after your monthly quota: $0.05</li>
-          <li>Any number of times</li>
-        </ul>
-        <a class="btn ghost" href="account.html?plan=topup">Top up</a>
-      </div>
-    </div>
-    <div class="howto">
-      <h3>How to upgrade (Global)</h3>
-      <ol>
-        <li>Open the <a href="account.html">Account</a> page and register with your email; you’ll receive a verification code</li>
-        <li>Enter the code to get your API key, then choose a plan above</li>
-        <li>Pay with any card; your tier is applied automatically</li>
-      </ol>
-    </div>
-    <p class="note">All prices in USD. Subscriptions billed monthly, cancellable anytime. Wallet top-ups: $1 – $200, pay what you want. Over-quota lead delivery: $0.05 per lead from wallet credit.</p>
-  </div>
+  <main class="stage">
 
-  <!-- China: WeChat (CNY) -->
-  <div id="china" class="pane">
-    <div class="plans">
-      <div class="plan">
-        <h2>Free（免费）</h2>
-        <div class="price">$0<span>永久</span></div>
-        <div class="per">先试用完整流程</div>
-        <ul>
-          <li>每月 30 条已交付线索（帖子+评论+相关性标注）</li>
-          <li>订阅→领取→评分：完整流程体验</li>
-          <li>觉得有用再升级</li>
-        </ul>
-        <a class="btn ghost" href="account.html">注册即用</a>
-      </div>
-      <div class="plan hot">
-        <h2>Starter</h2>
-        <div class="price">¥280.8<span>/mo</span></div>
-        <div class="per">用于验证想法</div>
-        <ul>
-          <li>800 线索/月（帖子+评论+相关性标注+需求报告）</li>
-          <li>全量明细</li>
-          <li>60 req/min</li>
-        </ul>
-        <a class="btn" href="account.html?plan=starter">微信支付</a>
-      </div>
-      <div class="plan">
-        <h2>Pro</h2>
-        <div class="price">¥568.8<span>/mo</span></div>
-        <div class="per">用于扩大管线</div>
-        <ul>
-          <li>3,000 线索/月（帖子+评论+相关性标注+需求报告）</li>
-          <li>全量明细</li>
-          <li>120 req/min</li>
-        </ul>
-        <a class="btn" href="account.html?plan=pro">微信支付</a>
-      </div>
-      <div class="plan">
-        <h2>钱包充值（Wallet Top Up）</h2>
-        <div class="price">¥1 – ¥1000<span>自由金额</span></div>
-        <div class="per">自由金额充值钱包额度，超量扣费使用</div>
-        <ul>
-          <li>任意金额 ¥1-¥1000（快捷：¥36 / ¥72 / ¥144 / ¥360 / ¥720）</li>
-          <li>超量线索扣费：超出额度后按 $0.05/条线索扣费</li>
-          <li>任意次数，入账按实付换算为美元额度（汇率 7.2）</li>
-        </ul>
-        <a class="btn ghost" href="account.html?plan=topup">微信充值</a>
-      </div>
+    <div class="region-tabs" role="tablist" aria-label="Region">
+      <button class="region-tab active" data-tab="global" onclick="switchTab('global')" data-i18n="p.tabg">Global (USD)</button>
+      <button class="region-tab" data-tab="china" onclick="switchTab('china')" data-i18n="p.tabc">China (CNY / WeChat)</button>
     </div>
-    <div id="howto-cn" class="howto">
-      <h3>如何开通（微信支付）</h3>
-      <ol>
-        <li>打开 <a href="account.html">Account</a> 页面，用邮箱注册，收到验证码后完成验证，拿到 API key</li>
-        <li>选择上方档位（Starter / Pro），或填写充值金额（自由金额 ¥1-¥1000），点击「微信支付」/「微信充值」</li>
-        <li>用微信「扫一扫」付款，这是你唯一需要做的操作</li>
-        <li>支付成功后自动开通（置档/加额度），无需其他操作</li>
-      </ol>
+
+    <!-- Global: Creem (USD) -->
+    <div id="global" class="pane">
+      <div class="plan-grid">
+        <div class="tile plan-tile">
+          <div class="pl-name">Free</div>
+          <div class="pl-price">$0<span> forever</span></div>
+          <div class="pl-per">For trying it out</div>
+          <ul>
+            <li>30 delivered leads / month (posts + comments + annotations)</li>
+            <li>Subscribe, claim, score: full flow demo</li>
+            <li>Upgrade when useful</li>
+          </ul>
+          <a class="btn ghost" href="account.html">Get started free</a>
+        </div>
+        <div class="tile plan-tile hot">
+          <div class="pl-name">Starter</div>
+          <div class="pl-price">$39<span>/mo</span></div>
+          <div class="pl-per">For validating your idea</div>
+          <ul>
+            <li>800 leads / month (posts + comments + annotations + demand report)</li>
+            <li>Full detail view</li>
+            <li>60 req/min</li>
+          </ul>
+          <a class="btn" href="account.html?plan=starter">Upgrade</a>
+        </div>
+        <div class="tile plan-tile">
+          <div class="pl-name">Pro</div>
+          <div class="pl-price">$79<span>/mo</span></div>
+          <div class="pl-per">For scaling your pipeline</div>
+          <ul>
+            <li>3,000 leads / month (posts + comments + annotations + demand report)</li>
+            <li>Full detail view</li>
+            <li>120 req/min</li>
+          </ul>
+          <a class="btn" href="account.html?plan=pro">Upgrade</a>
+        </div>
+        <div class="tile plan-tile">
+          <div class="pl-name">Wallet Top Up</div>
+          <div class="pl-price">$1 – $200<span> pay what you want</span></div>
+          <div class="pl-per">Free-amount wallet credit, any time</div>
+          <ul>
+            <li>Any amount from $1 to $200</li>
+            <li>For over-quota lead delivery</li>
+            <li>Each lead after your monthly quota: $0.05</li>
+            <li>Any number of times</li>
+          </ul>
+          <a class="btn ghost" href="account.html?plan=topup">Top up</a>
+        </div>
+      </div>
+      <div class="howto">
+        <h3>How to upgrade (Global)</h3>
+        <ol>
+          <li>Open the <a href="account.html">Account</a> page and register with your email; you&rsquo;ll receive a verification code</li>
+          <li>Enter the code to get your API key, then choose a plan above</li>
+          <li>Pay with any card; your tier is applied automatically</li>
+        </ol>
+      </div>
+      <div class="note"><p>All prices in USD. Subscriptions billed monthly, cancellable anytime. Wallet top-ups: $1 – $200, pay what you want. Over-quota lead delivery: $0.05 per lead from wallet credit.</p></div>
     </div>
-    <p class="note">人民币价格按固定汇率 7.2 换算（$39→¥280.8 / $79→¥568.8）。订阅按月计费，随时可取消。钱包充值自由金额 ¥1-¥1000（入账按实付换算为美元额度）。超量线索：超出额度后按 $0.05/条线索扣费 从钱包扣。</p>
-  </div>
+
+    <!-- China: WeChat (CNY) -->
+    <div id="china" class="pane" style="display:none">
+      <div class="plan-grid">
+        <div class="tile plan-tile">
+          <div class="pl-name">Free（免费）</div>
+          <div class="pl-price">$0<span> 永久</span></div>
+          <div class="pl-per">先试用完整流程</div>
+          <ul>
+            <li>每月 30 条已交付线索（帖子+评论+相关性标注）</li>
+            <li>订阅→领取→评分：完整流程体验</li>
+            <li>觉得有用再升级</li>
+          </ul>
+          <a class="btn ghost" href="account.html">注册即用</a>
+        </div>
+        <div class="tile plan-tile hot">
+          <div class="pl-name">Starter</div>
+          <div class="pl-price">¥280.8<span>/mo</span></div>
+          <div class="pl-per">用于验证想法</div>
+          <ul>
+            <li>800 线索/月（帖子+评论+相关性标注+需求报告）</li>
+            <li>全量明细</li>
+            <li>60 req/min</li>
+          </ul>
+          <a class="btn" href="account.html?plan=starter">微信支付</a>
+        </div>
+        <div class="tile plan-tile">
+          <div class="pl-name">Pro</div>
+          <div class="pl-price">¥568.8<span>/mo</span></div>
+          <div class="pl-per">用于扩大管线</div>
+          <ul>
+            <li>3,000 线索/月（帖子+评论+相关性标注+需求报告）</li>
+            <li>全量明细</li>
+            <li>120 req/min</li>
+          </ul>
+          <a class="btn" href="account.html?plan=pro">微信支付</a>
+        </div>
+        <div class="tile plan-tile">
+          <div class="pl-name">钱包充值（Wallet Top Up）</div>
+          <div class="pl-price">¥1 – ¥1000<span> 自由金额</span></div>
+          <div class="pl-per">自由金额充值钱包额度，超量扣费使用</div>
+          <ul>
+            <li>任意金额 ¥1-¥1000（快捷：¥36 / ¥72 / ¥144 / ¥360 / ¥720）</li>
+            <li>超量线索扣费：超出额度后按 $0.05/条线索扣费</li>
+            <li>任意次数，入账按实付换算为美元额度（汇率 7.2）</li>
+          </ul>
+          <a class="btn ghost" href="account.html?plan=topup">微信充值</a>
+        </div>
+      </div>
+      <div id="howto-cn" class="howto">
+        <h3>如何开通（微信支付）</h3>
+        <ol>
+          <li>打开 <a href="account.html">Account</a> 页面，用邮箱注册，收到验证码后完成验证，拿到 API key</li>
+          <li>选择上方档位（Starter / Pro），或填写充值金额（自由金额 ¥1-¥1000），点击「微信支付」/「微信充值」</li>
+          <li>用微信「扫一扫」付款，这是你唯一需要做的操作</li>
+          <li>支付成功后自动开通（置档/加额度），无需其他操作</li>
+        </ol>
+      </div>
+      <div class="note"><p>人民币价格按固定汇率 7.2 换算（$39→¥280.8 / $79→¥568.8）。订阅按月计费，随时可取消。钱包充值自由金额 ¥1-¥1000（入账按实付换算为美元额度）。超量线索：$0.05/条从钱包扣。</p></div>
+    </div>
+
+  </main>
 </div>
-<div class="foot">
-  <p>© 2026 vibedollar &middot; <a href="/pricing.html">Pricing</a> &middot; <a href="/terms.html">Terms of Service</a> &middot; <a href="/privacy.html">Privacy Policy</a> &middot; Support: <a href="mailto:support@vibedollar.net">support@vibedollar.net</a></p>
-</div>
+
+<footer class="foot-comp">
+  <div class="fc-in">
+    <span>&copy; 2026 vibedollar</span>
+    <nav class="fc-links" aria-label="Footer">
+      <a href="/pricing.html" data-i18n="nav.pricing">Pricing</a>
+      <a href="/terms.html" data-i18n="ft.terms">Terms of Service</a>
+      <a href="/privacy.html" data-i18n="ft.privacy">Privacy Policy</a>
+      <a href="mailto:support@vibedollar.net" data-i18n="ft.support">Support</a>
+    </nav>
+    <span class="fc-right" data-i18n="ft.right">find customers already looking for you</span>
+  </div>
+</footer>
 <script>
 function switchTab(id) {
-  document.querySelectorAll('.pane').forEach(function (p) { p.classList.remove('active'); });
-  document.querySelectorAll('.tab').forEach(function (t) {
+  document.querySelectorAll('.pane').forEach(function (p) { p.style.display = 'none'; });
+  document.querySelectorAll('.region-tab').forEach(function (t) {
     t.classList.remove('active');
     if (t.getAttribute('data-tab') === id) t.classList.add('active');
   });
-  document.getElementById(id).classList.add('active');
+  var pane = document.getElementById(id);
+  if (pane) pane.style.display = 'block';
 }
 function gotoHowTo(ev) {
   if (ev) ev.preventDefault();
   switchTab('china');
-  const el = document.getElementById('howto-cn');
+  var el = document.getElementById('howto-cn');
   if (el) {
     el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    el.style.borderColor = '#7c6cf0';
-    el.style.boxShadow = '0 0 0 1px #7c6cf0';
-    setTimeout(() => { el.style.borderColor = ''; el.style.boxShadow = ''; }, 2000);
+    el.style.borderColor = 'var(--c-accent)';
+    el.style.boxShadow = '0 0 0 1px var(--c-accent)';
+    setTimeout(function () { el.style.borderColor = ''; el.style.boxShadow = ''; }, 2000);
   }
 }
-// URL 带 #howto-cn 时初始激活 China 面板
 if (window.location.hash === '#howto-cn') {
-  window.addEventListener('DOMContentLoaded', () => gotoHowTo(null));
+  window.addEventListener('DOMContentLoaded', function () { gotoHowTo(null); });
 }
 </script>
 <script src="/js/theme.js?v=20260905"></script>
@@ -236,8 +255,20 @@ window.VibeLangTexts = {
   'nav.home': { zh: '首页', en: 'Home' }, 'nav.pricing': { zh: '定价', en: 'Pricing' },
   'nav.about': { zh: '关于', en: 'About' }, 'nav.blog': { zh: '博客', en: 'Blog' },
   'nav.app': { zh: '应用', en: 'App' }, 'nav.account': { zh: '账户', en: 'Account' },
-  'p.h1': { zh: '定价', en: 'Pricing' },
+  'ft.terms': { zh: '服务条款', en: 'Terms of Service' },
+  'ft.privacy': { zh: '隐私政策', en: 'Privacy Policy' },
+  'ft.support': { zh: '支持', en: 'Support' },
+  'ft.right': { zh: '帮你找到正在找你的人', en: 'find customers already looking for you' },
+  'p.eyebrow': { zh: '定价 · 只为你评相关才付费', en: 'pricing &middot; pay only when relevant' },
+  'p.p1a': { zh: '简单的定价。', en: 'Simple pricing.' },
+  'p.p1b': { zh: '只为有用的线索付费。', en: 'Pay only for leads that matter.' },
   'p.sub': { zh: 'vibedollar 是面向独立开发者的需求发现数据服务，以 MCP（Model Context Protocol）远程 API 形式提供。注册获取 API key 后，用订阅或一次性充值解锁用量。', en: 'vibedollar is a demand-discovery data service for indie developers, delivered as a remote API over the Model Context Protocol (MCP). Register for an API key, then unlock usage with a subscription or a one-time credit top-up.' },
+  'p.pt1': { zh: '候选线索永远免费', en: 'Candidates are always free' },
+  'p.pt2': { zh: '只有你判为相关的线索才计费', en: 'Only leads you score relevant are billed' },
+  'p.pt3': { zh: '随时可取消 · 钱包充值 $1–$200', en: 'Cancel anytime &middot; wallet top-up $1&ndash;$200' },
+  'p.flbody': { zh: '愿意为真正能找到客户的工具付费——按结果付费可以，按月付希望不行。', en: 'Happy to pay for a tool that actually finds customers &mdash; as long as it\u2019s per result, not per month of hope.' },
+  'p.foot': { zh: '免费试用 · 每月 30 条线索 · 只有有用才付费', en: 'free demo &middot; 30 leads/mo &middot; paid only when useful' },
+  'p.cta': { zh: '免费注册，立即开始', en: 'Get started, it\u2019s free to register' },
   'p.tabg': { zh: '全球（美元）', en: 'Global (USD)' },
   'p.tabc': { zh: '中国（人民币 / 微信）', en: 'China (CNY / WeChat)' }
 };
