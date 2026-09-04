@@ -104,6 +104,8 @@
   .eng-hint { color:var(--c-muted); font-size:11.5px; margin-top:10px; line-height:1.6; }
   .eng-meta { color:var(--c-muted); font-size:12.5px; line-height:1.7; }
   .eng-meta b { color:var(--fg); font-family:var(--font-mono); font-weight:600; }
+  .eng-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .eng-setup textarea#engPrompt { width:100%; max-width:none; font-size:12.5px; line-height:1.6; }
   .eng-prog { display:flex; align-items:center; gap:12px; margin-top:12px; }
   .eng-bar { flex:1; height:6px; background:var(--soft-border); border-radius:99px; overflow:hidden; }
   .eng-bar i { display:block; height:100%; width:0; background:var(--accent); border-radius:99px; transition:width .2s; }
@@ -192,6 +194,16 @@
   .tag.competitor { background:color-mix(in srgb, var(--amber) 12%, transparent); color:var(--amber); }
   .tag.comment { background:color-mix(in srgb, var(--teal) 12%, transparent); color:var(--teal); }
   .tag.sub { background:var(--soft-border); color:var(--muted); }
+  /* 状态徽章 (st: 订阅/线索 outcome — 旧版渲染但从未有样式, 2026-09-06 补齐) */
+  .st { display:inline-block; font-family:var(--font-mono); font-size:11px; font-weight:600;
+    padding:1px 9px; border-radius:999px; border:var(--line) solid var(--c-border);
+    color:var(--c-muted); background:var(--c-surface-3); white-space:nowrap; }
+  .st.active { color:var(--c-ok); border-color:color-mix(in srgb, var(--c-ok) 45%, transparent);
+    background:var(--c-ok-soft, transparent); }
+  .st.pending { color:var(--c-warn); border-color:color-mix(in srgb, var(--c-warn) 45%, transparent);
+    background:var(--c-warn-soft, transparent); }
+  .st.cancelled { color:var(--c-err); border-color:color-mix(in srgb, var(--c-err) 45%, transparent);
+    background:var(--c-err-soft, transparent); }
   .sel { display:inline-flex; align-items:center; margin-right:2px; }
   .sel input { width:15px; height:15px; accent-color:var(--accent); cursor:pointer; }
   .lead.done-rel { border-left:3px solid var(--ok); }
@@ -206,10 +218,6 @@
   .deliv-hd { display:flex; align-items:center; gap:10px; padding:12px 16px; margin-bottom:10px;
     border:var(--line) solid var(--c-border); border-radius:var(--r-md); background:var(--c-surface-2);
     font-size:12px; color:var(--c-muted); text-transform:uppercase; letter-spacing:.08em; font-weight:700; }
-/* batch bar */
-  .batchbar { position:sticky; bottom:0; background:var(--bar); border:1px solid var(--border); border-radius:12px; padding:10px 15px; display:none; align-items:center; gap:10px; flex-wrap:wrap; backdrop-filter:blur(4px); z-index:10; }
-  .batchbar.on { display:flex; }
-  .batchbar .info { color:var(--muted); font-size:13px; }
   /* drawer */
   .overlay { position:fixed; inset:0; background:var(--overlay); z-index:40; display:none; }
   .overlay.on { display:block; }
@@ -242,7 +250,6 @@
   @media (max-width:680px){
     .app-wrap{padding:16px 14px 56px;} .card{padding:18px 16px;}
     .lead .lt { padding:6px 0; }
-    .batchbar .btn { min-height:40px; }
   }
 </style>
 </head>
@@ -339,68 +346,68 @@
     <!-- 工作台 -->
     <div id="view-wb" class="view">
       <div class="wb-head" id="wbHead"></div>
-      <div class="wb-tabs" id="wbTabs" role="tablist">
-        <button class="wb-tab on" data-tab="todo" id="wbTabTodo" role="tab" aria-selected="true">
-          <span id="wbTabTodoLbl">待评分</span> <b class="wb-tabn" id="wbTabTodoN">0</b>
-        </button>
-        <button class="wb-tab" data-tab="delivered" id="wbTabDeliv" role="tab" aria-selected="false">
-          <span id="wbTabDelivLbl">已交付</span> <b class="wb-tabn" id="wbTabDelivN">0</b>
-        </button>
-      </div>
-      <!-- 评分引擎 (2026-09-05: 用户自带 LLM key, 前端直连评分 — 评完才显示) -->
+      <!-- 自动筛选管道 (2026-09-06: 引擎自动分流 — 相关进交付 / 不相关进回收) -->
       <div class="eng-card" id="engCard">
         <div class="eng-head">
-          <span class="eng-title t-mono" id="engTitle">scoring engine</span>
+          <span class="eng-title t-mono" id="engTitle" data-i18n="eng.title">auto scoring pipeline</span>
           <span class="eng-status" id="engStatus"></span>
         </div>
 
-        <!-- 配置区 (未配置 key) -->
+        <!-- 配置区 (首次/未配置) -->
         <div class="eng-setup" id="engSetup">
           <div class="eng-grid">
-            <label>Provider
+            <label><span data-i18n="eng.providerLbl">Provider</span>
               <select id="engProvider"></select>
             </label>
-            <label>API key
+            <label><span data-i18n="eng.keyLbl">API key</span>
               <input type="password" id="engKey" placeholder="sk-…" autocomplete="off" spellcheck="false">
             </label>
-            <label id="engModelLbl">Model
+            <label id="engModelLbl"><span data-i18n="eng.modelLbl">Model</span>
               <input type="text" id="engModel" placeholder="deepseek-chat" value="deepseek-chat">
             </label>
-            <label id="engCustomUrlLbl" style="display:none">Base URL (custom)
+            <label id="engCustomUrlLbl" style="display:none"><span data-i18n="eng.customUrlLbl">Base URL (custom)</span>
               <input type="text" id="engCustomUrl" placeholder="https://host/v1/chat/completions">
             </label>
           </div>
-          <div class="eng-hint" id="engHint">Your key stays in this browser and is sent only to the model provider above — never to vibedollar. Scoring uses your own model budget.</div>
+          <label style="margin-top:12px" id="engPromptLbl"><span data-i18n="eng.promptLbl">Scoring prompt (edit freely)</span>
+            <textarea id="engPrompt" rows="4" spellcheck="false"
+              placeholder="Define what counts as relevant for your product…"></textarea>
+          </label>
+          <div class="eng-hint" id="engHint" data-i18n="eng.hint"></div>
           <div class="row">
-            <button class="btn sm" id="engSave">Save &amp; score</button>
-            <button class="btn ghost sm" id="engManual" data-i18n="eng.skipLbl">Just show me the leads</button>
+            <button class="btn sm" id="engSave" data-i18n="eng.saveBtn">Start pipeline</button>
           </div>
         </div>
 
-        <!-- 运行区 (已配置 key) -->
+        <!-- 运行态 (管道运行/暂停) -->
         <div class="eng-run" id="engRun" style="display:none">
           <div class="eng-meta" id="engMeta"></div>
-          <div class="row">
-            <button class="btn ok sm" id="engGo">Run scoring on this batch</button>
-            <button class="btn ghost sm" id="engReconfig">Change key</button>
+          <div class="eng-actions">
+            <button class="btn sm" id="engGo" data-i18n="eng.goBtn">▶ Resume pipeline</button>
+            <button class="btn ghost sm" id="engPause" data-i18n="eng.pauseBtn">Pause</button>
+            <button class="btn ghost sm" id="engReconfig" data-i18n="eng.reconfigBtn">Change key / prompt</button>
           </div>
         </div>
 
-        <!-- 队列进度 -->
+        <!-- 进度 -->
         <div class="eng-prog" id="engProg" style="display:none">
           <div class="eng-bar"><i id="engBarFill"></i></div>
           <div class="eng-bar-txt t-mono" id="engBarTxt">0 / 0</div>
         </div>
         <div class="eng-log" id="engLog" style="display:none"></div>
       </div>
-      <div id="lead-list" class="wb-pane on"></div>
-      <div id="delivered-pane" class="wb-pane"></div>
-      <div class="batchbar" id="batchBar">
-        <span class="info" id="batchInfo"></span>
-        <button class="btn ok sm" id="batch-rel">Batch: relevant</button>
-        <button class="btn danger sm" id="batch-irr">Batch: irrelevant</button>
-        <button class="btn ghost sm" id="batch-clear">Clear</button>
+
+      <!-- 结果双 tab: 相关线索 / 回收 -->
+      <div class="wb-tabs" id="wbTabs" role="tablist">
+        <button class="wb-tab on" data-tab="related" id="wbTabRelated" role="tab" aria-selected="true">
+          <span id="wbTabRelatedLbl">相关线索</span> <b class="wb-tabn" id="wbTabRelatedN">0</b>
+        </button>
+        <button class="wb-tab" data-tab="recycle" id="wbTabRecycle" role="tab" aria-selected="false">
+          <span id="wbTabRecycleLbl">回收</span> <b class="wb-tabn" id="wbTabRecycleN">0</b>
+        </button>
       </div>
+      <div id="related-pane" class="wb-pane on"></div>
+      <div id="recycle-pane" class="wb-pane"></div>
     </div>
 
   </main>
@@ -425,11 +432,11 @@
   <div class="dbody" id="dBody"></div>
 </aside>
 
-<script src="/js/app-texts.js?v=20260920"></script>
+<script src="/js/app-texts.js?v=20260921"></script>
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830c"></script>
-<script src="/js/app.js?v=20260920"></script>
+<script src="/js/app.js?v=20260921"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (window.VibeLang) window.VibeLang.apply(window.VibeLang.get(), false);
