@@ -169,7 +169,12 @@
 
   window.onVibeLang = function () {
     applyLang();
-    if (state.curSub) renderWorkbenchHead();
+    if (state.curSub) {
+      renderWorkbenchHead();
+      engRender(); // 语言切换后刷新引擎卡动态文案 (2026-09-06 审阅轻微项)
+      if (wbTab === 'related') renderRelatedPane();
+      else renderRecyclePane();
+    }
   };
 
   // ── 侧栏统计 ─────────────────────────────────────────
@@ -725,7 +730,7 @@
         if (!claim) break; // 致命错误已在内部提示
         var batch = claim.batch;
         if (!batch.length) {
-          engLogLine('', claim.waiting ? T('eng.poolWaiting') : T('eng.poolEmpty'));
+          engLogLine('', claim.exhausted ? T('eng.poolEmpty') : T('eng.poolWaiting'));
           break;
         }
         if (claim.stats) state.curStats = claim.stats;
@@ -825,7 +830,8 @@
         return { batch: pending, stats: d.stats, locked: true, waiting: false };
       }
       return { batch: [], stats: d.stats, locked: false,
-        waiting: src === 'waiting' || src === 'exhausted' || src === 'ok' };
+        waiting: src === 'waiting' || src === 'ok',   // 池真空, 等后台搜索
+        exhausted: src === 'exhausted' };             // 池已清空 (本轮完成)
     } catch (e) {
       engLogLine('err', T('eng.claimFailed') + ' — ' + ((e && e.message) || ''));
       return null;
@@ -1098,8 +1104,11 @@
   }
 
   // 工作台 tab: related / recycle (2026-09-06 双 tab)
+  // 当前激活工作台 tab (2026-09-06: 语言切换/刷新需按 tab 重渲)
+  var wbTab = 'related';
   function setWbTab(tab) {
     var on = tab === 'recycle' ? 'recycle' : 'related';
+    wbTab = on;
     var tr = $('wbTabRelated'), tc = $('wbTabRecycle');
     if (tr) tr.classList.toggle('on', on === 'related');
     if (tc) tc.classList.toggle('on', on === 'recycle');

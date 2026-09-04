@@ -156,7 +156,7 @@ window.VibeLangTexts = {
   'eng.errApi': { zh: "评分引擎调用失败 — 请检查 key/模型/网络后 Resume", en: "Engine call failed — check key/model/network, then Resume" },
   'eng.submitFailed': { zh: "提交评分失败", en: "Failed to submit scores" },
   'eng.claimFailed': { zh: "领取线索失败", en: "Failed to claim leads" },
-  'eng.poolWaiting': { zh: "当前无候选 — 后台监控中，稍后自动续跑（刷新工作台即可）", en: "No candidates right now — monitoring continues, reopen later to auto-run" },
+  'eng.poolWaiting': { zh: "当前无候选 — 后台监控中，稍后点「继续管道」或刷新工作台即可续跑", en: "No candidates right now — monitoring continues; press Resume or reload later to auto-run" },
   'eng.poolEmpty': { zh: "候选池已空 — 本轮管道完成", en: "Pool empty — pipeline finished this round" },
   'eng.batchGot': { zh: "领取 {n} 条候选", en: "claimed {n} candidates" },
   'eng.resumeResidue': { zh: "上次未评完的候选 — 续评", en: "resuming previously unsubmitted leads" },
