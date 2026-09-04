@@ -125,6 +125,33 @@
     background:color-mix(in srgb, currentColor 14%, transparent); border-radius:999px; padding:1px 8px; }
   .wb-pane { display:none; }
   .wb-pane.on { display:block; }
+  /* 词表 / Sub 管理卡 (2026-09-06) */
+  .kwmgr-card { border:var(--line) solid var(--c-border); border-radius:var(--r-lg);
+    background:linear-gradient(180deg, var(--panel), var(--panel2)); padding:16px 18px;
+    margin-bottom:14px; position:relative; }
+  .kwmgr-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; }
+  .kwmgr-title { font-size:var(--fs-xs); letter-spacing:.14em; text-transform:uppercase; color:var(--c-accent); }
+  .kwmgr-sec-hd { display:flex; justify-content:space-between; align-items:center; gap:8px;
+    margin-bottom:8px; font-size:13px; color:var(--fg-strong); }
+  .kwmgr-table-wrap { overflow-x:auto; }
+  .kwmgr-table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  .kwmgr-table th { text-align:left; color:var(--c-muted); font-size:11px; font-weight:600;
+    text-transform:uppercase; letter-spacing:.04em; padding:5px 8px; border-bottom:var(--line) solid var(--c-border);
+    white-space:nowrap; }
+  .kwmgr-table td { padding:5px 8px; border-bottom:var(--line) solid var(--c-border);
+    color:var(--fg); vertical-align:top; }
+  .kwmgr-table tr:last-child td { border-bottom:0; }
+  .kwmgr-table td.kw-txt { word-break:break-word; max-width:340px; }
+  .kwmgr-table .num { font-family:var(--font-mono); color:var(--c-muted); white-space:nowrap; }
+  .src-manual { color:var(--c-ok); font-weight:700; }
+  .src-auto { color:var(--c-muted); }
+  .st-kw { display:inline-block; font-size:10.5px; padding:0 7px; border-radius:999px;
+    border:var(--line) solid var(--c-border); color:var(--c-muted); }
+  .st-kw.active { color:var(--c-ok); border-color:color-mix(in srgb, var(--c-ok) 45%, transparent); }
+  .st-kw.removed, .st-kw.retire { color:var(--c-err); opacity:.75; }
+  .st-kw.monitor { color:var(--c-warn); }
+  .kwmgr-add { margin:10px 0 12px; }
+  .kwmgr-empty { padding:16px 4px; color:var(--c-muted); font-size:12.5px; }
   /* auth 视图 */
   #view-auth .card { max-width: 560px; }
   /* 已交付区标题 */
@@ -331,6 +358,34 @@
     <!-- 工作台 -->
     <div id="view-wb" class="view">
       <div class="wb-head" id="wbHead"></div>
+      <!-- 词表 / Sub 命中管理 (2026-09-06: 词表可管理 + 命中统计 + sub 来源展示) -->
+      <div class="kwmgr-card" id="kwmgrCard" style="display:none">
+        <div class="kwmgr-head">
+          <span class="kwmgr-title t-mono">keyword table &amp; sub sources</span>
+          <button class="btn ghost sm" id="kwmgr-close">×</button>
+        </div>
+        <div class="kwmgr-sec" id="kwmgr-kw">
+          <div class="kwmgr-sec-hd">
+            <b id="kwmgrKwTitle">Keywords</b>
+            <button class="btn sm" id="kwmgr-refresh">↻</button>
+          </div>
+          <div class="kwmgr-add row">
+            <input type="text" id="kwmgr-add-kw" placeholder="add a keyword…" style="max-width:320px">
+            <select id="kwmgr-add-type" style="width:auto">
+              <option value="tail">tail (长尾需求)</option>
+              <option value="entity">entity (核心词)</option>
+              <option value="competitor">competitor (竞品)</option>
+              <option value="comment">comment (评论信号)</option>
+            </select>
+            <button class="btn ok sm" id="kwmgr-add-btn">＋ Add</button>
+          </div>
+          <div class="kwmgr-table-wrap" id="kwmgrKwList"></div>
+        </div>
+        <div class="kwmgr-sec" id="kwmgr-subs" style="margin-top:18px">
+          <div class="kwmgr-sec-hd"><b id="kwmgrSubTitle">Sub sources</b></div>
+          <div class="kwmgr-table-wrap" id="kwmgrSubList"></div>
+        </div>
+      </div>
       <!-- 自动筛选管道 (2026-09-06: 引擎自动分流 — 相关进交付 / 不相关进回收) -->
       <div class="eng-card" id="engCard">
         <div class="eng-head">
@@ -417,11 +472,11 @@
   <div class="dbody" id="dBody"></div>
 </aside>
 
-<script src="/js/app-texts.js?v=20261001"></script>
+<script src="/js/app-texts.js?v=20261002"></script>
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830c"></script>
-<script src="/js/app.js?v=20261001"></script>
+<script src="/js/app.js?v=20261002"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (window.VibeLang) window.VibeLang.apply(window.VibeLang.get(), false);

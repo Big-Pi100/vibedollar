@@ -119,5 +119,21 @@ window.VibeLangTexts = {
   'eng.goBtn': { zh: "▶ 继续管道", en: "▶ Resume pipeline" },
   'eng.pauseBtn': { zh: "暂停", en: "Pause" },
   'eng.reconfigBtn': { zh: "更换 Key / 提示词", en: "Change key / prompt" },
+  // 2026-09-06 词表 / Sub 管理
+  'kwmgr.btn': { zh: "词表 / Sub", en: "Keywords / Subs" },
+  'kwmgr.kwTitle': { zh: "词表 (命中统计)", en: "Keywords (hit stats)" },
+  'kwmgr.subTitle': { zh: "线索来源 Sub", en: "Lead source subreddits" },
+  'kwmgr.kw': { zh: "词条", en: "Keyword" },
+  'kwmgr.type': { zh: "类型", en: "Type" },
+  'kwmgr.status': { zh: "状态", en: "Status" },
+  'kwmgr.source': { zh: "来源", en: "Source" },
+  'kwmgr.kwEmpty': { zh: "词表为空 — 等待后台首次运行生成", en: "No keywords yet — waiting for first pipeline run" },
+  'kwmgr.subEmpty': { zh: "尚无线索来源 sub", en: "No source subreddits yet" },
+  'kwmgr.addNeed': { zh: "请输入要添加的词条", en: "Enter a keyword to add" },
+  'kwmgr.addOk': { zh: "已添加 (manual, 受保护): ", en: "Added (manual, protected): " },
+  'kwmgr.delConfirm': { zh: "移除词条（manual 词，可从回收/词表重新添加）？", en: "Remove keyword (manual, can re-add later)?" },
+  'kwmgr.delOk': { zh: "已移除", en: "Removed" },
+  'kwmgr.delFail': { zh: "移除失败", en: "Remove failed" },
+
 
 };

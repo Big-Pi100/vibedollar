@@ -1125,6 +1125,7 @@
       ' · id ' + s.id + ' · ' + esc(T('sub.createdAt')) + ' ' + esc(fmt(s.created_at)) +
       '</div></div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+      '<button class="btn sm" id="wb-kwmgr">' + esc(T('kwmgr.btn')) + '</button>' +
       '<button class="btn sm" id="wb-back">' + esc(T('lead.back')) + '</button>' +
       '<button class="btn ghost danger sm" id="wb-cancel">' + esc(T('sub.cancel')) + '</button>' +
       '</div></div>' +
@@ -1136,9 +1137,154 @@
       '</div>';
     var bb = $('wb-back');
     if (bb) bb.addEventListener('click', function () { backToSubs(); });
+    var km = $('wb-kwmgr');
+    if (km) km.addEventListener('click', toggleKwMgr);
     var cb = $('wb-cancel');
     if (cb) cb.addEventListener('click', handleCancelSub);
     updateWbTabCounts();
+  }
+
+  // ── 词表 / Sub 命中管理 (2026-09-06) ────────────────
+  function toggleKwMgr() {
+    var card = $('kwmgrCard');
+    if (!card) return;
+    var show = card.style.display !== 'block';
+    card.style.display = show ? 'block' : 'none';
+    if (show) {
+      renderKwMgr();
+      var inp = $('kwmgr-add-kw');
+      if (inp) inp.focus();
+    }
+  }
+  async function renderKwMgr() {
+    var s = state.curSub;
+    if (!s) return;
+    var card = $('kwmgrCard');
+    if (!card || card.style.display !== 'block') return;
+    // 并行拉词表 + sub 命中 (串行链排队)
+    var kwP = call('vibe_keywords', { subscription_id: s.id, status: 'all' });
+    var subP = call('vibe_subs', { subscription_id: s.id });
+    var kwR = await kwP.catch(function () { return null; });
+    var subR = await subP.catch(function () { return null; });
+    if (!state.curSub || state.curSub.id !== s.id) return; // 订阅切换守卫
+    renderKwList(kwR);
+    renderSubList(subR);
+  }
+  function renderKwList(r) {
+    var el = $('kwmgrKwList');
+    if (!el) return;
+    var t = $('kwmgrKwTitle');
+    if (!r || !r.ok) {
+      el.innerHTML = '<div class="kwmgr-empty">' + esc(T('common.error')) + '</div>';
+      return;
+    }
+    var rows = (r.data && r.data.keywords) || [];
+    if (t) t.textContent = T('kwmgr.kwTitle') + ' (' + rows.length + ')';
+    if (!rows.length) {
+      el.innerHTML = '<div class="kwmgr-empty">' + esc(T('kwmgr.kwEmpty')) + '</div>';
+      return;
+    }
+    var typLbl = { tail: T('lead.kwTail'), competitor: T('lead.kwCompetitor'),
+      comment: T('lead.kwComment'), entity: 'entity' };
+    el.innerHTML = '<table class="kwmgr-table"><thead><tr>' +
+      '<th>' + esc(T('kwmgr.kw')) + '</th><th>' + esc(T('kwmgr.type')) + '</th>' +
+      '<th>' + esc(T('kwmgr.status')) + '</th><th>' + esc(T('kwmgr.source')) + '</th>' +
+      '<th>query</th><th>hit</th><th>pooled</th><th></th>' +
+      '</tr></thead><tbody>' + rows.map(function (k) {
+        var st = k.status || 'active';
+        var src = k.source === 'manual';
+        var canRemove = src;
+        return '<tr data-kw="' + esc(k.kw) + '">' +
+          '<td class="kw-txt"><span class="kw-t" data-kw="' + esc(k.kw) + '">' + esc(k.kw) + '</span></td>' +
+          '<td>' + esc(typLbl[k.kw_type] || k.kw_type || '') + '</td>' +
+          '<td><span class="st-kw ' + esc(st) + '">' + esc(st) + '</span></td>' +
+          '<td>' + (src ? '<span class="src-manual">manual</span>'
+            : '<span class="src-auto">auto</span>') + '</td>' +
+          '<td class="num">' + (k.query_count != null ? k.query_count : 0) + '</td>' +
+          '<td class="num">' + (k.hit_count != null ? k.hit_count : 0) + '</td>' +
+          '<td class="num">' + (k.n_pooled != null ? k.n_pooled : 0) + '</td>' +
+          '<td>' + (canRemove
+            ? '<button class="btn ghost danger sm kwmgr-del" data-kw="' + esc(k.kw) + '">✕</button>'
+            : '') + '</td>' +
+          '</tr>';
+      }).join('') + '</tbody></table>';
+    // 词点击 → 展示详情? 简单提示 (手动覆盖 auto 由 add 同词实现)
+    el.querySelectorAll('.kwmgr-del').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var kw = b.getAttribute('data-kw');
+        removeKw(safeKw(kw));
+      });
+    });
+  }
+  function renderSubList(r) {
+    var el = $('kwmgrSubList');
+    if (!el) return;
+    var t = $('kwmgrSubTitle');
+    if (!r || !r.ok) {
+      el.innerHTML = '<div class="kwmgr-empty">' + esc(T('common.error')) + '</div>';
+      return;
+    }
+    var rows = (r.data && r.data.subs) || [];
+    if (t) t.textContent = T('kwmgr.subTitle') + ' (' + rows.length + ')';
+    if (!rows.length) {
+      el.innerHTML = '<div class="kwmgr-empty">' + esc(T('kwmgr.subEmpty')) + '</div>';
+      return;
+    }
+    el.innerHTML = '<table class="kwmgr-table"><thead><tr>' +
+      '<th>subreddit</th><th>' + esc(T('lead.inPool')) + '</th><th>new</th>' +
+      '<th>sent</th><th>' + esc(T('lead.relevant')) + '</th>' +
+      '<th>' + esc(T('lead.irrelevant')) + '</th></tr></thead><tbody>' +
+      rows.map(function (s) {
+        return '<tr><td>r/' + esc(s.sub) + '</td>' +
+          '<td class="num">' + s.pooled + '</td>' +
+          '<td class="num">' + s.new + '</td>' +
+          '<td class="num">' + s.sent + '</td>' +
+          '<td class="num">' + s.delivered + '</td>' +
+          '<td class="num">' + s.rejected + '</td></tr>';
+      }).join('') + '</tbody></table>';
+  }
+  function safeKw(kw) {
+    return String(kw || '').trim();
+  }
+  async function removeKw(kw) {
+    var s = state.curSub;
+    if (!s || !kw) return;
+    if (!window.confirm(T('kwmgr.delConfirm') + ' 「' + kw + '」')) return;
+    try {
+      var r = await call('vibe_keyword_remove', { subscription_id: s.id, kw: kw });
+      if (r && r.ok) {
+        toast(T('kwmgr.delOk'), 'ok');
+        renderKwMgr();
+      } else {
+        toast((r && (r.error || r.error_en)) || T('kwmgr.delFail'), 'err');
+      }
+    } catch (e) {
+      toast((e && e.message) || T('kwmgr.delFail'), 'err');
+    }
+  }
+  async function addKw() {
+    var s = state.curSub;
+    var inp = $('kwmgr-add-kw');
+    if (!s || !inp) return;
+    var kw = safeKw(inp.value);
+    if (!kw) { toast(T('kwmgr.addNeed'), 'err'); return; }
+    var typ = ($('kwmgr-add-type') && $('kwmgr-add-type').value) || 'tail';
+    var btn = $('kwmgr-add-btn');
+    busy(btn, true, '…');
+    try {
+      var r = await call('vibe_keyword_add', { subscription_id: s.id, kw: kw, kw_type: typ });
+      if (r && r.ok) {
+        inp.value = '';
+        toast(T('kwmgr.addOk') + '「' + kw + '」', 'ok');
+        renderKwMgr();
+      } else {
+        toast((r && (r.error || r.error_en)) || T('common.error'), 'err');
+      }
+    } catch (e) {
+      toast((e && e.message) || T('common.error'), 'err');
+    } finally {
+      busy(btn, false);
+    }
   }
 
   function backToSubs() {
@@ -1440,6 +1586,24 @@
     });
     var sl = $('sideLogout');
     if (sl) sl.addEventListener('click', logout);
+    // 词表管理卡 (静态 DOM, 绑一次)
+    var kc = $('kwmgr-close');
+    if (kc) kc.addEventListener('click', function () {
+      var card = $('kwmgrCard');
+      if (card) card.style.display = 'none';
+    });
+    var kr = $('kwmgr-refresh');
+    if (kr) kr.addEventListener('click', renderKwMgr);
+    var kb = $('kwmgr-add-btn');
+    if (kb) kb.addEventListener('click', addKw);
+    var ki = $('kwmgr-add-kw');
+    if (ki) ki.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') addKw();
+    });
+    var kt = $('kwmgr-add-type');
+    if (kt) kt.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') addKw();
+    });
   }
 
   function init() {
