@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="paper">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -34,10 +34,25 @@
   .cta a { color:#fff; font-weight:700; }
   .foot { font-size:13px; color:var(--muted); margin-top:24px; }
 </style>
+<link rel="stylesheet" href="/css/vibe.css">
 </head>
 <body>
+<header class="site-hdr">
+  <div class="hdr-in">
+    <a class="brand" href="/">vibedollar<span class="dot"></span></a>
+    <nav aria-label="Main">
+      <a href="/" data-i18n="nav.home">Home</a>
+      <a href="/pricing.html" data-i18n="nav.pricing">Pricing</a>
+      <a href="/about.html" data-i18n="nav.about">About</a>
+      <a href="/blog/" aria-current="page" data-i18n="nav.blog">Blog</a>
+      <a href="/app.html" data-i18n="nav.app">App</a>
+      <a href="/account.html" data-i18n="nav.account">Account</a>
+    </nav>
+    <div class="vibe-theme-sw theme-sw" id="themeSwitch" title="Theme" role="group" aria-label="Theme"></div>
+    <div class="vibe-lang-sw lang-sw" id="langSwitch" role="group" aria-label="Language"></div>
+  </div>
+</header>
 <div class="container">
-  <div class="nav"><a href="/">vibedollar</a> / <a href="/blog/">Blog</a> / How to Find Your First Customers on Reddit</div>
   <article class="card">
     <h1>How to Find Your First Customers on Reddit</h1>
 <p><em>"I will not promote"</em> is a familiar opening line on Reddit. A founder has built something, and they're trying to get their first hundred users without sounding like an ad. It's an honest ask, and it shows up in a lot of places at once.</p>
@@ -71,5 +86,20 @@
   <div class="cta"><p>Looking for the demand these posts describe? <a href="/account.html">Try vibedollar free</a>, describe your product and get the Reddit posts and comments from people asking for exactly what you build.</p></div>
   <p class="foot">Sources: public Reddit discussions collected 2026-08. Posts may be removed after collection; records remain valid demand signals and authors are reachable via Reddit DMs or public channels.</p>
 </div>
+<script src="/js/theme.js?v=20260904a"></script>
+<script src="/js/lang.js?v=20260904a"></script>
+<script>
+window.VibeLangTexts = {
+  'nav.home': { zh: '首页', en: 'Home' }, 'nav.pricing': { zh: '定价', en: 'Pricing' },
+  'nav.about': { zh: '关于', en: 'About' }, 'nav.blog': { zh: '博客', en: 'Blog' },
+  'nav.app': { zh: '应用', en: 'App' }, 'nav.account': { zh: '账户', en: 'Account' }
+};
+document.addEventListener('DOMContentLoaded', function () {
+  var th = document.getElementById('themeSwitch');
+  if (th && window.VibeTheme) window.VibeTheme.renderSwitcher(th, { labels: { midnight: 'Mid', aurora: 'Aura', paper: 'Paper', 'brand-violet': 'Violet' } });
+  var l = document.getElementById('langSwitch');
+  if (l && window.VibeLang) window.VibeLang.renderSwitcher(l);
+});
+</script>
 </body>
 </html>
