@@ -650,29 +650,37 @@
       var kwType = l.kw_type || 'tail';
       var kwLbl = kwType === 'competitor' ? T('lead.kwCompetitor') : (kwType === 'comment' ? T('lead.kwComment') : T('lead.kwTail'));
       var kwDotCls = kwType === 'competitor' ? 'competitor' : (kwType === 'comment' ? 'comment' : 'tail');
-      var intent = (l.intent && l.intent.level) || '';
-      var intentTxt = intent ? '<span class="mi">' + esc(T('lead.intent')) + ': <b>' + esc(intent) + '</b></span>' : '';
-      var heatTxt = (l.heat_score != null)
+      // 候选状态 (2026-09-05): intent.level ∈ strong/medium/weak = 系统已预评分;
+      // unknown/空 = 未预评分 raw 候选 (score 仅为 Reddit 热度, 不放大误导)
+      var level = (l.intent && l.intent.level) || '';
+      var pre = (level === 'strong' || level === 'medium' || level === 'weak');
+      var heatN = (l.heat_score != null) ? Number(l.heat_score) : (l.score != null ? Number(l.score) : 0);
+      var intentTxt = pre
+        ? '<span class="mi">' + esc(T('lead.intent')) + ': <b>' + esc(level) + '</b></span>' : '';
+      var heatTxt = pre && (l.heat_score != null)
         ? '<span class="mi">' + esc(T('lead.heat')) + ': <b>' + esc(l.heat_score) + '</b>' +
           (l.heat_comments ? ' <b>💬' + esc(l.heat_comments) + '</b>' : '') + '</span>' : '';
       var foundTxt = l.found_at ? '<span class="mi">' + esc(T('lead.foundAt')) + ': <b>' + esc(fmt(l.found_at)) + '</b></span>' : '';
       var bodyPreview = l.body ? String(l.body).slice(0, 220) : '';
-      var sc = (l.score != null) ? Number(l.score) : null;
+      var sc = pre && (l.score != null) ? Number(l.score) : null;
       var scCls = sc >= 70 ? 'hi' : (sc >= 40 ? 'mid' : 'lo');
+      // 主位标记: 预评分 → 相关分大字; 未预评分 → muted 标签 (不放大热度)
+      var scoreBadge = pre
+        ? '<span class="lead-score" title="' + esc(T('lead.score')) + ' ' + sc + '">' +
+          '<b>' + sc + '</b><span class="sb"><i class="' + scCls + '" style="width:' + Math.min(100, sc) + '%"></i></span></span>'
+        : '<span class="lead-raw">' + esc(T('lead.unscored')) + '</span>';
       return '<div class="lead" data-id="' + l.id + '">' +
         '<div class="lead-main">' +
         '<div class="lead-top">' +
         '<span class="sel"><input type="checkbox" data-id="' + l.id + '" aria-label="select"></span>' +
         '<span class="lead-sub">r/' + esc(l.subreddit || '?') + '</span>' +
-        (sc != null
-          ? '<span class="lead-score" title="' + esc(T('lead.score')) + ' ' + sc + '">' +
-            '<b>' + sc + '</b><span class="sb"><i class="' + scCls + '" style="width:' + Math.min(100, sc) + '%"></i></span></span>'
-          : '') +
+        scoreBadge +
         '</div>' +
         '<div class="lt" data-id="' + l.id + '">' + esc(l.title || '(untitled)') + '</div>' +
         (bodyPreview ? '<p class="lead-body">' + esc(bodyPreview) + '</p>' : '') +
         '<div class="lead-meta">' +
         '<span class="mi meta-kw"><span class="kwdot ' + kwDotCls + '"></span>' + esc(kwLbl) + '</span>' +
+        (pre ? '' : '<span class="mi">' + esc(T('lead.heat')) + ': <b>' + esc(heatN) + '</b></span>') +
         intentTxt + heatTxt + foundTxt +
         '</div>' +
         '</div>' +

@@ -120,4 +120,5 @@ window.VibeLangTexts = {
   'lead.statsPending': { zh: "已有 {n} 条领取待评分的线索", en: "{n} leads already fetched, awaiting your score" },
   'wb.tabTodo': { zh: "待评分", en: "To score" },
   'wb.tabDeliv': { zh: "已交付", en: "Delivered" },
+  'lead.unscored': { zh: "未预评分", en: "unscored" }
 };
