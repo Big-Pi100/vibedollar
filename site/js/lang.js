@@ -71,16 +71,37 @@
     applyVisible();
   }
   // 异步 IP 探测 (无手动偏好时) — 大陆/港/澳/台/新加坡 → zh
+  // 2026-09-05: 结果缓存 24h (vibe-geo) — 否则每页切换都请求 ipwho.is (~1s)
+  var GEO_CACHE_KEY = 'vibe-geo';
+  var GEO_CACHE_MS = 24 * 60 * 60 * 1000;
+  function cachedGeo() {
+    try {
+      var raw = localStorage.getItem(GEO_CACHE_KEY);
+      if (!raw) return null;
+      var c = JSON.parse(raw);
+      if (c && c.t && (Date.now() - c.t) < GEO_CACHE_MS) return c.v;
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+  function cacheGeo(v) {
+    try { localStorage.setItem(GEO_CACHE_KEY, JSON.stringify({ t: Date.now(), v: v })); } catch (e) {}
+  }
   try {
     if (!localStorage.getItem(KEY)) {
-      var ctl = new AbortController(); var to = setTimeout(function () { ctl.abort(); }, 2000);
-      fetch(GEO_URL, { signal: ctl.signal }).then(function (r) { return r.json(); }).then(function (j) {
-        clearTimeout(to);
-        if (j && (j.country_code === 'CN' || j.country_code === 'HK' ||
-                  j.country_code === 'MO' || j.country_code === 'TW' ||
-                  j.country_code === 'SG')) { set('zh'); }
-        else { set('en'); }
-      }).catch(function () { clearTimeout(to); });
+      var geo = cachedGeo();
+      if (geo) {
+        set(geo);
+      } else {
+        var ctl = new AbortController(); var to = setTimeout(function () { ctl.abort(); }, 2000);
+        fetch(GEO_URL, { signal: ctl.signal }).then(function (r) { return r.json(); }).then(function (j) {
+          clearTimeout(to);
+          var zh = !!(j && (j.country_code === 'CN' || j.country_code === 'HK' ||
+                            j.country_code === 'MO' || j.country_code === 'TW' ||
+                            j.country_code === 'SG'));
+          cacheGeo(zh ? 'zh' : 'en');
+          set(zh ? 'zh' : 'en');
+        }).catch(function () { clearTimeout(to); });
+      }
     }
   } catch (e) {}
   function get() { return detect(); }
