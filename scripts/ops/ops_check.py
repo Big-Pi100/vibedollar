@@ -458,23 +458,32 @@ try:
             "SELECT ts, product, n_new_kw, n_replaced FROM optimize_log "
             "WHERE date=? ORDER BY ts", (today_ts,)):
         opt["detail"].append(f"{r[0][11:16]}|{str(r[1])[:20]}|+{r[2]}/-{r[3]}")
-    # 饿死: 承诺缺口 (0候选) 且 今日无优化 (用完整 product 名匹配)
-    # 2026-09-01: 新订阅豁免 — created_at <24h 候选 0 是积累窗口 (词表刚
+    # 饿死: 供给断供 (近 24h 入池新增=0) 且 今日无优化 (用完整 product 名匹配)
+    # 2026-09-01: 新订阅豁免 — created_at <1h 候选 0 是积累窗口 (词表刚
     # 生成 + pipeline 首轮未跑) — 不算饿死 (重建 14 订阅被误标暴露)
+    # 2026-09-04 (agent 化口径修正): 原判据 = 瞬时 status='new' 计数=0 —
+    # 营销舰队交还后 lead_judge_sync agent 每日清空池子 (new→sent→判真→
+    # delivered/rejected), 瞬时 new=0 成 agent 收盘正常稳态 → 10 个自家
+    # 订阅误报饿死。改判据为统计量: 近 24h lead_pool 入池新增
+    # (created_at >= now-24h) = 0 才是真断供 — agent 正常作业的订阅
+    # 24h 新增恒 >0 (巡检表 "候选0+NN/日" 即此口径)。
     opt["starv"] = []
     _new_cutoff = time.strftime("%Y-%m-%d %H:%M:%S",
                                 time.localtime(time.time() - 3600))  # 用户定调: 24h→1h
+    _add_cutoff = time.strftime("%Y-%m-%d %H:%M:%S",
+                                time.localtime(time.time() - 86400))  # 24h 供给窗口
     for r in c.execute(
             "SELECT id, product, created_at FROM product_subs WHERE status='active'"):
         sid, prod_full, created_at = r
         if (created_at or "") >= _new_cutoff:
             continue  # 新订阅积累窗口豁免
-        n = c.execute("SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='new'",
-                      (sid,)).fetchone()[0]
+        n_add = c.execute(
+            "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND created_at >= ?",
+            (sid, _add_cutoff)).fetchone()[0]
         last_opt = c.execute(
             "SELECT ts FROM optimize_log WHERE product=? ORDER BY id DESC LIMIT 1",
             (prod_full,)).fetchone()
-        if n == 0 and (last_opt is None or last_opt[0][:10] < today_ts):
+        if n_add == 0 and (last_opt is None or last_opt[0][:10] < today_ts):
             opt["starv"].append(f"sub{sid}:{prod_full[:26]}")
     # 优化失败检测: guard 触发数 vs optimize_log 新增 (触发但无记录 = 失败)
     g_trig = c.execute(
