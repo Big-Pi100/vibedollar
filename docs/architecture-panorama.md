@@ -36,7 +36,11 @@
 | skills/ | 35 | 35 | agent 技能 |
 | 其余 | — | — | deploy(3)/ops(1)/reports(10)/publish(子模块)/vibedollar-skill(子模块) |
 
-**根散落 16 tracked**：README/.gitignore/.gitmodules/pytest.ini/requirements.txt + 生产入口（internal_api.py/mailer.py/_srv_mcp.py）+ **旧遗留**（mcp_server.py v1 废弃/server.py 旧 HTTP/pipeline.py 旧验证/sync_nav.py 旧导航/site-nav-template.html/根 index.html 与 site 重复/根 nginx.conf 双份/test_resume_feature.py）
+**根散落 16 tracked**：README/.gitignore/.gitmodules/pytest.ini/requirements.txt + 生产入口（internal_api.py/mailer.py/**_srv_mcp.py**）+ **旧遗留**（mcp_server.py v1 废弃/server.py 旧 HTTP/pipeline.py 旧验证/sync_nav.py 旧导航/site-nav-template.html/根 index.html 与 site 重复/根 nginx.conf 双份/test_resume_feature.py）
+
+> **`_srv_mcp.py` 澄清（重要）**：它不是临时残留，而是**权威部署源**——本地根镜像 = 服务器 `vibedollar_v2/mcp_server.py`，部署流程 = 改它 → scp 到服务器。它与 `vibedollar_v2/mcp_server.py`（旧副本，滞后）构成双副本混乱的根源，但**删除前必须先定唯一源**（建议：vibedollar_v2/mcp_server.py 为唯一源，_srv_mcp.py 退役）。
+
+> **数字修正（代理最终报告）**：site/cases = **483 目录**；docs/ = 442（archive **77** / marketing **53** / reports 181）；social-pipeline 87MB 大头 = **node_modules ~86MB**（common/ + social-image-gen/ 两套），output/ 仅 1MB（tracked 20）。
 
 ## 2. 核心架构（当前真实运行）
 
@@ -97,7 +101,9 @@
 - **服务器 83 个 .bak + data/ 839MB 含 .db.bak-***（服务器无 git，纯堆积）
 - 各目录 __pycache__/*.pyc（142 个）、.pytest_cache
 - 服务器根散落 _kw_full.py/_opt_check345.py 等 5 个临时脚本 + vibedollar.db 0 字节 + knowledge.bak*/site.bak*
-- site/ cases 483 与根 index.html：CI 生成产物（git clean 安全，确认 CI 复现后）
+- site/ cases 483 与根 index.html：CI 生成产物（`pipeline/geo_site_generator.py` 读 knowledge/cases → site/；`.github/workflows/deploy.yml` 在 push knowledge/**|geo*.py|site/** 时重建 → rsync → IndexNow）→ untracked 是有意设计，git clean 前确认 CI 输出一致
+- site-nav-template.html + sync_nav.py（旧导航同步遗留，已被 gen_blog_index/CI 取代）
+- 根 index.html（21KB）与 site/index.html（28KB）重复；根 vibedollar.nginx.conf 与 site/deploy 版双份
 
 ## 4. 待用户决策的整理方向
 （见下一步——需要你圈定哪些动、哪些留、整理深度）
