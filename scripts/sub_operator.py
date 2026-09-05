@@ -4,7 +4,8 @@
 设计 (主文档 B4 段 — 轨道感知判定器):
   自动订阅链: subscriptions (status=采集中 — A1 写入) → 竞品检查 →
      轨道内负载分配 (订阅最少 key) → vibe_subscribe (公网 MCP — 红线)
-     → 回写 sub_id + status
+     → 回写 sub_id + status → mkt_keyword_seed 初词补种 (营销 key 自备 LLM
+     — P3 回归修复: 服务端 word_initializer 停用后营销新订阅需自补词表)
   轨道感知退订 (三轨目的不同 — 不能一刀切):
      cold (mkt_01~08 敲门砖): emails 驱动 — replied 正面 → 转化退;
        sent 无 replied N 周 + 候选未消费 → 释放 (滚动替换)
@@ -138,6 +139,19 @@ def _subscribe_chain(mk, mc, dry_run: bool) -> int:
                 (int(sub_id), time.strftime("%Y-%m-%d %H:%M:%S"), s["id"]))
             mk.commit()
             print(f"  ✅ 订阅 {product[:30]} → sub {sub_id} ({best_key[:16]}...)")
+            # P3 回归修复 (2026-09-05): 营销订阅由无头舰队创建 — 无 Web 编排器
+            # 补词; P3 停服务端 word_initializer 后新订阅词表空 → product_match
+            # 空词跳过 → 0 候选 → 营销获客断。订阅成功后用营销自备 LLM (营销
+            # key — 归属分治, 见 mkt_keyword_seed) 生成初词并批量 vibe_keyword_add
+            # (source=auto)。product_id 在 vibe_subscribe 内同步已挂 — 立即可用。
+            try:
+                from mkt_keyword_seed import seed_keywords
+                seed = seed_keywords(int(sub_id), product, key=best_key, mc=mc)
+                _err_s = seed.get("err") or ""
+                print(f"  🌱 补词 sub {sub_id}: +{seed.get('added', 0)} 词"
+                      + (f" (err: {_err_s})" if _err_s else ""))
+            except Exception as se:  # noqa: BLE001 — 补词失败不影响订阅成功
+                print(f"  ⚠️ 补词异常 sub {sub_id}: {str(se)[:60]}")
             time.sleep(4)  # 2026-09-01: 订阅间节流 — 防 20 req/60s 限流
                              # (13 条连续订阅被限 — 重建暴露)
             made += 1

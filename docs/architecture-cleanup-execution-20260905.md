@@ -162,4 +162,14 @@ git rm 文件:  git checkout HEAD~N -- <path>  (历史完整)
 
 **服务器端零 LLM 最终验证**：product_match batch_score 仅注释(3)；guard optimize_product 0；v3_scheduler LLM 调度 0；sub_discovery expand 0；mcp sub_backend import 0；近 30min 调度日志无 optimize/audit/扩词触发。
 
-**待用户配置**：VIBEDOLLAR_MKT_DEEPSEEK_KEY 加入 /opt/vibedollar/.env（营销专用 key — 当前回退产品默认，功能正常但未完全隔离）。
+**待用户配置**：~~VIBEDOLLAR_MKT_DEEPSEEK_KEY 加入 /opt/vibedollar/.env~~ ✅ 已完成（22:5x 配置，email_drafter + lead_judge_sync 均已实证读到营销 key sk-ecf1…与产品默认 sk-5b1c… 隔离）。
+
+## P3 回归修复（2026-09-05 深夜 — 营销订阅词表断供）
+
+**回归成因链（实证）**：P3 停服务端 word_initializer 空词自愈后——营销订阅（vibedollar_mkt_*，SD_EMPTY 无 Web 编排器）**无任何补词方**：marketing_flow/sub_operator/casebase_launcher 均不调 sd_update/keyword_add → 新订阅词表空 → product_match 空词跳过 → 0 候选 → 营销获客断。历史订阅另受"优化器停用劣词 → active 词长期衰减"侵蚀（348 曾 0 active / 313-328 段 0-4 active 实证）。
+
+**修复（入口点）**：订阅成功即补词——`scripts/mkt_keyword_seed.py`（营销自备 LLM 生成初词 8-14 → vibe_keyword_add source=auto 批量，营销 key 归属分治，复用 email_drafter._get_deepseek_key 通道），sub_operator._subscribe_chain 在 `vibe_subscribe` 成功回写后调用（懒加载；补词失败不影响订阅）。product_id 在 vibe_subscribe 内同步已挂 → 立即可加词。mkt key 全部 pro 档（20 req/60s 实证）——12 词 0.5s 间隔 + subscribe/list 不撞窗。
+
+**服务器部署**：backup/p3fix-keyseed-20260905/（原 sub_operator.py）；双文件 scp + venv 编译 OK；sub 348（0 active 词）真实种子 +12 验证（source=auto 落库）；治愈回填 339/340/343/337/334（各 +12，读 PG 真实 product 描述 + 归属 key）。
+
+**待决（设计决策，未擅动）**：营销订阅词表**长期保活**问题——优化器仍会随表现停用词，无 word_initializer 后旧订阅（313-328 段 0-4 active）会继续衰减至 0。选项：(a) 一次性全舰队低词回填；(b) 周期保活任务（词表 <N 时重种，如并入 feedback_loop/独立 cron）；(c) 仅入口修复维持现状。
