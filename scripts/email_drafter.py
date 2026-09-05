@@ -116,17 +116,23 @@ def _pick_style() -> str:
 
 
 def _get_deepseek_key() -> str:
-    """DEEPSEEK_API_KEY (env 或 .env)。"""
-    key = os.getenv("DEEPSEEK_API_KEY", "")
+    """DeepSeek key (env 或 .env) — 2026-09-05 (P3c key 归属分治):
+    营销专用 key VIBEDOLLAR_MKT_DEEPSEEK_KEY 优先 (营销创作与产品默认 key
+    隔离 — 成本独立归属); 未配置回退 DEEPSEEK_API_KEY (兼容)。"""
+    def _read_env(name: str) -> str:
+        v = os.getenv(name, "")
+        if not v:
+            env_path = os.path.join(ROOT, ".env")
+            if os.path.exists(env_path):
+                for line in open(env_path, encoding="utf-8"):
+                    line = line.strip()
+                    if line.startswith(name + "="):
+                        v = line.split("=", 1)[1]
+                        break
+        return v
+    key = _read_env("VIBEDOLLAR_MKT_DEEPSEEK_KEY") or _read_env("DEEPSEEK_API_KEY")
     if not key:
-        env_path = os.path.join(ROOT, ".env")
-        if os.path.exists(env_path):
-            for line in open(env_path, encoding="utf-8"):
-                line = line.strip()
-                if line.startswith("DEEPSEEK_API_KEY="):
-                    key = line.split("=", 1)[1]
-    if not key:
-        sys.exit("ERROR: 无 DEEPSEEK_API_KEY — A2 草稿必须 LLM (不降级)")
+        sys.exit("ERROR: 无 DeepSeek key — A2 草稿必须 LLM (不降级; 建议配置 VIBEDOLLAR_MKT_DEEPSEEK_KEY)")
     return key
 
 

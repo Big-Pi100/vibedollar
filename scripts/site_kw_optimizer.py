@@ -108,13 +108,22 @@ def _llm(kws: list[dict], uncovered: list[str], target: dict,
     finally:
         if _moved:
             sys.path.insert(0, HERE)
-    key = ""
+    # key (2026-09-05 P3c): 营销专用 VIBEDOLLAR_MKT_DEEPSEEK_KEY 优先 —
+    # 回退产品默认 DEEPSEEK_API_KEY (兼容)
+    key = os.getenv("VIBEDOLLAR_MKT_DEEPSEEK_KEY", "")
     env_path = os.path.join(ROOT, ".env")
-    if os.path.exists(env_path):
+    if not key and os.path.exists(env_path):
+        for line in open(env_path, encoding="utf-8"):
+            line = line.strip()
+            if line.startswith("VIBEDOLLAR_MKT_DEEPSEEK_KEY="):
+                key = line.split("=", 1)[1]
+                break
+    if not key and os.path.exists(env_path):
         for line in open(env_path, encoding="utf-8"):
             line = line.strip()
             if line.startswith("DEEPSEEK_API_KEY="):
                 key = line.split("=", 1)[1]
+                break
     if not key:
         key = os.getenv("DEEPSEEK_API_KEY", "")
     prompt = (

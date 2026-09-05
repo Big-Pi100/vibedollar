@@ -91,17 +91,10 @@ def _match_kb(mk, objection_text: str, category: str = "") -> dict | None:
 
 
 def _get_deepseek_key() -> str:
-    key = os.getenv("DEEPSEEK_API_KEY", "")
-    if not key:
-        env_path = os.path.join(ROOT, ".env")
-        if os.path.exists(env_path):
-            for line in open(env_path, encoding="utf-8"):
-                line = line.strip()
-                if line.startswith("DEEPSEEK_API_KEY="):
-                    key = line.split("=", 1)[1]
-    if not key:
-        sys.exit("ERROR: 无 DEEPSEEK_API_KEY — 分类/起草必须 LLM (不降级)")
-    return key
+    """2026-09-05 (P3c): 统一走 email_drafter._get_deepseek_key —
+    营销专用 key VIBEDOLLAR_MKT_DEEPSEEK_KEY 优先 (key 归属分治)。"""
+    from email_drafter import _get_deepseek_key as _shared_key
+    return _shared_key()
 
 
 def _llm_text(prompt: str, ctx: str, max_tokens: int = 400) -> str:

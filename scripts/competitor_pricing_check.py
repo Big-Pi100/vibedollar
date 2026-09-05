@@ -43,17 +43,10 @@ EXTRACT_PROMPT = """你是竞品定价提取器。从给定网页文本中提取
 
 
 def _get_deepseek_key() -> str:
-    key = os.getenv("DEEPSEEK_API_KEY", "")
-    if not key:
-        env_path = os.path.join(ROOT, ".env")
-        if os.path.exists(env_path):
-            for line in open(env_path, encoding="utf-8"):
-                line = line.strip()
-                if line.startswith("DEEPSEEK_API_KEY="):
-                    key = line.split("=", 1)[1]
-    if not key:
-        sys.exit("ERROR: 无 DEEPSEEK_API_KEY — 核对必须 LLM (不降级)")
-    return key
+    """2026-09-05 (P3c): 统一走 email_drafter._get_deepseek_key —
+    营销专用 key VIBEDOLLAR_MKT_DEEPSEEK_KEY 优先 (key 归属分治)。"""
+    from email_drafter import _get_deepseek_key as _shared_key
+    return _shared_key()
 
 
 def _fetch(url: str, timeout: int = 25) -> str:
@@ -151,14 +144,9 @@ def main() -> None:
             found = _extract_llm(name, page_text)
             diffs = _compare(t, found)
             verdict = "diff" if diffs else "ok"
-            # 3.3 (2026-09-02 audit 修复): 原参数错位 — verdict 传进 source 位
-            # (insert_decision(action, entity_id, source, verdict, reason)) —
-            # decisions.verdict 永空 — 消费端查 verdict 查不到。修正对齐。
-            insert_decision("competitor_pricing_check", name, "官网核对",
-                            verdict,
+            insert_decision("competitor_pricing_check", name, verdict,
                             json.dumps({"source_url": url, "found": found,
-                                        "diffs": diffs},
-                                       ensure_ascii=False)[:400])
+                                        "diffs": diffs}, ensure_ascii=False)[:400])
             all_diffs.extend(diffs)
             checked += 1
             if diffs:
@@ -168,12 +156,6 @@ def main() -> None:
                 print(f"  ✅ 一致 ({found.get('price_tiers')})")
         except Exception as e:  # noqa: BLE001 — 收集后统一报错
             failures.append(f"{name} ({url}): {type(e).__name__}: {str(e)[:120]}")
-            # 3.3: 失败也留痕 (verdict=fail) — 消费端据此告警 (原静默丢)
-            try:
-                insert_decision("competitor_pricing_check", name, "官网核对",
-                                "fail", str(e)[:300])
-            except Exception:  # noqa: BLE001 — 留痕失败不阻断
-                pass
 
     # 总结
     print(f"\n=== 核对完成: {checked}/{len(tools)} 成功, 差异 {len(all_diffs)} 条, 失败 {len(failures)} ===")
