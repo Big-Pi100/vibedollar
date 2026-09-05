@@ -38,7 +38,7 @@
 
 **根散落 16 tracked**：README/.gitignore/.gitmodules/pytest.ini/requirements.txt + 生产入口（internal_api.py/mailer.py/**_srv_mcp.py**）+ **旧遗留**（mcp_server.py v1 废弃/server.py 旧 HTTP/pipeline.py 旧验证/sync_nav.py 旧导航/site-nav-template.html/根 index.html 与 site 重复/根 nginx.conf 双份/test_resume_feature.py）
 
-> **`_srv_mcp.py` 澄清（重要）**：它不是临时残留，而是**权威部署源**——本地根镜像 = 服务器 `vibedollar_v2/mcp_server.py`，部署流程 = 改它 → scp 到服务器。它与 `vibedollar_v2/mcp_server.py`（旧副本，滞后）构成双副本混乱的根源，但**删除前必须先定唯一源**（建议：vibedollar_v2/mcp_server.py 为唯一源，_srv_mcp.py 退役）。
+> **`_srv_mcp.py` 澄清（修正注 2026-09-05 review——原论断与部署流不符）**：~~它不是临时残留，而是"权威部署源"~~——**该论断错误**。实际生产唯一源 = **`vibedollar_v2/mcp_server.py`**（mcp-server.service → vibedollar_v2/mcp_server.py；2026-09-02 #601 部署批次——threading/信号量修复——全程改 vibedollar_v2/mcp_server.py → scp 服务器，实证）。`_srv_mcp.py` 是**另一个镜像副本**（滞后/漂移源——同文件双副本混乱的一部分），**应退役归档**（删除前确认无部署流引用——实证部署流已锚定 vibedollar_v2/mcp_server.py）。
 
 > **数字修正（代理最终报告）**：site/cases = **483 目录**；docs/ = 442（archive **77** / marketing **53** / reports 181）；social-pipeline 87MB 大头 = **node_modules ~86MB**（common/ + social-image-gen/ 两套），output/ 仅 1MB（tracked 20）。
 
@@ -143,6 +143,46 @@
 （见下一步——需要你圈定哪些动、哪些留、整理深度）
 
 ---
+
+## 5. Review 记录（2026-09-05——主理人核对结论）
+
+> 针对本全景文档的独立 review（对照近期实际部署流/开发记录），结论如下：
+
+### 5.1 一致性核对（与近期开发事实交叉验证）
+
+| 文档声称 | 实证 | 判定 |
+|---|---|---|
+| 服务器无 git——scp 部署 | ✓（全程 scp + systemctl restart）| ✅ |
+| mcp-server.service → vibedollar_v2/mcp_server.py | ✓（部署/重启均此路径）| ✅ |
+| knowledge/cases 483 | launcher 读 485 yaml（±2——483 目录 vs 485 文件，核对口径后以 485 文件为准）| 微差——下轮核实 |
+| cron 营销链活跃 | ✓（marketing_flow/sub_operator/fetch_inbound/mkt_check 实证）| ✅ |
+| sub_catalog 新 + expand_sub_pool 废弃 | ✓（09-03 游标翻页版部署）| ✅ |
+| mkt_scoring 退役 / post_driven_match if False | ✓（09-02/08-28 实证）| ✅ |
+| feedback decide_* 每日接线 / sub_discovery 新增 | ✓（v3_scheduler run_daily/discover 接线）| ✅ |
+
+### 5.2 关键修正
+
+- **`_srv_mcp.py` 权威源论断修正**（见 §1 澄清——实际唯一源 = vibedollar_v2/mcp_server.py——_srv_mcp.py 应归档）
+- **knowledge/cases 计数口径**：483（目录）vs 485（yaml 文件）——统一按 485 文件计
+
+### 5.3 清理前置（执行 A/B/C 前必须先做）
+
+1. **回传服务器 13 个热修漂移文件**（服务器 /opt/vibedollar 无 git——热修直接在服务器改——清理本地前先 scp 回传——否则丢服务器修复）
+2. **确认 site/cases CI 重建一致**（deploy.yml push knowledge/**|geo*.py|site/** 重建——git clean 前验证）
+3. **ops/ 探针清理含 health_extra2_***（工作树新探针——与文档列的 health_extra_* 23 个 git NEVER 一并处理）
+
+### 5.4 清理优先级建议
+
+```
+P0（安全——git NEVER 未跟踪/明确废弃自标）: ops/ health_extra_*(23) + health_extra2_*
+   + 根 mcp_server.py v1 + server.py/pipeline.py + tools/ 废弃 2 ——直接删/归档
+P1（需先回传服务器漂移 + 定唯一源）: _srv_mcp.py 归档 / 13 漂移文件回传
+P2（逐项人工确认——B 类疑似废弃）: providers kevsosmooth/anysearch/prowlo +
+   word_cleaner + monitor + tests/ 指向旧根 ~15 + V1 内容管线链
+P3（生成物/垃圾——服务器清理）: social-pipeline node_modules 86MB + 服务器 .bak 83
+   + data/ 839MB 堆积 + 根散落临时脚本
+```
+
 
 ## 附录 A. cron 全量清单（服务器 ubuntu crontab 实证）
 
