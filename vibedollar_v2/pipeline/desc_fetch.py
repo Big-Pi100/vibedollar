@@ -147,17 +147,10 @@ def fetch_and_save_desc(sub_id: int, product: str, conn=None) -> bool:
             conn.execute("UPDATE product_subs SET domain=? WHERE id=? "
                          "AND (domain IS NULL OR domain='')", (dom, sub_id))
             conn.commit()
-        # sd_json 供需侧写 (2026-08-27 补齐 — LLM 从描述生成)
-        # scorer-context-fix (2026-09-03): 门条件排除字面引号污染 "''"/'"'
-        # (原只判真空 — 污染值被当"已填"跳过 → 永不生成)
-        row2 = conn.execute(
-            "SELECT sd_json FROM product_subs WHERE id=?", (sub_id,)).fetchone()
-        if row2 and (row2[0] or "").strip() in ("", "''", '"'):
-            sd = _gen_sd_json(desc)
-            if sd:
-                conn.execute("UPDATE product_subs SET sd_json=? WHERE id=?",
-                             (sd, sub_id))
-                conn.commit()
+        # 2026-09-05 (P3 后端去 LLM): sd_json 生成 (LLM) 已停用 —
+        # 供需判定口径由消费方 (前端编排器 sdGen / agent) 经 vibe_sd_update
+        # 写入 (服务端零 LLM)。product_en 官网抓取保留 (纯 HTTP, 有用 —
+        # 评分上下文与订阅展示)。_gen_sd_json 函数保留 (离线脚本可手动跑)。
         return True
     except Exception:  # noqa: BLE001 - 失败降级, 不阻塞订阅
         return False

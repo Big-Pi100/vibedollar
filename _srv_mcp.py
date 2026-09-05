@@ -1859,10 +1859,9 @@ def vibe_sd_update(
 def main():
     import sys as _sys
     # 兼容旧调用: python mcp_server.py http  (本地测试, 0.0.0.0:8770)
+    # 2026-09-05 (P3): sub_backend (V2 引擎) 已删除 — 不再启动
     if "http" in _sys.argv[1:] and not any(a.startswith("--") for a in _sys.argv[1:]):
         _init_db()
-        from sub_backend import start_backend
-        start_backend()
         mcp.run(transport="http", host="0.0.0.0", port=8770)
         return
 
@@ -1884,12 +1883,7 @@ def main():
     if args.transport == "http":
         _init_db()  # 确保表存在 (后台线程启动前)
         # V2→V3 切换 (2026-08-19): V2 job_queue 后台停用, 由独立 v3-backend 服务接管
-        # 2026-08-25 O2: 默认不启动 V2 后台 (V3 主路径) — 原逻辑
-        # V3_SWITCH 未设 → 启动 V2 (环境漂移 → 双后台风险) 反转:
-        # 显式 V3_SWITCH=0 才回滚启用; 未设/1 均不启动 (默认安全)
-        if os.getenv("V3_SWITCH") == "0":
-            from sub_backend import start_backend
-            start_backend()  # 仅显式回滚时启用 (V3_SWITCH=0)
+        # 2026-09-05 (P3): sub_backend (V2 引擎) 已删除 — 无回滚路径
         if args.cors_origins.strip():
             # 网页自助链路: CORS middleware 应答浏览器 preflight
             from starlette.middleware import Middleware

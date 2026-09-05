@@ -164,27 +164,18 @@ def discover_one(sub_id: int, cfg=None, pull: bool = True) -> dict:
         return {"sub_id": sub_id, "ok": True, "note": "无描述 — 跳过",
                 "err": "no desc"}
 
-    # 1. 候选: catalog 词法 (主) + M-sub LLM (补) — 大小写不敏感合并去重
-    # (catalog 原 case 优先 — LLM 小写变体不重复 — 防双拉同一 sub)
-    # F3: leg 异常逐腿捕获记 err (原静默吞 — n_llm=0 无痕迹不可观测)
+    # 1. 候选: catalog 词法 (2026-09-05 P3: M-sub LLM 腿已停用 — 服务端零 LLM。
+    #    新订阅的 sub 冷启动由消费方编排器/agent 用 vibe_keyword_add 或后续
+    #    数据链 (词搜真实帖 ensure_sub + reserve_sync) 补 — catalog 名录匹配
+    #    纯数据保留)。
     leg_err: list[str] = []
     catalog_hits: list[dict] = []
     try:
         catalog_hits = _catalog_candidates(desc)
     except Exception as _ce:  # noqa: BLE001
         leg_err.append(f"catalog:{type(_ce).__name__}:{str(_ce)[:60]}")
-    llm_hits: list[dict] = []
-    if cfg is not None:
-        try:
-            from vibedollar_v2.pipeline.modules.sub_expander import expand_subreddits
-            subs = expand_subreddits(desc, None, cfg) or []
-            llm_hits = [{"sub": str(s.get("sub") or "").lstrip("r/").lower(),
-                         "src": "llm", "reason": str(s.get("reason") or "")[:60]}
-                        for s in subs if s.get("sub")]
-        except Exception as _le:  # noqa: BLE001 — LLM 腿失败记 err (不阻断词法主腿)
-            leg_err.append(f"llm:{type(_le).__name__}:{str(_le)[:60]}")
     merged: dict[str, dict] = {}
-    for cd in catalog_hits + llm_hits:
+    for cd in catalog_hits:
         s = cd["sub"]
         if not s:
             continue
@@ -237,14 +228,14 @@ def discover_one(sub_id: int, cfg=None, pull: bool = True) -> dict:
             "n_candidates, n_catalog=excluded.n_catalog, n_llm=excluded.n_llm, "
             "n_pulled=excluded.n_pulled, pulled=excluded.pulled, "
             "err=excluded.err, discovered_at=excluded.discovered_at",
-            (sub_id, len(candidates), len(catalog_hits), len(llm_hits),
+            (sub_id, len(candidates), len(catalog_hits), 0,
              len(pulled), json.dumps(pulled, ensure_ascii=False),
              _err_all, now))
         c.commit()
     finally:
         c.close()
     return {"sub_id": sub_id, "ok": True, "n_candidates": len(candidates),
-            "n_catalog": len(catalog_hits), "n_llm": len(llm_hits),
+            "n_catalog": len(catalog_hits), "n_llm": 0,  # P3: M-sub LLM 腿停用
             "n_pulled": len(pulled), "pulled": pulled[:5], "err": _err_all,
             "t": round(time.time() - t0, 1)}
 

@@ -277,7 +277,7 @@ def check_lead_notifications() -> dict:
 
 def run_daily(cfg) -> dict:
     """每日: 邮件通知 + 回灌消费 + 回滚检查 + 专属词表优化 (M3.5) + sub 换血 + 承诺检查报告。"""
-    from vibedollar_v2.pipeline import sub_system, sub_pull, word_optimizer
+    from vibedollar_v2.pipeline import sub_pull, word_optimizer
     # 2026-08-21 Review K1 修复: run_daily 内 run_log import
     # (audit 可观测化加的调用, 原顶部未导入 → NameError → daily 链断裂)
     from vibedollar_v2.pipeline import run_log
@@ -294,22 +294,11 @@ def run_daily(cfg) -> dict:
             print(f"[v3-scheduler] daily: 邮件通知 {notif['sent']} 封")
     except Exception as e:  # noqa: BLE001
         notif = {"err": str(e)[:80]}
-    # -3.4. 行业映射兜底 (R16 2026-08-26: 全新订阅无 product_industries
-    # → 帖驱动 0 候选 — map_products 一次性工具后无自动分类; 每日只处理
-    # 无映射实体 — 防抖 + 失败次日重试)
-    try:
-        import sys as _sys
-        _root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        if _root not in _sys.path:
-            _sys.path.insert(0, _root)
-        from scripts.industry.map_products import run_unmapped
-        n_map = run_unmapped(batch=5)
-        if n_map:
-            print(f"[v3-scheduler] daily: 行业映射回填 {n_map} 个")
-    except Exception as e:  # noqa: BLE001 — 兜底失败不影响 daily
-        print(f"[v3-scheduler] daily: 行业映射兜底跳过 ({str(e)[:60]})")
-    # -3.3b. 行业词优化 (R35 阶段 3 P1-①: 低效词淘汰 — 每日;
-    # 缺口生成由每周 audit 触发 — 此处先跑淘汰)
+    # -3.4. 行业映射兜底 — 2026-09-05 (P3 后端去 LLM) 已停用:
+    # run_unmapped 是服务端 LLM 分类 (api.deepseek.com) — 其产出
+    # product_industries 仅被已停用的帖驱动 (post_driven_match if False)
+    # 消费 — 每日 ≤5 次 LLM 纯浪费。保留表与离线脚本 (可手动跑)。
+    # -3.3b. 行业词优化 --retire 是纯 SQL (零 LLM) — 保留。
     try:
         import subprocess as _sp
         _sp.run(["/opt/vibedollar/venv/bin/python",
@@ -373,18 +362,10 @@ def run_daily(cfg) -> dict:
                   f"failed 恢复 {n_retry}")
     except Exception as e:  # noqa: BLE001
         pass
-    # -1.5. 抽检 15% + 一致率护栏 (用户评审: 防作弊防线不空转)
-    try:
-        au = word_optimizer.audit_sample(cfg)
-        n_downgraded = len(au.get("trust_downgraded") or [])  # B3 修复后是 list
-        if au.get("sampled"):
-            print(f"[v3-scheduler] daily: 抽检 {au['sampled']} 条, "
-                  f"一致率降权 {n_downgraded} 用户")
-        # 2026-08-20 用户建议: run_log 记录降权用户数 (可观测, 不只 print)
-        run_log.log("audit", True,
-                    f"sampled={au.get('sampled', 0)} downgraded={n_downgraded}")
-    except Exception as e:  # noqa: BLE001
-        run_log.log("audit", False, "audit_sample", str(e)[:200])
+    # -1.5. 抽检 — 2026-09-05 (P3 后端去 LLM) 已停用:
+    # audit_sample 用服务端 llm_scorer.batch_score 抽检用户评分 (防作弊护栏)
+    # — 评分已全归消费方 (用户/agent 自己的 key) — 服务端无样本可审 —
+    # 历史上 sampled=0 (空转)。护栏语义随评分前端化消失。
     # -1. 回滚检查 (兜底阶梯第 2 层: 新词表现差 → 旧词回归)
     roll = {}
     try:
@@ -410,41 +391,20 @@ def run_daily(cfg) -> dict:
                   f"sub M{_sm}/R{_sr}")
     except Exception as _fe:  # noqa: BLE001 — decide 失败不影响 daily
         print(f"[v3-scheduler] daily: decide 跳过 ({str(_fe)[:60]})")
-    # 0. 专属词表 LLM 优化 (M3.5): 缺口最大用户 → optimize_product (上限3次+冷却)
-    word = {}
-    try:
-        word = word_optimizer.optimize_daily(cfg)
-        print(f"[v3-scheduler] daily: 词优化 triggered={word.get('triggered')} "
-              f"{word.get('reason', '')}")
-    except Exception as e:  # noqa: BLE001
-        word = {"err": str(e)[:80]}
-    # 1. sub 换血 (各订阅产品) — review 修复: 每日每产品最多 1 次 (sub_optimize_log 冷却)
-    blood = []
-    today = time.strftime("%Y-%m-%d")
-    c2 = sub_system._conn()
-    try:
-        done_products = {str(r[0]).strip().lower() for r in c2.execute(
-            "SELECT product FROM sub_optimize_log WHERE date=?",
-            (today,)).fetchall() if r[0]}
-    finally:
-        c2.close()
-    for sid, product, api_key in subs:
-        if (product or "").strip().lower() in done_products:
-            blood.append({"sub_id": sid, "ok": False, "reason": "daily cap"})
-            continue
-        try:
-            r = sub_system.optimize_sub_pool(product, cfg, api_key)
-            blood.append({"sub_id": sid, **r})
-        except Exception as e:  # noqa: BLE001
-            blood.append({"sub_id": sid, "ok": False, "err": str(e)[:80]})
-    # 2. 承诺检查报告 (v2 函数, 只报告不触发 v2 词优化)
+    # 0. 专属词表 LLM 优化 — 2026-09-05 (P3 后端去 LLM) 已停用:
+    # optimize_daily (服务端扩词 — 缺口最大用户) 与 sub 换血 optimize_sub_pool
+    # (服务端 LLM 生成 sub) 均不再调度 — 扩词由消费方 (前端编排器/skill agent/
+    # 营销无头 agent) 读 vibe_sub_health 承诺缺口驱动; sub 池靠 reserve_sync
+    # (lead_pool 命中数据链) + 词搜真实帖 ensure_sub 自维持。
+    word = {"triggered": False, "reason": "P3 disabled (consumer-driven)"}
+    # 2. 承诺检查报告 (纯查询零 LLM — 保留 — 内部监控用)
     commit = []
     try:
         from vibedollar_v2.pipeline.optimizer import check_all_users_commitment
         commit = check_all_users_commitment()
     except Exception as e:  # noqa: BLE001
         commit = [{"err": str(e)[:80]}]
-    return {"word": word, "blood": blood, "commitment": commit, "roll": roll}
+    return {"word": word, "blood": [], "commitment": commit, "roll": roll}
 
 
 def _kw_anchor_subs(kw: str, c, prov=None, limit: int = 3) -> list[str]:
@@ -728,8 +688,10 @@ def scheduler_loop():
                                 detail=f"old={x.get('old')} new={x.get('new')}")
                 w = r.get("word", {})
                 # 修复1 (2026-08-20): 冷却/观测不足等"跳过"不是失败 → ok=True
+                # 2026-09-05 P3: "P3 disabled" = 后端去 LLM 后扩词归消费方 → 正常
                 skip_reasons = {"cooldown", "no observation", "no product",
-                                "llm empty", "daily cap reached"}
+                                "llm empty", "daily cap reached",
+                                "P3 disabled (consumer-driven)"}
                 w_ok = w.get("ok", False) or w.get("reason") in skip_reasons
                 run_log.log("optimize_product", w_ok,
                             product=w.get("product", ""),

@@ -230,9 +230,8 @@ def _signal_filter(posts: list[dict], min_weight: int) -> list[dict]:
 
 
 def run_product_pipeline(sub_id: int, cfg=None) -> dict:
-    """产品侧完整管线: 取词 → 匹配 → 打分 → 入池。返回统计。"""
+    """产品侧完整管线: 取词 → 匹配 → raw 入池 (score=0, 零 LLM)。返回统计。"""
     from vibedollar_v2.pipeline import word_pool
-    from pipeline.llm_scorer import batch_score  # v2 打分器 (根 pipeline/, 与 sub_backend 同源)
     t0 = time.time()
     info = _sub_info(sub_id)
     if not info or info["status"] != "active":
@@ -249,24 +248,14 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     if not kws:
         kws = word_pool.get_product_kws(pid, limit=30)
     if not kws:
-        # 2026-08-20 Review P0 修复: 空词表自愈 — 自动初始化 25 词 (LLM 生成)
-        # (原: 直接跳过 = 新订阅永远 0 候选, 获客链路断裂)
-        try:
-            from vibedollar_v2.pipeline import word_initializer
-            init = word_initializer.init_product(pid, info["product"], cfg)
-            if init.get("ok") and init.get("added", 0) > 0:
-                kws = word_pool.get_product_kws(pid, limit=30, kw_type="entity") \
-                    or word_pool.get_product_kws(pid, limit=30)
-                return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
-                        "pooled": 0,
-                        "note": f"实体词表自动初始化完成 ({init['added']} 词), 下轮开始匹配",
-                        "t": round(time.time() - t0, 1)}
-            return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
-                    "pooled": 0, "err": f"词表空, 自动初始化失败: {init.get('reason')}",
-                    "t": round(time.time() - t0, 1)}
-        except Exception as e:  # noqa: BLE001
-            return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
-                    "pooled": 0, "err": f"词表空, 自动初始化异常: {e}", "t": round(time.time() - t0, 1)}
+        # 2026-09-05 (P3 后端去 LLM): 空词表自愈已移除 — 服务端零 LLM。
+        # 词表由消费方 (前端编排器 / skill agent / 营销无头 agent) 补 —
+        # 用 vibe_keyword_add(source=auto) 写入后本管线自动开始匹配。
+        # 空词 = 跳过本轮 (不生成词 — 不再调 word_initializer)。
+        return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
+                "pooled": 0,
+                "note": "词表空 — 等消费方编排器补词 (vibe_keyword_add source=auto) 后自动开始匹配",
+                "t": round(time.time() - t0, 1)}
 
     # 2. FTS5 匹配 (打分预算 ≤40)
     # 2026-08-22: 竞品词开关 — enable_competitor_kw=0 → 排除 competitor 词
@@ -301,148 +290,16 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
                 "signal_min_weight": _sig_min,
                 "t": round(time.time() - t0, 1)}
 
-    # 3. 方案 C (2026-08-22 用户定稿, 见 investigation-scoring-path §6-C):
-    #    评分历史 ≥ GRACE_SCORE_THRESHOLD → 交还用户 (raw 入池, 不调系统 LLM)
-    #    冷启动 → 现有系统预打分 (用户拿到排序好的候选, 体验更优)
-    #    语义: v3.1 决策 5 纯用户评分 — 用户评分定去留, 系统只做抽检 (audit_sample)
-    if _has_user_scoring(sub_id):
-        return _pool_raw(posts, pid, kws, sub_id, info, t0)
-
-    # 4. 产品上下文打分 (product_en 英文 + sd_json 供需恒值) — V2→V3 切换: 中文需翻译
-    product_for_score = _product_en(sub_id, info["product"], cfg)
-    items = [{"id": i, "text": _lead_text(p), "comments": []}
-             for i, p in enumerate(posts)]
-    if cfg is None:
-        from pipeline.config import Config
-        cfg = Config(deepseek_key="", prompt_dir=ROOT / "prompts")
-    scores = batch_score(items, product_for_score, cfg, timeout=60,
-                         supply_demand=info["sd_json"]) or {}
-
-    # 4. score≥20 → lead_pool 入池 (sub_id); 所有已评分 → scored_posts (去重)
-    c = _conn()
-    pooled = 0
-    now = time.strftime("%Y-%m-%d %H:%M:%S")
-    top_kws_pairs: list[tuple[str, str]] = []  # M5: (sub, kw) 关联, 循环外统一记录
-    per_kw: dict[str, list[int]] = {}  # E6: kw → [matched, pooled] 回填统计
-    # 2026-09-02 (rereview A1): sub 反馈生产写入 — 按帖 sub 聚合入池数
-    # (sub 全量拉取架构下 sub 级信号 — sub_feedback 主键 sub 无 product 维度
-    # = 跨产品全局聚合 — 单产品退订不误杀共享 sub — 见 rereview-deploy 待续)
-    per_sub_matched: dict[str, int] = {}  # sub → 本轮该 sub 帖被匹配数
-    per_sub_pooled: dict[str, int] = {}   # sub → 本轮该 sub 帖入池数
-    # 2026-08-22 用户定调: 候选来源透明 — kw_type (tail/competitor/comment)
-    # 2026-08-23 Review 修复: 防御 — 列缺失时空 map (管线不挂, 迁移由 mcp_server init 兜底)
-    kw_type_map = {}
-    try:
-        kw_type_map = dict(c.execute(
-            "SELECT kw, kw_type FROM product_keywords WHERE product_id=?", (pid,)).fetchall())
-    except Exception:
-        kw_type_map = {}
-    try:
-        for i, p in enumerate(posts):
-            s = scores.get(i) or {}
-            sc = int(s.get("score") or 0)
-            # A1: sub 帖被匹配计数 (matched — 该 sub 帖进本轮评估)
-            _psub = (p.get("sub") or "").lstrip("r/")
-            if _psub:
-                per_sub_matched[_psub] = per_sub_matched.get(_psub, 0) + 1
-            # E6: 每词命中计数 (matched)
-            _kw = p.get("kw") or ""
-            if _kw:
-                st = per_kw.setdefault(_kw, [0, 0])
-                st[0] += 1
-            # v5.0 (2026-08-20 用户定稿): 已评分排除 — 所有候选记 scored_posts
-            # (含 <20 弱帖, 防止每轮重复打分; 语义: 同一订阅已评过永不重评)
-            if p.get("url"):
-                c.execute(
-                    "INSERT OR IGNORE INTO scored_posts (sub_id, url, score, scored_at) "
-                    "VALUES (?,?,?,?)",
-                    (sub_id, p.get("url"), sc, now))
-            if sc < SCORE_THRESHOLD:
-                continue
-            intent = "strong" if sc >= 60 else "medium" if sc >= 30 else "weak"
-            _kwt = kw_type_map.get(_kw, "tail") or "tail"
-            # 两步召回 (2026-09-03): reason 附需求信号 (可追溯, 不覆盖 LLM reason)
-            _reason = str(s.get("reason", "") or "")[:260]
-            if p.get("signal"):
-                _reason = f"{_reason} [信号: {p['signal']}]"
-            cur = c.execute(
-                "INSERT OR IGNORE INTO lead_pool "
-                "(sub_id, api_key, url, title, body, subreddit, score, reason, intent, status, created_at, kw, kw_type) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (sub_id, info["api_key"], p.get("url") or "", p.get("title") or "",
-                 (p.get("body") or "")[:40000], p.get("sub") or "", sc, _reason, intent,
-                 "new", now, _kw, _kwt))
-            if cur.rowcount:
-                pooled += 1
-                top_kws_pairs.append((p.get("sub") or "", _kw))
-                if _psub:
-                    per_sub_pooled[_psub] = per_sub_pooled.get(_psub, 0) + 1
-                if _kw:
-                    per_kw[_kw][1] += 1
-        c.commit()
-    finally:
-        c.close()
-    # M5: (sub,kw) 关联 — 事务外记录 (防 database is locked, 独立连接)
-    from vibedollar_v2.pipeline.sub_system import record_top_kws
-    for sub, kw in top_kws_pairs:
-        record_top_kws(sub, kw)
-    # A1 (2026-09-02 rereview): sub 反馈生产写入 — 该 sub 帖被匹配/入池数喂
-    # record_sub (sub_feedback.query_count/hit_count/avg_score 恢复累计 —
-    # 供 decide_sub → sub_pull 保留/淘汰 — sub 全量拉取架构下必需)
-    try:
-        from vibedollar_v2.pipeline.feedback import record_sub
-        for _s, _m in per_sub_matched.items():
-            record_sub(_s, hit=per_sub_pooled.get(_s, 0), pool_empty=False)
-    except Exception:  # noqa: BLE001 — sub 反馈失败不影响主流程
-        pass
-    # 2026-08-21 Review E6 修复: 词表现回填 kw_feedback (V3 主链路原无写入方)
-    # 完整 record 语义: query_count+1 / hit=该词匹配帖数 / n_pooled=该词入池数
-    # 复评修正: 无匹配词也 record (hit=0) — 保 query_count 完整 (词被使用过)
-    try:
-        from vibedollar_v2.pipeline.feedback import record_kw
-        all_kws = dict.fromkeys(list(per_kw.keys()) + [k for k in kws])
-        for kw in all_kws:
-            matched, n_pooled = per_kw.get(kw, (0, 0))
-            # A'' (2026-08-29): 传 product_id=pid (产品实体 id — _product_id 桥接;
-            # sub_id 是订阅 id 序列 — 误传会写错 product_keywords 行)
-            record_kw(kw, "", matched, False, n_pooled, pid or 0)
-    except Exception:  # noqa: BLE001 — 回填失败不影响主流程
-        pass
-
-    # 2026-08-21 评论级线索: 专属词表 → comment_store FTS 匹配 → 入池
-    # (评论短 + 词直接命中 = 强信号, 基础分 50; 用户评分定最终去留)
-    comments_pooled = _match_comments(pid, kws, info, sub_id, kws)
-    if comments_pooled:
-        pooled += comments_pooled
-
-    return {"ok": True, "sub_id": sub_id, "kws": len(kws), "matched": len(posts),
-            "scored": len(scores), "pooled": pooled,
-            "comments_pooled": comments_pooled,
-            "t": round(time.time() - t0, 1)}
+    # 3. 2026-09-05 (P3 后端去 LLM): 服务端零 LLM — 冷启动 batch_score 已移除。
+    #    一律 raw 入池 (score=0, 用户/agent 引擎全评 — scoring_feedback 写回)。
+    #    系统参考分不再生成 (vibe_submit_score 回传分是唯一评分来源)。
+    #    _pool_raw 完整覆盖: scored_posts 去重 / record_top_kws / record_sub /
+    #    record_kw / _match_comments 评论线索 — 与旧打分路径副作用等价。
+    return _pool_raw(posts, pid, kws, sub_id, info, t0)
 
 
-# ── 方案 C: 冷启动预打分 → 评分历史 ≥3 → 交还用户 (2026-08-22) ──
-GRACE_SCORE_THRESHOLD = 3  # 交还判定: 对齐 word_optimizer.MIN_SAMPLE_FOR_TRUST
-
-
-def _has_user_scoring(sub_id: int) -> bool:
-    """该订阅是否有 ≥N 条用户/agent 评分历史 (交还判定: 订阅方已证明会自己判真)。
-
-    2026-09-03 (用户定稿): 删 60s 滑窗/跨度守卫 — vibedollar 是 MCP 服务,
-    agent 批量评分是合法用户行为 (第一公民用例, 产品本身就是给 agent 用的)。
-    旧守卫为防内部脚本 (营销闭合) 误翻交还而设 — 过度设计; 营销侧改走真实
-    agent 模块 (lead_judge_sync: MCP 领贴 → 主程序判真 → MCP 交还, 非豁免)。
-    判定 = 该订阅 scoring_feedback 用户/agent 评分 (user_verdict) ≥ N 条即交还。
-    """
-    c = _conn()
-    try:
-        row = c.execute(
-            "SELECT COUNT(*) FROM scoring_feedback "
-            "WHERE sub_id=? AND user_verdict != ''",
-            (sub_id,)).fetchone()
-        return bool(row and row[0] and row[0] >= GRACE_SCORE_THRESHOLD)
-    finally:
-        c.close()
+# ── 2026-09-05 (P3 后端去 LLM): 冷启动打分路径已移除 (batch_score 不再调用) ──
+GRACE_SCORE_THRESHOLD = 3  # 保留常量 (文档/审计引用 — 判定语义已无调用方)
 
 
 def _pool_raw(posts: list[dict], pid: int, kws: list[str], sub_id: int,
@@ -488,12 +345,15 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str], sub_id: int,
             _reason = "候选（未预评分）"
             if p.get("signal"):
                 _reason = f"候选（未预评分）· 信号: {p['signal']}"
+            # 2026-09-08 (评分语义统一): raw 入池 score 置 0 — 该列唯一语义 =
+            # 引擎回传分 (vibe_submit_score 写回), 未评=0; 不再存红迪热度
+            # (热度排序由 post_store.score 承担 — 入池前已按热度排序)
             cur = c.execute(
                 "INSERT OR IGNORE INTO lead_pool "
                 "(sub_id, api_key, url, title, body, subreddit, score, reason, intent, status, created_at, kw, kw_type) "
                 "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (sub_id, info["api_key"], p.get("url") or "", p.get("title") or "",
-                 (p.get("body") or "")[:40000], p.get("sub") or "", sc, _reason, "unknown",
+                 (p.get("body") or "")[:40000], p.get("sub") or "", 0, _reason, "unknown",
                  "new", now, _kw, _kwt))
             if cur.rowcount:
                 pooled += 1

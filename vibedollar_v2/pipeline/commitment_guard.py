@@ -77,11 +77,11 @@ def _today_opt_count(c, api_key: str) -> int:
 
 
 def guard(cfg=None) -> dict:
-    """日线守卫: 检查所有 active 订阅账号 → 当日产出 < 日线 → 触发优化。
+    """日线守卫 (2026-09-05 P3): 只报告缺口 — 不再触发服务端优化 (零 LLM)。
 
-    返回缺口账号与处理结果。防抖: 每账号每日 ≤ DAILY_OUTPUT_CAP 次 (含月投影优化)。
+    返回缺口账号与状态。扩词由消费方 (前端编排器 / skill agent / 营销无头
+    agent) 读 vibe_sub_health → 决策 → vibe_keyword_add/remove → vibe_opt_log。
     """
-    from vibedollar_v2.pipeline import word_optimizer, sub_system
     c = _conn()
     try:
         # 全部 active 订阅 (每订阅独立判线 — 2026-08-20 Review E3 修复:
@@ -109,58 +109,21 @@ def guard(cfg=None) -> dict:
             cand_rows.append((cand, sid, api_key, tier))
         cand_rows.sort(key=lambda x: x[0])
         for cand, sid, api_key, tier in cand_rows:
-            # A 修复 (2026-08-28 guard 降级, review 补全): 循环体整体
-            # try/except — daily_output/_today_opt_count/_optimize_available/
-            # prod SQL 查询/optimize_product 任一抛异常 (LLM connection
-            # pool exhausted — 词驱动规模副作用) 不再炸整轮 guard:
-            # 该订阅记 fail continue, 其余订阅继续检查
+            # 2026-09-05 (P3 后端去 LLM): guard 只报告缺口 — 不再触发
+            # optimize_product (服务端零 LLM)。扩词由消费方 (前端编排器 /
+            # skill agent / 营销无头 agent) 读 vibe_sub_health → 决策 → 写回。
+            # daily_output 保留 (缺口报告 — 消费方触发依据); optimize_events
+            # 的历史由 vibe_opt_log (前端) 写。
             try:
                 d = daily_output(api_key, tier, sid)
                 if d.get("ok") or cand >= OPT_TRIGGER_THRESHOLD:
                     results.append({**d, "triggered": False,
                                     "reason": "ok" if d.get("ok") else "stock ok"})
                     continue
-                # 缺口 → 优化该订阅产品
-                # 2026-08-23 方案 A v2 (用户定调): 账号额度 = 档位 product 数 × 6
-                # (free 6 / starter 12 / pro 60) — tier 已由 rows 带入
-                _prod_lim = {"free": 1, "starter": 2, "pro": 10}.get(tier, 1)
-                if _today_opt_count(c, api_key) >= word_optimizer.OPTIMIZE_PER_PRODUCT * _prod_lim:
-                    word_optimizer._record_opt_event(
-                        c, api_key, tier, d.get("product", ""), d.get("product_id", 0),
-                        "skipped", "daily opt cap")
-                    results.append({**d, "triggered": False,
-                                    "reason": "daily opt cap"})
-                    continue
-                # 2026-08-23 方案 A v2: 去掉全局硬闸门 — 仅防异常 (1000)
-                from vibedollar_v2.pipeline.optimizer import _optimize_available
-                g_done, _ = _optimize_available()
-                if g_done >= word_optimizer.GLOBAL_OPT_ABNORMAL_CAP:
-                    word_optimizer._record_opt_event(
-                        c, api_key, tier, d.get("product", ""), d.get("product_id", 0),
-                        "skipped", "global abnormal cap")
-                    results.append({**d, "triggered": False,
-                                    "reason": "global abnormal cap"})
-                    continue
-                # 直接优化该订阅 (E3: 订阅级缺口 → 该订阅产品)
-                prod = c.execute(
-                    "SELECT s.id, s.product, s.product_id FROM product_subs s "
-                    "WHERE s.id=? AND s.api_key=? AND s.status='active' AND s.product_id>0",
-                    (sid, api_key)).fetchone()
-                if not prod:
-                    results.append({**d, "triggered": False, "reason": "no product"})
-                    continue
-                sid, product, pid = prod
-                try:
-                    # R22 (2026-08-26): 单订阅 try/except 隔离 — 任一订阅
-                    # optimize 抛异常不再炸整轮 guard (其余订阅触发全丢)
-                    opt = word_optimizer.optimize_product(pid, product, api_key, tier, cfg)
-                except Exception as _oe:  # noqa: BLE001 — 失败订阅记 detail
-                    opt = {"ok": False, "reason": "err", "err": str(_oe)[:100],
-                           "product": product[:30]}
-                    word_optimizer._record_opt_event(
-                        c, api_key, tier, product, pid, "failed", str(_oe)[:60])
-                results.append({**d, "triggered": True, "optimize": opt,
-                                "product": product[:30]})
+                # 缺口存在 — 报告不触发 (扩词归消费方)
+                results.append({**d, "triggered": False,
+                                "reason": "gap (consumer-driven — read vibe_sub_health)",
+                                "cand_stock": cand})
             except Exception as _de:  # noqa: BLE001 — 循环体整体隔离
                 results.append({"api_key": str(api_key)[:12], "sid": sid,
                                 "triggered": False,
