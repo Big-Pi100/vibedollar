@@ -995,7 +995,9 @@
             state.curStats.rejected = (state.curStats.rejected || 0) + irrN;
           }
           renderWorkbenchHead();
-          if (relN > 0) loadDelivered();
+          // 2026-09-07: 批内本地补 delivered (不每次全量拉 — 减少重复加载);
+          // 管道结束统一 loadDelivered() 同步后端完整字段
+          if (relN > 0) appendDeliveredLocal(batch, results);
           loadBalanceLight();
         }
         if (hasErr) break;
@@ -1009,6 +1011,33 @@
     eng.stopReq = false;
     engHideProg();
     engRender();
+    // 2026-09-07: 管道结束统一同步一次 (delivered 完整字段 + rejected 历史),
+    // 替代批内反复全量拉 — 减少"每次运行都重新加载"
+    if (state.curSub) {
+      loadDelivered();
+      loadRejected();
+    }
+  }
+
+  // 批内本地补 delivered (relevant 提交后即时上屏 — 避免每次全量拉取)
+  function appendDeliveredLocal(batch, results) {
+    var byId = {};
+    batch.forEach(function (l) { byId[l.id] = l; });
+    results.forEach(function (o) {
+      if (o.verdict !== 'relevant') return;
+      var src = byId[o.id] || {};
+      var dup = state.deliveredHist.some(function (d) { return d.id === o.id; });
+      if (dup) return;
+      state.deliveredHist.unshift({
+        id: o.id, url: src.url || '', title: src.title || '(untitled)',
+        subreddit: src.subreddit || '?', delivered_at: '',
+        outcome: null, body: src.body || '', kw: src.kw || '',
+        kw_type: src.kw_type || 'tail', reason: o.reason || '',
+        score: o.score != null ? o.score : null,
+      });
+    });
+    if (wbTab === 'related') renderRelatedPane();
+    updateWbTabCounts();
   }
 
   // 领取一批: 返回 {batch:[lead…], stats, locked, waiting} | null
@@ -1505,18 +1534,26 @@
   }
   function updateWbTabCounts() {
     var nr = $('wbTabRelatedN'), nc = $('wbTabRecycleN');
-    if (nr) nr.textContent = state.deliveredHist.length;
-    if (nc) nc.textContent = state.recycled.length;
+    // 2026-09-07: 徽章取后端权威库存 (curStats — 来自 list_subs stats),
+    // 与列表异步拉取解耦 — 打开即准, 拉取失败/限流不误显 0
+    var st0 = state.curStats || (state.curSub && state.curSub.stats) || {};
+    var nDel = st0.delivered != null ? st0.delivered
+      : (st0.delivered != null ? st0.delivered : state.deliveredHist.length);
+    var nRej = st0.rejected != null ? st0.rejected
+      : (st0.rejected != null ? st0.rejected : state.recycled.length);
+    if (nr) nr.textContent = nDel;
+    if (nc) nc.textContent = nRej;
   }
 
   // 回收列表 = 后端 rejected 历史 (持久 — 刷新/重开不丢) + 本会话新增
   // 2026-09-06: 打开工作台即拉; recordRecycle 只补本会话新判的 (去重)
-  async function loadRejected() {
+  // 2026-09-07: 失败自动重试一次 (限流/瞬时错不再静默空列表)
+  async function loadRejected(tryAgain) {
     try {
       var sid = state.curSub ? state.curSub.id : 0;
       var r = await call('vibe_rejected', { subscription_id: sid, limit: 500 });
       if (!state.curSub || state.curSub.id !== sid) return; // 订阅切换守卫
-      if (!r || !r.ok) return;
+      if (!r || !r.ok) { throw new Error((r && (r.error || r.error_en)) || 'bad resp'); }
       var rows = (r.data && r.data.rejected) || [];
       var seen = {};
       state.recycled.forEach(function (x) { seen[x.id] = true; });
@@ -1537,11 +1574,17 @@
       state.recycled = merged;
       renderRecyclePane();
       renderWorkbenchHead();
-    } catch (e) { /* ignore */ }
+    } catch (e) {
+      if (!tryAgain) {
+        await sleep(900);
+        if (state.curSub && state.curSub.id) loadRejected(true);
+      }
+    }
   }
 
   // 相关线索 pane = 后端已交付 (自动提交的相关 + outcome 追踪)
-  async function loadDelivered() {
+  // 2026-09-07: 失败自动重试一次
+  async function loadDelivered(tryAgain) {
     try {
       var sid = state.curSub ? state.curSub.id : 0;
       var r = await call('vibe_delivered', { limit: 100, subscription_id: sid });
@@ -1552,8 +1595,15 @@
         state.deliveredHist = (r.data && r.data.delivered) || [];
         renderRelatedPane();
         updateWbTabCounts();
+      } else {
+        throw new Error((r && (r.error || r.error_en)) || 'bad resp');
       }
-    } catch (e) { /* ignore */ }
+    } catch (e) {
+      if (!tryAgain) {
+        await sleep(900);
+        if (state.curSub && state.curSub.id) loadDelivered(true);
+      }
+    }
   }
 
   function renderRelatedPane() {
