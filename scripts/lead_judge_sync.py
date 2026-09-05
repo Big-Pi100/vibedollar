@@ -5,8 +5,10 @@
   营销舰队不是特殊通道, 是 vibedollar 的第一个真实 agent 客户 — 完整走产品主循环,
   交还同样适用, 不豁免:
     ① MCP vibe_leads 领取候选 (含 pending — 上次未评分先闭合解锁闸门)
-    ② 复用主程序判真代码 (pipeline.llm_scorer.batch_score — v3.8 注入驱动 +
-       产品描述 + 供需 sd) 对每条候选判真 → verdict/score/reason
+    ② 判真 — 2026-09-05 (P3b 解耦): 营销自备 judge 实现 (本文件 _judge_one —
+       不再 import 主产品 pipeline.llm_scorer — 主产品后端去 LLM 后该模块
+       可能退役) + 营销专用 key (VIBEDOLLAR_MKT_DEEPSEEK_KEY — key 归属分治)
+       对每条候选判真 → verdict/score/reason
     ③ MCP vibe_submit_score 交还 (relevant 计配额进交付 — 真实消耗;
        irrelevant 记反馈回灌 → 关联词降权 → 词表向真实需求收敛)
     ④ 仅把自己判 relevant 的行落 pipeline_leads 为营销证据
@@ -93,10 +95,17 @@ def _track_of(key: str) -> str:
 
 
 def _agent_cfg():
-    """判真 cfg (主程序同源): deepseek .env + prompts 目录。"""
+    """判真 cfg (2026-09-05 P3b 解耦 — 营销专用 key 优先, 不再依赖产品默认)。
+
+    key 优先级: env VIBEDOLLAR_MKT_DEEPSEEK_KEY (营销专用) > .env 同名
+    > .env DEEPSEEK_API_KEY (产品默认 — 兼容回退)。配置营销专用 key 后
+    营销判真与产品计费/默认 key 完全隔离 (key 归属分治 — 架构文档 §6)。
+    """
     from pipeline.config import Config
     env = _load_env()
-    return Config(deepseek_key=env.get("DEEPSEEK_API_KEY", ""),
+    mkt_key = env.get("VIBEDOLLAR_MKT_DEEPSEEK_KEY", "") or os.getenv("VIBEDOLLAR_MKT_DEEPSEEK_KEY", "")
+    key = mkt_key or env.get("DEEPSEEK_API_KEY", "")
+    return Config(deepseek_key=key,
                   prompt_dir=os.path.join(ROOT, "prompts"))
 
 
@@ -221,24 +230,102 @@ def sync_sub(mc, key: str, sub_id: int, product: str,
             "judged": judged, "stored": stored, "closed": closed}
 
 
+# ── 判真实现 (2026-09-05 P3b 解耦: 营销自备 — 不再 import 主产品
+#    pipeline.llm_scorer — 主产品后端去 LLM 后该模块可能退役, 营销判真
+#    独立自含 — 用营销专用 key (_agent_cfg) — key 归属分治) ──
+_JUDGE_SYS = (
+    "你是 vibedollar 营销判真器。判断帖主是否为该产品的潜在客户："
+    "作者正在该产品解决的问题域中挣扎/主动投入（抱怨痛点、求推荐、找方案、"
+    "询问替代品）→ relevant。纯分享/故事/无相关意图/广告 → irrelevant。"
+    "回复 ONLY JSON: {\"id\":0,\"score\":0-100,\"reason\":\"一句话\",\"is_signal\":true|false}"
+)
+_JUDGE_RETRY = 2
+_JUDGE_TIMEOUT = 30
+
+
+def _judge_one(payload: dict, product: str, cfg, supply_demand: dict | None = None) -> dict | None:
+    """单条判真 (营销自含 — 直接调 deepseek, 不依赖主产品 pipeline 模块)。
+
+    payload: {"id": int, "text": str} — 返回 {id, score, reason, is_signal} 或 None。
+    """
+    item_id = payload["id"]
+    text = payload["text"]
+    if supply_demand and any(supply_demand.get(k) for k in
+                             ("supply_side", "demand_side", "core_friction", "demand_pain")):
+        ctx_bg = (f"供给侧: {supply_demand.get('supply_side', '')}\n"
+                  f"需求侧: {supply_demand.get('demand_side', '')}\n"
+                  f"核心摩擦: {supply_demand.get('core_friction', '')}\n"
+                  f"需求方痛点: {supply_demand.get('demand_pain', '')}")
+        _sys = _JUDGE_SYS + f"\n\n[产品与供需背景]\nproduct: {product}\n{supply_demand.get('supply_side') and ctx_bg or ''}"
+    else:
+        _sys = _JUDGE_SYS + f"\n\n[产品背景]\nproduct: {product}"
+    ctx = f"post: {text[:8000]}"
+    for attempt in range(_JUDGE_RETRY + 1):
+        try:
+            import requests
+            r = requests.post(
+                "https://api.deepseek.com/v1/chat/completions",
+                headers={"Authorization": f"Bearer {cfg.deepseek_key}"},
+                json={
+                    "model": cfg.llm_model,
+                    "messages": [
+                        {"role": "system", "content": _sys},
+                        {"role": "user", "content": ctx},
+                    ],
+                    "temperature": 0.1,
+                    "max_tokens": 2000,
+                },
+                timeout=_JUDGE_TIMEOUT,
+            )
+            if r.status_code == 429 or r.status_code >= 500:
+                if attempt < _JUDGE_RETRY:
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
+                return None
+            if r.status_code != 200:
+                return None
+            data = r.json()
+            out = data["choices"][0]["message"]["content"]
+            import re as _re
+            out = _re.sub(r"^```(?:json)?\s*\n?", "", out.strip(), flags=_re.MULTILINE)
+            out = _re.sub(r"\n?```\s*$", "", out, flags=_re.MULTILINE)
+            m = _re.search(r"\{.*\}", out, _re.S)
+            if not m:
+                return None
+            d = json.loads(m.group(0))
+            if not isinstance(d, dict):
+                return None
+            return {"id": item_id, "score": int(d.get("score") or 0),
+                    "reason": str(d.get("reason") or "")[:300],
+                    "is_signal": bool(d.get("is_signal"))}
+        except Exception:  # noqa: BLE001 — 单条失败跳过 (下轮 pending 重试)
+            if attempt < _JUDGE_RETRY:
+                time.sleep(1.0 * (attempt + 1))
+                continue
+            return None
+    return None
+
+
 def _judge_leads(leads, product, cfg, supply_demand=None) -> dict[int, dict]:
-    """判真封装 (sync_sub 调用): batch_score + 阈值 → verdict。"""
-    from pipeline.llm_scorer import batch_score
+    """判真封装 (sync_sub 调用): 营销自含 judge + 阈值 → verdict。"""
     items = [{"id": i,
               "text": f"{p.get('title') or ''}\n{(p.get('body') or '')[:8000]}"}
              for i, p in enumerate(leads)
              if (p.get('title') or p.get('body'))]
     if not items:
         return {}
-    res = batch_score(items, product, cfg, timeout=60,
-                      supply_demand=supply_demand) or {}
+    # 串行判真 (营销量小 — 每轮 ≤20; 免并发复杂度)
+    res: dict[int, dict] = {}
+    for it in items:
+        s = _judge_one(it, product, cfg, supply_demand)
+        if s is not None:
+            res[it["id"]] = s
     out: dict[int, dict] = {}
     for it in items:
-        s = res.get(it["id"]) or {}
-        sc = s.get("score")
-        if sc is None:
+        s = res.get(it["id"])
+        if s is None:
             continue  # 判真失败 → 跳过 (下轮 pending 重试)
-        sc = int(sc)
+        sc = int(s.get("score") or 0)
         out[it["id"]] = {
             "verdict": "relevant" if sc >= AGENT_JUDGE_THRESHOLD else "irrelevant",
             "score": sc,
