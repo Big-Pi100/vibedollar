@@ -13,21 +13,21 @@
 | # | 项 | 位置 | 体积 | 可再生性 |
 |---|---|---|---|---|
 | 1a | node_modules — common/ | social-pipeline/common/ | **~37MB** | ✅ `npm ci` 可重建（package.json+lock **tracked**——pretext/@napi-rs/canvas）|
-| 1b | node_modules — social-image-gen/ | social-image-gen/ | **~49MB** | ⚠️ **不可 npm ci 重建**（目录无 package.json；依赖 playwright-core 为裸装）——**需先补 package.json 或确认该渲染器停用** |
+| 1b | node_modules — social-image-gen/ | social-image-gen/ | **~49MB** | ⚠️ **不可 npm ci 重建**（目录无 package.json；依赖 playwright-core 为裸装）——**✅ 用户决策：保留不动**（选项③）|
 | 2 | .pyc 缓存 | 全仓（42 个）| ~1MB | ✅ Python 自动再生 |
 | 3 | __pycache__/ | 全仓 | 小 | ✅ 自动再生 |
 | 4 | .pytest_cache | 根 | 小 | ✅ pytest 重建 |
 
-**依赖实证**：common/package.json + package-lock.json **tracked**（含 @chenglou/pretext + @napi-rs/canvas）；social-image-gen/ 无 package 清单（仅 1 个 tracked cjs + 裸装 node_modules，需 playwright-core 而 common 不含——故其 node_modules **删除后 full-render-vibedollar.cjs 不可运行**）。
+**依赖实证**：common/package.json + package-lock.json **tracked**（含 @chenglou/pretext + @napi-rs/canvas）；social-image-gen/ 无 package 清单（仅 1 个 tracked cjs + 裸装 node_modules，需 playwright-core 而 common 不含——故其 node_modules **删除后 full-render-vibedollar.cjs 不可运行**）。**决策：social-image-gen 保留（含 node_modules——渲染器闲置但保留）**。
 
-### 🟡 L2 本地——需确认后删（有 git 历史可恢复）
+### 🟡 L2 本地——决策后清理
 
 | # | 项 | 位置 | 说明 |
 |---|---|---|---|
-| 5 | _tools/（我的分析暂存）| 根 | 本会话临时工具——确认后删 |
-| 6 | AGENTS.md/CLAUDE.md/.claude/ | 根 | gitnexus 生成（AGENTS=CLAUDE 字节相同）——确认不需要后删 |
-| 7 | .gitnexus/ | 根 | gitnexus 索引缓存——重建即可 |
-| 8 | docs/llm-frontend-refactor-design.md + phase3-backend-de-llm-plan.md | docs/ | **已确认归档**（内容并入整合架构文档）——git rm 到 archive/ 或删除 |
+| 5 | _tools/（我的分析暂存）| 根 | 本会话临时工具——待决策 |
+| 6 | AGENTS.md/CLAUDE.md/.claude/ | 根 | ✅ **保留**（gitnexus 问答入口——用户决策）|
+| 7 | .gitnexus/ | 根 | gitnexus 索引缓存——保留（随 #6）|
+| 8 | docs/llm-frontend-refactor-design.md + phase3-backend-de-llm-plan.md | docs/ | ✅ **git mv 到 docs/archive/**（用户决策——内容已并入整合架构文档）|
 
 ### 🟢 S1 服务器——.bak 备份文件（83 个，先备份后删）
 
@@ -63,11 +63,15 @@
 ## 二、执行顺序与验证
 
 ```
-Step 1 本地 L1（零风险部分）:
+Step 1 本地 L1（common node_modules + 缓存——social-image-gen 保留）:
   rm -rf social-pipeline/common/node_modules          # 可 npm ci 重建
   find . -name '*.pyc' -delete + 清 __pycache__
   → 验证: git status 无变化（全 untracked——不影响 git）
-  → social-image-gen/node_modules 暂不动（不可重建——见决策点 6）
+
+Step 1b 本地 L2-8（git mv 归档 2 份 docs）:
+  git mv docs/llm-frontend-refactor-design.md docs/archive/
+  git mv docs/phase3-backend-de-llm-plan.md docs/archive/
+  → 验证: 整合架构文档 §9 索引已指向 archive 位置
 
 Step 2 服务器 S1（先备份后删）:
   cd /opt/vibedollar && tar czf backup/p3-20260905-codebak.tgz <83 个 .bak 清单>
@@ -75,13 +79,14 @@ Step 2 服务器 S1（先备份后删）:
   → 验证: 生产服务无影响（systemctl status mcp-server/v3-backend active）
   → 验证: 磁盘释放（df -h）
 
-Step 3 本地 L2 + 服务器 S2（需你确认项）:
-  本地: _tools/ + AGENTS/CLAUDE/.claude/.gitnexus + 2 份 docs 归档
-  服务器: 根散落 5 临时脚本 + 旧 backfill_sd_json/pipeline.py/mcp_server.py v1 清理
-  → 每项独立确认
+Step 3 服务器 S2（决策项——先 tar 后删）:
+  根散落 5 临时脚本（_kw_full/_opt_check345/_real_customers/_recover345/_rollback_check）
+  + 旧 backfill_sd_json.py/pipeline.py/mcp_server.py v1
+  → 先 tar 到 backup/p3-20260905-srv2/ → 删前 grep internal_api 引用确认
+  → 每项独立验证
 
-Step 4 服务器 data/backups 保留策略（建议）:
-  保留最近 7 份 .dump（约 459MB→~300MB），更旧移 backup/p3 或删
+Step 4 服务器 PG dump 保留策略（决策：7 份）:
+  保留最近 7 份 .dump（约 300MB），更旧移 backup/p3 或删
   → 与 pg_backup.sh 滚动逻辑核对（若脚本自带保留则不动）
 ```
 
@@ -99,19 +104,23 @@ Step 4 服务器 data/backups 保留策略（建议）:
 
 ---
 
-## 四、预计释放
+## 四、预计释放（按决策修正）
 
-- 本地：~87MB（node_modules 86 + pyc 1）
-- 服务器：~100MB（.bak 85 + knowledge/site bak 14 + 临时脚本）——不含 backups 策略（另 ~160MB 若收紧保留）
+- 本地：~38MB（common node_modules 37 + pyc 1——**social-image-gen 49MB 保留不释放**）
+- 服务器：~100MB（.bak 85 + knowledge/site bak 14 + 临时脚本——S2 决策项先 tar 后删）
+- PG dump 策略：459MB → 保留 7 份约 ~300MB（释放 ~160MB）
 
 ---
 
-## 五、待你确认的决策点
+## 五、决策记录（用户拍板 2026-09-05——先记录，执行待后续指示）
 
-1. **L2-8（2 份 docs 归档）**：直接删 or git mv 到 docs/archive/？
-2. **L2-6（AGENTS/CLAUDE/.claude——gitnexus 生成）**：删 or 保留（gitnexus 问答入口）？
-3. **S2-13/14/15（服务器根散落旧文件）**：是否清理（需先确认 internal_api 无引用）？
-4. **S2-16（PG dump 保留策略）**：保留 7 份 or 当前全部保留？
-5. 执行方式：我逐项执行（每步验证）or 你手动跑？
-6. **social-image-gen/ node_modules（49MB）**：该目录无 package.json 且依赖 playwright-core——删后 full-render-vibedollar.cjs 不可运行。
-   选项：① 先补 package.json（列出 pretext/canvas/playwright-core 版本）再删（可重建）② 确认该渲染器已停用→直接删 ③ 保留不动
+| # | 决策项 | 结论 | 执行状态 |
+|---|---|---|---|
+| 1 | L2-8 2 份 docs 归档 | ✅ **git mv 到 docs/archive/**（llm-frontend-refactor-design.md + phase3-backend-de-llm-plan.md——内容已并入整合架构文档）| ⬜ 待执行 |
+| 2 | L2-6 gitnexus 产物 | ✅ **保留**（AGENTS.md/CLAUDE.md/.claude/——gitnexus 问答入口）| — 不执行 |
+| 3 | S2-13/14/15 服务器根散落旧文件 | ✅ **先 tar 备份后删**（5 临时脚本 + 旧 backfill_sd_json/pipeline.py/mcp_server.py v1——删前 grep internal_api 引用）| ⬜ 待执行 |
+| 4 | S2-16 PG dump 保留策略 | ✅ **保留最近 7 份**（更旧移 backup/p3 或删——与 pg_backup.sh 滚动核对）| ⬜ 待执行 |
+| 5 | 执行方式 | ⏳ 未答——待用户指示（逐项执行 or 手动）| — |
+| 6 | social-image-gen/ node_modules（49MB）| ✅ **保留不动**（选项③——渲染器 08-16 后闲置但保留）| — 不执行 |
+
+> 注：决策 1/3/4 已确认方向——实际文件操作待执行指示（与"只更新文档"模式一致）。
