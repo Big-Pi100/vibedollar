@@ -2,7 +2,7 @@
 
 > 目标：全目录/模块盘点 → 区分 活跃 / 废弃 / 一次性 / 生成物 → 给出整理建议。
 > 方法：目录实测 + git 历史 + gitnexus 图谱 + 5 路并行代码扫描 + 服务器对照。
-> 状态：盘点完成（pipeline 区结论待并入），**整理动作未执行**——本文档供审阅。
+> 状态：盘点完成（5 区全并入），**整理动作未执行**——本文档供审阅。
 
 ---
 
@@ -58,9 +58,10 @@
 
 ### 0. 根 pipeline/ 真实定位（代理 cf8fd4e0 结论，53 文件全分类）
 - **V3 运行必需（~12 个，绝不可动）**：config / llm / llm_scorer / signal_lexicon / models / collector / providers/__init__(BaseProvider) / providers anysearch+arctic_shift+xpoz+redditapis / modules/hypothesis_generator
-- **活跃但仅脚本/tests/站生成用**：geo_site_generator+geo_store（gen_sitemap/site cases 生成，CI 用）/ enrich_* / story_writer / modules(knowledge_service/case_discoverer/keyword_expander/need_inverter/reddit_collector) / search / posts / fabricate / store / cli / batch_fetch_starter / vibe_product_demo / prowlo_provider
-- **明确废弃（头标 DEPRECATED 或零引用）**：multi_collector / daily_collect / arctic_round（v1 旧采集被 v3 取代）/ extract_knowledge / vibe_opportunity / demand_analyze / demand_schema / 根 feedback / 根 monitoring / 根 metrics / modules/grill_validator / context / persistence
-- **V1 内容管线自循环（需确认是否还有 CLI 运营）**：loop / evaluate / grill / benchmark + modules(benchmark_analyzer/solution_generator) + domain_subs —— 若 vibedollar_v2 已接管则整链废弃
+- **活跃 — 案例库 enrich 链（经 CI/脚本仍活，非废弃）**：enrich_common / enrich_cases / story_writer / vibe_product_demo / batch_fetch_starter（scripts backfill_categories/fix_bad_taglines/run_batch.bat 引用）+ search / posts（案例库链 gen_sitemap 依赖，删会连带断）+ geo_site_generator + geo_store（**deploy.yml 生产入口**，knowledge/** 变更即重建 site）+ modules(knowledge_service/case_discoverer/keyword_expander/need_inverter) + fabricate / store / cli / prowlo_provider
+- **明确废弃（头标 DEPRECATED 或零引用）**：multi_collector / daily_collect / arctic_round（v1 旧采集，docs 审计 20260828 已列"死代码残留"）/ extract_knowledge / vibe_opportunity / demand_analyze / demand_schema / 根 feedback / 根 monitoring / 根 metrics / modules/grill_validator / context / persistence
+- **V1 内容管线自循环（需确认是否还有 CLI 运营）**：loop / evaluate / grill / benchmark + modules(benchmark_analyzer/solution_generator) + domain_subs —— 内部文档 demand-library-growth-plan 自标废弃被 V3 替代
+- **内部文档印证**：docs/knowledge-data-quality-audit-20260828.md 明列 multi_collector/arctic_round/daily_collect = "v1 旧管线…死代码残留"建议删；docs/marketing/old/demand-library-growth-plan.md 头标"已废弃(2026-08-26)已被 V3 替代"
 
 ### A. 明确废弃（文件头自标或已被替代，可安全删/归档）
 - 根 `mcp_server.py`（111KB v1 计费版 — 头标"废弃 2026-08-25，生产跑 v2"）
