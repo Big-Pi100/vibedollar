@@ -121,10 +121,21 @@ P0: ✅ 17 tracked + 39 探针归档（6e7e349/a279cf6/9c80027——backup/panor
 P1: ✅ _srv_mcp 权威源定案 + 双副本一致（blob 6508aed）+ 服务器 103 备份
 P2: ✅ 12 tracked 归档（efc0717/351feaa——providers 5 + tests 7）
 V1链: ✅ 19 文件 + modules/__init__ 重建（f90e393/488c0a3——用户确认无手动运营）
-待决: ①tests 已收敛（24=31-7）②V1链✅ ③scripts旧链✅ ④漂移方向
-新增遗漏: pipeline/ 根 11 废弃+零引用 + fabricate(3旧tests) + vibe_product_demo(待核) —— 待裁决
-剩余 P3: 生成物/垃圾（social-pipeline node_modules 86MB + 服务器 .bak/data 堆积）
+scripts旧链: ✅ gen_queue 等 6（f90e393——casebase_launcher/email_screen_cases cron 保留）
+遗漏批1: ✅ pipeline 11（f6dbd44 废弃 8 + 659df20 feedback/metrics/monitoring 3）
+遗漏批2: ✅ tests 4 + fabricate（8a4242b/b00b5af——共 16 文件）
+待决剩余: tests 额外方向（24-4=20 保留合理）+ 漂移方向（服务器备份保底）
+P3 ⏳: 生成物/垃圾（node_modules 86MB + 服务器 .bak/data 堆积）——未动
 ```
+
+## 批 1+2 复核（2026-09-05 review——引用实证确认无误删）
+
+- 16 文件删除 commit 逐一核验（8+3+4+1）与声称一致
+- **关键验证：根 feedback/metrics/monitoring 删除安全**——全仓 grep 确认无 `from pipeline.feedback/metrics/monitoring import`（V3 全用 vibedollar_v2.pipeline.* 副本——product_match L393/402、mcp_server L682/693/713 实证）
+- pipeline/context 无关（payment tests 的 context = contextlib 标准库）
+- V3 核心全存活：v2/mcp_server/v3_scheduler/product_match/sub_pull + pipeline/llm/config/signal_lexicon/geo_site_generator ✓
+- modules/__init__ 稳定（keyword_expander/knowledge_service/case_discoverer 3 活跃）✓
+- 工作区 D=0，pipeline/ 剩 18 py 全活跃
 
 ## 恢复路径
 
