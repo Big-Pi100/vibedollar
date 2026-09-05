@@ -144,3 +144,22 @@ git rm 文件:  git checkout HEAD~N -- <path>  (历史完整)
 未跟踪探针:  backup/panorama-p0-20260905/<name>
 服务器内容:  服务器 /opt/vibedollar/backup/vps-drift-20260905/
 ```
+
+---
+
+## LLM 前端化执行记录（2026-09-05 晚 — P1b/P3/P3b/P3c/P4 全链完成）
+
+> 目标架构：docs/backend-data-service-architecture.md §7/§8.5 待执行阶段全落地。
+> 服务器备份：backup/p3-deploy-20260905_225646/（6 服务文件 + 4 营销脚本 + lead_judge_sync）。
+
+| 阶段 | commit | 内容 | 验证 |
+|---|---|---|---|
+| P1b | a837154 + e9e86c8 | skill 契约修订：publish/vibedollar-skill 子模块 fcd55b1（9 管理工具表 + 交付健康循环叙事 + 回收复核 + en/zh SKILL+README）；根 08-30 旧版归档 | submodule pointer 更新 |
+| P3 | 8d07ee1 | 后端去 LLM 7 点：product_match 删空词自愈+batch_score(一律 raw)/guard 只报告/daily 停 map_products+audit+optimize_daily+换血/sub_discovery 停 LLM 腿/desc_fetch 停 sd/mcp 去 sub_backend 复活口 | run_daily word=P3 disabled blood=0 零 LLM；product_match 344 PG raw scored:0；服务 active |
+| P3b | c0c785b | lead_judge_sync 自备 judge（不再 import pipeline.llm_scorer）+ 营销 key VIBEDOLLAR_MKT_DEEPSEEK_KEY 优先 | 服务器编译 OK |
+| P3c | 66515d0 | email_drafter._get_deepseek_key 统一通道营销 key 优先；competitor_pricing/followup 复用；site_kw_optimizer 独立同优先 | 4 脚本服务器编译 OK |
+| P4b | 2eb6c7a + 8dcfab7 | mcp_server 文件头 10→24 工具分组 + 纯数据架构说明；双副本同步 | blob fb0780 一致 |
+
+**服务器端零 LLM 最终验证**：product_match batch_score 仅注释(3)；guard optimize_product 0；v3_scheduler LLM 调度 0；sub_discovery expand 0；mcp sub_backend import 0；近 30min 调度日志无 optimize/audit/扩词触发。
+
+**待用户配置**：VIBEDOLLAR_MKT_DEEPSEEK_KEY 加入 /opt/vibedollar/.env（营销专用 key — 当前回退产品默认，功能正常但未完全隔离）。
