@@ -25,6 +25,7 @@ import sqlite3
 import sys
 import threading
 import time
+import json  # 2026-09-06: vibe_sd_update 序列化供需
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -213,6 +214,9 @@ def _init_db():
     _migrate_add_column(conn, "product_subs", "enable_competitor_kw", "INTEGER DEFAULT 1")
     # 2026-08-23 Review 修复: kw_type 列迁移入代码 (此前仅手动 ALTER — 部署不可复现)
     _migrate_add_column(conn, "product_keywords", "kw_type", "TEXT DEFAULT 'tail'")
+    # 2026-09-06 (词表可管理): source 列 — auto=优化器生成 / manual=用户手动添加
+    # (manual 词受保护 — word_optimizer._weak_kws 排除, 永不自动替换)
+    _migrate_add_column(conn, "product_keywords", "source", "TEXT DEFAULT 'auto'")
     _migrate_add_column(conn, "lead_pool", "kw_type", "TEXT DEFAULT 'tail'")
     # 2026-08-23 用户定调: 订阅双轨 — seo(热门→SEO 内容) / outreach(冷门→获客邮件)
     _migrate_add_column(conn, "product_subs", "track_type", "TEXT DEFAULT 'outreach'")
@@ -1200,8 +1204,9 @@ def vibe_submit_score(
                             "provider_sub_id, credit_type, ts) VALUES (?,?,?,?,?,?)",
                             (key, -OVER_QUOTA_PRICE, "wallet-over", "", "lead-over", now))
                     conn.execute(
-                        "UPDATE lead_pool SET status='delivered', delivered_at=? WHERE id=?",
-                        (now, lid))
+                        "UPDATE lead_pool SET status='delivered', delivered_at=?, "
+                        "score=?, reason=? WHERE id=?",
+                        (now, uscore, reason, lid))
                     # 2026-08-24 管线 v3: 北极星隔离 — 营销账号评分不写 delivered_log
                     _mkt = conn.execute(
                         "SELECT is_marketing FROM api_keys WHERE api_key=?",
@@ -1214,9 +1219,11 @@ def vibe_submit_score(
                     passed += 1
                 else:
                     # irrelevant: 标记 rejected + 回灌 (词降权由后台消费)
+                    # 2026-09-08: 引擎分/理由同步写回 lead_pool (评分语义统一)
                     conn.execute(
-                        "UPDATE lead_pool SET status='rejected', delivered_at=? WHERE id=?",
-                        (now, lid))
+                        "UPDATE lead_pool SET status='rejected', delivered_at=?, "
+                        "score=?, reason=? WHERE id=?",
+                        (now, uscore, reason, lid))
                     rejected += 1
             except Exception as e:  # noqa: BLE001
                 errors.append({"id": s.get("id"), "err": str(e)[:80]})
@@ -1297,18 +1304,21 @@ def vibe_list_subs(
             return _err("invalid API key: 请检查 Authorization header 是否正确，或调用 vibe_recover_key 找回（验证码发送到注册邮箱）", "check the Authorization header or use vibe_recover_key to get a new key")
 
         subs = conn.execute(
-            "SELECT id, product, status, created_at, last_run_at, last_run_n, total_leads "
-            "FROM product_subs WHERE api_key=? ORDER BY id DESC", (key,)).fetchall()
+            "SELECT id, product, status, created_at, last_run_at, last_run_n, total_leads, "
+            "sd_json FROM product_subs WHERE api_key=? ORDER BY id DESC", (key,)).fetchall()
         # 真实库存统计 (2026-09-03 — 工作台四区数字; 原逐订阅查 new 一次)
         stats = sub_pool_stats(conn, key)
         result = []
-        for sid, product, status, created, last_run, last_n, total in subs:
+        for sid, product, status, created, last_run, last_n, total, sd_json in subs:
             st = stats.get(int(sid), {"new": 0, "sent": 0, "delivered": 0, "rejected": 0})
             result.append({
                 "id": sid, "product": product, "status": status,
                 "created_at": created, "last_run_at": last_run,
                 "last_run_new": last_n, "total_leads": total,
                 "new_leads": st.get("new", 0),
+                # 2026-09-06 (供需评分上下文): sd_json 供需结构随订阅下发 —
+                # 用户评分引擎注入判定上下文 (对齐系统侧 llm_scorer)
+                "sd_json": sd_json or "",
                 "stats": {"new": st.get("new", 0), "sent": st.get("sent", 0),
                           "delivered": st.get("delivered", 0),
                           "rejected": st.get("rejected", 0)},
@@ -1336,6 +1346,512 @@ def vibe_unsubscribe(
             "UPDATE product_subs SET status='cancelled' WHERE id=?", (subscription_id,))
         conn.commit()
         return {"ok": True, "message": f"订阅 {subscription_id} 已取消, 已有线索保留"}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_rejected(
+    subscription_id: int = 0,
+    limit: int = 100,
+    offset: int = 0,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """回收列表 (2026-09-06 管道持久化): 列出被引擎判不相关 (rejected)
+    的候选 — 含引擎评分理由/分数, 供人工复核后 vibe_recover_lead 恢复。
+
+    subscription_id (可选): 只列该订阅; 0/缺省返回全部。
+    引擎 reason/score 取该候选最近一次 vibe_submit_score 回传
+    (scoring_feedback.user_reason/user_score)。
+    """
+    key = _require_auth(headers)
+    conn = _init_db()
+    try:
+        cond = "lp.api_key=? AND lp.status='rejected'"
+        params: list = [key]
+        if subscription_id and subscription_id > 0:
+            cond += " AND lp.sub_id=?"
+            params.append(int(subscription_id))
+        cap = min(int(limit) or 100, 500)
+        off = int(offset) or 0
+        rows = conn.execute(
+            "SELECT lp.id, lp.url, lp.title, lp.body, lp.subreddit, lp.kw_type, "
+            "lp.delivered_at, lp.kw, "
+            "(SELECT sf.user_reason FROM scoring_feedback sf "
+            "  WHERE sf.lead_id=lp.id AND sf.api_key=lp.api_key "
+            "  ORDER BY sf.scored_at DESC, sf.id DESC LIMIT 1) AS reason, "
+            "(SELECT sf.user_score FROM scoring_feedback sf "
+            "  WHERE sf.lead_id=lp.id AND sf.api_key=lp.api_key "
+            "  ORDER BY sf.scored_at DESC, sf.id DESC LIMIT 1) AS score "
+            "FROM lead_pool lp WHERE " + cond + " "
+            "ORDER BY lp.id DESC LIMIT ? OFFSET ?",
+            params + [cap, off]).fetchall()
+        out = []
+        for r in rows:
+            _pid = ""
+            try:
+                if r[1] and "/comments/" in r[1]:
+                    _pid = r[1].split("/comments/")[1].split("/")[0]
+            except Exception:  # noqa: BLE001
+                pass
+            out.append({
+                "id": r[0], "url": r[1] or "", "title": r[2] or "",
+                "body": (r[3] or "")[:40000], "subreddit": r[4] or "",
+                "kw_type": r[5] or "tail", "post_id": _pid,
+                "rejected_at": r[6], "kw": r[7] or "",
+                "reason": r[8] or "", "score": r[9] if r[9] is not None else 0,
+            })
+        return {"ok": True, "data": {"rejected": out,
+                "count": len(out)}, "message": "回收列表 (rejected)"}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_recover_lead(
+    lead_ids: list[int],
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """恢复被误滤的候选 (2026-09-05 评分引擎误杀保护):
+    rejected 状态的候选重新回到待评分 (sent) — 可用
+    vibe_submit_score 再评一次。仅限归属自己且状态为
+    rejected 的候选; recovered 后重新计入闸门 (sent 未处理
+    时锁下一批 — 与正常领取一致)。
+    """
+    key = _require_auth(headers)
+    if not lead_ids:
+        return _err("请提供待恢复的 lead_ids", "provide at least one lead_id")
+    conn = _init_db()
+    try:
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        recovered, skipped = [], []
+        for lid in lead_ids:
+            try:
+                lid = int(lid)
+            except Exception:
+                skipped.append({"id": lid, "err": "bad id"})
+                continue
+            row = conn.execute(
+                "SELECT id, url, sub_id FROM lead_pool WHERE id=? AND api_key=?",
+                (lid, key)).fetchone()
+            if not row:
+                skipped.append({"id": lid, "err": "not found / not yours"})
+                continue
+            st = conn.execute(
+                "SELECT status FROM lead_pool WHERE id=?", (lid,)).fetchone()
+            if not st or st[0] != "rejected":
+                skipped.append({"id": lid,
+                                "err": "status is not rejected (only rejected leads can be recovered)"})
+                continue
+            conn.execute(
+                "UPDATE lead_pool SET status='sent', sent_at=? WHERE id=?", (now, lid))
+            recovered.append({"id": lid, "url": row[1]})
+        conn.commit()
+        if not recovered:
+            return {"ok": True, "recovered": [], "skipped": skipped,
+                    "message": "没有可恢复的 rejected 候选"}
+        return {"ok": True, "recovered": recovered, "skipped": skipped,
+                "message": f"恢复 {len(recovered)} 条候选到待评分 (sent)",
+                "note": "恢复后请用 vibe_submit_score 重新评分——"
+                        "relevant 才计费进交付"}
+    finally:
+        conn.close()
+
+
+# ── 词表管理 (2026-09-06 用户: 词表可管理 + 命中统计 + 手动词受保护) ──
+@mcp.tool()
+def vibe_keywords(
+    subscription_id: int,
+    status: str = "all",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """订阅词表 (product_keywords): 当前用词 + 命中统计 + 来源标记。
+
+    status: all(默认) / active / monitor / removed / retire
+    命中统计: query_count(检索次数) / hit_count(匹配帖数) / n_pooled(入池数) /
+              avg_score(降权分) / last_observed。
+    source: auto=系统生成 / manual=你手动添加 (受保护, 不会被自动优化替换)。
+    """
+    key = _require_auth(headers)
+    conn = _init_db()
+    try:
+        row = conn.execute(
+            "SELECT product_id FROM product_subs WHERE id=? AND api_key=?",
+            (subscription_id, key)).fetchone()
+        if not row:
+            return _err("订阅不存在或不属于你", "check the subscription_id or use vibe_list_subs")
+        pid = row[0]
+        if not pid:
+            return _err("订阅尚无产品实体 (词表未生成) — 等待后台首次运行",
+                        "run the pipeline first; product_id is 0")
+        cond = "product_id=?"
+        params: list = [pid]
+        if status in ("active", "monitor", "removed", "retire"):
+            cond += " AND status=?"
+            params.append(status)
+        kws = conn.execute(
+            "SELECT kw, kw_type, status, source, query_count, hit_count, "
+            "n_pooled, avg_score, last_observed, created_at, removed_at "
+            "FROM product_keywords WHERE " + cond + " "
+            "ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'monitor' THEN 1 "
+            "WHEN 'retire' THEN 2 ELSE 3 END, hit_count DESC, kw",
+            params).fetchall()
+        return {"ok": True, "data": {"keywords": [
+            {"kw": r[0], "kw_type": r[1] or "tail", "status": r[2],
+             "source": r[3] or "auto", "query_count": r[4] or 0,
+             "hit_count": r[5] or 0, "n_pooled": r[6] or 0,
+             "avg_score": r[7] or 0, "last_observed": r[8] or "",
+             "created_at": r[9] or "", "removed_at": r[10] or ""}
+            for r in kws], "count": len(kws)}}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_keyword_add(
+    subscription_id: int,
+    kw: str,
+    kw_type: str = "tail",
+    source: str = "manual",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """添加词表条目 (2026-09-08 +source: 区分用户手动 vs 编排器自动生成)。
+
+    source (2026-09-08): manual(默认, 用户手动添加 — 受保护, 自动优化永不
+    替换) / auto (前端编排器/扩词生成 — 与后端 word_initializer 生成词同级,
+    未来表现差可被自动优化停用)。词已存在时复活: manual 请求强制接管为
+    manual; auto 请求保留原 source (不得把用户词改回 auto — 对齐 word_pool)。
+
+    kw_type: tail(长尾需求) / competitor(竞品对比) / comment(评论信号) /
+             entity(实体核心名词)。添加后下次产品管线匹配即生效。
+    """
+    key = _require_auth(headers)
+    kw = (kw or "").strip().lower()
+    if not kw or len(kw) > 120:
+        return _err("词条不能为空且 ≤120 字符", "provide kw (≤120 chars)")
+    if kw_type not in ("tail", "competitor", "comment", "entity"):
+        kw_type = "tail"
+    source = source if source in ("manual", "auto") else "manual"
+    conn = _init_db()
+    try:
+        row = conn.execute(
+            "SELECT product_id FROM product_subs WHERE id=? AND api_key=?",
+            (subscription_id, key)).fetchone()
+        if not row:
+            return _err("订阅不存在或不属于你", "check the subscription_id or use vibe_list_subs")
+        pid = row[0]
+        if not pid:
+            return _err("订阅尚无产品实体 — 等待后台首次运行后再添加",
+                        "run the pipeline first; product_id is 0")
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        existing = conn.execute(
+            "SELECT status, source FROM product_keywords WHERE product_id=? AND kw=?",
+            (pid, kw)).fetchone()
+        if existing:
+            # 已存在 (含曾 removed): 复活为 active。
+            # source 覆盖: manual 请求 = 用户接管 (强制 manual); auto 请求保留原值
+            # (自动优化不得把用户词改回 auto — 对齐 word_pool.add_kw)
+            if source == "manual":
+                conn.execute(
+                    "UPDATE product_keywords SET status='active', source='manual', "
+                    "removed_at='', kw_type=?, created_at=COALESCE(NULLIF(created_at,''), ?) "
+                    "WHERE product_id=? AND kw=?",
+                    (kw_type, now, pid, kw))
+                msg = "词已存在 — 已恢复为 active 并标记 manual (受保护)"
+            else:
+                conn.execute(
+                    "UPDATE product_keywords SET status='active', "
+                    "removed_at='', kw_type=?, created_at=COALESCE(NULLIF(created_at,''), ?) "
+                    "WHERE product_id=? AND kw=?",
+                    (kw_type, now, pid, kw))
+                msg = "词已存在 — 已恢复为 active (保留原 source)"
+        else:
+            conn.execute(
+                "INSERT INTO product_keywords (product_id, kw, status, kw_type, "
+                "source, created_at) VALUES (?,?,?,?,?,?)",
+                (pid, kw, "active", kw_type, source, now))
+            msg = "已添加" + (" (manual)" if source == "manual" else " (auto)")
+        # 词池引用联动 (word_queue — 检索调度依赖; 2026-09-06: 内联 SQL,
+        # 避免 import word_pool 模块级初始化阻塞 MCP 工具线程)
+        try:
+            rc = conn.execute(
+                "SELECT COUNT(*) FROM product_keywords WHERE kw=? "
+                "AND status IN ('active','monitor')",
+                (kw,)).fetchone()[0]
+            conn.execute(
+                "INSERT INTO word_queue (kw, ref_count, status, created_at) "
+                "VALUES (?,?,?,?) ON CONFLICT(kw) DO UPDATE SET ref_count=?",
+                (kw, rc, "pending", now, rc))
+        except Exception:  # noqa: BLE001 — 引用联动失败不影响词已入表
+            pass
+        conn.commit()
+        return {"ok": True, "kw": kw, "kw_type": kw_type, "source": source,
+                "status": "active", "message": msg}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_keyword_remove(
+    subscription_id: int,
+    kw: str,
+    force: bool = False,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """手动移除词表条目 (status→removed, 不再参与匹配)。
+
+    只对手动添加的词生效 — auto 词由自动优化器管理 (移除 auto 词会被
+    优化器当作普通弱词处理, 语义混乱; 如需停用请先确认其 source=manual)。
+    force=True (2026-09-08 前端编排器内部): 允许停用 auto 词 —
+    新架构下自动优化器调度已停, 编排器接管弱词停用职责; UI 手动删除
+    按钮不传 force, 保护语义不变。
+    """
+    key = _require_auth(headers)
+    kw = (kw or "").strip().lower()
+    if not kw:
+        return _err("请提供要移除的词条", "provide kw")
+    conn = _init_db()
+    try:
+        row = conn.execute(
+            "SELECT product_id FROM product_subs WHERE id=? AND api_key=?",
+            (subscription_id, key)).fetchone()
+        if not row:
+            return _err("订阅不存在或不属于你", "check the subscription_id or use vibe_list_subs")
+        pid = row[0]
+        if not pid:
+            return _err("订阅尚无产品实体", "run the pipeline first")
+        existing = conn.execute(
+            "SELECT status, source FROM product_keywords WHERE product_id=? AND kw=?",
+            (pid, kw)).fetchone()
+        if not existing:
+            return _err("词条不存在", "check the kw list via vibe_keywords")
+        if existing[1] != "manual" and not force:
+            return _err(
+                f"「{kw}」是系统生成词 (source=auto) — 手动移除会与自动优化冲突; "
+                "如确需停用请改用 vibe_keyword_add 同词覆盖为 manual 后移除, 或联系支持",
+                "only manual (user-added) keywords can be removed")
+        if existing[0] == "removed":
+            return {"ok": True, "kw": kw, "message": "词已是 removed 状态"}
+        conn.execute(
+            "UPDATE product_keywords SET status='removed', removed_at=? "
+            "WHERE product_id=? AND kw=?",
+            (time.strftime("%Y-%m-%d %H:%M:%S"), pid, kw))
+        try:
+            rc = conn.execute(
+                "SELECT COUNT(*) FROM product_keywords WHERE kw=? "
+                "AND status IN ('active','monitor')",
+                (kw,)).fetchone()[0]
+            conn.execute(
+                "UPDATE word_queue SET ref_count=?, "
+                "status=CASE WHEN ?=0 THEN 'failed' ELSE status END WHERE kw=?",
+                (rc, rc, kw))
+        except Exception:  # noqa: BLE001
+            pass
+        conn.commit()
+        return {"ok": True, "kw": kw, "status": "removed",
+                "message": "已移除" + ("" if existing[1] == "manual" else " (auto 词, 编排器停用)")}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_subs(
+    subscription_id: int,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """订阅线索来源 sub 命中统计 (lead_pool 聚合, 只读)。
+
+    每 sub 显示: 累计候选数 (pooled=new+sent+delivered+rejected) 与
+    各状态计数 — 直观看出哪个 sub 贡献多/哪个全被拒。
+    """
+    key = _require_auth(headers)
+    conn = _init_db()
+    try:
+        row = conn.execute(
+            "SELECT product_id FROM product_subs WHERE id=? AND api_key=?",
+            (subscription_id, key)).fetchone()
+        if not row:
+            return _err("订阅不存在或不属于你", "check the subscription_id or use vibe_list_subs")
+        rows = conn.execute(
+            "SELECT subreddit, status, COUNT(*) FROM lead_pool "
+            "WHERE sub_id=? AND subreddit != '' "
+            "GROUP BY subreddit, status ORDER BY subreddit",
+            (subscription_id,)).fetchall()
+        by_sub: dict[str, dict] = {}
+        for sub, status, n in rows:
+            d = by_sub.setdefault(sub, {"sub": sub, "pooled": 0, "new": 0,
+                                        "sent": 0, "delivered": 0, "rejected": 0})
+            d[status if status in ("new", "sent", "delivered", "rejected") else "new"] += n
+            d["pooled"] += n
+        subs = sorted(by_sub.values(),
+                      key=lambda x: (-x["pooled"], x["sub"]))
+        return {"ok": True, "data": {"subs": subs, "count": len(subs)}}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_sub_health(
+    subscription_id: int,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """订阅健康 (2026-09-08 前端编排器 — 纯查询零 LLM)。
+
+    交付承诺驱动: 承诺日线 = 2×(配额/30) (用户定稿: 交付非线性, 2× 余量);
+    缺口 = 今日入池 < 日线 或 候选存量(new+sent) < 20 → 前端自动扩词补召回。
+    返回 quota/line/pooled_today/stock/gap/last_opt/collecting_ok:
+      collecting_ok = 今日 post_store 采集到帖 (区分"词面窄需扩词"
+      vs "后端采集不足" — 采集不足时扩词无用, 前端不重复触发)。
+    """
+    key = _require_auth(headers)
+    conn = _init_db()
+    try:
+        row = conn.execute(
+            "SELECT s.product, s.product_id, s.status, a.tier "
+            "FROM product_subs s JOIN api_keys a ON a.api_key=s.api_key "
+            "WHERE s.id=? AND s.api_key=?", (subscription_id, key)).fetchone()
+        if not row:
+            return _err("订阅不存在或不属于你", "check the subscription_id or use vibe_list_subs")
+        product, pid, status, tier = row
+        quota = {"starter": 800, "pro": 3000}.get(tier or "", 0)
+        today = time.strftime("%Y-%m-%d")
+        now_ts = time.strftime("%Y-%m-%d %H:%M:%S")
+        line = 2 * max(1, quota // 30) if quota else 0   # 2× 日平均 — 余量线
+        pooled_today = conn.execute(
+            "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? "
+            "AND created_at LIKE ?", (subscription_id, key, today + "%")).fetchone()[0]
+        stock = conn.execute(
+            "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? "
+            "AND status IN ('new','sent')", (subscription_id,)).fetchone()[0]
+        # 采集健康: 今日 post_store 是否有新帖 (该 sub 相关难以直接关联 —
+        # 用全库今日采集做代理, 仅供前端区分"采集停机"大状态)
+        # fetched_at = "YYYY-MM-DD HH:MM:SS" (text, 兼容桥/SQLite/PG 均 LIKE 可查)
+        try:
+            collecting = conn.execute(
+                "SELECT COUNT(*) FROM post_store WHERE fetched_at LIKE ?",
+                (today + "%",)).fetchone()[0]
+        except Exception:  # noqa: BLE001 — 老库列名差异兜底
+            try:
+                collecting = conn.execute(
+                    "SELECT COUNT(*) FROM post_store WHERE created_utc_ts LIKE ?",
+                    (today + "%",)).fetchone()[0]
+            except Exception:  # noqa: BLE001
+                collecting = -1
+        collecting_ok = collecting > 0 or collecting == -1
+        # 最近一次优化事件
+        last_opt = None
+        try:
+            oe = conn.execute(
+                "SELECT ts, outcome, reason, n_new_kw, n_replaced FROM optimize_events "
+                "WHERE product_id=? ORDER BY id DESC LIMIT 1", (pid or 0,)).fetchone()
+            if oe:
+                last_opt = {"ts": oe[0], "outcome": oe[1], "reason": oe[2],
+                            "n_new": oe[3] or 0, "n_replaced": oe[4] or 0}
+        except Exception:  # noqa: BLE001
+            pass
+        gap = bool(quota and (pooled_today < line or stock < 20))
+        return {"ok": True, "data": {
+            "subscription_id": subscription_id, "product": product,
+            "status": status, "tier": tier, "quota": quota,
+            "line": line, "pooled_today": pooled_today, "stock": stock,
+            "gap": gap, "gap_reason": ("stock_low" if (quota and stock < 20)
+                                       else "under_line" if gap else "ok"),
+            "collecting_ok": collecting_ok, "last_opt": last_opt,
+            "checked_at": now_ts}}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_opt_log(
+    subscription_id: int,
+    outcome: str = "optimized",
+    reason: str = "",
+    n_new_kw: int = 0,
+    n_replaced: int = 0,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """记录前端扩词/优化事件到 optimize_events (2026-09-08 — 优化历史落点)。
+
+    前端编排器自动扩词应用后调用: 记 date/api_key/tier/product/product_id,
+    供订阅健康仪表展示"上次优化 · 增 N 停 M"。
+    """
+    key = _require_auth(headers)
+    conn = _init_db()
+    try:
+        row = conn.execute(
+            "SELECT s.product, s.product_id, a.tier "
+            "FROM product_subs s JOIN api_keys a ON a.api_key=s.api_key "
+            "WHERE s.id=? AND s.api_key=?", (subscription_id, key)).fetchone()
+        if not row:
+            return _err("订阅不存在或不属于你", "check the subscription_id or use vibe_list_subs")
+        product, pid, tier = row
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        conn.execute(
+            "INSERT INTO optimize_events (ts, date, api_key, tier, product, "
+            "product_id, outcome, reason, n_new_kw, n_new_sub, n_replaced) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (now, time.strftime("%Y-%m-%d"), key, tier, product, pid or 0,
+             str(outcome)[:20], str(reason)[:120],
+             int(n_new_kw or 0), 0, int(n_replaced or 0)))
+        conn.commit()
+        return {"ok": True, "message": "优化事件已记录"}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_sd_update(
+    subscription_id: int,
+    supply_side: str = "",
+    demand_side: str = "",
+    core_friction: str = "",
+    demand_pain: str = "",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """手动编辑订阅的供需分析 (sd_json 四段) — 2026-09-06 用户定稿:
+    评分判定口径 = 用户可编辑的供需 (评分标准/输出格式仍固定)。
+
+    四段语义 (注入用户评分引擎 [SUPPLY/DEMAND STRUCTURE]):
+      supply_side    供给侧 — 产品提供什么
+      demand_side    需求侧 — 目标人群画像 (判定相关性主依据)
+      core_friction  核心摩擦 — 供需间低效
+      demand_pain    需求方痛点 (第一人称, 判定依据)
+    空字段保留原值 (部分更新); desc_fetch 只在 sd_json 为空时生成,
+    手动编辑后不会被后台覆盖。
+    """
+    key = _require_auth(headers)
+    conn = _init_db()
+    try:
+        row = conn.execute(
+            "SELECT sd_json FROM product_subs WHERE id=? AND api_key=?",
+            (subscription_id, key)).fetchone()
+        if not row:
+            return _err("订阅不存在或不属于你", "check the subscription_id or use vibe_list_subs")
+        old = {}
+        try:
+            old = json.loads(row[0]) if row[0] else {}
+        except Exception:  # noqa: BLE001
+            old = {}
+        # 字段限长 + 部分更新 (空串保留原值)
+        def _upd(k: str, v: str) -> str:
+            v = (v or "").strip()
+            return (v[:600] if v else old.get(k, ""))
+        nxt = {
+            "supply_side": _upd("supply_side", supply_side),
+            "demand_side": _upd("demand_side", demand_side),
+            "core_friction": _upd("core_friction", core_friction),
+            "demand_pain": _upd("demand_pain", demand_pain),
+        }
+        if not any(nxt.values()):
+            return _err("供需四段均未提供有效内容",
+                        "provide at least one of supply_side/demand_side/core_friction/demand_pain")
+        conn.execute(
+            "UPDATE product_subs SET sd_json=? WHERE id=? AND api_key=?",
+            (json.dumps(nxt, ensure_ascii=False), subscription_id, key))
+        conn.commit()
+        return {"ok": True, "sd_json": nxt,
+                "message": "供需分析已更新 — 下次评分即用新口径 (词表优化同步受益)"}
     finally:
         conn.close()
 
