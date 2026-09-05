@@ -80,6 +80,27 @@
 - `internal_api.py`（根）由 internal_api.service 跑（uvicorn internal_api:app）→ 生产入口
 - deploy/mcp-server.service → vibedollar_v2/mcp_server.py；v3-backend.service → vibedollar_v2.v3_scheduler → **根 server.py/pipeline.py/mcp_server.py 均不在生产路径**
 
+### 0d. scripts/ 分类（代理 87c7b80e 结论，133 py）
+
+**保留 — 现行运维（cron/营销链/站点/QA）**：
+- 营销 C1 链：marketing_flow / lead_judge_sync / content_planner / content_publisher / email_drafter / mail_sender / followup_sender / sub_selector / sub_operator / feedback_loop / approve_drafts / marketing_db / outreach_mail / objection_kb_builder+export / kw_effect / a1_judge_audit / competitor_discovery / site_kw_optimizer / gen_competitor_page
+- 站点链：gen_blog_index / gen_sitemap / push_indexnow / crawl_daily / check_ai_crawlable
+- 运维：ops/inspect.py → ops_check.py + mkt_check + fetch_inbound（canonical 巡检）
+- 支付：reconcile_creem / reconcile_orders
+- 其他：ops_server / expand_post_store / sub_catalog / probe_candidate_pool
+- QA：qa_billing_auth / qa_round1_bypass_check / e2e_creem_smoke / mcp_client_example / tests/test_compat_bridge
+
+**归档（一次性/事故调查/被取代）**：
+- backfill_* 全部 7 个；p0b/p0/p1b/p1 事故调查 8 个；debug_whyq / cmp_m3_m2 / test_m3
+- 根层 health_check_main/extra/focus + health_probe_schema/timecols
+- **ops/ 时间戳探针 health_extra_*(13) + health_extra2_*(6) + health_check_1744 + h1714_extra*（23 个 git NEVER 从未提交，可直接删）** + health_probe / health_check / health_check_pg / inspect_schema / empty_sub_probe + 两个 send_health_report（被 inspect→ops_check 取代）
+- fix_* / find_kommodo_sub / casebase_url_fill / cleanup_test_accounts / batch_unsub_invalid / migrate_* / pg_sync_posts / pg_spotcheck_score / industry/candidate_relevance_audit+map_products
+- mcp_smoke* + mcp_reddit_retest + mcp_material + stress_mcp
+
+**明确废弃**：expand_sub_pool(.py/_v2/_v4)（盲猜扩池，被 sub_catalog+expand_post_store 取代）/ mkt_scoring（docstring 自述退役 09-02）/ startup_pipeline/ 全部 5 个（引不存在的 email_send.py，被案例库→B4 链取代）
+
+**需人工确认**：① 根层 health_check_main 与 ops/health_probe、ops/health_check 是否仍有 VPS cron（现行 canonical=inspect.py→ops_check）；② industry/ 的 seed_words/optimize_industry_words/verify_mapping/words_to_pool 是否在 cron（注意：crontab 实证 **candidate_relevance_audit + verify_mapping 周日 cron 在跑**，map_products 不在）；③ gen_queue/email_screen_cases/gen_emails_by_sub/material_pick/fetch_competitor_leads/competitor_pricing_check/merge_case_to_sub/casebase_launcher 是否仍手动使用
+
 ### A. 明确废弃（文件头自标或已被替代，可安全删/归档）
 - 根 `mcp_server.py`（111KB v1 计费版 — 头标"废弃 2026-08-25，生产跑 v2"）
 - `vibedollar_v2/sub_backend.py`（V2 引擎，V3_SWITCH=0 才启）
