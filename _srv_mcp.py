@@ -25,6 +25,7 @@ import sqlite3
 import sys
 import threading
 import time
+import json  # 2026-09-06: vibe_sd_update 序列化供需
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -1659,6 +1660,62 @@ def vibe_subs(
         subs = sorted(by_sub.values(),
                       key=lambda x: (-x["pooled"], x["sub"]))
         return {"ok": True, "data": {"subs": subs, "count": len(subs)}}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_sd_update(
+    subscription_id: int,
+    supply_side: str = "",
+    demand_side: str = "",
+    core_friction: str = "",
+    demand_pain: str = "",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """手动编辑订阅的供需分析 (sd_json 四段) — 2026-09-06 用户定稿:
+    评分判定口径 = 用户可编辑的供需 (评分标准/输出格式仍固定)。
+
+    四段语义 (注入用户评分引擎 [SUPPLY/DEMAND STRUCTURE]):
+      supply_side    供给侧 — 产品提供什么
+      demand_side    需求侧 — 目标人群画像 (判定相关性主依据)
+      core_friction  核心摩擦 — 供需间低效
+      demand_pain    需求方痛点 (第一人称, 判定依据)
+    空字段保留原值 (部分更新); desc_fetch 只在 sd_json 为空时生成,
+    手动编辑后不会被后台覆盖。
+    """
+    key = _require_auth(headers)
+    conn = _init_db()
+    try:
+        row = conn.execute(
+            "SELECT sd_json FROM product_subs WHERE id=? AND api_key=?",
+            (subscription_id, key)).fetchone()
+        if not row:
+            return _err("订阅不存在或不属于你", "check the subscription_id or use vibe_list_subs")
+        old = {}
+        try:
+            old = json.loads(row[0]) if row[0] else {}
+        except Exception:  # noqa: BLE001
+            old = {}
+        # 字段限长 + 部分更新 (空串保留原值)
+        def _upd(k: str, v: str) -> str:
+            v = (v or "").strip()
+            return (v[:600] if v else old.get(k, ""))
+        nxt = {
+            "supply_side": _upd("supply_side", supply_side),
+            "demand_side": _upd("demand_side", demand_side),
+            "core_friction": _upd("core_friction", core_friction),
+            "demand_pain": _upd("demand_pain", demand_pain),
+        }
+        if not any(nxt.values()):
+            return _err("供需四段均未提供有效内容",
+                        "provide at least one of supply_side/demand_side/core_friction/demand_pain")
+        conn.execute(
+            "UPDATE product_subs SET sd_json=? WHERE id=? AND api_key=?",
+            (json.dumps(nxt, ensure_ascii=False), subscription_id, key))
+        conn.commit()
+        return {"ok": True, "sd_json": nxt,
+                "message": "供需分析已更新 — 下次评分即用新口径 (词表优化同步受益)"}
     finally:
         conn.close()
 
