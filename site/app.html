@@ -159,6 +159,11 @@
     background:color-mix(in srgb, currentColor 14%, transparent); border-radius:999px; padding:1px 8px; }
   .wb-pane { display:none; }
   .wb-pane.on { display:block; }
+  /* tab 内容头部 (2026-09-08) */
+  .pane-hd { display:flex; justify-content:space-between; align-items:center; gap:8px;
+    margin-bottom:10px; padding:12px 16px; border:var(--line) solid var(--c-border);
+    border-radius:var(--r-md); background:var(--c-surface-2);
+    font-size:13px; color:var(--fg-strong); }
   /* 词表 / Sub 管理卡 (2026-09-06) */
   .kwmgr-card { border:var(--line) solid var(--c-border); border-radius:var(--r-lg);
     background:linear-gradient(180deg, var(--panel), var(--panel2)); padding:16px 18px;
@@ -192,12 +197,31 @@
   #view-auth .card { max-width: 560px; }
   /* 已交付区标题 */
   .wb-head { border:var(--line) solid var(--c-border); border-radius:var(--r-lg);
-    background:linear-gradient(180deg, var(--panel), var(--panel2)); padding:18px 20px; margin-bottom:14px;
+    background:linear-gradient(180deg, var(--panel), var(--panel2)); padding:14px 18px; margin-bottom:14px;
     position:relative; overflow:hidden; }
   .wb-head::before { content:""; position:absolute; inset:0 0 auto; height:1px;
     background:linear-gradient(90deg, transparent, var(--c-glass-line) 30%, var(--c-glass-line) 70%, transparent); }
-  .wb-head .product { font-size:18px; font-weight:800; color:var(--fg-strong); word-break:break-word;
+  /* 顶栏单行布局 (2026-09-08: 产品 | 统计 | 引擎+运行控制) */
+  .wbtop { display:flex; align-items:center; gap:18px; flex-wrap:wrap; }
+  .wbtop-l { flex:1 1 220px; min-width:0; }
+  .wb-head .product { font-size:17px; font-weight:800; color:var(--fg-strong); word-break:break-word;
     letter-spacing:-.01em; }
+  .wbtop-stats { display:flex; gap:8px; flex:1 1 auto; min-width:280px; }
+  .wbtop-stats .mini-stat { flex:1; background:var(--c-surface-3); border-radius:var(--r-md);
+    padding:6px 10px; min-width:0; }
+  .wbtop-stats .mini-stat .lbl { color:var(--muted); font-size:10px; text-transform:uppercase;
+    letter-spacing:.05em; margin-bottom:1px; white-space:nowrap; }
+  .wbtop-stats .mini-stat .num { font-size:17px; font-weight:700; font-family:var(--font-mono);
+    font-variant-numeric:tabular-nums; line-height:1.15; }
+  .wbtop-stats .mini-stat .num.rel { color:var(--ok-fg); }
+  .wbtop-stats .mini-stat .num.irr { color:var(--err-fg); }
+  .wbtop-stats .mini-stat .num.todo { color:var(--warn); }
+  .wbtop-r { display:flex; align-items:center; gap:10px; flex:0 0 auto; }
+  .eng-badge { font-family:var(--font-mono); font-size:11.5px; color:var(--c-ok);
+    max-width:190px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .eng-ctrl { display:inline-flex; gap:8px; align-items:center; }
+  .wbtop-ops { display:flex; gap:8px; margin-top:10px; padding-top:10px;
+    border-top:var(--line) solid var(--c-border); }
   .mini-stats { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:10px;
     margin-top:14px; padding-top:14px; border-top:var(--line) solid var(--c-border); }
   .mini-stat { background:var(--c-surface-3); border-radius:var(--r-md); padding:9px 12px; }
@@ -420,42 +444,64 @@
       </div>
     </div>
 
-    <!-- 工作台 -->
+    <!-- 工作台 (2026-09-08 重构: 顶栏单行 + 四 tab 平级, 无弹出覆盖) -->
     <div id="view-wb" class="view">
+      <!-- 顶栏单行 (JS 渲染: 产品身份 + 库存 + 运行控制 + 引擎状态) -->
       <div class="wb-head" id="wbHead"></div>
-      <!-- 词表 / Sub 命中管理 (2026-09-06: 词表可管理 + 命中统计 + sub 来源展示) -->
-      <div class="kwmgr-card" id="kwmgrCard" style="display:none">
-        <div class="kwmgr-head">
-          <span class="kwmgr-title t-mono">keyword table &amp; sub sources</span>
-          <button class="btn ghost sm" id="kwmgr-close">×</button>
-        </div>
-        <div class="kwmgr-sec" id="kwmgr-kw">
-          <div class="kwmgr-sec-hd">
-            <b id="kwmgrKwTitle">Keywords</b>
-            <button class="btn sm" id="kwmgr-refresh">↻</button>
-          </div>
-          <div class="kwmgr-add row">
-            <input type="text" id="kwmgr-add-kw" placeholder="add a keyword…" style="max-width:320px">
-            <select id="kwmgr-add-type" style="width:auto">
-              <option value="tail">tail (长尾需求)</option>
-              <option value="entity">entity (核心词)</option>
-              <option value="competitor">competitor (竞品)</option>
-              <option value="comment">comment (评论信号)</option>
-            </select>
-            <button class="btn ok sm" id="kwmgr-add-btn">＋ Add</button>
-          </div>
-          <div class="kwmgr-table-wrap" id="kwmgrKwList"></div>
-        </div>
-        <div class="kwmgr-sec" id="kwmgr-subs" style="margin-top:18px">
-          <div class="kwmgr-sec-hd"><b id="kwmgrSubTitle">Sub sources</b></div>
-          <div class="kwmgr-table-wrap" id="kwmgrSubList"></div>
-        </div>
+
+      <!-- 管道进度 (运行时显示; 折叠在顶栏下) -->
+      <div class="eng-prog" id="engProg" style="display:none">
+        <div class="eng-bar"><i id="engBarFill"></i></div>
+        <div class="eng-bar-txt t-mono" id="engBarTxt">0 / 0</div>
       </div>
-      <!-- 供需判定口径 (2026-09-07: 独立工具卡 — 每订阅编辑, 不混在线索区) -->
-      <div class="kwmgr-card" id="sdCard" style="display:none">
-        <div class="kwmgr-head">
-          <span class="kwmgr-title t-mono" id="sdCardTitle">supply / demand — your judgement scope</span>
-          <button class="btn ghost sm" id="sd-close">×</button>
+      <div class="eng-log" id="engLog" style="display:none"></div>
+
+      <!-- 四 tab 平级 -->
+      <div class="wb-tabs" id="wbTabs" role="tablist">
+        <button class="wb-tab on" data-tab="related" id="wbTabRelated" role="tab" aria-selected="true">
+          <span id="wbTabRelatedLbl">相关线索</span> <b class="wb-tabn" id="wbTabRelatedN">0</b>
+        </button>
+        <button class="wb-tab" data-tab="recycle" id="wbTabRecycle" role="tab" aria-selected="false">
+          <span id="wbTabRecycleLbl">回收</span> <b class="wb-tabn" id="wbTabRecycleN">0</b>
+        </button>
+        <button class="wb-tab" data-tab="kw" id="wbTabKw" role="tab" aria-selected="false">
+          <span id="wbTabKwLbl">词表 / Sub</span>
+        </button>
+        <button class="wb-tab" data-tab="sd" id="wbTabSd" role="tab" aria-selected="false">
+          <span id="wbTabSdLbl">供需</span>
+        </button>
+      </div>
+
+      <!-- 相关线索 -->
+      <div id="related-pane" class="wb-pane on"></div>
+      <!-- 回收 -->
+      <div id="recycle-pane" class="wb-pane"></div>
+      <!-- 词表 / Sub (tab 内容 — 命中统计 + 词管理 + sub 来源) -->
+      <div id="kw-pane" class="wb-pane">
+        <div class="pane-hd">
+          <b id="kwmgrKwTitle">Keywords</b>
+          <button class="btn sm" id="kwmgr-refresh">↻</button>
+        </div>
+        <div class="kwmgr-add row">
+          <input type="text" id="kwmgr-add-kw" placeholder="add a keyword…" style="max-width:320px">
+          <select id="kwmgr-add-type" style="width:auto">
+            <option value="tail">tail (长尾需求)</option>
+            <option value="entity">entity (核心词)</option>
+            <option value="competitor">competitor (竞品)</option>
+            <option value="comment">comment (评论信号)</option>
+          </select>
+          <button class="btn ok sm" id="kwmgr-add-btn">＋ Add</button>
+        </div>
+        <div class="kwmgr-table-wrap" id="kwmgrKwList"></div>
+        <div class="pane-hd" style="margin-top:22px">
+          <b id="kwmgrSubTitle">Sub sources</b>
+        </div>
+        <div class="kwmgr-table-wrap" id="kwmgrSubList"></div>
+      </div>
+      <!-- 供需判定口径 (per 订阅 — tab 内容) -->
+      <div id="sd-pane" class="wb-pane">
+        <div class="pane-hd">
+          <b id="sdPaneTitle">supply / demand — judgement scope</b>
         </div>
         <div class="eng-sd" id="sdFields">
           <label><span data-i18n="eng.supplyLbl">供给侧 (你的产品提供什么)</span>
@@ -473,50 +519,6 @@
           <span class="hint" id="sdStatus" style="margin:0;align-self:center"></span>
         </div>
       </div>
-      <!-- 自动筛选管道 (2026-09-06: 引擎自动分流 — 相关进交付 / 不相关进回收) -->
-      <div class="eng-card" id="engCard">
-        <div class="eng-head">
-          <span class="eng-title t-mono" id="engTitle" data-i18n="eng.title">auto scoring pipeline</span>
-          <span class="eng-status" id="engStatus"></span>
-        </div>
-
-        <!-- 引擎状态 (全局 LLM 配置在左栏; 供需判定口径在独立卡) -->
-        <div class="eng-setup" id="engSetup">
-          <div class="eng-status-line" id="engStatusLine">
-            <span id="engEngineBadge"></span>
-            <a href="#" id="engGoSide" style="display:none"></a>
-          </div>
-          <div class="eng-hint" id="engHint" data-i18n="eng.hint" style="display:none"></div>
-        </div>
-
-        <!-- 运行态 (管道运行/暂停 — 引擎来自左栏全局配置) -->
-        <div class="eng-run" id="engRun" style="display:none">
-          <div class="eng-meta" id="engMeta"></div>
-          <div class="eng-actions">
-            <button class="btn sm" id="engGo" data-i18n="eng.goBtn">▶ Resume pipeline</button>
-            <button class="btn ghost sm" id="engPause" data-i18n="eng.pauseBtn">Pause</button>
-          </div>
-        </div>
-
-        <!-- 进度 -->
-        <div class="eng-prog" id="engProg" style="display:none">
-          <div class="eng-bar"><i id="engBarFill"></i></div>
-          <div class="eng-bar-txt t-mono" id="engBarTxt">0 / 0</div>
-        </div>
-        <div class="eng-log" id="engLog" style="display:none"></div>
-      </div>
-
-      <!-- 结果双 tab: 相关线索 / 回收 -->
-      <div class="wb-tabs" id="wbTabs" role="tablist">
-        <button class="wb-tab on" data-tab="related" id="wbTabRelated" role="tab" aria-selected="true">
-          <span id="wbTabRelatedLbl">相关线索</span> <b class="wb-tabn" id="wbTabRelatedN">0</b>
-        </button>
-        <button class="wb-tab" data-tab="recycle" id="wbTabRecycle" role="tab" aria-selected="false">
-          <span id="wbTabRecycleLbl">回收</span> <b class="wb-tabn" id="wbTabRecycleN">0</b>
-        </button>
-      </div>
-      <div id="related-pane" class="wb-pane on"></div>
-      <div id="recycle-pane" class="wb-pane"></div>
     </div>
 
   </main>
@@ -541,11 +543,11 @@
   <div class="dbody" id="dBody"></div>
 </aside>
 
-<script src="/js/app-texts.js?v=20261011"></script>
+<script src="/js/app-texts.js?v=20261012"></script>
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830c"></script>
-<script src="/js/app.js?v=20261011"></script>
+<script src="/js/app.js?v=20261012"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (window.VibeLang) window.VibeLang.apply(window.VibeLang.get(), false);

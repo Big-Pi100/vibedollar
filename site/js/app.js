@@ -221,6 +221,7 @@
       ['sideNew', 'side.new'], ['sideLogout', 'top.logout'],
       ['subEmptyTitle', 'sub.empty'], ['wbTabRelatedLbl', 'wb.tabRelated'],
       ['wbTabRecycleLbl', 'wb.tabRecycle'],
+      ['wbTabKwLbl', 'wb.tabKw'], ['wbTabSdLbl', 'wb.tabSd'],
     ];
     map.forEach(function (pair) {
       var el = $(pair[0]);
@@ -754,76 +755,34 @@
     if (prog) prog.style.display = 'none';
   }
 
-  // 引擎卡状态机 (2026-09-07: LLM 配置全局在左栏 — 工作台只显示供需 + 运行控制)
-  // 供需编辑区常驻; engRun 仅引擎已配置时显示 Resume/Pause; 未配置给左栏入口
+  // 引擎/运行状态 → 顶栏 (2026-09-08: 运行控制在 wbHead; 无独立引擎卡)
   function engRender() {
-    var card = $('engCard');
-    if (!card) return;
-    if (!state.curSub) { card.style.display = 'none'; return; }
-    card.style.display = '';
-    var setup = $('engSetup'), run = $('engRun'), status = $('engStatus');
+    refreshWbTopCtl();
+    renderSideEng();
+  }
+  // 刷新顶栏: 引擎徽章 + Resume/Pause 切换 (wbHead 由 renderWorkbenchHead 生成后此函数更新状态)
+  function refreshWbTopCtl() {
+    var badge = $('engBadge'), go = $('engGo'), pause = $('engPause'), gs = $('engGoSide');
     var hasCfg = !!(eng.cfg && eng.cfg.key);
-    var goBtn = $('engGo'), pauseBtn = $('engPause');
-    var badge = $('engEngineBadge'), gs = $('engGoSide');
-    // 引擎状态行 (供需判定口径在独立卡 — 2026-09-07)
-    if (setup) setup.style.display = '';
     if (eng.running) {
-      if (run) run.style.display = '';
-      if (goBtn) goBtn.style.display = 'none';
-      if (pauseBtn) pauseBtn.style.display = '';
-      if (status) status.textContent = '● ' + esc(T('eng.running'));
-      if (badge) {
-        badge.textContent = '● ' + esc(T('eng.running'));
-        badge.className = 'src-manual';
-      }
-      if (gs) gs.style.display = 'none';
-      var meta = $('engMeta');
-      if (meta) {
-        var pn1 = eng.cfg.provider === 'custom' ? 'Custom · ' + esc(eng.cfg.url)
-          : (engProviderById(eng.cfg.provider) || {}).name || eng.cfg.provider;
-        meta.innerHTML = '<b>' + esc(pn1) + '</b> · <b>' + esc(eng.cfg.model) + '</b>' +
-          '<br><span style="color:var(--ok-fg)">' + esc(T('eng.runningHint')) + '</span>';
-      }
-      return;
-    }
-    if (eng.cfg && eng.cfg.pauseMsg) {
-      if (status) status.textContent = '❚❚ ' + esc(T('eng.paused'));
-      eng.cfg.pauseMsg = false;
-    } else if (status) {
-      status.textContent = '';
-    }
-    if (hasCfg) {
-      if (run) run.style.display = '';
-      if (goBtn) goBtn.style.display = '';
-      if (pauseBtn) pauseBtn.style.display = '';
-      if (gs) gs.style.display = 'none';
-      if (badge) {
+      if (go) go.style.display = 'none';
+      if (pause) pause.style.display = '';
+      if (badge) { badge.textContent = '● ' + esc(T('eng.running')); }
+    } else {
+      if (go) go.style.display = hasCfg ? '' : 'none';
+      if (pause) pause.style.display = 'none';
+      if (badge && hasCfg) {
         var pn = eng.cfg.provider === 'custom' ? 'Custom · ' + esc(eng.cfg.url)
           : (engProviderById(eng.cfg.provider) || {}).name || eng.cfg.provider;
         badge.textContent = '✓ ' + esc(pn) + ' · ' + esc(eng.cfg.model);
-        badge.className = 'src-manual';
-      }
-      var meta = $('engMeta');
-      if (meta) {
-        var pn2 = eng.cfg.provider === 'custom' ? 'Custom · ' + esc(eng.cfg.url)
-          : (engProviderById(eng.cfg.provider) || {}).name || eng.cfg.provider;
-        var hasSd = !!((state.curSub && state.curSub.sd_json));
-        meta.innerHTML = '<b>' + esc(pn2) + '</b> · <b>' + esc(eng.cfg.model) + '</b>' +
-          '<br><span class="' + (hasSd ? 'src-manual' : 'src-auto') + '">' +
-          esc(hasSd ? T('eng.sdInjected') : T('eng.sdMissing')) + '</span>' +
-          '<br>' + esc(T('eng.autoHint'));
-      }
-    } else {
-      if (run) run.style.display = 'none';
-      if (badge) {
+      } else if (badge) {
         badge.textContent = '⚠ ' + esc(T('eng.noSideCfg'));
-        badge.className = 'src-auto';
-      }
-      if (gs) {
-        gs.style.display = '';
-        gs.textContent = '→ ' + esc(T('eng.goSide'));
       }
     }
+    if (gs) gs.style.display = hasCfg ? 'none' : '';
+    if (gs && !hasCfg) gs.textContent = '→ ' + esc(T('eng.goSide'));
+    var prog = $('engProg');
+    if (prog) prog.style.display = eng.running ? '' : 'none';
   }
 
   // 左栏引擎配置 (2026-09-07): 全局 provider/key/model — localStorage 持久
@@ -1284,22 +1243,14 @@
     engLoadCfg();
     applyLang();
     renderWorkbenchHead();
-    setWbTab('related');
     engLogClear();
+    setWbTab('related');
     engRender();
     loadDelivered();
     loadRejected();   // 2026-09-06: 回收持久化 — 从后端拉 rejected 历史
-    // 2026-09-06 (词表隔离显示修复): 切换订阅时词表卡若开着 → 按新订阅重渲染
-    // (否则卡片残留上一订阅词表, 误以为词表跨产品共享)
-    var kc = $('kwmgrCard');
-    if (kc && kc.style.display === 'block') renderKwMgr();
-    // 2026-09-07: 供需判定口径卡切订阅 → 更新标题并重填字段
-    var sc = $('sdCard');
-    if (sc && sc.style.display === 'block') {
-      sdFillForm();
-      var t2 = $('sdCardTitle');
-      if (t2) t2.textContent = '[' + String(s.product).slice(0, 24) + '…] ' + T('sd.title');
-    }
+    // 2026-09-08: 切订阅后若停留在 kw/sd tab → 按新订阅重渲 (数据随订阅变)
+    if (wbTab === 'kw') renderKwMgr();
+    else if (wbTab === 'sd') renderSdPane();
     showSkeleton(false);
     // 有引擎配置 → 自动启动管道 (领取→评分→提交→池空自停)
     // 切换订阅边界: 若旧订阅管道仍在跑, 先请求停 (批间停), 待其退出再对新订阅启动
@@ -1336,73 +1287,72 @@
     var nSent = st0.sent != null ? st0.sent : 0;
     var nDel = st0.delivered != null ? st0.delivered : 0;
     var nRej = st0.rejected != null ? st0.rejected : 0;
+    var hasCfg = !!(eng.cfg && eng.cfg.key);
+    var pn = hasCfg
+      ? (eng.cfg.provider === 'custom' ? 'Custom · ' + eng.cfg.url
+        : (engProviderById(eng.cfg.provider) || {}).name || eng.cfg.provider)
+      : '';
+    // 顶栏单行: 产品身份 | 库存统计 | 引擎状态+运行控制 | 订阅操作
     head.innerHTML =
-      '<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">' +
-      '<div><div class="product">' + esc(s.product) + '</div>' +
-      '<div style="margin-top:4px;color:var(--muted);font-size:12.5px">' +
+      '<div class="wbtop">' +
+      '<div class="wbtop-l">' +
+      '<div class="product">' + esc(s.product) + '</div>' +
+      '<div style="margin-top:3px;color:var(--muted);font-size:12px">' +
       '<span class="st ' + st + '">' + esc(stTxt) + '</span>' +
-      ' · id ' + s.id + ' · ' + esc(T('sub.createdAt')) + ' ' + esc(fmt(s.created_at)) +
-      '</div></div>' +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
-      '<button class="btn sm" id="wb-kwmgr">' + esc(T('kwmgr.btn')) + '</button>' +
-      '<button class="btn sm" id="wb-sdmgr">' + esc(T('sd.btn')) + '</button>' +
-      '<button class="btn sm" id="wb-back">' + esc(T('lead.back')) + '</button>' +
-      '<button class="btn ghost danger sm" id="wb-cancel">' + esc(T('sub.cancel')) + '</button>' +
-      '</div></div>' +
-      '<div class="mini-stats">' +
+      ' · id ' + s.id + '</div>' +
+      '</div>' +
+      '<div class="mini-stats wbtop-stats">' +
       '<div class="mini-stat"><div class="lbl">' + esc(T('lead.inPool')) + '</div><div class="num">' + nNew + '</div></div>' +
       '<div class="mini-stat"><div class="lbl">' + esc(T('lead.todo')) + '</div><div class="num todo">' + nSent + '</div></div>' +
       '<div class="mini-stat"><div class="lbl">' + esc(T('lead.relevant')) + '</div><div class="num rel">' + nDel + '</div></div>' +
       '<div class="mini-stat"><div class="lbl">' + esc(T('lead.irrelevant')) + '</div><div class="num irr">' + nRej + '</div></div>' +
+      '</div>' +
+      '<div class="wbtop-r">' +
+      '<span class="eng-badge" id="engBadge" title="LLM engine (sidebar)">' +
+      (hasCfg ? '✓ ' + esc(pn) + ' · ' + esc(eng.cfg.model) : esc(T('eng.noSideCfg'))) +
+      '</span>' +
+      '<span class="eng-ctrl" id="engRunCtl">' +
+      (hasCfg
+        ? '<button class="btn ok sm" id="engGo">' + esc(T('eng.goBtn')) + '</button>' +
+          '<button class="btn ghost sm" id="engPause" style="display:none">' + esc(T('eng.pauseBtn')) + '</button>'
+        : '<a href="#" id="engGoSide">' + esc(T('eng.goSide')) + '</a>') +
+      '</span>' +
+      '</div>' +
+      '</div>' +
+      '<div class="wbtop-ops">' +
+      '<button class="btn ghost sm" id="wb-back">' + esc(T('lead.back')) + '</button>' +
+      '<button class="btn ghost danger sm" id="wb-cancel">' + esc(T('sub.cancel')) + '</button>' +
       '</div>';
     var bb = $('wb-back');
     if (bb) bb.addEventListener('click', function () { backToSubs(); });
-    var km = $('wb-kwmgr');
-    if (km) km.addEventListener('click', toggleKwMgr);
-    var sm = $('wb-sdmgr');
-    if (sm) sm.addEventListener('click', toggleSdCard);
     var cb = $('wb-cancel');
     if (cb) cb.addEventListener('click', handleCancelSub);
+    // 运行控制 (顶栏)
+    var go = $('engGo');
+    if (go) go.addEventListener('click', function () { pipelineRun(); });
+    var pause = $('engPause');
+    if (pause) pause.addEventListener('click', function () {
+      eng.stopReq = true;
+      eng.cfg = eng.cfg || {};
+      eng.cfg.pauseMsg = true;
+      engLogLine('', T('eng.pausing'));
+    });
+    var gs = $('engGoSide');
+    if (gs) gs.addEventListener('click', function (e) {
+      e.preventDefault();
+      var f = $('sideEngForm');
+      if (f) { f.style.display = 'block'; engPopulateProviders('deepseek'); }
+      var ek = $('engKey');
+      if (ek) ek.focus();
+    });
     updateWbTabCounts();
+    engRender(); // 初始化顶栏徽章/控制状态
   }
 
-  // ── 供需判定口径卡 (2026-09-07: 独立工具 — 每订阅编辑, 不混在线索区) ──
-  function toggleSdCard() {
-    var card = $('sdCard');
-    if (!card) return;
-    var show = card.style.display !== 'block';
-    card.style.display = show ? 'block' : 'none';
-    if (show) {
-      sdFillForm();
-      var st = $('sdStatus');
-      if (st) st.textContent = '';
-      var cur = state.curSub;
-      var prod = cur ? String(cur.product).slice(0, 24) : '';
-      var t = $('sdCardTitle');
-      if (t) t.textContent = (prod ? '[' + prod + '…] ' : '') +
-        T('sd.title');
-      var f = $('sdSupply');
-      if (f) f.focus();
-    }
-  }
-
-  // ── 词表 / Sub 命中管理 (2026-09-06) ────────────────
-  function toggleKwMgr() {
-    var card = $('kwmgrCard');
-    if (!card) return;
-    var show = card.style.display !== 'block';
-    card.style.display = show ? 'block' : 'none';
-    if (show) {
-      renderKwMgr();
-      var inp = $('kwmgr-add-kw');
-      if (inp) inp.focus();
-    }
-  }
+  // ── 词表 / Sub 命中管理 (2026-09-08: tab 内容 — 无弹卡) ──
   async function renderKwMgr() {
     var s = state.curSub;
     if (!s) return;
-    var card = $('kwmgrCard');
-    if (!card || card.style.display !== 'block') return;
     // 并行拉词表 + sub 命中 (串行链排队)
     var kwP = call('vibe_keywords', { subscription_id: s.id, status: 'all' });
     var subP = call('vibe_subs', { subscription_id: s.id });
@@ -1549,22 +1499,43 @@
     startSubTimer();
   }
 
-  // 工作台 tab: related / recycle (2026-09-06 双 tab)
-  // 当前激活工作台 tab (2026-09-06: 语言切换/刷新需按 tab 重渲)
+  // 工作台 tab (2026-09-08 四 tab 平级: related/recycle/kw/sd)
   var wbTab = 'related';
+  var WB_TABS = ['related', 'recycle', 'kw', 'sd'];
+  var WB_PANES = {
+    related: 'related-pane', recycle: 'recycle-pane',
+    kw: 'kw-pane', sd: 'sd-pane',
+  };
   function setWbTab(tab) {
-    var on = tab === 'recycle' ? 'recycle' : 'related';
+    var on = WB_TABS.indexOf(tab) !== -1 ? tab : 'related';
     wbTab = on;
-    var tr = $('wbTabRelated'), tc = $('wbTabRecycle');
-    if (tr) tr.classList.toggle('on', on === 'related');
-    if (tc) tc.classList.toggle('on', on === 'recycle');
-    if (tr) tr.setAttribute('aria-selected', on === 'related' ? 'true' : 'false');
-    if (tc) tc.setAttribute('aria-selected', on === 'recycle' ? 'true' : 'false');
-    var rp = $('related-pane'), cp = $('recycle-pane');
-    if (rp) rp.classList.toggle('on', on === 'related');
-    if (cp) cp.classList.toggle('on', on === 'recycle');
+    WB_TABS.forEach(function (t) {
+      var btn = $('wbTab' + (t === 'related' ? 'Related' : t === 'recycle' ? 'Recycle' : t === 'kw' ? 'Kw' : 'Sd'));
+      if (btn) {
+        btn.classList.toggle('on', t === on);
+        btn.setAttribute('aria-selected', t === on ? 'true' : 'false');
+      }
+      var pane = $(WB_PANES[t]);
+      if (pane) pane.classList.toggle('on', t === on);
+    });
+    // 激活时按需渲染 (首次或数据缺失才拉)
     if (on === 'related') renderRelatedPane();
-    else renderRecyclePane();
+    else if (on === 'recycle') renderRecyclePane();
+    else if (on === 'kw') renderKwPane();
+    else if (on === 'sd') renderSdPane();
+  }
+  // 词表/Sub tab 内容 (2026-09-08: 从弹卡改 tab — 无重拉缓存: 每次激活刷新成本低,
+  // 但列表数据变化少 → 仅激活时拉一次, 保留上次结果)
+  function renderKwPane() {
+    renderKwMgr();
+  }
+  // 供需 tab 内容
+  function renderSdPane() {
+    sdFillForm();
+    var t3 = $('sdPaneTitle');
+    if (t3) t3.textContent = '[' + String((state.curSub && state.curSub.product) || '').slice(0, 24) + '…] supply / demand — judgement scope';
+    var st = $('sdStatus');
+    if (st) st.textContent = '';
   }
   function updateWbTabCounts() {
     var nr = $('wbTabRelatedN'), nc = $('wbTabRecycleN');
@@ -1886,25 +1857,16 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') closeDrawer();
     });
-    // 工作台 tab (静态 DOM, 绑一次)
-    var t1 = $('wbTabRelated'), t2 = $('wbTabRecycle');
-    if (t1) t1.addEventListener('click', function () { setWbTab('related'); });
-    if (t2) t2.addEventListener('click', function () { setWbTab('recycle'); });
-    engBind();
-    var sn = $('sideNew');
-    if (sn) sn.addEventListener('click', function () {
-      backToSubs();
-      var d = $('sub-desc');
-      if (d) d.focus();
+    // 工作台四 tab (静态 DOM, 绑一次 — 2026-09-08)
+    var tabDefs = [
+      ['wbTabRelated', 'related'], ['wbTabRecycle', 'recycle'],
+      ['wbTabKw', 'kw'], ['wbTabSd', 'sd'],
+    ];
+    tabDefs.forEach(function (d) {
+      var el = $(d[0]);
+      if (el) el.addEventListener('click', function () { setWbTab(d[1]); });
     });
-    var sl = $('sideLogout');
-    if (sl) sl.addEventListener('click', logout);
-    // 词表管理卡 (静态 DOM, 绑一次)
-    var kc = $('kwmgr-close');
-    if (kc) kc.addEventListener('click', function () {
-      var card = $('kwmgrCard');
-      if (card) card.style.display = 'none';
-    });
+    // 词表 tab 内容控件
     var kr = $('kwmgr-refresh');
     if (kr) kr.addEventListener('click', renderKwMgr);
     var kb = $('kwmgr-add-btn');
@@ -1917,12 +1879,15 @@
     if (kt) kt.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') addKw();
     });
-    // 供需判定口径卡 (2026-09-07)
-    var sdc = $('sd-close');
-    if (sdc) sdc.addEventListener('click', function () {
-      var card = $('sdCard');
-      if (card) card.style.display = 'none';
+    engBind();
+    var sn = $('sideNew');
+    if (sn) sn.addEventListener('click', function () {
+      backToSubs();
+      var d = $('sub-desc');
+      if (d) d.focus();
     });
+    var sl = $('sideLogout');
+    if (sl) sl.addEventListener('click', logout);
   }
 
   function init() {

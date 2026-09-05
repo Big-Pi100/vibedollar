@@ -81,6 +81,8 @@ window.VibeLangTexts = {
   // 2026-09-06 自动管道 (相关线索/回收 双 tab)
   'wb.tabRelated': { zh: "相关线索", en: "Related" },
   'wb.tabRecycle': { zh: "回收", en: "Recycle" },
+  'wb.tabKw': { zh: "词表 / Sub", en: "Keywords / Subs" },
+  'wb.tabSd': { zh: "供需", en: "Supply/Demand" },
   'recycle.empty': { zh: "回收站是空的 — 引擎判为不相关的线索会出现在这里", en: "Recycle bin is empty — leads your engine marked irrelevant land here" },
   'recycle.hint': { zh: "误筛的候选可随时恢复重新评分（不重复计费）", en: "Recover any mis-filtered lead to rescore it (no double billing)" },
   'recycle.relHint': { zh: "相关线索自动提交并计费 — 交付后可在此记录最终结果", en: "Relevant leads are auto-submitted and billed — record the final outcome here" },
