@@ -79,21 +79,50 @@ _srv_mcp.py = vibedollar_v2/mcp_server.py = HEAD 中两者 = f0f9fcf 提交时
    （vibedollar_v2 40 = HEAD 一致——tests 24 = 正确状态）
 ```
 
-### 2. V1 内容管线链归档（需确认无手动 cli/loop 运营）
+### 2. V1 内容管线链归档 —— ✅ 已完成（f90e393——用户确认无手动运营——19 文件 + modules/__init__ 重建 488c0a3）
 
-### 3. scripts 旧链 gen_queue 等（手动使用待确认）
+### 3. scripts 旧链 gen_queue 等 —— ✅ 已完成（f90e393——gen_queue/gen_emails_by_sub/material_pick/fetch_competitor_leads/cmp_m3_m2/test_m3 已归档；casebase_launcher/email_screen_cases 因 cron 保留）
 
 ### 4. 漂移 50 个方向甄别（ops/ 双份 = 本地 scripts/ops/ 映射——非漂移；服务器一次性残留 mtr/pdm_r13 等——服务器无 git 调试文件；真漂移多数 = 本地领先——服务器备份已保底）
+
+---
+
+## ⚠️ Review 补充（2026-09-05 进度复核——新增遗漏项）
+
+### 5. pipeline/ 根 13 个废弃文件遗漏（计划标废弃/零引用——未在任何清理 commit 覆盖）
+
+复核发现（引用实证——git grep 全仓，排除自身）：
+
+| 文件 | 判定 | 证据 |
+|---|---|---|
+| `multi_collector.py` | DEPRECATED 头标 | v1 旧采集（docs 审计 20260828 已列死代码）；零引用 |
+| `daily_collect.py` | DEPRECATED 头标 | 同上；零引用（仅 arctic_round 引用它——死链）|
+| `arctic_round.py` | DEPRECATED 头标 | 同上；仅被 daily_collect 引用（死链）|
+| `context.py` | 零引用 | — |
+| `demand_analyze.py` | 零引用 | 仅 demand_schema 互引（死链）|
+| `demand_schema.py` | 零引用 | 仅 demand_analyze 互引（死链）|
+| `extract_knowledge.py` | 零引用 | — |
+| `persistence.py` | 零引用 | 仅被已删 loop/cli 引用 |
+| 根 `feedback.py` | 零引用 | v2 有同名副本（vibedollar_v2/pipeline/feedback.py 在用）|
+| 根 `metrics.py` | 零引用 | v2 有同名副本 |
+| 根 `monitoring.py` | 零引用 | v2 有同名副本 |
+| `fabricate.py` | 仅 tests 引用 | round2_regression_check / run_invert_product_check / test_invert_product_prompt（3 个旧 tests——V1 验证链）|
+| `vibe_product_demo.py` | ✅ 活跃（非废弃）| 被 batch_fetch_starter + test_enrich_batch_callback 引用——enrich 案例链组件，**保留** |
+
+**处置建议（待用户裁决——未擅动）**：以上归入 P2 后续批次——前 11 个（DEPRECATED + 零引用）可归档；fabricate 连带 3 个旧 tests 一并评估；vibe_product_demo 已核属 enrich 链保留。
+**核验**：modules/__init__ 重建正确（只留 keyword_expander/knowledge_service/case_discoverer 3 活跃 import——488c0a3）；pipeline/ 现存 30 py 均为保留或待决项。
 
 ---
 
 ## 清理总览
 
 ```
-P0: 17 tracked + 39 探针归档（backup/panorama-p0-20260905/ + git 历史恢复）
-P1: _srv_mcp 权威源定案（83c7958 + f0f9fcf——本地双副本一致）+ 服务器 103 备份
-P2: 12 tracked 归档（providers 5 + tests 7——引用实证）
-待决: tests 57（用户裁决）+ V1 链 + scripts 旧链 + 漂移方向
+P0: ✅ 17 tracked + 39 探针归档（6e7e349/a279cf6/9c80027——backup/panorama-p0-20260905/）
+P1: ✅ _srv_mcp 权威源定案 + 双副本一致（blob 6508aed）+ 服务器 103 备份
+P2: ✅ 12 tracked 归档（efc0717/351feaa——providers 5 + tests 7）
+V1链: ✅ 19 文件 + modules/__init__ 重建（f90e393/488c0a3——用户确认无手动运营）
+待决: ①tests 已收敛（24=31-7）②V1链✅ ③scripts旧链✅ ④漂移方向
+新增遗漏: pipeline/ 根 11 废弃+零引用 + fabricate(3旧tests) + vibe_product_demo(待核) —— 待裁决
 剩余 P3: 生成物/垃圾（social-pipeline node_modules 86MB + 服务器 .bak/data 堆积）
 ```
 
