@@ -169,3 +169,21 @@ backup/p3-20260905/ = 2243 文件（dbbak 6 + 散落 8 + bak 49 + bak-early 全�
 
 ### 6.4 待跑项
 - gitnexus 重新分析代码库（清理后索引过时——`.gitnexus` 待重建——用户此前指示）
+
+### 6.5 gitnexus 死代码扫描 + enrich 链归档（2026-09-05 复核后）
+
+**gitnexus 重新分析**（5,773 nodes / 14,193 edges）→ 交叉 grep 实证发现 enrich 内容链死代码：
+
+```
+归档 commit c768d07 → docs/archive/pipeline-enrich-chain-20260905/（14 文件 R 状态历史完整）
+pipeline 7: vibe_product_demo / enrich_cases / story_writer / batch_fetch_starter /
+            enrich_common / search（连带零引用）/ store（仅旧 test_resume_feature 引用）
+scripts 2: backfill_categories / fix_bad_taglines（无 cron——死脚本）
+tests 5: test_enrich_batch_callback/common/grounding/story_writer/story_json_parse
+证据: enrich 链互引闭环无生产入口; cron 零引用; knowledge/cases 近 3 天零写入;
+      引用脚本不在 cron 无运行日志
+验证: V3 依赖完整（compile 10/10 + import 7/11——4 fail 均本地缺 requests 环境非归档）
+保留: geo_site_generator/geo_store（CI 生产入口）; models/posts/collector（V3 providers 依赖）
+```
+
+**pipeline/ 最终保留 10 py**：collector/config/geo_site_generator/geo_store/llm/llm_scorer/models/posts/signal_lexicon + __init__/__main__——全部为 V3 运行必需或 CI 入口。
