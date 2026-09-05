@@ -41,6 +41,13 @@ mcp_server.py 0 处）→ 服务器 vibedollar_v2/mcp_server.py 含 vibe_sd_upda
 
 **#601 核验**: _srv_mcp.py 含 threading/信号量修复（6 处——未丢）。
 
+**双副本 blob 核实（2026-09-05 最终——git blob hash 可靠）**: 工作区
+_srv_mcp.py = vibedollar_v2/mcp_server.py = HEAD 中两者 = f0f9fcf 提交时
+两者——全部同一 blob `6508aed`（含 B1/B2/vibe_sd_update 完整最新版）。
+**双副本已完全一致且已入 HEAD**——权威源之争（systemd 路径 vs 功能线）
+已无实际影响——今后改任一副本 cp 同步即可（建议锚定 _srv_mcp.py 为
+编辑源——cp 到 v2 版——部署到服务器）。
+
 **服务器备份**: 103 关键文件全量备份（服务器 `/opt/vibedollar/backup/vps-drift-20260905/` 1.6M——漂移保底不丢）。
 
 **重启验证**: mcp-server active + initialize OK + tools/list 含 vibe_sd_update（生产功能在位）。
@@ -62,14 +69,14 @@ mcp_server.py 0 处）→ 服务器 vibedollar_v2/mcp_server.py 含 vibe_sd_upda
 
 ## ⚠️ 待决事项（用户裁决——未擅动）
 
-### 1. tests/ 57 个未提交删除（非本轮操作——working tree 残留）
+### 1. tests/ 处置（已收敛——2026-09-05 最终核实）
 
 ```
-现状: tests/*.py 现存 0——git status 64 D（含我归档 7——57 是早前 working tree 删除）
-危险: 57 里含文档【应保留】测试——test_internal_api/test_mailproxy/
-   test_mailer_proxy/test_reconcile_creem（对应现行生产）+ test_phase2_commitment
-   （跟 V3 例外）
-选项: ① 全提交（激进）② 恢复保留 4-6 + 提交其余 ③ 全恢复 ④ 保持现状
+现状（最终）: tests 24 文件 = 31 - 7（7 归档 = 引已删 v1 根 mcp_server——351feaa
+   合理）——保留项正确（test_internal_api/test_mailproxy/test_phase2_commitment/
+   test_reconcile_creem 等都在）——【tests 处置已收敛——无待办】
+注: 早前文档"57/64 D"数字 = 并行会话 working tree 删除的中态——恢复后消失
+   （vibedollar_v2 40 = HEAD 一致——tests 24 = 正确状态）
 ```
 
 ### 2. V1 内容管线链归档（需确认无手动 cli/loop 运营）
