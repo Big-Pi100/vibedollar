@@ -67,6 +67,19 @@
 - **V1 内容管线自循环（需确认是否还有 CLI 运营）**：loop / evaluate / grill / benchmark + modules(benchmark_analyzer/solution_generator) + domain_subs —— 内部文档 demand-library-growth-plan 自标废弃被 V3 替代
 - **内部文档印证**：docs/knowledge-data-quality-audit-20260828.md 明列 multi_collector/arctic_round/daily_collect = "v1 旧管线…死代码残留"建议删；docs/marketing/old/demand-library-growth-plan.md 头标"已废弃(2026-08-26)已被 V3 替代"
 
+### 0b. vibedollar_v2/ 分类（代理 a59545c9 结论，41/41 全分类）
+
+- **核心生产活跃 21**：mcp_server / v3_scheduler / pipeline(db, product_match, sub_pull, post_store, word_pool, word_optimizer, word_initializer, sub_system, sub_discovery, commitment_guard, comment_enrich, feedback(decide_* 每日接线), run_log, monitoring(sub_pull 熔断), metrics(mcp:678), desc_fetch(mcp:845), kw_utils) / modules/sub_expander / providers/arctic_shift_provider
+- **独立工具 7**：tools/ 全部（bench_providers, e2e_http_test, e2e_sub_test, e2e_test, run_pipeline, optimize, distill）
+- **一次性可归档 1**：migrate_sqlite_to_pg.py（线上已 PG）
+- **废弃/建议删 8**：sub_backend.py（V3_SWITCH=0 才启）/ post_driven_match.py（if False 停用）/ pipeline/distill.py（头标废弃 P3）/ monitor.py（v2 池冻结）/ providers kevsosmooth（零引用）/ anysearch（通道移除）/ prowlo（仅回退）/ modules/reddit_collector（V3 主链不用）
+- **需确认 3**：optimizer.py（活跃函数 check_all_users_commitment/llm_optimize_kw_subs/_optimize_available 被 V3 调用，但 maybe_optimize/replace_low_value/rollback_check 三件套标【废弃 F1】→ 函数级清理）/ providers/__init__.py（get_providers 引用缺失模块会 ImportError，仅 scripts/expand_post_store.py 调用）/ word_cleaner.py（全仓无引用，疑一次性）
+
+### 0c. 根散落服务端文件与生产入口的引用实证
+- `vibedollar_v2/mcp_server.py` 引用**根 mailer.py**（4 处 send_mail）→ 根 mailer.py 是生产依赖
+- `internal_api.py`（根）由 internal_api.service 跑（uvicorn internal_api:app）→ 生产入口
+- deploy/mcp-server.service → vibedollar_v2/mcp_server.py；v3-backend.service → vibedollar_v2.v3_scheduler → **根 server.py/pipeline.py/mcp_server.py 均不在生产路径**
+
 ### A. 明确废弃（文件头自标或已被替代，可安全删/归档）
 - 根 `mcp_server.py`（111KB v1 计费版 — 头标"废弃 2026-08-25，生产跑 v2"）
 - `vibedollar_v2/sub_backend.py`（V2 引擎，V3_SWITCH=0 才启）
