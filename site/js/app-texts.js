@@ -33,7 +33,7 @@ window.VibeLangTexts = {
   'lead.outcomeValid': { zh: "有效 (行动/成交)", en: "Valid (action/deal)" },
   'lead.reason': { zh: "命中理由", en: "Why it matches" },
   'lead.relevant': { zh: "相关", en: "Relevant" },
-  'lead.score': { zh: "系统评分", en: "Score" },
+  'lead.score': { zh: "评分", en: "Score" },
   'lead.todo': { zh: "待评分", en: "to score" },
   'nav.about': { zh: "关于", en: "About" },
   'nav.account': { zh: "账户", en: "Account" },
