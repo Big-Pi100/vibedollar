@@ -172,4 +172,10 @@ git rm 文件:  git checkout HEAD~N -- <path>  (历史完整)
 
 **服务器部署**：backup/p3fix-keyseed-20260905/（原 sub_operator.py）；双文件 scp + venv 编译 OK；sub 348（0 active 词）真实种子 +12 验证（source=auto 落库）；治愈回填 339/340/343/337/334（各 +12，读 PG 真实 product 描述 + 归属 key）。
 
-**待决（设计决策，未擅动）**：营销订阅词表**长期保活**问题——优化器仍会随表现停用词，无 word_initializer 后旧订阅（313-328 段 0-4 active）会继续衰减至 0。选项：(a) 一次性全舰队低词回填；(b) 周期保活任务（词表 <N 时重种，如并入 feedback_loop/独立 cron）；(c) 仅入口修复维持现状。
+**待决（设计决策，未擅动）**：营销订阅词表**长期保活**问题——优化器仍会随表现停用词，无 word_initializer 后旧订阅（313-328 段 0-4 active）会继续衰减至 0。
+
+### ✅ 词表保活 (a)+(b) 已执行（用户裁决 (a)+(b) 组合）
+
+- **(a) 存量回填**：`mkt_keyword_seed.py --sweep` 一次性全舰队执行——扫 6 个 active 词 <5 的营销订阅（321/323/324/326/327/328，各 +3~12 词；313 ChatSEO status=cancelled 已退订正确排除）。核验：**27 个 active 营销订阅全部 ≥5 active 词**。
+- **(b) 周期保活**：sweep 模式并入 mkt_keyword_seed（PG 默认模式 + DSN 兜底，lead_judge_sync 同模式——cron 最小 env 可跑；同 key 连续补种 14s 间隔防撞 pro 20 req/60s 窗）；cron 每日 08:30 `--sweep`（阈值 5，扫描只查库、空闲零 LLM 调用）→ marketing/logs/kw_seed.log。健康态 no-op 实证 scanned:0。
+- 补词只对 `vibedollar_mkt_%` + status=active + product_id>0（web 用户订阅由前端编排器自理——归属分治不越界）；source=auto 与词库优化语义一致。
