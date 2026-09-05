@@ -79,11 +79,12 @@
 - `vibedollar_v2/pipeline/providers/`：kevsosmooth（零引用）/ anysearch（通道移除）/ prowlo
 - `vibedollar_v2/pipeline/word_cleaner.py`（无引用，疑一次性）
 - `vibedollar_v2/pipeline/monitor.py`（V2 词表体系）
-- 指向根 mcp_server 的 ~15 个 tests（test_mcp_server/test_mcp_security/test_qa_independent_security 等）
+- **tests/ 中指向根 mcp_server/根 pipeline 的 ~15 个**（test_mcp_server/test_mcp_security/test_qa_independent_security/test_usage_log_single_write/test_signal_lexicon/test_search_parser/test_run_synthetic/test_phase2_guard/test_story_writer/test_story_json_parse/test_enrich_*/test_geo_site/invert_product 系列）——pytest.ini testpaths 三套：payment/tests + tests + creem_payment/tests；**例外 test_phase2_commitment 已 import vibedollar_v2.pipeline（跟 V3）**；test_internal_api/test_mailproxy/test_reconcile_creem/test_cors_web_selfservice 对应现行生产应保留
 - 根 `_srv_mcp.py` vs `vibedollar_v2/mcp_server.py`（同文件双副本，同步混乱根源）
-- ops-server 无本地对应代码
+- ops-server（systemd 清单有、本仓库 deploy/ 无对应 unit，未核实）
 - pipeline/ V1 内容管线链（loop/evaluate/grill/benchmark + domain_subs 等）——是否仍手动运营
 - scripts 旧邮箱-案例链：gen_queue / email_screen_cases / merge_case_to_sub / casebase_launcher（部分 cron 在用，需甄别）
+- 备注：vibedollar-pay.service is-enabled=disabled 是 P2 运维项（重启不自启），**非废弃信号**
 
 ### C. 一次性（已完成使命，可归档）
 - `tools/v3_migrate_m7.py` / `v3_migrate_switch.py`
