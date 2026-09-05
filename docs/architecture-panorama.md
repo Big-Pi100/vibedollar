@@ -1,0 +1,134 @@
+# vibedollar 项目架构全景 + 废代码盘点（2026-09-05）
+
+> 目标：全目录/模块盘点 → 区分 活跃 / 废弃 / 一次性 / 生成物 → 给出整理建议。
+> 方法：目录实测 + git 历史 + gitnexus 图谱 + 5 路并行代码扫描 + 服务器对照。
+> 状态：盘点完成（pipeline 区结论待并入），**整理动作未执行**——本文档供审阅。
+
+---
+
+## 0. 项目总体形态
+
+- **产品**：vibedollar —— Reddit 需求发现 SaaS（MCP 数据服务 + Web 工作台 + 内容站）。
+- **git**：本地 E:\vibedollar 是唯一 git（origin github Big-Pi100/vibedollar，1041 commits，main↔origin/main）。
+- **服务器**：/opt/vibedollar **无 git**，代码由本地 scp 部署；热修直接在服务器改 → 13 个文件漂移未回传。
+- **生产服务**（systemd）：mcp-server(v2) / v3-backend / internal-api / vibedollar-creem / vibedollar-pay(disabled) / ops-server / mailproxy / cloudflared。
+- **cron（ubuntu）**：marketing_flow 每日 06:00 调度链 + 若干日/周任务 + v3_scheduler --once 30min。
+
+## 1. 目录地图（顶层 20 目录 + 根散落）
+
+| 目录 | 文件 | git | 定性 |
+|---|---|---|---|
+| vibedollar_v2/ | 167 | 45 | **V3 生产主程序**（v3-backend/mcp-server 都跑它）+ data/ 97 个 .db 快照 |
+| pipeline/ | 65 | 54 | **V3 运行时依赖**（llm/llm_scorer/config/signal_lexicon/models/collector/providers 被 vibedollar_v2 import）+ 旧内容管线 |
+| site/ | 530 | 44 | 静态站核心 44 tracked；cases/ 483 = CI 生成产物（有意 untracked）|
+| scripts/ | 219 | 133 | 运维/工具/营销调度（133 py + 大量 .pyc）|
+| knowledge/ | 948 | 948 | **内容资产库**（vibe_knowledge 收费接口消费）|
+| docs/ | 441 | 259 | 文档（archive 77 / marketing 53 / reports 181 / 根 md）|
+| social-pipeline/ | 306 | 28 | 社媒文章生成器；**87MB 中 ~86MB 是 node_modules 垃圾** |
+| payment/ | 50 | 28 | **微信支付网关**（国内 VPS，现行）|
+| creem_payment/ | 24 | 23 | **Creem 国际卡**（现行，与 payment 并存互补）|
+| mailproxy/ | 5 | 4 | 邮件代理（现行，国内 8200）|
+| tests/ | 45 | 31 | pytest 三套之一（指向根 mcp_server 的部分过时）|
+| case_sources/ | 32 | 16 | 案例采集 provider → 写 knowledge/cases（16 pyc 垃圾）|
+| prompts/ | 36 | 36 | LLM 提示词（V3 依赖）|
+| tools/ | 12 | 12 | 迁移/评测/一次性（2 废弃 + 9 一次性）|
+| data/ | 18 | 13 | 本地 db/log |
+| skills/ | 35 | 35 | agent 技能 |
+| 其余 | — | — | deploy(3)/ops(1)/reports(10)/publish(子模块)/vibedollar-skill(子模块) |
+
+**根散落 16 tracked**：README/.gitignore/.gitmodules/pytest.ini/requirements.txt + 生产入口（internal_api.py/mailer.py/_srv_mcp.py）+ **旧遗留**（mcp_server.py v1 废弃/server.py 旧 HTTP/pipeline.py 旧验证/sync_nav.py 旧导航/site-nav-template.html/根 index.html 与 site 重复/根 nginx.conf 双份/test_resume_feature.py）
+
+## 2. 核心架构（当前真实运行）
+
+```
+【用户侧】site/js/app.js (前端编排器 Phase1: sd/词表/评分全走用户 key)
+   │ vibe_* MCP 工具
+【MCP 服务】vibedollar_v2/mcp_server.py (v2, :8769) ← _srv_mcp.py 是本地同步镜像
+   ├ internal_api.py (set_tier 内部接口)
+   ├ mailer.py → mailproxy (邮件)
+   ├ creem_payment (国际卡) + payment (微信, 国内)
+【调度】v3_scheduler.py (v3-backend):
+   60s sub_pull.tick_once → post_store (411k 帖)
+   30min run_pipelines (product_match: 全库 FTS + [冷启动 batch_score]) / 词搜 / guard / discover
+   24h run_daily (扩词/换血/审计/清理)
+【数据】postgres vibedollar + SQLite 兼容桥 (db.py 双后端)
+```
+
+## 3. 废弃/冗余总览（按清理风险分级）
+
+### 0. 根 pipeline/ 真实定位（代理 cf8fd4e0 结论，53 文件全分类）
+- **V3 运行必需（~12 个，绝不可动）**：config / llm / llm_scorer / signal_lexicon / models / collector / providers/__init__(BaseProvider) / providers anysearch+arctic_shift+xpoz+redditapis / modules/hypothesis_generator
+- **活跃但仅脚本/tests/站生成用**：geo_site_generator+geo_store（gen_sitemap/site cases 生成，CI 用）/ enrich_* / story_writer / modules(knowledge_service/case_discoverer/keyword_expander/need_inverter/reddit_collector) / search / posts / fabricate / store / cli / batch_fetch_starter / vibe_product_demo / prowlo_provider
+- **明确废弃（头标 DEPRECATED 或零引用）**：multi_collector / daily_collect / arctic_round（v1 旧采集被 v3 取代）/ extract_knowledge / vibe_opportunity / demand_analyze / demand_schema / 根 feedback / 根 monitoring / 根 metrics / modules/grill_validator / context / persistence
+- **V1 内容管线自循环（需确认是否还有 CLI 运营）**：loop / evaluate / grill / benchmark + modules(benchmark_analyzer/solution_generator) + domain_subs —— 若 vibedollar_v2 已接管则整链废弃
+
+### A. 明确废弃（文件头自标或已被替代，可安全删/归档）
+- 根 `mcp_server.py`（111KB v1 计费版 — 头标"废弃 2026-08-25，生产跑 v2"）
+- `vibedollar_v2/sub_backend.py`（V2 引擎，V3_SWITCH=0 才启）
+- `vibedollar_v2/pipeline/post_driven_match.py`（调度 `if False` 已停）
+- `vibedollar_v2/pipeline/distill.py`（文件头标废弃）、`pipeline/modules/reddit_collector.py`（V2 回退）
+- `tools/auto_iterate.py`、`tools/judge_eval_pool.py`（头标废弃 P3）
+- `scripts/mkt_scoring.py`（docstring 自述退役）
+- `scripts/expand_sub_pool(.py/_v2/_v4)`（盲猜扩池，被真实枚举取代）
+- `scripts/startup_pipeline/` 全部 5 个（引用不存在模块）
+- 根 `server.py` / `pipeline.py`（旧 HTTP/旧验证管线，被 vibedollar_v2 取代）
+- pipeline/ 头标 DEPRECATED：multi_collector / daily_collect / arctic_round
+
+### B. 疑似废弃（需人工确认）
+- `vibedollar_v2/pipeline/providers/`：kevsosmooth（零引用）/ anysearch（通道移除）/ prowlo
+- `vibedollar_v2/pipeline/word_cleaner.py`（无引用，疑一次性）
+- `vibedollar_v2/pipeline/monitor.py`（V2 词表体系）
+- 指向根 mcp_server 的 ~15 个 tests（test_mcp_server/test_mcp_security/test_qa_independent_security 等）
+- 根 `_srv_mcp.py` vs `vibedollar_v2/mcp_server.py`（同文件双副本，同步混乱根源）
+- ops-server 无本地对应代码
+- pipeline/ V1 内容管线链（loop/evaluate/grill/benchmark + domain_subs 等）——是否仍手动运营
+- scripts 旧邮箱-案例链：gen_queue / email_screen_cases / merge_case_to_sub / casebase_launcher（部分 cron 在用，需甄别）
+
+### C. 一次性（已完成使命，可归档）
+- `tools/v3_migrate_m7.py` / `v3_migrate_switch.py`
+- `vibedollar_v2/pipeline/migrate_sqlite_to_pg.py`（线上已 PG）
+- scripts: 7 backfill_* + 8 p0/p1 事故调查 + ~20 ops/ 时间戳探针（**23 个 git NEVER 从未提交可直接删**）+ fix_*/migrate_* + mcp_smoke*/stress_mcp
+- 根 test_resume_feature.py 等
+
+### D. 生成物/垃圾（可清，非代码）
+- **social-pipeline node_modules ~86MB**（untracked）
+- **服务器 83 个 .bak + data/ 839MB 含 .db.bak-***（服务器无 git，纯堆积）
+- 各目录 __pycache__/*.pyc（142 个）、.pytest_cache
+- 服务器根散落 _kw_full.py/_opt_check345.py 等 5 个临时脚本 + vibedollar.db 0 字节 + knowledge.bak*/site.bak*
+- site/ cases 483 与根 index.html：CI 生成产物（git clean 安全，确认 CI 复现后）
+
+## 4. 待用户决策的整理方向
+（见下一步——需要你圈定哪些动、哪些留、整理深度）
+
+---
+
+## 附录 A. cron 全量清单（服务器 ubuntu crontab 实证）
+
+| 时间 | 命令 | 角色 |
+|---|---|---|
+| */30min | v3_scheduler --once | v3 底座候选+词积累（2026-09-02 补）|
+| 06:00 日 | scripts/marketing_flow.py | C1 营销主调度（A1选材→A2草稿→B1发送→B3跟进）|
+| 06:20 日 | scripts/sub_operator.py | B4 订阅执行器 |
+| 06:30 日 | scripts/casebase_launcher.py --run --n=3 | 案例库→订阅启动器 |
+| 07:00 日 | scripts/followup_sender.py --process 50 | 跟进检测 inbound 新回复 |
+| 07:00 周 | scripts/feedback_loop.py | P6 反馈闭环 |
+| 08:00 日 | objection_kb_builder.py --limit 10 | P4 知识库入料 |
+| 09:30 日 | content_planner.py --min-evidence 20 | A3 选题 |
+| 09:40 日 | objection_kb_builder.py --comp-only | comp 端消费 |
+| 周一 09:00 | competitor_pricing_check.py | 竞品定价周核对 |
+| 每小时 | case_sources.material.scheduler | 案例素材 |
+| 每5min | ops/fetch_inbound.py | inbound 拉取 |
+| 每15min | ops/mkt_check.py | 营销巡检器 10 项 |
+| 周日 03:00 | industry/candidate_relevance_audit.py | 候选相关性审计 |
+| 周日 03:30 | industry/verify_mapping.py --sample 15 | 映射校验 |
+| 00:10 日 | scripts/crawl_daily.py | 每日爬取 |
+| 06:00 日 | scripts/vps_collect.sh | VPS 采集 |
+| 03:00 日 | ops/pg_backup.sh | PG 备份 |
+
+**推论**：营销链（marketing_flow/sub_operator/casebase_launcher/followup_sender/content_planner/objection_kb_builder/fetch_inbound/mkt_check/feedback_loop）是**现行活跃**；scripts/ 里这些配套（含它们 import 的工具）必须保留。其余无 cron 引用的多为一次性。
+
+## 附录 B. 生产服务 import 链（判断"核心依赖"的依据）
+- mcp_server.py (v2) import: 全部 vibe_* 工具 + mailer + pipeline.config/llm 等
+- v3_scheduler import: pipeline.config + vibedollar_v2.pipeline.* (product_match/sub_pull/post_store/word_*/feedback/monitor/sub_system/sub_discovery/commitment_guard/desc_fetch/comment_enrich/run_log/monitoring/providers)
+- 根 pipeline/ 被 V3 import 的文件 = **运行必需**：config/llm/llm_scorer/signal_lexicon/models/collector/providers(BaseProvider)/modules.hypothesis_generator
+
