@@ -25,7 +25,11 @@
     --skel1:var(--c-surface-2); --skel2:var(--c-surface-3); --bar:color-mix(in srgb, var(--c-bg) 86%, transparent); --overlay:rgba(4,6,12,.7);
   }
   * { box-sizing:border-box; margin:0; padding:0; }
-  body { background:var(--bg); color:var(--fg); font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Roboto,Helvetica,Arial,sans-serif; }
+  /* 2026-09-06 (布局审阅 a-1): body 字体用 vibe --font-ui (自托管 Inter) —
+     原硬编码栈漏 Inter, app 正文与全站字体族不一致且 woff2 白下载 */
+  body { background:var(--bg); color:var(--fg);
+    font-family:var(--font-ui, -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Roboto,Helvetica,Arial,sans-serif);
+    font-size:15px; line-height:1.6; }
   :focus-visible { outline:2px solid var(--accent2); outline-offset:2px; }
   input:focus, textarea:focus, select:focus { border-color:var(--accent); }
   h1 { font-size:26px; color:var(--fg-strong); }
@@ -499,11 +503,11 @@
   <div class="dbody" id="dBody"></div>
 </aside>
 
-<script src="/js/app-texts.js?v=20261007"></script>
+<script src="/js/app-texts.js?v=20261008"></script>
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830c"></script>
-<script src="/js/app.js?v=20261007"></script>
+<script src="/js/app.js?v=20261008"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (window.VibeLang) window.VibeLang.apply(window.VibeLang.get(), false);
