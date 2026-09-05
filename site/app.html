@@ -63,6 +63,62 @@
   .subnav-item .n-new { background: var(--warn-soft); color: var(--warn); border-radius: 999px;
     font-size: 11px; font-weight: 700; padding: 1px 8px; white-space: nowrap; font-family: var(--font-mono); }
   .side-actions { display: grid; gap: 8px; margin-top: 14px; }
+  /* 健康仪表导航项 (2026-09-08 F1: 侧栏「健康」入口, 复用订阅导航观感) */
+  .side-healthbtn { display: block; width: 100%; text-align: left; cursor: pointer;
+    border: var(--line) solid var(--c-border); border-radius: var(--r-md);
+    background: var(--c-surface-2); padding: 10px 12px; margin-top: 10px;
+    transition: border-color .12s, background .12s; font: inherit; color: var(--fg); }
+  .side-healthbtn:hover { border-color: var(--accent); }
+  .side-healthbtn.on { border-color: var(--accent); background: color-mix(in srgb, var(--c-accent) 8%, var(--c-surface-2)); }
+  .side-healthbtn .n-name { display: flex; justify-content: space-between; align-items: center;
+    gap: 8px; font-weight: 600; font-size: 13px; color: var(--fg-strong); }
+  .side-healthbtn .n-meta { font-size: 11.5px; color: var(--muted); margin-top: 3px;
+    display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .side-healthbtn .n-new { background: var(--warn-soft); color: var(--warn); border-radius: 999px;
+    font-size: 11px; font-weight: 700; padding: 1px 8px; white-space: nowrap; font-family: var(--font-mono); }
+  /* 健康仪表独立页 (2026-09-08 F2) */
+  .health-card { border: var(--line) solid var(--c-border); border-radius: var(--r-lg);
+    background: linear-gradient(180deg, var(--c-surface), var(--c-surface-2));
+    padding: 14px 18px; margin-bottom: 12px; position: relative; overflow: hidden;
+    display: grid; grid-template-columns: minmax(0, 1.3fr) auto auto auto auto auto;
+    gap: 10px 22px; align-items: center; }
+  .health-card::before { content: ""; position: absolute; inset: 0 0 auto; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--c-glass-line) 30%, var(--c-glass-line) 70%, transparent); }
+  .health-card .hc-prod { min-width: 0; }
+  .health-card .hc-prod .p { font-weight: 700; color: var(--fg-strong); font-size: 14.5px;
+    word-break: break-word; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .health-card .hc-prod .m { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+  .hc-cell { text-align: center; min-width: 0; }
+  .hc-cell .lbl { font-size: 10px; color: var(--muted); text-transform: uppercase;
+    letter-spacing: .06em; white-space: nowrap; }
+  .hc-cell .num { font-family: var(--font-mono); font-size: 16px; font-weight: 700;
+    font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .hc-cell .num.sub { color: var(--warn); }
+  .hc-cell .num.warn { color: var(--err-fg); }
+  .hc-cell .num.ok { color: var(--ok-fg); }
+  .hb { display: inline-block; font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+    padding: 2px 10px; border-radius: 999px; border: var(--line) solid var(--c-border);
+    background: var(--c-surface-3); color: var(--c-muted); white-space: nowrap; }
+  .hb.ok { color: var(--c-ok); border-color: color-mix(in srgb, var(--c-ok) 45%, transparent); }
+  .hb.warn { color: var(--c-warn); border-color: color-mix(in srgb, var(--c-warn) 45%, transparent); }
+  .hb.err { color: var(--c-err); border-color: color-mix(in srgb, var(--c-err) 45%, transparent); }
+  .health-sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 14px 0 4px; }
+  .health-sum .mini-stat { background: var(--c-surface-3); border-radius: var(--r-md);
+    padding: 9px 12px; }
+  .health-sum .mini-stat .lbl { font-size: 10.5px; color: var(--muted); text-transform: uppercase;
+    letter-spacing: .05em; margin-bottom: 2px; white-space: nowrap; }
+  .health-sum .mini-stat .num { font-size: 18px; font-weight: 700; font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .health-sum .mini-stat .num.warn { color: var(--warn); }
+  @media (max-width: 900px) {
+    .health-card { grid-template-columns: minmax(0, 1fr) repeat(3, auto); }
+    .health-card .hc-cell { text-align: left; }
+  }
+  @media (max-width: 640px) {
+    .health-card { grid-template-columns: 1fr 1fr; gap: 10px; }
+    .health-card .hc-prod { grid-column: 1 / -1; }
+    .health-sum { grid-template-columns: repeat(2, 1fr); }
+  }
   .app-main { min-width: 0; }
 
   /* 左栏评分引擎配置卡 (2026-09-07 全局 LLM) */
@@ -388,6 +444,11 @@
         </div>
       </div>
       <div class="side-subnav" id="subList"></div>
+      <!-- 健康仪表入口 (2026-09-08 F1: 承诺交付管理) -->
+      <button class="side-healthbtn" id="sideHealth" title="Subscription health — delivery commitment">
+        <span class="n-name"><span id="sideHealthLbl">Health</span><span class="n-new" id="sideHealthBadge" style="display:none"></span></span>
+        <span class="n-meta" id="sideHealthMeta">delivery commitment</span>
+      </button>
       <div class="side-actions">
         <button class="btn sm" id="sideNew" style="width:100%">＋ New subscription</button>
         <button class="btn ghost sm" id="sideLogout" style="width:100%">Sign out</button>
@@ -480,7 +541,10 @@
       <div id="kw-pane" class="wb-pane">
         <div class="pane-hd">
           <b id="kwmgrKwTitle">Keywords</b>
-          <button class="btn sm" id="kwmgr-refresh">↻</button>
+          <span class="row" style="margin:0">
+            <button class="btn sm" id="kwmgr-opt" data-i18n="orch.optBtn" title="Force keyword optimization with your LLM">↻ 立即优化</button>
+            <button class="btn sm" id="kwmgr-refresh">↻</button>
+          </span>
         </div>
         <div class="kwmgr-add row">
           <input type="text" id="kwmgr-add-kw" placeholder="add a keyword…" style="max-width:320px">
@@ -502,6 +566,9 @@
       <div id="sd-pane" class="wb-pane">
         <div class="pane-hd">
           <b id="sdPaneTitle">supply / demand — judgement scope</b>
+          <span class="row" style="margin:0">
+            <button class="btn sm" id="sdRegen" data-i18n="orch.sdRegenBtn" title="Re-generate with your LLM">↻ AI 重生成</button>
+          </span>
         </div>
         <div class="eng-sd" id="sdFields">
           <label><span data-i18n="eng.supplyLbl">供给侧 (你的产品提供什么)</span>
@@ -519,6 +586,22 @@
           <span class="hint" id="sdStatus" style="margin:0;align-self:center"></span>
         </div>
       </div>
+    </div>
+
+    <!-- 订阅健康仪表 (2026-09-08 F2: 交付承诺管理独立页 — 左侧导航入口进入) -->
+    <div id="view-health" class="view">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin:0">
+          <div style="min-width:0">
+            <h2 id="healthTitle">Subscription health</h2>
+            <p id="healthDesc" style="margin:2px 0 0">Delivery commitment vs actual output — renews with the quota day.</p>
+          </div>
+          <button class="btn sm" id="healthRefresh" title="Refresh">↻</button>
+        </div>
+        <div class="health-sum" id="healthSum"></div>
+        <div class="health-note" id="healthNote" style="font-size:11.5px;color:var(--muted);margin-top:10px"></div>
+      </div>
+      <div id="healthList"></div>
     </div>
 
   </main>
@@ -543,11 +626,11 @@
   <div class="dbody" id="dBody"></div>
 </aside>
 
-<script src="/js/app-texts.js?v=20261013"></script>
+<script src="/js/app-texts.js?v=20261014"></script>
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830c"></script>
-<script src="/js/app.js?v=20261013"></script>
+<script src="/js/app.js?v=20261014"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (window.VibeLang) window.VibeLang.apply(window.VibeLang.get(), false);

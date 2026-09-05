@@ -1204,8 +1204,9 @@ def vibe_submit_score(
                             "provider_sub_id, credit_type, ts) VALUES (?,?,?,?,?,?)",
                             (key, -OVER_QUOTA_PRICE, "wallet-over", "", "lead-over", now))
                     conn.execute(
-                        "UPDATE lead_pool SET status='delivered', delivered_at=? WHERE id=?",
-                        (now, lid))
+                        "UPDATE lead_pool SET status='delivered', delivered_at=?, "
+                        "score=?, reason=? WHERE id=?",
+                        (now, uscore, reason, lid))
                     # 2026-08-24 管线 v3: 北极星隔离 — 营销账号评分不写 delivered_log
                     _mkt = conn.execute(
                         "SELECT is_marketing FROM api_keys WHERE api_key=?",
@@ -1218,9 +1219,11 @@ def vibe_submit_score(
                     passed += 1
                 else:
                     # irrelevant: 标记 rejected + 回灌 (词降权由后台消费)
+                    # 2026-09-08: 引擎分/理由同步写回 lead_pool (评分语义统一)
                     conn.execute(
-                        "UPDATE lead_pool SET status='rejected', delivered_at=? WHERE id=?",
-                        (now, lid))
+                        "UPDATE lead_pool SET status='rejected', delivered_at=?, "
+                        "score=?, reason=? WHERE id=?",
+                        (now, uscore, reason, lid))
                     rejected += 1
             except Exception as e:  # noqa: BLE001
                 errors.append({"id": s.get("id"), "err": str(e)[:80]})
@@ -1373,7 +1376,7 @@ def vibe_rejected(
         off = int(offset) or 0
         rows = conn.execute(
             "SELECT lp.id, lp.url, lp.title, lp.body, lp.subreddit, lp.kw_type, "
-            "lp.delivered_at, "
+            "lp.delivered_at, lp.kw, "
             "(SELECT sf.user_reason FROM scoring_feedback sf "
             "  WHERE sf.lead_id=lp.id AND sf.api_key=lp.api_key "
             "  ORDER BY sf.scored_at DESC, sf.id DESC LIMIT 1) AS reason, "
@@ -1395,8 +1398,8 @@ def vibe_rejected(
                 "id": r[0], "url": r[1] or "", "title": r[2] or "",
                 "body": (r[3] or "")[:40000], "subreddit": r[4] or "",
                 "kw_type": r[5] or "tail", "post_id": _pid,
-                "rejected_at": r[6],
-                "reason": r[7] or "", "score": r[8] if r[8] is not None else 0,
+                "rejected_at": r[6], "kw": r[7] or "",
+                "reason": r[8] or "", "score": r[9] if r[9] is not None else 0,
             })
         return {"ok": True, "data": {"rejected": out,
                 "count": len(out)}, "message": "回收列表 (rejected)"}
@@ -1575,12 +1578,16 @@ def vibe_keyword_add(
 def vibe_keyword_remove(
     subscription_id: int,
     kw: str,
+    force: bool = False,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """手动移除词表条目 (status→removed, 不再参与匹配)。
 
     只对手动添加的词生效 — auto 词由自动优化器管理 (移除 auto 词会被
     优化器当作普通弱词处理, 语义混乱; 如需停用请先确认其 source=manual)。
+    force=True (2026-09-08 前端编排器内部): 允许停用 auto 词 —
+    新架构下自动优化器调度已停, 编排器接管弱词停用职责; UI 手动删除
+    按钮不传 force, 保护语义不变。
     """
     key = _require_auth(headers)
     kw = (kw or "").strip().lower()
@@ -1601,7 +1608,7 @@ def vibe_keyword_remove(
             (pid, kw)).fetchone()
         if not existing:
             return _err("词条不存在", "check the kw list via vibe_keywords")
-        if existing[1] != "manual":
+        if existing[1] != "manual" and not force:
             return _err(
                 f"「{kw}」是系统生成词 (source=auto) — 手动移除会与自动优化冲突; "
                 "如确需停用请改用 vibe_keyword_add 同词覆盖为 manual 后移除, 或联系支持",
@@ -1618,12 +1625,14 @@ def vibe_keyword_remove(
                 "AND status IN ('active','monitor')",
                 (kw,)).fetchone()[0]
             conn.execute(
-                "UPDATE word_queue SET ref_count=? WHERE kw=?", (rc, kw))
+                "UPDATE word_queue SET ref_count=?, "
+                "status=CASE WHEN ?=0 THEN 'failed' ELSE status END WHERE kw=?",
+                (rc, rc, kw))
         except Exception:  # noqa: BLE001
             pass
         conn.commit()
         return {"ok": True, "kw": kw, "status": "removed",
-                "message": "已移除 (manual 词)"}
+                "message": "已移除" + ("" if existing[1] == "manual" else " (auto 词, 编排器停用)")}
     finally:
         conn.close()
 
@@ -1660,6 +1669,116 @@ def vibe_subs(
         subs = sorted(by_sub.values(),
                       key=lambda x: (-x["pooled"], x["sub"]))
         return {"ok": True, "data": {"subs": subs, "count": len(subs)}}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_sub_health(
+    subscription_id: int,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """订阅健康 (2026-09-08 前端编排器 — 纯查询零 LLM)。
+
+    交付承诺驱动: 承诺日线 = 2×(配额/30) (用户定稿: 交付非线性, 2× 余量);
+    缺口 = 今日入池 < 日线 或 候选存量(new+sent) < 20 → 前端自动扩词补召回。
+    返回 quota/line/pooled_today/stock/gap/last_opt/collecting_ok:
+      collecting_ok = 今日 post_store 采集到帖 (区分"词面窄需扩词"
+      vs "后端采集不足" — 采集不足时扩词无用, 前端不重复触发)。
+    """
+    key = _require_auth(headers)
+    conn = _init_db()
+    try:
+        row = conn.execute(
+            "SELECT s.product, s.product_id, s.status, a.tier "
+            "FROM product_subs s JOIN api_keys a ON a.api_key=s.api_key "
+            "WHERE s.id=? AND s.api_key=?", (subscription_id, key)).fetchone()
+        if not row:
+            return _err("订阅不存在或不属于你", "check the subscription_id or use vibe_list_subs")
+        product, pid, status, tier = row
+        quota = {"starter": 800, "pro": 3000}.get(tier or "", 0)
+        today = time.strftime("%Y-%m-%d")
+        now_ts = time.strftime("%Y-%m-%d %H:%M:%S")
+        line = 2 * max(1, quota // 30) if quota else 0   # 2× 日平均 — 余量线
+        pooled_today = conn.execute(
+            "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? "
+            "AND created_at LIKE ?", (subscription_id, key, today + "%")).fetchone()[0]
+        stock = conn.execute(
+            "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? "
+            "AND status IN ('new','sent')", (subscription_id,)).fetchone()[0]
+        # 采集健康: 今日 post_store 是否有新帖 (该 sub 相关难以直接关联 —
+        # 用全库今日采集做代理, 仅供前端区分"采集停机"大状态)
+        # fetched_at = "YYYY-MM-DD HH:MM:SS" (text, 兼容桥/SQLite/PG 均 LIKE 可查)
+        try:
+            collecting = conn.execute(
+                "SELECT COUNT(*) FROM post_store WHERE fetched_at LIKE ?",
+                (today + "%",)).fetchone()[0]
+        except Exception:  # noqa: BLE001 — 老库列名差异兜底
+            try:
+                collecting = conn.execute(
+                    "SELECT COUNT(*) FROM post_store WHERE created_utc_ts LIKE ?",
+                    (today + "%",)).fetchone()[0]
+            except Exception:  # noqa: BLE001
+                collecting = -1
+        collecting_ok = collecting > 0 or collecting == -1
+        # 最近一次优化事件
+        last_opt = None
+        try:
+            oe = conn.execute(
+                "SELECT ts, outcome, reason, n_new_kw, n_replaced FROM optimize_events "
+                "WHERE product_id=? ORDER BY id DESC LIMIT 1", (pid or 0,)).fetchone()
+            if oe:
+                last_opt = {"ts": oe[0], "outcome": oe[1], "reason": oe[2],
+                            "n_new": oe[3] or 0, "n_replaced": oe[4] or 0}
+        except Exception:  # noqa: BLE001
+            pass
+        gap = bool(quota and (pooled_today < line or stock < 20))
+        return {"ok": True, "data": {
+            "subscription_id": subscription_id, "product": product,
+            "status": status, "tier": tier, "quota": quota,
+            "line": line, "pooled_today": pooled_today, "stock": stock,
+            "gap": gap, "gap_reason": ("stock_low" if (quota and stock < 20)
+                                       else "under_line" if gap else "ok"),
+            "collecting_ok": collecting_ok, "last_opt": last_opt,
+            "checked_at": now_ts}}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_opt_log(
+    subscription_id: int,
+    outcome: str = "optimized",
+    reason: str = "",
+    n_new_kw: int = 0,
+    n_replaced: int = 0,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """记录前端扩词/优化事件到 optimize_events (2026-09-08 — 优化历史落点)。
+
+    前端编排器自动扩词应用后调用: 记 date/api_key/tier/product/product_id,
+    供订阅健康仪表展示"上次优化 · 增 N 停 M"。
+    """
+    key = _require_auth(headers)
+    conn = _init_db()
+    try:
+        row = conn.execute(
+            "SELECT s.product, s.product_id, a.tier "
+            "FROM product_subs s JOIN api_keys a ON a.api_key=s.api_key "
+            "WHERE s.id=? AND s.api_key=?", (subscription_id, key)).fetchone()
+        if not row:
+            return _err("订阅不存在或不属于你", "check the subscription_id or use vibe_list_subs")
+        product, pid, tier = row
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        conn.execute(
+            "INSERT INTO optimize_events (ts, date, api_key, tier, product, "
+            "product_id, outcome, reason, n_new_kw, n_new_sub, n_replaced) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (now, time.strftime("%Y-%m-%d"), key, tier, product, pid or 0,
+             str(outcome)[:20], str(reason)[:120],
+             int(n_new_kw or 0), 0, int(n_replaced or 0)))
+        conn.commit()
+        return {"ok": True, "message": "优化事件已记录"}
     finally:
         conn.close()
 

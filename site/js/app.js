@@ -222,6 +222,8 @@
       ['subEmptyTitle', 'sub.empty'], ['wbTabRelatedLbl', 'wb.tabRelated'],
       ['wbTabRecycleLbl', 'wb.tabRecycle'],
       ['wbTabKwLbl', 'wb.tabKw'], ['wbTabSdLbl', 'wb.tabSd'],
+      ['sideHealthLbl', 'health.nav'], ['sideHealthMeta', 'health.navMeta'],
+      ['healthTitle', 'health.title'], ['healthDesc', 'health.desc'],
     ];
     map.forEach(function (pair) {
       var el = $(pair[0]);
@@ -240,6 +242,8 @@
       if (wbTab === 'related') renderRelatedPane();
       else renderRecyclePane();
     }
+    var hv = $('view-health');
+    if (hv && hv.classList.contains('on')) renderHealth();
   };
 
   // ── 侧栏统计 ─────────────────────────────────────────
@@ -268,7 +272,7 @@
     if (sk) sk.classList.toggle('on', !!on);
   }
   function showView(name) {
-    ['auth', 'subs', 'wb'].forEach(function (v) {
+    ['auth', 'subs', 'wb', 'health'].forEach(function (v) {
       var el = $('view-' + v);
       if (el) el.classList.toggle('on', v === name);
     });
@@ -276,6 +280,9 @@
     var sa = $('sideAuth'), sm = $('sideMain');
     if (sa) sa.style.display = auth ? '' : 'none';
     if (sm) sm.style.display = auth ? 'none' : '';
+    // 导航高亮: health 页高亮侧栏「健康」; 其他页清除 (订阅高亮由 openWorkbench 管)
+    var sh = $('sideHealth');
+    if (sh) sh.classList.toggle('on', name === 'health');
     showSkeleton(false);
   }
 
@@ -485,6 +492,12 @@
       setMsg('sub-msg', T('sub.descTooShort'), true);
       return;
     }
+    // 2026-09-08 F7 (无 key 策略): 评分/供需/词表全走用户 LLM — 无引擎配置
+    // 建了订阅也是空转 (无词可搜/无供需可判), 先引导配置引擎
+    if (!(eng.cfg && eng.cfg.key)) {
+      setMsg('sub-msg', T('sub.needEng'), true);
+      return;
+    }
     clearMsg('sub-msg');
     var btn = $('sub-create');
     busy(btn, true, T('sub.creating'));
@@ -502,6 +515,19 @@
         state.subTimer = setInterval(function () {
           if (!state.curSub) loadSubs(true);
         }, POLL_ANALYZE_MS);
+        // 2026-09-08 F7b: 建好后自动补齐供需/初始词 (编排器 — 缺啥补啥)
+        var fresh = null;
+        state.subs.forEach(function (x) {
+          if (x.id === r.subscription_id) fresh = x;
+        });
+        if (fresh) {
+          toast(T('orch.creating'), 'ok');
+          orchestrate(fresh).then(function (o) {
+            if (o && (o.sd || o.kw)) {
+              toast(T('orch.ready'), 'ok');
+            }
+          });
+        }
       } else {
         var e = (r && r.error) || (r && r.error_en) || T('common.error');
         setMsg('sub-msg', esc(e), true);
@@ -1093,6 +1119,98 @@
     });
   }
 
+  // ── 通用文本 LLM 调用 (2026-09-08 编排器 — 复用引擎三协议链路) ──
+  // 返回纯文本 content (非评分 JSON 数组 — 不绑 ENG_SYS_CORE/engHandleResp)。
+  // 用于 供需生成 / 初始词 / 扩词优化 (F6: SD_GEN/KW_INIT/KW_OPT 模板)。
+  async function engChatText(system, user, cfg, maxTokens) {
+    if (!cfg || !cfg.key) throw new Error('no engine cfg');
+    var prov = engProviderById(cfg.provider) || { proto: 'openai', url: cfg.url, model: cfg.model, name: cfg.provider };
+    var model = cfg.model || prov.model || 'deepseek-chat';
+    var url = (cfg.url && !provIsPreset(cfg.provider)) ? cfg.url : prov.url;
+    var mt = maxTokens || 1600;
+    var proto = prov.proto || 'openai';
+    var content = '';
+    if (proto === 'anthropic') {
+      var respA = await engFetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': cfg.key,
+          'anthropic-version': '2023-06-01',
+        },
+        body: JSON.stringify({
+          model: model, max_tokens: mt, temperature: 0.2,
+          system: system,
+          messages: [{ role: 'user', content: user }],
+        }),
+      });
+      if (!respA.ok) {
+        var etA = await respA.text().catch(function () { return ''; });
+        throw new Error('LLM HTTP ' + respA.status + ' ' + etA.slice(0, 120));
+      }
+      var jA = await respA.json();
+      content = (jA.content && jA.content[0] && jA.content[0].text) || '';
+    } else if (proto === 'google') {
+      var respG = await engFetch(url + '/models/' + model + ':generateContent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.key },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: user }] }],
+          systemInstruction: { parts: [{ text: system }] },
+          generationConfig: { temperature: 0.2, maxOutputTokens: mt },
+        }),
+      });
+      if (!respG.ok) {
+        var etG = await respG.text().catch(function () { return ''; });
+        throw new Error('LLM HTTP ' + respG.status + ' ' + etG.slice(0, 120));
+      }
+      var jG = await respG.json();
+      content = (jG.candidates && jG.candidates[0] && jG.candidates[0].content &&
+        jG.candidates[0].content.parts && jG.candidates[0].content.parts[0] &&
+        jG.candidates[0].content.parts[0].text) || '';
+    } else {
+      var resp = await engFetch((url.endsWith('/chat/completions') ? url : url + '/chat/completions'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.key },
+        body: JSON.stringify({
+          model: model, temperature: 0.2, max_tokens: mt,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+        }),
+      });
+      if (!resp.ok) {
+        var et = await resp.text().catch(function () { return ''; });
+        throw new Error('LLM HTTP ' + resp.status + ' ' + et.slice(0, 120));
+      }
+      var j = await resp.json();
+      content = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
+    }
+    return String(content || '').trim();
+  }
+  // JSON 对象/数组提取 (宽松: 去 ```json 围栏, 取首个 {…} 或 […])
+  function engParseAny(txt) {
+    txt = String(txt || '').trim().replace(/```json|```/g, '').trim();
+    var m = txt.match(/\{[\s\S]*\}/);
+    if (m) {
+      try { return JSON.parse(m[0]); } catch (e) { /* fallthrough */ }
+    }
+    var a = txt.match(/\[[\s\S]*\]/);
+    if (a) {
+      try { return JSON.parse(a[0]); } catch (e2) { /* fallthrough */ }
+    }
+    return null;
+  }
+  // 尽力取回文本中的 JSON — 模板要求 LLM 只回 JSON, 兜底容忍前后缀
+  function engChatJson(system, user, cfg) {
+    return engChatText(system, user, cfg).then(function (txt) {
+      var obj = engParseAny(txt);
+      if (obj === null) throw new Error('bad LLM JSON: ' + String(txt).slice(0, 140));
+      return obj;
+    });
+  }
+
   // ── LLM 调用 (2026-09-06 v2: 三段组装 — SYS_CORE + 供需注入 + 用户要点) ──
   async function engCallLLM(batch, product, cfg) {
     if (!cfg) return null;
@@ -1208,6 +1326,382 @@
     }
   }
 
+  // ── 前端编排器 (2026-09-08 F5/F6: 需求分析/扩词/词表优化全前端化 —
+  //  用户 LLM key; 后端只做数据服务。承诺缺口驱动扩词, 非时间节流) ──
+  // 编排器进度: engLog 行 + toast; 任一步失败 → 停该步 (不阻塞评分管道)
+  var ORCH_KEY = 'vibedollar_orch_';   // localStorage 前缀 (防抖/每日次数)
+  var ORCH_DAILY_MAX = 6;              // §3.3: 每订阅每日 ≤6 次扩词
+
+  // F6 — LLM 模板 (product 描述 → 结构化, 语言跟随产品语言)
+  function orchPrompts() {
+    return {
+      sdGen: function (product) {
+        return {
+          sys: 'You are a customer-research analyst. Given a product description, ' +
+            'derive its supply/demand structure so a downstream scorer can judge ' +
+            'whether a Reddit post author is a prospect. Reply ONLY with a JSON ' +
+            'object (no markdown), keys exactly: supply_side, demand_side, ' +
+            'core_friction, demand_pain. Values are concise plain-text (no bullets). ' +
+            'Use the same language as the product description (English if the ' +
+            'description is English, Chinese if it is Chinese).',
+          user: 'PRODUCT:\n' + product,
+        };
+      },
+      kwInit: function (product, sd) {
+        return {
+          sys: 'You are a keyword strategist for Reddit demand discovery. Given a ' +
+            'product and its supply/demand structure, list search keywords that ' +
+            'would surface Reddit posts where the AUTHOR is the demand-side ' +
+            'audience (people struggling with the problem or actively investing ' +
+            'toward the outcome). Reply ONLY with a JSON object: {"keywords": ' +
+            '[{"kw":"...","kw_type":"entity|tail|competitor|comment"}]}. ' +
+            'entity = core noun/domain term; tail = long-tail need phrase (2-5 words, ' +
+            'lowercase); competitor = competitor/brand comparison signals; ' +
+            'comment = comment-signal words. 8-14 keywords, concrete and specific ' +
+            'to THIS product (not generic). Same language as the product.',
+          user: 'PRODUCT:\n' + product +
+            '\n\nSUPPLY: ' + (sd.supply_side || '') +
+            '\nDEMAND: ' + (sd.demand_side || '') +
+            '\nFRICTION: ' + (sd.core_friction || '') +
+            '\nPAIN: ' + (sd.demand_pain || ''),
+        };
+      },
+      kwOpt: function (product, sd, rows) {
+        // rows: [{kw, kw_type, status, source, query_count, hit_count, n_pooled, avg_score}]
+        var list = rows.map(function (r) {
+          return r.kw + ' | type=' + (r.kw_type || '') + ' | query=' + (r.query_count || 0) +
+            ' | hit=' + (r.hit_count || 0) + ' | pooled=' + (r.n_pooled || 0) +
+            ' | avgScore=' + (r.avg_score || 0);
+        }).join('\n');
+        return {
+          sys: 'You are a keyword optimizer for Reddit demand discovery. Given a ' +
+            'product, its supply/demand structure, and the current keyword list ' +
+            'with hit stats (query=searches, hit=posts matched, pooled=leads ' +
+            'pooled, avgScore=downweight), propose: "add" = new keywords that ' +
+            'would catch demand the current list misses; "weak" = CURRENT ' +
+            'keywords that are clearly underperforming (many queries but near-zero ' +
+            'hits/pooled) and safe to retire. Reply ONLY with a JSON object: ' +
+            '{"add":[{"kw":"...","kw_type":"entity|tail|competitor|comment"}], ' +
+            '"weak":["kw1","kw2"]}. max 5 add, max 3 weak. Do not list a weak ' +
+            'keyword that has any pooled leads (it still works). Same language ' +
+            'as the product.',
+          user: 'PRODUCT:\n' + product +
+            '\n\nSUPPLY: ' + (sd.supply_side || '') +
+            '\nDEMAND: ' + (sd.demand_side || '') +
+            '\nPAIN: ' + (sd.demand_pain || '') +
+            '\n\nCURRENT KEYWORDS:\n' + (list || '(empty)'),
+        };
+      },
+    };
+  }
+
+  // 编排器主入口: 打开订阅时 (openWorkbench 内调) — 只补齐缺的, 一次性
+  // ① sd 空且引擎配置 → 自动生成供需 (一次 LLM → vibe_sd_update)
+  // ② 词表空 → 自动生成初始词 (一次 LLM → 批量 vibe_keyword_add)
+  // ③ 健康缺口 (gap && collecting_ok) → 自动扩词 (≤6/日; kwOpt → add+weak
+  //    retire → vibe_opt_log) — 返回 {sd:bool, kw:bool, opt:bool|null}
+  async function orchestrate(sub) {
+    var out = { sd: false, kw: false, opt: null, skipped: false };
+    if (!sub) return out;
+    var s = sub;
+    // 引擎未配置 → 跳过 LLM 步 (数据采集不受影响; 配好 key 打开即自动补齐)
+    if (!eng.cfg || !eng.cfg.key) {
+      engLogLine('', T('orch.noCfg'));
+      out.skipped = true;
+      return out;
+    }
+    // 仅 active 订阅编排 (cancelled/pending 跳过)
+    if (s.status !== 'active') return out;
+    var tpl = orchPrompts();
+    var hasCfg = !!(eng.cfg && eng.cfg.key);
+    if (!hasCfg) return out;
+    try {
+      // ① 供需缺失 → 自动生成
+      var sd = {};
+      try { if (s.sd_json) sd = JSON.parse(s.sd_json) || {}; } catch (e) { sd = {}; }
+      var sdReady = !!(sd.supply_side && sd.demand_side && sd.demand_pain);
+      if (!sdReady) {
+        engLogLine('', T('orch.sdGen'));
+        try {
+          var p = tpl.sdGen(s.product);
+          var sdObj = await engChatJson(p.sys, p.user, eng.cfg, 1200);
+          var sdClean = {
+            supply_side: String(sdObj.supply_side || sd.supply_side || '').slice(0, 600),
+            demand_side: String(sdObj.demand_side || sd.demand_side || '').slice(0, 600),
+            core_friction: String(sdObj.core_friction || sd.core_friction || '').slice(0, 600),
+            demand_pain: String(sdObj.demand_pain || sd.demand_pain || '').slice(0, 600),
+          };
+          if (sdClean.demand_side && sdClean.demand_pain) {
+            var u = await call('vibe_sd_update', {
+              subscription_id: s.id,
+              supply_side: sdClean.supply_side, demand_side: sdClean.demand_side,
+              core_friction: sdClean.core_friction, demand_pain: sdClean.demand_pain,
+            });
+            if (u && u.ok) {
+              if (state.curSub && state.curSub.id === s.id) {
+                state.curSub.sd_json = JSON.stringify(u.sd_json || sdClean);
+                sdFillForm();
+                engRender();
+              }
+              s.sd_json = JSON.stringify(sdClean);
+              sd = sdClean;
+              out.sd = true;
+              engLogLine('ok', T('orch.sdOk'));
+            } else {
+              engLogLine('err', T('orch.sdFail') + ' — ' + ((u && u.error) || ''));
+            }
+          } else {
+            engLogLine('err', T('orch.sdEmpty'));
+          }
+        } catch (e2) {
+          engLogLine('err', T('orch.sdFail') + ' — ' + ((e2 && e2.message) || ''));
+        }
+      }
+      // ② 词表空 → 自动生成初始词 (依赖 product_id>0)
+      var kwR = await call('vibe_keywords', { subscription_id: s.id, status: 'all' })
+        .catch(function () { return null; });
+      var rows = (kwR && kwR.ok && kwR.data && kwR.data.keywords) || [];
+      var activeRows = rows.filter(function (r) { return r.status === 'active'; });
+      if (!activeRows.length) {
+        engLogLine('', T('orch.kwInit'));
+        try {
+          var pk = tpl.kwInit(s.product, sd);
+          var kwObj = await engChatJson(pk.sys, pk.user, eng.cfg, 1600);
+          var kws = (kwObj.keywords || []).filter(function (k) {
+            return k && String(k.kw || '').trim();
+          }).slice(0, 14);
+          var added = 0;
+          for (var i = 0; i < kws.length; i++) {
+            var kt = kws[i].kw_type;
+            if (['entity', 'tail', 'competitor', 'comment'].indexOf(kt) === -1) kt = 'tail';
+            var ar = await call('vibe_keyword_add', {
+              subscription_id: s.id, kw: String(kws[i].kw).trim().slice(0, 120),
+              kw_type: kt,
+            }).catch(function () { return null; });
+            if (ar && ar.ok) added++;
+          }
+          if (added > 0) {
+            out.kw = true;
+            engLogLine('ok', T('orch.kwInitOk', { n: added }));
+            if (wbTab === 'kw') renderKwMgr();
+          } else {
+            engLogLine('err', T('orch.kwInitFail'));
+          }
+        } catch (e3) {
+          engLogLine('err', T('orch.kwInitFail') + ' — ' + ((e3 && e3.message) || ''));
+        }
+        return out; // 初始词刚建, 尚无命中统计 → 本轮不扩词
+      }
+      // ③ 承诺缺口 → 自动扩词 (每日 ≤6 次, localStorage 防抖)
+      if (!s.id) return out;
+      var h = await call('vibe_sub_health', { subscription_id: s.id })
+        .catch(function () { return null; });
+      var health = (h && h.ok && h.data) || null;
+      var today = new Date();
+      var dayKey = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') +
+        '-' + String(today.getDate()).padStart(2, '0');
+      var cnt = 0;
+      try {
+        var raw = localStorage.getItem(ORCH_KEY + s.id);
+        if (raw) {
+          var rec = JSON.parse(raw);
+          if (rec.d === dayKey) cnt = Number(rec.n) || 0;
+        }
+      } catch (e4) { cnt = 0; }
+      if (health && health.gap && health.collecting_ok && cnt < ORCH_DAILY_MAX) {
+        engLogLine('', T('orch.gap'));
+        try {
+          var po = tpl.kwOpt(s.product, sd, activeRows);
+          var optObj = await engChatJson(po.sys, po.user, eng.cfg, 1600);
+          var addList = (optObj.add || []).filter(function (k) {
+            return k && String(k.kw || '').trim();
+          }).slice(0, 5);
+          var weakList = (optObj.weak || []).map(function (w) {
+            return String(w || '').trim().toLowerCase();
+          }).filter(Boolean).slice(0, 3);
+          // 保护: manual 词不自动停 (用户自己管); 有 pooled 的词不停
+          var weakSafe = activeRows.filter(function (r) {
+            return r.source !== 'manual' && (r.n_pooled || 0) === 0 &&
+              weakList.indexOf(String(r.kw).toLowerCase()) !== -1;
+          }).slice(0, 3).map(function (r) { return r.kw; });
+          // 新词不得与现词重复
+          var have = {};
+          activeRows.forEach(function (r) { have[String(r.kw).toLowerCase()] = 1; });
+          var addNew = addList.filter(function (k) {
+            return !have[String(k.kw).toLowerCase()];
+          });
+          var nAdd = 0, nRet = 0;
+          for (var j = 0; j < addNew.length; j++) {
+            var kt2 = addNew[j].kw_type;
+            if (['entity', 'tail', 'competitor', 'comment'].indexOf(kt2) === -1) kt2 = 'tail';
+            var ar2 = await call('vibe_keyword_add', {
+              subscription_id: s.id, kw: String(addNew[j].kw).trim().slice(0, 120),
+              kw_type: kt2,
+            }).catch(function () { return null; });
+            if (ar2 && ar2.ok) nAdd++;
+          }
+          for (var r2 = 0; r2 < weakSafe.length; r2++) {
+            var rr = await call('vibe_keyword_remove', {
+              subscription_id: s.id, kw: weakSafe[r2], force: true,
+            }).catch(function () { return null; });
+            if (rr && rr.ok) nRet++;
+          }
+          // 优化事件落点 (B2) — 即使 add=0 也记录 (缺口仍在, 防空转可见)
+          await call('vibe_opt_log', {
+            subscription_id: s.id,
+            outcome: nAdd > 0 || nRet > 0 ? 'optimized' : 'skipped',
+            reason: '+' + nAdd + '词/-' + nRet + '词',
+            n_new_kw: nAdd, n_replaced: nRet,
+          }).catch(function () { return null; });
+          cnt += 1;
+          try {
+            localStorage.setItem(ORCH_KEY + s.id, JSON.stringify({ d: dayKey, n: cnt }));
+          } catch (e5) { /* ignore */ }
+          if (nAdd > 0 || nRet > 0) {
+            out.opt = { add: nAdd, ret: nRet };
+            engLogLine('ok', T('orch.gapOk', { add: nAdd, ret: nRet }));
+            if (wbTab === 'kw') renderKwMgr();
+          } else {
+            engLogLine('', T('orch.gapNoChange'));
+          }
+        } catch (e6) {
+          engLogLine('err', T('orch.gapFail') + ' — ' + ((e6 && e6.message) || ''));
+        }
+      } else if (health && !health.collecting_ok) {
+        engLogLine('', T('orch.nocollect'));
+      }
+    } catch (e7) {
+      engLogLine('err', T('orch.err') + ' — ' + ((e7 && e7.message) || ''));
+    }
+    return out;
+  }
+
+  // ── F8 手动入口 (仅补充 — 平时自动; 想强制重跑时用) ──
+  // 手动「AI 重生成」供需: 忽略已有 sd, 用你的 LLM 重新推导四段并覆盖保存
+  async function sdRegenNow() {
+    var s = state.curSub;
+    if (!s) return;
+    if (!eng.cfg || !eng.cfg.key) {
+      toast(T('sub.needEng'), 'err');
+      return;
+    }
+    var btn = $('sdRegen');
+    if (btn) busy(btn, true, '…');
+    try {
+      var tpl = orchPrompts();
+      var p = tpl.sdGen(s.product);
+      engLogLine('', T('orch.sdRegen'));
+      var sdObj = await engChatJson(p.sys, p.user, eng.cfg, 1200);
+      var sdClean = {
+        supply_side: String(sdObj.supply_side || '').slice(0, 600),
+        demand_side: String(sdObj.demand_side || '').slice(0, 600),
+        core_friction: String(sdObj.core_friction || '').slice(0, 600),
+        demand_pain: String(sdObj.demand_pain || '').slice(0, 600),
+      };
+      if (!sdClean.demand_side || !sdClean.demand_pain) {
+        toast(T('orch.sdEmpty'), 'err');
+        return;
+      }
+      var u = await call('vibe_sd_update', {
+        subscription_id: s.id,
+        supply_side: sdClean.supply_side, demand_side: sdClean.demand_side,
+        core_friction: sdClean.core_friction, demand_pain: sdClean.demand_pain,
+      });
+      if (u && u.ok) {
+        if (state.curSub && state.curSub.id === s.id) {
+          state.curSub.sd_json = JSON.stringify(u.sd_json || sdClean);
+          sdFillForm();
+          engRender();
+        }
+        toast(T('orch.sdRegenOk'), 'ok');
+      } else {
+        toast((u && (u.error || u.error_en)) || T('common.error'), 'err');
+      }
+    } catch (e) {
+      engLogLine('err', T('orch.sdFail') + ' — ' + ((e && e.message) || ''));
+      toast(T('orch.sdFail'), 'err');
+    } finally {
+      if (btn) busy(btn, false);
+    }
+  }
+  // 手动「立即优化」: 忽略 gap, 强制跑一轮 kwOpt (仍守 manual/有入池保护)
+  async function kwOptNow() {
+    var s = state.curSub;
+    if (!s) return;
+    if (!eng.cfg || !eng.cfg.key) {
+      toast(T('sub.needEng'), 'err');
+      return;
+    }
+    var btn = $('kwmgr-opt');
+    if (btn) busy(btn, true, '…');
+    try {
+      var kwR = await call('vibe_keywords', { subscription_id: s.id, status: 'all' })
+        .catch(function () { return null; });
+      var rows = (kwR && kwR.ok && kwR.data && kwR.data.keywords) || [];
+      var activeRows = rows.filter(function (r) { return r.status === 'active'; });
+      if (!activeRows.length) {
+        // 词表空 → 无优化目标; 先提示 (初始词由 openWorkbench 编排补)
+        toast(T('orch.noKwToOpt'), 'err');
+        return;
+      }
+      var sd = {};
+      try { if (s.sd_json) sd = JSON.parse(s.sd_json) || {}; } catch (e0) { sd = {}; }
+      var tpl = orchPrompts();
+      var po = tpl.kwOpt(s.product, sd, activeRows);
+      engLogLine('', T('orch.optNow'));
+      var optObj = await engChatJson(po.sys, po.user, eng.cfg, 1600);
+      var addList = (optObj.add || []).filter(function (k) {
+        return k && String(k.kw || '').trim();
+      }).slice(0, 5);
+      var weakList = (optObj.weak || []).map(function (w) {
+        return String(w || '').trim().toLowerCase();
+      }).filter(Boolean).slice(0, 3);
+      var weakSafe = activeRows.filter(function (r) {
+        return r.source !== 'manual' && (r.n_pooled || 0) === 0 &&
+          weakList.indexOf(String(r.kw).toLowerCase()) !== -1;
+      }).slice(0, 3).map(function (r) { return r.kw; });
+      var have = {};
+      activeRows.forEach(function (r) { have[String(r.kw).toLowerCase()] = 1; });
+      var addNew = addList.filter(function (k) {
+        return !have[String(k.kw).toLowerCase()];
+      });
+      var nAdd = 0, nRet = 0;
+      for (var j = 0; j < addNew.length; j++) {
+        var kt2 = addNew[j].kw_type;
+        if (['entity', 'tail', 'competitor', 'comment'].indexOf(kt2) === -1) kt2 = 'tail';
+        var ar2 = await call('vibe_keyword_add', {
+          subscription_id: s.id, kw: String(addNew[j].kw).trim().slice(0, 120),
+          kw_type: kt2,
+        }).catch(function () { return null; });
+        if (ar2 && ar2.ok) nAdd++;
+      }
+      for (var r2 = 0; r2 < weakSafe.length; r2++) {
+        var rr = await call('vibe_keyword_remove', {
+          subscription_id: s.id, kw: weakSafe[r2], force: true,
+        }).catch(function () { return null; });
+        if (rr && rr.ok) nRet++;
+      }
+      await call('vibe_opt_log', {
+        subscription_id: s.id,
+        outcome: nAdd > 0 || nRet > 0 ? 'optimized' : 'skipped',
+        reason: '+manual ' + nAdd + '词/-' + nRet + '词',
+        n_new_kw: nAdd, n_replaced: nRet,
+      }).catch(function () { return null; });
+      if (nAdd > 0 || nRet > 0) {
+        toast(T('orch.gapOk', { add: nAdd, ret: nRet }), 'ok');
+        engLogLine('ok', T('orch.gapOk', { add: nAdd, ret: nRet }));
+        renderKwMgr();
+      } else {
+        toast(T('orch.gapNoChange'), 'ok');
+      }
+    } catch (e) {
+      engLogLine('err', T('orch.gapFail') + ' — ' + ((e && e.message) || ''));
+      toast(T('orch.gapFail'), 'err');
+    } finally {
+      if (btn) busy(btn, false);
+    }
+  }
+
   // ── 线索工作台 (2026-09-06: 相关线索 / 回收 双 tab) ──
   async function openWorkbench(sid) {
     var s = null;
@@ -1252,16 +1746,22 @@
     if (wbTab === 'kw') renderKwMgr();
     else if (wbTab === 'sd') renderSdPane();
     showSkeleton(false);
-    // 有引擎配置 → 自动启动管道 (领取→评分→提交→池空自停)
-    // 切换订阅边界: 若旧订阅管道仍在跑, 先请求停 (批间停), 待其退出再对新订阅启动
-    if (eng.cfg && eng.cfg.key) {
-      if (eng.running) {
-        eng.stopReq = true;
-        waitPipelineIdle(35000).then(function () { pipelineRun(); });
-      } else {
-        pipelineRun();
+    // 2026-09-08 编排器: 补齐缺失环节 (供需/初始词/缺口扩词) 后再起评分管道 —
+    // 供需未生成就评分会退回 [PRODUCT] 无判定口径 (质量崩), 必须先补
+    // 订阅切换守卫: 编排期间用户切走 → 不启动管道 (新订阅的编排自己会起)
+    orchestrate(s).then(function () {
+      if (!state.curSub || state.curSub.id !== s.id) return;
+      // 有引擎配置 → 自动启动管道 (领取→评分→提交→池空自停)
+      // 切换订阅边界: 若旧订阅管道仍在跑, 先请求停 (批间停), 待其退出再对新订阅启动
+      if (eng.cfg && eng.cfg.key) {
+        if (eng.running) {
+          eng.stopReq = true;
+          waitPipelineIdle(35000).then(function () { pipelineRun(); });
+        } else {
+          pipelineRun();
+        }
       }
-    }
+    });
   }
 
   // 等待管道退出 (订阅切换/登出后重启用) — 最多 ms 毫秒
@@ -1497,6 +1997,127 @@
     loadSubs(true);
     renderTopStats();
     startSubTimer();
+  }
+
+  // ── 健康仪表 (2026-09-08 F3/F4: 承诺交付管理 — 侧栏「健康」入口) ──
+  // 徽章语义: 采集不足 (collecting_ok=false) > 欠产 (gap) > 正常
+  function healthBadge(h) {
+    var t = h.tier || 'free';
+    if (!t || t === 'free') return { cls: 'ok', txt: T('health.free') };
+    if (!h.collecting_ok) return { cls: 'err', txt: T('health.nocollect') };
+    if (!h.gap) return { cls: 'ok', txt: T('health.ok') };
+    if (h.gap_reason === 'stock_low') return { cls: 'warn', txt: T('health.stockLow') };
+    return { cls: 'warn', txt: T('health.underLine') };
+  }
+  function openHealth() {
+    eng.stopReq = true;
+    state.curSub = null;
+    state.recycled = [];
+    var items = document.querySelectorAll('.subnav-item');
+    for (var i = 0; i < items.length; i++) items[i].classList.remove('on');
+    showView('health');
+    applyLang();
+    // 刷新订阅列表 (健康数据基于最新状态 — 新建/取消即时反映)
+    loadSubs(true).then(function () { renderHealth(); });
+  }
+  function renderHealthBadge(n) {
+    var b = $('sideHealthBadge');
+    if (b) {
+      if (n > 0) { b.style.display = ''; b.textContent = n; }
+      else { b.style.display = 'none'; b.textContent = ''; }
+    }
+  }
+  function renderHealth() {
+    var list = $('healthList'), sum = $('healthSum'), note = $('healthNote');
+    if (!list) return;
+    if (!state.subs || !state.subs.length) {
+      list.innerHTML = '<div class="empty"><div class="empty-ico">♥</div><b>' +
+        esc(T('health.noSub')) + '</b></div>';
+      if (sum) sum.innerHTML = '';
+      renderHealthBadge(0);
+      return;
+    }
+    list.innerHTML = '<div class="empty"><b>' + esc(T('common.loading')) + '</b></div>';
+    if (sum) sum.innerHTML = '';
+    var active = state.subs.filter(function (s) { return s.status === 'active'; });
+    // 逐个取健康 — 后端纯查询零 LLM; 串行避免限流噪音
+    var results = [];
+    (function next(i) {
+      if (i >= active.length) { renderHealthDone(active, results, list, sum, note); return; }
+      call('vibe_sub_health', { subscription_id: active[i].id })
+        .then(function (r) {
+          results.push({ sub: active[i], h: (r && r.ok && r.data) || null, err: !(r && r.ok) });
+          next(i + 1);
+        })
+        .catch(function () {
+          results.push({ sub: active[i], h: null, err: true });
+          next(i + 1);
+        });
+    })(0);
+  }
+  function renderHealthDone(active, results, list, sum, note) {
+    var nGap = 0, nNoCollect = 0, nOk = 0, nFree = 0;
+    var html = results.map(function (row) {
+      var h = row.h;
+      if (!h) return healthRow(row.sub, null);
+      if (!h.tier || h.tier === 'free') { nFree++; return healthRow(row.sub, h); }
+      if (!h.collecting_ok) nNoCollect++;
+      else if (h.gap) nGap++;
+      else nOk++;
+      return healthRow(row.sub, h);
+    }).join('');
+    list.innerHTML = html || '<div class="empty">' + esc(T('health.noActive')) + '</div>';
+    // 卡片点击 → 打开订阅工作台
+    list.querySelectorAll('.health-card').forEach(function (card) {
+      card.addEventListener('click', function () {
+        var sid = Number(card.getAttribute('data-sid'));
+        if (sid) openWorkbench(sid);
+      });
+    });
+    if (sum) {
+      var b = state.balance || {};
+      var q = b.quota || {};
+      sum.innerHTML =
+        '<div class="mini-stat"><div class="lbl">' + esc(T('top.tier')) + '</div><div class="num">' +
+        esc(b.tier || 'free') + '</div></div>' +
+        '<div class="mini-stat"><div class="lbl">' + esc(T('top.quota')) + '</div><div class="num">' +
+        (q.used != null ? q.used : '–') + '/' + (q.limit != null ? q.limit : '–') + '</div></div>' +
+        '<div class="mini-stat"><div class="lbl">' + esc(T('health.okN')) + '</div><div class="num ok">' +
+        nOk + '</div></div>' +
+        '<div class="mini-stat"><div class="lbl">' + esc(T('health.gapN')) + '</div><div class="num' +
+        (nGap ? ' warn' : '') + '">' + nGap + (nNoCollect ? ' +' + nNoCollect : '') + '</div></div>';
+    }
+    if (note) {
+      note.textContent = T('health.note');
+    }
+    renderHealthBadge(nGap + nNoCollect);
+  }
+  function healthRow(sub, h) {
+    var st = sub.status === 'active' ? 'active' : (sub.status === 'cancelled' ? 'cancelled' : 'pending');
+    var stTxt = sub.status === 'active' ? T('sub.active') : (sub.status === 'cancelled' ? T('sub.cancelled') : T('sub.pending'));
+    var badge = h ? healthBadge(h) : { cls: 'warn', txt: T('health.loadFail') };
+    var lineTxt = '–', poolTxt = '–', stockTxt = '–', lastTxt = T('health.noOpt');
+    if (h) {
+      lineTxt = h.tier && h.tier !== 'free' ? String(h.line) : '–';
+      poolTxt = String(h.pooled_today);
+      stockTxt = String(h.stock);
+      if (h.last_opt && h.last_opt.ts) {
+        lastTxt = String(h.last_opt.ts).slice(5, 16).replace('T', ' ') +
+          (h.last_opt.n_new ? ' +' + h.last_opt.n_new : '') +
+          (h.last_opt.n_replaced ? ' −' + h.last_opt.n_replaced : '');
+      }
+    }
+    var quotaTxt = h && h.tier && h.tier !== 'free' ? esc(String(h.tier)) : 'free';
+    return '<div class="health-card" data-sid="' + sub.id + '" role="button" tabindex="0">' +
+      '<div class="hc-prod"><div class="p">' + esc(sub.product) + '</div>' +
+      '<div class="m"><span class="st ' + st + '">' + esc(stTxt) + '</span>' +
+      ' · id ' + sub.id + ' · ' + quotaTxt + '</div></div>' +
+      '<div class="hc-cell"><div class="lbl">' + esc(T('health.line')) + '</div><div class="num">' + lineTxt + '</div></div>' +
+      '<div class="hc-cell"><div class="lbl">' + esc(T('health.pooled')) + '</div><div class="num">' + poolTxt + '</div></div>' +
+      '<div class="hc-cell"><div class="lbl">' + esc(T('health.stock')) + '</div><div class="num">' + stockTxt + '</div></div>' +
+      '<div class="hc-cell"><div class="lbl">' + esc(T('health.lastOpt')) + '</div><div class="num" style="font-size:12px">' + esc(lastTxt) + '</div></div>' +
+      '<div><span class="hb ' + badge.cls + '">' + esc(badge.txt) + '</span></div>' +
+      '</div>';
   }
 
   // 工作台 tab (2026-09-08 四 tab 平级: related/recycle/kw/sd)
@@ -1879,6 +2500,12 @@
     if (kt) kt.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') addKw();
     });
+    // 2026-09-08 F8: 手动「立即优化」 (强制跑扩词 — 平时靠承诺缺口自动)
+    var kwOptBtn = $('kwmgr-opt');
+    if (kwOptBtn) kwOptBtn.addEventListener('click', kwOptNow);
+    // F8: 手动「AI 重生成」供需 (覆盖当前判定口径 — 用你的 LLM 重新推导)
+    var sdRegenBtn = $('sdRegen');
+    if (sdRegenBtn) sdRegenBtn.addEventListener('click', sdRegenNow);
     engBind();
     var sn = $('sideNew');
     if (sn) sn.addEventListener('click', function () {
@@ -1888,6 +2515,11 @@
     });
     var sl = $('sideLogout');
     if (sl) sl.addEventListener('click', logout);
+    // 健康仪表 (2026-09-08 F1: 侧栏「健康」入口 → view-health)
+    var sh = $('sideHealth');
+    if (sh) sh.addEventListener('click', openHealth);
+    var hr = $('healthRefresh');
+    if (hr) hr.addEventListener('click', renderHealth);
   }
 
   function init() {
