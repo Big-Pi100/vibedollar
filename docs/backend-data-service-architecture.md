@@ -175,3 +175,7 @@
 - `backend-llm-map.md` = 服务端 LLM 点全量证据（P3 执行依据）——可并入本文 §2 后归档
 - `phase3-backend-de-llm-plan.md` = P3 详细任务清单——并入本文 §7 后归档
 - 原 `llm-frontend-refactor-design.md` = 历史设计稿——保留供追溯或归档
+- **历史方案（旧服务端打分架构，已被"用户 key 前端化"取代——仅供追溯勿执行）**：
+  `vibe_reddit-LLM主流程打分与扩词优化方案.md`(08-16) / `vibe_reddit-信号词库LLM蒸馏自迭代方案.md`(08-15) /
+  `llm-cost-optimization-plan-20260828.md`(已落地缓存优化，巡检中) /
+  docs/archive/ 下 07 月旧管线文档
