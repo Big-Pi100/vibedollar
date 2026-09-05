@@ -109,8 +109,9 @@
 4. 命名区分表：vibe_subs(来源统计) vs vibe_list_subs(订阅列表)
 
 ### 5.3 工程
-- README/版本 bump；清 __pycache__；同步 zh/en
-- 更新服务器 mcp_server.py 文件头注释
+- **skill 双副本收敛**：`publish/vibedollar-skill/`（09-04 正式版，SKILL+zh+README+lead_agent.py）为唯一源；仓库根 `vibedollar-skill/SKILL.md`（08-30 旧单文件）归档或删除——避免对外契约漂移
+- README 同步更新（现 08-23 更旧）；清 __pycache__；同步 zh/en
+- 更新服务器 mcp_server.py 文件头注释（"工具面(10个)" → 24 分组）
 
 ## 6. 营销自动化系统调整方案（内部获客系统）
 
