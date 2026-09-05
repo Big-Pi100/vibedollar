@@ -1476,7 +1476,7 @@
             if (['entity', 'tail', 'competitor', 'comment'].indexOf(kt) === -1) kt = 'tail';
             var ar = await call('vibe_keyword_add', {
               subscription_id: s.id, kw: String(kws[i].kw).trim().slice(0, 120),
-              kw_type: kt,
+              kw_type: kt, source: 'auto',   // 编排器生成词 = auto (未来可自动停用)
             }).catch(function () { return null; });
             if (ar && ar.ok) added++;
           }
@@ -1536,7 +1536,7 @@
             if (['entity', 'tail', 'competitor', 'comment'].indexOf(kt2) === -1) kt2 = 'tail';
             var ar2 = await call('vibe_keyword_add', {
               subscription_id: s.id, kw: String(addNew[j].kw).trim().slice(0, 120),
-              kw_type: kt2,
+              kw_type: kt2, source: 'auto',   // 编排器扩词 = auto (弱词可自动停用)
             }).catch(function () { return null; });
             if (ar2 && ar2.ok) nAdd++;
           }
@@ -1671,7 +1671,7 @@
         if (['entity', 'tail', 'competitor', 'comment'].indexOf(kt2) === -1) kt2 = 'tail';
         var ar2 = await call('vibe_keyword_add', {
           subscription_id: s.id, kw: String(addNew[j].kw).trim().slice(0, 120),
-          kw_type: kt2,
+          kw_type: kt2, source: 'auto',   // 手动优化按钮 = 编排器角色 → auto
         }).catch(function () { return null; });
         if (ar2 && ar2.ok) nAdd++;
       }

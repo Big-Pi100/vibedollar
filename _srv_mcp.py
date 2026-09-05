@@ -1512,9 +1512,15 @@ def vibe_keyword_add(
     subscription_id: int,
     kw: str,
     kw_type: str = "tail",
+    source: str = "manual",
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """手动添加词表条目 (source=manual, 受保护 — 自动优化永不替换)。
+    """添加词表条目 (2026-09-08 +source: 区分用户手动 vs 编排器自动生成)。
+
+    source (2026-09-08): manual(默认, 用户手动添加 — 受保护, 自动优化永不
+    替换) / auto (前端编排器/扩词生成 — 与后端 word_initializer 生成词同级,
+    未来表现差可被自动优化停用)。词已存在时复活: manual 请求强制接管为
+    manual; auto 请求保留原 source (不得把用户词改回 auto — 对齐 word_pool)。
 
     kw_type: tail(长尾需求) / competitor(竞品对比) / comment(评论信号) /
              entity(实体核心名词)。添加后下次产品管线匹配即生效。
@@ -1525,6 +1531,7 @@ def vibe_keyword_add(
         return _err("词条不能为空且 ≤120 字符", "provide kw (≤120 chars)")
     if kw_type not in ("tail", "competitor", "comment", "entity"):
         kw_type = "tail"
+    source = source if source in ("manual", "auto") else "manual"
     conn = _init_db()
     try:
         row = conn.execute(
@@ -1541,19 +1548,29 @@ def vibe_keyword_add(
             "SELECT status, source FROM product_keywords WHERE product_id=? AND kw=?",
             (pid, kw)).fetchone()
         if existing:
-            # 已存在 (含曾 removed): 复活为 active + source=manual (覆盖 auto)
-            conn.execute(
-                "UPDATE product_keywords SET status='active', source='manual', "
-                "removed_at='', kw_type=?, created_at=COALESCE(NULLIF(created_at,''), ?) "
-                "WHERE product_id=? AND kw=?",
-                (kw_type, now, pid, kw))
-            msg = "词已存在 — 已恢复为 active 并标记 manual (受保护)"
+            # 已存在 (含曾 removed): 复活为 active。
+            # source 覆盖: manual 请求 = 用户接管 (强制 manual); auto 请求保留原值
+            # (自动优化不得把用户词改回 auto — 对齐 word_pool.add_kw)
+            if source == "manual":
+                conn.execute(
+                    "UPDATE product_keywords SET status='active', source='manual', "
+                    "removed_at='', kw_type=?, created_at=COALESCE(NULLIF(created_at,''), ?) "
+                    "WHERE product_id=? AND kw=?",
+                    (kw_type, now, pid, kw))
+                msg = "词已存在 — 已恢复为 active 并标记 manual (受保护)"
+            else:
+                conn.execute(
+                    "UPDATE product_keywords SET status='active', "
+                    "removed_at='', kw_type=?, created_at=COALESCE(NULLIF(created_at,''), ?) "
+                    "WHERE product_id=? AND kw=?",
+                    (kw_type, now, pid, kw))
+                msg = "词已存在 — 已恢复为 active (保留原 source)"
         else:
             conn.execute(
                 "INSERT INTO product_keywords (product_id, kw, status, kw_type, "
                 "source, created_at) VALUES (?,?,?,?,?,?)",
-                (pid, kw, "active", kw_type, "manual", now))
-            msg = "已添加"
+                (pid, kw, "active", kw_type, source, now))
+            msg = "已添加" + (" (manual)" if source == "manual" else " (auto)")
         # 词池引用联动 (word_queue — 检索调度依赖; 2026-09-06: 内联 SQL,
         # 避免 import word_pool 模块级初始化阻塞 MCP 工具线程)
         try:
@@ -1568,7 +1585,7 @@ def vibe_keyword_add(
         except Exception:  # noqa: BLE001 — 引用联动失败不影响词已入表
             pass
         conn.commit()
-        return {"ok": True, "kw": kw, "kw_type": kw_type, "source": "manual",
+        return {"ok": True, "kw": kw, "kw_type": kw_type, "source": source,
                 "status": "active", "message": msg}
     finally:
         conn.close()
