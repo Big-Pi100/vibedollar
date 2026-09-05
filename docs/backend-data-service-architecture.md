@@ -120,14 +120,14 @@
 
 ### 6.1 LLM 归属三类分治
 
-**① 判真/评分类 → 随产品前端化迁移（关键矛盾点）**
+**① 判真/评分类 → 随产品前端化迁移（关键矛盾点）——✅ 用户已确认（2026-09-05）**
 - `lead_judge_sync.py`（C1 stage_3，2026-09-03 版）：vibe_leads 领取 → **复用服务端 pipeline.llm_scorer.batch_score 判真**（score≥20=relevant）→ vibe_submit_score 交还 → relevant 落本地 pipeline_leads。**是 vibedollar 第一个真实 agent 客户 dogfood**。
 - 矛盾：这恰是主产品已定稿"用户自带 key 评分/前端化"的那类调用；但营销跑**无头 cron**（06:00 无浏览器）→ 前端化只能落地为 **"营销自带独立 deepseek key 的无头 agent"** 形态（兼作 BYOK 无头试点）。
-- 后端去 LLM 后 `pipeline.llm_scorer` 若退役 → 此模块断。**必须解耦：营销侧自备判真实现（自含 judge 逻辑/独立 key），不再 import 服务端 pipeline.llm_scorer。**
+- 后端去 LLM 后 `pipeline.llm_scorer` 若退役 → 此模块断。**必须解耦：营销侧自备判真实现（自含 judge 逻辑/独立 key），不再 import 服务端 pipeline.llm_scorer。**（落地见 P3b）
 
-**② 创作/提取类 → 保留服务端 LLM 作内部运营工具（key 独立化）**
+**② 创作/提取类 → 保留服务端 LLM 作内部运营工具（key 独立化）——✅ 用户已确认（2026-09-05）**
 - 统一 LLM 通道 = `email_drafter._llm_generate_text`（A2/A3/B2/B3/B5/objection_kb_builder/pricing/email_screen_cases 都走它）；`merge_case_to_sub` / `check_sub_desc_alignment` 例外走 `pipeline.llm.call_llm`。
-- 现状 key = scripts/.env 的 `DEEPSEEK_API_KEY`（服务端默认）→ **独立化为营销专用 key**（不混产品默认）。
+- 现状 key = scripts/.env 的 `DEEPSEEK_API_KEY`（服务端默认）→ **独立化为营销专用 key**（不混产品默认）。（落地见 P3c）
 - 量小（决策预算：草稿≤5/日 文章≤2/日 建议≤1/日 kb≤1/周）+ 全程人工审批闸——保留安全。
 - 依赖治理：merge_case_to_sub / check_sub_desc_alignment 对 `pipeline.llm` 的依赖需切 email_drafter 通道或内联——防后端删模块时断裂。
 
@@ -153,8 +153,8 @@
 | **P1b skill 契约修订**（新）| §5.1-5.3：工具表补 9 行 + 叙事修订 + 版本 bump | ⬜ 待做 |
 | **P2 承诺缺口驱动扩词**（原 §6）| 已并入 P1（用户定稿承诺驱动替代时间节流）| ✅ 并入完成 |
 | **P3 后端去 LLM/编排**（原 §6 + §2 清单）| 停 §2 表 10 点 + 删 sub_backend | ⬜ 待做（见 phase3 计划）|
-| **P3b 营销判真解耦**（新）| lead_judge_sync 自备判真实现 + 独立 key（§6.1①）| ⬜ 随 P3（依赖 llm_scorer 退役时序）|
-| **P3c 营销创作 key 独立化**（新）| 营销专用 deepseek key + pipeline.llm 依赖治理（§6.1②）| ⬜ 随 P3 |
+| **P3b 营销判真解耦**（新）| lead_judge_sync 自备判真实现 + 独立 key（§6.1①）——**✅ 方向已确认** | ⬜ 待执行（随 P3，依赖 llm_scorer 退役时序）|
+| **P3c 营销创作 key 独立化**（新）| 营销专用 deepseek key + pipeline.llm 依赖治理（§6.1②）——**✅ 方向已确认** | ⬜ 待执行（随 P3）|
 | **P4 收尾** | 服务器 13 漂移回传 / _srv_mcp 归档 / 工具注释更新 | ⬜ |
 
 **依赖关系**：P3b 必须与 P3 同批（llm_scorer 退役即断 lead_judge_sync）；P3c 可提前。
@@ -168,14 +168,23 @@
 5. **营销判真质量**：自备判真实现与主产品基准一致性需抽检（可复用 audit 思路但独立 key）。
 6. **节流参数**：扩词每日 ≤6、词搜每轮 ≤5 等前端常量，文档记录，后续 UI 化。
 
+### 8.5 决策记录（用户拍板 2026-09-05——只更新文档，不执行代码）
+
+| 决策项 | 结论 | 落地阶段 | 执行状态 |
+|---|---|---|---|
+| 营销判真（§6.1①）| ✅ 同意：lead_judge_sync 解耦为营销自带独立 deepseek key 的无头 agent，自含判真实现 | P3b | ⬜ 待执行 |
+| 营销创作 key（§6.1②）| ✅ 同意：创作类保留服务端 LLM，key 独立为营销专用 | P3c | ⬜ 待执行 |
+| 旧文档清除（§9）| ✅ 同意：分散旧文档归档/清除 | P4 | ⬜ 待执行（当前仅文档标注，未动文件）|
+
 ## 9. 文档索引（整合后）
 
 - 本文 = 目标架构主文档（唯一入口）
 - `architecture-panorama.md` = 废代码/目录盘点（技术债清单，配合 P3/P4）
-- `backend-llm-map.md` = 服务端 LLM 点全量证据（P3 执行依据）——可并入本文 §2 后归档
-- `phase3-backend-de-llm-plan.md` = P3 详细任务清单——并入本文 §7 后归档
-- 原 `llm-frontend-refactor-design.md` = 历史设计稿——保留供追溯或归档
-- **历史方案（旧服务端打分架构，已被"用户 key 前端化"取代——仅供追溯勿执行）**：
+- `backend-llm-map.md` = 服务端 LLM 点全量证据（P3 执行依据）——**✅ 已确认归档**（并入本文 §2 后）
+- `phase3-backend-de-llm-plan.md` = P3 详细任务清单——**✅ 已确认归档**（并入本文 §7 后）
+- 原 `llm-frontend-refactor-design.md` = 历史设计稿——**✅ 已确认归档**（内容已并入本文）
+- **历史方案（旧服务端打分架构，已被"用户 key 前端化"取代——✅ 已确认清除/仅供追溯勿执行）**：
   `vibe_reddit-LLM主流程打分与扩词优化方案.md`(08-16) / `vibe_reddit-信号词库LLM蒸馏自迭代方案.md`(08-15) /
   `llm-cost-optimization-plan-20260828.md`(已落地缓存优化，巡检中) /
   docs/archive/ 下 07 月旧管线文档
+- **注**：以上归档/清除均为文档标注的决策结论——实际文件移动待 P4 执行（用户指示"只更新文档"）。
