@@ -38,7 +38,7 @@
 
 **根散落 16 tracked**：README/.gitignore/.gitmodules/pytest.ini/requirements.txt + 生产入口（internal_api.py/mailer.py/**_srv_mcp.py**）+ **旧遗留**（mcp_server.py v1 废弃/server.py 旧 HTTP/pipeline.py 旧验证/sync_nav.py 旧导航/site-nav-template.html/根 index.html 与 site 重复/根 nginx.conf 双份/test_resume_feature.py）
 
-> **`_srv_mcp.py` 澄清（修正注 2026-09-05 review——原论断与部署流不符）**：~~它不是临时残留，而是"权威部署源"~~——**该论断错误**。实际生产唯一源 = **`vibedollar_v2/mcp_server.py`**（mcp-server.service → vibedollar_v2/mcp_server.py；2026-09-02 #601 部署批次——threading/信号量修复——全程改 vibedollar_v2/mcp_server.py → scp 服务器，实证）。`_srv_mcp.py` 是**另一个镜像副本**（滞后/漂移源——同文件双副本混乱的一部分），**应退役归档**（删除前确认无部署流引用——实证部署流已锚定 vibedollar_v2/mcp_server.py）。
+> **`_srv_mcp.py` 澄清（修正注 2026-09-05——最终定论）**：~~它不是临时残留，而是"权威部署源"~~（此原论断先被 09-05 review 误判否定、经服务器实证后**恢复成立**）。**最终实证**：`_srv_mcp.py` = **权威部署源**（本地根镜像 → scp 服务器 `vibedollar_v2/mcp_server.py`；systemd 跑后者但内容来自 _srv_mcp 线）。证据：vibe_sd_update/orch 系列（9-4/9-5 f945e99 等）只加在 `_srv_mcp.py`——服务器 vibedollar_v2/mcp_server.py 含 vibe_sd_update（grep 2 处 + mtime 09-05 14:46）→ **生产内容 = _srv_mcp 线**。本地 `vibedollar_v2/mcp_server.py`（无 vibe_sd_update——落后 ~3362 行）才是**滞后副本**。部署流：改 `_srv_mcp.py` → scp 到服务器 vibedollar_v2/mcp_server.py。注意：9-02 #601 的 threading/信号量修复曾改本地 vibedollar_v2 版——若 9-4/9-5 从旧 _srv_mcp 续写会丢该修复——需在 _srv_mcp.py 核验 #601 修复存在（_DESC_FETCH_SEM/threading import）。
 
 > **数字修正（代理最终报告）**：site/cases = **483 目录**；docs/ = 442（archive **77** / marketing **53** / reports 181）；social-pipeline 87MB 大头 = **node_modules ~86MB**（common/ + social-image-gen/ 两套），output/ 仅 1MB（tracked 20）。
 
@@ -160,10 +160,11 @@
 | mkt_scoring 退役 / post_driven_match if False | ✓（09-02/08-28 实证）| ✅ |
 | feedback decide_* 每日接线 / sub_discovery 新增 | ✓（v3_scheduler run_daily/discover 接线）| ✅ |
 
-### 5.2 关键修正
+### 5.2 关键修正（2026-09-05 二次实证后更新）
 
-- **`_srv_mcp.py` 权威源论断修正**（见 §1 澄清——实际唯一源 = vibedollar_v2/mcp_server.py——_srv_mcp.py 应归档）
+- **`_srv_mcp.py` 权威源论断（二次修正——恢复原论断）**：09-05 review 曾误判"_srv_mcp.py 非权威源"——经服务器实证（vibe_sd_update 只在 _srv_mcp.py + 服务器含之 + mtime 09-05）——**原论断正确：_srv_mcp.py = 权威部署源**——本地 vibedollar_v2/mcp_server.py 是滞后副本。见 §1 最终定论。
 - **knowledge/cases 计数口径**：483（目录）vs 485（yaml 文件）——统一按 485 文件计
+- **P0 清理待补核**：9-02 #601 threading/信号量修复在本地 vibedollar_v2 版——需确认 _srv_mcp.py 含 _DESC_FETCH_SEM（若 9-4/9-5 从旧 _srv_mcp 续写——该修复可能丢失——核验后补）
 
 ### 5.3 清理前置（执行 A/B/C 前必须先做）
 
