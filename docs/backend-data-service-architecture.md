@@ -121,16 +121,19 @@
 ### 6.1 LLM 归属三类分治
 
 **① 判真/评分类 → 随产品前端化迁移（关键矛盾点）**
-- `lead_judge_sync.py`（C1 stage_3）：vibe_leads 领取 → **复用服务端 pipeline.llm_scorer.batch_score 判真** → vibe_submit_score 交还。
-- 矛盾：这恰是主产品已定稿"用户自带 key 评分/前端化"的那类调用；但营销跑**无头 cron**（06:00 无浏览器）→ 前端化只能落地为 **"营销自带独立 deepseek key 的无头 agent"** 形态。
+- `lead_judge_sync.py`（C1 stage_3，2026-09-03 版）：vibe_leads 领取 → **复用服务端 pipeline.llm_scorer.batch_score 判真**（score≥20=relevant）→ vibe_submit_score 交还 → relevant 落本地 pipeline_leads。**是 vibedollar 第一个真实 agent 客户 dogfood**。
+- 矛盾：这恰是主产品已定稿"用户自带 key 评分/前端化"的那类调用；但营销跑**无头 cron**（06:00 无浏览器）→ 前端化只能落地为 **"营销自带独立 deepseek key 的无头 agent"** 形态（兼作 BYOK 无头试点）。
 - 后端去 LLM 后 `pipeline.llm_scorer` 若退役 → 此模块断。**必须解耦：营销侧自备判真实现（自含 judge 逻辑/独立 key），不再 import 服务端 pipeline.llm_scorer。**
 
 **② 创作/提取类 → 保留服务端 LLM 作内部运营工具（key 独立化）**
-- email_drafter(A2 草稿)/content_planner(A3 选题)/content_publisher(B2 文章)/followup_sender(B3 回复)/site_kw_optimizer(B5 建议)/objection_kb_builder/competitor_pricing_check 等——直连 deepseek，**key 独立化为营销专用 key**（不混产品默认）。
+- 统一 LLM 通道 = `email_drafter._llm_generate_text`（A2/A3/B2/B3/B5/objection_kb_builder/pricing/email_screen_cases 都走它）；`merge_case_to_sub` / `check_sub_desc_alignment` 例外走 `pipeline.llm.call_llm`。
+- 现状 key = scripts/.env 的 `DEEPSEEK_API_KEY`（服务端默认）→ **独立化为营销专用 key**（不混产品默认）。
 - 量小（决策预算：草稿≤5/日 文章≤2/日 建议≤1/日 kb≤1/周）+ 全程人工审批闸——保留安全。
 - 依赖治理：merge_case_to_sub / check_sub_desc_alignment 对 `pipeline.llm` 的依赖需切 email_drafter 通道或内联——防后端删模块时断裂。
 
 **③ 零 LLM → 不动**：A0 marketing_db / A1 sub_selector / A5 风险拦截 / A6 锚定 / B1 mail_sender / B4 sub_operator / D feedback_loop / expand_post_store / C2/C3 / Bd 控制台。
+
+**key 命名约定**：MCP claim/submit 用营销产品 key `vibedollar_mkt_01..10`/`comp_01`（已有）；判真无头 agent key + 创作 key 需新增（归属营销专用，独立于产品默认 DEEPSEEK_API_KEY）。
 
 ### 6.2 与底座边界（三层）
 1. 营销 = 数据底座消费者 + 主程序 API 使用者 + 产品演进试点（dogfood）——不是产品开发者。
