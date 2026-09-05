@@ -144,6 +144,9 @@ window.VibeLangTexts = {
   'kwmgr.delConfirm': { zh: "移除词条（manual 词，可从回收/词表重新添加）？", en: "Remove keyword (manual, can re-add later)?" },
   'kwmgr.delOk': { zh: "已移除", en: "Removed" },
   'kwmgr.delFail': { zh: "移除失败", en: "Remove failed" },
+  // 2026-09-07 供需判定口径 (独立工具卡)
+  'sd.btn': { zh: "供需 / SD", en: "Supply/Demand" },
+  'sd.title': { zh: "供需判定口径", en: "Supply/demand judgement scope" },
 
 
 };

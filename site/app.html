@@ -451,6 +451,28 @@
           <div class="kwmgr-table-wrap" id="kwmgrSubList"></div>
         </div>
       </div>
+      <!-- 供需判定口径 (2026-09-07: 独立工具卡 — 每订阅编辑, 不混在线索区) -->
+      <div class="kwmgr-card" id="sdCard" style="display:none">
+        <div class="kwmgr-head">
+          <span class="kwmgr-title t-mono" id="sdCardTitle">supply / demand — your judgement scope</span>
+          <button class="btn ghost sm" id="sd-close">×</button>
+        </div>
+        <div class="eng-sd" id="sdFields">
+          <label><span data-i18n="eng.supplyLbl">供给侧 (你的产品提供什么)</span>
+            <textarea id="sdSupply" rows="2" spellcheck="false"></textarea></label>
+          <label><span data-i18n="eng.demandLbl">需求侧 (目标人群画像 — 判定相关性主依据)</span>
+            <textarea id="sdDemand" rows="3" spellcheck="false"></textarea></label>
+          <label><span data-i18n="eng.frictionLbl">核心摩擦 (供需之间缺什么)</span>
+            <textarea id="sdFriction" rows="2" spellcheck="false"></textarea></label>
+          <label><span data-i18n="eng.painLbl">需求方痛点 (第一人称 — 帖子命中判定依据)</span>
+            <textarea id="sdPain" rows="2" spellcheck="false"></textarea></label>
+        </div>
+        <div class="eng-hint" data-i18n="eng.hint"></div>
+        <div class="row">
+          <button class="btn ok sm" id="engSdSave" data-i18n="eng.sdSaveBtn">Save supply/demand</button>
+          <span class="hint" id="sdStatus" style="margin:0;align-self:center"></span>
+        </div>
+      </div>
       <!-- 自动筛选管道 (2026-09-06: 引擎自动分流 — 相关进交付 / 不相关进回收) -->
       <div class="eng-card" id="engCard">
         <div class="eng-head">
@@ -458,28 +480,13 @@
           <span class="eng-status" id="engStatus"></span>
         </div>
 
-        <!-- 引擎状态 (全局配置在左栏 — 2026-09-07) -->
+        <!-- 引擎状态 (全局 LLM 配置在左栏; 供需判定口径在独立卡) -->
         <div class="eng-setup" id="engSetup">
           <div class="eng-status-line" id="engStatusLine">
             <span id="engEngineBadge"></span>
             <a href="#" id="engGoSide" style="display:none"></a>
           </div>
-          <!-- 供需分析 (per-subscription — 用户编辑判定口径; 评分标准/输出格式固定) -->
-          <div class="eng-sd" id="engSdBlock">
-            <div class="eng-sd-title t-mono" id="engSdTitle">supply / demand — your judgement scope</div>
-            <label><span data-i18n="eng.supplyLbl">供给侧 (你的产品提供什么)</span>
-              <textarea id="sdSupply" rows="2" spellcheck="false"></textarea></label>
-            <label><span data-i18n="eng.demandLbl">需求侧 (目标人群画像 — 判定相关性主依据)</span>
-              <textarea id="sdDemand" rows="3" spellcheck="false"></textarea></label>
-            <label><span data-i18n="eng.frictionLbl">核心摩擦 (供需之间缺什么)</span>
-              <textarea id="sdFriction" rows="2" spellcheck="false"></textarea></label>
-            <label><span data-i18n="eng.painLbl">需求方痛点 (第一人称 — 帖子命中判定依据)</span>
-              <textarea id="sdPain" rows="2" spellcheck="false"></textarea></label>
-          </div>
-          <div class="eng-hint" id="engHint" data-i18n="eng.hint"></div>
-          <div class="row">
-            <button class="btn sm" id="engSdSave" data-i18n="eng.sdSaveBtn">Save supply/demand</button>
-          </div>
+          <div class="eng-hint" id="engHint" data-i18n="eng.hint" style="display:none"></div>
         </div>
 
         <!-- 运行态 (管道运行/暂停 — 引擎来自左栏全局配置) -->
@@ -534,11 +541,11 @@
   <div class="dbody" id="dBody"></div>
 </aside>
 
-<script src="/js/app-texts.js?v=20261010"></script>
+<script src="/js/app-texts.js?v=20261011"></script>
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830c"></script>
-<script src="/js/app.js?v=20261010"></script>
+<script src="/js/app.js?v=20261011"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (window.VibeLang) window.VibeLang.apply(window.VibeLang.get(), false);

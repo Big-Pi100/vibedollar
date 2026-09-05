@@ -622,6 +622,11 @@
       if (r && r.ok) {
         if (state.curSub) state.curSub.sd_json = JSON.stringify(r.sd_json || payload);
         toast(T('eng.sdSaved'), 'ok');
+        var st = $('sdStatus');
+        if (st) {
+          st.textContent = '✓ ' + new Date().toLocaleTimeString();
+          st.style.color = 'var(--ok-fg)';
+        }
         return true;
       }
       toast((r && (r.error || r.error_en)) || T('common.error'), 'err');
@@ -760,9 +765,8 @@
     var hasCfg = !!(eng.cfg && eng.cfg.key);
     var goBtn = $('engGo'), pauseBtn = $('engPause');
     var badge = $('engEngineBadge'), gs = $('engGoSide');
-    // 供需编辑区 (常驻 — 唯一 per-subscription 编辑面)
+    // 引擎状态行 (供需判定口径在独立卡 — 2026-09-07)
     if (setup) setup.style.display = '';
-    if (!hasCfg) sdFillForm();
     if (eng.running) {
       if (run) run.style.display = '';
       if (goBtn) goBtn.style.display = 'none';
@@ -1289,6 +1293,13 @@
     // (否则卡片残留上一订阅词表, 误以为词表跨产品共享)
     var kc = $('kwmgrCard');
     if (kc && kc.style.display === 'block') renderKwMgr();
+    // 2026-09-07: 供需判定口径卡切订阅 → 更新标题并重填字段
+    var sc = $('sdCard');
+    if (sc && sc.style.display === 'block') {
+      sdFillForm();
+      var t2 = $('sdCardTitle');
+      if (t2) t2.textContent = '[' + String(s.product).slice(0, 24) + '…] ' + T('sd.title');
+    }
     showSkeleton(false);
     // 有引擎配置 → 自动启动管道 (领取→评分→提交→池空自停)
     // 切换订阅边界: 若旧订阅管道仍在跑, 先请求停 (批间停), 待其退出再对新订阅启动
@@ -1334,6 +1345,7 @@
       '</div></div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
       '<button class="btn sm" id="wb-kwmgr">' + esc(T('kwmgr.btn')) + '</button>' +
+      '<button class="btn sm" id="wb-sdmgr">' + esc(T('sd.btn')) + '</button>' +
       '<button class="btn sm" id="wb-back">' + esc(T('lead.back')) + '</button>' +
       '<button class="btn ghost danger sm" id="wb-cancel">' + esc(T('sub.cancel')) + '</button>' +
       '</div></div>' +
@@ -1347,9 +1359,31 @@
     if (bb) bb.addEventListener('click', function () { backToSubs(); });
     var km = $('wb-kwmgr');
     if (km) km.addEventListener('click', toggleKwMgr);
+    var sm = $('wb-sdmgr');
+    if (sm) sm.addEventListener('click', toggleSdCard);
     var cb = $('wb-cancel');
     if (cb) cb.addEventListener('click', handleCancelSub);
     updateWbTabCounts();
+  }
+
+  // ── 供需判定口径卡 (2026-09-07: 独立工具 — 每订阅编辑, 不混在线索区) ──
+  function toggleSdCard() {
+    var card = $('sdCard');
+    if (!card) return;
+    var show = card.style.display !== 'block';
+    card.style.display = show ? 'block' : 'none';
+    if (show) {
+      sdFillForm();
+      var st = $('sdStatus');
+      if (st) st.textContent = '';
+      var cur = state.curSub;
+      var prod = cur ? String(cur.product).slice(0, 24) : '';
+      var t = $('sdCardTitle');
+      if (t) t.textContent = (prod ? '[' + prod + '…] ' : '') +
+        T('sd.title');
+      var f = $('sdSupply');
+      if (f) f.focus();
+    }
   }
 
   // ── 词表 / Sub 命中管理 (2026-09-06) ────────────────
@@ -1882,6 +1916,12 @@
     var kt = $('kwmgr-add-type');
     if (kt) kt.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') addKw();
+    });
+    // 供需判定口径卡 (2026-09-07)
+    var sdc = $('sd-close');
+    if (sdc) sdc.addEventListener('click', function () {
+      var card = $('sdCard');
+      if (card) card.style.display = 'none';
     });
   }
 
