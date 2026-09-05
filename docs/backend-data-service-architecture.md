@@ -1,0 +1,173 @@
+# vibedollar 后端纯数据服务目标架构（整合版）
+
+> **定位**：统一目标架构文档——吸收并取代分散的
+> `llm-frontend-refactor-design.md`（主设计）+ `backend-llm-map.md`（服务端 LLM 点）
+> + `architecture-panorama.md`（废代码盘点）+ `phase3-backend-de-llm-plan.md`（Phase 3 计划）。
+> 本文 = 一份完整目标架构：服务端零 LLM 纯数据底座 + 三类 LLM 消费方
+> （前端编排器 / 外部 agent(skill) / 内部营销自动化）的调整方案。
+> 日期：2026-09-05 整合。
+
+---
+
+## 0. 一句话架构
+
+**vibedollar = 一个"数据底座" + 三类"LLM 消费方"**：
+
+```
+  LLM 消费方（三类，LLM 都发生在它们侧，不占服务端）:
+   ┌─ ① 用户 Web 工作台 ── 前端编排器 orchestrate（用户自己的 LLM key）
+   ├─ ② 外部 agent ────── vibedollar-skill（agent 自己的 LLM key, 无头）
+   └─ ③ 内部营销自动化 ── marketing_flow 链（营销专用 key, 无头 cron）
+          │ 全部通过公网 vibe_* MCP API 操作数据底座（营销红线①：不直连主库写）
+   ┌──────▼──────────────────────────────────────────┐
+   │ 数据底座（服务端 · 零 LLM · 纯数据）               │
+   │  · Reddit 采集: sub_pull / post_store（数据链自维持）│
+   │  · 匹配: product_match 全库 FTS → raw 入池 score=0 │
+   │  · 状态: 词表/供需/订阅/回收/健康/优化历史 存取     │
+   │  · 账户: 计费/配额/限流/邮件（MCP 24 工具）         │
+   └──────────────────────────────────────────────────┘
+```
+
+## 1. 目标架构原则（已定稿 2026-09-08，跨文档收敛）
+
+1. **服务端零 LLM**：供需生成/初始词/扩词停弱词/评分判真全部由 LLM 消费方完成；服务端只采集、存储、FTS 匹配、纯 SQL 状态迁移、按 API 增删查。
+2. **编排归消费方**：订阅生命周期（补供需→补词→承诺缺口扩词）由前端编排器或 skill agent / 营销无头 agent 驱动——承诺缺口驱动（非时间节流），不是按钮堆。
+3. **交付承诺 = 后端拉数据能力**：`line = 2×(quota/30)`；缺口由消费方读 `vibe_sub_health`（gap/collecting_ok）决定是否扩词；`vibe_opt_log` 记录优化事件。
+4. **评分语义统一**：raw 入池 score=0；引擎回传分写 `scoring_feedback`（user_score/user_reason）；delivered/rejected 读它展示。
+5. **营销 = 底座第一方消费者 + dogfood 试点**（红线①）：订阅/退订/评分/候选全走公网 MCP；LLM 归属分三类（§6）。
+6. **旧模块保留防回滚，只断调度与调用**。
+
+## 2. 数据底座边界（服务端保留 vs 停用）
+
+> 全量证据见 backend-llm-map.md §4-§6（此处摘要；已并入的废除清单以 architecture-panorama.md §3 为准）。
+
+**保留（零 LLM 数据服务）**：
+- 采集链：`sub_pull.tick_once`（60s，reserve_sync 8h 数据链自维持）/ `run_word_searches`（30min，词搜锚点=lead_pool 历史命中+前缀搜+高频池，纯数据）/ `comment_enrich` / `post_store` cleanup+FTS 重建
+- 状态机（纯 SQL）：`consume_feedback`（降权）/ `rollback_pending` / `decide_kw` / `decide_sub` / industry `--retire`
+- 匹配：`product_match` FTS 全库匹配 → `_pool_raw` raw 入池（score=0）
+- 账户/邮件：internal_api / mailer→mailproxy / payment+creem
+
+**停用（服务端 LLM/编排——Phase 3 待执行清单）**：
+| 点 | 位置 | 替代 |
+|---|---|---|
+| product_match 空词表自愈 → word_initializer | L251-269 | 消费方 orchestrate 补词 |
+| product_match 冷启动 batch_score | L311-318 | 一律 raw 入池，消费方全评 |
+| commitment_guard → optimize_product | L156 | guard 只报告；扩词由 sub_health 缺口驱动 |
+| daily audit_sample / optimize_daily | run_daily L378/416 | 停（评分已归消费方）|
+| daily optimize_sub_pool（换血） | run_daily L436 | 停（reserve_sync+词搜数据链已够）|
+| daily map_products（行业分类） | run_daily | 停（产出无人消费）|
+| desc_fetch `_gen_sd_json` | mcp _fetch_desc 线程 | 消费方 sd_gen → vibe_sd_update |
+| sub_discovery LLM 腿 | L176-186 | catalog 词法腿保留 |
+| sub_backend（V2 引擎） | 整文件 | 删除+移除复活口 |
+
+## 3. MCP 服务调整（24 工具按职责分组）
+
+> 现状：vibedollar_v2/mcp_server.py 24 工具（本地镜像 _srv_mcp.py——**双副本应归档 _srv_mcp，定 vibedollar_v2/ 为唯一源**）。
+
+### 3.1 账户/计费（不变 8）— register / verify / recover_key / recover_verify / balance / set_notify / mark_leads / cancel(支付平台指引)
+### 3.2 订阅-线索主链（不变 7）— subscribe / list_subs / unsubscribe / leads / submit_score / score_discuss / delivered(+get_delivered)
+### 3.3 误杀回收（新 2，skill 缺教学）— rejected（持久回收历史）/ recover_lead（恢复重评——"仅评一次"已放宽为可复核）
+### 3.4 词表管理（新 3，编排器核心）— keywords（词表+命中统计）/ keyword_add（`source=manual|auto`：manual 用户保护，auto 编排器词可被停）/ keyword_remove（`force=true` 仅编排器停 auto 弱词）
+### 3.5 供需口径（新 1）— sd_update（四段判定口径，注入评分引擎 [SUPPLY/DEMAND]——判真官方通道）
+### 3.6 健康/优化记录（新 2，承诺驱动核心）— sub_health（纯查询：quota/line/pooled_today/stock/gap/collecting_ok/last_opt）/ opt_log（记录前端扩词事件 → optimize_events）
+### 3.7 来源统计（新 1）— subs（subreddit 命中统计——**与 list_subs(订阅列表) 命名区分**）
+### 3.8 服务端自身调整
+- 文件头"10 个工具"注释过期 → 更新为 24 并分组
+- 双副本收敛：`_srv_mcp.py` 归档，唯一源 = `vibedollar_v2/mcp_server.py`（systemd + 部署流实证）
+- 限流保留：管道密集工具（leads/submit_score/recover_lead）客户端预节流（free 5/starter 10/pro 20 per 60s）；UI 读取豁免
+- 服务器 13 个漂移文件回传本地 git（服务器无 git 热修丢失风险）
+
+## 4. 前端编排器（Phase 1 已完成 —— site/js/app.js）
+
+**已实现**（2026-09-08，v20261015）：
+- `orchestrate(sub)`：打开订阅自动补 sd_json（sdGenLLM→vibe_sd_update）→ 词表空补初词（kwInitLLM→keyword_add source=auto）→ 承诺缺口扩词（kwOptLLM→add/weak retire→vibe_opt_log，每订阅每日 ≤6）
+- 健康仪表：侧栏入口 + view-health（line/today/stock/徽章/last_opt）
+- F7：无 key 阻止建订阅；建后自动编排
+- F8：手动"AI 重生成供需"/"立即优化"
+- 引擎全局配置（sidebar + localStorage）+ engChatText 三协议复用
+**本文不重复展开**——详见原文档 §3 + 代码。
+
+## 5. vibedollar-skill 调整方案（对外 agent 契约）
+
+> 现状：publish/vibedollar-skill/（SKILL.md 278 + zh 307 + lead_agent.py 迷你 MCP 客户端，2026-09-04 定稿）。教 15 工具；工作流 subscribe→leads→**自己 LLM 评分**→submit_score→delivered。lead_agent.py = 纯 stdlib MCP 客户端 + 自己 OpenAI-compatible key（judge_prompt.md）——已体现"agent 自己 LLM"。
+
+**差距（skill 滞后 9 工具 + 4 叙事过时）**：
+
+### 5.1 工具表补 9 行（§3.3-3.7 分组教学）
+| 新工具 | 教学要点 |
+|---|---|
+| rejected / recover_lead | 误杀回收闭环：relevant→delivered，irrelevant→rejected 可复核重评 |
+| keywords / keyword_add / keyword_remove | 词表管理：manual 受保护 vs auto 编排器词；remove force 语义 |
+| sd_update | 判真口径官方通道：四段供需注入评分引擎 |
+| sub_health / opt_log | 承诺健康：读缺口→扩词→记优化事件 |
+| subs | subreddit 命中统计（与 list_subs 区分）|
+
+### 5.2 叙事修订
+1. 删"系统自动调优搜索方向"→ 改"健康缺口驱动：agent/前端读 sub_health → 扩词/停弱词 → opt_log"
+2. "每条仅评一次"→ 放宽为"irrelevant 进 rejected 池，可 recover_lead 复核"
+3. 判真口径：sd_update（服务端持久）为主通道，讲清与本地 judge_prompt.md 关系（本地模板可覆盖自定义；sd_json 是产品侧判定依据）
+4. 命名区分表：vibe_subs(来源统计) vs vibe_list_subs(订阅列表)
+
+### 5.3 工程
+- README/版本 bump；清 __pycache__；同步 zh/en
+- 更新服务器 mcp_server.py 文件头注释
+
+## 6. 营销自动化系统调整方案（内部获客系统）
+
+> 现状：marketing_flow 链（cron 每日 06:00 C1 全链），A0-A6 决策 + B1-B6 执行 + C1-C3 编排 + D0-D6 反馈；营销红线①"公网 MCP 全走接口（不直连主库写）"。
+> 定位：**数据底座第一方消费者 + dogfood 试点**（llm-frontend-refactor §5.5"营销另行确认"的答案）。
+
+### 6.1 LLM 归属三类分治
+
+**① 判真/评分类 → 随产品前端化迁移（关键矛盾点）**
+- `lead_judge_sync.py`（C1 stage_3）：vibe_leads 领取 → **复用服务端 pipeline.llm_scorer.batch_score 判真** → vibe_submit_score 交还。
+- 矛盾：这恰是主产品已定稿"用户自带 key 评分/前端化"的那类调用；但营销跑**无头 cron**（06:00 无浏览器）→ 前端化只能落地为 **"营销自带独立 deepseek key 的无头 agent"** 形态。
+- 后端去 LLM 后 `pipeline.llm_scorer` 若退役 → 此模块断。**必须解耦：营销侧自备判真实现（自含 judge 逻辑/独立 key），不再 import 服务端 pipeline.llm_scorer。**
+
+**② 创作/提取类 → 保留服务端 LLM 作内部运营工具（key 独立化）**
+- email_drafter(A2 草稿)/content_planner(A3 选题)/content_publisher(B2 文章)/followup_sender(B3 回复)/site_kw_optimizer(B5 建议)/objection_kb_builder/competitor_pricing_check 等——直连 deepseek，**key 独立化为营销专用 key**（不混产品默认）。
+- 量小（决策预算：草稿≤5/日 文章≤2/日 建议≤1/日 kb≤1/周）+ 全程人工审批闸——保留安全。
+- 依赖治理：merge_case_to_sub / check_sub_desc_alignment 对 `pipeline.llm` 的依赖需切 email_drafter 通道或内联——防后端删模块时断裂。
+
+**③ 零 LLM → 不动**：A0 marketing_db / A1 sub_selector / A5 风险拦截 / A6 锚定 / B1 mail_sender / B4 sub_operator / D feedback_loop / expand_post_store / C2/C3 / Bd 控制台。
+
+### 6.2 与底座边界（三层）
+1. 营销 = 数据底座消费者 + 主程序 API 使用者 + 产品演进试点（dogfood）——不是产品开发者。
+2. 动作全走公网 MCP；仅 B4 退订判定与 lead_judge_sync 读 sd_json 有**只读 PG 例外**（product_subs/delivered_log/lead_pool）。
+3. 数据资产边界：营销内部 assets（marketing.db/pipeline_leads/objection_kb）≠ 产品交付数据；回传经产品 API。
+
+### 6.3 隔离机制
+- **进程隔离**：独立 cron/systemd（现有营销 cron 保留）
+- **key 归属隔离**：营销专用 deepseek key（创作）+ 营销判真无头 agent key（自备）
+- 与"后端纯数据服务"的隔离 = 进程+key，**不是删除营销 LLM**（营销是内部运营，服务端零 LLM 承诺针对对外数据服务）
+
+## 7. 分阶段实施（每阶段独立验证可回滚）
+
+| Phase | 内容 | 状态 |
+|---|---|---|
+| **P1 前端编排器+自动补齐**（原设计 §6）| orchestrate 补 sd/初词/缺口扩词；健康页；无 key 拦截 | ✅ 完成（2026-09-08 v20261015）|
+| **P1b skill 契约修订**（新）| §5.1-5.3：工具表补 9 行 + 叙事修订 + 版本 bump | ⬜ 待做 |
+| **P2 承诺缺口驱动扩词**（原 §6）| 已并入 P1（用户定稿承诺驱动替代时间节流）| ✅ 并入完成 |
+| **P3 后端去 LLM/编排**（原 §6 + §2 清单）| 停 §2 表 10 点 + 删 sub_backend | ⬜ 待做（见 phase3 计划）|
+| **P3b 营销判真解耦**（新）| lead_judge_sync 自备判真实现 + 独立 key（§6.1①）| ⬜ 随 P3（依赖 llm_scorer 退役时序）|
+| **P3c 营销创作 key 独立化**（新）| 营销专用 deepseek key + pipeline.llm 依赖治理（§6.1②）| ⬜ 随 P3 |
+| **P4 收尾** | 服务器 13 漂移回传 / _srv_mcp 归档 / 工具注释更新 | ⬜ |
+
+**依赖关系**：P3b 必须与 P3 同批（llm_scorer 退役即断 lead_judge_sync）；P3c 可提前。
+
+## 8. 风险与边界（诚实）
+
+1. **编排器在浏览器/无头**：用户关页面则自动链暂停（采集仍跑，LLM 等下次开补——已接受）；营销无头 → P3b 落地为营销自带 key 的无头 agent（与产品 P1 同构但独立实现）。
+2. **新订阅初始词依赖消费方**：无 key 订阅先建好词表空——配好 key 打开即补（P1 兜底已实现）。
+3. **pipeline.llm_scorer 退役冲击**：不只 product_match——还波及 word_optimizer.audit/optimize、lead_judge_sync。P3 执行顺序必须先列全引用（backend-llm-map §4 已列）。
+4. **旧模块保留防回滚**：只断调度与调用，文件保留至 P4 归档。
+5. **营销判真质量**：自备判真实现与主产品基准一致性需抽检（可复用 audit 思路但独立 key）。
+6. **节流参数**：扩词每日 ≤6、词搜每轮 ≤5 等前端常量，文档记录，后续 UI 化。
+
+## 9. 文档索引（整合后）
+
+- 本文 = 目标架构主文档（唯一入口）
+- `architecture-panorama.md` = 废代码/目录盘点（技术债清单，配合 P3/P4）
+- `backend-llm-map.md` = 服务端 LLM 点全量证据（P3 执行依据）——可并入本文 §2 后归档
+- `phase3-backend-de-llm-plan.md` = P3 详细任务清单——并入本文 §7 后归档
+- 原 `llm-frontend-refactor-design.md` = 历史设计稿——保留供追溯或归档
