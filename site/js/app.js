@@ -1,4 +1,4 @@
-/**
+﻿/**
  * vibedollar App — 产品描述 → 客户线索 自动筛选管道 (2026-09-06 重构)。
  *
  * 架构: 纯前端零后端改动 — 直连 MCP (mcp.vibedollar.net/mcp)。
@@ -1470,15 +1470,18 @@
           var kws = (kwObj.keywords || []).filter(function (k) {
             return k && String(k.kw || '').trim();
           }).slice(0, 14);
+          // 2026-09-06 A: 批量工具 — 初始词 1 次调用 (不再逐词占限流窗)
+          var kwPayload = kws.map(function (k) {
+            var kt2 = k.kw_type;
+            if (['entity', 'tail', 'competitor', 'comment'].indexOf(kt2) === -1) kt2 = 'tail';
+            return { kw: String(k.kw).trim().slice(0, 120), kw_type: kt2 };
+          });
           var added = 0;
-          for (var i = 0; i < kws.length; i++) {
-            var kt = kws[i].kw_type;
-            if (['entity', 'tail', 'competitor', 'comment'].indexOf(kt) === -1) kt = 'tail';
-            var ar = await call('vibe_keyword_add', {
-              subscription_id: s.id, kw: String(kws[i].kw).trim().slice(0, 120),
-              kw_type: kt, source: 'auto',   // 编排器生成词 = auto (未来可自动停用)
+          if (kwPayload.length) {
+            var br = await call('vibe_keyword_add_batch', {
+              subscription_id: s.id, keywords: kwPayload, source: 'auto',
             }).catch(function () { return null; });
-            if (ar && ar.ok) added++;
+            if (br && br.ok) added = br.added != null ? br.added : 0;
           }
           if (added > 0) {
             out.kw = true;
@@ -1531,14 +1534,17 @@
             return !have[String(k.kw).toLowerCase()];
           });
           var nAdd = 0, nRet = 0;
-          for (var j = 0; j < addNew.length; j++) {
-            var kt2 = addNew[j].kw_type;
-            if (['entity', 'tail', 'competitor', 'comment'].indexOf(kt2) === -1) kt2 = 'tail';
-            var ar2 = await call('vibe_keyword_add', {
-              subscription_id: s.id, kw: String(addNew[j].kw).trim().slice(0, 120),
-              kw_type: kt2, source: 'auto',   // 编排器扩词 = auto (弱词可自动停用)
+          // 2026-09-06 A: 批量工具 — 缺口扩词 1 次调用
+          var addPayload = addNew.map(function (k) {
+            var kt3 = k.kw_type;
+            if (['entity', 'tail', 'competitor', 'comment'].indexOf(kt3) === -1) kt3 = 'tail';
+            return { kw: String(k.kw).trim().slice(0, 120), kw_type: kt3 };
+          });
+          if (addPayload.length) {
+            var br2 = await call('vibe_keyword_add_batch', {
+              subscription_id: s.id, keywords: addPayload, source: 'auto',
             }).catch(function () { return null; });
-            if (ar2 && ar2.ok) nAdd++;
+            if (br2 && br2.ok) nAdd = br2.added != null ? br2.added : 0;
           }
           for (var r2 = 0; r2 < weakSafe.length; r2++) {
             var rr = await call('vibe_keyword_remove', {
@@ -1666,14 +1672,17 @@
         return !have[String(k.kw).toLowerCase()];
       });
       var nAdd = 0, nRet = 0;
-      for (var j = 0; j < addNew.length; j++) {
-        var kt2 = addNew[j].kw_type;
-        if (['entity', 'tail', 'competitor', 'comment'].indexOf(kt2) === -1) kt2 = 'tail';
-        var ar2 = await call('vibe_keyword_add', {
-          subscription_id: s.id, kw: String(addNew[j].kw).trim().slice(0, 120),
-          kw_type: kt2, source: 'auto',   // 手动优化按钮 = 编排器角色 → auto
+      // 2026-09-06 A: 批量工具 — 手动立即优化 1 次调用
+      var optPayload = addNew.map(function (k) {
+        var kt4 = k.kw_type;
+        if (['entity', 'tail', 'competitor', 'comment'].indexOf(kt4) === -1) kt4 = 'tail';
+        return { kw: String(k.kw).trim().slice(0, 120), kw_type: kt4 };
+      });
+      if (optPayload.length) {
+        var br3 = await call('vibe_keyword_add_batch', {
+          subscription_id: s.id, keywords: optPayload, source: 'auto',
         }).catch(function () { return null; });
-        if (ar2 && ar2.ok) nAdd++;
+        if (br3 && br3.ok) nAdd = br3.added != null ? br3.added : 0;
       }
       for (var r2 = 0; r2 < weakSafe.length; r2++) {
         var rr = await call('vibe_keyword_remove', {

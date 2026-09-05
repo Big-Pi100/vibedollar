@@ -60,14 +60,14 @@
 | sub_discovery LLM 腿 | L176-186 | catalog 词法腿保留 |
 | sub_backend（V2 引擎） | 整文件 | 删除+移除复活口 |
 
-## 3. MCP 服务调整（24 工具按职责分组）
+## 3. MCP 服务调整（25 工具按职责分组）
 
-> 现状：vibedollar_v2/mcp_server.py 24 工具 + 本地编辑源 _srv_mcp.py——**双副本已收敛为同 blob 6508aed（2026-09-05 P1 实证——生产内容 = _srv_mcp 线：vibe_sd_update 等新功能只在 _srv_mcp）**。
+> 现状：vibedollar_v2/mcp_server.py 25 工具 + 本地编辑源 _srv_mcp.py——**双副本已收敛为同 blob 6508aed（2026-09-05 P1 实证——生产内容 = _srv_mcp 线：vibe_sd_update 等新功能只在 _srv_mcp）；2026-09-06 A +vibe_keyword_add_batch → 双副本 d925aee**。
 
 ### 3.1 账户/计费（不变 8）— register / verify / recover_key / recover_verify / balance / set_notify / mark_leads / cancel(支付平台指引)
 ### 3.2 订阅-线索主链（不变 7）— subscribe / list_subs / unsubscribe / leads / submit_score / score_discuss / delivered(+get_delivered)
 ### 3.3 误杀回收（新 2，skill 缺教学）— rejected（持久回收历史）/ recover_lead（恢复重评——"仅评一次"已放宽为可复核）
-### 3.4 词表管理（新 3，编排器核心）— keywords（词表+命中统计）/ keyword_add（`source=manual|auto`：manual 用户保护，auto 编排器词可被停）/ keyword_remove（`force=true` 仅编排器停 auto 弱词）
+### 3.4 词表管理（新 4，编排器核心）— keywords（词表+命中统计）/ keyword_add（`source=manual|auto`：manual 用户保护，auto 编排器词可被停）/ **keyword_add_batch（2026-09-06 A：一次调用加 N 词——逐条语义同 keyword_add，编排器初始词/扩词 + 营销 seed 批量用，不逐词占限流窗；≤100 词/批，单词失败不影响整批，返回 added/total/results）** / keyword_remove（`force=true` 仅编排器停 auto 弱词）
 ### 3.5 供需口径（新 1）— sd_update（四段判定口径，注入评分引擎 [SUPPLY/DEMAND]——判真官方通道）
 ### 3.6 健康/优化记录（新 2，承诺驱动核心）— sub_health（纯查询：quota/line/pooled_today/stock/gap/collecting_ok/last_opt）/ opt_log（记录前端扩词事件 → optimize_events）
 ### 3.7 来源统计（新 1）— subs（subreddit 命中统计——**与 list_subs(订阅列表) 命名区分**）
@@ -80,7 +80,7 @@
 ## 4. 前端编排器（Phase 1 已完成 —— site/js/app.js）
 
 **已实现**（2026-09-05，v20261015——git log 实证 feat(orch) commit）：
-- `orchestrate(sub)`：打开订阅自动补 sd_json（sdGenLLM→vibe_sd_update）→ 词表空补初词（kwInitLLM→keyword_add source=auto）→ 承诺缺口扩词（kwOptLLM→add/weak retire→vibe_opt_log，每订阅每日 ≤6）
+- `orchestrate(sub)`：打开订阅自动补 sd_json（sdGenLLM→vibe_sd_update）→ 词表空补初词（kwInitLLM→**keyword_add_batch** source=auto——2026-09-06 A 由逐条循环改 1 次调用）→ 承诺缺口扩词（kwOptLLM→**keyword_add_batch** add / weak retire→vibe_opt_log，每订阅每日 ≤6）
 - 健康仪表：侧栏入口 + view-health（line/today/stock/徽章/last_opt）
 - F7：无 key 阻止建订阅；建后自动编排
 - F8：手动"AI 重生成供需"/"立即优化"
@@ -175,6 +175,8 @@
 | 营销判真（§6.1①）| ✅ 同意：lead_judge_sync 解耦为营销自带独立 deepseek key 的无头 agent，自含判真实现 | P3b | ⬜ 待执行 |
 | 营销创作 key（§6.1②）| ✅ 同意：创作类保留服务端 LLM，key 独立为营销专用 | P3c | ⬜ 待执行 |
 | 旧文档清除（§9）| ✅ 同意：分散旧文档归档/清除 | P4 | ⬜ 待执行（当前仅文档标注，未动文件）|
+
+**2026-09-06 A（限流优化——批量工具）**：用户裁决实施 A 方案。事实链：starter 10 req/60s 全工具共享 + 前端把逐条 `keyword_add` 当细粒度操作（编排 14 词=14 次调用）+ 全局串行链 → 开订阅必撞窗。落地：`vibe_keyword_add_batch`（§3.4）——Web 编排器三处逐词循环（初始词/缺口扩词/手动优化）+ 营销 seed 全部改 1 次批量调用；SKILL 双语工具表补行 + README 注明；双副本 d925aee 部署重启 + 公网 live 验证（复活/INSERT 双路径 added=2）。
 
 ## 9. 文档索引（整合后）
 

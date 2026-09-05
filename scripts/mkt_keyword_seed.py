@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """营销编排补词 mkt_keyword_seed — 营销无头舰队"订阅后编排 + 词表保活" (2026-09-05)。
 
 背景 (P3 后端去 LLM 回归修复): P3 停了服务端 word_initializer 空词自愈 —
@@ -7,7 +7,8 @@ Web 编排器帮补词 → 词表空 → product_match 跳过 → 0 候选 → �
 本模块 = 营销侧自备 LLM 初词生成 (营销专用 key — key 归属分治):
   ① 订阅入口 (sub_operator._subscribe_chain 调用): vibe_subscribe 成功 →
      seed_keywords(sub_id, product_desc, key) → LLM 生成 entity/tail 词 →
-     vibe_keyword_add(source=auto) 批量
+     vibe_keyword_add_batch(source=auto) 一次写入 (2026-09-06 A: 12 词 1 次
+     调用 — 不逐词占限流窗; 原逐条 vibe_keyword_add 已弃用)
   ② 词表保活 (cron 日跑 / 存量回填): sweep_keywords(threshold) 扫营销订阅
      active 词 < threshold → 重种。P3 后无 word_initializer, 词表长期只减
      不增 (优化器停用劣词史证 313-328 段 0-4 词) — 定期扫补防归零断候选。
@@ -114,10 +115,12 @@ def _llm_kws(product: str) -> list[dict]:
 
 def seed_keywords(sub_id: int, product: str, key: str = "",
                   mc=None, dry_run: bool = False) -> dict:
-    """单订阅补词: LLM 生成 → vibe_keyword_add(source=auto) 批量。
+    """单订阅补词: LLM 生成 → vibe_keyword_add_batch(source=auto) 一次写入。
 
     mc: MaterialCollector 实例 (复用 — 避免重复建连); None → 临时建。
     key: 营销 key (默认空 → collector 自选); 返回 {added, kws, err?}。
+    2026-09-06 A: 12 词由逐条 vibe_keyword_add 改为 1 次 batch — 不逐个占
+    账号限流窗 (pro 20 req/60s 下 12 逐条+LLM 也接近撞窗)。
     """
     if mc is None:
         from case_sources.material.collector import MaterialCollector
@@ -125,23 +128,22 @@ def seed_keywords(sub_id: int, product: str, key: str = "",
     kws = _llm_kws(product)
     if not kws:
         return {"added": 0, "kws": [], "err": "LLM 生成空 (网络/key?)"}
-    added = 0
-    for k in kws:
-        if dry_run:
-            added += 1
-            continue
-        try:
-            r = mc._call("vibe_keyword_add",
-                         {"subscription_id": int(sub_id), "kw": k["kw"],
-                          "kw_type": k["kw_type"], "source": "auto"},
-                         key=key)
-            ok = bool(r and (r.get("ok") or (isinstance(r, dict) and r.get("result"))))
-            if ok:
-                added += 1
-            time.sleep(0.5)  # 温和节流 (pro 20/60s — 12 词逐条安全)
-        except Exception:  # noqa: BLE001 — 单词失败继续
-            continue
-    return {"added": added, "kws": [k["kw"] for k in kws], "err": ""}
+    if dry_run:
+        return {"added": len(kws), "kws": [k["kw"] for k in kws], "err": ""}
+    try:
+        r = mc._call("vibe_keyword_add_batch",
+                     {"subscription_id": int(sub_id), "keywords": kws,
+                      "source": "auto"},
+                     key=key)
+        if isinstance(r, dict) and r.get("ok"):
+            return {"added": int(r.get("added") or 0),
+                    "kws": [k["kw"] for k in kws], "err": ""}
+        err = (r or {}).get("error") if isinstance(r, dict) else ""
+        return {"added": 0, "kws": [k["kw"] for k in kws],
+                "err": err or "batch 返回异常"}
+    except Exception as e:  # noqa: BLE001
+        return {"added": 0, "kws": [k["kw"] for k in kws],
+                "err": f"{type(e).__name__}: {str(e)[:80]}"}
 
 
 def _subs_below_kw(threshold: int, limit: int | None = None) -> list[dict]:

@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
-2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 24 个)。
+2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 25 个)。
 
-工具面 (24 个 — 按职责分组):
+工具面 (25 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
                   vibe_submit_score / vibe_score_discuss / vibe_delivered(+get_delivered)
   误杀回收 2:   vibe_rejected / vibe_recover_lead        (2026-09-05 回收闭环)
-  词表管理 3:   vibe_keywords / vibe_keyword_add(source manual|auto) /
+  词表管理 4:   vibe_keywords / vibe_keyword_add(source manual|auto) /
+                  vibe_keyword_add_batch (批量 — 编排器/营销逐条→1 次, 限流窗友好) /
                   vibe_keyword_remove(force 编排器停 auto)   (2026-09-05 编排器)
   供需口径 1:   vibe_sd_update (四段判定 — 注入评分引擎)
   健康/优化 2:  vibe_sub_health (承诺缺口纯查询) / vibe_opt_log (优化事件记录)
@@ -1597,6 +1598,110 @@ def vibe_keyword_add(
         conn.commit()
         return {"ok": True, "kw": kw, "kw_type": kw_type, "source": source,
                 "status": "active", "message": msg}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_keyword_add_batch(
+    subscription_id: int,
+    keywords: list,
+    source: str = "auto",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """批量添加词表条目 (2026-09-06 A: 编排器初始词/扩词 + 营销 seed 逐条→1 次调用)。
+
+    逐条语义与 vibe_keyword_add 完全一致 (不重复计费/免费工具):
+      kw 空或 >120 跳过; kw_type 白名单外 → tail; 已存在 (含曾 removed) 复活为
+      active (auto 请求保留原 source — 不把用户词改回 auto; manual 请求强制接管);
+      word_queue 引用联动。单词失败不影响整批; 批内重复词只处理首个。
+    1 次 MCP 调用 = N 词 — 不逐个占用账号限流窗 (free 5/starter 10/pro 20 per 60s)。
+    keywords: [{"kw": "...", "kw_type": "entity|tail|competitor|comment"}, ...]
+    返回 {ok, added, total, results:[{kw, ok, status?, message?, error?}]}。
+    """
+    key = _require_auth(headers)
+    if not keywords or not isinstance(keywords, list):
+        return _err("keywords 不能为空", "provide a non-empty list of {kw, kw_type}")
+    if len(keywords) > 100:
+        return _err(f"单批最多 100 词 (收到 {len(keywords)})",
+                    "split into batches of at most 100")
+    source = source if source in ("manual", "auto") else "auto"
+    conn = _init_db()
+    try:
+        row = conn.execute(
+            "SELECT product_id FROM product_subs WHERE id=? AND api_key=?",
+            (subscription_id, key)).fetchone()
+        if not row:
+            return _err("订阅不存在或不属于你",
+                        "check the subscription_id or use vibe_list_subs")
+        pid = row[0]
+        if not pid:
+            return _err("订阅尚无产品实体 — 等待后台首次运行后再添加",
+                        "run the pipeline first; product_id is 0")
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        results: list = []
+        added = 0
+        seen: set = set()
+        for it in keywords:
+            kw = str((it.get("kw") if isinstance(it, dict) else it) or "").strip().lower()
+            if not kw or len(kw) > 120:
+                results.append({"kw": str(kw)[:40], "ok": False,
+                                "error": "词条不能为空且 ≤120 字符"})
+                continue
+            if kw in seen:
+                results.append({"kw": kw, "ok": True, "status": "active",
+                                "message": "批内重复 — 已跳过"})
+                continue
+            seen.add(kw)
+            kt = (it.get("kw_type") if isinstance(it, dict) else "tail") or "tail"
+            if kt not in ("tail", "competitor", "comment", "entity"):
+                kt = "tail"
+            existing = conn.execute(
+                "SELECT status, source FROM product_keywords WHERE product_id=? AND kw=?",
+                (pid, kw)).fetchone()
+            if existing:
+                # 已存在 (含曾 removed): 复活为 active。source 覆盖逻辑同单条:
+                # manual 请求 = 用户接管 (强制 manual); auto 请求保留原值
+                if source == "manual":
+                    conn.execute(
+                        "UPDATE product_keywords SET status='active', source='manual', "
+                        "removed_at='', kw_type=?, "
+                        "created_at=COALESCE(NULLIF(created_at,''), ?) "
+                        "WHERE product_id=? AND kw=?",
+                        (kt, now, pid, kw))
+                    msg = "词已存在 — 已恢复为 active 并标记 manual (受保护)"
+                else:
+                    conn.execute(
+                        "UPDATE product_keywords SET status='active', "
+                        "removed_at='', kw_type=?, "
+                        "created_at=COALESCE(NULLIF(created_at,''), ?) "
+                        "WHERE product_id=? AND kw=?",
+                        (kt, now, pid, kw))
+                    msg = "词已存在 — 已恢复为 active (保留原 source)"
+            else:
+                conn.execute(
+                    "INSERT INTO product_keywords (product_id, kw, status, kw_type, "
+                    "source, created_at) VALUES (?,?,?,?,?,?)",
+                    (pid, kw, "active", kt, source, now))
+                msg = "已添加" + (" (manual)" if source == "manual" else " (auto)")
+            # 词池引用联动 (word_queue — 检索调度依赖; 同单条内联 SQL)
+            try:
+                rc = conn.execute(
+                    "SELECT COUNT(*) FROM product_keywords WHERE kw=? "
+                    "AND status IN ('active','monitor')",
+                    (kw,)).fetchone()[0]
+                conn.execute(
+                    "INSERT INTO word_queue (kw, ref_count, status, created_at) "
+                    "VALUES (?,?,?,?) ON CONFLICT(kw) DO UPDATE SET ref_count=?",
+                    (kw, rc, "pending", now, rc))
+            except Exception:  # noqa: BLE001 — 引用联动失败不影响词已入表
+                pass
+            results.append({"kw": kw, "ok": True, "status": "active",
+                            "kw_type": kt, "message": msg})
+            added += 1
+        conn.commit()
+        return {"ok": True, "added": added, "total": len(keywords),
+                "results": results}
     finally:
         conn.close()
 
