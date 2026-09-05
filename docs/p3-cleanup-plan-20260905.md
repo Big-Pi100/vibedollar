@@ -124,3 +124,48 @@ Step 4 服务器 PG dump 保留策略（决策：7 份）:
 | 6 | social-image-gen/ node_modules（49MB）| ✅ **保留不动**（选项③——渲染器 08-16 后闲置但保留）| — 不执行 |
 
 > 注：决策 1/3/4 已确认方向——实际文件操作待执行指示（与"只更新文档"模式一致）。
+
+---
+
+## 六、P3 执行收官记录（2026-09-05——已执行 + review 核实）
+
+### 6.1 执行结果（分步）
+
+| Step | 内容 | 结果 | 核实 |
+|---|---|---|---|
+| 1 | 本地 common/node_modules + pyc/__pycache__/.pytest_cache | ✅ 删（node_modules 38M + pyc 42——package.json+lock tracked 可重建）| ✅ |
+| 1b | 2 份 docs → docs/archive/ | ✅ mv（untracked 普通 mv）| ✅ |
+| 2 | 服务器 db.bak 6（84M）→ backup/p3-20260905/dbbak/ 后删 | ✅ | ✅ |
+| 3 | 服务器根散落 8（临时 6 + 旧 mcp_server v1/pipeline.py + 0 字节 db）备份后删 | ✅ internal_api 无引用实证 | ✅ |
+| 4 | PG dump 收紧 | ✅ **脚本已有 7 天轮转**（pg_backup.sh L17 `tail -n +8 \| xargs rm`）——dump 正好 7 份——无需操作 | ✅ |
+| 补1 | 49 近期 .bak（.bak-2026*）→ backup/p3-20260905/bak/ 后删 | ✅ | ✅ |
+| 补2 | 28 早期 .bak（.bak.xxx/.bak_xxx/目录变体）→ backup/p3-20260905/bak-early/ 后删 | ✅ 复查归零 | ✅ |
+
+### 6.2 两次补清教训（"删了又漏"根因——已用正确方法收口）
+
+```
+漏因: find 模式太窄——`*.bak` 漏 `.bak-日期`；`*.bak-2026*` 漏 `.bak.xxx`/
+      `.bak_xxx`/`.phase2.xxx`/目录变体（knowledge.bak-* / site.bak）
+正确方法（补2 采用——每步数字可对）:
+  ① cd /opt/vibedollar（显式）
+  ② 全量清单: find . -path ./backup -prune -o -name "*bak*" -print（最宽——含目录）
+      → 核对清单（29 = 28 bak + 1 运营目录 marketing/site-kw-bak——排除）
+  ③ cp -r 备份到 backup/p3-20260905/bak-early/（保留结构——目录整体拷贝）
+  ④ 逐项 rm（-r 分支处理目录）
+  ⑤ find 复查（backup 外应 0——清单对比确认）
+纪律: 清单先行 → 排除核对 → 备份验证 → 删除 → 复查归零——任一步不一致即停
+```
+
+### 6.3 最终状态
+
+```
+服务器 .bak 全清: 49 近期（bak/ 备份）+ 28 早期（bak-early/ 备份——含
+   knowledge.bak/site.bak 目录全量 2180 文件——比清单更完整）
+保留: marketing/site-kw-bak（运营目录——绝不碰）
+backup/p3-20260905/ = 2243 文件（dbbak 6 + 散落 8 + bak 49 + bak-early 全量）
+生产: v2 文件 / PG dump 7 / mcp-server+v3-backend active 全完好
+预计释放实测: 本地 ~38M + 服务器 ~90M（db.bak 84M + 代码 .bak 17M）
+```
+
+### 6.4 待跑项
+- gitnexus 重新分析代码库（清理后索引过时——`.gitnexus` 待重建——用户此前指示）
