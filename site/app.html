@@ -78,23 +78,28 @@
   .card h2 { font-size: 19px; margin-bottom: 6px; color: var(--fg-strong); letter-spacing: -.01em; }
   .card p { color: var(--muted); font-size: 14px; margin-bottom: 12px; }
   label { display:block; font-size:13px; color:var(--muted); margin:12px 0 6px; }
-  input[type=text], textarea, input[type=password] {
+  input[type=text], textarea, input[type=password], select {
     width:100%; max-width:640px; padding:10px 12px; border-radius:8px; border:1px solid var(--border);
     background:var(--input-bg); color:var(--fg); font-family:inherit; font-size:16px; }
+  select { cursor:pointer; padding-right:30px;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' stroke='%23888' stroke-width='1.5' fill='none' stroke-linecap='round'/></svg>");
+    background-repeat:no-repeat; background-position:right 12px center; appearance:none; -webkit-appearance:none; }
   textarea { min-height:84px; resize:vertical; }
   .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:12px; }
   .msg { display:none; margin-top:10px; padding:9px 13px; border-radius:8px; font-size:13px; }
   .msg.ok { display:block; background:var(--ok-bg); border:1px solid var(--ok-line); color:var(--ok-fg); }
   .msg.err { display:block; background:var(--err-bg); border:1px solid var(--err-line); color:var(--err-fg); }
   .hint { color:var(--muted); font-size:12px; margin-top:5px; }
-  .chk { display:inline-flex; align-items:center; gap:6px; color:var(--muted); font-size:13px; cursor:pointer; }
+  .chk { display:inline-flex; align-items:center; gap:6px; color:var(--muted); font-size:13px; cursor:pointer; margin:0; }
   .chk input { accent-color:var(--accent); }
   .view { display:none; }
   .view.on { display:block; }
-  /* 评分引擎 (2026-09-05) */
+  /* 评分引擎 (2026-09-05) — 2026-09-06 面板配方统一: 同向渐变 + 顶部 gloss */
   .eng-card { border:var(--line) solid var(--c-border); border-radius:var(--r-lg);
-    background:linear-gradient(180deg, var(--c-surface-2), var(--c-surface));
-    padding:16px 18px; margin-bottom:14px; }
+    background:linear-gradient(180deg, var(--panel), var(--panel2));
+    padding:16px 18px; margin-bottom:14px; position:relative; overflow:hidden; }
+  .eng-card::before { content:""; position:absolute; inset:0 0 auto; height:1px;
+    background:linear-gradient(90deg, transparent, var(--c-glass-line) 30%, var(--c-glass-line) 70%, transparent); }
   .eng-head { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; }
   .eng-title { font-size:var(--fs-xs); letter-spacing:.14em; text-transform:uppercase; color:var(--c-accent); }
   .eng-status { font-size:12px; color:var(--c-muted); }
@@ -155,6 +160,8 @@
   .st-kw.removed, .st-kw.retire { color:var(--c-err); opacity:.75; }
   .st-kw.monitor { color:var(--c-warn); }
   .kwmgr-add { margin:10px 0 12px; }
+  .kwmgr-add input, .kwmgr-add select { font-size:14px; padding:8px 12px; }
+  .kwmgr-add .btn.sm { padding:9px 14px; font-size:13px; }
   .kwmgr-empty { padding:16px 4px; color:var(--c-muted); font-size:12.5px; }
   /* auth 视图 */
   #view-auth .card { max-width: 560px; }
@@ -184,13 +191,18 @@
     background:linear-gradient(90deg, transparent, var(--c-glass-line) 30%, var(--c-glass-line) 70%, transparent); }
   .lead:hover { border-color:var(--c-accent); transform:translateY(-1px); }
   .lead-main { min-width:0; }
-  .lead-top { display:flex; align-items:center; gap:10px; margin-bottom:8px; }
+  .lead-top { display:flex; align-items:center; gap:10px; margin-bottom:8px;
+    flex-wrap:wrap; }
+  .lead-top .lead-sub { flex:0 0 auto; }
+  .lead-top > span:last-child { margin-left:auto; }
   .lead-sub { font-family:var(--font-mono); font-size:var(--fs-xs); color:var(--c-accent-2);
     letter-spacing:.02em; }
   .lead .lt { font-weight:700; color:var(--fg-strong); font-size:15px; cursor:pointer;
     letter-spacing:-.01em; line-height:1.4; }
   .lead .lt:hover { color:var(--accent2); }
-  /* 徽章 (lead-raw: 回收卡的 ✗ 标记; 旧 lead-body/lead-score 预评分视觉已移除 2026-09-06) */
+  /* 徽章 (lead-raw: 回收卡的 ✗ 标记) + 正文预览 (lead-body — 卡片信息回归 2026-09-06) */
+  .lead-body { color:var(--muted); font-size:13px; line-height:1.55; margin-top:4px;
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
   .lead-raw { margin-left:auto; font-family:var(--font-mono); font-size:11px; color:var(--c-faint);
     border:var(--line) solid var(--c-border); border-radius:999px; padding:2px 10px;
     background:var(--c-surface-3); white-space:nowrap; }
@@ -202,10 +214,12 @@
   .lead-meta .kwdot.tail { background:var(--blue); } .lead-meta .kwdot.competitor { background:var(--amber); } .lead-meta .kwdot.comment { background:var(--teal); }
   .lead-meta b { color:var(--fg); font-weight:600; font-family:var(--font-mono); font-size:11px; }
   .lead-meta .meta-kw { color:var(--muted); }
-  /* 右列操作 (弱化: ghost 风, hover 才显语义色) */
+  /* 右列操作 (弱化: ghost 风, hover 才显语义色) — 2026-09-06 左对齐修复:
+     .btn 是 inline-block, justify-content 无效 → display:flex + width:100% */
   .lead-side { display:flex; flex-direction:column; gap:7px; justify-content:center;
     padding-left:18px; border-left:var(--line) solid var(--c-border); }
-  .lead-side .btn { justify-content:flex-start; min-width:112px; }
+  .lead-side .btn { display:flex; align-items:center; justify-content:flex-start;
+    width:100%; min-width:112px; }
   .lead-side .btn.ok, .lead-side .btn.danger, .lead-side .btn.warn { background:transparent;
     border-color:var(--c-border); color:var(--c-muted); }
   .lead-side .btn.ok:hover { border-color:var(--ok); color:var(--ok); filter:none; }
@@ -485,11 +499,11 @@
   <div class="dbody" id="dBody"></div>
 </aside>
 
-<script src="/js/app-texts.js?v=20261006"></script>
+<script src="/js/app-texts.js?v=20261007"></script>
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830c"></script>
-<script src="/js/app.js?v=20261006"></script>
+<script src="/js/app.js?v=20261007"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (window.VibeLang) window.VibeLang.apply(window.VibeLang.get(), false);

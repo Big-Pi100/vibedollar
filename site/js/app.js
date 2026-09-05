@@ -105,16 +105,21 @@
     });
   }
   var MCP_CALL_TIMEOUT_MS = 60000; // mcp 请求兜底超时 — 防止管道永久锁死
-  // ── MCP 调用 + 客户端速率节流 (2026-09-06) ──────────
+  // ── MCP 调用 + 客户端速率节流 (2026-09-06 v3) ──────────
   // 后端限流: 滑动窗口按 tier (free 5 / starter 10 / pro 20 req 每 60s),
-  // 所有鉴权工具共享 (vibe_leads/submit_score/delivered/balance …)。
-  // 自动管道连批极易撞窗 (一批 2-4 次调用) → 本层在客户端排队:
-  //   1) 调用前: 60s 窗口内已用 >= limit-2 → 等到最早时间戳过期;
-  //   2) 调用后仍收到 rate limit 错误 → 解析窗口等待后重试一次。
+  // 所有鉴权工具共享。自动管道连批极易撞窗 — 但 UI 读取类工具
+  // (list_subs/balance/delivered/rejected/keywords/subs…) 低频, 不应被
+  // 管道占满的窗口拖住 (否则用户点任何界面都 sleep → "每个环节都卡")。
+  // 方案: 前置节流只对管道密集工具生效; 其余直接放行 (撞限流由
+  // 错误重试兜底 — 见 mcpCallOnce rate-limit 分支)。
   var MCP_RATE_WINDOW_MS = 60000;
   var MCP_RATE_LIMIT_BY_TIER = { free: 5, starter: 10, pro: 20 };
   var mcpCallTimes = [];   // 本页最近 MCP 调用时间戳 (滑动窗口)
   var MCP_RATE_MARGIN = 2; // 留余量: 其他标签页/轮询也共享后端配额
+  // 管道密集工具 (批循环内高频, 需前置节流防撞窗):
+  //   vibe_leads(每批领取) / vibe_submit_score(每批提交) /
+  //   vibe_recover_lead(恢复后即续评)
+  var MCP_PIPE_TOOLS = { vibe_leads: 1, vibe_submit_score: 1, vibe_recover_lead: 1 };
 
   function mcpRateLimitForTier() {
     var tier = (state.balance && state.balance.tier) || 'free';
@@ -158,10 +163,12 @@
   }
 
   async function mcpCallOnce(name, args, retry) {
-    // 客户端节流: 排队到窗口允许
-    var wait = mcpRateWaitMs();
-    if (wait > 0) {
-      await sleep(wait);
+    // 客户端节流 (仅管道密集工具前置排队; UI 读取直接放行 — 见上注释)
+    if (MCP_PIPE_TOOLS[name]) {
+      var wait = mcpRateWaitMs();
+      if (wait > 0) {
+        await sleep(wait);
+      }
     }
     var timer = null;
     var timedOut = false;
@@ -1460,7 +1467,7 @@
           subreddit: x.subreddit || '?', body: x.body || '',
           reason: x.reason || '', score: x.score != null ? x.score : 0,
           found_at: x.rejected_at || '', kw_type: x.kw_type || 'tail',
-          recovered_at: null,
+          kw: x.kw || '', recovered_at: null,
         });
       });
       merged = merged.concat(state.recycled);
@@ -1504,17 +1511,25 @@
         : oc === 'contacted' ? '<span class="st pending">' + esc(T('lead.outcomeContacted')) + '</span>'
         : '';
       var reason = d.reason || '';
-      return '<div class="lead" style="opacity:.94">' +
+      var kwType = d.kw_type || 'tail';
+      var kwLbl = kwType === 'competitor' ? T('lead.kwCompetitor') : (kwType === 'comment' ? T('lead.kwComment') : T('lead.kwTail'));
+      var kwDotCls = kwType === 'competitor' ? 'competitor' : (kwType === 'comment' ? 'comment' : 'tail');
+      var bodyPreview = d.body ? String(d.body).slice(0, 200) : '';
+      var sc = d.score != null ? Number(d.score) : null;
+      return '<div class="lead" style="opacity:.94" data-id="' + d.id + '">' +
         '<div class="lead-main">' +
         '<div class="lead-top">' +
         '<span class="lead-sub">r/' + esc(d.subreddit || '?') + '</span>' +
         (ocTag ? '<span style="margin-left:auto">' + ocTag + '</span>' : '') +
         '</div>' +
-        '<div class="lt" style="cursor:default">' + esc(d.title || '(untitled)') + '</div>' +
+        '<div class="lt" data-id="' + d.id + '">' + esc(d.title || '(untitled)') + '</div>' +
         (reason ? '<div style="margin-top:6px;font-size:12px;color:var(--muted)"><b>' + esc(T('lead.reason')) + ':</b> ' + esc(reason) + '</div>' : '') +
+        (bodyPreview ? '<p class="lead-body" style="margin-top:5px">' + esc(bodyPreview) + '</p>' : '') +
         '<div class="lead-meta">' +
+        '<span class="mi meta-kw"><span class="kwdot ' + kwDotCls + '"></span>' + esc(kwLbl) + '</span>' +
+        (d.kw ? '<span class="mi meta-kw">' + esc(T('kwmgr.kw')) + ': <b>' + esc(d.kw) + '</b></span>' : '') +
+        (sc != null ? '<span class="mi">' + esc(T('lead.score')) + ': <b>' + sc + '</b></span>' : '') +
         (d.delivered_at ? '<span class="mi">' + esc(T('lead.delivered')) + ': <b>' + esc(fmt(d.delivered_at)) + '</b></span>' : '') +
-        (d.score != null ? '<span class="mi">' + esc(T('lead.score')) + ': <b>' + esc(d.score) + '</b></span>' : '') +
         (d.url ? '<span class="mi"><a href="' + esc(normUrl(d.url)) + '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a></span>' : '') +
         '</div>' +
         '</div>' +
@@ -1533,7 +1548,38 @@
     pane.querySelectorAll('.oc-invalid').forEach(function (b) {
       b.addEventListener('click', function () { markDelivered(Number(b.getAttribute('data-id')), 'invalid'); });
     });
+    // 标题/正文点击 → 详情抽屉 (body 来自 lead_pool, 展示完整)
+    pane.querySelectorAll('.lt').forEach(function (n) {
+      n.addEventListener('click', function () {
+        var id = Number(n.getAttribute('data-id'));
+        var found = null;
+        state.deliveredHist.forEach(function (x) { if (x.id === id) found = x; });
+        if (found) openDeliveredDetail(found);
+      });
+    });
     updateWbTabCounts();
+  }
+
+  function openDeliveredDetail(d) {
+    var kwType = d.kw_type || 'tail';
+    var kwLbl = kwType === 'competitor' ? T('lead.kwCompetitor') : (kwType === 'comment' ? T('lead.kwComment') : T('lead.kwTail'));
+    $('dTitle').textContent = d.title || '(untitled)';
+    var ocTxt = d.outcome === 'valid' ? T('lead.outcomeValid')
+      : d.outcome === 'invalid' ? T('lead.outcomeInvalid')
+      : d.outcome === 'contacted' ? T('lead.outcomeContacted') : '';
+    $('dBody').innerHTML =
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">' +
+      '<span class="tag sub">r/' + esc(d.subreddit || '?') + '</span>' +
+      '<span class="tag ' + esc(kwType === 'competitor' ? 'competitor' : (kwType === 'comment' ? 'comment' : 'tail')) + '">' + esc(kwLbl) + '</span>' +
+      (d.kw ? '<span class="tag sub">' + esc(T('kwmgr.kw')) + ': ' + esc(d.kw) + '</span>' : '') +
+      (d.score != null ? '<span class="tag sub">' + esc(T('lead.score')) + ' ' + esc(d.score) + '</span>' : '') +
+      (d.delivered_at ? '<span class="tag sub">' + esc(fmt(d.delivered_at)) + '</span>' : '') +
+      (ocTxt ? '<span class="tag sub">' + esc(ocTxt) + '</span>' : '') +
+      '</div>' +
+      (d.url ? '<div class="fld">' + esc(T('lead.openReddit')) + '</div><div><a href="' + esc(normUrl(d.url)) + '" target="_blank" rel="noopener">' + esc(normUrl(d.url)) + '</a></div>' : '') +
+      (d.reason ? '<div class="fld">' + esc(T('lead.reason')) + '</div><pre class="body" style="color:var(--muted);font-size:12.5px">' + esc(d.reason) + '</pre>' : '') +
+      '<div class="fld">' + esc(T('lead.body')) + '</div><pre class="body">' + esc(d.body || T('lead.noBody')) + '</pre>';
+    openDrawer();
   }
 
   async function markDelivered(did, outcome) {
@@ -1570,6 +1616,7 @@
         var kwLbl = kwType === 'competitor' ? T('lead.kwCompetitor') : (kwType === 'comment' ? T('lead.kwComment') : T('lead.kwTail'));
         var kwDotCls = kwType === 'competitor' ? 'competitor' : (kwType === 'comment' ? 'comment' : 'tail');
         var reason = l.reason || '';
+        var bodyPreview = l.body ? String(l.body).slice(0, 200) : '';
         return '<div class="lead" data-id="' + l.id + '">' +
           '<div class="lead-main">' +
           '<div class="lead-top">' +
@@ -1578,8 +1625,10 @@
           '</div>' +
           '<div class="lt" data-id="' + l.id + '">' + esc(l.title || '(untitled)') + '</div>' +
           (reason ? '<div style="margin-top:6px;font-size:12px;color:var(--muted)"><b>' + esc(T('lead.reason')) + ':</b> ' + esc(reason) + '</div>' : '') +
+          (bodyPreview ? '<p class="lead-body" style="margin-top:5px">' + esc(bodyPreview) + '</p>' : '') +
           '<div class="lead-meta">' +
           '<span class="mi meta-kw"><span class="kwdot ' + kwDotCls + '"></span>' + esc(kwLbl) + '</span>' +
+          (l.kw ? '<span class="mi meta-kw">' + esc(T('kwmgr.kw')) + ': <b>' + esc(l.kw) + '</b></span>' : '') +
           (l.found_at ? '<span class="mi">' + esc(T('lead.foundAt')) + ': <b>' + esc(fmt(l.found_at)) + '</b></span>' : '') +
           '</div>' +
           '</div>' +
