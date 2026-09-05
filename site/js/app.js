@@ -343,6 +343,9 @@
         renderSubs();
         renderTopStats();
         startSubTimer();
+        // 2026-09-07: 登录即加载全局 LLM 引擎配置 (localStorage) + 渲染左栏状态
+        engLoadCfg();
+        renderSideEng();
       });
     }).catch(function (err) {
       showView('auth');
@@ -556,20 +559,33 @@
     'Reply ONLY with a JSON array, one object per post, in the same order:\n' +
     '[{"verdict":"relevant|irrelevant","score":0-100,"reason":"one short line explaining author-prospect fit"}]';
 
+  // ── LLM 引擎全局配置 (2026-09-07 用户: 全局配置放左栏 + 本地持久化) ──
+  // key/provider/model 与订阅无关 → 存 localStorage (刷新/重开不丢,
+  // 不上传云端); 供需四段仍 per-subscription 存后端。
+  // 迁移: 旧 sessionStorage 配置 → localStorage (登录后不再重填)
   function engLoadCfg() {
+    var raw = null;
     try {
-      var raw = sessionStorage.getItem(ENG_KEY);
+      raw = localStorage.getItem(ENG_KEY);
+      if (!raw) raw = sessionStorage.getItem(ENG_KEY); // 旧会话迁移
+    } catch (e) { /* ignore */ }
+    try {
       if (raw) eng.cfg = JSON.parse(raw);
     } catch (e) { eng.cfg = null; }
-    // 2026-09-06 v3: prompt 字段废弃 (供需是唯一编辑面) — 清理残留
+    // prompt 字段废弃 (供需是唯一编辑面) — 清理残留
     if (eng.cfg && eng.cfg.prompt) {
       delete eng.cfg.prompt;
-      try { sessionStorage.setItem(ENG_KEY, JSON.stringify(eng.cfg)); } catch (e2) { /* ignore */ }
+      engSaveCfg(eng.cfg);
     }
+    // 迁移后清 sessionStorage 旧键
+    try {
+      if (sessionStorage.getItem(ENG_KEY)) sessionStorage.removeItem(ENG_KEY);
+    } catch (e) { /* ignore */ }
+    return eng.cfg;
   }
   function engSaveCfg(c) {
     eng.cfg = c;
-    try { sessionStorage.setItem(ENG_KEY, JSON.stringify(c)); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(ENG_KEY, JSON.stringify(c)); } catch (e) { /* ignore */ }
   }
 
   // ── 供需四段 (用户唯一编辑面 — 配置区填充/读取) ──────
@@ -733,7 +749,8 @@
     if (prog) prog.style.display = 'none';
   }
 
-  // 引擎卡状态机: 未配置→setup / 已配置→run(meta+控制) / 运行中→run+Pause
+  // 引擎卡状态机 (2026-09-07: LLM 配置全局在左栏 — 工作台只显示供需 + 运行控制)
+  // 供需编辑区常驻; engRun 仅引擎已配置时显示 Resume/Pause; 未配置给左栏入口
   function engRender() {
     var card = $('engCard');
     if (!card) return;
@@ -741,15 +758,21 @@
     card.style.display = '';
     var setup = $('engSetup'), run = $('engRun'), status = $('engStatus');
     var hasCfg = !!(eng.cfg && eng.cfg.key);
-    var goBtn = $('engGo'), pauseBtn = $('engPause'), rcBtn = $('engReconfig');
+    var goBtn = $('engGo'), pauseBtn = $('engPause');
+    var badge = $('engEngineBadge'), gs = $('engGoSide');
+    // 供需编辑区 (常驻 — 唯一 per-subscription 编辑面)
+    if (setup) setup.style.display = '';
+    if (!hasCfg) sdFillForm();
     if (eng.running) {
-      // 运行中: 隐藏配置/Reconfig, 常驻 Pause (可随时停)
-      if (setup) setup.style.display = 'none';
       if (run) run.style.display = '';
       if (goBtn) goBtn.style.display = 'none';
       if (pauseBtn) pauseBtn.style.display = '';
-      if (rcBtn) rcBtn.style.display = 'none';
       if (status) status.textContent = '● ' + esc(T('eng.running'));
+      if (badge) {
+        badge.textContent = '● ' + esc(T('eng.running'));
+        badge.className = 'src-manual';
+      }
+      if (gs) gs.style.display = 'none';
       var meta = $('engMeta');
       if (meta) {
         var pn1 = eng.cfg.provider === 'custom' ? 'Custom · ' + esc(eng.cfg.url)
@@ -763,35 +786,78 @@
       if (status) status.textContent = '❚❚ ' + esc(T('eng.paused'));
       eng.cfg.pauseMsg = false;
     } else if (status) {
-      status.textContent = hasCfg ? '' : '';
+      status.textContent = '';
     }
     if (hasCfg) {
-      if (setup) setup.style.display = 'none';
       if (run) run.style.display = '';
       if (goBtn) goBtn.style.display = '';
       if (pauseBtn) pauseBtn.style.display = '';
-      if (rcBtn) rcBtn.style.display = '';
-      var meta = $('engMeta');
-      if (meta) {
+      if (gs) gs.style.display = 'none';
+      if (badge) {
         var pn = eng.cfg.provider === 'custom' ? 'Custom · ' + esc(eng.cfg.url)
           : (engProviderById(eng.cfg.provider) || {}).name || eng.cfg.provider;
+        badge.textContent = '✓ ' + esc(pn) + ' · ' + esc(eng.cfg.model);
+        badge.className = 'src-manual';
+      }
+      var meta = $('engMeta');
+      if (meta) {
+        var pn2 = eng.cfg.provider === 'custom' ? 'Custom · ' + esc(eng.cfg.url)
+          : (engProviderById(eng.cfg.provider) || {}).name || eng.cfg.provider;
         var hasSd = !!((state.curSub && state.curSub.sd_json));
-        meta.innerHTML = '<b>' + esc(pn) + '</b> · <b>' + esc(eng.cfg.model) + '</b>' +
+        meta.innerHTML = '<b>' + esc(pn2) + '</b> · <b>' + esc(eng.cfg.model) + '</b>' +
           '<br><span class="' + (hasSd ? 'src-manual' : 'src-auto') + '">' +
           esc(hasSd ? T('eng.sdInjected') : T('eng.sdMissing')) + '</span>' +
           '<br>' + esc(T('eng.autoHint'));
       }
     } else {
-      if (setup) setup.style.display = '';
       if (run) run.style.display = 'none';
-      engPopulateProviders();
-      sdFillForm();
+      if (badge) {
+        badge.textContent = '⚠ ' + esc(T('eng.noSideCfg'));
+        badge.className = 'src-auto';
+      }
+      if (gs) {
+        gs.style.display = '';
+        gs.textContent = '→ ' + esc(T('eng.goSide'));
+      }
+    }
+  }
+
+  // 左栏引擎配置 (2026-09-07): 全局 provider/key/model — localStorage 持久
+  function renderSideEng() {
+    var st = $('sideEngSt');
+    if (!st) return;
+    var hasCfg = !!(eng.cfg && eng.cfg.key);
+    if (hasCfg) {
+      var pn = eng.cfg.provider === 'custom' ? 'Custom · ' + esc(eng.cfg.url)
+        : (engProviderById(eng.cfg.provider) || {}).name || eng.cfg.provider;
+      st.textContent = '✓ ' + esc(pn) + ' · ' + esc(eng.cfg.model);
+      st.className = 'side-eng-st ok';
+    } else {
+      st.textContent = T('eng.noSideCfg');
+      st.className = 'side-eng-st';
+    }
+  }
+  function toggleSideEng() {
+    var f = $('sideEngForm');
+    if (!f) return;
+    var show = f.style.display !== 'block';
+    f.style.display = show ? 'block' : 'none';
+    if (show) {
+      engPopulateProviders(eng.cfg ? eng.cfg.provider : 'deepseek');
+      var k = $('engKey');
+      if (k) k.value = '';
+      var m = $('engModel');
+      if (m) m.value = (eng.cfg && eng.cfg.model) || '';
+      var gs2 = $('engGoSide');
+      if (gs2) gs2.style.display = 'none';
+      engRender();
     }
   }
 
   function engBind() {
     var pv = $('engProvider');
     if (pv) pv.addEventListener('change', function () { syncEngFields(pv.value); });
+    // 左栏: 保存全局 LLM 引擎配置 (localStorage 持久 — 刷新/重开不丢)
     var save = $('engSave');
     if (save) save.addEventListener('click', function () {
       var prov = $('engProvider').value;
@@ -808,14 +874,20 @@
       engSaveCfg({ provider: pm.id, key: key, model: model || pm.model,
         url: pm.url, proto: pm.proto || 'openai' });
       $('engKey').value = '';
-      engLogClear();
+      var f = $('sideEngForm');
+      if (f) f.style.display = 'none';
+      renderSideEng();
       engRender();
       toast(T('eng.cfgSaved'), 'ok');
-      // 供需四段 → 后端持久化 (评分判定口径) — 保存配置时一并提交
+    });
+    // 左栏 ⚙ 展开/收起
+    var tg = $('sideEngToggle');
+    if (tg) tg.addEventListener('click', toggleSideEng);
+    // 工作台: 保存供需 (per-subscription 判定口径 — 独立于引擎配置)
+    var sdSave = $('engSdSave');
+    if (sdSave) sdSave.addEventListener('click', function () {
       sdSubmit().then(function (ok) {
         if (state.curSub && state.curSub.sd_json) engRender();
-        if (ok) pipelineRun();
-        else engRender();
       });
     });
     var go = $('engGo');
@@ -827,22 +899,13 @@
       eng.cfg.pauseMsg = true;
       engLogLine('', T('eng.pausing'));
     });
-    var rc = $('engReconfig');
-    if (rc) rc.addEventListener('click', function () {
-      engLogClear();
-      // 保留已存 key 回填 — Reconfig 编辑供需/模型时无需重输 key
-      var prevKey = eng.cfg ? eng.cfg.key : '';
-      engPopulateProviders(eng.cfg ? eng.cfg.provider : 'deepseek');
-      sdFillForm();
-      var m = $('engModel');
-      if (m) m.value = (eng.cfg && eng.cfg.model) || '';
-      var ck = $('engKey');
-      if (ck) ck.value = prevKey;
-      eng.cfg = null;
-      try { sessionStorage.removeItem(ENG_KEY); } catch (e) { /* ignore */ }
-      engRender();
+    var gs = $('engGoSide');
+    if (gs) gs.addEventListener('click', function (e) {
+      e.preventDefault();
+      var f = $('sideEngForm');
+      if (f) { f.style.display = 'block'; engPopulateProviders('deepseek'); }
       var ek = $('engKey');
-      if (ek && prevKey) ek.focus();
+      if (ek) ek.focus();
     });
   }
 
