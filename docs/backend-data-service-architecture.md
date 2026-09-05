@@ -62,7 +62,7 @@
 
 ## 3. MCP 服务调整（24 工具按职责分组）
 
-> 现状：vibedollar_v2/mcp_server.py 24 工具（本地镜像 _srv_mcp.py——**双副本应归档 _srv_mcp，定 vibedollar_v2/ 为唯一源**）。
+> 现状：vibedollar_v2/mcp_server.py 24 工具 + 本地编辑源 _srv_mcp.py——**双副本已收敛为同 blob 6508aed（2026-09-05 P1 实证——生产内容 = _srv_mcp 线：vibe_sd_update 等新功能只在 _srv_mcp）**。
 
 ### 3.1 账户/计费（不变 8）— register / verify / recover_key / recover_verify / balance / set_notify / mark_leads / cancel(支付平台指引)
 ### 3.2 订阅-线索主链（不变 7）— subscribe / list_subs / unsubscribe / leads / submit_score / score_discuss / delivered(+get_delivered)
@@ -73,13 +73,13 @@
 ### 3.7 来源统计（新 1）— subs（subreddit 命中统计——**与 list_subs(订阅列表) 命名区分**）
 ### 3.8 服务端自身调整
 - 文件头"10 个工具"注释过期 → 更新为 24 并分组
-- 双副本收敛：`_srv_mcp.py` 归档，唯一源 = `vibedollar_v2/mcp_server.py`（systemd + 部署流实证）
+- 双副本收敛（2026-09-05 P1 定案）：**编辑源 = `_srv_mcp.py` → cp 同步 vibedollar_v2/mcp_server.py → scp 服务器 → 重启**（P1 服务器实证：vibe_sd_update/orch 功能只在 _srv_mcp 线——早前"唯一源 = v2 版"判断被 83c7958 撤销；当前双副本同 blob 6508aed——权威源之争无实际影响）
 - 限流保留：管道密集工具（leads/submit_score/recover_lead）客户端预节流（free 5/starter 10/pro 20 per 60s）；UI 读取豁免
 - 服务器 13 个漂移文件回传本地 git（服务器无 git 热修丢失风险）
 
 ## 4. 前端编排器（Phase 1 已完成 —— site/js/app.js）
 
-**已实现**（2026-09-08，v20261015）：
+**已实现**（2026-09-05，v20261015——git log 实证 feat(orch) commit）：
 - `orchestrate(sub)`：打开订阅自动补 sd_json（sdGenLLM→vibe_sd_update）→ 词表空补初词（kwInitLLM→keyword_add source=auto）→ 承诺缺口扩词（kwOptLLM→add/weak retire→vibe_opt_log，每订阅每日 ≤6）
 - 健康仪表：侧栏入口 + view-health（line/today/stock/徽章/last_opt）
 - F7：无 key 阻止建订阅；建后自动编排
@@ -181,10 +181,10 @@
 - 本文 = 目标架构主文档（唯一入口）
 - `architecture-panorama.md` = 废代码/目录盘点（技术债清单，配合 P3/P4）
 - `backend-llm-map.md` = 服务端 LLM 点全量证据（P3 执行依据）——**✅ 已确认归档**（并入本文 §2 后）
-- `phase3-backend-de-llm-plan.md` = P3 详细任务清单——**✅ 已确认归档**（并入本文 §7 后）
-- 原 `llm-frontend-refactor-design.md` = 历史设计稿——**✅ 已确认归档**（内容已并入本文）
+- `phase3-backend-de-llm-plan.md` = P3 详细任务清单——**✅ 已实际归档（2026-09-05 Step1b——`docs/archive/phase3-backend-de-llm-plan.md`）**（并入本文 §7 后）
+- 原 `llm-frontend-refactor-design.md` = 历史设计稿——**✅ 已实际归档（2026-09-05 Step1b——`docs/archive/llm-frontend-refactor-design.md`）**（内容已并入本文）
 - **历史方案（旧服务端打分架构，已被"用户 key 前端化"取代——✅ 已确认清除/仅供追溯勿执行）**：
   `vibe_reddit-LLM主流程打分与扩词优化方案.md`(08-16) / `vibe_reddit-信号词库LLM蒸馏自迭代方案.md`(08-15) /
   `llm-cost-optimization-plan-20260828.md`(已落地缓存优化，巡检中) /
   docs/archive/ 下 07 月旧管线文档
-- **注**：以上归档/清除均为文档标注的决策结论——实际文件移动待 P4 执行（用户指示"只更新文档"）。
+- **注**：backend-llm-map/architecture-panorama 保留现行（P3/P4 执行依据）；2 份已归档 docs 的实际文件移动已完成（Step1b——untracked 普通 mv，git 无 R 记录但文件在 archive/）。
