@@ -1,16 +1,26 @@
 #!/usr/bin/env python3
-"""vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19)。
+"""vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
+2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 24 个)。
 
-工具面 (10 个):
-  vibe_register / vibe_verify / vibe_balance   — 计费 (复用 v1 成熟逻辑)
-  vibe_mark_leads / vibe_get_delivered          — 指标采集 (北极星)
-  vibe_delivered                                — 已交付列表 (回访入口)
-  vibe_subscribe / vibe_leads / vibe_list_subs / vibe_unsubscribe  — 订阅模式 (v2.2)
+工具面 (24 个 — 按职责分组):
+  账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
+                  vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
+  订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
+                  vibe_submit_score / vibe_score_discuss / vibe_delivered(+get_delivered)
+  误杀回收 2:   vibe_rejected / vibe_recover_lead        (2026-09-05 回收闭环)
+  词表管理 3:   vibe_keywords / vibe_keyword_add(source manual|auto) /
+                  vibe_keyword_remove(force 编排器停 auto)   (2026-09-05 编排器)
+  供需口径 1:   vibe_sd_update (四段判定 — 注入评分引擎)
+  健康/优化 2:  vibe_sub_health (承诺缺口纯查询) / vibe_opt_log (优化事件记录)
+  来源统计 1:   vibe_subs (subreddit 命中 — 与 vibe_list_subs 区分)
+
+架构 (2026-09-05 P3 定稿): 服务端 = 纯数据/状态层 — 采集(sub_pull/post_store) +
+  FTS 匹配 raw 入池(score=0) + SQL 状态迁移; 零 LLM。供需/词表/扩词/评分全部由
+  消费方 (前端编排器 / skill agent / 营销无头 agent — 各自 LLM key) 经本 API 驱动。
 
 订阅模式 (v2.2): 用户订阅 product → 后台持续分析 Reddit → 线索积累 → vibe_leads 秒回。
   - 纯订阅模式 (2026-08-19: vibe_reddit 实时检索已删除, 无推广无老客户兼容)
-  - 后台有时间: 重试失败源/源波动时后台补偿
-  - 用户只给 product, 系统自动完成分析
+  - 用户只给 product; 词表/供需由消费方编排器补 (空词订阅跳过本轮 — 等编排)
 
 计费逻辑 (v1 移植): 两步注册 + 验证码防爆破 + credit/leads 配额。
 """
