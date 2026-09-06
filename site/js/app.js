@@ -1602,19 +1602,42 @@
           // searches..."), 不是第三人称宽画像 — 评分/扩词都以它为判据。
           // 画像必须排除"已有成熟营销体系的人"($70k ROAS 卖家实据 — 炫耀
           // 业绩≠潜在客户; 成熟卖家不买获客工具)。
+          // 2026-09-06 (few-shot 固化): 355 验证 — 第一人称+竞品锚点的 sd
+          // → 词表产出 competitor 词 (gummysearch alternative 实据) + 评分
+          // 正确拒绝炫耀帖。LLM 倾向输出第三人称 (They spend hours...) —
+          // 硬约束 + 完整示例压制。
           sys: 'You are a customer-research analyst. Given a product description, ' +
             'derive its supply/demand structure so a downstream scorer can judge ' +
             'whether a Reddit post author is an ACTIVE BUYER right now.\n' +
             'demand_side = people CURRENTLY struggling with the problem the ' +
             'product solves — NOT everyone who could benefit, NOT companies that ' +
             'already have a mature/working marketing system (they are not buyers).\n' +
-            'demand_pain = write in FIRST PERSON as that struggling person, with a ' +
-            'CONCRETE scenario (what they tried, why it failed, what they are ' +
-            'looking for). Example: "I tried manually searching Reddit for ' +
-            'customers, it takes hours and I still miss threads; I looked at ' +
-            'GummySearch but it is too expensive for my stage." This text is the ' +
-            'judgement anchor for both scoring and keyword generation — make it ' +
-            'specific enough that a real Reddit post can be matched to it.\n' +
+            'demand_pain = MUST be written in FIRST PERSON (I/me/my) as that ' +
+            'struggling person, with a CONCRETE scenario: what they tried, why it ' +
+            'failed, tools they compared (name real competitors/alternatives they ' +
+            'would actually evaluate), and what they are looking for. ' +
+            'NEVER write demand_pain in third person (no "They spend hours...", no ' +
+            '"Users struggle...", no "Businesses need...").\n' +
+            'demand_pain is the judgement anchor for BOTH scoring and keyword ' +
+            'generation — competitor names in it let the keyword step produce ' +
+            'competitor words (high-intent comparison threads). Make it specific ' +
+            'enough that a real Reddit post can be matched to it.\n' +
+            'EXAMPLE OUTPUT (a tool that finds customers on Reddit):\n' +
+            '{"supply_side": "watches Reddit for people already asking for the kind ' +
+            'of product you sell and surfaces them as ranked leads", ' +
+            '"demand_side": "Indie founders and first-time SaaS/app builders who ' +
+            'have a product and are looking for their first customers on Reddit — ' +
+            'early-stage, no big ad budget, no sales team. Not: established ' +
+            'companies with working acquisition systems", ' +
+            '"core_friction": "manually searching Reddit for people who want what ' +
+            'I built is slow and noisy — most threads off-target, the few ' +
+            'high-intent ones get buried", ' +
+            '"demand_pain": "I spent a weekend manually scrolling r/startups and ' +
+            'r/SaaS looking for anyone asking for a tool like mine — mostly noise. ' +
+            'I looked at GummySearch and Syften but they are too expensive before ' +
+            'I have revenue. I want something that watches Reddit for me and ' +
+            'surfaces only the threads where someone is actually asking for what ' +
+            'I built"}\n' +
             'Reply ONLY with a JSON object (no markdown), keys exactly: ' +
             'supply_side, demand_side, core_friction, demand_pain. Values are ' +
             'concise plain-text (no bullets). Use the same language as the product ' +
