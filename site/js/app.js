@@ -1991,13 +1991,10 @@
       '</div>' +
       '<div class="wbtop-ops">' +
       '<button class="btn ghost sm" id="wb-refresh">' + esc(T('wb.refresh')) + '</button>' +
-      '<button class="btn ghost sm" id="wb-back">' + esc(T('lead.back')) + '</button>' +
       '<button class="btn ghost danger sm" id="wb-cancel">' + esc(T('sub.cancel')) + '</button>' +
       '</div>';
     var rf = $('wb-refresh');
     if (rf) rf.addEventListener('click', refreshCurrentSub);
-    var bb = $('wb-back');
-    if (bb) bb.addEventListener('click', function () { backToSubs(); });
     var cb = $('wb-cancel');
     if (cb) cb.addEventListener('click', handleCancelSub);
     updateWbTabCounts();
