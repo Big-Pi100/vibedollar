@@ -178,6 +178,8 @@
 
 **2026-09-06 A（限流优化——批量工具）**：用户裁决实施 A 方案。事实链：starter 10 req/60s 全工具共享 + 前端把逐条 `keyword_add` 当细粒度操作（编排 14 词=14 次调用）+ 全局串行链 → 开订阅必撞窗。落地：`vibe_keyword_add_batch`（§3.4）——Web 编排器三处逐词循环（初始词/缺口扩词/手动优化）+ 营销 seed 全部改 1 次批量调用；SKILL 双语工具表补行 + README 注明；双副本 d925aee 部署重启 + 公网 live 验证（复活/INSERT 双路径 added=2）。
 
+**2026-09-06 裁定①核实（计费链路——非断裂）**：早期"creem→internal_api→sqlite 0 行→付费失效(P0)"假说核实为**不成立**：internal_api 服务器版 = 双后端 `_connect()` + systemd drop-in `pg.conf`（DB_MODE=postgres）→ 生产 set_tier/add_credit 走 `db_conn()` **写 PG**（与 v3 同库，api_keys/credit_logs/subscriptions 三表齐）；08-21 唯一 creem checkout.completed → add_credit 200×2 → PG credit_logs 落账（端到端实证）。08-21 后零 webhook/零 internal 调用 → **无真实付费客户（非静默失败）**。同日 db.py PG-only（e2dfc48）移除 SQLite 双后端；sqlite 遗留盘点见 `docs/sqlite-legacy-inventory-20260906.md`。遗留噪音：每小时 `/creem/checkout` 422（来源待确认）。
+
 ## 9. 文档索引（整合后）
 
 - 本文 = 目标架构主文档（唯一入口）

@@ -1,19 +1,28 @@
 # SQLite 遗留盘点（2026-09-06，只盘点不删改）
 
-> 背景：db.py 已 PG-only（e2dfc48）。本盘点回答"还有谁在碰 sqlite / mcp_store.db / marketing.db"，区分**可归档遗留**与**仍在跑的业务路径（需裁定）**。结论先行：**"生产纯 PG" 只对 vibedollar v3 数据层成立**；支付/内部 tier 路径（internal_api / creem_payment）代码仍是 sqlite 直连，服务器上 mcp_store.db（317MB）9-05 仍有写入——**这一块是否仍为 sqlite 事实源，需单独裁定**，未核实前不能宣称全栈无 sqlite。
+> 背景：db.py 已 PG-only（e2dfc48）。本盘点回答"还有谁在碰 sqlite / mcp_store.db / marketing.db"，区分**可归档遗留**与**仍在跑的业务路径（需裁定）**。
+
+## ✅ 裁定①核实结论（2026-09-06 追加——非计费断裂）
+
+- **internal_api 已是双后端**：`_connect()` 在 `VIBEDOLLAR_DB_MODE=postgres` 走 `db_conn()`；服务有 systemd drop-in `pg.conf` 注入 PG env → **生产 set_tier/add_credit 写 PG**（与 v3 同库）。服务器版与 repo 内容一致（早前 hash 差异为 CRLF 假象）。
+- PG 侧 `api_keys / credit_logs / subscriptions` 三表齐，SQL 可直接跑。
+- **端到端实证**：08-21 唯一一次 creem `checkout.completed`（welcome_credit，key `vibedollar_088f…`）→ internal `add_credit 200×2` → PG `credit_logs` 6 行落账。
+- 08-21 后零 webhook / 零 internal 调用 → **无真实交易 = 尚无 v3 付费客户（非"付费静默失败"）**；08-12 曾有一次 pro 尝试（GET checkout 302，key `vibedollar_54162…` 不在 PG、无 completed 事件）。
+- 原"断裂 P0"假说基于 P1（`5e5e642`）之前的纯 sqlite 代码——**不成立**，internal_api 无需改码。
+- 遗留噪音：09-05 起每小时 `POST /creem/checkout` 422（malformed body、直连 :8780 不经 nginx、来源显示本机公网 IP）——调用方待确认，不影响正确性。
 
 ---
 
-## A. 仍在跑的业务路径——sqlite 直连（⚠️ 需裁定，勿归档）
+## A. 支付/tier 路径（2026-09-06 裁定①核实后——状态更新，勿再判"sqlite 直连"）
 
-| 位置 | 用途 | 证据 | 现状/风险 |
-|---|---|---|---|
-| `internal_api.py`（服务 active :8771）| set_tier 写 subscriptions（sqlite `sqlite3.connect(DB_PATH)` L177/199）| 服务由 drop-in pg.conf 注入 PG 环境——但代码**不读 db_conn**，直连 sqlite 文件 | 若仍被支付回调调用：写 sqlite 的 api_keys/subscriptions 与 PG 里 v3 读的 api_keys 是否同一事实源？**两套 api_keys 表象**——需核实 internal_api 服务器版是否与 repo 漂移（srv hash d1ccf85… 待与 repo 比对）|
-| `creem_payment/subscriptions_store.py` | Creem webhook 状态类更新（cancelled/past_due/unpaid/expired）→ mcp_store.db | 服务 vibedollar-creem active；`sqlite3.connect` L36/44 | creem_events.db mtime 08-21（久未写）——近期少触发；订阅状态事实源归属待核实 |
-| `creem_payment/events_store.py` | creem webhook 事件流水 → 自身 creem_events.db | sqlite | 事件流水库（独立，可保留）|
-| `payment/db.py` / `scripts/reconcile_orders.py` | 境内微信支付 store（sqlite `payment/…`）| sqlite | 境内网关是否还部署/运行？若停用→归档候选 |
-| `scripts/reconcile_creem.py` | 对账（默认 sqlite mcp_store.db；有 PG 模式分支 L51）| R25 双后端 | 手工运维工具；触发时按 env 走哪边需确认 |
-| `scripts/outreach_mail.py` | 发件落库（已改 db_conn 双后端，注释 L159 历史 sqlite）| 现走 PG | 无需处理 |
+| 位置 | 实际数据层（实证）| 说明 |
+|---|---|---|
+| `internal_api.py`（active :8771）| **PG**：`_connect()` 双后端 + drop-in pg.conf → `db_conn()`；写 PG `api_keys/credit_logs/subscriptions` | 08-21 add_credit 端到端成功实证；无需改码 |
+| `creem_payment/subscriptions_store.py` | 仍 `sqlite3.connect` mcp_store.db（cancelled/past_due… 状态更新）| **遗留死写**：v3 不读 sqlite subscriptions 决策 tier（tier 只读 PG api_keys）→ 无功能影响；可停用/改走 PG 或归档（裁定 2）|
+| `creem_payment/events_store.py` | creem_events.db（独立事件流水）| 保留 |
+| `payment/db.py` / `scripts/reconcile_orders.py` | 境内微信支付 store（sqlite）| 境内网关是否仍部署需业务确认 |
+| `scripts/reconcile_creem.py` | 对账（默认 sqlite mcp_store.db；PG 分支 L51）| 手工工具；按 env 走 |
+| `scripts/outreach_mail.py` | 现走 PG | 无需处理 |
 
 ## B. 明确遗留/一次性——归档候选（安全，建议移 docs/archive/sqlite-legacy-20260906/）
 
@@ -42,13 +51,13 @@
 
 ---
 
-## 待你裁定（按序）
+## 待你裁定（按序，2026-09-06 更新）
 
-1. **A 组支付/tier 路径**：internal_api / creem subscriptions_store 是否仍应写 sqlite mcp_store.db？
-   - 选项 A1：确认停用/不再被调用 → 归 B 归档，mcp_store.db 冻结备份
-   - 选项 A2：仍在用 → 需排"tier/订阅状态迁 PG"（internal_api 改 db_conn PG + creem store 改 PG/经 mcp 工具），完成才可真·全 PG
-2. **B 组归档**：确认清单后执行 `git mv` 到 docs/archive/（沿用此前归档惯例，先备份）
-3. **C 组清理**：死 DB_PATH 常量 + service 文件 VIBEDOLLAR_DB 行——是否本次顺手清
-4. 服务器 mcp_store.db 317MB：备份后冻结/移除策略
+1. ✅ **裁定①（内部 tier 路径）已核实**：internal_api = PG（drop-in pg.conf + 双后端），08-21 端到端实证——**无断裂、无需 A2 改码**。
+2. **creem subscriptions_store 死写**：不再被 v3 消费（tier 只读 PG）→ 选项：停用调用 / 改走 PG / 归档（建议随 B 组一起处置，先确认 creem 是否还有新订阅要管）。
+3. **B 组归档**：确认清单后执行 `git mv` 到 docs/archive/（沿用备份→归档惯例）。
+4. **C 组清理**：死 DB_PATH 常量 + service 文件 VIBEDOLLAR_DB 行——是否本次顺手清。
+5. 服务器 mcp_store.db（317MB）：备份后冻结/移除策略。
+6. **待确认（非阻断）**：每小时 `POST /creem/checkout` 422 的调用方来源；sqlite 31 老用户承接是否立项。
 
-（本盘点未删改任何文件。）
+（本盘点未删改任何文件；仅追加核实结论与状态更新。）
