@@ -635,22 +635,34 @@ def count_posts() -> dict:
         c.close()
 
 
-def fts_match(query: str, sub: str | None = None, limit: int = 50) -> list[dict]:
+def fts_match(query: str, sub: str | None = None, limit: int = 50,
+              mode: str = "loose") -> list[dict]:
     """FTS5 匹配 (v3.2: M4 产品侧匹配用)。sub 限定时加普通列过滤。
     (2026-08-19 M4: 补 url 字段 — 缺 url 导致 lead_pool 空 url 撞 UNIQUE)
     2026-08-21 Review K2 修复: 含单引号词 (it's/don't) 导致 FTS5 语法错 →
     用双引号包裹为短语匹配 (FTS5 字符串字面量用双引号)
     2026-08-22 修复: 双引号=精确短语 (要求词连续), 帖子标题词常分散
     (formula ... in Excel) → 匹配 0。普通多词改空格 AND (FTS5 隐式 AND),
-    仅含单引号词才包裹短语。"""
+    仅含单引号词才包裹短语。
+    2026-09-06 (管线质量闭环 B): mode 参数 — PG 用词距匹配收紧召回面。
+      'phrase' = phraseto_tsquery (核心词必须在原文相邻 — Airbender 类
+                 正文含单高频词不再命中; 355 实证: high+intent 分散即中)
+      'loose'  = websearch_to_tsquery (现状 AND 放宽 — 兼容旧调用, 兜底层)
+    """
     # R35 (2026-08-27 V2 复兴阶段 1-a): PG 分支用 tsv @@ 替代 FTS5 —
     # 词驱动库内匹配恢复 (B1 废弃 → 恢复 — Plan C 打分主路径前置)。
     # 返回契约与 SQLite 分支一致 (post_id/sub/title/body/score/created_utc/url)。
     # 注意: SQL 字符串内不写注释 (R35 # 教训) — 注释放 Python。
     if is_pg():
-        _sql = ("SELECT p.post_id, p.sub, p.title, p.body, p.score, "
-                "p.created_utc, p.url FROM post_store p "
-                "WHERE p.tsv @@ websearch_to_tsquery('english', %s)")
+        if mode == "phrase":
+            # <-> 词距 2 (相邻±1) — 核心短语紧邻才算命中 (防单词误召回)
+            _sql = ("SELECT p.post_id, p.sub, p.title, p.body, p.score, "
+                    "p.created_utc, p.url FROM post_store p "
+                    "WHERE p.tsv @@ phraseto_tsquery('english', %s)")
+        else:
+            _sql = ("SELECT p.post_id, p.sub, p.title, p.body, p.score, "
+                    "p.created_utc, p.url FROM post_store p "
+                    "WHERE p.tsv @@ websearch_to_tsquery('english', %s)")
         _args = [query]
         if sub:
             # 兼容带/不带 r/ 前缀 (anchor_subs 多来源格式不一)

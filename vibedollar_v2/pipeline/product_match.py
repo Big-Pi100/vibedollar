@@ -146,8 +146,24 @@ def match_posts(product_id: int, kws: list[str], limit: int = SCORE_BUDGET,
 
     v5.0 (2026-08-20 用户定稿): sub_id 给定时排除已评分帖子 (scored_posts),
     防每轮重复打分已评过的候选 (弱帖 <20 不入池 → 之前无限重评)。
+    2026-09-06 (管线质量闭环 B): entity 词先 phrase (核心词相邻) 匹配 —
+    防单高频词误召回 (355 实证: high+intent 分散即中 Airbender); phrase
+    命中不足再用 loose (kw_query 2词 AND) 补足 — 保召回不缩水。
     """
     from vibedollar_v2.pipeline import post_store
+    # 词类型映射 (entity 词 phrase 优先 — 客户语境名词短语应相邻出现)
+    kw_types: dict[str, str] = {}
+    try:
+        c = _conn()
+        try:
+            for r in c.execute(
+                "SELECT kw, kw_type FROM product_keywords WHERE product_id=? "
+                "AND status IN ('active','monitor')", (product_id,)).fetchall():
+                kw_types[r[0]] = r[1] or "tail"
+        finally:
+            c.close()
+    except Exception:  # noqa: BLE001 — 类型读取失败 → 全 loose (兼容)
+        pass
     seen: dict[str, dict] = {}
     scored: set[str] = set()
     if sub_id is not None:
@@ -161,14 +177,30 @@ def match_posts(product_id: int, kws: list[str], limit: int = SCORE_BUDGET,
         # 2026-08-22: 词表词长短语 FTS5 匹配 0 (帖不含完整短语) →
         # 用核心短语匹配 (与词搜入库口径一致, 词搜/匹配闭环)
         from vibedollar_v2.pipeline.kw_utils import kw_query
-        for p in post_store.fts_match(kw_query(kw), limit=MATCH_LIMIT_PER_KW):
-            pid = p["post_id"]
-            if pid in seen:
-                continue
-            if p.get("url") in scored:
-                continue  # 已评分 (含弱帖) → 跳过
-            p["kw"] = kw  # 来源词 (归因)
-            seen[pid] = p
+        core_q = kw_query(kw)
+        _matched = 0
+        # B: entity/comment 词 phrase 优先 (客户语境词紧邻 — 高精度召回层)
+        if kw_types.get(kw) in ("entity", "comment"):
+            for p in post_store.fts_match(core_q, limit=MATCH_LIMIT_PER_KW,
+                                          mode="phrase"):
+                pid = p["post_id"]
+                if pid in seen:
+                    continue
+                if p.get("url") in scored:
+                    continue  # 已评分 (含弱帖) → 跳过
+                p["kw"] = kw  # 来源词 (归因)
+                seen[pid] = p
+                _matched += 1
+        # 兜底: phrase 不足 (长尾词天然分散 / 冷词库) → loose AND 补足
+        if _matched < 3:
+            for p in post_store.fts_match(core_q, limit=MATCH_LIMIT_PER_KW):
+                pid = p["post_id"]
+                if pid in seen:
+                    continue
+                if p.get("url") in scored:
+                    continue  # 已评分 (含弱帖) → 跳过
+                p["kw"] = kw  # 来源词 (归因)
+                seen[pid] = p
     return sorted(seen.values(), key=lambda x: x.get("score") or 0,
                   reverse=True)[:limit]
 
