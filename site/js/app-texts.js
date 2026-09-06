@@ -132,10 +132,10 @@ window.VibeLangTexts = {
   'eng.goBtn': { zh: "▶ 开始评分", en: "▶ Start scoring" },
   'eng.pauseBtn': { zh: "暂停", en: "Pause" },
   // 2026-09-06 账号级评分队列 (侧栏)
-  'q.title': { zh: "自动评分队列", en: "Auto-score queue" },
+  'q.title': { zh: "自动线索抓取", en: "Auto lead processing" },
   'q.start': { zh: "▶ 开始", en: "▶ Start" },
   'q.pause': { zh: "暂停", en: "Pause" },
-  'q.started': { zh: "队列已启动 — 限流预算内跨订阅评分", en: "Queue started — scoring across subs within the rate budget" },
+  'q.started': { zh: "已启动 — 预算内跨订阅自动领取→评分→提交", en: "Started — auto claiming/scoring across subs within budget" },
   'q.paused': { zh: "已暂停", en: "Paused" },
   'q.running': { zh: "运行中", en: "Running" },
   'q.subs': { zh: "订阅", en: "subs" },

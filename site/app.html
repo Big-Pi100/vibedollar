@@ -464,10 +464,10 @@
           <div class="eng-hint" data-i18n="eng.sideHint"></div>
         </div>
       </div>
-      <!-- 自动评分队列 (2026-09-06 路线1: 账号级 — 与视图解耦, 限流预算排程) -->
+      <!-- 自动线索抓取 (2026-09-06 路线1: 账号级 — 领取→评分→提交, 限流预算排程) -->
       <div class="side-queue" id="sideQueue">
         <div class="side-queue-hd">
-          <span class="t-mono" data-i18n="q.title">Auto score queue</span>
+          <span class="t-mono" data-i18n="q.title">Auto lead processing</span>
           <button class="btn sm" id="qToggle" data-i18n="q.start">Start</button>
         </div>
         <div class="side-queue-status" id="qStatus">—</div>
@@ -661,11 +661,11 @@
   <div class="dbody" id="dBody"></div>
 </aside>
 
-<script src="/js/app-texts.js?v=20260906n"></script>
+<script src="/js/app-texts.js?v=20260906o"></script>
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830c"></script>
-<script src="/js/app.js?v=20260906n"></script>
+<script src="/js/app.js?v=20260906o"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (window.VibeLang) window.VibeLang.apply(window.VibeLang.get(), false);
