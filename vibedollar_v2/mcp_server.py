@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
-2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 25 个)。
+2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 26 个)。
 
-工具面 (25 个 — 按职责分组):
+工具面 (26 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
                   vibe_submit_score / vibe_score_discuss / vibe_delivered(+get_delivered)
-  误杀回收 2:   vibe_rejected / vibe_recover_lead        (2026-09-05 回收闭环)
+  误杀回收 3:   vibe_rejected(+include_body 列表去正文) / vibe_rejected_body(详情按需取) /
+                  vibe_recover_lead        (2026-09-05 回收闭环; 09-06 A 首拉提速)
   词表管理 4:   vibe_keywords / vibe_keyword_add(source manual|auto) /
                   vibe_keyword_add_batch (批量 — 编排器/营销逐条→1 次, 限流窗友好) /
                   vibe_keyword_remove(force 编排器停 auto)   (2026-09-05 编排器)
@@ -1366,6 +1367,7 @@ def vibe_rejected(
     subscription_id: int = 0,
     limit: int = 100,
     offset: int = 0,
+    include_body: bool = True,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """回收列表 (2026-09-06 管道持久化): 列出被引擎判不相关 (rejected)
@@ -1374,6 +1376,10 @@ def vibe_rejected(
     subscription_id (可选): 只列该订阅; 0/缺省返回全部。
     引擎 reason/score 取该候选最近一次 vibe_submit_score 回传
     (scoring_feedback.user_reason/user_score)。
+
+    include_body (2026-09-06 A): 列表默认含完整正文 (历史兼容)。前端回收
+    列表传 false — 只回 220 字预览, 详情正文用 vibe_rejected_body 按需取
+    (500 条 × ≤40k 全文 = 单次十几 MB 传输 → 首拉 20s 卡顿根因)。
     """
     key = _require_auth(headers)
     conn = _init_db()
@@ -1385,9 +1391,11 @@ def vibe_rejected(
             params.append(int(subscription_id))
         cap = min(int(limit) or 100, 500)
         off = int(offset) or 0
+        # 2026-09-06 A: 列表不含正文时用 substr 预览 (SQLite/PG 双兼容)
+        body_col = "lp.body" if include_body else "substr(lp.body,1,220)"
         rows = conn.execute(
-            "SELECT lp.id, lp.url, lp.title, lp.body, lp.subreddit, lp.kw_type, "
-            "lp.delivered_at, lp.kw, "
+            "SELECT lp.id, lp.url, lp.title, " + body_col + ", lp.subreddit, "
+            "lp.kw_type, lp.delivered_at, lp.kw, "
             "(SELECT sf.user_reason FROM scoring_feedback sf "
             "  WHERE sf.lead_id=lp.id AND sf.api_key=lp.api_key "
             "  ORDER BY sf.scored_at DESC, sf.id DESC LIMIT 1) AS reason, "
@@ -1405,15 +1413,46 @@ def vibe_rejected(
                     _pid = r[1].split("/comments/")[1].split("/")[0]
             except Exception:  # noqa: BLE001
                 pass
-            out.append({
+            item = {
                 "id": r[0], "url": r[1] or "", "title": r[2] or "",
-                "body": (r[3] or "")[:40000], "subreddit": r[4] or "",
+                "body": "", "subreddit": r[4] or "",
                 "kw_type": r[5] or "tail", "post_id": _pid,
                 "rejected_at": r[6], "kw": r[7] or "",
                 "reason": r[8] or "", "score": r[9] if r[9] is not None else 0,
-            })
+            }
+            if include_body:
+                item["body"] = (r[3] or "")[:40000]
+            else:
+                item["body_preview"] = (r[3] or "")[:220]
+            out.append(item)
         return {"ok": True, "data": {"rejected": out,
                 "count": len(out)}, "message": "回收列表 (rejected)"}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_rejected_body(
+    lead_id: int,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """回收候选详情正文 (2026-09-06 A): 列表去正文后按需取单条全文。
+
+    lead_id: 回收列表条目 id (vibe_rejected 返回)。仅限归属自己的
+    rejected 候选; 非 rejected/非归属 → 拒绝。
+    """
+    key = _require_auth(headers)
+    conn = _init_db()
+    try:
+        row = conn.execute(
+            "SELECT body, url, title, subreddit FROM lead_pool "
+            "WHERE id=? AND api_key=? AND status='rejected'",
+            (int(lead_id), key)).fetchone()
+        if not row:
+            return _err("回收候选不存在或不属于你", "check lead_id from vibe_rejected")
+        return {"ok": True, "lead_id": int(lead_id),
+                "body": (row[0] or "")[:40000], "url": row[1] or "",
+                "title": row[2] or "", "subreddit": row[3] or ""}
     finally:
         conn.close()
 

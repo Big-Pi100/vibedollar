@@ -355,6 +355,7 @@
       applyLang();
       return;
     }
+    wbRestore(); // 2026-09-06 B: 会话恢复工作台缓存 (F5 不重拉)
     var cached = cachedDash();
     if (cached) {
       state.balance = cached.balance || null;
@@ -441,6 +442,13 @@
     try {
       sessionStorage.removeItem(KEY_STORAGE);
       sessionStorage.removeItem(DASH_CACHE_KEY);
+      // 2026-09-06 B: 清本账号工作台缓存持久化 (前缀 v = vibedollar_wbc_)
+      var rem = [];
+      for (var i = 0; i < sessionStorage.length; i++) {
+        var k = sessionStorage.key(i);
+        if (k && k.indexOf('vibedollar_wbc_') === 0) rem.push(k);
+      }
+      rem.forEach(function (k) { sessionStorage.removeItem(k); });
     } catch (e) { /* ignore */ }
     var ak = $('auth-key');
     if (ak) ak.value = '';
@@ -1020,7 +1028,7 @@
     if (!s || !(eng.cfg && eng.cfg.key)) return { ok: false, empty: true };
     var claim = await claimBatch(sid);
     if (!claim) return { ok: false, empty: true };
-    if (claim.stats) qStoreStats(sid, claim.stats);
+    if (claim.stats) { qStoreStats(sid, claim.stats); wbPersist(); } // 2026-09-06 B
     var batch = claim.batch || [];
     if (!batch.length) return { ok: true, empty: true, waiting: claim.waiting };
     // 供需注入用该订阅自己的 sd_json (非当前视图也能评)
@@ -1217,6 +1225,7 @@
       if (wbTab === 'related') renderRelatedPane();
       updateWbTabCounts();
     }
+    if (addedAny) wbPersist(); // 2026-09-06 B
   }
 
   // 领取一批: 返回 {batch:[lead…], stats, locked, waiting} | null
@@ -1274,6 +1283,7 @@
       addedAny = true;
     });
     if (addedAny && isCur) renderRecyclePane();
+    if (addedAny) wbPersist(); // 2026-09-06 B
   }
 
   async function recoverLead(id) {
@@ -1294,6 +1304,7 @@
         toast(T('recycle.recovered'), 'ok');
         renderRecyclePane();
         renderWorkbenchHead();
+        wbPersist(); // 2026-09-06 B
         // 恢复后重新进入闸门 (sent) — 有引擎配置则自动续评
         if (eng.cfg && eng.cfg.key && !eng.running) qStart();
       } else {
@@ -2393,6 +2404,51 @@
     return state.wbCache[sid];
   }
 
+  // ── 2026-09-06 B: 工作台缓存会话持久化 (F5/重开不重拉) ──
+  // sessionStorage per account — 关标签清 (每标签会话); 持久化去掉 body
+  // (详情按需取), 保留 preview/stats。
+  var WBC_KEY_PREFIX = 'vibedollar_wbc_';
+  function wbPersist() {
+    try {
+      if (!state.apiKey) return;
+      var out = {};
+      Object.keys(state.wbCache).forEach(function (sid) {
+        var e = state.wbCache[sid];
+        if (!e) return;
+        var strip = function (arr) {
+          return (arr || []).map(function (r) {
+            var o = {};
+            Object.keys(r).forEach(function (k) { if (k !== 'body') o[k] = r[k]; });
+            return o;
+          });
+        };
+        out[sid] = {
+          delivered: strip(e.delivered), recycled: strip(e.recycled),
+          dState: e.dState === 'ok' ? 'ok' : 'idle',
+          rState: e.rState === 'ok' ? 'ok' : 'idle',
+          at: e.at || 0,
+        };
+        if (e.stats) out[sid].stats = e.stats;
+      });
+      sessionStorage.setItem(WBC_KEY_PREFIX + state.apiKey, JSON.stringify(out));
+    } catch (e) { /* 存储满等忽略 */ }
+  }
+  function wbRestore() {
+    try {
+      if (!state.apiKey) return;
+      var raw = sessionStorage.getItem(WBC_KEY_PREFIX + state.apiKey);
+      if (!raw) return;
+      var c = JSON.parse(raw) || {};
+      Object.keys(c).forEach(function (sid) {
+        var e = c[sid];
+        if (!e || !Array.isArray(e.delivered) || !Array.isArray(e.recycled)) return;
+        e.dState = e.dState === 'ok' ? 'ok' : 'idle';
+        e.rState = e.rState === 'ok' ? 'ok' : 'idle';
+        state.wbCache[sid] = e;
+      });
+    } catch (e) { /* 坏数据忽略 */ }
+  }
+
   // 手动刷新: 强制重拉当前订阅两列表 (缓存覆盖)
   function refreshCurrentSub() {
     var s = state.curSub;
@@ -2419,7 +2475,8 @@
     if (!sid) return;
     if (state.curSub && state.curSub.id === sid) state.wbRecState = 'loading';
     try {
-      var r = await call('vibe_rejected', { subscription_id: sid, limit: 500 });
+      // 2026-09-06 A: 列表不带全文 (include_body=false) — 详情正文按需取
+      var r = await call('vibe_rejected', { subscription_id: sid, limit: 500, include_body: false });
       if (!r || !r.ok) { throw new Error((r && (r.error || r.error_en)) || 'bad resp'); }
       var rows = (r.data && r.data.rejected) || [];
       var entry = wbEntry(sid);
@@ -2427,6 +2484,7 @@
         return {
           id: x.id, title: x.title || '(untitled)', url: x.url || '',
           subreddit: x.subreddit || '?', body: x.body || '',
+          body_preview: x.body_preview || '',
           reason: x.reason || '', score: x.score != null ? x.score : 0,
           found_at: x.rejected_at || '', kw_type: x.kw_type || 'tail',
           kw: x.kw || '', recovered_at: null,
@@ -2440,6 +2498,7 @@
         renderRecyclePane();
         updateWbTabCounts();
       }
+      wbPersist(); // 2026-09-06 B: 会话持久化 (F5 不重拉)
     } catch (e) {
       wbEntry(sid).rState = 'err';
       if (state.curSub && state.curSub.id === sid) {
@@ -2477,6 +2536,7 @@
         renderWorkbenchHead();
         updateWbTabCounts();
       }
+      wbPersist(); // 2026-09-06 B: 会话持久化 (F5 不重拉)
     } catch (e) {
       wbEntry(sid).dState = 'err';
       if (state.curSub && state.curSub.id === sid) {
@@ -2612,6 +2672,7 @@
       var r = await call('vibe_mark_leads', { lead_ids: [did], outcome: outcome });
       if (r && r.ok) {
         toast(T('lead.outcomeOk'), 'ok');
+        wbPersist(); // 2026-09-06 B
       } else {
         throw new Error((r && (r.error || r.error_en)) || 'bad resp');
       }
@@ -2661,7 +2722,8 @@
         var kwLbl = kwType === 'competitor' ? T('lead.kwCompetitor') : (kwType === 'comment' ? T('lead.kwComment') : T('lead.kwTail'));
         var kwDotCls = kwType === 'competitor' ? 'competitor' : (kwType === 'comment' ? 'comment' : 'tail');
         var reason = l.reason || '';
-        var bodyPreview = l.body ? String(l.body).slice(0, 200) : '';
+        // 2026-09-06 A: 列表无全文 — 卡预览用后端 body_preview (220) 或本会话全文
+        var bodyPreview = (l.body_preview || l.body || '').slice(0, 200);
         return '<div class="lead" data-id="' + l.id + '">' +
           '<div class="lead-main">' +
           '<div class="lead-top">' +
@@ -2701,6 +2763,7 @@
     var kwType = lead.kw_type || 'tail';
     var kwLbl = kwType === 'competitor' ? T('lead.kwCompetitor') : (kwType === 'comment' ? T('lead.kwComment') : T('lead.kwTail'));
     $('dTitle').textContent = lead.title || '(untitled)';
+    var hasBody = !!lead.body;
     $('dBody').innerHTML =
       '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">' +
       '<span class="tag sub">r/' + esc(lead.subreddit || '?') + '</span>' +
@@ -2711,7 +2774,8 @@
       '</div>' +
       (lead.url ? '<div class="fld">' + esc(T('lead.openReddit')) + '</div><div><a href="' + esc(normUrl(lead.url)) + '" target="_blank" rel="noopener">' + esc(normUrl(lead.url)) + '</a></div>' : '') +
       (lead.reason ? '<div class="fld">' + esc(T('lead.reason')) + '</div><pre class="body" style="color:var(--muted);font-size:12.5px">' + esc(lead.reason) + '</pre>' : '') +
-      '<div class="fld">' + esc(T('lead.body')) + '</div><pre class="body">' + esc(lead.body || T('lead.noBody')) + '</pre>' +
+      '<div class="fld">' + esc(T('lead.body')) + '</div><pre class="body" id="dRecBody">' +
+      (hasBody ? esc(lead.body) : esc(T('wb.loading'))) + '</pre>' +
       '<div class="row"><button class="btn warn sm" id="d-recover">↺ ' + esc(T('recycle.recover')) + '</button></div>';
     var rb = $('d-recover');
     if (rb) rb.addEventListener('click', function () {
@@ -2719,6 +2783,21 @@
       recoverLead(lead.id);
     });
     openDrawer();
+    // 2026-09-06 A: 列表无全文 → 详情按需取 (vibe_rejected_body)
+    if (!hasBody && lead.id) {
+      call('vibe_rejected_body', { lead_id: lead.id }).then(function (r) {
+        var el = $('dRecBody');
+        if (!el) return; // 抽屉已关
+        if (r && r.ok) {
+          el.textContent = r.body || T('lead.noBody');
+        } else {
+          el.textContent = T('lead.noBody');
+        }
+      }).catch(function () {
+        var el = $('dRecBody');
+        if (el) el.textContent = T('lead.noBody');
+      });
+    }
   }
 
   // ── 取消订阅 ─────────────────────────────────────────
