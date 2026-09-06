@@ -55,9 +55,9 @@
 
 1. ✅ **裁定①（内部 tier 路径）已核实**：internal_api = PG（drop-in pg.conf + 双后端），08-21 端到端实证——**无断裂、无需 A2 改码**。
 2. ✅ **sqlite 31 老用户**：用户确认**全为测试账号，不迁移**（项目已关闭，见 legacy-users-migration-project-20260906.md）。
-3. ⏳ **creem subscriptions_store 死写/迁 PG**：潜在 P0（取消/欠费后 PG 订阅行 status 不更新 → tier 不降级）——是否与清理批次一起排。
-4. **B 组归档**：确认清单后执行 `git mv` 到 docs/archive/（沿用备份→归档惯例）。
-5. **C 组清理**：死 DB_PATH 常量 + service 文件 VIBEDOLLAR_DB 行——是否本次顺手清。
-6. 服务器 mcp_store.db（317MB）：纯测试数据 → 备份后冻结/移除策略。
+3. ⏳ **creem subscriptions_store 迁 PG**（潜在 P0：取消/欠费后 PG 订阅行 status 不更新 → tier 不降级）——用户已裁定"排"，dry-run 预检清单见 `creem-subscriptions-store-pg-plan-20260906.md`，待审后执行。
+4. ✅ **B 组归档已执行**（`8a91bc6`）：6 个一次性 sqlite 脚本 git mv → `docs/archive/sqlite-legacy-20260906/`；qa_* 与 test_compat_bridge 留档待裁。
+5. ✅ **C 组清理已执行**（`8a91bc6`）：18 个 vibedollar_v2 模块死 `DB_PATH` 常量清零（py_compile 全过、零残留）+ deploy service 模板 `VIBEDOLLAR_DB` 行移除（mcp 保留 V3_SWITCH）；服务器已同步 + 重启 + MCP 冒烟通过。
+6. ✅ **服务器 mcp_store.db 冻结**（2026-09-06）：tar 备份 `backup/sqlite-freeze-20260906/mcp_store.db-20260906.tgz`（141MB）→ 改名 `data/mcp_store.db.frozen-20260906`（纯测试/老 sqlite 数据；creem 下次事件/重启会自建空文件——无害，与 #3 一并治理）。
 
 （本盘点未删改任何文件；仅追加核实结论与状态更新。）
