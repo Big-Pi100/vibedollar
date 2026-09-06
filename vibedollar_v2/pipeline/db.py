@@ -1,43 +1,37 @@
-"""V3 核心 DB 抽象 (2026-08-24 P1: SQLite/PG 双后端)。
+"""V3 核心 DB 抽象 (2026-09-06 大清理: 移除 SQLite 双后端 — 仅 PG)。
+
+历史: v1 起 SQLite 单库; 2026-08-24 P1 起双后端 (VIBEDOLLAR_DB_MODE 切换),
+方言兼容桥把 SQLite 风格 SQL 转 PG — 方言差异多次事故 + 默认 sqlite 导致
+cron 脚本 (如 sub_operator 退订) 静默连旧 sqlite 文件读空数据。
+2026-09-06 大清理: 生产/营销/工具全部 PG — db_conn() 恒 PG (psycopg2 池),
+保留最小 PG 规范化 (非"双模式"): ? → %s / 字面量 % 转义 /
+INSERT OR IGNORE|REPLACE → ON CONFLICT DO NOTHING / AUTOINCREMENT→BIGSERIAL /
+PRAGMA table_info|index_list → information_schema (迁移在建表路径仍需要) /
+吞掉 journal_mode 与 FTS VIRTUAL TABLE (旧 SQLite 专属语句 — 不再执行)。
 
 用法: from vibedollar_v2.pipeline.db import db_conn
-  db_conn() → sqlite3.Connection 或 psycopg2 connection (环境变量切换)
-方言转换: INSERT OR IGNORE→ON CONFLICT / AUTOINCREMENT→SERIAL /
-  PRAGMA→information_schema / LIKE→ILIKE (适配层)
-
-环境变量:
-  VIBEDOLLAR_DB_MODE=sqlite|postgres (默认 sqlite — 平滑切换)
-  VIBEDOLLAR_PG_DSN=postgresql://user:pass@host/db (PG 模式)
+环境变量: VIBEDOLLAR_PG_DSN (默认 postgresql://vibedollar:***@127.0.0.1:5432/vibedollar)
 """
 import os
 
-_MODE = os.environ.get("VIBEDOLLAR_DB_MODE", "sqlite")
 _PG_DSN = os.environ.get(
     "VIBEDOLLAR_PG_DSN",
     "postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar",
 )
-_SQLITE_PATH = os.environ.get("VIBEDOLLAR_DB", "/opt/vibedollar/data/mcp_store.db")
 
 
 def db_conn():
-    """返回 DB 连接 (sqlite3 或 PgConn 兼容桥, 按模式)。"""
-    if _MODE == "postgres":
-        return PgConn(_PG_DSN)
-    import sqlite3
-
-    conn = sqlite3.connect(_SQLITE_PATH, timeout=15)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    return conn
+    """返回 PG 连接 (PgConn 兼容桥 — 恒 PG, 不再有 sqlite 分支)。"""
+    return PgConn(_PG_DSN)
 
 
 def is_pg() -> bool:
-    return _MODE == "postgres"
+    return True
 
 
 def placeholder(n: int = 1) -> str:
-    """参数占位符: sqlite ? / pg %s。"""
-    return "%s" if is_pg() else "?"
+    """参数占位符 (PG: %s — 由 _pg_sql 归一, 调用方可用 ? 或 %s)。"""
+    return "%s"
 
 
 def commit(conn) -> None:
@@ -45,23 +39,23 @@ def commit(conn) -> None:
 
 
 def dialect_sql(sql: str) -> str:
-    """SQL 方言转换 (INSERT OR IGNORE → ON CONFLICT DO NOTHING)。"""
-    if is_pg():
-        sql = sql.replace("INSERT OR IGNORE INTO", "INSERT INTO")
-        sql = sql.replace("INSERT OR REPLACE INTO", "INSERT INTO")
-        # AUTOINCREMENT → SERIAL 已由建表模板处理 (此层兜底主键)
+    """SQL 方言归一 (PG): INSERT OR IGNORE → ON CONFLICT DO NOTHING。"""
+    sql = sql.replace("INSERT OR IGNORE INTO", "INSERT INTO")
+    sql = sql.replace("INSERT OR REPLACE INTO", "INSERT INTO")
+    # AUTOINCREMENT → SERIAL 已由建表模板处理 (此层兜底主键)
     return sql
 
 
-# ============ PG 兼容桥 (2026-08-24 P1: sqlite3 接口 → psycopg2) ============
-# 目的: 23 文件只改连接函数 (sqlite3.connect → db_conn), SQL 不用动
-#   execute(sql, args) 内部转换: ? → %s / INSERT OR IGNORE → ON CONFLICT
-#   / PRAGMA table_info → information_schema / PRAGMA 其他吞掉 / AUTOINCREMENT → SERIAL
+# ============ PG 兼容桥 (2026-09-06: 仅 PG — sqlite 分支已移除) ============
+# 目的: 既有模块 SQL 不用改 — execute(sql, args) 内部做 PG 归一:
+#   ? → %s / INSERT OR IGNORE → ON CONFLICT DO NOTHING
+#   / PRAGMA table_info → information_schema / 其他 PRAGMA 吞掉 / AUTOINCREMENT → BIGSERIAL
 
 import re as _re
 
 def _convert_sql(sql: str) -> str | None:
-    """SQLite SQL → PG。返回 None = 吞掉 (PRAGMA journal_mode 等)。"""
+    """SQLite 风格 SQL → PG 归一 (仅 PG; 保留迁移需要的 PRAGMA 映射)。
+    返回 None = 吞掉 (journal_mode / FTS VIRTUAL TABLE 等 SQLite 专属 — 不执行)。"""
     s = sql.strip()
     # PRAGMA 处理
     if s.upper().startswith("PRAGMA"):
