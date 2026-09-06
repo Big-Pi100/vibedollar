@@ -843,28 +843,8 @@
     refreshWbTopCtl();
     renderSideEng();
   }
-  // 刷新顶栏: 引擎徽章 + Resume/Pause 切换 (wbHead 由 renderWorkbenchHead 生成后此函数更新状态)
+  // 2026-09-06: 运行状态/控制已移入侧栏队列块 — 此函数仅收尾 (进度条隐藏)
   function refreshWbTopCtl() {
-    var badge = $('engBadge'), go = $('engGo'), pause = $('engPause'), gs = $('engGoSide');
-    var hasCfg = !!(eng.cfg && eng.cfg.key);
-    if (eng.running) {
-      if (go) go.style.display = 'none';
-      if (pause) pause.style.display = '';
-      if (badge) { badge.textContent = '● ' + esc(T('eng.running')); }
-    } else {
-      if (go) go.style.display = hasCfg ? '' : 'none';
-      if (pause) pause.style.display = 'none';
-      if (badge && hasCfg) {
-        var pn = eng.cfg.provider === 'custom' ? 'Custom · ' + esc(eng.cfg.url)
-          : (engProviderById(eng.cfg.provider) || {}).name || eng.cfg.provider;
-        badge.textContent = '✓ ' + esc(pn) + ' · ' + esc(eng.cfg.model);
-      } else if (badge) {
-        badge.textContent = '⚠ ' + esc(T('eng.noSideCfg'));
-      }
-    }
-    if (gs) gs.style.display = hasCfg ? 'none' : '';
-    if (gs && !hasCfg) gs.textContent = '→ ' + esc(T('eng.goSide'));
-    // 2026-09-06 队列: 进度条由批内文本状态取代 (旧管道逐批进度条废弃)
     var prog = $('engProg');
     if (prog) prog.style.display = 'none';
   }
@@ -896,8 +876,6 @@
       if (k) k.value = '';
       var m = $('engModel');
       if (m) m.value = (eng.cfg && eng.cfg.model) || '';
-      var gs2 = $('engGoSide');
-      if (gs2) gs2.style.display = 'none';
       engRender();
     }
   }
@@ -938,18 +916,7 @@
         if (state.curSub && state.curSub.sd_json) engRender();
       });
     });
-    var go = $('engGo');
-    if (go) go.addEventListener('click', function () { qToggle(); });
-    var pause = $('engPause');
-    if (pause) pause.addEventListener('click', function () { qStop(); });
-    var gs = $('engGoSide');
-    if (gs) gs.addEventListener('click', function (e) {
-      e.preventDefault();
-      var f = $('sideEngForm');
-      if (f) { f.style.display = 'block'; engPopulateProviders('deepseek'); }
-      var ek = $('engKey');
-      if (ek) ek.focus();
-    });
+    // 2026-09-06: 队列开始/暂停在侧栏 (账号级) — 旧顶栏 engGo/engPause/engGoSide 绑定移除
   }
 
   // ── 账号级评分队列 (2026-09-06 路线1 — docs/account-scoring-queue-design-20260906.md) ──
@@ -2006,12 +1973,7 @@
     var nSent = st0.sent != null ? st0.sent : 0;
     var nDel = st0.delivered != null ? st0.delivered : 0;
     var nRej = st0.rejected != null ? st0.rejected : 0;
-    var hasCfg = !!(eng.cfg && eng.cfg.key);
-    var pn = hasCfg
-      ? (eng.cfg.provider === 'custom' ? 'Custom · ' + eng.cfg.url
-        : (engProviderById(eng.cfg.provider) || {}).name || eng.cfg.provider)
-      : '';
-    // 顶栏单行: 产品身份 | 库存统计 | 引擎状态+运行控制 | 订阅操作
+    // 顶栏: 产品身份 | 库存统计 | 订阅操作 — 运行状态/控制归侧栏队列块 (账号级)
     head.innerHTML =
       '<div class="wbtop">' +
       '<div class="wbtop-l">' +
@@ -2026,17 +1988,6 @@
       '<div class="mini-stat"><div class="lbl">' + esc(T('lead.relevant')) + '</div><div class="num rel">' + nDel + '</div></div>' +
       '<div class="mini-stat"><div class="lbl">' + esc(T('lead.irrelevant')) + '</div><div class="num irr">' + nRej + '</div></div>' +
       '</div>' +
-      '<div class="wbtop-r">' +
-      '<span class="eng-badge" id="engBadge" title="LLM engine (sidebar)">' +
-      (hasCfg ? '✓ ' + esc(pn) + ' · ' + esc(eng.cfg.model) : esc(T('eng.noSideCfg'))) +
-      '</span>' +
-      '<span class="eng-ctrl" id="engRunCtl">' +
-      (hasCfg
-        ? '<button class="btn ok sm" id="engGo">' + esc(T('eng.goBtn')) + '</button>' +
-          '<button class="btn ghost sm" id="engPause" style="display:none">' + esc(T('eng.pauseBtn')) + '</button>'
-        : '<a href="#" id="engGoSide">' + esc(T('eng.goSide')) + '</a>') +
-      '</span>' +
-      '</div>' +
       '</div>' +
       '<div class="wbtop-ops">' +
       '<button class="btn ghost sm" id="wb-refresh">' + esc(T('wb.refresh')) + '</button>' +
@@ -2049,21 +2000,8 @@
     if (bb) bb.addEventListener('click', function () { backToSubs(); });
     var cb = $('wb-cancel');
     if (cb) cb.addEventListener('click', handleCancelSub);
-    // 运行控制 (顶栏)
-    var go = $('engGo');
-    if (go) go.addEventListener('click', function () { qToggle(); });
-    var pause = $('engPause');
-    if (pause) pause.addEventListener('click', function () { qStop(); });
-    var gs = $('engGoSide');
-    if (gs) gs.addEventListener('click', function (e) {
-      e.preventDefault();
-      var f = $('sideEngForm');
-      if (f) { f.style.display = 'block'; engPopulateProviders('deepseek'); }
-      var ek = $('engKey');
-      if (ek) ek.focus();
-    });
     updateWbTabCounts();
-    engRender(); // 初始化顶栏徽章/控制状态
+    qRender(); // 2026-09-06: 运行状态/控制只在侧栏队列块
   }
 
   // ── 词表 / Sub 命中管理 (2026-09-08: tab 内容 — 无弹卡) ──
