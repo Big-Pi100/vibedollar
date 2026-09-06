@@ -74,7 +74,6 @@ _sys.path.insert(0, str(ROOT.parent))
 DATA_DIR = ROOT / "data"
 # DB 路径: 生产用 VIBEDOLLAR_DB 环境变量覆盖 (与 v1 共用 /opt/vibedollar/data/mcp_store.db,
 # 老用户 key/配额不丢); 本地默认 vibedollar_v2/data/mcp_store.db (隔离测试库)。
-DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(DATA_DIR / "mcp_store.db")))
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 # ── 权限/配额 (方案定稿) ──────────────────────────────

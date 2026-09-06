@@ -15,7 +15,6 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent.parent
-DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 
 INIT_KW_COUNT = 20   # 每产品实体词数 (2026-09-03 两步召回: 实体词少而精 — 召回层)
 
@@ -48,7 +47,6 @@ ENTITY_PROMPT = """你是 Reddit 获客关键词研究员。基于产品描述, 
 
 
 def _conn():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = db_conn()
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")

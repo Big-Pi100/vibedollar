@@ -29,7 +29,6 @@ from pathlib import Path
 from vibedollar_v2.pipeline.db import db_conn
 
 ROOT = Path(__file__).parent.parent.parent
-DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 
 BATCH_POSTS = 10          # 每轮最多富集帖数 (Arctic 预算 — 30min 段)
 COMMENTS_PER_POST = 20    # 每帖最多拉评论数 (sort desc 新评论优先)
@@ -38,7 +37,6 @@ POST_SLEEP = 2            # 帖间间隔 (限流)
 
 
 def _conn():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = db_conn()
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")

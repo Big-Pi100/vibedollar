@@ -18,13 +18,11 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent.parent
-DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 
 MAX_ATTEMPTS = 4      # 词池退避最大尝试 (对齐 job_queue)
 
 
 def _conn():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = db_conn()
     # 2026-08-19: WAL + busy_timeout — 多进程 (mcp-server/v3-backend) 写冲突防护
     conn.execute("PRAGMA journal_mode=WAL")

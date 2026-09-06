@@ -22,7 +22,6 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = Path(__file__).parent
 DATA_DIR = ROOT / "data"
 # 生产: VIBEDOLLAR_DB 环境变量覆盖 (与 mcp_server 共用 /opt/vibedollar/data/mcp_store.db)
-DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(DATA_DIR / "mcp_store.db")))
 
 # ── 后台常量 ─────────────────────────────────────────
 BACKEND_CHECK_INTERVAL = 3600       # 调度循环检查间隔 (1h)

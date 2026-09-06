@@ -27,7 +27,6 @@ from pathlib import Path
 from vibedollar_v2.pipeline.db import db_conn
 
 ROOT = Path(__file__).parent.parent.parent
-DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 
 # 每订阅发现预算 (订阅时一次 — 容量实测调)
 CATALOG_TOP = 15       # catalog 词法匹配候选上限
@@ -54,7 +53,6 @@ STOPWORDS = {
 
 
 def _conn():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = db_conn()
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")

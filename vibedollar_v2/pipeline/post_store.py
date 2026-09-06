@@ -18,7 +18,6 @@ from pathlib import Path
 
 # 生产: VIBEDOLLAR_DB 环境变量覆盖 (与 mcp_server/sub_backend 共用 mcp_store.db)
 ROOT = Path(__file__).parent.parent.parent  # vibedollar_v2/ 的上级 = 仓库根
-DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 
 POST_WINDOW_DAYS = 90  # 90 天滚动窗口 (V3 §3.4)
 SHALLOW_WINDOW_DAYS = 7  # 2026-09-03 双轨: 7 天浅储备窗口 (shallow/none — 用户定稿)
@@ -29,7 +28,6 @@ _PG_SCHEMA_DONE = False  # R32: PG DDL 一次性标记 (热路径免 DDL 锁)
 
 
 def _conn():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = db_conn()
     # 2026-08-19: WAL + busy_timeout — 多进程 (mcp-server/v3-backend) 写冲突防护
     conn.execute("PRAGMA journal_mode=WAL")

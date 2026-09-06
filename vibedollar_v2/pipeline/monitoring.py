@@ -15,13 +15,11 @@ import time
 import json
 from pathlib import Path
 
-DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(Path(__file__).parent.parent.parent / "data" / "mcp_store.db")))
 
 DEGRADE_THRESHOLD = 3   # 连续失败 N 次 → degraded
 
 
 def _conn():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = db_conn()
     _migrate(conn)
     return conn

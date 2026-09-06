@@ -1,4 +1,4 @@
-# vibedollar MCP Server v2 (HTTP + 订阅后台) — 2026-08-25 Review 7 补入库
+﻿# vibedollar MCP Server v2 (HTTP + 订阅后台) — 2026-08-25 Review 7 补入库
 # (原仅生产 VPS 有 unit — 配置漂移 — 新 VPS 部署会缺)
 # 部署: 复制到 /etc/systemd/system/ + 手动配 drop-in (pg.conf 含生产 DSN):
 #   /etc/systemd/system/mcp-server.service.d/pg.conf:
@@ -11,7 +11,7 @@ After=network.target
 
 [Service]
 EnvironmentFile=/opt/vibedollar/.env
-Environment=VIBEDOLLAR_DB=/opt/vibedollar/data/mcp_store.db V3_SWITCH=1
+Environment=V3_SWITCH=1
 Type=simple
 User=ubuntu
 WorkingDirectory=/opt/vibedollar

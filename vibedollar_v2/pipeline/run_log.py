@@ -20,7 +20,6 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent.parent
-DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 
 # 明细事件 (高频率, 保留 7 天); 其他事件 (汇总) 保留 30 天
 DETAIL_EVENTS = {"pull_sub", "word_kw", "pipeline_sub", "guard_account",
@@ -31,7 +30,6 @@ SUMMARY_RETENTION_DAYS = 30
 
 
 def _conn():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = db_conn()
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")

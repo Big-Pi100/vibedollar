@@ -16,7 +16,6 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent.parent
-DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 
 OPTIMIZE_N = 5          # 每次替换词数 (2026-08-22 用户定调: 3→5 加快探索)
 OPTIMIZE_PER_PRODUCT = 6  # 每 product 每日优化次数 (2026-08-23 用户定调: 非账号非全局)
@@ -25,7 +24,6 @@ PRODUCT_COOLDOWN = 3600   # 产品冷却 24h→1h (2026-08-20 用户定稿放开
 
 
 def _conn():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = db_conn()
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")

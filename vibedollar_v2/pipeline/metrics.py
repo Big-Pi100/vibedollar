@@ -16,11 +16,9 @@ from pathlib import Path
 
 # 生产: VIBEDOLLAR_DB env 覆盖 (v2 部署在 /opt/vibedollar/vibedollar_v2/,
 # parent³ 恰好 = /opt/vibedollar → data/mcp_store.db 生产库; 本地隔离测试库由 env 显式指)
-DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(Path(__file__).parent.parent.parent / "data" / "mcp_store.db")))
 
 
 def _conn():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = db_conn()
     _migrate(conn)
     return conn

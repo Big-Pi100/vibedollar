@@ -14,8 +14,6 @@ import sqlite3
 import time
 from pathlib import Path
 
-DB_PATH = Path(os.getenv("VIBEDOLLAR_DB",
-                         str(Path(__file__).parent.parent.parent / "data" / "mcp_store.db")))
 
 # ── M2 承诺检查常量 (方案 v4.1.1 决策点) ──
 QUOTA_BY_TIER = {"starter": 800, "pro": 3000}
@@ -27,7 +25,6 @@ PRODUCT_COOLDOWN = 24 * 3600  # 同一产品优化后 24h 冷却
 
 
 def _conn():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = db_conn()
     conn.execute("""CREATE TABLE IF NOT EXISTS optimize_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

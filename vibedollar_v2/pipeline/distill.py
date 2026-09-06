@@ -21,7 +21,6 @@ import time
 from collections import Counter
 from pathlib import Path
 
-DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(Path(__file__).parent.parent.parent / "data" / "mcp_store.db")))
 
 # 蒸馏参数
 MIN_FREQ = 3            # 短语最少出现次数 (过滤低频噪声)
@@ -50,7 +49,6 @@ STOPWORDS = {
 
 
 def _conn():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = db_conn()
     conn.execute("""CREATE TABLE IF NOT EXISTS distilled_rules (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

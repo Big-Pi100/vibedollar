@@ -18,7 +18,6 @@ import sqlite3
 import time
 from pathlib import Path
 
-DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(Path(__file__).parent.parent.parent / "data" / "mcp_store.db")))
 
 RETIRE_DAYS = 7       # 无观测 N 天不淘汰 (review #6)
 RETIRE_SCORE = 1.0    # avg_hit ≤ 1 (平均每 query ≤1 候选) 且有过观测 → 淘汰
@@ -28,7 +27,6 @@ MIN_QUERIES = 3       # 至少观测 N 次才做决策 (防单次误判)
 
 
 def _conn():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = db_conn()
     _migrate(conn)
     return conn

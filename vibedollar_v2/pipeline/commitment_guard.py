@@ -19,7 +19,6 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent.parent
-DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 
 DAILY_OUTPUT_CAP = 6        # 日线缺口触发优化: 每账号每日最多 6 次 (2026-08-20 用户定稿放开: 交付保底优先)
 OPT_TRIGGER_THRESHOLD = 20  # 方案 A (2026-08-23): 候选存量(new+sent) < 20 才是优化信号
@@ -27,7 +26,6 @@ MONTH_DAYS = 30             # 日线分母
 
 
 def _conn():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = db_conn()
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")

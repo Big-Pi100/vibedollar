@@ -1,4 +1,4 @@
-[Unit]
+﻿[Unit]
 Description=vibedollar V3 Backend Scheduler (post_store pull + product pipeline)
 After=network.target
 
@@ -6,7 +6,6 @@ After=network.target
 Type=simple
 WorkingDirectory=/opt/vibedollar
 ExecStart=/opt/vibedollar/venv/bin/python -m vibedollar_v2.v3_scheduler --daemon
-Environment=VIBEDOLLAR_DB=/opt/vibedollar/data/mcp_store.db
 Restart=always
 RestartSec=10
 User=ubuntu

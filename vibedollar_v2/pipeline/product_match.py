@@ -19,7 +19,6 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent.parent
-DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(ROOT / "data" / "mcp_store.db")))
 
 SCORE_THRESHOLD = 20     # 入池门槛 (对齐 v2)
 SCORE_BUDGET = 40        # 打分预算: 每产品每管线 ≤40 条 (v3.1 防风暴)
@@ -28,7 +27,6 @@ COMMENT_MATCH_LIMIT = 10  # 2026-08-21 评论级线索: 每词评论匹配上限
 
 
 def _conn():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = db_conn()
     # 2026-08-19: WAL + busy_timeout — 多进程 (mcp-server/v3-backend) 写冲突防护
     conn.execute("PRAGMA journal_mode=WAL")
