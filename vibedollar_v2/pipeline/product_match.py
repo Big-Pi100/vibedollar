@@ -232,31 +232,32 @@ def _signal_min_weight(sub_id: int, default: int = 25) -> int:
     return default
 
 
-def _signal_filter(posts: list[dict], min_weight: int) -> list[dict]:
-    """对匹配帖做需求信号过滤: 无命中或最大命中 weight < 门槛 → 丢弃。
+def _signal_annotate(posts: list[dict]) -> list[dict]:
+    """对匹配帖做需求信号标注 (不再拦截 — 2026-09-06 管线质量闭环 C)。
 
-    命中帖附带 signal (首个最强命中: 类别+短语) — 入池/打分 reason 可追溯。
-    零 LLM (signal_lexicon 纯正则)。"""
-    if min_weight <= 0:
-        return posts  # 门槛 0 = 不过滤 (只实体召回)
+    原 _signal_filter 用 signal_lexicon 通用词典做入池闸门 (≥25 分才放行) —
+    实测失效: 通用词 (confused/frustrating/vs/how to) 任何帖子都命中, 泛帖
+    照样入池 (344 rejected 帖 signal 命中 >100 分实据), 判真由评分引擎
+    (消费方 key) 承担后 signal 拦截失去意义, 反而多入泛帖浪费评分调用。
+    现职责 = 纯标注: 命中帖附带 signal (首个最强命中) — reason 可追溯
+    ("候选（未预评分）· 信号: pain_point"), 不再丢弃任何帖。
+    """
     try:
         from pipeline.signal_lexicon import match_signals
-    except Exception:  # noqa: BLE001 — 词典不可用 → 不过滤 (保守)
+    except Exception:  # noqa: BLE001 — 词典不可用 → 直接返回 (标注可缺省)
         return posts
-    out = []
     for p in posts:
-        text = f"{p.get('title') or ''}\n{(p.get('body') or '')[:4000]}"
-        hits = match_signals(text)
-        if not hits:
+        try:
+            text = f"{p.get('title') or ''}\n{(p.get('body') or '')[:4000]}"
+            hits = match_signals(text)
+            if hits:
+                best = max(hits, key=lambda h: h.weight)
+                p["signal"] = best.category
+                p["signal_phrase"] = best.phrase
+                p["signal_weight"] = best.weight
+        except Exception:  # noqa: BLE001 — 单帖标注失败不影响入池
             continue
-        best = max(hits, key=lambda h: h.weight)
-        if best.weight < min_weight:
-            continue
-        p["signal"] = best.category
-        p["signal_phrase"] = best.phrase
-        p["signal_weight"] = best.weight
-        out.append(p)
-    return out
+    return posts
 
 
 def run_product_pipeline(sub_id: int, cfg=None) -> dict:
@@ -308,17 +309,11 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     if not posts:
         return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
                 "pooled": 0, "t": round(time.time() - t0, 1)}
-    # 两步召回 (2026-09-03): 实体词已召回"在谈这类东西"的帖 → 信号过滤
-    # "是潜在客户" (需求动机 — signal_lexicon 通用词典, 门槛可调)
-    _sig_min = _signal_min_weight(sub_id)
-    _posts_before = len(posts)
-    posts = _signal_filter(posts, _sig_min)
-    if not posts:
-        return {"ok": True, "sub_id": sub_id, "matched": len(posts),
-                "scored": 0, "pooled": 0,
-                "note": f"实体召回 {_posts_before} 帖, 信号过滤 (≥{_sig_min}) 后 0 — 候选非客户表达",
-                "signal_min_weight": _sig_min,
-                "t": round(time.time() - t0, 1)}
+    # 2026-09-06 (管线质量闭环 C): signal 不再拦截 — 通用词典 (confused/vs/
+    # how to) 任何帖子都命中, 入池闸门失效实据 (344 rejected signal>100 分);
+    # 判真 = 评分引擎 (消费方 key)。现仅标注 signal 供 reason 追溯 —
+    # 匹配命中即入池, 由评分层决定去留 (不再多进/漏进受词典误判影响)。
+    posts = _signal_annotate(posts)
 
     # 3. 2026-09-05 (P3 后端去 LLM): 服务端零 LLM — 冷启动 batch_score 已移除。
     #    一律 raw 入池 (score=0, 用户/agent 引擎全评 — scoring_feedback 写回)。
