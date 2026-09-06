@@ -1,4 +1,4 @@
-﻿/**
+/**
  * vibedollar App — 产品描述 → 客户线索 自动筛选管道 (2026-09-06 重构)。
  *
  * 架构: 纯前端零后端改动 — 直连 MCP (mcp.vibedollar.net/mcp)。
@@ -30,6 +30,13 @@
     recycled: [],        // 管道判 irrelevant 已自动提交 (本次会话, 可恢复)
     deliveredHist: [],   // 历史交付 (vibe_delivered)
     loadError: false,
+    // 2026-09-06 A (工作台缓存设计 docs/frontend-workbench-refresh-design-20260906.md):
+    // 切订阅零重拉 — 每订阅缓存 + 视图状态; 仅首次打开/该订阅管道跑完/手动刷新才拉
+    wbCache: {},         // [subId] -> {delivered, recycled, dState, rState, at}
+    wbDelState: 'idle',  // 当前视图: idle|loading|ok|err
+    wbRecState: 'idle',
+    orchOnce: {},        // [subId] -> true — 编排每页面会话每订阅一轮 (防重复扩词)
+    kwCache: {},         // [subId] -> {kw, subs, at} — 词表 tab 缓存 (变更即失效)
   };
 
   var mcp = null;
@@ -393,6 +400,10 @@
     state.subs = [];
     state.curSub = null;
     state.recycled = [];
+    // 2026-09-06 A: 换账号须清工作台缓存 (subId 全局唯一但防串号残留)
+    state.wbCache = {};
+    state.kwCache = {};
+    state.orchOnce = {};
     stopSubTimer();
     try {
       sessionStorage.removeItem(KEY_STORAGE);
@@ -905,6 +916,10 @@
     if (!eng.cfg || !eng.cfg.key) { engRender(); return; }
     var s = state.curSub;
     if (!s) return;
+    // 2026-09-06 A: 绑定本次管道的订阅 — 结束同步/批内补渲染只对自身,
+    // 切走后晚到结果不污染新订阅视图 (文档 §2.1)
+    var mySid = s.id;
+    var submittedAny = false;
     eng.running = true;
     eng.stopReq = false;
     engRender();
@@ -964,6 +979,7 @@
           engLogLine('err', T('eng.submitFailed') + ' — ' + errTxt);
           break;
         }
+        submittedAny = true; // 提交成功 — 结束需全量同步本订阅缓存
         // 部分条目被后端拒绝 (配额/钱包不足等) — 这些仍为 sent, 若继续
         // 会反复领取同一批 (pending) → 死循环。先入账成功部分, 再停止,
         // 充值后 Resume (pending 只含未成功条目 — 不重复计费)。
@@ -977,7 +993,7 @@
         }
         if (relN + irrN > 0) {
           engLogLine('ok', T('eng.done', { rel: relN, irr: irrN }));
-          recordRecycle(batch, results, r.errors);
+          recordRecycle(mySid, batch, results, r.errors);
           if (state.curStats) {
             state.curStats.sent = Math.max(0, (state.curStats.sent || 0) - (relN + irrN));
             state.curStats.delivered = (state.curStats.delivered || 0) + relN;
@@ -986,7 +1002,7 @@
           renderWorkbenchHead();
           // 2026-09-07: 批内本地补 delivered (不每次全量拉 — 减少重复加载);
           // 管道结束统一 loadDelivered() 同步后端完整字段
-          if (relN > 0) appendDeliveredLocal(batch, results);
+          if (relN > 0) appendDeliveredLocal(mySid, batch, results);
           loadBalanceLight();
         }
         if (hasErr) break;
@@ -1000,30 +1016,37 @@
     eng.stopReq = false;
     engHideProg();
     engRender();
-    // 2026-09-07: 管道结束统一同步一次 (delivered 完整字段 + rejected 历史),
-    // 替代批内反复全量拉 — 减少"每次运行都重新加载"
-    if (state.curSub) {
-      loadDelivered();
-      loadRejected();
+    // 2026-09-06 A: 管道结束只同步"本管道所属订阅" (mySid) — 视图仅在其
+    // 仍是当前订阅时更新 (loadDelivered/loadRejected 内部守卫); 无提交则
+    // 数据未变, 不空拉 (文档 §3 A)
+    if (submittedAny) {
+      loadDelivered(mySid);
+      loadRejected(mySid);
     }
   }
 
   // 批内本地补 delivered (relevant 提交后即时上屏 — 避免每次全量拉取)
-  function appendDeliveredLocal(batch, results) {
+  // 批内本地补 delivered (relevant 提交后即时上屏 — 避免每次全量拉取)
+  // 2026-09-06 A: sid 订阅守卫 — 切走后晚到批丢弃 (不污染新订阅视图/缓存)
+  function appendDeliveredLocal(sid, batch, results) {
+    if (!state.curSub || state.curSub.id !== sid) return;
     var byId = {};
     batch.forEach(function (l) { byId[l.id] = l; });
+    var entry = wbEntry(sid);
     results.forEach(function (o) {
       if (o.verdict !== 'relevant') return;
       var src = byId[o.id] || {};
       var dup = state.deliveredHist.some(function (d) { return d.id === o.id; });
       if (dup) return;
-      state.deliveredHist.unshift({
+      var row = {
         id: o.id, url: src.url || '', title: src.title || '(untitled)',
         subreddit: src.subreddit || '?', delivered_at: '',
         outcome: null, body: src.body || '', kw: src.kw || '',
         kw_type: src.kw_type || 'tail', reason: o.reason || '',
         score: o.score != null ? o.score : null,
-      });
+      };
+      state.deliveredHist.unshift(row);
+      entry.delivered.unshift(row); // 缓存镜像 — 切走切回不丢即时行
     });
     if (wbTab === 'related') renderRelatedPane();
     updateWbTabCounts();
@@ -1059,22 +1082,27 @@
 
   // 判 irrelevant 的候选 → 本会话回收列表 (含复核信息), 供 vibe_recover_lead
   // errIds (可选): 后端拒绝的条目不录入 — 它们仍是 sent, recover 无效
-  function recordRecycle(batch, results, errs) {
+  // 2026-09-06 A: sid 订阅守卫 — 切走后晚到批丢弃 (结果已持久化)
+  function recordRecycle(sid, batch, results, errs) {
+    if (!state.curSub || state.curSub.id !== sid) return;
     var skip = {};
     (errs || []).forEach(function (e) { skip[e.id] = true; });
     var byId = {};
     batch.forEach(function (l) { byId[l.id] = l; });
+    var entry = wbEntry(sid);
     results.forEach(function (o) {
       if (o.verdict !== 'irrelevant') return;
       if (skip[o.id]) return;
       var src = byId[o.id] || {};
-      state.recycled.unshift({
+      var row = {
         id: o.id, title: src.title || '(untitled)', url: src.url || '',
         subreddit: src.subreddit || '?', body: src.body || '',
         reason: o.reason || '', score: o.score != null ? o.score : 0,
         found_at: src.found_at || '', kw_type: src.kw_type || 'tail',
         recovered_at: null,
-      });
+      };
+      state.recycled.unshift(row);
+      entry.recycled.unshift(row); // 缓存镜像
     });
     renderRecyclePane();
   }
@@ -1084,6 +1112,11 @@
       var r = await call('vibe_recover_lead', { lead_ids: [id] });
       if (r && r.ok && r.recovered && r.recovered.length) {
         state.recycled = state.recycled.filter(function (x) { return x.id !== id; });
+        // 2026-09-06 A: 缓存镜像同步 (切走切回不重现已恢复行)
+        if (state.curSub) {
+          var ce = wbEntry(state.curSub.id);
+          ce.recycled = ce.recycled.filter(function (x) { return x.id !== id; });
+        }
         toast(T('recycle.recovered'), 'ok');
         renderRecyclePane();
         renderWorkbenchHead();
@@ -1092,7 +1125,13 @@
       } else {
         var sk = (r && r.skipped && r.skipped[0] && r.skipped[0].err) || '';
         toast(esc(sk || (r && (r.error || r.error_en)) || T('recycle.recoverFail')), 'err');
-        if (sk) state.recycled = state.recycled.filter(function (x) { return x.id !== id; });
+        if (sk) {
+          state.recycled = state.recycled.filter(function (x) { return x.id !== id; });
+          if (state.curSub) {
+            var ce2 = wbEntry(state.curSub.id);
+            ce2.recycled = ce2.recycled.filter(function (x) { return x.id !== id; });
+          }
+        }
       }
     } catch (e) {
       toast((e && e.message) || T('recycle.recoverFail'), 'err');
@@ -1486,6 +1525,7 @@
           if (added > 0) {
             out.kw = true;
             engLogLine('ok', T('orch.kwInitOk', { n: added }));
+            kwCacheDrop(s.id); // 词表变更 → 缓存失效
             if (wbTab === 'kw') renderKwMgr();
           } else {
             engLogLine('err', T('orch.kwInitFail'));
@@ -1566,6 +1606,7 @@
           if (nAdd > 0 || nRet > 0) {
             out.opt = { add: nAdd, ret: nRet };
             engLogLine('ok', T('orch.gapOk', { add: nAdd, ret: nRet }));
+            kwCacheDrop(s.id); // 词表变更 → 缓存失效
             if (wbTab === 'kw') renderKwMgr();
           } else {
             engLogLine('', T('orch.gapNoChange'));
@@ -1699,6 +1740,7 @@
       if (nAdd > 0 || nRet > 0) {
         toast(T('orch.gapOk', { add: nAdd, ret: nRet }), 'ok');
         engLogLine('ok', T('orch.gapOk', { add: nAdd, ret: nRet }));
+        kwCacheDrop(s.id); // 词表变更 → 缓存失效
         renderKwMgr();
       } else {
         toast(T('orch.gapNoChange'), 'ok');
@@ -1718,8 +1760,13 @@
     if (!s) { await loadSubs(true); state.subs.forEach(function (x) { if (x.id === sid) s = x; }); }
     if (!s) return;
     state.curSub = s;
-    state.recycled = [];
-    state.deliveredHist = [];
+    // 2026-09-06 A (缓存设计 docs/frontend-workbench-refresh-design-20260906.md §3 A):
+    // 切订阅零重拉 — 从每订阅缓存恢复即时渲染; 仅首次 (idle)/上次失败 (err) 才拉
+    var entry = wbEntry(sid);
+    state.deliveredHist = entry.delivered.slice();
+    state.recycled = entry.recycled.slice();
+    state.wbDelState = entry.dState === 'ok' ? 'ok' : (entry.dState === 'err' ? 'err' : 'loading');
+    state.wbRecState = entry.rState === 'ok' ? 'ok' : (entry.rState === 'err' ? 'err' : 'loading');
     // 2026-09-06 (供需注入保障): 会话缓存可能拿到无 sd_json 的旧 subs —
     // 缺则静默刷新一次 list_subs 补齐 (curSub 引用同对象, 评分即拿到供需)
     if (!s.sd_json) {
@@ -1749,28 +1796,45 @@
     engLogClear();
     setWbTab('related');
     engRender();
-    loadDelivered();
-    loadRejected();   // 2026-09-06: 回收持久化 — 从后端拉 rejected 历史
+    // 数据拉取 (A): 无缓存/上次失败才拉 — 缓存命中零 MCP、零空窗
+    if (entry.dState !== 'ok') loadDelivered(sid);
+    if (entry.rState !== 'ok') loadRejected(sid);
     // 2026-09-08: 切订阅后若停留在 kw/sd tab → 按新订阅重渲 (数据随订阅变)
     if (wbTab === 'kw') renderKwMgr();
     else if (wbTab === 'sd') renderSdPane();
     showSkeleton(false);
-    // 2026-09-08 编排器: 补齐缺失环节 (供需/初始词/缺口扩词) 后再起评分管道 —
-    // 供需未生成就评分会退回 [PRODUCT] 无判定口径 (质量崩), 必须先补
-    // 订阅切换守卫: 编排期间用户切走 → 不启动管道 (新订阅的编排自己会起)
-    orchestrate(s).then(function () {
-      if (!state.curSub || state.curSub.id !== s.id) return;
-      // 有引擎配置 → 自动启动管道 (领取→评分→提交→池空自停)
-      // 切换订阅边界: 若旧订阅管道仍在跑, 先请求停 (批间停), 待其退出再对新订阅启动
-      if (eng.cfg && eng.cfg.key) {
-        if (eng.running) {
-          eng.stopReq = true;
-          waitPipelineIdle(35000).then(function () { pipelineRun(); });
-        } else {
-          pipelineRun();
-        }
-      }
-    });
+    // 2026-09-06 A: 编排每页面会话每订阅最多一轮 (防重复扩词/重复调用);
+    // 手动「立即优化/供需重生成」不受限; 供需缺/词空/缺口仍触发 LLM
+    var firstOrch = !state.orchOnce[sid];
+    state.orchOnce[sid] = true;
+    if (firstOrch && eng.cfg && eng.cfg.key) {
+      orchestrate(s).then(function () {
+        if (!state.curSub || state.curSub.id !== s.id) return;
+        maybeAutoPipeline(s);
+      });
+    } else {
+      maybeAutoPipeline(s);
+    }
+  }
+
+  // 2026-09-06 A (就绪门控): 有可领取候选 (new/sent>0) 才自动起评分管道;
+  // 池空不空转 — 显示后台采集提示, 有候选后点「继续管道」或手动刷新
+  function maybeAutoPipeline(s) {
+    if (!state.curSub || state.curSub.id !== s.id) return;
+    if (!(eng.cfg && eng.cfg.key)) return;
+    var st0 = state.curStats || s.stats || {};
+    var claimable = (st0.new != null ? st0.new : Number(s.new_leads || 0)) +
+      (st0.sent != null ? st0.sent : 0);
+    if (claimable <= 0) {
+      engLogLine('', T('eng.poolWaiting'));
+      return;
+    }
+    if (eng.running) {
+      eng.stopReq = true;
+      waitPipelineIdle(35000).then(function () { pipelineRun(); });
+    } else {
+      pipelineRun();
+    }
   }
 
   // 等待管道退出 (订阅切换/登出后重启用) — 最多 ms 毫秒
@@ -1829,9 +1893,12 @@
       '</div>' +
       '</div>' +
       '<div class="wbtop-ops">' +
+      '<button class="btn ghost sm" id="wb-refresh">' + esc(T('wb.refresh')) + '</button>' +
       '<button class="btn ghost sm" id="wb-back">' + esc(T('lead.back')) + '</button>' +
       '<button class="btn ghost danger sm" id="wb-cancel">' + esc(T('sub.cancel')) + '</button>' +
       '</div>';
+    var rf = $('wb-refresh');
+    if (rf) rf.addEventListener('click', refreshCurrentSub);
     var bb = $('wb-back');
     if (bb) bb.addEventListener('click', function () { backToSubs(); });
     var cb = $('wb-cancel');
@@ -1859,15 +1926,31 @@
   }
 
   // ── 词表 / Sub 命中管理 (2026-09-08: tab 内容 — 无弹卡) ──
+  // 2026-09-06 A: 词表缓存失效 (增删词/扩词后调用 — 下次渲染重拉)
+  function kwCacheDrop(sid) {
+    if (sid && state.kwCache) delete state.kwCache[sid];
+  }
+
   async function renderKwMgr() {
     var s = state.curSub;
     if (!s) return;
+    // 2026-09-06 A: 词表 tab 缓存命中即渲染 (零 MCP — 不再每次激活拉 2 次);
+    // 首次/缓存失效/手动刷新才拉
+    var ce = state.kwCache && state.kwCache[s.id];
+    if (ce && ce.ok) {
+      renderKwList(ce.kw);
+      renderSubList(ce.subs);
+      return;
+    }
     // 并行拉词表 + sub 命中 (串行链排队)
     var kwP = call('vibe_keywords', { subscription_id: s.id, status: 'all' });
     var subP = call('vibe_subs', { subscription_id: s.id });
     var kwR = await kwP.catch(function () { return null; });
     var subR = await subP.catch(function () { return null; });
     if (!state.curSub || state.curSub.id !== s.id) return; // 订阅切换守卫
+    if (kwR && kwR.ok) {
+      state.kwCache[s.id] = { kw: kwR, subs: subR, ok: true, at: Date.now() };
+    }
     renderKwList(kwR);
     renderSubList(subR);
   }
@@ -1963,6 +2046,7 @@
       var r = await call('vibe_keyword_remove', { subscription_id: s.id, kw: kw });
       if (r && r.ok) {
         toast(T('kwmgr.delOk'), 'ok');
+        kwCacheDrop(s.id); // 变更 → 缓存失效
         renderKwMgr();
       } else {
         toast((r && (r.error || r.error_en)) || T('kwmgr.delFail'), 'err');
@@ -1985,6 +2069,7 @@
       if (r && r.ok) {
         inp.value = '';
         toast(T('kwmgr.addOk') + '「' + kw + '」', 'ok');
+        kwCacheDrop(s.id); // 变更 → 缓存失效
         renderKwMgr();
       } else {
         toast((r && (r.error || r.error_en)) || T('common.error'), 'err');
@@ -2167,76 +2252,107 @@
     var st = $('sdStatus');
     if (st) st.textContent = '';
   }
+  // 2026-09-06 A: 每订阅工作台缓存条目 (视图数组 + 加载状态)
+  function wbEntry(sid) {
+    if (!state.wbCache[sid]) {
+      state.wbCache[sid] = { delivered: [], recycled: [], dState: 'idle', rState: 'idle', at: 0 };
+    }
+    return state.wbCache[sid];
+  }
+
+  // 手动刷新: 强制重拉当前订阅两列表 (缓存覆盖)
+  function refreshCurrentSub() {
+    var s = state.curSub;
+    if (!s) return;
+    loadDelivered(s.id);
+    loadRejected(s.id);
+  }
+
   function updateWbTabCounts() {
     var nr = $('wbTabRelatedN'), nc = $('wbTabRecycleN');
-    // 2026-09-07: 徽章取后端权威库存 (curStats — 来自 list_subs stats),
-    // 与列表异步拉取解耦 — 打开即准, 拉取失败/限流不误显 0
+    // 徽章取后端权威库存 (curStats — list_subs stats; 管道批内实时更新;
+    // 列表拉取成功后按返回 total 校正 — §2.3)
     var st0 = state.curStats || (state.curSub && state.curSub.stats) || {};
-    var nDel = st0.delivered != null ? st0.delivered
-      : (st0.delivered != null ? st0.delivered : state.deliveredHist.length);
-    var nRej = st0.rejected != null ? st0.rejected
-      : (st0.rejected != null ? st0.rejected : state.recycled.length);
+    var nDel = st0.delivered != null ? st0.delivered : state.deliveredHist.length;
+    var nRej = st0.rejected != null ? st0.rejected : state.recycled.length;
     if (nr) nr.textContent = nDel;
     if (nc) nc.textContent = nRej;
   }
 
-  // 回收列表 = 后端 rejected 历史 (持久 — 刷新/重开不丢) + 本会话新增
-  // 2026-09-06: 打开工作台即拉; recordRecycle 只补本会话新判的 (去重)
-  // 2026-09-07: 失败自动重试一次 (限流/瞬时错不再静默空列表)
-  async function loadRejected(tryAgain) {
+  // 回收列表 = 后端 rejected 历史 — 2026-09-06 A: 按 sid 写缓存,
+  // 仅当仍是当前订阅才更新视图; 失败自动重试一次后仍败 → err 态 (不伪空)
+  async function loadRejected(sid, tryAgain) {
+    sid = sid || (state.curSub && state.curSub.id) || 0;
+    if (!sid) return;
+    if (state.curSub && state.curSub.id === sid) state.wbRecState = 'loading';
     try {
-      var sid = state.curSub ? state.curSub.id : 0;
       var r = await call('vibe_rejected', { subscription_id: sid, limit: 500 });
-      if (!state.curSub || state.curSub.id !== sid) return; // 订阅切换守卫
       if (!r || !r.ok) { throw new Error((r && (r.error || r.error_en)) || 'bad resp'); }
       var rows = (r.data && r.data.rejected) || [];
-      var seen = {};
-      state.recycled.forEach(function (x) { seen[x.id] = true; });
-      var merged = [];
-      // 历史在前 (旧的先恢复查看), 本会话新增在后保持
-      rows.forEach(function (x) {
-        if (seen[x.id]) return;
-        seen[x.id] = true;
-        merged.push({
+      var entry = wbEntry(sid);
+      entry.recycled = rows.map(function (x) {
+        return {
           id: x.id, title: x.title || '(untitled)', url: x.url || '',
           subreddit: x.subreddit || '?', body: x.body || '',
           reason: x.reason || '', score: x.score != null ? x.score : 0,
           found_at: x.rejected_at || '', kw_type: x.kw_type || 'tail',
           kw: x.kw || '', recovered_at: null,
-        });
+        };
       });
-      merged = merged.concat(state.recycled);
-      state.recycled = merged;
-      renderRecyclePane();
-      renderWorkbenchHead();
+      entry.rState = 'ok';
+      entry.at = Date.now();
+      if (state.curSub && state.curSub.id === sid) {
+        state.recycled = entry.recycled.slice();
+        state.wbRecState = 'ok';
+        renderRecyclePane();
+        updateWbTabCounts();
+      }
     } catch (e) {
+      wbEntry(sid).rState = 'err';
+      if (state.curSub && state.curSub.id === sid) {
+        state.wbRecState = 'err';
+        renderRecyclePane();
+      }
       if (!tryAgain) {
         await sleep(900);
-        if (state.curSub && state.curSub.id) loadRejected(true);
+        if (state.curSub) loadRejected(sid, true);
       }
     }
   }
 
   // 相关线索 pane = 后端已交付 (自动提交的相关 + outcome 追踪)
-  // 2026-09-07: 失败自动重试一次
-  async function loadDelivered(tryAgain) {
+  // 2026-09-06 A: 同 loadRejected — 按 sid 写缓存; total 校正 delivered 徽章
+  async function loadDelivered(sid, tryAgain) {
+    sid = sid || (state.curSub && state.curSub.id) || 0;
+    if (!sid) return;
+    if (state.curSub && state.curSub.id === sid) state.wbDelState = 'loading';
     try {
-      var sid = state.curSub ? state.curSub.id : 0;
       var r = await call('vibe_delivered', { limit: 100, subscription_id: sid });
-      // 订阅切换守卫 (2026-09-06 审阅[中]): 异步返回时若已切到别的订阅,
-      // 丢弃旧结果, 避免污染新订阅的 pane/计数
-      if (!state.curSub || state.curSub.id !== sid) return;
-      if (r && r.ok) {
-        state.deliveredHist = (r.data && r.data.delivered) || [];
+      if (!r || !r.ok) { throw new Error((r && (r.error || r.error_en)) || 'bad resp'); }
+      var entry = wbEntry(sid);
+      entry.delivered = (r.data && r.data.delivered) || [];
+      entry.dState = 'ok';
+      entry.at = Date.now();
+      if (state.curSub && state.curSub.id === sid) {
+        state.deliveredHist = entry.delivered.slice();
+        state.wbDelState = 'ok';
+        // §2.3 徽章同源: 列表返回权威 total → 校正 delivered 徽章
+        if (r.data && r.data.total != null && state.curStats) {
+          state.curStats.delivered = r.data.total;
+        }
         renderRelatedPane();
+        renderWorkbenchHead();
         updateWbTabCounts();
-      } else {
-        throw new Error((r && (r.error || r.error_en)) || 'bad resp');
       }
     } catch (e) {
+      wbEntry(sid).dState = 'err';
+      if (state.curSub && state.curSub.id === sid) {
+        state.wbDelState = 'err';
+        renderRelatedPane();
+      }
       if (!tryAgain) {
         await sleep(900);
-        if (state.curSub && state.curSub.id) loadDelivered(true);
+        if (state.curSub) loadDelivered(sid, true);
       }
     }
   }
@@ -2244,6 +2360,22 @@
   function renderRelatedPane() {
     var pane = $('related-pane');
     if (!pane) return;
+    // 2026-09-06 A (§2.2): 加载中/失败态 — 不伪装成"空"
+    if (state.wbDelState === 'loading') {
+      pane.innerHTML = '<div class="empty"><b>' + esc(T('wb.loading')) + '</b></div>';
+      return;
+    }
+    if (state.wbDelState === 'err') {
+      pane.innerHTML = '<div class="empty"><b>' + esc(T('wb.loadErr')) + '</b>' +
+        '<div style="margin-top:8px"><button class="btn ghost sm" id="wb-retry-del">' +
+        esc(T('wb.retry')) + '</button></div></div>';
+      var rb1 = $('wb-retry-del');
+      if (rb1) rb1.addEventListener('click', function () {
+        var s2 = state.curSub;
+        if (s2) loadDelivered(s2.id);
+      });
+      return;
+    }
     var rows = state.deliveredHist;
     if (!rows.length) {
       pane.innerHTML = '<div class="empty"><div class="empty-ico">✓</div><b>' +
@@ -2335,6 +2467,11 @@
       var r = await call('vibe_mark_leads', { lead_ids: [did], outcome: outcome });
       if (r && r.ok) {
         state.deliveredHist.forEach(function (d) { if (d.id === did) d.outcome = outcome; });
+        // 2026-09-06 A: 缓存镜像同步
+        if (state.curSub) {
+          var ce3 = wbEntry(state.curSub.id);
+          ce3.delivered.forEach(function (d) { if (d.id === did) d.outcome = outcome; });
+        }
         toast(T('lead.outcomeOk'), 'ok');
         renderRelatedPane();
       } else {
@@ -2349,6 +2486,22 @@
   function renderRecyclePane() {
     var pane = $('recycle-pane');
     if (!pane) return;
+    // 2026-09-06 A (§2.2): 加载中/失败态 — 不伪装成"空"
+    if (state.wbRecState === 'loading') {
+      pane.innerHTML = '<div class="empty"><b>' + esc(T('wb.loading')) + '</b></div>';
+      return;
+    }
+    if (state.wbRecState === 'err') {
+      pane.innerHTML = '<div class="empty"><b>' + esc(T('wb.loadErr')) + '</b>' +
+        '<div style="margin-top:8px"><button class="btn ghost sm" id="wb-retry-rec">' +
+        esc(T('wb.retry')) + '</button></div></div>';
+      var rb2 = $('wb-retry-rec');
+      if (rb2) rb2.addEventListener('click', function () {
+        var s3 = state.curSub;
+        if (s3) loadRejected(s3.id);
+      });
+      return;
+    }
     var rows = state.recycled;
     if (!rows.length) {
       pane.innerHTML = '<div class="empty"><div class="empty-ico">♻</div><b>' +
@@ -2498,7 +2651,10 @@
     });
     // 词表 tab 内容控件
     var kr = $('kwmgr-refresh');
-    if (kr) kr.addEventListener('click', renderKwMgr);
+    if (kr) kr.addEventListener('click', function () {
+      if (state.curSub) kwCacheDrop(state.curSub.id); // 手动刷新 → 强制重拉
+      renderKwMgr();
+    });
     var kb = $('kwmgr-add-btn');
     if (kb) kb.addEventListener('click', addKw);
     var ki = $('kwmgr-add-kw');
