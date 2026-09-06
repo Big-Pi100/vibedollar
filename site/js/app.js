@@ -125,49 +125,38 @@
   //   ui(其余) 软上限 free2/starter3/pro4; 总量再留 margin ≤ limit-1。
   //   UI 稀疏不卡; 队列评分恒 ≤ 档位 → 两者合计不超服务端窗, 429 基本绝迹。
   var Q_SCORE_CAP = { free: 2, starter: 6, pro: 14 };
-  var Q_UI_CAP = { free: 2, starter: 3, pro: 4 };
   var qTimes = [];   // {t, kind:'score'|'ui'} 本页近窗调用 (近似时序)
 
-  function qIsScore(name) { return name === 'vibe_leads' || name === 'vibe_submit_score'; }
-  function qCap(kind) {
+  function mcpRateLimitForTier() {
     var tier = (state.balance && state.balance.tier) || 'free';
-    return kind === 'score'
-      ? (Q_SCORE_CAP[tier] || Q_SCORE_CAP.free)
-      : (Q_UI_CAP[tier] || Q_UI_CAP.free);
+    return MCP_RATE_LIMIT_BY_TIER[tier] || MCP_RATE_LIMIT_BY_TIER.free;
   }
-  function qCountKind(kind) {
-    var now = Date.now(), n = 0;
-    for (var i = 0; i < qTimes.length; i++) {
-      if (now - qTimes[i].t <= MCP_RATE_WINDOW_MS && qTimes[i].kind === kind) n++;
-    }
-    return n;
+  function qIsScore(name) { return name === 'vibe_leads' || name === 'vibe_submit_score'; }
+  function qScoreCap() {
+    var tier = (state.balance && state.balance.tier) || 'free';
+    return Q_SCORE_CAP[tier] || Q_SCORE_CAP.free;
   }
-  function qCountAll() {
-    var now = Date.now(), n = 0;
-    for (var i = 0; i < qTimes.length; i++) {
-      if (now - qTimes[i].t <= MCP_RATE_WINDOW_MS) n++;
-    }
-    return n;
-  }
-  // 还需等待 ms (0=可发): kind 超档位 → 等最早同类出窗; 总量 ≥ limit-1 → 等最早出窗
+  // 还需等待 ms (0=可发): 评分超档位硬上限 → 等同类出窗; 总量 ≥ limit-1 → 等最早出窗。
+  // UI 类无独立上限 — 评分配额闲置时 UI 可用满余量 (登录/开订阅爆发不卡)。
   function qWaitMs(kind) {
     var now = Date.now();
-    var cap = qCap(kind);
-    var need = 0;
     var times = [];
     for (var i = 0; i < qTimes.length; i++) {
       if (now - qTimes[i].t <= MCP_RATE_WINDOW_MS) times.push(qTimes[i]);
     }
     qTimes = times;
-    if (qCountKind(kind) >= cap) {
+    var need = 0;
+    if (kind === 'score') {
+      var cap = qScoreCap();
       var same = [];
-      qTimes.forEach(function (x) { if (x.kind === kind) same.push(x.t); });
-      var idx = same.length - cap;
-      if (idx >= 0) need = Math.max(need, MCP_RATE_WINDOW_MS - (now - same[idx]) + 60);
+      qTimes.forEach(function (x) { if (x.kind === 'score') same.push(x.t); });
+      if (same.length >= cap) {
+        var idx = same.length - cap;
+        if (idx >= 0) need = Math.max(need, MCP_RATE_WINDOW_MS - (now - same[idx]) + 60);
+      }
     }
-    var total = qTimes.length;
     var limit = mcpRateLimitForTier();
-    if (total >= limit - 1 && qTimes.length) {
+    if (qTimes.length >= limit - 1 && qTimes.length) {
       need = Math.max(need, MCP_RATE_WINDOW_MS - (now - qTimes[0].t) + 60);
     }
     return need;
@@ -970,8 +959,8 @@
     lastRes: '',
   };
 
-  // 评分预算显示 (实际闸口 = mcpCallOnce 内统一 qGate — Q_SCORE_CAP)
-  function qBudget() { return qCap('score'); }
+  // 评分预算显示 (实际闸口 = mcpCallOnce 内统一 qGate)
+  function qBudget() { return qScoreCap(); }
 
   // 多标签互斥 (Q3): 30s 内别的标签排程过 → 本标签让位
   function qMutexOwn() {
