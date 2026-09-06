@@ -76,23 +76,57 @@
 **词表层部分 ✓**：sd 竞品锚点→competitor 词；entity 仍偏句式（high intent
 reddit threads），召回面宽靠评分兜底，由 kwOpt 扩词 + F1/F2 降权循环收敛。
 
-## 5. 遗留/后续
+## 5. 后续修复（A/B/C/D，2026-09-06 夜）
 
-- [ ] kwInit 同样固化 few-shot（entity 词客户原话化——355 验证 entity=high
-      intent reddit threads 句式词）
-- [ ] kw_query 砍词/FTS phrase 收紧（防单高频词命中）——本次未做，评分层已兜底
-- [ ] signal_lexicon 过宽核查（Neopets trade/sell 误放）——单列
+### A. kwInit few-shot（8365e44）
+entity 客户原话化：BAD entity 示例固化（high intent reddit threads 句式词
+→ FTS 全匹配），GOOD = 客户发帖原话名词（first customers/beta users）。
+
+### B. FTS phrase 收紧（a72250a，已部署+重启 v3）
+post_store.fts_match 加 mode：'phrase'=phraseto_tsquery 邻接 / 'loose'=现状。
+match_posts entity/comment 词先 phrase，命中 <3 再 loose 兜底。
+实测：'first customers' phrase 8 条全精准（杂音清零）；防单高频词误召回
+（high+intent 分散即中 Airbender 实据）。
+
+### C. signal 降级为纯标注（86fa538，已部署+重启 v3）
+signal_lexicon 不再作入池闸门：344 rejected 帖 signal 命中 >100 分（通用词
+confused/vs/how to 任何帖都中），阈值 25 失效实证。判真由评分引擎承担后
+signal 拦截只剩副作用（多入泛帖浪费评分）。_signal_filter → _signal_annotate
+（仅附 reason '候选（未预评分）· 信号: pain_point'），匹配命中即入池。
+
+### D. 真实账号 sd 对齐（用户定：278-289 internal 与营销舰队不动）
+- 355：已是最新高质 sd ✓（无需再动）
+- 345（nail machine）：sd 增强（补替代方案对比语境：gel kits/press-ons 仍
+  DIY、salon dip 持久）1142 chars + 补 4 对比词（gel kit vs salon manicure /
+  at home gel manicure kit / dipping powder vs gel / sally hansen gel kit）。
+  实测：评分精准（校规/Dolly/硬币/删帖全拒），delivered 6 条含快干需求 70、
+  稠度困扰 85；用户裁定 DIY 泛人群（指甲油消费者）= 目标客户，sd 不再收紧。
+
+### E. 355 词表终态（01:09 生成 15 词）
+competitor 2（gummysearch/syften alternative）+ comment 1（f5bot only brand
+mentions）+ entity/tail 客户语言——sd 竞品锚点验证生效。
+
+## 6. 遗留/后续
+
+- [x] kwInit few-shot 固化（A，8365e44）
+- [x] FTS phrase 收紧（B，a72250a）
+- [x] signal 降级纯标注（C，86fa538）
+- [x] 355/345 sd 对齐（D）
 - [ ] 355 长期观察：F2 每日退役是否收敛宽 entity 词
-- [ ] 存量普通订阅 sd 均旧版（宽画像）——如需对齐需逐个重生成（用户定）
+- [ ] 存量 internal 竞品订阅（278-289）sd 已第一人称+竞品，未动（用户定）
+- [ ] 营销舰队 sd 空订阅（346-354）走营销链自管理，未动
 
-## 6. 文件清单
+## 7. 文件清单
 
 | 文件 | 改动 |
 |------|------|
 | `site/js/app.js` | ENG_SYS_CORE / sdGen / kwInit / qSetupIfNeeded |
-| `site/app.html` | 资产版本 v→y |
+| `site/app.html` | 资产版本 v→z |
 | `vibedollar_v2/pipeline/metrics.py` | （本弧前置 F1，74366be）|
 | `vibedollar_v2/pipeline/word_optimizer.py` | （F2，74366be + tier 修复 955cf91）|
 | `vibedollar_v2/v3_scheduler.py` | （F2 接线）|
+| `vibedollar_v2/pipeline/post_store.py` | fts_match mode（B）|
+| `vibedollar_v2/pipeline/product_match.py` | phrase 优先 + signal 标注化（B+C）|
+| DB（非代码）| 355/345 sd_json 更新、345 补对比词 |
 
-commit: 74366be → 955cf91 → c38bbbf → f628f05 → 6d5172b
+commit: 74366be → 955cf91 → c38bbbf → f628f05 → 6d5172b → 8365e44 → a72250a → 86fa538
