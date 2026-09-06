@@ -2639,8 +2639,22 @@
       '</div>' +
       (d.url ? '<div class="fld">' + esc(T('lead.openReddit')) + '</div><div><a href="' + esc(normUrl(d.url)) + '" target="_blank" rel="noopener">' + esc(normUrl(d.url)) + '</a></div>' : '') +
       (d.reason ? '<div class="fld">' + esc(T('lead.reason')) + '</div><pre class="body" style="color:var(--muted);font-size:12.5px">' + esc(d.reason) + '</pre>' : '') +
-      '<div class="fld">' + esc(T('lead.body')) + '</div><pre class="body">' + esc(d.body || T('lead.noBody')) + '</pre>';
+      '<div class="fld">' + esc(T('lead.body')) + '</div><pre class="body" id="dDelBody">' +
+      (d.body ? esc(d.body) : esc(T('wb.loading'))) + '</pre>';
     openDrawer();
+    // 2026-09-06: 列表不带全文 → 详情按需取 (vibe_get_delivered; 顺带记回访)
+    if (!d.body && d.id) {
+      call('vibe_get_delivered', { lead_id: d.id }).then(function (r) {
+        var el = $('dDelBody');
+        if (!el) return; // 抽屉已关
+        var bd = (r && r.ok && r.data && r.data.body) || '';
+        el.textContent = bd || T('lead.noBody');
+        if (bd) { d.body = bd; } // 供本次会话后续直接展示
+      }).catch(function () {
+        var el = $('dDelBody');
+        if (el) el.textContent = T('lead.noBody');
+      });
+    }
   }
 
   // 标记结果 — 2026-09-06 B (乐观 UI): 点击立即上屏 + 按钮禁用 (网络 ~1.2s
