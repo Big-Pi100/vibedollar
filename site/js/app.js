@@ -1,4 +1,4 @@
-/**
+﻿/**
  * vibedollar App — 产品描述 → 客户线索 自动筛选管道 (2026-09-06 重构)。
  *
  * 架构: 纯前端零后端改动 — 直连 MCP (mcp.vibedollar.net/mcp)。
@@ -1543,21 +1543,34 @@
       },
       kwInit: function (product, sd) {
         return {
-          sys: 'You are a keyword strategist for Reddit demand discovery. Given a ' +
-            'product and its supply/demand structure, list search keywords that ' +
-            'would surface Reddit posts where the AUTHOR is the demand-side ' +
-            'audience (people struggling with the problem or actively investing ' +
-            'toward the outcome). Reply ONLY with a JSON object: {"keywords": ' +
+          // 2026-09-06 (实体词来源修正): 关键词必须从供需分析推导, 产品介绍只是
+          // 参考语境 (产品文是营销口径 — 易产出"aso tools/app marketing"类伞词)。
+          // 买家搜索语言在 demand_side/demand_pain/friction — 词要能命中"正在
+          // 挣扎/找方案"的真实需求帖, 不是命中品类闲聊。
+          sys: 'You are a keyword strategist for Reddit demand discovery. Derive ' +
+            'search keywords ONLY from the SUPPLY/DEMAND structure below — the ' +
+            'demand-side profile, pain and friction are the buyer language; the ' +
+            'PRODUCT line is only reference context, never a keyword source.\n' +
+            'RULES:\n' +
+            '- entity = a noun phrase the DEMAND-SIDE people themselves say when ' +
+            'talking about their problem (taken from the sd fields), NOT a product ' +
+            'category or industry umbrella term.\n' +
+            '- BAN umbrella/generic terms (e.g. "aso tools", "app marketing", ' +
+            '"app store optimization" alone, product-category words that match ' +
+            'general chatter or competitor ads instead of the demand profile).\n' +
+            '- tail = concrete 2-5 word long-tail need phrases the author would type ' +
+            'while struggling (from pain/friction).\n' +
+            '- competitor/comment only if clearly implied by demand-side comparison ' +
+            'language in the sd.\n' +
+            'Reply ONLY with a JSON object: {"keywords": ' +
             '[{"kw":"...","kw_type":"entity|tail|competitor|comment"}]}. ' +
-            'entity = core noun/domain term; tail = long-tail need phrase (2-5 words, ' +
-            'lowercase); competitor = competitor/brand comparison signals; ' +
-            'comment = comment-signal words. 8-14 keywords, concrete and specific ' +
-            'to THIS product (not generic). Same language as the product.',
-          user: 'PRODUCT:\n' + product +
-            '\n\nSUPPLY: ' + (sd.supply_side || '') +
-            '\nDEMAND: ' + (sd.demand_side || '') +
+            '8-14 keywords, concrete and specific to THIS demand profile ' +
+            '(not generic). Same language as the sd/product.',
+          user: 'SUPPLY: ' + (sd.supply_side || '') +
+            '\nDEMAND (target audience): ' + (sd.demand_side || '') +
             '\nFRICTION: ' + (sd.core_friction || '') +
-            '\nPAIN: ' + (sd.demand_pain || ''),
+            '\nPAIN (first person): ' + (sd.demand_pain || '') +
+            '\n\nPRODUCT (reference only):\n' + product,
         };
       },
       kwOpt: function (product, sd, rows) {
@@ -1568,21 +1581,30 @@
             ' | avgScore=' + (r.avg_score || 0);
         }).join('\n');
         return {
+          // 2026-09-06 (实体词来源修正): 扩词同样以供需为准 — "add" 的新词必须
+          // 是需求侧语言; 伞词/品类泛词即便有命中也在"weak"里点出 (交由
+          // 编排器按 source/n_pooled 守卫决定停用)。
           sys: 'You are a keyword optimizer for Reddit demand discovery. Given a ' +
-            'product, its supply/demand structure, and the current keyword list ' +
-            'with hit stats (query=searches, hit=posts matched, pooled=leads ' +
-            'pooled, avgScore=downweight), propose: "add" = new keywords that ' +
-            'would catch demand the current list misses; "weak" = CURRENT ' +
-            'keywords that are clearly underperforming (many queries but near-zero ' +
-            'hits/pooled) and safe to retire. Reply ONLY with a JSON object: ' +
-            '{"add":[{"kw":"...","kw_type":"entity|tail|competitor|comment"}], ' +
-            '"weak":["kw1","kw2"]}. max 5 add, max 3 weak. Do not list a weak ' +
-            'keyword that has any pooled leads (it still works). Same language ' +
-            'as the product.',
-          user: 'PRODUCT:\n' + product +
-            '\n\nSUPPLY: ' + (sd.supply_side || '') +
-            '\nDEMAND: ' + (sd.demand_side || '') +
-            '\nPAIN: ' + (sd.demand_pain || '') +
+            'product, its supply/demand structure (demand-side profile/pain are ' +
+            'the buyer language), and the current keyword list with hit stats ' +
+            '(query=searches, hit=posts matched, pooled=leads pooled, ' +
+            'avgScore=downweight), propose:\n' +
+            '"add" = new keywords that would catch DEMAND the list misses — ' +
+            'derive ONLY from the sd fields; BAN umbrella/generic category terms ' +
+            '(e.g. "aso tools", "app marketing") that match general chatter or ' +
+            'competitor ads instead of the demand profile.\n' +
+            '"weak" = CURRENT keywords that are clearly underperforming: near-zero ' +
+            'hits/pooled, OR umbrella/category words that mostly pool generic ' +
+            'chatter unrelated to the demand profile (even if pooled>0, flag them ' +
+            'as weak when their wording is a category umbrella, not the pain ' +
+            'language).\n' +
+            'Reply ONLY with a JSON object: {"add":[{"kw":"...","kw_type":' +
+            '"entity|tail|competitor|comment"}], "weak":["kw1","kw2"]}. ' +
+            'max 5 add, max 3 weak. Same language as the sd/product.',
+          user: 'SUPPLY: ' + (sd.supply_side || '') +
+            '\nDEMAND (target audience): ' + (sd.demand_side || '') +
+            '\nPAIN (first person): ' + (sd.demand_pain || '') +
+            '\n\nPRODUCT (reference only):\n' + product +
             '\n\nCURRENT KEYWORDS:\n' + (list || '(empty)'),
         };
       },
@@ -1718,8 +1740,11 @@
             return String(w || '').trim().toLowerCase();
           }).filter(Boolean).slice(0, 3);
           // 保护: manual 词不自动停 (用户自己管); 有 pooled 的词不停
+          // 2026-09-06 (病词可停): auto 词, 且 (无池化) 或 (avg_score 深负 ≤-6 —
+          // 大量 irrelevant 反馈降权) 才可停; manual 始终受保护
           var weakSafe = activeRows.filter(function (r) {
-            return r.source !== 'manual' && (r.n_pooled || 0) === 0 &&
+            return r.source !== 'manual' &&
+              ((r.n_pooled || 0) === 0 || (r.avg_score || 0) <= -6) &&
               weakList.indexOf(String(r.kw).toLowerCase()) !== -1;
           }).slice(0, 3).map(function (r) { return r.kw; });
           // 新词不得与现词重复
@@ -1859,7 +1884,8 @@
         return String(w || '').trim().toLowerCase();
       }).filter(Boolean).slice(0, 3);
       var weakSafe = activeRows.filter(function (r) {
-        return r.source !== 'manual' && (r.n_pooled || 0) === 0 &&
+        return r.source !== 'manual' &&
+          ((r.n_pooled || 0) === 0 || (r.avg_score || 0) <= -6) &&
           weakList.indexOf(String(r.kw).toLowerCase()) !== -1;
       }).slice(0, 3).map(function (r) { return r.kw; });
       var have = {};
