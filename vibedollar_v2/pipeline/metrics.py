@@ -41,10 +41,50 @@ def _migrate(conn: sqlite3.Connection):
 MAX_MARK_LEADS = 500
 
 
+# F1 (2026-09-06 管线级误判反馈闭环 ①): 交付后被标 invalid → 回灌源词降权。
+# 根因: scoring_feedback 只收"领取时判不相关"的反馈 — 交付后被标无效的线索
+# 永不进回灌链 → 源词 avg_score 恒 0 (344 aso tools 证据) → 误判词无惩罚。
+# 修复: invalid 标记按 lead_pool 溯源 (url/api_key/sub_id) 找源词 kw, 以
+# "等效 irrelevant 反馈"写入 scoring_feedback (consumed=0) — 由既有
+# consume_feedback (每日) 统一降权 (-3/条, 可信度护栏/行业衰减全复用)。
+# 幂等: 仅首次从非 invalid → invalid 才回灌 (prev!='invalid'); 重复标同 id 不双罚。
+def _enqueue_invalid_penalty(conn, api_key: str, lead_ids: list[int], now: str) -> int:
+    """invalid 交付线索 → 源词等效 irrelevant 反馈 (F1)。
+
+    返回回灌条数。无源词 (kw 空/溯源失败) 的线索跳过 — 不伪造反馈。
+    """
+    if not lead_ids:
+        return 0
+    n = 0
+    ph = ",".join("?" * len(lead_ids))
+    rows = conn.execute(
+        "SELECT dl.id, dl.url, dl.sub_id FROM delivered_log dl "
+        "WHERE dl.api_key=? AND dl.id IN (%s)" % ph,
+        [api_key] + lead_ids).fetchall()
+    for lid, url, sub_id in rows:
+        if not sub_id or not url:
+            continue
+        kw_row = conn.execute(
+            "SELECT kw, id FROM lead_pool WHERE sub_id=? AND api_key=? AND url=? "
+            "AND kw IS NOT NULL AND kw!='' LIMIT 1",
+            (sub_id, api_key, url)).fetchone()
+        if not kw_row:
+            continue  # 池行已清 (仅 rejected 30 天清理会删) 或 kw 缺失 — 溯源失败
+        conn.execute(
+            "INSERT INTO scoring_feedback (api_key, sub_id, lead_id, url, "
+            "user_verdict, user_score, user_reason, kw, scored_at, consumed) "
+            "VALUES (?,?,?,?,?,?,?,?,?,0)",
+            (api_key, sub_id, kw_row[1], url, "irrelevant", 0,
+             "delivered-invalid", kw_row[0], now))
+        n += 1
+    return n
+
+
 def mark_leads(api_key: str, lead_ids: list[int], outcome: str) -> dict:
     """标记线索结果 (vibe_mark_leads 实现)。
 
     outcome: valid | invalid | contacted
+    F1 (2026-09-06): outcome='invalid' 时溯源源词回灌降权信号 (等效 irrelevant)。
     """
     if outcome not in ("valid", "invalid", "contacted"):
         return {"ok": False, "error": f"outcome 必须是 valid/invalid/contacted, 收到: {outcome}"}
@@ -56,13 +96,27 @@ def mark_leads(api_key: str, lead_ids: list[int], outcome: str) -> dict:
     conn = _conn()
     try:
         now = time.strftime("%Y-%m-%d %H:%M:%S")
+        # F1: 标记前快照 prev outcome — 幂等判定 (仅首次进 invalid 才回灌)
+        prev: dict[int, str] = {}
+        ph = ",".join("?" * len(lead_ids))
+        for rid, oc in conn.execute(
+            "SELECT id, outcome FROM delivered_log WHERE api_key=? AND id IN (%s)" % ph,
+            [api_key] + lead_ids).fetchall():
+            prev[rid] = oc or ""
         cur = conn.execute(
             "UPDATE delivered_log SET outcome=?, marked_at=? "
             "WHERE api_key=? AND id IN (%s)" % ",".join("?" * len(lead_ids)),
             [outcome, now, api_key] + lead_ids,
         )
         conn.commit()
-        return {"ok": True, "updated": cur.rowcount, "outcome": outcome}
+        # F1: invalid → 等效 irrelevant 回灌 (prev!='invalid' 才罚 — 防连点双罚)
+        penalized = 0
+        if outcome == "invalid":
+            fresh = [rid for rid in lead_ids if prev.get(rid) not in (None, "invalid")]
+            penalized = _enqueue_invalid_penalty(conn, api_key, fresh, now)
+            conn.commit()
+        return {"ok": True, "updated": cur.rowcount, "outcome": outcome,
+                "feedback_queued": penalized}
     finally:
         conn.close()
 

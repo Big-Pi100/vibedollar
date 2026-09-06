@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en" data-theme="midnight">
 <head>
 <meta charset="UTF-8">
@@ -258,6 +258,8 @@
   .kwmgr-table tr:last-child td { border-bottom:0; }
   .kwmgr-table td.kw-txt { word-break:break-word; max-width:340px; }
   .kwmgr-table .num { font-family:var(--font-mono); color:var(--c-muted); white-space:nowrap; }
+  /* F1.5: 降权分/无效数红色 — 负反馈信号可见 (avg<0 / inv>0) */
+  .kwmgr-table .avg-neg { color:var(--c-err); font-weight:700; }
   .src-manual { color:var(--c-ok); font-weight:700; }
   .src-auto { color:var(--c-muted); }
   .st-kw { display:inline-block; font-size:10.5px; padding:0 7px; border-radius:999px;
@@ -673,11 +675,11 @@
   <div class="dbody" id="dBody"></div>
 </aside>
 
-<script src="/js/app-texts.js?v=20260906v"></script>
+<script src="/js/app-texts.js?v=20260906w"></script>
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830c"></script>
-<script src="/js/app.js?v=20260906v"></script>
+<script src="/js/app.js?v=20260906w"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (window.VibeLang) window.VibeLang.apply(window.VibeLang.get(), false);

@@ -347,6 +347,16 @@ def run_daily(cfg) -> dict:
                   f"{fb['expired']} sent 过期")
     except Exception as e:  # noqa: BLE001
         fb = {"err": str(e)[:80]}
+    # -2.2. F2 病词自动退役 (2026-09-06 误判反馈闭环 ②): 降权刚落库 →
+    # 深负 auto 词 (query≥3 & avg≤-6) 即刻退役, 词位释放 (P3 后唯一自动退役
+    # 通道 — 词表不再只增不减)
+    try:
+        sick = word_optimizer.retire_sick_words()
+        if sick.get("retired"):
+            print(f"[v3-scheduler] daily: F2 退役 {sick['retired']} 病词 "
+                  f"({[d['kw'] for d in sick.get('detail', [])][:6]})")
+    except Exception as e:  # noqa: BLE001
+        pass
     # -2.5. 词池维护 (2026-08-21 Review R6: failed 词永不恢复 → 每日恢复)
     try:
         from vibedollar_v2.pipeline import word_pool

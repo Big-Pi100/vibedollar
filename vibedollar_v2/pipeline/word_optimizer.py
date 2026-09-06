@@ -400,6 +400,67 @@ def consume_feedback() -> dict:
         c.close()
 
 
+# ── F2 病词自动退役 (2026-09-06 管线级误判反馈闭环 ②) ──
+# P3 砍掉服务端 optimize_daily/audit 后, "深负词自动退休"通道消失 —
+# 词表只增不减 (仅有 decide_kw 的 monitor/retire 迁移管"零产出词",
+# 对"误判重灾词 avg_score 深负但仍有 hit"的 auto 词不退役)。
+# F2: 每日纯 SQL 状态机 — active auto 词 query_count≥3 且 avg_score≤-6
+# (≈≥2 条 irrelevant 反馈的深负) → status='retire' + kw_backup 留档
+# (可恢复: add_kw 同词复活) + optimize_events 审计。manual 词豁免。
+AUTO_RETIRE_MIN_QUERIES = 3   # 词至少被检索 N 次才可能自动退役 (防新词误杀)
+AUTO_RETIRE_AVG = -6.0        # avg_score ≤ -6 (深负 = 持续 irrelevant 降权)
+
+
+def retire_sick_words() -> dict:
+    """F2 每日自动退役: 深负 auto 词 (query≥3 & avg≤-6) → retire + 留档。
+
+    纯 SQL 状态机 (P3 兼容, 零 LLM)。run_daily 在 consume_feedback 之后调用 —
+    降权刚落库, 深负词即刻退役, 词位释放给下一轮扩词。
+    返回 {retired, detail:[{kw, product_id, avg}]}。
+    """
+    c = _conn()
+    try:
+        _ensure_opt_tables(c)
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        rows = c.execute(
+            "SELECT pk.product_id, pk.kw, pk.query_count, pk.avg_score, "
+            "COALESCE(pk.hit_count, 0), COALESCE(pk.n_pooled, 0), "
+            "COALESCE(ps.product, ''), COALESCE(ps.api_key, ''), "
+            "COALESCE(ps.tier, ''), COALESCE(pk.kw_type, 'entity') "
+            "FROM product_keywords pk "
+            "LEFT JOIN product_subs ps ON ps.product_id = pk.product_id "
+            "AND ps.status = 'active' "
+            "WHERE pk.status = 'active' AND COALESCE(pk.source, 'auto') != 'manual' "
+            "AND pk.query_count >= ? AND pk.avg_score <= ? "
+            "ORDER BY pk.avg_score ASC",
+            (AUTO_RETIRE_MIN_QUERIES, AUTO_RETIRE_AVG)).fetchall()
+        retired = []
+        seen: set = set()
+        for pid, kw, qc, avg, hc, np_, product, api_key, tier, kt in rows:
+            if not pid or (pid, kw) in seen:
+                continue  # 同 product_id 多活跃订阅 → 防重复留档/记录
+            seen.add((pid, kw))
+            # 留档 (status='archived' — 不进 rollback_pending 的 pending 队列)
+            c.execute(
+                "INSERT INTO kw_backup (kw, avg_score, n_candidates, n_pooled, "
+                "hit_rate, replaced_by, product, replaced_at, status) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
+                (kw, avg or 0, hc, np_, round(np_ / hc, 3) if hc else 0,
+                 "auto-retire", product, now, "archived"))
+            c.execute(
+                "UPDATE product_keywords SET status='retire', removed_at=? "
+                "WHERE product_id=? AND kw=? AND status='active'",
+                (now, pid, kw))
+            _record_opt_event(c, api_key, tier, product, pid, "auto_retire",
+                              f"avg={avg} q={qc} type={kt}", 0, 0, 1)
+            retired.append({"kw": kw, "product_id": pid, "avg": avg,
+                            "product": product[:30]})
+        c.commit()
+        return {"retired": len(retired), "detail": retired[:20]}
+    finally:
+        c.close()
+
+
 # ── 抽检 15% + 一致率护栏 (2026-08-20 用户评审: 防作弊防线不能空转) ──
 SAMPLE_RATE = 0.15        # 用户已评候选抽 15% 做系统复核
 TRUST_THRESHOLD = 0.60    # 用户 vs 系统一致率 < 60% → 降权反馈可信度

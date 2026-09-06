@@ -1,4 +1,4 @@
-﻿/**
+/**
  * vibedollar App — 产品描述 → 客户线索 自动筛选管道 (2026-09-06 重构)。
  *
  * 架构: 纯前端零后端改动 — 直连 MCP (mcp.vibedollar.net/mcp)。
@@ -1574,30 +1574,50 @@
         };
       },
       kwOpt: function (product, sd, rows) {
-        // rows: [{kw, kw_type, status, source, query_count, hit_count, n_pooled, avg_score}]
+        // rows: [{kw, kw_type, status, source, query_count, hit_count, n_pooled,
+        //        avg_score, n_delivered, n_invalid, n_rejected, invalid_sample}]
+        // F1.5 (2026-09-06 误判反馈闭环 ③): 词级无效率+典型评语进上下文 —
+        // 扩词学习"坏词形状": 无效多的词型不再生成。
         var list = rows.map(function (r) {
-          return r.kw + ' | type=' + (r.kw_type || '') + ' | query=' + (r.query_count || 0) +
-            ' | hit=' + (r.hit_count || 0) + ' | pooled=' + (r.n_pooled || 0) +
-            ' | avgScore=' + (r.avg_score || 0);
+          var smp = String(r.invalid_sample || '').replace(/\n/g, ' ').slice(0, 90);
+          var line = r.kw + ' | type=' + (r.kw_type || '') +
+            ' | query=' + (r.query_count || 0) +
+            ' | hit=' + (r.hit_count || 0) +
+            ' | pooled=' + (r.n_pooled || 0) +
+            ' | avgScore=' + (r.avg_score || 0) +
+            ' | delivered=' + (r.n_delivered || 0) +
+            ' | invalid=' + (r.n_invalid || 0) +
+            ' | rejected=' + (r.n_rejected || 0);
+          if (smp) line += ' | invalidSample="' + smp + '"';
+          return line;
         }).join('\n');
         return {
           // 2026-09-06 (实体词来源修正): 扩词同样以供需为准 — "add" 的新词必须
           // 是需求侧语言; 伞词/品类泛词即便有命中也在"weak"里点出 (交由
           // 编排器按 source/n_pooled 守卫决定停用)。
+          // 2026-09-06 (F1.5): delivered/invalid/rejected = 该词的交付/标无效/
+          // 判不相关计数, invalidSample = 最近一条典型无效评语 — 高无效率词型
+          // (尤其评语重复出现同一形状) 说明词面与真实需求错位 → 不要仿写。
           sys: 'You are a keyword optimizer for Reddit demand discovery. Given a ' +
             'product, its supply/demand structure (demand-side profile/pain are ' +
             'the buyer language), and the current keyword list with hit stats ' +
             '(query=searches, hit=posts matched, pooled=leads pooled, ' +
-            'avgScore=downweight), propose:\n' +
+            'avgScore=downweight, delivered=delivered leads, invalid=leads ' +
+            'marked invalid after delivery, rejected=leads judged irrelevant at ' +
+            'claim, invalidSample=typical invalid reason), propose:\n' +
             '"add" = new keywords that would catch DEMAND the list misses — ' +
             'derive ONLY from the sd fields; BAN umbrella/generic category terms ' +
             '(e.g. "aso tools", "app marketing") that match general chatter or ' +
-            'competitor ads instead of the demand profile.\n' +
+            'competitor ads instead of the demand profile. Words whose shape ' +
+            'matches the high-invalid or high-rejected patterns (same words, ' +
+            'same wording style, same type) are ALSO banned — learn from the ' +
+            'invalidSample reasons why those failed.\n' +
             '"weak" = CURRENT keywords that are clearly underperforming: near-zero ' +
             'hits/pooled, OR umbrella/category words that mostly pool generic ' +
             'chatter unrelated to the demand profile (even if pooled>0, flag them ' +
             'as weak when their wording is a category umbrella, not the pain ' +
-            'language).\n' +
+            'language), OR words whose delivered leads are mostly marked invalid ' +
+            'or rejected.\n' +
             'Reply ONLY with a JSON object: {"add":[{"kw":"...","kw_type":' +
             '"entity|tail|competitor|comment"}], "weak":["kw1","kw2"]}. ' +
             'max 5 add, max 3 weak. Same language as the sd/product.',
@@ -2079,13 +2099,20 @@
     el.innerHTML = '<table class="kwmgr-table"><thead><tr>' +
       '<th>' + esc(T('kwmgr.kw')) + '</th><th>' + esc(T('kwmgr.type')) + '</th>' +
       '<th>' + esc(T('kwmgr.status')) + '</th><th>' + esc(T('kwmgr.source')) + '</th>' +
-      '<th>query</th><th>hit</th><th>pooled</th><th></th>' +
+      '<th>query</th><th>hit</th><th>pooled</th><th>avg</th>' +
+      '<th title="delivered">deliv</th><th title="invalid marks">inv</th><th></th>' +
       '</tr></thead><tbody>' + rows.map(function (k) {
         var st = k.status || 'active';
         var src = k.source === 'manual';
         var canRemove = src;
+        var avgTxt = (k.avg_score != null && k.avg_score !== 0)
+          ? (k.avg_score < 0 ? '<span class="avg-neg">' + k.avg_score + '</span>' : k.avg_score)
+          : '0';
+        var smp = String(k.invalid_sample || '').replace(/\n/g, ' ').slice(0, 80);
         return '<tr data-kw="' + esc(k.kw) + '">' +
-          '<td class="kw-txt"><span class="kw-t" data-kw="' + esc(k.kw) + '">' + esc(k.kw) + '</span></td>' +
+          '<td class="kw-txt"><span class="kw-t" data-kw="' + esc(k.kw) + '"' +
+          (smp ? ' title="' + esc(T('kwmgr.invSample') + ': ' + smp) + '"' : '') + '>' +
+          esc(k.kw) + '</span></td>' +
           '<td>' + esc(typLbl[k.kw_type] || k.kw_type || '') + '</td>' +
           '<td><span class="st-kw ' + esc(st) + '">' + esc(st) + '</span></td>' +
           '<td>' + (src ? '<span class="src-manual">manual</span>'
@@ -2093,6 +2120,10 @@
           '<td class="num">' + (k.query_count != null ? k.query_count : 0) + '</td>' +
           '<td class="num">' + (k.hit_count != null ? k.hit_count : 0) + '</td>' +
           '<td class="num">' + (k.n_pooled != null ? k.n_pooled : 0) + '</td>' +
+          '<td class="num">' + avgTxt + '</td>' +
+          '<td class="num">' + (k.n_delivered != null ? k.n_delivered : 0) + '</td>' +
+          '<td class="num' + ((k.n_invalid || 0) > 0 ? ' avg-neg' : '') + '">' +
+          (k.n_invalid != null ? k.n_invalid : 0) + '</td>' +
           '<td>' + (canRemove
             ? '<button class="btn ghost danger sm kwmgr-del" data-kw="' + esc(k.kw) + '">✕</button>'
             : '') + '</td>' +
@@ -2699,7 +2730,10 @@
     try {
       var r = await call('vibe_mark_leads', { lead_ids: [did], outcome: outcome });
       if (r && r.ok) {
-        toast(T('lead.outcomeOk'), 'ok');
+        // F1 (2026-09-06): invalid → 源词降权信号已入队 (feedback_queued>0) —
+        // 下次每日回灌 (consume_feedback) 落 avg_score
+        toast(outcome === 'invalid' && (r.feedback_queued || 0) > 0
+          ? T('lead.outcomeInvalidFb') : T('lead.outcomeOk'), 'ok');
         wbPersist(); // 2026-09-06 B
       } else {
         throw new Error((r && (r.error || r.error_en)) || 'bad resp');

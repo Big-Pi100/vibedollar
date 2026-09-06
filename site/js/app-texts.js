@@ -30,6 +30,8 @@ window.VibeLangTexts = {
   'lead.outcomeContacted': { zh: "已触达", en: "Contacted" },
   'lead.outcomeInvalid': { zh: "无效", en: "Invalid" },
   'lead.outcomeOk': { zh: "结果已记录", en: "Outcome recorded" },
+  // F1 (2026-09-06): 标无效 → 源词降权信号已入队 (下次每日回灌生效)
+  'lead.outcomeInvalidFb': { zh: "已标记无效 — 源词降权信号已入队", en: "Marked invalid — source keyword downweight queued" },
   'lead.outcomeValid': { zh: "有效 (行动/成交)", en: "Valid (action/deal)" },
   'lead.reason': { zh: "命中理由", en: "Why it matches" },
   'lead.relevant': { zh: "相关", en: "Relevant" },
@@ -170,6 +172,10 @@ window.VibeLangTexts = {
   'kwmgr.delConfirm': { zh: "移除词条（manual 词，可从回收/词表重新添加）？", en: "Remove keyword (manual, can re-add later)?" },
   'kwmgr.delOk': { zh: "已移除", en: "Removed" },
   'kwmgr.delFail': { zh: "移除失败", en: "Remove failed" },
+  // F1.5 (2026-09-06 误判反馈闭环): 词级表现列提示 — avg 降权分(负=被降权),
+  // deliv 交付数 / inv 标无效数, 悬停词条看典型无效评语
+  'kwmgr.avgHint': { zh: "降权分 (负 = 收到无效反馈, 越低越弱)", en: "downweight (negative = invalid feedback, lower is weaker)" },
+  'kwmgr.invSample': { zh: "典型无效评语", en: "typical invalid reason" },
   // 2026-09-07 供需判定口径 (独立工具卡)
   'sd.btn': { zh: "供需 / SD", en: "Supply/Demand" },
   'sd.title': { zh: "供需判定口径", en: "Supply/demand judgement scope" },

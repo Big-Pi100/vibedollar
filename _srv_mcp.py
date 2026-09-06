@@ -74,7 +74,6 @@ _sys.path.insert(0, str(ROOT.parent))
 DATA_DIR = ROOT / "data"
 # DB 路径: 生产用 VIBEDOLLAR_DB 环境变量覆盖 (与 v1 共用 /opt/vibedollar/data/mcp_store.db,
 # 老用户 key/配额不丢); 本地默认 vibedollar_v2/data/mcp_store.db (隔离测试库)。
-DB_PATH = Path(os.getenv("VIBEDOLLAR_DB", str(DATA_DIR / "mcp_store.db")))
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 # ── 权限/配额 (方案定稿) ──────────────────────────────
@@ -1521,6 +1520,9 @@ def vibe_keywords(
     命中统计: query_count(检索次数) / hit_count(匹配帖数) / n_pooled(入池数) /
               avg_score(降权分) / last_observed。
     source: auto=系统生成 / manual=你手动添加 (受保护, 不会被自动优化替换)。
+    F1.5 (2026-09-06 误判反馈闭环 ③): 每词附加 n_delivered/n_valid/n_invalid/
+    n_contacted/n_rejected + invalid_sample(最近一条典型无效评语) — 溯源
+    delivered_log↔lead_pool (kw) — 扩词上下文可学习坏词形状。
     """
     key = _require_auth(headers)
     conn = _init_db()
@@ -1546,12 +1548,70 @@ def vibe_keywords(
             "ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'monitor' THEN 1 "
             "WHEN 'retire' THEN 2 ELSE 3 END, hit_count DESC, kw",
             params).fetchall()
+        # F1.5: 词级表现 (该产品活跃订阅范围内; delivered_log 无 kw 列 →
+        # JOIN lead_pool 按 url+api_key+sub_id 溯源)
+        kw_stats: dict = {}
+        sub_rows = conn.execute(
+            "SELECT id FROM product_subs WHERE product_id=? AND status='active'",
+            (pid,)).fetchall()
+        sub_ids = [r[0] for r in sub_rows]
+        if sub_ids:
+            ph = ",".join("?" * len(sub_ids))
+            try:
+                for r in conn.execute(
+                    "SELECT lp.kw, "
+                    "COUNT(DISTINCT dl.id), "
+                    "COUNT(DISTINCT CASE WHEN dl.outcome='valid' THEN dl.id END), "
+                    "COUNT(DISTINCT CASE WHEN dl.outcome='invalid' THEN dl.id END), "
+                    "COUNT(DISTINCT CASE WHEN dl.outcome='contacted' THEN dl.id END) "
+                    "FROM delivered_log dl JOIN lead_pool lp "
+                    "ON lp.url=dl.url AND lp.api_key=dl.api_key AND lp.sub_id=dl.sub_id "
+                    "WHERE dl.api_key=? AND dl.sub_id IN (%s) "
+                    "AND lp.kw IS NOT NULL AND lp.kw != '' "
+                    "GROUP BY lp.kw" % ph, [key] + sub_ids).fetchall():
+                    s = kw_stats.setdefault(r[0], {"delivered": 0, "valid": 0,
+                                                   "invalid": 0, "contacted": 0,
+                                                   "rejected": 0, "sample": ""})
+                    s["delivered"] += r[1]
+                    s["valid"] += r[2]
+                    s["invalid"] += r[3]
+                    s["contacted"] += r[4]
+                for r in conn.execute(
+                    "SELECT lp.kw, COUNT(*) FROM lead_pool lp "
+                    "WHERE lp.api_key=? AND lp.sub_id IN (%s) "
+                    "AND lp.status='rejected' AND lp.kw IS NOT NULL AND lp.kw != '' "
+                    "GROUP BY lp.kw" % ph, [key] + sub_ids).fetchall():
+                    kw_stats.setdefault(r[0], {"delivered": 0, "valid": 0,
+                                               "invalid": 0, "contacted": 0,
+                                               "rejected": 0, "sample": ""})["rejected"] = r[1]
+                # 典型无效评语: 最近一条评分理由 (排除 F1 机器占位, 无文本)
+                for r in conn.execute(
+                    "SELECT kw, user_reason FROM scoring_feedback "
+                    "WHERE api_key=? AND sub_id IN (%s) "
+                    "AND user_verdict='irrelevant' AND user_reason != '' "
+                    "AND user_reason != 'delivered-invalid' "
+                    "AND kw IS NOT NULL AND kw != '' "
+                    "ORDER BY id DESC" % ph, [key] + sub_ids).fetchall():
+                    s = kw_stats.setdefault(r[0], {"delivered": 0, "valid": 0,
+                                                   "invalid": 0, "contacted": 0,
+                                                   "rejected": 0, "sample": ""})
+                    if not s.get("sample"):
+                        s["sample"] = (r[1] or "")[:140]
+            except Exception:  # noqa: BLE001 — 词级统计失败不影响词表主体
+                pass
         return {"ok": True, "data": {"keywords": [
             {"kw": r[0], "kw_type": r[1] or "tail", "status": r[2],
              "source": r[3] or "auto", "query_count": r[4] or 0,
              "hit_count": r[5] or 0, "n_pooled": r[6] or 0,
              "avg_score": r[7] or 0, "last_observed": r[8] or "",
-             "created_at": r[9] or "", "removed_at": r[10] or ""}
+             "created_at": r[9] or "", "removed_at": r[10] or "",
+             # F1.5 (2026-09-06): 词级交付/无效/回收 + 典型无效评语
+             "n_delivered": kw_stats.get(r[0], {}).get("delivered", 0),
+             "n_valid": kw_stats.get(r[0], {}).get("valid", 0),
+             "n_invalid": kw_stats.get(r[0], {}).get("invalid", 0),
+             "n_contacted": kw_stats.get(r[0], {}).get("contacted", 0),
+             "n_rejected": kw_stats.get(r[0], {}).get("rejected", 0),
+             "invalid_sample": kw_stats.get(r[0], {}).get("sample", "")}
             for r in kws], "count": len(kws)}}
     finally:
         conn.close()
