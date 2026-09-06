@@ -33,6 +33,9 @@ EMPTY_STREAK_LIMIT = 3         # 连续 3 次空结果
 DEAD_WINDOW_DAYS = 7           # 方案 B (2026-08-19): 窗口内无新帖判定 (max created_utc > 7d)
 MIN_OBS = 3                    # 产出信号最低观测 (对齐 feedback)
 LOW_HIT_RATIO = 1 / 3          # avg_score ≤ 1/3 (每 3 次拉取 ≤1 帖命中)
+# 2026-09-07 (ArcticShift 悬挂防护): 每轮到期 sub 上限 — 悬挂时单轮
+# 不瘫痪 (限 N/轮, 下轮继续); 正常期到期 sub 通常远小于 N, 无行为变化。
+TICK_BATCH = 40
 
 
 def _conn():
@@ -285,13 +288,19 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
 
     c = _conn()
     try:
+        # TICK_BATCH (2026-09-07): 每轮到期 sub 上限 — ArcticShift 部分悬挂
+        # (连接成功但不发响应头) 时, 每 sub 硬等 23s → 全量到期 sub (数百)
+        # 单轮拖死调度 (心跳停摆实据 04:14-04:2x)。限 N/轮, 下轮继续 —
+        # 悬挂 sub 最多拖慢 N×23s, 不瘫痪整链。正常期到期 sub 通常 <N,
+        # LIMIT 不改变行为。
         rows = c.execute(
             "SELECT s.sub, s.current_interval, s.last_pull_at, s.last_post_ids, "
             "       s.empty_streak, s.last_max_utc "
             "FROM sub_pull_state s JOIN sub_monitor m "
             "  ON m.sub = s.sub AND m.status='active' "
-            "WHERE s.last_pull_at = '' OR s.last_pull_at <= ?",
-            (now_str,)).fetchall()
+            "WHERE s.last_pull_at = '' OR s.last_pull_at <= ? "
+            "LIMIT ?",
+            (now_str, TICK_BATCH)).fetchall()
         if len(rows) > 1:
             _gap = _sub_commitment_map(c, [r[0] for r in rows], now_str)
             rows = sorted(rows, key=lambda r: (-_gap.get(r[0], 0), r[2] or ""))
