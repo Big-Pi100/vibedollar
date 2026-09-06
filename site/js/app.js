@@ -1673,6 +1673,18 @@
             '- competitor/comment: if the demand_pain names tools the person tried ' +
             'or compared, add 2-4 competitor words (e.g. "gummysearch", "syften ' +
             'alternative") — comparison threads are high-intent buyers.\n' +
+            'ENTITY words MUST be what a real Redditor would type in their own ' +
+            'post title/body while describing their situation — noun phrases about ' +
+            'the thing they are doing/wanting. NOT descriptions of the post type ' +
+            'you are hunting for.\n' +
+            'GOOD entity (customers describing their situation): "first customers", ' +
+            '"beta users", "product launch", "gumroad sales", "cold outreach" — ' +
+            'words a post author actually uses.\n' +
+            'BAD entity (meta-descriptions of the thread you want — do not use): ' +
+            '"high intent reddit threads", "reddit threads where people ask for ' +
+            'product", "reddit conversations where people want my product" — nobody ' +
+            'writes those words in a post; they are search-target descriptions, not ' +
+            'customer language, and they FTS-match anything.\n' +
             'Reply ONLY with a JSON object: {"keywords": ' +
             '[{"kw":"...","kw_type":"entity|tail|competitor|comment"}]}. ' +
             '8-14 keywords, concrete and specific to THIS demand profile ' +
