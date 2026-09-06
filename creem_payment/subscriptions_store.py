@@ -1,12 +1,17 @@
-"""mcp_store.db 状态更新 (状态类事件: cancelled/past_due/unpaid/expired/paused)。
+"""PG subscriptions 状态更新 (状态类事件: cancelled/past_due/unpaid/expired/paused)。
 
 职责: 仅对 subscriptions 表做**纯状态 UPDATE**, 不动 api_keys.tier——
 降级 (置 free) 由 scripts/reconcile_creem.py 每日统一执行 (架构 §2.3)。
-并发策略与 internal_api 同款 (WAL 单次初始化 + busy_timeout)。
+
+2026-09-06 (#3): 双后端同 internal_api —
+  VIBEDOLLAR_DB_MODE=postgres → db_conn() (PG — 与 internal_api set_tier
+  写同一张 PG subscriptions, 取消/欠费事件才能被 reconcile 读到而降级);
+  否则 sqlite (本地/测试回退 — creem conftest tmp 夹具继续可用)。
 """
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import threading
 from pathlib import Path
@@ -17,11 +22,14 @@ _WAL_INIT_DB: str | None = None
 
 
 class SubscriptionsStore:
-    """mcp_store.db subscriptions 状态更新 (provider='creem' 渠道)。"""
+    """PG subscriptions 状态更新 (provider='creem' 渠道)。"""
 
     def __init__(self, db_path: str) -> None:
         self._db_path = str(db_path)
-        self._ensure_wal()
+        if os.environ.get("VIBEDOLLAR_DB_MODE") == "postgres":
+            pass  # PG 模式: 无需 sqlite WAL/目录
+        else:
+            self._ensure_wal()
         self._init_db()
 
     def _ensure_wal(self) -> None:
@@ -40,7 +48,11 @@ class SubscriptionsStore:
                 conn.close()
             _WAL_INIT_DB = self._db_path
 
-    def _connect(self) -> sqlite3.Connection:
+    def _connect(self):
+        """连接 DB (双后端, 同 internal_api): PG → db_conn(); 否则 sqlite 回退。"""
+        if os.environ.get("VIBEDOLLAR_DB_MODE") == "postgres":
+            from vibedollar_v2.pipeline.db import db_conn
+            return db_conn()
         conn = sqlite3.connect(self._db_path)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA busy_timeout=5000;")
