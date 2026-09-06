@@ -59,6 +59,8 @@
   .subnav-item.on { border-color: var(--accent); background: color-mix(in srgb, var(--c-accent) 8%, var(--c-surface-2)); }
   .subnav-item .n-name { font-weight: 600; font-size: 13px; color: var(--fg-strong); word-break: break-word;
     display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+  .subnav-item .n-name .p { flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical; overflow: hidden; }
   .subnav-item .n-meta { font-size: 11.5px; color: var(--muted); margin-top: 4px; display: flex; gap: 10px; flex-wrap: wrap; }
   .subnav-item .n-new { background: var(--warn-soft); color: var(--warn); border-radius: 999px;
     font-size: 11px; font-weight: 700; padding: 1px 8px; white-space: nowrap; font-family: var(--font-mono); }
@@ -261,7 +263,7 @@
   .wbtop { display:flex; align-items:center; gap:18px; flex-wrap:wrap; }
   .wbtop-l { flex:1 1 220px; min-width:0; }
   .wb-head .product { font-size:17px; font-weight:800; color:var(--fg-strong); word-break:break-word;
-    letter-spacing:-.01em; }
+    letter-spacing:-.01em; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
   .wbtop-stats { display:flex; gap:8px; flex:1 1 auto; min-width:280px; }
   .wbtop-stats .mini-stat { flex:1; background:var(--c-surface-3); border-radius:var(--r-md);
     padding:6px 10px; min-width:0; }
@@ -303,7 +305,8 @@
   .lead-sub { font-family:var(--font-mono); font-size:var(--fs-xs); color:var(--c-accent-2);
     letter-spacing:.02em; }
   .lead .lt { font-weight:700; color:var(--fg-strong); font-size:15px; cursor:pointer;
-    letter-spacing:-.01em; line-height:1.4; }
+    letter-spacing:-.01em; line-height:1.4; display:-webkit-box; -webkit-line-clamp:2;
+    -webkit-box-orient:vertical; overflow:hidden; }
   .lead .lt:hover { color:var(--accent2); }
   /* 徽章 (lead-raw: 回收卡的 ✗ 标记) + 正文预览 (lead-body — 卡片信息回归 2026-09-06) */
   .lead-body { color:var(--muted); font-size:13px; line-height:1.55; margin-top:4px;
@@ -630,7 +633,7 @@
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830c"></script>
-<script src="/js/app.js?v=20260906c"></script>
+<script src="/js/app.js?v=20260906d"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (window.VibeLang) window.VibeLang.apply(window.VibeLang.get(), false);

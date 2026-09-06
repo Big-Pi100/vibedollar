@@ -483,7 +483,8 @@
       var newLeads = Number(s.new_leads || 0);
       var on = state.curSub && state.curSub.id === s.id ? ' on' : '';
       return '<button class="subnav-item' + on + '" data-sid="' + s.id + '">' +
-        '<span class="n-name">' + esc(s.product) +
+        // 2026-09-06 布局: 产品名包 .p (CSS 2 行截断 — 长描述不再撑高卡片)
+        '<span class="n-name"><span class="p">' + esc(s.product) + '</span>' +
         (newLeads > 0 && s.status === 'active' ? '<span class="n-new">' + newLeads + '</span>' : '') +
         '</span>' +
         '<span class="n-meta">' +
