@@ -2282,6 +2282,9 @@
     sdFillForm();
     var t3 = $('sdPaneTitle');
     if (t3) t3.textContent = '[' + String((state.curSub && state.curSub.product) || '').slice(0, 24) + '…] supply / demand — judgement scope';
+    // 2026-09-06 C: 供需 tab 顶部常驻完整产品描述 (截断后的唯一工作台内入口)
+    var pt = $('sdProdTxt');
+    if (pt) pt.textContent = (state.curSub && state.curSub.product) || '';
     var st = $('sdStatus');
     if (st) st.textContent = '';
   }

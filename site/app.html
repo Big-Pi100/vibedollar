@@ -198,6 +198,13 @@
   .eng-sd-title { font-size:var(--fs-xs); letter-spacing:.14em; text-transform:uppercase;
     color:var(--c-accent); margin-bottom:4px; }
   .eng-sd textarea { width:100%; max-width:none; font-size:12.5px; line-height:1.55; }
+  /* 供需 tab 完整产品描述只读区 (2026-09-06 C) */
+  .sd-prod { margin-top:12px; border:var(--line) solid var(--c-border); border-radius:var(--r-md);
+    background:var(--c-surface-2); padding:9px 12px; }
+  .sd-prod-lbl { font-size:10px; letter-spacing:.1em; text-transform:uppercase;
+    color:var(--c-muted); margin-bottom:4px; }
+  .sd-prod-txt { font-size:12.5px; line-height:1.6; color:var(--fg); word-break:break-word;
+    max-height:110px; overflow:auto; white-space:pre-wrap; }
   .eng-prog { display:flex; align-items:center; gap:12px; margin-top:12px; }
   .eng-bar { flex:1; height:6px; background:var(--soft-border); border-radius:99px; overflow:hidden; }
   .eng-bar i { display:block; height:100%; width:0; background:var(--accent); border-radius:99px; transition:width .2s; }
@@ -573,6 +580,11 @@
             <button class="btn sm" id="sdRegen" data-i18n="orch.sdRegenBtn" title="Re-generate with your LLM">↻ AI 重生成</button>
           </span>
         </div>
+        <!-- 2026-09-06 C: 完整产品描述常驻只读区 (截断后的工作台内入口) -->
+        <div class="sd-prod">
+          <div class="sd-prod-lbl" data-i18n="sd.prodLbl">产品描述（完整）</div>
+          <div class="sd-prod-txt" id="sdProdTxt"></div>
+        </div>
         <div class="eng-sd" id="sdFields">
           <label><span data-i18n="eng.supplyLbl">供给侧 (你的产品提供什么)</span>
             <textarea id="sdSupply" rows="2" spellcheck="false"></textarea></label>
@@ -633,7 +645,7 @@
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830c"></script>
-<script src="/js/app.js?v=20260906d"></script>
+<script src="/js/app.js?v=20260906e"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (window.VibeLang) window.VibeLang.apply(window.VibeLang.get(), false);

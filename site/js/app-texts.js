@@ -39,6 +39,7 @@ window.VibeLangTexts = {
   'wb.loading': { zh: "加载中…", en: "Loading…" },
   'wb.loadErr': { zh: "数据加载失败（可能被限流）", en: "Failed to load (rate limit?)" },
   'wb.retry': { zh: "重试", en: "Retry" },
+  'sd.prodLbl': { zh: "产品描述（完整）", en: "Product description (full)" },
   'nav.about': { zh: "关于", en: "About" },
   'nav.account': { zh: "账户", en: "Account" },
   'nav.app': { zh: "应用", en: "App" },
