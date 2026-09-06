@@ -73,6 +73,8 @@
 
 > **A-amend3（2026-09-06，96→44 闪现根因——后端）**：前端徽章校正读 `vibe_delivered.data.total`，而 `metrics.list_delivered` 的 total **原不带 sub_id 过滤**（sub 过滤时 total=全账号 96、rows=本订阅 44）→ 基线拉取后徽章先显 96，随后开订阅的 list_subs 校准打回 44（闪现）。已修：total 复用与 rows 相同的 cond（含 sub_id）；sub_id=None 调用（营销/全量）total 语义不变。`vibedollar_v2/pipeline/metrics.py` 部署重启验证：sub344 total=44、全账号 total=96。
 
+> **A-amend4（2026-09-06，用户裁决 B：体验优化）**：opencli 实测（用户网络 → 公网 MCP）：每请求网络地板 ~1.2s（服务端本机 11-75ms），旧全局串行链 = N×1.2s。改：① **MCP 并发池 ≤3**——独立 UI 读取并行（delivered/rejected/keywords/subs/health/list_subs/balance），评分管道类仍 await 顺序 + 客户端节流防撞窗，429 单次重试兜底；② **标记结果乐观 UI**——点击立即上屏/禁按钮，网络后台飞，失败回滚（含缓存镜像 + 切订阅守卫）。词表 tab 2 次串行 ~1.8s → 并行 ~0.9s；首开订阅多请求 ~N×1.2s → ~ceil(N/3)×1.2s。
+
 - 编排（orchestrate）**会话防抖**：每订阅每次打开会话最多跑一轮（用内存 flag；供需缺/词空/缺口仍会触发 LLM）；重复点开不再重跑。
 - 就绪门控：开订阅时若缓存/快照 `new===0 && sent===0` → 不自动起管道，显示"后台采集中，有候选点继续"。
 - 调用量估算（starter 10/60s）：打开订阅 = 0（缓存命中）或首次 2 次拉取；运行一轮 20 条 = claim+submit+balance 3 次 + 结束同步 2 次 ≈ 5 次/轮；空闲零调用。

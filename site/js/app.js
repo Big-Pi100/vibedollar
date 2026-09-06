@@ -154,19 +154,36 @@
     return parseInt(m[2], 10) * 1000 + 200;
   }
 
-  // ── MCP 串行链 (2026-09-06 v2) ──────────────────────
-  // 上一版仍命中限流: 管道里 loadDelivered/loadBalanceLight 未 await,
-  // 与下一批 vibe_leads 并发发出 → 客户端窗口判断失真 (同时 N 个在途)。
-  // 改为全局 promise 链: 任意时刻只有一个 MCP 请求在途, 客户端滑动窗口
-  // 预算精确生效 → 正常情况下永不撞后端限流; 撞了也只在任务内重试。
-  var mcpChain = Promise.resolve();
+  // ── MCP 并发池 (2026-09-06 B: 实测网络地板 ~1.2s/请求 — 全局串行 =
+  // N 个独立动作线性叠加, 是"所有操作都卡"主因) ──────────
+  // UI 读取类 (delivered/rejected/keywords/subs/health/list_subs/balance…)
+  // 相互独立 → ≤3 并发大幅降总时延; 评分管道类 (leads/submit/recover) 由各自
+  // await 顺序推进 (本就依赖链), 客户端节流仍防撞限流窗; 并发短爆发由
+  // mcpCallOnce 的单次重试兜底 (撞 429 等窗一次即过)。
+  var MCP_MAX_CONCURRENT = 3;
+  var mcpQueue = [];
+  var mcpActive = 0;
 
   function call(name, args) {
-    var p = mcpChain.then(function () {
-      return mcpCallOnce(name, args, 0);
+    return new Promise(function (resolve, reject) {
+      mcpQueue.push({ name: name, args: args, resolve: resolve, reject: reject });
+      mcpPump();
     });
-    mcpChain = p.then(function () { /* 吞错, 链继续 */ }, function () {});
-    return p;
+  }
+  function mcpPump() {
+    while (mcpActive < MCP_MAX_CONCURRENT && mcpQueue.length) {
+      var job = mcpQueue.shift();
+      mcpActive++;
+      mcpCallOnce(job.name, job.args, 0).then(function (r) {
+        mcpActive--;
+        job.resolve(r);
+        mcpPump();
+      }, function (e) {
+        mcpActive--;
+        job.reject(e);
+        mcpPump();
+      });
+    }
   }
 
   async function mcpCallOnce(name, args, retry) {
@@ -2477,22 +2494,33 @@
     openDrawer();
   }
 
+  // 标记结果 — 2026-09-06 B (乐观 UI): 点击立即上屏 + 按钮禁用 (网络 ~1.2s
+  // 后台飞), 失败回滚 + 提示 — 感知延迟趋零
   async function markDelivered(did, outcome) {
+    var s = state.curSub;
+    var prev = null;
+    var setOut = function (arr, v) {
+      arr.forEach(function (d) { if (d.id === did) d.outcome = v; });
+    };
+    state.deliveredHist.forEach(function (d) { if (d.id === did) prev = d.outcome; });
+    // 乐观: 先上屏 (render 后按钮即禁用 — 防连点)
+    setOut(state.deliveredHist, outcome);
+    if (s) setOut(wbEntry(s.id).delivered, outcome);
+    renderRelatedPane();
     try {
       var r = await call('vibe_mark_leads', { lead_ids: [did], outcome: outcome });
       if (r && r.ok) {
-        state.deliveredHist.forEach(function (d) { if (d.id === did) d.outcome = outcome; });
-        // 2026-09-06 A: 缓存镜像同步
-        if (state.curSub) {
-          var ce3 = wbEntry(state.curSub.id);
-          ce3.delivered.forEach(function (d) { if (d.id === did) d.outcome = outcome; });
-        }
         toast(T('lead.outcomeOk'), 'ok');
-        renderRelatedPane();
       } else {
-        toast((r && (r.error || r.error_en)) || T('common.error'), 'err');
+        throw new Error((r && (r.error || r.error_en)) || 'bad resp');
       }
     } catch (e) {
+      // 失败回滚 — 仅当仍是同一订阅才回滚视图; 缓存镜像始终回滚 (原订阅)
+      if (s && state.curSub && state.curSub.id === s.id) {
+        setOut(state.deliveredHist, prev);
+        renderRelatedPane();
+      }
+      if (s) setOut(wbEntry(s.id).delivered, prev);
       toast((e && e.message) || T('common.error'), 'err');
     }
   }
