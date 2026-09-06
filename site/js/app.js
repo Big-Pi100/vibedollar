@@ -35,7 +35,6 @@
     wbCache: {},         // [subId] -> {delivered, recycled, dState, rState, at}
     wbDelState: 'idle',  // 当前视图: idle|loading|ok|err
     wbRecState: 'idle',
-    orchOnce: {},        // [subId] -> true — 编排每页面会话每订阅一轮 (防重复扩词)
     kwCache: {},         // [subId] -> {kw, subs, at} — 词表 tab 缓存 (变更即失效)
   };
 
@@ -413,6 +412,7 @@
 
   function logout() {
     eng.stopReq = true;
+    qStop(); // 2026-09-06 队列: 登出即停
     state.apiKey = '';
     state.subs = [];
     state.curSub = null;
@@ -420,7 +420,6 @@
     // 2026-09-06 A: 换账号须清工作台缓存 (subId 全局唯一但防串号残留)
     state.wbCache = {};
     state.kwCache = {};
-    state.orchOnce = {};
     stopSubTimer();
     try {
       sessionStorage.removeItem(KEY_STORAGE);
@@ -439,6 +438,10 @@
       if (r && r.ok) {
         state.subs = (r.data && r.data.subscriptions) || [];
         state.loadError = false;
+        // 2026-09-06 队列 (Q5): list_subs 库存 → 每订阅 stats 缓存 (开订阅零拉取)
+        state.subs.forEach(function (x) {
+          if (x.stats) qStoreStats(x.id, x.stats);
+        });
         storeDashCache();
         renderSubs();
       } else if (!silent) {
@@ -836,8 +839,9 @@
     }
     if (gs) gs.style.display = hasCfg ? 'none' : '';
     if (gs && !hasCfg) gs.textContent = '→ ' + esc(T('eng.goSide'));
+    // 2026-09-06 队列: 进度条由批内文本状态取代 (旧管道逐批进度条废弃)
     var prog = $('engProg');
-    if (prog) prog.style.display = eng.running ? '' : 'none';
+    if (prog) prog.style.display = 'none';
   }
 
   // 左栏引擎配置 (2026-09-07): 全局 provider/key/model — localStorage 持久
@@ -854,6 +858,7 @@
       st.textContent = T('eng.noSideCfg');
       st.className = 'side-eng-st';
     }
+    qRender(); // 2026-09-06 队列: 引擎状态变化联动侧栏队列状态
   }
   function toggleSideEng() {
     var f = $('sideEngForm');
@@ -909,14 +914,9 @@
       });
     });
     var go = $('engGo');
-    if (go) go.addEventListener('click', function () { pipelineRun(); });
+    if (go) go.addEventListener('click', function () { qToggle(); });
     var pause = $('engPause');
-    if (pause) pause.addEventListener('click', function () {
-      eng.stopReq = true;
-      eng.cfg = eng.cfg || {};
-      eng.cfg.pauseMsg = true;
-      engLogLine('', T('eng.pausing'));
-    });
+    if (pause) pause.addEventListener('click', function () { qStop(); });
     var gs = $('engGoSide');
     if (gs) gs.addEventListener('click', function (e) {
       e.preventDefault();
@@ -927,129 +927,286 @@
     });
   }
 
-  // ── 自动管道 (2026-09-06): 领取→评分→自动提交→循环至池空 ──
-  // 闸门语义: 本批 sent 全部评分回传后才解锁下一批; Pause 只在批间生效。
-  async function pipelineRun() {
-    if (eng.running) return;
-    if (!eng.cfg || !eng.cfg.key) { engRender(); return; }
-    var s = state.curSub;
-    if (!s) return;
-    // 2026-09-06 A: 绑定本次管道的订阅 — 批内补渲染只对自身,
-    // 切走后晚到结果不污染新订阅视图 (文档 §2.1)
-    var mySid = s.id;
-    eng.running = true;
-    eng.stopReq = false;
-    engRender();
-    engLogLine('', T('eng.starting'));
-    try {
-      while (!eng.stopReq) {
-        // 订阅切换守卫 (2026-09-06 审阅[中]): 用户切到别的订阅时旧管道
-        // 立即退出 — 不再把旧订阅的 stats/交付写进新订阅头部
-        if (!state.curSub || state.curSub.id !== s.id) {
-          engLogLine('', T('eng.subSwitched'));
-          break;
-        }
-        // 1) 领取一批 (无 sent 残留则原子抢占 new; 有残留返回 pending)
-        var claim = await claimBatch(s.id);
-        if (!claim) break; // 致命错误已在内部提示
-        var batch = claim.batch;
-        if (!batch.length) {
-          engLogLine('', claim.exhausted ? T('eng.poolEmpty') : T('eng.poolWaiting'));
-          break;
-        }
-        if (claim.stats) state.curStats = claim.stats;
-        engLogLine('', T('eng.batchGot', { n: batch.length }) +
-          (claim.locked ? ' (' + T('eng.resumeResidue') + ')' : ''));
-        // 2) 分批评分 (8 条/次 LLM 调用)
-        var results = [];
-        var ok = true;
-        for (var i = 0; i < batch.length; i += 8) {
-          if (eng.stopReq) { ok = false; break; }
-          var chunk = batch.slice(i, i + 8);
-          engSetProg(Math.min(i + chunk.length, batch.length), batch.length);
-          try {
-            var out = await engCallLLM(chunk, s.product, eng.cfg);
-            if (!out) throw new Error('bad LLM response');
-            for (var k = 0; k < out.length; k++) results.push(out[k]);
-          } catch (e) {
-            engLogLine('err', T('eng.errApi') + ' — ' + ((e && e.message) || ''));
-            ok = false;
-            break;
-          }
-        }
-        if (!ok || !results.length) {
-          if (eng.stopReq) engLogLine('', T('eng.pausedNow'));
-          engHideProg();
-          break; // 残留 sent 由后端 pending 找回, Resume 续评 — 不重复计费
-        }
-        engHideProg();
-        engLogLine('', T('eng.submitting') + ' (' + results.length + ')…');
-        // 3) 自动回传评分 (vibe_submit_score — relevant 计费)
-        var r;
-        try {
-          r = await call('vibe_submit_score', { scores: results });
-        } catch (e) {
-          r = { ok: false, error: (e && e.message) || T('common.error') };
-        }
-        if (!r || !r.ok) {
-          var errTxt = (r && (r.error || r.error_en)) || T('common.error');
-          engLogLine('err', T('eng.submitFailed') + ' — ' + errTxt);
-          break;
-        }
-        // 部分条目被后端拒绝 (配额/钱包不足等) — 这些仍为 sent, 若继续
-        // 会反复领取同一批 (pending) → 死循环。先入账成功部分, 再停止,
-        // 充值后 Resume (pending 只含未成功条目 — 不重复计费)。
-        var relN = r.passed != null ? r.passed : 0;
-        var irrN = r.rejected != null ? r.rejected : 0;
-        var hasErr = r.errors && r.errors.length;
-        if (hasErr) {
-          var e1 = r.errors[0] || {};
-          engLogLine('err', T('eng.partialFail', { n: r.errors.length }) +
-            ' — ' + (e1.err || ''));
-        }
-        if (relN + irrN > 0) {
-          engLogLine('ok', T('eng.done', { rel: relN, irr: irrN }));
-          recordRecycle(mySid, batch, results, r.errors);
-          if (state.curStats) {
-            state.curStats.sent = Math.max(0, (state.curStats.sent || 0) - (relN + irrN));
-            state.curStats.delivered = (state.curStats.delivered || 0) + relN;
-            state.curStats.rejected = (state.curStats.rejected || 0) + irrN;
-          }
-          renderWorkbenchHead();
-          // 2026-09-07: 批内本地补 delivered (不每次全量拉 — 减少重复加载);
-          // 管道结束统一 loadDelivered() 同步后端完整字段
-          if (relN > 0) appendDeliveredLocal(mySid, batch, results);
-          loadBalanceLight();
-        }
-        if (hasErr) break;
-        if (eng.stopReq) { engLogLine('', T('eng.pausedNow')); break; }
-        await sleep(300);
-      }
-    } catch (e) {
-      engLogLine('err', (e && e.message) || T('common.error'));
+  // ── 账号级评分队列 (2026-09-06 路线1 — docs/account-scoring-queue-design-20260906.md) ──
+  // 取代"管道绑定打开的工作台"策略: 单一全局调度器按限流预算排程, 跨订阅轮流,
+  // 与视图解耦 (UI 读取永不被评分流量抢占窗口)。打开订阅零自动触发。
+  var Q_MUTEX_KEY = 'vibedollar_q_mutex';
+  var Q_MUTEX_MS = 30000;
+  var Q_INV_MIN_MS = 45000;          // 库存刷新最小间隔 (1 list_subs / 45s)
+  var Q_SCORE_BUDGET = { free: 2, starter: 6, pro: 14 };   // Q2: 评分调用 /60s
+  var q = {
+    running: false,
+    rr: 0,
+    loopBusy: false,
+    recent: [],                       // 近 60s 评分调用时间戳 (客户端预算窗)
+    inv: [],                          // 有货订阅 id (Q5: stats 由队列维护)
+    invAt: 0,
+    lastLog: '',
+    lastRes: '',
+  };
+
+  function qTier() { return (state.balance && state.balance.tier) || 'free'; }
+  function qBudget() { return Q_SCORE_BUDGET[qTier()] || Q_SCORE_BUDGET.free; }
+
+  // 评分调用前申请预算槽 — 满则等到窗口滑动 (评分恒 ≤ 档位预算, UI 有余量)
+  async function qScoreGate() {
+    var lim = qBudget(), now = Date.now();
+    while (q.recent.length && now - q.recent[0] > 60000) q.recent.shift();
+    if (q.recent.length >= lim) {
+      var wait = 60000 - (now - q.recent[0]) + 80;
+      await sleep(Math.min(wait, 60000));
+      now = Date.now();
+      while (q.recent.length && now - q.recent[0] > 60000) q.recent.shift();
     }
-    eng.running = false;
-    eng.stopReq = false;
-    engHideProg();
-    engRender();
-    // 2026-09-06 A → 增量 (用户定稿): 交付/回收只由本会话评分产生 —
-    // 批内 recordRecycle/appendDeliveredLocal 已逐批增量入缓存, 管道结束
-    // 不再全量重拉 (全量拉是"96 跨订阅串数"类错误的温床 — 见设计文档
-    // A-amend2)。一致性 = 首次基线拉取 + 批内增量 + 就地更新 + 手动刷新。
+    q.recent.push(Date.now());
   }
 
-  // 批内本地补 delivered (relevant 提交后即时上屏 — 避免每次全量拉取)
-  // 批内本地补 delivered (relevant 提交后即时上屏 — 避免每次全量拉取)
-  // 2026-09-06 A: sid 订阅守卫 — 切走后晚到批丢弃 (不污染新订阅视图/缓存)
+  // 多标签互斥 (Q3): 30s 内别的标签排程过 → 本标签让位
+  function qMutexOwn() {
+    try {
+      var ts = Number(localStorage.getItem(Q_MUTEX_KEY) || 0);
+      var now = Date.now();
+      if (now - ts < Q_MUTEX_MS) return false;
+      localStorage.setItem(Q_MUTEX_KEY, String(now));
+      return true;
+    } catch (e) { return true; }
+  }
+
+  // 写每订阅统计 (Q5: wbCache[subId].stats — 打开订阅直接用, 零拉取)
+  function qStoreStats(sid, st, at) {
+    var e = wbEntry(sid);
+    e.stats = {
+      new: st && st.new != null ? st.new : (e.stats ? e.stats.new : 0),
+      sent: st && st.sent != null ? st.sent : (e.stats ? e.stats.sent : 0),
+      delivered: st && st.delivered != null ? st.delivered : (e.stats ? e.stats.delivered : 0),
+      rejected: st && st.rejected != null ? st.rejected : (e.stats ? e.stats.rejected : 0),
+      at: at || Date.now(),
+    };
+  }
+
+  // 库存刷新: 节流调 list_subs (≤1/45s) → loadSubs 更新订阅 stats/sd (Q5)
+  async function qRefreshInv() {
+    if (Date.now() - q.invAt < Q_INV_MIN_MS) return;
+    try { await loadSubs(true); } catch (e) { /* 降级用旧库存 */ }
+    q.invAt = Date.now();
+  }
+
+  // 有货订阅清单 (实时: state.subs + 队列维护 stats — 不依赖库存刷新时机)
+  function qClaimableSubs() {
+    var out = [];
+    state.subs.forEach(function (s) {
+      if (!s || s.status !== 'active') return;
+      var e = state.wbCache[s.id];
+      var st = (e && e.stats) || s.stats || {};
+      if (((st.new || 0) + (st.sent || 0)) > 0) out.push(s.id);
+    });
+    return out;
+  }
+
+  // 取下一个有货订阅 (round-robin)
+  function qPick() {
+    var ready = qClaimableSubs();
+    if (!ready.length) return null;
+    q.rr = (q.rr + 1) % ready.length;
+    return ready[q.rr];
+  }
+
+  // 为某订阅跑一批: claim(预算槽) → LLM 分批8 (直连不计窗) → submit(预算槽)
+  async function qScoreOne(sid) {
+    var s = null;
+    state.subs.forEach(function (x) { if (x.id === sid) s = x; });
+    if (!s || !(eng.cfg && eng.cfg.key)) return { ok: false, empty: true };
+    await qScoreGate();
+    var claim = await claimBatch(sid);
+    if (!claim) return { ok: false, empty: true };
+    if (claim.stats) qStoreStats(sid, claim.stats);
+    var batch = claim.batch || [];
+    if (!batch.length) return { ok: true, empty: true, waiting: claim.waiting };
+    // 供需注入用该订阅自己的 sd_json (非当前视图也能评)
+    var sd = null;
+    try { if (s.sd_json) sd = JSON.parse(s.sd_json) || null; } catch (e) { sd = null; }
+    var results = [];
+    var okSc = true;
+    for (var i = 0; i < batch.length && q.running; i += 8) {
+      var chunk = batch.slice(i, i + 8);
+      try {
+        var out = await engCallLLM(chunk, s.product, eng.cfg, sd);
+        if (!out) throw new Error('bad LLM response');
+        for (var k = 0; k < out.length; k++) results.push(out[k]);
+      } catch (e) {
+        okSc = false;
+        break;
+      }
+    }
+    if (!okSc || !results.length) return { ok: false, empty: false };
+    await qScoreGate();
+    var r = null;
+    try {
+      r = await call('vibe_submit_score', { scores: results });
+    } catch (e) {
+      r = { ok: false, error: (e && e.message) || '' };
+    }
+    if (!r || !r.ok) return { ok: false, empty: false };
+    var relN = r.passed != null ? r.passed : 0;
+    var irrN = r.rejected != null ? r.rejected : 0;
+    var hasErr = r.errors && r.errors.length;
+    if (relN + irrN > 0) {
+      recordRecycle(sid, batch, results, r.errors);       // 缓存无条件写
+      if (relN > 0) appendDeliveredLocal(sid, batch, results);
+      // 队列维护 stats (Q5) — 视图仅当前订阅时同步
+      var e2 = wbEntry(sid);
+      var st2 = e2.stats || { new: 0, sent: 0, delivered: 0, rejected: 0 };
+      st2.sent = Math.max(0, (st2.sent || 0) - (relN + irrN));
+      st2.delivered = (st2.delivered || 0) + relN;
+      st2.rejected = (st2.rejected || 0) + irrN;
+      st2.at = Date.now();
+      e2.stats = st2;
+      if (state.curSub && state.curSub.id === sid) {
+        if (state.curStats) {
+          state.curStats.sent = Math.max(0, (state.curStats.sent || 0) - (relN + irrN));
+          state.curStats.delivered = (state.curStats.delivered || 0) + relN;
+          state.curStats.rejected = (state.curStats.rejected || 0) + irrN;
+        }
+        renderWorkbenchHead();
+      }
+      q.lastRes = T('q.batchRes', { rel: relN, irr: irrN });
+      q.lastLog = q.lastRes;
+    } else {
+      q.lastLog = (hasErr ? T('q.partial') : T('q.noRes'));
+    }
+    return { ok: true, empty: false, hasErr: !!hasErr };
+  }
+
+  // 调度循环: 预算内持续跨订阅吸; 无货 → 低频待命; 暂停/无 key → 退出
+  async function qWorkerLoop() {
+    if (q.loopBusy) return;
+    q.loopBusy = true;
+    try {
+      while (q.running) {
+        if (!(eng.cfg && eng.cfg.key)) { q.lastLog = T('q.noCfg'); q.running = false; break; }
+        await qRefreshInv();                 // ≤1 list_subs / 45s (UI 预算内)
+        var sid = qPick();
+        if (sid == null) {
+          // 无货待命 — 不写互斥 (避免空转标签锁死其他标签)
+          q.lastLog = T('q.idle');
+          qRender();
+          await sleep(20000);
+          continue;
+        }
+        if (!qMutexOwn()) { await sleep(20000); continue; }   // 别标签在跑
+        var res = await qScoreOne(sid);
+        if (q.running) qRender();
+        // 预算满 → 等窗滑动 (评分恒不超档位预算)
+        if (q.recent.length >= qBudget()) {
+          var now = Date.now();
+          var wait = 60000 - (now - q.recent[0]) + 200;
+          if (wait > 0) await sleep(Math.min(wait, 60000));
+        } else {
+          await sleep(res && res.hasErr ? 15000 : 1200);
+        }
+      }
+    } catch (e) {
+      q.lastLog = T('q.err') + ' — ' + ((e && e.message) || '');
+    } finally {
+      q.loopBusy = false;
+      if (q.running) setTimeout(function () { qWorkerLoop(); }, 1000);
+    }
+  }
+
+  function qStart() {
+    if (!(eng.cfg && eng.cfg.key)) {
+      toast(T('sub.needEng'), 'err');
+      q.lastLog = T('q.noCfg');
+      qRender();
+      return;
+    }
+    q.running = true;
+    eng.running = true;
+    eng.stopReq = false;
+    q.lastLog = T('q.started');
+    qRender();
+    qWorkerLoop();
+  }
+  function qStop() {
+    q.running = false;
+    eng.running = false;
+    q.lastLog = T('q.paused');
+    qRender();
+  }
+  function qToggle() {
+    if (q.running) qStop(); else qStart();
+  }
+
+  // 侧栏 + 头部状态渲染 (P1b)
+  function qRender() {
+    var tg = $('qToggle');
+    if (tg) {
+      tg.textContent = q.running ? T('q.pause') : T('q.start');
+      tg.classList.toggle('on', !!q.running);
+    }
+    var st = $('qStatus');
+    if (st) {
+      var ready = qClaimableSubs();
+      var n = 0;
+      ready.forEach(function (id) {
+        var e = state.wbCache[id];
+        var st2 = (e && e.stats) || {};
+        n += (st2.new || 0) + (st2.sent || 0);
+      });
+      if (q.running) {
+        st.innerHTML = '<span class="qdot on"></span> ' + esc(T('q.running')) +
+          ' · ' + esc(ready.length + ' ' + T('q.subs')) + ' · ' + esc(T('q.need', { n: n })) +
+          ' · ' + esc(qBudget() + '/60s');
+      } else {
+        st.innerHTML = '<span class="qdot"></span> ' + esc(T('q.paused')) +
+          ' · ' + esc(T('q.need', { n: n }));
+      }
+    }
+    var lg = $('qRecent');
+    if (lg) lg.textContent = q.lastLog || '';
+    refreshWbTopCtl(); // 只刷新顶栏运行控制 (勿调 engRender — 防与 renderSideEng 互递归)
+  }
+
+  // 新订阅/供需缺失时的轻量 setup (仅 sd 缺才调 LLM; 词表由 create 流程已补)
+  async function qSetupIfNeeded(s) {
+    if (!s || !eng.cfg || !eng.cfg.key) return;
+    if (s.sd_json) return;
+    try {
+      var tpl = orchPrompts();
+      var p = tpl.sdGen(s.product);
+      var sdObj = await engChatJson(p.sys, p.user, eng.cfg, 1200);
+      if (sdObj && (sdObj.demand_side || sdObj.demand_pain)) {
+        var u = await call('vibe_sd_update', {
+          subscription_id: s.id,
+          supply_side: String(sdObj.supply_side || '').slice(0, 600),
+          demand_side: String(sdObj.demand_side || '').slice(0, 600),
+          core_friction: String(sdObj.core_friction || '').slice(0, 600),
+          demand_pain: String(sdObj.demand_pain || '').slice(0, 600),
+        });
+        if (u && u.ok) {
+          if (state.curSub && state.curSub.id === s.id) {
+            state.curSub.sd_json = JSON.stringify(u.sd_json || {});
+            sdFillForm();
+            engRender();
+          }
+        }
+      }
+    } catch (e) { /* setup 失败不阻塞 */ }
+  }
+
+
+  // 批内本地补 delivered (relevant 提交后即时上屏)
+  // 2026-09-06 队列: 缓存**无条件**写入 (后台为任意订阅补行), 视图仅当前订阅才刷新
   function appendDeliveredLocal(sid, batch, results) {
-    if (!state.curSub || state.curSub.id !== sid) return;
     var byId = {};
     batch.forEach(function (l) { byId[l.id] = l; });
     var entry = wbEntry(sid);
+    var isCur = state.curSub && state.curSub.id === sid;
+    var addedAny = false;
     results.forEach(function (o) {
       if (o.verdict !== 'relevant') return;
       var src = byId[o.id] || {};
-      var dup = state.deliveredHist.some(function (d) { return d.id === o.id; });
+      var dup = entry.delivered.some(function (d) { return d.id === o.id; });
       if (dup) return;
       var row = {
         id: o.id, url: src.url || '', title: src.title || '(untitled)',
@@ -1058,11 +1215,14 @@
         kw_type: src.kw_type || 'tail', reason: o.reason || '',
         score: o.score != null ? o.score : null,
       };
-      state.deliveredHist.unshift(row);
-      entry.delivered.unshift(row); // 缓存镜像 — 切走切回不丢即时行
+      entry.delivered.unshift(row); // 缓存 (总是) — 切过去即是新
+      if (isCur) state.deliveredHist.unshift(row);
+      addedAny = true;
     });
-    if (wbTab === 'related') renderRelatedPane();
-    updateWbTabCounts();
+    if (addedAny && isCur) {
+      if (wbTab === 'related') renderRelatedPane();
+      updateWbTabCounts();
+    }
   }
 
   // 领取一批: 返回 {batch:[lead…], stats, locked, waiting} | null
@@ -1093,16 +1253,17 @@
     }
   }
 
-  // 判 irrelevant 的候选 → 本会话回收列表 (含复核信息), 供 vibe_recover_lead
+  // 判 irrelevant 的候选 → 回收列表 (含复核信息), 供 vibe_recover_lead
   // errIds (可选): 后端拒绝的条目不录入 — 它们仍是 sent, recover 无效
-  // 2026-09-06 A: sid 订阅守卫 — 切走后晚到批丢弃 (结果已持久化)
+  // 2026-09-06 队列: 缓存无条件写入, 视图仅当前订阅刷新
   function recordRecycle(sid, batch, results, errs) {
-    if (!state.curSub || state.curSub.id !== sid) return;
     var skip = {};
     (errs || []).forEach(function (e) { skip[e.id] = true; });
     var byId = {};
     batch.forEach(function (l) { byId[l.id] = l; });
     var entry = wbEntry(sid);
+    var isCur = state.curSub && state.curSub.id === sid;
+    var addedAny = false;
     results.forEach(function (o) {
       if (o.verdict !== 'irrelevant') return;
       if (skip[o.id]) return;
@@ -1114,10 +1275,11 @@
         found_at: src.found_at || '', kw_type: src.kw_type || 'tail',
         recovered_at: null,
       };
-      state.recycled.unshift(row);
-      entry.recycled.unshift(row); // 缓存镜像
+      entry.recycled.unshift(row); // 缓存 (总是)
+      if (isCur) state.recycled.unshift(row);
+      addedAny = true;
     });
-    renderRecyclePane();
+    if (addedAny && isCur) renderRecyclePane();
   }
 
   async function recoverLead(id) {
@@ -1139,7 +1301,7 @@
         renderRecyclePane();
         renderWorkbenchHead();
         // 恢复后重新进入闸门 (sent) — 有引擎配置则自动续评
-        if (eng.cfg && eng.cfg.key && !eng.running) pipelineRun();
+        if (eng.cfg && eng.cfg.key && !eng.running) qStart();
       } else {
         var sk = (r && r.skipped && r.skipped[0] && r.skipped[0].err) || '';
         toast(esc(sk || (r && (r.error || r.error_en)) || T('recycle.recoverFail')), 'err');
@@ -1269,18 +1431,21 @@
   }
 
   // ── LLM 调用 (2026-09-06 v2: 三段组装 — SYS_CORE + 供需注入 + 用户要点) ──
-  async function engCallLLM(batch, product, cfg) {
+  async function engCallLLM(batch, product, cfg, sdArg) {
     if (!cfg) return null;
     var prov = engProviderById(cfg.provider) || { proto: 'openai', url: cfg.url, model: cfg.model, name: cfg.provider };
     var model = cfg.model || prov.model || 'deepseek-chat';
     var url = (cfg.url && !provIsPreset(cfg.provider)) ? cfg.url : prov.url;
     // ① 固定契约 (评分标准 + 输出格式 — 不可编辑)
     var sys = ENG_SYS_CORE;
-    // ② 供需背景 (curSub.sd_json — list_subs 下发; 缺失则退回仅 product)
-    var sd = null;
-    try {
-      if (state.curSub && state.curSub.sd_json) sd = JSON.parse(state.curSub.sd_json) || null;
-    } catch (e) { sd = null; }
+    // ② 供需背景 — 2026-09-06 队列: 显式 sdArg (该订阅自己的 sd_json —
+    // 后台为未打开订阅评分时不能用 curSub); 缺省读 curSub (兼容旧调用)
+    var sd = sdArg !== undefined ? sdArg : null;
+    if (sd === null) {
+      try {
+        if (state.curSub && state.curSub.sd_json) sd = JSON.parse(state.curSub.sd_json) || null;
+      } catch (e) { sd = null; }
+    }
     if (sd && (sd.demand_side || sd.demand_pain || sd.supply_side)) {
       sys += '\n\n[SUPPLY/DEMAND STRUCTURE]\nproduct: ' + product +
         '\nsupply side: ' + (sd.supply_side || '') +
@@ -1785,14 +1950,23 @@
     state.recycled = entry.recycled.slice();
     state.wbDelState = entry.dState === 'ok' ? 'ok' : (entry.dState === 'err' ? 'err' : 'loading');
     state.wbRecState = entry.rState === 'ok' ? 'ok' : (entry.rState === 'err' ? 'err' : 'loading');
-    // 2026-09-06 (供需注入保障): 会话缓存可能拿到无 sd_json 的旧 subs —
-    // 评分需供需 → 统一由下方开订阅 list_subs 校准 (重指向新对象含 sd_json)
-    state.curStats = s.stats ? {
-      new: s.stats.new != null ? s.stats.new : (Number(s.new_leads || 0)),
-      sent: s.stats.sent != null ? s.stats.sent : 0,
-      delivered: s.stats.delivered != null ? s.stats.delivered : 0,
-      rejected: s.stats.rejected != null ? s.stats.rejected : 0,
-    } : null;
+    // 2026-09-06 队列 (docs/account-scoring-queue-design-20260906.md — Q1/Q5):
+    // 打开订阅 = 纯视图: 统计用队列/loadSubs 维护的每订阅新鲜 stats (零拉取);
+    // 不再自动 orchestrate/评分 — 仅新订阅首开做一次性 setup 编排 (词/供需)
+    var est = entry.stats;
+    if (est && est.at && (Date.now() - est.at < 120000)) {
+      state.curStats = { new: est.new || 0, sent: est.sent || 0,
+        delivered: est.delivered || 0, rejected: est.rejected || 0 };
+    } else if (s.stats) {
+      state.curStats = {
+        new: s.stats.new != null ? s.stats.new : (Number(s.new_leads || 0)),
+        sent: s.stats.sent != null ? s.stats.sent : 0,
+        delivered: s.stats.delivered != null ? s.stats.delivered : 0,
+        rejected: s.stats.rejected != null ? s.stats.rejected : 0,
+      };
+    } else {
+      state.curStats = null;
+    }
     showSkeleton(true);
     var items = document.querySelectorAll('.subnav-item');
     for (var i = 0; i < items.length; i++) {
@@ -1812,74 +1986,8 @@
     if (wbTab === 'kw') renderKwMgr();
     else if (wbTab === 'sd') renderSdPane();
     showSkeleton(false);
-    // 2026-09-06 A: 编排每页面会话每订阅最多一轮 (防重复扩词/重复调用);
-    // 手动「立即优化/供需重生成」不受限; 供需缺/词空/缺口仍触发 LLM
-    var orchFirst = !state.orchOnce[sid];
-    state.orchOnce[sid] = true;
-    var orchGo = orchFirst && eng.cfg && eng.cfg.key;
-    // A-amend (2026-09-06 stats 校准 — 344 实证: 快照待领 15 实际 0):
-    // 待领/徽章/就绪门控必须用新鲜库存 — 快照在管道消费后过期 → 误启管道空转。
-    // 开订阅静默拉一次 list_subs 校准 curStats 并把 curSub 重指向新对象
-    // (含最新 sd_json/stats); 相关/回收列表仍走缓存零重拉。
-    loadSubs(true).then(function () {
-      if (!state.curSub || state.curSub.id !== sid) return; // 切走丢弃
-      var s2 = null;
-      state.subs.forEach(function (x) { if (x.id === sid) s2 = x; });
-      if (s2) {
-        state.curSub = s2; // 新对象 — sd_json/stats 最新
-        if (s2.stats) {
-          state.curStats = {
-            new: s2.stats.new != null ? s2.stats.new : Number(s2.new_leads || 0),
-            sent: s2.stats.sent != null ? s2.stats.sent : 0,
-            delivered: s2.stats.delivered != null ? s2.stats.delivered : 0,
-            rejected: s2.stats.rejected != null ? s2.stats.rejected : 0,
-          };
-        }
-      }
-      // list_subs 失败 → state.subs 保持旧快照, curStats 用旧值 (降级可用)
-      renderWorkbenchHead();
-      if (orchGo) {
-        orchestrate(state.curSub).then(function () {
-          if (!state.curSub || state.curSub.id !== sid) return;
-          maybeAutoPipeline(state.curSub, false);
-        });
-      } else {
-        maybeAutoPipeline(state.curSub, true); // 非首开静默 (避免刷屏)
-      }
-    });
-  }
-
-  // 2026-09-06 A (就绪门控): 有可领取候选 (new/sent>0) 才自动起评分管道;
-  // 池空不空转 — 显示后台采集提示 (仅会话首开打印, 避免切空订阅刷屏), 
-  // 有候选后点「继续管道」或手动刷新
-  function maybeAutoPipeline(s, quiet) {
-    if (!state.curSub || state.curSub.id !== s.id) return;
-    if (!(eng.cfg && eng.cfg.key)) return;
-    var st0 = state.curStats || s.stats || {};
-    var claimable = (st0.new != null ? st0.new : Number(s.new_leads || 0)) +
-      (st0.sent != null ? st0.sent : 0);
-    if (claimable <= 0) {
-      if (!quiet) engLogLine('', T('eng.poolWaiting'));
-      return;
-    }
-    if (eng.running) {
-      eng.stopReq = true;
-      waitPipelineIdle(35000).then(function () { pipelineRun(); });
-    } else {
-      pipelineRun();
-    }
-  }
-
-  // 等待管道退出 (订阅切换/登出后重启用) — 最多 ms 毫秒
-  function waitPipelineIdle(ms) {
-    var waited = 0;
-    return new Promise(function (resolve) {
-      (function tick() {
-        if (!eng.running || waited >= ms) { resolve(); return; }
-        waited += 100;
-        setTimeout(tick, 100);
-      })();
-    });
+    // 队列模式: 打开零自动评分/零自动编排 (Q1/G1); 新订阅仅首开 setup
+    if (eng.cfg && eng.cfg.key) qSetupIfNeeded(s);
   }
 
   function renderWorkbenchHead() {
@@ -1938,14 +2046,9 @@
     if (cb) cb.addEventListener('click', handleCancelSub);
     // 运行控制 (顶栏)
     var go = $('engGo');
-    if (go) go.addEventListener('click', function () { pipelineRun(); });
+    if (go) go.addEventListener('click', function () { qToggle(); });
     var pause = $('engPause');
-    if (pause) pause.addEventListener('click', function () {
-      eng.stopReq = true;
-      eng.cfg = eng.cfg || {};
-      eng.cfg.pauseMsg = true;
-      engLogLine('', T('eng.pausing'));
-    });
+    if (pause) pause.addEventListener('click', function () { qStop(); });
     var gs = $('engGoSide');
     if (gs) gs.addEventListener('click', function (e) {
       e.preventDefault();
@@ -2727,6 +2830,9 @@
     });
     var sl = $('sideLogout');
     if (sl) sl.addEventListener('click', logout);
+    // 2026-09-06 队列: 侧栏开关 (账号级)
+    var qt = $('qToggle');
+    if (qt) qt.addEventListener('click', qToggle);
     // 健康仪表 (2026-09-08 F1: 侧栏「健康」入口 → view-health)
     var sh = $('sideHealth');
     if (sh) sh.addEventListener('click', openHealth);
