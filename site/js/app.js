@@ -1152,30 +1152,81 @@
   }
 
   // 新订阅/供需缺失时的轻量 setup (仅 sd 缺才调 LLM; 词表由 create 流程已补)
+  // 2026-09-06 (管线质量闭环): sd 补完若词表仍空 → 自动 kwInit — 修复
+  // 队列改版 (Q1/G1: 打开零自动编排) 后清理重建/词表耗尽永不自愈的断点
+  // (355 重建实证: sd 生成后词表 0, 无任何代码调 kwInit — orchestrate
+  // 只在 createSub 路径跑一次)。
   async function qSetupIfNeeded(s) {
     if (!s || !eng.cfg || !eng.cfg.key) return;
-    if (s.sd_json) return;
-    try {
-      var tpl = orchPrompts();
-      var p = tpl.sdGen(s.product);
-      var sdObj = await engChatJson(p.sys, p.user, eng.cfg, 1200);
-      if (sdObj && (sdObj.demand_side || sdObj.demand_pain)) {
-        var u = await call('vibe_sd_update', {
-          subscription_id: s.id,
-          supply_side: String(sdObj.supply_side || '').slice(0, 600),
-          demand_side: String(sdObj.demand_side || '').slice(0, 600),
-          core_friction: String(sdObj.core_friction || '').slice(0, 600),
-          demand_pain: String(sdObj.demand_pain || '').slice(0, 600),
-        });
-        if (u && u.ok) {
-          if (state.curSub && state.curSub.id === s.id) {
-            state.curSub.sd_json = JSON.stringify(u.sd_json || {});
-            sdFillForm();
-            engRender();
+    // ① 供需缺失 → 生成 (原逻辑)
+    if (!s.sd_json) {
+      try {
+        var tpl = orchPrompts();
+        var p = tpl.sdGen(s.product);
+        var sdObj = await engChatJson(p.sys, p.user, eng.cfg, 1200);
+        if (sdObj && (sdObj.demand_side || sdObj.demand_pain)) {
+          var u = await call('vibe_sd_update', {
+            subscription_id: s.id,
+            supply_side: String(sdObj.supply_side || '').slice(0, 600),
+            demand_side: String(sdObj.demand_side || '').slice(0, 600),
+            core_friction: String(sdObj.core_friction || '').slice(0, 600),
+            demand_pain: String(sdObj.demand_pain || '').slice(0, 600),
+          });
+          if (u && u.ok) {
+            if (state.curSub && state.curSub.id === s.id) {
+              state.curSub.sd_json = JSON.stringify(u.sd_json || {});
+              sdFillForm();
+              engRender();
+            }
+            s.sd_json = JSON.stringify(u.sd_json || {});
           }
         }
-      }
-    } catch (e) { /* setup 失败不阻塞 */ }
+      } catch (e) { /* setup 失败不阻塞 */ }
+    }
+    // ② 词表空 → 自动 kwInit (无条件检查 — 清理重建/词表耗尽自愈)
+    // 对齐 orchestrate ②: 需 sd 上下文可用 (缺 sd 且生成失败 → 等下次打开)
+    // 词表状态优先读 kwCache (renderKwMgr 已拉过则零 MCP), 未命中才 call
+    var sd2 = null;
+    try { if (s.sd_json) sd2 = JSON.parse(s.sd_json) || null; } catch (e) { sd2 = null; }
+    if (sd2 && (sd2.demand_side || sd2.demand_pain)) {
+      try {
+        var kwR2 = null;
+        var ce2 = state.kwCache && state.kwCache[s.id];
+        if (ce2 && ce2.ok) kwR2 = ce2.kw;
+        if (!kwR2) {
+          kwR2 = await call('vibe_keywords', { subscription_id: s.id, status: 'all' })
+            .catch(function () { return null; });
+        }
+        var kwRows = (kwR2 && kwR2.ok && kwR2.data && kwR2.data.keywords) || [];
+        var activeKw = kwRows.filter(function (r) { return r.status === 'active'; });
+        if (!activeKw.length) {
+          var tpl2 = orchPrompts();
+          var pk = tpl2.kwInit(s.product, sd2);
+          var kwObj = await engChatJson(pk.sys, pk.user, eng.cfg, 1600);
+          var kws = (kwObj.keywords || []).filter(function (k) {
+            return k && String(k.kw || '').trim();
+          }).slice(0, 14);
+          var kwPayload = kws.map(function (k) {
+            var kt2 = k.kw_type;
+            if (['entity', 'tail', 'competitor', 'comment'].indexOf(kt2) === -1) kt2 = 'tail';
+            return { kw: String(k.kw).trim().slice(0, 120), kw_type: kt2 };
+          });
+          var addedKw = 0;
+          if (kwPayload.length) {
+            var br = await call('vibe_keyword_add_batch', {
+              subscription_id: s.id, keywords: kwPayload, source: 'auto',
+            }).catch(function () { return null; });
+            if (br && br.ok) addedKw = br.added != null ? br.added : 0;
+          }
+          if (addedKw > 0) {
+            kwCacheDrop(s.id);
+            if (state.curSub && state.curSub.id === s.id) {
+              if (wbTab === 'kw') renderKwMgr();
+            }
+          }
+        }
+      } catch (e2) { /* kwInit 失败不阻塞 (下次打开重试) */ }
+    }
   }
 
 
