@@ -53,15 +53,31 @@ def _get(url: str, timeout: int = 15, retries: int = 3, wait_sec: int = 15) -> d
     """
     global _RATE_LIMITED
     with _ARCTIC_LOCK:  # 全进程 1 请求在途
-        # v4.7 (2026-09-07 调度死锁复现修复): urllib urlopen timeout 只覆盖
-        # 连接+首字节, 不覆盖 read() 读 body; r.fp.raw._sock.settimeout 在
-        # urllib HTTPS (fp=SSLObject) 下拿不到底层 socket → read 无限阻塞
-        # (py-spy 两次实证卡 ssl.read 60min+)。换 requests —
-        # timeout=(connect, read) 显式覆盖 read 阶段, 悬挂 body ≤read 超时
-        # 即抛 → 走通用 except 重试。
+        # v4.8 (2026-09-07 根治): requests read timeout 只覆盖响应体读取,
+        # 不覆盖响应头 readline (urllib3 读 header 用 socket 原超时) —
+        # ArcticShift "连上但不发 header" → urllib3/connection.py:571
+        # getresponse 无限阻塞 (py-spy 三次实证)。v3-backend 单线程 →
+        # SIGALRM 兜底 (仅主线程可用 — scheduler_loop 即主线程):
+        # 整个请求硬限 timeout+5s, 超时抛 TimeoutError 走通用重试。
+        # 多线程调用方 (若未来) 需自行保证 signal 安全 — 现仅 daemon 用。
+        import signal as _signal
+
+        class _ReqTimeout(Exception):  # noqa: D401
+            pass
+
+        def _alarm(signum, frame):  # noqa: ARG001
+            raise _ReqTimeout("arctic read hard-timeout")
+
+        old_handler = None
+        try:
+            old_handler = _signal.signal(_signal.SIGALRM, _alarm)
+        except Exception:  # noqa: BLE001 — 非主线程无法设 signal → 靠 requests timeout
+            old_handler = None
         import requests  # 延迟 import (对齐 llm_scorer 模式)
         for attempt in range(retries):
             try:
+                if old_handler is not None:
+                    _signal.setitimer(_signal.ITIMER_REAL, timeout + 5)
                 resp = requests.get(url, headers=_HEADERS,
                                     timeout=(timeout, timeout))
                 if resp.status_code == 429:
@@ -78,6 +94,9 @@ def _get(url: str, timeout: int = 15, retries: int = 3, wait_sec: int = 15) -> d
                     print(f"    ⚠️ ArcticShift HTTP {resp.status_code}: {url[:80]}")
                     return None
                 return resp.json()
+            except _ReqTimeout:
+                print(f"    ⚠️ ArcticShift 硬超时 ({(timeout + 5)}s) — {url[:70]}")
+                return None  # 硬限 — 不重试 (防连环卡)
             except Exception as e:  # noqa: BLE001 — 网络/解析失败统一降级
                 if attempt < retries - 1:
                     backoff = 5 * (3 ** attempt)
@@ -85,6 +104,10 @@ def _get(url: str, timeout: int = 15, retries: int = 3, wait_sec: int = 15) -> d
                     continue
                 print(f"    ⚠️ ArcticShift 请求失败: {type(e).__name__}: {str(e)[:80]}")
                 return None
+            finally:
+                if old_handler is not None:
+                    _signal.setitimer(_signal.ITIMER_REAL, 0)
+                    _signal.signal(_signal.SIGALRM, old_handler)
     return None
 
 
