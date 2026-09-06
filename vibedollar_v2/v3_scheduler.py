@@ -60,6 +60,18 @@ COMMENT_BATCH = 10           # 2026-09-03 (评论线索恢复): 每轮富集帖�
 # V2 复兴阶段 2 (用户 review P1-1 修复建议): 词驱动循环硬超时 —
 # 对齐词搜 R8/backfill 300s; 超时未处理订阅下轮继续 (scored_posts 断点防重)
 PIPELINE_TIMEOUT_SEC = 300
+# 2026-09-07 (新建订阅即时匹配): 新词表插队检测间隔 — 每 60s 主循环检查
+# "词表比 last_run 新的订阅" (新建/重建/扩词后不等 30min 轮, 立即匹配入池)。
+# 依据 (用户核实): pipeline 已纯 PG (不碰 ArcticShift — 08-25 死锁根因已解耦),
+# 单订阅匹配实测均值 0.8s — 插队成本可忽略; 40 订阅 30min 轮全量 ~32s 不变。
+FRESH_KW_INTERVAL = 60
+# 2026-09-07 (负载自适应): PG 忙度门控 — 轮间隔动态延长。2 核 VPS,
+# 30min 轮 ~32s 占 11% 余量大; loadavg(1min) > 阈值 (2核×125%) → 下轮 ×2
+# (封顶 MAX); load < 恢复线 → 回 30min。插队单跑 (<1s) 不受门控影响。
+LOAD_HIGH = 2.5            # loadavg 1min > 2.5 → 延长
+LOAD_LOW = 1.0             # loadavg < 1.0 → 恢复 30min
+PIPELINE_INTERVAL_MAX = 7200  # 延长封顶 2h
+PIPELINE_INTERVAL_BASE = 1800
 
 
 def _cfg() -> Config:
@@ -192,6 +204,59 @@ def run_pipelines(cfg) -> dict:
             "skipped": len(skipped), "skipped_ids": skipped[:20],
             "mode": "word-driven" + ("+post" if _pd_ran else ""),
             "detail": results}
+
+
+# ── 2026-09-07 (新建订阅即时匹配): 新词表插队检测 ──────────
+# 用户核实: pipeline 纯 PG (不碰 ArcticShift — 08-25 死锁根因已解耦) —
+# 词表刚生成 (新建/重建/扩词) 的订阅不该等下一轮 30min, 应立即匹配入池。
+# 检测 = product_keywords 有比 product_subs.last_run_at 更新的 active 词
+# (词表比上次运行新 → 未匹配过); 命中即单订阅跑 (实测均值 0.8s, 可忽略)。
+def run_fresh_kw_subs(cfg) -> dict:
+    """新词表订阅即时匹配 (每 60s 主循环检查, 命中即跑)。
+
+    返回 {ran: [sub_id...], detail}。幂等: 跑完 sync_total_leads 更新
+    last_run_at → 下 tick 不再命中 (新建/重建/扩词都自动覆盖)。
+    """
+    from vibedollar_v2.pipeline import sub_pull, product_match
+    c = sub_pull._conn()
+    try:
+        rows = c.execute(
+            "SELECT ps.id, ps.product_id FROM product_subs ps "
+            "JOIN product_keywords pk ON pk.product_id = ps.product_id "
+            "WHERE ps.status='active' AND ps.product_id > 0 "
+            "AND pk.status IN ('active','monitor') "
+            "GROUP BY ps.id, ps.product_id, ps.last_run_at "
+            "HAVING (ps.last_run_at = '' OR ps.last_run_at IS NULL "
+            "        OR MAX(pk.created_at) > ps.last_run_at) "
+            "ORDER BY ps.id LIMIT 10", ()).fetchall()
+    finally:
+        c.close()
+    if not rows:
+        return {"ran": 0, "detail": []}
+    ran, detail = 0, []
+    for sid, pid in rows:
+        try:
+            r = product_match.run_product_pipeline(sid, cfg)
+            try:
+                product_match.sync_total_leads(sid)
+            except Exception:  # noqa: BLE001
+                pass
+            ran += 1
+            detail.append({"sub_id": sid, "product_id": pid,
+                           "matched": r.get("matched", 0),
+                           "pooled": r.get("pooled", 0)})
+        except Exception as e:  # noqa: BLE001 — 单订阅失败不影响其他
+            detail.append({"sub_id": sid, "err": str(e)[:80]})
+    return {"ran": ran, "detail": detail}
+
+
+def _loadavg_1min() -> float:
+    """系统 loadavg 1min (0.0 读取失败 — 不触发门控)。"""
+    try:
+        with open("/proc/loadavg") as f:
+            return float(f.read().split()[0])
+    except Exception:  # noqa: BLE001
+        return 0.0
 
 
 # ── 候选积压邮件通知 (2026-08-20 用户定稿 v2) ──────────
@@ -575,13 +640,16 @@ def scheduler_loop():
     """常驻调度: 60s 拉取 + 30min 管线/词搜/守卫 + 每日。全闭环明细打点。"""
     from vibedollar_v2.pipeline import run_log
     cfg = _cfg()
-    print("[v3-scheduler] 启动 (pull 60s / pipeline 30min / words 30min / reserve 8h / daily 24h)")
+    print("[v3-scheduler] 启动 (pull 60s / pipeline 30min+自适应 / words 30min / reserve 8h / daily 24h)")
     last_pipeline = 0
     last_words = 0
     last_reserve = 0  # 2026-09-03: 双轨储备名单巡检 8h
     # R34: 持久化断点 (读上次 daily) — 原 time.time() 重启即顺延 24h →
     # 频繁部署 daily 长期空窗 (08-25 16:29 后 31h+ 实证)
     last_daily = _load_last_daily()
+    # 2026-09-07: 新词表插队 (每 60s) + pipeline 间隔动态 (负载自适应)
+    last_fresh_kw = 0
+    pipe_interval = PIPELINE_INTERVAL_BASE
     while True:
         # 1. sub 拉取 (60s) — 汇总 + 每 sub 明细
         try:
@@ -605,6 +673,20 @@ def scheduler_loop():
         except Exception as e:  # noqa: BLE001
             run_log.log("pull", False, "tick_once", str(e)[:200])
         now = time.time()
+        # 1.5. 新词表插队 (2026-09-07): 每 60s 检测 — 词表比 last_run 新
+        # 的订阅立即匹配 (不等 30min 轮 — 新建/重建/扩词即时出候选)
+        if now - last_fresh_kw >= FRESH_KW_INTERVAL:
+            try:
+                fr = run_fresh_kw_subs(cfg)
+                if fr.get("ran"):
+                    run_log.log("fresh_kw", True,
+                                f"ran={fr['ran']} " +
+                                " ".join(f"s{d['sub_id']}:pooled={d.get('pooled', 0)}"
+                                         for d in fr.get("detail", [])))
+                    print(f"[v3-scheduler] 新词表即时匹配 {fr['ran']} 订阅")
+            except Exception as e:  # noqa: BLE001
+                run_log.log("fresh_kw", False, "run_fresh_kw_subs", str(e)[:200])
+            last_fresh_kw = now
         # 2. 词搜 (30min) — 汇总 + 每词明细
         if now - last_words >= WORD_SEARCH_INTERVAL:
             try:
@@ -619,8 +701,8 @@ def scheduler_loop():
             except Exception as e:  # noqa: BLE001
                 run_log.log("words", False, "run_word_searches", str(e)[:200])
             last_words = now
-        # 3. 管线 (30min) — 汇总 + 每订阅明细 (候选/打分/入池)
-        if now - last_pipeline >= PIPELINE_INTERVAL:
+        # 3. 管线 (30min 自适应) — 汇总 + 每订阅明细 (候选/打分/入池)
+        if now - last_pipeline >= pipe_interval:
             # 3a. B3 订阅驱动补拉 (2026-09-03): 先发现补拉 (新订阅 → catalog
             # 匹配 + M-sub → 欠缺 sub 7 天首拉) — 再跑匹配打分 — 同轮新拉
             # 内容即可被本轮管线命中 (订阅后 ≤30min 出首结果)
@@ -680,6 +762,19 @@ def scheduler_loop():
                 run_log.log("comment", False, "comment_enrich",
                             str(_ce2)[:200])
             last_pipeline = now
+            # 3d. 负载自适应 (2026-09-07): 轮后读 loadavg — 忙则延长下轮
+            # 间隔 (×2 封顶 2h), 闲则恢复 30min。2 核 VPS: 30min 轮 ~32s
+            # 占 11%, 余量大; loadavg > 2.5 (125%) 说明系统忙 (可能其他
+            # 任务/拉帖高峰) — 匹配轮让路; < 1.0 恢复。插队单跑不受门控。
+            _la = _loadavg_1min()
+            if _la > LOAD_HIGH and pipe_interval < PIPELINE_INTERVAL_MAX:
+                pipe_interval = min(pipe_interval * 2, PIPELINE_INTERVAL_MAX)
+                print(f"[v3-scheduler] 负载 {_la:.2f} > {LOAD_HIGH} — "
+                      f"pipeline 间隔延长至 {pipe_interval // 60}min")
+            elif _la < LOAD_LOW and pipe_interval > PIPELINE_INTERVAL_BASE:
+                pipe_interval = PIPELINE_INTERVAL_BASE
+                print(f"[v3-scheduler] 负载 {_la:.2f} < {LOAD_LOW} — "
+                      f"pipeline 恢复 {PIPELINE_INTERVAL_BASE // 60}min")
         # 4. 每日 (24h) — 回滚/换血/优化/承诺 明细
         if now - last_daily >= DAILY_INTERVAL:
             try:
@@ -750,6 +845,9 @@ if __name__ == "__main__":
         print(json.dumps(r, ensure_ascii=False, indent=1)[:2000])
     elif "--pipeline" in sys.argv:
         print(json.dumps(run_pipelines(_cfg()), ensure_ascii=False, indent=1)[:2000])
+    elif "--fresh-kw" in sys.argv:
+        # 2026-09-07: 新词表订阅即时匹配 (手动触发验证)
+        print(json.dumps(run_fresh_kw_subs(_cfg()), ensure_ascii=False, indent=1)[:2000])
     elif "--words" in sys.argv:
         print(json.dumps(run_word_searches(), ensure_ascii=False, indent=1)[:2000])
     elif "--daily" in sys.argv:
