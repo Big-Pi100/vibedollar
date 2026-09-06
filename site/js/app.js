@@ -617,28 +617,43 @@
   //     engHandleResp 解析 / vibe_submit_score 扣费绑定)
   //   + [SUPPLY/DEMAND STRUCTURE] 动态注入 (sd_json 供需四段 — 唯一用户编辑面,
   //     工作台配置区四段文本 → vibe_sd_update 存后端)
+  // 2026-09-06 (管线质量闭环 — 对齐营销判真 _JUDGE_SYS 语义): 原版把
+  // "shows off / actively building / shares experience" 全判相关 → 广告战绩
+  // 炫耀帖 ($70k ROAS 实据)、成熟卖家秀、竞品自荐涌入 delivered。改为信号
+  // 判定: 只有"正在挣扎/主动求方案"(抱怨痛点/求推荐/找替代/问怎么做) 才算
+  // 潜在客户; 纯分享/晒成果/广告/竞品自荐 → 低分 (与 lead_judge_sync 同口径)。
   var ENG_SYS_CORE =
     'You are a customer-research analyst. Given a product\'s supply/demand ' +
     'structure and a Reddit post, judge in three steps:\n' +
-    'STEP 1 - Is the AUTHOR the target audience? They are if they fit the ' +
-    'DEMAND-SIDE profile (people currently struggling with the problem / actively ' +
-    'investing time, money or effort toward the outcome the product serves), or if ' +
-    'the post itself expresses that need (complaint, looking for a solution, asking ' +
-    'for recommendations).\n' +
+    'STEP 1 - Is the AUTHOR actively in the DEMAND-SIDE struggle RIGHT NOW? ' +
+    'They are if the post expresses an unsolved need or active search: ' +
+    'complaining about the pain, asking how to solve it, asking for ' +
+    'recommendations, comparing alternatives, saying they tried things and ' +
+    'they failed, or explicitly looking for a tool/service. Being merely ' +
+    'IN the demand-side audience is NOT enough — the post must show current ' +
+    'struggle or active seeking.\n' +
     'STEP 2 - Can this product\'s supply satisfy that need? Is the author\'s ' +
     'concrete situation exactly the scenario the product serves?\n' +
     'STEP 3 - Score.\n\n' +
-    'Relevant even if the post never mentions the product: author shows off / asks ' +
-    'for feedback on something they are actively building/doing in that scenario, ' +
-    'shares experience, or discusses the problem — they are a potential customer. ' +
-    'Only mark irrelevant on solid evidence the author is outside the demand-side ' +
-    'scenario (pure web/SaaS with no store app, chrome extension, steam game, ' +
-    'shopify store owner, agencies, jobs, news, politics, non-actors).\n\n' +
+    'RELEVANT (author actively struggling/seeking — potential customer), even if ' +
+    'the post never mentions the product:\n' +
+    '- complaint about the pain the product solves\n' +
+    '- asking for advice/recommendations/tools to solve it\n' +
+    '- comparing alternatives or saying current solution is too expensive/hard\n' +
+    'NOT RELEVANT (mark 0-29 or 30-59):\n' +
+    '- pure sharing / show-off: bragging about sales, ROAS, ad spend results, ' +
+    'growth numbers ("$70k in sales", "$817k ROAS", "my app passed 3,500 users", ' +
+    '"website went 78 to 8018 clicks") — author already has a working system, ' +
+    'not an active buyer\n' +
+    '- story/experience sharing with no current need (how I got customers, my journey)\n' +
+    '- author BUILDING/selling a competing or similar tool (they are a peer, not a buyer)\n' +
+    '- advertising, job posts, news, politics, pure entertainment\n' +
+    '- tangential audience only (seeking community/emotional support, no need expressed)\n\n' +
     'SCORING (fixed, maps to billing by verdict):\n' +
-    '  85-100 = demand-side scenario explicit + post expresses the pain/need\n' +
-    '  60-84  = author clearly in demand-side audience actively investing (potential customer)\n' +
-    '  30-59  = borderline/tangential\n' +
-    '  0-29   = irrelevant or out of scope\n\n' +
+    '  85-100 = active struggle + concrete need/ask expressed (strong prospect)\n' +
+    '  60-84  = clearly in the struggle and seeking, need slightly implicit\n' +
+    '  30-59  = borderline/tangential (some fit but no clear active need)\n' +
+    '  0-29   = not relevant (sharing/show-off/ads/competitor/tangential)\n\n' +
     'OUTPUT (fixed contract — must not change):\n' +
     'Reply ONLY with a JSON array, one object per post, in the same order:\n' +
     '[{"verdict":"relevant|irrelevant","score":0-100,"reason":"one short line explaining author-prospect fit"}]';
@@ -1531,13 +1546,28 @@
     return {
       sdGen: function (product) {
         return {
+          // 2026-09-06 (管线质量闭环): demand_pain 必须是"正在挣扎求方案"的
+          // 第一人称具体场景 (营销 sd 同款: "I'm drowning in manual Reddit
+          // searches..."), 不是第三人称宽画像 — 评分/扩词都以它为判据。
+          // 画像必须排除"已有成熟营销体系的人"($70k ROAS 卖家实据 — 炫耀
+          // 业绩≠潜在客户; 成熟卖家不买获客工具)。
           sys: 'You are a customer-research analyst. Given a product description, ' +
             'derive its supply/demand structure so a downstream scorer can judge ' +
-            'whether a Reddit post author is a prospect. Reply ONLY with a JSON ' +
-            'object (no markdown), keys exactly: supply_side, demand_side, ' +
-            'core_friction, demand_pain. Values are concise plain-text (no bullets). ' +
-            'Use the same language as the product description (English if the ' +
-            'description is English, Chinese if it is Chinese).',
+            'whether a Reddit post author is an ACTIVE BUYER right now.\n' +
+            'demand_side = people CURRENTLY struggling with the problem the ' +
+            'product solves — NOT everyone who could benefit, NOT companies that ' +
+            'already have a mature/working marketing system (they are not buyers).\n' +
+            'demand_pain = write in FIRST PERSON as that struggling person, with a ' +
+            'CONCRETE scenario (what they tried, why it failed, what they are ' +
+            'looking for). Example: "I tried manually searching Reddit for ' +
+            'customers, it takes hours and I still miss threads; I looked at ' +
+            'GummySearch but it is too expensive for my stage." This text is the ' +
+            'judgement anchor for both scoring and keyword generation — make it ' +
+            'specific enough that a real Reddit post can be matched to it.\n' +
+            'Reply ONLY with a JSON object (no markdown), keys exactly: ' +
+            'supply_side, demand_side, core_friction, demand_pain. Values are ' +
+            'concise plain-text (no bullets). Use the same language as the product ' +
+            'description (English if the description is English, Chinese if Chinese).',
           user: 'PRODUCT:\n' + product,
         };
       },
@@ -1547,6 +1577,9 @@
           // 参考语境 (产品文是营销口径 — 易产出"aso tools/app marketing"类伞词)。
           // 买家搜索语言在 demand_side/demand_pain/friction — 词要能命中"正在
           // 挣扎/找方案"的真实需求帖, 不是命中品类闲聊。
+          // 2026-09-06 (管线质量闭环): 词必须是 Reddit 帖子里真实会出现的
+          // 客户原话/场景/品牌 — 禁止产品功能名式词 ("reddit lead scoring" —
+          // 没人这么发帖), 禁止泛词组合 ("reddit+名词")。
           sys: 'You are a keyword strategist for Reddit demand discovery. Derive ' +
             'search keywords ONLY from the SUPPLY/DEMAND structure below — the ' +
             'demand-side profile, pain and friction are the buyer language; the ' +
@@ -1558,10 +1591,14 @@
             '- BAN umbrella/generic terms (e.g. "aso tools", "app marketing", ' +
             '"app store optimization" alone, product-category words that match ' +
             'general chatter or competitor ads instead of the demand profile).\n' +
+            '- BAN product-feature words nobody posts about: the product\'s own ' +
+            'features or generic "find customers on reddit" style phrases — real ' +
+            'Redditors describe their PROBLEM, not the solution category.\n' +
             '- tail = concrete 2-5 word long-tail need phrases the author would type ' +
             'while struggling (from pain/friction).\n' +
-            '- competitor/comment only if clearly implied by demand-side comparison ' +
-            'language in the sd.\n' +
+            '- competitor/comment: if the demand_pain names tools the person tried ' +
+            'or compared, add 2-4 competitor words (e.g. "gummysearch", "syften ' +
+            'alternative") — comparison threads are high-intent buyers.\n' +
             'Reply ONLY with a JSON object: {"keywords": ' +
             '[{"kw":"...","kw_type":"entity|tail|competitor|comment"}]}. ' +
             '8-14 keywords, concrete and specific to THIS demand profile ' +
