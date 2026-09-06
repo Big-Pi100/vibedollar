@@ -53,61 +53,60 @@ def _get(url: str, timeout: int = 15, retries: int = 3, wait_sec: int = 15) -> d
     """
     global _RATE_LIMITED
     with _ARCTIC_LOCK:  # 全进程 1 请求在途
-        # v4.8 (2026-09-07 根治): requests read timeout 只覆盖响应体读取,
-        # 不覆盖响应头 readline (urllib3 读 header 用 socket 原超时) —
-        # ArcticShift "连上但不发 header" → urllib3/connection.py:571
-        # getresponse 无限阻塞 (py-spy 三次实证)。v3-backend 单线程 →
-        # SIGALRM 兜底 (仅主线程可用 — scheduler_loop 即主线程):
-        # 整个请求硬限 timeout+5s, 超时抛 TimeoutError 走通用重试。
-        # 多线程调用方 (若未来) 需自行保证 signal 安全 — 现仅 daemon 用。
-        import signal as _signal
-
-        class _ReqTimeout(Exception):  # noqa: D401
-            pass
-
-        def _alarm(signum, frame):  # noqa: ARG001
-            raise _ReqTimeout("arctic read hard-timeout")
-
-        old_handler = None
-        try:
-            old_handler = _signal.signal(_signal.SIGALRM, _alarm)
-        except Exception:  # noqa: BLE001 — 非主线程无法设 signal → 靠 requests timeout
-            old_handler = None
+        # v4.9 (2026-09-07 根治): requests read timeout 不覆盖响应头 readline,
+        # SIGALRM 也不中断 C 层 ssl.read (信号排队) — py-spy 四次实证卡
+        # urllib3 getresponse→_read_status→ssl.read。最终方案: 请求放
+        # daemon 线程 + 主线程 join(硬限) — 超时返回 None (线程悬挂但
+        # daemon 不阻进程退出; 悬挂仅 ArcticShift 偶发, 进程日重启回收)。
+        # 429 语义保留 (响应到达才算; 悬挂=无响应 → None 让调用方跳过)。
+        import threading as _th
+        import queue as _q
         import requests  # 延迟 import (对齐 llm_scorer 模式)
-        for attempt in range(retries):
+
+        def _do_req(q):
             try:
-                if old_handler is not None:
-                    _signal.setitimer(_signal.ITIMER_REAL, timeout + 5)
                 resp = requests.get(url, headers=_HEADERS,
                                     timeout=(timeout, timeout))
-                if resp.status_code == 429:
-                    # 429 持久限流 — 快速失败 + 标记 (调用方 break 整轮)
-                    _RATE_LIMITED = time.time()
-                    print(f"    ⚠️ ArcticShift HTTP 429 (限流中) — 快速失败: {url[:70]}")
-                    return None
-                if resp.status_code == 422 and attempt < retries - 1:
-                    backoff = 5 * (3 ** attempt)  # 5 → 15 → 30 (瞬时限流可重试)
-                    print(f"    ⚠️ ArcticShift HTTP 422 (瞬时), {backoff}s 后重试 {attempt + 1}/{retries}")
-                    time.sleep(backoff)
-                    continue
-                if resp.status_code != 200:
-                    print(f"    ⚠️ ArcticShift HTTP {resp.status_code}: {url[:80]}")
-                    return None
-                return resp.json()
-            except _ReqTimeout:
-                print(f"    ⚠️ ArcticShift 硬超时 ({(timeout + 5)}s) — {url[:70]}")
-                return None  # 硬限 — 不重试 (防连环卡)
-            except Exception as e:  # noqa: BLE001 — 网络/解析失败统一降级
+                q.put(("resp", resp))
+            except Exception as e:  # noqa: BLE001
+                q.put(("err", e))
+
+        hard_limit = timeout + 8
+        for attempt in range(retries):
+            q = _q.Queue()
+            t = _th.Thread(target=_do_req, args=(q,), daemon=True)
+            t.start()
+            try:
+                kind, val = q.get(timeout=hard_limit)
+            except _q.Empty:
+                print(f"    ⚠️ ArcticShift 硬超时 ({hard_limit}s 无响应) — {url[:70]}")
+                return None  # 悬挂 — 快速失败, 不重试 (防连环)
+            if kind == "err":
                 if attempt < retries - 1:
                     backoff = 5 * (3 ** attempt)
                     time.sleep(min(backoff, wait_sec))
                     continue
-                print(f"    ⚠️ ArcticShift 请求失败: {type(e).__name__}: {str(e)[:80]}")
+                print(f"    ⚠️ ArcticShift 请求失败: {type(val).__name__}: {str(val)[:80]}")
                 return None
-            finally:
-                if old_handler is not None:
-                    _signal.setitimer(_signal.ITIMER_REAL, 0)
-                    _signal.signal(_signal.SIGALRM, old_handler)
+            resp = val
+            if resp.status_code == 429:
+                # 429 持久限流 — 快速失败 + 标记 (调用方 break 整轮)
+                _RATE_LIMITED = time.time()
+                print(f"    ⚠️ ArcticShift HTTP 429 (限流中) — 快速失败: {url[:70]}")
+                return None
+            if resp.status_code == 422 and attempt < retries - 1:
+                backoff = 5 * (3 ** attempt)  # 5 → 15 → 30 (瞬时限流可重试)
+                print(f"    ⚠️ ArcticShift HTTP 422 (瞬时), {backoff}s 后重试 {attempt + 1}/{retries}")
+                time.sleep(backoff)
+                continue
+            if resp.status_code != 200:
+                print(f"    ⚠️ ArcticShift HTTP {resp.status_code}: {url[:80]}")
+                return None
+            try:
+                return resp.json()
+            except Exception as e:  # noqa: BLE001 — 解析失败
+                print(f"    ⚠️ ArcticShift JSON 解析失败: {str(e)[:60]}")
+                return None
     return None
 
 
