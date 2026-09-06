@@ -426,10 +426,12 @@ def retire_sick_words() -> dict:
             "SELECT pk.product_id, pk.kw, pk.query_count, pk.avg_score, "
             "COALESCE(pk.hit_count, 0), COALESCE(pk.n_pooled, 0), "
             "COALESCE(ps.product, ''), COALESCE(ps.api_key, ''), "
-            "COALESCE(ps.tier, ''), COALESCE(pk.kw_type, 'entity') "
+            "COALESCE(ak.tier, ''), COALESCE(pk.kw_type, 'entity') "
             "FROM product_keywords pk "
             "LEFT JOIN product_subs ps ON ps.product_id = pk.product_id "
             "AND ps.status = 'active' "
+            # tier 在 api_keys (product_subs 无 tier 列 — PG schema 巡检实证)
+            "LEFT JOIN api_keys ak ON ak.api_key = ps.api_key "
             "WHERE pk.status = 'active' AND COALESCE(pk.source, 'auto') != 'manual' "
             "AND pk.query_count >= ? AND pk.avg_score <= ? "
             "ORDER BY pk.avg_score ASC",
