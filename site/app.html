@@ -389,13 +389,16 @@
   .drawer { position:fixed; top:0; right:0; bottom:0; width:min(680px,96vw); background:var(--drawer-bg); border-left:1px solid var(--drawer-border); z-index:45; transform:translateX(102%); transition:transform .18s ease; display:flex; flex-direction:column; }
   .drawer.on { transform:none; }
   .dhead { display:flex; align-items:center; gap:10px; padding:14px 18px; border-bottom:1px solid var(--border); background:var(--drawer-hd); }
-  .dhead h3 { font-size:14.5px; color:var(--fg-strong); flex:1; }
+  .dhead h3 { font-size:14.5px; color:var(--fg-strong); flex:1; min-width:0; word-break:break-word; }
   .dhead .x { background:transparent; border:0; color:var(--muted); font-size:20px; cursor:pointer; width:36px; height:36px; line-height:1; border-radius:6px; display:flex; align-items:center; justify-content:center; }
   .dhead .x:hover { background:var(--soft-border); color:var(--fg); }
   .dbody { flex:1; overflow-y:auto; padding:16px 20px 26px; font-size:13.5px; }
   .fld { font-size:11px; color:var(--muted); letter-spacing:.08em; text-transform:uppercase; margin:14px 0 5px; font-weight:600; }
   .fld:first-child { margin-top:0; }
   pre.body { white-space:pre-wrap; word-break:break-word; font-size:13px; line-height:1.75; color:var(--fg); font-family:inherit; }
+  /* 2026-09-06 抽屉布局修复: 长 URL/长词断行 — 防横向溢出 (over:true 实证) */
+  .dbody a { word-break:break-all; overflow-wrap:anywhere; }
+  .dbody pre.body { overflow-wrap:anywhere; }
   a { color:var(--accent2); }
   .empty { border:var(--line) solid var(--c-border); border-radius:var(--r-lg); padding:32px 24px;
     color:var(--muted); text-align:center; background:linear-gradient(180deg, var(--c-surface-2), var(--c-surface)); }
@@ -670,11 +673,11 @@
   <div class="dbody" id="dBody"></div>
 </aside>
 
-<script src="/js/app-texts.js?v=20260906t"></script>
+<script src="/js/app-texts.js?v=20260906u"></script>
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830c"></script>
-<script src="/js/app.js?v=20260906t"></script>
+<script src="/js/app.js?v=20260906u"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   if (window.VibeLang) window.VibeLang.apply(window.VibeLang.get(), false);
