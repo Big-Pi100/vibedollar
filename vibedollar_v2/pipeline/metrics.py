@@ -124,8 +124,12 @@ def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
             "SELECT id, url, title, subreddit, ts, outcome FROM delivered_log "
             + cond + " ORDER BY id DESC LIMIT ? OFFSET ?",
             params + [limit, offset]).fetchall()
+        # 2026-09-06 (前端徽章 96→44 闪现根因): total 原不带 sub_id 过滤 —
+        # sub 过滤时 total=全账号(96) 而 rows=本订阅(44) → 前端徽章校正用了
+        # 全账号数, 开订阅后又被 list_subs 校准打回 44 (闪现)。total 复用 cond
+        # (含 sub_id) — 口径与 rows 一致。
         total = conn.execute(
-            "SELECT COUNT(*) FROM delivered_log WHERE api_key=?", (api_key,)).fetchone()[0]
+            "SELECT COUNT(*) FROM delivered_log " + cond, params).fetchone()[0]
         return {"delivered": [
             {"id": r[0], "url": r[1], "title": r[2], "subreddit": r[3],
              "delivered_at": r[4], "outcome": r[5] or None}

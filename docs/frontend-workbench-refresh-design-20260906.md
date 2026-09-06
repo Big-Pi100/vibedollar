@@ -71,6 +71,8 @@
 
 > **A-amend2（2026-09-06，用户定稿：缓存 + 增量）**：交付/回收列表**只由本会话评分产生**（领取→评分→相关进 delivered / 不相关进 rejected），是纯增量流——**取消管道结束的全量重拉**（全量拉正是"账号级 96 串进订阅 344 视图"这类跨订阅错误的温床）。列表一致性模型 = **首次基线拉取（sub 级）→ 批内增量（recordRecycle/appendDeliveredLocal 逐批入缓存）→ 就地更新（mark outcome / recover）→ 手动刷新**（兜底对账）。补充：recover 同步库存徽章 rejected→sent；delivered/rejected 徽章由新鲜 stats + 批内 ± 维护。
 
+> **A-amend3（2026-09-06，96→44 闪现根因——后端）**：前端徽章校正读 `vibe_delivered.data.total`，而 `metrics.list_delivered` 的 total **原不带 sub_id 过滤**（sub 过滤时 total=全账号 96、rows=本订阅 44）→ 基线拉取后徽章先显 96，随后开订阅的 list_subs 校准打回 44（闪现）。已修：total 复用与 rows 相同的 cond（含 sub_id）；sub_id=None 调用（营销/全量）total 语义不变。`vibedollar_v2/pipeline/metrics.py` 部署重启验证：sub344 total=44、全账号 total=96。
+
 - 编排（orchestrate）**会话防抖**：每订阅每次打开会话最多跑一轮（用内存 flag；供需缺/词空/缺口仍会触发 LLM）；重复点开不再重跑。
 - 就绪门控：开订阅时若缓存/快照 `new===0 && sent===0` → 不自动起管道，显示"后台采集中，有候选点继续"。
 - 调用量估算（starter 10/60s）：打开订阅 = 0（缓存命中）或首次 2 次拉取；运行一轮 20 条 = claim+submit+balance 3 次 + 结束同步 2 次 ≈ 5 次/轮；空闲零调用。
