@@ -1768,16 +1768,7 @@
     state.wbDelState = entry.dState === 'ok' ? 'ok' : (entry.dState === 'err' ? 'err' : 'loading');
     state.wbRecState = entry.rState === 'ok' ? 'ok' : (entry.rState === 'err' ? 'err' : 'loading');
     // 2026-09-06 (供需注入保障): 会话缓存可能拿到无 sd_json 的旧 subs —
-    // 缺则静默刷新一次 list_subs 补齐 (curSub 引用同对象, 评分即拿到供需)
-    if (!s.sd_json) {
-      loadSubs(true).then(function () {
-        if (!state.curSub) return;
-        state.subs.forEach(function (x) {
-          if (x.id === state.curSub.id && x.sd_json) state.curSub.sd_json = x.sd_json;
-        });
-        engRender();
-      });
-    }
+    // 评分需供需 → 统一由下方开订阅 list_subs 校准 (重指向新对象含 sd_json)
     state.curStats = s.stats ? {
       new: s.stats.new != null ? s.stats.new : (Number(s.new_leads || 0)),
       sent: s.stats.sent != null ? s.stats.sent : 0,
@@ -1805,28 +1796,52 @@
     showSkeleton(false);
     // 2026-09-06 A: 编排每页面会话每订阅最多一轮 (防重复扩词/重复调用);
     // 手动「立即优化/供需重生成」不受限; 供需缺/词空/缺口仍触发 LLM
-    var firstOrch = !state.orchOnce[sid];
+    var orchFirst = !state.orchOnce[sid];
     state.orchOnce[sid] = true;
-    if (firstOrch && eng.cfg && eng.cfg.key) {
-      orchestrate(s).then(function () {
-        if (!state.curSub || state.curSub.id !== s.id) return;
-        maybeAutoPipeline(s);
-      });
-    } else {
-      maybeAutoPipeline(s);
-    }
+    var orchGo = orchFirst && eng.cfg && eng.cfg.key;
+    // A-amend (2026-09-06 stats 校准 — 344 实证: 快照待领 15 实际 0):
+    // 待领/徽章/就绪门控必须用新鲜库存 — 快照在管道消费后过期 → 误启管道空转。
+    // 开订阅静默拉一次 list_subs 校准 curStats 并把 curSub 重指向新对象
+    // (含最新 sd_json/stats); 相关/回收列表仍走缓存零重拉。
+    loadSubs(true).then(function () {
+      if (!state.curSub || state.curSub.id !== sid) return; // 切走丢弃
+      var s2 = null;
+      state.subs.forEach(function (x) { if (x.id === sid) s2 = x; });
+      if (s2) {
+        state.curSub = s2; // 新对象 — sd_json/stats 最新
+        if (s2.stats) {
+          state.curStats = {
+            new: s2.stats.new != null ? s2.stats.new : Number(s2.new_leads || 0),
+            sent: s2.stats.sent != null ? s2.stats.sent : 0,
+            delivered: s2.stats.delivered != null ? s2.stats.delivered : 0,
+            rejected: s2.stats.rejected != null ? s2.stats.rejected : 0,
+          };
+        }
+      }
+      // list_subs 失败 → state.subs 保持旧快照, curStats 用旧值 (降级可用)
+      renderWorkbenchHead();
+      if (orchGo) {
+        orchestrate(state.curSub).then(function () {
+          if (!state.curSub || state.curSub.id !== sid) return;
+          maybeAutoPipeline(state.curSub, false);
+        });
+      } else {
+        maybeAutoPipeline(state.curSub, true); // 非首开静默 (避免刷屏)
+      }
+    });
   }
 
   // 2026-09-06 A (就绪门控): 有可领取候选 (new/sent>0) 才自动起评分管道;
-  // 池空不空转 — 显示后台采集提示, 有候选后点「继续管道」或手动刷新
-  function maybeAutoPipeline(s) {
+  // 池空不空转 — 显示后台采集提示 (仅会话首开打印, 避免切空订阅刷屏), 
+  // 有候选后点「继续管道」或手动刷新
+  function maybeAutoPipeline(s, quiet) {
     if (!state.curSub || state.curSub.id !== s.id) return;
     if (!(eng.cfg && eng.cfg.key)) return;
     var st0 = state.curStats || s.stats || {};
     var claimable = (st0.new != null ? st0.new : Number(s.new_leads || 0)) +
       (st0.sent != null ? st0.sent : 0);
     if (claimable <= 0) {
-      engLogLine('', T('eng.poolWaiting'));
+      if (!quiet) engLogLine('', T('eng.poolWaiting'));
       return;
     }
     if (eng.running) {
