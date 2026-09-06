@@ -9,7 +9,7 @@
 - **端到端实证**：08-21 唯一一次 creem `checkout.completed`（welcome_credit，key `vibedollar_088f…`）→ internal `add_credit 200×2` → PG `credit_logs` 6 行落账。
 - 08-21 后零 webhook / 零 internal 调用 → **无真实交易 = 尚无 v3 付费客户（非"付费静默失败"）**；08-12 曾有一次 pro 尝试（GET checkout 302，key `vibedollar_54162…` 不在 PG、无 completed 事件）。
 - 原"断裂 P0"假说基于 P1（`5e5e642`）之前的纯 sqlite 代码——**不成立**，internal_api 无需改码。
-- 遗留噪音：09-05 起每小时 `POST /creem/checkout` 422（malformed body、直连 :8780 不经 nginx、来源显示本机公网 IP）——调用方待确认，不影响正确性。
+- 遗留噪音：09-05 起每小时 `POST /creem/checkout` 422——**已确认 = VPS 巡检脚本**（malformed body 探测，非支付流量，无影响）。
 
 ---
 
