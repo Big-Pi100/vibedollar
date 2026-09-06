@@ -916,10 +916,9 @@
     if (!eng.cfg || !eng.cfg.key) { engRender(); return; }
     var s = state.curSub;
     if (!s) return;
-    // 2026-09-06 A: 绑定本次管道的订阅 — 结束同步/批内补渲染只对自身,
+    // 2026-09-06 A: 绑定本次管道的订阅 — 批内补渲染只对自身,
     // 切走后晚到结果不污染新订阅视图 (文档 §2.1)
     var mySid = s.id;
-    var submittedAny = false;
     eng.running = true;
     eng.stopReq = false;
     engRender();
@@ -979,7 +978,6 @@
           engLogLine('err', T('eng.submitFailed') + ' — ' + errTxt);
           break;
         }
-        submittedAny = true; // 提交成功 — 结束需全量同步本订阅缓存
         // 部分条目被后端拒绝 (配额/钱包不足等) — 这些仍为 sent, 若继续
         // 会反复领取同一批 (pending) → 死循环。先入账成功部分, 再停止,
         // 充值后 Resume (pending 只含未成功条目 — 不重复计费)。
@@ -1016,13 +1014,10 @@
     eng.stopReq = false;
     engHideProg();
     engRender();
-    // 2026-09-06 A: 管道结束只同步"本管道所属订阅" (mySid) — 视图仅在其
-    // 仍是当前订阅时更新 (loadDelivered/loadRejected 内部守卫); 无提交则
-    // 数据未变, 不空拉 (文档 §3 A)
-    if (submittedAny) {
-      loadDelivered(mySid);
-      loadRejected(mySid);
-    }
+    // 2026-09-06 A → 增量 (用户定稿): 交付/回收只由本会话评分产生 —
+    // 批内 recordRecycle/appendDeliveredLocal 已逐批增量入缓存, 管道结束
+    // 不再全量重拉 (全量拉是"96 跨订阅串数"类错误的温床 — 见设计文档
+    // A-amend2)。一致性 = 首次基线拉取 + 批内增量 + 就地更新 + 手动刷新。
   }
 
   // 批内本地补 delivered (relevant 提交后即时上屏 — 避免每次全量拉取)
@@ -1116,6 +1111,11 @@
         if (state.curSub) {
           var ce = wbEntry(state.curSub.id);
           ce.recycled = ce.recycled.filter(function (x) { return x.id !== id; });
+          // 库存徽章同步: rejected→sent (恢复后进入待评分闸门)
+          if (state.curStats) {
+            state.curStats.rejected = Math.max(0, (state.curStats.rejected || 0) - 1);
+            state.curStats.sent = (state.curStats.sent || 0) + 1;
+          }
         }
         toast(T('recycle.recovered'), 'ok');
         renderRecyclePane();
