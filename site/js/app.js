@@ -2504,15 +2504,45 @@
       });
       return;
     }
-    var rows = state.deliveredHist;
-    if (!rows.length) {
-      pane.innerHTML = '<div class="empty"><div class="empty-ico">✓</div><b>' +
+    var all = state.deliveredHist;
+    // 2026-09-06: 标记状态筛选视图 (全部/有效/已触达/无效/未处理)
+    var flt = state.relFilter || 'all';
+    var cnt = function (v) {
+      return all.filter(function (d) {
+        if (v === 'un') return !d.outcome;
+        if (v === 'all') return true;
+        return d.outcome === v;
+      }).length;
+    };
+    var chips = [
+      ['all', T('rel.fAll')], ['valid', T('rel.fValid')],
+      ['contacted', T('lead.outcomeContacted')], ['invalid', T('lead.outcomeInvalid')],
+      ['un', T('rel.fUn')],
+    ];
+    var bar = '<div class="flt" id="relFlt">' + chips.map(function (c) {
+      return '<button class="flt-btn' + (flt === c[0] ? ' on' : '') + '" data-f="' + c[0] + '">' +
+        esc(c[1]) + ' <i>' + cnt(c[0]) + '</i></button>';
+    }).join('') + '</div>';
+    if (!all.length) {
+      pane.innerHTML = bar + '<div class="empty"><div class="empty-ico">✓</div><b>' +
         esc(T('lead.deliveredEmpty')) + '</b>' +
         '<div style="font-size:12px;margin-top:4px">' + esc(T('recycle.relHint')) + '</div></div>';
+      bindRelFilter(pane);
       updateWbTabCounts();
       return;
     }
-    pane.innerHTML = rows.map(function (d) {
+    var rows = all.filter(function (d) {
+      if (flt === 'un') return !d.outcome;
+      if (flt === 'all') return true;
+      return d.outcome === flt;
+    });
+    if (!rows.length) {
+      pane.innerHTML = bar + '<div class="empty"><b>' + esc(T('rel.filterEmpty')) + '</b></div>';
+      bindRelFilter(pane);
+      updateWbTabCounts();
+      return;
+    }
+    pane.innerHTML = bar + rows.map(function (d) {
       var oc = d.outcome;
       var ocTag = oc === 'valid' ? '<span class="st active">' + esc(T('lead.outcomeValid')) + '</span>'
         : oc === 'invalid' ? '<span class="st cancelled">' + esc(T('lead.outcomeInvalid')) + '</span>'
@@ -2565,7 +2595,22 @@
         if (found) openDeliveredDetail(found);
       });
     });
+    bindRelFilter(pane);
     updateWbTabCounts();
+  }
+
+  // 2026-09-06: 标记状态筛选条绑定 (全部/有效/已触达/无效/未处理)
+  function bindRelFilter(pane) {
+    if (!pane) return;
+    var btns = pane.querySelectorAll('#relFlt .flt-btn');
+    for (var i = 0; i < btns.length; i++) {
+      (function (b) {
+        b.addEventListener('click', function () {
+          state.relFilter = b.getAttribute('data-f') || 'all';
+          renderRelatedPane();
+        });
+      })(btns[i]);
+    }
   }
 
   function openDeliveredDetail(d) {
