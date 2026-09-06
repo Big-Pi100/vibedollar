@@ -53,35 +53,31 @@ def _get(url: str, timeout: int = 15, retries: int = 3, wait_sec: int = 15) -> d
     """
     global _RATE_LIMITED
     with _ARCTIC_LOCK:  # 全进程 1 请求在途
-        req = urllib.request.Request(url, headers=_HEADERS)
+        # v4.7 (2026-09-07 调度死锁复现修复): urllib urlopen timeout 只覆盖
+        # 连接+首字节, 不覆盖 read() 读 body; r.fp.raw._sock.settimeout 在
+        # urllib HTTPS (fp=SSLObject) 下拿不到底层 socket → read 无限阻塞
+        # (py-spy 两次实证卡 ssl.read 60min+)。换 requests —
+        # timeout=(connect, read) 显式覆盖 read 阶段, 悬挂 body ≤read 超时
+        # 即抛 → 走通用 except 重试。
+        import requests  # 延迟 import (对齐 llm_scorer 模式)
         for attempt in range(retries):
             try:
-                with urllib.request.urlopen(req, timeout=timeout) as r:
-                    # v4.6 (2026-09-07 调度死锁根因): urllib timeout 只覆盖
-                    # 连接+首字节, 不覆盖 read() 读响应体 — ArcticShift 返回
-                    # header 后永不发完 body → read 无限阻塞 → 单线程调度整轮
-                    # 卡死 (py-spy 实证: ssl.read 卡 60min+, run_log 停摆)。
-                    # read 前设 socket 级超时 (读响应体也受 timeout 约束);
-                    # 超时抛 socket.timeout → 走通用 except 重试。
-                    try:
-                        sock = r.fp.raw._sock
-                        sock.settimeout(timeout)
-                    except Exception:  # noqa: BLE001 — 拿不到 socket 则依赖 urlopen timeout
-                        pass
-                    return json.loads(r.read().decode())
-            except urllib.error.HTTPError as e:
-                if e.code == 429:
+                resp = requests.get(url, headers=_HEADERS,
+                                    timeout=(timeout, timeout))
+                if resp.status_code == 429:
                     # 429 持久限流 — 快速失败 + 标记 (调用方 break 整轮)
                     _RATE_LIMITED = time.time()
                     print(f"    ⚠️ ArcticShift HTTP 429 (限流中) — 快速失败: {url[:70]}")
                     return None
-                if e.code == 422 and attempt < retries - 1:
+                if resp.status_code == 422 and attempt < retries - 1:
                     backoff = 5 * (3 ** attempt)  # 5 → 15 → 30 (瞬时限流可重试)
                     print(f"    ⚠️ ArcticShift HTTP 422 (瞬时), {backoff}s 后重试 {attempt + 1}/{retries}")
                     time.sleep(backoff)
                     continue
-                print(f"    ⚠️ ArcticShift HTTP {e.code}: {url[:80]}")
-                return None
+                if resp.status_code != 200:
+                    print(f"    ⚠️ ArcticShift HTTP {resp.status_code}: {url[:80]}")
+                    return None
+                return resp.json()
             except Exception as e:  # noqa: BLE001 — 网络/解析失败统一降级
                 if attempt < retries - 1:
                     backoff = 5 * (3 ** attempt)
