@@ -2506,12 +2506,20 @@
     }
     var all = state.deliveredHist;
     // 2026-09-06: 标记状态筛选视图 (全部/有效/已触达/无效/未处理)
+    // outcome 归一: null/undefined/空白/字面 "''"(历史迁移默认值 bug) → 未处理
+    var ocv = function (d) {
+      var v = d.outcome;
+      if (v == null) return '';
+      v = String(v).trim();
+      if (v === "''" || v === '' || v === 'null' || v === 'undefined') return '';
+      return v;
+    };
     var flt = state.relFilter || 'all';
     var cnt = function (v) {
       return all.filter(function (d) {
-        if (v === 'un') return !d.outcome;
+        if (v === 'un') return ocv(d) === '';
         if (v === 'all') return true;
-        return d.outcome === v;
+        return ocv(d) === v;
       }).length;
     };
     var chips = [
@@ -2532,9 +2540,9 @@
       return;
     }
     var rows = all.filter(function (d) {
-      if (flt === 'un') return !d.outcome;
+      if (flt === 'un') return ocv(d) === '';
       if (flt === 'all') return true;
-      return d.outcome === flt;
+      return ocv(d) === flt;
     });
     if (!rows.length) {
       pane.innerHTML = bar + '<div class="empty"><b>' + esc(T('rel.filterEmpty')) + '</b></div>';
@@ -2543,7 +2551,7 @@
       return;
     }
     pane.innerHTML = bar + rows.map(function (d) {
-      var oc = d.outcome;
+      var oc = ocv(d);
       var ocTag = oc === 'valid' ? '<span class="st active">' + esc(T('lead.outcomeValid')) + '</span>'
         : oc === 'invalid' ? '<span class="st cancelled">' + esc(T('lead.outcomeInvalid')) + '</span>'
         : oc === 'contacted' ? '<span class="st pending">' + esc(T('lead.outcomeContacted')) + '</span>'
