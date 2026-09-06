@@ -120,31 +120,65 @@
   // 错误重试兜底 — 见 mcpCallOnce rate-limit 分支)。
   var MCP_RATE_WINDOW_MS = 60000;
   var MCP_RATE_LIMIT_BY_TIER = { free: 5, starter: 10, pro: 20 };
-  var mcpCallTimes = [];   // 本页最近 MCP 调用时间戳 (滑动窗口)
-  var MCP_RATE_MARGIN = 2; // 留余量: 其他标签页/轮询也共享后端配额
-  // 管道密集工具 (批循环内高频, 需前置节流防撞窗):
-  //   vibe_leads(每批领取) / vibe_submit_score(每批提交) /
-  //   vibe_recover_lead(恢复后即续评)
-  var MCP_PIPE_TOOLS = { vibe_leads: 1, vibe_submit_score: 1, vibe_recover_lead: 1 };
+  // ── 统一限流预算 (2026-09-06 队列): 单一闸口在 mcpCallOnce — 所有调用都过 ──
+  //   score(leads/submit — 队列评分) 硬上限 per tier (Q2: free2/starter6/pro14);
+  //   ui(其余) 软上限 free2/starter3/pro4; 总量再留 margin ≤ limit-1。
+  //   UI 稀疏不卡; 队列评分恒 ≤ 档位 → 两者合计不超服务端窗, 429 基本绝迹。
+  var Q_SCORE_CAP = { free: 2, starter: 6, pro: 14 };
+  var Q_UI_CAP = { free: 2, starter: 3, pro: 4 };
+  var qTimes = [];   // {t, kind:'score'|'ui'} 本页近窗调用 (近似时序)
 
-  function mcpRateLimitForTier() {
+  function qIsScore(name) { return name === 'vibe_leads' || name === 'vibe_submit_score'; }
+  function qCap(kind) {
     var tier = (state.balance && state.balance.tier) || 'free';
-    return MCP_RATE_LIMIT_BY_TIER[tier] || MCP_RATE_LIMIT_BY_TIER.free;
+    return kind === 'score'
+      ? (Q_SCORE_CAP[tier] || Q_SCORE_CAP.free)
+      : (Q_UI_CAP[tier] || Q_UI_CAP.free);
   }
-  // 距下一次允许调用还需等待的 ms (0 = 现在即可)
-  function mcpRateWaitMs() {
-    var limit = mcpRateLimitForTier();
-    var now = Date.now();
-    // 清理窗口外
-    while (mcpCallTimes.length && now - mcpCallTimes[0] >= MCP_RATE_WINDOW_MS) {
-      mcpCallTimes.shift();
+  function qCountKind(kind) {
+    var now = Date.now(), n = 0;
+    for (var i = 0; i < qTimes.length; i++) {
+      if (now - qTimes[i].t <= MCP_RATE_WINDOW_MS && qTimes[i].kind === kind) n++;
     }
-    var budget = Math.max(1, limit - MCP_RATE_MARGIN);
-    if (mcpCallTimes.length < budget) return 0;
-    return MCP_RATE_WINDOW_MS - (now - mcpCallTimes[0]) + 50;
+    return n;
   }
-  function mcpRateMark() {
-    mcpCallTimes.push(Date.now());
+  function qCountAll() {
+    var now = Date.now(), n = 0;
+    for (var i = 0; i < qTimes.length; i++) {
+      if (now - qTimes[i].t <= MCP_RATE_WINDOW_MS) n++;
+    }
+    return n;
+  }
+  // 还需等待 ms (0=可发): kind 超档位 → 等最早同类出窗; 总量 ≥ limit-1 → 等最早出窗
+  function qWaitMs(kind) {
+    var now = Date.now();
+    var cap = qCap(kind);
+    var need = 0;
+    var times = [];
+    for (var i = 0; i < qTimes.length; i++) {
+      if (now - qTimes[i].t <= MCP_RATE_WINDOW_MS) times.push(qTimes[i]);
+    }
+    qTimes = times;
+    if (qCountKind(kind) >= cap) {
+      var same = [];
+      qTimes.forEach(function (x) { if (x.kind === kind) same.push(x.t); });
+      var idx = same.length - cap;
+      if (idx >= 0) need = Math.max(need, MCP_RATE_WINDOW_MS - (now - same[idx]) + 60);
+    }
+    var total = qTimes.length;
+    var limit = mcpRateLimitForTier();
+    if (total >= limit - 1 && qTimes.length) {
+      need = Math.max(need, MCP_RATE_WINDOW_MS - (now - qTimes[0].t) + 60);
+    }
+    return need;
+  }
+  async function qGate(kind) {
+    var wait = qWaitMs(kind);
+    while (wait > 0) {
+      await sleep(Math.min(wait, 60000));
+      wait = qWaitMs(kind);
+    }
+    qTimes.push({ t: Date.now(), kind: kind });
   }
   // 解析后端 rate limit 错误 → 需要等待的秒数 (0=无法解析)
   function mcpRateWaitFromErr(msg) {
@@ -186,13 +220,8 @@
   }
 
   async function mcpCallOnce(name, args, retry) {
-    // 客户端节流 (仅管道密集工具前置排队; UI 读取直接放行 — 见上注释)
-    if (MCP_PIPE_TOOLS[name]) {
-      var wait = mcpRateWaitMs();
-      if (wait > 0) {
-        await sleep(wait);
-      }
-    }
+    // 统一预算闸口 (2026-09-06): score/UI 均过 — 防服务端 429 (UI 读取不挤评分)
+    await qGate(qIsScore(name) ? 'score' : 'ui');
     var timer = null;
     var timedOut = false;
     var timeoutP = new Promise(function (_, reject) {
@@ -203,7 +232,6 @@
     });
     try {
       if (!mcp) await initMcp();
-      mcpRateMark();
       var res = await Promise.race([
         mcp.callTool(name, args || {}),
         timeoutP,
@@ -217,8 +245,8 @@
         return mcpCallOnce(name, args, retry + 1); // 任务内递归 — 不重排队
       }
       if (/rate limit exceeded/i.test(msg) && retry < 1) {
-        // 等客户端精确剩余; 窗口不满 (其他标签页/来源占用) → 整窗
-        var rw = mcpRateWaitMs();
+        // 客户端预算估算剩余; 多标签/外部占用 → 整窗
+        var rw = qWaitMs(qIsScore(name) ? 'score' : 'ui');
         if (rw <= 0) rw = mcpRateWaitFromErr(msg) || MCP_RATE_WINDOW_MS;
         engLogLine('err', T('eng.rateWait', { s: Math.ceil(rw / 1000) }));
         await sleep(rw);
@@ -933,33 +961,17 @@
   var Q_MUTEX_KEY = 'vibedollar_q_mutex';
   var Q_MUTEX_MS = 30000;
   var Q_INV_MIN_MS = 45000;          // 库存刷新最小间隔 (1 list_subs / 45s)
-  var Q_SCORE_BUDGET = { free: 2, starter: 6, pro: 14 };   // Q2: 评分调用 /60s
   var q = {
     running: false,
     rr: 0,
     loopBusy: false,
-    recent: [],                       // 近 60s 评分调用时间戳 (客户端预算窗)
-    inv: [],                          // 有货订阅 id (Q5: stats 由队列维护)
     invAt: 0,
     lastLog: '',
     lastRes: '',
   };
 
-  function qTier() { return (state.balance && state.balance.tier) || 'free'; }
-  function qBudget() { return Q_SCORE_BUDGET[qTier()] || Q_SCORE_BUDGET.free; }
-
-  // 评分调用前申请预算槽 — 满则等到窗口滑动 (评分恒 ≤ 档位预算, UI 有余量)
-  async function qScoreGate() {
-    var lim = qBudget(), now = Date.now();
-    while (q.recent.length && now - q.recent[0] > 60000) q.recent.shift();
-    if (q.recent.length >= lim) {
-      var wait = 60000 - (now - q.recent[0]) + 80;
-      await sleep(Math.min(wait, 60000));
-      now = Date.now();
-      while (q.recent.length && now - q.recent[0] > 60000) q.recent.shift();
-    }
-    q.recent.push(Date.now());
-  }
+  // 评分预算显示 (实际闸口 = mcpCallOnce 内统一 qGate — Q_SCORE_CAP)
+  function qBudget() { return qCap('score'); }
 
   // 多标签互斥 (Q3): 30s 内别的标签排程过 → 本标签让位
   function qMutexOwn() {
@@ -1011,12 +1023,12 @@
     return ready[q.rr];
   }
 
-  // 为某订阅跑一批: claim(预算槽) → LLM 分批8 (直连不计窗) → submit(预算槽)
+  // 为某订阅跑一批: claim → LLM 分批8 (直连不计窗) → submit (预算闸口在
+  // mcpCallOnce 内统一生效 — 本函数不再单独申请)
   async function qScoreOne(sid) {
     var s = null;
     state.subs.forEach(function (x) { if (x.id === sid) s = x; });
     if (!s || !(eng.cfg && eng.cfg.key)) return { ok: false, empty: true };
-    await qScoreGate();
     var claim = await claimBatch(sid);
     if (!claim) return { ok: false, empty: true };
     if (claim.stats) qStoreStats(sid, claim.stats);
@@ -1039,7 +1051,6 @@
       }
     }
     if (!okSc || !results.length) return { ok: false, empty: false };
-    await qScoreGate();
     var r = null;
     try {
       r = await call('vibe_submit_score', { scores: results });
@@ -1096,14 +1107,8 @@
         if (!qMutexOwn()) { await sleep(20000); continue; }   // 别标签在跑
         var res = await qScoreOne(sid);
         if (q.running) qRender();
-        // 预算满 → 等窗滑动 (评分恒不超档位预算)
-        if (q.recent.length >= qBudget()) {
-          var now = Date.now();
-          var wait = 60000 - (now - q.recent[0]) + 200;
-          if (wait > 0) await sleep(Math.min(wait, 60000));
-        } else {
-          await sleep(res && res.hasErr ? 15000 : 1200);
-        }
+        // 批间节奏 (预算闸口在 mcpCallOnce 内已保证 ≤ 档位/60s — 无需再等窗)
+        await sleep(res && res.hasErr ? 15000 : 1200);
       }
     } catch (e) {
       q.lastLog = T('q.err') + ' — ' + ((e && e.message) || '');
