@@ -973,6 +973,19 @@
       rejected: st && st.rejected != null ? st.rejected : (e.stats ? e.stats.rejected : 0),
       at: at || Date.now(),
     };
+    // 2026-09-07 (缓存失效): 后端全零 (订阅被清理/重建/重置 — 355 多次清空实证:
+    // 前端 wbCache 残留旧 delivered/recycled → UI 显示 stale 51 vs 后端 0) →
+    // 本地缓存列表非空即视为过期, 清空重拉 (下次打开 loadDelivered/loadRejected
+    // 见 dState!=='ok' 强制拉新)。仅后端零 + 本地非空才触发 (正常增量不动)。
+    var stSum = (e.stats.new || 0) + (e.stats.sent || 0) +
+      (e.stats.delivered || 0) + (e.stats.rejected || 0);
+    if (stSum === 0 && ((e.delivered && e.delivered.length) ||
+                        (e.recycled && e.recycled.length))) {
+      e.delivered = [];
+      e.recycled = [];
+      e.dState = 'idle';
+      e.rState = 'idle';
+    }
   }
 
   // 库存刷新: 节流调 list_subs (≤1/45s) → loadSubs 更新订阅 stats/sd (Q5)
