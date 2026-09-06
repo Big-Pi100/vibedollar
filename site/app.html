@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en" data-theme="midnight">
 <head>
 <meta charset="UTF-8">
@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="/css/vibe.css?v=20260914">
 <style>
   :root {
-    /* 2026-09-05: 骞跺叆 vibe 绯荤粺 鈥?璇箟鑹插叏閮?alias vibe.css 涓婚 (html[data-theme] 鍒囨崲) */
+    /* 2026-09-05: 并入 vibe 系统 — 语义色全部 alias vibe.css 主题 (html[data-theme] 切换) */
     --bg:var(--c-bg); --fg:var(--c-text); --muted:var(--c-muted); --border:var(--c-border);
     --accent:var(--c-accent); --accent2:var(--c-accent-2); --ok:var(--c-ok); --err:var(--c-err);
     --warn:var(--c-warn); --panel:var(--c-surface); --panel2:var(--c-surface-2);
@@ -25,7 +25,8 @@
     --skel1:var(--c-surface-2); --skel2:var(--c-surface-3); --bar:color-mix(in srgb, var(--c-bg) 86%, transparent); --overlay:rgba(4,6,12,.7);
   }
   * { box-sizing:border-box; margin:0; padding:0; }
-  /* 2026-09-06 (甯冨眬瀹￠槄 a-1): body 瀛椾綋鐢?vibe --font-ui (鑷墭绠?Inter) 鈥?     鍘熺‖缂栫爜鏍堟紡 Inter, app 姝ｆ枃涓庡叏绔欏瓧浣撴棌涓嶄竴鑷翠笖 woff2 鐧戒笅杞?*/
+  /* 2026-09-06 (布局审阅 a-1): body 字体用 vibe --font-ui (自托管 Inter) —
+     原硬编码栈漏 Inter, app 正文与全站字体族不一致且 woff2 白下载 */
   body { background:var(--bg); color:var(--fg);
     font-family:var(--font-ui, -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Roboto,Helvetica,Arial,sans-serif);
     font-size:15px; line-height:1.6; }
@@ -34,7 +35,7 @@
   h1 { font-size:26px; color:var(--fg-strong); }
   .sub { color:var(--muted); margin:4px 0 22px; }
 
-  /* 鈹€鈹€ 宸ヤ綔鍙颁袱鏍忓竷灞€ (2026-09-05 閲嶆瀯: 宸﹁闃呭鑸?+ 鍙冲唴瀹? 鈹€鈹€ */
+  /* ── 工作台两栏布局 (2026-09-05 重构: 左订阅导航 + 右内容) ── */
   .app-wrap { max-width: 1240px; margin: 0 auto; padding: 24px 20px 64px;
     display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 22px; align-items: start; }
   .app-side { min-width: 0; position: sticky; top: 82px; }
@@ -49,7 +50,7 @@
   .side-stat { background: var(--c-surface-3); border-radius: var(--r-md); padding: 8px 10px; }
   .side-stat .lbl { font-size: 11px; color: var(--c-muted); text-transform: uppercase; letter-spacing: .04em; }
   .side-stat .val { font-size: 15px; font-weight: 700; color: var(--fg-strong); font-family: var(--font-mono); margin-top: 2px; }
-  /* 璁㈤槄瀵艰埅鍒楄〃 */
+  /* 订阅导航列表 */
   .side-subnav { display: grid; gap: 6px; max-height: 46vh; overflow-y: auto; }
   .subnav-item { display: block; width: 100%; text-align: left; cursor: pointer; border: var(--line) solid var(--c-border);
     border-radius: var(--r-md); background: var(--c-surface-2); padding: 10px 12px;
@@ -64,7 +65,7 @@
   .subnav-item .n-new { background: var(--warn-soft); color: var(--warn); border-radius: 999px;
     font-size: 11px; font-weight: 700; padding: 1px 8px; white-space: nowrap; font-family: var(--font-mono); }
   .side-actions { display: grid; gap: 8px; margin-top: 14px; }
-  /* 鑷姩璇勫垎闃熷垪鍧?(2026-09-06 璺嚎1) */
+  /* 自动评分队列块 (2026-09-06 路线1) */
   .side-queue { margin-top: 14px; padding-top: 12px; border-top: var(--line) solid var(--c-border); }
   .side-queue-hd { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
   .side-queue-hd .t-mono { letter-spacing: .12em; }
@@ -75,7 +76,7 @@
   @keyframes qpulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent); }
     70% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
   .side-queue-recent { font-size: 11.5px; color: var(--c-faint); margin-top: 4px; line-height: 1.45; }
-  /* 鍋ュ悍浠〃瀵艰埅椤?(2026-09-08 F1: 渚ф爮銆屽仴搴枫€嶅叆鍙? 澶嶇敤璁㈤槄瀵艰埅瑙傛劅) */
+  /* 健康仪表导航项 (2026-09-08 F1: 侧栏「健康」入口, 复用订阅导航观感) */
   .side-healthbtn { display: block; width: 100%; text-align: left; cursor: pointer;
     border: var(--line) solid var(--c-border); border-radius: var(--r-md);
     background: var(--c-surface-2); padding: 10px 12px; margin-top: 10px;
@@ -88,7 +89,7 @@
     display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .side-healthbtn .n-new { background: var(--warn-soft); color: var(--warn); border-radius: 999px;
     font-size: 11px; font-weight: 700; padding: 1px 8px; white-space: nowrap; font-family: var(--font-mono); }
-  /* 鍋ュ悍浠〃鐙珛椤?(2026-09-08 F2) */
+  /* 健康仪表独立页 (2026-09-08 F2) */
   .health-card { border: var(--line) solid var(--c-border); border-radius: var(--r-lg);
     background: linear-gradient(180deg, var(--c-surface), var(--c-surface-2));
     padding: 14px 18px; margin-bottom: 12px; position: relative; overflow: hidden;
@@ -133,7 +134,7 @@
   }
   .app-main { min-width: 0; }
 
-  /* 宸︽爮璇勫垎寮曟搸閰嶇疆鍗?(2026-09-07 鍏ㄥ眬 LLM) */
+  /* 左栏评分引擎配置卡 (2026-09-07 全局 LLM) */
   .side-eng { margin-top: 12px; border: var(--line) solid var(--c-border);
     border-radius: var(--r-md); background: var(--c-surface-2); padding: 10px 12px; }
   .side-eng-hd { display: flex; align-items: center; gap: 8px; }
@@ -148,13 +149,13 @@
   .side-eng-form select, .side-eng-form input { font-size: 13px; padding: 7px 10px; }
   .side-eng .eng-hint { font-size: 11px; margin-top: 6px; line-height: 1.5; }
 
-  /* 宸ヤ綔鍙板紩鎿庣姸鎬佽 (寮曟搸鍏ㄥ眬鍦ㄥ乏鏍? */
+  /* 工作台引擎状态行 (引擎全局在左栏) */
   .eng-status-line { display: flex; align-items: center; gap: 10px; margin-bottom: 4px;
     font-size: 12.5px; }
   .eng-status-line #engEngineBadge { font-family: var(--font-mono); }
   .eng-status-line a { font-size: 12.5px; }
 
-  /* 楠ㄦ灦灞?*/
+  /* 骨架屏 */
   .skel-wrap { display: none; gap: 12px; }
   .skel-wrap.on { display: grid; }
   .skel-card { border: var(--line) solid var(--c-border); border-radius: var(--r-lg); padding: 18px;
@@ -162,7 +163,7 @@
     background-size: 200% 100%; animation: sh 1.2s infinite; min-height: 90px; }
   @keyframes sh { to { background-position: -200% 0; } }
 
-  /* 鍐呭鍖洪€氱敤 */
+  /* 内容区通用 */
   .card { border: var(--line) solid var(--c-border); border-radius: var(--r-lg); padding: 22px 24px;
     background: linear-gradient(180deg, var(--panel), var(--panel2)); max-width: 900px; margin-bottom: 18px;
     position: relative; overflow: hidden; }
@@ -187,7 +188,7 @@
   .chk input { accent-color:var(--accent); }
   .view { display:none; }
   .view.on { display:block; }
-  /* 璇勫垎寮曟搸 (2026-09-05) 鈥?2026-09-06 闈㈡澘閰嶆柟缁熶竴: 鍚屽悜娓愬彉 + 椤堕儴 gloss */
+  /* 评分引擎 (2026-09-05) — 2026-09-06 面板配方统一: 同向渐变 + 顶部 gloss */
   .eng-card { border:var(--line) solid var(--c-border); border-radius:var(--r-lg);
     background:linear-gradient(180deg, var(--panel), var(--panel2));
     padding:16px 18px; margin-bottom:14px; position:relative; overflow:hidden; }
@@ -203,12 +204,12 @@
   .eng-meta { color:var(--c-muted); font-size:12.5px; line-height:1.7; }
   .eng-meta b { color:var(--fg); font-family:var(--font-mono); font-weight:600; }
   .eng-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
-  /* 渚涢渶缂栬緫鍖?(2026-09-06) */
+  /* 供需编辑区 (2026-09-06) */
   .eng-sd { margin-top:14px; padding-top:12px; border-top:var(--line) solid var(--c-border); }
   .eng-sd-title { font-size:var(--fs-xs); letter-spacing:.14em; text-transform:uppercase;
     color:var(--c-accent); margin-bottom:4px; }
   .eng-sd textarea { width:100%; max-width:none; font-size:12.5px; line-height:1.55; }
-  /* 渚涢渶 tab 瀹屾暣浜у搧鎻忚堪鍙鍖?(2026-09-06 C) */
+  /* 供需 tab 完整产品描述只读区 (2026-09-06 C) */
   .sd-prod { margin-top:12px; border:var(--line) solid var(--c-border); border-radius:var(--r-md);
     background:var(--c-surface-2); padding:9px 12px; }
   .sd-prod-lbl { font-size:10px; letter-spacing:.1em; text-transform:uppercase;
@@ -222,7 +223,7 @@
   .eng-log { margin-top:10px; font-size:12px; color:var(--muted); line-height:1.7; max-height:140px; overflow-y:auto; }
   .eng-log .ok { color:var(--ok-fg); }
   .eng-log .err { color:var(--err-fg); }
-  /* 宸ヤ綔鍙?Tab 鍒嗗尯 (2026-09-05: 寰呰瘎鍒?宸蹭氦浠樺垎绂? */
+  /* 工作台 Tab 分区 (2026-09-05: 待评分/已交付分离) */
   .wb-tabs { display:inline-flex; gap:6px; padding:4px; margin-bottom:14px;
     border:var(--line) solid var(--c-border); border-radius:999px; background:var(--c-surface-2); }
   .wb-tab { display:inline-flex; align-items:center; gap:7px; padding:7px 16px; border:0;
@@ -234,12 +235,12 @@
     background:color-mix(in srgb, currentColor 14%, transparent); border-radius:999px; padding:1px 8px; }
   .wb-pane { display:none; }
   .wb-pane.on { display:block; }
-  /* tab 鍐呭澶撮儴 (2026-09-08) */
+  /* tab 内容头部 (2026-09-08) */
   .pane-hd { display:flex; justify-content:space-between; align-items:center; gap:8px;
     margin-bottom:10px; padding:12px 16px; border:var(--line) solid var(--c-border);
     border-radius:var(--r-md); background:var(--c-surface-2);
     font-size:13px; color:var(--fg-strong); }
-  /* 璇嶈〃 / Sub 绠＄悊鍗?(2026-09-06) */
+  /* 词表 / Sub 管理卡 (2026-09-06) */
   .kwmgr-card { border:var(--line) solid var(--c-border); border-radius:var(--r-lg);
     background:linear-gradient(180deg, var(--panel), var(--panel2)); padding:16px 18px;
     margin-bottom:14px; position:relative; }
@@ -257,7 +258,7 @@
   .kwmgr-table tr:last-child td { border-bottom:0; }
   .kwmgr-table td.kw-txt { word-break:break-word; max-width:340px; }
   .kwmgr-table .num { font-family:var(--font-mono); color:var(--c-muted); white-space:nowrap; }
-  /* F1.5: 闄嶆潈鍒?鏃犳晥鏁扮孩鑹?鈥?璐熷弽棣堜俊鍙峰彲瑙?(avg<0 / inv>0) */
+  /* F1.5: 降权分/无效数红色 — 负反馈信号可见 (avg<0 / inv>0) */
   .kwmgr-table .avg-neg { color:var(--c-err); font-weight:700; }
   .src-manual { color:var(--c-ok); font-weight:700; }
   .src-auto { color:var(--c-muted); }
@@ -270,15 +271,15 @@
   .kwmgr-add input, .kwmgr-add select { font-size:14px; padding:8px 12px; }
   .kwmgr-add .btn.sm { padding:9px 14px; font-size:13px; }
   .kwmgr-empty { padding:16px 4px; color:var(--c-muted); font-size:12.5px; }
-  /* auth 瑙嗗浘 */
+  /* auth 视图 */
   #view-auth .card { max-width: 560px; }
-  /* 宸蹭氦浠樺尯鏍囬 */
+  /* 已交付区标题 */
   .wb-head { border:var(--line) solid var(--c-border); border-radius:var(--r-lg);
     background:linear-gradient(180deg, var(--panel), var(--panel2)); padding:14px 18px; margin-bottom:14px;
     position:relative; overflow:hidden; }
   .wb-head::before { content:""; position:absolute; inset:0 0 auto; height:1px;
     background:linear-gradient(90deg, transparent, var(--c-glass-line) 30%, var(--c-glass-line) 70%, transparent); }
-  /* 椤舵爮鍗曡甯冨眬 (2026-09-08: 浜у搧 | 缁熻 | 寮曟搸+杩愯鎺у埗) */
+  /* 顶栏单行布局 (2026-09-08: 产品 | 统计 | 引擎+运行控制) */
   .wbtop { display:flex; align-items:center; gap:18px; flex-wrap:wrap; }
   .wbtop-l { flex:1 1 220px; min-width:0; }
   .wb-head .product { font-size:17px; font-weight:800; color:var(--fg-strong); word-break:break-word;
@@ -307,7 +308,7 @@
     line-height:1.2; }
   .mini-stat .num.rel { color:var(--ok-fg); } .mini-stat .num.irr { color:var(--err-fg); } .mini-stat .num.todo { color:var(--warn); }
   @media (max-width: 560px) { .mini-stats { grid-template-columns: repeat(2, 1fr); } }
-  /* lead cards (2026-09-05 璁捐鍗囩骇: vibe 鍗¤川鎰?+ 璇勫垎瑙嗚 + 灞傛缃戞牸) */
+  /* lead cards (2026-09-05 设计升级: vibe 卡质感 + 评分视觉 + 层次网格) */
   .lead { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px 18px;
     border:var(--line) solid var(--c-border); border-radius:var(--r-lg);
     background:linear-gradient(180deg, var(--c-surface), var(--c-surface-2));
@@ -327,13 +328,13 @@
     letter-spacing:-.01em; line-height:1.4; display:-webkit-box; -webkit-line-clamp:2;
     -webkit-box-orient:vertical; overflow:hidden; }
   .lead .lt:hover { color:var(--accent2); }
-  /* 寰界珷 (lead-raw: 鍥炴敹鍗＄殑 鉁?鏍囪) + 姝ｆ枃棰勮 (lead-body 鈥?鍗＄墖淇℃伅鍥炲綊 2026-09-06) */
+  /* 徽章 (lead-raw: 回收卡的 ✗ 标记) + 正文预览 (lead-body — 卡片信息回归 2026-09-06) */
   .lead-body { color:var(--muted); font-size:13px; line-height:1.55; margin-top:4px;
     display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
   .lead-raw { margin-left:auto; font-family:var(--font-mono); font-size:11px; color:var(--c-faint);
     border:var(--line) solid var(--c-border); border-radius:999px; padding:2px 10px;
     background:var(--c-surface-3); white-space:nowrap; }
-  /* meta 鏍? kw 绫诲瀷寮卞寲, 涓庢剰鍥?鍙戠幇鏃堕棿鍚岀骇 */
+  /* meta 栏: kw 类型弱化, 与意图/发现时间同级 */
   .lead-meta { display:flex; flex-wrap:wrap; gap:6px 16px; align-items:center; margin-top:10px;
     padding-top:10px; border-top:var(--line) solid var(--c-border); font-size:11.5px; color:var(--muted); }
   .lead-meta .mi { display:inline-flex; align-items:center; gap:6px; }
@@ -341,8 +342,8 @@
   .lead-meta .kwdot.tail { background:var(--blue); } .lead-meta .kwdot.competitor { background:var(--amber); } .lead-meta .kwdot.comment { background:var(--teal); }
   .lead-meta b { color:var(--fg); font-weight:600; font-family:var(--font-mono); font-size:11px; }
   .lead-meta .meta-kw { color:var(--muted); }
-  /* 鍙冲垪鎿嶄綔 (寮卞寲: ghost 椋? hover 鎵嶆樉璇箟鑹? 鈥?2026-09-06 宸﹀榻愪慨澶?
-     .btn 鏄?inline-block, justify-content 鏃犳晥 鈫?display:flex + width:100% */
+  /* 右列操作 (弱化: ghost 风, hover 才显语义色) — 2026-09-06 左对齐修复:
+     .btn 是 inline-block, justify-content 无效 → display:flex + width:100% */
   .lead-side { display:flex; flex-direction:column; gap:7px; justify-content:center;
     padding-left:18px; border-left:var(--line) solid var(--c-border); }
   .lead-side .btn { display:flex; align-items:center; justify-content:flex-start;
@@ -356,13 +357,13 @@
   .tag.competitor { background:color-mix(in srgb, var(--amber) 12%, transparent); color:var(--amber); }
   .tag.comment { background:color-mix(in srgb, var(--teal) 12%, transparent); color:var(--teal); }
   .tag.sub { background:var(--soft-border); color:var(--muted); }
-  /* 鐘舵€佸窘绔?(st: 璁㈤槄/绾跨储 outcome 鈥?鏃х増娓叉煋浣嗕粠鏈湁鏍峰紡, 2026-09-06 琛ラ綈) */
+  /* 状态徽章 (st: 订阅/线索 outcome — 旧版渲染但从未有样式, 2026-09-06 补齐) */
   .st { display:inline-block; font-family:var(--font-mono); font-size:11px; font-weight:600;
     padding:1px 9px; border-radius:999px; border:var(--line) solid var(--c-border);
     color:var(--c-muted); background:var(--c-surface-3); white-space:nowrap; }
   .st.active { color:var(--c-ok); border-color:color-mix(in srgb, var(--c-ok) 45%, transparent);
     background:var(--c-ok-soft, transparent); }
-  /* 鏍囪鐘舵€佺瓫閫夋潯 (鐩稿叧绾跨储, 2026-09-06) */
+  /* 标记状态筛选条 (相关线索, 2026-09-06) */
   .flt { display:flex; gap:6px; flex-wrap:wrap; margin:2px 0 12px; }
   .flt-btn { display:inline-flex; align-items:center; gap:5px; font-family:var(--font-mono);
     font-size:11px; color:var(--c-muted); background:var(--c-surface-3);
@@ -380,7 +381,7 @@
     .lead-side { flex-direction:row; flex-wrap:wrap; border-left:0; padding-left:0;
       border-top:var(--line) solid var(--c-border); padding-top:10px; }
   }
-  /* 宸蹭氦浠樺尯鏍囬琛?*/
+  /* 已交付区标题行 */
   .deliv-hd { display:flex; align-items:center; gap:10px; padding:12px 16px; margin-bottom:10px;
     border:var(--line) solid var(--c-border); border-radius:var(--r-md); background:var(--c-surface-2);
     font-size:12px; color:var(--c-muted); text-transform:uppercase; letter-spacing:.08em; font-weight:700; }
@@ -397,7 +398,7 @@
   .fld { font-size:11px; color:var(--muted); letter-spacing:.08em; text-transform:uppercase; margin:14px 0 5px; font-weight:600; }
   .fld:first-child { margin-top:0; }
   pre.body { white-space:pre-wrap; word-break:break-word; font-size:13px; line-height:1.75; color:var(--fg); font-family:inherit; }
-  /* 2026-09-06 鎶藉眽甯冨眬淇: 闀?URL/闀胯瘝鏂 鈥?闃叉í鍚戞孩鍑?(over:true 瀹炶瘉) */
+  /* 2026-09-06 抽屉布局修复: 长 URL/长词断行 — 防横向溢出 (over:true 实证) */
   .dbody a { word-break:break-all; overflow-wrap:anywhere; }
   .dbody pre.body { overflow-wrap:anywhere; }
   a { color:var(--accent2); }
@@ -441,7 +442,7 @@
 </header>
 
 <div class="app-wrap">
-  <!-- 鈹€鈹€ 宸︽爮: 鏈櫥褰?寮曞 / 宸茬櫥褰?璁㈤槄瀵艰埅 鈹€鈹€ -->
+  <!-- ── 左栏: 未登录=引导 / 已登录=订阅导航 ── -->
   <aside class="app-side">
     <div class="side-card" id="sideAuth" style="display:none">
       <p class="side-eyebrow t-mono">vibedollar &middot; workbench</p>
@@ -449,24 +450,24 @@
       <p class="sub" id="pgTag" style="font-size:13px;color:var(--muted)">Describe your product, meet the people already looking for it.</p>
       <p style="font-size:12.5px;color:var(--muted);line-height:1.7">
         Paste your API key to open the workbench. No key yet?
-        <a href="/account.html">Register free</a> 鈥?it takes about a minute.
+        <a href="/account.html">Register free</a> — it takes about a minute.
       </p>
     </div>
     <div class="side-card" id="sideMain" style="display:none">
       <p class="side-eyebrow t-mono" id="sideEyebrow">your subscriptions</p>
       <div class="side-stats" id="sideStats"></div>
-      <!-- 璇勫垎寮曟搸 路 鍏ㄥ眬 LLM 閰嶇疆 (2026-09-07: 鏀惧乏鏍?+ localStorage 鎸佷箙鍖? -->
+      <!-- 评分引擎 · 全局 LLM 配置 (2026-09-07: 放左栏 + localStorage 持久化) -->
       <div class="side-eng" id="sideEng">
         <div class="side-eng-hd" id="sideEngHd">
           <span class="t-mono" id="sideEngTitle">scoring engine</span>
           <span class="side-eng-st" id="sideEngSt"></span>
-          <button class="btn ghost sm" id="sideEngToggle">鈿?/button>
+          <button class="btn ghost sm" id="sideEngToggle">⚙</button>
         </div>
         <div class="side-eng-form" id="sideEngForm" style="display:none">
           <label><span data-i18n="eng.providerLbl">Provider</span>
             <select id="engProvider"></select></label>
           <label><span data-i18n="eng.keyLbl">API key</span>
-            <input type="password" id="engKey" placeholder="sk-鈥? autocomplete="off" spellcheck="false"></label>
+            <input type="password" id="engKey" placeholder="sk-…" autocomplete="off" spellcheck="false"></label>
           <label id="engModelLbl"><span data-i18n="eng.modelLbl">Model</span>
             <input type="text" id="engModel" placeholder="deepseek-chat" value="deepseek-chat"></label>
           <label id="engCustomUrlLbl" style="display:none"><span data-i18n="eng.customUrlLbl">Base URL (custom)</span>
@@ -477,45 +478,45 @@
           <div class="eng-hint" data-i18n="eng.sideHint"></div>
         </div>
       </div>
-      <!-- 鑷姩绾跨储鎶撳彇 (2026-09-06 璺嚎1: 璐﹀彿绾?鈥?棰嗗彇鈫掕瘎鍒嗏啋鎻愪氦, 闄愭祦棰勭畻鎺掔▼) -->
+      <!-- 自动线索抓取 (2026-09-06 路线1: 账号级 — 领取→评分→提交, 限流预算排程) -->
       <div class="side-queue" id="sideQueue">
         <div class="side-queue-hd">
           <span class="t-mono" data-i18n="q.title">Auto lead processing</span>
           <button class="btn sm" id="qToggle" data-i18n="q.start">Start</button>
         </div>
-        <div class="side-queue-status" id="qStatus">鈥?/div>
+        <div class="side-queue-status" id="qStatus">—</div>
         <div class="side-queue-recent" id="qRecent"></div>
       </div>
       <div class="side-subnav" id="subList"></div>
-      <!-- 鍋ュ悍浠〃鍏ュ彛 (2026-09-08 F1: 鎵胯浜や粯绠＄悊) -->
-      <button class="side-healthbtn" id="sideHealth" title="Subscription health 鈥?delivery commitment">
+      <!-- 健康仪表入口 (2026-09-08 F1: 承诺交付管理) -->
+      <button class="side-healthbtn" id="sideHealth" title="Subscription health — delivery commitment">
         <span class="n-name"><span id="sideHealthLbl">Health</span><span class="n-new" id="sideHealthBadge" style="display:none"></span></span>
         <span class="n-meta" id="sideHealthMeta">delivery commitment</span>
       </button>
       <div class="side-actions">
-        <button class="btn sm" id="sideNew" style="width:100%">锛?New subscription</button>
+        <button class="btn sm" id="sideNew" style="width:100%">＋ New subscription</button>
         <button class="btn ghost sm" id="sideLogout" style="width:100%">Sign out</button>
       </div>
     </div>
   </aside>
 
-  <!-- 鈹€鈹€ 鍙虫爮: 涓诲唴瀹?鈹€鈹€ -->
+  <!-- ── 右栏: 主内容 ── -->
   <main class="app-main" id="appMain">
 
-    <!-- 楠ㄦ灦灞?(鍔犺浇涓? -->
+    <!-- 骨架屏 (加载中) -->
     <div class="skel-wrap" id="skeleton">
       <div class="skel-card"></div>
       <div class="skel-card"></div>
       <div class="skel-card"></div>
     </div>
 
-    <!-- auth gate (鍒濆鍙鍏滃簳: JS 寮傚父鏃朵粛鏄剧ず鑰岄潪绌虹櫧) -->
+    <!-- auth gate (初始可见兜底: JS 异常时仍显示而非空白) -->
     <div id="view-auth" class="view on">
       <div class="card">
-        <h2 id="authNeedKey">闇€瑕?API Key</h2>
+        <h2 id="authNeedKey">需要 API Key</h2>
         <p id="authDesc">An API key is required to use the workbench.</p>
         <label id="authPasteLbl" for="auth-key">Paste API key</label>
-        <input type="password" id="auth-key" placeholder="vibe_鈥?>
+        <input type="password" id="auth-key" placeholder="vibe_…">
         <div class="row">
           <button class="btn" id="auth-submit">Enter workbench</button>
           <a class="btn ghost" id="auth-register" href="/account.html">Register for a key</a>
@@ -524,11 +525,11 @@
       </div>
     </div>
 
-    <!-- 璁㈤槄绠＄悊: 鏂板缓 (宸︽爮涓哄垪琛ㄥ鑸? -->
+    <!-- 订阅管理: 新建 (左栏为列表导航) -->
     <div id="view-subs" class="view">
       <div class="card">
         <h2 id="subNewTitle">New subscription</h2>
-        <p id="subNewDesc">Describe your product 鈥?the system monitors Reddit and accumulates leads for you.</p>
+        <p id="subNewDesc">Describe your product — the system monitors Reddit and accumulates leads for you.</p>
         <label id="subDescLbl" for="sub-desc">Product description</label>
         <textarea id="sub-desc" placeholder=""></textarea>
         <div class="hint" id="sub-desc-hint"></div>
@@ -542,62 +543,62 @@
         <div id="sub-msg" class="msg"></div>
       </div>
       <div class="empty" id="subEmpty" style="display:none">
-        <div class="empty-ico">锛?/div>
+        <div class="empty-ico">＋</div>
         <b id="subEmptyTitle">No subscriptions yet</b>
         <div style="font-size:12px;margin-top:4px">Describe your product above and vibedollar starts monitoring Reddit for you.</div>
       </div>
     </div>
 
-    <!-- 宸ヤ綔鍙?(2026-09-08 閲嶆瀯: 椤舵爮鍗曡 + 鍥?tab 骞崇骇, 鏃犲脊鍑鸿鐩? -->
+    <!-- 工作台 (2026-09-08 重构: 顶栏单行 + 四 tab 平级, 无弹出覆盖) -->
     <div id="view-wb" class="view">
-      <!-- 椤舵爮鍗曡 (JS 娓叉煋: 浜у搧韬唤 + 搴撳瓨 + 杩愯鎺у埗 + 寮曟搸鐘舵€? -->
+      <!-- 顶栏单行 (JS 渲染: 产品身份 + 库存 + 运行控制 + 引擎状态) -->
       <div class="wb-head" id="wbHead"></div>
 
-      <!-- 绠￠亾杩涘害 (杩愯鏃舵樉绀? 鎶樺彔鍦ㄩ《鏍忎笅) -->
+      <!-- 管道进度 (运行时显示; 折叠在顶栏下) -->
       <div class="eng-prog" id="engProg" style="display:none">
         <div class="eng-bar"><i id="engBarFill"></i></div>
         <div class="eng-bar-txt t-mono" id="engBarTxt">0 / 0</div>
       </div>
       <div class="eng-log" id="engLog" style="display:none"></div>
 
-      <!-- 鍥?tab 骞崇骇 -->
+      <!-- 四 tab 平级 -->
       <div class="wb-tabs" id="wbTabs" role="tablist">
         <button class="wb-tab on" data-tab="related" id="wbTabRelated" role="tab" aria-selected="true">
-          <span id="wbTabRelatedLbl">鐩稿叧绾跨储</span> <b class="wb-tabn" id="wbTabRelatedN">0</b>
+          <span id="wbTabRelatedLbl">相关线索</span> <b class="wb-tabn" id="wbTabRelatedN">0</b>
         </button>
         <button class="wb-tab" data-tab="recycle" id="wbTabRecycle" role="tab" aria-selected="false">
-          <span id="wbTabRecycleLbl">鍥炴敹</span> <b class="wb-tabn" id="wbTabRecycleN">0</b>
+          <span id="wbTabRecycleLbl">回收</span> <b class="wb-tabn" id="wbTabRecycleN">0</b>
         </button>
         <button class="wb-tab" data-tab="kw" id="wbTabKw" role="tab" aria-selected="false">
-          <span id="wbTabKwLbl">璇嶈〃 / Sub</span>
+          <span id="wbTabKwLbl">词表 / Sub</span>
         </button>
         <button class="wb-tab" data-tab="sd" id="wbTabSd" role="tab" aria-selected="false">
-          <span id="wbTabSdLbl">渚涢渶</span>
+          <span id="wbTabSdLbl">供需</span>
         </button>
       </div>
 
-      <!-- 鐩稿叧绾跨储 -->
+      <!-- 相关线索 -->
       <div id="related-pane" class="wb-pane on"></div>
-      <!-- 鍥炴敹 -->
+      <!-- 回收 -->
       <div id="recycle-pane" class="wb-pane"></div>
-      <!-- 璇嶈〃 / Sub (tab 鍐呭 鈥?鍛戒腑缁熻 + 璇嶇鐞?+ sub 鏉ユ簮) -->
+      <!-- 词表 / Sub (tab 内容 — 命中统计 + 词管理 + sub 来源) -->
       <div id="kw-pane" class="wb-pane">
         <div class="pane-hd">
           <b id="kwmgrKwTitle">Keywords</b>
           <span class="row" style="margin:0">
-            <button class="btn sm" id="kwmgr-opt" data-i18n="orch.optBtn" title="Force keyword optimization with your LLM">鈫?绔嬪嵆浼樺寲</button>
-            <button class="btn sm" id="kwmgr-refresh">鈫?/button>
+            <button class="btn sm" id="kwmgr-opt" data-i18n="orch.optBtn" title="Force keyword optimization with your LLM">↻ 立即优化</button>
+            <button class="btn sm" id="kwmgr-refresh">↻</button>
           </span>
         </div>
         <div class="kwmgr-add row">
-          <input type="text" id="kwmgr-add-kw" placeholder="add a keyword鈥? style="max-width:320px">
+          <input type="text" id="kwmgr-add-kw" placeholder="add a keyword…" style="max-width:320px">
           <select id="kwmgr-add-type" style="width:auto">
-            <option value="tail">tail (闀垮熬闇€姹?</option>
-            <option value="entity">entity (鏍稿績璇?</option>
-            <option value="competitor">competitor (绔炲搧)</option>
-            <option value="comment">comment (璇勮淇″彿)</option>
+            <option value="tail">tail (长尾需求)</option>
+            <option value="entity">entity (核心词)</option>
+            <option value="competitor">competitor (竞品)</option>
+            <option value="comment">comment (评论信号)</option>
           </select>
-          <button class="btn ok sm" id="kwmgr-add-btn">锛?Add</button>
+          <button class="btn ok sm" id="kwmgr-add-btn">＋ Add</button>
         </div>
         <div class="kwmgr-table-wrap" id="kwmgrKwList"></div>
         <div class="pane-hd" style="margin-top:22px">
@@ -605,27 +606,27 @@
         </div>
         <div class="kwmgr-table-wrap" id="kwmgrSubList"></div>
       </div>
-      <!-- 渚涢渶鍒ゅ畾鍙ｅ緞 (per 璁㈤槄 鈥?tab 鍐呭) -->
+      <!-- 供需判定口径 (per 订阅 — tab 内容) -->
       <div id="sd-pane" class="wb-pane">
         <div class="pane-hd">
-          <b id="sdPaneTitle">supply / demand 鈥?judgement scope</b>
+          <b id="sdPaneTitle">supply / demand — judgement scope</b>
           <span class="row" style="margin:0">
-            <button class="btn sm" id="sdRegen" data-i18n="orch.sdRegenBtn" title="Re-generate with your LLM">鈫?AI 閲嶇敓鎴?/button>
+            <button class="btn sm" id="sdRegen" data-i18n="orch.sdRegenBtn" title="Re-generate with your LLM">↻ AI 重生成</button>
           </span>
         </div>
-        <!-- 2026-09-06 C: 瀹屾暣浜у搧鎻忚堪甯搁┗鍙鍖?(鎴柇鍚庣殑宸ヤ綔鍙板唴鍏ュ彛) -->
+        <!-- 2026-09-06 C: 完整产品描述常驻只读区 (截断后的工作台内入口) -->
         <div class="sd-prod">
-          <div class="sd-prod-lbl" data-i18n="sd.prodLbl">浜у搧鎻忚堪锛堝畬鏁达級</div>
+          <div class="sd-prod-lbl" data-i18n="sd.prodLbl">产品描述（完整）</div>
           <div class="sd-prod-txt" id="sdProdTxt"></div>
         </div>
         <div class="eng-sd" id="sdFields">
-          <label><span data-i18n="eng.supplyLbl">渚涚粰渚?(浣犵殑浜у搧鎻愪緵浠€涔?</span>
+          <label><span data-i18n="eng.supplyLbl">供给侧 (你的产品提供什么)</span>
             <textarea id="sdSupply" rows="2" spellcheck="false"></textarea></label>
-          <label><span data-i18n="eng.demandLbl">闇€姹備晶 (鐩爣浜虹兢鐢诲儚 鈥?鍒ゅ畾鐩稿叧鎬т富渚濇嵁)</span>
+          <label><span data-i18n="eng.demandLbl">需求侧 (目标人群画像 — 判定相关性主依据)</span>
             <textarea id="sdDemand" rows="3" spellcheck="false"></textarea></label>
-          <label><span data-i18n="eng.frictionLbl">鏍稿績鎽╂摝 (渚涢渶涔嬮棿缂轰粈涔?</span>
+          <label><span data-i18n="eng.frictionLbl">核心摩擦 (供需之间缺什么)</span>
             <textarea id="sdFriction" rows="2" spellcheck="false"></textarea></label>
-          <label><span data-i18n="eng.painLbl">闇€姹傛柟鐥涚偣 (绗竴浜虹О 鈥?甯栧瓙鍛戒腑鍒ゅ畾渚濇嵁)</span>
+          <label><span data-i18n="eng.painLbl">需求方痛点 (第一人称 — 帖子命中判定依据)</span>
             <textarea id="sdPain" rows="2" spellcheck="false"></textarea></label>
         </div>
         <div class="eng-hint" data-i18n="eng.hint"></div>
@@ -636,15 +637,15 @@
       </div>
     </div>
 
-    <!-- 璁㈤槄鍋ュ悍浠〃 (2026-09-08 F2: 浜や粯鎵胯绠＄悊鐙珛椤?鈥?宸︿晶瀵艰埅鍏ュ彛杩涘叆) -->
+    <!-- 订阅健康仪表 (2026-09-08 F2: 交付承诺管理独立页 — 左侧导航入口进入) -->
     <div id="view-health" class="view">
       <div class="card">
         <div class="row" style="justify-content:space-between;margin:0">
           <div style="min-width:0">
             <h2 id="healthTitle">Subscription health</h2>
-            <p id="healthDesc" style="margin:2px 0 0">Delivery commitment vs actual output 鈥?renews with the quota day.</p>
+            <p id="healthDesc" style="margin:2px 0 0">Delivery commitment vs actual output — renews with the quota day.</p>
           </div>
-          <button class="btn sm" id="healthRefresh" title="Refresh">鈫?/button>
+          <button class="btn sm" id="healthRefresh" title="Refresh">↻</button>
         </div>
         <div class="health-sum" id="healthSum"></div>
         <div class="health-note" id="healthNote" style="font-size:11.5px;color:var(--muted);margin-top:10px"></div>
@@ -670,7 +671,7 @@
 
 <div class="overlay" id="overlay"></div>
 <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Lead details" tabindex="-1">
-  <div class="dhead"><h3 id="dTitle"></h3><button class="x" id="dClose" aria-label="Close" title="Close (Esc)">脳</button></div>
+  <div class="dhead"><h3 id="dTitle"></h3><button class="x" id="dClose" aria-label="Close" title="Close (Esc)">×</button></div>
   <div class="dbody" id="dBody"></div>
 </aside>
 
