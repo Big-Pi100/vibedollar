@@ -57,6 +57,17 @@ def _get(url: str, timeout: int = 15, retries: int = 3, wait_sec: int = 15) -> d
         for attempt in range(retries):
             try:
                 with urllib.request.urlopen(req, timeout=timeout) as r:
+                    # v4.6 (2026-09-07 调度死锁根因): urllib timeout 只覆盖
+                    # 连接+首字节, 不覆盖 read() 读响应体 — ArcticShift 返回
+                    # header 后永不发完 body → read 无限阻塞 → 单线程调度整轮
+                    # 卡死 (py-spy 实证: ssl.read 卡 60min+, run_log 停摆)。
+                    # read 前设 socket 级超时 (读响应体也受 timeout 约束);
+                    # 超时抛 socket.timeout → 走通用 except 重试。
+                    try:
+                        sock = r.fp.raw._sock
+                        sock.settimeout(timeout)
+                    except Exception:  # noqa: BLE001 — 拿不到 socket 则依赖 urlopen timeout
+                        pass
                     return json.loads(r.read().decode())
             except urllib.error.HTTPError as e:
                 if e.code == 429:
