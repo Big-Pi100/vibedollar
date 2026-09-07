@@ -96,11 +96,11 @@ def _get(url: str, timeout: int = 15, retries: int = 3, wait_sec: int = 15) -> d
                 return None
             if resp.status_code == 422 and attempt < retries - 1:
                 backoff = 5 * (3 ** attempt)  # 5 → 15 → 30 (瞬时限流可重试)
-                print(f"    ⚠️ ArcticShift HTTP 422 (瞬时), {backoff}s 后重试 {attempt + 1}/{retries}")
+                print(f"    ⚠️ ArcticShift HTTP 422 (瞬时), {backoff}s 后重试 {attempt + 1}/{retries} — {url[:200]}")
                 time.sleep(backoff)
                 continue
             if resp.status_code != 200:
-                print(f"    ⚠️ ArcticShift HTTP {resp.status_code}: {url[:80]}")
+                print(f"    ⚠️ ArcticShift HTTP {resp.status_code}: {url[:200]}")
                 return None
             try:
                 return resp.json()
