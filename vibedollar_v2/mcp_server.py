@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
-2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 26 个)。
+2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 28 个)。
 
-工具面 (26 个 — 按职责分组):
+工具面 (28 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -15,6 +15,8 @@
   供需口径 1:   vibe_sd_update (四段判定 — 注入评分引擎)
   健康/优化 2:  vibe_sub_health (承诺缺口纯查询) / vibe_opt_log (优化事件记录)
   来源统计 1:   vibe_subs (subreddit 命中 — 与 vibe_list_subs 区分)
+  供给接口 2:   vibe_search_probe (池外定向搜索探测 — 2026-09-07 A1) /
+                  vibe_supply_status (语料供给状态快照 — agent 判据③输入)
 
 架构 (2026-09-05 P3 定稿): 服务端 = 纯数据/状态层 — 采集(sub_pull/post_store) +
   FTS 匹配 raw 入池(score=0) + SQL 状态迁移; 零 LLM。供需/词表/扩词/评分全部由
@@ -2066,6 +2068,169 @@ def vibe_sd_update(
         conn.commit()
         return {"ok": True, "sd_json": nxt,
                 "message": "供需分析已更新 — 下次评分即用新口径 (词表优化同步受益)"}
+    finally:
+        conn.close()
+
+
+# ── 2026-09-07 (A1 供给接口 — 领域层 agent 地基, v2 §7.2/§7.4) ──────────
+# vibe_search_probe: external 定向搜索 (ArcticShift, 池外渗透) — 与 sub_pull
+#   池内全量互补; agent 扩词前验证"这词在这些 sub 有没有货", 帖入库 (幂等)。
+# vibe_supply_status: 语料/池/词搜/限流态快照 — agent 判据③输入。
+_PROBE_SEM = threading.Semaphore(2)  # probe 并发上限 (ArcticShift 物理限流友好)
+
+
+@mcp.tool()
+def vibe_search_probe(
+    subscription_id: int,
+    query: str,
+    subreddits: list[str],
+    limit: int = 5,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """池外定向搜索探测 (2026-09-07 领域层 agent — 纯数据零 LLM)。
+
+    agent 扩词前验证: 该 query 在这些 sub 的 ArcticShift 池外标题搜索能搜出什么
+    (是否值得扩词 / 发现池外有货 sub)。命中的帖 upsert 进 post_store (幂等,
+    丰富共享语料) — 不入 lead_pool (入池由 product_match 词驱动负责)。
+    与 sub_pull 互补: sub_pull 只拉池内 sub, 本工具搜池外。
+
+    Args:
+        query: 词/短语 (agent 想验证的需求侧表达)
+        subreddits: 目标 sub 列表 (≤5, 不带 r/ 前缀)
+        limit: 每 sub 返回上限 (≤5, ArcticShift title 搜硬限制)
+    """
+    key = _require_auth(headers)
+    conn = _init_db()
+    try:
+        row = conn.execute(
+            "SELECT product_id, api_key FROM product_subs WHERE id=? AND api_key=?",
+            (subscription_id, key)).fetchone()
+        if not row:
+            return _err("订阅不存在或不属于你", "check the subscription_id or use vibe_list_subs")
+    finally:
+        conn.close()
+    if not query or not query.strip():
+        return _err("query 不能为空", "provide the keyword/phrase to probe")
+    subs = [s.lstrip("r/").strip() for s in (subreddits or []) if s and s.strip()][:5]
+    if not subs:
+        return _err("subreddits 不能为空", "provide 1-5 target subreddits")
+    if not _PROBE_SEM.acquire(timeout=1):
+        return _err("probe 并发满 (≥2 在途) — 稍后重试",
+                    "another probe is running; retry shortly")
+    try:
+        from vibedollar_v2.pipeline.providers.arctic_shift_provider import (
+            ArcticShiftProvider)
+        from vibedollar_v2.pipeline import post_store
+        prov = ArcticShiftProvider()
+        out = []
+        n_into_store = 0
+        for sub in subs:
+            try:
+                posts = prov.search_by_query(sub, query, limit=limit, days=30)
+            except Exception as _pe:  # noqa: BLE001 — 单 sub 失败记 err 继续
+                out.append({"sub": sub, "found": 0, "new_into_store": 0,
+                            "err": str(_pe)[:80]})
+                continue
+            if not posts:
+                out.append({"sub": sub, "found": 0, "new_into_store": 0})
+                continue
+            # 帖入库 (幂等) — 丰富共享语料, 下轮 product_match 可匹配
+            try:
+                n_new = post_store.upsert_posts(posts)
+                n_into_store += n_new
+            except Exception:  # noqa: BLE001 — 入库失败不影响返回 found
+                n_new = 0
+            out.append({"sub": sub, "found": len(posts), "new_into_store": n_new})
+        return {"ok": True, "query": query, "subreddits": subs,
+                "data": {"per_sub": out,
+                         "total_found": sum(x.get("found", 0) for x in out),
+                         "new_into_store": n_into_store}}
+    except Exception as e:  # noqa: BLE001
+        return _err(f"probe 失败: {str(e)[:120]}",
+                    "check ArcticShift reachability / rate limit")
+    finally:
+        _PROBE_SEM.release()
+
+
+@mcp.tool()
+def vibe_supply_status(
+    subscription_id: int,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """语料供给状态快照 (2026-09-07 领域层 agent — 纯查询零 LLM)。
+
+    agent 判据③输入: 区分"词窄 (需扩词) / 语料边界窄 (池内 sub 增量到自然速率,
+    需 widen_pool) / 名录旧 (catalog 需月度刷新) / 采集停 (collecting_ok=false) /
+    ArcticShift 限流中 (arctic.limited)"。
+
+    返回: sub_pool (active 数 + reserve 分层), 词搜 (last_run/pending),
+          近 7 天逐日 post_store 新帖 (语料增量趋势), catalog (total/last_updated),
+          arctic (limited/retry_after — 读 DB 熔断 source_circuit, 跨进程共享).
+    """
+    key = _require_auth(headers)
+    conn = _init_db()
+    try:
+        row = conn.execute(
+            "SELECT s.product_id, s.api_key FROM product_subs s "
+            "JOIN api_keys a ON a.api_key=s.api_key "
+            "WHERE s.id=? AND s.api_key=?",
+            (subscription_id, key)).fetchone()
+        if not row:
+            return _err("订阅不存在或不属于你", "check the subscription_id or use vibe_list_subs")
+        today = time.strftime("%Y-%m-%d")
+        now_ts = time.strftime("%Y-%m-%d %H:%M:%S")
+        # ① sub 池 + 储备分层 (全局 — 语料边界, 非订阅专属)
+        n_active = conn.execute(
+            "SELECT COUNT(*) FROM sub_monitor WHERE status='active'").fetchone()[0]
+        reserve = dict(conn.execute(
+            "SELECT tier, COUNT(*) FROM sub_reserve GROUP BY tier").fetchall() or [])
+        # ② 词搜节奏 (word_queue 全局)
+        words_last = conn.execute(
+            "SELECT MAX(ts) FROM run_log WHERE event='words'").fetchone()[0]
+        words_pending = conn.execute(
+            "SELECT COUNT(*) FROM word_queue WHERE status='pending'").fetchone()[0]
+        # ③ 近 7 天逐日 post_store 新帖 (语料增量趋势)
+        trend = []
+        for i in range(7, 0, -1):
+            day = time.strftime("%Y-%m-%d",
+                                time.localtime(time.time() - i * 86400))
+            n = conn.execute(
+                "SELECT COUNT(*) FROM post_store WHERE fetched_at LIKE ?",
+                (day + "%",)).fetchone()[0]
+            trend.append({"date": day, "new_posts": n})
+        n_today = conn.execute(
+            "SELECT COUNT(*) FROM post_store WHERE fetched_at LIKE ?",
+            (today + "%",)).fetchone()[0]
+        # ④ catalog 名录新鲜度
+        cat_total = conn.execute("SELECT COUNT(*) FROM sub_catalog").fetchone()[0]
+        cat_updated = conn.execute(
+            "SELECT MAX(updated_at) FROM sub_catalog").fetchone()[0]
+        # ⑤ ArcticShift 限流态 (DB 熔断 — v3-backend/mcp 跨进程共享)
+        arctic = {"limited": False, "retry_after": None}
+        try:
+            from vibedollar_v2.pipeline.monitoring import circuit_state
+            cs = circuit_state("arctic_shift")
+            arctic = {"limited": cs.get("state") == "open",
+                      "skip": cs.get("skip", False),
+                      "probe": cs.get("probe", False)}
+            if arctic["limited"]:
+                row2 = conn.execute(
+                    "SELECT next_probe_at FROM source_circuit "
+                    "WHERE source='arctic_shift'").fetchone()
+                arctic["retry_after"] = (row2[0] if row2 else None)
+        except Exception:  # noqa: BLE001 — 熔断读取失败降级 closed
+            pass
+        return {"ok": True, "data": {
+            "sub_pool": {"active": n_active,
+                         "reserve": {"deep": reserve.get("deep", 0),
+                                     "shallow": reserve.get("shallow", 0)}},
+            "word_search": {"last_run": words_last or "",
+                            "pending_kw": words_pending},
+            "corpus_trend_7d": trend, "corpus_today": n_today,
+            "catalog": {"total": cat_total,
+                        "last_updated_at": cat_updated or ""},
+            "arctic": arctic,
+            "checked_at": now_ts}}
     finally:
         conn.close()
 
