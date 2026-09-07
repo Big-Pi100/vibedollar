@@ -53,65 +53,38 @@ def _get(url: str, timeout: int = 15, retries: int = 3, wait_sec: int = 15) -> d
     """
     global _RATE_LIMITED
     with _ARCTIC_LOCK:  # 全进程 1 请求在途
-        # v4.9 (2026-09-07 根治): requests read timeout 不覆盖响应头 readline,
-        # SIGALRM 也不中断 C 层 ssl.read (信号排队) — py-spy 四次实证卡
-        # urllib3 getresponse→_read_status→ssl.read。最终方案: 请求放
-        # daemon 线程 + 主线程 join(硬限) — 超时返回 None (线程悬挂但
-        # daemon 不阻进程退出; 悬挂仅 ArcticShift 偶发, 进程日重启回收)。
-        # 429 语义保留 (响应到达才算; 悬挂=无响应 → None 让调用方跳过)。
-        import threading as _th
-        import queue as _q
+        # v4.7 (2026-09-07 调度死锁复现修复): urllib urlopen timeout 只覆盖
+        # 连接+首字节, 不覆盖 read() 读 body; r.fp.raw._sock.settimeout 在
+        # urllib HTTPS (fp=SSLObject) 下拿不到底层 socket → read 无限阻塞
+        # (py-spy 两次实证卡 ssl.read 60min+)。换 requests —
+        # timeout=(connect, read) 显式覆盖 read 阶段, 悬挂 body ≤read 超时
+        # 即抛 → 走通用 except 重试。
         import requests  # 延迟 import (对齐 llm_scorer 模式)
-
-        def _do_req(q):
-            # json() 必须在发起请求的线程内解析 — requests Response 跨线程
-            # 使用不安全 (主线程 resp.json() 曾空 body 解析失败实证 12:33 —
-            # 40 sub 全 'Expecting value char 0')
+        for attempt in range(retries):
             try:
                 resp = requests.get(url, headers=_HEADERS,
                                     timeout=(timeout, timeout))
-                if resp.status_code == 200:
-                    try:
-                        q.put(("ok", resp.json()))
-                    except Exception as e:  # noqa: BLE001 — 解析失败
-                        q.put(("err", e))
-                    return
-                q.put(("status", resp.status_code))
-            except Exception as e:  # noqa: BLE001
-                q.put(("err", e))
-
-        hard_limit = timeout + 8
-        for attempt in range(retries):
-            q = _q.Queue()
-            t = _th.Thread(target=_do_req, args=(q,), daemon=True)
-            t.start()
-            try:
-                kind, val = q.get(timeout=hard_limit)
-            except _q.Empty:
-                print(f"    ⚠️ ArcticShift 硬超时 ({hard_limit}s 无响应) — {url[:70]}")
-                return None  # 悬挂 — 快速失败, 不重试 (防连环)
-            if kind == "err":
-                if attempt < retries - 1:
-                    backoff = 5 * (3 ** attempt)
-                    time.sleep(min(backoff, wait_sec))
-                    continue
-                print(f"    ⚠️ ArcticShift 请求失败: {type(val).__name__}: {str(val)[:80]}")
-                return None
-            if kind == "status":
-                code = val
-                if code == 429:
+                if resp.status_code == 429:
                     # 429 持久限流 — 快速失败 + 标记 (调用方 break 整轮)
                     _RATE_LIMITED = time.time()
                     print(f"    ⚠️ ArcticShift HTTP 429 (限流中) — 快速失败: {url[:70]}")
                     return None
-                if code == 422 and attempt < retries - 1:
+                if resp.status_code == 422 and attempt < retries - 1:
                     backoff = 5 * (3 ** attempt)  # 5 → 15 → 30 (瞬时限流可重试)
-                    print(f"    ⚠️ ArcticShift HTTP 422 (瞬时), {backoff}s 后重试 {attempt + 1}/{retries} — {url[:200]}")
+                    print(f"    ⚠️ ArcticShift HTTP 422 (瞬时), {backoff}s 后重试 {attempt + 1}/{retries}")
                     time.sleep(backoff)
                     continue
-                print(f"    ⚠️ ArcticShift HTTP {code}: {url[:200]}")
+                if resp.status_code != 200:
+                    print(f"    ⚠️ ArcticShift HTTP {resp.status_code}: {url[:80]}")
+                    return None
+                return resp.json()
+            except Exception as e:  # noqa: BLE001 — 网络/解析失败统一降级
+                if attempt < retries - 1:
+                    backoff = 5 * (3 ** attempt)
+                    time.sleep(min(backoff, wait_sec))
+                    continue
+                print(f"    ⚠️ ArcticShift 请求失败: {type(e).__name__}: {str(e)[:80]}")
                 return None
-            return val  # kind == "ok": 已解析的 dict
     return None
 
 

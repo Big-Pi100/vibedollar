@@ -365,13 +365,16 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
                 except Exception:  # noqa: BLE001 — 水位失败不影响主流程
                     pass
             cur_ids = _extract_ids(res)
-            # 更新间隔 (v5.0: 增量模式空结果不判死)
+            # 2026-09-07 (摄入停滞根因): last_post_ids 脏数据 ("'{}'" 带外层
+            # 引号 — 历史写入 bug) → json.loads 抛 'Expecting value' → 单 sub
+            # 拉取成功但 tick 循环崩 → 40 sub 全入 errors → pulled=0 → 摄入
+            # 停滞 (12:33 实证 1232 到期 sub 9h 未拉)。_safe_loads 脏数据
+            # 当空列表 — 拉取不中断; 顺带清洗存量脏行。
+            prev_ids = _safe_loads(last_ids_json)
             new_interval, new_empty = _adjust_interval(
-                json.loads(last_ids_json) if last_ids_json else [],
-                cur_ids, interval, empty_streak,
+                prev_ids, cur_ids, interval, empty_streak,
                 is_incremental=after_ts is not None)
-            repeat_rate = (_repeat_rate(json.loads(last_ids_json) if last_ids_json else [],
-                                        cur_ids))
+            repeat_rate = (_repeat_rate(prev_ids, cur_ids))
             c = _conn()
             try:
                 c.execute(
@@ -401,6 +404,18 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
 def _extract_ids(res: dict) -> list[str]:
     """拉取结果 → 帖 id 集合 (重复率计算)。"""
     return list(res.get("ids") or [])
+
+
+def _safe_loads(raw) -> list:
+    """安全解析 last_post_ids (2026-09-07): 脏数据 ("'{}'" 带外层引号 / 损坏)
+    当空列表 — 防 json.loads 抛 'Expecting value' 中断 tick 循环。"""
+    if not raw:
+        return []
+    try:
+        v = json.loads(raw)
+        return v if isinstance(v, list) else []
+    except Exception:  # noqa: BLE001 — 脏数据降级空
+        return []
 
 
 def _repeat_rate(prev: list[str], cur: list[str]) -> float:
