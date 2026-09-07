@@ -1,0 +1,290 @@
+# 前端 Agent 化重构设计 v2：感知→思考→行动闭环 + 供给决策归 agent（2026-09-07）
+
+> 用户裁决链：①"缝缝补补不行，要重构前端为真正 agent（观察→思考→行动→观察→重复）"
+> ②"承诺线作为核心目标驱动有问题——第一天存量匹配量最大，之后只剩增量小流，日线判据失真"
+> ③"后端能力是否限制 agent？也许直接开放搜索/sub 拉取、post_store 由 agent 驱动才是好主意"
+> ④（v2 定稿）"同意分层：agent 决策在现有后端基础上给接口——拉帖方法已是 ArcticShift
+> 限制 + VPS 容量综合权衡的产物"
+> 本文 = v2 完整设计（目标模型修正 + 供给工具层 + 探索-验证闭环 + 后端接口规格）。
+
+---
+
+## 1. 现状诊断（两份只读调查 + 入池实证）
+
+### 1.1 可继承基础设施（~70%）
+引擎调用（engChatText/Json 三协议+超时）、MCP 封装（call/mcpCallOnce 429 重试+预算+并发≤3）、
+缓存（wbCache/kwCache/sessionStorage 持久化+订阅守卫）、评分队列（qWorkerLoop+qGate+qMutexOwn）、
+决策守卫规则（manual/pooled 保护）、表现上下文行字段（query/hit/pooled/avg/deliv/inv/invalid_sample）。
+
+### 1.2 需推倒（编排决策 ~80%）
+- orchestrate/qSetupIfNeeded = "if-gap 跑一次"无记忆触发链；gap 无消费方；失败永不收敛。
+- qWorkerLoop（评分）与 orchestrate（编排）两条异步链互不感知。
+- 感知碎片化：词表绩效无周期流；invalid 无事件订阅。
+
+### 1.3 后端供给链实证（agent 能力边界的根源）
+| 通道 | 现状 | agent 能否影响 |
+|---|---|---|
+| sub_pull (60s) | 只拉 sub_monitor/sub_reserve 池内 sub（7/90 天） | ❌ 不能新增/指定 |
+| sub_discovery (B3, 30min) | 新订阅时产品描述匹配 sub_catalog+LLM 扩 sub，**每订阅一次**（log 去重） | ❌ 不可重触发 |
+| 词搜 (2h, ≤5 词) | word_queue 取词→锚点 sub 内 FTS | ⚠️ 间接（扩词进 queue 但 2h/5 词瓶颈） |
+| product_match (30min) | 词驱动 FTS 匹配 post_store 存量 | ✅ 扩词后 fresh_kw 立即触发 |
+
+**ArcticShift 能力约束（代码实证）**：无纯全局搜索（search_posts 返回空）——一切搜索必须
+`subreddit=X + title=关键词` 锚定 sub 内。所以"开放搜索"= agent 决定**去哪个 sub、按什么词、
+拉多深**——这正是 LLM 的 sub 知识 + 目标判断强项，程序规则做不好。
+
+### 1.4 入池实证（承诺线判据失真的数据基础）
+pro 订阅 line=2×3000/30=200/天，实际稳态增量普遍 10-40/天；首日存量占比 20-68%；
+词面一变（如 M1 全类型取词）又对 90 天存量扫出爆发（单日 281-383 条）。供给端根本不是
+"每天稳定 line 条"——**用 pooled_today < line 判 gap，稳态期恒真 → agent 永远扩词 → 死循环**。
+
+---
+
+## 2. 目标架构（v2：供给决策归 agent）
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│  Agent 核心 (前端, 新) — 纯逻辑零 DOM                          │
+│                                                             │
+│  感知 observe() → 思考 plan() → 行动 act() → 观察 verify()     │
+│  ↑____________________ 重复（收敛/冷却/记忆）________________↓  │
+│                                                             │
+│  双环: 快环=评分机械消费(复用)   慢环=决策轮(5min+事件)          │
+│  记忆: localStorage agent_<sid> (动作/结果/冷却/noop 计数)      │
+└──────────────┬──────────────────────────────┬───────────────┘
+               │ 观察 (MCP 读)                 │ 行动 (MCP 写)
+               ▼                              ▼
+    ┌──────────────────┐          ┌──────────────────────────┐
+    │  后端数据面        │          │  后端执行面 (受控, 新增)     │
+    │  post_store 语料  │◄─入库──  │  供给执行器:               │
+    │  sub 池/储备分层   │          │   expand_sub / search_probe│
+    │  product_keywords │          │   / widen_pool / 词搜排期   │
+    │  lead_pool 候选    │          │  (ArcticShift 限流+窗口+    │
+    └──────────────────┘          │   幂等去重+VPS 容量预算)     │
+                                  └──────────────────────────┘
+```
+
+**关键原则（v2 定稿）**：
+1. **agent 是"探索指挥官"，后端是"受控执行与记忆"**——拉帖方法（ArcticShift 限制、
+   限流退避、90 天窗口、幂等去重、VPS 容量）是后端多年调优产物，agent 不直连、不重写，
+   只通过新增 MCP 供给接口下意图（扩哪 sub/搜哪词/拉多深），后端受控执行并入库。
+2. **供给决策归 agent**：语料边界（sub 池）不该是"订阅时发现一次"的死水——agent 在
+   词面边际产出下降时主动触发 widen_pool / expand_sub / search_probe，像人一样持续探索。
+3. **思考 ≠ 每步问 LLM**：机械动作（评分批次、库存轮询）不进思考层；只有判断决策才规划。
+4. **每次决策有即时反馈**（search_probe）：扩词前先探测命中率，不"扩了 blind 等 30min"——
+   这是 agent 能收敛的关键。
+
+---
+
+## 3. 目标模型（v2 修正：承诺线只做累计核算，不是每日门槛）
+
+**核心修正**：把"今日入池 ≥ 日线"（供给端达不到的交付折算）拆成三条独立判据，
+承诺线退为**月度累计进度核算**：
+
+```
+判据① 可立即交付量 (评分压力): stock(new+sent) > 0 → 快环消化 (已有, 无变化)
+判据② 词面边际产出 (扩词判据, 核心新增):
+   近 30 天新扩词的命中率 (hit>0 占比) 与产出趋势
+     高 → 词面未饱和, 存量还能挖 → 扩词有效 (继续探索)
+     低 (新词大量 0 命中被 F3 退役) → 词面已扫净 → 停扩词,
+         转判据③ 或诚实报告"该需求面可发现量到上限"
+判据③ 采集健康 (sub/语料边界):
+   collecting_ok=false → 扩词无用 → alert
+   词面扫净但 collecting_ok → 语料边界窄 → expand_sub/widen_pool (探索新 sub)
+
+承诺线用法 (累计核算, 非每日门槛):
+   预测: 当前词面命中率 × 词搜增量节奏 → 月底可达 delivered 量
+   差距归因: 词面未饱和(可扩) / 采集不足(expand_sub) / 需求物理上限(诚实报告)
+```
+
+**为什么对**：判断"该不该扩词"从"今天入池够不够 line"（永远不够）改为"新词还能不能
+带来新命中"——可测：F3 已在退役 0 命中新词，`新词 30 天命中率` 是现成的边际产出信号。
+词面扫净后新词 0 命中率上升 → agent 自动停扩词、转向扩 sub/维持采集/如实报告。
+
+---
+
+## 4. 感知层：世界状态快照（context 组装）
+
+### 4.1 观察数据（每订阅一轮）
+| 数据 | 来源 | 用途 |
+|---|---|---|
+| 四区库存 new/sent/delivered/rejected | vibe_list_subs | 评分压力 |
+| 词表全量表现 + invalid_sample | vibe_keywords | 判据②（词面边际产出）|
+| sub 命中面（哪些 sub 在产出） | vibe_subs | expand_sub 决策 |
+| 词搜/拉取节奏状态 | 后端供给状态（见 §7 新增接口）| 判据③ |
+| 近 30 天扩词及其命中 | optimize_events / 本地记忆 | 判据②核心输入 |
+| 供需四段 sd_json | 本地缓存 | 词推导基准 |
+
+### 4.2 context 压缩（<1500 token/订阅轮）
+词表分三组：TOP(产出前5)/SICK(无效率前5带 invalid_sample)/ZERO(零命中趋势+最近退役)；
+另加 `NEW30`：近 30 天扩入的词及其 hit——判据②的直接输入。sd 全文。历史单行。
+
+---
+
+## 5. 思考层：决策轮（LLM 单轮规划）
+
+### 5.1 输出行动计划（单一动作）
+```json
+{"action": "expand_keywords|retire_keywords|expand_sub|widen_pool|search_probe|wait|alert",
+ "target": {...}, "reason": "...", "expect": "扩后 30min 观察新词命中率"}
+```
+
+### 5.2 决策表（v2：判据②③驱动，非日线）
+| 观察信号 | 决策 |
+|---|---|
+| NEW30 命中率高 且 stock 低 | expand_keywords（继续挖存量）|
+| NEW30 命中率骤降（新词被 F3 大量退）且 collecting_ok | 停扩词 → expand_sub/widen_pool（语料边界窄）|
+| 某 sub 命中集中但仅 7 天窗口 | expand_sub(sid, sub, depth=deep)（拉 90 天深挖）|
+| 词面扫净 + sub 池久未更新 | widen_pool（重跑 sub 发现, 突破一次性）|
+| collecting_ok=false | alert（采集停, 扩词/扩 sub 都无用）|
+| 全部健康且有货 | wait（快环消化）|
+| 扩词前不确定 | search_probe（先探测该词在该 sub 的命中）|
+
+### 5.3 纪律
+单动作/轮；冷却（扩词 30min / 扩 sub 2h / widen 24h）；词源必须 sd；
+守卫优先级高于 LLM（manual/pooled 词不可见）；成本 ≤6 扩词/日。
+
+---
+
+## 6. 行动层：工具清单（含 v2 新增供给工具）
+
+### 6.1 前端工具封装（MCP 现有 + 新增）
+| 工具 | 底层 | 守卫 |
+|---|---|---|
+| observe.* (subs/health/keywords/history) | vibe_* 读 | — |
+| act.expand_keywords(sid, add[]) | vibe_keyword_add_batch | 每日≤6；去重；kw_type 白名单 |
+| act.retire_keywords(sid, weak[]) | vibe_keyword_remove force | 仅 auto 且 (pooled=0 或 avg≤-6)；manual 拒 |
+| act.calibrate_sd(sid, sd) | vibe_sd_update | 阶段 2 |
+| act.score_batch(sid) | claim→LLM→submit | 预算/节流/守卫（快环复用）|
+
+### 6.2 后端新增 MCP 供给工具（v2 核心 — 规格见 §7）
+| 工具 | agent 意图 | 后端受控执行 |
+|---|---|---|
+| `vibe_expand_sub(subscription_id, subreddit, depth=shallow/deep)` | "深挖这个 sub" | ensure_sub + pull_sub（7/90 天窗口, 幂等, 限流, 入 post_store）→ 返回拉取统计 |
+| `vibe_search_probe(subscription_id, query, subreddits[], limit)` | "这词在这些 sub 能搜出什么" | 锚点 sub 内 title 搜索 → 帖入库 → 返回每 sub 命中数/新帖数（agent 决定深耕/扩词）|
+| `vibe_widen_pool(subscription_id, n)` | "再找新 sub" | 重跑 sub_discovery（去掉一次性 log 限制, 记 re-discovery 时间戳）→ 返回新 sub 列表 |
+| `vibe_supply_status(subscription_id)` | "当前语料/词搜/储备状态" | sub 池/储备分层/词搜 last_run/近 N 天新帖 —— 判据③输入 |
+
+**后端边界声明**：这些工具只把**已有能力**（ensure_sub/pull_sub/sub_discovery/词搜）暴露为
+agent 可调接口，执行仍走 ArcticShift 限流退避 + 窗口 + 幂等 + VPS 容量预算（不改拉取方法本身）。
+widen_pool 需小改 sub_discovery（去"每订阅一次"限制 → 可重复 + 冷却）。
+
+---
+
+## 7. 后端新增接口规格（供后端实施）
+
+### 7.1 vibe_expand_sub
+```
+入参: subscription_id, subreddit (r/x), depth ("shallow"|"deep")
+执行: ensure_sub (sub_monitor active) → pull_sub(sub, days=7|90, 冷启动窗口)
+     → 返回 {sub, pulled, new, tier}
+守卫: 该 sub 不在池 → 允许 (agent 扩展语料边界); ArcticShift 429 → 队列退避
+     每订阅每日 expand 上限 (防风暴, 如 5)
+```
+
+### 7.2 vibe_search_probe
+```
+入参: subscription_id, query (词/短语), subreddits[] (≤5), limit (≤5/sub)
+执行: 每 sub search_subreddit_by_title(sub, query, limit) → 帖 upsert post_store
+     (幂等) → 返回 [{sub, found, new_into_store}]  — 不入 lead_pool
+用途: agent 扩词前验证"这词在这 sub 有没有货" — 即时反馈, 防 blind 扩词
+守卫: 每订阅 probe 每日 ≤10 次; 与词搜共享 ArcticShift 限流预算
+```
+
+### 7.3 vibe_widen_pool
+```
+入参: subscription_id, n (≤10)
+执行: 重跑 sub_discovery 的 catalog 匹配 + LLM 扩 sub (expand_subreddits)
+     → 候选 ensure_sub + 浅储备首拉 → 返回 {new_subs[]}
+改动: sub_discovery_log 一次性限制 → 记 last_widen_at, agent 触发可重复 (24h 冷却)
+```
+
+### 7.4 vibe_supply_status
+```
+入参: subscription_id
+返回: {sub_pool: {active_n, shallow_n, deep_n}, 最近 24h post_store 新帖,
+      词搜: {last_run_at, pending_kw}, 储备: {deep: [sub...], shallow: [sub...]},
+      近 7 天逐日 post_store 新帖 (语料增量趋势 — 判据③输入)}
+用途: agent 区分"词窄 vs 语料边界窄 vs 采集停"
+```
+
+---
+
+## 8. 前端代码结构重构（含 prompt 资产化 — 用户裁决 a: 纯运行时资产文件）
+
+### 8.1 结构
+```
+site/js/agent/
+  agent-core.js      (新) 感知/思考/行动/loop/记忆 — 纯逻辑零 DOM
+  agent-tools.js     (新) MCP 工具封装 + 守卫 + 预算
+  agent-prompts.js   (新) prompt 加载器 + context 组装 (TOP/SICK/ZERO/NEW30)
+  prompts/           (新) 运行时 prompt 资产 — 纯文本, 不进 JS 字符串
+    sd-gen.txt       (原 sdGen sys+user)
+    kw-init.txt      (原 kwInit)
+    kw-opt.txt       (原 kwOpt + NEW30 边际产出段)
+    plan.txt         (新: agent 决策轮系统提示 — 目标模型/纪律/行动契约)
+    score-core.txt   (原 ENG_SYS_CORE — 计费契约, 前端只读展示, 不可改)
+  mcp-client.js      (沿用) 传输层
+app.js               (瘦身) 渲染/事件 — 消费 agent-core 结果
+```
+
+### 8.2 prompt 资产化决策（用户裁决: 纯运行时资产文件, 不做 Claude skill）
+- **消费者错位论**：现有 sdGen/kwInit/kwOpt/ENG_SYS_CORE 的消费者是 **app.js 运行时 →
+  用户浏览器 → 用户 LLM key（DeepSeek 等）**，每 5min 被 agent 决策循环调用；
+  skills/ 目录（pencilplaybook 等）是 Claude Code 开发期资产。打包成 Claude skill
+  无法被页面 JS 加载去喂给 DeepSeek → **不做 skill 化**。
+- **但 prompt 必须从代码抽出**（原硬编码 app.js 字符串不可编辑/不可版本对比）：
+  - sd-gen/kw-init/kw-opt/plan → `prompts/*.txt` 纯文本资产，agent-prompts.js 启动时
+    fetch 加载；可独立编辑发布（不动 JS）、可版本 diff、未来可开放用户编辑（非计费类）
+  - score-core.txt（ENG_SYS_CORE）**仅资产化不开放编辑**——绑定计费，改它就是改计费
+    契约，前端只读引用（红线：不信任用户可改评分标准）
+- **与 Claude skill 的关系（明确不做双份）**：如需开发期复现方法论（营销舰队建订阅
+  调试等），直接读 prompts/*.txt 即可——不建同步副本，避免维护漂移。
+
+### 8.3 agent-core 接口
+对外暴露 `agentTick()`（一轮: 感知→规划→行动→验证）与 `agentState`（只读渲染源）；
+app.js 渲染 agent 决策日志/动作/告警。评分快环迁 agent-core（统一节流与预算）。
+
+---
+
+## 9. 实施分期
+
+**阶段 1（最小闭环: 词面边际产出驱动扩/停词 + search_probe 反馈 + prompts 资产化迁移）**
+- 后端: vibe_search_probe + vibe_supply_status（新增, 只暴露已有能力）
+- 前端:
+  - **prompts 资产化迁移**（先做, 零行为变化）: 从 app.js 抽出 sdGen/kwInit/kwOpt/
+    ENG_SYS_CORE → agent/prompts/*.txt + agent-prompts.js 加载器; 验证加载后行为不变
+  - agent-core 决策轮 (判据②: NEW30 命中率 → expand/retire/stop) + 记忆 + 验证
+  - 扩词前先 search_probe 验证（即时反馈）; 保留 qSetupIfNeeded 兜底 + 手动按钮
+- 验收: 355 无人值守下, 词面扫净后自动停扩 (不再无限扩词), probe 指导扩词命中率可观测;
+  prompts 资产化后行为与迁移前一致 (回归)
+
+**阶段 2（供给探索闭环）**: expand_sub / widen_pool 接入 (判据③ → 语料边界自动扩展);
+invalid 反馈 → sd 校准
+
+**阶段 3（多订阅编排）**: 账号级目标分配; 全局 ArcticShift 预算协调; 成本核算
+
+**阶段 4（可选）**: 真 function-calling 多轮; 决策审计面板
+
+---
+
+## 10. 风险与验证
+- LLM 决策失控 → 单动作/轮 + 守卫硬过滤 + 冷却 + noop 降频 (四层)
+- ArcticShift 风暴 → 所有供给工具共享后端限流预算 + 每日上限 (不 bypass 现有退避)
+- 成本 → 决策 LLM 仅信号触发; probe 比 blind 扩词更省 (失败前置)
+- prompts 资产化回归 → 迁移前后跑同一输入对比输出 (文本 diff)
+- 回归 → agent-core 纯逻辑, DOM/快环不动; 355 dogfood 观察 24h 词表/语料自动演化
+- 验证方法 → 355 自订阅: 记录 probe 命中率 → 扩词 → 30min 后验证, 对比手动时代收敛速度
+
+---
+
+## 11. 定稿记录（v2 收口 — 已裁决项）
+1. ✅ 目标模型: 承诺线只做累计核算, 判据 = 词面边际产出 (NEW30 命中率) + 采集健康 (v2 §3)
+2. ✅ 供给决策归 agent: 新增 4 个 MCP 供给接口, 后端受控执行 (v2 §6.2/§7);
+   阶段 1 先做 vibe_search_probe + vibe_supply_status
+3. ✅ prompts 资产化: 纯运行时资产文件 agent/prompts/*.txt, 不做 Claude skill;
+   ENG_SYS_CORE 资产化但不可编辑 (v2 §8)
+4. ⏳ 阶段 1 前端节奏: 先"手动跑一轮"按钮 + 决策日志可视化, 稳定后开自动慢环
+   (待用户确认)
+5. ⏳ 代码落点: 拆 agent-core/agent-tools/agent-prompts 三新文件 + app.html 加引
+   (待用户确认)
