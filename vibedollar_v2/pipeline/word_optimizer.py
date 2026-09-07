@@ -463,6 +463,80 @@ def retire_sick_words() -> dict:
         c.close()
 
 
+# ── F3 零命中自动退役 (2026-09-07 用户定稿: 快进快出) ──
+# 断点2 修复: decide_kw 需 qc>=3 + avg 降权才能 retire — 零命中词 (无反馈
+# 无命中) qc 恒 0 永不决策 → 僵尸词占位 (355: 18/23 active q=0; 345: 17/17)。
+# F3: active auto 词 qc>=1 (M1 后每轮记录观测) 且 hit=0 且 n_pooled=0 →
+# status='retire' + kw_backup 留档 (archived, add_kw 同词可复活)。
+# 语义 (用户裁决): FTS 打 post_store 90 天存量 (~54 万帖) — 首轮 0 命中 =
+# 该表达在 90 天语料中不存在 = 确定性结论, 无需多轮等待 (qc>=1 即可)。
+ZERO_HIT_MIN_Q = 1  # 帖通道词 (post_store 54 万帖): 首轮 FTS 0 命中即淘汰 (存量语义)
+ZERO_HIT_MIN_Q_COMMENT = 5  # 评论通道词 (comment_store 仅 ~1.2 万条, 随 comment_enrich
+# 增长): 语料小 0 命中非决定性 — 需多轮观测 (5 轮 ≈ 2.5h pipeline) 才判
+
+
+def retire_zero_hit() -> dict:
+    """F3 零命中自动退役: active auto 词 qc>=1 且 hit=0 且 n_pooled=0 → retire。
+
+    纯 SQL 状态机 (零 LLM)。pipeline 轮后 / fresh_kw 后调用 — 首轮 0 命中
+    即退, 不等每日。manual/monitor/hit>0 豁免 (有产出历史即非零命中)。
+    comment 词阈值放宽 (ZERO_HIT_MIN_Q_COMMENT — 评论语料小)。
+    返回 {retired, detail:[{kw, product_id, qc, kw_type}]}。
+    """
+    c = _conn()
+    try:
+        _ensure_opt_tables(c)
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        rows = c.execute(
+            "SELECT pk.product_id, pk.kw, pk.query_count, COALESCE(pk.hit_count,0), "
+            "COALESCE(pk.n_pooled,0), COALESCE(ps.product, ''), "
+            "COALESCE(ps.api_key, ''), COALESCE(ak.tier, ''), "
+            "COALESCE(pk.kw_type, 'entity') "
+            "FROM product_keywords pk "
+            "JOIN product_subs ps ON ps.product_id = pk.product_id "
+            "AND ps.status = 'active' "
+            "LEFT JOIN api_keys ak ON ak.api_key = ps.api_key "
+            "WHERE pk.status = 'active' AND COALESCE(pk.source, 'auto') != 'manual' "
+            "AND COALESCE(pk.hit_count, 0) = 0 AND COALESCE(pk.n_pooled, 0) = 0 "
+            "AND pk.query_count >= CASE WHEN COALESCE(pk.kw_type,'')='comment' "
+            "THEN ? ELSE ? END "
+            "ORDER BY pk.query_count DESC",
+            (ZERO_HIT_MIN_Q_COMMENT, ZERO_HIT_MIN_Q)).fetchall()
+        retired = []
+        seen: set = set()
+        for pid, kw, qc, hc, np_, product, api_key, tier, kt in rows:
+            if not pid or (pid, kw) in seen:
+                continue  # 同 product_id 多活跃订阅 → 防重复留档/记录
+            seen.add((pid, kw))
+            # 留档 (archived — 不进 rollback_pending pending 队列; add_kw 复活)
+            c.execute(
+                "INSERT INTO kw_backup (kw, avg_score, n_candidates, n_pooled, "
+                "hit_rate, replaced_by, product, replaced_at, status) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
+                (kw, 0, hc, np_, 0.0, "zero-hit", product, now, "archived"))
+            c.execute(
+                "UPDATE product_keywords SET status='retire', removed_at=? "
+                "WHERE product_id=? AND kw=? AND status='active'",
+                (now, pid, kw))
+            _record_opt_event(c, api_key, tier, product, pid, "auto_retire",
+                              f"zero_hit q={qc} type={kt}", 0, 0, 1)
+            retired.append({"kw": kw, "product_id": pid, "qc": qc,
+                            "kw_type": kt, "product": product[:30]})
+        # word_queue ref_count 一致性: retire 直改 status (不走 remove_kw —
+        # ref_count 不归零 → 词搜仍轮询僵尸词)。按 active+monitor 全量重算
+        # (sync_ref_counts 同口径) — 仅更新受影响词
+        if retired:
+            try:
+                from vibedollar_v2.pipeline import word_pool
+                word_pool.sync_ref_counts()
+            except Exception:  # noqa: BLE001 — 词池同步失败不影响退役主流程
+                pass
+        c.commit()
+        return {"retired": len(retired), "detail": retired[:20]}
+    finally:
+        c.close()
+
+
 # ── 抽检 15% + 一致率护栏 (2026-08-20 用户评审: 防作弊防线不能空转) ──
 SAMPLE_RATE = 0.15        # 用户已评候选抽 15% 做系统复核
 TRUST_THRESHOLD = 0.60    # 用户 vs 系统一致率 < 60% → 降权反馈可信度

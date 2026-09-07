@@ -181,23 +181,31 @@ def get_product_kws(product_id: int, limit: int = 30,
                     kw_type: str | None = None) -> list[str]:
     """稳态取词源 (v3.1): product_keywords 该产品词 (词池非取词源)。
 
-    kw_type (2026-09-03 两步召回): None=全部 (兼容旧调用); 'entity'=只实体词
-    (召回层主取词); 传其它值按类型过滤。
+    kw_type (2026-09-03 两步召回 / 2026-09-07 F3 通道分组):
+      None=全部 (兼容旧调用); 'entity'=只实体词 (召回层主取词);
+      'post'=帖子通道词 (entity+tail+competitor — F3 M1 分组: post_store FTS);
+      'comment'=评论通道词 (comment_store FTS);
+      传其它值按类型过滤。
     A'' (2026-08-29): ORDER BY avg_score — 降权后弱词后置 (词搜优先强词)。
     avg_score 专供降权 (consume_feedback 写) — 低=差 → 排序靠后。
     R-5 (2026-09-02 rereview): 纳入 status='monitor' — 原只认 active —
     decide_kw 把真实好词标 monitor 后次日被摘除 (沉淀=移除 — 效果同 retire
     — 候选量收缩)。monitor 语义 = 沉淀保留强化 — 应继续供词。
+    F3 (2026-09-07 M4): 排序加 (hit_count>0) DESC — 有命中词优先占额度,
+    零命中词 (过渡期未淘汰) 沉底, 不挤占好词。
     """
     c = _conn()
     try:
         sql = "SELECT kw FROM product_keywords WHERE product_id=? " \
               "AND status IN ('active','monitor')"
         params: list = [product_id]
-        if kw_type:
+        if kw_type == "post":
+            sql += " AND kw_type IN ('entity','tail','competitor')"
+        elif kw_type:
             sql += " AND kw_type=?"
             params.append(kw_type)
-        sql += " ORDER BY (status='monitor') DESC, avg_score DESC, created_at LIMIT ?"
+        sql += " ORDER BY (status='monitor') DESC, (COALESCE(hit_count,0) > 0) DESC, " \
+               "avg_score DESC, created_at LIMIT ?"
         params.append(limit)
         return [r[0] for r in c.execute(sql, params).fetchall()]
     finally:

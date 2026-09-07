@@ -288,13 +288,16 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     if pid is None:
         return {"ok": False, "err": "no product_id (M7 前需先建 products)", "sub_id": sub_id}
 
-    # 1. 稳态取词源 = 专属词表 active 词 (两步召回 2026-09-03: 实体词优先 —
-    #    召回层; 无 entity 词回退全部 (迁移中旧订阅兼容))
-    # 2026-08-20 用户定稿: 匹配词数上限 12→30 (批量初始化 25 词全参与, 命中率提升)
-    kws = word_pool.get_product_kws(pid, limit=30, kw_type="entity")
+    # 1. 稳态取词源 (2026-09-07 F3 M1 通道分组 — 修复断点1):
+    #    帖词组 (post_store FTS): entity+tail+competitor (两步召回实体词优先 —
+    #    排序 monitor/命中 优先已保证); 无帖词回退全量 (迁移中旧订阅兼容)
+    #    评论词组 (comment_store FTS): comment 类型 (原取词只 entity →
+    #    comment 词从未进任何通道 — 345 全零实证)。两组各自 qc/hit 真实累积。
+    kws = word_pool.get_product_kws(pid, limit=30, kw_type="post")
     if not kws:
         kws = word_pool.get_product_kws(pid, limit=30)
-    if not kws:
+    comment_kws = word_pool.get_product_kws(pid, limit=15, kw_type="comment")
+    if not kws and not comment_kws:
         # 2026-09-05 (P3 后端去 LLM): 空词表自愈已移除 — 服务端零 LLM。
         # 词表由消费方 (前端编排器 / skill agent / 营销无头 agent) 补 —
         # 用 vibe_keyword_add(source=auto) 写入后本管线自动开始匹配。
@@ -322,9 +325,11 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     except Exception:
         pass  # 配置读取失败 → 全量匹配 (保守)
     posts = match_posts(pid, kws, limit=SCORE_BUDGET, sub_id=sub_id)
+    # 2026-09-07 F3 (断点1 补修): posts 空不再提前 return — 统一走 _pool_raw,
+    # 让帖词/评论词本轮观测 (qc+1, hit 按实) 全部落库; 否则零命中词 qc 恒 0,
+    # retire_zero_hit (qc>=1) 永不触发。posts 空 → 空列表继续 (入池 0)。
     if not posts:
-        return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
-                "pooled": 0, "t": round(time.time() - t0, 1)}
+        posts = []
     # 2026-09-06 (管线质量闭环 C): signal 不再拦截 — 通用词典 (confused/vs/
     # how to) 任何帖子都命中, 入池闸门失效实据 (344 rejected signal>100 分);
     # 判真 = 评分引擎 (消费方 key)。现仅标注 signal 供 reason 追溯 —
@@ -336,14 +341,15 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     #    系统参考分不再生成 (vibe_submit_score 回传分是唯一评分来源)。
     #    _pool_raw 完整覆盖: scored_posts 去重 / record_top_kws / record_sub /
     #    record_kw / _match_comments 评论线索 — 与旧打分路径副作用等价。
-    return _pool_raw(posts, pid, kws, sub_id, info, t0)
+    return _pool_raw(posts, pid, kws, comment_kws, sub_id, info, t0)
 
 
 # ── 2026-09-05 (P3 后端去 LLM): 冷启动打分路径已移除 (batch_score 不再调用) ──
 GRACE_SCORE_THRESHOLD = 3  # 保留常量 (文档/审计引用 — 判定语义已无调用方)
 
 
-def _pool_raw(posts: list[dict], pid: int, kws: list[str], sub_id: int,
+def _pool_raw(posts: list[dict], pid: int, kws: list[str],
+              comment_kws: list[str], sub_id: int,
               info: dict, t0: float) -> dict:
     """交还模式: raw 入池 (不调系统 LLM, 用户评分定去留)。
 
@@ -418,13 +424,14 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str], sub_id: int,
         pass
     try:
         from vibedollar_v2.pipeline.feedback import record_kw
+        # 2026-09-07 F3 (M1): 帖词观测 — 参与词全记 (含零命中, hit=per_kw)
         for kw in dict.fromkeys(list(per_kw.keys()) + [k for k in kws]):
             matched, n_pooled = per_kw.get(kw, (0, 0))
             # A'' (2026-08-29): 传 product_id=pid — 写 product_keywords 表现列
             record_kw(kw, "", matched, False, n_pooled, pid)
     except Exception:  # noqa: BLE001
         pass
-    comments_pooled = _match_comments(pid, kws, info, sub_id, kws)
+    comments_pooled = _match_comments(pid, comment_kws, info, sub_id, comment_kws)
     if comments_pooled:
         pooled += comments_pooled
     return {"ok": True, "sub_id": sub_id, "kws": len(kws), "matched": len(posts),
@@ -441,8 +448,12 @@ def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
     comment_id 仅定位; title=评论正文截断 (评论即信号, 用户评分定去留)。
     2026-08-21 N1 修复: only_new 水位 — 已入池评论置 matched_at,
     后续轮次不再重复 FTS 匹配 (防每 30min 白跑)。
+    2026-09-07 F3 (M1): 词源 = comment 类型词 (原误传帖词 kws → comment 词
+    从未进评论通道); 每词观测 record_kw (qc+1, hit=匹配评论数) 落库 —
+    评论词表现不再冻结 (retire_zero_hit 可判)。
     """
     from vibedollar_v2.pipeline import post_store
+    from vibedollar_v2.pipeline.feedback import record_kw
     n_pooled = 0
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     seen_urls = set()
@@ -450,8 +461,16 @@ def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
         c = post_store._conn()
         try:
             for kw in kws:
-                hits = post_store.fts_match_comments(kw, limit=COMMENT_MATCH_LIMIT,
-                                                     only_new=True)
+                try:
+                    hits = post_store.fts_match_comments(kw, limit=COMMENT_MATCH_LIMIT,
+                                                         only_new=True)
+                except Exception:  # noqa: BLE001 — 单词搜索失败记 0 观测
+                    hits = []
+                # F3: 评论词观测 — qc+1, hit=匹配到的评论数 (本订阅未去重前)
+                try:
+                    record_kw(kw, "", len(hits), False, 0, product_id)
+                except Exception:  # noqa: BLE001 — 单词观测失败不阻塞
+                    pass
                 for cm in hits:
                     url = cm.get("url") or ""
                     if not url or url in seen_urls:

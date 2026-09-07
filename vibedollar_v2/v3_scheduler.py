@@ -592,6 +592,21 @@ def run_word_searches() -> dict:
                     fetched_subs.append(sub)
             n = post_store.upsert_posts(posts)
             word_pool.mark_searched(kw)
+            # 2026-09-07 F3 (M3): 词搜执行 = 该词外部供给通道已轮过 —
+            # 回写关联 product_keywords.last_observed (一词多产品共用词池
+            # 全标记; qc 语义不动 — qc 只由 pipeline record_kw 维护)
+            try:
+                _wq = word_pool._conn()
+                try:
+                    _wq.execute(
+                        "UPDATE product_keywords SET last_observed=? WHERE kw=? "
+                        "AND status IN ('active','monitor')",
+                        (time.strftime("%Y-%m-%d %H:%M:%S"), kw))
+                    _wq.commit()
+                finally:
+                    _wq.close()
+            except Exception:  # noqa: BLE001 — 回写失败不影响词搜
+                pass
             # §4.5: 结果帖 subreddit → sub 入池 (幂等)
             new_subs: list[str] = []
             for p in posts:
@@ -634,6 +649,19 @@ def _load_last_daily() -> float:
     except Exception:  # noqa: BLE001 — 读失败退化为启动时刻
         pass
     return time.time()
+
+
+def _run_zero_hit_retire() -> None:
+    """F3 (2026-09-07): 零命中词退役触发 — pipeline/fresh_kw 后调用。
+    首轮 FTS 0 命中即退 (qc>=1 由 M1 观测落库)。纯 SQL, 幂等。"""
+    try:
+        from vibedollar_v2.pipeline import word_optimizer as _wo
+        zr = _wo.retire_zero_hit()
+        if zr.get("retired"):
+            print(f"[v3-scheduler] zero_hit 退役 {zr['retired']} 词: "
+                  f"{[d['kw'][:24] for d in zr.get('detail', [])][:8]}")
+    except Exception as _ze:  # noqa: BLE001 — 退役失败不影响主循环
+        print(f"[v3-scheduler] zero_hit 退役跳过 ({str(_ze)[:60]})")
 
 
 def scheduler_loop():
@@ -684,6 +712,8 @@ def scheduler_loop():
                                 " ".join(f"s{d['sub_id']}:pooled={d.get('pooled', 0)}"
                                          for d in fr.get("detail", [])))
                     print(f"[v3-scheduler] 新词表即时匹配 {fr['ran']} 订阅")
+                    # F3 (2026-09-07): 新词首拉即观测 → 0 命中即时退役
+                    _run_zero_hit_retire()
             except Exception as e:  # noqa: BLE001
                 run_log.log("fresh_kw", False, "run_fresh_kw_subs", str(e)[:200])
             last_fresh_kw = now
@@ -761,6 +791,9 @@ def scheduler_loop():
             except Exception as _ce2:  # noqa: BLE001
                 run_log.log("comment", False, "comment_enrich",
                             str(_ce2)[:200])
+            # F3 (2026-09-07): 本轮管线观测全部落库后 → 零命中词退役
+            # (首轮 0 命中即退 — 等每日批会拖慢词表更新)
+            _run_zero_hit_retire()
             last_pipeline = now
             # 3d. 负载自适应 (2026-09-07): 轮后读 loadavg — 忙则延长下轮
             # 间隔 (×2 封顶 2h), 闲则恢复 30min。2 核 VPS: 30min 轮 ~32s
