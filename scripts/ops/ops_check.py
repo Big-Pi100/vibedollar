@@ -37,22 +37,42 @@ for s in ["mcp-server", "v3-backend", "cloudflared", "vibedollar-creem"]:
 # PG run_log — 查 SQLite 旧库导致心跳永远显示停摆)
 try:
     c = db_conn()
-    _EXPECT = {"pull_sub": 900, "pipeline": 2700, "words": 10800,
-              "guard": 2700, "daily": 93600}  # 预期间隔秒 (pull_sub 批量
-    # 自适应周期可达 ~15min; 其余 1.5× 常规周期)
+    # 2026-09-08 (巡检改进): pull 每轮 (~60s) 无条件写 (pulled=0 也写) —
+    # 调度主心跳; pull_sub 仅拉到 sub 才写 (无到期/24h 周期 sub 时合法静默
+    # 数小时 — 旧判据按 pull_sub age 一刀切必误报)。inspect 侧据此改判:
+    # pull 停摆 🔴; pull_sub 仅在"有到期 sub 且无明细"时判停滞。
+    _EXPECT = {"pull": 600, "pull_sub": 900, "pipeline": 2700,
+              "words": 10800, "guard": 2700, "daily": 93600}  # 预期间隔秒
+    # (pull_sub 批量自适应周期可达 ~15min; 其余 1.5× 常规周期)
     _now_epoch = time.time()
-    for e in ("pull_sub", "pipeline", "words", "guard", "daily"):
+    _now_str = time.strftime("%Y-%m-%d %H:%M:%S")
+    for e in ("pull", "pull_sub", "pipeline", "words", "guard", "daily"):
         r = c.execute(
             "SELECT ts, ok, substr(detail,1,80) FROM run_log WHERE event=? ORDER BY id DESC LIMIT 1",
             (e,)).fetchone()
-        if not r:
+        if r:
+            age = max(0, int(_now_epoch - time.mktime(time.strptime(r[0], "%Y-%m-%d %H:%M:%S"))))
+            # R21 (2026-08-26): 自动判定 — age 超预期间隔 → ⚠️ (数据仍到但停摆风险)
+            st = "✅" if age <= _EXPECT.get(e, 3600) else "⚠️"
+            OUT["hb"][e] = {"ts": r[0], "ok": r[1], "detail": r[2] or "",
+                            "age_s": age, "status": st}
+        else:
             OUT["hb"][e] = {"status": "🔴", "detail": "无记录"}
-            continue
-        age = max(0, int(_now_epoch - time.mktime(time.strptime(r[0], "%Y-%m-%d %H:%M:%S"))))
-        # R21 (2026-08-26): 自动判定 — age 超预期间隔 → ⚠️ (数据仍到但停摆风险)
-        st = "✅" if age <= _EXPECT.get(e, 3600) else "⚠️"
-        OUT["hb"][e] = {"ts": r[0], "ok": r[1], "detail": r[2] or "",
-                        "age_s": age, "status": st}
+        # 2026-09-08 (巡检改进): pull_sub 附到期 active sub 数 (口径对齐
+        # sub_pull.tick_once: sub_monitor active + last_pull_at 空/已到期) —
+        # inspect 据此区分合法静默 (due_n=0 → 不告警) 与真摄入停滞
+        # (due_n>0 且无明细 → 🔴; 09-07 dirty last_post_ids 实证: due 1232
+        # 但 pulled=0 errors=40 → pull_sub 静默 9h 被旧判据掩盖)。
+        if e == "pull_sub":
+            try:
+                due_n = c.execute(
+                    "SELECT COUNT(*) FROM sub_pull_state s JOIN sub_monitor m "
+                    "ON m.sub=s.sub AND m.status='active' "
+                    "WHERE s.last_pull_at='' OR s.last_pull_at <= ?",
+                    (_now_str,)).fetchone()[0]
+            except Exception:  # noqa: BLE001 — 表缺失/读失败 → -1 (inspect 显式降级)
+                due_n = -1
+            OUT["hb"][e]["due_n"] = due_n
     # 3. 数据
     for k, sql in [
         ("lead_new", "SELECT COUNT(*) FROM lead_pool WHERE status='new'"),

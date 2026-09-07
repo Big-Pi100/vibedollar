@@ -142,8 +142,23 @@ def main():
             age = (now - time.mktime(time.strptime(info["ts"], "%Y-%m-%d %H:%M:%S"))) / 60
         except Exception:
             continue
-        if evt == "pull_sub" and age > 15:
-            issues.append(("🔴", f"sub_pull 心跳超时 {int(age)}min"))
+        # 2026-09-08 (巡检改进): 判据重构 — 旧 pull_sub age>15min → 🔴 在
+        # 无到期 sub/24h 周期时合法静默数小时必误报; 而真摄入停滞 (到期
+        # sub 全失败 pulled=0 — 09-07 dirty last_post_ids 实证 1232 到期 9h
+        # 未拉) 时 pull_sub 同样静默 → 需到期数区分。
+        # ① pull 每轮 (~60s) 无条件写 — 调度主心跳: 停 >15min = v3-backend
+        #    宕/循环卡死 (Arctic 悬挂拖死场景即表现为 pull 停摆)
+        if evt == "pull" and age > 15:
+            issues.append(("🔴", f"调度主心跳停摆 {int(age)}min (v3-backend 宕/卡死)"))
+        # ② pull_sub 停滞 = 有到期 active sub (due_n>0) 且无拉取明细 >40min;
+        #    due_n=0 (无到期) → 静默合法不告警; due_n=-1/缺失 (旧 ops_check)
+        #    → 🟡 数据不完整 (升级提示, 不按停滞误报)
+        if evt == "pull_sub":
+            due = info.get("due_n")
+            if due is None or due == -1:
+                issues.append(("🟡", "pull_sub 缺 due_n (ops_check 版本旧 — 需同步升级)"))
+            elif due > 0 and age > 40:
+                issues.append(("🔴", f"摄入停滞: {due} 个到期订阅 {int(age)}min 无拉取明细"))
         if evt in ("pipeline", "guard") and age > 60:
             issues.append(("🟡", f"{evt} 超 60min 未跑 ({int(age)}min)"))
         # P3 (2026-09-03): words 间隔 2h (v3 WORD_SEARCH_INTERVAL) — 原 60min
@@ -221,7 +236,13 @@ def main():
     for evt, info in hb.items():
         if info:
             det = f" | {info.get('detail','')}" if info.get("detail") else ""
-            L.append(f"- {evt}: {info['ts']} ok={info['ok']}{det}")
+            due = ""
+            # 2026-09-08: pull_sub 行附到期订阅数 (判定上下文 — due_n 缺失
+            # 显示 ? 提示 ops_check 版本旧)
+            if evt == "pull_sub":
+                _d = info.get("due_n")
+                due = f" | 到期sub={_d}" if _d is not None else " | 到期sub=?(旧版)"
+            L.append(f"- {evt}: {info['ts']} ok={info['ok']}{det}{due}")
         else:
             L.append(f"- {evt}: (无)")
     L.append("\n## 数据健康")
