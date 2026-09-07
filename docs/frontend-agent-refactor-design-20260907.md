@@ -60,7 +60,7 @@
 - **影响**：Reddit 每月新建的 sub 不在名录 → 词法匹配永远搜不到 → 冷启动/语料边界随名录老化。
 - **修正**：注册表需要的是**月度纯数据刷新**（补新 + 更新体量），不是 agent 突破边界。
   widen_pool 的语义 = 在**刷新后的全量注册表**里重跑词法匹配（可重复，突破"每订阅一次"），
-  对欠缺 sub 补拉——名录本身不自动进拉取池，agent 做的是桥接决策（见 §7.3b）。
+  对欠缺 sub 补拉——名录本身不自动进拉取池，agent 做的是桥接决策（见 §7.3）。
 
 ### 1.4 入池实证（承诺线判据失真的数据基础）
 pro 订阅 line=2×3000/30=200/天，实际稳态增量普遍 10-40/天；首日存量占比 20-68%；
@@ -87,9 +87,10 @@ pro 订阅 line=2×3000/30=200/天，实际稳态增量普遍 10-40/天；首日
     │  后端数据面        │          │  后端执行面 (受控, 新增)     │
     │  post_store 语料  │◄─入库──  │  供给执行器:               │
     │  sub 池/储备分层   │          │   expand_sub / search_probe│
-    │  product_keywords │          │   / widen_pool / 词搜排期   │
-    │  lead_pool 候选    │          │  (ArcticShift 物理限流+窗口+ │
-    └──────────────────┘          │   幂等去重+VPS 容量预算)     │
+    │  product_keywords │          │   / widen_pool / (internal 词搜退役,
+    │  lead_pool 候选    │          │    external 定向并入 probe — §1.3b)   │
+    └──────────────────┘          │  (ArcticShift 物理限流+窗口+         │
+                                  │   幂等去重+VPS 容量预算)              │
                                   └──────────────────────────┘
 ```
 
@@ -189,8 +190,9 @@ pro 订阅 line=2×3000/30=200/天，实际稳态增量普遍 10-40/天；首日
    由 LLM 自行权衡"这个动作值不值"——不是代码拍死"每日 ≤6"。预算用尽 → 降级为
    probe/观察，不扩词。
 3. **策略切换（替代 noop 降频暂停）**：连续无效不是"暂停该订阅"，是**切换行动类型**
-   （expand 无效 → probe 别词 → widen_pool → expand_sub 深挖 → 最终诚实报告
-   "该需求面可发现量到上限"）。每个动作带 `expect`（可验证预期），验证失败即换道。
+   （expand_keywords 无效 → probe 别词 → widen_pool 扩 sub 面 → expand_sub 深挖已有
+   sub → 最终诚实报告"该需求面可发现量到上限"）。每个动作带 `expect`（可验证预期），
+   验证失败即换道。
 
 **保留的硬约束（物理/正确性，非节流）**：
 - ArcticShift 429/频率：后端退避是 API 物理限制，agent 通过 supply_status 感知限流态，
@@ -258,7 +260,7 @@ round: {
 | 工具 | agent 意图 | 后端受控执行 |
 |---|---|---|
 | `vibe_expand_sub(subscription_id, subreddit, depth)` | "深挖这个已入池的 sub" | 校验在池+在名录 → pull_sub(90 天深挖) → 返回拉取统计；不在池拒绝（新增走 widen_pool）|
-| `vibe_search_probe(subscription_id, query, subreddits[], limit)` | "这词在这些 sub 能搜出什么" | 锚点 sub 内 title 搜索 → 帖入库 → 返回每 sub 命中数/新帖数（agent 决定深耕/扩词）|
+| `vibe_search_probe(subscription_id, query, subreddits[], limit)` | "这词在这些 sub 能搜出什么"（external 定向, 池外发现）| ArcticShift search_by_query 锚点搜 → 池外帖入库 → 返回每 sub 命中数/新帖数（§7.2）|
 | `vibe_widen_pool(subscription_id, n)` | "再找新 sub" | 重跑 sub_discovery（去一次性限制 → 可重复, 记 last_widen_at）→ 返回新 sub 列表 |
 | `vibe_supply_status(subscription_id)` | "当前语料/词搜/储备/限流态" | sub 池/储备分层/词搜 last_run/近 N 天新帖/ArcticShift 限流态 —— 判据③输入 |
 
@@ -276,7 +278,8 @@ agent 可调接口，执行仍走 ArcticShift 物理限流退避 + 窗口 + 幂�
 入参: subscription_id, subreddit (r/x), depth ("deep" 为主 — 7 天浅已由
      sub_discovery 首拉覆盖, expand 的用途是深挖 90 天)
 执行: 校验该 sub 已在拉取池 (sub_monitor active — 有命中证据的已有 sub)
-     → ensure_sub (幂等) → pull_sub(sub, days=90, 深挖历史窗口)
+     → ensure_sub (幂等) → pull_sub(sub, days=90) 走 fetch_subreddit_posts
+       滚动窗口深挖 (非 search_by_query 标题搜 — expand 是全量历史, probe 才是关键词)
      → 返回 {sub, pulled, new, tier, limited?}
 守卫: 不在池 → 拒绝 (err: "not in pool — 新增 sub 走 vibe_widen_pool")
      not in 名录 (sub_catalog) → 拒绝 (名录是唯一新 sub 源 — 边界一致性)
@@ -366,9 +369,10 @@ app.js               (瘦身) 渲染/事件 — 消费 agent-core 结果
 
 ### 8.2 prompt 资产化决策（用户裁决: 纯运行时资产文件, 不做 Claude skill）
 - **消费者错位论**：现有 sdGen/kwInit/kwOpt/ENG_SYS_CORE 的消费者是 **app.js 运行时 →
-  用户浏览器 → 用户 LLM key（DeepSeek 等）**，每 5min 被 agent 决策循环调用；
-  skills/ 目录（pencilplaybook 等）是 Claude Code 开发期资产。打包成 Claude skill
-  无法被页面 JS 加载去喂给 DeepSeek → **不做 skill 化**。
+  用户浏览器 → 用户 LLM key（DeepSeek 等）**，被 agent 决策循环调用（慢环 5min 轮询
+  节奏 + 事件触发——注意：5min 是"查看是否有新信号"的轮询间隔，非动作冷却；动作间
+  等待由验证门控决定，见 §5.3）；skills/ 目录（pencilplaybook 等）是 Claude Code
+  开发期资产。打包成 Claude skill 无法被页面 JS 加载去喂给 DeepSeek → **不做 skill 化**。
 - **但 prompt 必须从代码抽出**（原硬编码 app.js 字符串不可编辑/不可版本对比）：
   - sd-gen/kw-init/kw-opt/plan → `prompts/*.txt` 纯文本资产，agent-prompts.js 启动时
     fetch 加载；可独立编辑发布（不动 JS）、可版本 diff、未来可开放用户编辑（非计费类）
@@ -441,7 +445,7 @@ invalid 反馈 → sd 校准
    (WORDS_LIB_MODE=internal 库内 fts) = 冗余空转待退役; probe = **external 定向搜索**
    (ArcticShift, 池外渗透) — 与 sub_pull 互补非重复; 执行归属 mcp-server daemon 线程 +
    共享熔断 source_circuit (v2 §1.3b/§7.2)
-7. ⏳ 阶段 1 前端节奏: 先"手动跑一轮"按钮 + 决策日志可视化, 稳定后开自动慢环
+9. ⏳ 阶段 1 前端节奏: 先"手动跑一轮"按钮 + 决策日志可视化, 稳定后开自动慢环
    (待用户确认)
-8. ⏳ 代码落点: 拆 agent-core/agent-tools/agent-prompts/agent-logger 四新文件 + app.html 加引
+10. ⏳ 代码落点: 拆 agent-core/agent-tools/agent-prompts/agent-logger 四新文件 + app.html 加引
    (待用户确认)
