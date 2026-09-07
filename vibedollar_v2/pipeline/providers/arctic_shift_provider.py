@@ -64,10 +64,19 @@ def _get(url: str, timeout: int = 15, retries: int = 3, wait_sec: int = 15) -> d
         import requests  # 延迟 import (对齐 llm_scorer 模式)
 
         def _do_req(q):
+            # json() 必须在发起请求的线程内解析 — requests Response 跨线程
+            # 使用不安全 (主线程 resp.json() 曾空 body 解析失败实证 12:33 —
+            # 40 sub 全 'Expecting value char 0')
             try:
                 resp = requests.get(url, headers=_HEADERS,
                                     timeout=(timeout, timeout))
-                q.put(("resp", resp))
+                if resp.status_code == 200:
+                    try:
+                        q.put(("ok", resp.json()))
+                    except Exception as e:  # noqa: BLE001 — 解析失败
+                        q.put(("err", e))
+                    return
+                q.put(("status", resp.status_code))
             except Exception as e:  # noqa: BLE001
                 q.put(("err", e))
 
@@ -88,25 +97,21 @@ def _get(url: str, timeout: int = 15, retries: int = 3, wait_sec: int = 15) -> d
                     continue
                 print(f"    ⚠️ ArcticShift 请求失败: {type(val).__name__}: {str(val)[:80]}")
                 return None
-            resp = val
-            if resp.status_code == 429:
-                # 429 持久限流 — 快速失败 + 标记 (调用方 break 整轮)
-                _RATE_LIMITED = time.time()
-                print(f"    ⚠️ ArcticShift HTTP 429 (限流中) — 快速失败: {url[:70]}")
+            if kind == "status":
+                code = val
+                if code == 429:
+                    # 429 持久限流 — 快速失败 + 标记 (调用方 break 整轮)
+                    _RATE_LIMITED = time.time()
+                    print(f"    ⚠️ ArcticShift HTTP 429 (限流中) — 快速失败: {url[:70]}")
+                    return None
+                if code == 422 and attempt < retries - 1:
+                    backoff = 5 * (3 ** attempt)  # 5 → 15 → 30 (瞬时限流可重试)
+                    print(f"    ⚠️ ArcticShift HTTP 422 (瞬时), {backoff}s 后重试 {attempt + 1}/{retries} — {url[:200]}")
+                    time.sleep(backoff)
+                    continue
+                print(f"    ⚠️ ArcticShift HTTP {code}: {url[:200]}")
                 return None
-            if resp.status_code == 422 and attempt < retries - 1:
-                backoff = 5 * (3 ** attempt)  # 5 → 15 → 30 (瞬时限流可重试)
-                print(f"    ⚠️ ArcticShift HTTP 422 (瞬时), {backoff}s 后重试 {attempt + 1}/{retries} — {url[:200]}")
-                time.sleep(backoff)
-                continue
-            if resp.status_code != 200:
-                print(f"    ⚠️ ArcticShift HTTP {resp.status_code}: {url[:200]}")
-                return None
-            try:
-                return resp.json()
-            except Exception as e:  # noqa: BLE001 — 解析失败
-                print(f"    ⚠️ ArcticShift JSON 解析失败: {str(e)[:60]}")
-                return None
+            return val  # kind == "ok": 已解析的 dict
     return None
 
 
