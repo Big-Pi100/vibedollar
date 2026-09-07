@@ -165,6 +165,49 @@ pro 订阅 line=2×3000/30=200/天，实际稳态增量普遍 10-40/天；首日
 - 守卫：manual 词 / pooled>0 词不可见（正确性，LLM 无权限）。
 - 单动作/轮：防 LLM 连招放大，一轮一个动作 + 验证后再下一轮（这是收敛纪律，非节流）。
 
+## 5.4 决策审计日志（v2 修订 — 用户要求：每轮完整 context 记录，供分析调整）
+
+**动机**：agent 是 LLM 决策，无完整日志无法分析"为何如此判/动作是否合理/判据是否失真"、
+无法迭代 prompt 与判据。日志是 agent 核心基建，不是事后补丁——**每轮决策完整留痕**。
+
+**记录内容（一轮一条, 结构完整可回放）**：
+```
+round: {
+  ts, sid, round_no,
+  // ① 感知输入 — 完整 context (压缩前后都要):
+  world_raw: {...},            // 观察原始返回 (vibe_keywords/list_subs 全量, 未裁剪)
+  context_prompt: {sys, user}  // 实际发给 LLM 的完整 prompt (含压缩后 context)
+  // ② 思考输出:
+  llm_raw: "...",              // LLM 原始返回全文 (未解析)
+  plan: {...},                 // 解析后行动计划 (或 parse_error)
+  // ③ 行动与结果:
+  action: {...},               // 实际执行的动作 (工具/参数/守卫是否拦截)
+  action_result: {...},        // 工具返回 (MCP 响应原文)
+  // ④ 验证:
+  verify: {...},               // 动作后观察结果 (下一轮验证)
+  cost: {tokens_in, tokens_out, ms, est_usd}
+}
+```
+
+**为什么完整记录而非摘要**：
+- context 压缩规则（§4.2）是为 LLM token 预算设计的**投喂形态**；日志必须存**未压缩原始
+  世界状态** + **实际 prompt**——分析"压缩是否丢关键信号"只能靠原始 vs prompt 对比。
+- llm_raw 全文保留 → 分析 LLM 是否遵循输出契约、parse 失败时可人工回放。
+- 守卫拦截留痕（plan 说 retire 但被 manual 守卫拦）→ 分析 guard 与 LLM 判断冲突。
+
+**存储（前端为主 + 导出）**：
+- localStorage `vibedollar_agent_log_` 滚动环形缓冲（保留最近 ~200 轮/订阅, 上限保护）；
+  每轮平均 3-6KB（含 world_raw）→ 200 轮 ≈ 1MB 内, 可控。
+- **导出**：UI 一键导出 JSON（全部轮次, 含未压缩原始）→ 离线/喂分析 agent 做行为审计。
+- 分析视图（UI 或导出后）：
+  - 决策流回放（每轮 context→plan→action→verify 时间线）
+  - 动作类型分布 / 验证通过率（expand 命中率、probe 有效率）
+  - prompt 迭代对比：同信号下改 prompt 前后 plan 差异
+  - 异常定位：parse_error / guard 拦截 / no-op 连续轮
+
+**实现归属**：agent-core 内 `logger` 模块（agent-logger.js），每轮四段（感知/思考/行动/
+验证）增量写入——与 §8 结构并列；UI 渲染日志面板 + 导出按钮。
+
 ---
 
 ## 6. 行动层：工具清单（含 v2 新增供给工具）
@@ -243,6 +286,7 @@ site/js/agent/
   agent-core.js      (新) 感知/思考/行动/loop/记忆 — 纯逻辑零 DOM
   agent-tools.js     (新) MCP 工具封装 + 守卫 + 预算
   agent-prompts.js   (新) prompt 加载器 + context 组装 (TOP/SICK/ZERO/NEW30)
+  agent-logger.js    (新) 决策审计日志 — 每轮完整 context 记录 (§5.4)
   prompts/           (新) 运行时 prompt 资产 — 纯文本, 不进 JS 字符串
     sd-gen.txt       (原 sdGen sys+user)
     kw-init.txt      (原 kwInit)
@@ -274,15 +318,17 @@ app.js 渲染 agent 决策日志/动作/告警。评分快环迁 agent-core（�
 
 ## 9. 实施分期
 
-**阶段 1（最小闭环: 词面边际产出驱动扩/停词 + search_probe 反馈 + prompts 资产化迁移）**
+**阶段 1（最小闭环: 词面边际产出驱动扩/停词 + search_probe 反馈 + prompts 资产化迁移 + 审计日志）**
 - 后端: vibe_search_probe + vibe_supply_status（新增, 只暴露已有能力）
 - 前端:
   - **prompts 资产化迁移**（先做, 零行为变化）: 从 app.js 抽出 sdGen/kwInit/kwOpt/
     ENG_SYS_CORE → agent/prompts/*.txt + agent-prompts.js 加载器; 验证加载后行为不变
+  - **agent-logger 决策审计日志**（§5.4 完整 context 记录 + 导出）——阶段 1 就带,
+    分析/调优依赖它
   - agent-core 决策轮 (判据②: NEW30 命中率 → expand/retire/stop) + 记忆 + 验证
   - 扩词前先 search_probe 验证（即时反馈）; 保留 qSetupIfNeeded 兜底 + 手动按钮
 - 验收: 355 无人值守下, 词面扫净后自动停扩 (不再无限扩词), probe 指导扩词命中率可观测;
-  prompts 资产化后行为与迁移前一致 (回归)
+  prompts 资产化后行为与迁移前一致 (回归); 日志完整记录每轮 context 可回放分析
 
 **阶段 2（供给探索闭环）**: expand_sub / widen_pool 接入 (判据③ → 语料边界自动扩展);
 invalid 反馈 → sd 校准
@@ -313,7 +359,9 @@ invalid 反馈 → sd 校准
    ENG_SYS_CORE 资产化但不可编辑 (v2 §8)
 4. ✅ 节流重设计: 取消时间冷却/每日次数 (扩词 30min/扩 sub 2h/widen 24h/≤6 次全废),
    改为 验证门控 + 成本预算 + 策略切换; 仅保留物理限流 (ArcticShift 429) 且透明化 (v2 §5.3)
-5. ⏳ 阶段 1 前端节奏: 先"手动跑一轮"按钮 + 决策日志可视化, 稳定后开自动慢环
+5. ✅ 决策审计日志: 每轮完整 context (world_raw + prompt + llm_raw + action + verify) 留痕,
+   localStorage 滚动 + JSON 导出, agent-logger.js 归属 (v2 §5.4)
+6. ⏳ 阶段 1 前端节奏: 先"手动跑一轮"按钮 + 决策日志可视化, 稳定后开自动慢环
    (待用户确认)
-6. ⏳ 代码落点: 拆 agent-core/agent-tools/agent-prompts 三新文件 + app.html 加引
+7. ⏳ 代码落点: 拆 agent-core/agent-tools/agent-prompts/agent-logger 四新文件 + app.html 加引
    (待用户确认)
