@@ -201,8 +201,24 @@ def match_posts(product_id: int, kws: list[str], limit: int = SCORE_BUDGET,
                     continue  # 已评分 (含弱帖) → 跳过
                 p["kw"] = kw  # 来源词 (归因)
                 seen[pid] = p
-    return sorted(seen.values(), key=lambda x: x.get("score") or 0,
-                  reverse=True)[:limit]
+    # 2026-09-08 (P1-B 评分预算分级 — 用户裁决): title 命中 (核心短语词在
+    # 标题 — 高信号层) 优先占打分预算; body-only (loose 放宽命中) 后补。
+    # 实证: rejected 里 body-only 占 84-93% (噪音主源 — 词在正文任意位置
+    # 分散共现即中, 如宠物帖 "early 20s"+"adopted"); delivered 里 title 命中
+    # 占 38% (355) — 标题点题的候选命中率显著更高。原纯按 post_store.score
+    # (红迪热度) 截断 → 高热度噪音帖挤占预算, 真需求帖 (标题点题) 被挤出。
+    # 分级语义: 组内仍按热度排序 (行为平滑), title 组优先填满 limit,
+    # 不足再由 body-only 组按热度补足 (召回不缩水 — 只改优先级不改总量)。
+    from vibedollar_v2.pipeline.kw_utils import kw_query
+
+    def _tier_key(p: dict) -> tuple:
+        core = kw_query(p.get("kw") or "")
+        ws = [w.lower() for w in core.split() if len(w) >= 3]
+        t = (p.get("title") or "").lower()
+        hi = bool(ws) and all(w in t for w in ws)
+        return (1 if hi else 0, p.get("score") or 0)
+
+    return sorted(seen.values(), key=_tier_key, reverse=True)[:limit]
 
 
 def _lead_text(p: dict) -> str:
