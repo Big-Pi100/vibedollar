@@ -26,12 +26,30 @@
 |---|---|---|
 | sub_pull (60s) | 只拉 sub_monitor/sub_reserve 池内 sub（7/90 天） | ❌ 不能新增/指定 |
 | sub_discovery (B3, 30min) | 新订阅时产品描述 ↔ sub_catalog 注册表词法匹配 + LLM 扩 sub，**每订阅一次**（log 去重）；LLM 扩腿已 P3 停用 | ❌ 不可重触发 |
-| 词搜 (2h, ≤5 词) | word_queue 取词→锚点 sub 内 FTS | ⚠️ 间接（扩词进 queue 但 2h/5 词瓶颈） |
+| 词搜 (2h, ≤5 词) | word_queue 取词→锚点 sub 内搜；**默认 WORDS_LIB_MODE=internal（库内 fts, 零 API）→ 实测 new=0 空转**（池内帖已全量入库, 库内再捞一遍无增量） | ⚠️ 冗余待退役（库内腿）；external 定向能力归 probe（§7.2） |
 | product_match (30min) | 词驱动 FTS 匹配 post_store 存量 | ✅ 扩词后 fresh_kw 立即触发 |
 
 **ArcticShift 能力约束（代码实证）**：无纯全局搜索（search_posts 返回空）——一切搜索必须
 `subreddit=X + title=关键词` 锚定 sub 内。所以"开放搜索"= agent 决定**去哪个 sub、按什么词、
 拉多深**——这正是 LLM 的 sub 知识 + 目标判断强项，程序规则做不好。
+
+### 1.3b 两条采集链关系（用户追问定论 — 谁全量拉、谁定向搜）
+**"按 sub 全量拉"只覆盖池内, 不是 Reddit 全量**；词搜是历史遗留的另一条链:
+```
+链1 sub_pull (60s tick)  "池内全量" — sub_monitor active ~1,240 个到期 sub
+     → 每 sub 拉最新帖 (不过滤词) → post_store
+     ⚠️ 池外 sub 一概不拉 — "全量"是池内全量
+
+链2 run_word_searches (2h) 历史词驱动通道 — V3 后应退役
+     → 默认 WORDS_LIB_MODE=internal = post_store 库内 fts 再捞一遍
+     → 池内帖已全量入库, 库内再捞 = 零新增 (实测 new=0) → 空转
+     → external 模式 (ArcticShift 锚点搜) 才有价值: 能搜到池外 sub 的帖
+       → 新帖入库 + 新 sub ensure_sub 扩池 — 但被 internal 关掉
+
+结论: 采集能力矩阵 = sub_pull(池内全量, 自维持) + external 定向(池外渗透)
+     internal 词搜 = 冗余历史腿 → 待退役 (agent 化时清理)
+     probe (§7.2) = external 定向能力复活为 agent 即时驱动 — 补 sub_pull 池外盲区
+```
 
 ### 1.5 注册表保鲜事实（用户指正 — widen_pool 边界前提）
 - **sub_catalog = 全量 sub 名录**（27,591，ArcticShift `subreddits/search` 游标枚举的真实快照）——
@@ -268,14 +286,23 @@ agent 可调接口，执行仍走 ArcticShift 物理限流退避 + 窗口 + 幂�
      新增 sub 的唯一通道 = widen_pool (名录内检索 + ensure_sub 桥接)
 ```
 
-### 7.2 vibe_search_probe
+### 7.2 vibe_search_probe（external 定向搜索 — 池外发现, 与 sub_pull 池内全量互补）
 ```
 入参: subscription_id, query (词/短语), subreddits[] (≤5), limit (≤5/sub)
-执行: 每 sub search_subreddit_by_title(sub, query, limit) → 帖 upsert post_store
-     (幂等) → 返回 [{sub, found, new_into_store}]  — 不入 lead_pool
-用途: agent 扩词前验证"这词在这 sub 有没有货" — 即时反馈, 防 blind 扩词
-守卫: 物理限流中返回 limited 态 (与词搜共享 ArcticShift 预算); 无每日次数硬限 —
-     频率由 agent 决策 (probe 有真实 token/API 成本, 预算 context 让 LLM 自权衡)
+执行: 每 sub 调 ArcticShift search_by_query(sub, query) [external 模式] — 搜
+     vibedollar post_store 还没有的池外候选帖 → 帖 upsert post_store (幂等)
+     → 返回 [{sub, found, new_into_store, new_sub?}]  — 不入 lead_pool
+用途: agent 扩词前验证"这词在这些 sub 有没有货" + 池外定向探索
+     (即时反馈, 防 blind 扩词; 发现池外有货的 sub → 可 widen_pool 走名录核对入池)
+语义澄清 (用户追问定论): probe 调 ArcticShift 是**设计内** — 与 sub_pull 不重复:
+     sub_pull = 池内 (sub_monitor active ~1240) 全量拉 — 够不到池外;
+     probe    = 池外定向搜索 (external) — 补 sub_pull 的边界盲区.
+     不是 internal 词搜那种"库里再捞一遍" (零新增的空转).
+守卫: 物理限流中返回 limited 态 (与 external 通道共享 ArcticShift 预算);
+     无每日次数硬限 — 频率由 agent 决策 (probe 有真实 token/API 成本)
+执行归属: mcp-server daemon 线程 (同 _v3_immediate/_fetch_desc 模式) + 并发
+     信号量 ≤3; Arctic 429 感知走共享熔断 (source_circuit 表 — 跨进程, 非
+     模块级全局) — agent 只拿结果, 不直连 API (v2 §1 分层)
 ```
 
 ### 7.3 vibe_widen_pool
@@ -372,6 +399,7 @@ app.js 渲染 agent 决策日志/动作/告警。评分快环迁 agent-core（�
 
 **阶段 2（供给探索闭环）**: expand_sub (池内深挖) / widen_pool (名录内新增) 接入
 (判据③ → 语料深度/宽度自动扩展); **sub_catalog 月度刷新调度落地 (§7.5 — 名录保鲜前提)**;
+**internal 词搜冗余腿退役** (WORDS_LIB_MODE=internal 空转清理 — external 定向能力归 probe);
 invalid 反馈 → sd 校准
 
 **阶段 3（多订阅编排）**: 账号级目标分配; 全局 ArcticShift 预算协调; 成本核算
@@ -409,6 +437,10 @@ invalid 反馈 → sd 校准
 7. ✅ expand_sub 边界澄清: **池内深度升级, 不新增 sub** — 不在池/不在名录 → 拒绝
    (新增唯一通道 = widen_pool 名录内检索); 可拉 sub 集合 = 名录 ∪ 已入池, 无绕过名录
    的后门 (v2 §7.1)
+8. ✅ 采集链定论 (用户追问): sub_pull = 池内全量 (非 Reddit 全量); internal 词搜
+   (WORDS_LIB_MODE=internal 库内 fts) = 冗余空转待退役; probe = **external 定向搜索**
+   (ArcticShift, 池外渗透) — 与 sub_pull 互补非重复; 执行归属 mcp-server daemon 线程 +
+   共享熔断 source_circuit (v2 §1.3b/§7.2)
 7. ⏳ 阶段 1 前端节奏: 先"手动跑一轮"按钮 + 决策日志可视化, 稳定后开自动慢环
    (待用户确认)
 8. ⏳ 代码落点: 拆 agent-core/agent-tools/agent-prompts/agent-logger 四新文件 + app.html 加引
