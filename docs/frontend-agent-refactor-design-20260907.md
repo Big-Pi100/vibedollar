@@ -25,13 +25,24 @@
 | 通道 | 现状 | agent 能否影响 |
 |---|---|---|
 | sub_pull (60s) | 只拉 sub_monitor/sub_reserve 池内 sub（7/90 天） | ❌ 不能新增/指定 |
-| sub_discovery (B3, 30min) | 新订阅时产品描述匹配 sub_catalog+LLM 扩 sub，**每订阅一次**（log 去重） | ❌ 不可重触发 |
+| sub_discovery (B3, 30min) | 新订阅时产品描述 ↔ sub_catalog 注册表词法匹配 + LLM 扩 sub，**每订阅一次**（log 去重）；LLM 扩腿已 P3 停用 | ❌ 不可重触发 |
 | 词搜 (2h, ≤5 词) | word_queue 取词→锚点 sub 内 FTS | ⚠️ 间接（扩词进 queue 但 2h/5 词瓶颈） |
 | product_match (30min) | 词驱动 FTS 匹配 post_store 存量 | ✅ 扩词后 fresh_kw 立即触发 |
 
 **ArcticShift 能力约束（代码实证）**：无纯全局搜索（search_posts 返回空）——一切搜索必须
 `subreddit=X + title=关键词` 锚定 sub 内。所以"开放搜索"= agent 决定**去哪个 sub、按什么词、
 拉多深**——这正是 LLM 的 sub 知识 + 目标判断强项，程序规则做不好。
+
+### 1.5 注册表保鲜事实（用户指正 — widen_pool 边界前提）
+- **sub_catalog = 全量 sub 名录**（27,591，ArcticShift `subreddits/search` 游标枚举的真实快照）——
+  **用户定论：这是全量表，agent 不需要突破它**；sub_discovery/widen_pool 只需在注册表内
+  检索 + 决定补拉哪些进拉取池（名录 → sub_monitor 靠 ensure_sub 搭桥）。
+- **致命缺口：名录 09-03 后停更（无调度）**——`scripts/sub_catalog.py --scan` 是纯手动 CLI，
+  无 cron/月度更新。文档 backend-llm-map.md §129 自认"补齐 = 给 sub_catalog 加纯数据更新调度"。
+- **影响**：Reddit 每月新建的 sub 不在名录 → 词法匹配永远搜不到 → 冷启动/语料边界随名录老化。
+- **修正**：注册表需要的是**月度纯数据刷新**（补新 + 更新体量），不是 agent 突破边界。
+  widen_pool 的语义 = 在**刷新后的全量注册表**里重跑词法匹配（可重复，突破"每订阅一次"），
+  对欠缺 sub 补拉——名录本身不自动进拉取池，agent 做的是桥接决策（见 §7.3b）。
 
 ### 1.4 入池实证（承诺线判据失真的数据基础）
 pro 订阅 line=2×3000/30=200/天，实际稳态增量普遍 10-40/天；首日存量占比 20-68%；
@@ -68,8 +79,10 @@ pro 订阅 line=2×3000/30=200/天，实际稳态增量普遍 10-40/天；首日
 1. **agent 是"探索指挥官"，后端是"受控执行与记忆"**——拉帖方法（ArcticShift 限制、
    物理限流退避、90 天窗口、幂等去重、VPS 容量）是后端多年调优产物，agent 不直连、
    不重写，只通过新增 MCP 供给接口下意图（扩哪 sub/搜哪词/拉多深），后端受控执行并入库。
-2. **供给决策归 agent**：语料边界（sub 池）不该是"订阅时发现一次"的死水——agent 在
-   词面边际产出下降时主动触发 widen_pool / expand_sub / search_probe，像人一样持续探索。
+2. **供给决策归 agent（注册表内）**：语料边界（sub 池）不该是"订阅时发现一次"的死水——
+   agent 在词面边际产出下降时触发 widen_pool（注册表内重跑发现）/ expand_sub（深挖已有
+   sub）/ search_probe；名录本身（sub_catalog 全量 27,591）靠独立月度刷新保鲜（§7.5），
+   agent 不突破名录、只做"名录 → 拉取池"的桥接决策。
 3. **思考 ≠ 每步问 LLM**：机械动作（评分批次、库存轮询）不进思考层；只有判断决策才规划。
 4. **每次决策有即时反馈**（search_probe）：扩词前先探测命中率，不"扩了 blind 等 30min"——
    这是 agent 能收敛的关键。
@@ -92,11 +105,13 @@ pro 订阅 line=2×3000/30=200/天，实际稳态增量普遍 10-40/天；首日
          转判据③ 或诚实报告"该需求面可发现量到上限"
 判据③ 采集健康 (sub/语料边界):
    collecting_ok=false → 扩词无用 → alert
-   词面扫净但 collecting_ok → 语料边界窄 → expand_sub/widen_pool (探索新 sub)
+   词面扫净但 collecting_ok → 语料边界窄 → expand_sub (深挖已有 sub) /
+       widen_pool (注册表内重跑发现 — 见 §1.5: 不突破名录, 名录靠月度刷新保鲜)
 
 承诺线用法 (累计核算, 非每日门槛):
    预测: 当前词面命中率 × 词搜增量节奏 → 月底可达 delivered 量
-   差距归因: 词面未饱和(可扩) / 采集不足(expand_sub) / 需求物理上限(诚实报告)
+   差距归因: 词面未饱和(可扩) / 已有 sub 未深挖(expand_sub) /
+             注册表未覆盖新 sub(widen_pool + 名录月度刷新) / 需求物理上限(诚实报告)
 ```
 
 **为什么对**：判断"该不该扩词"从"今天入池够不够 line"（永远不够）改为"新词还能不能
@@ -137,7 +152,7 @@ pro 订阅 line=2×3000/30=200/天，实际稳态增量普遍 10-40/天；首日
 | NEW30 命中率高 且 stock 低 | expand_keywords（继续挖存量）|
 | NEW30 命中率骤降（新词被 F3 大量退）且 collecting_ok | 停扩词 → expand_sub/widen_pool（语料边界窄）|
 | 某 sub 命中集中但仅 7 天窗口 | expand_sub(sid, sub, depth=deep)（拉 90 天深挖）|
-| 词面扫净 + sub 池久未更新 | widen_pool（重跑 sub 发现, 突破一次性）|
+| 词面扫净 + sub 池久未更新 | widen_pool（注册表内重跑发现 — 名录经 §7.5 月度刷新后含新 sub）|
 | collecting_ok=false | alert（采集停, 扩词/扩 sub 都无用）|
 | 全部健康且有货 | wait（快环消化）|
 | 扩词前不确定 | search_probe（先探测该词在该 sub 的命中）|
@@ -260,8 +275,10 @@ agent 可调接口，执行仍走 ArcticShift 物理限流退避 + 窗口 + 幂�
 ### 7.3 vibe_widen_pool
 ```
 入参: subscription_id, n (≤10)
-执行: 重跑 sub_discovery 的 catalog 匹配 + LLM 扩 sub (expand_subreddits)
+执行: 重跑 sub_discovery 的 catalog 词法匹配 (注册表内 — 无 LLM 扩腿, P3 已停)
      → 候选 ensure_sub + 浅储备首拉 → 返回 {new_subs[]}
+语义 (用户定论 §1.5): 名录 27,591 已是全量表 — widen_pool **不突破注册表**,
+     只在其中检索 + 桥接进拉取池 (ensure_sub); 名录保鲜靠独立月度刷新 (见 §7.5)
 改动: sub_discovery_log 一次性限制 → 记 last_widen_at 供 supply_status 展示
      (无 24h 冷却硬限 — agent 在词面扫净信号下可再次 widen; 后端仅物理限流约束)
 ```
@@ -272,8 +289,25 @@ agent 可调接口，执行仍走 ArcticShift 物理限流退避 + 窗口 + 幂�
 返回: {sub_pool: {active_n, shallow_n, deep_n}, 最近 24h post_store 新帖,
       词搜: {last_run_at, pending_kw}, 储备: {deep: [sub...], shallow: [sub...]},
       近 7 天逐日 post_store 新帖 (语料增量趋势 — 判据③输入),
+      catalog: {total, last_updated_at},   ← agent 感知名录新鲜度 (是否需刷新)
       arctic: {limited: bool, retry_after?}}   ← agent 感知物理限流态
-用途: agent 区分"词窄 vs 语料边界窄 vs 采集停 vs 限流中"
+用途: agent 区分"词窄 vs 语料边界窄 vs 名录旧 vs 采集停 vs 限流中"
+```
+
+### 7.5 sub_catalog 月度刷新（用户指正：注册表保鲜 — 独立于 agent 的后端调度）
+**缺口事实**：sub_catalog（27,591 名录）09-03 建表后**停更至今**（`sub_catalog.py --scan`
+纯手动 CLI, 无调度）——Reddit 新建 sub 永不入名录 → catalog_search 永远搜不到。
+**修复 = 月度纯数据调度**（非 agent 职责, 后端维护；agent 只需感知新鲜度）：
+```
+调度: cron 每月 1 日 (或 v3_scheduler 月度段) — python scripts/sub_catalog.py
+      --scan --min 5000
+执行: ArcticShift subreddits/search 游标翻页 — 增量优先: --after 只拉
+      created_utc > 上次 max 的新建 sub (补新) + 更新存量体量
+成本: 纯数据 (无 LLM); 增量模式请求数可控 (与全量 27,591 相比只拉月度新增)
+产出: 新 sub 入名录 → catalog_search 可命中 → agent widen_pool 词法重跑能发现
+      → ensure_sub 进拉取池
+落地: ① 确认 sub_catalog.py 增量模式 (--after 断点) ② 加 cron/月度调度
+     ③ supply_status 暴露 last_updated_at (agent 在名录过期时 alert, 不自行刷)
 ```
 
 ---
@@ -330,8 +364,8 @@ app.js 渲染 agent 决策日志/动作/告警。评分快环迁 agent-core（�
 - 验收: 355 无人值守下, 词面扫净后自动停扩 (不再无限扩词), probe 指导扩词命中率可观测;
   prompts 资产化后行为与迁移前一致 (回归); 日志完整记录每轮 context 可回放分析
 
-**阶段 2（供给探索闭环）**: expand_sub / widen_pool 接入 (判据③ → 语料边界自动扩展);
-invalid 反馈 → sd 校准
+**阶段 2（供给探索闭环）**: expand_sub / widen_pool 接入 (判据③ → 注册表内语料边界
+自动扩展); **sub_catalog 月度刷新调度落地 (§7.5 — 名录保鲜前提)**; invalid 反馈 → sd 校准
 
 **阶段 3（多订阅编排）**: 账号级目标分配; 全局 ArcticShift 预算协调; 成本核算
 
@@ -361,7 +395,11 @@ invalid 反馈 → sd 校准
    改为 验证门控 + 成本预算 + 策略切换; 仅保留物理限流 (ArcticShift 429) 且透明化 (v2 §5.3)
 5. ✅ 决策审计日志: 每轮完整 context (world_raw + prompt + llm_raw + action + verify) 留痕,
    localStorage 滚动 + JSON 导出, agent-logger.js 归属 (v2 §5.4)
-6. ⏳ 阶段 1 前端节奏: 先"手动跑一轮"按钮 + 决策日志可视化, 稳定后开自动慢环
+6. ✅ 供给边界定论: sub_catalog 27,591 是全量名录 — widen_pool **不突破注册表**,
+   只在其中检索 + ensure_sub 桥接进拉取池; 名录 09-03 后停更是缺口 → 补**月度纯数据
+   刷新调度** (§7.5, 独立于 agent 的后端维护); supply_status 暴露 catalog.last_updated_at
+   (v2 §1.5/§7.3/§7.5)
+7. ⏳ 阶段 1 前端节奏: 先"手动跑一轮"按钮 + 决策日志可视化, 稳定后开自动慢环
    (待用户确认)
-7. ⏳ 代码落点: 拆 agent-core/agent-tools/agent-prompts/agent-logger 四新文件 + app.html 加引
+8. ⏳ 代码落点: 拆 agent-core/agent-tools/agent-prompts/agent-logger 四新文件 + app.html 加引
    (待用户确认)
