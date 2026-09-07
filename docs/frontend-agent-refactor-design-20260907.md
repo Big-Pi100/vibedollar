@@ -239,7 +239,7 @@ round: {
 ### 6.2 后端新增 MCP 供给工具（v2 核心 — 规格见 §7）
 | 工具 | agent 意图 | 后端受控执行 |
 |---|---|---|
-| `vibe_expand_sub(subscription_id, subreddit, depth=shallow/deep)` | "深挖这个 sub" | ensure_sub + pull_sub（7/90 天窗口, 幂等, 限流, 入 post_store）→ 返回拉取统计 |
+| `vibe_expand_sub(subscription_id, subreddit, depth)` | "深挖这个已入池的 sub" | 校验在池+在名录 → pull_sub(90 天深挖) → 返回拉取统计；不在池拒绝（新增走 widen_pool）|
 | `vibe_search_probe(subscription_id, query, subreddits[], limit)` | "这词在这些 sub 能搜出什么" | 锚点 sub 内 title 搜索 → 帖入库 → 返回每 sub 命中数/新帖数（agent 决定深耕/扩词）|
 | `vibe_widen_pool(subscription_id, n)` | "再找新 sub" | 重跑 sub_discovery（去一次性限制 → 可重复, 记 last_widen_at）→ 返回新 sub 列表 |
 | `vibe_supply_status(subscription_id)` | "当前语料/词搜/储备/限流态" | sub 池/储备分层/词搜 last_run/近 N 天新帖/ArcticShift 限流态 —— 判据③输入 |
@@ -253,13 +253,19 @@ agent 可调接口，执行仍走 ArcticShift 物理限流退避 + 窗口 + 幂�
 
 ## 7. 后端新增接口规格（供后端实施）
 
-### 7.1 vibe_expand_sub
+### 7.1 vibe_expand_sub（池内深度升级 — 不新增 sub）
 ```
-入参: subscription_id, subreddit (r/x), depth ("shallow"|"deep")
-执行: ensure_sub (sub_monitor active) → pull_sub(sub, days=7|90, 冷启动窗口)
+入参: subscription_id, subreddit (r/x), depth ("deep" 为主 — 7 天浅已由
+     sub_discovery 首拉覆盖, expand 的用途是深挖 90 天)
+执行: 校验该 sub 已在拉取池 (sub_monitor active — 有命中证据的已有 sub)
+     → ensure_sub (幂等) → pull_sub(sub, days=90, 深挖历史窗口)
      → 返回 {sub, pulled, new, tier, limited?}
-守卫: 该 sub 不在池 → 允许 (agent 扩展语料边界); ArcticShift 物理限流中 → 返回
-     {limited: true, retry_after} — agent 感知后暂停该动作, 非代码每日次数硬限
+守卫: 不在池 → 拒绝 (err: "not in pool — 新增 sub 走 vibe_widen_pool")
+     not in 名录 (sub_catalog) → 拒绝 (名录是唯一新 sub 源 — 边界一致性)
+     ArcticShift 物理限流中 → 返回 {limited: true, retry_after} — agent 感知后暂停
+用途: 某 sub 命中集中但仅 7 天窗口 (浅储备) → 升级 90 天深挖 (判据③场景)
+语义 (用户定论): expand_sub 只操作"已入池"的 sub — 不提供绕过名录的后门;
+     新增 sub 的唯一通道 = widen_pool (名录内检索 + ensure_sub 桥接)
 ```
 
 ### 7.2 vibe_search_probe
@@ -364,8 +370,9 @@ app.js 渲染 agent 决策日志/动作/告警。评分快环迁 agent-core（�
 - 验收: 355 无人值守下, 词面扫净后自动停扩 (不再无限扩词), probe 指导扩词命中率可观测;
   prompts 资产化后行为与迁移前一致 (回归); 日志完整记录每轮 context 可回放分析
 
-**阶段 2（供给探索闭环）**: expand_sub / widen_pool 接入 (判据③ → 注册表内语料边界
-自动扩展); **sub_catalog 月度刷新调度落地 (§7.5 — 名录保鲜前提)**; invalid 反馈 → sd 校准
+**阶段 2（供给探索闭环）**: expand_sub (池内深挖) / widen_pool (名录内新增) 接入
+(判据③ → 语料深度/宽度自动扩展); **sub_catalog 月度刷新调度落地 (§7.5 — 名录保鲜前提)**;
+invalid 反馈 → sd 校准
 
 **阶段 3（多订阅编排）**: 账号级目标分配; 全局 ArcticShift 预算协调; 成本核算
 
@@ -399,6 +406,9 @@ app.js 渲染 agent 决策日志/动作/告警。评分快环迁 agent-core（�
    只在其中检索 + ensure_sub 桥接进拉取池; 名录 09-03 后停更是缺口 → 补**月度纯数据
    刷新调度** (§7.5, 独立于 agent 的后端维护); supply_status 暴露 catalog.last_updated_at
    (v2 §1.5/§7.3/§7.5)
+7. ✅ expand_sub 边界澄清: **池内深度升级, 不新增 sub** — 不在池/不在名录 → 拒绝
+   (新增唯一通道 = widen_pool 名录内检索); 可拉 sub 集合 = 名录 ∪ 已入池, 无绕过名录
+   的后门 (v2 §7.1)
 7. ⏳ 阶段 1 前端节奏: 先"手动跑一轮"按钮 + 决策日志可视化, 稳定后开自动慢环
    (待用户确认)
 8. ⏳ 代码落点: 拆 agent-core/agent-tools/agent-prompts/agent-logger 四新文件 + app.html 加引
