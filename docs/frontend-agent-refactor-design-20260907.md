@@ -1,16 +1,49 @@
-# 前端 Agent 化重构设计 v2：感知→思考→行动闭环 + 供给决策归 agent（2026-09-07）
+# vibedollar Agent 化设计 v2：感知→思考→行动闭环 + 供给决策归 agent（2026-09-07）
 
-> 用户裁决链：①"缝缝补补不行，要重构前端为真正 agent（观察→思考→行动→观察→重复）"
+> 用户裁决链：①"缝缝补补不行，要重构为真正 agent（观察→思考→行动→观察→重复）"
 > ②"承诺线作为核心目标驱动有问题——第一天存量匹配量最大，之后只剩增量小流，日线判据失真"
 > ③"后端能力是否限制 agent？也许直接开放搜索/sub 拉取、post_store 由 agent 驱动才是好主意"
 > ④（v2 定稿）"同意分层：agent 决策在现有后端基础上给接口——拉帖方法已是 ArcticShift
 > 限制 + VPS 容量综合权衡的产物"
-> 本文 = v2 完整设计（目标模型修正 + 供给工具层 + 探索-验证闭环 + 后端接口规格）。
+> ⑤（v3 修订 — 执行载体变更）"先完善 vibedollar-skill 和后端适配，用本地 agent 验证，
+> 然后再做前端化——前端直接接上 vibedollar-skill 就能用，只需前端适配"
+> 本文 = v2 完整设计（目标模型修正 + 供给工具层 + 探索-验证闭环 + 后端接口规格），
+> v3 修订：**领域层（vibedollar-skill）优先开发与验证，前端为最终部署形态**。
+
+---
+
+## 0. 执行载体定位（v3 修订：vibedollar-skill 是领域层真相）
+
+**架构认识**：本文所有 agent 设计（目标模型/判据/工具/决策表/日志）是**领域层**内容——
+与"跑在本地 agent 还是浏览器"无关。v3 起按用户裁决，领域层载体 = **vibedollar-skill**
+（独立仓库 `Big-Pi100/vibedollar-skill`，本地权威副本 `E:\vibedollar\publish\vibedollar-skill`
+submodule；`E:\vibedollar-skill-pub` 是过时副本勿用）。
+
+```
+┌─ 领域层 (vibedollar-skill) — 本文档的设计内容落地于此, 先开发先验证 ─┐
+│  SKILL.md              工具契约 + agent 引导 ("agent 是 tuner" 叙事)    │
+│  scripts/lead_agent.py headless agent loop (现: 纯评分; 待扩为完整决策)  │
+│  scripts/*.md          prompt 资产 (judge_prompt.md 已有; 待加 plan)     │
+│  → 本地 agent 跑 lead_agent.py + 用户 LLM key 对 355 dogfood 验证        │
+└──────────────────────────────────────────────────────────────────────┘
+        │ 契约一致
+┌─ 后端适配 (v2 §6.2/§7 的 4 新接口) — 领域层的地基 ─────────────────────┐
+│  vibe_search_probe / vibe_supply_status (阶段1)                        │
+│  vibe_expand_sub / vibe_widen_pool       (阶段2) + 名录月度刷新         │
+└──────────────────────────────────────────────────────────────────────┘
+        │ 验证成熟后
+┌─ 前端化 (最后) — 只做运行时适配 ──────────────────────────────────────┐
+│  加载同一 skill 契约 + 浏览器运行时 (Agent 循环内核: 自研轻量或 pi)      │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+**为什么 v3 这个顺序对**：领域逻辑（判据/工具/prompt/决策收敛）是真正难点与迭代主体，
+本地 agent 验证迭代成本最低（无浏览器/构建/部署耦合）；验证成熟后前端只是换运行时。
+v2 文档中"前端代码结构/拆文件"等章节相应降级为"最终部署形态参考"（§8 标注）。
 
 ---
 
 ## 1. 现状诊断（两份只读调查 + 入池实证）
-
 ### 1.1 可继承基础设施（~70%）
 引擎调用（engChatText/Json 三协议+超时）、MCP 封装（call/mcpCallOnce 429 重试+预算+并发≤3）、
 缓存（wbCache/kwCache/sessionStorage 持久化+订阅守卫）、评分队列（qWorkerLoop+qGate+qMutexOwn）、
@@ -348,67 +381,57 @@ agent 可调接口，执行仍走 ArcticShift 物理限流退避 + 窗口 + 幂�
 
 ---
 
-## 8. 前端代码结构重构（含 prompt 资产化 — 用户裁决 a: 纯运行时资产文件）
+## 8. 前端代码结构（v3 标注：**最终部署形态参考** — 领域逻辑见 §0 vibedollar-skill，此处为浏览器运行时适配的落地结构）
 
-### 8.1 结构
+> v3 修订：本节不再是"第一步要做的前端重构"，而是"领域层验证成熟后，前端只做运行时适配
+> 时的目标结构"。§8.2 的 prompt 资产化决策同理——prompt 资产实际落在 vibedollar-skill 的
+> scripts/*.md（本地 agent 与前端共用同一份），前端加载方式见下。
+
+### 8.1 结构（前端运行时适配形态）
 ```
 site/js/agent/
-  agent-core.js      (新) 感知/思考/行动/loop/记忆 — 纯逻辑零 DOM
-  agent-tools.js     (新) MCP 工具封装 + 守卫 + 预算
-  agent-prompts.js   (新) prompt 加载器 + context 组装 (TOP/SICK/ZERO/NEW30)
-  agent-logger.js    (新) 决策审计日志 — 每轮完整 context 记录 (§5.4)
-  prompts/           (新) 运行时 prompt 资产 — 纯文本, 不进 JS 字符串
-    sd-gen.txt       (原 sdGen sys+user)
-    kw-init.txt      (原 kwInit)
-    kw-opt.txt       (原 kwOpt + NEW30 边际产出段)
-    plan.txt         (新: agent 决策轮系统提示 — 目标模型/纪律/行动契约)
-    score-core.txt   (原 ENG_SYS_CORE — 计费契约, 前端只读展示, 不可改)
+  agent-runtime.js   (新) Agent 循环内核绑定 (自研轻量 或 pi-agent-core browser 构建)
+  vibe-tools.js      (新) vibe_* MCP 工具封装 + 守卫 + 预算 (schema 与 skill 契约一致)
+  vibe-session.js    (新) localStorage session 适配
+  vibe-prompts.js    (新) 加载 skill 的 scripts/*.md + context 组装 (TOP/SICK/ZERO/NEW30)
   mcp-client.js      (沿用) 传输层
-app.js               (瘦身) 渲染/事件 — 消费 agent-core 结果
+app.js               (瘦身) 渲染/事件 — 消费 agent-runtime 结果
 ```
 
-### 8.2 prompt 资产化决策（用户裁决: 纯运行时资产文件, 不做 Claude skill）
-- **消费者错位论**：现有 sdGen/kwInit/kwOpt/ENG_SYS_CORE 的消费者是 **app.js 运行时 →
-  用户浏览器 → 用户 LLM key（DeepSeek 等）**，被 agent 决策循环调用（慢环 5min 轮询
-  节奏 + 事件触发——注意：5min 是"查看是否有新信号"的轮询间隔，非动作冷却；动作间
-  等待由验证门控决定，见 §5.3）；skills/ 目录（pencilplaybook 等）是 Claude Code
-  开发期资产。打包成 Claude skill 无法被页面 JS 加载去喂给 DeepSeek → **不做 skill 化**。
-- **但 prompt 必须从代码抽出**（原硬编码 app.js 字符串不可编辑/不可版本对比）：
-  - sd-gen/kw-init/kw-opt/plan → `prompts/*.txt` 纯文本资产，agent-prompts.js 启动时
-    fetch 加载；可独立编辑发布（不动 JS）、可版本 diff、未来可开放用户编辑（非计费类）
-  - score-core.txt（ENG_SYS_CORE）**仅资产化不开放编辑**——绑定计费，改它就是改计费
-    契约，前端只读引用（红线：不信任用户可改评分标准）
-- **与 Claude skill 的关系（明确不做双份）**：如需开发期复现方法论（营销舰队建订阅
-  调试等），直接读 prompts/*.txt 即可——不建同步副本，避免维护漂移。
+### 8.2 prompt 资产化决策（用户裁决 a: 纯运行时资产文件, 不做 Claude skill）
+- **消费者错位论**：sdGen/kwInit/kwOpt/ENG_SYS_CORE 的消费者是运行时 LLM（用户 key
+  直连 DeepSeek），不是 Claude Code → 不做 Claude skill。
+- **v3 修正落点**：prompt 资产统一放 **vibedollar-skill/scripts/*.md**（本地 lead_agent.py
+  与前端 vibe-prompts.js 加载同一份——单源免漂移）；前端 fetch 加载。
+- ENG_SYS_CORE（评分契约）资产化但不可编辑——绑定计费，改它=改计费契约，只读引用。
 
-### 8.3 agent-core 接口
+### 8.3 agent-runtime 接口
 对外暴露 `agentTick()`（一轮: 感知→规划→行动→验证）与 `agentState`（只读渲染源）；
-app.js 渲染 agent 决策日志/动作/告警。评分快环迁 agent-core（统一节流与预算）。
+app.js 渲染 agent 决策日志/动作/告警。评分快环迁 agent-runtime（统一节流与预算）。
 
 ---
 
-## 9. 实施分期
+## 9. 实施分期（v3 修订：领域层优先本地验证 → 后端适配 → 前端化）
 
-**阶段 1（最小闭环: 词面边际产出驱动扩/停词 + search_probe 反馈 + prompts 资产化迁移 + 审计日志）**
-- 后端: vibe_search_probe + vibe_supply_status（新增, 只暴露已有能力）
-- 前端:
-  - **prompts 资产化迁移**（先做, 零行为变化）: 从 app.js 抽出 sdGen/kwInit/kwOpt/
-    ENG_SYS_CORE → agent/prompts/*.txt + agent-prompts.js 加载器; 验证加载后行为不变
-  - **agent-logger 决策审计日志**（§5.4 完整 context 记录 + 导出）——阶段 1 就带,
-    分析/调优依赖它
-  - agent-core 决策轮 (判据②: NEW30 命中率 → expand/retire/stop) + 记忆 + 验证
-  - 扩词前先 search_probe 验证（即时反馈）; 保留 qSetupIfNeeded 兜底 + 手动按钮
-- 验收: 355 无人值守下, 词面扫净后自动停扩 (不再无限扩词), probe 指导扩词命中率可观测;
-  prompts 资产化后行为与迁移前一致 (回归); 日志完整记录每轮 context 可回放分析
+**阶段 A（本轮目标 — 领域层 + 后端适配, 本地 agent 验证）**
+- **A1 后端适配**: mcp_server 新增 `vibe_search_probe` + `vibe_supply_status`
+  （只暴露已有能力, 执行受控; 规格见 §7.2/§7.4）
+- **A2 vibedollar-skill 完善**:
+  - SKILL.md: 工具表加 2 新工具 + agent 决策引导段 (判据②③ / 验证门控叙事)
+  - lead_agent.py: 纯评分 loop → 完整决策 loop (感知 supply_status → 判据②③ →
+    probe 验证 → 扩/停词 → 验证); 决策 prompt 资产 (scripts/plan.md, judge_prompt.md 旁)
+  - 决策审计日志 (每轮 context 记录, §5.4 落地为 lead_agent 的 --log 输出)
+- **A3 本地验证 (355 dogfood)**: 本机跑 lead_agent.py + 用户 LLM key, 迭代 skill
+  直到收敛 (词面扫净自动停扩 / probe 指导扩词 / 日志可回放) — 不碰前端
+- 验收: 355 无人值守词表/sub 面随反馈演化; 决策日志完整可分析
 
-**阶段 2（供给探索闭环）**: expand_sub (池内深挖) / widen_pool (名录内新增) 接入
-(判据③ → 语料深度/宽度自动扩展); **sub_catalog 月度刷新调度落地 (§7.5 — 名录保鲜前提)**;
-**internal 词搜冗余腿退役** (WORDS_LIB_MODE=internal 空转清理 — external 定向能力归 probe);
-invalid 反馈 → sd 校准
+**阶段 B（供给探索闭环, 本地验证通过后）**: expand_sub / widen_pool 接入 skill
+(判据③); sub_catalog 月度刷新落地; internal 词搜退役; invalid 反馈 → sd 校准
 
-**阶段 3（多订阅编排）**: 账号级目标分配; 全局 ArcticShift 预算协调; 成本核算
+**阶段 C（前端化 — 最后, 只做运行时适配）**: 前端接同一 skill 契约 (§8),
+Agent 循环内核自研轻量或接 pi; 快环/UI 沿用
 
-**阶段 4（可选）**: 真 function-calling 多轮; 决策审计面板
+**阶段 D（可选）**: 多订阅编排; 全局 ArcticShift 预算; function-calling 多轮; 审计面板
 
 ---
 
@@ -418,34 +441,27 @@ invalid 反馈 → sd 校准
 - ArcticShift 风暴 → 物理限流态经 supply_status 透明给 agent, 限流中 agent 暂停该动作
   (后端退避不 bypass); 无代码每日次数硬限
 - 成本 → 预算余额进决策 context (LLM 自权衡); probe 比 blind 扩词更省 (失败前置)
-- prompts 资产化回归 → 迁移前后跑同一输入对比输出 (文本 diff)
-- 回归 → agent-core 纯逻辑, DOM/快环不动; 355 dogfood 观察 24h 词表/语料自动演化
-- 验证方法 → 355 自订阅: 记录 probe 命中率 → 扩词 → pipeline 轮后验证, 对比手动时代收敛速度
+- **领域层先行降低集成风险** → 逻辑先在本地 agent (lead_agent.py) 验证收敛, 前端只是
+  换运行时; 避免"未验证的领域逻辑捆上浏览器/构建"
+- 回归 → 本地验证阶段 DOM/快环不涉及; 355 dogfood 观察词表/sub 面自动演化
+- 验证方法 → 355 自订阅: lead_agent 决策日志回放 (每轮 context→plan→action→verify),
+  记录 probe 命中率 → 扩词 → pipeline 轮后验证, 对比手动时代收敛速度
 
 ---
 
-## 11. 定稿记录（v2 收口 — 已裁决项）
+## 11. 定稿记录（v3 收口 — 已裁决项）
 1. ✅ 目标模型: 承诺线只做累计核算, 判据 = 词面边际产出 (NEW30 命中率) + 采集健康 (v2 §3)
 2. ✅ 供给决策归 agent: 新增 4 个 MCP 供给接口, 后端受控执行 (v2 §6.2/§7);
-   阶段 1 先做 vibe_search_probe + vibe_supply_status
-3. ✅ prompts 资产化: 纯运行时资产文件 agent/prompts/*.txt, 不做 Claude skill;
-   ENG_SYS_CORE 资产化但不可编辑 (v2 §8)
-4. ✅ 节流重设计: 取消时间冷却/每日次数 (扩词 30min/扩 sub 2h/widen 24h/≤6 次全废),
-   改为 验证门控 + 成本预算 + 策略切换; 仅保留物理限流 (ArcticShift 429) 且透明化 (v2 §5.3)
-5. ✅ 决策审计日志: 每轮完整 context (world_raw + prompt + llm_raw + action + verify) 留痕,
-   localStorage 滚动 + JSON 导出, agent-logger.js 归属 (v2 §5.4)
-6. ✅ 供给边界定论: sub_catalog 27,591 是全量名录 — widen_pool **不突破注册表**,
-   只在其中检索 + ensure_sub 桥接进拉取池; 名录 09-03 后停更是缺口 → 补**月度纯数据
-   刷新调度** (§7.5, 独立于 agent 的后端维护); supply_status 暴露 catalog.last_updated_at
-   (v2 §1.5/§7.3/§7.5)
-7. ✅ expand_sub 边界澄清: **池内深度升级, 不新增 sub** — 不在池/不在名录 → 拒绝
-   (新增唯一通道 = widen_pool 名录内检索); 可拉 sub 集合 = 名录 ∪ 已入池, 无绕过名录
-   的后门 (v2 §7.1)
-8. ✅ 采集链定论 (用户追问): sub_pull = 池内全量 (非 Reddit 全量); internal 词搜
-   (WORDS_LIB_MODE=internal 库内 fts) = 冗余空转待退役; probe = **external 定向搜索**
-   (ArcticShift, 池外渗透) — 与 sub_pull 互补非重复; 执行归属 mcp-server daemon 线程 +
-   共享熔断 source_circuit (v2 §1.3b/§7.2)
-9. ⏳ 阶段 1 前端节奏: 先"手动跑一轮"按钮 + 决策日志可视化, 稳定后开自动慢环
-   (待用户确认)
-10. ⏳ 代码落点: 拆 agent-core/agent-tools/agent-prompts/agent-logger 四新文件 + app.html 加引
-   (待用户确认)
+   阶段 A1 先做 vibe_search_probe + vibe_supply_status
+3. ✅ prompt 资产化: 纯运行时资产文件 (不做 Claude skill); **v3 落点 = vibedollar-skill
+   scripts/*.md 单源** (本地 lead_agent 与前端共用); ENG_SYS_CORE 只读不可编辑 (v2 §8.2)
+4. ✅ 节流重设计: 取消时间冷却/每日次数, 改 验证门控 + 成本预算 + 策略切换;
+   仅物理限流 (ArcticShift 429) 透明化 (v2 §5.3)
+5. ✅ 决策审计日志: 每轮完整 context 留痕 (§5.4) — 阶段 A 落地为 lead_agent --log
+6. ✅ 供给边界定论: sub_catalog 27,591 全量名录, widen_pool 不突破; 名录月度刷新 (v2 §1.5/§7.5)
+7. ✅ expand_sub 边界: 池内深度升级不新增; 可拉 sub = 名录 ∪ 已入池 (v2 §7.1)
+8. ✅ 采集链定论: sub_pull 池内全量; internal 词搜冗余待退役; probe = external 定向
+   (v2 §1.3b/§7.2)
+9. ✅ **v3 执行载体 (用户裁决⑤)**: 领域层 = vibedollar-skill 优先开发+本地验证,
+   后端适配先行, 前端最后只做运行时适配 (§0/§9)
+10. ⏳ 阶段 A 开工细节: A1 后端接口先行 or A2 skill 判据先行 (待用户确认启动顺序)
