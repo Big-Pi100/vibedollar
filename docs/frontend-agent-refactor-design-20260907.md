@@ -46,11 +46,11 @@ pro 订阅 line=2×3000/30=200/天，实际稳态增量普遍 10-40/天；首日
 ┌─────────────────────────────────────────────────────────────┐
 │  Agent 核心 (前端, 新) — 纯逻辑零 DOM                          │
 │                                                             │
-│  感知 observe() → 思考 plan() → 行动 act() → 观察 verify()     │
-│  ↑____________________ 重复（收敛/冷却/记忆）________________↓  │
+│  感知 observe() → 思考 plan() → 行动 act() → 验证 verify()     │
+│  ↑________________ 重复 (验证门控/策略切换/记忆) _____________↑  │
 │                                                             │
 │  双环: 快环=评分机械消费(复用)   慢环=决策轮(5min+事件)          │
-│  记忆: localStorage agent_<sid> (动作/结果/冷却/noop 计数)      │
+│  记忆: localStorage agent_<sid> (动作/expect/结果/策略轮转)     │
 └──────────────┬──────────────────────────────┬───────────────┘
                │ 观察 (MCP 读)                 │ 行动 (MCP 写)
                ▼                              ▼
@@ -59,20 +59,22 @@ pro 订阅 line=2×3000/30=200/天，实际稳态增量普遍 10-40/天；首日
     │  post_store 语料  │◄─入库──  │  供给执行器:               │
     │  sub 池/储备分层   │          │   expand_sub / search_probe│
     │  product_keywords │          │   / widen_pool / 词搜排期   │
-    │  lead_pool 候选    │          │  (ArcticShift 限流+窗口+    │
+    │  lead_pool 候选    │          │  (ArcticShift 物理限流+窗口+ │
     └──────────────────┘          │   幂等去重+VPS 容量预算)     │
                                   └──────────────────────────┘
 ```
 
 **关键原则（v2 定稿）**：
 1. **agent 是"探索指挥官"，后端是"受控执行与记忆"**——拉帖方法（ArcticShift 限制、
-   限流退避、90 天窗口、幂等去重、VPS 容量）是后端多年调优产物，agent 不直连、不重写，
-   只通过新增 MCP 供给接口下意图（扩哪 sub/搜哪词/拉多深），后端受控执行并入库。
+   物理限流退避、90 天窗口、幂等去重、VPS 容量）是后端多年调优产物，agent 不直连、
+   不重写，只通过新增 MCP 供给接口下意图（扩哪 sub/搜哪词/拉多深），后端受控执行并入库。
 2. **供给决策归 agent**：语料边界（sub 池）不该是"订阅时发现一次"的死水——agent 在
    词面边际产出下降时主动触发 widen_pool / expand_sub / search_probe，像人一样持续探索。
 3. **思考 ≠ 每步问 LLM**：机械动作（评分批次、库存轮询）不进思考层；只有判断决策才规划。
 4. **每次决策有即时反馈**（search_probe）：扩词前先探测命中率，不"扩了 blind 等 30min"——
    这是 agent 能收敛的关键。
+5. **无人类节奏节流（v2 修订）**：取消时间冷却/每日次数——agent 以验证门控 + 成本预算 +
+   策略切换运行，物理限流（ArcticShift 429）是唯一硬等待，且通过 supply_status 感知透明。
 
 ---
 
@@ -140,9 +142,28 @@ pro 订阅 line=2×3000/30=200/天，实际稳态增量普遍 10-40/天；首日
 | 全部健康且有货 | wait（快环消化）|
 | 扩词前不确定 | search_probe（先探测该词在该 sub 的命中）|
 
-### 5.3 纪律
-单动作/轮；冷却（扩词 30min / 扩 sub 2h / widen 24h）；词源必须 sd；
-守卫优先级高于 LLM（manual/pooled 词不可见）；成本 ≤6 扩词/日。
+### 5.3 节流原则（v2 修订：取消人类节奏冷却，改为 agent 语义门控）
+
+用户裁决：冷却（扩词 30min/扩 sub 2h/widen 24h）与每日次数上限是"防人类连点"的设计，
+**不符合 agent 目标驱动运行要求——全部取消**。替换为三层 agent 语义机制：
+
+1. **验证门控（替代时间冷却）**：动作后**等结果**（不是等时钟）——扩词后等下一轮
+   pipeline 统计该词命中（~30min 是数据延迟，不是冷却）；结果有效 → 立即继续同方向；
+   无效（命中率未升/被 F3 退）→ 立即切换策略。**agent 永不停摆等待，只在等数据时
+   转去做其他订阅/其他动作类型**（多订阅并行消化等待窗）。
+2. **成本预算（替代每日次数）**：扩词/扩 sub/probe 每次有真实成本（用户 LLM token +
+   ArcticShift 请求）。agent 决策 context 注入**预算余额**（账号 credit / 本月已用），
+   由 LLM 自行权衡"这个动作值不值"——不是代码拍死"每日 ≤6"。预算用尽 → 降级为
+   probe/观察，不扩词。
+3. **策略切换（替代 noop 降频暂停）**：连续无效不是"暂停该订阅"，是**切换行动类型**
+   （expand 无效 → probe 别词 → widen_pool → expand_sub 深挖 → 最终诚实报告
+   "该需求面可发现量到上限"）。每个动作带 `expect`（可验证预期），验证失败即换道。
+
+**保留的硬约束（物理/正确性，非节流）**：
+- ArcticShift 429/频率：后端退避是 API 物理限制，agent 通过 supply_status 感知限流态，
+  限流中不发起供给动作（probe/expand/widen），恢复后继续——不是"冷却"，是"物理等待"。
+- 守卫：manual 词 / pooled>0 词不可见（正确性，LLM 无权限）。
+- 单动作/轮：防 LLM 连招放大，一轮一个动作 + 验证后再下一轮（这是收敛纪律，非节流）。
 
 ---
 
@@ -151,8 +172,8 @@ pro 订阅 line=2×3000/30=200/天，实际稳态增量普遍 10-40/天；首日
 ### 6.1 前端工具封装（MCP 现有 + 新增）
 | 工具 | 底层 | 守卫 |
 |---|---|---|
-| observe.* (subs/health/keywords/history) | vibe_* 读 | — |
-| act.expand_keywords(sid, add[]) | vibe_keyword_add_batch | 每日≤6；去重；kw_type 白名单 |
+| observe.* (subs/health/keywords/history/supply) | vibe_* 读 | — |
+| act.expand_keywords(sid, add[]) | vibe_keyword_add_batch | 去重；kw_type 白名单；预算余额内（无每日次数硬限）|
 | act.retire_keywords(sid, weak[]) | vibe_keyword_remove force | 仅 auto 且 (pooled=0 或 avg≤-6)；manual 拒 |
 | act.calibrate_sd(sid, sd) | vibe_sd_update | 阶段 2 |
 | act.score_batch(sid) | claim→LLM→submit | 预算/节流/守卫（快环复用）|
@@ -162,12 +183,13 @@ pro 订阅 line=2×3000/30=200/天，实际稳态增量普遍 10-40/天；首日
 |---|---|---|
 | `vibe_expand_sub(subscription_id, subreddit, depth=shallow/deep)` | "深挖这个 sub" | ensure_sub + pull_sub（7/90 天窗口, 幂等, 限流, 入 post_store）→ 返回拉取统计 |
 | `vibe_search_probe(subscription_id, query, subreddits[], limit)` | "这词在这些 sub 能搜出什么" | 锚点 sub 内 title 搜索 → 帖入库 → 返回每 sub 命中数/新帖数（agent 决定深耕/扩词）|
-| `vibe_widen_pool(subscription_id, n)` | "再找新 sub" | 重跑 sub_discovery（去掉一次性 log 限制, 记 re-discovery 时间戳）→ 返回新 sub 列表 |
-| `vibe_supply_status(subscription_id)` | "当前语料/词搜/储备状态" | sub 池/储备分层/词搜 last_run/近 N 天新帖 —— 判据③输入 |
+| `vibe_widen_pool(subscription_id, n)` | "再找新 sub" | 重跑 sub_discovery（去一次性限制 → 可重复, 记 last_widen_at）→ 返回新 sub 列表 |
+| `vibe_supply_status(subscription_id)` | "当前语料/词搜/储备/限流态" | sub 池/储备分层/词搜 last_run/近 N 天新帖/ArcticShift 限流态 —— 判据③输入 |
 
 **后端边界声明**：这些工具只把**已有能力**（ensure_sub/pull_sub/sub_discovery/词搜）暴露为
-agent 可调接口，执行仍走 ArcticShift 限流退避 + 窗口 + 幂等 + VPS 容量预算（不改拉取方法本身）。
-widen_pool 需小改 sub_discovery（去"每订阅一次"限制 → 可重复 + 冷却）。
+agent 可调接口，执行仍走 ArcticShift 物理限流退避 + 窗口 + 幂等 + VPS 容量预算（不改拉取
+方法本身）。**无每日次数硬限**——供给频率由 agent 目标驱动 + 后端物理限流态共同决定
+（限流中工具返回限流态, agent 感知后暂停该动作, 非代码拍死次数）。
 
 ---
 
@@ -177,9 +199,9 @@ widen_pool 需小改 sub_discovery（去"每订阅一次"限制 → 可重复 + 
 ```
 入参: subscription_id, subreddit (r/x), depth ("shallow"|"deep")
 执行: ensure_sub (sub_monitor active) → pull_sub(sub, days=7|90, 冷启动窗口)
-     → 返回 {sub, pulled, new, tier}
-守卫: 该 sub 不在池 → 允许 (agent 扩展语料边界); ArcticShift 429 → 队列退避
-     每订阅每日 expand 上限 (防风暴, 如 5)
+     → 返回 {sub, pulled, new, tier, limited?}
+守卫: 该 sub 不在池 → 允许 (agent 扩展语料边界); ArcticShift 物理限流中 → 返回
+     {limited: true, retry_after} — agent 感知后暂停该动作, 非代码每日次数硬限
 ```
 
 ### 7.2 vibe_search_probe
@@ -188,7 +210,8 @@ widen_pool 需小改 sub_discovery（去"每订阅一次"限制 → 可重复 + 
 执行: 每 sub search_subreddit_by_title(sub, query, limit) → 帖 upsert post_store
      (幂等) → 返回 [{sub, found, new_into_store}]  — 不入 lead_pool
 用途: agent 扩词前验证"这词在这 sub 有没有货" — 即时反馈, 防 blind 扩词
-守卫: 每订阅 probe 每日 ≤10 次; 与词搜共享 ArcticShift 限流预算
+守卫: 物理限流中返回 limited 态 (与词搜共享 ArcticShift 预算); 无每日次数硬限 —
+     频率由 agent 决策 (probe 有真实 token/API 成本, 预算 context 让 LLM 自权衡)
 ```
 
 ### 7.3 vibe_widen_pool
@@ -196,7 +219,8 @@ widen_pool 需小改 sub_discovery（去"每订阅一次"限制 → 可重复 + 
 入参: subscription_id, n (≤10)
 执行: 重跑 sub_discovery 的 catalog 匹配 + LLM 扩 sub (expand_subreddits)
      → 候选 ensure_sub + 浅储备首拉 → 返回 {new_subs[]}
-改动: sub_discovery_log 一次性限制 → 记 last_widen_at, agent 触发可重复 (24h 冷却)
+改动: sub_discovery_log 一次性限制 → 记 last_widen_at 供 supply_status 展示
+     (无 24h 冷却硬限 — agent 在词面扫净信号下可再次 widen; 后端仅物理限流约束)
 ```
 
 ### 7.4 vibe_supply_status
@@ -204,8 +228,9 @@ widen_pool 需小改 sub_discovery（去"每订阅一次"限制 → 可重复 + 
 入参: subscription_id
 返回: {sub_pool: {active_n, shallow_n, deep_n}, 最近 24h post_store 新帖,
       词搜: {last_run_at, pending_kw}, 储备: {deep: [sub...], shallow: [sub...]},
-      近 7 天逐日 post_store 新帖 (语料增量趋势 — 判据③输入)}
-用途: agent 区分"词窄 vs 语料边界窄 vs 采集停"
+      近 7 天逐日 post_store 新帖 (语料增量趋势 — 判据③输入),
+      arctic: {limited: bool, retry_after?}}   ← agent 感知物理限流态
+用途: agent 区分"词窄 vs 语料边界窄 vs 采集停 vs 限流中"
 ```
 
 ---
@@ -269,12 +294,14 @@ invalid 反馈 → sd 校准
 ---
 
 ## 10. 风险与验证
-- LLM 决策失控 → 单动作/轮 + 守卫硬过滤 + 冷却 + noop 降频 (四层)
-- ArcticShift 风暴 → 所有供给工具共享后端限流预算 + 每日上限 (不 bypass 现有退避)
-- 成本 → 决策 LLM 仅信号触发; probe 比 blind 扩词更省 (失败前置)
+- LLM 决策失控 → 单动作/轮 + 守卫硬过滤（正确性）+ 验证门控（每动作 expect 校验）+
+  策略切换（连续无效换行动类型, 非暂停）——四层防护, 无时间冷却
+- ArcticShift 风暴 → 物理限流态经 supply_status 透明给 agent, 限流中 agent 暂停该动作
+  (后端退避不 bypass); 无代码每日次数硬限
+- 成本 → 预算余额进决策 context (LLM 自权衡); probe 比 blind 扩词更省 (失败前置)
 - prompts 资产化回归 → 迁移前后跑同一输入对比输出 (文本 diff)
 - 回归 → agent-core 纯逻辑, DOM/快环不动; 355 dogfood 观察 24h 词表/语料自动演化
-- 验证方法 → 355 自订阅: 记录 probe 命中率 → 扩词 → 30min 后验证, 对比手动时代收敛速度
+- 验证方法 → 355 自订阅: 记录 probe 命中率 → 扩词 → pipeline 轮后验证, 对比手动时代收敛速度
 
 ---
 
@@ -284,7 +311,9 @@ invalid 反馈 → sd 校准
    阶段 1 先做 vibe_search_probe + vibe_supply_status
 3. ✅ prompts 资产化: 纯运行时资产文件 agent/prompts/*.txt, 不做 Claude skill;
    ENG_SYS_CORE 资产化但不可编辑 (v2 §8)
-4. ⏳ 阶段 1 前端节奏: 先"手动跑一轮"按钮 + 决策日志可视化, 稳定后开自动慢环
+4. ✅ 节流重设计: 取消时间冷却/每日次数 (扩词 30min/扩 sub 2h/widen 24h/≤6 次全废),
+   改为 验证门控 + 成本预算 + 策略切换; 仅保留物理限流 (ArcticShift 429) 且透明化 (v2 §5.3)
+5. ⏳ 阶段 1 前端节奏: 先"手动跑一轮"按钮 + 决策日志可视化, 稳定后开自动慢环
    (待用户确认)
-5. ⏳ 代码落点: 拆 agent-core/agent-tools/agent-prompts 三新文件 + app.html 加引
+6. ⏳ 代码落点: 拆 agent-core/agent-tools/agent-prompts 三新文件 + app.html 加引
    (待用户确认)
