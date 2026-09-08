@@ -1,4 +1,4 @@
-# vibedollar Agent 化设计 v2：感知→思考→行动闭环 + 供给决策归 agent（2026-09-07）
+# vibedollar Agent 化设计 v2：感知→思考→行动闭环 + 供给决策归 agent（2026-09-07，v2.1 修订 2026-09-08）
 
 > 用户裁决链：①"缝缝补补不行，要重构为真正 agent（观察→思考→行动→观察→重复）"
 > ②"承诺线作为核心目标驱动有问题——第一天存量匹配量最大，之后只剩增量小流，日线判据失真"
@@ -7,12 +7,22 @@
 > 限制 + VPS 容量综合权衡的产物"
 > ⑤（v3 修订 — 执行载体变更）"先完善 vibedollar-skill 和后端适配，用本地 agent 验证，
 > 然后再做前端化——前端直接接上 vibedollar-skill 就能用，只需前端适配"
-> 本文 = v2 完整设计（目标模型修正 + 供给工具层 + 探索-验证闭环 + 后端接口规格），
-> v3 修订：**领域层（vibedollar-skill）优先开发与验证，前端为最终部署形态**。
+> ⑥（v2.1 修订 — 服务端自动退役收归 agent）"F3 零命中退役——收归 agent，服务端只做
+> 数据统计返回给 agent，由 agent 做决定；F2 深负退役——也交还给 agent；consume_feedback
+> 降权，做数据返回给 agent。这些都应该作为健康数据返回给 agent，然后告诉 agent 这些
+> 数据的含义。"
+> ⑦（v2.1 修订 — 交付驱动闭环）"当全部 irrelevant 的时候，还是没有交付驱动，没告诉
+> agent 任务没完成，它也没有换方向重新生词、搜索、评分，决定下一步继续循环还是退出
+> 循环，整个流程完全断的，目标完全没有达成。"
+> 本文 = v2 完整设计（目标模型修正 + 供给工具层 + 探索-验证闭环 + 后端接口规格）；
+> v2.1 修订（2026-09-08）：**决策权 100% 归 agent（含退役），服务端只做数据统计与状态
+> 记录；决策循环由交付目标驱动，任务未达成时 agent 必须换方向（生词→搜索→评分→再判）
+> 直到达成或穷尽后诚实报告，而非评完即停**。v3 修订：领域层（vibedollar-skill）优先
+> 开发与验证，前端为最终部署形态。
 
 ---
 
-## 0. 执行载体定位（v3 修订：vibedollar-skill 是领域层真相）
+## 0. 执行载体定位（v3 修订：vibedollar-skill 是领域层真相；v2.1：宿主 agent 驱动，skill 不嵌 agent）
 
 **架构认识**：本文所有 agent 设计（目标模型/判据/工具/决策表/日志）是**领域层**内容——
 与"跑在本地 agent 还是浏览器"无关。v3 起按用户裁决，领域层载体 = **vibedollar-skill**
@@ -21,21 +31,28 @@ submodule；`E:\vibedollar-skill-pub` 是过时副本勿用）。
 
 ```
 ┌─ 领域层 (vibedollar-skill) — 本文档的设计内容落地于此, 先开发先验证 ─┐
-│  SKILL.md              工具契约 + agent 引导 ("agent 是 tuner" 叙事)    │
-│  scripts/lead_agent.py headless agent loop (现: 纯评分; 待扩为完整决策)  │
-│  scripts/*.md          prompt 资产 (judge_prompt.md 已有; 待加 plan)     │
-│  → 本地 agent 跑 lead_agent.py + 用户 LLM key 对 355 dogfood 验证        │
+│  SKILL.md              工具契约 + 交付驱动决策循环引导 (宿主 agent 读它执行) │
+│  scripts/*.md          prompt 资产 (sd_gen/kw_init/kw_opt/eng_sys_core/judge) │
+│  scripts/*.py          纯执行器 (score_batch/mcp — 无自调度无决策)            │
+│  → 宿主 agent (任何 LLM agent) 读 SKILL.md + 用户 LLM key 对 345/355 dogfood │
+│    验证: 感知→交付目标判定→评分→retire→重生成词面→probe→继续/穷尽退出        │
 └──────────────────────────────────────────────────────────────────────┘
         │ 契约一致
-┌─ 后端适配 (v2 §6.2/§7 的 4 新接口) — 领域层的地基 ─────────────────────┐
-│  vibe_search_probe / vibe_supply_status (阶段1)                        │
+┌─ 后端适配 (v2 §6.2/§7 的 4 新接口 + v2.1 服务端零决策) ────────────────┐
+│  vibe_search_probe / vibe_supply_status (阶段1 — 已完成)               │
 │  vibe_expand_sub / vibe_widen_pool       (阶段2) + 名录月度刷新         │
+│  F3/F2/decide_kw 自动退役 → 停用, 只统计返回 (阶段 A1.5 — v2.1)         │
 └──────────────────────────────────────────────────────────────────────┘
         │ 验证成熟后
 ┌─ 前端化 (最后) — 只做运行时适配 ──────────────────────────────────────┐
 │  加载同一 skill 契约 + 浏览器运行时 (Agent 循环内核: 自研轻量或 pi)      │
 └──────────────────────────────────────────────────────────────────────┘
 ```
+
+**执行载体定论（v2.1）**：SKILL.md 不内嵌自包含 agent（无 lead_agent.py 循环）——
+**宿主 agent 读 SKILL.md 的决策循环引导 + 健康数据语义表，自己当决策引擎**；
+scripts/*.py 是纯执行器（批量评分等机械动作）；scripts/*.md 是 prompt 资产。
+这样同一份 SKILL.md 既能被本地宿主 agent 用，也能被将来前端浏览器运行时加载。
 
 **为什么 v3 这个顺序对**：领域逻辑（判据/工具/prompt/决策收敛）是真正难点与迭代主体，
 本地 agent 验证迭代成本最低（无浏览器/构建/部署耦合）；验证成熟后前端只是换运行时。
@@ -143,18 +160,30 @@ pro 订阅 line=2×3000/30=200/天，实际稳态增量普遍 10-40/天；首日
 
 ---
 
-## 3. 目标模型（v2 修正：承诺线只做累计核算，不是每日门槛）
+## 3. 目标模型（v2 修正 + v2.1 交付驱动：承诺线只做累计核算；交付目标驱动循环）
 
 **核心修正**：把"今日入池 ≥ 日线"（供给端达不到的交付折算）拆成三条独立判据，
-承诺线退为**月度累计进度核算**：
+承诺线退为**月度累计进度核算**；**循环是否继续/退出由交付目标驱动，不是"评完即停"**
+（v2.1 裁决⑦ — 全部 irrelevant ≠ 任务完成，agent 必须知道自己离目标多远、换方向直到
+达成或穷尽，流程不能断）：
+
+```
+主判据 0 — 交付目标达成度 (循环驱动器, v2.1 新增):
+    目标: 本月 delivered 累计 → 承诺量 (quota 换算, 见 health.line / quota 累计口径)
+    达成度 = delivered_this_month / 本月承诺
+    - 达成/超额 → wait (快环消化即可)
+    - 未达成 → 判定差距来源 (判据①②③), 选择一个动作, 动作后 verify:
+        差距缩小 → 继续同方向; 无变化 → 换方向 (生词→搜索→评分→再判)
+    - 所有方向穷尽仍无 relevant → 诚实报告 (可发现量到上限), 而非静默停摆
+```
 
 ```
 判据① 可立即交付量 (评分压力): stock(new+sent) > 0 → 快环消化 (已有, 无变化)
 判据② 词面边际产出 (扩词判据, 核心新增):
    近 30 天新扩词的命中率 (hit>0 占比) 与产出趋势
      高 → 词面未饱和, 存量还能挖 → 扩词有效 (继续探索)
-     低 (新词大量 0 命中被 F3 退役) → 词面已扫净 → 停扩词,
-         转判据③ 或诚实报告"该需求面可发现量到上限"
+     低 (新词大量 0 命中, 或评分全 irrelevant) → 词面错误或扫净 → retire 噪声词
+         后重生成词面 (sd→kw_init/kw_opt) 或转判据③; 不是直接"到上限"报告
 判据③ 采集健康 (sub/语料边界):
    collecting_ok=false → 扩词无用 → alert
    词面扫净但 collecting_ok → 语料边界窄 → expand_sub (深挖已有 sub) /
@@ -162,13 +191,16 @@ pro 订阅 line=2×3000/30=200/天，实际稳态增量普遍 10-40/天；首日
 
 承诺线用法 (累计核算, 非每日门槛):
    预测: 当前词面命中率 × 词搜增量节奏 → 月底可达 delivered 量
-   差距归因: 词面未饱和(可扩) / 已有 sub 未深挖(expand_sub) /
-             注册表未覆盖新 sub(widen_pool + 名录月度刷新) / 需求物理上限(诚实报告)
+   差距归因: 词面未饱和(可扩) / 词面错误(全 irrelevant → 重生成) / 已有 sub 未深挖
+             (expand_sub) / 注册表未覆盖新 sub(widen_pool + 名录月度刷新) /
+             需求物理上限(诚实报告 — 仅在上述方向都试过之后)
 ```
 
 **为什么对**：判断"该不该扩词"从"今天入池够不够 line"（永远不够）改为"新词还能不能
-带来新命中"——可测：F3 已在退役 0 命中新词，`新词 30 天命中率` 是现成的边际产出信号。
-词面扫净后新词 0 命中率上升 → agent 自动停扩词、转向扩 sub/维持采集/如实报告。
+带来新命中"——可测：`新词 30 天命中率` 是现成的边际产出信号。词面扫净后新词 0 命中率
+上升 → agent 自动停扩词、转向扩 sub/维持采集/如实报告。**v2.1 补充**：命中率低分两种
+——零命中（词表达在语料不存在 → 换词/probe）与全 irrelevant（词表达存在但匹配的是
+噪声 → retire 后重生成词面），agent 必须区分，不能把"词生成错了"当成"需求到头了"。
 
 ---
 
@@ -194,20 +226,41 @@ pro 订阅 line=2×3000/30=200/天，实际稳态增量普遍 10-40/天；首日
 
 ### 5.1 输出行动计划（单一动作）
 ```json
-{"action": "expand_keywords|retire_keywords|expand_sub|widen_pool|search_probe|wait|alert",
- "target": {...}, "reason": "...", "expect": "扩后 30min 观察新词命中率"}
+{"action": "score_batch|expand_keywords|regenerate_keywords|retire_keywords|expand_sub|widen_pool|search_probe|wait|alert|report_exhausted",
+ "target": {...}, "reason": "...", "expect": "评分后 delivered 增长 / 新词一轮后命中 / 退役后停止入噪"}
 ```
 
-### 5.2 决策表（v2：判据②③驱动，非日线）
+- `regenerate_keywords`（v2.1 新增）：词面清空或大量 retire 后交付仍缺 → sd（缺失先
+  sd_gen）→ kw_init 重新推导词面 → add。**词错→重生成，不是"到上限"报告**。
+- `report_exhausted`（v2.1 明示退出）：唯一允许停的动作 — 交付未达成但
+  评分→retire→重生成→probe→expand_sub/widen_pool 方向已依序穷尽且 verify 无改善。
+- `score_batch` 是快环动作（评池消化），与决策动作同层可并列出现在轮内，但一轮
+  只推进**一个**方向性动作（收敛纪律）。
+
+### 5.2 决策表（v2.1：交付目标驱动 + 判据②③，非日线）
+
+循环入口先问主判据 0：**交付目标达成了吗？** 达成 → wait；未达成 → 按下列信号选
+**一个动作**；每轮 verify 后回到主判据 0 再判（继续循环 or 方向穷尽才退出）。
+
 | 观察信号 | 决策 |
 |---|---|
+| 交付未达成 且 stock(new+sent)>0 | score_batch（快环消化，先评池）|
+| 评分结果：某词 0 delivered + ≥2 irrelevant（invalid_sample 佐证跨主题垃圾）| retire_keywords（vibe_keyword_remove force — 决策归 agent，不等服务端）|
+| 词面清空/大量 retire 后 交付仍缺 | **重新生词**：sd 缺失→sd_gen；kw_init 从 sd 推导新词面 → add（v2.1：词错→重生成，不是"到上限"）|
+| 新词仍 0 命中 | search_probe 验证表达在目标 sub 有无帖子 → 换词/换 sub |
 | NEW30 命中率高 且 stock 低 | expand_keywords（继续挖存量）|
-| NEW30 命中率骤降（新词被 F3 大量退）且 collecting_ok | 停扩词 → expand_sub/widen_pool（语料边界窄）|
+| NEW30 命中率骤降 且 collecting_ok | 停扩词 → expand_sub/widen_pool（语料边界窄）|
 | 某 sub 命中集中但仅 7 天窗口 | expand_sub(sid, sub, depth=deep)（拉 90 天深挖）|
 | 词面扫净 + sub 池久未更新 | widen_pool（注册表内重跑发现 — 名录经 §7.5 月度刷新后含新 sub）|
 | collecting_ok=false | alert（采集停, 扩词/扩 sub 都无用）|
-| 全部健康且有货 | wait（快环消化）|
+| 交付达成/超额 且无缺口 | wait（快环消化）|
 | 扩词前不确定 | search_probe（先探测该词在该 sub 的命中）|
+
+**退出条件（v2.1 明示 — 唯一允许停的路径）**：交付未达成，但 agent 已依次尝试
+评分→retire→重生成词面→probe→expand_sub/widen_pool（在工具可用范围内）且每步
+verify 无改善 → 才诚实报告"该需求面可发现量到上限 / 语料边界受限"，并记录已试
+方向供分析。**任何一步之前都不允许静默停摆**——每轮必须以"继续循环 or 穷尽退出"
+收尾，不许"评完就走"。
 
 ### 5.3 节流原则（v2 修订：取消人类节奏冷却，改为 agent 语义门控）
 
@@ -216,16 +269,17 @@ pro 订阅 line=2×3000/30=200/天，实际稳态增量普遍 10-40/天；首日
 
 1. **验证门控（替代时间冷却）**：动作后**等结果**（不是等时钟）——扩词后等下一轮
    pipeline 统计该词命中（~30min 是数据延迟，不是冷却）；结果有效 → 立即继续同方向；
-   无效（命中率未升/被 F3 退）→ 立即切换策略。**agent 永不停摆等待，只在等数据时
-   转去做其他订阅/其他动作类型**（多订阅并行消化等待窗）。
+   无效（命中率未升 / 评分仍全 irrelevant）→ 立即切换策略。**agent 永不停摆等待，
+   只在等数据时转去做其他订阅/其他动作类型**（多订阅并行消化等待窗）。
 2. **成本预算（替代每日次数）**：扩词/扩 sub/probe 每次有真实成本（用户 LLM token +
    ArcticShift 请求）。agent 决策 context 注入**预算余额**（账号 credit / 本月已用），
    由 LLM 自行权衡"这个动作值不值"——不是代码拍死"每日 ≤6"。预算用尽 → 降级为
    probe/观察，不扩词。
 3. **策略切换（替代 noop 降频暂停）**：连续无效不是"暂停该订阅"，是**切换行动类型**
-   （expand_keywords 无效 → probe 别词 → widen_pool 扩 sub 面 → expand_sub 深挖已有
-   sub → 最终诚实报告"该需求面可发现量到上限"）。每个动作带 `expect`（可验证预期），
-   验证失败即换道。
+   （score 全 irrelevant → retire 噪声词 → 重生成词面（sd→kw_init）→ probe 别词 →
+   widen_pool 扩 sub 面 → expand_sub 深挖已有 sub → 全部穷尽才诚实报告）。每个动作带
+   `expect`（可验证预期），验证失败即换道。**换道链以交付目标是否达成为准绳，不是
+   以"有没有可评的池"为准**。
 
 **保留的硬约束（物理/正确性，非节流）**：
 - ArcticShift 429/频率：后端退避是 API 物理限制，agent 通过 supply_status 感知限流态，
@@ -233,7 +287,7 @@ pro 订阅 line=2×3000/30=200/天，实际稳态增量普遍 10-40/天；首日
 - 守卫：manual 词 / pooled>0 词不可见（正确性，LLM 无权限）。
 - 单动作/轮：防 LLM 连招放大，一轮一个动作 + 验证后再下一轮（这是收敛纪律，非节流）。
 
-## 5.4 决策审计日志（v2 修订 — 用户要求：每轮完整 context 记录，供分析调整）
+### 5.4 决策审计日志（v2 修订 — 用户要求：每轮完整 context 记录，供分析调整）
 
 **动机**：agent 是 LLM 决策，无完整日志无法分析"为何如此判/动作是否合理/判据是否失真"、
 无法迭代 prompt 与判据。日志是 agent 核心基建，不是事后补丁——**每轮决策完整留痕**。
@@ -275,6 +329,30 @@ round: {
 
 **实现归属**：agent-core 内 `logger` 模块（agent-logger.js），每轮四段（感知/思考/行动/
 验证）增量写入——与 §8 结构并列；UI 渲染日志面板 + 导出按钮。
+
+### 5.5 健康数据语义（v2.1 — 服务端只做统计返回，但必须告诉 agent 每个字段的含义）
+
+裁决⑥：自动退役（F3/F2/decide_kw）收归 agent 后，服务端的职责变成"把事实统计成
+健康数据返回给 agent"——**同时文档/接口必须解释每个字段代表什么、agent 该据此做
+什么决定**（否则 agent 拿到数字不知道含义，等于没给数据）。服务端不再有"自动执行"
+的退役/扩词/降权生效逻辑，只保留：
+
+| 数据 | 服务端统计口径（返回） | 含义 → agent 决定 |
+|---|---|---|
+| `hit_count` | FTS 在语料中匹配到帖子数 | 该词表达在语料里**存不存在**：0 = 表达不存在/无人这么发 → 换词或 probe 验证，不直接判死 |
+| `n_pooled` | 该词进池候选数 | 词拉到的候选量；`hit>0 但 n_pooled=0` 说明匹配没进池（守卫/去重）→ 查原因 |
+| `n_rejected` / `invalid_sample` | 该词候选被判 irrelevant 的累计 + 典型评语 | **词质量**：0 delivered + ≥2 rejected 且 invalid_sample 跨主题 → 噪声词 → agent retire |
+| `avg_score` | 降权分（consume_feedback 只**聚合记录** irrelevant 反馈，-3/条，钳 -30）| **评分反馈信号**（不是 hit 率）：越负 = 被拒越多 → agent 判断 retire/重生成；**服务端不据它自动退役** |
+| `query_count` | 该词被检索次数 | 观测充分度：qc<3 的数据不足以判退休（防单次误杀）|
+| `created_at` | 词加入时间 | NEW30 分组：近 30 天新词命中率 = 判据②输入 |
+| 0 命中词列表 | 服务端只列出（不退役）| agent 决定：换词 / probe / 保留观察 |
+| `delivered` / quota 累计 | 交付进度 | 主判据 0：目标达成度 → 继续循环 or 换方向 or 穷尽退出 |
+
+**服务端零决策原则（v2.1 明示）**：上表所有字段服务端只负责**统计并如实返回**，
+不附带任何"自动动作"——不加词、不停词、不退役、不生效降权（降权分只是记录评分
+反馈的聚合，供 agent 读取判断）。**扩词/停用/退役/换方向全部是 agent 的决定**，
+经 `vibe_keyword_add/remove` + `vibe_opt_log` 显式执行。文档与接口注释负责把
+"每个数字的含义 + 它该触发什么思考"写清楚，让 agent 拿到健康数据就能决策。
 
 ---
 
@@ -401,8 +479,8 @@ app.js               (瘦身) 渲染/事件 — 消费 agent-runtime 结果
 ### 8.2 prompt 资产化决策（用户裁决 a: 纯运行时资产文件, 不做 Claude skill）
 - **消费者错位论**：sdGen/kwInit/kwOpt/ENG_SYS_CORE 的消费者是运行时 LLM（用户 key
   直连 DeepSeek），不是 Claude Code → 不做 Claude skill。
-- **v3 修正落点**：prompt 资产统一放 **vibedollar-skill/scripts/*.md**（本地 lead_agent.py
-  与前端 vibe-prompts.js 加载同一份——单源免漂移）；前端 fetch 加载。
+- **v3 修正落点**：prompt 资产统一放 **vibedollar-skill/scripts/*.md**（宿主 agent
+  读 SKILL.md 引用加载、前端 fetch 加载同一份——单源免漂移）；ENG_SYS_CORE 只读不可编辑。
 - ENG_SYS_CORE（评分契约）资产化但不可编辑——绑定计费，改它=改计费契约，只读引用。
 
 ### 8.3 agent-runtime 接口
@@ -411,25 +489,34 @@ app.js 渲染 agent 决策日志/动作/告警。评分快环迁 agent-runtime�
 
 ---
 
-## 9. 实施分期（v3 修订：领域层优先本地验证 → 后端适配 → 前端化）
+## 9. 实施分期（v3 修订：领域层优先本地验证 → 后端适配 → 前端化；v2.1 修订：服务端零决策 + 交付驱动）
 
 **阶段 A（本轮目标 — 领域层 + 后端适配, 本地 agent 验证）**
 - **A1 后端适配**: mcp_server 新增 `vibe_search_probe` + `vibe_supply_status`
-  （只暴露已有能力, 执行受控; 规格见 §7.2/§7.4）
-- **A2 vibedollar-skill 完善**:
-  - SKILL.md: 工具表加 2 新工具 + agent 决策引导段 (判据②③ / 验证门控叙事)
-  - lead_agent.py: 纯评分 loop → 完整决策 loop (感知 supply_status → 判据②③ →
-    probe 验证 → 扩/停词 → 验证); 决策 prompt 资产 (scripts/plan.md, judge_prompt.md 旁)
-  - 决策审计日志 (每轮 context 记录, §5.4 落地为 lead_agent 的 --log 输出)
-- **A3 本地验证 (355 dogfood)**: 本机跑 lead_agent.py + 用户 LLM key, 迭代 skill
-  直到收敛 (词面扫净自动停扩 / probe 指导扩词 / 日志可回放) — 不碰前端
-- 验收: 355 无人值守词表/sub 面随反馈演化; 决策日志完整可分析
+  （只暴露已有能力, 执行受控; 规格见 §7.2/§7.4）✅ 已完成
+- **A1.5 服务端自动退役收归 agent（v2.1 新增, 裁决⑥）**: 停用服务端自动执行——
+  F3 零命中退役（pipeline 轮后）、F2 深负退役（daily）、decide_kw retire（daily）→
+  全部改为**只统计返回**（0 命中词列表 / avg_score 降权分随 vibe_keywords 返回）；
+  consume_feedback 只做聚合记录不再驱动自动动作；修复 decide_kw 语义 bug
+  （avg_score 降权分被当 hit 率误 retire —— docs/decide-kw-avg-semantics-bug-20260908.md）
+- **A2 vibedollar-skill 完善（v2.1 修订）**:
+  - SKILL.md: 工具表加 2 新工具 + **交付驱动决策循环节**（主判据 0 目标达成度 →
+    决策表 → verify → 继续/穷尽退出）+ **健康数据语义表**（§5.5 落地为 SKILL.md
+    字段含义说明）+ prompt 资产（sd_gen/kw_init/kw_opt/eng_sys_core → scripts/*.md）
+  - 执行载体 = 宿主 agent 读 SKILL.md 驱动（非内嵌 lead_agent.py — 裁决: skill 不嵌
+    自包含 agent, scripts 是纯执行器）
+  - 决策审计日志（每轮 context 记录, §5.4 落地为 agent 侧审计文件）
+- **A3 本地验证 (345/355 dogfood)**: 干净上下文 agent 跑完整循环——感知 → 交付目标
+  判定 → 评分 → retire 噪声词 → sd/kw 重生成 → probe → 继续/退出; 迭代 skill 直到
+  **交付目标达成或方向穷尽后诚实报告**（不许评完即停）
+- 验收: 无人值守词表随评分反馈演化; 决策日志完整可回放; 全 irrelevant 时 agent
+  自动换方向（重生成词面）而非停摆
 
 **阶段 B（供给探索闭环, 本地验证通过后）**: expand_sub / widen_pool 接入 skill
 (判据③); sub_catalog 月度刷新落地; internal 词搜退役; invalid 反馈 → sd 校准
 
 **阶段 C（前端化 — 最后, 只做运行时适配）**: 前端接同一 skill 契约 (§8),
-Agent 循环内核自研轻量或接 pi; 快环/UI 沿用
+Agent 循环内核自研轻量或接 pi; 快环/UI 沿用; prompt 资产 fetch scripts/*.md 单源化
 
 **阶段 D（可选）**: 多订阅编排; 全局 ArcticShift 预算; function-calling 多轮; 审计面板
 
@@ -441,27 +528,37 @@ Agent 循环内核自研轻量或接 pi; 快环/UI 沿用
 - ArcticShift 风暴 → 物理限流态经 supply_status 透明给 agent, 限流中 agent 暂停该动作
   (后端退避不 bypass); 无代码每日次数硬限
 - 成本 → 预算余额进决策 context (LLM 自权衡); probe 比 blind 扩词更省 (失败前置)
-- **领域层先行降低集成风险** → 逻辑先在本地 agent (lead_agent.py) 验证收敛, 前端只是
-  换运行时; 避免"未验证的领域逻辑捆上浏览器/构建"
-- 回归 → 本地验证阶段 DOM/快环不涉及; 355 dogfood 观察词表/sub 面自动演化
-- 验证方法 → 355 自订阅: lead_agent 决策日志回放 (每轮 context→plan→action→verify),
+- **领域层先行降低集成风险** → 逻辑先在本地 agent（宿主读 SKILL.md 驱动）验证收敛,
+  前端只是换运行时; 避免"未验证的领域逻辑捆上浏览器/构建"
+- 回归 → 本地验证阶段 DOM/快环不涉及; 345/355 dogfood 观察词面/sub 面随反馈演化
+- **交付驱动防停摆（v2.1）** → 每轮以"继续循环 or 穷尽退出"收尾; 全 irrelevant 时
+  自动换方向（retire → sd/kw 重生成 → probe）, 唯一停止路径 = 方向穷尽后诚实报告
+- 验证方法 → 自订阅 dogfood: agent 决策日志回放 (每轮 context→plan→action→verify),
   记录 probe 命中率 → 扩词 → pipeline 轮后验证, 对比手动时代收敛速度
 
 ---
 
-## 11. 定稿记录（v3 收口 — 已裁决项）
-1. ✅ 目标模型: 承诺线只做累计核算, 判据 = 词面边际产出 (NEW30 命中率) + 采集健康 (v2 §3)
+## 11. 定稿记录（v2.1 收口 — 已裁决项）
+1. ✅ 目标模型: 承诺线只做累计核算, 判据 = 词面边际产出 (NEW30 命中率) + 采集健康 (v2 §3);
+   **v2.1 加主判据 0 = 交付目标达成度驱动循环** (§3)
 2. ✅ 供给决策归 agent: 新增 4 个 MCP 供给接口, 后端受控执行 (v2 §6.2/§7);
-   阶段 A1 先做 vibe_search_probe + vibe_supply_status
+   阶段 A1 先做 vibe_search_probe + vibe_supply_status — 已完成
 3. ✅ prompt 资产化: 纯运行时资产文件 (不做 Claude skill); **v3 落点 = vibedollar-skill
-   scripts/*.md 单源** (本地 lead_agent 与前端共用); ENG_SYS_CORE 只读不可编辑 (v2 §8.2)
+   scripts/*.md 单源** (宿主 agent 与前端共用); ENG_SYS_CORE 只读不可编辑 (v2 §8.2) —
+   sd_gen/kw_init/kw_opt/eng_sys_core 已资产化 (2026-09-08)
 4. ✅ 节流重设计: 取消时间冷却/每日次数, 改 验证门控 + 成本预算 + 策略切换;
    仅物理限流 (ArcticShift 429) 透明化 (v2 §5.3)
-5. ✅ 决策审计日志: 每轮完整 context 留痕 (§5.4) — 阶段 A 落地为 lead_agent --log
+5. ✅ 决策审计日志: 每轮完整 context 留痕 (§5.4) — 宿主 agent 侧审计文件落地
 6. ✅ 供给边界定论: sub_catalog 27,591 全量名录, widen_pool 不突破; 名录月度刷新 (v2 §1.5/§7.5)
 7. ✅ expand_sub 边界: 池内深度升级不新增; 可拉 sub = 名录 ∪ 已入池 (v2 §7.1)
 8. ✅ 采集链定论: sub_pull 池内全量; internal 词搜冗余待退役; probe = external 定向
    (v2 §1.3b/§7.2)
 9. ✅ **v3 执行载体 (用户裁决⑤)**: 领域层 = vibedollar-skill 优先开发+本地验证,
    后端适配先行, 前端最后只做运行时适配 (§0/§9)
-10. ⏳ 阶段 A 开工细节: A1 后端接口先行 or A2 skill 判据先行 (待用户确认启动顺序)
+10. ✅ **v2.1 服务端零决策 (用户裁决⑥)**: F3/F2/decide_kw 自动退役全部收归 agent;
+    服务端只统计返回健康数据 + 文档解释字段含义 (§5.5); consume_feedback 只聚合记录;
+    扩词/停用/退役全经 agent 显式执行
+11. ✅ **v2.1 交付驱动闭环 (用户裁决⑦)**: 主判据 0 目标达成度; 全 irrelevant → retire →
+    重生成词面 (sd→kw_init) → probe → 继续; 唯一停止 = 方向穷尽后诚实报告; 流程不断
+12. ⏳ 待执行: A1.5 服务端退役逻辑停用落地; SKILL.md 决策循环按 §3/§5.2/§5.5 重写;
+    A3 干净上下文 dogfood 验证交付驱动收敛
