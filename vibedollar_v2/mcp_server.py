@@ -1149,7 +1149,9 @@ def vibe_submit_score(
                 lid = int(s.get("id") or 0)
                 verdict = str(s.get("verdict") or "").strip().lower()
                 uscore = int(s.get("score") or 0)
-                reason = str(s.get("reason") or "")[:300]
+                # v2.1 (2026-09-08): reason 300→800 — 评分理由进 invalid_sample
+                # (词质量仲裁依据), 长理由不该被切
+                reason = str(s.get("reason") or "")[:800]
                 if verdict not in ("relevant", "irrelevant"):
                     errors.append({"id": lid, "err": f"bad verdict: {verdict}"})
                     continue
@@ -2104,6 +2106,8 @@ def vibe_opt_log(
 
     前端编排器自动扩词应用后调用: 记 date/api_key/tier/product/product_id,
     供订阅健康仪表展示"上次优化 · 增 N 停 M"。
+    reason 上限 800 字 (v2.1 2026-09-08: 120→800 — 退役/扩词理由需可审计,
+    长原因 (0 relevant, N irrelevant + 词列表) 不该被切)。
     """
     key = _require_auth(headers)
     conn = _init_db()
@@ -2121,7 +2125,7 @@ def vibe_opt_log(
             "product_id, outcome, reason, n_new_kw, n_new_sub, n_replaced) "
             "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (now, time.strftime("%Y-%m-%d"), key, tier, product, pid or 0,
-             str(outcome)[:20], str(reason)[:120],
+             str(outcome)[:80], str(reason)[:800],
              int(n_new_kw or 0), 0, int(n_replaced or 0)))
         conn.commit()
         return {"ok": True, "message": "优化事件已记录"}
@@ -2148,6 +2152,8 @@ def vibe_sd_update(
       demand_pain    需求方痛点 (第一人称, 判定依据)
     空字段保留原值 (部分更新); desc_fetch 只在 sd_json 为空时生成,
     手动编辑后不会被后台覆盖。
+    字段上限 800 字 (v2.1 2026-09-08: 600→800); 超限截断但响应带 truncated
+    {field: true} 提示 — 不静默 (agent 可据此重生成合规段)。
     """
     key = _require_auth(headers)
     conn = _init_db()
@@ -2163,15 +2169,18 @@ def vibe_sd_update(
         except Exception:  # noqa: BLE001
             old = {}
         # 字段限长 + 部分更新 (空串保留原值)
-        def _upd(k: str, v: str) -> str:
+        # v2.1 (2026-09-08): 上限 600→800 (sd_gen 长场景段易超 600 被静默截 →
+        # 本地文档与后端漂移; 800 对判定上下文仍安全); 超限截断但响应带
+        # truncated 提示 (见下方返回 — agent 可感知重生成)。
+        def _upd(k: str, v: str) -> tuple[str, bool]:
             v = (v or "").strip()
-            return (v[:600] if v else old.get(k, ""))
-        nxt = {
-            "supply_side": _upd("supply_side", supply_side),
-            "demand_side": _upd("demand_side", demand_side),
-            "core_friction": _upd("core_friction", core_friction),
-            "demand_pain": _upd("demand_pain", demand_pain),
-        }
+            if not v:
+                return (str(old.get(k, "")), False)
+            return (v[:800], len(v) > 800)
+        upd = {k: _upd(k, locals()[k]) for k in
+               ("supply_side", "demand_side", "core_friction", "demand_pain")}
+        nxt = {k: upd[k][0] for k in upd}
+        truncated = {k: True for k, (_, was) in upd.items() if was}
         if not any(nxt.values()):
             return _err("供需四段均未提供有效内容",
                         "provide at least one of supply_side/demand_side/core_friction/demand_pain")
@@ -2179,8 +2188,12 @@ def vibe_sd_update(
             "UPDATE product_subs SET sd_json=? WHERE id=? AND api_key=?",
             (json.dumps(nxt, ensure_ascii=False), subscription_id, key))
         conn.commit()
-        return {"ok": True, "sd_json": nxt,
+        resp = {"ok": True, "sd_json": nxt,
                 "message": "供需分析已更新 — 下次评分即用新口径 (词表优化同步受益)"}
+        if truncated:
+            resp["truncated"] = truncated
+            resp["message"] += f" (字段超 800 字上限被截: {', '.join(truncated)})"
+        return resp
     finally:
         conn.close()
 

@@ -1180,10 +1180,10 @@
         if (sdObj && (sdObj.demand_side || sdObj.demand_pain)) {
           var u = await call('vibe_sd_update', {
             subscription_id: s.id,
-            supply_side: String(sdObj.supply_side || '').slice(0, 600),
-            demand_side: String(sdObj.demand_side || '').slice(0, 600),
-            core_friction: String(sdObj.core_friction || '').slice(0, 600),
-            demand_pain: String(sdObj.demand_pain || '').slice(0, 600),
+            supply_side: String(sdObj.supply_side || '').slice(0, 800),
+            demand_side: String(sdObj.demand_side || '').slice(0, 800),
+            core_friction: String(sdObj.core_friction || '').slice(0, 800),
+            demand_pain: String(sdObj.demand_pain || '').slice(0, 800),
           });
           if (u && u.ok) {
             if (state.curSub && state.curSub.id === s.id) {
@@ -1798,10 +1798,10 @@
           var p = tpl.sdGen(s.product);
           var sdObj = await engChatJson(p.sys, p.user, eng.cfg, 1200);
           var sdClean = {
-            supply_side: String(sdObj.supply_side || sd.supply_side || '').slice(0, 600),
-            demand_side: String(sdObj.demand_side || sd.demand_side || '').slice(0, 600),
-            core_friction: String(sdObj.core_friction || sd.core_friction || '').slice(0, 600),
-            demand_pain: String(sdObj.demand_pain || sd.demand_pain || '').slice(0, 600),
+            supply_side: String(sdObj.supply_side || sd.supply_side || '').slice(0, 800),
+            demand_side: String(sdObj.demand_side || sd.demand_side || '').slice(0, 800),
+            core_friction: String(sdObj.core_friction || sd.core_friction || '').slice(0, 800),
+            demand_pain: String(sdObj.demand_pain || sd.demand_pain || '').slice(0, 800),
           };
           if (sdClean.demand_side && sdClean.demand_pain) {
             var u = await call('vibe_sd_update', {
