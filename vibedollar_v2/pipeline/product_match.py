@@ -145,15 +145,15 @@ def _product_id(sub_id: int) -> int | None:
 
 def match_posts(product_id: int, kws: list[str], limit: int | None = None,
                 sub_id: int | None = None) -> list[dict]:
-    """专属词表词 → post_store FTS5 逐词匹配 → 合并去重 (返回全部命中)。
+    """专属词表词 → post_store FTS 匹配 → 合并去重 (返回全部命中)。
 
-    2026-09-08 (匹配不漏 — 用户裁决): **取消热度截断** —
-      - 每词×窗口不 LIMIT (旧 MATCH_LIMIT_PER_KW=20 按热度 top20, 丢低热度真需求)
-      - 末尾不 [:SCORE_BUDGET] 截断 (热度排序截断同理由)
-      匹配层使命 = 词 FTS 命中的帖全部返回 → 全部入池, 不漏;
-      热度/相关性判断完全归下游 LLM judge (评分层)。防重复:
-      seen 跨词/跨窗口去重 + _pool_raw 的 scored_posts + INSERT OR IGNORE
-      (已入池帖永不再入, 新帖才真入 — 量受新帖速度约束, 非无限膨胀)。
+    2026-09-08 (PG 原生收敛 — 用户裁决): **不手搓搜索层** —
+      匹配直接用 agent 给的词 (kw_init 已约束 2-4 词名词短语) 走 PG 原生
+      websearch_to_tsquery, 无窗口枚举/无领域锚/无 phrase-loose 分层。
+      无热度截断 (LIMIT=None 全返回) — 匹配层使命 = 词命中的帖不漏;
+      相关性判断完全归下游 LLM judge。排序由 fts_match 内 ts_rank 负责
+      (FTS 相关性, 非红迪热度)。防重复: seen 跨词去重 + _pool_raw 的
+      scored_posts / INSERT OR IGNORE (已入池帖永不再入)。
     limit 参数保留兼容旧调用 (弃用 — 不再截断)。
     """
     from vibedollar_v2.pipeline import post_store
@@ -167,31 +167,18 @@ def match_posts(product_id: int, kws: list[str], limit: int | None = None,
         finally:
             c.close()
     for kw in kws:
-        # v2.1 (2026-09-08): 语义窗口匹配 — kw_query 位置截断撞句首修饰语
-        # ("expensive nail salon"→"expensive nail" 全库0命中) → kw_query_windows
-        # 产出滑动窗口 (语义核心 nail salon/gel nail/press on nails 等)。
-        # 2026-09-08 (匹配不漏 — 用户裁决): 取消两层热度截断 —
-        #   - 窗口不 LIMIT (旧 MATCH_LIMIT_PER_KW=20 按热度 top20 丢低热度真需求)
-        #   - 末尾不 [:SCORE_BUDGET] 截断
-        #   - 只跑 loose AND (websearch — 词分散出现也算命中): loose 语义上
-        #     包含紧邻命中 (phrase ⊆ loose), 且补分散表达 — 召回最大, 不漏。
-        #   匹配层使命 = 词 FTS 命中的帖全部返回 → 全部入池; 热度/相关性
-        #   判断完全归下游 LLM judge。防重复: seen 去重 + _pool_raw 的
-        #   scored_posts / INSERT OR IGNORE (已入池帖永不再入)。
-        from vibedollar_v2.pipeline.kw_utils import kw_query_windows
-        win_cands = kw_query_windows(kw)
-        for _q in win_cands:
-            for p in post_store.fts_match(_q):
-                pid = p["post_id"]
-                if pid in seen:
-                    continue
-                if p.get("url") in scored:
-                    continue  # 已评分 (含弱帖) → 跳过 (防重评, 非截断)
-                p["kw"] = kw  # 来源词 (归因)
-                seen[pid] = p
-    # 2026-09-08 (匹配不漏 — 用户裁决): 不再按热度/title 截断排序 —
+        # 词原文直接 websearch (agent 给的短名词短语 — 词表质量是 agent 职责,
+        # 匹配层不再拆词兜底长场景句)。无 limit — 全部命中进 seen。
+        for p in post_store.fts_match(kw):
+            pid = p["post_id"]
+            if pid in seen:
+                continue
+            if p.get("url") in scored:
+                continue  # 已评分 (含弱帖) → 跳过 (防重评, 非截断)
+            p["kw"] = kw  # 来源词 (归因)
+            seen[pid] = p
     # 全部 seen 帖交给 _pool_raw 入池 (INSERT OR IGNORE + scored_posts 防重,
-    # 新帖才真入)。相关性由下游 judge 判。保留调用方签名 (limit 参数弃用)。
+    # 新帖才真入)。相关性由下游 judge 判。limit 参数弃用。
     return list(seen.values())
 
 

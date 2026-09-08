@@ -655,6 +655,9 @@ def fts_match(query: str, sub: str | None = None, limit: int | None = None,
     # R35 (2026-08-27 V2 复兴阶段 1-a): PG 分支用 tsv @@ 替代 FTS5 —
     # 词驱动库内匹配恢复 (B1 废弃 → 恢复 — Plan C 打分主路径前置)。
     # 返回契约与 SQLite 分支一致 (post_id/sub/title/body/score/created_utc/url)。
+    # 2026-09-08 (PG 原生收敛 — 用户裁决): 排序用 ts_rank (FTS 相关性:
+    # 词频/覆盖度), 不用红迪热度 score (热度与相关性无关); 无 LIMIT =
+    # 返回全部命中 (不漏), 相关性判断归下游 LLM judge。
     # 注意: SQL 字符串内不写注释 (R35 # 教训) — 注释放 Python。
     if is_pg():
         if mode == "phrase":
@@ -664,19 +667,30 @@ def fts_match(query: str, sub: str | None = None, limit: int | None = None,
                     "WHERE p.tsv @@ phraseto_tsquery('english', %s)")
         else:
             _sql = ("SELECT p.post_id, p.sub, p.title, p.body, p.score, "
-                    "p.created_utc, p.url FROM post_store p "
+                    "p.created_utc, p.url, "
+                    "ts_rank(p.tsv, websearch_to_tsquery('english', %s)) AS rel "
+                    "FROM post_store p "
                     "WHERE p.tsv @@ websearch_to_tsquery('english', %s)")
-        _args = [query]
+        _args = [query] if mode == "phrase" else [query, query]
         if sub:
             # 兼容带/不带 r/ 前缀 (anchor_subs 多来源格式不一)
             _sql += " AND p.sub = %s"
             _args.append(sub.lstrip("r/"))
-        if limit is not None:
-            _sql += " ORDER BY p.score DESC LIMIT %s"
-            _args.append(limit)
+        if mode == "phrase":
+            if limit is not None:
+                _sql += " ORDER BY p.score DESC LIMIT %s"
+                _args.append(limit)
+        else:
+            _sql += " ORDER BY rel DESC"   # FTS 相关性排序 (非热度)
+            if limit is not None:
+                _sql += " LIMIT %s"
+                _args.append(limit)
         _c2 = _conn()
         try:
-            return [dict(r) for r in _c2.execute(_sql, _args).fetchall()]
+            rows = [dict(r) for r in _c2.execute(_sql, _args).fetchall()]
+            for r in rows:
+                r.pop("rel", None)
+            return rows
         finally:
             _c2.close()
     if "'" in query:
