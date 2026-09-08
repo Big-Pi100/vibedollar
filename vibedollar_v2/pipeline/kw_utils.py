@@ -30,23 +30,56 @@ def kw_query(kw: str, max_words: int = 2) -> str:
     return " ".join(words[:max_words]) or kw
 
 
+# 领域锚判定 (2026-09-08 修复): 窗口必须含原始 kw 的领域词 (去掉功能词后的
+# 词) — 防 "at home"(at/home 全功能) / "look real"/"give away"(泛词非领域)
+# 这类无语义锚窗口。领域词 = kw 里非 _STOPWORDS 非 _FUNC_WORDS 的词 (如
+# nails/gel/salon/furniture/couch/declutter/curb/beta/tester)。窗口若不含
+# 任何领域词 → 无语义指向, 丢弃 (避免 loose 全拉几万行)。
+_FUNC_WORDS = {
+    # 代词/指示/存在
+    "that", "this", "these", "those", "it", "there", "here", "they", "them",
+    "what", "which", "who", "whose", "anyone", "someone", "everyone", "nobody",
+    # 情态/系词/助动
+    "can", "could", "would", "should", "will", "shall", "may", "might", "must",
+    "is", "are", "was", "were", "be", "been", "being", "do", "does", "did",
+    "have", "has", "had", "get", "got", "make", "made", "look", "looks",
+    "looking", "seem", "seems", "feel", "feels", "like", "want", "wants",
+    "need", "needs", "know", "knows", "think", "thinks", "say", "says",
+    # 时态/程度/方式/评价泛词
+    "still", "just", "very", "really", "quite", "too", "much", "many", "more",
+    "most", "only", "even", "also", "then", "now", "here", "how", "why", "when",
+    "real", "really", "actually", "pretty", "kinda", "kind", "sort", "bit",
+    # 方位/家居泛词 (无语义锚)
+    "at", "home", "in", "on", "up", "down", "out", "off", "over", "under",
+    "here", "there", "near", "far", "top", "bottom", "side", "first", "last",
+    "next", "new", "old", "big", "small", "good", "bad", "great", "best",
+    "easy", "hard", "simple", "fast", "slow", "high", "low", "long", "short",
+    "away", "back", "again", "around", "about",
+}
+
+
+def _domain_words(kw: str) -> set[str]:
+    """原始 kw 的领域词 (非停用词非功能词) — 语义锚候选。"""
+    return {w.lower() for w in kw.split()
+            if w.lower() not in _STOPWORDS
+            and w.lower() not in _FUNC_WORDS and len(w) >= 3}
+
+
 def kw_query_windows(kw: str, max_words: int = 4) -> list[str]:
-    """语义核心窗口候选 (v2.1 — 修复位置截断): 从长尾词滑动取 2-4 词窗口。
+    """语义核心窗口候选 (v2.1 — 修复位置截断 + 2026-09-08 领域锚修复)。
 
     问题 (345 实证): kw_query 取"前 2 个非停用词"是位置截断 — 需求词里修饰语
     (expensive/home/non) 常在句首, 名词核心 (nail salon/gel nail) 在中后 →
-    截出 "expensive nail" 无意义前缀 → loose AND 全语料拉噪声。
-    方案: 返回按"语义可能性"排序的窗口候选列表, 调用方 (product_match) 逐
-    窗口试 FTS phrase 命中, 取第一个有真命中者。纯函数 (不查库)。
-    候选策略 (语义核心 = 名词短语, 常见结构):
-      1. 完整短语 (去停用后 ≤4 词 或 含介词三元组) — 完整优先
-      2. 含介词的三元组 ("press on nails" 类 — on/in/at/for 连接复合概念,
-         停用词在中间不该拆)
-      3. 去停用后的滑动 2 词窗口 (名词核心相邻对)
-      4. 首 2 非停用词 (旧语义兜底)
+    截出 "expensive nail" 无意义前缀。
+    2026-09-08 (用户指正): 原实现产出纯功能词窗口 ("at home"/"that look"/
+    "look real"/"give away" — 无语义锚) → loose 全拉爆炸 (7 万+ 行/轮)。
+    修复: 候选窗口必须含**原始 kw 的领域词** (如 nails/gel/salon/furniture);
+    不含领域词的窗口 (全功能词/泛词) 丢弃。完整短语优先, 再介词三元组
+    ("press on nails"), 再领域词相邻窗口。
     """
     _PREP = {"on", "in", "at", "for", "of", "to", "vs", "with", "without", "up"}
     raw = [w.lower() for w in kw.split()]
+    domain = _domain_words(kw)
     words = [w for w in raw if w not in _STOPWORDS and len(w) >= 3]
     cands: list[str] = []
 
@@ -54,24 +87,21 @@ def kw_query_windows(kw: str, max_words: int = 4) -> list[str]:
         parts = s.split()
         if s and s not in cands and len(parts) >= 2 and all(
                 len(p) >= 3 or p in _PREP for p in parts):
-            cands.append(s)
+            # 语义锚: 窗口至少含一个领域词 (kw 的非功能词)
+            if any(p in domain for p in parts):
+                cands.append(s)
 
-    # 1. 完整短语 (去停用后 ≤4 词 — "press on nails" 去停用 2 词但原始含介词)
+    # 1. 完整短语 (去停用后 ≤4 词 — 含领域锚才加)
     if words and len(words) <= max_words:
         _add(" ".join(words))
     # 1b. 原始含介词三元组 (press on nails / dip manicure at home 等)
     for i in range(len(raw) - 2):
         if raw[i + 1] in _PREP and len(raw[i]) >= 3 and len(raw[i + 2]) >= 3:
             _add(" ".join(raw[i:i + 3]))
-    # 2. 去停用后的滑动 2 词窗口 (名词核心相邻对)
+    # 2. 去停用后的滑动 2 词窗口 (名词核心相邻对, 含领域锚)
     for i in range(len(words) - 1):
         _add(" ".join(words[i:i + 2]))
-    # 2b. 原词序 2 词窗口 (补 "beta users" 已覆盖; 也兜漏网的)
-    for i in range(len(raw) - 1):
-        _add(" ".join(raw[i:i + 2]))
-    # 3. 首 2 非停用词 (旧 kw_query 语义兜底)
-    if words:
-        _add(" ".join(words[:2]))
+    # 3. 若全被领域过滤 (理论: 词全功能词无领域) → 兜底返回原 kw
     return cands or [kw]
 
 

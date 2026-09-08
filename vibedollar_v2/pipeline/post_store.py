@@ -635,7 +635,7 @@ def count_posts() -> dict:
         c.close()
 
 
-def fts_match(query: str, sub: str | None = None, limit: int = 50,
+def fts_match(query: str, sub: str | None = None, limit: int | None = None,
               mode: str = "loose") -> list[dict]:
     """FTS5 匹配 (v3.2: M4 产品侧匹配用)。sub 限定时加普通列过滤。
     (2026-08-19 M4: 补 url 字段 — 缺 url 导致 lead_pool 空 url 撞 UNIQUE)
@@ -648,6 +648,9 @@ def fts_match(query: str, sub: str | None = None, limit: int = 50,
       'phrase' = phraseto_tsquery (核心词必须在原文相邻 — Airbender 类
                  正文含单高频词不再命中; 355 实证: high+intent 分散即中)
       'loose'  = websearch_to_tsquery (现状 AND 放宽 — 兼容旧调用, 兜底层)
+    2026-09-08 (匹配不漏 — 用户裁决): limit=None 返回全部命中 (无热度截断);
+    调用方负责去重/防重 (scored_posts)。热度 (score) 与相关性无关, 匹配层
+    不做热度截断 — 相关性判断归下游 LLM judge。
     """
     # R35 (2026-08-27 V2 复兴阶段 1-a): PG 分支用 tsv @@ 替代 FTS5 —
     # 词驱动库内匹配恢复 (B1 废弃 → 恢复 — Plan C 打分主路径前置)。
@@ -668,8 +671,9 @@ def fts_match(query: str, sub: str | None = None, limit: int = 50,
             # 兼容带/不带 r/ 前缀 (anchor_subs 多来源格式不一)
             _sql += " AND p.sub = %s"
             _args.append(sub.lstrip("r/"))
-        _sql += " ORDER BY p.score DESC LIMIT %s"
-        _args.append(limit)
+        if limit is not None:
+            _sql += " ORDER BY p.score DESC LIMIT %s"
+            _args.append(limit)
         _c2 = _conn()
         try:
             return [dict(r) for r in _c2.execute(_sql, _args).fetchall()]
@@ -688,7 +692,8 @@ def fts_match(query: str, sub: str | None = None, limit: int = 50,
         if sub:
             sql += " AND p.sub = ?"
             args.append(sub.lstrip("r/"))
-        sql += f" ORDER BY p.score DESC LIMIT {int(limit)}"
+        if limit is not None:
+            sql += f" ORDER BY p.score DESC LIMIT {int(limit)}"
         return [dict(zip(["post_id", "sub", "title", "body", "score", "created_utc", "url"], r))
                 for r in c.execute(sql, args).fetchall()]
     finally:

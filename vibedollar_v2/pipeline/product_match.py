@@ -21,8 +21,11 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent.parent
 
 SCORE_THRESHOLD = 20     # 入池门槛 (对齐 v2)
-SCORE_BUDGET = 40        # 打分预算: 每产品每管线 ≤40 条 (v3.1 防风暴)
-MATCH_LIMIT_PER_KW = 20  # 每词匹配上限 (合并去重后截断 40)
+# 2026-09-08 (匹配不漏 — 用户裁决): 两层热度截断已取消 —
+# SCORE_BUDGET / MATCH_LIMIT_PER_KW 弃用 (保留常量供历史注释/审计引用,
+# match_posts 不再截断; 词命中全召回, 相关性归下游 LLM judge)。
+SCORE_BUDGET = 40        # [弃用] 打分预算: 每产品每管线 ≤40 条 (v3.1 防风暴)
+MATCH_LIMIT_PER_KW = 20  # [弃用] 每词匹配上限 (合并去重后截断 40)
 COMMENT_MATCH_LIMIT = 10  # 2026-08-21 评论级线索: 每词评论匹配上限
 
 
@@ -140,30 +143,20 @@ def _product_id(sub_id: int) -> int | None:
         c.close()
 
 
-def match_posts(product_id: int, kws: list[str], limit: int = SCORE_BUDGET,
+def match_posts(product_id: int, kws: list[str], limit: int | None = None,
                 sub_id: int | None = None) -> list[dict]:
-    """专属词表词 → post_store FTS5 逐词匹配 → 合并去重 → score 排序截断。
+    """专属词表词 → post_store FTS5 逐词匹配 → 合并去重 (返回全部命中)。
 
-    v5.0 (2026-08-20 用户定稿): sub_id 给定时排除已评分帖子 (scored_posts),
-    防每轮重复打分已评过的候选 (弱帖 <20 不入池 → 之前无限重评)。
-    2026-09-06 (管线质量闭环 B): entity 词先 phrase (核心词相邻) 匹配 —
-    防单高频词误召回 (355 实证: high+intent 分散即中 Airbender); phrase
-    命中不足再用 loose (kw_query 2词 AND) 补足 — 保召回不缩水。
+    2026-09-08 (匹配不漏 — 用户裁决): **取消热度截断** —
+      - 每词×窗口不 LIMIT (旧 MATCH_LIMIT_PER_KW=20 按热度 top20, 丢低热度真需求)
+      - 末尾不 [:SCORE_BUDGET] 截断 (热度排序截断同理由)
+      匹配层使命 = 词 FTS 命中的帖全部返回 → 全部入池, 不漏;
+      热度/相关性判断完全归下游 LLM judge (评分层)。防重复:
+      seen 跨词/跨窗口去重 + _pool_raw 的 scored_posts + INSERT OR IGNORE
+      (已入池帖永不再入, 新帖才真入 — 量受新帖速度约束, 非无限膨胀)。
+    limit 参数保留兼容旧调用 (弃用 — 不再截断)。
     """
     from vibedollar_v2.pipeline import post_store
-    # 词类型映射 (entity 词 phrase 优先 — 客户语境名词短语应相邻出现)
-    kw_types: dict[str, str] = {}
-    try:
-        c = _conn()
-        try:
-            for r in c.execute(
-                "SELECT kw, kw_type FROM product_keywords WHERE product_id=? "
-                "AND status IN ('active','monitor')", (product_id,)).fetchall():
-                kw_types[r[0]] = r[1] or "tail"
-        finally:
-            c.close()
-    except Exception:  # noqa: BLE001 — 类型读取失败 → 全 loose (兼容)
-        pass
     seen: dict[str, dict] = {}
     scored: set[str] = set()
     if sub_id is not None:
@@ -176,64 +169,30 @@ def match_posts(product_id: int, kws: list[str], limit: int = SCORE_BUDGET,
     for kw in kws:
         # v2.1 (2026-09-08): 语义窗口匹配 — kw_query 位置截断撞句首修饰语
         # ("expensive nail salon"→"expensive nail" 全库0命中) → kw_query_windows
-        # 产出滑动窗口, phrase 逐窗口汇总 (语义核心 nail salon/gel nail/press
-        # on nails 任一有紧邻命中即入; 无早停 — title 分级排序在末尾裁决)。
+        # 产出滑动窗口 (语义核心 nail salon/gel nail/press on nails 等)。
+        # 2026-09-08 (匹配不漏 — 用户裁决): 取消两层热度截断 —
+        #   - 窗口不 LIMIT (旧 MATCH_LIMIT_PER_KW=20 按热度 top20 丢低热度真需求)
+        #   - 末尾不 [:SCORE_BUDGET] 截断
+        #   - 只跑 loose AND (websearch — 词分散出现也算命中): loose 语义上
+        #     包含紧邻命中 (phrase ⊆ loose), 且补分散表达 — 召回最大, 不漏。
+        #   匹配层使命 = 词 FTS 命中的帖全部返回 → 全部入池; 热度/相关性
+        #   判断完全归下游 LLM judge。防重复: seen 去重 + _pool_raw 的
+        #   scored_posts / INSERT OR IGNORE (已入池帖永不再入)。
         from vibedollar_v2.pipeline.kw_utils import kw_query_windows
         win_cands = kw_query_windows(kw)
-        _phrase_found = 0
-        # phrase 逐窗口 (entity/comment/tail 一律) — 紧邻命中 = 高精度召回层
-        if kw_types.get(kw) in ("entity", "comment", "tail"):
-            for _q in win_cands:
-                for p in post_store.fts_match(_q, limit=MATCH_LIMIT_PER_KW,
-                                              mode="phrase"):
-                    pid = p["post_id"]
-                    if pid in seen:
-                        continue
-                    if p.get("url") in scored:
-                        continue  # 已评分 (含弱帖) → 跳过
-                    p["kw"] = kw  # 来源词 (归因)
-                    seen[pid] = p
-                    _phrase_found += 1
-        # 兜底: phrase 全窗口仍不足 → 逐窗口 loose AND 补足 (冷库/长尾),
-        # 优先语义核心窗口 (win_cands 按语义排序在前) — 满 3 即停防噪声灌入
-        if _phrase_found < 3:
-            for _q in win_cands:
-                for p in post_store.fts_match(_q, limit=MATCH_LIMIT_PER_KW):
-                    pid = p["post_id"]
-                    if pid in seen:
-                        continue
-                    if p.get("url") in scored:
-                        continue  # 已评分 (含弱帖) → 跳过
-                    p["kw"] = kw  # 来源词 (归因)
-                    seen[pid] = p
-                    _phrase_found += 1
-                if _phrase_found >= 3:
-                    break  # loose 已补足 → 停 (防弱窗口噪声灌入)
-    # 2026-09-08 (P1-B 评分预算分级 — 用户裁决): title 命中 (核心短语词在
-    # 标题 — 高信号层) 优先占打分预算; body-only (loose 放宽命中) 后补。
-    # 实证: rejected 里 body-only 占 84-93% (噪音主源 — 词在正文任意位置
-    # 分散共现即中, 如宠物帖 "early 20s"+"adopted"); delivered 里 title 命中
-    # 占 38% (355) — 标题点题的候选命中率显著更高。原纯按 post_store.score
-    # (红迪热度) 截断 → 高热度噪音帖挤占预算, 真需求帖 (标题点题) 被挤出。
-    # 分级语义: 组内仍按热度排序 (行为平滑), title 组优先填满 limit,
-    # 不足再由 body-only 组按热度补足 (召回不缩水 — 只改优先级不改总量)。
-    # title 命中分级 (v2.1: 用语义窗口判 — 旧 kw_query 首2词对 "non dominant
-    # hand nail painting" 判 "non dominant" 标题有无 → 失真)。任一语义核心
-    # 窗口 (win 词 ≥3 字符) 全在标题 → title-hit 高信号层。
-    from vibedollar_v2.pipeline.kw_utils import kw_query_windows
-
-    def _tier_key(p: dict) -> tuple:
-        wins = kw_query_windows(p.get("kw") or "")
-        t = (p.get("title") or "").lower()
-        hi = False
-        for w in wins:
-            ws = [x.lower() for x in w.split() if len(x) >= 3]
-            if ws and all(x in t for x in ws):
-                hi = True
-                break
-        return (1 if hi else 0, p.get("score") or 0)
-
-    return sorted(seen.values(), key=_tier_key, reverse=True)[:limit]
+        for _q in win_cands:
+            for p in post_store.fts_match(_q):
+                pid = p["post_id"]
+                if pid in seen:
+                    continue
+                if p.get("url") in scored:
+                    continue  # 已评分 (含弱帖) → 跳过 (防重评, 非截断)
+                p["kw"] = kw  # 来源词 (归因)
+                seen[pid] = p
+    # 2026-09-08 (匹配不漏 — 用户裁决): 不再按热度/title 截断排序 —
+    # 全部 seen 帖交给 _pool_raw 入池 (INSERT OR IGNORE + scored_posts 防重,
+    # 新帖才真入)。相关性由下游 judge 判。保留调用方签名 (limit 参数弃用)。
+    return list(seen.values())
 
 
 def _lead_text(p: dict) -> str:
@@ -322,7 +281,7 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
                 "note": "词表空 — 等消费方编排器补词 (vibe_keyword_add source=auto) 后自动开始匹配",
                 "t": round(time.time() - t0, 1)}
 
-    # 2. FTS5 匹配 (打分预算 ≤40)
+    # 2. FTS5 匹配 (2026-09-08: 无热度截断 — 词命中全召回, 不漏)
     # 2026-08-22: 竞品词开关 — enable_competitor_kw=0 → 排除 competitor 词
     try:
         _en = _conn()
@@ -339,7 +298,7 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
             kws = [k for k in kws if k not in comp_words]
     except Exception:
         pass  # 配置读取失败 → 全量匹配 (保守)
-    posts = match_posts(pid, kws, limit=SCORE_BUDGET, sub_id=sub_id)
+    posts = match_posts(pid, kws, sub_id=sub_id)   # limit 弃用 — 全召回
     # 2026-09-07 F3 (断点1 补修): posts 空不再提前 return — 统一走 _pool_raw,
     # 让帖词/评论词本轮观测 (qc+1, hit 按实) 全部落库; 否则零命中词 qc 恒 0,
     # retire_zero_hit (qc>=1) 永不触发。posts 空 → 空列表继续 (入池 0)。
