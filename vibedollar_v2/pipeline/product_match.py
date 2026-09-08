@@ -174,33 +174,41 @@ def match_posts(product_id: int, kws: list[str], limit: int = SCORE_BUDGET,
         finally:
             c.close()
     for kw in kws:
-        # 2026-08-22: 词表词长短语 FTS5 匹配 0 (帖不含完整短语) →
-        # 用核心短语匹配 (与词搜入库口径一致, 词搜/匹配闭环)
-        from vibedollar_v2.pipeline.kw_utils import kw_query
-        core_q = kw_query(kw)
-        _matched = 0
-        # B: entity/comment 词 phrase 优先 (客户语境词紧邻 — 高精度召回层)
-        if kw_types.get(kw) in ("entity", "comment"):
-            for p in post_store.fts_match(core_q, limit=MATCH_LIMIT_PER_KW,
-                                          mode="phrase"):
-                pid = p["post_id"]
-                if pid in seen:
-                    continue
-                if p.get("url") in scored:
-                    continue  # 已评分 (含弱帖) → 跳过
-                p["kw"] = kw  # 来源词 (归因)
-                seen[pid] = p
-                _matched += 1
-        # 兜底: phrase 不足 (长尾词天然分散 / 冷词库) → loose AND 补足
-        if _matched < 3:
-            for p in post_store.fts_match(core_q, limit=MATCH_LIMIT_PER_KW):
-                pid = p["post_id"]
-                if pid in seen:
-                    continue
-                if p.get("url") in scored:
-                    continue  # 已评分 (含弱帖) → 跳过
-                p["kw"] = kw  # 来源词 (归因)
-                seen[pid] = p
+        # v2.1 (2026-09-08): 语义窗口匹配 — kw_query 位置截断撞句首修饰语
+        # ("expensive nail salon"→"expensive nail" 全库0命中) → kw_query_windows
+        # 产出滑动窗口, phrase 逐窗口汇总 (语义核心 nail salon/gel nail/press
+        # on nails 任一有紧邻命中即入; 无早停 — title 分级排序在末尾裁决)。
+        from vibedollar_v2.pipeline.kw_utils import kw_query_windows
+        win_cands = kw_query_windows(kw)
+        _phrase_found = 0
+        # phrase 逐窗口 (entity/comment/tail 一律) — 紧邻命中 = 高精度召回层
+        if kw_types.get(kw) in ("entity", "comment", "tail"):
+            for _q in win_cands:
+                for p in post_store.fts_match(_q, limit=MATCH_LIMIT_PER_KW,
+                                              mode="phrase"):
+                    pid = p["post_id"]
+                    if pid in seen:
+                        continue
+                    if p.get("url") in scored:
+                        continue  # 已评分 (含弱帖) → 跳过
+                    p["kw"] = kw  # 来源词 (归因)
+                    seen[pid] = p
+                    _phrase_found += 1
+        # 兜底: phrase 全窗口仍不足 → 逐窗口 loose AND 补足 (冷库/长尾),
+        # 优先语义核心窗口 (win_cands 按语义排序在前) — 满 3 即停防噪声灌入
+        if _phrase_found < 3:
+            for _q in win_cands:
+                for p in post_store.fts_match(_q, limit=MATCH_LIMIT_PER_KW):
+                    pid = p["post_id"]
+                    if pid in seen:
+                        continue
+                    if p.get("url") in scored:
+                        continue  # 已评分 (含弱帖) → 跳过
+                    p["kw"] = kw  # 来源词 (归因)
+                    seen[pid] = p
+                    _phrase_found += 1
+                if _phrase_found >= 3:
+                    break  # loose 已补足 → 停 (防弱窗口噪声灌入)
     # 2026-09-08 (P1-B 评分预算分级 — 用户裁决): title 命中 (核心短语词在
     # 标题 — 高信号层) 优先占打分预算; body-only (loose 放宽命中) 后补。
     # 实证: rejected 里 body-only 占 84-93% (噪音主源 — 词在正文任意位置
@@ -209,13 +217,20 @@ def match_posts(product_id: int, kws: list[str], limit: int = SCORE_BUDGET,
     # (红迪热度) 截断 → 高热度噪音帖挤占预算, 真需求帖 (标题点题) 被挤出。
     # 分级语义: 组内仍按热度排序 (行为平滑), title 组优先填满 limit,
     # 不足再由 body-only 组按热度补足 (召回不缩水 — 只改优先级不改总量)。
-    from vibedollar_v2.pipeline.kw_utils import kw_query
+    # title 命中分级 (v2.1: 用语义窗口判 — 旧 kw_query 首2词对 "non dominant
+    # hand nail painting" 判 "non dominant" 标题有无 → 失真)。任一语义核心
+    # 窗口 (win 词 ≥3 字符) 全在标题 → title-hit 高信号层。
+    from vibedollar_v2.pipeline.kw_utils import kw_query_windows
 
     def _tier_key(p: dict) -> tuple:
-        core = kw_query(p.get("kw") or "")
-        ws = [w.lower() for w in core.split() if len(w) >= 3]
+        wins = kw_query_windows(p.get("kw") or "")
         t = (p.get("title") or "").lower()
-        hi = bool(ws) and all(w in t for w in ws)
+        hi = False
+        for w in wins:
+            ws = [x.lower() for x in w.split() if len(x) >= 3]
+            if ws and all(x in t for x in ws):
+                hi = True
+                break
         return (1 if hi else 0, p.get("score") or 0)
 
     return sorted(seen.values(), key=_tier_key, reverse=True)[:limit]
