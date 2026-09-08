@@ -1459,6 +1459,83 @@ def vibe_rejected_body(
 
 
 @mcp.tool()
+def vibe_export_leads(
+    subscription_id: int = 0,
+    status: str = "delivered",
+    limit: int = 200,
+    offset: int = 0,
+    include_body: bool = False,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """导出客户数据 (2026-09-08 v2.1 — 纯查询零 LLM, 服务端只统计返回)。
+
+    提交评分后的客户数据权威源在 PG (delivered_log / lead_pool /
+    scoring_feedback) — 本工具把带完整归因的列表经 MCP 给宿主 agent
+    (agent 不直连 PG, 走工具拿数据; 决策/使用归 agent)。
+
+    status: delivered (默认 — 已交付客户) | rejected (回收) | new (候选)
+    subscription_id: 只导该订阅; 0/缺省 = 该账号全部。
+    返回每条含: id/url/title/subreddit/delivered_at + 归因 kw/kw_type +
+    最近评分 score/reason (delivered/rejected 有) + outcome/marked_at
+    (delivered 跟进状态) + 可选 body。
+    """
+    key = _require_auth(headers)
+    conn = _init_db()
+    try:
+        if status not in ("delivered", "rejected", "new"):
+            return _err("status 需为 delivered|rejected|new",
+                        "status must be delivered|rejected|new")
+        cap = min(int(limit) or 200, 500)
+        off = int(offset) or 0
+        body_col = "lp.body" if include_body else "''"
+        # 归因: scoring_feedback 最近一条 (verdict/score/reason) —
+        # delivered 用 outcome/marked_at (lead_pool.delivered_at 时间戳)
+        rows = conn.execute(
+            "SELECT lp.id, lp.url, lp.title, " + body_col + ", lp.subreddit, "
+            "COALESCE(lp.kw,''), COALESCE(lp.kw_type,'tail'), "
+            "lp.delivered_at, "
+            "(SELECT sf.user_verdict FROM scoring_feedback sf "
+            "  WHERE sf.lead_id=lp.id AND sf.api_key=lp.api_key "
+            "  ORDER BY sf.scored_at DESC, sf.id DESC LIMIT 1) AS verdict, "
+            "(SELECT sf.user_score FROM scoring_feedback sf "
+            "  WHERE sf.lead_id=lp.id AND sf.api_key=lp.api_key "
+            "  ORDER BY sf.scored_at DESC, sf.id DESC LIMIT 1) AS score, "
+            "(SELECT sf.user_reason FROM scoring_feedback sf "
+            "  WHERE sf.lead_id=lp.id AND sf.api_key=lp.api_key "
+            "  ORDER BY sf.scored_at DESC, sf.id DESC LIMIT 1) AS reason, "
+            "dl.outcome, dl.marked_at "
+            "FROM lead_pool lp "
+            "LEFT JOIN delivered_log dl ON dl.url=lp.url AND "
+            "  dl.api_key=lp.api_key AND dl.sub_id=lp.sub_id "
+            "WHERE lp.api_key=? AND lp.status=? "
+            + ("AND lp.sub_id=?" if subscription_id and subscription_id > 0 else "") +
+            " ORDER BY lp.id DESC LIMIT ? OFFSET ?",
+            [key, status] +
+            ([int(subscription_id)] if subscription_id and subscription_id > 0 else []) +
+            [cap, off]).fetchall()
+        out = []
+        for r in rows:
+            out.append({
+                "id": r[0], "url": r[1] or "", "title": r[2] or "",
+                "subreddit": r[4] or "", "kw": r[5], "kw_type": r[6],
+                "delivered_at": r[7] or "",
+                "verdict": r[8], "score": r[9], "reason": r[10] or "",
+                "outcome": r[11] or None, "marked_at": r[12] or None,
+                "body": r[3] or "",
+            })
+        total = conn.execute(
+            "SELECT COUNT(*) FROM lead_pool WHERE api_key=? AND status=? "
+            + ("AND sub_id=?" if subscription_id and subscription_id > 0 else ""),
+            [key, status] +
+            ([int(subscription_id)] if subscription_id and subscription_id > 0 else [])
+        ).fetchone()[0]
+        return {"ok": True, "data": {"leads": out, "total": total,
+                                     "status": status}}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
 def vibe_recover_lead(
     lead_ids: list[int],
     headers: Mapping[str, str] = CurrentHeaders(),
