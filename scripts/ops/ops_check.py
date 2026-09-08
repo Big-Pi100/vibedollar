@@ -91,6 +91,22 @@ try:
     # R21: sent 积压判定 (闸门语义: >20 提示未评分候选积压)
     OUT["data"]["sent_status"] = (
         "⚠️" if (OUT["data"].get("lead_sent") or 0) > 20 else "✅")
+    # 2026-09-09 (职责边界巡检): rollback_pending 停用验证 — run_log
+    # event='rollback_kw' 唯一来源 = v3_scheduler run_daily 执行
+    # word_optimizer.rollback_pending (自动恢复旧词/换词 — 2026-09-09 已
+    # 停用收归 agent, docs/backend-role-boundary-audit-fix-20260909.md)。
+    # 25h 窗口跨每日一次巡检边界; 停用后应恒 0; >0 → 🔴 服务端自动词表
+    # 决策复现 (巡检看板须按 🔴 处理)。
+    try:
+        _rb25 = c.execute(
+            "SELECT COUNT(*) FROM run_log WHERE event='rollback_kw' AND ts >= ?",
+            (time.strftime("%Y-%m-%d %H:%M:%S",
+                           time.localtime(time.time() - 25 * 3600)),)).fetchone()[0]
+        OUT["data"]["rollback_kw_25h"] = _rb25
+        OUT["data"]["rollback_kw_status"] = "🔴" if _rb25 else "✅"
+    except Exception:  # noqa: BLE001 — 表缺失/读失败降级
+        OUT["data"]["rollback_kw_status"] = "⚠️"
+        OUT["data"]["rollback_kw_25h"] = -1
     # 7. LLM 成本 (llm_usage.ts 时间戳列; 2026-08-24 修正: 滚动24h跨日误判
     #    → 改今日口径: ts >= 当日00:00 文本比较, 巡检=当日累计)
     _today0 = time.strftime("%Y-%m-%d 00:00:00")

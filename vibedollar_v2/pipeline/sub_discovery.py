@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
 """B3 订阅驱动补拉 (2026-09-03 用户定稿 — post-store-expansion §5.6.3)。
 
+2026-09-09 (职责边界 — docs/backend-role-boundary-audit-fix-20260909.md):
+本模块 = **后端语料供给管理 (对齐并取代 ArcticShift)** — 新订阅冷启动时
+用产品描述实义词在 sub_catalog 注册表内做纯 SQL 词法匹配 (零 LLM 零热度,
+不突破名录) → 欠缺 sub ensure_sub + 7 天首拉, 保证"订阅即有供给"的
+ArcticShift 替代体验。sub 池成员决策归后端 (容量管理), 词表/相关性/
+扩词退役归 agent。
+
 背景: product_match.run_product_pipeline 只匹配 post_store 已有内容 — 订阅
 不触发 sub 发现/补拉。全行业客户 (帐篷/厨房/软件/蛋糕...) 的专属 sub 若从未
 被拉过 → 词再好也 0 候选。B3 = 新订阅 → 产品描述 ↔ sub_catalog (全量注册表)

@@ -462,6 +462,14 @@ def reserve_sync() -> dict:
     """8h 动态名单巡检 (用户定稿): 从 lead_pool 实际命中统计 → sub_reserve
     分层 (deep = 命中≥3 + 入池≥40; shallow = 其余被命中 + 热度 top N)。
 
+    2026-09-09 (职责边界 — docs/backend-role-boundary-audit-fix-20260909.md):
+    本函数 = **后端语料供给管理 (对齐并取代 ArcticShift + VPS 容量约束)** —
+    决定"哪些 sub 被拉、拉多深 (90/7 天)、内容存多久"。这是后端存在的
+    理由, 不是越界决策。热度腿 (num_posts top-N) 语义 = 容量/产出管理
+    (高产出 sub 覆盖 7 天窗口), **与相关性无关** — 相关性判断归 agent
+    (词表/评分/退役全是 agent 侧)。命中腿 (lead_pool 入池统计) = 需求
+    数据链驱动的存储深度分配。
+
     deep 名单动态: 符合规则即入 (新订阅命中 → 升 90 天); 跌出 (命中<3 持续)
     降回 — 不手工维护。巡检频率 8h (v3_scheduler run 或独立 cron)。
     入池口径 (2026-09-03 复评定稿): lead_pool COUNT(*) 累计不清零 →
