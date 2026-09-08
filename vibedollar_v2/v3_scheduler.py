@@ -412,16 +412,17 @@ def run_daily(cfg) -> dict:
                   f"{fb['expired']} sent 过期")
     except Exception as e:  # noqa: BLE001
         fb = {"err": str(e)[:80]}
-    # -2.2. F2 病词自动退役 (2026-09-06 误判反馈闭环 ②): 降权刚落库 →
-    # 深负 auto 词 (query≥3 & avg≤-6) 即刻退役, 词位释放 (P3 后唯一自动退役
-    # 通道 — 词表不再只增不减)
-    try:
-        sick = word_optimizer.retire_sick_words()
-        if sick.get("retired"):
-            print(f"[v3-scheduler] daily: F2 退役 {sick['retired']} 病词 "
-                  f"({[d['kw'] for d in sick.get('detail', [])][:6]})")
-    except Exception as e:  # noqa: BLE001
-        pass
+    # -2.2. F2 病词自动退役 — v2.1 (2026-09-08 裁决⑥) 停用自动执行:
+    # 退役决定收归 agent。consume_feedback 仍聚合 irrelevant → avg_score
+    # (降权分信号), 但服务端不再据它自动退役 — agent 读 avg_score 后自行
+    # vibe_keyword_remove。函数保留可手动调 (retire_sick_words)。
+    # try:
+    #     sick = word_optimizer.retire_sick_words()
+    #     if sick.get("retired"):
+    #         print(f"[v3-scheduler] daily: F2 退役 {sick['retired']} 病词 "
+    #               f"({[d['kw'] for d in sick.get('detail', [])][:6]})")
+    # except Exception as e:  # noqa: BLE001
+    #     pass
     # -2.5. 词池维护 (2026-08-21 Review R6: failed 词永不恢复 → 每日恢复)
     try:
         from vibedollar_v2.pipeline import word_pool
@@ -449,23 +450,25 @@ def run_daily(cfg) -> dict:
             print(f"[v3-scheduler] daily: 回滚 {roll['rolled_back']} 个新词")
     except Exception as e:  # noqa: BLE001
         roll = {"err": str(e)[:80]}
-    # -0.9. decide_* 每日迁移 (2026-09-02 audit 3.1 修复: v3_scheduler daily
-    # 不调 decide_kw/decide_sub — 原只在 sub_backend 拉取路径跑 (无新帖订阅
-    # 永不触发) → product_keywords/sub_feedback 状态迁移冻结 (monitor/retire
-    # 永不落) — 每日独立接线 (幂等: decide 只改状态 — 可重跑))
-    try:
-        from vibedollar_v2.pipeline import feedback as _fb
-        _dk = _fb.decide_kw()
-        _ds = _fb.decide_sub()
-        _nm = len(_dk.get("monitor") or [])
-        _nr = len(_dk.get("retire") or [])
-        _sm = len(_ds.get("monitor") or [])
-        _sr = len(_ds.get("retire") or [])
-        if _nm or _nr or _sm or _sr:
-            print(f"[v3-scheduler] daily: decide 词 M{_nm}/R{_nr} "
-                  f"sub M{_sm}/R{_sr}")
-    except Exception as _fe:  # noqa: BLE001 — decide 失败不影响 daily
-        print(f"[v3-scheduler] daily: decide 跳过 ({str(_fe)[:60]})")
+    # -0.9. decide_* 每日迁移 — v2.1 (2026-09-08 裁决⑥) 停用:
+    # decide_kw 的 retire 分支把 avg_score 降权分误当 hit 率 (RETIRE_SCORE=1.0
+    # 语义未随 A'' 迁移) → 0 命中/轻降权词被误 retire 且无留档无审计
+    # (docs/decide-kw-avg-semantics-bug-20260908.md); 且按裁决退役决定收归
+    # agent。monitor 迁移同停 (状态迁移也是服务端替 agent 决策) — 现有
+    # monitor 词保留供词搜排序, 不再自动新增。函数保留可手动调。
+    # try:
+    #     from vibedollar_v2.pipeline import feedback as _fb
+    #     _dk = _fb.decide_kw()
+    #     _ds = _fb.decide_sub()
+    #     _nm = len(_dk.get("monitor") or [])
+    #     _nr = len(_dk.get("retire") or [])
+    #     _sm = len(_ds.get("monitor") or [])
+    #     _sr = len(_ds.get("retire") or [])
+    #     if _nm or _nr or _sm or _sr:
+    #         print(f"[v3-scheduler] daily: decide 词 M{_nm}/R{_nr} "
+    #               f"sub M{_sm}/R{_sr}")
+    # except Exception as _fe:  # noqa: BLE001 — decide 失败不影响 daily
+    #     print(f"[v3-scheduler] daily: decide 跳过 ({str(_fe)[:60]})")
     # 0. 专属词表 LLM 优化 — 2026-09-05 (P3 后端去 LLM) 已停用:
     # optimize_daily (服务端扩词 — 缺口最大用户) 与 sub 换血 optimize_sub_pool
     # (服务端 LLM 生成 sub) 均不再调度 — 扩词由消费方 (前端编排器/skill agent/
@@ -712,8 +715,8 @@ def scheduler_loop():
                                 " ".join(f"s{d['sub_id']}:pooled={d.get('pooled', 0)}"
                                          for d in fr.get("detail", [])))
                     print(f"[v3-scheduler] 新词表即时匹配 {fr['ran']} 订阅")
-                    # F3 (2026-09-07): 新词首拉即观测 → 0 命中即时退役
-                    _run_zero_hit_retire()
+                    # F3 零命中退役 — v2.1 (裁决⑥) 停用自动执行, 收归 agent
+                    # _run_zero_hit_retire()
             except Exception as e:  # noqa: BLE001
                 run_log.log("fresh_kw", False, "run_fresh_kw_subs", str(e)[:200])
             last_fresh_kw = now
@@ -791,9 +794,11 @@ def scheduler_loop():
             except Exception as _ce2:  # noqa: BLE001
                 run_log.log("comment", False, "comment_enrich",
                             str(_ce2)[:200])
-            # F3 (2026-09-07): 本轮管线观测全部落库后 → 零命中词退役
-            # (首轮 0 命中即退 — 等每日批会拖慢词表更新)
-            _run_zero_hit_retire()
+            # F3 零命中退役 — v2.1 (2026-09-08 裁决⑥) 停用自动执行:
+            # 退役决定收归 agent (服务端只把 hit=0/无产出词作为数据随
+            # vibe_keywords 返回, agent 读后自行 vibe_keyword_remove)。
+            # 函数保留可手动调 (word_optimizer.retire_zero_hit)。
+            # _run_zero_hit_retire()
             last_pipeline = now
             # 3d. 负载自适应 (2026-09-07): 轮后读 loadavg — 忙则延长下轮
             # 间隔 (×2 封顶 2h), 闲则恢复 30min。2 核 VPS: 30min 轮 ~32s

@@ -316,9 +316,13 @@ REJECTED_RETENTION_DAYS = 30  # rejected 保留 30 天 → 清理 (2026-08-20 Re
 
 
 def consume_feedback() -> dict:
-    """消费 scoring_feedback: irrelevant → 关联 kw 降权; 顺带清理过期 sent。
+    """消费 scoring_feedback: irrelevant → 聚合成 avg_score 降权分信号; 清理过期 sent。
 
-    每日调度调用。返回 {penalized, expired, detail}。
+    v2.1 (2026-09-08 裁决⑥): **只做统计聚合, 不驱动任何自动退役** — avg_score
+    是评分反馈的聚合信号 (每条 irrelevant −3, 钳 −30), 随 vibe_keywords 返回给
+    agent 读取判断; 退役由 agent 决定 (vibe_keyword_remove)。顺带数据卫生:
+    sent 超期 → expired, rejected 超 30 天清理。每日调度调用。
+    返回 {penalized, expired, detail}。
     """
     from vibedollar_v2.pipeline import word_pool
     c = _conn()
@@ -352,30 +356,29 @@ def consume_feedback() -> dict:
                 "WHERE product_id=? AND kw=? AND status='active'",
                 (penalty, penalty, time.strftime("%Y-%m-%d %H:%M:%S"),
                  product_id, kw))
-            # R35 (2026-08-27 候选质量修复 P0-②): 行业词降权 —
-            # irrelevant 反馈关联行业词 (P0-① 后帖驱动候选带 kw) →
-            # hit_count 衰减 (行业词质量信号 — 低效词可识别)
-            # 样本门槛 ≥3 (对齐 MIN_SAMPLE_FOR_TRUST — 防低样本误伤)
-            # trust 护栏: 可信用户 -2 / 不可信 -1 (整数粒度表达)
-            try:
-                _ik = c.execute(
-                    "SELECT industry_id FROM industry_keywords "
-                    "WHERE kw=? AND status='active'", (kw,)).fetchone()
-                if _ik:
-                    _nfb = c.execute(
-                        "SELECT COUNT(*) FROM scoring_feedback WHERE kw=?",
-                        (kw,)).fetchone()[0]
-                    if _nfb >= 3:
-                        _drop = 2 if trust >= TRUST_THRESHOLD else 1
-                        c.execute(
-                            "UPDATE industry_keywords SET hit_count = "
-                            "CASE WHEN hit_count - ? < 0 THEN 0 "
-                            "ELSE hit_count - ? END "
-                            "WHERE industry_id=? AND kw=?",
-                            (_drop, _drop, _ik[0], kw))
-                        penalized.append(f"{kw}(industry)")
-            except Exception:  # noqa: BLE001 — 行业词降权失败不影响主流程
-                pass
+            # R35 行业词降权 — v2.1 (2026-09-08 裁决⑥) 停用: 消费方
+            # (post_driven_match) 已停用, industry_keywords.hit_count 无读取者;
+            # 且按"服务端零决策"原则, 反馈只聚合成 product_keywords.avg_score
+            # 信号返回给 agent, 不再旁路修改行业词表。函数保留可手动调。
+            # try:
+            #     _ik = c.execute(
+            #         "SELECT industry_id FROM industry_keywords "
+            #         "WHERE kw=? AND status='active'", (kw,)).fetchone()
+            #     if _ik:
+            #         _nfb = c.execute(
+            #             "SELECT COUNT(*) FROM scoring_feedback WHERE kw=?",
+            #             (kw,)).fetchone()[0]
+            #         if _nfb >= 3:
+            #             _drop = 2 if trust >= TRUST_THRESHOLD else 1
+            #             c.execute(
+            #                 "UPDATE industry_keywords SET hit_count = "
+            #                 "CASE WHEN hit_count - ? < 0 THEN 0 "
+            #                 "ELSE hit_count - ? END "
+            #                 "WHERE industry_id=? AND kw=?",
+            #                 (_drop, _drop, _ik[0], kw))
+            #             penalized.append(f"{kw}(industry)")
+            # except Exception:  # noqa: BLE001 — 行业词降权失败不影响主流程
+            #     pass
             c.execute("UPDATE scoring_feedback SET consumed=1 WHERE id=?", (fid,))
             penalized.append(kw)
         # sent 过期 → expired (防循环白嫖: 不回 new 重发)
@@ -412,10 +415,11 @@ AUTO_RETIRE_AVG = -6.0        # avg_score ≤ -6 (深负 = 持续 irrelevant 降
 
 
 def retire_sick_words() -> dict:
-    """F2 每日自动退役: 深负 auto 词 (query≥3 & avg≤-6) → retire + 留档。
+    """F2 深负退役 (v2.1 2026-09-08: 仅手动 — 自动调度已停, 退役收归 agent)。
 
-    纯 SQL 状态机 (P3 兼容, 零 LLM)。run_daily 在 consume_feedback 之后调用 —
-    降权刚落库, 深负词即刻退役, 词位释放给下一轮扩词。
+    纯 SQL 状态机 (零 LLM)。服务端不再自动调用 (v2.1 裁决⑥ — 退役是 agent
+    决定); 此函数保留供宿主/人工按需批量执行, 或作口径参考: 深负 auto 词
+    (query≥3 & avg≤-6) → retire + 留档。
     返回 {retired, detail:[{kw, product_id, avg}]}。
     """
     c = _conn()
@@ -463,23 +467,25 @@ def retire_sick_words() -> dict:
         c.close()
 
 
-# ── F3 零命中自动退役 (2026-09-07 用户定稿: 快进快出) ──
+# ── F3 零命中退役 (2026-09-07 用户定稿: 快进快出; v2.1 2026-09-08: 仅手动) ──
 # 断点2 修复: decide_kw 需 qc>=3 + avg 降权才能 retire — 零命中词 (无反馈
 # 无命中) qc 恒 0 永不决策 → 僵尸词占位 (355: 18/23 active q=0; 345: 17/17)。
-# F3: active auto 词 qc>=1 (M1 后每轮记录观测) 且 hit=0 且 n_pooled=0 →
-# status='retire' + kw_backup 留档 (archived, add_kw 同词可复活)。
-# 语义 (用户裁决): FTS 打 post_store 90 天存量 (~54 万帖) — 首轮 0 命中 =
-# 该表达在 90 天语料中不存在 = 确定性结论, 无需多轮等待 (qc>=1 即可)。
+# F3 语义 (2026-09-07): active auto 词 qc>=1 且 hit=0 且 n_pooled=0 →
+# status='retire' + kw_backup 留档。v2.1 (裁决⑥): 服务端不再自动调用 —
+# hit=0 作为数据随 vibe_keywords 返回, agent 决定退役/换词/probe。
+# 语义保留 (用户裁决): FTS 打 post_store 90 天存量 (~54 万帖) — 首轮 0 命中 =
+# 该表达在 90 天语料中不存在 = 确定性结论 (qc>=1 即可) — agent 可据此快决。
 ZERO_HIT_MIN_Q = 1  # 帖通道词 (post_store 54 万帖): 首轮 FTS 0 命中即淘汰 (存量语义)
 ZERO_HIT_MIN_Q_COMMENT = 5  # 评论通道词 (comment_store 仅 ~1.2 万条, 随 comment_enrich
 # 增长): 语料小 0 命中非决定性 — 需多轮观测 (5 轮 ≈ 2.5h pipeline) 才判
 
 
 def retire_zero_hit() -> dict:
-    """F3 零命中自动退役: active auto 词 qc>=1 且 hit=0 且 n_pooled=0 → retire。
+    """F3 零命中退役 (v2.1 2026-09-08: 仅手动 — 自动调度已停, 退役收归 agent)。
 
-    纯 SQL 状态机 (零 LLM)。pipeline 轮后 / fresh_kw 后调用 — 首轮 0 命中
-    即退, 不等每日。manual/monitor/hit>0 豁免 (有产出历史即非零命中)。
+    纯 SQL 状态机 (零 LLM)。服务端不再自动调用 (v2.1 裁决⑥); 保留供宿主/人工
+    按需批量执行, 或作口径参考: active auto 词 qc>=1 且 hit=0 且 n_pooled=0 →
+    retire。manual/monitor/hit>0 豁免 (有产出历史即非零命中)。
     comment 词阈值放宽 (ZERO_HIT_MIN_Q_COMMENT — 评论语料小)。
     返回 {retired, detail:[{kw, product_id, qc, kw_type}]}。
     """
