@@ -1911,13 +1911,16 @@ def vibe_sub_health(
     subscription_id: int,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """订阅健康 (2026-09-08 前端编排器 — 纯查询零 LLM)。
+    """订阅健康 (2026-09-08 前端编排器 / skill agent — 纯查询零 LLM)。
 
     交付承诺驱动: 承诺日线 = 2×(配额/30) (用户定稿: 交付非线性, 2× 余量);
-    缺口 = 今日入池 < 日线 或 候选存量(new+sent) < 20 → 前端自动扩词补召回。
-    返回 quota/line/pooled_today/stock/gap/last_opt/collecting_ok:
-      collecting_ok = 今日 post_store 采集到帖 (区分"词面窄需扩词"
-      vs "后端采集不足" — 采集不足时扩词无用, 前端不重复触发)。
+    缺口 = 今日入池 < 日线 或 候选存量(new+sent) < 20 → agent 决定扩词补召回。
+    返回 quota/line/pooled_today/stock/gap/last_opt/collecting_ok +
+    v2.1 delivered_month/delivered_total (交付目标检查 — 主判据 0 输入):
+      delivered_month = 本月 delivered 累计 (vs quota 判达成度)
+      delivered_total  = 历史累计
+      collecting_ok   = 今日 post_store 采集到帖 (区分"词面窄需扩词"
+      vs "后端采集不足" — 采集不足时扩词无用, agent 不重复触发)。
     """
     key = _require_auth(headers)
     conn = _init_db()
@@ -1966,12 +1969,45 @@ def vibe_sub_health(
         except Exception:  # noqa: BLE001
             pass
         gap = bool(quota and (pooled_today < line or stock < 20))
+        # v2.1 (2026-09-08 交付目标驱动): 补 delivered 累计 — agent 目标检查
+        # (主判据 0) 需"本月 delivered vs 承诺"。delivered_log.ts 为 text
+        # "YYYY-MM-DD HH:MM:SS" (LIKE 月份前缀可查); lead_pool 作交叉核对
+        # (营销账号隔离: is_marketing 不写 delivered_log — 用 lead_pool 兜底)。
+        month_prefix = time.strftime("%Y-%m")
+        dl_month = conn.execute(
+            "SELECT COUNT(*) FROM delivered_log WHERE sub_id=? AND ts LIKE ?",
+            (subscription_id, month_prefix + "%")).fetchone()[0]
+        try:
+            _mkt = conn.execute(
+                "SELECT is_marketing FROM api_keys WHERE api_key=?",
+                (key,)).fetchone()
+        except Exception:  # noqa: BLE001 — 老库无列兜底
+            _mkt = None
+        dl_total = conn.execute(
+            "SELECT COUNT(*) FROM delivered_log WHERE sub_id=?",
+            (subscription_id,)).fetchone()[0]
+        # lead_pool 口径 (含营销账号 — 营销不写 delivered_log)
+        lp_delivered = conn.execute(
+            "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='delivered'",
+            (subscription_id,)).fetchone()[0]
+        # 权威口径: 营销账号 → lead_pool; 普通 → delivered_log (北极星隔离,
+        # 与 vibe_submit_score 一致)
+        if _mkt and _mkt[0]:
+            delivered_month = conn.execute(
+                "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='delivered' "
+                "AND delivered_at LIKE ?",
+                (subscription_id, month_prefix + "%")).fetchone()[0]
+            delivered_total = lp_delivered
+        else:
+            delivered_month = dl_month
+            delivered_total = dl_total
         return {"ok": True, "data": {
             "subscription_id": subscription_id, "product": product,
             "status": status, "tier": tier, "quota": quota,
             "line": line, "pooled_today": pooled_today, "stock": stock,
             "gap": gap, "gap_reason": ("stock_low" if (quota and stock < 20)
                                        else "under_line" if gap else "ok"),
+            "delivered_month": delivered_month, "delivered_total": delivered_total,
             "collecting_ok": collecting_ok, "last_opt": last_opt,
             "checked_at": now_ts}}
     finally:
@@ -2165,7 +2201,10 @@ def vibe_supply_status(
 
     返回: sub_pool (active 数 + reserve 分层), 词搜 (last_run/pending),
           近 7 天逐日 post_store 新帖 (语料增量趋势), catalog (total/last_updated),
-          arctic (limited/retry_after — 读 DB 熔断 source_circuit, 跨进程共享).
+          arctic (limited/retry_after — 读 DB 熔断 source_circuit, 跨进程共享),
+          pipeline_recent (该订阅最近 5 轮 pipeline 的 matched/pooled — v2.1:
+          连续 matched=0 → 词在语料捞不到 (词耗尽/词错, agent 换词);
+          corpus_today 暴跌 → 语料 intake 停 (等采集, 非词问题)。
     """
     key = _require_auth(headers)
     conn = _init_db()
@@ -2220,6 +2259,28 @@ def vibe_supply_status(
                 arctic["retry_after"] = (row2[0] if row2 else None)
         except Exception:  # noqa: BLE001 — 熔断读取失败降级 closed
             pass
+        # ⑥ 该订阅最近 pipeline 轮产出 (v2.1 缺口3 — 区分"语料没新帖"
+        # vs "词在语料捞不到"): run_log pipeline_sub 每轮打点 kws/matched/pooled;
+        # 连续多轮 matched=0 → 词耗尽 (agent 换词/probe); 语料 intake 跌 →
+        # corpus 边界 (等采集恢复)。product 列存 'sub<id>'。
+        recent_rounds = []
+        try:
+            rr = conn.execute(
+                "SELECT ts, detail FROM run_log WHERE event='pipeline_sub' "
+                "AND product=? ORDER BY id DESC LIMIT 5",
+                (f"sub{subscription_id}",)).fetchall()
+            for ts, detail in reversed(rr):
+                # detail 形如 "kws=15 matched=0 scored=0 pooled=0"
+                kv = {}
+                for seg in str(detail or "").split():
+                    if "=" in seg:
+                        k, v = seg.split("=", 1)
+                        kv[k] = v
+                recent_rounds.append({"ts": ts,
+                                      "matched": kv.get("matched"),
+                                      "pooled": kv.get("pooled")})
+        except Exception:  # noqa: BLE001 — 最近轮读取失败不影响主返回
+            pass
         return {"ok": True, "data": {
             "sub_pool": {"active": n_active,
                          "reserve": {"deep": reserve.get("deep", 0),
@@ -2230,6 +2291,7 @@ def vibe_supply_status(
             "catalog": {"total": cat_total,
                         "last_updated_at": cat_updated or ""},
             "arctic": arctic,
+            "pipeline_recent": recent_rounds,   # v2.1: 该 sub 最近 5 轮 matched/pooled
             "checked_at": now_ts}}
     finally:
         conn.close()
