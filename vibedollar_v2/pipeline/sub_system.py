@@ -76,14 +76,15 @@ def record_top_kws(sub: str, kw: str) -> None:
         c.close()
 
 
-def get_top_kws(sub: str) -> list[str]:
-    """读 sub 关联词 (稳态匹配限 sub 范围用)。"""
-    c = _conn()
-    try:
-        row = c.execute("SELECT top_kws FROM sub_feedback WHERE sub=?", (sub,)).fetchone()
-        return [x for x in (row[0].split(",") if row and row[0] else []) if x]
-    finally:
-        c.close()
+# [废弃 2026-09-09] get_top_kws — 原 读 sub 关联 top 词 (稳态匹配限 sub 范围) — 零活调用, P3 服务端零 LLM 后死链; 需时从 git 历史恢复
+# def get_top_kws(sub: str) -> list[str]:
+#     """读 sub 关联词 (稳态匹配限 sub 范围用)。"""
+#     c = _conn()
+#     try:
+#         row = c.execute("SELECT top_kws FROM sub_feedback WHERE sub=?", (sub,)).fetchone()
+#         return [x for x in (row[0].split(",") if row and row[0] else []) if x]
+#     finally:
+#         c.close()
 
 
 # ── 容量 (MAX_SUB_MONITOR=100) ───────────────────────────
@@ -132,81 +133,83 @@ def capacity_evict() -> list[str]:
         c.close()
 
 
-def pool_state() -> dict:
-    c = _conn()
-    try:
-        n_active = c.execute(
-            "SELECT COUNT(*) FROM sub_monitor WHERE status='active'").fetchone()[0]
-        return {"active": n_active, "limit": MAX_SUB_MONITOR}
-    finally:
-        c.close()
+# [废弃 2026-09-09] pool_state — 原 查询 sub 池容量状态 (active 数/上限) — 零活调用, P3 服务端零 LLM 后死链; 需时从 git 历史恢复
+# def pool_state() -> dict:
+#     c = _conn()
+#     try:
+#         n_active = c.execute(
+#             "SELECT COUNT(*) FROM sub_monitor WHERE status='active'").fetchone()[0]
+#         return {"active": n_active, "limit": MAX_SUB_MONITOR}
+#     finally:
+#         c.close()
 
 
 # ── LLM 换血闭环 (与词同构, §12.2) ─────────────────────
 
-def optimize_sub_pool(product: str, cfg=None, api_key: str = "") -> dict:
-    """换血: 表现差/容量不足 → LLM 生成新 sub → 替换低效 → sub_optimize_log。
+# [废弃 2026-09-09] optimize_sub_pool — 原 LLM 换血闭环 (低效 sub 替换 + 新 sub 入池 + 日志) — 零活调用, P3 服务端零 LLM 后死链; 需时从 git 历史恢复
+# def optimize_sub_pool(product: str, cfg=None, api_key: str = "") -> dict:
+#     """换血: 表现差/容量不足 → LLM 生成新 sub → 替换低效 → sub_optimize_log。
 
-    触发 (调用方判定): 池容量不足 或 sub_feedback 整体表现差。
-    新 sub 候选: expand_subreddits(product) (复用 M-sub 生成能力)。
-    """
-    from vibedollar_v2.pipeline.modules.sub_expander import expand_subreddits
-    from vibedollar_v2.pipeline.sub_pull import ensure_sub
-    c = _conn()
-    try:
+#     触发 (调用方判定): 池容量不足 或 sub_feedback 整体表现差。
+#     新 sub 候选: expand_subreddits(product) (复用 M-sub 生成能力)。
+#     """
+#     from vibedollar_v2.pipeline.modules.sub_expander import expand_subreddits
+#     from vibedollar_v2.pipeline.sub_pull import ensure_sub
+#     c = _conn()
+#     try:
         # 1. 找低效 sub (观察≥3 且 avg_score ≤ 1/3; 或最不活跃)
-        low = c.execute(
-            "SELECT sub, query_count, avg_score FROM sub_feedback "
-            "WHERE status='active' AND query_count >= 3 AND avg_score <= 0.33 "
-            "ORDER BY avg_score ASC").fetchall()
-        replace_targets = [r[0] for r in low[:SUB_REPLACE_PER_RUN]]
-        if not replace_targets and pool_state()["active"] >= MAX_SUB_MONITOR * 0.9:
+#         low = c.execute(
+#             "SELECT sub, query_count, avg_score FROM sub_feedback "
+#             "WHERE status='active' AND query_count >= 3 AND avg_score <= 0.33 "
+#             "ORDER BY avg_score ASC").fetchall()
+#         replace_targets = [r[0] for r in low[:SUB_REPLACE_PER_RUN]]
+#         if not replace_targets and pool_state()["active"] >= MAX_SUB_MONITOR * 0.9:
             # 容量近满 → 挤最不活跃
-            tgt = c.execute(
-                "SELECT s.sub FROM sub_monitor s LEFT JOIN sub_feedback f ON f.sub=s.sub "
-                "WHERE s.status='active' ORDER BY COALESCE(f.avg_score, 999) ASC LIMIT 3").fetchall()
-            replace_targets = [r[0] for r in tgt]
-        if not replace_targets:
-            return {"ok": True, "n_new": 0, "n_replaced": 0, "reason": "no weak sub"}
-    finally:
-        c.close()
+#             tgt = c.execute(
+#                 "SELECT s.sub FROM sub_monitor s LEFT JOIN sub_feedback f ON f.sub=s.sub "
+#                 "WHERE s.status='active' ORDER BY COALESCE(f.avg_score, 999) ASC LIMIT 3").fetchall()
+#             replace_targets = [r[0] for r in tgt]
+#         if not replace_targets:
+#             return {"ok": True, "n_new": 0, "n_replaced": 0, "reason": "no weak sub"}
+#     finally:
+#         c.close()
 
     # 2. LLM 生成新 sub 候选
-    if cfg is None:
-        from pipeline.config import Config
-        cfg = Config(deepseek_key="", prompt_dir=ROOT / "prompts")
-    try:
-        candidates = expand_subreddits(product, None, cfg)
-    except Exception as e:  # noqa: BLE001
-        return {"ok": False, "err": str(e)[:80], "n_new": 0, "n_replaced": 0}
-    new_subs = [s["sub"].lstrip("r/") for s in (candidates or []) if s.get("sub")]
+#     if cfg is None:
+#         from pipeline.config import Config
+#         cfg = Config(deepseek_key="", prompt_dir=ROOT / "prompts")
+#     try:
+#         candidates = expand_subreddits(product, None, cfg)
+#     except Exception as e:  # noqa: BLE001
+#         return {"ok": False, "err": str(e)[:80], "n_new": 0, "n_replaced": 0}
+#     new_subs = [s["sub"].lstrip("r/") for s in (candidates or []) if s.get("sub")]
     # 2026-08-21 Review H1 修复: 排除交集 — 被替换的低效 sub 不应是 LLM 刚推荐的
     # (否则 retired 后立即被 ensure_sub 复活 → 换血空转)
-    replace_targets = [s for s in replace_targets if s not in new_subs]
+#     replace_targets = [s for s in replace_targets if s not in new_subs]
 
     # 3. 替换: 新 sub 入池 (1h 起步, §10.5 校准) + 低效 sub retired
-    n_replaced = 0
-    for sub in replace_targets[:len(new_subs)]:
-        c = _conn()
-        try:
-            c.execute("UPDATE sub_monitor SET status='retired' WHERE sub=?", (sub,))
-            c.commit()
-        finally:
-            c.close()
-        n_replaced += 1
-    for sub in new_subs[:SUB_REPLACE_PER_RUN]:
-        ensure_sub(sub)
-    n_new = min(len(new_subs), SUB_REPLACE_PER_RUN)
+#     n_replaced = 0
+#     for sub in replace_targets[:len(new_subs)]:
+#         c = _conn()
+#         try:
+#             c.execute("UPDATE sub_monitor SET status='retired' WHERE sub=?", (sub,))
+#             c.commit()
+#         finally:
+#             c.close()
+#         n_replaced += 1
+#     for sub in new_subs[:SUB_REPLACE_PER_RUN]:
+#         ensure_sub(sub)
+#     n_new = min(len(new_subs), SUB_REPLACE_PER_RUN)
 
     # 4. 日志
-    c = _conn()
-    try:
-        c.execute("INSERT INTO sub_optimize_log (date, api_key, product, n_new_sub, "
-                  "n_replaced_sub, ts) VALUES (?,?,?,?,?,?)",
-                  (time.strftime("%Y-%m-%d"), api_key, product, n_new, n_replaced,
-                   time.strftime("%Y-%m-%d %H:%M:%S")))
-        c.commit()
-    finally:
-        c.close()
-    return {"ok": True, "n_new": n_new, "n_replaced": n_replaced,
-            "candidates": new_subs[:SUB_REPLACE_PER_RUN]}
+#     c = _conn()
+#     try:
+#         c.execute("INSERT INTO sub_optimize_log (date, api_key, product, n_new_sub, "
+#                   "n_replaced_sub, ts) VALUES (?,?,?,?,?,?)",
+#                   (time.strftime("%Y-%m-%d"), api_key, product, n_new, n_replaced,
+#                    time.strftime("%Y-%m-%d %H:%M:%S")))
+#         c.commit()
+#     finally:
+#         c.close()
+#     return {"ok": True, "n_new": n_new, "n_replaced": n_replaced,
+#             "candidates": new_subs[:SUB_REPLACE_PER_RUN]}

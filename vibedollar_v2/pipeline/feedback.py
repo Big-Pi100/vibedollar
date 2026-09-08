@@ -132,28 +132,29 @@ def record_kw(kw: str, angle: str, hit: int, pool_empty: bool,
         conn.close()
 
 
-def record_kw_pooled(kw: str, n_pooled: int, product_id: int = 0) -> None:
-    """[4] 入池后回填: 该词本次入 lead_pool 数累计进 n_pooled (M1)。
+# [废弃 2026-09-09] record_kw_pooled — 原 入池后回填 n_pooled 累计 (幂等) — 零活调用, P3 服务端零 LLM 后死链; 需时从 git 历史恢复
+# def record_kw_pooled(kw: str, n_pooled: int, product_id: int = 0) -> None:
+#     """[4] 入池后回填: 该词本次入 lead_pool 数累计进 n_pooled (M1)。
 
-    入池发生在打分后, 晚于 record_kw (搜索后) — 单独回填保持幂等。
-    A'' (2026-08-29): product_id>0 写 product_keywords; 否则旧 kw_feedback。
-    """
-    if n_pooled <= 0:
-        return
-    conn = _conn()
-    try:
-        if product_id > 0:
-            conn.execute(
-                "UPDATE product_keywords SET n_pooled = COALESCE(n_pooled,0) + ? "
-                "WHERE product_id=? AND kw=?",
-                (n_pooled, product_id, kw))
-        else:
-            conn.execute(
-                "UPDATE kw_feedback SET n_pooled = COALESCE(n_pooled,0) + ? WHERE kw=?",
-                (n_pooled, kw))
-        conn.commit()
-    finally:
-        conn.close()
+#     入池发生在打分后, 晚于 record_kw (搜索后) — 单独回填保持幂等。
+#     A'' (2026-08-29): product_id>0 写 product_keywords; 否则旧 kw_feedback。
+#     """
+#     if n_pooled <= 0:
+#         return
+#     conn = _conn()
+#     try:
+#         if product_id > 0:
+#             conn.execute(
+#                 "UPDATE product_keywords SET n_pooled = COALESCE(n_pooled,0) + ? "
+#                 "WHERE product_id=? AND kw=?",
+#                 (n_pooled, product_id, kw))
+#         else:
+#             conn.execute(
+#                 "UPDATE kw_feedback SET n_pooled = COALESCE(n_pooled,0) + ? WHERE kw=?",
+#                 (n_pooled, kw))
+#         conn.commit()
+#     finally:
+#         conn.close()
 
 
 def record_sub(sub: str, hit: int, pool_empty: bool) -> None:

@@ -52,9 +52,14 @@ agent = 词表质量 / 相关性 / 扩词退役 / 领取交付 (全部需求侧)
   7 天窗口无新帖); 产品命中信号已于 09-02 移除。
 
 ### 1.2 职责内 (sub 拉取管理 — 从"越界"降级, 保留)
+> 2026-09-09 用户定稿: **reserve_sync 热度腿保留** (num_posts top-500 → shallow
+> 7 天)。理由: 后端 = 对齐并取代 ArcticShift 的语料供给层, 热度腿 = 容量/
+> 产出管理 (VPS 容量约束下覆盖高产出社区, 保证语料持续有新货), 与相关性
+> 无关 — 相关性 (词表/命中/判真/退役) 全归 agent。不再改动热度腿。
+
 | 机制 | 位置 | 职责定位 | 待修 |
 |---|---|---|---|
-| reserve_sync 双轨储备 | post_store.py:461-594, 调度 8h | 容量/产出管理: 命中 ≥3 产品且入池 ≥40 → deep 90 天; 其余被命中 + num_posts 热度 top-500 → shallow 7 天; 自动注册/升降级/复活/prune。**决定"拉哪些 sub、拉多深、内容留多久" = ArcticShift 替代的核心** | 注释口径漂移: 调度 L855 "帖量≥500" vs 代码实值 40; 文档语义写明"热度 = 容量/产出管理, 与相关性无关" |
+| reserve_sync 双轨储备 | post_store.py:461-594, 调度 8h | 容量/产出管理: 命中 ≥3 产品且入池 ≥40 → deep 90 天; 其余被命中 + num_posts 热度 top-500 → shallow 7 天; 自动注册/升降级/复活/prune。**决定"拉哪些 sub、拉多深、内容留多久" = ArcticShift 替代的核心** | 注释口径已修 (调度 L855 对齐代码 40; docstring 写明"热度 = 容量/产出管理, 与相关性无关") |
 | sub_discovery.run_for_new | sub_discovery.py:143-255, 调度 30min | 新订阅冷启动供给: 产品描述实义词 → catalog 纯 SQL 词法 (零 LLM 零热度, 不突破名录) → 欠缺 sub ensure_sub + 7 天首拉 | 无 |
 | sub_pull 自适应频率/三态 | sub_pull.py | 供给健康调度 (重复率 ±频、空结果暂停、7 天观察) | 无 |
 | cleanup_expired/cleanup_comments | post_store.py:245-277/597 | 容量窗口滚动清理 (deep 90d / 其余 7d) | 随 reserve 注释口径 |
@@ -70,11 +75,19 @@ agent = 词表质量 / 相关性 / 扩词退役 / 领取交付 (全部需求侧)
 | A3a | fts_match 潜伏热度排序 | post_store.py:679-682/709-710 | phrase/SQLite 分支带 limit 仍 ORDER BY p.score; 当前无活路径丢帖 | 注释标注弃用 + 统一 rel 排序 (防将来误接) |
 | A3b | MCP 文档承诺漂移 | mcp_server.py L1113-1115 (护栏 docstring)、L1258 score_discuss、文件头计数 28→29 | 护栏 (audit_sample) 已停 → docstring 承诺失效; sys_verdict 无写入者 → score_discuss 空转 | 修 docstring (护栏句删除/改口径) + 计数 |
 
-### 1.4 死代码遗留 (不存活, 建议后续清理, 不在本次执行)
-decide_kw/decide_sub (手动 CLI tools/optimize.py 且 import 破损)、F2/F3 函数体、
-optimize_product/optimize_daily、audit_sample、sub_backend.py 整文件 (未部署)、
-sub_system.optimize_sub_pool/capacity_evict、sub_expander、post_driven_match、
-word_initializer、reddit_collector 词过滤链。
+### 1.4 死代码遗留 (2026-09-09 清理记录)
+**已删 (git rm, 2026-09-09)**: sub_backend.py 整文件 (未部署无引用)、
+tools/optimize.py (import 破损 + decide 危险 CLI — 删后 decide_kw/decide_sub
+无写库入口)、tools/run_pipeline.py、pipeline/distill.py + tools/distill.py、
+tools/bench_providers.py / e2e_test.py / e2e_http_test.py (过时工具)、
+pipeline/modules/sub_expander.py + reddit_collector.py (仅死文件引用)。
+**函数级删除 (同批)**: optimizer.py (maybe_optimize/llm_optimize_kw_subs/
+replace_low_value/rollback_check + helper)、word_optimizer.py
+(optimize_product/optimize_daily/audit_sample/_lead_text_by_url)、
+sub_system.py (optimize_sub_pool/get_top_kws/capacity_evict)。
+**裁决/文档保留**: decide_kw/decide_sub、F2/F3/rollback_pending 函数体
+(裁决⑥ 口径参考)、post_driven_match.py (手动回退承诺)、word_initializer.py
+(+scripts/migrate_entity_kws.py 互为依赖)、kw_feedback/sub_feedback 表不删。
 
 ### 1.5 待用户裁决 (不在本次执行)
 - rejected >30 天物理 DELETE lead_pool (word_optimizer.py:392-398) — 容量 vs 回收闭环。
@@ -109,3 +122,45 @@ word_initializer、reddit_collector 词过滤链。
 
 ## 4. 执行顺序
 A1 (今晚 03:01 daily 前) → A2a/A2b/A2c → A3a/A3b → B4 文档 → 部署验证。
+→ 死代码清理 (文件级 + 函数级, 2026-09-09) → C 组 (待用户确认方向)。
+
+---
+
+## 5. C 组草案: "后端取代 ArcticShift" 依赖收敛方向 (2026-09-09, 待用户拍板)
+
+### 5.1 现状盘点 (agent 触发的 ArcticShift 直接调用面)
+| 路径 | 调用 | 说明 |
+|---|---|---|
+| vibe_search_probe (MCP) | `prov.search_by_query(sub, query, limit, days=30)` | agent 池外定向探测 — 现在**每次直接打 ArcticShift** (≤5 sub × ≤5 帖), 结果 upsert 语料 |
+| run_word_searches 2h 腿 | internal 默认 (库内 fts 空转 new=0); external 模式才打 Arctic | 审计判 internal 冗余待退役 |
+| sub_pull 60s | fetch_subreddit_posts | **核心数据源, 不可去** (我们服务器自己无 Reddit 访问, ArcticShift = 数据源接入层) |
+| comment_enrich 30min | fetch_post_comments | 评论富集数据源 |
+| _kw_anchor_subs fallback | search_subreddits_by_prefix | 词搜锚点 sub 前缀搜 (低频) |
+
+**关键区分**: "取代 ArcticShift" 是对 **agent/用户的服务面** (他们经我们的 MCP 工具
+完成搜索), 不是去掉数据源 — ArcticShift 仍是我们拉 Reddit 原始数据的接入层。
+C 组收敛 = 把 agent 触发的搜索**优先导向自己的 PG 语料**, 减少 Arctic 配额/
+限流依赖, 让语料库自增强 (拉的/探测的入库 → 库内搜索面越滚越大)。
+
+### 5.2 方向选项 (建议组合 1+2+3)
+1. **probe 库内优先 + Arctic fallback** (建议做): 先查该 sub 在 post_store/
+   comment_store 的存量 (tsv @@ websearch, 秒回零 API 消耗), 库内命中即返回
+   (标注 source=corpus); 库内 0/不足才 fallback ArcticShift (source=arctic)
+   并入库。→ agent 的"搜索"逐步变成"查我们语料", Arctic 只在语料缺口时用。
+2. **词搜 2h internal 腿退役** (建议做): internal 模式库内再捞 = 空转 (new=0,
+   实证); agent 已有 vibe_search_probe (定向) + vibe_supply_status (语料状态),
+   词搜腿的池外价值可被 probe 替代。→ 删 internal 空转调度 (或整体退役词搜腿,
+   external 低频保留待定)。
+3. **catalog 月度纯数据刷新** (建议做, 后端职责内): sub_catalog 09-03 后停更
+   (只有手动 CLI scripts/sub_catalog.py --scan), 新 sub 不在名录 → sub_discovery
+   词法匹配搜不到、reserve 热度腿吃旧数据。加月度 cron 纯数据扫描 (补新 + 更新
+   体量), 非 agent 决策, 属语料供给基础设施。
+4. (可缓) _kw_anchor_subs 前缀搜库内化 / comment_enrich 保持 (数据源腿不动)。
+
+### 5.3 待确认点
+- probe 库内优先的命中阈值 (库内 ≥1 即返回? 还是 ≥N 才不 fallback?)
+- 词搜腿: 直接整体退役 vs 只删 internal 模式留 external 低频
+- catalog 刷新频率 (月度? 双周?) 与扫描预算 (全量 vs 增量)
+- 是否要求 probe 返回 source 标注 (corpus/arctic) — agent 判据增强
+
+确认方向后单独开工 (涉及 mcp_server probe 逻辑 / v3_scheduler 词搜段 / cron)。

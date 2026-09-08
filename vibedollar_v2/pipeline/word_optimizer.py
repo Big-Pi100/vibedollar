@@ -72,173 +72,176 @@ def _ensure_opt_tables(c) -> None:
         checked_at TEXT DEFAULT '')""")
 
 
-def _weak_kws(c, product_id: int, limit: int = OPTIMIZE_N) -> list[str]:
-    """该产品专属词表低效词: 降权分最低 (A'' — avg_score 专供降权, 无表现=0 也弱)。"""
-    rows = c.execute(
-        "SELECT kw FROM product_keywords pk "
-        "WHERE pk.product_id=? AND pk.status='active' "
-        "ORDER BY COALESCE(pk.avg_score, 0) ASC LIMIT ?",
-        (product_id, limit)).fetchall()
-    return [r[0] for r in rows]
+# [废弃 2026-09-09] _weak_kws — 原 取产品专属词表低效词 (降权分最低 N 个) — 零活调用, P3 服务端零 LLM 后死链; 需时从 git 历史恢复
+# def _weak_kws(c, product_id: int, limit: int = OPTIMIZE_N) -> list[str]:
+#     """该产品专属词表低效词: 降权分最低 (A'' — avg_score 专供降权, 无表现=0 也弱)。"""
+#     rows = c.execute(
+#         "SELECT kw FROM product_keywords pk "
+#         "WHERE pk.product_id=? AND pk.status='active' "
+#         "ORDER BY COALESCE(pk.avg_score, 0) ASC LIMIT ?",
+#         (product_id, limit)).fetchall()
+#     return [r[0] for r in rows]
 
 
-def _has_observation(c, product: str, product_id: int) -> bool:
-    """观测门槛: 产品有专属词 + 跑过管线 (product_subs.last_run_at) + 词观测≥3。"""
-    sub = c.execute(
-        "SELECT 1 FROM product_subs WHERE product=? AND status='active' "
-        "AND last_run_at != '' LIMIT 1", (product,)).fetchone()
-    if not sub:
-        return False
-    n_kw = c.execute(
-        "SELECT COUNT(*) FROM product_keywords WHERE product_id=? AND status='active'",
-        (product_id,)).fetchone()[0]
-    if n_kw == 0:
-        return False
-    try:
-        row = c.execute("SELECT MAX(query_count) FROM product_keywords").fetchone()
-        return bool(row and row[0] and row[0] >= 3)
-    except sqlite3.OperationalError:
-        return False
+# [废弃 2026-09-09] _has_observation — 原 检查产品观测门槛 (专属词+跑过管线+词观测≥3) — 零活调用, P3 服务端零 LLM 后死链; 需时从 git 历史恢复
+# def _has_observation(c, product: str, product_id: int) -> bool:
+#     """观测门槛: 产品有专属词 + 跑过管线 (product_subs.last_run_at) + 词观测≥3。"""
+#     sub = c.execute(
+#         "SELECT 1 FROM product_subs WHERE product=? AND status='active' "
+#         "AND last_run_at != '' LIMIT 1", (product,)).fetchone()
+#     if not sub:
+#         return False
+#     n_kw = c.execute(
+#         "SELECT COUNT(*) FROM product_keywords WHERE product_id=? AND status='active'",
+#         (product_id,)).fetchone()[0]
+#     if n_kw == 0:
+#         return False
+#     try:
+#         row = c.execute("SELECT MAX(query_count) FROM product_keywords").fetchone()
+#         return bool(row and row[0] and row[0] >= 3)
+#     except sqlite3.OperationalError:
+#         return False
 
 
-def optimize_product(product_id: int, product: str, api_key: str,
-                     tier: str, cfg=None) -> dict:
-    """专属词表优化闭环 (1 个产品): LLM 生成新词 → V3 替换 → 备份 → 日志。"""
-    from vibedollar_v2.pipeline import word_pool
-    from vibedollar_v2.pipeline.optimizer import llm_optimize_kw_subs
+# [废弃 2026-09-09] optimize_product — 原 V3 单产品专属词表 LLM 优化闭环 (生成/替换/引用联动/备份) — 零活调用, P3 服务端零 LLM 后死链; 需时从 git 历史恢复
+# def optimize_product(product_id: int, product: str, api_key: str,
+#                      tier: str, cfg=None) -> dict:
+#     """专属词表优化闭环 (1 个产品): LLM 生成新词 → V3 替换 → 备份 → 日志。"""
+#     from vibedollar_v2.pipeline import word_pool
+#     from vibedollar_v2.pipeline.optimizer import llm_optimize_kw_subs
 
     # cfg 传 DEEPSEEK 环境 (llm_optimize_kw_subs 内部用 os.getenv)
-    if cfg is not None and cfg.deepseek_key:
-        os.environ["DEEPSEEK_API_KEY"] = cfg.deepseek_key
+#     if cfg is not None and cfg.deepseek_key:
+#         os.environ["DEEPSEEK_API_KEY"] = cfg.deepseek_key
 
-    c = _conn()
-    try:
-        _ensure_opt_tables(c)
-        if not _has_observation(c, product, product_id):
-            _record_opt_event(c, api_key, tier, product, product_id, "failed", "no observation")
-            return {"ok": False, "reason": "no observation", "product": product[:30]}
+#     c = _conn()
+#     try:
+#         _ensure_opt_tables(c)
+#         if not _has_observation(c, product, product_id):
+#             _record_opt_event(c, api_key, tier, product, product_id, "failed", "no observation")
+#             return {"ok": False, "reason": "no observation", "product": product[:30]}
         # 产品 24h 冷却 (review 修复: product 归一化 strip+lower, 防大小写漏冷却)
-        last = c.execute(
-            "SELECT ts FROM optimize_log WHERE LOWER(TRIM(product))=LOWER(TRIM(?)) "
-            "ORDER BY id DESC LIMIT 1", (product,)).fetchone()
-        if last and last[0]:
-            try:
-                lt = time.mktime(time.strptime(last[0], "%Y-%m-%d %H:%M:%S"))
-                if time.time() - lt < PRODUCT_COOLDOWN:
-                    _record_opt_event(c, api_key, tier, product, product_id, "failed", "cooldown")
-                    return {"ok": False, "reason": "cooldown", "product": product[:30]}
-            except ValueError:
-                pass
-    finally:
-        c.close()
+#         last = c.execute(
+#             "SELECT ts FROM optimize_log WHERE LOWER(TRIM(product))=LOWER(TRIM(?)) "
+#             "ORDER BY id DESC LIMIT 1", (product,)).fetchone()
+#         if last and last[0]:
+#             try:
+#                 lt = time.mktime(time.strptime(last[0], "%Y-%m-%d %H:%M:%S"))
+#                 if time.time() - lt < PRODUCT_COOLDOWN:
+#                     _record_opt_event(c, api_key, tier, product, product_id, "failed", "cooldown")
+#                     return {"ok": False, "reason": "cooldown", "product": product[:30]}
+#             except ValueError:
+#                 pass
+#     finally:
+#         c.close()
 
     # LLM 生成新词 (复用 v2, 失败返回 {})
     # F2 修复: 传 product_id → 优化上下文仅该产品词表
     # 方案 C (2026-08-23): 最近 2 轮 optimized 均 0 命中 → 场景模式
-    _direction = "normal"
-    try:
-        _c2 = _conn()
-        _hits = [r[0] for r in _c2.execute(
-            "SELECT reason FROM optimize_events WHERE product=? AND outcome='optimized' "
-            "AND reason LIKE 'hit0%' ORDER BY id DESC LIMIT 2", (product,)).fetchall()]
-        _c2.close()
-        if len(_hits) >= 2:
-            _direction = "scene"
-    except Exception:
-        pass
-    optimized = llm_optimize_kw_subs(product, product_id=product_id, direction=_direction) or {}
-    new_kws = [k.strip().lower() for k in optimized.get("new_keywords", [])
-               if k and k.strip()]
-    if not new_kws:
-        _record_opt_event(c, api_key, tier, product, product_id, "failed", "llm empty")
-        return {"ok": False, "reason": "llm empty", "product": product[:30]}
+#     _direction = "normal"
+#     try:
+#         _c2 = _conn()
+#         _hits = [r[0] for r in _c2.execute(
+#             "SELECT reason FROM optimize_events WHERE product=? AND outcome='optimized' "
+#             "AND reason LIKE 'hit0%' ORDER BY id DESC LIMIT 2", (product,)).fetchall()]
+#         _c2.close()
+#         if len(_hits) >= 2:
+#             _direction = "scene"
+#     except Exception:
+#         pass
+#     optimized = llm_optimize_kw_subs(product, product_id=product_id, direction=_direction) or {}
+#     new_kws = [k.strip().lower() for k in optimized.get("new_keywords", [])
+#                if k and k.strip()]
+#     if not new_kws:
+#         _record_opt_event(c, api_key, tier, product, product_id, "failed", "llm empty")
+#         return {"ok": False, "reason": "llm empty", "product": product[:30]}
 
     # 2026-08-23 方案 B (调查报告): 新词 FTS 验证 — 拆核心词试匹配 post_store,
     # 0 命中丢弃 (滤掉 SEO 长尾词), 30% 兜底防冷门缩空; 仅优化替换路径 (初始化豁免)
-    try:
-        from vibedollar_v2.pipeline import post_store
-        from vibedollar_v2.pipeline.kw_utils import kw_query
+#     try:
+#         from vibedollar_v2.pipeline import post_store
+#         from vibedollar_v2.pipeline.kw_utils import kw_query
 
-        def _kw_hits(k):
-            try:
-                return len(post_store.fts_match(kw_query(k), limit=1))
-            except Exception:
-                return 0
-        kept = [k for k in new_kws if _kw_hits(k) > 0]
+#         def _kw_hits(k):
+#             try:
+#                 return len(post_store.fts_match(kw_query(k), limit=1))
+#             except Exception:
+#                 return 0
+#         kept = [k for k in new_kws if _kw_hits(k) > 0]
         # 🔴 2026-08-23 复评修复: dropped 必须在 new_kws 赋值前算 (原恒 0 → 方案 C 信号失效)
-        dropped = len(new_kws) - len(kept)
-        if not kept and new_kws:
+#         dropped = len(new_kws) - len(kept)
+#         if not kept and new_kws:
             # 兜底: 全部 0 命中 → 保留 30% (防词表缩空)
-            kept = new_kws[:max(1, int(len(new_kws) * 0.3))]
-        new_kws = kept
+#             kept = new_kws[:max(1, int(len(new_kws) * 0.3))]
+#         new_kws = kept
         # 记录 0 命中丢弃数 (供方案 C 方向切换信号)
-        if dropped:
-            _record_opt_event(c, api_key, tier, product, product_id, "optimized",
-                              f"hit0 dropped={dropped}", len(kept), 0, 0)
-    except Exception:
-        pass  # 验证失败 → 全量使用 (保守)
-    if not new_kws:
-        _record_opt_event(c, api_key, tier, product, product_id, "failed", "0-hit filtered")
-        return {"ok": False, "reason": "0-hit filtered", "product": product[:30]}
+#         if dropped:
+#             _record_opt_event(c, api_key, tier, product, product_id, "optimized",
+#                               f"hit0 dropped={dropped}", len(kept), 0, 0)
+#     except Exception:
+#         pass  # 验证失败 → 全量使用 (保守)
+#     if not new_kws:
+#         _record_opt_event(c, api_key, tier, product, product_id, "failed", "0-hit filtered")
+#         return {"ok": False, "reason": "0-hit filtered", "product": product[:30]}
 
     # V3 替换: 1:1 配对 (低效词 → 新词), 引用联动
-    c = _conn()
-    n_replaced = 0
-    now = time.strftime("%Y-%m-%d %H:%M:%S")
-    try:
-        _ensure_opt_tables(c)
-        weak = _weak_kws(c, product_id, limit=len(new_kws))
-        pairs: list[tuple[str, str]] = []
-        for i, new_kw in enumerate(new_kws[:len(weak)]):
-            old_kw = weak[i]
-            if not old_kw or old_kw == new_kw:
-                continue
+#     c = _conn()
+#     n_replaced = 0
+#     now = time.strftime("%Y-%m-%d %H:%M:%S")
+#     try:
+#         _ensure_opt_tables(c)
+#         weak = _weak_kws(c, product_id, limit=len(new_kws))
+#         pairs: list[tuple[str, str]] = []
+#         for i, new_kw in enumerate(new_kws[:len(weak)]):
+#             old_kw = weak[i]
+#             if not old_kw or old_kw == new_kw:
+#                 continue
             # 备份旧词 (A'': 查 product_keywords — avg_score 降权分 / hit_count 累计候选)
-            row = c.execute(
-                "SELECT avg_score, COALESCE(hit_count,0), COALESCE(n_pooled,0) "
-                "FROM product_keywords WHERE product_id=? AND kw=?",
-                (product_id, old_kw)).fetchone()
-            if row:
-                avg, nc, np_ = row
-                hr = round(np_ / nc, 3) if nc else 0
-            else:
-                avg, hr = 0, 0
-            c.execute(
-                "INSERT INTO kw_backup (kw, avg_score, n_candidates, n_pooled, hit_rate, "
-                "replaced_by, product, replaced_at, status) VALUES (?,?,?,?,?,?,?,?,?)",
-                (old_kw, avg, row[1] if row else 0, row[2] if row else 0,
-                 hr, new_kw, product, now, "pending"))
-            pairs.append((old_kw, new_kw))
+#             row = c.execute(
+#                 "SELECT avg_score, COALESCE(hit_count,0), COALESCE(n_pooled,0) "
+#                 "FROM product_keywords WHERE product_id=? AND kw=?",
+#                 (product_id, old_kw)).fetchone()
+#             if row:
+#                 avg, nc, np_ = row
+#                 hr = round(np_ / nc, 3) if nc else 0
+#             else:
+#                 avg, hr = 0, 0
+#             c.execute(
+#                 "INSERT INTO kw_backup (kw, avg_score, n_candidates, n_pooled, hit_rate, "
+#                 "replaced_by, product, replaced_at, status) VALUES (?,?,?,?,?,?,?,?,?)",
+#                 (old_kw, avg, row[1] if row else 0, row[2] if row else 0,
+#                  hr, new_kw, product, now, "pending"))
+#             pairs.append((old_kw, new_kw))
         # 日志 (对齐 v2 列)
-        c.execute(
-            "INSERT INTO optimize_log (date, api_key, tier, product, "
-            "n_new_kw, n_new_sub, n_replaced, ts) VALUES (?,?,?,?,?,?,?,?)",
-            (time.strftime("%Y-%m-%d"), api_key, tier, product,
-             len(new_kws), 0, len(pairs), now))
-        _record_opt_event(c, api_key, tier, product, product_id, "optimized",
-                          f"+{len(new_kws)}词/-{len(pairs)}", len(new_kws), 0, len(pairs))
-        c.commit()
-    finally:
-        c.close()
+#         c.execute(
+#             "INSERT INTO optimize_log (date, api_key, tier, product, "
+#             "n_new_kw, n_new_sub, n_replaced, ts) VALUES (?,?,?,?,?,?,?,?)",
+#             (time.strftime("%Y-%m-%d"), api_key, tier, product,
+#              len(new_kws), 0, len(pairs), now))
+#         _record_opt_event(c, api_key, tier, product, product_id, "optimized",
+#                           f"+{len(new_kws)}词/-{len(pairs)}", len(new_kws), 0, len(pairs))
+#         c.commit()
+#     finally:
+#         c.close()
     # V3 引用联动 (事务外, word_pool 独立连接 — 防 database is locked)
-    n_replaced = 0
-    for old_kw, new_kw in pairs:
-        r1 = word_pool.remove_kw(product_id, old_kw)
-        word_pool.add_kw(product_id, new_kw)
-        if r1.get("ok"):
-            n_replaced += 1
+#     n_replaced = 0
+#     for old_kw, new_kw in pairs:
+#         r1 = word_pool.remove_kw(product_id, old_kw)
+#         word_pool.add_kw(product_id, new_kw)
+#         if r1.get("ok"):
+#             n_replaced += 1
     # 扩词追加 (2026-08-19 日线守卫发现: 纯替换不扩词 — 1:1 配对外的新词丢弃,
     # 词表不长 → 日线缺口持续) → 剩余新词全部追加进专属词表
-    n_added = 0
-    paired_new = {p[1] for p in pairs}
-    for new_kw in new_kws:
-        if new_kw in paired_new:
-            continue
-        if word_pool.add_kw(product_id, new_kw).get("ok"):
-            n_added += 1
-    return {"ok": True, "product": product[:30], "n_new": len(new_kws),
-            "n_replaced": n_replaced, "n_added": n_added,
-            "new_kws": [p[1] for p in pairs]}
+#     n_added = 0
+#     paired_new = {p[1] for p in pairs}
+#     for new_kw in new_kws:
+#         if new_kw in paired_new:
+#             continue
+#         if word_pool.add_kw(product_id, new_kw).get("ok"):
+#             n_added += 1
+#     return {"ok": True, "product": product[:30], "n_new": len(new_kws),
+#             "n_replaced": n_replaced, "n_added": n_added,
+#             "new_kws": [p[1] for p in pairs]}
 
 
 # ── 回滚检查 (2026-08-20 补线: V3 kw_backup 无消费方) ──
@@ -549,142 +552,145 @@ TRUST_THRESHOLD = 0.60    # 用户 vs 系统一致率 < 60% → 降权反馈可�
 MIN_SAMPLE_FOR_TRUST = 3  # 最少抽检样本才判定降权 (防新用户 1 条分歧误降权)
 
 
-def audit_sample(cfg=None) -> dict:
-    """抽检: 对用户已回传的候选 (consumed=1 未抽检) 抽 15% → 系统 LLM 打分
-    → 写 sys_verdict/sys_score → 计算各用户一致率 → <60% 标记不可信 (后续降权反馈)。
+# [废弃 2026-09-09] audit_sample — 原 抽检用户评分反馈 15% + 一致率降权护栏 — 零活调用, P3 服务端零 LLM 后死链; 需时从 git 历史恢复
+# def audit_sample(cfg=None) -> dict:
+#     """抽检: 对用户已回传的候选 (consumed=1 未抽检) 抽 15% → 系统 LLM 打分
+#     → 写 sys_verdict/sys_score → 计算各用户一致率 → <60% 标记不可信 (后续降权反馈)。
 
-    每日调度调用。打分复用 llm_scorer.batch_score (订阅产品上下文)。
-    """
-    from vibedollar_v2.pipeline import product_match
-    c = _conn()
-    try:
-        _ensure_opt_tables(c)
+#     每日调度调用。打分复用 llm_scorer.batch_score (订阅产品上下文)。
+#     """
+#     from vibedollar_v2.pipeline import product_match
+#     c = _conn()
+#     try:
+#         _ensure_opt_tables(c)
         # 未抽检的已消费反馈
-        rows = c.execute(
-            "SELECT id, api_key, sub_id, url FROM scoring_feedback "
-            "WHERE consumed=1 AND (sys_verdict='' OR sys_verdict IS NULL) "
-            "ORDER BY id").fetchall()
-    finally:
-        c.close()
-    if not rows:
-        return {"sampled": 0, "detail": []}
-    import random
-    sampled = [r for r in rows if random.random() < SAMPLE_RATE]
-    audited = []
-    for fid, api_key, sub_id, url in sampled:
-        try:
+#         rows = c.execute(
+#             "SELECT id, api_key, sub_id, url FROM scoring_feedback "
+#             "WHERE consumed=1 AND (sys_verdict='' OR sys_verdict IS NULL) "
+#             "ORDER BY id").fetchall()
+#     finally:
+#         c.close()
+#     if not rows:
+#         return {"sampled": 0, "detail": []}
+#     import random
+#     sampled = [r for r in rows if random.random() < SAMPLE_RATE]
+#     audited = []
+#     for fid, api_key, sub_id, url in sampled:
+#         try:
             # 产品上下文 (订阅的产品描述 + sd)
-            info = product_match._sub_info(sub_id)
-            if not info:
-                continue
-            from pipeline.llm_scorer import batch_score
-            items = [{"id": 0, "text": _lead_text_by_url(url), "comments": []}]
-            scores = batch_score(items, info.get("product_en") or info["product"],
-                                 cfg, timeout=60, supply_demand=info.get("sd_json")) or {}
-            s = scores.get(0) or {}
-            sys_verdict = "relevant" if int(s.get("score") or 0) >= 20 else "irrelevant"
-            c = _conn()
-            try:
-                c.execute(
-                    "UPDATE scoring_feedback SET sys_verdict=?, sys_score=? WHERE id=?",
-                    (sys_verdict, int(s.get("score") or 0), fid))
-                c.commit()
-            finally:
-                c.close()
-            audited.append({"id": fid, "sys_verdict": sys_verdict,
-                            "sys_score": int(s.get("score") or 0)})
-        except Exception:  # noqa: BLE001 — 单条抽检失败不影响
-            continue
+#             info = product_match._sub_info(sub_id)
+#             if not info:
+#                 continue
+#             from pipeline.llm_scorer import batch_score
+#             items = [{"id": 0, "text": _lead_text_by_url(url), "comments": []}]
+#             scores = batch_score(items, info.get("product_en") or info["product"],
+#                                  cfg, timeout=60, supply_demand=info.get("sd_json")) or {}
+#             s = scores.get(0) or {}
+#             sys_verdict = "relevant" if int(s.get("score") or 0) >= 20 else "irrelevant"
+#             c = _conn()
+#             try:
+#                 c.execute(
+#                     "UPDATE scoring_feedback SET sys_verdict=?, sys_score=? WHERE id=?",
+#                     (sys_verdict, int(s.get("score") or 0), fid))
+#                 c.commit()
+#             finally:
+#                 c.close()
+#             audited.append({"id": fid, "sys_verdict": sys_verdict,
+#                             "sys_score": int(s.get("score") or 0)})
+#         except Exception:  # noqa: BLE001 — 单条抽检失败不影响
+#             continue
     # 一致率: 用户 vs 系统 (api_key 粒度)
-    trusts = {}
-    c = _conn()
-    try:
-        rows2 = c.execute(
-            "SELECT api_key, user_verdict, sys_verdict FROM scoring_feedback "
-            "WHERE sys_verdict != '' AND sys_verdict IS NOT NULL").fetchall()
-        for api_key, uv, sv in rows2:
-            agree = 1 if uv == sv else 0
-            t = trusts.setdefault(api_key, {"n": 0, "agree": 0})
-            t["n"] += 1
-            t["agree"] += agree
-        downgraded = []
-        for api_key, t in trusts.items():
-            rate = t["agree"] / t["n"] if t["n"] else 1.0
+#     trusts = {}
+#     c = _conn()
+#     try:
+#         rows2 = c.execute(
+#             "SELECT api_key, user_verdict, sys_verdict FROM scoring_feedback "
+#             "WHERE sys_verdict != '' AND sys_verdict IS NOT NULL").fetchall()
+#         for api_key, uv, sv in rows2:
+#             agree = 1 if uv == sv else 0
+#             t = trusts.setdefault(api_key, {"n": 0, "agree": 0})
+#             t["n"] += 1
+#             t["agree"] += agree
+#         downgraded = []
+#         for api_key, t in trusts.items():
+#             rate = t["agree"] / t["n"] if t["n"] else 1.0
             # 2026-08-20 Review: 最少抽检样本才判定 — 新用户 1 条分歧
             # (1/1=0.0) 会误降权 → 对齐 MIN_OBS 哲学 (≥3 条才可信)
-            if t["n"] >= MIN_SAMPLE_FOR_TRUST:
+#             if t["n"] >= MIN_SAMPLE_FOR_TRUST:
                 # R27 (2026-08-26): 恢复机制 — 原仅 rate<0.6 才 UPSERT →
                 # 用户一致率回升不更新 → 永久降权 0.5x 无自我修复 →
                 # 每次抽检都写 trust_rate (rate 实时) — 用户纠正后自动
                 # 恢复 (consume_feedback penalty 0.5x→1x)
-                c.execute(
-                    "INSERT INTO feedback_trust (api_key, trust_rate, checked_at) "
-                    "VALUES (?,?,?) ON CONFLICT(api_key) DO UPDATE SET trust_rate=?, checked_at=?",
-                    (api_key, round(rate, 2), time.strftime("%Y-%m-%d %H:%M:%S"),
-                     round(rate, 2), time.strftime("%Y-%m-%d %H:%M:%S")))
-                if rate < TRUST_THRESHOLD:
-                    downgraded.append({"api_key": api_key[:12], "rate": round(rate, 2)})
-        c.commit()
-    finally:
-        c.close()
-    return {"sampled": len(audited), "trust_downgraded": downgraded, "detail": audited[:10]}
+#                 c.execute(
+#                     "INSERT INTO feedback_trust (api_key, trust_rate, checked_at) "
+#                     "VALUES (?,?,?) ON CONFLICT(api_key) DO UPDATE SET trust_rate=?, checked_at=?",
+#                     (api_key, round(rate, 2), time.strftime("%Y-%m-%d %H:%M:%S"),
+#                      round(rate, 2), time.strftime("%Y-%m-%d %H:%M:%S")))
+#                 if rate < TRUST_THRESHOLD:
+#                     downgraded.append({"api_key": api_key[:12], "rate": round(rate, 2)})
+#         c.commit()
+#     finally:
+#         c.close()
+#     return {"sampled": len(audited), "trust_downgraded": downgraded, "detail": audited[:10]}
 
 
-def _lead_text_by_url(url: str) -> str:
-    """从 lead_pool 取候选文本用于抽检打分。"""
-    from vibedollar_v2.pipeline import post_store
-    c = post_store._conn()
-    try:
-        r = c.execute("SELECT title, body FROM post_store WHERE url=?",
-                      (url,)).fetchone()
-    finally:
-        c.close()
-    if r and (r[0] or r[1]):
-        return f"{r[0] or ''}\n{r[1] or ''}"
+# [废弃 2026-09-09] _lead_text_by_url — 原 抽检取候选帖正文 (post_store/lead_pool 兜底) — 零活调用, P3 服务端零 LLM 后死链; 需时从 git 历史恢复
+# def _lead_text_by_url(url: str) -> str:
+#     """从 lead_pool 取候选文本用于抽检打分。"""
+#     from vibedollar_v2.pipeline import post_store
+#     c = post_store._conn()
+#     try:
+#         r = c.execute("SELECT title, body FROM post_store WHERE url=?",
+#                       (url,)).fetchone()
+#     finally:
+#         c.close()
+#     if r and (r[0] or r[1]):
+#         return f"{r[0] or ''}\n{r[1] or ''}"
     # 2026-08-20 Review E1 修复: post_store 90 天清理后回退 lead_pool 字段
     # (title/subreddit/url 兜底, 避免 LLM 只看到裸 url)
-    from vibedollar_v2.pipeline import sub_pull
-    c2 = sub_pull._conn()
-    try:
-        lr = c2.execute(
-            "SELECT title, subreddit FROM lead_pool WHERE url=?",
-            (url,)).fetchone()
-    finally:
-        c2.close()
-    if lr and (lr[0] or lr[1]):
-        return f"{lr[0] or ''}\n[r/{lr[1] or ''}]"
-    return url or ""
+#     from vibedollar_v2.pipeline import sub_pull
+#     c2 = sub_pull._conn()
+#     try:
+#         lr = c2.execute(
+#             "SELECT title, subreddit FROM lead_pool WHERE url=?",
+#             (url,)).fetchone()
+#     finally:
+#         c2.close()
+#     if lr and (lr[0] or lr[1]):
+#         return f"{lr[0] or ''}\n[r/{lr[1] or ''}]"
+#     return url or ""
 
 
-def optimize_daily(cfg=None) -> dict:
-    """每日优化: 缺口最大用户 → 其活跃产品优化 (上限 3 次 + 冷却)。"""
-    from vibedollar_v2.pipeline.optimizer import (_optimize_available,
-                                                  check_all_users_commitment)
-    today_done, today_keys = _optimize_available()
-    if today_done >= GLOBAL_OPT_ABNORMAL_CAP:
-        return {"triggered": False, "reason": "global abnormal cap"}
+# [废弃 2026-09-09] optimize_daily — 原 每日缺口用户产品优化调度入口 — 零活调用, P3 服务端零 LLM 后死链; 需时从 git 历史恢复
+# def optimize_daily(cfg=None) -> dict:
+#     """每日优化: 缺口最大用户 → 其活跃产品优化 (上限 3 次 + 冷却)。"""
+#     from vibedollar_v2.pipeline.optimizer import (_optimize_available,
+#                                                   check_all_users_commitment)
+#     today_done, today_keys = _optimize_available()
+#     if today_done >= GLOBAL_OPT_ABNORMAL_CAP:
+#         return {"triggered": False, "reason": "global abnormal cap"}
 
-    candidates = check_all_users_commitment()
-    if not candidates:
-        return {"triggered": False, "reason": "no under-fulfilling user"}
+#     candidates = check_all_users_commitment()
+#     if not candidates:
+#         return {"triggered": False, "reason": "no under-fulfilling user"}
 
-    c = _conn()
-    try:
-        _ensure_opt_tables(c)
-        for s in candidates:
-            if s["api_key"] in today_keys:
-                continue
+#     c = _conn()
+#     try:
+#         _ensure_opt_tables(c)
+#         for s in candidates:
+#             if s["api_key"] in today_keys:
+#                 continue
             # 该用户 active 产品 (V3: 取有 product_id 的)
-            rows = c.execute(
-                "SELECT id, product, product_id, tier FROM product_subs "
-                "WHERE api_key=? AND status='active' AND product_id > 0",
-                (s["api_key"],)).fetchall()
-            if not rows:
-                continue
-            sid, product, pid, tier = rows[0]
-            r = optimize_product(pid, product, s["api_key"], tier or s.get("tier", ""), cfg)
-            return {"triggered": r.get("ok", False), "api_key": s["api_key"],
-                    "product": product[:30], **r}
-        return {"triggered": False, "reason": "all candidates exhausted"}
-    finally:
-        c.close()
+#             rows = c.execute(
+#                 "SELECT id, product, product_id, tier FROM product_subs "
+#                 "WHERE api_key=? AND status='active' AND product_id > 0",
+#                 (s["api_key"],)).fetchall()
+#             if not rows:
+#                 continue
+#             sid, product, pid, tier = rows[0]
+#             r = optimize_product(pid, product, s["api_key"], tier or s.get("tier", ""), cfg)
+#             return {"triggered": r.get("ok", False), "api_key": s["api_key"],
+#                     "product": product[:30], **r}
+#         return {"triggered": False, "reason": "all candidates exhausted"}
+#     finally:
+#         c.close()

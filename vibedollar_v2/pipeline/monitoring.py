@@ -124,120 +124,124 @@ def record_source_stats(product: str, source_stats: dict) -> None:
         conn.close()
 
 
-def health_report() -> dict:
-    """各源健康报告: 成功率/均耗时/最近状态 (连续失败标记 degraded)。"""
-    conn = _conn()
-    try:
-        rows = conn.execute(
-            "SELECT source, ok, n, t FROM source_health ORDER BY id DESC LIMIT 200").fetchall()
-        stats: dict = {}
-        for src, ok, n, t in rows:
-            s = stats.setdefault(src, {"queries": 0, "ok": 0, "fail_streak": 0,
-                                       "max_streak": 0, "total_n": 0, "total_t": 0})
-            s["queries"] += 1
-            s["ok"] += ok
-            s["total_n"] += n
-            s["total_t"] += t
-            if ok:
-                s["fail_streak"] = 0
-            else:
-                s["fail_streak"] += 1
-                s["max_streak"] = max(s["max_streak"], s["fail_streak"])
-        out = {}
-        for src, s in stats.items():
-            rate = s["ok"] / s["queries"] if s["queries"] else 0
-            out[src] = {
-                "success_rate": round(rate, 2),
-                "avg_time": round(s["total_t"] / s["queries"], 1) if s["queries"] else 0,
-                "avg_n": round(s["total_n"] / s["queries"], 1) if s["queries"] else 0,
-                "queries": s["queries"],
-                "degraded": s["max_streak"] >= DEGRADE_THRESHOLD,
-                "max_fail_streak": s["max_streak"],
-            }
-        return out
-    finally:
-        conn.close()
+# [废弃 2026-09-09] health_report — 原 各搜索源健康报告 (成功率/均耗时/degraded) — 零活调用, P3 服务端零 LLM 后死链; 需时从 git 历史恢复
+# def health_report() -> dict:
+#     """各源健康报告: 成功率/均耗时/最近状态 (连续失败标记 degraded)。"""
+#     conn = _conn()
+#     try:
+#         rows = conn.execute(
+#             "SELECT source, ok, n, t FROM source_health ORDER BY id DESC LIMIT 200").fetchall()
+#         stats: dict = {}
+#         for src, ok, n, t in rows:
+#             s = stats.setdefault(src, {"queries": 0, "ok": 0, "fail_streak": 0,
+#                                        "max_streak": 0, "total_n": 0, "total_t": 0})
+#             s["queries"] += 1
+#             s["ok"] += ok
+#             s["total_n"] += n
+#             s["total_t"] += t
+#             if ok:
+#                 s["fail_streak"] = 0
+#             else:
+#                 s["fail_streak"] += 1
+#                 s["max_streak"] = max(s["max_streak"], s["fail_streak"])
+#         out = {}
+#         for src, s in stats.items():
+#             rate = s["ok"] / s["queries"] if s["queries"] else 0
+#             out[src] = {
+#                 "success_rate": round(rate, 2),
+#                 "avg_time": round(s["total_t"] / s["queries"], 1) if s["queries"] else 0,
+#                 "avg_n": round(s["total_n"] / s["queries"], 1) if s["queries"] else 0,
+#                 "queries": s["queries"],
+#                 "degraded": s["max_streak"] >= DEGRADE_THRESHOLD,
+#                 "max_fail_streak": s["max_streak"],
+#             }
+#         return out
+#     finally:
+#         conn.close()
 
 
-def eval_add(product: str, posts: list[dict], scores: dict | None) -> None:
-    """线上查询结果入 eval_pool (供规则追赶训练)。scores: {idx: {score, reason, relevant...}}"""
-    if not posts:
-        return
-    conn = _conn()
-    try:
-        now = time.strftime("%Y-%m-%d %H:%M:%S")
-        for i, p in enumerate(posts):
-            s = (scores or {}).get(i, {})
-            conn.execute(
-                "INSERT INTO eval_pool (product, type, url, post_title, text_full, ts, "
-                "llm_relevant, llm_is_signal, llm_score, llm_reason, judged_ts) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                (product, "post", p.get("url", ""), p.get("title", ""),
-                 f"{p.get('title','')}\n{p.get('body','')}"[:4000], now,
-                 1 if s.get("relevant") else 0,
-                 1 if s.get("is_signal") else 0,
-                 s.get("score", 0), str(s.get("reason", ""))[:200], now))
-        conn.commit()
-    finally:
-        conn.close()
+# [废弃 2026-09-09] eval_add — 原 线上查询结果入 eval_pool (蒸馏训练集) — 零活调用, P3 服务端零 LLM 后死链; 需时从 git 历史恢复
+# def eval_add(product: str, posts: list[dict], scores: dict | None) -> None:
+#     """线上查询结果入 eval_pool (供规则追赶训练)。scores: {idx: {score, reason, relevant...}}"""
+#     if not posts:
+#         return
+#     conn = _conn()
+#     try:
+#         now = time.strftime("%Y-%m-%d %H:%M:%S")
+#         for i, p in enumerate(posts):
+#             s = (scores or {}).get(i, {})
+#             conn.execute(
+#                 "INSERT INTO eval_pool (product, type, url, post_title, text_full, ts, "
+#                 "llm_relevant, llm_is_signal, llm_score, llm_reason, judged_ts) "
+#                 "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+#                 (product, "post", p.get("url", ""), p.get("title", ""),
+#                  f"{p.get('title','')}\n{p.get('body','')}"[:4000], now,
+#                  1 if s.get("relevant") else 0,
+#                  1 if s.get("is_signal") else 0,
+#                  s.get("score", 0), str(s.get("reason", ""))[:200], now))
+#         conn.commit()
+#     finally:
+#         conn.close()
 
 
-def eval_summary() -> dict:
-    """eval_pool 规模 (训练集增长)。"""
-    conn = _conn()
-    try:
-        total = conn.execute("SELECT COUNT(*) FROM eval_pool").fetchone()[0]
-        positive = conn.execute(
-            "SELECT COUNT(*) FROM eval_pool WHERE llm_relevant=1").fetchone()[0]
-        trained = conn.execute(
-            "SELECT COUNT(*) FROM eval_pool WHERE trained=1").fetchone()[0]
-        return {"total": total, "relevant": positive, "trained": trained}
-    finally:
-        conn.close()
+# [废弃 2026-09-09] eval_summary — 原 eval_pool 规模统计 (总量/相关/trained) — 零活调用, P3 服务端零 LLM 后死链; 需时从 git 历史恢复
+# def eval_summary() -> dict:
+#     """eval_pool 规模 (训练集增长)。"""
+#     conn = _conn()
+#     try:
+#         total = conn.execute("SELECT COUNT(*) FROM eval_pool").fetchone()[0]
+#         positive = conn.execute(
+#             "SELECT COUNT(*) FROM eval_pool WHERE llm_relevant=1").fetchone()[0]
+#         trained = conn.execute(
+#             "SELECT COUNT(*) FROM eval_pool WHERE trained=1").fetchone()[0]
+#         return {"total": total, "relevant": positive, "trained": trained}
+#     finally:
+#         conn.close()
 
 
 # ── 阶段 3.2: 源健康告警 ──────────────────────────────
 ALERT_EMAIL = os.getenv("VIBEDOLLAR_ALERT_EMAIL", "")  # 告警收件人 (空=仅日志)
 
 
-def check_alerts(notify: bool = False) -> list[dict]:
-    """源健康告警检查: 找出 degraded/连续失败的源。
+# [废弃 2026-09-09] check_alerts — 原 源健康告警检查 (degraded/熔断, 可选邮件通知) — 零活调用, P3 服务端零 LLM 后死链; 需时从 git 历史恢复
+# def check_alerts(notify: bool = False) -> list[dict]:
+#     """源健康告警检查: 找出 degraded/连续失败的源。
 
-    Returns:
-        [{"source", "reason", "detail"}] — degraded 源列表
-        notify=True 时邮件通知 (VIBEDOLLAR_ALERT_EMAIL 已配)
-    """
-    report = health_report()
-    alerts = []
-    for src, s in report.items():
-        if s.get("degraded"):
-            alerts.append({
-                "source": src,
-                "reason": f"连续失败 {s['max_fail_streak']} 次 (阈值 {DEGRADE_THRESHOLD})",
-                "detail": f"成功率 {s['success_rate']:.0%} / 均耗时 {s['avg_time']}s",
-            })
+#     Returns:
+#         [{"source", "reason", "detail"}] — degraded 源列表
+#         notify=True 时邮件通知 (VIBEDOLLAR_ALERT_EMAIL 已配)
+#     """
+#     report = health_report()
+#     alerts = []
+#     for src, s in report.items():
+#         if s.get("degraded"):
+#             alerts.append({
+#                 "source": src,
+#                 "reason": f"连续失败 {s['max_fail_streak']} 次 (阈值 {DEGRADE_THRESHOLD})",
+#                 "detail": f"成功率 {s['success_rate']:.0%} / 均耗时 {s['avg_time']}s",
+#             })
     # 熔断中 (circuit open) 的源也是告警信号 (熔断状态比 health 表更实时)
-    for src in ("arctic_shift", "anysearch", "prowlo"):
-        try:
-            st = circuit_state(src)
-            if st["state"] == "open" and not any(a["source"] == src for a in alerts):
-                alerts.append({"source": src, "reason": "熔断中 (circuit open)",
-                               "detail": "源已熔断, 等待探测恢复"})
-        except Exception:
-            pass
+#     for src in ("arctic_shift", "anysearch", "prowlo"):
+#         try:
+#             st = circuit_state(src)
+#             if st["state"] == "open" and not any(a["source"] == src for a in alerts):
+#                 alerts.append({"source": src, "reason": "熔断中 (circuit open)",
+#                                "detail": "源已熔断, 等待探测恢复"})
+#         except Exception:
+#             pass
 
-    if alerts and notify and ALERT_EMAIL:
-        try:
-            from mailer import send_mail
-            body = "\n".join(
-                f"- {a['source']}: {a['reason']} | {a['detail']}" for a in alerts)
-            send_mail(ALERT_EMAIL, f"[vibedollar] {len(alerts)} 个搜索源异常", body)
-            print(f"[monitoring] 告警邮件已发送到 {ALERT_EMAIL}")
-        except Exception as e:
-            print(f"[monitoring] 告警邮件失败: {e}")
+#     if alerts and notify and ALERT_EMAIL:
+#         try:
+#             from mailer import send_mail
+#             body = "\n".join(
+#                 f"- {a['source']}: {a['reason']} | {a['detail']}" for a in alerts)
+#             send_mail(ALERT_EMAIL, f"[vibedollar] {len(alerts)} 个搜索源异常", body)
+#             print(f"[monitoring] 告警邮件已发送到 {ALERT_EMAIL}")
+#         except Exception as e:
+#             print(f"[monitoring] 告警邮件失败: {e}")
 
-    if alerts:
-        print(f"[monitoring] ⚠️ 源健康告警: {len(alerts)} 个源异常")
-        for a in alerts:
-            print(f"  {a['source']}: {a['reason']} | {a['detail']}")
-    return alerts
+#     if alerts:
+#         print(f"[monitoring] ⚠️ 源健康告警: {len(alerts)} 个源异常")
+#         for a in alerts:
+#             print(f"  {a['source']}: {a['reason']} | {a['detail']}")
+#     return alerts
