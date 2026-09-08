@@ -26,7 +26,8 @@ SCORE_THRESHOLD = 20     # 入池门槛 (对齐 v2)
 # match_posts 不再截断; 词命中全召回, 相关性归下游 LLM judge)。
 SCORE_BUDGET = 40        # [弃用] 打分预算: 每产品每管线 ≤40 条 (v3.1 防风暴)
 MATCH_LIMIT_PER_KW = 20  # [弃用] 每词匹配上限 (合并去重后截断 40)
-COMMENT_MATCH_LIMIT = 10  # 2026-08-21 评论级线索: 每词评论匹配上限
+COMMENT_MATCH_LIMIT = 10  # [弃用 2026-09-09] 评论级线索每词上限 — 已改全召回
+                         # (limit=None, 水位制防重) — 见 _match_comments
 
 
 def _conn():
@@ -412,6 +413,9 @@ def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
     2026-09-07 F3 (M1): 词源 = comment 类型词 (原误传帖词 kws → comment 词
     从未进评论通道); 每词观测 record_kw (qc+1, hit=匹配评论数) 落库 —
     评论词表现不再冻结 (retire_zero_hit 可判)。
+    2026-09-09 (职责边界 — docs/backend-role-boundary-audit-fix-20260909.md):
+    limit=None 全召回 — 评论命中与帖通道一致全交 agent (水位制防重已足够);
+    去掉每词 ≤10 条截断 (排序无确定性, 截断集不可预测 = 隐式过滤)。
     """
     from vibedollar_v2.pipeline import post_store
     from vibedollar_v2.pipeline.feedback import record_kw
@@ -423,7 +427,7 @@ def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
         try:
             for kw in kws:
                 try:
-                    hits = post_store.fts_match_comments(kw, limit=COMMENT_MATCH_LIMIT,
+                    hits = post_store.fts_match_comments(kw, limit=None,
                                                          only_new=True)
                 except Exception:  # noqa: BLE001 — 单词搜索失败记 0 观测
                     hits = []
@@ -445,8 +449,8 @@ def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
                         "status, created_at, kw, comment_id, kw_type) "
                         "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (sub_id, info["api_key"], url, title,
-                         (cm.get("body") or "")[:40000], cm.get("sub") or "", 50,
-                         f"评论线索 (词: {kw})", "medium", "new", now, kw,
+                         (cm.get("body") or "")[:40000], cm.get("sub") or "", 0,
+                         f"评论线索 (词: {kw})", "unknown", "new", now, kw,
                          cm.get("comment_id") or "", "comment"))
                     if cur.rowcount:
                         n_pooled += 1

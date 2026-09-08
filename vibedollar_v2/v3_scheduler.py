@@ -10,6 +10,8 @@
 - 30min: comment_enrich.run_batch — 评论线索恢复 (2026-09-03: 需求帖评论
          富集 → comment_store — 旧 C1 body 搜评论端点死 → link_id 富集)
 - 每日:  sub_system.optimize_sub_pool 换血 + 词优化 + 承诺检查报告
+          (2026-09-09: 换血/词优化已停 — 见 run_daily; 实际每日 = 通知 +
+          回灌聚合 + 清理 + FTS 重建 + 词池恢复 + 承诺报告)
 
 CLI: python -m vibedollar_v2.v3_scheduler --once / --pipeline / --words / --daily / --daemon / --discover / --comments
 """
@@ -341,7 +343,9 @@ def check_lead_notifications() -> dict:
 
 
 def run_daily(cfg) -> dict:
-    """每日: 邮件通知 + 回灌消费 + 回滚检查 + 专属词表优化 (M3.5) + sub 换血 + 承诺检查报告。"""
+    """每日: 邮件通知 + 回灌消费(只聚合 avg_score) + 清理 + FTS 重建 + 词池恢复
+    + 承诺检查报告。自动词表决策 (rollback/行业 retire/F2/F3/decide/扩词) 已全
+    停用收归 agent (2026-09-08 裁决⑥ + 2026-09-09 职责边界收口)。"""
     from vibedollar_v2.pipeline import sub_pull, word_optimizer
     # 2026-08-21 Review K1 修复: run_daily 内 run_log import
     # (audit 可观测化加的调用, 原顶部未导入 → NameError → daily 链断裂)
@@ -363,14 +367,18 @@ def run_daily(cfg) -> dict:
     # run_unmapped 是服务端 LLM 分类 (api.deepseek.com) — 其产出
     # product_industries 仅被已停用的帖驱动 (post_driven_match if False)
     # 消费 — 每日 ≤5 次 LLM 纯浪费。保留表与离线脚本 (可手动跑)。
-    # -3.3b. 行业词优化 --retire 是纯 SQL (零 LLM) — 保留。
-    try:
-        import subprocess as _sp
-        _sp.run(["/opt/vibedollar/venv/bin/python",
-                 "/opt/vibedollar/scripts/industry/optimize_industry_words.py",
-                 "--retire"], timeout=120, capture_output=True)
-    except Exception:  # noqa: BLE001 — 行业词优化失败不影响 daily
-        pass
+    # -3.3b. 行业词优化 --retire — 2026-09-09 (职责边界收口) 停用自动执行:
+    # 行业词表 (industry_keywords) 的唯一消费方 post_driven_match 已停用
+    # (if False) — 每日 --retire 是无人消费表的空跑残留。后端职责 = sub 拉取
+    # 管理 + PG 搜索 + 状态统计; 词表生命周期 (含行业词) 归 agent。函数保留
+    # 可手动调 (离线脚本)。
+    # try:
+    #     import subprocess as _sp
+    #     _sp.run(["/opt/vibedollar/venv/bin/python",
+    #              "/opt/vibedollar/scripts/industry/optimize_industry_words.py",
+    #              "--retire"], timeout=120, capture_output=True)
+    # except Exception:  # noqa: BLE001 — 行业词优化失败不影响 daily
+    #     pass
     # -3.4b. 滚动清理接线 (R23 2026-08-26: cleanup_expired 仅 __main__
     # 手动调用从未每日调度 → post_store 主表只增不删; comment_store
     # 词搜索恢复后持续写入无清理; word_queue ref=0 failed 永久残留)
@@ -443,13 +451,19 @@ def run_daily(cfg) -> dict:
     # — 评分已全归消费方 (用户/agent 自己的 key) — 服务端无样本可审 —
     # 历史上 sampled=0 (空转)。护栏语义随评分前端化消失。
     # -1. 回滚检查 (兜底阶梯第 2 层: 新词表现差 → 旧词回归)
-    roll = {}
-    try:
-        roll = word_optimizer.rollback_pending()
-        if roll.get("rolled_back"):
-            print(f"[v3-scheduler] daily: 回滚 {roll['rolled_back']} 个新词")
-    except Exception as e:  # noqa: BLE001
-        roll = {"err": str(e)[:80]}
+    # 2026-09-09 (职责边界收口 — docs/backend-role-boundary-audit-fix-20260909.md):
+    # rollback_pending 停用自动执行。它与 F2/F3/decide_* 同类 — 自动恢复旧词/
+    # 换词 = 词表生命周期决策, 收归 agent (vibe_keyword_remove/add 显式驱动)。
+    # 生产取证: kw_backup pending 1916 行, 14 天内 924 次自动回滚 (含复活
+    # 场景句噪声词/删除 agent 维护词), 不写 optimize_events 审计。函数保留
+    # 可手动调 (word_optimizer.rollback_pending) 或改作"可回滚候选"数据返回。
+    # roll = {}
+    # try:
+    #     roll = word_optimizer.rollback_pending()
+    #     if roll.get("rolled_back"):
+    #         print(f"[v3-scheduler] daily: 回滚 {roll['rolled_back']} 个新词")
+    # except Exception as e:  # noqa: BLE001
+    #     roll = {"err": str(e)[:80]}
     # -0.9. decide_* 每日迁移 — v2.1 (2026-09-08 裁决⑥) 停用:
     # decide_kw 的 retire 分支把 avg_score 降权分误当 hit 率 (RETIRE_SCORE=1.0
     # 语义未随 A'' 迁移) → 0 命中/轻降权词被误 retire 且无留档无审计
@@ -475,6 +489,8 @@ def run_daily(cfg) -> dict:
     # 营销无头 agent) 读 vibe_sub_health 承诺缺口驱动; sub 池靠 reserve_sync
     # (lead_pool 命中数据链) + 词搜真实帖 ensure_sub 自维持。
     word = {"triggered": False, "reason": "P3 disabled (consumer-driven)"}
+    # roll 恒空 (rollback_pending 停用 — 见上文) — 保留键供 scheduler_loop 消费
+    roll: dict = {"rolled_back": 0, "detail": []}
     # 2. 承诺检查报告 (纯查询零 LLM — 保留 — 内部监控用)
     commit = []
     try:
@@ -852,7 +868,11 @@ def scheduler_loop():
                 run_log.log("daily", False, "run_daily", str(e)[:200])
             last_daily = now
         # 5. 双轨储备名单巡检 (8h — 2026-09-03 用户定稿: 动态清单 —
-        # 命中≥3+帖量≥500 → 90 天深; 热度 → 7 天浅; 升降级自动)
+        # 命中≥3 产品+入池≥40 → 90 天深; 其余被命中 + 热度 top-500 → 7 天浅;
+        # 升降级自动。职责 = 后端语料供给管理 (ArcticShift 替代 — 容量约束
+        # 下决定拉哪些 sub/拉多深/内容留多久 — docs/backend-role-boundary-
+        # audit-fix-20260909.md §1.2); 热度腿是容量/产出管理, 与相关性无关,
+        # 相关性判断归 agent)
         if now - last_reserve >= RESERVE_INTERVAL:
             try:
                 from vibedollar_v2.pipeline.post_store import reserve_sync

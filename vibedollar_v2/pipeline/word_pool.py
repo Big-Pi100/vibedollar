@@ -188,6 +188,11 @@ def get_product_kws(product_id: int, limit: int = 30,
       传其它值按类型过滤。
     A'' (2026-08-29): ORDER BY avg_score — 降权后弱词后置 (词搜优先强词)。
     avg_score 专供降权 (consume_feedback 写) — 低=差 → 排序靠后。
+    2026-09-09 (职责边界 — docs/backend-role-boundary-audit-fix-20260909.md):
+    ORDER BY 移除 avg_score — 降权分是"返回 agent 的健康数据" (vibe_keywords
+    语义: avg_score=降权信号, agent 读后决策), 不该服务端悄悄影响取词额度
+    (词表 >LIMIT 时会把被反馈降权的词挤出匹配 = 隐性生效降权)。取词只按
+    供给健康 (monitor/hit) + 创建序; 相关性/词命运归 agent。
     R-5 (2026-09-02 rereview): 纳入 status='monitor' — 原只认 active —
     decide_kw 把真实好词标 monitor 后次日被摘除 (沉淀=移除 — 效果同 retire
     — 候选量收缩)。monitor 语义 = 沉淀保留强化 — 应继续供词。
@@ -205,7 +210,7 @@ def get_product_kws(product_id: int, limit: int = 30,
             sql += " AND kw_type=?"
             params.append(kw_type)
         sql += " ORDER BY (status='monitor') DESC, (COALESCE(hit_count,0) > 0) DESC, " \
-               "avg_score DESC, created_at LIMIT ?"
+               "created_at LIMIT ?"
         params.append(limit)
         return [r[0] for r in c.execute(sql, params).fetchall()]
     finally:

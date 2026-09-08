@@ -651,6 +651,10 @@ def fts_match(query: str, sub: str | None = None, limit: int | None = None,
     2026-09-08 (匹配不漏 — 用户裁决): limit=None 返回全部命中 (无热度截断);
     调用方负责去重/防重 (scored_posts)。热度 (score) 与相关性无关, 匹配层
     不做热度截断 — 相关性判断归下游 LLM judge。
+    2026-09-09 (职责边界): 以下分支为 [弃用] 热度排序残留 — phrase 模式 /
+    SQLite 分支在传 limit 时仍 ORDER BY p.score (红迪热度)。当前无活调用以
+    limit 截断匹配候选 (product_match limit=None 全召回); 保留仅兼容旧调用。
+    新代码禁止传 limit 进匹配路径 — 截断由性能预算/水位承担, 排序不用热度。
     """
     # R35 (2026-08-27 V2 复兴阶段 1-a): PG 分支用 tsv @@ 替代 FTS5 —
     # 词驱动库内匹配恢复 (B1 废弃 → 恢复 — Plan C 打分主路径前置)。
@@ -784,11 +788,14 @@ def upsert_comments(comments: list[dict]) -> int:
     return new
 
 
-def fts_match_comments(query: str, sub: str | None = None, limit: int = 30,
+def fts_match_comments(query: str, sub: str | None = None, limit: int | None = None,
                        only_new: bool = False) -> list[dict]:
     """FTS 评论匹配 (与 fts_match 同构; SQLite FTS5 词含单引号自动短语包裹;
     PG 用 comment_store.tsv @@ websearch — 2026-09-03 评论线索恢复 PG 分支)。
-    2026-08-21 N1: only_new=True → 只查未匹配水位 (matched_at='') 的评论。"""
+    2026-08-21 N1: only_new=True → 只查未匹配水位 (matched_at='') 的评论。
+    2026-09-09 (职责边界): limit 默认 None = 全召回 (水位 only_new 已防重;
+    评论命中与帖通道一致全交 agent); 传 int 兼容旧调用方 (热度排序保留 —
+    仅在显式截断时用作确定性排序, 非相关性语义)。"""
     c = _conn()
     try:
         # PG: tsv 生成列 @@ websearch (与 post_store fts_match PG 分支同构)
@@ -802,8 +809,11 @@ def fts_match_comments(query: str, sub: str | None = None, limit: int = 30,
             if sub:
                 _sql += " AND cs.sub = %s"
                 _args.append(sub.lstrip("r/"))
-            _sql += " ORDER BY cs.score DESC LIMIT %s"
-            _args.append(int(limit))
+            if limit is None:
+                _sql += " ORDER BY cs.comment_id"   # 确定性 (score 恒 0 无排序意义)
+            else:
+                _sql += " ORDER BY cs.score DESC LIMIT %s"
+                _args.append(int(limit))
             return [dict(r) for r in c.execute(_sql, _args).fetchall()]
         safe_q = '"' + query.replace('"', '""') + '"'
         sql = ("SELECT cs.comment_id, cs.post_id, cs.sub, cs.author, cs.body, cs.url "
@@ -815,7 +825,10 @@ def fts_match_comments(query: str, sub: str | None = None, limit: int = 30,
         if sub:
             sql += " AND cs.sub = ?"
             args.append(sub)
-        sql += f" ORDER BY cs.score DESC LIMIT {int(limit)}"
+        if limit is None:
+            sql += " ORDER BY cs.comment_id"   # 确定性 (score 恒 0 无排序意义)
+        else:
+            sql += f" ORDER BY cs.score DESC LIMIT {int(limit)}"
         return [dict(zip(["comment_id", "post_id", "sub", "author", "body", "url"], r))
                 for r in c.execute(sql, args).fetchall()]
     finally:

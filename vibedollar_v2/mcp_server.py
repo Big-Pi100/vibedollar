@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
-2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 28 个)。
+2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 29 个)。
 
-工具面 (28 个 — 按职责分组):
+工具面 (29 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
                   vibe_submit_score / vibe_score_discuss / vibe_delivered(+get_delivered)
   误杀回收 3:   vibe_rejected(+include_body 列表去正文) / vibe_rejected_body(详情按需取) /
                   vibe_recover_lead        (2026-09-05 回收闭环; 09-06 A 首拉提速)
+  数据导出 1:   vibe_export_leads (2026-09-08 客户数据导出 — delivered/rejected/new)
   词表管理 4:   vibe_keywords / vibe_keyword_add(source manual|auto) /
                   vibe_keyword_add_batch (批量 — 编排器/营销逐条→1 次, 限流窗友好) /
                   vibe_keyword_remove(force 编排器停 auto)   (2026-09-05 编排器)
@@ -17,6 +18,7 @@
   来源统计 1:   vibe_subs (subreddit 命中 — 与 vibe_list_subs 区分)
   供给接口 2:   vibe_search_probe (池外定向搜索探测 — 2026-09-07 A1) /
                   vibe_supply_status (语料供给状态快照 — agent 判据③输入)
+  (2026-09-09 计数核对: 29 个 @mcp.tool — 8+7+3+1+4+1+2+1+2=29)
 
 架构 (2026-09-05 P3 定稿): 服务端 = 纯数据/状态层 — 采集(sub_pull/post_store) +
   FTS 匹配 raw 入池(score=0) + SQL 状态迁移; 零 LLM。供需/词表/扩词/评分全部由
@@ -1110,9 +1112,9 @@ def vibe_submit_score(
       [{"id": 候选id, "verdict": "relevant|irrelevant",
         "score": 0-100, "reason": "简短理由"}]
     - relevant: 计月配额 1 条 → 进 delivered_log (交付列表)
-    - irrelevant: 记反馈回灌 → 该候选关联词降权 → 后续该词的弱候选减少,
-      推送向你的真实需求收敛 (评分质量 = 你的词表质量 — 认真评, 越推越准;
-      敷衍评或批量乱评会被一致性护栏识别并降权你的反馈影响, 等于浪费)
+    - irrelevant: 记反馈 → 每日聚合为该候选关联词的 avg_score 降权分信号
+      (vibe_keywords 可读 — avg_score 越低 = 该词被标不相关的候选越多);
+      词是否退役由 agent 决定 (vibe_keyword_remove)。服务端不做自动降权执行。
     - 候选本身免费 (vibe_leads 不扣费)。评分请先读 vibe_leads 返回的
       body 正文 (不是只看 title) — 判断依据越完整, 你的词表越准。
     """
@@ -1268,6 +1270,11 @@ def vibe_score_discuss(
 
     分歧 = 你的评分与系统参考评分不一致 — 我们想理解你的标准,
     这样推送会更符合你的判断 (类似客户回访)。回复免费。
+
+    ⚠️ 2026-09-09 (职责边界): 服务端已零 LLM — 系统参考分 (sys_verdict/
+    sys_score) 不再产生 (audit_sample 停用) → 本工具只剩历史旧分歧可查,
+    新反馈不再产生新分歧。保留兼容旧调用; 如需"评分质量反馈", 用
+    vibe_keywords 的 avg_score/命中统计 (词级聚合) 替代。
     """
     key = _require_auth(headers)
     conn = _init_db()
