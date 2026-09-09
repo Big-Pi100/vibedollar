@@ -218,55 +218,59 @@ def get_product_kws(product_id: int, limit: int = 30,
 
 
 # ── 词池状态 (M4 排期用, M3 提供基础) ───────────────────
+# 2026-09-09 (C-2): 词搜腿退役 — mark_searched/mark_failed/queue_state 唯一
+# 消费者 = run_word_searches (已注释停用)。word_queue 表保留 (agent 加词/
+# 删词仍联动 ref_count — 见 add_kw/remove_kw/sync_ref_counts), 但不再排期
+# 搜索。函数注释保留供回退 (需时从 git 历史恢复原文)。
 
-def mark_searched(kw: str) -> None:
-    """当日检索标记 (共享词当天只搜一次)。
-
-    (2026-08-19 review 修复): 不再设 status='success' — status 管失败退避
-    (pending/failed), 当日去重由 last_searched_date 控制。
-    原实现设 success 后查询(status='pending')永不命中 → 词搜层一轮后永久失效。"""
-    c = _conn()
-    try:
-        c.execute("UPDATE word_queue SET last_searched_date=?, attempts=0 WHERE kw=?",
-                  (time.strftime("%Y-%m-%d"), kw))
-        c.commit()
-    finally:
-        c.close()
-
-
-def mark_failed(kw: str) -> dict:
-    """失败 → attempts+1, 退避 next_run_at; 超限 failed (对齐 job_queue)。"""
-    c = _conn()
-    try:
-        now = time.strftime("%Y-%m-%d %H:%M:%S")
-        row = c.execute("SELECT attempts, max_attempts FROM word_queue WHERE kw=?", (kw,)).fetchone()
-        if not row:
-            return {"ok": False, "err": "no kw"}
-        attempts = row[0] + 1
-        if attempts >= row[1]:
-            c.execute("UPDATE word_queue SET attempts=?, status='failed', last_error=? WHERE kw=?",
-                      (attempts, "max attempts", kw))
-            c.commit()  # 2026-08-19: 漏 commit 导致 DB 未提交 (返回 failed 但状态没落库)
-            return {"ok": True, "failed": True, "attempts": attempts}
-        # 退避: 10/20/40min (对齐 job_queue 模式)
-        backoff = 10 * 60 * (2 ** (attempts - 1))
-        next_at = time.strftime("%Y-%m-%d %H:%M:%S",
-                                time.localtime(time.time() + backoff))
-        c.execute("UPDATE word_queue SET attempts=?, status='pending', next_run_at=?, "
-                  "last_error=? WHERE kw=?",
-                  (attempts, next_at, f"retry {attempts}", kw))
-        c.commit()
-        return {"ok": True, "failed": False, "attempts": attempts, "next_run_at": next_at}
-    finally:
-        c.close()
+# def mark_searched(kw: str) -> None:
+#     """当日检索标记 (共享词当天只搜一次)。
+#
+#     (2026-08-19 review 修复): 不再设 status='success' — status 管失败退避
+#     (pending/failed), 当日去重由 last_searched_date 控制。
+#     原实现设 success 后查询(status='pending')永不命中 → 词搜层一轮后永久失效。"""
+#     c = _conn()
+#     try:
+#         c.execute("UPDATE word_queue SET last_searched_date=?, attempts=0 WHERE kw=?",
+#                   (time.strftime("%Y-%m-%d"), kw))
+#         c.commit()
+#     finally:
+#         c.close()
 
 
-def queue_state() -> dict:
-    """词池状态。"""
-    c = _conn()
-    try:
-        total = c.execute("SELECT COUNT(*) FROM word_queue").fetchone()[0]
-        by_status = c.execute("SELECT status, COUNT(*) FROM word_queue GROUP BY status").fetchall()
-        return {"total": total, "by_status": dict(by_status)}
-    finally:
-        c.close()
+# def mark_failed(kw: str) -> dict:
+#     """失败 → attempts+1, 退避 next_run_at; 超限 failed (对齐 job_queue)。"""
+#     c = _conn()
+#     try:
+#         now = time.strftime("%Y-%m-%d %H:%M:%S")
+#         row = c.execute("SELECT attempts, max_attempts FROM word_queue WHERE kw=?", (kw,)).fetchone()
+#         if not row:
+#             return {"ok": False, "err": "no kw"}
+#         attempts = row[0] + 1
+#         if attempts >= row[1]:
+#             c.execute("UPDATE word_queue SET attempts=?, status='failed', last_error=? WHERE kw=?",
+#                       (attempts, "max attempts", kw))
+#             c.commit()  # 2026-08-19: 漏 commit 导致 DB 未提交 (返回 failed 但状态没落库)
+#             return {"ok": True, "failed": True, "attempts": attempts}
+#         # 退避: 10/20/40min (对齐 job_queue 模式)
+#         backoff = 10 * 60 * (2 ** (attempts - 1))
+#         next_at = time.strftime("%Y-%m-%d %H:%M:%S",
+#                                 time.localtime(time.time() + backoff))
+#         c.execute("UPDATE word_queue SET attempts=?, status='pending', next_run_at=?, "
+#                   "last_error=? WHERE kw=?",
+#                   (attempts, next_at, f"retry {attempts}", kw))
+#         c.commit()
+#         return {"ok": True, "failed": False, "attempts": attempts, "next_run_at": next_at}
+#     finally:
+#         c.close()
+
+
+# def queue_state() -> dict:
+#     """词池状态。"""
+#     c = _conn()
+#     try:
+#         total = c.execute("SELECT COUNT(*) FROM word_queue").fetchone()[0]
+#         by_status = c.execute("SELECT status, COUNT(*) FROM word_queue GROUP BY status").fetchall()
+#         return {"total": total, "by_status": dict(by_status)}
+#     finally:
+#         c.close()

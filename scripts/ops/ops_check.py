@@ -41,12 +41,14 @@ try:
     # 调度主心跳; pull_sub 仅拉到 sub 才写 (无到期/24h 周期 sub 时合法静默
     # 数小时 — 旧判据按 pull_sub age 一刀切必误报)。inspect 侧据此改判:
     # pull 停摆 🔴; pull_sub 仅在"有到期 sub 且无明细"时判停滞。
+    # 2026-09-09 (C-2): 词搜腿退役 — 心跳预期移除 words (事件不再产生,
+    # 保留则恒 🔴"无记录"误报)。
     _EXPECT = {"pull": 600, "pull_sub": 900, "pipeline": 2700,
-              "words": 10800, "guard": 2700, "daily": 93600}  # 预期间隔秒
+              "guard": 2700, "daily": 93600}  # 预期间隔秒
     # (pull_sub 批量自适应周期可达 ~15min; 其余 1.5× 常规周期)
     _now_epoch = time.time()
     _now_str = time.strftime("%Y-%m-%d %H:%M:%S")
-    for e in ("pull", "pull_sub", "pipeline", "words", "guard", "daily"):
+    for e in ("pull", "pull_sub", "pipeline", "guard", "daily"):
         r = c.execute(
             "SELECT ts, ok, substr(detail,1,80) FROM run_log WHERE event=? ORDER BY id DESC LIMIT 1",
             (e,)).fetchone()
@@ -83,9 +85,9 @@ try:
                       "AND ps.status='active'"),
         ("lead_delivered", "SELECT COUNT(*) FROM lead_pool WHERE status='delivered'"),
         ("post_store", "SELECT COUNT(*) FROM post_store"),
-        ("word_pending", "SELECT COUNT(*) FROM word_queue WHERE status='pending'"),
-        ("word_failed_ref", "SELECT COUNT(*) FROM word_queue WHERE status='failed' AND ref_count>0"),
-        ("word_active", "SELECT COUNT(*) FROM word_queue WHERE ref_count>0"),
+        # 2026-09-09 (C-2): word_queue 数据项移除 — 词搜腿退役后无排期消费,
+        # word_pending/failed 失去"搜索健康"语义 (词表状态由 product_keywords
+        # 反映, agent 经 vibe_keywords 查)。
     ]:
         OUT["data"][k] = c.execute(sql).fetchone()[0]
     # R21: sent 积压判定 (闸门语义: >20 提示未评分候选积压)

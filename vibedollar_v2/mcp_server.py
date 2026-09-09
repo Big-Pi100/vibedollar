@@ -2296,12 +2296,14 @@ def vibe_supply_status(
     需 widen_pool) / 名录旧 (catalog 需月度刷新) / 采集停 (collecting_ok=false) /
     ArcticShift 限流中 (arctic.limited)"。
 
-    返回: sub_pool (active 数 + reserve 分层), 词搜 (last_run/pending),
+    返回: sub_pool (active 数 + reserve 分层),
           近 7 天逐日 post_store 新帖 (语料增量趋势), catalog (total/last_updated),
           arctic (limited/retry_after — 读 DB 熔断 source_circuit, 跨进程共享),
           pipeline_recent (该订阅最近 5 轮 pipeline 的 matched/pooled — v2.1:
           连续 matched=0 → 词在语料捞不到 (词耗尽/词错, agent 换词);
           corpus_today 暴跌 → 语料 intake 停 (等采集, 非词问题)。
+          2026-09-09 (C-2): 词搜腿退役 — 不再返回 word_search 字段 (池外定向
+          探测用 vibe_search_probe; 词全语料匹配看 pipeline_recent)。
     """
     key = _require_auth(headers)
     conn = _init_db()
@@ -2320,11 +2322,8 @@ def vibe_supply_status(
             "SELECT COUNT(*) FROM sub_monitor WHERE status='active'").fetchone()[0]
         reserve = dict(conn.execute(
             "SELECT tier, COUNT(*) FROM sub_reserve GROUP BY tier").fetchall() or [])
-        # ② 词搜节奏 (word_queue 全局)
-        words_last = conn.execute(
-            "SELECT MAX(ts) FROM run_log WHERE event='words'").fetchone()[0]
-        words_pending = conn.execute(
-            "SELECT COUNT(*) FROM word_queue WHERE status='pending'").fetchone()[0]
+        # ② 词搜节奏 — 2026-09-09 (C-2) 退役: 原查 run_log words / word_queue
+        #    pending, 词搜腿停用后冻结失真, 移除 (池外定向用 vibe_search_probe)
         # ③ 近 7 天逐日 post_store 新帖 (语料增量趋势)
         trend = []
         for i in range(7, 0, -1):
@@ -2382,8 +2381,6 @@ def vibe_supply_status(
             "sub_pool": {"active": n_active,
                          "reserve": {"deep": reserve.get("deep", 0),
                                      "shallow": reserve.get("shallow", 0)}},
-            "word_search": {"last_run": words_last or "",
-                            "pending_kw": words_pending},
             "corpus_trend_7d": trend, "corpus_today": n_today,
             "catalog": {"total": cat_total,
                         "last_updated_at": cat_updated or ""},

@@ -161,18 +161,15 @@ def main():
                 issues.append(("🔴", f"摄入停滞: {due} 个到期订阅 {int(age)}min 无拉取明细"))
         if evt in ("pipeline", "guard") and age > 60:
             issues.append(("🟡", f"{evt} 超 60min 未跑 ({int(age)}min)"))
-        # P3 (2026-09-03): words 间隔 2h (v3 WORD_SEARCH_INTERVAL) — 原 60min
-        # 阈值必误报 (79min 就被标 🟡) — 放宽 170min (覆盖 2-3h 排期余量)
-        if evt == "words" and age > 170:
-            issues.append(("🟡", f"words 超 170min 未跑 ({int(age)}min)"))
+        # 2026-09-09 (C-2): 词搜腿退役 — words 事件不再产生, 移除心跳判据
+        # (池外定向探测用 vibe_search_probe; 词全语料匹配看 pipeline)
+        # 历史: P3 (2026-09-03) words 间隔 2h 阈值必误报 → 放宽 170min;
+        # 现整腿退役, words age 恒大 → 若保留必每轮 🟡 误报。
 
     # 3. 数据
     dt = d.get("data", {})
-    pending = int(dt.get("word_pending", 0) or 0)
-    failed_ref = int(dt.get("word_failed_ref", 0) or 0)
-    ratio = failed_ref / (pending + failed_ref) if (pending + failed_ref) > 0 else 0
-    if ratio > 0.3:
-        issues.append(("🟡", f"活跃词 failed 占比 {ratio:.0%}"))
+    # 2026-09-09 (C-2): word_queue failed 占比判据移除 — 词搜腿退役后无排期
+    # 消费, word_pending/failed 失去"搜索健康"语义 (ops_check 同步移除数据项)。
     if int(dt.get("lead_sent", 0) or 0) > 20:
         issues.append(("🟡", f"候选积压 sent={dt.get('lead_sent')}"))
 

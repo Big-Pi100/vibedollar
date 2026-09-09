@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 """V3 调度模块 (2026-08-19, V3 方案 §六里程碑 M7 后接入; review 修复: +词搜层)。
 
-四层调度:
+调度:
 - 60s:   sub_pull.tick_once() — sub 自适应拉取 → post_store (含三态/熔断)
 - 30min: product_match.run_product_pipeline — 全部 active 订阅匹配打分 → lead_pool
-- 30min: run_word_searches — 词池排期搜索 (ArcticShift 锚点式 → post_store)
 - 30min: sub_discovery.run_for_new — B3 订阅驱动补拉 (新订阅 → catalog 匹配
          + M-sub → 欠缺 sub 补拉 7 天浅储备 — 2026-09-03)
 - 30min: comment_enrich.run_batch — 评论线索恢复 (2026-09-03: 需求帖评论
          富集 → comment_store — 旧 C1 body 搜评论端点死 → link_id 富集)
-- 每日:  sub_system.optimize_sub_pool 换血 + 词优化 + 承诺检查报告
-          (2026-09-09: 换血/词优化已停 — 见 run_daily; 实际每日 = 通知 +
-          回灌聚合 + 清理 + FTS 重建 + 词池恢复 + 承诺报告)
+- 每日:  通知 + 回灌聚合 + 清理 + FTS 重建 + 词池恢复 + 承诺报告
+         (2026-09-09: 换血/词优化/rollback/行业 retire 全停 — 见 run_daily)
+- (2026-09-09 C-2: 词搜腿 run_word_searches 退役 — internal 空转, external
+  由 agent vibe_search_probe 承担; 词全语料匹配 = product_match 30min 管线)
 
-CLI: python -m vibedollar_v2.v3_scheduler --once / --pipeline / --words / --daily / --daemon / --discover / --comments
+CLI: python -m vibedollar_v2.v3_scheduler --once / --pipeline / --fresh-kw /
+     --daily / --reserve / --discover / --comments / --daemon
 """
 import os
 from vibedollar_v2.pipeline.db import db_conn
@@ -21,12 +22,13 @@ import sys
 import time
 from pathlib import Path
 
-WORD_SEARCH_INTERVAL = 7200  # 词搜 2h (2026-08-25 C 修复: 词搜=低频补充
-                                #   定位 — 帖驱动主路径 30min 已够新候选)
-WORD_SEARCH_BUDGET = 5       # 每轮最多搜 5 词 (2026-08-25 C 修复: 40 词×3sub=120
-                                #   请求全撞 429 阻塞调度 — 帖驱动主路径下词搜低频补充)
-                                #   用量仅 0.2% — 10 词/轮是性能保守非成本; 4x 消化 3410 积压)
-WORD_SEARCH_LIMIT = 10       # 每词最多 10 条入库
+# 2026-09-09 (C-2): 词搜腿退役 — 以下常量原服务 run_word_searches, 已无消费者
+# WORD_SEARCH_INTERVAL = 7200  # 词搜 2h (2026-08-25 C 修复: 词搜=低频补充
+#                                 #   定位 — 帖驱动主路径 30min 已够新候选)
+# WORD_SEARCH_BUDGET = 5       # 每轮最多搜 5 词 (2026-08-25 C 修复: 40 词×3sub=120
+#                                 #   请求全撞 429 阻塞调度 — 帖驱动主路径下词搜低频补充)
+#                                 #   用量仅 0.2% — 10 词/轮是性能保守非成本; 4x 消化 3410 积压)
+# WORD_SEARCH_LIMIT = 10       # 每词最多 10 条入库
 # 2026-09-03 (评论线索恢复): 原 C1 评论常量 (COMMENT_ANCHOR_SUBS 3 /
 # COMMENT_SEARCH_LIMIT 5 / COMMENT_SEARCH_DAYS 30) 移除 — 评论采集改
 # comment_enrich (COMMENT_BATCH) — 见调度段 3c
@@ -382,26 +384,28 @@ def run_daily(cfg) -> dict:
     # -3.4b. 滚动清理接线 (R23 2026-08-26: cleanup_expired 仅 __main__
     # 手动调用从未每日调度 → post_store 主表只增不删; comment_store
     # 词搜索恢复后持续写入无清理; word_queue ref=0 failed 永久残留)
+    # 2026-09-09 (C-2): word_queue 清理随词搜腿退役停用 (队列无消费者排期,
+    # agent 加词仍联动 ref_count — 表保留, 不再每日维护删除)
     try:
-        from vibedollar_v2.pipeline import post_store, word_pool
+        from vibedollar_v2.pipeline import post_store
         n_post = post_store.cleanup_expired()          # post_store 90 天
         n_comm = post_store.cleanup_comments(90)       # comment_store 90 天
         # R23b (2026-08-26 复评): 独立连接 — 原 c 是 sub_pull._conn()
         # 已 close (175 行) → word_queue 清理每次抛被 except 吞 (从未
         # 生效 — ref=0 failed 继续累积 1503+) → 用 word_pool._conn()
-        _wc = word_pool._conn()
-        try:
-            _n_del = _wc.execute(
-                "DELETE FROM word_queue WHERE status='failed' AND ref_count=0 "
-                "AND created_at < ?",
-                (time.strftime("%Y-%m-%d %H:%M:%S",
-                               time.localtime(time.time() - 7 * 86400)),)).rowcount
-            _wc.commit()
-        finally:
-            _wc.close()
-        if n_post or n_comm or _n_del:
+        # _wc = word_pool._conn()
+        # try:
+        #     _n_del = _wc.execute(
+        #         "DELETE FROM word_queue WHERE status='failed' AND ref_count=0 "
+        #         "AND created_at < ?",
+        #         (time.strftime("%Y-%m-%d %H:%M:%S",
+        #                        time.localtime(time.time() - 7 * 86400)),)).rowcount
+        #     _wc.commit()
+        # finally:
+        #     _wc.close()
+        if n_post or n_comm:
             print(f"[v3-scheduler] daily: 清理 post_store={n_post} "
-                  f"comment_store={n_comm} word_queue_failed={_n_del}")
+                  f"comment_store={n_comm}")
     except Exception as _ce:  # noqa: BLE001 — 清理失败不影响 daily
         print(f"[v3-scheduler] daily: 清理跳过 ({str(_ce)[:60]})")
     # -3.5. FTS 每日重建 (2026-08-20 Review E2: 覆盖崩溃窗口 FTS 缺行)
@@ -432,20 +436,23 @@ def run_daily(cfg) -> dict:
     # except Exception as e:  # noqa: BLE001
     #     pass
     # -2.5. 词池维护 (2026-08-21 Review R6: failed 词永不恢复 → 每日恢复)
-    try:
-        from vibedollar_v2.pipeline import word_pool
-        r = word_pool.sync_ref_counts()          # 幂等防漂移 + failed→pending 重置
-        n_retry = 0
-        with word_pool._conn() as cq:
-            n_retry = cq.execute(
-                "UPDATE word_queue SET status='pending', attempts=0, last_error='' "
-                "WHERE status='failed' AND ref_count > 0").rowcount
-            cq.commit()
-        if r.get("updated") or n_retry:
-            print(f"[v3-scheduler] daily: 词池 sync={r.get('updated',0)} "
-                  f"failed 恢复 {n_retry}")
-    except Exception as e:  # noqa: BLE001
-        pass
+    # 2026-09-09 (C-2): 随词搜腿退役停用 — word_queue 无消费者排期,
+    # failed→pending 恢复/sync_ref_counts 每日维护失去意义。函数保留
+    # (word_pool.sync_ref_counts 仍被手动 retire_zero_hit 一致性复用)。
+    # try:
+    #     from vibedollar_v2.pipeline import word_pool
+    #     r = word_pool.sync_ref_counts()          # 幂等防漂移 + failed→pending 重置
+    #     n_retry = 0
+    #     with word_pool._conn() as cq:
+    #         n_retry = cq.execute(
+    #             "UPDATE word_queue SET status='pending', attempts=0, last_error='' "
+    #             "WHERE status='failed' AND ref_count > 0").rowcount
+    #         cq.commit()
+    #     if r.get("updated") or n_retry:
+    #         print(f"[v3-scheduler] daily: 词池 sync={r.get('updated',0)} "
+    #               f"failed 恢复 {n_retry}")
+    # except Exception as e:  # noqa: BLE001
+    #     pass
     # -1.5. 抽检 — 2026-09-05 (P3 后端去 LLM) 已停用:
     # audit_sample 用服务端 llm_scorer.batch_score 抽检用户评分 (防作弊护栏)
     # — 评分已全归消费方 (用户/agent 自己的 key) — 服务端无样本可审 —
@@ -501,153 +508,157 @@ def run_daily(cfg) -> dict:
     return {"word": word, "blood": [], "commitment": commit, "roll": roll}
 
 
-def _kw_anchor_subs(kw: str, c, prov=None, limit: int = 3) -> list[str]:
-    """词 → 锚点 sub (2026-08-22 改造: 词搜改 ArcticShift 锚点式)。
+# [废弃 2026-09-09 C-2] _kw_anchor_subs / WORDS_LIB_MODE / run_word_searches —
+# 词搜腿退役 (调度已停, 见 scheduler_loop)。internal 库内再捞空转 (new=0);
+# 池外定向由 agent 的 vibe_search_probe 承担; 词表全语料匹配由 product_match
+# 管线承担。函数保留供手动/回退 (需时从 git 历史恢复原文)。
 
-    ① 词关联订阅 (product_keywords → product_subs) → 订阅历史命中 sub
-       (lead_pool.subreddit)
-    ② 无历史 → 词核心词前缀搜 sub (search_subreddits_by_prefix, 相关性锚点)
-    ③ 最终 fallback → 全局活跃 sub 池 (interval 升序, 高频优先)
-    """
-    from vibedollar_v2.pipeline.kw_utils import kw_core
-    sub_ids = [r[0] for r in c.execute(
-        "SELECT DISTINCT ps.id FROM product_keywords pk JOIN product_subs ps "
-        "ON ps.product_id = pk.product_id WHERE pk.kw=? AND pk.status='active'",
-        (kw,))]
-    subs: list[str] = []
-    for sid in sub_ids:
-        subs += [r[0] for r in c.execute(
-            "SELECT DISTINCT subreddit FROM lead_pool "
-            "WHERE sub_id=? AND subreddit!='' LIMIT ?", (sid, limit))]
-    subs = list(dict.fromkeys(s for s in subs if s))
-    if not subs and prov is not None:
-        core = kw_core(kw)
-        if core:
-            try:
-                subs = prov.search_subreddits_by_prefix(core, limit=limit) or []
-            except Exception:  # noqa: BLE001 — 前缀搜失败降级全局池
-                subs = []
-    if not subs:
-        subs = [r[0] for r in c.execute(
-            "SELECT sub FROM sub_pull_state "
-            "WHERE sub!='' ORDER BY current_interval ASC, last_pull_at ASC LIMIT ?",
-            (limit,))]
-    return subs[:limit]
+# def _kw_anchor_subs(kw: str, c, prov=None, limit: int = 3) -> list[str]:
+#     """词 → 锚点 sub (2026-08-22 改造: 词搜改 ArcticShift 锚点式)。
+#
+#     ① 词关联订阅 (product_keywords → product_subs) → 订阅历史命中 sub
+#        (lead_pool.subreddit)
+#     ② 无历史 → 词核心词前缀搜 sub (search_subreddits_by_prefix, 相关性锚点)
+#     ③ 最终 fallback → 全局活跃 sub 池 (interval 升序, 高频优先)
+#     """
+#     from vibedollar_v2.pipeline.kw_utils import kw_core
+#     sub_ids = [r[0] for r in c.execute(
+#         "SELECT DISTINCT ps.id FROM product_keywords pk JOIN product_subs ps "
+#         "ON ps.product_id = pk.product_id WHERE pk.kw=? AND pk.status='active'",
+#         (kw,))]
+#     subs: list[str] = []
+#     for sid in sub_ids:
+#         subs += [r[0] for r in c.execute(
+#             "SELECT DISTINCT subreddit FROM lead_pool "
+#             "WHERE sub_id=? AND subreddit!='' LIMIT ?", (sid, limit))]
+#     subs = list(dict.fromkeys(s for s in subs if s))
+#     if not subs and prov is not None:
+#         core = kw_core(kw)
+#         if core:
+#             try:
+#                 subs = prov.search_subreddits_by_prefix(core, limit=limit) or []
+#             except Exception:  # noqa: BLE001 — 前缀搜失败降级全局池
+#                 subs = []
+#     if not subs:
+#         subs = [r[0] for r in c.execute(
+#             "SELECT sub FROM sub_pull_state "
+#             "WHERE sub!='' ORDER BY current_interval ASC, last_pull_at ASC LIMIT ?",
+#             (limit,))]
+#     return subs[:limit]
 
 
-# R35 (V2 复兴阶段 1-c): 词搜库内化开关 — internal=库内 tsv @@
-# (sub_pull 持续入库 — 零外部) / external=ArcticShift (过渡/回退)
-WORDS_LIB_MODE = os.environ.get("WORDS_LIB_MODE", "internal")
+# R35 (V2 复兴阶段 1-c): 词搜库内化开关 — 2026-09-09 C-2 词搜腿退役后无消费者
+# WORDS_LIB_MODE = os.environ.get("WORDS_LIB_MODE", "internal")
 
 
-def run_word_searches() -> dict:
-    """词池排期搜索 (2026-08-22 改造: AnySearch 全局搜 → ArcticShift 锚点式)。
-
-    背景: AnySearch CLI 返回网页而非 Reddit 帖 (解析空转, 全系统词搜断)。
-    ArcticShift 无全局搜索 → 词搜改 sub 锚点 + sub 内关键词搜索
-    (search_by_query), 与用户架构理解一致 (sub 为锚点 + 关键词)。
-
-    pending + ref_count>0 + 当日未搜 → 每词取锚点 sub
-    → ArcticShift search_by_query(sub, kw) sub 内搜词 → post_store 入库
-    → 新命中 sub ensure_sub 入池 (保留 §4.5) + 评论层 (C1 锚点搜评论, 保留)
-    → mark_searched / mark_failed
-    """
-    from vibedollar_v2.pipeline import word_pool, post_store, sub_pull
-    from vibedollar_v2.pipeline.providers.arctic_shift_provider import (
-        ArcticShiftProvider)
-    today = time.strftime("%Y-%m-%d")
-    c = word_pool._conn()
-    try:
-        kws = [r[0] for r in c.execute(
-            "SELECT kw FROM word_queue WHERE ref_count>0 AND status='pending' "
-            "AND (last_searched_date='' OR last_searched_date != ?) "
-            "LIMIT ?", (today, WORD_SEARCH_BUDGET)).fetchall()]
-    finally:
-        c.close()
-    if not kws:
-        return {"searched": 0, "detail": []}
-    prov = ArcticShiftProvider()
-    from vibedollar_v2.pipeline.providers import arctic_shift_provider as _asp
-    detail, n_new_total, n_new_sub = [], 0, 0
-    _t0 = time.time()
-    for kw in kws:
-        # D (2026-08-25 调度死锁修复): 词搜总超时 5min 硬限 — 防任何
-        # 慢因 (网络/重试) 卡单线程调度 (pull_sub/pipeline 排队)
-        if time.time() - _t0 > 300:
-            print(f"[words] 总超时 5min — 提前结束 ({len(detail)} 词完成)")
-            break
-        # B (2026-08-25): ArcticShift 429 限流中 → break 整轮 (不 mark_failed —
-        # 词保持 pending 下轮再试; 避免 40 次无效请求 + 不污染 failed 状态)
-        if _asp._RATE_LIMITED and time.time() - _asp._RATE_LIMITED < 300:
-            print(f"[words] ArcticShift 429 限流中 — 本轮中止 ({len(detail)} 词完成)")
-            break
-        try:
-            # 词 → 锚点 sub → sub 内关键词搜 (库内 tsv 或 ArcticShift)
-            c2 = word_pool._conn()
-            try:
-                anchor_subs = _kw_anchor_subs(kw, c2, prov=prov)
-            finally:
-                c2.close()
-            posts: list[dict] = []
-            fetched_subs: list[str] = []
-            # 2026-08-22: 长短语 sub 内搜返回 0 → 用核心短语 (2-3 词)
-            from vibedollar_v2.pipeline.kw_utils import kw_query
-            query = kw_query(kw)
-            for sub in anchor_subs:
-                if WORDS_LIB_MODE == "internal":
-                    # R35: 库内匹配 (post_store tsv @@ — sub_pull 已
-                    # 持续入库 — 零外部 API)
-                    got = post_store.fts_match(query, sub=sub, limit=5)
-                    for p in got:
-                        p["subreddit"] = p.get("sub", sub)
-                else:
-                    rc = prov.search_by_query(sub, query, limit=5, days=30)
-                    got = rc if isinstance(rc, list) else (rc.get("data") or [])
-                    for p in got:
-                        if isinstance(p, dict):
-                            p.setdefault("subreddit", sub)
-                if got:
-                    posts.extend(got)
-                    fetched_subs.append(sub)
-            n = post_store.upsert_posts(posts)
-            word_pool.mark_searched(kw)
-            # 2026-09-07 F3 (M3): 词搜执行 = 该词外部供给通道已轮过 —
-            # 回写关联 product_keywords.last_observed (一词多产品共用词池
-            # 全标记; qc 语义不动 — qc 只由 pipeline record_kw 维护)
-            try:
-                _wq = word_pool._conn()
-                try:
-                    _wq.execute(
-                        "UPDATE product_keywords SET last_observed=? WHERE kw=? "
-                        "AND status IN ('active','monitor')",
-                        (time.strftime("%Y-%m-%d %H:%M:%S"), kw))
-                    _wq.commit()
-                finally:
-                    _wq.close()
-            except Exception:  # noqa: BLE001 — 回写失败不影响词搜
-                pass
-            # §4.5: 结果帖 subreddit → sub 入池 (幂等)
-            new_subs: list[str] = []
-            for p in posts:
-                sub = (p.get("subreddit") or "").lstrip("r/")
-                if not sub:
-                    continue
-                r = sub_pull.ensure_sub(sub)
-                if r.get("created"):
-                    new_subs.append(sub)
-            detail.append({"kw": kw[:30], "anchor_subs": fetched_subs,
-                           "fetched": len(posts), "new": n,
-                           "new_subs": new_subs})
-            n_new_total += n
-            n_new_sub += len(new_subs)
-            # 2026-09-03 (评论线索恢复): 原 C1 评论腿 (词搜锚点 Arctic
-            # comments/search?body=) 已移除 — 端点死 (422/超时实证) — 评论
-            # 采集改 comment_enrich (需求帖评论富集 — 独立 30min 段)
-        except Exception as e:  # noqa: BLE001
-            word_pool.mark_failed(kw)
-            detail.append({"kw": kw[:30], "err": str(e)[:60]})
-    return {"searched": len(kws), "new_total": n_new_total,
-            "new_subs": n_new_sub, "detail": detail}
+# def run_word_searches() -> dict:
+#     """词池排期搜索 (2026-08-22 改造: AnySearch 全局搜 → ArcticShift 锚点式)。
+#
+#     背景: AnySearch CLI 返回网页而非 Reddit 帖 (解析空转, 全系统词搜断)。
+#     ArcticShift 无全局搜索 → 词搜改 sub 锚点 + sub 内关键词搜索
+#     (search_by_query), 与用户架构理解一致 (sub 为锚点 + 关键词)。
+#
+#     pending + ref_count>0 + 当日未搜 → 每词取锚点 sub
+#     → ArcticShift search_by_query(sub, kw) sub 内搜词 → post_store 入库
+#     → 新命中 sub ensure_sub 入池 (保留 §4.5) + 评论层 (C1 锚点搜评论, 保留)
+#     → mark_searched / mark_failed
+#     """
+#     from vibedollar_v2.pipeline import word_pool, post_store, sub_pull
+#     from vibedollar_v2.pipeline.providers.arctic_shift_provider import (
+#         ArcticShiftProvider)
+#     today = time.strftime("%Y-%m-%d")
+#     c = word_pool._conn()
+#     try:
+#         kws = [r[0] for r in c.execute(
+#             "SELECT kw FROM word_queue WHERE ref_count>0 AND status='pending' "
+#             "AND (last_searched_date='' OR last_searched_date != ?) "
+#             "LIMIT ?", (today, WORD_SEARCH_BUDGET)).fetchall()]
+#     finally:
+#         c.close()
+#     if not kws:
+#         return {"searched": 0, "detail": []}
+#     prov = ArcticShiftProvider()
+#     from vibedollar_v2.pipeline.providers import arctic_shift_provider as _asp
+#     detail, n_new_total, n_new_sub = [], 0, 0
+#     _t0 = time.time()
+#     for kw in kws:
+#         # D (2026-08-25 调度死锁修复): 词搜总超时 5min 硬限 — 防任何
+#         # 慢因 (网络/重试) 卡单线程调度 (pull_sub/pipeline 排队)
+#         if time.time() - _t0 > 300:
+#             print(f"[words] 总超时 5min — 提前结束 ({len(detail)} 词完成)")
+#             break
+#         # B (2026-08-25): ArcticShift 429 限流中 → break 整轮 (不 mark_failed —
+#         # 词保持 pending 下轮再试; 避免 40 次无效请求 + 不污染 failed 状态)
+#         if _asp._RATE_LIMITED and time.time() - _asp._RATE_LIMITED < 300:
+#             print(f"[words] ArcticShift 429 限流中 — 本轮中止 ({len(detail)} 词完成)")
+#             break
+#         try:
+#             # 词 → 锚点 sub → sub 内关键词搜 (库内 tsv 或 ArcticShift)
+#             c2 = word_pool._conn()
+#             try:
+#                 anchor_subs = _kw_anchor_subs(kw, c2, prov=prov)
+#             finally:
+#                 c2.close()
+#             posts: list[dict] = []
+#             fetched_subs: list[str] = []
+#             # 2026-08-22: 长短语 sub 内搜返回 0 → 用核心短语 (2-3 词)
+#             from vibedollar_v2.pipeline.kw_utils import kw_query
+#             query = kw_query(kw)
+#             for sub in anchor_subs:
+#                 if WORDS_LIB_MODE == "internal":
+#                     # R35: 库内匹配 (post_store tsv @@ — sub_pull 已
+#                     # 持续入库 — 零外部 API)
+#                     got = post_store.fts_match(query, sub=sub, limit=5)
+#                     for p in got:
+#                         p["subreddit"] = p.get("sub", sub)
+#                 else:
+#                     rc = prov.search_by_query(sub, query, limit=5, days=30)
+#                     got = rc if isinstance(rc, list) else (rc.get("data") or [])
+#                     for p in got:
+#                         if isinstance(p, dict):
+#                             p.setdefault("subreddit", sub)
+#                 if got:
+#                     posts.extend(got)
+#                     fetched_subs.append(sub)
+#             n = post_store.upsert_posts(posts)
+#             word_pool.mark_searched(kw)
+#             # 2026-09-07 F3 (M3): 词搜执行 = 该词外部供给通道已轮过 —
+#             # 回写关联 product_keywords.last_observed (一词多产品共用词池
+#             # 全标记; qc 语义不动 — qc 只由 pipeline record_kw 维护)
+#             try:
+#                 _wq = word_pool._conn()
+#                 try:
+#                     _wq.execute(
+#                         "UPDATE product_keywords SET last_observed=? WHERE kw=? "
+#                         "AND status IN ('active','monitor')",
+#                         (time.strftime("%Y-%m-%d %H:%M:%S"), kw))
+#                     _wq.commit()
+#                 finally:
+#                     _wq.close()
+#             except Exception:  # noqa: BLE001 — 回写失败不影响词搜
+#                 pass
+#             # §4.5: 结果帖 subreddit → sub 入池 (幂等)
+#             new_subs: list[str] = []
+#             for p in posts:
+#                 sub = (p.get("subreddit") or "").lstrip("r/")
+#                 if not sub:
+#                     continue
+#                 r = sub_pull.ensure_sub(sub)
+#                 if r.get("created"):
+#                     new_subs.append(sub)
+#             detail.append({"kw": kw[:30], "anchor_subs": fetched_subs,
+#                            "fetched": len(posts), "new": n,
+#                            "new_subs": new_subs})
+#             n_new_total += n
+#             n_new_sub += len(new_subs)
+#             # 2026-09-03 (评论线索恢复): 原 C1 评论腿 (词搜锚点 Arctic
+#             # comments/search?body=) 已移除 — 端点死 (422/超时实证) — 评论
+#             # 采集改 comment_enrich (需求帖评论富集 — 独立 30min 段)
+#         except Exception as e:  # noqa: BLE001
+#             word_pool.mark_failed(kw)
+#             detail.append({"kw": kw[:30], "err": str(e)[:60]})
+#     return {"searched": len(kws), "new_total": n_new_total,
+#             "new_subs": n_new_sub, "detail": detail}
 
 
 def _load_last_daily() -> float:
@@ -684,12 +695,12 @@ def _run_zero_hit_retire() -> None:
 
 
 def scheduler_loop():
-    """常驻调度: 60s 拉取 + 30min 管线/词搜/守卫 + 每日。全闭环明细打点。"""
+    """常驻调度: 60s 拉取 + 30min 管线/守卫/发现 + 每日。全闭环明细打点。
+    (2026-09-09 C-2: 词搜腿退役 — 见下方注释段)"""
     from vibedollar_v2.pipeline import run_log
     cfg = _cfg()
-    print("[v3-scheduler] 启动 (pull 60s / pipeline 30min+自适应 / words 30min / reserve 8h / daily 24h)")
+    print("[v3-scheduler] 启动 (pull 60s / pipeline 30min+自适应 / reserve 8h / daily 24h)")
     last_pipeline = 0
-    last_words = 0
     last_reserve = 0  # 2026-09-03: 双轨储备名单巡检 8h
     # R34: 持久化断点 (读上次 daily) — 原 time.time() 重启即顺延 24h →
     # 频繁部署 daily 长期空窗 (08-25 16:29 后 31h+ 实证)
@@ -736,20 +747,29 @@ def scheduler_loop():
             except Exception as e:  # noqa: BLE001
                 run_log.log("fresh_kw", False, "run_fresh_kw_subs", str(e)[:200])
             last_fresh_kw = now
-        # 2. 词搜 (30min) — 汇总 + 每词明细
-        if now - last_words >= WORD_SEARCH_INTERVAL:
-            try:
-                r = run_word_searches()
-                run_log.log("words", True,
-                            f"searched={r['searched']} new={r.get('new_total', 0)} "
-                            f"new_subs={r.get('new_subs', 0)}")
-                for d in r.get("detail", []):
-                    run_log.log("word_kw", True, product=d.get("kw", ""),
-                                detail=f"fetched={d.get('fetched', 0)} new={d.get('new', 0)} "
-                                       f"new_subs={d.get('new_subs', [])}")
-            except Exception as e:  # noqa: BLE001
-                run_log.log("words", False, "run_word_searches", str(e)[:200])
-            last_words = now
+        # 2. 词搜 (30min) — 2026-09-09 (C-2) 退役:
+        # 词搜腿 (run_word_searches — word_queue 取词 → 锚点 sub 内搜 → 入库)
+        # 已停用。internal 模式 (库内再捞) 实测 new=0 空转 (语料全量已入库);
+        # external 池外定向能力由 agent 显式工具 vibe_search_probe 承担。
+        # 词表词的全语料匹配由 product_match 30min 管线 (run_pipelines) 承担 —
+        # agent 语料判据用 pipeline_recent / vibe_supply_status, 不再依赖词搜腿。
+        # word_queue 表保留 (agent 加词仍联动 ref_count), 但不再排期搜索;
+        # 每日维护 (sync_ref_counts/failed→pending) 同步停用 (见 run_daily)。
+        # 函数保留可手动调 (run_word_searches — docs/backend-role-boundary-
+        # audit-fix-20260909.md §5.4 C-2)。
+        # if now - last_words >= WORD_SEARCH_INTERVAL:
+        #     try:
+        #         r = run_word_searches()
+        #         run_log.log("words", True,
+        #                     f"searched={r['searched']} new={r.get('new_total', 0)} "
+        #                     f"new_subs={r.get('new_subs', 0)}")
+        #         for d in r.get("detail", []):
+        #             run_log.log("word_kw", True, product=d.get("kw", ""),
+        #                         detail=f"fetched={d.get('fetched', 0)} new={d.get('new', 0)} "
+        #                                f"new_subs={d.get('new_subs', [])}")
+        #     except Exception as e:  # noqa: BLE001
+        #         run_log.log("words", False, "run_word_searches", str(e)[:200])
+        #     last_words = now
         # 3. 管线 (30min 自适应) — 汇总 + 每订阅明细 (候选/打分/入池)
         if now - last_pipeline >= pipe_interval:
             # 3a. B3 订阅驱动补拉 (2026-09-03): 先发现补拉 (新订阅 → catalog
@@ -906,8 +926,9 @@ if __name__ == "__main__":
     elif "--fresh-kw" in sys.argv:
         # 2026-09-07: 新词表订阅即时匹配 (手动触发验证)
         print(json.dumps(run_fresh_kw_subs(_cfg()), ensure_ascii=False, indent=1)[:2000])
-    elif "--words" in sys.argv:
-        print(json.dumps(run_word_searches(), ensure_ascii=False, indent=1)[:2000])
+    # 2026-09-09 (C-2): --words 词搜 CLI 随腿退役 (run_word_searches 已注释)
+    # elif "--words" in sys.argv:
+    #     print(json.dumps(run_word_searches(), ensure_ascii=False, indent=1)[:2000])
     elif "--daily" in sys.argv:
         print(json.dumps(run_daily(_cfg()), ensure_ascii=False, indent=1)[:2000])
     elif "--reserve" in sys.argv:
@@ -931,4 +952,5 @@ if __name__ == "__main__":
     elif "--daemon" in sys.argv:
         scheduler_loop()
     else:
-        print("用法: --once / --pipeline / --words / --daily / --daemon")
+        print("用法: --once / --pipeline / --fresh-kw / --daily / --reserve / "
+              "--discover / --comments / --daemon")
