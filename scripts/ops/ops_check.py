@@ -115,6 +115,14 @@ try:
         _h24 = time.strftime("%Y-%m-%d %H:%M:%S",
                              time.localtime(time.time() - 24 * 3600))
         _v22 = {}
+        # 锚点化纯净标记: 自 2026-09-09 17:25 部署起的小时后数 — ≥24 后
+        # v22 观察窗口全为锚点数据 (可对比全库扫基线, compare_v22_observation.py)
+        try:
+            _v22["anchor_epoch_hours"] = round(
+                (time.time() - time.mktime(time.strptime(
+                    "2026-09-09 17:25:00", "%Y-%m-%d %H:%M:%S"))) / 3600, 1)
+        except Exception:  # noqa: BLE001
+            _v22["anchor_epoch_hours"] = -1
         # 池构成 (deep 90d delivered≥10 / high 7d≥1 / low 试货 — 热度腿退役)
         _v22["pool_active"] = c.execute(
             "SELECT COUNT(*) FROM sub_monitor WHERE status='active'").fetchone()[0]
