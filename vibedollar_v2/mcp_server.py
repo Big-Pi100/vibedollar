@@ -2484,9 +2484,21 @@ def vibe_sub_list_update(
                    "status": ("in_pool" if r[0].lower() in pool_low
                               else "needs_pull")}
                   for r in rows]
+        # v2.2 ②: needs_pull sub 入取货队列 (服务器批量取货 — 帖+评双通道)
+        if mode != "remove":
+            from vibedollar_v2.pipeline.sub_pull import enqueue_bulk_pull
+            queued = []
+            for it in listed:
+                if it["status"] == "needs_pull":
+                    q = enqueue_bulk_pull(it["sub"], req_sub_id=subscription_id)
+                    if q.get("queued"):
+                        queued.append(it["sub"])
+            if queued:
+                pass  # worker 异步处理 (sub_health 可查队列进度)
         return {"ok": True, "subscription_id": subscription_id, "mode": mode,
                 "subs": listed, "count": len(listed),
-                "note": "needs_pull sub 将由服务器批量取货后入池 (in_pool); "
+                "queued_for_pull": queued if mode != "remove" else [],
+                "note": "needs_pull sub 已入批量取货队列 (服务器帖+评滚动拉后入池); "
                         "in_pool sub 库内立即可搜 (帖+评论)"}
     finally:
         conn.close()

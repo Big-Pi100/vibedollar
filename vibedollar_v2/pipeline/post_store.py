@@ -21,6 +21,8 @@ ROOT = Path(__file__).parent.parent.parent  # vibedollar_v2/ 的上级 = 仓库�
 
 POST_WINDOW_DAYS = 90  # 90 天滚动窗口 (V3 §3.4)
 SHALLOW_WINDOW_DAYS = 7  # 2026-09-03 双轨: 7 天浅储备窗口 (shallow/none — 用户定稿)
+SHALLOW_KEEP_TOP = 3000  # 2026-09-09 v2.2: 浅储备每 sub 保底条数 (容量口径 =
+                         # max(7d 窗口, 最近 3000 条) — docs/sub-anchor-search-… §3.1.4)
 BODY_TRUNCATE = 40000   # body 截断 (Reddit selftext 官方上限 40000 — 完整保存)
 
 
@@ -243,31 +245,39 @@ def _rebuild_fts(c: sqlite3.Connection) -> None:
 
 
 def cleanup_expired(now_ts: int | None = None) -> int:
-    """储备层滚动清理 (2026-09-03 双轨): 按 sub_reserve.tier 分窗口删。
+    """储备层滚动清理 (2026-09-03 双轨 → v2.2 口径, 见 docs/sub-anchor-search-
+    redesign-20260909.md §3.1.4): 按 sub_reserve.tier 分窗口删。
 
-    - deep (90 天深储备 — 命中≥3+帖量≥500): 删 >90 天 (完整需求历史)
-    - shallow/none (7 天浅储备 — 纯热度/未储备): 删 >7 天 (轻量窗口 —
-      容量控制 — 8GB 起步覆盖 num_posts top N)
-    无 sub_reserve 记录 → 默认 shallow (7 天 — 防未评估 sub 占 90 天容量)。
+    - deep (90 天深储备 — 被评分验证 delivered ≥10 的 sub): 删 >90 天
+    - shallow/none (浅储备 — 容量 = max(7d 窗口, 每 sub 最新 3000 条)):
+      删 >7 天 且 不在该 sub 最新 3000 内 (冷门 sub 保底 3000 条 — 7d 不足
+      3000 时保留更深历史; 活跃 sub 7d 内已 >3000 → 只按 7d 删)。
+    无 sub_reserve 记录 → 默认 shallow。
     """
     now_ts = now_ts or int(time.time())
     c = _conn()
     try:
-        # 90 天窗口 (deep) + 7 天窗口 (shallow/none) 两组删除
         deep_cutoff = now_ts - POST_WINDOW_DAYS * 86400      # 90 天
         shallow_cutoff = now_ts - SHALLOW_WINDOW_DAYS * 86400  # 7 天
         n = 0
-        # deep sub: 删 90 天前
+        # deep sub: 删 90 天前 (完整需求历史)
         cur = c.execute(
             "DELETE FROM post_store WHERE created_utc < ? AND sub IN "
             "(SELECT sub FROM sub_reserve WHERE tier='deep')",
             (deep_cutoff,))
         n += cur.rowcount
-        # 非 deep (shallow/none/未记录): 删 7 天前 — 保留 deep 90 天窗口
+        # 非 deep (shallow/none/未记录): 删 >7d 且 非每 sub 最新 3000 (保底)
         cur2 = c.execute(
-            "DELETE FROM post_store WHERE created_utc < ? AND sub NOT IN "
-            "(SELECT sub FROM sub_reserve WHERE tier='deep')",
-            (shallow_cutoff,))
+            "DELETE FROM post_store p WHERE p.created_utc < ? "
+            "AND p.sub NOT IN (SELECT sub FROM sub_reserve WHERE tier='deep') "
+            "AND p.post_id NOT IN ("
+            "  SELECT post_id FROM ("
+            "    SELECT post_id, row_number() OVER ("
+            "      PARTITION BY sub ORDER BY created_utc DESC) rn "
+            "    FROM post_store "
+            "    WHERE sub NOT IN (SELECT sub FROM sub_reserve WHERE tier='deep')"
+            "  ) t WHERE t.rn <= ?)",
+            (shallow_cutoff, SHALLOW_KEEP_TOP))
         n += cur2.rowcount
         if n:
             _rebuild_fts(c)
@@ -603,17 +613,43 @@ def reserve_sync() -> dict:
 
 
 def cleanup_comments(days: int = 90) -> int:
-    """R23 (2026-08-26): comment_store 滚动清理 (90 天) — 词搜索 C1
-    修复后持续写入 (只增不删) — 对齐 post_store cleanup_expired。
-    PG 无 FTS (无需重建); SQLite 清理后由 rebuild_fts_daily 兜底。
+    """评论滚动清理 (R23 2026-08-26 → v2.2 口径 2026-09-09): 与帖子同 tier 分窗。
+
+    - deep sub: fetched_at >90 天删 (完整评论历史);
+    - 非 deep (shallow/none): 删 fetched_at >7 天 且 非该 sub 最新
+      SHALLOW_KEEP_TOP (3000) 条 (评论无 created_utc 列, fetched_at≈拉取时刻;
+      增量拉取下逼近评论时间)。
+    调用: run_daily 每日 (v3_scheduler L380 附近, cleanup_comments() 默认 90d
+    → 现内部按 tier, days 参数保留兼容旧调用 = deep 窗口)。
     """
     cutoff_ts = int(time.time()) - days * 86400
     cutoff = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(cutoff_ts))
+    shallow_cutoff = time.strftime(
+        "%Y-%m-%d %H:%M:%S",
+        time.localtime(int(time.time()) - SHALLOW_WINDOW_DAYS * 86400))
     c = _conn()
     try:
-        cur = c.execute("DELETE FROM comment_store WHERE fetched_at < ?", (cutoff,))
+        n = 0
+        # deep sub: 删 >90 天 (days 参数 = deep 窗口)
+        cur = c.execute(
+            "DELETE FROM comment_store WHERE fetched_at < ? AND sub IN "
+            "(SELECT sub FROM sub_reserve WHERE tier='deep')", (cutoff,))
+        n += cur.rowcount
+        # 非 deep: 删 >7d 且 非每 sub 最新 3000
+        cur2 = c.execute(
+            "DELETE FROM comment_store cm WHERE cm.fetched_at < ? "
+            "AND cm.sub NOT IN (SELECT sub FROM sub_reserve WHERE tier='deep') "
+            "AND cm.comment_id NOT IN ("
+            "  SELECT comment_id FROM ("
+            "    SELECT comment_id, row_number() OVER ("
+            "      PARTITION BY sub ORDER BY fetched_at DESC) rn "
+            "    FROM comment_store "
+            "    WHERE sub NOT IN (SELECT sub FROM sub_reserve WHERE tier='deep')"
+            "  ) t WHERE t.rn <= ?)",
+            (shallow_cutoff, SHALLOW_KEEP_TOP))
+        n += cur2.rowcount
         c.commit()
-        return cur.rowcount
+        return n
     finally:
         c.close()
 

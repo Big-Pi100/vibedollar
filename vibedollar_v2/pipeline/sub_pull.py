@@ -75,6 +75,23 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
             c.execute("ALTER TABLE sub_pull_state ADD COLUMN last_max_utc INTEGER DEFAULT 0")
     except sqlite3.OperationalError:
         pass
+    # 2026-09-09 (v2.2 sub 锚点 — docs/sub-anchor-search-redesign-20260909.md
+    # §5.1③): sub_pull_request — 池外 sub 批量取货请求队列 (全局串行执行)。
+    # agent 清单 (vibe_sub_list_update) 引用的池外 sub → 入队 → 独立取货
+    # worker 串行帖+评滚动拉 (fetch_subreddit_posts_roll/comments_roll) →
+    # 入库 + ensure_sub。帖:评 双通道, 目标 max(7d 窗口, 3000 条)。
+    c.execute("""CREATE TABLE IF NOT EXISTS sub_pull_request (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sub TEXT NOT NULL UNIQUE,
+        req_sub_id INTEGER DEFAULT 0,   -- 请求订阅 (归属; 0=全局/回填)
+        status TEXT DEFAULT 'pending',  -- pending/running/done/failed
+        created_at TEXT DEFAULT '',
+        started_at TEXT DEFAULT '',
+        finished_at TEXT DEFAULT '',
+        n_posts INTEGER DEFAULT 0,
+        n_comments INTEGER DEFAULT 0,
+        err TEXT DEFAULT '',
+        UNIQUE(sub))""")
     c.commit()
     if own:
         c.close()
@@ -113,6 +130,97 @@ def ensure_sub(sub: str) -> dict:
         return {"sub": sub, "interval": interval, "created": created}
     finally:
         c.close()
+
+
+# ── v2.2 池外 sub 批量取货 (2026-09-09 — docs/sub-anchor-search-redesign ──
+#    §5.1③): agent 清单引用的池外 sub → sub_pull_request 队列 → 独立 worker
+#    串行帖+评滚动拉 (双通道, 目标 max(7d 窗口, 3000 条)) → 入库 + 入池。
+#    与 60s tick 共享 ArcticShift 全局锁 (provider._ARCTIC_LOCK) — 天然串行防风暴。
+BULK_PULL_DAYS = 7      # 首次取货窗口 (7d; deep 深补拉 90d 由 reserve 触发)
+BULK_PULL_CAP = 3000    # 每通道保底/封顶条数 (max(7d, 3000) 的 3000 分量)
+
+
+def enqueue_bulk_pull(sub: str, req_sub_id: int = 0) -> dict:
+    """池外 sub 取货入队 (幂等 — UNIQUE(sub); 已在队列/已入池则跳过)。
+
+    触发: vibe_sub_list_update 列出 needs_pull sub 时; 或深补拉。
+    """
+    sub = (sub or "").strip().lstrip("r/")
+    if not sub:
+        return {"ok": False, "err": "empty"}
+    c = _conn()
+    try:
+        in_pool = c.execute(
+            "SELECT 1 FROM sub_monitor WHERE sub=? AND status='active'",
+            (sub,)).fetchone()
+        if in_pool:
+            return {"ok": True, "queued": False, "reason": "in_pool"}
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        cur = c.execute(
+            "INSERT OR IGNORE INTO sub_pull_request "
+            "(sub, req_sub_id, status, created_at) VALUES (?,?, 'pending', ?)",
+            (sub, int(req_sub_id or 0), now))
+        return {"ok": True, "queued": cur.rowcount > 0}
+    finally:
+        c.close()
+
+
+def run_bulk_pull_once(sub: str | None = None,
+                       days: int = BULK_PULL_DAYS,
+                       cap: int = BULK_PULL_CAP) -> dict:
+    """取货执行器 (worker 每轮调): 处理一个 pending 请求。
+
+    帖 (fetch_subreddit_posts_roll) + 评 (fetch_subreddit_comments_roll) 各自
+    滚动拉 → upsert_posts / upsert_comments → ensure_sub 入池 (tick 增量接管)。
+    返回统计; 失败标记 failed (err 留档)。
+    """
+    from vibedollar_v2.pipeline import post_store
+    from vibedollar_v2.pipeline.providers.arctic_shift_provider import (
+        ArcticShiftProvider)
+    c = _conn()
+    try:
+        if sub is not None:
+            row = c.execute(
+                "SELECT id, sub FROM sub_pull_request WHERE sub=? AND status='pending'",
+                (sub,)).fetchone()
+        else:
+            row = c.execute(
+                "SELECT id, sub FROM sub_pull_request WHERE status='pending' "
+                "ORDER BY id LIMIT 1").fetchone()
+        if not row:
+            return {"ran": False}
+        rid, s = int(row[0]), str(row[1])
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        c.execute("UPDATE sub_pull_request SET status='running', started_at=? "
+                  "WHERE id=?", (now, rid))
+        c.commit()
+    finally:
+        c.close()
+    res: dict = {"ran": True, "sub": s, "rid": rid, "n_posts": 0, "n_comments": 0}
+    status = "done"
+    try:
+        prov = ArcticShiftProvider()
+        pr = prov.fetch_subreddit_posts_roll(s, days=days, cap=cap)
+        res["n_posts"] = post_store.upsert_posts(pr["posts"])
+        cr = prov.fetch_subreddit_comments_roll(s, days=days, cap=cap)
+        res["n_comments"] = post_store.upsert_comments(cr["comments"])
+        ensure_sub(s)  # 入池 (低频起步; 评分 relevant ≥1 后升频 — 步骤 3)
+        res["err"] = None
+    except Exception as e:  # noqa: BLE001
+        res["err"] = str(e)[:120]
+        status = "failed"
+    c = _conn()
+    try:
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        c.execute(
+            "UPDATE sub_pull_request SET status=?, finished_at=?, n_posts=?, "
+            "n_comments=?, err=? WHERE id=?",
+            (status, now, res["n_posts"], res["n_comments"], res.get("err") or "",
+             rid))
+        c.commit()
+    finally:
+        c.close()
+    return res
 
 
 def pause_sub(sub: str, reason: str) -> None:

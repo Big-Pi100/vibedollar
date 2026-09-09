@@ -174,6 +174,115 @@ class ArcticShiftProvider(BaseProvider):
                 break
         return self._ok(posts)
 
+    # ── v2.2 双通道取货滚动 (2026-09-09 — docs/sub-anchor-search-redesign) ──
+    # 池外 sub 首次取货: 帖+评各自滚动拉满 max(7d 窗口, 最近 N 条)。
+    # 复用 _get (全局 _ARCTIC_LOCK 串行 + 422 退避) — 不破坏 fetch_* 单页
+    # 语义 (sub_pull tick 增量仍用单页)。
+
+    def _roll(self, kind: str, subreddit: str, days: int = 7,
+              cap: int = 3000, max_pages: int = 200,
+              after: int | None = None) -> list[dict]:
+        """滚动拉取核心 (kind: 'posts' / 'comments') — before 游标往前翻。
+
+        窗口: after = now - days (或显式水位); 逐页 limit=100 sort=desc,
+        每页取本页最老 created_utc - 1 作下页 before; 到窗口边界/拉空/cap 停。
+        429/连续失败: 停 (返回已拉; 上层记录游标可续)。
+        返回原始行 (未过滤) — 调用方按 kind 过滤/映射。
+        """
+        import urllib.parse
+        now = int(time.time())
+        after = after or (now - days * 86400)
+        q = urllib.parse.quote(subreddit)
+        before = None
+        out: list[dict] = []
+        stall = 0
+        for page in range(max_pages):
+            if len(out) >= cap:
+                break
+            url = (f"{ENDPOINT}/{kind}/search?subreddit={q}&limit=100"
+                   f"&after={after}&sort=desc")
+            if before:
+                url += f"&before={before}"
+            data = _get(url, timeout=25, retries=3, wait_sec=10)
+            if not data or not data.get("data"):
+                if _RATE_LIMITED:  # 429 — 持久限流, 停 (上层可续)
+                    break
+                stall += 1
+                if stall >= 3:
+                    break
+                continue
+            stall = 0
+            rows = data["data"]
+            if not rows:
+                break
+            out.extend(rows)
+            try:
+                oldest = min(int(r.get("created_utc") or 0) for r in rows)
+            except Exception:  # noqa: BLE001
+                oldest = 0
+            if not oldest or oldest <= after:
+                break  # 已到窗口下界
+            nb = oldest - 1
+            if before and nb >= before:
+                break  # 游标不前进 (异常防死循环)
+            before = nb
+        return out
+
+    def fetch_subreddit_posts_roll(self, subreddit: str, days: int = 7,
+                                   cap: int = 3000,
+                                   after: int | None = None) -> dict:
+        """v2.2: 帖滚动取货 → upsert_posts 兼容 dict 列表。
+
+        返回 {posts: [...], raw: n} — 已滤 [Removed]/[Deleted]/无作者。
+        """
+        raw = self._roll("posts", subreddit, days=days, cap=cap, after=after)
+        posts = []
+        for p in raw:
+            title = p.get("title") or ""
+            if title.startswith("[ Removed") or title.startswith("[ Deleted") \
+                    or title == "[deleted]":
+                continue
+            if not p.get("author"):
+                continue
+            posts.append(self._post_to_dict(p, subreddit))
+        return {"posts": posts, "raw": len(raw), "cap": cap, "days": days}
+
+    def fetch_subreddit_comments_roll(self, subreddit: str, days: int = 7,
+                                      cap: int = 3000,
+                                      after: int | None = None) -> dict:
+        """v2.2: 评论滚动取货 → upsert_comments 兼容 dict 列表 (sub 级, 非按帖)。
+
+        返回 {comments: [...], raw: n} — 字段: comment_id(id)/body/link_id/
+        subreddit/author/permalink/score/created_utc; 已滤 deleted/removed/无作者。
+        """
+        raw = self._roll("comments", subreddit, days=days, cap=cap, after=after)
+        comments = []
+        for c in raw:
+            body = c.get("body") or ""
+            if not body or body in ("[deleted]", "[removed]"):
+                continue
+            if not c.get("author"):
+                continue
+            cid = str(c.get("id") or "").strip()
+            permalink = c.get("permalink") or ""
+            sub = c.get("subreddit") or ""
+            if not permalink and cid:
+                link = c.get("link_id") or ""
+                pid = (link[3:] if link.startswith("t3_") else link)
+                permalink = (f"https://www.reddit.com/r/{sub}/comments/"
+                             f"{pid}/comment/{cid}/")
+            comments.append({
+                "comment_id": cid,
+                "body": body,
+                "link_id": c.get("link_id") or "",
+                "subreddit": sub,
+                "author": c.get("author") or "",
+                "permalink": permalink,
+                "score": int(c.get("score") or 0),
+                "created_utc": int(c.get("created_utc") or c.get("created") or 0),
+            })
+        return {"comments": comments, "raw": len(raw), "cap": cap, "days": days}
+
     def search_posts(self, keyword: str, limit: int = 10) -> list[dict]:
         # Arctic Shift 无纯全局搜索 (title 参数必须有 subreddit 锚点) → 空降级
         # (由 _collect_via_arctic_shift 用 search_subreddit_by_title 实现真实关键词搜索)

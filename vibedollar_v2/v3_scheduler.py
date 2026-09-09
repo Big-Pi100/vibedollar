@@ -694,12 +694,44 @@ def _run_zero_hit_retire() -> None:
         print(f"[v3-scheduler] zero_hit 退役跳过 ({str(_ze)[:60]})")
 
 
+def _bulk_pull_worker() -> None:
+    """v2.2 池外 sub 取货 worker (daemon 线程, 2026-09-09): 串行处理
+    sub_pull_request 队列 — 每 sub 帖+评滚动拉 (≤2min) + 入池。
+    独立线程 (不可并入 60s tick — 双通道单 sub ≤2min 会卡死拉取循环);
+    与 tick 共享 ArcticShift 全局锁 (provider._ARCTIC_LOCK) 天然串行防风暴。
+    空队列 sleep 30s; 任务间 sleep 5s 喘息。
+    """
+    import threading
+    time.sleep(10)  # 启动延迟 (让主循环先就绪)
+    while True:
+        try:
+            from vibedollar_v2.pipeline import sub_pull
+            r = sub_pull.run_bulk_pull_once()
+            if r.get("ran"):
+                s = r.get("sub", "")
+                n_p = r.get("n_posts", 0)
+                n_c = r.get("n_comments", 0)
+                if r.get("err"):
+                    print(f"[bulk-pull] r/{s} failed: {r['err'][:80]}")
+                else:
+                    print(f"[bulk-pull] r/{s} 取货完成: 帖+{n_p} 评+{n_c} → 已入池")
+                time.sleep(5)
+            else:
+                time.sleep(30)  # 空队列
+        except Exception as e:  # noqa: BLE001 — worker 自愈
+            print(f"[bulk-pull] worker 异常: {str(e)[:100]}")
+            time.sleep(30)
+
+
 def scheduler_loop():
     """常驻调度: 60s 拉取 + 30min 管线/守卫/发现 + 每日。全闭环明细打点。
     (2026-09-09 C-2: 词搜腿退役 — 见下方注释段)"""
+    import threading
     from vibedollar_v2.pipeline import run_log
     cfg = _cfg()
     print("[v3-scheduler] 启动 (pull 60s / pipeline 30min+自适应 / reserve 8h / daily 24h)")
+    # v2.2 (2026-09-09): 池外取货 worker 线程 (sub_pull_request 队列)
+    threading.Thread(target=_bulk_pull_worker, daemon=True).start()
     last_pipeline = 0
     last_reserve = 0  # 2026-09-03: 双轨储备名单巡检 8h
     # R34: 持久化断点 (读上次 daily) — 原 time.time() 重启即顺延 24h →
