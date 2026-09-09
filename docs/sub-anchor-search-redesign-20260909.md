@@ -228,6 +228,73 @@ microsaas 33 / **Nails 30 (345 产品)** ... 绝大多数标记 [deep] (命中�
    product_match 改词表 × 订阅清单 (Q1); 全库扫描路径停用; 观察命中率/交付。
 5. **验证**: 单订阅端到端 (定清单 → 取货 → 匹配 → 评分 → 升频) + 交付对比。
 
+---
+
+## 5.1 实现细节定夺 (Review 4 留意点, 2026-09-09)
+
+### 🟡① 升降频状态机 (N=1 升频需配降频护栏)
+**问题**: 单条误评 relevant → 升频; 后续全 rejected 仍高频拉 = 浪费配额。
+**方案**: sub 拉取等级 3 档状态机 (存 sub_pull_state 或 sub_reserve.tier 扩展):
+
+| 档 | 拉取策略 | 进入 | 离开 |
+|---|---|---|---|
+| **HIGH** (高频) | 60s tick 增量 | 7d 窗 relevant ≥1 (Q3) | 7d 窗内被评 ≥5 条且 relevant=0 → 降 LOW; 或相关率 <5% 持续 7d |
+| **LOW** (低频/观察) | 批量拉一次后低频轮询 (日/周级) | 清单引用首次取货 / HIGH 降级 | 7d 窗 relevant ≥1 → 升 HIGH; 30d 无清单引用且无 relevant → 退池 (prune) |
+| (池外未拉) | — | 清单引用但未取货 → 队列 (🟡③) | 取货完成 → LOW |
+
+- 升频条件不变 (N=1 快试); **降频护栏** = 升 HIGH 后 7 天窗口被评 ≥5 条
+  (足够样本) 且 relevant=0 → 降 LOW (防单条误评长期占高频)。
+- 相关率 <5% 持续 7d → 降 LOW (大量评分但几乎不相关的 sub 不配高频)。
+- 实现: sub_reserve.tier 扩为 `deep/high/shallow/low` 或独立 `sub_pull_level`
+  表 + reserve_sync 同源规则 (命中腿保留为 deep 90d 的持续依据, 不冲突)。
+- **与 reserve 命中腿的关系**: HIGH/LOW 管"是否高频 tick"; reserve deep
+  管"90 天窗口内容存留"。命中腿 deep (≥3 产品验证) 天然是 HIGH; N=1 升的
+  HIGH 是轻验证档, 由降频护栏收敛到 deep 或 LOW。
+
+### 🟡② 存量订阅 sub_list 回填 (43 个存量订阅)
+**问题**: 现有订阅无 sub_list; 彻底锚点后清单外 sub 不再匹配 → 不回填会断供。
+**方案**: 一次性回填 (迁移脚本, 部署时跑):
+- **初始 sub_list = 该订阅 lead_pool 中实际命中过的 subreddit** (去重, 按
+  delivered 数 > pooled 数排序) — "历史验证面"作初始清单, agent 接手调整。
+- 营销舰队 (140+ 订阅) 同规则回填。
+- 清单上限: 初始回填封顶 N (如 20) — 防超大清单; agent 可再扩。
+- SKILL 提示: 首次运行时 agent review 初始清单 (保留有货/删噪声/加候选 B/C),
+  后续按需调组合。
+- 彻底锚点切换时点: 回填完成 + agent 首轮确认前, 匹配按"清单 ∪ 原池内命中
+  sub"过渡 (防切换瞬间 0 候选)。
+
+### 🟡③ 全局取货队列 (防 Arctic 并发风暴)
+**问题**: 多 agent/订阅同时触发多 sub bulk 拉 → 并发 422 风暴。
+**方案**: 服务器**单一取货执行器 + 队列** (非每请求直接拉):
+- 数据面: `sub_pull_request` 表 (sub, 请求者 api_key/sub_id, 状态
+  pending/running/done, 触发时间) — 或复用 sub_monitor 加 `need_bulk`
+  字段 + 队列视图。
+- 执行: v3-backend 调度段 (如并入 60s tick 或独立 30s 段) 从队列取
+  **每轮 ≤N** (如 3) 个 sub 串行批量拉 (每 sub 20-50s, 一轮 ≤2.5min 预算),
+  与 sub_pull 的 ArcticShift 用量共享退避/熔断 (全局信号量/熔断已有
+  source_circuit)。
+- 并发上限: 全局 1 个取货执行线程 (串行) — 最简单防风暴; 队列 FCFS +
+  优先级 (先到先拉, 冷启动新订阅清单可标 priority)。
+- 状态回查: agent 经 `vibe_sub_pull_status`/sub_health 看队列进度
+  (pending/取货中/已入池 LOW)。
+- 幂等: 同一 sub 已在池/队列 → 跳过 (ensure_sub 语义)。
+
+### 🟡④ vibe_search_probe 语义对齐 (弃 title 定向搜)
+**问题**: probe 保留作 agent 单点验证, 但若仍走 title 搜 → 撞限流。
+**方案**: probe = **纯 fetch 取货 + 本地词匹配**:
+- 实现: `probe(sub, kw)` → fetch 该 sub 最近 K 条 (如 200, 纯 fetch 稳定)
+  → 本地 post_store FTS 词匹配 → 返回 {found, 样例帖, new_into_store}。
+- 语义: "这个 sub 最近有没有提到这个词的货" — 与取货同构 (只是小窗口),
+  不再打 Arctic title 搜端点。
+- 命中帖入库 (幂等, 同现语义); 若 agent 后续把该 sub 加入清单 → 走完整
+  批量拉 (队列 🟡③), 不重复。
+- probe 的 Arctic 成本: 每 probe 1 次请求 (fetch 200) ≈ 1-2s, 全局信号量
+  限并发 (现 _PROBE_SEM 保留)。
+
+**4 留意点小结**: ①升频配降频护栏 (HIGH/LOW 状态机) ②存量按"历史命中面"
+回填 + 过渡期并集 ③全局串行取货队列 (每轮 ≤3) ④probe 改纯 fetch 语义。
+均已纳入 §5 实现清单对应步骤 (①③ 属步骤 2/3, ② 属步骤 1, ④ 属步骤 2)。
+
 ## 6. 边界重申 (与后端职责边界一致)
 - 服务端零语义决策: 词表/相关性/退役 = agent; sub 拉取管理 (清单执行/取货/
   扩池) = 后端容量管理 (评分 relevant 计数是纯数据规则)。
