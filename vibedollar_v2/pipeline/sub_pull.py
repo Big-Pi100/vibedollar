@@ -160,6 +160,7 @@ def enqueue_bulk_pull(sub: str, req_sub_id: int = 0) -> dict:
             "INSERT OR IGNORE INTO sub_pull_request "
             "(sub, req_sub_id, status, created_at) VALUES (?,?, 'pending', ?)",
             (sub, int(req_sub_id or 0), now))
+        c.commit()  # 独立连接 — 必须显式 commit (否则 close 回滚, 队列丢失)
         return {"ok": True, "queued": cur.rowcount > 0}
     finally:
         c.close()
