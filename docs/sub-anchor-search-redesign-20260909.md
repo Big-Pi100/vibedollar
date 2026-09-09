@@ -71,6 +71,15 @@ agent 定义的私有 sub 若不在服务器拉取列表 → 服务器对该 sub
   单 sub 冷启动成本: 拉帖 (20-50s) + 拉评论 (60-120s) ≈ ≤2min; 串行队列每轮
   3 sub ≈ 4-6min。评论容量也按 max(7d, 3000) 口径 (活跃 sub 7d 可能 >5000)。
 
+- **评论 sub 锚点确认 (2026-09-09)**: Arctic `/comments/search?subreddit=X`
+  按 sub 拉评论 (端点强制 sub 锚定, 无全局评论搜 — 与 posts/search 同构);
+  **每条评论返回带 `subreddit` 字段** (实测 sample_subreddit: "SaaS" /
+  "smallbusiness")。本地 comment_store 也有 sub 列 → 词匹配可按清单 sub
+  过滤 (与帖同: WHERE sub=<清单名> AND tsv @@ 词)。⚠️ 实现注意: Arctic 返回
+  的 subreddit 大小写可能与请求名不同 (SmallBusiness 返回 "smallbusiness")
+  — 存库/按 sub 过滤需统一规范名 (存请求时的清单名, 或匹配时 LOWER),
+  与帖通道同一归一化规则。
+
 - **帖:评论量级比实测 (2026-09-09, r/SaaS 90d)**:
   post_store 90d 帖 11,624; sub 级拉 90d 评论 30,075 条 (触 30k cap 未拉完,
   实际更多) → **90d 评论:帖 ≥2.6:1 (实际 ~3-4:1)**; 拉取成本: 30k 评论 =
