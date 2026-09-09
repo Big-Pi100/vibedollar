@@ -319,6 +319,17 @@ def _init_db():
             conn.execute("ALTER TABLE lead_pool ADD COLUMN comment_id TEXT DEFAULT ''")
     except Exception:  # 2026-08-25: PG 抛 psycopg2 异常非 sqlite3 — 宽捕获防 aborted 逃逸
         pass
+    # 2026-09-09 (f34470b 同款引号污染修复): 生产 lead_pool.comment_id 列默认
+    # 被写成 ''''::text (非空字面 → 帖行 comment_id 非空 → vibe_leads
+    # is_comment 误判)。PG 侧把默认修正为真空串 (帖 INSERT 也已显式置 '' —
+    # product_match)。SQLite 无改默认语法 — 开发库不受影响。
+    try:
+        from vibedollar_v2.pipeline.db import is_pg
+        if is_pg():
+            conn.execute("ALTER TABLE lead_pool ALTER COLUMN comment_id "
+                         "SET DEFAULT ''")
+    except Exception:  # noqa: BLE001
+        pass
     conn.commit()
     _INIT_DONE = True  # B2: 全套建表/迁移完成 — 后续请求跳过
     return conn
@@ -967,7 +978,10 @@ def vibe_leads(
                     "subreddit": subreddit or "", "score": score,
                     "reason": reason, "intent": {"level": intent},
                     "found_at": created, "kw": kw,
-                    "is_comment": bool(comment_id), "comment_id": comment_id or "",
+                    # 2026-09-09: is_comment 以 kw_type='comment' 为准 — 帖行
+                    # comment_id 曾因列默认污染成非空字面 (''''::text) 误判
+                    "is_comment": (kw_type == "comment"),
+                    "comment_id": (comment_id or "") if kw_type == "comment" else "",
                     "kw_type": kw_type or "tail",
                 })
             return {"ok": True, "data": {"posts": [], "count": 0,
@@ -1052,9 +1066,10 @@ def vibe_leads(
                 "subreddit": subreddit,
                 "score": score, "reason": reason, "intent": {"level": intent},
                 "found_at": created, "kw": kw,
-                # 2026-08-21 评论级线索: comment_id 非空 = 评论候选
-                "is_comment": bool(comment_id),
-                "comment_id": comment_id or "",
+                # 2026-09-09: is_comment 以 kw_type='comment' 为准 (帖行
+                # comment_id 曾因列默认污染误判; 评论候选才返回 comment_id)
+                "is_comment": (kw_type == "comment"),
+                "comment_id": (comment_id or "") if kw_type == "comment" else "",
                 # 2026-08-22 用户定调: 候选来源透明 — tail(长尾痛点词)/
                 # competitor(竞品对比词)/comment(评论线索)
                 "kw_type": kw_type or "tail",
@@ -2554,7 +2569,7 @@ def vibe_sub_catalog(
                                          query.lower()) if len(t) >= 3]
             if terms:
                 try:
-                    cat = post_store.catalog_search(terms[:8], limit=limit * 2)
+                    cat = post_store.catalog_search(terms[:8], limit=limit * 4)
                 except Exception:  # noqa: BLE001 — catalog 不可用降级
                     cat = []
                 # A 面收敛: 仅保留 sub 名含 query token 的 (真与该产品词相关)
@@ -2569,11 +2584,19 @@ def vibe_sub_catalog(
                     e["source"] = "B/C"
                     e.setdefault("subs", c.get("subscribers") or 0)
                     e.setdefault("num_posts", c.get("num_posts") or 0)
+                    # 2026-09-09 (e2e 报告问题③): 名命中数 — sub 名含 query
+                    # token 的优先 (压制体量噪声: teslamotors/carporn 等泛
+                    # 大 sub 简介 LIKE 命中被挤上来; r/shaving 反被挤出)
+                    e["name_hits"] = sum(1 for t in terms if t in s.lower())
+                    e.setdefault("matched", int(c.get("matched") or 0))
         out = list(merged.values())
-        # 排序: 无 query → A 面 delivered 降序; 有 query → B/C 词法候选优先
+        # 排序: 无 query → A 面 delivered 降序; 有 query → 名命中优先 >
+        # 词法命中数 > 体量 (tiebreak); A 面排 B/C 后
         if has_query:
             out.sort(key=lambda x: (x.get("source") == "A",
-                                    -(x.get("delivered") or 0)))
+                                    -(x.get("name_hits") or 0),
+                                    -(x.get("matched") or 0),
+                                    -(x.get("subs") or 0)))
         else:
             out.sort(key=lambda x: -(x.get("delivered") or 0))
         out = out[:limit]

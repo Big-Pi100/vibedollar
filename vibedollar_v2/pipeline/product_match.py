@@ -379,13 +379,17 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str],
             # 2026-09-08 (评分语义统一): raw 入池 score 置 0 — 该列唯一语义 =
             # 引擎回传分 (vibe_submit_score 写回), 未评=0; 不再存红迪热度
             # (热度排序由 post_store.score 承担 — 入池前已按热度排序)
+            # 2026-09-09 (f34470b 同款引号污染修复): comment_id 显式置 ''
+            # — 帖行无评论 id, 走列默认会得到垃圾字面 (DEFAULT 被多重转义
+            # 成 ''''::text) → is_comment 误判; 评论候选由 _match_comments
+            # 显式写真 id。
             cur = c.execute(
                 "INSERT OR IGNORE INTO lead_pool "
-                "(sub_id, api_key, url, title, body, subreddit, score, reason, intent, status, created_at, kw, kw_type) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "(sub_id, api_key, url, title, body, subreddit, score, reason, intent, status, created_at, kw, kw_type, comment_id) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (sub_id, info["api_key"], p.get("url") or "", p.get("title") or "",
                  (p.get("body") or "")[:40000], p.get("sub") or "", 0, _reason, "unknown",
-                 "new", now, _kw, _kwt))
+                 "new", now, _kw, _kwt, ""))
             if cur.rowcount:
                 pooled += 1
                 top_kws_pairs.append((p.get("sub") or "", _kw))
