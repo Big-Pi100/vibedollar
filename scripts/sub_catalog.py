@@ -118,7 +118,12 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
          interval: float = 4.0, after_start: int = 0) -> int:
     """游标翻页枚举 sub 目录 → 全量入库 (2026-09-02 实测: sort_type=
     created_utc&sort=asc + after 游标 → 零 422 — 不传 max_subscribers
-    (大区间触发 422) — min_subscribers=下限过滤)。"""
+    (大区间触发 422) — min_subscribers=下限过滤)。
+
+    2026-09-09 (C 组 — 月度纯数据刷新): 限流重试加强 (422/空 → 3 次退避
+    20s 递增, 仍失败才停 — 月度大扫不再一次 422 就中断); 停时打印
+    "--after <游标>" 供断点续跑 (或配 --after-latest 自动续)。
+    """
     from vibedollar_v2.pipeline import post_store
     added = skipped = 0
     after = after_start
@@ -133,12 +138,18 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
                 url += f"&max_subscribers={max_subs}"
             d = _get(url)
             if not d or not d.get("data"):
-                print(f"  页 {page+1}: 限流/空 — sleep 15s 重试...")
-                time.sleep(15)
-                d = _get(url)
-                if not d or not d.get("data"):
-                    print(f"  页 {page+1}: 重试仍失败 — 停 (已 {page} 页)"
-                          f" — 续跑加 --after {after}")
+                # 2026-09-09: 3 次退避 (20/40/60s) — 仍失败才停 (可续跑)
+                got = False
+                for _attempt in (20, 40, 60):
+                    print(f"  页 {page+1}: 限流/空 — sleep {_attempt}s 重试...")
+                    time.sleep(_attempt)
+                    d = _get(url)
+                    if d and d.get("data"):
+                        got = True
+                        break
+                if not got:
+                    print(f"  页 {page+1}: 3 次重试仍失败 — 停 (已 {page} 页)"
+                          f" — 续跑加 --after {after} 或 --after-latest")
                     break
             rows = d["data"]
             if not rows:
@@ -224,6 +235,10 @@ def main() -> None:
                     help="最大订阅数 (可选收窄 — 默认 0=不限制)")
     ap.add_argument("--after", type=int, default=0,
                     help="created_utc 游标起点 (断点续跑 — 默认 0 从头)")
+    ap.add_argument("--after-latest", action="store_true",
+                    help="2026-09-09: 自动从 sub_catalog MAX(created_utc) 续扫"
+                         " (月度增量刷新 — 补新 sub + upsert 刷新已有行体量;"
+                         " 幂等, 断点续跑天然支持)")
     ap.add_argument("--pages", type=int, default=2000, help="页数上限")
     ap.add_argument("--interval", type=float, default=4.0,
                     help="翻页间隔秒 (实测 4s 稳 — VPS 严可加大)")
@@ -235,9 +250,21 @@ def main() -> None:
     args = ap.parse_args()
 
     if args.scan:
+        after_start = args.after
+        if args.after_latest:
+            # 2026-09-09: 自动读水位续扫 (月度增量) — 从当前 MAX 起, 扫到最新
+            from vibedollar_v2.pipeline import post_store
+            _c = post_store._conn()
+            try:
+                _r = _c.execute("SELECT MAX(created_utc) FROM sub_catalog").fetchone()
+                after_start = int(_r[0] or 0) if _r else 0
+            finally:
+                _c.close()
+            print(f"  --after-latest: 游标起点 = {after_start}"
+                  f" ({time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(after_start))})")
         scan(args.min, args.max, dry=args.dry_run,
              max_pages=args.pages, interval=args.interval,
-             after_start=args.after)
+             after_start=after_start)
         return
     if args.verify:
         verify()
