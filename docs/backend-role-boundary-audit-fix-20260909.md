@@ -160,7 +160,24 @@ C 组收敛 = 把 agent 触发的搜索**优先导向自己的 PG 语料**, 减�
 ### 5.3 待确认点
 - probe 库内优先的命中阈值 (库内 ≥1 即返回? 还是 ≥N 才不 fallback?)
 - 词搜腿: 直接整体退役 vs 只删 internal 模式留 external 低频
-- catalog 刷新频率 (月度? 双周?) 与扫描预算 (全量 vs 增量)
 - 是否要求 probe 返回 source 标注 (corpus/arctic) — agent 判据增强
+  (catalog 刷新频率已定: 月度, 每月 1 日 04:10)
 
-确认方向后单独开工 (涉及 mcp_server probe 逻辑 / v3_scheduler 词搜段 / cron)。
+确认方向后单独开工 (涉及 mcp_server probe 逻辑 / v3_scheduler 词搜段)。
+
+### 5.4 C-3 catalog 月度刷新 — 执行状态 (2026-09-09)
+**实证**: sub_catalog 27,591 行, 全部 listed/updated 于 2026-09-03 单日 —
+**此后零更新** (无 cron/systemd 调度; 唯一写入方 = scripts/sub_catalog.py 手动
+CLI)。且 MAX(created_utc)=2026-03-07 → 09-03 全量扫描实际中断于 6 个月前,
+03-07→09-03 间新 sub 从未入库。首轮补扫已入 46 行 (03-07→07-22);
+剩余缺口小 (新 sub 需涨至 ≥5000 subs 才入列)。
+
+**已落地**:
+- `scripts/sub_catalog.py` 加 `--after-latest` (自动读 MAX(created_utc) 续扫,
+  幂等断点续跑) + 422/超时 3 次退避重试 (20/40/60s)。commit df6ce92, 已部署。
+- 月度 cron 已装: 每月 1 日 04:10 `--scan --min 5000 --after-latest`
+  → /opt/vibedollar/logs/subcatalog.log。
+- 2026-09-09 白天 ArcticShift 服务端 "Timeout. Maybe slow down a bit" —
+  补扫暂缓; 机制幂等, 夜间/下月 cron 自动从水位续补, 无数据风险。
+
+**C-1 probe 库内优先 / C-2 词搜腿退役**: 未开工, 等 5.3 确认。
