@@ -89,6 +89,14 @@ sub_system.py (optimize_sub_pool/get_top_kws/capacity_evict)。
 (裁决⑥ 口径参考)、post_driven_match.py (手动回退承诺)、word_initializer.py
 (+scripts/migrate_entity_kws.py 互为依赖)、kw_feedback/sub_feedback 表不删。
 
+> **2026-09-09 晚确认 (F 项收尾)**: 保留项维持裁决原状 —
+> decide_kw/decide_sub 唯一写库 CLI (tools/optimize.py) 已删 → 函数体无入口
+> 零风险 (avg 语义 bug 记录于 decide-kw-avg-semantics-bug-20260908.md, 保持停用
+> 不修 — 不执行即无风险); word_initializer+migrate_entity_kws 成对保留 (存量
+> 迁移已由 sub_list 回填覆盖, 如需清理待确认); post_driven_match 手动回退保留;
+> F2/F3/rollback_pending 作口径参考保留。reserve low 40 个试货 sub (有清单引用)
+> 观察中, 无引用无交付的已随 v2.2 池收敛 retire (1348→205)。
+
 ### 1.5 待用户裁决 (不在本次执行)
 - rejected >30 天物理 DELETE lead_pool (word_optimizer.py:392-398) — 容量 vs 回收闭环。
 - 是否逐步去掉对 ArcticShift 的直接依赖 (internal 词搜已默认; external 腿/desc 域名探测)。

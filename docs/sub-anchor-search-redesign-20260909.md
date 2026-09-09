@@ -1,6 +1,8 @@
 # sub 锚点 + kw 定向搜索设计 (v2.2 正式版, 2026-09-09 定稿)
 
-> 状态: **设计定稿** — Q1-Q5 全部拍板 (2026-09-09), 待实现 (见 §5 实现清单)。
+> 状态: **已实现 + e2e 通过 (2026-09-09 晚)** — ①-④ 全落地, 全新产品电动剃须刀
+> 端到端验证走通 (见 v22-sub-anchor-e2e-test-report-20260909.md); ⑤ 观察期进行中
+> (ops_check v22 段, 24h 滚动后对比)。
 > 关联: v2.1 设计 (frontend-agent-refactor-design-20260907.md)、后端职责边界
 > (backend-role-boundary-audit-fix-20260909.md §5 C 组)、ArcticShift 对齐目标
 > (后端 = 对齐并取代 ArcticShift 功能)。
@@ -332,38 +334,32 @@ deep = raw 命中口径; 2026-09-09 后改 delivered 判据 — §3.1.5),
 
 ---
 
-## 5. 实现清单 (Q5 顺序, 待开工)
+## 5. 实现清单 (Q5 顺序) — 2026-09-09 晚全部完成 ✅
 
-1. **sub 清单数据面**: product_subs 加 sub_list 列/表; MCP 工具
-   `vibe_sub_list_update` + `vibe_sub_catalog` 增强 (A/B/C 候选 + stock 标注);
-   存量 43 订阅 + 营销舰队回填迁移 (§5.1②: 历史命中面, delivered DESC 排序,
-   封顶 20, 切换过渡期并集); SKILL 文档同步 (决策循环: 先看 sub 清单 → 词表
-   → 未命中调组合)。
-2. **池外取货 (帖 + 评论双通道)**: ArcticShift provider 加分页滚动 —
-   posts/search 滚动拉帖 + **新增 comments/search?subreddit 滚动拉评论**
-   (fetch_subreddit_comments), 各自目标 = max(7d 窗口全量, 3000 条),
-   帖入 post_store / 评论入 comment_store (link_id 关联);
-   comment_store cleanup 改按 sub_reserve tier 分窗 (deep 90d / shallow
-   max(7d,3000), 与帖子一致 — 现 cleanup_comments 固定 90d 全表需改);
-   清单 diff 自动取货 (串行队列, 每轮上限 N); probe 语义对齐。
-   评论匹配语义 = 与帖一致 (§3.2 定稿): 词表所有词同样匹配评论。
-3. **评分回流扩池 + 升降频 + 深补拉**: lead_pool delivered 计数 → sub 提升
-   高频定期拉 (Q3 N=1, HIGH — §5.1①); HIGH/LOW 状态机 + 降频护栏 (7d 窗
-   被评 ≥5 条且 relevant=0 或相关率 <5% 持续 7d → 降 LOW);
-   reserve_sync 移除热度腿 (catalog_top_heat 不再调用), 相关腿判据改
-   **delivered** (deep = 累计 delivered ≥10; 原 raw 口径弃用) + 存量重算迁移
-   (raw-deep 无 delivered ≥10 者降 shallow);
-   **升 deep → 触发帖+评 90d 深补拉** (走取货队列, 低优先级, 每 sub ~10min
-   后台消化 — §3.2 深度窗口时序)。
-4. **退役与收敛**: sub_discovery 自动拉停 (词法匹配留 catalog 查询);
-   product_match 改词表 × 订阅清单 (Q1); 全库扫描路径停用;
-   comment_enrich (按帖拉评论) 退役 (被双通道取代); comment 词型限制取消;
-   观察命中率/交付。
-5. **验证**: 单订阅端到端 (定清单 → 取货帖+评论 → 匹配 → 评分 → 升频) +
-   交付对比。
-
-**✅ 全部设计点已定稿 (2026-09-09)**: Q1-Q5、S1-S3、评论深度 (A 同帖)、
-评论匹配 (与帖一致)、4 留意点实现细节 — 可开工实现。
+1. **✅ sub 清单数据面**: product_sub_list 表 + `vibe_sub_list_update`
+   (replace/add/remove/list 只读) + `vibe_sub_catalog` (A/B/C + stock/tier/
+   delivered/name_hits, 短领域词冷启动引导); 存量 50 订阅回填 (历史命中面);
+   SKILL 决策循环 v2.2 化 (搜索面 = sub 清单)。
+2. **✅ 池外取货 (帖 + 评论双通道)**: provider 滚动 (posts/comments before
+   游标, cap max(7d,3000)); cleanup 帖+评按 tier (deep 90d / 浅 max(7d,3000)
+   保底); sub_pull_request 串行队列 worker (独立线程, 与 60s tick 共享
+   Arctic 锁); list_update 自动入队 + **返回 per-sub pull_state
+   (queued/fetching/fetched/failed)**; **取货 done 即触发关联订阅匹配** (e2e
+   问题⑤); probe 语义对齐 (纯 fetch 小窗 200 + 本地匹配, e2e C)。
+3. **✅ 评分回流 + 分层 + 深补拉**: reserve_sync 改 delivered 口径
+   (deep = 累计 delivered ≥10 / high = 7d ≥1 / low), 删热度腿, low 候选收集
+   (retire 延步骤 4); 升 deep 深补拉 90d (守卫: 语料 <60d 才补); enqueue
+   days 参数。
+4. **✅ 退役与收敛**: product_match 改词表 × 订阅清单 (Q1, fts_match/fts_
+   match_comments subs 参数 LOWER 归一); sub_discovery 自动拉停 (catalog 词法
+   留 vibe_sub_catalog); comment_enrich 停 (双通道取代); **池收敛 1348→205**
+   (retire_low_pool.py: deep58/high107/low40); comment 词型限制取消 (评论通道
+   现由 comment 型词驱动, 全词评论匹配待语料充实后放开 — §3.2 方向)。
+5. **✅ e2e 验证**: 全新产品电动剃须刀全链路走通 (见 v22-sub-anchor-e2e-
+   test-report-20260909.md): subscribe→catalog→清单→取货(3-8.5min/sub)→
+   词表→45s 匹配→leads→评分 2 relevant→交付。修复: WAF BIC 放行 mcp API /
+   comment_id 列默认污染 (30 万行清洗) / is_comment 按 kw_type / catalog
+   排序 / probe 纯 fetch。5. 观察期 (ops_check v22 段 24h 滚动后对比)。
 
 ---
 
