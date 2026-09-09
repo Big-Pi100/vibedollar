@@ -686,9 +686,13 @@ def count_posts() -> dict:
         c.close()
 
 
-def fts_match(query: str, sub: str | None = None, limit: int | None = None,
+def fts_match(query: str, sub: str | None = None,
+              subs: list[str] | None = None,
+              limit: int | None = None,
               mode: str = "loose") -> list[dict]:
     """FTS5 匹配 (v3.2: M4 产品侧匹配用)。sub 限定时加普通列过滤。
+    subs (2026-09-09 v2.2 彻底锚点 Q1): 清单 sub 集合过滤 — 一次查询限定
+    订阅清单内 (WHERE sub IN (...)); 与 sub 互斥 (subs 优先)。
     (2026-08-19 M4: 补 url 字段 — 缺 url 导致 lead_pool 空 url 撞 UNIQUE)
     2026-08-21 Review K2 修复: 含单引号词 (it's/don't) 导致 FTS5 语法错 →
     用双引号包裹为短语匹配 (FTS5 字符串字面量用双引号)
@@ -727,7 +731,11 @@ def fts_match(query: str, sub: str | None = None, limit: int | None = None,
                     "FROM post_store p "
                     "WHERE p.tsv @@ websearch_to_tsquery('english', %s)")
         _args = [query] if mode == "phrase" else [query, query]
-        if sub:
+        if subs:
+            marks = ",".join(["%s"] * len(subs))
+            _sql += f" AND LOWER(p.sub) IN ({marks})"
+            _args += [s.lstrip("r/").lower() for s in subs]
+        elif sub:
             # 兼容带/不带 r/ 前缀 (anchor_subs 多来源格式不一)
             _sql += " AND p.sub = %s"
             _args.append(sub.lstrip("r/"))
@@ -758,7 +766,11 @@ def fts_match(query: str, sub: str | None = None, limit: int | None = None,
                "FROM post_store_fts f JOIN post_store p ON p.rowid = f.rowid "
                "WHERE post_store_fts MATCH ?")
         args: list = [safe_q]
-        if sub:
+        if subs:
+            marks = ",".join(["?"] * len(subs))
+            sql += f" AND LOWER(p.sub) IN ({marks})"
+            args += [s.lstrip("r/").lower() for s in subs]
+        elif sub:
             sql += " AND p.sub = ?"
             args.append(sub.lstrip("r/"))
         if limit is not None:
@@ -839,14 +851,18 @@ def upsert_comments(comments: list[dict]) -> int:
     return new
 
 
-def fts_match_comments(query: str, sub: str | None = None, limit: int | None = None,
+def fts_match_comments(query: str, sub: str | None = None,
+                       subs: list[str] | None = None,
+                       limit: int | None = None,
                        only_new: bool = False) -> list[dict]:
     """FTS 评论匹配 (与 fts_match 同构; SQLite FTS5 词含单引号自动短语包裹;
     PG 用 comment_store.tsv @@ websearch — 2026-09-03 评论线索恢复 PG 分支)。
     2026-08-21 N1: only_new=True → 只查未匹配水位 (matched_at='') 的评论。
     2026-09-09 (职责边界): limit 默认 None = 全召回 (水位 only_new 已防重;
     评论命中与帖通道一致全交 agent); 传 int 兼容旧调用方 (热度排序保留 —
-    仅在显式截断时用作确定性排序, 非相关性语义)。"""
+    仅在显式截断时用作确定性排序, 非相关性语义)。
+    subs (2026-09-09 v2.2 Q1 彻底锚点): 清单 sub 集合过滤 (与 sub 互斥,
+    subs 优先)。"""
     c = _conn()
     try:
         # PG: tsv 生成列 @@ websearch (与 post_store fts_match PG 分支同构)
@@ -857,7 +873,11 @@ def fts_match_comments(query: str, sub: str | None = None, limit: int | None = N
             _args = [query]
             if only_new:
                 _sql += " AND cs.matched_at = ''"
-            if sub:
+            if subs:
+                marks = ",".join(["%s"] * len(subs))
+                _sql += f" AND LOWER(cs.sub) IN ({marks})"
+                _args += [s.lstrip("r/").lower() for s in subs]
+            elif sub:
                 _sql += " AND cs.sub = %s"
                 _args.append(sub.lstrip("r/"))
             if limit is None:
@@ -873,7 +893,11 @@ def fts_match_comments(query: str, sub: str | None = None, limit: int | None = N
         args: list = [safe_q]
         if only_new:
             sql += " AND cs.matched_at = ''"
-        if sub:
+        if subs:
+            marks = ",".join(["?"] * len(subs))
+            sql += f" AND LOWER(cs.sub) IN ({marks})"
+            args += [s.lstrip("r/").lower() for s in subs]
+        elif sub:
             sql += " AND cs.sub = ?"
             args.append(sub)
         if limit is None:

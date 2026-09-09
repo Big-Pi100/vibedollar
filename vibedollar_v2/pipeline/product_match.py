@@ -145,7 +145,8 @@ def _product_id(sub_id: int) -> int | None:
 
 
 def match_posts(product_id: int, kws: list[str], limit: int | None = None,
-                sub_id: int | None = None) -> list[dict]:
+                sub_id: int | None = None, subs: list[str] | None = None,
+                ) -> list[dict]:
     """专属词表词 → post_store FTS 匹配 → 合并去重 (返回全部命中)。
 
     2026-09-08 (PG 原生收敛 — 用户裁决): **不手搓搜索层** —
@@ -155,6 +156,8 @@ def match_posts(product_id: int, kws: list[str], limit: int | None = None,
       相关性判断完全归下游 LLM judge。排序由 fts_match 内 ts_rank 负责
       (FTS 相关性, 非红迪热度)。防重复: seen 跨词去重 + _pool_raw 的
       scored_posts / INSERT OR IGNORE (已入池帖永不再入)。
+    2026-09-09 (v2.2 Q1 彻底锚点): subs = 订阅 sub 清单 — 只在该清单 sub
+      语料内匹配 (WHERE LOWER(sub) IN (清单)); 全库扫描废弃。
     limit 参数保留兼容旧调用 (弃用 — 不再截断)。
     """
     from vibedollar_v2.pipeline import post_store
@@ -170,7 +173,8 @@ def match_posts(product_id: int, kws: list[str], limit: int | None = None,
     for kw in kws:
         # 词原文直接 websearch (agent 给的短名词短语 — 词表质量是 agent 职责,
         # 匹配层不再拆词兜底长场景句)。无 limit — 全部命中进 seen。
-        for p in post_store.fts_match(kw):
+        # v2.2: subs 限定清单 (Q1 锚点) — 不传 subs 保持全库 (兼容旧调用)
+        for p in post_store.fts_match(kw, subs=subs):
             pid = p["post_id"]
             if pid in seen:
                 continue
@@ -250,6 +254,23 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     if pid is None:
         return {"ok": False, "err": "no product_id (M7 前需先建 products)", "sub_id": sub_id}
 
+    # 0. v2.2 (Q1 彻底锚点 — docs/sub-anchor-search-redesign): 读订阅 sub 清单 —
+    #    匹配只在清单 sub 语料内 (post_store 帖 + comment_store 评); 全库扫废弃。
+    #    空清单 = agent 尚未定搜索面 → 跳过本轮 (等 vibe_sub_list_update)。
+    c0 = _conn()
+    try:
+        subs = [str(r[0]).lstrip("r/") for r in c0.execute(
+            "SELECT sub FROM product_sub_list WHERE sub_id=?", (sub_id,)).fetchall()]
+    finally:
+        c0.close()
+    if not subs:
+        return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
+                "pooled": 0,
+                "note": "sub 清单空 — v2.2 sub 锚点: 先用 vibe_sub_catalog 看候选, "
+                        "vibe_sub_list_update 定清单后自动开始匹配 (清单 sub 的 "
+                        "帖+评语料)",
+                "t": round(time.time() - t0, 1)}
+
     # 1. 稳态取词源 (2026-09-07 F3 M1 通道分组 — 修复断点1):
     #    帖词组 (post_store FTS): entity+tail+competitor (两步召回实体词优先 —
     #    排序 monitor/命中 优先已保证); 无帖词回退全量 (迁移中旧订阅兼容)
@@ -286,7 +307,7 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
             kws = [k for k in kws if k not in comp_words]
     except Exception:
         pass  # 配置读取失败 → 全量匹配 (保守)
-    posts = match_posts(pid, kws, sub_id=sub_id)   # limit 弃用 — 全召回
+    posts = match_posts(pid, kws, sub_id=sub_id, subs=subs)   # limit 弃用 — 全召回
     # 2026-09-07 F3 (断点1 补修): posts 空不再提前 return — 统一走 _pool_raw,
     # 让帖词/评论词本轮观测 (qc+1, hit 按实) 全部落库; 否则零命中词 qc 恒 0,
     # retire_zero_hit (qc>=1) 永不触发。posts 空 → 空列表继续 (入池 0)。
@@ -393,7 +414,8 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str],
             record_kw(kw, "", matched, False, n_pooled, pid)
     except Exception:  # noqa: BLE001
         pass
-    comments_pooled = _match_comments(pid, comment_kws, info, sub_id, comment_kws)
+    comments_pooled = _match_comments(pid, comment_kws, info, sub_id,
+                                      comment_kws, subs=subs)
     if comments_pooled:
         pooled += comments_pooled
     return {"ok": True, "sub_id": sub_id, "kws": len(kws), "matched": len(posts),
@@ -403,8 +425,8 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str],
 
 
 def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
-                    all_kws: list[str]) -> int:
-    """评论线索匹配: 词表词 FTS 搜 comment_store → 直接入 lead_pool。
+                    all_kws: list[str], subs: list[str] | None = None) -> int:
+    """评论线索匹配: 词表词 FTS 搜 comment_store (订阅清单 sub 内) → 入 lead_pool。
 
     url=permalink 天然唯一 (现有 UNIQUE(sub_id,url) 查重覆盖);
     comment_id 仅定位; title=评论正文截断 (评论即信号, 用户评分定去留)。
@@ -416,6 +438,9 @@ def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
     2026-09-09 (职责边界 — docs/backend-role-boundary-audit-fix-20260909.md):
     limit=None 全召回 — 评论命中与帖通道一致全交 agent (水位制防重已足够);
     去掉每词 ≤10 条截断 (排序无确定性, 截断集不可预测 = 隐式过滤)。
+    2026-09-09 (v2.2 Q1 锚点): subs 限定清单 — 评论只在清单 sub 语料内匹配;
+    评论通道当前仍由 comment 型词驱动 (词型限制取消待评论语料充实后放开 —
+    §3.2 方向: 匹配语义与帖一致)。
     """
     from vibedollar_v2.pipeline import post_store
     from vibedollar_v2.pipeline.feedback import record_kw
@@ -427,7 +452,8 @@ def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
         try:
             for kw in kws:
                 try:
-                    hits = post_store.fts_match_comments(kw, limit=None,
+                    hits = post_store.fts_match_comments(kw, subs=subs,
+                                                         limit=None,
                                                          only_new=True)
                 except Exception:  # noqa: BLE001 — 单词搜索失败记 0 观测
                     hits = []
