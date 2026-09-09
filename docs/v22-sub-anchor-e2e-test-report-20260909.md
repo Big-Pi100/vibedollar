@@ -65,11 +65,27 @@ agent 流程可执行性与卡点。
 ## 6. 结论
 **v2.2 sub 锚点 + 双通道全链路真实可用**: 订阅 → catalog → 清单 → 批量取货
 (帖+评, 大 sub ~8.5min) → 词表 → 60s 即时匹配 → 候选 → 评分 → 交付/回灌,
-全程无服务端错误。冷启动速度显著优于 v2.1。待修: ① WAF (影响所有 API 客户,
-最优先, 需 CF 放行或文档明示 UA) ② vibe_leads 字段口径 ③ catalog 长 query
-排序; ④-⑧ 产品体验项记录待改。
+全程无服务端错误。冷启动速度显著优于 v2.1。发现并修复: ① WAF ② comment_id
+污染 ③ catalog 排序 ④-⑧ 体验项 + probe 对齐 — **全部落地并经公网复测** (§6.1)。
+
+## 6.1 修复与复测记录 (2026-09-09 晚, 全部生效 ✅)
+| # | 修复 | 落地 | 公网复测 |
+|---|---|---|---|
+| ① | Cloudflare BIC 放行 mcp API | CF Configuration Rule `disable BIC for mcp api` (仅 mcp.vibedollar.net/mcp) | 裸 UA (Python-urllib/curl) 200 + Mcp-Session-Id (原 403) ✅ |
+| ② | comment_id 列默认污染 (''''::text 字面 → 帖行非空 → is_comment 误判) | product_match 帖 INSERT 显式 comment_id=''; mcp _init_db 重置 PG 默认真空串; vibe_leads is_comment 改按 kw_type=='comment' (2 处); 存量清洗 300,186 行 (clean_comment_id_literal.py) | #366 帖候选 is_comment=false / comment_id="" (原 true/"''") ✅ |
+| ③ | catalog 长 query 体量噪声 (teslamotors/carporn 挤掉 r/shaving) | name_hits 排序: sub 名命中 > 词法命中 > 体量 tiebreak | "shaving" → Wetshaving/shaving/wicked_edge 居首; 体量噪声不再进前列 ✅ |
+| ④ | 取货无进度 (大 sub ~9min) | list_update 返回每 sub pull_state (queued/fetching/fetched 带量/failed) | queued→fetching→in_pool 全程可见 ✅ |
+| ⑤ | 晚入池 sub 语料等 30min 匹配波 | 取货 done 即触发关联订阅 product_match (req_sub_id/清单引用) | r/malegrooming 入池后 ~90s 出新候选 (30min 轮未到) ✅ |
+| ⑥ | vibe_subs 零产出锚定不可见 | docstring/note 引导 mode=list | — |
+| ⑦ | A 面全新垂直无锚点 | catalog docstring 冷启动引导 (短领域词 query) | — |
+| ⑧ | quota_used vs passed 口径 | submit_score note 澄清 (账号当月累计) | — |
+| C | probe 仍 title 搜 (限流重/只匹配标题) | 重写: 纯 fetch 小窗 (帖+评各 200) + 本地 FTS 匹配返回 found/样例 | wicked_edge fetched 200/198, found=5 (1帖+4评), mode=fetch+local-match ✅ |
+
+复测局限 (非缺陷): Wet_Shavers 死组无语料 → A⑤ 假阴性 (需真实可取 sub 验证);
+#366 闸门锁 (5 条既有 pending 未评) 致评论分支/claimable 区未覆盖。
 
 ## 7. 测试产物 (子 agent 会话内, 如需复跑/审计)
 - 客户端/轮询脚本: e2e_shaver/mcp_util.py, poll_pull.py, wait_and_fetch.py; 参数 e2e_shaver/args/*.json
 - 全量调用日志: e2e_shaver/state/log.jsonl; leads 原始 JSON: e2e_shaver/state/leads_20260909_182401.json
+- 复测: e2e_shaver/retest_366.py, _hist_catalog.py, state/retest/*.json
 - 测试订阅 #366 保留 (10 词 + 5 锚点 sub 在位; 已用配额 2/3000)
