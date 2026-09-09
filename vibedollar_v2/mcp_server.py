@@ -1281,7 +1281,11 @@ def vibe_submit_score(
     return {"ok": True, "passed": passed, "rejected": rejected,
             "errors": errors, "quota_used": used_after,
             "quota_limit": qty if qty else 0,
-            "note": "relevant 计费已入交付列表; irrelevant 已回灌优化"}
+            # e2e 2026-09-09 (问题⑧ 口径澄清): quota_used = 该账号**当月累计**
+            # delivered_log 数 (跨订阅, 含本次) — 非本次 passed; 单订阅进度
+            # 看 vibe_sub_health 的 delivered_month (订阅级)。
+            "note": "quota_used=账号当月累计交付(跨订阅含本次); passed=本次新增. "
+                    "relevant 计费已入交付列表; irrelevant 已回灌优化"}
 
 
 @mcp.tool()
@@ -1993,6 +1997,10 @@ def vibe_subs(
 
     每 sub 显示: 累计候选数 (pooled=new+sent+delivered+rejected) 与
     各状态计数 — 直观看出哪个 sub 贡献多/哪个全被拒。
+    ⚠️ (e2e 2026-09-09 问题⑥): 只列**有候选产出**的 sub — 你清单里锚定了但
+    0 产出的 sub (语料刚到/词没命中) 不在此列; 判断"锚定 sub 拉取/匹配状态"
+    用 `vibe_sub_list_update(subs=[], mode="list")` (返回每 sub 的
+    pull_state: queued/fetching/fetched 与 in_pool)。
     """
     key = _require_auth(headers)
     conn = _init_db()
@@ -2015,7 +2023,9 @@ def vibe_subs(
             d["pooled"] += n
         subs = sorted(by_sub.values(),
                       key=lambda x: (-x["pooled"], x["sub"]))
-        return {"ok": True, "data": {"subs": subs, "count": len(subs)}}
+        return {"ok": True, "data": {"subs": subs, "count": len(subs)},
+                "note": "只列有候选产出的 sub; 锚定但 0 产出的 sub 用 "
+                        "vibe_sub_list_update(mode=list) 看拉取/匹配状态"}
     finally:
         conn.close()
 
@@ -2238,6 +2248,8 @@ def vibe_sd_update(
 #   池内全量互补; agent 扩词前验证"这词在这些 sub 有没有货", 帖入库 (幂等)。
 # vibe_supply_status: 语料/池/词搜/限流态快照 — agent 判据③输入。
 _PROBE_SEM = threading.Semaphore(2)  # probe 并发上限 (ArcticShift 物理限流友好)
+PROBE_FETCH_N = 200  # 2026-09-09 (v2.2 probe 对齐): 每 sub 探测小窗拉取量
+                     # (帖+评各 200 — 纯 fetch 稳定 ~2-4s/sub; 验证"最近有没有货")
 
 
 @mcp.tool()
@@ -2248,17 +2260,19 @@ def vibe_search_probe(
     limit: int = 5,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """池外定向搜索探测 (2026-09-07 领域层 agent — 纯数据零 LLM)。
+    """池外定向探测 (2026-09-07 → v2.2 语义对齐 2026-09-09 — 纯数据零 LLM)。
 
-    agent 扩词前验证: 该 query 在这些 sub 的 ArcticShift 池外标题搜索能搜出什么
-    (是否值得扩词 / 发现池外有货 sub)。命中的帖 upsert 进 post_store (幂等,
-    丰富共享语料) — 不入 lead_pool (入池由 product_match 词驱动负责)。
-    与 sub_pull 互补: sub_pull 只拉池内 sub, 本工具搜池外。
+    agent 扩词/扩清单前验证: 该 query 在这些 sub **最近有没有货** (帖或评论)。
+    实现 = **纯 fetch 小窗 + 本地词匹配** (弃 Arctic title 搜 — title 搜限流重
+    且只匹配标题): 对每个 sub 整 sub 滚动拉近 PROBE_FETCH_N 帖 + 评论 (纯
+    fetch 稳定, ~2-4s/sub) → 幂等入库 (丰富共享语料) → 本地 FTS 匹配 query →
+    返回命中样例与 found 数。命中帖/评不入 lead_pool (入池由 product_match
+    词驱动); agent 后续把该 sub 加入清单 → 服务器完整批量取货。
 
     Args:
         query: 词/短语 (agent 想验证的需求侧表达)
         subreddits: 目标 sub 列表 (≤5, 不带 r/ 前缀)
-        limit: 每 sub 返回上限 (≤5, ArcticShift title 搜硬限制)
+        limit: 每 sub 返回命中样例上限 (≤10)
     """
     key = _require_auth(headers)
     conn = _init_db()
@@ -2286,23 +2300,40 @@ def vibe_search_probe(
         out = []
         n_into_store = 0
         for sub in subs:
+            res: dict = {"sub": sub}
             try:
-                posts = prov.search_by_query(sub, query, limit=limit, days=30)
-            except Exception as _pe:  # noqa: BLE001 — 单 sub 失败记 err 继续
-                out.append({"sub": sub, "found": 0, "new_into_store": 0,
-                            "err": str(_pe)[:80]})
+                # ① 纯 fetch 小窗: 近 PROBE_FETCH_N 帖 + 评 (双通道, 稳定)
+                pr = prov.fetch_subreddit_posts_roll(sub, days=7,
+                                                     cap=PROBE_FETCH_N)
+                cr = prov.fetch_subreddit_comments_roll(sub, days=7,
+                                                        cap=PROBE_FETCH_N)
+                np_ = post_store.upsert_posts(pr["posts"])
+                nc_ = post_store.upsert_comments(cr["comments"])
+                n_into_store += np_ + nc_
+                res.update({"fetched_posts": len(pr["posts"]),
+                            "fetched_comments": len(cr["comments"]),
+                            "new_into_store": np_ + nc_})
+            except Exception as _pe:  # noqa: BLE001 — 单 sub 拉取失败记 err
+                out.append({**res, "err": str(_pe)[:80]})
                 continue
-            if not posts:
-                out.append({"sub": sub, "found": 0, "new_into_store": 0})
-                continue
-            # 帖入库 (幂等) — 丰富共享语料, 下轮 product_match 可匹配
+            # ② 本地匹配 (词命中帖+评 — 与 product_match 同 FTS)
             try:
-                n_new = post_store.upsert_posts(posts)
-                n_into_store += n_new
-            except Exception:  # noqa: BLE001 — 入库失败不影响返回 found
-                n_new = 0
-            out.append({"sub": sub, "found": len(posts), "new_into_store": n_new})
+                hits_p = post_store.fts_match(query, subs=[sub])
+                hits_c = post_store.fts_match_comments(query, subs=[sub])
+            except Exception:  # noqa: BLE001
+                hits_p, hits_c = [], []
+            samples = ([{"kind": "post", "title": (h.get("title") or "")[:120],
+                         "url": h.get("url") or ""}
+                        for h in hits_p[:max(1, limit // 2)]]
+                       + [{"kind": "comment",
+                           "body": (h.get("body") or "")[:120],
+                           "url": h.get("url") or ""}
+                          for h in hits_c[:limit]])
+            out.append({**res, "found": len(hits_p) + len(hits_c),
+                        "found_posts": len(hits_p), "found_comments": len(hits_c),
+                        "samples": samples[:limit]})
         return {"ok": True, "query": query, "subreddits": subs,
+                "mode": "fetch+local-match (v2.2, 弃 title 搜)",
                 "data": {"per_sub": out,
                          "total_found": sum(x.get("found", 0) for x in out),
                          "new_into_store": n_into_store}}
@@ -2490,17 +2521,52 @@ def vibe_sub_list_update(
                     "WHERE sub_id=? AND LOWER(sub)=LOWER(?)",
                     (s, now, subscription_id, s))
         conn.commit()
-        # 当前清单 + 每 sub 拉取状态 (in_pool = sub_monitor active)
+        # 当前清单 + 每 sub 拉取状态 (in_pool = sub_monitor active;
+        # needs_pull 附取货队列进度 — e2e 问题④: 大 sub 取货可达 ~9min,
+        # agent 需知道在排/在拉/已完成待匹配, 而不是干等轮询)
         rows = conn.execute(
             "SELECT sub FROM product_sub_list WHERE sub_id=? ORDER BY added_at, sub",
             (subscription_id,)).fetchall()
         pool = {r[0] for r in conn.execute(
             "SELECT sub FROM sub_monitor WHERE status='active'").fetchall()}
         pool_low = {s.lower() for s in pool}
-        listed = [{"sub": r[0],
-                   "status": ("in_pool" if r[0].lower() in pool_low
-                              else "needs_pull")}
-                  for r in rows]
+        pull_map = {}
+        for pr in conn.execute(
+                "SELECT sub, status, created_at, started_at, finished_at, "
+                "n_posts, n_comments, err FROM sub_pull_request").fetchall():
+            pull_map[pr[0].lower()] = pr
+        listed = []
+        for r in rows:
+            s = r[0]
+            if s.lower() in pool_low:
+                listed.append({"sub": s, "status": "in_pool"})
+                continue
+            item = {"sub": s, "status": "needs_pull"}
+            pr = pull_map.get(s.lower())
+            if pr:
+                pst, created, started, finished, np_, nc_, err = \
+                    pr[1], pr[2], pr[3], pr[4], pr[5], pr[6], pr[7]
+                # 取货进度: pending=排队中 / running=正在拉 (帖+评) /
+                # done=已入库待下轮匹配 (e2e 问题⑤) / failed=失败原因
+                if pst == "running":
+                    item["pull_state"] = "fetching"
+                    item["pull_since"] = (started or created)
+                elif pst == "done":
+                    item["pull_state"] = "fetched"
+                    item["pull_done_at"] = (finished or "")
+                    item["pull_posts"] = int(np_ or 0)
+                    item["pull_comments"] = int(nc_ or 0)
+                    item["note"] = ("已入库 — 匹配在 30min 管线轮/语料就位触发; "
+                                    "若本轮 matched=0 属正常待匹配")
+                elif pst == "failed":
+                    item["pull_state"] = "failed"
+                    item["pull_err"] = (err or "")[:120]
+                else:
+                    item["pull_state"] = "queued"
+                    item["pull_queued_at"] = (created or "")
+            else:
+                item["pull_state"] = "queued"
+            listed.append(item)
         # v2.2 ②: needs_pull sub 入取货队列 (服务器批量取货 — 帖+评双通道)
         if mode != "remove":
             from vibedollar_v2.pipeline.sub_pull import enqueue_bulk_pull
@@ -2534,10 +2600,14 @@ def vibe_sub_catalog(
       降序) — 这些已在库有货, 加入清单即可库内搜;
     - 有 query (产品描述词/领域词): 叠加 B 垂直/C 名录词法候选
       (catalog 名+简介 LOWER LIKE) — 可能无货, 需批量取货。
+    ⚠️ 冷启动引导 (e2e 2026-09-09): A 面 = 历史交付过的 sub — 若你的产品是
+    全新垂直 (如消费品 vs 平台历史全是 SaaS), A 面无相关锚点属正常 → 用
+    **短领域词 query** (如 "shaving" 而非整句描述) 走 B/C 候选 + 批量取货。
     每条标注:
       stock: in_pool (已在全局拉取池, 库内可立即搜) / needs_pull (需取货)
-      tier: deep(90d) / shallow / none
+      tier: deep(90d) / high / low / none
       delivered: 该 sub 累计 relevant 交付数 (价值信号 — v2.2 语义以评分为准)
+      name_hits: query token 命中 sub 名数 (排序优先 — 体量噪声已压制)
       subs/num_posts: 体量 (catalog)
     """
     key = _require_auth(headers)  # noqa: F841 — 鉴权

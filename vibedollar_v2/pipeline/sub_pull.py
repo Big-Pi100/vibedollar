@@ -206,15 +206,16 @@ def run_bulk_pull_once(sub: str | None = None) -> dict:
     try:
         if sub is not None:
             row = c.execute(
-                "SELECT id, sub, days FROM sub_pull_request WHERE sub=? "
+                "SELECT id, sub, days, req_sub_id FROM sub_pull_request WHERE sub=? "
                 "AND status='pending'", (sub,)).fetchone()
         else:
             row = c.execute(
-                "SELECT id, sub, days FROM sub_pull_request WHERE status='pending' "
-                "ORDER BY id LIMIT 1").fetchone()
+                "SELECT id, sub, days, req_sub_id FROM sub_pull_request "
+                "WHERE status='pending' ORDER BY id LIMIT 1").fetchone()
         if not row:
             return {"ran": False}
         rid, s, days = int(row[0]), str(row[1]), int(row[2] or BULK_PULL_DAYS)
+        req_sub_id = int(row[3] or 0)
         now = time.strftime("%Y-%m-%d %H:%M:%S")
         c.execute("UPDATE sub_pull_request SET status='running', started_at=? "
                   "WHERE id=?", (now, rid))
@@ -245,6 +246,31 @@ def run_bulk_pull_once(sub: str | None = None) -> dict:
         c.commit()
     finally:
         c.close()
+    # e2e 问题⑤ (2026-09-09): 取货 done 即触发关联订阅匹配 — 新语料就位
+    # 立即入候选, 不等 30min 管线轮 (否则晚入池 sub 的货要等下轮匹配波,
+    # agent 误判为无货)。req_sub_id>0 → 直接跑该订阅; =0 (deep 深补拉) →
+    # 查 product_sub_list 引用该 sub 的全部 active 订阅跑。
+    if status == "done" and not res.get("err"):
+        try:
+            from vibedollar_v2.pipeline import product_match
+            target_subs = [req_sub_id] if req_sub_id > 0 else []
+            if not target_subs:
+                _c2 = _conn()
+                try:
+                    target_subs = [int(r[0]) for r in _c2.execute(
+                        "SELECT ps.id FROM product_sub_list psl "
+                        "JOIN product_subs ps ON ps.id = psl.sub_id "
+                        "WHERE LOWER(psl.sub)=LOWER(?) AND ps.status='active'",
+                        (s,)).fetchall()]
+                finally:
+                    _c2.close()
+            for _sid in dict.fromkeys(target_subs):
+                try:
+                    product_match.run_product_pipeline(int(_sid))
+                except Exception:  # noqa: BLE001 — 单订阅触发失败不影响取货
+                    pass
+        except Exception:  # noqa: BLE001
+            pass
     return res
 
 
