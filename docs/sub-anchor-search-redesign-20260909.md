@@ -33,7 +33,7 @@ agent 定义的私有 sub 若不在服务器拉取列表 → 服务器对该 sub
 |---|---|---|
 | 语料入库 | sub_pull 60s 拉池内 sub: reserve (热度 top500 + 命中腿 deep/shallow) | 广撒网 (热度/命中猜), 再全库搜 → **热度腿退役 (§3.1.3-S1); 命中腿判据改 delivered (相关腿, §3.1.5)** |
 | 词表匹配 | product_match 30min: 词表 × **全库 post_store FTS** (全召回 raw 入池) | 搜索面 = "已拉到货"全体; 货外 sub 里好词也 0 命中 → **改 sub 锚点 (Q1)** |
-| 池外验证 | vibe_search_probe (agent 显式): 指定 sub 内 Arctic title 搜 | title 搜限流重 → **升级为整 sub 批量拉 (§5-②)** |
+| 池外验证 | vibe_search_probe (agent 显式): 指定 sub 内 Arctic title 搜 | title 搜限流重 → **池外取货改整 sub 批量拉 (§5-②); probe 保留但改纯 fetch 小窗口语义 (§5.1④)** |
 | 词搜腿 (2h) | 2026-09-09 C-2 已退役 (internal 库内空转; external 从未启用) | 由新机制取代, 不恢复 |
 | sub 扩展 | reserve_sync 8h + sub_discovery 30min (新订阅词法自动补拉) | **sub_discovery 自动拉退役 (S2)**; 词法匹配改只读候选查询 |
 
@@ -300,7 +300,7 @@ agent 选择 + 服务器执行。
 | `vibe_sub_list_update` | 写 | `subscription_id`, `subs`(list, 全量替换或增量 add/remove) → 存 product_subs.sub_list; 返回清单内各 sub 拉取状态 |
 | (服务器自动) 清单 diff → 取货 | — | 清单更新后: 清单内不在池的 sub → 批量拉 (每轮上限 N 防风暴, 状态可查) |
 | `vibe_sub_pull_status`(或并入 list_subs/sub_health) | 读 | agent 可见: 清单 sub 的拉取进度 (待拉/拉取中/已入池/高频) |
-| `vibe_search_probe` | 读 | 保留 (agent 临时单点验证) — 但库外走批量拉语义 (见 §5-②) |
+| `vibe_search_probe` | 读 | 保留 (agent 临时单点验证) — 语义对齐纯 fetch 小窗口 + 本地词匹配 (见 §5.1④, 弃 title 定向搜) |
 | 词表/评分 | 已有 | vibe_keyword_add/remove、vibe_submit_score (不变) |
 
 ---
@@ -336,7 +336,9 @@ deep = raw 命中口径; 2026-09-09 后改 delivered 判据 — §3.1.5),
 
 1. **sub 清单数据面**: product_subs 加 sub_list 列/表; MCP 工具
    `vibe_sub_list_update` + `vibe_sub_catalog` 增强 (A/B/C 候选 + stock 标注);
-   SKILL 文档同步 (决策循环: 先看 sub 清单 → 词表 → 未命中调组合)。
+   存量 43 订阅 + 营销舰队回填迁移 (§5.1②: 历史命中面, delivered DESC 排序,
+   封顶 20, 切换过渡期并集); SKILL 文档同步 (决策循环: 先看 sub 清单 → 词表
+   → 未命中调组合)。
 2. **池外取货 (帖 + 评论双通道)**: ArcticShift provider 加分页滚动 —
    posts/search 滚动拉帖 + **新增 comments/search?subreddit 滚动拉评论**
    (fetch_subreddit_comments), 各自目标 = max(7d 窗口全量, 3000 条),
@@ -345,10 +347,14 @@ deep = raw 命中口径; 2026-09-09 后改 delivered 判据 — §3.1.5),
    max(7d,3000), 与帖子一致 — 现 cleanup_comments 固定 90d 全表需改);
    清单 diff 自动取货 (串行队列, 每轮上限 N); probe 语义对齐。
    评论匹配语义 = 与帖一致 (§3.2 定稿): 词表所有词同样匹配评论。
-3. **评分回流扩池**: lead_pool delivered 计数 → sub 提升高频定期拉 (Q3 N=1);
+3. **评分回流扩池 + 升降频 + 深补拉**: lead_pool delivered 计数 → sub 提升
+   高频定期拉 (Q3 N=1, HIGH — §5.1①); HIGH/LOW 状态机 + 降频护栏 (7d 窗
+   被评 ≥5 条且 relevant=0 或相关率 <5% 持续 7d → 降 LOW);
    reserve_sync 移除热度腿 (catalog_top_heat 不再调用), 相关腿判据改
    **delivered** (deep = 累计 delivered ≥10; 原 raw 口径弃用) + 存量重算迁移
-   (raw-deep 无 delivered ≥10 者降 shallow)。
+   (raw-deep 无 delivered ≥10 者降 shallow);
+   **升 deep → 触发帖+评 90d 深补拉** (走取货队列, 低优先级, 每 sub ~10min
+   后台消化 — §3.2 深度窗口时序)。
 4. **退役与收敛**: sub_discovery 自动拉停 (词法匹配留 catalog 查询);
    product_match 改词表 × 订阅清单 (Q1); 全库扫描路径停用;
    comment_enrich (按帖拉评论) 退役 (被双通道取代); comment 词型限制取消;
@@ -365,7 +371,8 @@ deep = raw 命中口径; 2026-09-09 后改 delivered 判据 — §3.1.5),
 
 ### 🟡① 升降频状态机 (N=1 升频需配降频护栏)
 **问题**: 单条误评 relevant → 升频; 后续全 rejected 仍高频拉 = 浪费配额。
-**方案**: sub 拉取等级 3 档状态机 (存 sub_pull_state 或 sub_reserve.tier 扩展):
+**方案**: sub 拉取等级状态机 (HIGH/LOW 两档 + 池外未拉状态; 存 sub_pull_state
+或 sub_reserve.tier 扩展):
 
 | 档 | 拉取策略 | 进入 | 离开 |
 |---|---|---|---|
@@ -385,8 +392,9 @@ deep = raw 命中口径; 2026-09-09 后改 delivered 判据 — §3.1.5),
 ### 🟡② 存量订阅 sub_list 回填 (43 个存量订阅)
 **问题**: 现有订阅无 sub_list; 彻底锚点后清单外 sub 不再匹配 → 不回填会断供。
 **方案**: 一次性回填 (迁移脚本, 部署时跑):
-- **初始 sub_list = 该订阅 lead_pool 中实际命中过的 subreddit** (去重, 按
-  delivered 数 > pooled 数排序) — "历史验证面"作初始清单, agent 接手调整。
+- **初始 sub_list = 该订阅 lead_pool 中实际命中过的 subreddit** (去重; 按
+  delivered 数 DESC 优先, pooled 数 DESC 次级 — "历史验证面"作初始清单,
+  agent 接手调整)。
 - 营销舰队 (140+ 订阅) 同规则回填。
 - 清单上限: 初始回填封顶 N (如 20) — 防超大清单; agent 可再扩。
 - SKILL 提示: 首次运行时 agent review 初始清单 (保留有货/删噪声/加候选 B/C),
@@ -400,31 +408,35 @@ deep = raw 命中口径; 2026-09-09 后改 delivered 判据 — §3.1.5),
 - 数据面: `sub_pull_request` 表 (sub, 请求者 api_key/sub_id, 状态
   pending/running/done, 触发时间) — 或复用 sub_monitor 加 `need_bulk`
   字段 + 队列视图。
-- 执行: v3-backend 调度段 (如并入 60s tick 或独立 30s 段) 从队列取
-  **每轮 ≤N** (如 3) 个 sub 串行批量拉 (每 sub 20-50s, 一轮 ≤2.5min 预算),
-  与 sub_pull 的 ArcticShift 用量共享退避/熔断 (全局信号量/熔断已有
-  source_circuit)。
+- 执行: **独立调度段/后台线程** (不可并入 60s tick — 双通道单 sub 取货
+  帖 20-50s + 评论 60-120s ≈ ≤2min, 60s tick 塞不下会卡死拉取主循环)。
+  从队列取 **每轮 ≤N** (如 3) 个 sub 串行批量拉 (每 sub ≤2min, 一轮预算
+  ≤6min), 与 sub_pull 的 ArcticShift 用量共享退避/熔断 (source_circuit)。
 - 并发上限: 全局 1 个取货执行线程 (串行) — 最简单防风暴; 队列 FCFS +
   优先级 (先到先拉, 冷启动新订阅清单可标 priority)。
+- 深补拉 (升 deep 后 90d) 走同一队列, 优先级低 (每 sub ~10min, 后台消化)。
 - 状态回查: agent 经 `vibe_sub_pull_status`/sub_health 看队列进度
   (pending/取货中/已入池 LOW)。
 - 幂等: 同一 sub 已在池/队列 → 跳过 (ensure_sub 语义)。
 
 ### 🟡④ vibe_search_probe 语义对齐 (弃 title 定向搜)
 **问题**: probe 保留作 agent 单点验证, 但若仍走 title 搜 → 撞限流。
-**方案**: probe = **纯 fetch 取货 + 本地词匹配**:
-- 实现: `probe(sub, kw)` → fetch 该 sub 最近 K 条 (如 200, 纯 fetch 稳定)
-  → 本地 post_store FTS 词匹配 → 返回 {found, 样例帖, new_into_store}。
-- 语义: "这个 sub 最近有没有提到这个词的货" — 与取货同构 (只是小窗口),
-  不再打 Arctic title 搜端点。
-- 命中帖入库 (幂等, 同现语义); 若 agent 后续把该 sub 加入清单 → 走完整
+**方案**: probe = **纯 fetch 取货 (帖+评小窗口) + 本地词匹配**:
+- 实现: `probe(sub, kw)` → fetch 该 sub 最近 K 条帖 (如 200) + 最近 K 条评论
+  (如 200, 均纯 fetch 稳定) → 本地 post_store/comment_store FTS 词匹配 →
+  返回 {found, 样例帖/评, new_into_store}。
+- 语义: "这个 sub 最近有没有提到这个词的货 (帖或评论)" — 与双通道取货同构
+  (只是小窗口), 不再打 Arctic title 搜端点。
+- 命中帖/评入库 (幂等, 同现语义); 若 agent 后续把该 sub 加入清单 → 走完整
   批量拉 (队列 🟡③), 不重复。
-- probe 的 Arctic 成本: 每 probe 1 次请求 (fetch 200) ≈ 1-2s, 全局信号量
-  限并发 (现 _PROBE_SEM 保留)。
+- probe 的 Arctic 成本: 每 probe 帖+评各 1 次请求 ≈ 2-4s, 全局信号量限并发
+  (现 _PROBE_SEM 保留)。
 
-**4 留意点小结**: ①升频配降频护栏 (HIGH/LOW 状态机) ②存量按"历史命中面"
-回填 + 过渡期并集 ③全局串行取货队列 (每轮 ≤3) ④probe 改纯 fetch 语义。
-均已纳入 §5 实现清单对应步骤 (①③ 属步骤 2/3, ② 属步骤 1, ④ 属步骤 2)。
+**4 留意点小结**: ①升降频状态机 (HIGH/LOW + 降频护栏) → §5 步骤 3;
+②存量回填 (历史命中面 + 过渡并集) → §5 步骤 1;
+③全局串行取货队列 (独立调度段, 每轮 ≤3, 双通道 ≤2min/sub) → §5 步骤 2;
+④probe 纯 fetch 语义 (帖+评小窗口) → §5 步骤 2。
+均已在 §5 实现清单对应步骤中落实。
 
 ## 6. 边界重申 (与后端职责边界一致)
 - 服务端零语义决策: 词表/相关性/退役 = agent; sub 拉取管理 (清单执行/取货/
