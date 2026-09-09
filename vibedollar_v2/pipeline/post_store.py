@@ -585,13 +585,11 @@ def reserve_sync() -> dict:
                     deep_backfill.append(s)
         except Exception as _bf:  # noqa: BLE001
             pass
-        # ⑦ LOW 退池: low 且 30d 无清单引用 且 无 delivered → 出池 (retire)
-        low_retired: list[str] = []
+        # ⑦ LOW 退池候选 (2026-09-09: 只收集不执行 — retire 延到步骤 4,
+        #    等 agent 清单机制全面接管后由一次性迁移执行; 现 raw 匹配仍在跑,
+        #    提前 retire 会砍掉其语料。候选 = low 且 30d 无清单引用无 delivered)
+        low_candidates: list[str] = []
         try:
-            from vibedollar_v2.pipeline import sub_pull
-            ref_cut = time.strftime(
-                "%Y-%m-%d %H:%M:%S",
-                time.localtime(int(time.time()) - LOW_PRUNE_DAYS * 86400))
             for orig, tier in tiers.items():
                 if tier != "low":
                     continue
@@ -601,15 +599,10 @@ def reserve_sync() -> dict:
                     "AND LOWER(sub)=LOWER(?) LIMIT 1", (orig,)).fetchone()
                 if ref:
                     continue  # 仍被某订阅清单引用 (试货中) — 保留
-                # 30d 无 delivered 且非 deep/high → 无验证价值
                 if del_7d.get(orig.lower(), 0) > 0:
                     continue
-                try:
-                    sub_pull.retire_sub(orig)
-                    low_retired.append(orig)
-                except Exception:  # noqa: BLE001
-                    pass
-        except Exception as _lr:  # noqa: BLE001
+                low_candidates.append(orig)
+        except Exception as _lc:  # noqa: BLE001
             pass
         _deep_n = sum(1 for t in tiers.values() if t == "deep")
         _high_n = sum(1 for t in tiers.values() if t == "high")
@@ -619,7 +612,8 @@ def reserve_sync() -> dict:
                 "shallow_n": _high_n + _low_n,   # 兼容旧打点 (high+low = 非 deep)
                 "upgraded": upgraded[:20], "downgraded": downgraded[:20],
                 "deep_backfill": deep_backfill[:20],
-                "low_retired": low_retired[:20],
+                "low_retire_candidates": low_candidates[:30],
+                "low_retire_candidates_n": len(low_candidates),
                 "pruned": pruned[:20], "pruned_n": len(pruned)}
     finally:
         c.close()
