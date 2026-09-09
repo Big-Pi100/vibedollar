@@ -2479,7 +2479,7 @@ def vibe_sub_list_update(
             (subscription_id,)).fetchall()
         pool = {r[0] for r in conn.execute(
             "SELECT sub FROM sub_monitor WHERE status='active'").fetchall()}
-        pool_low = {r[0].lower() for r in pool}
+        pool_low = {s.lower() for s in pool}
         listed = [{"sub": r[0],
                    "status": ("in_pool" if r[0].lower() in pool_low
                               else "needs_pull")}
@@ -2531,8 +2531,10 @@ def vibe_sub_catalog(
             merged[s] = {"sub": s, "delivered": int(r[1] or 0),
                          "stock": ("in_pool" if s.lower() in pool else "needs_pull"),
                          "tier": tier_map.get(s, "none"), "source": "A"}
-        # ③ query → catalog 词法候选 (B/C)
-        if query and query.strip():
+        # ③ query → catalog 词法候选 (B/C) — 有 query 时优先展示词法相关
+        #    (agent 找该产品的可能 sub), A 面仅当 sub 名命中 query token 才保留
+        has_query = bool(query and query.strip())
+        if has_query:
             from vibedollar_v2.pipeline import post_store
             terms = [t for t in re.split(r"[^a-z0-9_]+",
                                          query.lower()) if len(t) >= 3]
@@ -2541,6 +2543,9 @@ def vibe_sub_catalog(
                     cat = post_store.catalog_search(terms[:8], limit=limit * 2)
                 except Exception:  # noqa: BLE001 — catalog 不可用降级
                     cat = []
+                # A 面收敛: 仅保留 sub 名含 query token 的 (真与该产品词相关)
+                merged = {k: v for k, v in merged.items()
+                          if any(t in k.lower() for t in terms)}
                 for c in cat:
                     s = str(c["sub"]).lstrip("r/")
                     e = merged.setdefault(s, {"sub": s, "delivered": 0})
@@ -2551,9 +2556,12 @@ def vibe_sub_catalog(
                     e.setdefault("subs", c.get("subscribers") or 0)
                     e.setdefault("num_posts", c.get("num_posts") or 0)
         out = list(merged.values())
-        # 排序: A 面 delivered 降序在前; B/C 放后
-        out.sort(key=lambda x: (-(x.get("delivered") or 0),
-                                x["source"] != "A"))
+        # 排序: 无 query → A 面 delivered 降序; 有 query → B/C 词法候选优先
+        if has_query:
+            out.sort(key=lambda x: (x.get("source") == "A",
+                                    -(x.get("delivered") or 0)))
+        else:
+            out.sort(key=lambda x: -(x.get("delivered") or 0))
         out = out[:limit]
         return {"ok": True, "query": query, "count": len(out),
                 "data": out,
