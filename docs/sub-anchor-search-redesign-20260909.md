@@ -31,7 +31,7 @@ agent 定义的私有 sub 若不在服务器拉取列表 → 服务器对该 sub
 ### 1.1 当前架构问题 (2026-09-09 定稿时点)
 | 环节 | 退役前状态 | 问题 / 处置 |
 |---|---|---|
-| 语料入库 | sub_pull 60s 拉池内 sub: reserve (热度 top500 + 命中腿 deep/shallow) | 广撒网 (热度/命中猜), 再全库搜 → **热度腿退役 (§3.1.3-S1)** |
+| 语料入库 | sub_pull 60s 拉池内 sub: reserve (热度 top500 + 命中腿 deep/shallow) | 广撒网 (热度/命中猜), 再全库搜 → **热度腿退役 (§3.1.3-S1); 命中腿判据改 delivered (相关腿, §3.1.5)** |
 | 词表匹配 | product_match 30min: 词表 × **全库 post_store FTS** (全召回 raw 入池) | 搜索面 = "已拉到货"全体; 货外 sub 里好词也 0 命中 → **改 sub 锚点 (Q1)** |
 | 池外验证 | vibe_search_probe (agent 显式): 指定 sub 内 Arctic title 搜 | title 搜限流重 → **升级为整 sub 批量拉 (§5-②)** |
 | 词搜腿 (2h) | 2026-09-09 C-2 已退役 (internal 库内空转; external 从未启用) | 由新机制取代, 不恢复 |
@@ -50,7 +50,8 @@ agent 定义的私有 sub 若不在服务器拉取列表 → 服务器对该 sub
   | Aquariums | 中 | 1386 (7d 全量) | 19 | 30s | 5 (退避成功) | ~2800 条/分 |
   | SquaredCircle | 较小 | 909 (7d 全量) | 15 | 19s | 5 (退避成功) | ~2900 条/分 |
 
-  → **7 天全量或 1000-3000 条 = 20-50s**, 全成功零中断 (422 瞬时退避)。
+  → **整 sub 批量拉 = 20-50s/3000 条**, 全成功零中断 (422 瞬时退避)。
+  注: 2026-09-09 后容量口径统一为 max(7d 窗口全量, 3000 条) (见 §3.1.4)。
   结论: 池外取货 = **整 sub 批量拉 (纯 fetch 稳定)**, 不用 title 定向搜
   (限流重); 且货更全 (本地 title+body 全量 FTS, 覆盖面 > title 搜仅标题)。
 
@@ -82,8 +83,8 @@ server 侧 (供给执行面 — 对订阅清单内的 (sub × 词) 执行):
   ① 词表 × 清单 sub: 只在该订阅清单内的 sub 语料里匹配 (Q1 彻底锚点);
      清单 sub 已在拉取池 → 库内 FTS (免费, 走 30min pipeline);
      清单 sub 不在拉取池 → ②
-  ② 池外 sub 取货: 整 sub 批量滚动拉 (7d 窗口 / 1000-3000 条, 实测 20-50s)
-     → 入库 (ensure_sub, 低频状态) → 本轮即可库内匹配
+  ② 池外 sub 取货: 整 sub 批量滚动拉, 目标 = **max(7d 窗口全量, 最近 3000 条)**
+     (实测 20-50s/3000 条) → 入库 (ensure_sub, 低频状态) → 本轮即可库内匹配
   ③ 命中帖 raw 入候选 (score=0, 待 agent 评); 词/命中观测照旧
   ④ 评分回流 (Q3 N=1): 某 sub 出现 ≥1 条 relevant 评分 →
      ensure_sub 提升为高频定期拉取 (60s tick 增量) — 纯数据规则, 无语义
@@ -98,8 +99,8 @@ server 侧 (供给执行面 — 对订阅清单内的 (sub × 词) 执行):
 缓存 + 词匹配 + 评分回流扩池。Arctic 只是数据源接入层; 对 agent 服务面完全
 自持 (sub 清单 / 词表 / 命中判定 / 扩池都是我们的逻辑)。
 
-> 2026-09-09 用户补充 (采纳): 池外 sub 直接先拉 7 天全量/最近 1000-3000 条,
-> 已实测 20-50s 可行 (§1.2 表)。
+> 2026-09-09 用户补充 (采纳): 池外 sub 直接先拉货, 容量 = max(7d 全量,
+> 3000 条), 已实测 20-50s 可行 (§1.2 表)。
 
 ---
 
@@ -133,7 +134,8 @@ server 侧 (供给执行面 — 对订阅清单内的 (sub × 词) 执行):
 ## 3.1 Q4 详解: agent 驱动扩池 vs 退役机制 (定稿)
 
 ### 3.1.1 退役前机制角色 (2026-09-09 定稿时点)
-**A. reserve_sync (8h) — 数据驱动储备分层**: deep (lead_pool 命中 ≥3 产品且
+**A. reserve_sync (8h) — 数据驱动储备分层 (退役前 raw 口径, 2026-09-09 后改
+delivered — 见 §3.1.5)**: deep (lead_pool 命中 ≥3 产品且
 入池 ≥40 → 90d 深拉) / shallow (其余被命中 sub + num_posts 热度 top-500 → 7d)。
 **B. sub_discovery (30min) — 新订阅冷启动自动补拉**: 产品描述词法匹配 catalog
 → 自动 ensure_sub + 7d 首拉 (每订阅一次)。
@@ -141,7 +143,7 @@ server 侧 (供给执行面 — 对订阅清单内的 (sub × 词) 执行):
 ### 3.1.2 处置结论
 | 机制 | 处置 | 依据 |
 |---|---|---|
-| reserve **命中腿** (deep/shallow 被命中面) | **保留** — 天然与 agent 驱动一致: 彻底锚点后命中只来自清单 sub → deep = "多个 agent 验证有货的 sub" (90d), shallow = "被命中兜底面" (7d) | 数据链, 无冲突 |
+| reserve **相关腿** (原命中腿, 判据改 delivered) | **保留, 判定统一为评分相关** — 见 §3.1.5: deep = 累计 delivered ≥10; shallow = 池内其余 (清单引用/试货中)。raw 命中 (词匹配入池) 不再参与价值升降 | 用户定调 (2026-09-09): "靠命中 product 决定升降不合适, 统一语义, 以评分相关为准" + 附录 A (raw 89.6% 假象 vs relevant 4.6%) |
 | reserve **热度腿** (num_posts top-500) | **退役** (S1) | 相关命中率 4.6% (附录 A): 产出量广拉 ≈ 大流量泛社区, 词 raw 命中但 95% 不相关; 交付 88% 在腿外 |
 | sub_discovery 自动补拉 | **退役自动拉** (S2) | agent 负责定清单; 词法匹配改只读候选查询 (agent 决策用), 不再自动 ensure_sub |
 | 词搜腿 (C-2) | 不恢复 | 由新机制 (agent 清单 × 整 sub 批量拉 + 评分回流) 取代 |
@@ -150,30 +152,52 @@ server 侧 (供给执行面 — 对订阅清单内的 (sub × 词) 执行):
 用户定调: "重点冷启动, 我们应该保证 sub 面有最基本的存量, 而不是每一次都
 从 0 开始, 原来热度腿的意义就是这个; 热度腿命中率很低, 就要用其他方式。"
 
-基础存量改按**需求相关性**选 (非产出量):
-- **A. 历史验证面 (primary, 库内已有货)**: reserve 命中腿全体 (deep 90d +
-  shallow 被命中 7d) — 被产品词验证过的垂直社区。agent 选这些 → **库内立即可
-  搜, 零 Arctic**。
+基础存量改按**评分相关性**选 (非产出量, 非 raw 命中):
+- **A. 历史验证面 (primary, 库内已有货)**: reserve 相关腿全体 — deep (累计
+  delivered ≥10, 90d 历史) + shallow (其余在池 sub, 容量 = max(7d 窗口,
+  3000 条))。被评分验证过的垂直社区。agent 选这些 → **库内立即可搜,
+  零 Arctic**。
 - **B. 垂直候选面 (补充, 可能无货)**: catalog topic_kw 命中垂直词 (saas/
   marketing/niche 等) 的 sub — 按需求域选, 供 agent 找新垂直候选; 选了无货 →
-  批量拉 (20-50s)。
+  批量拉。
 - **C. 池外冷门**: agent 凭 catalog 描述自定 → 整 sub 批量拉。
 冷启动流程: 新订阅 → agent 查候选 (A 有货 + B 垂直) → 定 3-10 sub 清单 →
 A 立即可搜, B/C 触发批量拉 → 评分 relevant ≥1 → 该 sub 进高频定期拉取。
 
-**维护责任**: A 面由 reserve 命中腿 (deep/shallow 分层) + 新机制评分回流
-持续生长; B 面由 C-3 catalog 月度刷新维护 topic 标注。即: 冷启动存量 =
-"被验证过有货的 sub 面" (数据驱动, 非产出量), agent 选择 + 服务器执行。
+**维护责任**: A 面由 reserve 相关腿 (deep/shallow 按 delivered 分层) + 新机制
+评分回流持续生长; B 面由 C-3 catalog 月度刷新维护 topic 标注。即: 冷启动
+存量 = "被评分验证过有货的 sub 面" (数据驱动, 非产出量/非 raw 命中),
+agent 选择 + 服务器执行。
 
 ### 3.1.4 定稿后语料拉取池构成
 ```
 语料拉取池 (全局共享) =
-   高频定期拉 (60s tick 增量): 清单引用且评分 relevant ≥1 的 sub (Q3)
-   ∪ 深储备 90d: reserve 命中腿 deep (多个 agent 验证的 sub)
-   ∪ 基础存量 A: reserve 命中腿 shallow = 被命中兜底面 (7d, 冷启动立即搜索)
-   ∪ 首次验证中: agent 指定池外 sub → 批量拉 7d/1000-3000 条 (低频, 评分后升频)
+   高频定期拉 (60s tick 增量): 清单引用且 7d 窗 relevant ≥1 的 sub (Q3/HIGH)
+   ∪ 深储备 90d: reserve 相关腿 deep = 累计 delivered ≥10 (稳定产出的 sub)
+   ∪ 基础存量 A: reserve 相关腿 shallow = 其余在池 sub
+                 (容量 max(7d 窗口, 3000 条) — 冷启动立即搜索)
+   ∪ 首次验证中: agent 指定池外 sub → 批量拉 (低频, 评分后升频)
 无: 热度 top500 广拉 / sub_discovery 自动补拉 / 全库扫描 / 词搜腿
+
+浅储备容量口径 (2026-09-09 用户补充): "7d 容量 = 7d 或 3000 条, 以较大为准"
+   → 拉取/存留目标 = max(7 天窗口全量, 最近 3000 条): 冷门 sub 7d 不足
+   3000 → 往前补足 3000; 超活跃 sub 7d 已超 3000 → 拉满 7 天 (可 >3000)。
 ```
+
+### 3.1.5 reserve 相关腿判定口径 (raw → delivered, 2026-09-09 用户定调)
+**原则**: raw 命中 (词匹配入池) 只作试货入口, 不参与 sub 价值判定; 价值
+升降统一以评分相关 (delivered/relevant) 为准。
+
+| tier | 判据 (reserve_sync 每 8h 重算) | 存留/拉取 |
+|---|---|---|
+| **deep** (90d) | 该 sub 累计 **delivered ≥10** (原: 命中 ≥3 产品 且 入池 ≥40 — raw, 弃用) | 90d 窗口历史保留 + 深拉 |
+| **shallow** (在池底) | 池内其余: agent 清单引用 / 首次批量拉后试货 / 未达 deep | 容量 **max(7d, 3000 条)** |
+| HIGH/LOW (频率) | 见 §5.1① — 7d 窗 relevant ≥1 升 HIGH, 护栏降 LOW | 60s tick vs 低频 |
+
+- 迁移: 上线时按新口径重算 — 原 raw-deep (742 个) 中无 delivered ≥10 的
+  降回 shallow (接受收缩 — 用户确认); delivered ≥10 的保留 deep。
+- 语义: deep = "被评分反复验证稳定交付的 sub" — 与 agent 驱动天然一致
+  (彻底锚点后, 清单内匹配 → delivered 只来自 agent 认可的 sub)。
 
 ---
 
@@ -181,7 +205,7 @@ A 立即可搜, B/C 触发批量拉 → 评分 relevant ≥1 → 该 sub 进高�
 
 | 工具 | 方向 | 契约 |
 |---|---|---|
-| `vibe_sub_catalog` | 读 | 候选 sub 查询: `query`(产品描述词/关键词) → 返回 sub 列表 (A 有货面: reserve 命中腿 + 近 60 天命中; B 垂直面: topic_kw 匹配; C 名录词法) — 每条标注 `stock`(in_pool/needs_pull)、reserve tier、命中产品数、体量 |
+| `vibe_sub_catalog` | 读 | 候选 sub 查询: `query`(产品描述词/关键词) → 返回 sub 列表 (A 有货面: reserve 相关腿 — deep=delivered≥10 / shallow 在池; B 垂直面: topic_kw 匹配; C 名录词法) — 每条标注 `stock`(in_pool/needs_pull)、tier、**delivered 数**、体量 |
 | `vibe_sub_list_update` | 写 | `subscription_id`, `subs`(list, 全量替换或增量 add/remove) → 存 product_subs.sub_list; 返回清单内各 sub 拉取状态 |
 | (服务器自动) 清单 diff → 取货 | — | 清单更新后: 清单内不在池的 sub → 批量拉 (每轮上限 N 防风暴, 状态可查) |
 | `vibe_sub_pull_status`(或并入 list_subs/sub_health) | 读 | agent 可见: 清单 sub 的拉取进度 (待拉/拉取中/已入池/高频) |
@@ -207,11 +231,13 @@ relevant 交付 top: SaaS 524 / smallbusiness 177 / DigitalMarketing 175 /
 buildinpublic 170 / SideProject 167 / b2bmarketing 152 / Entrepreneur 118
 (HOT) / startups 114 / indiehackers 85 / FacebookAds 58 / AI_Agents 55 /
 AppBusiness 44 / sales 43 / SEO 41 (HOT) / Startup_Ideas 37 / nocode 36 /
-microsaas 33 / **Nails 30 (345 产品)** ... 绝大多数标记 [deep] (命中腿验证),
+microsaas 33 / **Nails 30 (345 产品)** ... 绝大多数标记 [deep] (调查时点
+deep = raw 命中口径; 2026-09-09 后改 delivered 判据 — §3.1.5),
 [HOT] 仅 Entrepreneur/SEO/webdev 少数大 sub。
 
 结论: 产出量 top500 广拉 ≈ 大流量泛社区, 词 raw 能命中但 agent 评 95% 不相关;
-真交付来自被产品词验证过的垂直社区 (命中腿 deep / 评分回流)。
+真交付来自被评分验证过的垂直社区 (deep / 评分回流) — 与"价值判定统一以
+评分相关为准"一致 (2026-09-09 用户定调)。
 
 ---
 
@@ -220,10 +246,13 @@ microsaas 33 / **Nails 30 (345 产品)** ... 绝大多数标记 [deep] (命中�
 1. **sub 清单数据面**: product_subs 加 sub_list 列/表; MCP 工具
    `vibe_sub_list_update` + `vibe_sub_catalog` 增强 (A/B/C 候选 + stock 标注);
    SKILL 文档同步 (决策循环: 先看 sub 清单 → 词表 → 未命中调组合)。
-2. **池外取货**: ArcticShift provider 加分页滚动 (before 游标, 7d 窗口/
-   1000-3000 条封顶); 清单 diff 自动取货 (每轮上限 N); probe 语义对齐。
+2. **池外取货**: ArcticShift provider 加分页滚动 (before 游标; 目标 =
+   max(7d 窗口全量, 最近 3000 条), 超活跃可 >3000); 清单 diff 自动取货
+   (每轮上限 N); probe 语义对齐。
 3. **评分回流扩池**: lead_pool delivered 计数 → sub 提升高频定期拉 (Q3 N=1);
-   reserve_sync 移除热度腿 (catalog_top_heat 不再调用), 保留命中腿。
+   reserve_sync 移除热度腿 (catalog_top_heat 不再调用), 相关腿判据改
+   **delivered** (deep = 累计 delivered ≥10; 原 raw 口径弃用) + 存量重算迁移
+   (raw-deep 无 delivered ≥10 者降 shallow)。
 4. **退役与收敛**: sub_discovery 自动拉停 (词法匹配留 catalog 查询);
    product_match 改词表 × 订阅清单 (Q1); 全库扫描路径停用; 观察命中率/交付。
 5. **验证**: 单订阅端到端 (定清单 → 取货 → 匹配 → 评分 → 升频) + 交付对比。
@@ -246,10 +275,10 @@ microsaas 33 / **Nails 30 (345 产品)** ... 绝大多数标记 [deep] (命中�
   (足够样本) 且 relevant=0 → 降 LOW (防单条误评长期占高频)。
 - 相关率 <5% 持续 7d → 降 LOW (大量评分但几乎不相关的 sub 不配高频)。
 - 实现: sub_reserve.tier 扩为 `deep/high/shallow/low` 或独立 `sub_pull_level`
-  表 + reserve_sync 同源规则 (命中腿保留为 deep 90d 的持续依据, 不冲突)。
-- **与 reserve 命中腿的关系**: HIGH/LOW 管"是否高频 tick"; reserve deep
-  管"90 天窗口内容存留"。命中腿 deep (≥3 产品验证) 天然是 HIGH; N=1 升的
-  HIGH 是轻验证档, 由降频护栏收敛到 deep 或 LOW。
+  表 + reserve_sync 同源规则 (相关腿 deep = delivered ≥10 作 90d 存留依据)。
+- **与 reserve 相关腿的关系**: HIGH/LOW 管"是否高频 tick"; reserve deep
+  管"90 天窗口内容存留"。相关腿 deep (delivered ≥10, 稳定交付验证) 天然是
+  HIGH; N=1 升的 HIGH 是轻验证档, 由降频护栏收敛到 deep 或 LOW。
 
 ### 🟡② 存量订阅 sub_list 回填 (43 个存量订阅)
 **问题**: 现有订阅无 sub_list; 彻底锚点后清单外 sub 不再匹配 → 不回填会断供。
