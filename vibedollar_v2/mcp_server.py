@@ -2427,6 +2427,7 @@ def vibe_sub_list_update(
       replace (默认): 全量替换清单 (删旧 + 写新)
       add   : 增量追加 (已有跳过)
       remove: 从清单移除 (不影响拉取池)
+      list  : 只读当前清单 (不改; subs 可空)
     返回: 每 sub 的拉取状态 — in_pool (已在全局拉取池, 库内可立即搜) /
           needs_pull (不在池 — 后续服务器批量取货, 见 sub_pull 队列)。
     """
@@ -2440,8 +2441,9 @@ def vibe_sub_list_update(
         if k not in seen:
             seen.add(k)
             uniq.append(s)
-    if not uniq:
-        return _err("subs 不能为空", "provide 1+ subreddit names (no r/ prefix)")
+    if not uniq and mode != "list":
+        return _err("subs 不能为空", "provide 1+ subreddit names (no r/ prefix) "
+                    "or use mode='list' to read the current list")
     if len(uniq) > _SUB_LIST_MAX:
         return _err(f"subs 超过上限 {_SUB_LIST_MAX}", "reduce list size or use replace")
     conn = _init_db()
@@ -2452,9 +2454,9 @@ def vibe_sub_list_update(
             (subscription_id, key)).fetchone()
         if not own:
             return _err("订阅不存在或不属于你", "check subscription_id")
-        if mode not in ("replace", "add", "remove"):
-            return _err(f"mode 必须是 replace/add/remove, 收到 {mode}",
-                        "use replace to set the full list")
+        if mode not in ("replace", "add", "remove", "list"):
+            return _err(f"mode 必须是 replace/add/remove/list, 收到 {mode}",
+                        "use replace to set the full list, list to read current")
         if mode == "replace":
             conn.execute("DELETE FROM product_sub_list WHERE sub_id=?", (subscription_id,))
         for s in uniq:
