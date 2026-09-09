@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 """V3 调度模块 (2026-08-19, V3 方案 §六里程碑 M7 后接入; review 修复: +词搜层)。
 
-调度:
-- 60s:   sub_pull.tick_once() — sub 自适应拉取 → post_store (含三态/熔断)
-- 30min: product_match.run_product_pipeline — 全部 active 订阅匹配打分 → lead_pool
-- 30min: sub_discovery.run_for_new — B3 订阅驱动补拉 (新订阅 → catalog 匹配
-         + M-sub → 欠缺 sub 补拉 7 天浅储备 — 2026-09-03)
-- 30min: comment_enrich.run_batch — 评论线索恢复 (2026-09-03: 需求帖评论
-         富集 → comment_store — 旧 C1 body 搜评论端点死 → link_id 富集)
-- 每日:  通知 + 回灌聚合 + 清理 + FTS 重建 + 词池恢复 + 承诺报告
-         (2026-09-09: 换血/词优化/rollback/行业 retire 全停 — 见 run_daily)
-- (2026-09-09 C-2: 词搜腿 run_word_searches 退役 — internal 空转, external
-  由 agent vibe_search_probe 承担; 词全语料匹配 = product_match 30min 管线)
+调度 (2026-09-09 v2.2 收敛后):
+- 60s:   sub_pull.tick_once() — sub 自适应拉取 → post_store/comment_store
+- daemon: 池外取货 worker (sub_pull_request 队列 — 清单驱动帖+评批量拉)
+- 30min: product_match.run_product_pipeline — 订阅词表 × sub 清单匹配 (Q1
+         彻底锚点; 池内清单 sub 语料 raw 入池) → lead_pool
+- 30min: commitment_guard.guard — 缺口报告 (纯查询)
+- 8h:    reserve_sync — 在池 sub delivered 分层 (deep 90d / high / low)
+- 每日:  通知 + 回灌聚合 + 清理 (按 tier) + FTS 重建 + 承诺报告
+- 退役 (2026-09-09): 词搜腿 C-2 / sub_discovery 自动拉 S2 / comment_enrich
+  (按帖拉评论, 双通道取代) / 热度腿 S1 / rollback+行业 retire+换血+扩词 —
+  函数保留可手动调, CLI 见下。
+- (v2.2 边界: 服务端零语义决策 — 词表/清单/评分/退役 agent; 拉取管理后端)
 
 CLI: python -m vibedollar_v2.v3_scheduler --once / --pipeline / --fresh-kw /
-     --daily / --reserve / --discover / --comments / --daemon
+     --daily / --reserve / --daemon  (--discover/--comments 保留手动)
 """
 import os
 from vibedollar_v2.pipeline.db import db_conn
@@ -804,24 +805,16 @@ def scheduler_loop():
         #     last_words = now
         # 3. 管线 (30min 自适应) — 汇总 + 每订阅明细 (候选/打分/入池)
         if now - last_pipeline >= pipe_interval:
-            # 3a. B3 订阅驱动补拉 (2026-09-03): 先发现补拉 (新订阅 → catalog
-            # 匹配 + M-sub → 欠缺 sub 7 天首拉) — 再跑匹配打分 — 同轮新拉
-            # 内容即可被本轮管线命中 (订阅后 ≤30min 出首结果)
-            try:
-                from vibedollar_v2.pipeline import sub_discovery
-                dr = sub_discovery.run_for_new(limit=DISCOVERY_LIMIT, cfg=cfg)
-                run_log.log("discover", True,
-                            f"checked={dr['checked']} "
-                            f"pulled_total={dr.get('pulled_total', 0)}")
-                for d in dr.get("detail", []):
-                    run_log.log("discover_sub", d.get("ok", True),
-                                product=f"sub{d.get('sub_id', '')}",
-                                detail=f"catalog={d.get('n_catalog', 0)} "
-                                       f"llm={d.get('n_llm', 0)} "
-                                       f"pulled={d.get('n_pulled', 0)}",
-                                err=str(d.get("err", ""))[:200])
-            except Exception as e:  # noqa: BLE001
-                run_log.log("discover", False, "run_for_new", str(e)[:200])
+            # 3a. B3 订阅驱动补拉 — 2026-09-09 (v2.2 S2) 退役自动拉:
+            # sub_discovery 自动 ensure_sub + 7d 首拉停用 (agent 负责定 sub
+            # 清单; 池外 sub 由清单触发批量取货队列)。catalog 词法匹配保留
+            # 为只读候选查询 (vibe_sub_catalog)。函数保留可手动调。
+            # try:
+            #     from vibedollar_v2.pipeline import sub_discovery
+            #     dr = sub_discovery.run_for_new(limit=DISCOVERY_LIMIT, cfg=cfg)
+            #     run_log.log("discover", True, ...)
+            #     for d in dr.get("detail", []): ...
+            # except Exception as e: ...
             try:
                 r = run_pipelines(cfg)
                 run_log.log("pipeline", True, f"subs={r['subs']} pooled={r['pooled']} "
@@ -848,20 +841,14 @@ def scheduler_loop():
                                        f"reason={d.get('reason', '')}")
             except Exception as e:  # noqa: BLE001
                 run_log.log("guard", False, "commitment_guard", str(e)[:200])
-            # 3c. 评论线索恢复 — 帖评论富集 (2026-09-03): lead_pool 需求帖 →
-            # Arctic fetch_post_comments → comment_store (comment_fetch_log
-            # 去重 — 旧 C1 body 搜评论端点死) — 下轮 product_match.
-            # _match_comments 按产品词 FTS 匹配评论正文 → 评论线索入池
-            try:
-                from vibedollar_v2.pipeline import comment_enrich
-                ce = comment_enrich.run_batch(limit=COMMENT_BATCH)
-                run_log.log("comment", True,
-                            f"posts={ce.get('posts', 0)} "
-                            f"comments={ce.get('comments', 0)} "
-                            f"new={ce.get('new', 0)}")
-            except Exception as _ce2:  # noqa: BLE001
-                run_log.log("comment", False, "comment_enrich",
-                            str(_ce2)[:200])
+            # 3c. comment_enrich (按帖拉评论) — 2026-09-09 (v2.2) 退役:
+            # 评论改 sub 级双通道取货 (清单 sub 整 sub 拉评), 按帖富集路径
+            # 停用 (成本低收益小, 且双通道已覆盖)。函数保留可手动调。
+            # try:
+            #     from vibedollar_v2.pipeline import comment_enrich
+            #     ce = comment_enrich.run_batch(limit=COMMENT_BATCH)
+            #     run_log.log("comment", True, ...)
+            # except Exception as _ce2: ...
             # F3 零命中退役 — v2.1 (2026-09-08 裁决⑥) 停用自动执行:
             # 退役决定收归 agent (服务端只把 hit=0/无产出词作为数据随
             # vibe_keywords 返回, agent 读后自行 vibe_keyword_remove)。
