@@ -324,7 +324,7 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     #    系统参考分不再生成 (vibe_submit_score 回传分是唯一评分来源)。
     #    _pool_raw 完整覆盖: scored_posts 去重 / record_top_kws / record_sub /
     #    record_kw / _match_comments 评论线索 — 与旧打分路径副作用等价。
-    return _pool_raw(posts, pid, kws, comment_kws, sub_id, info, t0)
+    return _pool_raw(posts, pid, kws, comment_kws, sub_id, info, t0, subs)
 
 
 # ── 2026-09-05 (P3 后端去 LLM): 冷启动打分路径已移除 (batch_score 不再调用) ──
@@ -333,12 +333,13 @@ GRACE_SCORE_THRESHOLD = 3  # 保留常量 (文档/审计引用 — 判定语义�
 
 def _pool_raw(posts: list[dict], pid: int, kws: list[str],
               comment_kws: list[str], sub_id: int,
-              info: dict, t0: float) -> dict:
+              info: dict, t0: float, subs: list[str] | None = None) -> dict:
     """交还模式: raw 入池 (不调系统 LLM, 用户评分定去留)。
 
     score=post_store.score (红迪热度) 排序; reason 标注"候选（未预评分）"
     让用户知道这是原始候选 (v3.1 决策 2); 写 scored_posts 防重复匹配;
     评论线索照常 (评论本来就 raw 模式, 与交还语义一致)。
+    subs (v2.2 Q1): 清单 sub — 透传评论通道限定。
     """
     c = _conn()
     pooled = 0
