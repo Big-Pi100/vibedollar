@@ -372,9 +372,9 @@ def catalog_count() -> int:
         c.close()
 
 
-def catalog_top_heat(n: int = SHALLOW_TOP_N) -> list[dict]:
-    """num_posts 热度 top N (真实 Reddit 热度 — Arctic — §5.6.2 定稿源)。
-    排除黑名单/NSFW — 泛娱乐大 sub 不入浅储备 (容量留给需求信号社区)。"""
+def catalog_top_heat(n: int = 500) -> list[dict]:
+    """num_posts 热度 top N — [弃用 2026-09-09 S1: 热度腿退役, reserve_sync
+    不再调用; 保留供手动/历史引用]。排除黑名单/NSFW。"""
     c = _conn()
     try:
         if not CATALOG_BLOCK:
