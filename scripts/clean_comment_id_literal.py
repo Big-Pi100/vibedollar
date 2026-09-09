@@ -7,20 +7,19 @@ vibe_leads is_comment 误判。清空帖行 comment_id + 任何引号字面垃�
 """
 import os, sys
 os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from vibedollar_v2.pipeline.db import db_conn
-
-LITERALS = ('"\'"\'', "''''", "''''''", '"''"', "''''''''")
-c = db_conn()
+import psycopg2
+conn = psycopg2.connect(
+    "postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar")
+c = conn.cursor()
 # 1) 帖行 comment_id 全清
 c.execute("UPDATE lead_pool SET comment_id='' WHERE COALESCE(kw_type,'') != 'comment'")
 n1 = c.rowcount
 # 2) 引号字面垃圾清 (含评论行误存)
 c.execute("UPDATE lead_pool SET comment_id='' WHERE comment_id IS NOT NULL "
-          "AND (comment_id LIKE '%''''%' OR comment_id LIKE '%\"%' OR comment_id IN (?,?))",
-          ('"\'"\'', "''''"))
+          "AND (comment_id LIKE '%''''%' OR comment_id LIKE '%\"%' "
+          "OR comment_id IN ('\"''\"', ''))")
 n2 = c.rowcount
-c.commit()
+conn.commit()
 print(f"清洗: 帖行 comment_id 清空 {n1} | 字面垃圾清 {n2}")
 # 验证
 c.execute("SELECT COUNT(*) FROM lead_pool WHERE comment_id != '' "
