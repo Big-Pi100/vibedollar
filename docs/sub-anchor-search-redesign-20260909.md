@@ -55,8 +55,25 @@ agent 定义的私有 sub 若不在服务器拉取列表 → 服务器对该 sub
   结论: 池外取货 = **整 sub 批量拉 (纯 fetch 稳定)**, 不用 title 定向搜
   (限流重); 且货更全 (本地 title+body 全量 FTS, 覆盖面 > title 搜仅标题)。
 
+- **评论 sub 级拉取实测 (2026-09-09)**: ArcticShift `/comments/search?subreddit=X
+  &after=...` (**不带 body/link_id**) = 按 sub 直接拉评论 — 时间窗滚动同 posts:
+
+  | sub | 7 天评论量 | 拉到 | 请求 | 耗时 | 422 | 速率 |
+  |---|---|---|---|---|---|---|
+  | r/SaaS | >5000 | 5011 (cap) | 58 | 92s | 0 | ~3260 条/分 |
+  | r/SmallBusiness | >5000 | 5036 (cap) | 69 | 122s | 0 | ~2480 条/分 |
+  | r/Nails | >5000 | 5056 (cap) | 69 | 118s | 0 | ~2570 条/分 |
+
+  → **活跃 sub 7 天评论 >5000 条 (评论量 ≫ 帖量)**, 字段完整 (id/link_id/
+  permalink/subreddit/author/body/parent_id/created_utc/score) 可直接入
+  comment_store。**评论 = 与帖子同级的语料资产 (用户定调: 价值同帖甚至更高)** —
+  池外取货 = **帖 + 评论双通道滚动** (2 组 sub 级滚动, 非每帖 1 次 link_id 请求)。
+  单 sub 冷启动成本: 拉帖 (20-50s) + 拉评论 (60-120s) ≈ ≤2min; 串行队列每轮
+  3 sub ≈ 4-6min。评论容量也按 max(7d, 3000) 口径 (活跃 sub 7d 可能 >5000)。
+
 - 注意: 现有 `fetch_subreddit_posts` **单次只拉一页 (≤100 条), 无多页滚动** —
-  批量拉需给 provider 加分页滚动 (before 游标) — 见 §5-② 实现点。
+  批量拉需给 provider 加分页滚动 (before 游标); 评论同样需新增 sub 级滚动
+  拉取函数 (fetch_subreddit_comments) — 见 §5-② 实现点。
 
 ### 1.3 "省 Arctic 配额" 论据 (修正口径)
 - 不存在"每 2h 全词表池外轮询"(external 从未生产启用; 退役前 internal 库内
@@ -83,17 +100,21 @@ server 侧 (供给执行面 — 对订阅清单内的 (sub × 词) 执行):
   ① 词表 × 清单 sub: 只在该订阅清单内的 sub 语料里匹配 (Q1 彻底锚点);
      清单 sub 已在拉取池 → 库内 FTS (免费, 走 30min pipeline);
      清单 sub 不在拉取池 → ②
-  ② 池外 sub 取货: 整 sub 批量滚动拉, 目标 = **max(7d 窗口全量, 最近 3000 条)**
-     (实测 20-50s/3000 条) → 入库 (ensure_sub, 低频状态) → 本轮即可库内匹配
-  ③ 命中帖 raw 入候选 (score=0, 待 agent 评); 词/命中观测照旧
-  ④ 评分回流 (Q3 N=1): 某 sub 出现 ≥1 条 relevant 评分 →
+  ② 池外 sub 取货 (**帖 + 评论双通道**): posts/search 滚动拉帖 +
+     comments/search?subreddit 滚动拉评论, 各自目标 = max(7d 窗口全量,
+     最近 3000 条) (评论活跃 sub 可 >5000) — 帖入 post_store, 评论入
+     comment_store (link_id 关联帖) → ensure_sub 低频状态 → 本轮即可库内匹配
+  ③ 命中帖/命中评论 raw 入候选 (score=0, 待 agent 评); 词/命中观测照旧
+     (词在帖与评论双通道匹配 — 见 §3.2 评论匹配语义)
+  ④ 评分回流 (Q3 N=1): 某 sub 出现 ≥1 条 relevant 评分 (帖或评论) →
      ensure_sub 提升为高频定期拉取 (60s tick 增量) — 纯数据规则, 无语义
-  ⑤ 语料积累: 高频拉取使该 sub 语料持续增长 → 后续 (sub × 词) 走库内零 Arctic
+  ⑤ 语料积累: 高频拉取使该 sub 帖+评论语料持续增长 → 后续走库内零 Arctic
 ```
 
 **匹配执行单位**: product_match 从"词表 × 全库"改为"词表 × 订阅 sub 清单"
 (清单 sub 集合去重; 池外 sub 先走 ② 取货再匹配)。同一 sub 被多订阅引用 →
-语料共享, 只拉一次。
+语料共享, 只拉一次。**评论是匹配语料的一部分** (comment_store 与 post_store
+同属清单 sub 语料, 见 §3.2)。
 
 **与 ArcticShift 对齐映射**: agent 的"搜索" = 我们的 sub 取货 (批量拉) + 语料
 缓存 + 词匹配 + 评分回流扩池。Arctic 只是数据源接入层; 对 agent 服务面完全
@@ -182,6 +203,7 @@ agent 选择 + 服务器执行。
 浅储备容量口径 (2026-09-09 用户补充): "7d 容量 = 7d 或 3000 条, 以较大为准"
    → 拉取/存留目标 = max(7 天窗口全量, 最近 3000 条): 冷门 sub 7d 不足
    3000 → 往前补足 3000; 超活跃 sub 7d 已超 3000 → 拉满 7 天 (可 >3000)。
+   帖子与评论同口径 (评论活跃 sub 7d 可 >5000)。
 ```
 
 ### 3.1.5 reserve 相关腿判定口径 (raw → delivered, 2026-09-09 用户定调)
@@ -190,8 +212,8 @@ agent 选择 + 服务器执行。
 
 | tier | 判据 (reserve_sync 每 8h 重算) | 存留/拉取 |
 |---|---|---|
-| **deep** (90d) | 该 sub 累计 **delivered ≥10** (原: 命中 ≥3 产品 且 入池 ≥40 — raw, 弃用) | 90d 窗口历史保留 + 深拉 |
-| **shallow** (在池底) | 池内其余: agent 清单引用 / 首次批量拉后试货 / 未达 deep | 容量 **max(7d, 3000 条)** |
+| **deep** (90d) | 该 sub 累计 **delivered ≥10** (帖或评论线索, 原: 命中 ≥3 产品 且 入池 ≥40 — raw, 弃用) | 90d 窗口历史保留 (帖+评论) + 深拉 |
+| **shallow** (在池底) | 池内其余: agent 清单引用 / 首次批量拉后试货 / 未达 deep | 容量 **max(7d, 3000 条)** (帖+评论) |
 | HIGH/LOW (频率) | 见 §5.1① — 7d 窗 relevant ≥1 升 HIGH, 护栏降 LOW | 60s tick vs 低频 |
 
 - 迁移: 上线时按新口径重算 — 原 raw-deep (742 个) 中无 delivered ≥10 的
@@ -200,6 +222,40 @@ agent 选择 + 服务器执行。
   (彻底锚点后, 清单内匹配 → delivered 只来自 agent 认可的 sub)。
 
 ---
+
+## 3.2 评论语料定位 (2026-09-09)
+
+**用户定调**: "评论的价值和帖子一样, 甚至更高" — 评论是核心语料资产,
+不是可退役的旁路。
+
+**现状实证 (2026-09-09)**:
+- comment_store (PG 独立表, 非 post_store): 17,390 条评论, 367 个 sub,
+  各带 tsv+GIN。post_store 帖子 539,727 条 — 评论语料仅为帖子的 ~3%。
+- 来源: comment_enrich (30min) 只给 **lead_pool 已入池需求帖**拉评论
+  (10 帖/轮 × fetch_post_comments link_id 单帖) — 不是 sub 级采集;
+  今天日志 posts=10 comments=61 (每轮 ~50-70 条 — 量小)。
+- 匹配: 只有 kw_type='comment' 的词 (全库 36 个, 大半 removed/retire) 搜
+  comment_store; 近 30 天 comment 线索入池仅 6 条 vs 帖线索 ~30 万 —
+  **评论通道近乎闲置** (评论价值未被利用)。
+
+**v2.2 处置**: 评论升级为 sub 级双通道取货的一部分 (§2-②, 实测 §1.2) —
+评论随清单 sub 批量入库 (comments/search?subreddit 滚动, 2min/sub 内完成),
+存留窗口随 tier (deep 90d / shallow max(7d,3000), cleanup 按 tier 分窗 —
+与帖子一致)。
+
+**🟡 待定: 评论匹配语义 (实现前定)**
+评论随 sub 入池后, 词表如何匹配评论?
+- (a) **全部词双通道**: 词表所有词 (entity/tail/competitor) 既匹配该 sub 帖子
+  也匹配该 sub 评论 — 评论 = 扩展语料面 (最大覆盖, 但评论噪声多、命中量
+  巨大 → 判官负担与候选池膨胀);
+- (b) **agent 按词型指定**: agent 可把某词标 comment 型 (只搜评论) — 保留
+  通道分离, agent 决策哪些词值得看评论 (精准, 沿用现有 comment 词型);
+- (c) **默认双通道 + 词型可限**: 默认词同时匹配帖+评 (评论命中量大时 agent
+  用词型/清单调整收敛)。
+- 倾向待用户定; 参考: 评论里"需求讨论"常在问题帖的回复链 — 对 entity 词
+  (用户描述场景) 评论价值高; 对泛词评论噪声爆炸。候选量/判官成本需实测。
+
+
 
 ## 4. 工具契约草案 (新/增强, 待实现时细化)
 
@@ -246,16 +302,25 @@ deep = raw 命中口径; 2026-09-09 后改 delivered 判据 — §3.1.5),
 1. **sub 清单数据面**: product_subs 加 sub_list 列/表; MCP 工具
    `vibe_sub_list_update` + `vibe_sub_catalog` 增强 (A/B/C 候选 + stock 标注);
    SKILL 文档同步 (决策循环: 先看 sub 清单 → 词表 → 未命中调组合)。
-2. **池外取货**: ArcticShift provider 加分页滚动 (before 游标; 目标 =
-   max(7d 窗口全量, 最近 3000 条), 超活跃可 >3000); 清单 diff 自动取货
-   (每轮上限 N); probe 语义对齐。
+2. **池外取货 (帖 + 评论双通道)**: ArcticShift provider 加分页滚动 —
+   posts/search 滚动拉帖 + **新增 comments/search?subreddit 滚动拉评论**
+   (fetch_subreddit_comments), 各自目标 = max(7d 窗口全量, 3000 条),
+   帖入 post_store / 评论入 comment_store (link_id 关联);
+   comment_store cleanup 改按 sub_reserve tier 分窗 (deep 90d / shallow
+   max(7d,3000), 与帖子一致 — 现 cleanup_comments 固定 90d 全表需改);
+   清单 diff 自动取货 (串行队列, 每轮上限 N); probe 语义对齐。
+   评论匹配语义见 §3.2 待定 (a/b/c)。
 3. **评分回流扩池**: lead_pool delivered 计数 → sub 提升高频定期拉 (Q3 N=1);
    reserve_sync 移除热度腿 (catalog_top_heat 不再调用), 相关腿判据改
    **delivered** (deep = 累计 delivered ≥10; 原 raw 口径弃用) + 存量重算迁移
    (raw-deep 无 delivered ≥10 者降 shallow)。
 4. **退役与收敛**: sub_discovery 自动拉停 (词法匹配留 catalog 查询);
    product_match 改词表 × 订阅清单 (Q1); 全库扫描路径停用; 观察命中率/交付。
-5. **验证**: 单订阅端到端 (定清单 → 取货 → 匹配 → 评分 → 升频) + 交付对比。
+5. **验证**: 单订阅端到端 (定清单 → 取货帖+评论 → 匹配 → 评分 → 升频) +
+   交付对比。
+
+**🟡 待定 (实现前拍板)**: §3.2 评论匹配语义 (a 全部词双通道 / b agent 词型
+指定 / c 默认双通道+词型可限) — 影响候选量/判官成本与匹配实现。
 
 ---
 
