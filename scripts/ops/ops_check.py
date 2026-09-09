@@ -14,7 +14,7 @@ os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
 from vibedollar_v2.pipeline.db import db_conn  # PG 数据连接 (2026-08-25)
 OUT = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "svc": {}, "hb": {},
        "data": {}, "mail": {}, "pay": {}, "res": {}, "cost": {}, "mcp": {},
-       "site": {}}
+       "site": {}, "v22": {}}
 
 
 def sh(cmd, timeout=20):
@@ -109,6 +109,52 @@ try:
     except Exception:  # noqa: BLE001 — 表缺失/读失败降级
         OUT["data"]["rollback_kw_status"] = "⚠️"
         OUT["data"]["rollback_kw_25h"] = -1
+    # 2026-09-09 (v2.2 观察期 — docs/sub-anchor-search-redesign-20260909.md):
+    # 锚点化状态 (搜索面=agent sub 清单; 池=验证面; 双通道取货队列)
+    try:
+        _h24 = time.strftime("%Y-%m-%d %H:%M:%S",
+                             time.localtime(time.time() - 24 * 3600))
+        _v22 = {}
+        # 池构成 (deep 90d delivered≥10 / high 7d≥1 / low 试货 — 热度腿退役)
+        _v22["pool_active"] = c.execute(
+            "SELECT COUNT(*) FROM sub_monitor WHERE status='active'").fetchone()[0]
+        _v22["pool_retired_total"] = c.execute(
+            "SELECT COUNT(*) FROM sub_monitor WHERE status='retired'").fetchone()[0]
+        _v22["reserve"] = dict(c.execute(
+            "SELECT tier, COUNT(*) FROM sub_reserve GROUP BY tier").fetchall() or [])
+        # 取货队列 (清单 needs_pull / deep 深补拉)
+        _v22["pull_req"] = dict(c.execute(
+            "SELECT status, COUNT(*) FROM sub_pull_request GROUP BY status").fetchall() or [])
+        try:
+            _v22["pull_done_24h"] = c.execute(
+                "SELECT COUNT(*) FROM sub_pull_request WHERE status='done' "
+                "AND finished_at >= ?", (_h24,)).fetchone()[0]
+        except Exception:  # noqa: BLE001
+            _v22["pull_done_24h"] = -1
+        # 清单覆盖 (多少 active 订阅已定搜索面)
+        _v22["subs_active"] = c.execute(
+            "SELECT COUNT(*) FROM product_subs WHERE status='active'").fetchone()[0]
+        _v22["subs_with_list"] = c.execute(
+            "SELECT COUNT(DISTINCT sub_id) FROM product_sub_list WHERE sub_id IN "
+            "(SELECT id FROM product_subs WHERE status='active')").fetchone()[0]
+        # 锚点匹配产出 (近 24h pipeline_sub: 清单内匹配的 matched/pooled)
+        _v22["anchor_rounds_24h"] = 0
+        _v22["anchor_matched_24h"] = 0
+        _v22["anchor_pooled_24h"] = 0
+        for _p, _det in c.execute(
+                "SELECT product, detail FROM run_log WHERE event='pipeline_sub' "
+                "AND ok=1 AND ts >= ?", (_h24,)).fetchall():
+            _kv = {}
+            for _seg in str(_det or "").split():
+                if "=" in _seg:
+                    _k2, _v2 = _seg.split("=", 1)
+                    _kv[_k2] = _v2
+            _v22["anchor_rounds_24h"] += 1
+            _v22["anchor_matched_24h"] += int(_kv.get("matched") or 0)
+            _v22["anchor_pooled_24h"] += int(_kv.get("pooled") or 0)
+        OUT["v22"] = _v22
+    except Exception as _v2e:  # noqa: BLE001
+        OUT["v22"] = {"err": str(_v2e)[:60]}
     # 7. LLM 成本 (llm_usage.ts 时间戳列; 2026-08-24 修正: 滚动24h跨日误判
     #    → 改今日口径: ts >= 当日00:00 文本比较, 巡检=当日累计)
     _today0 = time.strftime("%Y-%m-%d 00:00:00")
