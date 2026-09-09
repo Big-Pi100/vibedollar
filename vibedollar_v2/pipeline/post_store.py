@@ -287,20 +287,18 @@ def cleanup_expired(now_ts: int | None = None) -> int:
         c.close()
 
 
-# ── 双轨储备动态名单 (2026-09-03 用户定稿 — §5.6) ─────────────
-DEEP_MIN_PRODUCTS = 3    # 90 天深储备: 命中 ≥3 产品
-DEEP_MIN_POOLED = 40     # + 入池帖数 ≥40 (用户定稿 2026-09-03 复评: lead_pool
-                         # 实际入池帖数 — 累计不清零 → 规则 retention 稳定 —
-                         # 防长尾泛 sub (Music 入池 5/TooAfraidToAsk 等不入);
-                         # VPS 实证: ≥3产品 205 sub 中入池≥40 → 38 个干净需求
-                         # 名单 (SaaS/SideProject/startups/smallbusiness/AI_Agents...)
-                         # — 原实现误用 500 (仅 2 个 — 过严 — 偏离文档口径))
-SHALLOW_TOP_N = 500      # 7 天浅储备: num_posts 热度 top N (容量 8GB 起步 —
-                         # 500×7天×~6KB ≈ 实测后调 — 巡检记录覆盖)
-CATALOG_HEAT_MIN_ROWS = 3000  # 2026-09-03 (F2): catalog 热度腿启用门槛 —
-                         # 注册表 count≥3000 (真扫进行中) 才用 num_posts 排名;
-                         # 冒烟/半扫 (<3000 行 — 如 120 行微型 sub 样本) → 禁用
-                         # 热度腿 → 降级 post_store 存量近似 (防伪热度污染浅储备)
+# ── 储备分层阈值 (2026-09-09 v2.2 — docs/sub-anchor-search-redesign 定稿) ──
+# 价值口径统一为"评分相关 delivered" (raw 命中只作试货入口, 不参与升降):
+#   用户定调 (2026-09-09): "靠命中 product 决定升降不合适, 统一语义,
+#   以评分相关为准" (附录 A: raw 89.6% 命中是泛帖假象, relevant 4.6% 才真)。
+# 分层: sub_reserve.tier ∈ deep / high / low
+DEEP_DELIVERED = 10     # deep (90d 深储备): 累计 delivered ≥10 (稳定交付)
+HIGH_DELIVERED_7D = 1   # high (高频): 近 7d 窗 delivered ≥1 (轻验证 — Q3 N=1)
+LOW_PRUNE_DAYS = 30     # low 退池: 30d 无清单引用 且 无 delivered → 出池
+# 弃用 (2026-09-09): 原 raw 口径与热度腿常量 — 保留供 git 历史/审计引用
+# DEEP_MIN_PRODUCTS = 3   (raw: 命中 ≥3 产品 — 弃用)
+# DEEP_MIN_POOLED  = 40   (raw: 入池 ≥40 — 弃用)
+# SHALLOW_TOP_N = 500 / CATALOG_HEAT_MIN_ROWS = 3000  (热度腿 — 2026-09-09 S1 退役)
 # 2026-09-03 (B1 迁主库): sub_catalog 入库黑名单 — 垃圾/NSFW/泛主题
 # (与早前 scripts/sub_catalog.py BLOCK_SUB 对齐 — 主侧注册表自己的口径 —
 # 宁缺勿猜 — 泛娱乐大 sub 占浅储备容量无需求信号)
@@ -469,145 +467,160 @@ def catalog_list(kw: str = "", top: int = 0) -> list[dict]:
 
 
 def reserve_sync() -> dict:
-    """8h 动态名单巡检 (用户定稿): 从 lead_pool 实际命中统计 → sub_reserve
-    分层 (deep = 命中≥3 + 入池≥40; shallow = 其余被命中 + 热度 top N)。
+    """8h 储备分层巡检 (v2.2, 2026-09-09 — docs/sub-anchor-search-redesign
+    §3.1.4/§3.1.5/§5.1①): **价值口径 = 评分相关 delivered** (用户定调)。
 
-    2026-09-09 (职责边界 — docs/backend-role-boundary-audit-fix-20260909.md):
-    本函数 = **后端语料供给管理 (对齐并取代 ArcticShift + VPS 容量约束)** —
-    决定"哪些 sub 被拉、拉多深 (90/7 天)、内容存多久"。这是后端存在的
-    理由, 不是越界决策。热度腿 (num_posts top-N) 语义 = 容量/产出管理
-    (高产出 sub 覆盖 7 天窗口), **与相关性无关** — 相关性判断归 agent
-    (词表/评分/退役全是 agent 侧)。命中腿 (lead_pool 入池统计) = 需求
-    数据链驱动的存储深度分配。
+    输入面 = 当前在池 sub (sub_monitor active) — 池成员由 agent 驱动
+    (清单取货 ensure_sub / 评分 relevant), reserve **不再**按 raw 命中自动
+    ensure 新 sub, **不再**热度腿广拉 (S1 退役 — catalog_top_heat 弃用)。
+    reserve 职责 = 对在池 sub 按 delivered 分存留层:
 
-    deep 名单动态: 符合规则即入 (新订阅命中 → 升 90 天); 跌出 (命中<3 持续)
-    降回 — 不手工维护。巡检频率 8h (v3_scheduler run 或独立 cron)。
-    入池口径 (2026-09-03 复评定稿): lead_pool COUNT(*) 累计不清零 →
-    retention 稳定 — 阈值 40 → VPS 实证 38 个干净需求 sub (防 Music/
-    TooAfraidToAsk 等入池个位泛 sub 占深储备 — 原 500 仅 2 个过严)。
+      deep (90d): 累计 delivered ≥ DEEP_DELIVERED(10) — 稳定交付, 90d 历史
+      high      : 近 7d delivered ≥1 (Q3 轻验证) — 高频增量 (7d+3000 存留)
+      low       : 池内其余 (清单引用试货/无近期交付) — 低频 (7d+3000 存留)
 
-    2026-09-03 (B2 — 用户定稿 并入 sub_pull_state): 名单即拉取名单 —
-    巡检把 reserve 内未 active 的 sub ensure_sub 注册 (60s tick 自适应
-    增量接管; paused 观察中不动 — retired/缺失 → 复活 1h 起步) — 浅储备
-    保证持续轮拉 7 天窗口 — 深度内容在 deep 90 天窗口持续补给。
+    + 升 deep → 触发 90d 深补拉 (帖+评, 取货队列, sub_pull.enqueue days=90);
+    + low 且 30d 无清单引用且无 delivered → 退池 (retire);
+    + 出池 sub 的 reserve 行 prune。
+    帖+评 cleanup 按 tier 分窗 (cleanup_expired/cleanup_comments 读 tier)。
 
-    2026-09-03 (B1 迁主库 + F2): 热度 top N 源 = sub_catalog.num_posts (真实
-    Arctic 热度) — catalog 未扫/半扫 (count<CATALOG_HEAT_MIN_ROWS — 冒烟
-    数据会污染排名) → 降级 post_store 存量近似。
-    2026-09-03 (F4): ⑧ prune — 掉出当前名单的旧 reserve 行删除 (防残留
-    垃圾 sub 永存 + 持续被拉)。
-
-    返回 {deep_n, shallow_n, upgraded, downgraded, registered, pruned_n}。"""
+    返回 {deep_n, high_n, low_n, upgraded, downgraded, deep_backfill,
+          low_retired, pruned, pruned_n}。"""
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     c = _conn()
     try:
-        # ① 命中统计 (lead_pool 实际入池 — sub → 产品数/入池帖数)
-        hits = c.execute(
-            "SELECT subreddit, COUNT(DISTINCT sub_id), COUNT(*) FROM lead_pool "
-            "WHERE subreddit != '' GROUP BY subreddit").fetchall()
-        hit_map = {str(r[0]): (int(r[1]), int(r[2])) for r in hits}
-        # ② 全部候选 sub (被命中 + 当前在 reserve)
-        subs = set(hit_map.keys())
-        for (s,) in c.execute("SELECT sub FROM sub_reserve").fetchall():
-            subs.add(str(s))
-        # ③ 现有 deep 集 (跌出判定基准)
-        prev_deep = {str(r[0]) for r in c.execute(
-            "SELECT sub FROM sub_reserve WHERE tier='deep'").fetchall()}
-        new_deep, new_shallow = set(), set()
-        for s in subs:
-            prod, pooled = hit_map.get(s, (0, 0))
-            if prod >= DEEP_MIN_PRODUCTS and pooled >= DEEP_MIN_POOLED:
-                new_deep.add(s)
-            elif s in hit_map:  # 被命中但未达 deep → shallow (7 天观察)
-                new_shallow.add(s)
-        # ④ 热度 top N 补 shallow (纯热度 — 2026-09-03: num_posts 真实热度
-        # 源 — catalog 未扫/半扫 (count<CATALOG_HEAT_MIN_ROWS — 冒烟数据会
-        # 污染排名) → 降级 post_store 存量近似)
-        heat: list[dict] = []
-        if catalog_count() >= CATALOG_HEAT_MIN_ROWS:
-            heat = catalog_top_heat(SHALLOW_TOP_N)
-        if heat:
-            for h in heat:
-                if h["sub"] not in new_deep:
-                    new_shallow.add(h["sub"])
-        else:
-            h2 = c.execute(
-                "SELECT sub, COUNT(*) FROM post_store GROUP BY sub "
-                "ORDER BY COUNT(*) DESC LIMIT ?", (SHALLOW_TOP_N,)).fetchall()
-            heat = [{"sub": str(s), "num_posts": int(cnt)} for s, cnt in h2]
-            for h3 in heat:
-                if h3["sub"] not in new_deep:
-                    new_shallow.add(h3["sub"])
-        # ⑤ 落库 (upsert tier + heat_posts 热度列)
-        def _heat_posts(s: str) -> int:
-            return next((h["num_posts"] for h in heat if h["sub"] == s), 0)
-        for s in new_deep:
-            prod, pooled = hit_map.get(s, (0, 0))
+        # ── v2.2 (2026-09-09): delivered 分层 — 输入面 = 当前在池 sub ──
+        # 池成员由 agent 驱动 (清单取货 ensure_sub / 评分 relevant), reserve
+        # 不再按 raw 命中自动 ensure 新 sub / 不再升降 (热度腿已退役 S1)。
+        # reserve 职责: 对在池 sub 按评分相关 (delivered) 分存留层。
+        pool = {str(r[0]): str(r[0]) for r in c.execute(
+            "SELECT sub FROM sub_monitor WHERE status='active'").fetchall()}
+        pool_low = {s.lower(): s for s in pool}
+        # ① delivered 统计 (帖+评论线索同表, 价值口径 — 用户定调)
+        d7_cut = time.strftime(
+            "%Y-%m-%d %H:%M:%S",
+            time.localtime(int(time.time()) - 7 * 86400))
+        del_all: dict[str, int] = {}
+        del_7d: dict[str, int] = {}
+        for subreddit, n in c.execute(
+                "SELECT subreddit, COUNT(*) FROM lead_pool "
+                "WHERE status='delivered' AND subreddit != '' "
+                "GROUP BY subreddit").fetchall():
+            del_all[str(subreddit).lower()] = int(n)
+        for subreddit, n in c.execute(
+                "SELECT subreddit, COUNT(*) FROM lead_pool "
+                "WHERE status='delivered' AND subreddit != '' AND delivered_at >= ? "
+                "GROUP BY subreddit", (d7_cut,)).fetchall():
+            del_7d[str(subreddit).lower()] = int(n)
+        # ② 分层 (按 pool 原名; 统计按 lower 匹配 — 大小写容错)
+        tiers: dict[str, str] = {}          # sub(原名) → tier
+        hit_d: dict[str, int] = {}
+        hit_7: dict[str, int] = {}
+        for orig in pool.values():
+            k = orig.lower()
+            d_all = del_all.get(k, 0)
+            d7 = del_7d.get(k, 0)
+            hit_d[orig] = d_all
+            hit_7[orig] = d7
+            if d_all >= DEEP_DELIVERED:
+                tiers[orig] = "deep"
+            elif d7 >= HIGH_DELIVERED_7D:
+                tiers[orig] = "high"
+            else:
+                tiers[orig] = "low"
+        # ③ 现有 reserve 对照 (升降级/保留记录)
+        prev_map = {str(r[0]): str(r[1]) for r in c.execute(
+            "SELECT sub, tier FROM sub_reserve").fetchall()}
+        upgraded: list[str] = []
+        downgraded: list[str] = []
+        deep_promoted: list[str] = []
+        # ④ 落库 (deep/high/low — 复用 hit_products=delivered_all,
+        #    pooled_posts=delivered_7d, heat_posts=0 避免 schema 迁移)
+        for orig, tier in tiers.items():
+            prev = prev_map.get(orig)
+            if prev != tier:
+                if prev in ("high", "low") and tier == "deep":
+                    upgraded.append(orig)
+                    deep_promoted.append(orig)
+                elif prev == "deep" and tier in ("high", "low"):
+                    downgraded.append(orig)
             c.execute(
-                "INSERT INTO sub_reserve (sub, tier, hit_products, "
-                "pooled_posts, heat_posts, updated_at) "
-                "VALUES (?, 'deep', ?, ?, ?, ?) "
-                "ON CONFLICT(sub) DO UPDATE SET tier='deep', "
-                "hit_products=?, pooled_posts=?, heat_posts=?, updated_at=?",
-                (s, prod, pooled, _heat_posts(s), now,
-                 prod, pooled, _heat_posts(s), now))
-        for s in new_shallow:
-            prod, pooled = hit_map.get(s, (0, 0))
-            c.execute(
-                "INSERT INTO sub_reserve (sub, tier, hit_products, "
-                "pooled_posts, heat_posts, updated_at) "
-                "VALUES (?, 'shallow', ?, ?, ?, ?) "
-                "ON CONFLICT(sub) DO UPDATE SET tier='shallow', "
-                "hit_products=?, pooled_posts=?, heat_posts=?, updated_at=?",
-                (s, prod, pooled, _heat_posts(s), now,
-                 prod, pooled, _heat_posts(s), now))
-        # ⑥ 跌出 deep → shallow (保留记录 — 窗口降 7 天)
-        dropped = prev_deep - new_deep
-        for s in dropped:
-            prod, pooled = hit_map.get(s, (0, 0))
-            c.execute(
-                "UPDATE sub_reserve SET tier='shallow', hit_products=?, "
-                "pooled_posts=?, heat_posts=?, updated_at=? WHERE sub=?",
-                (prod, pooled, _heat_posts(s), now, s))
+                "INSERT INTO sub_reserve (sub, tier, hit_products, pooled_posts, "
+                "heat_posts, updated_at) VALUES (?,?,?,?,0,?) "
+                "ON CONFLICT(sub) DO UPDATE SET tier=?, hit_products=?, "
+                "pooled_posts=?, updated_at=?",
+                (orig, tier, hit_d[orig], hit_7[orig], now,
+                 tier, hit_d[orig], hit_7[orig], now))
         c.commit()
-        # ⑦ B2: 名单 → sub_pull_state 注册 (60s tick 接管增量拉取 —
-        # paused 观察中不动 (供给观察合法) — retired/缺失复活)
-        registered: list[str] = []
-        try:
-            from vibedollar_v2.pipeline import sub_pull
-            sub_pull.init_tables(c)  # 确保 sub_monitor/sub_pull_state 存在 (同库)
-            paused = {str(r[0]) for r in c.execute(
-                "SELECT sub FROM sub_monitor WHERE status='paused'").fetchall()}
-            for s in sorted(new_deep | new_shallow):
-                if s in paused:
-                    continue
-                r = sub_pull.ensure_sub(s)
-                if r.get("created"):
-                    registered.append(s)
-        except Exception as _be:  # noqa: BLE001 — 注册失败不影响名单巡检
-            pass
-        # ⑧ prune (2026-09-03 F4): 掉出当前名单的旧行删除 — 原实现只 upsert
-        # 不删 → 热度名单变动 (catalog 冒烟/扫描前后) 残留行永存 (垃圾 sub
-        # 持续被 tick 拉)。deep 跌出已由 ⑥ 降 shallow; 此处清完全出局行。
+        # ⑤ 出池 sub 的 reserve 行删除 (prune — 池成员 agent 驱动后不再有
+        #    服务器自动注册; 残留行对应已出池 sub → 清理防 tick 误读)
         pruned: list[str] = []
         try:
-            cur_set = new_deep | new_shallow
-            old_rows = [str(r[0]) for r in c.execute(
-                "SELECT sub FROM sub_reserve").fetchall()]
-            gone = [s for s in old_rows if s not in cur_set]
+            gone = [s for s in prev_map if s not in pool]
             if gone:
                 marks = ",".join("?" * len(gone))
                 c.execute(f"DELETE FROM sub_reserve WHERE sub IN ({marks})", gone)
-                pruned = gone
                 c.commit()
-        except Exception as _pe:  # noqa: BLE001 — prune 失败不影响名单巡检
+                pruned = gone
+        except Exception as _pe:  # noqa: BLE001
             pass
-        upgraded = new_deep - prev_deep
-        return {"deep_n": len(new_deep), "shallow_n": len(new_shallow),
-                "upgraded": sorted(upgraded)[:20],
-                "downgraded": sorted(dropped)[:20],
-                "registered": registered, "pruned": pruned[:20],
-                "pruned_n": len(pruned)}
+        # ⑥ 深补拉: 升 deep 且语料不足 ~60d 才补 90d (帖+评, 取货队列低优先级)
+        #   守卫: 该 sub 已有 ≥60d 老帖 (tick 增量积累够深) → 跳过 (防对厚
+        #   语料 sub 重复深拉; 现 raw-deep 742 大多已有 90d, 迁移期不误补)。
+        deep_backfill: list[str] = []
+        try:
+            from vibedollar_v2.pipeline import sub_pull
+            _deep_ok_cut = int(time.time()) - 60 * 86400
+            for s in deep_promoted:
+                try:
+                    _mn = c.execute(
+                        "SELECT MIN(created_utc) FROM post_store WHERE sub=?",
+                        (s,)).fetchone()
+                    if _mn and _mn[0] and int(_mn[0]) < _deep_ok_cut:
+                        continue  # 已有 ≥60d 语料 — 不补
+                except Exception:  # noqa: BLE001
+                    pass
+                r = sub_pull.enqueue_bulk_pull(s, req_sub_id=0, days=90)
+                if r.get("queued"):
+                    deep_backfill.append(s)
+        except Exception as _bf:  # noqa: BLE001
+            pass
+        # ⑦ LOW 退池: low 且 30d 无清单引用 且 无 delivered → 出池 (retire)
+        low_retired: list[str] = []
+        try:
+            from vibedollar_v2.pipeline import sub_pull
+            ref_cut = time.strftime(
+                "%Y-%m-%d %H:%M:%S",
+                time.localtime(int(time.time()) - LOW_PRUNE_DAYS * 86400))
+            for orig, tier in tiers.items():
+                if tier != "low":
+                    continue
+                ref = c.execute(
+                    "SELECT 1 FROM product_sub_list WHERE sub_id IN "
+                    "(SELECT id FROM product_subs WHERE status='active') "
+                    "AND LOWER(sub)=LOWER(?) LIMIT 1", (orig,)).fetchone()
+                if ref:
+                    continue  # 仍被某订阅清单引用 (试货中) — 保留
+                # 30d 无 delivered 且非 deep/high → 无验证价值
+                if del_7d.get(orig.lower(), 0) > 0:
+                    continue
+                try:
+                    sub_pull.retire_sub(orig)
+                    low_retired.append(orig)
+                except Exception:  # noqa: BLE001
+                    pass
+        except Exception as _lr:  # noqa: BLE001
+            pass
+        _deep_n = sum(1 for t in tiers.values() if t == "deep")
+        _high_n = sum(1 for t in tiers.values() if t == "high")
+        _low_n = sum(1 for t in tiers.values() if t == "low")
+        return {"deep_n": _deep_n,
+                "high_n": _high_n, "low_n": _low_n,
+                "shallow_n": _high_n + _low_n,   # 兼容旧打点 (high+low = 非 deep)
+                "upgraded": upgraded[:20], "downgraded": downgraded[:20],
+                "deep_backfill": deep_backfill[:20],
+                "low_retired": low_retired[:20],
+                "pruned": pruned[:20], "pruned_n": len(pruned)}
     finally:
         c.close()
 

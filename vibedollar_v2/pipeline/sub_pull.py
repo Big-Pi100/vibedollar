@@ -83,7 +83,8 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
     c.execute("""CREATE TABLE IF NOT EXISTS sub_pull_request (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         sub TEXT NOT NULL UNIQUE,
-        req_sub_id INTEGER DEFAULT 0,   -- 请求订阅 (归属; 0=全局/回填)
+        req_sub_id INTEGER DEFAULT 0,   -- 请求订阅 (归属; 0=全局/深补拉)
+        days INTEGER DEFAULT 7,         -- 取货窗口 (7=浅试货; 90=deep 深补拉)
         status TEXT DEFAULT 'pending',  -- pending/running/done/failed
         created_at TEXT DEFAULT '',
         started_at TEXT DEFAULT '',
@@ -92,6 +93,12 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
         n_comments INTEGER DEFAULT 0,
         err TEXT DEFAULT '',
         UNIQUE(sub))""")
+    try:
+        cols = [r[1] for r in c.execute("PRAGMA table_info(sub_pull_request)")]
+        if "days" not in cols:
+            c.execute("ALTER TABLE sub_pull_request ADD COLUMN days INTEGER DEFAULT 7")
+    except sqlite3.OperationalError:
+        pass
     c.commit()
     if own:
         c.close()
@@ -140,10 +147,13 @@ BULK_PULL_DAYS = 7      # 首次取货窗口 (7d; deep 深补拉 90d 由 reserve
 BULK_PULL_CAP = 3000    # 每通道保底/封顶条数 (max(7d, 3000) 的 3000 分量)
 
 
-def enqueue_bulk_pull(sub: str, req_sub_id: int = 0) -> dict:
-    """池外 sub 取货入队 (幂等 — UNIQUE(sub); 已在队列/已入池则跳过)。
+def enqueue_bulk_pull(sub: str, req_sub_id: int = 0, days: int = 7) -> dict:
+    """池外 sub 取货入队 (幂等 — UNIQUE(sub); 已在池跳过)。
 
-    触发: vibe_sub_list_update 列出 needs_pull sub 时; 或深补拉。
+    days: 取货窗口 — 7=浅试货 (默认) / 90=deep 深补拉 (reserve 升 deep 触发)。
+    已有行: pending/running 跳过 (在途); done/failed → 重置 pending
+    (failed 重试 / done 若换 days 更深的窗口如 7→90 也重拉补历史)。
+    触发: vibe_sub_list_update 列出 needs_pull sub; reserve_sync 升 deep。
     """
     sub = (sub or "").strip().lstrip("r/")
     if not sub:
@@ -156,24 +166,38 @@ def enqueue_bulk_pull(sub: str, req_sub_id: int = 0) -> dict:
         if in_pool:
             return {"ok": True, "queued": False, "reason": "in_pool"}
         now = time.strftime("%Y-%m-%d %H:%M:%S")
+        row = c.execute(
+            "SELECT status, days FROM sub_pull_request WHERE sub=?", (sub,)).fetchone()
+        if row:
+            st, prev_days = row[0], int(row[1] or 7)
+            if st in ("pending", "running"):
+                return {"ok": True, "queued": False, "reason": f"already {st}"}
+            if days <= prev_days and st == "done":
+                return {"ok": True, "queued": False, "reason": "done"}
+            # failed 重试 或 done 需更深窗口 → 重置 pending
+            c.execute(
+                "UPDATE sub_pull_request SET status='pending', days=?, "
+                "err='', finished_at='', n_posts=0, n_comments=0, "
+                "created_at=? WHERE sub=?",
+                (days, now, sub))
+            c.commit()  # 独立连接 — 显式 commit (close 回滚丢队列)
+            return {"ok": True, "queued": True, "reason": "requeue"}
         cur = c.execute(
             "INSERT OR IGNORE INTO sub_pull_request "
-            "(sub, req_sub_id, status, created_at) VALUES (?,?, 'pending', ?)",
-            (sub, int(req_sub_id or 0), now))
+            "(sub, req_sub_id, days, status, created_at) VALUES (?,?,?, 'pending', ?)",
+            (sub, int(req_sub_id or 0), int(days or 7), now))
         c.commit()  # 独立连接 — 必须显式 commit (否则 close 回滚, 队列丢失)
         return {"ok": True, "queued": cur.rowcount > 0}
     finally:
         c.close()
 
 
-def run_bulk_pull_once(sub: str | None = None,
-                       days: int = BULK_PULL_DAYS,
-                       cap: int = BULK_PULL_CAP) -> dict:
+def run_bulk_pull_once(sub: str | None = None) -> dict:
     """取货执行器 (worker 每轮调): 处理一个 pending 请求。
 
-    帖 (fetch_subreddit_posts_roll) + 评 (fetch_subreddit_comments_roll) 各自
-    滚动拉 → upsert_posts / upsert_comments → ensure_sub 入池 (tick 增量接管)。
-    返回统计; 失败标记 failed (err 留档)。
+    按请求的 days 窗口: 帖 (fetch_subreddit_posts_roll) + 评
+    (fetch_subreddit_comments_roll) 各自滚动拉 → upsert_posts / upsert_comments
+    → ensure_sub 入池 (tick 增量接管)。返回统计; 失败标记 failed (err 留档)。
     """
     from vibedollar_v2.pipeline import post_store
     from vibedollar_v2.pipeline.providers.arctic_shift_provider import (
@@ -182,15 +206,15 @@ def run_bulk_pull_once(sub: str | None = None,
     try:
         if sub is not None:
             row = c.execute(
-                "SELECT id, sub FROM sub_pull_request WHERE sub=? AND status='pending'",
-                (sub,)).fetchone()
+                "SELECT id, sub, days FROM sub_pull_request WHERE sub=? "
+                "AND status='pending'", (sub,)).fetchone()
         else:
             row = c.execute(
-                "SELECT id, sub FROM sub_pull_request WHERE status='pending' "
+                "SELECT id, sub, days FROM sub_pull_request WHERE status='pending' "
                 "ORDER BY id LIMIT 1").fetchone()
         if not row:
             return {"ran": False}
-        rid, s = int(row[0]), str(row[1])
+        rid, s, days = int(row[0]), str(row[1]), int(row[2] or BULK_PULL_DAYS)
         now = time.strftime("%Y-%m-%d %H:%M:%S")
         c.execute("UPDATE sub_pull_request SET status='running', started_at=? "
                   "WHERE id=?", (now, rid))
@@ -201,11 +225,11 @@ def run_bulk_pull_once(sub: str | None = None,
     status = "done"
     try:
         prov = ArcticShiftProvider()
-        pr = prov.fetch_subreddit_posts_roll(s, days=days, cap=cap)
+        pr = prov.fetch_subreddit_posts_roll(s, days=days, cap=post_store.SHALLOW_KEEP_TOP)
         res["n_posts"] = post_store.upsert_posts(pr["posts"])
-        cr = prov.fetch_subreddit_comments_roll(s, days=days, cap=cap)
+        cr = prov.fetch_subreddit_comments_roll(s, days=days, cap=post_store.SHALLOW_KEEP_TOP)
         res["n_comments"] = post_store.upsert_comments(cr["comments"])
-        ensure_sub(s)  # 入池 (低频起步; 评分 relevant ≥1 后升频 — 步骤 3)
+        ensure_sub(s)  # 入池 (低频起步; 评分 relevant ≥1 后升频 — HIGH 由 reserve)
         res["err"] = None
     except Exception as e:  # noqa: BLE001
         res["err"] = str(e)[:120]
