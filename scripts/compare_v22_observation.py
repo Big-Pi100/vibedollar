@@ -57,8 +57,10 @@ def main():
     args = ap.parse_args()
     c = db_conn()
     now = time.time()
-    obs_start = time.strftime("%Y-%m-%d %H:%M:%S",
-                              time.localtime(now - args.days * 86400))
+    # 观察窗起点 = max(now - days, 锚点时刻) — 保证窗口全为锚点 era (纯净)
+    anchor_ts = time.mktime(time.strptime(ANCHOR_EPOCH, "%Y-%m-%d %H:%M:%S"))
+    obs_lo = max(now - args.days * 86400, anchor_ts)
+    obs_start = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(obs_lo))
     obs_end = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now))
     base = pipeline_agg(c, BASE_START, BASE_END)
     obs = pipeline_agg(c, obs_start, obs_end)
