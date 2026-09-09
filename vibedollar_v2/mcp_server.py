@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
-2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 29 个)。
+2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 31 个)。
 
-工具面 (29 个 — 按职责分组):
+工具面 (31 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -18,7 +18,9 @@
   来源统计 1:   vibe_subs (subreddit 命中 — 与 vibe_list_subs 区分)
   供给接口 2:   vibe_search_probe (池外定向搜索探测 — 2026-09-07 A1) /
                   vibe_supply_status (语料供给状态快照 — agent 判据③输入)
-  (2026-09-09 计数核对: 29 个 @mcp.tool — 8+7+3+1+4+1+2+1+2=29)
+  sub 清单 2:   vibe_sub_list_update (维护订阅 sub 清单 — v2.2 sub 锚点 2026-09-09) /
+                  vibe_sub_catalog (候选 sub 查询: A 有货面 + B/C 词法候选 + stock)
+  (2026-09-09 计数核对: 31 个 @mcp.tool — 8+7+3+1+4+1+2+1+2+2=31)
 
 架构 (2026-09-05 P3 定稿): 服务端 = 纯数据/状态层 — 采集(sub_pull/post_store) +
   FTS 匹配 raw 入池(score=0) + SQL 状态迁移; 零 LLM。供需/词表/扩词/评分全部由
@@ -243,6 +245,17 @@ def _init_db():
     # 0=不过滤 / 20=含求建议 / 25=默认强信号 / 35=最强两类
     _migrate_add_column(conn, "product_subs", "signal_min_weight",
                         "INTEGER DEFAULT 25")
+    # 2026-09-09 (v2.2 sub 锚点设计 — docs/sub-anchor-search-redesign-20260909.md):
+    # product_sub_list — 订阅级 sub 清单 (agent 显式定义该订阅的搜索面)。
+    # 彻底 sub 锚点后 product_match 只在该订阅清单 sub 的语料内匹配 (Q1)。
+    # 拉取池 (sub_monitor/sub_pull_state) 仍全局共享; 清单只决定"该订阅搜哪些
+    # sub"。source: agent(显式工具) / backfill(存量回填迁移)。
+    conn.execute("""CREATE TABLE IF NOT EXISTS product_sub_list (
+        sub_id INTEGER NOT NULL,
+        sub TEXT NOT NULL,
+        added_at TEXT DEFAULT '',
+        source TEXT DEFAULT 'agent',
+        PRIMARY KEY (sub_id, sub))""")
     conn.execute("""CREATE TABLE IF NOT EXISTS scoring_feedback (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         api_key TEXT NOT NULL,
@@ -2387,6 +2400,166 @@ def vibe_supply_status(
             "arctic": arctic,
             "pipeline_recent": recent_rounds,   # v2.1: 该 sub 最近 5 轮 matched/pooled
             "checked_at": now_ts}}
+    finally:
+        conn.close()
+
+
+# ── v2.2 sub 锚点: sub 清单数据面 (2026-09-09 — docs/sub-anchor-search- ──
+#    redesign-20260909.md §4/§5-①). agent 显式定义订阅搜索面 = 清单 sub;
+#    彻底锚点后 product_match 只在该订阅清单 sub 语料内匹配。
+_SUB_LIST_MAX = 100  # 单订阅清单上限 (防超大清单)
+
+
+@mcp.tool()
+def vibe_sub_list_update(
+    subscription_id: int,
+    subs: list[str],
+    mode: str = "replace",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """维护订阅的 sub 清单 (v2.2 sub 锚点 — 2026-09-09)。
+
+    清单 = 该订阅的显式搜索面: product_match 只在此清单内 sub 的语料
+    (post_store 帖 + comment_store 评论) 匹配词表 (Q1 彻底锚点)。拉取池
+    (sub_monitor) 全局共享 — 清单只决定"该订阅搜哪些 sub"。
+
+    mode:
+      replace (默认): 全量替换清单 (删旧 + 写新)
+      add   : 增量追加 (已有跳过)
+      remove: 从清单移除 (不影响拉取池)
+    返回: 每 sub 的拉取状态 — in_pool (已在全局拉取池, 库内可立即搜) /
+          needs_pull (不在池 — 后续服务器批量取货, 见 sub_pull 队列)。
+    """
+    key = _require_auth(headers)
+    subs = [str(s).strip().lstrip("r/") for s in (subs or []) if s and str(s).strip()]
+    # 去重 (大小写不敏感 — sub 名大小写语义相同)
+    seen: set[str] = set()
+    uniq: list[str] = []
+    for s in subs:
+        k = s.lower()
+        if k not in seen:
+            seen.add(k)
+            uniq.append(s)
+    if not uniq:
+        return _err("subs 不能为空", "provide 1+ subreddit names (no r/ prefix)")
+    if len(uniq) > _SUB_LIST_MAX:
+        return _err(f"subs 超过上限 {_SUB_LIST_MAX}", "reduce list size or use replace")
+    conn = _init_db()
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        own = conn.execute(
+            "SELECT 1 FROM product_subs WHERE id=? AND api_key=?",
+            (subscription_id, key)).fetchone()
+        if not own:
+            return _err("订阅不存在或不属于你", "check subscription_id")
+        if mode not in ("replace", "add", "remove"):
+            return _err(f"mode 必须是 replace/add/remove, 收到 {mode}",
+                        "use replace to set the full list")
+        if mode == "replace":
+            conn.execute("DELETE FROM product_sub_list WHERE sub_id=?", (subscription_id,))
+        for s in uniq:
+            if mode == "remove":
+                conn.execute(
+                    "DELETE FROM product_sub_list WHERE sub_id=? AND LOWER(sub)=LOWER(?)",
+                    (subscription_id, s))
+                continue
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO product_sub_list (sub_id, sub, added_at, source) "
+                "VALUES (?,?,?,?)", (subscription_id, s, now, "agent"))
+            # add 模式撞已存在 (大小写变体) → 归一
+            if cur.rowcount == 0 and mode == "add":
+                conn.execute(
+                    "UPDATE product_sub_list SET sub=?, added_at=? "
+                    "WHERE sub_id=? AND LOWER(sub)=LOWER(?)",
+                    (s, now, subscription_id, s))
+        conn.commit()
+        # 当前清单 + 每 sub 拉取状态 (in_pool = sub_monitor active)
+        rows = conn.execute(
+            "SELECT sub FROM product_sub_list WHERE sub_id=? ORDER BY added_at, sub",
+            (subscription_id,)).fetchall()
+        pool = {r[0] for r in conn.execute(
+            "SELECT sub FROM sub_monitor WHERE status='active'").fetchall()}
+        pool_low = {r[0].lower() for r in pool}
+        listed = [{"sub": r[0],
+                   "status": ("in_pool" if r[0].lower() in pool_low
+                              else "needs_pull")}
+                  for r in rows]
+        return {"ok": True, "subscription_id": subscription_id, "mode": mode,
+                "subs": listed, "count": len(listed),
+                "note": "needs_pull sub 将由服务器批量取货后入池 (in_pool); "
+                        "in_pool sub 库内立即可搜 (帖+评论)"}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_sub_catalog(
+    query: str = "",
+    limit: int = 25,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """候选 sub 查询 (v2.2 sub 锚点 — 2026-09-09, agent 决策面, 纯读)。
+
+    agent 选 sub 前先看候选 (冷启动基础存量 §3.1.3):
+    - 无 query: 返回 A 历史验证面 (被评分 relevant 交付过的 sub, delivered 数
+      降序) — 这些已在库有货, 加入清单即可库内搜;
+    - 有 query (产品描述词/领域词): 叠加 B 垂直/C 名录词法候选
+      (catalog 名+简介 LOWER LIKE) — 可能无货, 需批量取货。
+    每条标注:
+      stock: in_pool (已在全局拉取池, 库内可立即搜) / needs_pull (需取货)
+      tier: deep(90d) / shallow / none
+      delivered: 该 sub 累计 relevant 交付数 (价值信号 — v2.2 语义以评分为准)
+      subs/num_posts: 体量 (catalog)
+    """
+    key = _require_auth(headers)  # noqa: F841 — 鉴权
+    conn = _init_db()
+    try:
+        # ① A 有货面: delivered>0 的 sub (评分验证 — v2.2 价值口径)
+        rel_rows = conn.execute(
+            "SELECT subreddit AS sub, COUNT(*) n_del FROM lead_pool "
+            "WHERE status='delivered' AND subreddit != '' "
+            "GROUP BY subreddit ORDER BY n_del DESC LIMIT ?",
+            (max(limit, 50),)).fetchall()
+        # ② 候选 sub 的拉取状态/tier (全量小表映射)
+        tier_map = dict(conn.execute(
+            "SELECT sub, tier FROM sub_reserve").fetchall() or [])
+        pool = {r[0].lower() for r in conn.execute(
+            "SELECT sub FROM sub_monitor WHERE status='active'").fetchall()}
+        merged: dict[str, dict] = {}
+        for r in rel_rows:
+            s = str(r[0])
+            merged[s] = {"sub": s, "delivered": int(r[1] or 0),
+                         "stock": ("in_pool" if s.lower() in pool else "needs_pull"),
+                         "tier": tier_map.get(s, "none"), "source": "A"}
+        # ③ query → catalog 词法候选 (B/C)
+        if query and query.strip():
+            from vibedollar_v2.pipeline import post_store
+            terms = [t for t in re.split(r"[^a-z0-9_]+",
+                                         query.lower()) if len(t) >= 3]
+            if terms:
+                try:
+                    cat = post_store.catalog_search(terms[:8], limit=limit * 2)
+                except Exception:  # noqa: BLE001 — catalog 不可用降级
+                    cat = []
+                for c in cat:
+                    s = str(c["sub"]).lstrip("r/")
+                    e = merged.setdefault(s, {"sub": s, "delivered": 0})
+                    e.setdefault("stock",
+                                 "in_pool" if s.lower() in pool else "needs_pull")
+                    e.setdefault("tier", tier_map.get(s, "none"))
+                    e["source"] = "B/C"
+                    e.setdefault("subs", c.get("subscribers") or 0)
+                    e.setdefault("num_posts", c.get("num_posts") or 0)
+        out = list(merged.values())
+        # 排序: A 面 delivered 降序在前; B/C 放后
+        out.sort(key=lambda x: (-(x.get("delivered") or 0),
+                                x["source"] != "A"))
+        out = out[:limit]
+        return {"ok": True, "query": query, "count": len(out),
+                "data": out,
+                "note": "stock=in_pool 加入清单即库内可搜 (帖+评论); "
+                        "needs_pull 加入清单后服务器批量取货; "
+                        "delivered = 该 sub 累计 relevant 交付数 (价值口径)"}
     finally:
         conn.close()
 
