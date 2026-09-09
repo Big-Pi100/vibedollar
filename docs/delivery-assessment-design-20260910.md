@@ -33,14 +33,41 @@
 | 配额 | 月度 quota / 已用 (vibe_balance/usage) | 已有 |
 | 面/词表状态 | 订阅清单 + 关键词 | 已有 |
 
-## 3. 开放问题 (owner 拍板后定稿, 未决前不实现)
-- Q1 展示/消费面: MCP 只读工具 (如 vibe_delivery_assessment, 客户/agent 随时查,
-  符合后端零 LLM 纯数据边界) vs 扩展 vibe_sub_health 字段 vs 两者。
-- Q2 展示时机: 始终并存 (承诺线 vs 现实投影) vs 仅缺口时显示。
-- Q3 "无法完成承诺"判据: 供给投影 < 承诺线 持续 N 天? 或 探针/词表收敛后一次性判定?
-- Q4 时间口径: 默认自然月 (与月度配额一致); 需确认。
+## 3. 定稿决策 (owner 2026-09-10 拍板)
+- Q1 展示面: **扩展 vibe_sub_health** 返回字段 (不新增独立工具; 仍只读/零 LLM)。
+- Q2 展示时机: **始终并存** — sub_health 同时返回 承诺口径 与 现实投影 (评估),
+  达标时两者自动一致; 缺口时客户直接看到差距与归因。
+- Q3 判据: **收敛后判定 + 滚动复核** — 词表收敛 (relevant ≥30% 或连续 2 轮无提升)
+  且面上限基线 (探针) 就绪后, 计算供给投影; < 月承诺 → status=shortfall (建评估
+  基线); 之后清单/词表变更或观察期增量数据显著变化时滚动重算, 恢复可达则回
+  committed_ok。
+- Q4 时间口径: **自然月** — 月预期交付 = 存量清面 + 日均增量 × 本月剩余天数;
+  与月度配额重置一致。
 
-## 4. 依赖与下一步
+## 4. 字段规格 (vibe_sub_health 扩展, 实现前仍需核实的具体口径见注)
+承诺块 (已有语义沿用) + 评估块 (新增):
+
+| 字段 | 含义 | 来源 |
+|---|---|---|
+| assessment.status | committed_ok / shortfall (可达/缺口) | 判定流程 §3-Q3 |
+| assessment.basis | baseline_probe / rolling | 判据来源 |
+| assessment.backlog_stock | 现存可评存量计数 (lead_pool new+sent) | lead_pool |
+| assessment.backlog_pass_rate | 近期通过率 delivered/submitted (近 30d) | 评分史 |
+| assessment.backlog_sweep | 存量清面 = stock × pass_rate (受剩余配额/评分容量约束) | 计算 |
+| assessment.increment_per_day | 日均新增相关供给 | 探针 per-sub 日均 → 观察期滑动更新 |
+| assessment.days_left_month | 本月剩余天数 (自然月) | 日历 |
+| assessment.increment_projection | 增量预期 = increment_per_day × days_left | 计算 |
+| assessment.projected_month | 月预期交付 = backlog_sweep + increment_projection | 计算 |
+| assessment.commitment_remaining | 月承诺剩余 (quota 换算 − 本月已交付累计) | quota/usage |
+| assessment.gap | projected_month − commitment_remaining; 缺口为负 | 计算 |
+| assessment.gap_reason | supply_ceiling / vertical_heat / word_face / collecting | 判定归因 |
+| assessment.assessed_at | 评估时间戳 | 计算 |
+
+注 (宁缺勿猜): quota 消耗语义 (评分提交 vs 通过 vs 领取) 与 quota/30 日线换算在
+实现前须从代码核实并写进口径说明; 通过率窗口 (30d vs 自基线) 实现时定。
+
+## 5. 依赖与下一步
 - 面上限探针 (后台运行中) → 增量预期参数 (垂直日均相关供给) → #367 工作示例。
-- 本设计记录 + 探针报告 归档后, 由 owner 拍板 §3 开放问题 → 再进入实现设计。
+- 探针报告归档后: ① 参数化 increment_per_day ② 出 #367 工作示例 (承诺 vs 评估
+  双口径) ③ owner 绿灯 → 进实现设计 (vibe_sub_health 扩展 + 判定/复核落点)。
 - 公开定价/承诺文案改动暂缓 (owner: 先交付评估, 不动公开口径)。
