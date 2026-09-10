@@ -114,3 +114,66 @@ ALTER TABLE comment_store ALTER COLUMN matched_at SET DEFAULT ''''::text;
   `pipeline/product_match.py` L279/L282/L422 是**分开取词**的：
   帖 `kw_type="post"`（limit 30）、评论 `kw_type="comment"`（limit 15），
   今日部署（lstrip 修复批次）已包含该版本。
+
+## 8. 开启后的首波实测（16:32:09 轮）与质量判读
+
+修复后第一轮管线（16:32:09）评论通道首次开火：
+
+```
+run_log: pipeline_sub  kws=18 matched=0 scored=0 pooled=2187
+```
+
+**候选波结构**（#367，18-sub 面，10 个 comment 词）：
+
+| 分组 | 候选 | 占比 |
+|---|---|---|
+| 从业者侧（RoverPetSitting 697 · petsitting 451 · WagWalker 27 · DogDayCare 10 · Dogwalking 8） | 1,193 | 55% |
+| 养狗人/训练侧（reactivedogs 366 · Dogtraining 288 · Dogowners 79 · OpenDogTraining 69 · DogAdvice 61 · puppy101 53 · DogCare 38 · dogs 33 …） | 994 | 45% |
+
+按词：`the app` 872 · `my clients` 681 · `paying me` 288 · `meet and greet` 173 ·
+`get paid` 72 · `book a walk` 44 · `cancellation policy` 35 · `charge extra` 16 ·
+`cancellation fee` 4 · `payment reminder` 2。
+折算 **≈312 候选/天**（帖侧 23/天的 13.6 倍，已越过 200/天入池线）。
+
+### 相关率判读（实测）
+
+| 样本 | 相关 | 率 |
+|---|---|---|
+| 批 1：reactivedogs **帖** ×10（已提交） | 1 | 10% |
+| 批 2：DogAdvice **评论** ×10（已提交） | 0 | 0% |
+| 分层随机：从业者侧评论 ×12 | **2** | **17%** |
+| 分层随机：养狗人侧评论 ×12 | **0** | **0%** |
+| 合计 | 3 / 44 | **≈7%** |
+
+- 从业者侧的 2 条真信号样例：`petsitting` 固定工作日午间遛狗客户的排班处理（70）；
+  `RoverPetSitting` 平台 app 卡顿 → 与客户互换真实号码的工具摩擦（55）。
+- 养狗人侧 12 条中 **5 条是 Automoderator/版务模板**（全部由 `the app` 命中），
+  其余是自己狗的花销/旅行/训练闲聊 —— 纯噪声。
+- 折算：帖 6.4 相关/天 + 评论（全量 312/天 × 7% ≈ 22/天；仅从业者侧 170/天 × 17% ≈ 29/天）
+  → **合并 ≈28-35 相关/天** vs pro 100/天 → 由"差 15×"收窄到 **约 3-4×**。
+
+### 同轮清理（owner 批准，可逆）
+
+1. **清单 trim 18 → 5**：只留从业者侧（RoverPetSitting · petsitting · WagWalker ·
+   DogDayCare · Dogwalking）。依据：两个通道都证明养狗人/训练侧 0 相关
+   （帖侧 54 候选 0 相关；评论侧抽样 0/12）。
+2. **comment 词 10 → 14**：删 `the app`（872，多版务模板）/`paying me`（288，多养狗人花销）/
+   `get paid`（72，成功故事）；加 `client cancelled` · `last minute cancellation` ·
+   `booking request` · `deposit policy` · `prepayment policy` · `cancel on me` ·
+   `raise my rates`（均为从业者运维短语，14 ≤ 匹配上限 15）。
+
+### 一次操作失误与修正（如实记录）
+
+- 清池时按 `kw_type='comment' AND status='new'` 全删（**2,255 行**，备份
+  `bak_20260910_comment_wave1`）——**删过头**：其中含从业者侧 1,193 条有效候选。
+  而评论 `matched_at` 水位已被该轮扫描置位 → 17:02 轮 `pooled=0`（不会自动重建）。
+- 修正：`UPDATE comment_store SET matched_at='' WHERE lower(sub) IN (5 个从业者 sub)`
+  → 4,870 行重置，使下一轮用当前 14 个从业者侧词重扫（重建干净波、且天然排除养狗人侧）。
+  置位明细：RoverPetSitting 749 / petsitting 476 / DogDayCare 10 / WagWalker 27 / Dogwalking 8。
+
+### 观察期口径影响（须在 compare 解读时标注）
+
+- 16:13 水位修复、16:32 首波（+2,187 候选入池）、16:57 清池（-2,255）、17:03 从业者侧水位重置。
+  这几步会让锚点窗的 `pooled`/`matched` 出现人工尖峰与缺口；与全库扫基线（26 万/24h）
+  的量级对比不受影响（仍差两个数量级），但**逐日趋势解读需排除 09-10 16:00-18:00 这段**。
+
