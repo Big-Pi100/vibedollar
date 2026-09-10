@@ -2,8 +2,9 @@
 
 > 背景：owner 决定入门价 $19（含 5,000 条领取额度，超出 $5/千条）。
 > 官网/对外文案已全部改为 $19（仓库，见 `docs/billing-public-copy-inventory-20260910.md`），
-> **但线上站点与支付渠道仍是 $39/¥280.8** —— 必须先把支付侧改到 $19，再部署站点，
-> 否则页面写 $19、实收 $39。
+> **但线上站点与支付渠道仍是旧价** —— 必须先把支付侧改到 $19，再部署站点，
+> 否则页面写 $19、实收更多。
+> 另核实：Creem 实收一直是 **$39.99 / $79.99**（站点写 $39/$79），本次一并对齐为 **$19.00 / $79.00**。
 >
 > 代码侧已改并测试通过（commit `9e133ab`）：`payment/config.py`、`internal_api.py`、
 > `creem_payment/config.py`、`pipeline/geo_site_generator.py`。
@@ -16,7 +17,7 @@
 | 面 | 真实金额来源 | 运行位置 | 本次需做 |
 |---|---|---|---|
 | **微信支付（国内）** | `payment/config.py` → `TIER_PRICES["starter"]` × `CNY_PER_USD(7.2)` = **¥136.8** | 国内 VPS `111.230.197.4`：`/opt/vibedollar-pay`，服务 `vibedollar-pay` | 部署该文件 + 重启服务 |
-| **Creem（海外卡）** | **Creem Dashboard 上 starter variant 的定价**（代码只引用 `CREEM_VARIANT_STARTER_ID`，不决定金额） | Creem Dashboard + 境外 VPS `43.160.214.151` 的 `.env` | Dashboard 建 $19 variant → 更新 `.env` → 重启服务 |
+| **Creem（海外卡）** | **Creem Dashboard 上该产品的定价**（代码只引用 `CREEM_VARIANT_STARTER_ID`，不决定金额） | Creem Dashboard（产品 `prod_3catlYPg3oRQ17EOVsoMHw`） | **直接改原产品价 + 描述**（无需新建、无需改 .env、无需重启） |
 | **价格记录/校验常量** | `internal_api.py`（写 `subscriptions.plan_price_usd`）、`creem_payment/config.py`（网关校验/展示） | 境外 VPS `43.160.214.151`：`/opt/vibedollar/internal_api.py`、`/opt/vibedollar/creem_payment/` | 部署这两个文件（与 Creem `.env` 更新同窗口） |
 
 > 入口链路（防混淆）：官网 `account.html` → `POST https://mcp.vibedollar.net/pay/native` →
@@ -61,30 +62,76 @@ ssh <国内VPS> "sudo cp /opt/vibedollar-pay/config.py.bak_<TS> /opt/vibedollar-
 
 ---
 
-## 2. Creem（海外卡）—— Dashboard 操作步骤（owner 执行）
+## 2. Creem（海外卡）—— 直接改原产品，不用新建 ✅
 
-1. 登录 Creem Dashboard → **Products** → 找到 starter 订阅产品（当前 $39/mo）。
-2. 改价方式二选一（推荐新建，便于回滚与对账）：
-   - **A. 新建 variant**：在该产品下新建一个 **$19.00 / month** 的 variant，命名如 `starter-19`
-     （Creem 的 variant = 计费价格档，webhook 会把 variant 映射回 `metadata.plan="starter"`，
-     所以档位语义不变）。
-   - **B. 直接改价**：把现有 starter variant 的价格从 $39 改为 $19（简单，但历史订单对账时
-     无法区分新旧价 —— 建议记录改价时间）。
-3. 复制新 variant 的 **ID**（形如 `prod_xxx` / `var_xxx`，与现有 `CREEM_VARIANT_STARTER_ID` 同格式）。
-4. 交给 agent（或自行执行）更新境外服务配置：
-   ```bash
-   ssh vibedollar "sudo cp /opt/vibedollar/creem_payment/.env /opt/vibedollar/creem_payment/.env.bak_$(date +%Y%m%d_%H%M%S)"
-   # 把 CREEM_VARIANT_STARTER_ID 改成新 ID
-   ssh vibedollar "sudo sed -i 's|^CREEM_VARIANT_STARTER_ID=.*|CREEM_VARIANT_STARTER_ID=<新ID>|' /opt/vibedollar/creem_payment/.env"
-   ssh vibedollar "sudo systemctl restart vibedollar-creem && sleep 2 && systemctl is-active vibedollar-creem"
-   ```
+### 2.1 事实核对（2026-09-10 用 API 实地读取，只读）
+
+| 产品 | id | 当前价格 | 描述现状 |
+|---|---|---|---|
+| Starter | `prod_3catlYPg3oRQ17EOVsoMHw` | **3999 = $39.99** | 含 "470+ case library"、"800 leads/month, full detail view, knowledge/cases search" —— 全部失效 |
+| Pro | `prod_5G6rfLqcjaQjLp2p4hex21` | **7999 = $79.99** | 含 "3,000 leads/month"、"470+ case-study library"、"opportunity scanning" —— 全部失效 |
+| Wallet Topup | `prod_34k6c7iTFIWhDY6qwZs2Ic` | 100 = $1（PWYW 最低额，用户自填 $1–$200） | 含 "vibe_reddit over-quota calls at $0.05 per call" —— 旧工具名+旧计价 |
+| Welcome Credit | `prod_3MdxdeZPu0L3mMLoDxeZOn` | 100 | **产品已取消（2026-08-30 入口禁）**，描述还是乱码（`1.00∗∗paymentounlocka∗∗…`）→ 建议**归档** |
+
+> ⚠️ 顺带查出的历史偏差：站点一直写 `$39/mo`，而 Creem 实收 **$39.99**；Pro 写 `$79`，实收 **$79.99**。
+> 改价时正好一次对齐：Starter 设 **1900**（$19.00），Pro 建议一并设 **7900**（$79.00）——否则继续多收 0.99。
+
+### 2.2 结论：**改原产品即可，不要新建**
+
+Creem 官方 `PATCH /v1/products/{id}` 的说明原文：*"Only supplied fields change; **a price change mints a new default price**."*
+→ 在原产品上改价，Creem 内部生成新的 default price，**产品 id 不变**，因此：
+
+- `CREEM_VARIANT_STARTER_ID` **不用改**、`vibedollar-creem` **不用重启**、我们的 checkout 代码零改动；
+- 历史交易仍引用旧价（对账轨迹保留，比"新建产品"更好）；
+- 同一产品对象上还能顺手改 **description / name**（`UpdateProductRequestEntity` 支持 `name`/`description`/`price`）。
+
+**老订阅用户不受影响**：product 改价只作用于**新结账**；已存在订阅的价格是逐订阅记录的
+（Dashboard → 该订阅 → "Modify Subscription" 可单独改）。降价场景下这是好事——不必退款、不必通知。
+
+### 2.3 Dashboard 操作（owner）
+
+1. Creem Dashboard → **Products** → `Starter` → Edit：
+   - **Price** 改为 **19.00 USD / month**（即 1900 cents）；
+   - **Description** 换成下面 §2.4 的新文案；
+   - Save。
+2. 同页 → `Pro`：价格改 **79.00**（可选，见 §2.1 偏差说明）+ 换描述。
+3. 同页 → `vibedollar Wallet Topup`：换描述（去掉 `vibe_reddit` / `$0.05 per call`）。
+4. 同页 → `Welcome Credit` → **Archive**（入口早已禁用）。
 5. 冒烟：`curl -s -X POST https://mcp.vibedollar.net/creem/checkout -H 'Content-Type: application/json'
-   -d '{"api_key":"<测试key>","plan":"starter"}'` → 返回 `url`；打开该链接确认 Creem 结账页显示
-   **$19.00/mo**（不付款，直接关掉）。
+   -d '{"api_key":"<测试key>","plan":"starter"}'` → 打开返回的 `url`，确认结账页显示 **$19.00/mo** 与新描述（不付款，关掉即可）。
+
+> 也可以用 API 做（改价 + 改描述 + 归档一次完成）：
+> ```bash
+> curl -X PATCH https://api.creem.io/v1/products/prod_3catlYPg3oRQ17EOVsoMHw \
+>   -H "x-api-key: $CREEM_API_KEY" -H 'Content-Type: application/json' \
+>   -d '{"price":1900,"description":"<新描述>"}'
+> curl -X DELETE https://api.creem.io/v1/products/prod_3MdxdeZPu0L3mMLoDxeZOn -H "x-api-key: $CREEM_API_KEY"
+> ```
+> **是否由 agent 代跑，等 owner 确认**（属改生产支付配置）。
+
+### 2.4 新描述文案（可直接粘贴）
+
+**Starter：**
+```
+Demand-discovery data for indie developers, delivered as a remote API over the Model Context Protocol (MCP). Describe your product once and vibedollar continuously collects candidate leads from public Reddit discussions — posts and comments with the author, the full text, a system reference score and the reason it matched. A lead is billed when you first claim it; scoring, re-reading and exporting are free. Starter includes 5,000 claimed leads per month (1,000/day), then $5 per 1,000 extra from wallet credit. BYOK — no LLM dependency; relevance judging runs on your own model.
+```
+
+**Pro：**
+```
+Everything in Starter, scaled up. 30,000 claimed leads per month (3,000/day) from public Reddit discussions — posts and comments with author, full text, system reference score and match reason — then $3.50 per 1,000 extra from wallet credit. A lead is billed when you first claim it; scoring, re-reading and exporting are free. Delivered as a remote API over the Model Context Protocol (MCP). BYOK — no LLM dependency; relevance judging runs on your own model.
+```
+
+**Wallet Topup：**
+```
+Top up your vibedollar wallet credit — used for leads claimed beyond your monthly allowance ($5 per 1,000 on Starter, $3.50 per 1,000 on Pro). Credit never expires. Choose any amount between $1 and $200 — pay what you want.
+```
+
+> 文案红线（见 `docs/public-copy-redline-checklist.md`）：不再提案例库数量（470+/480+ 禁写）、
+> 不再提 knowledge/cases 工具（已从 API 移除）、不再用 "over-quota per call / pay-per-outcome" 措辞。
 
 ---
 
-## 3. 境外两个常量文件（agent 执行，与 §2.4 同窗口）
+## 3. 境外两个常量文件（agent 执行，与 §2 同窗口）
 
 ```bash
 # 备份
