@@ -96,11 +96,31 @@ goal check/perceive 段已改; `vibe_sub_health` 行 / 健康语义表 / 示例�
 "claim allowance")、`site/app.html`(`#healthDesc`)、`terms.html`§3、对比页(JSON+模板+重生成)
 → **B4/B5/B6/B7/B8/B10/B12/B13/B14 完成**。
 
-### 剩余
-- **A2** `SKILL.zh-CN.md` 余下段落; **A7** `references/use-cases*.md` 口径核对;
-  **A8** `SKILL-DESIGN-GUIDE.md` 加注。
-- **C1** `docs/mcp-service-guide.md`(仍是 v1.5 `$0.05/条` + Starter 500);
-  **C2** `docs/public-copy-redline-checklist.md`; **C4** `docs/marketing/*` 叙事。
-- **支付平台改价** (Creem + 微信 Starter $39 → $19 / ¥136.8) —— 非文案动作, 需 owner 执行或提供流程。
-- 小项: `site/js/app.js` 词优化 prompt 里 delivered 口径措辞复核。
+### 批④ (本轮续做) — 全仓复扫发现的问题与处理
+
+原清单只覆盖了 20+ 文件, 本轮对 `site/` + `publish/` + 根 `README.md` + `docs/` 做全量复扫,
+又查出 7 项**清单外的对外错误**(F1–F7):
+
+| 项 | 问题 | 处理 |
+|---|---|---|
+| F1 | **根 `README.md`**(公开仓库首页) 仍是旧叙事: "评分通过的才计费(按效果付费)"、"候选线索免费"、`vibe_leads` 成本"免费"、`free 档 30 条/月 demo`、`$39/$79` | 已改 claim 口径(§一/§二/§三 计费段、工具表成本列、状态段) |
+| F2 | **`docs/mcp-service-guide.md`** v1.5 (2026-08-13) 整体过时: `vibe_reddit`/`vibe_knowledge`(均已不存在)、`$0.05/条`、`free 30 条/月`、`Starter $39/500 或 800`、`60/120 req/min` | **全文重写为 v3.0** (31 个工具按 `mcp_server.py` 签名核对; claim 计费 + 日上限 + 钱包 + 公平使用; 支付/评估/FAQ/取消/红线) |
+| F3 | **`$1 Welcome Credit` 仍在对外文档宣传**, 但该入口 **2026-08-30 已取消**(`docs/cancel-welcome-credit-plan-20260830.md`; `payment/order_service.py` 拒 `tier=welcome_credit`; 站点三档卡已无此卡) | 已从 skill 仓库 `README.md`/`README.zh-CN.md`/`references/billing.zh-CN.md` 移除(含支付表与 `plan=` 枚举); 站点 `upgrade-success.html`/`js/account.js` 的价格映射**保留**(兼容存量 ¥0.01 订单回执), 但不再对外露出 |
+| F4 | **限流数字错误**: 公开文档写 `30/60/120 req/min`, 代码实为 `_RATE_LIMIT={free:5,starter:10,pro:20}` / 60s(`mcp_server.py` L359-360) | 已改 `site/pricing.html`(4 处) + skill 仓库 `README.md`/`README.zh-CN.md`/`references/billing.md`/`billing.zh-CN.md` → 5/10/20 req/min |
+| F5 | `docs/public-copy-redline-checklist.md`: "允许"项仍含"评分通过才计费/候选免费"; 定价示例 `Starter $39/800` | 已改(§1.5 行 + 新增 **§1.6 计费口径专项** 可公开/禁写/权威口径) |
+| F6 | `docs/marketing/competitor-analysis-vibedollar-20260830.md`: "按相关线索付费=赛道唯一"叙事 + `$39/800/$0.05` | 已加顶部 banner + §〇/§一/§三/§四 相关段落按新口径改写(竞品价格与能力对比保留) |
+| F7 | `site/js/app.js` 词优化 prompt 里 `rejected=... at claim` 措辞不准(拒绝发生在评分, 不是领取) | 已改 `at scoring` |
+
+**历史文档处理原则**: `docs/` 下带日期的设计/评审/快照类文档(如 `vibedollar-feature-inventory.md`
+(2026-08-14)、`v3.1-product-design.md`、`review-*.md`、`docs/archive/**`、`docs/marketing/old/**`)
+**保持原样**——它们是当时状态的历史记录, 逐份改写会抹掉审计轨迹; 判断"当前口径"一律以
+`docs/billing-spec-20260910.md` + 本清单 + `docs/mcp-service-guide.md`(v3.0) 为准。
+
+### 仍未闭环 (非文案)
+- **支付平台改价**: Creem + 微信的 Starter 价格仍是 **$39 / ¥280.8**, 需改为 **$19 / ¥136.8**
+  ——不改进, 用户在支付页看到的金额与官网不符。需 owner 在 Creem Dashboard / 微信商户侧操作,
+  或提供流程由我执行。
+- **站点发布**: `site/**` 改动需部署到生产站点后才对用户生效(仓库改动 ≠ 线上生效)。
+
+
 

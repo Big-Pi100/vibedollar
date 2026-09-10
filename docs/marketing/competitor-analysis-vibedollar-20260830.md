@@ -1,5 +1,17 @@
 # vibedollar 深度竞品分析（2026-08-30——完成版）
 
+> ⚠️ **2026-09-10 口径更新（本文主体为历史分析，勿按旧价/旧叙事对外）**
+> 计费模型已改为**按账号合计的"首次领取候选条目"计费**（服务端可核验），
+> 旧的"按相关线索付费 / pay-per-outcome"叙事**已废弃**——评分在用户自己的 LLM 上做，
+> 服务端无法核验，因此不能作为计费口径。
+> 新价：Free $0 1,000 条/月(+1,000/日) · **Starter $19/mo 含 5,000 条**，超出 **$5/千条** ·
+> **Pro $79/mo 含 30,000 条**，超出 **$3.50/千条**；评分/重复查看/导出免费；
+> 日上限超出顺延次日；公平使用入库上限 free 5k / starter 25k / pro 50k 条/日（不计费）。
+> 权威口径见 `docs/billing-spec-20260910.md`；对外文案清单与进度见
+> `docs/billing-public-copy-inventory-20260910.md`。
+> 下文 §〇/§一 的"按相关线索付费=赛道唯一"与 $39/800/$0.05 等数字**均已失效**，
+> 竞品价格与能力对比部分仍然有效。
+
 > 目标: 9+ 竞品能力 vs vibedollar 深度对比（3 子代理研究 + 一手官网抓取 + 信号反推）
 > 方法: 子代理① Reddit 监控类 / ② lead gen 类 / ③ AI 可见度类 + 直接抓取
 > 状态: 完成——三路研究全部闭环
@@ -11,10 +23,10 @@
    竞品要么是关键词提醒（F5Bot/Syften——被动监控"谁提你"）、
    要么已关停（GummySearch）、要么极小（Linkeddit $1K MRR 在售/
    Apify 2 用户）、要么供应商 AI 评分（RedLeads/reddapi）
-✅ 差异化三件套赛道唯一: 语义匹配 + 用户 LLM 自评（BYOK）+
-   按相关线索付费（全部竞品都是订阅/用量/买断制）
-✅ "按相关线索付费"是核心对外叙事（GummySearch 之死 + LeadSleuth
-   弃 Reddit = Reddit API 成本实证——vibedollar 把风险转嫁用户侧）
+✅ 差异化三件套赛道唯一（2026-09-10 修正）: 语义匹配 + 用户 LLM 自评（BYOK）+ MCP 交付,
+   计费按**首次领取条目**（服务端可核验; 竞品多为订阅/用量/买断制）
+⚠️ ~~"按相关线索付费"是核心对外叙事~~ **已废弃 2026-09-10**（GummySearch 之死 +
+   LeadSleuth 弃 Reddit 的行业成本实证仍成立, 但不能再表述为"只为相关线索付费"）
 ✅ GEO 延伸机会: 不做"又一个 Peec"——主打"Reddit 真实问题 →
    官网内容策略 → AI 可见度"闭环（纯监测工具没有的词表来源）
 ✅ 黑名单纠正: RankedByAI/Scalestack/Zyncli/Nektr 均非 Reddit
@@ -27,12 +39,13 @@
 ```
 定位: Reddit 需求发现/lead gen——"find customers on Reddit"
 核心机制: 产品描述 → 语义匹配（免维护词表）→ 候选帖（帖主+原话）
-         → 用户自己 LLM 评分 → 只按相关线索付费
+         → 用户自己 LLM 评分（免费）→ 领取候选条目时计费
 工具（15 个 MCP）: vibe_subscribe/leads/submit_score/delivered/
          mark_leads/list_subs/score_discuss/set_notify + 注册类
-定价: Starter $39/mo 800 线索 | Pro $79/mo 3000 线索 | Wallet $0.05/条
+定价 (2026-09-10 现行): Free $0 1,000/月 | Starter $19/mo 含 5,000 条 | Pro $79/mo 含 30,000 条
+         | 超出 $5 / $3.50 每千条（钱包）
 交付: 远程 MCP（mcp.vibedollar.net——AI Agent 可调用）
-差异化候选: ① 语义匹配非关键词 ② BYOK 自评（按效果付费）
+差异化候选: ① 语义匹配非关键词 ② BYOK 自评（评分免费, 计费在领取）
            ③ MCP 交付（Agent 原生）④ 数据用法延伸（访谈/首100/SEO-GEO）
 ```
 
@@ -41,7 +54,7 @@
 | 竞品 | 核心定位 | 机制 | 定价 | 2026 现状 | 与 vibedollar 关系 |
 |---|---|---|---|---|---|
 | **F5Bot** | Reddit/HN/Lobsters 关键词提醒 | 自定关键词→邮件提醒 | 免费 | 活着（2017起, 430K 日提醒）| 纯监控非 lead gen——无语义匹配/无评分 |
-| **Syften** | 18+ 平台关键词提醒 | 自定关键词→邮件/Slack/API | 数十~$100+/月 | 活着（2019起）| 关键词范式——无 BYOK/无按线索付费 |
+| **Syften** | 18+ 平台关键词提醒 | 自定关键词→邮件/Slack/API | 数十~$100+/月 | 活着（2019起）| 关键词范式——无 BYOK/无按领取量计费 |
 | **GummySearch** | Reddit 市场研究 | 关键词+社区分析 | $49-249/月（关停前）| **已关停 2025-11-30**（Reddit API 成本+订阅制不可持续）| 市场真空（KWatch/Needle 等瓜分）|
 | **Brand24** | 通用品牌监听 | 多源监听 | $199-599/月 | 活着 | Reddit 仅一源——无语义匹配/自评 |
 | **Mention** | 通用品牌监听 | 多源监听 | $49+/月 | 活着 | 同上 |
@@ -63,24 +76,28 @@
 
 ## 三、核心洞察（子代理①②确认）
 
+> ⚠️ 本节 ① ② ④ ⑤ 的计费表述为 **2026-08-30 旧口径**，2026-09-10 已改（见顶部 banner）：
+> 计费单位从"评分相关"改为"**首次领取的候选条目**"，"按相关线索付费=赛道唯一"不再成立。
+> ③（BYOK 用户自评）与 ⑥（赛道玩家规模）结论仍有效。
+
 ```
 ① 组合空白确认（最重要的差异化结论）: 全部竞品无人同时具备
-   vibedollar 三件套:
-   语义匹配（按产品描述）+ 用户 LLM 自评（BYOK）+ 按相关线索付费
+   vibedollar 三件套（2026-09-10 修正后）:
+   语义匹配（按产品描述）+ 用户 LLM 自评（BYOK, 评分免费）+ 按领取条目计费
    + MCP 交付
-② "按相关线索付费"（$39/$79）——赛道内唯一
-   （全部竞品都是订阅/用量/买断制——F5Bot 免费/Syften 订阅/
-     RedLeads 订阅买断/Linkeddit 订阅/reddapi 分层/Apify 用量）
+② ~~"按相关线索付费"（$39/$79）——赛道内唯一~~ 【已废弃 2026-09-10】
+   新口径: 竞品多按监控面/席位/条数固定订阅; vibedollar 按服务端可核验的
+   **领取条目**计费（$19 含 5,000 条; 超出 $5/千条）, 评分与重复查看免费
 ③ "用户自评（BYOK 自带 LLM 评分）"——无竞品
    （所有竞品都是供应商 AI 出结论——RedLeads 98% Match/
      reddapi 语义向量/LeadsFromURL 评分——只有 vibedollar 让你
      自己的 LLM 判定"是否你客户"）
 ④ MCP 已成标配叙事（Linkeddit 主打 MCP/reddapi/Apify/LeadSleuth
-   都有）——vibedollar 需把"MCP 原生 + 按效果付费 + BYOK"三者绑定
+   都有）——vibedollar 需把"MCP 原生 + 评分免费 + 按领取量计费"三者绑定
 ⑤ Reddit 数据源成本风险实证: LeadSleuth 已退出 Reddit 扫描源
    （当前 HN/Bluesky/GitHub/Dev.to——Reddit 成本不可持续）——
-   vibedollar 的按线索付费模型把风险转嫁（采集成本 vibedollar 承担,
-   用户按相关线索付）——核心对外叙事 + 定价需算清成本
+   旧"按线索付费转嫁成本"论证已随改版失效; 新模型按入库量兜底
+   （条款级公平使用上限）
 ⑥ 赛道拥挤但玩家都很小（Linkeddit ~$1K MRR 在售/Apify actor 2 用户）
    ——进入窗口仍开放
 ```
@@ -105,7 +122,7 @@ LeadSleuth（leads.zalize.com——ZALIZE 旗下）:
 
 RedLeads（redleads.app）:
   - 纯 Reddit 意图情报——"Find your first 100 users on Reddit"
-  - 供应商 AI 评分+草稿; 订阅/买断制（非按效果付费）; 无 MCP 宣传
+  - 供应商 AI 评分+草稿; 订阅/买断制（非按领取量计费）; 无 MCP 宣传
 
 Linkeddit:
   - 全栈 Reddit 营销平台; Pro $49/Compete $99; 内置购买意图评分
@@ -157,11 +174,14 @@ Linkeddit:
 ## 四、战略建议（综合三路研究）
 
 ```
-① 主定位（对外叙事）: "Reddit lead gen——按相关线索付费"
-   - 全部竞品订阅/用量/买断 → vibedollar 唯一按效果付费
-   - GummySearch 之死 + LeadSleuth 弃 Reddit = 行业成本实证 →
-      "我们承担采集成本, 你只按相关线索付"
-② 差异化绑定: "MCP 原生 + 按效果付费 + BYOK" 三者一起讲
+① 主定位（对外叙事）: **2026-09-10 改版** —— "先把人找出来, 按领取量付费"
+   - 旧叙事"按相关线索付费 / 唯一按效果付费"已废弃: 评分在用户 LLM 上做,
+     服务端不可核验, 不能作为计费承诺 (见本文顶部 banner + billing-spec)
+   - 新叙事主轴: 供给侧可核验的**搜索面 + 领取额度**（你监控多少 sub/词由你定,
+     服务端不按监控面收费也不做用量诱导）; 计费单位 = 账号合计的首次领取候选条目
+   - 竞品对照仍成立: 多数竞品按"监控面/席位/条数"收固定订阅费; vibedollar
+     把入口价拉到 $19/5,000 条, 且评分不收钱
+② 差异化绑定: "MCP 原生 + BYOK 评分免费 + 按领取量计费" 三者一起讲
    （MCP 已成标配——单讲 MCP 无差异; 绑定后无人能抄）
 ③ GEO 延伸: 不做"又一个 Peec/Profound/Otterly"（拼监测深度拼不过）
    → 主打 "Reddit 真实问题 → 官网内容策略 → AI 可见度" 闭环
@@ -170,8 +190,10 @@ Linkeddit:
    → 定价 $49-149/月 add-on（$29 Otterly 与 €85 Peec 之间空档）
 ④ 黑名单修正: 竞品监控清单应更新——真正同类 = GummySearch/Reddibee/
    replyagent/reddapi/Linkeddit（非 RankedByAI/Scalestack/Zyncli/Nektr）
-⑤ 风险: Reddit API 成本（LeadSleuth 弃源实证）——按线索付费模型
-   已转嫁, 但需监控成本结构（采集成本 vs 收入）
+⑤ 风险: Reddit API 成本（LeadSleuth 弃源实证）——旧"按线索付费转嫁成本"
+   的论证随计费口径改版失效; 新模型下成本侧要盯**入库量**（采集成本随
+   监控面线性增长, 而收入按领取量), 已加条款级公平使用上限
+   (free 5k / starter 25k / pro 50k 条/日) 兜底。
 ```
 
 ## 五、来源

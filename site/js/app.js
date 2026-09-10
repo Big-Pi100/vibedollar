@@ -1743,7 +1743,7 @@
             '(query=searches, hit=posts matched, pooled=leads pooled, ' +
             'avgScore=downweight, delivered=delivered leads, invalid=leads ' +
             'marked invalid after delivery, rejected=leads judged irrelevant at ' +
-            'claim, invalidSample=typical invalid reason), propose:\n' +
+            'scoring, invalidSample=typical invalid reason), propose:\n' +
             '"add" = new keywords that would catch DEMAND the list misses — ' +
             'derive ONLY from the sd fields; BAN umbrella/generic category terms ' +
             '(e.g. "aso tools", "app marketing") that match general chatter or ' +
