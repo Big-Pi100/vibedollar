@@ -37,6 +37,7 @@ import sys as _sys
 import os as _os
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from vibedollar_v2.pipeline.db import db_conn
+from vibedollar_v2.subname import norm_sub  # 2026-09-10: sub 名归一化 (修 lstrip("r/") BUG)
 import re
 import secrets
 import sqlite3
@@ -2286,7 +2287,7 @@ def vibe_search_probe(
         conn.close()
     if not query or not query.strip():
         return _err("query 不能为空", "provide the keyword/phrase to probe")
-    subs = [s.lstrip("r/").strip() for s in (subreddits or []) if s and s.strip()][:5]
+    subs = [norm_sub(s) for s in (subreddits or []) if s and s.strip()][:5]
     if not subs:
         return _err("subreddits 不能为空", "provide 1-5 target subreddits")
     if not _PROBE_SEM.acquire(timeout=1):
@@ -2478,7 +2479,7 @@ def vibe_sub_list_update(
           needs_pull (不在池 — 后续服务器批量取货, 见 sub_pull 队列)。
     """
     key = _require_auth(headers)
-    subs = [str(s).strip().lstrip("r/") for s in (subs or []) if s and str(s).strip()]
+    subs = [norm_sub(s) for s in (subs or []) if s and str(s).strip()]
     # 去重 (大小写不敏感 — sub 名大小写语义相同)
     seen: set[str] = set()
     uniq: list[str] = []
@@ -2646,7 +2647,7 @@ def vibe_sub_catalog(
                 merged = {k: v for k, v in merged.items()
                           if any(t in k.lower() for t in terms)}
                 for c in cat:
-                    s = str(c["sub"]).lstrip("r/")
+                    s = norm_sub(c["sub"])
                     e = merged.setdefault(s, {"sub": s, "delivered": 0})
                     e.setdefault("stock",
                                  "in_pool" if s.lower() in pool else "needs_pull")

@@ -19,6 +19,7 @@ CLI: python -m vibedollar_v2.v3_scheduler --once / --pipeline / --fresh-kw /
 """
 import os
 from vibedollar_v2.pipeline.db import db_conn
+from vibedollar_v2.subname import norm_sub  # 2026-09-10: sub 名归一化 (修 lstrip("r/") BUG)
 import sys
 import time
 from pathlib import Path
@@ -181,7 +182,7 @@ def run_pipelines(cfg) -> dict:
                 _n_fb = 0
                 for _sub, _n in (pd_r.get("by_sub") or {}).items():
                     try:
-                        feedback.record_sub(_sub.lstrip("r/"), _n,
+                        feedback.record_sub(norm_sub(_sub), _n,
                                             pool_empty=False)
                         _n_fb += 1
                     except Exception:  # noqa: BLE001 — 单 sub 回馈失败跳过

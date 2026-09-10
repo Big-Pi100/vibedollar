@@ -27,6 +27,7 @@ import time
 from pathlib import Path
 
 from vibedollar_v2.pipeline.db import db_conn
+from vibedollar_v2.subname import norm_sub  # 2026-09-10: sub 名归一化 (修 lstrip("r/") BUG)
 
 ROOT = Path(__file__).parent.parent.parent
 
@@ -83,7 +84,7 @@ def pending_posts(limit: int = BATCH_POSTS,
             continue
         seen.add(pid)
         out.append({"post_id": pid, "url": r[0],
-                    "sub": str(r[1] or "").lstrip("r/"),
+                    "sub": norm_sub(r[1]),
                     "title": r[2] or ""})
         if len(out) >= limit:
             break

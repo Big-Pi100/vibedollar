@@ -9,6 +9,7 @@
 """
 import os
 from vibedollar_v2.pipeline.db import db_conn
+from vibedollar_v2.subname import norm_sub  # 2026-09-10: sub 名归一化 (修 lstrip("r/") BUG)
 import sqlite3
 import time
 from pathlib import Path
@@ -57,7 +58,7 @@ def record_top_kws(sub: str, kw: str) -> None:
     """命中帖入池时记录 (sub, kw) 关联: top_kws 追加去重 (限 20)。"""
     if not sub or not kw:
         return
-    sub = sub.lstrip("r/")
+    sub = norm_sub(sub)
     c = _conn()
     try:
         row = c.execute("SELECT top_kws FROM sub_feedback WHERE sub=?", (sub,)).fetchone()

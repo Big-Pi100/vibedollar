@@ -11,6 +11,7 @@
 """
 import os
 from vibedollar_v2.pipeline.db import db_conn, is_pg
+from vibedollar_v2.subname import norm_sub  # 2026-09-10: sub 名归一化 (修 lstrip("r/") BUG)
 import re
 import sqlite3
 import time
@@ -199,7 +200,7 @@ def upsert_posts(posts: list[dict]) -> int:
     try:
         for p in posts:
             pid = _post_id(p)
-            sub = (p.get("subreddit") or p.get("sub") or "").lstrip("r/")
+            sub = norm_sub(p.get("subreddit") or p.get("sub"))
             # 2026-08-20 6.2 修复: 词搜入库 sub 常空 → 从 url /r/<sub>/ 提取
             if not sub and p.get("url"):
                 m = re.search(r"/r/([A-Za-z0-9_]+)", p.get("url") or "")
@@ -734,11 +735,11 @@ def fts_match(query: str, sub: str | None = None,
         if subs:
             marks = ",".join(["%s"] * len(subs))
             _sql += f" AND LOWER(p.sub) IN ({marks})"
-            _args += [s.lstrip("r/").lower() for s in subs]
+            _args += [norm_sub(s).lower() for s in subs]
         elif sub:
             # 兼容带/不带 r/ 前缀 (anchor_subs 多来源格式不一)
             _sql += " AND p.sub = %s"
-            _args.append(sub.lstrip("r/"))
+            _args.append(norm_sub(sub))
         if mode == "phrase":
             if limit is not None:
                 _sql += " ORDER BY p.score DESC LIMIT %s"
@@ -769,10 +770,10 @@ def fts_match(query: str, sub: str | None = None,
         if subs:
             marks = ",".join(["?"] * len(subs))
             sql += f" AND LOWER(p.sub) IN ({marks})"
-            args += [s.lstrip("r/").lower() for s in subs]
+            args += [norm_sub(s).lower() for s in subs]
         elif sub:
             sql += " AND p.sub = ?"
-            args.append(sub.lstrip("r/"))
+            args.append(norm_sub(sub))
         if limit is not None:
             sql += f" ORDER BY p.score DESC LIMIT {int(limit)}"
         return [dict(zip(["post_id", "sub", "title", "body", "score", "created_utc", "url"], r))
@@ -831,7 +832,7 @@ def upsert_comments(comments: list[dict]) -> int:
                 "INSERT OR IGNORE INTO comment_store "
                 "(comment_id, post_id, sub, author, body, url, kw, score, fetched_at) "
                 "VALUES (?,?,?,?,?,?,?,?,?)",
-                (cid, post_id, (cm.get("subreddit") or "").lstrip("r/"),
+                (cid, post_id, norm_sub(cm.get("subreddit")),
                  cm.get("author") or "", body, cm.get("permalink") or "",
                  cm.get("kw") or "", 0, now))
             if cur.rowcount:
@@ -876,10 +877,10 @@ def fts_match_comments(query: str, sub: str | None = None,
             if subs:
                 marks = ",".join(["%s"] * len(subs))
                 _sql += f" AND LOWER(cs.sub) IN ({marks})"
-                _args += [s.lstrip("r/").lower() for s in subs]
+                _args += [norm_sub(s).lower() for s in subs]
             elif sub:
                 _sql += " AND cs.sub = %s"
-                _args.append(sub.lstrip("r/"))
+                _args.append(norm_sub(sub))
             if limit is None:
                 _sql += " ORDER BY cs.comment_id"   # 确定性 (score 恒 0 无排序意义)
             else:
@@ -896,7 +897,7 @@ def fts_match_comments(query: str, sub: str | None = None,
         if subs:
             marks = ",".join(["?"] * len(subs))
             sql += f" AND LOWER(cs.sub) IN ({marks})"
-            args += [s.lstrip("r/").lower() for s in subs]
+            args += [norm_sub(s).lower() for s in subs]
         elif sub:
             sql += " AND cs.sub = ?"
             args.append(sub)

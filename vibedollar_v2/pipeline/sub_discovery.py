@@ -32,6 +32,7 @@ import time
 from pathlib import Path
 
 from vibedollar_v2.pipeline.db import db_conn
+from vibedollar_v2.subname import norm_sub  # 2026-09-10: sub 名归一化 (修 lstrip("r/") BUG)
 
 ROOT = Path(__file__).parent.parent.parent
 
@@ -124,7 +125,7 @@ def _catalog_candidates(desc: str) -> list[dict]:
     if not terms:
         return []
     hits = post_store.catalog_search(terms, limit=CATALOG_TOP)
-    return [{"sub": str(h["sub"]).lstrip("r/"), "src": "catalog",
+    return [{"sub": norm_sub(h["sub"]), "src": "catalog",
              "matched": h.get("matched", 0),
              "num_posts": h.get("num_posts", 0)} for h in hits]
 

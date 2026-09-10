@@ -23,6 +23,7 @@ ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT))
 
 from vibedollar_v2.pipeline.db import db_conn  # noqa: E402
+from vibedollar_v2.subname import norm_sub  # noqa: E402 — 2026-09-10: sub 名归一化
 
 CAP_DEFAULT = 20
 
@@ -67,7 +68,7 @@ def main() -> None:
                 cur = conn.execute(
                     "INSERT OR IGNORE INTO product_sub_list "
                     "(sub_id, sub, added_at, source) VALUES (?,?,?,?)",
-                    (sid, str(sub).lstrip("r/"), now, "backfill"))
+                    (sid, norm_sub(sub), now, "backfill"))
                 if cur.rowcount:
                     added += 1
                     got.append(f"{sub}(d{n_del})")

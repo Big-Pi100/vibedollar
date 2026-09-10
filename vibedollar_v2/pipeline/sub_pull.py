@@ -12,6 +12,7 @@ sub 自适应拉取频率 + 三态废止机制 (active/paused/retired):
 """
 import json
 from vibedollar_v2.pipeline.db import db_conn
+from vibedollar_v2.subname import norm_sub  # 2026-09-10: sub 名归一化 (修 lstrip("r/") BUG)
 import os
 import sqlite3
 import time
@@ -111,7 +112,7 @@ def ensure_sub(sub: str) -> dict:
     (2026-08-19 review 修复): INSERT OR REPLACE → INSERT OR IGNORE —
     已 active 的 sub 保留原 current_interval (防每次 ensure 重置自适应收敛值;
     daily 换血/词搜发现的重复 ensure 不再破坏收敛)。"""
-    sub = sub.lstrip("r/")
+    sub = norm_sub(sub)
     c = _conn()
     try:
         now = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -155,7 +156,7 @@ def enqueue_bulk_pull(sub: str, req_sub_id: int = 0, days: int = 7) -> dict:
     (failed 重试 / done 若换 days 更深的窗口如 7→90 也重拉补历史)。
     触发: vibe_sub_list_update 列出 needs_pull sub; reserve_sync 升 deep。
     """
-    sub = (sub or "").strip().lstrip("r/")
+    sub = norm_sub(sub)
     if not sub:
         return {"ok": False, "err": "empty"}
     c = _conn()
@@ -393,7 +394,7 @@ def _sub_commitment_map(c, subs: list[str], now_str: str = "") -> dict[str, int]
             list(subs)).fetchall()
         sub_to_sids: dict[str, set[int]] = {}
         for sr, sid in rows:
-            s = (sr or "").lstrip("r/")
+            s = norm_sub(sr)
             if s in gap:
                 sub_to_sids.setdefault(s, set()).add(sid)
         if not sub_to_sids:

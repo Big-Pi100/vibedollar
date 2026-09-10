@@ -13,6 +13,7 @@
 """
 import json
 from vibedollar_v2.pipeline.db import db_conn
+from vibedollar_v2.subname import norm_sub  # 2026-09-10: sub 名归一化 (修 lstrip("r/") BUG)
 import os
 import sqlite3
 import time
@@ -259,7 +260,7 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     #    空清单 = agent 尚未定搜索面 → 跳过本轮 (等 vibe_sub_list_update)。
     c0 = _conn()
     try:
-        subs = [str(r[0]).lstrip("r/") for r in c0.execute(
+        subs = [norm_sub(r[0]) for r in c0.execute(
             "SELECT sub FROM product_sub_list WHERE sub_id=?", (sub_id,)).fetchall()]
     finally:
         c0.close()
@@ -359,7 +360,7 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str],
         for p in posts:
             sc = int(p.get("score") or 0)
             _kw = p.get("kw") or ""
-            _psub = (p.get("sub") or "").lstrip("r/")
+            _psub = norm_sub(p.get("sub"))
             if _psub:
                 per_sub_matched[_psub] = per_sub_matched.get(_psub, 0) + 1
             if _kw:
