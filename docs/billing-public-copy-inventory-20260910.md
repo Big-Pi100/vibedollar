@@ -152,6 +152,33 @@ goal check/perceive 段已改; `vibe_sub_health` 行 / 健康语义表 / 示例�
   | `internal_api.py` / `creem_payment/config.py` 定价常量 | 代码已改 (**未部署**) | 境外 VPS, 我有访问; 与 Creem env 更新同一窗口部署最干净(避免 `plan_price_usd` 记录与实收不一致) |
 
 
+### 批⑥ (owner 指正"表述"后) — 句式级旧叙事的最后一轮清理
+
+owner 指出定价页标题"为你真正领取的线索付费 / Pay for the leads you actually take"仍带旧味
+→ 以此为线索做**全站句式普查**（中英两侧 + i18n 静态默认值 + 工作台文案），查出并修掉：
+
+| 位置 | 旧 | 现 |
+|---|---|---|
+| `pricing.html` 标题（静态默认 + i18n 两条） | "Pay for the leads you actually take." / "为你真正领取的线索付费。" | "Pay per lead you claim." / "按领取的线索计费。" |
+| **`about.html` `ab.whyc`** ⚠️ 与计费模型**直接矛盾** | "you only pay for leads that you judge relevant" / "只有你判定为相关的线索才付费。" | "a lead is billed when you claim it, and judging whether it is relevant costs nothing" / "线索在你领取时计费，判断它是否相关不花钱。" |
+| **`app-texts.js` 工作台 3 处** ⚠️ 同样说"评分相关即计费" | `eng.autoHint` "相关 → 自动提交**并计费**进交付" · `eng.hint` "…**与计费绑定**…相关 → 自动提交**计费**" · `recycle.relHint` "相关线索自动提交**并计费**" | 全部改为"进交付 / 计费只在**领取**时发生，评分不花钱" |
+| `index.html` / `account.html` `*.pt2` | "We monitor & score relevant posts" / "我们持续监控并**评分相关帖子**"（暗示服务端替你定相关） | "We monitor continuously and pre-score candidates" / "我们持续监控并给你参考评分" |
+| "demo / 试用"口径（Free 是**正式档位** 1,000 条/月，不是试用） | pricing/index 页脚 "free demo · 1,000 leads/mo"、"免费试用"；llms.txt "1,000 leads/mo demo"；Free 卡 "For trying it out"、"先试用完整流程"；`about.cta`/`blog.cta`/博客正文 "Try it free / Try vibedollar free / 免费试用" | "Free 1,000 leads/mo · no card required"、"免费 1,000 条/月 · 无需绑卡"；llms "1,000 claimed leads/mo"；Free 卡 "1,000 leads/month — free forever"、"每月 1,000 条，永久免费"；CTA 统一 "Start free / 免费开始" |
+| `app.html` JS 版本 | `app-texts.js?v=20260910a` | `?v=20260910b` |
+
+**部署与核对**（2026-09-10 23:29–23:32）：
+- 17 个文件经 `scripts/deploy_site.sh` 上线（备份 `site.bak_20260910_232937.tar.gz`，md5 17/17 一致，
+  冒烟断言 `Pay per lead you claim` 通过）
+- 线上逐项断言 10/10 OK（**中英两侧字符串都核**，含 i18n 字典里的中文）
+- **21 个线上 URL 全站陈旧措辞扫描零命中**（含这次新增的 `judge relevant` / `并计费` / `评分通过` /
+  `免费试用` / `free demo` / `actually take` 等模式）
+- 另清理站点根目录两份无人引用的历史平铺副本 `/app.js`、`/app-texts.js`（`app.html` 只引用 `/js/…`；
+  两份都在 `site.bak_20260910_231153.tar.gz` 里，可回滚）
+
+> 附带发现并如实说明：`index.html`/`account.html` 的 `*.pt2` 与 `about.html` 的 `ab.whyc`
+> 属于**上几批漏掉的面**（前几批只扫了"价格数字 + 旧名词"，没扫"句式"）；本次以 owner 的
+> 指正为线索改为**句式级**扫描，才把它们捞出来。
+
 ### 仍未闭环 (非文案)
 - **微信网关改价**: `payment/config.py` 已改 (starter 19.0 → ¥136.8), 但需部署到国内 VPS
   (`/opt/vibedollar-pay`, 服务 `vibedollar-pay`)——本机无该机 SSH 权限。
