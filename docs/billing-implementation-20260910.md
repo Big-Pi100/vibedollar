@@ -70,3 +70,37 @@ python -m py_compile (4 文件)      → exit=0
   (回滚=删除 + 还原 mcp_server/assessment)。
 - 数据侧: 本批**不写历史数据**(只在领取时新增 `usage_log` 行); 如需回滚计费,
   按 `usage_log.ts` 时间范围可精确对账。
+
+## 7. 部署与线上验证 (2026-09-10 21:57 / 21:59 两轮)
+
+备份 `mcp_server.py.bak_20260910_215702`、`assessment.py.bak_20260910_215946` (第二轮) →
+scp (billing.py 新增 · assessment.py · mcp_server.py) → 服务端 `py_compile OK` →
+`systemctl restart mcp-server` → 双服务 active。
+
+| 验证项 | 结果 |
+|---|---|
+| `vibe_balance` | `billing_model=claimed_items_v1`; `claim_quota{month_used:3, month_limit:30000, over_price_per_1k:3.5, daily_used:3, daily_cap:3000, wallet_usd:0.05}` ✓ |
+| `vibe_leads`(limit=3) | `billing{claimed_batch:3, free_items:3, billable_items:0, charge_usd:0}` ✓ (额度内免费) |
+| **计费解耦证明** | 领取 3 条 → 评分这 3 条(irrelevant) → 再查 `vibe_balance`: `month_used` 仍 3、`wallet` 仍 0.05、`delivered_month` 增加 → **评分不再计费** ✓ |
+| `vibe_sub_health` #367 | `shortfall` / `supply_ceiling`; `projected_items_month 4,845` vs `commitment_remaining 29,997` (gap −25,152); `daily_need 1,499.8` vs `supply_per_day 188.1` ✓ |
+| `vibe_sub_health` #371 | `committed_ok` / `ok`; `projected_items_month 33,512` (gap +3,515) ✓ |
+| `claimed_month` 口径 | 两个订阅都显示 3 → 确认是**账号级**累计 (spec §1 账号合计) ✓ |
+
+### 评估口径修正 (2026-09-10 22:00, 第二轮部署)
+
+首版把"相关条数投影"与"领取条目额度"混比 (且 `line_per_day=2×(30000//30)=2000` 无意义)。
+修正为:
+- **主判据 = 候选条目**: `projected_items_month = 存量 + 日均供给 × 剩余天数` vs
+  `commitment_remaining = 月含领取额度 − 已领取` → `gap`/`status` (计费口径对齐);
+- **质量侧仅参考**: `projected_relevant_month = 条目投影 × 通过率`;
+- `gap_reason` = **瓶颈/风险归因** (与 status 解耦): `collecting` / `no_data` /
+  `supply_ceiling` / `capacity`(需求速度 > 每日上限) / `word_face`(相关率 < 15%) / `ok`;
+- 移除 `line_per_day` (旧公式产物)。测试重写: 交付评估 36 例 + 计费 40 例全绿。
+
+### 一个包装结论 (实测)
+
+pro 含 30,000 条/月 ≈ 需日均 1,500 条供给:
+- dog 5-sub 面: 188/天 → **填不满** (supply_ceiling) → 窄垂直客户用不完额度、也不会产生超额费;
+- SaaS 12-sub 面: 1,242/天 ≈ 33.5k/月 → **刚好填满** (committed_ok)。
+→ 即"30,000/月"约等于 12-15 个 SaaS 量级 sub 的月产出; 超大面才会触及超额计费。
+starter 5,000/月 ≈ 需 250/天 → 小面(dog 级)刚好、SaaS 级会迅速超额 → 升级动机明确。
