@@ -33,16 +33,22 @@ Key tools:
 - `vibe_submit_score` — score claimed leads with your own judgment (free): `relevant` moves it to your delivered list, `irrelevant` feeds back to improve future matching.
 - `vibe_delivered` / `vibe_get_delivered` — your delivered leads (scored relevant) for follow-up.
 - `vibe_mark_leads` — mark lead outcome (valid / invalid / contacted).
-- `vibe_balance` — check balance, tier, monthly lead allowance used, and daily delivery cap.
+- `vibe_balance` — check tier, both wallets (USD / CNY) and their per-1,000 overage rates, the selected settlement currency, monthly claim allowance used, and the daily delivery cap.
+- `vibe_set_currency` — choose the settlement currency (`usd` / `cny`; empty = automatic): which wallet leads beyond the allowance are charged from.
 - `vibe_sub_health` — per-subscription supply health and delivery assessment (can the current search face fill your allowance, plus the binding constraint).
 
-Billing: **a lead is billed when you first claim it** — scoring, re-reading and exporting are free. Free 1,000 leads/mo · Starter $19/mo (5,000 included, then $5 per 1,000) · Pro $79/mo (30,000 included, then $3.50 per 1,000). Daily delivery caps (Free/Starter 1,000, Pro 3,000) carry over to the next day — nothing is lost. No monthly allowance is sold to push usage: how many subreddits or keywords you track is entirely your call.
+Billing: **a lead is billed when you first claim it** — scoring, re-reading and exporting are free. Free 1,000 leads/mo · Starter $19/mo (5,000 included, then $5 per 1,000) · Pro $79/mo (30,000 included, then $3.50 per 1,000); China/WeChat prices are fixed at ¥99 and ¥399 per month. Beyond the allowance, overage comes from the wallet of your settlement currency: USD $5 / $3.50 per 1,000 (Creem top-ups, $1 paid = $1 credit) or CNY ¥25 / ¥18 per 1,000 (WeChat top-ups, ¥1 paid = ¥1 credit — no FX conversion). Daily delivery caps (Free/Starter 1,000, Pro 3,000) carry over to the next day — nothing is lost. No monthly allowance is sold to push usage: how many subreddits or keywords you track is entirely your call.
 
 ## Blog
 
-- [SchedPilot-style Scheduler Demand on Reddit (2026)](https://vibedollar.net/blog/schedpilot-reddit-demand/): 22 real signals, agency multi-account and MCP scheduling.
-- [Social Media Scheduling Demand on Reddit (2026)](https://vibedollar.net/blog/social-media-scheduling-reddit-demand/): 28 real signals from founders asking for scheduling help.
-- [GummySearch Alternatives (2026)](https://vibedollar.net/blog/gummysearch-alternatives/): 7 tools for finding customers on Reddit after GummySearch shut down.
+- [Reddit Customer Discovery Tools Compared (2026)](https://vibedollar.net/blog/reddit-customer-discovery-tools/): 9 tools for finding customers on Reddit, side by side.
+- [How to Find Your First Customers on Reddit](https://vibedollar.net/blog/how-to-find-your-first-customers-on-reddit/): the first-customer playbook.
+- [Who's Asking for a B2B Lead Finder Like LeadSleuth on Reddit (12 signals)](https://vibedollar.net/blog/b2b-leadgen-reddit-demand/): what B2B founders actually ask for.
+- [Who's Asking for a Social Media Scheduler Like SchedPilot on Reddit (22 signals)](https://vibedollar.net/blog/schedpilot-reddit-demand/): agency multi-account and MCP scheduling demand.
+- [Social Media Scheduling Tools Are Being Asked For on Reddit (28 real signals)](https://vibedollar.net/blog/social-media-scheduling-reddit-demand/): founders asking for scheduling help.
+- [Who's Asking for a Creator-First Scheduler Like SocialCal on Reddit (27 signals)](https://vibedollar.net/blog/socialcal-reddit-demand/): creator-first scheduling demand.
+- [Who's Asking for Agentic Social Scheduling Like Posthive on Reddit (22 signals)](https://vibedollar.net/blog/posthive-reddit-demand/): agentic scheduling demand.
+- [Who's Asking for AI Social Media Help Like Hookle on Reddit (36 signals)](https://vibedollar.net/blog/hookle-reddit-demand/): AI social-media help demand.
 
 ## What you can do with the data
 

@@ -77,14 +77,17 @@ else
     exit 1
 fi
 
-# ④b 口径抽查 (可选 — 设 SITE_EXPECT_GREP='$19' 即断言 pricing.html 含该串)
+# ④b 口径抽查 (可选 — 设 SITE_EXPECT_GREP='$19' 即断言目标页含该串)
 # 2026-09-10 加: 防"上传成功但内容没生效"(缓存/传错文件) 静默通过
+# 2026-09-11 修: 原实现写死 pricing.html — 断言其它页面时必然失败并把部署判成中止
+#   (文件其实已上传成功)。新增 SITE_EXPECT_PATH 指定目标页 (默认 pricing.html)。
 if [ -n "${SITE_EXPECT_GREP:-}" ]; then
-    _page=$(curl -s -m 15 "https://vibedollar.net/pricing.html?v=deploy_${TS}")
+    _expect_path="${SITE_EXPECT_PATH:-pricing.html}"
+    _page=$(curl -s -m 15 "https://vibedollar.net/${_expect_path}?v=deploy_${TS}")
     if echo "$_page" | grep -qF "$SITE_EXPECT_GREP"; then
-        echo "   ✅ pricing.html 含 '${SITE_EXPECT_GREP}'"
+        echo "   ✅ ${_expect_path} 含 '${SITE_EXPECT_GREP}'"
     else
-        echo "   ❌ pricing.html 不含 '${SITE_EXPECT_GREP}' — 中止部署"
+        echo "   ❌ ${_expect_path} 不含 '${SITE_EXPECT_GREP}' — 中止部署"
         exit 1
     fi
 fi

@@ -64,11 +64,12 @@
     <h2>3. Pricing, Quotas &amp; Billing</h2>
     <ul>
       <li>The Service offers a free tier and paid subscription tiers (Starter and Pro). Current pricing is published on our site and in the Service documentation and may be updated from time to time.</li>
-      <li><strong>Billing unit:</strong> a lead is billed when you first claim it. Scoring, re-reading and exporting a claimed lead are free. Each monthly allowance (Free, Starter, Pro) is included in your subscription; leads claimed beyond the allowance are charged at the published per-thousand rate, deducted from any wallet credit you hold. The claim count is metered server-side.</li>
+      <li><strong>Billing unit:</strong> a lead is billed when you first claim it. Scoring, re-reading and exporting a claimed lead are free. Each monthly allowance (Free, Starter, Pro) is included in your subscription; leads claimed beyond the allowance are charged at the published per-thousand rate, deducted from the wallet that matches your account's settlement currency. The claim count is metered server-side.</li>
+      <li><strong>Wallets &amp; settlement currency.</strong> Wallet credit is held in two separate balances: a USD wallet (funded by card payments processed through our global processor) and a CNY wallet (funded by WeChat Pay). Each is credited 1:1 in its own currency — no exchange-rate conversion is applied. You choose which wallet overage is charged from (your settlement currency) in your account settings or via the Service API; if you have not chosen, we default to the wallet that holds credit, then to your subscription channel.</li>
       <li><strong>Daily delivery caps:</strong> each tier has a daily claim cap (Free/Starter 1,000, Pro 3,000 claims per day). Claims beyond the cap are not charged again — they are carried over and delivered on the following day. Delivery therefore pauses rather than being lost.</li>
       <li><strong>Fair use:</strong> to keep the shared collection pipeline healthy, each account has a daily ingestion ceiling (the amount of content we pull and match on your behalf). It is not a billed quantity; content beyond it is simply pulled on the next day. It is set well above normal use and does not affect ordinary subscriptions.</li>
       <li>Subscriptions are billed in advance on a recurring monthly basis through our payment processor until cancelled. You may cancel at any time; cancellation takes effect at the end of the current billing period and you will retain access until then.</li>
-      <li>If your wallet credit is insufficient for leads beyond your allowance, delivery pauses and the leads remain reserved; you may top up to resume or wait for the next allowance period.</li>
+      <li>If the wallet for your settlement currency is insufficient for leads beyond your allowance, delivery pauses and the leads remain reserved; you may top up that wallet, switch your settlement currency, or wait for the next allowance period.</li>
       <li>All fees are exclusive of applicable taxes, which we may add where required.</li>
       <li>We do not offer refunds for partial billing periods, except where required by law.</li>
     </ul>
@@ -76,7 +77,7 @@
     <h2>4. Acceptable Use</h2>
     <p>You agree not to, and not to encourage others to:</p>
     <ul>
-      <li>Attempt to bypass quotas, authentication, rate limits, or other usage controls;</li>
+      <li>Attempt to bypass claim allowances, authentication, rate limits, or other usage controls;</li>
       <li>Create multiple accounts to evade limits or obtain additional free credits;</li>
       <li>Reverse engineer, scrape, or replicate the Service's data pipelines at scale;</li>
       <li>Use the Service for any unlawful purpose or in violation of third-party rights, including the terms of any public platform whose data appears in Service output;</li>
