@@ -44,11 +44,7 @@ Billing: **a lead is billed when you first claim it** — scoring, re-reading an
 - [Reddit Customer Discovery Tools Compared (2026)](https://vibedollar.net/blog/reddit-customer-discovery-tools/): 9 tools for finding customers on Reddit, side by side.
 - [How to Find Your First Customers on Reddit](https://vibedollar.net/blog/how-to-find-your-first-customers-on-reddit/): the first-customer playbook.
 - [Who's Asking for a B2B Lead Finder Like LeadSleuth on Reddit (12 signals)](https://vibedollar.net/blog/b2b-leadgen-reddit-demand/): what B2B founders actually ask for.
-- [Who's Asking for a Social Media Scheduler Like SchedPilot on Reddit (22 signals)](https://vibedollar.net/blog/schedpilot-reddit-demand/): agency multi-account and MCP scheduling demand.
 - [Social Media Scheduling Tools Are Being Asked For on Reddit (28 real signals)](https://vibedollar.net/blog/social-media-scheduling-reddit-demand/): founders asking for scheduling help.
-- [Who's Asking for a Creator-First Scheduler Like SocialCal on Reddit (27 signals)](https://vibedollar.net/blog/socialcal-reddit-demand/): creator-first scheduling demand.
-- [Who's Asking for Agentic Social Scheduling Like Posthive on Reddit (22 signals)](https://vibedollar.net/blog/posthive-reddit-demand/): agentic scheduling demand.
-- [Who's Asking for AI Social Media Help Like Hookle on Reddit (36 signals)](https://vibedollar.net/blog/hookle-reddit-demand/): AI social-media help demand.
 
 ## What you can do with the data
 
