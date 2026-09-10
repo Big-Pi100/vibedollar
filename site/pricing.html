@@ -7,13 +7,13 @@
 <script>try{if(localStorage.getItem('vibe-theme')){document.documentElement.setAttribute('data-theme',localStorage.getItem('vibe-theme'));}}catch(e){}</script>
 <title>Pricing | vibedollar</title>
 <meta name="robots" content="index, follow">
-<meta name="description" content="Find customers on Reddit and pay only for relevant leads. vibedollar pricing: Free tier (30 leads/mo demo), Starter $39/mo (800 leads), Pro $79/mo (3000 leads), Wallet top-up $1-$200.">
+<meta name="description" content="vibedollar pricing: billed per lead you claim. Free 1,000 leads/month demo, Starter $19/mo (5,000 leads), Pro $79/mo (30,000 leads), wallet top-up $1-$200. Scoring, re-reading and exports are free.">
 <link rel="canonical" href="https://vibedollar.net/pricing.html">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://vibedollar.net/pricing.html">
 <meta property="og:title" content="Pricing | vibedollar">
-<meta property="og:description" content="vibedollar pricing: Free tier (30 leads/mo demo), Starter $39/mo (800 leads), Pro $79/mo (3000 leads), pay only for leads you score relevant.">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"OfferCatalog","name":"vibedollar pricing","url":"https://vibedollar.net/pricing.html","itemListElement":[{"@type":"Offer","name":"Free","price":"0","priceCurrency":"USD","description":"30 leads/month demo"},{"@type":"Offer","name":"Starter","price":"39","priceCurrency":"USD","description":"800 leads/month, paid on pass"},{"@type":"Offer","name":"Pro","price":"79","priceCurrency":"USD","description":"3000 leads/month, paid on pass"},{"@type":"Offer","name":"Wallet Top-up","price":"1","priceCurrency":"USD","description":"Pay-as-you-go, $1-$200"}]}</script>
+<meta property="og:description" content="vibedollar pricing: Free 1,000 leads/month (demo), Starter $19/mo (5,000), Pro $79/mo (30,000). Billed when you claim a lead — scoring is free.">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"OfferCatalog","name":"vibedollar pricing","url":"https://vibedollar.net/pricing.html","itemListElement":[{"@type":"Offer","name":"Free","price":"0","priceCurrency":"USD","description":"1,000 claimed leads/month, 1,000/day"},{"@type":"Offer","name":"Starter","price":"19","priceCurrency":"USD","description":"5,000 claimed leads/month, then $5 per 1,000 extra, 1,000/day"},{"@type":"Offer","name":"Pro","price":"79","priceCurrency":"USD","description":"30,000 claimed leads/month, then $3.50 per 1,000 extra, 3,000/day"},{"@type":"Offer","name":"Wallet Top-up","price":"1","priceCurrency":"USD","description":"Pay-as-you-go overflow credit, $1-$200"}]}</script>
 <link rel="stylesheet" href="/css/vibe.css?v=20260914">
 <style>
   /* 定价页专用: 区域切换 + 计划卡 */
@@ -61,19 +61,19 @@
 
 <div class="wrap page">
   <aside class="pitch">
-    <p class="eyebrow t-mono" data-i18n="p.eyebrow">pricing &middot; pay only when relevant</p>
-    <h1 class="pitch-h"><span data-i18n="p.p1a">Simple pricing.</span> <em data-i18n="p.p1b">Pay only for leads that matter.</em></h1>
-    <p class="pitch-sub" data-i18n="p.sub">vibedollar is a demand-discovery data service for indie developers, delivered as a remote API over the Model Context Protocol (MCP). Register for an API key, then unlock usage with a subscription or a one-time credit top-up.</p>
+    <p class="eyebrow t-mono" data-i18n="p.eyebrow">pricing &middot; billed per lead you claim</p>
+    <h1 class="pitch-h"><span data-i18n="p.p1a">Simple pricing.</span> <em data-i18n="p.p1b">Pay for the leads you actually take.</em></h1>
+    <p class="pitch-sub" data-i18n="p.sub">vibedollar is a demand-discovery data service for indie developers, delivered as a remote API over the Model Context Protocol (MCP). Register for an API key, then unlock lead allowance with a subscription or a wallet top-up. A lead is billed when you first claim it &mdash; scoring, re-reading and exporting are free.</p>
     <ul class="pitch-points">
-      <li><span class="t-mono">01</span><span data-i18n="p.pt1">Candidates are always free</span></li>
-      <li><span class="t-mono">02</span><span data-i18n="p.pt2">Only leads you score relevant are billed</span></li>
-      <li><span class="t-mono">03</span><span data-i18n="p.pt3">Cancel anytime &middot; wallet top-up $1&ndash;$200</span></li>
+      <li><span class="t-mono">01</span><span data-i18n="p.pt1">Billed per lead you claim &mdash; never per month of hope</span></li>
+      <li><span class="t-mono">02</span><span data-i18n="p.pt2">Scoring, re-reading and exports are always free</span></li>
+      <li><span class="t-mono">03</span><span data-i18n="p.pt3">Daily cap carries over to the next day &middot; cancel anytime</span></li>
     </ul>
     <div class="faux-lead">
       <div class="fl-top"><span class="fl-sub t-mono">r/Entrepreneur</span><span class="fl-score t-mono">signal 91</span></div>
       <p class="fl-body"><i>&ldquo;</i><span data-i18n="p.flbody">Happy to pay for a tool that actually finds customers &mdash; as long as it&rsquo;s per result, not per month of hope.</span><i>&rdquo;</i></p>
     </div>
-    <p class="pitch-foot t-mono t-sm" data-i18n="p.foot">free demo &middot; 30 leads/mo &middot; paid only when useful</p>
+    <p class="pitch-foot t-mono t-sm" data-i18n="p.foot">free demo &middot; 1,000 leads/mo &middot; scoring is free</p>
     <div class="pitch-cta">
       <a class="btn" href="/account.html" data-i18n="p.cta">Get started, it&rsquo;s free to register</a>
     </div>
@@ -94,19 +94,22 @@
           <div class="pl-price">$0<span> forever</span></div>
           <div class="pl-per">For trying it out</div>
           <ul>
-            <li>30 delivered leads / month (posts + comments + annotations)</li>
-            <li>Subscribe, claim, score: full flow demo</li>
+            <li>1,000 claimed leads / month</li>
+            <li>1,000 leads / day &mdash; use them as fast as you like</li>
+            <li>Scoring, re-reading and exports are free</li>
             <li>Upgrade when useful</li>
           </ul>
           <a class="btn ghost" href="account.html">Get started free</a>
         </div>
         <div class="tile plan-tile hot">
           <div class="pl-name">Starter</div>
-          <div class="pl-price">$39<span>/mo</span></div>
+          <div class="pl-price">$19<span>/mo</span></div>
           <div class="pl-per">For validating your idea</div>
           <ul>
-            <li>800 leads / month (posts + comments + annotations + demand report)</li>
-            <li>Full detail view</li>
+            <li>5,000 claimed leads / month</li>
+            <li>Then $5 per 1,000 extra leads (wallet)</li>
+            <li>1,000 leads / day</li>
+            <li>Scoring is free &middot; cancel anytime</li>
             <li>60 req/min</li>
           </ul>
           <a class="btn" href="account.html?plan=starter">Upgrade</a>
@@ -116,20 +119,22 @@
           <div class="pl-price">$79<span>/mo</span></div>
           <div class="pl-per">For scaling your pipeline</div>
           <ul>
-            <li>3,000 leads / month (posts + comments + annotations + demand report)</li>
-            <li>Full detail view</li>
+            <li>30,000 claimed leads / month</li>
+            <li>Then $3.50 per 1,000 extra leads (wallet)</li>
+            <li>3,000 leads / day</li>
+            <li>Scoring is free &middot; cancel anytime</li>
             <li>120 req/min</li>
           </ul>
           <a class="btn" href="account.html?plan=pro">Upgrade</a>
         </div>
         <div class="tile plan-tile">
           <div class="pl-name">Wallet Top Up</div>
-          <div class="pl-price">$1 – $200<span> pay what you want</span></div>
+          <div class="pl-price">$1 &ndash; $200<span> pay what you want</span></div>
           <div class="pl-per">Free-amount wallet credit, any time</div>
           <ul>
             <li>Any amount from $1 to $200</li>
-            <li>For over-quota lead delivery</li>
-            <li>Each lead after your monthly quota: $0.05</li>
+            <li>Covers leads beyond your monthly allowance</li>
+            <li>$5 / 1,000 on Starter &middot; $3.50 / 1,000 on Pro</li>
             <li>Any number of times</li>
           </ul>
           <a class="btn ghost" href="account.html?plan=topup">Top up</a>
@@ -143,7 +148,7 @@
           <li>Pay with any card; your tier is applied automatically</li>
         </ol>
       </div>
-      <div class="note"><p>All prices in USD. Subscriptions billed monthly, cancellable anytime. Wallet top-ups: $1 – $200, pay what you want. Over-quota lead delivery: $0.05 per lead from wallet credit.</p></div>
+      <div class="note"><p>All prices in USD. Subscriptions billed monthly, cancellable anytime. <strong>Leads are billed when you first claim them</strong>; scoring, re-reading and exporting are free. Daily delivery caps (Free/Starter 1,000, Pro 3,000) &mdash; anything beyond the cap carries over to the next day and is never lost. Wallet top-ups: $1&ndash;$200, used for leads beyond your monthly allowance.</p></div>
     </div>
 
     <!-- China: WeChat (CNY) -->
@@ -154,19 +159,22 @@
           <div class="pl-price">$0<span> 永久</span></div>
           <div class="pl-per">先试用完整流程</div>
           <ul>
-            <li>每月 30 条已交付线索（帖子+评论+相关性标注）</li>
-            <li>订阅→领取→评分：完整流程体验</li>
+            <li>每月 1,000 条领取额度</li>
+            <li>每日上限 1,000 条（可当天用尽）</li>
+            <li>评分、重复查看、导出都免费</li>
             <li>觉得有用再升级</li>
           </ul>
           <a class="btn ghost" href="account.html">注册即用</a>
         </div>
         <div class="tile plan-tile hot">
           <div class="pl-name">Starter</div>
-          <div class="pl-price">¥280.8<span>/mo</span></div>
+          <div class="pl-price">¥136.8<span>/mo</span></div>
           <div class="pl-per">用于验证想法</div>
           <ul>
-            <li>800 线索/月（帖子+评论+相关性标注+需求报告）</li>
-            <li>全量明细</li>
+            <li>每月 5,000 条领取额度</li>
+            <li>超出按 $5 / 千条（钱包扣）</li>
+            <li>每日上限 1,000 条</li>
+            <li>评分免费 · 随时取消</li>
             <li>60 req/min</li>
           </ul>
           <a class="btn" href="account.html?plan=starter">微信支付</a>
@@ -176,8 +184,10 @@
           <div class="pl-price">¥568.8<span>/mo</span></div>
           <div class="pl-per">用于扩大管线</div>
           <ul>
-            <li>3,000 线索/月（帖子+评论+相关性标注+需求报告）</li>
-            <li>全量明细</li>
+            <li>每月 30,000 条领取额度</li>
+            <li>超出按 $3.5 / 千条（钱包扣）</li>
+            <li>每日上限 3,000 条</li>
+            <li>评分免费 · 随时取消</li>
             <li>120 req/min</li>
           </ul>
           <a class="btn" href="account.html?plan=pro">微信支付</a>
@@ -185,10 +195,10 @@
         <div class="tile plan-tile">
           <div class="pl-name">钱包充值（Wallet Top Up）</div>
           <div class="pl-price">¥1 – ¥1000<span> 自由金额</span></div>
-          <div class="pl-per">自由金额充值钱包额度，超量扣费使用</div>
+          <div class="pl-per">自由金额充值钱包额度，用于超出月额度的领取</div>
           <ul>
             <li>任意金额 ¥1-¥1000（快捷：¥36 / ¥72 / ¥144 / ¥360 / ¥720）</li>
-            <li>超量线索扣费：超出额度后按 $0.05/条线索扣费</li>
+            <li>超出月额度后按 $5/千条（Starter）或 $3.5/千条（Pro）扣</li>
             <li>任意次数，入账按实付换算为美元额度（汇率 7.2）</li>
           </ul>
           <a class="btn ghost" href="account.html?plan=topup">微信充值</a>
@@ -203,7 +213,7 @@
           <li>支付成功后自动开通（置档/加额度），无需其他操作</li>
         </ol>
       </div>
-      <div class="note"><p>人民币价格按固定汇率 7.2 换算（$39→¥280.8 / $79→¥568.8）。订阅按月计费，随时可取消。钱包充值自由金额 ¥1-¥1000（入账按实付换算为美元额度）。超量线索：$0.05/条从钱包扣。</p></div>
+      <div class="note"><p>人民币价格按固定汇率 7.2 换算（$19→¥136.8 / $79→¥568.8）。订阅按月计费，随时可取消。<strong>线索在你首次领取时计费</strong>（评分、重复查看、导出免费）。每日交付上限：Free/Starter 1,000 条、Pro 3,000 条——超出部分顺延次日，永不丢失。钱包充值自由金额 ¥1-¥1000，用于超出月额度后的领取。</p></div>
     </div>
 
   </main>
@@ -257,15 +267,15 @@ window.VibeLangTexts = {
   'ft.privacy': { zh: '隐私政策', en: 'Privacy Policy' },
   'ft.support': { zh: '支持', en: 'Support' },
   'ft.right': { zh: '帮你找到正在找你的人', en: 'find customers already looking for you' },
-  'p.eyebrow': { zh: '定价 · 只为你评相关才付费', en: 'pricing &middot; pay only when relevant' },
+  'p.eyebrow': { zh: '定价 · 按领取线索计费', en: 'pricing &middot; billed per lead you claim' },
   'p.p1a': { zh: '简单的定价。', en: 'Simple pricing.' },
-  'p.p1b': { zh: '只为有用的线索付费。', en: 'Pay only for leads that matter.' },
-  'p.sub': { zh: 'vibedollar 是面向独立开发者的需求发现数据服务，以 MCP（Model Context Protocol）远程 API 形式提供。注册获取 API key 后，用订阅或一次性充值解锁用量。', en: 'vibedollar is a demand-discovery data service for indie developers, delivered as a remote API over the Model Context Protocol (MCP). Register for an API key, then unlock usage with a subscription or a one-time credit top-up.' },
-  'p.pt1': { zh: '候选线索永远免费', en: 'Candidates are always free' },
-  'p.pt2': { zh: '只有你判为相关的线索才计费', en: 'Only leads you score relevant are billed' },
-  'p.pt3': { zh: '随时可取消 · 钱包充值 $1–$200', en: 'Cancel anytime &middot; wallet top-up $1&ndash;$200' },
+  'p.p1b': { zh: '为你真正领取的线索付费。', en: 'Pay for the leads you actually take.' },
+  'p.sub': { zh: 'vibedollar 是面向独立开发者的需求发现数据服务，以 MCP（Model Context Protocol）远程 API 形式提供。注册获取 API key 后，用订阅或钱包充值解锁领取额度。线索在**首次领取**时计费——评分、重复查看、导出都免费。', en: 'vibedollar is a demand-discovery data service for indie developers, delivered as a remote API over the Model Context Protocol (MCP). Register for an API key, then unlock lead allowance with a subscription or a wallet top-up. A lead is billed when you first claim it &mdash; scoring, re-reading and exporting are free.' },
+  'p.pt1': { zh: '按你领取的线索计费——不按月付希望', en: 'Billed per lead you claim &mdash; never per month of hope' },
+  'p.pt2': { zh: '评分、重复查看、导出永远免费', en: 'Scoring, re-reading and exports are always free' },
+  'p.pt3': { zh: '每日上限超出顺延次日 · 随时可取消', en: 'Daily cap carries over to the next day &middot; cancel anytime' },
   'p.flbody': { zh: '愿意为真正能找到客户的工具付费——按结果付费可以，按月付希望不行。', en: 'Happy to pay for a tool that actually finds customers &mdash; as long as it\u2019s per result, not per month of hope.' },
-  'p.foot': { zh: '免费试用 · 每月 30 条线索 · 只有有用才付费', en: 'free demo &middot; 30 leads/mo &middot; paid only when useful' },
+  'p.foot': { zh: '免费试用 · 每月 1,000 条 · 评分免费', en: 'free demo &middot; 1,000 leads/mo &middot; scoring is free' },
   'p.cta': { zh: '免费注册，立即开始', en: 'Get started, it\u2019s free to register' },
   'p.tabg': { zh: '全球（美元）', en: 'Global (USD)' },
   'p.tabc': { zh: '中国（人民币 / 微信）', en: 'China (CNY / WeChat)' }

@@ -6,7 +6,7 @@
 
 - [Home](https://vibedollar.net/): Find the customers who are already looking for you.
 - [About](https://vibedollar.net/about.html): What vibedollar is, why we built it, and pricing.
-- [Pricing](https://vibedollar.net/pricing.html): free tier 30 leads/mo demo, Starter $39/mo (800 leads), Pro $79/mo (3,000 leads), Wallet Top-up $1–$200.
+- [Pricing](https://vibedollar.net/pricing.html): free tier 1,000 leads/mo demo (1,000/day), Starter $19/mo (5,000 leads, then $5/1,000 extra), Pro $79/mo (30,000 leads, then $3.50/1,000 extra), Wallet Top-up $1–$200. Leads are billed when you claim them; scoring is free.
 - [Account](https://vibedollar.net/account.html): Register for an API key, check balance, recover a lost key, and unlock a plan.
 - [Terms of Service](https://vibedollar.net/terms.html): Terms governing use of the vibedollar service.
 - [Privacy Policy](https://vibedollar.net/privacy.html): How vibedollar collects and uses data.
@@ -29,13 +29,14 @@ Key tools:
 - `vibe_register` / `vibe_verify` — two-step signup; the API key is emailed to you.
 - `vibe_recover_key` / `vibe_recover_verify` — recover a lost API key via email verification.
 - `vibe_subscribe` — subscribe a product (describe it); candidate leads accumulate in the background. Optional `enable_competitor_kw=false` to exclude competitor-comparison signals.
-- `vibe_leads` — claim candidate leads (free): posts and comments with author, full text, subreddit, system reference score, source type (direct demand / competitor comparison / comment), and post_id / comment_id for precise location.
-- `vibe_submit_score` — score candidates; only `relevant` verdicts are billed (1 lead = 1 quota).
+- `vibe_leads` — claim leads: posts and comments with author, full text, subreddit, system reference score, source type (direct demand / competitor comparison / comment), and post_id / comment_id for precise location. A lead is billed when you first claim it.
+- `vibe_submit_score` — score claimed leads with your own judgment (free): `relevant` moves it to your delivered list, `irrelevant` feeds back to improve future matching.
 - `vibe_delivered` / `vibe_get_delivered` — your delivered leads (scored relevant) for follow-up.
 - `vibe_mark_leads` — mark lead outcome (valid / invalid / contacted).
-- `vibe_balance` — check balance, tier, and monthly quota remaining.
+- `vibe_balance` — check balance, tier, monthly lead allowance used, and daily delivery cap.
+- `vibe_sub_health` — per-subscription supply health and delivery assessment (can the current search face fill your allowance, plus the binding constraint).
 
-Billing: candidates are free; you pay only for leads you score as `relevant` (pay-per-outcome). Starter 800/mo, Pro 3000/mo, over-quota $0.05/lead from wallet.
+Billing: **a lead is billed when you first claim it** — scoring, re-reading and exporting are free. Free 1,000 leads/mo · Starter $19/mo (5,000 included, then $5 per 1,000) · Pro $79/mo (30,000 included, then $3.50 per 1,000). Daily delivery caps (Free/Starter 1,000, Pro 3,000) carry over to the next day — nothing is lost. No monthly allowance is sold to push usage: how many subreddits or keywords you track is entirely your call.
 
 ## Blog
 
