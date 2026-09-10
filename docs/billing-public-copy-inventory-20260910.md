@@ -116,11 +116,50 @@ goal check/perceive 段已改; `vibe_sub_health` 行 / 健康语义表 / 示例�
 **保持原样**——它们是当时状态的历史记录, 逐份改写会抹掉审计轨迹; 判断"当前口径"一律以
 `docs/billing-spec-20260910.md` + 本清单 + `docs/mcp-service-guide.md`(v3.0) 为准。
 
+### 批⑤ (commit `a02105e`) — 站点深扫(更严的措辞扫描)
+
+前三批的扫描用的是"价格数字 + 旧名词"清单, 漏掉了**句式级**旧叙事。本轮改按句式扫
+`site/**`, 又查出 11 个页面仍在对客户说"通过才计费":
+
+| 面 | 旧文案 | 现文案 |
+|---|---|---|
+| 8 个 blog 页 + 对比页模板 | "Candidates are free; you pay only when a candidate passes your scoring"（两种措辞变体 + 2 处 JSON-LD FAQ + 2 处正文） | "A lead is billed when you first claim it; scoring it is free." |
+| `account.html` | 标语 "free demo · 30 leads/mo · pay only when relevant" + 副标题 "you only pay when a lead is worth it"（含 zh/en i18n 两条） | claim 口径 |
+| `about.html` | 页脚 "pay only when relevant"（中英各一） | "billed per lead you claim" |
+| `pricing.html` | 首屏引语 "as long as it's per result" | "as long as I pay for the leads I take"（红线已禁 pay-per-outcome 措辞） |
+
+> 注: `site/js/i18n.js` **已无任何页面加载**（`app-texts.js` 取代了它）——批③对它做的修改
+> 实际不生效, 真正生效的是 `app-texts.js` + 各页 `data-i18n` + `lang.js`。
+> 另: 批③④ 改了 JS, 已在 `app.html`/`account.html` 把 `?v=` 提升到 `20260910a`（nginx 对 /js/ 长缓存）。
+
+### 部署现状 (关键 —— 文案"已提交"≠"已上线")
+
+- 线上 `https://vibedollar.net/pricing.html` 经核实**仍是旧文案**（$39/800/30 条/$0.05/60-120 req/min）,
+  即批①③④⑤ 全部只在仓库, **未部署**。
+- 部署路径有两条, 需 owner 确认用哪条:
+  1. **CI 自动部署**（`.github/workflows/deploy.yml`）: push 到 main 且改动含 `site/**` 或生成器 →
+     重新生成 site → **rsync → /opt/vibedollar/site**（`--delete`）→ IndexNow。仓库是私有的,
+     我无法从本机查看 Actions 运行状态(未认证 404); 线上仍是旧内容 = CI 未跑/失败/未启用。
+     注意该流程会跑 `pipeline/geo_site_generator.py`, 它**存在 llms.txt 时跳过生成**(手工维护优先),
+     否则用生成器文案(批④已修正其 $39/Welcome Credit 残留)。
+  2. **手动**（`scripts/deploy_site.sh`）: 逐文件 scp + 部署前 tar 备份 + md5 双端校验 + 公网冒烟,
+     是事故(`index-overwrite-incident`)后固化的路径。
+- **支付改价状态**（先改支付、再部署站点, owner 已选定）:
+  | 面 | 现状 | 谁能做 |
+  |---|---|---|
+  | 微信网关金额 (`payment/config.py` starter 39→19) | 代码已改+测试通过 (**未部署**) | 该文件跑在**国内 VPS** `/opt/vibedollar-pay`(服务 `vibedollar-pay`, 由境外 `creem_payment` 以 `/pay/*` 反代 `pay.keyievolution.fun`)。本机 SSH 到 `111.230.197.4` **Permission denied** → 需 owner 部署或提供访问 |
+  | Creem 实际扣款 | 由 **Creem Dashboard 的 starter variant 定价**决定(代码只引用 `CREEM_VARIANT_STARTER_ID`) | owner 在 Dashboard 建/改 $19 variant → 更新境外 `/opt/vibedollar/creem_payment/.env` → 重启 `vibedollar-creem`(env+重启我可做) |
+  | `internal_api.py` / `creem_payment/config.py` 定价常量 | 代码已改 (**未部署**) | 境外 VPS, 我有访问; 与 Creem env 更新同一窗口部署最干净(避免 `plan_price_usd` 记录与实收不一致) |
+
+
 ### 仍未闭环 (非文案)
-- **支付平台改价**: Creem + 微信的 Starter 价格仍是 **$39 / ¥280.8**, 需改为 **$19 / ¥136.8**
-  ——不改进, 用户在支付页看到的金额与官网不符。需 owner 在 Creem Dashboard / 微信商户侧操作,
-  或提供流程由我执行。
-- **站点发布**: `site/**` 改动需部署到生产站点后才对用户生效(仓库改动 ≠ 线上生效)。
+- **微信网关改价**: `payment/config.py` 已改 (starter 19.0 → ¥136.8), 但需部署到国内 VPS
+  (`/opt/vibedollar-pay`, 服务 `vibedollar-pay`)——本机无该机 SSH 权限。
+- **Creem 改价**: 需在 Creem Dashboard 把 starter variant 改成 $19/mo, 再更新境外
+  `/opt/vibedollar/creem_payment/.env` 的 `CREEM_VARIANT_STARTER_ID` 并重启 `vibedollar-creem`。
+- **站点部署**: `site/**` 批①③④⑤ 需部署到 `/opt/vibedollar/site` 才对用户生效
+  (CI 自动部署或 `scripts/deploy_site.sh` 手动部署, 二者选一)。
+- **海外/国内价格一致性**: 支付侧改完之前不要让站点先上 $19(页面与实收不一致)。
 
 
 
