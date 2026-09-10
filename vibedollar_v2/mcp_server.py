@@ -2126,6 +2126,16 @@ def vibe_sub_health(
         else:
             delivered_month = dl_month
             delivered_total = dl_total
+        # v2.2 交付评估 (2026-09-10 owner 定稿 — docs/delivery-assessment-design):
+        # 承诺口径 vs 现实投影**始终并存**; 只读计算, 零 LLM, 不写表。
+        # 失败时降级为 unavailable, 绝不影响健康查询主体。
+        assessment = None
+        try:
+            from vibedollar_v2.pipeline.assessment import gather_and_assess
+            assessment = gather_and_assess(conn, subscription_id, quota,
+                                           delivered_month, collecting_ok)
+        except Exception as _e:  # noqa: BLE001
+            assessment = {"status": "unavailable", "error": str(_e)[:120]}
         return {"ok": True, "data": {
             "subscription_id": subscription_id, "product": product,
             "status": status, "tier": tier, "quota": quota,
@@ -2134,6 +2144,7 @@ def vibe_sub_health(
                                        else "under_line" if gap else "ok"),
             "delivered_month": delivered_month, "delivered_total": delivered_total,
             "collecting_ok": collecting_ok, "last_opt": last_opt,
+            "assessment": assessment,
             "checked_at": now_ts}}
     finally:
         conn.close()
