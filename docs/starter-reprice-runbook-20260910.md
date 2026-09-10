@@ -113,12 +113,12 @@ Creem 官方 `PATCH /v1/products/{id}` 的说明原文：*"Only supplied fields 
 
 **Starter：**
 ```
-Demand-discovery data for indie developers, delivered as a remote API over the Model Context Protocol (MCP). Describe your product once and vibedollar continuously collects candidate leads from public Reddit discussions — posts and comments with the author, the full text, a system reference score and the reason it matched. A lead is billed when you first claim it; scoring, re-reading and exporting are free. Starter includes 5,000 claimed leads per month (1,000/day), then $5 per 1,000 extra from wallet credit. BYOK — no LLM dependency; relevance judging runs on your own model.
+Demand-discovery data for indie developers, delivered as a remote API over the Model Context Protocol (MCP). Describe your product once and vibedollar continuously collects candidate leads from public Reddit discussions — posts and comments with the author, the full text, a system reference score and the reason it matched. A lead is billed when you first claim it; scoring, re-reading and exporting are free. Starter includes 5,000 claimed leads per month (1,000/day), then $5 per 1,000 extra from wallet credit. BYOK — relevance judging runs on your own model.
 ```
 
 **Pro：**
 ```
-Everything in Starter, scaled up. 30,000 claimed leads per month (3,000/day) from public Reddit discussions — posts and comments with author, full text, system reference score and match reason — then $3.50 per 1,000 extra from wallet credit. A lead is billed when you first claim it; scoring, re-reading and exporting are free. Delivered as a remote API over the Model Context Protocol (MCP). BYOK — no LLM dependency; relevance judging runs on your own model.
+Everything in Starter, scaled up. 30,000 claimed leads per month (3,000/day) from public Reddit discussions — posts and comments with the author, the full text, a system reference score and the reason it matched — then $3.50 per 1,000 extra from wallet credit. A lead is billed when you first claim it; scoring, re-reading and exporting are free. Delivered as a remote API over the Model Context Protocol (MCP). BYOK — relevance judging runs on your own model.
 ```
 
 **Wallet Topup：**
@@ -126,6 +126,9 @@ Everything in Starter, scaled up. 30,000 claimed leads per month (3,000/day) fro
 Top up your vibedollar wallet credit — used for leads claimed beyond your monthly allowance ($5 per 1,000 on Starter, $3.50 per 1,000 on Pro). Credit never expires. Choose any amount between $1 and $200 — pay what you want.
 ```
 
+> 旧描述里"no LLM dependency"改成了 "relevance judging runs on your own model"：
+> 前者容易被理解为"服务端不用 LLM"，而参考分是服务端产生的；改成只陈述客户侧事实（BYOK，判定用你自己的模型），不涉及内部实现。
+>
 > 文案红线（见 `docs/public-copy-redline-checklist.md`）：不再提案例库数量（470+/480+ 禁写）、
 > 不再提 knowledge/cases 工具（已从 API 移除）、不再用 "over-quota per call / pay-per-outcome" 措辞。
 
