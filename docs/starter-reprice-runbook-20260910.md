@@ -203,3 +203,32 @@ curl -s https://vibedollar.net/pricing.html?v=after | grep -c 'claimed leads'   
 - [ ] `vibe_balance()` 的 `claim_quota` 不变（计费口径与价格无关，价格只影响支付）
 - [ ] 线上 pricing/index/about/account/terms/blog 全部呈现 $19 + claim 口径
 - [ ] `terms.html` §3 计费条款与 `docs/billing-spec-20260910.md` 一致
+
+---
+
+## 6. 执行记录
+
+### 6.1 微信侧 —— ✅ 已部署并验证（2026-09-10 23:01–23:03）
+
+| 项 | 值 |
+|---|---|
+| 目标机 | 国内 VPS `111.230.197.4`（`ubuntu@`，本机用 `~/.ssh/coevo_key` 登录） |
+| 服务 | `vibedollar-pay`（`/opt/vibedollar-pay/.venv/bin/uvicorn app:app --host 127.0.0.1 --port 8100`） |
+| 文件 | `/opt/vibedollar-pay/payment/config.py`（该机 `payment/` 包 = 仓库 `payment/`） |
+| 备份 | `/opt/vibedollar-pay/payment/config.py.bak_20260910_230146`（原文件 6120B, starter 39.0） |
+| 部署前漂移核对 | 该包 `app.py / order_service.py / models.py / db.py / wechat_pay.py / internal_client.py` 与仓库**逐字节一致**；只有 `config.py` 落后（多一个无人引用的 `WELCOME_CREDIT_AMOUNT_CENTS`），本次一并拉齐 |
+| 部署后计算 | `rate=7.2 → price_cny('starter')=13680`、`price_cny('pro')=56880`（脚本内 assert 通过） |
+| 服务 | `systemctl restart vibedollar-pay` → `active`；`http://127.0.0.1:8100/healthz` → `{"ok":true}` |
+| 公共入口实测 | `POST /pay/native tier=starter` → `{"ok":true,"amount_cents":13680,"code_url":"weixin://…"}`（连做两单均 13680） |
+| 库内对账 | `orders` 表：`VD7d6785…`/`VDc7ce13…` = **13680 CNY**；对照 2026-08-30 旧单 `VD12587a…` = **28080** |
+| Pro 未受影响 | `tier=pro` → `amount_cents=56880` |
+| 停售档位 | `welcome_credit` → HTTP 400 `invalid tier` |
+| 轮询路径 | `GET /pay/orders/<no>`（经境外反代）→ `{"ok":false,"status":"NOTPAY",…}` 正常 |
+| 可复用脚本 | `scripts/ops/check_pay_prices.sh`（不付款, 直接核对入口金额 + 停售档位） |
+
+> 说明：两笔 smoke 单为 `NOTPAY`，未付款、到期自动失效；用的 key 是
+> `vibedollar_smoketest…`，便于与真实订单区分。
+
+### 6.2 Creem 侧 —— ⏳ 等 owner（Dashboard）
+
+### 6.3 境外常量 + 站点 —— ⏳ 等 Creem 完成后同窗口执行
