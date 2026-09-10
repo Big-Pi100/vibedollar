@@ -335,13 +335,13 @@ async def test_starter_pro_regression_still_set_tier(wc_service, store, rsa_keyp
     svc = PaymentService(store, wc_service._wechat, _FakeInternal(), settings)
     # 复用已 monkeypatch 的微信假实现
     status, resp = await svc.create_payment(API_KEY, "buyer@example.com", "starter")
-    assert status == 200 and resp["amount_cents"] == 13680
+    assert status == 200 and resp["amount_cents"] == 9900
     out_trade_no = resp["out_trade_no"]
 
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
         out_trade_no=out_trade_no, transaction_id="4200001",
-        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=13680,
+        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=9900,
     )
     assert (await svc.handle_notify(headers, body))[0] == 200
     assert calls == [(API_KEY, "starter", out_trade_no)]  # 走 set_tier, 非 add_credit

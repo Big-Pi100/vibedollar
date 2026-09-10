@@ -169,9 +169,7 @@ class PaymentService:
                     return 400, {"ok": False, "error": "invalid amount_cents"}
             else:
                 try:
-                    amount = cfg.price_cny(
-                        tier, self._settings.cny_per_usd, self._settings.tier_prices
-                    )
+                    amount = cfg.price_cny(tier)   # 人民币直接定档 (2026-09-10, 不走汇率)
                 except ValueError as e:
                     return 400, {"ok": False, "error": str(e)}
 
@@ -525,7 +523,7 @@ class PaymentService:
           - 404 api_key not found → SUCCESS + last_error (透出), 终止重试
           - 5xx/401/网络 → NEED_RETRY + 500 (微信自动重试回调)
         """
-        amount_usd = round(order.amount_cents / cfg.TOPUP_USD_PER_CNY_DIVISOR, 6)
+        amount_usd = round(order.amount_cents / self._settings.topup_usd_per_cny_divisor, 6)
         result: SetTierResult = await self._internal.add_credit(
             order.api_key,
             amount_usd,

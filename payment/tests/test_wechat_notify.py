@@ -19,7 +19,7 @@ from wechat_pay import WechatPayClient
 
 
 def _make_order(store: OrderStore, out_trade_no: str = "VD12345678901234567890",
-                amount_cents: int = 13680, tier: str = "starter") -> Order:
+                amount_cents: int = 9900, tier: str = "starter") -> Order:
     order = Order(
         out_trade_no=out_trade_no,
         api_key="vibedollar_test0000000000",
@@ -47,7 +47,7 @@ async def test_notify_full_flow_success(store, service, rsa_keypair, settings):
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
         out_trade_no="VD12345678901234567890", transaction_id="4200001",
-        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=13680,
+        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=9900,
     )
     status, resp = await service.handle_notify(headers, body)
     assert status == 200 and resp == {"code": "SUCCESS"}
@@ -68,7 +68,7 @@ async def test_notify_idempotent_short_circuit(store, service, rsa_keypair, sett
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
         out_trade_no="VD12345678901234567890", transaction_id="4200001",
-        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=13680,
+        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=9900,
     )
     status1, _ = await service.handle_notify(headers, body)
     status2, _ = await service.handle_notify(headers, body)
@@ -82,7 +82,7 @@ async def test_notify_bad_signature_401(store, service, rsa_keypair, settings):
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
         out_trade_no="VD12345678901234567890", transaction_id="4200001",
-        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=13680,
+        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=9900,
     )
     tampered = body + " "  # 末尾追加字符 → 验签串变化 → 验签失败
     status, resp = await service.handle_notify(headers, tampered)
@@ -93,7 +93,7 @@ async def test_notify_bad_signature_401(store, service, rsa_keypair, settings):
 
 async def test_notify_amount_mismatch_400(store, service, rsa_keypair, settings):
     """金额与本地订单不一致 → 400, 不置 tier (架构 §4.1 告警分支)。"""
-    _make_order(store, amount_cents=13680)
+    _make_order(store, amount_cents=9900)
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
         out_trade_no="VD12345678901234567890", transaction_id="4200001",
@@ -111,7 +111,7 @@ async def test_notify_non_success_event_ok(store, service, rsa_keypair, settings
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
         out_trade_no="VD12345678901234567890", transaction_id="4200001",
-        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=13680,
+        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=9900,
         event_type="TRANSACTION.CLOSED",
     )
     status, resp = await service.handle_notify(headers, body)
@@ -132,7 +132,7 @@ async def test_notify_order_not_found_404(service, rsa_keypair, settings):
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
         out_trade_no="VD99999999999999999999", transaction_id="4200001",
-        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=13680,
+        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=9900,
     )
     status, _ = await service.handle_notify(headers, body)
     assert status == 404
@@ -145,7 +145,7 @@ async def test_notify_merchant_mismatch_400(store, service, rsa_keypair, setting
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
         out_trade_no="VD12345678901234567890", transaction_id="4200001",
-        mch_id=MCH_ID, app_id="wx_OTHER_APP", amount_cents=13680,
+        mch_id=MCH_ID, app_id="wx_OTHER_APP", amount_cents=9900,
     )
     status, _ = await service.handle_notify(headers, body)
     assert status == 400

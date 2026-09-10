@@ -179,9 +179,39 @@ owner 指出定价页标题"为你真正领取的线索付费 / Pay for the lead
 > 属于**上几批漏掉的面**（前几批只扫了"价格数字 + 旧名词"，没扫"句式"）；本次以 owner 的
 > 指正为线索改为**句式级**扫描，才把它们捞出来。
 
+### 批⑦ (2026-09-10 晚) — 人民币改为**定档** ¥99 / ¥399（不再按汇率换算）
+
+owner 定调：微信档位金额不再按汇率折算，直接定档 **Starter ¥99 / Pro ¥399**。
+
+| 面 | 旧 | 现 |
+|---|---|---|
+| `payment/config.py` | `price_cny = USD × 7.2 × 100` → ¥136.8 / ¥568.8 | 新增 `TIER_PRICES_CNY_CENTS = {starter:9900, pro:39900}`；`price_cny(tier)` 读定档；未定档 tier 直接 `ValueError`（不静默换算） |
+| `payment/order_service.py` | 下单传汇率/定价表；充值入账用模块常量 `TOPUP_USD_PER_CNY_DIVISOR` | 下单改 `cfg.price_cny(tier)`；充值入账改用 `settings.topup_usd_per_cny_divisor`（随 `cny_per_usd` 联动，env 未设时 =720 行为不变） |
+| `site/pricing.html` 中国 tab | 卡片 ¥136.8 / ¥568.8；底部"按固定汇率 7.2 换算（$19→¥136.8…）" | 卡片 **¥99 / ¥399**；底部改为"人民币为**定档价**（不随汇率浮动）"，并保留"充值按 7.2 折成钱包额度" |
+| `site/js/account.js` | 声明了从未使用的 `CNY_PER_USD = 7.2` | 删除（保留一行注释说明档位价由网关定档） |
+| `docs/mcp-service-guide.md` · skill `README(.zh-CN)` · `references/billing(.zh-CN)` | 中国渠道 ¥136.8/¥568.8 + "按固定汇率换算" | **¥99 / ¥399** + 定档说明 |
+| `docs/billing-spec-20260910.md` | 只有美元价 | 加"附: 人民币定价=定档"段（权威口径） |
+| `internal_api.py` / `scripts/ops/check_pay_prices.sh` | 注释/期望值 ¥136.8·13680 | 同步（期望值 9900 / 39900） |
+
+**部署与验证**（2026-09-10 23:47–23:50）：
+- 国内网关：备份 `config.py.bak_20260910_234755` + `order_service.py.bak_20260910_234755` → 覆盖 →
+  `py_compile OK` → 断言 `price_cny('starter')=9900 / ('pro')=39900` + 未定档 tier 抛错 → 重启
+  `vibedollar-pay` active → `/healthz` `{"ok":true}`
+- **公网入口实测（不付款）**：starter `amount_cents=9900`、pro `39900`、topup `3600`（用户自填，未变）；
+  库内 `orders` 三行与返回值一致
+- 站点：`pricing.html` / `account.html` / `js/account.js` 上线（备份 `site.bak_20260910_234828.tar.gz`，
+  md5 3/3 一致，冒烟断言含 `¥99`）；线上核对 `¥99`/`¥399`/`定档价`/`不随汇率浮动` present，
+  `¥136.8`/`¥568.8`/`按固定汇率 7.2 换算` absent；`account.js` 常量声明已消失
+- 测试：`payment/tests` **143 passed**（新增回归 `test_cny_price_ignores_exchange_rate`：汇率改成 3.0
+  后档位金额仍 9900，而充值换算跟随汇率）
+
+**遗留待 owner 决策**（只说了档位价，故未擅动）：
+1. 充值 ¥→$ 仍是 7.2 → 中国用户超量单价 ¥36/千条 vs Starter 含的 ¥19.8/千条（贵 1.82 倍；美元侧是 1.32 倍）。
+2. 中国 tab 的"超出按 $5 / $3.5 每千条"仍以美元计（钱包额度是美元）——是否显示等值人民币。
+
 ### 仍未闭环 (非文案)
-- **微信网关改价**: `payment/config.py` 已改 (starter 19.0 → ¥136.8), 但需部署到国内 VPS
-  (`/opt/vibedollar-pay`, 服务 `vibedollar-pay`)——本机无该机 SSH 权限。
+- **微信网关改价**: 已完成两轮 —— ① `$39→$19` 折算 ¥136.8（批④/§6.1）；② 人民币**定档** ¥99/¥399
+  （2026-09-10 晚, 见 runbook §7, 已部署验证）。
 - **Creem 改价**: 需在 Creem Dashboard 把 starter variant 改成 $19/mo, 再更新境外
   `/opt/vibedollar/creem_payment/.env` 的 `CREEM_VARIANT_STARTER_ID` 并重启 `vibedollar-creem`。
 - **站点部署**: `site/**` 批①③④⑤ 需部署到 `/opt/vibedollar/site` 才对用户生效

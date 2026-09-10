@@ -99,6 +99,13 @@
 | 6 | 余额视图 | `vibe_balance` | 返回 `claimed_this_month / claimed_quota / over_price_per_1k / daily_cap / daily_used / wallet` |
 | 7 | 交付评估 | `pipeline/assessment.py` | `commitment` 不再锚 quota: 改为"当前面 + 节流"下的可交付预期 (与额度并列展示) |
 | 8 | 对外文档 | `mcp-service-guide.md`(v1.5 `$0.05/条` 漂移 + Starter 500 vs 代码 800 均需重写) · `site/pricing.html` · `llms.txt` · `SKILL` | 全量对齐本条款 |
+
+## 附: 人民币（微信）定价 = 定档（2026-09-10 晚 owner 定调）
+
+美元价（本 spec §档位表）与**微信人民币价解耦**：**Starter ¥99 / Pro ¥399**，不再按汇率换算
+（此前 ¥136.8/¥568.8 = USD × 7.2）。汇率 `CNY_PER_USD = 7.2` 仍保留，但**只用于钱包充值的
+¥→$ 入账换算**。源码：`payment/config.py::TIER_PRICES_CNY_CENTS` + `price_cny()`；
+未定档 tier 直接报错（不静默换算）。
 | 9 | 迁移 | 现有账号 | #367/#371 等按新档; 老 `delivered_scope` 语义停用; 公告 + 30 天缓冲 |
 | 10 | 孤儿池清理 | `sub_monitor` | `Wet_Shavers` (paused/0 语料/无订阅引用) 删除 — owner 已批准并批 |
 | 11 | 日志补齐 | `mcp_server._v3_immediate` | 订阅触发运行补写 `run_log` (现只 print → 大波在轮次日志显示 `pooled=0`, 曾误导判断) — owner 已批准并批 |

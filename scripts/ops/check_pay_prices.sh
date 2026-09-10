@@ -8,8 +8,8 @@
 #   bash scripts/ops/check_pay_prices.sh                 # 用内置 smoke key
 #   bash scripts/ops/check_pay_prices.sh <api_key>       # 指定 key
 #
-# 期望 (2026-09-10 口径):
-#   starter = 13680 (¥136.80)   pro = 56880 (¥568.80)
+# 期望 (2026-09-10 口径, 人民币定档):
+#   starter = 9900 (¥99.00)   pro = 39900 (¥399.00)
 #   也验证 welcome_credit 入口仍被禁 (400 invalid tier)
 #
 # 注意: 会在支付库里留下 NOTPAY 订单(不付款, 到期自动失效), api_key 用 smoke key
@@ -17,8 +17,8 @@
 set -u
 API_KEY="${1:-vibedollar_smoketest000000000000}"
 BASE="${VIBE_PAY_BASE:-https://mcp.vibedollar.net}"
-EXPECT_STARTER="${EXPECT_STARTER:-13680}"
-EXPECT_PRO="${EXPECT_PRO:-56880}"
+EXPECT_STARTER="${EXPECT_STARTER:-9900}"
+EXPECT_PRO="${EXPECT_PRO:-39900}"
 
 fail=0
 

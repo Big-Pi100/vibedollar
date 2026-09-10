@@ -4,7 +4,7 @@
   1. 无 token 传 amount_cents → 403 (防生产用户 1 分钱买 starter)
   2. 错误 token 传 amount_cents → 403
   3. 正确 token + amount_cents=1 → 下单成功, 微信 API 收到 total=1 (MockTransport 断言)
-  4. 不带 amount_cents → 原 tier 定价 13680 (生产路径回归, 零变化)
+  4. 不带 amount_cents → 原 tier 定价 9900 (生产路径回归, 零变化)
   5. amount_cents=0 / 负数 / 超上限 → 422 (Pydantic gt=0 / le 校验)
   6. PAY_TEST_TOKEN 未配置 (默认空) → 功能禁用, 即使带 token 也 403
   7. HTTP 层: Header X-Test-Token / 请求体 test_token 两种携带方式均生效
@@ -115,11 +115,11 @@ async def test_valid_token_amount_override_wechat_total(store, settings, rsa_key
 
 
 async def test_no_amount_uses_tier_price(service):
-    """不带 amount_cents → 原 tier 定价 13680 (生产路径零变化)。"""
+    """不带 amount_cents → 原 tier 定价 9900 (生产路径零变化)。"""
     status, resp = await service.create_payment(API_KEY, "buyer@example.com", "starter")
     assert status == 200 and resp["ok"] is True
-    assert resp["amount_cents"] == 13680
-    assert service._created == [13680]
+    assert resp["amount_cents"] == 9900
+    assert service._created == [9900]
 
 
 async def test_no_amount_ignores_stray_test_token(service):
@@ -128,7 +128,7 @@ async def test_no_amount_ignores_stray_test_token(service):
         API_KEY, "buyer@example.com", "starter", test_token="whatever"
     )
     assert status == 200
-    assert resp["amount_cents"] == 13680
+    assert resp["amount_cents"] == 9900
 
 
 # ── 5. amount_cents 非法值 → 422 (Pydantic) ────────────────

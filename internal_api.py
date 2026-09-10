@@ -93,8 +93,8 @@ DB_PATH = Path(
     os.environ.get("VIBEDOLLAR_DB_PATH", str(Path(__file__).parent / "data" / "mcp_store.db"))
 )
 
-# tier 白名单与定价 (与官网/支付网关一致: starter $19 / pro $79 —— 2026-09-10
-# starter 由 $39 降为 $19, 人民币按 7.2 换算 = ¥136.8)
+# tier 白名单与定价 (美元侧: starter $19 / pro $79 —— 2026-09-10 starter 由 $39 降为 $19;
+# 人民币（微信）为**定档价** ¥99 / ¥399, 见 payment/config.py TIER_PRICES_CNY_CENTS)
 ALLOWED_TIERS: frozenset[str] = frozenset({"starter", "pro"})
 TIER_PRICES: dict[str, float] = {"starter": 19.0, "pro": 79.0}
 

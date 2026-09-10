@@ -43,18 +43,18 @@ def _seed(store) -> dict:
         "recent": "VD_REC_RECENT",
     }
     store.create(Order(out_trade_no=nos["need_retry"], api_key=API_KEY, tier="starter",
-                       amount_cents=13680, status="NEED_RETRY",
+                       amount_cents=9900, status="NEED_RETRY",
                        last_error="set_tier failed: internal error", paid_at=_ts(30)))
     store.create(Order(out_trade_no=nos["stuck"], api_key=API_KEY, tier="pro",
-                       amount_cents=56880, status="SUCCESS", paid_at=_ts(30)))
+                       amount_cents=39900, status="SUCCESS", paid_at=_ts(30)))
     store.create(Order(out_trade_no=nos["api404"], api_key=API_KEY, tier="starter",
-                       amount_cents=13680, status="SUCCESS",
+                       amount_cents=9900, status="SUCCESS",
                        last_error="api_key not found", paid_at=_ts(30)))
     store.create(Order(out_trade_no=nos["healthy"], api_key=API_KEY, tier="starter",
-                       amount_cents=13680, status="SUCCESS", tier_applied=True,
+                       amount_cents=9900, status="SUCCESS", tier_applied=True,
                        paid_at=_ts(30)))
     store.create(Order(out_trade_no=nos["recent"], api_key=API_KEY, tier="starter",
-                       amount_cents=13680, status="NEED_RETRY",
+                       amount_cents=9900, status="NEED_RETRY",
                        last_error="set_tier failed", paid_at=_ts(1)))
     return nos
 

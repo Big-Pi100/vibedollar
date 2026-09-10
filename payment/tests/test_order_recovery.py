@@ -50,7 +50,7 @@ def _seed_order(store, out_trade_no, *, status="NOTPAY", tier="starter",
             out_trade_no=out_trade_no,
             api_key=API_KEY,
             tier=tier,
-            amount_cents=13680,
+            amount_cents=9900,
             status=status,
             last_error=last_error,
             tier_applied=tier_applied,
@@ -59,7 +59,7 @@ def _seed_order(store, out_trade_no, *, status="NOTPAY", tier="starter",
     )
 
 
-async def _notify(service, store, rsa_keypair, settings, out_trade_no, amount_cents=13680):
+async def _notify(service, store, rsa_keypair, settings, out_trade_no, amount_cents=9900):
     """构造并发送一次合法微信回调, 返回 (http_status, resp)。"""
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,

@@ -1,5 +1,9 @@
 # Starter 改价 Runbook（$39 → $19 / ¥136.8，2026-09-10）
 
+> ⚠️ **2026-09-10 晚追加**: owner 定调人民币**不再按汇率换算**, 改为**定档 ¥99（Starter）/ ¥399（Pro）**。
+> 本文 §1/§6.1 里"¥136.8 / 13680 分"是当时（当晚早些时候）的真实部署与验证记录, 已被 **§7 取代**;
+> 现在的权威口径见 §7 + `payment/config.py` 的 `TIER_PRICES_CNY_CENTS`。
+
 > 背景：owner 决定入门价 $19（含 5,000 条领取额度，超出 $5/千条）。
 > 官网/对外文案已全部改为 $19（仓库，见 `docs/billing-public-copy-inventory-20260910.md`），
 > **但线上站点与支付渠道仍是旧价** —— 必须先把支付侧改到 $19，再部署站点，
@@ -272,7 +276,70 @@ curl -s https://vibedollar.net/pricing.html?v=after | grep -c 'claimed leads'   
 
 ### 6.5 剩下的收尾项
 
-- [ ] **Welcome Credit 归档**（Creem 侧仍 active；代码入口已禁）
-- [ ] 站点根目录历史遗留的 `/app.js`、`/app-texts.js` 平铺副本（无人引用，可清理）
+- [x] **Welcome Credit 归档**：owner 已在 Creem Dashboard 归档；2026-09-10 核对 `status=archived`
+      （两个 WC 产品 `prod_3MdxdeZPu0L3mMLoDxeZOn` / `prod_7iRZT8kN1h5Z8KTXFxdIjG` 均已归档；
+      Starter 1900 / Pro 7900 / Topup 100 不受影响；`/creem/checkout` 对 starter/pro 仍 200、对
+      welcome_credit 仍 400）
+- [x] 站点根目录历史遗留的 `/app.js`、`/app-texts.js` 平铺副本 —— 已删（两份都在
+      `site.bak_20260910_231153.tar.gz` 内）
 - [ ] `.github/workflows/deploy.yml`（CI 自动 rsync）当前状态未知（仓库私有, 本机无 token 查 Actions）；
       仓库 `site/` 现已与线上一致, 即便 CI 触发也是部署同内容, 不冲突
+
+---
+
+## 7. 人民币改定档：¥99 / ¥399（2026-09-10 晚, owner 定调）
+
+### 7.1 决策与影响面
+
+owner 定调: **微信支付的档位金额不再按汇率换算**, 直接定档 **Starter ¥99 / Pro ¥399**。
+
+```
+改前: price_cny(tier) = round(TIER_PRICES[tier] × CNY_PER_USD(7.2) × 100)
+      → starter 13680 (¥136.8) / pro 56880 (¥568.8)
+改后: price_cny(tier) = TIER_PRICES_CNY_CENTS[tier]          # 定档, 与汇率无关
+      → starter  9900 (¥99.0)  / pro 39900 (¥399.0)
+```
+
+- **汇率只作用于钱包充值入账**（`amount_usd = amount_cents / (100×CNY_PER_USD)`，默认 720）；
+  档位定价与美元价**解耦** → 以后改汇率不会悄悄改收款金额。
+- 未定档的 tier **不静默换算**，直接抛 `ValueError`（上层 400）：新增档位必须显式给出人民币定价。
+- 美元侧不变：`TIER_PRICES` = {starter 19.0, pro 79.0}（`internal_api.plan_price_usd` 记录的是美元价）。
+
+### 7.2 代码改动
+
+| 文件 | 改动 |
+|---|---|
+| `payment/config.py` | 新增 `TIER_PRICES_CNY_CENTS = {starter: 9900, pro: 39900}`；`price_cny(tier)` 改为读定档（去汇率参数）；`Settings` 新增 `topup_usd_per_cny_divisor` 属性（充值入账换算，随 `cny_per_usd` 联动） |
+| `payment/order_service.py` | 下单调用改 `cfg.price_cny(tier)`；充值入账改用 `settings.topup_usd_per_cny_divisor` |
+| `payment/tests/*` | 期望金额 13680→9900 / 56880→39900 + 注释；**新增回归** `test_cny_price_ignores_exchange_rate`（把汇率改成 3.0 后档位金额仍为 9900, 而充值换算跟随汇率） |
+| `site/pricing.html` | 中国 tab 卡片 ¥136.8→**¥99**、¥568.8→**¥399**；底部说明去掉"按汇率换算", 改为"定档价（不随汇率浮动）" |
+| `site/js/account.js` | 删除从未被使用的 `CNY_PER_USD` 常量 |
+| `docs/mcp-service-guide.md` · skill 仓库 `README(.zh-CN).md` / `references/billing(.zh-CN).md` | 中国渠道价格 ¥99/¥399；"按固定汇率换算"句改为定档说明 |
+| `scripts/ops/check_pay_prices.sh` | 默认期望值 9900 / 39900 |
+| `internal_api.py` | 注释同步（人民币为定档价） |
+
+测试: `payment/tests` **143 passed**（含新增回归）。
+
+### 7.3 部署与验证
+
+```bash
+# 国内网关（金额唯一来源）
+scp payment/config.py ubuntu@111.230.197.4:/tmp/payment_config_new.py     # coevo_key
+# 远程: 备份 → 覆盖 → 断言 → 重启 → 健康检查  (步骤同 §1.1)
+```
+
+| 项 | 值 |
+|---|---|
+| 备份 | `/opt/vibedollar-pay/payment/config.py.bak_<TS>` |
+| 断言 | `price_cny('starter')=9900`、`price_cny('pro')=39900` |
+| 服务 | `vibedollar-pay` restart → active，`/healthz` → `{"ok":true}` |
+| 公共入口 | `POST /pay/native tier=starter` → `amount_cents=9900`；`tier=pro` → `39900`（**不付款**, 只读返回值/库内行） |
+| 库内对账 | `orders` 表新单 = 9900 / 39900 CNY |
+| 站点 | 中国 tab 显示 ¥99 / ¥399（线上核对） |
+
+### 7.4 待 owner 决策（本次未动, 因为只说了档位价）
+
+1. **充值的 ¥→$ 汇率仍是 7.2**：¥36 充值 = $5 钱包额度 = 1,000 条超量。于是中国用户的
+   超量单价（¥36/千条）比 Starter 含的单价（¥19.8/千条）贵 1.82 倍 —— 美元侧这个倍数是 1.32 倍。
+   要不要把充值换算也调（例如改成 ¥25/千条量级）？
+2. **中国 tab 的"超出按 $5 / $3.5 每千条"仍是美元计价**（钱包额度是美元）。要不要显示等值人民币？

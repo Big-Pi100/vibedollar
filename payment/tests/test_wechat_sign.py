@@ -91,7 +91,7 @@ def test_verify_notify_ok(wechat: WechatPayClient, rsa_keypair):
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
         out_trade_no="VD12345678901234567890", transaction_id="4200001",
-        mch_id=MCH_ID, app_id="wx4f90b0f2c9f46504", amount_cents=13680,
+        mch_id=MCH_ID, app_id="wx4f90b0f2c9f46504", amount_cents=9900,
     )
     event_type = wechat.verify_notify(
         headers["wechatpay-signature"], headers["wechatpay-timestamp"],
@@ -105,7 +105,7 @@ def test_verify_notify_tampered_body_fails(wechat: WechatPayClient, rsa_keypair)
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
         out_trade_no="VD12345678901234567890", transaction_id="4200001",
-        mch_id=MCH_ID, app_id="wx4f90b0f2c9f46504", amount_cents=13680,
+        mch_id=MCH_ID, app_id="wx4f90b0f2c9f46504", amount_cents=9900,
     )
     # 在末尾追加字符篡改 (金额明文在密文里, replace 不生效); 验签串随之改变
     tampered = body + " "
@@ -135,14 +135,14 @@ def test_decrypt_resource_roundtrip(wechat: WechatPayClient):
     payload = {
         "out_trade_no": "VD12345678901234567890",
         "transaction_id": "4200001",
-        "amount": {"total": 13680, "currency": "CNY"},
+        "amount": {"total": 9900, "currency": "CNY"},
         "mchid": MCH_ID, "appid": "wx4f90b0f2c9f46504",
     }
     resource = encrypt_resource(API_V3_KEY, payload)
     decrypted = wechat.decrypt_resource(API_V3_KEY, resource)
     assert decrypted["out_trade_no"] == payload["out_trade_no"]
     assert decrypted["transaction_id"] == "4200001"
-    assert decrypted["amount"]["total"] == 13680
+    assert decrypted["amount"]["total"] == 9900
     assert decrypted["mchid"] == MCH_ID
 
 

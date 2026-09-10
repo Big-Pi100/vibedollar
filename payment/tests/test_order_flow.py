@@ -1,7 +1,8 @@
 """全流程测试: 下单 → 回调 → 置 tier → 轮询 (mock 微信 API 与主服务)。
 
 覆盖:
-  - starter/pro 金额换算 (19×7.2×100=13680 / 79×7.2×100=56880)
+  - starter/pro 人民币定档 (¥99 / ¥399, 不走汇率换算 —— 2026-09-10 owner 定调)
+  - 汇率变动**不影响**档位金额 (定档解耦回归)
   - 下单 → 回调 → 置 tier → 轮询 SUCCESS 全链路
   - 决策 4: 置 tier 404 (api_key not found) → 网关透出客户端可读错误
   - 可重试失败 (5xx) → NEED_RETRY → 微信重试 → 成功
@@ -49,20 +50,37 @@ def service(store, wechat, settings, monkeypatch):
 
 
 async def test_create_payment_starter_amount(service):
-    """starter: round(19 × 7.2 × 100) = 13680 分。"""
+    """starter: 定档 ¥99 = 9900 分。"""
     status, resp = await service.create_payment(API_KEY, "buyer@example.com", "starter")
     assert status == 200 and resp["ok"] is True
-    assert resp["amount_cents"] == 13680
+    assert resp["amount_cents"] == 9900
     assert resp["code_url"] == CODE_URL
     assert resp["out_trade_no"].startswith("VD")
     assert len(resp["out_trade_no"]) == 22  # "VD" + 20 位随机
 
 
 async def test_create_payment_pro_amount(service):
-    """pro: round(79 × 7.2 × 100) = 56880 分。"""
+    """pro: 定档 ¥399 = 39900 分。"""
     status, resp = await service.create_payment(API_KEY, "buyer@example.com", "pro")
     assert status == 200 and resp["ok"] is True
-    assert resp["amount_cents"] == 56880
+    assert resp["amount_cents"] == 39900
+
+
+async def test_cny_price_ignores_exchange_rate(service, settings, monkeypatch):
+    """回归(2026-09-10): 档位人民币金额是**定档**, 汇率怎么变都不动。
+
+    此前 price_cny = USD × CNY_PER_USD × 100; 现在必须与此解耦, 否则改汇率会
+    悄悄改收款金额。
+    """
+    import config as cfg
+
+    monkeypatch.setattr(settings, "cny_per_usd", 3.0)   # 极端汇率
+    monkeypatch.setattr(cfg, "CNY_PER_USD", 3.0)
+    status, resp = await service.create_payment(API_KEY, "buyer@example.com", "starter")
+    assert status == 200
+    assert resp["amount_cents"] == 9900, "汇率不该影响档位金额"
+    # 充值入账换算仍跟随汇率 (1 分 = 1/(100×3) 美元)
+    assert settings.topup_usd_per_cny_divisor == 300
 
 
 async def test_create_payment_invalid_tier(service):
@@ -87,12 +105,12 @@ async def test_full_flow_order_notify_poll(service, store, rsa_keypair, settings
 
     order = store.get(out_trade_no)
     assert order.status == "NOTPAY"
-    assert order.amount_cents == 13680
+    assert order.amount_cents == 9900
 
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
         out_trade_no=out_trade_no, transaction_id="4200001",
-        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=13680,
+        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=9900,
     )
     notify_status, notify_resp = await service.handle_notify(headers, body)
     assert notify_status == 200 and notify_resp == {"code": "SUCCESS"}
@@ -121,7 +139,7 @@ async def test_api_key_not_found_404_branch(service, store, rsa_keypair, setting
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
         out_trade_no=out_trade_no, transaction_id="4200001",
-        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=13680,
+        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=9900,
     )
     # 回调应答 SUCCESS 终止微信重试 (决策 4: 不做人工退款, 由客户联系服务方)
     notify_status, notify_resp = await service.handle_notify(headers, body)
@@ -159,7 +177,7 @@ async def test_need_retry_then_success(service, store, rsa_keypair, settings):
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
         out_trade_no=out_trade_no, transaction_id="4200001",
-        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=56880,
+        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=39900,
     )
     # 第一次: 置 tier 失败 → 500 (微信重试)
     notify_status, notify_resp = await service.handle_notify(headers, body)

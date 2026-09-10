@@ -26,16 +26,24 @@ BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 
 # ── 已拍板常量 ──────────────────────────────────────────────
-CNY_PER_USD = 7.2  # USD→CNY 固定汇率 (用户拍板, 写死网关 config)
+# 2026-09-10 owner 定调: 档位人民币价格**直接定档, 不再按汇率换算**
+# (此前 starter ¥136.8 / pro ¥568.8 = USD × 7.2)。CNY_PER_USD 仍保留, 但只用于
+# **钱包充值**的 ¥→$ 入账换算, 不再参与档位定价。
+CNY_PER_USD = 7.2  # 仅用于钱包充值入账换算 (档位定价见 TIER_PRICES_CNY_CENTS)
 
-# TIERS 定价 (与官网/对外口径一致: starter $19 / pro $79 — 2026-09-10 起
-# starter 由 $39 降为 $19, 人民币按 7.2 换算 = ¥136.8 / ¥568.8)
+# TIERS 定价 (美元 / Creem 侧; 也是档位白名单来源)
 # 金额换算只在网关, 主服务不感知
 TIER_PRICES: dict[str, float] = {
     "starter": 19.0,
     "pro": 79.0,
 }
 ALLOWED_TIERS = frozenset(TIER_PRICES.keys())
+
+# 微信（人民币）档位定价 —— **直接定档** (2026-09-10 owner 定调, 与美元价解耦)
+TIER_PRICES_CNY_CENTS: dict[str, int] = {
+    "starter": 9900,   # ¥99
+    "pro": 39900,      # ¥399
+}
 
 # 内部测试金额上限 (分): ¥10000。防误传巨款 (HTTP 层 Pydantic le + 服务层二次校验)。
 MAX_TEST_AMOUNT_CENTS = 1_000_000
@@ -78,6 +86,15 @@ class Settings:
     tier_prices: dict = field(default_factory=lambda: dict(TIER_PRICES))
     db_path: str = ""
 
+    @property
+    def topup_usd_per_cny_divisor(self) -> int:
+        """钱包充值入账换算: 1 分人民币 = 1/(100×rate) 美元 (默认 7.2 → 720)。
+
+        2026-09-10 起汇率**只作用于钱包充值**; 档位定价走 TIER_PRICES_CNY_CENTS
+        定档, 不再随汇率变化。
+        """
+        return int(round(100 * float(self.cny_per_usd)))
+
     @classmethod
     def from_env(cls, env: dict | None = None) -> "Settings":
         """从环境变量构建配置; 缺必需变量抛 RuntimeError (启动即失败, 不静默)。"""
@@ -116,17 +133,16 @@ class Settings:
         return settings
 
 
-def price_cny(
-    tier: str,
-    cny_per_usd: float = CNY_PER_USD,
-    tier_prices: dict | None = None,
-) -> int:
-    """把 USD 定价换算成人民币分: round(price_usd × rate × 100)。
+def price_cny(tier: str) -> int:
+    """微信下单金额（人民币分）—— **直接定档**, 不做汇率换算。
 
-    tier 不在白名单抛 ValueError (上层转 400 业务错误)。
+    2026-09-10 owner 定调: starter ¥99 / pro ¥399 (TIER_PRICES_CNY_CENTS),
+    与美元定价 (TIER_PRICES) 解耦 —— 汇率变动不再影响档位收款金额。
+
+    未定档的 tier **不静默换算**, 直接抛 ValueError (上层转 400):
+    新增档位时必须显式给出人民币定价, 避免汇率口径又悄悄回来。
     """
-    prices = tier_prices or TIER_PRICES
-    price_usd = prices.get(tier)
-    if price_usd is None:
+    fixed = TIER_PRICES_CNY_CENTS.get(tier)
+    if fixed is None:
         raise ValueError(f"invalid tier: {tier}")
-    return round(float(price_usd) * float(cny_per_usd) * 100)
+    return int(fixed)
