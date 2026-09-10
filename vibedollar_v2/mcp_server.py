@@ -871,8 +871,26 @@ def vibe_subscribe(
                          prompt_dir=Path(__file__).parent.parent / "prompts")
             r = product_match.run_product_pipeline(sid, cfg)
             print(f"[v3-immediate] sub={sid} pooled={r.get('pooled')}")
+            # 2026-09-10 (owner 批准并批): 订阅触发的立即运行原先只 print 不写 run_log
+            # → 首拉大波在轮次日志里显示 pooled=0 (如 #371 的 8,695 条被误读为"没匹配到")。
+            # 现按轮次同格式补写 pipeline_sub, 便于 ops_check/compare 观测。
+            try:
+                from vibedollar_v2.pipeline import run_log as _rl
+                _rl.log("pipeline_sub", bool(r.get("ok", True)), product=f"sub{sid}",
+                        detail=(f"kws={r.get('kws', 0)} matched={r.get('matched', 0)} "
+                                f"scored={r.get('scored', 0)} pooled={r.get('pooled', 0)} "
+                                f"trigger=subscribe"),
+                        err=str(r.get("err", ""))[:200])
+            except Exception:  # noqa: BLE001 — 日志失败不影响订阅返回
+                pass
         except Exception as e:  # noqa: BLE001
             print(f"[v3-immediate] sub={sid} err={e}")
+            try:
+                from vibedollar_v2.pipeline import run_log as _rl
+                _rl.log("pipeline_sub", False, product=f"sub{sid}",
+                        detail="trigger=subscribe", err=str(e)[:200])
+            except Exception:  # noqa: BLE001
+                pass
 
     threading.Thread(target=_v3_immediate, args=(sub_id,), daemon=True).start()
 

@@ -107,3 +107,10 @@
 
 **公平使用入库上限**: starter 25,000 / pro 50,000 条/日 (建议值) —— 是否按此定稿?
 (它是"面不计费"之后唯一的成本护栏; 若你认为可更宽/更严, 给个值即可)
+
+## 9. 执行记录 (2026-09-10)
+
+| 项 | 状态 |
+|---|---|
+| **10. `Wet_Shavers` 孤儿池清理** | ✅ **已执行**: 备份 `bak_20260910_wet_shavers`(1) + `bak_20260910_wet_shavers_pullstate`(1) → 删除 sub_monitor/sub_pull_state 各 1 行; 事前核对: 0 订阅引用 / 0 语料。清理后池: active 232 · paused 1 · retired 1218 |
+| **11. 订阅触发运行补写 `run_log`** | ✅ **代码就绪** (`mcp_server._v3_immediate`: 成功/失败均补写 `pipeline_sub`, 格式含 `trigger=subscribe`), 本机 `py_compile` exit=0; **随计费批次一起部署** |
