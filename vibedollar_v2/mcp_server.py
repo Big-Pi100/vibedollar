@@ -83,14 +83,28 @@ DATA_DIR = ROOT / "data"
 # 老用户 key/配额不丢); 本地默认 vibedollar_v2/data/mcp_store.db (隔离测试库)。
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
-# ── 权限/配额 (方案定稿) ──────────────────────────────
+# ── 权限/配额 (2026-09-10 计费定稿 — docs/billing-spec-20260910.md) ──
+# 计费单位 = 账号当月"首次领取"的候选条目数 (usage_log.leads_used 累计)
+#   claimed_quota      月含额度 (条)         daily_delivery_cap 每日交付硬上限 (条/日, 超出顺延)
+#   over_price_per_1k  超出单价 ($/千条)     daily_ingest_cap   每日入库公平使用上限 (条/日, 不计费)
+# delivered_scope 保留仅作旧客户端/展示 (不再参与计费)
 TIER_LIMITS = {
-    "free":    {"max_results": 20,  "delivered_scope": "demo"},
-    "starter": {"max_results": 30,  "delivered_scope": "800/mo"},
-    "pro":     {"max_results": 50,  "delivered_scope": "3000/mo"},
+    "free":    {"max_results": 20, "claimed_quota": 1000, "over_price_per_1k": 0.0,
+                "daily_delivery_cap": 1000, "daily_ingest_cap": 5000,
+                "delivered_scope": "demo"},
+    "starter": {"max_results": 30, "claimed_quota": 5000, "over_price_per_1k": 5.0,
+                "daily_delivery_cap": 1000, "daily_ingest_cap": 25000,
+                "delivered_scope": "800/mo"},
+    "pro":     {"max_results": 50, "claimed_quota": 30000, "over_price_per_1k": 3.5,
+                "daily_delivery_cap": 3000, "daily_ingest_cap": 50000,
+                "delivered_scope": "3000/mo"},
 }
+# 未评分待处理上限 (2026-09-10 owner: 10 → 50)
+PENDING_LOCK = 50
 # 2026-08-20 用户定稿: 配额用完 → 钱包兜底扣费 (按效果付费延伸)
-OVER_QUOTA_PRICE = 0.05    # 超额单价 $/条 (与 starter 单价等价, 超额略贵合理)
+# 2026-09-10 计费定稿后**已弃用** (保留常量仅为兼容旧引用; 新计费见 TIER_LIMITS.
+# over_price_per_1k + pipeline/billing.py)。原语义: 交付超额 $0.05/条。
+OVER_QUOTA_PRICE = 0.05    # [deprecated] 交付超额单价 $/条
 FREE_MONTHLY_CAP = 30      # free 档月交付上限 (demo 试用量, 防无限白嫖)
 PIPELINE_DEADLINE = 50.0  # 全流程上限 (M3 30s + 搜索 15s + 打分余量)
 SEARCH_DEADLINE = 40.0    # 搜索阶段独立上限 (v2: M3/M-sub 不占搜索预算)
@@ -676,11 +690,34 @@ def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
         # → demo 实际上限 FREE_MONTHLY_CAP=30 (评分侧 929 行同语义)
         q_limit = FREE_MONTHLY_CAP if scope == "demo" else (
             int(scope.split("/")[0]) if scope.endswith("/mo") else quota_used)
+        # 2026-09-10 计费定稿: 用量视图 = "首次领取条目" 口径 (docs/billing-spec-20260910.md)
+        # (旧 quota/delivered_* 保留兼容; 计费已不看 delivered)
+        today_prefix = time.strftime("%Y-%m-%d")
+        claimed_month = int(conn.execute(
+            "SELECT COALESCE(SUM(leads_used),0) FROM usage_log "
+            "WHERE api_key=? AND tool='vibe_leads' AND ts LIKE ?",
+            (key, month_prefix + "%")).fetchone()[0] or 0)
+        claimed_today = int(conn.execute(
+            "SELECT COALESCE(SUM(leads_used),0) FROM usage_log "
+            "WHERE api_key=? AND tool='vibe_leads' AND ts LIKE ?",
+            (key, today_prefix + "%")).fetchone()[0] or 0)
         return {"ok": True, "credit_usd": row[0], "tier": row[1],
                 "delivered_count": delivered, "delivered_month": quota_used,
                 "max_results": limits["max_results"],
                 "quota": {"scope": scope, "used": quota_used, "limit": q_limit},
-                "quota_used": quota_used}
+                "quota_used": quota_used,
+                "billing_model": "claimed_items_v1",
+                "claim_quota": {
+                    "month_used": claimed_month,
+                    "month_limit": limits["claimed_quota"],
+                    "over_price_per_1k": limits["over_price_per_1k"],
+                    "overage_items": max(0, claimed_month - limits["claimed_quota"]),
+                    "daily_used": claimed_today,
+                    "daily_cap": limits["daily_delivery_cap"],
+                    "wallet_usd": round(float(row[0] or 0.0), 6),
+                    "policy": ("按首次领取条目计费; 重复查看/评分/导出不计费; "
+                               "每日上限超出顺延次日 (不丢货)"),
+                }}
     finally:
         conn.close()
 
@@ -963,10 +1000,26 @@ def vibe_leads(
                     "如需继续采集请用 vibe_subscribe 重新订阅（原订阅的已保留线索可继续领取）",
                     "use vibe_list_subs to check status, re-subscribe with vibe_subscribe if not active")
 
-        # v3.1 (2026-08-20 用户定稿): 候选免费 — 无配额校验, 评分通过才计费
-        # 单次上限
-        cap = TIER_LIMITS.get(tier, TIER_LIMITS["free"])["max_results"]
+        # 2026-09-10 计费定稿 (docs/billing-spec-20260910.md):
+        # 计费单位 = 账号当月"首次领取"的候选条目数; 领取即计费 (月含额度内 → 免费;
+        # 超出 → 按 $/千条 扣钱包); 每日交付硬上限 → 超出顺延次日 (不丢货)。
+        from vibedollar_v2.pipeline.billing import plan_claim, split_charge
+        lim = TIER_LIMITS.get(tier, TIER_LIMITS["free"])
+        cap = lim["max_results"]
         fetch_n = min(limit, cap)
+        today_p = time.strftime("%Y-%m-%d")
+        month_p = time.strftime("%Y-%m")
+        today_claimed = int(conn.execute(
+            "SELECT COALESCE(SUM(leads_used),0) FROM usage_log "
+            "WHERE api_key=? AND tool='vibe_leads' AND ts LIKE ?",
+            (key, today_p + "%")).fetchone()[0] or 0)
+        month_claimed = int(conn.execute(
+            "SELECT COALESCE(SUM(leads_used),0) FROM usage_log "
+            "WHERE api_key=? AND tool='vibe_leads' AND ts LIKE ?",
+            (key, month_p + "%")).fetchone()[0] or 0)
+        _wrow = conn.execute("SELECT credit_usd FROM api_keys WHERE api_key=?",
+                             (key,)).fetchone()
+        wallet_usd = float((_wrow[0] if _wrow else 0.0) or 0.0)
 
         # v3.1 P0 批次闸门 (2026-08-20 用户评审): 白嫖防线 — 闸门在批次间
         # 存在未处理的 sent (已发给用户未评分) → 锁下一批 (立即锁, 防 24h 内连拿空池)
@@ -975,12 +1028,19 @@ def vibe_leads(
         # 2026-09-04 (app.html 空正文修复): pending 原只回 {id,title,url,
         # subreddit,score} — 漏 body/reason/kw → 工作台已领取未评分候选
         # 显示"（无正文）"(数据在库, 响应缺字段)。对齐新领取分支全字段。
-        sent_rows = conn.execute(
-            "SELECT id, url, title, body, subreddit, score, reason, intent, "
-            "created_at, kw, comment_id, kw_type FROM lead_pool "
-            "WHERE sub_id=? AND api_key=? AND status='sent' "
-            "ORDER BY id LIMIT ?",
-            (subscription_id, key, fetch_n)).fetchall()
+        # 待评分闸门 (2026-09-10 owner: 上限 10 → 50): 未评分 pending ≥ PENDING_LOCK
+        # 才锁下一批; 未满则允许继续领取 (本批上限 = 剩余闸门预算)。
+        pending_n = int(conn.execute(
+            "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? AND status='sent'",
+            (subscription_id, key)).fetchone()[0] or 0)
+        sent_rows = []
+        if pending_n >= PENDING_LOCK:
+            sent_rows = conn.execute(
+                "SELECT id, url, title, body, subreddit, score, reason, intent, "
+                "created_at, kw, comment_id, kw_type FROM lead_pool "
+                "WHERE sub_id=? AND api_key=? AND status='sent' "
+                "ORDER BY id LIMIT ?",
+                (subscription_id, key, PENDING_LOCK)).fetchall()
         if sent_rows:
             pending = []
             for lid, url, title, body, subreddit, score, reason, intent, \
@@ -1019,6 +1079,35 @@ def vibe_leads(
         # UPDATE sent 两步 → 并发请求可重复领取同批 (竞态) →
         # UPDATE ... RETURNING 一体 (SELECT 子查询 + 标记 + 返回 —
         # PG/SQLite 3.35+ 双兼容, 单语句原子)
+        # 计费 + 每日上限 + 闸门预算 共同决定本批条数 (2026-09-10 计费定稿)
+        fetch_n = min(fetch_n, max(0, PENDING_LOCK - pending_n))
+        plan = plan_claim(claimed_quota=lim["claimed_quota"],
+                          over_price_per_1k=lim["over_price_per_1k"],
+                          month_claimed=month_claimed,
+                          today_claimed=today_claimed,
+                          daily_cap=lim["daily_delivery_cap"],
+                          want=fetch_n, wallet_usd=wallet_usd)
+        if plan["deliver"] <= 0:
+            _pool_left = conn.execute(
+                "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='new'",
+                (subscription_id,)).fetchone()[0]
+            return {"ok": True, "data": {
+                    "posts": [], "count": 0,
+                    "source_status": plan["status"],
+                    "stats": sub_pool_stats(conn, key).get(int(subscription_id),
+                             {"new": 0, "sent": 0, "delivered": 0, "rejected": 0}),
+                    "billing": {
+                        "claimed_this_month": month_claimed,
+                        "claimed_quota": lim["claimed_quota"],
+                        "over_price_per_1k": lim["over_price_per_1k"],
+                        "daily_used": today_claimed,
+                        "daily_cap": lim["daily_delivery_cap"],
+                        "wallet_usd": round(wallet_usd, 6)},
+                    "pool_remaining": _pool_left,
+                    "message": plan["message"] or "暂无可领取的候选",
+                    "cost_usd": 0.0}}
+        fetch_n = plan["deliver"]
+
         comp_filter = "" if (sub[3] if len(sub) > 3 else 1) else " AND kw_type != 'competitor'"
         now_ts = time.strftime("%Y-%m-%d %H:%M:%S")
         leads = conn.execute(
@@ -1097,6 +1186,24 @@ def vibe_leads(
                 "heat_score": _heat.get(post_id, (0, 0))[0],
                 "heat_comments": _heat.get(post_id, (0, 0))[1],
             })
+        # 记账 (2026-09-10 计费定稿): 首次领取即计费 (重复查看/评分/导出不计费)
+        _split = split_charge(n=len(posts_out), claimed_quota=lim["claimed_quota"],
+                              over_price_per_1k=lim["over_price_per_1k"],
+                              month_claimed=month_claimed)
+        conn.execute(
+            "INSERT INTO usage_log (api_key, tool, cost_usd, ts, leads_used) "
+            "VALUES (?,?,?,?,?)",
+            (key, "vibe_leads", float(_split["charge_usd"]), now_ts,
+             int(len(posts_out))))
+        if _split["charge_usd"] > 0:
+            conn.execute(
+                "UPDATE api_keys SET credit_usd = credit_usd - ? WHERE api_key=?",
+                (float(_split["charge_usd"]), key))
+            conn.execute(
+                "INSERT INTO credit_logs (api_key, amount_usd, provider, "
+                "provider_sub_id, credit_type, ts) VALUES (?,?,?,?,?,?)",
+                (key, -float(_split["charge_usd"]), "wallet-claim",
+                 str(subscription_id), "claim-over", now_ts))
         conn.commit()
         # 2026-08-22 用户定调: 交付注明 — 候选来源分布 (竞品词/长尾词/评论)
         n_comp = sum(1 for p in posts_out if p.get("kw_type") == "competitor")
@@ -1110,12 +1217,25 @@ def vibe_leads(
                 "source_status": "ok",
                 "stats": sub_pool_stats(conn, key).get(int(subscription_id),
                          {"new": 0, "sent": 0, "delivered": 0, "rejected": 0}),
-                "source_detail": f"候选 {len(posts_out)} 条 (免费, 评分通过才计费), "
+                "source_detail": f"候选 {len(posts_out)} 条 (首次领取计费; 重复查看/评分/导出不计费), "
                                  f"还有 {pool_count_after(conn, subscription_id)} 条候选",
                 "subscription_id": subscription_id, "product": sub[1],
                 "score_note": "候选含系统预评分(参考), 请用 vibe_submit_score 回传你的评分",
+                "billing": {
+                    "claimed_batch": len(posts_out),
+                    "free_items": _split["free_items"],
+                    "billable_items": _split["billable_items"],
+                    "charge_usd": _split["charge_usd"],
+                    "claimed_this_month": month_claimed + len(posts_out),
+                    "claimed_quota": lim["claimed_quota"],
+                    "over_price_per_1k": lim["over_price_per_1k"],
+                    "daily_used": today_claimed + len(posts_out),
+                    "daily_cap": lim["daily_delivery_cap"],
+                    "wallet_usd": round(wallet_usd - _split["charge_usd"], 6),
+                    "policy": "按首次领取条目计费; 超出含额度按 $/千条扣钱包; "
+                              "每日上限超出顺延次日 (不丢货)"},
                 "source_note": src_note},
-                "cost_usd": 0.0}
+                "cost_usd": float(_split["charge_usd"])}
     finally:
         conn.close()
 
@@ -1235,38 +1355,8 @@ def vibe_submit_score(
                     (key, lead[0], lid, lead[1], verdict, uscore, reason,
                      lead[4] or "", now))
                 if verdict == "relevant":
-                    # 计费 (2026-08-20 用户定稿: 配额优先 → 超额钱包兜底 $0.05/条)
-                    used = conn.execute(
-                        "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND ts LIKE ?",
-                        (key, month_prefix + "%")).fetchone()[0]
-                    if qty > 0 and used < qty:
-                        pass  # 配额内, 免费
-                    else:
-                        # 配额用完 / free 超 demo 上限 → 钱包扣费
-                        # 2026-08-21 Review G3 修复: 原子守卫 + ROUND 精度 (对齐 v1)
-                        # 原: 先读后扣 (并发可负余额); 浮点 0.05 边界误判
-                        cur = conn.execute(
-                            "UPDATE api_keys SET credit_usd = credit_usd - ? "
-                            "WHERE api_key=? AND ROUND(credit_usd*100) >= ROUND(?*100)",
-                            (OVER_QUOTA_PRICE, key, OVER_QUOTA_PRICE))
-                        if cur.rowcount == 0:
-                            # 区分: key 失效 vs 余额不足 (避免误报)
-                            alive = conn.execute(
-                                "SELECT 1 FROM api_keys WHERE api_key=? AND status='active'",
-                                (key,)).fetchone()
-                            if not alive:
-                                # 2026-08-21 Review J1: 不提前 return (绕过 commit
-                                # 会丢前序成功评分) — 记错误 + break, 走正常 commit
-                                errors.append({"id": lid, "err": "invalid API key: check header or use vibe_recover_key"})
-                                break
-                            errors.append({"id": lid,
-                                           "err": f"配额已用完 ({used}/{qty}) 且钱包余额不足 "
-                                                  f"— 请充值或升级套餐"})
-                            continue
-                        conn.execute(
-                            "INSERT INTO credit_logs (api_key, amount_usd, provider, "
-                            "provider_sub_id, credit_type, ts) VALUES (?,?,?,?,?,?)",
-                            (key, -OVER_QUOTA_PRICE, "wallet-over", "", "lead-over", now))
+                    # 2026-09-10 计费定稿: 计费点已移至 vibe_leads (按**首次领取**条目);
+                    # 评分回传不再计费 — 纯反馈信号 (docs/billing-spec-20260910.md)
                     conn.execute(
                         "UPDATE lead_pool SET status='delivered', delivered_at=?, "
                         "score=?, reason=? WHERE id=?",
@@ -2150,8 +2240,16 @@ def vibe_sub_health(
         assessment = None
         try:
             from vibedollar_v2.pipeline.assessment import gather_and_assess
-            assessment = gather_and_assess(conn, subscription_id, quota,
-                                           delivered_month, collecting_ok)
+            # 口径 (2026-09-10 计费定稿): 对照 = 档位月含**领取**额度 − 本月已领取
+            _lim = TIER_LIMITS.get(tier or "", TIER_LIMITS["free"])
+            _mp = time.strftime("%Y-%m")
+            _claimed = int(conn.execute(
+                "SELECT COALESCE(SUM(leads_used),0) FROM usage_log "
+                "WHERE api_key=? AND tool='vibe_leads' AND ts LIKE ?",
+                (key, _mp + "%")).fetchone()[0] or 0)
+            assessment = gather_and_assess(conn, subscription_id,
+                                           _lim["claimed_quota"], _claimed,
+                                           collecting_ok)
         except Exception as _e:  # noqa: BLE001
             assessment = {"status": "unavailable", "error": str(_e)[:120]}
         return {"ok": True, "data": {

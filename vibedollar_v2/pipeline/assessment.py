@@ -1,10 +1,10 @@
-"""交付评估 (Delivery Assessment) — 2026-09-10 定稿实现。
+﻿"""交付评估 (Delivery Assessment) — 2026-09-10 定稿实现。
 
 模型 (docs/delivery-assessment-design-20260910.md, owner 已拍板 Q1-Q4):
     月预期交付 = 存量清面 + 增量预期 × 本月剩余天数
     存量清面   = 现存可评存量 × 近期通过率
     增量预期   = 日均新增相关供给 = (近 7d 新增候选 ÷ 7) × 通过率
-    对照口径   = 月承诺剩余 (quota − delivered_month)   [自然月]
+    对照口径   = 月承诺剩余 (quota − claimed_month)   [自然月]
     status     = committed_ok / shortfall; 始终与承诺口径并存展示
 
 口径细节 (已核实):
@@ -32,20 +32,22 @@ def days_left_in_month(today: time.struct_time | None = None) -> int:
     return max(0, last_day - t.tm_mday)
 
 
-def compute_assessment(*, quota: int, delivered_month: int, backlog_stock: int,
+def compute_assessment(*, quota: int, claimed_month: int, backlog_stock: int,
                        pass_rate: float, supply_per_day: float, days_left: int,
                        collecting_ok: bool = True, scored: int = -1,
                        precision_floor: float = PRECISION_FLOOR) -> dict:
     """纯函数: 由实测输入算出评估块 (无 DB 依赖, 可单测)。
 
+    口径 (2026-09-10 计费定稿后): `quota` = 档位**月含领取额度** (claimed_quota),
+    `claimed_month` = 账号本月已领取条目数 (usage_log) —— 不再锚"已交付(delivered)"。
     backlog_stock   现存可评存量 (lead_pool new+sent)
-    pass_rate       近期通过率 = delivered / (delivered + rejected)
+    pass_rate       近期通过率 = delivered / (delivered + rejected)  [质量指标]
     supply_per_day  日均新增候选 (近 7d 新建候选 ÷ 7)
     days_left       本月剩余天数 (不含今天)
     scored          已评分样本数 (-1 = 未知); 0 时归因 no_data 而非 word_face
     """
     quota = int(quota or 0)
-    delivered_month = int(delivered_month or 0)
+    claimed_month = int(claimed_month or 0)
     backlog_stock = int(backlog_stock or 0)
     pass_rate = float(pass_rate or 0.0)
     supply_per_day = float(supply_per_day or 0.0)
@@ -56,7 +58,7 @@ def compute_assessment(*, quota: int, delivered_month: int, backlog_stock: int,
     increment_per_day = round(supply_per_day * pass_rate, 1)
     increment_projection = int(round(increment_per_day * days_left))
     projected_month = backlog_sweep + increment_projection
-    commitment_remaining = max(0, quota - delivered_month)
+    commitment_remaining = max(0, quota - claimed_month)
     gap = projected_month - commitment_remaining
     status = "committed_ok" if gap >= 0 else "shortfall"
 
@@ -97,7 +99,7 @@ def _window_start(days: int) -> str:
                          time.localtime(time.time() - days * DAY_SECONDS))
 
 
-def gather_and_assess(conn, subscription_id: int, quota: int, delivered_month: int,
+def gather_and_assess(conn, subscription_id: int, quota: int, claimed_month: int,
                       collecting_ok: bool = True,
                       window_days: int = DEFAULT_WINDOW_DAYS) -> dict:
     """只读采集 + 计算 (供 vibe_sub_health 调用; 任何异常都不应中断健康查询)。"""
@@ -131,7 +133,7 @@ def gather_and_assess(conn, subscription_id: int, quota: int, delivered_month: i
     supply_per_day = supply_7d / float(window_days)
 
     out = compute_assessment(
-        quota=quota, delivered_month=delivered_month, backlog_stock=backlog_stock,
+        quota=quota, claimed_month=claimed_month, backlog_stock=backlog_stock,
         pass_rate=pass_rate, supply_per_day=supply_per_day,
         days_left=days_left_in_month(), collecting_ok=collecting_ok, scored=t_win)
     out["assessed_at"] = now_ts

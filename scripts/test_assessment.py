@@ -1,4 +1,4 @@
-"""交付评估纯函数自测 (2026-09-10)。
+﻿"""交付评估纯函数自测 (2026-09-10)。
 
 跑法: python scripts\\test_assessment.py    期望末行: ALL OK (交付评估 N 例)
 
@@ -35,7 +35,7 @@ def check_close(name, got, want, tol=0.05):
 
 
 # ── 1. dog #367 (窄垂直: 供给封顶 → shortfall / supply_ceiling) ──
-a = compute_assessment(quota=3000, delivered_month=69, backlog_stock=1012,
+a = compute_assessment(quota=3000, claimed_month=69, backlog_stock=1012,
                        pass_rate=0.35, supply_per_day=173.4, days_left=20, scored=40)
 check("dog.line", a["line_per_day"], 200)
 check("dog.backlog_sweep", a["backlog_sweep"], 354)                 # 1012 × 0.35
@@ -49,7 +49,7 @@ check("dog.gap_reason", a["gap_reason"], "supply_ceiling")   # 35% ≥ 15% 且�
 check("dog.basis", a["basis"], "rolling")
 
 # ── 2. SaaS #371 (热垂直: 供给充裕 → committed_ok) ──
-b = compute_assessment(quota=3000, delivered_month=6, backlog_stock=8685,
+b = compute_assessment(quota=3000, claimed_month=6, backlog_stock=8685,
                        pass_rate=0.2, supply_per_day=1242.1, days_left=20, scored=30)
 check("saas.backlog_sweep", b["backlog_sweep"], 1737)               # 8685 × 0.2
 check_close("saas.increment_per_day", b["increment_per_day"], 248.4)
@@ -61,37 +61,37 @@ check("saas.status", b["status"], "committed_ok")
 check("saas.gap_reason", b["gap_reason"], "ok")
 
 # ── 3. 归因分支 ──
-c = compute_assessment(quota=3000, delivered_month=0, backlog_stock=100,
+c = compute_assessment(quota=3000, claimed_month=0, backlog_stock=100,
                        pass_rate=0.0, supply_per_day=50, days_left=20,
                        collecting_ok=False, scored=10)
 check("collecting.reason", c["gap_reason"], "collecting")
 check("collecting.status", c["status"], "shortfall")
 
-d = compute_assessment(quota=3000, delivered_month=0, backlog_stock=100,
+d = compute_assessment(quota=3000, claimed_month=0, backlog_stock=100,
                        pass_rate=0.05, supply_per_day=500, days_left=20, scored=50)
 check("wordface.reason", d["gap_reason"], "word_face")        # 5% < 15%
 
-e = compute_assessment(quota=3000, delivered_month=0, backlog_stock=0,
+e = compute_assessment(quota=3000, claimed_month=0, backlog_stock=0,
                        pass_rate=0.0, supply_per_day=0, days_left=20, scored=0)
 check("nodata.reason", e["gap_reason"], "no_data")            # 新订阅尚无评分样本
 check("nodata.status", e["status"], "shortfall")
 
-f = compute_assessment(quota=3000, delivered_month=0, backlog_stock=0,
+f = compute_assessment(quota=3000, claimed_month=0, backlog_stock=0,
                        pass_rate=0.3, supply_per_day=1000, days_left=20, scored=20)
 check("supply_ok.reason", f["gap_reason"], "ok")              # 供给充裕直接达标
 
-g = compute_assessment(quota=3000, delivered_month=0, backlog_stock=0,
+g = compute_assessment(quota=3000, claimed_month=0, backlog_stock=0,
                        pass_rate=0.2, supply_per_day=200, days_left=20, scored=20)
 check("capacity.status", g["status"], "shortfall")            # 200×0.2×20=800 < 3000
 check("capacity.reason", g["gap_reason"], "capacity")         # 供给 ≥ 线 200, 仍缺口
 
 # ── 4. 档位差异 ──
-h = compute_assessment(quota=800, delivered_month=0, backlog_stock=0,
+h = compute_assessment(quota=800, claimed_month=0, backlog_stock=0,
                        pass_rate=0.3, supply_per_day=60, days_left=15, scored=10)
 check("starter.line", h["line_per_day"], 52)                  # 2 × (800 // 30)
 check("starter.commitment", h["commitment_remaining"], 800)
 
-i = compute_assessment(quota=0, delivered_month=0, backlog_stock=0,
+i = compute_assessment(quota=0, claimed_month=0, backlog_stock=0,
                        pass_rate=0.0, supply_per_day=0, days_left=10, scored=0)
 check("free.line", i["line_per_day"], 0)
 check("free.commitment", i["commitment_remaining"], 0)
