@@ -71,3 +71,29 @@ cd E:\vibedollar
    若将来要历史评估曲线, 需另加轻量落库 (未做)。
 5. 既有字段 (`gap`/`gap_reason`/`line`/`stock` ...) 语义未动 → **向后兼容**,
    新增块为纯增量。
+
+## 6. 部署与线上验证 (2026-09-10 19:19-19:20)
+
+**部署**: 备份 `vibedollar_v2/mcp_server.py.bak_20260910_191947` → scp 两文件 →
+服务端 `python3 -m py_compile` OK → `sudo systemctl restart mcp-server` → 双服务 active
+(mcp-server / v3-backend)。
+
+**线上实测** (`vibe_sub_health`, 19:20):
+
+| 订阅 | 关键输出 |
+|---|---|
+| **#367** (dog) | `status=shortfall` · backlog_stock 1084 · 通过率 0.284 (窗口内 232 条已评分) · 清面 308 · 供给 188.0/天 · 增量 53.5/天 · 投影 1378 · 剩余 2934 · **gap −1556** · `gap_reason=supply_ceiling` |
+| **#371** (SaaS) | `status=committed_ok` · 存量 8665 · 通过率 0.2 · 清面 1733 · 供给 1242.1/天 · 增量 248.4/天 · 投影 6701 · 剩余 2994 · **gap +3707** · `gap_reason=ok` |
+
+与设计预期完全一致: 窄垂直 → shortfall/supply_ceiling; 热垂直 → committed_ok。
+`increment_per_day` 53.5 vs 早前探针口径 59 的差异来自**实时窗口通过率** (0.284, 混合了
+清理前的样本) — 属预期内的口径差, 随滚动窗口收敛。
+
+## 7. 遗留 (建议下一批)
+
+1. **run_log 缺口 (小 bug)**: 订阅创建时立即触发的 `_v3_immediate` 运行只 print 不写
+   run_log → #371 的 8,695 大波在轮次日志里显示 `pooled=0` (易误判"没匹配到")。
+2. `supply_per_day` 稳态口径可改用 `run_log.pipeline_sub` 的逐轮 pooled 增量
+   (现在含首拉 backlog 波; 已知局限 §5.1)。
+3. 评估历史曲线需轻量落库 (当前实时算, 不落库)。
+
