@@ -1,17 +1,24 @@
 """线上 MCP 冒烟: 双钱包 + 结算币种 (2026-09-10 分币种)。
 
-用法: python scripts/live_smoke_wallets.py [api_key] [subscription_id]
-默认用 owner pro key + dog 订阅 #367 (额度 30,000/月, 领取本批不产生费用)。
+用法:
+  set VIBE_API_KEY=vibedollar_xxx      (Windows: $env:VIBE_API_KEY="...")
+  python scripts/live_smoke_wallets.py [subscription_id]
+
+key 只从环境变量读 (不进仓库); subscription_id 默认 367 (dog 订阅,
+额度 30,000/月 → 领取少量候选不产生费用)。
 """
 from __future__ import annotations
 
 import json
+import os
 import sys
 import urllib.request
 
 ENDPOINT = "https://mcp.vibedollar.net/mcp"
-KEY = sys.argv[1] if len(sys.argv) > 1 else "vibedollar_944cfb81601ad4ad79e3a298b35bd9ec"
-SUB = int(sys.argv[2]) if len(sys.argv) > 2 else 367
+KEY = os.environ.get("VIBE_API_KEY", "").strip()
+if not KEY:
+    sys.exit("请设置 VIBE_API_KEY 环境变量 (不要写进代码/仓库)")
+SUB = int(sys.argv[1]) if len(sys.argv) > 1 else 367
 
 _sid = {"v": None}
 
