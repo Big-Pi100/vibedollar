@@ -132,5 +132,22 @@ CNY 扣费 SQL（UPDATE + credit_logs INSERT）在生产库事务内验证通过
 结论：**付 ¥1 得 ¥1 人民币额度、不折汇率**，与对外口径一致；
 同一次操作也顺带验证了轮换后的新 key 在充值链路里端到端可用。
 
-仍未用真钱触发的分支：**超量扣费**（该账号月额度 30,000 未耗尽，触发不了）。
-该路径目前只有生产库内事务级验证（UPDATE 钱包 + INSERT credit_logs 后回滚）。
+超量扣费分支用真钱触发不了（该账号月额度 30,000 未耗尽），改用真实代码 + 真实库 + 事务回滚
+验证，见下节 §5.2。
+
+### 5.2 超量扣费真链路验证（2026-09-11，真实代码 + 真实库 + 事务全量回滚）
+
+超量分支用真钱触发不了（该账号月额度 30,000），所以改用"真实代码 + 真实库 + 回滚"：
+`scripts/overage_e2e_test.py` 直接 import 线上 `mcp_server`，把 `_init_db` 指向脚本自己开的
+连接、并按实例屏蔽其内部 `commit()` 与 `finally: conn.close()`，在同一个未提交事务里造
+fixture，然后调用**真实** `vibe_leads()`，断言计费/扣款/流水，最后 `rollback()`。
+
+| 场景 | 结果 |
+|---|---|
+| pro + CNY 结算，月额度已用满 30,000，领 5 条 | 5 条全部超额：`charge=0.09`（¥18/千条 ×5），钱包 1.36 → **1.27**；流水 `amount_cny=-0.09 / currency=cny / provider=wallet-claim / credit_type=claim-over / provider_sub_id=371`；`usage_log` 记 `leads_used=5, cost_usd=0.09` |
+| pro + CNY，月额度已用 29,998，领 5 条 | 免费 2 + 超额 3：`charge=0.054`，钱包 1.36 → **1.306**（跨过配额的一批会正确拆成免费/计费两段） |
+| 强制结算币种 usd（钱包 $1.00），月额度已满，领 5 条 | `charge=0.0175`（$3.5/千条 ×5），`credit_usd` 1.00 → **0.9825**；流水走 `amount_usd` 且 `amount_cny=0` |
+
+三个场景共 33 条断言全部通过。结束后用**新连接**复核：`credit_cny` 仍 1.36、`credit_usd` 仍 0、
+`billing_currency` 仍为空、该账号 `usage_log` 仍 0 行、`credit_logs` 仍只有历史 2 条
+（8-13 的 welcome_credit + 本次 ¥1 充值）—— **生产库零残留**。

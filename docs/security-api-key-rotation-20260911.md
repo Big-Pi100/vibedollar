@@ -90,13 +90,46 @@
 一律 `left(api_key,12)||'...'`;凭据只在"服务端生成 → 文件传输"这条路径上流动。
 本地会话缓存(`~/.dsh/storages/**`)里仍留着第一轮那把 key 的字符串,但它已失效,属惰性数据。
 
+### 2.2 SSH 管理私钥轮换(2026-09-11 02:44)
+
+`review-sec.md` 点名 `vibedollar_ed25519`(服务器侧备注 `vibedollar-admin-20260807`)"已接触多台机器"。
+先摸清影响面再动手:
+
+- 境外机 `authorized_keys` 原有 3 把: `vibedollar-admin-20260807`(本机管理 key)、
+  `vibedollar-ops-backup`、`vibedollar-ci-deploy-20260830`(CI 专用独立 keypair,本机存有
+  `vibedollar_ci_deploy` 私钥,备注与授权日期都对得上)。
+- `auth.log`(覆盖 2026-09-06 → 09-11)按指纹统计: `zbkjz8…`(admin) 2,835 次 / 21 个来源 IP
+  (全部 112.46.x,主理人本地出口);`poHL3…`(ops-backup) 635 次 / 单一 IP 43.160.194.26;
+  **CI key `dmIzZ6…` 0 次**。
+- 国内机只授权了 RSA 的 `coevo_key`,与这把无关;本机 `Host github.com` 未指定 IdentityFile,
+  git push 也不依赖它。
+
+操作(逐步验证,不留"把自己锁在门外"的窗口):
+
+1. 服务端生成新 keypair(`vibedollar-admin-20260911`),先备份 `authorized_keys`,再追加新公钥
+2. 取回新私钥 → 直连验证登录成功
+3. 本机原位替换: 旧私钥/公钥改名 `.bak-20260807`,新 key 占用 `vibedollar_ed25519`
+   (ssh config 一行都不用改)
+4. `ssh vibedollar`(别名)验证成功
+5. 服务端按注释剔除旧公钥(改前改后都 `ssh-keygen -lf` 核对,4 行 → 3 行)
+6. 验证: 新 key 别名登录成功、旧 key 报 `Permission denied`、CI key 仍可登录(备用通道)
+
+留档: `~/.ssh/authorized_keys.bak_20260911_024403`(只含公钥,公开信息,不敏感);
+本机旧私钥 `.bak-20260807` 已失效,确认无遗留依赖后可自行删除。
+
+**顺带发现(需要主理人看一眼 GitHub Actions)**: 5 天 auth.log 里 CI key 一次登录都没有,
+`/opt/vibedollar/site` 的文件时间也停在人工部署时刻(09-11 00:30–01:35),说明 CI 的 rsync
+部署在这段时间没有真正执行(未触发,或更早的步骤就失败了)。CI 的 SSH 私钥在
+`secrets.VPS_SSH_KEY`,本机读不到,`gh` 也未登录、无法更新。若之后 CI 报 `Permission denied`,
+把 `~/.ssh/vibedollar_ed25519`(或 CI 专用的 `vibedollar_ci_deploy`)贴进该 secret 即可。
+
 ## 3. 刻意没动的部分
 
 | 项 | 原因 |
 |---|---|
 | 冻结备份表 `api_keys_wallet_snapshot_20260911_002313`、`bak_20260910_comment_wave1`、`delivered_log_bak_20260903` 里的旧 key 字符串 | 它们是时点快照,改写会破坏"快照=当时状态"的语义;旧值已无法通过鉴权,属于惰性字符串 |
 | 境外 `data/mcp_store.db.*`(2026-09-06 冻结)、国内 `payments.db` 历史订单里的旧 key | 同上,均是历史归档;国内库里的订单 key 只用于重复回调判定 |
-| SSH 部署私钥 `vibedollar_ed25519`(`review-sec.md` 建议轮换) | 影响 CI secrets + 两台机器 `authorized_keys` + 主理人本机配置,需要主理人定时间窗;建议单独排一次 |
+| SSH 部署私钥 `vibedollar_ed25519` | ~~待主理人定时间窗~~ → **已于 2026-09-11 02:44 轮换,见 §2.2** |
 | `VIBEDOLLAR_INTERNAL_TOKEN`、微信支付 v3 key / 商户私钥、Creem API key | 未在仓库出现,只存在于服务端 `.env`(600 权限);Creem/Welcome Credit 相关入口已在 2026-09-10 处理过 |
 
 ## 4. 防复发
