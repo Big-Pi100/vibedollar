@@ -275,5 +275,31 @@ vs pro 承诺线（交付 100/天）：**缺口 ≈1.7×，且两侧杠杆（面
 交付评估结论 `status=shortfall`, `gap_reason=supply_ceiling`
 （详见 `docs/delivery-assessment-367-worked-example-20260910.md`）。
 
+## 11. 两个操作型坑（agent/skill 必读，今天各踩一次）
+
+### 11.1 同一短语不能同时做帖词与评论词 —— 后写的会覆盖 kw_type
+`product_keywords` 是 **(product_id, kw) 唯一**，一个短语只有**一个** kw_type。
+用 `vibe_keyword_add_batch` 先加 `first customers`(tail) 再加 `first customers`(comment)
+→ 该行 kw_type 被改写为 comment，**帖侧当场失去这个词**（返回文案是"词已存在 — 已恢复为
+active (保留原 source)"，不会提示类型被改）。
+- 今日两次实例：① dog 面误把 8 个帖侧词改成 comment（已还原）；② #371 建号时 4 个词
+  跨批次重复（已还原为 tail）。
+- 正确做法：**帖/评论两套词表必须用不同短语**；若必须复用，先按最终类型一次写入，
+  并在 `vibe_keywords` 复核 `kw_type` 分布。
+
+### 11.2 评论水位 `comment_store.matched_at` 是**全局**的（非按产品）
+一条评论被**任何**产品扫中过就会被置位，之后其它产品不会再扫到它（`only_new` 只取
+`matched_at=''`）。含义：
+- 新订阅若与既有订阅共享 sub 面，评论通道可能"看起来没料"——实际是被别的产品先扫走了；
+- 需要重扫时只能用 `UPDATE comment_store SET matched_at='' WHERE lower(sub) IN (...)` 重置
+  （本日对 dog 面做过两次：4,870 行）；
+- 另因 `lead_pool` 唯一索引 `uq_lead_pool_sub_url (sub_id, url)`：**一条评论在一个订阅下
+  只占一行**，加词只改归因、不增候选数（§10.3）。
+
+### 11.3 匹配上限会静默丢弃新词
+帖词取 top-30、评论词取 top-15（按写入顺序）。词表超过上限时**新加的词可能根本不参与
+匹配**（今天 dog 面曾出现 comment 词 19 个 > 15 的情况）。加词前先确认总数在上限内。
+
+
 
 
