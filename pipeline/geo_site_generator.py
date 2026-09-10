@@ -10,6 +10,7 @@ Phase 1 骨架：首页（Organization + WebSite JSON-LD）、案例列表、
 """
 import html
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -21,6 +22,13 @@ from pipeline.geo_store import DB_PATH, init_db, save_site_asset
 
 SITE_DIR = Path(__file__).parent.parent / "site"
 KB_DIR = Path(__file__).parent.parent / "knowledge"
+
+# 2026-09-11 owner 决定: 案例库已拆分到独立项目, 主站不再承载它 ——
+# /cases/ · /tools/ · /channels/ 三块页面与其 sitemap 条目**默认不再生成**
+# (线上已下线; 之前是"已索引但主站无入口"的孤立资产, 且索引页在卖案例数,
+#  与"案例数不当卖点"的对外红线冲突)。
+# 需要时: GEO_SITE_CASE_LIBRARY=1 python pipeline/geo_site_generator.py
+CASE_LIBRARY_ENABLED = (os.environ.get("GEO_SITE_CASE_LIBRARY", "0").strip() == "1")
 DOMAIN = "https://vibedollar.net"
 
 PAGE_CSS = """
@@ -389,22 +397,23 @@ def generate_llms_txt(cases: list[dict]) -> str:
         "4. Reach out: contact the author, close a customer.",
         "Or subscribe a product for continuous monitoring — new leads accumulate in the background.",
         "",
-        "## Cases",
     ]
-    for c in sorted(cases, key=lambda c: -(c.get("revenue_mrr") or 0)):
-        name = html.unescape(str(c.get("name", "")))
-        rev = _fmt_money(c.get("revenue_mrr") or 0)
-        tag = html.unescape(str(c.get("tagline") or c.get("description") or ""))
-        desc = f"{name}: {rev} MRR"
-        if tag:
-            desc += f" — {tag}"
-        lines.append(f"- [{name}]({DOMAIN}/cases/{c['slug']}/): {desc}")
+    if CASE_LIBRARY_ENABLED:
+        lines.append("## Cases")
+        for c in sorted(cases, key=lambda c: -(c.get("revenue_mrr") or 0)):
+            name = html.unescape(str(c.get("name", "")))
+            rev = _fmt_money(c.get("revenue_mrr") or 0)
+            tag = html.unescape(str(c.get("tagline") or c.get("description") or ""))
+            desc = f"{name}: {rev} MRR"
+            if tag:
+                desc += f" — {tag}"
+            lines.append(f"- [{name}]({DOMAIN}/cases/{c['slug']}/): {desc}")
     # 2026-08-28: MCP Servers 段 (GEO 完整性 — 巡检确认 llms mcp=❌)
     # 描述只讲功能 (保密红线: 无方法论/无内部环节)
     lines += [
         "",
         "## MCP Servers",
-        f"- [vibedollar MCP](https://mcp.vibedollar.net/mcp): Subscribe to any product and receive qualified Reddit leads (vibe_subscribe, vibe_leads, vibe_reddit).",
+        f"- [vibedollar MCP](https://mcp.vibedollar.net/mcp): Subscribe to any product and receive qualified Reddit leads (vibe_subscribe, vibe_leads, vibe_submit_score).",
     ]
     return "\n".join(lines) + "\n"
 
@@ -420,8 +429,12 @@ def generate_sitemap(cases: list[dict]) -> str:
         f"<url><loc>{DOMAIN}/pricing.html</loc></url>",
         f"<url><loc>{DOMAIN}/terms.html</loc></url>",
         f"<url><loc>{DOMAIN}/privacy.html</loc></url>",
+        f"<url><loc>{DOMAIN}/about.html</loc></url>",
+        f"<url><loc>{DOMAIN}/account.html</loc></url>",
     ]
-    urls += [f'<url><loc>{DOMAIN}/cases/{c["slug"]}/</loc></url>' for c in cases]
+    # 案例页 URL 仅在案例库启用时进 sitemap (2026-09-11 默认下线)
+    if CASE_LIBRARY_ENABLED:
+        urls += [f'<url><loc>{DOMAIN}/cases/{c["slug"]}/</loc></url>' for c in cases]
     blog_dir = SITE_DIR / "blog"
     if blog_dir.is_dir():
         for d in sorted(blog_dir.iterdir()):
@@ -776,17 +789,20 @@ def generate_all() -> dict:
     # 事故: deploy.yml 修复后 Actions 跑 geo_generator 覆盖首页 →
     # 产品 landing 变案例库首页 (vibedollar.net 严重回退)。
 
-    # 列表页: cases/tools/channels
-    (SITE_DIR / "cases").mkdir(parents=True, exist_ok=True)
-    (SITE_DIR / "cases" / "index.html").write_text(
-        generate_listing_page("cases", cases), encoding="utf-8"
-    )
-    for ptype in ("tools", "channels"):
-        pdir = SITE_DIR / ptype
-        pdir.mkdir(parents=True, exist_ok=True)
-        (pdir / "index.html").write_text(
-            generate_listing_page(ptype, cases), encoding="utf-8"
+    # 列表页: cases/tools/channels —— 2026-09-11 起默认不生成 (见 CASE_LIBRARY_ENABLED)
+    if CASE_LIBRARY_ENABLED:
+        (SITE_DIR / "cases").mkdir(parents=True, exist_ok=True)
+        (SITE_DIR / "cases" / "index.html").write_text(
+            generate_listing_page("cases", cases), encoding="utf-8"
         )
+        for ptype in ("tools", "channels"):
+            pdir = SITE_DIR / ptype
+            pdir.mkdir(parents=True, exist_ok=True)
+            (pdir / "index.html").write_text(
+                generate_listing_page(ptype, cases), encoding="utf-8"
+            )
+    else:
+        print("case library: 已下线 (GEO_SITE_CASE_LIBRARY=0) — 跳过 cases/tools/channels 列表页")
 
     # 2026-08-30 修复: llms.txt 手工维护优先 (需求词/数据用途/MCP 清单
     # 是人工优化版 — 生成器旧模板会覆盖回退 — 已存在则跳过生成)
@@ -804,12 +820,15 @@ def generate_all() -> dict:
     (SITE_DIR / "robots.txt").write_text(robots, encoding="utf-8")
 
     case_count = 0
-    for case in cases:
-        slug, page_html = generate_case_page(case)
-        page_dir = cases_dir / slug
-        page_dir.mkdir(parents=True, exist_ok=True)
-        (page_dir / "index.html").write_text(page_html, encoding="utf-8")
-        case_count += 1
+    if CASE_LIBRARY_ENABLED:
+        for case in cases:
+            slug, page_html = generate_case_page(case)
+            page_dir = cases_dir / slug
+            page_dir.mkdir(parents=True, exist_ok=True)
+            (page_dir / "index.html").write_text(page_html, encoding="utf-8")
+            case_count += 1
+    else:
+        print("case library: 已下线 — 跳过 483 个案例页生成")
 
     # 站点资产持久化到 geo_store.db（M10 所有权：每次发布重建）。
     # DB 失败不阻断静态站发布，仅告警。
