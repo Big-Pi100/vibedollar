@@ -2249,7 +2249,8 @@ def vibe_sub_health(
                 (key, _mp + "%")).fetchone()[0] or 0)
             assessment = gather_and_assess(conn, subscription_id,
                                            _lim["claimed_quota"], _claimed,
-                                           collecting_ok)
+                                           collecting_ok,
+                                           daily_cap=_lim["daily_delivery_cap"])
         except Exception as _e:  # noqa: BLE001
             assessment = {"status": "unavailable", "error": str(_e)[:120]}
         return {"ok": True, "data": {
