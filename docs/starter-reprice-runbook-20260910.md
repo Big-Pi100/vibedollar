@@ -232,6 +232,47 @@ curl -s https://vibedollar.net/pricing.html?v=after | grep -c 'claimed leads'   
 > 说明：两笔 smoke 单为 `NOTPAY`，未付款、到期自动失效；用的 key 是
 > `vibedollar_smoketest…`，便于与真实订单区分。
 
-### 6.2 Creem 侧 —— ⏳ 等 owner（Dashboard）
+### 6.2 Creem 侧 —— ✅ 已由 owner 在 Dashboard 改完并只读核对（2026-09-10 23:09/23:14）
 
-### 6.3 境外常量 + 站点 —— ⏳ 等 Creem 完成后同窗口执行
+| 项 | 核对结果 |
+|---|---|
+| Starter `prod_3catlYPg3oRQ17EOVsoMHw` | **price = 1900（$19.00）** ✅ · `recurring / every-month` · status active · 描述 = 新文案 ✅ |
+| Pro `prod_5G6rfLqcjaQjLp2p4hex21` | **price = 7900（$79.00）** ✅ · 描述 = 新文案 ✅ |
+| Wallet Topup `prod_34k6c7iTFIWhDY6qwZs2Ic` | 描述已换（不再提 `vibe_reddit` / `$0.05 per call`）✅ |
+| 结账链路 | `POST /creem/checkout plan=starter` → `https://creem.io/checkout/prod_3catlYPg3oRQ17EOVsoMHw/ch_…`；checkout 对象 `product=prod_3catl…`、`units=1`、`metadata={plan:starter, api_key:…}`、`success_url=…/upgrade-success?plan=starter` ✅（金额随 product 定价 = $19.00） |
+| Welcome Credit `prod_3MdxdeZPu0L3mMLoDxeZOn` | ⚠️ **仍是 `active`**，描述仍是乱码 —— 代码入口已禁（下单 400）,但 Creem 产品页仍可被带链接访问购买。建议归档（§2.3 第 4 步） |
+
+### 6.3 境外常量 —— ✅ 已部署并验证（2026-09-10 23:09）
+
+| 项 | 值 |
+|---|---|
+| 文件 | `/opt/vibedollar/internal_api.py`（服务 `internal_api`，8771）· `/opt/vibedollar/creem_payment/config.py`（服务 `vibedollar-creem`，8780） |
+| 备份 | `internal_api.py.bak_20260910_230957` · `creem_payment/config.py.bak_20260910_230957` |
+| 部署前漂移核对 | 两个文件与仓库**只差本次价格改动**（无其他漂移）→ 干净覆盖 |
+| 验证 | `internal_api.TIER_PRICES={'starter':19.0,'pro':79.0}` ✅ `creem_payment.config.TIER_PRICES` 同 ✅ `py_compile OK` |
+| 服务 | 两服务 restart → `active`；`8780/healthz` → HTTP 200；`8771/healthz` → 404（该服务无此路由，进程在响应即正常） |
+
+### 6.4 站点部署 —— ✅ 已上线并逐页核对（2026-09-10 23:11–23:16）
+
+| 项 | 值 |
+|---|---|
+| 路径 | 仓库 `site/**` → `/opt/vibedollar/site`（nginx root，已核 `sites-enabled/vibedollar:9`） |
+| 方式 | `scripts/deploy_site.sh`（逐文件 scp + 备份 + md5 双端校验 + 公网冒烟） |
+| 备份 | `/opt/vibedollar-ops/backups/site.bak_20260910_231153.tar.gz` |
+| 文件数 | 20（index/pricing/about/account/app/upgrade-success/terms/llms.txt + js/app.js·app-texts.js·account.js·i18n.js + 8 个 blog 页；**不含** `index.template.html` —— 那是生成器输入，不该上站） |
+| 校验 | 20/20 md5 一致；首页 title 冒烟通过；pricing 口径断言（含 `$19`）通过 |
+| 线上核对 | 10 个页面逐项断言全 OK；16 页陈旧措辞扫描 **零命中**（`Candidates are free` / `pay only when` / `$0.05` / `800 leads` / `¥280.8` / `60-120 req/min` / `470+` / `knowledge/cases` 全部消失） |
+| 价格展示 | `$19` · `$5 per 1,000` · `5,000 claimed leads` · `1,000 leads / day` · `¥136.8` · Pro `$79`/`30,000`/`$3.50`/`3,000/day`/`¥568.8` 全部 present |
+| JS 版本 | `js/app.js?v=20260910a` · `js/app-texts.js?v=20260910a` · `js/account.js?v=20260910a` |
+
+> 附带修好的脚本缺陷：`scripts/deploy_site.sh` 的备份步原先直接 `tar` 写
+> `/opt/vibedollar-ops/backups`（root 所有、ubuntu 不可写）→ 会"备份失败即中止"，实际跑不通。
+> 已改 `sudo -n tar` + 失败回退 `~/site.bak_*.tar.gz`，并新增可选口径断言
+> `SITE_EXPECT_GREP`（本次用 `SITE_EXPECT_GREP='$19'` 跑）。
+
+### 6.5 剩下的收尾项
+
+- [ ] **Welcome Credit 归档**（Creem 侧仍 active；代码入口已禁）
+- [ ] 站点根目录历史遗留的 `/app.js`、`/app-texts.js` 平铺副本（无人引用，可清理）
+- [ ] `.github/workflows/deploy.yml`（CI 自动 rsync）当前状态未知（仓库私有, 本机无 token 查 Actions）；
+      仓库 `site/` 现已与线上一致, 即便 CI 触发也是部署同内容, 不冲突

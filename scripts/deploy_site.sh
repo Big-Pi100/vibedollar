@@ -25,10 +25,20 @@ if [ $# -lt 1 ]; then
 fi
 
 # ① 部署前 tar 备份 site/ (与 nginx 备份同先例)
+# 2026-09-10 修复: /opt/vibedollar-ops/backups 是 root 所有, 普通用户不可写
+# → 备份改用 sudo tar; sudo 不可用时回退到 ~/site.bak_*.tar.gz (仍留一份可回滚)
 echo "① 备份 site/ → ${BACKUP_DIR}/site.bak_${TS}.tar.gz"
-ssh -o ConnectionAttempts=5 -o ConnectTimeout=15 "$HOST" \
-    "tar -czf ${BACKUP_DIR}/site.bak_${TS}.tar.gz -C ${VPS_ROOT}/.. site && echo BACKUP_OK" \
-    || { echo "❌ 备份失败 — 中止部署"; exit 1; }
+if ssh -o ConnectionAttempts=5 -o ConnectTimeout=15 "$HOST" \
+    "sudo -n tar -czf ${BACKUP_DIR}/site.bak_${TS}.tar.gz -C ${VPS_ROOT}/.. site && echo BACKUP_OK" \
+    | grep -q BACKUP_OK; then
+    echo "   备份完成: ${BACKUP_DIR}/site.bak_${TS}.tar.gz"
+else
+    echo "   ⚠️ sudo 备份不可用 → 回退到 ~/site.bak_${TS}.tar.gz"
+    ssh -o ConnectionAttempts=5 -o ConnectTimeout=15 "$HOST" \
+        "tar -czf ~/site.bak_${TS}.tar.gz -C ${VPS_ROOT}/.. site && echo BACKUP_OK" \
+        | grep -q BACKUP_OK || { echo "❌ 备份失败 — 中止部署"; exit 1; }
+    echo "   备份完成: ~/site.bak_${TS}.tar.gz"
+fi
 
 # ② 逐文件 scp (每个文件明确目标路径)
 for pair in "$@"; do
@@ -65,6 +75,18 @@ if echo "$_home_title" | grep -q "Find customers"; then
 else
     echo "   ❌ 首页 title 异常: ${_home_title:-'无 title 标签'} — 中止部署"
     exit 1
+fi
+
+# ④b 口径抽查 (可选 — 设 SITE_EXPECT_GREP='$19' 即断言 pricing.html 含该串)
+# 2026-09-10 加: 防"上传成功但内容没生效"(缓存/传错文件) 静默通过
+if [ -n "${SITE_EXPECT_GREP:-}" ]; then
+    _page=$(curl -s -m 15 "https://vibedollar.net/pricing.html?v=deploy_${TS}")
+    if echo "$_page" | grep -qF "$SITE_EXPECT_GREP"; then
+        echo "   ✅ pricing.html 含 '${SITE_EXPECT_GREP}'"
+    else
+        echo "   ❌ pricing.html 不含 '${SITE_EXPECT_GREP}' — 中止部署"
+        exit 1
+    fi
 fi
 
 echo "✅ 部署完成 (备份 site.bak_${TS}.tar.gz)"
