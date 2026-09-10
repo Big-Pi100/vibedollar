@@ -10,7 +10,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from vibedollar_v2.pipeline.billing import plan_claim  # noqa: E402
+from vibedollar_v2.pipeline.billing import (  # noqa: E402
+    ingest_allowed, next_day_start, plan_claim)
 
 FAILS = []
 COUNT = 0
@@ -116,6 +117,24 @@ check("sub_item_wallet.status", r["status"], "quota_exhausted")
 r = P(month_claimed=5000, want=1, wallet_usd=0.005)   # 恰好 1 条
 check("exact_item_wallet.deliver", r["deliver"], 1)
 check("exact_item_wallet.charge", r["charge_usd"], 0.005)
+
+# ── 9. 公平使用闸 (入库上限, 不计费) ──
+r = ingest_allowed(used=49999, cap=50000)
+check("ingest.under_allowed", r["allowed"], True)
+check("ingest.under_remaining", r["remaining"], 1)
+r = ingest_allowed(used=50000, cap=50000)
+check("ingest.at_cap_blocked", r["allowed"], False)
+check("ingest.at_cap_remaining", r["remaining"], 0)
+r = ingest_allowed(used=90000, cap=50000)
+check("ingest.over_blocked", r["allowed"], False)
+r = ingest_allowed(used=999999, cap=0)          # cap=0 → 不限
+check("ingest.no_cap_allowed", r["allowed"], True)
+check("ingest.no_cap_remaining", r["remaining"], -1)
+
+# ── 10. 顺延时间: 次日 00:00 (含跨月/跨年) ──
+check("nextday.normal", next_day_start("2026-09-10 22:30:00"), "2026-09-11 00:00:00")
+check("nextday.month_end", next_day_start("2026-09-30 23:59:59"), "2026-10-01 00:00:00")
+check("nextday.year_end", next_day_start("2026-12-31 12:00:00"), "2027-01-01 00:00:00")
 
 if FAILS:
     print("FAILED:")

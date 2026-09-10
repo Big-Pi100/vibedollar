@@ -84,21 +84,8 @@ DATA_DIR = ROOT / "data"
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 # ── 权限/配额 (2026-09-10 计费定稿 — docs/billing-spec-20260910.md) ──
-# 计费单位 = 账号当月"首次领取"的候选条目数 (usage_log.leads_used 累计)
-#   claimed_quota      月含额度 (条)         daily_delivery_cap 每日交付硬上限 (条/日, 超出顺延)
-#   over_price_per_1k  超出单价 ($/千条)     daily_ingest_cap   每日入库公平使用上限 (条/日, 不计费)
-# delivered_scope 保留仅作旧客户端/展示 (不再参与计费)
-TIER_LIMITS = {
-    "free":    {"max_results": 20, "claimed_quota": 1000, "over_price_per_1k": 0.0,
-                "daily_delivery_cap": 1000, "daily_ingest_cap": 5000,
-                "delivered_scope": "demo"},
-    "starter": {"max_results": 30, "claimed_quota": 5000, "over_price_per_1k": 5.0,
-                "daily_delivery_cap": 1000, "daily_ingest_cap": 25000,
-                "delivered_scope": "800/mo"},
-    "pro":     {"max_results": 50, "claimed_quota": 30000, "over_price_per_1k": 3.5,
-                "daily_delivery_cap": 3000, "daily_ingest_cap": 50000,
-                "delivered_scope": "3000/mo"},
-}
+# TIER_LIMITS 唯一定义在 pipeline/billing.py (供 sub_pull 公平使用闸共用, 防循环导入)
+from vibedollar_v2.pipeline.billing import TIER_LIMITS  # noqa: E402,F401
 # 未评分待处理上限 (2026-09-10 owner: 10 → 50)
 PENDING_LOCK = 50
 # 2026-08-20 用户定稿: 配额用完 → 钱包兜底扣费 (按效果付费延伸)
@@ -717,6 +704,11 @@ def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
                     "wallet_usd": round(float(row[0] or 0.0), 6),
                     "policy": ("按首次领取条目计费; 重复查看/评分/导出不计费; "
                                "每日上限超出顺延次日 (不丢货)"),
+                },
+                "fair_use": {
+                    "ingest_cap_per_day": limits["daily_ingest_cap"],
+                    "note": ("入库公平使用上限 (不计费): 我方为你的面拉取/匹配的日工作量上限, "
+                             "超出顺延次日, 正常面远不会触及"),
                 }}
     finally:
         conn.close()

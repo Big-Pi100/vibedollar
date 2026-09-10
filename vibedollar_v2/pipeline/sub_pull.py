@@ -148,6 +148,38 @@ BULK_PULL_DAYS = 7      # 首次取货窗口 (7d; deep 深补拉 90d 由 reserve
 BULK_PULL_CAP = 3000    # 每通道保底/封顶条数 (max(7d, 3000) 的 3000 分量)
 
 
+def account_daily_ingest(sub_id: int, day_prefix: str) -> int:
+    """账号当日入库量 (帖子+评论) — 公平使用口径 (2026-09-10 计费定稿)。
+
+    入库 = 我方后台"拉取+匹配"工作量 (不计费、客户不可见); 计到此账号**面部所有 sub**
+    今日新增入库的条目数。用于 daily_ingest_cap 闸 (超出顺延次日, 不丢货)。
+    """
+    c = _conn()
+    try:
+        row = c.execute("SELECT api_key FROM product_subs WHERE id=?",
+                        (int(sub_id),)).fetchone()
+        if not row:
+            return 0
+        subs = [r[0] for r in c.execute(
+            "SELECT DISTINCT sub FROM product_sub_list WHERE sub_id IN "
+            "(SELECT id FROM product_subs WHERE api_key=?)", (row[0],)).fetchall()]
+        total = 0
+        for s in subs:
+            sl = (s or "").lower()
+            try:
+                total += int(c.execute(
+                    "SELECT COUNT(*) FROM post_store WHERE LOWER(sub)=? "
+                    "AND fetched_at LIKE ?", (sl, day_prefix + "%")).fetchone()[0] or 0)
+                total += int(c.execute(
+                    "SELECT COUNT(*) FROM comment_store WHERE LOWER(sub)=? "
+                    "AND fetched_at LIKE ?", (sl, day_prefix + "%")).fetchone()[0] or 0)
+            except Exception:  # noqa: BLE001 — 老库列名差异兜底
+                pass
+        return total
+    finally:
+        c.close()
+
+
 def enqueue_bulk_pull(sub: str, req_sub_id: int = 0, days: int = 7) -> dict:
     """池外 sub 取货入队 (幂等 — UNIQUE(sub); 已在池跳过)。
 
@@ -155,10 +187,16 @@ def enqueue_bulk_pull(sub: str, req_sub_id: int = 0, days: int = 7) -> dict:
     已有行: pending/running 跳过 (在途); done/failed → 重置 pending
     (failed 重试 / done 若换 days 更深的窗口如 7→90 也重拉补历史)。
     触发: vibe_sub_list_update 列出 needs_pull sub; reserve_sync 升 deep。
+
+    公平使用 (2026-09-10 计费定稿): req_sub_id>0 且该账号当日入库已达
+    daily_ingest_cap → 不立即拉, 把请求 created_at 设为**次日 00:00**
+    (worker 只跑 created_at<=now 的 pending) → 自然顺延、不丢货、不计费。
     """
     sub = norm_sub(sub)
     if not sub:
         return {"ok": False, "err": "empty"}
+    from vibedollar_v2.pipeline.billing import (
+        TIER_LIMITS, ingest_allowed, next_day_start)
     c = _conn()
     try:
         in_pool = c.execute(
@@ -167,6 +205,22 @@ def enqueue_bulk_pull(sub: str, req_sub_id: int = 0, days: int = 7) -> dict:
         if in_pool:
             return {"ok": True, "queued": False, "reason": "in_pool"}
         now = time.strftime("%Y-%m-%d %H:%M:%S")
+        # 公平使用闸 (仅对带归属订阅的请求)
+        deferred_at = ""
+        if int(req_sub_id or 0) > 0:
+            try:
+                trow = c.execute(
+                    "SELECT a.tier FROM product_subs s JOIN api_keys a "
+                    "ON a.api_key=s.api_key WHERE s.id=?", (int(req_sub_id),)).fetchone()
+                tier = (trow[0] if trow else "") or "free"
+                cap = int(TIER_LIMITS.get(tier, TIER_LIMITS["free"])["daily_ingest_cap"])
+                used = account_daily_ingest(int(req_sub_id), now[:10])
+                gate = ingest_allowed(used=used, cap=cap)
+                if not gate["allowed"]:
+                    deferred_at = next_day_start(now)
+                    now = deferred_at          # 入队时间 = 次日 00:00 → worker 顺延
+            except Exception:  # noqa: BLE001 — 闸失败不阻塞正常拉取
+                deferred_at = ""
         row = c.execute(
             "SELECT status, days FROM sub_pull_request WHERE sub=?", (sub,)).fetchone()
         if row:
@@ -182,12 +236,22 @@ def enqueue_bulk_pull(sub: str, req_sub_id: int = 0, days: int = 7) -> dict:
                 "created_at=? WHERE sub=?",
                 (days, now, sub))
             c.commit()  # 独立连接 — 显式 commit (close 回滚丢队列)
+            if deferred_at:
+                return {"ok": True, "queued": False, "reason": "fair_use_deferred",
+                        "deferred_to": deferred_at,
+                        "message": (f"今日入库额度已满 — 该 sub 顺延至 {deferred_at} "
+                                    "自动拉取 (不丢货, 不计费)")}
             return {"ok": True, "queued": True, "reason": "requeue"}
         cur = c.execute(
             "INSERT OR IGNORE INTO sub_pull_request "
             "(sub, req_sub_id, days, status, created_at) VALUES (?,?,?, 'pending', ?)",
             (sub, int(req_sub_id or 0), int(days or 7), now))
         c.commit()  # 独立连接 — 必须显式 commit (否则 close 回滚, 队列丢失)
+        if deferred_at:
+            return {"ok": True, "queued": False, "reason": "fair_use_deferred",
+                    "deferred_to": deferred_at,
+                    "message": (f"今日入库额度已满 — 该 sub 顺延至 {deferred_at} "
+                                "自动拉取 (不丢货, 不计费)")}
         return {"ok": True, "queued": cur.rowcount > 0}
     finally:
         c.close()
@@ -205,14 +269,17 @@ def run_bulk_pull_once(sub: str | None = None) -> dict:
         ArcticShiftProvider)
     c = _conn()
     try:
+        _now = time.strftime("%Y-%m-%d %H:%M:%S")
+        # created_at <= now: 公平使用顺延的请求 (created_at=次日 00:00) 当日不跑
         if sub is not None:
             row = c.execute(
                 "SELECT id, sub, days, req_sub_id FROM sub_pull_request WHERE sub=? "
-                "AND status='pending'", (sub,)).fetchone()
+                "AND status='pending' AND created_at <= ?", (sub, _now)).fetchone()
         else:
             row = c.execute(
                 "SELECT id, sub, days, req_sub_id FROM sub_pull_request "
-                "WHERE status='pending' ORDER BY id LIMIT 1").fetchone()
+                "WHERE status='pending' AND created_at <= ? ORDER BY id LIMIT 1",
+                (_now,)).fetchone()
         if not row:
             return {"ran": False}
         rid, s, days = int(row[0]), str(row[1]), int(row[2] or BULK_PULL_DAYS)
