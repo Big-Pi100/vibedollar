@@ -74,6 +74,22 @@
 `VIBE_API_KEY`(live smoke 脚本用)。忘了也能找回: 站点 account 页用邮箱验证码登录可见,
 或 MCP 工具 `vibe_recover_key`。
 
+### 2.1 第二次轮换(同日 02:37)—— 为什么又换了一次
+
+第一次轮换后的验证查询里,我用 `select *`(含 `api_key` 原始列)查了 `credit_logs`,
+新 key 的完整值因此**被原样打印进了本地会话记录/日志**。发现后立刻做了第二次轮换:
+
+- 表级备份: `/opt/vibedollar-ops/backups/pg_key_rotation2_tables_20260911_023727.dump`(189 MB)
+- 回滚脚本: `/opt/vibedollar-ops/backups/ROLLBACK_key_rotation2_20260911_023727.sql`
+- 同样 13 张表单事务改写 → 重启 `mcp-server` → 第一轮那把 key 报 `invalid API key`、第二轮这把可用
+- 第二轮这把 key **全程没有被打印**: 服务端生成 → `chmod 600` 落文件 → `scp` 到主理人本机
+  `.credentials/`(工作区外, `.gitignore` 覆盖) → `shred -u` 删掉服务端文件;
+  所有校验查询一律 `left(api_key,12)||'...'`
+
+**纪律(写进流程)**: 任何查询 / 日志 / 文档都不得 `select` 或打印 `api_key` 原始列,
+一律 `left(api_key,12)||'...'`;凭据只在"服务端生成 → 文件传输"这条路径上流动。
+本地会话缓存(`~/.dsh/storages/**`)里仍留着第一轮那把 key 的字符串,但它已失效,属惰性数据。
+
 ## 3. 刻意没动的部分
 
 | 项 | 原因 |
