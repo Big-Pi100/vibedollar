@@ -136,7 +136,7 @@ def test_set_tier_ok_updates_db(client):
     assert sub[2] == "active"
     assert sub[3] == "wechat"
     assert sub[4] == "VD1001"
-    assert sub[5] == 39.0  # starter $39
+    assert sub[5] == 19.0  # starter $19 (2026-09-10 降价)
     conn.close()
 
 

@@ -354,13 +354,13 @@ async def test_starter_pro_regression_still_set_tier(topup_service, store, rsa_k
 
     svc = PaymentService(store, topup_service._wechat, _FakeInternal(), settings)
     status, resp = await svc.create_payment(API_KEY, "buyer@example.com", "starter")
-    assert status == 200 and resp["amount_cents"] == 28080
+    assert status == 200 and resp["amount_cents"] == 13680
     out_trade_no = resp["out_trade_no"]
 
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
         out_trade_no=out_trade_no, transaction_id="4200001",
-        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=28080,
+        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=13680,
     )
     assert (await svc.handle_notify(headers, body))[0] == 200
     assert calls == [(API_KEY, "starter", out_trade_no)]  # 走 set_tier, 非 add_credit

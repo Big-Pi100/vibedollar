@@ -13,7 +13,7 @@ B. 金额边界:
    7. amount_cents=0 / 负数 直调服务层 → 400
    8. 配置 token 带前后空白 → 被 strip, 无空白 token 可用 (配置归一)
 C. 生产路径回归 + 信息泄漏:
-   9. 不带 amount_cents → 原价 28080, 响应精确三字段, 不含任何 test 相关字段
+   9. 不带 amount_cents → 原价 13680, 响应精确三字段, 不含任何 test 相关字段
    10. 403 响应精确两字段, 不泄漏功能开关状态
 D. Header / 请求体携带:
    11. Header 有效 + body 无效 → 200 (Header 优先)
@@ -254,10 +254,10 @@ async def test_config_token_with_whitespace_stripped(store, wechat, settings, mo
 
 
 async def test_prod_no_amount_no_test_field_leak(svc):
-    """不带 amount_cents → 原价 28080; 响应精确三字段, 无 test 字段泄漏。"""
+    """不带 amount_cents → 原价 13680; 响应精确三字段, 无 test 字段泄漏。"""
     status, resp = await svc.create_payment(API_KEY, "buyer@example.com", "starter")
     assert status == 200 and resp["ok"] is True
-    assert resp["amount_cents"] == 28080
+    assert resp["amount_cents"] == 13680
     assert set(resp.keys()) == {"ok", "out_trade_no", "code_url", "amount_cents"}
     body_str = str(resp)
     assert "test" not in body_str.lower(), f"响应不应含 test 相关字段: {resp}"

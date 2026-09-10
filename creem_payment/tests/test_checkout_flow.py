@@ -163,15 +163,17 @@ async def test_checkout_service_invalid_api_key():
     assert await svc.create_checkout("pro", "hacker_key") == {"ok": False, "error": "invalid api_key"}
 
 
-async def test_checkout_service_welcome_credit_ok():
-    """welcome_credit checkout 创建成功 (白名单已扩展, T02)。"""
+async def test_checkout_service_welcome_credit_rejected():
+    """welcome_credit 入口已禁 (2026-08-30 取消) → invalid plan, 不创建 checkout。
+
+    存量 welcome_credit 订单的入账仍走 webhook/_apply_credit_flow (见 webhook 测试),
+    但新下单必须被拒。
+    """
     captured: dict = {}
     svc = _service(captured)
     result = await svc.create_checkout("welcome_credit", API_KEY)
-    assert result == {"ok": True, "url": CREEM_URL}
-    # success_url 自动拼 plan 参数
-    assert captured["body"]["success_url"] == "https://vibedollar.net/upgrade-success?plan=welcome_credit"
-    assert captured["body"]["metadata"] == {"api_key": API_KEY, "plan": "welcome_credit"}
+    assert result == {"ok": False, "error": "invalid plan"}
+    assert captured == {}
 
 
 async def test_checkout_service_creem_error_maps_to_ok_false():
@@ -228,15 +230,14 @@ def test_app_post_checkout_ok(app_client):
     assert captured["body"]["metadata"]["plan"] == "starter"
 
 
-def test_app_post_checkout_welcome_credit_ok(app_client):
-    """App 端点: welcome_credit checkout 创建 (T02)。"""
+def test_app_post_checkout_welcome_credit_rejected(app_client):
+    """App 端点: welcome_credit 入口已禁 (2026-08-30 取消) → 400 invalid plan。"""
     captured: dict = {}
     _install_fake_creem(app_client, captured)
     resp = app_client.post("/creem/checkout", json={"plan": "welcome_credit", "api_key": API_KEY})
-    assert resp.status_code == 200
-    assert resp.json() == {"ok": True, "url": CREEM_URL}
-    assert captured["body"]["product_id"] == "variant_welcome_credit_test"
-    assert captured["body"]["metadata"] == {"api_key": API_KEY, "plan": "welcome_credit"}
+    assert resp.status_code == 400
+    assert "invalid plan" in resp.text
+    assert captured == {}
 
 
 def test_app_webhook_valid_signature_200(app_client, monkeypatch):

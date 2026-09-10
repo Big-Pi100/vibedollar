@@ -28,10 +28,11 @@ load_dotenv(BASE_DIR / ".env")
 # ── 已拍板常量 ──────────────────────────────────────────────
 CNY_PER_USD = 7.2  # USD→CNY 固定汇率 (用户拍板, 写死网关 config)
 
-# TIERS 定价 (与 mcp_server.py TIERS 一致: starter $39 / pro $79)
+# TIERS 定价 (与官网/对外口径一致: starter $19 / pro $79 — 2026-09-10 起
+# starter 由 $39 降为 $19, 人民币按 7.2 换算 = ¥136.8 / ¥568.8)
 # 金额换算只在网关, 主服务不感知
 TIER_PRICES: dict[str, float] = {
-    "starter": 39.0,
+    "starter": 19.0,
     "pro": 79.0,
 }
 ALLOWED_TIERS = frozenset(TIER_PRICES.keys())

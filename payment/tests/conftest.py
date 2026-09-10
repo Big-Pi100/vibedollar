@@ -76,7 +76,7 @@ def settings(tmp_path, rsa_keypair):
         internal_base_url="http://internal.test",
         internal_token=INTERNAL_TOKEN,
         cny_per_usd=7.2,
-        tier_prices={"starter": 39.0, "pro": 79.0},
+        tier_prices={"starter": 19.0, "pro": 79.0},
         db_path=str(tmp_path / "payments.db"),
     )
 

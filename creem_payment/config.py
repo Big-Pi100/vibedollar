@@ -25,8 +25,11 @@ BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 
 # ── 已拍板常量 ──────────────────────────────────────────────
+# 2026-09-10: starter $39 → $19 (与官网/对外口径对齐)。
+# 注意: Creem 实际扣款金额由 Creem Dashboard 上的 variant 定价决定 —— 本表用于
+# 网关侧校验/展示; 改价必须同步在 Creem Dashboard 更新 starter variant 的 $19 定价。
 TIER_PRICES: dict[str, float] = {
-    "starter": 39.0,
+    "starter": 19.0,
     "pro": 79.0,
 }
 ALLOWED_TIERS: frozenset[str] = frozenset(TIER_PRICES.keys())
@@ -140,7 +143,7 @@ class Settings:
         return vid
 
     def price_usd_for(self, plan: str) -> float:
-        """plan → 定价 USD (starter $39 / pro $79; welcome_credit 实付 $0.01 onetime)。
+        """plan → 定价 USD (starter $19 / pro $79; welcome_credit 实付 $1.00 onetime)。
 
         topup 是 PWYW 产品无固定价 → 抛 ValueError (webhook 按实付入账, 不适用本方法)。
         """

@@ -40,7 +40,7 @@ def service(store, wechat, settings):
     return svc
 
 
-def _seed_order(store, out_trade_no=OUT_TRADE_NO, amount_cents=28080, tier="starter",
+def _seed_order(store, out_trade_no=OUT_TRADE_NO, amount_cents=13680, tier="starter",
                 api_key=API_KEY) -> Order:
     order = Order(
         out_trade_no=out_trade_no,
@@ -56,7 +56,7 @@ def _seed_order(store, out_trade_no=OUT_TRADE_NO, amount_cents=28080, tier="star
 
 
 async def _notify_ok(service, store, rsa_keypair, settings, out_trade_no=OUT_TRADE_NO,
-                     amount_cents=28080, transaction_id="4200001", app_id=None):
+                     amount_cents=13680, transaction_id="4200001", app_id=None):
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
         out_trade_no=out_trade_no, transaction_id=transaction_id,
@@ -134,7 +134,7 @@ async def test_concurrent_duplicate_notify_single_set_tier(
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
         out_trade_no=OUT_TRADE_NO, transaction_id="4200001",
-        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=28080,
+        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=13680,
     )
     r1, r2 = await asyncio.gather(
         svc.handle_notify(headers, body),
@@ -201,7 +201,7 @@ async def test_notify_currency_mismatch_current_behavior(store, service, rsa_key
         "transaction_id": "4200001",
         "mchid": MCH_ID,
         "appid": settings.app_id,
-        "amount": {"total": 28080, "currency": "USD"},  # 货币不一致
+        "amount": {"total": 13680, "currency": "USD"},  # 货币不一致
     }
     resource = encrypt_resource(API_V3_KEY, resource_payload)
     body = json.dumps({
@@ -233,7 +233,7 @@ def test_http_poll_after_404_ok_false_200(store, wechat, settings, rsa_keypair):
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
         out_trade_no=OUT_TRADE_NO, transaction_id="4200001",
-        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=28080,
+        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=13680,
     )
     # 注意: TestClient.__enter__ 会执行 lifespan (覆盖 app.state), 必须在进入后再注入
     with TestClient(app) as client:

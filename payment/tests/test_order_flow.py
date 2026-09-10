@@ -1,7 +1,7 @@
 """全流程测试: 下单 → 回调 → 置 tier → 轮询 (mock 微信 API 与主服务)。
 
 覆盖:
-  - starter/pro 金额换算 (39×7.2×100=28080 / 79×7.2×100=56880)
+  - starter/pro 金额换算 (19×7.2×100=13680 / 79×7.2×100=56880)
   - 下单 → 回调 → 置 tier → 轮询 SUCCESS 全链路
   - 决策 4: 置 tier 404 (api_key not found) → 网关透出客户端可读错误
   - 可重试失败 (5xx) → NEED_RETRY → 微信重试 → 成功
@@ -49,10 +49,10 @@ def service(store, wechat, settings, monkeypatch):
 
 
 async def test_create_payment_starter_amount(service):
-    """starter: round(39 × 7.2 × 100) = 28080 分。"""
+    """starter: round(19 × 7.2 × 100) = 13680 分。"""
     status, resp = await service.create_payment(API_KEY, "buyer@example.com", "starter")
     assert status == 200 and resp["ok"] is True
-    assert resp["amount_cents"] == 28080
+    assert resp["amount_cents"] == 13680
     assert resp["code_url"] == CODE_URL
     assert resp["out_trade_no"].startswith("VD")
     assert len(resp["out_trade_no"]) == 22  # "VD" + 20 位随机
@@ -87,12 +87,12 @@ async def test_full_flow_order_notify_poll(service, store, rsa_keypair, settings
 
     order = store.get(out_trade_no)
     assert order.status == "NOTPAY"
-    assert order.amount_cents == 28080
+    assert order.amount_cents == 13680
 
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
         out_trade_no=out_trade_no, transaction_id="4200001",
-        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=28080,
+        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=13680,
     )
     notify_status, notify_resp = await service.handle_notify(headers, body)
     assert notify_status == 200 and notify_resp == {"code": "SUCCESS"}
@@ -121,7 +121,7 @@ async def test_api_key_not_found_404_branch(service, store, rsa_keypair, setting
     headers, body, _ = build_notify(
         rsa_keypair, API_V3_KEY,
         out_trade_no=out_trade_no, transaction_id="4200001",
-        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=28080,
+        mch_id=MCH_ID, app_id=settings.app_id, amount_cents=13680,
     )
     # 回调应答 SUCCESS 终止微信重试 (决策 4: 不做人工退款, 由客户联系服务方)
     notify_status, notify_resp = await service.handle_notify(headers, body)

@@ -377,7 +377,7 @@ def generate_llms_txt(cases: list[dict]) -> str:
         "## Product",
         f"- [Home]({DOMAIN}/): Find the customers who are already looking for you.",
         f"- [About]({DOMAIN}/about.html): What vibedollar is, why we built it, and pricing.",
-        f"- [Pricing]({DOMAIN}/pricing.html): Starter $39/mo (800 leads), Pro $79/mo (3,000 leads), Welcome Credit $1 one-time.",
+        f"- [Pricing]({DOMAIN}/pricing.html): Free 1,000 leads/mo, Starter $19/mo (5,000 leads), Pro $79/mo (30,000 leads) — a lead is billed when you claim it; scoring is free.",
         f"- [Account]({DOMAIN}/account.html): Register for an API key, check balance, recover a lost key, and unlock a plan.",
         f"- [Terms of Service]({DOMAIN}/terms.html): Terms governing use of the vibedollar service.",
         f"- [Privacy Policy]({DOMAIN}/privacy.html): How vibedollar collects and uses data.",
