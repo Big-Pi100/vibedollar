@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script>try{if(localStorage.getItem('vibe-theme')){document.documentElement.setAttribute('data-theme',localStorage.getItem('vibe-theme'));}}catch(e){}</script>
+<script src="/js/theme-boot.js?v=20260911c"></script>
 <title>App | vibedollar</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
@@ -680,17 +680,6 @@
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830c"></script>
 <script src="/js/app.js?v=20260910b"></script>
-<script>
-document.addEventListener('DOMContentLoaded', function () {
-  if (window.VibeLang) window.VibeLang.apply(window.VibeLang.get(), false);
-  var th = document.getElementById('themeSwitch');
-  if (th && window.VibeTheme) {
-    window.VibeTheme.renderSwitcher(th, { labels: {
-      midnight: 'Mid', aurora: 'Aura', paper: 'Paper', 'brand-violet': 'Violet' } });
-  }
-  var l = document.getElementById('langSwitch');
-  if (l && window.VibeLang) window.VibeLang.renderSwitcher(l);
-});
-</script>
+<script src="/js/app-inline1.js?v=20260911c"></script>
 </body>
 </html>

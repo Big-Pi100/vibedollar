@@ -4,7 +4,7 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script>try{if(localStorage.getItem('vibe-theme')){document.documentElement.setAttribute('data-theme',localStorage.getItem('vibe-theme'));}}catch(e){}</script>
+<script src="/js/theme-boot.js?v=20260911c"></script>
 <title>vibedollar | Find customers on Reddit who are already looking for you</title>
 <meta name="description" content="How to find customers on Reddit: give vibedollar your product description and get continuous Reddit lead generation: posts and comments from people asking for exactly what you build. Billed per lead you claim; scoring is free.">
 <link rel="canonical" href="https://vibedollar.net/">
@@ -196,92 +196,6 @@
 </footer>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/lang.js?v=20260910"></script>
-<script>
-window.VibeLangTexts = {
-  'nav.home': { zh: '首页', en: 'Home' }, 'nav.pricing': { zh: '定价', en: 'Pricing' },
-  'nav.about': { zh: '关于', en: 'About' }, 'nav.blog': { zh: '博客', en: 'Blog' },
-  'nav.app': { zh: '应用', en: 'App' }, 'nav.account': { zh: '账户', en: 'Account' },
-  'ft.terms': { zh: '服务条款', en: 'Terms of Service' },
-  'ft.privacy': { zh: '隐私政策', en: 'Privacy Policy' },
-  'ft.support': { zh: '支持', en: 'Support' },
-  'ft.right': { zh: '帮你找到正在找你的人', en: 'find customers already looking for you' },
-  'hero.eyebrow': { zh: 'Reddit 需求 · 实时', en: 'Reddit demand &middot; in real time' },
-  'hero.h1a': { zh: '在 Reddit 上，找到那些', en: 'Find the customers on Reddit who are' },
-  'hero.h1b': { zh: '已经在找你的人。', en: 'already looking for you.' },
-  'hero.sub': { zh: '只需描述一次你的产品——vibedollar 会把那些正在求购你产品的人发的帖子，变成带评分的线索。', en: 'Give vibedollar your product description once — it turns the threads where people are already asking for what you build into scored leads.' },
-  'hero.cta1': { zh: '免费注册，立即开始', en: 'Get started, it\u2019s free to register' },
-  'hero.cta2': { zh: '查看定价', en: 'See pricing' },
-  'hero.lede': { zh: '你的理想客户，每天都在 Reddit 上抱怨或求购你做的产品。如果你是找第一批客户的独立开发者，vibedollar 替你做这件事：输入你的产品描述，返回那些正在主动寻找类似方案的人发的帖子和评论，每条都带"为什么匹配"的说明。', en: 'Your ideal customers are complaining about, or asking for, exactly what you build. Every day, on Reddit. If you\u2019re an indie founder trying to find your first customers, vibedollar finds them for you: give it your product description, and get back the posts and comments where people are actively looking for a solution like yours, each with a why-it-matches annotation.' },
-  'ix.pt1': { zh: '一次描述你的产品', en: 'Describe your product once' },
-  'ix.pt2': { zh: '我们持续监控并给你参考评分', en: 'We monitor continuously and pre-score candidates' },
-  'ix.pt3': { zh: '直接触达已经在求购的人', en: 'Reach people already asking for it' },
-  'ix.flbody': { zh: '做了个工具，但不知道谁需要它——冷推广毫无进展……', en: 'Built a tool, no idea who needs it — cold outreach goes nowhere\u2026' },
-  'ix.foot': { zh: '免费 1,000 条/月 · 无需绑卡 · 按领取线索计费', en: 'Free 1,000 leads/mo &middot; no card required &middot; billed per lead you claim' },
-  'h2.how': { zh: '工作原理', en: 'How it works' },
-  'hiw.1t': { zh: '注册', en: 'Register' },
-  'hiw.1b': { zh: '用邮箱获取 API key（或用网页账户页）。', en: 'Get an API key by email (or use the web account page).' },
-  'hiw.2a': { zh: '描述你的产品', en: 'Describe your product' },
-  'hiw.2c': { zh: '"草坪养护排期应用"', en: '\u201Clawn care scheduling app\u201D' },
-  'hiw.2d': { zh: '。只需告诉我们你做什么，搜索交给 vibedollar。', en: '. Just tell us what you build; vibedollar does the searching for you.' },
-  'hiw.3t': { zh: '拿到线索', en: 'Get your leads' },
-  'hiw.3b': { zh: '相关的 Reddit 帖子和评论，含作者、评分和匹配理由。', en: 'Relevant Reddit posts and comments with authors, scores, and why-it-matches reasons.' },
-  'hiw.4t': { zh: '触达', en: 'Reach out' },
-  'hiw.4b': { zh: '点开帖子、联系作者、成交客户。', en: 'Click through, contact the author, close a customer.' },
-  'hiw.subt': { zh: '想长期监控？', en: 'Prefer to monitor over time?' },
-  'hiw.subb': { zh: '订阅一次产品，新线索就在后台持续积累，随时领取。', en: 'Subscribe the product once and new leads accumulate in the background, and you claim them whenever you\u2019re ready.' },
-  'hiw.skillt': { zh: '可选：', en: 'Optional:' },
-  'hiw.skillb': { zh: '安装 ', en: 'install the ' },
-  'hiw.skilll': { zh: 'vibedollar SKILL', en: 'vibedollar SKILL' },
-  'hiw.skillc': { zh: '——现成的指令集，教你的 agent 开箱即用地完成全套流程（注册、订阅、领取、评分）。', en: ': ready-made instructions that teach your agent the full workflow (register, subscribe, claim, score) out of the box.' },
-  'h2.features': { zh: 'vibedollar 能做什么', en: 'What vibedollar does' },
-  'f1t': { zh: '持续监控', en: 'Continuous monitoring' },
-  'f1b': { zh: '订阅一次你的产品，vibedollar 就在后台持续分析 Reddit，线索自动积累，随时回来查看。', en: 'Subscribe your product once, and vibedollar keeps analyzing Reddit in the background, and leads accumulate automatically. Check back anytime.' },
-  'f2t': { zh: '"为什么匹配"注解', en: 'Why-it-matches annotations' },
-  'f2b': { zh: '每条线索都说明它为什么相关，让你清楚该联系谁、该说什么。', en: 'Every lead explains why they\u2019re relevant, so you know exactly who to reach out to and what to say.' },
-  'f3t': { zh: '来源透明', en: 'Source transparency' },
-  'f3b': { zh: '每条线索都标注来源（直接需求帖 / 竞品对比 / 评论）并带系统参考评分，便于你优先处理最强的信号。', en: 'Every lead is tagged with where it came from — a direct demand post, a competitor comparison, or a comment — alongside a system reference score, so you can work the strongest signals first.' },
-  'f4t': { zh: '一个账号管理所有产品', en: 'One subscription, all products' },
-  'f4b': { zh: '一个账号下监控多个产品；新线索一出现就会浮出，无需反复搜索。', en: 'Monitor multiple products under one account; new leads surface as they appear, no repeated searching.' },
-  'h2.use': { zh: '拿到数据之后能做什么', en: 'What you can do with the data' },
-  'u1t': { zh: '客户访谈', en: 'Customer interviews' },
-  'u1b': { zh: '那些已经在描述你问题的人，就是你最好的访谈对象。通过 Reddit 私信或其公开联系方式联系相关帖作者，做简短的需求访谈，验证需求并调整路线图。', en: 'The people already describing your problem are your best interview candidates. Reach the authors of relevant posts through Reddit DMs or their public contact info, and run short discovery calls to validate demand and shape your roadmap.' },
-  'u2t': { zh: '第一批 100 个客户', en: 'First 100 customers' },
-  'u2b': { zh: '需求信号就是隐形的客户名单。按"多直接地在求方案"给候选打分，用相关开场白联系对方，把回复变成你的第一批付费用户。', en: 'Demand signals are a customer list in disguise. Score candidates by how directly they ask for a solution, reach out with a relevant first message, and turn the replies into your first paying users.' },
-  'u3t': { zh: 'SEO 与 GEO 优化', en: 'SEO & GEO optimization' },
-  'u3b': { zh: '客户在帖子里真实使用的词，正是搜索引擎和 AI 助手会奖励的词。把它们用到落地页、FAQ 和内容里，你就会被同一些正在找的人发现。', en: 'The words your customers actually use in their posts are the words search engines and AI assistants reward. Use them for your landing page, FAQ, and content, and you get found by the same people who are already looking.' },
-  'h2.price': { zh: '定价', en: 'Pricing' },
-  'p0': { zh: '每月 5,000 条领取额度 · 用于验证想法', en: '5,000 claimed leads/month &middot; for validating your idea' },
-  'p1': { zh: '每月 30,000 条领取额度 · 用于扩大管线', en: '30,000 claimed leads/month &middot; for scaling your pipeline' },
-  'p2t': { zh: '钱包充值', en: 'Wallet Top-up' },
-  'p2b': { zh: '用于超出月额度后的领取', en: 'Covers leads beyond your monthly allowance' },
-  'price.more': { zh: '查看完整定价 →', en: 'Full pricing details \u2192' },
-  'h2.faq': { zh: '常见问题', en: 'Frequently asked questions' },
-  'q1': { zh: 'vibedollar 是什么？', en: 'What is vibedollar?' },
-  'a1': { zh: 'vibedollar 是面向独立开发者的 Reddit 需求发现服务。你描述你的产品，它持续收集那些正在主动抱怨或求购你做的产品的人发布的帖子和评论。它以 MCP（Model Context Protocol）远程 API 形式提供。', en: 'vibedollar is a Reddit demand-discovery service for indie founders. You describe your product and it continuously collects posts and comments from people actively complaining about or asking for exactly what you build. It is delivered as a remote API over the Model Context Protocol (MCP).' },
-  'q2': { zh: 'vibedollar 怎么找到线索？', en: 'How does vibedollar find leads?' },
-  'a2': { zh: '你用产品描述订阅；vibedollar 持续监控 Reddit，积累带作者、全文和"为什么匹配"注解的候选线索。由你的 agent 判断相关性，**线索在首次领取时计费——评分免费**。', en: 'You subscribe with a product description; vibedollar continuously monitors Reddit and accumulates candidate leads with the author, full text, and why-it-matches annotations. Your agent judges relevance, and a lead is billed when you first claim it — scoring is free.' },
-  'q3': { zh: 'vibedollar 多少钱？', en: 'How much does vibedollar cost?' },
-  'a3': { zh: '免费：每月 1,000 条领取额度（每日 1,000 条）。Starter：$19/月，含 5,000 条，超出按 $5/千条。Pro：$79/月，含 30,000 条，超出按 $3.50/千条。线索在**首次领取**时计费；评分、重复查看、导出免费。钱包充值（$1–$200）用于超出月额度的领取。', en: 'Free: 1,000 claimed leads/month (1,000/day). Starter: $19/month for 5,000 claimed leads, then $5 per 1,000 extra. Pro: $79/month for 30,000 claimed leads, then $3.50 per 1,000 extra. Leads are billed when you claim them; scoring, re-reading and exporting are free. Wallet top-up ($1–$200) covers leads beyond your allowance.' },
-  'q4': { zh: '需要安装什么吗？', en: 'Do I need to install anything?' },
-  'a4': { zh: '不需要。vibedollar 远程托管：把你的 MCP 客户端连到 mcp.vibedollar.net，用邮箱注册，即可开始接收线索。零本地部署。', en: 'No. vibedollar is remote-hosted: connect your MCP client to mcp.vibedollar.net, register with your email, and start receiving leads. Zero local setup.' },
-  'q5': { zh: '我拿到线索后拥有它们吗？', en: 'Do I own the leads I get?' },
-  'a5': { zh: '是的。你领取的线索会连同完整帖子/评论链接、作者和正文交付给你，由你决定如何跟进。', en: 'Yes. Leads you claim are delivered to you with the full post/comment URL, author, and text. You decide how to follow up with them.' },
-  'q6': { zh: 'vibedollar 和自己搜 Reddit 有什么区别？', en: 'How is vibedollar different from searching Reddit myself?' },
-  'a6': { zh: '普通 Reddit 搜索会漏掉那些正在积极解决你解决的问题的帖子和评论。vibedollar 持续监控并标注每条线索为什么匹配你的产品，让你获得源源不断的需求，而不是一次性搜索。', en: 'Regular Reddit search misses the posts and comments where people are actively solving the problem you solve. vibedollar continuously monitors and annotates why each lead matches your product, so you get a steady stream of demand instead of a one-time search.' },
-  'q7': { zh: '怎么在 Reddit 上找 B2B 线索？', en: 'How do I find B2B leads on Reddit?' },
-  'a7': { zh: '用你的产品描述订阅，vibedollar 持续监控 Reddit 上寻找类似方案的人的帖子和评论，涵盖销售开拓、需求信号与早期用户。你的 agent 判断相关性，且只为你**领取**的线索计费。', en: 'Subscribe with your product description and vibedollar continuously monitors Reddit for posts and comments from people asking for solutions like yours, including sales prospecting, demand signals, and early adopters. Your agent scores relevance, and you are billed only for the leads you claim.' },
-  'q8': { zh: 'vibedollar 能帮独立黑客找到第一批客户吗？', en: 'Can vibedollar help me find my first customers as an indie hacker?' },
-  'a8': { zh: '可以。独立开发者用 vibedollar 在 Reddit 上找到已经在求购他们产品的人，例如第一批用户、潜在客户和早期采用者。你只需描述一次产品，线索就会自动积累。', en: 'Yes. Indie founders use vibedollar to find people on Reddit who are already asking for what they build, such as first users, potential clients, and early adopters. You describe your product once and leads accumulate automatically.' }
-};
-document.addEventListener('DOMContentLoaded', function () {
-  var th = document.getElementById('themeSwitch');
-  if (th && window.VibeTheme) {
-    window.VibeTheme.renderSwitcher(th, { labels: {
-      midnight: 'Mid', aurora: 'Aura', paper: 'Paper', 'brand-violet': 'Violet' } });
-  }
-  var l = document.getElementById('langSwitch');
-  if (l && window.VibeLang) window.VibeLang.renderSwitcher(l);
-});
-</script>
+<script src="/js/i18n-home.js?v=20260911c"></script>
 </body>
 </html>

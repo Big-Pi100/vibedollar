@@ -54,15 +54,21 @@ def main() -> int:
     if not forms:
         print("    (none) -> form-action 'self' 零风险")
 
-    print("\n[3] inline <script> (必须 'unsafe-inline' 才能执行):")
-    total = 0
-    for p in sorted(base.glob("*.html")):
+    print("\n[3] inline <script>: 可执行 vs ld+json 数据块(数据块不执行, CSP 不管辖):")
+    exec_total = 0
+    data_total = 0
+    for p in sorted(list(base.glob("*.html")) + list(base.glob("blog/**/*.html"))):
         text = p.read_text(encoding="utf-8", errors="replace")
-        n = len(re.findall(r"<script(?![^>]*\ssrc=)[^>]*>", text, re.I))
-        if n:
-            total += n
-            print(f"    {p.name}: {n}")
-    print(f"    total: {total}")
+        blocks = re.findall(r"<script(?![^>]*\ssrc=)([^>]*)>", text, re.I)
+        ex = sum(1 for a in blocks if "ld+json" not in a.lower())
+        da = len(blocks) - ex
+        exec_total += ex
+        data_total += da
+        if ex or da:
+            print(f"    {p.relative_to(base)}: 可执行 {ex}, 数据块 {da}")
+    print(f"    可执行内联块合计: {exec_total}"
+          + ("  [OK]" if exec_total == 0 else "  [FAIL] 必须为 0 才能让 script-src 不带 'unsafe-inline'"))
+    print(f"    ld+json 数据块合计: {data_total}")
 
     print("\n[4] inline event handlers (必须 'unsafe-inline'):")
     ev = 0
