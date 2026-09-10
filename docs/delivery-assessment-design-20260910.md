@@ -63,8 +63,16 @@
 | assessment.gap_reason | supply_ceiling / vertical_heat / word_face / collecting | 判定归因 |
 | assessment.assessed_at | 评估时间戳 | 计算 |
 
-注 (宁缺勿猜): quota 消耗语义 (评分提交 vs 通过 vs 领取) 与 quota/30 日线换算在
-实现前须从代码核实并写进口径说明; 通过率窗口 (30d vs 自基线) 实现时定。
+注 (口径已核实 2026-09-10, 源码 mcp_server.py):
+- quota = **当月"已交付"条数配额** (TIER_LIMITS[tier]["delivered_scope"]: starter 800/mo,
+  pro 3000/mo) — 不是评分提交数, 也不是领取数。
+- delivered_month = **订阅级**本月交付累计 (L2120); quota_used = **账号级**当月累计交付
+  (跨订阅, vibe_balance L663/L1284)。
+- line = 2 × (quota // 30) = pro 200/天 (入池余量线, L2062); gap = pooled_today < line
+  or stock < 20 (L2095, stock 低阈值 20)。
+- 因此: 月承诺 = quota (3000) = 交付上限/目标; commitment_remaining =
+  quota − delivered_month; 评估投影与它比较 (line 是入池供给线, 不进交付评估)。
+- 通过率窗口 (30d vs 自基线) 实现时定 (default 30d)。
 
 ## 5. 依赖与下一步
 - 面上限探针 (后台运行中) → 增量预期参数 (垂直日均相关供给) → #367 工作示例。
