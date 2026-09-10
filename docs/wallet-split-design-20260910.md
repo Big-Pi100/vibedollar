@@ -114,3 +114,23 @@
 `wallets.cny.over_price_per_1k=18.0`、`vibe_set_currency('usd'/'cny'/''))` 三态正确、
 `vibe_leads` 返回 `billing{currency:'cny', over_price_per_1k:18.0, wallet:0.36}`；
 CNY 扣费 SQL（UPDATE + credit_logs INSERT）在生产库事务内验证通过并回滚。
+
+
+### 5.1 真金端到端验证：¥1 微信充值（2026-09-11 02:10）
+
+上线后第一次用真钱跑完整链路（此前只有 DB 层事务验证）。证据：
+
+| 环节 | 证据 |
+|---|---|
+| 下单（站点同款接口 `POST /pay/native`, tier=topup, amount_cents=100） | `out_trade_no=VDdffad77e96cd8d9c650f`；`code_url` 本地用 OpenCV 反解校验，与返回值逐字一致 |
+| 微信回调 | `journalctl -u vibedollar-pay`: `{"event":"topup_applied", ..., "amount_cents":100, "credit_cny":1.0}`，紧跟 `POST /api/pay/notify 200 OK`（微信侧 IP 121.51.58.174） |
+| 网关订单 | `payments.db`: status=SUCCESS, tier_applied=1, paid_at=2026-09-11T02:10:18, transaction_id=4500000317202609115835810702 |
+| 钱包入账 | `api_keys.credit_cny` 0.36 → **1.36**（+¥1.00），`credit_usd` 保持 0 |
+| 流水 | `credit_logs`: `amount_cny=1, currency=cny, provider=wechat, amount_usd=0` |
+| 公网读回（`vibe_balance`, MCP） | `credit_cny=1.36`, `credit_usd=0`, `settlement_currency=cny(source=wallet)`, `wallets.cny.over_price_per_1k=18.0`, `claim_quota.currency=cny` |
+
+结论：**付 ¥1 得 ¥1 人民币额度、不折汇率**，与对外口径一致；
+同一次操作也顺带验证了轮换后的新 key 在充值链路里端到端可用。
+
+仍未用真钱触发的分支：**超量扣费**（该账号月额度 30,000 未耗尽，触发不了）。
+该路径目前只有生产库内事务级验证（UPDATE 钱包 + INSERT credit_logs 后回滚）。

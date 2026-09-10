@@ -37,7 +37,7 @@
 对象: `690861018@qq.com`(唯一一把在仓库历史里明文出现过的**生效** key)。
 
 - 备份(全库,postgres 身份): `/opt/vibedollar-ops/backups/pg_vibedollar_before_key_rotation_20260911_020234.dump`(355 MB)
-- 回滚脚本: `/home/ubuntu/ROLLBACK_key_rotation_20260911_020234.sql`(逐表 `new → old`,反向 UPDATE)
+- 回滚脚本: `/opt/vibedollar-ops/backups/ROLLBACK_key_rotation_20260911_020234.sql`(逐表 `new → old`,反向 UPDATE;与全库 dump 同目录,均 `root:root 600`,因为脚本内含新旧两把 key 的明文)
 - 操作: 单事务内把 **13 张表**里该账号的 `api_key` 全部改写为新值(无外键,唯一索引只涉及 `api_key` 本身与 `(api_key, …)`,新值无既有行 → 无冲突)
 
 | 表 | 改写行数 |
