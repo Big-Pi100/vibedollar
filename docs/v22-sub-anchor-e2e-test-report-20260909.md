@@ -16,7 +16,7 @@ agent 流程可执行性与卡点。
 | 项 | 值 |
 |---|---|
 | 端点 | 真实公网 `https://mcp.vibedollar.net/mcp` (Cloudflare + cloudflared, server vibedollar-v2 3.4.6) |
-| 账号 | 开发者 pro `vibedollar_944cfb81601ad4ad79e3a298b35bd9ec` (690861018@qq.com; 当时仅 362 一个 active 订阅) |
+| 账号 | 开发者 pro `vibedollar_944c…`（690861018@qq.com；当时仅 362 一个 active 订阅）— **key 已脱敏（2026-09-11），完整值只保留在服务端/本地凭据处** |
 | 产品 | 电动剃须刀(敏感肌 foil shaver, 湿干两用 + 弹出修剪器, 减少 razor burn/ingrown hairs; 每日剃须、脖/下颚易刺激的男性) |
 | 测试订阅 | **#366** (pro, 保留观察未删) |
 | 执行 | 子 agent (干净上下文), python httpx + 伪造 Mozilla UA (见 §5 问题①) |
