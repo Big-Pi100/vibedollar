@@ -177,3 +177,51 @@ run_log: pipeline_sub  kws=18 matched=0 scored=0 pooled=2187
   这几步会让锚点窗的 `pooled`/`matched` 出现人工尖峰与缺口；与全库扫基线（26 万/24h）
   的量级对比不受影响（仍差两个数量级），但**逐日趋势解读需排除 09-10 16:00-18:00 这段**。
 
+## 9. 干净配置下的重测（17:34:39 轮）——收窄后的真实天花板
+
+清面（5 从业者 sub）+ 换词（14 从业者侧 comment 词）后，17:34:39 轮产出：
+
+```
+run_log: pipeline_sub  kws=18 matched=0 scored=0 pooled=1052
+```
+
+**per kw**（新词贡献用 ★ 标）：`my clients` 691 · `meet and greet` 172 ·
+★`cancel on me` 46 · `book a walk` 43 · `cancellation policy` 37 · ★`booking request` 31 ·
+`charge extra` 19 · ★`raise my rates` 6 · `cancellation fee` 4 · `payment reminder` 3
+（★ 合计 83；`client cancelled` / `last minute cancellation` / `deposit policy` /
+`prepayment policy` 命中 0 —— 语义太窄，下轮可替换）
+
+**per sub**：RoverPetSitting 601 · petsitting 424 · WagWalker 16 · Dogwalking 7 · DogDayCare 4
+→ **1,052 候选 / 7d ≈ 150/天**（帖侧 23/天 的 6.5 倍；纯从业者侧，无养狗人噪声）
+
+### 相关率（随机 12 条判读）
+
+| 强度 | 条数 | 样例 |
+|---|---|---|
+| 强相关（≥60） | **3 / 12 = 25%** | `petsitting`「Booking software is a lifesaver… I use Scritches」（已在付费使用排班软件＝换用信号，85）；`RoverPetSitting`「一周的活要清理屎尿，想收双倍，打算在 meet-and-greet 就讲清」（70）；「像仓鼠轮，无法拒绝老客户，日托+上门排满」（60） |
+| 中等（45-59） | 3 / 12 | 客户沟通期望管理、平台封号对已订客户的影响、客户不配合导致损坏 |
+| 不相关 | 6 / 12 | 2 条版务模板、互怼/吐槽、业务闲聊（无诉求） |
+
+→ 保守口径（仅强相关）**25%**；含中等 **50%**（样本 n=12，需更大样本收紧）。
+
+### 帖+评合并投影（dog · 5 从业者 sub）
+
+| 通道 | 候选/天 | 相关率 | 相关/天 |
+|---|---|---|---|
+| 帖 | 23 | 27.8% | 6.4 |
+| 评论 | 150 | 25%（保守）~50%（含中等） | 38 ~ 75 |
+| **合并** | — | — | **≈44 ~ 81/天** |
+
+**vs pro 承诺线（交付 100/天）→ 约 1.2-2.3× 缺口**（此前帖侧口径判断为 15×）。
+含义：dog 这类"有专业从业者社区"的垂直，**在评论通道打开后已接近可承诺区间**；
+再补 2-3 个相邻从业者 sub（宠物照护/寄养/上门喂养服务类）或继续换词，可能达标。
+（仍是 7d backlog 折算的稳态估计；每日新增语料的实测需观察 1-2 个自然日确认。）
+
+### 下一步
+
+1. 官方评分样本 40-60 条（claim+score，受 pending≤10 锁：10 条一轮）→ 收紧相关率估计 +
+   给词表回灌 avg_score 信号。
+2. 用上述数字写交付评估 **#367 工作示例**（承诺 200 pooled / 100 delivered vs 现实投影）。
+3. 面扩张候选：PetCare/PetBoarding/PetDaycare/上门喂养类（当前 5 pro sub 只占 150 候选/天）。
+
+
