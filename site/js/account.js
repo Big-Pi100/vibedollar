@@ -29,7 +29,7 @@
   var POLL_MAX_COUNT = 100; // 最多 100 次 ≈ 5 分钟
   var RESEND_COOLDOWN_SEC = 60; // 验证码重发冷却
   var PLANS = {
-    starter: { name: 'Starter', price: '$39/mo' },
+    starter: { name: 'Starter', price: '$19/mo' },
     pro: { name: 'Pro', price: '$79/mo' },
     welcome_credit: { name: 'Welcome Credit', price: '$1.00' },
     topup: { name: 'Wallet Top Up', price: '$1 – $200' },
@@ -484,20 +484,28 @@
     var credit = Number(res.credit_usd || 0).toFixed(2);
     var status = escHtml(res.status || 'active');
 
+    // 2026-09-10 计费定稿: 主视图改为"领取额度"口径 (claim_quota), 旧 delivered quota 仅兜底
+    var cq = res.claim_quota || {};
     var quotaHtml = '';
-    var quota = res.quota || {};
-    // v4.2: quota 结构化 {scope, used, limit} — 单工具月度额度
-    var qUsed = quota.used;
-    var qLimit = quota.limit;
-    if (qUsed == null) {
-      quotaHtml = '<tr><td colspan="4" style="color:var(--muted)">No quota details available yet. Check back after your first usage.</td></tr>';
-    } else {
-      var qScope = escHtml(quota.scope || '');
-      var qReset = res.quota_used != null ? 'next month' : '–';
+    if (cq.month_limit != null) {
+      var rate = Number(cq.over_price_per_1k || 0);
       quotaHtml =
-        '<tr><td>' + qScope + '</td><td>' + escHtml(qUsed) + '</td><td>' +
-        escHtml(qLimit == null ? '–' : (Number(qLimit) === 0 ? 'Unlimited' : qLimit)) +
-        '</td><td>' + qReset + '</td></tr>';
+        '<tr><td>Monthly claim allowance</td><td>' + escHtml(cq.month_used) + '</td><td>' +
+        escHtml(cq.month_limit) + '</td><td>' + escHtml(rate > 0 ? '$' + rate + ' / 1,000 extra' : 'no overage') + '</td></tr>' +
+        '<tr><td>Daily delivery cap</td><td>' + escHtml(cq.daily_used) + '</td><td>' +
+        escHtml(cq.daily_cap) + '</td><td>carries over to next day</td></tr>';
+    } else {
+      var quota = res.quota || {};
+      var qUsed = quota.used;
+      if (qUsed == null) {
+        quotaHtml = '<tr><td colspan="4" style="color:var(--muted)">No usage details available yet. Check back after your first claim.</td></tr>';
+      } else {
+        var qScope = escHtml(quota.scope || '');
+        quotaHtml =
+          '<tr><td>' + qScope + '</td><td>' + escHtml(qUsed) + '</td><td>' +
+          escHtml(quota.limit == null ? '–' : (Number(quota.limit) === 0 ? 'Unlimited' : quota.limit)) +
+          '</td><td>next month</td></tr>';
+      }
     }
 
     view.innerHTML =
@@ -506,8 +514,9 @@
       '<div class="bal-cell"><div class="bal-num">$' + credit + '</div><div class="bal-label">Wallet credit</div></div>' +
       '<div class="bal-cell"><div class="bal-num">' + status + '</div><div class="bal-label">Status</div></div>' +
       '</div>' +
-      '<h3>Monthly quota</h3>' +
-      '<table class="quota"><thead><tr><th>Tool</th><th>Used</th><th>Limit</th><th>Resets in</th></tr></thead>' +
+      '<h3>Monthly claim allowance</h3>' +
+      '<p style="margin:0 0 8px;color:var(--muted);font-size:13px">A lead is billed when you first claim it; scoring, re-reading and exporting are free.</p>' +
+      '<table class="quota"><thead><tr><th>What</th><th>Used</th><th>Limit</th><th>Beyond the limit</th></tr></thead>' +
       '<tbody>' + quotaHtml + '</tbody></table>';
 
     // v2.4: Welcome Credit 已领取 → 卡片置灰 + 文案提示 (每人一次福利, 防重复购买困惑)
@@ -555,7 +564,7 @@
       }
       selectTopup(false);
       // 提示显示在卡片正下方 (#free-hint), 不用底部 #pay-msg (看不见)
-      showMsg('free-hint', 'Free tier is yours at signup: 30 delivered leads / month demo. No payment needed; upgrade when you need more.', false);
+      showMsg('free-hint', 'Free tier is yours at signup: 1,000 claimed leads / month (1,000/day). No payment needed; upgrade when you need more.', false);
       return;
     }
     if (VALID_PLANS.indexOf(plan) === -1) {

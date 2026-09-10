@@ -115,8 +115,8 @@
 
       // quota / free
       'quota.usedOf': '{used} / {limit}',
-      'quota.demo': '免费体验：30 线索 / 月',
-      'quota.out': '本月配额已用完 — 超额按 $0.05/条 从钱包扣费',
+      'quota.demo': '免费体验：1,000 条 / 月',
+      'quota.out': '本月领取额度已用完 — 超出按 $5/千条（Pro $3.5/千条）从钱包扣费',
       'quota.wallet': '钱包',
 
       // common
@@ -232,8 +232,8 @@
       'batch.clear': 'Clear selection',
 
       'quota.usedOf': '{used} / {limit}',
-      'quota.demo': 'Free demo: 30 leads / month',
-      'quota.out': 'Monthly quota used — over-quota billed $0.05/lead from wallet',
+      'quota.demo': 'Free: 1,000 leads / month',
+      'quota.out': 'Monthly allowance used — extra leads billed $5 per 1,000 ($3.50 on Pro) from wallet',
       'quota.wallet': 'Wallet',
 
       'common.loading': 'Loading…',

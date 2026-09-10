@@ -76,7 +76,9 @@ window.VibeLangTexts = {
   'sub.pending': { zh: "待定", en: "Pending" },
   'top.balance': { zh: "余额", en: "Balance" },
   'top.logout': { zh: "登出", en: "Log out" },
-  'top.quota': { zh: "配额", en: "Quota" },
+  // 2026-09-10 计费定稿: 额度 = 按账号合计的"已领取候选条目"月度额度
+  'top.quota': { zh: "本月领取", en: "Claimed (mo)" },
+  'top.daily': { zh: "今日领取", en: "Claimed (day)" },
   'top.tier': { zh: "档位", en: "Tier" },
 
   'ft.right': { zh: "帮你找到正在找你的人", en: "find customers already looking for you" },
@@ -183,7 +185,7 @@ window.VibeLangTexts = {
   'health.nav': { zh: "健康", en: "Health" },
   'health.navMeta': { zh: "承诺交付管理", en: "delivery commitment" },
   'health.title': { zh: "订阅健康", en: "Subscription health" },
-  'health.desc': { zh: "交付承诺 vs 实际产出 — 随配额日刷新", en: "Delivery commitment vs actual output — renews with the quota day" },
+  'health.desc': { zh: "搜索面能否填满你的领取额度 — 滚动 7 天重算", en: "Can your search face fill your claim allowance — recomputed on a rolling 7-day window" },
   'health.noSub': { zh: "还没有订阅 — 先创建订阅即可看到交付健康", en: "No subscriptions yet — create one to see delivery health" },
   'health.noActive': { zh: "没有运行中的订阅", en: "No active subscriptions" },
   'health.loadFail': { zh: "读取失败", en: "load failed" },
@@ -199,7 +201,7 @@ window.VibeLangTexts = {
   'health.noOpt': { zh: "—", en: "—" },
   'health.okN': { zh: "正常订阅", en: "on track" },
   'health.gapN': { zh: "欠产/缺口", en: "gap" },
-  'health.note': { zh: "承诺日线 = 2 × (配额 ÷ 30) — 交付非线性，2 倍余量保证总承诺准时完成。缺口 = 今日入池低于日线 或 候选存量 < 20；此时系统会用你的 LLM 自动扩词补召回。", en: "Commitment line = 2 × (quota ÷ 30) — delivery isn't linear, so 2× headroom keeps the total promise on time. Gap = today's pool under line or stock < 20; the system auto-expands keywords with your LLM." },
+  'health.note': { zh: "评估口径 = 候选**条目**供给 vs 你的月领取额度：投影 = 存量 + 日均供给 × 本月剩余天数；`gap_reason` 说明瓶颈——`supply_ceiling`（搜索面太窄/垂直语料少，应加 sub）、`word_face`（相关率低于 15%，应换词）、`capacity`（需求速度超过每日上限）、`collecting`（采集异常）、`no_data`（尚无评分样本）。计费按领取条目，日上限超出顺延次日不丢货。", en: "Assessment = candidate **items** supplied vs your monthly claim allowance: projection = backlog + daily supply × days left; `gap_reason` names the bottleneck — `supply_ceiling` (face too narrow / thin vertical: add subreddits), `word_face` (relevant rate below 15%: change keywords), `capacity` (demand outpaces the daily cap), `collecting` (intake issue), `no_data` (no scored sample yet). Billing is per claimed lead; daily-cap overflow carries over to the next day." },
   // 2026-09-08 前端编排器 (自动补齐供需/初始词 + 承诺缺口扩词)
   'orch.noCfg': { zh: "编排器待命 — 在左栏配置 LLM 引擎后打开订阅即自动补齐供需/词表", en: "Orchestrator waiting — configure the LLM engine in the sidebar, then open a subscription to auto-fill supply/demand & keywords" },
   'orch.sdGen': { zh: "编排器 · 生成供需判定口径…", en: "orchestrator · generating supply/demand…" },

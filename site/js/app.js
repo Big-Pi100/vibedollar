@@ -4,7 +4,7 @@
  * 架构: 纯前端零后端改动 — 直连 MCP (mcp.vibedollar.net/mcp)。
  *   订阅后台积累候选 (lead_pool) → 工作台自动管道: 领取 → 用户评分引擎
  *   (自带 LLM key, 前端直连, prompt 可改) 自动分流:
- *     relevant   → vibe_submit_score 自动提交 (自动计费) → 相关线索 tab
+ *     relevant   → vibe_submit_score 自动提交 (仅回传判定, 不产生费用) → 相关线索 tab
  *     irrelevant → 同样自动提交 rejected    → 回收 tab (可恢复)
  *   自动流水线: 领一批评一批, 批到池空/配额停。
  *
@@ -292,18 +292,20 @@
     if (!el) return;
     if (!state.apiKey) { el.innerHTML = ''; return; }
     var b = state.balance || {};
+    // 2026-09-10 计费定稿: 顶部额度格改为"本月领取额度" (claim_quota; 旧 quota 兜底)
+    var cq = b.claim_quota || {};
     var q = b.quota || {};
     var tier = esc(b.tier || 'free');
     var credit = Number(b.credit_usd || 0).toFixed(2);
-    var qUsed = q.used != null ? q.used : '–';
-    var qLimit = q.limit != null ? q.limit : '–';
-    // 2026-09-06: 第 4 格改为当月已交付 (后端无独立 wallet 字段, 原恒显 "–")
-    var monthDelivered = b.delivered_month != null ? b.delivered_month : '–';
+    var qUsed = cq.month_used != null ? cq.month_used : (q.used != null ? q.used : '–');
+    var qLimit = cq.month_limit != null ? cq.month_limit : (q.limit != null ? q.limit : '–');
+    var dayUsed = cq.daily_used != null ? cq.daily_used : '–';
+    var dayCap = cq.daily_cap != null ? cq.daily_cap : '–';
     el.innerHTML =
       '<div class="side-stat"><div class="lbl">' + esc(T('top.tier')) + '</div><div class="val">' + tier + '</div></div>' +
       '<div class="side-stat"><div class="lbl">' + esc(T('top.balance')) + '</div><div class="val">$' + credit + '</div></div>' +
       '<div class="side-stat"><div class="lbl">' + esc(T('top.quota')) + '</div><div class="val">' + esc(qUsed) + '/' + esc(qLimit) + '</div></div>' +
-      '<div class="side-stat"><div class="lbl">' + esc(T('lead.delivered')) + '</div><div class="val">' + esc(monthDelivered) + '</div></div>';
+      '<div class="side-stat"><div class="lbl">' + esc(T('top.daily')) + '</div><div class="val">' + esc(dayUsed) + '/' + esc(dayCap) + '</div></div>';
   }
 
   // ── 视图切换 ─────────────────────────────────────────
@@ -603,7 +605,8 @@
   // 评分引擎 (用户自有 LLM key — 2026-09-05, 全自动管道)
   // 设计: key + prompt 只存本浏览器 (sessionStorage); 前端直连用户
   // 自己的 LLM 厂商; 评分结果经 vibe_submit_score 自动回传 —
-  //   relevant → delivered (计费) / irrelevant → rejected (回收可恢复)
+  //   relevant → delivered (免费) / irrelevant → rejected (回收可恢复)
+  //   2026-09-10 计费定稿: 计费点是"领取"(vibe_leads), 评分/判定不产生费用
   // ═══════════════════════════════════════════════════════
   var ENG_KEY = 'vibedollar_eng_cfg';
   var eng = {
@@ -614,7 +617,7 @@
 
   // ── 评分请求组装 (2026-09-06 用户定稿 v3) ────────────
   //   SYS_CORE 固定契约 (代码内, 不可编辑 — 评分标准 + 输出格式与
-  //     engHandleResp 解析 / vibe_submit_score 扣费绑定)
+  //     engHandleResp 解析 / vibe_submit_score 回传绑定)
   //   + [SUPPLY/DEMAND STRUCTURE] 动态注入 (sd_json 供需四段 — 唯一用户编辑面,
   //     工作台配置区四段文本 → vibe_sd_update 存后端)
   // 2026-09-06 (管线质量闭环 — 对齐营销判真 _JUDGE_SYS 语义): 原版把
@@ -2439,12 +2442,15 @@
     });
     if (sum) {
       var b = state.balance || {};
+      var cq = b.claim_quota || {};
       var q = b.quota || {};
+      var qUsed = cq.month_used != null ? cq.month_used : (q.used != null ? q.used : '–');
+      var qLimit = cq.month_limit != null ? cq.month_limit : (q.limit != null ? q.limit : '–');
       sum.innerHTML =
         '<div class="mini-stat"><div class="lbl">' + esc(T('top.tier')) + '</div><div class="num">' +
         esc(b.tier || 'free') + '</div></div>' +
         '<div class="mini-stat"><div class="lbl">' + esc(T('top.quota')) + '</div><div class="num">' +
-        (q.used != null ? q.used : '–') + '/' + (q.limit != null ? q.limit : '–') + '</div></div>' +
+        esc(qUsed) + '/' + esc(qLimit) + '</div></div>' +
         '<div class="mini-stat"><div class="lbl">' + esc(T('health.okN')) + '</div><div class="num ok">' +
         nOk + '</div></div>' +
         '<div class="mini-stat"><div class="lbl">' + esc(T('health.gapN')) + '</div><div class="num' +

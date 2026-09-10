@@ -9,14 +9,15 @@
     {
       "name": "vibedollar",
       "what": "Describe your product once, get a continuous stream of Reddit leads with intent scores and the reason each one matters",
-      "price": "$39/mo",
+      "price": "$19/mo",
       "price_tiers": [
-        "$39/mo"
+        "$19/mo (5,000 leads)",
+        "$79/mo (30,000 leads)"
       ],
       "free_tier": true,
       "best_for": "Founders who want customers, not notifications",
       "source_url": "https://vibedollar.net/pricing.html",
-      "verified_at": "2026-08-31"
+      "verified_at": "2026-09-10"
     },
     {
       "name": "F5Bot",
