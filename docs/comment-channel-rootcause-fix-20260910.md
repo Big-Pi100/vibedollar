@@ -224,4 +224,56 @@ run_log: pipeline_sub  kws=18 matched=0 scored=0 pooled=1052
 2. 用上述数字写交付评估 **#367 工作示例**（承诺 200 pooled / 100 delivered vs 现实投影）。
 3. 面扩张候选：PetCare/PetBoarding/PetDaycare/上门喂养类（当前 5 pro sub 只占 150 候选/天）。
 
+## 10. 官方评分样本 + 两条"封顶"结论（2026-09-10 18:0x）
+
+### 10.1 官方评分样本（40 条，4 批 × 10，claim 顺序）
+
+| 批次 | 主要 sub/语境 | 相关 | 率 |
+|---|---|---|---|
+| 1 | Dogwalking/DogDayCare（运营体系讨论） | 6 | **60%** |
+| 2 | petsitting（含平台方贴/vendor 内容） | 3 | 30% |
+| 3 | petsitting（闲聊为主） | 1 | 10% |
+| 4 | petsitting（责任/合同类） | 4 | 40% |
+| **合计** | | **14** | **35%** |
+
+高分样例（真实可交付内容，均为从业者运营诉求）：
+「Booking software is a lifesaver… I use Scritches」(85) ·「每周用 Zelle 发付款请求, 现在即时到账」(90) ·
+「书面 intake/取消/门禁政策 + 单一日历 + 固定服务窗口 + 行驶半径上限」(90) ·
+「按社区与星期分组老客户, 给每位 walker 划区」(90) ·「客户在 meet-and-greet 前 e-sign terms of service」(80)。
+噪声源：平台方(vendor)自述功能贴、版务模板、养狗人闲聊、互怼。
+
+### 10.2 封顶结论①：面（sub）已穷尽
+
+catalog 精确核对（27,637 行）：宠物服务**业务**社区只有 `RoverPetSitting`(66.9k) 与
+`petsitting`(17.1k)；`WagWalker`/`Dogwalking`/`DogDayCare` 为小型补充；
+`AskVet`(316k)/`vet`(38k) 是兽医职业、`dogswithjobs`/`Petloss`/`BackpackingDogs`/`dogs` 等为
+养狗人侧 → **无相邻从业者面可扩**。
+
+### 10.3 封顶结论②：词面同样封顶（机制：URL 去重）
+
+第二轮词优化（删 4 个 0 命中窄词，加 `booking software`/`payment request`/`terms of service`/
+`my rates`/`double booked`，comment 词保持 15 个）+ 重置从业者侧水位 → 18:05 轮重扫后：
+
+- 新词**确实命中**（实测预测：`my rates` 138 · `terms of service` 14 · `double booked` 8 ·
+  `booking software` 5 · `payment request` 4）；
+- 但池内候选**总数不变**（1,012 new）——因为 `lead_pool` 有唯一索引
+  `uq_lead_pool_sub_url (sub_id, url)`：**一条评论最多占一行**, 加词只改**归因**
+  （池内出现 `my rates` 61 行、`terms of service` 5 行、`double booked` 4 行、`booking software` 1 行）。
+- 含义：**候选数上限 = 命中任一词的"唯一评论数"**，不由词表大小决定。当前 5 个从业者 sub 的
+  评论语料已被现有运营词集基本收干（未匹配剩余 3,747 条不含这些词）。
+  → 想再抬量只能靠 ① 更泛的词（相关率下降）或 ② 更大的面（本垂直没有）。
+
+### 10.4 dog 垂直的最终供给读数（干净配置）
+
+| 通道 | 候选/天 | 相关率 | 相关/天 |
+|---|---|---|---|
+| 帖 | 23.1 | 27.8% | 6.4 |
+| 评论 | 150.3 | 35%（14/40） | 52.5 |
+| **合计** | **173.4** | ~34% | **≈59** |
+
+vs pro 承诺线（交付 100/天）：**缺口 ≈1.7×，且两侧杠杆（面 / 词）均已封顶** →
+交付评估结论 `status=shortfall`, `gap_reason=supply_ceiling`
+（详见 `docs/delivery-assessment-367-worked-example-20260910.md`）。
+
+
 
