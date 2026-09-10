@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""CSP 前置审计 — 上线/调整 Content-Security-Policy 之前先跑这个。
+
+回答三个问题(决定 script-src / style-src / connect-src 要放多宽):
+  1. 页面有没有外部静态资源(src/href 指向外域) -> 决定 default-src 能否收紧成 'self'
+  2. 有没有 <form>                                    -> 决定 form-action 'self' 是否零风险
+  3. 有多少内联 <script> / 内联事件 / <style> / style= -> 决定是否必须保留 'unsafe-inline'
+
+用法:
+    python scripts/csp_audit.py [site_dir]     # 默认 <repo>/site
+
+背景与结论见 docs/security-headers-hsts-csp-20260911.md。
+"""
+from __future__ import annotations
+
+import collections
+import pathlib
+import re
+import sys
+
+ATTRS = re.compile(r'(?:src|href|action)\s*=\s*"([^"]+)"', re.I)
+
+
+def main() -> int:
+    default_site = pathlib.Path(__file__).resolve().parent.parent / "site"
+    base = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else default_site
+    if not base.is_dir():
+        print(f"[ERROR] site dir not found: {base}")
+        return 2
+
+    files = sorted(list(base.glob("*.html")) + list(base.glob("blog/**/*.html")))
+    hosts: collections.Counter[str] = collections.Counter()
+    for p in files:
+        text = p.read_text(encoding="utf-8", errors="replace")
+        for url in ATTRS.findall(text):
+            if url.startswith(("http://", "https://", "//")):
+                hosts[url.split("/")[2] if "//" in url else url] += 1
+
+    print(f"site dir: {base}")
+    print(f"html files scanned: {len(files)}")
+    print("\n[1] external hosts referenced by src/href/action:")
+    for host, count in hosts.most_common():
+        print(f"    {host}: {count}   (注意: rel=canonical 与 <a> 不算资源, 不受 CSP 管辖)")
+    if not hosts:
+        print("    (none) -> default-src 'self' 安全")
+
+    print("\n[2] <form> tags:")
+    forms = 0
+    for p in sorted(base.glob("*.html")):
+        text = p.read_text(encoding="utf-8", errors="replace")
+        for m in re.finditer(r"<form[^>]*>", text, re.I):
+            forms += 1
+            print(f"    {p.name}: {m.group(0)[:120]}")
+    if not forms:
+        print("    (none) -> form-action 'self' 零风险")
+
+    print("\n[3] inline <script> (必须 'unsafe-inline' 才能执行):")
+    total = 0
+    for p in sorted(base.glob("*.html")):
+        text = p.read_text(encoding="utf-8", errors="replace")
+        n = len(re.findall(r"<script(?![^>]*\ssrc=)[^>]*>", text, re.I))
+        if n:
+            total += n
+            print(f"    {p.name}: {n}")
+    print(f"    total: {total}")
+
+    print("\n[4] inline event handlers (必须 'unsafe-inline'):")
+    ev = 0
+    for p in sorted(base.glob("*.html")):
+        text = p.read_text(encoding="utf-8", errors="replace")
+        n = len(re.findall(r"\son(?:click|change|submit|load|input|error)\s*=", text, re.I))
+        if n:
+            ev += n
+            print(f"    {p.name}: {n}")
+    if not ev:
+        print("    (none)")
+
+    print("\n[5] <style> blocks / style= attrs (必须 style-src 'unsafe-inline'):")
+    blocks = attrs = 0
+    for p in sorted(base.glob("*.html")):
+        text = p.read_text(encoding="utf-8", errors="replace")
+        blocks += len(re.findall(r"<style[^>]*>", text, re.I))
+        attrs += len(re.findall(r'\sstyle\s*=\s*"', text, re.I))
+    print(f"    <style> blocks: {blocks}, style= attrs: {attrs}")
+
+    print("\n提示: 若站点支持用户自定义 endpoint (app.html#engCustomUrl), connect-src 需要放行对应"
+          "\n      scheme/host, 否则该功能会静默失效。")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

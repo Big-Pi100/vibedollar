@@ -40,21 +40,21 @@ QA_SSH_JSON_START
  ],
  "sample_full_keys": [
   {
-   "api_key": "vibedollar_27a2ec6f43099d74e0e344f55bd2550a",
+   "api_key": "vibedollar_REDACTED-20260911",
    "tier": "free",
    "status": "active",
    "credit_usd": 1.0,
    "email": "qa_6e1b2b7db7@test.com"
   },
   {
-   "api_key": "vibedollar_96aa61c6678530179e180c0f83d2675a",
+   "api_key": "vibedollar_REDACTED-20260911",
    "tier": "free",
    "status": "active",
    "credit_usd": 1.0,
    "email": "dbg_3c166408@test.com"
   },
   {
-   "api_key": "vibedollar_f0134ee9ee1d737b08a45cf84760bdf3",
+   "api_key": "vibedollar_REDACTED-20260911",
    "tier": "free",
    "status": "active",
    "credit_usd": 1.0,

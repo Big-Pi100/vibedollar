@@ -46,7 +46,7 @@
 
 ### P0-2 项目磁盘留存真实密钥文件（含已标识泄漏的 pem / SSH 私钥 / 测试 token）
 
-- **位置**：项目根目录 `vibedollar.pem.LEAKED-20260807`（1674B，文件名自带"LEAKED"标识）、`vibedollar_ed25519`（SSH 私钥 419B）、`vibedollar_ed25519.pub`；`payment/.test_token`（内容 `TEST_TOKEN=70fb1002432db22d93611f7273a39370`，真实测试 token）。
+- **位置**：项目根目录 `vibedollar.pem.LEAKED-20260807`（1674B，文件名自带"LEAKED"标识）、`vibedollar_ed25519`（SSH 私钥 419B）、`vibedollar_ed25519.pub`；`payment/.test_token`（内容 `TEST_TOKEN=<redacted-20260911>`，真实测试 token）。
 - **根因**：`.gitignore` 已覆盖这些文件（未提交 git），但**物理文件仍留在开发机/可能被 rsync/打包/备份带走**；`vibedollar.pem.LEAKED-20260807` 命名表明该 pem 曾真实泄漏过一次（git log 有 commit `221a821 安全: 密钥轮换后 gitignore 覆盖新旧密钥文件` 佐证）。
 - **影响**：
   - `vibedollar_ed25519` 是服务器 SSH 私钥，若随代码包/备份/云盘同步外泄，攻击者可直接登录 VPS；
@@ -100,7 +100,7 @@
 
 ### P1-4 本地明文测试 token 文件（`payment/.test_token`）
 
-- **位置**：`payment/.test_token`（`TEST_TOKEN=70fb1002432db22d93611f7273a39370`）。
+- **位置**：`payment/.test_token`（`TEST_TOKEN=<redacted-20260911>`）。
 - **根因**：联调期把测试 token 写成文件，留在仓库目录（未被 git 跟踪，但磁盘存在）。
 - **影响**：若该值被复用为生产 `PAY_TEST_TOKEN`，攻击者可用任意金额下单（见 P0-2）；即使仅测试环境，明文文件也可能随打包/备份外泄。
 - **修复建议**：删除文件；测试 token 只放环境变量/测试专用 `.env`（且明确不可用于生产）；生产 `PAY_TEST_TOKEN` 保持空。

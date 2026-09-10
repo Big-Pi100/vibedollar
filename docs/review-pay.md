@@ -39,7 +39,7 @@
 
 ### P0-2 ｜ 测试金额 token（PAY_TEST_TOKEN）违反「生产保持空」红线，且 token 明文存放于仓库工作区
 
-- **位置**：`payment/config.py` L73/L101（注释明确「留空=功能禁用, 生产保持空」）；`payment/.test_token`（文件内容 `TEST_TOKEN=70fb1002432db22d93611f7273a39370`）；`.workbuddy/memory/2026-08-10.md`（明确记录「PAY_TEST_TOKEN 已配置到 /opt/vibedollar-pay/.env」）；`payment/order_service.py::create_payment` L143-154（test_amount 路径）
+- **位置**：`payment/config.py` L73/L101（注释明确「留空=功能禁用, 生产保持空」）；`payment/.test_token`（文件内容 `TEST_TOKEN=<redacted-20260911>`）；`.workbuddy/memory/2026-08-10.md`（明确记录「PAY_TEST_TOKEN 已配置到 /opt/vibedollar-pay/.env」）；`payment/order_service.py::create_payment` L143-154（test_amount 路径）
 - **根因**：按记忆文档，生产 .env 已配置 `PAY_TEST_TOKEN`（与 `payment/.test_token` 中明文 32 位 hex 一致），且该文件存在于仓库工作区（未 git 跟踪，但**未被 .gitignore 忽略**，属 untracked 状态，随时可能被误提交；工作区对任何可读该目录的进程/备份均暴露）。
 - **影响**：持有该 token 的任何人可 POST `/api/pay/native` 传 `tier=pro, amount_cents=1, test_token=<token>` → 微信 ¥0.01 真实支付 → 网关置 pro（$79 档）。测试 token 是 128-bit 随机值本身不可爆破，但**明文文件 + 生产启用**的组合使泄漏后果直接变现。且记忆文档显示该 token 已用于生成真实 ¥0.01 测试单，攻击者若截获可复用同一 token 低价购买任意档位。
 - **修复建议**：

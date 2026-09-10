@@ -71,3 +71,10 @@ site/channels/
 site/tools/
 data/marketing/
 .gitnexus
+
+# 明文凭据 (2026-09-11: rotation 后补规则, 防止测试 token 再入库)
+payment/.test_token
+*.test_token
+
+# 主理人本机凭据 (轮换后的 key 存放处 — 绝不入库)
+.credentials/
