@@ -59,6 +59,14 @@
 | 新增口径 | — | **交付评估** (`vibe_sub_health.assessment`: 条目口径供给 vs 领取额度 + 归因) |
 | 支付平台 | Starter $39 (Creem/微信) | **Starter $19** —— 需在 Creem 与微信侧同步改价 |
 
+## E0. 调查补充 (2026-09-10 批③发现的遗漏项)
+
+| # | 文件 | 说明 |
+|---|---|---|
+| B12 | `site/account.html` 三档 plan-card + `js/account.js` `PLANS` | **原清单 B4 只列了额度表与 free-hint, 漏了硬编码价格卡**: free "30 delivered leads/mo demo"、starter `$39` "800 leads/mo"、pro "3,000 leads/mo"; `account.js` `PLANS.starter.price='$39/mo'`; 钱包文案 "over-quota lead delivery … $0.05/lead" |
+| B13 | `site/blog/reddit-customer-discovery-tools/index.template.html` + `index.html` + `data/competitor-tools.json` | 对比页 vibedollar 行价 `$39/mo` 来自 **JSON 数据源** (`data/competitor-tools.json`), 正文/CTA 的 "$39/mo … pay only for leads you score as relevant" 在**模板**里; `index.html` 由 `scripts/gen_competitor_page.py` 生成 —— 改模板后必须重跑生成器 (OpinionDeck 的 $39 是竞品价, **不动**) |
+| B14 | `site/js/app.js` health 汇总迷你额度格 (L~2445) | 与侧栏同源旧 `b.quota`, 一并改 `claim_quota` |
+
 ## E. 建议改写顺序
 
 1. **B1/B2/B3/B9/B11** (定价与首页/llms/关于/支付成功页) —— 客单价与单位最敏感;
@@ -67,3 +75,32 @@
 4. **B10 terms** + **C1 mcp-service-guide** + **C2 redline**;
 5. **C4 营销叙事** (定位从"按效果付费"改为"按监控面 + 领取量");
 6. **支付平台改价** (Creem/微信: Starter $19) —— 与 1 同步发布, 否则金额不一致。
+
+## F. 进度记录
+
+### 批① (commit `f86dc8a`) — 定价面
+`pricing.html`(全文重写, EN+CN 卡 + JSON-LD)、`index.html`(meta/og/twitter/JSON-LD/hero/卡/FAQ)、
+`about.html`(+i18n)、`upgrade-success.html`、`llms.txt`、`terms.html` §3 → **B1/B2/B3/B9/B11/B10 完成**。
+
+### 批② (skill 仓库 `2d86d3b` + 父仓 submodule bump `edbcb16`) — 客户 agent 口径
+`SKILL.md`(全量对齐)、`README.md`、`README.zh-CN.md`、`references/billing.md`、
+`references/billing.zh-CN.md`(两份全量重写) → **A1/A3/A4/A5/A6 完成**;
+`SKILL.zh-CN.md` **部分完成**(description、`vibe_leads`/`vibe_submit_score` 行、费用注、
+goal check/perceive 段已改; `vibe_sub_health` 行 / 健康语义表 / 示例与规则块 / pending 段 /
+脚本费用行 / `vibe_balance` 指引 **待改**) → **A2 未完成**。
+
+### 批③ (commit `77707d9`) — 工作台/账户/条款/对比页
+`js/app.js`(侧栏 `claim_quota` 月+日、health 汇总同口径、注释去"计费")、`js/app-texts.js`
+(`top.quota`→"本月领取" + 新增 `top.daily`)、`js/i18n.js`(`quota.demo`/`quota.out`)、
+`js/account.js`(free-hint + 额度表 + Starter `$19`)、`site/account.html`(三档卡/钱包文案/
+"claim allowance")、`site/app.html`(`#healthDesc`)、`terms.html`§3、对比页(JSON+模板+重生成)
+→ **B4/B5/B6/B7/B8/B10/B12/B13/B14 完成**。
+
+### 剩余
+- **A2** `SKILL.zh-CN.md` 余下段落; **A7** `references/use-cases*.md` 口径核对;
+  **A8** `SKILL-DESIGN-GUIDE.md` 加注。
+- **C1** `docs/mcp-service-guide.md`(仍是 v1.5 `$0.05/条` + Starter 500);
+  **C2** `docs/public-copy-redline-checklist.md`; **C4** `docs/marketing/*` 叙事。
+- **支付平台改价** (Creem + 微信 Starter $39 → $19 / ¥136.8) —— 非文案动作, 需 owner 执行或提供流程。
+- 小项: `site/js/app.js` 词优化 prompt 里 delivered 口径措辞复核。
+
