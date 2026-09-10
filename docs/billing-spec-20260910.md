@@ -1,7 +1,7 @@
 # 计费条款 (定稿 v1, 2026-09-10)
 
 > owner 定稿 (2026-09-10): 账号合计 · **按候选领取条目计费** · 取消 sub/关键词额度(不作计费项)
-> · 入门 $19 · pro $79 · 单价 $2/千条(starter) / $1.5/千条(pro) · 每日交付硬上限
+> · 入门 $19 · pro $79 · 超出单价 $5/千条(starter) / $3.5/千条(pro) · 每日交付硬上限
 > starter 1,000 / pro 3,000 条(超出顺延次日, 不丢货)。
 > 前置调研: docs/billing-model-competitor-survey-20260910.md ·
 > docs/billing-model-deep-dive-20260910.md · docs/billing-spec-draft-20260910.md
@@ -69,7 +69,7 @@
 | 旧 (v2.1-v2.2 初) | 新 (定稿) |
 |---|---|
 | 配额挂 `delivered` (客户自报 relevant) | 配额挂**领取条目** (服务端记账) |
-| `TIER_LIMITS.delivered_scope` = 800/3000 per mo | `claimed_quota` = 5,000 / 30,000; 单价 $2/$1.5 千条 |
+| `TIER_LIMITS.delivered_scope` = 800/3000 per mo | `claimed_quota` = 5,000 / 30,000; 超出单价 $5/$3.5 千条 |
 | `vibe_submit_score` verdict=relevant 才计费 | `vibe_submit_score` **不计费** (纯反馈) |
 | 超额 $0.05/条 (relevant) | 超额 $5 / $3.5 每千条 (claimed) |
 | 无交付节流 | 每日硬上限 1,000 / 3,000 条 + 顺延 |
