@@ -50,6 +50,8 @@ CREATE TABLE IF NOT EXISTS api_keys (
     api_key TEXT PRIMARY KEY,
     email TEXT,
     credit_usd REAL DEFAULT 0,
+    credit_cny REAL DEFAULT 0,
+    billing_currency TEXT DEFAULT '',
     created_at TEXT,
     status TEXT DEFAULT 'active',
     tier TEXT DEFAULT 'free'
@@ -88,11 +90,18 @@ def client(tmp_path, monkeypatch):
 
 
 def _add_credit(client, api_key=API_KEY, amount_usd=1.0, provider_sub_id="WC1",
-                token=TOKEN, provider="wechat", credit_type="welcome_credit"):
-    """调 add_credit 便捷封装。"""
+                token=TOKEN, provider="wechat", credit_type="welcome_credit",
+                currency="usd"):
+    """调 add_credit 便捷封装。
+
+    2026-09-10 晚 (钱包分币种): 本文件断言的都是**美元额度** (welcome_credit 历史
+    路径 credit_usd +1.0), 而 add_credit 缺省会按 provider 推导 (wechat→cny)
+    → 这里显式 currency='usd'; 人民币钱包路径见 tests/test_internal_api.py。
+    """
     body = {
         "api_key": api_key,
         "amount_usd": amount_usd,
+        "currency": currency,
         "provider": provider,
         "provider_sub_id": provider_sub_id,
         "credit_type": credit_type,

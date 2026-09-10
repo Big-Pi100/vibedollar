@@ -106,7 +106,9 @@ TIER_LEVELS: dict[str, int] = {"free": 0, "starter": 1, "pro": 2}
 # 纵深防御: 网关侧金额校验被绕过 (如 P0-1 分/元单位误判) 时, internal 侧兜底拦截。
 # 现有合法流量均低于上限: wechat topup ¥1~¥1000 → $0.14~$138.89;
 # Creem topup $1~$200; welcome_credit 固定 $1。
+# 单次加额度上限: USD 200 (与 Creem topup 一致) / CNY 1000 (与微信充值一致)
 MAX_CREDIT_AMOUNT_USD = 200.0
+MAX_CREDIT_AMOUNT_CNY = 1000.0
 
 # provider 白名单: 微信(国内, 已上线) + Creem(海外, 本期新增); 幂等去重键 = (api_key, provider, provider_sub_id)
 ALLOWED_PROVIDERS: frozenset[str] = frozenset({"wechat", "creem"})
@@ -127,10 +129,18 @@ class SetTierRequest(BaseModel):
 
 
 class AddCreditRequest(BaseModel):
-    """内部加额度请求体 (Welcome Credit 入账, 幂等由 credit_logs 唯一键保证)。"""
+    """内部加额度请求体 (Welcome Credit 入账, 幂等由 credit_logs 唯一键保证)。
+
+    2026-09-10 晚 (钱包分币种): 新增 currency + amount_cny ——
+      · currency 缺省由 provider 推导 (wechat→cny / creem→usd)
+      · cny → 入 `api_keys.credit_cny` (微信充值 ¥1=¥1, 不折汇率)
+      · usd → 入 `api_keys.credit_usd` (Creem 按实付美元)
+    """
 
     api_key: str
-    amount_usd: float = 0.0  # 入账 USD 额度 (welcome credit 固定 1.0; 必须 > 0)
+    amount_usd: float = 0.0  # 入账 USD 额度 (currency=usd 时必填 > 0)
+    amount_cny: float = 0.0  # 入账 CNY 额度 (currency=cny 时必填 > 0)
+    currency: str = ""  # '' = 按 provider 推导; 显式 usd | cny
     provider: str = DEFAULT_PROVIDER  # 渠道: wechat | creem (白名单, 默认 wechat)
     provider_sub_id: str = ""  # 幂等键: 微信 out_trade_no / Creem checkout|subscription id
     credit_type: str = "welcome_credit"  # 加钱场景类型: welcome_credit | ''; 默认 welcome_credit (fail-safe 限次), 普通加钱须显式传 ''
@@ -151,6 +161,8 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             id               INTEGER PRIMARY KEY AUTOINCREMENT,
             api_key          TEXT NOT NULL,
             amount_usd       REAL NOT NULL,
+            amount_cny       REAL DEFAULT 0,
+            currency         TEXT DEFAULT 'usd',
             provider         TEXT NOT NULL,
             provider_sub_id  TEXT NOT NULL,
             credit_type      TEXT DEFAULT '',
@@ -158,6 +170,12 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             UNIQUE(provider, provider_sub_id)
         )"""
     )
+    # 2026-09-10 晚: 老库补列 (钱包分币种)
+    for _col, _ddl in (("amount_cny", "REAL DEFAULT 0"), ("currency", "TEXT DEFAULT 'usd'")):
+        try:
+            conn.execute(f"ALTER TABLE credit_logs ADD COLUMN {_col} {_ddl}")
+        except Exception:  # noqa: BLE001 — 列已存在 (幂等)
+            pass
 
 
 def _ensure_wal() -> None:
@@ -357,19 +375,31 @@ def add_credit(
     provider_sub_id = (req.provider_sub_id or "").strip()
     credit_type = (req.credit_type or "").strip()
     amount_usd = req.amount_usd
+    amount_cny = req.amount_cny
+    # 2026-09-10 晚: 币种 (缺省按渠道推导) + 金额白名单 (各币种分别校验)
+    currency = (req.currency or "").strip().lower()
+    if currency not in ("usd", "cny", ""):
+        return JSONResponse(status_code=400, content={"ok": False, "error": "invalid currency"})
+    if not currency:
+        currency = "cny" if provider == "wechat" else "usd"
+    amount = amount_cny if currency == "cny" else amount_usd
 
     if not api_key:
         return JSONResponse(status_code=400, content={"ok": False, "error": "api_key required"})
-    if not (isinstance(amount_usd, (int, float)) and math.isfinite(amount_usd) and amount_usd > 0):
-        return JSONResponse(status_code=400, content={"ok": False, "error": "amount_usd must be > 0"})
-    if amount_usd > MAX_CREDIT_AMOUNT_USD:
-        # P1-8: 单次加额度上限 (纵深防御, 与 Creem topup 上限一致)。
+    if not (isinstance(amount, (int, float)) and math.isfinite(amount) and amount > 0):
+        return JSONResponse(
+            status_code=400,
+            content={"ok": False,
+                     "error": f"amount_{currency} must be > 0"})
+    limit_amt = MAX_CREDIT_AMOUNT_CNY if currency == "cny" else MAX_CREDIT_AMOUNT_USD
+    if amount > limit_amt:
+        # P1-8: 单次加额度上限 (纵深防御, 与网关侧上限一致)。
         # 网关侧金额校验被绕过 (如单位误判 100 分当 100 元) 时在此兜底拦截。
         return JSONResponse(
             status_code=400,
             content={
                 "ok": False,
-                "error": f"amount_usd must be <= {MAX_CREDIT_AMOUNT_USD:g}",
+                "error": f"amount_{currency} must be <= {limit_amt:g}",
             },
         )
     if provider not in ALLOWED_PROVIDERS:
@@ -389,21 +419,24 @@ def add_credit(
         try:
             # ① 校验 api_key 存在 (先查后写, 避免无谓写流水)
             row = conn.execute(
-                "SELECT credit_usd FROM api_keys WHERE api_key=?", (api_key,)
+                "SELECT credit_usd, credit_cny FROM api_keys WHERE api_key=?", (api_key,)
             ).fetchone()
             if row is None:
                 conn.execute("ROLLBACK")
                 return JSONResponse(
                     status_code=404, content={"ok": False, "error": "api_key not found"}
                 )
-            balance = float(row["credit_usd"] or 0.0)
+            balance = float((row["credit_cny"] if currency == "cny" else row["credit_usd"]) or 0.0)
 
             # ② INSERT credit_logs (幂等键先行: 同 provider+provider_sub_id 只入一次)
             cur = conn.execute(
-                """INSERT INTO credit_logs (api_key, amount_usd, provider, provider_sub_id, credit_type, ts)
-                   VALUES (?,?,?,?,?,?)
+                """INSERT INTO credit_logs (api_key, amount_usd, amount_cny, currency,
+                                            provider, provider_sub_id, credit_type, ts)
+                   VALUES (?,?,?,?,?,?,?,?)
                    ON CONFLICT(provider, provider_sub_id) DO NOTHING""",
-                (api_key, amount_usd, provider, provider_sub_id, credit_type, _now_str()),
+                (api_key, (amount if currency == "usd" else 0.0),
+                 (amount if currency == "cny" else 0.0), currency,
+                 provider, provider_sub_id, credit_type, _now_str()),
             )
             if cur.rowcount == 0:
                 # 同支付单重复回调 → 幂等命中, 不加钱 (回 200, 防 webhook 重试误报错)
@@ -416,7 +449,10 @@ def add_credit(
                     content={
                         "ok": True,
                         "credit_added": False,
-                        "credit_usd": round(balance, 6),
+                        "currency": currency,
+                        "credit": round(balance, 6),
+                        "credit_usd": round(float(row["credit_usd"] or 0.0), 6),
+                        "credit_cny": round(float(row["credit_cny"] or 0.0), 6),
                         "duplicate": True,
                         "reason": "idempotent",
                     },
@@ -439,30 +475,40 @@ def add_credit(
                         content={
                             "ok": True,
                             "credit_added": False,
-                            "credit_usd": round(balance, 6),
+                            "currency": currency,
+                            "credit": round(balance, 6),
+                            "credit_usd": round(float(row["credit_usd"] or 0.0), 6),
+                            "credit_cny": round(float(row["credit_cny"] or 0.0), 6),
                             "duplicate": True,
                             "reason": "already_used",
                         },
                     )
 
-            # ④ UPDATE api_keys (余额累加; 理论上必命中, 双保险仍回滚防漏发)
-            cur2 = conn.execute(
-                "UPDATE api_keys SET credit_usd = credit_usd + ? WHERE api_key=?",
-                (amount_usd, api_key),
-            )
+            # ④ UPDATE api_keys (对应币种钱包累加; 理论上必命中, 双保险仍回滚防漏发)
+            if currency == "cny":
+                cur2 = conn.execute(
+                    "UPDATE api_keys SET credit_cny = credit_cny + ? WHERE api_key=?",
+                    (amount, api_key),
+                )
+            else:
+                cur2 = conn.execute(
+                    "UPDATE api_keys SET credit_usd = credit_usd + ? WHERE api_key=?",
+                    (amount, api_key),
+                )
             if cur2.rowcount == 0:
                 conn.execute("ROLLBACK")
                 return JSONResponse(
                     status_code=404, content={"ok": False, "error": "api_key not found"}
                 )
 
-            # ⑤ 读新余额并 COMMIT
+            # ⑤ 读新余额并 COMMIT (两个钱包都回, 便于调用方核对)
+            _nrow = conn.execute(
+                "SELECT credit_usd, credit_cny FROM api_keys WHERE api_key=?", (api_key,)
+            ).fetchone()
             new_balance = float(
-                conn.execute(
-                    "SELECT credit_usd FROM api_keys WHERE api_key=?", (api_key,)
-                ).fetchone()["credit_usd"]
-                or 0.0
-            )
+                (_nrow["credit_cny"] if currency == "cny" else _nrow["credit_usd"]) or 0.0)
+            new_usd = float(_nrow["credit_usd"] or 0.0)
+            new_cny = float(_nrow["credit_cny"] or 0.0)
             conn.execute("COMMIT")
         except Exception:
             try:
@@ -474,15 +520,18 @@ def add_credit(
         conn.close()
 
     logger.info(
-        "add_credit ok api_key=%s provider=%s amount_usd=%s",
-        _mask_key(api_key), provider, amount_usd,
+        "add_credit ok api_key=%s provider=%s currency=%s amount=%s",
+        _mask_key(api_key), provider, currency, amount,
     )
     return JSONResponse(
         status_code=200,
         content={
             "ok": True,
             "credit_added": True,
-            "credit_usd": round(new_balance, 6),
+            "currency": currency,
+            "credit": round(new_balance, 6),
+            "credit_usd": round(new_usd, 6),
+            "credit_cny": round(new_cny, 6),
             "duplicate": False,
         },
     )

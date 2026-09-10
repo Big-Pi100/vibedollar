@@ -482,17 +482,27 @@
       return;
     }
     var tier = escHtml(res.tier || 'free');
-    var credit = Number(res.credit_usd || 0).toFixed(2);
     var status = escHtml(res.status || 'active');
+    // 2026-09-10 晚: 双钱包 + 结算币种 (超量从结算币种对应的钱包扣)
+    var wallets = res.wallets || {};
+    var wUsd = wallets.usd || {};
+    var wCny = wallets.cny || {};
+    var settle = String(res.settlement_currency || 'usd').toLowerCase();
+    var settleSrc = String(res.settlement_currency_source || 'default');
+    var usdBal = Number(wUsd.balance || 0).toFixed(2);
+    var cnyBal = Number(wCny.balance || 0).toFixed(2);
+    var usdRate = Number(wUsd.over_price_per_1k || 0);
+    var cnyRate = Number(wCny.over_price_per_1k || 0);
 
     // 2026-09-10 计费定稿: 主视图改为"领取额度"口径 (claim_quota), 旧 delivered quota 仅兜底
     var cq = res.claim_quota || {};
     var quotaHtml = '';
     if (cq.month_limit != null) {
+      var curSym = String(cq.currency || settle).toLowerCase() === 'cny' ? '¥' : '$';
       var rate = Number(cq.over_price_per_1k || 0);
       quotaHtml =
         '<tr><td>Monthly claim allowance</td><td>' + escHtml(cq.month_used) + '</td><td>' +
-        escHtml(cq.month_limit) + '</td><td>' + escHtml(rate > 0 ? '$' + rate + ' / 1,000 extra' : 'no overage') + '</td></tr>' +
+        escHtml(cq.month_limit) + '</td><td>' + escHtml(rate > 0 ? curSym + rate + ' / 1,000 extra' : 'no overage') + '</td></tr>' +
         '<tr><td>Daily delivery cap</td><td>' + escHtml(cq.daily_used) + '</td><td>' +
         escHtml(cq.daily_cap) + '</td><td>carries over to next day</td></tr>';
     } else {
@@ -509,16 +519,55 @@
       }
     }
 
+    var srcNote = settleSrc === 'user' ? 'chosen by you'
+      : settleSrc === 'wallet' ? 'auto (only this wallet has credit)'
+      : settleSrc === 'provider' ? 'auto (from your subscription channel)' : 'default';
+
     view.innerHTML =
       '<div class="bal-grid">' +
       '<div class="bal-cell"><div class="bal-num">' + tier + '</div><div class="bal-label">Tier</div></div>' +
-      '<div class="bal-cell"><div class="bal-num">$' + credit + '</div><div class="bal-label">Wallet credit</div></div>' +
+      '<div class="bal-cell"><div class="bal-num">$' + usdBal + '</div><div class="bal-label">USD wallet &middot; Creem</div></div>' +
+      '<div class="bal-cell"><div class="bal-num">&yen;' + cnyBal + '</div><div class="bal-label">CNY wallet &middot; WeChat</div></div>' +
       '<div class="bal-cell"><div class="bal-num">' + status + '</div><div class="bal-label">Status</div></div>' +
       '</div>' +
+      '<h3>Settlement currency</h3>' +
+      '<p style="margin:0 0 8px;color:var(--muted);font-size:13px">Leads beyond your monthly allowance are charged from the wallet of your settlement currency:' +
+      ' <strong>$' + usdRate + ' / 1,000</strong> (USD wallet) or <strong>&yen;' + cnyRate + ' / 1,000</strong> (CNY wallet).' +
+      ' Currently: <strong>' + settle.toUpperCase() + '</strong> (' + escHtml(srcNote) + ').</p>' +
+      '<p style="margin:0 0 10px"><label for="curSel" style="font-size:13px;color:var(--muted)">Charge overage in</label> ' +
+      '<select id="curSel" style="padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:transparent;color:inherit">' +
+      '<option value="">Auto (' + settle.toUpperCase() + ')</option>' +
+      '<option value="usd">USD wallet (Creem)</option>' +
+      '<option value="cny">CNY wallet (WeChat)</option>' +
+      '</select> <span id="cur-msg" class="msg"></span></p>' +
       '<h3>Monthly claim allowance</h3>' +
       '<p style="margin:0 0 8px;color:var(--muted);font-size:13px">A lead is billed when you first claim it; scoring, re-reading and exporting are free.</p>' +
       '<table class="quota"><thead><tr><th>What</th><th>Used</th><th>Limit</th><th>Beyond the limit</th></tr></thead>' +
       '<tbody>' + quotaHtml + '</tbody></table>';
+
+    var sel = $('curSel');
+    if (sel) {
+      if (settleSrc === 'user') {
+        sel.value = settle;
+      }
+      sel.addEventListener('change', function () {
+        var val = sel.value;
+        setMsg('cur-msg', 'Saving\u2026', false);
+        mcp.callTool('vibe_set_currency', { currency: val })
+          .then(function (r) { return (r && r.data) || r || {}; })
+          .then(function (d) {
+            if (d && d.ok === false) {
+              setMsg('cur-msg', d.error || 'Failed to update', true);
+              return;
+            }
+            setMsg('cur-msg', 'Settlement currency: ' + String(d.settlement_currency || '').toUpperCase(), false);
+            loadBalance();
+          })
+          .catch(function (err) {
+            setMsg('cur-msg', (err && err.message) || 'Failed to update', true);
+          });
+      });
+    }
 
     // v2.4: Welcome Credit 已领取 → 卡片置灰 + 文案提示 (每人一次福利, 防重复购买困惑)
     var wcUsed = !!res.welcome_credit_used;

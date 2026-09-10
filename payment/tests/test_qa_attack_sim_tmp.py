@@ -2,12 +2,12 @@
 
 验证目标 (设计 §6 S1/S2):
   - S2 少付多入账: 前端传 amount_cents 落库 → 回调金额核对 total_cents == order.amount_cents
-    → 入账用落库金额换算 (amount_cents/720), 与回调报文/前端值解耦。
+    → 入账用落库金额 (amount_cents/100 → CNY 钱包 ¥1=¥1), 与回调报文/前端值解耦。
   - 攻击 1: 前端传 3600 落库 3600, 回调报文实付 1 分 → 必须 400 拒绝 (实付≠落库), 不加钱。
     (若实现错误地"用回调报文 1 分入账" 或 "无视回调报文直接入账 $5" 都算漏洞)
   - 攻击 2: 落库 100 分 (¥1), 回调报文伪造 3600 → 必须 400 拒绝, 不加钱。
     (若实现错误地"用回调报文 3600 入账 $5" 则构成"伪造回调多入账"漏洞)
-  - 合法: 落库 3600 + 回调 3600 → 入账 $5.00 且 credit_type='' (入账值 = 落库/720)
+  - 合法: 落库 3600 + 回调 3600 → 入账 ¥36.00 且 credit_type='' (入账值 = 落库/100)
   - 边界 fuzz: 0/负数/非数字/超上限 → 400 拒绝
 
 Run: python -m pytest payment/tests/test_qa_attack_sim_tmp.py -q  (验证后删除本文件)
@@ -117,7 +117,7 @@ async def test_attack_notify_3600_order_100_rejected(svc, store, rsa_keypair, se
 
 
 async def test_legit_stored_amount_used_for_credit(svc, store, rsa_keypair, settings):
-    """合法: 落库 3600 + 回调 3600 → 入账 amount_usd=5.0 (落库值换算), credit_type=''。"""
+    """合法: 落库 3600 + 回调 3600 → 入账 amount_cny=36.0 (落库值), credit_type=''。"""
     status, resp = await svc.create_payment(API_KEY, "buyer@example.com", "topup", amount_cents=3600)
     out_trade_no = resp["out_trade_no"]
 
@@ -130,7 +130,7 @@ async def test_legit_stored_amount_used_for_credit(svc, store, rsa_keypair, sett
     assert ns == 200
     assert len(svc._capture.calls) == 1
     call = svc._capture.calls[0]
-    assert call["amount_usd"] == pytest.approx(5.0)   # 3600/720
+    assert call["amount_cny"] == pytest.approx(36.0)   # 3600 分 = ¥36
     assert call["credit_type"] == ""                  # 不限次
     assert call["provider"] == "wechat"
     assert call["provider_sub_id"] == out_trade_no
@@ -138,7 +138,7 @@ async def test_legit_stored_amount_used_for_credit(svc, store, rsa_keypair, sett
 
 
 async def test_legit_100_cents_credit_precision(svc, store, rsa_keypair, settings):
-    """合法: ¥1 (100 分) → amount_usd = 0.138889 (round 6, 精度符合设计)。"""
+    """合法: ¥1 (100 分) → amount_cny = 1.0 (¥1=¥1, 无换算误差)。"""
     status, resp = await svc.create_payment(API_KEY, "buyer@example.com", "topup", amount_cents=100)
     out_trade_no = resp["out_trade_no"]
 
@@ -148,7 +148,7 @@ async def test_legit_100_cents_credit_precision(svc, store, rsa_keypair, setting
         mch_id=MCH_ID, app_id=settings.app_id, amount_cents=100,
     )
     assert (await svc.handle_notify(headers, body))[0] == 200
-    assert svc._capture.calls[0]["amount_usd"] == pytest.approx(round(100 / 720, 6))
+    assert svc._capture.calls[0]["amount_cny"] == pytest.approx(1.0)
 
 
 # ── 边界 fuzz: 金额 0/负数/非数字/超上限 ────────────────────

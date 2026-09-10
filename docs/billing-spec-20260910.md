@@ -103,9 +103,20 @@
 ## 附: 人民币（微信）定价 = 定档（2026-09-10 晚 owner 定调）
 
 美元价（本 spec §档位表）与**微信人民币价解耦**：**Starter ¥99 / Pro ¥399**，不再按汇率换算
-（此前 ¥136.8/¥568.8 = USD × 7.2）。汇率 `CNY_PER_USD = 7.2` 仍保留，但**只用于钱包充值的
-¥→$ 入账换算**。源码：`payment/config.py::TIER_PRICES_CNY_CENTS` + `price_cny()`；
+（此前 ¥136.8/¥568.8 = USD × 7.2）。**微信充值同样是 ¥1=¥1**（不再折成美元额度），
+因此 `CNY_PER_USD`（7.2）在钱包/档位两条路径上**都已不再参与计价**，仅作为历史换算常量保留。
+源码：`payment/config.py::TIER_PRICES_CNY_CENTS` + `price_cny()`；
 未定档 tier 直接报错（不静默换算）。
+
+## 附: 钱包分币种（2026-09-10 晚 owner 定调, 见 docs/wallet-split-design-20260910.md）
+
+- **两个钱包**：`api_keys.credit_usd`（Creem 充值 $1=$1）/ `api_keys.credit_cny`（微信充值 ¥1=¥1，不折汇率）。
+- **结算币种** `api_keys.billing_currency`（'usd' | 'cny' | ''=自动）：用户可用
+  `vibe_set_currency(currency)` 自选；自动规则 = 单边有钱取该币种 → 最近订阅渠道(wechat→cny/creem→usd) → usd。
+- **超量单价按币种**：USD `$5 / $3.5` 每千条 · CNY **`¥25 / ¥18`** 每千条（starter / pro）。
+  超量从**结算币种对应的钱包**扣；该钱包不足 → 停止交付（条目不丢）。
+- **流水**：`credit_logs.currency` + `amount_cny`（跨币种分列, 对账/退款不被汇率绑架）。
+- **人民币档位/超量都不随汇率浮动** —— 汇率只影响 Creem/微信充值入账口径之外的历史说明。
 | 9 | 迁移 | 现有账号 | #367/#371 等按新档; 老 `delivered_scope` 语义停用; 公告 + 30 天缓冲 |
 | 10 | 孤儿池清理 | `sub_monitor` | `Wet_Shavers` (paused/0 语料/无订阅引用) 删除 — owner 已批准并批 |
 | 11 | 日志补齐 | `mcp_server._v3_immediate` | 订阅触发运行补写 `run_log` (现只 print → 大波在轮次日志显示 `pooled=0`, 曾误导判断) — owner 已批准并批 |

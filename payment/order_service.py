@@ -454,7 +454,8 @@ class PaymentService:
         """
         result: SetTierResult = await self._internal.add_credit(
             order.api_key,
-            cfg.WELCOME_CREDIT_CREDIT_USD,
+            amount_usd=cfg.WELCOME_CREDIT_CREDIT_USD,
+            currency="usd",   # 存量 welcome 单历史上入的是美元额度 (¥0.01 促销, 非折算)
             provider_sub_id=out_trade_no,
             provider="wechat",
             credit_type=cfg.WELCOME_CREDIT_ORDER_TYPE,
@@ -523,10 +524,11 @@ class PaymentService:
           - 404 api_key not found → SUCCESS + last_error (透出), 终止重试
           - 5xx/401/网络 → NEED_RETRY + 500 (微信自动重试回调)
         """
-        amount_usd = round(order.amount_cents / self._settings.topup_usd_per_cny_divisor, 6)
+        amount_cny = round(order.amount_cents / 100.0, 2)   # ¥1 = ¥1 额度 (不折汇率)
         result: SetTierResult = await self._internal.add_credit(
             order.api_key,
-            amount_usd,
+            amount_cny=amount_cny,
+            currency="cny",
             provider_sub_id=out_trade_no,
             provider="wechat",
             credit_type="",  # 关键: 绕过 welcome_credit 限次, 任意次数充值
@@ -548,7 +550,7 @@ class PaymentService:
                     out_trade_no=out_trade_no, tier=order.tier,
                     api_key=mask_key(order.api_key),
                     amount_cents=order.amount_cents,
-                    credit_usd=amount_usd,
+                    credit_cny=amount_cny,
                 )
             return 200, dict(NOTIFY_OK)
 

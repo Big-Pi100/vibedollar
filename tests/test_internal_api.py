@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS api_keys (
     api_key TEXT PRIMARY KEY,
     email TEXT,
     credit_usd REAL DEFAULT 0,
+    credit_cny REAL DEFAULT 0,
+    billing_currency TEXT DEFAULT '',
     created_at TEXT,
     status TEXT DEFAULT 'active',
     tier TEXT DEFAULT 'free'
@@ -380,20 +382,45 @@ def test_set_tier_upgrade_after_reconcile_downgrade(client):
 
 
 def _add_credit(client, api_key=API_KEY, amount_usd=1.0, provider_sub_id="WC1",
-                token=TOKEN, provider="wechat", credit_type="welcome_credit"):
-    """调 add_credit 便捷封装 (默认 welcome_credit 场景, 可覆盖各字段)。"""
+                token=TOKEN, provider="wechat", credit_type="welcome_credit",
+                currency="usd", amount_cny=None):
+    """调 add_credit 便捷封装 (默认 USD 钱包场景, 可覆盖各字段)。
+
+    2026-09-10 晚: currency 默认显式 'usd' —— 缺省按 provider 推导时
+    provider='wechat' 会落到 CNY 钱包 (¥1=¥1), 本文件的历史断言都是美元口径,
+    故这里显式指定; CNY 路径另见 test_add_credit_cny_wallet_*。
+    """
     body = {
         "api_key": api_key,
         "amount_usd": amount_usd,
+        "currency": currency,
         "provider": provider,
         "provider_sub_id": provider_sub_id,
         "credit_type": credit_type,
     }
+    if amount_cny is not None:
+        body["amount_cny"] = amount_cny
     return client.post(
         "/internal/add_credit",
         json=body,
         headers={"X-Internal-Token": token},
     )
+
+
+def _add_credit_cny(client, amount_cny=36.0, provider_sub_id="WCCNY1",
+                    provider="wechat", credit_type="", token=TOKEN):
+    """CNY 钱包入账 (微信充值 ¥1=¥1)。"""
+    return _add_credit(client, amount_usd=0.0, amount_cny=amount_cny,
+                       currency="cny", provider_sub_id=provider_sub_id,
+                       provider=provider, credit_type=credit_type, token=token)
+
+
+def _db_credit_cny(api_key=API_KEY) -> float:
+    """读当前 api_keys.credit_cny。"""
+    conn = sqlite3.connect(str(internal_api.DB_PATH))
+    row = conn.execute("SELECT credit_cny FROM api_keys WHERE api_key=?", (api_key,)).fetchone()
+    conn.close()
+    return float(row[0] or 0.0)
 
 
 def _db_credit(api_key=API_KEY) -> float:
@@ -452,10 +479,19 @@ def test_add_credit_invalid_amount_400(client):
         resp = _add_credit(client, amount_usd=bad)
         assert resp.status_code == 400
         assert resp.json() == {"ok": False, "error": "amount_usd must be > 0"}
-    # 缺省 amount_usd=0.0 (模型默认) 同样拒绝
+    # 缺省 amount_usd=0.0 (模型默认) 同样拒绝 —— 缺省 provider=wechat → 币种推导为 cny,
+    # 故报 amount_cny (2026-09-10 分币种后: 微信渠道入人民币钱包)
     resp = client.post(
         "/internal/add_credit",
         json={"api_key": API_KEY, "provider_sub_id": "WC1"},
+        headers={"X-Internal-Token": TOKEN},
+    )
+    assert resp.status_code == 400
+    assert resp.json() == {"ok": False, "error": "amount_cny must be > 0"}
+    # 显式 USD 时仍报 amount_usd
+    resp = client.post(
+        "/internal/add_credit",
+        json={"api_key": API_KEY, "provider_sub_id": "WC1", "currency": "usd"},
         headers={"X-Internal-Token": TOKEN},
     )
     assert resp.status_code == 400
@@ -531,7 +567,11 @@ def test_add_credit_api_key_not_found_404(client):
 def test_add_credit_ok_updates_db(client):
     resp = _add_credit(client, provider_sub_id="WC1001")
     assert resp.status_code == 200
-    assert resp.json() == {"ok": True, "credit_added": True, "credit_usd": 1.0, "duplicate": False}
+    body = resp.json()
+    assert body["ok"] is True and body["credit_added"] is True
+    assert body["duplicate"] is False
+    assert body["currency"] == "usd"
+    assert body["credit_usd"] == 1.0 and body["credit"] == 1.0
     assert _db_credit() == 1.0
 
     logs = _db_credit_logs()
@@ -623,7 +663,8 @@ def test_add_credit_default_credit_type_is_welcome_credit(client):
     """fail-safe: 请求体不传 credit_type → 服务端默认 welcome_credit (每人一次限次), 而非绕过限次。"""
     r1 = client.post(
         "/internal/add_credit",
-        json={"api_key": API_KEY, "amount_usd": 1.0, "provider": "wechat", "provider_sub_id": "WC7001"},
+        json={"api_key": API_KEY, "amount_usd": 1.0, "currency": "usd",
+              "provider": "wechat", "provider_sub_id": "WC7001"},
         headers={"X-Internal-Token": TOKEN},
     )
     assert r1.status_code == 200 and r1.json()["credit_added"] is True
@@ -631,7 +672,8 @@ def test_add_credit_default_credit_type_is_welcome_credit(client):
     # 第二单 (不同支付单, 仍不传 credit_type) → 默认 welcome_credit 限次命中, 不加钱
     r2 = client.post(
         "/internal/add_credit",
-        json={"api_key": API_KEY, "amount_usd": 1.0, "provider": "wechat", "provider_sub_id": "WC7002"},
+        json={"api_key": API_KEY, "amount_usd": 1.0, "currency": "usd",
+              "provider": "wechat", "provider_sub_id": "WC7002"},
         headers={"X-Internal-Token": TOKEN},
     )
     assert r2.status_code == 200
@@ -641,3 +683,67 @@ def test_add_credit_default_credit_type_is_welcome_credit(client):
     assert r2.json()["reason"] == "already_used"
     assert _db_credit() == 1.0
     assert len(_db_credit_logs(credit_type="welcome_credit")) == 1
+
+
+# ── 2026-09-10 晚: 钱包分币种 (CNY 钱包 = 微信充值 ¥1=¥1) ──
+
+
+def test_add_credit_cny_wallet_credits_cny_not_usd(client):
+    """CNY 入账 → credit_cny 增; credit_usd 不动; 幂等键同样生效。"""
+    resp = _add_credit_cny(client, amount_cny=36.0, provider_sub_id="WCCNY_1")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["credit_added"] is True
+    assert body["currency"] == "cny"
+    assert body["credit_cny"] == 36.0 and body["credit"] == 36.0
+    assert body["credit_usd"] == 0.0
+    assert _db_credit_cny() == 36.0
+    assert _db_credit() == 0.0          # 美元钱包未被污染
+    again = _add_credit_cny(client, amount_cny=36.0, provider_sub_id="WCCNY_1")
+    assert again.json()["credit_added"] is False
+    assert again.json()["reason"] == "idempotent"
+    assert _db_credit_cny() == 36.0
+
+
+def test_add_credit_currency_derived_from_provider(client):
+    """不传 currency 时: provider=wechat → cny 钱包; provider=creem → usd 钱包。"""
+    r1 = _add_credit(client, amount_usd=0.0, amount_cny=10.0, currency="",
+                     provider="wechat", provider_sub_id="WCDERIVE_1", credit_type="")
+    assert r1.status_code == 200 and r1.json()["currency"] == "cny"
+    assert _db_credit_cny() == 10.0
+    r2 = _add_credit(client, amount_usd=5.0, currency="",
+                     provider="creem", provider_sub_id="CRDERIVE_1", credit_type="")
+    assert r2.status_code == 200 and r2.json()["currency"] == "usd"
+    assert _db_credit() == 5.0
+    assert _db_credit_cny() == 10.0     # 人民币钱包不受影响
+
+
+def test_add_credit_cny_amount_limits(client):
+    """人民币单次上限 ¥1000 (与微信充值一致); 超限/非法均 400 且无副作用。"""
+    ok = _add_credit_cny(client, amount_cny=1000.0, provider_sub_id="WCCNY_MAX")
+    assert ok.status_code == 200 and ok.json()["credit_cny"] == 1000.0
+    over = _add_credit_cny(client, amount_cny=1000.01, provider_sub_id="WCCNY_OVER")
+    assert over.status_code == 400
+    assert over.json() == {"ok": False, "error": "amount_cny must be <= 1000"}
+    bad = _add_credit_cny(client, amount_cny=-1.0, provider_sub_id="WCCNY_NEG")
+    assert bad.status_code == 400
+    assert bad.json() == {"ok": False, "error": "amount_cny must be > 0"}
+    assert _db_credit_cny() == 1000.0   # 只有合法那笔入账
+
+
+def test_add_credit_invalid_currency_400(client):
+    resp = _add_credit(client, currency="eur")
+    assert resp.status_code == 400
+    assert resp.json() == {"ok": False, "error": "invalid currency"}
+
+
+def test_add_credit_cny_welcome_credit_once_guard(client):
+    """CNY 路径同样受 welcome_credit 每人一次保护。"""
+    r1 = _add_credit_cny(client, amount_cny=1.0, provider_sub_id="WCCNY_WC1",
+                         credit_type="welcome_credit")
+    assert r1.json()["credit_added"] is True
+    r2 = _add_credit_cny(client, amount_cny=1.0, provider_sub_id="WCCNY_WC2",
+                         credit_type="welcome_credit")
+    assert r2.json()["credit_added"] is False
+    assert r2.json()["reason"] == "already_used"
+    assert _db_credit_cny() == 1.0

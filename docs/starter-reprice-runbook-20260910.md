@@ -343,3 +343,37 @@ scp payment/config.py ubuntu@111.230.197.4:/tmp/payment_config_new.py     # coev
    超量单价（¥36/千条）比 Starter 含的单价（¥19.8/千条）贵 1.82 倍 —— 美元侧这个倍数是 1.32 倍。
    要不要把充值换算也调（例如改成 ¥25/千条量级）？
 2. **中国 tab 的"超出按 $5 / $3.5 每千条"仍是美元计价**（钱包额度是美元）。要不要显示等值人民币？
+
+---
+
+## 8. 钱包按渠道拆分（2026-09-10 晚 owner 定调, 承接 §7.4）
+
+owner 决定: **充值换算也调 + 钱包把微信和 Creem 分开**。设计稿见
+`docs/wallet-split-design-20260910.md`（含三项决策记录）：
+
+| 决策 | 结果 |
+|---|---|
+| 人民币超量单价 | Starter **¥25/千条** · Pro **¥18/千条**（对齐美元侧 ~1.3 倍） |
+| 超量扣哪个钱包 | **用户自己选结算币种**（`vibe_set_currency`）；未选时自动（单边有钱→该币种 / 订阅渠道 / usd） |
+| 存量美元额度 | **按 7.2 折成人民币余额**（18 账号 $146.45 → **¥1054.44**，快照 `api_keys_wallet_snapshot_20260911_002313`） |
+
+### 8.1 实施与部署（2026-09-11 00:22–00:23）
+
+| 面 | 内容 | 备份 |
+|---|---|---|
+| 境外 mcp-server | `vibedollar_v2/mcp_server.py`(双钱包迁移 + `vibe_set_currency` + 币种感知计费/余额)、`vibedollar_v2/pipeline/billing.py`(`over_price(tier,currency)` + `over_price_per_1k_cny` + `wallet`/`currency` 参数) | `*.bak_20260911_002205` |
+| 境外 internal_api | `add_credit` 增 `currency`/`amount_cny`（缺省按 provider 推导）+ 单次上限 USD200/CNY1000 | `internal_api.py.bak_20260911_002205` |
+| 国内网关 | 微信充值入 **CNY 钱包**（`amount_cents/100`，不再 ÷7.2）；legacy welcome 单显式 `currency='usd'` | `order_service.py.bak_20260911_002330` · `internal_client.py.bak_20260911_002330` |
+| DB 迁移 | `api_keys.credit_cny`/`billing_currency`、`credit_logs.currency`/`amount_cny`（启动自动迁移, PG 已核对 3+3 列） | 迁移脚本自带快照表 |
+| 站点 | 账户页双钱包 + 结算币种选择器（调 `vibe_set_currency`）；工作台侧栏余额按结算币种；定价中国 tab 超量 ¥25/¥18 + 钱包 ¥1=¥1 | `site.bak_*`（部署时生成） |
+
+### 8.2 测试与线上验证
+
+- `payment/tests` **143** · `creem_payment/tests` **148** · `tests/test_internal_api*.py` **56** ·
+  `scripts/test_billing.py` **72 例** · `scripts/test_wallets_smoke.py` **30 例** —— 全绿。
+- 线上 MCP 实测（pro 账号）：`credit_cny=0.36 / credit_usd=0`、`settlement_currency=cny(source=wallet)`、
+  `wallets.cny.over_price_per_1k=18.0`、`vibe_set_currency('usd'→'cny'→'')` 三态与 `source=user→wallet` 正确、
+  `vibe_leads` 返回 `billing{currency:'cny', over_price_per_1k:18.0, wallet:0.36, wallet_usd:0}`。
+- CNY 扣费 SQL 生产库验证：`UPDATE api_keys SET credit_cny = credit_cny - 0.025`（`UPDATE 1`）+
+  `credit_logs` 插入 `(amount_cny=-0.025, currency='cny', provider='wallet-claim')` → **ROLLBACK**,
+  回滚后总额仍 ¥1054.44、无残留流水。

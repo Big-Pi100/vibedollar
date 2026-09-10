@@ -52,8 +52,9 @@
 3. **配置鉴权 Header**：把 key 配到 MCP 客户端请求头
    （`Authorization: Bearer <key>`；若客户端不允许自定义 Authorization，用 `Api-Key: <key>`）。
    之后调用**所有**数据工具都不需要再传 api_key 参数。
-4. **查额度**：`vibe_balance()`（key 自动从请求头读取）→ 返回 `tier`、`credit_usd`（钱包余额）、
-   `claim_quota{month_used, month_limit, over_price_per_1k, daily_used, daily_cap, wallet_usd}`。
+4. **查额度**：`vibe_balance()`（key 自动从请求头读取）→ 返回 `tier`、**两个钱包**
+   （`wallets{usd,cny}` + `credit_usd`/`credit_cny`）、结算币种（`settlement_currency` /
+   `settlement_currency_source`）与 `claim_quota{month_used, month_limit, currency, over_price_per_1k, daily_used, daily_cap, wallet, wallet_usd}`。
 5. **网页自助**（可选）：`https://vibedollar.net/account.html` 可完成注册 / 验证 / 支付 / 充值全流程，
    无需配置 MCP。
 
@@ -115,7 +116,8 @@ vibe_get_delivered(lead_id)                     # 取相关线索完整正文 �
 | `vibe_verify` | `email, code` | 注册第 2 步：验证码验证，返回 api_key（同时邮件发送） | 免费 |
 | `vibe_recover_key` | `email` | 丢失 key：第 1 步发验证码 | 免费 |
 | `vibe_recover_verify` | `email, code` | 丢失 key：第 2 步验证后邮件发送 key | 免费 |
-| `vibe_balance` | — | 查 tier / 钱包余额 / `claim_quota` 领取额度 | 免费 |
+| `vibe_balance` | — | 查 tier / 双钱包 / `claim_quota` 领取额度 | 免费 |
+| `vibe_set_currency` | `currency`（`usd` \| `cny` \| 空=自动） | 选**结算币种**：决定超量从哪个钱包扣（美元钱包 $5/$3.5 每千条 · 人民币钱包 ¥25/¥18 每千条） | 免费 |
 | `vibe_subscribe` | `product, enable_competitor_kw=True, track_type="outreach"` | 创建订阅并开始持续监控。`enable_competitor_kw=false` 只收直接需求线索，排除竞品对比帖 | 免费 |
 | `vibe_leads` | `subscription_id, limit=20` | **领取候选**（含系统参考分、来源类型、`billing` 记账块）。单次上限 = 档位上限（Free 20 / Starter 30 / Pro 50） | **按领取条目计费** |
 | `vibe_submit_score` | `scores=[{id, verdict, reason, score}]` | **评分回传**：`relevant` → 交付列表；`irrelevant` → 回收池并回灌优化。评分不影响计费 | **免费** |
@@ -179,9 +181,9 @@ vibe_get_delivered(lead_id)                     # 取相关线索完整正文 �
 | 档位 | 价格 | 月领取额度 | 每日上限 | 超出单价 | 请求限流 |
 |------|------|-----------|---------|---------|---------|
 | **Free** | $0 | **1,000 条/月** | 1,000 条/日 | 无（用完即停，可升级） | 5 req/min |
-| **Starter** | **$19/mo**（中国微信 ¥99） | **5,000 条/月** | 1,000 条/日 | **$5 / 千条**（钱包扣） | 10 req/min |
-| **Pro** | **$79/mo**（中国微信 ¥399） | **30,000 条/月** | 3,000 条/日 | **$3.50 / 千条**（钱包扣） | 20 req/min |
-| **Wallet Top-up** | $1–$200（¥1–¥1000，任意次） | — | — | 用于支付超出月额度的领取 | — |
+| **Starter** | **$19/mo**（中国微信 ¥99） | **5,000 条/月** | 1,000 条/日 | **$5 / 千条**（美元钱包）· **¥25 / 千条**（人民币钱包） | 10 req/min |
+| **Pro** | **$79/mo**（中国微信 ¥399） | **30,000 条/月** | 3,000 条/日 | **$3.50 / 千条**（美元钱包）· **¥18 / 千条**（人民币钱包） | 20 req/min |
+| **Wallet Top-up** | $1–$200（¥1–¥1000，任意次） | — | — | 用于支付超出月额度的领取；充 $1 = $1（USD 钱包）/ 充 ¥1 = ¥1（CNY 钱包），超量从**结算币种**钱包扣 | — |
 
 - 人民币（微信）价格为**定档价**：Starter ¥99 / Pro ¥399，不随汇率浮动（2026-09-10 起）。
 - **单次领取上限**：Free 20 / Starter 30 / Pro 50 条（`limit` 超过按上限返回）。

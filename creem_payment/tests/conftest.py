@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS api_keys (
     api_key TEXT PRIMARY KEY,
     email TEXT,
     credit_usd REAL DEFAULT 0,
+    credit_cny REAL DEFAULT 0,
+    billing_currency TEXT DEFAULT '',
     created_at TEXT,
     status TEXT DEFAULT 'active',
     tier TEXT DEFAULT 'free'

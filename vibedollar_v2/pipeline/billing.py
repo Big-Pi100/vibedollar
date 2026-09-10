@@ -17,20 +17,46 @@ PRICE_ROUND = 6
 
 # ── 档位参数 (唯一定义 — mcp_server 与本模块共用; 避免循环导入) ──
 # 2026-09-10 计费定稿 (docs/billing-spec-20260910.md):
-#   claimed_quota      月含领取额度 (条)      daily_delivery_cap 每日交付硬上限 (条/日)
-#   over_price_per_1k  超出单价 ($/千条)      daily_ingest_cap   每日入库公平使用上限 (条/日, 不计费)
-#   delivered_scope    仅旧客户端/展示兼容 (不再参与计费)
+#   claimed_quota        月含领取额度 (条)     daily_delivery_cap 每日交付硬上限 (条/日)
+#   over_price_per_1k    超出单价 (USD/千条)   over_price_per_1k_cny 超出单价 (CNY/千条)
+#   daily_ingest_cap     每日入库公平使用上限 (条/日, 不计费)
+#   delivered_scope      仅旧客户端/展示兼容 (不再参与计费)
+#
+# 2026-09-10 晚 (owner 定调): 钱包分币种 —— USD 钱包(Creem) / CNY 钱包(微信, ¥1=¥1)。
+# 超量单价按结算币种取用: 币种见 currency_of() / -cny 后缀。
 TIER_LIMITS = {
     "free":    {"max_results": 20, "claimed_quota": 1000, "over_price_per_1k": 0.0,
+                "over_price_per_1k_cny": 0.0,
                 "daily_delivery_cap": 1000, "daily_ingest_cap": 5000,
                 "delivered_scope": "demo"},
     "starter": {"max_results": 30, "claimed_quota": 5000, "over_price_per_1k": 5.0,
+                "over_price_per_1k_cny": 25.0,
                 "daily_delivery_cap": 1000, "daily_ingest_cap": 25000,
                 "delivered_scope": "800/mo"},
     "pro":     {"max_results": 50, "claimed_quota": 30000, "over_price_per_1k": 3.5,
+                "over_price_per_1k_cny": 18.0,
                 "daily_delivery_cap": 3000, "daily_ingest_cap": 50000,
                 "delivered_scope": "3000/mo"},
 }
+
+CURRENCIES = ("usd", "cny")
+
+
+def limits_for(tier: str) -> dict:
+    """档位参数 (未知档位回落 free, 与线上行为一致)。"""
+    return TIER_LIMITS.get(tier or "", TIER_LIMITS["free"])
+
+
+def over_price(tier: str, currency: str = "usd") -> float:
+    """该档位在指定结算币种下的超出单价 (每千条)。
+
+    币种与钱包一致: usd → Creem 钱包; cny → 微信钱包 (¥1=¥1, 不折汇率)。
+    """
+    lim = limits_for(tier)
+    cur = (currency or "usd").lower()
+    if cur == "cny":
+        return float(lim.get("over_price_per_1k_cny") or 0.0)
+    return float(lim.get("over_price_per_1k") or 0.0)
 
 
 def ingest_allowed(*, used: int, cap: int, requested: int = 0) -> dict:
@@ -61,50 +87,54 @@ def next_day_start(now: str | None = None) -> str:
 
 def plan_claim(*, claimed_quota: int, over_price_per_1k: float,
                month_claimed: int, today_claimed: int, daily_cap: int,
-               want: int, wallet_usd: float) -> dict:
+               want: int, wallet: float, currency: str = "usd") -> dict:
     """决定本批实际可交付条数、免费/计费拆分与费用。
 
     claimed_quota       档位月含额度 (条)
-    over_price_per_1k   超出单价 ($/千条; 0 = 无超额能力, 如 free)
+    over_price_per_1k   超出单价 (该币种每千条; 0 = 无超额能力, 如 free)
     month_claimed       本月已领取 (含本批之前)
     today_claimed       今日已领取
     daily_cap           每日交付硬上限 (条/日)
     want                本批希望领取的条数 (已受单次上限约束)
-    wallet_usd          当前钱包余额
+    wallet              当前钱包余额 (**该币种**: usd 用美元钱包, cny 用人民币钱包)
+    currency            结算币种 (usd|cny) —— 只影响文案与回显, 算法与币种无关
     """
     want = max(0, int(want))
     claimed_quota = max(0, int(claimed_quota))
     month_claimed = max(0, int(month_claimed))
     today_claimed = max(0, int(today_claimed))
     daily_cap = max(0, int(daily_cap))
-    wallet_usd = max(0.0, float(wallet_usd or 0.0))
+    currency = (currency or "usd").lower()
+    wallet = max(0.0, float(wallet or 0.0))
     price_per_item = max(0.0, float(over_price_per_1k or 0.0)) / 1000.0
 
     daily_left = max(0, daily_cap - today_claimed)
     if daily_left <= 0:
         return {"deliver": 0, "free_items": 0, "billable_items": 0,
-                "charge_usd": 0.0, "wallet_after": wallet_usd,
+                "charge": 0.0, "wallet_after": wallet, "currency": currency,
                 "status": "daily_cap",
                 "message": (f"今日交付上限已满 ({today_claimed}/{daily_cap} 条) — "
                             "剩余条目已保留, 明日 00:00 自动继续")}
     if want == 0:
         return {"deliver": 0, "free_items": 0, "billable_items": 0,
-                "charge_usd": 0.0, "wallet_after": wallet_usd,
+                "charge": 0.0, "wallet_after": wallet, "currency": currency,
                 "status": "no_candidates", "message": ""}
 
     quota_left = max(0, claimed_quota - month_claimed)
-    # 金额一律换算成"毫美元"(mills, 1/1000 美元) 做整数预算, 规避浮点误差:
-    # over_price_per_1k 的数值恰好等于"每条多少毫美元" ($5/千条 = 5 mills/条)。
+    # 金额一律换算成"毫"(mills, 1/1000 个币种单位) 做整数预算, 规避浮点误差:
+    # over_price_per_1k 的数值恰好等于"每条多少毫" ($5/千条 = 5 mills/条;
+    # ¥25/千条 = 25 mills/条 → 每条 ¥0.025)。算法与币种无关。
     price_mills = float(over_price_per_1k or 0.0)
-    wallet_mills = round(wallet_usd * 1000.0, 6)
+    wallet_mills = round(wallet * 1000.0, 6)
     affordable_over = (int(wallet_mills // price_mills) if price_mills > 0 else 0)
     capacity = quota_left + affordable_over
     if capacity <= 0:
+        unit = "¥" if currency == "cny" else "$"
         msg = ("本月免费额度已用完 — 升级 starter/pro 可继续领取"
                if price_mills == 0 else
-               "本月含额度已用完且钱包余额不足 — 请充值或升级档位")
+               f"本月含额度已用完且钱包余额不足 ({unit}{wallet:.2f}) — 请充值或升级档位")
         return {"deliver": 0, "free_items": 0, "billable_items": 0,
-                "charge_usd": 0.0, "wallet_after": wallet_usd,
+                "charge": 0.0, "wallet_after": wallet, "currency": currency,
                 "status": "quota_exhausted", "message": msg}
 
     deliver = min(want, daily_left, capacity)
@@ -112,16 +142,16 @@ def plan_claim(*, claimed_quota: int, over_price_per_1k: float,
     billable_items = deliver - free_items
     charge = round(billable_items * price_mills / 1000.0, PRICE_ROUND)
     # 防浮点边界: 扣费不得超过余额
-    if charge > wallet_usd:
-        charge = round(wallet_usd, PRICE_ROUND)
+    if charge > wallet:
+        charge = round(wallet, PRICE_ROUND)
     return {"deliver": deliver, "free_items": free_items,
-            "billable_items": billable_items, "charge_usd": charge,
-            "wallet_after": round(wallet_usd - charge, PRICE_ROUND),
-            "status": "ok", "message": ""}
+            "billable_items": billable_items, "charge": charge,
+            "wallet_after": round(wallet - charge, PRICE_ROUND),
+            "currency": currency, "status": "ok", "message": ""}
 
 
 def split_charge(*, n: int, claimed_quota: int, over_price_per_1k: float,
-                 month_claimed: int) -> dict:
+                 month_claimed: int, currency: str = "usd") -> dict:
     """按**实际交付条数**拆分 免费/计费 与费用 (抢占后回填真实条数用)。"""
     n = max(0, int(n))
     quota_left = max(0, int(claimed_quota) - int(month_claimed))
@@ -129,7 +159,8 @@ def split_charge(*, n: int, claimed_quota: int, over_price_per_1k: float,
     billable_items = n - free_items
     price_mills = float(over_price_per_1k or 0.0)
     return {"free_items": free_items, "billable_items": billable_items,
-            "charge_usd": round(billable_items * price_mills / 1000.0, PRICE_ROUND)}
+            "charge": round(billable_items * price_mills / 1000.0, PRICE_ROUND),
+            "currency": (currency or "usd").lower()}
 
 
 def month_prefix(ts: str | None = None) -> str:

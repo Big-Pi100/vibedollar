@@ -35,6 +35,8 @@ CREATE TABLE IF NOT EXISTS api_keys (
     api_key TEXT PRIMARY KEY,
     email TEXT,
     credit_usd REAL DEFAULT 0,
+    credit_cny REAL DEFAULT 0,
+    billing_currency TEXT DEFAULT '',
     created_at TEXT,
     status TEXT DEFAULT 'active',
     tier TEXT DEFAULT 'free'
@@ -242,43 +244,69 @@ def test_upgrade_pro_renews_same_subscription(client):
 
 
 def test_internal_api_sql_compatible_with_mcp_server_schema():
-    """源码级契约: internal_api 涉及的所有列必须存在于 mcp_server.py 建表语句。"""
+    """源码级契约: internal_api 涉及的所有列必须存在于 mcp_server.py 建表语句。
+
+    2026-09-10: mcp_server 已迁到 vibedollar_v2/ (根 mcp_server.py 不再存在,
+    原路径导致本用例长期 FileNotFoundError 静默失效) —— 改为按目录探测。
+    """
     root = ROOT
-    mcp_src = (root / "mcp_server.py").read_text(encoding="utf-8")
+    _mcp_candidates = [root / "vibedollar_v2" / "mcp_server.py",
+                       root / "mcp_server.py"]
+    _mcp_path = next((p for p in _mcp_candidates if p.exists()), None)
+    assert _mcp_path is not None, "找不到 mcp_server.py (契约用例必须有真实目标)"
+    mcp_src = _mcp_path.read_text(encoding="utf-8")
     int_src = (root / "internal_api.py").read_text(encoding="utf-8")
 
     def _extract_cols(block: str) -> set[str]:
-        """从 CREATE TABLE 语句提取列名 (兼容末列无逗号)。"""
+        """从 CREATE TABLE 语句提取列名。
+
+        2026-09-10 修: 原实现有三个毛病 —— ① 把 `conn.execute(\"\"\"CREATE TABLE`
+        首行当成列名; ② 被块内第一个 ')' 截断; ③ 每行只取第一个 token,
+        多列同行时漏列 (api_keys 就是多列同行)。现在按逗号切分整段定义。
+        """
         cols: set[str] = set()
+        started = False
+        body: list[str] = []
         for line in block.splitlines():
-            line = line.strip()
-            if not line or line.startswith("CREATE") or line.startswith(")"):
+            s = line.strip()
+            if not started:
+                if "CREATE TABLE" in s:
+                    started = True
                 continue
-            name = line.split()[0].strip().rstrip(",")
-            if name and name != "PRIMARY":
+            if s.startswith(")"):
+                break
+            if s.startswith("--"):
+                continue
+            body.append(s.split(')"""')[0])
+        for part in " ".join(body).split(","):
+            part = part.strip().split(")")[0].strip()
+            if not part:
+                continue
+            name = part.split()[0].strip('"').strip("'")
+            if name and name.upper() not in (
+                    "PRIMARY", "UNIQUE", "CHECK", "FOREIGN", "CONSTRAINT"):
                 cols.add(name)
         return cols
 
-    # mcp_server.py 的 subscriptions 建表段
-    sub_block = mcp_src[mcp_src.index("CREATE TABLE IF NOT EXISTS subscriptions"):]
-    sub_block = sub_block[: sub_block.index(")") + 1]
-    sub_cols = _extract_cols(sub_block)
+    # subscriptions 表不由 internal_api/mcp_server 建 (生产库由历史迁移/creem 侧建),
+    # 因此这里不再断言其列; 只断言两者共同拥有的表 (api_keys / credit_logs)。
+    assert "subscriptions" in int_src, "internal_api 应仍在用 subscriptions 表"
 
-    # api_keys 建表段
+    # api_keys 建表段: 真值在 mcp_server (使用方通过迁移补列)
     key_block = mcp_src[mcp_src.index("CREATE TABLE IF NOT EXISTS api_keys"):]
     key_block = key_block[: key_block.index(")") + 1]
     key_cols = _extract_cols(key_block)
 
-    # internal_api 涉及 subscriptions 的列 (INSERT/UPDATE 语句中)
-    insert_cols = {"api_key", "tier", "status", "provider", "provider_sub_id",
-                   "current_period_start", "current_period_end", "plan_price_usd", "created_at"}
-    update_cols = {"tier", "status", "provider_sub_id", "current_period_end", "plan_price_usd"}
-    where_cols = {"api_key", "provider", "provider_sub_id", "id"}
-
-    assert insert_cols <= sub_cols, f"subscriptions INSERT 列不在 mcp_server schema: {insert_cols - sub_cols}"
-    assert update_cols <= sub_cols, f"subscriptions UPDATE 列不在 mcp_server schema: {update_cols - sub_cols}"
-    assert where_cols <= sub_cols | {"id"}, f"WHERE 列不在 schema: {where_cols - sub_cols}"
-
-    # internal_api 对 api_keys 只 UPDATE tier
+    # internal_api 对 api_keys: 置档 UPDATE tier; 加额度写两个钱包列 (2026-09-10 分币种)
     assert "UPDATE api_keys SET tier" in int_src
     assert "tier" in key_cols, "api_keys.tier 列在 mcp_server schema 中缺失"
+    for col in ("credit_usd", "credit_cny", "billing_currency"):
+        assert col in key_cols, f"api_keys.{col} 列在 mcp_server schema 中缺失"
+
+    # credit_logs: internal_api 写入的列必须在 mcp_server 的 credit_logs 建表里
+    log_block = mcp_src[mcp_src.index("CREATE TABLE IF NOT EXISTS credit_logs"):]
+    log_block = log_block[: log_block.index(")") + 1]
+    log_cols = _extract_cols(log_block)
+    for col in ("api_key", "amount_usd", "amount_cny", "currency",
+                "provider", "provider_sub_id", "credit_type", "ts"):
+        assert col in log_cols, f"credit_logs.{col} 列在 mcp_server schema 中缺失"

@@ -5,7 +5,7 @@
     边界 99/100/100000/100001; 缺失/非法 amount_cents 拒绝
   - topup 专门放行 amount_cents: 即使无 test_token / 错误 test_token 也可下单 (不走 test_token 路径)
   - description: "vibedollar 钱包充值 ¥36.00" (amount=3600)
-  - 回调 → _apply_topup_flow → add_credit: 断言 amount_usd=3600/720=5.0、
+  - 回调 → _apply_topup_flow → add_credit: 断言 amount_cny=36.0 (¥1=¥1, 不折汇率)、
     credit_type=""、provider="wechat"、provider_sub_id=out_trade_no (防篡改闭环)
   - 回调金额核对: 微信实付 ≠ 订单落库金额 → 400 金额不一致 (不加钱)
   - 幂等: 同单重复回调只处理一次 (add_credit 仅 1 次调用)
@@ -35,8 +35,8 @@ API_KEY = "vibedollar_test0000000000"
 INTERNAL_TOKEN = "test-internal-token"
 BASE_URL = "http://internal.test"
 
-# 入账换算: amount_usd = amount_cents / 720 (1 分 = 1/720 美元)
-TOPUP_DIVISOR = 720
+# 入账: CNY 钱包 ¥1=¥1 (2026-09-10 分币种后不再折汇率)
+TOPUP_DIVISOR = 720   # 保留仅为历史断言参考 (已不参与入账)
 
 
 class _CaptureInternal:
@@ -156,7 +156,7 @@ async def test_topup_case_insensitive(topup_service):
 
 
 async def test_topup_notify_calls_add_credit(topup_service, store, rsa_keypair, settings):
-    """回调 → _apply_topup_flow → add_credit: 3600 → 5.0, credit_type='', provider='wechat'。"""
+    """回调 → _apply_topup_flow → add_credit: 3600 分 → ¥36.0 入 CNY 钱包, credit_type='', provider='wechat'。"""
     status, resp = await topup_service.create_payment(API_KEY, "buyer@example.com", "topup", amount_cents=3600)
     assert status == 200
     out_trade_no = resp["out_trade_no"]
@@ -169,11 +169,11 @@ async def test_topup_notify_calls_add_credit(topup_service, store, rsa_keypair, 
     notify_status, notify_resp = await topup_service.handle_notify(headers, body)
     assert notify_status == 200 and notify_resp == {"code": "SUCCESS"}
 
-    # add_credit 请求体: amount_usd=3600/720=5.0, credit_type='' (不限次), provider='wechat'
+    # add_credit 请求体: amount_cny=36.0 + currency='cny', credit_type='' (不限次), provider='wechat'
     assert len(topup_service._capture.calls) == 1
     call = topup_service._capture.calls[0]
     assert call["api_key"] == API_KEY
-    assert call["amount_usd"] == pytest.approx(5.0)
+    assert call["amount_cny"] == pytest.approx(36.0)
     assert call["provider"] == "wechat"
     assert call["provider_sub_id"] == out_trade_no
     assert call["credit_type"] == ""
@@ -192,7 +192,7 @@ async def test_topup_notify_calls_add_credit(topup_service, store, rsa_keypair, 
 
 
 async def test_topup_conversion_100_cents(topup_service, store, rsa_keypair, settings):
-    """换算: 100 分 (¥1) → amount_usd = 100/720 = 0.138889 (round 6)。"""
+    """入账: 100 分 (¥1) → amount_cny = 1.0 (¥1=¥1)。"""
     status, resp = await topup_service.create_payment(API_KEY, "buyer@example.com", "topup", amount_cents=100)
     out_trade_no = resp["out_trade_no"]
 
@@ -203,7 +203,8 @@ async def test_topup_conversion_100_cents(topup_service, store, rsa_keypair, set
     )
     assert (await topup_service.handle_notify(headers, body))[0] == 200
     call = topup_service._capture.calls[0]
-    assert call["amount_usd"] == pytest.approx(round(100 / TOPUP_DIVISOR, 6))
+    assert call["amount_cny"] == pytest.approx(1.0)
+    assert call["currency"] == "cny"
 
 
 async def test_topup_notify_amount_mismatch_rejected(topup_service, store, rsa_keypair, settings):
@@ -391,4 +392,6 @@ async def test_topup_does_not_break_welcome_credit(topup_service, store, rsa_key
     assert (await topup_service.handle_notify(headers, body))[0] == 200
     call = topup_service._capture.calls[0]
     assert call["credit_type"] == "welcome_credit"  # 福利仍限次
+    # 存量 welcome 单历史入的是美元额度 (¥0.01 促销, 非汇率折算) → 走 USD 钱包
     assert call["amount_usd"] == 1.0
+    assert call["currency"] == "usd"

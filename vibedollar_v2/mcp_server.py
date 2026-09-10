@@ -85,7 +85,7 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 # ── 权限/配额 (2026-09-10 计费定稿 — docs/billing-spec-20260910.md) ──
 # TIER_LIMITS 唯一定义在 pipeline/billing.py (供 sub_pull 公平使用闸共用, 防循环导入)
-from vibedollar_v2.pipeline.billing import TIER_LIMITS  # noqa: E402,F401
+from vibedollar_v2.pipeline.billing import TIER_LIMITS, over_price  # noqa: E402,F401
 # 未评分待处理上限 (2026-09-10 owner: 10 → 50)
 PENDING_LOCK = 50
 # 2026-08-20 用户定稿: 配额用完 → 钱包兜底扣费 (按效果付费延伸)
@@ -166,6 +166,7 @@ def _init_db():
         conn = db_conn()
     conn.execute("""CREATE TABLE IF NOT EXISTS api_keys (
         api_key TEXT PRIMARY KEY, email TEXT UNIQUE, credit_usd REAL DEFAULT 0,
+        credit_cny REAL DEFAULT 0, billing_currency TEXT DEFAULT '',
         created_at TEXT, status TEXT DEFAULT 'active', tier TEXT DEFAULT 'free',
         account_kind TEXT DEFAULT 'customer')""")
     # R19 复评 (2026-08-26): email UNIQUE — 防并发 verify 双 key
@@ -182,6 +183,12 @@ def _init_db():
     # 测试 key (vibedollar_+hex, tier 测试赋值) 无法靠前缀区分 → 显式标记.
     # 新注册默认 customer; 存量由 backfill_account_kind.py 分类回填.
     _migrate_add_column(conn, "api_keys", "account_kind", "TEXT DEFAULT 'customer'")
+    # 2026-09-10 晚 (钱包分币种): 人民币钱包余额 (微信充值, ¥1=¥1, 不折汇率)。
+    # credit_usd 仍是美元钱包 (Creem); 两个钱包独立, 超量按结算币种扣。
+    _migrate_add_column(conn, "api_keys", "credit_cny", "REAL DEFAULT 0")
+    # 结算币种 (usd|cny): 用户显式选择后写这里; 空 = 自动
+    # (自动规则见 _settlement_currency: 单边有钱 → 该币种; 否则看订阅渠道; 兜底 usd)
+    _migrate_add_column(conn, "api_keys", "billing_currency", "TEXT DEFAULT ''")
     conn.execute("""CREATE TABLE IF NOT EXISTS verification_codes (
         email TEXT PRIMARY KEY, code TEXT, created_at TEXT, verified INTEGER DEFAULT 0,
         attempts INTEGER DEFAULT 0, locked_until TEXT)""")
@@ -287,6 +294,8 @@ def _init_db():
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         api_key TEXT NOT NULL,
         amount_usd REAL NOT NULL,
+        amount_cny REAL DEFAULT 0,
+        currency TEXT DEFAULT 'usd',
         provider TEXT NOT NULL,
         provider_sub_id TEXT NOT NULL,
         credit_type TEXT DEFAULT '',
@@ -295,6 +304,11 @@ def _init_db():
         -- 漏了对齐 UNIQUE(provider,provider_sub_id) → add_credit 的
         -- ON CONFLICT 在 PG 无约束可命中直接抛错 (充值不可用)
         UNIQUE(provider, provider_sub_id))""")
+    # 2026-09-10 晚 (钱包分币种): credit_logs 增加币种维度 + 人民币金额列
+    #   currency='usd' → 金额在 amount_usd; currency='cny' → 金额在 amount_cny
+    #   (跨币种分别汇总, 对账/退款不再被汇率绑架)
+    _migrate_add_column(conn, "credit_logs", "currency", "TEXT DEFAULT 'usd'")
+    _migrate_add_column(conn, "credit_logs", "amount_cny", "REAL DEFAULT 0")
     conn.execute("""CREATE TABLE IF NOT EXISTS lead_pool (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         sub_id INTEGER NOT NULL,
@@ -649,6 +663,55 @@ def vibe_recover_verify(email: str, code: str) -> dict:
         conn.close()
 
 
+def _settlement_currency(conn, key: str, row=None) -> dict:
+    """结算币种解析 (2026-09-10 晚: 钱包分币种)。
+
+    优先级:
+      1. 用户显式选择 (`api_keys.billing_currency` = 'usd'|'cny') —— 一经选择不再自动改
+      2. 自动: 只有一个钱包有钱 → 该币种 (单边余额的用户无需改设置)
+      3. 自动: 看最近一次订阅的渠道 (subscriptions.provider: wechat→cny / creem→usd)
+      4. 兜底 'usd'
+
+    返回 {"currency", "source"} —— source ∈ {"user","wallet","provider","default"}。
+    """
+    try:
+        r = row or conn.execute(
+            "SELECT credit_usd, credit_cny, billing_currency FROM api_keys WHERE api_key=?",
+            (key,)).fetchone()
+        if r is None:
+            return {"currency": "usd", "source": "default"}
+        chosen = str((r[2] if len(r) > 2 else "") or "").strip().lower()
+        if chosen in ("usd", "cny"):
+            return {"currency": chosen, "source": "user"}
+        usd = float(r[0] or 0.0)
+        cny = float(r[1] or 0.0)
+        if cny > 0 and usd <= 0:
+            return {"currency": "cny", "source": "wallet"}
+        if usd > 0 and cny <= 0:
+            return {"currency": "usd", "source": "wallet"}
+        try:
+            prow = conn.execute(
+                "SELECT provider FROM subscriptions WHERE api_key=? "
+                "ORDER BY id DESC LIMIT 1", (key,)).fetchone()
+            prov = str((prow[0] if prow else "") or "").strip().lower()
+            if prov == "wechat":
+                return {"currency": "cny", "source": "provider"}
+            if prov == "creem":
+                return {"currency": "usd", "source": "provider"}
+        except Exception:  # noqa: BLE001 — 订阅表缺失/异常不影响兜底
+            pass
+        return {"currency": "usd", "source": "default"}
+    except Exception:  # noqa: BLE001 — 解析失败兜底 usd (不阻塞查询)
+        return {"currency": "usd", "source": "default"}
+
+
+def _wallet_of(row, currency: str) -> float:
+    """从 api_keys 行取指定币种钱包余额 (row = (credit_usd, credit_cny, ...))。"""
+    if (currency or "usd").lower() == "cny":
+        return round(float((row[1] if len(row) > 1 else 0.0) or 0.0), 6)
+    return round(float((row[0] if len(row) > 0 else 0.0) or 0.0), 6)
+
+
 @mcp.tool()
 def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
     """查余额/配额 (鉴权)。"""
@@ -656,7 +719,8 @@ def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
     conn = _init_db()
     try:
         row = conn.execute(
-            "SELECT credit_usd, tier FROM api_keys WHERE api_key=? AND status='active'",
+            "SELECT credit_usd, credit_cny, billing_currency, tier FROM api_keys "
+            "WHERE api_key=? AND status='active'",
             (key,)).fetchone()
         if not row:
             return _err("invalid API key: 请检查 Authorization header 是否正确，或调用 vibe_recover_key 找回（验证码发送到注册邮箱）", "check the Authorization header or use vibe_recover_key to get a new key")
@@ -667,18 +731,14 @@ def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
         quota_used = conn.execute(
             "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND ts LIKE ?",
             (key, month_prefix + "%")).fetchone()[0]
-        limits = TIER_LIMITS.get(row[1], TIER_LIMITS["free"])
+        tier = row[3]
+        limits = TIER_LIMITS.get(tier, TIER_LIMITS["free"])
         scope = limits["delivered_scope"]
         # v4.2 (2026-08-18 选项A): quota 升级结构化对象 {scope, used, limit}
-        # 之前是字符串 "3000/mo" → 用户无法核对月配额消耗 (可发现性问题)
-        # 保留 quota_used 兼容旧客户端; quota 对象一目了然 "已用 5/3000"
-        # R17 (2026-08-26): free 档 scope="demo" 非 "/mo" 结尾 — 原逻辑
-        # q_limit=quota_used → 永远显示 limit=used (误导"配额已满")
-        # → demo 实际上限 FREE_MONTHLY_CAP=30 (评分侧 929 行同语义)
+        # R17 (2026-08-26): free 档 scope="demo" → FREE_MONTHLY_CAP
         q_limit = FREE_MONTHLY_CAP if scope == "demo" else (
             int(scope.split("/")[0]) if scope.endswith("/mo") else quota_used)
         # 2026-09-10 计费定稿: 用量视图 = "首次领取条目" 口径 (docs/billing-spec-20260910.md)
-        # (旧 quota/delivered_* 保留兼容; 计费已不看 delivered)
         today_prefix = time.strftime("%Y-%m-%d")
         claimed_month = int(conn.execute(
             "SELECT COALESCE(SUM(leads_used),0) FROM usage_log "
@@ -688,28 +748,87 @@ def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
             "SELECT COALESCE(SUM(leads_used),0) FROM usage_log "
             "WHERE api_key=? AND tool='vibe_leads' AND ts LIKE ?",
             (key, today_prefix + "%")).fetchone()[0] or 0)
-        return {"ok": True, "credit_usd": row[0], "tier": row[1],
+        # 2026-09-10 晚: 双钱包 + 结算币种 (超量按结算币种单价扣该币种钱包)
+        settle = _settlement_currency(conn, key, row)
+        cur = settle["currency"]
+        wallet_usd = round(float(row[0] or 0.0), 6)
+        wallet_cny = round(float(row[1] or 0.0), 6)
+        from vibedollar_v2.pipeline.billing import over_price as _over_price
+        return {"ok": True, "credit_usd": wallet_usd, "credit_cny": wallet_cny,
+                "tier": tier,
                 "delivered_count": delivered, "delivered_month": quota_used,
                 "max_results": limits["max_results"],
                 "quota": {"scope": scope, "used": quota_used, "limit": q_limit},
                 "quota_used": quota_used,
-                "billing_model": "claimed_items_v1",
+                "billing_model": "claimed_items_v2_wallets",
+                "settlement_currency": cur,
+                "settlement_currency_source": settle["source"],
+                "wallets": {
+                    "usd": {"balance": wallet_usd,
+                            "over_price_per_1k": _over_price(tier, "usd")},
+                    "cny": {"balance": wallet_cny,
+                            "over_price_per_1k": _over_price(tier, "cny")},
+                },
                 "claim_quota": {
                     "month_used": claimed_month,
                     "month_limit": limits["claimed_quota"],
-                    "over_price_per_1k": limits["over_price_per_1k"],
+                    "currency": cur,
+                    "over_price_per_1k": _over_price(tier, cur),
                     "overage_items": max(0, claimed_month - limits["claimed_quota"]),
                     "daily_used": claimed_today,
                     "daily_cap": limits["daily_delivery_cap"],
-                    "wallet_usd": round(float(row[0] or 0.0), 6),
+                    "wallet": _wallet_of(row, cur),
+                    "wallet_usd": wallet_usd,   # 兼容旧字段 (美元钱包)
                     "policy": ("按首次领取条目计费; 重复查看/评分/导出不计费; "
-                               "每日上限超出顺延次日 (不丢货)"),
+                               "每日上限超出顺延次日 (不丢货); "
+                               "超量从 settlement_currency 对应的钱包扣 "
+                               "(可在账户页或用 vibe_set_currency 切换)"),
                 },
                 "fair_use": {
                     "ingest_cap_per_day": limits["daily_ingest_cap"],
                     "note": ("入库公平使用上限 (不计费): 我方为你的面拉取/匹配的日工作量上限, "
                              "超出顺延次日, 正常面远不会触及"),
                 }}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_set_currency(currency: str,
+                      headers: Mapping[str, str] = CurrentHeaders()) -> dict:
+    """设置结算币种 (usd|cny) —— 决定超量从哪个钱包扣费。
+
+    usd = Creem 渠道钱包 (美元充值, 超量 $5 / $3.5 每千条)
+    cny = 微信渠道钱包 (人民币充值 ¥1=¥1, 超量 ¥25 / ¥18 每千条)
+    选择后不再自动变更 (订阅/充值不会覆盖); 想恢复自动派发 → 传空字符串。
+    """
+    key = _require_auth(headers)
+    cur = (currency or "").strip().lower()
+    if cur not in ("usd", "cny", ""):
+        return _err("currency must be 'usd' or 'cny' (空字符串=恢复自动)",
+                    "use 'usd' or 'cny'")
+    conn = _init_db()
+    try:
+        row = conn.execute(
+            "SELECT credit_usd, credit_cny, billing_currency, tier FROM api_keys "
+            "WHERE api_key=? AND status='active'", (key,)).fetchone()
+        if not row:
+            return _err("invalid API key", "check the Authorization header")
+        conn.execute("UPDATE api_keys SET billing_currency=? WHERE api_key=?",
+                     (cur, key))
+        conn.commit()
+        settle = _settlement_currency(conn, key)
+        from vibedollar_v2.pipeline.billing import over_price as _over_price
+        return {"ok": True, "settlement_currency": settle["currency"],
+                "settlement_currency_source": settle["source"],
+                "wallets": {
+                    "usd": {"balance": round(float(row[0] or 0.0), 6),
+                            "over_price_per_1k": _over_price(row[3], "usd")},
+                    "cny": {"balance": round(float(row[1] or 0.0), 6),
+                            "over_price_per_1k": _over_price(row[3], "cny")},
+                },
+                "note": ("超量扣费将从上表 settlement_currency 对应的钱包扣; "
+                         "两个钱包各自同币种充值 (Creem 充美元 / 微信充人民币)")}
     finally:
         conn.close()
 
@@ -1009,9 +1128,16 @@ def vibe_leads(
             "SELECT COALESCE(SUM(leads_used),0) FROM usage_log "
             "WHERE api_key=? AND tool='vibe_leads' AND ts LIKE ?",
             (key, month_p + "%")).fetchone()[0] or 0)
-        _wrow = conn.execute("SELECT credit_usd FROM api_keys WHERE api_key=?",
-                             (key,)).fetchone()
-        wallet_usd = float((_wrow[0] if _wrow else 0.0) or 0.0)
+        # 2026-09-10 晚: 双钱包 + 结算币种 —— 超量单价与扣费钱包都随币种走
+        _wrow = conn.execute(
+            "SELECT credit_usd, credit_cny, billing_currency FROM api_keys WHERE api_key=?",
+            (key,)).fetchone()
+        _settle = _settlement_currency(conn, key, _wrow)
+        cur_code = _settle["currency"]
+        wallet_usd = round(float((_wrow[0] if _wrow else 0.0) or 0.0), 6)
+        wallet_cny = round(float((_wrow[1] if _wrow else 0.0) or 0.0), 6)
+        wallet_amt = wallet_cny if cur_code == "cny" else wallet_usd
+        over_price_cur = over_price(tier, cur_code)
 
         # v3.1 P0 批次闸门 (2026-08-20 用户评审): 白嫖防线 — 闸门在批次间
         # 存在未处理的 sent (已发给用户未评分) → 锁下一批 (立即锁, 防 24h 内连拿空池)
@@ -1074,11 +1200,11 @@ def vibe_leads(
         # 计费 + 每日上限 + 闸门预算 共同决定本批条数 (2026-09-10 计费定稿)
         fetch_n = min(fetch_n, max(0, PENDING_LOCK - pending_n))
         plan = plan_claim(claimed_quota=lim["claimed_quota"],
-                          over_price_per_1k=lim["over_price_per_1k"],
+                          over_price_per_1k=over_price_cur,
                           month_claimed=month_claimed,
                           today_claimed=today_claimed,
                           daily_cap=lim["daily_delivery_cap"],
-                          want=fetch_n, wallet_usd=wallet_usd)
+                          want=fetch_n, wallet=wallet_amt, currency=cur_code)
         if plan["deliver"] <= 0:
             _pool_left = conn.execute(
                 "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='new'",
@@ -1091,9 +1217,11 @@ def vibe_leads(
                     "billing": {
                         "claimed_this_month": month_claimed,
                         "claimed_quota": lim["claimed_quota"],
-                        "over_price_per_1k": lim["over_price_per_1k"],
+                        "currency": cur_code,
+                        "over_price_per_1k": over_price_cur,
                         "daily_used": today_claimed,
                         "daily_cap": lim["daily_delivery_cap"],
+                        "wallet": round(wallet_amt, 6),
                         "wallet_usd": round(wallet_usd, 6)},
                     "pool_remaining": _pool_left,
                     "message": plan["message"] or "暂无可领取的候选",
@@ -1179,23 +1307,35 @@ def vibe_leads(
                 "heat_comments": _heat.get(post_id, (0, 0))[1],
             })
         # 记账 (2026-09-10 计费定稿): 首次领取即计费 (重复查看/评分/导出不计费)
+        # 2026-09-10 晚: 计费/扣款币种 = 结算币种 (usd→credit_usd 钱包, cny→credit_cny)
         _split = split_charge(n=len(posts_out), claimed_quota=lim["claimed_quota"],
-                              over_price_per_1k=lim["over_price_per_1k"],
-                              month_claimed=month_claimed)
+                              over_price_per_1k=over_price_cur,
+                              month_claimed=month_claimed, currency=cur_code)
+        _charge = float(_split["charge"])
         conn.execute(
             "INSERT INTO usage_log (api_key, tool, cost_usd, ts, leads_used) "
             "VALUES (?,?,?,?,?)",
-            (key, "vibe_leads", float(_split["charge_usd"]), now_ts,
-             int(len(posts_out))))
-        if _split["charge_usd"] > 0:
-            conn.execute(
-                "UPDATE api_keys SET credit_usd = credit_usd - ? WHERE api_key=?",
-                (float(_split["charge_usd"]), key))
-            conn.execute(
-                "INSERT INTO credit_logs (api_key, amount_usd, provider, "
-                "provider_sub_id, credit_type, ts) VALUES (?,?,?,?,?,?)",
-                (key, -float(_split["charge_usd"]), "wallet-claim",
-                 str(subscription_id), "claim-over", now_ts))
+            (key, "vibe_leads", _charge, now_ts, int(len(posts_out))))
+        if _charge > 0:
+            if cur_code == "cny":
+                conn.execute(
+                    "UPDATE api_keys SET credit_cny = credit_cny - ? WHERE api_key=?",
+                    (_charge, key))
+                conn.execute(
+                    "INSERT INTO credit_logs (api_key, amount_usd, amount_cny, "
+                    "currency, provider, provider_sub_id, credit_type, ts) "
+                    "VALUES (?,?,?,?,?,?,?,?)",
+                    (key, 0.0, -_charge, "cny", "wallet-claim",
+                     str(subscription_id), "claim-over", now_ts))
+            else:
+                conn.execute(
+                    "UPDATE api_keys SET credit_usd = credit_usd - ? WHERE api_key=?",
+                    (_charge, key))
+                conn.execute(
+                    "INSERT INTO credit_logs (api_key, amount_usd, currency, "
+                    "provider, provider_sub_id, credit_type, ts) VALUES (?,?,?,?,?,?,?)",
+                    (key, -_charge, "usd", "wallet-claim",
+                     str(subscription_id), "claim-over", now_ts))
         conn.commit()
         # 2026-08-22 用户定调: 交付注明 — 候选来源分布 (竞品词/长尾词/评论)
         n_comp = sum(1 for p in posts_out if p.get("kw_type") == "competitor")
@@ -1217,17 +1357,21 @@ def vibe_leads(
                     "claimed_batch": len(posts_out),
                     "free_items": _split["free_items"],
                     "billable_items": _split["billable_items"],
-                    "charge_usd": _split["charge_usd"],
+                    "currency": cur_code,
+                    "charge": _charge,
+                    "charge_usd": (_charge if cur_code == "usd" else 0.0),  # 兼容旧字段
                     "claimed_this_month": month_claimed + len(posts_out),
                     "claimed_quota": lim["claimed_quota"],
-                    "over_price_per_1k": lim["over_price_per_1k"],
+                    "over_price_per_1k": over_price_cur,
                     "daily_used": today_claimed + len(posts_out),
                     "daily_cap": lim["daily_delivery_cap"],
-                    "wallet_usd": round(wallet_usd - _split["charge_usd"], 6),
-                    "policy": "按首次领取条目计费; 超出含额度按 $/千条扣钱包; "
-                              "每日上限超出顺延次日 (不丢货)"},
+                    "wallet": round(wallet_amt - _charge, 6),
+                    "wallet_usd": round(wallet_usd - (_charge if cur_code == "usd" else 0.0), 6),
+                    "policy": ("按首次领取条目计费; 超出含额度按 "
+                               f"{'¥' if cur_code == 'cny' else '$'}/千条从该币种钱包扣 "
+                               "(usd=Creem钱包 / cny=微信钱包); 每日上限超出顺延次日 (不丢货)")},
                 "source_note": src_note},
-                "cost_usd": float(_split["charge_usd"])}
+                "cost_usd": _charge}
     finally:
         conn.close()
 

@@ -119,17 +119,22 @@ class InternalSetTierClient:
     async def add_credit(
         self,
         api_key: str,
-        amount_usd: float,
+        amount_usd: float = 0.0,
         provider_sub_id: str = "",
         provider: str = "wechat",
         credit_type: str = "welcome_credit",
+        amount_cny: float = 0.0,
+        currency: str = "",
     ) -> SetTierResult:
-        """调用内部加额度接口 (Welcome Credit 入账, v1.3)。
+        """调用内部加额度接口 (钱包入账)。
+
+        2026-09-10 晚 (钱包分币种): 微信充值走 **CNY 钱包** (¥1=¥1, 不折汇率) ——
+        传 `amount_cny` 且 `currency="cny"`; 美元场景传 `amount_usd`。
 
         与 set_tier 的关键差异:
           - 显式 provider="wechat": 保证 credit_logs 渠道隔离 (set_tier 不传走默认,
             add_credit 必须显式传, 防止渠道混淆)
-          - 显式 credit_type="welcome_credit": 限次键 (同一 api_key 跨渠道合计一次)
+          - 显式 credit_type: welcome_credit 是限次键; 普通充值传 '' (不限次)
 
         错误语义对齐 (架构 §7.6):
           - ok=True (含 credit_added=False: 幂等 idempotent / 限次 already_used)
@@ -142,6 +147,8 @@ class InternalSetTierClient:
         payload = {
             "api_key": api_key,
             "amount_usd": amount_usd,
+            "amount_cny": amount_cny,
+            "currency": currency,
             "provider": provider,
             "provider_sub_id": provider_sub_id,
             "credit_type": credit_type,

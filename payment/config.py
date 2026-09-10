@@ -88,10 +88,10 @@ class Settings:
 
     @property
     def topup_usd_per_cny_divisor(self) -> int:
-        """钱包充值入账换算: 1 分人民币 = 1/(100×rate) 美元 (默认 7.2 → 720)。
+        """[已弃用 2026-09-10 晚] 旧的 ¥→$ 充值换算除数 (默认 720)。
 
-        2026-09-10 起汇率**只作用于钱包充值**; 档位定价走 TIER_PRICES_CNY_CENTS
-        定档, 不再随汇率变化。
+        分币种后微信充值 **¥1 = ¥1** 入人民币钱包, 不再折成美元额度 → 本属性不再
+        被下单/回调路径使用 (保留仅为兼容可能的旧引用/测试)。
         """
         return int(round(100 * float(self.cny_per_usd)))
 

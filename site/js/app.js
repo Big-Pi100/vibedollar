@@ -293,17 +293,21 @@
     if (!state.apiKey) { el.innerHTML = ''; return; }
     var b = state.balance || {};
     // 2026-09-10 计费定稿: 顶部额度格改为"本月领取额度" (claim_quota; 旧 quota 兜底)
+    // 2026-09-10 晚 (分币种): 余额格显示**结算币种**钱包 (usd=Creem / cny=微信)
     var cq = b.claim_quota || {};
     var q = b.quota || {};
     var tier = esc(b.tier || 'free');
-    var credit = Number(b.credit_usd || 0).toFixed(2);
+    var curCode = String(cq.currency || b.settlement_currency || 'usd').toLowerCase();
+    var sym = curCode === 'cny' ? '¥' : '$';
+    var walletBal = (cq.wallet != null) ? cq.wallet : b.credit_usd;
+    var credit = Number(walletBal || 0).toFixed(2);
     var qUsed = cq.month_used != null ? cq.month_used : (q.used != null ? q.used : '–');
     var qLimit = cq.month_limit != null ? cq.month_limit : (q.limit != null ? q.limit : '–');
     var dayUsed = cq.daily_used != null ? cq.daily_used : '–';
     var dayCap = cq.daily_cap != null ? cq.daily_cap : '–';
     el.innerHTML =
       '<div class="side-stat"><div class="lbl">' + esc(T('top.tier')) + '</div><div class="val">' + tier + '</div></div>' +
-      '<div class="side-stat"><div class="lbl">' + esc(T('top.balance')) + '</div><div class="val">$' + credit + '</div></div>' +
+      '<div class="side-stat"><div class="lbl">' + esc(T('top.balance')) + ' (' + esc(curCode.toUpperCase()) + ')</div><div class="val">' + sym + credit + '</div></div>' +
       '<div class="side-stat"><div class="lbl">' + esc(T('top.quota')) + '</div><div class="val">' + esc(qUsed) + '/' + esc(qLimit) + '</div></div>' +
       '<div class="side-stat"><div class="lbl">' + esc(T('top.daily')) + '</div><div class="val">' + esc(dayUsed) + '/' + esc(dayCap) + '</div></div>';
   }
