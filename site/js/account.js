@@ -569,33 +569,14 @@
       });
     }
 
-    // v2.4: Welcome Credit 已领取 → 卡片置灰 + 文案提示 (每人一次福利, 防重复购买困惑)
-    var wcUsed = !!res.welcome_credit_used;
-    var wcCard = document.querySelector('.plan-card[data-plan="welcome_credit"]');
-    if (wcCard) {
-      if (wcUsed) {
-        wcCard.classList.add('claimed');
-        wcCard.style.opacity = '0.5';
-        wcCard.style.pointerEvents = 'none';
-        wcCard.style.cursor = 'not-allowed';
-        var per = wcCard.querySelector('.per');
-        if (per) {
-          per.textContent = VibeLang.t('ac.claimed');
-        }
-      } else {
-        wcCard.style.opacity = '';
-        wcCard.style.pointerEvents = '';
-        wcCard.style.cursor = '';
-        var per2 = wcCard.querySelector('.per');
-        if (per2) {
-          per2.textContent = VibeLang.t('ac.onetime');
-        }
-      }
-    }
+    // 2026-09-11: 原 Welcome Credit 卡片置灰逻辑已删除 —— 该产品 2026-08-30 起
+    // 下单入口禁用、2026-09-10 在 Creem 侧归档, account.html 也不再渲染该卡片,
+    // 这段代码只会白跑一次 DOM 查询 (且在无 querySelector 的环境里抛错)。
 
-    // 已注册未支付边界: free 档且无钱包余额 → 显示升级引导条
+    // 已注册未支付边界: free 档且**两个钱包都没钱** → 显示升级引导条
+    // (2026-09-10 分币种: 只看 credit_usd 会把"人民币钱包有钱"的账号误判为没充值)
     var isFree = !res.tier || res.tier === 'free';
-    var hasCredit = Number(res.credit_usd || 0) > 0;
+    var hasCredit = Number(res.credit_usd || 0) > 0 || Number(res.credit_cny || 0) > 0;
     var upgradeHint = $('upgrade-hint');
     if (upgradeHint) {
       upgradeHint.style.display = isFree && !hasCredit ? 'block' : 'none';

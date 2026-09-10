@@ -113,13 +113,15 @@ function buildSandbox(overrides) {
     return e;
   });
   // Top Up 快捷预设按钮（data-cny / data-usd）
-  const PRESET_CNY = { 5: 36, 10: 72, 20: 144, 50: 360, 100: 720 };
+  // 2026-09-10 分币种: 人民币快捷档不再与美元档挂钩 (旧 ¥36/72/144/360/720 是
+  // "$5/10/20/50/100 × 7.2" 的汇率时代产物), 改为整数档 ¥50/100/200/500/1000
+  const PRESET_CNY = [50, 100, 200, 500, 1000];
   const PRESET_USD = [5, 10, 20, 50, 100];
   const cnyPresetEls = [];
   const usdPresetEls = [];
-  Object.keys(PRESET_CNY).forEach((usd) => {
-    const e = makeElement('preset-cny-' + usd);
-    e._attrs['data-cny'] = String(PRESET_CNY[usd]);
+  PRESET_CNY.forEach((cny) => {
+    const e = makeElement('preset-cny-' + cny);
+    e._attrs['data-cny'] = String(cny);
     cnyPresetEls.push(e);
     elements.set(e.id, e);
   });
@@ -211,6 +213,21 @@ function buildSandbox(overrides) {
     Date: Date,
     Promise: Promise,
     Error: Error,
+    // 2026-09-10: account.js 用 VibeLang.t() 取文案 (浏览器里由 lang.js 提供),
+    // 原测试沙箱没注入 → 整套用例在 T2 就 ReferenceError 失效。补最小桩:
+    // 断言用到的少数 key 给真实英文, 其余回退 key 本身。
+    VibeLang: {
+      lang: 'en',
+      t: function (k) {
+        var MAP = {
+          'ac.hide': 'Hide',
+          'ac.show': 'Show',
+          'ac.claimed': 'Claimed',
+          'ac.onetime': 'One-time'
+        };
+        return MAP[k] || k;
+      }
+    },
     sessionStorage: sessionStorage,
     navigator: { clipboard: { writeText: async () => {} } },
     fetch: fetchImpl,
@@ -230,6 +247,10 @@ function buildSandbox(overrides) {
   };
   sandbox.window = sandbox;
   sandbox.document = sandbox;
+  // 2026-09-11: 沙箱此前没有 querySelector → 页面代码里任何一次单元素查询都会
+  // 变成 TypeError 并被 loadBalance 的 catch 吞成 "Network error"。补上最小桩
+  // (返回 null = 元件不存在, 与真实页面上找不到该卡片的语义一致)。
+  sandbox.querySelector = () => null;
   sandbox.querySelectorAll = (sel) => {
     if (sel === '.step') return stepEls;
     if (sel === '.plan-card') return planEls;
@@ -295,7 +316,9 @@ async function main() {
     assert(env.getEl('api-key-text').textContent === 'vibedollar_TESTKEY123', 'full key shown once');
     const balanceCall = env.mcp.calls.find((c) => c[0] === 'callTool' && c[1] === 'vibe_balance');
     assert(balanceCall, 'vibe_balance called for account view');
-    assert(env.getEl('account-view').innerHTML.indexOf('vibe_knowledge') !== -1, 'quota table rendered');
+    assert(env.getEl('account-view').innerHTML.indexOf('Monthly claim allowance') !== -1, 'quota table rendered');
+    // 2026-09-10 分币种: 账户视图应显示双钱包 + 结算币种
+    assert(env.getEl('account-view').innerHTML.indexOf('Settlement currency') !== -1, 'settlement currency block rendered');
   }
 
   // ── T3: Creem 支付跳转 ──────────────────────────────────────────
@@ -577,8 +600,8 @@ async function main() {
     env.sessionStorage.setItem('vibedollar_api_key', 'vibedollar_ABC123');
     vm.runInNewContext(accountSrc, env.sandbox);
     await flush();
-    env.getEl('preset-cny-100').click();
-    assert(env.getEl('topup-cny').value === '720', 'wechat preset ¥720 fills cny input');
+    env.getEl('preset-cny-500').click();
+    assert(env.getEl('topup-cny').value === '500', 'wechat preset ¥500 fills cny input');
     env.getEl('preset-usd-100').click();
     assert(env.getEl('topup-usd').value === '100', 'creem preset $100 fills usd input');
     // 互不干扰, 且可再编辑
