@@ -6,7 +6,7 @@
   - webhook 分流: plan=topup → _apply_topup (不置 tier, 走 add_credit)
   - 实付金额提取 _extract_paid_amount: 多候选字段 amount/total/amount_paid/payment.amount
     + 字符串数字; 全部缺失 → None (告警人工核查, 不加钱, 回 200)
-  - 范围校验: 0.99/1/200/200.01 边界; 超范围 → 告警人工退款, 不加钱, 回 200
+  - 范围校验: 99/100/20000/20001 分 (=$0.99/$1/$200/$200.01) 边界; 超范围 → 告警人工退款, 不加钱, 回 200
   - 入账: amount_usd=实付 (round 6)、credit_type=''、provider='creem'、
     provider_sub_id=event sub id
   - 幂等: 同 event_id 重发只处理一次; status 事件对 topup 跳过 (recorded)
@@ -34,7 +34,7 @@ TOPUP_OBJ = {
     "id": "checkout_topup_001",
     "status": "completed",
     "metadata": {"api_key": API_KEY, "plan": "topup"},
-    "amount": 5.0,
+    "amount": 500,   # 分: $5
 }
 
 
@@ -44,12 +44,15 @@ TOPUP_OBJ = {
 @pytest.mark.parametrize(
     ("obj", "expected"),
     [
-        ({"amount": 5.0}, 5.0),                      # 首选字段 amount
-        ({"total": 10.0}, 10.0),                     # 候选 total
-        ({"amount_paid": 20.0}, 20.0),               # 候选 amount_paid
-        ({"payment": {"amount": 30.0}}, 30.0),       # 嵌套 payment.amount
-        ({"amount": "7.5"}, 7.5),                    # 字符串数字兼容
-        ({"total": 8}, 8.0),                         # int 金额
+        # 2026-09-11 修正 (review-pay P0-1): Creem 金额字段是**最小单位(分)** ——
+        # 生产真实报文实证: 产品标价 $1.00 → order.amount = 100 / product.price = 100。
+        # 所以这里全部按"分"给值, 期望值是"元"。
+        ({"amount": 500}, 5.0),                      # 首选字段 amount (500 分 = $5)
+        ({"total": 1000}, 10.0),                     # 候选 total
+        ({"amount_paid": 2000}, 20.0),               # 候选 amount_paid
+        ({"payment": {"amount": 3000}}, 30.0),       # 嵌套 payment.amount
+        ({"amount": "750"}, 7.5),                    # 字符串数字兼容
+        ({"total": 800}, 8.0),                       # int 金额
         ({"foo": "bar"}, None),                      # 全部缺失 → None
         ({"amount": "not-a-number"}, None),          # 非法字符串 → None
         ({"amount": 0}, 0.0),                        # 数值 0 可提取 (范围校验拦截)
@@ -61,9 +64,59 @@ def test_extract_paid_amount(obj, expected):
     assert WebhookService._extract_paid_amount(obj) == expected
 
 
+# 2026-08-21 生产真实报文 (Welcome Credit, mode=prod, 标价 $1.00) 的金额结构快照
+REAL_CHECKOUT_OBJ = {
+    "object": "checkout",
+    "id": "ch_1yG72PxdVLrz6ltYQVBAiv",
+    "status": "completed",
+    "order": {
+        "object": "order",
+        "id": "ord_3OyrmsM3df4wSgLTQ2KYpH",
+        "amount": 100,
+        "amount_paid": 100,
+        "amount_due": 100,
+        "sub_total": 100,
+        "tax_amount": 0,
+        "currency": "USD",
+        "type": "onetime",
+        "status": "paid",
+    },
+    "product": {"id": "prod_x", "price": 100, "currency": "USD", "billing_type": "onetime"},
+}
+
+
+@pytest.mark.parametrize(
+    ("cents", "expected_usd"),
+    [(100, 1.0), (500, 5.0), (2000, 20.0), (20000, 200.0), (50, 0.5), (99, 0.99)],
+)
+def test_extract_paid_amount_reads_order_amount_in_cents(cents, expected_usd):
+    """金额在 `object.order.*` 且以分为单位 —— 旧实现两条都错 (取不到 / 100×)。"""
+    from creem_payment.webhook_service import WebhookService
+
+    obj = {"object": "checkout", "order": {"amount": cents, "amount_paid": cents, "currency": "USD"}}
+    assert WebhookService._extract_paid_amount(obj) == expected_usd
+
+
+def test_extract_paid_amount_real_prod_payload_is_one_dollar():
+    """用 2026-08-21 的真实报文结构: $1.00 的订单必须提取出 1.0 而不是 None / 100。"""
+    from creem_payment.webhook_service import WebhookService
+
+    assert WebhookService._extract_paid_amount(REAL_CHECKOUT_OBJ) == 1.0
+    assert WebhookService._raw_amount_fields(REAL_CHECKOUT_OBJ)["order.amount"] == 100
+
+
+def test_raw_amount_fields_dumps_candidates_for_alerts():
+    """金额缺失/超范围告警要带上原始字段, 便于一眼看出单位语义变化。"""
+    from creem_payment.webhook_service import WebhookService
+
+    raw = WebhookService._raw_amount_fields(REAL_CHECKOUT_OBJ)
+    assert raw["order.amount"] == 100 and raw["product.price"] == 100
+    assert raw["order.currency"] == "USD"
+
+
 async def test_extract_paid_amount_prefers_first_present(webhook_ctx):
     """多字段同时存在时按候选顺序取第一个有效值 (amount 优先)。"""
-    obj = {"amount": 5.0, "total": 6.0, "amount_paid": 7.0, "payment": {"amount": 8.0}}
+    obj = {"amount": 500, "total": 600, "amount_paid": 700, "payment": {"amount": 800}}  # 分
     raw, headers = build_webhook(
         SECRET, "checkout.completed",
         obj={**TOPUP_OBJ, **obj},
@@ -79,7 +132,7 @@ async def test_extract_paid_amount_prefers_first_present(webhook_ctx):
 
 
 async def test_topup_checkout_completed_credits(webhook_ctx):
-    """checkout.completed(plan=topup, amount=5.0) → add_credit (amount_usd=5.0, credit_type='')。
+    """checkout.completed(plan=topup, order.amount=500 分) → add_credit (amount_usd=5.0, credit_type='')。
 
     P1-2 修复: 幂等键统一为 checkout id (object.id), 而非嵌套 subscription id —
     保证与 subscription.* 事件映射到同一 key, 由 internal UNIQUE 去重。
@@ -92,7 +145,7 @@ async def test_topup_checkout_completed_credits(webhook_ctx):
             "status": "completed",
             "subscription": {"id": "sub_topup_1"},
             "metadata": {"api_key": API_KEY, "plan": "topup"},
-            "amount": 5.0,
+            "amount": 500,   # 分: $5
         },
         event_id="evt_topup_cc_1",
     )
@@ -119,7 +172,7 @@ async def test_topup_subscription_active_credits(webhook_ctx):
         "status": "active",
         "checkout_id": "checkout_topup_001",  # P1-2: subscription 事件引用同一 checkout
         "metadata": {"api_key": API_KEY, "plan": "topup"},
-        "total": 10.0,
+        "total": 1000,   # 分: $10
     }
     raw, headers = build_webhook(SECRET, "subscription.active", obj=obj, event_id="evt_topup_act_1")
     status, resp = await webhook_ctx["service"].handle_event(raw, headers)
@@ -140,7 +193,7 @@ async def test_topup_subscription_update_active_credits(webhook_ctx):
         "status": "active",
         "checkout_id": "checkout_topup_upd_1",  # P1-2: 同一 checkout 引用
         "metadata": {"api_key": API_KEY, "plan": "topup"},
-        "amount_paid": 20.0,
+        "amount_paid": 2000,   # 分: $20
     }
     raw, headers = build_webhook(SECRET, "subscription.update", obj=obj, event_id="evt_topup_upd_1")
     status, resp = await webhook_ctx["service"].handle_event(raw, headers)
@@ -151,16 +204,16 @@ async def test_topup_subscription_update_active_credits(webhook_ctx):
     assert webhook_ctx["internal"].calls[0]["provider_sub_id"] == "checkout_topup_upd_1"
 
 
-# ── 范围校验边界 (0.99/1/200/200.01) ────────────────────────
+# ── 范围校验边界 (99/100/20000/20001 分) ────────────────────
 
 
 @pytest.mark.parametrize(
     ("paid", "expected_summary"),
     [
-        (0.99, "topup_amount_out_of_range"),   # 低于 $1 → 告警人工退款
-        (1.0, "topup_credited"),               # 最低 $1 边界 → 入账
-        (200.0, "topup_credited"),             # 最高 $200 边界 → 入账
-        (200.01, "topup_amount_out_of_range"), # 超过 $200 → 告警人工退款
+        (99, "topup_amount_out_of_range"),   # 低于 $1 → 告警人工退款
+        (100, "topup_credited"),               # 最低 $1 边界 → 入账
+        (20000, "topup_credited"),               # 最高 $200 边界 (20000 分) → 入账
+        (20001, "topup_amount_out_of_range"),   # 超过 $200 (20001 分) → 告警人工退款
     ],
 )
 async def test_topup_amount_range(webhook_ctx, paid, expected_summary):
@@ -174,7 +227,7 @@ async def test_topup_amount_range(webhook_ctx, paid, expected_summary):
     assert status == 200
     assert resp["summary"] == expected_summary
     if expected_summary == "topup_credited":
-        assert webhook_ctx["internal"].calls[0]["amount_usd"] == pytest.approx(paid)
+        assert webhook_ctx["internal"].calls[0]["amount_usd"] == pytest.approx(paid / 100)   # paid 是分
     else:
         assert webhook_ctx["internal"].calls == []  # 不加钱
         assert any("退款" in msg for msg, _ in webhook_ctx["alerts"])  # 告警人工退款
@@ -271,7 +324,7 @@ async def test_topup_update_status_event_skipped(webhook_ctx):
 
 async def test_topup_missing_sub_id(webhook_ctx):
     """topup 事件无 checkout/subscription id → missing_sub_id, 不调 internal。"""
-    obj = {"id": "", "metadata": {"api_key": API_KEY, "plan": "topup"}, "amount": 5.0}
+    obj = {"id": "", "metadata": {"api_key": API_KEY, "plan": "topup"}, "amount": 500}
     raw, headers = build_webhook(SECRET, "checkout.completed", obj=obj, event_id="evt_topup_nosub_1")
     status, resp = await webhook_ctx["service"].handle_event(raw, headers)
     assert status == 200

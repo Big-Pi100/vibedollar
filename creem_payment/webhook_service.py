@@ -367,6 +367,7 @@ class WebhookService:
                 event_name=event_name,
                 api_key=self._mask(api_key),
                 provider_sub_id=sub_id,
+                raw_amounts=self._raw_amount_fields(obj),
             )
             return "topup_amount_missing"
 
@@ -378,6 +379,7 @@ class WebhookService:
                 api_key=self._mask(api_key),
                 provider_sub_id=sub_id,
                 paid_usd=paid_usd,
+                raw_amounts=self._raw_amount_fields(obj),
                 alert=f"topup 实付金额 ∉ [${CREEM_TOPUP_MIN_USD:g}, ${CREEM_TOPUP_MAX_USD:g}], 不加钱, 请人工核查退款",
             )
             return "topup_amount_out_of_range"
@@ -546,47 +548,69 @@ class WebhookService:
         return plan in ("welcome_credit", "topup")
 
     @staticmethod
-    def _extract_paid_amount(obj: dict) -> float | None:
-        """从 webhook object 提取实付金额 (USD)。
+    def _raw_amount_fields(obj: dict) -> dict:
+        """把各候选金额字段的原始值摊平出来，专供告警/排查用。
 
-        多候选字段逐字段尝试 (设计 §9 #2, sandbox 实测校准前):
-          amount / total / amount_paid / payment.amount (嵌套)
-        优先取数值 (int/float), 再兼容字符串数字; 全部缺失或非数值 → None
-        (上层告警人工核查, 不加钱)。金额按 USD 处理; 若 Creem 实际返回分为单位,
-        超范围校验会拦截 (≥$1 场景自动发现, 联调时校准字段语义)。
+        单位语义一旦变化（Creem 改字段或改单位），只有原始值能一眼看出问题，
+        所以金额缺失/超范围时都带上它。
         """
-        candidates = ("amount", "total", "amount_paid")
-        for key in candidates:
-            val = obj.get(key)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                try:
-                    return float(val)
-                except (TypeError, ValueError):
-                    continue
-        payment = obj.get("payment")
-        if isinstance(payment, dict):
-            val = payment.get("amount")
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                try:
-                    return float(val)
-                except (TypeError, ValueError):
-                    return None
-        # 字符串数字兼容 (Creem 可能以字符串返回金额)
-        for key in candidates:
-            val = obj.get(key)
-            if isinstance(val, str):
-                try:
-                    return float(val.strip())
-                except ValueError:
-                    continue
-        payment = obj.get("payment")
-        if isinstance(payment, dict):
-            val = payment.get("amount")
-            if isinstance(val, str):
-                try:
-                    return float(val.strip())
-                except ValueError:
-                    return None
+        out: dict[str, object] = {}
+        for label, holder in (("object", obj),
+                              ("order", obj.get("order")),
+                              ("payment", obj.get("payment"))):
+            if not isinstance(holder, dict):
+                continue
+            for key in ("amount", "total", "amount_paid", "sub_total", "currency", "type"):
+                if key in holder:
+                    out[f"{label}.{key}"] = holder[key]
+        product = obj.get("product")
+        if isinstance(product, dict) and "price" in product:
+            out["product.price"] = product["price"]
+        return out
+
+    @staticmethod
+    def _extract_paid_amount(obj: dict) -> float | None:
+        """从 webhook object 提取实付金额 (USD, 元)。
+
+        2026-09-11 修正 (review-pay P0-1, 用 2026-08-21 **生产真实报文**定标):
+          真实报文长这样 (checkout.completed, mode=prod, 产品标价 $1.00):
+              object.order.amount      = 100
+              object.order.amount_paid = 100
+              object.order.sub_total   = 100
+              object.order.currency    = USD
+              object.product.price     = 100
+          → 两条结论:
+            ① Creem 的金额字段是**最小货币单位(分)**, 不是元 → 必须 /100;
+            ② 金额位于 `object.order.*`, 旧实现只看 object 顶层的
+               amount/total/amount_paid → 真实充值会取不到 → 走 topup_amount_missing,
+               客户付了钱却拿不到额度 (静默漏入账, 另一侧的故障)。
+
+        现在依次尝试 object.{amount,total,amount_paid} / object.order.{amount,amount_paid,
+        sub_total} / object.payment.amount, 取第一个可用值, 统一按分 → 元。
+        若上游某天改回"元"(如 1.00), 换算后会小于下限 $1 → 上层范围校验拦住并告警,
+        不会错记 —— 失败方向是安全的一侧。
+        """
+        holders = [obj]
+        for key in ("order", "payment"):
+            sub = obj.get(key)
+            if isinstance(sub, dict):
+                holders.append(sub)
+        keys_by_holder = (("amount", "total", "amount_paid"),
+                          ("amount", "amount_paid", "sub_total"),
+                          ("amount",))
+        for holder, keys in zip(holders, keys_by_holder):
+            for key in keys:
+                val = holder.get(key)
+                raw: float | None = None
+                if isinstance(val, (int, float)) and not isinstance(val, bool):
+                    raw = float(val)
+                elif isinstance(val, str):
+                    try:
+                        raw = float(val.strip())
+                    except ValueError:
+                        raw = None
+                if raw is not None:
+                    return round(raw / 100.0, 6)   # Creem 金额是最小单位(分)
         return None
 
     @staticmethod

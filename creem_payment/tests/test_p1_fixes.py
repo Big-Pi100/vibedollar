@@ -93,7 +93,7 @@ async def test_topup_dual_event_single_credit(webhook_ctx):
             "id": "checkout_dup_1",
             "status": "completed",
             "metadata": {"api_key": API_KEY, "plan": "topup"},
-            "amount": 5.0,
+            "amount": 500,   # 分: $5
         },
         event_id="evt_dup_cc",
     )
@@ -106,7 +106,7 @@ async def test_topup_dual_event_single_credit(webhook_ctx):
             "status": "active",
             "checkout_id": "checkout_dup_1",
             "metadata": {"api_key": API_KEY, "plan": "topup"},
-            "total": 5.0,
+            "total": 500,   # 分: $5
         },
         event_id="evt_dup_act",
     )
@@ -130,7 +130,7 @@ async def test_topup_dual_event_no_checkout_ref_falls_back_to_sub(webhook_ctx):
         "id": "sub_no_ref_1",
         "status": "active",
         "metadata": {"api_key": API_KEY, "plan": "topup"},
-        "total": 5.0,
+        "total": 500,   # 分: $5
     }
     raw, headers = build_webhook(SECRET, "subscription.active", obj=obj, event_id="evt_no_ref_1")
     status, resp = await webhook_ctx["service"].handle_event(raw, headers)

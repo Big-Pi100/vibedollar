@@ -29,14 +29,14 @@ def _obj(paid, **extra):
 @pytest.mark.parametrize(
     ("paid", "expected_summary"),
     [
-        (0, "topup_amount_out_of_range"),        # 0 美元 → 不加钱
-        (-5.0, "topup_amount_out_of_range"),     # 负值 → 不加钱
-        (0.01, "topup_amount_out_of_range"),     # 低于 $1 → 不加钱
-        (0.99, "topup_amount_out_of_range"),     # 低于 $1 边界 → 不加钱
-        (1.0, "topup_credited"),                 # $1 边界 → 入账
-        (200.0, "topup_credited"),               # $200 边界 → 入账
-        (200.01, "topup_amount_out_of_range"),   # 超 $200 → 不加钱
-        (999999.0, "topup_amount_out_of_range"), # 超大值 → 不加钱
+        (0, "topup_amount_out_of_range"),        # 0 分 → 不加钱
+        (-500, "topup_amount_out_of_range"),     # 负值 → 不加钱
+        (1, "topup_amount_out_of_range"),        # 低于 $1 (1 分) → 不加钱
+        (99, "topup_amount_out_of_range"),       # 低于 $1 边界 (99 分) → 不加钱
+        (100, "topup_credited"),                 # $1 边界 (100 分) → 入账
+        (20000, "topup_credited"),               # $200 边界 (20000 分) → 入账
+        (20001, "topup_amount_out_of_range"),    # 超 $200 (20001 分) → 不加钱
+        (99999900, "topup_amount_out_of_range"), # 超大值 (99999900 分) → 不加钱
     ],
 )
 async def test_qa_creem_amount_fuzz(webhook_ctx, paid, expected_summary):
@@ -46,7 +46,7 @@ async def test_qa_creem_amount_fuzz(webhook_ctx, paid, expected_summary):
     assert status == 200
     assert resp["summary"] == expected_summary
     if expected_summary == "topup_credited":
-        assert webhook_ctx["internal"].calls[0]["amount_usd"] == pytest.approx(paid)
+        assert webhook_ctx["internal"].calls[0]["amount_usd"] == pytest.approx(paid / 100)   # paid 是分
     else:
         assert webhook_ctx["internal"].calls == []  # 不加钱
         assert any("退款" in msg for msg, _ in webhook_ctx["alerts"])
@@ -86,7 +86,7 @@ async def test_qa_creem_tampered_metadata_plan(webhook_ctx):
         "status": "completed",
         "subscription": {"id": "sub_qa_tamper"},
         "metadata": {"api_key": API_KEY, "plan": "starter"},  # 篡改为 starter
-        "amount": 5.0,
+        "amount": 500,   # 分: $5
     }
     raw, headers = build_webhook(SECRET, "checkout.completed", obj=obj, event_id="evt_qa_tamper")
     status, resp = await webhook_ctx["service"].handle_event(raw, headers)

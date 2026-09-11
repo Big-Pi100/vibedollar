@@ -61,7 +61,8 @@
 
 | 项 | 现状 | 证据 / 剩余动作 |
 |---|---|---|
-| **P0-1 Creem topup 金额单位（100× 多入账风险）** | **仍未实证 —— 这是最该补的一条** | 代码有 1–200 USD 范围校验 + `amount/total/amount_paid/payment.amount` 多候选 + 单测；但"Creem 返回元还是分"**从未用真钱确认**。若返回分，$1→100 落在 [1,200] 内会入账 $100 → 建议做一次 **$1 PWYW 充值实测**（你在 Creem 侧付，我核对 `credit_usd` 入账与 `creem_webhook_events` 报文） |
+| **P0-1 Creem topup 金额单位** | **已确认是真 bug，并已修复（2026-09-11 晚）** | **证据（生产真实报文，2026-08-21，`creem_events.db`，mode=prod，产品标价 $1.00）**：`object.order.amount = 100`、`amount_paid = 100`、`sub_total = 100`、`product.price = 100`、`currency = USD` → **Creem 金额是最小单位（分），且金额位于 `object.order.*`**。<br>旧实现只看 `object.{amount,total,amount_paid}` 且按"元"处理 → 真实充值会**取不到金额**（`topup_amount_missing`，客户付钱不入账）；一旦上游把金额放在顶层，又会把 100 分当 $100 入账。<br>修法：按 `object.{amount,total,amount_paid} → object.order.{amount,amount_paid,sub_total} → object.payment.amount` 依次取，统一 **/100** 折美元；范围校验仍为 $1–$200（越界告警不退款、不入账，失败方向安全）；告警里带上 `raw_amounts` 便于将来一眼看出单位变化。<br>测试：新增真实报文用例 + 分→元换算用例，并把所有旧用例从"元"改成"分"，**creem 测试 160 全过**；已部署重启（备份 `webhook_service.py.bak_20260911_155042`），服务端用真实报文形状自检 $1 → 1.0 ✓ |
+| **遗留核对（P0-1 相关）** | 需要你确认一次 | 生产事件库里**只有 1 条事件**（2026-08-21 的 welcome_credit）与 1 条 creem 入账流水，**没有 topup 事件**。所以：若你记忆中的那次 PWYW 实测是在 **live 模式**真实付款的，说明当时 webhook 没到（钱收了但没入账 → 需要补账）；若是 **test 模式**，则与结论无关。给我时间/金额我就能核对 |
 | P0-2 PAY_TEST_TOKEN | **已解决** | 生产为空 |
 | P1-1 卡单无自动恢复 | **代码三路齐全 + 今天补上 cron** | 回调 `NEED_RETRY` + 轮询恢复 + `reconcile_orders.py` 定时补偿；此前**只在文档里写了 cron、国内并未挂** → 今天挂上并验证 |
 | P1-2 Creem topup 双事件双入账 | **需复核**（未逐行确认） | 幂等依赖两次事件的 `provider_sub_id` 一致；建议用测试事件回放验证（或确认 `_extract_sub_id` 已统一取值） |
@@ -73,7 +74,7 @@
 
 ## 建议的下一步（按价值排序）
 
-1. **$1 Creem 真钱充值实测**（唯一还没被真钱验证的资金路径，P0-1）——你付，我核对。
+1. ~~$1 Creem 真钱充值实测~~ —— **已用 2026-08-21 的生产真实报文定标并修复**（见上表 P0-1）；只剩"你那次实测是 live 还是 test 模式"的核对。
 2. **P1-2 / P1-3 两条 Creem 订阅事件语义复核**（可用测试事件回放，不需要真钱）。
 3. **P2-9 credit_logs 回填**（对账闭合，需你确认口径）。
 4. 可选清理：README/deploy.md 里的密钥位置描述（P2-5）、MCP `host_origin_protection`（P2-7）、`journalctl` 旧日志（P2-8）、邮件 From 统一（P2-11）。
