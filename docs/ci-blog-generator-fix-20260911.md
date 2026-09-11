@@ -127,3 +127,26 @@ CI 侧回滚 = `git revert` 对应提交(`deploy.yml` 的断言/CSP 步骤/去�
 - `scripts/gen_blog_index.py`(补齐模式重写) / `scripts/csp_audit.py`(改为退出码判定)
 - `site/deploy/vibedollar.nginx.conf`(410 规则)
 - 服务器: `/opt/vibedollar/scripts/gen_blog_index.py`(新同步, 7748B)
+
+
+## 6. 事后验证: CI 确实活了（2026-09-11 13:26 / 13:29 两次运行）
+
+修复推送后，工作流被 `site/**` 与 `pipeline/geo_site_generator.py` 的 paths 命中并**真的跑了**：
+
+| 证据 | 内容 |
+|---|---|
+| SSH 登录 | 13:26:51 / 13:26:54 / 13:26:59 来自 `52.225.29.97`；13:29:56 / 13:30:02 来自 `64.236.141.199`（GitHub runner 段），指纹均为 CI 私钥 `dmIzZ6…` |
+| 站点 rsync | `/opt/vibedollar/site` 文件时间刷新为 13:26 / 13:29 |
+| 内容一致性 | `site/blog/index.html` md5 `92cc283c69a4d024288b6481e6e9ea4a`、`site/index.html` md5 `2e58e53ed9893cb47b59a67422af1b27` —— **与本地仓库逐字一致**（生成步骤没有改动成品页 → 补齐模式与 geo 生成器都如预期） |
+| 公网复核 | `/`、`/blog/`、`/js/i18n-home.js`、`/sitemap.xml` 200；`/cases/`、`/tools/`、`/channels/` 404；模板页 `410 Gone`；HSTS/CSP/XFO 头仍在 |
+
+### 第一次成功运行暴露的尾巴: 空的 `cases/` 目录 → 403
+
+CI 跑通后 `/cases/` 从 404 变成 **403**：`geo_site_generator.generate_all()` 里
+`cases_dir = SITE_DIR / "cases"; cases_dir.mkdir(...)` 是**无条件**执行的，案例库下线后
+CI 仍会生成一个空目录并 rsync 上站（空目录没有 index → nginx 403）。
+
+- 根因修复: `mkdir` 收进 `if CASE_LIBRARY_ENABLED:` 分支；沙盒验证 `cases/`、`tools/` 不再被创建，
+  且 `sitemap.xml`/`robots.txt`/`llms.txt` 与仓库版本逐字一致
+- 现场清理: 服务器上删除那个空目录（确认 0 文件后 `rmdir`）→ `/cases/`、`/cases`、`/tools/`、`/channels/` 全部回到 404
+- 第二次 CI 运行（13:29）验证: `cases/` **没有被重新生成**
