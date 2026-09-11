@@ -297,7 +297,7 @@ app 页 = **数据 UI + 人工判定 + 人工口径调整**，**零 LLM**；它�
 | `docs/frontend-agent-refactor-design-20260907.md` | §0「前端化 — 浏览器 Agent 循环内核」、§8 | 同上 |
 | `docs/account-scoring-queue-design-20260906.md` | 全文 | 标注「已废弃：LLM 队列移除；领取/回传保留为人工判定」 |
 | `docs/frontend-workbench-refresh-design-20260906.md` | 缓存设计 | 标注「缓存保留；与评分管道耦合部分作废」 |
-| `publish/vibedollar-skill/SKILL*.md` | 工具/叙事 | 补一句"人工判定也在同一契约上（人评 60/1）；遇到已评分错误跳过"（保持跨端契约一致） |
+| `publish/vibedollar-skill/SKILL*.md` | 工具/叙事 | ✅ **已完成（2026-09-11）**：中英双语各补两处 —— ① 评分规则表新增「**Web 端是同一契约上的对等方**」（人评分值带 60/1 可辨识；**谁先领谁判**；`该候选已评分处理过` → 跳过该 id、不重试、不当失败；`尚未领取` / `已过期` 的含义与代价）；② 「待处理候选」一节补充「**pending 清单是共享的**」（Web 端同一把 50 条闸门，两端谁评完都解锁下一批）。子模块提交 `d6198c4` 已推 `origin/main`（公开仓库）。 |
 
 ---
 
