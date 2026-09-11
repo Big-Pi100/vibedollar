@@ -20,6 +20,19 @@ _PG_DSN = os.environ.get(
 )
 
 
+def url_hash(url: str) -> str:
+    """C5 (2026-09-11 §2.4.2): URL 的 32 位 md5 —— **唯一键/关联键**用。
+
+    必须与 PG 侧 `md5(url)` 完全一致 (同 UTF-8 文本 → 同 hex):
+      · 迁移回填 `UPDATE ... SET url_hash = md5(url)`
+      · 应用侧插入/查询统一走本函数 (此前 4 个模块各写一份, 现收敛到此处)
+    `lead_pool` 唯一键 = (sub_id, url_hash), `delivered_log` 靠 url_hash 关联
+    `lead_pool` (url 全文索引已废弃 —— 68 MB + 67 MB 冗余副本换成一个 ~6 MB 索引)。
+    """
+    import hashlib
+    return hashlib.md5((url or "").encode("utf-8")).hexdigest()
+
+
 def db_conn():
     """返回 PG 连接 (PgConn 兼容桥 — 恒 PG, 不再有 sqlite 分支)。"""
     return PgConn(_PG_DSN)

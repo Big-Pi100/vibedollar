@@ -12,21 +12,12 @@
     4. batch_score (product + sd_json 上下文) → score≥20 → lead_pool 入池(sub_id)
 """
 import json
-import hashlib
-from vibedollar_v2.pipeline.db import db_conn
+from vibedollar_v2.pipeline.db import db_conn, url_hash as _url_hash
 from vibedollar_v2.subname import norm_sub  # 2026-09-10: sub 名归一化 (修 lstrip("r/") BUG)
 import os
 import sqlite3
 import time
 from pathlib import Path
-
-
-def _url_hash(url: str) -> str:
-    """C5 (§2.4.2): lead_pool 唯一键用的 32 位 md5 (与 PG `md5(url)` 同值)。
-
-    必须与迁移回填 `UPDATE ... SET url_hash = md5(url)` 一致 (UTF-8 文本 → 同 hex)。
-    """
-    return hashlib.md5((url or "").encode("utf-8")).hexdigest()
 
 ROOT = Path(__file__).parent.parent.parent
 

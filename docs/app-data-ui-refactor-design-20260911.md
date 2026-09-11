@@ -517,8 +517,57 @@ app 侧无需改动（仍读返回的 `body`）。
 **残留 / 待议**
 
 - 同一秒内两端并发领取同一条目，理论上可能双计（首领会话窗口内 `first_claimed_at` 竞态）；概率极低，代码注释已标注。
+  **→ 2026-09-11 复核更正：不存在**。`vibe_leads` 开头的 `UPDATE api_keys` 行锁把同账号领取串行化，
+  第二个事务只会在首个 commit 后才跑 CTE，看到的是 `status='sent'`（详见 §13.8-A）。
 - `expired` 是否允许人工复判（`override`）—— 当前**不允许**（终态，避免陈旧条目回流交付）。若要允许，一行谓词即可放开。
 - §13.3 #6 的只读 `vibe_pending` 未做：web 端靠 `vibe_leads(source='web')` 回吐即可自愈，agent 端锁定分支已返回 pending；等有真实跨端需求再加。
+
+---
+
+### 13.8 边缘场景复核（2026-09-11，含 3 项修复）
+
+按状态机把「谁在什么时候写这张表的哪些列」重走一遍，结论分三类。
+
+**A. 复核后确认没问题（有证据）**
+
+| 场景 | 结论与证据 |
+|---|---|
+| 同一秒两端并发领同一条目 → 双计费？ | **不会**。`vibe_leads` 开头 `UPDATE api_keys SET last_active_at` 取**同账号行锁**并持到 commit → 同账号领取/评分串行化；后续事务在锁释放后才跑 CTE，看到的是已提交的 `status='sent'`。§13.7 里写的"理论双计"残余风险实际不存在（原文已更正） |
+| 并发 override 写同一行 | 同上被 `api_keys` 行锁串行化 → `delivered_log` 增删不会交错（该锁是 R19 引入的，删它就会打开这个竞态，注释里已标） |
+| 多标签页/多设备 web 待判 | app 草稿在 `sessionStorage`（**按标签页**），换标签即丢 —— 但服务端 `source='web'` 会**原样回吐**未判条目，所以能自愈；`pendMerge` 按 `id` 去重，重复回吐不会出现双行 |
+| 人工判 agent 已判条目 / agent 判人工已判条目 | 前者走 `override`（人胜）；后者（不带 override）被拒并提示"已评分处理过"，app 正则匹配后静默出队（不重试、不算失败） |
+| `expired` / 未领取 / `closed` 的评分请求 | 三者分别给"已过期""尚未领取""已清理"三种明确文案（`closed` 是本次补的，见 C-3） |
+
+**B. 发现并已修的 3 个问题**
+
+1. **`lead_pool ↔ delivered_log` 关联失去索引（C5 url_hash 改造引入的回归）** —— 三处关联
+   （`vibe_delivered` 列表、`vibe_keywords` 词级统计、`metrics.get_delivered_detail`）原先按
+   `lp.url = dl.url`，url 索引换成 hash 后全部退化成 `lead_pool` 全表扫描。
+   **修**：`delivered_log` 加 `url_hash` 冗余列（865 行回填）+ 三处关联改走 `(sub_id, url_hash)`。
+   生产 EXPLAIN 实测（`vibe_keywords` 那条）：修复前 `Parallel Seq Scan on lead_pool`
+   **48.8 ms / 7,365 buffers** → 修复后 `Nested Loop + Index Scan using uq_lead_pool_sub_urlhash`
+   **1.2 ms / 495 buffers（约 40×）**。
+2. **C5 跳过行被启动回填重新标首领** —— C5 把取不到正文的候选写成 `status='closed'` 并清空
+   `first_claimed_at`（不计费），但 `_init_db` 的回填谓词是 `status <> 'new'`，**每次重启都会用
+   `delivered_at` 把它填回来**，破坏"`first_claimed_at` ⇒ 已计费"不变式（生产 105 个 `closed`
+   行实测全被填上）。**修**：回填谓词改 `status NOT IN ('new','closed')`，并加测试 T12.2
+   （重跑迁移后仍为空）。
+3. **`closed` 行的评分提示误导** —— 原先落到兜底分支提示"尚未领取该候选"（会被当成没领过而反复重试）。
+   **修**：新增分支给出"该候选已清理（领取时语料池中已无正文，未交付未计费）— 无法评分"。
+
+**C. 复核发现但**未改**的（需要你定口径）**
+
+| # | 场景 | 现状与影响 | 可选项 |
+|---|---|---|---|
+| C-1 | **C5 跳过 = 永久丢该候选** | `closed` 行因唯一键 `(sub_id, url_hash)` 挡住重新入库：即使该帖后来又被拉回 `post_store`，这个订阅也再拿不到它（当前 ~2.3% 的候选） | ①保持（口径简单）②跳过时**删行**（下次匹配可重建）③置回 `new` 但 `created_at=now`（会被 30 天清理兜住） |
+| C-2 | **agent 领回后，人工待判变成 agent 待判 → 7 天会过期** | "web pending 不过期"的承诺在 takeover 后失效；人的本地草稿仍可判（`sent` 受理），但若人一直没判就会被 agent 侧规则清掉 | ①保持（条目不烂在手里）②takeover 时保留一个"人工可见"标记（新列/新状态），过期分支仍跳过 |
+| C-3 | **agent 闸门满（50）会挡住 web 领新货** | `fetch_n = min(fetch_n, PENDING_LOCK - pending_n)` 对两端都生效 → agent 有 50 条未评时，app 点领取返回 0 条，文案只有"暂无可领取的候选"（真实原因是闸门）；而**额度耗尽**的 `only_web` 分支却绕过闸门去领回 web 条目 —— 两处口径不一致 | ①保持 + 把文案改准（"你的 agent 有 N 条未判，先判完/让人来判"）②web 端彻底不受闸门约束（人有权多领） |
+| C-4 | **override 翻转的词反馈不对称** | relevant→irrelevant 会追加一条 `scoring_feedback(irrelevant)` → 该词 `avg_score -3`；再翻回 relevant **不会撤销**这笔降权 → 反复翻转会持续污染词表 | ①保持（人工翻转本就罕见）②翻转时补一条 `+3` 抵消 ③只在"最终态"记反馈（丢审计） |
+| C-5 | **老缓存 JS 领取不带 `source`** | 记成 agent-pending，短暂占用 agent 闸门（`?v=` 已改，窗口一次会话量级） | 保持（可忽略） |
+| C-6 | **单订阅上限 5,000 改变了"池存量"口径** | `assessment` / `vibe_sub_health` 的供给信号（`IN ('new','sent')` 计数）现在被 cap 截顶 | 保持（cap 是刻意收口）；若要看真实供给，改用 `sub_catalog.posts_90d` |
+
+> 存量 105 个 `closed` 行（C5 之前就存在、provenance 不明）我**没有动** —— 无从判断它们当年是否交付过，
+> 按"宁缺勿猜"保留原值（不影响计费：closed 行不可再被领取）。
 
 ---
 

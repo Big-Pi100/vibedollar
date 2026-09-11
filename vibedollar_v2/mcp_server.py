@@ -38,7 +38,7 @@ import os
 import sys as _sys
 import os as _os
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from vibedollar_v2.pipeline.db import db_conn
+from vibedollar_v2.pipeline.db import db_conn, url_hash as _url_hash
 from vibedollar_v2.subname import norm_sub  # 2026-09-10: sub 名归一化 (修 lstrip("r/") BUG)
 import re
 import secrets
@@ -264,11 +264,16 @@ def _init_db():
     _migrate_add_column(conn, "lead_pool", "first_claimed_at", "TEXT DEFAULT ''")
     # 存量回填 (防改造后重复计费): 非 new 的行视为已首领 — 用 sent_at/delivered_at
     # 兜底 created_at; 存量 sent 行标 agent (改造前只有 agent/营销会领)。
+    # C5 交互修复 (2026-09-11): `closed` 行**排除**在外 —— C5 跳过（池里取不到正文）
+    # 的候选会写 status='closed' 且清空 first_claimed_at（不计费），但本回填原谓词
+    # 是 `status <> 'new'`，每次启动都会用 delivered_at 又把它填回来 → 破坏
+    # "first_claimed_at ⇒ 已计费" 不变式（生产实测 105 个 closed 行全部被填上）。
     try:
         conn.execute(
             "UPDATE lead_pool SET first_claimed_at = "
             "COALESCE(NULLIF(sent_at,''), NULLIF(delivered_at,''), created_at) "
-            "WHERE COALESCE(first_claimed_at,'') = '' AND status <> 'new'")
+            "WHERE COALESCE(first_claimed_at,'') = '' "
+            "AND status NOT IN ('new', 'closed')")
         conn.execute(
             "UPDATE lead_pool SET claimed_by = 'agent' "
             "WHERE COALESCE(claimed_by,'') = '' AND status = 'sent'")
@@ -281,8 +286,15 @@ def _init_db():
     # 安全性: 空 hash 行用**部分索引**(老写入端未重启时不会静默丢候选),
     # 待空 hash 行清零 (所有写入端都升级) 再收紧为全量唯一索引。
     _migrate_add_column(conn, "lead_pool", "url_hash", "TEXT DEFAULT ''")
+    # C5 回归修复 (2026-09-11): `delivered_log` 也存 url_hash —— 三处
+    # `lead_pool ↔ delivered_log` 关联 (vibe_delivered 列表 / vibe_keywords 词级
+    # 统计 / metrics 详情) 原先按 url 关联, url 索引换成 hash 后全部退化成
+    # lead_pool 全表扫描。delivered_log 只有 ~900 行, 加冗余列最省事。
+    _migrate_add_column(conn, "delivered_log", "url_hash", "TEXT DEFAULT ''")
     try:
         conn.execute("UPDATE lead_pool SET url_hash = md5(url) "
+                     "WHERE COALESCE(url_hash,'') = ''")
+        conn.execute("UPDATE delivered_log SET url_hash = md5(url) "
                      "WHERE COALESCE(url_hash,'') = ''")
         _row = None
         try:
@@ -1752,6 +1764,10 @@ def vibe_submit_score(
                             err = "该候选已评分处理过 (不可重复评分; 人工覆盖请带 override)"
                         elif st == "expired":
                             err = "该候选已过期 (超 7 天未评分, 不再处理)"
+                        elif st == "closed":
+                            # C5: 领取时语料池里已无正文 → 未交付即清理 (未计费)
+                            err = ("该候选已清理 (领取时语料池中已无正文, 未交付未计费) — "
+                                   "无法评分")
                         else:
                             err = "尚未领取该候选 — 请先通过 vibe_leads 领取后再评分"
                     else:
@@ -1788,8 +1804,10 @@ def vibe_submit_score(
                     if not _is_mkt:
                         conn.execute(
                             "INSERT OR IGNORE INTO delivered_log "
-                            "(api_key, url, title, subreddit, ts, sub_id) VALUES (?,?,?,?,?,?)",
-                            (key, lead[1], lead[2] or "", lead[3] or "", now, lead[0]))
+                            "(api_key, url, url_hash, title, subreddit, ts, sub_id) "
+                            "VALUES (?,?,?,?,?,?,?)",
+                            (key, lead[1], _url_hash(lead[1]), lead[2] or "",
+                             lead[3] or "", now, lead[0]))
                     passed += 1
                 else:
                     # irrelevant: 标记 rejected + 回灌 (词降权由后台消费)
@@ -2086,7 +2104,9 @@ def vibe_export_leads(
             "  ORDER BY sf.scored_at DESC, sf.id DESC LIMIT 1) AS reason, "
             "dl.outcome, dl.marked_at "
             "FROM lead_pool lp "
-            "LEFT JOIN delivered_log dl ON dl.url=lp.url AND "
+            # C5 (§2.4.2 回归修复): 关联走 (sub_id, url_hash) —— url 索引已换成
+            # hash, 按 url 关联会全表扫描 (delivered_log 现带 url_hash 冗余列)
+            "LEFT JOIN delivered_log dl ON dl.url_hash=lp.url_hash AND "
             "  dl.api_key=lp.api_key AND dl.sub_id=lp.sub_id "
             "WHERE lp.api_key=? AND lp.status=? "
             + ("AND lp.sub_id=?" if subscription_id and subscription_id > 0 else "") +
@@ -2231,7 +2251,9 @@ def vibe_keywords(
                     "COUNT(DISTINCT CASE WHEN dl.outcome='invalid' THEN dl.id END), "
                     "COUNT(DISTINCT CASE WHEN dl.outcome='contacted' THEN dl.id END) "
                     "FROM delivered_log dl JOIN lead_pool lp "
-                    "ON lp.url=dl.url AND lp.api_key=dl.api_key AND lp.sub_id=dl.sub_id "
+                    # C5 (§2.4.2 回归修复): 走 (sub_id, url_hash) 索引, 不再按 url
+                    "ON lp.url_hash=dl.url_hash AND lp.api_key=dl.api_key "
+                    "AND lp.sub_id=dl.sub_id "
                     "WHERE dl.api_key=? AND dl.sub_id IN (%s) "
                     "AND lp.kw IS NOT NULL AND lp.kw != '' "
                     "GROUP BY lp.kw" % ph, [key] + sub_ids).fetchall():

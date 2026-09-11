@@ -318,6 +318,8 @@ cd /opt/vibedollar && set -a && . .env && set +a && VIBEDOLLAR_DB_MODE=postgres 
 | 2 | **领取时附着正文**：`vibe_leads` 对正文为空的候选按 `post_id` → `post_store`、`comment_id` → `comment_store` 批量取一次，写回本行（`sent` 可判定、`delivered` 之后永久保留）；**池里已无正文 → 不交付**：置 `status='closed'`、撤回首领标记（不计费），响应新增 `skipped_no_body` 与文案提示 | `vibedollar_v2/mcp_server.py::vibe_leads` |
 | 3 | 每日治理（`consume_feedback`）新增：`new` 超 30 天清理（每轮 ≤20,000）、单订阅 `new` 上限 5,000（每 sub 每轮 ≤5,000，按 `score DESC, created_at DESC` 留头部）；`rejected` 保留 30 → **90 天**；`sent` 过期继续跳过 `claimed_by='web'` | `pipeline/word_optimizer.py` |
 | 4 | **url 唯一键瘦身**：`url_hash = md5(url)`，唯一键 `(sub_id, url_hash)` 取代 `UNIQUE(sub_id, url)`；写入端 3 处补 `url_hash`，`metrics` 按 url 查 `lead_pool` 改按 hash；`post_driven_match` 不再重建废索引 `idx_lead_sub_url`；`ops_check` 的完整性检查改为查 `pg_indexes` + 按 `url_hash` 判重 | `mcp_server.py::_init_db`、`product_match.py`、`post_driven_match.py`、`metrics.py`、`scripts/ops/ops_check.py` |
+| 4b | **关联回归修复（同日复核发现）**：`delivered_log` 加 `url_hash` 冗余列（865 行回填），三处 `lead_pool ↔ delivered_log` 关联（`vibe_delivered` 列表 / `vibe_keywords` 词级统计 / `metrics` 详情）从 `lp.url=dl.url` 改走 `(sub_id, url_hash)` —— 否则 url 索引一换，这些关联全部退化成 `lead_pool` 全表扫描。实测 EX- PLAIN：`vibe_keywords` 那条 **48.8 ms / 7,365 buffers → 1.2 ms / 495 buffers（约 40×）** | `mcp_server.py`、`pipeline/metrics.py`、`pipeline/db.py::url_hash` |
+| 4c | `url_hash` 实现从 4 个模块各写一份收敛到 `pipeline/db.py::url_hash()`（必须与 SQL 侧 `md5(url)` 同值，分散易漂移） | `pipeline/db.py` + 4 处 import |
 | 5 | 一次性存量清理脚本（**默认 dry-run**，`--apply` 才写；分批 + 批间 sleep + `--vacuum`） | `scripts/cleanup_lead_pool.py` |
 
 **上线实绩（命令与数字都是实测）**

@@ -8,17 +8,10 @@
 import os
 import sys
 import time
-import hashlib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from vibedollar_v2.pipeline.db import db_conn
-
-
-def _url_hash(url: str) -> str:
-    """C5 (§2.4.2): lead_pool 唯一键 (sub_id, url_hash) 用的 32 位 md5 —
-    与迁移回填 `md5(url)` 同值。product_match 有同名实现 (两处独立, 避免循环导入)。"""
-    return hashlib.md5((url or "").encode("utf-8")).hexdigest()
+from vibedollar_v2.pipeline.db import db_conn, url_hash as _url_hash
 
 BATCH = 500
 # R34 (2026-08-26): backfill 硬超时 (对齐词搜索 R8 的 300s) — 防重启后

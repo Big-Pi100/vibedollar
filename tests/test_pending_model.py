@@ -374,6 +374,71 @@ def main() -> int:
         WO.SUB_CAND_CAP, WO.CAND_CAP_PER_RUN, WO.STALE_NEW_PER_RUN = (
             _cap_save, _run_save, _stale_save)
 
+    print("== T11 url 索引换 hash 后的关联回归 (delivered_log.url_hash) ==")
+    # 已交付的那条 (T5.9 判 relevant) 应能从 delivered_log 关联回 lead_pool 取正文
+    _dl = conn.execute(
+        "SELECT id, url, COALESCE(url_hash,'') FROM delivered_log "
+        "WHERE api_key=? AND url LIKE ?", (KEY_PRO, f"%t{o_ids[0]}/%")).fetchone()
+    check("T11.1 delivered_log 已写 url_hash",
+          bool(_dl) and _dl[2] == hashlib.md5((_dl[1] or "").encode()).hexdigest(),
+          str(_dl))
+    from vibedollar_v2.pipeline import metrics as M
+    det = M.get_delivered_detail(KEY_PRO, int(_dl[0])) if _dl else None
+    check("T11.2 详情关联拿得到正文 (走 sub_id+url_hash 索引)",
+          bool(det) and det.get("body", "").strip() != "",
+          str((det or {}).get("body"))[:40])
+    # 计划断言: 必须**选取一个 lead_pool 列**, 否则优化器会把 LEFT JOIN 整个剪掉
+    # (第一版写 SELECT dl.id → 计划里根本没有 lead_pool 节点, 断言等于没测)。
+    # 测试库只有几十行, 优化器默认选 Seq Scan → 关掉 seqscan 强制走索引, 证明
+    # 索引**能**服务该关联 (生产 10 万行实测走索引)。
+    conn.commit()   # 释放读事务, 免 SET 与后续 DDL 互相阻塞
+    _plan = ""
+    try:
+        conn.execute("SET enable_seqscan=off")
+        _exp = conn.execute(
+            "EXPLAIN SELECT dl.id, lp.kw FROM delivered_log dl LEFT JOIN lead_pool lp "
+            "ON lp.sub_id = dl.sub_id AND lp.url_hash = dl.url_hash "
+            "AND lp.api_key = dl.api_key WHERE dl.api_key=? AND dl.id=?",
+            (KEY_PRO, 1)).fetchall()
+        _plan = " ".join(str(r[0]) for r in _exp)
+    finally:
+        try:
+            conn.execute("SET enable_seqscan=on")
+            conn.commit()
+        except Exception:  # noqa: BLE001
+            pass
+    check("T11.3 关联可用 (sub_id,url_hash) 索引 (禁 seqscan 强制验证)",
+          "uq_lead_pool_sub_urlhash" in _plan, _plan[:220])
+
+    print("== T12 C5 跳过行不因迁移重启被重新标首领 ==")
+    cl = seed(SUB_PRO, 1, score=99999, body="")   # 最高分 → 必被本批领到
+    S._RATE_HIST.clear()
+    leads(SUB_PRO, 1, "agent")           # 无 post_store 正文 → closed + 撤回首领标记
+    check("T12.1 已置 closed 且 first_claimed_at 空",
+          q1("SELECT status FROM lead_pool WHERE id=?", (cl[0],)) == "closed"
+          and not (q1("SELECT first_claimed_at FROM lead_pool WHERE id=?",
+                      (cl[0],)) or ""),
+          f"status={q1('SELECT status FROM lead_pool WHERE id=?', (cl[0],))} "
+          f"fca={q1('SELECT first_claimed_at FROM lead_pool WHERE id=?', (cl[0],))!r}")
+    conn.commit()                        # 释放本连接锁, 否则迁移 DDL 会等它
+    S._INIT_DONE = False                 # 模拟服务重启 → 迁移重跑 (幂等)
+    S._init_db().close()
+    check("T12.2 迁移重跑后 closed 行仍未被标首领",
+          not (q1("SELECT first_claimed_at FROM lead_pool WHERE id=?",
+                  (cl[0],)) or ""),
+          str(q1("SELECT first_claimed_at FROM lead_pool WHERE id=?", (cl[0],))))
+    check("T12.3 迁移重跑后索引仍是唯一索引 (无 WHERE 部分索引)",
+          "WHERE" not in str(q1(
+              "SELECT indexdef FROM pg_indexes "
+              "WHERE indexname='uq_lead_pool_sub_urlhash'") or "WHERE"),
+          str(q1("SELECT indexdef FROM pg_indexes "
+                 "WHERE indexname='uq_lead_pool_sub_urlhash'"))[:120])
+    _r12 = submit([{"id": cl[0], "verdict": "relevant", "score": 90, "reason": "x"}],
+                  override=True)
+    check("T12.4 closed 行给出明确提示 (不是'尚未领取')",
+          bool(_r12.get("errors")) and "已清理" in str(_r12["errors"][0]["err"]),
+          str(_r12.get("errors"))[:120])
+
     conn.close()
     fails = [r for r in _RESULTS if not r[0]]
     print(f"\n=== {len(_RESULTS) - len(fails)}/{len(_RESULTS)} PASS ===")

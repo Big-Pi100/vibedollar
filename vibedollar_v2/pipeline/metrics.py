@@ -9,16 +9,10 @@
                        revisit_count INT DEFAULT 0, last_revisit TEXT
 """
 import os
-import hashlib
-from vibedollar_v2.pipeline.db import db_conn
+from vibedollar_v2.pipeline.db import db_conn, url_hash as _url_hash
 import sqlite3
 import time
 from pathlib import Path
-
-
-def _url_hash(url: str) -> str:
-    """C5 (§2.4.2): lead_pool 查找键 (sub_id, url_hash) 用的 32 位 md5。"""
-    return hashlib.md5((url or "").encode("utf-8")).hexdigest()
 
 # 生产: VIBEDOLLAR_DB env 覆盖 (v2 部署在 /opt/vibedollar/vibedollar_v2/,
 # parent³ 恰好 = /opt/vibedollar → data/mcp_store.db 生产库; 本地隔离测试库由 env 显式指)
@@ -136,13 +130,17 @@ def get_delivered_detail(api_key: str, lead_id: int) -> dict | None:
     """
     conn = _conn()
     try:
-        # 2026-08-28: 详情加 body — JOIN lead_pool (url 关联, 同 api_key)
+        # 2026-08-28: 详情加 body — JOIN lead_pool
         # delivered_log 无 body 列 — 完整正文在 lead_pool (40000)
+        # C5 (§2.4.2 回归修复): 关联必须走 (sub_id, url_hash) —— url 全文索引已
+        # 换成 hash (68+67 MB → 6 MB), 再按 `lp.url = dl.url` 关联会退化成
+        # lead_pool 全表扫描 (EXPLAIN 实证: Parallel Seq Scan 104k 行 ~50ms/次)
         row = conn.execute(
             "SELECT dl.id, dl.url, dl.title, dl.subreddit, dl.ts, dl.outcome, "
             "dl.marked_at, dl.revisit_count, COALESCE(lp.body, '') "
             "FROM delivered_log dl LEFT JOIN lead_pool lp "
-            "ON lp.url = dl.url AND lp.api_key = dl.api_key "
+            "ON lp.sub_id = dl.sub_id AND lp.url_hash = dl.url_hash "
+            "AND lp.api_key = dl.api_key "
             "WHERE dl.api_key=? AND dl.id=?", (api_key, lead_id)
         ).fetchone()
         if not row:
