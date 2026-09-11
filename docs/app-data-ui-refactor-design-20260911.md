@@ -417,7 +417,9 @@ PowerShell 5.1 的 `Get-Content` 默认按 **ANSI/GBK** 解码 UTF-8 → 全文�
 ## 13. v2.2 增补：pending 跨端模型（agent 优先 + 人工为准）
 
 > 你 2026-09-11 的定调：**agent 端优先；app 端领了没评的仍留在 agent 的待领池；app 端评了的才算已评；
-> 两端重复时以 app 端（人）为准**。以下是落地规格。**这是服务端语义 + 钱路改动，实施前请确认 §13.4 的两个口径。**
+> 两端重复时以 app 端（人）为准**。以下是落地规格。**服务端口径已定（§13.4：首领即计费、web-pending 不过期）。**
+> 配套的 `lead_pool` 正文策略（`new` 不存正文）见 `docs/sub-catalog-capacity-pull-plan-20260911.md` §2.4.1 ——
+> 两者同批实施更省事（同一张表的迁移）。
 
 ### 13.1 现状为什么会互相卡住
 
@@ -447,10 +449,14 @@ PowerShell 5.1 的 `Get-Content` 默认按 **ANSI/GBK** 解码 UTF-8 → 全文�
 | 6 | （可选）`vibe_pending(subscription_id)` 只读：两端 pending 清单（解决 §4.5 的可见性缺口） | 新工具 |
 | 7 | web-pending **不过期**（agent-pending 仍 7 天过期）；web-pending 计数上限（建议 100/sub） | `word_optimizer.consume_feedback` 过期分支 + `vibe_leads` 入口校验 |
 
-### 13.4 两个待确认口径
+### 13.4 两个口径（2026-09-11 已定）
 
-1. **app 领取是否计费？** 建议 **计费**（首领即计费，另一端再领免费）—— 否则手动用户等于免费用货。
-2. **web-pending 是否 7 天过期？** 建议 **不过期**（随时可被 agent 领走、人也可回头判，无"烂在手里"问题）。
+1. **app 领取是否计费？→ 首领即计费**：同一账号**首次领取**该条目时计费（无论 web 还是 agent 先领），
+   另一端再领**免费**。实现：`lead_pool.first_claimed_at` 为 NULL 才计入 `leads_used` 与日/月额度；
+   这也与既有计费口径（"计费单位 = 账号当月首次领取的候选条目数"）一致。
+2. **web-pending 是否 7 天过期？→ 不过期**：它随时可被 agent 领走、人也能回头判，不存在"烂在手里"；
+   只有 **agent-pending** 仍按原规则 7 天过期（`SENT_EXPIRE_DAYS`）。
+   另给 web-pending 一个计数上限（建议 **100/sub**）兜底，防止人在 app 里无限领。
 
 ### 13.5 app 端配套
 
