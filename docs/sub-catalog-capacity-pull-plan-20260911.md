@@ -315,7 +315,7 @@ cd /opt/vibedollar && set -a && . .env && set +a && VIBEDOLLAR_DB_MODE=postgres 
 | # | 改动 | 位置 |
 |---|---|---|
 | 1 | 入池不再写正文：`new` 行的 `body` 恒为 `''`（标题仍保留；评论候选的 title 仍是评论片段） | `pipeline/product_match.py`（帖/评论两处 INSERT） |
-| 2 | **领取时附着正文**：`vibe_leads` 对正文为空的候选按 `post_id` → `post_store`、`comment_id` → `comment_store` 批量取一次，写回本行（`sent` 可判定、`delivered` 之后永久保留）；**池里已无正文 → 不交付**：置 `status='closed'`、撤回首领标记（不计费），响应新增 `skipped_no_body` 与文案提示 | `vibedollar_v2/mcp_server.py::vibe_leads` |
+| 2 | **领取时附着正文**：`vibe_leads` 对正文为空的候选按 `post_id` → `post_store`、`comment_id` → `comment_store` 批量取一次，写回本行（`sent` 可判定、`delivered` 之后永久保留）；**池里已无正文 → 不交付**：**删行**清出池（owner 2026-09-11 定调；原先写 `closed`，但 `closed` 会让该 URL 因唯一键永久作废 —— 删行后只有帖重新进池才会被重新匹配，天然自愈），不计费、响应带 `skipped_no_body` 与文案提示 | `vibedollar_v2/mcp_server.py::vibe_leads` |
 | 3 | 每日治理（`consume_feedback`）新增：`new` 超 30 天清理（每轮 ≤20,000）、单订阅 `new` 上限 5,000（每 sub 每轮 ≤5,000，按 `score DESC, created_at DESC` 留头部）；`rejected` 保留 30 → **90 天**；`sent` 过期继续跳过 `claimed_by='web'` | `pipeline/word_optimizer.py` |
 | 4 | **url 唯一键瘦身**：`url_hash = md5(url)`，唯一键 `(sub_id, url_hash)` 取代 `UNIQUE(sub_id, url)`；写入端 3 处补 `url_hash`，`metrics` 按 url 查 `lead_pool` 改按 hash；`post_driven_match` 不再重建废索引 `idx_lead_sub_url`；`ops_check` 的完整性检查改为查 `pg_indexes` + 按 `url_hash` 判重 | `mcp_server.py::_init_db`、`product_match.py`、`post_driven_match.py`、`metrics.py`、`scripts/ops/ops_check.py` |
 | 4b | **关联回归修复（同日复核发现）**：`delivered_log` 加 `url_hash` 冗余列（865 行回填），三处 `lead_pool ↔ delivered_log` 关联（`vibe_delivered` 列表 / `vibe_keywords` 词级统计 / `metrics` 详情）从 `lp.url=dl.url` 改走 `(sub_id, url_hash)` —— 否则 url 索引一换，这些关联全部退化成 `lead_pool` 全表扫描。实测 EX- PLAIN：`vibe_keywords` 那条 **48.8 ms / 7,365 buffers → 1.2 ms / 495 buffers（约 40×）** | `mcp_server.py`、`pipeline/metrics.py`、`pipeline/db.py::url_hash` |
@@ -360,11 +360,13 @@ sub=367/366 100%、371 98.5%、355 97.3%、345 96.3%、362 96%。即 C5 不会�
 
 **待议 / 残留**
 
-- 领取时若池中无正文（当前 ~2.3%），该候选被 `closed` 且**不再重发**。若希望"迟到补发"，
-  需要把 `closed` 改成回到 `new` 并延后 30 天清理口径 —— 这会牺牲"池清理即淘汰"的确定性，暂不做。
+- 领取时若池中无正文（当前 ~2.3%），该候选**直接删行**（owner 2026-09-11 定调）：只有当这篇帖重新进池
+  才会被重新匹配。不再有"永久作废"的 `closed` 占位；`closed` 仅作为防御分支保留（已计费行不删）。
 - 上限裁尾顺序实测等价于**按新近度**（`new` 行 `score` 恒为 0），与计划写的"词命中数 + 新近度"
   有差异；owner 2026-09-11 确认就用新近度。
 - C5 只覆盖"候选池增长"，**不含** `post_store`/`comment_store` 的滚动清理策略复核（那是 C3/C4 的范围）。
+- 边缘复核里另外两项**保持不改**（owner 2026-09-11）：web 领新货仍受 agent 闸门预算约束（C-3，口径待并 C3 一起看）；
+  override 翻转的词降权不追溯撤销（C-4，将来做时只做消费者侧校验最终态）。
 
 ---
 

@@ -326,7 +326,7 @@ def main() -> int:
     check("T8.3 首领计费照常 (本次计费 1 条)",
           (d8.get("billing") or {}).get("billable_items") == 1, str(d8.get("billing"))[:120])
 
-    print("== T9 C5 池中已无正文 → 不交付/不计费/清出池 ==")
+    print("== T9 C5 池中已无正文 → 不交付/不计费/删行清出池 ==")
     bodyless = seed(SUB_PRO, 1, score=490, body="")   # 池里没有对应帖子
     u9 = used(KEY_PRO)
     r9 = leads(SUB_PRO, 1, "agent")
@@ -335,12 +335,10 @@ def main() -> int:
           str(d9.get("posts"))[:80])
     check("T9.2 上报 skipped_no_body=1", d9.get("skipped_no_body") == 1,
           str(d9.get("skipped_no_body")))
-    check("T9.3 该行被清出池 (status=closed)",
-          q1("SELECT status FROM lead_pool WHERE id=?", (bodyless[0],)) == "closed")
+    check("T9.3 该行被删出池 (owner 定调: 删行而非 closed — 留位会永久作废该 URL)",
+          q1("SELECT count(1) FROM lead_pool WHERE id=?", (bodyless[0],)) == 0,
+          f"rows={q1('SELECT count(1) FROM lead_pool WHERE id=?', (bodyless[0],))}")
     check("T9.4 不计费 (usage 不变)", used(KEY_PRO) == u9, f"used={used(KEY_PRO)}")
-    check("T9.5 首领标记已撤回 (first_claimed_at 为空)",
-          not (q1("SELECT first_claimed_at FROM lead_pool WHERE id=?",
-                  (bodyless[0],)) or ""))
 
     print("== T10 C5 每日治理: 单订阅上限 + new 超 30 天 ==")
     _cap_save, _run_save, _stale_save = (WO.SUB_CAND_CAP, WO.CAND_CAP_PER_RUN,
@@ -410,20 +408,20 @@ def main() -> int:
     check("T11.3 关联可用 (sub_id,url_hash) 索引 (禁 seqscan 强制验证)",
           "uq_lead_pool_sub_urlhash" in _plan, _plan[:220])
 
-    print("== T12 C5 跳过行不因迁移重启被重新标首领 ==")
-    cl = seed(SUB_PRO, 1, score=99999, body="")   # 最高分 → 必被本批领到
+    print("== T12 C5 跳过与迁移不变式 ==")
+    # C-1 (owner 2026-09-11): 取不到正文 → **删行**; 再领一次不会被这条永久挡住
+    bl = seed(SUB_PRO, 1, score=99999, body="")
     S._RATE_HIST.clear()
-    leads(SUB_PRO, 1, "agent")           # 无 post_store 正文 → closed + 撤回首领标记
-    check("T12.1 已置 closed 且 first_claimed_at 空",
-          q1("SELECT status FROM lead_pool WHERE id=?", (cl[0],)) == "closed"
-          and not (q1("SELECT first_claimed_at FROM lead_pool WHERE id=?",
-                      (cl[0],)) or ""),
-          f"status={q1('SELECT status FROM lead_pool WHERE id=?', (cl[0],))} "
-          f"fca={q1('SELECT first_claimed_at FROM lead_pool WHERE id=?', (cl[0],))!r}")
+    leads(SUB_PRO, 1, "agent")
+    check("T12.1 无正文候选被删 (不是 closed 占位)",
+          q1("SELECT count(1) FROM lead_pool WHERE id=?", (bl[0],)) == 0)
+    # closed 行的不变式: 启动回填不得给它补 first_claimed_at
+    # (C-1 之后 closed 只可能来自"已被另一端计费过"的防御分支或存量老行)
+    cl = seed(SUB_PRO, 1, score=1, status="closed", claimed_by="agent", fca=0)
     conn.commit()                        # 释放本连接锁, 否则迁移 DDL 会等它
     S._INIT_DONE = False                 # 模拟服务重启 → 迁移重跑 (幂等)
     S._init_db().close()
-    check("T12.2 迁移重跑后 closed 行仍未被标首领",
+    check("T12.2 迁移重跑后 closed 行未被标首领 (status 排除 closed)",
           not (q1("SELECT first_claimed_at FROM lead_pool WHERE id=?",
                   (cl[0],)) or ""),
           str(q1("SELECT first_claimed_at FROM lead_pool WHERE id=?", (cl[0],))))

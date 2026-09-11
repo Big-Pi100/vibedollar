@@ -1472,8 +1472,9 @@ def vibe_leads(
         # 领取时按 post_id/comment_id 从 post_store / comment_store 取一次并写回本行:
         #   sent → 判定需要; delivered → 之后永久保留 (交付物唯一副本, `delivered_log`
         #   没有 body 列, `metrics.get_delivered_detail` JOIN 的就是 lead_pool.body)。
-        # 池已按 tier 清理 (90d/7d) 导致**取不到正文**的候选 → 不交付, 直接
-        # status='closed' 清出池 (否则"无正文候选"会被反复领走却无法判定)。
+        # 池已按 tier 清理 (90d/7d) 导致**取不到正文**的候选 → 不交付, 并**删行**
+        # 清出池 (否则"无正文候选"会被反复领走却无法判定; 留 closed 会让该 URL
+        # 因唯一键永久作废 —— 见下方删除分支的说明)。
         _attach = {}
         _store_body = {}
         _skip_nobody = []          # [(lead_id, fca0)]
@@ -1522,13 +1523,24 @@ def vibe_leads(
                 conn.executemany("UPDATE lead_pool SET body=? WHERE id=?",
                                  [(b[:40000], lid) for lid, b in _attach.items()])
             if _skip_nobody:
-                # 不交付 → 也不算首领计费 (首领会话里刚写入的 first_claimed_at 撤回)
-                conn.executemany(
-                    "UPDATE lead_pool SET status='closed', delivered_at=?, "
-                    "first_claimed_at = CASE WHEN ? = 1 THEN '' "
-                    "ELSE first_claimed_at END WHERE id=?",
-                    [(now_ts, 1 if not _fca0 else 0, _lid)
-                     for _lid, _fca0 in _skip_nobody])
+                # C5 边缘复核 (2026-09-11 owner 定调): 取不到正文的候选**删行**,
+                # 不再留 `closed` —— `closed` 会让该 URL 因唯一键 (sub_id, url_hash)
+                # **永久作废**; 而"没有正文"只说明内容已滚出语料池, 删掉后只有当这篇帖
+                # 重新进池 (= 真的有正文) 才可能被重新匹配 → 天然自愈, 且不会 churn
+                # (匹配只发生在 post_store 的 FTS 上, 没进池就不会被重插)。
+                # 只删**从未计费**的行 (fca0 为空, 即本次首领); 若该行此前已被另一端
+                # 首领计费过 (理论不可达 —— sent 行都带正文), 保留 closed 以免抹掉
+                # 计费痕迹 (此时 first_claimed_at 保持原值)。
+                _never_billed = [_lid for _lid, _fca0 in _skip_nobody if not _fca0]
+                _billed_skip = [(now_ts, _lid) for _lid, _fca0 in _skip_nobody if _fca0]
+                if _never_billed:
+                    _ph = ",".join("?" * len(_never_billed))
+                    conn.execute(f"DELETE FROM lead_pool WHERE id IN ({_ph})",
+                                 tuple(_never_billed))
+                if _billed_skip:
+                    conn.executemany(
+                        "UPDATE lead_pool SET status='closed', delivered_at=? "
+                        "WHERE id=?", _billed_skip)
             _skip_ids = {_lid for _lid, _ in _skip_nobody}
         else:
             _skip_ids = set()
