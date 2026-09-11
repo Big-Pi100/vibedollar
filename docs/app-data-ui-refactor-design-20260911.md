@@ -381,3 +381,33 @@ app 页 = **数据 UI + 人工判定 + 人工口径调整**，**零 LLM**；它�
 - **未做（需要你的 key 或你亲自点）**：带真实 key 的登录态用例（打开订阅落在「待评分」、五 tab 切换、接入引导内含 key 的配置片段）
   以及**真实领取+判定一次**（领取即计费，涉及花额度 → 留给你，或你给一个测试 key 文件路径我来跑只读部分）。
   本地没有 `~/.credentials/vibedollar_api_key.txt`，`functional_check.js` 的 keyed 分支未执行。
+
+### 12.1 事故与修复：部署后 app 页布局错乱（右侧栏掉到左侧栏下方）
+
+**现象**：部署后你看到 app 页右栏排到左栏下面。
+
+**根因（我的操作失误）**：为 bump `?v=`，我用 PowerShell 做了
+`(Get-Content site\app.html -Raw) -replace … | Set-Content -Encoding UTF8` 的往返读写。
+PowerShell 5.1 的 `Get-Content` 默认按 **ANSI/GBK** 解码 UTF-8 → 全文中文变乱码；
+更要命的是 `placeholder="vibe_…"` 里的 `…`（UTF-8 `E2 80 A6`）在 GBK 解码时**把收尾引号 `0x22` 当作尾字节吞掉**，
+属性因此没有闭合 → 紧随其后的 `<div class="row">` 等结构被解析错位 → `<main>` 掉出 `.app-wrap` 网格
+→ 右栏排到左栏下方。证据：`<div>`/`</div>` 计数 61/59 失衡（旧文件 69/69）；浏览器解析出
+`#view-subs` 被抬到 `body` 级、`#wb` 嵌进 `#view-subs`。
+
+**影响面**：只有 `site/app.html`（其他文件 0 乱码；`app.js`/`app-texts.js`/`page-app.css` 均未受影响）。
+当时的静态审计（资产版本、CSP 内联扫描）与快照对比**都没抓到**这个结构错误 —— 前者不看结构，
+后者的元素序列按 DOM 顺序比对、嵌套错位不改变顺序，只有 `#sideEng → #onboardCard` 一处被报出来。
+
+**修复**：`git show HEAD~1:site/app.html` 取回干净版本 → 用 edit 工具重新施加全部改动 →
+校验 `乱码=0`、`<div>=</div>=61`、本地 headless 解析出的 DOM 结构正确 → 重新部署
+（备份 `site.bak_20260911_175638.tar.gz`，双端 md5 `67993721…` 一致）。
+
+**复核**：线上 DOM = `div.app-wrap > (aside.app-side | main#appMain)`，`main` 内含四个 view，
+`footer/#overlay/#drawer` 回到 `body` 级；1280/1400px 左右并排（同一 top=83，left=40 / 362），
+1000px 仍并排（300+638），≤900px 才按既定媒体查询单列；app 页 0 CSP 违规 / 0 JS 异常 / i18n 26/26。
+
+**教训（已写进操作习惯）**：
+1. **永远不要用 PowerShell 文本 cmdlet 往返读写 UTF-8 文件** —— `Get-Content -Raw` 默认 ANSI 解码、
+   `Set-Content -Encoding UTF8` 还会加 BOM，两者都会毁文件。改文件只用 edit 工具或 Python 按 `bytes` 读写。
+2. 改 HTML 后除了静态审计，**必须验 `<div>`/`</div>` 配平与浏览器内真实 DOM 结构** ——
+   静态扫描和元素序列快照都看不见嵌套错位。
