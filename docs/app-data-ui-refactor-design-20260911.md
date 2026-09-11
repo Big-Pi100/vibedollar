@@ -495,10 +495,10 @@ v2.2 起匹配**只在清单 sub 内**，服务端零自动补面。app 目前�
 
 | 能力 | 现状 | 要补 |
 |---|---|---|
-| 按名称/简介搜索 | ✅ `catalog_search` 已 `display_name + public_description` 双字段 LIKE | — |
-| 简介文本 | ⚠️ 查出来了但**没放进返回**（`post_store.py:419-431`）；`vibe_sub_catalog` 只回 `sub/subs/num_posts/name_hits/delivered/stock/tier` | 返回加 `description`（截断 ~200 字）+ `subscribers` |
-| 完整清单浏览 | ⚠️ 只有 `limit`（≤50） | 加 `offset`（或新只读 `vibe_sub_search(q, offset, limit)`） |
-| 真实体量 | ⚠️ `posts_90d` 全 -1；`num_posts` 是累计值（差 3 个数量级） | 回填 `posts_90d`（见容量规划 C2）；回填前 UI 标注"体量未实测" |
+| 按名称/简介搜索 | ✅ `catalog_search` 已 `display_name + public_description` 双字段 LIKE；**2026-09-11 C1 起 `vibe_sub_search` 对外提供 OR 并集检索** | — |
+| 简介文本 | ✅ **C1 已修**：`catalog_search` 返回 `description`（`desc_short` 单行截断 300 字），`vibe_sub_catalog` B/C 透出、A 面回填 | — |
+| 完整清单浏览 | ✅ **C1 已提供**：`vibe_sub_search(query, offset, limit, sort)` —— 全量 27,566 条分页，每条带 description/subscribers/posts_90d+volume_measured/stock/tier/delivered/listed | app 端接这个工具 |
+| 真实体量 | ⚠️ `posts_90d` 全 -1；`num_posts` 是累计值（差 3 个数量级） | 回填 `posts_90d`（容量规划 C2）；回填前 UI 按 `volume_measured=false` 标注"体量未实测" |
 | 取货状态 | ✅ `vibe_sub_list_update` 已返 `pull_state: queued/fetching/fetched` + `in_pool/needs_pull` | app 显示 + 进度百分比 |
 
 ### 14.3 app UI（放在「词表 / Sub」tab，词表区下方）

@@ -271,7 +271,7 @@
 
 | 阶段 | 内容 | 可验证结果 |
 |---|---|---|
-| **C1 接口补字段**（今天，零风险） | `catalog_search` 返回 `public_description`/`subscribers`；`vibe_sub_catalog` 透出 `description`；文档同步 | app/agent 能拿到简介做"按介绍搜索" |
+| **C1 接口补字段** ✅ **已完成（2026-09-11）** | `catalog_search` 返回 `public_description`（新增 `desc_short` 截断成一行）；`vibe_sub_catalog` B/C 候选透出 `description`，A 面回填（A 面来自 lead_pool，无 catalog 字段）；新增只读工具 **`vibe_sub_search(query, offset, limit, sort)`** = 目录面（名称+简介 OR 并集检索、全量 27,566 条分页、每条带 description/subscribers/posts_90d+volume_measured/stock/tier/delivered/listed） | 生产已部署（`mcp-server` 重启无错，`tools/list` 33 工具）；服务端实测：`vibe_sub_catalog(query='shav')` 带简介 ✓；`vibe_sub_search(query='dog walking')` total=240 ✓；分页位移正确（total=27,566）✓；A 面 4/5 带简介 ✓。提交 `7cad2e1` |
 | **C2 体量回填** | P0 目录体检：27,566 sub 各 1 请求 → 回填 `posts_90d`/`fetched`，入池最新 100 帖 | 目录有真实体量；`vibe_sub_catalog` 排序可信；app 可显示"预计取货时间" |
 | **C3 全量浅池** | P1 按封顶口径补齐 L0；`TICK_BATCH` 提到 60；tick 按价值排序 | 27.5k sub 库内可搜；任意产品秒出结果 |
 | **C4 深池 + 稳态分层** | P2 深池（清单引用/交付命中）；稳态分层频率（hot/warm/tail）；观测打点 | 请求/小时稳定在 2,000 以内；热门 sub 新鲜度 ≤1h |
@@ -281,6 +281,30 @@
 ---
 
 ## 5. 风险与不做
+
+### 5.0 部署链路与两个操作教训（2026-09-11 实测记录）
+
+**权威源更正**：服务端跑的是 `/opt/vibedollar/vibedollar_v2/mcp_server.py`
+（`systemd` ExecStart 实证），其 md5 与仓库 `vibedollar_v2/mcp_server.py` 一致。
+仓库根目录的 `_srv_mcp.py`（104 KB vs 151 KB）**已过时且服务器上没有** ——
+`docs/backend-data-service-architecture.md` §3 里"编辑源 = `_srv_mcp.py`"的说法作废，
+**改服务端代码一律改 `vibedollar_v2/mcp_server.py`**。
+
+**部署流程（本次实际执行）**：服务端 `cp` 备份 → `scp` 上传 → **双端 md5 校验** →
+**先跑功能自检（此期间服务仍用旧代码，失败可原地回滚）** → `systemctl restart mcp-server`
+→ `tools/list` 公网验证。CI 只部署 `site/`，**不部署服务端 Python**。
+
+**教训 1：杀 psql 客户端 ≠ 取消查询。** 我一条临时容量查询没加 `statement_timeout`，
+跑飞后 89% CPU 持续 **54 分钟**；我只 kill 了 psql 客户端进程，PG 后端仍在跑并持锁，
+导致后续每个新进程 `post_store._conn()` 的 DDL（`ALTER TABLE post_store ADD COLUMN
+IF NOT EXISTS pid`）全部排队等待（实测 5 个进程卡住，最长 12 分钟）。
+**`pg_cancel_backend(pid)` 一执行，全部立即清空。**
+规矩：① 临时 SQL 一律带 `SET statement_timeout='60s'`；② 取消查询用
+`pg_cancel_backend` / `pg_terminate_backend`，不要只杀客户端。
+
+**教训 2：临时查询要写对语义。** 多词检索必须把每个词的 `(name LIKE ? OR desc LIKE ?)`
+用 **OR** 连起来再与基础过滤 `AND`；我第一版写成逐条 `AND`（=要求同时含所有词）→
+返回 0 行，白排查了一轮。生产实现 `vibe_sub_search` 用的是正确的 OR 并集（实测 total=240）。
 
 **风险**
 1. **体量外推有偏**：分桶均值来自我们已入池的 1,146 个 sub（约 4%），是**当前拉取策略的产出**，不是 Reddit 真实体量；`max_90d`（如 SideProject 20,903）说明长尾很陡。→ 缓解：**封顶即控制变量**；P0 体检后可用真实数据重算。
