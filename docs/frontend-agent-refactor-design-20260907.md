@@ -1,5 +1,13 @@
 # vibedollar Agent 化设计 v2：感知→思考→行动闭环 + 供给决策归 agent（2026-09-07，v2.1 修订 2026-09-08）
 
+> ⚠️ **前端化那一段已被 2026-09-11 决策取代**：本文 §0 的「前端化（最后）— 浏览器运行时
+> （Agent 循环内核）」与 §8「前端代码结构」**不再执行** —— app 端不承载 agent 循环，
+> 改为「数据 UI + 人工判定/调整」（人工判定与 agent 同一契约，人评分值带 60/1，零 LLM）。
+> 见 `docs/app-data-ui-refactor-design-20260911.md`。
+> **本文其余内容仍然有效**：领域层（vibedollar-skill 的判据/工具/prompt/决策表/健康语义）、
+> 「供给决策归 agent」、§6/§7 的后端供给工具（vibe_search_probe / vibe_supply_status /
+> vibe_expand_sub / vibe_widen_pool / sub_catalog 月度刷新）与宿主 agent 驱动模式。
+
 > 用户裁决链：①"缝缝补补不行，要重构为真正 agent（观察→思考→行动→观察→重复）"
 > ②"承诺线作为核心目标驱动有问题——第一天存量匹配量最大，之后只剩增量小流，日线判据失真"
 > ③"后端能力是否限制 agent？也许直接开放搜索/sub 拉取、post_store 由 agent 驱动才是好主意"

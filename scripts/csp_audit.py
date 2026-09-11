@@ -101,8 +101,9 @@ def main() -> int:
     print(f"    <style> 块 {blocks}, HTML style= {attrs}, JS 模板串 style= {js_attrs}"
           + ("  [OK]" if blocks + attrs + js_attrs == 0 else "  [FAIL]"))
 
-    print("\n提示: 若站点支持用户自定义 endpoint (app.html#engCustomUrl), connect-src 需要放行对应"
-          "\n      scheme/host, 否则该功能会静默失效。")
+    print("\n提示: app.html 自 2026-09-11 起不再由浏览器直连第三方 LLM (评分引擎配置区已移除),"
+          "\n      因此 connect-src 只需放行自家 MCP (https://mcp.vibedollar.net) 与同源;"
+          "\n      若将来重新引入用户自定义 endpoint, 记得同步放行对应 scheme/host。")
     # 退出码: 任一类内联形态 > 0 → 非 0 (供 CI 当不变式检查; 与输出语言无关)
     problems = []
     if exec_total:

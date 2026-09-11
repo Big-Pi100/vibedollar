@@ -1,7 +1,11 @@
 /**
  * 交互回归测试（静态快照覆盖不到 JS 动态切换）:
  *   1. pricing: Global/China 选项卡点击后对应面板可见
- *   2. app: 无 key 时认证侧栏 #sideAuth 应可见（CSP 外置曾把它永久隐藏）
+ *   2. app（未登录）: 认证侧栏 #sideAuth 应可见（CSP 外置曾把它永久隐藏）；
+ *      并断言 2026-09-11 定位重构后**评分引擎卡/自动队列卡/管道进度日志都已移除**
+ *   2b. app（带真 key，可选）: 左栏可见、五个工作台 tab 齐备、接入引导卡含填好 key 的
+ *      mcpServers 配置、打开订阅默认落在「待评分」、五个 tab 可切换。
+ *      **绝不点击「领取一批」** —— 领取即计费，回归测试不花额度。
  *   3. account: 带真实 key 应显示出 key 面板与用量表（走 MCP 真接口）
  *   4. upgrade-success?plan=pro: 套餐徽章应可见
  *
@@ -82,12 +86,76 @@ function check(name, ok, detail) { results.push({ name, ok: !!ok, detail }); con
     check('pricing 无 CSP 违规', p.violations.length === 0, JSON.stringify(p.violations.slice(0, 2)));
     await p.close();
 
-    // 2) app 认证侧栏
+    // 2) app: 未登录认证侧栏 + 2026-09-11 定位重构 (数据 UI + 人工判定)
+    //    注意: 不点「领取一批」—— 领取即计费, 回归测试绝不花额度
     p = await openPage('https://vibedollar.net/app.html');
     state = await p.eval(`(function(){var a=document.getElementById('sideAuth');return JSON.stringify({display:getComputedStyle(a).display, cls:a.className})})()`);
     check('app 无 key 时认证侧栏可见', safeParse(state).display !== 'none', state);
+    check('app 已移除评分引擎卡 (#sideEng)', (await p.eval(`!document.getElementById('sideEng')`)) === true, 'absent');
+    check('app 已移除自动队列卡 (#sideQueue)', (await p.eval(`!document.getElementById('sideQueue')`)) === true, 'absent');
+    check('app 已移除管道进度/日志 (#engProg/#engLog)',
+      (await p.eval(`!document.getElementById('engProg') && !document.getElementById('engLog')`)) === true, 'absent');
     check('app 无 CSP 违规', p.violations.length === 0, JSON.stringify(p.violations.slice(0, 2)));
+    check('app 无 JS 异常', p.errors.length === 0, JSON.stringify(p.errors.slice(0, 2)));
     await p.close();
+
+    // 2b) app 登录后: 数据 UI + 人工判定 tab + 接入引导
+    if (KEY) {
+      p = await openPage('https://vibedollar.net/app.html',
+        `try{sessionStorage.setItem('vibedollar_api_key', ${JSON.stringify(KEY)});}catch(e){}`);
+      await sleep(4500);
+      state = await p.eval(`(function(){
+        var tabs=['wbTabPending','wbTabRelated','wbTabRecycle','wbTabKw','wbTabSd'];
+        var pre=document.getElementById('onCfgPre');
+        var sm=document.getElementById('sideMain');
+        return JSON.stringify({
+          sideMain: sm?getComputedStyle(sm).display:null,
+          tabs: tabs.filter(function(t){return !!document.getElementById(t)}).length,
+          onboard: !!document.getElementById('onboardBody'),
+          cfg: pre?pre.textContent.slice(0,300):'',
+          subs: document.querySelectorAll('#subList .subnav-item').length
+        })})()`);
+      const s2 = safeParse(state);
+      check('app 登录后左栏可见', s2.sideMain !== 'none' && s2.sideMain !== null, state.slice(0, 120));
+      check('app 工作台五个 tab 齐备', s2.tabs === 5, 'tabs=' + s2.tabs);
+      check('接入引导卡存在', s2.onboard === true, 'onboardBody');
+      check('接入引导含填好 key 的 mcpServers 配置',
+        /mcpServers/.test(s2.cfg) && /Authorization/.test(s2.cfg), s2.cfg.slice(0, 60));
+      if (s2.subs > 0) {
+        await p.eval(`document.querySelector('#subList .subnav-item').click()`);
+        await sleep(3000);
+        state = await p.eval(`(function(){
+          var pane=document.getElementById('pending-pane');
+          return JSON.stringify({
+            pendingOn: pane?pane.classList.contains('on'):false,
+            head: !!document.querySelector('.pend-hd'),
+            claim: !!document.getElementById('pend-claim'),
+            refresh: !!document.getElementById('pend-refresh'),
+            submit: !!document.getElementById('pend-submit'),
+            prod: (document.querySelector('.wbtop .product')||{}).textContent||''
+          })})()`);
+        const s3 = safeParse(state);
+        check('打开订阅默认落在「待评分」', s3.pendingOn === true && s3.head === true, state.slice(0, 140));
+        check('待评分面板有 领取/刷新 按钮', s3.claim && s3.refresh, 'claim=' + s3.claim);
+        for (const t of ['related', 'recycle', 'kw', 'sd']) {
+          const btn = 'wbTab' + t.charAt(0).toUpperCase() + t.slice(1);
+          await p.eval(`document.getElementById('${btn}').click()`);
+          await sleep(700);
+          const on = await p.eval(`(function(){var x=document.getElementById('${t}-pane');return x?x.classList.contains('on'):null})()`);
+          check('切到 ' + t + ' tab 生效', on === true, 'on=' + on);
+        }
+        await p.eval(`document.getElementById('wbTabPending').click()`);
+        await sleep(400);
+        console.log('     opened sub: ' + String(s3.prod).slice(0, 40));
+      } else {
+        check('app 打开订阅（跳过: 该账号无订阅）', false, 'no subscriptions');
+      }
+      check('app 登录后无 CSP 违规', p.violations.length === 0, JSON.stringify(p.violations.slice(0, 2)));
+      check('app 登录后无 JS 异常', p.errors.length === 0, JSON.stringify(p.errors.slice(0, 2)));
+      await p.close();
+    } else {
+      check('app 登录后检查（跳过: 未提供 key 文件）', false, 'no key');
+    }
 
     // 3) account 带真实 key
     if (KEY) {

@@ -1,15 +1,19 @@
 /**
- * vibedollar App — 产品描述 → 客户线索 自动筛选管道 (2026-09-06 重构)。
+ * vibedollar App — 数据 UI + 人工判定/调整 (2026-09-11 定位重构)。
  *
- * 架构: 纯前端零后端改动 — 直连 MCP (mcp.vibedollar.net/mcp)。
- *   订阅后台积累候选 (lead_pool) → 工作台自动管道: 领取 → 用户评分引擎
- *   (自带 LLM key, 前端直连, prompt 可改) 自动分流:
- *     relevant   → vibe_submit_score 自动提交 (仅回传判定, 不产生费用) → 相关线索 tab
- *     irrelevant → 同样自动提交 rejected    → 回收 tab (可恢复)
- *   自动流水线: 领一批评一批, 批到池空/配额停。
+ * 架构: 数据层 + agent 服务。**app 端零 LLM、零编排** —
+ *   候选由服务端持续积累 (lead_pool); 判定者有两种, 走同一套契约与同一把闸门:
+ *     agent(LLM): vibe_leads → 自己的判据评分 → vibe_submit_score
+ *     人(app):    vibe_leads → 看正文点相关/无关 → vibe_submit_score (60 / 1)
+ *   谁先领谁判, 服务端保证不重复领取/不重复评分 (见 docs/app-data-ui-refactor-design-20260911.md §4)。
  *
- * 后端契约: vibe_leads 领取即 sent (闸门); vibe_submit_score 只受理 sent;
- *   vibe_recover_lead (2026-09-06 新增) 把 rejected 恢复回 sent 重评。
+ * app 端职责: ① 展示产出 (交付/回收/词表命中/健康/优化历史/余额)
+ *            ② 人工判定 (待评分 tab: 领取 → 标记 → 提交)
+ *            ③ 人工调整口径 (供需四段 / 词表) 与结果标记 (valid/invalid/contacted / 退回重评)
+ *            ④ 接入引导 (装 skill + 填好 key 的 MCP 配置)
+ *
+ * 计费: 领取即计费 (vibe_leads, 按首次领取条目); 评分/标记免费。
+ *   领取后 7 天未判 → 后端置 expired (不退款、不再重发) → UI 常驻提示剩余天数。
  */
 (function () {
   'use strict';
@@ -22,6 +26,7 @@
 
   var state = {
     apiKey: '',
+    pending: {},         // [subId] -> {leads:[…待判定], marks:{id:{verdict,reason}}} (人工判定草稿)
     balance: null,
     subs: [],
     subTimer: null,
@@ -237,7 +242,6 @@
         // 客户端预算估算剩余; 多标签/外部占用 → 整窗
         var rw = qWaitMs(qIsScore(name) ? 'score' : 'ui');
         if (rw <= 0) rw = mcpRateWaitFromErr(msg) || MCP_RATE_WINDOW_MS;
-        engLogLine('err', T('eng.rateWait', { s: Math.ceil(rw / 1000) }));
         await sleep(rw);
         return mcpCallOnce(name, args, retry + 1);
       }
@@ -259,9 +263,12 @@
       ['sub-desc-hint', 'sub.descHint'], ['sub-comp-lbl', 'sub.competitorKw'],
       ['sub-create', 'sub.create'], ['sideEyebrow', 'side.eyebrow'],
       ['sideNew', 'side.new'], ['sideLogout', 'top.logout'],
-      ['subEmptyTitle', 'sub.empty'], ['wbTabRelatedLbl', 'wb.tabRelated'],
+      ['subEmptyTitle', 'sub.empty'],
+      ['wbTabPendingLbl', 'wb.tabPending'],
+      ['wbTabRelatedLbl', 'wb.tabRelated'],
       ['wbTabRecycleLbl', 'wb.tabRecycle'],
       ['wbTabKwLbl', 'wb.tabKw'], ['wbTabSdLbl', 'wb.tabSd'],
+      ['onboardTitle', 'on.title'],
       ['sideHealthLbl', 'health.nav'], ['sideHealthMeta', 'health.navMeta'],
       ['healthTitle', 'health.title'], ['healthDesc', 'health.desc'],
     ];
@@ -278,9 +285,7 @@
     applyLang();
     if (state.curSub) {
       renderWorkbenchHead();
-      engRender(); // 语言切换后刷新引擎卡动态文案 (2026-09-06 审阅轻微项)
-      if (wbTab === 'related') renderRelatedPane();
-      else renderRecyclePane();
+      rerenderWbPane();
     }
     var hv = $('view-health');
     if (hv && hv.classList.contains('on')) renderHealth();
@@ -400,9 +405,9 @@
         renderSubs();
         renderTopStats();
         startSubTimer();
-        // 2026-09-07: 登录即加载全局 LLM 引擎配置 (localStorage) + 渲染左栏状态
-        engLoadCfg();
-        renderSideEng();
+        // 2026-09-11 (app 端去 LLM): 清掉旧版遗留在浏览器里的第三方 LLM key
+        engCfgPurge();
+        renderOnboard();
       });
     }).catch(function (err) {
       showView('auth');
@@ -437,8 +442,6 @@
   }
 
   function logout() {
-    eng.stopReq = true;
-    qStop(); // 2026-09-06 队列: 登出即停
     state.apiKey = '';
     state.subs = [];
     state.curSub = null;
@@ -446,15 +449,17 @@
     // 2026-09-06 A: 换账号须清工作台缓存 (subId 全局唯一但防串号残留)
     state.wbCache = {};
     state.kwCache = {};
+    state.pending = {};
     stopSubTimer();
     try {
       sessionStorage.removeItem(KEY_STORAGE);
       sessionStorage.removeItem(DASH_CACHE_KEY);
       // 2026-09-06 B: 清本账号工作台缓存持久化 (前缀 v = vibedollar_wbc_)
+      // 2026-09-11: 同时清待评分本地清单 (vibedollar_pend_ — 属于本账号的判定草稿)
       var rem = [];
       for (var i = 0; i < sessionStorage.length; i++) {
         var k = sessionStorage.key(i);
-        if (k && k.indexOf('vibedollar_wbc_') === 0) rem.push(k);
+        if (k && (k.indexOf('vibedollar_wbc_') === 0 || k.indexOf('vibedollar_pend_') === 0)) rem.push(k);
       }
       rem.forEach(function (k) { sessionStorage.removeItem(k); });
     } catch (e) { /* ignore */ }
@@ -473,7 +478,7 @@
         state.loadError = false;
         // 2026-09-06 队列 (Q5): list_subs 库存 → 每订阅 stats 缓存 (开订阅零拉取)
         state.subs.forEach(function (x) {
-          if (x.stats) qStoreStats(x.id, x.stats);
+          if (x.stats) storeSubStats(x.id, x.stats);
         });
         storeDashCache();
         renderSubs();
@@ -557,12 +562,6 @@
       setMsg('sub-msg', T('sub.descTooShort'), true);
       return;
     }
-    // 2026-09-08 F7 (无 key 策略): 评分/供需/词表全走用户 LLM — 无引擎配置
-    // 建了订阅也是空转 (无词可搜/无供需可判), 先引导配置引擎
-    if (!(eng.cfg && eng.cfg.key)) {
-      setMsg('sub-msg', T('sub.needEng'), true);
-      return;
-    }
     clearMsg('sub-msg');
     var btn = $('sub-create');
     busy(btn, true, T('sub.creating'));
@@ -580,19 +579,9 @@
         state.subTimer = setInterval(function () {
           if (!state.curSub) loadSubs(true);
         }, POLL_ANALYZE_MS);
-        // 2026-09-08 F7b: 建好后自动补齐供需/初始词 (编排器 — 缺啥补啥)
-        var fresh = null;
-        state.subs.forEach(function (x) {
-          if (x.id === r.subscription_id) fresh = x;
-        });
-        if (fresh) {
-          toast(T('orch.creating'), 'ok');
-          orchestrate(fresh).then(function (o) {
-            if (o && (o.sd || o.kw)) {
-              toast(T('orch.ready'), 'ok');
-            }
-          });
-        }
+        // 2026-09-11 (app 端去 LLM): 不再自动补供需/初词 — 空词表靠 agent 或人工补
+        // (引导: 订阅导航/词表 tab 会提示; 人可手动加词, agent 走 vibe_keyword_add_batch)
+        toast(T('sub.createdNext'), 'ok');
       } else {
         var e = (r && r.error) || (r && r.error_en) || T('common.error');
         setMsg('sub-msg', esc(e), true);
@@ -605,95 +594,6 @@
     } finally {
       busy(btn, false);
     }
-  }
-
-  // ═══════════════════════════════════════════════════════
-  // 评分引擎 (用户自有 LLM key — 2026-09-05, 全自动管道)
-  // 设计: key + prompt 只存本浏览器 (sessionStorage); 前端直连用户
-  // 自己的 LLM 厂商; 评分结果经 vibe_submit_score 自动回传 —
-  //   relevant → delivered (免费) / irrelevant → rejected (回收可恢复)
-  //   2026-09-10 计费定稿: 计费点是"领取"(vibe_leads), 评分/判定不产生费用
-  // ═══════════════════════════════════════════════════════
-  var ENG_KEY = 'vibedollar_eng_cfg';
-  var eng = {
-    cfg: null,       // {provider,key,model,url,proto,prompt}
-    running: false,
-    stopReq: false,  // Pause 请求 — 批间检查
-  };
-
-  // ── 评分请求组装 (2026-09-06 用户定稿 v3) ────────────
-  //   SYS_CORE 固定契约 (代码内, 不可编辑 — 评分标准 + 输出格式与
-  //     engHandleResp 解析 / vibe_submit_score 回传绑定)
-  //   + [SUPPLY/DEMAND STRUCTURE] 动态注入 (sd_json 供需四段 — 唯一用户编辑面,
-  //     工作台配置区四段文本 → vibe_sd_update 存后端)
-  // 2026-09-06 (管线质量闭环 — 对齐营销判真 _JUDGE_SYS 语义): 原版把
-  // "shows off / actively building / shares experience" 全判相关 → 广告战绩
-  // 炫耀帖 ($70k ROAS 实据)、成熟卖家秀、竞品自荐涌入 delivered。改为信号
-  // 判定: 只有"正在挣扎/主动求方案"(抱怨痛点/求推荐/找替代/问怎么做) 才算
-  // 潜在客户; 纯分享/晒成果/广告/竞品自荐 → 低分 (与 lead_judge_sync 同口径)。
-  var ENG_SYS_CORE =
-    'You are a customer-research analyst. Given a product\'s supply/demand ' +
-    'structure and a Reddit post, judge in three steps:\n' +
-    'STEP 1 - Is the AUTHOR actively in the DEMAND-SIDE struggle RIGHT NOW? ' +
-    'They are if the post expresses an unsolved need or active search: ' +
-    'complaining about the pain, asking how to solve it, asking for ' +
-    'recommendations, comparing alternatives, saying they tried things and ' +
-    'they failed, or explicitly looking for a tool/service. Being merely ' +
-    'IN the demand-side audience is NOT enough — the post must show current ' +
-    'struggle or active seeking.\n' +
-    'STEP 2 - Can this product\'s supply satisfy that need? Is the author\'s ' +
-    'concrete situation exactly the scenario the product serves?\n' +
-    'STEP 3 - Score.\n\n' +
-    'RELEVANT (author actively struggling/seeking — potential customer), even if ' +
-    'the post never mentions the product:\n' +
-    '- complaint about the pain the product solves\n' +
-    '- asking for advice/recommendations/tools to solve it\n' +
-    '- comparing alternatives or saying current solution is too expensive/hard\n' +
-    'NOT RELEVANT (mark 0-29 or 30-59):\n' +
-    '- pure sharing / show-off: bragging about sales, ROAS, ad spend results, ' +
-    'growth numbers ("$70k in sales", "$817k ROAS", "my app passed 3,500 users", ' +
-    '"website went 78 to 8018 clicks") — author already has a working system, ' +
-    'not an active buyer\n' +
-    '- story/experience sharing with no current need (how I got customers, my journey)\n' +
-    '- author BUILDING/selling a competing or similar tool (they are a peer, not a buyer)\n' +
-    '- advertising, job posts, news, politics, pure entertainment\n' +
-    '- tangential audience only (seeking community/emotional support, no need expressed)\n\n' +
-    'SCORING (fixed, maps to billing by verdict):\n' +
-    '  85-100 = active struggle + concrete need/ask expressed (strong prospect)\n' +
-    '  60-84  = clearly in the struggle and seeking, need slightly implicit\n' +
-    '  30-59  = borderline/tangential (some fit but no clear active need)\n' +
-    '  0-29   = not relevant (sharing/show-off/ads/competitor/tangential)\n\n' +
-    'OUTPUT (fixed contract — must not change):\n' +
-    'Reply ONLY with a JSON array, one object per post, in the same order:\n' +
-    '[{"verdict":"relevant|irrelevant","score":0-100,"reason":"one short line explaining author-prospect fit"}]';
-
-  // ── LLM 引擎全局配置 (2026-09-07 用户: 全局配置放左栏 + 本地持久化) ──
-  // key/provider/model 与订阅无关 → 存 localStorage (刷新/重开不丢,
-  // 不上传云端); 供需四段仍 per-subscription 存后端。
-  // 迁移: 旧 sessionStorage 配置 → localStorage (登录后不再重填)
-  function engLoadCfg() {
-    var raw = null;
-    try {
-      raw = localStorage.getItem(ENG_KEY);
-      if (!raw) raw = sessionStorage.getItem(ENG_KEY); // 旧会话迁移
-    } catch (e) { /* ignore */ }
-    try {
-      if (raw) eng.cfg = JSON.parse(raw);
-    } catch (e) { eng.cfg = null; }
-    // prompt 字段废弃 (供需是唯一编辑面) — 清理残留
-    if (eng.cfg && eng.cfg.prompt) {
-      delete eng.cfg.prompt;
-      engSaveCfg(eng.cfg);
-    }
-    // 迁移后清 sessionStorage 旧键
-    try {
-      if (sessionStorage.getItem(ENG_KEY)) sessionStorage.removeItem(ENG_KEY);
-    } catch (e) { /* ignore */ }
-    return eng.cfg;
-  }
-  function engSaveCfg(c) {
-    eng.cfg = c;
-    try { localStorage.setItem(ENG_KEY, JSON.stringify(c)); } catch (e) { /* ignore */ }
   }
 
   // ── 供需四段 (用户唯一编辑面 — 配置区填充/读取) ──────
@@ -746,235 +646,18 @@
     }
   }
 
-  // ── 厂商预设表 (2026-09-05, 源自 pi-ai 厂商图谱 — 单 API key 可浏览器直连) ──
-  // proto: openai = chat/completions (Bearer) / anthropic = messages (x-api-key)
-  //        google = generateContent (x-goog-api-key)
-  var ENG_PROVIDERS = [
-    // OpenAI 兼容系 (Bearer, POST {base}/chat/completions)
-    { id: 'deepseek', name: 'DeepSeek', proto: 'openai', url: 'https://api.deepseek.com', model: 'deepseek-chat' },
-    { id: 'openai', name: 'OpenAI', proto: 'openai', url: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
-    { id: 'moonshot', name: 'Moonshot (Kimi)', proto: 'openai', url: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k' },
-    { id: 'qwen', name: 'Qwen (通义千问)', proto: 'openai', url: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus' },
-    { id: 'zai', name: 'Z.ai (智谱 GLM)', proto: 'openai', url: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash' },
-    { id: 'groq', name: 'Groq', proto: 'openai', url: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
-    { id: 'openrouter', name: 'OpenRouter (聚合)', proto: 'openai', url: 'https://openrouter.ai/api/v1', model: 'deepseek/deepseek-chat' },
-    { id: 'xai', name: 'xAI (Grok)', proto: 'openai', url: 'https://api.x.ai/v1', model: 'grok-beta' },
-    { id: 'together', name: 'Together', proto: 'openai', url: 'https://api.together.ai/v1', model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' },
-    { id: 'cerebras', name: 'Cerebras', proto: 'openai', url: 'https://api.cerebras.ai/v1', model: 'llama3.1-8b' },
-    { id: 'fireworks', name: 'Fireworks', proto: 'openai', url: 'https://api.fireworks.ai/inference/v1', model: 'accounts/fireworks/models/llama-v3p1-70b-instruct' },
-    { id: 'mistral', name: 'Mistral', proto: 'openai', url: 'https://api.mistral.ai/v1', model: 'mistral-small-latest' },
-    { id: 'nvidia', name: 'NVIDIA NIM', proto: 'openai', url: 'https://integrate.api.nvidia.com/v1', model: 'meta/llama-3.1-8b-instruct' },
-    { id: 'huggingface', name: 'HuggingFace (OpenAI)', proto: 'openai', url: 'https://router.huggingface.co/v1', model: 'meta-llama/Llama-3.3-70B-Instruct' },
-    { id: 'xiaomi', name: 'Xiaomi MiMo', proto: 'openai', url: 'https://api.xiaomimimo.com/v1', model: 'MiMo-7B-RL' },
-    { id: 'baseten', name: 'Baseten', proto: 'openai', url: 'https://inference.baseten.co/v1', model: 'meta-llama/Llama-3.1-405B-Instruct' },
-    { id: 'antling', name: 'Ant Ling', proto: 'openai', url: 'https://api.ant-ling.com/v1', model: 'glm-4.5-air' },
-    // Anthropic messages 系 (x-api-key + anthropic-version header)
-    { id: 'anthropic', name: 'Anthropic (Claude)', proto: 'anthropic', url: 'https://api.anthropic.com/v1/messages', model: 'claude-3-5-haiku-latest' },
-    { id: 'minimax', name: 'MiniMax', proto: 'anthropic', url: 'https://api.minimax.io/anthropic', model: 'MiniMax-M1-80k' },
-    { id: 'vercel', name: 'Vercel AI Gateway', proto: 'anthropic', url: 'https://ai-gateway.vercel.sh/v1', model: 'claude-3-5-haiku-latest' },
-    // Google (x-goog-api-key)
-    { id: 'gemini', name: 'Google Gemini', proto: 'google', url: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.0-flash' },
-  ];
-  function engProviderById(id) {
-    for (var i = 0; i < ENG_PROVIDERS.length; i++) {
-      if (ENG_PROVIDERS[i].id === id) return ENG_PROVIDERS[i];
-    }
-    return ENG_PROVIDERS[0];
-  }
-  function provIsPreset(id) {
-    for (var i = 0; i < ENG_PROVIDERS.length; i++) {
-      if (ENG_PROVIDERS[i].id === id) return true;
-    }
-    return false;
-  }
-  function engPopulateProviders(selected) {
-    var sel = $('engProvider');
-    if (!sel) return;
-    var groups = [
-      ['openai', 'OpenAI-compatible'],
-      ['anthropic', 'Anthropic messages'],
-      ['google', 'Google'],
-    ];
-    var html = '';
-    for (var g = 0; g < groups.length; g++) {
-      var gid = groups[g][0], glbl = groups[g][1];
-      var opts = '';
-      for (var i = 0; i < ENG_PROVIDERS.length; i++) {
-        if (ENG_PROVIDERS[i].proto === gid) {
-          opts += '<option value="' + ENG_PROVIDERS[i].id + '">' +
-            esc(ENG_PROVIDERS[i].name) + '</option>';
-        }
-      }
-      html += '<optgroup label="' + esc(glbl) + '">' + opts + '</optgroup>';
-    }
-    html += '<optgroup label="Other"><option value="custom">Custom (OpenAI-compatible, manual URL)</option></optgroup>';
-    sel.innerHTML = html;
-    var cur = selected || (eng.cfg ? eng.cfg.provider : 'deepseek');
-    sel.value = ENG_PROVIDERS.some(function (p) { return p.id === cur; }) || cur === 'custom' ? cur : 'deepseek';
-    syncEngFields(sel.value);
-  }
-  function engProviderMeta(prov) {
-    if (prov === 'custom' || prov === 'openai' || prov === 'deepseek') {
-      var p = engProviderById(prov === 'custom' ? 'openai' : prov);
-      return { id: p.id, url: p.url, model: p.model, proto: p.proto, name: p.name };
-    }
-    var pp = engProviderById(prov);
-    return { id: pp.id, url: pp.url, model: pp.model, proto: pp.proto, name: pp.name };
-  }
-  function syncEngFields(prov) {
-    var isCustom = prov === 'custom';
-    var ml = $('engModelLbl'), cl = $('engCustomUrlLbl');
-    if (ml) ml.style.display = isCustom ? 'none' : '';
-    if (cl) cl.style.display = isCustom ? '' : 'none';
-    if (!isCustom) {
-      var pm = engProviderMeta(prov);
-      var m = $('engModel');
-      if (m) m.value = pm.model;
-    } else {
-      var mc = $('engModel');
-      if (mc && !mc.value) mc.value = 'gpt-4o-mini';
-    }
-  }
-
-  function engLogLine(cls, txt) {
-    var el = $('engLog');
-    if (!el) return;
-    el.style.display = '';
-    var d = document.createElement('div');
-    d.className = cls || '';
-    d.textContent = txt;
-    el.appendChild(d);
-    el.scrollTop = el.scrollHeight;
-  }
-  function engLogClear() {
-    var el = $('engLog');
-    if (el) { el.innerHTML = ''; el.style.display = 'none'; }
-  }
-  function engSetProg(done, total) {
-    var fill = $('engBarFill'), btxt = $('engBarTxt'), prog = $('engProg');
-    if (!fill || !btxt) return;
-    if (prog) prog.style.display = '';
-    var pct = total > 0 ? Math.round(100 * done / total) : 0;
-    fill.style.width = pct + '%';
-    btxt.textContent = done + ' / ' + total;
-  }
-  function engHideProg() {
-    var prog = $('engProg');
-    if (prog) prog.style.display = 'none';
-  }
-
-  // 引擎/运行状态 → 顶栏 (2026-09-08: 运行控制在 wbHead; 无独立引擎卡)
-  function engRender() {
-    refreshWbTopCtl();
-    renderSideEng();
-  }
-  // 2026-09-06: 运行状态/控制已移入侧栏队列块 — 此函数仅收尾 (进度条隐藏)
-  function refreshWbTopCtl() {
-    var prog = $('engProg');
-    if (prog) prog.style.display = 'none';
-  }
-
-  // 左栏引擎配置 (2026-09-07): 全局 provider/key/model — localStorage 持久
-  function renderSideEng() {
-    var st = $('sideEngSt');
-    if (!st) return;
-    var hasCfg = !!(eng.cfg && eng.cfg.key);
-    if (hasCfg) {
-      var pn = eng.cfg.provider === 'custom' ? 'Custom · ' + esc(eng.cfg.url)
-        : (engProviderById(eng.cfg.provider) || {}).name || eng.cfg.provider;
-      st.textContent = '✓ ' + esc(pn) + ' · ' + esc(eng.cfg.model);
-      st.className = 'side-eng-st ok';
-    } else {
-      st.textContent = T('eng.noSideCfg');
-      st.className = 'side-eng-st';
-    }
-    qRender(); // 2026-09-06 队列: 引擎状态变化联动侧栏队列状态
-  }
-  function toggleSideEng() {
-    var f = $('sideEngForm');
-    if (!f) return;
-    var show = f.style.display !== 'block';
-    f.style.display = show ? 'block' : 'none';
-    if (show) {
-      engPopulateProviders(eng.cfg ? eng.cfg.provider : 'deepseek');
-      var k = $('engKey');
-      if (k) k.value = '';
-      var m = $('engModel');
-      if (m) m.value = (eng.cfg && eng.cfg.model) || '';
-      engRender();
-    }
-  }
-
-  function engBind() {
-    var pv = $('engProvider');
-    if (pv) pv.addEventListener('change', function () { syncEngFields(pv.value); });
-    // 左栏: 保存全局 LLM 引擎配置 (localStorage 持久 — 刷新/重开不丢)
-    var save = $('engSave');
-    if (save) save.addEventListener('click', function () {
-      var prov = $('engProvider').value;
-      var key = ($('engKey').value || '').trim();
-      var model = ($('engModel').value || '').trim();
-      if (!key) { toast(T('eng.noKey'), 'err'); return; }
-      var pm = engProviderMeta(prov);
-      if (prov === 'custom') {
-        var cu = ($('engCustomUrl') && $('engCustomUrl').value || '').trim();
-        if (!cu) { toast(T('eng.noUrl'), 'err'); return; }
-        pm.url = cu;
-        pm.id = 'custom';
-      }
-      engSaveCfg({ provider: pm.id, key: key, model: model || pm.model,
-        url: pm.url, proto: pm.proto || 'openai' });
-      $('engKey').value = '';
-      var f = $('sideEngForm');
-      if (f) f.style.display = 'none';
-      renderSideEng();
-      engRender();
-      toast(T('eng.cfgSaved'), 'ok');
-    });
-    // 左栏 ⚙ 展开/收起
-    var tg = $('sideEngToggle');
-    if (tg) tg.addEventListener('click', toggleSideEng);
-    // 工作台: 保存供需 (per-subscription 判定口径 — 独立于引擎配置)
+  // 工作台: 保存供需 (per-subscription 判定口径 — 人工调整, 与 agent 共用)
+  function bindSdSave() {
     var sdSave = $('engSdSave');
     if (sdSave) sdSave.addEventListener('click', function () {
-      sdSubmit().then(function (ok) {
-        if (state.curSub && state.curSub.sd_json) engRender();
+      sdSubmit().then(function () {
+        if (state.curSub && state.curSub.sd_json) renderWorkbenchHead();
       });
     });
-    // 2026-09-06: 队列开始/暂停在侧栏 (账号级) — 旧顶栏 engGo/engPause/engGoSide 绑定移除
   }
 
-  // ── 账号级评分队列 (2026-09-06 路线1 — docs/account-scoring-queue-design-20260906.md) ──
-  // 取代"管道绑定打开的工作台"策略: 单一全局调度器按限流预算排程, 跨订阅轮流,
-  // 与视图解耦 (UI 读取永不被评分流量抢占窗口)。打开订阅零自动触发。
-  var Q_MUTEX_KEY = 'vibedollar_q_mutex';
-  var Q_MUTEX_MS = 30000;
-  var Q_INV_MIN_MS = 45000;          // 库存刷新最小间隔 (1 list_subs / 45s)
-  var q = {
-    running: false,
-    rr: 0,
-    loopBusy: false,
-    invAt: 0,
-    lastLog: '',
-    lastRes: '',
-  };
-
-  // 评分预算显示 (实际闸口 = mcpCallOnce 内统一 qGate)
-  function qBudget() { return qScoreCap(); }
-
-  // 多标签互斥 (Q3): 30s 内别的标签排程过 → 本标签让位
-  function qMutexOwn() {
-    try {
-      var ts = Number(localStorage.getItem(Q_MUTEX_KEY) || 0);
-      var now = Date.now();
-      if (now - ts < Q_MUTEX_MS) return false;
-      localStorage.setItem(Q_MUTEX_KEY, String(now));
-      return true;
-    } catch (e) { return true; }
-  }
-
-  // 写每订阅统计 (Q5: wbCache[subId].stats — 打开订阅直接用, 零拉取)
-  function qStoreStats(sid, st, at) {
+  // 写每订阅统计 (wbCache[subId].stats — 打开订阅直接用, 零拉取)
+  function storeSubStats(sid, st, at) {
     var e = wbEntry(sid);
     e.stats = {
       new: st && st.new != null ? st.new : (e.stats ? e.stats.new : 0),
@@ -998,259 +681,6 @@
     }
   }
 
-  // 库存刷新: 节流调 list_subs (≤1/45s) → loadSubs 更新订阅 stats/sd (Q5)
-  async function qRefreshInv() {
-    if (Date.now() - q.invAt < Q_INV_MIN_MS) return;
-    try { await loadSubs(true); } catch (e) { /* 降级用旧库存 */ }
-    q.invAt = Date.now();
-  }
-
-  // 有货订阅清单 (实时: state.subs + 队列维护 stats — 不依赖库存刷新时机)
-  function qClaimableSubs() {
-    var out = [];
-    state.subs.forEach(function (s) {
-      if (!s || s.status !== 'active') return;
-      var e = state.wbCache[s.id];
-      var st = (e && e.stats) || s.stats || {};
-      if (((st.new || 0) + (st.sent || 0)) > 0) out.push(s.id);
-    });
-    return out;
-  }
-
-  // 取下一个有货订阅 (round-robin)
-  function qPick() {
-    var ready = qClaimableSubs();
-    if (!ready.length) return null;
-    q.rr = (q.rr + 1) % ready.length;
-    return ready[q.rr];
-  }
-
-  // 为某订阅跑一批: claim → LLM 分批8 (直连不计窗) → submit (预算闸口在
-  // mcpCallOnce 内统一生效 — 本函数不再单独申请)
-  async function qScoreOne(sid) {
-    var s = null;
-    state.subs.forEach(function (x) { if (x.id === sid) s = x; });
-    if (!s || !(eng.cfg && eng.cfg.key)) return { ok: false, empty: true };
-    var claim = await claimBatch(sid);
-    if (!claim) return { ok: false, empty: true };
-    if (claim.stats) { qStoreStats(sid, claim.stats); wbPersist(); } // 2026-09-06 B
-    var batch = claim.batch || [];
-    if (!batch.length) return { ok: true, empty: true, waiting: claim.waiting };
-    // 供需注入用该订阅自己的 sd_json (非当前视图也能评)
-    var sd = null;
-    try { if (s.sd_json) sd = JSON.parse(s.sd_json) || null; } catch (e) { sd = null; }
-    var results = [];
-    var okSc = true;
-    for (var i = 0; i < batch.length && q.running; i += 8) {
-      var chunk = batch.slice(i, i + 8);
-      try {
-        var out = await engCallLLM(chunk, s.product, eng.cfg, sd);
-        if (!out) throw new Error('bad LLM response');
-        for (var k = 0; k < out.length; k++) results.push(out[k]);
-      } catch (e) {
-        okSc = false;
-        break;
-      }
-    }
-    if (!okSc || !results.length) return { ok: false, empty: false };
-    var r = null;
-    try {
-      r = await call('vibe_submit_score', { scores: results });
-    } catch (e) {
-      r = { ok: false, error: (e && e.message) || '' };
-    }
-    if (!r || !r.ok) return { ok: false, empty: false };
-    var relN = r.passed != null ? r.passed : 0;
-    var irrN = r.rejected != null ? r.rejected : 0;
-    var hasErr = r.errors && r.errors.length;
-    if (relN + irrN > 0) {
-      recordRecycle(sid, batch, results, r.errors);       // 缓存无条件写
-      if (relN > 0) appendDeliveredLocal(sid, batch, results);
-      // 队列维护 stats (Q5) — 视图仅当前订阅时同步
-      var e2 = wbEntry(sid);
-      var st2 = e2.stats || { new: 0, sent: 0, delivered: 0, rejected: 0 };
-      st2.sent = Math.max(0, (st2.sent || 0) - (relN + irrN));
-      st2.delivered = (st2.delivered || 0) + relN;
-      st2.rejected = (st2.rejected || 0) + irrN;
-      st2.at = Date.now();
-      e2.stats = st2;
-      if (state.curSub && state.curSub.id === sid) {
-        if (state.curStats) {
-          state.curStats.sent = Math.max(0, (state.curStats.sent || 0) - (relN + irrN));
-          state.curStats.delivered = (state.curStats.delivered || 0) + relN;
-          state.curStats.rejected = (state.curStats.rejected || 0) + irrN;
-        }
-        renderWorkbenchHead();
-      }
-      q.lastRes = T('q.batchRes', { rel: relN, irr: irrN });
-      q.lastLog = q.lastRes;
-    } else {
-      q.lastLog = (hasErr ? T('q.partial') : T('q.noRes'));
-    }
-    return { ok: true, empty: false, hasErr: !!hasErr };
-  }
-
-  // 调度循环: 预算内持续跨订阅吸; 无货 → 低频待命; 暂停/无 key → 退出
-  async function qWorkerLoop() {
-    if (q.loopBusy) return;
-    q.loopBusy = true;
-    try {
-      while (q.running) {
-        if (!(eng.cfg && eng.cfg.key)) { q.lastLog = T('q.noCfg'); q.running = false; break; }
-        await qRefreshInv();                 // ≤1 list_subs / 45s (UI 预算内)
-        var sid = qPick();
-        if (sid == null) {
-          // 无货待命 — 不写互斥 (避免空转标签锁死其他标签)
-          q.lastLog = T('q.idle');
-          qRender();
-          await sleep(20000);
-          continue;
-        }
-        if (!qMutexOwn()) { await sleep(20000); continue; }   // 别标签在跑
-        var res = await qScoreOne(sid);
-        if (q.running) qRender();
-        // 批间节奏 (预算闸口在 mcpCallOnce 内已保证 ≤ 档位/60s — 无需再等窗)
-        await sleep(res && res.hasErr ? 15000 : 1200);
-      }
-    } catch (e) {
-      q.lastLog = T('q.err') + ' — ' + ((e && e.message) || '');
-    } finally {
-      q.loopBusy = false;
-      if (q.running) setTimeout(function () { qWorkerLoop(); }, 1000);
-    }
-  }
-
-  function qStart() {
-    if (!(eng.cfg && eng.cfg.key)) {
-      toast(T('sub.needEng'), 'err');
-      q.lastLog = T('q.noCfg');
-      qRender();
-      return;
-    }
-    q.running = true;
-    eng.running = true;
-    eng.stopReq = false;
-    q.lastLog = T('q.started');
-    qRender();
-    qWorkerLoop();
-  }
-  function qStop() {
-    q.running = false;
-    eng.running = false;
-    q.lastLog = T('q.paused');
-    qRender();
-  }
-  function qToggle() {
-    if (q.running) qStop(); else qStart();
-  }
-
-  // 侧栏 + 头部状态渲染 (P1b)
-  function qRender() {
-    var tg = $('qToggle');
-    if (tg) {
-      tg.textContent = q.running ? T('q.pause') : T('q.start');
-      tg.classList.toggle('on', !!q.running);
-    }
-    var st = $('qStatus');
-    if (st) {
-      var ready = qClaimableSubs();
-      var n = 0;
-      ready.forEach(function (id) {
-        var e = state.wbCache[id];
-        var st2 = (e && e.stats) || {};
-        n += (st2.new || 0) + (st2.sent || 0);
-      });
-      if (q.running) {
-        st.innerHTML = '<span class="qdot on"></span> ' + esc(T('q.running')) +
-          ' · ' + esc(ready.length + ' ' + T('q.subs')) + ' · ' + esc(T('q.need', { n: n })) +
-          ' · ' + esc(qBudget() + '/60s');
-      } else {
-        st.innerHTML = '<span class="qdot"></span> ' + esc(T('q.paused')) +
-          ' · ' + esc(T('q.need', { n: n }));
-      }
-    }
-    var lg = $('qRecent');
-    if (lg) lg.textContent = q.lastLog || '';
-    refreshWbTopCtl(); // 只刷新顶栏运行控制 (勿调 engRender — 防与 renderSideEng 互递归)
-  }
-
-  // 新订阅/供需缺失时的轻量 setup (仅 sd 缺才调 LLM; 词表由 create 流程已补)
-  // 2026-09-06 (管线质量闭环): sd 补完若词表仍空 → 自动 kwInit — 修复
-  // 队列改版 (Q1/G1: 打开零自动编排) 后清理重建/词表耗尽永不自愈的断点
-  // (355 重建实证: sd 生成后词表 0, 无任何代码调 kwInit — orchestrate
-  // 只在 createSub 路径跑一次)。
-  async function qSetupIfNeeded(s) {
-    if (!s || !eng.cfg || !eng.cfg.key) return;
-    // ① 供需缺失 → 生成 (原逻辑)
-    if (!s.sd_json) {
-      try {
-        var tpl = orchPrompts();
-        var p = tpl.sdGen(s.product);
-        var sdObj = await engChatJson(p.sys, p.user, eng.cfg, 1200);
-        if (sdObj && (sdObj.demand_side || sdObj.demand_pain)) {
-          var u = await call('vibe_sd_update', {
-            subscription_id: s.id,
-            supply_side: String(sdObj.supply_side || '').slice(0, 800),
-            demand_side: String(sdObj.demand_side || '').slice(0, 800),
-            core_friction: String(sdObj.core_friction || '').slice(0, 800),
-            demand_pain: String(sdObj.demand_pain || '').slice(0, 800),
-          });
-          if (u && u.ok) {
-            if (state.curSub && state.curSub.id === s.id) {
-              state.curSub.sd_json = JSON.stringify(u.sd_json || {});
-              sdFillForm();
-              engRender();
-            }
-            s.sd_json = JSON.stringify(u.sd_json || {});
-          }
-        }
-      } catch (e) { /* setup 失败不阻塞 */ }
-    }
-    // ② 词表空 → 自动 kwInit (无条件检查 — 清理重建/词表耗尽自愈)
-    // 对齐 orchestrate ②: 需 sd 上下文可用 (缺 sd 且生成失败 → 等下次打开)
-    // 词表状态优先读 kwCache (renderKwMgr 已拉过则零 MCP), 未命中才 call
-    var sd2 = null;
-    try { if (s.sd_json) sd2 = JSON.parse(s.sd_json) || null; } catch (e) { sd2 = null; }
-    if (sd2 && (sd2.demand_side || sd2.demand_pain)) {
-      try {
-        var kwR2 = null;
-        var ce2 = state.kwCache && state.kwCache[s.id];
-        if (ce2 && ce2.ok) kwR2 = ce2.kw;
-        if (!kwR2) {
-          kwR2 = await call('vibe_keywords', { subscription_id: s.id, status: 'all' })
-            .catch(function () { return null; });
-        }
-        var kwRows = (kwR2 && kwR2.ok && kwR2.data && kwR2.data.keywords) || [];
-        var activeKw = kwRows.filter(function (r) { return r.status === 'active'; });
-        if (!activeKw.length) {
-          var tpl2 = orchPrompts();
-          var pk = tpl2.kwInit(s.product, sd2);
-          var kwObj = await engChatJson(pk.sys, pk.user, eng.cfg, 1600);
-          var kws = (kwObj.keywords || []).filter(function (k) {
-            return k && String(k.kw || '').trim();
-          }).slice(0, 14);
-          var kwPayload = kws.map(function (k) {
-            var kt2 = k.kw_type;
-            if (['entity', 'tail', 'competitor', 'comment'].indexOf(kt2) === -1) kt2 = 'tail';
-            return { kw: String(k.kw).trim().slice(0, 120), kw_type: kt2 };
-          });
-          var addedKw = 0;
-          if (kwPayload.length) {
-            var br = await call('vibe_keyword_add_batch', {
-              subscription_id: s.id, keywords: kwPayload, source: 'auto',
-            }).catch(function () { return null; });
-            if (br && br.ok) addedKw = br.added != null ? br.added : 0;
-          }
-          if (addedKw > 0) {
-            kwCacheDrop(s.id);
-            if (state.curSub && state.curSub.id === s.id) {
-              if (wbTab === 'kw') renderKwMgr();
-            }
-          }
-        }
-      } catch (e2) { /* kwInit 失败不阻塞 (下次打开重试) */ }
-    }
-  }
 
 
   // 批内本地补 delivered (relevant 提交后即时上屏)
@@ -1284,31 +714,38 @@
     if (addedAny) wbPersist(); // 2026-09-06 B
   }
 
-  // 领取一批: 返回 {batch:[lead…], stats, locked, waiting} | null
-  async function claimBatch(subId) {
+  // 手动领取一批: 返回 {batch, stats, locked, waiting, exhausted, billing, error} | null
+  // 2026-09-11 (app 端去 LLM): 领取是**计费**动作 — 只由人点「领取一批」(二次确认后)触发。
+  // 被"未评分闸门"(PENDING_LOCK=50) 锁住时后端返回 pending 清单 (含 id/正文, 不计费) —
+  // 那不是错误, 而是**两端共享的待评分队列**, 评完即自动解锁下一批。
+  async function claimBatch(subId, limit) {
     try {
-      var r = await call('vibe_leads', { subscription_id: subId, limit: LEADS_PAGE });
+      var r = await call('vibe_leads', {
+        subscription_id: subId, limit: limit || LEADS_PAGE });
       if (!r || !r.ok) {
-        var errTxt = (r && (r.error || r.error_en)) || T('common.error');
-        engLogLine('err', T('eng.claimFailed') + ' — ' + errTxt);
-        return null;
+        return { error: (r && (r.error || r.error_en)) || T('common.error') };
       }
       var d = r.data || {};
       var posts = d.posts || [];
-      var pending = d.pending || [];
+      var pend = d.pending || [];
       var src = d.source_status || '';
       if (posts.length) {
-        return { batch: posts, stats: d.stats, locked: false, waiting: false };
+        return { batch: posts, stats: d.stats, locked: false, waiting: false,
+                 billing: d.billing || null, poolLeft: d.pool_remaining };
       }
-      if (pending.length) {
-        return { batch: pending, stats: d.stats, locked: true, waiting: false };
+      if (pend.length) {
+        // 已领取未评分 (可能由本端或 agent 领取) — 交还给人工就地评完
+        return { batch: pend, stats: d.stats, locked: true, waiting: false,
+                 pendingCount: d.pending_count || pend.length,
+                 billing: d.billing || null };
       }
       return { batch: [], stats: d.stats, locked: false,
-        waiting: src === 'waiting' || src === 'ok',   // 池真空, 等后台搜索
-        exhausted: src === 'exhausted' };             // 池已清空 (本轮完成)
+               waiting: src === 'waiting' || src === 'ok',   // 池真空, 等后台搜索
+               exhausted: src === 'exhausted',                // 池已清空
+               billing: d.billing || null, poolLeft: d.pool_remaining,
+               message: d.message || '' };
     } catch (e) {
-      engLogLine('err', T('eng.claimFailed') + ' — ' + ((e && e.message) || ''));
-      return null;
+      return { error: (e && e.message) || T('common.error') };
     }
   }
 
@@ -1361,8 +798,8 @@
         renderRecyclePane();
         renderWorkbenchHead();
         wbPersist(); // 2026-09-06 B
-        // 恢复后重新进入闸门 (sent) — 有引擎配置则自动续评
-        if (eng.cfg && eng.cfg.key && !eng.running) qStart();
+        // 恢复到 sent (重新进闸门) → 它已回到「待评分」清单, 由 agent 或人工再判
+        pendSyncFromServer();
       } else {
         var sk = (r && r.skipped && r.skipped[0] && r.skipped[0].err) || '';
         toast(esc(sk || (r && (r.error || r.error_en)) || T('recycle.recoverFail')), 'err');
@@ -1379,728 +816,7 @@
     }
   }
 
-  // LLM fetch 带超时 (2026-09-06 审阅 S2: 厂商挂起 → eng.running 永久 true
-  // 锁死工作台 — 30s 后 AbortController 中断, 走错误分支恢复可操作)
-  var LLM_TIMEOUT_MS = 30000;
-  function engFetch(url, opts) {
-    var ctl = new AbortController();
-    var timer = setTimeout(function () { ctl.abort(); }, LLM_TIMEOUT_MS);
-    opts = opts || {};
-    opts.signal = ctl.signal;
-    return fetch(url, opts).then(function (r) {
-      clearTimeout(timer);
-      return r;
-    }).catch(function (e) {
-      clearTimeout(timer);
-      if (e && e.name === 'AbortError') {
-        throw new Error('LLM timeout (' + (LLM_TIMEOUT_MS / 1000) + 's)');
-      }
-      throw e;
-    });
-  }
-
-  // ── 通用文本 LLM 调用 (2026-09-08 编排器 — 复用引擎三协议链路) ──
-  // 返回纯文本 content (非评分 JSON 数组 — 不绑 ENG_SYS_CORE/engHandleResp)。
-  // 用于 供需生成 / 初始词 / 扩词优化 (F6: SD_GEN/KW_INIT/KW_OPT 模板)。
-  async function engChatText(system, user, cfg, maxTokens) {
-    if (!cfg || !cfg.key) throw new Error('no engine cfg');
-    var prov = engProviderById(cfg.provider) || { proto: 'openai', url: cfg.url, model: cfg.model, name: cfg.provider };
-    var model = cfg.model || prov.model || 'deepseek-chat';
-    var url = (cfg.url && !provIsPreset(cfg.provider)) ? cfg.url : prov.url;
-    var mt = maxTokens || 1600;
-    var proto = prov.proto || 'openai';
-    var content = '';
-    if (proto === 'anthropic') {
-      var respA = await engFetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': cfg.key,
-          'anthropic-version': '2023-06-01',
-        },
-        body: JSON.stringify({
-          model: model, max_tokens: mt, temperature: 0.2,
-          system: system,
-          messages: [{ role: 'user', content: user }],
-        }),
-      });
-      if (!respA.ok) {
-        var etA = await respA.text().catch(function () { return ''; });
-        throw new Error('LLM HTTP ' + respA.status + ' ' + etA.slice(0, 120));
-      }
-      var jA = await respA.json();
-      content = (jA.content && jA.content[0] && jA.content[0].text) || '';
-    } else if (proto === 'google') {
-      var respG = await engFetch(url + '/models/' + model + ':generateContent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.key },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: user }] }],
-          systemInstruction: { parts: [{ text: system }] },
-          generationConfig: { temperature: 0.2, maxOutputTokens: mt },
-        }),
-      });
-      if (!respG.ok) {
-        var etG = await respG.text().catch(function () { return ''; });
-        throw new Error('LLM HTTP ' + respG.status + ' ' + etG.slice(0, 120));
-      }
-      var jG = await respG.json();
-      content = (jG.candidates && jG.candidates[0] && jG.candidates[0].content &&
-        jG.candidates[0].content.parts && jG.candidates[0].content.parts[0] &&
-        jG.candidates[0].content.parts[0].text) || '';
-    } else {
-      var resp = await engFetch((url.endsWith('/chat/completions') ? url : url + '/chat/completions'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.key },
-        body: JSON.stringify({
-          model: model, temperature: 0.2, max_tokens: mt,
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: user },
-          ],
-        }),
-      });
-      if (!resp.ok) {
-        var et = await resp.text().catch(function () { return ''; });
-        throw new Error('LLM HTTP ' + resp.status + ' ' + et.slice(0, 120));
-      }
-      var j = await resp.json();
-      content = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
-    }
-    return String(content || '').trim();
-  }
-  // JSON 对象/数组提取 (宽松: 去 ```json 围栏, 取首个 {…} 或 […])
-  function engParseAny(txt) {
-    txt = String(txt || '').trim().replace(/```json|```/g, '').trim();
-    var m = txt.match(/\{[\s\S]*\}/);
-    if (m) {
-      try { return JSON.parse(m[0]); } catch (e) { /* fallthrough */ }
-    }
-    var a = txt.match(/\[[\s\S]*\]/);
-    if (a) {
-      try { return JSON.parse(a[0]); } catch (e2) { /* fallthrough */ }
-    }
-    return null;
-  }
-  // 尽力取回文本中的 JSON — 模板要求 LLM 只回 JSON, 兜底容忍前后缀
-  function engChatJson(system, user, cfg) {
-    return engChatText(system, user, cfg).then(function (txt) {
-      var obj = engParseAny(txt);
-      if (obj === null) throw new Error('bad LLM JSON: ' + String(txt).slice(0, 140));
-      return obj;
-    });
-  }
-
-  // ── LLM 调用 (2026-09-06 v2: 三段组装 — SYS_CORE + 供需注入 + 用户要点) ──
-  async function engCallLLM(batch, product, cfg, sdArg) {
-    if (!cfg) return null;
-    var prov = engProviderById(cfg.provider) || { proto: 'openai', url: cfg.url, model: cfg.model, name: cfg.provider };
-    var model = cfg.model || prov.model || 'deepseek-chat';
-    var url = (cfg.url && !provIsPreset(cfg.provider)) ? cfg.url : prov.url;
-    // ① 固定契约 (评分标准 + 输出格式 — 不可编辑)
-    var sys = ENG_SYS_CORE;
-    // ② 供需背景 — 2026-09-06 队列: 显式 sdArg (该订阅自己的 sd_json —
-    // 后台为未打开订阅评分时不能用 curSub); 缺省读 curSub (兼容旧调用)
-    var sd = sdArg !== undefined ? sdArg : null;
-    if (sd === null) {
-      try {
-        if (state.curSub && state.curSub.sd_json) sd = JSON.parse(state.curSub.sd_json) || null;
-      } catch (e) { sd = null; }
-    }
-    if (sd && (sd.demand_side || sd.demand_pain || sd.supply_side)) {
-      sys += '\n\n[SUPPLY/DEMAND STRUCTURE]\nproduct: ' + product +
-        '\nsupply side: ' + (sd.supply_side || '') +
-        '\ndemand side (target audience): ' + (sd.demand_side || '') +
-        '\ncore friction: ' + (sd.core_friction || '') +
-        '\ndemand pain (first person): ' + (sd.demand_pain || '');
-    } else {
-      sys += '\n\n[PRODUCT]\n' + product;
-    }
-    var user = 'POSTS:\n' + batch.map(function (b, i) {
-      return (i + 1) + '. title: ' + b.title + '\n   body: ' + (b.body || '(no body)');
-    }).join('\n\n');
-    var proto = prov.proto || 'openai';
-    if (proto === 'anthropic') {
-      var respA = await engFetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': cfg.key,
-          'anthropic-version': '2023-06-01',
-        },
-        body: JSON.stringify({
-          model: model, max_tokens: 2000, temperature: 0.1,
-          system: sys,
-          messages: [{ role: 'user', content: user }],
-        }),
-      });
-      return engHandleResp(respA, batch, 'anthropic');
-    }
-    if (proto === 'google') {
-      var bodyG = {
-        contents: [{ parts: [{ text: user }] }],
-        systemInstruction: { parts: [{ text: sys }] },
-        generationConfig: { temperature: 0.1, maxOutputTokens: 2000 },
-      };
-      var respG = await engFetch(url + '/models/' + model + ':generateContent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.key },
-        body: JSON.stringify(bodyG),
-      });
-      return engHandleResp(respG, batch, 'google');
-    }
-    var resp = await engFetch((url.endsWith('/chat/completions') ? url : url + '/chat/completions'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.key },
-      body: JSON.stringify({
-        model: model, temperature: 0.1, max_tokens: 2000,
-        messages: [
-          { role: 'system', content: sys },
-          { role: 'user', content: user },
-        ],
-      }),
-    });
-    return engHandleResp(resp, batch, 'openai');
-  }
-  async function engHandleResp(resp, batch, proto) {
-    if (!resp.ok) {
-      var etxt = await resp.text().catch(function () { return ''; });
-      throw new Error('LLM HTTP ' + resp.status + ' ' + etxt.slice(0, 120));
-    }
-    var j = await resp.json();
-    var content = '';
-    if (proto === 'anthropic') {
-      content = (j.content && j.content[0] && j.content[0].text) || '';
-    } else if (proto === 'google') {
-      content = (j.candidates && j.candidates[0] && j.candidates[0].content &&
-        j.candidates[0].content.parts && j.candidates[0].content.parts[0] &&
-        j.candidates[0].content.parts[0].text) || '';
-    } else {
-      content = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
-    }
-    var arr = engParseJson(content);
-    if (!arr) throw new Error('bad LLM JSON');
-    // 2026-09-06 审阅[中]: LLM 返回条数不足/顺序错 → 抛错整批重评
-    // (sent 未提交不重复计费) — 不默认判 irrelevant 误杀真实需求
-    if (arr.length < batch.length) {
-      throw new Error('LLM JSON incomplete (' + arr.length + '/' + batch.length + ')');
-    }
-    var out = [];
-    for (var i = 0; i < batch.length; i++) {
-      var o = arr[i] || {};
-      var verdict = String(o.verdict || '').toLowerCase();
-      out.push({
-        id: batch[i].id,
-        verdict: verdict === 'relevant' ? 'relevant' : 'irrelevant',
-        score: Math.max(0, Math.min(100, parseInt(o.score, 10) || (verdict === 'relevant' ? 80 : 10))),
-        reason: String(o.reason || '').slice(0, 200),
-      });
-    }
-    return out;
-  }
-  function engParseJson(txt) {
-    txt = String(txt || '').trim();
-    var m = txt.match(/\[[\s\S]*\]/);
-    if (!m) return null;
-    try { return JSON.parse(m[0]); } catch (e) {
-      var m2 = txt.replace(/```json|```/g, '').trim().match(/\[[\s\S]*\]/);
-      if (!m2) return null;
-      try { return JSON.parse(m2[0]); } catch (e2) { return null; }
-    }
-  }
-
-  // ── 前端编排器 (2026-09-08 F5/F6: 需求分析/扩词/词表优化全前端化 —
-  //  用户 LLM key; 后端只做数据服务。承诺缺口驱动扩词, 非时间节流) ──
-  // 编排器进度: engLog 行 + toast; 任一步失败 → 停该步 (不阻塞评分管道)
-  var ORCH_KEY = 'vibedollar_orch_';   // localStorage 前缀 (防抖/每日次数)
-  var ORCH_DAILY_MAX = 6;              // §3.3: 每订阅每日 ≤6 次扩词
-
-  // F6 — LLM 模板 (product 描述 → 结构化, 语言跟随产品语言)
-  function orchPrompts() {
-    return {
-      sdGen: function (product) {
-        return {
-          // 2026-09-06 (管线质量闭环): demand_pain 必须是"正在挣扎求方案"的
-          // 第一人称具体场景 (营销 sd 同款: "I'm drowning in manual Reddit
-          // searches..."), 不是第三人称宽画像 — 评分/扩词都以它为判据。
-          // 画像必须排除"已有成熟营销体系的人"($70k ROAS 卖家实据 — 炫耀
-          // 业绩≠潜在客户; 成熟卖家不买获客工具)。
-          // 2026-09-06 (few-shot 固化): 355 验证 — 第一人称+竞品锚点的 sd
-          // → 词表产出 competitor 词 (gummysearch alternative 实据) + 评分
-          // 正确拒绝炫耀帖。LLM 倾向输出第三人称 (They spend hours...) —
-          // 硬约束 + 完整示例压制。
-          sys: 'You are a customer-research analyst. Given a product description, ' +
-            'derive its supply/demand structure so a downstream scorer can judge ' +
-            'whether a Reddit post author is an ACTIVE BUYER right now.\n' +
-            'demand_side = people CURRENTLY struggling with the problem the ' +
-            'product solves — NOT everyone who could benefit, NOT companies that ' +
-            'already have a mature/working marketing system (they are not buyers).\n' +
-            'demand_pain = MUST be written in FIRST PERSON (I/me/my) as that ' +
-            'struggling person, with a CONCRETE scenario: what they tried, why it ' +
-            'failed, tools they compared (name real competitors/alternatives they ' +
-            'would actually evaluate), and what they are looking for. ' +
-            'NEVER write demand_pain in third person (no "They spend hours...", no ' +
-            '"Users struggle...", no "Businesses need...").\n' +
-            'demand_pain is the judgement anchor for BOTH scoring and keyword ' +
-            'generation — competitor names in it let the keyword step produce ' +
-            'competitor words (high-intent comparison threads). Make it specific ' +
-            'enough that a real Reddit post can be matched to it.\n' +
-            'EXAMPLE OUTPUT (a tool that finds customers on Reddit):\n' +
-            '{"supply_side": "watches Reddit for people already asking for the kind ' +
-            'of product you sell and surfaces them as ranked leads", ' +
-            '"demand_side": "Indie founders and first-time SaaS/app builders who ' +
-            'have a product and are looking for their first customers on Reddit — ' +
-            'early-stage, no big ad budget, no sales team. Not: established ' +
-            'companies with working acquisition systems", ' +
-            '"core_friction": "manually searching Reddit for people who want what ' +
-            'I built is slow and noisy — most threads off-target, the few ' +
-            'high-intent ones get buried", ' +
-            '"demand_pain": "I spent a weekend manually scrolling r/startups and ' +
-            'r/SaaS looking for anyone asking for a tool like mine — mostly noise. ' +
-            'I looked at GummySearch and Syften but they are too expensive before ' +
-            'I have revenue. I want something that watches Reddit for me and ' +
-            'surfaces only the threads where someone is actually asking for what ' +
-            'I built"}\n' +
-            'Reply ONLY with a JSON object (no markdown), keys exactly: ' +
-            'supply_side, demand_side, core_friction, demand_pain. Values are ' +
-            'concise plain-text (no bullets). Use the same language as the product ' +
-            'description (English if the description is English, Chinese if Chinese).',
-          user: 'PRODUCT:\n' + product,
-        };
-      },
-      kwInit: function (product, sd) {
-        return {
-          // 2026-09-06 (实体词来源修正): 关键词必须从供需分析推导, 产品介绍只是
-          // 参考语境 (产品文是营销口径 — 易产出"aso tools/app marketing"类伞词)。
-          // 买家搜索语言在 demand_side/demand_pain/friction — 词要能命中"正在
-          // 挣扎/找方案"的真实需求帖, 不是命中品类闲聊。
-          // 2026-09-06 (管线质量闭环): 词必须是 Reddit 帖子里真实会出现的
-          // 客户原话/场景/品牌 — 禁止产品功能名式词 ("reddit lead scoring" —
-          // 没人这么发帖), 禁止泛词组合 ("reddit+名词")。
-          sys: 'You are a keyword strategist for Reddit demand discovery. Derive ' +
-            'search keywords ONLY from the SUPPLY/DEMAND structure below — the ' +
-            'demand-side profile, pain and friction are the buyer language; the ' +
-            'PRODUCT line is only reference context, never a keyword source.\n' +
-            'RULES:\n' +
-            '- entity = a noun phrase the DEMAND-SIDE people themselves say when ' +
-            'talking about their problem (taken from the sd fields), NOT a product ' +
-            'category or industry umbrella term.\n' +
-            '- BAN umbrella/generic terms (e.g. "aso tools", "app marketing", ' +
-            '"app store optimization" alone, product-category words that match ' +
-            'general chatter or competitor ads instead of the demand profile).\n' +
-            '- BAN product-feature words nobody posts about: the product\'s own ' +
-            'features or generic "find customers on reddit" style phrases — real ' +
-            'Redditors describe their PROBLEM, not the solution category.\n' +
-            '- tail = concrete 2-5 word long-tail need phrases the author would type ' +
-            'while struggling (from pain/friction).\n' +
-            '- competitor/comment: if the demand_pain names tools the person tried ' +
-            'or compared, add 2-4 competitor words (e.g. "gummysearch", "syften ' +
-            'alternative") — comparison threads are high-intent buyers.\n' +
-            'ENTITY words MUST be what a real Redditor would type in their own ' +
-            'post title/body while describing their situation — noun phrases about ' +
-            'the thing they are doing/wanting. NOT descriptions of the post type ' +
-            'you are hunting for.\n' +
-            'GOOD entity (customers describing their situation): "first customers", ' +
-            '"beta users", "product launch", "gumroad sales", "cold outreach" — ' +
-            'words a post author actually uses.\n' +
-            'BAD entity (meta-descriptions of the thread you want — do not use): ' +
-            '"high intent reddit threads", "reddit threads where people ask for ' +
-            'product", "reddit conversations where people want my product" — nobody ' +
-            'writes those words in a post; they are search-target descriptions, not ' +
-            'customer language, and they FTS-match anything.\n' +
-            'Reply ONLY with a JSON object: {"keywords": ' +
-            '[{"kw":"...","kw_type":"entity|tail|competitor|comment"}]}. ' +
-            '8-14 keywords, concrete and specific to THIS demand profile ' +
-            '(not generic). Same language as the sd/product.',
-          user: 'SUPPLY: ' + (sd.supply_side || '') +
-            '\nDEMAND (target audience): ' + (sd.demand_side || '') +
-            '\nFRICTION: ' + (sd.core_friction || '') +
-            '\nPAIN (first person): ' + (sd.demand_pain || '') +
-            '\n\nPRODUCT (reference only):\n' + product,
-        };
-      },
-      kwOpt: function (product, sd, rows) {
-        // rows: [{kw, kw_type, status, source, query_count, hit_count, n_pooled,
-        //        avg_score, n_delivered, n_invalid, n_rejected, invalid_sample}]
-        // F1.5 (2026-09-06 误判反馈闭环 ③): 词级无效率+典型评语进上下文 —
-        // 扩词学习"坏词形状": 无效多的词型不再生成。
-        var list = rows.map(function (r) {
-          var smp = String(r.invalid_sample || '').replace(/\n/g, ' ').slice(0, 90);
-          var line = r.kw + ' | type=' + (r.kw_type || '') +
-            ' | query=' + (r.query_count || 0) +
-            ' | hit=' + (r.hit_count || 0) +
-            ' | pooled=' + (r.n_pooled || 0) +
-            ' | avgScore=' + (r.avg_score || 0) +
-            ' | delivered=' + (r.n_delivered || 0) +
-            ' | invalid=' + (r.n_invalid || 0) +
-            ' | rejected=' + (r.n_rejected || 0);
-          if (smp) line += ' | invalidSample="' + smp + '"';
-          return line;
-        }).join('\n');
-        return {
-          // 2026-09-06 (实体词来源修正): 扩词同样以供需为准 — "add" 的新词必须
-          // 是需求侧语言; 伞词/品类泛词即便有命中也在"weak"里点出 (交由
-          // 编排器按 source/n_pooled 守卫决定停用)。
-          // 2026-09-06 (F1.5): delivered/invalid/rejected = 该词的交付/标无效/
-          // 判不相关计数, invalidSample = 最近一条典型无效评语 — 高无效率词型
-          // (尤其评语重复出现同一形状) 说明词面与真实需求错位 → 不要仿写。
-          sys: 'You are a keyword optimizer for Reddit demand discovery. Given a ' +
-            'product, its supply/demand structure (demand-side profile/pain are ' +
-            'the buyer language), and the current keyword list with hit stats ' +
-            '(query=searches, hit=posts matched, pooled=leads pooled, ' +
-            'avgScore=downweight, delivered=delivered leads, invalid=leads ' +
-            'marked invalid after delivery, rejected=leads judged irrelevant at ' +
-            'scoring, invalidSample=typical invalid reason), propose:\n' +
-            '"add" = new keywords that would catch DEMAND the list misses — ' +
-            'derive ONLY from the sd fields; BAN umbrella/generic category terms ' +
-            '(e.g. "aso tools", "app marketing") that match general chatter or ' +
-            'competitor ads instead of the demand profile. Words whose shape ' +
-            'matches the high-invalid or high-rejected patterns (same words, ' +
-            'same wording style, same type) are ALSO banned — learn from the ' +
-            'invalidSample reasons why those failed.\n' +
-            '"weak" = CURRENT keywords that are clearly underperforming: near-zero ' +
-            'hits/pooled, OR umbrella/category words that mostly pool generic ' +
-            'chatter unrelated to the demand profile (even if pooled>0, flag them ' +
-            'as weak when their wording is a category umbrella, not the pain ' +
-            'language), OR words whose delivered leads are mostly marked invalid ' +
-            'or rejected.\n' +
-            'Reply ONLY with a JSON object: {"add":[{"kw":"...","kw_type":' +
-            '"entity|tail|competitor|comment"}], "weak":["kw1","kw2"]}. ' +
-            'max 5 add, max 3 weak. Same language as the sd/product.',
-          user: 'SUPPLY: ' + (sd.supply_side || '') +
-            '\nDEMAND (target audience): ' + (sd.demand_side || '') +
-            '\nPAIN (first person): ' + (sd.demand_pain || '') +
-            '\n\nPRODUCT (reference only):\n' + product +
-            '\n\nCURRENT KEYWORDS:\n' + (list || '(empty)'),
-        };
-      },
-    };
-  }
-
-  // 编排器主入口: 打开订阅时 (openWorkbench 内调) — 只补齐缺的, 一次性
-  // ① sd 空且引擎配置 → 自动生成供需 (一次 LLM → vibe_sd_update)
-  // ② 词表空 → 自动生成初始词 (一次 LLM → 批量 vibe_keyword_add)
-  // ③ 健康缺口 (gap && collecting_ok) → 自动扩词 (≤6/日; kwOpt → add+weak
-  //    retire → vibe_opt_log) — 返回 {sd:bool, kw:bool, opt:bool|null}
-  async function orchestrate(sub) {
-    var out = { sd: false, kw: false, opt: null, skipped: false };
-    if (!sub) return out;
-    var s = sub;
-    // 引擎未配置 → 跳过 LLM 步 (数据采集不受影响; 配好 key 打开即自动补齐)
-    if (!eng.cfg || !eng.cfg.key) {
-      engLogLine('', T('orch.noCfg'));
-      out.skipped = true;
-      return out;
-    }
-    // 仅 active 订阅编排 (cancelled/pending 跳过)
-    if (s.status !== 'active') return out;
-    var tpl = orchPrompts();
-    var hasCfg = !!(eng.cfg && eng.cfg.key);
-    if (!hasCfg) return out;
-    try {
-      // ① 供需缺失 → 自动生成
-      var sd = {};
-      try { if (s.sd_json) sd = JSON.parse(s.sd_json) || {}; } catch (e) { sd = {}; }
-      var sdReady = !!(sd.supply_side && sd.demand_side && sd.demand_pain);
-      if (!sdReady) {
-        engLogLine('', T('orch.sdGen'));
-        try {
-          var p = tpl.sdGen(s.product);
-          var sdObj = await engChatJson(p.sys, p.user, eng.cfg, 1200);
-          var sdClean = {
-            supply_side: String(sdObj.supply_side || sd.supply_side || '').slice(0, 800),
-            demand_side: String(sdObj.demand_side || sd.demand_side || '').slice(0, 800),
-            core_friction: String(sdObj.core_friction || sd.core_friction || '').slice(0, 800),
-            demand_pain: String(sdObj.demand_pain || sd.demand_pain || '').slice(0, 800),
-          };
-          if (sdClean.demand_side && sdClean.demand_pain) {
-            var u = await call('vibe_sd_update', {
-              subscription_id: s.id,
-              supply_side: sdClean.supply_side, demand_side: sdClean.demand_side,
-              core_friction: sdClean.core_friction, demand_pain: sdClean.demand_pain,
-            });
-            if (u && u.ok) {
-              if (state.curSub && state.curSub.id === s.id) {
-                state.curSub.sd_json = JSON.stringify(u.sd_json || sdClean);
-                sdFillForm();
-                engRender();
-              }
-              s.sd_json = JSON.stringify(sdClean);
-              sd = sdClean;
-              out.sd = true;
-              engLogLine('ok', T('orch.sdOk'));
-            } else {
-              engLogLine('err', T('orch.sdFail') + ' — ' + ((u && u.error) || ''));
-            }
-          } else {
-            engLogLine('err', T('orch.sdEmpty'));
-          }
-        } catch (e2) {
-          engLogLine('err', T('orch.sdFail') + ' — ' + ((e2 && e2.message) || ''));
-        }
-      }
-      // ② 词表空 → 自动生成初始词 (依赖 product_id>0)
-      var kwR = await call('vibe_keywords', { subscription_id: s.id, status: 'all' })
-        .catch(function () { return null; });
-      var rows = (kwR && kwR.ok && kwR.data && kwR.data.keywords) || [];
-      var activeRows = rows.filter(function (r) { return r.status === 'active'; });
-      if (!activeRows.length) {
-        engLogLine('', T('orch.kwInit'));
-        try {
-          var pk = tpl.kwInit(s.product, sd);
-          var kwObj = await engChatJson(pk.sys, pk.user, eng.cfg, 1600);
-          var kws = (kwObj.keywords || []).filter(function (k) {
-            return k && String(k.kw || '').trim();
-          }).slice(0, 14);
-          // 2026-09-06 A: 批量工具 — 初始词 1 次调用 (不再逐词占限流窗)
-          var kwPayload = kws.map(function (k) {
-            var kt2 = k.kw_type;
-            if (['entity', 'tail', 'competitor', 'comment'].indexOf(kt2) === -1) kt2 = 'tail';
-            return { kw: String(k.kw).trim().slice(0, 120), kw_type: kt2 };
-          });
-          var added = 0;
-          if (kwPayload.length) {
-            var br = await call('vibe_keyword_add_batch', {
-              subscription_id: s.id, keywords: kwPayload, source: 'auto',
-            }).catch(function () { return null; });
-            if (br && br.ok) added = br.added != null ? br.added : 0;
-          }
-          if (added > 0) {
-            out.kw = true;
-            engLogLine('ok', T('orch.kwInitOk', { n: added }));
-            kwCacheDrop(s.id); // 词表变更 → 缓存失效
-            if (wbTab === 'kw') renderKwMgr();
-          } else {
-            engLogLine('err', T('orch.kwInitFail'));
-          }
-        } catch (e3) {
-          engLogLine('err', T('orch.kwInitFail') + ' — ' + ((e3 && e3.message) || ''));
-        }
-        return out; // 初始词刚建, 尚无命中统计 → 本轮不扩词
-      }
-      // ③ 承诺缺口 → 自动扩词 (每日 ≤6 次, localStorage 防抖)
-      if (!s.id) return out;
-      var h = await call('vibe_sub_health', { subscription_id: s.id })
-        .catch(function () { return null; });
-      var health = (h && h.ok && h.data) || null;
-      var today = new Date();
-      var dayKey = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') +
-        '-' + String(today.getDate()).padStart(2, '0');
-      var cnt = 0;
-      try {
-        var raw = localStorage.getItem(ORCH_KEY + s.id);
-        if (raw) {
-          var rec = JSON.parse(raw);
-          if (rec.d === dayKey) cnt = Number(rec.n) || 0;
-        }
-      } catch (e4) { cnt = 0; }
-      if (health && health.gap && health.collecting_ok && cnt < ORCH_DAILY_MAX) {
-        engLogLine('', T('orch.gap'));
-        try {
-          var po = tpl.kwOpt(s.product, sd, activeRows);
-          var optObj = await engChatJson(po.sys, po.user, eng.cfg, 1600);
-          var addList = (optObj.add || []).filter(function (k) {
-            return k && String(k.kw || '').trim();
-          }).slice(0, 5);
-          var weakList = (optObj.weak || []).map(function (w) {
-            return String(w || '').trim().toLowerCase();
-          }).filter(Boolean).slice(0, 3);
-          // 保护: manual 词不自动停 (用户自己管); 有 pooled 的词不停
-          // 2026-09-06 (病词可停): auto 词, 且 (无池化) 或 (avg_score 深负 ≤-6 —
-          // 大量 irrelevant 反馈降权) 才可停; manual 始终受保护
-          var weakSafe = activeRows.filter(function (r) {
-            return r.source !== 'manual' &&
-              ((r.n_pooled || 0) === 0 || (r.avg_score || 0) <= -6) &&
-              weakList.indexOf(String(r.kw).toLowerCase()) !== -1;
-          }).slice(0, 3).map(function (r) { return r.kw; });
-          // 新词不得与现词重复
-          var have = {};
-          activeRows.forEach(function (r) { have[String(r.kw).toLowerCase()] = 1; });
-          var addNew = addList.filter(function (k) {
-            return !have[String(k.kw).toLowerCase()];
-          });
-          var nAdd = 0, nRet = 0;
-          // 2026-09-06 A: 批量工具 — 缺口扩词 1 次调用
-          var addPayload = addNew.map(function (k) {
-            var kt3 = k.kw_type;
-            if (['entity', 'tail', 'competitor', 'comment'].indexOf(kt3) === -1) kt3 = 'tail';
-            return { kw: String(k.kw).trim().slice(0, 120), kw_type: kt3 };
-          });
-          if (addPayload.length) {
-            var br2 = await call('vibe_keyword_add_batch', {
-              subscription_id: s.id, keywords: addPayload, source: 'auto',
-            }).catch(function () { return null; });
-            if (br2 && br2.ok) nAdd = br2.added != null ? br2.added : 0;
-          }
-          for (var r2 = 0; r2 < weakSafe.length; r2++) {
-            var rr = await call('vibe_keyword_remove', {
-              subscription_id: s.id, kw: weakSafe[r2], force: true,
-            }).catch(function () { return null; });
-            if (rr && rr.ok) nRet++;
-          }
-          // 优化事件落点 (B2) — 即使 add=0 也记录 (缺口仍在, 防空转可见)
-          await call('vibe_opt_log', {
-            subscription_id: s.id,
-            outcome: nAdd > 0 || nRet > 0 ? 'optimized' : 'skipped',
-            reason: '+' + nAdd + '词/-' + nRet + '词',
-            n_new_kw: nAdd, n_replaced: nRet,
-          }).catch(function () { return null; });
-          cnt += 1;
-          try {
-            localStorage.setItem(ORCH_KEY + s.id, JSON.stringify({ d: dayKey, n: cnt }));
-          } catch (e5) { /* ignore */ }
-          if (nAdd > 0 || nRet > 0) {
-            out.opt = { add: nAdd, ret: nRet };
-            engLogLine('ok', T('orch.gapOk', { add: nAdd, ret: nRet }));
-            kwCacheDrop(s.id); // 词表变更 → 缓存失效
-            if (wbTab === 'kw') renderKwMgr();
-          } else {
-            engLogLine('', T('orch.gapNoChange'));
-          }
-        } catch (e6) {
-          engLogLine('err', T('orch.gapFail') + ' — ' + ((e6 && e6.message) || ''));
-        }
-      } else if (health && !health.collecting_ok) {
-        engLogLine('', T('orch.nocollect'));
-      }
-    } catch (e7) {
-      engLogLine('err', T('orch.err') + ' — ' + ((e7 && e7.message) || ''));
-    }
-    return out;
-  }
-
-  // ── F8 手动入口 (仅补充 — 平时自动; 想强制重跑时用) ──
-  // 手动「AI 重生成」供需: 忽略已有 sd, 用你的 LLM 重新推导四段并覆盖保存
-  async function sdRegenNow() {
-    var s = state.curSub;
-    if (!s) return;
-    if (!eng.cfg || !eng.cfg.key) {
-      toast(T('sub.needEng'), 'err');
-      return;
-    }
-    var btn = $('sdRegen');
-    if (btn) busy(btn, true, '…');
-    try {
-      var tpl = orchPrompts();
-      var p = tpl.sdGen(s.product);
-      engLogLine('', T('orch.sdRegen'));
-      var sdObj = await engChatJson(p.sys, p.user, eng.cfg, 1200);
-      var sdClean = {
-        supply_side: String(sdObj.supply_side || '').slice(0, 600),
-        demand_side: String(sdObj.demand_side || '').slice(0, 600),
-        core_friction: String(sdObj.core_friction || '').slice(0, 600),
-        demand_pain: String(sdObj.demand_pain || '').slice(0, 600),
-      };
-      if (!sdClean.demand_side || !sdClean.demand_pain) {
-        toast(T('orch.sdEmpty'), 'err');
-        return;
-      }
-      var u = await call('vibe_sd_update', {
-        subscription_id: s.id,
-        supply_side: sdClean.supply_side, demand_side: sdClean.demand_side,
-        core_friction: sdClean.core_friction, demand_pain: sdClean.demand_pain,
-      });
-      if (u && u.ok) {
-        if (state.curSub && state.curSub.id === s.id) {
-          state.curSub.sd_json = JSON.stringify(u.sd_json || sdClean);
-          sdFillForm();
-          engRender();
-        }
-        toast(T('orch.sdRegenOk'), 'ok');
-      } else {
-        toast((u && (u.error || u.error_en)) || T('common.error'), 'err');
-      }
-    } catch (e) {
-      engLogLine('err', T('orch.sdFail') + ' — ' + ((e && e.message) || ''));
-      toast(T('orch.sdFail'), 'err');
-    } finally {
-      if (btn) busy(btn, false);
-    }
-  }
-  // 手动「立即优化」: 忽略 gap, 强制跑一轮 kwOpt (仍守 manual/有入池保护)
-  async function kwOptNow() {
-    var s = state.curSub;
-    if (!s) return;
-    if (!eng.cfg || !eng.cfg.key) {
-      toast(T('sub.needEng'), 'err');
-      return;
-    }
-    var btn = $('kwmgr-opt');
-    if (btn) busy(btn, true, '…');
-    try {
-      var kwR = await call('vibe_keywords', { subscription_id: s.id, status: 'all' })
-        .catch(function () { return null; });
-      var rows = (kwR && kwR.ok && kwR.data && kwR.data.keywords) || [];
-      var activeRows = rows.filter(function (r) { return r.status === 'active'; });
-      if (!activeRows.length) {
-        // 词表空 → 无优化目标; 先提示 (初始词由 openWorkbench 编排补)
-        toast(T('orch.noKwToOpt'), 'err');
-        return;
-      }
-      var sd = {};
-      try { if (s.sd_json) sd = JSON.parse(s.sd_json) || {}; } catch (e0) { sd = {}; }
-      var tpl = orchPrompts();
-      var po = tpl.kwOpt(s.product, sd, activeRows);
-      engLogLine('', T('orch.optNow'));
-      var optObj = await engChatJson(po.sys, po.user, eng.cfg, 1600);
-      var addList = (optObj.add || []).filter(function (k) {
-        return k && String(k.kw || '').trim();
-      }).slice(0, 5);
-      var weakList = (optObj.weak || []).map(function (w) {
-        return String(w || '').trim().toLowerCase();
-      }).filter(Boolean).slice(0, 3);
-      var weakSafe = activeRows.filter(function (r) {
-        return r.source !== 'manual' &&
-          ((r.n_pooled || 0) === 0 || (r.avg_score || 0) <= -6) &&
-          weakList.indexOf(String(r.kw).toLowerCase()) !== -1;
-      }).slice(0, 3).map(function (r) { return r.kw; });
-      var have = {};
-      activeRows.forEach(function (r) { have[String(r.kw).toLowerCase()] = 1; });
-      var addNew = addList.filter(function (k) {
-        return !have[String(k.kw).toLowerCase()];
-      });
-      var nAdd = 0, nRet = 0;
-      // 2026-09-06 A: 批量工具 — 手动立即优化 1 次调用
-      var optPayload = addNew.map(function (k) {
-        var kt4 = k.kw_type;
-        if (['entity', 'tail', 'competitor', 'comment'].indexOf(kt4) === -1) kt4 = 'tail';
-        return { kw: String(k.kw).trim().slice(0, 120), kw_type: kt4 };
-      });
-      if (optPayload.length) {
-        var br3 = await call('vibe_keyword_add_batch', {
-          subscription_id: s.id, keywords: optPayload, source: 'auto',
-        }).catch(function () { return null; });
-        if (br3 && br3.ok) nAdd = br3.added != null ? br3.added : 0;
-      }
-      for (var r2 = 0; r2 < weakSafe.length; r2++) {
-        var rr = await call('vibe_keyword_remove', {
-          subscription_id: s.id, kw: weakSafe[r2], force: true,
-        }).catch(function () { return null; });
-        if (rr && rr.ok) nRet++;
-      }
-      await call('vibe_opt_log', {
-        subscription_id: s.id,
-        outcome: nAdd > 0 || nRet > 0 ? 'optimized' : 'skipped',
-        reason: '+manual ' + nAdd + '词/-' + nRet + '词',
-        n_new_kw: nAdd, n_replaced: nRet,
-      }).catch(function () { return null; });
-      if (nAdd > 0 || nRet > 0) {
-        toast(T('orch.gapOk', { add: nAdd, ret: nRet }), 'ok');
-        engLogLine('ok', T('orch.gapOk', { add: nAdd, ret: nRet }));
-        kwCacheDrop(s.id); // 词表变更 → 缓存失效
-        renderKwMgr();
-      } else {
-        toast(T('orch.gapNoChange'), 'ok');
-      }
-    } catch (e) {
-      engLogLine('err', T('orch.gapFail') + ' — ' + ((e && e.message) || ''));
-      toast(T('orch.gapFail'), 'err');
-    } finally {
-      if (btn) busy(btn, false);
-    }
-  }
-
-  // ── 线索工作台 (2026-09-06: 相关线索 / 回收 双 tab) ──
+  // ── 线索工作台 (2026-09-11: 待评分 / 相关线索 / 回收 / 词表 / 供需 五 tab) ──
   async function openWorkbench(sid) {
     var s = null;
     state.subs.forEach(function (x) { if (x.id === sid) s = x; });
@@ -2114,9 +830,7 @@
     state.recycled = entry.recycled.slice();
     state.wbDelState = entry.dState === 'ok' ? 'ok' : (entry.dState === 'err' ? 'err' : 'loading');
     state.wbRecState = entry.rState === 'ok' ? 'ok' : (entry.rState === 'err' ? 'err' : 'loading');
-    // 2026-09-06 队列 (docs/account-scoring-queue-design-20260906.md — Q1/Q5):
-    // 打开订阅 = 纯视图: 统计用队列/loadSubs 维护的每订阅新鲜 stats (零拉取);
-    // 不再自动 orchestrate/评分 — 仅新订阅首开做一次性 setup 编排 (词/供需)
+    // 2026-09-11: 打开订阅 = 纯视图 (零 MCP 写). 库存 stats 来自 loadSubs/loadSubs(true) 缓存.
     var est = entry.stats;
     if (est && est.at && (Date.now() - est.at < 120000)) {
       state.curStats = { new: est.new || 0, sent: est.sent || 0,
@@ -2137,21 +851,17 @@
       items[i].classList.toggle('on', Number(items[i].getAttribute('data-sid')) === sid);
     }
     showView('wb');
-    engLoadCfg();
     applyLang();
     renderWorkbenchHead();
-    engLogClear();
-    setWbTab('related');
-    engRender();
+    setWbTab('pending');   // 2026-09-11: 默认落在「待评分」(人工判定的入口)
     // 数据拉取 (A): 无缓存/上次失败才拉 — 缓存命中零 MCP、零空窗
     if (entry.dState !== 'ok') loadDelivered(sid);
     if (entry.rState !== 'ok') loadRejected(sid);
-    // 2026-09-08: 切订阅后若停留在 kw/sd tab → 按新订阅重渲 (数据随订阅变)
-    if (wbTab === 'kw') renderKwMgr();
-    else if (wbTab === 'sd') renderSdPane();
     showSkeleton(false);
-    // 队列模式: 打开零自动评分/零自动编排 (Q1/G1); 新订阅仅首开 setup
-    if (eng.cfg && eng.cfg.key) qSetupIfNeeded(s);
+    // 2026-09-11: 打开零 MCP 写 (不自动领取 — 领取即计费); 待评分清单用本地缓存渲染,
+    // 若本地为空再向后端要一次 pending (locked 分支不计费), 失败不影响页面.
+    pendRestore(sid);
+    renderPendingPane();
   }
 
   function renderWorkbenchHead() {
@@ -2190,7 +900,6 @@
     var cb = $('wb-cancel');
     if (cb) cb.addEventListener('click', handleCancelSub);
     updateWbTabCounts();
-    qRender(); // 2026-09-06: 运行状态/控制只在侧栏队列块
   }
 
   // ── 词表 / Sub 命中管理 (2026-09-08: tab 内容 — 无弹卡) ──
@@ -2361,7 +1070,6 @@
   }
 
   function backToSubs() {
-    eng.stopReq = true;
     state.curSub = null;
     state.recycled = [];
     var items = document.querySelectorAll('.subnav-item');
@@ -2383,7 +1091,6 @@
     return { cls: 'warn', txt: T('health.underLine') };
   }
   function openHealth() {
-    eng.stopReq = true;
     state.curSub = null;
     state.recycled = [];
     var items = document.querySelectorAll('.subnav-item');
@@ -2484,6 +1191,17 @@
       }
     }
     var quotaTxt = h && h.tier && h.tier !== 'free' ? esc(String(h.tier)) : 'free';
+    // 2026-09-11: 待评分 (sent) — 领取即计费且 7 天不判就过期, 剩余天数必须可见
+    var st0 = sub.stats || {};
+    var nSent = st0.sent != null ? st0.sent : 0;
+    var days = pendOldestDays(sub.id);
+    var pendTxt = String(nSent);
+    var pendWarn = '';
+    if (days > 0) {
+      var left = Math.max(0, Math.ceil(PEND_EXPIRE_DAYS - days));
+      pendTxt = nSent + ' · ' + left + 'd';
+      if (left <= 2) pendWarn = ' warn';
+    }
     return '<div class="health-card" data-sid="' + sub.id + '" role="button" tabindex="0">' +
       '<div class="hc-prod"><div class="p">' + esc(sub.product) + '</div>' +
       '<div class="m"><span class="st ' + st + '">' + esc(stTxt) + '</span>' +
@@ -2491,23 +1209,28 @@
       '<div class="hc-cell"><div class="lbl">' + esc(T('health.line')) + '</div><div class="num">' + lineTxt + '</div></div>' +
       '<div class="hc-cell"><div class="lbl">' + esc(T('health.pooled')) + '</div><div class="num">' + poolTxt + '</div></div>' +
       '<div class="hc-cell"><div class="lbl">' + esc(T('health.stock')) + '</div><div class="num">' + stockTxt + '</div></div>' +
+      '<div class="hc-cell"><div class="lbl">' + esc(T('health.pending')) + '</div><div class="num' + pendWarn + '">' + esc(pendTxt) + '</div></div>' +
       '<div class="hc-cell"><div class="lbl">' + esc(T('health.lastOpt')) + '</div><div class="num u-font-size-12px">' + esc(lastTxt) + '</div></div>' +
       '<div><span class="hb ' + badge.cls + '">' + esc(badge.txt) + '</span></div>' +
       '</div>';
   }
 
-  // 工作台 tab (2026-09-08 四 tab 平级: related/recycle/kw/sd)
-  var wbTab = 'related';
-  var WB_TABS = ['related', 'recycle', 'kw', 'sd'];
+  // 工作台 tab (2026-09-11 五 tab 平级: pending/related/recycle/kw/sd)
+  var wbTab = 'pending';
+  var WB_TABS = ['pending', 'related', 'recycle', 'kw', 'sd'];
   var WB_PANES = {
-    related: 'related-pane', recycle: 'recycle-pane',
+    pending: 'pending-pane', related: 'related-pane', recycle: 'recycle-pane',
     kw: 'kw-pane', sd: 'sd-pane',
   };
+  var WB_TAB_BTN = {
+    pending: 'wbTabPending', related: 'wbTabRelated', recycle: 'wbTabRecycle',
+    kw: 'wbTabKw', sd: 'wbTabSd',
+  };
   function setWbTab(tab) {
-    var on = WB_TABS.indexOf(tab) !== -1 ? tab : 'related';
+    var on = WB_TABS.indexOf(tab) !== -1 ? tab : 'pending';
     wbTab = on;
     WB_TABS.forEach(function (t) {
-      var btn = $('wbTab' + (t === 'related' ? 'Related' : t === 'recycle' ? 'Recycle' : t === 'kw' ? 'Kw' : 'Sd'));
+      var btn = $(WB_TAB_BTN[t]);
       if (btn) {
         btn.classList.toggle('on', t === on);
         btn.setAttribute('aria-selected', t === on ? 'true' : 'false');
@@ -2515,11 +1238,15 @@
       var pane = $(WB_PANES[t]);
       if (pane) pane.classList.toggle('on', t === on);
     });
-    // 激活时按需渲染 (首次或数据缺失才拉)
-    if (on === 'related') renderRelatedPane();
-    else if (on === 'recycle') renderRecyclePane();
-    else if (on === 'kw') renderKwPane();
-    else if (on === 'sd') renderSdPane();
+    rerenderWbPane();
+  }
+  // 当前 tab 重渲 (语言切换/订阅切换/数据变更后统一入口)
+  function rerenderWbPane() {
+    if (wbTab === 'pending') renderPendingPane();
+    else if (wbTab === 'related') renderRelatedPane();
+    else if (wbTab === 'recycle') renderRecyclePane();
+    else if (wbTab === 'kw') renderKwPane();
+    else if (wbTab === 'sd') renderSdPane();
   }
   // 词表/Sub tab 内容 (2026-09-08: 从弹卡改 tab — 无重拉缓存: 每次激活刷新成本低,
   // 但列表数据变化少 → 仅激活时拉一次, 保留上次结果)
@@ -2590,24 +1317,496 @@
     } catch (e) { /* 坏数据忽略 */ }
   }
 
-  // 手动刷新: 强制重拉当前订阅两列表 (缓存覆盖)
+  // 手动刷新: 强制重拉当前订阅两列表 (缓存覆盖) + 重刷待评分清单
   function refreshCurrentSub() {
     var s = state.curSub;
     if (!s) return;
     loadDelivered(s.id);
     loadRejected(s.id);
+    pendRefresh();
   }
 
   function updateWbTabCounts() {
-    var nr = $('wbTabRelatedN'), nc = $('wbTabRecycleN');
-    // 徽章取后端权威库存 (curStats — list_subs stats; 管道批内实时更新;
+    var nr = $('wbTabRelatedN'), nc = $('wbTabRecycleN'), np = $('wbTabPendingN');
+    // 徽章取后端权威库存 (curStats — list_subs stats; 判定提交后即时更新;
     // 列表拉取成功后按返回 total 校正 — §2.3)
     var st0 = state.curStats || (state.curSub && state.curSub.stats) || {};
     var nDel = st0.delivered != null ? st0.delivered : state.deliveredHist.length;
     var nRej = st0.rejected != null ? st0.rejected : state.recycled.length;
+    // 待评分 = 后端 sent (已领取未判定; 含 agent 领的) — 与本地草稿数可能不同
+    var nPend = st0.sent != null ? st0.sent : 0;
     if (nr) nr.textContent = nDel;
     if (nc) nc.textContent = nRej;
+    if (np) np.textContent = nPend;
   }
+
+  // ═══════════════════════════════════════════════════════
+  // 待评分 · 人工判定 (2026-09-11 — app 端定位: 数据 UI + 人工调整)
+  //
+  // 架构: app 端**不再**跑 LLM / 不再自动编排。候选由服务端持续积累,
+  // 判定者有两种, 走**同一套契约与同一把服务端闸门**:
+  //   agent(LLM):  vibe_leads → 自己的判据评分 → vibe_submit_score
+  //   人(app):     vibe_leads → 看正文点相关/无关 → vibe_submit_score
+  // 跨端协同 (服务端已强制, 见 docs/app-data-ui-refactor-design-20260911.md §4):
+  //   ① 原子领取 (new→sent RETURNING) → 两端不可能各领一次
+  //   ② 未评分闸门 PENDING_LOCK=50 → 一端囤积, 另一端被锁时**拿回 pending 清单**
+  //   ③ 评分只受理 sent, 已评分 → "不可重复评分" → 不可能各评一次
+  //   ④ 领取即计费 + 7 天不评 → expired (不回池) → 领取前必须告知代价与期限
+  // 人工分值带: relevant=60 / irrelevant=1 (scoring_feedback 无 source 字段,
+  // 用分带区分人评与 LLM 评分; 分数会写回 lead_pool → 进词表 avg_score 质量信号)
+  // ═══════════════════════════════════════════════════════
+  var PEND_KEY_PREFIX = 'vibedollar_pend_';
+  var PEND_EXPIRE_DAYS = 7;    // 与后端 pipeline/word_optimizer.py SENT_EXPIRE_DAYS 对齐
+  var PEND_SCORE_REL = 60;     // 人判"相关"
+  var PEND_SCORE_IRR = 1;      // 人判"无关"
+  var PEND_BODY_KEEP = 20000;  // 本地留存正文上限 (判定够用 + 防 sessionStorage 撑爆)
+  var PEND_CLAIM_N = 20;       // 每次手动领取条数 (与 LEADS_PAGE 一致)
+
+  function pendKey() { return PEND_KEY_PREFIX + (state.apiKey || ''); }
+  function pendAll() {
+    if (!state.pending) state.pending = {};
+    return state.pending;
+  }
+  function pendEntry(sid) {
+    var all = pendAll();
+    if (!all[sid]) all[sid] = { leads: [], marks: {}, at: 0 };
+    return all[sid];
+  }
+  function pendPersist() {
+    try {
+      if (!state.apiKey) return;
+      var out = {};
+      Object.keys(pendAll()).forEach(function (sid) {
+        var e = state.pending[sid];
+        if (!e) return;
+        out[sid] = {
+          leads: (e.leads || []).map(function (l) {
+            var o = {};
+            Object.keys(l).forEach(function (k) { o[k] = l[k]; });
+            if (o.body && o.body.length > PEND_BODY_KEEP) o.body = o.body.slice(0, PEND_BODY_KEEP);
+            return o;
+          }),
+          marks: e.marks || {}, at: e.at || 0,
+        };
+      });
+      sessionStorage.setItem(pendKey(), JSON.stringify(out));
+    } catch (e) { /* 存储满忽略 (内存态仍可用) */ }
+  }
+  function pendRestore(sid) {
+    try {
+      if (!state.apiKey) return;
+      var raw = sessionStorage.getItem(pendKey());
+      if (!raw) return;
+      var c = JSON.parse(raw) || {};
+      Object.keys(c).forEach(function (k) {
+        var e = c[k];
+        if (!e || !Array.isArray(e.leads)) return;
+        pendAll()[k] = { leads: e.leads, marks: e.marks || {}, at: e.at || 0 };
+      });
+    } catch (e) { /* 坏数据忽略 */ }
+    if (sid && !pendAll()[sid]) pendEntry(sid);
+  }
+  function pendCount(sid) { return (pendEntry(sid).leads || []).length; }
+
+  // 合并新领取的一批到本地清单 (按 id 去重); claimed=true 时打客户端领取时间戳
+  function pendMerge(sid, leads, claimed) {
+    var ent = pendEntry(sid);
+    var have = {};
+    ent.leads.forEach(function (l) { have[l.id] = true; });
+    var added = 0;
+    (leads || []).forEach(function (l) {
+      if (!l || l.id == null || have[l.id]) return;
+      var row = {
+        id: l.id, title: l.title || '', url: l.url || '',
+        body: l.body || '', subreddit: l.subreddit || '',
+        kw: l.kw || '', kw_type: l.kw_type || 'tail',
+        found_at: l.found_at || '', claimedAt: claimed ? Date.now() : 0,
+      };
+      ent.leads.push(row);
+      have[l.id] = true;
+      added++;
+    });
+    ent.at = Date.now();
+    pendPersist();
+    return added;
+  }
+  function pendRemove(sid, ids) {
+    var ent = pendEntry(sid);
+    var drop = {};
+    (ids || []).forEach(function (id) { drop[id] = true; });
+    ent.leads = ent.leads.filter(function (l) { return !drop[l.id]; });
+    Object.keys(ent.marks || {}).forEach(function (k) {
+      if (drop[Number(k)]) delete ent.marks[k];
+    });
+    ent.at = Date.now();
+    pendPersist();
+  }
+  function pendMark(id, verdict) {
+    var s = state.curSub;
+    if (!s) return;
+    var ent = pendEntry(s.id);
+    if (!ent.marks) ent.marks = {};
+    var prev = ent.marks[id] || {};
+    ent.marks[id] = { verdict: verdict, reason: prev.reason || '' };
+    pendPersist();
+    renderPendingPane();
+  }
+  function pendClearMark(id) {
+    var s = state.curSub;
+    if (!s) return;
+    var ent = pendEntry(s.id);
+    if (ent.marks) delete ent.marks[id];
+    pendPersist();
+    renderPendingPane();
+  }
+  function pendMarkedCount(sid) {
+    var ent = pendEntry(sid);
+    return (ent.leads || []).filter(function (l) { return (ent.marks || {})[l.id]; }).length;
+  }
+  // 最老一条本地领取距今的天数 (领取即计费 → 7 天不评就过期, 必须让人看见)
+  function pendOldestDays(sid) {
+    var ent = pendEntry(sid);
+    var oldest = 0;
+    (ent.leads || []).forEach(function (l) {
+      if (!l.claimedAt) return;
+      var d = (Date.now() - l.claimedAt) / 86400000;
+      if (d > oldest) oldest = d;
+    });
+    return oldest;
+  }
+
+  function pendMsg(text, isErr) {
+    var el = $('pend-msg');
+    if (!el) { if (text) toast(text, isErr ? 'err' : 'ok'); return; }
+    el.textContent = text || '';
+    el.className = 'msg' + (isErr ? ' err' : ' ok');
+  }
+
+  function pendRowHtml(l, mark) {
+    var v = mark && mark.verdict;
+    var body = String(l.body || '');
+    var short = body.length > 900 ? body.slice(0, 900) + ' …' : body;
+    return '<div class="pend-row' + (v ? ' marked' : '') + '">' +
+      '<div class="pend-row-hd">' +
+      '<span class="t-mono pend-src">' + esc(l.subreddit || '?') + '</span>' +
+      (l.kw ? '<span class="t-mono pend-kw">' + esc(l.kw) + '</span>' : '') +
+      '<span class="t-mono pend-kwt">' + esc(l.kw_type || 'tail') + '</span>' +
+      '<a class="pend-open" href="' + esc(normUrl(l.url || '')) + '" target="_blank" rel="noopener noreferrer">' +
+      esc(T('pend.open')) + '</a>' +
+      '</div>' +
+      '<div class="pend-title">' + esc(l.title || '(untitled)') + '</div>' +
+      (short ? '<div class="pend-body">' + esc(short) + '</div>' : '') +
+      '<div class="pend-acts">' +
+      '<button class="btn ok sm' + (v === 'relevant' ? ' on' : '') +
+      '" data-pend-judge="relevant" data-pid="' + l.id + '">' + esc(T('pend.rel')) + '</button>' +
+      '<button class="btn ghost danger sm' + (v === 'irrelevant' ? ' on' : '') +
+      '" data-pend-judge="irrelevant" data-pid="' + l.id + '">' + esc(T('pend.irr')) + '</button>' +
+      '<input type="text" class="pend-reason" data-pend-reason="' + l.id +
+      '" placeholder="' + esc(T('pend.reasonPh')) + '" value="' +
+      esc((mark && mark.reason) || '') + '">' +
+      (v ? '<button class="btn ghost sm" data-pend-clear="' + l.id + '">' +
+        esc(T('pend.clear')) + '</button>' : '') +
+      '</div>' +
+      '</div>';
+  }
+
+  function renderPendingPane() {
+    var pane = $('pending-pane');
+    if (!pane) return;
+    var s = state.curSub;
+    if (!s) { pane.innerHTML = ''; return; }
+    var ent = pendEntry(s.id);
+    var leads = ent.leads || [];
+    var marks = ent.marks || {};
+    var marked = pendMarkedCount(s.id);
+    var st0 = state.curStats || {};
+    var srvSent = st0.sent != null ? st0.sent : 0;
+    var days = pendOldestDays(s.id);
+    var left = Math.max(0, Math.ceil(PEND_EXPIRE_DAYS - days));
+    var html = '';
+
+    // 头部: 定位说明 + 操作 (领取 = 计费动作, 需二次确认)
+    html += '<div class="pend-hd">' +
+      '<div class="pend-hd-l">' +
+      '<b>' + esc(T('pend.title')) + '</b>' +
+      '<div class="pend-sub">' + esc(T('pend.sub')) + '</div>' +
+      '</div>' +
+      '<span class="row u-margin-0">' +
+      '<button class="btn sm" id="pend-refresh">' + esc(T('pend.refresh')) + '</button>' +
+      '<button class="btn ok sm" id="pend-claim">' + esc(T('pend.claim')) + '</button>' +
+      '</span>' +
+      '</div>';
+    html += '<div class="pend-stats t-mono">' +
+      '<span>' + esc(T('pend.srvSent', { n: srvSent })) + '</span>' +
+      '<span>' + esc(T('pend.localN', { n: leads.length })) + '</span>' +
+      (leads.length
+        ? '<span class="pend-exp' + (left <= 2 ? ' warn' : '') + '">' +
+          esc(T('pend.expire', { d: left })) + '</span>'
+        : '') +
+      '</div>';
+    html += '<div class="msg" id="pend-msg"></div>';
+
+    if (!leads.length) {
+      html += '<div class="empty"><div class="empty-ico">＋</div>' +
+        '<b>' + esc(T('pend.emptyT')) + '</b>' +
+        '<div class="u-font-size-20bd8c">' + esc(T('pend.emptyB')) + '</div></div>';
+    } else {
+      html += '<div class="pend-list">';
+      leads.forEach(function (l) { html += pendRowHtml(l, marks[l.id]); });
+      html += '</div>';
+      html += '<div class="pend-foot">' +
+        '<button class="btn ok" id="pend-submit"' + (marked ? '' : ' disabled') + '>' +
+        esc(T('pend.submit', { n: marked })) + '</button>' +
+        '<span class="hint">' + esc(T('pend.footHint')) + '</span>' +
+        '</div>';
+    }
+    pane.innerHTML = html;
+    updateWbTabCounts();
+  }
+
+  // 事件委托 (面板 innerHTML 每次重渲 — 不在渲染里绑监听)
+  function pendPaneClick(ev) {
+    var t = ev.target;
+    if (!t || !t.getAttribute) return;
+    if (t.id === 'pend-claim') { pendClaimClick(); return; }
+    if (t.id === 'pend-submit') { pendSubmitClick(); return; }
+    if (t.id === 'pend-refresh') { pendRefresh(); return; }
+    var j = t.getAttribute('data-pend-judge');
+    if (j) { pendMark(Number(t.getAttribute('data-pid')), j); return; }
+    var c = t.getAttribute('data-pend-clear');
+    if (c) { pendClearMark(Number(c)); return; }
+  }
+  function pendPaneChange(ev) {
+    var t = ev.target;
+    if (!t || !t.getAttribute) return;
+    var id = t.getAttribute('data-pend-reason');
+    if (!id) return;
+    var s = state.curSub;
+    if (!s) return;
+    var ent = pendEntry(s.id);
+    if (!ent.marks) ent.marks = {};
+    var m = ent.marks[Number(id)];
+    if (!m) return;                 // 未判定前的输入先不存
+    m.reason = String(t.value || '').slice(0, 800);
+    pendPersist();
+  }
+
+  // 领取一批 (计费!) — 二次确认里给出: 条数 / 本月已用 / 7 天期限
+  async function pendClaimClick() {
+    var s = state.curSub;
+    if (!s) return;
+    var b = state.balance || {};
+    var cq = b.claim_quota || {};
+    var msg = T('pend.confirm', {
+      n: PEND_CLAIM_N,
+      used: cq.month_used != null ? cq.month_used : '–',
+      lim: cq.month_limit != null ? cq.month_limit : '–',
+      d: PEND_EXPIRE_DAYS,
+    });
+    if (!window.confirm(msg)) return;
+    var btn = $('pend-claim');
+    busy(btn, true, T('pend.claiming'));
+    pendMsg(T('pend.claiming'));
+    var r = await claimBatch(s.id, PEND_CLAIM_N);
+    busy(btn, false);
+    if (!r || r.error) {
+      pendMsg((r && r.error) || T('common.error'), true);
+      return;
+    }
+    var added = pendMerge(s.id, r.batch || [], !r.locked);
+    if (r.stats) { storeSubStats(s.id, r.stats); wbPersist(); }
+    // 库存同步 (sent/new/delivered/rejected → 顶栏与徽章)
+    if (state.curStats && r.stats) {
+      state.curStats.sent = r.stats.sent != null ? r.stats.sent : state.curStats.sent;
+      state.curStats.new = r.stats.new != null ? r.stats.new : state.curStats.new;
+      state.curStats.delivered = r.stats.delivered != null ? r.stats.delivered : state.curStats.delivered;
+      state.curStats.rejected = r.stats.rejected != null ? r.stats.rejected : state.curStats.rejected;
+    }
+    renderWorkbenchHead();
+    renderPendingPane();
+    // locked = 未评分闸门: 后端把"已领取未判定"的清单交还 (不计费) — 这不是错误
+    if (r.locked) {
+      pendMsg(T('pend.lockedMsg', { n: r.pendingCount || added }), true);
+    } else if (added > 0) {
+      pendMsg(T('pend.claimed', { n: added }), false);
+    } else if (r.exhausted) {
+      pendMsg(T('pend.exhausted'), true);
+    } else {
+      pendMsg(T('pend.waiting'), true);
+    }
+  }
+
+  // 提交本批人工判定 → vibe_submit_score
+  async function pendSubmitClick() {
+    var s = state.curSub;
+    if (!s) return;
+    var ent = pendEntry(s.id);
+    var marks = ent.marks || {};
+    var byId = {};
+    (ent.leads || []).forEach(function (l) { byId[l.id] = l; });
+    var scores = [];
+    (ent.leads || []).forEach(function (l) {
+      var m = marks[l.id];
+      if (!m) return;
+      scores.push({
+        id: l.id,
+        verdict: m.verdict,
+        score: m.verdict === 'relevant' ? PEND_SCORE_REL : PEND_SCORE_IRR,
+        reason: String(m.reason || '').slice(0, 800),
+      });
+    });
+    if (!scores.length) { pendMsg(T('pend.noneMarked'), true); return; }
+    if (!window.confirm(T('pend.submitConfirm', { n: scores.length }))) return;
+    var btn = $('pend-submit');
+    busy(btn, true, T('pend.submitting'));
+    pendMsg(T('pend.submitting'));
+    var r = null;
+    try {
+      r = await call('vibe_submit_score', { scores: scores });
+    } catch (e) {
+      r = { ok: false, error: (e && e.message) || '' };
+    }
+    busy(btn, false);
+    if (!r || !r.ok) {
+      pendMsg((r && (r.error || r.error_en)) || T('common.error'), true);
+      renderPendingPane();
+      return;
+    }
+    // 结果分流: 成功 → 出队并上屏; "已评分处理过" → 另一端已处理, 同样出队;
+    // 其它错误 (配额/未知) → 保留在清单里可重试
+    var errById = {};
+    (r.errors || []).forEach(function (x) { errById[x.id] = x.err || ''; });
+    var okScores = [], otherIds = [], failN = 0;
+    scores.forEach(function (sc) {
+      var e = errById[sc.id];
+      if (!e) { okScores.push(sc); return; }
+      if (/已评分|不可重复评分/.test(e)) { otherIds.push(sc.id); return; }
+      failN++;
+    });
+    var okBatch = okScores.map(function (sc) { return byId[sc.id]; });
+    if (okScores.length) {
+      appendDeliveredLocal(s.id, okBatch, okScores);
+      recordRecycle(s.id, okBatch, okScores, []);
+    }
+    pendRemove(s.id, okScores.map(function (sc) { return sc.id; }).concat(otherIds));
+    var relN = okScores.filter(function (x) { return x.verdict === 'relevant'; }).length;
+    var irrN = okScores.length - relN;
+    pendBumpStats(s.id, relN, irrN, okScores.length + otherIds.length);
+    renderWorkbenchHead();
+    renderPendingPane();
+    var parts = [T('pend.doneMain', { rel: relN, irr: irrN })];
+    if (otherIds.length) parts.push(T('pend.doneOther', { n: otherIds.length }));
+    if (failN) parts.push(T('pend.doneFail', { n: failN }));
+    pendMsg(parts.join(' · '), failN > 0);
+  }
+
+  // 提交成功后就地更新库存统计 (sent↓ delivered↑ rejected↑) — 免一次 list_subs
+  function pendBumpStats(sid, relN, irrN, doneN) {
+    var e = wbEntry(sid);
+    var st = e.stats || { new: 0, sent: 0, delivered: 0, rejected: 0 };
+    st.sent = Math.max(0, (st.sent || 0) - doneN);
+    st.delivered = (st.delivered || 0) + relN;
+    st.rejected = (st.rejected || 0) + irrN;
+    st.at = Date.now();
+    e.stats = st;
+    if (state.curSub && state.curSub.id === sid) {
+      if (!state.curStats) state.curStats = { new: 0, sent: 0, delivered: 0, rejected: 0 };
+      state.curStats.sent = Math.max(0, (state.curStats.sent || 0) - doneN);
+      state.curStats.delivered = (state.curStats.delivered || 0) + relN;
+      state.curStats.rejected = (state.curStats.rejected || 0) + irrN;
+    }
+    wbPersist();
+  }
+
+  // 刷新库存 (只读: 不领取 → 不计费); 待评分清单本身来自本地草稿
+  async function pendRefresh() {
+    var s = state.curSub;
+    if (!s) return;
+    try { await loadSubs(true); } catch (e) { /* 用旧库存 */ }
+    var e = wbEntry(s.id);
+    if (e.stats && state.curSub && state.curSub.id === s.id) {
+      state.curStats = { new: e.stats.new || 0, sent: e.stats.sent || 0,
+        delivered: e.stats.delivered || 0, rejected: e.stats.rejected || 0 };
+    }
+    renderWorkbenchHead();
+    renderPendingPane();
+  }
+
+  // 恢复 rejected 后, 服务端把它放回 sent — 本地清单看不到它 (只有 id 在服务端),
+  // 这里只提示: 该条已回到"待评分", 由 agent 或下次领取时被闸门交还。
+  function pendSyncFromServer() {
+    var s = state.curSub;
+    if (!s) return;
+    var n = (state.curStats && state.curStats.sent) || 0;
+    if (n > 0) pendMsg(T('pend.backToSent', { n: n }), false);
+  }
+
+  // ── 接入引导 (D3): skill 链接 + 填好 key 的 MCP 配置 + 复制 key ──
+  var SKILL_URL = 'https://github.com/Big-Pi100/vibedollar-skill';
+  function onboardCfgJson() {
+    var cfg = { mcpServers: {} };
+    cfg.mcpServers.vibedollar = {
+      type: 'http', url: MCP_ENDPOINT,
+      headers: { Authorization: 'Bearer ' + (state.apiKey || '<your-api-key>') },
+    };
+    return JSON.stringify(cfg, null, 2);
+  }
+  function renderOnboard() {
+    var b = $('onboardBody');
+    if (!b) return;
+    b.innerHTML =
+      '<div class="on-line">' + esc(T('on.step1a')) +
+      ' <a href="' + SKILL_URL + '" target="_blank" rel="noopener noreferrer">vibedollar-skill</a> ' +
+      esc(T('on.step1b')) + '</div>' +
+      '<div class="on-line">' + esc(T('on.step2')) + '</div>' +
+      '<pre class="on-pre" id="onCfgPre">' + esc(onboardCfgJson()) + '</pre>' +
+      '<div class="on-line on-dim">' + esc(T('on.hint')) + '</div>';
+  }
+  function onboardCopy(what) {
+    var txt = what === 'key' ? String(state.apiKey || '') : onboardCfgJson();
+    if (!txt) { toast(T('common.error'), 'err'); return; }
+    var done = function () {
+      toast(what === 'key' ? T('on.keyCopied') : T('on.cfgCopied'), 'ok');
+    };
+    var fallback = function () {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = txt;
+        ta.setAttribute('readonly', '');
+        ta.className = 'on-offscreen';   // CSP: 不用内联 style, 用 class 移出视口
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        done();
+      } catch (e) { toast(T('on.copyFail'), 'err'); }
+    };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(done, fallback);
+        return;
+      }
+    } catch (e) { /* fallthrough */ }
+    fallback();
+  }
+
+  // 清掉旧版遗留在浏览器里的第三方 LLM key 与队列/编排残留键 (功能已移除)
+  function engCfgPurge() {
+    var LEGACY = ['vibedollar_eng_cfg', 'vibedollar_q_mutex'];
+    try {
+      LEGACY.forEach(function (k) {
+        localStorage.removeItem(k);
+        sessionStorage.removeItem(k);
+      });
+      var rm = [];
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (k && k.indexOf('vibedollar_orch_') === 0) rm.push(k);
+      }
+      rm.forEach(function (k) { localStorage.removeItem(k); });
+    } catch (e) { /* ignore */ }
+  }
+
 
   // 回收列表 = 后端 rejected 历史 — 2026-09-06 A: 按 sid 写缓存,
   // 仅当仍是当前订阅才更新视图; 失败自动重试一次后仍败 → err 态 (不伪空)
@@ -3099,13 +2298,20 @@
     if (kt) kt.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') addKw();
     });
-    // 2026-09-08 F8: 手动「立即优化」 (强制跑扩词 — 平时靠承诺缺口自动)
-    var kwOptBtn = $('kwmgr-opt');
-    if (kwOptBtn) kwOptBtn.addEventListener('click', kwOptNow);
-    // F8: 手动「AI 重生成」供需 (覆盖当前判定口径 — 用你的 LLM 重新推导)
-    var sdRegenBtn = $('sdRegen');
-    if (sdRegenBtn) sdRegenBtn.addEventListener('click', sdRegenNow);
-    engBind();
+    // 2026-09-11 (app 端去 LLM): 「立即优化」「AI 重生成」两个按钮已移除 —
+    // 需求分析与扩词交给用户的 agent (skill 决策循环), 人可手动增删词表/改供需。
+    bindSdSave();
+    // 待评分 tab: 领取/判定/提交 — 面板 innerHTML 每次重渲, 用事件委托一次绑定
+    var pp = $('pending-pane');
+    if (pp) {
+      pp.addEventListener('click', pendPaneClick);
+      pp.addEventListener('change', pendPaneChange);   // 理由输入 (未判定前不落盘)
+    }
+    // 接入引导 (D3): 复制 MCP 配置 / 复制 key
+    var oc = $('onboardCopyCfg');
+    if (oc) oc.addEventListener('click', function () { onboardCopy('cfg'); });
+    var ok2 = $('onboardCopyKey');
+    if (ok2) ok2.addEventListener('click', function () { onboardCopy('key'); });
     var sn = $('sideNew');
     if (sn) sn.addEventListener('click', function () {
       backToSubs();
@@ -3114,9 +2320,6 @@
     });
     var sl = $('sideLogout');
     if (sl) sl.addEventListener('click', logout);
-    // 2026-09-06 队列: 侧栏开关 (账号级)
-    var qt = $('qToggle');
-    if (qt) qt.addEventListener('click', qToggle);
     // 健康仪表 (2026-09-08 F1: 侧栏「健康」入口 → view-health)
     var sh = $('sideHealth');
     if (sh) sh.addEventListener('click', openHealth);

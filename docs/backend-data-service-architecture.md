@@ -1,5 +1,14 @@
 # vibedollar 后端纯数据服务目标架构（整合版）
 
+> ⚠️ **部分已被 2026-09-11 决策取代**：§0「三类 LLM 消费方」里的**第①类（用户 Web 工作台
+> = 前端编排器）已废弃** —— app 端不再承担 agent 循环：浏览器内 LLM 评分队列、评分引擎配置、
+> 自动补供需/补初词/缺口扩词（§1 原则 2 的"前端编排器"、§4、§7 的 P1）**全部移除**。
+> 用户 Web 工作台改为「**数据 UI + 人工判定/调整**」：人工判定与 agent 走**同一套 MCP 契约
+> 与同一把服务端闸门**（人评分值带 60/1），LLM 只发生在 agent（消费方②）与内部营销（③）侧。
+> 详见 `docs/app-data-ui-refactor-design-20260911.md`。
+> **本文其余内容仍然有效**：服务端零 LLM 数据底座、采集链（sub_pull/word_searches/product_match）、
+> MCP 工具面分组、消费方②③、P3/P3b/P3c 计划。
+
 > **定位**：统一目标架构文档——吸收并取代分散的
 > `llm-frontend-refactor-design.md`（主设计）+ `backend-llm-map.md`（服务端 LLM 点）
 > + `architecture-panorama.md`（废代码盘点）+ `phase3-backend-de-llm-plan.md`（Phase 3 计划）。

@@ -168,6 +168,11 @@ app 页 = **数据 UI + 人工判定 + 人工口径调整**，**零 LLM**；它�
 - 服务端**不知道谁在线**，app 也无法感知"agent 正在跑" → 不做"另一端正在评"的实时提示；
   只能通过 pending 数量/状态间接体现。**不做**在线状态/锁租约（那要服务端改动，收益低）。
 - 不做"人工与 agent 对同一条候选各评一次、对比差异"——服务端状态机是单次判定（评分即锁）。
+- **未达闸门阈值时，app 列不出"别人领走的待评分"**：`vibe_leads` 只在 `pending ≥ PENDING_LOCK(50)`
+  时才免费交还 pending 清单；阈值以下调用它会**继续领取（计费）**。所以 app 的「待评分」列表 =
+  **本浏览器领过的草稿**（sessionStorage `vibedollar_pend_`）+ 被锁时后端交还的那一份。
+  agent 领了却没评的零星条目，在闸门触发前 app 看不到（但服务端 `sent` 计数与健康页的"待评分"列可见）。
+  要彻底解决需服务端加"只读列出 pending"的工具 → 记 §11「待议」。
 
 ---
 
@@ -345,3 +350,34 @@ app 页 = **数据 UI + 人工判定 + 人工口径调整**，**零 LLM**；它�
 1. `scoring_feedback` 加 `source`（human/agent）→ 可审计的"人评占比"、判定质量对比。
 2. `delivered` 的人工回退/改判工具。
 3. 人工评分的配额显示（"本月人评 N 条 / agent 评 M 条"）。
+4. 只读列出 pending 的工具（`vibe_leads` 的 locked 分支只覆盖 ≥50 条的情形，见 §4.5）。
+
+---
+
+## 12. 实施记录（2026-09-11，已完成并部署）
+
+**两项 UI 决策（你当日确认）**：① 工作台 tab 从 4 个变 **5 个**（`待评分 / 相关线索 / 回收 / 词表·Sub / 供需`）；
+② 「待评分」采用**两段式**：先逐条点「相关/无关」做**本地标记**（可改、可撤销），再底部一次「提交 N 条判定」；
+未提交的标记在切订阅/刷新后不丢（sessionStorage `vibedollar_pend_<key>`，登出即清）。
+
+| Step | 内容 | 状态 |
+|---|---|---|
+| S1 | 删浏览器 LLM 链 + 引擎卡 + 队列的 LLM 部分 + 编排器 + 两个 AI 按钮 + 进度/日志 | ✅ `app.js` 3147 → 1867 行；`page-app.css` −32 行；`app.html` 删 `#sideEng/#sideQueue/#engProg/#engLog/#kwmgr-opt/#sdRegen` |
+| S2 | 「待评分」tab：本地草稿 + 手动领取（二次确认给额度与 7 天期限）+ 两段式判定 + 批量提交 + 冲突静默容错 + locked 分支当作待办清单 | ✅ 新增 `pend*` 模块（约 330 行） |
+| S3 | 存储键清理 + i18n 退役/新增 | ✅ 主动清 `vibedollar_eng_cfg`(local+session) / `vibedollar_q_mutex` / `vibedollar_orch_*`；`app-texts.js` 230 → 205 行（删 eng 配置类 40+ / q 14 / orch 22；新增 pend 24 / on 9 / sd 2 / health.pending / wb.tabPending / sub.createdNext），中英同步 |
+| S4 | 数据 UI 强化 | ✅ **抽屉的 score/reason 与 valid/contacted/invalid 标记本来就已实现**（无需改动）；健康页新增「待评分」列（`sent` + 最老批次剩余天数，≤2 天标红） |
+| S5 | 接入引导卡 | ✅ 左栏新卡：skill 链接 + **填好 key 的 `mcpServers` 片段** + 复制配置/复制 key（clipboard 失败回退 textarea，class 移出视口，无内联样式） |
+| S6 | 文档标注 + 回归用例 | ✅ 4 份旧文档加"已被取代"标注；`functional_check.js` 改为数据 UI/人工判定用例（**绝不点「领取一批」**，回归不花额度） |
+
+**验证证据**
+- 静态：`check_asset_versions.py` 通过（`page-app.css`→`20260911g`、`app-texts.js`→`20260911b`、`app.js`→`20260911j`；
+  `app.html` 里 `app.js` 引用的旧版本号 `20260911d/e/f` 历史遗留也已对齐）；`csp_audit.py` 0 内联
+  （`csp_audit.py` 的"自定义 endpoint"提示同步更新 —— 引擎配置区已不存在）。
+- 本地 smoke（`python -m http.server` + headless Chrome）：0 异常 / 0 违规 / i18n 26/26 填充 / 7 个脚本全加载。
+- 部署：站点 tar 备份 `site.bak_20260911_172447.tar.gz` → 逐文件 scp → **双端 md5 一致**（4 文件）→ 公网冒烟 200 且新版本号生效。
+- 快照对比：**首页/pricing/account/upgrade-success/blog 逐元素完全一致**；app 页 196 → 170 元素
+  （删掉的正是引擎卡/队列卡/进度日志），差异点 `#sideEng → #onboardCard` 与侧栏高度 347.6px → 335.8px，均为预期。
+- CSP 浏览器检查：6 页 0 违规 0 异常，i18n 各页 100% 填充。
+- **未做（需要你的 key 或你亲自点）**：带真实 key 的登录态用例（打开订阅落在「待评分」、五 tab 切换、接入引导内含 key 的配置片段）
+  以及**真实领取+判定一次**（领取即计费，涉及花额度 → 留给你，或你给一个测试 key 文件路径我来跑只读部分）。
+  本地没有 `~/.credentials/vibedollar_api_key.txt`，`functional_check.js` 的 keyed 分支未执行。

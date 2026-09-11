@@ -9,7 +9,7 @@
 <meta name="referrer" content="no-referrer">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="stylesheet" href="/css/vibe.css?v=20260911e">
-<link rel="stylesheet" href="/css/page-app.css?v=20260911f">
+<link rel="stylesheet" href="/css/page-app.css?v=20260911g">
 <link rel="stylesheet" href="/css/utilities.css?v=20260911h">
 </head>
 <body>
@@ -31,7 +31,7 @@
 </header>
 
 <div class="app-wrap">
-  <!-- ── 左栏: 未登录=引导 / 已登录=订阅导航 ── -->
+  <!-- 鈹€鈹€ 宸︽爮: 鏈櫥褰?寮曞 / 宸茬櫥褰?璁㈤槄瀵艰埅 鈹€鈹€ -->
   <aside class="app-side">
     <div class="side-card u-display-none" id="sideAuth">
       <p class="side-eyebrow t-mono">vibedollar &middot; workbench</p>
@@ -39,73 +39,53 @@
       <p class="sub u-font-size-4a5222" id="pgTag">Describe your product, meet the people already looking for it.</p>
       <p class="u-font-size-2eba35">
         Paste your API key to open the workbench. No key yet?
-        <a href="/account.html">Register free</a> — it takes about a minute.
+        <a href="/account.html">Register free</a> 鈥?it takes about a minute.
       </p>
     </div>
     <div class="side-card u-display-none" id="sideMain">
       <p class="side-eyebrow t-mono" id="sideEyebrow">your subscriptions</p>
       <div class="side-stats" id="sideStats"></div>
-      <!-- 评分引擎 · 全局 LLM 配置 (2026-09-07: 放左栏 + localStorage 持久化) -->
-      <div class="side-eng" id="sideEng">
-        <div class="side-eng-hd" id="sideEngHd">
-          <span class="t-mono" id="sideEngTitle">scoring engine</span>
-          <span class="side-eng-st" id="sideEngSt"></span>
-          <button class="btn ghost sm" id="sideEngToggle">⚙</button>
+      <!-- 鎺ュ叆寮曞 (2026-09-11: app 绔彁渚涙暟鎹?UI + 浜哄伐璋冩暣, 鍒嗘瀽浜ょ粰浣犵殑 agent) -->
+      <div class="side-onboard" id="onboardCard">
+        <div class="side-onboard-hd">
+          <span class="t-mono" id="onboardTitle" data-i18n="on.title">connect your agent</span>
         </div>
-        <div class="side-eng-form u-display-none" id="sideEngForm">
-          <label><span data-i18n="eng.providerLbl">Provider</span>
-            <select id="engProvider"></select></label>
-          <label><span data-i18n="eng.keyLbl">API key</span>
-            <input type="password" id="engKey" placeholder="sk-…" autocomplete="off" spellcheck="false"></label>
-          <label id="engModelLbl"><span data-i18n="eng.modelLbl">Model</span>
-            <input type="text" id="engModel" placeholder="deepseek-chat" value="deepseek-chat"></label>
-          <label id="engCustomUrlLbl" class="u-display-none"><span data-i18n="eng.customUrlLbl">Base URL (custom)</span>
-            <input type="text" id="engCustomUrl" placeholder="https://host/v1/chat/completions"></label>
-          <div class="row u-margin-top-8px">
-            <button class="btn ok sm" id="engSave" data-i18n="eng.saveSide">Save engine</button>
-          </div>
-          <div class="eng-hint" data-i18n="eng.sideHint"></div>
+        <div class="side-onboard-body" id="onboardBody"></div>
+        <div class="row u-margin-top-8px">
+          <button class="btn ghost sm" id="onboardCopyCfg" data-i18n="on.cfgBtn">Copy MCP config</button>
+          <button class="btn ghost sm" id="onboardCopyKey" data-i18n="on.keyBtn">Copy key</button>
         </div>
-      </div>
-      <!-- 自动线索抓取 (2026-09-06 路线1: 账号级 — 领取→评分→提交, 限流预算排程) -->
-      <div class="side-queue" id="sideQueue">
-        <div class="side-queue-hd">
-          <span class="t-mono" data-i18n="q.title">Auto lead processing</span>
-          <button class="btn sm" id="qToggle" data-i18n="q.start">Start</button>
-        </div>
-        <div class="side-queue-status" id="qStatus">—</div>
-        <div class="side-queue-recent" id="qRecent"></div>
       </div>
       <div class="side-subnav" id="subList"></div>
-      <!-- 健康仪表入口 (2026-09-08 F1: 承诺交付管理) -->
-      <button class="side-healthbtn" id="sideHealth" title="Subscription health — delivery commitment">
+      <!-- 鍋ュ悍浠〃鍏ュ彛 (2026-09-08 F1: 鎵胯浜や粯绠＄悊) -->
+      <button class="side-healthbtn" id="sideHealth" title="Subscription health 鈥?delivery commitment">
         <span class="n-name"><span id="sideHealthLbl">Health</span><span class="n-new u-display-none" id="sideHealthBadge"></span></span>
         <span class="n-meta" id="sideHealthMeta">delivery commitment</span>
       </button>
       <div class="side-actions">
-        <button class="btn sm u-width-100pct" id="sideNew">＋ New subscription</button>
+        <button class="btn sm u-width-100pct" id="sideNew">锛?New subscription</button>
         <button class="btn ghost sm u-width-100pct" id="sideLogout">Sign out</button>
       </div>
     </div>
   </aside>
 
-  <!-- ── 右栏: 主内容 ── -->
+  <!-- 鈹€鈹€ 鍙虫爮: 涓诲唴瀹?鈹€鈹€ -->
   <main class="app-main" id="appMain">
 
-    <!-- 骨架屏 (加载中) -->
+    <!-- 楠ㄦ灦灞?(鍔犺浇涓? -->
     <div class="skel-wrap" id="skeleton">
       <div class="skel-card"></div>
       <div class="skel-card"></div>
       <div class="skel-card"></div>
     </div>
 
-    <!-- auth gate (初始可见兜底: JS 异常时仍显示而非空白) -->
+    <!-- auth gate (鍒濆鍙鍏滃簳: JS 寮傚父鏃朵粛鏄剧ず鑰岄潪绌虹櫧) -->
     <div id="view-auth" class="view on">
       <div class="card">
-        <h2 id="authNeedKey">需要 API Key</h2>
+        <h2 id="authNeedKey">闇€瑕?API Key</h2>
         <p id="authDesc">An API key is required to use the workbench.</p>
         <label id="authPasteLbl" for="auth-key">Paste API key</label>
-        <input type="password" id="auth-key" placeholder="vibe_…">
+        <input type="password" id="auth-key" placeholder="vibe_鈥?>
         <div class="row">
           <button class="btn" id="auth-submit">Enter workbench</button>
           <a class="btn ghost" id="auth-register" href="/account.html">Register for a key</a>
@@ -114,11 +94,11 @@
       </div>
     </div>
 
-    <!-- 订阅管理: 新建 (左栏为列表导航) -->
+    <!-- 璁㈤槄绠＄悊: 鏂板缓 (宸︽爮涓哄垪琛ㄥ鑸? -->
     <div id="view-subs" class="view">
       <div class="card">
         <h2 id="subNewTitle">New subscription</h2>
-        <p id="subNewDesc">Describe your product — the system monitors Reddit and accumulates leads for you.</p>
+        <p id="subNewDesc">Describe your product 鈥?the system monitors Reddit and accumulates leads for you.</p>
         <label id="subDescLbl" for="sub-desc">Product description</label>
         <textarea id="sub-desc" placeholder=""></textarea>
         <div class="hint" id="sub-desc-hint"></div>
@@ -132,62 +112,59 @@
         <div id="sub-msg" class="msg"></div>
       </div>
       <div class="empty u-display-none" id="subEmpty">
-        <div class="empty-ico">＋</div>
+        <div class="empty-ico">锛?/div>
         <b id="subEmptyTitle">No subscriptions yet</b>
         <div class="u-font-size-20bd8c">Describe your product above and vibedollar starts monitoring Reddit for you.</div>
       </div>
     </div>
 
-    <!-- 工作台 (2026-09-08 重构: 顶栏单行 + 四 tab 平级, 无弹出覆盖) -->
+    <!-- 宸ヤ綔鍙?(2026-09-11: 寰呰瘎鍒?/ 鐩稿叧绾跨储 / 鍥炴敹 / 璇嶈〃 / 渚涢渶 浜?tab 骞崇骇) -->
     <div id="view-wb" class="view">
-      <!-- 顶栏单行 (JS 渲染: 产品身份 + 库存 + 运行控制 + 引擎状态) -->
+      <!-- 椤舵爮鍗曡 (JS 娓叉煋: 浜у搧韬唤 + 搴撳瓨缁熻 + 璁㈤槄鎿嶄綔) -->
       <div class="wb-head" id="wbHead"></div>
 
-      <!-- 管道进度 (运行时显示; 折叠在顶栏下) -->
-      <div class="eng-prog u-display-none" id="engProg">
-        <div class="eng-bar"><i id="engBarFill"></i></div>
-        <div class="eng-bar-txt t-mono" id="engBarTxt">0 / 0</div>
-      </div>
-      <div class="eng-log u-display-none" id="engLog"></div>
-
-      <!-- 四 tab 平级 -->
+      <!-- 浜?tab 骞崇骇 -->
       <div class="wb-tabs" id="wbTabs" role="tablist">
-        <button class="wb-tab on" data-tab="related" id="wbTabRelated" role="tab" aria-selected="true">
-          <span id="wbTabRelatedLbl">相关线索</span> <b class="wb-tabn" id="wbTabRelatedN">0</b>
+        <button class="wb-tab on" data-tab="pending" id="wbTabPending" role="tab" aria-selected="true">
+          <span id="wbTabPendingLbl" data-i18n="wb.tabPending">寰呰瘎鍒?/span> <b class="wb-tabn" id="wbTabPendingN">0</b>
+        </button>
+        <button class="wb-tab" data-tab="related" id="wbTabRelated" role="tab" aria-selected="false">
+          <span id="wbTabRelatedLbl" data-i18n="wb.tabRelated">鐩稿叧绾跨储</span> <b class="wb-tabn" id="wbTabRelatedN">0</b>
         </button>
         <button class="wb-tab" data-tab="recycle" id="wbTabRecycle" role="tab" aria-selected="false">
-          <span id="wbTabRecycleLbl">回收</span> <b class="wb-tabn" id="wbTabRecycleN">0</b>
+          <span id="wbTabRecycleLbl" data-i18n="wb.tabRecycle">鍥炴敹</span> <b class="wb-tabn" id="wbTabRecycleN">0</b>
         </button>
         <button class="wb-tab" data-tab="kw" id="wbTabKw" role="tab" aria-selected="false">
-          <span id="wbTabKwLbl">词表 / Sub</span>
+          <span id="wbTabKwLbl" data-i18n="wb.tabKw">璇嶈〃 / Sub</span>
         </button>
         <button class="wb-tab" data-tab="sd" id="wbTabSd" role="tab" aria-selected="false">
-          <span id="wbTabSdLbl">供需</span>
+          <span id="wbTabSdLbl" data-i18n="wb.tabSd">渚涢渶</span>
         </button>
       </div>
 
-      <!-- 相关线索 -->
-      <div id="related-pane" class="wb-pane on"></div>
-      <!-- 回收 -->
+      <!-- 寰呰瘎鍒?(浜哄伐鍒ゅ畾: 棰嗗彇 鈫?鐩稿叧/鏃犲叧 鈫?鎻愪氦) -->
+      <div id="pending-pane" class="wb-pane on"></div>
+      <!-- 鐩稿叧绾跨储 -->
+      <div id="related-pane" class="wb-pane"></div>
+      <!-- 鍥炴敹 -->
       <div id="recycle-pane" class="wb-pane"></div>
-      <!-- 词表 / Sub (tab 内容 — 命中统计 + 词管理 + sub 来源) -->
+      <!-- 璇嶈〃 / Sub (tab 鍐呭 鈥?鍛戒腑缁熻 + 璇嶇鐞?+ sub 鏉ユ簮) -->
       <div id="kw-pane" class="wb-pane">
         <div class="pane-hd">
           <b id="kwmgrKwTitle">Keywords</b>
           <span class="row u-margin-0">
-            <button class="btn sm" id="kwmgr-opt" data-i18n="orch.optBtn" title="Force keyword optimization with your LLM">↻ 立即优化</button>
-            <button class="btn sm" id="kwmgr-refresh">↻</button>
+            <button class="btn sm" id="kwmgr-refresh">鈫?/button>
           </span>
         </div>
         <div class="kwmgr-add row">
-          <input type="text" id="kwmgr-add-kw" placeholder="add a keyword…" class="u-max-width-320px">
+          <input type="text" id="kwmgr-add-kw" placeholder="add a keyword鈥? class="u-max-width-320px">
           <select id="kwmgr-add-type" class="u-width-auto">
-            <option value="tail">tail (长尾需求)</option>
-            <option value="entity">entity (核心词)</option>
-            <option value="competitor">competitor (竞品)</option>
-            <option value="comment">comment (评论信号)</option>
+            <option value="tail">tail (闀垮熬闇€姹?</option>
+            <option value="entity">entity (鏍稿績璇?</option>
+            <option value="competitor">competitor (绔炲搧)</option>
+            <option value="comment">comment (璇勮淇″彿)</option>
           </select>
-          <button class="btn ok sm" id="kwmgr-add-btn">＋ Add</button>
+          <button class="btn ok sm" id="kwmgr-add-btn">锛?Add</button>
         </div>
         <div class="kwmgr-table-wrap" id="kwmgrKwList"></div>
         <div class="pane-hd u-margin-top-22px">
@@ -195,30 +172,27 @@
         </div>
         <div class="kwmgr-table-wrap" id="kwmgrSubList"></div>
       </div>
-      <!-- 供需判定口径 (per 订阅 — tab 内容) -->
+      <!-- 渚涢渶鍒ゅ畾鍙ｅ緞 (per 璁㈤槄 鈥?tab 鍐呭; 浜哄伐璋冩暣, 涓?agent 鍏辩敤) -->
       <div id="sd-pane" class="wb-pane">
         <div class="pane-hd">
-          <b id="sdPaneTitle">supply / demand — judgement scope</b>
-          <span class="row u-margin-0">
-            <button class="btn sm" id="sdRegen" data-i18n="orch.sdRegenBtn" title="Re-generate with your LLM">↻ AI 重生成</button>
-          </span>
+          <b id="sdPaneTitle">supply / demand 鈥?judgement scope</b>
         </div>
-        <!-- 2026-09-06 C: 完整产品描述常驻只读区 (截断后的工作台内入口) -->
+        <!-- 2026-09-06 C: 瀹屾暣浜у搧鎻忚堪甯搁┗鍙鍖?(鎴柇鍚庣殑宸ヤ綔鍙板唴鍏ュ彛) -->
         <div class="sd-prod">
-          <div class="sd-prod-lbl" data-i18n="sd.prodLbl">产品描述（完整）</div>
+          <div class="sd-prod-lbl" data-i18n="sd.prodLbl">浜у搧鎻忚堪锛堝畬鏁达級</div>
           <div class="sd-prod-txt" id="sdProdTxt"></div>
         </div>
         <div class="eng-sd" id="sdFields">
-          <label><span data-i18n="eng.supplyLbl">供给侧 (你的产品提供什么)</span>
+          <label><span data-i18n="eng.supplyLbl">渚涚粰渚?(浣犵殑浜у搧鎻愪緵浠€涔?</span>
             <textarea id="sdSupply" rows="2" spellcheck="false"></textarea></label>
-          <label><span data-i18n="eng.demandLbl">需求侧 (目标人群画像 — 判定相关性主依据)</span>
+          <label><span data-i18n="eng.demandLbl">闇€姹備晶 (鐩爣浜虹兢鐢诲儚 鈥?鍒ゅ畾鐩稿叧鎬т富渚濇嵁)</span>
             <textarea id="sdDemand" rows="3" spellcheck="false"></textarea></label>
-          <label><span data-i18n="eng.frictionLbl">核心摩擦 (供需之间缺什么)</span>
+          <label><span data-i18n="eng.frictionLbl">鏍稿績鎽╂摝 (渚涢渶涔嬮棿缂轰粈涔?</span>
             <textarea id="sdFriction" rows="2" spellcheck="false"></textarea></label>
-          <label><span data-i18n="eng.painLbl">需求方痛点 (第一人称 — 帖子命中判定依据)</span>
+          <label><span data-i18n="eng.painLbl">闇€姹傛柟鐥涚偣 (绗竴浜虹О 鈥?甯栧瓙鍛戒腑鍒ゅ畾渚濇嵁)</span>
             <textarea id="sdPain" rows="2" spellcheck="false"></textarea></label>
         </div>
-        <div class="eng-hint" data-i18n="eng.hint"></div>
+        <div class="eng-hint" data-i18n="sd.hint"></div>
         <div class="row">
           <button class="btn ok sm" id="engSdSave" data-i18n="eng.sdSaveBtn">Save supply/demand</button>
           <span class="hint u-margin-5ee95c" id="sdStatus"></span>
@@ -226,15 +200,15 @@
       </div>
     </div>
 
-    <!-- 订阅健康仪表 (2026-09-08 F2: 交付承诺管理独立页 — 左侧导航入口进入) -->
+    <!-- 璁㈤槄鍋ュ悍浠〃 (2026-09-08 F2: 浜や粯鎵胯绠＄悊鐙珛椤?鈥?宸︿晶瀵艰埅鍏ュ彛杩涘叆) -->
     <div id="view-health" class="view">
       <div class="card">
         <div class="row u-justify-content-1a3087">
           <div class="u-min-width-0">
             <h2 id="healthTitle">Subscription health</h2>
-            <p id="healthDesc" class="u-margin-2px-0-0">Can your search face fill your claim allowance — items supplied vs allowance, with the binding constraint.</p>
+            <p id="healthDesc" class="u-margin-2px-0-0">Can your search face fill your claim allowance 鈥?items supplied vs allowance, with the binding constraint.</p>
           </div>
-          <button class="btn sm" id="healthRefresh" title="Refresh">↻</button>
+          <button class="btn sm" id="healthRefresh" title="Refresh">鈫?/button>
         </div>
         <div class="health-sum" id="healthSum"></div>
         <div class="health-note u-font-size-104bbf" id="healthNote"></div>
@@ -260,15 +234,15 @@
 
 <div class="overlay" id="overlay"></div>
 <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Lead details" tabindex="-1">
-  <div class="dhead"><h3 id="dTitle"></h3><button class="x" id="dClose" aria-label="Close" title="Close (Esc)">×</button></div>
+  <div class="dhead"><h3 id="dTitle"></h3><button class="x" id="dClose" aria-label="Close" title="Close (Esc)">脳</button></div>
   <div class="dbody" id="dBody"></div>
 </aside>
 
-<script src="/js/app-texts.js?v=20260910b"></script>
+<script src="/js/app-texts.js?v=20260911b"></script>
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830d"></script>
-<script src="/js/app.js?v=20260911h"></script>
+<script src="/js/app.js?v=20260911j"></script>
 <script src="/js/app-inline1.js?v=20260911c"></script>
 </body>
 </html>
