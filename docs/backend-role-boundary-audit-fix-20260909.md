@@ -139,7 +139,7 @@ A1 (今晚 03:01 daily 前) → A2a/A2b/A2c → A3a/A3b → B4 文档 → 部署
 ### 5.1 现状盘点 (agent 触发的 ArcticShift 直接调用面)
 | 路径 | 调用 | 说明 |
 |---|---|---|
-| vibe_search_probe (MCP) | `prov.search_by_query(sub, query, limit, days=30)` | agent 池外定向探测 — 现在**每次直接打 ArcticShift** (≤5 sub × ≤5 帖), 结果 upsert 语料 |
+| vibe_search_probe (MCP) | ⛔ **2026-09-11 已下线** | 本文撰写时它每次直接打 ArcticShift（后改纯 fetch 小窗）；最终整体移除 —— 拉取面统一到 sub 清单 → `sub_pull_request` 队列，搜索统一到 PG 内部 FTS。**本文"agent 侧保留定向探测入口"的结论作废** |
 | run_word_searches 2h 腿 | internal 默认 (库内 fts 空转 new=0); external 模式才打 Arctic | 审计判 internal 冗余待退役 |
 | sub_pull 60s | fetch_subreddit_posts | **核心数据源, 不可去** (我们服务器自己无 Reddit 访问, ArcticShift = 数据源接入层) |
 | comment_enrich 30min | fetch_post_comments | 评论富集数据源 |

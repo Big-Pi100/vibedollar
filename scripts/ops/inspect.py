@@ -162,7 +162,8 @@ def main():
         if evt in ("pipeline", "guard") and age > 60:
             issues.append(("🟡", f"{evt} 超 60min 未跑 ({int(age)}min)"))
         # 2026-09-09 (C-2): 词搜腿退役 — words 事件不再产生, 移除心跳判据
-        # (池外定向探测用 vibe_search_probe; 词全语料匹配看 pipeline)
+        # (2026-09-11: 池外定向 = 加清单 → 服务端排队取货; 词全语料匹配看 pipeline。
+        #  原 vibe_search_probe 同步拉取探针已下线)
         # 历史: P3 (2026-09-03) words 间隔 2h 阈值必误报 → 放宽 170min;
         # 现整腿退役, words age 恒大 → 若保留必每轮 🟡 误报。
 

@@ -512,8 +512,9 @@ def run_daily(cfg) -> dict:
 
 # [废弃 2026-09-09 C-2] _kw_anchor_subs / WORDS_LIB_MODE / run_word_searches —
 # 词搜腿退役 (调度已停, 见 scheduler_loop)。internal 库内再捞空转 (new=0);
-# 池外定向由 agent 的 vibe_search_probe 承担; 词表全语料匹配由 product_match
-# 管线承担。函数保留供手动/回退 (需时从 git 历史恢复原文)。
+# 池外定向 = **加清单 → 服务端排队取货** (vibe_sub_list_update → sub_pull_request);
+# 词表全语料匹配由 product_match 管线承担。2026-09-11: 原 vibe_search_probe
+# (同步拉取探针) 已从工具面下线 — 拉取面统一在 sub_pull。
 
 # def _kw_anchor_subs(kw: str, c, prov=None, limit: int = 3) -> list[str]:
 #     """词 → 锚点 sub (2026-08-22 改造: 词搜改 ArcticShift 锚点式)。
@@ -784,7 +785,8 @@ def scheduler_loop():
         # 2. 词搜 (30min) — 2026-09-09 (C-2) 退役:
         # 词搜腿 (run_word_searches — word_queue 取词 → 锚点 sub 内搜 → 入库)
         # 已停用。internal 模式 (库内再捞) 实测 new=0 空转 (语料全量已入库);
-        # external 池外定向能力由 agent 显式工具 vibe_search_probe 承担。
+        # external 池外定向 = 加清单 → 服务端排队取货 (vibe_sub_list_update);
+        # 2026-09-11: 原 vibe_search_probe (同步拉取探针) 已下线。
         # 词表词的全语料匹配由 product_match 30min 管线 (run_pipelines) 承担 —
         # agent 语料判据用 pipeline_recent / vibe_supply_status, 不再依赖词搜腿。
         # word_queue 表保留 (agent 加词仍联动 ref_count), 但不再排期搜索;

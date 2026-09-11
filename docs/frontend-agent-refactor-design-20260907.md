@@ -5,8 +5,12 @@
 > 改为「数据 UI + 人工判定/调整」（人工判定与 agent 同一契约，人评分值带 60/1，零 LLM）。
 > 见 `docs/app-data-ui-refactor-design-20260911.md`。
 > **本文其余内容仍然有效**：领域层（vibedollar-skill 的判据/工具/prompt/决策表/健康语义）、
-> 「供给决策归 agent」、§6/§7 的后端供给工具（vibe_search_probe / vibe_supply_status /
+> 「供给决策归 agent」、§6/§7 的后端供给工具（vibe_supply_status /
 > vibe_expand_sub / vibe_widen_pool / sub_catalog 月度刷新）与宿主 agent 驱动模式。
+>
+> ⛔ **另注（2026-09-11）**：本文 §6.2/§7.2 设计的 **`vibe_search_probe` 已下线** ——
+> agent 侧不再有"同步拉取探针"：拉取唯一入口 = sub 清单（`vibe_sub_list_update`）→
+> 服务端 `sub_pull_request` 队列；搜索唯一入口 = PG 内部 FTS。
 
 > 用户裁决链：①"缝缝补补不行，要重构为真正 agent（观察→思考→行动→观察→重复）"
 > ②"承诺线作为核心目标驱动有问题——第一天存量匹配量最大，之后只剩增量小流，日线判据失真"

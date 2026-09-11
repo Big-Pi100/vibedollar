@@ -139,7 +139,8 @@ vibe_get_delivered(lead_id)                     # 取相关线索完整正文 �
 | `vibe_subs` | `subscription_id` | 来源 subreddit 命中统计（哪些 sub 真在贡献） | 免费 |
 | `vibe_sub_list_update` | `subscription_id, subs, mode="replace"` | **维护本订阅的 sub 清单 = 它的显式搜索面**；返回 `in_pool` / `needs_pull`（服务器会批量取货） | 免费 |
 | `vibe_sub_catalog` | `query="", limit=25` | 定清单前的候选 sub（A 有货面 / B·C 名录候选） | 免费 |
-| `vibe_search_probe` | `subscription_id, query, subreddits, limit=5` | 池外定向搜索探测：扩词前先验证"这个词在目标 sub 能不能搜出帖子" | 免费 |
+| `vibe_sub_search` | `query="", offset=0, limit=25, sort="subscribers"` | 全量目录检索（2.7 万 sub，按**名称或简介**；返回简介/订阅数/近 90 天帖/在池状态/是否已被订阅引用）—— 2026-09-11 新增 | 免费 |
+| ~~`vibe_search_probe`~~ | **2026-09-11 下线** | 原"池外定向搜索探测"—— 它是一次**绕过统一拉取面的同步拉取**（≤5 sub × 7 天帖+评）。替代：`vibe_sub_search`/`vibe_sub_catalog` 找 sub → `vibe_sub_list_update` 加清单 → 服务端排队取货 → 下一轮看 `vibe_keywords` 命中统计 | — |
 | `vibe_keywords` | `subscription_id, status="all"` | 词表 + 命中统计（query/hit/pooled/avg_score/source） | 免费 |
 | `vibe_keyword_add` | `subscription_id, kw, kw_type="tail", source="manual"` | 加词扩召回（manual = 你的词，受保护；auto = 编排器词） | 免费 |
 | `vibe_keyword_add_batch` | `subscription_id, keywords, source="auto"` | 一次调用加 N 词（初建/扩词请用批量，留在账号限流窗内） | 免费 |

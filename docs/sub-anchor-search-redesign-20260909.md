@@ -302,7 +302,7 @@ agent 选择 + 服务器执行。
 | `vibe_sub_list_update` | 写 | `subscription_id`, `subs`(list, 全量替换或增量 add/remove) → 存 product_subs.sub_list; 返回清单内各 sub 拉取状态 |
 | (服务器自动) 清单 diff → 取货 | — | 清单更新后: 清单内不在池的 sub → 批量拉 (每轮上限 N 防风暴, 状态可查) |
 | `vibe_sub_pull_status`(或并入 list_subs/sub_health) | 读 | agent 可见: 清单 sub 的拉取进度 (待拉/拉取中/已入池/高频) |
-| `vibe_search_probe` | 读 | 保留 (agent 临时单点验证) — 语义对齐纯 fetch 小窗口 + 本地词匹配 (见 §5.1④, 弃 title 定向搜) |
+| `vibe_search_probe` | 读 | ⛔ **2026-09-11 已下线**（owner 定调，推翻本条"保留"结论）：它是**绕过统一拉取面的同步拉取**（≤5 sub × 7 天帖+评，单次可挂 10–20s），与 `vibe_sub_list_update` 加清单 → 服务端排队取货重复，且生产上无任何调用方。池外取货唯一入口 = sub 清单；搜索唯一入口 = PG 内部 FTS（`vibe_keywords` 命中统计 / `pipeline_recent`） |
 | 词表/评分 | 已有 | vibe_keyword_add/remove、vibe_submit_score (不变) |
 
 ---

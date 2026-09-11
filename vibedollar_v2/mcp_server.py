@@ -16,11 +16,13 @@
   供需口径 1:   vibe_sd_update (四段判定 — 注入评分引擎)
   健康/优化 2:  vibe_sub_health (承诺缺口纯查询) / vibe_opt_log (优化事件记录)
   来源统计 1:   vibe_subs (subreddit 命中 — 与 vibe_list_subs 区分)
-  供给接口 2:   vibe_search_probe (池外定向搜索探测 — 2026-09-07 A1) /
-                  vibe_supply_status (语料供给状态快照 — agent 判据③输入)
+  供给接口 2:   vibe_supply_status (语料供给状态快照 — agent 判据③输入)
+                  ~~vibe_search_probe~~ **2026-09-11 下线** (见下方 RETIRED 说明:
+                  统一拉取面 + PG 内部搜索, 不再保留同步拉取入口)
   sub 清单 2:   vibe_sub_list_update (维护订阅 sub 清单 — v2.2 sub 锚点 2026-09-09) /
                   vibe_sub_catalog (候选 sub 查询: A 有货面 + B/C 词法候选 + stock)
-  (2026-09-09 计数核对: 31 个 @mcp.tool — 8+7+3+1+4+1+2+1+2+2=31)
+  目录面 1:     vibe_sub_search (全量 2.7 万 sub 按名称/简介检索 + 分页 — 2026-09-11 C1)
+  (2026-09-11 计数核对: 32 个 @mcp.tool)
 
 架构 (2026-09-05 P3 定稿): 服务端 = 纯数据/状态层 — 采集(sub_pull/post_store) +
   FTS 匹配 raw 入池(score=0) + SQL 状态迁移; 零 LLM。供需/词表/扩词/评分全部由
@@ -2509,16 +2511,30 @@ def vibe_sd_update(
 
 
 # ── 2026-09-07 (A1 供给接口 — 领域层 agent 地基, v2 §7.2/§7.4) ──────────
-# vibe_search_probe: external 定向搜索 (ArcticShift, 池外渗透) — 与 sub_pull
-#   池内全量互补; agent 扩词前验证"这词在这些 sub 有没有货", 帖入库 (幂等)。
 # vibe_supply_status: 语料/池/词搜/限流态快照 — agent 判据③输入。
-_PROBE_SEM = threading.Semaphore(2)  # probe 并发上限 (ArcticShift 物理限流友好)
-PROBE_FETCH_N = 200  # 2026-09-09 (v2.2 probe 对齐): 每 sub 探测小窗拉取量
-                     # (帖+评各 200 — 纯 fetch 稳定 ~2-4s/sub; 验证"最近有没有货")
+#
+# ⛔ RETIRED (2026-09-11, owner 定调): ~~vibe_search_probe~~ **已从工具面下线**。
+#   理由 — 架构是「**统一拉取面 + PG 内部搜索**」:
+#     · 拉取面唯一 = sub 清单 (product_sub_list) → 服务端 sub_pull_request 队列
+#       批量取货 → post_store/comment_store; 由 reserve_sync/tier/自适应频率统一调度;
+#     · 搜索唯一 = PG 原生 FTS (to_tsvector 生成列 + websearch_to_tsquery/phraseto_tsquery),
+#       纯 SQL、零外部依赖、毫秒级。
+#   而原 probe 是一条**绕过统一面的同步拉取**: 一次调用对 ≤5 个 sub 各拉 7 天
+#   帖+评 (≤10 次 ArcticShift 请求, 单次可挂 10–20s), 不受 tier/队列公平性约束,
+#   与 vibe_sub_list_update(mode=add) → 服务端排队取货完全重复; 且生产上无任何
+#   代码/技能脚本调用它 (仅注释引用)。
+#
+#   替代路径 (agent 要验证"某表达在这些 sub 有没有货"):
+#     ① vibe_sub_catalog / vibe_sub_search 找候选 sub (含简介与在池状态)
+#     ② vibe_sub_list_update 加入清单 → 服务端批量取货 (队列进度可查)
+#     ③ 下一轮读 vibe_keywords 的 query_count/hit_count/avg_score (内部统计) 判断
+#   代码保留仅为可追溯 (未注册为工具 → 无法经 MCP 调用); 需要恢复见 git 历史。
+_PROBE_SEM = threading.Semaphore(2)  # (RETIRED) 原 probe 并发上限
+PROBE_FETCH_N = 200  # (RETIRED) 原 probe 每 sub 小窗拉取量
 
 
-@mcp.tool()
-def vibe_search_probe(
+# ⛔ RETIRED 2026-09-11 — 不再注册为 MCP 工具 (见上方说明)。保留函数体供追溯。
+def _retired_vibe_search_probe(
     subscription_id: int,
     query: str,
     subreddits: list[str],
@@ -2626,8 +2642,9 @@ def vibe_supply_status(
           pipeline_recent (该订阅最近 5 轮 pipeline 的 matched/pooled — v2.1:
           连续 matched=0 → 词在语料捞不到 (词耗尽/词错, agent 换词);
           corpus_today 暴跌 → 语料 intake 停 (等采集, 非词问题)。
-          2026-09-09 (C-2): 词搜腿退役 — 不再返回 word_search 字段 (池外定向
-          探测用 vibe_search_probe; 词全语料匹配看 pipeline_recent)。
+          2026-09-09 (C-2): 词搜腿退役 — 不再返回 word_search 字段。
+          2026-09-11: 池外定向改为「加清单 → 服务端排队取货」(vibe_sub_list_update);
+          原 vibe_search_probe 已下线, 词在语料捞不捞得到看 pipeline_recent。
     """
     key = _require_auth(headers)
     conn = _init_db()
@@ -2647,7 +2664,8 @@ def vibe_supply_status(
         reserve = dict(conn.execute(
             "SELECT tier, COUNT(*) FROM sub_reserve GROUP BY tier").fetchall() or [])
         # ② 词搜节奏 — 2026-09-09 (C-2) 退役: 原查 run_log words / word_queue
-        #    pending, 词搜腿停用后冻结失真, 移除 (池外定向用 vibe_search_probe)
+        #    pending, 词搜腿停用后冻结失真, 移除 (2026-09-11: 池外定向走
+        #    加清单 → 服务端排队取货, 不再有 probe 入口)
         # ③ 近 7 天逐日 post_store 新帖 (语料增量趋势)
         trend = []
         for i in range(7, 0, -1):
