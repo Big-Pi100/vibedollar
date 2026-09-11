@@ -411,3 +411,102 @@ PowerShell 5.1 的 `Get-Content` 默认按 **ANSI/GBK** 解码 UTF-8 → 全文�
    `Set-Content -Encoding UTF8` 还会加 BOM，两者都会毁文件。改文件只用 edit 工具或 Python 按 `bytes` 读写。
 2. 改 HTML 后除了静态审计，**必须验 `<div>`/`</div>` 配平与浏览器内真实 DOM 结构** ——
    静态扫描和元素序列快照都看不见嵌套错位。
+
+---
+
+## 13. v2.2 增补：pending 跨端模型（agent 优先 + 人工为准）
+
+> 你 2026-09-11 的定调：**agent 端优先；app 端领了没评的仍留在 agent 的待领池；app 端评了的才算已评；
+> 两端重复时以 app 端（人）为准**。以下是落地规格。**这是服务端语义 + 钱路改动，实施前请确认 §13.4 的两个口径。**
+
+### 13.1 现状为什么会互相卡住
+
+- 闸门 `PENDING_LOCK=50` 统计的是 `lead_pool WHERE sub_id=? AND api_key=? AND status='sent'` —— **不分领取端**，
+  所以 app 领了不评会同时压制 agent（<50 时把下一批上限压到 `50-pending`，≥50 直接锁死）。
+- 领取是 `new→sent` 的原子 UPDATE，`claimed_by` 不存在 → **agent 领不回 app 领过的条目**（只能拿 pending 清单"替人评"）。
+- 计费在每个 `new→sent` 上发生 → 若不改，agent 接手会**二次计费**。
+
+### 13.2 目标语义（映射你的四句话）
+
+| 你的要求 | 实现 |
+|---|---|
+| agent 优先、不被 app 拖住 | 闸门只统计 **`claimed_by='agent'`** 的 `sent`；web-pending 不计入 |
+| app 没评的留在待领池 | 领取条件放宽为 `status='new' OR (status='sent' AND claimed_by='web')` → agent 可领回 |
+| app 评了的才算已评 | 人提交判定走既有 `vibe_submit_score`，写 `delivered/rejected`（同路径） |
+| 重复时以 app 为准 | `vibe_submit_score(override=true)`：允许人工覆盖 agent 已判条目；`scoring_feedback` 记两条（agent + 人）便于审计 |
+
+### 13.3 服务端改动清单
+
+| # | 改动 | 位置 |
+|---|---|---|
+| 1 | `lead_pool` 加 `claimed_by TEXT`（agent/web）+ `first_claimed_at TEXT`（首领标记，计费依据） | `mcp_server.py._init_db` 用现有 `_migrate_add_column` |
+| 2 | 领取原子 UPDATE 谓词放宽 + `RETURNING ... first_claimed_at` | `vibe_leads`（`:1233-1244`） |
+| 3 | **计费只算首领**：`leads_used = count(first_claimed_at IS NULL)`；月额度/日上限同口径 | `vibe_leads` + `plan_claim` 调用处 |
+| 4 | 闸门 `pending_n` 只数 `claimed_by='agent'` | `vibe_leads`（`:1151-1153`） |
+| 5 | `vibe_submit_score(override=False)`：`override=true` 时接受 `delivered/rejected` 条目并改写（含 `delivered_log` 增删与额度回正） | `vibe_submit_score`（`:1407-1533`） |
+| 6 | （可选）`vibe_pending(subscription_id)` 只读：两端 pending 清单（解决 §4.5 的可见性缺口） | 新工具 |
+| 7 | web-pending **不过期**（agent-pending 仍 7 天过期）；web-pending 计数上限（建议 100/sub） | `word_optimizer.consume_feedback` 过期分支 + `vibe_leads` 入口校验 |
+
+### 13.4 两个待确认口径
+
+1. **app 领取是否计费？** 建议 **计费**（首领即计费，另一端再领免费）—— 否则手动用户等于免费用货。
+2. **web-pending 是否 7 天过期？** 建议 **不过期**（随时可被 agent 领走、人也可回头判，无"烂在手里"问题）。
+
+### 13.5 app 端配套
+
+- 单次手动领取上限 **5 条**；本地有未提交判定时**禁止再领**（客户端闸门）；
+- 「待评分」常驻显示：本页已领 N 条 / 剩余 X 天 / **后端待评 M 条（含 agent 的）**；
+- 提交判定恒带 `override=true`；冲突（另一端已判）按 §4.2 静默归入"已被另一端处理"；
+- 建订阅后的三步清单：① 加词表 ② **定 sub 搜索面**（见 §14）③ 看 `last_run_at` 确认开始匹配。
+
+### 13.6 测试清单
+
+首领计费（web 先领 → agent 再领不重复扣）· 闸门不含 web-pending（web 领 50 条后 agent 仍可领）·
+agent 领回 web-pending（状态与 `claimed_by` 迁移正确）· 人工覆盖 relevant→irrelevant（`delivered_log` 删除 + 额度回正）·
+反向覆盖 · 双端并发同一条目（先提交者生效、后者按规则处理）· 回归：现有 creem/pay/计费用例全过。
+
+---
+
+## 14. v2.2 增补：app 端 sub 搜索面管理（补齐自服务闭环）
+
+> 你 2026-09-11 的要求：**给用户展示完整的 sub 清单 + 按介绍搜索**，以便精准定位 sub（与给 agent 的
+> `vibe_sub_catalog` 同源）。数据侧容量与取货规划见 `docs/sub-catalog-capacity-pull-plan-20260911.md`。
+
+### 14.1 为什么必须做（不然自服务用户永远零候选）
+
+```python
+# vibedollar_v2/pipeline/product_match.py:258-273
+subs = [读 product_sub_list WHERE sub_id=?]
+if not subs:
+    return {"ok": True, "matched": 0, "pooled": 0,
+            "note": "sub 清单空 — v2.2 sub 锚点: 先用 vibe_sub_catalog 看候选, vibe_sub_list_update 定清单后自动开始匹配"}
+```
+
+v2.2 起匹配**只在清单 sub 内**，服务端零自动补面。app 目前只能建订阅 + 管词表 → **app 建的订阅永远零候选**。
+实测：全站 60 个活跃订阅里 **7 个 sub 清单为空**（就是这一批）。
+
+### 14.2 接口现状与要补的
+
+| 能力 | 现状 | 要补 |
+|---|---|---|
+| 按名称/简介搜索 | ✅ `catalog_search` 已 `display_name + public_description` 双字段 LIKE | — |
+| 简介文本 | ⚠️ 查出来了但**没放进返回**（`post_store.py:419-431`）；`vibe_sub_catalog` 只回 `sub/subs/num_posts/name_hits/delivered/stock/tier` | 返回加 `description`（截断 ~200 字）+ `subscribers` |
+| 完整清单浏览 | ⚠️ 只有 `limit`（≤50） | 加 `offset`（或新只读 `vibe_sub_search(q, offset, limit)`） |
+| 真实体量 | ⚠️ `posts_90d` 全 -1；`num_posts` 是累计值（差 3 个数量级） | 回填 `posts_90d`（见容量规划 C2）；回填前 UI 标注"体量未实测" |
+| 取货状态 | ✅ `vibe_sub_list_update` 已返 `pull_state: queued/fetching/fetched` + `in_pool/needs_pull` | app 显示 + 进度百分比 |
+
+### 14.3 app UI（放在「词表 / Sub」tab，词表区下方）
+
+1. **当前搜索面**：已加清单（`vibe_sub_list_update(mode=list)`），每条显示 `in_pool`（库内可立即搜）/
+   `needs_pull`（队列中，附 `n_posts/n_comments` 进度）/ `fetched`；支持单条移除。
+2. **搜索框**：输入产品/领域词 → 结果卡（**简介 + 订阅数 + 帖量 + 是否在池 + 是否已加**）→ 勾选加入；
+   排序按"名命中 > 活跃用户 > 订阅数"（服务端已做）。
+3. **浏览完整目录**：分页浏览 27.5k sub（按订阅数/体量排序），支持按简介关键词过滤。
+4. **阻断原因可见**：`sub 清单空` / `词表空` / `collecting_ok=false` / `arctic.limited` 直接显示在
+   「待评分」空态与顶栏（服务端 `vibe_sub_health` 与 pipeline note 已返回，app 只是没展示）。
+
+### 14.4 与容量规划的接口
+
+- 加清单即入队取货（现有 `sub_pull_request` 全局串行队列）；**P0 全量体检后**，绝大多数 sub 会已在池 →
+  用户加清单基本即时可搜，"精准定位 sub"的体验才成立。
+- UI 需要按容量规划的实测数据展示**预计取货时间**（例如"约 9 分钟"或"已在池"）。
