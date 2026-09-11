@@ -81,6 +81,11 @@ jobs:
       - name: Verify CSP invariant (no inline script/style)
         run: python scripts/csp_audit.py
 
+      # 资产版本号不变式: JS/CSS 内容变了必须同步换页面的 ?v=
+      # (2026-09-11 实测两次: CF 对同 URL 继续发旧文件 → "补丁部署了却没生效")
+      - name: Verify asset version bumps
+        run: python scripts/check_asset_versions.py
+
       - name: Deploy to VPS (rsync)
         uses: easingthemes/ssh-deploy@v5.1.0
         with:
