@@ -265,6 +265,34 @@
 | 每桶（5k/20k/100k/500k+）入池进度 | 全量覆盖的百分比 |
 | `lead_pool` 日增与总大小 | 触发治理阈值 |
 
+### 3.8 C2 运行手册（体量回填 / 语料一次性入池）
+
+**脚本**：`scripts/backfill_sub_catalog.py`（仓库），部署于 `/opt/vibedollar/scripts/`。
+**必须用包路径运行**（`python -m scripts.…`）—— 服务器上有个**仓库里没有的** `scripts/inspect.py`
+（服务器侧漂移文件），从该目录直接运行会**遮蔽标准库 `inspect`**，任何触发 `dataclasses` 的导入
+都会炸（实测 `AttributeError: module 'inspect' has no attribute 'get_annotations'`）。
+
+```bash
+# 启动（后台、可反复调用做续跑）
+bash /opt/vibedollar/_c2_run.sh            # → /opt/vibedollar/_c2_backfill.log
+# 进度（日志只在进程退出时整体刷出；运行中看 DB）
+sudo -u postgres psql -d vibedollar -Atc 'SELECT count(1) FROM sub_catalog WHERE fetched=1'
+# 停止
+pkill -f scripts.backfill_sub_catalog
+# 手工小批（先在 dry-run 看目标与预算）
+cd /opt/vibedollar && set -a && . .env && set +a && VIBEDOLLAR_DB_MODE=postgres \
+  ./venv/bin/python -m scripts.backfill_sub_catalog --dry-run
+```
+
+**默认行为与安全阀**：每 sub 1 请求（`limit≤100, days=90`）；**默认不入活跃拉取池**
+（只入语料 + 回填体量 —— "可立即搜"取决于库内有没有帖，不需要进池；2.7 万 sub 若按自适应 1h
+起步会抢爆限流）；`--min-interval` 塑形速率（默认 2.0s）；撞 429 立即停批（退出码 3），重跑自动续；
+`--register-in-pool --pool-interval 86400` 才显式提升为活跃拉取（tail 24h）。
+
+**实测速率校正**：规划阶段按"单请求 1.0s"估 P0 ≈ 7.7 小时；实测单请求约 0.6–1.2s，加上 1.5s 节流
+→ **≈2.4s/请求 → 全量 27,566 个 ≈ 18 小时**。磁盘影响不变（100 帖/sub ≈ 275 万帖 ≈ 4 GB）。
+
+
 ---
 
 ## 4. 分阶段实施
@@ -272,7 +300,7 @@
 | 阶段 | 内容 | 可验证结果 |
 |---|---|---|
 | **C1 接口补字段** ✅ **已完成（2026-09-11）** | `catalog_search` 返回 `public_description`（新增 `desc_short` 截断成一行）；`vibe_sub_catalog` B/C 候选透出 `description`，A 面回填（A 面来自 lead_pool，无 catalog 字段）；新增只读工具 **`vibe_sub_search(query, offset, limit, sort)`** = 目录面（名称+简介 OR 并集检索、全量 27,566 条分页、每条带 description/subscribers/posts_90d+volume_measured/stock/tier/delivered/listed） | 生产已部署（`mcp-server` 重启无错，`tools/list` 33 工具）；服务端实测：`vibe_sub_catalog(query='shav')` 带简介 ✓；`vibe_sub_search(query='dog walking')` total=240 ✓；分页位移正确（total=27,566）✓；A 面 4/5 带简介 ✓。提交 `7cad2e1` |
-| **C2 体量回填** | P0 目录体检：27,566 sub 各 1 请求 → 回填 `posts_90d`/`fetched`，入池最新 100 帖 | 目录有真实体量；`vibe_sub_catalog` 排序可信；app 可显示"预计取货时间" |
+| **C2 体量回填** 🚀 **运行中（2026-09-11 21:11 启动）** | P0 目录体检：27,566 sub 各 1 请求 → 回填 `posts_90d`/`fetched`，入池最新 100 帖。脚本 `scripts/backfill_sub_catalog.py`（可续跑；选择条件 `fetched=0/posts_90d<0` 即进度） | 首 40 个验证批次：40/40 成功、入库 1,877 帖、0 失败、**无 sub 误入活跃拉取池**；放量后实测 **1,530 请求/小时 → 全量 ≈ 18 小时**（见 §3.8 运行手册） |
 | **C3 全量浅池** | P1 按封顶口径补齐 L0；`TICK_BATCH` 提到 60；tick 按价值排序 | 27.5k sub 库内可搜；任意产品秒出结果 |
 | **C4 深池 + 稳态分层** | P2 深池（清单引用/交付命中）；稳态分层频率（hot/warm/tail）；观测打点 | 请求/小时稳定在 2,000 以内；热门 sub 新鲜度 ≤1h |
 | **C5 lead_pool 治理** | 按状态定正文策略（`new` 不存正文 → 领取时按 `post_id`/`comment_id` JOIN 池附着；`sent`/`delivered` 附着并永久保留；`rejected` 保留 90 天）+ 单订阅候选上限 5,000 + `new` 超 30 天清理 + url hash 索引 | `lead_pool` 1,165 MB → ~310 MB；匹配期不再复制正文（去掉写放大）；交付物正文不受池清理影响 |

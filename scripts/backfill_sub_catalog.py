@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""sub 目录体量回填 + 语料一次性入池（C2/C3）。
+
+设计文档: docs/sub-catalog-capacity-pull-plan-20260911.md §3、§4
+运行环境: 服务器上以 /opt/vibedollar 为 cwd（PYTHONPATH=/opt/vibedollar），
+          DB 走 .env 的 VIBEDOLLAR_PG_DSN + VIBEDOLLAR_DB_MODE=postgres。
+
+用法:
+  python3 scripts/backfill_sub_catalog.py --dry-run            # 只选目标 + 估算，不联网不写库
+  python3 scripts/backfill_sub_catalog.py --bucket a --max-requests 400
+  python3 scripts/backfill_sub_catalog.py --resume             # 语义等同默认（选择条件即进度）
+
+设计要点:
+  1. **每 sub 只发 1 次请求**（limit<=100, days=90）—— 目录体检的单位成本。
+  2. **体量估算**：返回满 100 条时，用窗口内最新→最老的跨度外推 90 天;
+     返回不足 100 条说明窗口内已取全 → 直接取条数。
+  3. **默认不入活跃拉取池**：只把语料写进 post_store + 回填体量。
+     2.7 万 sub 若按自适应 1h 起步会抢爆 ArcticShift 限流; 静默语料已能被 FTS
+     立即搜到（"可立即搜"取决于库内有没有帖，而非有没有在刷）。需要显式提升时用
+     `--register-in-pool --pool-interval 86400`（tail 层 24h）。
+  4. **预算自保**：`--max-requests` + `--min-interval` 塑形请求速率；
+     撞 429（provider 的 _RATE_LIMITED）立即停批，退出码 3，下次重跑自动续。
+  5. **断点续跑**：选择条件本身就是进度（fetched=0 / posts_90d<0），无需额外状态文件。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+
+sys.path.insert(0, ".")
+
+from vibedollar_v2.pipeline import post_store  # noqa: E402
+from vibedollar_v2.pipeline.providers.arctic_shift_provider import (  # noqa: E402
+    ArcticShiftProvider)
+from vibedollar_v2.pipeline.providers import arctic_shift_provider as asp  # noqa: E402
+
+# 订阅数分桶（容量规划的封顶口径按此分层）
+BUCKETS = {
+    "a": "subscribers < 20000",
+    "b": "subscribers >= 20000 AND subscribers < 100000",
+    "c": "subscribers >= 100000 AND subscribers < 500000",
+    "d": "subscribers >= 500000",
+}
+BUCKET_ORDER = ["a", "b", "c", "d"]
+
+# 待回填 = 未试拉过 或 体量为空/哨兵值(-1)
+PENDING = ("(fetched IS NULL OR fetched = 0 OR posts_90d IS NULL OR posts_90d < 0)")
+USABLE = "over18 = 0 AND num_posts >= 50"
+
+
+def _conn():
+    return post_store._conn()
+
+
+def pending_counts(bucket: str = "all") -> dict:
+    """各桶待回填数量（用于估算与 ETA）。"""
+    c = _conn()
+    try:
+        out = {}
+        for b in BUCKET_ORDER:
+            if bucket not in ("all", b):
+                continue
+            n = c.execute(
+                f"SELECT count(*) FROM sub_catalog WHERE {USABLE} AND {PENDING} "
+                f"AND {BUCKETS[b]}").fetchone()[0]
+            out[b] = int(n or 0)
+        out["total"] = sum(out.values())
+        return out
+    finally:
+        c.close()
+
+
+def select_targets(bucket: str, limit: int) -> list[dict]:
+    """选本批目标：按桶顺序，桶内按订阅数升序（先做便宜且高相关的 5k–20k）。"""
+    c = _conn()
+    try:
+        order = BUCKET_ORDER if bucket == "all" else [bucket]
+        rows: list[dict] = []
+        for b in order:
+            if len(rows) >= limit:
+                break
+            need = limit - len(rows)
+            got = c.execute(
+                f"SELECT display_name, subscribers, num_posts FROM sub_catalog "
+                f"WHERE {USABLE} AND {PENDING} AND {BUCKETS[b]} "
+                f"ORDER BY subscribers ASC LIMIT ?", (need,)).fetchall()
+            for r in got:
+                rows.append({"sub": str(r[0]), "subscribers": int(r[1] or 0),
+                             "num_posts": int(r[2] or 0), "bucket": b})
+        return rows
+    finally:
+        c.close()
+
+
+def estimate_90d(posts: list[dict], days: int, now_utc: int) -> tuple[int, bool]:
+    """(估算 90 天帖量, 是否被单页截断)。见模块 docstring 设计要点 2。"""
+    lo = now_utc - days * 86400
+    in_win = [int(p.get("created_utc") or 0) for p in posts
+              if int(p.get("created_utc") or 0) >= lo]
+    n = len(in_win)
+    if len(posts) < 100:            # 未触到单页上限 → 窗口内已取全
+        return n, False
+    if not in_win:
+        return 0, True
+    newest, oldest = max(in_win), max(min(in_win), lo)
+    span_days = max((newest - oldest) / 86400.0, 0.5)
+    est = n if span_days >= days else int(round(n * (days / span_days)))
+    return max(est, n), True
+
+
+def register_in_pool(sub: str, interval: int) -> None:
+    """把 sub 提升为活跃拉取（默认不用）。interval 默认 86400 = tail 24h。
+
+    ensure_sub 对新 sub 用 1h 起步 → 这里立刻改成目标间隔并回填 last_pull_at，
+    免得 tick 下一轮就把它当到期拉一次（刚取过的语料没必要立刻重拉）。
+    """
+    from vibedollar_v2.pipeline import sub_pull
+    sub_pull.ensure_sub(sub)
+    c = sub_pull._conn()
+    try:
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        c.execute("UPDATE sub_pull_state SET current_interval=?, last_pull_at=? "
+                  "WHERE sub=?", (int(interval), now, sub))
+        c.commit()
+    finally:
+        c.close()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="sub catalog 体量回填 + 语料入池 (C2/C3)")
+    ap.add_argument("--bucket", default="all", choices=["all"] + BUCKET_ORDER,
+                    help="按订阅数桶选择目标 (默认 all, 处理顺序 a→b→c→d)")
+    ap.add_argument("--max-requests", type=int, default=400,
+                    help="本次最多发多少次请求 (默认 400)")
+    ap.add_argument("--min-interval", type=float, default=2.0,
+                    help="请求最小间隔秒 (默认 2.0 → 上限 ~1800 请求/小时)")
+    ap.add_argument("--days", type=int, default=post_store.POST_WINDOW_DAYS,
+                    help=f"窗口天数 (默认 {post_store.POST_WINDOW_DAYS})")
+    ap.add_argument("--posts-cap", type=int, default=100,
+                    help="每 sub 最多入库帖数 (默认 100; 0 = 只量体量不入库)")
+    ap.add_argument("--register-in-pool", action="store_true",
+                    help="同时把 sub 提升为活跃拉取 (默认关: 只入语料)")
+    ap.add_argument("--pool-interval", type=int, default=86400,
+                    help="入池后的起始间隔秒 (默认 86400 = 24h)")
+    ap.add_argument("--dry-run", action="store_true", help="只选目标 + 估算, 不联网不写库")
+    ap.add_argument("--json", action="store_true", help="机器可读输出")
+    ap.add_argument("--resume", action="store_true",
+                    help="续跑 (语义等同默认: 选择条件就是进度)")
+    args = ap.parse_args()
+
+    t0 = time.time()
+    counts = pending_counts(args.bucket)
+    if not args.json:
+        print(f"[C2] 待回填: 总计 {counts['total']} "
+              + " ".join(f"{k}={counts[k]}" for k in BUCKET_ORDER if k in counts))
+        print(f"[C2] 本批预算: 请求 <= {args.max_requests}, 间隔 >= {args.min_interval}s "
+              f"(<= {int(3600 / max(args.min_interval, 0.01))} 请求/小时), "
+              f"窗口 {args.days} 天, 每 sub 入库 <= {args.posts_cap} 帖, "
+              f"入池={'是' if args.register_in_pool else '否'}")
+
+    targets = select_targets(args.bucket, args.max_requests)
+    if args.dry_run:
+        est_sec = len(targets) * max(args.min_interval, 0.1)
+        payload = {"dry_run": True, "pending": counts, "selected": len(targets),
+                   "first5": [t["sub"] for t in targets[:5]],
+                   "est_minutes": round(est_sec / 60, 1),
+                   "note": "1 请求/sub; 全量预计 = 待回填数 × 单请求耗时"}
+        print(json.dumps(payload, ensure_ascii=False, indent=1) if args.json else
+              f"[C2] dry-run: 选中 {len(targets)} 个, 前 5 个 {payload['first5']}, "
+              f"预计耗时 {payload['est_minutes']} 分钟")
+        return 0
+
+    prov = ArcticShiftProvider()
+    now_utc = int(time.time())
+    done = stored = measured = failed = requests = 0
+    rate_limited = False
+
+    for i, t in enumerate(targets, 1):
+        if asp._RATE_LIMITED and time.time() - asp._RATE_LIMITED < 300:
+            rate_limited = True
+            if not args.json:
+                print(f"[C2] 撞 429 限流，停批（已完成 {done} 个；重跑本脚本自动续）")
+            break
+        sub = t["sub"]
+        try:
+            posts = prov.fetch_subreddit_posts(sub, limit=min(max(args.posts_cap, 1), 100),
+                                               days=args.days)
+        except Exception as e:  # noqa: BLE001
+            posts = None
+            if not args.json:
+                print(f"  ! {sub}: {type(e).__name__}: {str(e)[:60]}")
+        requests += 1
+        if posts is None:
+            failed += 1
+        else:
+            est, truncated = estimate_90d(posts, args.days, now_utc)
+            if args.posts_cap > 0 and posts:
+                stored += post_store.upsert_posts(posts)
+            try:
+                post_store.catalog_mark_fetched(sub, est)
+                measured += 1
+            except Exception as e:  # noqa: BLE001
+                failed += 1
+                if not args.json:
+                    print(f"  ! {sub} 回填失败: {type(e).__name__}: {str(e)[:60]}")
+            if args.register_in_pool:
+                try:
+                    register_in_pool(sub, args.pool_interval)
+                except Exception:  # noqa: BLE001
+                    pass
+            done += 1
+            if not args.json and (i % 25 == 0 or i == len(targets)):
+                rate = done / max(time.time() - t0, 1) * 3600
+                print(f"  [{i}/{len(targets)}] {sub}: 帖 {len(posts)} 入库, "
+                      f"体量≈{est}{'(截断外推)' if truncated else ''}, "
+                      f"速率 {rate:.0f}/小时")
+        time.sleep(max(args.min_interval, 0))
+        # 预算闸口: 请求数到顶就停（下一批由下一次调用继续）
+        if requests >= args.max_requests:
+            break
+
+    elapsed = time.time() - t0
+    left = pending_counts(args.bucket)
+    rate_h = done / max(elapsed, 1) * 3600
+    eta_h = (left["total"] / rate_h) if rate_h > 0 else float("inf")
+    summary = {
+        "requests": requests, "subs_done": done, "posts_stored": stored,
+        "volume_measured": measured, "failed": failed, "rate_limited": rate_limited,
+        "elapsed_sec": round(elapsed, 1), "requests_per_hour": round(rate_h),
+        "pending_left": left, "eta_hours": (round(eta_h, 1) if eta_h != float("inf") else None),
+    }
+    if args.json:
+        print(json.dumps(summary, ensure_ascii=False, indent=1))
+    else:
+        print(f"[C2] 本批: 请求 {requests} / 完成 {done} / 入库帖 {stored} / 回填体量 {measured} "
+              f"/ 失败 {failed} / 用时 {elapsed / 60:.1f} 分钟 ({rate_h:.0f} 请求/小时)")
+        print(f"[C2] 剩余待回填 {left['total']} "
+              + " ".join(f"{k}={left[k]}" for k in BUCKET_ORDER if k in left)
+              + (f" | 预计还需 {eta_h:.1f} 小时" if eta_h != float("inf") else ""))
+    return 3 if rate_limited else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
