@@ -56,11 +56,16 @@ ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEIC+m6kJOuxQfP4H9ztrtgRy2Xqj/FP0wt5n0D3RKJ+
 
 | 检查 | 结果 |
 |---|---|
-| 克隆建立（离线 bundle 传输，不依赖 GitHub 凭据） | `/opt/vibedollar-ops/git/vibedollar` @ `335e743`，工作区干净 |
+| 克隆建立（离线 bundle 传输，不依赖 GitHub 凭据） | `/opt/vibedollar-ops/git/vibedollar`，工作区干净 |
 | `py_compile content_publisher.py` | 通过 |
 | 发布专用 key 未注册时的降级路径 | `ok=False, note=git fetch 失败: … Permission denied (publickey)` —— 只告警，发文不受影响 |
-| key 注册后 | `git fetch` 成功 → 无差异时返回"无差异 (已在 git 中)"；有发布时 commit + push |
+| **key 注册后（2026-09-11 主理人添加 "Blog Deploy"）** | `git fetch` 成功（335e743 → 7b09569）；**写权限用临时分支验证**：`push origin HEAD:refs/heads/test-publish-key` 成功并随即删除，远端只剩 `main` |
+| **同步函数实跑** | `_git_sync_publish()` → `ok=True, note="无差异 (已在 git 中)"` —— 即**线上站点的 `site/blog`、`sitemap.xml`、`llms.txt`、`index.html` 与 git 逐字一致**（git 与生产已对齐） |
 | CI 同步 | `scripts/gen_blog_index.py`、`scripts/content_publisher.py` 已加入 CI 的 scripts 同步与 py_compile 清单（此前靠手工 scp，服务器上缺文件/版本落后） |
+
+> 仍未走到的一步：**真发布时的 commit + push**。写权限与同步都单独验证过，剩下的是"有 diff 时提交并推送"
+> 这三个 git 调用；下一次真实发文即为最终验证，`decisions` 与发布日志会记下 `git: 已提交并推送`
+> 或失败原因（失败不阻断发布）。
 
 ## 4. 回滚
 
