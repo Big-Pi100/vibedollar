@@ -70,32 +70,51 @@ def main() -> int:
           + ("  [OK]" if exec_total == 0 else "  [FAIL] 必须为 0 才能让 script-src 不带 'unsafe-inline'"))
     print(f"    ld+json 数据块合计: {data_total}")
 
-    print("\n[4] inline event handlers (必须 'unsafe-inline'):")
-    ev = 0
-    for p in sorted(base.glob("*.html")):
+    print("\n[4] inline event handlers (onclick 等 — script-src 不带 'unsafe-inline' 时必须为 0):")
+    ev_total = 0
+    for p in sorted(list(base.glob("*.html")) + list(base.glob("blog/**/*.html"))):
         text = p.read_text(encoding="utf-8", errors="replace")
-        n = len(re.findall(r"\son(?:click|change|submit|load|input|error)\s*=", text, re.I))
+        n = len(re.findall(r"\son(?:click|change|submit|load|input|error|focus|blur)\s*=", text, re.I))
         if n:
-            ev += n
-            print(f"    {p.name}: {n}")
-    if not ev:
-        print("    (none)")
+            ev_total += n
+            print(f"    {p.relative_to(base)}: {n}")
+    print(f"    合计: {ev_total}" + ("  [OK]" if ev_total == 0 else "  [FAIL]"))
 
-    print("\n[5] <style> blocks / style= attrs (必须 style-src 'unsafe-inline'):")
+    print("\n[5] 内联样式 (<style> 块 / style= 属性 — style-src 不带 'unsafe-inline' 时必须为 0):")
     blocks = attrs = 0
-    for p in sorted(base.glob("*.html")):
+    for p in sorted(list(base.glob("*.html")) + list(base.glob("blog/**/*.html"))):
         text = p.read_text(encoding="utf-8", errors="replace")
-        blocks += len(re.findall(r"<style[^>]*>", text, re.I))
-        attrs += len(re.findall(r'\sstyle\s*=\s*"', text, re.I))
-    print(f"    <style> blocks: {blocks}, style= attrs: {attrs}")
+        b = len(re.findall(r"<style[^>]*>", text, re.I))
+        a = len(re.findall(r"""\sstyle\s*=\s*(?:"|')""", text, re.I))
+        blocks += b
+        attrs += a
+        if a or b:
+            print(f"    {p.relative_to(base)}: <style> {b}, style= {a}")
+    # JS 模板串里注入的 style 属性同样受 CSP 管辖
+    js_attrs = 0
+    for p in sorted((base / "js").glob("*.js")):
+        text = p.read_text(encoding="utf-8", errors="replace")
+        n = len(re.findall(r"""\sstyle\s*=\s*(?:"|')""", text, re.I))
+        if n:
+            js_attrs += n
+            print(f"    js/{p.name}: 模板串 style= {n}")
+    print(f"    <style> 块 {blocks}, HTML style= {attrs}, JS 模板串 style= {js_attrs}"
+          + ("  [OK]" if blocks + attrs + js_attrs == 0 else "  [FAIL]"))
 
     print("\n提示: 若站点支持用户自定义 endpoint (app.html#engCustomUrl), connect-src 需要放行对应"
           "\n      scheme/host, 否则该功能会静默失效。")
-    # 退出码: 可执行内联块 > 0 → 非 0 (供 CI 当不变式检查; 与输出语言无关)
+    # 退出码: 任一类内联形态 > 0 → 非 0 (供 CI 当不变式检查; 与输出语言无关)
+    problems = []
     if exec_total:
-        print(f"\n[FAIL] 可执行内联 <script> {exec_total} 个 — 请用 scripts/csp_externalize_inline.py 外置")
+        problems.append(f"可执行内联 <script> {exec_total} 个 (用 scripts/csp_externalize_inline.py 外置)")
+    if ev_total:
+        problems.append(f"内联事件属性 {ev_total} 处 (改成 addEventListener)")
+    if blocks + attrs + js_attrs:
+        problems.append(f"内联样式 {blocks + attrs + js_attrs} 处 (用 scripts/csp_externalize_styles.py 外置)")
+    if problems:
+        print("\n[FAIL] " + "; ".join(problems))
         return 1
-    print("\n[OK] 无可执行内联 <script> — script-src 可以不带 'unsafe-inline'")
+    print("\n[OK] 无可执行内联 <script> / 无内联事件 / 无内联样式 — script-src 与 style-src 都可收紧为 'self'")
     return 0
 
 

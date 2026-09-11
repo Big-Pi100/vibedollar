@@ -509,7 +509,7 @@
       var quota = res.quota || {};
       var qUsed = quota.used;
       if (qUsed == null) {
-        quotaHtml = '<tr><td colspan="4" style="color:var(--muted)">No usage details available yet. Check back after your first claim.</td></tr>';
+        quotaHtml = '<tr><td colspan="4" class="u-color-muted">No usage details available yet. Check back after your first claim.</td></tr>';
       } else {
         var qScope = escHtml(quota.scope || '');
         quotaHtml =
@@ -531,17 +531,17 @@
       '<div class="bal-cell"><div class="bal-num">' + status + '</div><div class="bal-label">Status</div></div>' +
       '</div>' +
       '<h3>Settlement currency</h3>' +
-      '<p style="margin:0 0 8px;color:var(--muted);font-size:13px">Leads beyond your monthly allowance are charged from the wallet of your settlement currency:' +
+      '<p class="u-margin-cbe20c">Leads beyond your monthly allowance are charged from the wallet of your settlement currency:' +
       ' <strong>$' + usdRate + ' / 1,000</strong> (USD wallet) or <strong>&yen;' + cnyRate + ' / 1,000</strong> (CNY wallet).' +
       ' Currently: <strong>' + settle.toUpperCase() + '</strong> (' + escHtml(srcNote) + ').</p>' +
-      '<p style="margin:0 0 10px"><label for="curSel" style="font-size:13px;color:var(--muted)">Charge overage in</label> ' +
-      '<select id="curSel" style="padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:transparent;color:inherit">' +
+      '<p class="u-margin-0-0-10px"><label for="curSel" class="u-font-size-4a5222">Charge overage in</label> ' +
+      '<select id="curSel" class="u-padding-9a3a77">' +
       '<option value="">Auto (' + settle.toUpperCase() + ')</option>' +
       '<option value="usd">USD wallet (Creem)</option>' +
       '<option value="cny">CNY wallet (WeChat)</option>' +
       '</select> <span id="cur-msg" class="msg"></span></p>' +
       '<h3>Monthly claim allowance</h3>' +
-      '<p style="margin:0 0 8px;color:var(--muted);font-size:13px">A lead is billed when you first claim it; scoring, re-reading and exporting are free.</p>' +
+      '<p class="u-margin-cbe20c">A lead is billed when you first claim it; scoring, re-reading and exporting are free.</p>' +
       '<table class="quota"><thead><tr><th>What</th><th>Used</th><th>Limit</th><th>Beyond the limit</th></tr></thead>' +
       '<tbody>' + quotaHtml + '</tbody></table>';
 

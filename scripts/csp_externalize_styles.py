@@ -6,11 +6,12 @@
   2. HTML `style="..."` 属性  → 工具类 .u-*（合并进同标签已有 class）
   3. JS 模板串里的 style 属性 → 同上（innerHTML 注入的 style 同样受 CSP 管辖）
 
-工具类统一写进 site/css/utilities.css（所有用到工具类的页面都 link 它）。
-为什么工具类带 `!important`: 内联样式优先于所有**普通**声明, 只有作者的 `!important`
-能压过它。本站在用的 `!important` 只有 vibe.css 里 prefers-reduced-motion 的
-transition/animation 三条, 与内联属性零重叠 → `!important` 工具类可逐像素等价
-(改完用 CDP 计算样式快照逐元素对比验证)。
+工具类统一写进 site/css/utilities.css（所有用到工具类的页面都 link 它），且**不带**
+`!important`：站内 JS 大量用 CSSOM 切换 `.style.display/opacity/color/width/borderColor/
+boxShadow`，一旦工具类带 `!important` 就会压过这些赋值 —— 实测会让 app 工作台的认证面板、
+定价页的 CNY 选项卡点不开。utilities.css 在 </head> 末尾加载，同特异度下后者胜出，
+等价于原内联样式；CSSOM 赋值优先级更高，交互行为保持不变。改完用 CDP 计算样式快照
+逐元素对比 + 交互测试验证。
 
 用法:
     python scripts/csp_externalize_styles.py            # 干跑
@@ -72,6 +73,46 @@ def class_name(decl: str) -> str:
     return f"u-{first}-{hashlib.md5(norm_decl(decl).encode()).hexdigest()[:6]}"
 
 
+# JS 会用 CSSOM（el.style.X = …）改的属性：这些**不能**带 !important，
+# 否则 JS 的显示/高亮切换会被压住（实测：定价页 CNY 选项卡、app 认证侧栏点不开）。
+EXCLUDE_IMPORTANT = {"display"}
+
+
+def apply_importance(decl: str) -> str:
+    """给非 CSSOM-可变属性补 !important（复刻内联样式"压过更具体选择器"的优先级）。"""
+    parts = []
+    for p in decl.split(";"):
+        p = p.strip()
+        if not p or ":" not in p:
+            continue
+        prop = p.split(":", 1)[0].strip().lower()
+        if prop in EXCLUDE_IMPORTANT or p.lower().endswith("!important"):
+            parts.append(p)
+        else:
+            parts.append(p + "!important")
+    return ";".join(parts)
+
+
+def rewrite_utils_file() -> int:
+    """--rewrite-utils: 按上面的重要度策略改写已有的 utilities.css（幂等）。"""
+    p = CSS_DIR / "utilities.css"
+    if not p.exists():
+        print(f"[ERROR] 找不到 {p}")
+        return 2
+    text = read_text(p)
+    n = 0
+
+    def repl(m):
+        nonlocal n
+        n += 1
+        return f".{m.group(1)}{{{apply_importance(m.group(2))}}}"
+
+    new = re.sub(r"\.([A-Za-z0-9_-]+)\{([^}]*)\}", repl, text)
+    write_text(p, new)
+    print(f"utilities.css 已按策略改写：{n} 条规则")
+    return 0
+
+
 class Converter:
     def __init__(self) -> None:
         self.rules: dict[str, str] = {}
@@ -119,7 +160,10 @@ class Converter:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--rewrite-utils", action="store_true", help="只按重要度策略改写已有 utilities.css")
     args = ap.parse_args()
+    if args.rewrite_utils:
+        return rewrite_utils_file()
 
     html_files = sorted(list(SITE.glob("*.html")) + list(SITE.glob("blog/**/*.html")))
     js_files = sorted(SITE.glob("js/*.js"))
@@ -197,12 +241,15 @@ def main() -> int:
     for name, body in page_css.items():
         write_text(CSS_DIR / name, body)
     utils = ["/* 内联 style 属性 → 工具类（2026-09-11 CSP 收紧为 style-src 'self'）",
-             "   !important 是为了复刻内联样式\"压过所有普通声明\"的优先级；",
-             "   本站现有 !important 只有 prefers-reduced-motion 的 transition/animation，无重叠。",
-             "   本文件由 scripts/csp_externalize_styles.py 生成，勿手改。 */", ""]
+             "   为什么**不带** !important：站内 JS 大量用 CSSOM 切换状态",
+             "   （.style.display/opacity/color/width/borderColor/boxShadow），而 !important 会",
+             "   压过 CSSOM 赋值 → 面板/选项卡点不开。本文件在 </head> 末尾加载，",
+             "   同特异度下后者胜出，等价于原内联样式；CSSOM 赋值优先级更高，行为不变。",
+             "   本文件由 scripts/csp_externalize_styles.py 生成，勿手改。 */",
+             ""]
     for decl, cls in sorted(conv.rules.items(), key=lambda kv: kv[1]):
         utils.append(f"/* {decl} */")
-        utils.append(f".{cls}{{{decl}!important}}")
+        utils.append(f".{cls}{{{apply_importance(decl)}}}")
     write_text(CSS_DIR / "utilities.css", "\n".join(utils) + "\n")
     print(f"\n写入 {len(page_css)} 个页面 CSS + utilities.css（{len(conv.rules)} 条工具类）")
     return 0

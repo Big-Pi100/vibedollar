@@ -324,8 +324,10 @@
     });
     var auth = name === 'auth';
     var sa = $('sideAuth'), sm = $('sideMain');
-    if (sa) sa.style.display = auth ? '' : 'none';
-    if (sm) sm.style.display = auth ? 'none' : '';
+    // 2026-09-11 CSP 外置: 隐藏态从内联 style 改成 .u-display-none 工具类,
+    // 所以"显示"必须同时摘掉这个 class(光清内联 style 已经不管用了)。
+    if (sa) { sa.classList.toggle('u-display-none', !auth); sa.style.display = ''; }
+    if (sm) { sm.classList.toggle('u-display-none', auth); sm.style.display = ''; }
     // 导航高亮: health 页高亮侧栏「健康」; 其他页清除 (订阅高亮由 openWorkbench 管)
     var sh = $('sideHealth');
     if (sh) sh.classList.toggle('on', name === 'health');
@@ -497,17 +499,17 @@
     if (emptyEl) emptyEl.style.display = count ? 'none' : '';
     if (!count) {
       if (state.loadError) {
-        list.innerHTML = '<div class="empty" style="padding:14px"><b>' + esc(T('net.failed')) + '</b>' +
-          '<button class="btn sm" style="margin-top:8px" id="sub-retry">' +
+        list.innerHTML = '<div class="empty u-padding-14px"><b>' + esc(T('net.failed')) + '</b>' +
+          '<button class="btn sm u-margin-top-8px" id="sub-retry">' +
           esc(T('common.retry')) + '</button></div>';
         var rb = $('sub-retry');
         if (rb) rb.addEventListener('click', function () {
           state.loadError = false;
-          list.innerHTML = '<div class="empty" style="padding:14px"><b>' + esc(T('common.loading')) + '</b></div>';
+          list.innerHTML = '<div class="empty u-padding-14px"><b>' + esc(T('common.loading')) + '</b></div>';
           loadSubs(true);
         });
       } else {
-        list.innerHTML = '<div class="empty" style="padding:14px"><b>' + esc(T('sub.empty')) + '</b></div>';
+        list.innerHTML = '<div class="empty u-padding-14px"><b>' + esc(T('sub.empty')) + '</b></div>';
       }
       return;
     }
@@ -731,7 +733,8 @@
         var st = $('sdStatus');
         if (st) {
           st.textContent = '✓ ' + new Date().toLocaleTimeString();
-          st.style.color = 'var(--ok-fg)';
+          // 2026-09-11 CSP 外置: 该元素带 color 工具类(!important)，普通 CSSOM 赋值压不住
+          st.style.setProperty('color', 'var(--ok-fg)', 'important');
         }
         return true;
       }
@@ -2167,7 +2170,7 @@
       '<div class="wbtop">' +
       '<div class="wbtop-l">' +
       '<div class="product">' + esc(s.product) + '</div>' +
-      '<div style="margin-top:3px;color:var(--muted);font-size:12px">' +
+      '<div class="u-margin-top-0b7741">' +
       '<span class="st ' + st + '">' + esc(stTxt) + '</span>' +
       ' · id ' + s.id + '</div>' +
       '</div>' +
@@ -2488,7 +2491,7 @@
       '<div class="hc-cell"><div class="lbl">' + esc(T('health.line')) + '</div><div class="num">' + lineTxt + '</div></div>' +
       '<div class="hc-cell"><div class="lbl">' + esc(T('health.pooled')) + '</div><div class="num">' + poolTxt + '</div></div>' +
       '<div class="hc-cell"><div class="lbl">' + esc(T('health.stock')) + '</div><div class="num">' + stockTxt + '</div></div>' +
-      '<div class="hc-cell"><div class="lbl">' + esc(T('health.lastOpt')) + '</div><div class="num" style="font-size:12px">' + esc(lastTxt) + '</div></div>' +
+      '<div class="hc-cell"><div class="lbl">' + esc(T('health.lastOpt')) + '</div><div class="num u-font-size-12px">' + esc(lastTxt) + '</div></div>' +
       '<div><span class="hb ' + badge.cls + '">' + esc(badge.txt) + '</span></div>' +
       '</div>';
   }
@@ -2698,7 +2701,7 @@
     }
     if (state.wbDelState === 'err') {
       pane.innerHTML = '<div class="empty"><b>' + esc(T('wb.loadErr')) + '</b>' +
-        '<div style="margin-top:8px"><button class="btn ghost sm" id="wb-retry-del">' +
+        '<div class="u-margin-top-8px"><button class="btn ghost sm" id="wb-retry-del">' +
         esc(T('wb.retry')) + '</button></div></div>';
       var rb1 = $('wb-retry-del');
       if (rb1) rb1.addEventListener('click', function () {
@@ -2737,7 +2740,7 @@
     if (!all.length) {
       pane.innerHTML = bar + '<div class="empty"><div class="empty-ico">✓</div><b>' +
         esc(T('lead.deliveredEmpty')) + '</b>' +
-        '<div style="font-size:12px;margin-top:4px">' + esc(T('recycle.relHint')) + '</div></div>';
+        '<div class="u-font-size-20bd8c">' + esc(T('recycle.relHint')) + '</div></div>';
       bindRelFilter(pane);
       updateWbTabCounts();
       return;
@@ -2765,15 +2768,15 @@
       var kwDotCls = kwType === 'competitor' ? 'competitor' : (kwType === 'comment' ? 'comment' : 'tail');
       var bodyPreview = d.body ? String(d.body).slice(0, 200) : '';
       var sc = d.score != null ? Number(d.score) : null;
-      return '<div class="lead" style="opacity:.94" data-id="' + d.id + '">' +
+      return '<div class="lead u-opacity-_94" data-id="' + d.id + '">' +
         '<div class="lead-main">' +
         '<div class="lead-top">' +
         '<span class="lead-sub">r/' + esc(d.subreddit || '?') + '</span>' +
-        (ocTag ? '<span style="margin-left:auto">' + ocTag + '</span>' : '') +
+        (ocTag ? '<span class="u-margin-left-auto">' + ocTag + '</span>' : '') +
         '</div>' +
         '<div class="lt" data-id="' + d.id + '">' + esc(d.title || '(untitled)') + '</div>' +
-        (reason ? '<div style="margin-top:6px;font-size:12px;color:var(--muted)"><b>' + esc(T('lead.reason')) + ':</b> ' + esc(reason) + '</div>' : '') +
-        (bodyPreview ? '<p class="lead-body" style="margin-top:5px">' + esc(bodyPreview) + '</p>' : '') +
+        (reason ? '<div class="u-margin-top-03f1ec"><b>' + esc(T('lead.reason')) + ':</b> ' + esc(reason) + '</div>' : '') +
+        (bodyPreview ? '<p class="lead-body u-margin-top-5px">' + esc(bodyPreview) + '</p>' : '') +
         '<div class="lead-meta">' +
         '<span class="mi meta-kw"><span class="kwdot ' + kwDotCls + '"></span>' + esc(kwLbl) + '</span>' +
         (d.kw ? '<span class="mi meta-kw">' + esc(T('kwmgr.kw')) + ': <b>' + esc(d.kw) + '</b></span>' : '') +
@@ -2832,7 +2835,7 @@
       : d.outcome === 'invalid' ? T('lead.outcomeInvalid')
       : d.outcome === 'contacted' ? T('lead.outcomeContacted') : '';
     $('dBody').innerHTML =
-      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">' +
+      '<div class="u-display-1127fb">' +
       '<span class="tag sub">r/' + esc(d.subreddit || '?') + '</span>' +
       '<span class="tag ' + esc(kwType === 'competitor' ? 'competitor' : (kwType === 'comment' ? 'comment' : 'tail')) + '">' + esc(kwLbl) + '</span>' +
       (d.kw ? '<span class="tag sub">' + esc(T('kwmgr.kw')) + ': ' + esc(d.kw) + '</span>' : '') +
@@ -2841,7 +2844,7 @@
       (ocTxt ? '<span class="tag sub">' + esc(ocTxt) + '</span>' : '') +
       '</div>' +
       (d.url ? '<div class="fld">' + esc(T('lead.openReddit')) + '</div><div><a href="' + esc(normUrl(d.url)) + '" target="_blank" rel="noopener">' + esc(normUrl(d.url)) + '</a></div>' : '') +
-      (d.reason ? '<div class="fld">' + esc(T('lead.reason')) + '</div><pre class="body" style="color:var(--muted);font-size:12.5px">' + esc(d.reason) + '</pre>' : '') +
+      (d.reason ? '<div class="fld">' + esc(T('lead.reason')) + '</div><pre class="body u-color-bde9ca">' + esc(d.reason) + '</pre>' : '') +
       '<div class="fld">' + esc(T('lead.body')) + '</div><pre class="body" id="dDelBody">' +
       (d.body ? esc(d.body) : esc(T('wb.loading'))) + '</pre>';
     openDrawer();
@@ -2906,7 +2909,7 @@
     }
     if (state.wbRecState === 'err') {
       pane.innerHTML = '<div class="empty"><b>' + esc(T('wb.loadErr')) + '</b>' +
-        '<div style="margin-top:8px"><button class="btn ghost sm" id="wb-retry-rec">' +
+        '<div class="u-margin-top-8px"><button class="btn ghost sm" id="wb-retry-rec">' +
         esc(T('wb.retry')) + '</button></div></div>';
       var rb2 = $('wb-retry-rec');
       if (rb2) rb2.addEventListener('click', function () {
@@ -2919,12 +2922,12 @@
     if (!rows.length) {
       pane.innerHTML = '<div class="empty"><div class="empty-ico">♻</div><b>' +
         esc(T('recycle.empty')) + '</b>' +
-        '<div style="font-size:12px;margin-top:4px">' + esc(T('recycle.hint')) + '</div></div>';
+        '<div class="u-font-size-20bd8c">' + esc(T('recycle.hint')) + '</div></div>';
       updateWbTabCounts();
       return;
     }
-    pane.innerHTML = '<div class="deliv-hd" style="text-transform:none;font-weight:600;letter-spacing:0">' +
-      esc(T('recycle.head')) + ' — <span style="opacity:.7">' + esc(T('recycle.headNote')) + '</span></div>' +
+    pane.innerHTML = '<div class="deliv-hd u-text-transform-f184b5">' +
+      esc(T('recycle.head')) + ' — <span class="u-opacity-_7">' + esc(T('recycle.headNote')) + '</span></div>' +
       rows.map(function (l) {
         var kwType = l.kw_type || 'tail';
         var kwLbl = kwType === 'competitor' ? T('lead.kwCompetitor') : (kwType === 'comment' ? T('lead.kwComment') : T('lead.kwTail'));
@@ -2936,11 +2939,11 @@
           '<div class="lead-main">' +
           '<div class="lead-top">' +
           '<span class="lead-sub">r/' + esc(l.subreddit || '?') + '</span>' +
-          '<span class="lead-raw" style="margin-left:auto">✗ ' + esc(T('lead.irrelevant')) + ' · ' + l.score + '</span>' +
+          '<span class="lead-raw u-margin-left-auto">✗ ' + esc(T('lead.irrelevant')) + ' · ' + l.score + '</span>' +
           '</div>' +
           '<div class="lt" data-id="' + l.id + '">' + esc(l.title || '(untitled)') + '</div>' +
-          (reason ? '<div style="margin-top:6px;font-size:12px;color:var(--muted)"><b>' + esc(T('lead.reason')) + ':</b> ' + esc(reason) + '</div>' : '') +
-          (bodyPreview ? '<p class="lead-body" style="margin-top:5px">' + esc(bodyPreview) + '</p>' : '') +
+          (reason ? '<div class="u-margin-top-03f1ec"><b>' + esc(T('lead.reason')) + ':</b> ' + esc(reason) + '</div>' : '') +
+          (bodyPreview ? '<p class="lead-body u-margin-top-5px">' + esc(bodyPreview) + '</p>' : '') +
           '<div class="lead-meta">' +
           '<span class="mi meta-kw"><span class="kwdot ' + kwDotCls + '"></span>' + esc(kwLbl) + '</span>' +
           (l.kw ? '<span class="mi meta-kw">' + esc(T('kwmgr.kw')) + ': <b>' + esc(l.kw) + '</b></span>' : '') +
@@ -2973,7 +2976,7 @@
     $('dTitle').textContent = lead.title || '(untitled)';
     var hasBody = !!lead.body;
     $('dBody').innerHTML =
-      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">' +
+      '<div class="u-display-1127fb">' +
       '<span class="tag sub">r/' + esc(lead.subreddit || '?') + '</span>' +
       '<span class="tag ' + esc(kwType === 'competitor' ? 'competitor' : (kwType === 'comment' ? 'comment' : 'tail')) + '">' + esc(kwLbl) + '</span>' +
       '<span class="tag sub">✗ ' + esc(T('lead.irrelevant')) + '</span>' +
@@ -2981,7 +2984,7 @@
       (lead.found_at ? '<span class="tag sub">' + esc(fmt(lead.found_at)) + '</span>' : '') +
       '</div>' +
       (lead.url ? '<div class="fld">' + esc(T('lead.openReddit')) + '</div><div><a href="' + esc(normUrl(lead.url)) + '" target="_blank" rel="noopener">' + esc(normUrl(lead.url)) + '</a></div>' : '') +
-      (lead.reason ? '<div class="fld">' + esc(T('lead.reason')) + '</div><pre class="body" style="color:var(--muted);font-size:12.5px">' + esc(lead.reason) + '</pre>' : '') +
+      (lead.reason ? '<div class="fld">' + esc(T('lead.reason')) + '</div><pre class="body u-color-bde9ca">' + esc(lead.reason) + '</pre>' : '') +
       '<div class="fld">' + esc(T('lead.body')) + '</div><pre class="body" id="dRecBody">' +
       (hasBody ? esc(lead.body) : esc(T('wb.loading'))) + '</pre>' +
       '<div class="row"><button class="btn warn sm" id="d-recover">↺ ' + esc(T('recycle.recover')) + '</button></div>';

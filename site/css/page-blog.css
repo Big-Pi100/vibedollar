@@ -1,0 +1,4 @@
+.blog-item { display:block; text-decoration:none; }
+  .blog-item:hover .tile { border-color: var(--c-accent); }
+  .blog-item .post-meta { margin-bottom: 6px; }
+  .blog-item h3 { font-size: var(--fs-lg); margin-bottom: 6px; }

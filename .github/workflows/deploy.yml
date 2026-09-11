@@ -74,10 +74,11 @@ jobs:
           fi
           echo '首页断言通过 (产品 landing 完好)'
 
-      # CSP 不变式: 可执行内联 <script> 必须为 0
-      # (2026-09-11 第二轮: 28 个内联块已外置, script-src 才能不带 'unsafe-inline';
-      #  今后任何页面手写内联脚本都会在这里被拦住。脚本自身用退出码判定, 不依赖输出语言/编码)
-      - name: Verify CSP invariant (no executable inline script)
+      # CSP 不变式: 可执行内联 <script> / 内联事件属性 / 内联样式 都必须为 0
+      # (2026-09-11: script-src 与 style-src 都收紧成 'self' —— 内联脚本外置成 /js/*.js,
+      #  内联样式外置成 /css/page-*.css + 工具类 utilities.css; 今后手写内联会被这里拦住。
+      #  脚本自身用退出码判定, 不依赖输出语言/编码)
+      - name: Verify CSP invariant (no inline script/style)
         run: python scripts/csp_audit.py
 
       - name: Deploy to VPS (rsync)

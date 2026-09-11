@@ -67,9 +67,17 @@ for pair in "$@"; do
 done
 
 # ④ 公网冒烟 (关键页面 title 内容抽查 — 防"覆盖成功但破坏既有页面" — 失败即中止)
+# 2026-09-11 修复: 原来只 curl 一次 — Cloudflare 偶发返回空响应, 会把"其实已成功"的部署
+# 判成失败(实测发生过一次, 33 个文件 md5 都过了却被判失败)。改成重试 4 次。
 echo "④ 公网冒烟"
-_home_title=$(curl -s -m 15 "https://vibedollar.net/?v=deploy_${TS}" \
-    | grep -o "<title>[^<]*</title>" | head -1)
+_home_title=""
+for _i in 1 2 3 4; do
+    _home_title=$(curl -s -m 15 "https://vibedollar.net/?v=deploy_${TS}_${_i}" \
+        | grep -o "<title>[^<]*</title>" | head -1)
+    echo "$_home_title" | grep -q "Find customers" && break
+    echo "   ⚠️ 第 ${_i} 次冒烟未取到 title, 重试..."
+    sleep 2
+done
 if echo "$_home_title" | grep -q "Find customers"; then
     echo "   首页 title 正常: $_home_title"
 else

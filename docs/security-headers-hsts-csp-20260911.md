@@ -153,3 +153,76 @@ sudo nginx -t && sudo systemctl reload nginx
 - `scripts/csp_externalize_inline.py`(外置改造工具,幂等;`--apply` 落地)
 - `scripts/csp_browser_check.js`(无头 Chrome + CDP 实测: CSP 违规/JS 异常/功能探针;需 `npm i ws`)
 - `site/js/theme-boot.js` 等 18 个外置文件
+
+
+## 9. 第三轮: `style-src` 也收紧成 `'self'`（2026-09-11 下午）
+
+`script-src` 干净后，`style-src` 还带着 `'unsafe-inline'`（9 个 `<style>` 块 + 84 处 HTML
+`style=` + 29 处 JS 模板串里的 style）。这一轮全部外置：
+
+| 形态 | 处置 |
+|---|---|
+| 7 个 `<style>` 块（about/account/app/blog/index/pricing/upgrade-success） | → `/css/page-<页>.css`，原位换成 `<link>`（空块 2 个直接删） |
+| 84 处 HTML `style="…"`（44 种声明） | → 工具类，规则汇总到 `/css/utilities.css`（59 条） |
+| 29 处 JS 模板串里的 style（account.js 6 / app.js 23） | 同上；已有 class 的标签做合并（`class="empty" style="padding:14px"` → `class="empty u-padding-14px"`） |
+| 二维码库 `qrcode.min.js`（vendored） | 见 §10 |
+
+工具：`scripts/csp_externalize_styles.py`（干跑默认、`--apply` 落地、`--rewrite-utils` 重写重要度策略）。
+
+### 9.1 关键取舍：哪些工具类带 `!important`
+
+- 内联样式天然优先于**普通**声明，只有作者的 `!important` 能压过它 → 大多数工具类需要
+  `!important` 才能等价（实测反例：`about.html` 的 `<ol class="…">` 丢了 `padding:0`
+  （被更具体的页面 CSS 压过，OL 多出 22px 缩进）、首页某段丢了 `margin-top:14px`）。
+- 但站内 JS 用 CSSOM 切状态（`.style.display / color / width / borderColor / boxShadow /
+  position / opacity`），一旦工具类带 `!important` 就会**压过 CSSOM 赋值** —— 实测把
+  **定价页 CNY 选项卡**、**app 工作台认证侧栏**、**upgrade-success 套餐徽章**全点不开了。
+- 最终策略：`display` 不带 `!important`（其余属性都带）。`display` 是唯一需要在页面加载后
+  被 JS 覆盖的初始隐藏态；其余 CSSOM 改点用 `setProperty(prop, value, 'important')` 精确压制：
+  - `app.js` 的 `#sdStatus` 状态色：`st.style.setProperty('color', 'var(--ok-fg)', 'important')`
+  - `app.js` 的 `showView()`：显示时同时摘掉 `u-display-none` 类（原来靠"清空内联 display"，
+    现在隐藏态在 class 上，光清内联已经不管用）
+
+### 9.2 踩到的坑：资产版本号必须跟着内容走
+
+工作过程中出现两次"代码已部署但页面还是旧行为"，根因都是 **`?v=` 没跟着改**：
+Cloudflare 对 `/js/app.js?v=20260910b`、`/css/utilities.css?v=20260911d` 已有缓存条目
+（`cf-cache-status: HIT`，浏览器侧另有 4h 缓存），同一个 URL 内容变了也会继续发旧的 →
+表现为"补丁明明部署了却没生效"。规矩：**任何 JS/CSS 内容变更，必须同步 bump 引用它的页面里的
+`?v=`**（本轮统一提到 `20260911h` 系列）。为此 `scripts/deploy_site.sh` 的冒烟步骤也加了重试
+（Cloudflare 偶发空响应会把已成功的部署判成失败）。
+
+## 10. 二维码库的本地改动（vendored 偏离上游）
+
+`site/js/qrcode.min.js` = qrcodejs@1.0.0，其**表格渲染分支**用内联 style 画单元格
+（尺寸/明暗色是动态值，没法写死进静态 CSS）。处理方式：
+
+- `<table style="border:0;border-collapse:collapse;">` → `<table class="vibe-qr">`
+- `<td style="…width:Npx;height:Npx;background-color:…">` → `<td class="d|l">`
+- 动态值改由**容器上的 CSS 变量**提供（`--qr-w/--qr-h/--qr-dark/--qr-light`，用
+  `style.setProperty` 注入 —— CSSOM 不受 CSP 限制）；`vibe.css` 里新增 `.vibe-qr` 规则。
+- ⚠️ 这意味着 `docs/vibedollar-web-selfservice-design.md` 里"与 jsdelivr 官方 md5 一致"的
+  说法**已失效**，将来升级该库要重新打这个补丁。
+
+## 11. 验证（第三轮）
+
+| 验证 | 结果 |
+|---|---|
+| 计算样式快照（CDP，12 页 × 逐元素 40 项属性） | **12/12 页与改造前逐元素一致**（1593 个元素，0 处差异） |
+| 交互回归（CDP） | **10/10 通过**：定价 Global/China 切换、app 认证侧栏可见、account 带真 key 显示账户面板（余额 "pro"）、upgrade-success 徽章 "Pro · $79/mo" |
+| CSP 违规 | 所有页面 **0 违规**（script-src 与 style-src 都已无 `'unsafe-inline'`） |
+| 二维码（canvas + 强制表格两条渲染路径） | 截图经 OpenCV 反解 → 与原串**逐字一致**；0 违规 |
+| 静态不变式 | `scripts/csp_audit.py` 现在同时检查"可执行内联脚本 / 内联事件 / 内联样式"，任一 > 0 即退出码 1；CI 的该步骤自动挡住回归 |
+
+## 12. 第三轮备份与回滚
+
+| 内容 | 备份 |
+|---|---|
+| 改样式前 | `/opt/vibedollar-ops/backups/site.bak_20260911_135013.tar.gz` |
+| 第三轮多次部署 | `site.bak_20260911_140847 / 141052 / 141500 / 142211 / 142631.tar.gz` |
+| CSP 片段（第二轮） | `/opt/vibedollar-ops/backups/vibedollar-security-headers.conf.bak_20260911_135415` |
+
+```bash
+sudo tar -xzf /opt/vibedollar-ops/backups/site.bak_20260911_135013.tar.gz -C /opt/vibedollar
+# 并把 CSP 片段里的 style-src 改回 'self' 'unsafe-inline' 后 nginx -t && systemctl reload nginx
+```

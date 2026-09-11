@@ -1,0 +1,15 @@
+.success-wrap { max-width: 640px; margin: 0 auto; padding: clamp(32px, 6vw, 72px) 20px; }
+  .success-card { text-align: center; }
+  .success-card .ok-icon { width: 56px; height: 56px; margin: 0 auto 18px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; font-size: 26px; line-height: 1;
+    background: var(--c-ok-soft); color: var(--c-ok); border: var(--line) solid
+    color-mix(in srgb, var(--c-ok) 40%, transparent); }
+  .success-card h1 { font-size: var(--fs-2xl); font-weight: 800; letter-spacing: var(--tracking-tight);
+    color: var(--c-text-strong); margin: 0 0 8px; }
+  .success-card .sub { color: var(--c-muted); font-size: var(--fs-md); margin: 0 auto 20px; max-width: 460px; }
+  .plan-badge { display: inline-block; margin: 2px 0 18px; padding: 6px 16px;
+    border: var(--line) solid var(--c-accent); border-radius: 999px; color: var(--c-accent);
+    font-size: 14px; font-weight: 600; font-family: var(--font-mono);
+    background: color-mix(in srgb, var(--c-accent) 8%, transparent); }
+  .success-card .actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 22px; }
+  .success-card .actions .btn { min-width: 190px; }
