@@ -180,6 +180,7 @@ window.VibeLangTexts = {
   'pend.doneMain': { zh: "已判定 相关 {rel} / 无关 {irr}", en: "Judged {rel} relevant / {irr} irrelevant" },
   'pend.doneOther': { zh: "{n} 条已被另一端处理（你的 agent 先判了）", en: "{n} already handled by the other end (your agent judged first)" },
   'pend.doneFail': { zh: "{n} 条未被受理 — 仍留在待评分里，可重试", en: "{n} rejected — still in the list, retry anytime" },
+  'pend.doneGone': { zh: "{n} 条已过期（agent 领取后 7 天未判）— 已移出，不复活", en: "{n} expired (unjudged 7 days after the agent claimed them) — removed, not revived" },
   'pend.backToSent': { zh: "该条已回到待评分（后端 {n} 条待判定）— 由 agent 或下次领取时交还", en: "It's back in To score (server has {n} pending) — your agent or the next claim will hand it over" },
 
   // ── 2026-09-11 接入引导 (D3: 装 skill + 填好 key 的 MCP 配置) ──

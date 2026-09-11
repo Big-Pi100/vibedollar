@@ -709,7 +709,10 @@
   async function claimBatch(subId, limit) {
     try {
       var r = await call('vibe_leads', {
-        subscription_id: subId, limit: limit || LEADS_PAGE });
+        subscription_id: subId, limit: limit || LEADS_PAGE,
+        // 2026-09-11 §13: 标记来源端 — web 领取的候选 claimed_by='web',
+        // 不占 agent 闸门名额、由人工随时判 (web pending 不过期)
+        source: 'web' });
       if (!r || !r.ok) {
         return { error: (r && (r.error || r.error_en)) || T('common.error') };
       }
@@ -1847,7 +1850,10 @@
     pendMsg(T('pend.submitting'));
     var r = null;
     try {
-      r = await call('vibe_submit_score', { scores: scores });
+      // 2026-09-11 §13: 人工判定**覆盖**另一端 (agent) 已给出的判定 —
+      // 带 override 让后端受理已判过的 delivered/rejected 并按本次翻转
+      // (含交付账回滚), 响应 overridden 为实际翻转条数
+      r = await call('vibe_submit_score', { scores: scores, override: true });
     } catch (e) {
       r = { ok: false, error: (e && e.message) || '' };
     }
@@ -1861,11 +1867,14 @@
     // 其它错误 (配额/未知) → 保留在清单里可重试
     var errById = {};
     (r.errors || []).forEach(function (x) { errById[x.id] = x.err || ''; });
-    var okScores = [], otherIds = [], failN = 0;
+    var okScores = [], otherIds = [], goneIds = [], failN = 0;
     scores.forEach(function (sc) {
       var e = errById[sc.id];
       if (!e) { okScores.push(sc); return; }
       if (/已评分|不可重复评分/.test(e)) { otherIds.push(sc.id); return; }
+      // 过期 (agent 领取后 7 天未判) = 终态, 不复活 → 出队, 免得死循环重试
+      // (web 领取的人工待判不过期, 正常不会走到这里)
+      if (/已过期/.test(e)) { goneIds.push(sc.id); return; }
       failN++;
     });
     var okBatch = okScores.map(function (sc) { return byId[sc.id]; });
@@ -1873,14 +1882,16 @@
       appendDeliveredLocal(s.id, okBatch, okScores);
       recordRecycle(s.id, okBatch, okScores, []);
     }
-    pendRemove(s.id, okScores.map(function (sc) { return sc.id; }).concat(otherIds));
+    pendRemove(s.id, okScores.map(function (sc) { return sc.id; })
+      .concat(otherIds).concat(goneIds));
     var relN = okScores.filter(function (x) { return x.verdict === 'relevant'; }).length;
     var irrN = okScores.length - relN;
-    pendBumpStats(s.id, relN, irrN, okScores.length + otherIds.length);
+    pendBumpStats(s.id, relN, irrN, okScores.length + otherIds.length + goneIds.length);
     renderWorkbenchHead();
     renderPendingPane();
     var parts = [T('pend.doneMain', { rel: relN, irr: irrN })];
     if (otherIds.length) parts.push(T('pend.doneOther', { n: otherIds.length }));
+    if (goneIds.length) parts.push(T('pend.doneGone', { n: goneIds.length }));
     if (failN) parts.push(T('pend.doneFail', { n: failN }));
     pendMsg(parts.join(' · '), failN > 0);
   }

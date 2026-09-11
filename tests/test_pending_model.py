@@ -1,0 +1,307 @@
+"""§13 跨端 pending 模型验收测试 (2026-09-11) —— PG 集成测试 (真库真表)。
+
+契约 (owner 定调「agent 优先 + 人工为准」):
+  1. 首领即计费 — 条目**首次被领取**时计费 (usage_log.leads_used);
+     另一端领回 (takeover) **不再计费**。
+  2. 闸门只数 agent 领的未评条目 —— web 领了没评**不锁** agent。
+  3. source='web' 时, 本端有未判条目 → **原样回吐** (不放新货, 不计费)。
+  4. 免费档额度用尽 → agent 仍可**免费领回** web 未判条目 (only_web 路径)。
+  5. override=True 时人工判定**覆盖**另一端已判结果, 含交付账翻转
+     (relevant→irrelevant 删 delivered_log; irrelevant→relevant 补写)。
+  6. web 未判条目**不过期**; agent 未判条目 7 天仍过期。
+
+运行 (必须在临时库上跑 — 库里没有 "test" 字样会拒绝执行):
+    # 1) 准备临时库 (生产 schema, 无数据):
+    #    sudo -u postgres pg_dump -d vibedollar --schema-only --no-owner \\
+    #      --no-privileges --no-comments -f /tmp/vd_schema.sql
+    #    sudo -u postgres createdb -O vibedollar vibedollar_test
+    #    psql "postgresql://vibedollar:***@127.0.0.1:5432/vibedollar_test" -f /tmp/vd_schema.sql
+    # 2) 跑:
+    export VIBEDOLLAR_PG_DSN='postgresql://vibedollar:***@127.0.0.1:5432/vibedollar_test'
+    cd /opt/vibedollar/_stg && /opt/vibedollar/venv/bin/python tests/test_pending_model.py
+
+未设 VIBEDOLLAR_PG_DSN → 跳过 (本地无 PG 时不会误连生产)。
+"""
+from __future__ import annotations
+
+import os
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+DSN = os.environ.get("VIBEDOLLAR_PG_DSN", "")
+KEY_PRO = "vibedollar_t_pro_0001"
+KEY_FREE = "vibedollar_t_free_0001"
+SUB_PRO = 990001
+SUB_FREE = 990002
+NOW = time.strftime("%Y-%m-%d %H:%M:%S")
+OLD = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - 30 * 86400))
+
+_RESULTS: list[tuple[bool, str, str]] = []
+
+
+def check(name: str, cond: bool, detail: str = "") -> None:
+    _RESULTS.append((bool(cond), name, detail))
+    print(f"  [{'PASS' if cond else 'FAIL'}] {name}" + (f" — {detail}" if detail else ""))
+
+
+def main() -> int:
+    if not DSN:
+        print("SKIP: VIBEDOLLAR_PG_DSN 未设置 (本地无 PG / 不误连生产)")
+        return 0
+    if "test" not in DSN.rsplit("/", 1)[-1]:
+        print(f"REFUSE: 目标库名不含 'test' → 拒绝在非临时库上跑 ({DSN.rsplit('/',1)[-1]})")
+        return 2
+    os.environ["VIBEDOLLAR_PG_DSN"] = DSN
+    os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
+
+    import vibedollar_v2.mcp_server as S
+    from vibedollar_v2.pipeline import word_optimizer as WO
+
+    conn = S._init_db()
+    HDR_PRO = {"authorization": "Bearer " + KEY_PRO}
+    HDR_FREE = {"authorization": "Bearer " + KEY_FREE}
+
+    # ── 工具封装 (清限流桶, 免测试被自己的 QPS 挡住) ──
+    def leads(sub, limit, source, key="pro"):
+        S._RATE_HIST.clear()
+        return S.vibe_leads(subscription_id=sub, limit=limit, source=source,
+                            headers=HDR_PRO if key == "pro" else HDR_FREE)
+
+    def submit(scores, override=False, key="pro"):
+        S._RATE_HIST.clear()
+        return S.vibe_submit_score(scores=scores, override=override,
+                                   headers=HDR_PRO if key == "pro" else HDR_FREE)
+
+    def used(key):
+        return int(conn.execute(
+            "SELECT COALESCE(SUM(leads_used),0) FROM usage_log "
+            "WHERE api_key=? AND tool='vibe_leads'", (key,)).fetchone()[0] or 0)
+
+    def q1(sql, args=()):
+        r = conn.execute(sql, args).fetchone()
+        return r[0] if r else None
+
+    # ── 清场 (只动本测试的账号) ──
+    for k in (KEY_PRO, KEY_FREE):
+        conn.execute("DELETE FROM lead_pool WHERE api_key=?", (k,))
+        conn.execute("DELETE FROM delivered_log WHERE api_key=?", (k,))
+        conn.execute("DELETE FROM scoring_feedback WHERE api_key=?", (k,))
+        conn.execute("DELETE FROM usage_log WHERE api_key=?", (k,))
+        conn.execute("DELETE FROM product_subs WHERE api_key=?", (k,))
+        conn.execute("DELETE FROM api_keys WHERE api_key=?", (k,))
+    conn.execute(
+        "INSERT INTO api_keys (api_key, email, credit_usd, credit_cny, "
+        "billing_currency, created_at, status, tier, account_kind, is_marketing) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (KEY_PRO, "t_pro@test.local", 0.0, 0.0, "usd", NOW, "active", "pro",
+         "test", 0))
+    conn.execute(
+        "INSERT INTO api_keys (api_key, email, credit_usd, credit_cny, "
+        "billing_currency, created_at, status, tier, account_kind, is_marketing) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (KEY_FREE, "t_free@test.local", 0.0, 0.0, "usd", NOW, "active", "free",
+         "test", 0))
+    for sid, k in ((SUB_PRO, KEY_PRO), (SUB_FREE, KEY_FREE)):
+        conn.execute(
+            "INSERT INTO product_subs (id, api_key, product, status, created_at, "
+            "track_type, enable_competitor_kw, signal_min_weight, domain) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (sid, k, "test-product-%d" % sid, "active", NOW, "outreach", 1, 25, ""))
+    S._RATE_TIER_CACHE.clear()
+
+    _n = [0]
+
+    def seed(sub, n, *, score=100, status="new", claimed_by="", sent_at="",
+             fca=0.0):
+        """插 n 条候选 (url 唯一 — 走 UNIQUE(sub_id,url))。返回 id 列表。"""
+        ids = []
+        for _ in range(n):
+            _n[0] += 1
+            lid = 900000 + _n[0]
+            k = KEY_PRO if sub == SUB_PRO else KEY_FREE
+            conn.execute(
+                "INSERT INTO lead_pool (id, sub_id, api_key, url, title, "
+                "subreddit, score, reason, intent, status, created_at, "
+                "delivered_at, kw, sent_at, comment_id, kw_type, body, "
+                "claimed_by, first_claimed_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (lid, sub, k, f"https://reddit.com/r/test/comments/t{lid}/x/",
+                 f"title {lid}", "testsub", score, "reason", "high", status,
+                 NOW, "", "kw1", sent_at, "", "tail", "body %d" % lid,
+                 claimed_by, NOW if fca else ""))
+            ids.append(lid)
+        conn.commit()
+        return ids
+
+    print("== T1 首领即计费 (agent 领 3 条) ==")
+    ids = seed(SUB_PRO, 3)
+    r = leads(SUB_PRO, 3, "agent")
+    d = r.get("data") or {}
+    check("T1.1 ok=true", r.get("ok") is True, str(r.get("error", ""))[:120])
+    check("T1.2 领到 3 条", len(d.get("posts") or []) == 3, f"got {len(d.get('posts') or [])}")
+    check("T1.3 计费 3 条 (usage_log.leads_used=3)", used(KEY_PRO) == 3, f"used={used(KEY_PRO)}")
+    check("T1.4 billable_items=3", (d.get("billing") or {}).get("billable_items") == 3,
+          str(d.get("billing")))
+    check("T1.5 claimed_by='agent'", q1(
+        "SELECT count(1) FROM lead_pool WHERE id=? AND claimed_by='agent'",
+        (ids[0],)) == 1)
+    check("T1.6 first_claimed_at 已写", bool(q1(
+        "SELECT first_claimed_at FROM lead_pool WHERE id=?", (ids[0],))))
+
+    print("== T2 web 领取 → agent 领回免费 (takeover) ==")
+    web_ids = seed(SUB_PRO, 2, score=5)
+    rw = leads(SUB_PRO, 2, "web")
+    dw = rw.get("data") or {}
+    check("T2.1 web 领到 2 条", len(dw.get("posts") or []) == 2, str(rw.get("error", ""))[:120])
+    check("T2.2 web 领取也计费 (首领)", used(KEY_PRO) == 5, f"used={used(KEY_PRO)}")
+    check("T2.3 claimed_by='web'", q1(
+        "SELECT count(1) FROM lead_pool WHERE id IN (?,?) AND claimed_by='web'",
+        (web_ids[0], web_ids[1])) == 2)
+    rw = leads(SUB_PRO, 2, "web")
+    dw = rw.get("data") or {}
+    check("T2.4 web 再领 → 原样回吐 pending (不放新货)",
+          len(dw.get("pending") or []) == 2 and not (dw.get("posts") or []),
+          f"pending={len(dw.get('pending') or [])} posts={len(dw.get('posts') or [])}")
+    check("T2.5 回吐不计费", used(KEY_PRO) == 5, f"used={used(KEY_PRO)}")
+    u_before = used(KEY_PRO)
+    ra = leads(SUB_PRO, 2, "agent")
+    da = ra.get("data") or {}
+    got = {p["id"] for p in (da.get("posts") or [])}
+    check("T2.6 agent 领回 web 未判 2 条", got == set(web_ids), f"got={sorted(got)}")
+    check("T2.7 领回免费 (usage 不变)", used(KEY_PRO) == u_before, f"used={used(KEY_PRO)}")
+    check("T2.8 takeover_items=2 且 billable=0",
+          (da.get("billing") or {}).get("takeover_items") == 2
+          and (da.get("billing") or {}).get("billable_items") == 0,
+          str(da.get("billing")))
+    check("T2.9 归属改判 agent", q1(
+        "SELECT count(1) FROM lead_pool WHERE id IN (?,?) AND claimed_by='agent'",
+        (web_ids[0], web_ids[1])) == 2)
+    check("T2.10 first_claimed_at 未被覆盖 (不重复计费)",
+          q1("SELECT first_claimed_at FROM lead_pool WHERE id=?", (web_ids[0],)) != NOW)
+
+    print("== T3 闸门只数 agent 的未评条目 ==")
+    seed(SUB_PRO, 60, score=1, status="sent", claimed_by="web", sent_at=NOW, fca=1)
+    hi = seed(SUB_PRO, 4, score=900)
+    r3 = leads(SUB_PRO, 4, "agent")
+    d3 = r3.get("data") or {}
+    g3 = {p["id"] for p in (d3.get("posts") or [])}
+    check("T3.1 web 待判 60 条不锁 agent (仍发新货)", g3 == set(hi),
+          f"got={len(g3)} pending={len(d3.get('pending') or [])}")
+    check("T3.2 无 pending-lock 错误", r3.get("ok") is True, str(r3.get("error", ""))[:80])
+
+    print("== T4 免费档额度用尽 → only_web 领回 ==")
+    f_ids = seed(SUB_FREE, 2, score=50, status="sent", claimed_by="web",
+                 sent_at=NOW, fca=1)
+    seed(SUB_FREE, 2, score=999)
+    conn.execute(
+        "INSERT INTO usage_log (api_key, tool, cost_usd, ts, leads_used) "
+        "VALUES (?,?,?,?,?)",
+        (KEY_FREE, "vibe_leads", 0.0, NOW, 1000))  # 用满 free 月含额度
+    conn.commit()
+    r4 = leads(SUB_FREE, 5, "agent", key="free")
+    d4 = r4.get("data") or {}
+    g4 = {p["id"] for p in (d4.get("posts") or [])}
+    check("T4.1 额度用尽仍领回 web 未判 2 条", g4 == set(f_ids), f"got={sorted(g4)}")
+    check("T4.2 未发新货 (new 行未被领)", q1(
+        "SELECT count(1) FROM lead_pool WHERE sub_id=? AND status='new'",
+        (SUB_FREE,)) == 2)
+    check("T4.3 领回不计费", used(KEY_FREE) == 1000, f"used={used(KEY_FREE)}")
+
+    print("== T5 人工覆盖 (override) ==")
+    o_ids = seed(SUB_PRO, 2, score=300)
+    leads(SUB_PRO, 2, "agent")
+    r5 = submit([{"id": o_ids[0], "verdict": "relevant", "score": 90,
+                  "reason": "agent ok"}])
+    check("T5.1 relevant → delivered", q1(
+        "SELECT status FROM lead_pool WHERE id=?", (o_ids[0],)) == "delivered")
+    check("T5.2 交付账写入 delivered_log", q1(
+        "SELECT count(1) FROM delivered_log WHERE api_key=? AND url LIKE ?",
+        (KEY_PRO, f"%t{o_ids[0]}/%")) == 1)
+    check("T5.3 overridden=0", r5.get("overridden") == 0, str(r5))
+    r5b = submit([{"id": o_ids[0], "verdict": "irrelevant", "score": 10,
+                   "reason": "no override"}])
+    check("T5.4 不带 override 仍拒绝重复评分",
+          (not r5b.get("errors")) is False and "已评分" in str(r5b["errors"][0]["err"]),
+          str(r5b.get("errors"))[:120])
+    check("T5.5 判定未被改动", q1(
+        "SELECT status FROM lead_pool WHERE id=?", (o_ids[0],)) == "delivered")
+    r5c = submit([{"id": o_ids[0], "verdict": "irrelevant", "score": 10,
+                   "reason": "human overrides"}], override=True)
+    check("T5.6 override → rejected", q1(
+        "SELECT status FROM lead_pool WHERE id=?", (o_ids[0],)) == "rejected")
+    check("T5.7 override 撤回交付账 (delivered_log 删除)", q1(
+        "SELECT count(1) FROM delivered_log WHERE api_key=? AND url LIKE ?",
+        (KEY_PRO, f"%t{o_ids[0]}/%")) == 0)
+    check("T5.8 overridden=1 / rejected=1",
+          r5c.get("overridden") == 1 and r5c.get("rejected") == 1, str(r5c)[:160])
+    r5d = submit([{"id": o_ids[0], "verdict": "relevant", "score": 88,
+                   "reason": "human flips back"}], override=True)
+    check("T5.9 override → delivered (回滚后再补写)",
+          q1("SELECT status FROM lead_pool WHERE id=?", (o_ids[0],)) == "delivered"
+          and q1("SELECT count(1) FROM delivered_log WHERE api_key=? AND url LIKE ?",
+                 (KEY_PRO, f"%t{o_ids[0]}/%")) == 1)
+    check("T5.10 overridden=1 / passed=1",
+          r5d.get("overridden") == 1 and r5d.get("passed") == 1, str(r5d)[:160])
+    r5e = submit([{"id": o_ids[0], "verdict": "relevant", "score": 88,
+                   "reason": "same verdict again"}], override=True)
+    check("T5.11 同判定重放: 受理但 overridden=0 (幂等)",
+          r5e.get("overridden") == 0 and r5e.get("passed") == 1, str(r5e)[:160])
+    exp_ids = seed(SUB_PRO, 1, score=1, status="expired", claimed_by="agent",
+                   sent_at=OLD, fca=1)
+    r5f = submit([{"id": exp_ids[0], "verdict": "relevant", "score": 90,
+                   "reason": "x"}], override=True)
+    check("T5.12 expired 不复活 (override 也不受理)",
+          bool(r5f.get("errors")) and "过期" in str(r5f["errors"][0]["err"]),
+          str(r5f.get("errors"))[:120])
+    new_ids = seed(SUB_PRO, 1, score=1)
+    r5g = submit([{"id": new_ids[0], "verdict": "relevant", "score": 90,
+                   "reason": "x"}])
+    check("T5.13 未领取的 new 行不受理",
+          bool(r5g.get("errors")) and "尚未领取" in str(r5g["errors"][0]["err"]),
+          str(r5g.get("errors"))[:120])
+
+    print("== T6 web 未判不过期 / agent 未判 7 天过期 ==")
+    keep = seed(SUB_PRO, 1, score=1, status="sent", claimed_by="web",
+                sent_at=OLD, fca=1)
+    gone = seed(SUB_PRO, 1, score=1, status="sent", claimed_by="agent",
+                sent_at=OLD, fca=1)
+    WO.consume_feedback()
+    check("T6.1 web 未判 → 仍 sent (不过期)",
+          q1("SELECT status FROM lead_pool WHERE id=?", (keep[0],)) == "sent",
+          str(q1("SELECT status FROM lead_pool WHERE id=?", (keep[0],))))
+    check("T6.2 agent 未判 → expired (7 天)",
+          q1("SELECT status FROM lead_pool WHERE id=?", (gone[0],)) == "expired",
+          str(q1("SELECT status FROM lead_pool WHERE id=?", (gone[0],))))
+
+    print("== T7 恢复 rejected 也要补归属 (闸门不外逃) ==")
+    legacy = seed(SUB_PRO, 1, score=1, status="rejected", claimed_by="")
+    web_rej = seed(SUB_PRO, 1, score=1, status="rejected", claimed_by="web")
+
+    def recover(ids):
+        S._RATE_HIST.clear()
+        return S.vibe_recover_lead(lead_ids=ids, headers=HDR_PRO)
+
+    r7 = recover([legacy[0], web_rej[0]])
+    check("T7.1 两条均已恢复", len(r7.get("recovered") or []) == 2, str(r7)[:160])
+    check("T7.2 空归属 → 补 'agent' (进闸门)",
+          q1("SELECT claimed_by FROM lead_pool WHERE id=?", (legacy[0],)) == "agent")
+    check("T7.3 web 归属保持 'web' (人工待判语义)",
+          q1("SELECT claimed_by FROM lead_pool WHERE id=?", (web_rej[0],)) == "web")
+    check("T7.4 状态回到 sent",
+          q1("SELECT status FROM lead_pool WHERE id=?", (legacy[0],)) == "sent")
+
+    conn.close()
+    fails = [r for r in _RESULTS if not r[0]]
+    print(f"\n=== {len(_RESULTS) - len(fails)}/{len(_RESULTS)} PASS ===")
+    for _, name, detail in fails:
+        print(f"FAILED: {name} {detail}")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

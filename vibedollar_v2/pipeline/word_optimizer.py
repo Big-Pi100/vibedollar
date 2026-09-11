@@ -385,12 +385,18 @@ def consume_feedback() -> dict:
             c.execute("UPDATE scoring_feedback SET consumed=1 WHERE id=?", (fid,))
             penalized.append(kw)
         # sent 过期 → expired (防循环白嫖: 不回 new 重发)
+        # §13 (2026-09-11): **web 端领走的人工待判不过期** (owner 定调「web pending
+        # 不过期」— 人什么时候判都算); 只有 agent 领走的 sent 才 7 天过期。
+        # 列不存在时 (老库未迁移) 退化为原行为, 不让调度器整体失败。
+        _lp_cols = {r[1] for r in c.execute("PRAGMA table_info(lead_pool)").fetchall()}
+        _web_gate = (" AND COALESCE(claimed_by, '') != 'web'"
+                     if "claimed_by" in _lp_cols else "")
         expire_before = time.strftime(
             "%Y-%m-%d %H:%M:%S",
             time.localtime(time.time() - SENT_EXPIRE_DAYS * 86400))
         n_expired = c.execute(
             "UPDATE lead_pool SET status='expired', delivered_at=? "
-            "WHERE status='sent' AND sent_at != '' AND sent_at < ?",
+            "WHERE status='sent' AND sent_at != '' AND sent_at < ?" + _web_gate,
             (time.strftime("%Y-%m-%d %H:%M:%S"), expire_before)).rowcount
         # 2026-08-20 Review P1-1: rejected 30 天清理 (兑现文档 §7 承诺)
         clean_before = time.strftime(

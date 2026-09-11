@@ -473,6 +473,49 @@ agent 领回 web-pending（状态与 `claimed_by` 迁移正确）· 人工覆盖
 
 ---
 
+### 13.7 实施记录（2026-09-11 完成并部署）
+
+**服务端（`vibedollar_v2/mcp_server.py` + `pipeline/word_optimizer.py`）**
+
+| # | 落地 | 与 §13.3 的差异 |
+|---|---|---|
+| 1 | `lead_pool.claimed_by` / `first_claimed_at` 均 `TEXT DEFAULT ''`；迁移用 `_migrate_add_column` + 一次性回填 | **用 `''` 而非 NULL** —— PG/SQLite 桥与既有 SQL（`COALESCE`）一致，免 NULL 三值逻辑踩坑 |
+| 2 | 回填口径：`first_claimed_at = COALESCE(sent_at, delivered_at, created_at)`（`status<>'new'` 的 19,865 行）；`claimed_by='agent'`（存量 `sent` 103 行） | 生产实测：`blank_fca` 只剩 `status='new'` 的 291,387 行 —— **零重复计费** |
+| 3 | 计费只算首领：CTE 先取旧值 `fca0`（`RETURNING` 只能看新值），`n_bill = Σ(first_claimed_at 原为空)`；`n_takeover = len(leads) - n_bill` | 响应新增 `billing.billable_items` / `takeover_items`，领取端能看见"本次几条是首领、几条是领回" |
+| 4 | 闸门 `pending_n` 只数 `claimed_by='agent'` | 同 |
+| 5 | `vibe_submit_score(scores, override=False)`：`override=true` 时受理 `sent/delivered/rejected`；判定**翻转**时改写状态并处理交付账（relevant→irrelevant **删** `delivered_log` 行 → 月额度自动回正；反向补写）；响应 `overridden` | 重复同一判定 `override=true` 也受理但 `overridden=0`（幂等重放不虚报）；`expired` **不复活**（终态），app 收到后静默出队并提示 |
+| 6 | `WEB_PENDING_CAP=100` | **不做成"超限报错"**：`source='web'` 时若本端有未判条目 → **原样回吐**（不放新货、不计费），判完再领才发下一批。跨设备/清缓存也能找回；待判自然被限制在一批内，`CAP` 只是回吐列表上限 |
+| 7 | 额度/钱包不足不再直接拒绝：`only_web` 路径只领回 `claimed_by='web'` 的条目（**免费**，首领已计费） | §13.3 未写；没有它，免费档额度用尽后 web 未判条目会**永久卡住**（人判不了、agent 领不回） |
+| 8 | `word_optimizer.consume_feedback` 过期分支加 `AND COALESCE(claimed_by,'') != 'web'`（列不存在时退化原行为） | 同 |
+| 9 | `vibe_recover_lead` 恢复 `rejected` 时补归属：空 `claimed_by` → `'agent'`（`'web'` 保持） | §13.3 未列 —— 不补的话，改造前的存量 `rejected` 恢复后会**逃过 agent 闸门**（闸门只数 agent） |
+
+**app 端（`site/js/app.js` / `app-texts.js` / `app.html`）**：`vibe_leads` 恒带 `source:'web'`；
+`vibe_submit_score` 恒带 `override:true`；`已过期` 错误按终态出队（新 key `pend.doneGone`，避免死循环重试）。
+资产版本 `app.js?v=20260911n` / `app-texts.js?v=20260911d`。
+
+**验收证据**
+
+1. `tests/test_pending_model.py`（PG 集成，临时库 `vibedollar_test`，库名不含 "test" 直接拒绝运行）
+   —— **40/40 PASS**，覆盖 §13.6 全部条目 + 恢复归属：T1 首领计费 / T2 web 领取与 agent 免费领回 /
+   T3 60 条 web 待判不锁 agent / T4 免费档额度用尽仍能领回 / T5 override 双向翻转与交付账回滚（含无 override 仍拒绝、
+   幂等重放、`expired` 不复活、未领取不受理）/ T6 web 不过期 + agent 7 天过期 / T7 恢复补归属。
+   运行方式（服务器）：`VIBEDOLLAR_PG_DSN=...vibedollar_test cd /opt/vibedollar/_stg && \
+   /opt/vibedollar/venv/bin/python tests/test_pending_model.py`。
+2. 生产迁移实测：`ALTER TABLE` ×2 + `UPDATE 19865` + `UPDATE 103`，`lock_timeout` 5s 首次被在线查询打断 →
+   改 30s 重跑成功（教训见容量规划 §5.0）。
+3. 重启后公面核验：`tools/list` **32 个工具**、`vibe_search_probe` 已下架、`vibe_leads.source`（默认 `agent`）、
+   `vibe_submit_score.override`（默认 `false`）均在 schema 中；未鉴权调用返回鉴权错误而非参数错误。
+4. app UI 回归（`scripts/site-verify/app_ui_check.js`，打桩 McpClient，跑**线上**资源）：
+   free / pro 两档各 **15/15 PASS**，无 JS 异常。
+
+**残留 / 待议**
+
+- 同一秒内两端并发领取同一条目，理论上可能双计（首领会话窗口内 `first_claimed_at` 竞态）；概率极低，代码注释已标注。
+- `expired` 是否允许人工复判（`override`）—— 当前**不允许**（终态，避免陈旧条目回流交付）。若要允许，一行谓词即可放开。
+- §13.3 #6 的只读 `vibe_pending` 未做：web 端靠 `vibe_leads(source='web')` 回吐即可自愈，agent 端锁定分支已返回 pending；等有真实跨端需求再加。
+
+---
+
 ## 14. v2.2 增补：app 端 sub 搜索面管理（补齐自服务闭环）
 
 > 你 2026-09-11 的要求：**给用户展示完整的 sub 清单 + 按介绍搜索**，以便精准定位 sub（与给 agent 的

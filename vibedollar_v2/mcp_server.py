@@ -89,7 +89,11 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 # TIER_LIMITS 唯一定义在 pipeline/billing.py (供 sub_pull 公平使用闸共用, 防循环导入)
 from vibedollar_v2.pipeline.billing import TIER_LIMITS, over_price  # noqa: E402,F401
 # 未评分待处理上限 (2026-09-10 owner: 10 → 50)
+# 2026-09-11 (§13): 闸门**只统计 agent 领的未评条目** —— web 领了没评的会被
+# agent 领回, 不锁下一批 (否则人在 app 里领一批不判就能把 agent 卡死)。
 PENDING_LOCK = 50
+# §13: web 端未评条目上限 (兜底 —— 闸门不管 web, 这里防"人在 app 里无限领")
+WEB_PENDING_CAP = 100
 # 2026-08-20 用户定稿: 配额用完 → 钱包兜底扣费 (按效果付费延伸)
 # 2026-09-10 计费定稿后**已弃用** (保留常量仅为兼容旧引用; 新计费见 TIER_LIMITS.
 # over_price_per_1k + pipeline/billing.py)。原语义: 交付超额 $0.05/条。
@@ -252,6 +256,24 @@ def _init_db():
     _migrate_add_column(conn, "product_subs", "domain", "TEXT DEFAULT ''")
     # 2026-08-28 (sub138 综合修复 5.2): lead_pool 加 body — 用户评分可看正文
     _migrate_add_column(conn, "lead_pool", "body", "TEXT DEFAULT ''")
+    # 2026-09-11 (§13 pending 跨端模型 — owner 定调「agent 优先 + 人工为准」):
+    #   claimed_by       — 该条目由哪一端领取: agent / web ('' = 改造前的存量)
+    #   first_claimed_at — **首领时刻 = 计费依据** (首次领取计费; 另一端再领免费)
+    # 闸门只统计 agent 的未评条目; web 领了没评的仍可被 agent 领回; 人工判定可覆盖。
+    _migrate_add_column(conn, "lead_pool", "claimed_by", "TEXT DEFAULT ''")
+    _migrate_add_column(conn, "lead_pool", "first_claimed_at", "TEXT DEFAULT ''")
+    # 存量回填 (防改造后重复计费): 非 new 的行视为已首领 — 用 sent_at/delivered_at
+    # 兜底 created_at; 存量 sent 行标 agent (改造前只有 agent/营销会领)。
+    try:
+        conn.execute(
+            "UPDATE lead_pool SET first_claimed_at = "
+            "COALESCE(NULLIF(sent_at,''), NULLIF(delivered_at,''), created_at) "
+            "WHERE COALESCE(first_claimed_at,'') = '' AND status <> 'new'")
+        conn.execute(
+            "UPDATE lead_pool SET claimed_by = 'agent' "
+            "WHERE COALESCE(claimed_by,'') = '' AND status = 'sent'")
+    except Exception:  # noqa: BLE001 — 回填失败不阻塞建表 (幂等重跑)
+        pass
     # 2026-09-03 (两步召回 two-stage-recruit-design): 订阅需求信号门槛 —
     # 0=不过滤 / 20=含求建议 / 25=默认强信号 / 35=最强两类
     _migrate_add_column(conn, "product_subs", "signal_min_weight",
@@ -1130,14 +1152,23 @@ def vibe_subscribe(
 def vibe_leads(
     subscription_id: int,
     limit: int = 20,
+    source: str = "agent",
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """领取订阅线索 — 秒回已积累的潜在客户线索。
 
-    领取后计入月配额。
+    领取后计入月配额 (**首领即计费**: 同一条目首次被领取时计费, 另一端再领免费)。
     系统持续跟踪, 线索自动积累, 随时领取。
+
+    source (§13 跨端协同, 2026-09-11): `agent`(默认) 或 `web`(app 端人工领取)。
+      - 未评分闸门只统计 **agent** 领的条目 → web 领了没评不会锁住 agent;
+      - web 领了没评的条目**, agent 可以领回** (领回时改判归属, 不再计费);
+      - web 未评条目不过期 (agent 可接手, 人也可回头判);
+      - source='web' 时: 若本端还有未判条目, **原样回吐给你** (不放新货) —
+        跨设备/清缓存也能找回, 判完再点领取才发下一批 (回吐上限 WEB_PENDING_CAP)。
     """
     key = _require_auth_pipeline(headers)
+    src = "web" if str(source or "").strip().lower() == "web" else "agent"
     conn = _init_db()
     try:
         row = conn.execute(
@@ -1202,15 +1233,37 @@ def vibe_leads(
         # 显示"（无正文）"(数据在库, 响应缺字段)。对齐新领取分支全字段。
         # 待评分闸门 (2026-09-10 owner: 上限 10 → 50): 未评分 pending ≥ PENDING_LOCK
         # 才锁下一批; 未满则允许继续领取 (本批上限 = 剩余闸门预算)。
+        # 2026-09-11 (§13): **只数 agent 领的** —— web 领了没评不清空 agent 预算,
+        # 也不锁下一批 (它在下面会被 agent 领回); web 侧另有 WEB_PENDING_CAP 兜底。
         pending_n = int(conn.execute(
-            "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? AND status='sent'",
+            "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? "
+            "AND status='sent' AND claimed_by='agent'",
             (subscription_id, key)).fetchone()[0] or 0)
+        web_pending = 0
         sent_rows = []
-        if pending_n >= PENDING_LOCK:
+        if src == "web":
+            # §13 web 端: **手里有未判的就不再发新货** —— 直接把本端未判条目还给你
+            # (跨设备/清缓存后也能找回: 判完再点领取才发下一批)。因此 web 待判
+            # 自然被限制在一批之内; WEB_PENDING_CAP 是防御性回吐上限 (一次最多
+            # 回吐 100 条列表), 不作为"锁住不给看"的错误。
+            web_pending = int(conn.execute(
+                "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? "
+                "AND status='sent' AND claimed_by='web'",
+                (subscription_id, key)).fetchone()[0] or 0)
+            if web_pending > 0:
+                sent_rows = conn.execute(
+                    "SELECT id, url, title, body, subreddit, score, reason, intent, "
+                    "created_at, kw, comment_id, kw_type FROM lead_pool "
+                    "WHERE sub_id=? AND api_key=? AND status='sent' "
+                    "AND claimed_by='web' "
+                    "ORDER BY sent_at ASC LIMIT ?",
+                    (subscription_id, key, WEB_PENDING_CAP)).fetchall()
+        elif pending_n >= PENDING_LOCK:
             sent_rows = conn.execute(
                 "SELECT id, url, title, body, subreddit, score, reason, intent, "
                 "created_at, kw, comment_id, kw_type FROM lead_pool "
                 "WHERE sub_id=? AND api_key=? AND status='sent' "
+                "AND claimed_by='agent' "
                 "ORDER BY id LIMIT ?",
                 (subscription_id, key, PENDING_LOCK)).fetchall()
         if sent_rows:
@@ -1259,7 +1312,18 @@ def vibe_leads(
                           today_claimed=today_claimed,
                           daily_cap=lim["daily_delivery_cap"],
                           want=fetch_n, wallet=wallet_amt, currency=cur_code)
-        if plan["deliver"] <= 0:
+        # §13 (2026-09-11): 额度/钱包不足时不再直接返回 —— **web 端领了没评的条目
+        # 是免费领回** (首领已计费), 让 agent 仍能接手清干净。
+        only_web = plan["deliver"] <= 0
+        if only_web:
+            _web_left = int(conn.execute(
+                "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? "
+                "AND status='sent' AND claimed_by='web'",
+                (subscription_id, key)).fetchone()[0] or 0)
+            fetch_n = min(int(limit or 20), _web_left) if _web_left > 0 else 0
+        else:
+            fetch_n = plan["deliver"]
+        if fetch_n <= 0:
             _pool_left = conn.execute(
                 "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='new'",
                 (subscription_id,)).fetchone()[0]
@@ -1280,22 +1344,34 @@ def vibe_leads(
                     "pool_remaining": _pool_left,
                     "message": plan["message"] or "暂无可领取的候选",
                     "cost_usd": 0.0}}
-        fetch_n = plan["deliver"]
 
         comp_filter = "" if (sub[3] if len(sub) > 3 else 1) else " AND kw_type != 'competitor'"
         now_ts = time.strftime("%Y-%m-%d %H:%M:%S")
+        # §13 领取 = 一条原子语句, 同时完成三件事:
+        #  ① 可领谓词放宽: status='new' **或** (sent 且 claimed_by='web' → agent 领回);
+        #     额度不足时只领回后者 (免费)。
+        #  ② 归属与首领标记: claimed_by=src; first_claimed_at 为空才写 (首领即计费)。
+        #  ③ 计费判定: CTE 先读旧值 fca0 (RETURNING 只能看新值), 外层 WHERE 再校验
+        #     可领状态 — PG READ COMMITTED 下 EPQ 用最新行版本, 并发第二个请求跳过
+        #     已 sent 行 (R19 原注释的原子性保证保留)。
+        _claimable = ("(status='sent' AND claimed_by='web')" if only_web
+                      else "(status='new' OR (status='sent' AND claimed_by='web'))")
+        _claimable_p = ("(p.status='sent' AND p.claimed_by='web')" if only_web
+                        else "(p.status='new' OR (p.status='sent' AND p.claimed_by='web'))")
         leads = conn.execute(
-            "UPDATE lead_pool SET status='sent', sent_at=? "
-            # R19 (2026-08-26): 外层 status='new' — PG READ COMMITTED 下
-            # EPQ 重查外层 WHERE (子查询不换快照) — 无外层条件则并发
-            # 第二个请求把已 sent 行再置 sent 重复领取 → 外层加目标表
-            # 列直比较 → EPQ 用最新行版本 (已 sent) → 行被跳过 → 原子
-            "WHERE status='new' AND id IN (SELECT id FROM lead_pool "
-            "WHERE sub_id=? AND api_key=? AND status='new'"
-            + comp_filter + " ORDER BY score DESC LIMIT ?) "
-            "RETURNING id, url, title, body, subreddit, score, reason, intent, "
-            "created_at, kw, comment_id, kw_type",
-            (now_ts, subscription_id, key, fetch_n)).fetchall()
+            "WITH cand AS ("
+            " SELECT id, COALESCE(first_claimed_at,'') AS fca0 FROM lead_pool"
+            " WHERE sub_id=? AND api_key=? AND " + _claimable + comp_filter +
+            " ORDER BY score DESC LIMIT ?)"
+            " UPDATE lead_pool p SET status='sent', sent_at=?, claimed_by=?,"
+            " first_claimed_at = CASE WHEN"
+            "   (SELECT fca0 FROM cand c WHERE c.id=p.id) = '' THEN ?"
+            "   ELSE p.first_claimed_at END"
+            " WHERE p.id IN (SELECT id FROM cand) AND " + _claimable_p +
+            " RETURNING p.id, p.url, p.title, p.body, p.subreddit, p.score, p.reason,"
+            " p.intent, p.created_at, p.kw, p.comment_id, p.kw_type,"
+            " (SELECT fca0 FROM cand c WHERE c.id=p.id)",
+            (subscription_id, key, fetch_n, now_ts, src, now_ts)).fetchall()
 
         if not leads:
             pool_count = conn.execute(
@@ -1330,7 +1406,7 @@ def vibe_leads(
             pass
         # 候选返回 (v3.1): 免费 — 原子 UPDATE 已标记 sent (闸门锁定依据)
         posts_out = []
-        for lid, url, title, body, subreddit, score, reason, intent, created, kw, comment_id, kw_type in leads:
+        for lid, url, title, body, subreddit, score, reason, intent, created, kw, comment_id, kw_type, _fca0 in leads:
             # 2026-08-21: 加 post_id — 下游 MCP/API 免解析 URL 直接定位回帖
             # (从标准 URL /comments/{post_id}/{slug}/ 提取, 兼容 praw submission(id=))
             post_id = ""
@@ -1360,16 +1436,19 @@ def vibe_leads(
                 "heat_score": _heat.get(post_id, (0, 0))[0],
                 "heat_comments": _heat.get(post_id, (0, 0))[1],
             })
-        # 记账 (2026-09-10 计费定稿): 首次领取即计费 (重复查看/评分/导出不计费)
-        # 2026-09-10 晚: 计费/扣款币种 = 结算币种 (usd→credit_usd 钱包, cny→credit_cny)
-        _split = split_charge(n=len(posts_out), claimed_quota=lim["claimed_quota"],
+        # 记账 (2026-09-10 计费定稿; 2026-09-11 §13 首领即计费):
+        # 只在 first_claimed_at 为空 (= 本次首领) 时计费; **领回 web 未评条目免费**。
+        # n_bill ≤ len(posts_out), 所以不会越过 plan 的额度/钱包上限。
+        n_bill = sum(1 for _r in leads if not _r[12])
+        n_takeover = len(posts_out) - n_bill
+        _split = split_charge(n=n_bill, claimed_quota=lim["claimed_quota"],
                               over_price_per_1k=over_price_cur,
                               month_claimed=month_claimed, currency=cur_code)
         _charge = float(_split["charge"])
         conn.execute(
             "INSERT INTO usage_log (api_key, tool, cost_usd, ts, leads_used) "
             "VALUES (?,?,?,?,?)",
-            (key, "vibe_leads", _charge, now_ts, int(len(posts_out))))
+            (key, "vibe_leads", _charge, now_ts, int(n_bill)))
         if _charge > 0:
             if cur_code == "cny":
                 conn.execute(
@@ -1403,21 +1482,23 @@ def vibe_leads(
                 "source_status": "ok",
                 "stats": sub_pool_stats(conn, key).get(int(subscription_id),
                          {"new": 0, "sent": 0, "delivered": 0, "rejected": 0}),
-                "source_detail": f"候选 {len(posts_out)} 条 (首次领取计费; 重复查看/评分/导出不计费), "
-                                 f"还有 {pool_count_after(conn, subscription_id)} 条候选",
+                "source_detail": f"候选 {len(posts_out)} 条 (首领即计费: 本次计费 {n_bill} 条"
+                                 + (f", 领回他端未评 {n_takeover} 条不计费" if n_takeover else "")
+                                 + f"); 评分/重复查看/导出不计费",
                 "subscription_id": subscription_id, "product": sub[1],
                 "score_note": "候选含系统预评分(参考), 请用 vibe_submit_score 回传你的评分",
                 "billing": {
                     "claimed_batch": len(posts_out),
+                    "billable_items": n_bill,
+                    "takeover_items": n_takeover,
                     "free_items": _split["free_items"],
-                    "billable_items": _split["billable_items"],
                     "currency": cur_code,
                     "charge": _charge,
                     "charge_usd": (_charge if cur_code == "usd" else 0.0),  # 兼容旧字段
-                    "claimed_this_month": month_claimed + len(posts_out),
+                    "claimed_this_month": month_claimed + n_bill,
                     "claimed_quota": lim["claimed_quota"],
                     "over_price_per_1k": over_price_cur,
-                    "daily_used": today_claimed + len(posts_out),
+                    "daily_used": today_claimed + n_bill,
                     "daily_cap": lim["daily_delivery_cap"],
                     "wallet": round(wallet_amt - _charge, 6),
                     "wallet_usd": round(wallet_usd - (_charge if cur_code == "usd" else 0.0), 6),
@@ -1461,6 +1542,7 @@ def sub_pool_stats(conn, api_key: str) -> dict:
 @mcp.tool()
 def vibe_submit_score(
     scores: list[dict],
+    override: bool = False,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """v3.1 评分回传 (用户定稿): 对候选评分, relevant 才计费进交付。
@@ -1474,6 +1556,15 @@ def vibe_submit_score(
       词是否退役由 agent 决定 (vibe_keyword_remove)。服务端不做自动降权执行。
     - 候选本身免费 (vibe_leads 不扣费)。评分请先读 vibe_leads 返回的
       body 正文 (不是只看 title) — 判断依据越完整, 你的词表越准。
+
+    override (2026-09-11 §13 跨端模型, owner 定调「两端重复以 app 为准」):
+      默认 False = 只受理 status='sent' (老行为, 已判过的报错不重复评分)。
+      置 True 时受理已判过的 delivered/rejected 并**以本次判定为准**:
+        - irrelevant→relevant: 改判 delivered + 补写 delivered_log
+        - relevant→irrelevant: 改判 rejected + **删除 delivered_log 该行**
+          (交付账/月额度统计是数 delivered_log 的, 删了自动回正)
+      用于人工在 app 端对 agent 已判过的候选做最终裁定 (人工优先)。
+      响应 overridden = 本次被覆盖的条数 (0 = 无覆盖)。
     """
     key = _require_auth_pipeline(headers)
     conn = _init_db()
@@ -1483,7 +1574,7 @@ def vibe_submit_score(
     # → 同 key 并发评分串行 (锁持到 commit) → used 计数准确 (SQLite
     # 写锁天然串行 — 行为不变)
     conn.execute("UPDATE api_keys SET last_active_at=? WHERE api_key=?", (now, key))
-    passed, rejected, errors = 0, 0, []
+    passed, rejected, overridden, errors = 0, 0, 0, []
     try:
         # 月配额 (relevant 才消耗)
         tier_row = conn.execute(
@@ -1516,9 +1607,13 @@ def vibe_submit_score(
                     continue
                 # 校验候选归属 (2026-08-20 6.4 修复: 只受理已领取 sent;
                 # new=未领取池中候选 — id 探测不可清空候选池)
+                # 2026-09-11 (§13 owner 定调「两端重复以 app 为准」): override=True
+                # 时也受理已判过的 delivered/rejected, **人工判定覆盖且回滚交付账**。
                 lead = conn.execute(
-                    "SELECT sub_id, url, title, subreddit, kw FROM lead_pool "
-                    "WHERE id=? AND api_key=? AND status='sent'",
+                    "SELECT sub_id, url, title, subreddit, kw, status FROM lead_pool "
+                    "WHERE id=? AND api_key=? AND "
+                    + ("status IN ('sent','delivered','rejected')" if override
+                       else "status='sent'"),
                     (lid, key)).fetchone()
                 if not lead:
                     # 2026-08-20 Review P1-2: 区分状态提示 (已评分 vs 未领取 vs 过期)
@@ -1528,7 +1623,7 @@ def vibe_submit_score(
                     if owned:
                         st = owned[0]
                         if st in ("delivered", "rejected"):
-                            err = "该候选已评分处理过 (不可重复评分)"
+                            err = "该候选已评分处理过 (不可重复评分; 人工覆盖请带 override)"
                         elif st == "expired":
                             err = "该候选已过期 (超 7 天未评分, 不再处理)"
                         else:
@@ -1537,13 +1632,25 @@ def vibe_submit_score(
                         err = "not found / not yours"
                     errors.append({"id": lid, "err": err})
                     continue
-                # 评分反馈记录 (回灌用)
+                _prev_status = (lead[5] or "sent")
+                # 覆盖 = 带 override 且**判定真的翻转** (delivered↔rejected);
+                # 重复同一判定不算覆盖 (接受但无副作用, 便于幂等重放)
+                _prev_verdict = ("relevant" if _prev_status == "delivered"
+                                 else "irrelevant" if _prev_status == "rejected"
+                                 else "")
+                _is_override = bool(override and _prev_verdict
+                                    and _prev_verdict != verdict)
+                # 评分反馈记录 (回灌用) — override 也照记 (agent 的与人的各一条, 可审计)
                 conn.execute(
                     "INSERT INTO scoring_feedback (api_key, sub_id, lead_id, url, "
                     "user_verdict, user_score, user_reason, kw, scored_at) "
                     "VALUES (?,?,?,?,?,?,?,?,?)",
                     (key, lead[0], lid, lead[1], verdict, uscore, reason,
                      lead[4] or "", now))
+                _mkt = conn.execute(
+                    "SELECT is_marketing FROM api_keys WHERE api_key=?",
+                    (key,)).fetchone()
+                _is_mkt = bool(_mkt and _mkt[0])
                 if verdict == "relevant":
                     # 2026-09-10 计费定稿: 计费点已移至 vibe_leads (按**首次领取**条目);
                     # 评分回传不再计费 — 纯反馈信号 (docs/billing-spec-20260910.md)
@@ -1552,10 +1659,7 @@ def vibe_submit_score(
                         "score=?, reason=? WHERE id=?",
                         (now, uscore, reason, lid))
                     # 2026-08-24 管线 v3: 北极星隔离 — 营销账号评分不写 delivered_log
-                    _mkt = conn.execute(
-                        "SELECT is_marketing FROM api_keys WHERE api_key=?",
-                        (key,)).fetchone()
-                    if not (_mkt and _mkt[0]):
+                    if not _is_mkt:
                         conn.execute(
                             "INSERT OR IGNORE INTO delivered_log "
                             "(api_key, url, title, subreddit, ts, sub_id) VALUES (?,?,?,?,?,?)",
@@ -1568,7 +1672,16 @@ def vibe_submit_score(
                         "UPDATE lead_pool SET status='rejected', delivered_at=?, "
                         "score=?, reason=? WHERE id=?",
                         (now, uscore, reason, lid))
+                    # §13 覆盖: relevant→irrelevant 必须**撤回交付账** ——
+                    # delivered_log 行删除 (否则交付数/月额度统计虚高; quota_used
+                    # 是数 delivered_log 的, 删了自动回正)
+                    if _is_override and not _is_mkt:
+                        conn.execute(
+                            "DELETE FROM delivered_log WHERE api_key=? AND url=?",
+                            (key, lead[1]))
                     rejected += 1
+                if _is_override:
+                    overridden += 1
             except Exception as e:  # noqa: BLE001
                 errors.append({"id": s.get("id"), "err": str(e)[:80]})
         conn.commit()
@@ -1578,12 +1691,14 @@ def vibe_submit_score(
     finally:
         conn.close()
     return {"ok": True, "passed": passed, "rejected": rejected,
+            "overridden": overridden,
             "errors": errors, "quota_used": used_after,
             "quota_limit": qty if qty else 0,
             # e2e 2026-09-09 (问题⑧ 口径澄清): quota_used = 该账号**当月累计**
             # delivered_log 数 (跨订阅, 含本次) — 非本次 passed; 单订阅进度
             # 看 vibe_sub_health 的 delivered_month (订阅级)。
-            "note": "quota_used=账号当月累计交付(跨订阅含本次); passed=本次新增. "
+            "note": "quota_used=账号当月累计交付(跨订阅含本次); passed=本次新增; "
+                    "overridden=本次人工覆盖条数(override=true 时). "
                     "relevant 计费已入交付列表; irrelevant 已回灌优化"}
 
 
@@ -1911,8 +2026,14 @@ def vibe_recover_lead(
                 skipped.append({"id": lid,
                                 "err": "status is not rejected (only rejected leads can be recovered)"})
                 continue
+            # §13 (2026-09-11): 恢复也要补归属 —— 空 claimed_by 的老行 (改造前
+            # 被拒的存量) 恢复后若仍为空, 会**逃过 agent 未评闸门** (闸门只数
+            # claimed_by='agent')。恢复是 agent 侧动作 → 空则补 'agent';
+            # web 归属的恢复保持 'web' (人工待判语义不变, 不过期)。
             conn.execute(
-                "UPDATE lead_pool SET status='sent', sent_at=? WHERE id=?", (now, lid))
+                "UPDATE lead_pool SET status='sent', sent_at=?, "
+                "claimed_by = CASE WHEN COALESCE(claimed_by,'')='' "
+                "THEN 'agent' ELSE claimed_by END WHERE id=?", (now, lid))
             recovered.append({"id": lid, "url": row[1]})
         conn.commit()
         if not recovered:
