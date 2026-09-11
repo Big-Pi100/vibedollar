@@ -398,11 +398,19 @@ def catalog_top_heat(n: int = 500) -> list[dict]:
         c.close()
 
 
+def desc_short(text, limit: int = 300) -> str:
+    """简介压成一行 (2026-09-11 C1): 去换行 + 截断 — 给 agent/app 展示用。"""
+    if not text:
+        return ""
+    s = " ".join(str(text).split())
+    return s[:limit] + ("…" if len(s) > limit else "")
+
+
 def catalog_search(terms: list[str], limit: int = 15) -> list[dict]:
     """B3 订阅匹配: 产品实义词 → catalog name/简介 LOWER LIKE 子串匹配。
     跨 SQLite/PG 可移植 (LOWER LIKE — 不依赖 ILIKE)。排名: 命中词数 >
     活跃用户 > 订阅数 (需求信号社区优先)。返回 {sub, subscribers,
-    active_users, num_posts, matched}。"""
+    active_users, num_posts, description, matched}。"""
     terms = [str(t).strip().lower() for t in terms
              if t and len(str(t).strip()) >= 3]
     if not terms:
@@ -429,6 +437,10 @@ def catalog_search(terms: list[str], limit: int = 15) -> list[dict]:
                                        "subscribers": int(r[1] or 0),
                                        "active_users": int(r[2] if r[2] is not None else -1),
                                        "num_posts": int(r[3] or 0)})
+                # 2026-09-11 (C1): 简介必须带出去 —— 之前 SELECT 了
+                # public_description 却没放进返回 (app/agent 拿不到, 无法"按介绍搜")
+                if e.get("description") is None:
+                    e["description"] = desc_short(r[5])
                 e["matched"] += 1
         ranked = sorted(out.values(),
                         key=lambda x: (-x["matched"], -max(x["active_users"], 0),

@@ -2877,6 +2877,7 @@ def vibe_sub_catalog(
     """
     key = _require_auth(headers)  # noqa: F841 — 鉴权
     conn = _init_db()
+    from vibedollar_v2.pipeline import post_store
     try:
         # ① A 有货面: delivered>0 的 sub (评分验证 — v2.2 价值口径)
         rel_rows = conn.execute(
@@ -2895,11 +2896,28 @@ def vibe_sub_catalog(
             merged[s] = {"sub": s, "delivered": int(r[1] or 0),
                          "stock": ("in_pool" if s.lower() in pool else "needs_pull"),
                          "tier": tier_map.get(s, "none"), "source": "A"}
+        # 2026-09-11 (C1): A 面来自 lead_pool 的 subreddit, 没有简介/订阅数 —
+        # 从 catalog 回填一次 (A 面 ≤50 条, 一次 IN 查询)
+        if merged:
+            try:
+                names = [n.lower() for n in merged.keys()]
+                ph = ",".join(["?"] * len(names))
+                by_lower = {k.lower(): k for k in merged.keys()}
+                for r in conn.execute(
+                        "SELECT display_name, subscribers, public_description "
+                        f"FROM sub_catalog WHERE LOWER(display_name) IN ({ph})", tuple(names)):
+                    k = by_lower.get(str(r[0]).lower())
+                    if not k:
+                        continue
+                    e0 = merged[k]
+                    e0["subs"] = e0.get("subs") or int(r[1] or 0)
+                    e0["description"] = post_store.desc_short(r[2])
+            except Exception:  # noqa: BLE001 — catalog 不可用不影响 A 面
+                pass
         # ③ query → catalog 词法候选 (B/C) — 有 query 时优先展示词法相关
         #    (agent 找该产品的可能 sub), A 面仅当 sub 名命中 query token 才保留
         has_query = bool(query and query.strip())
         if has_query:
-            from vibedollar_v2.pipeline import post_store
             terms = [t for t in re.split(r"[^a-z0-9_]+",
                                          query.lower()) if len(t) >= 3]
             if terms:
@@ -2919,6 +2937,9 @@ def vibe_sub_catalog(
                     e["source"] = "B/C"
                     e.setdefault("subs", c.get("subscribers") or 0)
                     e.setdefault("num_posts", c.get("num_posts") or 0)
+                    # 2026-09-11 (C1): 带上简介 — 让 agent/app 能按介绍判断相关性
+                    if c.get("description"):
+                        e.setdefault("description", c["description"])
                     # 2026-09-09 (e2e 报告问题③): 名命中数 — sub 名含 query
                     # token 的优先 (压制体量噪声: teslamotors/carporn 等泛
                     # 大 sub 简介 LIKE 命中被挤上来; r/shaving 反被挤出)
@@ -2939,7 +2960,100 @@ def vibe_sub_catalog(
                 "data": out,
                 "note": "stock=in_pool 加入清单即库内可搜 (帖+评论); "
                         "needs_pull 加入清单后服务器批量取货; "
-                        "delivered = 该 sub 累计 relevant 交付数 (价值口径)"}
+                        "delivered = 该 sub 累计 relevant 交付数 (价值口径); "
+                        "description = sub 简介 (2026-09-11 C1 起返回)"}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_sub_search(
+    query: str = "",
+    offset: int = 0,
+    limit: int = 25,
+    sort: str = "subscribers",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """完整 sub 目录检索 (纯读, 2026-09-11 C1) — 精准定位搜索面。
+
+    与 `vibe_sub_catalog` 的分工:
+      - `vibe_sub_catalog` = **决策面** (A 面已交付验证 + B/C 词法候选, 服务端已排好序);
+      - 本工具 = **目录面** (全量 2.7 万条, 可按**名称或简介**关键词检索 + 分页浏览),
+        给 app / agent 让用户自己挑 sub, 也可用来核查某个 sub 的体量与在池状态。
+
+    query: 名称或简介关键词 (多词 OR 并集, LOWER LIKE); 空 = 浏览全量
+    sort : subscribers(默认) | active | name | volume(需 posts_90d 已回填)
+    每条返回: sub / description / subscribers / active_users / num_posts /
+      posts_90d + volume_measured / stock(in_pool|needs_pull) / tier /
+      delivered / listed(是否已被任一订阅清单引用)
+    """
+    key = _require_auth(headers)  # noqa: F841 — 鉴权
+    from vibedollar_v2.pipeline import post_store as _ps
+    off = max(0, int(offset or 0))
+    lim = min(max(1, int(limit or 25)), 100)
+    conn = _init_db()
+    try:
+        where = ["over18 = 0", "num_posts >= 50"]
+        params: list = []
+        terms = [t for t in re.split(r"[^a-z0-9_]+", str(query or "").lower())
+                 if len(t) >= 3]
+        if terms:
+            conds = []
+            for t in terms:
+                conds.append("(LOWER(display_name) LIKE ? "
+                             "OR LOWER(public_description) LIKE ?)")
+                params.extend([f"%{t}%", f"%{t}%"])
+            where.append("(" + " OR ".join(conds) + ")")
+        wsql = " AND ".join(where)
+        total = int(conn.execute(
+            f"SELECT count(*) FROM sub_catalog WHERE {wsql}",
+            tuple(params)).fetchone()[0] or 0)
+        order = {
+            "subscribers": "subscribers DESC NULLS LAST",
+            "active": "active_users DESC NULLS LAST",
+            "name": "LOWER(display_name) ASC",
+            "volume": "COALESCE(posts_90d, 0) DESC, subscribers DESC",
+        }.get(str(sort or ""), "subscribers DESC NULLS LAST")
+        rows = conn.execute(
+            "SELECT display_name, subscribers, active_users, num_posts, "
+            "public_description, posts_90d FROM sub_catalog "
+            f"WHERE {wsql} ORDER BY {order} OFFSET ? LIMIT ?",
+            tuple(params) + (off, lim)).fetchall()
+        # 状态标注 (三张小表, 一次取回内存映射)
+        pool = {r[0].lower() for r in conn.execute(
+            "SELECT sub FROM sub_monitor WHERE status='active'").fetchall()}
+        tier_map = dict(conn.execute(
+            "SELECT sub, tier FROM sub_reserve").fetchall() or [])
+        deliv = dict(conn.execute(
+            "SELECT subreddit, COUNT(*) FROM lead_pool "
+            "WHERE status='delivered' AND subreddit != '' "
+            "GROUP BY subreddit").fetchall() or [])
+        listed = {r[0].lower() for r in conn.execute(
+            "SELECT DISTINCT sub FROM product_sub_list").fetchall()}
+        items = []
+        for r in rows:
+            s = str(r[0])
+            ps = int(r[5]) if r[5] is not None else -1
+            items.append({
+                "sub": s,
+                "description": _ps.desc_short(r[4]),
+                "subscribers": int(r[1] or 0),
+                "active_users": int(r[2] if r[2] is not None else -1),
+                "num_posts": int(r[3] or 0),
+                "posts_90d": ps if ps >= 0 else None,
+                "volume_measured": ps >= 0,
+                "stock": "in_pool" if s.lower() in pool else "needs_pull",
+                "tier": tier_map.get(s, "none"),
+                "delivered": int(deliv.get(s, 0)),
+                "listed": s.lower() in listed,
+            })
+        return {"ok": True, "query": query, "sort": sort, "offset": off,
+                "limit": lim, "total": total, "count": len(items),
+                "items": items,
+                "note": "description = sub 简介 (搜索即按 名称+简介 匹配); "
+                        "volume_measured=false 表示 posts_90d 尚未回填 (体量未知, "
+                        "勿用 num_posts 当 90 天体量); stock=in_pool 库内可立即搜, "
+                        "needs_pull 加入清单后批量取货; listed=已被某个订阅清单引用"}
     finally:
         conn.close()
 
