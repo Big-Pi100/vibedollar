@@ -125,25 +125,17 @@
   // 方案: 前置节流只对管道密集工具生效; 其余直接放行 (撞限流由
   // 错误重试兜底 — 见 mcpCallOnce rate-limit 分支)。
   var MCP_RATE_WINDOW_MS = 60000;
-  var MCP_RATE_LIMIT_BY_TIER = { free: 5, starter: 10, pro: 20 };
-  // ── 统一限流预算 (2026-09-06 队列): 单一闸口在 mcpCallOnce — 所有调用都过 ──
-  //   score(leads/submit — 队列评分) 硬上限 per tier (Q2: free2/starter6/pro14);
-  //   ui(其余) 软上限 free2/starter3/pro4; 总量再留 margin ≤ limit-1。
-  //   UI 稀疏不卡; 队列评分恒 ≤ 档位 → 两者合计不超服务端窗, 429 基本绝迹。
-  var Q_SCORE_CAP = { free: 2, starter: 6, pro: 14 };
+  // ── 统一限流预算 (2026-09-06 队列; 2026-09-11 按服务端分桶对齐) ──
+  // 服务端已按成本分三个独立桶 (2026-09-11):
+  //   read 120/240/480 · pipeline 10/20/40 · write 5/10/20 (free/starter/pro, /60s)
+  // 客户端因此**不再用"总额度-1"卡所有调用** (那会让"打开订阅的 5-7 次读"把
+  // 页面卡满 60s)。现在只在**计费管道**上保守预节流, 读类给宽松上限防跑飞。
+  var Q_SCORE_CAP = { free: 8, starter: 16, pro: 32 };    // < 服务端 pipeline
+  var Q_READ_CAP = { free: 60, starter: 120, pro: 240 };  // < 服务端 read
   var qTimes = [];   // {t, kind:'score'|'ui'} 本页近窗调用 (近似时序)
 
-  function mcpRateLimitForTier() {
-    var tier = (state.balance && state.balance.tier) || 'free';
-    return MCP_RATE_LIMIT_BY_TIER[tier] || MCP_RATE_LIMIT_BY_TIER.free;
-  }
   function qIsScore(name) { return name === 'vibe_leads' || name === 'vibe_submit_score'; }
-  function qScoreCap() {
-    var tier = (state.balance && state.balance.tier) || 'free';
-    return Q_SCORE_CAP[tier] || Q_SCORE_CAP.free;
-  }
-  // 还需等待 ms (0=可发): 评分超档位硬上限 → 等同类出窗; 总量 ≥ limit-1 → 等最早出窗。
-  // UI 类无独立上限 — 评分配额闲置时 UI 可用满余量 (登录/开订阅爆发不卡)。
+  // 还需等待 ms (0=可发): 按 kind 各自比对上限 (与服务端分桶一致)
   function qWaitMs(kind) {
     var now = Date.now();
     var times = [];
@@ -151,21 +143,16 @@
       if (now - qTimes[i].t <= MCP_RATE_WINDOW_MS) times.push(qTimes[i]);
     }
     qTimes = times;
-    var need = 0;
-    if (kind === 'score') {
-      var cap = qScoreCap();
-      var same = [];
-      qTimes.forEach(function (x) { if (x.kind === 'score') same.push(x.t); });
-      if (same.length >= cap) {
-        var idx = same.length - cap;
-        if (idx >= 0) need = Math.max(need, MCP_RATE_WINDOW_MS - (now - same[idx]) + 60);
-      }
+    var tier = (state.balance && state.balance.tier) || 'free';
+    var cap = kind === 'score' ? (Q_SCORE_CAP[tier] || Q_SCORE_CAP.free)
+      : (Q_READ_CAP[tier] || Q_READ_CAP.free);
+    var same = [];
+    qTimes.forEach(function (x) { if (x.kind === kind) same.push(x.t); });
+    if (same.length >= cap) {
+      var idx = same.length - cap;
+      if (idx >= 0) return Math.max(0, MCP_RATE_WINDOW_MS - (now - same[idx]) + 60);
     }
-    var limit = mcpRateLimitForTier();
-    if (qTimes.length >= limit - 1 && qTimes.length) {
-      need = Math.max(need, MCP_RATE_WINDOW_MS - (now - qTimes[0].t) + 60);
-    }
-    return need;
+    return 0;
   }
   async function qGate(kind) {
     var wait = qWaitMs(kind);

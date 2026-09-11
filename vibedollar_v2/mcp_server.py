@@ -369,13 +369,31 @@ def _err(msg: str, hint: str = "") -> dict:
 
 # R4 (2026-08-25 N2 定稿): 每账号 QPS 限流 — 滑动窗口 (单进程内存;
 # 多 worker 后需共享存储 — 架构 N2 已规划 Redis)
+#
+# 2026-09-11 (owner 定调「按推荐」): **按成本拆成三个独立桶** —— 原来一个
+# 5/10/20 的额度同时管住了纯 SQL 读、计费管道的领取/回传、以及写操作,
+# 结果是"打开订阅的 5-7 次读"就把 agent 的感知轮挤没了 (实测: 客户端要
+# 自我限流 60s, 页面看起来卡死)。三类成本天差地别:
+#   read     — 纯 SQL (FTS/聚合), 毫秒级, 不触外部 → 宽松
+#   pipeline — 计费 + 行锁 (leads/submit_score/recover_lead) → 中等
+#   write    — 其余写 (subscribe/keyword/sd_update/mark_leads/sub_list_update
+#              等; sub_list_update 非 list 会入取货队列) → 保守
+# 三个桶各自独立计数 ([(key, kind)] 分桶), 互不挤占。
 _DESC_FETCH_SEM = threading.Semaphore(3)  # 2026-09-02 #601 P1-③: desc-fetch
                                              # 并发 ≤3 (防占池)
 
-_RATE_LIMIT = {"free": 5, "starter": 10, "pro": 20}
+_RATE_LIMIT = {"free": 5, "starter": 10, "pro": 20}          # write 桶 (默认)
+_RATE_LIMIT_PIPELINE = {"free": 10, "starter": 20, "pro": 40}  # 计费管道
+_RATE_LIMIT_READ = {"free": 120, "starter": 240, "pro": 480}   # 纯读
 _RATE_WINDOW = 60  # 秒
-_RATE_HIST = {}  # {api_key: deque[ts]}
-_RATE_TIER_CACHE = {}  # {api_key: (tier, cache_ts)} — 5min 缓存
+_RATE_HIST = {}  # {(api_key, kind): deque[ts]}
+_RATE_TIER_CACHE = {}  # {api_key: (tier, cache_ts)} — 60s 缓存
+
+_RATE_BUCKETS = {
+    "read": _RATE_LIMIT_READ,
+    "pipeline": _RATE_LIMIT_PIPELINE,
+    "write": _RATE_LIMIT,
+}
 
 
 # B1 (2026-08-25): 无鉴权接口限流 (注册/验证码/找回) — 独立于账号 QPS
@@ -423,41 +441,54 @@ def _clean_rate_dicts():
         _REG_HIST.pop(k, None)
 
 
-def _rate_limit(key: str) -> None:
-    """滑动窗口限流: 超限 raise ValueError (限流故障静默不阻塞)。"""
+def _tier_of(key: str) -> str:
+    """账号档位 (60s 缓存 → 升级后 1min 生效)。查不到按 free。"""
+    import time as _t
+    now = _t.time()
+    tier, cts = _RATE_TIER_CACHE.get(key, ("", 0))
+    if now - cts > 60:
+        conn = None
+        try:
+            conn = db_conn()
+            try:
+                row = conn.execute("SELECT tier FROM api_keys WHERE api_key=?",
+                                   (key,)).fetchone()
+            finally:
+                # R24 (2026-08-26): 查询异常路径连接归还 (原异常跳过 close →
+                # 每 60s/key 泄漏 — DB 故障池耗尽级联)
+                conn.close()
+                conn = None
+            tier = (row[0] if row else "free") or "free"
+        except Exception:
+            tier = "free"
+        _RATE_TIER_CACHE[key] = (tier, now)
+    return tier
+
+
+def _rate_limit(key: str, kind: str = "write") -> None:
+    """滑动窗口限流 (分桶): 超限 raise ValueError (限流故障静默不阻塞)。
+
+    kind: read (纯 SQL) / pipeline (计费管道) / write (默认) — 各自独立计数。
+    """
     _clean_rate_dicts()  # D1: 顺带清理
     try:
         import time as _t
         from collections import deque
         now = _t.time()
-        h = _RATE_HIST.get(key)
+        bkey = (key, kind)
+        h = _RATE_HIST.get(bkey)
         if h is None:
             h = deque()
-            _RATE_HIST[key] = h
+            _RATE_HIST[bkey] = h
         while h and now - h[0] > _RATE_WINDOW:
             h.popleft()
-        # tier 缓存 60s (2026-08-25 E1: 5min→60s — 升级跨进程无法直接清
-        # 缓存 (internal_api vs mcp_server), 缩短 TTL 使升级后 1min 生效)
-        tier, cts = _RATE_TIER_CACHE.get(key, ("", 0))
-        if now - cts > 60:
-            conn = None
-            try:
-                conn = db_conn()
-                try:
-                    row = conn.execute("SELECT tier FROM api_keys WHERE api_key=?", (key,)).fetchone()
-                finally:
-                    # R24 (2026-08-26): 查询异常路径连接归还 (原异常跳过
-                    # close → 每 60s/key 泄漏 — DB 故障池耗尽级联)
-                    conn.close()
-                    conn = None
-                tier = (row[0] if row else "free") or "free"
-            except Exception:
-                tier = "free"
-            _RATE_TIER_CACHE[key] = (tier, now)
-        limit = _RATE_LIMIT.get(tier, 5)
+        tier = _tier_of(key)
+        bucket = _RATE_BUCKETS.get(kind, _RATE_LIMIT)
+        limit = bucket.get(tier, bucket.get("free", 5))
         if len(h) >= limit:
             raise ValueError(
-                f"rate limit exceeded ({limit} req/{_RATE_WINDOW}s for {tier} tier)")
+                f"rate limit exceeded ({limit} req/{_RATE_WINDOW}s for {tier} tier, "
+                f"{kind} bucket)")
         h.append(now)
     except ValueError:
         raise
@@ -466,10 +497,31 @@ def _rate_limit(key: str) -> None:
 
 
 def _require_auth(headers: Mapping[str, str]) -> str:
+    """默认入口 = **write 桶** (保守; 所有既有调用点行为不变)。"""
     key = _extract_key(headers)
     if not key:
         raise ValueError("missing API key (Authorization: Bearer <key>)")
-    _rate_limit(key)  # R4: 每账号 QPS (统一鉴权入口 — 11 工具覆盖)
+    _rate_limit(key, "write")
+    return key
+
+
+def _require_auth_read(headers: Mapping[str, str]) -> str:
+    """纯读工具入口 (2026-09-11): 宽松桶 —— FTS/聚合是毫秒级 SQL, 不该和
+    计费管道抢同一份额度 (否则 agent 的感知轮被自己的读操作挤死)。"""
+    key = _extract_key(headers)
+    if not key:
+        raise ValueError("missing API key (Authorization: Bearer <key>)")
+    _rate_limit(key, "read")
+    return key
+
+
+def _require_auth_pipeline(headers: Mapping[str, str]) -> str:
+    """计费管道入口 (2026-09-11): leads / submit_score / recover_lead ——
+    计费 + 行锁, 额度翻倍但仍在独立桶里, 不被读/写挤占。"""
+    key = _extract_key(headers)
+    if not key:
+        raise ValueError("missing API key (Authorization: Bearer <key>)")
+    _rate_limit(key, "pipeline")
     return key
 
 
@@ -717,7 +769,7 @@ def _wallet_of(row, currency: str) -> float:
 @mcp.tool()
 def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
     """查余额/配额 (鉴权)。"""
-    key = _require_auth(headers)
+    key = _require_auth_read(headers)
     conn = _init_db()
     try:
         row = conn.execute(
@@ -879,7 +931,7 @@ def vibe_get_delivered(
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """单条已交付线索详情 (回访率埋点: 仅详情级调用记回访, 防翻页虚高)。"""
-    key = _require_auth(headers)
+    key = _require_auth_read(headers)
     from vibedollar_v2.pipeline.metrics import get_delivered_detail
     d = get_delivered_detail(key, lead_id)
     if not d:
@@ -899,7 +951,7 @@ def vibe_delivered(
     subscription_id (可选): 只返回该订阅的已交付线索 (工作台按订阅展示 —
     2026-09-03 用户: 已交付区混入无关订阅记录); 0/缺省返回全部。
     """
-    key = _require_auth(headers)
+    key = _require_auth_read(headers)
     from vibedollar_v2.pipeline.metrics import list_delivered
     return {"ok": True, "data": list_delivered(
         key, limit, offset, sub_id=subscription_id if subscription_id > 0 else None)}
@@ -1085,7 +1137,7 @@ def vibe_leads(
     领取后计入月配额。
     系统持续跟踪, 线索自动积累, 随时领取。
     """
-    key = _require_auth(headers)
+    key = _require_auth_pipeline(headers)
     conn = _init_db()
     try:
         row = conn.execute(
@@ -1423,7 +1475,7 @@ def vibe_submit_score(
     - 候选本身免费 (vibe_leads 不扣费)。评分请先读 vibe_leads 返回的
       body 正文 (不是只看 title) — 判断依据越完整, 你的词表越准。
     """
-    key = _require_auth(headers)
+    key = _require_auth_pipeline(headers)
     conn = _init_db()
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     # R19 (2026-08-26): 配额行锁 — used 先读后写 (PG 同 key 并发双请求
@@ -1596,7 +1648,7 @@ def vibe_list_subs(
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """列出我的所有产品订阅及线索积累状态。"""
-    key = _require_auth(headers)
+    key = _require_auth_read(headers)
     conn = _init_db()
     try:
         row = conn.execute(
@@ -1670,7 +1722,7 @@ def vibe_rejected(
     列表传 false — 只回 220 字预览, 详情正文用 vibe_rejected_body 按需取
     (500 条 × ≤40k 全文 = 单次十几 MB 传输 → 首拉 20s 卡顿根因)。
     """
-    key = _require_auth(headers)
+    key = _require_auth_read(headers)
     conn = _init_db()
     try:
         cond = "lp.api_key=? AND lp.status='rejected'"
@@ -1730,7 +1782,7 @@ def vibe_rejected_body(
     lead_id: 回收列表条目 id (vibe_rejected 返回)。仅限归属自己的
     rejected 候选; 非 rejected/非归属 → 拒绝。
     """
-    key = _require_auth(headers)
+    key = _require_auth_read(headers)
     conn = _init_db()
     try:
         row = conn.execute(
@@ -1767,7 +1819,7 @@ def vibe_export_leads(
     最近评分 score/reason (delivered/rejected 有) + outcome/marked_at
     (delivered 跟进状态) + 可选 body。
     """
-    key = _require_auth(headers)
+    key = _require_auth_read(headers)
     conn = _init_db()
     try:
         if status not in ("delivered", "rejected", "new"):
@@ -1834,7 +1886,7 @@ def vibe_recover_lead(
     rejected 的候选; recovered 后重新计入闸门 (sent 未处理
     时锁下一批 — 与正常领取一致)。
     """
-    key = _require_auth(headers)
+    key = _require_auth_pipeline(headers)
     if not lead_ids:
         return _err("请提供待恢复的 lead_ids", "provide at least one lead_id")
     conn = _init_db()
@@ -1891,7 +1943,7 @@ def vibe_keywords(
     n_contacted/n_rejected + invalid_sample(最近一条典型无效评语) — 溯源
     delivered_log↔lead_pool (kw) — 扩词上下文可学习坏词形状。
     """
-    key = _require_auth(headers)
+    key = _require_auth_read(headers)
     conn = _init_db()
     try:
         row = conn.execute(
@@ -2249,7 +2301,7 @@ def vibe_subs(
     用 `vibe_sub_list_update(subs=[], mode="list")` (返回每 sub 的
     pull_state: queued/fetching/fetched 与 in_pool)。
     """
-    key = _require_auth(headers)
+    key = _require_auth_read(headers)
     conn = _init_db()
     try:
         row = conn.execute(
@@ -2293,7 +2345,7 @@ def vibe_sub_health(
       collecting_ok   = 今日 post_store 采集到帖 (区分"词面窄需扩词"
       vs "后端采集不足" — 采集不足时扩词无用, agent 不重复触发)。
     """
-    key = _require_auth(headers)
+    key = _require_auth_read(headers)
     conn = _init_db()
     try:
         row = conn.execute(
@@ -2646,7 +2698,7 @@ def vibe_supply_status(
           2026-09-11: 池外定向改为「加清单 → 服务端排队取货」(vibe_sub_list_update);
           原 vibe_search_probe 已下线, 词在语料捞不捞得到看 pipeline_recent。
     """
-    key = _require_auth(headers)
+    key = _require_auth_read(headers)
     conn = _init_db()
     try:
         row = conn.execute(
@@ -2893,7 +2945,7 @@ def vibe_sub_catalog(
       name_hits: query token 命中 sub 名数 (排序优先 — 体量噪声已压制)
       subs/num_posts: 体量 (catalog)
     """
-    key = _require_auth(headers)  # noqa: F841 — 鉴权
+    key = _require_auth_read(headers)  # noqa: F841 — 鉴权
     conn = _init_db()
     from vibedollar_v2.pipeline import post_store
     try:
@@ -3005,7 +3057,7 @@ def vibe_sub_search(
       posts_90d + volume_measured / stock(in_pool|needs_pull) / tier /
       delivered / listed(是否已被任一订阅清单引用)
     """
-    key = _require_auth(headers)  # noqa: F841 — 鉴权
+    key = _require_auth_read(headers)  # noqa: F841 — 鉴权
     from vibedollar_v2.pipeline import post_store as _ps
     off = max(0, int(offset or 0))
     lim = min(max(1, int(limit or 25)), 100)

@@ -20,6 +20,10 @@ const { freePort, watchdog } = require(path.join(__dirname, '_util.js'));
 
 const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const TARGET = process.argv[2] || 'http://127.0.0.1:8899/app.html';
+// 档位可指定: 默认 pro; 传 free 用于验证"低额度下页面不被客户端闸门卡死"
+const TIER = process.argv[3] || 'pro';
+const TIER_CAPS = { free: 1000, starter: 5000, pro: 30000 };
+const TIER_DAILY = { free: 1000, starter: 1000, pro: 3000 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let PORT = 0;
 
@@ -41,10 +45,10 @@ window.McpClient = function (endpoint, opts) {
   this.callTool = function (name, args) {
     window.__calls.push({ name: name, args: args });
     var R = function (v) { return Promise.resolve(v); };
-    if (name === 'vibe_balance') return R({ ok: true, tier: 'pro', credit_usd: 0,
+    if (name === 'vibe_balance') return R({ ok: true, tier: '${TIER}', credit_usd: 0,
       wallets: { usd: 0, cny: 0 }, settlement_currency: 'usd',
-      claim_quota: { month_used: 0, month_limit: 30000, currency: 'usd',
-                     daily_used: 0, daily_cap: 3000, wallet: 0 } });
+      claim_quota: { month_used: 0, month_limit: ${TIER_CAPS[TIER] || 1000}, currency: 'usd',
+                     daily_used: 0, daily_cap: ${TIER_DAILY[TIER] || 1000}, wallet: 0 } });
     if (name === 'vibe_list_subs') return R({ ok: true, data: { subscriptions: [
       { id: 7, product: 'test product for ui check', status: 'active', new_leads: 3,
         stats: { new: 3, sent: 0, delivered: 0, rejected: 0 } } ] } });
@@ -126,6 +130,13 @@ function check(name, ok, detail) {
     await ev(STUB);
     await ev(`document.getElementById('auth-key').value='TESTKEY'; document.getElementById('auth-submit').click();`);
     await sleep(3000);
+    console.log('     [dbg] ' + JSON.stringify(await ev(`(function(){
+      return { calls: window.__calls.map(function(c){return c.name}),
+               subs: getComputedStyle(document.getElementById('view-subs')).display,
+               auth: getComputedStyle(document.getElementById('view-auth')).display,
+               key: (sessionStorage.getItem('vibedollar_api_key')||'').slice(0,6),
+               subnav: document.querySelectorAll('#subList .subnav-item').length,
+               msg: (document.getElementById('auth-msg')||{}).textContent };})()`)));
     check('桩生效: 已进入订阅视图',
       (await ev(`getComputedStyle(document.getElementById('view-subs')).display`)) !== 'none',
       await ev(`getComputedStyle(document.getElementById('view-subs')).display`));
