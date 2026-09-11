@@ -11,8 +11,9 @@
 | ops P2-6 | 国内 `vibedollar-pay` 从未 enable（重启即静默丢支付）→ `systemctl enable` | `is-enabled=enabled`；`/healthz` ok；31 条订单仍在（含今天那笔 ¥1 SUCCESS） |
 | —（新发现） | 境外 `ops-server` 同样 disabled → enable | 全部 6 个服务 enabled+active |
 | ops P2-10 | 删除 0 字节残留 `/opt/vibedollar-pay/payments.db`（真实库是 `payment/payments.db`） | 删除后网关健康、订单完好 |
-| sec P1-2 | Creem webhook **payload 明文存完整 api_key** → 入库前深拷贝脱敏（`_mask_payload`） | 新增 4 条测试；creem 152 测试全过；已部署重启，日志无异常 |
+| sec P1-2 | Creem webhook **payload 明文存完整 api_key** → 入库前深拷贝脱敏（`_mask_payload`） | 新增 4 条测试；creem 152 测试全过（后续累积至 **171 全过**）；已部署重启，日志无异常 |
 | pay P1-1 | 卡单补偿脚本 `reconcile_orders.py` 存在但**国内没挂 cron** → 挂上（每 5 分钟） | dry-run 与实跑均 `scanned:0 / exit 0`，日志落地 |
+| pay P1-1（境外） | `reconcile_creem.py` 虽在`0 3 * * *`清单里，但**默认走 SQLite，连生产库必失败**（`no such table: subscriptions`）→ cron 改为显式 `VIBEDOLLAR_DB_MODE=postgres` 并加载 `/opt/vibedollar/.env` | 按新写法手工跑通：`expired_count: 0`，无到期漏降级（无收入泄漏）；脚本代码未改 |
 | ops P2-12 | 两台机器**仍允许密码登录**（境外还观察到爆破迹象；国内还允许 root 直登）→ 禁密码 + 禁 root 直登 | 密钥登录正常；密码登录 `Permission denied (publickey)`；root 直登被拒 |
 
 > sshd 加固的坑：`sshd_config` 是**首次出现的值生效**，cloud-init 写的
@@ -62,11 +63,11 @@
 | 项 | 现状 | 证据 / 剩余动作 |
 |---|---|---|
 | **P0-1 Creem topup 金额单位** | **已确认是真 bug，并已修复（2026-09-11 晚）** | **证据（生产真实报文，2026-08-21，`creem_events.db`，mode=prod，产品标价 $1.00）**：`object.order.amount = 100`、`amount_paid = 100`、`sub_total = 100`、`product.price = 100`、`currency = USD` → **Creem 金额是最小单位（分），且金额位于 `object.order.*`**。<br>旧实现只看 `object.{amount,total,amount_paid}` 且按"元"处理 → 真实充值会**取不到金额**（`topup_amount_missing`，客户付钱不入账）；一旦上游把金额放在顶层，又会把 100 分当 $100 入账。<br>修法：按 `object.{amount,total,amount_paid} → object.order.{amount,amount_paid,sub_total} → object.payment.amount` 依次取，统一 **/100** 折美元；范围校验仍为 $1–$200（越界告警不退款、不入账，失败方向安全）；告警里带上 `raw_amounts` 便于将来一眼看出单位变化。<br>测试：新增真实报文用例 + 分→元换算用例，并把所有旧用例从"元"改成"分"，**creem 测试 160 全过**；已部署重启（备份 `webhook_service.py.bak_20260911_155042`），服务端用真实报文形状自检 $1 → 1.0 ✓ |
-| **遗留核对（P0-1 相关）** | 需要你确认一次 | 生产事件库里**只有 1 条事件**（2026-08-21 的 welcome_credit）与 1 条 creem 入账流水，**没有 topup 事件**。所以：若你记忆中的那次 PWYW 实测是在 **live 模式**真实付款的，说明当时 webhook 没到（钱收了但没入账 → 需要补账）；若是 **test 模式**，则与结论无关。给我时间/金额我就能核对 |
+| **遗留核对（P0-1 相关）** | **已闭合：没丢钱** | 生产事件库里只有 1 条与钱有关的事件（2026-08-21），对应你 21 Aug 22:16 用支付宝付的 **$1.00 Welcome Credit**（订单 `ord_3OyrmsM3df4wSgLTQ2KYpH`，产品 `prod_3MdxdeZPu0L3mMLoDxeZOn`）——也就是说**你记忆里那次"$1 实测"就是这笔**，它是 **live 真钱**且**已经入账**（22:57 入 $1，provider `creem-welcome`，账号 `mr.bigpi100@qq.com`，现按 09-11 钱包拆分后为 ¥7.2）。当时记成 `unhandled` 是老代码只读 `type` 不读 `eventType`（08-21 已修）。<br>**结论：无需补账，没有客户受影响**（全库 `credit_usd > 0` 的账号数 = 0，`credit_logs` 无 creem 入账行）。但注意这笔走的是 **welcome credit 产品**，并没有验证 topup 路径 → 仍需上面第 1 条的真钱实测 |
 | P0-2 PAY_TEST_TOKEN | **已解决** | 生产为空 |
 | P1-1 卡单无自动恢复 | **代码三路齐全 + 今天补上 cron** | 回调 `NEED_RETRY` + 轮询恢复 + `reconcile_orders.py` 定时补偿；此前**只在文档里写了 cron、国内并未挂** → 今天挂上并验证 |
-| P1-2 Creem topup 双事件双入账 | **需复核**（未逐行确认） | 幂等依赖两次事件的 `provider_sub_id` 一致；建议用测试事件回放验证（或确认 `_extract_sub_id` 已统一取值） |
-| P1-3 `subscription.update(active)` 顺延周期 | **疑似已修，建议针对性复核** | `internal_api.set_tier` 现为"只升不降"（P1-9），周期语义也变过；测试里已有 `subscription.update` 按状态分发用例 → 复核是否仍会重置 `current_period_end` |
+| P1-2 Creem topup 双事件双入账 | **已复核通过（2026-09-11 晚，事件回放）** | 新增 `creem_payment/tests/test_event_sequence_p1_2_p1_3.py`，用真实事件形状回放：topup 的 4 事件序列（`checkout.completed → payment.succeeded → order.paid → payment.paid`）**全部映射到同一个幂等键 `ch_seq_1`**（checkout id，不再依赖两次事件的 `provider_sub_id` 一致），只入账一次、`amount_usd == 1.0`；同 `event_id` 重放被去重短路。**creem 测试 171 全过**（160 + 11） |
+| P1-3 `subscription.update(active)` 顺延周期 | **已复核通过（同上）** | 逐行确认：`set_tier` 现仅由 `checkout.completed` / `subscription.paid` 触达；`_handle_subscription_update` 的 `active/paid` 只走 `_apply_credit/_apply_topup/_sync_status`，**不再重置 `current_period_end`**。回放断言：`subscription.update(active|paid)` 从不调用 `set_tier`；`subscription.paid` 才调用（续费顺延）；`canceled/past_due/unpaid/expired/paused` 均不动档位与额度；`checkout.completed + subscription.active` 同键 `sub_rec_1` → 只升一次档。<br>**残留（低危，非本次范围）**：`internal_api.set_tier` 的 `period_end` 仍是本地 `now + 1 个月`，不采用 Creem 报文里的 `current_period_end`。因只售月付、且续费/首付都在付款时刷新，漂移被限制在付款时点内；若将来上架年付或按比例周期，需改为以 Creem 的 `current_period_end` 为准（事件表已存该字段，可直接取） |
 | P1-4 add_credit 无上限 | **已解决** | `MAX_CREDIT_AMOUNT_USD=200 / CNY=1000` 并在 `add_credit` 强制 |
 | P1-5 tier 跨渠道覆盖 | **已解决** | `set_tier` 文档明确"只升不降"：同级/降级保持较高档，返回 `tier_applied=false + reason=not_an_upgrade` |
 | P1-6 GET /creem/checkout 明文 key | **已解决** | GET 已下线（405） |
@@ -74,8 +75,12 @@
 
 ## 建议的下一步（按价值排序）
 
-1. ~~$1 Creem 真钱充值实测~~ —— **已用 2026-08-21 的生产真实报文定标并修复**（见上表 P0-1）；只剩"你那次实测是 live 还是 test 模式"的核对。
-2. **P1-2 / P1-3 两条 Creem 订阅事件语义复核**（可用测试事件回放，不需要真钱）。
+1. **【等你做】$1 Creem 真钱充值实测**（唯一还没走通的路径：修好后的 Creem topup 端到端）—— 已用 2026-08-21 的生产真实报文定标并修复（见上表 P0-1），但**修复后的入账链路还没有真钱跑过一次**。你有空时按下面三步做，做完把结果发我核对：
+   - ① 站点 `account.html` → 充值 → PWYW 填 **$1** → 用支付宝/卡付款（Creem live 模式）；
+   - ② 付款成功后**等 30 秒**，看页面 `USD 钱包` 余额是否 +1.00（若没动，把订单号发我，我查 webhook）；
+   - ③ 需要核对的三个点：`creem_events` 里该订单的事件是否 `handled`、`credit_logs` 是否出现 1 条 `creem` 入账（金额 1.0 而不是 100 或 0.01）、`api_keys.credit_usd` 是否 +1.0。
+   - 失败方向是安全的：金额字段若再变形，代码会记 `topup_amount_missing` / 越界告警并**不退款不入账**，不会重复扣你额度。测完这笔 $1 会真实停在你的 USD 钱包里，可以当测试余额继续用。
+2. ~~P1-2 / P1-3 两条 Creem 订阅事件语义复核~~ —— **已完成**（见上表，事件回放，不需要真钱，11 条断言 + 全套 171 过）。
 3. **P2-9 credit_logs 回填**（对账闭合，需你确认口径）。
 4. 可选清理：README/deploy.md 里的密钥位置描述（P2-5）、MCP `host_origin_protection`（P2-7）、`journalctl` 旧日志（P2-8）、邮件 From 统一（P2-11）。
 5. 明确"不做"的：邮箱枚举（P1-3，UX 取舍）、验证码哈希（P2-1，收益低）、明文 key 存储（P2-2，BYOK 设计）。
