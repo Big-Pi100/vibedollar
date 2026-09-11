@@ -780,14 +780,11 @@ def generate_all() -> dict:
     """
     cases = load_cases()
     SITE_DIR.mkdir(parents=True, exist_ok=True)
-    cases_dir = SITE_DIR / "cases"
-    cases_dir.mkdir(parents=True, exist_ok=True)
-
-    # 2026-08-27 修复 (首页回退事故): 不再覆盖 site/index.html —
-    # 首页 = 手写产品 landing (Find the customers...), geo_generator 只
-    # 生成 cases/tools/channels/sitemap/llms (案例库内容页)。
-    # 事故: deploy.yml 修复后 Actions 跑 geo_generator 覆盖首页 →
-    # 产品 landing 变案例库首页 (vibedollar.net 严重回退)。
+    # 2026-09-11: cases/ 只在案例库启用时创建。
+    # 原实现无条件 mkdir → 案例库下线后 CI 仍会生成一个**空 cases/ 目录**并 rsync 上站,
+    # 于是 /cases/ 从 404 变成 403 (空目录无 index)。下线语义应是"不存在"。
+    # (2026-08-27 修复首页回退事故的上下文: 不再覆盖 site/index.html —— geo_generator
+    #  只负责 cases/tools/channels/sitemap/llms。)
 
     # 列表页: cases/tools/channels —— 2026-09-11 起默认不生成 (见 CASE_LIBRARY_ENABLED)
     if CASE_LIBRARY_ENABLED:
