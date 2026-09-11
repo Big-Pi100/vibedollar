@@ -246,11 +246,87 @@ def _publish_article(aid: int, _here: str, ROOT: str, py_exec: str,
                  (time.strftime("%Y-%m-%d %H:%M:%S"), aid))
     conn.commit()
     conn.close()
+    # 入库 git (2026-09-11 用户定调: git 成为 blog 真源)
+    # 服务器上的发布是"直接写站点目录", 而 CI 部署是从 git 出发 —— 如果文章只存在于
+    # 服务器, 下一次 CI 部署/任何 rsync 就把它抹掉(2026-08-31 首页覆盖事故同类)。
+    # 这一步把本次发布涉及的文件提交并推送; 失败只告警不阻断(文章已经上线)。
+    git_ok, git_note = _git_sync_publish(ROOT, slug, aid, title)
     insert_decision("内容发布", str(aid), "content_publisher", "published",
                     f"slug={slug} 审批后发布"
-                    + (f" | ⚠️ 索引失败: {','.join(idx_fail)}" if idx_fail else ""))
+                    + (f" | ⚠️ 索引失败: {','.join(idx_fail)}" if idx_fail else "")
+                    + f" | git: {git_note}")
     print(f"✅ #{aid} 已发布: https://vibedollar.net/blog/{slug}/")
+    print(f"   git: {git_note}")
     return 1
+
+
+# 发布后同步进 git 的路径 (相对站点根) —— 与本函数上方实际写的文件一一对应
+_PUBLISH_GIT_PATHS = ("site/blog", "site/sitemap.xml", "site/llms.txt", "site/index.html")
+
+
+def _git_sync_publish(ROOT: str, slug: str, aid: int, title: str) -> tuple[bool, str]:
+    """把本次发布的产物提交进 git 仓库并推送 (git 成为 blog 真源)。
+
+    - 仓库路径: VIBE_PUBLISH_REPO, 默认 /opt/vibedollar-ops/git/vibedollar
+      (服务器上的站点目录 **不是** git 工作区 —— CI 是 rsync 过来的, 所以单独维护一个克隆)
+    - 远端需要一把有写权限的 deploy key (见 docs/content-git-source-of-truth-20260911.md)
+    - 任何失败都只返回 False + 原因, 不影响发布本身
+    - 设 VIBE_PUBLISH_GIT=0 可临时关闭
+    """
+    if os.environ.get("VIBE_PUBLISH_GIT", "1") == "0":
+        return False, "已按 VIBE_PUBLISH_GIT=0 跳过"
+    repo = os.environ.get("VIBE_PUBLISH_REPO", "/opt/vibedollar-ops/git/vibedollar")
+    if not os.path.isdir(os.path.join(repo, ".git")):
+        return False, f"未找到 git 克隆 {repo} (跳过; 文章已在站点上)"
+
+    def _run(args: list[str], timeout: int = 120) -> tuple[int, str]:
+        try:
+            rr = subprocess.run(["git"] + args, cwd=repo, timeout=timeout,
+                                capture_output=True, text=True)
+            return rr.returncode, (rr.stderr or rr.stdout or "").strip()
+        except Exception as e:  # noqa: BLE001
+            return 1, str(e)[:200]
+
+    # 1) 与远端对齐 (克隆只用于发布, 直接对齐远端最省心)
+    rc, out = _run(["fetch", "origin"], 180)
+    if rc != 0:
+        return False, f"git fetch 失败: {out[:120]}"
+    _run(["reset", "--hard", "origin/main"])
+
+    # 2) 把本次发布实际改动的文件从站点目录同步进克隆
+    import shutil
+    copied = 0
+    for rel in _PUBLISH_GIT_PATHS:
+        src = os.path.join(ROOT, rel)
+        dst = os.path.join(repo, rel)
+        if not os.path.exists(src):
+            continue
+        if os.path.isdir(src):
+            shutil.rmtree(dst, ignore_errors=True)
+            shutil.copytree(src, dst)
+            copied += 1
+        else:
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy2(src, dst)
+            copied += 1
+    if not copied:
+        return False, "站点上没有可同步的文件 (跳过)"
+
+    rc, out = _run(["add", "-A"] + list(_PUBLISH_GIT_PATHS))
+    if rc != 0:
+        return False, f"git add 失败: {out[:120]}"
+    rc, out = _run(["status", "--porcelain"])
+    if not out.strip():
+        return True, "无差异 (已在 git 中)"
+    msg = f"content: publish {slug} (article #{aid})"
+    rc, out = _run(["commit", "-m", msg])
+    if rc != 0:
+        return False, f"git commit 失败: {out[:120]}"
+    rc, out = _run(["push", "origin", "HEAD:main"], 180)
+    if rc != 0:
+        return False, (f"git push 失败(文章已上线, 但没进 git): {out[:140]} "
+                       "— 检查 deploy key 是否有写权限")
+    return True, f"已提交并推送 ({msg})"
 
 
 def _register_internal_links(ROOT: str, slug: str, title: str) -> None:

@@ -122,12 +122,16 @@ jobs:
             scripts/backfill_sub_domain.py scripts/gen_emails_by_sub.py \
             scripts/outreach_mail.py scripts/email_screen_cases.py \
             scripts/gen_queue.py scripts/ops/*.py \
+            scripts/gen_blog_index.py scripts/content_publisher.py \
             || { echo '❌ 语法验证失败 — 中止部署'; exit 1; }
           echo "${{ secrets.VPS_SSH_KEY }}" > /tmp/ssh_key
           chmod 600 /tmp/ssh_key
+          # 2026-09-11: 补 gen_blog_index.py(目录页补齐) 与 content_publisher.py(发布器) ——
+          # 这两个此前靠手工 scp, 结果服务器上要么缺文件(营销链断链)要么版本落后。
           tar czf /tmp/sc.tar.gz --exclude='__pycache__' \
             case_sources scripts/backfill_sub_domain.py scripts/gen_emails_by_sub.py \
             scripts/outreach_mail.py scripts/email_screen_cases.py scripts/gen_queue.py \
+            scripts/gen_blog_index.py scripts/content_publisher.py \
             scripts/ops
           scp -o StrictHostKeyChecking=no -i /tmp/ssh_key /tmp/sc.tar.gz ubuntu@43.160.214.151:/tmp/sc.tar.gz
           ssh -o StrictHostKeyChecking=no -i /tmp/ssh_key ubuntu@43.160.214.151 \
