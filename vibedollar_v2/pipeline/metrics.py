@@ -9,10 +9,16 @@
                        revisit_count INT DEFAULT 0, last_revisit TEXT
 """
 import os
+import hashlib
 from vibedollar_v2.pipeline.db import db_conn
 import sqlite3
 import time
 from pathlib import Path
+
+
+def _url_hash(url: str) -> str:
+    """C5 (§2.4.2): lead_pool 查找键 (sub_id, url_hash) 用的 32 位 md5。"""
+    return hashlib.md5((url or "").encode("utf-8")).hexdigest()
 
 # 生产: VIBEDOLLAR_DB env 覆盖 (v2 部署在 /opt/vibedollar/vibedollar_v2/,
 # parent³ 恰好 = /opt/vibedollar → data/mcp_store.db 生产库; 本地隔离测试库由 env 显式指)
@@ -65,9 +71,11 @@ def _enqueue_invalid_penalty(conn, api_key: str, lead_ids: list[int], now: str) 
         if not sub_id or not url:
             continue
         kw_row = conn.execute(
-            "SELECT kw, id FROM lead_pool WHERE sub_id=? AND api_key=? AND url=? "
+            # C5 (§2.4.2): lead_pool 唯一/查找索引改成 (sub_id, url_hash) ——
+            # 按 url 原文查会退化成全表扫描, 这里改用同一 md5
+            "SELECT kw, id FROM lead_pool WHERE sub_id=? AND api_key=? AND url_hash=? "
             "AND kw IS NOT NULL AND kw!='' LIMIT 1",
-            (sub_id, api_key, url)).fetchone()
+            (sub_id, api_key, _url_hash(url))).fetchone()
         if not kw_row:
             continue  # 池行已清 (仅 rejected 30 天清理会删) 或 kw 缺失 — 溯源失败
         conn.execute(

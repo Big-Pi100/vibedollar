@@ -713,8 +713,7 @@ try:
         c10 = db_conn()
         ci = OUT.setdefault("integrity", {})
         ci["unique"] = {}
-        for t, con in (("lead_pool", "uq_lead_pool_sub_url"),
-                       ("credit_logs", "uq_credit_provider_sub"),
+        for t, con in (("credit_logs", "uq_credit_provider_sub"),
                        ("products", "uq_products_name"),
                        ("notification_log", "uq_notification_log")):
             try:
@@ -723,10 +722,22 @@ try:
                 ci["unique"][t] = bool(r and r[0])
             except Exception:
                 ci["unique"][t] = False
-        # lead_pool 重复 (约束应防 — >0 = 去重失效)
+        # C5 (2026-09-11 §2.4.2): lead_pool 唯一键 = (sub_id, url_hash) 的**唯一索引**
+        # (不是 pg_constraint — CREATE UNIQUE INDEX 只进 pg_indexes)
+        try:
+            r = c10.execute("SELECT COUNT(*) FROM pg_indexes "
+                            "WHERE indexname='uq_lead_pool_sub_urlhash'").fetchone()
+            ci["unique"]["lead_pool"] = bool(r and r[0])
+            ci["unique"]["lead_pool_legacy_url_index"] = bool(c10.execute(
+                "SELECT COUNT(*) FROM pg_indexes WHERE indexname IN "
+                "('uq_lead_pool_sub_url','idx_lead_sub_url')").fetchone()[0])
+        except Exception:
+            ci["unique"]["lead_pool"] = False
+        # lead_pool 重复 (约束应防 — >0 = 去重失效; C5 起按 url_hash 判重)
         n_dup = c10.execute(
             "SELECT COALESCE(SUM(x.c),0) FROM (SELECT COUNT(*)-1 AS c FROM lead_pool "
-            "GROUP BY sub_id, url HAVING COUNT(*)>1) x").fetchone()[0]
+            "WHERE COALESCE(url_hash,'') <> '' "
+            "GROUP BY sub_id, url_hash HAVING COUNT(*)>1) x").fetchone()[0]
         ci["lead_dup"] = int(n_dup or 0)
         # post_store tsv NULL (生成列应全算 — >0 = 生成列异常)
         n_null = c10.execute("SELECT COUNT(*) FROM post_store WHERE tsv IS NULL").fetchone()[0]

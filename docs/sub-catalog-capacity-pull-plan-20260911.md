@@ -303,8 +303,66 @@ cd /opt/vibedollar && set -a && . .env && set +a && VIBEDOLLAR_DB_MODE=postgres 
 | **C2 体量回填** 🚀 **运行中（2026-09-11 21:11 启动）** | P0 目录体检：27,566 sub 各 1 请求 → 回填 `posts_90d`/`fetched`，入池最新 100 帖。脚本 `scripts/backfill_sub_catalog.py`（可续跑；选择条件 `fetched=0/posts_90d<0` 即进度） | 首 40 个验证批次：40/40 成功、入库 1,877 帖、0 失败、**无 sub 误入活跃拉取池**；放量后实测 **1,530 请求/小时 → 全量 ≈ 18 小时**（见 §3.8 运行手册） |
 | **C3 全量浅池** | P1 按封顶口径补齐 L0；`TICK_BATCH` 提到 60；tick 按价值排序 | 27.5k sub 库内可搜；任意产品秒出结果 |
 | **C4 深池 + 稳态分层** | P2 深池（清单引用/交付命中）；稳态分层频率（hot/warm/tail）；观测打点 | 请求/小时稳定在 2,000 以内；热门 sub 新鲜度 ≤1h |
-| **C5 lead_pool 治理** | 按状态定正文策略（`new` 不存正文 → 领取时按 `post_id`/`comment_id` JOIN 池附着；`sent`/`delivered` 附着并永久保留；`rejected` 保留 90 天）+ 单订阅候选上限 5,000 + `new` 超 30 天清理 + url hash 索引 | `lead_pool` 1,165 MB → ~310 MB；匹配期不再复制正文（去掉写放大）；交付物正文不受池清理影响 |
+| **C5 lead_pool 治理** ✅ **已完成（2026-09-11，含存量清理）** | 按状态定正文策略（`new` 不存正文 → 领取时按 `post_id`/`comment_id` JOIN 池附着；`sent`/`delivered` 附着并永久保留；`rejected` 保留 90 天）+ 单订阅候选上限 5,000 + `new` 超 30 天清理 + url hash 索引 | **实测 `lead_pool` 1,166 MB → 93 MB（−92%）**；库 2,406 → 1,336 MB；行 310,597 → 104,174；交付物正文不受影响（见 §4.1 实施记录） |
 | **C6 小 sub 目录扩展**（可选） | 按 topic 词扫描 500–5,000 订阅的 sub，补长尾 | 冷启动覆盖面向独立开发者产品 |
+
+---
+
+## 4.1 C5 实施记录（2026-09-11 完成并上线）
+
+**代码改动**
+
+| # | 改动 | 位置 |
+|---|---|---|
+| 1 | 入池不再写正文：`new` 行的 `body` 恒为 `''`（标题仍保留；评论候选的 title 仍是评论片段） | `pipeline/product_match.py`（帖/评论两处 INSERT） |
+| 2 | **领取时附着正文**：`vibe_leads` 对正文为空的候选按 `post_id` → `post_store`、`comment_id` → `comment_store` 批量取一次，写回本行（`sent` 可判定、`delivered` 之后永久保留）；**池里已无正文 → 不交付**：置 `status='closed'`、撤回首领标记（不计费），响应新增 `skipped_no_body` 与文案提示 | `vibedollar_v2/mcp_server.py::vibe_leads` |
+| 3 | 每日治理（`consume_feedback`）新增：`new` 超 30 天清理（每轮 ≤20,000）、单订阅 `new` 上限 5,000（每 sub 每轮 ≤5,000，按 `score DESC, created_at DESC` 留头部）；`rejected` 保留 30 → **90 天**；`sent` 过期继续跳过 `claimed_by='web'` | `pipeline/word_optimizer.py` |
+| 4 | **url 唯一键瘦身**：`url_hash = md5(url)`，唯一键 `(sub_id, url_hash)` 取代 `UNIQUE(sub_id, url)`；写入端 3 处补 `url_hash`，`metrics` 按 url 查 `lead_pool` 改按 hash；`post_driven_match` 不再重建废索引 `idx_lead_sub_url`；`ops_check` 的完整性检查改为查 `pg_indexes` + 按 `url_hash` 判重 | `mcp_server.py::_init_db`、`product_match.py`、`post_driven_match.py`、`metrics.py`、`scripts/ops/ops_check.py` |
+| 5 | 一次性存量清理脚本（**默认 dry-run**，`--apply` 才写；分批 + 批间 sleep + `--vacuum`） | `scripts/cleanup_lead_pool.py` |
+
+**上线实绩（命令与数字都是实测）**
+
+```bash
+# dry-run（先看数）
+python -m scripts.cleanup_lead_pool --phase all
+#   before: new=291387 (带正文 280269) 表 1166 MB | 超上限待裁 207093 | 超 30 天 0 | rejected>90d 0
+# 执行（owner 2026-09-11 批准）
+python -m scripts.cleanup_lead_pool --phase all --apply --batch 20000 --vacuum
+#   cap:   删除 207,120 行（11 个订阅超上限, sub=321 一个就 166k）
+#   stale: 0 行（new 全部 ≤7 天）    body: 清空 82,923 行正文     用时 25s
+# url_hash 受控迁移: ALTER + 回填 104,174 行 + 建唯一索引 + 删旧约束/索引（68 MB + 67 MB）
+# VACUUM FULL lead_pool → 5s, heap 804 MB → 55 MB
+```
+
+| 指标 | 清理前 | 清理后 |
+|---|---|---|
+| `lead_pool` 总大小 | **1,166 MB** | **93 MB（−92%）** |
+| 其中 heap | 804 MB | 55 MB |
+| 其中索引 | 156 MB（含 68+67 MB 两个 url 索引） | 8 MB（pkey 2.3 + url_hash 唯一 6.0） |
+| 行数 | 310,597 | **104,174**（new 84,309 / rejected 16,305 / delivered 3,015 / expired 337 / closed 105 / sent 103） |
+| 库总大小 | 2,406 MB | **1,336 MB** |
+| 磁盘占用 | 13 GB | 12 GB（余 64 GB） |
+
+**正文可附着率实测**（清理前抽样，决定"跳过无正文候选"的风险）：整体 5 万行中
+**97.7%** 可附着（帖 48,770 + 评论 2,303；两者皆无 1,151）；活跃客户订阅
+sub=367/366 100%、371 98.5%、355 97.3%、345 96.3%、362 96%。即 C5 不会让交付率下降。
+
+**验证**
+
+1. `tests/test_pending_model.py` **53/53 PASS**（PG 集成，临时库）：§13 全部条目 + C5 的
+   正文附着（T8）、无正文不交付/不计费/清出池（T9）、上限裁尾与 30 天清理（T10）。
+2. 迁移幂等复跑：`_init_db()` 在已有全量唯一索引的库上不重建（`pg_indexes` 判定），
+   空 `url_hash` 行 = 0、旧索引 = 0。
+3. 公面 `tools/list` = **32 工具**、`vibe_leads.source` / `vibe_submit_score.override` 在位；
+   重启 `mcp-server` + `v3-backend` 无 traceback。
+
+**待议 / 残留**
+
+- 领取时若池中无正文（当前 ~2.3%），该候选被 `closed` 且**不再重发**。若希望"迟到补发"，
+  需要把 `closed` 改成回到 `new` 并延后 30 天清理口径 —— 这会牺牲"池清理即淘汰"的确定性，暂不做。
+- 上限裁尾顺序实测等价于**按新近度**（`new` 行 `score` 恒为 0），与计划写的"词命中数 + 新近度"
+  有差异；owner 2026-09-11 确认就用新近度。
+- C5 只覆盖"候选池增长"，**不含** `post_store`/`comment_store` 的滚动清理策略复核（那是 C3/C4 的范围）。
 
 ---
 
@@ -334,6 +392,16 @@ IF NOT EXISTS pid`）全部排队等待（实测 5 个进程卡住，最长 12 �
 用 **OR** 连起来再与基础过滤 `AND`；我第一版写成逐条 `AND`（=要求同时含所有词）→
 返回 0 行，白排查了一轮。生产实现 `vibe_sub_search` 用的是正确的 OR 并集（实测 total=240）。
 
+**教训 3（2026-09-11 C5 实测）：`DROP INDEX` 删不掉"约束形态"的唯一键，且报错会把事务置为 aborted。**
+`lead_pool` 建表时的 `UNIQUE(sub_id, url)` 在 PG 里是**约束**（`pg_constraint`），
+`DROP INDEX uq_lead_pool_sub_url` 直接报 `cannot drop index ... because constraint ... requires it`
+（要先 `ALTER TABLE ... DROP CONSTRAINT`）。更坑的是：这句报错发生在 `_init_db()` 的迁移事务里，
+被 `except Exception: pass` 吞掉后**事务已 aborted**，后续每条迁移语句都
+`InFailedSqlTransaction` → `_init_db()` 抛错 → **mcp-server 进程活着但每个请求都失败**
+（在测试库实测到，生产因为旧约束已被受控迁移先行删除而没触发）。
+规矩：① 删约束形态的唯一键用 `ALTER TABLE ... DROP CONSTRAINT IF EXISTS` + `DROP INDEX IF EXISTS` 双写；
+② `_init_db()` 里任何迁移的 `except` 分支**必须 `conn.rollback()`**，否则一条失败会连坐整套迁移。
+
 **风险**
 1. **体量外推有偏**：分桶均值来自我们已入池的 1,146 个 sub（约 4%），是**当前拉取策略的产出**，不是 Reddit 真实体量；`max_90d`（如 SideProject 20,903）说明长尾很陡。→ 缓解：**封顶即控制变量**；P0 体检后可用真实数据重算。
 2. **排队时间被低估**：若 429 频繁，实际吞吐可能远低于 1,800 请求/小时 → 缓解：分阶段 + 断点续跑 + 观测驱动，不承诺固定完成时间。
@@ -355,7 +423,7 @@ IF NOT EXISTS pid`）全部排队等待（实测 5 个进程卡住，最长 12 �
 | 封顶口径 | ✅ 5k–20k 不封顶 / 20k–100k ≤1,500 / 100k+ ≤800 |
 | `posts_90d` 回填 | ✅ 做（C2，顺手在 P0 体检时回填） |
 | 小 sub 目录扩展 | ✅ 做（C6，按 topic 词扫描 500–5,000 订阅） |
-| lead_pool 治理 | ✅ 做（C5）：**按状态定正文策略**（`new` 不存正文、领取时按 id 从池取；`sent`/`delivered` 附着并永久保留；`rejected` 保留 90 天）+ 单订阅上限 5,000 + `new` 超 30 天清理。实测收益 1,165 MB → ~310 MB（−73%） |
+| lead_pool 治理 | ✅ 做（C5）：**按状态定正文策略**（`new` 不存正文、领取时按 id 从池取；`sent`/`delivered` 附着并永久保留；`rejected` 保留 90 天）+ 单订阅上限 5,000 + `new` 超 30 天清理 + url hash 索引。**实测收益 1,166 MB → 93 MB（−92%）**，比预估的 −73% 更好（含 `VACUUM FULL` 回收；见 §4.1） |
 | 正文留存 | ✅ 确认**不能只存 id**：`post_store`/`comment_store` 是滚动池会清理，`delivered_log` 无 body 列 → 交付物正文只有 `lead_pool` 一份，`delivered` 必须留副本 |
 | 取货并发 | 保持 1 在途；以 422 率作为是否提到 2 在途的判据 |
 | 稳态分层频率 | hot 1h / warm 6h / tail 24h（按清单引用与交付命中的业务价值分层） |

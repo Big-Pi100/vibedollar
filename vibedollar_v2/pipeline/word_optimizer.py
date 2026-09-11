@@ -315,7 +315,19 @@ def rollback_pending() -> dict:
 # ── 回灌消费 (2026-08-20 用户评审: scoring_feedback 只有写入无消费方) ──
 FEEDBACK_PENALTY = -3.0   # 每条 irrelevant → avg_score -3 (进 _weak_kws 更快)
 SENT_EXPIRE_DAYS = 7      # sent 超 7 天未评 → expired (防循环白嫖: 不再重发同一用户)
-REJECTED_RETENTION_DAYS = 30  # rejected 保留 30 天 → 清理 (2026-08-20 Review P1-1)
+# C5 (2026-09-11 lead_pool 治理): rejected 保留 30 → **90 天** —— `vibe_rejected` /
+# `vibe_recover_lead` 的复审窗口需要更长 (正文明细随行保留)。
+REJECTED_RETENTION_DAYS = 90
+# C5: 未领候选 (new) 超 **30 天**未领 → 清理 (未领即过期; 与"池已清理则不交付"同口径:
+# 30 天前的候选其正文多半已随 post_store 90 天/comment_store 清理滚掉)
+NEW_RETENTION_DAYS = 30
+# C5: 单订阅未领候选上限 (**5,000**) — 超出按 score DESC, created_at DESC 保留头部
+SUB_CAND_CAP = 5000
+# C5: 单次调度每个 sub 最多删多少行 (一次性历史积压由 scripts/cleanup_lead_pool.py
+# 分批处理; 这里只做稳态兜底, 防某天一次删几十万行把表锁死/撑爆 WAL)
+CAND_CAP_PER_RUN = 5000
+# C5: 单次调度最多清理多少条超龄 new (同上 — 稳态每天几百条, 历史积压走脚本)
+STALE_NEW_PER_RUN = 20000
 
 
 def consume_feedback() -> dict:
@@ -324,8 +336,9 @@ def consume_feedback() -> dict:
     v2.1 (2026-09-08 裁决⑥): **只做统计聚合, 不驱动任何自动退役** — avg_score
     是评分反馈的聚合信号 (每条 irrelevant −3, 钳 −30), 随 vibe_keywords 返回给
     agent 读取判断; 退役由 agent 决定 (vibe_keyword_remove)。顺带数据卫生:
-    sent 超期 → expired, rejected 超 30 天清理。每日调度调用。
-    返回 {penalized, expired, detail}。
+    sent 超期 → expired (web 领取的人工待判**不过期**), rejected 超 90 天清理,
+    C5: new 超 30 天清理 + 单订阅未领上限 5,000 (超出按 score/新近度裁尾)。
+    每日调度调用。返回 {penalized, expired, cleaned_rejected, stale_new, capped, detail}。
     """
     from vibedollar_v2.pipeline import word_pool
     c = _conn()
@@ -398,16 +411,43 @@ def consume_feedback() -> dict:
             "UPDATE lead_pool SET status='expired', delivered_at=? "
             "WHERE status='sent' AND sent_at != '' AND sent_at < ?" + _web_gate,
             (time.strftime("%Y-%m-%d %H:%M:%S"), expire_before)).rowcount
-        # 2026-08-20 Review P1-1: rejected 30 天清理 (兑现文档 §7 承诺)
+        # 2026-08-20 Review P1-1: rejected 清理 (兑现文档 §7 承诺; C5 起保留 90 天)
         clean_before = time.strftime(
             "%Y-%m-%d %H:%M:%S",
             time.localtime(time.time() - REJECTED_RETENTION_DAYS * 86400))
         n_clean = c.execute(
             "DELETE FROM lead_pool WHERE status='rejected' AND delivered_at != '' "
             "AND delivered_at < ?", (clean_before,)).rowcount
+        # ── C5 (2026-09-11) lead_pool 治理 (每日稳态兜底; 历史积压走
+        # scripts/cleanup_lead_pool.py 分批处理) ──
+        # ① new 超 30 天未领 → 删 (未领即过期; 陈旧候选的正文多半已随池清理滚掉,
+        #    留着只会让领取端拿到"无正文候选"被跳过)
+        stale_before = time.strftime(
+            "%Y-%m-%d %H:%M:%S",
+            time.localtime(time.time() - NEW_RETENTION_DAYS * 86400))
+        n_stale = c.execute(
+            "WITH doomed AS (SELECT id FROM lead_pool WHERE status='new' "
+            "AND created_at != '' AND created_at < ? LIMIT ?) "
+            "DELETE FROM lead_pool WHERE id IN (SELECT id FROM doomed)",
+            (stale_before, STALE_NEW_PER_RUN)).rowcount
+        # ② 单订阅未领候选上限 5,000: 超出按 score DESC, created_at DESC 留头部,
+        #    每个 sub 每次最多删 CAND_CAP_PER_RUN (稳态; 防一次删几十万行)
+        _over = c.execute(
+            "SELECT sub_id FROM lead_pool WHERE status='new' "
+            "GROUP BY sub_id HAVING COUNT(1) > ?", (SUB_CAND_CAP,)).fetchall()
+        n_capped = 0
+        for (_sid,) in _over:
+            n_capped += c.execute(
+                "WITH doomed AS (SELECT id FROM lead_pool WHERE sub_id=? "
+                "AND status='new' ORDER BY score DESC, created_at DESC "
+                "OFFSET ? LIMIT ?) "
+                "DELETE FROM lead_pool WHERE id IN (SELECT id FROM doomed)",
+                (int(_sid), SUB_CAND_CAP, CAND_CAP_PER_RUN)).rowcount
         c.commit()
         return {"penalized": len(penalized), "expired": n_expired,
-                "cleaned_rejected": n_clean, "detail": penalized[:20]}
+                "cleaned_rejected": n_clean, "stale_new": n_stale,
+                "capped": n_capped, "over_cap_subs": len(_over),
+                "detail": penalized[:20]}
     finally:
         c.close()
 

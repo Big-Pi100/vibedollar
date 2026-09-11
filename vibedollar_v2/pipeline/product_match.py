@@ -12,12 +12,21 @@
     4. batch_score (product + sd_json 上下文) → score≥20 → lead_pool 入池(sub_id)
 """
 import json
+import hashlib
 from vibedollar_v2.pipeline.db import db_conn
 from vibedollar_v2.subname import norm_sub  # 2026-09-10: sub 名归一化 (修 lstrip("r/") BUG)
 import os
 import sqlite3
 import time
 from pathlib import Path
+
+
+def _url_hash(url: str) -> str:
+    """C5 (§2.4.2): lead_pool 唯一键用的 32 位 md5 (与 PG `md5(url)` 同值)。
+
+    必须与迁移回填 `UPDATE ... SET url_hash = md5(url)` 一致 (UTF-8 文本 → 同 hex)。
+    """
+    return hashlib.md5((url or "").encode("utf-8")).hexdigest()
 
 ROOT = Path(__file__).parent.parent.parent
 
@@ -386,10 +395,16 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str],
             # 显式写真 id。
             cur = c.execute(
                 "INSERT OR IGNORE INTO lead_pool "
-                "(sub_id, api_key, url, title, body, subreddit, score, reason, intent, status, created_at, kw, kw_type, comment_id) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (sub_id, info["api_key"], p.get("url") or "", p.get("title") or "",
-                 (p.get("body") or "")[:40000], p.get("sub") or "", 0, _reason, "unknown",
+                "(sub_id, api_key, url, url_hash, title, body, subreddit, score, reason, intent, status, created_at, kw, kw_type, comment_id) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (sub_id, info["api_key"], p.get("url") or "",
+                 # C5 (§2.4.2): 唯一键改 (sub_id, url_hash) — 32 位 md5 替掉 url
+                 # 全文索引 (68 MB + 67 MB 冗余副本 → 一个小索引)
+                 _url_hash(p.get("url") or ""), p.get("title") or "",
+                 # C5 (2026-09-11 §2.4.1): **未领候选(new)不存正文** —— 占 94% 行数 /
+                 # 302 MB 且可从池重建; 领取时由 vibe_leads 按 post_id 从 post_store
+                 # 附着一次 (sent/delivered 之后永久保留, 交付物不丢)。
+                 "", p.get("sub") or "", 0, _reason, "unknown",
                  "new", now, _kw, _kwt, ""))
             if cur.rowcount:
                 pooled += 1
@@ -477,11 +492,13 @@ def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
                     title = body if body else "comment"
                     cur = c.execute(
                         "INSERT OR IGNORE INTO lead_pool "
-                        "(sub_id, api_key, url, title, body, subreddit, score, reason, intent, "
+                        "(sub_id, api_key, url, url_hash, title, body, subreddit, score, reason, intent, "
                         "status, created_at, kw, comment_id, kw_type) "
-                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                        (sub_id, info["api_key"], url, title,
-                         (cm.get("body") or "")[:40000], cm.get("sub") or "", 0,
+                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (sub_id, info["api_key"], url, _url_hash(url), title,
+                         # C5: 同帖候选 —— new 不存正文 (领取时按 comment_id 从
+                         # comment_store 附着; title 已保留评论片段供列表展示)
+                         "", cm.get("sub") or "", 0,
                          f"评论线索 (词: {kw})", "unknown", "new", now, kw,
                          cm.get("comment_id") or "", "comment"))
                     if cur.rowcount:

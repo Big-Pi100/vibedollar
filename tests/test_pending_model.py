@@ -24,6 +24,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import sys
 import time
@@ -86,7 +87,7 @@ def main() -> int:
         r = conn.execute(sql, args).fetchone()
         return r[0] if r else None
 
-    # ── 清场 (只动本测试的账号) ──
+    # ── 清场 (只动本测试的账号与测试体) ──
     for k in (KEY_PRO, KEY_FREE):
         conn.execute("DELETE FROM lead_pool WHERE api_key=?", (k,))
         conn.execute("DELETE FROM delivered_log WHERE api_key=?", (k,))
@@ -94,6 +95,10 @@ def main() -> int:
         conn.execute("DELETE FROM usage_log WHERE api_key=?", (k,))
         conn.execute("DELETE FROM product_subs WHERE api_key=?", (k,))
         conn.execute("DELETE FROM api_keys WHERE api_key=?", (k,))
+    # 测试造的池数据 (post_id/comment_id 形如 t9000xx — 本测试专用前缀), 免重跑撞主键
+    conn.execute("DELETE FROM post_store WHERE post_id LIKE 't9000%'")
+    conn.execute("DELETE FROM comment_store WHERE comment_id LIKE 't9000%' "
+                 "OR post_id LIKE 't9000%'")
     conn.execute(
         "INSERT INTO api_keys (api_key, email, credit_usd, credit_cny, "
         "billing_currency, created_at, status, tier, account_kind, is_marketing) "
@@ -117,22 +122,27 @@ def main() -> int:
     _n = [0]
 
     def seed(sub, n, *, score=100, status="new", claimed_by="", sent_at="",
-             fca=0.0):
-        """插 n 条候选 (url 唯一 — 走 UNIQUE(sub_id,url))。返回 id 列表。"""
+             fca=0.0, body=None, created=None, kw_type="tail", comment_id=""):
+        """插 n 条候选 (url 唯一 — 走 UNIQUE(sub_id,url))。返回 id 列表。
+
+        body=None → 用 'body <id>' (老行样式); body="" → C5 后的 new 行 (不存正文)。
+        """
         ids = []
         for _ in range(n):
             _n[0] += 1
             lid = 900000 + _n[0]
             k = KEY_PRO if sub == SUB_PRO else KEY_FREE
+            _url = f"https://reddit.com/r/test/comments/t{lid}/x/"
             conn.execute(
-                "INSERT INTO lead_pool (id, sub_id, api_key, url, title, "
+                "INSERT INTO lead_pool (id, sub_id, api_key, url, url_hash, title, "
                 "subreddit, score, reason, intent, status, created_at, "
                 "delivered_at, kw, sent_at, comment_id, kw_type, body, "
                 "claimed_by, first_claimed_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (lid, sub, k, f"https://reddit.com/r/test/comments/t{lid}/x/",
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (lid, sub, k, _url, hashlib.md5(_url.encode()).hexdigest(),
                  f"title {lid}", "testsub", score, "reason", "high", status,
-                 NOW, "", "kw1", sent_at, "", "tail", "body %d" % lid,
+                 created or NOW, "", "kw1", sent_at, comment_id, kw_type,
+                 (f"body {lid}" if body is None else body),
                  claimed_by, NOW if fca else ""))
             ids.append(lid)
         conn.commit()
@@ -294,6 +304,75 @@ def main() -> int:
           q1("SELECT claimed_by FROM lead_pool WHERE id=?", (web_rej[0],)) == "web")
     check("T7.4 状态回到 sent",
           q1("SELECT status FROM lead_pool WHERE id=?", (legacy[0],)) == "sent")
+
+    print("== T8 C5 正文领取时附着 (new 不存正文 → 领取时从池取) ==")
+    with_body = seed(SUB_PRO, 1, score=500, body="")
+    pid = "t%d" % with_body[0]
+    conn.execute(
+        "INSERT INTO post_store (post_id, sub, title, body, author, score, "
+        "comments_count, created_utc, fetched_at, url) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (pid, "testsub", "post title", "POST BODY FROM STORE", "u1", 10, 3,
+         int(time.time()), NOW,
+         "https://reddit.com/r/test/comments/%s/x/" % pid))
+    conn.commit()
+    r8 = leads(SUB_PRO, 1, "agent")
+    d8 = r8.get("data") or {}
+    p8 = (d8.get("posts") or [{}])[0]
+    check("T8.1 领取时附着了池中正文",
+          p8.get("body") == "POST BODY FROM STORE", str(p8.get("body"))[:40])
+    check("T8.2 正文写回 lead_pool (sent 行可判定)",
+          q1("SELECT body FROM lead_pool WHERE id=?", (with_body[0],)) == "POST BODY FROM STORE")
+    check("T8.3 首领计费照常 (本次计费 1 条)",
+          (d8.get("billing") or {}).get("billable_items") == 1, str(d8.get("billing"))[:120])
+
+    print("== T9 C5 池中已无正文 → 不交付/不计费/清出池 ==")
+    bodyless = seed(SUB_PRO, 1, score=490, body="")   # 池里没有对应帖子
+    u9 = used(KEY_PRO)
+    r9 = leads(SUB_PRO, 1, "agent")
+    d9 = r9.get("data") or {}
+    check("T9.1 不作为候选交付", not (d9.get("posts") or []),
+          str(d9.get("posts"))[:80])
+    check("T9.2 上报 skipped_no_body=1", d9.get("skipped_no_body") == 1,
+          str(d9.get("skipped_no_body")))
+    check("T9.3 该行被清出池 (status=closed)",
+          q1("SELECT status FROM lead_pool WHERE id=?", (bodyless[0],)) == "closed")
+    check("T9.4 不计费 (usage 不变)", used(KEY_PRO) == u9, f"used={used(KEY_PRO)}")
+    check("T9.5 首领标记已撤回 (first_claimed_at 为空)",
+          not (q1("SELECT first_claimed_at FROM lead_pool WHERE id=?",
+                  (bodyless[0],)) or ""))
+
+    print("== T10 C5 每日治理: 单订阅上限 + new 超 30 天 ==")
+    _cap_save, _run_save, _stale_save = (WO.SUB_CAND_CAP, WO.CAND_CAP_PER_RUN,
+                                         WO.STALE_NEW_PER_RUN)
+    WO.SUB_CAND_CAP = 5
+    WO.CAND_CAP_PER_RUN = 100
+    WO.STALE_NEW_PER_RUN = 100
+    try:
+        seed(SUB_FREE, 10, score=7)                       # 加上 T4 剩的 2 条 → 超 5
+        old30 = time.strftime(
+            "%Y-%m-%d %H:%M:%S",
+            time.localtime(time.time() - 31 * 86400))
+        seed(SUB_FREE, 1, score=7, created=old30)         # 31 天前未领
+        n_before = q1("SELECT count(1) FROM lead_pool WHERE sub_id=?", (SUB_FREE,))
+        r10 = WO.consume_feedback()
+        n_after = q1("SELECT count(1) FROM lead_pool WHERE sub_id=?", (SUB_FREE,))
+        check("T10.1 超龄 new 被清理 (stale_new>=1)", r10.get("stale_new", 0) >= 1,
+              str(r10.get("stale_new")))
+        check("T10.2 超上限被裁尾 (capped>=5)", r10.get("capped", 0) >= 5,
+              str(r10.get("capped")))
+        check("T10.3 行数确实下降", n_after < n_before, f"{n_before} -> {n_after}")
+        check("T10.4 保留数不超过上限",
+              q1("SELECT count(1) FROM lead_pool WHERE sub_id=? AND status='new'",
+                 (SUB_FREE,)) <= 5,
+              str(q1("SELECT count(1) FROM lead_pool WHERE sub_id=? AND status='new'",
+                     (SUB_FREE,))))
+        check("T10.5 sent 行未被治理触碰",
+              q1("SELECT count(1) FROM lead_pool WHERE sub_id=? AND status='sent'",
+                 (SUB_PRO,)) >= 1)
+    finally:
+        WO.SUB_CAND_CAP, WO.CAND_CAP_PER_RUN, WO.STALE_NEW_PER_RUN = (
+            _cap_save, _run_save, _stale_save)
 
     conn.close()
     fails = [r for r in _RESULTS if not r[0]]

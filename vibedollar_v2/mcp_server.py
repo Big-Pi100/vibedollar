@@ -274,6 +274,54 @@ def _init_db():
             "WHERE COALESCE(claimed_by,'') = '' AND status = 'sent'")
     except Exception:  # noqa: BLE001 — 回填失败不阻塞建表 (幂等重跑)
         pass
+    # C5 (2026-09-11 §2.4.2): **url 唯一索引瘦身** —— 原 UNIQUE(sub_id, url) 的 url
+    # 全文索引 68 MB + 一份冗余副本 idx_lead_sub_url 67 MB (实测), 改存 32 位 md5
+    # 后唯一键 = (sub_id, url_hash): 同语义、索引小一个量级。
+    # `url` 原文保留 (展示/去重/正文附着仍用), 唯一性判定走 hash。
+    # 安全性: 空 hash 行用**部分索引**(老写入端未重启时不会静默丢候选),
+    # 待空 hash 行清零 (所有写入端都升级) 再收紧为全量唯一索引。
+    _migrate_add_column(conn, "lead_pool", "url_hash", "TEXT DEFAULT ''")
+    try:
+        conn.execute("UPDATE lead_pool SET url_hash = md5(url) "
+                     "WHERE COALESCE(url_hash,'') = ''")
+        _row = None
+        try:
+            _row = conn.execute(
+                "SELECT indexdef FROM pg_indexes "
+                "WHERE indexname='uq_lead_pool_sub_urlhash'").fetchone()
+        except Exception:  # noqa: BLE001 — 非 PG 环境下退回部分索引分支
+            _row = None
+        _blank = int(conn.execute(
+            "SELECT COUNT(1) FROM lead_pool WHERE COALESCE(url_hash,'')=''"
+        ).fetchone()[0] or 0)
+        if _row is None:
+            if _blank:
+                conn.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_lead_pool_sub_urlhash "
+                    "ON lead_pool(sub_id, url_hash) WHERE url_hash <> ''")
+            else:
+                conn.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_lead_pool_sub_urlhash "
+                    "ON lead_pool(sub_id, url_hash)")
+        elif "WHERE" in (_row[0] or "") and not _blank:
+            conn.execute("DROP INDEX IF EXISTS uq_lead_pool_sub_urlhash")
+            conn.execute("CREATE UNIQUE INDEX uq_lead_pool_sub_urlhash "
+                         "ON lead_pool(sub_id, url_hash)")
+        # 旧 url 索引: 两种形态都要清 —— UNIQUE(...) 建表时是**约束** (DROP INDEX
+        # 会报 "cannot drop index because constraint requires it" → 事务中止),
+        # 手工建的是索引。先删约束再删索引, 两种库都能收敛。
+        conn.execute("ALTER TABLE lead_pool "
+                     "DROP CONSTRAINT IF EXISTS uq_lead_pool_sub_url")
+        conn.execute("DROP INDEX IF EXISTS uq_lead_pool_sub_url")
+        conn.execute("DROP INDEX IF EXISTS idx_lead_sub_url")
+    except Exception:  # noqa: BLE001 — 索引改造失败不阻塞建表 (下次启动重试)
+        # 失败必须回滚: PG 里语句报错会把事务置为 aborted, 后续迁移语句全部
+        # 失败 (InFailedSqlTransaction) → 整个 _init_db 抛错 → 每个请求都失败
+        # (2026-09-11 测试库实证: 旧唯一键是约束形态, DROP INDEX 报错触发)
+        try:
+            conn.rollback()
+        except Exception:  # noqa: BLE001
+            pass
     # 2026-09-03 (两步召回 two-stage-recruit-design): 订阅需求信号门槛 —
     # 0=不过滤 / 20=含求建议 / 25=默认强信号 / 35=最强两类
     _migrate_add_column(conn, "product_subs", "signal_min_weight",
@@ -346,7 +394,10 @@ def _init_db():
         status TEXT DEFAULT 'new',
         created_at TEXT,
         delivered_at TEXT DEFAULT '',
-        UNIQUE(sub_id, url))""")
+        -- C5 (§2.4.2): 唯一键走 url_hash (url 原文索引 68 MB → hash 小一个量级);
+        -- 老库由下面的迁移补列 + 换索引, 新建库直接用它
+        url_hash TEXT DEFAULT '',
+        UNIQUE(sub_id, url_hash))""")
     # v3.1 P0 (2026-08-20): sent 状态 + sent_at (批次闸门); kw 列迁移 (老库补)
     # 2026-08-21 评论级线索: comment_id 列 (定位字段, 不参与查重 — url 唯一已覆盖)
     try:
@@ -1404,9 +1455,77 @@ def vibe_leads(
                     _heat[_r[0]] = (int(_r[1] or 0), int(_r[2] or 0))
         except Exception:  # noqa: BLE001 — 热度获取失败不影响候选
             pass
+        # ── C5 (2026-09-11 §2.4.1): 正文**领取时附着** ──
+        # 未领候选 (new) 不再存正文 (占 94% 行数 / 302 MB, 且可从池重建);
+        # 领取时按 post_id/comment_id 从 post_store / comment_store 取一次并写回本行:
+        #   sent → 判定需要; delivered → 之后永久保留 (交付物唯一副本, `delivered_log`
+        #   没有 body 列, `metrics.get_delivered_detail` JOIN 的就是 lead_pool.body)。
+        # 池已按 tier 清理 (90d/7d) 导致**取不到正文**的候选 → 不交付, 直接
+        # status='closed' 清出池 (否则"无正文候选"会被反复领走却无法判定)。
+        _attach = {}
+        _store_body = {}
+        _skip_nobody = []          # [(lead_id, fca0)]
+        _need_body = [_r for _r in leads if not (_r[3] or "").strip()]
+        if _need_body:
+            _q_pids, _q_cids = set(), set()
+            for _r in _need_body:
+                _u = _r[1] or ""
+                if "/comments/" in _u:
+                    _q_pids.add(_u.split("/comments/")[1].split("/")[0])
+                if (_r[11] or "") == "comment" and (_r[10] or ""):
+                    _q_cids.add(str(_r[10]))
+            _q_pids = {p for p in _q_pids if p}
+            try:
+                if _q_cids:
+                    _ph = ",".join("?" * len(_q_cids))
+                    for _cid, _bd in conn.execute(
+                            "SELECT comment_id, body FROM comment_store "
+                            f"WHERE comment_id IN ({_ph})", tuple(_q_cids)).fetchall():
+                        if _bd:
+                            _store_body["c:" + str(_cid)] = _bd
+            except Exception:  # noqa: BLE001 — 评论池缺失/异常不阻塞领取
+                pass
+            try:
+                if _q_pids:
+                    _ph = ",".join("?" * len(_q_pids))
+                    for _pid, _bd in conn.execute(
+                            "SELECT post_id, body FROM post_store "
+                            f"WHERE post_id IN ({_ph})", tuple(_q_pids)).fetchall():
+                        if _bd:
+                            _store_body["p:" + str(_pid)] = _bd
+            except Exception:  # noqa: BLE001 — 帖池异常不阻塞领取
+                pass
+            for _r in _need_body:
+                _u = _r[1] or ""
+                _pid = (_u.split("/comments/")[1].split("/")[0]
+                        if "/comments/" in _u else "")
+                _cid = str(_r[10] or "") if (_r[11] or "") == "comment" else ""
+                _bd = ((_store_body.get("c:" + _cid) if _cid else "")
+                       or (_store_body.get("p:" + _pid) if _pid else "") or "")
+                if _bd:
+                    _attach[int(_r[0])] = _bd
+                else:
+                    _skip_nobody.append((int(_r[0]), _r[12]))
+            if _attach:
+                conn.executemany("UPDATE lead_pool SET body=? WHERE id=?",
+                                 [(b[:40000], lid) for lid, b in _attach.items()])
+            if _skip_nobody:
+                # 不交付 → 也不算首领计费 (首领会话里刚写入的 first_claimed_at 撤回)
+                conn.executemany(
+                    "UPDATE lead_pool SET status='closed', delivered_at=?, "
+                    "first_claimed_at = CASE WHEN ? = 1 THEN '' "
+                    "ELSE first_claimed_at END WHERE id=?",
+                    [(now_ts, 1 if not _fca0 else 0, _lid)
+                     for _lid, _fca0 in _skip_nobody])
+            _skip_ids = {_lid for _lid, _ in _skip_nobody}
+        else:
+            _skip_ids = set()
+
         # 候选返回 (v3.1): 免费 — 原子 UPDATE 已标记 sent (闸门锁定依据)
         posts_out = []
         for lid, url, title, body, subreddit, score, reason, intent, created, kw, comment_id, kw_type, _fca0 in leads:
+            if lid in _skip_ids:
+                continue  # C5: 池里取不到正文 → 不交付 (已 closed)
             # 2026-08-21: 加 post_id — 下游 MCP/API 免解析 URL 直接定位回帖
             # (从标准 URL /comments/{post_id}/{slug}/ 提取, 兼容 praw submission(id=))
             post_id = ""
@@ -1417,6 +1536,8 @@ def vibe_leads(
                         post_id = m[1].split("/")[0]
             except Exception:  # noqa: BLE001
                 post_id = ""
+            # C5: 正文以**本次附着**为准 (new 行入库时未存; 老行可能已带正文)
+            body = _attach.get(lid) or body
             posts_out.append({
                 "id": lid, "title": title, "url": url, "post_id": post_id,
                 # 2026-08-28 (综合修复 5.2): body 交付 — 用户评分可看正文
@@ -1439,8 +1560,11 @@ def vibe_leads(
         # 记账 (2026-09-10 计费定稿; 2026-09-11 §13 首领即计费):
         # 只在 first_claimed_at 为空 (= 本次首领) 时计费; **领回 web 未评条目免费**。
         # n_bill ≤ len(posts_out), 所以不会越过 plan 的额度/钱包上限。
-        n_bill = sum(1 for _r in leads if not _r[12])
+        # C5: 只对**真正交付**的条目计费 (取不到正文被 closed 的不算 — 已撤回首领标记)
+        _kept = [_r for _r in leads if _r[0] not in _skip_ids]
+        n_bill = sum(1 for _r in _kept if not _r[12])
         n_takeover = len(posts_out) - n_bill
+        n_skip_nobody = len(_skip_nobody)
         _split = split_charge(n=n_bill, claimed_quota=lim["claimed_quota"],
                               over_price_per_1k=over_price_cur,
                               month_claimed=month_claimed, currency=cur_code)
@@ -1484,9 +1608,11 @@ def vibe_leads(
                          {"new": 0, "sent": 0, "delivered": 0, "rejected": 0}),
                 "source_detail": f"候选 {len(posts_out)} 条 (首领即计费: 本次计费 {n_bill} 条"
                                  + (f", 领回他端未评 {n_takeover} 条不计费" if n_takeover else "")
+                                 + (f", {n_skip_nobody} 条因池中已无正文被清理" if n_skip_nobody else "")
                                  + f"); 评分/重复查看/导出不计费",
                 "subscription_id": subscription_id, "product": sub[1],
                 "score_note": "候选含系统预评分(参考), 请用 vibe_submit_score 回传你的评分",
+                "skipped_no_body": n_skip_nobody,
                 "billing": {
                     "claimed_batch": len(posts_out),
                     "billable_items": n_bill,

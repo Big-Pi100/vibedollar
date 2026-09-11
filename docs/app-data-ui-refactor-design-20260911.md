@@ -493,12 +493,18 @@ agent 领回 web-pending（状态与 `claimed_by` 迁移正确）· 人工覆盖
 `vibe_submit_score` 恒带 `override:true`；`已过期` 错误按终态出队（新 key `pend.doneGone`，避免死循环重试）。
 资产版本 `app.js?v=20260911n` / `app-texts.js?v=20260911d`。
 
+**与 C5 的衔接（同日实施）**：`new` 行不再存正文，`vibe_leads` 领取时从 `post_store`/
+`comment_store` 附着正文；取不到正文的候选不交付（`status='closed'`、不计费，响应带
+`skipped_no_body`）—— 详见 `docs/sub-catalog-capacity-pull-plan-20260911.md` §4.1。
+app 侧无需改动（仍读返回的 `body`）。
+
 **验收证据**
 
 1. `tests/test_pending_model.py`（PG 集成，临时库 `vibedollar_test`，库名不含 "test" 直接拒绝运行）
-   —— **40/40 PASS**，覆盖 §13.6 全部条目 + 恢复归属：T1 首领计费 / T2 web 领取与 agent 免费领回 /
+   —— **53/53 PASS**（§13 40 项 + C5 13 项），覆盖 §13.6 全部条目 + 恢复归属 + C5 正文策略：T1 首领计费 / T2 web 领取与 agent 免费领回 /
    T3 60 条 web 待判不锁 agent / T4 免费档额度用尽仍能领回 / T5 override 双向翻转与交付账回滚（含无 override 仍拒绝、
-   幂等重放、`expired` 不复活、未领取不受理）/ T6 web 不过期 + agent 7 天过期 / T7 恢复补归属。
+   幂等重放、`expired` 不复活、未领取不受理）/ T6 web 不过期 + agent 7 天过期 / T7 恢复补归属 /
+   T8 领取时附着正文 / T9 池中无正文则不交付·不计费·清出池 / T10 单订阅上限与 30 天清理。
    运行方式（服务器）：`VIBEDOLLAR_PG_DSN=...vibedollar_test cd /opt/vibedollar/_stg && \
    /opt/vibedollar/venv/bin/python tests/test_pending_model.py`。
 2. 生产迁移实测：`ALTER TABLE` ×2 + `UPDATE 19865` + `UPDATE 103`，`lock_timeout` 5s 首次被在线查询打断 →

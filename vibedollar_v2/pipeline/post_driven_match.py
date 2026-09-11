@@ -8,10 +8,17 @@
 import os
 import sys
 import time
+import hashlib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from vibedollar_v2.pipeline.db import db_conn
+
+
+def _url_hash(url: str) -> str:
+    """C5 (§2.4.2): lead_pool 唯一键 (sub_id, url_hash) 用的 32 位 md5 —
+    与迁移回填 `md5(url)` 同值。product_match 有同名实现 (两处独立, 避免循环导入)。"""
+    return hashlib.md5((url or "").encode("utf-8")).hexdigest()
 
 BATCH = 500
 # R34 (2026-08-26): backfill 硬超时 (对齐词搜索 R8 的 300s) — 防重启后
@@ -93,11 +100,13 @@ def _match_batch(c, offset_id, limit=BATCH):
             for sub_id, api_key in subs:
                 try:
                     # 2026-08-28 (综合修复 5.2): 加 body 列 (停用中 — 重建时补真 body)
+                    # C5 (§2.4.2): 唯一键 = (sub_id, url_hash) — 插入需带 md5(url)
                     c.execute("""INSERT INTO lead_pool
-                        (sub_id, api_key, url, title, body, subreddit, score, reason, intent, kw, kw_type, status, created_at)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'',%s,'industry', 'new', %s)
+                        (sub_id, api_key, url, url_hash, title, body, subreddit, score, reason, intent, kw, kw_type, status, created_at)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,'',%s,'industry', 'new', %s)
                         ON CONFLICT DO NOTHING""",
-                              (sub_id, api_key, url, title[:200], "",
+                              (sub_id, api_key, url, _url_hash(url),
+                               title[:200], "",
                                sub, n_hit, f"industry:{iid}", kw, now))
                     made += 1
                     # R35 P0-③: by_sub 聚合 (record_sub 数据源 — sub=subreddit)
@@ -124,7 +133,10 @@ def backfill(limit=100000, from_zero=False):
     global _LAST_PID
     c = db_conn()
     try:
-        c.execute("CREATE INDEX IF NOT EXISTS idx_lead_sub_url ON lead_pool (sub_id, url)")
+        # C5 (§2.4.2): 唯一键已改 (sub_id, url_hash) — 原先在这里重建的
+        # idx_lead_sub_url(sub_id, url) 是废旧索引 (67 MB 冗余), 不再建;
+        # (sub_id, url_hash) 的索引由 _init_db 的唯一索引 uq_lead_pool_sub_urlhash
+        # 覆盖, 这里无需再建副本。
         c.execute("CREATE TABLE IF NOT EXISTS pd_cursor (key TEXT PRIMARY KEY, value TEXT)")
         c.commit()
     except Exception:  # noqa: BLE001
