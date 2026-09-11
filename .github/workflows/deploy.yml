@@ -55,13 +55,30 @@ jobs:
 
       # 首页完整性断言 (2026-08-27 回退事故防复发): 生成器覆盖产品首页
       # → 中止部署 (geo_generator 曾把 landing 覆盖成案例库首页)
+      # 2026-09-11 修复: 原断言 grep 的是首页正文里的一句英文文案
+      #   'Find the customers who are already looking for you' —— 该文案在后续
+      #   改稿里被改写(现在是 'Find customers on Reddit who are already looking for you'),
+      #   于是这一步**每次都失败**、部署在 SSH 之前就中止(实测: 5 天内 CI 私钥
+      #   一次都没登录过 VPS, 站点文件时间全是人工部署)。改为断言**结构标记**
+      #   (i18n key / 外置脚本), 不依赖会被改写的英文句子。
       - name: Verify homepage integrity
         run: |
-          grep -q 'Find the customers who are already looking for you' site/index.html \
-            || { echo '❌ 首页断言失败: 产品 landing 被覆盖? (应含 "Find the customers")'; exit 1; }
-          grep -q 'Indie Hacker Revenue' site/index.html \
-            && { echo '❌ 首页断言失败: 首页是案例库版 (geo 误覆盖)'; exit 1; } || true
-          echo '✅ 首页断言通过 (产品 landing 完好)'
+          grep -q 'data-i18n="hero.h1a"' site/index.html \
+            || { echo '首页断言失败: 找不到产品 landing 的 hero 结构标记 (data-i18n="hero.h1a")'; exit 1; }
+          grep -q 'class="pitch-h"' site/index.html \
+            || { echo '首页断言失败: 找不到 hero 标题元素 (class="pitch-h")'; exit 1; }
+          grep -q '/js/i18n-home.js' site/index.html \
+            || { echo '首页断言失败: 缺少外置 i18n 脚本引用 (CSP 外置改造被回退?)'; exit 1; }
+          if grep -q 'Indie Hacker Revenue' site/index.html; then
+            echo '首页断言失败: 首页是案例库版 (geo 误覆盖)'; exit 1
+          fi
+          echo '首页断言通过 (产品 landing 完好)'
+
+      # CSP 不变式: 可执行内联 <script> 必须为 0
+      # (2026-09-11 第二轮: 28 个内联块已外置, script-src 才能不带 'unsafe-inline';
+      #  今后任何页面手写内联脚本都会在这里被拦住。脚本自身用退出码判定, 不依赖输出语言/编码)
+      - name: Verify CSP invariant (no executable inline script)
+        run: python scripts/csp_audit.py
 
       - name: Deploy to VPS (rsync)
         uses: easingthemes/ssh-deploy@v5.1.0
@@ -72,7 +89,11 @@ jobs:
           SOURCE: 'site/'
           TARGET: '/opt/vibedollar/site'
           EXCLUDE: 'node_modules'
-          ARGS: '-avz --delete --exclude=node_modules'
+          # 2026-09-11: 去掉 --delete。营销发布链(content_publisher.py)是**直接写**
+          # /opt/vibedollar/site/blog/<slug>/ 的, 且它不做 git commit —— 带 --delete
+          # 的 rsync 会把服务器上"只存在于服务器"的文章删掉(同类事故: 2026-08-31
+          # 首页覆盖)。代价: 仓库里删掉的文件不会自动从服务器清掉, 需要手工/单独步骤。
+          ARGS: '-avz --exclude=node_modules'
 
       # ① 知识库同步: rsync 只部署 site/, knowledge/ 需单独同步到 mcp-server 数据源
       #（2026-08-13 修复: 此前生产知识库停留在 7-29 初始快照, 每日增量从未同步）

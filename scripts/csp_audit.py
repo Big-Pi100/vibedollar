@@ -91,6 +91,11 @@ def main() -> int:
 
     print("\n提示: 若站点支持用户自定义 endpoint (app.html#engCustomUrl), connect-src 需要放行对应"
           "\n      scheme/host, 否则该功能会静默失效。")
+    # 退出码: 可执行内联块 > 0 → 非 0 (供 CI 当不变式检查; 与输出语言无关)
+    if exec_total:
+        print(f"\n[FAIL] 可执行内联 <script> {exec_total} 个 — 请用 scripts/csp_externalize_inline.py 外置")
+        return 1
+    print("\n[OK] 无可执行内联 <script> — script-src 可以不带 'unsafe-inline'")
     return 0
 
 
