@@ -302,7 +302,7 @@ cd /opt/vibedollar && set -a && . .env && set +a && VIBEDOLLAR_DB_MODE=postgres 
 | **C1 接口补字段** ✅ **已完成（2026-09-11）** | `catalog_search` 返回 `public_description`（新增 `desc_short` 截断成一行）；`vibe_sub_catalog` B/C 候选透出 `description`，A 面回填（A 面来自 lead_pool，无 catalog 字段）；新增只读工具 **`vibe_sub_search(query, offset, limit, sort)`** = 目录面（名称+简介 OR 并集检索、全量 27,566 条分页、每条带 description/subscribers/posts_90d+volume_measured/stock/tier/delivered/listed） | 生产已部署（`mcp-server` 重启无错，`tools/list` 33 工具）；服务端实测：`vibe_sub_catalog(query='shav')` 带简介 ✓；`vibe_sub_search(query='dog walking')` total=240 ✓；分页位移正确（total=27,566）✓；A 面 4/5 带简介 ✓。提交 `7cad2e1` |
 | **C2 体量回填** 🚀 **运行中（2026-09-11 21:11 启动）** | P0 目录体检：27,566 sub 各 1 请求 → 回填 `posts_90d`/`fetched`，入池最新 100 帖。脚本 `scripts/backfill_sub_catalog.py`（可续跑；选择条件 `fetched=0/posts_90d<0` 即进度） | 首 40 个验证批次：40/40 成功、入库 1,877 帖、0 失败、**无 sub 误入活跃拉取池**；放量后实测 **1,530 请求/小时 → 全量 ≈ 18 小时**（见 §3.8 运行手册） |
 | **C3 全量浅池** ✅ **调度层已完成（2026-09-11）；P1 取货脚本就绪待跑** | P1 按封顶口径补齐 L0；`TICK_BATCH` 提到 60；tick 按价值排序 | 调度层实测：**0 次 429（10 分钟）**、`hot/warm/tail=34/6/0`、C2 预算回暖到 632 请求/小时；P1 dry-run：待补 358 sub ≈ **1,395 请求**（详见 §4.2） |
-| **C4 深池 + 稳态分层** | P2 深池（清单引用/交付命中）；稳态分层频率（hot/warm/tail）；观测打点 | 请求/小时稳定在 2,000 以内；热门 sub 新鲜度 ≤1h |
+| **C4 深池 + 稳态分层** ✅ **分层频率已完成（2026-09-12）** | P2 深池（清单引用/交付命中）；稳态分层频率（hot/warm/tail）；观测打点 | 分层实测 **hot 190 / warm 39 / tail 2**，请求量 **212.6/小时**（先前恒定 ~1,100/h）；顺带修掉"到期判定没用 `current_interval`"（详见 §4.3）。P2 深池执行与 P1 同批（等 C2 结束，共用限流预算） |
 | **C5 lead_pool 治理** ✅ **已完成（2026-09-11，含存量清理）** | 按状态定正文策略（`new` 不存正文 → 领取时按 `post_id`/`comment_id` JOIN 池附着；`sent`/`delivered` 附着并永久保留；`rejected` 保留 90 天）+ 单订阅候选上限 5,000 + `new` 超 30 天清理 + url hash 索引 | **实测 `lead_pool` 1,166 MB → 93 MB（−92%）**；库 2,406 → 1,336 MB；行 310,597 → 104,174；交付物正文不受影响（见 §4.1 实施记录） |
 | **C6 小 sub 目录扩展**（可选） | 按 topic 词扫描 500–5,000 订阅的 sub，补长尾 | 冷启动覆盖面向独立开发者产品 |
 
@@ -434,6 +434,77 @@ provider._get 429 → 返回 None 并置 _RATE_LIMITED
 
 **待办**：① P1 执行（等 C2 结束或显式 `--allow-concurrent`）；② C4 的稳态分层频率（hot 1h/warm 6h/tail 24h）
 —— 现在 tick 用的是各自历史自适应间隔，还没有按分层**设定**间隔。
+
+---
+
+## 4.3 C4 实施记录（2026-09-12 稳态分层频率）
+
+### 4.3.1 又一个更根本的发现：到期判定**没用** `current_interval`
+
+排查 §3.4「稳态分层频率」时发现：tick 的到期查询只有
+
+```sql
+WHERE s.last_pull_at = '' OR s.last_pull_at <= :now          -- 旧
+LIMIT 40
+```
+
+—— **`current_interval` 从来没参与判定**。拉完写 `last_pull_at=now`，60s 后"又到期"，
+于是每轮恒定拉 `LIMIT` 个；且查询**没有 ORDER BY**，长期反复拉同一批。
+
+**生产实证（40 分钟窗口）**：`distinct sub = 40 / 事件 = 149` —— 231 个 active 里
+**只有那 40 个被反复拉**（careerguidance×4、ChatGPT×4、AskHR×4…），其余约 190 个几乎轮不到。
+后果：① 自适应 AIMD 与 C4 分层**全部形同虚设**；② 请求量恒定 ~1,100/小时白烧限流窗口
+（这也是 429 风暴与 C2 被挤死的直接来源）。
+
+**修复**：到期 = `上次拉取 + 该 sub 的间隔 <= 现在`（时间戳是本地字符串 → 与 `now()::timestamp`
+同口径比较，免时区换算；空/脏值一律视为到期以免脏数据把 sub 永久卡死）：
+
+```sql
+WHERE COALESCE(s.last_pull_at,'') = ''
+   OR s.last_pull_at !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'
+   OR NULLIF(s.last_pull_at,'')::timestamp
+      + (COALESCE(s.current_interval, 3600) || ' seconds')::interval <= now()::timestamp
+LIMIT :batch
+```
+
+`LIMIT` 回归本意：只兜"一次到期过多"的突发，不再决定节奏。
+
+### 4.3.2 分层频率（§3.4）
+
+| 项 | 实现 |
+|---|---|
+| 层上限 | `TIER_INTERVAL = {hot: 1h, warm: 6h, tail: 24h}`，语义 = **新鲜度上限**：`interval = min(自适应间隔, 层上限)`（只收紧不放松）→ 保留"内容驱动提频"，又保证客户在等的 sub 最多 1h 陈旧 |
+| 全池应用 | `apply_tier_intervals()`：8h 巡检调用一次，把**全池** active 按层重算（tick 每轮只碰到期的 40-60 个，等它自然轮到要几小时） |
+| 预算守卫 | `compute_tier_intervals()`（**纯函数**）：若 Σ(3600/interval) > 预算，**hot 保底 1h**，缺口由 warm+tail **等比例拉长**；连 hot 都超则 hot 也等比拉长 —— 永不"为了 tail 挤掉 hot"。实测 500 hot@1h + 3,000 warm@6h + 24k tail@24h = 2,003 req/h → 守卫拉到 warm 6.9h / tail 27.7h，正好 1,800 |
+| 观测 | `pull_budget_report()`：分层计数 / 预计请求速率 / **到期积压与 ETA**；`v3_scheduler` 每 8h 写一条 `pull_tiers` 事件（含 `⚠️OVER_BUDGET` 标记）；tick 每轮把层上限叠加到写回的自适应间隔上 |
+| tick 侧 | 每轮拉取后把层上限叠加到新间隔上（`min(adaptive, tier_upper)`），保证 8h 之间也不会漂移出 1h |
+
+### 4.3.3 两个实测踩坑（都已修 + 已进测试）
+
+1. **分层键是小写，写库用原名 → 一行都改不到**。`_value_tiers()` 的 SQL 用 `lower()` 归一，
+   返回小写键；直接拿它 `UPDATE ... WHERE sub=?` 时，混合大小写的 sub（如 `AskHR`）匹配不到
+   （231 个 active 里只有 148 个是小写名）。
+2. **同一 sub 的大小写变体是两行**（`sub_pull_state.sub` 大小写敏感主键 —— 生产实测 `ADHD` 与
+   `adhd` 并存）。用小写键的 dict 去比对会**把变体塌陷**，只改到其中一个；现在按"小写键 → 变体列表"
+   逐个更新，速率也按**实际行数**计（与 tick 的真实请求量同口径）。
+
+### 4.3.4 上线实效（2026-09-12 01:27 部署并应用）
+
+| 指标 | 上线前 | 上线后（实测） |
+|---|---|---|
+| tick 请求量 | 恒定 ~1,100/小时（LIMIT 决定） | **212.6/小时**（= Σ(3600/interval)，分层决定） |
+| 池内分层 | 无（只有自适应残留值） | **hot 190 / warm 39 / tail 2**（231 个 active） |
+| 到期积压 | 恒定 ≥ 231（全部"到期"） | **122 → 逐轮下降**（按 interval 判定） |
+| 被拉的 sub | 40 分钟只有 40 个 distinct（反复同一批） | 逐轮铺开（见下） |
+| 预算余量 | 无（C2 被挤到 46 sub/批就 429） | tick 只占 12%，余量给 C2/P1 |
+
+### 4.3.5 验证
+
+`tests/test_pull_tiers.py` **21/21 PASS**：层上限只收紧不放松（hot 10.5h→1h、tail 活跃 10min 不被放松）、
+预算守卫（500 hot 全保底 + 总速率压回 1,800 + warm/tail 同一缩放系数 + 连 hot 都超时等比拉长）、
+空输入安全、全池应用（`write=False` 不改库 / hot 收紧 / tail 保持 / **混合大小写被应用** /
+**大小写变体逐行更新**）、观测报告字段、**到期判定走真实 `tick_once` 路径**
+（5 分钟前拉过且间隔 1h → 不拉；2 小时前 → 拉）。
 
 ---
 

@@ -937,6 +937,21 @@ def scheduler_loop():
                             f"downgraded={len(rs.get('downgraded', []))}")
             except Exception as e:  # noqa: BLE001
                 run_log.log("reserve", False, "reserve_sync", str(e)[:200])
+            # C4 (2026-09-12): 稳态分层频率 —— 全池按业务价值重设新鲜度上限
+            # (hot 1h / warm 6h / tail 24h, 超预算则 warm/tail 等比例拉长;
+            #  tick 每轮只处理到期的 40-60 个, 这里一次让全池生效) + 预算观测
+            try:
+                from vibedollar_v2.pipeline import sub_pull
+                ti = sub_pull.apply_tier_intervals()
+                rep = sub_pull.pull_budget_report()
+                run_log.log("pull_tiers", True,
+                            f"subs={ti.get('subs')} changed={ti.get('changed')} "
+                            f"hot/warm/tail={ti.get('hot')}/{ti.get('warm')}/{ti.get('tail')} "
+                            f"rate={ti.get('rate_projected')}/{ti.get('budget')}req/h "
+                            f"due={rep.get('due_now')} eta={rep.get('eta_min')}min"
+                            + (" ⚠️OVER_BUDGET" if ti.get("over_budget") else ""))
+            except Exception as e:  # noqa: BLE001
+                run_log.log("pull_tiers", False, "apply_tier_intervals", str(e)[:200])
             last_reserve = now
         # 保留清理 (每天一次)
         try:

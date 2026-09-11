@@ -54,6 +54,17 @@ RL_BACKOFF_BASE = 3600        # 首轮退避 1h
 RL_BACKOFF_MAX = 6 * 3600     # 上限 6h
 RL_WARN_STREAK = 3            # 连续 N 轮限流 → 显式告警 (退避已 ≥4h, 相当于暂停队列)
 ERR_RETRY_DELAY = 900         # 非限流错误 (422/超时): 该 sub 顺延 15 分钟 (排队尾)
+# ── C4 (2026-09-12): 稳态分层频率 ────────────────────────────────
+# §3.4 的核心问题: 池子到 27.5k 后, "统一间隔"要么超预算 (全 6h → 4,594 请求/小时),
+# 要么饿死热门 sub。分层由**业务价值**驱动 (与 C3 的 _value_tiers 同一判据):
+#   hot  1h  / warm 6h / tail 24h    → 500@1h + 3,000@6h + 24k@24h ≈ 2,003 请求/小时
+# 语义: 分层间隔是**新鲜度上限** (只收紧不放松) —— `interval = min(自适应间隔, 层上限)`,
+# 保留自适应 AIMD 的"内容驱动提频", 同时保证"客户在等的 sub 最多 1 小时陈旧"。
+# 预算守卫: 若按层上限算出的请求/小时 > 预算, 先给 hot 保底 (1h 不可动), 缺口由
+# warm/tail **等比例拉长**兜 —— 永不出现"为了 tail 把 hot 挤掉"。
+TIER_INTERVAL = {2: 3600, 1: 21600, 0: 86400}      # hot / warm / tail (秒)
+PULL_BUDGET_PER_HOUR = 1800                        # §3.2 规划预算 (tick 侧)
+_TIER_NAME = {2: "hot", 1: "warm", 0: "tail"}
 # 进程内限流状态 (调度器是单进程常驻; 重启即复位 — 可接受)
 _RL_STREAK = 0
 _RL_UNTIL = 0.0
@@ -609,14 +620,29 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
         # 单轮拖死调度 (心跳停摆实据 04:14-04:2x)。限 N/轮, 下轮继续 —
         # 悬挂 sub 最多拖慢 N×23s, 不瘫痪整链。正常期到期 sub 通常 <N,
         # LIMIT 不改变行为。
+        #
+        # C4 关键修复 (2026-09-12): **到期判定必须用 current_interval**。
+        # 原查询只判 `last_pull_at <= now` —— 拉完写 now, 60s 后又"到期",
+        # 于是每轮恒定拉 LIMIT 个, 且**没有 ORDER BY** → 长期反复拉同一批
+        # (生产实证: 40 分钟里 distinct sub 只有 40 个, 每个被拉 4 次;
+        #  231 个 active 里其余 ~190 个几乎轮不到)。后果: 自适应间隔 (AIMD)
+        # 与 C4 分层频率**全部形同虚设**, 请求量恒定 ~1,100/小时烧限流窗口。
+        # 现在: `上次拉取 + 该 sub 的间隔 <= 现在` 才算到期 (间隔生效),
+        # LIMIT 回归本意 —— 只兜"一次到期过多"的突发, 不再决定节奏。
+        # 时间戳是本地时间字符串 → 与 `now()::timestamp` 同口径比较 (免时区换算);
+        # 脏/空值一律视为到期 (自愈), 免得脏数据把 sub 永久卡死。
         rows = c.execute(
             "SELECT s.sub, s.current_interval, s.last_pull_at, s.last_post_ids, "
             "       s.empty_streak, s.last_max_utc "
             "FROM sub_pull_state s JOIN sub_monitor m "
             "  ON m.sub = s.sub AND m.status='active' "
-            "WHERE s.last_pull_at = '' OR s.last_pull_at <= ? "
+            "WHERE COALESCE(s.last_pull_at,'') = '' "
+            "   OR s.last_pull_at !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' "
+            "   OR NULLIF(s.last_pull_at,'')::timestamp "
+            "      + (COALESCE(s.current_interval, 3600) || ' seconds')::interval "
+            "      <= now()::timestamp "
             "LIMIT ?",
-            (now_str, batch)).fetchall()
+            (batch,)).fetchall()
         if len(rows) > 1:
             _gap = _sub_commitment_map(c, [r[0] for r in rows], now_str)
             _vtier = _value_tiers(c, [r[0] for r in rows], now_str)
@@ -714,6 +740,11 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
             new_interval, new_empty = _adjust_interval(
                 prev_ids, cur_ids, interval, empty_streak,
                 is_incremental=after_ts is not None)
+            # C4: 层上限 (新鲜度保证) —— 自适应只按"内容变化"调频, 这里叠加
+            # 业务价值上限: hot ≤1h / warm ≤6h / tail ≤24h (只收紧不放松)
+            _tgt_iv = TIER_INTERVAL.get(int(_vtier.get(str(sub).lower(), 0)),
+                                        TIER_INTERVAL[0])
+            new_interval = max(MIN_INTERVAL, min(int(new_interval), int(_tgt_iv)))
             repeat_rate = (_repeat_rate(prev_ids, cur_ids))
             c = _conn()
             try:
@@ -759,6 +790,139 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
             "tier_hot": sum(1 for r in rows if _vtier.get(str(r[0]).lower()) == 2),
             "tier_warm": sum(1 for r in rows if _vtier.get(str(r[0]).lower()) == 1),
             "tier_tail": sum(1 for r in rows if _vtier.get(str(r[0]).lower(), 0) == 0)}
+
+
+def compute_tier_intervals(tiers: dict[str, int], current: dict[str, int], *,
+                           hot_iv: int | None = None, warm_iv: int | None = None,
+                           tail_iv: int | None = None,
+                           budget_per_hour: int = PULL_BUDGET_PER_HOUR) -> dict[str, int]:
+    """C4 稳态分层频率 (纯函数 — 无 DB, 便于单测)。
+
+    `tiers`: sub → 2/1/0 (见 `_value_tiers`); `current`: sub → 现有自适应间隔。
+    规则:
+      1. 层上限是**新鲜度上限**: `interval = min(现有, 层上限)` (只收紧不放松);
+      2. 预算守卫: 若 Σ(3600/interval) > budget, **hot 保底**, 缺口由 warm+tail
+         等比例拉长; 若连 hot 都超预算, 则 hot 也按比例拉长 (并保持层内一致)。
+    返回 sub → 目标间隔 (秒)。
+    """
+    hot_iv = int(hot_iv or TIER_INTERVAL[2])
+    warm_iv = int(warm_iv or TIER_INTERVAL[1])
+    tail_iv = int(tail_iv or TIER_INTERVAL[0])
+    tgt_of = {2: hot_iv, 1: warm_iv, 0: tail_iv}
+    out: dict[str, int] = {}
+    for sub, t in (tiers or {}).items():
+        cur = int((current or {}).get(sub) or INIT_INTERVAL)
+        out[sub] = max(MIN_INTERVAL, min(cur, tgt_of.get(int(t), tail_iv)))
+
+    def _rate(d: dict[str, int]) -> float:
+        return sum(3600.0 / max(MIN_INTERVAL, int(iv)) for iv in d.values())
+
+    if _rate(out) <= budget_per_hour:
+        return out
+    groups: dict[int, dict[str, int]] = {2: {}, 1: {}, 0: {}}
+    for sub, iv in out.items():
+        groups[int((tiers or {}).get(sub, 0))][sub] = iv
+    hot_rate = _rate(groups[2])
+    if hot_rate > budget_per_hour:
+        k = budget_per_hour / hot_rate
+        for sub in groups[2]:
+            out[sub] = int(groups[2][sub] / k)
+        return out
+    rest = budget_per_hour - hot_rate
+    rest_subs = dict(groups[1])
+    rest_subs.update(groups[0])
+    want = _rate(rest_subs)
+    if want > rest and want > 0:
+        k = rest / want
+        for sub in rest_subs:
+            out[sub] = int(out[sub] / k)
+    return out
+
+
+def apply_tier_intervals(budget_per_hour: int = PULL_BUDGET_PER_HOUR,
+                         write: bool = True) -> dict:
+    """把分层间隔应用到**全池** active sub (C4)。8h 巡检调用; `write=False` 只报不改。
+
+    为什么需要全池一次性应用: tick 每轮只处理到期的 40-60 个, 一个当前间隔 10h 的
+    hot sub 要等 10h 才轮到它被"收紧"; 这里一次把全池按层重算, 立即生效。
+    """
+    c = _conn()
+    try:
+        rows = c.execute(
+            "SELECT s.sub, s.current_interval FROM sub_pull_state s "
+            "JOIN sub_monitor m ON m.sub = s.sub AND m.status='active'").fetchall()
+        subs = [str(r[0]) for r in rows]
+        # 注意: 池里**同一 sub 的大小写变体是两行** (sub_pull_state.sub 是大小写敏感的
+        # 主键 —— 生产实测 'ADHD' 与 'adhd' 并存)。所以:
+        #   · 分层查询用小写归一 (同一 sub 的两行必然同层);
+        #   · 但**更新必须逐变体做** (用一个小写键的 dict 会把变体塌陷, 只改到其中一个)。
+        origs: dict[str, list[str]] = {}
+        cur_by_orig: dict[str, int] = {}
+        cur_low: dict[str, int] = {}
+        for r in rows:
+            _o, _iv = str(r[0]), int(r[1] or 0)
+            origs.setdefault(_o.lower(), []).append(_o)
+            cur_by_orig[_o] = _iv
+            cur_low[_o.lower()] = _iv
+        tiers = _value_tiers(c, subs, time.strftime("%Y-%m-%d %H:%M:%S"))
+        target = compute_tier_intervals(tiers, cur_low, budget_per_hour=budget_per_hour)
+        changed = 0
+        if write:
+            for low, iv in target.items():
+                for orig in origs.get(low, []):
+                    if int(cur_by_orig.get(orig) or 0) != int(iv):
+                        c.execute(
+                            "UPDATE sub_pull_state SET current_interval=? WHERE sub=?",
+                            (int(iv), orig))
+                        changed += 1
+            c.commit()
+        cnt = {2: 0, 1: 0, 0: 0}
+        for sub in subs:
+            cnt[int(tiers.get(sub.lower(), 0))] += 1
+        # 速率按**实际行**算 (含大小写变体), 与 tick 的真实请求量同口径
+        rate = 0.0
+        for low, iv in target.items():
+            rate += len(origs.get(low, [])) * (3600.0 / max(MIN_INTERVAL, int(iv)))
+        return {"subs": len(subs), "changed": changed,
+                "hot": cnt[2], "warm": cnt[1], "tail": cnt[0],
+                "rate_projected": round(rate, 1), "budget": budget_per_hour,
+                "over_budget": rate > budget_per_hour}
+    finally:
+        c.close()
+
+
+def pull_budget_report() -> dict:
+    """C4 观测 (§3.7): 分层计数 + 预计请求/小时 + 到期积压与 ETA。只读。"""
+    c = _conn()
+    try:
+        now_str = time.strftime("%Y-%m-%d %H:%M:%S")
+        rows = c.execute(
+            "SELECT s.sub, s.current_interval FROM sub_pull_state s "
+            "JOIN sub_monitor m ON m.sub = s.sub AND m.status='active'").fetchall()
+        subs = [str(r[0]) for r in rows]
+        cur = {str(r[0]): int(r[1] or 0) for r in rows}
+        tiers = _value_tiers(c, subs, now_str)
+        cnt = {2: 0, 1: 0, 0: 0}
+        rate = 0.0
+        for sub, iv in cur.items():
+            # 分层键是小写 (见 apply_tier_intervals 注释) → 查询要 lower
+            cnt[int(tiers.get(str(sub).lower(), 0))] += 1
+            rate += 3600.0 / max(MIN_INTERVAL, iv or INIT_INTERVAL)
+        # 到期口径必须与 tick 一致 (上次拉取 + 间隔 <= 现在)
+        due = int(c.execute(
+            "SELECT COUNT(1) FROM sub_pull_state s JOIN sub_monitor m "
+            "ON m.sub = s.sub AND m.status='active' "
+            "WHERE COALESCE(s.last_pull_at,'') = '' "
+            "   OR s.last_pull_at !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' "
+            "   OR NULLIF(s.last_pull_at,'')::timestamp "
+            "      + (COALESCE(s.current_interval, 3600) || ' seconds')::interval "
+            "      <= now()::timestamp").fetchone()[0] or 0)
+        return {"active": len(subs), "hot": cnt[2], "warm": cnt[1], "tail": cnt[0],
+                "rate_per_hour": round(rate, 1), "budget": PULL_BUDGET_PER_HOUR,
+                "due_now": due,
+                "eta_min": (round(due / max(1.0, rate) * 60) if rate else None)}
+    finally:
+        c.close()
 
 
 def _defer_sub(sub: str, delay_sec: int) -> None:
