@@ -106,11 +106,15 @@ class WebhookService:
         if self._events.is_duplicate(event_id):
             return 200, {"ok": True, "duplicate": True, "event": event_name}
 
+        # P1-2 (review-sec, 2026-09-11): 入库前把 payload 里的 api_key 脱敏。
+        # 原实现只对 api_key **列**做掩码, payload 原始报文整段落库 →
+        # creem_events.db 一泄漏就是全部 Creem 渠道用户的可用 key。
+        safe_payload = self._mask_payload(payload)
         try:
             summary = await self._dispatch(event_name, payload)
         except RetryableWebhookError as e:
             # 置 tier 失败: 记录 pending, 返回 500 让 Creem 重试
-            self._events.record(event_id, event_name, "pending", payload=payload)
+            self._events.record(event_id, event_name, "pending", payload=safe_payload)
             self._alert("置tier失败", event_name=event_name, error=str(e))
             return 500, {"ok": False, "error": f"retryable error: {e}"}
 
@@ -125,9 +129,34 @@ class WebhookService:
             provider_sub_id=sub_id,
             status=str(obj.get("status") or ""),
             period_end=period_end,
-            payload=payload,
+            payload=safe_payload,
         )
         return 200, {"ok": True, "summary": summary, "event": event_name}
+
+    def _mask_payload(self, payload: dict) -> dict:
+        """深拷贝 payload 并把 metadata.api_key 换成掩码 (P1-2)。
+
+        处理路径与实际业务一致: data.object.metadata 或 object.metadata;
+        找不到就原样返回 (不做无谓改动)。脱敏后的报文仍保留排查所需的
+        金额/状态/订阅 id 等字段。
+        """
+        import copy
+
+        try:
+            safe = copy.deepcopy(payload)
+        except Exception:  # noqa: BLE001 — 极端情况下宁可丢 payload 也不落明文
+            return {"_redacted": "payload deepcopy failed"}
+        targets = []
+        data = safe.get("data")
+        if isinstance(data, dict):
+            targets.append(data.get("object"))
+        targets.append(safe.get("object"))
+        for obj in targets:
+            if isinstance(obj, dict):
+                md = obj.get("metadata")
+                if isinstance(md, dict) and md.get("api_key"):
+                    md["api_key"] = self._mask(str(md["api_key"]))
+        return safe
 
     # ── 事件分发 ────────────────────────────────────────────
 
