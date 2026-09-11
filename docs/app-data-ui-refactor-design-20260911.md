@@ -6,6 +6,10 @@
 > - **D2 = 左栏「评分引擎」配置区整块移除**（含清掉浏览器里已存的第三方 key）。
 > - **D3 = 接入引导以"让用户装上 skill"为主**；本文给出"只装 skill 够不够"的结论（**差一步**，见 §7-D3）。
 >
+> **v2.1（同日更正）**：D3 里"app 是唯一知道用户 key 的地方"**说法有误**（你指出）——
+> 注册时 key 就发到用户邮箱（`vibe_verify`，`mcp_server.py:560-569`），注册响应也返回 `api_key`，
+> 忘了还能 `vibe_recover_key` 重发。已更正为：**引导卡的价值是"省事 + 把分散三处的信息合成一份可粘贴的配置"**，不是唯一来源。
+>
 > **影响面**：`site/app.html`、`site/js/app.js`、`site/css/page-app.css`、`site/js/app-texts.js`、5 份旧文档标注。
 > **服务端 / MCP 工具面：仍然不改**（理由见 §1；人工判定复用 agent 的同一套契约）。
 
@@ -244,11 +248,19 @@ app 页 = **数据 UI + 人工判定 + 人工口径调整**，**零 LLM**；它�
       "url": "https://mcp.vibedollar.net/mcp",
       "headers": { "Authorization": "Bearer <your-key>" } } } }
   ```
-  真正需要三样：**① skill ② MCP 端点 ③ 带 key 的鉴权头**。三样里只有 ① 能从 GitHub 拿。
-- **关键点**：**app 是唯一知道用户 key 的地方** → 接入引导的价值就是补上 ②③：
+  真正需要三样，**三样都拿得到，但分散在三处**：
+  1. **skill** → GitHub（`README` 的 Quick start 与 `references/mcp-config.md` 都写了端点与鉴权方式）；
+  2. **MCP 端点** `https://mcp.vibedollar.net/mcp` → 站点 / skill 文档里都有；
+  3. **带 key 的鉴权头** → **注册时 key 就发到用户邮箱**（`vibe_verify`，`mcp_server.py:560-569`：
+     邮件正文已含 `配置方式: MCP 客户端请求头 Authorization: Bearer {api_key}`），
+     且注册响应本身也返回 `api_key` 字段（`:572`）；忘了可用 `vibe_recover_key`（`:579`）→ `vibe_recover_verify`（`:618`）重发到邮箱。
+- **关键点（更正）**：app **不是**唯一知道 key 的地方（邮件里有、注册响应里有）。
+  app 接入引导的价值是**省事 + 不出错**：此刻用户已登录、key 在手，不用去翻邮件；
+  而且邮件只给了 header 那一行，**各家客户端要的 `mcpServers` JSON 结构得自己拼**——引导卡直接生成好并一键复制：
   1. 一个下载/安装 skill 的按钮（跳 GitHub）+ "放进 agent 的 skills 目录"一句话；
-  2. **一键复制填好 key 的 `mcpServers` 片段**（这就是 app 的独有价值，`<your-key>` 已替换）；
-  3. 一句"连上后先 `vibe_balance` 确认"。
+  2. **一键复制填好 key 的 `mcpServers` 片段**（这是引导卡的主要价值：把分散的三样合成一份可直接粘贴的配置）；
+  3. 复制 key 按钮（用户换机器/换客户端时用）+ 一句"key 也在你的注册邮件里，忘了可 `vibe_recover_key` 重发"；
+  4. 一句"连上后先 `vibe_balance` 确认"。
 - 不需要在站点另做 zip 托管（GitHub 已有）。
 
 ---
