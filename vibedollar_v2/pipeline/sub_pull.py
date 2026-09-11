@@ -36,7 +36,27 @@ MIN_OBS = 3                    # 产出信号最低观测 (对齐 feedback)
 LOW_HIT_RATIO = 1 / 3          # avg_score ≤ 1/3 (每 3 次拉取 ≤1 帖命中)
 # 2026-09-07 (ArcticShift 悬挂防护): 每轮到期 sub 上限 — 悬挂时单轮
 # 不瘫痪 (限 N/轮, 下轮继续); 正常期到期 sub 通常远小于 N, 无行为变化。
-TICK_BATCH = 40
+TICK_BATCH = 60
+# C3 (2026-09-11) 价值分层调度: 池小的时候保持旧值 40 (防单轮瘫痪),
+# 池 ≥ 10k (全量浅池目标) 时用 60 —— 27.5k sub 且 tail 24h 时每小时到期
+# ~1,148 个, 40×60=2,400 够但没余量, 且要给 hot/warm 留优先位。
+TICK_BATCH_SMALL = 40
+POOL_SMALL = 10000
+# C3 限流韧性 (2026-09-11): 429 = 持久限流。原实现有**两个**问题:
+#   ① tick 撞 429 后仍继续打下一个 sub (每个都是 429) → 白烧限流窗口,
+#      还把并行的体量回填 (C2) 一起挤死 (24h 内实测两进程互相 429);
+#   ② 429 走的是 `pull_sub` 的 err/空结果路径 → 被当成"这个 sub 没帖" →
+#      `empty_streak+1`, 连续 3 次就 `pause_sub('dead_sub: 3 empty')` 把活 sub **判死**
+#      (生产实证: 1 个 sub 已被误伤, 231 个 active 里 5 个/轮被 429 打)。
+# 现在: 撞 429 → **立即结束整轮** + 指数退避 (1h→2h→4h→6h 上限), 且**不写**
+# empty_streak / 不动间隔 / 不判死 —— 那只是"没拿到数据", 不是"没内容"。
+RL_BACKOFF_BASE = 3600        # 首轮退避 1h
+RL_BACKOFF_MAX = 6 * 3600     # 上限 6h
+RL_WARN_STREAK = 3            # 连续 N 轮限流 → 显式告警 (退避已 ≥4h, 相当于暂停队列)
+ERR_RETRY_DELAY = 900         # 非限流错误 (422/超时): 该 sub 顺延 15 分钟 (排队尾)
+# 进程内限流状态 (调度器是单进程常驻; 重启即复位 — 可接受)
+_RL_STREAK = 0
+_RL_UNTIL = 0.0
 
 
 def _conn():
@@ -499,22 +519,91 @@ def _sub_commitment_map(c, subs: list[str], now_str: str = "") -> dict[str, int]
     return gap
 
 
+def _value_tiers(c, subs: list[str], now_str: str) -> dict[str, int]:
+    """C3 取货价值分层 (§3.6): hot=2 / warm=1 / tail=0。
+
+    hot  = 被任一订阅清单引用 (`product_sub_list`) 或 近 7 天有交付 (`delivered`)
+    warm = 近 30 天有候选入池 (`lead_pool.created_at`)
+    tail = 其余
+    目的 (§3.4): 修正"欠产订阅关联的 sub 被自适应降到低频 → 更欠产"的负反馈 ——
+    分层由**业务价值**驱动, 不看重复率。全部小写比对 (`sub` 两侧写法不一)。
+    """
+    out: dict[str, int] = {}
+    low = [str(s or "").lower() for s in subs]
+    if not low:
+        return out
+    ph = ",".join("?" * len(low))
+    d7 = time.strftime("%Y-%m-%d", time.localtime(time.time() - 7 * 86400))
+    d30 = time.strftime("%Y-%m-%d", time.localtime(time.time() - 30 * 86400))
+    try:
+        for (s,) in c.execute(
+                f"SELECT DISTINCT lower(sub) FROM product_sub_list "
+                f"WHERE lower(sub) IN ({ph})", tuple(low)).fetchall():
+            out[s] = 2
+    except Exception:  # noqa: BLE001 — 清单表缺失/不可读 → 不影响调度
+        pass
+    try:
+        for (s,) in c.execute(
+                f"SELECT DISTINCT lower(subreddit) FROM lead_pool "
+                f"WHERE status='delivered' AND delivered_at >= ? "
+                f"AND lower(subreddit) IN ({ph})", tuple([d7] + low)).fetchall():
+            out[s] = 2
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        for (s,) in c.execute(
+                f"SELECT DISTINCT lower(subreddit) FROM lead_pool "
+                f"WHERE created_at >= ? AND lower(subreddit) IN ({ph})",
+                tuple([d30] + low)).fetchall():
+            out.setdefault(s, 1)
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def _pool_size(c) -> int:
+    """拉取池规模 (active) — 决定 TICK_BATCH (小池 40 / 大池 60)。"""
+    try:
+        r = c.execute("SELECT COUNT(1) FROM sub_monitor WHERE status='active'").fetchone()
+        return int(r[0] or 0) if r else 0
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def tick_once(provider=None, now_ts: int | None = None) -> dict:
     """单次调度 (§4.4c): JOIN sub_monitor status='active' 到期拉取。
     provider: 传入或延迟构造 ArcticShiftProvider。返回统计。
 
     V2 复兴阶段 2-A2: 承诺优先排序 — 同到期窗口内, 关联欠产订阅的
     sub 先拉 (gap_level DESC), 其余按到期先后; 不绕过到期条件 (防饿死)。
+
+    C3 (2026-09-11): 三层排序 `hot(清单引用/近7天交付) > warm(近30天入池) >
+    tail`, 再按欠产缺口, 再按到期先后; 撞 429 立即结束整轮并指数退避;
+    非限流错误顺延该 sub 15 分钟 (排队尾)。
     """
     from vibedollar_v2.pipeline import post_store
+    from vibedollar_v2.pipeline.providers import arctic_shift_provider as _asp
+    global _RL_STREAK, _RL_UNTIL
     now_ts = now_ts or int(time.time())
-    now_str = time.strftime("%Y-%m-%d %H:%M:%S")
+    now_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now_ts))
+    if now_ts < _RL_UNTIL:
+        # 退避窗口内: 一个请求都不发 (把限流预算让给体量回填/词搜)
+        return {"pulled": [], "paused": [], "errors": [], "retired": [],
+                "ts": now_str, "prioritized": 0, "rate_limited": True,
+                "rl_streak": _RL_STREAK,
+                "next_tick_in": int(_RL_UNTIL - now_ts), "skipped": "rate_backoff"}
     pulled, paused, errors = [], [], []
     n_prioritized = 0
+    n_rl_hit = 0
     _gap: dict[str, int] = {}
+    # C3 价值分层 (变量名避开 `_tier` —— 循环内它是储备层字符串)
+    _vtier: dict[str, int] = {}
+    batch = TICK_BATCH
 
     c = _conn()
     try:
+        if _pool_size(c) < POOL_SMALL:
+            batch = TICK_BATCH_SMALL
         # TICK_BATCH (2026-09-07): 每轮到期 sub 上限 — ArcticShift 部分悬挂
         # (连接成功但不发响应头) 时, 每 sub 硬等 23s → 全量到期 sub (数百)
         # 单轮拖死调度 (心跳停摆实据 04:14-04:2x)。限 N/轮, 下轮继续 —
@@ -527,16 +616,24 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
             "  ON m.sub = s.sub AND m.status='active' "
             "WHERE s.last_pull_at = '' OR s.last_pull_at <= ? "
             "LIMIT ?",
-            (now_str, TICK_BATCH)).fetchall()
+            (now_str, batch)).fetchall()
         if len(rows) > 1:
             _gap = _sub_commitment_map(c, [r[0] for r in rows], now_str)
-            rows = sorted(rows, key=lambda r: (-_gap.get(r[0], 0), r[2] or ""))
+            _vtier = _value_tiers(c, [r[0] for r in rows], now_str)
+            # C3: 价值分层 → 欠产缺口 → 到期先后 (旧实现只有后两项)
+            rows = sorted(rows, key=lambda r: (-_vtier.get(str(r[0]).lower(), 0),
+                                               -_gap.get(r[0], 0), r[2] or ""))
     finally:
         c.close()
 
+    rl_at_start = float(getattr(_asp, "_RATE_LIMITED", 0.0) or 0.0)
     for sub, interval, last_pull, last_ids_json, empty_streak, last_max_utc in rows:
         if _gap.get(sub, 0) > 0:
             n_prioritized += 1
+        # C3: 上一个 sub 撞了 429 → 立即结束整轮 (不再打下一个)
+        if float(getattr(_asp, "_RATE_LIMITED", 0.0) or 0.0) > rl_at_start:
+            n_rl_hit += 1
+            break
         try:
             # M6 (2026-08-19): 熔断检查 (死代码接线) — arctic open → 跳过, 避免 422 风暴
             from vibedollar_v2.pipeline.monitoring import (circuit_state, update_circuit,
@@ -573,11 +670,27 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
                 _days = (post_store.POST_WINDOW_DAYS if _tier == "deep"
                          else post_store.SHALLOW_WINDOW_DAYS)
             res = post_store.pull_sub(sub, provider, days=_days, after=after_ts)
+            # C3 (2026-09-11): **本 sub 撞了 429 → 立即结束整轮**, 且**不写**任何
+            # 状态 (empty_streak / 间隔 / 判死) —— 那只是"没拿到数据"不是"没内容"。
+            # 原实现把 429 走 err/空结果路径 → empty_streak+1 → 连续 3 次
+            # pause_sub('dead_sub: 3 empty') 把活 sub 判死 (生产已误伤 1 个)。
+            if float(getattr(_asp, "_RATE_LIMITED", 0.0) or 0.0) > rl_at_start:
+                n_rl_hit += 1
+                errors.append({"sub": sub, "err": "rate limited (429) — 整轮停止"})
+                break
             # M6: 健康记录 + 熔断更新 (每次拉取后)
             ok = res.get("err") is None
             update_circuit(SRC, ok)
             record_source_stats(sub, {SRC: {"ok": ok, "n": res.get("fetched", 0),
                                             "t": res.get("t", 0)}})
+            if not ok:
+                # C3: **非限流错误 (422/超时/解析) 不是"空结果"** —— 原实现让它走
+                # 空结果路径 (empty_streak+1 → 连续 3 次判死) 且保持"已到期" →
+                # 下一轮又排队首反复失败。现在: 顺延 15 分钟排队尾, 不写空计数、
+                # 不动自适应间隔 (间隔是"新鲜度"信号, 不该被网络错误污染)。
+                errors.append({"sub": sub, "err": str(res.get("err"))[:80]})
+                _defer_sub(sub, ERR_RETRY_DELAY)
+                continue
             # v5.0 水位推进: 用拉取返回的 max created_utc (覆盖 new=0 冷启动,
             # 不再依赖 post_store 旧数据 created_utc=0 的聚合)
             if ok and res.get("max_utc", 0):
@@ -621,11 +734,52 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
                 paused.append({"sub": sub, "reason": reason})
         except Exception as e:  # noqa: BLE001 — 单 sub 失败不阻塞
             errors.append({"sub": sub, "err": str(e)[:80]})
+            # C3: 非限流错误 (422/超时) → 该 sub 顺延 15 分钟排队尾
+            # (原实现让它保持"到期", 下一轮又排在队首 → 反复失败占满窗口)
+            _defer_sub(sub, ERR_RETRY_DELAY)
 
     retired = _finalize_paused()
+    # ── C3 限流退避 (撞 429 → 整轮结束 + 指数退避; 成功一轮则复位) ──
+    if n_rl_hit:
+        _RL_STREAK += 1
+        back = min(RL_BACKOFF_BASE * (2 ** (_RL_STREAK - 1)), RL_BACKOFF_MAX)
+        _RL_UNTIL = time.time() + back
+        print(f"[sub-pull] ⚠️ 撞 429 → 退避 {back // 60} 分钟 "
+              f"(连续 {_RL_STREAK} 轮限流; 本轮已拉 {len(pulled)} 个)"
+              + ("  ← 已达告警阈值, 队列按退避暂停" if _RL_STREAK >= RL_WARN_STREAK else ""))
+    elif pulled:
+        _RL_STREAK = 0
+        _RL_UNTIL = 0.0
     return {"pulled": pulled, "paused": paused, "errors": errors,
             "retired": retired, "ts": now_str,
-            "prioritized": n_prioritized}
+            "prioritized": n_prioritized, "batch": batch,
+            "rate_limited": bool(n_rl_hit), "rl_streak": _RL_STREAK,
+            "next_tick_in": int(max(0.0, _RL_UNTIL - time.time())),
+            "rl_warn": _RL_STREAK >= RL_WARN_STREAK,
+            "tier_hot": sum(1 for r in rows if _vtier.get(str(r[0]).lower()) == 2),
+            "tier_warm": sum(1 for r in rows if _vtier.get(str(r[0]).lower()) == 1),
+            "tier_tail": sum(1 for r in rows if _vtier.get(str(r[0]).lower(), 0) == 0)}
+
+
+def _defer_sub(sub: str, delay_sec: int) -> None:
+    """C3: 把该 sub 的下次拉取顺延 delay_sec (排队尾)。
+
+    实现: `last_pull_at` 写**未来时间戳** —— 到期判定是 `last_pull_at <= now`,
+    写未来即"现在不到期", 到期队列自然把它排到最后, 不需要新列/新状态。
+    (原实现里失败 sub 保持"已到期", 下一轮仍排前面 → 反复失败占满请求窗口。)
+    """
+    try:
+        c = _conn()
+        try:
+            c.execute("UPDATE sub_pull_state SET last_pull_at=? WHERE sub=?",
+                      (time.strftime("%Y-%m-%d %H:%M:%S",
+                                     time.localtime(time.time() + max(60, delay_sec))),
+                       sub))
+            c.commit()
+        finally:
+            c.close()
+    except Exception:  # noqa: BLE001 — 顺延失败不影响主流程
+        pass
 
 
 def _extract_ids(res: dict) -> list[str]:
@@ -715,12 +869,23 @@ def _finalize_paused() -> list[str]:
 def scheduler_loop(interval_sec: int = 60) -> None:
     """常驻调度循环 (每 60s 一次 tick)。CLI: python -m vibedollar_v2.pipeline.sub_pull --daemon"""
     print(f"[sub-pull] 调度循环启动 (tick={interval_sec}s)")
+    _last_note = ""
     while True:
         try:
             r = tick_once()
-            if r["pulled"] or r["paused"] or r["retired"]:
+            if r.get("skipped") == "rate_backoff":
+                # C3: 退避窗口内静默 (只在进入退避时打印一次, 免刷日志)
+                note = f"backoff-{r.get('rl_streak')}"
+                if note != _last_note:
+                    _last_note = note
+                    print(f"[sub-pull] {r['ts']}: 429 退避中, "
+                          f"{r.get('next_tick_in', 0) // 60} 分钟后重试")
+            elif r["pulled"] or r["paused"] or r["retired"]:
+                _last_note = ""
                 print(f"[sub-pull] {r['ts']}: pulled={len(r['pulled'])} "
-                      f"paused={len(r['paused'])} retired={len(r['retired'])}")
+                      f"paused={len(r['paused'])} retired={len(r['retired'])} "
+                      f"hot/warm/tail={r.get('tier_hot')}/{r.get('tier_warm')}/"
+                      f"{r.get('tier_tail')} batch={r.get('batch')}")
         except Exception as e:  # noqa: BLE001
             print(f"[sub-pull] tick 异常: {e}")
         time.sleep(interval_sec)

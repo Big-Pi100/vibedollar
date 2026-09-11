@@ -301,7 +301,7 @@ cd /opt/vibedollar && set -a && . .env && set +a && VIBEDOLLAR_DB_MODE=postgres 
 |---|---|---|
 | **C1 接口补字段** ✅ **已完成（2026-09-11）** | `catalog_search` 返回 `public_description`（新增 `desc_short` 截断成一行）；`vibe_sub_catalog` B/C 候选透出 `description`，A 面回填（A 面来自 lead_pool，无 catalog 字段）；新增只读工具 **`vibe_sub_search(query, offset, limit, sort)`** = 目录面（名称+简介 OR 并集检索、全量 27,566 条分页、每条带 description/subscribers/posts_90d+volume_measured/stock/tier/delivered/listed） | 生产已部署（`mcp-server` 重启无错，`tools/list` 33 工具）；服务端实测：`vibe_sub_catalog(query='shav')` 带简介 ✓；`vibe_sub_search(query='dog walking')` total=240 ✓；分页位移正确（total=27,566）✓；A 面 4/5 带简介 ✓。提交 `7cad2e1` |
 | **C2 体量回填** 🚀 **运行中（2026-09-11 21:11 启动）** | P0 目录体检：27,566 sub 各 1 请求 → 回填 `posts_90d`/`fetched`，入池最新 100 帖。脚本 `scripts/backfill_sub_catalog.py`（可续跑；选择条件 `fetched=0/posts_90d<0` 即进度） | 首 40 个验证批次：40/40 成功、入库 1,877 帖、0 失败、**无 sub 误入活跃拉取池**；放量后实测 **1,530 请求/小时 → 全量 ≈ 18 小时**（见 §3.8 运行手册） |
-| **C3 全量浅池** | P1 按封顶口径补齐 L0；`TICK_BATCH` 提到 60；tick 按价值排序 | 27.5k sub 库内可搜；任意产品秒出结果 |
+| **C3 全量浅池** ✅ **调度层已完成（2026-09-11）；P1 取货脚本就绪待跑** | P1 按封顶口径补齐 L0；`TICK_BATCH` 提到 60；tick 按价值排序 | 调度层实测：**0 次 429（10 分钟）**、`hot/warm/tail=34/6/0`、C2 预算回暖到 632 请求/小时；P1 dry-run：待补 358 sub ≈ **1,395 请求**（详见 §4.2） |
 | **C4 深池 + 稳态分层** | P2 深池（清单引用/交付命中）；稳态分层频率（hot/warm/tail）；观测打点 | 请求/小时稳定在 2,000 以内；热门 sub 新鲜度 ≤1h |
 | **C5 lead_pool 治理** ✅ **已完成（2026-09-11，含存量清理）** | 按状态定正文策略（`new` 不存正文 → 领取时按 `post_id`/`comment_id` JOIN 池附着；`sent`/`delivered` 附着并永久保留；`rejected` 保留 90 天）+ 单订阅候选上限 5,000 + `new` 超 30 天清理 + url hash 索引 | **实测 `lead_pool` 1,166 MB → 93 MB（−92%）**；库 2,406 → 1,336 MB；行 310,597 → 104,174；交付物正文不受影响（见 §4.1 实施记录） |
 | **C6 小 sub 目录扩展**（可选） | 按 topic 词扫描 500–5,000 订阅的 sub，补长尾 | 冷启动覆盖面向独立开发者产品 |
@@ -367,6 +367,73 @@ sub=367/366 100%、371 98.5%、355 97.3%、345 96.3%、362 96%。即 C5 不会�
 - C5 只覆盖"候选池增长"，**不含** `post_store`/`comment_store` 的滚动清理策略复核（那是 C3/C4 的范围）。
 - 边缘复核里另外两项**保持不改**（owner 2026-09-11）：web 领新货仍受 agent 闸门预算约束（C-3，口径待并 C3 一起看）；
   override 翻转的词降权不追溯撤销（C-4，将来做时只做消费者侧校验最终态）。
+
+---
+
+## 4.2 C3 实施记录（2026-09-11 调度层）
+
+### 4.2.1 事故性发现：429 被当成「空结果」在判死 sub
+
+排查 C3「限流韧性」时发现摄入停滞的**根因不在限流本身，而在错误处理**：
+
+```
+provider._get 429 → 返回 None 并置 _RATE_LIMITED
+  → fetch_subreddit_posts → _fail("empty: sub")
+  → post_store.pull_sub 捕获 → 返回 {err: 'empty: sub', fetched: 0}
+  → tick_once 走**正常分支**: cur_ids=[] → _adjust_interval(空) → empty_streak+1
+  → 连续 3 次 → _check_pause_signals → pause_sub('dead_sub: 3 empty')  ← 活 sub 被判死
+```
+
+且 tick 撞 429 后**不 break**，继续打下一个 sub（每个都是 429，60s 后再来一轮）→
+把限流窗口烧光，同时把并行的 C2 体量回填一起挤死（实测 C2 单批只跑了 46 个 sub 就 429）。
+唯一挡住风暴的是熔断器（连续失败 → `circuit open (skip)`，这就是日志里"5 个 429 后突然安静"的原因）。
+
+**生产实测污染**：`sub_pull_state.empty_streak=3` 的 sub **1 个**（被误判 dead_sub），
+`sub_monitor` paused **2 个**（规模有限，因为熔断器先挡住了）。
+
+### 4.2.2 改动（`pipeline/sub_pull.py` + `v3_scheduler.py`）
+
+| # | 改动 | 说明 |
+|---|---|---|
+| 1 | **429 → 整轮立即停止** | 每个 sub 拉取后检查 provider 的 `_RATE_LIMITED` 是否变新；是则 `break` 整轮（不再打下一个） |
+| 2 | **429 不写任何状态** | 不 `empty_streak+1`、不动自适应间隔、不判死 —— 那只是"没拿到数据"，不是"没内容" |
+| 3 | **指数退避** | 连续限流轮数 → 1h → 2h → 4h → 6h（上限）；退避窗口内 tick **一个请求都不发**（直接 `skipped='rate_backoff'` 返回）；成功一轮即复位。§3.6 的"连续 3 轮 → 暂停 30 分钟"被这条覆盖（第 3 轮退避已 ≥4h）并在 ≥3 轮时打印告警 |
+| 4 | **非限流错误（422/超时）顺延排队尾** | 原实现让它保持"已到期"→ 下一轮又排队首反复失败；现在把该 sub 的 `last_pull_at` 写成 now+15min（到期判定是 `<= now`，写未来即"不到期"，不需要新列），且**不**计入空结果 |
+| 5 | **价值分层排序** | 新增 `_value_tiers()`：`hot`(清单引用 ∪ 近 7 天交付) > `warm`(近 30 天入池) > `tail`；与原"欠产缺口 → 到期先后"串成三级排序（修正 §3.4 的负反馈：分层由业务价值驱动，不看重复率） |
+| 6 | **TICK_BATCH 动态化** | 池 < 10,000 → 40（旧值，防单轮瘫痪）；池 ≥ 10,000 → **60**。当前池 231 → 实际用 40 |
+| 7 | **观测打点** | `run_log` 的 `pull` 事件新增 `hot/warm/tail`、`batch`、`rl`（是否限流）、`rl_warn`；退避期单独记 `rate_backoff streak=N next_in=Ns`（不刷屏） |
+
+### 4.2.3 上线实效（部署 2026-09-12 00:47，重启 v3-backend）
+
+| 指标 | 上线前 | 上线后（实测） |
+|---|---|---|
+| tick 的 429 | 每轮 5 个（直到熔断挡住） | **10 分钟 0 次** |
+| tick 打点 | `pulled=40 paused=0 retired=0 prioritized=37` | `pulled=40 … hot/warm/tail=34/6/0 batch=40 rl=0` |
+| 拉到的是谁 | 无优先级（按缺口/到期） | **清单引用的热 sub**（SaaSSales/NoCodeSaaS/productivityapps… 刚被拉） |
+| C2 体量回填 | 单批 46 个 sub 就撞 429（2.9 分钟） | 单批 **168 请求 / 16 分钟 / 0 失败（632 请求/小时）** |
+
+### 4.2.4 P1「浅池达标」脚本（`scripts/shallow_pool_sweep.py`，就绪待跑）
+
+- 目标 = `min(posts_90d, cap(subscribers))`，cap = 100k+ → 800 / 20k+ → 1,500 / 其余 → 3,000（防御上限）；
+  缺口按页（100/页）换算请求数，排序与 tick 的价值分层一致；复用 provider 既有的 `_roll` 多页滚动。
+- **安全阀**：默认 dry-run；`--apply` 时若检测到 **C2 回填在跑 → 直接拒绝**（两者共用同一份额度，
+  实测总预算 ~1,800–2,000 请求/小时，而 tick ≈1,000/h + C2 ≈630/h 已占大半）；
+  `--max-requests` 硬上限 + `--min-interval` 按页塑形 + 撞 429 停批（退出码 3，重跑自动续）。
+- **生产 dry-run 实测**：待补 **358 个 sub / ≈1,395 请求**（hot 0 / warm 1 / tail 357）
+  —— 数量小是因为 `sub_catalog` 里只有 1,240/27,637 有真实体量（其余 `posts_90d=-1` → 目标 0 → 跳过），
+  **P1 天然被 P0(C2) 的完成度门控**：C2 每回填一批体量，P1 的待补集合才长出来。
+- hot 集合不在待补名单里，因为它们由 tick + `reserve_sync` 的 deep 层负责加深（分工如 §2.1 三层池）。
+
+### 4.2.5 验证与提交
+
+- `tests/test_pull_resilience.py`（PG 集成，临时库）**18/18 PASS**：价值分层四类、
+  hot 排序优先、429 整轮停止（provider 只被调用 1 次）、**不写 empty_streak/不改间隔**、
+  退避窗口内零请求、成功一轮 streak 复位、非限流错误顺延排队尾。
+  （测试本身踩到两个坑并修复：熔断器是跨进程共享状态 → 开测先复位；测试 sub 前缀清理要用 `LEFT(sub,3)` 以免误伤/漏清。）
+- 部署：备份 → 双端 md5 → py_compile + 导入自查（断言四条新逻辑都在）→ 重启 v3-backend → 观测 3 分钟。
+
+**待办**：① P1 执行（等 C2 结束或显式 `--allow-concurrent`）；② C4 的稳态分层频率（hot 1h/warm 6h/tail 24h）
+—— 现在 tick 用的是各自历史自适应间隔，还没有按分层**设定**间隔。
 
 ---
 

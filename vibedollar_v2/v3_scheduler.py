@@ -749,10 +749,21 @@ def scheduler_loop():
             from vibedollar_v2.pipeline import sub_pull
             r = sub_pull.tick_once()
             pulled = r.get("pulled", [])
-            run_log.log("pull", True, f"pulled={len(pulled)} "
-                        f"paused={len(r.get('paused', []))} "
-                        f"retired={len(r.get('retired', []))} "
-                        f"prioritized={r.get('prioritized', 0)}")
+            # C3 (2026-09-11): 观测打点 —— 分层/批量/限流状态入 run_log
+            # (原只记 pulled/paused/retired, 看不出"退避中"与"hot/warm 分配")
+            if r.get("skipped") == "rate_backoff":
+                run_log.log("pull", True,
+                            f"rate_backoff streak={r.get('rl_streak', 0)} "
+                            f"next_in={r.get('next_tick_in', 0)}s")
+            else:
+                run_log.log("pull", True, f"pulled={len(pulled)} "
+                            f"paused={len(r.get('paused', []))} "
+                            f"retired={len(r.get('retired', []))} "
+                            f"prioritized={r.get('prioritized', 0)} "
+                            f"hot/warm/tail={r.get('tier_hot')}/{r.get('tier_warm')}/"
+                            f"{r.get('tier_tail')} batch={r.get('batch')} "
+                            f"rl={int(bool(r.get('rate_limited')))}"
+                            + (" ⚠️RL_WARN" if r.get("rl_warn") else ""))
             for p in pulled:
                 run_log.log("pull_sub", True, product=p.get("sub", ""),
                             detail=f"new={p.get('new', 0)} fetched={p.get('fetched', 0)} "
