@@ -73,7 +73,7 @@ manifest-src 'self'; upgrade-insecure-requests
 
 ## 4. 无头浏览器实测:我第一轮的 CSP 把 Cloudflare Web Analytics 拦掉了
 
-用 `scripts/csp_browser_check.js`(无头 Chrome + CDP,依赖 `npm i ws`)对 8 个页面做了
+用 `scripts/site-verify/csp_browser_check.js`(无头 Chrome + CDP,依赖 `npm i ws`)对 8 个页面做了
 "改动前 / 改动后" 双跑,第一轮策略下**每个页面都有一条 CSP 违规**:
 
 ```
@@ -121,9 +121,10 @@ app 212、upgrade-success 16、blog 17、对比页 6)/`[data-i18n]` 填充数/pr
    若开, 建议 max-age 与源站一致(15552000), 避免两条 HSTS 头取到不同值。
 4. **未加 `includeSubDomains` / `preload`** —— `mcp.vibedollar.net`、支付相关子域独立演进,
    避免一次误配置把它们永久锁死。将来要加再单独评估。
-5. **公网仍可访问 `blog/reddit-customer-discovery-tools/index.template.html`** —— 它是生成器输入,
-   按 `docs/starter-reprice-runbook-20260910.md` 的口径"不该上站"(同时是重复内容页)。
-   本次只做了外置改造未动可达性,是否 404/加 nginx deny 待主理人定。
+5. ~~公网仍可访问 `blog/reddit-customer-discovery-tools/index.template.html`~~ —— **已解决(2026-09-11 晚)**：
+   nginx 对该路径返回 `410 Gone`，且模板已**移出部署树**至 `templates/competitor-page.template.html`
+   （`gen_competitor_page.py` 默认路径与 `sync_nav.py` 映射同步改），服务器上的旧副本已删除。
+   现在即使没有 nginx 规则也不可能被部署上站。
 
 ## 7. 回滚
 
@@ -151,7 +152,7 @@ sudo nginx -t && sudo systemctl reload nginx
 - `site/deploy/vibedollar.nginx.conf`(5 处 include 替换原先重复的 nosniff/Referrer 两行)
 - `scripts/csp_audit.py`(静态审计: 外部资源/表单/内联块/内联事件/样式)
 - `scripts/csp_externalize_inline.py`(外置改造工具,幂等;`--apply` 落地)
-- `scripts/csp_browser_check.js`(无头 Chrome + CDP 实测: CSP 违规/JS 异常/功能探针;需 `npm i ws`)
+- `scripts/site-verify/`(无头 Chrome + CDP 验证工具组: csp_browser_check / style_snapshot / style_diff / functional_check / qr_check;用法见该目录 README)
 - `site/js/theme-boot.js` 等 18 个外置文件
 
 

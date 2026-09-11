@@ -397,7 +397,7 @@ graph LR
 | 三处 CORS | 白名单精确 `https://vibedollar.net`、`allow_credentials=False`、无 `*`；`mcp_server.py` 不传 `--cors-origins` 走原启动路径（agent 链路零回归）。恶意 Origin preflight 400 且无 ACAO（见上）。 |
 | 前端 api_key | 仅 sessionStorage；无 localStorage/URL/console 泄漏；页面 `no-referrer`；Creem 传 key 走 POST body；完整 key 默认掩码、仅主动点击 Show 展开（T04 新增）。 |
 | XSS | 所有动态 innerHTML 插值均经 `escHtml`；用户可控文本一律 `textContent`。 |
-| qrcode.min.js | 本地文件与官方 jsdelivr `qrcodejs@1.0.0` MD5 一致（`517b55d3688ce9ef1085a3d9632bcb97`）。 |
+| qrcode.min.js | 原为官方 jsdelivr `qrcodejs@1.0.0` 的逐字副本（MD5 `517b55d3688ce9ef1085a3d9632bcb97`）。**2026-09-11 已本地改造**以配合 `style-src 'self'`：表格渲染分支改为 `class="vibe-qr"` + 单元格 `d/l`，动态尺寸/明暗色改用容器 CSS 变量（CSSOM 注入）。**MD5 已与上游不同**，将来升级该库需重新打此补丁 —— 见 `docs/security-headers-hsts-csp-20260911.md` §10。 |
 | 无注入 | account.js / mcp-client.js 无 eval / new Function / document.write / 内联脚本注入。 |
 | **风险 R1（不改）** | `vibe_register` 无服务端频控：对任意**未注册**邮箱可反复调用 → 验证码/邮件轰炸。前端 60s 冷却仅约束 UI，恶意者可绕过。建议（后续独立处理）：服务端加 per-email 发送冷却（如 60s/次、10min≤3 次）+ IP 维度限速；Gmail 归一化已防批量别名。**按约束未改业务逻辑。** |
 | 风险 R2（低） | `allow_headers=["*"]` 与 `allow_credentials=False` 组合无凭据风险（CORS 不阻止请求发送，只限制读取），保留。 |

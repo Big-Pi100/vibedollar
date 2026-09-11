@@ -88,6 +88,12 @@ cron 06:00 marketing_flow.py → content_publisher.py(人工审批后 --publish)
 的输入模板, 按 `docs/starter-reprice-runbook-20260910.md` 的口径"不该上站", 但一直公网可达
 (重复内容页 + 模板外泄)。新增 nginx 规则:
 
+> 2026-09-11 晚更新: 除了下面的 410 规则, 模板本身已**移出部署树**到
+> `templates/competitor-page.template.html`（生成器默认路径、`sync_nav.py` 映射同步改），
+> 服务器上的旧副本与它那份冗余 i18n JS 已删除。验证: 重新生成该对比页, 内容与线上**逐字一致**
+> （只有行尾差异, 因本机 git `autocrlf` 与生成器文本模式写入的差别）；`/blog/…/` 200、
+> `index.template.html` 410、冗余 `i18n-…-template.js` 404。
+
 ```nginx
 location ~* /index\.template\.html$ { return 410; }
 ```

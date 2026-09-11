@@ -263,7 +263,7 @@ curl -s https://vibedollar.net/pricing.html?v=after | grep -c 'claimed leads'   
 | 路径 | 仓库 `site/**` → `/opt/vibedollar/site`（nginx root，已核 `sites-enabled/vibedollar:9`） |
 | 方式 | `scripts/deploy_site.sh`（逐文件 scp + 备份 + md5 双端校验 + 公网冒烟） |
 | 备份 | `/opt/vibedollar-ops/backups/site.bak_20260910_231153.tar.gz` |
-| 文件数 | 20（index/pricing/about/account/app/upgrade-success/terms/llms.txt + js/app.js·app-texts.js·account.js·i18n.js + 8 个 blog 页；**不含** `index.template.html` —— 那是生成器输入，不该上站） |
+| 文件数 | 20（index/pricing/about/account/app/upgrade-success/terms/llms.txt + js/app.js·app-texts.js·account.js·i18n.js + 8 个 blog 页；**不含** `index.template.html` —— 那是生成器输入，不该上站）<br>2026-09-11 更新：该模板已**移出部署树**至 `templates/competitor-page.template.html`（`gen_competitor_page.py` 默认路径与 `sync_nav.py` 映射同步改），并保留 nginx `*.template.html → 410` 兜底 |
 | 校验 | 20/20 md5 一致；首页 title 冒烟通过；pricing 口径断言（含 `$19`）通过 |
 | 线上核对 | 10 个页面逐项断言全 OK；16 页陈旧措辞扫描 **零命中**（`Candidates are free` / `pay only when` / `$0.05` / `800 leads` / `¥280.8` / `60-120 req/min` / `470+` / `knowledge/cases` 全部消失） |
 | 价格展示 | `$19` · `$5 per 1,000` · `5,000 claimed leads` · `1,000 leads / day` · `¥136.8` · Pro `$79`/`30,000`/`$3.50`/`3,000/day`/`¥568.8` 全部 present |

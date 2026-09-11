@@ -6,7 +6,7 @@
 
 用法:
   python gen_competitor_page.py [--data data/competitor-tools.json]
-                                 [--template site/blog/reddit-customer-discovery-tools/index.template.html]
+                                 [--template templates/competitor-page.template.html]
                                  [--out site/blog/reddit-customer-discovery-tools/index.html]
 """
 import argparse
@@ -57,7 +57,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="竞品对比页生成器 (数据源化)")
     ap.add_argument("--data", default=os.path.join(ROOT, "data", "competitor-tools.json"))
     ap.add_argument("--template", default=os.path.join(
-        ROOT, "site", "blog", "reddit-customer-discovery-tools", "index.template.html"))
+        ROOT, "templates", "competitor-page.template.html"))
     ap.add_argument("--out", default=os.path.join(
         ROOT, "site", "blog", "reddit-customer-discovery-tools", "index.html"))
     args = ap.parse_args()

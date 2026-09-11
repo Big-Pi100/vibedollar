@@ -32,7 +32,7 @@ ACTIVE = {
 for f in glob.glob('site/blog/*/index.html'):
     ACTIVE[f] = '/blog/'
 # blog 生成模板
-ACTIVE['site/blog/reddit-customer-discovery-tools/index.template.html'] = '/blog/'
+ACTIVE['templates/competitor-page.template.html'] = '/blog/'  # 2026-09-11: 模板移出部署树
 # 排序保证稳定
 FILES = sorted(ACTIVE.keys())
 
