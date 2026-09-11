@@ -110,11 +110,15 @@ app 212、upgrade-success 16、blog 17、对比页 6)/`[data-i18n]` 填充数/pr
    远低于脚本(不能直接执行代码,但可做 UI 伪装/数据外泄)。要收紧得把这些也外置,属独立任务。
 2. **`connect-src` 放行 `https:`** —— 因为 App 工作台允许用户填自定义 LLM Base URL。这是产品
    功能决定的取舍,不是疏漏。
-3. **HSTS 由 origin 下发** —— 本站 TLS 由 Cloudflare 终结,源站只监听 80;浏览器看到的是
-   origin 的响应头(CF 透传),所以 HSTS 生效。但 `http://vibedollar.net/` 目前**仍返回 200**
-   (Cloudflare "Always Use HTTPS" 未开),首次用 http 访问的用户拿不到 HSTS 保护。
-   建议主理人在 Cloudflare 打开 `SSL/TLS → Edge Certificates → Always Use HTTPS`;
-   若要更彻底,再开 CF 的 HSTS。
+3. **HSTS 由 origin 下发 + Cloudflare Always Use HTTPS 已开(2026-09-11 主理人操作)** ——
+   本站 TLS 由 Cloudflare 终结,源站只监听 80;浏览器看到的是 origin 的响应头(CF 透传),
+   所以 HSTS 生效。实测(开 Always Use HTTPS 后): `http://vibedollar.net/` → 301
+   `https://vibedollar.net/`(1 跳; `/pricing.html`、`www.` 变体也都保留路径),而直接请求源站
+   (80 端口 + Host 头)返回 **200 而非重定向** → **不会出现 CF 提示的 ERR_TOO_MANY_REDIRECTS**;
+   https 侧 200 且 HSTS/CSP/XFO 全在。站点内容里无残留 `http://vibedollar.net` 引用
+   (sitemap 中唯一的 `http://` 是 XML 命名空间)。
+   可选加固: 也可在 CF 侧再开 HSTS(`SSL/TLS → Edge Certificates → HSTS`)获得 CDN 层覆盖;
+   若开, 建议 max-age 与源站一致(15552000), 避免两条 HSTS 头取到不同值。
 4. **未加 `includeSubDomains` / `preload`** —— `mcp.vibedollar.net`、支付相关子域独立演进,
    避免一次误配置把它们永久锁死。将来要加再单独评估。
 5. **公网仍可访问 `blog/reddit-customer-discovery-tools/index.template.html`** —— 它是生成器输入,
