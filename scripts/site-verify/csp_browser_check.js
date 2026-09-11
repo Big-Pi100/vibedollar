@@ -9,9 +9,10 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const WebSocket = require(path.join(__dirname, 'node_modules', 'ws'));
+const { freePort, watchdog } = require(path.join(__dirname, '_util.js'));
 
 const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-const PORT = 9333;
+let PORT = 0;   // 运行时取空闲端口（见 _util.freePort）
 const USER_DIR = path.join(__dirname, 'chrome-profile');
 
 const PROBE = `JSON.stringify({
@@ -117,6 +118,7 @@ async function checkUrl(url) {
   const out = process.argv[2];
   const urls = process.argv.slice(3);
   fs.rmSync(USER_DIR, { recursive: true, force: true });
+  PORT = await freePort();
   const chrome = spawn(CHROME, [
     '--headless=new',
     '--disable-gpu',
@@ -127,6 +129,7 @@ async function checkUrl(url) {
     '--window-size=1280,900',
     'about:blank',
   ], { stdio: 'ignore' });
+  watchdog(180000, chrome, 'csp_browser_check');
 
   const results = [];
   try {

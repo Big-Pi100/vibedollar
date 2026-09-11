@@ -1,0 +1,138 @@
+[
+ {
+  "url": "https://vibedollar.net/",
+  "violations": [],
+  "exceptions": [],
+  "consoleErrors": [],
+  "failedRequests": [],
+  "probes": {
+   "lang": null,
+   "theme": "midnight",
+   "vibeLang": "undefined",
+   "vibeTheme": "object",
+   "langKeys": -1,
+   "i18nTotal": 78,
+   "i18nFilled": 78,
+   "langBtns": 0,
+   "panes": [],
+   "scripts": [
+    "/js/theme-boot.js?v=20260911c",
+    "[inline]",
+    "[inline]",
+    "[inline]",
+    "/js/theme.js?v=20260905",
+    "/js/lang.js?v=20260910"
+   ]
+  }
+ },
+ {
+  "url": "https://vibedollar.net/pricing.html",
+  "violations": [],
+  "exceptions": [],
+  "consoleErrors": [],
+  "failedRequests": [],
+  "probes": {
+   "lang": "zh",
+   "theme": "midnight",
+   "vibeLang": "object",
+   "vibeTheme": "object",
+   "langKeys": -1,
+   "i18nTotal": 23,
+   "i18nFilled": 23,
+   "langBtns": 0,
+   "panes": [
+    "",
+    ""
+   ],
+   "scripts": [
+    "/js/theme-boot.js?v=20260911c",
+    "[inline]",
+    "/js/pricing-inline1.js?v=20260911c",
+    "/js/theme.js?v=20260905",
+    "/js/lang.js?v=20260910",
+    "/js/i18n-pricing.js?v=20260911c"
+   ]
+  }
+ },
+ {
+  "url": "https://vibedollar.net/account.html",
+  "violations": [],
+  "exceptions": [],
+  "consoleErrors": [],
+  "failedRequests": [],
+  "probes": {
+   "lang": null,
+   "theme": "midnight",
+   "vibeLang": "undefined",
+   "vibeTheme": "undefined",
+   "langKeys": -1,
+   "i18nTotal": 40,
+   "i18nFilled": 40,
+   "langBtns": 0,
+   "panes": [],
+   "scripts": [
+    "/js/theme-boot.js?v=20260911c",
+    "/js/qrcode.min.js?v=20260911e",
+    "/js/mcp-client.js?v=20260830d"
+   ]
+  }
+ },
+ {
+  "url": "https://vibedollar.net/app.html",
+  "violations": [],
+  "exceptions": [],
+  "consoleErrors": [],
+  "failedRequests": [],
+  "probes": {
+   "lang": null,
+   "theme": "midnight",
+   "vibeLang": "undefined",
+   "vibeTheme": "undefined",
+   "langKeys": -1,
+   "i18nTotal": 28,
+   "i18nFilled": 26,
+   "langBtns": 0,
+   "panes": [],
+   "scripts": [
+    "/js/theme-boot.js?v=20260911c",
+    "/cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js"
+   ]
+  }
+ },
+ {
+  "url": "https://vibedollar.net/blog/",
+  "violations": [],
+  "exceptions": [],
+  "consoleErrors": [],
+  "failedRequests": [],
+  "probes": {
+   "lang": "zh",
+   "theme": "midnight",
+   "vibeLang": "object",
+   "vibeTheme": "object",
+   "langKeys": 17,
+   "i18nTotal": 18,
+   "i18nFilled": 18,
+   "langBtns": 2,
+   "panes": [],
+   "scripts": [
+    "/js/theme-boot.js?v=20260911c",
+    "[inline]",
+    "/js/theme.js?v=20260905",
+    "/js/lang.js?v=20260910",
+    "/js/i18n-blog.js?v=20260911c",
+    "https://static.cloudflareinsights.com/beacon.min.js/v31edd6df95cf4e85bb4c19e7a9bdbcba1788362987495"
+   ]
+  }
+ },
+ {
+  "url": "https://vibedollar.net/blog/reddit-customer-discovery-tools/",
+  "violations": [],
+  "exceptions": [],
+  "consoleErrors": [],
+  "failedRequests": [],
+  "probes": {
+   "error": "SyntaxError: Unexpected token u in JSON at position 0"
+  }
+ }
+]

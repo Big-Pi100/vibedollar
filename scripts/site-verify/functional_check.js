@@ -12,9 +12,10 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const WebSocket = require(path.join(__dirname, 'node_modules', 'ws'));
+const { freePort, watchdog } = require(path.join(__dirname, '_util.js'));
 
 const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-const PORT = 9340;
+let PORT = 0;   // 运行时取空闲端口（见 _util.freePort）
 const USER_DIR = path.join(__dirname, 'chrome-profile-func');
 const KEY = process.argv[2] ? fs.readFileSync(process.argv[2], 'utf-8').trim() : '';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -60,7 +61,9 @@ function check(name, ok, detail) { results.push({ name, ok: !!ok, detail }); con
 
 (async () => {
   fs.rmSync(USER_DIR, { recursive: true, force: true });
+  PORT = await freePort();
   const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', '--remote-debugging-port=' + PORT, '--user-data-dir=' + USER_DIR, '--window-size=1280,1000', 'about:blank'], { stdio: 'ignore' });
+  watchdog(180000, chrome, 'functional_check');
   try {
     for (let i = 0; i < 40; i++) { try { await httpJson('/json/version'); break; } catch (e) { await sleep(250); } }
 

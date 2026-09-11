@@ -11,9 +11,10 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const WebSocket = require(path.join(__dirname, 'node_modules', 'ws'));
+const { freePort, watchdog } = require(path.join(__dirname, '_util.js'));
 
 const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-const PORT = 9337;
+let PORT = 0;   // 运行时取空闲端口（见 _util.freePort）
 const USER_DIR = path.join(__dirname, 'chrome-profile-qr2');
 const args = process.argv.slice(2);
 const FORCE_TABLE = args.includes('--force-table');
@@ -37,8 +38,10 @@ function httpJson(p, method) {
 
 (async () => {
   fs.rmSync(USER_DIR, { recursive: true, force: true });
+  PORT = await freePort();
   const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run',
     '--remote-debugging-port=' + PORT, '--user-data-dir=' + USER_DIR, '--window-size=1280,1200', 'about:blank'], { stdio: 'ignore' });
+  watchdog(180000, chrome, 'qr_check');
   const out = { payload: PAYLOAD, page: PAGE, renderer: FORCE_TABLE ? 'table(forced)' : 'canvas(default)' };
   try {
     for (let i = 0; i < 40; i++) { try { await httpJson('/json/version'); break; } catch (e) { await sleep(250); } }

@@ -47,6 +47,9 @@ node qr_check.js "weixin://wxpay/bizpayurl?pr=TEST" https://vibedollar.net/accou
 
 ## 注意
 
+- 脚本会**自动取空闲调试端口**，并有 **180s 硬超时**（`_util.js`）。此前用固定端口 9333-9341：
+  上一次异常退出残留的 Chrome 占着端口时，下一次会卡在等 DevTools 上直到外层超时 ——
+  看起来像"功能测试挂了"，实际是端口冲突。现在冲突会自己绕开，真卡住会打印 `[TIMEOUT]` 并以 1 退出。
 - 快照对比要**等字体加载**（脚本已处理）；否则 webfont/回退字体切换会让文本宽度抖动，看起来像回归。
 - 页面里有异步内容（余额、订阅列表），所以先跑一次"改动前"再跑"改动后"、且都等同等时间，才可比。
 - 改完 JS/CSS 记得 **`?v=` 要跟着变**（`scripts/check_asset_versions.py` 会拦），否则 Cloudflare
