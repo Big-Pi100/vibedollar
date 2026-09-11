@@ -26,6 +26,8 @@ Chrome 路径写在各脚本顶部的 `CHROME` 常量里（默认 Windows 的
 | `style_snapshot.js <out.json> <url…>` | 逐元素抓计算样式（40 项属性）快照；会把语言钉死为 `en` 并等 `document.fonts.ready`，保证可比较 |
 | `style_diff.js <before.json> <after.json>` | 比较两份快照：忽略 class 字段（改造本身会改 class），只比 标签+id+计算值 |
 | `functional_check.js <apiKeyFile>` | 交互回归：定价 Global/China 切换、app 认证侧栏可见、account 带真 key 显示账户面板、upgrade-success 徽章 |
+| **`app_ui_check.js [url]`** | **app 端 UI 回归（打桩 MCP 客户端，2026-09-11）**：不需要真 key、不花额度、不碰生产 —— 桩掉 `window.McpClient` 后走真实登录流程，断言 ① 打开订阅默认落「待评分」② 搜索面为空时阻断原因可见 ③ 按简介搜索出结果（含简介/体量占位）④ 加/删搜索面 ⑤ 有未标记判定时禁止再领 ⑥ 提交判定发出 ⑦ 0 JS 异常。前置：本地静态服务（`cd site && python -m http.server 8899`） |
+| **`find_unfilled_i18n.js <url>`** | **找出 `data-i18n` 占位没被填上的元素**（语言系统只填有定义的键）—— 比只看"填充数/总数"更能定位缺哪个键 |
 | `qr_check.js <payload> [url] [--force-table]` | 渲染二维码并截图（canvas 与表格两条渲染路径）；截图用 OpenCV 反解，必须与原串一致 |
 
 ## 典型用法（改站前后各跑一遍）

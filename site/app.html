@@ -9,7 +9,7 @@
 <meta name="referrer" content="no-referrer">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="stylesheet" href="/css/vibe.css?v=20260911e">
-<link rel="stylesheet" href="/css/page-app.css?v=20260911g">
+<link rel="stylesheet" href="/css/page-app.css?v=20260911h">
 <link rel="stylesheet" href="/css/utilities.css?v=20260911h">
 </head>
 <body>
@@ -171,6 +171,20 @@
           <b id="kwmgrSubTitle">Sub sources</b>
         </div>
         <div class="kwmgr-table-wrap" id="kwmgrSubList"></div>
+        <!-- 搜索面 = sub 清单 (2026-09-11 §14: v2.2 匹配只在此清单内, 为空则永不产出候选) -->
+        <div class="pane-hd u-margin-top-22px">
+          <b id="sfTitle" data-i18n="sf.title">搜索面（Sub 清单）</b>
+          <span class="row u-margin-0">
+            <button class="btn sm" id="sfRefresh" title="Refresh">↻</button>
+          </span>
+        </div>
+        <div class="subface-note" id="sfNote"></div>
+        <div class="kwmgr-table-wrap" id="sfList"></div>
+        <div class="row subface-search">
+          <input type="text" id="sfQ" class="u-max-width-320px" placeholder="search subs by name or description…">
+          <button class="btn sm" id="sfGo" data-i18n="sf.search">Search</button>
+        </div>
+        <div class="kwmgr-table-wrap" id="sfResults"></div>
       </div>
       <!-- 供需判定口径 (per 订阅 — tab 内容; 人工调整, 与 agent 共用) -->
       <div id="sd-pane" class="wb-pane">
@@ -238,11 +252,11 @@
   <div class="dbody" id="dBody"></div>
 </aside>
 
-<script src="/js/app-texts.js?v=20260911b"></script>
+<script src="/js/app-texts.js?v=20260911c"></script>
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830d"></script>
-<script src="/js/app.js?v=20260911j"></script>
+<script src="/js/app.js?v=20260911l"></script>
 <script src="/js/app-inline1.js?v=20260911c"></script>
 </body>
 </html>

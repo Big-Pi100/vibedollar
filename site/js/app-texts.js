@@ -198,7 +198,33 @@ window.VibeLangTexts = {
   'sd.prodLbl': { zh: "产品描述（完整）", en: "Product description (full)" },
   'sd.hint': { zh: "这四段是**判定口径**：你的 agent 评分时按它判，你手动判定时也按它判。改完保存，双方下次都用新口径。", en: "These four fields are the **judgement scope**: your agent scores against them, and so do you when judging by hand. Save, and both ends use the new scope next time." },
 
-  // ── 2026-09-11 新建订阅后续 ──
-  'sub.createdNext': { zh: "订阅已建 — 词表/供需还是空的：让你的 agent 补齐，或在「词表 / Sub」「供需」两个 tab 里手动填。", en: "Subscription created — keywords and supply/demand are still empty: let your agent fill them, or edit them by hand in the Keywords / Supply-demand tabs." },
+  // ── 2026-09-11 新建订阅后续（三步清单）──
+  'sub.createdNext': { zh: "订阅已建，还差三步才有候选：① 加词表（让 agent 补或手动加）② 在「词表 / Sub」→ 搜索面里加 sub —— 清单为空永远不会匹配到 ③ 稍后看订阅的运行时间确认已开始匹配。", en: "Subscription created — three steps before candidates appear: (1) add keywords (agent or manual), (2) add subs under Keywords / Subs → Search face — an empty list never matches, (3) check the subscription's last-run time to confirm matching started." },
 
+  // ── 2026-09-11 §14 搜索面（Sub 清单）—— v2.2 匹配只在此清单内 ──
+  'sf.title': { zh: "搜索面（Sub 清单）", en: "Search face (sub list)" },
+  'sf.search': { zh: "搜索", en: "Search" },
+  'sf.ph': { zh: "按 sub 名称或简介搜索…", en: "search subs by name or description…" },
+  'sf.sub': { zh: "Sub", en: "Sub" },
+  'sf.status': { zh: "状态", en: "Status" },
+  'sf.desc': { zh: "简介", en: "Description" },
+  'sf.volume': { zh: "近90天帖", en: "posts/90d" },
+  'sf.inPool': { zh: "库内可搜", en: "searchable" },
+  'sf.needsPull': { zh: "需取货", en: "needs pull" },
+  'sf.queued': { zh: "排队中", en: "queued" },
+  'sf.fetching': { zh: "取货中", en: "fetching" },
+  'sf.fetched': { zh: "已入库", en: "fetched" },
+  'sf.failed': { zh: "取货失败", en: "pull failed" },
+  'sf.noteHas': { zh: "匹配只在这些 sub 的语料内进行 —— 想扩大召回就来这里加 sub。", en: "Matching runs only inside these subs' corpus — add subs here to widen recall." },
+  'sf.noteEmpty': { zh: "⚠ 清单为空 = 永远不会有候选（v2.2 匹配只在清单内）。用下面的搜索框找到你的目标 sub 并加入。", en: "⚠ An empty list means no candidates ever (v2.2 matches only inside the list). Use the search box below to find and add your target subs." },
+  'sf.needsPullNote': { zh: "{n} 个 sub 不在拉取池 —— 加入后服务器会批量取货（大 sub 约 9 分钟），取完即可搜。", en: "{n} sub(s) are not in the pull pool — the server bulk-fetches them after adding (a large sub takes ~9 min), then they are searchable." },
+  'sf.noResult': { zh: "没有匹配的 sub —— 换个词试试（简介里的词更好命中）。", en: "No matching subs — try another term (words from the description match best)." },
+  'sf.resultHead': { zh: "匹配 {total} 个，显示前 {n} 个", en: "{total} matches, showing {n}" },
+  'sf.listed': { zh: "已被订阅引用", en: "in use" },
+  'sf.volUnmeasuredTip': { zh: "体量未实测（posts_90d 尚未回填）—— 不要用 catalog 的累计帖数当 90 天体量", en: "volume not measured yet (posts_90d not backfilled) — do not read the catalog's cumulative count as 90-day volume" },
+  'sf.added': { zh: "已加入搜索面: {sub}", en: "Added to search face: {sub}" },
+  'sf.removed': { zh: "已从搜索面移除: {sub}", en: "Removed from search face: {sub}" },
+  'sf.blockNoFace': { zh: "搜索面为空 —— 到「词表 / Sub」→ 搜索面里加 sub，否则永远不会有候选。", en: "Search face is empty — add subs under Keywords / Subs → Search face, or no candidates will ever appear." },
+  'sf.blockNoKw': { zh: "词表为空 —— 匹配需要 active 词；让你的 agent 补词，或在「词表 / Sub」里手动加。", en: "Keyword list is empty — matching needs active keywords; let your agent add them, or add some under Keywords / Subs." },
+  'pend.gateMarked': { zh: "先提交已标记的 {n} 条判定，再领取下一批（避免未评定条目把两端都拖住）。", en: "Submit the {n} marked verdict(s) first, then claim the next batch (unjudged claims hold both ends up)." },
 };

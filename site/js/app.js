@@ -27,6 +27,7 @@
   var state = {
     apiKey: '',
     pending: {},         // [subId] -> {leads:[…待判定], marks:{id:{verdict,reason}}} (人工判定草稿)
+    sfCache: {},         // [subId] -> {ok, data, at} — 搜索面(sub 清单)缓存 (§14)
     balance: null,
     subs: [],
     subTimer: null,
@@ -902,6 +903,158 @@
     updateWbTabCounts();
   }
 
+  // ── 搜索面（Sub 清单）2026-09-11 §14 ─────────────────────────────
+  // v2.2 起 product_match **只在该订阅的 sub 清单内匹配**; 清单为空 → 永不产出候选
+  // (product_match.py:267 直接返回 matched=0)。app 以前只能管词表, 于是"建了订阅也
+  // 没货"。这里补齐: 看清单 / 按**名称或简介**搜索目录 (vibe_sub_search) /
+  // 加删 (vibe_sub_list_update)。
+  async function loadSubFace(sid, force) {
+    sid = sid || (state.curSub && state.curSub.id) || 0;
+    if (!sid) return null;
+    var ce = state.sfCache[sid];
+    if (!force && ce && ce.ok && (Date.now() - ce.at < 60000)) return ce;
+    var r = null;
+    try {
+      r = await call('vibe_sub_list_update', {
+        subscription_id: sid, subs: [], mode: 'list' });
+    } catch (e) { r = null; }
+    if (state.curSub && state.curSub.id !== sid) return r;   // 订阅切换守卫
+    if (r && r.ok) state.sfCache[sid] = { ok: true, data: r, at: Date.now() };
+    return r;
+  }
+  function sfStatusTxt(it) {
+    if (it.status === 'in_pool') return T('sf.inPool');
+    var ps = it.pull_state || 'queued';
+    if (ps === 'fetching') return T('sf.fetching');
+    if (ps === 'fetched') return T('sf.fetched') + (it.pull_posts ? ' +' + it.pull_posts : '');
+    if (ps === 'failed') return T('sf.failed');
+    return T('sf.queued');
+  }
+  function sfStatusCls(it) {
+    if (it.status === 'in_pool') return 'ok';
+    var ps = it.pull_state || 'queued';
+    if (ps === 'fetched') return 'ok';
+    if (ps === 'failed') return 'err';
+    return 'warn';
+  }
+  function renderSubFace() {
+    var list = $('sfList'), note = $('sfNote');
+    if (!list) return;
+    var s = state.curSub;
+    if (!s) { list.innerHTML = ''; if (note) note.textContent = ''; return; }
+    var ce = state.sfCache[s.id];
+    var items = (ce && ce.ok && ce.data && ce.data.subs) || null;
+    var t = $('sfTitle');
+    if (t) {
+      var prod = String(s.product || '').slice(0, 24);
+      t.textContent = (prod ? '[' + prod + '…] ' : '') + T('sf.title') +
+        (items ? ' (' + items.length + ')' : '');
+    }
+    var q = $('sfQ');
+    if (q && !q.placeholder) q.placeholder = T('sf.ph');
+    if (!items) {
+      list.innerHTML = '<div class="kwmgr-empty">' + esc(T('common.loading')) + '</div>';
+      return;
+    }
+    if (note) {
+      note.textContent = items.length ? T('sf.noteHas') : T('sf.noteEmpty');
+      note.className = 'subface-note' + (items.length ? '' : ' warn');
+    }
+    if (!items.length) { list.innerHTML = ''; return; }
+    var nNeeds = items.filter(function (x) { return x.status !== 'in_pool'; }).length;
+    list.innerHTML = '<table class="kwmgr-table"><thead><tr>' +
+      '<th>' + esc(T('sf.sub')) + '</th><th>' + esc(T('sf.status')) + '</th>' +
+      '<th></th></tr></thead><tbody>' +
+      items.map(function (it) {
+        return '<tr><td class="kw-txt"><span class="kw-t">' + esc(it.sub) + '</span></td>' +
+          '<td><span class="st-kw ' + sfStatusCls(it) + '">' + esc(sfStatusTxt(it)) + '</span></td>' +
+          '<td><button class="btn ghost danger sm sf-del" data-sub="' +
+          esc(it.sub) + '">✕</button></td></tr>';
+      }).join('') + '</tbody></table>' +
+      (nNeeds ? '<div class="kwmgr-empty">' + esc(T('sf.needsPullNote', { n: nNeeds })) + '</div>' : '');
+  }
+  function renderSfResults(r) {
+    var el = $('sfResults');
+    if (!el) return;
+    if (!r) { el.innerHTML = ''; return; }
+    if (!r.ok) {
+      el.innerHTML = '<div class="kwmgr-empty">' +
+        esc(r.error || r.error_en || T('common.error')) + '</div>';
+      return;
+    }
+    var items = r.items || [];
+    if (!items.length) {
+      el.innerHTML = '<div class="kwmgr-empty">' + esc(T('sf.noResult')) + '</div>';
+      return;
+    }
+    var cur = {};
+    var ce = state.curSub && state.sfCache[state.curSub.id];
+    if (ce && ce.ok && ce.data) {
+      (ce.data.subs || []).forEach(function (x) { cur[String(x.sub).toLowerCase()] = true; });
+    }
+    el.innerHTML = '<div class="kwmgr-empty">' +
+      esc(T('sf.resultHead', { n: items.length, total: r.total })) + '</div>' +
+      '<table class="kwmgr-table"><thead><tr>' +
+      '<th>' + esc(T('sf.sub')) + '</th><th>' + esc(T('sf.desc')) + '</th>' +
+      '<th>subs</th><th>' + esc(T('sf.volume')) + '</th>' +
+      '<th>' + esc(T('sf.status')) + '</th><th></th></tr></thead><tbody>' +
+      items.map(function (it) {
+        var iscur = cur[String(it.sub).toLowerCase()];
+        var vol = it.volume_measured
+          ? String(it.posts_90d || 0)
+          : '<span class="avg-neg" title="' + esc(T('sf.volUnmeasuredTip')) + '">?</span>';
+        return '<tr><td class="kw-txt"><span class="kw-t">' + esc(it.sub) + '</span>' +
+          (it.listed ? ' <span class="src-manual">' + esc(T('sf.listed')) + '</span>' : '') +
+          '</td>' +
+          '<td class="sf-desc">' + esc(String(it.description || '').slice(0, 120)) + '</td>' +
+          '<td class="num">' + (it.subscribers || 0) + '</td>' +
+          '<td class="num">' + vol + '</td>' +
+          '<td>' + (it.stock === 'in_pool'
+            ? '<span class="st-kw ok">' + esc(T('sf.inPool')) + '</span>'
+            : '<span class="st-kw warn">' + esc(T('sf.needsPull')) + '</span>') + '</td>' +
+          '<td>' + (iscur
+            ? '<button class="btn ghost danger sm sf-del" data-sub="' + esc(it.sub) + '">✕</button>'
+            : '<button class="btn ok sm sf-add" data-sub="' + esc(it.sub) + '">＋</button>') +
+          '</td></tr>';
+      }).join('') + '</tbody></table>';
+  }
+  async function sfSearch() {
+    var q = $('sfQ');
+    var el = $('sfResults');
+    if (!el) return;
+    var query = (q && q.value || '').trim();
+    if (!query) { el.innerHTML = ''; return; }
+    el.innerHTML = '<div class="kwmgr-empty">' + esc(T('common.loading')) + '</div>';
+    var r = null;
+    try {
+      r = await call('vibe_sub_search', { query: query, limit: 20, sort: 'subscribers' });
+    } catch (e) { r = { ok: false, error: (e && e.message) || '' }; }
+    renderSfResults(r);
+  }
+  async function sfModify(sub, mode) {
+    var s = state.curSub;
+    if (!s) return;
+    try {
+      var r = await call('vibe_sub_list_update', {
+        subscription_id: s.id, subs: [sub], mode: mode });
+      if (r && r.ok) {
+        toast(mode === 'add' ? T('sf.added', { sub: sub }) : T('sf.removed', { sub: sub }), 'ok');
+        await loadSubFace(s.id, true);
+        renderSubFace();
+        if (mode === 'add') {
+          var qq = ($('sfQ') && $('sfQ').value || '').trim() || sub;
+          var rr = await call('vibe_sub_search', { query: qq, limit: 20 });
+          renderSfResults(rr);
+        }
+        renderPendingPane();   // 搜索面变了 → 阻断原因可能也变
+      } else {
+        toast((r && (r.error || r.error_en)) || T('common.error'), 'err');
+      }
+    } catch (e) {
+      toast((e && e.message) || T('common.error'), 'err');
+    }
+  }
+
   // ── 词表 / Sub 命中管理 (2026-09-08: tab 内容 — 无弹卡) ──
   // 2026-09-06 A: 词表缓存失效 (增删词/扩词后调用 — 下次渲染重拉)
   function kwCacheDrop(sid) {
@@ -911,6 +1064,10 @@
   async function renderKwMgr() {
     var s = state.curSub;
     if (!s) return;
+    // 2026-09-11 §14: 搜索面与词表同 tab — 一并渲染 (各自有 60s 缓存)
+    loadSubFace(s.id).then(function () {
+      if (state.curSub && state.curSub.id === s.id) renderSubFace();
+    });
     // 2026-09-06 A: 词表 tab 缓存命中即渲染 (零 MCP — 不再每次激活拉 2 次);
     // 首次/缓存失效/手动刷新才拉
     var ce = state.kwCache && state.kwCache[s.id];
@@ -1360,7 +1517,7 @@
   var PEND_SCORE_REL = 60;     // 人判"相关"
   var PEND_SCORE_IRR = 1;      // 人判"无关"
   var PEND_BODY_KEEP = 20000;  // 本地留存正文上限 (判定够用 + 防 sessionStorage 撑爆)
-  var PEND_CLAIM_N = 20;       // 每次手动领取条数 (与 LEADS_PAGE 一致)
+  var PEND_CLAIM_N = 5;        // 单次手动领取条数 (§13.5: 小批量, 防"领了不判"拖住 agent)
 
   function pendKey() { return PEND_KEY_PREFIX + (state.apiKey || ''); }
   function pendAll() {
@@ -1482,6 +1639,36 @@
     el.className = 'msg' + (isErr ? ' err' : ' ok');
   }
 
+  // 阻断原因 (§14.3): "为什么现在没有候选" —— 服务端已返回原因, app 以前没展示。
+  // 依据搜索面是否为空 + 词表是否有 active 词 (两者缓存已在, 不额外发请求)。
+  function blockReason(sid) {
+    var sf = state.sfCache[sid];
+    if (sf && sf.ok && sf.data && !((sf.data.subs || []).length)) return T('sf.blockNoFace');
+    var kwR = (state.kwLite && state.kwLite[sid]) ||
+      (state.kwCache[sid] && state.kwCache[sid].ok ? state.kwCache[sid].kw : null);
+    if (kwR && kwR.ok) {
+      var rows = (kwR.data && kwR.data.keywords) || [];
+      var act = rows.filter(function (x) { return (x.status || 'active') === 'active'; }).length;
+      if (!act) return T('sf.blockNoKw');
+    }
+    return '';
+  }
+  // 待评分空态需要"为什么没货"的解释 → 这时才拉搜索面 (1 次调用, 60s 缓存)。
+  // 有货要判时不拉 —— free 档服务端只有 5 请求/60s, 打开订阅的调用越少越好。
+  function warmPaneCaches(sid) {
+    if (state.sfLoading && state.sfLoading[sid]) return;
+    var ce = state.sfCache[sid];
+    if (ce && ce.ok && (Date.now() - ce.at < 60000)) return;
+    if (!state.sfLoading) state.sfLoading = {};
+    state.sfLoading[sid] = true;
+    loadSubFace(sid).then(function () {
+      if (state.sfLoading) state.sfLoading[sid] = false;
+      if (state.curSub && state.curSub.id === sid) { renderSubFace(); renderPendingPane(); }
+    }).catch(function () {
+      if (state.sfLoading) state.sfLoading[sid] = false;
+    });
+  }
+
   function pendRowHtml(l, mark) {
     var v = mark && mark.verdict;
     var body = String(l.body || '');
@@ -1547,9 +1734,14 @@
     html += '<div class="msg" id="pend-msg"></div>';
 
     if (!leads.length) {
+      var why = blockReason(s.id);
+      // 没有解释时才去取搜索面 (1 次调用, 见 warmPaneCaches)
+      if (!why && !(state.sfCache[s.id] && state.sfCache[s.id].ok)) warmPaneCaches(s.id);
       html += '<div class="empty"><div class="empty-ico">＋</div>' +
         '<b>' + esc(T('pend.emptyT')) + '</b>' +
-        '<div class="u-font-size-20bd8c">' + esc(T('pend.emptyB')) + '</div></div>';
+        '<div class="u-font-size-20bd8c">' + esc(T('pend.emptyB')) + '</div>' +
+        (why ? '<div class="pend-why">⚠ ' + esc(why) + '</div>' : '') +
+        '</div>';
     } else {
       html += '<div class="pend-list">';
       leads.forEach(function (l) { html += pendRowHtml(l, marks[l.id]); });
@@ -1595,6 +1787,12 @@
   async function pendClaimClick() {
     var s = state.curSub;
     if (!s) return;
+    // §13.5 客户端闸门: 手上还有未提交的判定 → 先提交再领 (否则两端都被 pending 拖住)
+    var markedN = pendMarkedCount(s.id);
+    if (markedN > 0) {
+      pendMsg(T('pend.gateMarked', { n: markedN }), true);
+      return;
+    }
     var b = state.balance || {};
     var cq = b.claim_quota || {};
     var msg = T('pend.confirm', {
@@ -2273,14 +2471,41 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') closeDrawer();
     });
-    // 工作台四 tab (静态 DOM, 绑一次 — 2026-09-08)
+    // 工作台五 tab (静态 DOM, 绑一次 — 2026-09-11 增 pending)
     var tabDefs = [
-      ['wbTabRelated', 'related'], ['wbTabRecycle', 'recycle'],
-      ['wbTabKw', 'kw'], ['wbTabSd', 'sd'],
+      ['wbTabPending', 'pending'], ['wbTabRelated', 'related'],
+      ['wbTabRecycle', 'recycle'], ['wbTabKw', 'kw'], ['wbTabSd', 'sd'],
     ];
     tabDefs.forEach(function (d) {
       var el = $(d[0]);
       if (el) el.addEventListener('click', function () { setWbTab(d[1]); });
+    });
+    // 搜索面 (sub 清单) — 2026-09-11 §14
+    var sg = $('sfGo');
+    if (sg) sg.addEventListener('click', sfSearch);
+    var sq = $('sfQ');
+    if (sq) sq.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') sfSearch();
+    });
+    var sfr = $('sfRefresh');
+    if (sfr) sfr.addEventListener('click', function () {
+      if (!state.curSub) return;
+      loadSubFace(state.curSub.id, true).then(function () {
+        renderSubFace();
+        renderPendingPane();
+      });
+    });
+    ['sfList', 'sfResults'].forEach(function (id) {
+      var el = $(id);
+      if (!el) return;
+      el.addEventListener('click', function (ev) {
+        var t = ev.target;
+        if (!t || !t.className || !t.getAttribute) return;
+        var which = t.getAttribute('data-sub');
+        if (!which) return;
+        if (t.className.indexOf('sf-del') !== -1) sfModify(which, 'remove');
+        else if (t.className.indexOf('sf-add') !== -1) sfModify(which, 'add');
+      });
     });
     // 词表 tab 内容控件
     var kr = $('kwmgr-refresh');
