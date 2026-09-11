@@ -1,309 +1,335 @@
-# app 端定位重构设计：从「前端编排器」到「数据 UI + 人工调整」（2026-09-11）
+# app 端定位重构设计 v2：数据 UI + 人工判定（含跨端协同）（2026-09-11）
 
-> **状态：设计稿 — 等你确认，本轮未动任何代码。**
-> **决策来源**：2026-09-11 你的定调 ——「我们现在是数据层 + agent 的服务形式，app 端不应该继续提供
-> agent 端的服务功能，而应该提供 agent 分析后的数据 UI 和手动调整」。
-> **影响面**：`site/app.html`、`site/js/app.js`、`site/css/page-app.css`、`site/js/app-texts.js`、
-> `docs/backend-data-service-architecture.md`、`docs/frontend-agent-refactor-design-20260907.md`。
-> **服务端 / MCP 工具面：不改**（依据见 §1、§5 —— 目标形态所需工具已全部存在）。
+> **状态：设计稿 v2 —— 已按你 2026-09-11 的三项裁决更新；仍未动任何代码。**
+> **v1 → v2 的变更**：
+> - **D1 = 保留手动领取 + 手动评分**（相关 → 60；无关 → 1），因此新增 **§4 跨端协同设计**（重点）。
+> - **D2 = 左栏「评分引擎」配置区整块移除**（含清掉浏览器里已存的第三方 key）。
+> - **D3 = 接入引导以"让用户装上 skill"为主**；本文给出"只装 skill 够不够"的结论（**差一步**，见 §7-D3）。
+>
+> **影响面**：`site/app.html`、`site/js/app.js`、`site/css/page-app.css`、`site/js/app-texts.js`、5 份旧文档标注。
+> **服务端 / MCP 工具面：仍然不改**（理由见 §1；人工判定复用 agent 的同一套契约）。
 
 ---
 
-## 0. 一句话
+## 0. 一句话（v2 修订）
 
-app 页从「第三类 LLM 消费方 / 浏览器编排器」降级为**数据底座的人机界面**：只做
-① 展示 agent 的产出、② 人工调整判定口径与结果；**LLM 只在 agent 侧发生**。
+app 页 = **数据 UI + 人工判定 + 人工口径调整**，**零 LLM**；它和 agent **共用同一套服务端契约**
+（`vibe_leads` 领取 → 判定 → `vibe_submit_score` 回传）—— **区别只在判定者是人还是 LLM**。
 
 ```
-改前（2026-09-05，backend-data-service-architecture.md §0）
-  数据底座（服务端 · 零 LLM · 纯数据）
-    ├ 消费方① 用户 Web 工作台 = 前端编排器（用户自带 LLM key，浏览器直连厂商）❌ ← 本次废弃
-    ├ 消费方② 外部 agent（vibedollar-skill，自带 key，无头）✅
-    └ 消费方③ 内部营销自动化（营销专用 key，无头 cron）✅
-
-改后（2026-09-11，本设计）
-  数据底座（服务端 · 零 LLM · 纯数据）   ← 三方全部经公网 vibe_* MCP 操作，服务端不改
-    ├ 消费方① 用户 Web 工作台 = 数据 UI + 人工调整（零 LLM，不派发评分任务）✅
-    ├ 消费方② 外部 agent = 唯一评分/决策方（订阅 → 领取 → 评分 → 回传 → 扩词）✅
-    └ 消费方③ 内部营销自动化（不变）✅
+改前（2026-09-05 架构）                        改后（v2，2026-09-11）
+  数据底座（零 LLM·纯数据）                      数据底座（零 LLM·纯数据）  ← 服务端不变
+    ├ ① Web 工作台 = 前端编排器 ❌          →      ├ ① Web 工作台 = 数据 UI + 人工判定/调整 ✅（人是判定者，零 LLM）
+    ├ ② 外部 agent（skill，自带 key）✅            ├ ② 外部 agent = LLM 判定者 ✅
+    └ ③ 内部营销自动化 ✅                          └ ③ 内部营销自动化（不变）✅
 ```
 
----
+两种判定者走**同一条链路**，因此天然共享"谁领了、谁评了、还剩多少"：
 
-## 1. 为什么现在能这么改：服务端其实已经就位
-
-三条实证（**都是原样可查的代码/文档，不是推测**）：
-
-1. **候选由服务端生产，浏览器从来不产数据。**
-   `vibe_leads` docstring（`vibedollar_v2/mcp_server.py:1076`）：「领取订阅线索 — 秒回已积累的潜在客户线索…
-   **系统持续跟踪, 线索自动积累, 随时领取**」。采集链 `sub_pull.tick_once`（60s）/
-   `run_word_searches`（30min）/ `product_match`（全库 FTS → raw 入池）都是**服务端 cron**
-   （`backend-data-service-architecture.md` §2「保留」）。浏览器此前只负责"评分"这一步。
-
-2. **服务端已零 LLM、零自动决策，契约本来就是 agent 侧语义。**
-   `vibe_submit_score` docstring（`mcp_server.py:1408`）：「**用户 agent 用自己的 LLM 评分后按此回传**…
-   候选本身免费（`vibe_leads` 不扣费）… **词是否退役由 agent 决定**（`vibe_keyword_remove`）。
-   **服务端不做自动降权执行**」。`vibe_score_discuss`（`:1536`）更明确标注
-   「2026-09-09 职责边界：服务端已零 LLM — 系统参考分不再产生…保留兼容旧调用」。
-
-3. **数据 UI 的骨架已经在 app 页里了。**
-   「相关线索」tab 读的已经是 agent 侧结果：`openWorkbench()` → `loadDelivered()`
-   = `vibe_delivered`（`app.js:2104/2147`）、`loadRejected()` = `vibe_rejected`（`:2148`）。
-
-**结论：删掉前端编排，不丢数据、不缺工具、不用改服务端** —— 只是把"谁来评分/决策"从浏览器交还给 agent。
+| | 判定者 | 判定方式 | 判定产物 |
+|---|---|---|---|
+| agent（消费方②） | 用户的 LLM | 按 SKILL.md 的判据 + `vibe_sd_update` 口径 | `verdict` + `score`（LLM 自定）+ `reason` |
+| app（消费方①） | **人** | 人看正文点「相关 / 无关」 | `verdict` + **`score` 固定 60 / 1** + 可选 `reason` |
 
 ---
 
-## 2. 现状盘点（证据 + 处置）
+## 1. 为什么不用改服务端（沿用 v1，已被代码证实）
 
-### A. 要删 —— agent 侧服务功能（app 端不该再做）
+1. **候选由服务端生产**：`vibe_leads` docstring（`vibedollar_v2/mcp_server.py:1076`）「系统持续跟踪，线索自动积累，随时领取」；
+   采集链 `sub_pull`（60s）/ `run_word_searches`（30min）/ `product_match`（FTS→入池）都是服务端 cron。
+2. **服务端零 LLM、零自动决策**：`vibe_submit_score` docstring（`:1408`）「**用户 agent 用自己的 LLM 评分后按此回传**…
+   **词是否退役由 agent 决定**，服务端不做自动降权执行」；`vibe_score_discuss`（`:1536`）「2026-09-09 职责边界：服务端已零 LLM」。
+3. **数据 UI 骨架已在**：「相关线索」tab 读的就是 agent 侧结果（`loadDelivered` = `vibe_delivered`，`app.js:2147`）。
+
+**结论：本次重构 = 纯前端减法 + 一个"人工判定"小人机界面；服务端一行不改。**
+
+---
+
+## 2. 现状盘点（v2 修订：`vibe_leads`/`vibe_submit_score` 由"删"改为"留下，换判定者"）
+
+### A. 要删 —— 浏览器里的 LLM 编排
+
+| 块 | 位置 | 处置 |
+|---|---|---|
+| 评分引擎配置（provider/key/model/BaseURL → localStorage） | `app.html:49-69` `#sideEng`；`app.js:617`(ENG_KEY) `674/694/878/893/908` | **删 + 清 key**（D2） |
+| 浏览器直连厂商的 LLM 调用链 | `app.js:1385 engFetch` / `1405 engChatText` / `1473-1601` `engParseAny·engChatJson·engCallLLM·engHandleResp·engParseJson` | **删**（人工判定不需要 LLM） |
+| 队列的 **LLM 部分**：拼 prompt / 调模型 / 解析 / 自动回传 | `app.js:624`(评分请求组装) `1030 qScoreOne` `1495 engCallLLM` | **删** |
+| 前端编排器（自动补供需/补初词/缺口扩词） | `app.js:1612 1619 orchPrompts 1785 orchestrate 1182 qSetupIfNeeded` | **删** |
+| F8「↻ 立即优化」「↻ AI 重生成」 | `app.html:178 #kwmgr-opt`、`:203 #sdRegen`；`app.js:1974 sdRegenNow 2021 kwOptNow` | **删** |
+| 管道进度 / 引擎日志 | `app.html:147-151 #engProg #engLog`；`app.js:839-867 engLogLine·engLogClear·engSetProg·engHideProg·engRender` | **删** |
+| 客户端限流预算/并发池/队列互斥锁 | `app.js:134-178`（qIsScore/qScoreCap/qWaitMs/qGate/并发池）、`950 Q_MUTEX_KEY`、`963 qBudget 966 qMutexOwn` | **删**（保留只读调用的轻量节流） |
+| 文件头架构注释 | `app.js:1-13`（"自动筛选管道"） | **改写**为"数据 UI + 人工判定" |
+
+### B. 保留并强化 —— 人工判定（★ v2 的核心变更）
 
 | 块 | 位置 | 说明 | 处置 |
 |---|---|---|---|
-| 评分引擎配置（provider/key/model/BaseURL） | `app.html:49-69` `#sideEng`；`app.js:617`(ENG_KEY) `674/694/878/893/908` | 用户 LLM key 存 **localStorage**，浏览器直连厂商 | **删** |
-| 浏览器直连 LLM 的调用链 | `app.js:1385` `engFetch` / `1405` `engChatText` / `1473-1601` `engParseAny·engChatJson·engCallLLM·engHandleResp·engParseJson` | openai/anthropic/gemini 三协议直连 `/chat/completions` | **删** |
-| 账号级评分队列（Start/Pause） | `app.html:71-78` `#sideQueue`；`app.js:947`(节) `1002 qRefreshInv` `1009 qClaimableSubs` `1021 qPick` `1030 qScoreOne` `1094 qWorkerLoop` `1123 qStart` `1137 qStop` `1143 qToggle` `1148 qRender` | `vibe_leads` 领取（`:1290`）→ 自己拼 prompt → LLM 打分 → `vibe_submit_score`（`:1058`） | **删** |
-| 管道进度 / 引擎日志 | `app.html:147-151` `#engProg` `#engLog`；`app.js:839 engLogLine` `849 engLogClear` `853 engSetProg` `861 engHideProg` `867 engRender` | 只服务于评分管道 | **删** |
-| 前端编排器 | `app.js:1612`(节) `1619 orchPrompts` `1785 orchestrate` `1182 qSetupIfNeeded` | 自动补供需 / 自动补初词 / 承诺缺口自动扩词（≤6/日） | **删** |
-| F8 手动 AI 入口 | `app.html:178` `#kwmgr-opt`「↻ 立即优化」、`:203` `#sdRegen`「↻ AI 重生成」；`app.js:1974 sdRegenNow` `2021 kwOptNow` | 按钮背后也是浏览器调 LLM | **删**（或降级为"复制提示词给 agent"，见 §6-D3） |
-| 客户端限流预算 / 并发池 / 互斥锁 | `app.js:134 qIsScore` `135 qScoreCap` `141 qWaitMs` `164 qGate` `963 qBudget` `966 qMutexOwn`、并发池 `:179` | 为跑评分管道而存在 | **删**（保留只读调用的轻量节流） |
-| 文件头架构注释 | `app.js:1-13` | 描述"自动筛选管道" | **改写**为数据 UI 定位 |
+| **领取候选** | `app.js:1290` `vibe_leads` | 从"队列自动领"改为**人在「待评分」tab 手动领**（或续评 pending） | **留，改交互** |
+| **评分回传** | `app.js:1058` `vibe_submit_score` | 从"LLM 判定"改为**人点「相关/无关」**（60 / 1） | **留，换判定者** |
+| 队列的**状态/渲染**骨架 | `app.js:1002 qRefreshInv 1009 qClaimableSubs 1021 qPick 1030 qScoreOne 1094 qWorkerLoop 1123 qStart 1137 qStop 1143 qToggle 1148 qRender` | 领取/批量提交/库存刷新这些**机械动作**可留；把"LLM 判定"换成"人判定 + 等待" | **改写**（不是全删） |
+| 未提交候选的续评能力 | `eng.resumeResidue`（"上次未评完的候选 — 续评"） | 人工判定更需要它（人可能只评一半就走） | **留** |
 
-### B. 保留并强化 —— 数据 UI（展示 agent 的产出）
+### C. 保留 —— 数据 UI（展示 agent/人的产出）与口径调整
 
-| 块 | 位置 | 工具 | 动作 |
-|---|---|---|---|
-| 相关线索（交付列表） | `#related-pane`；`app.js:2103-2196` | `vibe_delivered` / `vibe_get_delivered` | 保留；**强化**：展示 agent 的 `score` / `reason`（`scoring_feedback.user_score/user_reason`） |
-| 误杀回收 | `#recycle-pane` | `vibe_rejected` / `vibe_rejected_body` | 保留 |
-| 词表 + 命中统计 | `#kw-pane`；`app.js:2196-2374` | `vibe_keywords`（含 `avg_score`/命中）、`vibe_subs` | 保留 |
-| 订阅健康 | `#view-health`；`app.js:2375-2547` | `vibe_sub_health` | 保留（读 `gap`/`collecting_ok`/`stock`/`last_opt`，**只读**） |
-| 优化历史 | （健康页内） | `vibe_opt_log` | 保留（展示 agent 的扩词/退役事件） |
-| 余额 / 钱包 | 左栏统计；`app.js:289-314` | `vibe_balance` | 保留 |
-| 订阅身份 + 库存统计 | `#wbHead`；`app.js:2157 renderWorkbenchHead` | `vibe_list_subs` | 保留 |
-| 工作台缓存 | `app.js:2548-2600`（sessionStorage `vibedollar_wbc_`） | — | 保留（纯缓存，无 LLM） |
-
-### C. 保留 —— 人工调整（人覆盖/校准 agent）
-
-| 块 | 工具 | 语义 |
+| 块 | 工具 | 说明 |
 |---|---|---|
-| 词表增删 | `vibe_keyword_add` / `_batch` / `vibe_keyword_remove` | `source=manual` 人工词受保护；这是**判定口径**的人工调整 |
-| 供需四段编辑 | `vibe_sd_update` | supply/demand/friction/pain —— agent 评分的判定依据，人工可直接改 |
-| 线索结果标注 | `vibe_mark_leads` | `valid` / `invalid` / `contacted`（北极星"有效线索率"数据源） |
-| 复核恢复 | `vibe_recover_lead` | rejected → 交回 agent 重评 |
-| 订阅新建 / 退订 | `vibe_subscribe` / `vibe_unsubscribe` | 保留 |
-| 通知 / 币种 | `vibe_set_notify` / `vibe_set_currency` | 保留（account 页已有，app 侧按需） |
+| 相关线索（交付列表） | `vibe_delivered` / `vibe_get_delivered` | 强化：展示 `score` / `reason` |
+| 误杀回收 | `vibe_rejected` / `vibe_rejected_body` | 保留 |
+| 词表 + 命中统计 | `vibe_keywords`、`vibe_subs` | 保留 |
+| 订阅健康 | `vibe_sub_health` | 只读 |
+| 优化历史 | `vibe_opt_log` | 只读 |
+| 余额 / 订阅列表 | `vibe_balance` / `vibe_list_subs` | 保留 |
+| 词表增删 | `vibe_keyword_add` / `_batch` / `_remove` | 人工调整判定口径 |
+| 供需四段 | `vibe_sd_update` | 人工调整判定口径（**人评和 agent 评共用同一口径**） |
+| 结果标记 | `vibe_mark_leads` | valid / invalid / contacted |
+| 复核退回 | `vibe_recover_lead` | rejected → 交回（agent 或人）重评 |
+| 订阅生命周期 | `vibe_subscribe` / `vibe_unsubscribe` | 保留 |
 
 ### D. 不动
 
-- `app-inline1.js`（10 行，只有主题/语言切换器）—— 与定位无关，保留。
-- 主题/语言/i18n 基础设施、`mcp-client.js`（仍是 app 访问数据底座的通道）、`theme-boot.js`。
+`app-inline1.js`（主题/语言，10 行）、`mcp-client.js`（app 访问数据底座的通道）、`theme-boot.js`、i18n 基础设施、工作台缓存（sessionStorage）。
 
 ---
 
-## 3. 目标形态：app 端职责边界
+## 3. 目标形态：职责边界（v2）
 
-**做**：
-1. 展示 agent 的分析产出（交付、回收、词表命中、健康、优化历史、余额）。
-2. 人工调整**判定口径**（供需四段、词表）与**结果标记**（valid/invalid/contacted、recover 退回重评）。
-3. 引导接入（把 MCP 地址 + key + 给 agent 的指令交给用户）—— 见 §6-D3。
+**做**
+1. 展示产出（交付 / 回收 / 词表命中 / 健康 / 优化历史 / 余额）。
+2. **人工判定**：领取候选 → 人看正文判「相关 / 无关」→ 回传（60 / 1）。
+3. 人工调整**判定口径**（供需四段、词表）与**结果标记**（valid/invalid/contacted、recover 退回重评）。
+4. 接入引导（skill + MCP 配置 + key，见 §7-D3）。
 
-**不做**：
-1. 不调任何 LLM（浏览器不再持有用户 LLM key、不再直连厂商）。
-2. 不自动编排（不自动补供需/补词/扩词，不跑评分队列）。
-3. 不做定时/后台动作（页面关掉就什么都不跑，除了只读轮询）。
-4. 不替 agent 做判定（人只能"改口径"和"退回重评"，不能直接改 relevant/irrelevant）。
-
-**原则：判定权归 agent，人工只做校准。**
-理由：判定标准由 agent 的 prompt/skill 承载，人工直接改判会让"谁的判定"变成两套事实源；
-而"改口径（供需/词表）→ agent 下次按新口径评"是单一路径、可追溯。若你要求人工直接改判，
-需要新增服务端工具（记入 §10「不做/待议」）。
+**不做**
+1. 不调任何 LLM（不存用户 LLM key、不直连厂商）。
+2. 不自动编排（不自动补供需/补词/扩词）。
+3. 不做后台/定时动作（页面关掉即停，除只读轮询）。
+4. **不绕过服务端状态机**：app 领取/回传必须与 agent 走同一条 API 与同一把闸门（§4）。
 
 ---
 
-## 4. 新 UI 结构
+## 4. 跨端协同设计（★ 你点名要的）
 
-### 4.1 左栏（`aside.app-side`）
+### 4.1 服务端已经强制了四条（**这是协同的底座，不用新做**）
 
-```
-删： #sideEng   （评分引擎配置：provider / key / model / BaseURL）
-删： #sideQueue （自动线索抓取：Start + 状态 + 最近记录）
+| # | 机制 | 代码证据 | 对协同的意义 |
+|---|---|---|---|
+| 1 | **原子领取**：`UPDATE lead_pool SET status='sent' … WHERE status='new' … RETURNING` | `mcp_server.py:1233-1244`（O1 2026-08-26 原子抢占；外层 `status='new'` 防 EPQ 重复领取） | 同一条候选**不可能被两端各领一次**；谁先调谁拿到，另一端拿不到 |
+| 2 | **未评分闸门 `PENDING_LOCK = 50`** | `:90` + `:1151-1192`（`pending_n >= 50` → **锁下一批**，且**返回 pending 列表含 id/正文**） | 一端囤积 → 另一端不会被饿死；被锁时把 pending 交还，可直接就地评完解锁 |
+| 3 | **只受理 `sent`；已评分不可重复** | `:1465-1485`（非 sent → "该候选已评分处理过 (不可重复评分)" / "尚未领取" / "已过期"） | **同一候选不可能被两端各评一次**；后提交者收到明确错误 |
+| 4 | **7 天未评 → `expired`，且不回 `new` 重发** | `pipeline/word_optimizer.py:317 SENT_EXPIRE_DAYS=7`、`:387-392`（每日调度） | 领取是**计费**的（`:1494` 计费点已移至 `vibe_leads`）→ 领了不评 = **钱花了、货过期**，这是人工领取最大的 UX 风险 |
 
-留： #sideAuth   未登录引导（key 门）
-留： #sideMain   已登录
-      ├ #sideEyebrow + #sideStats     订阅统计（余额/额度）
-      ├ #subList                      订阅导航（点开进工作台）
-      ├ #sideHealth + #sideHealthMeta + #sideHealthBadge   健康入口（交付承诺）
-      └ #sideActions  ＋ New subscription / Sign out
-新增（可选，D3）： 接入引导卡（MCP 地址 + key 复制 + 给 agent 的指令）
-```
+> 补充：`vibe_leads` / `vibe_submit_score` / `vibe_recover_lead` 是管道密集工具，
+> 有客户端预节流（free 5 / starter 10 / pro 20 per 60s；UI 读取豁免）—— 人工评分的批量提交要按这个节奏。
 
-### 4.2 主区（`main.app-main`）
+### 4.2 端侧策略（app 要做的四件事）
 
-```
-留： #view-auth        key 门
-留： #view-subs        新建订阅（人工调整）
-改： #view-wb          工作台
-      ├ #wbHead        产品身份 + 库存 + 引擎状态 → 去掉"引擎状态"，保留库存/状态
-      ├ ✂ #engProg/#engLog   删（管道进度/日志）
-      ├ #wbTabs        四 tab 平级
-      │    ├ related   相关线索（数据 UI，强化展示 score/reason）
-      │    ├ recycle   回收（数据 UI + 恢复到重评）
-      │    ├ kw        词表 / Sub（人工调整，删"↻ 立即优化"按钮）
-      │    └ sd        供需（人工调整，删"↻ AI 重生成"按钮）
-      └ （空态：加一句"候选由你的 agent 评分后出现在这里"）
-留： #view-health     订阅健康
-```
+1. **把 pending 当作共享事实源，别当错误处理。**
+   `vibe_leads` 被闸门锁住时会返回 `source_status:"locked"` + `pending[]`（`:1184-1192`）。
+   app 的「待评分」tab 就把这份 `pending` 渲染成待办清单（含正文），人在那儿评 → 评完自动解锁下一批。
+   **不要**把它显示成"领取失败"。
 
-### 4.3 抽屉（`#drawer`）
+2. **提交冲突要静默容错。**
+   若 agent 同时把某条评掉了，app 提交会收到 `该候选已评分处理过` 的错误。
+   处理：**跳过该条、刷新列表、不弹错误横幅**（在批量结果里归入"已被另一端处理"计数）。
+   反过来，agent 也可能收到人已评过的错误 —— 那是 agent 侧的事，但要在 SKILL 里写明"遇到已评分错误就跳过"。
 
-线索详情。**强化**：把 agent 的判定展示完整 —— 标题/正文/URL/sub/时间 +
-`score` + `reason` + 当前标记（valid/invalid/contacted），底部给人工动作：
-「标为有效」「标为无效」「已触达」「退回 agent 重评」。
+3. **计费与过期必须在领取前说清。**
+   手动领取按钮 → 二次确认，文案给三个数：**将领取 N 条 / 消耗 N 条额度（本月已用 X/Y）/ 领取后 7 天内必须评完，否则过期不补**。
+   订阅健康页与「待评分」tab 常驻显示 **pending 条数 + 最老一条的剩余天数**（把 §4.1 #4 的损失可视化）。
 
-### 4.4 DOM 增删清单（给实现用）
+4. **判定终局与改判规则要写死在 UI 上。**
+   - `relevant` → `delivered`（+ `delivered_log`，`:1493-1509`）；`irrelevant` → `rejected`（`:1510-1517`）。
+   - **一旦落定不可重复评分**；想改只能对 `rejected` 用 `vibe_recover_lead` 退回重评。
+   - `delivered` 目前**没有回退工具** → 人工改判 delivered 记入 §11「待议」（要做得加服务端工具）。
+   - 因此 app 的按钮要写成"判定即提交"，并给一次确认（或采用 §5 的"先标记、批量提交"两段式）。
 
-- **删**：`#sideEng`、`#sideQueue`、`#engProg`、`#engLog`、`#kwmgr-opt`、`#sdRegen`、`#wbHead` 内引擎状态片段。
-- **改**：`#wbHead` 渲染函数去掉引擎分支；`view-wb` 空态文案。
-- **增**：接入引导卡（D3 决定是否本轮做）、抽屉内评分理由 + 人工动作区。
-- **CSS**：`page-app.css` 里这些规则要删：`.side-eng*`（9 处）、`.side-queue*`（7 处）、`.eng-prog`、`.eng-log`、`.eng-bar*`；
-  **要留**：`.eng-sd*`、`.eng-hint`（供需四段表单的样式，属于人工调整面）—— 别整片删 `.eng-*`。
-  新增引导卡与抽屉动作区样式。**注意**：新样式若走工具类，遵循 `utilities.css` 的
-  `!important` 约定（`display` 除外）—— 见 `docs/security-headers-hsts-csp-20260911.md` §9。
+### 4.3 人工分与 agent 分怎么区分：`60 / 1` 分带
+
+- `scoring_feedback` 表字段是 `user_verdict / user_score / user_reason / kw`（`:1487-1492`），
+  **没有 provenance/source 字段** → 服务端无法区分"人评的"还是"LLM 评的"。
+- 因此**用分值带做约定**：**人评：相关 = 60，无关 = 1**；agent 的 LLM 分通常落在高分带（≥80）或按自己的尺度。
+  这样在词表 `avg_score`、候选列表、导出里都能一眼看出"这条是人判的"。
+- **副作用（是好事）**：`vibe_submit_score` 会把 `score`/`reason` 写回 `lead_pool`（`:1498`/`:1515`），
+  而 `vibe_keywords` 的 `avg_score` 读的就是它 → **人工判定同样在喂养词表质量信号**（人标无关 → 该词降权信号变强）。
+- 若将来要**可审计地**区分来源（例如"人评占比"指标），需要给 `scoring_feedback` 加 `source` 字段 → 服务端改动，记 §11「待议」。
+
+### 4.4 写给用户的分工规则（app 与 skill 文档都要一致）
+
+- **两种用法**：(a) 让 agent 全自动跑（推荐，省人力）；(b) 自己在 app 里手动评（不想给 LLM key / 想自己把关）。
+- **混用也安全**，因为闸门是共享的：**谁先领谁评**；一端囤到 50 条，另一端就拿不到新货、只会拿到"待评分"清单。
+- **不要**两端同时"清空池子式"猛领 —— 无技术风险，但额度会被瞬扫（领取即计费）。
+
+### 4.5 协同做不到的事（诚实边界）
+
+- 服务端**不知道谁在线**，app 也无法感知"agent 正在跑" → 不做"另一端正在评"的实时提示；
+  只能通过 pending 数量/状态间接体现。**不做**在线状态/锁租约（那要服务端改动，收益低）。
+- 不做"人工与 agent 对同一条候选各评一次、对比差异"——服务端状态机是单次判定（评分即锁）。
 
 ---
 
-## 5. 接口契约：app 端调用矩阵（**无需新增 MCP 工具**）
+## 5. 新 UI 结构（v2：新增「待评分」tab）
+
+```
+左栏（aside.app-side）
+ 删 #sideEng（评分引擎卡）、删 #sideQueue（自动线索抓取卡）
+ 留 #sideAuth / #sideMain(#sideEyebrow #sideStats #subList #sideHealth #sideActions)
+ 新增「接入引导」卡（D3）：装 skill + 复制 MCP 配置 + 复制 key
+
+主区（main.app-main）
+ #view-wb 工作台
+   #wbHead        产品身份 + 库存 + 状态（去「引擎状态」）
+   ✂ #engProg / #engLog（管道进度、引擎日志）—— 删
+   #wbTabs（5 tab）
+     ├ 待评分 pending   ★新增：pending 清单 + 「领取一批」按钮 + 每条 相关/无关 → 批量提交
+     ├ 相关线索         数据 UI（强化 score/reason）
+     ├ 回收             数据 UI + 恢复重评
+     ├ 词表 / Sub       人工调整（删「↻ 立即优化」）
+     └ 供需             人工调整（删「↻ AI 重生成」）
+ #view-health 订阅健康（+ 待评分条数 / 最老剩余天数）
+抽屉 #drawer：线索详情（正文全文 + 判定按钮 + 标记动作）
+```
+
+**「待评分」tab 的交互（建议两段式，避免误判不可撤回）**：
+① 人逐条点「相关 / 无关」（可选填理由）→ 只做**本地标记**（该条高亮）；
+② 底部「提交 N 条判定」→ 一次 `vibe_submit_score`（按节流批量）。
+未提交的标记在切换订阅/刷新后**不丢**（沿用现有 sessionStorage 缓存思路），这样人评一半也能走。
+
+**DOM 增删清单**：删 `#sideEng` `#sideQueue` `#engProg` `#engLog` `#kwmgr-opt` `#sdRegen`；
+改 `#wbHead` 渲染（去引擎分支）、`#wbTabs` 增 pending；
+增 接入引导卡、待评分面板、抽屉判定/标记区。
+**CSS**：`page-app.css` 删 `.side-eng*`(9) `.side-queue*`(7) `.eng-prog` `.eng-log` `.eng-bar*`；
+**留** `.eng-sd*` `.eng-hint`（供需表单样式）；新增待评分/引导卡样式。
+
+---
+
+## 6. 接口契约（v2）
 
 | 工具 | 类型 | app 端用途 | 计费 |
 |---|---|---|---|
-| `vibe_list_subs` | 只读 | 订阅列表 + 库存统计 | 免费 |
-| `vibe_delivered` / `vibe_get_delivered` | 只读 | 相关线索（列表 / 详情） | 免费 |
-| `vibe_rejected` / `vibe_rejected_body` | 只读 | 回收列表 / 正文 | 免费 |
-| `vibe_keywords` | 只读 | 词表 + 命中统计 + `avg_score` | 免费 |
-| `vibe_subs` | 只读 | subreddit 来源统计 | 免费 |
-| `vibe_sub_health` | 只读 | 健康（gap/stock/collecting_ok/last_opt） | 免费 |
-| `vibe_opt_log` | 只读 | 优化历史 | 免费 |
-| `vibe_balance` | 只读 | 钱包/额度 | 免费 |
-| `vibe_sd_update` | 写 | 供需四段（人工调整） | 免费 |
-| `vibe_keyword_add` / `_batch` / `_remove` | 写 | 词表增删（人工调整） | 免费 |
-| `vibe_mark_leads` | 写 | valid/invalid/contacted | 免费 |
-| `vibe_recover_lead` | 写 | 退回 agent 重评 | 免费 |
+| `vibe_leads` | 写 | **人工领取**（手动，二次确认）；被锁时取回 pending | **领取即计费** |
+| `vibe_submit_score` | 写 | **人工判定回传**（相关 60 / 无关 1，可选 reason） | 免费 |
+| `vibe_list_subs` / `vibe_delivered` / `vibe_get_delivered` / `vibe_rejected` / `vibe_rejected_body` | 只读 | 数据 UI | 免费 |
+| `vibe_keywords` / `vibe_subs` / `vibe_sub_health` / `vibe_opt_log` / `vibe_balance` | 只读 | 数据 UI | 免费 |
+| `vibe_sd_update` / `vibe_keyword_add` / `_batch` / `_remove` | 写 | 人工调整口径 | 免费 |
+| `vibe_mark_leads` / `vibe_recover_lead` | 写 | 结果标记 / 退回重评 | 免费 |
 | `vibe_subscribe` / `vibe_unsubscribe` | 写 | 订阅生命周期 | 见计费规格 |
-| `vibe_leads` | — | **app 端不再调用**（领取归 agent；见 §6-D1） | 领取即计费 |
-| `vibe_submit_score` | — | **app 端不再调用**（评分归 agent） | 免费 |
-| `vibe_score_discuss` | — | 不采用（服务端参考分 2026-09-09 已停用，只剩历史） | 免费 |
-| `vibe_export_leads` | 只读 | **可选新增**：数据 UI 的导出入口 | 免费 |
+| ~~引擎配置类~~ | — | **不再有**（app 不持 LLM key） | — |
+| `vibe_export_leads` | 只读 | 可选：导出入口 | 免费 |
+| `vibe_score_discuss` | — | 不接入（服务端参考分已停用） | 免费 |
 
-> 服务端工具面对照：`vibedollar_v2/mcp_server.py`（当前 32 个 `@mcp.tool()`）。app 端用到的都在其中，
-> **本次不需要任何服务端改动**。
+> 服务端工具面 32 个（`vibedollar_v2/mcp_server.py`），**app 用到的全都在，无需新增**。
 
 ---
 
-## 6. 三个待定决策（请拍板；括号内是我的推荐）
+## 7. 三项裁决的落地明细
 
-### D1 —— app 端是否保留「手动领取候选」（`vibe_leads`，**领取即计费**）
+### D1 ✅ 保留「手动领取 + 手动评分」—— 见 §2B、§4、§5
+- 判定映射：**相关 → `verdict:"relevant"`, `score:60`；无关 → `verdict:"irrelevant"`, `score:1`**。
+- 理由字段：人工可选（agent 通常必填）；不填时后端 `reason=''` → 词表 `invalid_sample` 的仲裁依据会弱一些，
+  建议在人评界面上给一句"建议写一句理由（会进词表质量信号）"。
+- **必须配套**：跨端协同（§4）的四条端侧策略、二次确认、pending 可见性。
 
-- **背景**：计费点 = 领取（`vibe_leads` 写 `usage_log.leads_used`），评分/标记不产生费用。
-  删掉评分队列后，app 端如果还调 `vibe_leads`，那就是"人在网页上花额度"。
-- **推荐：不保留。领取完全归 agent，app 只展示已交付 + 已回收。**
-  理由：计费动作只应该发生在 agent 侧（那是"服务"），app 是"看数据"；
-  避免误点扣额度，也避免"app 领了但没评"造成池子占位。
-- 备选：保留为显式按钮 + 「将消耗 N 条额度」二次确认；或不加确认，与现状一致。
+### D2 ✅ 左栏「评分引擎」配置区整块移除
+- 删 DOM + 删 `engLoadCfg/engSaveCfg/renderSideEng/toggleSideEng/engBind` 中的配置部分。
+- **清 key**：加载时 `localStorage.removeItem('vibedollar_eng_cfg')` + `sessionStorage.removeItem('vibedollar_eng_cfg')`
+  （旧的会话迁移遗留）；文档记一笔。理由：功能没了，第三方 key 留在浏览器是纯风险。
 
-### D2 —— 左栏「评分引擎」配置区（`provider/key/model/BaseURL`，localStorage `vibedollar_eng_cfg`）
-
-- **推荐：整块移除，并主动清掉 localStorage 里已存的第三方 key。**
-  理由：功能消失后，用户的厂商 API key 留在浏览器里是**纯风险、零收益**。
-  实现：加载时 `localStorage.removeItem('vibedollar_eng_cfg')` +
-  `sessionStorage.removeItem('vibedollar_eng_cfg')`（旧会话迁移遗留），并在文档记一笔。
-- 备选：只删 UI 不清数据（不推荐）；或改成"给 agent 用的配置说明"只读展示。
-
-### D3 —— 是否新增「接入引导」块
-
-- **背景**：删掉自动编排入口后，用户打开 app 的体验会变成"什么都没有，要等 agent"。
-  数据 + agent 形态下，app 端最该承接的恰恰是**接入引导**。
-- **推荐：要。** 内容：MCP 地址（`https://mcp.vibedollar.net/mcp`）+ 你的 API key 一键复制 +
-  一段可直接粘给 agent 的指令模板（订阅 → 领取 → 评分 → `submit_score` → 读 `sub_health` → 扩词）
-  + 指向 `vibedollar-skill`。
-- 备选：先做最简版（只给地址 + key 复制）；或本轮只做减法，新增留到下一轮。
+### D3 ⚠️「只让用户装 skill」—— **差一步，不能只给 skill**
+- **现状**：skill 已公开 —— `https://github.com/Big-Pi100/vibedollar-skill`
+  （`SKILL.md` / `SKILL.zh-CN.md` / `README(.zh-CN)` / `references/mcp-config.md` / `scripts/`），
+  且站点已经链接它：`site/index.html:95`（"Optional: install the vibedollar SKILL…"）、`site/about.html:96`、`site/llms.txt:57-58`。
+- **为什么不够**：skill 是**指令集**，里面没有连接配置、更没有 key。`references/mcp-config.md` 要求用户自己写：
+  ```json
+  { "mcpServers": { "vibedollar": { "type": "http",
+      "url": "https://mcp.vibedollar.net/mcp",
+      "headers": { "Authorization": "Bearer <your-key>" } } } }
+  ```
+  真正需要三样：**① skill ② MCP 端点 ③ 带 key 的鉴权头**。三样里只有 ① 能从 GitHub 拿。
+- **关键点**：**app 是唯一知道用户 key 的地方** → 接入引导的价值就是补上 ②③：
+  1. 一个下载/安装 skill 的按钮（跳 GitHub）+ "放进 agent 的 skills 目录"一句话；
+  2. **一键复制填好 key 的 `mcpServers` 片段**（这就是 app 的独有价值，`<your-key>` 已替换）；
+  3. 一句"连上后先 `vibe_balance` 确认"。
+- 不需要在站点另做 zip 托管（GitHub 已有）。
 
 ---
 
-## 7. 清理与迁移
+## 8. 清理与迁移
 
-### 7.1 存储键
+### 8.1 存储键
 
-| 键 | 介质 | 现值 | 处置 |
-|---|---|---|---|
-| `vibedollar_eng_cfg` | localStorage | 用户 LLM key/provider/model | **主动删除**（D2） |
-| `vibedollar_eng_cfg` | sessionStorage | 旧会话迁移遗留 | 主动删除 |
-| `vibedollar_q_mutex` | localStorage | 队列互斥时间戳（`app.js:950`） | 删除写入逻辑 |
-| `vibedollar_orch_<subId>` | localStorage | 编排每日次数防抖（`app.js:1615`） | 删除写入逻辑 |
-| `vibedollar_wbc_<apiKey>` | sessionStorage | 工作台缓存（`app.js:2551`） | **保留** |
-| `vibedollar_app_dash` | sessionStorage | 仪表缓存（`app.js:338`） | **保留** |
-| `vibedollar_api_key` | sessionStorage | 登录 key（`app.js:18`） | **保留**（会话级，本来就不落盘） |
+| 键 | 介质 | 处置 |
+|---|---|---|
+| `vibedollar_eng_cfg` | localStorage / sessionStorage | **主动删除**（D2） |
+| `vibedollar_q_mutex` | localStorage | 删写入逻辑（纯 LLM 队列遗留） |
+| `vibedollar_orch_<subId>` | localStorage | 删写入逻辑（编排遗留） |
+| `vibedollar_wbc_<apiKey>` | sessionStorage | **保留**（工作台缓存）；新增"未提交判定"的持久位 |
+| `vibedollar_app_dash` | sessionStorage | 保留 |
+| `vibedollar_api_key` | sessionStorage | 保留（会话级） |
 
-### 7.2 i18n（`app-texts.js`，229 行，zh/en 双份必须同步）
+### 8.2 i18n（`app-texts.js` 229 行，zh/en 必须同步）
+- 退役：`q.*`(14) 全删；`orch.*`(22) 全删；`eng.*`(43) **只删引擎配置类**，
+  **留** `eng.supplyLbl/demandLbl/frictionLbl/painLbl`、`eng.sdSaveBtn`、`sd.*`；
+  `eng.hint` **重写**（改成"这四段是你与 agent 共用的判定口径"）。
+- 新增：待评分 tab（领取确认 / 将消耗额度 / 7 天过期提示 / 已由另一端处理 / 提交结果）、接入引导三件套。
 
-- 待退役文案：`eng.*` 43 条、`q.*` 14 条、`orch.*` 22 条 —— **约 79 条，但要逐条甄别**：
-  `eng.supplyLbl/demandLbl/frictionLbl/painLbl`（供需四段标签）、`eng.sdSaveBtn`、`sd.*` 要**留**；
-  `eng.hint` 的文案要**重写**（它现在讲的是"评分请求 = 契约 + 供需 + 左栏引擎配置"，
-  应改成"这四段是 agent 评分的判定口径"）。
-- 新增文案（D3 若通过）：接入引导标题/说明/复制按钮/指令模板。
-- 规矩：`site/js/app-texts.js` 中英两份同步改，别只改一边（现有约定，见 `account.` 等组的写法）。
-
-### 7.3 文档标注（现在自相矛盾的四处）
+### 8.3 文档标注（现在自相矛盾的四处 + skill）
 
 | 文档 | 位置 | 动作 |
 |---|---|---|
-| `docs/backend-data-service-architecture.md` | §0「三类 LLM 消费方」、§1 原则 2「编排归消费方（含前端编排器）」、§4「前端编排器（Phase 1 已完成）」、§7 P1 状态 | 标注「已被 2026-09-11 决策取代：Web 端不承担 agent 循环，降级为数据 UI + 人工调整」 |
-| `docs/frontend-agent-refactor-design-20260907.md` | §0「前端化（最后）— 浏览器运行时（Agent 循环内核）」、§8 前端代码结构 | 同上标注 |
-| `docs/account-scoring-queue-design-20260906.md` | 全文（账号级评分队列设计） | 标注「已废弃：队列随 app 端去 LLM 移除」 |
-| `docs/frontend-workbench-refresh-design-20260906.md` | 工作台缓存设计 | 标注「缓存机制保留；其中与评分管道耦合的部分作废」 |
+| `docs/backend-data-service-architecture.md` | §0 三类消费方、§1 原则 2、§4「前端编排器 Phase 1 已完成」、§7 P1 | 标注「已被 2026-09-11 决策取代：Web 端不承担 agent 循环，改为数据 UI + 人工判定」 |
+| `docs/frontend-agent-refactor-design-20260907.md` | §0「前端化 — 浏览器 Agent 循环内核」、§8 | 同上 |
+| `docs/account-scoring-queue-design-20260906.md` | 全文 | 标注「已废弃：LLM 队列移除；领取/回传保留为人工判定」 |
+| `docs/frontend-workbench-refresh-design-20260906.md` | 缓存设计 | 标注「缓存保留；与评分管道耦合部分作废」 |
+| `publish/vibedollar-skill/SKILL*.md` | 工具/叙事 | 补一句"人工判定也在同一契约上（人评 60/1）；遇到已评分错误跳过"（保持跨端契约一致） |
 
 ---
 
-## 8. 分步实施（每步可独立部署 + 回滚）
+## 9. 分步实施（每步独立可部署 + 回滚）
 
 | Step | 内容 | 可验证结果 |
 |---|---|---|
-| **S1** | 删左栏 `#sideEng` + `#sideQueue` DOM；删评分队列/引擎/编排/LLM 调用链 JS；删对应 CSS | 页面正常渲染；无 JS 异常；CSP 0 违规；快照 diff 只掉这些块 |
-| **S2** | 删 F8 两个 AI 按钮 + 相关 JS；`#wbHead` 去引擎状态 | 词表/供需 tab 仍可读写（人工调整闭环不断） |
-| **S3** | 存储键清理（D2）+ i18n 退役/新增（7.2） | 控制台无残留键；中英文案无缺 |
-| **S4** | 数据 UI 强化：抽屉展示 score/reason + 人工动作区 | 抽屉能看到 agent 判定并操作 |
-| **S5** | （D3 若通过）接入引导块 | 复制 key/地址可用 |
-| **S6** | 文档标注（7.3）+ `functional_check.js` 的 app 用例改造 | 全套验证过 |
+| **S1** | 删 LLM 链（`engFetch/engChatText/engCallLLM/engHandleResp/…`）+ 左栏引擎卡 + 队列的 LLM 部分 + 编排器 + 两个 AI 按钮 + 进度/日志 | 页面无 JS 异常；CSP 0 违规；快照 diff 只掉这些块 |
+| **S2** | 「待评分」tab：pending 渲染（含 locked 分支）+ 手动领取（二次确认）+ 相关/无关标记 + 批量提交 + 冲突静默容错 + 未提交标记持久化 | 手动评一条：`lead_pool` 状态 new→sent→delivered/rejected，`scoring_feedback` 落一条 60/1 |
+| **S3** | 存储键清理 + i18n 退役/新增 | 控制台无残留键；中英文案无缺 |
+| **S4** | 数据 UI 强化：抽屉展示 score/reason + 标记动作；健康页加 pending/剩余天数 | 抽屉能看到判定并操作 |
+| **S5** | 接入引导卡（D3：skill 链接 + 复制带 key 的 `mcpServers` + 复制 key） | 复制内容粘到 agent 配置即可连通 |
+| **S6** | 文档标注（8.3）+ `functional_check.js` 改成数据 UI/人工判定用例 | 全套验证过 |
 
-> 顺序理由：S1/S2 是"减法"，先做完 app 端就已是合法形态；S4/S5 是"加法"，可独立回滚。
-
----
-
-## 9. 验证方案（每步都跑）
-
-1. **静态**：`python scripts/check_asset_versions.py`（改了 JS/CSS 必须 bump `?v=`）、
-   `python scripts/csp_audit.py`（0 内联 style/script）。
-2. **快照 diff**：基线已存 `scripts/site-verify/before_appedit_20260911.json`
-   （6 页 / 889 元素 / 0 CSP 违规）。部署后
-   `node style_snapshot.js after.json $URLS` + `node style_diff.js before_appedit_20260911.json after.json`
-   —— 期望**只有本次故意改动的元素**有差异。
-3. **浏览器**：`node csp_browser_check.js out.json $URLS`（0 违规 / 0 异常）。
-4. **功能**：`functional_check.js` 现在测的是「app 认证侧栏可见」——**本次要改**为
-   数据 UI 用例：登录后左栏无引擎卡、工作台三 tab 可切、词表可加一条、供需可保存、抽屉可开。
-5. **部署**：`scripts/deploy_site.sh`（tar 备份 → scp → 双向 md5 → public smoke 4× 重试）。
+> 顺序理由：S1 是减法（做完 app 端已是合法形态）；S2 是新核心能力；S3-S6 可各自独立回滚。
 
 ---
 
-## 10. 风险 / 明确不做
+## 10. 验证方案
+
+1. **静态**：`python scripts/check_asset_versions.py`（改 JS/CSS 必须 bump `?v=`）、`python scripts/csp_audit.py`。
+2. **快照对比**：基线已在 `scripts/site-verify/before_appedit_20260911.json`（6 页 / 889 元素 / 0 CSP 违规）→
+   部署后 `style_snapshot.js` + `style_diff.js`，期望只有本次故意改动的元素有差异。
+3. **浏览器**：`csp_browser_check.js`（0 违规 / 0 异常）。
+4. **功能**（改造后用例）：登录 → 左栏无引擎卡/无队列卡、有接入引导；「待评分」可领取（走二次确认）；
+   标注两条（相关/无关）→ 提交 → 两条分别出现在「相关线索」/「回收」。
+5. **协同回归**：①外层用 MCP 先把某条评掉，app 再提交同一条 → 静默归入"已被另一端处理"且不报错；
+   ②pending 达 50 时 app 领取应显示"待评分清单"而非失败（可用测试账号小批模拟）。
+6. **部署**：`scripts/deploy_site.sh`（备份 → scp → 双向 md5 → public smoke 4× 重试）。
+
+---
+
+## 11. 风险 / 不做 / 待议
 
 **风险**
-1. **用户体验落差**：老用户习惯了"打开就自动跑"。缓解 = D3 接入引导 + 空态文案讲清"由 agent 评分"。
-2. **配额语义变化**：领取从"网页自动"变"agent 调用"，用户可能不理解额度为何消耗 → 引导块里写明。
-3. **遗留 key 风险**：localStorage 里的第三方 LLM key 必须主动清（D2），否则是隐患不是功能。
-4. **文案/资产纪律**：app.js 内容一改就要 bump `?v=`，否则 Cloudflare 缓存会让"改了"看起来像"没改"（今天已踩两次）。
+1. **领取即计费 + 7 天过期**：人工领取最容易出事故的地方（领了没评 = 钱花了、货过期）→ 二次确认 + pending 常驻可见 + 剩余天数。
+2. **人评与 agent 评混用**：靠服务端闸门保证不重复；但**额度会被两端一起消耗**，需在引导里写明。
+3. **60/1 是约定不是字段**：将来若 LLM 也给出 60 分，就分不清来源 → 需要 `source` 字段（待议）。
+4. **两种判定者的标准漂移**：人的标准与 agent 判据可能不一致 → 都通过 `vibe_sd_update` 口径约束；
+   若要度量差异需要额外字段（待议）。
+5. **资产/文案纪律**：改 `app.js`/`page-app.css` 必须 bump `?v=`，否则 CF 缓存让"改了"像"没改"（今天已踩两次）。
 
-**不做 / 待议**
-1. **人工直接改判**（人在 app 里把 relevant 改成 irrelevant）—— 需新增服务端工具，记待议；本设计用
-   「改口径 + 退回重评 + 结果标记」替代。
-2. `vibe_score_discuss` 不接入（服务端参考分已停用，只剩历史分歧）。
-3. 服务端 / MCP 工具面不改动。
-4. 营销自动化（第三类消费者）不受影响 —— 它是无头 agent，本来就该自己带 key。
+**不做**
+1. 在线状态/锁租约（服务端要知道谁在线）——收益低。
+2. 人工直接改判 `delivered`（需新增服务端工具）。
+3. 让 app 存用户 LLM key（D2）。
+4. 服务端 / MCP 工具面改动（本次为零）。
+
+**待议（要服务端配合才做）**
+1. `scoring_feedback` 加 `source`（human/agent）→ 可审计的"人评占比"、判定质量对比。
+2. `delivered` 的人工回退/改判工具。
+3. 人工评分的配额显示（"本月人评 N 条 / agent 评 M 条"）。
