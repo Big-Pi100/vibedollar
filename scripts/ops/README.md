@@ -37,19 +37,33 @@
 
 | 从哪 | 到运维机 43.160.194.26 | 说明 |
 |---|---|---|
-| 开发机（本会话） | ❌ `Permission denied (publickey)` | 试了 `vibedollar_ed25519`(现/旧) `id_ed25519` `coevo_key` × `ubuntu`/`root` 全部被拒；ssh config 里也没有该 host（只有业务机 + github）。`known_hosts` 有历史记录，但对应私钥已不在本机 |
-| 业务机 214.151 | ❌ 无路 | 业务机 `~/.ssh/` 只有 `vibedollar_publish_ed25519`（发布用），无 config、known_hosts 里也没有运维机 |
+| 开发机（本会话） | ✅ **`ssh vibedollar-ops`** | 已写入 `~/.ssh/config`：`Host vibedollar-ops` / `HostName 43.160.194.26` / `User ubuntu` / `IdentityFile E:\WorkBuddy\2026-07-20-14-46-37\sg_key.pem`（owner 提供的密钥；`root` 不可用） |
+| 业务机 214.151 | ❌ 无路 | 业务机 `~/.ssh/` 只有 `vibedollar_publish_ed25519`（发布用），无 config、known_hosts 里也没有运维机 —— 设计上也**不需要**（业务机不该有运维脚本） |
 
-→ 所以运维机侧的安装**只能由持有其密钥的人执行**（用上面的 `deploy_to_ops.sh` 一条命令即可）。
-若希望以后由我直接维护运维机，把它加进 `~/.ssh/config` 并授权公钥即可：
+## 运维机实况（2026-09-12 实测）
 
-```sshconfig
-Host vibedollar-ops
-    HostName 43.160.194.26
-    User ubuntu
-    IdentityFile C:\Users\Lenovo\.ssh\vibedollar_ed25519
 ```
-（对应公钥 `vibedollar_ed25519.pub`，注释 `vibedollar-admin-20260911`。）
+/opt/vibedollar-ops/
+├── scripts/    inspect.py（巡检入口）· ops_check.py（本地参考副本，实际采集跑业务机那份）· backup.sh · rotate.sh
+├── agent/      runner.mjs（cron 入口）· stream-deepseek.mjs · AGENTS.md · SOUL.md
+├── reports/    巡检报告本地存档
+└── .env.agent  SMTP / 路径等环境
+
+crontab（ubuntu）:
+  5 * * * *   cd /opt/vibedollar-ops && . ./.env.agent && node agent/runner.mjs inspect
+  10 * * * *  … runner.mjs backup-logs
+  15 3 * * *  … runner.mjs backup-data && runner.mjs rotate
+```
+
+链路：cron → `agent/runner.mjs inspect`（LLM agent 壳）→ 工具调用
+`python3 /opt/vibedollar-ops/scripts/inspect.py --quiet` → SSH 业务机
+`python3 /opt/vibedollar/ops/ops_check.py`（JSON）→ 渲染报告 → QQ SMTP 邮件 + `reports/` 存档。
+
+> 2026-09-12：把仓库版 `inspect.py`（含新增的「语料接力」段、归属检查、`ratio` 悬空读取修复）
+> 装到运维机（旧版备份 `inspect.py.bak_<时间戳>`）。注意运维机那份**比仓库版旧**：
+> 它还留着 C-2「词搜腿退役」前的 `words` 心跳判据与 `word_queue failed 占比` 计算块
+> （数据源已移除，恒静默）—— 部署仓库版等于把它同步到 C-2 之后的状态。
+
 
 
 ## 相关历史
