@@ -489,3 +489,72 @@ git config core.hooksPath scripts/githooks
 - 整体：往 CSS 里加注释但不 bump `?v=` → 6/8 通过、exit 1（资产版本号 + 站点生成同时报），
   还原后 8/8。**证明这个钩子真的会拦，而不是"看起来在跑"** —— 该状态下快速档同样失败（第 3 项），
   所以钩子这一层也拦得住。
+
+---
+
+## 13. owner 四条反馈的落地（2026-09-12 晚，P2 之后）
+
+**owner 原话（截图）**：
+> ① 「Email alerts On · we email you when candidates pile up」——邮件开关你为什么不用个开关组件
+> 而是用个卡片？又难看又没有状态。
+> ② Keywords/Subs 这个 tab 很乱，要好好设计。
+> ③ `[Last year we hit #6 here…] Lead source subreddits (1)` 和
+> `[Last year we hit #6 here…] Search face (sub list) (1)` 为什么要分成两个表格？
+> ④ sub 管理还和 sub 状态表格分开，简直乱套。历史为什么不在最下边。
+> sub/kw 本来就是按 product 隔离的，你还用 product 描述作为标题又长又乱又没必要。
+
+### 13.1 邮件提醒 → 真开关（不是卡片）
+
+- 原来复用侧栏卡片类 `.side-healthbtn`（那是"可点卡片"，**没有开关语义也没有状态反馈**），
+  状态只写在 meta 一行文字里 → 看不清是开是关。
+- 现在：`.side-switchrow`（左标签 + 右 pill 开关）+ 新组件 `.sw/.sw-track/.sw-knob/.sw-state`。
+  **状态三重表达**：轨道配色（off 灰 / on 强调色）+ knob 位移 + 短状态字（开·关，`notify.stOn/Off`）；
+  长句（"候选积压时邮件通知你"）降级为 `title` 提示，不再占一行。
+  `role="switch"` + `aria-checked` 保留（无障碍），`id="sideNotify"/"sideNotifyMeta"` 契约不变。
+
+**顺带修掉一个真会坏的 bug**：`busy(btn, true)` 会把按钮 `textContent` 换成 `…` —— 对
+**内部含 span 的复合控件**（就是这个开关）会直接销毁 track/knob 结构，且恢复时只写回纯文本，
+**永久坏掉**。现在 `busy()` 先判 `btn.children.length`：复合控件只切 `disabled` + `.busy`，
+不改写文本。
+
+### 13.2 「词表 / Sub」tab 重排
+
+| 反馈 | 改法 |
+|---|---|
+| ③ 两张表重复 | **合并为一张**：清单（`vibe_sub_list_update(mode=list)`）∪ 命中统计（`vibe_subs`）→ `Sub / 状态 / 入池 / new / sent / 相关 / 无关 / ✕|＋`。删掉 `renderSubList` 与 `#kwmgrSubList` |
+| ④ 管理与状态分离 | 同一张表里：状态列（库内可搜/需取货/排队中）+ ✕ 移除 / ＋ 加回；清单里 0 产出的 sub 也在表内，不再"看不见" |
+| ④ 历史位置 | 分节顺序改为 **词表 → Sub 表 → 搜索框/结果 → 优化历史（最下边）** |
+| ⑤ product 前缀 | 三处标题去掉 `[product…]`（tab 本身已按订阅隔离，重复且长） |
+
+### 13.3 数据契约验证挖出的真问题（不在反馈里，但更值得看）
+
+用**线上真实返回**复算合并表（`_tools/verify_submerge_contract.py`），owner 的 sub 367：
+
+```
+清单 5 个 sub（DogDayCare / Dogwalking / petsitting / RoverPetSitting / …）
+但有命中统计的 sub 共 17 个 → 12 个"未列入"（有产出但已不在搜索面）
+```
+
+旧界面把这 12 个和真正在清单里的 5 个**混在同一张"线索来源"表**里，完全看不出区别。
+现在：**在清单的在前（按入池降序）→ 未列入的沉到表底**（状态标"未列入"，可按 ＋ 加回），
+提示行追加 `另有 {n} 个 sub 有历史候选但未列入搜索面`（`sf.noteStale`）。
+
+字段契约逐项对上（清单 `{sub,status}` / 统计 `{sub,pooled,new,sent,delivered,rejected}`）→
+没有"字段名写错导致静默显示 0"的问题。
+
+### 13.4 验证
+
+| 手段 | 结果 |
+|---|---|
+| `prepush_check --only 3,6` | ✅ 资产版本一致 + UI 约定 R1–R7（含 R4 i18n 无缺键） |
+| `_tools/check_app_static.py`（本轮新增） | ✅ HTML 标签平衡 / 分节顺序（历史在最后）/ 无 product 前缀 / `kwmgrSubList` 已移除 / `busy` 复合保护在位 |
+| 线上 blob 对账 | ✅ `app.html` `1776efa0…` / `app.js` `a2e5ca9b…` / `app-texts.js` `250c5b0f…` / `page-app.css` `2df9b2bb…` 四件与 git HEAD blob md5 MATCH |
+| 版本 | `page-app.css ?v=20260912i`、`app.js ?v=20260912q`、`app-texts.js ?v=20260912m`（CI 已部署） |
+
+### 13.5 残留
+
+1. `vibe_sub_list_update(mode=list)` 的返回**只有 `{sub,status}`** —— 没有 `pull_state`/`pull_posts`，
+   所以合并表的状态列实际只会出现"库内可搜/排队中"；`sfStatusTxt` 里 fetching/fetched/failed
+   三个分支目前是死支（要显示取货进度得先让服务端在 list 模式回传这两个字段）。
+2. `sf.title` i18n 键已无人使用（合并后该分节标题改用 `kwmgr.subTitle`）；保留不删（无副作用）。
+3. 未列入的 12 个 sub 是否要"一键全部加回"，取决于 owner 是否想让历史命中面重新参与匹配 —— 未擅自做。
