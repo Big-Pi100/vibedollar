@@ -735,3 +735,44 @@ git config core.hooksPath scripts/githooks
 - `prepush_check.py` **9/9 通过**（UI 子检查 R1–R10）；`check_view_state.py` 通过；
 - `app.html` / `app.js` 与线上 blob md5 **MATCH**（`33a09bf0…` / `f91f783b…`）；
 - 版本 `app.js ?v=20260912t`；`showSkeleton` 现在**只在 `showView` 内被调用**（其余 3 处是定义与注释）。
+
+---
+
+## 13.9 account 页全量本地化 + 全站字典实体 bug（owner「做」，2026-09-12 晚）
+
+详细的 account 页审计与两处**不实文案**修正见 `docs/billing-spec-20260910.md` §10；
+本地化本身（103 处替换 + ~100 键）也记在那一节。这里只记**跨页面的工程结论**：
+
+### 13.9.1 `lang.js` 用 `textContent` 赋字典值 → 字典里的 HTML 实体**字面显示**
+
+`lang.js` 的 `apply()` 用 `els[i].textContent = v` 写文案，而字典里存在 **21 处** HTML 实体
+（`&middot;` / `&rsquo;` / `&mdash;` / `&amp;` …，分布在 about / pricing / home / blog /
+404 / account / upgrade-success 七个字典）。`textContent` **不解析实体** → 语言切换（或
+`DOMContentLoaded` 时的 `applyVisible()`，**每次加载都会跑**）之后，页面会显示字面的
+`&middot;`。修法：`apply()` 赋值前过一层 `dec()`（`textarea.innerHTML` 解析后取 `value`，
+不执行脚本），两种写法都能正确显示。
+
+> 教训：i18n 字典值**用真字符，不写实体**；同时把"实体也能正确显示"做成兜底，
+> 免得历史值继续坏着。
+
+### 13.9.2 运维知识：**线上 HTML 的 md5 永远不等于仓库**
+
+收尾核对时 `site/account.html` 的线上 md5 与仓库 blob 不一致（三个 JS 全一致）。
+实测原因是 **Cloudflare 邮箱混淆**：边缘会把页面里的 `mailto:` 改写成
+`/cdn-cgi/l/email-protection#…`，字节必然变化（页面里出现该标记即为此因）。
+→ **HTML 不能用 md5 判"是否部署成功"**；要么改判内容特征（如 `data-i18n` 计数、
+关键键名在位），要么先剥掉 CF 注入再比。**JS/CSS 可以逐字节比对**（本次三个都 MATCH）。
+脚本：`_tools/verify_account_live.py`（含 CF 判定与中文值确认）。
+
+### 13.9.3 新增断言 R11–R13（防 account 页回退）
+
+见 `docs/billing-spec-20260910.md` §10.2。要点：
+
+- **R13 的首版被反证抓到漏洞**：原断言只查字符串 `"'already registered'"` 是否存在，
+  而它在 `account.js` 里出现 **2 次**（两个分支都要匹配服务端英文错误文本）→
+  只"翻译"其中一处仍能骗过检查。改为**按用法计数**断言
+  （`indexOf('already registered')` ≥2、`indexOf('already claimed')` ≥1）。
+- 反证脚本自身也有假通过：判"是否被点名"时按裸 tag（`R13`）匹配，**误匹配了成功文案里的
+  "R13 逻辑串保留"** → 改为只匹配 `FAIL:` 行。
+- 反证跑法：`python _tools/falsify_r11_r13.py`（注入 → 跑检查 → 还原，一条命令内完成，
+  工作区保证干净）。
