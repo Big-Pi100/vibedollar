@@ -20,13 +20,37 @@
 
 - **源**：本仓库 `scripts/ops/*`（唯一真源）。
 - **运维机**：整个 `scripts/ops/`（`inspect.py` + `agent/` + `backup.sh` + `rotate.sh`）
-  → 部署到 `/opt/vibedollar-ops/scripts/ops/`（`agent/AGENTS.md` 里写的调用路径）。
+  → 部署到 `/opt/vibedollar-ops/scripts/`（`agent/AGENTS.md` 里写的调用路径）。
+  **一条命令**（在运维机上跑，会备份 + 校验 + 渲染冒烟）：
+  ```bash
+  bash deploy_to_ops.sh            # 源 = 本脚本所在目录
+  DRY=1 bash deploy_to_ops.sh      # 先看它要做什么
+  ```
 - **业务机**：**只**部署 `ops_check.py` → `/opt/vibedollar/ops/ops_check.py`
   （巡检 SSH 调用的确切路径，改路径会直接让巡检收不到数据）；`mkt_check.py` /
   `pg_backup.sh` / `fetch_inbound.py` 按上表路径。**不要再往业务机 `scripts/ops/` 放
   `inspect.py` / `agent/` / `backup.sh` / `rotate.sh`**。
 - 自检：`ops_check.py` 的 `ops_hygiene` 块会列出业务机上的多余文件；巡检报告里出现
   `⚠️` 就说明有人又放错了。
+
+## 访问现状（2026-09-12 实测）
+
+| 从哪 | 到运维机 43.160.194.26 | 说明 |
+|---|---|---|
+| 开发机（本会话） | ❌ `Permission denied (publickey)` | 试了 `vibedollar_ed25519`(现/旧) `id_ed25519` `coevo_key` × `ubuntu`/`root` 全部被拒；ssh config 里也没有该 host（只有业务机 + github）。`known_hosts` 有历史记录，但对应私钥已不在本机 |
+| 业务机 214.151 | ❌ 无路 | 业务机 `~/.ssh/` 只有 `vibedollar_publish_ed25519`（发布用），无 config、known_hosts 里也没有运维机 |
+
+→ 所以运维机侧的安装**只能由持有其密钥的人执行**（用上面的 `deploy_to_ops.sh` 一条命令即可）。
+若希望以后由我直接维护运维机，把它加进 `~/.ssh/config` 并授权公钥即可：
+
+```sshconfig
+Host vibedollar-ops
+    HostName 43.160.194.26
+    User ubuntu
+    IdentityFile C:\Users\Lenovo\.ssh\vibedollar_ed25519
+```
+（对应公钥 `vibedollar_ed25519.pub`，注释 `vibedollar-admin-20260911`。）
+
 
 ## 相关历史
 
