@@ -66,6 +66,22 @@ crontab（ubuntu）:
 
 
 
+## `/opt/vibedollar-ops/` 在两台机器上不是一回事（2026-09-12 差点误删的教训）
+
+同名目录，职责不同 —— **清理前先确认是哪台机器**：
+
+| 机器 | 子目录 | 是什么 | 能不能动 |
+|---|---|---|---|
+| **业务机** `/opt/vibedollar-ops/` | `backups/` | **部署备份**（`deploy_site.sh` 的 `BACKUP_DIR`，site.bak_*.tar.gz 等，554 MB / 38 个） | ❌ 保留（回滚能力） |
+| | `git/` | `content_publisher.py` 的**发布仓库检出**（`VIBE_PUBLISH_REPO` 默认 `/opt/vibedollar-ops/git/vibedollar`） | ❌ 保留 |
+| | `reports/` | 有人在业务机跑过巡检渲染留下的报告（漂移） | ✅ 可清（2026-09-12 已移走留档） |
+| **运维机** `/opt/vibedollar-ops/` | `scripts/` `agent/` | 巡检 + 备份脚本与 agent（**本目录归属表的主体**） | ✅ 这里才是它们的家 |
+| | `backup/` | 从业务机拉回的备份（8.9 GB） | ❌ 保留（运维机的备份役） |
+| | `reports/` | 巡检报告本地存档（516 个） | 按留存策略清理 |
+
+⚠️ 教训：曾打算 `rm -rf /opt/vibedollar-ops`（以为整棵都是漂移），被 root 权限挡下；
+一查才发现 `backups/` 是部署脚本的备份目标 —— **同名目录 ≠ 同一职责，先 grep 引用再删**。
+
 ## 相关历史
 
 - 2026-09-12：业务机清理（3 份 `inspect.py` 副本 + 6 个无人引用的僵尸 + 重复副本 + `.bak` 垃圾），
