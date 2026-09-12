@@ -1564,9 +1564,22 @@
     var have = {};
     ent.leads.forEach(function (l) { have[l.id] = true; });
     var added = 0;
+    var refreshed = 0;
     (leads || []).forEach(function (l) {
-      if (!l || l.id == null || have[l.id]) return;
-      // 2026-09-12: 服务端拉回的条目 (claimed=false) 用 sent_at 当领取时间 —
+      if (!l || l.id == null) return;
+      // 2026-09-12: 已在本地但服务端这次给了更长的正文 → 补上。
+      // 为什么需要: 本地草稿有 PEND_BODY_KEEP=20000 上限, F5 恢复后再 peek 一次
+      // 时若直接跳过重复 id, 抽屉里就永远只有截断版正文。
+      if (have[l.id]) {
+        var ex = null;
+        ent.leads.forEach(function (x) { if (x.id === l.id) ex = x; });
+        if (ex && String(l.body || '').length > String(ex.body || '').length) {
+          ex.body = l.body || '';
+          refreshed++;
+        }
+        return;
+      }
+      // 服务端拉回的条目 (claimed=false) 用 sent_at 当领取时间 —
       // 「7 天不评就过期」的倒计时照常显示 (agent 领的条目有 7 天期限)。
       var t0 = 0;
       if (!claimed && l.sent_at) {
@@ -1577,15 +1590,16 @@
         id: l.id, title: l.title || '', url: l.url || '',
         body: l.body || '', subreddit: l.subreddit || '',
         kw: l.kw || '', kw_type: l.kw_type || 'tail',
-        from: l.claimed_by || '',        // 'agent' | 'web' | '' (服务端归属)
         found_at: l.found_at || '', claimedAt: claimed ? Date.now() : t0,
       };
       ent.leads.push(row);
       have[l.id] = true;
       added++;
     });
-    ent.at = Date.now();
-    pendPersist();
+    if (added || refreshed) {
+      ent.at = Date.now();
+      pendPersist();
+    }
     return added;
   }
 
@@ -1705,10 +1719,6 @@
       '<span class="t-mono pend-src">' + esc(l.subreddit || '?') + '</span>' +
       (l.kw ? '<span class="t-mono pend-kw">' + esc(l.kw) + '</span>' : '') +
       '<span class="t-mono pend-kwt">' + esc(l.kw_type || 'tail') + '</span>' +
-      // 2026-09-12: 标明"这条是 agent 领的" (共享队列里人看到的不一定是自己领的)
-      (l.from === 'agent'
-        ? '<span class="t-mono pend-kwt pend-from">' + esc(T('pend.fromAgent')) + '</span>'
-        : '') +
       '<a class="pend-open" href="' + esc(normUrl(l.url || '')) + '" target="_blank" rel="noopener noreferrer">' +
       esc(T('pend.open')) + '</a>' +
       '</div>' +
@@ -1787,6 +1797,37 @@
     updateWbTabCounts();
   }
 
+  // 2026-09-12: 待评分卡片的详情 — 复用**既有抽屉**(与「相关线索」「回收」同一交互与同一组件)。
+  //   正文已在本地: peek 拉回的是完整 body(≤40k), 本地草稿也按更长优先补过 → 无需额外请求;
+  //   真拿不到正文时 (老行/池已清理) 显式显示"（无正文）", 不伪装。
+  function openPendDetail(id) {
+    var s = state.curSub;
+    if (!s) return;
+    var ent = pendEntry(s.id);
+    var lead = null;
+    (ent.leads || []).forEach(function (x) { if (Number(x.id) === Number(id)) lead = x; });
+    if (!lead) return;
+    var kwType = lead.kw_type || 'tail';
+    var kwLbl = kwType === 'competitor' ? T('lead.kwCompetitor')
+      : (kwType === 'comment' ? T('lead.kwComment') : T('lead.kwTail'));
+    var mark = (ent.marks || {})[lead.id];
+    $('dTitle').textContent = lead.title || '(untitled)';
+    $('dBody').innerHTML =
+      '<div class="u-display-1127fb">' +
+      '<span class="tag sub">r/' + esc(lead.subreddit || '?') + '</span>' +
+      '<span class="tag ' + esc(kwType === 'competitor' ? 'competitor' : (kwType === 'comment' ? 'comment' : 'tail')) + '">' + esc(kwLbl) + '</span>' +
+      '<span class="tag sub">' + esc(T('wb.tabPending')) + '</span>' +
+      (lead.kw ? '<span class="tag sub">' + esc(T('kwmgr.kw')) + ': ' + esc(lead.kw) + '</span>' : '') +
+      (lead.found_at ? '<span class="tag sub">' + esc(fmt(lead.found_at)) + '</span>' : '') +
+      (mark && mark.verdict ? '<span class="tag sub">' + esc(mark.verdict === 'relevant' ? T('pend.rel') : T('pend.irr')) + '</span>' : '') +
+      '</div>' +
+      (lead.url ? '<div class="fld">' + esc(T('lead.openReddit')) + '</div><div><a href="' + esc(normUrl(lead.url)) + '" target="_blank" rel="noopener">' + esc(normUrl(lead.url)) + '</a></div>' : '') +
+      (lead.reason ? '<div class="fld">' + esc(T('lead.reason')) + '</div><pre class="body u-color-bde9ca">' + esc(lead.reason) + '</pre>' : '') +
+      '<div class="fld">' + esc(T('lead.body')) + '</div><pre class="body">' +
+      (lead.body ? esc(lead.body) : esc(T('lead.noBody'))) + '</pre>';
+    openDrawer();
+  }
+
   // 事件委托 (面板 innerHTML 每次重渲 — 不在渲染里绑监听)
   function pendPaneClick(ev) {
     var t = ev.target;
@@ -1798,6 +1839,23 @@
     if (j) { pendMark(Number(t.getAttribute('data-pid')), j); return; }
     var c = t.getAttribute('data-pend-clear');
     if (c) { pendClearMark(Number(c)); return; }
+    // 2026-09-12: 点卡片 → 复用既有抽屉看完整正文 (定稿交互 09-03 §2.2/2.3:
+    // 卡片只放元数据, 点卡片 → 抽屉显示 正文全文/命中理由/原文链接)。
+    // 卡片本身不改 (不加按钮/不加标签) — 判定按钮、理由输入、外链点击不触发。
+    var pane = ev.currentTarget || null;
+    var el = t, row = null;
+    while (el && el !== pane) {
+      var tag = el.tagName || '';
+      if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'A' ||
+          tag === 'TEXTAREA' || tag === 'SELECT') { return; }
+      var cls = el.className ? String(el.className) : '';
+      if (cls.indexOf('pend-acts') >= 0) { return; }
+      if (cls.indexOf('pend-row') >= 0) { row = el; break; }
+      el = el.parentNode;
+    }
+    if (!row) return;
+    var pb = row.querySelector('[data-pid]');
+    if (pb) openPendDetail(Number(pb.getAttribute('data-pid')));
   }
   function pendPaneChange(ev) {
     var t = ev.target;
