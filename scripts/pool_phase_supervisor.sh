@@ -26,20 +26,55 @@ psql_t() { sudo -u postgres psql -d vibedollar -tAc "$1" 2>/dev/null | tr -d ' '
 plan_left() { psql_t "SELECT count(1) FROM sub_catalog WHERE COALESCE(fetched,0)=0"; }
 catalog_n() { psql_t "SELECT count(1) FROM sub_catalog"; }
 
+c2_alive() {
+  # 回填子进程在跑 → 是; 或者旧的 nohup 看守还在 (它会在 429 冷却后自己起下一轮)
+  # → 也算"有人负责", 否则接力会在冷却间隙误判"没人跑"而并跑第二个回填 (双倍请求)。
+  # 用 ps -o args= 精确比对, 避免 pgrep -f 匹配到命令行里提到该名字的 shell。
+  pgrep -f 'scripts.backfill_sub_catalog' >/dev/null && return 0
+  local p a
+  for p in $(pgrep -f '_c2_supervisor' 2>/dev/null); do
+    a=$(ps -o args= -p "$p" 2>/dev/null || true)
+    case "$a" in
+      "bash /opt/vibedollar/_c2_supervisor2.sh"|"bash /opt/vibedollar/_c2_supervisor.sh")
+        return 0 ;;
+    esac
+  done
+  return 1
+}
+
 wait_c2() {
-  log "阶段1: 等 C2 (P0 体量回填) 跑完"
-  local i left
+  # 阶段1 (2026-09-12 systemd 化): 不再是"傻等外部 C2 看守", 而是
+  #   · 还有剩余且**有**回填进程在跑 → 等 (别抢同一份额度);
+  #   · 还有剩余但**没有**进程在跑 (机器重启/看守被杀) → **本看守接手跑一轮**。
+  # 这样整条 C2→C6→C2'→P1→P2 只由一个 systemd 服务托管, 重启后自动续跑
+  # (断点 = 数据库里的 fetched/posts_90d 状态, 天然幂等)。
+  log "阶段1: C2 (P0 体量回填)"
+  local i left rc
   for i in $(seq 1 2880); do
     left=$(plan_left)
     if [ "${left:-1}" = "0" ]; then
-      if pgrep -f 'scripts.backfill_sub_catalog' >/dev/null; then
-        log "剩余=0 但回填进程仍在收尾"
-      else
-        log "C2 完成 (fetched 全覆盖 $(catalog_n) 行)"
-        return 0
+      if c2_alive; then
+        log "剩余=0 但回填进程仍在收尾, 等它退出"
+        sleep 120
+        continue
       fi
+      log "C2 完成 (fetched 全覆盖 $(catalog_n) 行)"
+      return 0
     fi
-    sleep 600
+    if c2_alive; then
+      sleep 600
+      continue
+    fi
+    log "C2 无进程在跑 (剩余 $left) → 接力接手本轮"
+    $PY -u -m scripts.backfill_sub_catalog --bucket all --max-requests 1000 \
+        --min-interval 2.5 >> "$LOG" 2>&1
+    rc=$?
+    if [ "$rc" = "3" ]; then
+      log "C2 撞 429 (剩余 $(plan_left)) → 冷却 20 分钟"
+      sleep 1200
+    else
+      sleep 5
+    fi
   done
   log "阶段1 轮询窗口结束 (剩余 $(plan_left)), 继续接力"
   return 0

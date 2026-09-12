@@ -1,0 +1,25 @@
+[Unit]
+Description=vibedollar pool phases (C2 -> C6 -> C2' -> P1 -> P2 unattended relay)
+Documentation=file:/opt/vibedollar/_pool_phase.log
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/vibedollar
+EnvironmentFile=-/opt/vibedollar/.env
+Environment=VIBEDOLLAR_DB_MODE=postgres
+Environment=VIBEDOLLAR_PG_DSN=postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar
+ExecStart=/bin/bash /opt/vibedollar/_pool_phase_supervisor.sh
+User=ubuntu
+# 机器重启/进程被杀 → 自动拉起: 各阶段都以"数据库状态/游标文件/缺口"为断点, 幂等续跑
+Restart=always
+RestartSec=60
+# 单阶段可能跑很久 (C2 约一天), 不设 TimeoutStartSec 上限
+TimeoutStartSec=infinity
+# 日志: 脚本自己写 /opt/vibedollar/_pool_phase.log; journald 另存一份 stdout/stderr
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

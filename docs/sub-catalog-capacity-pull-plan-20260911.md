@@ -621,6 +621,69 @@ C2 回填: 7,365/27,637 (剩余 20,272) · ~950 请求/小时 · 0 次 429
 
 ---
 
+## 4.6 运维：接力改由 systemd 托管（2026-09-12）
+
+**问题**：接力（C2→C6→C2'→P1→P2）原先是 nohup 进程 —— **机器重启就没了**，且挂了不会自己起。
+
+**做法**：`deploy/pool-phase.service`（仓库）+ 已装到服务器 `/etc/systemd/system/pool-phase.service`
+
+```ini
+[Service]
+Type=simple
+WorkingDirectory=/opt/vibedollar
+EnvironmentFile=-/opt/vibedollar/.env
+Environment=VIBEDOLLAR_DB_MODE=postgres
+Environment=VIBEDOLLAR_PG_DSN=postgresql://vibedollar:***@127.0.0.1:5432/vibedollar
+ExecStart=/bin/bash /opt/vibedollar/_pool_phase_supervisor.sh
+User=ubuntu
+Restart=always          # 挂了自动拉起
+RestartSec=60
+TimeoutStartSec=infinity  # 单阶段可能跑一天 (C2), 不设启动上限
+[Install]
+WantedBy=multi-user.target   # 开机自启 (已 enable)
+```
+
+**配套改动：C2 的所有权收敛到接力本身**
+原先 C2 由独立的 nohup 看守（`_c2_supervisor2.sh`）驱动，重启同样会丢 —— 于是阶段1 从"傻等外部看守"
+改成"**有人跑就等、没人跑就自己接手**"（`c2_alive()`）：
+
+```
+还有剩余 + 有回填进程/nohup 看守  → 等 (不抢同一份额度)
+还有剩余 + 没有任何进程在跑        → 接力自己跑一轮 (断点=fetched/posts_90d)
+剩余=0                            → 进阶段2 (C6)
+```
+
+`c2_alive()` 用 `ps -o args=` **精确比对**进程参数，避免 `pgrep -f` 匹配到"命令行里提到该名字的 shell"
+（这个坑今天踩过两次：一次让看守没启动、一次是 pkill 把自己杀掉）。旧的 nohup C2 看守已停 —— 现在
+**C2 也归 systemd 管**，不再有并跑风险（冷却间隙不会被误判成"没人跑"）。
+
+**韧性实测（2026-09-12 11:39）**：
+
+```
+前:      MainPID=3168404  is-active=active
+kill -9 3168404
++20s:    is-active=activating  MainPID=0        (RestartSec=60 等待中)
++90s:    is-active=active      MainPID=3169578  ✓ 已拉起
+journald: Failed with result 'signal' → Scheduled restart job, restart counter is at 1 → Started
+接力日志: 阶段1 → "C2 无进程在跑 (剩余 19707) → 接力接手本轮"  ← 自动续跑
+C2 进度:  fetched 7,926 → 7,938 (剩余 19,699), 新回填子进程已在跑
+```
+
+**运维命令**
+
+```bash
+systemctl status pool-phase          # 状态 (enabled + active)
+systemctl restart pool-phase         # 重启接力 (幂等, 断点续跑)
+systemctl stop pool-phase            # 停 (阶段进度都落在库里, 随时可续)
+journalctl -u pool-phase -f          # systemd 侧日志
+tail -f /opt/vibedollar/_pool_phase.log   # 阶段/轮次/逐 sub 进度 (脚本自己写的)
+```
+
+**断点在哪（为什么重启不丢进度）**：C2 断点 = `sub_catalog.fetched/posts_90d`；C6 断点 =
+`/opt/vibedollar/_sub_catalog_c6.cursor`（每页落盘）；P1/P2 断点 = 每个 sub 的缺口（`post_store` 现有条数 vs 目标）。
+
+---
+
 ## 5. 风险与不做
 
 ### 5.0 部署链路与两个操作教训（2026-09-11 实测记录）
