@@ -268,6 +268,8 @@ window.VibeLangTexts = {
   'sf.failed': { zh: "取货失败", en: "pull failed" },
   'sf.noteHas': { zh: "匹配只在这些 sub 的语料内进行 —— 想扩大召回就来这里加 sub。", en: "Matching runs only inside these subs' corpus — add subs here to widen recall." },
   'sf.noteStale': { zh: "另有 {n} 个 sub 有历史候选但未列入搜索面（沉在表底，点 ＋ 可加回）。", en: "Another {n} sub(s) hold past candidates but are not in the search face (bottom rows — click ＋ to add back)." },
+  'sf.addStale': { zh: "＋ 全部加回 ({n})", en: "＋ Add all back ({n})" },
+  'sf.addStaleOk': { zh: "已加回 {n} 个 sub；其中 {q} 个已入取货队列（服务器批量取货后即可搜），其余库内即刻可搜", en: "Added {n} sub(s) back; {q} queued for bulk fetch (searchable once fetched), the rest are searchable immediately" },
   'sf.noteEmpty': { zh: "⚠ 清单为空 = 永远不会有候选（v2.2 匹配只在清单内）。用下面的搜索框找到你的目标 sub 并加入。", en: "⚠ An empty list means no candidates ever (v2.2 matches only inside the list). Use the search box below to find and add your target subs." },
   'sf.needsPullNote': { zh: "{n} 个 sub 不在拉取池 —— 加入后服务器会批量取货（大 sub 约 9 分钟），取完即可搜。", en: "{n} sub(s) are not in the pull pool — the server bulk-fetches them after adding (a large sub takes ~9 min), then they are searchable." },
   'sf.noResult': { zh: "没有匹配的 sub —— 换个词试试（简介里的词更好命中）。", en: "No matching subs — try another term (words from the description match best)." },

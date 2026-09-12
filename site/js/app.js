@@ -1126,11 +1126,25 @@
       return r.listed && r.it.status !== 'in_pool';
     }).length;
     var nStale = rows.filter(function (r) { return !r.listed; }).length;
+    state.sfStale = rows.filter(function (r) { return !r.listed; }).map(function (r) {
+      return String(r.sub);
+    });
     var noteTxt = items.length ? T('sf.noteHas') : T('sf.noteEmpty');
     if (nStale) noteTxt += ' ' + T('sf.noteStale', { n: nStale });
     if (note) {
       note.textContent = noteTxt;
       note.className = 'subface-note' + (items.length ? '' : ' warn');
+    }
+    // 一键加回按钮: 仅在有"未列入"项时出现 (2026-09-12 owner 定调)
+    var sb = $('sfAddStale');
+    if (sb) {
+      if (nStale) {
+        sb.classList.remove('u-display-none');
+        sb.textContent = T('sf.addStale', { n: nStale });
+      } else {
+        sb.classList.add('u-display-none');
+        sb.textContent = '';
+      }
     }
     list.innerHTML = '<table class="kwmgr-table"><thead><tr>' +
       '<th>' + esc(T('sf.sub')) + '</th><th>' + esc(T('sf.status')) + '</th>' +
@@ -1215,6 +1229,35 @@
       r = await call('vibe_sub_search', { query: query, limit: 20, sort: 'subscribers' });
     } catch (e) { r = { ok: false, error: (e && e.message) || '' }; }
     renderSfResults(r);
+  }
+  // 一键加回 (2026-09-12 owner 定调): 把表底"未列入"的历史命中面一次性加回搜索面。
+  // 一次调用 = 1 次 write (subs 数组批处理, 不逐个占限流窗)。
+  // 加回后的取货结果由服务端 `queued_for_pull` 回传 —— 已在池内的 sub 即刻可搜,
+  // 不在池内的进批量取货队列 (帖+评滚动拉), 一并告诉用户, 不用猜。
+  async function sfAddStaleAll() {
+    var s = state.curSub;
+    var subs = (state.sfStale || []).slice();
+    if (!s || !subs.length) return;
+    var btn = $('sfAddStale');
+    busy(btn, true);
+    try {
+      var r = await call('vibe_sub_list_update', {
+        subscription_id: s.id, subs: subs, mode: 'add' });
+      if (r && r.ok) {
+        var q = (r.queued_for_pull || []).length;
+        toast(T('sf.addStaleOk', { n: subs.length, q: q }), 'ok');
+        await loadSubFace(s.id, true);
+        kwCacheDrop(s.id);              // 命中统计/历史可能随之变化
+        renderSubFace();
+        renderPendingPane();            // 搜索面变了 → 阻断原因可能也变
+      } else {
+        toast((r && (r.error || r.error_en)) || T('common.error'), 'err');
+      }
+    } catch (e) {
+      toast((e && e.message) || T('common.error'), 'err');
+    } finally {
+      busy(btn, false);
+    }
   }
   async function sfModify(sub, mode) {
     var s = state.curSub;
@@ -3043,6 +3086,9 @@
         renderPendingPane();
       });
     });
+    // 一键加回"未列入"的历史命中面 (2026-09-12 owner 定调)
+    var sfs = $('sfAddStale');
+    if (sfs) sfs.addEventListener('click', sfAddStaleAll);
     ['sfList', 'sfResults'].forEach(function (id) {
       var el = $(id);
       if (!el) return;
