@@ -291,6 +291,13 @@ def _init_db():
     # 统计 / metrics 详情) 原先按 url 关联, url 索引换成 hash 后全部退化成
     # lead_pool 全表扫描。delivered_log 只有 ~900 行, 加冗余列最省事。
     _migrate_add_column(conn, "delivered_log", "url_hash", "TEXT DEFAULT ''")
+    # 2026-09-12 (owner 定调 A→B→C, B): 交付物正文快照 + 帖子 id —— 交付那一刻的
+    # 唯一可靠副本。lead_pool.body 是临时副本 (随候选清理/重建消失), post_store 是
+    # 按 sub 分档过期的语料 (deep 90 天 / 其他 7 天+最新 3000 条) → 交付历史正文
+    # 曾经"住在一张会过期的表里"是结构性问题 (docs/delivered-detail-id-mismatch-
+    # 20260912.md §3)。post_id 供 post_store 回退与清理豁免使用。
+    _migrate_add_column(conn, "delivered_log", "body", "TEXT DEFAULT ''")
+    _migrate_add_column(conn, "delivered_log", "post_id", "TEXT DEFAULT ''")
     try:
         conn.execute("UPDATE lead_pool SET url_hash = md5(url) "
                      "WHERE COALESCE(url_hash,'') = ''")
@@ -1832,7 +1839,8 @@ def vibe_submit_score(
                 # 2026-09-11 (§13 owner 定调「两端重复以 app 为准」): override=True
                 # 时也受理已判过的 delivered/rejected, **人工判定覆盖且回滚交付账**。
                 lead = conn.execute(
-                    "SELECT sub_id, url, title, subreddit, kw, status FROM lead_pool "
+                    "SELECT sub_id, url, title, subreddit, kw, status, COALESCE(body,'') "
+                    "FROM lead_pool "
                     "WHERE id=? AND api_key=? AND "
                     + ("status IN ('sent','delivered','rejected')" if override
                        else "status='sent'"),
@@ -1887,12 +1895,21 @@ def vibe_submit_score(
                     # 2026-08-24 管线 v3: 北极星隔离 — 营销账号评分不写 delivered_log
                     _dl_id = None
                     if not _is_mkt:
+                        from vibedollar_v2.pipeline.metrics import post_id_from_url
+                        _pid = post_id_from_url(lead[1])
                         conn.execute(
                             "INSERT OR IGNORE INTO delivered_log "
-                            "(api_key, url, url_hash, title, subreddit, ts, sub_id) "
-                            "VALUES (?,?,?,?,?,?,?)",
+                            "(api_key, url, url_hash, title, subreddit, ts, sub_id, "
+                            " body, post_id) "
+                            "VALUES (?,?,?,?,?,?,?,?,?)",
                             (key, lead[1], _url_hash(lead[1]), lead[2] or "",
-                             lead[3] or "", now, lead[0]))
+                             lead[3] or "", now, lead[0], lead[6] or "", _pid))
+                        # 老行 (同 url 已存在) 快照为空 → 补上 (交付正文的唯一可靠副本)
+                        if lead[6]:
+                            conn.execute(
+                                "UPDATE delivered_log SET body=?, post_id=? "
+                                "WHERE api_key=? AND url=? AND COALESCE(body,'')=''",
+                                (lead[6], _pid, key, lead[1]))
                         _r = conn.execute(
                             "SELECT id FROM delivered_log WHERE api_key=? AND url=?",
                             (key, lead[1])).fetchone()

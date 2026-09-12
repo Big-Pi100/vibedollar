@@ -77,17 +77,73 @@ app 在「待评分」提交判定后，会**本地立刻插一行**到相关线
 - 前端：`scripts/prepush_check.py --fast` 7/7（资产版本号 / CSP / 首页 / UI 约定 R1–R7 /
   py_compile）。
 
-## 6. 残留 / 待议（本次未动）
+## 6.5 数据模型与"正文到底在哪"（2026-09-12 复核，owner 质疑后重算）
 
-1. **老交付行的正文取不到是"数据不在"**，与本次 bug 是两件事：
-   - `delivered_log` 有 **417/868 行 `sub_id = 0`**（历史未回填）→ 既取不到正文，
-     也在**按订阅视图里根本不出现**（列表按 `sub_id` 过滤）；
-   - owner 账号 sub 8 的 **212 条交付，正文一条都没有**（`lead_pool` 里 201 条无对应行、
-     11 条 body 为空；`post_store` 里只找到 5 条）→ 只能重新抓取或永久标"未存档"。
-2. **关联可回退**：改成"同账号任意副本优先取有正文的那份"可把全库覆盖 221 → 373 行
-   （owner 账号 sub 0 的 154 条里能救回 152 条）。属读路径改动，待定。
-3. **交付时快照正文**：`delivered_log` 没有 body 列，一旦 `lead_pool` 被清理/重建
-   （历史上发生过：355 多次清空重建），交付物正文**永久丢失**。建议交付时把
-   `body` 快照进 `delivered_log`（或至少落 `post_store` 指针），从根上防再丢。
-4. **长开标签页不会自动更新**：本次排查中发现"页面在跑哪版 JS"很难自证
-   （只能靠 nginx access log 的 UA/版本）。可加"检测到新版本 → 提示刷新"。
+owner 追问「所有的正文不都在 post_store 里吗？」—— 复核发现**第一版口径写错了**：
+按整串 `url` 精确匹配会因尾斜杠/slug/域名前缀差异大量漏掉。改成按 **post id**
+（`/comments/<id>/`）匹配后：
+
+| 868 条交付行（全库） | 命中 |
+|---|---|
+| `lead_pool`（弹窗原来唯一查的） | 221 |
+| `post_store` | 382 |
+| `comment_store` | 14 |
+| **任意一个（并集）** | **403** |
+| **三个都没有** | **465** |
+
+机制：`post_store` 是**按 sub 分档过期的语料**（`post_store.py::cleanup_expired`：
+deep 档删 >90 天；其余删 >7 天且不在该 sub 最新 3000 条内）。sub 8 那批是
+8-15~8-17 采的，早已出窗；那 178 条缺口的帖所属 sub 现在在 `post_store` 里
+**一行都没有** → 不是"键对不上"，是**语料被清掉了**。
+
+结论：`lead_pool.body` 是临时副本、`post_store` 是有保留期的语料、
+`delivered_log` 原本没有 body 列 —— **交付物正文曾经只住在会过期的表里**，
+这是结构性问题（355 被清空重建过多次只是它的一个实例）。
+
+## 7. 修复 A→B→C（owner 定调，2026-09-12 已上线）
+
+**A：详情取正文改多源回退**（`vibedollar_v2/pipeline/metrics.py`）
+- 新增 `post_id_from_url()` 与 `delivered_body()`：快照 → `lead_pool` →
+  `post_store`（按 post id）→ `comment_store`（严格 post id + url）；
+- `get_delivered_detail` 返回新增 `body_src`（snapshot/lead_pool/post_store/
+  comment_store/空），排障时能一眼看出正文是哪来的；
+- `comment_store` 补 `idx_comment_post_id` 索引（原先按 (post_id,url) 查是
+  5 万行 Seq Scan）。
+
+**B：交付时写正文快照**（`mcp_server.py` 交付路径 + 迁移）
+- `delivered_log` 加 `body` / `post_id` 两列（幂等迁移，两个入口都加：
+  `mcp_server._init_db` 与 `metrics._migrate`）；
+- 交付时把候选正文与 post id 一起写进去；同 url 老行快照为空则补写；
+- 历史行用一次性脚本 `scripts/backfill_delivered_body.py` 回填
+  （默认 dry-run，`--apply` 才写库；只补 body 为空的行，幂等）。
+
+**C：已交付帖子豁免语料滚存清理**（`post_store.py::cleanup_expired`）
+- 两条 DELETE 都加 `AND post_id NOT IN (SELECT post_id FROM delivered_log …)`
+  —— 语料过期不再连带把交付物的可回溯原文删掉；
+- 豁免集合由交付量决定（当前 868 行、其中 355 条仍在语料里），不是全表停摆。
+
+**落地与验证（2026-09-12 20:48~20:55）**
+- 备份 `backup/{mcp_server,metrics,post_store,test_pending_model}.py.bak_20260912_204807`；
+- 落位双端 md5 一致（`fb5dc7c6…` / `eafcc781…` / `5a24cda7…` / `9c1314d8…`）→
+  `py_compile` → 重启 `mcp-server.service`（active、NRestarts=0）；
+- 迁移生效：`delivered_log` 出现 `body` / `post_id` 列；
+- 测试：新增 **T5b.1–T5b.6**（快照 / post_id / post_store 回退 / comment_store
+  回退 / 已交付豁免 / 未交付照删）→ `test_pending_model.py` **82/82 PASS**，
+  `run_tests.sh` **4 个文件全过**；
+- 回填（生产）：dry-run 报可补 403（lead_pool 221 + post_store 182）→
+  `--apply` 后**有正文 0 → 403 行**；`post_id` 868/868 落位；
+- 线上接口实测（公开端点 / 测试账号）：`vibe_get_delivered` 返回
+  `ok=true`、`body` 766 字、`body_src=snapshot`。
+
+## 8. 残留 / 待议
+
+1. **真正缺正文的**：全库 465 条；owner 账号 188 条（sub 8 的 179 + sub 4 的 8 +
+   sub 5 的 1）—— 语料已过期，只能**重新抓取 Reddit**（约 188 次请求）或永久标
+   "未存档"（D 项，未做）。
+2. **`delivered_log.sub_id = 0` 的 417 行**（历史未回填）→ 在"按订阅"视图里不出现
+   （列表按 `sub_id` 过滤）。按 url 可从 `lead_pool` 找回 sub_id，属写库操作，未做。
+3. **`vibe_export_leads` 的 `id` 是 lead id**（它三种 status 自洽），与
+   `vibe_get_delivered` 期望的 `delivered_log.id` 不是同一空间 —— agent 端跨用会踩
+   同一个坑；可给导出补 `delivered_id` 字段（未做）。
+4. **长开标签页不会自动更新**：排查中"页面在跑哪版 JS"很难自证（只能靠 nginx
+   access log 的 UA/版本）。可加"检测到新版本 → 提示刷新"。

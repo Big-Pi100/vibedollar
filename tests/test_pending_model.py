@@ -293,6 +293,75 @@ def main() -> int:
           and _it_irr[0].get("id") == o_ids[0],
           f"items={_it_irr}")
 
+    # ── 2026-09-12 (owner 定调 A→B→C): 交付物正文的三条防线 ──
+    #   B: 交付时写快照 (交付台账自带副本, 不依赖临时表)
+    #   A: 详情取正文多源回退 (快照 → lead_pool → post_store → comment_store)
+    #   C: 已交付帖子豁免语料滚存清理
+    print("== T5b 交付物正文: 快照 / 多源回退 / 清理豁免 ==")
+    _snap = q1("SELECT COALESCE(body,'') FROM delivered_log WHERE api_key=? AND url LIKE ?",
+               (KEY_PRO, f"%t{o_ids[0]}/%"))
+    check("T5b.1 交付时写正文快照 (交付台账自带副本, 不依赖临时表)",
+          _snap == f"body {o_ids[0]}", f"snapshot={_snap!r}")
+    check("T5b.2 交付时写 post_id (供 post_store 回退 + 清理豁免)",
+          q1("SELECT COALESCE(post_id,'') FROM delivered_log WHERE api_key=? AND url LIKE ?",
+             (KEY_PRO, f"%t{o_ids[0]}/%")) == f"t{o_ids[0]}")
+
+    from vibedollar_v2.pipeline import metrics as M
+    from vibedollar_v2.pipeline import post_store as PS
+    fb = seed(SUB_PRO, 1, score=200, status="sent", claimed_by="agent",
+              sent_at=NOW, fca=1, body="LEAD POOL BODY")
+    submit([{"id": fb[0], "verdict": "relevant", "score": 80, "reason": "fb"}])
+    fb_dl = q1("SELECT id FROM delivered_log WHERE api_key=? AND url LIKE ?",
+               (KEY_PRO, f"%t{fb[0]}/%"))
+    _fburl = f"https://reddit.com/r/test/comments/t{fb[0]}/x/"
+    # 造"老行": 快照空 + lead_pool 副本已被清理 → 只剩语料可退
+    conn.execute("UPDATE delivered_log SET body='' WHERE id=?", (fb_dl,))
+    conn.execute("DELETE FROM lead_pool WHERE id=?", (fb[0],))
+    conn.execute(
+        "INSERT INTO post_store (post_id, sub, title, body, author, score, "
+        "comments_count, created_utc, fetched_at, url) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (f"t{fb[0]}", "testsub", "t", "POST STORE BODY", "a", 1, 0,
+         int(time.time()), NOW, _fburl))
+    conn.commit()
+    det = M.get_delivered_detail(KEY_PRO, int(fb_dl))
+    check("T5b.3 快照空 + lead_pool 无 → 回退 post_store (按 post id, 不按 url)",
+          bool(det) and det.get("body") == "POST STORE BODY"
+          and det.get("body_src") == "post_store",
+          f"src={(det or {}).get('body_src')} body={str((det or {}).get('body'))[:24]!r}")
+
+    conn.execute("DELETE FROM post_store WHERE post_id=?", (f"t{fb[0]}",))
+    conn.execute(
+        "INSERT INTO comment_store (comment_id, post_id, sub, author, body, url, kw, "
+        "score, fetched_at) VALUES (?,?,?,?,?,?,?,?,?)",
+        (f"t{fb[0]}c", f"t{fb[0]}", "testsub", "a", "COMMENT BODY", _fburl,
+         "kw1", 1, NOW))
+    conn.commit()
+    det2 = M.get_delivered_detail(KEY_PRO, int(fb_dl))
+    check("T5b.4 再退 comment_store (严格 post_id + url 匹配)",
+          bool(det2) and det2.get("body") == "COMMENT BODY"
+          and det2.get("body_src") == "comment_store",
+          f"src={(det2 or {}).get('body_src')} body={str((det2 or {}).get('body'))[:24]!r}")
+
+    old_ts = int(time.time()) - 100 * 86400
+    conn.execute("INSERT OR REPLACE INTO sub_reserve (sub, tier, updated_at) "
+                 "VALUES (?,?,?)", ("keep_sub", "deep", NOW))
+    for _pid, _label in ((f"t{fb[0]}", "已交付"), ("t9000zzz", "未交付")):
+        conn.execute(
+            "INSERT INTO post_store (post_id, sub, title, body, author, score, "
+            "comments_count, created_utc, fetched_at, url) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (_pid, "keep_sub", _label, f"{_label} BODY", "a", 1, 0, old_ts, NOW,
+             f"https://reddit.com/r/test/comments/{_pid}/x/"))
+    conn.commit()
+    _n_pruned = PS.cleanup_expired()
+    check("T5b.5 已交付帖子豁免滚存清理 (deep 档 >90 天仍保留)",
+          q1("SELECT count(1) FROM post_store WHERE post_id=?", (f"t{fb[0]}",)) == 1,
+          f"pruned={_n_pruned}")
+    check("T5b.6 同 sub 未交付的老帖照常清理 (豁免不是全表停摆)",
+          q1("SELECT count(1) FROM post_store WHERE post_id=?", ("t9000zzz",)) == 0,
+          f"pruned={_n_pruned}")
+    conn.execute("DELETE FROM sub_reserve WHERE sub=?", ("keep_sub",))
+    conn.commit()
+
     print("== T6 web 未判不过期 / agent 未判 7 天过期 ==")
     keep = seed(SUB_PRO, 1, score=1, status="sent", claimed_by="web",
                 sent_at=OLD, fca=1)

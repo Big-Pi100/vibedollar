@@ -131,6 +131,9 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
     if not is_pg():
         c.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS comment_store_fts
                      USING fts5(body)""")
+    # 2026-09-12 (A: 多源回退): 详情按 post_id 回查评论正文 —— 没有这个索引时
+    #   (post_id,url) 查询是全表扫 (EXPLAIN 实证 comment_store 5 万行 Seq Scan)。
+    c.execute("CREATE INDEX IF NOT EXISTS idx_comment_post_id ON comment_store(post_id)")
     # 2026-08-21 N1 修复: 水位去重列 (评论入池后置位 → 不再重复匹配白跑)
     try:
         ccols = {r[1] for r in c.execute("PRAGMA table_info(comment_store)").fetchall()}
@@ -261,10 +264,18 @@ def cleanup_expired(now_ts: int | None = None) -> int:
         deep_cutoff = now_ts - POST_WINDOW_DAYS * 86400      # 90 天
         shallow_cutoff = now_ts - SHALLOW_WINDOW_DAYS * 86400  # 7 天
         n = 0
+        # 2026-09-12 (owner 定调 C): **已交付**的帖子不参与滚动清理 ——
+        #   交付物正文的可靠性不该依赖语料保留窗 (交付快照在 delivered_log.body;
+        #   这里额外保住语料行, 便于回溯原文/复核上下文)。列不存在时 (老库未迁移)
+        #   退化为原行为, 不让清理任务整体失败。
+        _dl_cols = {r[1] for r in c.execute(
+            "PRAGMA table_info(delivered_log)").fetchall()}
+        keep = (" AND post_id NOT IN (SELECT post_id FROM delivered_log "
+                "WHERE COALESCE(post_id,'') <> '')" if "post_id" in _dl_cols else "")
         # deep sub: 删 90 天前 (完整需求历史)
         cur = c.execute(
             "DELETE FROM post_store WHERE created_utc < ? AND sub IN "
-            "(SELECT sub FROM sub_reserve WHERE tier='deep')",
+            "(SELECT sub FROM sub_reserve WHERE tier='deep')" + keep,
             (deep_cutoff,))
         n += cur.rowcount
         # 非 deep (shallow/none/未记录): 删 >7d 且 非每 sub 最新 3000 (保底)
@@ -277,7 +288,7 @@ def cleanup_expired(now_ts: int | None = None) -> int:
             "      PARTITION BY sub ORDER BY created_utc DESC) rn "
             "    FROM post_store "
             "    WHERE sub NOT IN (SELECT sub FROM sub_reserve WHERE tier='deep')"
-            "  ) t WHERE t.rn <= ?)",
+            "  ) t WHERE t.rn <= ?)" + keep,
             (shallow_cutoff, SHALLOW_KEEP_TOP))
         n += cur2.rowcount
         if n:

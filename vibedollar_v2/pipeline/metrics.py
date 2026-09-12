@@ -9,6 +9,7 @@
                        revisit_count INT DEFAULT 0, last_revisit TEXT
 """
 import os
+import re
 from vibedollar_v2.pipeline.db import db_conn, url_hash as _url_hash
 import sqlite3
 import time
@@ -25,7 +26,7 @@ def _conn():
 
 
 def _migrate(conn: sqlite3.Connection):
-    """迁移: delivered_log 加反馈/回访列 (幂等)。"""
+    """迁移: delivered_log 加反馈/回访列 + 交付正文快照列 (幂等)。"""
     _cols = {r[1] for r in conn.execute("PRAGMA table_info(delivered_log)").fetchall()}
     if "outcome" not in _cols:
         conn.execute("ALTER TABLE delivered_log ADD COLUMN outcome TEXT DEFAULT ''")
@@ -33,7 +34,57 @@ def _migrate(conn: sqlite3.Connection):
     if "revisit_count" not in _cols:
         conn.execute("ALTER TABLE delivered_log ADD COLUMN revisit_count INT DEFAULT 0")
         conn.execute("ALTER TABLE delivered_log ADD COLUMN last_revisit TEXT DEFAULT ''")
+    # 2026-09-12 (owner 定调 A→B→C): 交付物正文快照 + 帖子 id —— 交付那一刻
+    # 的唯一可靠副本 (lead_pool 是临时副本 / post_store 是按 sub 分档过期的语料)
+    if "body" not in _cols:
+        conn.execute("ALTER TABLE delivered_log ADD COLUMN body TEXT DEFAULT ''")
+    if "post_id" not in _cols:
+        conn.execute("ALTER TABLE delivered_log ADD COLUMN post_id TEXT DEFAULT ''")
     conn.commit()
+
+
+def post_id_from_url(url: str) -> str:
+    """从 Reddit 链接抽帖子 id (base36) —— post_store/comment_store 的稳定键。
+
+    2026-09-12: `post_store` 没有 url_hash, 而按整串 url 匹配会因尾斜杠/slug/
+    域名前缀差异大量漏掉 (实测 sub 8 的 212 条交付: 按 url 只命中 5 条, 按 post
+    id 命中 34 条) —— 所以多源回退必须按 post id 匹配, 不能按 url。
+    """
+    m = re.search(r"/comments/([A-Za-z0-9]+)", url or "")
+    return m.group(1) if m else ""
+
+
+def delivered_body(conn, api_key: str, sub_id: int, url: str, url_hash: str,
+                   snapshot: str = "") -> tuple[str, str]:
+    """按可靠性顺序取交付物正文, 返回 (body, 来源)。
+
+    顺序: 交付快照 (delivered_log.body) → lead_pool → post_store → comment_store。
+
+    为什么需要回退 (2026-09-12 事故 "弹窗正文都是空"): `lead_pool.body` 是**建候选
+    时的临时副本**, 会随候选清理/重建消失; `post_store` 是**按 sub 分档过期的语料**
+    (deep 90 天 / 其他 7 天 + 每 sub 最新 3000 条)。详情原来只查 lead_pool ——
+    全库 868 条交付只命中 221 条, 多源并集 403 条, 也就是说**大部分"正文空"其实
+    只是"没去别的表取"**, 而不是数据不存在。
+    """
+    if snapshot:
+        return snapshot, "snapshot"
+    row = conn.execute(
+        "SELECT body FROM lead_pool WHERE api_key=? AND sub_id=? AND url_hash=? LIMIT 1",
+        (api_key, sub_id, url_hash)).fetchone()
+    if row and (row[0] or ""):
+        return row[0], "lead_pool"
+    pid = post_id_from_url(url)
+    if pid:
+        row = conn.execute(
+            "SELECT body FROM post_store WHERE post_id=? LIMIT 1", (pid,)).fetchone()
+        if row and (row[0] or ""):
+            return row[0], "post_store"
+        row = conn.execute(
+            "SELECT body FROM comment_store WHERE post_id=? AND url=? LIMIT 1",
+            (pid, url)).fetchone()
+        if row and (row[0] or ""):
+            return row[0], "comment_store"
+    return "", ""
 
 
 # MAX_MARK_LEADS (2026-08-26): lead_ids 上限 — 超大列表生成超长
@@ -130,21 +181,20 @@ def get_delivered_detail(api_key: str, lead_id: int) -> dict | None:
     """
     conn = _conn()
     try:
-        # 2026-08-28: 详情加 body — JOIN lead_pool
-        # delivered_log 无 body 列 — 完整正文在 lead_pool (40000)
-        # C5 (§2.4.2 回归修复): 关联必须走 (sub_id, url_hash) —— url 全文索引已
-        # 换成 hash (68+67 MB → 6 MB), 再按 `lp.url = dl.url` 关联会退化成
-        # lead_pool 全表扫描 (EXPLAIN 实证: Parallel Seq Scan 104k 行 ~50ms/次)
+        # 2026-09-12 (A: 多源回退): body 不再只看 lead_pool —— 交付快照优先,
+        # 然后 lead_pool → post_store → comment_store (delivered_body 注释里有
+        # 覆盖数字与原因)。关联仍走 (sub_id, url_hash) (C5: url 索引已换 hash)。
         row = conn.execute(
             "SELECT dl.id, dl.url, dl.title, dl.subreddit, dl.ts, dl.outcome, "
-            "dl.marked_at, dl.revisit_count, COALESCE(lp.body, '') "
-            "FROM delivered_log dl LEFT JOIN lead_pool lp "
-            "ON lp.sub_id = dl.sub_id AND lp.url_hash = dl.url_hash "
-            "AND lp.api_key = dl.api_key "
-            "WHERE dl.api_key=? AND dl.id=?", (api_key, lead_id)
+            "dl.marked_at, dl.revisit_count, "
+            "COALESCE(dl.body, ''), COALESCE(dl.sub_id, 0), COALESCE(dl.url_hash, '') "
+            "FROM delivered_log dl WHERE dl.api_key=? AND dl.id=?",
+            (api_key, lead_id)
         ).fetchone()
         if not row:
             return None
+        body, body_src = delivered_body(
+            conn, api_key, row[9], row[1] or "", row[10], snapshot=row[8])
         now = time.strftime("%Y-%m-%d %H:%M:%S")
         conn.execute(
             "UPDATE delivered_log SET revisit_count=revisit_count+1, last_revisit=? "
@@ -157,8 +207,9 @@ def get_delivered_detail(api_key: str, lead_id: int) -> dict | None:
             # 2026-08-21 Review G1 修复: 返回更新后值 (+1)
             # (原: 返回旧值 → 回访计数永远滞后 1, 北极星指标偏差)
             "revisit_count": row[7] + 1,
-            # 2026-08-28: 详情返回完整 body (JOIN lead_pool — 40000)
-            "body": row[8] or "",
+            # 2026-08-28: 详情返回完整 body; 2026-09-12 起为多源回退结果
+            "body": body or "",
+            "body_src": body_src,
         }
     finally:
         conn.close()
