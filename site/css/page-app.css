@@ -554,3 +554,40 @@ input:hover:not(:disabled), textarea:hover:not(:disabled), select:hover:not(:dis
   background:color-mix(in srgb, var(--c-accent) 8%, var(--c-surface)); }
 .pend-tools { margin-top:var(--space-8); }
 .pend-tools .t-mono { font-size:var(--fs-11); }
+
+/* ═══ 2026-09-12 P2: pane 统一骨架 / 空态 / 骨架屏 / 按钮 loading ═══ */
+/* ① 统一的 pane 头部 (标题 + 一句说明 + 右端动作/同步提示); .pend-hd 也挂这个类 */
+.pane-hd { display:flex; align-items:baseline; gap:var(--space-10); flex-wrap:wrap;
+  margin-bottom:var(--space-10); }
+.pane-hd b { font-size:var(--fs-14); color:var(--fg-strong); }
+.pane-hd .sub { font-size:var(--fs-12); color:var(--muted); line-height:var(--leading-body); }
+.pane-hd .nav { margin-left:auto; display:inline-flex; align-items:center; gap:var(--space-8); }
+.pane-hd .sync { font-family:var(--font-mono); font-size:var(--fs-11); color:var(--c-faint); }
+/* ② 统一空态: 图标 + 标题 + 说明 + (可选)下一步动作 —— 五个 tab 同一形状 */
+.empty { border:var(--line) dashed var(--c-border); border-radius:var(--r-card);
+  padding:var(--space-24) var(--space-18); text-align:center; background:var(--c-surface-2); }
+.empty .empty-ico { font-size:var(--fs-22); color:var(--c-faint); margin-bottom:var(--space-6); }
+.empty b { display:block; font-size:var(--fs-14); color:var(--fg-strong); margin-bottom:var(--space-6); }
+.empty .empty-body { font-size:var(--fs-12); color:var(--muted); line-height:var(--leading-body);
+  max-width:440px; margin:0 auto; }
+.empty .empty-act { margin-top:var(--space-12); }
+/* ③ 骨架屏 (列表加载中: 行占位 + 微光) */
+.sk { display:flex; flex-direction:column; gap:var(--space-8); }
+.sk-row { border:var(--line) solid var(--c-border); border-radius:var(--r-card);
+  background:var(--c-surface-2); padding:var(--space-12) var(--space-14); }
+.sk-line { height:10px; border-radius:var(--r-xs); background:linear-gradient(90deg,
+  var(--c-surface-3) 25%, var(--c-surface-2) 37%, var(--c-surface-3) 63%);
+  background-size:400% 100%; animation:sk-shimmer 1.4s ease-in-out infinite; }
+.sk-line + .sk-line { margin-top:var(--space-8); }
+.sk-line.w40 { width:40%; } .sk-line.w70 { width:70%; } .sk-line.w90 { width:90%; }
+@keyframes sk-shimmer { 0% { background-position:100% 0; } 100% { background-position:0 0; } }
+/* ④ 按钮 loading: busy() 会加 .busy + aria-busy (原实现只改文字, 没有"正在跑"的视觉) */
+.btn.busy { position:relative; padding-right:var(--space-32); }
+.btn.busy::after { content:""; position:absolute; right:var(--space-10); top:50%;
+  width:11px; height:11px; margin-top:-6px; border:2px solid currentColor;
+  border-right-color:transparent; border-radius:50%; animation:btn-spin .7s linear infinite; }
+@keyframes btn-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .sk-line { animation:none; }
+  .btn.busy::after { animation:none; }
+}

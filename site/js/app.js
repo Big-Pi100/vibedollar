@@ -78,6 +78,43 @@
     var el = $(id);
     if (el) el.className = 'msg';
   }
+
+  // ── 2026-09-12 P2: 五个 tab 的统一骨架 (头部 / 空态 / 骨架屏 / 同步提示) ──
+  // 统一什么: 每个 tab 都是「标题 + 一句说明 + 右端动作」的同一形状; 空态都是
+  // 「图标 + 为什么空 + 下一步」; 列表加载中都是骨架行而不是空白或假空态。
+  function paneHd(title, sub, right) {
+    return '<div class="pane-hd"><b>' + esc(title) + '</b>' +
+      (sub ? '<span class="sub">' + esc(sub) + '</span>' : '') +
+      (right ? '<span class="nav">' + right + '</span>' : '') +
+      '</div>';
+  }
+  function paneEmpty(ico, title, body, why, act) {
+    return '<div class="empty"><div class="empty-ico">' + esc(ico) + '</div>' +
+      '<b>' + esc(title) + '</b>' +
+      (body ? '<div class="empty-body">' + esc(body) + '</div>' : '') +
+      (why ? '<div class="pend-why">⚠ ' + esc(why) + '</div>' : '') +
+      (act ? '<div class="empty-act">' + act + '</div>' : '') +
+      '</div>';
+  }
+  function skRows(n) {
+    var h = '<div class="sk" aria-busy="true" aria-live="polite">';
+    for (var i = 0; i < (n || 3); i++) {
+      h += '<div class="sk-row"><div class="sk-line w40"></div>' +
+        '<div class="sk-line w90"></div><div class="sk-line w70"></div></div>';
+    }
+    return h + '</div>';
+  }
+  // 服务端库存 vs 本会话视图 —— 之前"徽标 5 列表 4"没有任何解释
+  function syncHint(serverN, localN, refreshId) {
+    return '<span class="sync">' + esc(T('pane.serverN', { n: serverN })) + ' · ' +
+      esc(T('pane.localN', { n: localN })) + '</span>' +
+      (refreshId ? '<button class="act quiet" id="' + refreshId + '">' +
+        esc(T('pane.refresh')) + '</button>' : '');
+  }
+  function bindPaneRefresh(id, fn) {
+    var b = $(id);
+    if (b) b.addEventListener('click', fn);
+  }
   // ── 2026-09-12 P0: 统一提示 ──────────────────────────────────────────
   // 为什么改: 原 toast() 是写进 `#sub-msg`（建订阅卡片里的元素）—— 一旦处在
   // 工作台视图, 那个元素是隐藏的, 于是「结果已记录 / 订阅已取消」这类反馈
@@ -152,9 +189,13 @@
       btn.dataset.orig = btn.textContent;
       btn.textContent = text || '…';
       btn.disabled = true;
+      btn.classList.add('busy');                 // 2026-09-12 P2: "正在跑"的视觉 (转圈)
+      btn.setAttribute('aria-busy', 'true');
     } else {
       btn.textContent = btn.dataset.orig || btn.textContent;
       btn.disabled = false;
+      btn.classList.remove('busy');
+      btn.setAttribute('aria-busy', 'false');
     }
   }
   function sleep(ms) {
@@ -1851,7 +1892,7 @@
     var html = '';
 
     // 头部: 定位说明 + 操作 (领取 = 计费动作, 需二次确认)
-    html += '<div class="pend-hd">' +
+    html += '<div class="pend-hd pane-hd">' +
       '<div class="pend-hd-l">' +
       '<b>' + esc(T('pend.title')) + '</b>' +
       '<div class="pend-sub">' + esc(T('pend.sub')) + '</div>' +
@@ -1872,6 +1913,13 @@
     html += '<div class="msg" id="pend-msg"></div>';
 
     if (!leads.length) {
+      // 2026-09-12 P2: 正在向服务端要 pending (peek) 时给骨架屏, 不显示"空"
+      if (pendSrvLoading[s.id]) {
+        html += skRows(2);
+        pane.innerHTML = html;
+        updateWbTabCounts();
+        return;
+      }
       var why = blockReason(s.id);
       // 没有解释时才去取搜索面 (1 次调用, 见 warmPaneCaches)
       if (!why && !(state.sfCache[s.id] && state.sfCache[s.id].ok)) warmPaneCaches(s.id);
@@ -2174,6 +2222,8 @@
   async function pendRefresh() {
     var s = state.curSub;
     if (!s) return;
+    var btn = $('pend-refresh');
+    busy(btn, true, T('common.loading'));      // 2026-09-12 P2: 刷新也要有"正在跑"的反馈
     try { await loadSubs(true); } catch (e) { /* 用旧库存 */ }
     var e = wbEntry(s.id);
     if (e.stats && state.curSub && state.curSub.id === s.id) {
@@ -2184,6 +2234,7 @@
     renderPendingPane();
     await pendFetchServer(s.id, true);
     if (state.curSub && state.curSub.id === s.id) renderPendingPane();
+    busy($('pend-refresh'), false);
   }
 
   // 恢复 rejected 后, 服务端把它放回 sent — 本地清单看不到它 (只有 id 在服务端),
@@ -2348,8 +2399,9 @@
     var pane = $('related-pane');
     if (!pane) return;
     // 2026-09-06 A (§2.2): 加载中/失败态 — 不伪装成"空"
+    // 2026-09-12 P2: 加载中给骨架屏 (不是一行"加载中"文字), 头部始终在位
     if (state.wbDelState === 'loading') {
-      pane.innerHTML = '<div class="empty"><b>' + esc(T('wb.loading')) + '</b></div>';
+      pane.innerHTML = paneHd(T('rel.title'), T('rel.sub')) + skRows(3);
       return;
     }
     if (state.wbDelState === 'err') {
@@ -2386,15 +2438,20 @@
       ['contacted', T('lead.outcomeContacted')], ['invalid', T('lead.outcomeInvalid')],
       ['un', T('rel.fUn')],
     ];
-    var bar = '<div class="flt" id="relFlt">' + chips.map(function (c) {
+    // 2026-09-12 P2: 头部统一 (标题 + 说明 + 服务端/本会话同步 + 刷新)
+    var hd = paneHd(T('rel.title'), T('rel.sub'),
+      syncHint((state.curStats && state.curStats.delivered) || 0, all.length, 'rel-refresh'));
+    var bar = hd + '<div class="flt" id="relFlt">' + chips.map(function (c) {
       return '<button class="flt-btn' + (flt === c[0] ? ' on' : '') + '" data-f="' + c[0] + '">' +
         esc(c[1]) + ' <i>' + cnt(c[0]) + '</i></button>';
     }).join('') + '</div>';
     if (!all.length) {
-      pane.innerHTML = bar + '<div class="empty"><div class="empty-ico">✓</div><b>' +
-        esc(T('lead.deliveredEmpty')) + '</b>' +
-        '<div class="u-font-size-20bd8c">' + esc(T('recycle.relHint')) + '</div></div>';
+      pane.innerHTML = bar + paneEmpty('✓', T('lead.deliveredEmpty'), T('recycle.relHint'),
+        '', '<button class="act" id="rel-go-pending">' + esc(T('rel.goPending')) + '</button>');
       bindRelFilter(pane);
+      bindPaneRefresh('rel-refresh', function () { var s = state.curSub; if (s) loadDelivered(s.id); });
+      var gp = $('rel-go-pending');
+      if (gp) gp.addEventListener('click', function () { setWbTab('pending'); });
       updateWbTabCounts();
       return;
     }
@@ -2404,8 +2461,9 @@
       return ocv(d) === flt;
     });
     if (!rows.length) {
-      pane.innerHTML = bar + '<div class="empty"><b>' + esc(T('rel.filterEmpty')) + '</b></div>';
+      pane.innerHTML = bar + paneEmpty('✓', T('rel.filterEmpty'), '');
       bindRelFilter(pane);
+      bindPaneRefresh('rel-refresh', function () { var s = state.curSub; if (s) loadDelivered(s.id); });
       updateWbTabCounts();
       return;
     }
@@ -2467,6 +2525,7 @@
       });
     });
     bindRelFilter(pane);
+    bindPaneRefresh('rel-refresh', function () { var s = state.curSub; if (s) loadDelivered(s.id); });
     updateWbTabCounts();
   }
 
@@ -2560,8 +2619,9 @@
     var pane = $('recycle-pane');
     if (!pane) return;
     // 2026-09-06 A (§2.2): 加载中/失败态 — 不伪装成"空"
+    // 2026-09-12 P2: 骨架屏 + 头部常驻 (与「相关线索」同一形状)
     if (state.wbRecState === 'loading') {
-      pane.innerHTML = '<div class="empty"><b>' + esc(T('wb.loading')) + '</b></div>';
+      pane.innerHTML = paneHd(T('rec.title'), T('rec.sub')) + skRows(3);
       return;
     }
     if (state.wbRecState === 'err') {
@@ -2576,14 +2636,15 @@
       return;
     }
     var rows = state.recycled;
+    var hdRec = paneHd(T('rec.title'), T('rec.sub'),
+      syncHint((state.curStats && state.curStats.rejected) || 0, rows.length, 'rec-refresh'));
     if (!rows.length) {
-      pane.innerHTML = '<div class="empty"><div class="empty-ico">♻</div><b>' +
-        esc(T('recycle.empty')) + '</b>' +
-        '<div class="u-font-size-20bd8c">' + esc(T('recycle.hint')) + '</div></div>';
+      pane.innerHTML = hdRec + paneEmpty('♻', T('recycle.empty'), T('recycle.hint'));
+      bindPaneRefresh('rec-refresh', function () { var s = state.curSub; if (s) loadRejected(s.id); });
       updateWbTabCounts();
       return;
     }
-    pane.innerHTML = '<div class="deliv-hd u-text-transform-f184b5">' +
+    pane.innerHTML = hdRec + '<div class="deliv-hd u-text-transform-f184b5">' +
       esc(T('recycle.head')) + ' — <span class="u-opacity-_7">' + esc(T('recycle.headNote')) + '</span></div>' +
       rows.map(function (l) {
         var kwType = l.kw_type || 'tail';
@@ -2627,6 +2688,7 @@
         if (found) openRecycleDetail(found);
       });
     });
+    bindPaneRefresh('rec-refresh', function () { var s = state.curSub; if (s) loadRejected(s.id); });
     updateWbTabCounts();
   }
 
@@ -2689,11 +2751,24 @@
 
   // ── 抽屉 ─────────────────────────────────────────────
   var _drawerLastFocus = null;
+  // 2026-09-12 P2: 抽屉焦点锁 —— 打开后 Tab 只在抽屉内循环 (键盘用户不会跑到背后页面)
+  function _drawerTrap(e) {
+    if (e.key !== 'Tab') return;
+    var dr = $('drawer');
+    if (!dr || !dr.classList.contains('on')) return;
+    var f = dr.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), ' +
+      'textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])');
+    if (!f.length) return;
+    var first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
   function openDrawer() {
     _drawerLastFocus = document.activeElement;
     var ov = $('overlay'), dr = $('drawer');
     if (ov) ov.classList.add('on');
     if (dr) dr.classList.add('on');
+    document.addEventListener('keydown', _drawerTrap);
     var c = $('dClose');
     if (c) { try { c.focus(); } catch (e) {} }
   }
@@ -2701,6 +2776,7 @@
     var ov = $('overlay'), dr = $('drawer');
     if (ov) ov.classList.remove('on');
     if (dr) dr.classList.remove('on');
+    document.removeEventListener('keydown', _drawerTrap);
     if (_drawerLastFocus && document.contains(_drawerLastFocus)) {
       try { _drawerLastFocus.focus(); } catch (e) {}
     }

@@ -65,12 +65,27 @@ def main() -> int:
         if not re.search(pat, css, re.S):
             fails.append(f"R3 {label} 缺少 line-clamp 截断规则")
 
+    # R4 (2026-09-12): 用到的 i18n 键必须都有定义 —— 否则界面直接显示原始 key
+    texts = (ROOT / "site" / "js" / "app-texts.js").read_text(encoding="utf-8")
+    keys = sorted({m.group(1) for m in re.finditer(r"T\('([a-z0-9.]+)'", js)})
+    miss = [k for k in keys if not re.search(r"'" + re.escape(k) + r"'\s*:", texts)]
+    if miss:
+        fails.append(f"R4 i18n 缺键 {len(miss)} 个: {', '.join(miss[:8])}")
+
+    # R5 (2026-09-12): 列表 tab 的加载态必须给骨架屏 (不是一行"加载中"文字)
+    for fn, label in (("renderRelatedPane", "相关线索"), ("renderRecyclePane", "回收")):
+        i = js.find("function " + fn)
+        body = js[i:i + 4000] if i >= 0 else ""
+        if "skRows(" not in body:
+            fails.append(f"R5 {label} 加载态未使用骨架屏 (skRows)")
+
     if fails:
         print("UI 约定检查失败:")
         for f in fails:
             print("  FAIL: " + f)
         return 1
-    print("UI 约定检查通过 (R1 判定按钮无红绿 / R2 三卡片统一动作行 / R3 长文本截断)")
+    print("UI 约定检查通过 (R1 判定按钮无红绿 / R2 三卡片统一动作行 / R3 长文本截断"
+          " / R4 i18n 无缺键 / R5 列表加载有骨架屏)")
     return 0
 
 
