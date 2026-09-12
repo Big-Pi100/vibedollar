@@ -185,14 +185,20 @@
   }
   function busy(btn, on, text) {
     if (!btn) return;
+    // 2026-09-12: 复合控件 (按钮内部有元素子节点, 如邮件开关 .sw 的 track/knob/state)
+    // **不能**改写 textContent —— 那会直接销毁内部结构, 且恢复时也回不来
+    // (只把 dataset.orig 的纯文本写回去)。这类控件只切 disabled + busy 类。
+    var composite = !!btn.children.length;
     if (on) {
-      btn.dataset.orig = btn.textContent;
-      btn.textContent = text || '…';
+      if (!composite) {
+        btn.dataset.orig = btn.textContent;
+        btn.textContent = text || '…';
+      }
       btn.disabled = true;
       btn.classList.add('busy');                 // 2026-09-12 P2: "正在跑"的视觉 (转圈)
       btn.setAttribute('aria-busy', 'true');
     } else {
-      btn.textContent = btn.dataset.orig || btn.textContent;
+      if (!composite && btn.dataset.orig != null) btn.textContent = btn.dataset.orig;
       btn.disabled = false;
       btn.classList.remove('busy');
       btn.setAttribute('aria-busy', 'false');
@@ -411,6 +417,9 @@
   // 邮件提醒开关 (2026-09-12 owner): 状态来自 vibe_balance.notify_leads
   // (此前只有 agent 工具 vibe_set_notify 能改 — 用户在界面上看不到状态也改不了,
   //  导致 owner 主账号被关掉后一直以为"通知没启动")。
+  // 2026-09-12 晚 (owner 反馈"别用卡片 / 要开关 / 要能看出状态"): 渲染成真开关 ——
+  // 状态三重表达: .on 类(轨道配色+knob 位移) / 短状态字(开·关) / aria-checked;
+  // 长句 ("候选积压时邮件通知你") 只放 title 提示, 不再占一行。
   function renderNotify() {
     var b = $('sideNotify');
     if (!b) return;
@@ -419,7 +428,7 @@
     b.setAttribute('aria-checked', on ? 'true' : 'false');
     b.title = T(on ? 'notify.on' : 'notify.off');
     var m = $('sideNotifyMeta');
-    if (m) m.textContent = T(on ? 'notify.on' : 'notify.off');
+    if (m) m.textContent = T(on ? 'notify.stOn' : 'notify.stOff');
   }
   async function toggleNotify() {
     var cur = !!(state.balance && state.balance.notify_leads);
@@ -1073,6 +1082,12 @@
     if (ps === 'failed') return 'err';
     return 'warn';
   }
+  // sub 表 = **清单(搜索面) + 命中统计 + 管理** 合一 (2026-09-12 owner 反馈:
+  // 原来「Lead source subreddits」与「Search face (sub list)」两张表 + 状态表分离,
+  // "乱套" —— 同一个 sub 的信息被拆到三处, 现在一行给全)。
+  // 数据: sfCache = vibe_sub_list_update(mode=list) 清单 (status/pull_state);
+  //       kwCache.subs = vibe_subs 命中统计 (pooled/new/sent/delivered/rejected)。
+  // 清单里有但 0 产出的 sub 也出现在这张表 (状态显示 需取货/排队中), 不再"看不见"。
   function renderSubFace() {
     var list = $('sfList'), note = $('sfNote');
     if (!list) return;
@@ -1080,32 +1095,61 @@
     if (!s) { list.innerHTML = ''; if (note) note.textContent = ''; return; }
     var ce = state.sfCache[s.id];
     var items = (ce && ce.ok && ce.data && ce.data.subs) || null;
-    var t = $('sfTitle');
-    if (t) {
-      var prod = String(s.product || '').slice(0, 24);
-      t.textContent = (prod ? '[' + prod + '…] ' : '') + T('sf.title') +
-        (items ? ' (' + items.length + ')' : '');
-    }
-    var q = $('sfQ');
-    if (q && !q.placeholder) q.placeholder = T('sf.ph');
+    var kc = state.kwCache && state.kwCache[s.id];
+    var stats = {};
+    var srows = (kc && kc.subs && kc.subs.data && kc.subs.data.subs) || [];
+    srows.forEach(function (x) { stats[String(x.sub).toLowerCase()] = x; });
+    var t = $('kwmgrSubTitle');
     if (!items) {
       list.innerHTML = '<div class="kwmgr-empty">' + esc(T('common.loading')) + '</div>';
       return;
     }
+    if (t) t.textContent = T('kwmgr.subTitle') + ' (' + items.length + ')';
+    var q = $('sfQ');
+    if (q && !q.value) q.placeholder = T('sf.ph');
     if (note) {
       note.textContent = items.length ? T('sf.noteHas') : T('sf.noteEmpty');
       note.className = 'subface-note' + (items.length ? '' : ' warn');
     }
-    if (!items.length) { list.innerHTML = ''; return; }
-    var nNeeds = items.filter(function (x) { return x.status !== 'in_pool'; }).length;
+    // 行 = 清单 ∪ 统计 (统计里有但已不在清单的 sub 也列出并标"未列入")
+    var rows = items.map(function (it) {
+      var k = String(it.sub).toLowerCase();
+      return { sub: it.sub, listed: true, it: it, st: stats[k] || {} };
+    });
+    Object.keys(stats).forEach(function (k) {
+      var inList = items.some(function (x) { return String(x.sub).toLowerCase() === k; });
+      if (!inList) rows.push({ sub: stats[k].sub, listed: false, it: null, st: stats[k] });
+    });
+    if (!rows.length) { list.innerHTML = paneEmpty('◌', T('kwmgr.subEmpty')); return; }
+    rows.sort(function (a, b) {
+      return (b.st.pooled || 0) - (a.st.pooled || 0) || String(a.sub).localeCompare(String(b.sub));
+    });
+    var nNeeds = rows.filter(function (r) {
+      return r.listed && r.it.status !== 'in_pool';
+    }).length;
     list.innerHTML = '<table class="kwmgr-table"><thead><tr>' +
       '<th>' + esc(T('sf.sub')) + '</th><th>' + esc(T('sf.status')) + '</th>' +
+      '<th>' + esc(T('lead.inPool')) + '</th><th>new</th><th>sent</th>' +
+      '<th>' + esc(T('lead.relevant')) + '</th><th>' + esc(T('lead.irrelevant')) + '</th>' +
       '<th></th></tr></thead><tbody>' +
-      items.map(function (it) {
-        return '<tr><td class="kw-txt"><span class="kw-t">' + esc(it.sub) + '</span></td>' +
-          '<td><span class="st-kw ' + sfStatusCls(it) + '">' + esc(sfStatusTxt(it)) + '</span></td>' +
-          '<td><button class="btn ghost danger sm sf-del" data-sub="' +
-          esc(it.sub) + '">✕</button></td></tr>';
+      rows.map(function (r) {
+        var stt = r.listed
+          ? '<span class="st-kw ' + sfStatusCls(r.it) + '">' + esc(sfStatusTxt(r.it)) + '</span>'
+          : '<span class="st-kw err" title="' + esc(T('sf.notListedTip')) + '">' +
+            esc(T('sf.notListed')) + '</span>';
+        var act = r.listed
+          ? '<button class="btn ghost danger sm sf-del" data-sub="' + esc(r.sub) +
+            '" title="' + esc(T('sf.removeTip')) + '">✕</button>'
+          : '<button class="btn ok sm sf-add" data-sub="' + esc(r.sub) +
+            '" title="' + esc(T('sf.addTip')) + '">＋</button>';
+        return '<tr><td class="kw-txt"><span class="kw-t">' + esc(r.sub) + '</span></td>' +
+          '<td>' + stt + '</td>' +
+          '<td class="num">' + (r.st.pooled || 0) + '</td>' +
+          '<td class="num">' + (r.st.new || 0) + '</td>' +
+          '<td class="num">' + (r.st.sent || 0) + '</td>' +
+          '<td class="num">' + (r.st.delivered || 0) + '</td>' +
+          '<td class="num">' + (r.st.rejected || 0) + '</td>' +
+          '<td>' + act + '</td></tr>';
       }).join('') + '</tbody></table>' +
       (nNeeds ? '<div class="kwmgr-empty">' + esc(T('sf.needsPullNote', { n: nNeeds })) + '</div>' : '');
   }
@@ -1201,6 +1245,8 @@
     var s = state.curSub;
     if (!s) return;
     // 2026-09-11 §14: 搜索面与词表同 tab — 一并渲染 (各自有 60s 缓存)
+    // 2026-09-12 owner 反馈重排: 搜索面(清单) 与 命中统计 合成**一张** sub 表 →
+    // renderSubFace 现在同时吃两个缓存 (sfCache 清单 + kwCache.subs 统计)
     loadSubFace(s.id).then(function () {
       if (state.curSub && state.curSub.id === s.id) renderSubFace();
     });
@@ -1209,7 +1255,7 @@
     var ce = state.kwCache && state.kwCache[s.id];
     if (ce && ce.ok) {
       renderKwList(ce.kw);
-      renderSubList(ce.subs);
+      renderSubFace();
       renderKwHistory(ce.hist);
       return;
     }
@@ -1227,7 +1273,7 @@
       state.kwCache[s.id] = { kw: kwR, subs: subR, hist: histR, ok: true, at: Date.now() };
     }
     renderKwList(kwR);
-    renderSubList(subR);
+    renderSubFace();
     renderKwHistory(histR);
   }
   // 优化历史渲染 (2026-09-12): kind=opt 按次决策 / kind=kw 按词变更
@@ -1282,9 +1328,9 @@
     }
     var rows = (r.data && r.data.keywords) || [];
     if (t) {
-      var prod = state.curSub ? String(state.curSub.product).slice(0, 24) : '';
-      t.textContent = (prod ? '[' + prod + '…] ' : '') +
-        T('kwmgr.kwTitle') + ' (' + rows.length + ')';
+      // 2026-09-12 owner: 标题不再带 [product…] 前缀 —— 整个 tab 已按当前订阅隔离,
+      // 重复产品描述"又长又乱又没必要"
+      t.textContent = T('kwmgr.kwTitle') + ' (' + rows.length + ')';
     }
     if (!rows.length) {
       el.innerHTML = paneEmpty('◌', T('kwmgr.kwEmpty'));
@@ -1332,37 +1378,6 @@
         removeKw(safeKw(kw));
       });
     });
-  }
-  function renderSubList(r) {
-    var el = $('kwmgrSubList');
-    if (!el) return;
-    var t = $('kwmgrSubTitle');
-    if (!r || !r.ok) {
-      el.innerHTML = '<div class="kwmgr-empty">' + esc(T('common.error')) + '</div>';
-      return;
-    }
-    var rows = (r.data && r.data.subs) || [];
-    if (t) {
-      var prod2 = state.curSub ? String(state.curSub.product).slice(0, 24) : '';
-      t.textContent = (prod2 ? '[' + prod2 + '…] ' : '') +
-        T('kwmgr.subTitle') + ' (' + rows.length + ')';
-    }
-    if (!rows.length) {
-      el.innerHTML = paneEmpty('◌', T('kwmgr.subEmpty'));
-      return;
-    }
-    el.innerHTML = '<table class="kwmgr-table"><thead><tr>' +
-      '<th>subreddit</th><th>' + esc(T('lead.inPool')) + '</th><th>new</th>' +
-      '<th>sent</th><th>' + esc(T('lead.relevant')) + '</th>' +
-      '<th>' + esc(T('lead.irrelevant')) + '</th></tr></thead><tbody>' +
-      rows.map(function (s) {
-        return '<tr><td>r/' + esc(s.sub) + '</td>' +
-          '<td class="num">' + s.pooled + '</td>' +
-          '<td class="num">' + s.new + '</td>' +
-          '<td class="num">' + s.sent + '</td>' +
-          '<td class="num">' + s.delivered + '</td>' +
-          '<td class="num">' + s.rejected + '</td></tr>';
-      }).join('') + '</tbody></table>';
   }
   function safeKw(kw) {
     return String(kw || '').trim();

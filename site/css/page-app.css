@@ -66,6 +66,27 @@
     display:flex; gap:var(--space-8); align-items:center; flex-wrap:wrap; }
   .side-healthbtn .n-new { background:var(--warn-soft); color:var(--warn); border-radius:999px;
     font-size:var(--fs-11); font-weight:700; padding:1px var(--space-8); white-space:nowrap; font-family:var(--font-mono); }
+  /* 邮件提醒开关 (2026-09-12 owner: "别用卡片, 要开关, 要能看出状态") ——
+     紧凑开关行: 左标签 + 右 pill; 状态 = 轨道配色(off 灰/on 强调色) + knob 位移 + 短标签。
+     刻意不复用 .side-healthbtn (那是"可点卡片", 没有开关语义也没有状态反馈)。 */
+  .side-switchrow { display:flex; align-items:center; justify-content:space-between;
+    gap:var(--space-10); margin-top:var(--space-14); padding:2px var(--space-2); }
+  .side-switchrow .sw-lbl { font-size:var(--fs-12); font-weight:600; color:var(--fg-strong); }
+  .sw { display:inline-flex; align-items:center; gap:var(--space-6); background:none; border:0;
+    padding:0; cursor:pointer; font:inherit; }
+  .sw-track { position:relative; display:block; width:34px; height:18px; border-radius:999px;
+    background:var(--c-surface-3); border:var(--line) solid var(--c-border);
+    transition:background .15s, border-color .15s; }
+  .sw-knob { position:absolute; top:2px; left:2px; width:12px; height:12px; border-radius:999px;
+    background:var(--muted); transition:transform .15s, background .15s; }
+  .sw.on .sw-track { background:color-mix(in srgb, var(--c-accent) 22%, var(--c-surface-3));
+    border-color:var(--accent); }
+  .sw.on .sw-knob { transform:translateX(15px); background:var(--accent); }
+  .sw:hover .sw-track { border-color:var(--accent); }
+  .sw-state { font-size:var(--fs-11); font-weight:600; color:var(--muted); min-width:2.4em;
+    text-align:left; font-family:var(--font-mono); }
+  .sw.on .sw-state { color:var(--accent); }
+  .sw[disabled] { opacity:.55; cursor:default; }
   /* 健康仪表独立页 (2026-09-08 F2) */
   .health-card { border:var(--line) solid var(--c-border); border-radius:var(--r-lg);
     background:linear-gradient(180deg, var(--c-surface), var(--c-surface-2));

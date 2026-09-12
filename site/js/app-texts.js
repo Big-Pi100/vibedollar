@@ -34,6 +34,9 @@ window.VibeLangTexts = {
   'notify.title': { zh: "邮件提醒", en: "Email alerts" },
   'notify.on': { zh: "已开启 · 候选积压时邮件通知你", en: "On · we email you when candidates pile up" },
   'notify.off': { zh: "已关闭 · 点击开启", en: "Off · click to enable" },
+  // 开关上的短状态字 (2026-09-12 owner: 开关要能一眼看出状态; 长句只留 tooltip)
+  'notify.stOn': { zh: "开", en: "ON" },
+  'notify.stOff': { zh: "关", en: "OFF" },
   'notify.savedOn': { zh: "邮件提醒已开启", en: "Email alerts enabled" },
   'notify.savedOff': { zh: "邮件提醒已关闭", en: "Email alerts disabled" },
   // 2026-09-12: 取正文失败 ≠ 没有正文 (失败要显式说失败, 并给出路)
@@ -122,7 +125,7 @@ window.VibeLangTexts = {
   // 2026-09-06 词表 / Sub 管理
   'kwmgr.btn': { zh: "词表 / Sub", en: "Keywords / Subs" },
   'kwmgr.kwTitle': { zh: "词表 (命中统计)", en: "Keywords (hit stats)" },
-  'kwmgr.subTitle': { zh: "线索来源 Sub", en: "Lead source subreddits" },
+  'kwmgr.subTitle': { zh: "Sub 来源（搜索面 + 命中）", en: "Sub sources (face + hits)" },
   'kwmgr.kw': { zh: "词条", en: "Keyword" },
   'kwmgr.type': { zh: "类型", en: "Type" },
   'kwmgr.status': { zh: "状态", en: "Status" },
@@ -269,6 +272,12 @@ window.VibeLangTexts = {
   'sf.noResult': { zh: "没有匹配的 sub —— 换个词试试（简介里的词更好命中）。", en: "No matching subs — try another term (words from the description match best)." },
   'sf.resultHead': { zh: "匹配 {total} 个，显示前 {n} 个", en: "{total} matches, showing {n}" },
   'sf.listed': { zh: "已被订阅引用", en: "in use" },
+  // 2026-09-12 owner 反馈后 sub 表合一: 状态列新增"未列入"(有命中但已不在清单) +
+  // ✕/＋ 的悬停说明
+  'sf.notListed': { zh: "未列入", en: "not listed" },
+  'sf.notListedTip': { zh: "有历史命中但已不在搜索面清单里 —— 点 ＋ 加回去才会继续匹配", en: "Has past hits but is no longer in the search face — click ＋ to add it back" },
+  'sf.removeTip': { zh: "从搜索面移除（停止在这些 sub 里匹配）", en: "Remove from the search face (stop matching in this sub)" },
+  'sf.addTip': { zh: "加入搜索面（服务器会自动取货）", en: "Add to the search face (the server bulk-fetches it)" },
   'sf.volUnmeasuredTip': { zh: "体量未实测（posts_90d 尚未回填）—— 不要用 catalog 的累计帖数当 90 天体量", en: "volume not measured yet (posts_90d not backfilled) — do not read the catalog's cumulative count as 90-day volume" },
   'sf.added': { zh: "已加入搜索面: {sub}", en: "Added to search face: {sub}" },
   'sf.removed': { zh: "已从搜索面移除: {sub}", en: "Removed from search face: {sub}" },

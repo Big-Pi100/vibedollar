@@ -9,7 +9,7 @@
 <meta name="referrer" content="no-referrer">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="stylesheet" href="/css/vibe.css?v=20260912c">
-<link rel="stylesheet" href="/css/page-app.css?v=20260912h">
+<link rel="stylesheet" href="/css/page-app.css?v=20260912i">
 <link rel="stylesheet" href="/css/utilities.css?v=20260911h">
 </head>
 <body>
@@ -52,12 +52,18 @@
         <span class="n-meta" id="sideHealthMeta">delivery commitment</span>
       </button>
       <!-- 邮件提醒开关 (2026-09-12 owner): 候选积压通知; 此前只有 agent 工具
-           (vibe_set_notify) 能改, 用户在界面上看不到状态也改不了 -->
-      <button class="side-healthbtn" id="sideNotify" type="button" role="switch"
-              aria-checked="false" title="" aria-labelledby="sideNotifyLbl">
-        <span class="n-name"><span id="sideNotifyLbl" data-i18n="notify.title">Email alerts</span></span>
-        <span class="n-meta" id="sideNotifyMeta"></span>
-      </button>
+           (vibe_set_notify) 能改, 用户在界面上看不到状态也改不了。
+           2026-09-12 晚 (owner 反馈"别用卡片 / 要开关 / 要能看出状态"):
+           换成紧凑开关行 —— 左标签 + 右 pill 开关, 状态由 knob 位移 + 轨道配色表达,
+           不再复用侧栏卡片样式 (.side-healthbtn)。 -->
+      <div class="side-switchrow">
+        <span class="sw-lbl" id="sideNotifyLbl" data-i18n="notify.title">Email alerts</span>
+        <button class="sw" id="sideNotify" type="button" role="switch"
+                aria-checked="false" aria-labelledby="sideNotifyLbl">
+          <span class="sw-track" aria-hidden="true"><span class="sw-knob"></span></span>
+          <span class="sw-state" id="sideNotifyMeta"></span>
+        </button>
+      </div>
       <div class="side-actions">
         <button class="btn sm u-width-100pct" id="sideNew">＋ New subscription</button>
         <button class="btn ghost sm u-width-100pct" id="sideLogout">Sign out</button>
@@ -160,8 +166,11 @@
       <div id="related-pane" class="wb-pane"></div>
       <!-- 回收 -->
       <div id="recycle-pane" class="wb-pane"></div>
-      <!-- 词表 / Sub (tab 内容 — 命中统计 + 词管理 + sub 来源) -->
+      <!-- 词表 / Sub (tab 内容 — 2026-09-12 owner 反馈重排:
+           ① 词表 → ② 搜索面 Sub (清单+命中统计+管理**合一**, 原两张表已并)
+           → ③ 优化历史(沉底); 标题不再带 [product…] 前缀 —— tab 本身已按订阅隔离) -->
       <div id="kw-pane" class="wb-pane">
+        <!-- ① 词表 -->
         <div class="pane-hd">
           <b id="kwmgrKwTitle">Keywords</b>
           <span class="sub" data-i18n="kwmgr.kwSub">后台按命中表现自动增删；manual 词受保护</span>
@@ -180,25 +189,11 @@
           <button class="btn ok sm" id="kwmgr-add-btn">＋ Add</button>
         </div>
         <div class="kwmgr-table-wrap" id="kwmgrKwList"></div>
+
+        <!-- ② 搜索面 Sub: 一张表管全部 (清单状态 + 命中统计 + 增删) -->
         <div class="pane-hd u-margin-top-22px">
           <b id="kwmgrSubTitle">Sub sources</b>
           <span class="sub" data-i18n="kwmgr.subSub">线索来源：这些 sub 里捞帖 / 捞评论</span>
-        </div>
-        <div class="kwmgr-table-wrap" id="kwmgrSubList"></div>
-        <!-- 优化历史 (2026-09-12): 按词变更 (kw_change_log) + 按次决策 (optimize_events)
-             合并时间线 —— app / skill agent / 营销自建 agent 同一读面 (vibe_kw_history) -->
-        <div class="pane-hd u-margin-top-22px">
-          <b data-i18n="kwmgr.histTitle">优化历史</b>
-          <span class="sub" data-i18n="kwmgr.histSub">最近的词变更与优化事件（按时间倒序）</span>
-          <span class="row u-margin-0">
-            <button class="btn sm" id="kwmgrHistRefresh" title="Refresh">↻</button>
-          </span>
-        </div>
-        <div class="kwmgr-table-wrap" id="kwmgrHist"></div>
-        <!-- 搜索面 = sub 清单 (2026-09-11 §14: v2.2 匹配只在此清单内, 为空则永不产出候选) -->
-        <div class="pane-hd u-margin-top-22px">
-          <b id="sfTitle" data-i18n="sf.title">搜索面（Sub 清单）</b>
-          <span class="sub" data-i18n="kwmgr.sfSub">匹配只发生在这份清单内 —— 为空则永不产出候选</span>
           <span class="row u-margin-0">
             <button class="btn sm" id="sfRefresh" title="Refresh">↻</button>
           </span>
@@ -210,6 +205,17 @@
           <button class="btn sm" id="sfGo" data-i18n="sf.search">Search</button>
         </div>
         <div class="kwmgr-table-wrap" id="sfResults"></div>
+
+        <!-- ③ 优化历史 (2026-09-12): 按词变更 (kw_change_log) + 按次决策 (optimize_events)
+             合并时间线 —— app / skill agent / 营销自建 agent 同一读面 (vibe_kw_history) -->
+        <div class="pane-hd u-margin-top-22px">
+          <b data-i18n="kwmgr.histTitle">优化历史</b>
+          <span class="sub" data-i18n="kwmgr.histSub">最近的词变更与优化事件（按时间倒序）</span>
+          <span class="row u-margin-0">
+            <button class="btn sm" id="kwmgrHistRefresh" title="Refresh">↻</button>
+          </span>
+        </div>
+        <div class="kwmgr-table-wrap" id="kwmgrHist"></div>
       </div>
       <!-- 供需判定口径 (per 订阅 — tab 内容; 人工调整, 与 agent 共用) -->
       <div id="sd-pane" class="wb-pane">
@@ -292,11 +298,11 @@
   </div>
 </div>
 
-<script src="/js/app-texts.js?v=20260912k"></script>
+<script src="/js/app-texts.js?v=20260912l"></script>
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830d"></script>
-<script src="/js/app.js?v=20260912o"></script>
+<script src="/js/app.js?v=20260912p"></script>
 <script src="/js/app-inline1.js?v=20260911c"></script>
 </body>
 </html>
