@@ -771,11 +771,33 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 45 表无遗�
 - `scripts/ops/backup.sh`：去掉无用的 `CREATE TABLE _tmp_runlog_export AS SELECT * FROM run_log`
   （建了不读，下面直接读 `run_log`）。
 
-### 4.6 清理中发现、**未修**的问题
+### 4.6 清理中发现并**已修**：`backup.sh` 的 logs 模式（运维机备份曾静默失效）
 
-`scripts/ops/backup.sh` 的 `logs` 模式仍按 **SQLite 老库**（`/opt/vibedollar/data/mcp_store.db`）
-取数，而生产已是 PG → 这段实际导出为空，且被 `> /dev/null 2>&1` 掩盖。建议改为 PG 查询
-（用 `VIBEDOLLAR_PG_DSN` + psycopg2），并去掉静默重定向 —— 需单独改动 + 实跑验证。
+**症状**（实测）：运维机 `backup/logs/<date>/runlog_export.tsv` **恒为 0 字节**，
+时间戳停在 **2026-09-06 18:10**（此后再没更新），而同目录 `services.log` 每小时正常。
+
+**根因**：`scripts/ops/backup.sh` 的 logs 分支内嵌 `python -c` 直连 **SQLite 老库**
+`/opt/vibedollar/data/mcp_store.db`（2026-08-24 切 PG 后只剩 **4096 字节空壳**）→ 导出恒为空；
+且调用处 `> /dev/null 2>&1` **把报错也吞了** → "空文件"看起来像成功。
+
+**修法**（2026-09-12）：
+- 新增 `scripts/ops/export_runlog.py`：走 **PG**（`run_log` 近 N 小时 → TSV，字段内制表/换行
+  压成空格），成功打印行数、失败 **非零退出码**；
+- `backup.sh` 改调该脚本，**去掉静默重定向**（保留 stderr），按 rc 判定 ✅/❌ 并打印行数；
+- 顺带修 data 模式的**假成功**：原来每天 rsync 那个 4 KB 空壳还报 ✅ → 现在先查远端大小，
+  小于 100 KB 就显式 `⏭️ 跳过 (SQLite 已停用, 生产在 PG)`。
+
+**验证**（运维机真跑 `backup.sh logs` / `data`）：
+- logs → `exported 11,860 rows (近 25h)` + `✅ run_log (25h)`，落盘 **785,631 bytes / 11,860 行**
+  （改前 0 字节）；
+- data → `⏭️ mcp_store.db 跳过 (4096 bytes …)`、`✅ creem_events.db`、
+  `✅ pg dump vibedollar_20260912_0300.dump`、`✅ site/`；
+- **证伪**（失败不再被吞）：输出指向不存在目录 → 远端 `rc=3` ＋
+  `ERROR: 写 … 失败: PermissionError`，本地判定 `❌ run_log 导出失败 (rc=3)`；正常路径 `rc=0`。
+
+**部署位置**：新脚本在业务机 `/opt/vibedollar/scripts/ops/export_runlog.py`；
+`backup.sh` 在运维机 `/opt/vibedollar-ops/scripts/backup.sh`（旧版备份为 `.bak_20260912_213515`）——
+注意运维机由 `agent/runner.mjs` 调用，**不在 CI 的 tar 目标里**，改动需手工 scp。
 
 ## 5. 结构性风险与建议（按严重度）
 
@@ -790,7 +812,7 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 45 表无遗�
 | 7 | **`subscriptions` 命名误导** | 该表是**计费订阅**（当前只有 1 行），而 app 里"订阅"是 `product_subs`（235 行）；`sub_id` 指后者 | 文档/工具描述里明确两者；若有精力把 `subscriptions` 改名 `billing_subscriptions` |
 | 8 | ~~FTS 影子表进 PG~~ | `post_store_fts*` / `comment_store_fts*` 12 张空转（7.7 MB） | **已修**（2026-09-12 清理，§4）；代码本就在 `is_pg()` 分支不建它们 |
 | 9 | **superuser 独有表对应用不可见（审计盲区）** | 本次漏掉 `lead_pool_bak_20260827`（70,205 行 / 25 MB，postgres 属主，应用角色无权限）—— 应用视角 `information_schema` 看不到 | 用 `sudo -u postgres psql -d vibedollar -c '\dt'` 复核；建议**不要再以 superuser 建业务备份表**（或建完即导出+删除） |
-| 10 | **`scripts/ops/backup.sh` logs 模式已失效** | 仍按 SQLite 老库取 `run_log`，生产是 PG → 实际导出空文件，且错误被 `> /dev/null 2>&1` 吞掉（§4.6） | 改走 PG（`VIBEDOLLAR_PG_DSN` + psycopg2）并去掉静默重定向；需实跑验证 |
+| 10 | ~~`scripts/ops/backup.sh` logs 模式已失效~~ | 曾按 SQLite 空壳取 `run_log` → 导出恒为空（0 字节卡在 09-06），错误被 `> /dev/null 2>&1` 吞掉 | **已修**（2026-09-12：`export_runlog.py` 走 PG + 去掉静默重定向 + data 模式不再对空壳报 ✅；运维机实跑 11,860 行，§4.6） |
 | 11 | **无 `ANALYZE` 维护** | 多张 `reltuples = -1`（30 张清理后仍有多张），行数为估计值 | 定期 `ANALYZE`（可由 `run_daily` 顺带），让巡检/报表数字可靠 |
 
 ## 6. 附录

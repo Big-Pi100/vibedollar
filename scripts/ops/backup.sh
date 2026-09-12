@@ -16,10 +16,16 @@ mkdir -p "$BASE/data/$DATE" "$BASE/logs/$DATE"
 
 if [[ "$mode" == "data" || "$mode" == "all" ]]; then
   echo "[backup] 数据全量 → $BASE/data/$DATE"
-  for f in mcp_store.db; do
-    rsync -az --timeout=60 -e "ssh $KEY" "$BIZ:/opt/vibedollar/data/$f" "$BASE/data/$DATE/" \
-      && echo "  ✅ $f" || echo "  ❌ $f"
-  done
+  # 2026-09-12 修正: 原来每天 rsync `data/mcp_store.db` —— 生产 2026-08-24 起已切 PG,
+  #   该文件只剩 4 KB 空壳, 每天"✅"成功却只备份了个空壳 (假成功)。改为显式报告并跳过;
+  #   权威数据备份走下面的 pg dump。
+  MSSIZE=$(ssh $KEY "$BIZ" "stat -c%s /opt/vibedollar/data/mcp_store.db 2>/dev/null || echo 0")
+  if [[ "${MSSIZE:-0}" -gt 102400 ]]; then
+    rsync -az --timeout=60 -e "ssh $KEY" "$BIZ:/opt/vibedollar/data/mcp_store.db" "$BASE/data/$DATE/" \
+      && echo "  ✅ mcp_store.db ($MSSIZE bytes)" || echo "  ❌ mcp_store.db"
+  else
+    echo "  ⏭️  mcp_store.db 跳过 (${MSSIZE:-0} bytes — SQLite 已停用, 生产在 PG)"
+  fi
   # R28b (2026-08-26 核实): creem_events.db 实际在 creem_payment/ 下
   # (config BASE_DIR) — 原 data/creem_events.db 每次拉取 ❌ 噪音
   rsync -az --timeout=60 -e "ssh $KEY" "$BIZ:/opt/vibedollar/creem_payment/creem_events.db" "$BASE/data/$DATE/" \
@@ -43,22 +49,22 @@ fi
 
 if [[ "$mode" == "logs" || "$mode" == "all" ]]; then
   echo "[backup] 日志增量 → $BASE/logs/$DATE"
-  # 2026-09-12: 去掉 `CREATE TABLE _tmp_runlog_export AS SELECT * FROM run_log`
-  #   —— 建了从不读（下面直接读 run_log），却在 PG 里留了 4 万行残留表；
-  #   该表已清理（docs/pg-schema-producers-consumers-20260912.md §4）。
-  #   ⚠️ 已知问题（未修）: 本段仍按 SQLite 老库 (/opt/vibedollar/data/mcp_store.db)
-  #   取数，而生产已是 PG → 这段实际导出为空（`> /dev/null 2>&1` 掩盖了报错）。
-  ssh $KEY "$BIZ" "/opt/vibedollar/venv/bin/python -c \"
-import sqlite3
-c = sqlite3.connect('/opt/vibedollar/data/mcp_store.db')
-rows = c.execute(\\\"SELECT ts,event,ok,detail FROM run_log WHERE ts >= datetime('now','localtime','-25 hours')\\\").fetchall()
-with open('/tmp/runlog_export.tsv','w') as f:
-    for r in rows:
-        f.write('\\\\t'.join(str(x) for x in r) + '\\\\n')
-print(f'exported {len(rows)} rows')
-c.close()\"" > /dev/null 2>&1
-  rsync -az --timeout=60 -e "ssh $KEY" "$BIZ:/tmp/runlog_export.tsv" "$BASE/logs/$DATE/" \
-    && echo "  ✅ run_log (24h)" || echo "  ❌ run_log"
+  # 2026-09-12 修正 (实测: runlog_export.tsv 自 09-06 18:10 起恒为 0 字节):
+  #   ① 取数改走 **PG**（独立脚本 scripts/ops/export_runlog.py，业务机执行）
+  #      —— 旧实现内嵌 python -c 连 SQLite 空壳，导出恒为空；
+  #   ② **去掉 `> /dev/null 2>&1`**：原写法把报错也吞了，所以"空文件"看起来像成功。
+  #      现在保留 stderr，并用非零退出码判定成败。
+  EXPORT_OUT="/tmp/runlog_export.tsv"
+  EXPORT_LOG=$(ssh $KEY "$BIZ" "/opt/vibedollar/venv/bin/python \
+/opt/vibedollar/scripts/ops/export_runlog.py $EXPORT_OUT 25 2>&1")
+  EXPORT_RC=$?
+  echo "  $EXPORT_LOG" | sed 's/^/    /'
+  if [[ $EXPORT_RC -ne 0 ]]; then
+    echo "  ❌ run_log 导出失败 (rc=$EXPORT_RC) — 见上行错误"
+  else
+    rsync -az --timeout=60 -e "ssh $KEY" "$BIZ:$EXPORT_OUT" "$BASE/logs/$DATE/" \
+      && echo "  ✅ run_log (25h) → $BASE/logs/$DATE/runlog_export.tsv" || echo "  ❌ run_log 拉取失败"
+  fi
   # 服务日志
   ssh $KEY "$BIZ" "sudo journalctl -u mcp-server -u v3-backend --since '25 hours ago' --no-pager 2>/dev/null | tail -2000" \
     > "$BASE/logs/$DATE/services.log" && echo "  ✅ services.log"
