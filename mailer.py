@@ -250,9 +250,12 @@ def send_api_key_email(email: str, api_key: str) -> bool:
 
 
 def send_lead_notification(email: str, product: str, n: int) -> bool:
-    """候选积压通知邮件 (2026-08-20 用户定稿文案: 直接说结果不说机制)。
+    """候选积压通知邮件 — 单订阅版 (2026-08-20 用户定稿文案: 直接说结果不说机制)。
 
-    触发: 订阅候选 ≥ 阈值且 7 天冷却期外 (调度侧判定, 本函数只发信)。
+    2026-09-12: 调度侧已改为**每账号每天 1 封汇总** (见 send_lead_digest);
+    本函数保留供单订阅场景/测试使用。
+
+    触发: 订阅候选 ≥ 阈值 (调度侧判定, 本函数只发信)。
     文案红线: 只说「新客户正在等你」+ 行动指引 (领取/评分), 不含任何
     方法论/内部机制 (候选池/词表/调度)。
 
@@ -272,6 +275,43 @@ def send_lead_notification(email: str, product: str, n: int) -> bool:
         f"「{product}」的客户正在 Reddit 上聊他们的问题——他们是真实的潜在客户，\n"
         f"而且新鲜（越早触达，越可能成交）。\n\n"
         f"让 agent 调用 vibe_leads 领取这批候选并评分：\n"
+        f"· 评分相关（relevant）→ 计入交付，可触达\n"
+        f"· 评分不相关 → 也会让推送越来越准\n"
+        f"评分通过才计费，没评上的不花钱。\n\n"
+        f"登录 https://vibedollar.net/account.html 或直接告诉你的 agent 即可。\n"
+        f"如需停止此类通知，回复本邮件即可。\n"
+    )
+    return send_mail(email, subject, body)
+
+
+def send_lead_digest(email: str, items: list) -> bool:
+    """候选积压汇总邮件 — **每账号每天 1 封** (2026-09-12 owner 定调)。
+
+    原来每个订阅各发一封 (有 3 个订阅超阈值 = 每天 3 封), 改成把该账号当天
+    达标的订阅汇总成一封, 减少打扰。
+
+    Args:
+        email: 收件人邮箱
+        items: [(product, n), ...] — 该账号当天达标的订阅与候选数 (按 n 降序更佳)
+
+    Returns:
+        bool: True=发送成功; False=未配置/发送失败/参数为空 (降级, 不抛异常)。
+    文案红线同 send_lead_notification (只说结果 + 行动指引, 不含内部机制)。
+    """
+    items = [(p, int(n or 0)) for p, n in (items or []) if p]
+    if not email or not items:
+        logger.warning("send_lead_digest 收到空 email/items")
+        return False
+    if len(items) == 1:
+        return send_lead_notification(email, items[0][0], items[0][1])
+    total = sum(n for _, n in items)
+    subject = f"你的 {len(items)} 个订阅共有 {total} 个新客户正在等你"
+    lines = "\n".join(f"· 「{p[:40]}」：{n} 个新客户" for p, n in items)
+    body = (
+        f"你在 Reddit 上的目标客户正在聊他们的问题——他们是真实的潜在客户，\n"
+        f"而且新鲜（越早触达，越可能成交）。今天有 {len(items)} 个订阅攒到了新客户：\n\n"
+        f"{lines}\n\n"
+        f"让 agent 调用 vibe_leads 领取这些候选并评分：\n"
         f"· 评分相关（relevant）→ 计入交付，可触达\n"
         f"· 评分不相关 → 也会让推送越来越准\n"
         f"评分通过才计费，没评上的不花钱。\n\n"

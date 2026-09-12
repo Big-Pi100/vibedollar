@@ -43,17 +43,18 @@ sys.path.insert(0, str(ROOT.parent))
 from pipeline.config import Config
 
 # 1.4 (2026-09-02 audit 修复): mailer 顶部导入 — 原 check_lead_notifications
-# 内 `from mailer import send_lead_notification` 每次失败静默吞 (except
+# 内 `from mailer import ...` 每次失败静默吞 (except
 # Exception 无日志 → ok=False → notification_log 永空 — 订阅用户收不到就绪
 # 通知且无人知晓原因)。模块级导入: 失败立即显式告警 (启动即暴露 — 不静默)。
+# 2026-09-12: 导入改为 send_lead_digest (每账号每天 1 封汇总)。
 try:
-    from mailer import send_lead_notification, send_mail as _mailer_send_mail
+    from mailer import send_lead_digest, send_mail as _mailer_send_mail
     _MAILER_OK = True
 except Exception as _m_err:  # noqa: BLE001 — 邮件模块缺失不阻断调度 — 显式记录
     _MAILER_OK = False
     _MAILER_ERR = f"{type(_m_err).__name__}: {str(_m_err)[:120]}"
     print(f"[v3-scheduler] ⚠️ mailer 导入失败 (通知功能停用): {_MAILER_ERR}")
-    send_lead_notification = None
+    send_lead_digest = None
     _mailer_send_mail = None
 
 PIPELINE_INTERVAL = 1800     # 产品侧匹配打分 30min
@@ -267,15 +268,23 @@ def _loadavg_1min() -> float:
 
 # ── 候选积压邮件通知 (2026-08-20 用户定稿 v2) ──────────
 NOTIFY_MIN_LEADS = 100     # 候选 ≥ 100 才通知 (10 太低 → 100, 用户定稿)
-NOTIFY_COOLDOWN_DAYS = 1   # 每订阅每天最多 1 封 (7 天 → 1 天, 用户定稿)
+NOTIFY_COOLDOWN_DAYS = 1   # 每**账号**每天最多 1 封汇总 (2026-09-12 owner 定调:
+                           # 原每订阅一封 → 多订阅账号一天好几封, 改为账号级汇总)
 
 
 def check_lead_notifications() -> dict:
-    """每日检查: active 订阅候选积压 ≥ 阈值 + 当天未发 + 用户开启 → 发邮件。
+    """每日检查: **每账号每天 1 封汇总** (2026-09-12 owner 定调)。
 
-    - notification_log 去重 (api_key+sub_id+date, 每天最多 1 封)
-    - api_keys.notify_leads=0 跳过 (用户关闭)
-    - cancelled 订阅不通知
+    规则:
+    - 每账号: 把它当天"未领取候选 ≥ NOTIFY_MIN_LEADS"的订阅汇总成一封邮件
+      (原实现是每订阅一封 → 3 个订阅就是每天 3 封, 太吵);
+    - 去重: notification_log 按 (api_key, week=当天) **账号级**判重 —— 当天已发过
+      该账号就整账号跳过 (子订阅行照记, 保留明细);
+    - api_keys.notify_leads=0 跳过 (用户可在 app 侧栏开关里改);
+    - cancelled 订阅不通知。
+
+    返回 {"sent": 发出的邮件数(=账号数), "subs": 覆盖订阅数,
+          "skipped": 跳过的账号数, "failed": 失败账号数}
     """
     from vibedollar_v2.pipeline import sub_pull
     c = sub_pull._conn()
@@ -289,59 +298,61 @@ def check_lead_notifications() -> dict:
             sent_at TEXT DEFAULT '',
             UNIQUE(api_key, sub_id, week))""")
         day = time.strftime("%Y-%m-%d")  # week 列语义 = 日期 (每天去重)
-        sent, skipped, failed = 0, 0, 0
         subs = c.execute(
             "SELECT s.id, s.product, s.api_key, u.email, COALESCE(u.notify_leads,1) "
             "FROM product_subs s JOIN api_keys u ON u.api_key = s.api_key "
             "WHERE s.status='active'").fetchall()
+        # 先按账号聚合当天达标的订阅 (n_new ≥ 阈值)
+        by_acct: dict = {}
         for sid, product, api_key, email, notify_on in subs:
-            if not notify_on:
-                skipped += 1
+            if not notify_on or not email:
                 continue
-            if not email:
-                continue
-            # 候选数 (未领取 new)
             n_new = c.execute(
                 "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? AND status='new'",
                 (sid, api_key)).fetchone()[0]
             if n_new < NOTIFY_MIN_LEADS:
                 continue
-            # 冷却检查 (当天已发 → 跳过; 每天最多 1 封)
-            recent = c.execute(
-                "SELECT 1 FROM notification_log WHERE api_key=? AND sub_id=? "
-                "AND week=? LIMIT 1",
-                (api_key, sid, day)).fetchone()
-            if recent:
+            by_acct.setdefault(api_key, {"email": email, "items": []})["items"].append(
+                (product, n_new, sid))
+        sent, skipped, failed = 0, 0, 0
+        for api_key, acct in by_acct.items():
+            items = sorted(acct["items"], key=lambda x: -x[1])
+            # 账号级去重: 当天已发过 → 整账号跳过
+            seen = c.execute(
+                "SELECT 1 FROM notification_log WHERE api_key=? AND week=? LIMIT 1",
+                (api_key, day)).fetchone()
+            if seen:
                 skipped += 1
                 continue
-            # 发信 (1.4: 用模块级 mailer — 失败显式记录原因 — 不再静默吞)
             if not _MAILER_OK:
                 failed += 1
-                # 显式告警 (首次失败打印一次 — 防每订阅刷屏)
                 if not getattr(check_lead_notifications, "_warned", False):
                     print(f"[v3-scheduler] ⚠️ 通知邮件跳过: {_MAILER_ERR} "
-                          f"(sub {sid} {product[:20]})")
+                          f"(acct {api_key[:16]}…, {len(items)} 个订阅)")
                     check_lead_notifications._warned = True
                 continue
             try:
-                ok = send_lead_notification(email, product, n_new)
+                ok = send_lead_digest(acct["email"], [(p, n) for p, n, _ in items])
             except Exception as _e:  # noqa: BLE001 — 发信失败记录原因
                 failed += 1
-                print(f"[v3-scheduler] ⚠️ 通知发送异常 sub {sid}: "
+                print(f"[v3-scheduler] ⚠️ 通知发送异常 acct {api_key[:16]}…: "
                       f"{type(_e).__name__}: {str(_e)[:120]}")
                 continue
             if ok:
-                c.execute(
-                    "INSERT OR IGNORE INTO notification_log (api_key, sub_id, n_leads, sent_at, week) "
-                    "VALUES (?,?,?,?,?)",
-                    (api_key, sid, n_new, time.strftime("%Y-%m-%d %H:%M:%S"), day))
+                # 每个达标订阅记一行 (保留明细); 账号级判重看上表
+                for _p, _n, _sid in items:
+                    c.execute(
+                        "INSERT OR IGNORE INTO notification_log "
+                        "(api_key, sub_id, n_leads, sent_at, week) VALUES (?,?,?,?,?)",
+                        (api_key, _sid, _n, time.strftime("%Y-%m-%d %H:%M:%S"), day))
                 sent += 1
             else:
                 failed += 1
-                print(f"[v3-scheduler] ⚠️ 通知发送返回 False (sub {sid} {product[:20]}) "
-                      f"— SMTP 未配置或失败 (邮件功能降级)")
+                print(f"[v3-scheduler] ⚠️ 通知发送返回 False (acct {api_key[:16]}…, "
+                      f"{len(items)} 个订阅) — SMTP 未配置或失败 (邮件功能降级)")
         c.commit()
-        return {"sent": sent, "skipped": skipped, "failed": failed}
+        return {"sent": sent, "subs": sum(len(a["items"]) for a in by_acct.values()),
+                "skipped": skipped, "failed": failed}
     finally:
         c.close()
 
@@ -364,7 +375,8 @@ def run_daily(cfg) -> dict:
     try:
         notif = check_lead_notifications()
         if notif.get("sent"):
-            print(f"[v3-scheduler] daily: 邮件通知 {notif['sent']} 封")
+            print(f"[v3-scheduler] daily: 邮件通知 {notif['sent']} 封 "
+                  f"(覆盖 {notif.get('subs', 0)} 个订阅)")
     except Exception as e:  # noqa: BLE001
         notif = {"err": str(e)[:80]}
     # -3.4. 行业映射兜底 — 2026-09-05 (P3 后端去 LLM) 已停用:

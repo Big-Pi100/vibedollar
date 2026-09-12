@@ -658,11 +658,13 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗�
 |---|---|
 | `api_key` / `sub_id` | 收件账号 / 订阅 |
 | `n_leads` | 本次通知条数 |
-| `week` | 去重键（**实际写的是日期** `YYYY-MM-DD` — 每天最多 1 封） |
+| `week` | 去重键（**实际写的是日期** `YYYY-MM-DD`） |
 | `sent_at` | 发送时间 |
 
 - 生产者/消费者：`v3_scheduler.py::check_lead_notifications`（每日；受 `api_keys.notify_leads` 控制，
-  门槛 `NOTIFY_MIN_LEADS=100` 条未领取候选 `status='new'`）
+  门槛 `NOTIFY_MIN_LEADS=100` 条未领取候选 `status='new'` 的订阅才进汇总）
+- **去重口径 = 账号级**（2026-09-12 owner 定调）：`WHERE api_key=? AND week=?` 命中即整账号跳过，
+  所以**每账号每天最多 1 封**；但记账仍**每个达标订阅一行**（保留明细，`UNIQUE(api_key,sub_id,week)` 不变）
 - **0 行不是因为表没用，而是这个功能从未成功发过信** → 根因、证据与修复见 §4.8
 
 #### `run_log` — 运行/管线日志
@@ -868,13 +870,24 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗�
 - 下次每日任务（03:00 前后）起真实发送；`v3-backend` 服务 active、日志无异常。
 
 **残留（等 owner 决定）—— 2026-09-12 当晚已处理**：
-- ✅ **主账号 `notify_leads` 已打开**（`0 → 1`，owner 明确要求；打开后每天最多 2 封：sub367 + sub371）；
+- ✅ **主账号 `notify_leads` 已打开**（`0 → 1`，owner 明确要求）；
 - ✅ **app 已加"邮件提醒"开关**：侧栏（健康入口下方）一行开关，读 `vibe_balance.notify_leads`
   （服务端新增该字段）、点一下调 `vibe_set_notify`、成功/失败都有 toast；i18n 键
   `notify.title/on/off/savedOn/savedOff`；无红绿（R1）、复用 `.side-healthbtn` 行样式（R6）。
   此前只有 agent 工具能改、用户在界面上看不到状态 —— 这正是 owner"以为没启动"的成因之一；
+- ✅ **改为"每账号每天 1 封汇总"**（owner 定调）：`mailer.send_lead_digest(email, items)`
+  把该账号当天达标的订阅汇总成一封（单订阅时沿用原文案）；`check_lead_notifications`
+  的判重从"每订阅"改成**账号级**（`api_key + 当天`），记账仍每订阅一行保留明细。
+  实测：5 个达标订阅 → **2 封**（`baixu1986@qq.com` 2 订阅合 1 封、`690861018@qq.com` 3 订阅合 1 封）；
 - ⏳ 门槛 100 条不变：owner 的测试账号（`mr.bigpi100@qq.com`/`mr.bigpi@foxmail.com`）候选不足 100，
   修好后也收不到 —— 属预期，非 bug。
+
+**过程披露（2026-09-12 22:4x）**：部署汇总版时 `v3_scheduler.py` 首次上传被网络中断，导致
+"线上跑旧版(每订阅一封) + 我的 dry-run 打桩的是新函数名" → 旧版走了**真实发信**，**实际发出 5 封**
+（owner 3 封 + 客户 `baixu1986@qq.com` 2 封；均为该客户已 opt-in 的通知，本应在次日 03:00 发出，
+只是提前且按订阅分开发）。随后重新上传并加"部署前断言线上模块存在 `send_lead_digest`"的护栏，
+再跑 dry-run 才是纯打桩（`sent=2 / subs=5`）。教训：**打桩名必须与线上实际被调用的函数一致，
+且部署要先校验文件到齐再执行**。
 
 ### 4.6 清理中发现并**已修**：`backup.sh` 的 logs 模式（运维机备份曾静默失效）
 
