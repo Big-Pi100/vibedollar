@@ -949,4 +949,32 @@ try:
 except Exception as e:
     OUT["pool"] = {"status": "⚠️", "err": str(e)[:80]}
 
+# 12. 运维脚本归属卫生 (2026-09-12 owner 定调)
+#   原则: **运维脚本只待在运维机** (/opt/vibedollar-ops/)。业务机只允许被
+#   cron 调用 / 被巡检 SSH 采集的那几个 —— 多出来的就是漂移 (历史上出过:
+#   inspect.py 三份副本, 其中 scripts/inspect.py 还遮蔽了标准库 inspect,
+#   让 `python scripts/xxx.py` 直接崩)。
+_OPS_ALLOW = {"/opt/vibedollar/ops": {"ops_check.py", "mkt_check.py", "pg_backup.sh"},
+              "/opt/vibedollar/scripts/ops": {"fetch_inbound.py"}}
+try:
+    _mis = []
+    for _d, _allow in _OPS_ALLOW.items():
+        if os.path.isdir(_d):
+            for _f in sorted(os.listdir(_d)):
+                if _f.endswith(".pyc") or _f == "__pycache__":
+                    continue
+                if ".bak_" in _f or _f.startswith("."):
+                    continue          # 部署备份/隐藏文件不算漂移
+                if _f not in _allow:
+                    _mis.append(f"{_d}/{_f}")
+    if os.path.exists("/opt/vibedollar/scripts/inspect.py"):
+        _mis.append("/opt/vibedollar/scripts/inspect.py (遮蔽 stdlib inspect!)")
+    OUT["ops_hygiene"] = {
+        "status": "✅" if not _mis else "⚠️",
+        "misplaced": _mis[:6],
+        "note": "运维脚本归运维机 /opt/vibedollar-ops/; 业务机只留被 cron/巡检调用的",
+    }
+except Exception as e:
+    OUT["ops_hygiene"] = {"status": "⚠️", "err": str(e)[:60]}
+
 print(json.dumps(OUT, ensure_ascii=False))

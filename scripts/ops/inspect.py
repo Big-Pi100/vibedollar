@@ -238,6 +238,14 @@ def main():
         if isinstance(_sm, int) and 60 <= _sm <= 120:
             issues.append(("🟡", f"[语料] C2 近 1 小时零进展 (上次 {_sm} 分钟前)"))
 
+    # 运维脚本归属卫生 (2026-09-12 owner 定调: 运维脚本只待在运维机)
+    # 业务机上出现多余运维文件 → 🟡; 出现遮蔽 stdlib 的 scripts/inspect.py → 🔴
+    hyg = d.get("ops_hygiene", {}) or {}
+    if hyg.get("misplaced"):
+        _m = hyg["misplaced"]
+        _lvl = "🔴" if any("stdlib" in str(x) for x in _m) else "🟡"
+        issues.append((_lvl, f"[归属] 业务机有多余运维脚本: {', '.join(str(x) for x in _m[:3])}"))
+
     # 汇总
     status = "🔴 异常" if any(l == "🔴" for l, _ in issues) else (
         "🟡 警告" if issues else "✅ 正常")

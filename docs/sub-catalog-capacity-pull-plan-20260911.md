@@ -742,6 +742,57 @@ inspect.py 渲染 (本机跑真 JSON, 不发信):
 
 ---
 
+## 4.8 运维脚本归属：业务机清理（2026-09-12）
+
+**owner 定调**："业务机不该有运维脚本，唯一的运维脚本应该泡在运维机上，邮件当然应该照发。"
+
+**证据（谁属于哪台机器）**：运维机根目录是 **`/opt/vibedollar-ops/`**（业务机是 `/opt/vibedollar/`）——
+`scripts/ops/agent/AGENTS.md` 里明写 `执行: python3 /opt/vibedollar-ops/scripts/inspect.py`；
+`backup.sh` 头注释"**运维机** 43.160.194.26 执行，SSH 到业务机拉取"；`rotate.sh`
+"vibedollar 备份轮转（**运维机**）"、`BASE=/opt/vibedollar-ops/backup`。
+即**这三个（含 agent/）本来就该只在运维机**，业务机上是漂移出来的副本。
+
+**清理（含备份 `/opt/vibedollar/backup/ops_cleanup*_20260912_*.tar.gz`）**
+
+| 删除 | 理由 |
+|---|---|
+| `ops/inspect.py` + `scripts/ops/inspect.py` + `scripts/inspect.py`（+各自 .bak） | 运维机工具（SSH + 渲染 + 发信）；**`scripts/inspect.py` 还遮蔽标准库 `inspect`**，此前害得 `python scripts/xxx.py` 必崩（§3.8 运行手册的坑）→ 一并根除 |
+| `scripts/ops/agent/`（AGENTS.md/runner.mjs/stream-deepseek.mjs） | 运维 agent 规则 + LLM 报告渲染；路径指向 `/opt/vibedollar-ops/` |
+| `scripts/ops/backup.sh`、`scripts/ops/rotate.sh` | 头注释即写明"运维机执行" |
+| `health_check.py` / `health_check_pg.py` / `health_probe.py` / `send_health_report.py` / `empty_sub_probe.py` / `inspect_schema.py`（各两份） | 无任何引用（cron/systemd/脚本互引皆无）的僵尸 |
+| `scripts/ops/ops_check.py`（重复副本） | 巡检 SSH 调用的确切路径是 `/opt/vibedollar/ops/ops_check.py`；两份并存正是 §4.7 那个"改错文件"事故的根源 |
+| `ops/fetch_inbound.py`、`scripts/ops/mkt_check.py`（重复副本）+ 全部 `.bak_*`/`__pycache__` | 收敛到 cron 实际调用的那一份 |
+
+**业务机最终 ops 足迹（就这 4 个）**
+
+```
+/opt/vibedollar/ops/         ops_check.py（巡检 SSH 采集端）· mkt_check.py（cron 每小时）· pg_backup.sh（cron 03:00）
+/opt/vibedollar/scripts/ops/ fetch_inbound.py（cron 每 5 分钟）
+（脚本类业务机任务 scripts/vps_collect.sh 照旧）
+```
+
+**防复发**
+
+1. `scripts/ops/README.md`（新增）：归属表 + 部署规则（源=仓库 `scripts/ops/`；运维机整目录 →
+   `/opt/vibedollar-ops/`；业务机**只**部署 `ops_check.py` 到 `/opt/vibedollar/ops/`）。
+2. `ops_check.py` 新增 **`ops_hygiene` 自检**：列出业务机上多余（不在白名单）的运维文件
+   （排除 `.bak_`/隐藏文件），`inspect.py` 报告里出现即 🟡；若是遮蔽 stdlib 的
+   `scripts/inspect.py` 则 🔴。反向验证：造一个 `ops/health_check.py` → 自检立刻列出 ✅
+
+**邮件不受影响（"照发"确认）**：巡检邮件由**运维机**的 `inspect.py` 发出（本次未动它的逻辑，
+只增强了报告内容）；本机兜底告警（接力看守里的停滞邮件）走业务机既有 mailer，实测 `send_mail`
+调用点 2 处仍在位。清理只删了业务机上**没人调用**的副本。
+
+**清理后实测**
+
+```
+ops_hygiene.status = ✅ | misplaced = []
+pool.status = ✅ | C2 8,840/27,637 | 近 1 小时 +779 (接力独立跑 C2 后的速率)
+svc.pool-phase = active | integrity.lead_pool = True
+```
+
+---
+
 ## 5. 风险与不做
 
 ### 5.0 部署链路与两个操作教训（2026-09-11 实测记录）
