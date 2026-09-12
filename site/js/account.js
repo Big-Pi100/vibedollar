@@ -478,11 +478,18 @@
       });
   }
 
+  // 2026-09-12 (owner: 英文界面切到中文后, 钱包/额度块仍是英文):
+  // account.js 原先**没有 window.onVibeLang** —— lang.js 只重应用 HTML 的 data-i18n,
+  // 于是 **JS 渲染的内容会停在"首次渲染时的语言"** (先在 EN 打开 → 切中文后这块不变)。
+  // 这里缓存最近一次 vibe_balance 负载, 语言切换时本地重渲染 (不重新请求 MCP)。
+  var lastBalance = null;
+
   function renderBalance(res) {
     var view = $('account-view');
     if (!view) {
       return;
     }
+    lastBalance = res;      // 语言切换时用它重渲染
     var tier = escHtml(res.tier || 'free');
     var status = escHtml(res.status || 'active');
     // 2026-09-10 晚: 双钱包 + 结算币种 (超量从结算币种对应的钱包扣)
@@ -1304,6 +1311,13 @@
       console.warn('[account] MCP initialize failed:', err && err.message ? err.message : err);
     });
   }
+
+  // 语言切换 → 重渲染 JS 生成的内容 (lang.js 的 apply() 会调用它)
+  // 2026-09-12: 这是"切中文后钱包块仍英文"的根因修复 —— 此前没有这个钩子。
+  window.onVibeLang = function () {
+    if (lastBalance) renderBalance(lastBalance);        // 钱包 / 额度块 / 汇率段
+    if (state.plan) selectPlan(state.plan);             // 付费页的提示句 (#free-hint)
+  };
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);

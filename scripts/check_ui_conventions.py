@@ -203,6 +203,18 @@ def main() -> int:
                 fails.append(f"R14 {cf.name} 出现「中文优先」取值 {pat!r} "
                              "— 应改走 VibeLang.srv")
 
+    # R15 (2026-09-12, owner: 英文界面切到中文后钱包块仍英文):
+    #   lang.js 的 apply() 只会 (a) 重应用 HTML 的 data-i18n (b) 调 window.onVibeLang。
+    #   若某个客户端脚本**没有**定义 onVibeLang, 它用 T()/VibeLang.t() 渲染出来的内容
+    #   就会**停在首次渲染时的语言**(切语言不重绘)。account.js 原先就是缺这个钩子。
+    for cf in (ROOT / "site" / "js" / "app.js", ROOT / "site" / "js" / "account.js"):
+        csrc = cf.read_text(encoding="utf-8")
+        # 必须查**赋值**而不是字符串出现 —— 反证时发现注释里也写了
+        # "window.onVibeLang" 字样, 用 in 判断会被自己的注释骗过 (同 R13 首版的坑)。
+        if not re.search(r"window\.onVibeLang\s*=", csrc):
+            fails.append(f"R15 {cf.name} 未定义 window.onVibeLang —— "
+                         "JS 渲染的内容不会随语言切换重绘")
+
     if fails:
         print("UI 约定检查失败:")
         for f in fails:
@@ -212,7 +224,7 @@ def main() -> int:
           " / R4 i18n 无缺键 / R5 列表加载有骨架屏 / R6 小控件单一尺寸 / R7 分节有说明"
           " / R8 option 可切换 / R9 placeholder 可切换 / R10 无写死文案"
           " / R11 account 页无写死文案 / R12 account 字典键齐 / R13 逻辑串保留"
-          " / R14 服务端文案按语言取)")
+          " / R14 服务端文案按语言取 / R15 有语言切换重绘钩子)")
     return 0
 
 
