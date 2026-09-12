@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""自查: schema_dump 里每张表是否都在文档中至少出现一次 (防漏表)。"""
+import json
+import pathlib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+tables = sorted(json.loads((ROOT / "_tools" / "schema_dump.json").read_text(
+    encoding="utf-8"))["tables"].keys())
+doc = (ROOT / "docs" / "pg-schema-producers-consumers-20260912.md").read_text(encoding="utf-8")
+missing = [t for t in tables if t not in doc]
+print(f"表总数={len(tables)} 文档缺失={len(missing)}")
+for t in missing:
+    print("  缺:", t)
+# 反向: 文档里提到但库里没有的表名 (笔误检查) —— 排掉列名/索引名等合法 token
+dump = json.loads((ROOT / "_tools" / "schema_dump.json").read_text(encoding="utf-8"))["tables"]
+colnames = {c["name"] for v in dump.values() for c in v["cols"]}
+idxnames = {i.split(" ON ")[0].replace("CREATE UNIQUE INDEX ", "")
+            .replace("CREATE INDEX ", "").strip() for v in dump.values() for i in v["idx"]}
+import re  # noqa: E402
+mentioned = set(re.findall(r"`([a-z_][a-z0-9_]{2,})`", doc))
+ghost = sorted(m for m in mentioned
+               if m not in dump and m not in colnames and m not in idxnames
+               and not m.startswith("vibe_")          # MCP 工具名, 不是表
+               and "_" in m and m.endswith(("_log", "_store", "_pool", "_subs", "_queue",
+                                            "_catalog", "_state", "_feedback", "_keys",
+                                            "_list", "_health", "_rules", "_cache")))
+print("文档提到但库里没有的疑似表名:", ghost or "(无)")
