@@ -96,21 +96,114 @@ def _get(url: str, timeout: int = 25) -> dict | None:
         return None
 
 
-def _topic_hit(name: str) -> tuple[str, int]:
-    """sub 名 → (命中关键词, 命中数) — 标注用 (2026-09-02 实测修: 短词 ≤3
-    字符需词边界 — 4+ 子串 — 特异性可接受)。"""
-    n = name.lower()
-    hits = set()
-    for k in TOPIC_KWS:
-        if len(k) <= 3:
-            if re.search(rf"(?<![a-z0-9]){re.escape(k)}(?![a-z0-9])", n):
-                hits.add(k)
-        elif k in n:
-            hits.add(k)
-    if not hits:
+def _norm_ident(s: str) -> str:
+    """标识符 → 可匹配文本: CamelCase/下划线/连字符拆成空格分隔再小写。
+
+    2026-09-12 (精度修复的一部分): 子版块名大量是 CamelCase 复合名
+    (`ReferralAffiliateCode`)。若不拆, 关键词 `affiliate` 夹在词中间会被
+    "至少一侧词边界"规则挡掉 (实测误伤), 而纯子串匹配又会把
+    `musicproduction` 判成命中 `product`。先拆再匹配, 两类就分得开:
+      ReferralAffiliateCode → "referral affiliate code" → 命中 affiliate ✓
+      saasmarketing         → "saasmarketing"           → 命中 saas (前缀) ✓
+      musicproduction       → "musicproduction"         → 不命中 product ✓
+    """
+    t = str(s or "")
+    t = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", t)
+    t = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", " ", t)
+    return re.sub(r"[_\-]+", " ", t).lower()
+
+
+def _topic_hit(name: str, desc: str = "") -> tuple[str, int]:
+    """sub 名 + 简介 → (命中关键词, 权重分) — 标注用。
+
+    2026-09-02 初版: 只看**名字** (短词 ≤3 字符需词边界, 4+ 走子串)。
+    2026-09-12 (C6 长尾可挑性): 扩到**简介** —— 长尾小 sub 的名字五花八门
+    (实测 500–5k 区间前几页全是 r/fr、r/zh、r/pt 这类语言区), 只看名字召回极低;
+    相关性信号主要在 `public_description` (枚举时就已入库, 零额外请求)。
+    权重: **名字命中 2 分 / 仅简介命中 1 分** (score 仅供排序与浏览, 无阈值耦合 —
+    已核 `topic_score` 只在 catalog_list/--top 排序用)。
+    边界: 见 `_KW_RE` 注释 (≤3 两侧边界 / ≥4 至少一侧), 先 `_norm_ident` 拆 CamelCase。
+    """
+    n = _norm_ident(name)
+    d = _norm_ident(desc)
+    # 原名 + 拆名**取并集** (2026-09-12): 词表里既有连写复合词 (`socialmedia`,
+    # `saasmarketing`) 也有单词 (`affiliate`), 两类需要不同的文本形态 ——
+    #   SocialMediaLounge → 拆名 "social media lounge" 命中不了 socialmedia,
+    #                       但原名 "socialmedialounge" 前缀命中 ✓
+    #   ReferralAffiliateCode → 原名里 affiliate 夹在词中间会被边界挡住,
+    #                       拆名 "referral affiliate code" 命中 ✓
+    # 并集后两类都在, 而 musicproduction→product 这类词中间假阳性仍被边界挡住。
+    raw_n, raw_d = str(name or "").lower(), str(desc or "").lower()
+    hits_name = {m.group(0).lower() for m in _KW_RE.finditer(n)}
+    hits_name |= {m.group(0).lower() for m in _KW_RE.finditer(raw_n)}
+    hits_desc = ({m.group(0).lower() for m in _KW_RE.finditer(d)}
+                 | {m.group(0).lower() for m in _KW_RE.finditer(raw_d)}) - hits_name
+    if not hits_name and not hits_desc:
         return "", 0
+    score = 2 * len(hits_name) + len(hits_desc)
+    label = max(hits_name or hits_desc, key=len)
+    return label, score
     rep = max(hits, key=len)
     return rep, len(hits)
+
+
+# 关键词交替正则 (长的优先 — 避免 "saas" 先吃掉 "microsaas" 的子串)
+# 边界规则 (2026-09-12 修精度): ≤3 字符 → **两侧**都要词边界 (防 "sem" 命中 "system");
+# ≥4 字符 → **至少一侧**词边界。理由是实测撞到的两类:
+#   · "musicproduction" 命中 `product` (production 里含 product) → 假阳性, 要挡住
+#   · "saasmarketing" 命中 `saas` (复合名, 前端就是关键词) → 真阳性, 要保留
+# 两侧边界会把后者也挡掉, 纯子串又会放前者进来 → 单侧边界正好分开这两类。
+_KW_RE = re.compile("|".join(
+    (rf"(?<![a-z0-9]){re.escape(k)}(?![a-z0-9])" if len(k) <= 3
+     else rf"(?<![a-z0-9]){re.escape(k)}|{re.escape(k)}(?![a-z0-9])")
+    for k in sorted(TOPIC_KWS, key=len, reverse=True)), re.I)
+
+
+def reannotate(dry: bool = False, limit: int = 0) -> dict:
+    """本地重跑标注 (零 API 请求): 用 名 + 简介 重算 `topic_kw/topic_score`。
+
+    2026-09-12 (C6): 老行是按**名字**标的, 长尾小 sub 召回极低 → C6 枚举完/平时
+    都可跑一次本函数把存量刷新 (幂等; 只 UPDATE 这两列, 不碰其它列)。
+    `dry=True` 只报会改多少行 + 样例, 不写库。
+    """
+    from vibedollar_v2.pipeline import post_store
+    c = post_store._conn()
+    stat = {"scanned": 0, "changed": 0, "gained": 0, "top": []}
+    kw_count: dict[str, int] = {}
+    samples: list[str] = []
+    try:
+        sql = ("SELECT display_name, COALESCE(public_description,''), "
+               "COALESCE(topic_kw,''), COALESCE(topic_score,0) FROM sub_catalog")
+        if limit:
+            sql += f" LIMIT {int(limit)}"
+        rows = c.execute(sql).fetchall()
+        pending = []
+        for name, desc, old_kw, old_score in rows:
+            stat["scanned"] += 1
+            kw, score = _topic_hit(str(name), str(desc))
+            if kw == (old_kw or "") and int(score) == int(old_score or 0):
+                continue
+            stat["changed"] += 1
+            if int(score) > int(old_score or 0):
+                stat["gained"] += 1
+            if kw:
+                kw_count[kw] = kw_count.get(kw, 0) + 1
+            if len(samples) < 8:
+                samples.append(f"{name}: ({old_kw or '-'},{old_score}) → ({kw or '-'},{score})")
+            pending.append((kw, int(score), str(name)))
+        if not dry:
+            for i, (kw, score, name) in enumerate(pending, 1):
+                c.execute("UPDATE sub_catalog SET topic_kw=?, topic_score=? "
+                          "WHERE display_name=?", (kw, score, name))
+                if i % 500 == 0:
+                    c.commit()
+            c.commit()
+            # 顺带清理: 老行里"有标注但名字+简介已不命中"的已被上面覆盖为 ('',0)
+        stat["top"] = sorted(kw_count.items(), key=lambda x: -x[1])[:10]
+        stat["samples"] = samples
+        return stat
+    finally:
+        c.close()
 
 
 def scan(min_subs: int, max_subs: int, dry: bool = False,
@@ -180,10 +273,11 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
                 if not name or name.lower() in BLOCK_SUB or r.get("over18"):
                     skipped += 1
                     continue
-                kw, score = _topic_hit(name)
                 meta = r.get("_meta") or {}
                 num_posts = int(meta.get("num_posts") or -1)
                 pub_desc = str(r.get("public_description") or "")[:2000]
+                # 标注用 名 + 简介 (pub_desc 必须先算出来 — 2026-09-12)
+                kw, score = _topic_hit(name, pub_desc)
                 act = r.get("active_user_count")
                 act = int(act) if isinstance(act, int) else -1
                 page_rows.append({
@@ -272,11 +366,23 @@ def main() -> None:
                          " (500–5k 区间**不要**用 --after-latest: 整表 MAX 会让它跳过整个区间)")
     ap.add_argument("--dry-run", action="store_true", help="只看不写")
     ap.add_argument("--verify", action="store_true", help="试拉验证帖量")
+    ap.add_argument("--reannotate", action="store_true",
+                    help="本地重跑标注 (名+简介 → topic_kw/topic_score; 零 API 请求, 幂等)")
+    ap.add_argument("--limit", type=int, default=0, help="--reannotate 只处理前 N 行")
     ap.add_argument("--top", type=int, default=0, help="看 top N 候选 (score)")
     ap.add_argument("--list", action="store_true", help="列目录")
     ap.add_argument("--kw", default="", help="按标注关键词过滤 (单个)")
     args = ap.parse_args()
 
+    if args.reannotate:
+        st = reannotate(dry=args.dry_run, limit=args.limit)
+        print(f"\n标注重跑{' (dry-run)' if args.dry_run else ''}: "
+              f"扫描 {st['scanned']} 行 | 变更 {st['changed']} 行 "
+              f"(其中命中分上升 {st['gained']})")
+        print(f"  命中词 top10: {st['top']}")
+        for s in st.get("samples", []):
+            print(f"    {s}")
+        return
     if args.scan:
         after_start = args.after
         if args.after_latest:

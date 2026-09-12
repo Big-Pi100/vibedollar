@@ -585,6 +585,40 @@ C2 回填: 7,365/27,637 (剩余 20,272) · ~950 请求/小时 · 0 次 429
 - 新增完成标记：末尾打印 `✅ 枚举到末尾`（API 返回空页）/ `⏸ 未到末尾, 续跑游标 N`（被限流打断），
   供看守进程判阶段完成。冒烟：2 页 dry-run = 199 行（≈100/页），游标正确落盘。
 
+### 4.5.4 「清单可挑性」修复：标注扩到简介 + 匹配精度（2026-09-12）
+
+**问题**：`topic_kw/topic_score` 原来只看 **sub 名**（`_topic_hit(name)`），27,637 行里只有 **225 行**
+有标注 —— 长尾小 sub 的名字五花八门（实测 500–5k 区间前几页全是 `r/fr`、`r/zh`、`r/pt` 这类语言区），
+只看名字**召回极低**，等于"补进目录也挑不出来"。相关性信号其实在 `public_description`（枚举时已入库，
+**零额外请求**）。
+
+**改动**（`scripts/sub_catalog.py`）：
+1. `_topic_hit(name, desc)` 同时匹配**名 + 简介**；权重 **名字命中 2 分 / 仅简介命中 1 分**
+   （`topic_score` 只用于 `catalog_list`/`--top` 排序，无阈值耦合 —— 已核）。
+2. **匹配精度**（实测踩到的三类必须分开，规则见 `_KW_RE`/`_norm_ident` 注释）：
+
+| 样例 | 老实现 | 终态 | 规则 |
+|---|---|---|---|
+| `musicproduction`（"pro**duct**ion"） | 误命中 `product` | **不命中** ✓ | ≥4 字符关键词需**至少一侧词边界** |
+| `ReferralAffiliateCode` | 命中 `affiliate` | **命中** ✓ | 先做 **CamelCase 拆分**（referral affiliate code） |
+| `SocialMediaLounge` | 命中 `socialmedia` | **命中** ✓ | 连写复合词靠**原名**；与拆名**取并集** |
+| `system`（含 "sem"） | 未命中 | **不命中** ✓ | ≤3 字符关键词需**两侧**词边界 |
+| `saasmarketing` | 命中 `saas` | 命中 **`saasmarketing`** ✓ | 词表里有该复合词 → 交替正则**长的优先** |
+
+3. 新增 **`--reannotate [--dry-run] [--limit N]`**：本地重跑全表标注（**零 API 请求**、幂等、
+   只 UPDATE 两列）。C6 阶段枚举到末尾后由接力自动调用一次。
+
+**效果（生产实测）**：
+
+| 指标 | 改前 | 改后 |
+|---|---|---|
+| 有标注行 | 225 | **1,061（4.7×）** |
+| 命中词 top | — | product 397 · affiliate 210 · sales 73 · advertising 51 · marketing 49 · automation 29 · email 27 · growth 26 |
+| 假阳性 | `musicproduction→product`、`hiphopproduction→product` 等 | 已清除（`musicproduction` 仅剩简介里的真实用词） |
+
+匹配规则有 10 条单元用例（CamelCase/连写/词中间/短词/最长优先）全部通过；
+`--top` 浏览实测已能按标注挑出长尾（MarketingHelp score=9、B2BSaaS 8、ecommerce_growth 6…）。
+
 ---
 
 ## 5. 风险与不做

@@ -55,6 +55,10 @@ c6_enumerate() {
     after=$(catalog_n)
     if tail -40 "$LOG" | grep -q '枚举到末尾'; then
       log "C6 枚举到末尾 (目录 $before → $after 行)"
+      # 2026-09-12: 枚举完顺手本地重跑标注 (名+简介 → topic_kw/score; 零 API 请求,
+      # 幂等) —— 新收录的长尾小 sub 只有被标注了才"可挑"
+      $PY -u -m scripts.sub_catalog --reannotate >> "$LOG" 2>&1
+      log "C6 标注重跑完成 (见日志上一行统计)"
       return 0
     fi
     log "C6 轮次 $i 未到末尾 (目录 $before → $after, 游标 $(cat "$C6_CURSOR" 2>/dev/null)), 10s 后续跑"
