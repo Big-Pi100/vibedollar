@@ -416,3 +416,24 @@ CI 拿 LF 内容一比对必然失败（与 `?v=` 无关）。也就是说：**�
 > 附带一条工具纪律（本次又中）：**提交信息一律用 write 工具写文件**，不要用
 > `Set-Content -Encoding utf8` —— PowerShell 5.1 会加 BOM，`git log` 里主题行首出现不可见字符
 > （2026-09-12 已发生两次，第二次靠 `--amend` + `--force-with-lease` 修回）。
+
+### 12.1 同日第二个 CI 事故：工作流引用了已删除的脚本
+
+**现象**：deploy job 在 py_compile 阶段挂掉，报 `FileNotFoundError: 'scripts/gen_emails_by_sub.py'`
+（一段 Python traceback，"语法验证失败 — 中止部署"）。
+
+**根因**：该脚本与 `scripts/gen_queue.py` 早在 `f90e393`（V1 内容管线归档，用户确认无手动运营）
+就已从仓库删除，但 `.github/workflows/deploy.yml` 的**三处**仍在引用它们（触发路径过滤 /
+py_compile 列表 / tar 打包列表）→ CI 每次都挂，报错形态还看不出是"工作流引用了不存在的文件"。
+
+**修**：三处各删掉这两个路径；新增 `scripts/check_deploy_refs.py` 作为守门，并加进工作流
+（在部署步骤前跑），报错从 traceback 变成一句"deploy.yml 引用了不存在的文件: …"。
+
+**守门的第一版是无效的**（又是"假通过"）：只匹配带引号的路径 + `python xxx.py` 紧跟的路径，
+而本次事故恰恰是**续行里的裸路径**（`scripts/backfill_sub_domain.py scripts/gen_emails_by_sub.py \`）。
+改成扫所有裸 `scripts/… /case_sources/…` token（先剥掉注释行）后，反证才通过：
+注入一个已删除脚本 → 守门 exit 1 并点名；真文件 → 15 个路径全存在 exit 0
+（反证脚本 `_tools/guard_falsify.py`，全程只读真文件、只写临时副本）。
+
+> 通用教训：**守门脚本必须按"事故的真实形态"设计，并用反证证明它会失败** —— 否则它只是一段
+> 让人安心的死代码（本项目已经出现两次假通过：资产版本号那次、这次）。

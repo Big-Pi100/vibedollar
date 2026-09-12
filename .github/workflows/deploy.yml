@@ -22,8 +22,6 @@ on:
       - 'scripts/backfill_sub_domain.py'
       - 'scripts/email_screen_cases.py'
       - 'scripts/outreach_mail.py'
-      - 'scripts/gen_emails_by_sub.py'
-      - 'scripts/gen_queue.py'
       - 'scripts/gen_blog_index.py'
       - 'scripts/gen_sitemap.py'
       - 'scripts/push_indexnow.py'
@@ -121,12 +119,19 @@ jobs:
       # + material 全部) — 不再只验证 4 个 — 加 gen_queue.py
       # 2026-09-02 audit minor: 补 scripts/ops/ (ops_check/mkt_check/
       # health_probe 等 — VPS 巡检脚本 — 此前不在 CI 同步)
+      # 2026-09-12 修 CI: scripts/gen_emails_by_sub.py 与 scripts/gen_queue.py 已在
+      # f90e393 (V1 内容管线归档, 用户确认无手动运营) 从仓库删除, 但这里一直被引用 →
+      # py_compile 抛 FileNotFoundError, 整个 deploy job 挂掉 (报错是 Python traceback,
+      # 看不出"工作流引用了不存在的文件")。已移除这两个路径。
+      # 守门: scripts/check_deploy_refs.py 核对本文件引用的脚本是否都存在。
+      - name: Check deploy file lists
+        run: python scripts/check_deploy_refs.py
       - name: Deploy scripts & case_sources to VPS
         run: |
           python -m py_compile case_sources/*.py case_sources/material/*.py \
-            scripts/backfill_sub_domain.py scripts/gen_emails_by_sub.py \
+            scripts/backfill_sub_domain.py \
             scripts/outreach_mail.py scripts/email_screen_cases.py \
-            scripts/gen_queue.py scripts/ops/*.py \
+            scripts/ops/*.py \
             scripts/gen_blog_index.py scripts/content_publisher.py \
             || { echo '❌ 语法验证失败 — 中止部署'; exit 1; }
           echo "${{ secrets.VPS_SSH_KEY }}" > /tmp/ssh_key
@@ -134,8 +139,8 @@ jobs:
           # 2026-09-11: 补 gen_blog_index.py(目录页补齐) 与 content_publisher.py(发布器) ——
           # 这两个此前靠手工 scp, 结果服务器上要么缺文件(营销链断链)要么版本落后。
           tar czf /tmp/sc.tar.gz --exclude='__pycache__' \
-            case_sources scripts/backfill_sub_domain.py scripts/gen_emails_by_sub.py \
-            scripts/outreach_mail.py scripts/email_screen_cases.py scripts/gen_queue.py \
+            case_sources scripts/backfill_sub_domain.py \
+            scripts/outreach_mail.py scripts/email_screen_cases.py \
             scripts/gen_blog_index.py scripts/content_publisher.py \
             scripts/ops
           scp -o StrictHostKeyChecking=no -i /tmp/ssh_key /tmp/sc.tar.gz ubuntu@43.160.214.151:/tmp/sc.tar.gz
