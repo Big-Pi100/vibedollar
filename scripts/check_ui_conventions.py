@@ -66,8 +66,10 @@ def main() -> int:
             fails.append(f"R3 {label} 缺少 line-clamp 截断规则")
 
     # R4 (2026-09-12): 用到的 i18n 键必须都有定义 —— 否则界面直接显示原始 key
+    #   2026-09-12 补: 原正则只认小写 ([a-z0-9.]) —— 键名含大写时**整个键逃过检查**
+    #   (如 lead.noBody), 等于给这类 bug 开了后门; 现在按真实字符集匹配。
     texts = (ROOT / "site" / "js" / "app-texts.js").read_text(encoding="utf-8")
-    keys = sorted({m.group(1) for m in re.finditer(r"T\('([a-z0-9.]+)'", js)})
+    keys = sorted({m.group(1) for m in re.finditer(r"T\('([A-Za-z0-9._]+)'", js)})
     miss = [k for k in keys if not re.search(r"'" + re.escape(k) + r"'\s*:", texts)]
     if miss:
         fails.append(f"R4 i18n 缺键 {len(miss)} 个: {', '.join(miss[:8])}")

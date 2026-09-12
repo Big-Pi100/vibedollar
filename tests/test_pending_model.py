@@ -277,6 +277,21 @@ def main() -> int:
     check("T5.13 未领取的 new 行不受理",
           bool(r5g.get("errors")) and "尚未领取" in str(r5g["errors"][0]["err"]),
           str(r5g.get("errors"))[:120])
+    # 2026-09-12: 提交响应必须回传**交付行 id** —— app 端判完后本地插入"相关线索"
+    #   行, 详情取正文 (vibe_get_delivered) 与标记 (vibe_mark_leads) 都按
+    #   delivered_log.id 定位。回传 lead_pool.id 会让弹窗正文永远空 +
+    #   标记静默 updated=0 (线上事故: "Related 弹窗 body 都是空")。
+    _dl_id = q1("SELECT id FROM delivered_log WHERE api_key=? AND url LIKE ?",
+                (KEY_PRO, f"%t{o_ids[0]}/%"))
+    _it = [x for x in (r5d.get("items") or []) if x.get("id") == o_ids[0]]
+    check("T5.14 items 回传交付行 id (等于 delivered_log.id, 不是 lead id)",
+          bool(_it) and _it[0].get("delivered_id") == _dl_id and _dl_id != o_ids[0],
+          f"items={_it} dl_id={_dl_id} lead_id={o_ids[0]}")
+    _it_irr = [x for x in (r5c.get("items") or []) if x.get("id") == o_ids[0]]
+    check("T5.15 irrelevant → delivered_id 为 None (无交付行)",
+          bool(_it_irr) and _it_irr[0].get("delivered_id") is None
+          and _it_irr[0].get("id") == o_ids[0],
+          f"items={_it_irr}")
 
     print("== T6 web 未判不过期 / agent 未判 7 天过期 ==")
     keep = seed(SUB_PRO, 1, score=1, status="sent", claimed_by="web",

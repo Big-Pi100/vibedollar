@@ -774,7 +774,13 @@
 
   // 批内本地补 delivered (relevant 提交后即时上屏)
   // 2026-09-06 队列: 缓存**无条件**写入 (后台为任意订阅补行), 视图仅当前订阅才刷新
-  function appendDeliveredLocal(sid, batch, results) {
+  // 2026-09-12 (弹窗正文全空的根因): 行 id 必须是**交付行 id** (delivered_log.id),
+  //   不是 lead_pool.id —— 详情取正文 (vibe_get_delivered) 与结果标记
+  //   (vibe_mark_leads) 都按 delivered_log.id 定位。两个 id 空间互不相交
+  //   (lead_pool 百万级 / delivered_log 几千级), 误用 lead id → 正文永远取不到、
+  //   标记静默 updated=0。dlIdByLead = 后端 vibe_submit_score 回传的 items 映射;
+  //   拿不到时标 local:true (详情给"同步后重试", 不假装无正文)。
+  function appendDeliveredLocal(sid, batch, results, dlIdByLead) {
     var byId = {};
     batch.forEach(function (l) { byId[l.id] = l; });
     var entry = wbEntry(sid);
@@ -785,8 +791,10 @@
       var src = byId[o.id] || {};
       var dup = entry.delivered.some(function (d) { return d.id === o.id; });
       if (dup) return;
+      var dlid = (dlIdByLead && dlIdByLead[o.id]) || 0;
       var row = {
-        id: o.id, url: src.url || '', title: src.title || '(untitled)',
+        id: dlid || o.id, local: !dlid,
+        url: src.url || '', title: src.title || '(untitled)',
         subreddit: src.subreddit || '?', delivered_at: '',
         outcome: null, body: src.body || '', kw: src.kw || '',
         kw_type: src.kw_type || 'tail', reason: o.reason || '',
@@ -1527,7 +1535,9 @@
   // ── 2026-09-06 B: 工作台缓存会话持久化 (F5/重开不重拉) ──
   // sessionStorage per account — 关标签清 (每标签会话); 持久化去掉 body
   // (详情按需取), 保留 preview/stats。
-  var WBC_KEY_PREFIX = 'vibedollar_wbc_';
+  // 2026-09-12: key 升到 wbc2 —— 旧键里存着"用 lead_pool.id 当交付行 id"的行,
+  //   不清掉的话即使刷新也还在 (刷新只重放缓存, 不重拉) → 弹窗正文继续空。
+  var WBC_KEY_PREFIX = 'vibedollar_wbc2_';
   function wbPersist() {
     try {
       if (!state.apiKey) return;
@@ -2181,8 +2191,19 @@
     });
     var okBatch = okScores.map(function (sc) { return byId[sc.id]; });
     if (okScores.length) {
-      appendDeliveredLocal(s.id, okBatch, okScores);
+      // 2026-09-12: 后端回传 items (含交付行 id) → 本地行用交付行 id 建
+      var dlIdByLead = {};
+      (r.items || []).forEach(function (x) {
+        if (x && x.id && x.delivered_id) dlIdByLead[x.id] = x.delivered_id;
+      });
+      appendDeliveredLocal(s.id, okBatch, okScores, dlIdByLead);
       recordRecycle(s.id, okBatch, okScores, []);
+      // 有 relevant 条目没拿到交付行 id (老版本服务端/营销账号) → 拉一次权威列表,
+      // 让行 id 与后端对齐 (否则详情与标记都定位不到)
+      var needSync = okScores.some(function (x) {
+        return x.verdict === 'relevant' && !dlIdByLead[x.id];
+      });
+      if (needSync) loadDelivered(s.id);
     }
     pendRemove(s.id, okScores.map(function (sc) { return sc.id; })
       .concat(otherIds).concat(goneIds));
@@ -2591,24 +2612,78 @@
       (d.body ? esc(d.body) : esc(T('wb.loading'))) + '</pre>';
     openDrawer();
     // 2026-09-06: 列表不带全文 → 详情按需取 (vibe_get_delivered; 顺带记回访)
-    if (!d.body && d.id) {
-      call('vibe_get_delivered', { lead_id: d.id }).then(function (r) {
-        var el = $('dDelBody');
-        if (!el) return; // 抽屉已关
-        var bd = (r && r.ok && r.data && r.data.body) || '';
-        el.textContent = bd || T('lead.noBody');
-        if (bd) { d.body = bd; } // 供本次会话后续直接展示
-      }).catch(function () {
-        var el = $('dDelBody');
-        if (el) el.textContent = T('lead.noBody');
+    if (!d.body && d.id) loadDeliveredBody(d);
+  }
+
+  // 2026-09-12: 取正文失败 ≠ 这条没有正文。
+  //   以前两者都写"（无正文）", 于是"调用没命中交付行"(本地新插行的 id 还是
+  //   lead_pool.id / 记录不存在 / 网络失败) 被伪装成"这条没正文" —— 这正是
+  //   "Related 弹窗 body 都是空"看不出来的原因。现在分开: 失败显式说失败 + 给出路。
+  function loadDeliveredBody(d) {
+    call('vibe_get_delivered', { lead_id: d.id }).then(function (r) {
+      var el = $('dDelBody');
+      if (!el) return; // 抽屉已关
+      if (!r || r.ok === false) { bodyFail(el, d); return; }
+      var bd = (r.data && r.data.body) || '';
+      el.textContent = bd || T('lead.noBody');
+      if (bd) { d.body = bd; } // 供本次会话后续直接展示
+    }).catch(function () {
+      var el = $('dDelBody');
+      if (el) bodyFail(el, d);
+    });
+  }
+
+  // 取不到正文时的显式状态 + 出路: 拉权威列表 → 按 url 对准交付行 → 重开详情
+  //   (本地插入的行 id 与交付行 id 不同空间; 同步后被服务器行替换, 即可取到正文)
+  function bodyFail(el, d) {
+    el.textContent = '';
+    var wrap = document.createElement('span');
+    wrap.className = 'u-display-1127fb';
+    var msg = document.createElement('span');
+    msg.className = 'u-color-muted';
+    msg.textContent = T('lead.bodyFail');
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'act';
+    btn.textContent = T('lead.bodySync');
+    btn.addEventListener('click', async function () {
+      btn.disabled = true;
+      btn.textContent = T('common.loading');
+      var s = state.curSub;
+      if (s) { await loadDelivered(s.id); }
+      var found = null;
+      state.deliveredHist.forEach(function (x) {
+        if (found === null && x.url && d.url && x.url === d.url) found = x;
       });
-    }
+      if (found) { openDeliveredDetail(found); return; }
+      btn.disabled = false;
+      btn.textContent = T('lead.bodySync');
+    });
+    wrap.appendChild(msg);
+    wrap.appendChild(btn);
+    el.appendChild(wrap);
   }
 
   // 标记结果 — 2026-09-06 B (乐观 UI): 点击立即上屏 + 按钮禁用 (网络 ~1.2s
   // 后台飞), 失败回滚 + 提示 — 感知延迟趋零
   async function markDelivered(did, outcome) {
     var s = state.curSub;
+    // 2026-09-12: 本地新插行的 id 是 lead_pool.id (不是交付行 id) → 直接标记会
+    //   命中 0 行却弹"成功"(静默丢结果)。先拉权威列表, 按 url 对准交付行再标。
+    var mine = null;
+    state.deliveredHist.forEach(function (d) { if (d.id === did) mine = d; });
+    if (mine && mine.local) {
+      if (s) {
+        await loadDelivered(s.id);
+        var canon = null;
+        state.deliveredHist.forEach(function (d) {
+          if (canon === null && d.url && mine.url && d.url === mine.url) canon = d;
+        });
+        if (canon && !canon.local) { markDelivered(canon.id, outcome); return; }
+      }
+      toast(T('lead.bodyFail'), 'err');
+      return;
+    }
     var prev = null;
     var setOut = function (arr, v) {
       arr.forEach(function (d) { if (d.id === did) d.outcome = v; });

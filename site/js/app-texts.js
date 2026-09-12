@@ -30,6 +30,9 @@ window.VibeLangTexts = {
   'lead.markInvalid': { zh: "标记无效", en: "Mark invalid" },
   'lead.markValid': { zh: "标记成交/有效", en: "Mark valid/action" },
   'lead.noBody': { zh: "（无正文）", en: "(no body)" },
+  // 2026-09-12: 取正文失败 ≠ 没有正文 (失败要显式说失败, 并给出路)
+  'lead.bodyFail': { zh: "正文没取到（记录未命中或网络失败）", en: "Body not loaded (record not found or network error)" },
+  'lead.bodySync': { zh: "同步后重试", en: "Sync & retry" },
   'lead.openReddit': { zh: "在 Reddit 打开原文", en: "Open on Reddit" },
   'lead.outcomeContacted': { zh: "已触达", en: "Contacted" },
   'lead.outcomeInvalid': { zh: "无效", en: "Invalid" },

@@ -1780,6 +1780,11 @@ def vibe_submit_score(
           (交付账/月额度统计是数 delivered_log 的, 删了自动回正)
       用于人工在 app 端对 agent 已判过的候选做最终裁定 (人工优先)。
       响应 overridden = 本次被覆盖的条数 (0 = 无覆盖)。
+
+    items (2026-09-12): 逐条结果 [{id: lead_pool.id, verdict, delivered_id}]。
+      delivered_id = 该条在 delivered_log 的行 id (irrelevant/营销账号 → None)。
+      app 端判完后本地插入"相关线索"行必须用 delivered_id —— 详情取正文与结果
+      标记都按 delivered_log.id 定位; 误用 lead_pool.id 会导致正文取不到且标记无效。
     """
     key = _require_auth_pipeline(headers)
     conn = _init_db()
@@ -1790,6 +1795,8 @@ def vibe_submit_score(
     # 写锁天然串行 — 行为不变)
     conn.execute("UPDATE api_keys SET last_active_at=? WHERE api_key=?", (now, key))
     passed, rejected, overridden, errors = 0, 0, 0, []
+    # 2026-09-12: 逐条回传交付行 id (见下方 items 注释) — app 端要用它
+    items: list[dict] = []
     try:
         # 月配额 (relevant 才消耗)
         tier_row = conn.execute(
@@ -1878,6 +1885,7 @@ def vibe_submit_score(
                         "score=?, reason=? WHERE id=?",
                         (now, uscore, reason, lid))
                     # 2026-08-24 管线 v3: 北极星隔离 — 营销账号评分不写 delivered_log
+                    _dl_id = None
                     if not _is_mkt:
                         conn.execute(
                             "INSERT OR IGNORE INTO delivered_log "
@@ -1885,6 +1893,19 @@ def vibe_submit_score(
                             "VALUES (?,?,?,?,?,?,?)",
                             (key, lead[1], _url_hash(lead[1]), lead[2] or "",
                              lead[3] or "", now, lead[0]))
+                        _r = conn.execute(
+                            "SELECT id FROM delivered_log WHERE api_key=? AND url=?",
+                            (key, lead[1])).fetchone()
+                        _dl_id = _r[0] if _r else None
+                    # 2026-09-12 交付行 id 回传: app 判完后会本地插入一行"相关线索",
+                    # 那一行必须带 **delivered_log.id** —— 详情取正文
+                    # (vibe_get_delivered) 与结果标记 (vibe_mark_leads) 都按
+                    # delivered_log.id 定位; 用 lead_pool.id (前端原来的做法) 在
+                    # 交付表里查不到 → 弹窗正文永远"（无正文）"、标记静默
+                    # updated=0。两个 id 空间完全不相交 (lead_pool 百万级 /
+                    # delivered_log 几千级), 所以是必现而非偶发。
+                    items.append({"id": lid, "verdict": "relevant",
+                                  "delivered_id": _dl_id})
                     passed += 1
                 else:
                     # irrelevant: 标记 rejected + 回灌 (词降权由后台消费)
@@ -1900,6 +1921,8 @@ def vibe_submit_score(
                         conn.execute(
                             "DELETE FROM delivered_log WHERE api_key=? AND url=?",
                             (key, lead[1]))
+                    items.append({"id": lid, "verdict": "irrelevant",
+                                  "delivered_id": None})
                     rejected += 1
                 if _is_override:
                     overridden += 1
@@ -1915,6 +1938,9 @@ def vibe_submit_score(
             "overridden": overridden,
             "errors": errors, "quota_used": used_after,
             "quota_limit": qty if qty else 0,
+            # 2026-09-12: 逐条结果 (id=lead_pool.id; delivered_id=交付行 id 或 None)
+            # — app 端据 delivered_id 建本地行, 保证详情/标记命中同一行。
+            "items": items,
             # e2e 2026-09-09 (问题⑧ 口径澄清): quota_used = 该账号**当月累计**
             # delivered_log 数 (跨订阅, 含本次) — 非本次 passed; 单订阅进度
             # 看 vibe_sub_health 的 delivered_month (订阅级)。
