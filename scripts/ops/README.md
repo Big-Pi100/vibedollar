@@ -33,6 +33,24 @@
 - 自检：`ops_check.py` 的 `ops_hygiene` 块会列出业务机上的多余文件；巡检报告里出现
   `⚠️` 就说明有人又放错了。
 
+### 行尾规则（2026-09-12 实测事故）
+
+仓库在 Windows 上 `core.autocrlf=true` —— 14 支 `*.sh` 里有 **7 支工作副本是 CRLF**
+（index 里都是 LF）。CRLF 的 shell 脚本传上 Linux 直接炸：
+
+```
+line 8: syntax error near unexpected token `$'do\r''
+```
+
+规则：**任何 `scp` 上去的脚本，安装前先归一化并通过语法检查**：
+
+```bash
+sed -i 's/\r$//' /tmp/xxx.sh && bash -n /tmp/xxx.sh && install -m 755 /tmp/xxx.sh <目标>
+```
+
+`deploy_to_ops.sh` 已把这步做进流程（②阶段自动归一化，并打印"源里哪些文件是 CRLF"，
+让仓库卫生问题保持可见）；手工部署时别忘。
+
 ## 访问现状（2026-09-12 实测）
 
 | 从哪 | 到运维机 43.160.194.26 | 说明 |
@@ -76,14 +94,36 @@ crontab（ubuntu）:
 | | `git/` | `content_publisher.py` 的**发布仓库检出**（`VIBE_PUBLISH_REPO` 默认 `/opt/vibedollar-ops/git/vibedollar`） | ❌ 保留 |
 | | `reports/` | 有人在业务机跑过巡检渲染留下的报告（漂移） | ✅ 可清（2026-09-12 已移走留档） |
 | **运维机** `/opt/vibedollar-ops/` | `scripts/` `agent/` | 巡检 + 备份脚本与 agent（**本目录归属表的主体**） | ✅ 这里才是它们的家 |
-| | `backup/` | 从业务机拉回的备份（8.9 GB） | ❌ 保留（运维机的备份役） |
-| | `reports/` | 巡检报告本地存档（516 个） | 按留存策略清理 |
+| | `backup/` | 从业务机拉回的备份（8.8 GB / 8 份每日快照，配额 7 天） | ❌ 保留（运维机的备份役） |
+| | `reports/` | 巡检报告本地存档（留存 90 天，见历史） | 按留存策略清理 |
 
 ⚠️ 教训：曾打算 `rm -rf /opt/vibedollar-ops`（以为整棵都是漂移），被 root 权限挡下；
 一查才发现 `backups/` 是部署脚本的备份目标 —— **同名目录 ≠ 同一职责，先 grep 引用再删**。
 
+## 运维机磁盘（2026-09-12 新增自查）
+
+巡检原先只看业务机磁盘 → 运维机自己 74% 却无人可见。现在 `inspect.py` 每次输出
+`## 运维机自身: 磁盘 x% (剩 yG/zG) | 备份 …G/N 份快照 | 最新 dump …`，并在
+
+- 磁盘 `>85%` → 🟡；`>92%` 或可用 `<3G` → 🔴
+- 最新 PG dump 超 `36h/72h` 未更新 → 🟡/🔴
+- 某份快照的 `pg/` 里有 `>1` 份 dump → 🟡（**拉取未去重的回归哨兵**）
+
+时告警。2026-09-12 首次体检即抓到 🟡「快照内含 7 份 dump」—— 见历史。
+
 ## 相关历史
 
+- 2026-09-12：**备份 7× 冗余修复**。`backup.sh` 原来 `rsync` 整个
+  `业务机:/opt/vibedollar/data/backups/`（业务机自己的 7 天滚动集）→ 每天快照里又抄一份
+  整套 → `backup/data/20260912/pg/` 实测 7 份 dump、8 份快照互相重叠、8.8 GB、日增 ~1.1G、
+  可用仅 11G（约 10 天撑爆）。改为**只拉最新一份** dump：运维机自留 7 天快照 = 同样 7 天
+  窗口，体积降 ~7 倍；旧的重叠快照按 `KEEP=7` 自然滚出（未来 7 天净回收 ~5.5G），
+  **无需人工删**。
+- 2026-09-12：**巡检报告留存 90 天**（`rotate.sh` 新增，按 `health-YYYYMMDD-HHMM.md`
+  文件名判龄，非标准命名不动）。原先只增不减，实测已 516 个（4.2 MB —— 是整洁问题不是
+  磁盘问题，日增 ~24 个）。
+- 2026-09-12：运维机清理：`dbg*.mjs` ×12、`scripts/inspect.py.bak_*` 6 → 2（留最新两个），
+  备份 tar `~/ops_junk_20260912_134112.tar.gz`（可回滚）。
 - 2026-09-12：业务机清理（3 份 `inspect.py` 副本 + 6 个无人引用的僵尸 + 重复副本 + `.bak` 垃圾），
   备份在 `/opt/vibedollar/backup/ops_cleanup*_20260912_*.tar.gz`；顺带消除了
   `scripts/inspect.py` 对标准库 `inspect` 的遮蔽（此前害得 `python scripts/xxx.py` 必崩）。

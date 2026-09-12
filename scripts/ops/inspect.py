@@ -16,6 +16,7 @@ BIZ_HOST = "43.160.214.151"
 SSH_KEY = "/home/ubuntu/.ssh/vibedollar_ops"
 ENV_PATH = "/opt/vibedollar-ops/.env"
 REPORT_DIR = "/opt/vibedollar-ops/reports"
+BACKUP_DIR = "/opt/vibedollar-ops/backup"
 MAIL_TO = "690861018@qq.com"
 
 
@@ -55,6 +56,42 @@ def send_mail(subject, body, env):
     except Exception as e:
         print(f"[mail] FAIL: {e}")
         return False
+
+
+def self_res():
+    """运维机自身资源 (2026-09-12 新增)。
+
+    背景: 巡检原先只看业务机资源 (d['res']) — 运维机自己的磁盘占用、备份体积、
+    备份是否还在长, 全都不在视野内 (实测运维机 74%、备份 8.9G、11G 可用)。
+    运维机磁盘满 = 备份与巡检同时失效, 属"监控者自身失明"盲区 → 本地自查。
+    """
+    out = {"err": None}
+    try:
+        r = subprocess.run(["df", "-Pk", "/"], capture_output=True, text=True, timeout=15)
+        f = r.stdout.strip().splitlines()[-1].split()
+        out["total_gb"] = round(int(f[1]) / 1048576, 1)
+        out["used_gb"] = round(int(f[2]) / 1048576, 1)
+        out["free_gb"] = round(int(f[3]) / 1048576, 1)
+        out["pct"] = int(f[4].rstrip("%"))
+    except Exception as e:  # noqa: BLE001
+        out["err"] = str(e)[:80]
+        return out
+    try:
+        r = subprocess.run(["du", "-sb", BACKUP_DIR], capture_output=True, text=True, timeout=60)
+        out["backup_gb"] = round(int(r.stdout.split()[0]) / 1073741824, 2)
+        snaps = sorted(p for p in (Path(BACKUP_DIR) / "data").iterdir() if p.is_dir())
+        out["snapshots"] = len(snaps)
+        dumps = list((Path(BACKUP_DIR) / "data").glob("*/pg/*.dump"))
+        if dumps:
+            newest = max(dumps, key=lambda p: p.stat().st_mtime)
+            out["newest_dump"] = newest.name
+            out["newest_dump_mb"] = round(newest.stat().st_size / 1048576)
+            out["dump_age_h"] = round((time.time() - newest.stat().st_mtime) / 3600, 1)
+            # 快照里 pg/ 的 dump 份数 >1 说明每日拉取把业务机整套滚动集又抄了一遍
+            out["dumps_per_snap"] = len(list(snaps[-1].glob("pg/*.dump"))) if snaps else 0
+    except Exception as e:  # noqa: BLE001
+        out["err2"] = str(e)[:80]
+    return out
 
 
 def _mk_flow(v):
@@ -198,6 +235,24 @@ def main():
             issues.append(("🟡", f"磁盘 {res.get('disk_pct')}"))
     except Exception:
         pass
+
+    # 6b. 运维机自身 (2026-09-12 — 监控者盲区)
+    sr = self_res()
+    if sr.get("err"):
+        issues.append(("🟡", f"运维机自查失败: {sr['err']}"))
+    else:
+        if sr["pct"] > 92 or sr["free_gb"] < 3:
+            issues.append(("🔴", f"运维机磁盘 {sr['pct']}% (剩 {sr['free_gb']}G) — 备份将失败"))
+        elif sr["pct"] > 85:
+            issues.append(("🟡", f"运维机磁盘 {sr['pct']}% (剩 {sr['free_gb']}G)"))
+        if sr.get("dump_age_h") is not None:
+            if sr["dump_age_h"] > 72:
+                issues.append(("🔴", f"运维机最新 PG 备份已 {sr['dump_age_h']}h 未更新"))
+            elif sr["dump_age_h"] > 36:
+                issues.append(("🟡", f"运维机最新 PG 备份 {sr['dump_age_h']}h 未更新"))
+        # 备份去重体检: 单快照含 >1 份 dump = 每日拉取在抄整套滚动集 (空间浪费 N 倍)
+        if (sr.get("dumps_per_snap") or 0) > 1:
+            issues.append(("🟡", f"备份快照内含 {sr['dumps_per_snap']} 份 dump (应 1 份 — 拉取未去重)"))
 
     # 8. SEO/GEO 告警 (每日基础检查)
     seo = d.get("seo", {}) or {}
@@ -394,6 +449,16 @@ def main():
     else:
         L.append("\n## LLM 成本: 读取失败")
     L.append(f"## 系统资源: 磁盘 {res.get('disk_pct', '?')} / 内存 {res.get('mem', '?')}")
+    # 6b. 运维机自身 (2026-09-12)
+    if sr.get("err"):
+        L.append(f"## 运维机自身: 🔴 自查失败 {sr['err']}")
+    else:
+        _sr = (f"磁盘 {sr['pct']}% (剩 {sr['free_gb']}G/{sr['total_gb']}G)"
+               f" | 备份 {sr.get('backup_gb', '?')}G/{sr.get('snapshots', '?')} 份快照")
+        if sr.get("newest_dump"):
+            _sr += (f" | 最新 dump {sr['newest_dump']} ({sr['newest_dump_mb']}M, "
+                    f"{sr['dump_age_h']}h 前)")
+        L.append(f"## 运维机自身: {_sr}")
     # 8.5 爬虫抓取观察 (2026-08-28 GSC 验证后 — Google/AI 爬虫监控)
     cr = d.get("crawl", {}) or {}
     if cr and not cr.get("err"):

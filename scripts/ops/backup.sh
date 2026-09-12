@@ -26,8 +26,17 @@ if [[ "$mode" == "data" || "$mode" == "all" ]]; then
     && echo "  ✅ creem_events.db" || echo "  ❌ creem_events.db"
   # R28 (2026-08-26): PG dump 异地 — 生产权威数据 (原仅业务机本地,
   # 整机丢失即全丢) → 随每日拉取同步 (业务机 7 天轮转 + 运维机保留)
-  rsync -az --timeout=120 -e "ssh $KEY" "$BIZ:/opt/vibedollar/data/backups/" "$BASE/data/$DATE/pg/" \
-    && echo "  ✅ pg dumps" || echo "  ❌ pg dumps"
+  # 2026-09-12 修正 (实测): 原为 rsync 整个 backups/ 目录 → 业务机"7 天滚动集"
+  # 被整套抄进每天的快照目录 = 7× 冗余 (运维机 backup 8.9G, 日增 ~1.1G, 可用 11G,
+  # 约 10 天撑爆, 而巡检只看业务机磁盘 → 无人发现)。改为只拉**最新一份** dump:
+  # 运维机自留 7 天快照 = 同样 7 天窗口, 体积降 ~7 倍。
+  NEWDUMP=$(ssh $KEY "$BIZ" "ls -1t /opt/vibedollar/data/backups/vibedollar_*.dump 2>/dev/null | head -1")
+  if [ -n "$NEWDUMP" ]; then
+    rsync -az --timeout=120 -e "ssh $KEY" "$BIZ:$NEWDUMP" "$BASE/data/$DATE/pg/" \
+      && echo "  ✅ pg dump $(basename "$NEWDUMP")" || echo "  ❌ pg dump"
+  else
+    echo "  ❌ pg dump (业务机无 dump 可拉)"
+  fi
   rsync -az --timeout=60 -e "ssh $KEY" "$BIZ:/opt/vibedollar/site/" "$BASE/data/$DATE/site/" \
     && echo "  ✅ site/" || echo "  ❌ site/"
 fi
