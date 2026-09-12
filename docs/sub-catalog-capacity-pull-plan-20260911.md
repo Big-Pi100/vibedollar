@@ -891,7 +891,8 @@ if src == "agent":                       # 与"web pending 不计入闸门"对�
 + 配额/钱包），放开闸门不会造成 web 端无限领取。
 
 **验证**：`tests/test_pending_model.py` 新增 T13.1–T13.5（见 §4.10.2）；部署后双端 md5 一致
-（`10ae92ca…`，勘误后重新部署为 `…`），公网 `tools/list` 正常。
+（删死分支前 `10ae92ca…`，勘误后重部署为 `a8706c71…`），复跑 `test_pending_model.py`
+**64/64 PASS**，公网 `tools/list` 32 个工具正常（HTTP/2 200）。
 
 ### 4.10.2 item 5：验收测试一键化
 
