@@ -320,14 +320,18 @@
     color:var(--c-muted); background:var(--c-surface-3); white-space:nowrap; }
   .st.active { color:var(--c-ok); border-color:color-mix(in srgb, var(--c-ok) 45%, transparent);
     background:var(--c-ok-soft, transparent); }
-  /* 标记状态筛选条 (相关线索, 2026-09-06) */
-  .flt { display:flex; gap:var(--space-6); flex-wrap:wrap; margin:var(--space-2) 0 var(--space-12); }
-  .flt-btn { display:inline-flex; align-items:center; gap:var(--space-4); font-family:var(--font-mono);
-    font-size:var(--fs-11); color:var(--c-muted); background:var(--c-surface-3);
-    border:var(--line) solid var(--c-border-control); border-radius:999px; padding:var(--space-2) var(--space-10); cursor:pointer; }
-  .flt-btn:hover { border-color:var(--accent); }
-  .flt-btn.on { color:var(--fg-strong); border-color:var(--accent);
-    background:color-mix(in srgb, var(--c-accent) 10%, var(--c-surface-3)); }
+  /* 标记状态筛选条 (相关线索, 2026-09-06)
+     2026-09-12 P2 收尾: 筛选按钮改用统一小控件 .act (原来是自己一套 21px 胶囊,
+     与动作按钮 30px 并存 → 同一面板里两种尺寸)。保留类名作兼容, 尺寸对齐 .act。 */
+  .flt { display:flex; gap:var(--space-8); flex-wrap:wrap; align-items:center;
+    margin:var(--space-2) 0 var(--space-12); }
+  .flt-btn { display:inline-flex; align-items:center; justify-content:center; gap:var(--space-4);
+    font-family:var(--font-ui); font-size:var(--fs-12); height:30px; padding:0 var(--space-12);
+    color:var(--c-text); background:var(--c-surface-3); cursor:pointer;
+    border:var(--line) solid var(--c-border-control); border-radius:var(--r-sm); }
+  .flt-btn:hover { border-color:var(--c-border-strong); background:var(--c-surface-2); }
+  .flt-btn.on { color:var(--c-accent); border-color:var(--c-accent);
+    background:color-mix(in srgb, var(--c-accent) 14%, var(--c-surface-3)); }
   .flt-btn i { font-style:normal; opacity:.7; font-size:var(--fs-10); }
   .st.pending { color:var(--c-warn); border-color:color-mix(in srgb, var(--c-warn) 45%, transparent);
     background:var(--c-warn-soft, transparent); }
@@ -591,3 +595,17 @@ input:hover:not(:disabled), textarea:hover:not(:disabled), select:hover:not(:dis
   .sk-line { animation:none; }
   .btn.busy::after { animation:none; }
 }
+
+/* ⑥ chip 尺寸统一 (2026-09-12 P2 收尾): 元数据/状态 chip 只有一套尺寸
+   (原来 .tag 12px/2px10px、.st 11px/1px8px、.hb 11px、.st-kw 10px/0 6px 混用)。
+   只统一"形状", 不统一颜色 —— 颜色语义(ok/warn/err/来源色)各自保留。 */
+.tag, .st, .hb, .st-kw { height:20px; padding:0 var(--space-8); border-radius:999px;
+  font-family:var(--font-mono); font-size:var(--fs-11); line-height:18px;
+  display:inline-flex; align-items:center; }
+/* 待评分卡片头部的裸文字 chip 也统一到 11px (原 10/12 混用) */
+.pend-src, .pend-kw, .pend-kwt { font-size:var(--fs-11); }
+
+/* ⑦ 小控件只有一套尺寸 (2026-09-12 P2 收尾): .btn.sm 对齐 .act (30px)
+   —— 原来 .btn.sm ≈27px 与 .act 30px 并存, 同一面板里两种高度。 */
+.btn.sm { height:30px; padding:0 var(--space-12); border-radius:var(--r-sm);
+  font-size:var(--fs-12); display:inline-flex; align-items:center; justify-content:center; }

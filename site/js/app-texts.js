@@ -119,6 +119,10 @@ window.VibeLangTexts = {
   'kwmgr.status': { zh: "状态", en: "Status" },
   'kwmgr.source': { zh: "来源", en: "Source" },
   'kwmgr.kwEmpty': { zh: "词表为空 — 等待后台首次运行生成", en: "No keywords yet — waiting for first pipeline run" },
+  // 2026-09-12 P2 收尾: 每个分节都有一句说明 (与其它 tab 同一骨架)
+  'kwmgr.kwSub': { zh: "后台按命中表现自动增删；manual 词受保护", en: "Auto-managed by hit performance; manual keywords are protected" },
+  'kwmgr.subSub': { zh: "线索来源：这些 sub 里捞帖 / 捞评论", en: "Where leads come from — posts/comments pulled from these subs" },
+  'kwmgr.sfSub': { zh: "匹配只发生在这份清单内 —— 为空则永不产出候选", en: "Matching happens only inside this list — empty means no candidates ever" },
   'kwmgr.subEmpty': { zh: "尚无线索来源 sub", en: "No source subreddits yet" },
   'kwmgr.addNeed': { zh: "请输入要添加的词条", en: "Enter a keyword to add" },
   'kwmgr.addOk': { zh: "已添加 (manual, 受保护): ", en: "Added (manual, protected): " },

@@ -1197,7 +1197,7 @@
         T('kwmgr.kwTitle') + ' (' + rows.length + ')';
     }
     if (!rows.length) {
-      el.innerHTML = '<div class="kwmgr-empty">' + esc(T('kwmgr.kwEmpty')) + '</div>';
+      el.innerHTML = paneEmpty('◌', T('kwmgr.kwEmpty'));
       return;
     }
     var typLbl = { tail: T('lead.kwTail'), competitor: T('lead.kwCompetitor'),
@@ -1258,7 +1258,7 @@
         T('kwmgr.subTitle') + ' (' + rows.length + ')';
     }
     if (!rows.length) {
-      el.innerHTML = '<div class="kwmgr-empty">' + esc(T('kwmgr.subEmpty')) + '</div>';
+      el.innerHTML = paneEmpty('◌', T('kwmgr.subEmpty'));
       return;
     }
     el.innerHTML = '<table class="kwmgr-table"><thead><tr>' +

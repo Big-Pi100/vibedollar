@@ -79,13 +79,25 @@ def main() -> int:
         if "skRows(" not in body:
             fails.append(f"R5 {label} 加载态未使用骨架屏 (skRows)")
 
+    # R6 (2026-09-12 P2 收尾): 小控件只有一套尺寸 —— .btn.sm 与 .act 必须都是 30px,
+    # 且筛选条上的按钮不得退回自成一格的胶囊 (21px)。
+    for pat, label in ((r"\.act\s*\{[^}]*height:30px", ".act 30px"),
+                       (r"\.btn\.sm\s*\{[^}]*height:30px", ".btn.sm 30px"),
+                       (r"\.flt-btn\s*\{[^}]*height:30px", ".flt-btn 30px")):
+        if not re.search(pat, css, re.S):
+            fails.append(f"R6 小控件尺寸未统一: {label} 缺失")
+    # R7: 每个分节/面板头部都要有「标题 + 一句说明」(sub)
+    for key in ("kwmgr.kwSub", "kwmgr.subSub", "kwmgr.sfSub"):
+        if key not in texts:
+            fails.append(f"R7 分节说明缺 i18n 键: {key}")
+
     if fails:
         print("UI 约定检查失败:")
         for f in fails:
             print("  FAIL: " + f)
         return 1
     print("UI 约定检查通过 (R1 判定按钮无红绿 / R2 三卡片统一动作行 / R3 长文本截断"
-          " / R4 i18n 无缺键 / R5 列表加载有骨架屏)")
+          " / R4 i18n 无缺键 / R5 列表加载有骨架屏 / R6 小控件单一尺寸 / R7 分节有说明)")
     return 0
 
 

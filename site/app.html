@@ -9,7 +9,7 @@
 <meta name="referrer" content="no-referrer">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="stylesheet" href="/css/vibe.css?v=20260912c">
-<link rel="stylesheet" href="/css/page-app.css?v=20260912f">
+<link rel="stylesheet" href="/css/page-app.css?v=20260912g">
 <link rel="stylesheet" href="/css/utilities.css?v=20260911h">
 </head>
 <body>
@@ -152,6 +152,7 @@
       <div id="kw-pane" class="wb-pane">
         <div class="pane-hd">
           <b id="kwmgrKwTitle">Keywords</b>
+          <span class="sub" data-i18n="kwmgr.kwSub">后台按命中表现自动增删；manual 词受保护</span>
           <span class="row u-margin-0">
             <button class="btn sm" id="kwmgr-refresh">↻</button>
           </span>
@@ -169,11 +170,13 @@
         <div class="kwmgr-table-wrap" id="kwmgrKwList"></div>
         <div class="pane-hd u-margin-top-22px">
           <b id="kwmgrSubTitle">Sub sources</b>
+          <span class="sub" data-i18n="kwmgr.subSub">线索来源：这些 sub 里捞帖 / 捞评论</span>
         </div>
         <div class="kwmgr-table-wrap" id="kwmgrSubList"></div>
         <!-- 搜索面 = sub 清单 (2026-09-11 §14: v2.2 匹配只在此清单内, 为空则永不产出候选) -->
         <div class="pane-hd u-margin-top-22px">
           <b id="sfTitle" data-i18n="sf.title">搜索面（Sub 清单）</b>
+          <span class="sub" data-i18n="kwmgr.sfSub">匹配只发生在这份清单内 —— 为空则永不产出候选</span>
           <span class="row u-margin-0">
             <button class="btn sm" id="sfRefresh" title="Refresh">↻</button>
           </span>
@@ -267,11 +270,11 @@
   </div>
 </div>
 
-<script src="/js/app-texts.js?v=20260912f"></script>
+<script src="/js/app-texts.js?v=20260912g"></script>
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830d"></script>
-<script src="/js/app.js?v=20260912i"></script>
+<script src="/js/app.js?v=20260912j"></script>
 <script src="/js/app-inline1.js?v=20260911c"></script>
 </body>
 </html>
