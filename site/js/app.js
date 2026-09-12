@@ -1440,6 +1440,20 @@
   function safeKw(kw) {
     return String(kw || '').trim();
   }
+  // 服务端**数据字段**的中文化前缀 → 当前语言 (2026-09-12 owner「英文界面混杂了中文」)。
+  // 背景: `lead_pool.reason` 由服务端写入中文 (约 9.4 万行):
+  //   "候选（未预评分）· 信号: pain_point" / "评论线索 (词: my clients)"
+  // → EN 界面直接渲染就是中英混杂。这里把**已知前缀**翻成当前语言 (ZH 时 T() 返回
+  // 原文 → 不变), 尾部的信号名/token 原样保留。旧数据也能修, 不必改服务端。
+  function reasonText(s) {
+    var t = String(s || '');
+    if (!/[\u4e00-\u9fff]/.test(t)) return t;
+    var m = t.match(/^候选（未预评分）([\s\S]*)$/);
+    if (m) return T('lead.rCandidate') + m[1];
+    m = t.match(/^评论线索 \(词: ([\s\S]*)$/);
+    if (m) return T('lead.rCommentKw') + m[1];
+    return t.replace(/· 信号: /g, T('lead.rSignal'));
+  }
   // 词型标签 (2026-09-12 owner「中英文混杂」): 一处定义全站一致。
   // 修掉的三个不一致: ① 词表类型列 entity 硬编码 'entity'; ② 加词下拉写死
   // "tail (长尾需求)" 不随语言切换; ③ 线索卡片的三元链把 entity 落到 tail 分支
@@ -2158,7 +2172,7 @@
       (mark && mark.verdict ? '<span class="tag sub">' + esc(mark.verdict === 'relevant' ? T('pend.rel') : T('pend.irr')) + '</span>' : '') +
       '</div>' +
       (lead.url ? '<div class="fld">' + esc(T('lead.openReddit')) + '</div><div><a href="' + esc(normUrl(lead.url)) + '" target="_blank" rel="noopener">' + esc(normUrl(lead.url)) + '</a></div>' : '') +
-      (lead.reason ? '<div class="fld">' + esc(T('lead.reason')) + '</div><pre class="body u-color-bde9ca">' + esc(lead.reason) + '</pre>' : '') +
+      (lead.reason ? '<div class="fld">' + esc(T('lead.reason')) + '</div><pre class="body u-color-bde9ca">' + esc(reasonText(lead.reason)) + '</pre>' : '') +
       '<div class="fld">' + esc(T('lead.body')) + '</div><pre class="body">' +
       (lead.body ? esc(lead.body) : esc(T('lead.noBody'))) + '</pre>';
     openDrawer();
@@ -2701,7 +2715,7 @@
         (ocTag ? '<span class="u-margin-left-auto">' + ocTag + '</span>' : '') +
         '</div>' +
         '<div class="lt" data-id="' + d.id + '" title="' + esc(d.title || '') + '">' + esc(d.title || '(untitled)') + '</div>' +
-        (reason ? '<div class="u-margin-top-03f1ec"><b>' + esc(T('lead.reason')) + ':</b> ' + esc(reason) + '</div>' : '') +
+        (reason ? '<div class="u-margin-top-03f1ec"><b>' + esc(T('lead.reason')) + ':</b> ' + esc(reasonText(reason)) + '</div>' : '') +
         (bodyPreview ? '<p class="lead-body u-margin-top-5px">' + esc(bodyPreview) + '</p>' : '') +
         '<div class="lead-meta">' +
         '<span class="mi meta-kw"><span class="kwdot ' + kwDotCls + '"></span>' + esc(kwLbl) + '</span>' +
@@ -2775,7 +2789,7 @@
       (ocTxt ? '<span class="tag sub">' + esc(ocTxt) + '</span>' : '') +
       '</div>' +
       (d.url ? '<div class="fld">' + esc(T('lead.openReddit')) + '</div><div><a href="' + esc(normUrl(d.url)) + '" target="_blank" rel="noopener">' + esc(normUrl(d.url)) + '</a></div>' : '') +
-      (d.reason ? '<div class="fld">' + esc(T('lead.reason')) + '</div><pre class="body u-color-bde9ca">' + esc(d.reason) + '</pre>' : '') +
+      (d.reason ? '<div class="fld">' + esc(T('lead.reason')) + '</div><pre class="body u-color-bde9ca">' + esc(reasonText(d.reason)) + '</pre>' : '') +
       '<div class="fld">' + esc(T('lead.body')) + '</div><pre class="body" id="dDelBody">' +
       (d.body ? esc(d.body) : esc(T('wb.loading'))) + '</pre>';
     openDrawer();
@@ -2929,7 +2943,7 @@
           '<span class="lead-raw u-margin-left-auto">✗ ' + esc(T('lead.irrelevant')) + ' · ' + l.score + '</span>' +
           '</div>' +
           '<div class="lt" data-id="' + l.id + '" title="' + esc(l.title || '') + '">' + esc(l.title || '(untitled)') + '</div>' +
-          (reason ? '<div class="u-margin-top-03f1ec"><b>' + esc(T('lead.reason')) + ':</b> ' + esc(reason) + '</div>' : '') +
+          (reason ? '<div class="u-margin-top-03f1ec"><b>' + esc(T('lead.reason')) + ':</b> ' + esc(reasonText(reason)) + '</div>' : '') +
           (bodyPreview ? '<p class="lead-body u-margin-top-5px">' + esc(bodyPreview) + '</p>' : '') +
           '<div class="lead-meta">' +
           '<span class="mi meta-kw"><span class="kwdot ' + kwDotCls + '"></span>' + esc(kwLbl) + '</span>' +
@@ -2975,7 +2989,7 @@
       (lead.found_at ? '<span class="tag sub">' + esc(fmt(lead.found_at)) + '</span>' : '') +
       '</div>' +
       (lead.url ? '<div class="fld">' + esc(T('lead.openReddit')) + '</div><div><a href="' + esc(normUrl(lead.url)) + '" target="_blank" rel="noopener">' + esc(normUrl(lead.url)) + '</a></div>' : '') +
-      (lead.reason ? '<div class="fld">' + esc(T('lead.reason')) + '</div><pre class="body u-color-bde9ca">' + esc(lead.reason) + '</pre>' : '') +
+      (lead.reason ? '<div class="fld">' + esc(T('lead.reason')) + '</div><pre class="body u-color-bde9ca">' + esc(reasonText(lead.reason)) + '</pre>' : '') +
       '<div class="fld">' + esc(T('lead.body')) + '</div><pre class="body" id="dRecBody">' +
       (hasBody ? esc(lead.body) : esc(T('wb.loading'))) + '</pre>' +
       '<div class="row"><button class="btn warn sm" id="d-recover">↺ ' + esc(T('recycle.recover')) + '</button></div>';

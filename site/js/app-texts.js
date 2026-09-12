@@ -54,6 +54,11 @@ window.VibeLangTexts = {
   'lead.outcomeInvalidFb': { zh: "已标记无效 — 源词降权信号已入队", en: "Marked invalid — source keyword downweight queued" },
   'lead.outcomeValid': { zh: "有效 (行动/成交)", en: "Valid (action/deal)" },
   'lead.reason': { zh: "命中理由", en: "Why it matches" },
+  // 2026-09-12 (owner「英文界面混杂了中文」): 服务端写进 lead_pool.reason 的中文前缀
+  // (约 9.4 万行) → app 渲染前按当前语言替换 (见 app.js reasonText())
+  'lead.rCandidate': { zh: "候选（未预评分）", en: "Candidate (unscored)" },
+  'lead.rCommentKw': { zh: "评论线索 (词: ", en: "Comment lead (kw: " },
+  'lead.rSignal': { zh: "· 信号: ", en: "· signal: " },
   'lead.relevant': { zh: "相关", en: "Relevant" },
   'lead.score': { zh: "评分", en: "Score" },
   'lead.todo': { zh: "待评分", en: "to score" },
