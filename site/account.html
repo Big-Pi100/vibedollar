@@ -144,7 +144,13 @@
 
       <div id="account-view"></div>
       <div id="upgrade-hint" class="u-display-2d150b">
-        <p class="u-margin-bottom-240e09"><strong>You’re on the free tier.</strong> Upgrade to unlock more leads, full detail views, and higher rate limits.</p>
+        <!-- 2026-09-12 owner 核对「这内容对吗」: 原文写 "Upgrade to unlock more leads,
+             full detail views, and higher rate limits" —— "full detail views" 与权威口径
+             矛盾 (docs/billing-spec-20260910.md: 重复查看/评分/导出**均不计费**;
+             pricing 页也写 "Scoring, re-reading and exports are always free"),
+             代码里也没有任何按档位限制明细查看的逻辑 → 属过时/不实的付费承诺。已改为
+             spec 支持的升级理由 (更大的月额度 + 更高限流), 并显式重申明细免费。 -->
+        <p class="u-margin-bottom-240e09"><strong>You’re on the free tier.</strong> Upgrade for a bigger monthly allowance (5,000 on Starter, 30,000 on Pro) and higher rate limits. Scoring, re-reading and exporting stay free on every tier.</p>
         <button class="btn" id="upgrade-hint-btn">Choose a plan</button>
       </div>
 
@@ -256,7 +262,7 @@
 <script src="js/mcp-client.js?v=20260830d"></script>
 <script src="js/lang.js?v=20260910"></script>
 <script src="js/theme.js?v=20260905"></script>
-<script src="js/account.js?v=20260911e"></script>
+<script src="js/account.js?v=20260912a"></script>
 <script src="/js/i18n-account.js?v=20260911c"></script>
 </body>
 </html>

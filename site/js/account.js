@@ -523,6 +523,33 @@
       : settleSrc === 'wallet' ? 'auto (only this wallet has credit)'
       : settleSrc === 'provider' ? 'auto (from your subscription channel)' : 'default';
 
+    // 2026-09-12 owner 核对「这内容对吗」: 免费档 over_price_per_1k = 0 (billing.py
+    // 「free 无超出 → 用尽即停」) —— 原实现无条件把 0 当单价印成
+    // "$0 / 1,000 … ¥0 / 1,000", 既与下方表格的 "no overage" 自相矛盾,
+    // 又暗示"超出额度还能 0 元继续领"。按档位分支: 有超量单价 → 印真实单价;
+    // 无 → 明说额度用尽即暂停、不产生费用。
+    var hasOver = usdRate > 0 || cnyRate > 0;
+    var curLabel = settle.toUpperCase() + ' (' + escHtml(srcNote) + ')';
+    var settleHtml = hasOver
+      ? '<p class="u-margin-cbe20c">Leads beyond your monthly allowance are charged from the wallet of your settlement currency:' +
+        ' <strong>$' + usdRate + ' / 1,000</strong> (USD wallet) or <strong>&yen;' + cnyRate + ' / 1,000</strong> (CNY wallet).' +
+        ' Currently: <strong>' + curLabel + '</strong>.</p>'
+      : '<p class="u-margin-cbe20c">Your tier has <strong>no overage</strong>: when the monthly allowance is used up,' +
+        ' claiming pauses until the next month — nothing is charged and nothing is lost.' +
+        ' Leads beyond the allowance are only sold on paid plans (Starter $5 / Pro $3.50 per 1,000 from the USD wallet;' +
+        ' &yen;25 / &yen;18 per 1,000 from the CNY wallet).' +
+        ' Currently: <strong>' + curLabel + '</strong>.</p>';
+    settleHtml +=
+      '<p class="u-margin-0-0-10px"><label for="curSel" class="u-font-size-4a5222">Charge overage in</label> ' +
+      '<select id="curSel" class="u-padding-9a3a77">' +
+      '<option value="">Auto (' + settle.toUpperCase() + ')</option>' +
+      '<option value="usd">USD wallet (Creem)</option>' +
+      '<option value="cny">CNY wallet (WeChat)</option>' +
+      '</select> <span id="cur-msg" class="msg"></span></p>' +
+      (hasOver ? ''
+        : '<p class="u-color-muted u-margin-0">This setting only takes effect on a paid plan,' +
+          ' where overage is charged from the wallet you pick here.</p>');
+
     view.innerHTML =
       '<div class="bal-grid">' +
       '<div class="bal-cell"><div class="bal-num">' + tier + '</div><div class="bal-label">Tier</div></div>' +
@@ -531,15 +558,7 @@
       '<div class="bal-cell"><div class="bal-num">' + status + '</div><div class="bal-label">Status</div></div>' +
       '</div>' +
       '<h3>Settlement currency</h3>' +
-      '<p class="u-margin-cbe20c">Leads beyond your monthly allowance are charged from the wallet of your settlement currency:' +
-      ' <strong>$' + usdRate + ' / 1,000</strong> (USD wallet) or <strong>&yen;' + cnyRate + ' / 1,000</strong> (CNY wallet).' +
-      ' Currently: <strong>' + settle.toUpperCase() + '</strong> (' + escHtml(srcNote) + ').</p>' +
-      '<p class="u-margin-0-0-10px"><label for="curSel" class="u-font-size-4a5222">Charge overage in</label> ' +
-      '<select id="curSel" class="u-padding-9a3a77">' +
-      '<option value="">Auto (' + settle.toUpperCase() + ')</option>' +
-      '<option value="usd">USD wallet (Creem)</option>' +
-      '<option value="cny">CNY wallet (WeChat)</option>' +
-      '</select> <span id="cur-msg" class="msg"></span></p>' +
+      settleHtml +
       '<h3>Monthly claim allowance</h3>' +
       '<p class="u-margin-cbe20c">A lead is billed when you first claim it; scoring, re-reading and exporting are free.</p>' +
       '<table class="quota"><thead><tr><th>What</th><th>Used</th><th>Limit</th><th>Beyond the limit</th></tr></thead>' +
