@@ -865,7 +865,8 @@ def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
     conn = _init_db()
     try:
         row = conn.execute(
-            "SELECT credit_usd, credit_cny, billing_currency, tier FROM api_keys "
+            "SELECT credit_usd, credit_cny, billing_currency, tier, "
+            "COALESCE(notify_leads, 1) FROM api_keys "
             "WHERE api_key=? AND status='active'",
             (key,)).fetchone()
         if not row:
@@ -902,6 +903,9 @@ def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
         from vibedollar_v2.pipeline.billing import over_price as _over_price
         return {"ok": True, "credit_usd": wallet_usd, "credit_cny": wallet_cny,
                 "tier": tier,
+                # 2026-09-12: 邮件提醒开关状态 (app 侧栏开关要用; 原只能靠
+                # vibe_set_notify 写、读不到 → 用户看不到自己的状态)
+                "notify_leads": int(row[4] or 0),
                 "delivered_count": delivered, "delivered_month": quota_used,
                 "max_results": limits["max_results"],
                 "quota": {"scope": scope, "used": quota_used, "limit": q_limit},

@@ -51,6 +51,13 @@
         <span class="n-name"><span id="sideHealthLbl">Health</span><span class="n-new u-display-none" id="sideHealthBadge"></span></span>
         <span class="n-meta" id="sideHealthMeta">delivery commitment</span>
       </button>
+      <!-- 邮件提醒开关 (2026-09-12 owner): 候选积压通知; 此前只有 agent 工具
+           (vibe_set_notify) 能改, 用户在界面上看不到状态也改不了 -->
+      <button class="side-healthbtn" id="sideNotify" type="button" role="switch"
+              aria-checked="false" title="" aria-labelledby="sideNotifyLbl">
+        <span class="n-name"><span id="sideNotifyLbl" data-i18n="notify.title">Email alerts</span></span>
+        <span class="n-meta" id="sideNotifyMeta"></span>
+      </button>
       <div class="side-actions">
         <button class="btn sm u-width-100pct" id="sideNew">＋ New subscription</button>
         <button class="btn ghost sm u-width-100pct" id="sideLogout">Sign out</button>
@@ -275,11 +282,11 @@
   </div>
 </div>
 
-<script src="/js/app-texts.js?v=20260912i"></script>
+<script src="/js/app-texts.js?v=20260912j"></script>
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830d"></script>
-<script src="/js/app.js?v=20260912l"></script>
+<script src="/js/app.js?v=20260912m"></script>
 <script src="/js/app-inline1.js?v=20260911c"></script>
 </body>
 </html>

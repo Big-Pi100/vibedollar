@@ -867,10 +867,13 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗�
   写入 2 行（证明写台账链路通），随后清理回 0；
 - 下次每日任务（03:00 前后）起真实发送；`v3-backend` 服务 active、日志无异常。
 
-**残留（等 owner 决定）**：
-- 主账号 `notify_leads=0` 是否打开（打开后每天最多 2 封：sub367 + sub371）；
-- 建议给 app 加"邮件提醒"开关（现在只有 agent 能改，用户自己看不到状态）；
-- 门槛 100 条：owner 的测试账号（`mr.bigpi100@qq.com`/`mr.bigpi@foxmail.com`）候选不足 100，
+**残留（等 owner 决定）—— 2026-09-12 当晚已处理**：
+- ✅ **主账号 `notify_leads` 已打开**（`0 → 1`，owner 明确要求；打开后每天最多 2 封：sub367 + sub371）；
+- ✅ **app 已加"邮件提醒"开关**：侧栏（健康入口下方）一行开关，读 `vibe_balance.notify_leads`
+  （服务端新增该字段）、点一下调 `vibe_set_notify`、成功/失败都有 toast；i18n 键
+  `notify.title/on/off/savedOn/savedOff`；无红绿（R1）、复用 `.side-healthbtn` 行样式（R6）。
+  此前只有 agent 工具能改、用户在界面上看不到状态 —— 这正是 owner"以为没启动"的成因之一；
+- ⏳ 门槛 100 条不变：owner 的测试账号（`mr.bigpi100@qq.com`/`mr.bigpi@foxmail.com`）候选不足 100，
   修好后也收不到 —— 属预期，非 bug。
 
 ### 4.6 清理中发现并**已修**：`backup.sh` 的 logs 模式（运维机备份曾静默失效）

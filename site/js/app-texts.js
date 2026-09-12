@@ -30,6 +30,12 @@ window.VibeLangTexts = {
   'lead.markInvalid': { zh: "标记无效", en: "Mark invalid" },
   'lead.markValid': { zh: "标记成交/有效", en: "Mark valid/action" },
   'lead.noBody': { zh: "（无正文）", en: "(no body)" },
+  // 2026-09-12: 邮件提醒开关 (侧栏; 候选积压通知 opt-in/out)
+  'notify.title': { zh: "邮件提醒", en: "Email alerts" },
+  'notify.on': { zh: "已开启 · 候选积压时邮件通知你", en: "On · we email you when candidates pile up" },
+  'notify.off': { zh: "已关闭 · 点击开启", en: "Off · click to enable" },
+  'notify.savedOn': { zh: "邮件提醒已开启", en: "Email alerts enabled" },
+  'notify.savedOff': { zh: "邮件提醒已关闭", en: "Email alerts disabled" },
   // 2026-09-12: 取正文失败 ≠ 没有正文 (失败要显式说失败, 并给出路)
   'lead.bodyFail': { zh: "正文没取到（记录未命中或网络失败）", en: "Body not loaded (record not found or network error)" },
   'lead.bodySync': { zh: "同步后重试", en: "Sync & retry" },

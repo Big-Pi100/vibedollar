@@ -359,6 +359,7 @@
       ['wbTabKwLbl', 'wb.tabKw'], ['wbTabSdLbl', 'wb.tabSd'],
       ['onboardTitle', 'on.title'],
       ['sideHealthLbl', 'health.nav'], ['sideHealthMeta', 'health.navMeta'],
+      ['sideNotifyLbl', 'notify.title'],
       ['healthTitle', 'health.title'], ['healthDesc', 'health.desc'],
     ];
     map.forEach(function (pair) {
@@ -404,6 +405,39 @@
       '<div class="side-stat"><div class="lbl">' + esc(T('top.balance')) + ' (' + esc(curCode.toUpperCase()) + ')</div><div class="val">' + sym + credit + '</div></div>' +
       '<div class="side-stat"><div class="lbl">' + esc(T('top.quota')) + '</div><div class="val">' + esc(qUsed) + '/' + esc(qLimit) + '</div></div>' +
       '<div class="side-stat"><div class="lbl">' + esc(T('top.daily')) + '</div><div class="val">' + esc(dayUsed) + '/' + esc(dayCap) + '</div></div>';
+    renderNotify();
+  }
+
+  // 邮件提醒开关 (2026-09-12 owner): 状态来自 vibe_balance.notify_leads
+  // (此前只有 agent 工具 vibe_set_notify 能改 — 用户在界面上看不到状态也改不了,
+  //  导致 owner 主账号被关掉后一直以为"通知没启动")。
+  function renderNotify() {
+    var b = $('sideNotify');
+    if (!b) return;
+    var on = !!(state.balance && state.balance.notify_leads);
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+    b.title = T(on ? 'notify.on' : 'notify.off');
+    var m = $('sideNotifyMeta');
+    if (m) m.textContent = T(on ? 'notify.on' : 'notify.off');
+  }
+  async function toggleNotify() {
+    var cur = !!(state.balance && state.balance.notify_leads);
+    var next = !cur;
+    var b = $('sideNotify');
+    busy(b, true);
+    try {
+      var r = await call('vibe_set_notify', { enabled: next });
+      if (!r || !r.ok) { throw new Error((r && (r.error || r.error_en)) || T('common.error')); }
+      state.balance = state.balance || {};
+      state.balance.notify_leads = next ? 1 : 0;
+      renderNotify();
+      toast(T(next ? 'notify.savedOn' : 'notify.savedOff'), 'ok');
+    } catch (e) {
+      toast((e && e.message) || T('common.error'), 'err');
+    } finally {
+      busy(b, false);
+    }
   }
 
   // ── 视图切换 ─────────────────────────────────────────
@@ -2995,6 +3029,9 @@
     // 健康仪表 (2026-09-08 F1: 侧栏「健康」入口 → view-health)
     var sh = $('sideHealth');
     if (sh) sh.addEventListener('click', openHealth);
+    // 邮件提醒开关 (2026-09-12): 点击切换 opt-in/out
+    var snf = $('sideNotify');
+    if (snf) snf.addEventListener('click', toggleNotify);
     var hr = $('healthRefresh');
     if (hr) hr.addEventListener('click', renderHealth);
   }
