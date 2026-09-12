@@ -140,3 +140,45 @@
 |---|---|
 | **10. `Wet_Shavers` 孤儿池清理** | ✅ **已执行**: 备份 `bak_20260910_wet_shavers`(1) + `bak_20260910_wet_shavers_pullstate`(1) → 删除 sub_monitor/sub_pull_state 各 1 行; 事前核对: 0 订阅引用 / 0 语料。清理后池: active 232 · paused 1 · retired 1218 |
 | **11. 订阅触发运行补写 `run_log`** | ✅ **代码就绪** (`mcp_server._v3_immediate`: 成功/失败均补写 `pipeline_sub`, 格式含 `trigger=subscribe`), 本机 `py_compile` exit=0; **随计费批次一起部署** |
+
+## 10. 账户页文案核对 (owner 2026-09-12 问「这内容对吗」)
+
+**被核账号**：`vibedollar_cfbd87…`（`mr.bigpi@foxmail.com`，`account_kind=test`）——
+owner 给出的截图账号。逐项对着 `billing.TIER_LIMITS` 与**线上库实测**核：
+
+| 账户页显示 | 实测/口径 | 判定 |
+|---|---|---|
+| Tier `free` | `api_keys.tier='free'` | ✅ |
+| USD wallet `$0.00` / CNY wallet `¥0.00` | `credit_usd=0.0 / credit_cny=0.0` | ✅ |
+| Status `active` | `status='active'` | ✅ |
+| Monthly claim allowance `9` | `usage_log` 本月 `vibe_leads` Σ`leads_used` = **9** | ✅ |
+| Monthly claim allowance limit `1000` | `TIER_LIMITS.free.claimed_quota=1000`（spec 免费档 1,000/月） | ✅ |
+| Daily delivery cap `0` | 今日 Σ`leads_used` = 0 | ✅ |
+| Daily delivery cap `1000` | `TIER_LIMITS.free.daily_delivery_cap=1000`（spec/定价页/条款一致） | ✅ |
+| Beyond the limit `no overage` | `over_price('free')=0.0`（billing.py「free 无超出 → 用尽即停」） | ✅ |
+| `Currently: USD (default)` | `_settlement_currency` 复算：无 `billing_currency`、双钱包为 0、无订阅 → `usd/default` | ✅ |
+| "A lead is billed when you first claim it; scoring, re-reading and exporting are free" | spec §1「重复查看/评分/导出均不计费」 | ✅ |
+
+> 注：免费档 **日上限 = 月额度 = 1,000** 是**有意**的（spec 免费档备注：「额度可当天用尽 → 尽早产生升级动力」），
+> 不是配置错误。
+
+### 10.1 发现并修复的两处**不实文案**（2026-09-12）
+
+| # | 原文 | 问题 | 改为 |
+|---|---|---|---|
+| 1 | 「Leads beyond your monthly allowance are charged from the wallet of your settlement currency: **$0 / 1,000** (USD wallet) or **¥0 / 1,000** (CNY wallet).」 | 无条件把 `over_price=0` 当**单价**印出来：与紧邻表格的 `no overage` **自相矛盾**，且暗示"超出额度还能 0 元继续领" | 按档位分支：有超量单价 → 印真实单价；无 → 明说"额度用尽即暂停至次月、不产生费用"，并列出付费档真实单价（Starter $5 / Pro $3.50；¥25 / ¥18 每千条）。同时给 `Charge overage in` 加注：免费档该设置**仅在付费档生效** |
+| 2 | 升级提示「Upgrade to unlock more leads, **full detail views**, and higher rate limits.」 | `full detail views` 属**不实付费承诺**：spec §1 与 pricing 页均写"重复查看/评分/导出**永远免费**"，且代码里**没有任何按档位限制明细查看**的逻辑（按档位变化的只有额度/限流/`max_results`） | 「Upgrade for a bigger monthly allowance (5,000 on Starter, 30,000 on Pro) and higher rate limits. Scoring, re-reading and exporting stay free on every tier.」 |
+
+> 顺带核过 `account.html` 的 pay 面板定价文案（Free/Starter/Pro 卡 + 钱包充值段）：
+> `$5 / $3.50`、`¥25 / ¥18`、`$19 / $79`、`1,000/5,000/30,000` **全部与 `TIER_LIMITS` 一致** ✅。
+
+### 10.2 同页发现的 i18n 缺口（未修，待 owner 定）
+
+账户页有**三层不一致**：① 顶部导航/hero/注册/验证表单有 `data-i18n`（可切换）；
+② **recover / account / pay / cancel 面板整块是硬编码英文**（`account.html` 84 行起，无 `data-i18n`）；
+③ `account.js` 渲染的钱包/额度块也是硬编码英文（同文件其他动态文案却走 `VibeLang.t()`）。
+→ 中文界面下这几块仍是英文（与 app 页"中英混杂"同类）。本地化需补 zh 文案（约 40 条），
+且涉及计费/法律口径，**未擅自翻译**。
+
+> 另外评估过"把 R10 扩展到 site 全站"：实测 `site/*.html` 有 **173 处**"像句子但无 `data-i18n`"
+> 的英文文本（含标题/JSON-LD/版权行），要维护巨大白名单 → **不固化该断言**（有证据才决定不做）。
