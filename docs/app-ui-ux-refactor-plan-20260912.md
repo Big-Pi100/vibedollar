@@ -456,9 +456,15 @@ py_compile 列表 / tar 打包列表）→ CI 每次都挂，报错形态还看�
 | 6 | UI 约定 R1–R7 | 无（本地新增） | `scripts/check_ui_conventions.py` |
 | 7 | 部署脚本 py_compile（32 个文件） | py_compile | 同 CI 的同一份清单 |
 | 8 | 站点生成后**已提交内容**不变 | rsync 前的生成 | geo_site_generator + gen_blog_index |
+| 9 | 无明文凭据（镜像 `secret-scan.yml`） | Secret scan（每次 push 都跑） | 同款 `git grep` 正则 |
 
 用法：`python scripts/prepush_check.py`（全跑，约 1 分钟）；`--fast` 跳过第 8 项；
 `--only 3,8` 单跑（调试守门用）。
+
+> 第 9 项是 2026-09-12 补的：`secret-scan.yml` **每次 push 都跑**（deploy.yml 有路径
+> 过滤，多数提交不会触发部署），而本地镜像原先只覆盖了 deploy.yml 的步骤 ——
+> 于是"凭据入库"这类问题要到远端才红。补上后同样做了反证：临时写入一行
+> `vibedollar_`+32 位十六进制 → 第 9 项 FAIL 并点名文件行号；删掉后 9/9 通过。
 
 **钩子**：`scripts/githooks/pre-push`（`.gitattributes` 里按 LF 钉死），启用一次即可：
 

@@ -115,6 +115,16 @@ def c7_pycompile() -> None:
            out.splitlines()[-1] if out else "全部通过")
 
 
+def c9_secret() -> None:
+    """明文凭据扫描 (镜像 .github/workflows/secret-scan.yml) —— 那条工作流**每次 push
+    都跑**, 所以本地必须同款拦截: 命中即失败, 否则推到远端才红。"""
+    pat = r"vibedollar_[0-9a-f]{32,}|TEST_TOKEN=[0-9a-fA-F]{16,}|BEGIN [A-Z ]*PRIVATE KEY"
+    rc, out = run(["git", "grep", "-nIE", pat, "--", "."])
+    hits = [ln for ln in out.splitlines() if ln.strip()][:5]
+    record(rc != 0, "无明文凭据 (镜像 secret-scan.yml)",
+           "命中: " + " | ".join(hits) if hits else "OK: 未发现明文凭据")
+
+
 def _site_diff() -> set[str]:
     rc, out = run(["git", "diff", "--numstat", "--", "site"])
     files = set()
@@ -145,7 +155,7 @@ def c8_regen() -> None:
 
 
 CHECKS = {"1": c1_yaml, "2": c2_refs, "3": c3_assets, "4": c4_csp,
-          "5": c5_home, "6": c6_ui, "7": c7_pycompile, "8": c8_regen}
+          "5": c5_home, "6": c6_ui, "7": c7_pycompile, "8": c8_regen, "9": c9_secret}
 
 
 def main() -> int:
@@ -158,11 +168,12 @@ def main() -> int:
         for k in a.only.split(","):
             k = k.strip()
             if k not in CHECKS:
-                print(f"  未知检查项: {k} (可选 1-8)")
+                print(f"  未知检查项: {k} (可选 1-9)")
                 return 2
             CHECKS[k]()
     else:
         c1_yaml(); c2_refs(); c3_assets(); c4_csp(); c5_home(); c6_ui(); c7_pycompile()
+        c9_secret()
         if not a.fast:
             c8_regen()
     fails = [r for r in results if not r[0]]
