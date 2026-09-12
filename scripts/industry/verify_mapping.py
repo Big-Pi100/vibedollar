@@ -1,4 +1,10 @@
-"""R7 映射校验 (2026-08-25): 产品→行业映射抽检 — 候选命中率回验。
+"""[已退役 2026-09-12] R7 映射校验 (2026-08-25): 产品→行业映射抽检 — 候选命中率回验。
+
+2026-09-12 (owner 定调「都清理」): `product_industries` 已从生产库清理
+(唯一生产消费方帖驱动 post_driven_match 自 2026-08-28 起 `if False`),
+本脚本的前置表不存在 → 直接退出码 2。原先的每周 cron 也已停掉。
+需恢复: 先 scripts/industry/seed_words.py + map_products.py 重建表,
+再把 cron 加回 (docs/pg-schema-producers-consumers-20260912.md §4.7)。
 
 原理 (§五-k R7): 映射错 → 词错配 → 候选错 → 看每产品候选的行业合理性
 抽检: 每个产品取 5 个候选帖 → LLM 判断帖与该产品是否相关 (0/1)
@@ -78,5 +84,19 @@ def run(sample=10):
 
 
 if __name__ == "__main__":
+    # 2026-09-12: 前置表已清理 → 早退 (避免"跑通了但查的是不存在的表")
+    try:
+        sys.path.insert(0, "/opt/vibedollar")
+        from vibedollar_v2.pipeline.db import db_conn as _dbc
+        _c = _dbc()
+        _ok = _c.execute("SELECT count(1) FROM information_schema.tables "
+                         "WHERE table_name='product_industries'").fetchone()[0]
+        _c.close()
+    except Exception:  # noqa: BLE001 — 连不上就按不存在处理
+        _ok = 0
+    if not _ok:
+        print("已退役: product_industries 表已于 2026-09-12 清理 —— 本脚本无可校验对象。"
+              "恢复步骤见本文件 docstring。")
+        sys.exit(2)
     args = sys.argv[1:]
     run(sample=int(args[args.index("--sample") + 1]) if "--sample" in args else 10)

@@ -1,4 +1,10 @@
-"""P3 行业种子词: 每行业 LLM 生成候选 → fts 验证 → industry_keywords (2026-08-25)。
+"""[已退役 2026-09-12 · 可作重建入口] P3 行业种子词: 每行业 LLM 生成候选 → fts 验证 → industry_keywords (2026-08-25)。
+
+2026-09-12 (owner 定调「都清理」): 行业词链 (industries/industry_keywords/
+product_industries) 已从生产库清理 —— 唯一消费方帖驱动 post_driven_match 自
+2026-08-28 起 `if False`。本脚本保留为**重建入口** (它自己 CREATE TABLE)：
+阶段 3 若恢复该链，按 seed_words → map_products → optimize_industry_words 顺序跑。
+见 docs/pg-schema-producers-consumers-20260912.md §4.7。
 
 用法: python seed_words.py [--industry social-media-scheduling] [--batch 5] [--dry-run]
 数据流:

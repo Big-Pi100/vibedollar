@@ -58,20 +58,11 @@ print("total:", q("SELECT count(*) FROM lead_pool")[0][0])
 print("===POST_STORE===")
 print("post_store:", q("SELECT count(*) FROM post_store")[0][0])
 
-print("===WORD_QUEUE===")
-rows = q("""SELECT status, count(*) FROM word_queue GROUP BY status ORDER BY 2 DESC""")
-for r in rows:
+# 2026-09-12: WORD_QUEUE 段移除 (表已清理; 见 docs/pg-schema-producers-consumers-
+# 20260912.md §4.7) —— 原输出 failed_ref_gt0 / pending / failed_ratio_pct 不再产出。
+print("===PRODUCT_KEYWORDS===")
+for r in q("""SELECT status, count(*) FROM product_keywords GROUP BY status ORDER BY 2 DESC"""):
     print(r[0], r[1])
-rows = q("""SELECT
-  count(*) FILTER (WHERE status='failed' AND ref_count>0) AS failed_ref,
-  count(*) FILTER (WHERE status='pending') AS pending
-FROM word_queue""")
-fr, pe = rows[0]
-print("failed_ref_gt0:", fr, "pending:", pe)
-if (pe + fr) > 0:
-    print("failed_ratio_pct: %.2f" % (100.0 * fr / (pe + fr)))
-else:
-    print("failed_ratio_pct: n/a")
 
 print("===PRODUCT_KEYWORDS===")
 print("kw_active:", q("SELECT count(*) FROM product_keywords WHERE status='active'")[0][0])

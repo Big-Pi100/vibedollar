@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
 """V3 word_pool 词体系 (M3, 2026-08-19 V3 方案 §3.2/§4.3)。
 
-专属词表 + 词池引用计数两层 (产品语义/调度语义解耦):
-- product_keywords: 每产品专属词库 (M3 生成/优化对象, 稳态取词源)
-- word_queue: 全局搜索调度队列 (ref_count>0 才排期; 只管引用/当日去重/退避)
+产品专属词表 (稳态取词源):
+- product_keywords: 每产品专属词库 (M3 生成/优化对象) —— **唯一真源**。
+
+2026-09-12 (owner 定调「都清理」): 删除 `word_queue`(全局词池/搜索排期队列)。
+它原本是"一个词可能被多个订阅共用 → 全局按词搜一次"的调度账本 (ref_count=被几个
+订阅引用, >0 才排期; last_searched_date 当日去重; attempts/next_run_at 退避)。
+词搜腿 2026-09-09 退役 (改帖驱动: 拉 sub → 帖与产品词匹配), 该表之后只被写、
+**没有任何决策逻辑读它**, 且 ref_count 已与真源漂移 (表里 29 vs 聚合最大 6)。
+问"这个词还有几个订阅在用" →
+`SELECT count(1) FROM product_keywords WHERE kw=? AND status IN ('active','monitor')`。
 
 生命周期:
-  M3 生成 → add_kw(product_id, kw) → 专属词表(active) + 词池 ref_count+1
-  → 排期搜索 (M4) → 验证
-  → 表现差 → remove_kw(product_id, kw) → 专属词表(removed) + ref_count-1
-  → ref_count 归 0 → 词池退队 (不再排期)
+  M3 生成 → add_kw(product_id, kw) → 专属词表(active)
+  → 帖驱动匹配 (product_match)
+  → 表现差 → remove_kw(product_id, kw) → 专属词表(removed)
 """
 import os
 from vibedollar_v2.pipeline.db import db_conn
@@ -18,8 +24,6 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent.parent
-
-MAX_ATTEMPTS = 4      # 词池退避最大尝试 (对齐 job_queue)
 
 
 def _conn():
@@ -39,7 +43,10 @@ def _migrate_col(c, table: str, col: str, ddl: str) -> None:
 
 
 def init_tables(conn: sqlite3.Connection | None = None) -> None:
-    """幂等建表: product_keywords (专属词表) + word_queue (词池)。"""
+    """幂等建表: product_keywords (专属词表)。
+
+    2026-09-12: 不再建 `word_queue` (表已 DROP; 原建表语句见 git 历史)。
+    """
     own = conn is None
     c = conn or db_conn()
     c.execute("""CREATE TABLE IF NOT EXISTS product_keywords (
@@ -57,28 +64,34 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
     _migrate_col(c, "product_keywords", "n_pooled", "INTEGER DEFAULT 0")
     _migrate_col(c, "product_keywords", "avg_score", "REAL DEFAULT 0")
     _migrate_col(c, "product_keywords", "last_observed", "TEXT DEFAULT ''")
-    c.execute("""CREATE TABLE IF NOT EXISTS word_queue (
-        kw TEXT PRIMARY KEY,
-        ref_count INTEGER DEFAULT 0,
-        status TEXT DEFAULT 'pending',  -- pending/running/success/failed
-        attempts INTEGER DEFAULT 0,
-        max_attempts INTEGER DEFAULT 4,
-        next_run_at TEXT DEFAULT '',
-        last_error TEXT DEFAULT '',
-        last_searched_date TEXT DEFAULT '',
-        created_at TEXT)""")
+    # 2026-09-12: word_queue 建表已删除 (owner 定调「都清理」; 见模块 docstring)
     c.commit()
     if own:
         c.close()
 
 
-# ── 引用计数核心 ──────────────────────────────────────────
+# ── 引用计数 (真源聚合) ────────────────────────────────────
+
+def kw_ref_count(kw: str) -> int:
+    """该词被几个产品/订阅在用 (active+monitor) —— 原 word_queue.ref_count 的口径。
+
+    2026-09-12: word_queue 已删; 引用数直接从真源 product_keywords 聚合。
+    """
+    c = _conn()
+    try:
+        return int(c.execute(
+            "SELECT COUNT(*) FROM product_keywords WHERE kw=? "
+            "AND status IN ('active','monitor')", (kw,)).fetchone()[0])
+    finally:
+        c.close()
+
 
 def add_kw(product_id: int, kw: str, kw_type: str = "entity") -> dict:
-    """M3 生成词进专属词表 (active) + 词池 ref_count+1 (不存在则建行)。
+    """M3 生成词进专属词表 (active)。
 
     kw_type (2026-09-03 两步召回): 词类型 — entity(实体核心名词, 召回层)/
     tail(旧混合长尾兼容)/competitor/comment。默认 entity (新生成词都是实体词)。
+    返回 ref_count = 该词当前被几个产品引用 (真源聚合; 2026-09-12 起不再写 word_queue)。
     """
     kw = (kw or "").strip()
     if not kw:
@@ -97,21 +110,11 @@ def add_kw(product_id: int, kw: str, kw_type: str = "entity") -> dict:
             # 检测到已存在行 → 更新为 active (保留原 kw_type)
             c.execute("UPDATE product_keywords SET status='active' "
                       "WHERE product_id=? AND kw=?", (product_id, kw))
-        # ref_count 重算 (INSERT OR IGNORE 不重复计数, 直接聚合最稳)
-        # R-5: 纳入 monitor (沉淀词继续占引用 — 防退队)
+        # 引用数 (真源聚合; R-5: 纳入 monitor — 沉淀词继续算引用)
         rc = c.execute(
             "SELECT COUNT(*) FROM product_keywords WHERE kw=? "
             "AND status IN ('active','monitor')",
             (kw,)).fetchone()[0]
-        c.execute(
-            "INSERT INTO word_queue (kw, ref_count, status, created_at) VALUES (?,?,?,?) "
-            "ON CONFLICT(kw) DO UPDATE SET ref_count=?, "
-            # R22 (2026-08-26): DO UPDATE 内裸 status PG 报 ambiguous —
-            # CASE 里 status 无前缀 (目标表 vs excluded 解析歧义) → 显式
-            # word_queue.status (guard 三轮失败根因: add_kw 炸 → 整轮 guard 丢)
-            "status=CASE WHEN word_queue.status='failed' THEN 'pending' "
-            "ELSE word_queue.status END",
-            (kw, rc, "pending", now, rc))
         c.commit()
         return {"ok": True, "kw": kw, "ref_count": rc}
     finally:
@@ -119,7 +122,11 @@ def add_kw(product_id: int, kw: str, kw_type: str = "entity") -> dict:
 
 
 def remove_kw(product_id: int, kw: str) -> dict:
-    """表现差 → 专属词表 removed + ref_count-1 (归 0 → 词池退队)。"""
+    """表现差 → 专属词表 removed。
+
+    返回 ref_count = 移除后该词还剩几个产品在用; retired=True 表示归 0
+    (2026-09-12: 不再联动 word_queue — 该表已删)。
+    """
     kw = (kw or "").strip()
     c = _conn()
     try:
@@ -133,46 +140,22 @@ def remove_kw(product_id: int, kw: str) -> dict:
         rc = c.execute(
             "SELECT COUNT(*) FROM product_keywords WHERE kw=? AND status='active'",
             (kw,)).fetchone()[0]
-        c.execute("UPDATE word_queue SET ref_count=?, "
-                  "status=CASE WHEN ?=0 THEN 'failed' ELSE status END WHERE kw=?",
-                  (rc, rc, kw))
         c.commit()
         return {"ok": True, "kw": kw, "ref_count": rc,
-                "retired": rc == 0}  # 归 0 → 退队
+                "retired": rc == 0}  # 归 0 → 已无订阅引用
     finally:
         c.close()
 
 
 def sync_ref_counts() -> dict:
-    """一致性: 从 product_keywords 全量重算 ref_count (幂等, 防漂移)。"""
-    c = _conn()
-    try:
-        rows = c.execute(
-            # R-5: 纳入 monitor (沉淀词继续占引用 — 防 ref 归零退队)
-            "SELECT kw, COUNT(*) FROM product_keywords "
-            "WHERE status IN ('active','monitor') GROUP BY kw").fetchall()
-        updated = 0
-        for kw, rc in rows:
-            # 2026-08-21 Review R6: failed → pending 重置 (新引用 → 重新排期)
-            c.execute(
-                "INSERT INTO word_queue (kw, ref_count, status, created_at) "
-                "VALUES (?,?,?,?) ON CONFLICT(kw) DO UPDATE SET ref_count=?, "
-                # R22b (2026-08-26): 与 add_kw 同款 — DO UPDATE 内裸 status
-                # PG ambiguous (run_daily 每日调用 → R6 failed→pending 复活
-                # 生产从未生效 — failed=1503 证据) → word_queue.status 前缀
-                "status=CASE WHEN word_queue.status='failed' THEN 'pending' "
-                "ELSE word_queue.status END",
-                (kw, rc, "pending", time.strftime("%Y-%m-%d %H:%M:%S"), rc))
-            updated += 1
-        # 归零词退队
-        zero = c.execute("SELECT kw FROM word_queue WHERE ref_count=0 "
-                         "AND status != 'failed'").fetchall()
-        for (kw,) in zero:
-            c.execute("UPDATE word_queue SET status='failed' WHERE kw=?", (kw,))
-        c.commit()
-        return {"synced": updated, "zero_retired": len(zero)}
-    finally:
-        c.close()
+    """[2026-09-12 已废弃] 原为 word_queue.ref_count 一致性重算。
+
+    word_queue 已删除 (owner 定调「都清理」) —— 引用数不再落表, 需要时用
+    `kw_ref_count(kw)` 或直接聚合 product_keywords 现算。保留此函数只为兼容
+    老调用方 (返回零值), 新代码不要再调用。
+    """
+    return {"synced": 0, "zero_retired": 0,
+            "deprecated": "word_queue removed 2026-09-12; use kw_ref_count(kw)"}
 
 
 # ── 稳态取词源 ──────────────────────────────────────────
@@ -217,60 +200,12 @@ def get_product_kws(product_id: int, limit: int = 30,
         c.close()
 
 
-# ── 词池状态 (M4 排期用, M3 提供基础) ───────────────────
-# 2026-09-09 (C-2): 词搜腿退役 — mark_searched/mark_failed/queue_state 唯一
-# 消费者 = run_word_searches (已注释停用)。word_queue 表保留 (agent 加词/
-# 删词仍联动 ref_count — 见 add_kw/remove_kw/sync_ref_counts), 但不再排期
-# 搜索。函数注释保留供回退 (需时从 git 历史恢复原文)。
-
-# def mark_searched(kw: str) -> None:
-#     """当日检索标记 (共享词当天只搜一次)。
-#
-#     (2026-08-19 review 修复): 不再设 status='success' — status 管失败退避
-#     (pending/failed), 当日去重由 last_searched_date 控制。
-#     原实现设 success 后查询(status='pending')永不命中 → 词搜层一轮后永久失效。"""
-#     c = _conn()
-#     try:
-#         c.execute("UPDATE word_queue SET last_searched_date=?, attempts=0 WHERE kw=?",
-#                   (time.strftime("%Y-%m-%d"), kw))
-#         c.commit()
-#     finally:
-#         c.close()
-
-
-# def mark_failed(kw: str) -> dict:
-#     """失败 → attempts+1, 退避 next_run_at; 超限 failed (对齐 job_queue)。"""
-#     c = _conn()
-#     try:
-#         now = time.strftime("%Y-%m-%d %H:%M:%S")
-#         row = c.execute("SELECT attempts, max_attempts FROM word_queue WHERE kw=?", (kw,)).fetchone()
-#         if not row:
-#             return {"ok": False, "err": "no kw"}
-#         attempts = row[0] + 1
-#         if attempts >= row[1]:
-#             c.execute("UPDATE word_queue SET attempts=?, status='failed', last_error=? WHERE kw=?",
-#                       (attempts, "max attempts", kw))
-#             c.commit()  # 2026-08-19: 漏 commit 导致 DB 未提交 (返回 failed 但状态没落库)
-#             return {"ok": True, "failed": True, "attempts": attempts}
-#         # 退避: 10/20/40min (对齐 job_queue 模式)
-#         backoff = 10 * 60 * (2 ** (attempts - 1))
-#         next_at = time.strftime("%Y-%m-%d %H:%M:%S",
-#                                 time.localtime(time.time() + backoff))
-#         c.execute("UPDATE word_queue SET attempts=?, status='pending', next_run_at=?, "
-#                   "last_error=? WHERE kw=?",
-#                   (attempts, next_at, f"retry {attempts}", kw))
-#         c.commit()
-#         return {"ok": True, "failed": False, "attempts": attempts, "next_run_at": next_at}
-#     finally:
-#         c.close()
-
-
-# def queue_state() -> dict:
-#     """词池状态。"""
-#     c = _conn()
-#     try:
-#         total = c.execute("SELECT COUNT(*) FROM word_queue").fetchone()[0]
-#         by_status = c.execute("SELECT status, COUNT(*) FROM word_queue GROUP BY status").fetchall()
-#         return {"total": total, "by_status": dict(by_status)}
-#     finally:
-#         c.close()
+# ── 词池状态 (M4 排期用) —— 已整体退役 ───────────────────
+# 历史: 2026-09-09 (C-2) 词搜腿退役 → 这三个函数 (mark_searched/mark_failed/
+# queue_state) 的唯一消费者 run_word_searches 停用;
+# 2026-09-12 (owner 定调「都清理」) word_queue 表本身也 DROP 了 →
+# 函数体与 run_word_searches 一并从本文件删除 (需要回退时:
+#   ① 从 git 历史恢复 run_word_searches/mark_searched/mark_failed/queue_state;
+#   ② 重新加回 word_queue 建表与 add_kw/remove_kw 的 ref_count 联动;
+#   ③ 建表语句见 docs/pg-schema-producers-consumers-20260912.md §4.7)。
+# 当前"谁在用这个词" → kw_ref_count(kw) 或直接聚合 product_keywords。

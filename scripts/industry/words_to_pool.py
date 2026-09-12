@@ -1,52 +1,27 @@
-"""P3 行业词入词池 (2026-08-25): industry_keywords → word_queue 聚合。
+"""[2026-09-12 已下线] 行业词入词池 —— 两侧依赖都已清理。
 
-ref_count = 引用产品数 (经 product_industries) — 词搜调度用
-priority: 行业词低频 (M1: 覆盖广, 1 次搜索 N 产品受益 → 低频轮询)
+历史用途 (2026-08-25): `industry_keywords` → `word_queue` 聚合，
+ref_count = 引用产品数 (经 `product_industries`) —— 供词搜调度排期。
 
-2026-08-25 Review 4 修复:
-  W1: sqlite3.connect → db_conn() 双后端 (原写 SQLite 与主系统 PG 分裂)
-  W2: ref_count 叠加 += → 重算 = (全量聚合语义 — 每次运行翻倍)
-  W3: 显式 setdefault PG (防环境未设默认 sqlite)
+为什么下线 (owner 定调「都清理」，见 docs/pg-schema-producers-consumers-
+20260912.md §4.7):
+  · `word_queue` 已 DROP —— 词搜排期腿 2026-09-09 退役后该表无任何决策读取者；
+  · 行业词链 (`industries` / `industry_keywords` / `product_industries`) 已 DROP
+    —— 唯一生产消费方帖驱动 (`post_driven_match`) 自 2026-08-28 起 `if False`。
+
+如需恢复整条链 (阶段 3 重建时)，按顺序:
+  1. `scripts/industry/seed_words.py`        # 建 industries / industry_keywords
+  2. `scripts/industry/map_products.py`      # 建 product_industries
+  3. `scripts/industry/optimize_industry_words.py --retire`
+  4. 本脚本 (需先把 word_queue 建表与 word_pool.add_kw/remove_kw 的 ref_count
+     联动从 git 历史恢复 —— 见 docs 里记的恢复步骤)
+具体建表语句与字段含义见文档 §4.7 / §3。
+
+本文件保留仅为记录"链是怎么接的"；直接运行会退出 2（避免误以为还能工作）。
 """
-import os, sys, time
-
-os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
-DB = os.environ.get("VIBEDOLLAR_DB", "/opt/vibedollar/data/mcp_store.db")
-
-def run(dry=False):
-    _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    if _root not in sys.path:
-        sys.path.insert(0, _root)
-    from vibedollar_v2.pipeline.db import db_conn
-    c = db_conn()
-    # 每行业词 → 引用产品数
-    rows = c.execute("""
-        SELECT k.kw, COUNT(DISTINCT pi.product_id) AS refs
-        FROM industry_keywords k
-        JOIN industries i ON i.industry_id = k.industry_id
-        LEFT JOIN product_industries pi ON pi.industry_id = i.industry_id
-        GROUP BY k.kw HAVING COUNT(DISTINCT pi.product_id) > 0
-    """).fetchall()
-    now = time.strftime("%Y-%m-%d %H:%M:%S")
-    added = updated = 0
-    for kw, refs in rows:
-        ex = c.execute("SELECT ref_count FROM word_queue WHERE kw=?", (kw,)).fetchone()
-        if dry:
-            added += 1
-            continue
-        if ex:
-            # W2 (2026-08-25): 全量聚合语义 — 重算赋值 (原 += 每次运行翻倍)
-            c.execute("UPDATE word_queue SET ref_count=? WHERE kw=?", (refs, kw))
-            updated += 1
-        else:
-            c.execute("""INSERT OR IGNORE INTO word_queue
-                (kw, ref_count, status, attempts, next_run_at)
-                VALUES (?,?, 'pending', 0, ?)""", (kw, refs, now))
-            added += 1
-    c.commit()
-    n = c.execute("SELECT COUNT(*) FROM word_queue").fetchone()[0]
-    print(f"行业词入池: 新增 {added} / 更新 {updated} | word_queue 总数 {n} (dry={dry})")
-    c.close()
+import sys
 
 if __name__ == "__main__":
-    run(dry="--dry-run" in sys.argv)
+    print("已下线: 行业词入词池 (word_queue 与 industry_keywords/product_industries "
+          "均已于 2026-09-12 清理)。恢复步骤见本文件 docstring。")
+    sys.exit(2)

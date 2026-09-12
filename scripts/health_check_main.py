@@ -50,13 +50,8 @@ out["post_store"] = q(f"""
            count(*) FILTER (WHERE COALESCE(fetched_at,'') >= {H24})
     FROM post_store
 """)
-out["word_queue"] = q("SELECT status, count(*) FROM word_queue GROUP BY status ORDER BY count(*) DESC")
-out["word_queue_active_failed"] = q("""
-    SELECT count(*) FILTER (WHERE status='failed' AND ref_count>0),
-           count(*) FILTER (WHERE status='pending'),
-           count(*) FILTER (WHERE status='failed' AND ref_count=0)
-    FROM word_queue
-""")[0]
+# 2026-09-12: word_queue 数据项移除 —— 表已清理 (搜索排期腿退役后无人消费;
+# 见 docs/pg-schema-producers-consumers-20260912.md §4.7)。词健康看 product_keywords。
 out["kw_active"] = q("SELECT count(*) FROM product_keywords WHERE status='active'")[0][0]
 
 out["prod_subs_sample"] = q("""

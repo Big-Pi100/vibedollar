@@ -1,4 +1,8 @@
-"""P3 产品→行业映射 (2026-08-25): 现有订阅 LLM 分类 → product_industries。
+"""[已退役 2026-09-12 · 可作重建入口] P3 产品→行业映射 (2026-08-25): 现有订阅 LLM 分类 → product_industries。
+
+2026-09-12 (owner 定调「都清理」): `product_industries` 已从生产库清理 (其唯一
+消费方帖驱动 2026-08-28 起 `if False`)。本脚本保留为**重建入口** (自己 CREATE TABLE)。
+见 docs/pg-schema-producers-consumers-20260912.md §4.7。
 
 用法: python map_products.py [--batch N] [--dry-run]
 以后机制: vibe_subscribe 时自动分类 (本脚本逻辑并入订阅流程)

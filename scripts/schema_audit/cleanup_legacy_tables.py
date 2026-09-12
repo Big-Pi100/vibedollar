@@ -55,6 +55,12 @@ GROUPS: dict[str, list[str]] = {
         "distilled_rules", "expansion_feedback", "recall_trace", "sub_optimize_log",
     ],
     "临时导出表": ["_tmp_runlog_export"],
+    # ── 第二阶段 (2026-09-12 同日晚, owner 定调「都清理」) ──
+    # 代码侧同步改动见同 commit: word_pool 去掉 word_queue 建表与联动、mcp_server 两处
+    # 内联 SQL 去掉、巡检脚本去掉相关项、行业脚本标注退役。**顺序: 先部署代码再删表**。
+    "词搜队列 (排期腿 2026-09-09 退役, 无决策读取者)": ["word_queue"],
+    "行业词链 (唯一消费方帖驱动 2026-08-28 if False)": [
+        "industries", "industry_keywords", "product_industries"],
 }
 TARGETS = [t for ts in GROUPS.values() for t in ts]
 # 关键表校验: 配置/台账类必须**完全不变**; 采集类表正在被接力实时写入 →

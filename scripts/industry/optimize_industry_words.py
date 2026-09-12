@@ -1,4 +1,8 @@
-"""行业词优化 (R35 阶段 3 P1-①②): 低效词淘汰 + 缺口 LLM 生成。
+"""[已退役 2026-09-12 · 可作重建入口] 行业词优化 (R35 阶段 3 P1-①②): 低效词淘汰 + 缺口 LLM 生成。
+
+2026-09-12 (owner 定调「都清理」): 行业词表已从生产库清理 (唯一消费方帖驱动
+2026-08-28 起 `if False`; 每日 --retire 此前已停调)。需恢复时先跑 seed_words /
+map_products 重建表, 再跑本脚本。见 docs/pg-schema-producers-consumers-20260912.md §4.7。
 
 每日调度: retire_ineffective() — hit_count=0 且存在>7 天 → retired
 每周调度: generate_for_gaps() — 候选缺失行业 → LLM 生成新词

@@ -50,16 +50,8 @@ print("=== post_store ===")
 cur.execute("SELECT COUNT(*) FROM post_store")
 print("count:", cur.fetchone()[0])
 
-print("=== word_queue ===")
-cur.execute("SELECT status, COUNT(*) FROM word_queue GROUP BY status ORDER BY COUNT(*) DESC")
-for r in cur.fetchall():
-    print(r)
-cur.execute("SELECT COUNT(*) FROM word_queue WHERE status='failed' AND ref_count>0")
-failed_ref = cur.fetchone()[0]
-cur.execute("SELECT COUNT(*) FROM word_queue WHERE status='pending'")
-pending = cur.fetchone()[0]
-print(f"active-failed(ref>0)={failed_ref} pending={pending} ratio={failed_ref/(pending+failed_ref)*100:.2f}%")
-
+# 2026-09-12: word_queue 段移除 —— 表已清理 (见 docs/pg-schema-producers-
+# consumers-20260912.md §4.7); 词健康改看 product_keywords。
 print("=== product_keywords ===")
 cur.execute("SELECT status, COUNT(*) FROM product_keywords GROUP BY status")
 for r in cur.fetchall():

@@ -63,18 +63,8 @@ out["lead_pool"] = [dict(zip(cols, r)) for r in rows]
 cols, rows = q(conn, "SELECT count(*) FROM post_store")
 out["post_store_count"] = rows[0][0]
 
-cols, rows = q(conn, "SELECT status, count(*) FROM word_queue GROUP BY status ORDER BY count(*) DESC")
-out["word_queue"] = [dict(zip(cols, r)) for r in rows]
-
-# 活跃词 failed 占比（ref_count>0）
-cols, rows = q(conn, """
-    SELECT
-      count(*) FILTER (WHERE status='failed' AND ref_count>0) AS act_failed,
-      count(*) FILTER (WHERE status='pending' AND ref_count>0) AS act_pending,
-      count(*) FILTER (WHERE status='failed') AS all_failed,
-      count(*) FILTER (WHERE status='pending') AS all_pending
-    FROM word_queue""")
-out["word_failed"] = dict(zip(cols, rows[0]))
+# 2026-09-12: word_queue 段移除 (表已清理; 见 docs/pg-schema-producers-consumers-
+# 20260912.md §4.7)。原 out["word_queue"] / out["word_failed"] 两项不再产出。
 
 # 词表空订阅（product_keywords status='active' 词数=0 且订阅 active）
 cols, rows = q(conn, """

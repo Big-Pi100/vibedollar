@@ -15,7 +15,7 @@ cur = conn.cursor()
 cur.execute("SELECT tablename FROM pg_tables WHERE schemaname=%s ORDER BY tablename", ("public",))
 tables = [r[0] for r in cur.fetchall()]
 print("TABLES:", tables)
-for t in ["run_log", "lead_pool", "word_queue", "llm_usage", "verification_codes", "sub_pull_state", "product_keywords", "product_subs", "post_store"]:
+for t in ["run_log", "lead_pool", "llm_usage", "verification_codes", "sub_pull_state", "product_keywords", "product_subs", "post_store"]:
     if t in tables:
         cur.execute("SELECT column_name FROM information_schema.columns WHERE table_name=%s ORDER BY ordinal_position", (t,))
         print(t, "=>", [r[0] for r in cur.fetchall()])

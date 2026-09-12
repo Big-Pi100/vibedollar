@@ -4,14 +4,15 @@
 > 生产库经历过迁移/手工加列，代码不一定完整反映现状）。
 > 逐表生成脚本：`scripts/schema_audit/dump_schema.py`（只读）；表→写入者/读取者 自动映射：
 > `scripts/schema_audit/schema_map.py` → `_tools/schema_map.md`。
-> **本文档反映清理后的状态**：快照时间 2026-09-12 21:26 —— 清理前 76 张 → 清理后 **45 张**
-> （清理过程、备份与证据见 §4）。
+> **本文档反映清理后的状态**：快照时间 2026-09-12 21:5x —— 清理前 76 张 →
+> 第一轮清理后 45 张 → **第二轮（词搜队列 + 行业词链）后 41 张**
+> （两轮清理的过程、备份与证据见 §4、§4.7）。
 
 ## 0. 口径与复算
 
 | 项 | 口径 |
 |---|---|
-| 表数 | **45**（清理后；清理前 76，删除 32 张遗留/废弃表 —— 见 §4） |
+| 表数 | **41**（76 → 45[§4] → 41[§4.7]；共删除 35 张遗留/废弃表） |
 | 行数 | `pg_class.reltuples` **估计值**（`-1` = 从未 ANALYZE，通常是空表或新建表）；关键表另有实测精确值 |
 | 体积 | `pg_total_relation_size`（含索引） |
 | 生产者 | 代码里对该表出现 `INSERT / UPDATE / DELETE / CREATE / ALTER` 的文件 + 所在函数 |
@@ -29,7 +30,7 @@ python scripts/schema_audit/schema_map.py            # → _tools/schema_map.md 
 python scripts/schema_audit/schema_health.py         # → 死表/只写不读
 python scripts/schema_audit/cleanup_size.py          # → 可清理表体积
 python scripts/schema_audit/append_field_appendix.py # → 刷新 §7 全字段清单 (幂等)
-python scripts/schema_audit/doc_coverage_check.py    # → 校验 45 表无遗漏
+python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗漏
 ```
 
 ## 0.1 2026-09-12 清理结果（owner 定调"先清理，清理后更新文档"）
@@ -43,6 +44,25 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 45 表无遗�
 | 关键表校验 | `lead_pool` 105,224 / `delivered_log` 868 / `product_subs` 235 / `api_keys` 34 / `sub_catalog` 27,637 / `comment_store` 50,016 / `scoring_feedback` 20,944 —— **清理前后一致**；`post_store` 1,606,714 → 1,610,119（**实时采集写入**，判据改为"只要求不减少"） |
 | 删后体检 | 服务 `mcp-server`/`v3-backend`/`internal_api`/`pool-phase` 全 active；MCP 工具 32 个在位；**PG 全文检索正常**（`post_store.tsv @@ 'saas'` 命中 527、`comment_store` 214）；真实读调用 `vibe_get_delivered` → `ok=true`、`body_src=snapshot`、正文正常；接力在跑（~840 请求/时）；服务日志无异常 |
 | 防复发 | 去掉 `sub_system.init_tables` 里 `sub_optimize_log` 的建表（否则死表会复活）；去掉 `scripts/ops/backup.sh` 里无用且留残留的 `_tmp_runlog_export` 建表 |
+
+## 0.2 2026-09-12 第二轮清理（owner 定调「都清理」：词搜队列 + 行业词链）
+
+| 项 | 结果 |
+|---|---|
+| 删除表数 | **4**：`word_queue`（10,824 行 / 2.9 MB）、`industries`（57）、`industry_keywords`（3,065）、`product_industries`（261） |
+| 表数 | **45 → 41** |
+| 依据 | `word_queue`：词搜排期腿 2026-09-09 退役后**无决策读取者**（只有巡检读、加词时被写），且 `ref_count` 与真源 drift（表里 29 vs `product_keywords` 聚合最大 6）；行业词链：唯一生产消费方帖驱动 `post_driven_match` 自 2026-08-28 `if False`，83% 行业词 `hit_count=0` |
+| 顺序 | **先部署代码再删表**（否则运行中的旧代码一写就崩） |
+| 代码改动 | `word_pool`：删 `word_queue` 建表 + add/remove 联动 + 大段死注释，新增 `kw_ref_count(kw)`（真源聚合），`sync_ref_counts` 留兼容桩；`mcp_server`：3 处内联 SQL 去掉；`word_optimizer`：去掉 `sync_ref_counts` 调用；巡检 4 支 + schema 检查 2 支去掉相关数据项；行业脚本 5 支标注退役/重建路径；`deploy_to_ops.sh` 补同步 `ops_check.py`/`inspect_schema.py` |
+| 备份 | `backup/legacy_tables_20260912_215410.sql`（888 kB，覆盖 4 张） |
+| 停调度 | 业务机 crontab 去掉每周 `verify_mapping.py --sample 15`（审的是一张已删的映射表）；crontab 备份 `/tmp/crontab.bak_20260912_215434` |
+| 验证 | 表数 41、被删 4 表不存在；**不复活测试**：触发 `word_pool._conn()` + `add_kw`/`remove_kw` 后 `word_queue` 仍为 0（新代码不再建表）；加词/删词链路实测通过（测试账号 sub375：add→active、remove→removed，测试词已彻底删行）；`ops_check.py` 完整 JSON（rc=0）、`health_check_pg.py`/`health_check_main.py`/`health_probe.py`/`health_probe_schema.py`/`export_runlog.py` 全 rc=0；`verify_mapping.py`/`words_to_pool.py` 按预期 rc=2 报"已退役"；4 服务 active、日志无异常 |
+| 运维机 | 用 `deploy_to_ops.sh` 同步（含渲染冒烟"报告渲染成功"），`ops_check.py` 等 4 文件双端 md5 一致；`deploy_to_ops.sh` 自身已更新 FILES 清单 |
+
+> **将来恢复整条链**（阶段 3）的步骤写在 `word_pool.py`/`post_driven_match.py`/
+> `words_to_pool.py` 的 docstring 与 §4.7 里：行业侧跑
+> `seed_words.py → map_products.py → optimize_industry_words.py` 重建表；
+> 词搜侧需从 git 历史恢复 `run_word_searches` 与 `word_pool` 的 ref_count 联动。
 
 ## 1. 全景：一条数据从 Reddit 到客户手里的五层
 
@@ -82,19 +102,22 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 45 表无遗�
                     └──────────────────────────────────────────────────────────────────┘
 ```
 
-**按域的表清单**（清理后 45 张；★ = 核心表，详细注释在 §3）：
+**按域的表清单**（清理后 41 张；★ = 核心表，详细注释在 §3）：
 
 | 域 | 表 |
 |---|---|
 | 账号与计费 | ★`api_keys` ★`subscriptions` ★`credit_logs` ★`usage_log` `mcp_usage` `llm_usage` `verification_codes` `email_verifications` |
-| 订阅与词表 | ★`products` ★`product_subs` ★`product_keywords` ★`word_queue` `industries` `industry_keywords` `product_industries` `product_sub_list` `kw_feedback` `sub_feedback` `feedback_trust` |
+| 订阅与词表 | ★`products` ★`product_subs` ★`product_keywords` `product_sub_list` `kw_feedback` `sub_feedback` `feedback_trust` |
 | 采集与语料 | ★`post_store` ★`comment_store` ★`sub_catalog` ★`sub_reserve` ★`sub_pull_state` `sub_pull_request` `sub_monitor` `sub_discovery_log` `comment_fetch_log` `source_health` `source_circuit` `scored_posts` `pd_cursor` |
 | 候选与交付 | ★`lead_pool` ★`delivered_log` ★`scoring_feedback` |
 | 优化与通知 | `optimize_log` `optimize_events` `notification_log` `run_log` `eval_pool` |
 | 营销 | `startup_pipeline` `outreach_queue` `outreach_log` `inbound_mail` |
 | 支撑（保留） | `kw_backup`（词表回滚依据） |
 
-> 已删除的 32 张（备份/影子/废弃/临时表）见 §4；§3.7/§3.8 保留它们的历史说明，便于对照。
+> 已删除的三批（§4 第一轮 32 张 + §0.2/§4.7 第二轮 4 张）见对应章节；
+> §3.7/§3.8 与 §3.2 的 `word_queue` 段保留历史说明，便于对照。
+> **行业词链（`industries`/`industry_keywords`/`product_industries`）与 `word_queue` 属第二轮**：它们是
+> "阶段 3 可能重建"的表，重建入口保留在 `scripts/industry/*` 与 git 历史里。
 
 ## 2. 公共字段字典（同名即同义，后面各表不再重复解释）
 
@@ -283,9 +306,11 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 45 表无遗�
 - **消费者**：`product_match.py::run_product_pipeline`（**搜索执行者**：拿 active 词去匹配语料）；`word_pool.py::get_product_kws/sync_ref_counts`；`mcp_server.py::vibe_keywords`（app 词管理页）；`scripts/site_kw_optimizer.py`、`scripts/mkt_keyword_seed.py`
 - 生命周期：`active → monitor → removed`（`retire_*` 每日跑）；`removed` 行保留作审计
 
-#### ★ `word_queue` — 全局词池调度（`ref_count` = 被几个订阅引用）
-约 **10,570** 行 / 2.9 MB · 主键 `kw`
-| 字段 | 含义 |
+#### ~~`word_queue`~~ — 全局词池调度（**2026-09-12 已删除**，见 §0.2/§4.7）
+
+历史说明（表已不存在，字段留档供恢复时参考）：约 10,824 行 / 2.9 MB · 主键 `kw`
+
+| 字段 | 含义（当时的语义） |
 |---|---|
 | `kw` | 词 |
 | `ref_count` | 引用该词的活跃订阅数（**=0 即退队**，不再排期搜索） |
@@ -296,21 +321,28 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 45 表无遗�
 | `last_searched_date` | 最近搜索日期（**当日去重**：同一天不重复搜） |
 | `created_at` | 加入时间 |
 
-- **生产者**：`word_pool.py::add_kw/remove_kw/sync_ref_counts`（引用数一致性由 `sync_ref_counts()` 全量重算防漂移）；`mcp_server.py::vibe_keyword_add*`；`scripts/industry/words_to_pool.py`
-- **消费者**：`v3_scheduler.py::run_daily`（排期搜索）；`word_pool.py`；`scripts/ops*` 巡检
-- 注意：**V2 时代的独立排期已停用**（2026-09-09 起 `v3_scheduler` 不再按队列搜词），表保留是因为 `ref_count` 仍是"词还有没有人用"的权威口径
+- 它本是"一个词被多个订阅共用 → 全局按词搜一次"的排期账本；**词搜腿 2026-09-09 退役**后
+  只被写、没有任何决策逻辑读（巡检读它、加词时 upsert 它），且 `ref_count` 与真源
+  `product_keywords` 聚合已 drift（表里 29 vs 聚合最大 6）→ 已随第二轮清理 DROP。
+- 现在问"这个词还有几个订阅在用" → `word_pool.kw_ref_count(kw)`（真源聚合）。
 
-#### `industries` / `industry_keywords` / `product_industries` — 行业词与产品行业映射
-`industries` 约 **52** 行（主键 `industry_id`，唯一 `name`）｜`industry_keywords` 约 **2,988** 行（主键 `(industry_id, kw)`）｜`product_industries` 约 **261** 行（主键 `(product_id, industry_id)`）
-| 表.字段 | 含义 |
+#### ~~`industries` / `industry_keywords` / `product_industries`~~ — 行业词与产品行业映射（**2026-09-12 已删除**，见 §0.2/§4.7）
+
+历史说明（三张表已不存在；重建入口保留在 `scripts/industry/*`）：
+`industries` 约 57 行（主键 `industry_id`，唯一 `name`）｜`industry_keywords` 约 3,065 行（主键 `(industry_id, kw)`）｜`product_industries` 约 261 行（主键 `(product_id, industry_id)`）
+
+| 表.字段 | 含义（当时的语义） |
 |---|---|
 | `industries.name` / `created_at` | 行业名（如 "SaaS"/"宠物服务"） / 建立时间 |
 | `industry_keywords.kw` / `source` | 行业词 / 来源（LLM 生成或人工） |
 | `industry_keywords.hit_count` / `status` | 命中数 / `active`/`retired`（低效词由 `retire_ineffective` 退役） |
 | `product_industries` | 产品 ↔ 行业 多对多（决定用哪些行业词扩词） |
 
-- **生产者**：`scripts/industry/seed_words.py`、`optimize_industry_words.py`、`map_products.py`、`words_to_pool.py`；`pipeline/word_optimizer.py::consume_feedback`
-- **消费者**：`post_driven_match.py::_match_batch`（行业词驱动匹配）；`word_initializer`（扩词）；`scripts/ops*`
+- 删除依据：唯一生产消费方 `post_driven_match` 自 2026-08-28 起 `if False`（调度注释：
+  "行业词入池违背 V2 复兴定调 — 需数据基础 ≥10万条评分-交付，阶段 3 重建"）；
+  数据也印证——83% 行业词 `hit_count=0`、映射只有 47/261 条指向仍有活跃订阅的产品、
+  472 行 `status` 是字面 `'active'`（带引号的脏值）。
+- 恢复：`scripts/industry/seed_words.py → map_products.py → optimize_industry_words.py`。
 
 #### `product_sub_list` — 产品要盯的 subreddit 名单
 约 **1,000** 行 / 200 kB · 主键 `(sub_id, sub)`
@@ -769,7 +801,41 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 45 表无遗�
 - `vibedollar_v2/pipeline/sub_system.py`：去掉 `init_tables` 里 `sub_optimize_log` 的 `CREATE TABLE`
   —— 否则每次 init 都会把删掉的死表建回来；
 - `scripts/ops/backup.sh`：去掉无用的 `CREATE TABLE _tmp_runlog_export AS SELECT * FROM run_log`
-  （建了不读，下面直接读 `run_log`）。
+  （建了不读，下面直接读 `run_log`）；
+- 第二轮的四张表同理：`word_pool.init_tables` 去掉 `word_queue` 建表（**不复活测试**已验，
+  见 §0.2）；行业三表只由离线脚本 `scripts/industry/*` 建，运行时不重建。
+
+### 4.7 第二轮清理：`word_queue` + 行业词链（**已执行 2026-09-12**）
+
+**为什么删**（owner 两问定调「都清理」）：
+
+| 表 | 状态证据 | 结论 |
+|---|---|---|
+| `word_queue`（10,824 行 / 2.9 MB） | `last_searched_date` 最新 **2026-09-09**（词搜腿退役日）后再无搜索；`ref_count>0` 仅 440 行；**无决策读取者**（只有 `word_pool.sync_ref_counts` 自洽 + 4 支巡检读）；`ref_count` 与真源漂移（表里 29 vs `product_keywords` 聚合最大 6） | 排期账本，已空转 → 删 |
+| `industries`(57) / `industry_keywords`(3,065) / `product_industries`(261) | 唯一生产消费方 `post_driven_match` 自 **2026-08-28** `if False`（`v3_scheduler.py:171`）；83% 行业词 `hit_count=0`；映射仅 47/261 指向仍有活跃订阅的产品；472 行 `status` 为字面 `'active'`（脏值） | 行业词链已死 → 删（保留重建入口） |
+
+**执行顺序**（关键）：**先部署代码、再删表** —— 旧代码 `vibe_keyword_add` 会内联写
+`word_queue`，先删表会让加词直接报错。
+
+**代码改动清单**（同 commit）：
+
+| 文件 | 改动 |
+|---|---|
+| `vibedollar_v2/pipeline/word_pool.py` | 删建表 + `add_kw`/`remove_kw` 联动 + 大段死注释；新增 `kw_ref_count(kw)`（真源聚合）；`sync_ref_counts()` 留兼容桩（返回 0 + `deprecated` 提示） |
+| `vibedollar_v2/mcp_server.py` | `vibe_keyword_add` / `_add_batch` / `_remove` 三处内联 `word_queue` SQL 去掉（响应形状不变） |
+| `vibedollar_v2/pipeline/word_optimizer.py` | 去掉 `sync_ref_counts()` 调用；docstring 更新 |
+| `vibedollar_v2/pipeline/post_driven_match.py` | 停用状态 + 依赖表已删写明；`_match_batch` 加快速失败（比 `relation does not exist` 清楚） |
+| `scripts/ops/{ops_check,health_check,health_check_pg,health_probe}.py`、`scripts/health_check_main.py` | 去掉 `word_queue` / `product_industries` / `industry_keywords` 数据项（否则删表后巡检崩） |
+| `scripts/{health_probe_schema.py,ops/inspect_schema.py}` | 表清单去掉 `word_queue` |
+| `scripts/industry/{words_to_pool,verify_mapping}.py` | 改**快速失败**（rc=2 + 说明），`words_to_pool` 保留重建步骤文档 |
+| `scripts/industry/{seed_words,map_products,optimize_industry_words}.py` | 标注"已退役 · 可作重建入口" |
+| `scripts/ops/deploy_to_ops.sh` | FILES 补 `ops_check.py` / `inspect_schema.py`（原先不同步 → 运维机留旧副本，正是它还在查 `word_queue` 的原因） |
+
+**验证**：见 §0.2 表（表数 41、不复活测试、加删词实测、7 支巡检脚本 rc、4 服务 active、
+运维机 `deploy_to_ops.sh` 渲染冒烟成功 + 双端 md5 一致）。
+
+**回滚**：`psql -d vibedollar -f backup/legacy_tables_20260912_215410.sql`（恢复 4 张表）
+＋ 从 git 历史恢复代码（commit 见 `git log --oneline | grep 词搜`）。
 
 ### 4.6 清理中发现并**已修**：`backup.sh` 的 logs 模式（运维机备份曾静默失效）
 
@@ -811,6 +877,8 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 45 表无遗�
 | 6 | **时间列是字符串** | `ts`/`created_at`/`delivered_at` 都是 `text`（`'2026-09-12 18:34:10'`），比较靠字典序；历史脏值有字面 `''`（两个字面引号）导致 `::timestamp` 转换炸过 | 排序/比较统一走 `LIKE '2%'` 或长度校验；新表考虑 `timestamptz` |
 | 7 | **`subscriptions` 命名误导** | 该表是**计费订阅**（当前只有 1 行），而 app 里"订阅"是 `product_subs`（235 行）；`sub_id` 指后者 | 文档/工具描述里明确两者；若有精力把 `subscriptions` 改名 `billing_subscriptions` |
 | 8 | ~~FTS 影子表进 PG~~ | `post_store_fts*` / `comment_store_fts*` 12 张空转（7.7 MB） | **已修**（2026-09-12 清理，§4）；代码本就在 `is_pg()` 分支不建它们 |
+| 8b | ~~`word_queue` 空转 + 行业词链已死~~ | `word_queue` 无决策读取者且 ref_count 漂移；行业三表唯一消费方 2026-08-28 `if False` | **已修**（2026-09-12 第二轮清理：4 表 DROP + 6 处代码去掉引用 + 停 verify_mapping 周 cron，§0.2/§4.7） |
+| 8c | **"停用但未删"是本次两轮的共同模式** | 两轮清理的对象都是"代码里 `if False`/已停调、但表和数据还在"——它们不会被死表扫描发现（静态扫描看到 SQL 引用就算"活"） | 建议：停用功能时**同时**处理数据侧（删表或标注 `_deprecated_`），别只注释调用点；本仓已有两处先例（`post_driven_match`、词搜腿） |
 | 9 | **superuser 独有表对应用不可见（审计盲区）** | 本次漏掉 `lead_pool_bak_20260827`（70,205 行 / 25 MB，postgres 属主，应用角色无权限）—— 应用视角 `information_schema` 看不到 | 用 `sudo -u postgres psql -d vibedollar -c '\dt'` 复核；建议**不要再以 superuser 建业务备份表**（或建完即导出+删除） |
 | 10 | ~~`scripts/ops/backup.sh` logs 模式已失效~~ | 曾按 SQLite 空壳取 `run_log` → 导出恒为空（0 字节卡在 09-06），错误被 `> /dev/null 2>&1` 吞掉 | **已修**（2026-09-12：`export_runlog.py` 走 PG + 去掉静默重定向 + data 模式不再对空壳报 ✅；运维机实跑 11,860 行，§4.6） |
 | 11 | **无 `ANALYZE` 维护** | 多张 `reltuples = -1`（30 张清理后仍有多张），行数为估计值 | 定期 `ANALYZE`（可由 `run_daily` 顺带），让巡检/报表数字可靠 |
@@ -1018,32 +1086,6 @@ python scripts/schema_audit/doc_coverage_check.py     # → 45 表遗漏自查
 
 索引：`UNIQUE INDEX inbound_mail_pkey`；`UNIQUE INDEX inbound_mail_uid_key`
 
-### `industries` — 3 列，约 52 行，48 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `industry_id` | bigint | nextval('industries_new_industry_id_seq'::regclass) | NO |
-| `name` | text | — | NO |
-| `created_at` | text | — | YES |
-
-约束：`industries_new_pkey` PRIMARY KEY (industry_id)；`industries_new_name_key` UNIQUE (name)
-
-索引：`UNIQUE INDEX industries_new_name_key`；`UNIQUE INDEX industries_new_pkey`
-
-### `industry_keywords` — 5 列，约 2988 行，432 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `industry_id` | integer | — | NO |
-| `kw` | text | — | NO |
-| `source` | text | ''seed'' | YES |
-| `hit_count` | integer | 0 | YES |
-| `status` | text | ''active'' | YES |
-
-约束：`industry_keywords_pkey` PRIMARY KEY (industry_id, kw)
-
-索引：`UNIQUE INDEX industry_keywords_pkey`
-
 ### `kw_backup` — 10 列，约 6793 行，1616 kB
 
 | 字段 | 类型 | 默认 | 可空 |
@@ -1221,7 +1263,7 @@ python scripts/schema_audit/doc_coverage_check.py     # → 45 表遗漏自查
 
 索引：`UNIQUE INDEX pd_cursor_pkey`
 
-### `post_store` — 12 列，约 1476282 行，2127 MB
+### `post_store` — 12 列，约 1621864 行，2168 MB
 
 | 字段 | 类型 | 默认 | 可空 |
 |---|---|---|---|
@@ -1241,17 +1283,6 @@ python scripts/schema_audit/doc_coverage_check.py     # → 45 表遗漏自查
 约束：`post_store_pkey` PRIMARY KEY (post_id)
 
 索引：`INDEX idx_post_sub_utc`；`INDEX idx_post_tsv_gin`；`UNIQUE INDEX post_store_pkey`
-
-### `product_industries` — 2 列，约 261 行，56 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `product_id` | integer | — | NO |
-| `industry_id` | integer | — | NO |
-
-约束：`product_industries_pkey` PRIMARY KEY (product_id, industry_id)
-
-索引：`UNIQUE INDEX product_industries_pkey`
 
 ### `product_keywords` — 12 列，约 12347 行，3096 kB
 
@@ -1287,7 +1318,7 @@ python scripts/schema_audit/doc_coverage_check.py     # → 45 表遗漏自查
 
 索引：`UNIQUE INDEX product_sub_list_pkey`
 
-### `product_subs` — 15 列，约 235 行，400 kB
+### `product_subs` — 15 列，约 235 行，416 kB
 
 | 字段 | 类型 | 默认 | 可空 |
 |---|---|---|---|
@@ -1507,7 +1538,7 @@ python scripts/schema_audit/doc_coverage_check.py     # → 45 表遗漏自查
 
 索引：`UNIQUE INDEX sub_pull_request_pkey`；`UNIQUE INDEX sub_pull_request_sub_key`
 
-### `sub_pull_state` — 10 列，约 234 行，1144 kB
+### `sub_pull_state` — 10 列，约 388 行，1144 kB
 
 | 字段 | 类型 | 默认 | 可空 |
 |---|---|---|---|
@@ -1581,23 +1612,5 @@ python scripts/schema_audit/doc_coverage_check.py     # → 45 表遗漏自查
 约束：`verification_codes_pkey` PRIMARY KEY (email)
 
 索引：`UNIQUE INDEX verification_codes_pkey`
-
-### `word_queue` — 9 列，约 10570 行，2896 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `kw` | text | — | NO |
-| `ref_count` | integer | 0 | YES |
-| `status` | text | ''pending'' | YES |
-| `attempts` | integer | 0 | YES |
-| `max_attempts` | integer | 4 | YES |
-| `next_run_at` | text | '' | YES |
-| `last_error` | text | '' | YES |
-| `last_searched_date` | text | '' | YES |
-| `created_at` | text | — | YES |
-
-约束：`word_queue_pkey` PRIMARY KEY (kw)
-
-索引：`UNIQUE INDEX word_queue_pkey`
 
 <!-- END AUTO FIELD APPENDIX -->

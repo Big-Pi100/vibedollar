@@ -743,12 +743,9 @@ try:
         # post_store tsv NULL (生成列应全算 — >0 = 生成列异常)
         n_null = c10.execute("SELECT COUNT(*) FROM post_store WHERE tsv IS NULL").fetchone()[0]
         ci["tsv_null"] = int(n_null or 0)
-        # 行业映射未回填活跃订阅 (趋势 — 应递减)
-        n_map = c10.execute(
-            "SELECT COUNT(*) FROM product_subs s JOIN products p ON p.product_id=s.product_id "
-            "LEFT JOIN product_industries pi ON pi.product_id=p.product_id "
-            "WHERE pi.industry_id IS NULL AND s.status='active'").fetchone()[0]
-        ci["unmapped_subs"] = int(n_map or 0)
+        # 行业映射未回填活跃订阅 —— 2026-09-12 起 product_industries 已清理
+        # (行业词链随帖驱动停用而废弃), 该项无意义 → 置 -1 表示"已下线"。
+        ci["unmapped_subs"] = -1
         # R21: delivered_log 唯一索引 (D5 补建 — R12 同族监控)
         try:
             _idx = c10.execute(
@@ -773,20 +770,17 @@ except Exception as e:
     except Exception:  # noqa: BLE001
         pass
 
-# 11.5. 候选质量 (R35 P2-③ 2026-08-27: 数据流健康 — 带 kw 率/
-# 行业词自愈状态 — 静态信号无 LLM 成本)
+# 11.5. 候选质量 (R35 P2-③ 2026-08-27: 数据流健康 — 带 kw 率;
+# 2026-09-12: 行业词项移除 —— industry_keywords 已清理, 原来的
+# ind_active/ind_retired 与 "_qa>0" 判据一并去掉)
 try:
     q = OUT.setdefault("quality", {})
     _qt = c.execute("SELECT COUNT(*) FROM lead_pool WHERE status IN ('new','sent')").fetchone()[0]
     _qk = c.execute("SELECT COUNT(*) FROM lead_pool WHERE status IN ('new','sent') AND kw != ''").fetchone()[0]
     q["kw_rate"] = round(_qk / max(_qt, 1) * 100, 1)
-    _qa = c.execute("SELECT COUNT(*) FROM industry_keywords WHERE status='active'").fetchone()[0]
-    _qr = c.execute("SELECT COUNT(*) FROM industry_keywords WHERE status='retired'").fetchone()[0]
-    q["ind_active"] = _qa
-    q["ind_retired"] = _qr
-    # 判定: 帖驱动候选应带 kw (P0-① 后新候选全带 — >50% 即健康
-    # 方向; 旧候选无 kw 占存量 — 趋势应上升)
-    q["status"] = "✅" if _qk > 0 and _qa > 0 else "⚠️"
+    # 判定: 候选应带 kw (P0-① 后新候选全带 — >50% 即健康方向;
+    # 旧候选无 kw 占存量 — 趋势应上升)
+    q["status"] = "✅" if _qk > 0 else "⚠️"
 except Exception as e:
     OUT["quality"] = {"err": str(e)[:60], "status": "⚠️"}
 

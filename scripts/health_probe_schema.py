@@ -16,7 +16,7 @@ import psycopg2
 conn = psycopg2.connect(dsn, connect_timeout=10)
 cur = conn.cursor()
 
-tables = ["run_log", "lead_pool", "post_store", "word_queue", "product_keywords",
+tables = ["run_log", "lead_pool", "post_store", "product_keywords",
           "product_subs", "sub_pull_state", "llm_usage", "verification_codes"]
 for t in tables:
     cur.execute("""

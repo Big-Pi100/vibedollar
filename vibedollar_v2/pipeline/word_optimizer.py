@@ -2,12 +2,15 @@
 """V3 word_optimizer 专属词表 LLM 优化闭环 (M3.5, 2026-08-19 V3 方案 §4.3)。
 
 闭环: 承诺不兑现 + 活跃 → LLM 基于专属词表+表现表生成新词 → 替换低效词
-  → product_keywords (引用+1/-1) → word_queue 引用联动 → 下次产品侧匹配生效
+  → product_keywords (active/removed) → 下次产品侧匹配生效
   → kw_backup 备份 (回滚)
 
 复用 v2: llm_optimize_kw_subs (LLM 生成) / check_all_users_commitment (缺口用户)
         / kw_backup + optimize_log 表 / 每日 3 次上限 + 产品 24h 冷却
-替换操作 V3 化: keyword_monitor → product_keywords + word_queue (v3.1 稳态取词源)
+替换操作 V3 化: keyword_monitor → product_keywords (v3.1 稳态取词源)
+2026-09-12 (owner 定调「都清理」): word_queue 引用联动已移除 (表已 DROP);
+  行业词链 (industry_keywords 等) 同步清理 —— 见 docs/pg-schema-producers-
+  consumers-20260912.md §4.7。
 """
 import os
 from vibedollar_v2.pipeline.db import db_conn
@@ -592,15 +595,9 @@ def retire_zero_hit() -> dict:
                               f"zero_hit q={qc} type={kt}", 0, 0, 1)
             retired.append({"kw": kw, "product_id": pid, "qc": qc,
                             "kw_type": kt, "product": product[:30]})
-        # word_queue ref_count 一致性: retire 直改 status (不走 remove_kw —
-        # ref_count 不归零 → 词搜仍轮询僵尸词)。按 active+monitor 全量重算
-        # (sync_ref_counts 同口径) — 仅更新受影响词
-        if retired:
-            try:
-                from vibedollar_v2.pipeline import word_pool
-                word_pool.sync_ref_counts()
-            except Exception:  # noqa: BLE001 — 词池同步失败不影响退役主流程
-                pass
+        # 2026-09-12: 原此处调用 word_pool.sync_ref_counts() 同步 word_queue
+        # 引用计数 —— 该表已删 (owner 定调「都清理」), retire 直改 status 后
+        # "还有谁在用" 由 product_keywords 聚合现算, 无需同步步骤。
         c.commit()
         return {"retired": len(retired), "detail": retired[:20]}
     finally:

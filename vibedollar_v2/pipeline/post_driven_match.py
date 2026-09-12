@@ -1,4 +1,12 @@
-"""P4 帖驱动匹配 (2026-08-25): 新帖 → tsvector @@ 行业词 → 候选 (PG 模式)。
+"""[已停用 · 依赖表已清理] P4 帖驱动匹配 (2026-08-25): 新帖 → tsvector @@ 行业词 → 候选 (PG 模式)。
+
+状态 (2026-09-12):
+  · 调度已于 2026-08-28 关闭 (v3_scheduler `if False and is_pg()` — owner 拍板:
+    "行业词入池违背 V2 复兴定调, 需数据基础 ≥10万条评分-交付, 阶段 3 重建");
+  · 其依赖的 `industry_keywords` / `product_industries` 已于 2026-09-12 从生产库
+    清理 (owner 定调「都清理」) → **本模块当前不可运行**。
+  恢复路径 (阶段 3): scripts/industry/seed_words.py → map_products.py 重建两张表,
+  再恢复调度。见 docs/pg-schema-producers-consumers-20260912.md §4.7。
 
 原理 (架构 §五-f Q1): 帖驱动 = 帖 tsvector @@ 行业词 (每帖 1 次查询, 非笛卡尔积)
   新帖入库 → 命中行业 → product_industries → 产品 (sub_id) → lead_pool 候选
@@ -49,7 +57,19 @@ def _save_cursor(pid: int) -> None:
 
 
 def _match_batch(c, offset_id, limit=BATCH):
-    """匹配一批新帖 (pid > offset): 帖 tsvector @@ 行业词 → 产品候选。"""
+    """匹配一批新帖 (pid > offset): 帖 tsvector @@ 行业词 → 产品候选。
+
+    2026-09-12: 前置表已清理 → 快速失败 (比 "relation does not exist" 清楚)。
+    """
+    _ok = c.execute("SELECT count(1) FROM information_schema.tables "
+                    "WHERE table_name IN ('industry_keywords','product_industries')"
+                    ).fetchone()[0]
+    if _ok < 2:
+        raise RuntimeError(
+            "post_driven_match 已停用且依赖表已清理 (2026-09-12): "
+            "industry_keywords / product_industries 不存在。"
+            "恢复步骤见本模块 docstring / docs/pg-schema-producers-consumers-"
+            "20260912.md §4.7")
     rows = c.execute("""
         SELECT p.pid, p.sub, p.title, p.url
         FROM post_store p WHERE p.pid > %s ORDER BY p.pid LIMIT %s

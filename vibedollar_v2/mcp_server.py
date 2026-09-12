@@ -2489,19 +2489,10 @@ def vibe_keyword_add(
                 "source, created_at) VALUES (?,?,?,?,?,?)",
                 (pid, kw, "active", kw_type, source, now))
             msg = "已添加" + (" (manual)" if source == "manual" else " (auto)")
-        # 词池引用联动 (word_queue — 检索调度依赖; 2026-09-06: 内联 SQL,
-        # 避免 import word_pool 模块级初始化阻塞 MCP 工具线程)
-        try:
-            rc = conn.execute(
-                "SELECT COUNT(*) FROM product_keywords WHERE kw=? "
-                "AND status IN ('active','monitor')",
-                (kw,)).fetchone()[0]
-            conn.execute(
-                "INSERT INTO word_queue (kw, ref_count, status, created_at) "
-                "VALUES (?,?,?,?) ON CONFLICT(kw) DO UPDATE SET ref_count=?",
-                (kw, rc, "pending", now, rc))
-        except Exception:  # noqa: BLE001 — 引用联动失败不影响词已入表
-            pass
+        # 2026-09-12 (owner 定调「都清理」): 去掉 word_queue 引用联动 —— 该表是
+        # V2 词搜排期队列的残留 (排期腿 2026-09-09 退役, 表无人读), 已 DROP。
+        # "一个词被几个订阅用" 现在直接用 product_keywords 聚合查询即可
+        # (真源; 见 docs/pg-schema-producers-consumers-20260912.md §4.7)。
         conn.commit()
         return {"ok": True, "kw": kw, "kw_type": kw_type, "source": source,
                 "status": "active", "message": msg}
@@ -2520,8 +2511,8 @@ def vibe_keyword_add_batch(
 
     逐条语义与 vibe_keyword_add 完全一致 (不重复计费/免费工具):
       kw 空或 >120 跳过; kw_type 白名单外 → tail; 已存在 (含曾 removed) 复活为
-      active (auto 请求保留原 source — 不把用户词改回 auto; manual 请求强制接管);
-      word_queue 引用联动。单词失败不影响整批; 批内重复词只处理首个。
+      active (auto 请求保留原 source — 不把用户词改回 auto; manual 请求强制接管)。
+      单词失败不影响整批; 批内重复词只处理首个。
     1 次 MCP 调用 = N 词 — 不逐个占用账号限流窗 (free 5/starter 10/pro 20 per 60s)。
     keywords: [{"kw": "...", "kw_type": "entity|tail|competitor|comment"}, ...]
     返回 {ok, added, total, results:[{kw, ok, status?, message?, error?}]}。
@@ -2591,18 +2582,7 @@ def vibe_keyword_add_batch(
                     "source, created_at) VALUES (?,?,?,?,?,?)",
                     (pid, kw, "active", kt, source, now))
                 msg = "已添加" + (" (manual)" if source == "manual" else " (auto)")
-            # 词池引用联动 (word_queue — 检索调度依赖; 同单条内联 SQL)
-            try:
-                rc = conn.execute(
-                    "SELECT COUNT(*) FROM product_keywords WHERE kw=? "
-                    "AND status IN ('active','monitor')",
-                    (kw,)).fetchone()[0]
-                conn.execute(
-                    "INSERT INTO word_queue (kw, ref_count, status, created_at) "
-                    "VALUES (?,?,?,?) ON CONFLICT(kw) DO UPDATE SET ref_count=?",
-                    (kw, rc, "pending", now, rc))
-            except Exception:  # noqa: BLE001 — 引用联动失败不影响词已入表
-                pass
+            # 2026-09-12: word_queue 引用联动已去掉 (表已 DROP; 同单条工具说明)
             results.append({"kw": kw, "ok": True, "status": "active",
                             "kw_type": kt, "message": msg})
             added += 1
@@ -2658,17 +2638,8 @@ def vibe_keyword_remove(
             "UPDATE product_keywords SET status='removed', removed_at=? "
             "WHERE product_id=? AND kw=?",
             (time.strftime("%Y-%m-%d %H:%M:%S"), pid, kw))
-        try:
-            rc = conn.execute(
-                "SELECT COUNT(*) FROM product_keywords WHERE kw=? "
-                "AND status IN ('active','monitor')",
-                (kw,)).fetchone()[0]
-            conn.execute(
-                "UPDATE word_queue SET ref_count=?, "
-                "status=CASE WHEN ?=0 THEN 'failed' ELSE status END WHERE kw=?",
-                (rc, rc, kw))
-        except Exception:  # noqa: BLE001
-            pass
+        # 2026-09-12: word_queue 引用/退队联动已去掉 (表已 DROP; "还有谁在用" 用
+        # product_keywords 聚合查即可)
         conn.commit()
         return {"ok": True, "kw": kw, "status": "removed",
                 "message": "已移除" + ("" if existing[1] == "manual" else " (auto 词, 编排器停用)")}
