@@ -437,7 +437,7 @@
     busy(b, true);
     try {
       var r = await call('vibe_set_notify', { enabled: next });
-      if (!r || !r.ok) { throw new Error((r && (r.error || r.error_en)) || T('common.error')); }
+      if (!r || !r.ok) { throw new Error(VibeLang.srv(r, T('common.error'))); }
       state.balance = state.balance || {};
       state.balance.notify_leads = next ? 1 : 0;
       renderNotify();
@@ -626,7 +626,7 @@
       } else if (!silent) {
         state.loadError = true;
         renderSubs();
-        toast((r && (r.error || r.error_en)) || T('common.error'), 'err');
+        toast(VibeLang.srv(r, T('common.error')), 'err');
       }
     } catch (e) {
       state.loadError = true;
@@ -724,7 +724,7 @@
         // (引导: 订阅导航/词表 tab 会提示; 人可手动加词, agent 走 vibe_keyword_add_batch)
         toast(T('sub.createdNext'), 'ok');
       } else {
-        var e = (r && r.error) || (r && r.error_en) || T('common.error');
+        var e = VibeLang.srv(r, T('common.error'));
         setMsg('sub-msg', esc(e), true);
         if (r && r.subscription_id) {
           toast(T('sub.dup') + ' (id=' + r.subscription_id + ')', 'err');
@@ -779,7 +779,7 @@
         }
         return true;
       }
-      toast((r && (r.error || r.error_en)) || T('common.error'), 'err');
+      toast(VibeLang.srv(r, T('common.error')), 'err');
       return false;
     } catch (e) {
       toast((e && e.message) || T('common.error'), 'err');
@@ -875,7 +875,7 @@
         // 不占 agent 闸门名额、由人工随时判 (web pending 不过期)
         source: 'web' });
       if (!r || !r.ok) {
-        return { error: (r && (r.error || r.error_en)) || T('common.error') };
+        return { error: VibeLang.srv(r, T('common.error')) };
       }
       var d = r.data || {};
       var posts = d.posts || [];
@@ -895,7 +895,7 @@
                waiting: src === 'waiting' || src === 'ok',   // 池真空, 等后台搜索
                exhausted: src === 'exhausted',                // 池已清空
                billing: d.billing || null, poolLeft: d.pool_remaining,
-               message: d.message || '' };
+               message: VibeLang.srv(d, '') };
     } catch (e) {
       return { error: (e && e.message) || T('common.error') };
     }
@@ -954,7 +954,7 @@
         pendSyncFromServer();
       } else {
         var sk = (r && r.skipped && r.skipped[0] && r.skipped[0].err) || '';
-        toast(esc(sk || (r && (r.error || r.error_en)) || T('recycle.recoverFail')), 'err');
+        toast(esc(sk || VibeLang.srv(r, T('recycle.recoverFail'))), 'err');
         if (sk) {
           state.recycled = state.recycled.filter(function (x) { return x.id !== id; });
           if (state.curSub) {
@@ -1187,7 +1187,7 @@
     if (!r) { el.innerHTML = ''; return; }
     if (!r.ok) {
       el.innerHTML = '<div class="kwmgr-empty">' +
-        esc(r.error || r.error_en || T('common.error')) + '</div>';
+        esc(VibeLang.srv(r, T('common.error'))) + '</div>';
       return;
     }
     var items = r.items || [];
@@ -1260,7 +1260,7 @@
         renderSubFace();
         renderPendingPane();            // 搜索面变了 → 阻断原因可能也变
       } else {
-        toast((r && (r.error || r.error_en)) || T('common.error'), 'err');
+        toast(VibeLang.srv(r, T('common.error')), 'err');
       }
     } catch (e) {
       toast((e && e.message) || T('common.error'), 'err');
@@ -1285,7 +1285,7 @@
         }
         renderPendingPane();   // 搜索面变了 → 阻断原因可能也变
       } else {
-        toast((r && (r.error || r.error_en)) || T('common.error'), 'err');
+        toast(VibeLang.srv(r, T('common.error')), 'err');
       }
     } catch (e) {
       toast((e && e.message) || T('common.error'), 'err');
@@ -1464,7 +1464,7 @@
         kwCacheDrop(s.id); // 变更 → 缓存失效
         renderKwMgr();
       } else {
-        toast((r && (r.error || r.error_en)) || T('kwmgr.delFail'), 'err');
+        toast(VibeLang.srv(r, T('kwmgr.delFail')), 'err');
       }
     } catch (e) {
       toast((e && e.message) || T('kwmgr.delFail'), 'err');
@@ -1489,7 +1489,7 @@
         kwCacheDrop(s.id); // 变更 → 缓存失效
         renderKwMgr();
       } else {
-        toast((r && (r.error || r.error_en)) || T('common.error'), 'err');
+        toast(VibeLang.srv(r, T('common.error')), 'err');
       }
     } catch (e) {
       toast((e && e.message) || T('common.error'), 'err');
@@ -2339,7 +2339,7 @@
     }
     busy(btn, false);
     if (!r || !r.ok) {
-      pendMsg((r && (r.error || r.error_en)) || T('common.error'), true);
+      pendMsg(VibeLang.srv(r, T('common.error')), true);
       renderPendingPane();
       return;
     }
@@ -2537,7 +2537,7 @@
     try {
       // 2026-09-06 A: 列表不带全文 (include_body=false) — 详情正文按需取
       var r = await call('vibe_rejected', { subscription_id: sid, limit: 500, include_body: false });
-      if (!r || !r.ok) { throw new Error((r && (r.error || r.error_en)) || 'bad resp'); }
+      if (!r || !r.ok) { throw new Error(VibeLang.srv(r, 'bad resp')); }
       var rows = (r.data && r.data.rejected) || [];
       var entry = wbEntry(sid);
       entry.recycled = rows.map(function (x) {
@@ -2580,7 +2580,7 @@
     if (state.curSub && state.curSub.id === sid) state.wbDelState = 'loading';
     try {
       var r = await call('vibe_delivered', { limit: 100, subscription_id: sid });
-      if (!r || !r.ok) { throw new Error((r && (r.error || r.error_en)) || 'bad resp'); }
+      if (!r || !r.ok) { throw new Error(VibeLang.srv(r, 'bad resp')); }
       var entry = wbEntry(sid);
       entry.delivered = (r.data && r.data.delivered) || [];
       entry.dState = 'ok';
@@ -2870,7 +2870,7 @@
           ? T('lead.outcomeInvalidFb') : T('lead.outcomeOk'), 'ok');
         wbPersist(); // 2026-09-06 B
       } else {
-        throw new Error((r && (r.error || r.error_en)) || 'bad resp');
+        throw new Error(VibeLang.srv(r, 'bad resp'));
       }
     } catch (e) {
       // 失败回滚 — 仅当仍是同一订阅才回滚视图; 缓存镜像始终回滚 (原订阅)
@@ -3013,7 +3013,7 @@
         toast(T('sub.cancelledOk'), 'ok');
         backToSubs();
       } else {
-        toast((r && (r.error || r.error_en)) || T('common.error'), 'err');
+        toast(VibeLang.srv(r, T('common.error')), 'err');
       }
     });
   }
@@ -3184,7 +3184,8 @@
     if (!window.McpClient) {
       showView('auth');
       var m = $('authNeedKey');
-      if (m) m.textContent = 'Client library failed to load. Please reload.';
+      // 2026-09-12 (owner「英文界面混杂了中文」同类排查): 裸英文 → 走 i18n
+      if (m) m.textContent = T('net.clientfail');
       return;
     }
     if (!window.VibeLang) {

@@ -72,6 +72,7 @@ window.VibeLangTexts = {
   'nav.home': { zh: "首页", en: "Home" },
   'nav.pricing': { zh: "定价", en: "Pricing" },
   'net.failed': { zh: "网络连接失败 — 请检查网络后重试", en: "Network error — check your connection and retry" },
+  'net.clientfail': { zh: "客户端库加载失败 —— 请刷新页面重试", en: "Client library failed to load. Please reload." },
   'sub.active': { zh: "运行中", en: "Active" },
   'sub.cancel': { zh: "取消订阅", en: "Cancel subscription" },
   'sub.cancelConfirm': { zh: "确定取消此订阅？已积累的线索会保留可继续领取。", en: "Cancel this subscription? Accumulated leads are kept and can still be fetched." },

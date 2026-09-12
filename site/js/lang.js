@@ -123,6 +123,19 @@
     }
   } catch (e) {}
   function get() { return detect(); }
+  // 2026-09-12 (owner「英文界面混杂了中文」): 服务端文案以中文为主 ——
+  // `_err()` 返回 {error: <中文>, hint: <英文>}，**没有 error_en**。
+  // 前端此前写 `r.error || r.error_en`（中文优先 + 回退到不存在的字段）→ EN 界面
+  // 的错误提示全是中文。统一走这里按当前语言取：EN → error_en/message_en/hint，
+  // ZH → error/message；都没有才用调用方给的本地化兜底文案。
+  function srv(x, fallback) {
+    if (!x) return fallback || '';
+    var en = detect() === 'en';
+    var detail = en
+      ? (x.error_en || x.message_en || x.hint || '')
+      : (x.error || x.message || '');
+    return detail || fallback || '';
+  }
   function t(key, vars) {
     var map = window.VibeLangTexts || {};
     var m = map[key] || {};
@@ -135,5 +148,6 @@
     }
     return s;
   }
-  window.VibeLang = { get: get, t: t, set: set, apply: apply, renderSwitcher: renderSwitcher };
+  window.VibeLang = { get: get, t: t, srv: srv, set: set, apply: apply,
+                      renderSwitcher: renderSwitcher };
 })();

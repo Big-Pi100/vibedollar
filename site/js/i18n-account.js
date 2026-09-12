@@ -182,7 +182,8 @@ window.VibeLangTexts = {
   'ac.tbl.carry': { zh: '顺延次日', en: 'carries over to next day' },
   'ac.tbl.nextMonth': { zh: '下月', en: 'next month' },
   'ac.tbl.unlimited': { zh: '不限', en: 'Unlimited' },
-  'ac.tbl.noUsage': { zh: '暂无用量数据 —— 首次领取后再回来看。', en: 'No usage details available yet. Check back after your first claim.' }
+  'ac.tbl.noUsage': { zh: '暂无用量数据 —— 首次领取后再回来看。', en: 'No usage details available yet. Check back after your first claim.' },
+  'ac.qrFail': { zh: '二维码渲染失败：', en: 'Failed to render QR code: ' }
 };
 document.addEventListener('DOMContentLoaded', function () {
   var t = document.getElementById('themeSwitch');

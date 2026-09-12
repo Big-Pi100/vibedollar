@@ -187,6 +187,22 @@ def main() -> int:
         if n < min_n:
             fails.append(f"R13 逻辑匹配串缺失/被误翻: {idiom} 出现 {n} 次 (应 ≥{min_n})")
 
+    # R14 (2026-09-12 晚, owner「中文都是中文，但英文界面混杂了中文」):
+    #   服务端文案以中文为主 —— `_err()` 返回 {error:<中文>, hint:<英文>},
+    #   **没有 error_en**。前端若写 `r.error || r.error_en`(中文优先 + 回退到不存在的
+    #   字段), EN 界面的错误提示就全是中文 (app.js 曾有 17 处、account.js 15 处)。
+    #   统一必须走 `VibeLang.srv(x, fallback)`(lang.js 定义: EN → error_en/message_en/
+    #   hint, ZH → error/message)。这里断言两个客户端文件里不得再出现这些 pattern。
+    for cf in (ROOT / "site" / "js" / "app.js", ROOT / "site" / "js" / "account.js"):
+        csrc = cf.read_text(encoding="utf-8")
+        # 只禁"服务端载荷优先"的写法。`err.message ||` / `e.message ||` 是 **JS Error**
+        # 对象 (浏览器/网络层给的英文), 不属此列 —— 首版一并禁了会误报。
+        for pat in ("error_en", ".error ||", "res.message ||", "data.message ||",
+                    "d.message ||"):
+            if pat in csrc:
+                fails.append(f"R14 {cf.name} 出现「中文优先」取值 {pat!r} "
+                             "— 应改走 VibeLang.srv")
+
     if fails:
         print("UI 约定检查失败:")
         for f in fails:
@@ -195,7 +211,8 @@ def main() -> int:
     print("UI 约定检查通过 (R1 判定按钮无红绿 / R2 三卡片统一动作行 / R3 长文本截断"
           " / R4 i18n 无缺键 / R5 列表加载有骨架屏 / R6 小控件单一尺寸 / R7 分节有说明"
           " / R8 option 可切换 / R9 placeholder 可切换 / R10 无写死文案"
-          " / R11 account 页无写死文案 / R12 account 字典键齐 / R13 逻辑串保留)")
+          " / R11 account 页无写死文案 / R12 account 字典键齐 / R13 逻辑串保留"
+          " / R14 服务端文案按语言取)")
     return 0
 
 

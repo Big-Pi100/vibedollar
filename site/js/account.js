@@ -200,12 +200,12 @@
       .callTool('vibe_register', { email: email })
       .then(function (res) {
         if (res && res.ok) {
-          showMsg('reg-msg', res.message || VibeLang.t('ac.reg.sent'), false);
+          showMsg('reg-msg', VibeLang.srv(res, VibeLang.t('ac.reg.sent')), false);
           $('verify-email').textContent = state.email;
           setStep(2);
           startResendCooldown();
         } else {
-          var err = (res && res.error) || VibeLang.t('ac.reg.fail');
+          var err = VibeLang.srv(res, VibeLang.t('ac.reg.fail'));
           showMsg('reg-msg', err, true);
           if (err.indexOf('already registered') !== -1) {
             // 已注册: 引导老用户直接输入已有 key
@@ -244,10 +244,10 @@
       .callTool('vibe_recover_key', { email: email })
       .then(function (res) {
         if (res && res.ok) {
-          showMsg('recover-msg', res.message || VibeLang.t('ac.reg.sent'), false);
+          showMsg('recover-msg', VibeLang.srv(res, VibeLang.t('ac.reg.sent')), false);
           $('recover-code-wrap').style.display = 'block';
         } else {
-          showMsg('recover-msg', (res && res.error) || VibeLang.t('ac.rec.sendFail'), true);
+          showMsg('recover-msg', VibeLang.srv(res, VibeLang.t('ac.rec.sendFail')), true);
         }
       })
       .catch(function (err) {
@@ -275,9 +275,9 @@
       .callTool('vibe_recover_verify', { email: email, code: code })
       .then(function (res) {
         if (res && res.ok) {
-          showMsg('recover-verify-msg', res.message || VibeLang.t('ac.rec.keySent'), false);
+          showMsg('recover-verify-msg', VibeLang.srv(res, VibeLang.t('ac.rec.keySent')), false);
         } else {
-          showMsg('recover-verify-msg', (res && res.error) || VibeLang.t('ac.rec.fail'), true);
+          showMsg('recover-verify-msg', VibeLang.srv(res, VibeLang.t('ac.rec.fail')), true);
         }
       })
       .catch(function (err) {
@@ -311,7 +311,7 @@
           showMsg('verify-msg', VibeLang.t('ac.vf.ok'), false);
           showAccountView();
         } else {
-          var err = (res && res.error) || VibeLang.t('ac.rec.fail');
+          var err = VibeLang.srv(res, VibeLang.t('ac.rec.fail'));
           showMsg('verify-msg', err, true);
           if (err.indexOf('already registered') !== -1) {
             $('have-key-toggle').style.display = 'inline-block';
@@ -338,9 +338,9 @@
       .callTool('vibe_register', { email: state.email })
       .then(function (res) {
         if (res && res.ok) {
-          showMsg('verify-msg', res.message || VibeLang.t('ac.vf.resent'), false);
+          showMsg('verify-msg', VibeLang.srv(res, VibeLang.t('ac.vf.resent')), false);
         } else {
-          showMsg('verify-msg', (res && res.error) || VibeLang.t('ac.vf.resendFail'), true);
+          showMsg('verify-msg', VibeLang.srv(res, VibeLang.t('ac.vf.resendFail')), true);
         }
       })
       .catch(function (err) {
@@ -463,7 +463,7 @@
         if (res && res.ok) {
           renderBalance(res);
         } else {
-          var err = (res && res.error) || VibeLang.t('ac.acc.loadFail');
+          var err = VibeLang.srv(res, VibeLang.t('ac.acc.loadFail'));
           if (view) {
             view.innerHTML = '<div class="msg err">' + escHtml(err) + '</div>';
           }
@@ -471,7 +471,9 @@
       })
       .catch(function (err) {
         if (view) {
-          view.innerHTML = '<div class="msg err">Network error: ' + escHtml(err.message || err) + '</div>';
+          // 2026-09-12: 裸英文前缀 → i18n (err.message 是浏览器/网络层的英文, 保留原样)
+          view.innerHTML = '<div class="msg err">' + escHtml(VibeLang.t('ac.neterr')) + ' ' +
+            escHtml(err.message || err) + '</div>';
         }
       });
   }
@@ -592,7 +594,7 @@
           .then(function (r) { return (r && r.data) || r || {}; })
           .then(function (d) {
             if (d && d.ok === false) {
-              setMsg('cur-msg', d.error || VibeLang.t('ac.cur.fail'), true);
+              setMsg('cur-msg', VibeLang.srv(d, VibeLang.t('ac.cur.fail')), true);
               return;
             }
             setMsg('cur-msg', VibeLang.t('ac.cur.ok') + String(d.settlement_currency || '').toUpperCase(), false);
@@ -698,7 +700,7 @@
           sessionStorage.setItem('vibedollar_plan', state.plan); // 供 upgrade-success.html 展示
           window.location.href = data.url;
         } else {
-          showMsg('pay-msg', (data && data.error) || VibeLang.t('ac.pay.checkoutFail'), true);
+          showMsg('pay-msg', VibeLang.srv(data, VibeLang.t('ac.pay.checkoutFail')), true);
         }
       })
       .catch(function (err) {
@@ -754,7 +756,7 @@
           renderQr(data.code_url);
           startPolling(data.out_trade_no);
         } else {
-          showMsg('pay-msg', (data && data.error) || VibeLang.t('ac.pay.orderFail'), true);
+          showMsg('pay-msg', VibeLang.srv(data, VibeLang.t('ac.pay.orderFail')), true);
         }
       })
       .catch(function (err) {
@@ -851,7 +853,7 @@
           renderQr(data.code_url);
           startPolling(data.out_trade_no);
         } else {
-          showMsg('pay-msg', (data && data.error) || VibeLang.t('ac.pay.orderFail'), true);
+          showMsg('pay-msg', VibeLang.srv(data, VibeLang.t('ac.pay.orderFail')), true);
         }
       })
       .catch(function (err) {
@@ -902,7 +904,7 @@
           sessionStorage.setItem('vibedollar_plan', 'topup'); // 供 upgrade-success.html 展示
           window.location.href = data.url;
         } else {
-          showMsg('pay-msg', (data && data.error) || VibeLang.t('ac.pay.checkoutFail'), true);
+          showMsg('pay-msg', VibeLang.srv(data, VibeLang.t('ac.pay.checkoutFail')), true);
         }
       })
       .catch(function (err) {
@@ -964,7 +966,8 @@
         correctLevel: window.QRCode.CorrectLevel.M,
       });
     } catch (e) {
-      area.innerHTML = '<div class="msg err">Failed to render QR code: ' + escHtml(e.message || e) + '</div>';
+      area.innerHTML = '<div class="msg err">' + escHtml(VibeLang.t('ac.qrFail')) + ' ' +
+        escHtml(e.message || e) + '</div>';
     }
   }
 
@@ -1033,7 +1036,7 @@
           if (isWelcomeClaimed) {
             showMsg('pay-msg', VibeLang.t('ac.pay.wcUsed'), true);
           } else {
-            showMsg('pay-msg', VibeLang.t('ac.pay.errPrefix') + escHtml(data.error), true);
+            showMsg('pay-msg', VibeLang.t('ac.pay.errPrefix') + ' ' + escHtml(VibeLang.srv(data, '')), true);
           }
           loadBalance();
           return;
