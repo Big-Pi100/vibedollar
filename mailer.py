@@ -40,17 +40,55 @@ MAIL_PROXY_TIMEOUT_SECONDS = 15     # 代理 HTTP 连接/收发超时, 防止卡
 # 代理模式复用连接 (懒加载; 测试可 monkeypatch _get_http_client 注入 MockTransport 客户端)
 _proxy_http_client: httpx.Client | None = None
 
+# 2026-09-12 修复 (通知邮件从未送达的事故): 兜底加载 .env —— 原实现只读进程环境变量,
+# 而只有配了 `EnvironmentFile=/opt/vibedollar/.env` 的服务 (mcp-server) 才有 SMTP_*;
+# v3-backend (跑每日"候选积压通知") 没配 → 每天都是 "mailer 未配置 ... 跳过发送",
+# 通知台账 notification_log 恒 0 行, 而日志只有一行警告, 没人发现。
+# 现在: 取不到配置时读 .env 补齐 (不覆盖已有环境变量); 路径可用 VIBEDOLLAR_ENV_FILE 覆盖。
+_ENV_LOADED = False
+
+
+def _load_env_file() -> None:
+    """把仓库 .env 里的键值补进 os.environ (仅补齐缺失项; 幂等, 失败静默)。"""
+    global _ENV_LOADED
+    if _ENV_LOADED:
+        return
+    _ENV_LOADED = True
+    path = os.getenv("VIBEDOLLAR_ENV_FILE") or "/opt/vibedollar/.env"
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k = k.strip()
+                # 只补齐缺失项; 已有环境变量优先 (systemd EnvironmentFile 仍是最权威来源)
+                if k and k not in os.environ:
+                    os.environ[k] = v.strip().strip('"').strip("'")
+    except Exception:  # noqa: BLE001 — 读不到 .env 不影响"环境变量已配好"的场景
+        pass
+
+
+def _env(key: str) -> str:
+    """读配置: 先环境变量, 缺了才尝试 .env 兜底。"""
+    v = (os.getenv(key) or "").strip()
+    if v:
+        return v
+    _load_env_file()
+    return (os.getenv(key) or "").strip()
+
 
 def _smtp_config() -> dict:
-    """从环境变量读取 SMTP 配置 (不含真实凭据硬编码)。"""
-    host = (os.getenv("SMTP_HOST") or "").strip()
+    """从环境变量读取 SMTP 配置 (不含真实凭据硬编码); 缺失时回退 .env。"""
+    host = _env("SMTP_HOST")
     try:
-        port = int(os.getenv("SMTP_PORT") or "465")
+        port = int(_env("SMTP_PORT") or "465")
     except (TypeError, ValueError):
         port = 465
-    user = (os.getenv("SMTP_USER") or "").strip()
-    password = os.getenv("SMTP_PASS") or ""
-    mail_from = (os.getenv("MAIL_FROM") or "").strip() or user
+    user = _env("SMTP_USER")
+    password = _env("SMTP_PASS")
+    mail_from = _env("MAIL_FROM") or user
     return {
         "host": host,
         "port": port,
@@ -79,9 +117,9 @@ def _connect_smtp(cfg: dict) -> smtplib.SMTP:
 
 
 def _proxy_config() -> dict:
-    """从环境变量读取发信代理配置 (URL + token)。"""
-    url = (os.getenv("MAIL_PROXY_URL") or "").strip()
-    token = (os.getenv("MAIL_PROXY_TOKEN") or "").strip()
+    """从环境变量读取发信代理配置 (URL + token); 缺失时回退 .env。"""
+    url = _env("MAIL_PROXY_URL")
+    token = _env("MAIL_PROXY_TOKEN")
     return {"url": url, "token": token}
 
 

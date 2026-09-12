@@ -642,29 +642,28 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗�
 
 ### 3.5 优化与通知域
 
-#### `optimize_log` / `optimize_events` / `sub_optimize_log` — 优化动作台账
-`optimize_log` 约 **1,391** 行（按天×订阅）｜`optimize_events` 约 **2,526** 行（事件粒度）｜`sub_optimize_log` 约 **51** 行（换 sub 专用，**写入代码已注释**）
-| 表.字段 | 含义 |
-|---|---|
-| `date` / `api_key` / `tier` / `product` | 日期 / 账号 / 档位 / 产品 |
-| `n_new_kw` / `n_new_sub` / `n_replaced` | 新增词 / 新增 sub / 替换数 |
-| `optimize_events.outcome` / `reason` | 结果 / 原因（事件级审计） |
-| `sub_optimize_log.n_replaced_sub` | 换掉的 sub 数 |
+#### `optimize_log` / `optimize_events` — 优化动作台账（**2026-09-12 核过"还活着吗"**）
 
-- 生产者：`word_optimizer.py::_record_opt_event`、`optimizer.py::check_all_users_commitment`
-- 消费者：`commitment_guard.py::_today_opt_count`（**当日优化次数护栏**）、`mcp_server.py::vibe_sub_health`
-- 注意：`sub_optimize_log` **只建表不写**（`sub_system.py` 里的 INSERT 已注释）→ 可清
+| 表 | 实测 | 结论 |
+|---|---|---|
+| `optimize_events` | 2,739 行，max **2026-09-10 00:18**；近 7 天 **1,291 条 `auto_retire`** + 25 `optimized` + 3 `expand` + 2 `kw_regenerate` | **仍活着**：规则化的词退役/优化事件（`word_optimizer.py::_record_opt_event` 写，`mcp_server.vibe_sub_health` 读）。计划里说的"优化交给 agent"指的是**LLM 优化**（2026-09-05 后端去 LLM），规则退役仍在服务端跑 |
+| `optimize_log` | 1,483 行，max **2026-09-05 12:13**（此后无写入） | **半死**：写入方 `optimizer.check_all_users_commitment` 的 INSERT 已被注释；但 `commitment_guard._today_opt_count()` **仍在读它**做"每日优化上限"护栏 → 数据冻结 → 护栏恒为 0（等于失效）。要清需同时改这个读点 |
 
-#### `notification_log` — 新线索邮件通知去重
-约 0 行 / 16 kB · 唯一 `(api_key, sub_id, week)`
+字段（历史）：`date`/`api_key`/`tier`/`product`、`n_new_kw`/`n_new_sub`/`n_replaced`、
+`optimize_events.outcome`/`reason`。`sub_optimize_log` 已于第一轮清理（§4）。
+
+#### `notification_log` — 新线索邮件通知去重（**曾长期失效，2026-09-12 修复**）
+0 行 / 16 kB · 唯一 `(api_key, sub_id, week)`
 | 字段 | 含义 |
 |---|---|
 | `api_key` / `sub_id` | 收件账号 / 订阅 |
 | `n_leads` | 本次通知条数 |
-| `week` | 周标识（**同一订阅一周只发一次**） |
+| `week` | 去重键（**实际写的是日期** `YYYY-MM-DD` — 每天最多 1 封） |
 | `sent_at` | 发送时间 |
 
-- 生产者/消费者：`v3_scheduler.py::check_lead_notifications`（受 `api_keys.notify_leads` 控制）
+- 生产者/消费者：`v3_scheduler.py::check_lead_notifications`（每日；受 `api_keys.notify_leads` 控制，
+  门槛 `NOTIFY_MIN_LEADS=100` 条未领取候选 `status='new'`）
+- **0 行不是因为表没用，而是这个功能从未成功发过信** → 根因、证据与修复见 §4.8
 
 #### `run_log` — 运行/管线日志
 约 **154,969** 行 / 54 MB · 主键 `id`
@@ -678,16 +677,19 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗�
 - 消费者：`run_log.py::latest/recent_errors/summary`、`v3_scheduler.py::_load_last_daily`（断点续跑）、`mcp_server.py::vibe_supply_status`、`scripts/health_check*`、`scripts/ops*`
 - 生命周期：`run_log.py::cleanup`（按天清理，见代码默认窗口）
 
-#### `eval_pool` — 评估集（打分质量抽检）
-约 **3,839** 行 / 6.9 MB
-| 字段 | 含义 |
+#### `eval_pool` — 评估集（**已死，2026-09-12 核实**）
+1,071 行 / 6.9 MB；`max(ts) = **2026-08-19 16:42**`（此后无写入）、`trained` 全为 0
+
+| 字段 | 含义（历史） |
 |---|---|
 | `product` / `type` / `url` / `post_title` / `text_full` | 产品 / 类型 / 链接 / 标题 / 正文 |
 | `llm_relevant` / `llm_is_signal` / `llm_score` / `llm_reason` | LLM 判定（相关/是否信号/分数/理由） |
 | `judged_ts` / `trained` | 判定时间 / 是否已用于训练（0/1） |
 | `ts` | 入集时间 |
 
-- 生产者/消费者：`pipeline/monitoring.py::record_source_stats`（同时写 `source_health`）
+- 读写代码已于 **2026-09-09 注释**（`monitoring.py::eval_add/eval_summary` — "P3 服务端零 LLM 后死链"）
+- 唯一相关方是**离线蒸馏工具**（README: 阶段 3 `eval_pool → 规则蒸馏候选`，`vibedollar_v2/tools/distill.py`，人工审阅）→
+  **可清**（若阶段 3 要用，表可由该工具重建；1,071 行历史样本若要留先 `pg_dump`）
 
 #### `distilled_rules` / `expansion_feedback` / `recall_trace` — **已废弃（代码零引用）**
 `distilled_rules` 约 345 行（规则挖掘产物）｜`expansion_feedback` 约 178 行（扩词反馈）｜`recall_trace` 0 行（召回追踪，`monitoring.py` 注释里提到但无实现）
@@ -837,6 +839,40 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗�
 **回滚**：`psql -d vibedollar -f backup/legacy_tables_20260912_215410.sql`（恢复 4 张表）
 ＋ 从 git 历史恢复代码（commit 见 `git log --oneline | grep 词搜`）。
 
+### 4.8 事故：线索积累通知邮件**从未送达**（2026-09-12 修复）
+
+**现象**（owner 反馈）："我的几个账号从来没有收到过线索积累的通知邮件，只有注册时的邮件。"
+`notification_log` **恒 0 行** = 该功能自上线以来一次都没成功发出。
+
+**根因（两个，叠加）**：
+
+| # | 根因 | 证据 |
+|---|---|---|
+| A | **`v3-backend.service` 缺 `EnvironmentFile=/opt/vibedollar/.env`** → 跑每日通知的进程环境里没有 `SMTP_*`/`MAIL_*` → `mailer` 返回 False（"未配置"），通知被跳过 | ①journal 近 14 天 **12 次** `mailer 未配置 (缺 SMTP_HOST/USER/PASS/MAIL_FROM), 跳过发送`（**2026-08-30 01:36 → 09-12 03:58**，每天一次），涉及 `baixu1986@qq.com`（8 次，真实客户）与 `vibe_b_line@test.com`（4 次）；②进程环境实测：`v3-backend` = **0** 个 SMTP/MAIL 变量，`mcp-server` = **7** 个；③unit 审计：`mcp-server`/`internal_api`/`ops-server`/`vibedollar-creem` 都有 `EnvironmentFile`，**只有 `v3-backend` 没有**（注册邮件从 mcp-server 发，所以那封能到） |
+| B | **owner 主账号 `690861018@qq.com` 的 `notify_leads = 0`** → 循环在检查候选数之前就 `continue` 跳过 | 该账号 sub371/sub367 各有 **5,100 / 1,133** 条未领取候选（门槛 100），本该收到；`vibe_set_notify` 是**唯一**写入方，而 **app 里没有这个开关**（全仓 `site/js` 无引用）→ 是 agent 侧调用关掉的 |
+
+**修复**：
+1. `v3-backend` 加 drop-in `/etc/systemd/system/v3-backend.service.d/10-env-file.conf`
+   （`EnvironmentFile=/opt/vibedollar/.env`，不改原 unit，可单文件回滚）→ 重启后进程 SMTP/MAIL 变量 **0 → 7**；
+2. `mailer.py` 加 **`.env` 兜底**：配置取不到时读 `/opt/vibedollar/.env`（只补缺失项、不覆盖已有环境变量，
+   路径可用 `VIBEDOLLAR_ENV_FILE` 覆盖）—— 从根上防止"新服务/新 cron 忘配 EnvironmentFile → 邮件静默失效"
+   （这正是本次根因 A 的通用形态）；
+3. 通知门槛/去重保持不变（≥100 条未领取候选 + 每订阅每天 1 封 + `notify_leads` 开关）。
+
+**验证**：
+- **裸环境发信**（`env -i`，最坏情况）：`_smtp_config` 靠 `.env` 兜底拿到完整配置，
+  `send_mail(...) → True`（真发给 owner 邮箱作为验证信）；
+- **dry-run 通知链路**（把真发信函数打桩）：`{'sent': 2, 'skipped': 4, 'failed': 0}`，
+  应收到的是 `baixu1986@qq.com` 的 sub345(5,018)/sub355(5,076)；`notification_log` 在 dry-run 中
+  写入 2 行（证明写台账链路通），随后清理回 0；
+- 下次每日任务（03:00 前后）起真实发送；`v3-backend` 服务 active、日志无异常。
+
+**残留（等 owner 决定）**：
+- 主账号 `notify_leads=0` 是否打开（打开后每天最多 2 封：sub367 + sub371）；
+- 建议给 app 加"邮件提醒"开关（现在只有 agent 能改，用户自己看不到状态）；
+- 门槛 100 条：owner 的测试账号（`mr.bigpi100@qq.com`/`mr.bigpi@foxmail.com`）候选不足 100，
+  修好后也收不到 —— 属预期，非 bug。
+
 ### 4.6 清理中发现并**已修**：`backup.sh` 的 logs 模式（运维机备份曾静默失效）
 
 **症状**（实测）：运维机 `backup/logs/<date>/runlog_export.tsv` **恒为 0 字节**，
@@ -879,6 +915,8 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗�
 | 8 | ~~FTS 影子表进 PG~~ | `post_store_fts*` / `comment_store_fts*` 12 张空转（7.7 MB） | **已修**（2026-09-12 清理，§4）；代码本就在 `is_pg()` 分支不建它们 |
 | 8b | ~~`word_queue` 空转 + 行业词链已死~~ | `word_queue` 无决策读取者且 ref_count 漂移；行业三表唯一消费方 2026-08-28 `if False` | **已修**（2026-09-12 第二轮清理：4 表 DROP + 6 处代码去掉引用 + 停 verify_mapping 周 cron，§0.2/§4.7） |
 | 8c | **"停用但未删"是本次两轮的共同模式** | 两轮清理的对象都是"代码里 `if False`/已停调、但表和数据还在"——它们不会被死表扫描发现（静态扫描看到 SQL 引用就算"活"） | 建议：停用功能时**同时**处理数据侧（删表或标注 `_deprecated_`），别只注释调用点；本仓已有两处先例（`post_driven_match`、词搜腿） |
+| 12 | **服务环境不对称 → 功能静默失效**（通知邮件事故） | 5 个 systemd unit 里只有 `v3-backend` 缺 `EnvironmentFile=/opt/vibedollar/.env` → 它的 `mailer` 恒 False，通知邮件两周 12 次静默失败（§4.8） | **已修**（drop-in 补 EnvironmentFile + `mailer.py` 加 `.env` 兜底）；**通用建议**：新增/迁移服务时用 `systemctl cat` 对比同类 unit 的 Environment(File)，别默认"另一个服务能跑我也能" |
+| 13 | **开关只有 agent 能改，用户看不见状态** | `api_keys.notify_leads` 唯一写入方是 MCP 工具 `vibe_set_notify`，app 无 UI；owner 主账号被关成 0 且自己不知情（§4.8） | 建议 app 设置区加"邮件提醒"开关（显示当前状态 + 可改）；或至少在诊断报告里暴露该字段 |
 | 9 | **superuser 独有表对应用不可见（审计盲区）** | 本次漏掉 `lead_pool_bak_20260827`（70,205 行 / 25 MB，postgres 属主，应用角色无权限）—— 应用视角 `information_schema` 看不到 | 用 `sudo -u postgres psql -d vibedollar -c '\dt'` 复核；建议**不要再以 superuser 建业务备份表**（或建完即导出+删除） |
 | 10 | ~~`scripts/ops/backup.sh` logs 模式已失效~~ | 曾按 SQLite 空壳取 `run_log` → 导出恒为空（0 字节卡在 09-06），错误被 `> /dev/null 2>&1` 吞掉 | **已修**（2026-09-12：`export_runlog.py` 走 PG + 去掉静默重定向 + data 模式不再对空壳报 ✅；运维机实跑 11,860 行，§4.6） |
 | 11 | **无 `ANALYZE` 维护** | 多张 `reltuples = -1`（30 张清理后仍有多张），行数为估计值 | 定期 `ANALYZE`（可由 `run_daily` 顺带），让巡检/报表数字可靠 |
