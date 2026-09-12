@@ -23,6 +23,8 @@
 *.xml  text eol=lf
 *.txt  text eol=lf
 .gitattributes text eol=lf
+# git 钩子没有扩展名, 但她是 shell 脚本: CRLF 会让 shebang 失效 (Windows 上尤其)
+scripts/githooks/* text eol=lf
 
 *.woff2 binary
 *.woff  binary

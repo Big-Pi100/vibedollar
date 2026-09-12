@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""本地"预推检查" —— 把 CI 会跑的检查在本地跑一遍, 红了就别 push。
+
+为什么需要 (2026-09-12 owner 反馈): 每次 push 都会触发 GitHub Actions 并**发邮件**,
+而我当天因为"没在本地跑完 CI 的检查就推"造成两次失败邮件 (资产 md5 行尾 / deploy.yml
+引用了已删除脚本)。这个脚本让"红 push"在本地就被挡住。
+
+覆盖 (与 .github/workflows/deploy.yml 的步骤一一对应):
+  1. 工作流 YAML 可解析
+  2. deploy.yml 引用的脚本都存在        scripts/check_deploy_refs.py
+  3. 资产版本号 (?v= 与内容一致)         scripts/check_asset_versions.py
+  4. CSP 不变式 (无内联 script/style)    scripts/csp_audit.py
+  5. 首页完整性断言 (产品 landing 未被覆盖)
+  6. UI 约定 (7 条)                      scripts/check_ui_conventions.py
+  7. 部署脚本 py_compile (CI 的同一份清单)
+  8. 站点生成后内容不变 (CI 用生成结果部署)
+
+用法:
+    python scripts/prepush_check.py            # 全跑; 任一失败退出码 1
+    python scripts/prepush_check.py --fast     # 跳过第 8 项 (站点生成较慢)
+"""
+from __future__ import annotations
+
+import argparse
+import glob
+import os
+import pathlib
+import subprocess
+import sys
+
+# Windows 控制台是 GBK: 自己输出与被捕获的子进程输出都按 UTF-8 处理, 否则中文直接崩
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:  # noqa: BLE001
+    pass
+ENV = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+PY = sys.executable
+results: list[tuple[bool, str, str]] = []
+
+
+def run(cmd: list[str], shell_cmd: str | None = None, timeout: int = 300) -> tuple[int, str]:
+    r = subprocess.run(shell_cmd or cmd, cwd=str(ROOT), shell=bool(shell_cmd), env=ENV,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       timeout=timeout)
+    return r.returncode, ((r.stdout or "") + (r.stderr or "")).strip()
+
+
+def record(ok: bool, name: str, detail: str = "") -> None:
+    results.append((ok, name, detail))
+    print(f"  [{'PASS' if ok else 'FAIL'}] {name}" + (f" — {detail[:200]}" if detail else ""))
+
+
+def c1_yaml() -> None:
+    bad = []
+    for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        rc, out = run([PY, "-c", f"import yaml;yaml.safe_load(open(r'{wf}',encoding='utf-8'))"])
+        if rc != 0:
+            bad.append(f"{wf.name}: {out.splitlines()[-1] if out else '?'}")
+    record(not bad, "工作流 YAML 可解析", "; ".join(bad) if bad else f"{(ROOT/'.github'/'workflows')}")
+
+
+def c2_refs() -> None:
+    rc, out = run([PY, str(ROOT / "scripts" / "check_deploy_refs.py")])
+    record(rc == 0, "deploy.yml 引用都存在", out.replace("\n", " | "))
+
+
+def c3_assets() -> None:
+    rc, out = run([PY, str(ROOT / "scripts" / "check_asset_versions.py")])
+    record(rc == 0, "资产版本号 ?v= 一致", out.splitlines()[-1] if out else "")
+
+
+def c4_csp() -> None:
+    p = ROOT / "scripts" / "csp_audit.py"
+    if not p.exists():
+        record(False, "CSP 不变式", "缺 scripts/csp_audit.py")
+        return
+    rc, out = run([PY, str(p)])
+    record(rc == 0, "CSP 不变式 (无内联 script/style)", out.splitlines()[-1] if out else "")
+
+
+def c5_home() -> None:
+    h = (ROOT / "site" / "index.html").read_text(encoding="utf-8", errors="replace")
+    checks = [('data-i18n="hero.h1a"', True), ('class="pitch-h"', True),
+              ("/js/i18n-home.js", True), ("Indie Hacker Revenue", False)]
+    bad = [pat for pat, want in checks if (pat in h) != want]
+    record(not bad, "首页完整性 (产品 landing 未被覆盖)",
+           ("缺/多: " + ", ".join(bad)) if bad else "4 条断言通过")
+
+
+def c6_ui() -> None:
+    p = ROOT / "scripts" / "check_ui_conventions.py"
+    if not p.exists():
+        record(True, "UI 约定", "(跳过: 脚本不存在)")
+        return
+    rc, out = run([PY, str(p)])
+    record(rc == 0, "UI 约定 (7 条)", out.splitlines()[-1] if out else "")
+
+
+def c7_pycompile() -> None:
+    files: list[str] = []
+    files += [str(p) for p in (ROOT / "case_sources").glob("*.py")]
+    files += [str(p) for p in (ROOT / "case_sources" / "material").glob("*.py")]
+    files += [str(p) for p in (ROOT / "scripts" / "ops").glob("*.py")]
+    for rel in ("scripts/backfill_sub_domain.py", "scripts/outreach_mail.py",
+                "scripts/email_screen_cases.py", "scripts/gen_blog_index.py",
+                "scripts/content_publisher.py", "pipeline/geo_site_generator.py"):
+        p = ROOT / rel
+        if p.exists():
+            files.append(str(p))
+    rc, out = run([PY, "-m", "py_compile"] + files)
+    missing = [f for f in files if "No such file" in out and pathlib.Path(f).name in out]
+    record(rc == 0 and not missing, f"py_compile ({len(files)} 个文件)",
+           out.splitlines()[-1] if out else "全部通过")
+
+
+def _site_diff() -> set[str]:
+    rc, out = run(["git", "diff", "--numstat", "--", "site"])
+    files = set()
+    for ln in out.splitlines():
+        parts = ln.split("\t")
+        if len(parts) == 3 and parts[2].strip():
+            files.add(parts[2].strip())
+    return files
+
+
+def c8_regen() -> None:
+    """CI 用生成结果部署 → 生成后**已提交内容**必须不变。
+       注意: 只关心"生成导致的"差异 —— 本地未提交的改动本来就不会被 push, 不该拦。"""
+    before = _site_diff()
+    gen_bad = []
+    for argv, label in ((["bash", "-lc", "PYTHONPATH=. python3 pipeline/geo_site_generator.py"], "站点生成"),
+                        (["bash", "-lc", "python3 scripts/gen_blog_index.py --site-dir site"], "blog 目录页")):
+        rc, out = run(argv, timeout=600)
+        if rc != 0:
+            gen_bad.append(f"{label} 失败: {out.splitlines()[-1] if out else '?'}")
+    if gen_bad:
+        record(False, "站点生成", "; ".join(gen_bad))
+        return
+    new = sorted(_site_diff() - before)
+    record(not new, "站点生成后内容不变",
+           ("生成结果与仓库不同 (需把生成结果一起提交): " + ", ".join(new[:6])) if new
+           else "生成结果与仓库一致 (CI 部署 = 仓库内容)")
+
+
+CHECKS = {"1": c1_yaml, "2": c2_refs, "3": c3_assets, "4": c4_csp,
+          "5": c5_home, "6": c6_ui, "7": c7_pycompile, "8": c8_regen}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--fast", action="store_true", help="跳过站点生成 (第 8 项)")
+    ap.add_argument("--only", help="只跑指定项, 逗号分隔 (如 --only 3,8), 用于调试")
+    a = ap.parse_args()
+    print("=== 本地预推检查 (等价于 CI) ===")
+    if a.only:
+        for k in a.only.split(","):
+            k = k.strip()
+            if k not in CHECKS:
+                print(f"  未知检查项: {k} (可选 1-8)")
+                return 2
+            CHECKS[k]()
+    else:
+        c1_yaml(); c2_refs(); c3_assets(); c4_csp(); c5_home(); c6_ui(); c7_pycompile()
+        if not a.fast:
+            c8_regen()
+    fails = [r for r in results if not r[0]]
+    print(f"\n=== {len(results) - len(fails)}/{len(results)} 通过 ===")
+    if fails:
+        print("失败项 (修好再 push —— 每次 push 都会触发 CI 并发邮件):")
+        for _, n, d in fails:
+            print(f"  - {n}: {d[:160]}")
+        return 1
+    print("全部通过 — 可以 push")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

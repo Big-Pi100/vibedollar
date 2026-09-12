@@ -437,3 +437,49 @@ py_compile 列表 / tar 打包列表）→ CI 每次都挂，报错形态还看�
 
 > 通用教训：**守门脚本必须按"事故的真实形态"设计，并用反证证明它会失败** —— 否则它只是一段
 > 让人安心的死代码（本项目已经出现两次假通过：资产版本号那次、这次）。
+
+### 12.2 本地预推检查 + pre-push 钩子：把"红 push"挡在本地（2026-09-12）
+
+**触发**：owner 指出「CI 你 push 就会有邮件通知」—— 每次 push 都拉一次 GitHub Actions 并给他
+发一封邮件，而当天我因为"没在本地跑完 CI 的检查就推"造成**两次**失败邮件（12 与 12.1）。
+邮件是 owner 的注意力成本，不能靠"下次注意"。
+
+**做法**：`scripts/prepush_check.py` —— 把 CI 会跑的检查在本地按同一份清单跑一遍，任一失败退出码 1。
+
+| # | 检查 | 对应 CI 步骤 | 复用的守门脚本 |
+|---|---|---|---|
+| 1 | 工作流 YAML 可解析 | 全部 | `yaml.safe_load` |
+| 2 | deploy.yml 引用的脚本都存在 | 部署前 | `scripts/check_deploy_refs.py` |
+| 3 | 资产版本号 `?v=` 与内容一致 | 资产 md5 | `scripts/check_asset_versions.py` |
+| 4 | CSP 不变式（无内联 script/style/事件） | CSP 审计 | `scripts/csp_audit.py` |
+| 5 | 首页完整性断言（产品 landing 未被覆盖） | 首页断言 | 同 CI 的 4 条 |
+| 6 | UI 约定 R1–R7 | 无（本地新增） | `scripts/check_ui_conventions.py` |
+| 7 | 部署脚本 py_compile（32 个文件） | py_compile | 同 CI 的同一份清单 |
+| 8 | 站点生成后**已提交内容**不变 | rsync 前的生成 | geo_site_generator + gen_blog_index |
+
+用法：`python scripts/prepush_check.py`（全跑，约 1 分钟）；`--fast` 跳过第 8 项；
+`--only 3,8` 单跑（调试守门用）。
+
+**钩子**：`scripts/githooks/pre-push`（`.gitattributes` 里按 LF 钉死），启用一次即可：
+
+```
+git config core.hooksPath scripts/githooks
+```
+
+钩子跑的是**快速档**（`--fast`，第 1–7 项，跳过站点生成），失败即 exit 1 → push 被 git 拒绝。
+**为什么钩子不跑第 8 项**：它要跑站点生成，会**改写工作区**、且要几十秒 —— push 时动开发者的工作区
+是意外行为；而两次真实事故（12 与 12.1）都在快速档覆盖范围内。第 8 项留给手动全量跑与 CI 兜底。
+钩子**不是替代 CI**，只是让"能一秒发现的低级错误"不要花 owner 一封邮件。
+
+**第 8 项的判据写错过一次**：初版直接看 `git diff --numstat -- site`，把"我本地未提交的改动"
+也算成差异 —— 而未提交的改动根本不会被 push，那个告警是假阳性（标签还写成"生成结果与仓库不同"，
+误导）。改成只报**由生成导致**的差异：先记下生成前的 diff 集合，生成后取差集，
+`after - before` 才是真差异（= 已提交的内容与生成结果不一致）。
+
+**反证（两个方向都做了，都过）**：
+- 假阳性方向：只改本地未提交的 `site/*` → 第 8 项 PASS（不该拦）；
+- 真阳性方向：把一行注释**暂存**进生成产物 `site/sitemap.xml`（模拟"已提交但忘了重新生成"）→
+  第 8 项 FAIL 并点名 `site/sitemap.xml`，`git restore --staged` + `git checkout` 还原后恢复 PASS。
+- 整体：往 CSS 里加注释但不 bump `?v=` → 6/8 通过、exit 1（资产版本号 + 站点生成同时报），
+  还原后 8/8。**证明这个钩子真的会拦，而不是"看起来在跑"** —— 该状态下快速档同样失败（第 3 项），
+  所以钩子这一层也拦得住。

@@ -1,0 +1,41 @@
+#!/bin/sh
+# pre-push 钩子 (2026-09-12) —— push 前跑一遍"等价于 CI"的本地检查。
+#
+# 为什么: 每次 push 都会触发 GitHub Actions 并给 owner 发邮件; 本地不跑就推 =
+# 用自己的疏忽给 owner 发失败通知 (2026-09-12 一天内发生了两次)。
+#
+# 启用 (每台机器一次):
+#     git config core.hooksPath scripts/githooks
+# 临时跳过 (只在明确知道后果时用):
+#     git push --no-verify
+#
+# 实现上只做一件事: 调 scripts/prepush_check.py --fast。
+# 为什么钩子里用 --fast: 第 8 项要跑站点生成, 会**改写工作区**、且要几十秒 ——
+#   钩子不该在 push 时动我的工作区。两次真实 CI 事故 (deploy.yml 引用已删除脚本 /
+#   资产 md5 行尾) 都在快速档的 1-7 项里, 所以快速档足够拦住"红 push"。
+#   需要全量 (含站点生成) 时手动跑: python scripts/prepush_check.py
+# 若 python 不可用则放行 (不能让钩子本身成为阻碍), 但会打印警告。
+if command -v python >/dev/null 2>&1; then
+  PY=python
+elif command -v python3 >/dev/null 2>&1; then
+  PY=python3
+else
+  echo "[pre-push] 找不到 python — 跳过本地预推检查 (CI 仍会跑)"
+  exit 0
+fi
+
+# 仅当本次推送真的带了提交时才检查 (删除远端分支之类不需要)
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$local_sha" = "0000000000000000000000000000000000000000" ]; then
+    exit 0
+  fi
+  break
+done
+
+echo "[pre-push] 本地预推检查 (快速档, 跳过站点生成; 全量: python scripts/prepush_check.py)"
+echo "[pre-push] 跳过本次检查: git push --no-verify"
+"$PY" "$(git rev-parse --show-toplevel)/scripts/prepush_check.py" --fast || {
+  echo "[pre-push] 本地检查未通过 — 已阻止 push (每次 push 都会触发 CI 并发邮件)"
+  exit 1
+}
+exit 0
