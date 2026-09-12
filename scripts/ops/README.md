@@ -42,14 +42,23 @@
 line 8: syntax error near unexpected token `$'do\r''
 ```
 
-规则：**任何 `scp` 上去的脚本，安装前先归一化并通过语法检查**：
+规则：**归一化要在开发机做（生成 LF 副本再传），传完必须核对 md5**。
 
 ```bash
-sed -i 's/\r$//' /tmp/xxx.sh && bash -n /tmp/xxx.sh && install -m 755 /tmp/xxx.sh <目标>
+# ① 开发机: 生成 LF 副本 (WSL / git-bash 里跑)
+sed 's/\r$//' scripts/ops/rotate.sh > /tmp/rotate.lf.sh && bash -n /tmp/rotate.lf.sh
+# ② 传 + 核对 md5 (本地 LF 副本 vs 远端)
+scp /tmp/rotate.lf.sh vibedollar-ops:/tmp/rotate.sh
+ssh vibedollar-ops 'md5sum /tmp/rotate.sh'   # 必须与本地 md5 一致, 再 install
 ```
 
-`deploy_to_ops.sh` 已把这步做进流程（②阶段自动归一化，并打印"源里哪些文件是 CRLF"，
-让仓库卫生问题保持可见）；手工部署时别忘。
+⚠️ **别在 ssh 命令行里带反斜杠模式**（2026-09-12 实测被咬）：从 PowerShell 传
+`ssh host 'sed -i "s/\r$//" f'` 时，反斜杠被吞成 `s/r$//` → **把每行末尾的 `r` 删掉**
+（`cd /opt/vibedollar` 静默变成 `cd /opt/vibedolla`）。远端 `bash -n` 只报"目录不存在"，
+看着像路径问题，其实是文件被改坏。**md5 双端一致才是唯一可靠判据**。
+
+`deploy_to_ops.sh` 已把这套做进流程（②阶段在暂存目录里归一化，且 md5 是对**归一化后的
+暂存版**比对，并打印"源里哪些文件是 CRLF"，让仓库卫生问题保持可见）。
 
 ## 访问现状（2026-09-12 实测）
 
