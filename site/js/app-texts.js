@@ -207,6 +207,7 @@ window.VibeLangTexts = {
 
   // ── 2026-09-11 接入引导 (D3: 装 skill + 填好 key 的 MCP 配置) ──
   'on.title': { zh: "接入你的 agent", en: "connect your agent" },
+  'on.once': { zh: "只需配置一次", en: "one-time setup" },
   'on.cfgBtn': { zh: "复制 MCP 配置", en: "Copy MCP config" },
   'on.keyBtn': { zh: "复制 Key", en: "Copy key" },
   'on.step1a': { zh: "① 装上 ", en: "① Install " },

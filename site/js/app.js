@@ -2266,6 +2266,32 @@
       '<div class="on-line">' + esc(T('on.step2')) + '</div>' +
       '<pre class="on-pre" id="onCfgPre">' + esc(onboardCfgJson()) + '</pre>' +
       '<div class="on-line on-dim">' + esc(T('on.hint')) + '</div>';
+    onboardSetOpen(onboardDefaultOpen(), true);
+  }
+
+  // ── 2026-09-12 owner: 接入引导是一次性配置 → 挪到侧栏最下方 + 可折叠 ──
+  // 默认策略: 还没有任何订阅时**展开**(第一次来的人需要它), 已有订阅则**收起**;
+  // 用户手动点过就按 localStorage 记住的选择走 (不再被默认值覆盖)。
+  var ONBOARD_KEY = 'vibe-onboard-open';
+  function onboardStored() {
+    try {
+      var v = localStorage.getItem(ONBOARD_KEY);
+      return v === '1' ? true : (v === '0' ? false : null);
+    } catch (e) { return null; }
+  }
+  function onboardDefaultOpen() {
+    var s = onboardStored();
+    if (s !== null) return s;
+    var n = (state.subs || []).length;                        // 有订阅 = 已配好, 收起
+    return n === 0;
+  }
+  function onboardSetOpen(open, persist) {
+    var card = $('onboardCard'), panel = $('onboardPanel'), btn = $('onboardToggle');
+    if (!card || !panel || !btn) return;
+    card.classList.toggle('open', !!open);
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    panel.hidden = !open;
+    if (persist) { try { localStorage.setItem(ONBOARD_KEY, open ? '1' : '0'); } catch (e) {} }
   }
   function onboardCopy(what) {
     var txt = what === 'key' ? String(state.apiKey || '') : onboardCfgJson();
@@ -2877,6 +2903,12 @@
     if (oc) oc.addEventListener('click', function () { onboardCopy('cfg'); });
     var ok2 = $('onboardCopyKey');
     if (ok2) ok2.addEventListener('click', function () { onboardCopy('key'); });
+    // 2026-09-12: 折叠开关 (点一次记住选择)
+    var ot = $('onboardToggle');
+    if (ot) ot.addEventListener('click', function () {
+      var card = $('onboardCard');
+      onboardSetOpen(!(card && card.classList.contains('open')), true);
+    });
     var sn = $('sideNew');
     if (sn) sn.addEventListener('click', function () {
       backToSubs();

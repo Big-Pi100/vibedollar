@@ -9,7 +9,7 @@
 <meta name="referrer" content="no-referrer">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="stylesheet" href="/css/vibe.css?v=20260912c">
-<link rel="stylesheet" href="/css/page-app.css?v=20260912g">
+<link rel="stylesheet" href="/css/page-app.css?v=20260912h">
 <link rel="stylesheet" href="/css/utilities.css?v=20260911h">
 </head>
 <body>
@@ -45,17 +45,6 @@
     <div class="side-card u-display-none" id="sideMain">
       <p class="side-eyebrow t-mono" id="sideEyebrow">your subscriptions</p>
       <div class="side-stats" id="sideStats"></div>
-      <!-- 接入引导 (2026-09-11: app 端提供数据 UI + 人工调整, 分析交给你的 agent) -->
-      <div class="side-onboard" id="onboardCard">
-        <div class="side-onboard-hd">
-          <span class="t-mono" id="onboardTitle" data-i18n="on.title">connect your agent</span>
-        </div>
-        <div class="side-onboard-body" id="onboardBody"></div>
-        <div class="row u-margin-top-8px">
-          <button class="btn ghost sm" id="onboardCopyCfg" data-i18n="on.cfgBtn">Copy MCP config</button>
-          <button class="btn ghost sm" id="onboardCopyKey" data-i18n="on.keyBtn">Copy key</button>
-        </div>
-      </div>
       <div class="side-subnav" id="subList"></div>
       <!-- 健康仪表入口 (2026-09-08 F1: 承诺交付管理) -->
       <button class="side-healthbtn" id="sideHealth" title="Subscription health — delivery commitment">
@@ -65,6 +54,22 @@
       <div class="side-actions">
         <button class="btn sm u-width-100pct" id="sideNew">＋ New subscription</button>
         <button class="btn ghost sm u-width-100pct" id="sideLogout">Sign out</button>
+      </div>
+      <!-- 接入引导 (2026-09-12 owner: 一次性配置 → 挪到侧栏最下方, 可折叠, 默认收起) -->
+      <div class="side-onboard" id="onboardCard">
+        <button class="side-onboard-hd" id="onboardToggle" type="button"
+                aria-expanded="false" aria-controls="onboardPanel">
+          <span class="t-mono" id="onboardTitle" data-i18n="on.title">connect your agent</span>
+          <span class="once" data-i18n="on.once">one-time setup</span>
+          <span class="chev" aria-hidden="true">⌄</span>
+        </button>
+        <div class="side-onboard-panel" id="onboardPanel" hidden>
+          <div class="side-onboard-body" id="onboardBody"></div>
+          <div class="row u-margin-top-8px">
+            <button class="btn ghost sm" id="onboardCopyCfg" data-i18n="on.cfgBtn">Copy MCP config</button>
+            <button class="btn ghost sm" id="onboardCopyKey" data-i18n="on.keyBtn">Copy key</button>
+          </div>
+        </div>
       </div>
     </div>
   </aside>
@@ -270,11 +275,11 @@
   </div>
 </div>
 
-<script src="/js/app-texts.js?v=20260912g"></script>
+<script src="/js/app-texts.js?v=20260912h"></script>
 <script src="/js/lang.js?v=20260910"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830d"></script>
-<script src="/js/app.js?v=20260912j"></script>
+<script src="/js/app.js?v=20260912k"></script>
 <script src="/js/app-inline1.js?v=20260911c"></script>
 </body>
 </html>
