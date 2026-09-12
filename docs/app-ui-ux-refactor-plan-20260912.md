@@ -551,10 +551,75 @@ git config core.hooksPath scripts/githooks
 | 线上 blob 对账 | ✅ `app.html` `1776efa0…` / `app.js` `a2e5ca9b…` / `app-texts.js` `250c5b0f…` / `page-app.css` `2df9b2bb…` 四件与 git HEAD blob md5 MATCH |
 | 版本 | `page-app.css ?v=20260912i`、`app.js ?v=20260912q`、`app-texts.js ?v=20260912m`（CI 已部署） |
 
-### 13.5 残留
+### 13.5 残留与**一处判断更正**
 
-1. `vibe_sub_list_update(mode=list)` 的返回**只有 `{sub,status}`** —— 没有 `pull_state`/`pull_posts`，
-   所以合并表的状态列实际只会出现"库内可搜/排队中"；`sfStatusTxt` 里 fetching/fetched/failed
-   三个分支目前是死支（要显示取货进度得先让服务端在 list 模式回传这两个字段）。
+1. ~~`vibe_sub_list_update(mode=list)` 的返回只有 `{sub,status}`，没有 `pull_state`/`pull_posts`，
+   要显示取货进度得先让服务端补字段~~ → **上一轮这里是误判，本轮核实并更正**：
+   服务端**本来就回传**取货进度（`mcp_server.py` 3437–3458 行）：
+   `pull_state ∈ queued/fetching/fetched/failed` + `pull_posts`/`pull_comments`/`pull_err`
+   + `pull_queued_at/pull_since/pull_done_at`。**只是仅对 `status=needs_pull` 的 sub 生成**
+   （`in_pool` 的 sub 提前返回 `{sub,status}` —— 因为"库内可搜"就是终态，没有进度可言）。
+
+   **为什么线上看着只有两态**：owner 那份清单里 5 个 sub **全是 `in_pool`**；而且全库当前
+   **零个 `needs_pull`**（所有清单内 sub 都在 `sub_monitor` 池内）→ 取货态分支根本没机会触发。
+   见 §13.6 的白盒验证。
+
 2. `sf.title` i18n 键已无人使用（合并后该分节标题改用 `kwmgr.subTitle`）；保留不删（无副作用）。
-3. 未列入的 12 个 sub 是否要"一键全部加回"，取决于 owner 是否想让历史命中面重新参与匹配 —— 未擅自做。
+
+---
+
+## 13.6 一键加回「未列入」+ 取货进度白盒验证（2026-09-12 晚，owner 定调"做"）
+
+### 13.6.1 先核实再动手（避免做无用功）
+
+对 owner sub 367 的 12 个"未列入" sub 逐个查 `sub_monitor` / `sub_pull_request`：
+
+```
+未列入 12 个 → **11 个已在池内**（加回即刻可搜，不触发取货）
+                仅 r/PetBoarding 不在池内（需取货）
+```
+
+→ 所以"一键加回"是一次**低成本、即时生效**的操作，不是"再拉 12 个 sub 的货"。
+
+### 13.6.2 一键加回（前端）
+
+- Sub 分节头部新增 `#sfAddStale`（`.u-display-none` 默认隐藏，**仅在有"未列入"项时出现**），
+  标签带数量：`＋ 全部加回 (12)`；
+- 点击 → `vibe_sub_list_update(subscription_id, subs=[…12 个…], mode='add')`
+  —— **一次调用 = 1 次 write**（数组批处理，不逐个占限流窗）；
+- 用服务端回传的 **`queued_for_pull`** 告知结果，不用猜：
+  `已加回 12 个 sub；其中 Q 个已入取货队列（服务器批量取货后即可搜），其余库内即刻可搜`；
+- 之后：刷新清单 + 失效词表缓存（命中统计/历史可能变化）+ 重算 pending 阻断原因。
+
+**端到端验证（在营销订阅上做，跑完还原，不碰 owner 账号）**：
+`_tools/verify_addstale_path.py` → sub 364：清单 20 → add `r/3Dprinting` → 复核
+`{'sub':'3Dprinting','status':'in_pool'}`、`queued_for_pull=[]` → remove 还原 → 20。
+**加回/移除闭环正常，状态已还原。**
+
+### 13.6.3 取货进度：白盒验证（线上零个 needs_pull，看不到真机）
+
+`_tools/check_sf_status.py`：从 `site/js/app.js` **原文**抽出 `sfStatusTxt`/`sfStatusCls`
+（不是我的复述），用 node 跑 5 种状态：
+
+| 输入 | 状态列文案 | 类 |
+|---|---|---|
+| `status=in_pool` | 库内可搜 | ok |
+| `needs_pull` + `pull_state=queued` | 排队中 | warn |
+| `needs_pull` + `pull_state=fetching` | 取货中 | warn |
+| `needs_pull` + `pull_state=fetched, pull_posts=961` | 已入库 +961 | ok |
+| `needs_pull` + `pull_state=failed` | 取货失败 | err |
+
+→ **五种全出文案**，取货进度分支不是死支；等真有 needs_pull 的 sub 进清单就会显示。
+
+### 13.6.4 验证与线上
+
+| 项 | 结果 |
+|---|---|
+| `prepush_check --only 3,6` | ✅ 资产版本 + UI 约定 R1–R7 |
+| `check_app_static.py` / `check_sf_status.py` | ✅ 标签平衡 / 分节顺序 / 无 product 前缀 / 取货态 5/5 |
+| 线上 blob 对账 | ✅ `app.html 69576418…`、`app.js de382b74…`、`app-texts.js ca9afea8…` 与 git HEAD blob md5 MATCH |
+| 版本 | `app.js ?v=20260912r`、`app-texts.js ?v=20260912n` |
+
+> **我没替你点那 12 个 sub 加回**（那是改你的生产搜索面）：按钮已经在那儿，点一下即可；
+> 命令行等价物是 `vibe_sub_list_update(subscription_id=367, subs=[…12 个…], mode='add')`。
+> 要我用 agent 侧执行也可以 —— 说一句就行。
