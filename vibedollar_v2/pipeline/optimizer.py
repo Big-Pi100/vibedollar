@@ -5,8 +5,11 @@
   - 稳态: 承诺可兑现 → 用现词/sub 池跑管线, 零扩词成本
   - 优化态: 承诺不兑现 + 活跃 + 观测充足 → LLM 基于表现生成新词 → 替换+备份
 
-表:
-  optimize_log (date, api_key, tier, product, n_new_kw, n_new_sub, n_replaced, ts)
+2026-09-12 (owner 定调「都清理」): `_conn()` 里的 optimize_log 建表已去掉 ——
+该表停写 (最后 2026-09-05 12:13) 且写入代码 (`optimize_daily` 等) 早已注释,
+表已 DROP。**原建表在此 = 每日复活点**: 现役 `check_all_users_commitment`
+(v3_scheduler run_daily) 每天经 `_conn()` 把它建回来。
+现役只剩承诺检查 (只读 product_subs/api_keys/delivered_log); 优化决策归 agent/app。
 """
 import os
 from vibedollar_v2.pipeline.db import db_conn
@@ -25,14 +28,10 @@ PRODUCT_COOLDOWN = 24 * 3600  # 同一产品优化后 24h 冷却
 
 
 def _conn():
-    conn = db_conn()
-    conn.execute("""CREATE TABLE IF NOT EXISTS optimize_log (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        date TEXT NOT NULL, api_key TEXT NOT NULL, tier TEXT,
-        product TEXT, n_new_kw INTEGER DEFAULT 0, n_new_sub INTEGER DEFAULT 0,
-        n_replaced INTEGER DEFAULT 0, ts TEXT)""")
-    conn.commit()
-    return conn
+    # 2026-09-12 (owner 定调「都清理」): optimize_log 建表去掉 —— 表已 DROP,
+    # 写入代码 (optimize_daily/optimize_sub_pool) 早已注释; 现役
+    # check_all_users_commitment 只读 product_subs/api_keys/delivered_log。
+    return db_conn()
 
 
 def _migrate_add_column(conn: sqlite3.Connection, table: str, col: str,

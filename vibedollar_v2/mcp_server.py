@@ -10,9 +10,12 @@
   误杀回收 3:   vibe_rejected(+include_body 列表去正文) / vibe_rejected_body(详情按需取) /
                   vibe_recover_lead        (2026-09-05 回收闭环; 09-06 A 首拉提速)
   数据导出 1:   vibe_export_leads (2026-09-08 客户数据导出 — delivered/rejected/new)
-  词表管理 4:   vibe_keywords / vibe_keyword_add(source manual|auto) /
-                  vibe_keyword_add_batch (批量 — 编排器/营销逐条→1 次, 限流窗友好) /
-                  vibe_keyword_remove(force 编排器停 auto)   (2026-09-05 编排器)
+  词表管理 4:   vibe_keywords / vibe_keyword_add(source manual|auto, +note) /
+                  vibe_keyword_add_batch (批量 — 编排器/营销逐条→1 次, 限流窗友好, +note) /
+                  vibe_keyword_remove(force 编排器停 auto, +note)   (2026-09-05 编排器)
+                  ↑ 2026-09-12 (owner 定调): 三个工具内部**自动**落 kw_change_log
+                    (按词变更流水: 谁/何时/哪个词/做了什么/哪一批) — 不再依赖
+                    调用方自觉调 vibe_opt_log (此前 app UI 与营销 cron 完全无记录)。
   供需口径 1:   vibe_sd_update (四段判定 — 注入评分引擎)
   健康/优化 2:  vibe_sub_health (承诺缺口纯查询) / vibe_opt_log (优化事件记录)
   来源统计 1:   vibe_subs (subreddit 命中 — 与 vibe_list_subs 区分)
@@ -356,6 +359,44 @@ def _init_db():
         added_at TEXT DEFAULT '',
         source TEXT DEFAULT 'agent',
         PRIMARY KEY (sub_id, sub))""")
+    # 2026-09-12 (owner 定调): 词级变更日志 —— 让"谁、何时、对哪个词、做了什么、
+    # 哪一批"**结构上必然**留痕, 不再依赖调用方自觉调 vibe_opt_log。
+    # 见 docs/kw-change-log-and-opt-domain-cleanup-20260912.md §2。
+    # 动因 (对账实测): 三条写词路径里两条此前完全无日志 —— app UI 手动加/停词
+    # (site/js/app.js:1328/1350 直调本文件工具) 与营销 cron 补词
+    # (sub_operator.py → mkt_keyword_seed → vibe_keyword_add_batch); 近 14 天
+    # 词表新增 5,101 vs optimize_events Σn_new_kw 2,206 (覆盖 43%), 09-10 后断流。
+    conn.execute("""CREATE TABLE IF NOT EXISTS kw_change_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts TEXT, kw TEXT NOT NULL,
+        action TEXT,                 -- add | revive | update | remove
+        via TEXT DEFAULT '',         -- 哪个工具写的 (add/add_batch/remove)
+        source TEXT DEFAULT '',      -- manual | auto
+        kw_type TEXT DEFAULT '',     -- entity/tail/competitor/comment
+        api_key TEXT DEFAULT '',     -- actor (账号)
+        sub_id INTEGER DEFAULT 0,
+        product_id INTEGER DEFAULT 0,
+        batch_id TEXT DEFAULT '',    -- 同一次调用共享 (批内可归组)
+        prev_status TEXT DEFAULT '', -- 变更前状态 ('' = 新词)
+        note TEXT DEFAULT '')""")
+    for _ix, _col in (("idx_kwcl_kw", "kw"), ("idx_kwcl_ts", "ts"),
+                      ("idx_kwcl_sub", "sub_id, ts"), ("idx_kwcl_batch", "batch_id")):
+        try:
+            conn.execute(f"CREATE INDEX IF NOT EXISTS {_ix} ON kw_change_log({_col})")
+        except Exception:  # 2026-08-25: PG 抛 psycopg2 异常非 sqlite3 — 宽捕获防逃逸
+            pass
+    # 2026-09-12: optimize_events 的现役写入方是本文件 vibe_opt_log —— 自持建表
+    # (幂等双保险; word_optimizer._ensure_opt_tables 也建, 但那条链只经现役
+    # consume_feedback 走到, 不该让 agent 的日志依赖调度存活)。
+    conn.execute("""CREATE TABLE IF NOT EXISTS optimize_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts TEXT, date TEXT, api_key TEXT DEFAULT '', tier TEXT DEFAULT '',
+        product TEXT DEFAULT '', product_id INTEGER DEFAULT 0,
+        outcome TEXT DEFAULT 'optimized',
+        reason TEXT DEFAULT '',
+        n_new_kw INTEGER DEFAULT 0, n_new_sub INTEGER DEFAULT 0,
+        n_replaced INTEGER DEFAULT 0)""")
+    conn.commit()
     conn.execute("""CREATE TABLE IF NOT EXISTS scoring_feedback (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         api_key TEXT NOT NULL,
@@ -2429,12 +2470,50 @@ def vibe_keywords(
         conn.close()
 
 
+def _new_batch_id() -> str:
+    """一次调用的批次 id —— 同批词共享, 供归组审计 (kw_change_log.batch_id)。"""
+    return time.strftime("%Y%m%d%H%M%S") + "-" + secrets.token_hex(3)
+
+
+def _log_kw_change(conn, *, kw: str, action: str, via: str, source: str = "",
+                   kw_type: str = "", api_key: str = "", sub_id: int = 0,
+                   product_id: int = 0, batch_id: str = "",
+                   prev_status: str = "", note: str = "") -> None:
+    """词级变更日志 (2026-09-12 owner 定调) —— **结构必然**留痕, 不依赖调用方自觉。
+
+    动因: `vibe_keyword_add` / `_add_batch` / `_remove` 此前只改 product_keywords,
+    不写任何日志 —— 是否留痕取决于调用方是否记得再调 `vibe_opt_log`。
+    实测后果: app UI 手动加/停词 (site/js/app.js:1328/1350) 与营销 cron 补词
+    (sub_operator.py → mkt_keyword_seed → 本文件 add_batch) **完全无记录**;
+    近 14 天词表新增 5,101 vs optimize_events Σn_new_kw 2,206 (覆盖 43%)。
+    见 docs/kw-change-log-and-opt-domain-cleanup-20260912.md §1/§2。
+
+    只记**真实变更** (add/revive/update/remove) —— 非法词 / 批内重复 / 重复
+    remove 不记: 日志语义 = "实际发生了什么", 不是"被请求了什么"。
+    与 `optimize_events` 分工: 本表**按词**(事实流水), 那张**按次**(决策事件 +
+    reason 800 字, `vibe_sub_health.last_opt` 读它)。二者不合并 (粒度不同)。
+    不 commit (与写词同事务); 失败不抛 — 审计日志不得阻塞写词主流程。
+    """
+    try:
+        conn.execute(
+            "INSERT INTO kw_change_log (ts, kw, action, via, source, kw_type, "
+            "api_key, sub_id, product_id, batch_id, prev_status, note) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (time.strftime("%Y-%m-%d %H:%M:%S"), str(kw)[:120], str(action)[:16],
+             str(via)[:40], str(source)[:16], str(kw_type)[:16],
+             str(api_key)[:80], int(sub_id or 0), int(product_id or 0),
+             str(batch_id)[:40], str(prev_status)[:16], str(note)[:400]))
+    except Exception:  # noqa: BLE001 — 日志失败不影响写词
+        pass
+
+
 @mcp.tool()
 def vibe_keyword_add(
     subscription_id: int,
     kw: str,
     kw_type: str = "tail",
     source: str = "manual",
+    note: str = "",
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """添加词表条目 (2026-09-08 +source: 区分用户手动 vs 编排器自动生成)。
@@ -2446,6 +2525,10 @@ def vibe_keyword_add(
 
     kw_type: tail(长尾需求) / competitor(竞品对比) / comment(评论信号) /
              entity(实体核心名词)。添加后下次产品管线匹配即生效。
+
+    2026-09-12 (owner 定调): 每次**真实变更**自动落一行 `kw_change_log`
+    (action=add/revive/update + actor=api_key + sub_id/product_id) —— 不再
+    依赖调用方记得调 `vibe_opt_log`。note (可选, ≤400 字) 记这次变更的理由。
     """
     key = _require_auth(headers)
     kw = (kw or "").strip().lower()
@@ -2487,12 +2570,20 @@ def vibe_keyword_add(
                     "WHERE product_id=? AND kw=?",
                     (kw_type, now, pid, kw))
                 msg = "词已存在 — 已恢复为 active (保留原 source)"
+            _kw_action = "revive" if existing[0] == "removed" else "update"
+            _kw_prev = existing[0] or ""
         else:
             conn.execute(
                 "INSERT INTO product_keywords (product_id, kw, status, kw_type, "
                 "source, created_at) VALUES (?,?,?,?,?,?)",
                 (pid, kw, "active", kw_type, source, now))
             msg = "已添加" + (" (manual)" if source == "manual" else " (auto)")
+            _kw_action, _kw_prev = "add", ""
+        # 2026-09-12 (owner 定调): 词级变更日志 —— 与写词同事务, 结构必然留痕
+        _log_kw_change(conn, kw=kw, action=_kw_action, via="vibe_keyword_add",
+                       source=source, kw_type=kw_type, api_key=key,
+                       sub_id=subscription_id, product_id=pid,
+                       prev_status=_kw_prev, note=note)
         # 2026-09-12 (owner 定调「都清理」): 去掉 word_queue 引用联动 —— 该表是
         # V2 词搜排期队列的残留 (排期腿 2026-09-09 退役, 表无人读), 已 DROP。
         # "一个词被几个订阅用" 现在直接用 product_keywords 聚合查询即可
@@ -2509,6 +2600,7 @@ def vibe_keyword_add_batch(
     subscription_id: int,
     keywords: list,
     source: str = "auto",
+    note: str = "",
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """批量添加词表条目 (2026-09-06 A: 编排器初始词/扩词 + 营销 seed 逐条→1 次调用)。
@@ -2520,6 +2612,11 @@ def vibe_keyword_add_batch(
     1 次 MCP 调用 = N 词 — 不逐个占用账号限流窗 (free 5/starter 10/pro 20 per 60s)。
     keywords: [{"kw": "...", "kw_type": "entity|tail|competitor|comment"}, ...]
     返回 {ok, added, total, results:[{kw, ok, status?, message?, error?}]}。
+
+    2026-09-12 (owner 定调): 每个**真实变更**的词自动落一行 `kw_change_log`,
+    同批共享一个 `batch_id`(本次调用的返回值里带) —— 此前营销 cron 补词
+    (sub_operator → mkt_keyword_seed → 本工具) 完全无日志。note (可选) 记
+    本批理由。非法词/批内重复不记 (只记实际变更)。
     """
     key = _require_auth(headers)
     if not keywords or not isinstance(keywords, list):
@@ -2541,6 +2638,7 @@ def vibe_keyword_add_batch(
             return _err("订阅尚无产品实体 — 等待后台首次运行后再添加",
                         "run the pipeline first; product_id is 0")
         now = time.strftime("%Y-%m-%d %H:%M:%S")
+        _batch_id = _new_batch_id()
         results: list = []
         added = 0
         seen: set = set()
@@ -2580,19 +2678,27 @@ def vibe_keyword_add_batch(
                         "WHERE product_id=? AND kw=?",
                         (kt, now, pid, kw))
                     msg = "词已存在 — 已恢复为 active (保留原 source)"
+                _kw_action = "revive" if existing[0] == "removed" else "update"
+                _kw_prev = existing[0] or ""
             else:
                 conn.execute(
                     "INSERT INTO product_keywords (product_id, kw, status, kw_type, "
                     "source, created_at) VALUES (?,?,?,?,?,?)",
                     (pid, kw, "active", kt, source, now))
                 msg = "已添加" + (" (manual)" if source == "manual" else " (auto)")
+                _kw_action, _kw_prev = "add", ""
+            # 2026-09-12 (owner 定调): 词级变更日志 (同批共享 batch_id)
+            _log_kw_change(conn, kw=kw, action=_kw_action, via="vibe_keyword_add_batch",
+                           source=source, kw_type=kt, api_key=key,
+                           sub_id=subscription_id, product_id=pid,
+                           batch_id=_batch_id, prev_status=_kw_prev, note=note)
             # 2026-09-12: word_queue 引用联动已去掉 (表已 DROP; 同单条工具说明)
             results.append({"kw": kw, "ok": True, "status": "active",
                             "kw_type": kt, "message": msg})
             added += 1
         conn.commit()
         return {"ok": True, "added": added, "total": len(keywords),
-                "results": results}
+                "batch_id": _batch_id, "results": results}
     finally:
         conn.close()
 
@@ -2602,6 +2708,7 @@ def vibe_keyword_remove(
     subscription_id: int,
     kw: str,
     force: bool = False,
+    note: str = "",
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """手动移除词表条目 (status→removed, 不再参与匹配)。
@@ -2611,6 +2718,11 @@ def vibe_keyword_remove(
     force=True (2026-09-08 前端编排器内部): 允许停用 auto 词 —
     新架构下自动优化器调度已停, 编排器接管弱词停用职责; UI 手动删除
     按钮不传 force, 保护语义不变。
+
+    2026-09-12 (owner 定调): 每次实际停用自动落一行 `kw_change_log`
+    (action=remove + prev_status + actor=api_key)。**强烈建议传 note** ——
+    这是"为什么停这个词"唯一按词留痕的地方 (此前完全不可追溯: app UI 与
+    编排器停词均无记录)。已是 removed 的重复请求不记 (无实际变更)。
     """
     key = _require_auth(headers)
     kw = (kw or "").strip().lower()
@@ -2642,6 +2754,12 @@ def vibe_keyword_remove(
             "UPDATE product_keywords SET status='removed', removed_at=? "
             "WHERE product_id=? AND kw=?",
             (time.strftime("%Y-%m-%d %H:%M:%S"), pid, kw))
+        # 2026-09-12 (owner 定调): 词级变更日志 (force 自动标注在 note 前缀)
+        _log_kw_change(conn, kw=kw, action="remove", via="vibe_keyword_remove",
+                       source=existing[1] or "", api_key=key,
+                       sub_id=subscription_id, product_id=pid,
+                       prev_status=existing[0] or "",
+                       note=(("[force] " if force else "") + (note or "")))
         # 2026-09-12: word_queue 引用/退队联动已去掉 (表已 DROP; "还有谁在用" 用
         # product_keywords 聚合查即可)
         conn.commit()

@@ -4,9 +4,13 @@
 1. 搜索源健康监控 (recall_trace → 告警):
    - 每次查询记录各源 {ok, n, t} → source_health 表
    - 连续 N 次失败/超时 → 标记 degraded (供告警/自动降级)
-2. eval_pool 蒸馏 (P3):
-   - 线上查询的帖子+LLM 判定入库 → 训练集 (规则追赶)
-   - 不关联 api_key (只存公开 Reddit 文本 + product 词)
+2. 熔断器 (v3.1 阶段3): degraded 源定时探测恢复 → source_circuit 表
+
+2026-09-12 (owner 定调「都清理」): 去掉 eval_pool 建表 —— 该表是 P3 时代"线上
+查询结果蒸馏入训练集"的落点 (最后写入 2026-08-19 16:42), 写入函数 eval_add 与
+统计 eval_summary 均已废弃 (服务端零 LLM 后死链), 表已 DROP。
+**原建表在此 = 每日复活点**: 现役 `update_circuit` (熔断器, 每轮搜索后调用) 经
+`_conn() → _migrate()` 每天把它建回来。
 """
 import os
 from vibedollar_v2.pipeline.db import db_conn
@@ -30,13 +34,8 @@ def _migrate(conn: sqlite3.Connection):
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         source TEXT, ok INTEGER, n INTEGER, t REAL,
         product TEXT, ts TEXT)""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS eval_pool (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        product TEXT, type TEXT, url TEXT, post_title TEXT,
-        text_full TEXT, ts TEXT,
-        llm_relevant INTEGER, llm_is_signal INTEGER,
-        llm_score INTEGER, llm_reason TEXT,
-        judged_ts TEXT, trained INTEGER DEFAULT 0)""")
+    # 2026-09-12 (owner 定调「都清理」): eval_pool 建表已去掉 —— 停写 (2026-08-19
+    # 16:42) + 无消费者 + 已 DROP; 原建表在此是每日复活点 (update_circuit → _conn)。
     # v3.1 熔断器 (阶段3): degraded 源定时探测恢复 — 跳过非永久
     conn.execute("""CREATE TABLE IF NOT EXISTS source_circuit (
         source TEXT PRIMARY KEY, state TEXT DEFAULT 'closed',

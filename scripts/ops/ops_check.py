@@ -582,13 +582,17 @@ try:
     month = today_ts[:7]
 
     # ── 9a. 优化是否正常 ──
+    # 2026-09-12 (owner 定调「都清理」): 数据源 optimize_log → optimize_events。
+    # optimize_log 已停写 (最后 2026-09-05 12:13, 写入代码注释) 并已 DROP;
+    # 现役优化台账 = optimize_events (agent/app 经 vibe_opt_log 写)。本段原读
+    # optimize_log → 断供判据 (`starv`) 一直在用 09-05 的陈旧水位, 会误报。
     opt = OUT.setdefault("opt", {})
     opt["today"] = c.execute(
-        "SELECT COUNT(*) FROM optimize_log WHERE date=?", (today_ts,)).fetchone()[0]
+        "SELECT COUNT(*) FROM optimize_events WHERE date=?", (today_ts,)).fetchone()[0]
     # 优化明细 (今日各产品: 时间/新词数)
     opt["detail"] = []
     for r in c.execute(
-            "SELECT ts, product, n_new_kw, n_replaced FROM optimize_log "
+            "SELECT ts, product, n_new_kw, n_replaced FROM optimize_events "
             "WHERE date=? ORDER BY ts", (today_ts,)):
         opt["detail"].append(f"{r[0][11:16]}|{str(r[1])[:20]}|+{r[2]}/-{r[3]}")
     # 饿死: 供给断供 (近 24h 入池新增=0) 且 今日无优化 (用完整 product 名匹配)
@@ -614,11 +618,11 @@ try:
             "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND created_at >= ?",
             (sid, _add_cutoff)).fetchone()[0]
         last_opt = c.execute(
-            "SELECT ts FROM optimize_log WHERE product=? ORDER BY id DESC LIMIT 1",
+            "SELECT ts FROM optimize_events WHERE product=? ORDER BY id DESC LIMIT 1",
             (prod_full,)).fetchone()
         if n_add == 0 and (last_opt is None or last_opt[0][:10] < today_ts):
             opt["starv"].append(f"sub{sid}:{prod_full[:26]}")
-    # 优化失败检测: guard 触发数 vs optimize_log 新增 (触发但无记录 = 失败)
+    # 优化失败检测: guard 触发数 vs 今日优化事件数 (触发但无记录 = 失败)
     g_trig = c.execute(
         "SELECT COUNT(*) FROM run_log WHERE event='guard' AND ts LIKE ? "
         "AND detail LIKE '%triggered>0%'", (f"{today_ts}%",)).fetchone()[0]

@@ -3,14 +3,15 @@
 
 闭环: 承诺不兑现 + 活跃 → LLM 基于专属词表+表现表生成新词 → 替换低效词
   → product_keywords (active/removed) → 下次产品侧匹配生效
-  → kw_backup 备份 (回滚)
 
-复用 v2: llm_optimize_kw_subs (LLM 生成) / check_all_users_commitment (缺口用户)
-        / kw_backup + optimize_log 表 / 每日 3 次上限 + 产品 24h 冷却
-替换操作 V3 化: keyword_monitor → product_keywords (v3.1 稳态取词源)
+2026-09-09 (P3 服务端去 LLM): 上面这条闭环的**调度已停** —— `optimize_daily` /
+  `optimize_sub_pool` / `retire_sick_words` / `retire_zero_hit` / `rollback_pending`
+  的调用点全部注释 (裁决⑥ + backend-role-boundary-audit-fix-20260909.md A1a);
+  现役只剩 `consume_feedback` (评分反馈消费 + 降权)。词优化决策归 agent/app。
 2026-09-12 (owner 定调「都清理」): word_queue 引用联动已移除 (表已 DROP);
-  行业词链 (industry_keywords 等) 同步清理 —— 见 docs/pg-schema-producers-
-  consumers-20260912.md §4.7。
+  行业词链 (industry_keywords 等) 同步清理; kw_backup + optimize_log 建表已去掉
+  (两表停写且回滚调度已停 → 已 DROP)。见 docs/pg-schema-producers-consumers-
+  20260912.md §4.7 与 docs/kw-change-log-and-opt-domain-cleanup-20260912.md。
 """
 import os
 from vibedollar_v2.pipeline.db import db_conn
@@ -46,7 +47,15 @@ def _record_opt_event(c, api_key, tier, product, product_id, outcome, reason, n_
 
 
 def _ensure_opt_tables(c) -> None:
-    """对齐 v2: kw_backup + optimize_log + optimize_events (完整历史)。"""
+    """优化事件台账建表 (幂等)。
+
+    2026-09-12 (owner 定调「都清理」): 去掉 kw_backup + optimize_log 建表 ——
+    两表均已停写 (kw_backup 最后 2026-09-08 10:07 / optimize_log 2026-09-05 12:13)
+    且已 DROP。**这里的 CREATE 是本文件现役函数 `consume_feedback` 每日调用的**,
+    即上一轮只 DROP 不删代码会导致两表每天复活 —— 故先删建表再删表。
+    保留 optimize_events (现役: mcp_server.vibe_opt_log 写入) + feedback_trust
+    (consume_feedback LEFT JOIN 用)。
+    """
     c.execute("""CREATE TABLE IF NOT EXISTS optimize_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         ts TEXT, date TEXT, api_key TEXT DEFAULT '', tier TEXT DEFAULT '',
@@ -55,19 +64,6 @@ def _ensure_opt_tables(c) -> None:
         reason TEXT DEFAULT '',             -- 成功: "+N词/-M词"; 失败: 原因
         n_new_kw INTEGER DEFAULT 0, n_new_sub INTEGER DEFAULT 0,
         n_replaced INTEGER DEFAULT 0)""")
-    c.execute("""CREATE TABLE IF NOT EXISTS kw_backup (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        kw TEXT NOT NULL, avg_score REAL DEFAULT 0,
-        n_candidates INTEGER DEFAULT 0, n_pooled INTEGER DEFAULT 0,
-        hit_rate REAL DEFAULT 0, replaced_by TEXT DEFAULT '',
-        product TEXT DEFAULT '', replaced_at TEXT DEFAULT '',
-        status TEXT DEFAULT 'pending')""")
-    c.execute("""CREATE TABLE IF NOT EXISTS optimize_log (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        date TEXT, api_key TEXT DEFAULT '', tier TEXT DEFAULT '',
-        product TEXT DEFAULT '',
-        n_new_kw INTEGER DEFAULT 0, n_new_sub INTEGER DEFAULT 0,
-        n_replaced INTEGER DEFAULT 0, ts TEXT)""")
     # 抽检护栏 (2026-08-20): 用户反馈可信度
     c.execute("""CREATE TABLE IF NOT EXISTS feedback_trust (
         api_key TEXT PRIMARY KEY,
@@ -248,71 +244,77 @@ def _ensure_opt_tables(c) -> None:
 
 
 # ── 回滚检查 (2026-08-20 补线: V3 kw_backup 无消费方) ──
+# [废弃 2026-09-12] rollback_pending — 原 V3 词替换回滚 (kw_backup.status='pending'
+#   → 新词观察满 → 命中差 → 旧词回 product_keywords)。两重废弃:
+#   ① 自动调度早停 (2026-09-09 裁决⑥ / backend-role-boundary-audit-fix-20260909.md
+#      A1a, v3_scheduler 调用点已注释);
+#   ② owner 2026-09-12「都清理」把 kw_backup 表 DROP (停写 + 1916 行 pending
+#      永远不会被处理) → 依赖表已不存在, 保留可调用代码 = 留雷。
+#   需时从 git 历史恢复 (并先恢复 kw_backup 表 + 回滚调度决策)。
 ROLLBACK_OBS = 3          # 新词观察窗口: query_count >= 3 后评估 (对齐 v2)
 ROLLBACK_HIT_RATIO = 0.5  # 新词 hit_rate < 旧词 hit_rate × 0.5 → 回滚
 ROLLBACK_MIN_ABS = 1.0    # 绝对下界: 新词 avg_score < 1 才回滚 (防旧词 avg 极低永不回滚)
 
-
-def rollback_pending() -> dict:
-    """V3 回滚: kw_backup pending → 新词观察满 → 命中差 → 旧词回专属词表。
-
-    兜底阶梯第 2 层: 扩词不劣化。每日调度调用。
-    """
-    from vibedollar_v2.pipeline import word_pool
-    c = _conn()
-    try:
-        _ensure_opt_tables(c)
-        rows = c.execute(
-            "SELECT id, kw, hit_rate, replaced_by, product FROM kw_backup "
-            "WHERE status='pending'").fetchall()
-    finally:
-        c.close()
-    rolled = []
-    for bid, old_kw, old_hr, new_kw, product in rows:
-        c = _conn()
-        try:
-            # A'': 新词表现查 product_keywords (先取 pid — 与回滚共用)
-            pid = c.execute(
-                "SELECT product_id FROM products WHERE LOWER(TRIM(name))=LOWER(TRIM(?))",
-                (product,)).fetchone()
-            if not pid:
-                continue
-            nq = c.execute(
-                "SELECT query_count, COALESCE(avg_score,0), COALESCE(hit_count,0), "
-                "COALESCE(n_pooled,0), kw_type FROM product_keywords "
-                "WHERE product_id=? AND kw=?", (pid[0], new_kw)).fetchone()
-            if not nq or nq[0] < ROLLBACK_OBS:
-                continue  # 观察不足, 再等
-            # A (2026-09-04 scorer-context 后续): entity 词豁免回滚 —
-            # 两步召回定稿: entity = 召回层 (客户域实体词), 生命周期归
-            # decide_kw monitor/retire; FTS 命中天然低于旧 tail 词搜时代,
-            # 回滚按命中判"差"会误删正在产线索的词 (sub345 00:34 换词
-            # 02:25 被回滚实锤: nail art pooled3/builder gel pooled1 被删)。
-            if nq[4] == "entity":
-                c.execute("UPDATE kw_backup SET status='kept' WHERE id=?", (bid,))
-                c.commit()
-                continue
-            new_hr = (nq[3] / nq[2]) if nq[2] else 0
-            # B (2026-09-04): avg_score = 降权分 (0=无负反馈=中性) — 原
-            # "新词 avg<1 = 绝对差" 恒真 (新词无降权恒 0) → 观察满即回滚。
-            # 改: 仅当旧词确实有产出 (old_hr>0) 且新词明显更差才回滚 —
-            # 旧词无产出时保留新词 (回滚无意义)。
-            worse = old_hr > 0 and new_hr < old_hr * ROLLBACK_HIT_RATIO
-            if not worse:
-                c.execute("UPDATE kw_backup SET status='kept' WHERE id=?", (bid,))
-                c.commit()
-                continue
-            # 回滚: 旧词回专属表 (pid 已取), 新词移除
-            # 2026-08-20 Review B2 修复: LOWER(TRIM) 归一 (与冷却查询一致,
-            # 否则大小写/空格差异 → 查不到 → 该词永不回滚)
-            word_pool.add_kw(pid[0], old_kw)
-            word_pool.remove_kw(pid[0], new_kw)
-            c.execute("UPDATE kw_backup SET status='rolled_back' WHERE id=?", (bid,))
-            c.commit()
-            rolled.append({"old": old_kw, "new": new_kw, "product": product[:30]})
-        finally:
-            c.close()
-    return {"rolled_back": len(rolled), "detail": rolled}
+# def rollback_pending() -> dict:
+#     """V3 回滚: kw_backup pending → 新词观察满 → 命中差 → 旧词回专属词表。
+#
+#     兜底阶梯第 2 层: 扩词不劣化。每日调度调用。
+#     """
+#     from vibedollar_v2.pipeline import word_pool
+#     c = _conn()
+#     try:
+#         _ensure_opt_tables(c)
+#         rows = c.execute(
+#             "SELECT id, kw, hit_rate, replaced_by, product FROM kw_backup "
+#             "WHERE status='pending'").fetchall()
+#     finally:
+#         c.close()
+#     rolled = []
+#     for bid, old_kw, old_hr, new_kw, product in rows:
+#         c = _conn()
+#         try:
+#             # A'': 新词表现查 product_keywords (先取 pid — 与回滚共用)
+#             pid = c.execute(
+#                 "SELECT product_id FROM products WHERE LOWER(TRIM(name))=LOWER(TRIM(?))",
+#                 (product,)).fetchone()
+#             if not pid:
+#                 continue
+#             nq = c.execute(
+#                 "SELECT query_count, COALESCE(avg_score,0), COALESCE(hit_count,0), "
+#                 "COALESCE(n_pooled,0), kw_type FROM product_keywords "
+#                 "WHERE product_id=? AND kw=?", (pid[0], new_kw)).fetchone()
+#             if not nq or nq[0] < ROLLBACK_OBS:
+#                 continue  # 观察不足, 再等
+#             # A (2026-09-04 scorer-context 后续): entity 词豁免回滚 —
+#             # 两步召回定稿: entity = 召回层 (客户域实体词), 生命周期归
+#             # decide_kw monitor/retire; FTS 命中天然低于旧 tail 词搜时代,
+#             # 回滚按命中判"差"会误删正在产线索的词 (sub345 00:34 换词
+#             # 02:25 被回滚实锤: nail art pooled3/builder gel pooled1 被删)。
+#             if nq[4] == "entity":
+#                 c.execute("UPDATE kw_backup SET status='kept' WHERE id=?", (bid,))
+#                 c.commit()
+#                 continue
+#             new_hr = (nq[3] / nq[2]) if nq[2] else 0
+#             # B (2026-09-04): avg_score = 降权分 (0=无负反馈=中性) — 原
+#             # "新词 avg<1 = 绝对差" 恒真 (新词无降权恒 0) → 观察满即回滚。
+#             # 改: 仅当旧词确实有产出 (old_hr>0) 且新词明显更差才回滚 —
+#             # 旧词无产出时保留新词 (回滚无意义)。
+#             worse = old_hr > 0 and new_hr < old_hr * ROLLBACK_HIT_RATIO
+#             if not worse:
+#                 c.execute("UPDATE kw_backup SET status='kept' WHERE id=?", (bid,))
+#                 c.commit()
+#                 continue
+#             # 回滚: 旧词回专属表 (pid 已取), 新词移除
+#             # 2026-08-20 Review B2 修复: LOWER(TRIM) 归一 (与冷却查询一致,
+#             # 否则大小写/空格差异 → 查不到 → 该词永不回滚)
+#             word_pool.add_kw(pid[0], old_kw)
+#             word_pool.remove_kw(pid[0], new_kw)
+#             c.execute("UPDATE kw_backup SET status='rolled_back' WHERE id=?", (bid,))
+#             c.commit()
+#             rolled.append({"old": old_kw, "new": new_kw, "product": product[:30]})
+#         finally:
+#             c.close()
+#     return {"rolled_back": len(rolled), "detail": rolled}
 
 
 # ── 回灌消费 (2026-08-20 用户评审: scoring_feedback 只有写入无消费方) ──
@@ -481,57 +483,60 @@ AUTO_RETIRE_MIN_QUERIES = 3   # 词至少被检索 N 次才可能自动退役 (�
 AUTO_RETIRE_AVG = -6.0        # avg_score ≤ -6 (深负 = 持续 irrelevant 降权)
 
 
-def retire_sick_words() -> dict:
-    """F2 深负退役 (v2.1 2026-09-08: 仅手动 — 自动调度已停, 退役收归 agent)。
-
-    纯 SQL 状态机 (零 LLM)。服务端不再自动调用 (v2.1 裁决⑥ — 退役是 agent
-    决定); 此函数保留供宿主/人工按需批量执行, 或作口径参考: 深负 auto 词
-    (query≥3 & avg≤-6) → retire + 留档。
-    返回 {retired, detail:[{kw, product_id, avg}]}。
-    """
-    c = _conn()
-    try:
-        _ensure_opt_tables(c)
-        now = time.strftime("%Y-%m-%d %H:%M:%S")
-        rows = c.execute(
-            "SELECT pk.product_id, pk.kw, pk.query_count, pk.avg_score, "
-            "COALESCE(pk.hit_count, 0), COALESCE(pk.n_pooled, 0), "
-            "COALESCE(ps.product, ''), COALESCE(ps.api_key, ''), "
-            "COALESCE(ak.tier, ''), COALESCE(pk.kw_type, 'entity') "
-            "FROM product_keywords pk "
-            "LEFT JOIN product_subs ps ON ps.product_id = pk.product_id "
-            "AND ps.status = 'active' "
-            # tier 在 api_keys (product_subs 无 tier 列 — PG schema 巡检实证)
-            "LEFT JOIN api_keys ak ON ak.api_key = ps.api_key "
-            "WHERE pk.status = 'active' AND COALESCE(pk.source, 'auto') != 'manual' "
-            "AND pk.query_count >= ? AND pk.avg_score <= ? "
-            "ORDER BY pk.avg_score ASC",
-            (AUTO_RETIRE_MIN_QUERIES, AUTO_RETIRE_AVG)).fetchall()
-        retired = []
-        seen: set = set()
-        for pid, kw, qc, avg, hc, np_, product, api_key, tier, kt in rows:
-            if not pid or (pid, kw) in seen:
-                continue  # 同 product_id 多活跃订阅 → 防重复留档/记录
-            seen.add((pid, kw))
-            # 留档 (status='archived' — 不进 rollback_pending 的 pending 队列)
-            c.execute(
-                "INSERT INTO kw_backup (kw, avg_score, n_candidates, n_pooled, "
-                "hit_rate, replaced_by, product, replaced_at, status) "
-                "VALUES (?,?,?,?,?,?,?,?,?)",
-                (kw, avg or 0, hc, np_, round(np_ / hc, 3) if hc else 0,
-                 "auto-retire", product, now, "archived"))
-            c.execute(
-                "UPDATE product_keywords SET status='retire', removed_at=? "
-                "WHERE product_id=? AND kw=? AND status='active'",
-                (now, pid, kw))
-            _record_opt_event(c, api_key, tier, product, pid, "auto_retire",
-                              f"avg={avg} q={qc} type={kt}", 0, 0, 1)
-            retired.append({"kw": kw, "product_id": pid, "avg": avg,
-                            "product": product[:30]})
-        c.commit()
-        return {"retired": len(retired), "detail": retired[:20]}
-    finally:
-        c.close()
+# [废弃 2026-09-12] retire_sick_words — 原 F2 深负退役 (query≥3 & avg≤-6 → retire +
+#   kw_backup 留档)。自动调度早停 (2026-09-08 裁决⑥); owner 2026-09-12「都清理」
+#   把 kw_backup DROP → 依赖表不存在。需时从 git 历史恢复 (并先恢复 kw_backup 表)。
+# def retire_sick_words() -> dict:
+#     """F2 深负退役 (v2.1 2026-09-08: 仅手动 — 自动调度已停, 退役收归 agent)。
+#
+#     纯 SQL 状态机 (零 LLM)。服务端不再自动调用 (v2.1 裁决⑥ — 退役是 agent
+#     决定); 此函数保留供宿主/人工按需批量执行, 或作口径参考: 深负 auto 词
+#     (query≥3 & avg≤-6) → retire + 留档。
+#     返回 {retired, detail:[{kw, product_id, avg}]}。
+#     """
+#     c = _conn()
+#     try:
+#         _ensure_opt_tables(c)
+#         now = time.strftime("%Y-%m-%d %H:%M:%S")
+#         rows = c.execute(
+#             "SELECT pk.product_id, pk.kw, pk.query_count, pk.avg_score, "
+#             "COALESCE(pk.hit_count, 0), COALESCE(pk.n_pooled, 0), "
+#             "COALESCE(ps.product, ''), COALESCE(ps.api_key, ''), "
+#             "COALESCE(ak.tier, ''), COALESCE(pk.kw_type, 'entity') "
+#             "FROM product_keywords pk "
+#             "LEFT JOIN product_subs ps ON ps.product_id = pk.product_id "
+#             "AND ps.status = 'active' "
+#             # tier 在 api_keys (product_subs 无 tier 列 — PG schema 巡检实证)
+#             "LEFT JOIN api_keys ak ON ak.api_key = ps.api_key "
+#             "WHERE pk.status = 'active' AND COALESCE(pk.source, 'auto') != 'manual' "
+#             "AND pk.query_count >= ? AND pk.avg_score <= ? "
+#             "ORDER BY pk.avg_score ASC",
+#             (AUTO_RETIRE_MIN_QUERIES, AUTO_RETIRE_AVG)).fetchall()
+#         retired = []
+#         seen: set = set()
+#         for pid, kw, qc, avg, hc, np_, product, api_key, tier, kt in rows:
+#             if not pid or (pid, kw) in seen:
+#                 continue  # 同 product_id 多活跃订阅 → 防重复留档/记录
+#             seen.add((pid, kw))
+#             # 留档 (status='archived' — 不进 rollback_pending 的 pending 队列)
+#             c.execute(
+#                 "INSERT INTO kw_backup (kw, avg_score, n_candidates, n_pooled, "
+#                 "hit_rate, replaced_by, product, replaced_at, status) "
+#                 "VALUES (?,?,?,?,?,?,?,?,?)",
+#                 (kw, avg or 0, hc, np_, round(np_ / hc, 3) if hc else 0,
+#                  "auto-retire", product, now, "archived"))
+#             c.execute(
+#                 "UPDATE product_keywords SET status='retire', removed_at=? "
+#                 "WHERE product_id=? AND kw=? AND status='active'",
+#                 (now, pid, kw))
+#             _record_opt_event(c, api_key, tier, product, pid, "auto_retire",
+#                               f"avg={avg} q={qc} type={kt}", 0, 0, 1)
+#             retired.append({"kw": kw, "product_id": pid, "avg": avg,
+#                             "product": product[:30]})
+#         c.commit()
+#         return {"retired": len(retired), "detail": retired[:20]}
+#     finally:
+#         c.close()
 
 
 # ── F3 零命中退役 (2026-09-07 用户定稿: 快进快出; v2.1 2026-09-08: 仅手动) ──
@@ -547,61 +552,65 @@ ZERO_HIT_MIN_Q_COMMENT = 5  # 评论通道词 (comment_store 仅 ~1.2 万条, �
 # 增长): 语料小 0 命中非决定性 — 需多轮观测 (5 轮 ≈ 2.5h pipeline) 才判
 
 
-def retire_zero_hit() -> dict:
-    """F3 零命中退役 (v2.1 2026-09-08: 仅手动 — 自动调度已停, 退役收归 agent)。
-
-    纯 SQL 状态机 (零 LLM)。服务端不再自动调用 (v2.1 裁决⑥); 保留供宿主/人工
-    按需批量执行, 或作口径参考: active auto 词 qc>=1 且 hit=0 且 n_pooled=0 →
-    retire。manual/monitor/hit>0 豁免 (有产出历史即非零命中)。
-    comment 词阈值放宽 (ZERO_HIT_MIN_Q_COMMENT — 评论语料小)。
-    返回 {retired, detail:[{kw, product_id, qc, kw_type}]}。
-    """
-    c = _conn()
-    try:
-        _ensure_opt_tables(c)
-        now = time.strftime("%Y-%m-%d %H:%M:%S")
-        rows = c.execute(
-            "SELECT pk.product_id, pk.kw, pk.query_count, COALESCE(pk.hit_count,0), "
-            "COALESCE(pk.n_pooled,0), COALESCE(ps.product, ''), "
-            "COALESCE(ps.api_key, ''), COALESCE(ak.tier, ''), "
-            "COALESCE(pk.kw_type, 'entity') "
-            "FROM product_keywords pk "
-            "JOIN product_subs ps ON ps.product_id = pk.product_id "
-            "AND ps.status = 'active' "
-            "LEFT JOIN api_keys ak ON ak.api_key = ps.api_key "
-            "WHERE pk.status = 'active' AND COALESCE(pk.source, 'auto') != 'manual' "
-            "AND COALESCE(pk.hit_count, 0) = 0 AND COALESCE(pk.n_pooled, 0) = 0 "
-            "AND pk.query_count >= CASE WHEN COALESCE(pk.kw_type,'')='comment' "
-            "THEN ? ELSE ? END "
-            "ORDER BY pk.query_count DESC",
-            (ZERO_HIT_MIN_Q_COMMENT, ZERO_HIT_MIN_Q)).fetchall()
-        retired = []
-        seen: set = set()
-        for pid, kw, qc, hc, np_, product, api_key, tier, kt in rows:
-            if not pid or (pid, kw) in seen:
-                continue  # 同 product_id 多活跃订阅 → 防重复留档/记录
-            seen.add((pid, kw))
-            # 留档 (archived — 不进 rollback_pending pending 队列; add_kw 复活)
-            c.execute(
-                "INSERT INTO kw_backup (kw, avg_score, n_candidates, n_pooled, "
-                "hit_rate, replaced_by, product, replaced_at, status) "
-                "VALUES (?,?,?,?,?,?,?,?,?)",
-                (kw, 0, hc, np_, 0.0, "zero-hit", product, now, "archived"))
-            c.execute(
-                "UPDATE product_keywords SET status='retire', removed_at=? "
-                "WHERE product_id=? AND kw=? AND status='active'",
-                (now, pid, kw))
-            _record_opt_event(c, api_key, tier, product, pid, "auto_retire",
-                              f"zero_hit q={qc} type={kt}", 0, 0, 1)
-            retired.append({"kw": kw, "product_id": pid, "qc": qc,
-                            "kw_type": kt, "product": product[:30]})
-        # 2026-09-12: 原此处调用 word_pool.sync_ref_counts() 同步 word_queue
-        # 引用计数 —— 该表已删 (owner 定调「都清理」), retire 直改 status 后
-        # "还有谁在用" 由 product_keywords 聚合现算, 无需同步步骤。
-        c.commit()
-        return {"retired": len(retired), "detail": retired[:20]}
-    finally:
-        c.close()
+# [废弃 2026-09-12] retire_zero_hit — 原 F3 零命中退役 (active auto 词 qc≥1 且
+#   hit=0 且 n_pooled=0 → retire + kw_backup 留档)。自动调度早停 (2026-09-08
+#   裁决⑥, v3_scheduler 的两个调用点均已注释); owner 2026-09-12「都清理」把
+#   kw_backup DROP → 依赖表不存在。需时从 git 历史恢复 (并先恢复 kw_backup 表)。
+# def retire_zero_hit() -> dict:
+#     """F3 零命中退役 (v2.1 2026-09-08: 仅手动 — 自动调度已停, 退役收归 agent)。
+#
+#     纯 SQL 状态机 (零 LLM)。服务端不再自动调用 (v2.1 裁决⑥); 保留供宿主/人工
+#     按需批量执行, 或作口径参考: active auto 词 qc>=1 且 hit=0 且 n_pooled=0 →
+#     retire。manual/monitor/hit>0 豁免 (有产出历史即非零命中)。
+#     comment 词阈值放宽 (ZERO_HIT_MIN_Q_COMMENT — 评论语料小)。
+#     返回 {retired, detail:[{kw, product_id, qc, kw_type}]}。
+#     """
+#     c = _conn()
+#     try:
+#         _ensure_opt_tables(c)
+#         now = time.strftime("%Y-%m-%d %H:%M:%S")
+#         rows = c.execute(
+#             "SELECT pk.product_id, pk.kw, pk.query_count, COALESCE(pk.hit_count,0), "
+#             "COALESCE(pk.n_pooled,0), COALESCE(ps.product, ''), "
+#             "COALESCE(ps.api_key, ''), COALESCE(ak.tier, ''), "
+#             "COALESCE(pk.kw_type, 'entity') "
+#             "FROM product_keywords pk "
+#             "JOIN product_subs ps ON ps.product_id = pk.product_id "
+#             "AND ps.status = 'active' "
+#             "LEFT JOIN api_keys ak ON ak.api_key = ps.api_key "
+#             "WHERE pk.status = 'active' AND COALESCE(pk.source, 'auto') != 'manual' "
+#             "AND COALESCE(pk.hit_count, 0) = 0 AND COALESCE(pk.n_pooled, 0) = 0 "
+#             "AND pk.query_count >= CASE WHEN COALESCE(pk.kw_type,'')='comment' "
+#             "THEN ? ELSE ? END "
+#             "ORDER BY pk.query_count DESC",
+#             (ZERO_HIT_MIN_Q_COMMENT, ZERO_HIT_MIN_Q)).fetchall()
+#         retired = []
+#         seen: set = set()
+#         for pid, kw, qc, hc, np_, product, api_key, tier, kt in rows:
+#             if not pid or (pid, kw) in seen:
+#                 continue  # 同 product_id 多活跃订阅 → 防重复留档/记录
+#             seen.add((pid, kw))
+#             # 留档 (archived — 不进 rollback_pending pending 队列; add_kw 复活)
+#             c.execute(
+#                 "INSERT INTO kw_backup (kw, avg_score, n_candidates, n_pooled, "
+#                 "hit_rate, replaced_by, product, replaced_at, status) "
+#                 "VALUES (?,?,?,?,?,?,?,?,?)",
+#                 (kw, 0, hc, np_, 0.0, "zero-hit", product, now, "archived"))
+#             c.execute(
+#                 "UPDATE product_keywords SET status='retire', removed_at=? "
+#                 "WHERE product_id=? AND kw=? AND status='active'",
+#                 (now, pid, kw))
+#             _record_opt_event(c, api_key, tier, product, pid, "auto_retire",
+#                               f"zero_hit q={qc} type={kt}", 0, 0, 1)
+#             retired.append({"kw": kw, "product_id": pid, "qc": qc,
+#                             "kw_type": kt, "product": product[:30]})
+#         # 2026-09-12: 原此处调用 word_pool.sync_ref_counts() 同步 word_queue
+#         # 引用计数 —— 该表已删 (owner 定调「都清理」), retire 直改 status 后
+#         # "还有谁在用" 由 product_keywords 聚合现算, 无需同步步骤。
+#         c.commit()
+#         return {"retired": len(retired), "detail": retired[:20]}
+#     finally:
+#         c.close()
 
 
 # ── 抽检 15% + 一致率护栏 (2026-08-20 用户评审: 防作弊防线不能空转) ──

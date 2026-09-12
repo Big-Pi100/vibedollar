@@ -696,17 +696,21 @@ def _load_last_daily() -> float:
     return time.time()
 
 
-def _run_zero_hit_retire() -> None:
-    """F3 (2026-09-07): 零命中词退役触发 — pipeline/fresh_kw 后调用。
-    首轮 FTS 0 命中即退 (qc>=1 由 M1 观测落库)。纯 SQL, 幂等。"""
-    try:
-        from vibedollar_v2.pipeline import word_optimizer as _wo
-        zr = _wo.retire_zero_hit()
-        if zr.get("retired"):
-            print(f"[v3-scheduler] zero_hit 退役 {zr['retired']} 词: "
-                  f"{[d['kw'][:24] for d in zr.get('detail', [])][:8]}")
-    except Exception as _ze:  # noqa: BLE001 — 退役失败不影响主循环
-        print(f"[v3-scheduler] zero_hit 退役跳过 ({str(_ze)[:60]})")
+# [废弃 2026-09-12] _run_zero_hit_retire — 两个调用点 (下方 tick 内) 早已注释
+#   (v2.1 2026-09-08 裁决⑥); 其依赖的 word_optimizer.retire_zero_hit 已随
+#   kw_backup 表清理而停用 (owner 2026-09-12「都清理」) → 保留只在被误调时抛
+#   AttributeError。需时从 git 历史恢复 (并先恢复 kw_backup 表 + 退役调度决策)。
+# def _run_zero_hit_retire() -> None:
+#     """F3 (2026-09-07): 零命中词退役触发 — pipeline/fresh_kw 后调用。
+#     首轮 FTS 0 命中即退 (qc>=1 由 M1 观测落库)。纯 SQL, 幂等。"""
+#     try:
+#         from vibedollar_v2.pipeline import word_optimizer as _wo
+#         zr = _wo.retire_zero_hit()
+#         if zr.get("retired"):
+#             print(f"[v3-scheduler] zero_hit 退役 {zr['retired']} 词: "
+#                   f"{[d['kw'][:24] for d in zr.get('detail', [])][:8]}")
+#     except Exception as _ze:  # noqa: BLE001 — 退役失败不影响主循环
+#         print(f"[v3-scheduler] zero_hit 退役跳过 ({str(_ze)[:60]})")
 
 
 def _bulk_pull_worker() -> None:

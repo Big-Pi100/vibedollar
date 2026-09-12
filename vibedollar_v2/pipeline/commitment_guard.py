@@ -67,13 +67,6 @@ def daily_output(api_key: str, tier: str, sub_id: int = 0) -> dict:
             "ok": today_total >= line}
 
 
-def _today_opt_count(c, api_key: str) -> int:
-    """今日该账号日线缺口已触发次数 (optimize_log date+api_key)。"""
-    return c.execute(
-        "SELECT COUNT(*) FROM optimize_log WHERE date=? AND api_key=?",
-        (time.strftime("%Y-%m-%d"), api_key)).fetchone()[0]
-
-
 def guard(cfg=None) -> dict:
     """日线守卫 (2026-09-05 P3): 只报告缺口 — 不再触发服务端优化 (零 LLM)。
 

@@ -1,18 +1,19 @@
-# vibedollar PG 表结构 + 字段注释 + 生产者/消费者（2026-09-12 快照，含同日清理）
+# vibedollar PG 表结构 + 字段注释 + 生产者/消费者（2026-09-12 快照，含同日三轮清理）
 
 > 权威来源：**线上 PostgreSQL `vibedollar` 库的 information_schema**（不是代码里的建表语句 ——
 > 生产库经历过迁移/手工加列，代码不一定完整反映现状）。
 > 逐表生成脚本：`scripts/schema_audit/dump_schema.py`（只读）；表→写入者/读取者 自动映射：
 > `scripts/schema_audit/schema_map.py` → `_tools/schema_map.md`。
-> **本文档反映清理后的状态**：快照时间 2026-09-12 21:5x —— 清理前 76 张 →
-> 第一轮清理后 45 张 → **第二轮（词搜队列 + 行业词链）后 41 张**
-> （两轮清理的过程、备份与证据见 §4、§4.7）。
+> **本文档反映清理后的状态**：快照时间 2026-09-12 23:1x —— 清理前 76 张 →
+> 第一轮清理后 45 张 → 第二轮（词搜队列 + 行业词链）后 41 张 →
+> **第三轮（优化域死表 + 词变更日志）后 38 张**
+> （三轮清理的过程、备份与证据见 §4、§4.7、§4.9）。
 
 ## 0. 口径与复算
 
 | 项 | 口径 |
 |---|---|
-| 表数 | **41**（76 → 45[§4] → 41[§4.7]；共删除 35 张遗留/废弃表） |
+| 表数 | **38**（76 → 45[§4] → 41[§4.7] → 38[§4.9]；共删除 39 张遗留/废弃表，新增 1 张 `kw_change_log`） |
 | 行数 | `pg_class.reltuples` **估计值**（`-1` = 从未 ANALYZE，通常是空表或新建表）；关键表另有实测精确值 |
 | 体积 | `pg_total_relation_size`（含索引） |
 | 生产者 | 代码里对该表出现 `INSERT / UPDATE / DELETE / CREATE / ALTER` 的文件 + 所在函数 |
@@ -30,7 +31,7 @@ python scripts/schema_audit/schema_map.py            # → _tools/schema_map.md 
 python scripts/schema_audit/schema_health.py         # → 死表/只写不读
 python scripts/schema_audit/cleanup_size.py          # → 可清理表体积
 python scripts/schema_audit/append_field_appendix.py # → 刷新 §7 全字段清单 (幂等)
-python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗漏
+python scripts/schema_audit/doc_coverage_check.py    # → 校验 38 表无遗漏
 ```
 
 ## 0.1 2026-09-12 清理结果（owner 定调"先清理，清理后更新文档"）
@@ -64,6 +65,27 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗�
 > `seed_words.py → map_products.py → optimize_industry_words.py` 重建表；
 > 词搜侧需从 git 历史恢复 `run_word_searches` 与 `word_pool` 的 ref_count 联动。
 
+## 0.3 2026-09-12 第三轮：优化域死表清理 + 新增词级变更日志（owner 两问驱动）
+
+owner 两问：① `kw_feedback` 与 `kw_backup` 功能是否重叠？② agent 和 app 的词优化日志
+有没有记录、能不能找回？审计结论与执行：
+
+| 项 | 结果 |
+|---|---|
+| 表数 | **41 → 38**（删 4 张 / 新增 1 张 `kw_change_log`；净 −3） |
+| 删除表 | `kw_feedback`（6,711 行 / 1.5 MB，停写 2026-08-29 02:06）、`kw_backup`（6,851 行 / 1.6 MB，停写 2026-09-08 10:07）、`optimize_log`（1,483 行 / 344 kB，停写 2026-09-05 12:13）、`eval_pool`（3,839 行 / 6.9 MB，停写 2026-08-19 16:42） |
+| 重叠之辩 | 两表**列层面约 60% 重叠**（kw/avg_score/n_candidates/n_pooled），交集词 2,687 / 4,900（55%）；但**职责不重叠**：`kw_feedback` = 活词滚动累计（PK kw，原地累加），`kw_backup` = 废弃词冻结快照 + 状态机（PK id，追加）。关系是**派生**（退役时从 `kw_feedback` 拷一份），不是双写。清掉的理由是**两者都已停写且被取代**，且 `kw_backup` 的唯一用途（回滚依据）随 `rollback_pending` 停用而消失 —— 表内 1,916 行 `pending` 永远不会被处理 |
+| 新增表 | `kw_change_log`（按词一行的变更流水：`action`(add/revive/update/remove) + `via` + `source` + `kw_type` + **`api_key`(actor)** + `sub_id` + `product_id` + `batch_id` + `prev_status` + `note`） |
+| 根因 | 日志此前挂在**调用方自觉**上（`vibe_keyword_*` 只改 `product_keywords`，写不写日志取决于对方是否再调 `vibe_opt_log`）→ 三条写词路径里 **app UI 手动加停词**（`site/js/app.js:1328/1350`）与**营销 cron 补词**（`sub_operator.py → mkt_keyword_seed → vibe_keyword_add_batch`）**完全无记录** |
+| 量化 | 近 14 天词表新增 5,101 vs `optimize_events` Σ`n_new_kw` 2,206 → **覆盖 43%**；09-10 起新增 175 词只留 1 条日志（8 词）；`optimize_events` 最后一条 2026-09-10 00:18 |
+| 备份 | `backup/legacy_tables_20260912_230903.sql`（9.55 MB，md5 `9b512b42…`，逐表 COPY 行数 6711/6851/1483/3839 **与库内一致**） |
+| 顺序 | **先部署代码（去掉 4 处 CREATE）再删表** —— 否则现役函数每天把表建回来（见 §4.9 复活点） |
+| 验证 | 表数 38；**不复活测试**：逐个触发 4 个现役入口（`optimizer._conn` / `feedback._migrate` / `monitoring._migrate` / `word_optimizer._ensure_opt_tables`）+ 真实 `run_product_pipeline(367)` 一轮 → 4 表均未复活、`kw_change_log`/`optimize_events` 健在；`kw_change_log` 四态实测（add/revive/update/remove + batch_id 归组 + 批内重复不记）；`product_keywords.last_observed` 23:09:28 证明 `record_kw` 的 A'' 路径未被清理打断 |
+| **顺带修复** | 巡检真跑的那份 `/opt/vibedollar/ops/ops_check.py` 是 **12:39 的旧版**（上一轮的行业清理只进了 `/opt/vibedollar/scripts/ops/`，**不是被执行的那个路径**）→ `quality` 段一直在报 `relation "industry_keywords" does not exist`；本轮一并更新，`quality` 恢复 `{kw_rate: 99.9, status: ✅}`，并把 `opt` 段数据源从死表 `optimize_log` 改为现役 `optimize_events` |
+
+> 详细设计与证据：`docs/kw-change-log-and-opt-domain-cleanup-20260912.md`。
+> **未做**：app 端仍只显示 `vibe_sub_health.last_opt` 一行，没有优化历史**列表** UI（独立前端事项）。
+
 ## 1. 全景：一条数据从 Reddit 到客户手里的五层
 
 ```
@@ -79,7 +101,6 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗�
                                              ↓ 命中产品词 → 打分
                     ┌────────────────────────── 生成层 (候选) ─────────────────────────┐
   vibe_subscribe → products + product_subs(订阅) → word_initializer/product_keywords(专属词表)
-                     ↑ word_queue(全局词池 ref_count) ↑ industries/industry_keywords(行业词)
                      ↓ product_match.run_product_pipeline(零 LLM 规则打分)
                     lead_pool(status=new, 含 body 副本)  ← 领取(vibe_leads) → status=sent, claimed_by
                     └──────────────────────────────────────────────────────────────────┘
@@ -91,9 +112,10 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗�
                     └──────────────────────────────────────────────────────────────────┘
                                              ↓ 反馈闭环
                     ┌────────────────────────── 优化层 ─────────────────────────────────┐
-                    scoring_feedback → consume_feedback(词降权/退役) → product_keywords/word_queue
-                    kw_feedback / sub_feedback(词与 sub 表现) → optimizer(换词/换 sub) → analyze_log
-                    feedback_trust(用户可信度) / eval_pool(评估集) / notification_log(周报)
+                    scoring_feedback → consume_feedback(词降权) → product_keywords
+                    product_keywords(词表现真源) / sub_feedback(sub 表现) → agent/app 决策
+                    kw_change_log(**按词**变更流水: 谁/何时/哪个词/做了什么 — 三个写词工具内部自动写)
+                    optimize_events(**按次**决策叙事 + reason) / notification_log(汇总通知)
                     └──────────────────────────────────────────────────────────────────┘
                     ┌────────────────────────── 账号·计费·运维 ─────────────────────────┐
                     api_keys(账号+tier+钱包) subscriptions(计费周期) credit_logs(入账) usage_log(领取出账)
@@ -102,19 +124,18 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗�
                     └──────────────────────────────────────────────────────────────────┘
 ```
 
-**按域的表清单**（清理后 41 张；★ = 核心表，详细注释在 §3）：
+**按域的表清单**（清理后 38 张；★ = 核心表，详细注释在 §3）：
 
 | 域 | 表 |
 |---|---|
 | 账号与计费 | ★`api_keys` ★`subscriptions` ★`credit_logs` ★`usage_log` `mcp_usage` `llm_usage` `verification_codes` `email_verifications` |
-| 订阅与词表 | ★`products` ★`product_subs` ★`product_keywords` `product_sub_list` `kw_feedback` `sub_feedback` `feedback_trust` |
+| 订阅与词表 | ★`products` ★`product_subs` ★`product_keywords` `product_sub_list` `sub_feedback` `feedback_trust` |
 | 采集与语料 | ★`post_store` ★`comment_store` ★`sub_catalog` ★`sub_reserve` ★`sub_pull_state` `sub_pull_request` `sub_monitor` `sub_discovery_log` `comment_fetch_log` `source_health` `source_circuit` `scored_posts` `pd_cursor` |
 | 候选与交付 | ★`lead_pool` ★`delivered_log` ★`scoring_feedback` |
-| 优化与通知 | `optimize_log` `optimize_events` `notification_log` `run_log` `eval_pool` |
+| 优化与通知 | ★`kw_change_log`（按词变更流水，2026-09-12 新增） `optimize_events`（按次决策台账） `notification_log` `run_log` |
 | 营销 | `startup_pipeline` `outreach_queue` `outreach_log` `inbound_mail` |
-| 支撑（保留） | `kw_backup`（词表回滚依据） |
 
-> 已删除的三批（§4 第一轮 32 张 + §0.2/§4.7 第二轮 4 张）见对应章节；
+> 已删除的三批（§4 第一轮 32 张 + §0.2/§4.7 第二轮 4 张 + §0.3/§4.9 第三轮 4 张）见对应章节；
 > §3.7/§3.8 与 §3.2 的 `word_queue` 段保留历史说明，便于对照。
 > **行业词链（`industries`/`industry_keywords`/`product_industries`）与 `word_queue` 属第二轮**：它们是
 > "阶段 3 可能重建"的表，重建入口保留在 `scripts/industry/*` 与 git 历史里。
@@ -356,19 +377,18 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗�
 - **消费者**：`post_store.py::reserve_sync`（决定采集范围）；`sub_pull.py::account_daily_ingest`（按 this 名单拉）；`shallow_pool_sweep.py`
 - 生命周期：退订/换 sub 时删除或替换（`sub_operator.py` 换血链）
 
-#### `kw_feedback` — 词级效果汇总
-约 **6,711** 行 / 1.5 MB · 主键 `kw`
-| 字段 | 含义 |
-|---|---|
-| `kw` / `angle` | 词 / 角度（竞品/痛点/求推荐…） |
-| `query_count` / `hit_count` | 搜索次数 / 命中数 |
-| `avg_score` | 平均分（好坏判据） |
-| `n_candidates` / `n_pooled` | 候选数 / 入池数 |
-| `status` | `active` / `retired`（**低于阈值的词在此退役**） |
-| `last_observed` | 最近观测 |
+#### `kw_feedback` — 词级效果汇总（**已删除 2026-09-12，§4.9**）
+原约 **6,711** 行 / 1.5 MB · 主键 `kw` · 字段 `kw/angle/query_count/hit_count/avg_score/n_candidates/n_pooled/status/last_observed`
 
-- 生产者：`pipeline/feedback.py::record_kw`；`pipeline/optimizer.py`
-- 消费者：`feedback.py::summary`（换词决策）、`optimizer.py::check_all_users_commitment`
+- **为什么删**：2026-08-29 的 A'' 方案把词表现列并入 `product_keywords`（按 `product_id` 隔离）
+  后本表**停写**（最后写入 2026-08-29 02:06），消费者 `feedback.summary` 零活调用。
+- **与 `kw_backup` 的关系**（owner 问的"是否重叠"）：列层面约 60% 重叠、交集词 2,687/4,900（55%），
+  但职责不同 —— 本表是**活词的滚动累计**（一词一行、原地累加），`kw_backup` 是**废弃词的冻结快照**
+  （一词多行、追加），且后者由本表**派生**（退役时拷一份），不是双写。
+- **词表现现在的真源**：`product_keywords` 的 `query_count/hit_count/n_pooled/avg_score/last_observed`
+  （`pipeline/feedback.py::record_kw(product_id>0)` 写）。
+- 代码去向：`feedback._migrate` 的建表已去掉（**曾是每日复活点**：`product_match → record_kw → _conn`）；
+  `record_kw` 的 `product_id<=0` 旧路径改显式 no-op（已核两个调用方恒传真实 product_id）。
 
 #### `sub_feedback` — 版块级效果汇总
 约 **1,430** 行 / 936 kB · 主键 `sub`
@@ -646,11 +666,14 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗�
 
 | 表 | 实测 | 结论 |
 |---|---|---|
-| `optimize_events` | 2,739 行，max **2026-09-10 00:18**；近 7 天 **1,291 条 `auto_retire`** + 25 `optimized` + 3 `expand` + 2 `kw_regenerate` | **仍活着**：规则化的词退役/优化事件（`word_optimizer.py::_record_opt_event` 写，`mcp_server.vibe_sub_health` 读）。计划里说的"优化交给 agent"指的是**LLM 优化**（2026-09-05 后端去 LLM），规则退役仍在服务端跑 |
-| `optimize_log` | 1,483 行，max **2026-09-05 12:13**（此后无写入） | **半死**：写入方 `optimizer.check_all_users_commitment` 的 INSERT 已被注释；但 `commitment_guard._today_opt_count()` **仍在读它**做"每日优化上限"护栏 → 数据冻结 → 护栏恒为 0（等于失效）。要清需同时改这个读点 |
+| `optimize_events` | **现役**（2026-09-12 23:08 仍有写入）；历史 2,739 行 | **活着**：`mcp_server.vibe_opt_log`（agent/app 的**按次**决策事件 + reason ≤800 字）是主写入方，`word_optimizer._record_opt_event` 亦写（规则退役，调度已停）。消费者：`vibe_sub_health.last_opt`、`scripts/ops/ops_check.py` 9a 段（2026-09-12 起，原来读死表 `optimize_log`）。**建表已迁到 `mcp_server._init_db`**（自持，不再依赖 `_ensure_opt_tables` 的调用时机） |
+| `optimize_log` | 1,483 行，max **2026-09-05 12:13** | **已删除（§4.9）**：写入方（`optimizer.optimize_daily` 等）早已注释；曾经的读点 `commitment_guard._today_opt_count()` 是**零调用死代码**，已随表一起删除 |
 
 字段（历史）：`date`/`api_key`/`tier`/`product`、`n_new_kw`/`n_new_sub`/`n_replaced`、
 `optimize_events.outcome`/`reason`。`sub_optimize_log` 已于第一轮清理（§4）。
+
+> **分工（2026-09-12 定稿）**：`optimize_events` = **按次**决策叙事；`kw_change_log` = **按词**
+> 变更流水。两者**不合并**（粒度不同，混在一张表会让"谁改了这个词"和"为什么这一轮这么调"互相污染）。
 
 #### `notification_log` — 新线索邮件通知去重（**曾长期失效，2026-09-12 修复**）
 0 行 / 16 kB · 唯一 `(api_key, sub_id, week)`
@@ -679,8 +702,8 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗�
 - 消费者：`run_log.py::latest/recent_errors/summary`、`v3_scheduler.py::_load_last_daily`（断点续跑）、`mcp_server.py::vibe_supply_status`、`scripts/health_check*`、`scripts/ops*`
 - 生命周期：`run_log.py::cleanup`（按天清理，见代码默认窗口）
 
-#### `eval_pool` — 评估集（**已死，2026-09-12 核实**）
-1,071 行 / 6.9 MB；`max(ts) = **2026-08-19 16:42**`（此后无写入）、`trained` 全为 0
+#### `eval_pool` — 评估集（**已删除 2026-09-12，§4.9**）
+原 3,839 行 / 6.9 MB；`max(ts) = 2026-08-19 16:42`（此后无写入）、`trained` 全为 0
 
 | 字段 | 含义（历史） |
 |---|---|
@@ -690,8 +713,9 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗�
 | `ts` | 入集时间 |
 
 - 读写代码已于 **2026-09-09 注释**（`monitoring.py::eval_add/eval_summary` — "P3 服务端零 LLM 后死链"）
-- 唯一相关方是**离线蒸馏工具**（README: 阶段 3 `eval_pool → 规则蒸馏候选`，`vibedollar_v2/tools/distill.py`，人工审阅）→
-  **可清**（若阶段 3 要用，表可由该工具重建；1,071 行历史样本若要留先 `pg_dump`）
+- 唯一相关方是**离线蒸馏工具**（README: 阶段 3 `eval_pool → 规则蒸馏候选`，`vibedollar_v2/tools/distill.py`，人工审阅）
+- **删除理由**：停写 + 零消费者；且 `monitoring._migrate` 的建表是**每日复活点**（现役 `update_circuit`
+  熔断器每轮搜索都经 `_conn()` 走到）→ 已先去建表再删表。阶段 3 若要重建，脚本可从 git 恢复
 
 #### `distilled_rules` / `expansion_feedback` / `recall_trace` — **已废弃（代码零引用）**
 `distilled_rules` 约 345 行（规则挖掘产物）｜`expansion_feedback` 约 178 行（扩词反馈）｜`recall_trace` 0 行（召回追踪，`monitoring.py` 注释里提到但无实现）
@@ -738,7 +762,7 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗�
 
 | 表 | 行数·体积 | 状态与说明 |
 |---|---|---|
-| `kw_backup` | 6,793 行 / 1.6 MB | 词表改动备份（`retire_*`/`rollback_pending` 用；**回滚机制的一部分，保留**） |
+| ~~`kw_backup`~~ | 6,851 行 / 1.6 MB | 词表改动备份（`retire_*`/`rollback_pending` 写）→ **已删（§4.9）**：回滚调度 2026-09-09 停用后，它的唯一用途（回滚依据）消失，1,916 行 `pending` 永不被处理；三个写它的函数（`rollback_pending`/`retire_sick_words`/`retire_zero_hit`）已按 `[废弃]` 惯例停用 |
 | `pd_cursor`（见 §3.3） | 1 行 | 仍在用 |
 | ~~`job_queue`~~ | 5 行 / 32 kB | **V2 后台任务队列，已停用**（2026-08-19 由 v3-backend 接管）→ **已删（§4）** |
 | ~~`keyword_monitor`~~ | 0 行 | 被 `product_keywords` + `word_queue` 取代 → **已删（§4）** |
@@ -771,7 +795,7 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗�
 | 临时导出表 | 1 | 4.7 MB | `_tmp_runlog_export`（`backup.sh` 建了不读） |
 | superuser 独有备份 | 1 | 25 MB | `lead_pool_bak_20260827`（§4.4） |
 
-**不动**：`kw_backup`（回滚依据）、`pd_cursor`（现役）。
+**第一轮不动**：~~`kw_backup`（回滚依据）~~ → **已于第三轮删除（§4.9）**、`pd_cursor`（现役）。
 
 ### 4.2 怎么删的（安全三级）
 
@@ -917,6 +941,76 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗�
 `backup.sh` 在运维机 `/opt/vibedollar-ops/scripts/backup.sh`（旧版备份为 `.bak_20260912_213515`）——
 注意运维机由 `agent/runner.mjs` 调用，**不在 CI 的 tar 目标里**，改动需手工 scp。
 
+### 4.9 第三轮清理：优化域 4 张死表 + 新增 `kw_change_log`（**已执行 2026-09-12 23:0x**）
+
+**触发**：owner 两问 —— ① `kw_feedback` / `kw_backup` 是否功能重叠？② agent 和 app 的词优化
+日志有没有记录、能不能找回？审计详见 `docs/kw-change-log-and-opt-domain-cleanup-20260912.md`。
+
+#### 4.9.1 四个"每日复活点"（第一/二轮只删表没删代码，会被每天建回来）
+
+| 表 | 复活点（每日被调） | 现役调用链 |
+|---|---|---|
+| `kw_feedback` | `feedback._conn() → _migrate()` | `product_match._pool_raw → record_kw`（每轮管线） |
+| `kw_backup` + `optimize_log` | `word_optimizer._ensure_opt_tables()` | **`consume_feedback`（现役，v3_scheduler 每日）** |
+| `optimize_log` | 另加 `optimizer._conn()` | `check_all_users_commitment`（现役，每日） |
+| `eval_pool` | `monitoring._conn() → _migrate()` | `update_circuit`（熔断器，每轮搜索后） |
+
+> 这就是**第三轮与第一/二轮的关键差别**：先删代码里的 CREATE，**再** DROP 表。
+
+#### 4.9.2 删除（4 张）
+
+`pg_dump` → `backup/legacy_tables_20260912_230903.sql`（**9.55 MB**，md5 `9b512b429e0a51d2a5e2d8454c1bbf92`），
+逐表 COPY 行数与库内一致：`kw_feedback` 6,711 / `kw_backup` 6,851 / `optimize_log` 1,483 /
+`eval_pool` 3,839 → 然后 `DROP TABLE`（**不带 CASCADE**）→ 表数 **42 → 38**（41 + 新建的 `kw_change_log`）。
+
+#### 4.9.3 新增 `kw_change_log`（**按词**变更流水）
+
+根因：日志挂在**调用方自觉**上 —— `vibe_keyword_add` / `_add_batch` / `_remove` 只改
+`product_keywords`，是否留痕取决于对方是否记得再调 `vibe_opt_log`。实测后果：
+
+| 写词路径 | 此前 |
+|---|---|
+| agent（MCP） | ⚠️ 忘调 `vibe_opt_log` 即无 |
+| **app UI 手动加/停词**（`site/js/app.js:1328/1350`） | ❌ **完全无** |
+| **营销 cron 补词**（`sub_operator.py:148 → mkt_keyword_seed → vibe_keyword_add_batch`） | ❌ **完全无** |
+
+对账：近 14 天词表新增 **5,101** vs `optimize_events` Σ`n_new_kw` **2,206**（覆盖 **43%**）；
+09-10 起新增 175 词仅 1 条日志；`optimize_events` 最后一条 **2026-09-10 00:18**（此前 09-10~09-12
+那 175 词里 108 个来自 9 个营销订阅的 06:1x 秒级批量、67 个来自 relay 测试轮）。
+
+修法：三个写词工具**内部自动落一行/词**（`action` = add / revive / update / remove，含
+`api_key`(actor) / `sub_id` / `product_id` / `batch_id` / `prev_status` / `note`）；
+`vibe_keyword_remove` 与 `vibe_keyword_add_batch` 各加可选 `note` 补"为什么"；
+**只记真实变更**（非法词 / 批内重复 / 重复 remove 不记）。`optimize_events` 保持**按次**决策叙事，两者不合并。
+
+#### 4.9.4 代码改动
+
+| 文件 | 改动 |
+|---|---|
+| `mcp_server.py` | `_init_db` 建 `kw_change_log` + 4 索引 + `optimize_events`（自持）；新增 `_log_kw_change()` / `_new_batch_id()`；三个词表工具内部自动落日志；`remove`/`add_batch` 加可选 `note` |
+| `pipeline/feedback.py` | 去 `kw_feedback` 建表；`record_kw` 的 `product_id<=0` 旧路径改显式 no-op（两个调用方恒传真实 id）；`summary` 去 `kw_feedback` 兜底 |
+| `pipeline/word_optimizer.py` | `_ensure_opt_tables` 去 `kw_backup` + `optimize_log` 建表；`rollback_pending` / `retire_sick_words` / `retire_zero_hit` 按 `[废弃 2026-09-12]` 惯例停用（原样注释留档，需时从 git 恢复） |
+| `pipeline/optimizer.py` | `_conn()` 去 `optimize_log` 建表 |
+| `pipeline/monitoring.py` | `_migrate` 去 `eval_pool` 建表 |
+| `pipeline/commitment_guard.py` | 删 `_today_opt_count`（**零调用 + 读已删表**） |
+| `v3_scheduler.py` | `_run_zero_hit_retire` 标注 `[废弃]`（两调用点早已注释） |
+| `scripts/ops/ops_check.py` | 9a 段数据源 `optimize_log` → `optimize_events`（`opt.today` / `detail` / `starv` 的 `last_opt`） |
+
+#### 4.9.5 验证
+
+- **不复活**：逐个触发上表 4 个现役入口 + 真实 `run_product_pipeline(367)` 一轮 →
+  4 表均未复活、表数稳定 **38**；
+- **日志四态实测**（sub 367 测试账号，自测词跑完即清）：`add` / `revive`(prev=removed) /
+  `update`(source auto→manual) / `remove`(prev=active, `[force]` 前缀)；batch 12 词 →
+  同一 `batch_id` 归组、批内重复不记；
+- **链路未断**：`product_keywords.last_observed` 更新到 23:09:28（证明 `record_kw` 的 A'' 路径正常）；
+  `optimize_events` 新增一行（`vibe_opt_log` 未回归）；
+- **顺带修复**：巡检真跑的那份 `/opt/vibedollar/ops/ops_check.py` 实为 **12:39 旧版**（上一轮的
+  行业清理只部署到 `/opt/vibedollar/scripts/ops/`，**不是被执行的那个路径**）→ `quality` 段一直
+  报 `relation "industry_keywords" does not exist`；本轮更新后 `quality = {kw_rate: 99.9, status: ✅}`，
+  `opt.events = {optimized: 1}` 已读现役表。**教训：部署要核对"谁真正被执行"的路径**；
+- 服务 `mcp-server` / `v3-backend` 重启后 active，MCP 端口 8769 在听。
+
 ## 5. 结构性风险与建议（按严重度）
 
 | # | 风险 | 证据 | 建议 |
@@ -924,7 +1018,7 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 41 表无遗�
 | 1 | **跨表 id 空间无约束、易混用** | `lead_pool.id` 百万级 vs `delivered_log.id` 千级；2026-09-12"弹窗正文全空"事故就是前端拿 lead id 查交付表；`vibe_export_leads.id` 也是 lead id | ①给"返回 id"的工具在 docstring/字段名上写清空间（`delivered_id` vs `lead_id`）；②前端只用服务端回的 `delivered_id` |
 | 2 | **交付物正文曾只存在于会过期的临时表** | `lead_pool.body` 会被清理/重建；`post_store` 按 sub 分档过期（deep 90 天 / 其他 7 天+3000 条）→ 全库 868 条交付里 465 条正文已丢 | **已修**（2026-09-12：交付快照 + 多源回退 + 清理豁免）；后续交付自动带快照 |
 | 3 | **`delivered_log.sub_id = 0` 的 417 行**（占 48%） | 历史写入未填 sub_id；按订阅过滤的视图看不到它们（app「相关线索」按 `sub_id` 查） | 按 url 可从 `lead_pool` 找回 **154** 行（owner 账号正好 154 行、其中 124 条已有正文）→ 建议一次性 UPDATE 回填 |
-| 4 | **无外键、无 `NOT NULL` 约束** | 45 表只有主键/唯一键，无一条 FK；`api_key`/`sub_id` 全靠应用层维护 | 至少给高频关联列加索引（多数已有）；FK 需评估写入路径，不必强上 |
+| 4 | **无外键、无 `NOT NULL` 约束** | 38 表只有主键/唯一键，无一条 FK；`api_key`/`sub_id` 全靠应用层维护 | 至少给高频关联列加索引（多数已有）；FK 需评估写入路径，不必强上 |
 | 5 | **无清理/弱清理的时序表** | `source_health` 93 万行/96 MB（**无任何清理**）、`scored_posts` 33 万行/56 MB（**无清理**）；`run_log` 15.5 万行/54 MB（有清理：明细 7 天 / 汇总 30 天，`run_log.py::cleanup`） | 给 `source_health`/`scored_posts` 加保留窗（如 source_health 90 天；scored_posts 只留近 1 个月） |
 | 6 | **时间列是字符串** | `ts`/`created_at`/`delivered_at` 都是 `text`（`'2026-09-12 18:34:10'`），比较靠字典序；历史脏值有字面 `''`（两个字面引号）导致 `::timestamp` 转换炸过 | 排序/比较统一走 `LIKE '2%'` 或长度校验；新表考虑 `timestamptz` |
 | 7 | **`subscriptions` 命名误导** | 该表是**计费订阅**（当前只有 1 行），而 app 里"订阅"是 `product_subs`（235 行）；`sub_id` 指后者 | 文档/工具描述里明确两者；若有精力把 `subscriptions` 改名 `billing_subscriptions` |
@@ -950,7 +1044,7 @@ python scripts/schema_audit/schema_map.py             # → _tools/schema_map.md
 python scripts/schema_audit/schema_health.py          # → 死表/只写不读 汇总
 python scripts/schema_audit/cleanup_size.py           # → 可清理表体积
 python scripts/schema_audit/append_field_appendix.py  # → 刷新 §7 (幂等)
-python scripts/schema_audit/doc_coverage_check.py     # → 45 表遗漏自查
+python scripts/schema_audit/doc_coverage_check.py     # → 38 表遗漏自查
 ```
 > 本文档的字段含义是**人工注释**（依据代码与线上数据），行数/体积是**机器快照**；两者可能随时间漂移，
 > 复算命令如上。（`dump_schema.py` 需在业务机跑：它依赖 `/opt/vibedollar` 的 venv 与 `.env`。）
@@ -1089,24 +1183,6 @@ python scripts/schema_audit/doc_coverage_check.py     # → 45 表遗漏自查
 
 索引：`UNIQUE INDEX email_verifications_pkey`
 
-### `eval_pool` — 13 列，约 3839 行，6872 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `id` | integer | nextval('eval_pool_id_seq'::regclass) | YES |
-| `product` | text | — | YES |
-| `type` | text | — | YES |
-| `url` | text | — | YES |
-| `post_title` | text | — | YES |
-| `text_full` | text | — | YES |
-| `ts` | text | — | YES |
-| `llm_relevant` | integer | — | YES |
-| `llm_is_signal` | integer | — | YES |
-| `llm_score` | integer | — | YES |
-| `llm_reason` | text | — | YES |
-| `judged_ts` | text | — | YES |
-| `trained` | integer | 0 | YES |
-
 ### `feedback_trust` — 3 列，约 -1 行，32 kB
 
 | 字段 | 类型 | 默认 | 可空 |
@@ -1140,40 +1216,29 @@ python scripts/schema_audit/doc_coverage_check.py     # → 45 表遗漏自查
 
 索引：`UNIQUE INDEX inbound_mail_pkey`；`UNIQUE INDEX inbound_mail_uid_key`
 
-### `kw_backup` — 10 列，约 6793 行，1616 kB
+### `kw_change_log` — 13 列，约 -1 行，96 kB
 
 | 字段 | 类型 | 默认 | 可空 |
 |---|---|---|---|
-| `id` | integer | nextval('kw_backup_id_seq'::regclass) | YES |
+| `id` | bigint | nextval('kw_change_log_id_seq'::regclass) | NO |
+| `ts` | text | — | YES |
 | `kw` | text | — | NO |
-| `avg_score` | double precision | '0' | YES |
-| `n_candidates` | integer | 0 | YES |
-| `n_pooled` | integer | 0 | YES |
-| `hit_rate` | double precision | '0' | YES |
-| `replaced_by` | text | '' | YES |
-| `product` | text | '' | YES |
-| `replaced_at` | text | '' | YES |
-| `status` | text | ''pending'' | YES |
+| `action` | text | — | YES |
+| `via` | text | '' | YES |
+| `source` | text | '' | YES |
+| `kw_type` | text | '' | YES |
+| `api_key` | text | '' | YES |
+| `sub_id` | integer | 0 | YES |
+| `product_id` | integer | 0 | YES |
+| `batch_id` | text | '' | YES |
+| `prev_status` | text | '' | YES |
+| `note` | text | '' | YES |
 
-### `kw_feedback` — 9 列，约 6711 行，1520 kB
+约束：`kw_change_log_pkey` PRIMARY KEY (id)
 
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `kw` | text | — | NO |
-| `angle` | text | '' | YES |
-| `query_count` | integer | 0 | YES |
-| `hit_count` | integer | 0 | YES |
-| `avg_score` | double precision | '0' | YES |
-| `last_observed` | text | '' | YES |
-| `status` | text | ''active'' | YES |
-| `n_candidates` | integer | 0 | YES |
-| `n_pooled` | integer | 0 | YES |
+索引：`INDEX idx_kwcl_batch`；`INDEX idx_kwcl_kw`；`INDEX idx_kwcl_sub`；`INDEX idx_kwcl_ts`；`UNIQUE INDEX kw_change_log_pkey`
 
-约束：`kw_feedback_pkey` PRIMARY KEY (kw)
-
-索引：`UNIQUE INDEX kw_feedback_pkey`
-
-### `lead_pool` — 20 列，约 104174 行，99 MB
+### `lead_pool` — 20 列，约 104174 行，100 MB
 
 | 字段 | 类型 | 默认 | 可空 |
 |---|---|---|---|
@@ -1230,7 +1295,7 @@ python scripts/schema_audit/doc_coverage_check.py     # → 45 表遗漏自查
 
 索引：`UNIQUE INDEX mcp_usage_pkey`
 
-### `notification_log` — 6 列，约 -1 行，16 kB
+### `notification_log` — 6 列，约 -1 行，32 kB
 
 | 字段 | 类型 | 默认 | 可空 |
 |---|---|---|---|
@@ -1261,20 +1326,6 @@ python scripts/schema_audit/doc_coverage_check.py     # → 45 表遗漏自查
 | `n_new_kw` | integer | 0 | YES |
 | `n_new_sub` | integer | 0 | YES |
 | `n_replaced` | integer | 0 | YES |
-
-### `optimize_log` — 9 列，约 1391 行，344 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `id` | integer | nextval('optimize_log_id_seq'::regclass) | YES |
-| `date` | text | — | NO |
-| `api_key` | text | — | NO |
-| `tier` | text | — | YES |
-| `product` | text | — | YES |
-| `n_new_kw` | integer | 0 | YES |
-| `n_new_sub` | integer | 0 | YES |
-| `n_replaced` | integer | 0 | YES |
-| `ts` | text | — | YES |
 
 ### `outreach_log` — 7 列，约 -1 行，32 kB
 
@@ -1317,7 +1368,7 @@ python scripts/schema_audit/doc_coverage_check.py     # → 45 表遗漏自查
 
 索引：`UNIQUE INDEX pd_cursor_pkey`
 
-### `post_store` — 12 列，约 1621864 行，2168 MB
+### `post_store` — 12 列，约 1621864 行，2236 MB
 
 | 字段 | 类型 | 默认 | 可空 |
 |---|---|---|---|
@@ -1338,7 +1389,7 @@ python scripts/schema_audit/doc_coverage_check.py     # → 45 表遗漏自查
 
 索引：`INDEX idx_post_sub_utc`；`INDEX idx_post_tsv_gin`；`UNIQUE INDEX post_store_pkey`
 
-### `product_keywords` — 12 列，约 12347 行，3096 kB
+### `product_keywords` — 12 列，约 12350 行，3096 kB
 
 | 字段 | 类型 | 默认 | 可空 |
 |---|---|---|---|
@@ -1434,7 +1485,7 @@ python scripts/schema_audit/doc_coverage_check.py     # → 45 表遗漏自查
 | `score` | integer | 0 | YES |
 | `scored_at` | text | '' | YES |
 
-### `scoring_feedback` — 15 列，约 20018 行，7024 kB
+### `scoring_feedback` — 15 列，约 20018 行，7056 kB
 
 | 字段 | 类型 | 默认 | 可空 |
 |---|---|---|---|
@@ -1592,7 +1643,7 @@ python scripts/schema_audit/doc_coverage_check.py     # → 45 表遗漏自查
 
 索引：`UNIQUE INDEX sub_pull_request_pkey`；`UNIQUE INDEX sub_pull_request_sub_key`
 
-### `sub_pull_state` — 10 列，约 388 行，1144 kB
+### `sub_pull_state` — 10 列，约 396 行，1144 kB
 
 | 字段 | 类型 | 默认 | 可空 |
 |---|---|---|---|
@@ -1641,7 +1692,7 @@ python scripts/schema_audit/doc_coverage_check.py     # → 45 表遗漏自查
 | `plan_price_usd` | double precision | — | YES |
 | `created_at` | text | — | YES |
 
-### `usage_log` — 6 列，约 506 行，104 kB
+### `usage_log` — 6 列，约 506 行，112 kB
 
 | 字段 | 类型 | 默认 | 可空 |
 |---|---|---|---|

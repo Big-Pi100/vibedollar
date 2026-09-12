@@ -142,11 +142,11 @@ vibe_get_delivered(lead_id)                     # 取相关线索完整正文 �
 | `vibe_sub_search` | `query="", offset=0, limit=25, sort="subscribers"` | 全量目录检索（2.7 万 sub，按**名称或简介**；返回简介/订阅数/近 90 天帖/在池状态/是否已被订阅引用）—— 2026-09-11 新增 | 免费 |
 | ~~`vibe_search_probe`~~ | **2026-09-11 下线** | 原"池外定向搜索探测"—— 它是一次**绕过统一拉取面的同步拉取**（≤5 sub × 7 天帖+评）。替代：`vibe_sub_search`/`vibe_sub_catalog` 找 sub → `vibe_sub_list_update` 加清单 → 服务端排队取货 → 下一轮看 `vibe_keywords` 命中统计 | — |
 | `vibe_keywords` | `subscription_id, status="all"` | 词表 + 命中统计（query/hit/pooled/avg_score/source） | 免费 |
-| `vibe_keyword_add` | `subscription_id, kw, kw_type="tail", source="manual"` | 加词扩召回（manual = 你的词，受保护；auto = 编排器词） | 免费 |
-| `vibe_keyword_add_batch` | `subscription_id, keywords, source="auto"` | 一次调用加 N 词（初建/扩词请用批量，留在账号限流窗内） | 免费 |
-| `vibe_keyword_remove` | `subscription_id, kw, force=False` | 停用词（→ removed）；`force=True` 仅供编排器停 auto 弱词 | 免费 |
+| `vibe_keyword_add` | `subscription_id, kw, kw_type="tail", source="manual", note=""` | 加词扩召回（manual = 你的词，受保护；auto = 编排器词）。**自动写词级变更日志**，`note` 记理由 | 免费 |
+| `vibe_keyword_add_batch` | `subscription_id, keywords, source="auto", note=""` | 一次调用加 N 词（初建/扩词请用批量，留在账号限流窗内）；返回带 `batch_id`，日志按批可归组 | 免费 |
+| `vibe_keyword_remove` | `subscription_id, kw, force=False, note=""` | 停用词（→ removed）；`force=True` 仅供编排器停 auto 弱词；**建议传 `note`**（唯一按词的"为什么停"留痕处） | 免费 |
 | `vibe_sd_update` | `subscription_id, supply_side, demand_side, core_friction, demand_pain` | 设供需判定口径（四段，服务端持久化，评分时注入） | 免费 |
-| `vibe_opt_log` | `subscription_id, outcome, reason, n_new_kw, n_replaced` | 记录一次扩词/优化事件（健康页可审计） | 免费 |
+| `vibe_opt_log` | `subscription_id, outcome, reason, n_new_kw, n_replaced` | 记录一次扩词/优化事件（**按次**决策叙事 + reason ≤800 字；健康页"上次优化"读它）。按词的变更流水由 `vibe_keyword_*` **自动**写 `kw_change_log`（2026-09-12） | 免费 |
 | `vibe_rejected` | `subscription_id=0, limit=100, offset=0, include_body=True` | 回收历史（判为不相关、含理由分） | 免费 |
 | `vibe_rejected_body` | `lead_id` | 回收候选详情正文（按需取单条全文） | 免费 |
 | `vibe_recover_lead` | `lead_ids`（列表） | 恢复误判线索到待评分队列（领取时已计费，不重复扣费） | 免费 |

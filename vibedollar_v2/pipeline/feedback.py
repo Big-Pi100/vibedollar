@@ -8,9 +8,13 @@
   - 沉淀: 高返回率词/sub → monitor 候选 (keyword monitor / sub 池)
 
 表:
-  kw_feedback  (kw, angle, query_count, hit_count, avg_score, last_observed, status)
   sub_feedback (sub, query_count, hit_count, avg_score, last_observed, status)
+  product_keywords 表现列 (query_count/hit_count/n_pooled/last_observed) ← 词维度真源
 status: active | monitor (沉淀) | retire (淘汰)
+
+2026-09-12 (owner 定调「都清理」): kw_feedback 表已 DROP —— 2026-08-29 A'' 方案把
+词表现列并入 product_keywords 后该表停写 (最后写入 2026-08-29 02:06), 无消费者。
+本模块的词维度写入 = product_keywords (见 record_kw); sub 维度仍走 sub_feedback。
 """
 import os
 from vibedollar_v2.pipeline.db import db_conn
@@ -33,11 +37,10 @@ def _conn():
 
 
 def _migrate(conn: sqlite3.Connection):
-    conn.execute("""CREATE TABLE IF NOT EXISTS kw_feedback (
-        kw TEXT PRIMARY KEY, angle TEXT DEFAULT '',
-        query_count INT DEFAULT 0, hit_count INT DEFAULT 0,
-        avg_score REAL DEFAULT 0, last_observed TEXT DEFAULT '',
-        status TEXT DEFAULT 'active')""")
+    # 2026-09-12 (owner 定调「都清理」): 去掉 kw_feedback 建表 —— 该表自 2026-08-29
+    # (A'' 方案, 词表现列并入 product_keywords) 起停写, 无消费者, 已 DROP。
+    # 这里的 CREATE 曾是**每日复活点**: product_match._pool_raw → record_kw →
+    # _conn() → _migrate(), 现役管线每轮都把它建回来。
     conn.execute("""CREATE TABLE IF NOT EXISTS sub_feedback (
         sub TEXT PRIMARY KEY,
         query_count INT DEFAULT 0, hit_count INT DEFAULT 0,
@@ -45,8 +48,6 @@ def _migrate(conn: sqlite3.Connection):
         status TEXT DEFAULT 'active')""")
     # M1 (2026-08-18 方案 v4.1.1): 表现增强列 — n_candidates 累计候选, n_pooled 累计入池
     # avg_score 复用 (语义=hit数), 不新增 avg_hit (v3 定稿)
-    _migrate_add_column(conn, "kw_feedback", "n_candidates", "INT DEFAULT 0")
-    _migrate_add_column(conn, "kw_feedback", "n_pooled", "INT DEFAULT 0")
     _migrate_add_column(conn, "sub_feedback", "n_candidates", "INT DEFAULT 0")
     _migrate_add_column(conn, "sub_feedback", "n_pooled", "INT DEFAULT 0")
     conn.commit()
@@ -100,34 +101,11 @@ def record_kw(kw: str, angle: str, hit: int, pool_empty: bool,
                      n_pooled, now))
             conn.commit()
             return
-        # 旧路径 (product_id=0): 兼容 — 写 kw_feedback (v2 遗留, 只读巡检)
-        row = conn.execute(
-            "SELECT query_count, hit_count, avg_score, status, "
-            "COALESCE(n_candidates,0) AS n_candidates, "
-            "COALESCE(n_pooled,0) AS n_pooled FROM kw_feedback WHERE kw=?",
-            (kw,)).fetchone()
-        if row:
-            qc, hc, avg, status, nc, np = row
-            # 池耗尽 (排除前无帖) → 不累计命中, 但记录观测 (保留词)
-            if not pool_empty:
-                hc += hit
-            new_qc = qc + 1
-            new_avg = (avg * qc + (hit if not pool_empty else 0)) / new_qc
-            conn.execute(
-                "UPDATE kw_feedback SET query_count=?, hit_count=?, avg_score=?, "
-                "last_observed=?, status=COALESCE(?, status), "
-                "n_candidates=?, n_pooled=? WHERE kw=?",
-                (new_qc, hc, new_avg, now, None,
-                 nc + hit, np + n_pooled, kw))
-        else:
-            conn.execute(
-                "INSERT INTO kw_feedback (kw, angle, query_count, hit_count, avg_score, "
-                "last_observed, status, n_candidates, n_pooled) "
-                "VALUES (?,?,?,?,?,?,'active',?,?)",
-                (kw, angle, 1, hit if not pool_empty else 0,
-                 hit if not pool_empty else 0, now,
-                 hit, n_pooled))
-        conn.commit()
+        # 2026-09-12 (owner 定调「都清理」): 旧路径 (product_id=0) 已随 kw_feedback
+        # 表清理 —— 该分支在 A'' (2026-08-29) 之后**不可达**: 两个调用方恒传真实
+        # product_id (product_match.py:426 / :474, pid 在 :255 已排除 None/0)。
+        # 保留显式 no-op (而非静默写不存在表) 防未来误传。
+        # 历史实现见 git (kw_feedback 行累加 query_count/hit_count/avg_score)。
     finally:
         conn.close()
 
@@ -278,18 +256,14 @@ def decide_sub() -> dict:
 
 
 def summary() -> dict:
-    """反馈汇总 — A'' 改查 product_keywords (2026-08-29; kw_feedback 兼容兜底)。"""
+    """反馈汇总 — A'' 查 product_keywords (2026-08-29); kw_feedback 兜底已随表清理 (2026-09-12)。"""
     conn = _conn()
     try:
-        try:
-            kw_total = conn.execute(
-                "SELECT COUNT(*) FROM product_keywords WHERE status='active'").fetchone()[0]
-            kw_avg = conn.execute(
-                "SELECT AVG(avg_score) FROM product_keywords "
-                "WHERE status='active'").fetchone()[0]
-        except Exception:  # noqa: BLE001 — 旧表结构兜底
-            kw_total = conn.execute("SELECT COUNT(*) FROM kw_feedback").fetchone()[0]
-            kw_avg = conn.execute("SELECT AVG(avg_score) FROM kw_feedback").fetchone()[0]
+        kw_total = conn.execute(
+            "SELECT COUNT(*) FROM product_keywords WHERE status='active'").fetchone()[0]
+        kw_avg = conn.execute(
+            "SELECT AVG(avg_score) FROM product_keywords "
+            "WHERE status='active'").fetchone()[0]
         sub_total = conn.execute("SELECT COUNT(*) FROM sub_feedback").fetchone()[0]
         sub_avg = conn.execute("SELECT AVG(avg_score) FROM sub_feedback").fetchone()[0]
         return {"kw_count": kw_total, "kw_avg_relevant": round(kw_avg or 0, 1),
