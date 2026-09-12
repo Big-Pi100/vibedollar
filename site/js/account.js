@@ -185,7 +185,7 @@
     var emailInput = $('reg-email');
     var email = (emailInput && emailInput.value || '').trim();
     if (!isValidEmail(email)) {
-      showMsg('reg-msg', 'Please enter a valid email address.', true);
+      showMsg('reg-msg', VibeLang.t('ac.badEmail'), true);
       return;
     }
     if (!mcp) {
@@ -200,12 +200,12 @@
       .callTool('vibe_register', { email: email })
       .then(function (res) {
         if (res && res.ok) {
-          showMsg('reg-msg', res.message || 'Verification code sent. Check your inbox.', false);
+          showMsg('reg-msg', res.message || VibeLang.t('ac.reg.sent'), false);
           $('verify-email').textContent = state.email;
           setStep(2);
           startResendCooldown();
         } else {
-          var err = (res && res.error) || 'Registration failed.';
+          var err = (res && res.error) || VibeLang.t('ac.reg.fail');
           showMsg('reg-msg', err, true);
           if (err.indexOf('already registered') !== -1) {
             // 已注册: 引导老用户直接输入已有 key
@@ -230,7 +230,7 @@
     var emailInput = $('recover-email');
     var email = (emailInput && emailInput.value || '').trim();
     if (!isValidEmail(email)) {
-      showMsg('recover-msg', 'Please enter a valid email address.', true);
+      showMsg('recover-msg', VibeLang.t('ac.badEmail'), true);
       return;
     }
     if (!mcp) {
@@ -244,10 +244,10 @@
       .callTool('vibe_recover_key', { email: email })
       .then(function (res) {
         if (res && res.ok) {
-          showMsg('recover-msg', res.message || 'Verification code sent. Check your inbox.', false);
+          showMsg('recover-msg', res.message || VibeLang.t('ac.reg.sent'), false);
           $('recover-code-wrap').style.display = 'block';
         } else {
-          showMsg('recover-msg', (res && res.error) || 'Failed to send code.', true);
+          showMsg('recover-msg', (res && res.error) || VibeLang.t('ac.rec.sendFail'), true);
         }
       })
       .catch(function (err) {
@@ -262,7 +262,7 @@
     var email = ($('recover-email') && $('recover-email').value || '').trim();
     var code = ($('recover-code') && $('recover-code').value || '').trim();
     if (!/^\d{6}$/.test(code)) {
-      showMsg('recover-verify-msg', 'Please enter the 6-digit code.', true);
+      showMsg('recover-verify-msg', VibeLang.t('ac.needCode'), true);
       return;
     }
     if (!mcp) {
@@ -275,9 +275,9 @@
       .callTool('vibe_recover_verify', { email: email, code: code })
       .then(function (res) {
         if (res && res.ok) {
-          showMsg('recover-verify-msg', res.message || 'API key sent to your email.', false);
+          showMsg('recover-verify-msg', res.message || VibeLang.t('ac.rec.keySent'), false);
         } else {
-          showMsg('recover-verify-msg', (res && res.error) || 'Verification failed.', true);
+          showMsg('recover-verify-msg', (res && res.error) || VibeLang.t('ac.rec.fail'), true);
         }
       })
       .catch(function (err) {
@@ -292,7 +292,7 @@
   function handleVerify() {
     var code = ($('verify-code') && $('verify-code').value || '').trim();
     if (!/^\d{6}$/.test(code)) {
-      showMsg('verify-msg', 'Please enter the 6-digit code.', true);
+      showMsg('verify-msg', VibeLang.t('ac.needCode'), true);
       return;
     }
     if (!mcp) {
@@ -308,10 +308,10 @@
         if (res && res.ok && res.api_key) {
           saveKey(res.api_key);
           state.freshKey = res.api_key;
-          showMsg('verify-msg', 'Verified. Your API key is ready.', false);
+          showMsg('verify-msg', VibeLang.t('ac.vf.ok'), false);
           showAccountView();
         } else {
-          var err = (res && res.error) || 'Verification failed.';
+          var err = (res && res.error) || VibeLang.t('ac.rec.fail');
           showMsg('verify-msg', err, true);
           if (err.indexOf('already registered') !== -1) {
             $('have-key-toggle').style.display = 'inline-block';
@@ -338,9 +338,9 @@
       .callTool('vibe_register', { email: state.email })
       .then(function (res) {
         if (res && res.ok) {
-          showMsg('verify-msg', res.message || 'A new code has been sent.', false);
+          showMsg('verify-msg', res.message || VibeLang.t('ac.vf.resent'), false);
         } else {
-          showMsg('verify-msg', (res && res.error) || 'Failed to resend.', true);
+          showMsg('verify-msg', (res && res.error) || VibeLang.t('ac.vf.resendFail'), true);
         }
       })
       .catch(function (err) {
@@ -387,7 +387,7 @@
   function handleExistingKey() {
     var key = ($('existing-key') && $('existing-key').value || '').trim();
     if (!key) {
-      showMsg('existing-msg', 'Please paste your API key.', true);
+      showMsg('existing-msg', VibeLang.t('ac.key.paste'), true);
       return;
     }
     saveKey(key);
@@ -463,7 +463,7 @@
         if (res && res.ok) {
           renderBalance(res);
         } else {
-          var err = (res && res.error) || 'Failed to load account.';
+          var err = (res && res.error) || VibeLang.t('ac.acc.loadFail');
           if (view) {
             view.innerHTML = '<div class="msg err">' + escHtml(err) + '</div>';
           }
@@ -495,33 +495,42 @@
     var cnyRate = Number(wCny.over_price_per_1k || 0);
 
     // 2026-09-10 计费定稿: 主视图改为"领取额度"口径 (claim_quota), 旧 delivered quota 仅兜底
+    // 2026-09-12 owner「做」: 本块全部走 VibeLang.t (此前硬编码英文 → 中文界面下混杂)
     var cq = res.claim_quota || {};
     var quotaHtml = '';
     if (cq.month_limit != null) {
       var curSym = String(cq.currency || settle).toLowerCase() === 'cny' ? '¥' : '$';
       var rate = Number(cq.over_price_per_1k || 0);
       quotaHtml =
-        '<tr><td>Monthly claim allowance</td><td>' + escHtml(cq.month_used) + '</td><td>' +
-        escHtml(cq.month_limit) + '</td><td>' + escHtml(rate > 0 ? curSym + rate + ' / 1,000 extra' : 'no overage') + '</td></tr>' +
-        '<tr><td>Daily delivery cap</td><td>' + escHtml(cq.daily_used) + '</td><td>' +
-        escHtml(cq.daily_cap) + '</td><td>carries over to next day</td></tr>';
+        '<tr><td>' + escHtml(VibeLang.t('ac.tbl.monthly')) + '</td><td>' +
+        escHtml(cq.month_used) + '</td><td>' +
+        escHtml(cq.month_limit) + '</td><td>' +
+        escHtml(rate > 0 ? curSym + rate + ' ' + VibeLang.t('ac.tbl.perExtra')
+                         : VibeLang.t('ac.tbl.noOver')) + '</td></tr>' +
+        '<tr><td>' + escHtml(VibeLang.t('ac.tbl.daily')) + '</td><td>' +
+        escHtml(cq.daily_used) + '</td><td>' +
+        escHtml(cq.daily_cap) + '</td><td>' + escHtml(VibeLang.t('ac.tbl.carry')) +
+        '</td></tr>';
     } else {
       var quota = res.quota || {};
       var qUsed = quota.used;
       if (qUsed == null) {
-        quotaHtml = '<tr><td colspan="4" class="u-color-muted">No usage details available yet. Check back after your first claim.</td></tr>';
+        quotaHtml = '<tr><td colspan="4" class="u-color-muted">' +
+          escHtml(VibeLang.t('ac.tbl.noUsage')) + '</td></tr>';
       } else {
         var qScope = escHtml(quota.scope || '');
         quotaHtml =
           '<tr><td>' + qScope + '</td><td>' + escHtml(qUsed) + '</td><td>' +
-          escHtml(quota.limit == null ? '–' : (Number(quota.limit) === 0 ? 'Unlimited' : quota.limit)) +
-          '</td><td>next month</td></tr>';
+          escHtml(quota.limit == null ? '–'
+            : (Number(quota.limit) === 0 ? VibeLang.t('ac.tbl.unlimited') : quota.limit)) +
+          '</td><td>' + escHtml(VibeLang.t('ac.tbl.nextMonth')) + '</td></tr>';
       }
     }
 
-    var srcNote = settleSrc === 'user' ? 'chosen by you'
-      : settleSrc === 'wallet' ? 'auto (only this wallet has credit)'
-      : settleSrc === 'provider' ? 'auto (from your subscription channel)' : 'default';
+    var srcNote = settleSrc === 'user' ? VibeLang.t('ac.src.user')
+      : settleSrc === 'wallet' ? VibeLang.t('ac.src.wallet')
+      : settleSrc === 'provider' ? VibeLang.t('ac.src.provider')
+      : VibeLang.t('ac.src.default');
 
     // 2026-09-12 owner 核对「这内容对吗」: 免费档 over_price_per_1k = 0 (billing.py
     // 「free 无超出 → 用尽即停」) —— 原实现无条件把 0 当单价印成
@@ -531,37 +540,44 @@
     var hasOver = usdRate > 0 || cnyRate > 0;
     var curLabel = settle.toUpperCase() + ' (' + escHtml(srcNote) + ')';
     var settleHtml = hasOver
-      ? '<p class="u-margin-cbe20c">Leads beyond your monthly allowance are charged from the wallet of your settlement currency:' +
-        ' <strong>$' + usdRate + ' / 1,000</strong> (USD wallet) or <strong>&yen;' + cnyRate + ' / 1,000</strong> (CNY wallet).' +
-        ' Currently: <strong>' + curLabel + '</strong>.</p>'
-      : '<p class="u-margin-cbe20c">Your tier has <strong>no overage</strong>: when the monthly allowance is used up,' +
-        ' claiming pauses until the next month — nothing is charged and nothing is lost.' +
-        ' Leads beyond the allowance are only sold on paid plans (Starter $5 / Pro $3.50 per 1,000 from the USD wallet;' +
-        ' &yen;25 / &yen;18 per 1,000 from the CNY wallet).' +
-        ' Currently: <strong>' + curLabel + '</strong>.</p>';
+      ? '<p class="u-margin-cbe20c">' + VibeLang.t('ac.w.overPre') +
+        ' <strong>$' + usdRate + ' / 1,000</strong> ' + VibeLang.t('ac.w.usdWallet') +
+        ' ' + VibeLang.t('ac.w.or') + ' <strong>&yen;' + cnyRate + ' / 1,000</strong> ' +
+        VibeLang.t('ac.w.cnyWallet') + ' ' + VibeLang.t('ac.w.currently') +
+        ' <strong>' + curLabel + '</strong>.</p>'
+      : '<p class="u-margin-cbe20c">' + VibeLang.t('ac.w.noOverA') +
+        ' <strong>' + VibeLang.t('ac.w.noOverB') + '</strong>' +
+        VibeLang.t('ac.w.noOverC') + ' ' + VibeLang.t('ac.w.currently') +
+        ' <strong>' + curLabel + '</strong>.</p>';
     settleHtml +=
-      '<p class="u-margin-0-0-10px"><label for="curSel" class="u-font-size-4a5222">Charge overage in</label> ' +
+      '<p class="u-margin-0-0-10px"><label for="curSel" class="u-font-size-4a5222">' +
+      VibeLang.t('ac.w.chargeIn') + '</label> ' +
       '<select id="curSel" class="u-padding-9a3a77">' +
-      '<option value="">Auto (' + settle.toUpperCase() + ')</option>' +
-      '<option value="usd">USD wallet (Creem)</option>' +
-      '<option value="cny">CNY wallet (WeChat)</option>' +
+      '<option value="">' + VibeLang.t('ac.w.auto') + ' (' + settle.toUpperCase() + ')</option>' +
+      '<option value="usd">' + VibeLang.t('ac.w.optUsd') + '</option>' +
+      '<option value="cny">' + VibeLang.t('ac.w.optCny') + '</option>' +
       '</select> <span id="cur-msg" class="msg"></span></p>' +
       (hasOver ? ''
-        : '<p class="u-color-muted u-margin-0">This setting only takes effect on a paid plan,' +
-          ' where overage is charged from the wallet you pick here.</p>');
+        : '<p class="u-color-muted u-margin-0">' + VibeLang.t('ac.w.overNote') + '</p>');
 
     view.innerHTML =
       '<div class="bal-grid">' +
-      '<div class="bal-cell"><div class="bal-num">' + tier + '</div><div class="bal-label">Tier</div></div>' +
-      '<div class="bal-cell"><div class="bal-num">$' + usdBal + '</div><div class="bal-label">USD wallet &middot; Creem</div></div>' +
-      '<div class="bal-cell"><div class="bal-num">&yen;' + cnyBal + '</div><div class="bal-label">CNY wallet &middot; WeChat</div></div>' +
-      '<div class="bal-cell"><div class="bal-num">' + status + '</div><div class="bal-label">Status</div></div>' +
+      '<div class="bal-cell"><div class="bal-num">' + tier + '</div><div class="bal-label">' +
+      VibeLang.t('ac.w.tier') + '</div></div>' +
+      '<div class="bal-cell"><div class="bal-num">$' + usdBal + '</div><div class="bal-label">' +
+      VibeLang.t('ac.w.usdLbl') + '</div></div>' +
+      '<div class="bal-cell"><div class="bal-num">&yen;' + cnyBal + '</div><div class="bal-label">' +
+      VibeLang.t('ac.w.cnyLbl') + '</div></div>' +
+      '<div class="bal-cell"><div class="bal-num">' + status + '</div><div class="bal-label">' +
+      VibeLang.t('ac.w.status') + '</div></div>' +
       '</div>' +
-      '<h3>Settlement currency</h3>' +
+      '<h3>' + VibeLang.t('ac.w.settleH') + '</h3>' +
       settleHtml +
-      '<h3>Monthly claim allowance</h3>' +
-      '<p class="u-margin-cbe20c">A lead is billed when you first claim it; scoring, re-reading and exporting are free.</p>' +
-      '<table class="quota"><thead><tr><th>What</th><th>Used</th><th>Limit</th><th>Beyond the limit</th></tr></thead>' +
+      '<h3>' + VibeLang.t('ac.w.allowH') + '</h3>' +
+      '<p class="u-margin-cbe20c">' + VibeLang.t('ac.w.allowP') + '</p>' +
+      '<table class="quota"><thead><tr><th>' + VibeLang.t('ac.tbl.what') + '</th><th>' +
+      VibeLang.t('ac.tbl.used') + '</th><th>' + VibeLang.t('ac.tbl.limit') + '</th><th>' +
+      VibeLang.t('ac.tbl.beyond') + '</th></tr></thead>' +
       '<tbody>' + quotaHtml + '</tbody></table>';
 
     var sel = $('curSel');
@@ -571,19 +587,19 @@
       }
       sel.addEventListener('change', function () {
         var val = sel.value;
-        setMsg('cur-msg', 'Saving\u2026', false);
+        setMsg('cur-msg', VibeLang.t('ac.cur.saving'), false);
         mcp.callTool('vibe_set_currency', { currency: val })
           .then(function (r) { return (r && r.data) || r || {}; })
           .then(function (d) {
             if (d && d.ok === false) {
-              setMsg('cur-msg', d.error || 'Failed to update', true);
+              setMsg('cur-msg', d.error || VibeLang.t('ac.cur.fail'), true);
               return;
             }
-            setMsg('cur-msg', 'Settlement currency: ' + String(d.settlement_currency || '').toUpperCase(), false);
+            setMsg('cur-msg', VibeLang.t('ac.cur.ok') + String(d.settlement_currency || '').toUpperCase(), false);
             loadBalance();
           })
           .catch(function (err) {
-            setMsg('cur-msg', (err && err.message) || 'Failed to update', true);
+            setMsg('cur-msg', (err && err.message) || VibeLang.t('ac.cur.fail'), true);
           });
       });
     }
@@ -614,7 +630,7 @@
       }
       selectTopup(false);
       // 提示显示在卡片正下方 (#free-hint), 不用底部 #pay-msg (看不见)
-      showMsg('free-hint', 'Free tier is yours at signup: 1,000 claimed leads / month (1,000/day). No payment needed; upgrade when you need more.', false);
+      showMsg('free-hint', VibeLang.t('ac.free.h1'), false);
       return;
     }
     if (VALID_PLANS.indexOf(plan) === -1) {
@@ -641,7 +657,7 @@
 
   function payCreem() {
     if (state.plan === 'free') {
-      showMsg('free-hint', 'Free tier needs no payment: it is yours at signup. Upgrade to Starter/Pro when you need more.', false);
+      showMsg('free-hint', VibeLang.t('ac.free.h2'), false);
       return;
     }
     if (state.plan === 'topup') {
@@ -656,7 +672,7 @@
     }
     clearMsg('pay-msg');
     var btn = $('pay-creem');
-    setBtnBusy(btn, true, 'Creating checkout…');
+    setBtnBusy(btn, true, VibeLang.t('ac.pay.checkout'));
 
     var payload = {
       plan: state.plan,
@@ -673,7 +689,7 @@
     })
       .then(function (resp) {
         return resp.json().catch(function () {
-          return { ok: false, error: 'Unexpected response (HTTP ' + resp.status + ')' };
+          return { ok: false, error: VibeLang.t('ac.err.http') + resp.status + ')' };
         });
       })
       .then(function (data) {
@@ -682,7 +698,7 @@
           sessionStorage.setItem('vibedollar_plan', state.plan); // 供 upgrade-success.html 展示
           window.location.href = data.url;
         } else {
-          showMsg('pay-msg', (data && data.error) || 'Failed to create checkout.', true);
+          showMsg('pay-msg', (data && data.error) || VibeLang.t('ac.pay.checkoutFail'), true);
         }
       })
       .catch(function (err) {
@@ -695,7 +711,7 @@
 
   function payWechat() {
     if (state.plan === 'free') {
-      showMsg('free-hint', 'Free tier needs no payment: it is yours at signup. Upgrade to Starter/Pro when you need more.', false);
+      showMsg('free-hint', VibeLang.t('ac.free.h2'), false);
       return;
     }
     if (state.plan === 'topup') {
@@ -711,7 +727,7 @@
     state.pendingTopup = false; // 订阅支付: 成功文案走订阅口径
     clearMsg('pay-msg');
     var btn = $('pay-wechat');
-    setBtnBusy(btn, true, 'Creating order…');
+    setBtnBusy(btn, true, VibeLang.t('ac.pay.order'));
 
     var payload = {
       api_key: state.apiKey,
@@ -728,17 +744,17 @@
     })
       .then(function (resp) {
         return resp.json().catch(function () {
-          return { ok: false, error: 'Unexpected response (HTTP ' + resp.status + ')' };
+          return { ok: false, error: VibeLang.t('ac.err.http') + resp.status + ')' };
         });
       })
       .then(function (data) {
         if (data && data.ok && data.code_url) {
           state.paying = true;
-          showMsg('pay-msg', 'Scan the QR code with WeChat to pay.', false);
+          showMsg('pay-msg', VibeLang.t('ac.pay.qrScan'), false);
           renderQr(data.code_url);
           startPolling(data.out_trade_no);
         } else {
-          showMsg('pay-msg', (data && data.error) || 'Failed to create payment order.', true);
+          showMsg('pay-msg', (data && data.error) || VibeLang.t('ac.pay.orderFail'), true);
         }
       })
       .catch(function (err) {
@@ -754,20 +770,20 @@
   function getTopupCnyCents() {
     var raw = ($('topup-cny') && $('topup-cny').value || '').trim();
     if (!raw) {
-      showMsg('pay-msg', '请输入充值金额（¥1-¥1000）。', true);
+      showMsg('pay-msg', VibeLang.t('ac.tu.needCny'), true);
       return null;
     }
     if (!/^\d+(\.\d+)?$/.test(raw)) {
-      showMsg('pay-msg', '请输入有效的充值金额（整数元，¥1-¥1000）。', true);
+      showMsg('pay-msg', VibeLang.t('ac.tu.badCny'), true);
       return null;
     }
     var cny = Number(raw);
     if (!Number.isInteger(cny)) {
-      showMsg('pay-msg', '微信充值金额需为整数元（¥1-¥1000）。', true);
+      showMsg('pay-msg', VibeLang.t('ac.tu.intCny'), true);
       return null;
     }
     if (cny < WECHAT_TOPUP_MIN_CNY || cny > WECHAT_TOPUP_MAX_CNY) {
-      showMsg('pay-msg', '充值金额需在 ¥1-¥1000 之间。', true);
+      showMsg('pay-msg', VibeLang.t('ac.tu.rangeCny'), true);
       return null;
     }
     return Math.round(cny * 100);
@@ -777,16 +793,16 @@
   function getTopupUsd() {
     var raw = ($('topup-usd') && $('topup-usd').value || '').trim();
     if (!raw) {
-      showMsg('pay-msg', '请输入充值金额（$1-$200）。', true);
+      showMsg('pay-msg', VibeLang.t('ac.tu.needUsd'), true);
       return null;
     }
     if (!/^\d+(\.\d+)?$/.test(raw)) {
-      showMsg('pay-msg', '请输入有效的充值金额（$1-$200）。', true);
+      showMsg('pay-msg', VibeLang.t('ac.tu.badUsd'), true);
       return null;
     }
     var usd = Number(raw);
     if (usd < CREEM_TOPUP_MIN_USD || usd > CREEM_TOPUP_MAX_USD) {
-      showMsg('pay-msg', '充值金额需在 $1-$200 之间。', true);
+      showMsg('pay-msg', VibeLang.t('ac.tu.rangeUsd'), true);
       return null;
     }
     return usd;
@@ -806,7 +822,7 @@
     }
     clearMsg('pay-msg');
     var btn = $('pay-wechat-topup');
-    setBtnBusy(btn, true, 'Creating order…');
+    setBtnBusy(btn, true, VibeLang.t('ac.pay.order'));
 
     var payload = {
       api_key: state.apiKey,
@@ -824,18 +840,18 @@
     })
       .then(function (resp) {
         return resp.json().catch(function () {
-          return { ok: false, error: 'Unexpected response (HTTP ' + resp.status + ')' };
+          return { ok: false, error: VibeLang.t('ac.err.http') + resp.status + ')' };
         });
       })
       .then(function (data) {
         if (data && data.ok && data.code_url) {
           state.paying = true;
           state.pendingTopup = true;
-          showMsg('pay-msg', 'Scan the QR code with WeChat to pay.', false);
+          showMsg('pay-msg', VibeLang.t('ac.pay.qrScan'), false);
           renderQr(data.code_url);
           startPolling(data.out_trade_no);
         } else {
-          showMsg('pay-msg', (data && data.error) || 'Failed to create payment order.', true);
+          showMsg('pay-msg', (data && data.error) || VibeLang.t('ac.pay.orderFail'), true);
         }
       })
       .catch(function (err) {
@@ -860,7 +876,7 @@
     }
     clearMsg('pay-msg');
     var btn = $('pay-creem-topup');
-    setBtnBusy(btn, true, 'Creating checkout…');
+    setBtnBusy(btn, true, VibeLang.t('ac.pay.checkout'));
 
     // Creem PWYW: 金额由用户在 Creem checkout 页面输入, 请求体不传金额
     var payload = {
@@ -878,7 +894,7 @@
     })
       .then(function (resp) {
         return resp.json().catch(function () {
-          return { ok: false, error: 'Unexpected response (HTTP ' + resp.status + ')' };
+          return { ok: false, error: VibeLang.t('ac.err.http') + resp.status + ')' };
         });
       })
       .then(function (data) {
@@ -886,7 +902,7 @@
           sessionStorage.setItem('vibedollar_plan', 'topup'); // 供 upgrade-success.html 展示
           window.location.href = data.url;
         } else {
-          showMsg('pay-msg', (data && data.error) || 'Failed to create checkout.', true);
+          showMsg('pay-msg', (data && data.error) || VibeLang.t('ac.pay.checkoutFail'), true);
         }
       })
       .catch(function (err) {
@@ -978,7 +994,7 @@
     })
       .then(function (resp) {
         return resp.json().catch(function () {
-          return { ok: false, error: 'Unexpected response (HTTP ' + resp.status + ')' };
+          return { ok: false, error: VibeLang.t('ac.err.http') + resp.status + ')' };
         });
       })
       .then(function (data) {
@@ -987,8 +1003,8 @@
           stopPolling();
           state.paying = false;
           var successMsg = state.pendingTopup
-            ? 'Payment successful — your wallet has been topped up.'
-            : 'Payment successful — your tier and wallet have been updated.';
+            ? VibeLang.t('ac.pay.okTopup')
+            : VibeLang.t('ac.pay.okPlan');
           state.pendingTopup = false;
           showMsg('pay-msg', successMsg, false);
           setBtnBusy($('pay-creem'), false);
@@ -1015,9 +1031,9 @@
           }
           var isWelcomeClaimed = data.error.indexOf('already claimed') >= 0;
           if (isWelcomeClaimed) {
-            showMsg('pay-msg', 'Welcome Credit has already been claimed — this one-time new-user credit is only available once. Your payment of ¥0.01 will not add credit.', true);
+            showMsg('pay-msg', VibeLang.t('ac.pay.wcUsed'), true);
           } else {
-            showMsg('pay-msg', 'Payment error: ' + escHtml(data.error), true);
+            showMsg('pay-msg', VibeLang.t('ac.pay.errPrefix') + escHtml(data.error), true);
           }
           loadBalance();
           return;
@@ -1030,7 +1046,7 @@
           $('view-account-btn').style.display = 'none';
           showMsg(
             'pay-msg',
-            'Still waiting for payment confirmation. If you already paid, click “Check again”.',
+            VibeLang.t('ac.pay.waiting'),
             true
           );
           $('recheck-btn').style.display = 'inline-block';
@@ -1044,7 +1060,7 @@
           setBtnBusy($('pay-creem'), false);
           setBtnBusy($('pay-wechat'), false);
           $('view-account-btn').style.display = 'none';
-          showMsg('pay-msg', 'Could not reach the payment gateway. Click “Check again”.', true);
+          showMsg('pay-msg', VibeLang.t('ac.pay.unreachable'), true);
           $('recheck-btn').style.display = 'inline-block';
         }
       });
@@ -1054,7 +1070,7 @@
     if (state.apiKey) {
       return true;
     }
-    showMsg('pay-msg', 'Please register or enter your API key first.', true);
+    showMsg('pay-msg', VibeLang.t('ac.pay.needKey'), true);
     setStep(1);
     return false;
   }
@@ -1067,7 +1083,7 @@
     if (state.apiKey) {
       setStep(4);
     } else {
-      showMsg('pay-msg', 'Please register or enter your API key first.', true);
+      showMsg('pay-msg', VibeLang.t('ac.pay.needKey'), true);
       setStep(1);
     }
   }
@@ -1076,10 +1092,10 @@
     $('recheck-btn').style.display = 'none';
     $('view-account-btn').style.display = 'none';
     if (!state.pollOutTradeNo) {
-      showMsg('pay-msg', 'No pending order. Please start a new payment.', true);
+      showMsg('pay-msg', VibeLang.t('ac.pay.noOrder'), true);
       return;
     }
-    showMsg('pay-msg', 'Checking payment status…', false);
+    showMsg('pay-msg', VibeLang.t('ac.pay.checking'), false);
     state.paying = false;
     state.pollCount = 0;
     state.pollTimer = setInterval(function () {
@@ -1119,7 +1135,7 @@
       document.execCommand('copy');
       flashCopy('Copied!');
     } catch (e) {
-      flashCopy('Copy failed — please copy manually.');
+      flashCopy(VibeLang.t('ac.copyFail'));
     }
     document.body.removeChild(ta);
   }
@@ -1267,7 +1283,7 @@
       for (var i = 0; i < panels.length; i++) {
         panels[i].style.display = 'block';
       }
-      showMsg('reg-msg', 'Client library failed to load. Please reload the page.', true);
+      showMsg('reg-msg', VibeLang.t('ac.clientfail'), true);
       return;
     }
     bindEvents();

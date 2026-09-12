@@ -172,13 +172,47 @@ owner 给出的截图账号。逐项对着 `billing.TIER_LIMITS` 与**线上库�
 > 顺带核过 `account.html` 的 pay 面板定价文案（Free/Starter/Pro 卡 + 钱包充值段）：
 > `$5 / $3.50`、`¥25 / ¥18`、`$19 / $79`、`1,000/5,000/30,000` **全部与 `TIER_LIMITS` 一致** ✅。
 
-### 10.2 同页发现的 i18n 缺口（未修，待 owner 定）
+> 另评估过"把 R10（写死文案检查）扩展到 site 全站"：实测 `site/*.html` 有 **173 处**
+> "像句子但无 `data-i18n`"的英文文本（含标题/JSON-LD/版权行），要维护巨大白名单 →
+> **不固化该断言**（有证据才决定不做）；但 **account 页**因为已全量本地化，
+> 这条断言（R11）在该页**零误报**，故已固化。
 
-账户页有**三层不一致**：① 顶部导航/hero/注册/验证表单有 `data-i18n`（可切换）；
-② **recover / account / pay / cancel 面板整块是硬编码英文**（`account.html` 84 行起，无 `data-i18n`）；
-③ `account.js` 渲染的钱包/额度块也是硬编码英文（同文件其他动态文案却走 `VibeLang.t()`）。
-→ 中文界面下这几块仍是英文（与 app 页"中英混杂"同类）。本地化需补 zh 文案（约 40 条），
-且涉及计费/法律口径，**未擅自翻译**。
+### 10.2 同页 i18n 缺口（owner 2026-09-12 定调「做」→ **已修**）
 
-> 另外评估过"把 R10 扩展到 site 全站"：实测 `site/*.html` 有 **173 处**"像句子但无 `data-i18n`"
-> 的英文文本（含标题/JSON-LD/版权行），要维护巨大白名单 → **不固化该断言**（有证据才决定不做）。
+账户页原为**三层不一致**：① 顶部导航/hero/注册/验证表单有 `data-i18n`（可切换）；
+② **recover / account / pay / cancel 面板整块硬编码英文**；③ `account.js` 渲染的钱包/额度块
+与全部提示消息也是硬编码英文（同文件其他动态文案却走 `VibeLang.t()`）。
+→ 中文界面下这几块仍是英文（与 app 页"中英混杂"同类）。
+
+**改法**（机械替换脚本 `_tools/apply_account_i18n.py`，精确锚点 + 计数断言，共 **103 处**）：
+
+| 面 | 改动 |
+|---|---|
+| `site/account.html` | 46 处：recover/account/pay 面板 + 套餐卡 + 充值块 + 支付动作 + 充值输入框占位符，全部加 `data-i18n` / `data-i18n-ph` |
+| `site/js/account.js` | 57 处：41 条提示/文案字面量 → `VibeLang.t('ac.*')`；钱包/额度块（档位/双钱包/状态/结算币种段/超额说明/额度表）整体改走 `VibeLang.t` |
+| `site/js/i18n-account.js` | 新增 **~100 键**（zh + en 齐），值一律用**真字符**（不写 HTML 实体） |
+| `site/js/lang.js` | 顺带修**全站隐性 bug**：字典值里写过 HTML 实体（全站 21 处 `&middot;`/`&rsquo;`…），而这里用 `textContent` 赋值 → 实体不被解析、会**字面显示**成 `&middot;`。已加实体解码兜底（`dec()`），两种写法都能正确显示 |
+
+**保留不翻的**：`'already registered'` / `'already claimed'` —— 这两个是 `indexOf()` 匹配
+**服务端英文错误文本**的**逻辑串**，翻译会直接断分支；已在检查器里断言其出现次数
+（`indexOf('already registered')` ≥2、`indexOf('already claimed')` ≥1）。
+
+**防回退断言**（`scripts/check_ui_conventions.py`，随 prepush/CI 跑）：
+
+- **R11** `account.html` 里 ≥3 词的英文文本节点必须 `data-i18n`（白名单：页面标题/品牌/演示内容/版权/`<code>` 里的 API 名）；
+- **R12** `account.html` + `account.js` 用到的每个键必须在 `i18n-account.js` 里有 **zh 与 en**；
+- **R13** 上述两个逻辑匹配串的**用法计数**不得减少。
+
+**反证**（`_tools/falsify_r11_r13.py`，注入→跑检查→还原，一条命令内完成）：
+
+```
+注入 R11 → FAIL: R11 account.html 未 i18n 的英文文案: line 126 "Your account overview"
+注入 R12 → FAIL: R12 account 字典缺键或缺 zh/en: ac.copyFailXX
+注入 R13 → FAIL: R13 逻辑匹配串缺失/被误翻: indexOf('already registered') 出现 1 次 (应 ≥2)
+还原后  → R1–R13 全通过
+```
+
+> R13 首版**被反证抓到漏洞**：原断言只查字符串 `"'already registered'"` 是否存在，
+> 而它出现 2 次（两个分支）→ 只"翻译"其中一处仍能骗过检查。已改为按**用法计数**断言。
+> （另：反证的"是否被点名"首版按裸 tag 匹配，误匹配了成功文案里的 "R13" 造成假通过，
+> 已改为只匹配 `FAIL:` 行。）

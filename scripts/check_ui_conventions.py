@@ -144,9 +144,58 @@ def main() -> int:
         for f in fails:
             print("  FAIL: " + f)
         return 1
+
+    # R11–R13 (2026-09-12 晚, owner「做」= account 页本地化): account 页与 app 页同类
+    # 问题 —— 面板区/钱包块/提示消息此前整块硬编码英文, 中文界面下混杂。现已全量 i18n,
+    # 这三条防回退 (此前只靠人眼发现)。
+    acc_html = (ROOT / "site" / "account.html").read_text(encoding="utf-8")
+    acc_js = (ROOT / "site" / "js" / "account.js").read_text(encoding="utf-8")
+    acc_dict = (ROOT / "site" / "js" / "i18n-account.js").read_text(encoding="utf-8")
+
+    # R11: account.html 里"≥3 个词的英文文本节点"必须 data-i18n
+    #      白名单 = 页面标题 / 品牌 / 演示内容 / 版权 / <code> 里的 API 名
+    ACC_ALLOW = ("Account | vibedollar", "vibedollar", "r/indiehackers", "signal 82",
+                 "&copy; 2026 vibedollar", "vibe_unsubscribe")
+    acc_bare = re.sub(r"<!--.*?-->", "", acc_html, flags=re.S)
+    for m in re.finditer(r">([^<>]*)<", acc_bare):
+        txt = m.group(1).strip()
+        if len(txt) < 8 or txt in ACC_ALLOW:
+            continue
+        if len([w for w in re.split(r"\s+", txt) if w]) < 3:
+            continue
+        tag = acc_bare[acc_bare.rfind("<", 0, m.start()):m.start() + 1]
+        if tag.startswith("</") or "data-i18n" in tag:
+            continue
+        fails.append("R11 account.html 未 i18n 的英文文案: line "
+                     f"{acc_bare[:m.start()].count(chr(10)) + 1} \"{txt[:40]}\"")
+
+    # R12: account.html / account.js 用到的键必须在 i18n-account.js 里有 zh 与 en
+    acc_used = set(re.findall(r'data-i18n(?:-ph)?="([A-Za-z0-9._]+)"', acc_html))
+    acc_used |= set(re.findall(r"VibeLang\.t\('([A-Za-z0-9._]+)'", acc_js))
+    for k in sorted(acc_used):
+        m = re.search(r"'" + re.escape(k) + r"'\s*:\s*\{\s*zh:\s*'[^']*'\s*,\s*en:\s*'[^']*'",
+                      acc_dict)
+        if not m:
+            fails.append(f"R12 account 字典缺键或缺 zh/en: {k}")
+
+    # R13: 逻辑匹配串必须保留英文 (翻了会断分支逻辑 — 它们匹配服务端错误文本)。
+    #      断言的是**用法**而不只是字符串: 首版只查 "'already registered'" 是否存在,
+    #      反证时发现它出现 2 次(两个分支) → 只"翻译"其中一处仍能骗过检查。改为计数。
+    for idiom, min_n in (("indexOf('already registered')", 2),
+                         ("indexOf('already claimed')", 1)):
+        n = acc_js.count(idiom)
+        if n < min_n:
+            fails.append(f"R13 逻辑匹配串缺失/被误翻: {idiom} 出现 {n} 次 (应 ≥{min_n})")
+
+    if fails:
+        print("UI 约定检查失败:")
+        for f in fails:
+            print("  FAIL: " + f)
+        return 1
     print("UI 约定检查通过 (R1 判定按钮无红绿 / R2 三卡片统一动作行 / R3 长文本截断"
           " / R4 i18n 无缺键 / R5 列表加载有骨架屏 / R6 小控件单一尺寸 / R7 分节有说明"
-          " / R8 option 可切换 / R9 placeholder 可切换 / R10 无写死文案)")
+          " / R8 option 可切换 / R9 placeholder 可切换 / R10 无写死文案"
+          " / R11 account 页无写死文案 / R12 account 字典键齐 / R13 逻辑串保留)")
     return 0
 
 

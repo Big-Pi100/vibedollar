@@ -83,24 +83,24 @@
   <!-- Recover API key -->
   <div id="panel-recover" class="panel">
     <div class="card">
-      <h2>Recover your API key</h2>
-      <p>Enter the email you registered with; we’ll send a verification code, then email your API key to you.</p>
-      <label for="recover-email">Registered email</label>
+      <h2 data-i18n="ac.rec.h">Recover your API key</h2>
+      <p data-i18n="ac.rec.p">Enter the email you registered with; we’ll send a verification code, then email your API key to you.</p>
+      <label for="recover-email" data-i18n="ac.rec.email">Registered email</label>
       <input type="email" id="recover-email" placeholder="you@example.com" autocomplete="email">
       <div class="row">
-        <button class="btn" id="recover-send">Send verification code</button>
+        <button class="btn" id="recover-send" data-i18n="ac.reg.send">Send verification code</button>
       </div>
       <div id="recover-msg" class="msg"></div>
       <div id="recover-code-wrap" class="u-display-none">
-        <label for="recover-code">Verification code</label>
+        <label for="recover-code" data-i18n="ac.verify.code">Verification code</label>
         <input type="text" id="recover-code" placeholder="123456" maxlength="6" inputmode="numeric" autocomplete="one-time-code">
         <div class="row">
-          <button class="btn" id="recover-verify-btn">Verify &amp; email my key</button>
+          <button class="btn" id="recover-verify-btn" data-i18n="ac.rec.verify">Verify &amp; email my key</button>
         </div>
         <div id="recover-verify-msg" class="msg"></div>
       </div>
       <div class="row">
-        <button class="link" id="recover-back">Back to register</button>
+        <button class="link" id="recover-back" data-i18n="ac.rec.back">Back to register</button>
       </div>
     </div>
   </div>
@@ -109,7 +109,7 @@
   <div id="panel-verify" class="panel">
     <div class="card">
       <h2 data-i18n="ac.verify.h">Verify your email</h2>
-      <p>We sent a 6-digit code to <b id="verify-email" class="u-color-fg-strong"></b>.</p>
+      <p><span data-i18n="ac.verify.sent">We sent a 6-digit code to</span> <b id="verify-email" class="u-color-fg-strong"></b><span data-i18n="ac.verify.sentDot">.</span></p>
       <label for="verify-code" data-i18n="ac.verify.code">Verification code</label>
       <input type="text" id="verify-code" placeholder="123456" maxlength="6" inputmode="numeric" autocomplete="one-time-code">
       <div class="row">
@@ -123,24 +123,24 @@
   <!-- Step C: Account -->
   <div id="panel-account" class="panel">
     <div class="card">
-      <h2>Your account</h2>
-      <p>Your API key, wallet balance, tier, and monthly claim allowance, all in one view.</p>
+      <h2 data-i18n="ac.acc.h">Your account</h2>
+      <p data-i18n="ac.acc.p">Your API key, wallet balance, tier, and monthly claim allowance, all in one view.</p>
 
       <div id="key-onetime" class="u-display-none">
-        <p><strong class="u-color-fff">Here is your API key.</strong> It is shown only once: copy and save it now. If you close this page, you’ll need to register again with the same email.</p>
+        <p><strong class="u-color-fff" data-i18n="ac.acc.hereKey">Here is your API key.</strong> <span data-i18n="ac.acc.hereKey2">It is shown only once: copy and save it now. If you close this page, you’ll need to register again with the same email.</span></p>
         <div class="keybox">
           <code id="api-key-text"></code>
-          <button class="btn green" id="copy-key-btn">Copy</button>
+          <button class="btn green" id="copy-key-btn" data-i18n="ac.copy">Copy</button>
         </div>
-        <div class="warn">Keep this key private. Anyone with it can spend your claim allowance.</div>
+        <div class="warn" data-i18n="ac.acc.keep">Keep this key private. Anyone with it can spend your claim allowance.</div>
       </div>
 
-      <p class="u-margin-top-16px">API key: <code id="api-key-masked" class="u-color-cbd67a"></code>
-        <button class="link" id="toggle-key-btn">Show</button>
-        <button class="link" id="copy-key-btn-2">Copy</button>
+      <p class="u-margin-top-16px"><span data-i18n="ac.acc.keyLbl">API key:</span> <code id="api-key-masked" class="u-color-cbd67a"></code>
+        <button class="link" id="toggle-key-btn" data-i18n="ac.show">Show</button>
+        <button class="link" id="copy-key-btn-2" data-i18n="ac.copy">Copy</button>
         <span id="copy-hint" class="u-display-2cffd8"></span>
       </p>
-      <p class="warn u-margin-top-6px" id="key-visible-warn" hidden>Your full key is visible on screen. Make sure no one is watching, and keep it out of screenshots.</p>
+      <p class="warn u-margin-top-6px" id="key-visible-warn" data-i18n="ac.acc.visWarn" hidden>Your full key is visible on screen. Make sure no one is watching, and keep it out of screenshots.</p>
 
       <div id="account-view"></div>
       <div id="upgrade-hint" class="u-display-2d150b">
@@ -150,13 +150,13 @@
              pricing 页也写 "Scoring, re-reading and exports are always free"),
              代码里也没有任何按档位限制明细查看的逻辑 → 属过时/不实的付费承诺。已改为
              spec 支持的升级理由 (更大的月额度 + 更高限流), 并显式重申明细免费。 -->
-        <p class="u-margin-bottom-240e09"><strong>You’re on the free tier.</strong> Upgrade for a bigger monthly allowance (5,000 on Starter, 30,000 on Pro) and higher rate limits. Scoring, re-reading and exporting stay free on every tier.</p>
-        <button class="btn" id="upgrade-hint-btn">Choose a plan</button>
+        <p class="u-margin-bottom-240e09"><strong data-i18n="ac.upg.lead">You’re on the free tier.</strong> <span data-i18n="ac.upg.rest">Upgrade for a bigger monthly allowance (5,000 on Starter, 30,000 on Pro) and higher rate limits. Scoring, re-reading and exporting stay free on every tier.</span></p>
+        <button class="btn" id="upgrade-hint-btn" data-i18n="ac.upg.btn">Choose a plan</button>
       </div>
 
       <div class="row">
-        <button class="btn" id="go-pay-btn">Upgrade / Pay</button>
-        <button class="btn ghost" id="logout-btn">Sign out</button>
+        <button class="btn" id="go-pay-btn" data-i18n="ac.acc.goPay">Upgrade / Pay</button>
+        <button class="btn ghost" id="logout-btn" data-i18n="ac.acc.signout">Sign out</button>
       </div>
     </div>
   </div>
@@ -169,33 +169,33 @@
 
       <div class="plans">
         <div class="plan-card" data-plan="free">
-          <h3>Free</h3>
-          <div class="price">$0<span class="per">forever</span></div>
-          <div class="per">1,000 claimed leads / month · 1,000/day</div>
+          <h3 data-i18n="ac.plan.free">Free</h3>
+          <div class="price">$0<span class="per" data-i18n="ac.per.forever">forever</span></div>
+          <div class="per" data-i18n="ac.plan.free.per">1,000 claimed leads / month · 1,000/day</div>
         </div>
         <div class="plan-card" data-plan="starter">
-          <h3>Starter</h3>
-          <div class="price">$19<span class="per">/mo</span></div>
-          <div class="per">5,000 claimed leads / month · then $5 per 1,000 extra</div>
+          <h3 data-i18n="ac.plan.starter">Starter</h3>
+          <div class="price">$19<span class="per" data-i18n="ac.per.mo">/mo</span></div>
+          <div class="per" data-i18n="ac.plan.starter.per">5,000 claimed leads / month · then $5 per 1,000 extra</div>
         </div>
         <div class="plan-card" data-plan="pro">
-          <h3>Pro</h3>
-          <div class="price">$79<span class="per">/mo</span></div>
-          <div class="per">30,000 claimed leads / month · then $3.50 per 1,000 extra</div>
+          <h3 data-i18n="ac.plan.pro">Pro</h3>
+          <div class="price">$79<span class="per" data-i18n="ac.per.mo">/mo</span></div>
+          <div class="per" data-i18n="ac.plan.pro.per">30,000 claimed leads / month · then $3.50 per 1,000 extra</div>
         </div>
       </div>
       <div id="free-hint" class="msg u-display-none"></div>
 
       <!-- Top Up: 自由金额钱包充值 (2026-09-10 分币种: 两个钱包各自同币种入账) -->
       <div class="topup-block" id="topup-block">
-        <h3>Wallet Top Up</h3>
-        <p class="topup-sub">Two separate wallets: <strong>USD</strong> (card via Creem, $1 paid = $1 credit) and <strong>CNY</strong> (WeChat, ¥1 paid = ¥1 credit — no FX conversion). Leads beyond your monthly allowance are charged from the wallet of your <strong>settlement currency</strong> (choose it further up this page): $5 / 1,000 on Starter or $3.50 / 1,000 on Pro from the USD wallet, ¥25 / 1,000 or ¥18 / 1,000 from the CNY wallet. Credit never expires.</p>
+        <h3 data-i18n="ac.topup.h">Wallet Top Up</h3>
+        <p class="topup-sub" data-i18n="ac.topup.sub">Two separate wallets: USD (card via Creem, $1 paid = $1 credit) and CNY (WeChat, ¥1 paid = ¥1 credit — no FX conversion). Leads beyond your monthly allowance are charged from the wallet of your settlement currency (choose it further up this page): $5 / 1,000 on Starter or $3.50 / 1,000 on Pro from the USD wallet, ¥25 / 1,000 or ¥18 / 1,000 from the CNY wallet. Credit never expires.</p>
         <div class="topup-channels">
           <div class="topup-channel">
-            <h4>Creem · card (USD → USD wallet)</h4>
+            <h4 data-i18n="ac.topup.creem">Creem · card (USD → USD wallet)</h4>
             <div class="topup-row">
               <span class="topup-currency">$</span>
-              <input type="number" id="topup-usd" placeholder="输入充值金额（$1-$200）" min="1" max="200" step="any" inputmode="decimal">
+              <input type="number" id="topup-usd" data-i18n-ph="ac.topup.phUsd" placeholder="输入充值金额（$1-$200）" min="1" max="200" step="any" inputmode="decimal">
             </div>
             <div class="topup-presets">
               <button type="button" class="preset-btn" data-usd="5">$5</button>
@@ -204,14 +204,14 @@
               <button type="button" class="preset-btn" data-usd="50">$50</button>
               <button type="button" class="preset-btn" data-usd="100">$100</button>
             </div>
-            <p class="topup-hint">金额将在 Creem 页面确认（Pay What You Want，$1 – $200）；付 $1 得 $1 美元钱包额度。</p>
-            <button class="btn" id="pay-creem-topup">Top up with card</button>
+            <p class="topup-hint" data-i18n="ac.topup.hintCreem">金额将在 Creem 页面确认（Pay What You Want，$1 – $200）；付 $1 得 $1 美元钱包额度。</p>
+            <button class="btn" id="pay-creem-topup" data-i18n="ac.topup.card">Top up with card</button>
           </div>
           <div class="topup-channel">
-            <h4>WeChat Pay (CNY → CNY wallet)</h4>
+            <h4 data-i18n="ac.topup.wechat">WeChat Pay (CNY → CNY wallet)</h4>
             <div class="topup-row">
               <span class="topup-currency">¥</span>
-              <input type="number" id="topup-cny" placeholder="输入充值金额（¥1-¥1000）" min="1" max="1000" step="1" inputmode="numeric">
+              <input type="number" id="topup-cny" data-i18n-ph="ac.topup.phCny" placeholder="输入充值金额（¥1-¥1000）" min="1" max="1000" step="1" inputmode="numeric">
             </div>
             <div class="topup-presets">
               <button type="button" class="preset-btn" data-cny="50">¥50</button>
@@ -220,22 +220,22 @@
               <button type="button" class="preset-btn" data-cny="500">¥500</button>
               <button type="button" class="preset-btn" data-cny="1000">¥1000</button>
             </div>
-            <p class="topup-hint">充值金额 ¥1~¥1000，<strong>付 ¥1 得 ¥1 人民币钱包额度</strong>（不折汇率、不过期）；结算币种为人民币时，超量按 ¥25/千条（Starter）或 ¥18/千条（Pro）从这里扣。</p>
-            <button class="btn" id="pay-wechat-topup">Top up with WeChat</button>
+            <p class="topup-hint" data-i18n="ac.topup.hintWechat">充值金额 ¥1~¥1000，付 ¥1 得 ¥1 人民币钱包额度（不折汇率、不过期）；结算币种为人民币时，超量按 ¥25/千条（Starter）或 ¥18/千条（Pro）从这里扣。</p>
+            <button class="btn" id="pay-wechat-topup" data-i18n="ac.topup.wechatBtn">Top up with WeChat</button>
           </div>
         </div>
       </div>
 
       <div class="pay-actions">
-        <button class="btn" id="pay-creem">Pay with card</button>
-        <button class="btn" id="pay-wechat">Pay with WeChat</button>
-        <button class="btn ghost u-display-none" id="recheck-btn">Check again</button>
-        <button class="btn green u-display-none" id="view-account-btn">View my account</button>
+        <button class="btn" id="pay-creem" data-i18n="ac.pay.card">Pay with card</button>
+        <button class="btn" id="pay-wechat" data-i18n="ac.pay.wechat">Pay with WeChat</button>
+        <button class="btn ghost u-display-none" id="recheck-btn" data-i18n="ac.pay.recheck">Check again</button>
+        <button class="btn green u-display-none" id="view-account-btn" data-i18n="ac.pay.viewAcct">View my account</button>
       </div>
 
       <div id="qr-area"></div>
       <div id="pay-msg" class="msg"></div>
-      <p class="zh">微信支付：请用微信「扫一扫」扫描上方二维码完成付款。付款后页面会自动确认，通常几秒内到账。若长时间未确认，可点击「Check again」。</p>
+      <p class="zh" data-i18n="ac.pay.qrNote">微信支付：请用微信「扫一扫」扫描上方二维码完成付款。付款后页面会自动确认，通常几秒内到账。若长时间未确认，可点击「Check again」。</p>
     </div>
   </div>
 
@@ -260,9 +260,9 @@
 </footer>
 <script src="js/qrcode.min.js?v=20260911e"></script>
 <script src="js/mcp-client.js?v=20260830d"></script>
-<script src="js/lang.js?v=20260910"></script>
+<script src="js/lang.js?v=20260912b"></script>
 <script src="js/theme.js?v=20260905"></script>
-<script src="js/account.js?v=20260912a"></script>
-<script src="/js/i18n-account.js?v=20260911c"></script>
+<script src="js/account.js?v=20260912b"></script>
+<script src="/js/i18n-account.js?v=20260912a"></script>
 </body>
 </html>

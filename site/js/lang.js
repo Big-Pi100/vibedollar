@@ -17,6 +17,16 @@
     if (nav.indexOf('zh') === 0) return 'zh';
     return 'en'; // 非中文浏览器默认 en; IP 结果异步可再覆盖
   }
+  function dec(s) {
+    // 2026-09-12 (owner「中英混杂」排查中发现): 字典值里写过 HTML 实体
+    // (如 &middot; &rsquo; &ley;)，而这里用 textContent 赋值 —— 实体**不会被解析**,
+    // 会字面显示成 "&middot;"。全站字典有 21 处这种值。赋值前先解码,
+    // 让"写实体"和"写真字符"两种写法都能正确显示。
+    if (s.indexOf('&') === -1) return s;
+    var el = document.createElement('textarea');
+    el.innerHTML = s;
+    return el.value;
+  }
   function apply(lang, silent) {
     document.documentElement.setAttribute('lang', lang);
     document.documentElement.setAttribute('data-lang', lang);
@@ -26,7 +36,7 @@
       for (var i = 0; i < els.length; i++) {
         var k = els[i].getAttribute('data-i18n');
         var v = map[k] ? map[k][lang] : '';
-        if (v) els[i].textContent = v;
+        if (v) els[i].textContent = dec(v);
       }
       // 2026-09-12: 占位符也能 i18n (data-i18n-ph) —— 此前 placeholder 只能靠 JS
       // 逐个硬编码设置, 漏一个就表现为"中英文混杂"(owner 反馈: 下拉菜单/输入框占位符)。
@@ -34,7 +44,7 @@
       for (var j = 0; j < phs.length; j++) {
         var pk = phs[j].getAttribute('data-i18n-ph');
         var pv = map[pk] ? map[pk][lang] : '';
-        if (pv) phs[j].setAttribute('placeholder', pv);
+        if (pv) phs[j].setAttribute('placeholder', dec(pv));
       }
       if (typeof window.onVibeLang === 'function') { try { window.onVibeLang(lang); } catch (e) {} }
     }

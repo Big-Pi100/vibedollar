@@ -8,8 +8,8 @@
   "v": "20260911f"
  },
  "css/page-app.css": {
-  "md5": "8b81a9387ea833f32f28085383d195f0",
-  "v": "20260912h"
+  "md5": "2df9b2bba1ec4e2bf365ac52c4b97a4d",
+  "v": "20260912i"
  },
  "css/page-blog.css": {
   "md5": "d886ed16a7bb7fd43ad511bc695d81f3",
@@ -36,20 +36,20 @@
   "v": "20260912c"
  },
  "js/account.js": {
-  "md5": "69e76375eccef33890c1e6b4a6a0aa95",
-  "v": "20260911e"
+  "md5": "962eb4bc02d4d236682d85d071e0f717",
+  "v": "20260912b"
  },
  "js/app-inline1.js": {
   "md5": "d8ea4c5b02ebaaedba66cd1f70659b36",
   "v": "20260911c"
  },
  "js/app-texts.js": {
-  "md5": "2f834f88aa8a66f51954096d70e32637",
-  "v": "20260912h"
+  "md5": "146abf457de57d817f2f1ea187e17f95",
+  "v": "20260912o"
  },
  "js/app.js": {
-  "md5": "f13abb8f12778a98ce4e787896c502c7",
-  "v": "20260912k"
+  "md5": "f91f783b2f39c4a3f55cff7ac76c9a4a",
+  "v": "20260912t"
  },
  "js/i18n-404.js": {
   "md5": "7acbf871e02ee56b166e322b36d09e8d",
@@ -60,8 +60,8 @@
   "v": "20260911c"
  },
  "js/i18n-account.js": {
-  "md5": "adffb18443a3ce690f5debc74e31f1b0",
-  "v": "20260911c"
+  "md5": "3d177d41df24aba34163f06287962dc8",
+  "v": "20260912a"
  },
  "js/i18n-blog-b2b-leadgen-reddit-demand.js": {
   "md5": "37cc45a7e37b59a06585d19a555dd33f",
@@ -104,8 +104,8 @@
   "v": "20260911c"
  },
  "js/lang.js": {
-  "md5": "f2960dfe47f8b7ff263c5a687c2acf6a",
-  "v": "20260910"
+  "md5": "c2a283f0971121cffa82e8dd1329cf02",
+  "v": "20260912b"
  },
  "js/mcp-client.js": {
   "md5": "50206d697b754fc2156e2656835a3684",
