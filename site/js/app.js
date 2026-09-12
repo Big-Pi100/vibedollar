@@ -454,12 +454,21 @@
     var sk = $('skeleton');
     if (sk) sk.classList.toggle('on', !!on);
   }
+  var VIEW_NAMES = ['auth', 'subs', 'wb', 'health'];
   function showView(name) {
-    ['auth', 'subs', 'wb', 'health'].forEach(function (v) {
+    // 2026-09-12 owner 反馈「加载阶段出现三个不存在的框体」(截图: 三个空骨架卡
+    // 叠在登录卡上方)。根因: 带 key 的首次加载走的是
+    //   showView('auth') + showSkeleton(true)
+    // —— 门槛页与骨架屏**同时可见**, 且左侧显示"粘贴 API Key"的未登录 hero,
+    // 与"已持 key 正在加载"自相矛盾。
+    // 现在给加载态一个真正的视图 'loading': 所有 view 隐藏 + 骨架屏显示 +
+    // 侧栏用**已登录壳**(#sideMain), 不再是未登录 hero。
+    VIEW_NAMES.forEach(function (v) {
       var el = $('view-' + v);
       if (el) el.classList.toggle('on', v === name);
     });
     var auth = name === 'auth';
+    var loading = name === 'loading';
     var sa = $('sideAuth'), sm = $('sideMain');
     // 2026-09-11 CSP 外置: 隐藏态从内联 style 改成 .u-display-none 工具类,
     // 所以"显示"必须同时摘掉这个 class(光清内联 style 已经不管用了)。
@@ -468,7 +477,7 @@
     // 导航高亮: health 页高亮侧栏「健康」; 其他页清除 (订阅高亮由 openWorkbench 管)
     var sh = $('sideHealth');
     if (sh) sh.classList.toggle('on', name === 'health');
-    showSkeleton(false);
+    showSkeleton(loading);
   }
 
   // ── Key 门 / 订阅管理 ────────────────────────────────
@@ -511,8 +520,8 @@
       renderTopStats();
       refreshDashboard();
     } else {
-      showView('auth');
-      showSkeleton(true);
+      // 有 key 但无缓存 → 真正的加载态 (不再把门槛页与骨架屏叠一起, 见 showView)
+      showView('loading');
       refreshDashboard();
     }
   }
@@ -553,7 +562,7 @@
     if (!key) { setMsg('auth-msg', T('auth.needKey'), true); return; }
     state.apiKey = key;
     try { sessionStorage.setItem(KEY_STORAGE, key); } catch (e) { /* ignore */ }
-    showSkeleton(true);
+    showView('loading');   // 校验 key 期间进加载态 (不再叠在登录卡上)
     initMcp().then(function () {
       return call('vibe_balance', {}).then(function (r) {
         if (r && r.ok) {
@@ -561,14 +570,14 @@
           applyLang();
           refreshDashboard();
         } else {
-          showSkeleton(false);
+          showView('auth');
           setMsg('auth-msg', T('auth.invalid'), true);
           state.apiKey = '';
           try { sessionStorage.removeItem(KEY_STORAGE); } catch (e2) { /* ignore */ }
         }
       });
     }).catch(function (err) {
-      showSkeleton(false);
+      showView('auth');
       setMsg('auth-msg', T('net.failed') + ' — ' + ((err && err.message) || ''), true);
     });
   }
@@ -988,7 +997,8 @@
     } else {
       state.curStats = null;
     }
-    showSkeleton(true);
+    // 2026-09-12: 原来这里的 showSkeleton(true)…showSkeleton(false) 之间全是同步代码
+    // (无 await), 骨架屏根本来不及绘制 —— 是误导性的死代码, 已删。
     var items = document.querySelectorAll('.subnav-item');
     for (var i = 0; i < items.length; i++) {
       items[i].classList.toggle('on', Number(items[i].getAttribute('data-sid')) === sid);
@@ -1000,7 +1010,6 @@
     // 数据拉取 (A): 无缓存/上次失败才拉 — 缓存命中零 MCP、零空窗
     if (entry.dState !== 'ok') loadDelivered(sid);
     if (entry.rState !== 'ok') loadRejected(sid);
-    showSkeleton(false);
     // 2026-09-11: 打开零 MCP 写 (不自动领取 — 领取即计费); 待评分清单用本地缓存渲染,
     // 若本地为空再向后端要一次 pending (locked 分支不计费), 失败不影响页面.
     // 2026-09-12 补齐: 这句承诺原先**没实现** (只 pendRestore 本地草稿) → 换标签/

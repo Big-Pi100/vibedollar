@@ -95,7 +95,7 @@ def c6_ui() -> None:
         record(True, "UI 约定", "(跳过: 脚本不存在)")
         return
     rc, out = run([PY, str(p)])
-    record(rc == 0, "UI 约定 (7 条)", out.splitlines()[-1] if out else "")
+    record(rc == 0, "UI 约定 (10 条)", out.splitlines()[-1] if out else "")
 
 
 def c7_pycompile() -> None:
