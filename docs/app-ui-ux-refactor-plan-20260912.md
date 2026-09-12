@@ -675,3 +675,63 @@ git config core.hooksPath scripts/githooks
 - `scripts/prepush_check.py` 第 6 项描述 `UI 约定 (7 条)` → `(10 条)`；
 - 版本：`app.js ?v=20260912s`、`app-texts.js ?v=20260912o`、`lang.js ?v=20260912a`；
 - 全量 `prepush_check.py` **9/9 通过**（含站点生成后内容不变）；UI 子检查 **R1–R10 通过**。
+
+---
+
+## 13.8 加载阶段"三个不存在的框体"（owner 截图，2026-09-12 晚）
+
+**owner 原话**：`ok，app页面登录的时候，加载阶段会有三个不存在的框体出现，检查一下`
+
+### 13.8.1 根因：门槛页与骨架屏**叠在一起**
+
+`gate()` 里"**有 key 但没有 sessionStorage 缓存**"的分支（新标签页首次打开就走这里）：
+
+```js
+    } else {
+      showView('auth');        // ← 显示「需要 API Key」门槛页
+      showSkeleton(true);      // ← 同时打开骨架屏 (3 个空卡片)
+      refreshDashboard();
+    }
+```
+
+`#skeleton`（三个 `.skel-card`）与 `#view-auth` 是 `#appMain` 里的兄弟节点，于是**两者同时可见**
+——截图里三个空骨架卡就叠在登录卡上方。更矛盾的是：左侧显示的是 `#sideAuth`（未登录 hero，
+写着"Paste your API key to open the workbench / 没有 key? 免费注册"），而这条路径的前提恰恰是
+**用户已经有 key 了**。
+
+### 13.8.2 改法：给加载态一个真正的视图
+
+- `showView` 支持 `'loading'`：**所有 view 隐藏 + 骨架屏显示 + 侧栏用已登录壳**（`#sideMain`），
+  不再是未登录 hero；视图名提为 `VIEW_NAMES` 常量，骨架屏只在 `showView` 里被切换（单一来源）；
+- `gate()` 无缓存分支 → `showView('loading')`；
+- `handleAuthSubmit()`：校验 key 期间也进 `'loading'`，校验失败/网络错误 → 回 `'auth'` 并提示；
+- 顺带清掉 `openWorkbench` 里 `showSkeleton(true) … showSkeleton(false)` 的**死代码**
+  （两点之间全是同步代码，骨架屏根本来不及绘制 —— 属误导性代码）。
+
+### 13.8.3 守卫：`_tools/check_view_state.py`
+
+从 `site/js/app.js` **原文**抽出 `showView`/`showSkeleton`，用桩 DOM 跑 5 个视图名：
+
+| 视图 | view-auth | 骨架屏 | 未登录 hero | 已登录壳 |
+|---|---|---|---|---|
+| `auth` | on | off | 显示 | 隐藏 |
+| `loading` | — | **on** | 隐藏 | 显示 |
+| `subs` / `wb` / `health` | — | off | 隐藏 | 显示 |
+
+断言：
+1. **任何视图下 `view-auth.on` 与 `skeleton.on` 不得同时为真**（owner 报的那个 bug）；
+2. `loading` 必须有骨架屏、无 view、无未登录 hero；
+3. `auth` 反之；其余三个视图为已登录壳；
+4. **调用点断言**：源码里出现 `showView('auth')` 紧跟 `showSkeleton(true)` 即 FAIL
+   —— 原 bug 在**调用方**，`showView` 内部矩阵再对也拦不住这种写法。
+
+**反证**：把 `gate()` 改回旧的 `showView('auth'); showSkeleton(true);` →
+调用点断言点名 FAIL 并 exit 1；还原后矩阵 5/5 绿。
+> 过程中还发现**我的断言脚本自己写错了**（`not x is True` 双重否定导致 4 条假 FAIL）——
+> 修正断言后矩阵与代码都通过，证明是脚本的错不是代码的错。
+
+### 13.8.4 验证
+
+- `prepush_check.py` **9/9 通过**（UI 子检查 R1–R10）；`check_view_state.py` 通过；
+- `app.html` / `app.js` 与线上 blob md5 **MATCH**（`33a09bf0…` / `f91f783b…`）；
+- 版本 `app.js ?v=20260912t`；`showSkeleton` 现在**只在 `showView` 内被调用**（其余 3 处是定义与注释）。
