@@ -981,7 +981,8 @@ owner 两问：① `kw_feedback` 与 `kw_backup` 功能是否重叠？② agent 
 
 对账：近 14 天词表新增 **5,101** vs `optimize_events` Σ`n_new_kw` **2,206**（覆盖 **43%**）；
 09-10 起新增 175 词仅 1 条日志；`optimize_events` 最后一条 **2026-09-10 00:18**（此前 09-10~09-12
-那 175 词里 108 个来自 9 个营销订阅的 06:1x 秒级批量、67 个来自 relay 测试轮）。
+那 175 词里 108 个来自 9 个营销订阅的 06:1x 秒级批量、67 个来自 relay agent 轮次
+（其中 sub 367/371 属 **owner 本人账号**，非测试账号）。
 
 修法：三个写词工具**内部自动落一行/词**（`action` = add / revive / update / remove，含
 `api_key`(actor) / `sub_id` / `product_id` / `batch_id` / `prev_status` / `note`）；
@@ -1005,7 +1006,7 @@ owner 两问：① `kw_feedback` 与 `kw_backup` 功能是否重叠？② agent 
 
 - **不复活**：逐个触发上表 4 个现役入口 + 真实 `run_product_pipeline(367)` 一轮 →
   4 表均未复活、表数稳定 **38**；
-- **日志四态实测**（sub 367 测试账号，自测词跑完即清）：`add` / `revive`(prev=removed) /
+- **日志四态实测**（**owner 本人账号** sub 367，自测词跑完即清）：`add` / `revive`(prev=removed) /
   `update`(source auto→manual) / `remove`(prev=active, `[force]` 前缀)；batch 12 词 →
   同一 `batch_id` 归组、批内重复不记；
 - **链路未断**：`product_keywords.last_observed` 更新到 23:09:28（证明 `record_kw` 的 A'' 路径正常）；

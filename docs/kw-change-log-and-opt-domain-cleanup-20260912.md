@@ -70,7 +70,7 @@ words"，n_new=8 / n_replaced=3）。
 | 来源 | 词数 | 特征 | 日志 |
 |---|---|---|---|
 | 营销订阅 `vibedollar_mkt_01…08` | **108**（9 订阅 × 12 词） | 全部落在 06:17–06:22 秒级批量 | ❌ 无 |
-| 真实测试账号 `vibedollar_198db5…`（sub 367 42 词 / sub 371 24 词）、`vibedollar_cfbd87…`（sub 375 1 词） | 67 | relay 测试轮 | ⚠️ 仅 8 词有 |
+| **owner 本人账号** `vibedollar_198db5…`（sub 367 42 词 / sub 371 24 词）、`vibedollar_cfbd87…`（sub 375 1 词，另一 customer 账号） | 67 | relay agent 轮次所为 | ⚠️ 仅 8 词有 |
 
 ### 1.3 "能不能找回" —— 分三层
 
@@ -195,7 +195,7 @@ CREATE INDEX IF NOT EXISTS idx_kwcl_batch ON kw_change_log(batch_id);
 
 ## §6 残留与风险
 
-1. **09-10 之前的历史无法补齐**：175 词的 actor 只能靠 api_key 归属反推（营销/测试账号），
+1. **09-10 之前的历史无法补齐**：175 词的 actor 只能靠 api_key 归属反推（营销舰队 / 客户账号），
    真实用户若在 09-10 之前手动改过词，**不可追溯**。仅能靠每日 dump diff 近似重建。
 2. **app 端仍看不到历史**：本轮只保证"记得下来"；把 `kw_change_log` 渲染成 app 的
    优化历史列表是**独立的前端事项**，未含在本轮。

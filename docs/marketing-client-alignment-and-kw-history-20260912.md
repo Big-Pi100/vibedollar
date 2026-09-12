@@ -184,7 +184,7 @@ pro 配额是 dogfood 用的，不是承诺），若改成 `gap` 触发会把整
 | 元素在位 | `kwmgrHist` ×2（容器 + 刷新按钮）、`function renderKwHistory` ×1、`vibe_kw_history` ×1、`kwmgr.histTitle` ×1 |
 | 三件一致性 | 线上 md5 == 仓库 blob md5：`app.html` `9a6db38a…` / `app.js` `330f8336…` / `app-texts.js` `7fcc5300…` |
 | 渲染时机 | 词表 tab 激活 → `renderKwPane → renderKwMgr`；**app 内加/停词后** `kwCacheDrop + renderKwMgr` → 历史立即刷新 |
-| 端到端（线上 MCP） | 客户端测试账号 `vibe_kw_history(367)` → `ok=True count=12 kind={opt:2, kw:10}`；**营销 key** `vibe_kw_history(324)` → `ok=True count=15`（含 `expand` + 12 条 `add`，同一 batch） |
+| 端到端（线上 MCP） | **owner 本人账号** `vibe_kw_history(367)` → `ok=True count=12 kind={opt:2, kw:10}`；**营销 key** `vibe_kw_history(324)` → `ok=True count=15`（含 `expand` + 12 条 `add`，同一 batch） |
 
 **追加改进（app 调用方标签）**：`kw_change_log.via` 只是工具名，而 **app 与 agent 用的是同一个
 `api_key`** → 不带标签就分不清"谁改的这个词"。故 app 的词表增删现在带 `note='app UI'`
