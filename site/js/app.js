@@ -1510,6 +1510,10 @@
   var PEND_SCORE_REL = 60;     // 人判"相关"
   var PEND_SCORE_IRR = 1;      // 人判"无关"
   var PEND_BODY_KEEP = 20000;  // 本地留存正文上限 (判定够用 + 防 sessionStorage 撑爆)
+  // 卡片内联正文预览长度 (owner 2026-09-12): 卡片只给一眼, **全文去抽屉看**
+  // (点卡片 → openPendDetail) → 卡片不用滚动窗口, 列表更清爽。
+  // 调长短只改这一个数 (与服务端列表预览 220 口径接近)。
+  var PEND_BODY_PREVIEW = 240;
   var PEND_CLAIM_N = 5;        // 单次手动领取条数 (§13.5: 小批量, 防"领了不判"拖住 agent)
 
   function pendKey() { return PEND_KEY_PREFIX + (state.apiKey || ''); }
@@ -1713,7 +1717,8 @@
   function pendRowHtml(l, mark) {
     var v = mark && mark.verdict;
     var body = String(l.body || '');
-    var short = body.length > 900 ? body.slice(0, 900) + ' …' : body;
+    var short = body.length > PEND_BODY_PREVIEW
+      ? body.slice(0, PEND_BODY_PREVIEW) + ' …' : body;
     return '<div class="pend-row' + (v ? ' marked' : '') + '">' +
       '<div class="pend-row-hd">' +
       '<span class="t-mono pend-src">' + esc(l.subreddit || '?') + '</span>' +
