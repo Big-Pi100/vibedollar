@@ -650,22 +650,28 @@ git config core.hooksPath scripts/githooks
    漏一个就是一处混杂。现在任何元素加 `data-i18n-ph="key"` 即可随语言切换。
 4. 优化历史 `batch <id>` → `T('kwmgr.histBatch') + ' ' + id`。
 
-### 13.7.3 固化成断言（防复发）：R8 / R9
+### 13.7.3 固化成断言（防复发）：R8 / R9 / R10
 
-`scripts/check_ui_conventions.py` 新增两条：
+`scripts/check_ui_conventions.py` 新增三条：
 
 - **R8**：`app.html` 里每个 `<option>` 必须有 `data-i18n`（否则不随语言切换）；
 - **R9**：每个非空 `placeholder` 必须 `data-i18n-ph`，或文案已在 `app-texts.js`（zh/en 任一），
-  或属技术占位白名单（如 key 示例 `vibe_…`）。
+  或属技术占位白名单（如 key 示例 `vibe_…`）；
+- **R10**：`app.html` 里**含中文的可见文本节点**，其宿主标签必须有 `data-i18n`，
+  或该元素 id 在 `app.js` 的 `applyLang` 映射表里（旧的 `[id, key]` 机制，仍会切换）——
+  否则就是写死的文案（注释先剥掉，注释里的中文不算文案）。
+  > 探可行性时先只打印命中：全文件仅 1 处 `<h2 id="authNeedKey">需要 API Key</h2>`，
+  > 而它正是用旧映射表本地化的（`['authNeedKey','auth.needKey']`）→ 规则**认这条旧机制**就不会误报。
 
-**反证（两个方向都验了）**：
-- 把 `<option>` 改回写死的 `tail (长尾需求)` → `R8 <option> 缺 data-i18n: line 188`，exit 1；
+**反证（三条都做了，都指向具体行号并 exit 1）**：
+- 把 `<option>` 改回写死的 `tail (长尾需求)` → `R8 <option> 缺 data-i18n: line 188`；
 - 把输入框 placeholder 改成 `type a keyword here…`（不在 app-texts 里）→
-  `R9 placeholder 未 i18n 且文案不在 app-texts: line 182 "type a keyword here…"`，exit 1；
-- 两处还原后 9/9 通过。**证明这两条真的会拦。**
+  `R9 placeholder 未 i18n 且文案不在 app-texts: line 182 "type a keyword here…"`；
+- 插入一个写死中文的 `<span>` → `R10 写死的中文文案 (不随语言切换): line 171 "测试写死文案"`；
+- 三处还原后 10/10 通过。**证明这三条真的会拦。**
 
 ### 13.7.4 同步
 
-- `scripts/prepush_check.py` 第 6 项描述 `UI 约定 (7 条)` → `(9 条)`；
+- `scripts/prepush_check.py` 第 6 项描述 `UI 约定 (7 条)` → `(10 条)`；
 - 版本：`app.js ?v=20260912s`、`app-texts.js ?v=20260912o`、`lang.js ?v=20260912a`；
-- 全量 `prepush_check.py` **9/9 通过**（含站点生成后内容不变）。
+- 全量 `prepush_check.py` **9/9 通过**（含站点生成后内容不变）；UI 子检查 **R1–R10 通过**。

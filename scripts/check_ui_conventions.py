@@ -115,6 +115,30 @@ def main() -> int:
             fails.append("R9 placeholder 未 i18n 且文案不在 app-texts: line "
                          f"{html[:m.start()].count(chr(10)) + 1} \"{val[:40]}\"")
 
+    # R10 (2026-09-12 晚): 含**中文**的可见文案必须能随语言切换 ——
+    #   宿主标签有 data-i18n, 或该元素 id 在 app.js 的 applyLang 映射表里
+    #   (旧机制: `app.js` 的 map 数组 [id, key], 仍然会切换)。
+    #   否则就是写死的文案: 英文界面里会留中文 → owner 反馈的"中英混杂"。
+    #   注释先剥掉 (注释里的中文不该算文案)。
+    bare = re.sub(r"<!--.*?-->", "", html, flags=re.S)
+    map_ids = set(re.findall(r"\['([A-Za-z0-9_-]+)',\s*'[A-Za-z0-9._]+'\]", js))
+    cjk = re.compile(r"[\u4e00-\u9fff]")
+    for m in re.finditer(r">([^<>]*)<", bare):
+        txt = m.group(1).strip()
+        if not txt or not cjk.search(txt):
+            continue
+        i = bare.rfind("<", 0, m.start())
+        tag = bare[i:m.start() + 1]
+        if tag.startswith("</"):
+            continue                      # 闭合标签后的文本归父级, 不在此判
+        if "data-i18n" in tag:
+            continue
+        idm = re.search(r'id="([^"]+)"', tag)
+        if idm and idm.group(1) in map_ids:
+            continue                      # 旧机制: applyLang 的 id→key 映射
+        fails.append("R10 写死的中文文案 (不随语言切换): line "
+                     f"{bare[:m.start()].count(chr(10)) + 1} \"{txt[:40]}\"")
+
     if fails:
         print("UI 约定检查失败:")
         for f in fails:
@@ -122,7 +146,7 @@ def main() -> int:
         return 1
     print("UI 约定检查通过 (R1 判定按钮无红绿 / R2 三卡片统一动作行 / R3 长文本截断"
           " / R4 i18n 无缺键 / R5 列表加载有骨架屏 / R6 小控件单一尺寸 / R7 分节有说明"
-          " / R8 option 可切换 / R9 placeholder 可切换)")
+          " / R8 option 可切换 / R9 placeholder 可切换 / R10 无写死文案)")
     return 0
 
 
