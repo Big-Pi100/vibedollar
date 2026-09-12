@@ -136,7 +136,8 @@
   .card p { color: var(--muted); font-size: 14px; margin-bottom: 12px; }
   label { display:block; font-size:13px; color:var(--muted); margin:12px 0 6px; }
   input[type=text], textarea, input[type=password], select {
-    width:100%; max-width:640px; padding:10px 12px; border-radius:8px; border:1px solid var(--border);
+    width:100%; max-width:640px; padding:10px 12px; border-radius:8px;
+    border:1px solid var(--c-border-control);   /* 2026-09-12 P0: 控件边界 ≥3:1 (原 --border 仅 1.55) */
     background:var(--input-bg); color:var(--fg); font-family:inherit; font-size:16px; }
   select { cursor:pointer; padding-right:30px;
     background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' stroke='%23888' stroke-width='1.5' fill='none' stroke-linecap='round'/></svg>");
@@ -323,7 +324,7 @@
   .flt { display:flex; gap:6px; flex-wrap:wrap; margin:2px 0 12px; }
   .flt-btn { display:inline-flex; align-items:center; gap:5px; font-family:var(--font-mono);
     font-size:11px; color:var(--c-muted); background:var(--c-surface-3);
-    border:var(--line) solid var(--c-border); border-radius:999px; padding:3px 11px; cursor:pointer; }
+    border:var(--line) solid var(--c-border-control); border-radius:999px; padding:3px 11px; cursor:pointer; }
   .flt-btn:hover { border-color:var(--accent); }
   .flt-btn.on { color:var(--fg-strong); border-color:var(--accent);
     background:color-mix(in srgb, var(--c-accent) 10%, var(--c-surface-3)); }

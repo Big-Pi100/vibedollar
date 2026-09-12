@@ -412,7 +412,7 @@ body {
 .btn:not(:disabled):active { transform: translateY(1px); filter: brightness(.96); }
 .btn:disabled { opacity: .4; cursor: not-allowed; }   /* 2026-09-12 P0: .5 → .4 (MD3/Workday 口径) */
 .btn.ghost, .btn.secondary { background: transparent;
-  border-color: var(--c-border); color: var(--c-text); }
+  border-color: var(--c-border-control); color: var(--c-text); }   /* 2026-09-12 P0: 边框即唯一可见性 → ≥3:1 */
 .btn.ghost:hover, .btn.secondary:hover { border-color: var(--c-accent);
   color: var(--c-accent); filter: none; }
 /* 语义变体 (2026-09-05 全站统一 — app 工作台并入) */
