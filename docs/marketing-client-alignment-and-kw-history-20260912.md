@@ -175,4 +175,24 @@ pro 配额是 dogfood 用的，不是承诺），若改成 `gap` 触发会把整
   否则 `gap` 对营销无意义。
 - **营销自家 `decisions` 表保留**：对齐 ≠ 删掉自建 agent 的私有台账；它记的是营销链
   （订阅/邮件/素材）的动作，与客户端词优化台账**职责不同**，两者并存。
-- **`vibe_kw_history` 目前只有 app 词表 tab 在用**；skill agent / 营销端也可直接用（W4 已证）。
+
+### 5.4 app 端落地（B2/B3）+ 端到端
+
+| 项 | 结果 |
+|---|---|
+| 资产版本 | 线上 `app.js?v=20260912o`、`app-texts.js?v=20260912k`（CI 因 `site/**` 自动部署，push 后 ~30s 落地） |
+| 元素在位 | `kwmgrHist` ×2（容器 + 刷新按钮）、`function renderKwHistory` ×1、`vibe_kw_history` ×1、`kwmgr.histTitle` ×1 |
+| 三件一致性 | 线上 md5 == 仓库 blob md5：`app.html` `9a6db38a…` / `app.js` `330f8336…` / `app-texts.js` `7fcc5300…` |
+| 渲染时机 | 词表 tab 激活 → `renderKwPane → renderKwMgr`；**app 内加/停词后** `kwCacheDrop + renderKwMgr` → 历史立即刷新 |
+| 端到端（线上 MCP） | 客户端测试账号 `vibe_kw_history(367)` → `ok=True count=12 kind={opt:2, kw:10}`；**营销 key** `vibe_kw_history(324)` → `ok=True count=15`（含 `expand` + 12 条 `add`，同一 batch） |
+
+**追加改进（app 调用方标签）**：`kw_change_log.via` 只是工具名，而 **app 与 agent 用的是同一个
+`api_key`** → 不带标签就分不清"谁改的这个词"。故 app 的词表增删现在带 `note='app UI'`
+（`site/js/app.js` 两处），日志里 app 手动 / agent / 营销 cron 三者可区分。
+
+### 5.5 本轮的教训（工具层面）
+
+用 PowerShell 的 `Get-Content`/`Set-Content` 改写带中文的脚本 → **BOM + 中文被吞**
+（现象：`bash: ﻿#!/bin/bash: No such file or directory`、脚本里中文变 `鏈?`），
+导致我那个"等 CI 落地"的临时检查脚本**判据失效、白轮询 600s**。
+仓库里带中文的任何文本文件（含临时脚本）**一律用 write/edit 工具**，不使用 PowerShell 文本 cmdlet。
