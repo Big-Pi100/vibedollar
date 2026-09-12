@@ -1373,7 +1373,10 @@
     if (!(await confirmDialog({ title: T('kwmgr.delConfirm'), body: '「' + kw + '」',
                                 danger: true }))) return;
     try {
-      var r = await call('vibe_keyword_remove', { subscription_id: s.id, kw: kw });
+      // 2026-09-12: 带 note 标"app UI 手动" —— kw_change_log 里 via 只是工具名,
+      // app 与 agent 用的是同一个 api_key → 不带标签就分不清是谁改的
+      var r = await call('vibe_keyword_remove',
+                         { subscription_id: s.id, kw: kw, note: 'app UI' });
       if (r && r.ok) {
         toast(T('kwmgr.delOk'), 'ok');
         kwCacheDrop(s.id); // 变更 → 缓存失效
@@ -1395,7 +1398,9 @@
     var btn = $('kwmgr-add-btn');
     busy(btn, true, '…');
     try {
-      var r = await call('vibe_keyword_add', { subscription_id: s.id, kw: kw, kw_type: typ });
+      // 2026-09-12: 同上 — 标"app UI 手动", 与 agent 的词变更可区分
+      var r = await call('vibe_keyword_add',
+                         { subscription_id: s.id, kw: kw, kw_type: typ, note: 'app UI' });
       if (r && r.ok) {
         inp.value = '';
         toast(T('kwmgr.addOk') + '「' + kw + '」', 'ok');
