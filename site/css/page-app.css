@@ -494,3 +494,55 @@ input:hover:not(:disabled), textarea:hover:not(:disabled), select:hover:not(:dis
   .toast, .dlg { animation: none; }
   .btn, .flt-btn, .wb-tab, .subnav-item, .side-tab, .act-detail, .pend-row { transition: none; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   2026-09-12 细节统一 (owner: "统一什么"要说清, 不是空谈架构)
+   三条硬规则:
+     ① 长文本一律截断 (clamp) —— 卡片不因内容变形
+     ② 判定 = 选择, 用中性按钮 + 主色选中态; **不用红绿** (红绿只留给破坏性动作
+        与结果徽标) —— 规范: 不靠颜色单独表达状态 (WCAG 1.4.1)
+     ③ 所有卡片同一个动作行 .card-acts: 左=动作, 右=导航(详情/看原帖),
+        按钮 30px 高 / 12px 字 / 8px 间距 —— 三种卡片长得像一家人
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ① 截断: 产品名 2 行, 标题 2 行, 正文预览 3 行; 长串强制换行 (overflow-wrap:anywhere) */
+.health-card .hc-prod .p { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  overflow:hidden; overflow-wrap:anywhere; }
+.health-card .hc-prod .m { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.pend-title, .lead .lt { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  overflow:hidden; overflow-wrap:anywhere; }
+.pend-body, .lead-body { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical;
+  overflow:hidden; overflow-wrap:anywhere; }
+.kwmgr td, .sf-desc, .dbody pre.body, .pend-row-hd { overflow-wrap:anywhere; }
+
+/* ② 中性选择按钮 (判定/状态动作用它; 选中 = 主色, 不是绿/红) */
+.act { display:inline-flex; align-items:center; justify-content:center; gap:5px;
+  height:30px; padding:0 12px; border:var(--line) solid var(--c-border-control);
+  border-radius:var(--r-sm); background:var(--c-surface-3); color:var(--c-text);
+  font-family:var(--font-ui); font-size:12px; font-weight:600; cursor:pointer;
+  text-decoration:none; white-space:nowrap;
+  transition:background-color 150ms ease-in-out, border-color 150ms ease-in-out,
+             color 150ms ease-in-out, transform 120ms ease-out; }
+.act:hover:not(:disabled) { border-color:var(--c-border-strong); background:var(--c-surface-2); }
+.act:not(:disabled):active { transform:translateY(1px); }
+.act.on { border-color:var(--c-accent); color:var(--c-accent);
+  background:color-mix(in srgb, var(--c-accent) 14%, var(--c-surface-3)); }
+.act:disabled { opacity:.4; cursor:not-allowed; }
+.act.quiet { background:transparent; border-color:var(--c-border); color:var(--c-muted); }
+.act.quiet:hover:not(:disabled) { color:var(--c-text); border-color:var(--c-border-strong); background:var(--c-surface-2); }
+/* 仅"破坏性"动作允许红色 (取消订阅/移除词条/剔除线索) */
+.act.danger { background:transparent; color:var(--c-err);
+  border-color:color-mix(in srgb, var(--c-err) 45%, transparent); }
+.act.danger:hover:not(:disabled) { border-color:var(--c-err);
+  background:color-mix(in srgb, var(--c-err) 12%, transparent); }
+
+/* ③ 统一动作行: 三种卡片 (待评分/相关线索/回收) 共用 */
+.card-acts { display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+  margin-top:10px; padding-top:9px; border-top:var(--line) solid var(--c-border); }
+.card-acts .nav { margin-left:auto; display:inline-flex; align-items:center; gap:8px; }
+.pend-reason { flex:1 1 160px; min-width:120px; max-width:300px; height:30px; padding:0 10px;
+  font-size:12px; border-radius:var(--r-sm); border:var(--line) solid var(--c-border-control);
+  background:var(--input-bg); color:var(--fg); font-family:inherit; }
+/* 卡片改为单列 (动作不再挤在右侧竖排, 统一进动作行) */
+.lead { display:block; }
+.lead-side { display:none; }

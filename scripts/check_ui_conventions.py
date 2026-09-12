@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""app UI 约定检查 (2026-09-12) —— 把"纠正过又犯"的那几条变成可执行断言。
+
+背景: owner 三次指出同一类问题(判定按钮用红绿 / 卡片动作布局不统一 / 长文本不截断),
+每次都靠人眼看出来。这里把三条硬规则固化成检查, 改坏了直接失败。
+
+规则:
+  R1 判定/状态类按钮**不得**用 ok/warn/danger 语义类 (红绿只留给真正的破坏性动作
+     与结果徽标)。判定按钮 = 中性 .act (+ .on 表示选中)。
+  R2 三种卡片 (待评分/相关线索/回收) 的动作必须放在同一个 .card-acts 行里。
+  R3 卡片内长文本必须有截断 (clamp): 产品名/标题/正文预览。
+
+用法: python scripts/check_ui_conventions.py     # 失败退出码 1
+"""
+from __future__ import annotations
+
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+APP_JS = ROOT / "site" / "js" / "app.js"
+APP_CSS = ROOT / "site" / "css" / "page-app.css"
+
+# R1: 允许用语义色的**破坏性/结果**动作 (白名单) —— 判定类动作不得出现在这里
+DESTRUCTIVE_OK = ("kwmgr-del", "sf-del", "wb-cancel", "oc-invalid", "sub.cancel")
+JUDGE_MARKERS = ("data-pend-judge", "oc-valid", "oc-contact", "act-recover")
+
+
+def main() -> int:
+    js = APP_JS.read_text(encoding="utf-8")
+    css = APP_CSS.read_text(encoding="utf-8")
+    fails: list[str] = []
+
+    # R1: 判定/状态按钮不得带 ok/warn/danger
+    # 注意: 渲染模板把 class 用字符串拼接写开 ('<button class="act' + (...) + '" data-...'),
+    # 所以不能只匹配单个 class="..." 字面量 —— 要取 marker 前后的**语句窗口**,
+    # 把窗口内所有 class=" 片段合起来判断 (2026-09-12: 第一版正则是假通过, 已修)。
+    for marker in JUDGE_MARKERS:
+        for m in re.finditer(re.escape(marker), js):
+            win = js[max(0, m.start() - 300): m.end() + 60]
+            frags = re.findall(r'class="([^"]*)', win)
+            if not frags:
+                continue
+            joined = " ".join(frags)
+            if re.search(r"\b(ok|warn|danger)\b", joined) and not any(d in win for d in DESTRUCTIVE_OK):
+                line = js[: m.start()].count("\n") + 1
+                fails.append(f"R1 判定/状态按钮用了语义色: line {line} class=\"{joined.strip()}\"")
+
+    # R2: 三种卡片都有 .card-acts
+    for fn, label in (("pendRowHtml", "待评分卡片"), ("renderRelatedPane", "相关线索卡片"),
+                      ("renderRecyclePane", "回收卡片")):
+        i = js.find("function " + fn)
+        if i < 0:
+            fails.append(f"R2 找不到 {fn}")
+            continue
+        body = js[i:i + 6000]
+        if "card-acts" not in body:
+            fails.append(f"R2 {label} 未使用统一动作行 .card-acts")
+
+    # R3: 截断规则存在
+    for pat, label in ((r"\.health-card \.hc-prod \.p\s*\{[^}]*line-clamp", "健康页产品名"),
+                       (r"\.pend-title,\s*\.lead \.lt\s*\{[^}]*line-clamp", "卡片标题"),
+                       (r"\.pend-body,\s*\.lead-body\s*\{[^}]*line-clamp", "正文预览")):
+        if not re.search(pat, css, re.S):
+            fails.append(f"R3 {label} 缺少 line-clamp 截断规则")
+
+    if fails:
+        print("UI 约定检查失败:")
+        for f in fails:
+            print("  FAIL: " + f)
+        return 1
+    print("UI 约定检查通过 (R1 判定按钮无红绿 / R2 三卡片统一动作行 / R3 长文本截断)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

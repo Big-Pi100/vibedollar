@@ -1780,26 +1780,33 @@
     var body = String(l.body || '');
     var short = body.length > PEND_BODY_PREVIEW
       ? body.slice(0, PEND_BODY_PREVIEW) + ' …' : body;
+    // 统一卡片解剖 (2026-09-12): 头部 chips → 标题(2 行截断) → 正文预览(3 行截断)
+    //   → 动作行 .card-acts (左=判定, 右=导航)。判定按钮用中性 .act, 选中才用主色,
+    //   **不用绿/红** —— 相关/无关是"选择"不是"成功/失败", 红绿只留给破坏性动作与结果徽标。
     return '<div class="pend-row' + (v ? ' marked' : '') + '">' +
       '<div class="pend-row-hd">' +
       '<span class="t-mono pend-src">' + esc(l.subreddit || '?') + '</span>' +
       (l.kw ? '<span class="t-mono pend-kw">' + esc(l.kw) + '</span>' : '') +
       '<span class="t-mono pend-kwt">' + esc(l.kw_type || 'tail') + '</span>' +
-      '<a class="pend-open" href="' + esc(normUrl(l.url || '')) + '" target="_blank" rel="noopener noreferrer">' +
-      esc(T('pend.open')) + '</a>' +
       '</div>' +
-      '<div class="pend-title">' + esc(l.title || '(untitled)') + '</div>' +
+      '<div class="pend-title" title="' + esc(l.title || '') + '">' +
+      esc(l.title || '(untitled)') + '</div>' +
       (short ? '<div class="pend-body">' + esc(short) + '</div>' : '') +
-      '<div class="pend-acts">' +
-      '<button class="btn ok sm' + (v === 'relevant' ? ' on' : '') +
+      '<div class="card-acts">' +
+      '<button class="act' + (v === 'relevant' ? ' on' : '') +
       '" data-pend-judge="relevant" data-pid="' + l.id + '">' + esc(T('pend.rel')) + '</button>' +
-      '<button class="btn ghost danger sm' + (v === 'irrelevant' ? ' on' : '') +
+      '<button class="act' + (v === 'irrelevant' ? ' on' : '') +
       '" data-pend-judge="irrelevant" data-pid="' + l.id + '">' + esc(T('pend.irr')) + '</button>' +
       '<input type="text" class="pend-reason" data-pend-reason="' + l.id +
       '" placeholder="' + esc(T('pend.reasonPh')) + '" value="' +
       esc((mark && mark.reason) || '') + '">' +
-      (v ? '<button class="btn ghost sm" data-pend-clear="' + l.id + '">' +
+      (v ? '<button class="act quiet" data-pend-clear="' + l.id + '">' +
         esc(T('pend.clear')) + '</button>' : '') +
+      '<span class="nav">' +
+      '<button class="act quiet" data-pend-detail="' + l.id + '">' + esc(T('lead.detail')) + '</button>' +
+      (l.url ? '<a class="act quiet" href="' + esc(normUrl(l.url)) +
+        '" target="_blank" rel="noopener noreferrer">' + esc(T('pend.open')) + '</a>' : '') +
+      '</span>' +
       '</div>' +
       '</div>';
   }
@@ -1905,6 +1912,8 @@
     if (j) { pendMark(Number(t.getAttribute('data-pid')), j); return; }
     var c = t.getAttribute('data-pend-clear');
     if (c) { pendClearMark(Number(c)); return; }
+    var dt = t.getAttribute('data-pend-detail');
+    if (dt) { openPendDetail(Number(dt)); return; }
     // 2026-09-12: 点卡片 → 复用既有抽屉看完整正文 (定稿交互 09-03 §2.2/2.3:
     // 卡片只放元数据, 点卡片 → 抽屉显示 正文全文/命中理由/原文链接)。
     // 卡片本身不改 (不加按钮/不加标签) — 判定按钮、理由输入、外链点击不触发。
@@ -2342,7 +2351,7 @@
         '<span class="lead-sub">r/' + esc(d.subreddit || '?') + '</span>' +
         (ocTag ? '<span class="u-margin-left-auto">' + ocTag + '</span>' : '') +
         '</div>' +
-        '<div class="lt" data-id="' + d.id + '">' + esc(d.title || '(untitled)') + '</div>' +
+        '<div class="lt" data-id="' + d.id + '" title="' + esc(d.title || '') + '">' + esc(d.title || '(untitled)') + '</div>' +
         (reason ? '<div class="u-margin-top-03f1ec"><b>' + esc(T('lead.reason')) + ':</b> ' + esc(reason) + '</div>' : '') +
         (bodyPreview ? '<p class="lead-body u-margin-top-5px">' + esc(bodyPreview) + '</p>' : '') +
         '<div class="lead-meta">' +
@@ -2350,13 +2359,17 @@
         (d.kw ? '<span class="mi meta-kw">' + esc(T('kwmgr.kw')) + ': <b>' + esc(d.kw) + '</b></span>' : '') +
         (sc != null ? '<span class="mi">' + esc(T('lead.score')) + ': <b>' + sc + '</b></span>' : '') +
         (d.delivered_at ? '<span class="mi">' + esc(T('lead.delivered')) + ': <b>' + esc(fmt(d.delivered_at)) + '</b></span>' : '') +
-        (d.url ? '<span class="mi"><a href="' + esc(normUrl(d.url)) + '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a></span>' : '') +
         '</div>' +
+        // 统一动作行 (2026-09-12): 状态动作在中性 .act 上, 选中态 = 主色; 导航统一放右侧
+        '<div class="card-acts">' +
+        '<button class="act' + (oc === 'valid' ? ' on' : '') + ' oc-valid" data-id="' + d.id + '">' + esc(T('lead.markValid')) + '</button>' +
+        '<button class="act' + (oc === 'contacted' ? ' on' : '') + ' oc-contact" data-id="' + d.id + '">' + esc(T('lead.markContacted')) + '</button>' +
+        '<button class="act danger oc-invalid" data-id="' + d.id + '">' + esc(T('lead.markInvalid')) + '</button>' +
+        '<span class="nav">' +
+        '<button class="act quiet act-detail" data-id="' + d.id + '">' + esc(T('lead.detail')) + '</button>' +
+        (d.url ? '<a class="act quiet" href="' + esc(normUrl(d.url)) + '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a>' : '') +
+        '</span>' +
         '</div>' +
-        '<div class="lead-side">' +
-        '<button class="btn ok sm oc-valid" data-id="' + d.id + '"' + (oc === 'valid' ? ' disabled' : '') + '>' + esc(T('lead.markValid')) + '</button>' +
-        '<button class="btn warn sm oc-contact" data-id="' + d.id + '"' + (oc === 'contacted' ? ' disabled' : '') + '>' + esc(T('lead.markContacted')) + '</button>' +
-        '<button class="btn danger sm oc-invalid" data-id="' + d.id + '"' + (oc === 'invalid' ? ' disabled' : '') + '>' + esc(T('lead.markInvalid')) + '</button>' +
         '</div></div>';
     }).join('');
     pane.querySelectorAll('.oc-valid').forEach(function (b) {
@@ -2368,8 +2381,8 @@
     pane.querySelectorAll('.oc-invalid').forEach(function (b) {
       b.addEventListener('click', function () { markDelivered(Number(b.getAttribute('data-id')), 'invalid'); });
     });
-    // 标题/正文点击 → 详情抽屉 (body 来自 lead_pool, 展示完整)
-    pane.querySelectorAll('.lt').forEach(function (n) {
+    // 标题/详情按钮 → 详情抽屉 (正文来自 lead_pool, 展示完整)
+    pane.querySelectorAll('.lt, .act-detail').forEach(function (n) {
       n.addEventListener('click', function () {
         var id = Number(n.getAttribute('data-id'));
         var found = null;
@@ -2509,7 +2522,7 @@
           '<span class="lead-sub">r/' + esc(l.subreddit || '?') + '</span>' +
           '<span class="lead-raw u-margin-left-auto">✗ ' + esc(T('lead.irrelevant')) + ' · ' + l.score + '</span>' +
           '</div>' +
-          '<div class="lt" data-id="' + l.id + '">' + esc(l.title || '(untitled)') + '</div>' +
+          '<div class="lt" data-id="' + l.id + '" title="' + esc(l.title || '') + '">' + esc(l.title || '(untitled)') + '</div>' +
           (reason ? '<div class="u-margin-top-03f1ec"><b>' + esc(T('lead.reason')) + ':</b> ' + esc(reason) + '</div>' : '') +
           (bodyPreview ? '<p class="lead-body u-margin-top-5px">' + esc(bodyPreview) + '</p>' : '') +
           '<div class="lead-meta">' +
@@ -2517,11 +2530,14 @@
           (l.kw ? '<span class="mi meta-kw">' + esc(T('kwmgr.kw')) + ': <b>' + esc(l.kw) + '</b></span>' : '') +
           (l.found_at ? '<span class="mi">' + esc(T('lead.foundAt')) + ': <b>' + esc(fmt(l.found_at)) + '</b></span>' : '') +
           '</div>' +
+          // 统一动作行 (2026-09-12): 恢复=可逆动作 (中性), 导航统一放右侧
+          '<div class="card-acts">' +
+          '<button class="act act-recover" data-id="' + l.id + '">↺ ' + esc(T('recycle.recover')) + '</button>' +
+          '<span class="nav">' +
+          '<button class="act quiet act-detail" data-id="' + l.id + '">' + esc(T('lead.detail')) + '</button>' +
+          (l.url ? '<a class="act quiet" href="' + esc(normUrl(l.url)) + '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a>' : '') +
+          '</span>' +
           '</div>' +
-          '<div class="lead-side">' +
-          '<button class="btn warn sm act-recover" data-id="' + l.id + '">↺ ' + esc(T('recycle.recover')) + '</button>' +
-          '<button class="btn ghost sm act-detail" data-id="' + l.id + '">' + esc(T('lead.detail')) + '</button>' +
-          (l.url ? '<a class="btn ghost sm" href="' + esc(normUrl(l.url)) + '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a>' : '') +
           '</div></div>';
       }).join('');
     pane.querySelectorAll('.act-recover').forEach(function (b) {
