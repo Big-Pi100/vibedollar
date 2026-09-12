@@ -384,3 +384,35 @@ md5 记到旧版本号上，守卫形同虚设、Cloudflare 继续发旧副本�
 
 约定检查增至 **7 条**：新增 **R6** 小控件单一尺寸（`.act`/`.btn.sm`/`.flt-btn` 必须都是 30px）、
 **R7** 分节必须带说明（`kwmgr.kwSub/subSub/sfSub` 键存在）。
+
+---
+
+## 12. CI 事故复盘：资产 md5 与行尾（2026-09-12）
+
+**现象**：CI 的 `check_asset_versions.py` 报 10 个资产"内容变了但 ?v= 没变"，其中
+`page-about.css` / `page-blog.css` / `account.js` / `mcp-client.js` **我根本没改过**。
+
+**根因（不是漏 bump）**：开发机 `core.autocrlf=true` → 工作副本 CRLF；GitHub runner 默认不做行尾
+转换 → 检出 LF。我用 `--update` 刷新清单时是在 Windows 上跑的，写进清单的是**CRLF 的 md5**，
+CI 拿 LF 内容一比对必然失败（与 `?v=` 无关）。也就是说：**校验脚本自己在两个平台上算出了不同的值。**
+
+**两层修**：
+
+1. `scripts/check_asset_versions.py::md5()` 改为按**仓库存储形态**哈希：读字节后 `CRLF→LF` 归一
+   （index 里存的就是 LF）。这样无论检出是 LF 还是 CRLF，算出的 md5 都相同 —— **校验对行尾免疫**。
+2. `.gitattributes` 把资产类型也钉成 LF（`*.css/*.js/*.html/*.json/*.xml/*.txt`），并把二进制
+   显式声明为 `binary`（`*.woff2/*.db/*.png/...` —— 它们内部本来就有 `0x0D` 字节，绝不能被转换）；
+   同时把 `site/` 下 26 个 CRLF 工作副本归一化（`git diff --numstat` 为空 = 零内容差异，
+   剩余 11 个含 CR 的全是 woff2/db 二进制，刻意不动）。
+
+**验证方式（不靠推理）**：`git archive HEAD` 导出提交内容到临时目录，用**真正的检查器代码**跑一遍
+→ 33 个资产全部一致；另逐个比较"归一化后的工作副本 md5"与"git index blob md5"，33/33 全等
+（脚本 `_tools/ci_sim_check.py` / `_tools/verify_asset_parity.py`）。
+
+**同一根因（CRLF）已经咬了我三次**：① 部署 shell 脚本到 Linux 直接语法错误；② 资产 md5 与 CI 不一致；
+③ PowerShell inline bash 把 `sed` 的引号吃掉导致 bump 没生效却"看起来成功"。
+收口办法就是本次这两条：**属性钉死行尾 + 校验按存储形态哈希 + 多命令 bash 一律走 `.sh` 文件**。
+
+> 附带一条工具纪律（本次又中）：**提交信息一律用 write 工具写文件**，不要用
+> `Set-Content -Encoding utf8` —— PowerShell 5.1 会加 BOM，`git log` 里主题行首出现不可见字符
+> （2026-09-12 已发生两次，第二次靠 `--amend` + `--force-with-lease` 修回）。
