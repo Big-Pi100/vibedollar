@@ -1368,7 +1368,12 @@ def vibe_leads(
         # UPDATE ... RETURNING 一体 (SELECT 子查询 + 标记 + 返回 —
         # PG/SQLite 3.35+ 双兼容, 单语句原子)
         # 计费 + 每日上限 + 闸门预算 共同决定本批条数 (2026-09-10 计费定稿)
-        fetch_n = min(fetch_n, max(0, PENDING_LOCK - pending_n))
+        # C-3 收尾 (2026-09-12): **闸门预算只约束 agent** —— 与"web pending 不计入闸门"
+        # 对称。原实现两端同扣, 于是 agent 有 50 条未判时人在 app 里也领不到货, 且只
+        # 看到"暂无可领取的候选"(真实原因是 agent 闸门, 文案误导)。web 侧本就有三重约束:
+        # 「有未判就回吐」+ 客户端"有未提交判定禁止再领" + 配额/钱包。
+        if src == "agent":
+            fetch_n = min(fetch_n, max(0, PENDING_LOCK - pending_n))
         plan = plan_claim(claimed_quota=lim["claimed_quota"],
                           over_price_per_1k=over_price_cur,
                           month_claimed=month_claimed,
@@ -1390,6 +1395,14 @@ def vibe_leads(
             _pool_left = conn.execute(
                 "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='new'",
                 (subscription_id,)).fetchone()[0]
+            # C-3 收尾 (2026-09-12) 勘误: 原想在此补"闸门满 → 说清原因"的文案, 实测
+            # 发现**根本走不到这里** —— agent 的 pending_n ≥ PENDING_LOCK 在上面的
+            # 「找回通道」分支 (线 ~1324 `elif pending_n >= PENDING_LOCK`) 就已 return,
+            # 且那条分支本就返回 source_status='locked' + "你有 N 条候选待评分…(含 id)"
+            # 的完整解释。所以 C-3 真正要改的只有上面那行**闸门预算只扣 agent**
+            # (web 端领不到货的根因); 文案无需改 (写过的死分支已删, 避免读代码的人
+            # 以为这里是闸门的返回点)。
+            _msg = plan["message"] or "暂无可领取的候选"
             return {"ok": True, "data": {
                     "posts": [], "count": 0,
                     "source_status": plan["status"],
@@ -1405,7 +1418,7 @@ def vibe_leads(
                         "wallet": round(wallet_amt, 6),
                         "wallet_usd": round(wallet_usd, 6)},
                     "pool_remaining": _pool_left,
-                    "message": plan["message"] or "暂无可领取的候选",
+                    "message": _msg,
                     "cost_usd": 0.0}}
 
         comp_filter = "" if (sub[3] if len(sub) > 3 else 1) else " AND kw_type != 'competitor'"

@@ -437,6 +437,33 @@ def main() -> int:
           bool(_r12.get("errors")) and "已清理" in str(_r12["errors"][0]["err"]),
           str(_r12.get("errors"))[:120])
 
+    print("== T13 C-3 收尾: 闸门只约束 agent, web 端对称解锁 ==")
+    # 造满闸门: 50 条 agent 未评 (PENDING_LOCK=50)
+    seed(SUB_PRO, 50, score=1, status="sent", claimed_by="agent", sent_at=NOW, fca=1)
+    fresh = seed(SUB_PRO, 3, score=900)          # 新高分货 — 若闸门误挡 web 会拿不到
+    r13a = leads(SUB_PRO, 3, "agent")
+    d13a = r13a.get("data") or {}
+    check("T13.1 agent 仍被闸门挡住 (拿不到新货)",
+          not (d13a.get("posts") or []), f"posts={len(d13a.get('posts') or [])}")
+    check("T13.2 闸门文案说清原因 (不再是'暂无可领取')",
+          "未评分" in str(d13a.get("message") or ""),
+          str(d13a.get("message"))[:100])
+    check("T13.3 agent 闸门满时 source_status=locked",
+          d13a.get("source_status") == "locked", str(d13a.get("source_status")))
+    u13 = used(KEY_PRO)
+    # 前置: 先清掉更早测试遗留的 web 待判 (T3 造过 60 条) —— 否则 web 端按设计
+    # 「有未判就回吐」而不是放新货, 测的就不是 C-3 这件事了 (第一次写就踩了)
+    conn.execute("UPDATE lead_pool SET status='rejected' WHERE sub_id=? AND api_key=? "
+                 "AND status='sent' AND claimed_by='web'", (SUB_PRO, KEY_PRO))
+    conn.commit()
+    r13b = leads(SUB_PRO, 3, "web")
+    d13b = r13b.get("data") or {}
+    got13 = {p["id"] for p in (d13b.get("posts") or [])}
+    check("T13.4 web 端不受 agent 闸门约束 (能领到新货)", got13 == set(fresh),
+          f"got={sorted(got13)} status={d13b.get('source_status')}")
+    check("T13.5 web 领取照常计费 (首领)", used(KEY_PRO) == u13 + 3,
+          f"used={used(KEY_PRO)}")
+
     conn.close()
     fails = [r for r in _RESULTS if not r[0]]
     print(f"\n=== {len(_RESULTS) - len(fails)}/{len(_RESULTS)} PASS ===")
