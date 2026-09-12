@@ -849,6 +849,152 @@ gap_reason=supply_ceiling（注: 候选存量已到单订阅上限 5000 条 —�
 部署：`word_optimizer.py` + `assessment.py` → 业务机（备份 + 双端 md5 + py_compile）→
 重启 `mcp-server` + `v3-backend`（无 traceback）。
 
+---
+
+## 4.10 收尾之二 + 两个运维盲区（2026-09-12）
+
+owner「先做」的第 4/5/6 项，外加做第 6 项时**实测发现**的两处运维盲区（都已修并上线）。
+
+### 4.10.1 item 4：C-3 收尾 —— 闸门只约束 agent
+
+**问题**（§13.8 边界审查 C-3）：`PENDING_LOCK=50`「未评分闸门」原实现**两端同扣**
+（`fetch_n = min(fetch_n, PENDING_LOCK - pending_n)`）。但 §13 的设计前提是
+「web 端 pending **不过期**且**不计入闸门**」（`WEB_PENDING_CAP=100` 单独约束）。
+同扣造成两个后果：
+
+1. agent 手里压了 50 条未判时，**人在 app 里也领不到货** —— 而人正是来清这批积压的；
+2. 返回值只说「暂无可领取的候选」，真实原因是 agent 闸门 —— **文案误导**，调用方以为池子空了。
+
+**实现**（`vibedollar_v2/mcp_server.py::vibe_leads`）—— 只有一行是真正要改的：
+
+```python
+if src == "agent":                       # 与"web pending 不计入闸门"对称
+    fetch_n = min(fetch_n, max(0, PENDING_LOCK - pending_n))
+```
+
+**勘误（改了才发现，实测证据）**：原以为还要补"说清为什么没有"的文案，于是在空结果分支
+加了 `source_status="locked"` + 新文案。T13 跑出来的实际文案却是**更早那条**：
+
+```
+[PASS] T13.2 闸门文案说清原因 — 你有 50 条候选待评分，这是你已领取但未评分的 候选（含 id），
+       请用这些 id 调用 vibe_submit_score 评分…全部处理完即可领取下一批
+[PASS] T13.3 agent 闸门满时 source_status=locked — locked
+```
+
+原因：agent 的 `pending_n ≥ PENDING_LOCK` 在线 ~1324 的「找回通道」分支
+（`elif pending_n >= PENDING_LOCK`）就**已经 return**了，而且那条分支**本来就**
+返回 `source_status='locked'` + 完整解释（2026-08-20 修的"id 丢失 → 订阅死锁"）。
+我新加的文案分支**永远不可达**（死代码）→ 已删除，并在原地留注释说明这里是普通空池
+返回点、闸门的返回点在更上面，免得后来人读错。
+
+**v1 判定**：web 端本就有三重约束（「有未判就回吐」+ 客户端「有未提交判定禁止再领」
++ 配额/钱包），放开闸门不会造成 web 端无限领取。
+
+**验证**：`tests/test_pending_model.py` 新增 T13.1–T13.5（见 §4.10.2）；部署后双端 md5 一致
+（`10ae92ca…`，勘误后重新部署为 `…`），公网 `tools/list` 正常。
+
+### 4.10.2 item 5：验收测试一键化
+
+`scripts/run_tests.sh`：把「真库真表」的集成验收测试收敛成一条命令。
+
+- DSN 默认 `vibedollar_test`，可用 `VIBEDOLLAR_TEST_DSN` 覆盖；
+- **库名不含 `test` 直接拒绝**（防误连生产，exit 2）；
+- 连不上时打印建库命令（生产 schema `pg_dump --schema-only` 复制）；
+- 依次跑 `tests/test_*.py`，逐个打印 PASS 汇总行，最后 `PASS/FAIL` 总账。
+
+**理由**：这四支测试（pending 模型 / 拉取韧性 / 分层频率 / 词反馈回滚）此前每支都要人工设
+DSN、手工核对，改一行代码的验证成本高 → 容易"改了不验"。现在 `bash scripts/run_tests.sh`
+一次跑完（实测 4 支全绿，见 §4.10.5 实测）。
+
+### 4.10.3 item 6：运维留存与清理 —— 顺带挖出两个盲区
+
+#### 4.10.3.1 报告留存（原先只增不减）
+
+`scripts/ops/rotate.sh`（运维机每日 03:15 由 `runner.mjs rotate` 调用）原来只管
+`backup/data|logs/<日期>/`，**`reports/` 里的巡检报告只增不减**（实测已 516 个）。
+新增：`REPORTS_KEEP=90`，从文件名 `health-YYYYMMDD-HHMM.md` 解析日期判龄，
+**非标准命名（手工存档）不动**；每次打印「删除 N 个, 现存 M 个」。
+> 诚实口径：516 个报告共 4.2 MB —— 这一项**不是磁盘问题**，是整洁问题（日增 ~24 个，
+> 90 天约 2,200 个 ≈ 18 MB）。真正的磁盘问题见下一条。
+
+#### 4.10.3.2 实测发现①：运维机备份有 7× 冗余（已修）
+
+**发现**：做第 6 项时顺手盘了运维机磁盘 —— **74%（28G/40G），可用仅 11G**，其中
+`backup/` 占 8.9G。逐层看下去发现根因：`scripts/ops/backup.sh` 的 PG dump 步骤是
+
+```bash
+rsync … "$BIZ:/opt/vibedollar/data/backups/" "$BASE/data/$DATE/pg/"   # ❌ 整个目录
+```
+
+业务机自己按 `pg_backup.sh` 做**7 天滚动**（业务机留 7 份 dump）；运维机每天把这**整套
+7 份**又抄进当天快照目录 → 实测 `backup/data/20260912/pg/` 里有 7 份 dump（Sep 6–12，
+1.8G），8 份快照互相重叠 7 倍：
+
+```
+20260905 717M | 20260906 875M | 20260907 695M | 20260908 820M
+20260909 1.1G | 20260910 1.4G | 20260911 1.6G | 20260912 1.8G   (合计 8.9G)
+union(去重后) = Sep 3…12 共 10 份 dump ≈ 2.2G  ← 真实需要的体积
+```
+
+日增 ~1.1G、可用 11G → **约 10 天撑爆运维机**。而巡检只看**业务机**磁盘（业务机 16%，
+一直 ✅）→ 这个盲区无人可见（下一条）。
+
+**修复**：只拉**最新一份** dump 进当天快照：
+
+```bash
+NEWDUMP=$(ssh $KEY "$BIZ" "ls -1t /opt/vibedollar/data/backups/vibedollar_*.dump | head -1")
+rsync … "$BIZ:$NEWDUMP" "$BASE/data/$DATE/pg/"
+```
+
+**覆盖度不降**：运维机自留 7 天快照（`rotate.sh KEEP=7`）= 与业务机**同样的 7 天窗口**；
+体积降约 7 倍。**不需要人工删任何东西** —— 旧的重叠快照按 `KEEP=7` 自然滚出：
+未来 7 天依次释放 717M/875M/695M/820M/1.1G/1.4G/1.6G（≈7.2G），而每天只新增 ~0.24G
+→ 净回收约 5.5G，磁盘高峰就是**现在**，之后单调改善。
+
+#### 4.10.3.3 实测发现②：巡检对"运维机自己"完全失明（已修）
+
+`inspect.py` 的资源检查只读业务机 `d["res"]`（`disk_pct>85` 告警）。运维机自己磁盘满 =
+**备份与巡检同时失效**，却没有任何告警。新增 `self_res()` + 报告段 `## 运维机自身`：
+
+- 本地 `df -Pk /`：磁盘%/已用/可用；
+- `du -sb backup/`：备份体积；快照份数；最新 dump 文件名/大小/年龄；
+- 快照 `pg/` 内 dump 份数（`>1` 即「拉取未去重」的回归哨兵）；
+- 告警：磁盘 `>92%` 或可用 `<3G` → 🔴；`>85%` → 🟡；最新 dump 超 `36h/72h` 未更新 →
+  🟡/🔴；`pg/` 内含 >1 份 dump → 🟡。
+
+**冒烟实测**（运维机真跑，`--quiet` 不发信）：
+
+```
+## 运维机自身: 磁盘 74% (剩 10.1G/39.3G) | 备份 8.8G/8 份快照 | 最新 dump
+             vibedollar_20260912_0300.dump (229M, 10.7h 前)
+异常汇总: … 🟡 备份快照内含 7 份 dump (应 1 份 — 拉取未去重)
+```
+
+> 条 🟡 是**有意保留**的：它如实反映「今天这份快照仍是旧的 7 份」，预计 09-13 03:15
+> 去重后的第一份快照生成即自动消失（判据取最新快照目录）。
+
+#### 4.10.3.4 清理
+
+- 运维机：`dbg*.mjs` ×12、`scripts/inspect.py.bak_*` 6 → 2（留最新两个）；
+  备份 tar `~/ops_junk_20260912_134112.tar.gz`（12K，可回滚）；
+- 部署 `rotate.sh`（含报告留存）+ `backup.sh`（去重）+ `inspect.py`（自查）：
+  备份 → install → 双端 md5（`inspect.py 3c54d02e…` / `backup.sh fc088e23…` /
+  `rotate.sh dc467105…`）→ `py_compile` + `bash -n` → 真实跑一次 `backup.sh data`
+  （输出 `✅ pg dump vibedollar_20260912_0300.dump` 单份）→ 渲染冒烟。
+
+### 4.10.4 教训：Windows 工作副本是 CRLF，`scp` 到 Linux 直接 syntax error
+
+仓库 `core.autocrlf=true`，14 支 `.sh` 里有 7 支工作副本是 CRLF（index 里都是 LF）。
+本次直接把 `scripts/ops/rotate.sh` 传运维机做语法检查，得到：
+
+```
+/mnt/e/vibedollar/scripts/ops/rotate.sh: line 8: syntax error near unexpected token `$'do\r''
+```
+
+**规则（已写进 `scripts/ops/README.md`）**：往 Linux 传 shell 脚本，上传后**必须先**
+`sed -i 's/\r$//' <file>` 再 `bash -n`，通过才 install；否则会装上一个"看起来成功、
+一跑就炸"的脚本（`rotate.sh` 原来是靠手工 LF 才没炸）。
+
 ## 5. 风险与不做
 
 ### 5.0 部署链路与两个操作教训（2026-09-11 实测记录）
