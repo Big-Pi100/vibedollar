@@ -684,6 +684,64 @@ tail -f /opt/vibedollar/_pool_phase.log   # 阶段/轮次/逐 sub 进度 (脚本
 
 ---
 
+## 4.7 巡检接入：C2/接力纳入监控（2026-09-12）
+
+**背景（owner 提问"巡检是否监控 C2"）**：原巡检**完全不看**这条链路。
+链路是：运维机（43.160.194.26）上的 `ops/inspect.py` → SSH 业务机跑 `python3 /opt/vibedollar/ops/ops_check.py`
+→ JSON → 渲染成"vibedollar 巡检报告" → QQ SMTP 邮件。它的检查项只有 服务(`mcp-server`/`v3-backend`/
+`cloudflared`/`vibedollar-creem`) + `run_log` 心跳 + 数据 + v22 + LLM 成本 + 完整性 + 磁盘。
+C2 的进度只写**文件日志** `_pool_phase.log`（不写 `run_log`）→ 心跳机制看不见；
+进程级崩溃有 systemd 兜底（§4.6 已实测），但**"进程活着、进度停滞"没人会发现**。
+
+**改动**
+
+| # | 改动 | 位置 |
+|---|---|---|
+| 1 | `ops_check.py` 加 **`pool` 检查块**：C2 已体检/总数/剩余/完成率 + **近 1 小时完成数** + **停滞分钟数** + 接力日志新鲜度与最后两行 + 429 行数；并给出 `status`/`alert`（还有剩余且 >2h 无进展 → 🔴） | `scripts/ops/ops_check.py` |
+| 2 | 服务清单加 **`pool-phase`**（接力看守） | 同上 |
+| 3 | `inspect.py` 报告新增 **`## 语料接力 (C2→C6→C2'→P1→P2)`** 段 + 三条告警规则（pool 🔴/alert → 🔴；`pool-phase` 非 active → 🔴；1–2 小时零进展 → 🟡） | `scripts/ops/inspect.py` |
+| 4 | C2 回填顺手维护 **`sub_catalog.updated_at`**（原先恒停在 09-09 → 停滞判据没有依据） | `pipeline/post_store.py::catalog_mark_fetched` |
+| 5 | **接力自带停滞兜底告警**（不依赖运维机侧副本是否更新）：C2 还有剩余但 >2h 零进展 → 邮件告警，每 6 小时最多一次（`_pool_alert.stamp`），走既有 mailer | `scripts/pool_phase_supervisor.sh` |
+
+**顺手修掉的两个真问题**
+
+1. **`ops_check.py` 两份不同源**：巡检跑 `/opt/vibedollar/ops/ops_check.py`，而改动一直在仓库的
+   `scripts/ops/ops_check.py`（差 19 行 = 我 C5 的完整性修复）→ 巡检那份**还在检查 C5 已删除的旧约束**
+   `uq_lead_pool_sub_url`（必然判 False）。现已把仓库版**同步覆盖两份**（md5 一致：`9dece5cc…`），
+   并确认 `integrity.unique.lead_pool = True` ✓。
+2. **`inspect.py` 里有未定义变量 `ratio`**（只读不赋值 → 渲染到那行必 NameError；数据源在
+   2026-09-09「词搜腿退役」时已被移除，是残留）→ 改成可选读取 `dt.word_failed_ratio`。
+
+**实测（2026-09-12 11:51）**
+
+```
+ops_check.py (巡检路径那份):
+  svc.pool-phase = active
+  pool.status = ✅ | fetched 8,096/27,637 (29.3%) | 剩余 19,541
+  pool.catalog_fetched_1h = 35 | pool.catalog_stale_min = 0
+  integrity.unique.lead_pool = True
+
+inspect.py 渲染 (本机跑真 JSON, 不发信):
+  # vibedollar 巡检报告 2026-09-12 11:51  [🟡 警告]
+  ## 服务状态
+  - ✅ pool-phase: active
+  ## 语料接力 (C2→C6→C2'→P1→P2)
+  - C2 体检: 8097/27637 (29.3%) | 剩余 19540 | 近 1 小时 +36 | 上次 0 分钟前
+  - 最近体检时间: 2026-09-12 11:51:25
+  - 接力日志: 0 分钟前更新
+      · [25/1000] ChrisleyKnowsBest: 帖 100 入库 … 速率 986/小时
+  (全文 149 行, 渲染完成 —— 证明 ratio 修复生效)
+```
+
+> 注：`pool.status` 首次跑出过 🔴「停滞 4419 分钟」—— 那是**修复前**的存量数据（`updated_at` 三年未更新）
+> 导致的假告警；C2 下一轮体检写入新 `updated_at` 后自动恢复 ✅（实测 `stale_min` 已归 0）。
+
+**待做（需要运维机侧操作）**：`inspect.py` 的渲染跑在**运维机**上；业务机两份副本已同步
+（md5 `2e86fbc4…`），**运维机上的那份需要同样更新一次**才能让邮件报告出现"语料接力"段
+（在此之前邮件不会展示，但 §5 的兜底告警邮件仍会照发）。
+
+---
+
 ## 5. 风险与不做
 
 ### 5.0 部署链路与两个操作教训（2026-09-11 实测记录）

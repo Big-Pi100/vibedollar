@@ -451,11 +451,16 @@ def catalog_search(terms: list[str], limit: int = 15) -> list[dict]:
 
 
 def catalog_mark_fetched(name: str, posts_90d: int) -> None:
-    """试拉验证回填 (sub_catalog.py --verify — fetched/posts_90d)。"""
+    """试拉验证回填 (sub_catalog.py --verify — fetched/posts_90d)。
+
+    2026-09-12: 顺带更新 `updated_at` —— 巡检要靠它判"体检是否还在推进"
+    (原先只写 fetched/posts_90d, updated_at 恒停在 09-09, 停滞判据没有依据)。
+    """
     c = _conn()
     try:
-        c.execute("UPDATE sub_catalog SET fetched=1, posts_90d=? "
-                  "WHERE display_name=?", (int(posts_90d), name))
+        c.execute("UPDATE sub_catalog SET fetched=1, posts_90d=?, updated_at=? "
+                  "WHERE display_name=?",
+                  (int(posts_90d), time.strftime("%Y-%m-%d %H:%M:%S"), name))
         c.commit()
     finally:
         c.close()

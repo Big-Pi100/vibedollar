@@ -42,6 +42,49 @@ c2_alive() {
   return 1
 }
 
+# ── 停滞自告警 (2026-09-12) ───────────────────────────────────────────
+# 巡检在运维机侧 (ops/inspect.py → ops_check.py), 它的副本更新与否不由本机决定;
+# 所以这里再自带一条**兜底告警**: C2 还有剩余但 >2 小时零进展 → 邮件告警,
+# 每 6 小时最多一次 (状态文件 _pool_alert.stamp)。告警通道 = 既有 mailer。
+ALERT_STAMP=/opt/vibedollar/_pool_alert.stamp
+alert_stalled() {                      # $1=停滞分钟数 $2=剩余
+  local now last=0
+  now=$(date +%s)
+  [ -f "$ALERT_STAMP" ] && last=$(cat "$ALERT_STAMP" 2>/dev/null || echo 0)
+  if [ $((now - last)) -lt 21600 ]; then
+    return 0                            # 6 小时内已告警过
+  fi
+  echo "$now" > "$ALERT_STAMP"
+  $PY - <<PY >> "$LOG" 2>&1
+import os
+os.chdir("/opt/vibedollar")
+try:
+    from mailer import send_mail
+    send_mail("690861018@qq.com",
+              "[vibedollar] ⚠️ 语料接力停滞 (C2 剩余 $2)",
+              "C2 目录体量回填已 $1 分钟无进展, 剩余 $2 个 sub 待体检。\n"
+              "接力看守仍在运行 (systemd pool-phase), 可能是限流长冷却或卡在某个桶。\n"
+              "排查: tail -50 /opt/vibedollar/_pool_phase.log;"
+              " systemctl status pool-phase; journalctl -u v3-backend | grep 429 | tail")
+    print(f"[$(date '+%F %T')] 停滞告警已发送 ($1 分钟无进展, 剩余 $2)")
+except Exception as e:
+    print(f"[$(date '+%F %T')] 停滞告警发送失败: {str(e)[:80]}")
+PY
+}
+
+check_stall() {                        # 在阶段1 每轮循环里调用
+  local last_ts stale_min left
+  left=$(plan_left)
+  [ "${left:-0}" = "0" ] && return 0
+  last_ts=$(psql_t "SELECT COALESCE(max(updated_at),'') FROM sub_catalog WHERE COALESCE(fetched,0)=1")
+  [ -z "$last_ts" ] && return 0
+  stale_min=$(( ($(date +%s) - $(date -d "$last_ts" +%s 2>/dev/null || echo 0)) / 60 ))
+  if [ "$stale_min" -gt 120 ] 2>/dev/null; then
+    log "⚠️ C2 停滞 $stale_min 分钟 (剩余 $left) — 触发自告警"
+    alert_stalled "$stale_min" "$left"
+  fi
+}
+
 wait_c2() {
   # 阶段1 (2026-09-12 systemd 化): 不再是"傻等外部 C2 看守", 而是
   #   · 还有剩余且**有**回填进程在跑 → 等 (别抢同一份额度);
@@ -62,6 +105,7 @@ wait_c2() {
       return 0
     fi
     if c2_alive; then
+      check_stall                     # 停滞兜底告警 (有进展则内部自判不告警)
       sleep 600
       continue
     fi

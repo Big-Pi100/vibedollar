@@ -224,6 +224,20 @@ def main():
     if int(biz.get("users_today", 0) or 0) == 0 and int(mail.get("env_ok", 0) or 0) >= 3:
         issues.append(("🟡", "今日注册 0 (获客停滞信号, 非故障)"))
 
+    # 语料接力 (C2→C6→C2'→P1→P2) — 2026-09-12
+    # 背景: 这条链路原先**完全不在巡检视野** (进度只写文件日志, 不写 run_log);
+    # 进程级崩溃有 systemd 兜底, 但"进程活着、进度停滞"必须靠这里发现。
+    pool = d.get("pool", {}) or {}
+    if pool.get("status") == "🔴" or pool.get("alert"):
+        issues.append(("🔴" if pool.get("status") == "🔴" else "🟡",
+                       f"[语料] {pool.get('alert') or '接力异常'}"))
+    if isinstance(svc.get("pool-phase"), str) and svc.get("pool-phase") != "active":
+        issues.append(("🔴", f"[语料] 接力服务 pool-phase: {svc.get('pool-phase')}"))
+    if pool.get("catalog_remaining") and not pool.get("catalog_fetched_1h"):
+        _sm = pool.get("catalog_stale_min")
+        if isinstance(_sm, int) and 60 <= _sm <= 120:
+            issues.append(("🟡", f"[语料] C2 近 1 小时零进展 (上次 {_sm} 分钟前)"))
+
     # 汇总
     status = "🔴 异常" if any(l == "🔴" for l, _ in issues) else (
         "🟡 警告" if issues else "✅ 正常")
@@ -243,11 +257,36 @@ def main():
             L.append(f"- {evt}: {info['ts']} ok={info['ok']}{det}{due}")
         else:
             L.append(f"- {evt}: (无)")
+    # 语料接力 (C2→C6→C2'→P1→P2) — 2026-09-12 新增
+    # (必须放在心跳 for/else **之后** —— 插在中间会把循环的 if/else 拆开)
+    if pool:
+        L.append("\n## 语料接力 (C2→C6→C2'→P1→P2)")
+        if pool.get("err"):
+            L.append(f"- ⚠️ 读取失败: {pool.get('err')}")
+        else:
+            _rem = pool.get("catalog_remaining", "?")
+            L.append(f"- C2 体检: {pool.get('catalog_fetched','?')}/{pool.get('catalog_total','?')}"
+                     f" ({pool.get('catalog_done_pct','?')}%) | 剩余 {_rem}"
+                     f" | 近 1 小时 +{pool.get('catalog_fetched_1h','?')}"
+                     f" | 上次 {pool.get('catalog_stale_min','?')} 分钟前")
+            if pool.get("catalog_last_ts"):
+                L.append(f"- 最近体检时间: {pool.get('catalog_last_ts')}")
+            if pool.get("relay_log_age_min") is not None:
+                L.append(f"- 接力日志: {pool.get('relay_log_age_min')} 分钟前更新")
+            for _ln in (pool.get("relay_last") or [])[-2:]:
+                L.append(f"    · {_ln}")
+            if pool.get("alert"):
+                L.append(f"- 🔴 {pool.get('alert')}")
     L.append("\n## 数据健康")
     for k, v in dt.items():
         L.append(f"- {k}: {v}")
-    if ratio:
-        L.append(f"- 活跃词 failed 占比: {ratio:.0%}")
+    # 2026-09-12 修复: 这里原来读一个**从未赋值**的局部变量 `ratio` → NameError,
+    # 整份报告在渲染阶段就崩 (ops_check 的 word_queue failed 占比数据源已于
+    # 2026-09-09「词搜腿退役」时移除, 这行是残留)。改成可选读取: 字段在就渲染,
+    # 不在就跳过 —— 既不炸, 也不会在字段回归时漏掉。
+    _wr = (dt.get("word_failed_ratio") if isinstance(dt, dict) else None)
+    if _wr:
+        L.append(f"- 活跃词 failed 占比: {float(_wr):.0%}")
     L.append("\n## 邮件注册链路")
     L.append(f"- SMTP 配置: {'✅' if int(mail.get('env_ok', 0) or 0) >= 3 else '🔴'} / "
              f"Proxy: {'✅' if mail.get('proxy_ok') else '🔴'}")

@@ -27,7 +27,8 @@ def sh(cmd, timeout=20):
 
 
 # 1. 服务
-for s in ["mcp-server", "v3-backend", "cloudflared", "vibedollar-creem"]:
+for s in ["mcp-server", "v3-backend", "cloudflared", "vibedollar-creem",
+          "pool-phase"]:   # 2026-09-12: 接力看守 (C2→C6→C2'→P1→P2) 纳入服务检查
     # R21b (2026-08-26): 恢复字符串格式 — dict 结构导致 LLM 消费端
     # (stream-deepseek 报告渲染) 误把 active 标 🔴 (结构变化未适配)
     _st = (sh(f"systemctl is-active {s}") or "unknown").strip()
@@ -873,5 +874,79 @@ try:
                    "home_title": OUT["site"].get("home_title", "")}
 except Exception as e:
     OUT["site"] = {"status": "⚠️", "err": str(e)[:60]}
+
+# 11. 语料接力 (C2→C6→C2'→P1→P2) — 2026-09-12
+# 背景: 巡检原先**完全不看**这条链路 —— C2 (目录体量回填) 由 systemd 接力驱动,
+# 进度只写文件日志 (_pool_phase.log), 不写 run_log, 所以心跳机制看不见;
+# 进程级崩溃有 systemd 兜底, 但"进程活着、进度停滞"(如长冷却/卡桶) 没人知道。
+# 这里给出: 接力服务态 + C2 剩余/速率 + **停滞判定** + 接力日志新鲜度 + 限流冷却。
+try:
+    _pool: dict = {}
+    # C2 进度: fetched=1 的行数 + updated_at 新鲜度 (catalog_mark_fetched 维护)
+    _c11 = db_conn()
+    try:
+        _r = _c11.execute(
+            "SELECT count(1) FILTER (WHERE COALESCE(fetched,0)=1), count(1), "
+            "       count(1) FILTER (WHERE COALESCE(fetched,0)=1 "
+            "         AND updated_at >= to_char(now()-interval '1 hour',"
+            "                                   'YYYY-MM-DD HH24:MI:SS')), "
+            "       COALESCE(max(updated_at), '') "
+            "FROM sub_catalog").fetchone()
+        _fetched, _total, _last_h, _last_ts = (int(_r[0] or 0), int(_r[1] or 0),
+                                               int(_r[2] or 0), str(_r[3] or ""))
+        _pool["catalog_total"] = _total
+        _pool["catalog_fetched"] = _fetched
+        _pool["catalog_remaining"] = max(0, _total - _fetched)
+        _pool["catalog_done_pct"] = (round(_fetched * 100.0 / _total, 1)
+                                     if _total else 0.0)
+        _pool["catalog_fetched_1h"] = _last_h
+        _pool["catalog_last_ts"] = _last_ts
+        # 停滞判定: 还有剩余 + 近 2 小时零进展 → 🔴
+        _stale_min = -1
+        try:
+            if _last_ts:
+                _stale_min = int((time.time() - time.mktime(
+                    time.strptime(_last_ts[:19], "%Y-%m-%d %H:%M:%S"))) // 60)
+        except Exception:  # noqa: BLE001
+            _stale_min = -1
+        _pool["catalog_stale_min"] = _stale_min
+        if _pool["catalog_remaining"] > 0 and _last_h == 0 and _stale_min > 120:
+            _pool["status"] = "🔴"
+            _pool["alert"] = (f"C2 体检停滞: 剩余 {_pool['catalog_remaining']} 个, "
+                              f"{_stale_min} 分钟无进展")
+        elif _pool["catalog_remaining"] > 0:
+            _pool["status"] = "✅"
+        else:
+            _pool["status"] = "✅"
+            _pool["note"] = "P0 体检已全覆盖"
+    finally:
+        _c11.close()
+    # 接力日志新鲜度 (每轮都写 — 阶段切换/轮次/逐 sub 进度)
+    try:
+        _lg = "/opt/vibedollar/_pool_phase.log"
+        if os.path.exists(_lg):
+            _age_min = int((time.time() - os.path.getmtime(_lg)) // 60)
+            _pool["relay_log_age_min"] = _age_min
+            with open(_lg, "r", encoding="utf-8", errors="replace") as _f:
+                _tail = _f.readlines()[-3:]
+            _pool["relay_last"] = [t.strip()[:110] for t in _tail]
+            # 日志 6 小时没动 + 服务 active → 可疑 (阶段1 等 C2 时会每轮写, 不该这么久)
+            if _age_min > 360:
+                _pool["status"] = "⚠️"
+                _pool["alert"] = (str(_pool.get("alert", "")) +
+                                  f" | 接力日志 {_age_min} 分钟未更新").strip(" |")
+        else:
+            _pool["relay_log_age_min"] = -1
+    except Exception as _e:  # noqa: BLE001
+        _pool["relay_log_err"] = str(_e)[:60]
+    # 限流冷却状态: 近期 429 次数 (接力日志里带 429/冷却 行)
+    try:
+        _n429 = sh("grep -c '429' /opt/vibedollar/_pool_phase.log 2>/dev/null") or "0"
+        _pool["rl_lines_total"] = int(str(_n429).strip() or 0)
+    except Exception:  # noqa: BLE001
+        pass
+    OUT["pool"] = _pool
+except Exception as e:
+    OUT["pool"] = {"status": "⚠️", "err": str(e)[:80]}
 
 print(json.dumps(OUT, ensure_ascii=False))
