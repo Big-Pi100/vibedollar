@@ -868,3 +868,61 @@ app 在 **5 处**直接渲染它并标「命中理由:」→ EN 界面中英混�
 2. 根治建议（服务端侧）：让 `product_match` 把 `lead_pool.reason` 写成
    **英文/中性 token**（如 `candidate (unscored) · signal: pain_point`），
    从源头消除；客户端的 `reasonText()` 可继续兜住历史 9.4 万行。要做需单独批准（改生产写入）。
+
+---
+
+## 13.11 根因：`account.js` 缺 `window.onVibeLang` → JS 渲染块切语言不重绘（2026-09-12 晚）
+
+**owner 反馈**：英文界面切到中文后，**HTML 部分是中文了，但 `account.js` 渲染的钱包/额度块
+仍是英文**（Tier / USD wallet · Creem / Settlement currency / 额度表全英文）。
+
+### 13.11.1 逐项排除（不是猜）
+
+| 假设 | 证据 | 结论 |
+|---|---|---|
+| 字典缺 zh | 用 node **真求值** `window.VibeLangTexts`：`ac.w.tier → {"zh":"档位","en":"Tier"}`（167 键） | ❌ 排除 |
+| 线上 JS 是旧版（硬编码英文） | 线上 `account.js` 含 `VibeLang.t('ac.w.tier')`、无 `>Tier</div>` | ❌ 排除 |
+| 静态文案没 i18n | EN 渲染模拟：`account.html` 0 处中文残留 | ❌ 排除 |
+| **JS 渲染内容不随语言重绘** | `account.js` **从未定义 `window.onVibeLang`** | ✅ **根因** |
+
+机制：`lang.js` 的 `apply()` 只做两件事 ——
+① 重应用 HTML 的 `data-i18n`；② 调 `window.onVibeLang(lang)`。
+**`account.js` 没有这个钩子** → 它用 `VibeLang.t()` 渲染出来的内容**停在"首次渲染时的语言"**：
+先在 EN 打开页面，之后再切中文，那块不会重绘（页面里其余中文之所以变过来，是因为它们走
+HTML 的 `data-i18n`，由 ① 覆盖）。
+
+### 13.11.2 改法
+
+- `account.js` 缓存最近一次 `vibe_balance` 负载（`lastBalance`），新增
+  `window.onVibeLang = function () { renderBalance(lastBalance); selectPlan(state.plan); }`
+  —— **纯本地重绘，不重新请求 MCP**；同时刷新付费页提示句（`#free-hint`）。
+- 顺带扫过全站客户端脚本：只有 `app.js` / `account.js` 用 `T()`/`VibeLang.t()`，
+  两者现在都有钩子（`i18n-pricing.js` 本就有）。
+
+### 13.11.3 断言 R15（**首版又被自己的注释骗过**）
+
+R15：`app.js` / `account.js` 必须定义 `window.onVibeLang`。
+
+> 首版判据写的是 `"window.onVibeLang" not in csrc` —— 而我自己在 account.js 里写的注释
+> 恰好包含 "account.js 原先**没有 window.onVibeLang**" → 反证时注入回退**没被拦住**
+> （exit 0）。改为断言**赋值** `window\.onVibeLang\s*=` 后才真正拦住。
+> **这是本日第二次同类坑**（R13 首版也只查字符串存在），已写进教训：
+> **反证必须真的注入回退并检查 exit code；"字符串存在"型判据永远要先想想"我自己的注释会不会骗过它"。**
+
+反证现状：`_tools/falsify_r11_r13.py` 覆盖 **R11–R15**，五条各自点名 FAIL、还原后全过。
+全站脚本检查：`_tools/scan_lang_hooks.py`（用 `T()` 渲染却没钩子的文件）。
+
+### 13.11.4 线上核对
+
+| 项 | 结果 |
+|---|---|
+| `account.js` 线上 vs 仓库 blob md5 | ✅ `1af2e6818b1d` 一致 |
+| 线上内容 | ✅ 含 `window.onVibeLang = function` / `lastBalance` / `renderBalance(lastBalance)`；含 `VibeLang.t('ac.w.tier')`；无硬编码 `>Tier</div>` |
+| `account.html` 引用 | ✅ `account.js?v=20260912d` |
+
+### 13.11.5 我该反省的（owner：「你自己不看吗？」）
+
+这轮我用的是"静态扫描 + 字典求值 + md5 比对"，**全都通过了**，但漏掉了**运行时行为**
+（切换语言这个动作本身）。静态检查能证明"文案都在字典里"，**不能证明"切换后会重绘"**。
+→ 已补 R15 把这条固化成断言；后面涉及"状态变化"的改动，要么有钩子/事件层面的断言，
+要么请 owner 帮忙看一眼（我无法渲染页面）。
