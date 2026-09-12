@@ -43,11 +43,14 @@ fi
 
 if [[ "$mode" == "logs" || "$mode" == "all" ]]; then
   echo "[backup] 日志增量 → $BASE/logs/$DATE"
-  # run_log 全表导出 (轻量, sqlite 只读)
+  # 2026-09-12: 去掉 `CREATE TABLE _tmp_runlog_export AS SELECT * FROM run_log`
+  #   —— 建了从不读（下面直接读 run_log），却在 PG 里留了 4 万行残留表；
+  #   该表已清理（docs/pg-schema-producers-consumers-20260912.md §4）。
+  #   ⚠️ 已知问题（未修）: 本段仍按 SQLite 老库 (/opt/vibedollar/data/mcp_store.db)
+  #   取数，而生产已是 PG → 这段实际导出为空（`> /dev/null 2>&1` 掩盖了报错）。
   ssh $KEY "$BIZ" "/opt/vibedollar/venv/bin/python -c \"
 import sqlite3
 c = sqlite3.connect('/opt/vibedollar/data/mcp_store.db')
-c.execute(\\\"CREATE TABLE IF NOT EXISTS _tmp_runlog_export AS SELECT * FROM run_log\\\")
 rows = c.execute(\\\"SELECT ts,event,ok,detail FROM run_log WHERE ts >= datetime('now','localtime','-25 hours')\\\").fetchall()
 with open('/tmp/runlog_export.tsv','w') as f:
     for r in rows:

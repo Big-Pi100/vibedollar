@@ -31,7 +31,13 @@ def _conn():
 
 
 def init_tables(conn: sqlite3.Connection | None = None) -> None:
-    """幂等: sub_feedback.top_kws 迁移 + sub_optimize_log 表。"""
+    """幂等: sub_feedback.top_kws 迁移。
+
+    2026-09-12: 去掉 `sub_optimize_log` 建表 —— 该表的写入代码早已注释
+    （换 sub 链走 `optimize_log`/`sub_feedback`），只剩 init 每次把空表建回来，
+    导致"清理过的死表复活"。DB 侧已 DROP（见 docs/pg-schema-producers-consumers-
+    20260912.md §4）。
+    """
     own = conn is None
     c = conn or db_conn()
     c.execute("""CREATE TABLE IF NOT EXISTS sub_feedback (
@@ -42,11 +48,6 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
     cols = {r[1] for r in c.execute("PRAGMA table_info(sub_feedback)").fetchall()}
     if "top_kws" not in cols:
         c.execute("ALTER TABLE sub_feedback ADD COLUMN top_kws TEXT DEFAULT ''")
-    c.execute("""CREATE TABLE IF NOT EXISTS sub_optimize_log (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        date TEXT, api_key TEXT DEFAULT '', product TEXT DEFAULT '',
-        n_new_sub INTEGER DEFAULT 0, n_replaced_sub INTEGER DEFAULT 0,
-        ts TEXT)""")
     c.commit()
     if own:
         c.close()

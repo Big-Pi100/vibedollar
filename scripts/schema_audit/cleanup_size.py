@@ -32,5 +32,5 @@ print(f"三组合计: {total / 1024 ** 2:.1f} MB")
 db = 0
 for t in d:
     db += bytesize(d[t]["size"])
-print(f"全库 76 表合计(含索引): {db / 1024 ** 2:.0f} MB")
+print(f"全库 {len(d)} 表合计(含索引): {db / 1024 ** 2:.0f} MB")
 print(f"可清理占比: {total / db * 100:.1f}%")

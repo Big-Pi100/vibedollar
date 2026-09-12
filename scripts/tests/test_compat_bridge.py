@@ -53,7 +53,14 @@ for t in tables:
         if missing:
             bad.append((t, src_cols, pg_cols, sorted(missing)))
     except Exception as e:
-        bad.append((t, "ERR", str(e)[:40]))
+        # 2026-09-12: 遗留 SQLite 文件里可能还有 PG 已清理的表 (job_queue/
+        # keyword_monitor/sub_optimize_log 等, 见 docs/pg-schema-producers-
+        # consumers-20260912.md §4) —— 这类"PG 侧不存在"跳过, 不算差异;
+        # 只有"两边都有但列不一致"才是问题。
+        msg = str(e)[:40]
+        if "does not exist" in str(e) or "不存在" in str(e):
+            continue
+        bad.append((t, "ERR", msg))
 check(f"C3 PRAGMA 全表列数一致 ({len(tables)} 表)", not bad)
 if bad:
     print(f"   差异: {bad[:8]}")

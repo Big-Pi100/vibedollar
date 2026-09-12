@@ -1,22 +1,23 @@
-# vibedollar PG 表结构 + 字段注释 + 生产者/消费者（2026-09-12 快照）
+# vibedollar PG 表结构 + 字段注释 + 生产者/消费者（2026-09-12 快照，含同日清理）
 
 > 权威来源：**线上 PostgreSQL `vibedollar` 库的 information_schema**（不是代码里的建表语句 ——
 > 生产库经历过迁移/手工加列，代码不一定完整反映现状）。
 > 逐表生成脚本：`scripts/schema_audit/dump_schema.py`（只读）；表→写入者/读取者 自动映射：
 > `scripts/schema_audit/schema_map.py` → `_tools/schema_map.md`。
-> **快照时间**：2026-09-12 21:0x（业务机 43.160.214.151）。
+> **本文档反映清理后的状态**：快照时间 2026-09-12 21:26 —— 清理前 76 张 → 清理后 **45 张**
+> （清理过程、备份与证据见 §4）。
 
 ## 0. 口径与复算
 
 | 项 | 口径 |
 |---|---|
-| 表数 | **76**（其中真实业务表 47、备份/影子表 29 —— 见 §4） |
-| 行数 | `pg_class.reltuples` **估计值**（`-1` = 从未 ANALYZE，通常是空表或新建表）；关键表另有今天实测的精确值 |
+| 表数 | **45**（清理后；清理前 76，删除 32 张遗留/废弃表 —— 见 §4） |
+| 行数 | `pg_class.reltuples` **估计值**（`-1` = 从未 ANALYZE，通常是空表或新建表）；关键表另有实测精确值 |
 | 体积 | `pg_total_relation_size`（含索引） |
 | 生产者 | 代码里对该表出现 `INSERT / UPDATE / DELETE / CREATE / ALTER` 的文件 + 所在函数 |
 | 消费者 | 代码里 `FROM / JOIN` 该表的文件 + 所在函数 |
 | 扫描范围 | 仓库内 `*.py` / `*.sh`，排除 `_tools/ backup/ docs/ site/ knowledge/ .workbuddy/`；**测试文件单独标注** `tests/` |
-| 已知盲区 | ① 动态拼表名（f-string）扫不到；② 只读视图/手工 SQL（psql 直连）扫不到；③ `_srv_mcp.py`（仓库根）是**已停用的旧副本**，出现即标 legacy |
+| 已知盲区 | ① 动态拼表名（f-string）扫不到；② 只读视图/手工 SQL（psql 直连）扫不到；③ `_srv_mcp.py`（仓库根）是**已停用的旧副本**，出现即标 legacy；④ **快照以应用角色 `vibedollar` 视角取** —— superuser 独有的表对它不可见（2026-09-12 就漏掉一张 `lead_pool_bak_20260827`，见 §4.4）→ 复核用 `sudo -u postgres psql -d vibedollar -c '\dt'` |
 
 复算命令（业务机拉结构 + 本地出映射；`_tools/schema_dump.json` 只是中转文件，可随时重生成）：
 ```sh
@@ -28,8 +29,20 @@ python scripts/schema_audit/schema_map.py            # → _tools/schema_map.md 
 python scripts/schema_audit/schema_health.py         # → 死表/只写不读
 python scripts/schema_audit/cleanup_size.py          # → 可清理表体积
 python scripts/schema_audit/append_field_appendix.py # → 刷新 §7 全字段清单 (幂等)
-python scripts/schema_audit/doc_coverage_check.py    # → 校验 76 表无遗漏
+python scripts/schema_audit/doc_coverage_check.py    # → 校验 45 表无遗漏
 ```
+
+## 0.1 2026-09-12 清理结果（owner 定调"先清理，清理后更新文档"）
+
+| 项 | 结果 |
+|---|---|
+| 删除表数 | **32**（脚本批量 31 + 手工补 1 张 superuser 独有表，见 §4.4） |
+| 表数 | **76 → 45**（应用角色视角与 postgres 视角一致） |
+| 执行方式 | `scripts/schema_audit/cleanup_legacy_tables.py`（默认 dry-run；`--apply` 才动手；DROP 不带 CASCADE） |
+| 备份 | `backup/legacy_tables_20260912_212320.sql`（21.6 MB，逐表校验覆盖 31 张）＋ `backup/lead_pool_bak_20260827_20260912_212628.sql`（22.3 MB） |
+| 关键表校验 | `lead_pool` 105,224 / `delivered_log` 868 / `product_subs` 235 / `api_keys` 34 / `sub_catalog` 27,637 / `comment_store` 50,016 / `scoring_feedback` 20,944 —— **清理前后一致**；`post_store` 1,606,714 → 1,610,119（**实时采集写入**，判据改为"只要求不减少"） |
+| 删后体检 | 服务 `mcp-server`/`v3-backend`/`internal_api`/`pool-phase` 全 active；MCP 工具 32 个在位；**PG 全文检索正常**（`post_store.tsv @@ 'saas'` 命中 527、`comment_store` 214）；真实读调用 `vibe_get_delivered` → `ok=true`、`body_src=snapshot`、正文正常；接力在跑（~840 请求/时）；服务日志无异常 |
+| 防复发 | 去掉 `sub_system.init_tables` 里 `sub_optimize_log` 的建表（否则死表会复活）；去掉 `scripts/ops/backup.sh` 里无用且留残留的 `_tmp_runlog_export` 建表 |
 
 ## 1. 全景：一条数据从 Reddit 到客户手里的五层
 
@@ -69,7 +82,7 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 76 表无遗�
                     └──────────────────────────────────────────────────────────────────┘
 ```
 
-**按域的表清单**（★ = 核心表，详细注释在 §3；其余为支撑/遗留）：
+**按域的表清单**（清理后 45 张；★ = 核心表，详细注释在 §3）：
 
 | 域 | 表 |
 |---|---|
@@ -77,9 +90,11 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 76 表无遗�
 | 订阅与词表 | ★`products` ★`product_subs` ★`product_keywords` ★`word_queue` `industries` `industry_keywords` `product_industries` `product_sub_list` `kw_feedback` `sub_feedback` `feedback_trust` |
 | 采集与语料 | ★`post_store` ★`comment_store` ★`sub_catalog` ★`sub_reserve` ★`sub_pull_state` `sub_pull_request` `sub_monitor` `sub_discovery_log` `comment_fetch_log` `source_health` `source_circuit` `scored_posts` `pd_cursor` |
 | 候选与交付 | ★`lead_pool` ★`delivered_log` ★`scoring_feedback` |
-| 优化与通知 | `optimize_log` `optimize_events` `sub_optimize_log` `notification_log` `run_log` `eval_pool` `distilled_rules` `expansion_feedback` `recall_trace` |
+| 优化与通知 | `optimize_log` `optimize_events` `notification_log` `run_log` `eval_pool` |
 | 营销 | `startup_pipeline` `outreach_queue` `outreach_log` `inbound_mail` |
-| 其他/遗留 | `job_queue` `keyword_monitor` `search_cache` `supply_demand_cache` `kw_backup` + 备份表 + FTS 影子表（§4） |
+| 支撑（保留） | `kw_backup`（词表回滚依据） |
+
+> 已删除的 32 张（备份/影子/废弃/临时表）见 §4；§3.7/§3.8 保留它们的历史说明，便于对照。
 
 ## 2. 公共字段字典（同名即同义，后面各表不再重复解释）
 
@@ -683,49 +698,84 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 76 表无遗�
 
 ### 3.7 其他/遗留表
 
+### 3.7 其他/支撑表
+
 | 表 | 行数·体积 | 状态与说明 |
 |---|---|---|
-| `job_queue` | 5 行 / 32 kB | **V2 后台任务队列，已停用**（2026-08-19 由 v3-backend 服务接管；代码注释保留） |
-| `keyword_monitor` | 0 行 / 32 kB | 被 `product_keywords` + `word_queue` 取代（`word_optimizer` 头部注明"V3 化"） |
-| `kw_backup` | 6,793 行 / 1.6 MB | 词表改动备份（`retire_*`/`rollback_pending` 用；**回滚机制的一部分，别删**） |
-| `search_cache` | 0 行 / 144 kB | 旧搜索结果缓存（`db.py` 里仅注释提及） |
-| `supply_demand_cache` | 0 行 / 32 kB | 旧供需缓存（已被 `product_subs.sd_json` 取代） |
-| `_tmp_runlog_export` | 40,915 行 / 4.7 MB | `scripts/ops/backup.sh` 导出用的**临时表**（**只写不读**，导出后应删） |
+| `kw_backup` | 6,793 行 / 1.6 MB | 词表改动备份（`retire_*`/`rollback_pending` 用；**回滚机制的一部分，保留**） |
 | `pd_cursor`（见 §3.3） | 1 行 | 仍在用 |
+| ~~`job_queue`~~ | 5 行 / 32 kB | **V2 后台任务队列，已停用**（2026-08-19 由 v3-backend 接管）→ **已删（§4）** |
+| ~~`keyword_monitor`~~ | 0 行 | 被 `product_keywords` + `word_queue` 取代 → **已删（§4）** |
+| ~~`search_cache`~~ / ~~`supply_demand_cache`~~ | 0 行 | 旧缓存，已被 `sd_json`/现役路径取代 → **已删（§4）** |
+| ~~`_tmp_runlog_export`~~ | 40,915 行 / 4.7 MB | `backup.sh` 的临时表（建了不读）→ **已删（§4）**，并从脚本里去掉建表 |
 
-### 3.8 备份与影子表（§4 处理对象）
+### 3.8 备份与影子表（**已全部删除**，见 §4）
 
-| 表 | 行数·体积 | 来源 |
-|---|---|---|
-| `bak_20260910_comment_store_reactive` | 1,581 / 2.3 MB | 2026-09-10 评论线改造前的备份 |
-| `bak_20260910_comment_wave1` | 2,255 / 2.5 MB | 同上（lead_pool 备份） |
-| `bak_20260910_post_store_reactive` | 172 / 640 kB | 同上（post_store 备份） |
-| `bak_20260910_product_sub_list` | 1,022 / 120 kB | 同上 |
-| `bak_20260910_sub_monitor` | 1,452 / 176 kB | 同上 |
-| `bak_20260910_sub_pull_state` | 235 / 40 kB | 同上 |
-| `bak_20260910_wet_shavers` | 0 / 16 kB | 同上（空备份） |
-| `bak_20260910_wet_shavers_pullstate` | 0 / 16 kB | 同上（空备份） |
-| `delivered_log_bak_20260903` | 644 / 264 kB | 2026-09-03 delivered_log 改造前备份 |
-| `api_keys_wallet_snapshot_20260911_002313` | 0 / 16 kB | 2026-09-11 拆钱包（usd/cny）前的快照 |
-| `post_store_fts`, `post_store_fts_config`, `post_store_fts_content`, `post_store_fts_data`, `post_store_fts_docsize`, `post_store_fts_idx` | 11,076 / ~7.6 MB | **SQLite FTS5 影子表**（历史迁移遗留：PG 里本该没有，现在 `tsv` 生成列替代） |
-| `comment_store_fts`, `comment_store_fts_config`, `comment_store_fts_content`, `comment_store_fts_data`, `comment_store_fts_docsize`, `comment_store_fts_idx` | 0 / ~100 kB | 同上 |
+历史记录：`bak_20260910_*`（8 张，2026-09-10 评论线/候选线改造前备份）、
+`delivered_log_bak_20260903`、`api_keys_wallet_snapshot_20260911_002313`、
+`post_store_fts*` 与 `comment_store_fts*`（12 张 SQLite FTS5 影子表 —— PG 侧代码全在
+`if not is_pg()` 分支，现役是 `tsv` 生成列）、`lead_pool_bak_20260827`（superuser 独有的
+旧 schema 备份，见 §4.4）。
 
 ---
 
-## 4. 遗留表与清理建议（合计 25.2 MB = 全库 1.0%）
+## 4. 清理（2026-09-12 已执行）
 
-> 结论先说：**清理不是为了省空间**（全库 2,562 MB 里这些只占 1%），而是为了"看表结构时不至于 76 张表里 29 张是噪音"。
+> 结论先说：**清理不是为了省空间**（全库约 2,562 MB，删掉的 32 张合计约 72 MB，剔除 25 MB 的
+> superuser 备份后只占 2%），而是让"看表结构时 76 张里 32 张是噪音"变成一眼可读。
 > 真正占空间的是 `post_store` 2,095 MB（82%）+ `lead_pool` 99 MB + `source_health` 96 MB + `comment_store` 89 MB。
 
-| 组 | 表数 | 体积 | 建议 |
-|---|---|---|---|
-| 备份/快照表（`bak_20260910_*` ×8、`delivered_log_bak_20260903`、`api_keys_wallet_snapshot_*`） | 10 | ~6.3 MB | 确认改造已稳定 → **可 DROP**（保留一份 pg_dump 到 `/opt/vibedollar/backup/` 更省事） |
-| FTS 影子表（`post_store_fts`、`post_store_fts_config`、`post_store_fts_content`、`post_store_fts_data`、`post_store_fts_docsize`、`post_store_fts_idx`、`comment_store_fts`、`comment_store_fts_config`、`comment_store_fts_content`、`comment_store_fts_data`、`comment_store_fts_docsize`、`comment_store_fts_idx`） | 12 | ~7.7 MB | PG 侧无人使用（`_rebuild_fts` 在 PG 直接 return；`tsv` 生成列才是现役）→ **可 DROP**，并确认 `init_tables` 在 PG 不再建它们 |
-| 废弃/只写不读（`job_queue`、`keyword_monitor`、`search_cache`、`supply_demand_cache`、`distilled_rules`、`expansion_feedback`、`recall_trace`、`sub_optimize_log`） | 8 | ~0.5 MB | 功能已被替代/停用 → **可 DROP**；若想留证据先导出 JSON |
-| 临时导出表 `_tmp_runlog_export` | 1 | 4.7 MB | `backup.sh` 的中间产物，**导出后应删**（当前 4 万行残留） |
-| `kw_backup`（6,793 行） | 1 | 1.6 MB | **不要删** —— `rollback_pending` 的回滚依据 |
+### 4.1 删除清单（32 张）
 
-**不建议动**：`kw_backup`、`pd_cursor`、`sub_optimize_log`（若日后恢复换 sub 审计）、所有 `bak_*` 里的数据在 DROP 前先 dump。
+| 组 | 表数 | 体积 | 依据 |
+|---|---|---|---|
+| 备份/快照表 | 10 | ~6.3 MB | `bak_20260910_*`（8）、`delivered_log_bak_20260903`、`api_keys_wallet_snapshot_20260911_002313` —— 改造均已稳定运行 ≥1 天，且已 pg_dump 留档 |
+| FTS 影子表 | 12 | ~7.7 MB | `post_store_fts*`（6）+ `comment_store_fts*`（6）：PG 侧代码全部在 `if not is_pg()` 分支（`post_store.py` L225/243/750/872/898；`scripts/industry/*_fts_hit` 亦有 is_pg 分支），现役是 `tsv` 生成列 |
+| 废弃表 | 8 | ~0.5 MB | `job_queue`(V2 停用) / `keyword_monitor`(被 product_keywords+word_queue 取代) / `search_cache` / `supply_demand_cache` / `distilled_rules` / `expansion_feedback` / `recall_trace` / `sub_optimize_log`(写入代码早已注释) |
+| 临时导出表 | 1 | 4.7 MB | `_tmp_runlog_export`（`backup.sh` 建了不读） |
+| superuser 独有备份 | 1 | 25 MB | `lead_pool_bak_20260827`（§4.4） |
+
+**不动**：`kw_backup`（回滚依据）、`pd_cursor`（现役）。
+
+### 4.2 怎么删的（安全三级）
+
+1. **默认 dry-run**：只列清单/行数/体积；`--apply` 才动手。
+2. **先备份再删**：`pg_dump` 这 31 张（结构+数据）→ `backup/legacy_tables_20260912_212320.sql`
+   （21.6 MB），**逐表校验 dump 里出现该表名**，任一缺失即中止、绝不 DROP。
+3. **DROP 不带 CASCADE**：有依赖会直接报错中止（宁可失败也不连带删别人）；删后打印
+   before/after 表清单 + 关键表行数对照。
+
+脚本：`scripts/schema_audit/cleanup_legacy_tables.py`。回滚：`psql -f backup/legacy_tables_*.sql`。
+
+### 4.3 验证证据
+
+- **表数 76 → 45**（应用角色与 postgres 视角一致）；
+- 关键表行数清理前后一致（见 §0.1 表）；`post_store` 单调增长（采集在跑）；
+- **PG 全文检索未受影响**：`post_store.tsv @@ 'saas'` 命中 527、`comment_store` 214；
+- **服务与工具**：4 个服务 active、32 个 MCP 工具在位、`vibe_get_delivered` 真实调用
+  `ok=true / body_src=snapshot`；
+- **接力未受影响**：pool-phase 仍在跑（~840 请求/时），日志无错误。
+
+### 4.4 审计盲区（本次踩到，已记入 §0）
+
+`lead_pool_bak_20260827`（70,205 行 / 25 MB，2026-08-27 的旧 schema 备份）**归 postgres 所有，
+应用角色 `vibedollar` 无 SELECT 权限** → 它既不出现在应用视角的 `information_schema` 里，
+也不在我第一版 76 表快照里（因此第一轮清单漏了它）。处理：以 postgres 身份
+`pg_dump -t lead_pool_bak_20260827` → `backup/lead_pool_bak_20260827_20260912_212628.sql`（22.3 MB）
+→ `DROP TABLE`。**复核方法**：`sudo -u postgres psql -d vibedollar -c '\dt'`（superuser 视角）。
+
+### 4.5 防复发（代码改动）
+
+- `vibedollar_v2/pipeline/sub_system.py`：去掉 `init_tables` 里 `sub_optimize_log` 的 `CREATE TABLE`
+  —— 否则每次 init 都会把删掉的死表建回来；
+- `scripts/ops/backup.sh`：去掉无用的 `CREATE TABLE _tmp_runlog_export AS SELECT * FROM run_log`
+  （建了不读，下面直接读 `run_log`）。
+
+### 4.6 清理中发现、**未修**的问题
+
+`scripts/ops/backup.sh` 的 `logs` 模式仍按 **SQLite 老库**（`/opt/vibedollar/data/mcp_store.db`）
+取数，而生产已是 PG → 这段实际导出为空，且被 `> /dev/null 2>&1` 掩盖。建议改为 PG 查询
+（用 `VIBEDOLLAR_PG_DSN` + psycopg2），并去掉静默重定向 —— 需单独改动 + 实跑验证。
 
 ## 5. 结构性风险与建议（按严重度）
 
@@ -734,11 +784,14 @@ python scripts/schema_audit/doc_coverage_check.py    # → 校验 76 表无遗�
 | 1 | **跨表 id 空间无约束、易混用** | `lead_pool.id` 百万级 vs `delivered_log.id` 千级；2026-09-12"弹窗正文全空"事故就是前端拿 lead id 查交付表；`vibe_export_leads.id` 也是 lead id | ①给"返回 id"的工具在 docstring/字段名上写清空间（`delivered_id` vs `lead_id`）；②前端只用服务端回的 `delivered_id` |
 | 2 | **交付物正文曾只存在于会过期的临时表** | `lead_pool.body` 会被清理/重建；`post_store` 按 sub 分档过期（deep 90 天 / 其他 7 天+3000 条）→ 全库 868 条交付里 465 条正文已丢 | **已修**（2026-09-12：交付快照 + 多源回退 + 清理豁免）；后续交付自动带快照 |
 | 3 | **`delivered_log.sub_id = 0` 的 417 行**（占 48%） | 历史写入未填 sub_id；按订阅过滤的视图看不到它们（app「相关线索」按 `sub_id` 查） | 按 url 可从 `lead_pool` 找回 **154** 行（owner 账号正好 154 行、其中 124 条已有正文）→ 建议一次性 UPDATE 回填 |
-| 4 | **无外键、无 `NOT NULL` 约束** | 76 表只有主键/唯一键，无一条 FK；`api_key`/`sub_id` 全靠应用层维护 | 至少给高频关联列加索引（多数已有）；FK 需评估写入路径，不必强上 |
+| 4 | **无外键、无 `NOT NULL` 约束** | 45 表只有主键/唯一键，无一条 FK；`api_key`/`sub_id` 全靠应用层维护 | 至少给高频关联列加索引（多数已有）；FK 需评估写入路径，不必强上 |
 | 5 | **无清理/弱清理的时序表** | `source_health` 93 万行/96 MB（**无任何清理**）、`scored_posts` 33 万行/56 MB（**无清理**）；`run_log` 15.5 万行/54 MB（有清理：明细 7 天 / 汇总 30 天，`run_log.py::cleanup`） | 给 `source_health`/`scored_posts` 加保留窗（如 source_health 90 天；scored_posts 只留近 1 个月） |
 | 6 | **时间列是字符串** | `ts`/`created_at`/`delivered_at` 都是 `text`（`'2026-09-12 18:34:10'`），比较靠字典序；历史脏值有字面 `''`（两个字面引号）导致 `::timestamp` 转换炸过 | 排序/比较统一走 `LIKE '2%'` 或长度校验；新表考虑 `timestamptz` |
 | 7 | **`subscriptions` 命名误导** | 该表是**计费订阅**（当前只有 1 行），而 app 里"订阅"是 `product_subs`（235 行）；`sub_id` 指后者 | 文档/工具描述里明确两者；若有精力把 `subscriptions` 改名 `billing_subscriptions` |
-| 8 | **FTS 影子表进 PG** | `post_store_fts*` 12 张 SQLite 影子表在 PG 里空转（7.7 MB） | §4 清理 + 在 `is_pg()` 分支彻底不建 |
+| 8 | ~~FTS 影子表进 PG~~ | `post_store_fts*` / `comment_store_fts*` 12 张空转（7.7 MB） | **已修**（2026-09-12 清理，§4）；代码本就在 `is_pg()` 分支不建它们 |
+| 9 | **superuser 独有表对应用不可见（审计盲区）** | 本次漏掉 `lead_pool_bak_20260827`（70,205 行 / 25 MB，postgres 属主，应用角色无权限）—— 应用视角 `information_schema` 看不到 | 用 `sudo -u postgres psql -d vibedollar -c '\dt'` 复核；建议**不要再以 superuser 建业务备份表**（或建完即导出+删除） |
+| 10 | **`scripts/ops/backup.sh` logs 模式已失效** | 仍按 SQLite 老库取 `run_log`，生产是 PG → 实际导出空文件，且错误被 `> /dev/null 2>&1` 吞掉（§4.6） | 改走 PG（`VIBEDOLLAR_PG_DSN` + psycopg2）并去掉静默重定向；需实跑验证 |
+| 11 | **无 `ANALYZE` 维护** | 多张 `reltuples = -1`（30 张清理后仍有多张），行数为估计值 | 定期 `ANALYZE`（可由 `run_daily` 顺带），让巡检/报表数字可靠 |
 
 ## 6. 附录
 
@@ -753,7 +806,7 @@ python scripts/schema_audit/schema_map.py             # → _tools/schema_map.md
 python scripts/schema_audit/schema_health.py          # → 死表/只写不读 汇总
 python scripts/schema_audit/cleanup_size.py           # → 可清理表体积
 python scripts/schema_audit/append_field_appendix.py  # → 刷新 §7 (幂等)
-python scripts/schema_audit/doc_coverage_check.py     # → 76 表遗漏自查
+python scripts/schema_audit/doc_coverage_check.py     # → 45 表遗漏自查
 ```
 > 本文档的字段含义是**人工注释**（依据代码与线上数据），行数/体积是**机器快照**；两者可能随时间漂移，
 > 复算命令如上。（`dump_schema.py` 需在业务机跑：它依赖 `/opt/vibedollar` 的 venv 与 `.env`。）
@@ -785,18 +838,6 @@ python scripts/schema_audit/doc_coverage_check.py     # → 76 表遗漏自查
 > **不做人工解释**（字段含义见 §2 字典与 §3 逐表注释）。类型后的 `?` = 允许 NULL；
 > 默认值原样列出（截断 60 字符）。
 
-### `_tmp_runlog_export` — 7 列，约 40915 行，4680 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `id` | integer | — | YES |
-| `ts` | text | — | YES |
-| `event` | text | — | YES |
-| `ok` | integer | — | YES |
-| `detail` | text | — | YES |
-| `err` | text | — | YES |
-| `product` | text | — | YES |
-
 ### `api_keys` — 12 列，约 34 行，88 kB
 
 | 字段 | 类型 | 默认 | 可空 |
@@ -817,132 +858,6 @@ python scripts/schema_audit/doc_coverage_check.py     # → 76 表遗漏自查
 约束：`api_keys_pkey` PRIMARY KEY (api_key)；`uq_api_keys_email` UNIQUE (email)
 
 索引：`UNIQUE INDEX api_keys_pkey`；`UNIQUE INDEX uq_api_keys_email`
-
-### `api_keys_wallet_snapshot_20260911_002313` — 5 列，约 -1 行，16 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `api_key` | text | — | YES |
-| `credit_usd` | double precision | — | YES |
-| `credit_cny` | real | — | YES |
-| `billing_currency` | text | — | YES |
-| `snap_ts` | timestamp with time zone | — | YES |
-
-### `bak_20260910_comment_store_reactive` — 11 列，约 1581 行，2328 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `comment_id` | text | — | YES |
-| `post_id` | text | — | YES |
-| `sub` | text | — | YES |
-| `author` | text | — | YES |
-| `body` | text | — | YES |
-| `url` | text | — | YES |
-| `kw` | text | — | YES |
-| `score` | integer | — | YES |
-| `fetched_at` | text | — | YES |
-| `matched_at` | text | — | YES |
-| `tsv` | tsvector | — | YES |
-
-### `bak_20260910_comment_wave1` — 17 列，约 2255 行，2520 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `id` | integer | — | YES |
-| `sub_id` | integer | — | YES |
-| `api_key` | text | — | YES |
-| `url` | text | — | YES |
-| `title` | text | — | YES |
-| `subreddit` | text | — | YES |
-| `score` | integer | — | YES |
-| `reason` | text | — | YES |
-| `intent` | text | — | YES |
-| `status` | text | — | YES |
-| `created_at` | text | — | YES |
-| `delivered_at` | text | — | YES |
-| `kw` | text | — | YES |
-| `sent_at` | text | — | YES |
-| `comment_id` | text | — | YES |
-| `kw_type` | text | — | YES |
-| `body` | text | — | YES |
-
-### `bak_20260910_post_store_reactive` — 12 列，约 172 行，640 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `post_id` | text | — | YES |
-| `sub` | text | — | YES |
-| `title` | text | — | YES |
-| `body` | text | — | YES |
-| `author` | text | — | YES |
-| `score` | integer | — | YES |
-| `comments_count` | integer | — | YES |
-| `created_utc` | integer | — | YES |
-| `fetched_at` | text | — | YES |
-| `url` | text | — | YES |
-| `pid` | bigint | — | YES |
-| `tsv` | tsvector | — | YES |
-
-### `bak_20260910_product_sub_list` — 4 列，约 1022 行，120 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `sub_id` | integer | — | YES |
-| `sub` | text | — | YES |
-| `added_at` | text | — | YES |
-| `source` | text | — | YES |
-
-### `bak_20260910_sub_monitor` — 6 列，约 1452 行，176 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `sub` | text | — | YES |
-| `avg_hit` | double precision | — | YES |
-| `query_count` | integer | — | YES |
-| `last_observed` | text | — | YES |
-| `status` | text | — | YES |
-| `created_at` | text | — | YES |
-
-### `bak_20260910_sub_pull_state` — 10 列，约 235 行，40 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `sub` | text | — | YES |
-| `current_interval` | integer | — | YES |
-| `last_pull_at` | text | — | YES |
-| `last_post_ids` | text | — | YES |
-| `last_repeat_rate` | double precision | — | YES |
-| `empty_streak` | integer | — | YES |
-| `repeat_full_streak` | integer | — | YES |
-| `paused_at` | text | — | YES |
-| `created_at` | text | — | YES |
-| `last_max_utc` | integer | — | YES |
-
-### `bak_20260910_wet_shavers` — 6 列，约 -1 行，16 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `sub` | text | — | YES |
-| `avg_hit` | double precision | — | YES |
-| `query_count` | integer | — | YES |
-| `last_observed` | text | — | YES |
-| `status` | text | — | YES |
-| `created_at` | text | — | YES |
-
-### `bak_20260910_wet_shavers_pullstate` — 10 列，约 -1 行，16 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `sub` | text | — | YES |
-| `current_interval` | integer | — | YES |
-| `last_pull_at` | text | — | YES |
-| `last_post_ids` | text | — | YES |
-| `last_repeat_rate` | double precision | — | YES |
-| `empty_streak` | integer | — | YES |
-| `repeat_full_streak` | integer | — | YES |
-| `paused_at` | text | — | YES |
-| `created_at` | text | — | YES |
-| `last_max_utc` | integer | — | YES |
 
 ### `comment_fetch_log` — 3 列，约 2194 行，272 kB
 
@@ -975,68 +890,6 @@ python scripts/schema_audit/doc_coverage_check.py     # → 76 表遗漏自查
 约束：`comment_store_pkey` PRIMARY KEY (comment_id)
 
 索引：`UNIQUE INDEX comment_store_pkey`；`INDEX idx_comment_post_id`；`INDEX idx_comment_tsv_gin`
-
-### `comment_store_fts` — 1 列，约 -1 行，8192 bytes
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `body` | text | — | YES |
-
-### `comment_store_fts_config` — 2 列，约 -1 行，32 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `k` | text | — | NO |
-| `v` | text | — | YES |
-
-约束：`comment_store_fts_config_pkey` PRIMARY KEY (k)
-
-索引：`UNIQUE INDEX comment_store_fts_config_pkey`
-
-### `comment_store_fts_content` — 2 列，约 -1 行，16 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `id` | integer | — | NO |
-| `c0` | text | — | YES |
-
-约束：`comment_store_fts_content_pkey` PRIMARY KEY (id)
-
-索引：`UNIQUE INDEX comment_store_fts_content_pkey`
-
-### `comment_store_fts_data` — 2 列，约 -1 行，32 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `id` | integer | — | NO |
-| `block` | bytea | — | YES |
-
-约束：`comment_store_fts_data_pkey` PRIMARY KEY (id)
-
-索引：`UNIQUE INDEX comment_store_fts_data_pkey`
-
-### `comment_store_fts_docsize` — 2 列，约 -1 行，16 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `id` | integer | — | NO |
-| `sz` | bytea | — | YES |
-
-约束：`comment_store_fts_docsize_pkey` PRIMARY KEY (id)
-
-索引：`UNIQUE INDEX comment_store_fts_docsize_pkey`
-
-### `comment_store_fts_idx` — 3 列，约 -1 行，16 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `segid` | text | — | NO |
-| `term` | text | — | NO |
-| `pgno` | text | — | YES |
-
-约束：`comment_store_fts_idx_pkey` PRIMARY KEY (segid, term)
-
-索引：`UNIQUE INDEX comment_store_fts_idx_pkey`
 
 ### `credit_logs` — 9 列，约 6 行，32 kB
 
@@ -1077,33 +930,6 @@ python scripts/schema_audit/doc_coverage_check.py     # → 76 表遗漏自查
 
 索引：`UNIQUE INDEX uq_delivered_log`
 
-### `delivered_log_bak_20260903` — 11 列，约 644 行，264 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `id` | integer | — | YES |
-| `api_key` | text | — | YES |
-| `url` | text | — | YES |
-| `ts` | text | — | YES |
-| `title` | text | — | YES |
-| `subreddit` | text | — | YES |
-| `outcome` | text | — | YES |
-| `marked_at` | text | — | YES |
-| `revisit_count` | integer | — | YES |
-| `last_revisit` | text | — | YES |
-| `sub_id` | integer | — | YES |
-
-### `distilled_rules` — 6 列，约 345 行，64 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `id` | integer | nextval('distilled_rules_id_seq'::regclass) | YES |
-| `phrase` | text | — | YES |
-| `freq` | integer | — | YES |
-| `category` | text | '' | YES |
-| `status` | text | ''pending'' | YES |
-| `ts` | text | — | YES |
-
 ### `email_verifications` — 6 列，约 -1 行，32 kB
 
 | 字段 | 类型 | 默认 | 可空 |
@@ -1136,18 +962,6 @@ python scripts/schema_audit/doc_coverage_check.py     # → 76 表遗漏自查
 | `llm_reason` | text | — | YES |
 | `judged_ts` | text | — | YES |
 | `trained` | integer | 0 | YES |
-
-### `expansion_feedback` — 7 列，约 178 行，64 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `id` | integer | nextval('expansion_feedback_id_seq'::regclass) | YES |
-| `product` | text | — | YES |
-| `kw` | text | — | YES |
-| `angle` | text | — | YES |
-| `avg_relevant` | double precision | — | YES |
-| `n_posts` | integer | — | YES |
-| `ts` | text | — | YES |
 
 ### `feedback_trust` — 3 列，约 -1 行，32 kB
 
@@ -1207,41 +1021,6 @@ python scripts/schema_audit/doc_coverage_check.py     # → 76 表遗漏自查
 约束：`industry_keywords_pkey` PRIMARY KEY (industry_id, kw)
 
 索引：`UNIQUE INDEX industry_keywords_pkey`
-
-### `job_queue` — 12 列，约 5 行，32 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `id` | integer | nextval('job_queue_id_seq'::regclass) | YES |
-| `sub_id` | integer | — | NO |
-| `api_key` | text | — | NO |
-| `product` | text | — | NO |
-| `priority` | integer | 2 | YES |
-| `status` | text | ''pending'' | YES |
-| `attempts` | integer | 0 | YES |
-| `max_attempts` | integer | 4 | YES |
-| `next_run_at` | text | '' | YES |
-| `last_error` | text | '' | YES |
-| `created_at` | text | — | YES |
-| `updated_at` | text | '' | YES |
-
-索引：`INDEX idx_job_pick`
-
-### `keyword_monitor` — 7 列，约 -1 行，32 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `kw` | text | — | NO |
-| `source_products` | text | '' | YES |
-| `avg_hit` | double precision | '0' | YES |
-| `query_count` | integer | 0 | YES |
-| `last_observed` | text | '' | YES |
-| `status` | text | ''active'' | YES |
-| `created_at` | text | '' | YES |
-
-约束：`keyword_monitor_pkey` PRIMARY KEY (kw)
-
-索引：`UNIQUE INDEX keyword_monitor_pkey`
 
 ### `kw_backup` — 10 列，约 6793 行，1616 kB
 
@@ -1420,7 +1199,7 @@ python scripts/schema_audit/doc_coverage_check.py     # → 76 表遗漏自查
 
 索引：`UNIQUE INDEX pd_cursor_pkey`
 
-### `post_store` — 12 列，约 1476282 行，2095 MB
+### `post_store` — 12 列，约 1476282 行，2127 MB
 
 | 字段 | 类型 | 默认 | 可空 |
 |---|---|---|---|
@@ -1440,70 +1219,6 @@ python scripts/schema_audit/doc_coverage_check.py     # → 76 表遗漏自查
 约束：`post_store_pkey` PRIMARY KEY (post_id)
 
 索引：`INDEX idx_post_sub_utc`；`INDEX idx_post_tsv_gin`；`UNIQUE INDEX post_store_pkey`
-
-### `post_store_fts` — 2 列，约 11076 行，6472 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `title` | text | — | YES |
-| `body` | text | — | YES |
-
-### `post_store_fts_config` — 2 列，约 -1 行，32 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `k` | text | — | NO |
-| `v` | text | — | YES |
-
-约束：`post_store_fts_config_pkey` PRIMARY KEY (k)
-
-索引：`UNIQUE INDEX post_store_fts_config_pkey`
-
-### `post_store_fts_content` — 3 列，约 11076 行，6792 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `id` | integer | — | NO |
-| `c0` | text | — | YES |
-| `c1` | text | — | YES |
-
-约束：`post_store_fts_content_pkey` PRIMARY KEY (id)
-
-索引：`UNIQUE INDEX post_store_fts_content_pkey`
-
-### `post_store_fts_data` — 2 列，约 -1 行，32 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `id` | integer | — | NO |
-| `block` | bytea | — | YES |
-
-约束：`post_store_fts_data_pkey` PRIMARY KEY (id)
-
-索引：`UNIQUE INDEX post_store_fts_data_pkey`
-
-### `post_store_fts_docsize` — 2 列，约 11076 行，704 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `id` | integer | — | NO |
-| `sz` | bytea | — | YES |
-
-约束：`post_store_fts_docsize_pkey` PRIMARY KEY (id)
-
-索引：`UNIQUE INDEX post_store_fts_docsize_pkey`
-
-### `post_store_fts_idx` — 3 列，约 1203 行，168 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `segid` | text | — | NO |
-| `term` | text | — | NO |
-| `pgno` | text | — | YES |
-
-约束：`post_store_fts_idx_pkey` PRIMARY KEY (segid, term)
-
-索引：`UNIQUE INDEX post_store_fts_idx_pkey`
 
 ### `product_industries` — 2 列，约 261 行，56 kB
 
@@ -1586,21 +1301,6 @@ python scripts/schema_audit/doc_coverage_check.py     # → 76 表遗漏自查
 
 索引：`UNIQUE INDEX products_pkey`；`UNIQUE INDEX uq_products_name`
 
-### `recall_trace` — 10 列，约 -1 行，16 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `id` | integer | nextval('recall_trace_id_seq'::regclass) | YES |
-| `product` | text | — | YES |
-| `m3_kws` | text | — | YES |
-| `used_kws` | text | — | YES |
-| `db_hits_before_exclude` | integer | — | YES |
-| `source_status` | text | — | YES |
-| `returned_posts` | text | — | YES |
-| `returned_count` | integer | — | YES |
-| `delivered_count` | integer | — | YES |
-| `ts` | text | — | YES |
-
 ### `run_log` — 7 列，约 154969 行，54 MB
 
 | 字段 | 类型 | 默认 | 可空 |
@@ -1647,18 +1347,6 @@ python scripts/schema_audit/doc_coverage_check.py     # → 76 表遗漏自查
 | `reply` | text | '' | YES |
 | `replied_at` | text | '' | YES |
 
-### `search_cache` — 3 列，约 -1 行，144 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `keyword` | text | — | NO |
-| `results_json` | text | — | YES |
-| `ts` | text | — | YES |
-
-约束：`search_cache_pkey` PRIMARY KEY (keyword)
-
-索引：`UNIQUE INDEX search_cache_pkey`
-
 ### `source_circuit` — 4 列，约 3 行，104 kB
 
 | 字段 | 类型 | 默认 | 可空 |
@@ -1704,7 +1392,7 @@ python scripts/schema_audit/doc_coverage_check.py     # → 76 表遗漏自查
 | `reply_status` | text | '' | YES |
 | `created_at` | text | '' | YES |
 
-### `sub_catalog` — 14 列，约 27637 行，10224 kB
+### `sub_catalog` — 14 列，约 27637 行，10232 kB
 
 | 字段 | 类型 | 默认 | 可空 |
 |---|---|---|---|
@@ -1777,18 +1465,6 @@ python scripts/schema_audit/doc_coverage_check.py     # → 76 表遗漏自查
 
 索引：`UNIQUE INDEX sub_monitor_pkey`
 
-### `sub_optimize_log` — 7 列，约 51 行，64 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `id` | integer | nextval('sub_optimize_log_id_seq'::regclass) | YES |
-| `date` | text | — | YES |
-| `api_key` | text | '' | YES |
-| `product` | text | '' | YES |
-| `n_new_sub` | integer | 0 | YES |
-| `n_replaced_sub` | integer | 0 | YES |
-| `ts` | text | — | YES |
-
 ### `sub_pull_request` — 11 列，约 27 行，48 kB
 
 | 字段 | 类型 | 默认 | 可空 |
@@ -1857,18 +1533,6 @@ python scripts/schema_audit/doc_coverage_check.py     # → 76 表遗漏自查
 | `current_period_end` | text | — | YES |
 | `plan_price_usd` | double precision | — | YES |
 | `created_at` | text | — | YES |
-
-### `supply_demand_cache` — 3 列，约 -1 行，32 kB
-
-| 字段 | 类型 | 默认 | 可空 |
-|---|---|---|---|
-| `product` | text | — | NO |
-| `sd_json` | text | — | YES |
-| `ts` | text | — | YES |
-
-约束：`supply_demand_cache_pkey` PRIMARY KEY (product)
-
-索引：`UNIQUE INDEX supply_demand_cache_pkey`
 
 ### `usage_log` — 6 列，约 506 行，104 kB
 
