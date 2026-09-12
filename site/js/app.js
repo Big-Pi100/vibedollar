@@ -1107,10 +1107,6 @@
     if (t) t.textContent = T('kwmgr.subTitle') + ' (' + items.length + ')';
     var q = $('sfQ');
     if (q && !q.value) q.placeholder = T('sf.ph');
-    if (note) {
-      note.textContent = items.length ? T('sf.noteHas') : T('sf.noteEmpty');
-      note.className = 'subface-note' + (items.length ? '' : ' warn');
-    }
     // 行 = 清单 ∪ 统计 (统计里有但已不在清单的 sub 也列出并标"未列入")
     var rows = items.map(function (it) {
       var k = String(it.sub).toLowerCase();
@@ -1121,12 +1117,21 @@
       if (!inList) rows.push({ sub: stats[k].sub, listed: false, it: null, st: stats[k] });
     });
     if (!rows.length) { list.innerHTML = paneEmpty('◌', T('kwmgr.subEmpty')); return; }
+    // 排序: **在清单的在前**(按入池降序) → 未列入的沉到下面(历史产出, 可 ＋ 加回)
     rows.sort(function (a, b) {
+      if (a.listed !== b.listed) return a.listed ? -1 : 1;
       return (b.st.pooled || 0) - (a.st.pooled || 0) || String(a.sub).localeCompare(String(b.sub));
     });
     var nNeeds = rows.filter(function (r) {
       return r.listed && r.it.status !== 'in_pool';
     }).length;
+    var nStale = rows.filter(function (r) { return !r.listed; }).length;
+    var noteTxt = items.length ? T('sf.noteHas') : T('sf.noteEmpty');
+    if (nStale) noteTxt += ' ' + T('sf.noteStale', { n: nStale });
+    if (note) {
+      note.textContent = noteTxt;
+      note.className = 'subface-note' + (items.length ? '' : ' warn');
+    }
     list.innerHTML = '<table class="kwmgr-table"><thead><tr>' +
       '<th>' + esc(T('sf.sub')) + '</th><th>' + esc(T('sf.status')) + '</th>' +
       '<th>' + esc(T('lead.inPool')) + '</th><th>new</th><th>sent</th>' +
