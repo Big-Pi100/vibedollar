@@ -115,7 +115,8 @@ def _topic_hit(name: str) -> tuple[str, int]:
 
 def scan(min_subs: int, max_subs: int, dry: bool = False,
          page_limit: int = 100, max_pages: int = 2000,
-         interval: float = 4.0, after_start: int = 0) -> int:
+         interval: float = 4.0, after_start: int = 0,
+         cursor_file: str = "") -> int:
     """游标翻页枚举 sub 目录 → 全量入库 (2026-09-02 实测: sort_type=
     created_utc&sort=asc + after 游标 → 零 422 — 不传 max_subscribers
     (大区间触发 422) — min_subscribers=下限过滤)。
@@ -123,11 +124,26 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
     2026-09-09 (C 组 — 月度纯数据刷新): 限流重试加强 (422/空 → 3 次退避
     20s 递增, 仍失败才停 — 月度大扫不再一次 422 就中断); 停时打印
     "--after <游标>" 供断点续跑 (或配 --after-latest 自动续)。
+
+    2026-09-12 (C6 小 sub 区间补全): 新增 `cursor_file` —— 独立游标文件,
+    每拉完一页即落盘。**不能对 500–5k 区间用 `--after-latest`**: 那个游标取自
+    整表 MAX(created_utc) (≥5k 区间已扫到 2026-07), 会让本次枚举直接跳到最新、
+    跳过整个区间。走到末尾时打印 "✅ 枚举到末尾" 供看守进程判完成。
     """
     from vibedollar_v2.pipeline import post_store
     added = skipped = 0
     after = after_start
     page = 0
+    done = False
+    if cursor_file and not after:
+        try:
+            with open(cursor_file, "r", encoding="utf-8") as f:
+                after = int((f.read() or "0").strip() or 0)
+            if after:
+                print(f"  --cursor-file 续跑: 游标 {after}"
+                      f" ({time.strftime('%Y-%m-%d', time.localtime(after))})")
+        except Exception:  # noqa: BLE001 — 无文件/坏内容 → 从头
+            after = 0
     try:
         while page < max_pages:
             url = (f"{ENDPOINT}/subreddits/search?min_subscribers={min_subs}"
@@ -153,6 +169,7 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
                     break
             rows = d["data"]
             if not rows:
+                done = True
                 break  # 拉完
             after = int(rows[-1].get("created_utc") or 0)
             page += 1
@@ -180,6 +197,13 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
             if not dry:
                 post_store.catalog_upsert(page_rows)
             added += len(page_rows)
+            if cursor_file:
+                # 每页落盘 (页级幂等 upsert — 崩了最多重做一页)
+                try:
+                    with open(cursor_file, "w", encoding="utf-8") as f:
+                        f.write(str(after))
+                except Exception:  # noqa: BLE001
+                    pass
             if page % 25 == 0 or page == 1:
                 print(f"  页 {page}: 本页 {len(page_rows)} 入库 — 累计 {added}"
                       f" (游标 {after} — {time.strftime('%H:%M:%S')})")
@@ -188,7 +212,8 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
         pass
     print(f"\n目录扫描: 新增/更新 {added} | 跳过 {skipped}"
           + (" (dry-run)" if dry else "")
-          + f" (游标 {page} 页 — subs {min_subs}-{max_subs})")
+          + f" (游标 {page} 页 — subs {min_subs}-{max_subs})"
+          + ("  ✅ 枚举到末尾" if done else f"  ⏸ 未到末尾, 续跑游标 {after}"))
     return added
 
 
@@ -242,6 +267,9 @@ def main() -> None:
     ap.add_argument("--pages", type=int, default=2000, help="页数上限")
     ap.add_argument("--interval", type=float, default=4.0,
                     help="翻页间隔秒 (实测 4s 稳 — VPS 严可加大)")
+    ap.add_argument("--cursor-file", default="",
+                    help="C6 (2026-09-12): 独立游标文件 — 每页落盘, 断点续跑"
+                         " (500–5k 区间**不要**用 --after-latest: 整表 MAX 会让它跳过整个区间)")
     ap.add_argument("--dry-run", action="store_true", help="只看不写")
     ap.add_argument("--verify", action="store_true", help="试拉验证帖量")
     ap.add_argument("--top", type=int, default=0, help="看 top N 候选 (score)")
@@ -264,7 +292,7 @@ def main() -> None:
                   f" ({time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(after_start))})")
         scan(args.min, args.max, dry=args.dry_run,
              max_pages=args.pages, interval=args.interval,
-             after_start=after_start)
+             after_start=after_start, cursor_file=args.cursor_file)
         return
     if args.verify:
         verify()
