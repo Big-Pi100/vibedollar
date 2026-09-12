@@ -569,11 +569,115 @@ app 侧无需改动（仍读返回的 `body`）。
 | C-2 | **agent 领回后，人工待判变成 agent 待判 → 7 天会过期** | "web pending 不过期"的承诺在 takeover 后失效；人的本地草稿仍可判（`sent` 受理），但若人一直没判就会被 agent 侧规则清掉 | ✅ **定调：保持**（2026-09-11）。理由：闸门是唯一防停滞机制，若"人碰过的条目"永不失效，agent 接手的 50 条可**永久堵死**下一批；口径 = 归属转移即适用该端规则 |
 | C-3 | **agent 闸门满（50）会挡住 web 领新货** | `fetch_n = min(fetch_n, PENDING_LOCK - pending_n)` 对两端都生效 → agent 有 50 条未评时，app 点领取返回 0 条，文案只有"暂无可领取的候选"（真实原因是闸门）；而**额度耗尽**的 `only_web` 分支却绕过闸门 —— 两处口径不一致 | ⏸ **暂不改**（owner 2026-09-11：本轮只做 C-1）。记录两个候选方案：②web 端彻底不受闸门约束（与"web pending 不计入闸门"对称，web 侧已有回吐优先+客户端禁领+配额三重约束）③仅改文案 |
 | C-4 | **override 翻转的词反馈不对称** | relevant→irrelevant 会追加 `scoring_feedback(irrelevant)` → 该词 `avg_score -3`；再翻回 relevant **不会撤销**。不是纯展示问题：F2 对 `query_count≥3 且 avg_score≤-6` 的 auto 词**自动退役** → 被反复误判又反复纠正的词会被静默退役 | ⏸ **暂不改**；✅ **口径已定**：将来做时**只做 (a)**（`consume_feedback` 取数加 `JOIN lead_pool ... AND lp.status='rejected'`，2 行，覆盖"翻转发生在日更消费之前"的主路径），**不做 (b)** 补偿行（不为罕见路径引入新 verdict 类型与统计分叉） |
-| C-5 | **老缓存 JS 领取不带 `source`** | 记成 agent-pending，短暂占用 agent 闸门（`?v=` 已改，窗口一次会话量级） | ✅ 保持（可忽略） |
+| C-5 | **老缓存 JS 领取不带 `source`** | 记成 agent-pending，短暂占用 agent 闸门（`?v=` 已改，窗口一次会话量级） | ⚠️ **原评"✅ 保持（可忽略）"已被推翻** —— 2026-09-12 实测：记错归属不只是占闸门，而是让这些条目**掉进人对面看不见的地方**（当时 app 只能取回 `claimed_by='web'` 的 pending）→ owner 报障"昨天领的帖子不显示"。已按 §13.9 修好（`peek` 只读通道） |
 | C-6 | **单订阅上限 5,000 改变了"池存量"口径** | `assessment` / `vibe_sub_health` 的供给信号（`IN ('new','sent')` 计数）现在被 cap 截顶 → 可能误报 shortfall | ✅ 保持；并入 **C3/C4** 一起重做供给信号（改为"近 7 天新增 + 封顶标注"），现在单独改会与 C3 打架 |
 
 > 存量 105 个 `closed` 行（C5 之前就存在、provenance 不明）我**没有动** —— 无从判断它们当年是否交付过，
 > 按"宁缺勿猜"保留原值（不影响计费：closed 行不可再被领取）。
+
+---
+
+## 13.9 「昨天领取的帖子在 app 里不显示」——根因与修复（2026-09-12）
+
+owner 报障：app 页面里昨天领的帖子没显示。**已在线上复现并修好**（`peek` 只读通道）。
+
+### 13.9.1 复现（线上实测，只读取证：切订阅、抓 DOM/网络，不点「领取一批」）
+
+用 CDP 打开 `https://vibedollar.net/app.html`（owner 账号 key），选中 sub 367：
+
+```
+修复前:  徽标「待评分 1」 | 「本页已领 0」 | ＋ 这里还没有待判定的候选
+         点「领取一批」从已积累的候选里取一批来判…
+网络调用: vibe_balance, vibe_list_subs, vibe_sub_list_update, vibe_delivered, vibe_rejected
+         —— **没有一次 vibe_leads**（服务端那 1 条 pending 从没被请求过）
+```
+
+徽标（来自服务端 stats）说"有 1 条待评分"，列表却是空的 —— 自相矛盾的界面，正是 owner 看到的现象。
+
+### 13.9.2 根因（两层，缺一不可）
+
+**A. 前端：待评分清单从来不问服务端。**
+`selectSub` 里注释写着"若本地为空再向后端要一次 pending（locked 分支不计费）"，但代码只有
+`pendRestore(sid)` + `renderPendingPane()` —— **这句承诺没实现**（`app.js` 原 852 行）。
+清单唯一来源是本标签页 `sessionStorage` 草稿（`pendPersist`/`pendRestore`），而 API key 也在
+sessionStorage → **关标签/换设备/换浏览器 = 昨天领的帖子在 app 里消失**。
+「刷新库存」也只 `loadSubs(true)` 刷 stats（原注释自认"清单本身来自本地草稿"）→ 刷新也刷不出来。
+
+**B. 后端：唯一能取回 pending 的通道只认 `claimed_by='web'`。**
+点「领取一批」→ `vibe_leads(source='web')` 才会返回 `pending`，而后端只回吐
+`claimed_by='web'` 的行（§13 `WEB_PENDING_CAP` 那段）。线上实测：
+
+```
+全库 status='sent' 共 129 条 —— claimed_by 分布: agent 129 | web 0 （历史累计 web = 0）
+owner 账号 (690861018@qq.com): sub366 5 条 (09-09 18:24), sub367 1 条 (09-11 00:24), 全是 agent
+```
+
+所以**app 那条路也取不回**：人点「领取一批」找不到 web pending，就会去领新货（真计费），
+而旧的那 6 条仍旧不显示。与 §13 的承诺不符 —— 工具描述写"web 未评条目不过期（agent 可接手，
+**人也可回头判**）"，`app.js` 的注释也写"已领取未评分（**可能由本端或 agent 领取**）— 交还给人工
+就地评完"，但这两种能力都**没有实现**。
+
+**为什么全是 agent 领的**：app 直到 2026-09-11 22:58 才带 `source:'web'`（§13.8 表里的 C-5 行
+已记录"老缓存 JS 领取不带 source"）。owner 那 6 条领取发生在 09-09/09-11 00:24 → 全记成 agent。
+> **勘误**：C-5 当时评为"✅ 保持（可忽略）—— 短暂占用 agent 闸门"。实测证明**低估了**：
+> 记错归属不只是占闸门，而是让这些条目**掉进人对面看不见的地方**（B 层通道只认 web）。
+> 已在本节修正结论。
+
+### 13.9.3 修复：`peek` 只读通道 + app 主动拉取（owner 定调「上 peek 修复」）
+
+**后端**（`vibedollar_v2/mcp_server.py::vibe_leads`）新增 `peek: bool = False`：
+
+- `peek=true` → 返回该订阅**全部** `status='sent'` 的行（**含 agent 领的**，字段带
+  `claimed_by` / `sent_at`），上限 `WEB_PENDING_CAP`；
+- **严格只读**：不领取新货、不计费、不改归属、**不更新 `last_active_at`**
+  （活跃语义是"最近 7 天有领取才触发优化"，看一眼不算领取）；
+- 没有 pending → 返回空清单（**绝不顺手领一批**）；
+- 工具面仍是 **32 个**（加参数不加工具），`source` 语义与计费路径完全不变。
+
+顺带把原先内联的 pending 条目构造抽成 `_mk_pending_item()`（闸门找回通道与 peek 共用，防两处漂移）。
+
+**前端**（`site/js/app.js` + `app-texts.js` + `app.html` 版本号 `20260912a`）：
+
+- 新增 `pendFetchServer(sid)`：`peek:true` 拉一次服务端队列 → `pendMerge` 上屏（去重）；
+- `selectSub`：本地草稿渲染后，若 `curStats.sent > 0` 就拉一次（没 pending 的订阅不发这个请求）；
+- `pendRefresh()`：「刷新库存」现在真的刷新清单（原来是只刷 stats 的谎言）；
+- 服务端拉回的条目用 `sent_at` 当领取时间 → 「⏳ 最老一批 N 天后过期」对 agent 领的条目也准；
+- 行内新增 `agent 领的` 归属标签（i18n `pend.fromAgent`），人看得懂"这条不是我领的"；
+- 拉回时复用既有文案 `pend.lockedMsg`（"已交还给你（可能是你的 agent 领的）"）。
+
+### 13.9.4 验证
+
+**测试**（`tests/test_pending_model.py` 新增 T14.1–T14.10，跑的是部署后代码）**74/74 PASS**：
+
+```
+T14.1 peek 一次看到两端领的待评分   T14.2 pending_by={agent:2, web:1}
+T14.3 带正文与 sent_at              T14.4 不领取新货 (posts=0, status=pending)
+T14.5 不计费                        T14.6 不改归属/不改状态
+T14.7 不更新 last_active_at         T14.8 无 pending 时返回空 (不顺手领取)
+T14.9 无 pending 时不动 new 行      T14.10 闸门满时 peek 照常可用
+```
+
+**线上复验**（同一 CDP 脚本，修后重跑）：
+
+```
+修复后:  徽标「待评分 1」|「本页已领 1」| ⏳ 最老一批 6 天后过期
+         后端有 1 条已领取未判定 — 已交还给你（可能是你的 agent 领的）。判完这批即可继续领取。
+         petsitting client management  tail  [agent 领的]  看原帖 ↗
+         So Inappropriate, I Almost Laughed
+         I have a long sit starting Sunday, 3 weeks of overnights. …
+网络调用: … + vibe_leads {subscription_id:367, limit:100, source:"web", peek:true}
+```
+
+截图：`shots/app-pending-367.png`（修复前，空列表） / `shots/app-pending-367-after.png`（修复后，条目上屏）。
+
+### 13.9.5 残留（口径未变，需知情）
+
+1. **agent 领的 pending 仍是 7 天过期**（§13.8 C-2 定调不变：归属转移即适用该端规则）。
+   owner 那 6 条的到期日：sub366 的 5 条 **2026-09-16**，sub367 的 1 条 **2026-09-18** ——
+   现在能在 app 里看到并判掉，但过期后同样不再复活。
+2. **本地草稿仍在 sessionStorage**：这已不是问题（服务端 pending 现在每次打开订阅都能拉回），
+   故**没有**改 localStorage（少动一处）。
+3. 「领取一批」仍是唯一计费动作，`peek` 不改变任何计费口径。
 
 ---
 

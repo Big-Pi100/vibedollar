@@ -851,8 +851,11 @@
     showSkeleton(false);
     // 2026-09-11: 打开零 MCP 写 (不自动领取 — 领取即计费); 待评分清单用本地缓存渲染,
     // 若本地为空再向后端要一次 pending (locked 分支不计费), 失败不影响页面.
+    // 2026-09-12 补齐: 这句承诺原先**没实现** (只 pendRestore 本地草稿) → 换标签/
+    // 换设备就看不到昨天领的帖子; 现在用 peek (纯只读) 拉服务端的共享队列.
     pendRestore(sid);
     renderPendingPane();
+    if (state.curStats && (state.curStats.sent || 0) > 0) pendFetchServer(sid);
   }
 
   function renderWorkbenchHead() {
@@ -1563,11 +1566,19 @@
     var added = 0;
     (leads || []).forEach(function (l) {
       if (!l || l.id == null || have[l.id]) return;
+      // 2026-09-12: 服务端拉回的条目 (claimed=false) 用 sent_at 当领取时间 —
+      // 「7 天不评就过期」的倒计时照常显示 (agent 领的条目有 7 天期限)。
+      var t0 = 0;
+      if (!claimed && l.sent_at) {
+        var p = Date.parse(String(l.sent_at).replace(' ', 'T'));
+        if (!isNaN(p)) t0 = p;
+      }
       var row = {
         id: l.id, title: l.title || '', url: l.url || '',
         body: l.body || '', subreddit: l.subreddit || '',
         kw: l.kw || '', kw_type: l.kw_type || 'tail',
-        found_at: l.found_at || '', claimedAt: claimed ? Date.now() : 0,
+        from: l.claimed_by || '',        // 'agent' | 'web' | '' (服务端归属)
+        found_at: l.found_at || '', claimedAt: claimed ? Date.now() : t0,
       };
       ent.leads.push(row);
       have[l.id] = true;
@@ -1576,6 +1587,32 @@
     ent.at = Date.now();
     pendPersist();
     return added;
+  }
+
+  // 2026-09-12 (待评分"昨天领的帖子不显示"修复): 向服务端要一次**共享待评分队列**。
+  // peek=true 是纯只读通道 (后端: 不领取/不计费/不改归属/不动 last_active_at) ——
+  // 所以"打开订阅 / 刷新库存"可以放心调它, 而「领取一批」仍是唯一计费动作。
+  // 修的是什么: 本地清单只是**本标签页草稿** (sessionStorage), 换标签/换设备就丢;
+  // 而 agent 领的条目本地根本没有 → 徽标显示"待评分 N"、列表却是空的。
+  var pendSrvLoading = {};
+  function pendFetchServer(sid, silent) {
+    if (!sid || pendSrvLoading[sid]) return Promise.resolve(0);
+    pendSrvLoading[sid] = true;
+    return call('vibe_leads', {
+      subscription_id: sid, limit: 100, source: 'web', peek: true,
+    }).then(function (r) {
+      pendSrvLoading[sid] = false;
+      if (!r || !r.ok) return 0;                  // 失败静默 (页面照旧, 不误报)
+      var d = r.data || {};
+      var pend = d.pending || [];
+      if (!pend.length) return 0;
+      var added = pendMerge(sid, pend, false);
+      if (added && state.curSub && state.curSub.id === sid) {
+        renderPendingPane();
+        if (!silent) pendMsg(T('pend.lockedMsg', { n: d.pending_count || pend.length }), false);
+      }
+      return added;
+    }, function () { pendSrvLoading[sid] = false; return 0; });
   }
   function pendRemove(sid, ids) {
     var ent = pendEntry(sid);
@@ -1668,6 +1705,10 @@
       '<span class="t-mono pend-src">' + esc(l.subreddit || '?') + '</span>' +
       (l.kw ? '<span class="t-mono pend-kw">' + esc(l.kw) + '</span>' : '') +
       '<span class="t-mono pend-kwt">' + esc(l.kw_type || 'tail') + '</span>' +
+      // 2026-09-12: 标明"这条是 agent 领的" (共享队列里人看到的不一定是自己领的)
+      (l.from === 'agent'
+        ? '<span class="t-mono pend-kwt pend-from">' + esc(T('pend.fromAgent')) + '</span>'
+        : '') +
       '<a class="pend-open" href="' + esc(normUrl(l.url || '')) + '" target="_blank" rel="noopener noreferrer">' +
       esc(T('pend.open')) + '</a>' +
       '</div>' +
@@ -1914,7 +1955,9 @@
     wbPersist();
   }
 
-  // 刷新库存 (只读: 不领取 → 不计费); 待评分清单本身来自本地草稿
+  // 刷新库存 (只读: 不领取 → 不计费)
+  // 2026-09-12: 同时用 peek 拉一次服务端待评分清单 (原实现只刷 stats —
+  // 注释自认"清单本身来自本地草稿", 于是"刷新"刷不出 agent 领的条目)
   async function pendRefresh() {
     var s = state.curSub;
     if (!s) return;
@@ -1926,6 +1969,8 @@
     }
     renderWorkbenchHead();
     renderPendingPane();
+    await pendFetchServer(s.id, true);
+    if (state.curSub && state.curSub.id === s.id) renderPendingPane();
   }
 
   // 恢复 rejected 后, 服务端把它放回 sent — 本地清单看不到它 (只有 id 在服务端),

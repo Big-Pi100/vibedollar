@@ -9,6 +9,9 @@
   5. override=True 时人工判定**覆盖**另一端已判结果, 含交付账翻转
      (relevant→irrelevant 删 delivered_log; irrelevant→relevant 补写)。
   6. web 未判条目**不过期**; agent 未判条目 7 天仍过期。
+  7. peek=True **纯只读** — 回吐该订阅全部 pending (含 agent 领的, 带 claimed_by),
+     不领取新货、不计费、不改归属、不动 last_active_at; 无 pending 就返回空
+     (2026-09-12: app「待评分」找回, 修"昨天领的帖子不显示")。
 
 运行 (必须在临时库上跑 — 库里没有 "test" 字样会拒绝执行):
     # 1) 准备临时库 (生产 schema, 无数据):
@@ -463,6 +466,82 @@ def main() -> int:
           f"got={sorted(got13)} status={d13b.get('source_status')}")
     check("T13.5 web 领取照常计费 (首领)", used(KEY_PRO) == u13 + 3,
           f"used={used(KEY_PRO)}")
+
+    print("== T14 peek: 只读找回「共享待评分队列」(2026-09-12 app 待评分不显示修复) ==")
+    # 背景: app 的待评分清单原先只来自本标签页草稿 (sessionStorage) + 点「领取一批」
+    # (计费动作) 才可能拿到 pending, 而那条路只回吐 claimed_by='web' 的行 → agent
+    # 领的条目人永远看不到 (线上 129 条 sent 全是 agent 领的, 徽标"待评分 1"列表空)。
+    # peek 是纯只读通道: 不领取 / 不计费 / 不改归属 / 不动 last_active_at。
+    # 清场: 把之前测试遗留的 sent 全部落定, 只留 T14 造的条目
+    conn.execute("UPDATE lead_pool SET status='rejected' WHERE sub_id=? AND api_key=? "
+                 "AND status='sent'", (SUB_PRO, KEY_PRO))
+    conn.commit()
+    p_agent = seed(SUB_PRO, 2, score=1, status="sent", claimed_by="agent",
+                   sent_at=NOW, fca=1, body="agent claimed body")
+    p_web = seed(SUB_PRO, 1, score=1, status="sent", claimed_by="web",
+                 sent_at=NOW, fca=1, body="web claimed body")
+    u_before = used(KEY_PRO)
+    conn.execute("UPDATE api_keys SET last_active_at='2000-01-01 00:00:00' WHERE api_key=?",
+                 (KEY_PRO,))
+    conn.commit()
+    S._RATE_HIST.clear()
+    r14 = S.vibe_leads(subscription_id=SUB_PRO, limit=10, source="web", peek=True,
+                       headers=HDR_PRO)
+    d14 = r14.get("data") or {}
+    pend14 = d14.get("pending") or []
+    got14 = {p["id"] for p in pend14}
+    check("T14.1 peek 一次看到**两端**领的待评分 (人能看到 agent 领的)",
+          got14 == set(p_agent) | set(p_web),
+          f"got={sorted(got14)} agent={sorted(p_agent)} web={sorted(p_web)}")
+    check("T14.2 peek 标注归属 pending_by",
+          (d14.get("pending_by") or {}) == {"agent": 2, "web": 1},
+          str(d14.get("pending_by")))
+    check("T14.3 peek 带正文与 sent_at (判定与过期倒计时都要)",
+          all((p.get("body") or "").strip() for p in pend14)
+          and all(p.get("sent_at") for p in pend14),
+          f"bodies={[len(p.get('body') or '') for p in pend14]}")
+    check("T14.4 peek 不领取新货 (posts 为空, source_status=pending)",
+          not (d14.get("posts") or []) and d14.get("source_status") == "pending",
+          f"posts={len(d14.get('posts') or [])} status={d14.get('source_status')}")
+    check("T14.5 peek 不计费", used(KEY_PRO) == u_before,
+          f"used={used(KEY_PRO)} before={u_before}")
+    check("T14.6 peek 不改归属/不改状态",
+          q1("SELECT COUNT(*) FROM lead_pool WHERE id=? AND status='sent' "
+             "AND claimed_by='agent'", (p_agent[0],)) == 1
+          and q1("SELECT COUNT(*) FROM lead_pool WHERE id=? AND status='sent' "
+                 "AND claimed_by='web'", (p_web[0],)) == 1)
+    check("T14.7 peek 不更新 last_active_at (看一眼 ≠ 领取)",
+          q1("SELECT last_active_at FROM api_keys WHERE api_key=?", (KEY_PRO,))
+          == "2000-01-01 00:00:00",
+          str(q1("SELECT last_active_at FROM api_keys WHERE api_key=?", (KEY_PRO,))))
+
+    # 最危险的失败模式: "看" 变成 "领" (无 pending 时顺手领一批新的 → 静默计费)
+    conn.execute("UPDATE lead_pool SET status='rejected' WHERE sub_id=? AND api_key=? "
+                 "AND status='sent'", (SUB_PRO, KEY_PRO))
+    conn.commit()
+    seed(SUB_PRO, 3, score=900)                 # 池里有 new 货 (足以被领取)
+    n_new = q1("SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? AND status='new'",
+               (SUB_PRO, KEY_PRO))
+    u2 = used(KEY_PRO)
+    r14b = S.vibe_leads(subscription_id=SUB_PRO, limit=10, source="web", peek=True,
+                        headers=HDR_PRO)
+    d14b = r14b.get("data") or {}
+    check("T14.8 无 pending 时 peek 返回空 (不顺手领取)",
+          not (d14b.get("pending") or []) and not (d14b.get("posts") or []),
+          f"pending={len(d14b.get('pending') or [])} posts={len(d14b.get('posts') or [])}")
+    check("T14.9 无 pending 时 peek 不动 new 行、不计费",
+          q1("SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? AND status='new'",
+             (SUB_PRO, KEY_PRO)) == n_new and used(KEY_PRO) == u2,
+          f"new={n_new} used={u2}")
+
+    # 闸门满 (55 条 agent 未评) 时 peek 仍可用 —— 它不领取, 不该被闸门挡
+    seed(SUB_PRO, 55, score=1, status="sent", claimed_by="agent", sent_at=NOW, fca=1)
+    r14c = S.vibe_leads(subscription_id=SUB_PRO, limit=100, source="agent", peek=True,
+                        headers=HDR_PRO)
+    d14c = r14c.get("data") or {}
+    check("T14.10 闸门满时 peek 照常可用 (只读不被闸门挡)",
+          len(d14c.get("pending") or []) >= 55,
+          f"n={len(d14c.get('pending') or [])} status={d14c.get('source_status')}")
 
     conn.close()
     fails = [r for r in _RESULTS if not r[0]]

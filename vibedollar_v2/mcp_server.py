@@ -1211,11 +1211,45 @@ def vibe_subscribe(
     }
 
 
+def _mk_pending_item(r) -> dict:
+    """待评分条目 → 响应字典。
+
+    2026-09-12 抽出 (原先内联在 vibe_leads 的闸门找回通道里): peek 只读清单
+    要用同一份字段, 抽出来防两处漂移。前 12 列 = 既有两处 SELECT 的固定顺序;
+    peek 分支多带 claimed_by / sent_at (第 13/14 列)。
+    """
+    (lid, url, title, body, subreddit, score, reason, intent,
+     created, kw, comment_id, kw_type) = r[:12]
+    _pid = ""
+    try:
+        if url and "/comments/" in url:
+            _pid = url.split("/comments/")[1].split("/")[0]
+    except Exception:  # noqa: BLE001
+        _pid = ""
+    out = {
+        "id": lid, "title": title or "", "url": url or "",
+        "post_id": _pid, "body": (body or "")[:40000],
+        "subreddit": subreddit or "", "score": score,
+        "reason": reason, "intent": {"level": intent},
+        "found_at": created, "kw": kw,
+        # 2026-09-09: is_comment 以 kw_type='comment' 为准 — 帖行
+        # comment_id 曾因列默认污染成非空字面 (''''::text) 误判
+        "is_comment": (kw_type == "comment"),
+        "comment_id": (comment_id or "") if kw_type == "comment" else "",
+        "kw_type": kw_type or "tail",
+    }
+    if len(r) > 12:
+        out["claimed_by"] = r[12] or "agent"
+        out["sent_at"] = r[13] or ""
+    return out
+
+
 @mcp.tool()
 def vibe_leads(
     subscription_id: int,
     limit: int = 20,
     source: str = "agent",
+    peek: bool = False,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """领取订阅线索 — 秒回已积累的潜在客户线索。
@@ -1229,6 +1263,13 @@ def vibe_leads(
       - web 未评条目不过期 (agent 可接手, 人也可回头判);
       - source='web' 时: 若本端还有未判条目, **原样回吐给你** (不放新货) —
         跨设备/清缓存也能找回, 判完再点领取才发下一批 (回吐上限 WEB_PENDING_CAP)。
+
+    peek (2026-09-12, app「待评分」找回): `peek=true` 时**纯只读** —— 返回该订阅
+    当前已领取未判定 (status='sent') 的清单 (**含 agent 领的**, 字段带 claimed_by),
+    **不领取新货、不计费、不改归属、不更新活跃时间**; 没有则返回空清单。
+    用途: app 打开订阅 / 点「刷新库存」时把服务端的共享待评分队列拉回来 ——
+    否则 app 只能看到"本标签页领的"(草稿在 sessionStorage), 换标签/换设备就丢,
+    而 agent 领的条目人永远看不到 (2026-09-12 实测: 徽标显示"待评分 1"、列表却是空)。
     """
     key = _require_auth_pipeline(headers)
     src = "web" if str(source or "").strip().lower() == "web" else "agent"
@@ -1258,6 +1299,36 @@ def vibe_leads(
                     f"订阅状态为 {sub[2]}, 无法领取: 请用 vibe_list_subs 查看订阅状态, "
                     "如需继续采集请用 vibe_subscribe 重新订阅（原订阅的已保留线索可继续领取）",
                     "use vibe_list_subs to check status, re-subscribe with vibe_subscribe if not active")
+
+        # ── peek (2026-09-12): 只读回吐「共享待评分队列」 ────────────────────
+        # 为什么需要: app 的待评分清单原先只来自本标签页草稿 (sessionStorage) +
+        # 只在点「领取一批」(计费动作) 时才可能从后端拿到 pending —— 而那条路只
+        # 回吐 claimed_by='web' 的行, 线上 129 条 sent 全是 agent 领的 → 人永远
+        # 看不到 (实测徽标"待评分 1"、列表空)。这里给一条**不计费**的只读通道。
+        # 严格只读: 不领取 / 不计费 / 不改归属 / **不动 last_active_at**
+        # (活跃语义是"最近 7 天有领取才触发优化", 看一眼不算领取)。
+        if peek:
+            _cap = max(1, min(int(limit or 20), WEB_PENDING_CAP))
+            _rows = conn.execute(
+                "SELECT id, url, title, body, subreddit, score, reason, intent, "
+                "created_at, kw, comment_id, kw_type, claimed_by, sent_at FROM lead_pool "
+                "WHERE sub_id=? AND api_key=? AND status='sent' "
+                "ORDER BY sent_at ASC, id ASC LIMIT ?",
+                (subscription_id, key, _cap)).fetchall()
+            _pend = [_mk_pending_item(_r) for _r in _rows]
+            _by = {}
+            for _p in _pend:
+                _by[_p["claimed_by"]] = _by.get(_p["claimed_by"], 0) + 1
+            return {"ok": True, "data": {
+                    "posts": [], "count": 0,
+                    "source_status": "pending",
+                    "stats": sub_pool_stats(conn, key).get(int(subscription_id),
+                             {"new": 0, "sent": 0, "delivered": 0, "rejected": 0}),
+                    "pending": _pend, "pending_count": len(_pend),
+                    "pending_by": _by,
+                    "message": (f"服务端有 {len(_pend)} 条已领取未判定 (只读清单, 未计费)"
+                                if _pend else "当前没有待判定的候选"),
+                    "cost_usd": 0.0}}
 
         # 2026-09-10 计费定稿 (docs/billing-spec-20260910.md):
         # 计费单位 = 账号当月"首次领取"的候选条目数; 领取即计费 (月含额度内 → 免费;
@@ -1330,27 +1401,8 @@ def vibe_leads(
                 "ORDER BY id LIMIT ?",
                 (subscription_id, key, PENDING_LOCK)).fetchall()
         if sent_rows:
-            pending = []
-            for lid, url, title, body, subreddit, score, reason, intent, \
-                    created, kw, comment_id, kw_type in sent_rows:
-                _pid = ""
-                try:
-                    if url and "/comments/" in url:
-                        _pid = url.split("/comments/")[1].split("/")[0]
-                except Exception:  # noqa: BLE001
-                    _pid = ""
-                pending.append({
-                    "id": lid, "title": title or "", "url": url or "",
-                    "post_id": _pid, "body": (body or "")[:40000],
-                    "subreddit": subreddit or "", "score": score,
-                    "reason": reason, "intent": {"level": intent},
-                    "found_at": created, "kw": kw,
-                    # 2026-09-09: is_comment 以 kw_type='comment' 为准 — 帖行
-                    # comment_id 曾因列默认污染成非空字面 (''''::text) 误判
-                    "is_comment": (kw_type == "comment"),
-                    "comment_id": (comment_id or "") if kw_type == "comment" else "",
-                    "kw_type": kw_type or "tail",
-                })
+            # 2026-09-12: 字段构造抽到 _mk_pending_item (与 peek 清单共用, 防漂移)
+            pending = [_mk_pending_item(_r) for _r in sent_rows]
             return {"ok": True, "data": {"posts": [], "count": 0,
                     "source_status": "locked",
                     "stats": sub_pool_stats(conn, key).get(int(subscription_id),
