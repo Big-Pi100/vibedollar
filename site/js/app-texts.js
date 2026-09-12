@@ -26,6 +26,10 @@ window.VibeLangTexts = {
   'lead.kwComment': { zh: "评论线索", en: "comment lead" },
   'lead.kwCompetitor': { zh: "竞品对比", en: "competitor compare" },
   'lead.kwTail': { zh: "长尾需求", en: "long-tail need" },
+  // 2026-09-12 owner「下拉菜单中英文混杂」: entity 此前无文案 —— 词表类型列硬编码
+  // 'entity'、线索卡片的三元链把它落到 tail 分支(显示"长尾需求", 标签是错的)。
+  // 现在四种词型共用这一组键 (词表类型列 / 加词下拉 / 线索卡片), 一处定义全站一致。
+  'lead.kwEntity': { zh: "核心词", en: "core noun" },
   'lead.markContacted': { zh: "标记已触达", en: "Mark contacted" },
   'lead.markInvalid': { zh: "标记无效", en: "Mark invalid" },
   'lead.markValid': { zh: "标记成交/有效", en: "Mark valid/action" },
@@ -137,6 +141,8 @@ window.VibeLangTexts = {
   'kwmgr.sfSub': { zh: "匹配只发生在这份清单内 —— 为空则永不产出候选", en: "Matching happens only inside this list — empty means no candidates ever" },
   'kwmgr.subEmpty': { zh: "尚无线索来源 sub", en: "No source subreddits yet" },
   'kwmgr.addNeed': { zh: "请输入要添加的词条", en: "Enter a keyword to add" },
+  'kwmgr.addPh': { zh: "输入关键词…", en: "add a keyword…" },
+  'kwmgr.histBatch': { zh: "批次", en: "batch" },
   'kwmgr.addOk': { zh: "已添加 (manual, 受保护): ", en: "Added (manual, protected): " },
   'kwmgr.delConfirm': { zh: "移除词条（manual 词，可从回收/词表重新添加）？", en: "Remove keyword (manual, can re-add later)?" },
   'kwmgr.delOk': { zh: "已移除", en: "Removed" },

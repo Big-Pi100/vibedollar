@@ -28,6 +28,14 @@
         var v = map[k] ? map[k][lang] : '';
         if (v) els[i].textContent = v;
       }
+      // 2026-09-12: 占位符也能 i18n (data-i18n-ph) —— 此前 placeholder 只能靠 JS
+      // 逐个硬编码设置, 漏一个就表现为"中英文混杂"(owner 反馈: 下拉菜单/输入框占位符)。
+      var phs = document.querySelectorAll('[data-i18n-ph]');
+      for (var j = 0; j < phs.length; j++) {
+        var pk = phs[j].getAttribute('data-i18n-ph');
+        var pv = map[pk] ? map[pk][lang] : '';
+        if (pv) phs[j].setAttribute('placeholder', pv);
+      }
       if (typeof window.onVibeLang === 'function') { try { window.onVibeLang(lang); } catch (e) {} }
     }
   }

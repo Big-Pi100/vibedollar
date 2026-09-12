@@ -453,7 +453,7 @@ py_compile 列表 / tar 打包列表）→ CI 每次都挂，报错形态还看�
 | 3 | 资产版本号 `?v=` 与内容一致 | 资产 md5 | `scripts/check_asset_versions.py` |
 | 4 | CSP 不变式（无内联 script/style/事件） | CSP 审计 | `scripts/csp_audit.py` |
 | 5 | 首页完整性断言（产品 landing 未被覆盖） | 首页断言 | 同 CI 的 4 条 |
-| 6 | UI 约定 R1–R7 | 无（本地新增） | `scripts/check_ui_conventions.py` |
+| 6 | UI 约定 R1–R9 | 无（本地新增） | `scripts/check_ui_conventions.py` |
 | 7 | 部署脚本 py_compile（32 个文件） | py_compile | 同 CI 的同一份清单 |
 | 8 | 站点生成后**已提交内容**不变 | rsync 前的生成 | geo_site_generator + gen_blog_index |
 | 9 | 无明文凭据（镜像 `secret-scan.yml`） | Secret scan（每次 push 都跑） | 同款 `git grep` 正则 |
@@ -623,3 +623,49 @@ git config core.hooksPath scripts/githooks
 > **我没替你点那 12 个 sub 加回**（那是改你的生产搜索面）：按钮已经在那儿，点一下即可；
 > 命令行等价物是 `vibe_sub_list_update(subscription_id=367, subs=[…12 个…], mode='add')`。
 > 要我用 agent 侧执行也可以 —— 说一句就行。
+
+---
+
+## 13.7 「下拉菜单中英文混杂」—— 词型文案收敛 + 新增 R8/R9（2026-09-12 晚）
+
+**owner 原话**：`tail(长尾需求) / entity(核心词) / competitor(竞品) / comment(评论信号)` ——
+**下拉菜单中英文混杂**。
+
+### 13.7.1 查下去发现是**一类**问题，共 4 处（不止下拉菜单）
+
+| # | 位置 | 问题 |
+|---|---|---|
+| 1 | 加词下拉 `<option>` | 写死 `tail (长尾需求)` —— **英文 token + 中文注解**，且**完全不随语言切换**（英文界面里照样显示中文） |
+| 2 | 词表类型列 | `typLbl` 里 `entity: 'entity'` **硬编码** → 中文界面里其余显示"长尾需求/竞品对比"而 entity 显示 `entity` |
+| 3 | 线索卡片的词型标签（4 处三元链） | `kwType === 'competitor' ? … : (kwType === 'comment' ? … : T('lead.kwTail'))` —— **entity 落进 tail 分支** → 标签是**错的**（核心词显示成"长尾需求"），不只是没翻译 |
+| 4 | 加词输入框 / sub 搜索框 placeholder + 优化历史的 `batch ` 前缀 | `add a keyword…`、`batch 2026…` 硬编码英文 → 中文界面里混杂 |
+
+### 13.7.2 改法
+
+1. **一处定义全站一致**：`lead.kwEntity` 补上（zh 核心词 / en core noun），四型共用
+   `lead.kwTail/Entity/Competitor/Comment`；新增 `kwTypeLabel(t)` 统一取值 ——
+   下拉、词表类型列、4 处线索卡片全部改走它（顺带修掉 entity 落错分支的**标签错误**）。
+2. **下拉只显示当前语言的类型名**（不再拼英文 token）；API 值仍由 `value="tail|entity|…"` 承载。
+3. **`lang.js` 新增 `data-i18n-ph`**（占位符 i18n）—— 此前 placeholder 只能靠 JS 逐个硬编码设置，
+   漏一个就是一处混杂。现在任何元素加 `data-i18n-ph="key"` 即可随语言切换。
+4. 优化历史 `batch <id>` → `T('kwmgr.histBatch') + ' ' + id`。
+
+### 13.7.3 固化成断言（防复发）：R8 / R9
+
+`scripts/check_ui_conventions.py` 新增两条：
+
+- **R8**：`app.html` 里每个 `<option>` 必须有 `data-i18n`（否则不随语言切换）；
+- **R9**：每个非空 `placeholder` 必须 `data-i18n-ph`，或文案已在 `app-texts.js`（zh/en 任一），
+  或属技术占位白名单（如 key 示例 `vibe_…`）。
+
+**反证（两个方向都验了）**：
+- 把 `<option>` 改回写死的 `tail (长尾需求)` → `R8 <option> 缺 data-i18n: line 188`，exit 1；
+- 把输入框 placeholder 改成 `type a keyword here…`（不在 app-texts 里）→
+  `R9 placeholder 未 i18n 且文案不在 app-texts: line 182 "type a keyword here…"`，exit 1；
+- 两处还原后 9/9 通过。**证明这两条真的会拦。**
+
+### 13.7.4 同步
+
+- `scripts/prepush_check.py` 第 6 项描述 `UI 约定 (7 条)` → `(9 条)`；
+- 版本：`app.js ?v=20260912s`、`app-texts.js ?v=20260912o`、`lang.js ?v=20260912a`；
+- 全量 `prepush_check.py` **9/9 通过**（含站点生成后内容不变）。

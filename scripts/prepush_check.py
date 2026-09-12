@@ -11,7 +11,7 @@
   3. 资产版本号 (?v= 与内容一致)         scripts/check_asset_versions.py
   4. CSP 不变式 (无内联 script/style)    scripts/csp_audit.py
   5. 首页完整性断言 (产品 landing 未被覆盖)
-  6. UI 约定 (7 条)                      scripts/check_ui_conventions.py
+  6. UI 约定 (9 条)                      scripts/check_ui_conventions.py
   7. 部署脚本 py_compile (CI 的同一份清单)
   8. 站点生成后内容不变 (CI 用生成结果部署)
 

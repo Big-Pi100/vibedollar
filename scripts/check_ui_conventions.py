@@ -93,13 +93,36 @@ def main() -> int:
         if key not in texts:
             fails.append(f"R7 分节说明缺 i18n 键: {key}")
 
+    # R8/R9 (2026-09-12 晚): owner 反馈「下拉菜单中英文混杂」—— 写死
+    # "tail (长尾需求)" 这类"英文 token + 中文注解"既不随语言切换, 也和别处不一致。
+    #   R8: 每个 <option> 必须有 data-i18n
+    #   R9: 每个非空 placeholder 必须 data-i18n-ph, 或文案已在 app-texts (zh/en 任一),
+    #       或属技术占位白名单 (如 key 示例 vibe_…) —— 漏一个就是一处混杂。
+    html = (ROOT / "site" / "app.html").read_text(encoding="utf-8")
+    for m in re.finditer(r"<option\b([^>]*)>", html):
+        if "data-i18n" not in m.group(1):
+            fails.append("R8 <option> 缺 data-i18n (不随语言切换): line "
+                         f"{html[:m.start()].count(chr(10)) + 1}")
+    PH_OK = ("vibe_…",)
+    for m in re.finditer(r'placeholder="([^"]*)"', html):
+        val = m.group(1).strip()
+        if not val or val in PH_OK:
+            continue
+        tag = html[html.rfind("<", 0, m.start()):m.start() + len(m.group(0))]
+        if "data-i18n-ph" in tag:
+            continue
+        if val not in texts:
+            fails.append("R9 placeholder 未 i18n 且文案不在 app-texts: line "
+                         f"{html[:m.start()].count(chr(10)) + 1} \"{val[:40]}\"")
+
     if fails:
         print("UI 约定检查失败:")
         for f in fails:
             print("  FAIL: " + f)
         return 1
     print("UI 约定检查通过 (R1 判定按钮无红绿 / R2 三卡片统一动作行 / R3 长文本截断"
-          " / R4 i18n 无缺键 / R5 列表加载有骨架屏 / R6 小控件单一尺寸 / R7 分节有说明)")
+          " / R4 i18n 无缺键 / R5 列表加载有骨架屏 / R6 小控件单一尺寸 / R7 分节有说明"
+          " / R8 option 可切换 / R9 placeholder 可切换)")
     return 0
 
 

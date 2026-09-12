@@ -1359,7 +1359,8 @@
           what = '<span class="kw-t">' + esc(it.kw || '') + '</span> ' +
             esc(actLbl[it.action] || it.action || '') +
             (it.source ? ' <span class="sub">' + esc(it.source) + '</span>' : '');
-          why = String(it.note || (it.batch_id ? 'batch ' + it.batch_id : ''));
+          why = String(it.note ||
+                        (it.batch_id ? T('kwmgr.histBatch') + ' ' + it.batch_id : ''));
         }
         return '<tr><td class="num">' + esc(ts) + '</td><td>' + kind + '</td>' +
           '<td>' + what + '</td><td class="sub" title="' + esc(why) + '">' +
@@ -1384,8 +1385,8 @@
       el.innerHTML = paneEmpty('◌', T('kwmgr.kwEmpty'));
       return;
     }
-    var typLbl = { tail: T('lead.kwTail'), competitor: T('lead.kwCompetitor'),
-      comment: T('lead.kwComment'), entity: 'entity' };
+    var typLbl = { tail: kwTypeLabel('tail'), competitor: kwTypeLabel('competitor'),
+      comment: kwTypeLabel('comment'), entity: kwTypeLabel('entity') };
     el.innerHTML = '<table class="kwmgr-table"><thead><tr>' +
       '<th>' + esc(T('kwmgr.kw')) + '</th><th>' + esc(T('kwmgr.type')) + '</th>' +
       '<th>' + esc(T('kwmgr.status')) + '</th><th>' + esc(T('kwmgr.source')) + '</th>' +
@@ -1429,6 +1430,15 @@
   }
   function safeKw(kw) {
     return String(kw || '').trim();
+  }
+  // 词型标签 (2026-09-12 owner「中英文混杂」): 一处定义全站一致。
+  // 修掉的三个不一致: ① 词表类型列 entity 硬编码 'entity'; ② 加词下拉写死
+  // "tail (长尾需求)" 不随语言切换; ③ 线索卡片的三元链把 entity 落到 tail 分支
+  // (标签是错的, 显示"长尾需求")。
+  var KW_TYPE_KEYS = { tail: 'lead.kwTail', entity: 'lead.kwEntity',
+                       competitor: 'lead.kwCompetitor', comment: 'lead.kwComment' };
+  function kwTypeLabel(t) {
+    return T(KW_TYPE_KEYS[t] || 'lead.kwTail');
   }
   async function removeKw(kw) {
     var s = state.curSub;
@@ -2126,8 +2136,7 @@
     (ent.leads || []).forEach(function (x) { if (Number(x.id) === Number(id)) lead = x; });
     if (!lead) return;
     var kwType = lead.kw_type || 'tail';
-    var kwLbl = kwType === 'competitor' ? T('lead.kwCompetitor')
-      : (kwType === 'comment' ? T('lead.kwComment') : T('lead.kwTail'));
+    var kwLbl = kwTypeLabel(kwType);
     var mark = (ent.marks || {})[lead.id];
     $('dTitle').textContent = lead.title || '(untitled)';
     $('dBody').innerHTML =
@@ -2672,7 +2681,7 @@
         : '';
       var reason = d.reason || '';
       var kwType = d.kw_type || 'tail';
-      var kwLbl = kwType === 'competitor' ? T('lead.kwCompetitor') : (kwType === 'comment' ? T('lead.kwComment') : T('lead.kwTail'));
+      var kwLbl = kwTypeLabel(kwType);
       var kwDotCls = kwType === 'competitor' ? 'competitor' : (kwType === 'comment' ? 'comment' : 'tail');
       var bodyPreview = d.body ? String(d.body).slice(0, 200) : '';
       var sc = d.score != null ? Number(d.score) : null;
@@ -2742,7 +2751,7 @@
 
   function openDeliveredDetail(d) {
     var kwType = d.kw_type || 'tail';
-    var kwLbl = kwType === 'competitor' ? T('lead.kwCompetitor') : (kwType === 'comment' ? T('lead.kwComment') : T('lead.kwTail'));
+    var kwLbl = kwTypeLabel(kwType);
     $('dTitle').textContent = d.title || '(untitled)';
     var ocTxt = d.outcome === 'valid' ? T('lead.outcomeValid')
       : d.outcome === 'invalid' ? T('lead.outcomeInvalid')
@@ -2899,7 +2908,7 @@
       esc(T('recycle.head')) + ' — <span class="u-opacity-_7">' + esc(T('recycle.headNote')) + '</span></div>' +
       rows.map(function (l) {
         var kwType = l.kw_type || 'tail';
-        var kwLbl = kwType === 'competitor' ? T('lead.kwCompetitor') : (kwType === 'comment' ? T('lead.kwComment') : T('lead.kwTail'));
+        var kwLbl = kwTypeLabel(kwType);
         var kwDotCls = kwType === 'competitor' ? 'competitor' : (kwType === 'comment' ? 'comment' : 'tail');
         var reason = l.reason || '';
         // 2026-09-06 A: 列表无全文 — 卡预览用后端 body_preview (220) 或本会话全文
@@ -2945,7 +2954,7 @@
 
   function openRecycleDetail(lead) {
     var kwType = lead.kw_type || 'tail';
-    var kwLbl = kwType === 'competitor' ? T('lead.kwCompetitor') : (kwType === 'comment' ? T('lead.kwComment') : T('lead.kwTail'));
+    var kwLbl = kwTypeLabel(kwType);
     $('dTitle').textContent = lead.title || '(untitled)';
     var hasBody = !!lead.body;
     $('dBody').innerHTML =

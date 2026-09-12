@@ -179,12 +179,16 @@
           </span>
         </div>
         <div class="kwmgr-add row">
-          <input type="text" id="kwmgr-add-kw" placeholder="add a keyword…" class="u-max-width-320px">
+          <input type="text" id="kwmgr-add-kw" placeholder="add a keyword…" class="u-max-width-320px" data-i18n-ph="kwmgr.addPh">
           <select id="kwmgr-add-type" class="u-width-auto">
-            <option value="tail">tail (长尾需求)</option>
-            <option value="entity">entity (核心词)</option>
-            <option value="competitor">competitor (竞品)</option>
-            <option value="comment">comment (评论信号)</option>
+            <!-- 2026-09-12 owner 反馈「下拉菜单中英文混杂」: 原写死 "tail (长尾需求)"
+                 这种"英文 token + 中文注解"既不随语言切换, 也和词表里的类型列不一致。
+                 现在只显示**当前语言**的类型名 (data-i18n 由 lang.js 填充),
+                 英文 token 只留在 value 里 (API 值不变)。 -->
+            <option value="tail" data-i18n="lead.kwTail">长尾需求</option>
+            <option value="entity" data-i18n="lead.kwEntity">核心词</option>
+            <option value="competitor" data-i18n="lead.kwCompetitor">竞品对比</option>
+            <option value="comment" data-i18n="lead.kwComment">评论线索</option>
           </select>
           <button class="btn ok sm" id="kwmgr-add-btn">＋ Add</button>
         </div>
@@ -204,7 +208,7 @@
         <div class="subface-note" id="sfNote"></div>
         <div class="kwmgr-table-wrap" id="sfList"></div>
         <div class="row subface-search">
-          <input type="text" id="sfQ" class="u-max-width-320px" placeholder="search subs by name or description…">
+          <input type="text" id="sfQ" class="u-max-width-320px" placeholder="search subs by name or description…" data-i18n-ph="sf.ph">
           <button class="btn sm" id="sfGo" data-i18n="sf.search">Search</button>
         </div>
         <div class="kwmgr-table-wrap" id="sfResults"></div>
@@ -301,11 +305,11 @@
   </div>
 </div>
 
-<script src="/js/app-texts.js?v=20260912n"></script>
-<script src="/js/lang.js?v=20260910"></script>
+<script src="/js/app-texts.js?v=20260912o"></script>
+<script src="/js/lang.js?v=20260912a"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830d"></script>
-<script src="/js/app.js?v=20260912r"></script>
+<script src="/js/app.js?v=20260912s"></script>
 <script src="/js/app-inline1.js?v=20260911c"></script>
 </body>
 </html>
