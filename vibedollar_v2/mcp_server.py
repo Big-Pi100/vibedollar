@@ -17,7 +17,8 @@
                     (按词变更流水: 谁/何时/哪个词/做了什么/哪一批) — 不再依赖
                     调用方自觉调 vibe_opt_log (此前 app UI 与营销 cron 完全无记录)。
   供需口径 1:   vibe_sd_update (四段判定 — 注入评分引擎)
-  健康/优化 2:  vibe_sub_health (承诺缺口纯查询) / vibe_opt_log (优化事件记录)
+  健康/优化 3:  vibe_sub_health (承诺缺口纯查询) / vibe_opt_log (按次决策台账) /
+                  vibe_kw_history (按词+按次变更历史 — app/agent/营销共用读面, 2026-09-12)
   来源统计 1:   vibe_subs (subreddit 命中 — 与 vibe_list_subs 区分)
   供给接口 2:   vibe_supply_status (语料供给状态快照 — agent 判据③输入)
                   ~~vibe_search_probe~~ **2026-09-11 下线** (见下方 RETIRED 说明:
@@ -25,7 +26,7 @@
   sub 清单 2:   vibe_sub_list_update (维护订阅 sub 清单 — v2.2 sub 锚点 2026-09-09) /
                   vibe_sub_catalog (候选 sub 查询: A 有货面 + B/C 词法候选 + stock)
   目录面 1:     vibe_sub_search (全量 2.7 万 sub 按名称/简介检索 + 分页 — 2026-09-11 C1)
-  (2026-09-11 计数核对: 32 个 @mcp.tool)
+  (2026-09-11 计数核对: 32 个 @mcp.tool; 2026-09-12 +vibe_kw_history → 33)
 
 架构 (2026-09-05 P3 定稿): 服务端 = 纯数据/状态层 — 采集(sub_pull/post_store) +
   FTS 匹配 raw 入池(score=0) + SQL 状态迁移; 零 LLM。供需/词表/扩词/评分全部由
@@ -2935,6 +2936,78 @@ def vibe_sub_health(
             "collecting_ok": collecting_ok, "last_opt": last_opt,
             "assessment": assessment,
             "checked_at": now_ts}}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_kw_history(
+    subscription_id: int,
+    limit: int = 30,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """词与优化的变更历史（2026-09-12 — 客户端 app / skill agent / 营销自建 agent **共用读面**）。
+
+    owner 定调「营销端要与客户端对齐，营销端相当于自建 agent」→ 可见性也必须同源。
+    本工具把两个来源合并成一条时间线（按 ts 倒序）：
+
+      - `kind="opt"`  **按次**决策叙事 —— `optimize_events`：
+        outcome / reason / n_new_kw / n_replaced（`vibe_opt_log` 写；
+        营销端补词现在也写这里，见 mkt_keyword_seed._log_opt）
+      - `kind="kw"`   **按词**变更流水 —— `kw_change_log`：
+        kw / action(add|revive|update|remove) / via / source / kw_type /
+        prev_status / note / batch_id（`vibe_keyword_*` 内部自动写）
+
+    两者按 `product_id` 关联（同一 id 空间）。limit 默认 30、上限 200。
+    返回 {ok, data:{items:[…], count, product_id}}。
+
+    > app「词表」tab 的"优化历史"块读本工具；agent 也可用它回顾"上一轮我对这个
+    > 订阅做了什么"（按词 + 按次都在）。旧接口 `vibe_sub_health.last_opt` 只给最近一条。
+    """
+    key = _require_auth_read(headers)
+    try:
+        limit = max(1, min(int(limit or 30), 200))
+    except Exception:  # noqa: BLE001 — 非法 limit 回默认
+        limit = 30
+    conn = _init_db()
+    try:
+        row = conn.execute(
+            "SELECT product_id FROM product_subs WHERE id=? AND api_key=?",
+            (subscription_id, key)).fetchone()
+        if not row:
+            return _err("订阅不存在或不属于你", "check the subscription_id or use vibe_list_subs")
+        pid = row[0] or 0
+        items: list = []
+        # 按次决策事件 (可能有旧库无此表 — 兜底不报错)
+        try:
+            for r in conn.execute(
+                    "SELECT ts, outcome, reason, n_new_kw, n_replaced "
+                    "FROM optimize_events WHERE product_id=? ORDER BY id DESC LIMIT ?",
+                    (pid, limit)):
+                items.append({"ts": r[0], "kind": "opt", "outcome": r[1] or "",
+                              "reason": r[2] or "", "n_new_kw": r[3] or 0,
+                              "n_replaced": r[4] or 0})
+        except Exception:  # noqa: BLE001
+            pass
+        # 按词变更流水 (2026-09-12 新表)
+        try:
+            for r in conn.execute(
+                    "SELECT ts, kw, action, via, source, kw_type, prev_status, "
+                    "note, batch_id FROM kw_change_log "
+                    "WHERE product_id=? ORDER BY id DESC LIMIT ?", (pid, limit)):
+                items.append({"ts": r[0], "kind": "kw", "kw": r[1] or "",
+                              "action": r[2] or "", "via": r[3] or "",
+                              "source": r[4] or "", "kw_type": r[5] or "",
+                              "prev_status": r[6] or "", "note": r[7] or "",
+                              "batch_id": r[8] or ""})
+        except Exception:  # noqa: BLE001
+            pass
+        items.sort(key=lambda x: str(x.get("ts") or ""), reverse=True)
+        items = items[:limit]
+        return {"ok": True, "data": {"items": items, "count": len(items),
+                                     "product_id": pid},
+                "note": "kind=kw 按词变更 (vibe_keyword_* 自动记); "
+                        "kind=opt 按次决策 (vibe_opt_log 记, 营销补词同源)"}
     finally:
         conn.close()
 

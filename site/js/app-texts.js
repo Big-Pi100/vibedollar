@@ -142,6 +142,21 @@ window.VibeLangTexts = {
   // deliv 交付数 / inv 标无效数, 悬停词条看典型无效评语
   'kwmgr.avgHint': { zh: "降权分 (负 = 收到无效反馈, 越低越弱)", en: "downweight (negative = invalid feedback, lower is weaker)" },
   'kwmgr.invSample': { zh: "典型无效评语", en: "typical invalid reason" },
+  // 2026-09-12 优化历史 (按词变更 kw_change_log + 按次决策 optimize_events 合并时间线;
+  // app / skill agent / 营销自建 agent 同一读面 vibe_kw_history)
+  'kwmgr.histTitle': { zh: "优化历史", en: "Optimization history" },
+  'kwmgr.histSub': { zh: "最近的词变更与优化事件（按时间倒序）", en: "Recent keyword changes and optimization events (newest first)" },
+  'kwmgr.histEmpty': { zh: "暂无记录 — 加词/停词或优化后这里会有流水", en: "No records yet — add/retire a keyword or run an optimization" },
+  'kwmgr.histTime': { zh: "时间", en: "Time" },
+  'kwmgr.histKind': { zh: "类型", en: "Kind" },
+  'kwmgr.histWhat': { zh: "做了什么", en: "What" },
+  'kwmgr.histWhy': { zh: "为什么 / 批次", en: "Why / batch" },
+  'kwmgr.histOpt': { zh: "按次", en: "event" },
+  'kwmgr.histKw': { zh: "按词", en: "word" },
+  'kwmgr.actAdd': { zh: "新增", en: "added" },
+  'kwmgr.actRevive': { zh: "复活", en: "revived" },
+  'kwmgr.actUpdate': { zh: "更新", en: "updated" },
+  'kwmgr.actRemove': { zh: "停用", en: "retired" },
   // 2026-09-07 供需判定口径 (独立工具卡)
   'sd.btn': { zh: "供需 / SD", en: "Supply/Demand" },
   'sd.title': { zh: "供需判定口径", en: "Supply/demand judgement scope" },

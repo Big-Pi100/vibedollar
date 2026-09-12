@@ -4,7 +4,7 @@
 > 面向：想用 vibedollar 数据做「需求发现 / 获客 / 市场验证 / 竞品信号」的 AI Agent 或开发者
 > 核心价值：**在 Reddit 上找客户（find customers on Reddit）**——持续发现正在找解决方案的潜在客户
 > 数据用途：目标客户访谈 / 前 100 位客户 / SEO-GEO 优化
-> 权威口径：计费见 `docs/billing-spec-20260910.md`；工具面以 `vibedollar_v2/mcp_server.py` 为准（**31 个工具**）
+> 权威口径：计费见 `docs/billing-spec-20260910.md`；工具面以 `vibedollar_v2/mcp_server.py` 为准（**33 个工具**）
 >
 > ⚠️ 本文件曾长期停留在 v1.5（2026-08-13）口径（`vibe_reddit` / `vibe_knowledge` / `$0.05/条` /
 > "30 条/月 demo" / "Starter $39 800 条"）——与当前实现严重不符，v3.0 为按代码与计费规范重写。
@@ -147,6 +147,7 @@ vibe_get_delivered(lead_id)                     # 取相关线索完整正文 �
 | `vibe_keyword_remove` | `subscription_id, kw, force=False, note=""` | 停用词（→ removed）；`force=True` 仅供编排器停 auto 弱词；**建议传 `note`**（唯一按词的"为什么停"留痕处） | 免费 |
 | `vibe_sd_update` | `subscription_id, supply_side, demand_side, core_friction, demand_pain` | 设供需判定口径（四段，服务端持久化，评分时注入） | 免费 |
 | `vibe_opt_log` | `subscription_id, outcome, reason, n_new_kw, n_replaced` | 记录一次扩词/优化事件（**按次**决策叙事 + reason ≤800 字；健康页"上次优化"读它）。按词的变更流水由 `vibe_keyword_*` **自动**写 `kw_change_log`（2026-09-12） | 免费 |
+| `vibe_kw_history` | `subscription_id, limit=30`（上限 200） | **变更历史（按词 + 按次，时间倒序）**：`kind=kw` 词级变更（新增/复活/更新/停用 + 来源 + 批次）、`kind=opt` 按次决策。**app 词表 tab「优化历史」/ skill agent / 营销自建 agent 共用同一读面**（2026-09-12） | 免费 |
 | `vibe_rejected` | `subscription_id=0, limit=100, offset=0, include_body=True` | 回收历史（判为不相关、含理由分） | 免费 |
 | `vibe_rejected_body` | `lead_id` | 回收候选详情正文（按需取单条全文） | 免费 |
 | `vibe_recover_lead` | `lead_ids`（列表） | 恢复误判线索到待评分队列（领取时已计费，不重复扣费） | 免费 |

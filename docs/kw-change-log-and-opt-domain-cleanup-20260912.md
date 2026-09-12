@@ -202,9 +202,11 @@ CREATE INDEX IF NOT EXISTS idx_kwcl_batch ON kw_change_log(batch_id);
 3. **`feedback_trust`（2 行，2026-08-26）** 仍被现役 `consume_feedback` LEFT JOIN → 保留。
 4. `optimize_events` 的 CREATE 同时留在 `word_optimizer._ensure_opt_tables` 与
    `mcp_server._init_db`（幂等双保险），不再依赖死函数的调用时机。
-5. **`kw_change_log` 暂无读取方**（`schema_audit/schema_health.py` 报"只写不读 1"）——
-   本轮先把"记得下来"做掉；消费方 = 上述 app 历史列表（或运维/agent 直接查 PG）。
-   这是**有意为之**，不是遗漏。
+5. **`kw_change_log` 的读取方**：2026-09-12 当晚已补上 —— 新工具
+   `vibe_kw_history(subscription_id, limit)`（read 桶/免费）把 `kw_change_log`（按词）
+   与 `optimize_events`（按次）合并成时间线，供 **app 词表 tab「优化历史」/ skill agent /
+   营销自建 agent 共用**；营销端补种也已开始写 `optimize_events`（见
+   `docs/marketing-client-alignment-and-kw-history-20260912.md`）。
 
 ---
 

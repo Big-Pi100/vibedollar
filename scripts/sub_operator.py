@@ -145,11 +145,19 @@ def _subscribe_chain(mk, mc, dry_run: bool) -> int:
             # key — 归属分治, 见 mkt_keyword_seed) 生成初词并批量 vibe_keyword_add
             # (source=auto)。product_id 在 vibe_subscribe 内同步已挂 — 立即可用。
             try:
-                from mkt_keyword_seed import seed_keywords
-                seed = seed_keywords(int(sub_id), product, key=best_key, mc=mc)
+                from mkt_keyword_seed import seed_keywords, _health
+                # 2026-09-12 (owner 定调「营销端与客户端对齐」): 营销自建 agent 的
+                # 初词动作走客户端同一条链 —— 先读 vibe_sub_health (同一判据输入),
+                # 动作后由 seed_keywords 追加 vibe_opt_log 写客户端台账
+                # (optimize_events) → 巡检/app 健康页/健康查询都能看到营销足迹。
+                _h = _health(mc, int(sub_id), best_key)
+                seed = seed_keywords(int(sub_id), product, key=best_key, mc=mc,
+                                     origin="初词(sub_operator)", health=_h)
                 _err_s = seed.get("err") or ""
                 print(f"  🌱 补词 sub {sub_id}: +{seed.get('added', 0)} 词"
                       + (f" (err: {_err_s})" if _err_s else ""))
+                if seed.get("log_err"):
+                    print(f"     ⚠️ 台账未记 optimize_events: {seed['log_err']}")
             except Exception as se:  # noqa: BLE001 — 补词失败不影响订阅成功
                 print(f"  ⚠️ 补词异常 sub {sub_id}: {str(se)[:60]}")
             time.sleep(4)  # 2026-09-01: 订阅间节流 — 防 20 req/60s 限流

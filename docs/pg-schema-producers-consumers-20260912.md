@@ -674,6 +674,11 @@ owner 两问：① `kw_feedback` 与 `kw_backup` 功能是否重叠？② agent 
 
 > **分工（2026-09-12 定稿）**：`optimize_events` = **按次**决策叙事；`kw_change_log` = **按词**
 > 变更流水。两者**不合并**（粒度不同，混在一张表会让"谁改了这个词"和"为什么这一轮这么调"互相污染）。
+>
+> **消费者（2026-09-12 晚补）**：`mcp_server.vibe_kw_history(subscription_id, limit)` 把两者
+> 合并成一条时间线 → **app 词表 tab「优化历史」/ skill agent / 营销自建 agent 共用同一读面**
+> （见 `docs/marketing-client-alignment-and-kw-history-20260912.md`）。营销端补种现在也写
+> `optimize_events`（`mkt_keyword_seed._log_opt`），故营销动作在健康查询与巡检 `opt` 段同样可见。
 
 #### `notification_log` — 新线索邮件通知去重（**曾长期失效，2026-09-12 修复**）
 0 行 / 16 kB · 唯一 `(api_key, sub_id, week)`

@@ -1210,19 +1210,67 @@
     if (ce && ce.ok) {
       renderKwList(ce.kw);
       renderSubList(ce.subs);
+      renderKwHistory(ce.hist);
       return;
     }
-    // 并行拉词表 + sub 命中 (串行链排队)
+    // 并行拉词表 + sub 命中 + 优化历史 (串行链排队)
     var kwP = call('vibe_keywords', { subscription_id: s.id, status: 'all' });
     var subP = call('vibe_subs', { subscription_id: s.id });
+    // 2026-09-12: 优化历史 — 按词变更 (kw_change_log) + 按次决策 (optimize_events)
+    // 合并时间线 (app / skill agent / 营销自建 agent 同一读面)
+    var histP = call('vibe_kw_history', { subscription_id: s.id, limit: 30 });
     var kwR = await kwP.catch(function () { return null; });
     var subR = await subP.catch(function () { return null; });
+    var histR = await histP.catch(function () { return null; });
     if (!state.curSub || state.curSub.id !== s.id) return; // 订阅切换守卫
     if (kwR && kwR.ok) {
-      state.kwCache[s.id] = { kw: kwR, subs: subR, ok: true, at: Date.now() };
+      state.kwCache[s.id] = { kw: kwR, subs: subR, hist: histR, ok: true, at: Date.now() };
     }
     renderKwList(kwR);
     renderSubList(subR);
+    renderKwHistory(histR);
+  }
+  // 优化历史渲染 (2026-09-12): kind=opt 按次决策 / kind=kw 按词变更
+  function renderKwHistory(r) {
+    var el = $('kwmgrHist');
+    if (!el) return;
+    if (!r || !r.ok) {
+      el.innerHTML = '<div class="kwmgr-empty">' + esc(T('kwmgr.histEmpty')) + '</div>';
+      return;
+    }
+    var items = (r.data && r.data.items) || [];
+    if (!items.length) {
+      el.innerHTML = paneEmpty('◌', T('kwmgr.histEmpty'));
+      return;
+    }
+    var actLbl = { add: T('kwmgr.actAdd'), revive: T('kwmgr.actRevive'),
+      update: T('kwmgr.actUpdate'), remove: T('kwmgr.actRemove') };
+    el.innerHTML = '<table class="kwmgr-table"><thead><tr>' +
+      '<th>' + esc(T('kwmgr.histTime')) + '</th>' +
+      '<th>' + esc(T('kwmgr.histKind')) + '</th>' +
+      '<th>' + esc(T('kwmgr.histWhat')) + '</th>' +
+      '<th>' + esc(T('kwmgr.histWhy')) + '</th>' +
+      '</tr></thead><tbody>' + items.map(function (it) {
+        var ts = String(it.ts || '').slice(5, 16).replace('T', ' ');
+        var kind = it.kind === 'opt'
+          ? '<span class="src-auto">' + esc(T('kwmgr.histOpt')) + '</span>'
+          : '<span class="src-manual">' + esc(T('kwmgr.histKw')) + '</span>';
+        var what, why;
+        if (it.kind === 'opt') {
+          what = '<b>' + esc(it.outcome || '') + '</b>' +
+            (it.n_new_kw ? ' +' + it.n_new_kw : '') +
+            (it.n_replaced ? ' <span class="avg-neg">−' + it.n_replaced + '</span>' : '');
+          why = String(it.reason || '');
+        } else {
+          what = '<span class="kw-t">' + esc(it.kw || '') + '</span> ' +
+            esc(actLbl[it.action] || it.action || '') +
+            (it.source ? ' <span class="sub">' + esc(it.source) + '</span>' : '');
+          why = String(it.note || (it.batch_id ? 'batch ' + it.batch_id : ''));
+        }
+        return '<tr><td class="num">' + esc(ts) + '</td><td>' + kind + '</td>' +
+          '<td>' + what + '</td><td class="sub" title="' + esc(why) + '">' +
+          esc(why.slice(0, 150)) + '</td></tr>';
+      }).join('') + '</tbody></table>';
   }
   function renderKwList(r) {
     var el = $('kwmgrKwList');
@@ -2986,6 +3034,12 @@
     var kr = $('kwmgr-refresh');
     if (kr) kr.addEventListener('click', function () {
       if (state.curSub) kwCacheDrop(state.curSub.id); // 手动刷新 → 强制重拉
+      renderKwMgr();
+    });
+    // 2026-09-12 优化历史刷新 (与词表同一缓存 — 一起重拉)
+    var khr = $('kwmgrHistRefresh');
+    if (khr) khr.addEventListener('click', function () {
+      if (state.curSub) kwCacheDrop(state.curSub.id);
       renderKwMgr();
     });
     var kb = $('kwmgr-add-btn');
