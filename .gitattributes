@@ -1,0 +1,13 @@
+# vibedollar — 行尾约定 (2026-09-12)
+#
+# 背景: 开发机是 Windows 且 core.autocrlf=true → 工作副本里的 shell 脚本变成 CRLF,
+# 而它们要 scp 到 Linux 执行 → CRLF 直接 `syntax error near unexpected token '$'do\r''`
+# (2026-09-12 实测: scripts/ops/rotate.sh)。index 里一直是 LF, 坏的只是工作副本。
+# 这里强制落盘为 LF, 让"传上去就跑不起来"这类事故不再依赖人的记忆。
+#
+# 注意: http_/https_ 与二进制产物不加属性 (保持平台默认)。
+*.sh   text eol=lf
+*.py   text eol=lf
+*.mjs  text eol=lf
+*.md   text eol=lf
+.gitattributes text eol=lf
