@@ -427,3 +427,69 @@
     background:var(--c-surface-3); border-radius:6px; padding:8px 9px; margin:0 0 6px;
     overflow:auto; max-height:180px; white-space:pre; }
   .on-offscreen { position:fixed; left:-9999px; top:0; }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   P0 交互基线 (2026-09-12) — docs/app-ui-ux-refactor-plan-20260912.md
+   规范来源: skills/ui-ux-pro-max (状态集/尺寸/对比度) + skills/pencilplaybook
+   (Perceptual Design Defaults: 动效 100–400ms、hover ≥8%、禁用 40%、点击目标)。
+   只补"态"与"值", 不改布局与信息架构。
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ① 交互态: 过渡 + 按下 (按钮类元素统一; 配色过渡 150ms / 位移 120ms) */
+.flt-btn, .wb-tab, .subnav-item, .side-tab, .act-detail,
+button:not(.btn) { transition: background-color 150ms ease-in-out,
+  border-color 150ms ease-in-out, color 150ms ease-in-out, transform 120ms ease-out; }
+.flt-btn:not(:disabled):active, .wb-tab:active, .subnav-item:active,
+.side-tab:active, button:not(.btn):not(:disabled):active { transform: translateY(1px); }
+.act-detail:active { transform: translateY(1px); }
+
+/* ② 禁用态: 40% 不透明 + 不可点 (与 .btn 一致) */
+.flt-btn:disabled, .wb-tab:disabled, button:not(.btn):disabled,
+input:disabled, textarea:disabled, select:disabled { opacity:.4; cursor:not-allowed; }
+
+/* ③ 控件边界 ≥3:1 — 只作用于"可交互控件", 装饰分隔线仍用 --c-border */
+input, textarea, select, .chk input[type="checkbox"] {
+  border-color: var(--c-border-control); }
+input:hover:not(:disabled), textarea:hover:not(:disabled), select:hover:not(:disabled) {
+  border-color: var(--c-border-strong); }
+
+/* ④ 可点卡片指向性 (不加新元素): cursor + hover 提亮 (亮/暗底都 ≥8% 感知差) */
+.pend-row { cursor: pointer;
+  transition: border-color 150ms ease-in-out, background-color 150ms ease-in-out; }
+.pend-row:hover { border-color: var(--c-border-strong); background: var(--c-surface-3); }
+
+/* ⑤ 统一提示: 全局 toast 栈 (替代原先写进隐藏 #sub-msg 的做法) */
+.toast-stack { position: fixed; right: 16px; bottom: 16px; z-index: 60;
+  display: flex; flex-direction: column; gap: 8px; max-width: min(420px, 92vw); }
+.toast { display: flex; align-items: flex-start; gap: 8px;
+  padding: 10px 12px; border-radius: var(--r-md); font-size: 13px; line-height: 1.5;
+  background: var(--c-surface-2); color: var(--c-text);
+  border: var(--line) solid var(--c-border-strong); box-shadow: var(--c-shadow-md, 0 6px 16px -6px rgba(0,0,0,.35));
+  animation: toast-in 160ms cubic-bezier(0,0,.2,1); }
+.toast.ok { border-color: var(--c-ok); }
+.toast.err { border-color: var(--c-err); }
+.toast .t-ico { flex: 0 0 auto; font-size: 13px; line-height: 1.5; }
+.toast .t-txt { flex: 1 1 auto; min-width: 0; word-break: break-word; }
+.toast .t-x { flex: 0 0 auto; background: transparent; border: 0; color: var(--c-muted);
+  cursor: pointer; font-size: 14px; line-height: 1; padding: 2px 4px; border-radius: 4px; }
+.toast .t-x:hover { color: var(--c-text-strong); background: var(--c-surface-3); }
+@keyframes toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* ⑥ 确认对话框 (替代原生 window.confirm: 可样式化/可 i18n/不阻塞) */
+.dlg-wrap { position: fixed; inset: 0; z-index: 80; display: none;
+  align-items: center; justify-content: center; padding: 16px;
+  background: rgba(0,0,0,.5); }
+.dlg-wrap.on { display: flex; }
+.dlg { width: 100%; max-width: 512px; background: var(--c-surface);
+  border: var(--line) solid var(--c-border-strong); border-radius: var(--r-lg);
+  box-shadow: var(--c-shadow-lg, 0 18px 40px -18px rgba(0,0,0,.5)); padding: 18px 18px 14px;
+  animation: dlg-in 160ms cubic-bezier(0,0,.2,1); }
+@keyframes dlg-in { from { opacity: 0; transform: translateY(8px) scale(.99); } to { opacity: 1; transform: none; } }
+.dlg h3 { margin: 0 0 8px; font-size: var(--fs-md); color: var(--c-text-strong); }
+.dlg .dlg-body { font-size: 13px; line-height: 1.6; color: var(--c-text);
+  white-space: pre-wrap; word-break: break-word; }
+.dlg .dlg-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+@media (prefers-reduced-motion: reduce) {
+  .toast, .dlg { animation: none; }
+  .btn, .flt-btn, .wb-tab, .subnav-item, .side-tab, .act-detail, .pend-row { transition: none; }
+}

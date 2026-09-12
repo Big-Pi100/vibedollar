@@ -78,13 +78,73 @@
     var el = $(id);
     if (el) el.className = 'msg';
   }
-  function toast(text, kind) {
-    var el = $('sub-msg');
-    if (el) {
-      el.textContent = text || '';
-      el.className = 'msg ' + (kind === 'err' ? 'err' : 'ok');
-      setTimeout(function () { el.className = 'msg'; }, 5000);
-    }
+  // ── 2026-09-12 P0: 统一提示 ──────────────────────────────────────────
+  // 为什么改: 原 toast() 是写进 `#sub-msg`（建订阅卡片里的元素）—— 一旦处在
+  // 工作台视图, 那个元素是隐藏的, 于是「结果已记录 / 订阅已取消」这类反馈
+  // **在用户眼前根本不出现**。而且全站有三套提示通道（#sub-msg / #pend-msg /
+  // setMsg）。现在: 全局结果走 toast 栈（可见、可关闭、成功自动消失）,
+  // 上下文提示（如"先提交已标记的 N 条"）继续留在各自面板内 —— 同一套文案与时序。
+  var TOAST_KEEP_MS = 4000;
+  function notify(text, kind) {
+    var host = $('toastStack');
+    var msg = String(text == null ? '' : text);
+    if (!host || !msg) return;
+    var isErr = kind === 'err';
+    var el = document.createElement('div');
+    el.className = 'toast ' + (isErr ? 'err' : 'ok');
+    el.innerHTML = '<span class="t-ico">' + (isErr ? '⚠' : '✓') + '</span>' +
+      '<span class="t-txt"></span>' +
+      '<button class="t-x" type="button" aria-label="Close">×</button>';
+    el.querySelector('.t-txt').textContent = msg;   // 纯文本插入 (防注入)
+    var close = function () { if (el.parentNode) el.parentNode.removeChild(el); };
+    el.querySelector('.t-x').addEventListener('click', close);
+    host.appendChild(el);
+    // 失败不自动消失 (用户需要读到), 成功/信息 4s 后自动收起
+    if (!isErr) setTimeout(close, TOAST_KEEP_MS);
+  }
+  function toast(text, kind) { notify(text, kind); }
+
+  // ── 2026-09-12 P0: 自研确认对话框 (替代原生 window.confirm) ──────────
+  // 原生 confirm 不可样式化/不可 i18n/阻塞主线程, 而它承载的正是**计费**(领取一批)
+  // 与**不可逆**(提交判定、取消订阅) 动作 —— 最该说清楚影响的地方。
+  // 返回 Promise<boolean>; Esc / 点遮罩 / 取消 = false; 打开时焦点落到主按钮。
+  function confirmDialog(opts) {
+    opts = opts || {};
+    return new Promise(function (resolve) {
+      var wrap = $('dlgWrap'), titleEl = $('dlgTitle'), bodyEl = $('dlgBody');
+      var okBtn = $('dlgOk'), cancelBtn = $('dlgCancel');
+      if (!wrap || !titleEl || !bodyEl || !okBtn || !cancelBtn) { resolve(true); return; }
+      var prevFocus = document.activeElement;
+      titleEl.textContent = opts.title || T('dlg.title');
+      bodyEl.textContent = opts.body || '';
+      okBtn.textContent = opts.okText || T('dlg.ok');
+      cancelBtn.textContent = opts.cancelText || T('dlg.cancel');
+      okBtn.className = 'btn' + (opts.danger ? ' danger' : '');
+      wrap.hidden = false;
+      wrap.classList.add('on');
+      var done = function (val) {
+        wrap.classList.remove('on');
+        wrap.hidden = true;
+        okBtn.removeEventListener('click', onOk);
+        cancelBtn.removeEventListener('click', onCancel);
+        wrap.removeEventListener('click', onWrap);
+        document.removeEventListener('keydown', onKey);
+        if (prevFocus && document.contains(prevFocus)) { try { prevFocus.focus(); } catch (e) {} }
+        resolve(val);
+      };
+      var onOk = function () { done(true); };
+      var onCancel = function () { done(false); };
+      var onWrap = function (e) { if (e.target === wrap) done(false); };
+      var onKey = function (e) {
+        if (e.key === 'Escape') { e.preventDefault(); done(false); }
+        else if (e.key === 'Enter' && document.activeElement !== cancelBtn) { e.preventDefault(); done(true); }
+      };
+      okBtn.addEventListener('click', onOk);
+      cancelBtn.addEventListener('click', onCancel);
+      wrap.addEventListener('click', onWrap);
+      document.addEventListener('keydown', onKey);
+      try { okBtn.focus(); } catch (e) {}
+    });
   }
   function busy(btn, on, text) {
     if (!btn) return;
@@ -1179,7 +1239,8 @@
   async function removeKw(kw) {
     var s = state.curSub;
     if (!s || !kw) return;
-    if (!window.confirm(T('kwmgr.delConfirm') + ' 「' + kw + '」')) return;
+    if (!(await confirmDialog({ title: T('kwmgr.delConfirm'), body: '「' + kw + '」',
+                                danger: true }))) return;
     try {
       var r = await call('vibe_keyword_remove', { subscription_id: s.id, kw: kw });
       if (r && r.ok) {
@@ -1895,7 +1956,8 @@
       lim: cq.month_limit != null ? cq.month_limit : '–',
       d: PEND_EXPIRE_DAYS,
     });
-    if (!window.confirm(msg)) return;
+    if (!(await confirmDialog({ title: T('pend.claim'), body: msg,
+                                okText: T('pend.claim') }))) return;
     var btn = $('pend-claim');
     busy(btn, true, T('pend.claiming'));
     pendMsg(T('pend.claiming'));
@@ -1948,7 +2010,10 @@
       });
     });
     if (!scores.length) { pendMsg(T('pend.noneMarked'), true); return; }
-    if (!window.confirm(T('pend.submitConfirm', { n: scores.length }))) return;
+    if (!(await confirmDialog({ title: T('pend.submit', { n: scores.length }),
+                                body: T('pend.submitConfirm', { n: scores.length }),
+                                okText: T('pend.submit', { n: scores.length }),
+                                danger: true }))) return;
     var btn = $('pend-submit');
     busy(btn, true, T('pend.submitting'));
     pendMsg(T('pend.submitting'));
@@ -2515,10 +2580,11 @@
   }
 
   // ── 取消订阅 ─────────────────────────────────────────
-  function handleCancelSub() {
+  async function handleCancelSub() {
     var s = state.curSub;
     if (!s) return;
-    if (!window.confirm(T('sub.cancelConfirm'))) return;
+    if (!(await confirmDialog({ title: T('sub.cancel'), body: T('sub.cancelConfirm'),
+                                okText: T('sub.cancel'), danger: true }))) return;
     call('vibe_unsubscribe', { subscription_id: s.id }).then(function (r) {
       if (r && r.ok) {
         toast(T('sub.cancelledOk'), 'ok');

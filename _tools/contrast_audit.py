@@ -16,8 +16,8 @@ def ratio(a, b):
 
 MIDNIGHT = {
     "bg": "#0d1117", "bg-deep": "#010409", "surface": "#161b22",
-    "surface-2": "#1c2128", "border": "#30363d",
-    "text": "#e6edf3", "text-strong": "#ffffff", "muted": "#8b949e", "faint": "#6e7681",
+    "surface-2": "#1c2128", "border": "#30363d", "border-control": "#656d76",
+    "text": "#e6edf3", "text-strong": "#ffffff", "muted": "#8b949e", "faint": "#7d8590",
     "accent": "#58a6ff", "ok": "#3fb950", "warn": "#d29922", "err": "#f85149",
 }
 print("=== midnight (当前生效) 对比度 ===")
@@ -25,8 +25,10 @@ pairs = [("正文 text / bg", "text", "bg"), ("正文 text / surface", "text", "
          ("muted / bg", "muted", "bg"), ("muted / surface", "muted", "surface"),
          ("faint / bg", "faint", "bg"), ("accent / bg", "accent", "bg"),
          ("ok / bg", "ok", "bg"), ("warn / bg", "warn", "bg"), ("err / bg", "err", "bg"),
-         ("border / bg (UI 3:1)", "border", "bg"),
-         ("border / surface (UI 3:1)", "border", "surface")]
+         ("border 装饰分隔线 / bg (豁免)", "border", "bg"),
+         ("border 装饰分隔线 / surface (豁免)", "border", "surface"),
+         ("控件边界 border-control / bg (需 ≥3)", "border-control", "bg"),
+         ("控件边界 border-control / surface (需 ≥3)", "border-control", "surface")]
 for label, a, b in pairs:
     r = ratio(MIDNIGHT[a], MIDNIGHT[b])
     need = 3.0 if "UI" in label else 4.5

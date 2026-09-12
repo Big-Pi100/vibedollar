@@ -11,6 +11,10 @@ window.VibeLangTexts = {
   'common.error': { zh: "出错了", en: "Something went wrong" },
   'common.loading': { zh: "加载中…", en: "Loading…" },
   'common.retry': { zh: "重试", en: "Retry" },
+  // 2026-09-12 P0: 自研确认对话框 (替代原生 window.confirm)
+  'dlg.title': { zh: "请确认", en: "Please confirm" },
+  'dlg.ok': { zh: "确认", en: "Confirm" },
+  'dlg.cancel': { zh: "取消", en: "Cancel" },
   'lead.back': { zh: "← 返回订阅", en: "← Back to subscriptions" },
   'lead.body': { zh: "正文", en: "Body" },
   'lead.delivered': { zh: "已交付", en: "Delivered" },

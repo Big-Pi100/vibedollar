@@ -78,12 +78,15 @@ html { -webkit-text-size-adjust: 100%; }
   --c-surface: #161b22;
   --c-surface-2: #1c2128;
   --c-surface-3: #21262d;
-  --c-border: #30363d;
+  --c-border: #30363d;          /* 装饰分隔线 (无需 3:1) */
   --c-border-strong: #3d444d;
+  /* 控件边界 (输入框/复选框/可聚焦控件) ≥3:1 — WCAG 2.2 SC 1.4.11
+     2026-09-12 P0: 原用 --c-border(#30363d) 实测仅 1.55 → #656d76 (bg 3.61 / surface 3.30) */
+  --c-border-control: #656d76;
   --c-text: #e6edf3;
-  --c-text-strong: #ffffff;
+  --c-text-strong: #ffffff;     /* 仅标题/强调; 正文用 --c-text (纯白在深底会光晕) */
   --c-muted: #8b949e;
-  --c-faint: #6e7681;
+  --c-faint: #7d8590;           /* 2026-09-12 P0: 原 #6e7681 仅 4.12 (<4.5) → 5.07 */
   --c-accent: #58a6ff;
   --c-accent-2: #79c0ff;
   --c-on-accent: #0d1117;
@@ -110,10 +113,11 @@ html { -webkit-text-size-adjust: 100%; }
   --c-surface-3: #212845;
   --c-border: #2a3150;
   --c-border-strong: #3a4370;
+  --c-border-control: #656d76;   /* 2026-09-12 P0: 控件边界 ≥3:1 (bg 3.67 / surface 3.39) */
   --c-text: #e7e9f5;
   --c-text-strong: #ffffff;
   --c-muted: #9aa3c7;
-  --c-faint: #7c84a8;
+  --c-faint: #7c84a8;           /* 实测 5.25 (≥4.5, 保留) */
   --c-accent: #818cf8;
   --c-accent-2: #58a6ff;
   --c-on-accent: #0b0e17;
@@ -140,10 +144,11 @@ html { -webkit-text-size-adjust: 100%; }
   --c-surface-3: #232840;
   --c-border: #23263a;
   --c-border-strong: #34395a;
+  --c-border-control: #656d76;   /* 2026-09-12 P0: 控件边界 ≥3:1 (bg 3.60 / surface 3.36) */
   --c-text: #e6e8ee;
   --c-text-strong: #ffffff;
   --c-muted: #8b8a9e;
-  --c-faint: #6f6e82;
+  --c-faint: #7d8590;           /* 2026-09-12 P0: 原 #6f6e82 仅 3.80 (<4.5) → 5.06 */
   --c-accent: #7c6cf0;
   --c-accent-2: #a59bfa;
   --c-on-accent: #ffffff;
@@ -170,10 +175,11 @@ html { -webkit-text-size-adjust: 100%; }
   --c-surface-3: #e7e7f1;
   --c-border: #e2e2ec;
   --c-border-strong: #c9c9da;
+  --c-border-control: #656d76;   /* 2026-09-12 P0: 控件边界 ≥3:1 (bg 4.91 / surface 5.25) */
   --c-text: #1a1b25;
   --c-text-strong: #0d0e16;
   --c-muted: #5c5e72;
-  --c-faint: #8688a0;
+  --c-faint: #6b6d84;           /* 2026-09-12 P0: 原 #8688a0 仅 3.25 (<4.5) → 4.74 */
   --c-accent: #5b4fd6;
   --c-accent-2: #7c6cf0;
   --c-on-accent: #ffffff;
@@ -398,9 +404,13 @@ body {
   border-radius: 8px; border: var(--line) solid transparent; cursor: pointer;
   font-weight: 600; font-size: 14px; font-family: var(--font-ui);
   background: var(--c-accent); color: var(--c-text-strong);
-  text-decoration: none; line-height: 1.4; }
-.btn:hover { filter: brightness(1.1); }
-.btn:disabled { opacity: .5; cursor: not-allowed; }
+  text-decoration: none; line-height: 1.4;
+  /* 2026-09-12 P0: 统一交互态 — 过渡 150ms (颜色) / 120ms (位移) */
+  transition: background-color 150ms ease-in-out, border-color 150ms ease-in-out,
+              color 150ms ease-in-out, filter 150ms ease-in-out, transform 120ms ease-out; }
+.btn:hover { filter: brightness(1.1); }          /* +10% (规范要求 ≥8%) */
+.btn:not(:disabled):active { transform: translateY(1px); filter: brightness(.96); }
+.btn:disabled { opacity: .4; cursor: not-allowed; }   /* 2026-09-12 P0: .5 → .4 (MD3/Workday 口径) */
 .btn.ghost, .btn.secondary { background: transparent;
   border-color: var(--c-border); color: var(--c-text); }
 .btn.ghost:hover, .btn.secondary:hover { border-color: var(--c-accent);

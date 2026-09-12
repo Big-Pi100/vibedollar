@@ -8,8 +8,8 @@
   "v": "20260911f"
  },
  "css/page-app.css": {
-  "md5": "c9937d638145c6ddbe3667bbba72b10f",
-  "v": "20260911h"
+  "md5": "1d0aef11463731e382c0deb2877b707f",
+  "v": "20260912a"
  },
  "css/page-blog.css": {
   "md5": "4b3088395423b530d5dd194bc614252a",
@@ -32,8 +32,8 @@
   "v": "20260911h"
  },
  "css/vibe.css": {
-  "md5": "4ecc82f507bf514c7eb79c3799c8df07",
-  "v": "20260911e"
+  "md5": "9275f32d501de2b3b595d70835986774",
+  "v": "20260912a"
  },
  "js/account.js": {
   "md5": "44e0968aea84b1e7bb44b2e2b92ad2be",
@@ -44,12 +44,12 @@
   "v": "20260911c"
  },
  "js/app-texts.js": {
-  "md5": "65adc22cf5c1be94a5df6f9398b70821",
-  "v": "20260912b"
+  "md5": "e7e3bd5edda140ae899f511bc3789490",
+  "v": "20260912d"
  },
  "js/app.js": {
-  "md5": "56a760cad63f95d3dc2ebcc62cb9fafd",
-  "v": "20260912c"
+  "md5": "dd070983c9ce29e00a036acef13f4ad5",
+  "v": "20260912e"
  },
  "js/i18n-404.js": {
   "md5": "7acbf871e02ee56b166e322b36d09e8d",
