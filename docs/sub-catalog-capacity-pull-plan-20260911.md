@@ -799,6 +799,56 @@ svc.pool-phase = active | integrity.lead_pool = True
 
 ---
 
+## 4.9 三项收尾（2026-09-12）
+
+owner 定调「做」后完成的三项（都上线并验证）：
+
+### 4.9.1 C-4(a) 词反馈补偿：消费时校验最终态
+
+**问题**：`consume_feedback` 消费 `scoring_feedback(irrelevant)` 时无条件给该词
+`product_keywords.avg_score −3`。但人工可以在 app 端用 `override` 把候选翻成 `relevant`（打脸 agent）——
+那笔 −3 仍会永久留着，而 **F2 对 `query_count≥3 且 avg_score≤-6` 的 auto 词会自动退役** →
+一个"被反复误判又被反复纠正"的词会被**静默退役**（越用越坏）。
+owner 2026-09-11 已定调：只做 (a)（消费端校验），不做 (b)（已消费后的补偿行）。
+
+**实现**（`pipeline/word_optimizer.py::consume_feedback`）：取数 `LEFT JOIN lead_pool lp ON lp.id=f.lead_id`
+（`COALESCE(lp.status,'')`）；循环里 **lead 已不是 `rejected` → 只标 consumed、不降权**，计入 `reverted`；
+返回值新增 `reverted`。
+
+**验证**：`tests/test_feedback_revert.py`（PG 集成）**6/6 PASS** —— rejected 的那条照常 −3、
+已翻转的那条 `reverted=1` 且 avg_score 不变、两条都标 consumed、`penalized=1`、重跑幂等。
+> 写这个测试时踩了一个数据坑：桥接链是 `scoring_feedback.sub_id → product_subs.id →
+> product_subs.**product_id** → product_keywords.product_id`，第一次漏设 `product_id` 导致
+> 消费端走"无产品实体 id 跳过"分支，三个断言全红 —— 已在测试里注释说明。
+
+### 4.9.2 删掉重复的调度 cron
+
+业务机 cron 里有 `*/30 * * * * … v3_scheduler --once`（2026-09-02 补的，当时 daemon 没跑），
+而 `v3-backend.service` 的 daemon 一直在跑 → **同一份 pull/pipeline 被调度两遍**（多一份负载 +
+同一 sub 在窗口内可能被两个进程各拉一次）。`--once` 只跑 `sub_pull.tick_once()`，与 daemon 的 60s
+tick 重复。已删除（crontab 备份 `/tmp/crontab.bak_20260912_133145`），实测 `pull` 心跳照常（daemon 60s 一轮）。
+
+### 4.9.3 供给口径：单订阅上限的显式标注
+
+**问题**：`assessment.backlog_stock` 数的是 `lead_pool WHERE status IN ('new','sent')`，
+而 C5 起单订阅存量被 cap 到 5,000 → 存量项天然有上限。只看存量会把"已到政策上限"误读成"采集不足"，
+让 agent 去扩 sub 清单（扩了也不增存量）。
+
+**实现**（`pipeline/assessment.py::gather_and_assess`）：新增 `backlog_stock_capped`（stock ≥ cap）、
+`stock_cap`、`supply_per_day`（近 7 天日均新增，**不受 cap 影响**，主判据）；`shortfall` 时在
+`gap_reason` 追加说明"存量封顶是政策，缺口主因看新增；扩清单不会提高存量上限"。
+
+**实测**（真实订阅 371，quota 30,000/mo）：
+```
+status=shortfall | backlog_stock=5039 | backlog_stock_capped=True | stock_cap=5000
+supply_per_day=724.1 | projected_items_month=18074 | gap=-11926
+gap_reason=supply_ceiling（注: 候选存量已到单订阅上限 5000 条 —— 存量项封顶是政策,
+           缺口主因看 近 7 天日均新增; 扩 sub 清单不会提高存量上限）
+```
+
+部署：`word_optimizer.py` + `assessment.py` → 业务机（备份 + 双端 md5 + py_compile）→
+重启 `mcp-server` + `v3-backend`（无 traceback）。
+
 ## 5. 风险与不做
 
 ### 5.0 部署链路与两个操作教训（2026-09-11 实测记录）

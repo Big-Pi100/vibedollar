@@ -153,6 +153,23 @@ def gather_and_assess(conn, subscription_id: int, quota: int, claimed_month: int
         pass_rate=pass_rate, supply_per_day=supply_per_day,
         days_left=days_left_in_month(), collecting_ok=collecting_ok,
         daily_cap=daily_cap, scored=t_win)
+    # ── 2026-09-12: 供给口径标注 (C5 单订阅候选上限带来的口径变化) ──
+    # `backlog_stock` 数的是 lead_pool 里的 new+sent, 而 C5 起单订阅存量被 cap 到
+    # 5,000 (超出按 score/新近度裁尾) → 存量项天然有上限。若只看向存量, 会把
+    # "已到政策上限"误读成"采集不足", 让 agent 去扩 sub 清单 (扩了也不增存量)。
+    # 这里显式标注 + 在 shortfall 文案里区分"政策上限"与"真采集不足";
+    # 主判据仍是近 7 天日均新增 (supply_per_day, 不受 cap 影响)。
+    try:
+        from vibedollar_v2.pipeline.word_optimizer import SUB_CAND_CAP as _cap
+    except Exception:  # noqa: BLE001 — 导入失败回落常量
+        _cap = 5000
+    out["backlog_stock_capped"] = bool(backlog_stock >= _cap)
+    out["stock_cap"] = int(_cap)
+    out["supply_per_day"] = round(supply_per_day, 1)
+    if out["backlog_stock_capped"] and str(out.get("status")) == "shortfall":
+        out["gap_reason"] = (str(out.get("gap_reason", "")) +
+                             f"（注: 候选存量已到单订阅上限 {_cap} 条 —— 存量项封顶是政策, "
+                             "缺口主因看 近 7 天日均新增; 扩 sub 清单不会提高存量上限）")
     out["claimed_month"] = int(claimed_month or 0)
     out["assessed_at"] = now_ts
     out["window_days"] = window_days

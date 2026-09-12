@@ -349,12 +349,26 @@ def consume_feedback() -> dict:
         # (订阅 id) → product_subs.product_id (产品实体 id — product_keywords 维度)
         rows = c.execute(
             "SELECT f.id, f.kw, COALESCE(ps.product_id, 0), "
-            "COALESCE(t.trust_rate, 1.0) FROM scoring_feedback f "
+            "COALESCE(t.trust_rate, 1.0), COALESCE(lp.status, '') "
+            "FROM scoring_feedback f "
             "LEFT JOIN product_subs ps ON ps.id = f.sub_id "
             "LEFT JOIN feedback_trust t ON t.api_key = f.api_key "
+            "LEFT JOIN lead_pool lp ON lp.id = f.lead_id "
             "WHERE f.user_verdict='irrelevant' AND f.kw != '' AND f.consumed=0").fetchall()
         penalized = []
-        for fid, kw, product_id, trust in rows:
+        reverted = 0            # C-4(a): 判定已被人翻转 → 不施加降权的条数
+        for fid, kw, product_id, trust, lp_status in rows:
+            # ── C-4(a) 2026-09-12: **消费时校验最终态** ──
+            # 本条反馈是"当时判 irrelevant", 但人工可以在 app 端用 override 把候选翻成
+            # relevant (打脸 agent)。若不校验, 那笔 −3 会永久留在 product_keywords.avg_score,
+            # 而 F2 会对 `query_count≥3 且 avg_score≤-6` 的 auto 词**自动退役** ——
+            # 于是一个"被反复误判又被反复纠正"的词会被静默退役 (越用越坏)。
+            # 这里: lead 已不是 rejected → 只标 consumed, **不降权** (留 `reverted` 计数观测)。
+            # (owner 2026-09-11 定调: 只做 (a), 不做已消费后的补偿行 (b)。)
+            if lp_status and lp_status != "rejected":
+                c.execute("UPDATE scoring_feedback SET consumed=1 WHERE id=?", (fid,))
+                reverted += 1
+                continue
             if not product_id:
                 continue  # 无产品实体 id — 跳过 (无法定位 product_keywords 行)
             # A'' (2026-08-29): 降权写 product_keywords (按 sub_id→product_id + kw 隔离)
@@ -447,6 +461,7 @@ def consume_feedback() -> dict:
         return {"penalized": len(penalized), "expired": n_expired,
                 "cleaned_rejected": n_clean, "stale_new": n_stale,
                 "capped": n_capped, "over_cap_subs": len(_over),
+                "reverted": reverted,
                 "detail": penalized[:20]}
     finally:
         c.close()
