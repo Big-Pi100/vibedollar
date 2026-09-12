@@ -776,3 +776,95 @@ git config core.hooksPath scripts/githooks
   "R13 逻辑串保留"** → 改为只匹配 `FAIL:` 行。
 - 反证跑法：`python _tools/falsify_r11_r13.py`（注入 → 跑检查 → 还原，一条命令内完成，
   工作区保证干净）。
+
+---
+
+## 13.10 EN 界面混杂中文：两类**运行时**来源（owner 反馈，2026-09-12 晚）
+
+**owner 原话**：`中文都是中文，但英文界面混杂了中文`。
+先说排查结论：`account.html` 在 EN 下 **0 处**中文残留、字典 `en` 值 **0 处**含中文
+（静态 EN 渲染模拟 `_tools/sim_en_render.py` 证明）。所以中文只可能来自**运行时**，
+实测两类：
+
+### 13.10.1 来源一：服务端返回的 `message` / `error`（中文）
+
+`mcp_server._err()` 的实际形态：
+
+```python
+def _err(msg: str, hint: str = "") -> dict:
+    d = {"ok": False, "error": msg}      # msg = 中文
+    if hint: d["hint"] = hint            # hint = 英文
+    return d
+```
+
+**没有 `error_en` 字段**。而前端写的是「中文优先」取值：
+
+```js
+r.error || r.error_en     // 回退到一个**不存在**的字段
+```
+
+→ 语言切到 EN 后，错误/成功提示仍是服务端中文。计数：`app.js` **17 处** +
+`account.js` **15 处** = **32 处**。
+
+**改法**：`lang.js` 新增 `VibeLang.srv(x, fallback)` —— 一处定义两页共用：
+
+| 语言 | 取值顺序 |
+|---|---|
+| EN | `error_en` → `message_en` → `hint` → 调用方给的本地化兜底 |
+| ZH | `error` → `message` → 兜底 |
+
+32 处全部改走 `VibeLang.srv(...)`（替换脚本 `_tools/apply_srv_msg.py`，精确锚点 + 计数断言）；
+另修 4 处裸文案（客户端库加载失败 → `net.clientfail`；`"Network error: "` → `ac.neterr`；
+`"Failed to render QR code: "` → `ac.qrFail`；`verify-msg` 的 `res.message ||` → srv）。
+
+**断言 R14**：`app.js`/`account.js` 不得出现 `error_en` / `.error ||` /
+`res.message ||` / `data.message ||` / `d.message ||`。
+> 只禁「服务端载荷优先」—— `err.message ||` / `e.message ||` 是 **JS Error**（浏览器/网络层
+> 给的英文），首版一并禁了造成误报，已修正。
+
+### 13.10.2 来源二：服务端**数据字段**是中文（`lead_pool.reason`）
+
+实测取值（约 **9.4 万行**）：
+
+```
+26,169  '候选（未预评分）· 信号: pain_point'
+22,384  '候选（未预评分）· 信号: solution_request'
+ 9,416  '候选（未预评分）'
+   665  '评论线索 (词: my clients)'
+```
+
+app 在 **5 处**直接渲染它并标「命中理由:」→ EN 界面中英混杂。
+
+**改法（客户端规范化，旧数据一并修，不必改服务端）**：`app.js` 新增 `reasonText(s)` ——
+只对含中文的值生效，把**已知前缀**换成当前语言（ZH 时 `T()` 返回原文 → 行为不变），
+尾部信号名/token 原样保留；5 处渲染点改走它。新增键 `lead.rCandidate` / `lead.rCommentKw` /
+`lead.rSignal`。
+
+### 13.10.3 这一轮我自己的三个坑（都是被反证/白盒抓到的）
+
+1. **`reasonText` 首版匹配到前缀就 `return`** → `"候选（未预评分）· 信号: pain_point"`
+   只换了前缀，`· 信号:` 仍留中文（EN 显示 `Candidate (unscored)· 信号: pain_point`）。
+   被白盒测试 `_tools/verify_reason_text.py` 抓到 → 改为**依次替换全部片段**。
+2. **该白盒脚本自身漏了 `process.exit`** → 打印 ❌ 却 exit 0（假通过）；
+   另有测试桩的 map 少了个空格，导致缩进看似不对。都已修。
+3. **bump 脚本用固定版本值**：重复运行时会把 `?v=` 设回**同一个值**，于是"内容变了但版本没变"
+   （缓存不刷新），随后 `check_asset_versions.py --update` 还会把清单刷成新内容 → 检查**假通过**。
+   正确顺序：**先改 `?v=` 为新值 → 再 `--update`**。本轮 app.js `20260912v→w`、
+   app-texts.js `20260912q→r` 已按此修正。
+
+### 13.10.4 线上核对
+
+| 项 | 结果 |
+|---|---|
+| 5 个 JS 与仓库 blob 逐字节比对 | ✅ `lang.js` / `app.js` / `app-texts.js` / `account.js` / `i18n-account.js` 全 MATCH |
+| `VibeLang.srv` 在位 | ✅ 导出 + app.js 17 处 / account.js 15 处调用；`error_en` 0 处 |
+| 静态 EN 渲染模拟 | ✅ `account.html` 0 处中文；`app.html` 仅 `需要 API Key`（该元素走 `applyLang` 的 id 映射本地化，模拟器不建模该机制 → 假阳性） |
+| 白盒 `reasonText`（抽**线上**代码原文） | ✅ 4 个样例 EN 下均无中文：`Candidate (unscored) · signal: pain_point` / `Comment lead (kw: my clients)` |
+
+### 13.10.5 残留（未修，需 owner 定）
+
+1. `scoring_feedback.user_reason` / `sys_reason`：**用户/LLM 写的自然语言**（中英都有），
+   属**内容**不是 UI 文案 → 不能翻译，只能原样显示。
+2. 根治建议（服务端侧）：让 `product_match` 把 `lead_pool.reason` 写成
+   **英文/中性 token**（如 `candidate (unscored) · signal: pain_point`），
+   从源头消除；客户端的 `reasonText()` 可继续兜住历史 9.4 万行。要做需单独批准（改生产写入）。
