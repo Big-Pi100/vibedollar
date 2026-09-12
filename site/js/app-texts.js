@@ -170,6 +170,11 @@ window.VibeLangTexts = {
   'pend.irr': { zh: "无关", en: "Irrelevant" },
   'pend.reasonPh': { zh: "理由（可选，会进词表质量信号）", en: "Reason (optional — feeds keyword quality signal)" },
   'pend.clear': { zh: "撤销标记", en: "Clear" },
+  // 2026-09-12 P2: 09-03 §6 定稿的「勾选多条批量评」补齐
+  'pend.select': { zh: "勾选此条", en: "Select this lead" },
+  'pend.selectAll': { zh: "全选", en: "Select all" },
+  'pend.selectNone': { zh: "清空选择", en: "Clear selection" },
+  'pend.selectedN': { zh: "已选 {n}", en: "{n} selected" },
   'pend.submit': { zh: "提交 {n} 条判定", en: "Submit {n} verdicts" },
   'pend.footHint': { zh: "先标记、再提交 —— 提交前可随意改；提交后不可撤回（判错可用「回收」退回重评）", en: "Mark first, submit once — change freely before submitting; after that it's final (mis-judged leads can be recovered for re-judging)" },
   'pend.confirm': { zh: "将领取 {n} 条候选。\n\n· 领取即计费：本月已领 {used} / {lim}\n· 领取后 {d} 天内必须判完，否则过期（不退款、不再重发）\n\n继续？", en: "Claim {n} candidates?\n\n· Claiming is billed: {used} / {lim} claimed this month\n· You have {d} days to judge them, after which they expire (no refund, no re-delivery)\n\nContinue?" },

@@ -1623,6 +1623,26 @@
   }
   function pendCount(sid) { return (pendEntry(sid).leads || []).length; }
 
+  // ── 2026-09-12 P2: 勾选批量判定 (09-03 §6 定稿「单条独立评 + 勾选多条批量评」在此补齐) ──
+  // 勾选是**纯客户端操作态** (不发请求、不计费): 勾一批 → 点「批量相关/无关」→ 落成标记
+  // → 底部「提交 N 条判定」统一回传 (vibe_submit_score 本就收数组)。会话内保存, 判完即清。
+  var pendSel = {};
+  function pendSelMap(sid) { if (!pendSel[sid]) pendSel[sid] = {}; return pendSel[sid]; }
+  function pendSelCount(sid) { return Object.keys(pendSelMap(sid)).length; }
+  function pendSelSet(sid, id, on) {
+    var m = pendSelMap(sid);
+    if (on) m[id] = true; else delete m[id];
+  }
+  function pendSelClear(sid) { pendSel[sid] = {}; }
+  // 只保留仍在本列表里的勾选 (判完/过期的条目不该继续计数)
+  function pendSelPrune(sid, leads) {
+    var live = {};
+    (leads || []).forEach(function (l) { live[l.id] = true; });
+    var m = pendSelMap(sid), dropped = 0;
+    Object.keys(m).forEach(function (k) { if (!live[k]) { delete m[k]; dropped++; } });
+    return dropped;
+  }
+
   // 合并新领取的一批到本地清单 (按 id 去重); claimed=true 时打客户端领取时间戳
   function pendMerge(sid, leads, claimed) {
     var ent = pendEntry(sid);
@@ -1775,7 +1795,7 @@
     });
   }
 
-  function pendRowHtml(l, mark) {
+  function pendRowHtml(l, mark, sel) {
     var v = mark && mark.verdict;
     var body = String(l.body || '');
     var short = body.length > PEND_BODY_PREVIEW
@@ -1783,8 +1803,11 @@
     // 统一卡片解剖 (2026-09-12): 头部 chips → 标题(2 行截断) → 正文预览(3 行截断)
     //   → 动作行 .card-acts (左=判定, 右=导航)。判定按钮用中性 .act, 选中才用主色,
     //   **不用绿/红** —— 相关/无关是"选择"不是"成功/失败", 红绿只留给破坏性动作与结果徽标。
-    return '<div class="pend-row' + (v ? ' marked' : '') + '">' +
+    return '<div class="pend-row' + (v ? ' marked' : '') + (sel ? ' sel' : '') + '">' +
       '<div class="pend-row-hd">' +
+      '<label class="pend-selwrap" title="' + esc(T('pend.select')) + '">' +
+      '<input type="checkbox" class="pend-sel" data-pend-sel="' + l.id + '"' +
+      (sel ? ' checked' : '') + '></label>' +
       '<span class="t-mono pend-src">' + esc(l.subreddit || '?') + '</span>' +
       (l.kw ? '<span class="t-mono pend-kw">' + esc(l.kw) + '</span>' : '') +
       '<span class="t-mono pend-kwt">' + esc(l.kw_type || 'tail') + '</span>' +
@@ -1819,6 +1842,7 @@
     var ent = pendEntry(s.id);
     var leads = ent.leads || [];
     var marks = ent.marks || {};
+    pendSelPrune(s.id, leads);          // 判完/过期的条目不再计入勾选
     var marked = pendMarkedCount(s.id);
     var st0 = state.curStats || {};
     var srvSent = st0.sent != null ? st0.sent : 0;
@@ -1857,8 +1881,21 @@
         (why ? '<div class="pend-why">⚠ ' + esc(why) + '</div>' : '') +
         '</div>';
     } else {
+      // 2026-09-12 P2: 批量工具条 (勾选 → 批量落标记 → 底部统一提交)
+      var selN = pendSelCount(s.id);
+      html += '<div class="card-acts pend-tools">' +
+        '<button class="act quiet" data-pend-selall="1">' + esc(T('pend.selectAll')) + '</button>' +
+        (selN ? '<button class="act quiet" data-pend-selnone="1">' + esc(T('pend.selectNone')) + '</button>' : '') +
+        '<span class="t-mono t-muted">' + esc(T('pend.selectedN', { n: selN })) + '</span>' +
+        '<span class="nav">' +
+        '<button class="act' + (selN ? '' : ' disabled') + '" data-pend-batch="relevant"' +
+        (selN ? '' : ' disabled') + '>' + esc(T('pend.rel')) + '</button>' +
+        '<button class="act' + (selN ? '' : ' disabled') + '" data-pend-batch="irrelevant"' +
+        (selN ? '' : ' disabled') + '>' + esc(T('pend.irr')) + '</button>' +
+        '</span>' +
+        '</div>';
       html += '<div class="pend-list">';
-      leads.forEach(function (l) { html += pendRowHtml(l, marks[l.id]); });
+      leads.forEach(function (l) { html += pendRowHtml(l, marks[l.id], !!pendSelMap(s.id)[l.id]); });
       html += '</div>';
       html += '<div class="pend-foot">' +
         '<button class="btn ok" id="pend-submit"' + (marked ? '' : ' disabled') + '>' +
@@ -1914,6 +1951,45 @@
     if (c) { pendClearMark(Number(c)); return; }
     var dt = t.getAttribute('data-pend-detail');
     if (dt) { openPendDetail(Number(dt)); return; }
+    // 2026-09-12 P2: 勾选与批量 (纯客户端; 提交仍走既有「提交 N 条判定」)
+    var sl = t.getAttribute('data-pend-sel');
+    if (sl) {
+      var s0 = state.curSub;
+      if (s0) { pendSelSet(s0.id, Number(sl), !!t.checked); renderPendingPane(); }
+      return;
+    }
+    if (t.getAttribute('data-pend-selall')) {
+      var s1 = state.curSub;
+      if (s1) {
+        var m1 = pendSelMap(s1.id);
+        (pendEntry(s1.id).leads || []).forEach(function (l) { m1[l.id] = true; });
+        renderPendingPane();
+      }
+      return;
+    }
+    if (t.getAttribute('data-pend-selnone')) {
+      var s2 = state.curSub;
+      if (s2) { pendSelClear(s2.id); renderPendingPane(); }
+      return;
+    }
+    var bj = t.getAttribute('data-pend-batch');
+    if (bj) {
+      var s3 = state.curSub;
+      if (!s3) return;
+      var ids = Object.keys(pendSelMap(s3.id));
+      if (!ids.length) { pendMsg(T('pend.selectedN', { n: 0 }), true); return; }
+      ids.forEach(function (id) {
+        var e3 = pendEntry(s3.id);
+        if (!e3.marks) e3.marks = {};
+        e3.marks[Number(id)] = { verdict: bj, reason: (e3.marks[Number(id)] || {}).reason || '' };
+      });
+      pendPersist();
+      pendSelClear(s3.id);
+      renderPendingPane();
+      pendMsg(T('pend.doneMain', { rel: bj === 'relevant' ? ids.length : 0,
+                                   irr: bj === 'irrelevant' ? ids.length : 0 }), false);
+      return;
+    }
     // 2026-09-12: 点卡片 → 复用既有抽屉看完整正文 (定稿交互 09-03 §2.2/2.3:
     // 卡片只放元数据, 点卡片 → 抽屉显示 正文全文/命中理由/原文链接)。
     // 卡片本身不改 (不加按钮/不加标签) — 判定按钮、理由输入、外链点击不触发。

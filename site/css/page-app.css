@@ -546,3 +546,11 @@ input:hover:not(:disabled), textarea:hover:not(:disabled), select:hover:not(:dis
 /* 卡片改为单列 (动作不再挤在右侧竖排, 统一进动作行) */
 .lead { display:block; }
 .lead-side { display:none; }
+
+/* ④ 批量勾选 (2026-09-12 P2, 09-03 §6 定稿「勾选多条批量评」) */
+.pend-selwrap { display:inline-flex; align-items:center; flex:0 0 auto; cursor:pointer; }
+.pend-sel { width:15px; height:15px; margin:0; accent-color:var(--c-accent); cursor:pointer; }
+.pend-row.sel { border-color:var(--c-accent);
+  background:color-mix(in srgb, var(--c-accent) 8%, var(--c-surface)); }
+.pend-tools { margin-top:var(--space-8); }
+.pend-tools .t-mono { font-size:var(--fs-11); }
