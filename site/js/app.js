@@ -1448,11 +1448,13 @@
   function reasonText(s) {
     var t = String(s || '');
     if (!/[\u4e00-\u9fff]/.test(t)) return t;
-    var m = t.match(/^候选（未预评分）([\s\S]*)$/);
-    if (m) return T('lead.rCandidate') + m[1];
-    m = t.match(/^评论线索 \(词: ([\s\S]*)$/);
-    if (m) return T('lead.rCommentKw') + m[1];
-    return t.replace(/· 信号: /g, T('lead.rSignal'));
+    // 注意: 必须**依次替换全部片段**, 不能匹配到前缀就 return ——
+    // 首版就是 return 早了, 于是 "候选（未预评分）· 信号: pain_point" 只换了前缀,
+    // "· 信号: " 仍留在 EN 界面 (白盒测试 _tools/verify_reason_text.py 抓到)。
+    t = t.replace(/^候选（未预评分）/, T('lead.rCandidate'));
+    t = t.replace(/^评论线索 \(词: /, T('lead.rCommentKw'));
+    t = t.replace(/· 信号: /g, T('lead.rSignal'));
+    return t;
   }
   // 词型标签 (2026-09-12 owner「中英文混杂」): 一处定义全站一致。
   // 修掉的三个不一致: ① 词表类型列 entity 硬编码 'entity'; ② 加词下拉写死

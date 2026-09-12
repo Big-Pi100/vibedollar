@@ -58,7 +58,7 @@ window.VibeLangTexts = {
   // (约 9.4 万行) → app 渲染前按当前语言替换 (见 app.js reasonText())
   'lead.rCandidate': { zh: "候选（未预评分）", en: "Candidate (unscored)" },
   'lead.rCommentKw': { zh: "评论线索 (词: ", en: "Comment lead (kw: " },
-  'lead.rSignal': { zh: "· 信号: ", en: "· signal: " },
+  'lead.rSignal': { zh: "· 信号: ", en: " · signal: " },
   'lead.relevant': { zh: "相关", en: "Relevant" },
   'lead.score': { zh: "评分", en: "Score" },
   'lead.todo': { zh: "待评分", en: "to score" },
