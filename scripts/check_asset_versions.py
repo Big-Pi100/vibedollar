@@ -36,7 +36,17 @@ def html_files() -> list[pathlib.Path]:
 
 
 def md5(p: pathlib.Path) -> str:
-    return hashlib.md5(p.read_bytes()).hexdigest()
+    """资产内容 md5 —— **按仓库存储形态算**（CRLF→LF 归一后再哈希）。
+
+    2026-09-12 CI 失败根因：开发机 `core.autocrlf=true`，工作副本是 CRLF；GitHub runner
+    默认不做行尾转换，检出的是 LF。`--update` 若直接哈希工作副本，清单里记的就是 CRLF 的
+    md5 → CI 一比对就报"内容变了但 ?v= 没变"（连没改过的 page-about.css / mcp-client.js
+    都被判失败）。index 里存的本来就是 LF，所以这里按 LF 归一，两端一致。
+    """
+    raw = p.read_bytes()
+    if b"\r\n" in raw:
+        raw = raw.replace(b"\r\n", b"\n")
+    return hashlib.md5(raw).hexdigest()
 
 
 def collect() -> tuple[dict[str, dict], list[str]]:

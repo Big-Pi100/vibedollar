@@ -3,11 +3,39 @@
 # 背景: 开发机是 Windows 且 core.autocrlf=true → 工作副本里的 shell 脚本变成 CRLF,
 # 而它们要 scp 到 Linux 执行 → CRLF 直接 `syntax error near unexpected token '$'do\r''`
 # (2026-09-12 实测: scripts/ops/rotate.sh)。index 里一直是 LF, 坏的只是工作副本。
-# 这里强制落盘为 LF, 让"传上去就跑不起来"这类事故不再依赖人的记忆。
 #
-# 注意: http_/https_ 与二进制产物不加属性 (保持平台默认)。
+# 2026-09-12 二次扩充 (CI 事故): 站点资产同样中招 —— 本机工作副本是 CRLF 而 GitHub
+# runner 检出的是 LF(默认不做行尾转换), 于是 `check_asset_versions.py --update` 在
+# Windows 上算出的 md5 与 CI 算的对不上, CI 报"内容变了但 ?v= 没变"(连没改过的
+# page-about.css / mcp-client.js 都被判失败)。修法两层:
+#   ① 校验脚本按仓库存储形态哈希 (CRLF→LF 归一, 见 check_asset_versions.md5());
+#   ② 这里把资产类型也钉成 LF, 让工作副本与 index、CI 三者一致。
+#
+# 二进制必须显式声明, 否则行尾转换会破坏它们 (woff2/db 里本来就有 0x0D 字节)。
 *.sh   text eol=lf
 *.py   text eol=lf
 *.mjs  text eol=lf
 *.md   text eol=lf
+*.css  text eol=lf
+*.js   text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.xml  text eol=lf
+*.txt  text eol=lf
 .gitattributes text eol=lf
+
+*.woff2 binary
+*.woff  binary
+*.ttf  binary
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.webp binary
+*.ico  binary
+*.db   binary
+*.sqlite binary
+*.gz   binary
+*.zip  binary
+*.tar  binary
+*.pdf  binary

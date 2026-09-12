@@ -1,30 +1,30 @@
 {
  "css/page-about.css": {
-  "md5": "780fa764e5c243613384fd7458b4789e",
+  "md5": "d1542d179c8494f577351535c150323f",
   "v": "20260911f"
  },
  "css/page-account.css": {
-  "md5": "5b5da52d6ff5eb4eaf55800643b44704",
+  "md5": "6922bbfb8a091959bec5994ceaf0553f",
   "v": "20260911f"
  },
  "css/page-app.css": {
-  "md5": "f8d88029f19df4feead54456058ce671",
+  "md5": "fdc50bdae0f4493ba43dae5f6666b2fb",
   "v": "20260912g"
  },
  "css/page-blog.css": {
-  "md5": "4b3088395423b530d5dd194bc614252a",
+  "md5": "d886ed16a7bb7fd43ad511bc695d81f3",
   "v": "20260911f"
  },
  "css/page-home.css": {
-  "md5": "1af783dfad69a03260b6e0b5047fd7ea",
+  "md5": "4b8cfd2289bb545aa59321bb8196b1ba",
   "v": "20260911f"
  },
  "css/page-pricing.css": {
-  "md5": "b8ad9f4da37a150af5820322273a2500",
+  "md5": "fe90273830c91de46ad6832720a9b9aa",
   "v": "20260911f"
  },
  "css/page-upgrade-success.css": {
-  "md5": "b62e5f84a800e9704d0eba71f1e9cff8",
+  "md5": "3d72eb646f36daf485b7ba326cd0dc83",
   "v": "20260911f"
  },
  "css/utilities.css": {
@@ -36,7 +36,7 @@
   "v": "20260912c"
  },
  "js/account.js": {
-  "md5": "44e0968aea84b1e7bb44b2e2b92ad2be",
+  "md5": "69e76375eccef33890c1e6b4a6a0aa95",
   "v": "20260911e"
  },
  "js/app-inline1.js": {
@@ -48,7 +48,7 @@
   "v": "20260912g"
  },
  "js/app.js": {
-  "md5": "5dc995106f34ed8049bb15d94774009f",
+  "md5": "efe741dfbdcab46f03a42240400fe5f9",
   "v": "20260912j"
  },
  "js/i18n-404.js": {
@@ -108,7 +108,7 @@
   "v": "20260910"
  },
  "js/mcp-client.js": {
-  "md5": "f44f46852fa986bbdc537de6ddce079b",
+  "md5": "50206d697b754fc2156e2656835a3684",
   "v": "20260830d"
  },
  "js/pricing-inline1.js": {
