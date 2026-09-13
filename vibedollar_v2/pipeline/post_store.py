@@ -29,6 +29,99 @@ BODY_TRUNCATE = 40000   # body 截断 (Reddit selftext 官方上限 40000 — �
 
 _PG_SCHEMA_DONE = False  # R32: PG DDL 一次性标记 (热路径免 DDL 锁)
 
+# 2026-09-13 生产事故修复 (post_store 4.2h 清理 DELETE 占表锁):
+# 现象 — `cleanup_expired` 的大 DELETE 在 post_store 上跑了 4 小时, 期间
+# `CREATE INDEX IF NOT EXISTS idx_post_sub_utc` 等锁 4h, 4 个新进程的
+# `ALTER TABLE post_store ADD COLUMN IF NOT EXISTS pid` 各等锁 2~22 分钟 →
+# **每个新起的管线进程都卡在 init_tables**, 探针脚本全部超时。
+# 根因 — PG 的 `CREATE INDEX IF NOT EXISTS` / `ALTER ... IF NOT EXISTS`
+# **先拿表锁再判断对象是否存在** (对象已存在也照样等锁), 而 post_store.py
+# 里两条 CREATE INDEX 当时在 `_PG_SCHEMA_DONE` 守卫**之外** → 每次
+# `_conn()` (每请求) 都执行一次。
+# 修法 — PG 的列/索引 DDL 全部收进 `_pg_ensure_schema`: 每项**先查
+# catalog (纯 SELECT, 不拿表锁)**, 只在确实缺失时才发 DDL, 且 DDL 前设
+# `lock_timeout=3s` — 拿不到锁就跳过并告警, **绝不再让进程启动/请求路径
+# 无限等锁** (缺列会在业务查询处明确报错, 比静默卡死可诊断得多)。
+_PG_LOCK_TIMEOUT = "3s"  # DDL 锁等待上限 (PG 语法: '3s'/'3000ms')
+
+
+def _pg_column_exists(c, table: str, column: str) -> bool:
+    """PG 列存在性 (information_schema 纯 SELECT — 不拿表锁)。"""
+    try:
+        row = c.execute("SELECT 1 FROM information_schema.columns "
+                        "WHERE table_name=? AND column_name=?", (table, column)).fetchone()
+        return bool(row)
+    except Exception as e:  # catalog 查不动 → 当作缺失 (走带超时的 DDL 尝试)
+        print(f"[post_store.init] 列存在性检查失败 ({table}.{column}): {e!r}", flush=True)
+        return False
+
+
+def _pg_index_exists(c, index: str) -> bool:
+    """PG 索引存在性 (pg_indexes 纯 SELECT — 不拿表锁)。"""
+    try:
+        row = c.execute("SELECT 1 FROM pg_indexes WHERE indexname=?", (index,)).fetchone()
+        return bool(row)
+    except Exception as e:
+        print(f"[post_store.init] 索引存在性检查失败 ({index}): {e!r}", flush=True)
+        return False
+
+
+def _pg_try_ddl(c, sql: str, label: str) -> bool:
+    """执行一条 PG DDL — 锁等待上限 3s; 失败只告警不抛 (启动路径永不卡死)。
+
+    返回 True = 成功 (或对象本就存在, 由调用方先判); False = 未完成, 下次再试。
+    """
+    try:
+        c.commit()  # 先把前置建表落盘 — 失败回滚只影响本次 DDL
+        c.execute(f"SET lock_timeout = '{_PG_LOCK_TIMEOUT}'")
+        c.execute(sql)
+        c.execute("RESET lock_timeout")
+        c.commit()
+        return True
+    except Exception as e:
+        try:
+            c.rollback()  # 清 aborted 事务 + 回滚 SET lock_timeout (会话恢复默认)
+        except Exception:
+            pass
+        print(f"[post_store.init] DDL 跳过 ({label}, 锁等待超 {_PG_LOCK_TIMEOUT}): {e!r}",
+              flush=True)
+        return False
+
+
+def _pg_ensure_schema(c) -> bool:
+    """保证 PG 侧 post_store/comment_store 的列与索引就绪 (存在性检查 + 限时 DDL)。
+
+    (未在文件顶部 — 与 _PG_SCHEMA_DONE 同域, 便于一处读懂来龙去脉)
+    返回 True = 全部就绪; False = 有对象没建成 (下次 init 再试)。
+    """
+    ok = True
+    # post_store: pid (帖驱动水位) / tsv 生成列 + GIN (帖驱动匹配核心) / sub 窗口索引
+    if not _pg_column_exists(c, "post_store", "pid"):
+        ok &= _pg_try_ddl(c, "ALTER TABLE post_store ADD COLUMN IF NOT EXISTS pid BIGSERIAL",
+                          "post_store.pid")
+    if not _pg_column_exists(c, "post_store", "tsv"):
+        ok &= _pg_try_ddl(c, """ALTER TABLE post_store ADD COLUMN IF NOT EXISTS tsv tsvector
+            GENERATED ALWAYS AS (to_tsvector('english',
+            coalesce(title,'') || ' ' || coalesce(body,''))) STORED""", "post_store.tsv")
+    if not _pg_index_exists(c, "idx_post_tsv_gin"):
+        ok &= _pg_try_ddl(c, "CREATE INDEX IF NOT EXISTS idx_post_tsv_gin "
+                             "ON post_store USING GIN(tsv)", "idx_post_tsv_gin")
+    if not _pg_index_exists(c, "idx_post_sub_utc"):
+        ok &= _pg_try_ddl(c, "CREATE INDEX IF NOT EXISTS idx_post_sub_utc "
+                             "ON post_store(sub, created_utc)", "idx_post_sub_utc")
+    # comment_store: tsv 生成列 + GIN (评论匹配核心) / post_id 回查索引
+    if not _pg_column_exists(c, "comment_store", "tsv"):
+        ok &= _pg_try_ddl(c, """ALTER TABLE comment_store ADD COLUMN IF NOT EXISTS tsv tsvector
+            GENERATED ALWAYS AS (to_tsvector('english',
+            coalesce(body, ''))) STORED""", "comment_store.tsv")
+    if not _pg_index_exists(c, "idx_comment_tsv_gin"):
+        ok &= _pg_try_ddl(c, "CREATE INDEX IF NOT EXISTS idx_comment_tsv_gin "
+                             "ON comment_store USING GIN(tsv)", "idx_comment_tsv_gin")
+    if not _pg_index_exists(c, "idx_comment_post_id"):
+        ok &= _pg_try_ddl(c, "CREATE INDEX IF NOT EXISTS idx_comment_post_id "
+                             "ON comment_store(post_id)", "idx_comment_post_id")
+    return ok
+
 
 def _conn():
     conn = db_conn()
@@ -68,21 +161,17 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
     # 候选枯竭). SQLite 模式无 tsvector 不建.
     # R13 复评: 同批补 pid 列 (原仅 pg_sync_posts 手工建 — 重建库后
     # post_driven_match 的 p.pid > %s 直接 column does not exist)
-    if is_pg() and not _PG_SCHEMA_DONE:
-        # R32 (2026-08-26): DDL 只跑一次 — 原每次连接执行 ALTER ADD
-        # COLUMN IF NOT EXISTS (PG 即使列已存在也拿 ACCESS EXCLUSIVE
-        # 锁) → 高频连接 (pull/词搜/帖驱动) 全碰表锁 → 任一 idle
-        # 事务 (ops_check 泄漏) 即全卡 2h32min → 模块级标记跳过
-        c.execute("ALTER TABLE post_store ADD COLUMN IF NOT EXISTS pid BIGSERIAL")
-        c.execute("""ALTER TABLE post_store ADD COLUMN IF NOT EXISTS tsv tsvector
-            GENERATED ALWAYS AS (to_tsvector('english',
-            coalesce(title,'') || ' ' || coalesce(body,''))) STORED""")
-        c.execute("CREATE INDEX IF NOT EXISTS idx_post_tsv_gin ON post_store USING GIN(tsv)")
+    # R32 (2026-08-26): PG 侧 pid/tsv/GIN 等 DDL 统一移到函数末尾
+    # _pg_ensure_schema (存在性检查 + lock_timeout — 见该函数注释)。
     # M4 (2026-08-19): 老库补 url 列 (fts_match/lead_pool 需要)
     cols = {r[1] for r in c.execute("PRAGMA table_info(post_store)").fetchall()}
     if "url" not in cols:
         c.execute("ALTER TABLE post_store ADD COLUMN url TEXT DEFAULT ''")
-    c.execute("CREATE INDEX IF NOT EXISTS idx_post_sub_utc ON post_store(sub, created_utc)")
+    # 2026-09-13: 原此处无条件 CREATE INDEX IF NOT EXISTS (PG 即使索引已存在
+    # 也先拿表锁) → 每次 _conn() 都抢锁 → 见表尾 _pg_ensure_schema 事故注释。
+    # SQLite 无此问题 (纯元数据判断), 保留原地建索引。
+    if not is_pg():
+        c.execute("CREATE INDEX IF NOT EXISTS idx_post_sub_utc ON post_store(sub, created_utc)")
     # FTS5 全文索引 (v3.2: M4 即做) — 2026-08-25 O4: PG 跳过
     # (兼容桥吞 VIRTUAL TABLE — PG 用 tsv 生成列 @@ websearch, 无 FTS5)
     if not is_pg():
@@ -136,7 +225,10 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
                      USING fts5(body)""")
     # 2026-09-12 (A: 多源回退): 详情按 post_id 回查评论正文 —— 没有这个索引时
     #   (post_id,url) 查询是全表扫 (EXPLAIN 实证 comment_store 5 万行 Seq Scan)。
-    c.execute("CREATE INDEX IF NOT EXISTS idx_comment_post_id ON comment_store(post_id)")
+    # 2026-09-13: 同 post_store — PG 侧改由 _pg_ensure_schema 存在性检查后建
+    # (原无条件 DDL 每次 _conn() 抢 comment_store 表锁)。
+    if not is_pg():
+        c.execute("CREATE INDEX IF NOT EXISTS idx_comment_post_id ON comment_store(post_id)")
     # 2026-08-21 N1 修复: 水位去重列 (评论入池后置位 → 不再重复匹配白跑)
     try:
         ccols = {r[1] for r in c.execute("PRAGMA table_info(comment_store)").fetchall()}
@@ -153,16 +245,11 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
         n_comments INTEGER DEFAULT 0,
         fetched_at TEXT)""")
     # 2026-09-03 (评论线索恢复 PG): comment_store tsv 生成列 — PG 无 FTS5 —
-    # 评论匹配用 tsv @@ websearch (与 post_store tsv 同构)。_PG_SCHEMA_DONE
-    # 一次性标记移到此处 (两处 ALTER 都完成后才置 True — 防热路径重复
-    # ACCESS EXCLUSIVE)。
+    # 评论匹配用 tsv @@ websearch (与 post_store tsv 同构)。
+    # 2026-09-13: 与 post_store 的 pid/tsv/GIN 合并到 _pg_ensure_schema
+    # (一次性标记仍在此处置位 —— 两处 ALTER 都完成后才置 True)。
     if is_pg() and not _PG_SCHEMA_DONE:
-        c.execute("ALTER TABLE comment_store ADD COLUMN IF NOT EXISTS tsv tsvector "
-                  "GENERATED ALWAYS AS (to_tsvector('english', "
-                  "coalesce(body, ''))) STORED")
-        c.execute("CREATE INDEX IF NOT EXISTS idx_comment_tsv_gin "
-                  "ON comment_store USING GIN(tsv)")
-        _PG_SCHEMA_DONE = True
+        _PG_SCHEMA_DONE = _pg_ensure_schema(c)
     c.commit()
     if own:
         c.close()
