@@ -483,9 +483,11 @@ def run_daily(cfg) -> dict:
     fb = {}
     try:
         fb = word_optimizer.consume_feedback()
-        if fb.get("penalized") or fb.get("expired"):
+        if (fb.get("penalized") or fb.get("expired") or fb.get("cleaned_terminal")):
             print(f"[v3-scheduler] daily: 回灌 {fb['penalized']} kw 降权, "
-                  f"{fb['expired']} sent 过期")
+                  f"{fb['expired']} sent 过期, "
+                  f"{fb.get('cleaned_terminal', 0)} 终态清理 "
+                  f"(expired/closed 保留 90 天)")
     except Exception as e:  # noqa: BLE001
         fb = {"err": str(e)[:80]}
     # -2.2. F2 病词自动退役 — v2.1 (2026-09-08 裁决⑥) 停用自动执行:

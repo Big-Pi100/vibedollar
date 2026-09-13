@@ -333,6 +333,11 @@ SUB_CAND_CAP = 5000
 CAND_CAP_PER_RUN = 5000
 # C5: 单次调度最多清理多少条超龄 new (同上 — 稳态每天几百条, 历史积压走脚本)
 STALE_NEW_PER_RUN = 20000
+# 2026-09-13 (owner 定调): **终态清理** —— `expired` / `closed` 原先**没有任何清理
+# 规则** (只覆盖 new/sent/rejected) → 会永久累积 (实测 expired 357 行 / closed 105 行;
+# 且"池中无正文不交付"路径会持续产生 closed)。与 rejected 对齐保留 90 天。
+TERMINAL_RETENTION_DAYS = 90
+TERMINAL_CLEAN_PER_RUN = 5000   # 每轮上限 (防一次删太多 — 同其它治理规则纪律)
 
 
 def consume_feedback() -> dict:
@@ -462,10 +467,24 @@ def consume_feedback() -> dict:
                 "OFFSET ? LIMIT ?) "
                 "DELETE FROM lead_pool WHERE id IN (SELECT id FROM doomed)",
                 (int(_sid), SUB_CAND_CAP, CAND_CAP_PER_RUN)).rowcount
+        # ③ 终态清理 (2026-09-13 owner 定调): expired / closed 原**无任何出口** →
+        #    与 rejected 对齐保留 TERMINAL_RETENTION_DAYS 天, 每轮 ≤ TERMINAL_CLEAN_PER_RUN。
+        #    时间基准用 delivered_at (expired 置位时写 = 过期时刻; closed 为无正文不交付
+        #    时刻 — 实测 closed 行 delivered_at 全部非空)。
+        _term_before = time.strftime(
+            "%Y-%m-%d %H:%M:%S",
+            time.localtime(time.time() - TERMINAL_RETENTION_DAYS * 86400))
+        n_terminal = c.execute(
+            "WITH doomed AS (SELECT id FROM lead_pool "
+            "WHERE status IN ('expired','closed') AND delivered_at != '' "
+            "AND delivered_at < ? LIMIT ?) "
+            "DELETE FROM lead_pool WHERE id IN (SELECT id FROM doomed)",
+            (_term_before, TERMINAL_CLEAN_PER_RUN)).rowcount
         c.commit()
         return {"penalized": len(penalized), "expired": n_expired,
                 "cleaned_rejected": n_clean, "stale_new": n_stale,
                 "capped": n_capped, "over_cap_subs": len(_over),
+                "cleaned_terminal": n_terminal,
                 "reverted": reverted,
                 "detail": penalized[:20]}
     finally:
