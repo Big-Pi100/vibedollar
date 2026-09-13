@@ -813,7 +813,7 @@ ALTER TABLE delivered_log
 （另一条等价路线是改代码：让该 INSERT 显式写这三列 —— 那要改 `mcp_server.py` + 部署重启；
 建议 DDL 先止血，代码在 P2b 动 `mcp_server` 时一并显式化。）
 
-### 13.11 ⚠️ 系统性问题：24 张表的列默认值同源污染（2026-09-14 实测，**待批**）
+### 13.11 ⚠️ 系统性问题：**20 张表 74 列**的默认值同源污染（2026-09-14 实测；**owner 已批准，修复已执行** → 见 §13.12）
 
 修 `delivered_log` 时顺手全库扫了一遍，发现这是**同一个 bug 的更大范围**，不是孤例。
 
@@ -867,7 +867,7 @@ intended DEFAULT 'free'      -> 实际值: 'free'
 3. **状态过滤静默漏行** —— `sub_feedback.status` 的值是 **`'active'`（带引号）** 805 行，
    任何 `WHERE status='active'` 都**匹配不到**这 805 行；`product_subs.track_type='outreach'`（42 行）同理。
 
-**修复方案（三步，**均待你批准**）**：
+**修复方案（三步 —— ①②owner 已批准并**已执行**，见 §13.12；③ 随 P2b）**：
 
 | 步 | 内容 | 性质 |
 |---|---|---|
@@ -877,3 +877,65 @@ intended DEFAULT 'free'      -> 实际值: 'free'
 
 **已完成（本次）**：`delivered_log` 的 5 列默认值已修正并**行为验证**（§13.10）；
 `lead_pool.comment_id` 是 `f34470b` 家族的既有修复。
+
+### 13.12 系统性污染修复执行记录（2026-09-14，owner 批准"1+2 现在做，3 随 P2b"）
+
+**第 1 步：默认值修正（已完成）**
+
+- 用 SQL 精确推导（`column_default` 去掉 `::text` → 去外层引号 → 反转义 → 若仍是"被引号包住"的形态，则再剥一层得到应然值），
+  然后**逐条 `ALTER`**（`\gexec`，**每条自动提交** → 锁只持有微秒级，不跨 74 条语句）+ 会话级 `lock_timeout='3s'`。
+- 结果：**20 张表 74 列全部修正；复核 `remaining=0`** ✓
+- **行为验证**（`lead_pool` 插一行省略 8 个目标列 → 回滚）：
+  `status='new'`（正确默认值），`delivered_at/sent_at/kw/title/reason/intent/subreddit` **长度全部 = 0** ✓
+  回滚后 `probe_rows_left=0`，`lead_pool` 仍 105,003 行 ✓
+
+**第 2 步：存量数据清理（已完成，238,004 个值）**
+
+谓词是**精确**的：`列 = chr(39) || <应然值> || chr(39)`（应然值为空串时即匹配 2 字节的 `''`）。
+**不使用**"首尾是引号"这种模糊判定 —— 否则会误伤 `post_store.title` 里
+`'AI will replace animation studios'` 这类**真实正文**（已实测：这些列精确匹配数 = **0**）。
+
+```
+api_keys.last_active_at               1
+lead_pool.delivered_at           81,287
+lead_pool.sent_at                81,135
+lead_pool.kw                        397
+scoring_feedback.replied_at      22,779
+scoring_feedback.reply           22,779
+scoring_feedback.sys_verdict     22,776
+scoring_feedback.kw                 397
+scoring_feedback.user_reason          3
+product_keywords.removed_at        4,089
+sub_monitor.last_observed           1,296
+sub_feedback.status（'active' 带引号）  805
+sub_feedback.top_kws                   13
+sub_pull_state.paused_at              204
+sub_pull_state.last_pull_at             1
+product_subs.track_type（'outreach'）    42
+                                 ─────────
+                                  238,004
+```
+
+**备份（8 个 CSV，全部双端 md5 一致）** —— `/opt/vibedollar/backup/pollution_cleanup_20260914_002546/`
+
+| 文件 | 行数 | md5 |
+|---|---|---|
+| lead_pool.csv | 81,685 | `bbf1a5891c96dd66144e6253e96beb73` |
+| scoring_feedback.csv | 22,780 | `43d71b1424f1f4f165fecb8453957fce` |
+| product_keywords.csv | 4,090 | `6125864c3076bd378a420397cdf027e2` |
+| sub_monitor.csv | 1,297 | `3c51d3257442cfdfbc754ef0268b2d1c` |
+| sub_feedback.csv | 819 | `ba5878ec8300ce62a6575a983b90cdbc` |
+| sub_pull_state.csv | 205 | `1ece7d97922ee376a2e247f92f9edd42` |
+| product_subs.csv | 43 | `edd31392ad8c4e8eb98c658d08afcbac` |
+| api_keys.csv | 2 | `57432e10bff06a899fcc72928d37adcc` |
+
+**核验（全部通过）**：
+
+- 目标列残留污染：`lead_pool` 三列 = 0；`scoring_feedback` 四列 = 0；`product_subs` 带引号 = 0；`sub_feedback` 带引号 = 0
+- **修复即刻生效的证据**：`sub_feedback.status` 现在 `status='active'` 能匹配 **1,108** 行
+  （此前 805 行是带引号的 `'active'`，任何 `status='active'` 都**看不见它们**）；`product_subs.track_type='outreach'` 228 行
+- **未丢行**：8 张表行数前后完全一致（105,003 / 22,780 / 12,398 / 1,451 / 1,430 / 234 / 238 / 34）
+- 顺带核实：`lead_pool.first_claimed_at` **无污染**（此前担心启动回填写进垃圾值 —— 实测为 0）
+
+**第 3 步（待做，随 P2b）**：让相关 `INSERT` **显式写这些列**（不再依赖默认值），根治。
+`delivered_log` 那条已在 §13.10 承诺；范围应含 `lead_pool` / `scoring_feedback` / `sub_feedback` / `sub_pull_state` 等。
