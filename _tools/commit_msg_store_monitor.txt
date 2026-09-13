@@ -1,0 +1,25 @@
+feat(ops): 巡检新增「语料库健康」段 — post_store/comment_store 五类判定入告警
+
+owner 问: 巡检是否有监控 comment_store 和 post_store 的健康?
+审计结论: **没有** —— 巡检原先只有 post_store 的"行数 + tsv NULL";
+comment_store 在 ops_check.py 里零引用。因此今天两件事巡检都看不见:
+① 评论语料自 09-10 停更 3 天 (线索枯竭);
+② 一条清理 DELETE 持 RowExclusive 4.5h + 排队 DDL → post_store 连读都被堵
+   (停产 4h+)。
+
+ops_check.py 新增 §14 (成本约束: 巡检 SSH 超时 90s → 只对 comment_store
+10 万级全表聚合, post_store 只用既有 count(*) 与 pg_stat_user_tables):
+- 新鲜度: comment 最后写入距今 h / 24h 新增 / post 行数 / tsv NULL
+- 锁与长事务: 等锁 backend 数 + 最长事务秒数 (事故直接检测器)
+- 清理健康: post_store last_analyze/autoanalyze 距今 (清理收尾会 ANALYZE)
+- 锚点刷新: 陈旧锚点数 + run_log event=comment_refresh 最近一次与明细
+- 完整性: tsv NULL (复用 §10, 不重复扫大表)
+阈值: 评论 >72h 🔴 / >36h 🟡 / 24h 零新增 🟡 / 等锁>0 🔴 / 长事务 >30min 🔴
+>10min 🟡 / 统计 >26h 未更新 🟡 / 锚点陈旧>30% 且 24h 无刷新打点 🟡。
+
+inspect.py (运维机): 新增 store 段渲染 + 异常汇总 [根基] 行 (🔴 会升报告主题)。
+
+验证: 业务机实测 4s 跑完 (90s 预算内), store.status=✅, JSON 26 键齐全;
+反证: 注入 comment_age_h=100h + lock_waiters=3 → status=🔴 + 4 条告警;
+运维机喂假 JSON → 报告出现「语料库健康」段 + 异常汇总 3 条 [根基] + 主题 🔴,
+并落盘 reports/health-*.md。

@@ -293,6 +293,14 @@ def main():
         if isinstance(_sm, int) and 60 <= _sm <= 120:
             issues.append(("🟡", f"[语料] C2 近 1 小时零进展 (上次 {_sm} 分钟前)"))
 
+    # 语料库健康 (post_store / comment_store) — 2026-09-13 owner 定调:
+    #   "所有服务根基是这两张表的数据健康" → 新鲜度/锁/清理/锚点四类判定入告警。
+    store = d.get("store", {}) or {}
+    for _al in (store.get("alerts") or []):
+        issues.append((_al.get("level") or "🟡", f"[根基] {_al.get('msg')}"))
+    if store.get("err"):
+        issues.append(("🟡", f"[根基] 语料库健康读取失败: {str(store.get('err'))[:60]}"))
+
     # 运维脚本归属卫生 (2026-09-12 owner 定调: 运维脚本只待在运维机)
     # 业务机上出现多余运维文件 → 🟡; 出现遮蔽 stdlib 的 scripts/inspect.py → 🔴
     hyg = d.get("ops_hygiene", {}) or {}
@@ -343,6 +351,34 @@ def main():
     L.append("\n## 数据健康")
     for k, v in dt.items():
         L.append(f"- {k}: {v}")
+    # 语料库健康 (post_store / comment_store) — 2026-09-13 新增
+    if store:
+        L.append("\n## 语料库健康 (post_store / comment_store) — 服务根基")
+        if store.get("err"):
+            L.append(f"- ⚠️ 读取失败: {store.get('err')}")
+        else:
+            L.append(f"- post_store: {store.get('post_rows','?')} 行"
+                     f" | tsv NULL {store.get('post_tsv_null','?')}"
+                     f" | 活元组 {store.get('post_live_tup','?')}"
+                     f" / 死元组 {store.get('post_dead_tup','?')}")
+            L.append(f"- comment_store: {store.get('comment_rows','?')} 行"
+                     f" / {store.get('comment_subs','?')} sub"
+                     f" | 最后写入 {store.get('comment_last_fetch','?')}"
+                     f" ({store.get('comment_age_h','?')}h 前)")
+            L.append(f"- 评论 24h 新增: {store.get('comment_new_24h','?')}"
+                     f" | 命中水位非空 {store.get('comment_matched','?')}")
+            L.append(f"- 评论锚点: 陈旧 {store.get('anchor_stale','?')}"
+                     f"/{store.get('anchor_total','?')}"
+                     f" | 上次刷新 {store.get('comment_refresh_last','(无打点)')}")
+            if store.get("comment_refresh_detail"):
+                L.append(f"    · {store.get('comment_refresh_detail')}")
+            L.append(f"- 锁/事务: 等锁 backend {store.get('lock_waiters','?')}"
+                     f" | 最长事务 {store.get('longest_xact_s','?')}s")
+            L.append(f"- post_store 统计: 上次 ANALYZE/vacuum 距今 "
+                     f"{store.get('post_analyze_age_h','?')}h"
+                     f" (清理收尾会 ANALYZE — 过旧即清理未跑)")
+        for _al in (store.get("alerts") or []):
+            L.append(f"- {_al.get('level')} {_al.get('msg')}")
     # 2026-09-12 修复: 这里原来读一个**从未赋值**的局部变量 `ratio` → NameError,
     # 整份报告在渲染阶段就崩 (ops_check 的 word_queue failed 占比数据源已于
     # 2026-09-09「词搜腿退役」时移除, 这行是残留)。改成可选读取: 字段在就渲染,

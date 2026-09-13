@@ -947,6 +947,133 @@ try:
 except Exception as e:
     OUT["pool"] = {"status": "⚠️", "err": str(e)[:80]}
 
+# 14. 语料库健康 (post_store / comment_store) — 2026-09-13 owner 定调
+#   "我们所有服务根基是 post_store 和 comment_store 的数据健康, 务必确保这一点"
+#   巡检原先只有 post_store 的"行数 + tsv NULL", **comment_store 完全没有** →
+#   两件事都没被发现: ① 评论语料自 09-10 停更 3 天 (线索枯竭);
+#   ② 09-13 一条清理 DELETE 持 RowExclusive 4.5h + 排队 DDL → post_store
+#      **连读都拿不到锁** (停产 4h+), 巡检完全无感。
+#   本段补五类判定: 新鲜度 / 锁与长事务 / 清理是否跑过 / 锚点刷新 / 完整性。
+#   成本约束: 巡检 SSH 超时 90s → 只对 comment_store (10 万级) 全表聚合;
+#   post_store (220 万) 只用既有 count(*) 与 pg_stat_user_tables (共享内存)。
+def _age_h(ts_val) -> float:
+    """时间值 (字符串/datetime) → 距今小时数 (-1 = 空/解析失败)。"""
+    if not ts_val:
+        return -1.0
+    try:
+        _s = str(ts_val)[:19]
+        return round((time.time() - time.mktime(
+            time.strptime(_s, "%Y-%m-%d %H:%M:%S"))) / 3600, 1)
+    except Exception:  # noqa: BLE001
+        return -1.0
+
+
+try:
+    _sv = {"status": "✅", "alerts": []}
+
+    def _sa(_lvl, _msg):
+        _sv["alerts"].append({"level": _lvl, "msg": _msg})
+        if _lvl == "🔴":
+            _sv["status"] = "🔴"
+        elif _lvl == "🟡" and _sv["status"] != "🔴":
+            _sv["status"] = "🟡"
+
+    c14 = db_conn()
+    try:
+        # 行数 / 完整性 (post_store 复用 §3 计数与 §10 tsv 扫描 — 不重复扫大表)
+        _sv["post_rows"] = OUT["data"].get("post_store")
+        _sv["post_tsv_null"] = (OUT.get("integrity") or {}).get("tsv_null")
+        _sv["comment_rows"] = int(
+            c14.execute("SELECT COUNT(*) FROM comment_store").fetchone()[0] or 0)
+        _sv["comment_subs"] = int(c14.execute(
+            "SELECT COUNT(DISTINCT lower(sub)) FROM comment_store").fetchone()[0] or 0)
+        # 新鲜度 (comment_store 10 万级 → 全表聚合可接受)
+        _last = c14.execute("SELECT MAX(fetched_at) FROM comment_store").fetchone()[0]
+        _sv["comment_last_fetch"] = str(_last or "")
+        _sv["comment_age_h"] = _age_h(_last)
+        _h24 = time.strftime("%Y-%m-%d %H:%M:%S",
+                             time.localtime(time.time() - 86400))
+        _sv["comment_new_24h"] = int(c14.execute(
+            "SELECT COUNT(*) FROM comment_store WHERE fetched_at >= %s",
+            (_h24,)).fetchone()[0] or 0)
+        _sv["comment_matched"] = int(c14.execute(
+            "SELECT COUNT(*) FROM comment_store "
+            "WHERE COALESCE(matched_at,'') <> ''").fetchone()[0] or 0)
+        # 锚点陈旧度 (订阅清单 ∪ 池内) — 评论刷新的覆盖目标
+        _anc = c14.execute(
+            "WITH anchor AS ("
+            "  SELECT DISTINCT lower(psl.sub) AS s FROM product_sub_list psl "
+            "  JOIN product_subs ps ON ps.id = psl.sub_id WHERE ps.status='active' "
+            "  UNION SELECT lower(sub) FROM sub_monitor WHERE status='active'), "
+            "last AS (SELECT lower(sub) AS s, MAX(fetched_at) AS f "
+            "         FROM comment_store GROUP BY 1) "
+            "SELECT COUNT(*), COUNT(*) FILTER (WHERE l.s IS NULL "
+            "  OR l.f::timestamp < now() - interval '3 day') "
+            "FROM anchor a LEFT JOIN last l ON l.s = a.s").fetchone()
+        _sv["anchor_total"] = int((_anc or [0, 0])[0] or 0)
+        _sv["anchor_stale"] = int((_anc or [0, 0])[1] or 0)
+        # 锁 / 长事务 — 09-13 语料库停产事故的直接检测器
+        _sv["lock_waiters"] = int(c14.execute(
+            "SELECT COUNT(*) FROM pg_stat_activity "
+            "WHERE wait_event_type='Lock'").fetchone()[0] or 0)
+        _sv["longest_xact_s"] = int(float(c14.execute(
+            "SELECT COALESCE(MAX(EXTRACT(epoch FROM now()-xact_start)),0) "
+            "FROM pg_stat_activity WHERE xact_start IS NOT NULL").fetchone()[0] or 0))
+        # 清理健康: cleanup_expired 收尾会 ANALYZE post_store → 统计过旧 = 清理没跑
+        _st = c14.execute(
+            "SELECT COALESCE(to_char(GREATEST(last_vacuum,last_autovacuum),"
+            "'MM-DD HH24:MI'),'-'), "
+            "COALESCE(GREATEST(last_analyze,last_autoanalyze),NULL), "
+            "n_live_tup, n_dead_tup FROM pg_stat_user_tables "
+            "WHERE relname='post_store'").fetchone()
+        if _st:
+            _sv["post_live_tup"] = int(_st[2] or 0)
+            _sv["post_dead_tup"] = int(_st[3] or 0)
+            _sv["post_last_vacuum"] = str(_st[0])
+            _sv["post_analyze_age_h"] = _age_h(_st[1])
+        # 锚点刷新最近一次 (run_log 按 id 倒序走主键 — 不扫全表)
+        _cr = c14.execute(
+            "SELECT ts, detail FROM run_log WHERE event='comment_refresh' "
+            "ORDER BY id DESC LIMIT 1").fetchone()
+        if _cr:
+            _sv["comment_refresh_last"] = str(_cr[0])
+            _sv["comment_refresh_age_h"] = _age_h(_cr[0])
+            _sv["comment_refresh_detail"] = str(_cr[1] or "")[:90]
+    finally:
+        c14.close()
+
+    # ── 判定 (阈值口径见 §14 注释) ──
+    _ca = _sv.get("comment_age_h", -1)
+    if _ca is None or _ca < 0:
+        _sa("🟡", "comment_store 无数据或时间异常")
+    elif _ca > 72:
+        _sa("🔴", f"评论语料停增 {_ca}h (>72h) — 评论线索枯竭")
+    elif _ca > 36:
+        _sa("🟡", f"评论语料 {_ca}h 未更新")
+    if (_sv.get("comment_new_24h") or 0) == 0 and (_ca or 0) > 36:
+        _sa("🟡", "评论 24h 零新增")
+    _lw = _sv.get("lock_waiters") or 0
+    if _lw:
+        _sa("🔴", f"{_lw} 个 backend 在等锁 — 语料库停产风险 (查 pg_stat_activity)")
+    _lx = _sv.get("longest_xact_s") or 0
+    if _lx > 1800:
+        _sa("🔴", f"最长事务 {round(_lx / 60)} 分钟 (>30min) — 持锁, DDL/读可能排队")
+    elif _lx > 600:
+        _sa("🟡", f"最长事务 {round(_lx / 60)} 分钟 (>10min)")
+    _tn = _sv.get("post_tsv_null")
+    if isinstance(_tn, int) and _tn > 0:
+        _sa("🟡", f"post_store tsv NULL {_tn} 行 (生成列异常)")
+    _aa = _sv.get("post_analyze_age_h", -1)
+    if isinstance(_aa, (int, float)) and _aa > 26:
+        _sa("🟡", f"post_store 统计 {_aa}h 未更新 — 清理/ANALYZE 可能没跑")
+    _at, _as_n = _sv.get("anchor_total") or 0, _sv.get("anchor_stale") or 0
+    _crh = _sv.get("comment_refresh_age_h", 999)
+    if _at and _as_n and (_as_n / _at) > 0.3 and (_crh if _crh >= 0 else 999) > 24:
+        _sa("🟡", f"锚点陈旧 {_as_n}/{_at} 且 24h 无刷新打点 — 评论刷新未在跑")
+    OUT["store"] = _sv
+except Exception as e:  # noqa: BLE001
+    OUT["store"] = {"status": "⚠️", "err": str(e)[:80]}
+
 # 12. 运维脚本归属卫生 (2026-09-12 owner 定调)
 #   原则: **运维脚本只待在运维机** (/opt/vibedollar-ops/)。业务机只允许被
 #   cron 调用 / 被巡检 SSH 采集的那几个 —— 多出来的就是漂移 (历史上出过:
