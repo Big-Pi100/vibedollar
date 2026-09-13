@@ -812,3 +812,68 @@ ALTER TABLE delivered_log
 **代价说明**：不修则按现速率**每周再脏 ~165 行**。
 （另一条等价路线是改代码：让该 INSERT 显式写这三列 —— 那要改 `mcp_server.py` + 部署重启；
 建议 DDL 先止血，代码在 P2b 动 `mcp_server` 时一并显式化。）
+
+### 13.11 ⚠️ 系统性问题：24 张表的列默认值同源污染（2026-09-14 实测，**待批**）
+
+修 `delivered_log` 时顺手全库扫了一遍，发现这是**同一个 bug 的更大范围**，不是孤例。
+
+**证据 A —— 默认值形态**（用临时表 `DEFAULT ''` 做基准：正确形态 `column_default` 长度 = **8**）
+被污染的形态长度 = **12**，且**非空字面被整段包进引号**：
+
+```
+intended DEFAULT ''          -> 实际值: ''            (2 字节)
+intended DEFAULT 'active'    -> 实际值: 'active'      (8 字节, 含引号!)
+intended DEFAULT 'pending'   -> 实际值: 'pending'
+intended DEFAULT 'outreach'  -> 实际值: 'outreach'
+intended DEFAULT 'new'       -> 实际值: 'new'
+intended DEFAULT 'free'      -> 实际值: 'free'
+```
+
+**涉及 24 张表、约 80 个列**（完整清单见 `_tools/audit_default_pollution.sql` 的输出）。
+机制 = 历史上某条 DDL 执行路径把 SQL 里的引号**统一加倍**了（`DEFAULT ''` → `DEFAULT ''''`），
+与 `f34470b` 那次 `lead_pool.comment_id` 修复是**同一个源头**；该源头现已不再活跃，但**错误默认值留在库里**。
+
+**证据 B —— 实际数据被写脏（两类，且其中两条仍在实时增长）**
+
+| 列 | 污染值 | 行数 / 总行数 | 是否仍在增长 |
+|---|---|---|---|
+| `lead_pool.delivered_at` | `''`（2 字节） | **81,287 / 105,003（77%）** | ⚠️ **是** —— 最新污染行 `created_at` = **2026-09-14 00:05:39**（= 最新行本身） |
+| `lead_pool.sent_at` | `''` | **81,135** | ⚠️ **是**（同上） |
+| `scoring_feedback.sys_verdict` | `''` | **22,776 / 22,780（99.98%）** | ⚠️ **是** —— 最新 = **2026-09-14 00:00:21** |
+| `lead_pool.kw` | `''` | 397 | 待测 |
+| `scoring_feedback.kw` | `''` | 397 | 待测 |
+| `product_keywords.removed_at` | `''` | 4,089 / 12,398 | 待测 |
+| `sub_monitor.last_observed` | `''` | 1,296 / 1,451 | 最新 = 2026-09-10（**疑已停**） |
+| `sub_feedback.status` | **`'active'`（带引号）** | **805 / 1,430** | 待测 |
+| `sub_feedback.top_kws` | `''` | 13 | 待测 |
+| `sub_pull_state.paused_at` | `''` | 204 / 234 | 待测 |
+| `product_subs.track_type` | **`'outreach'`（带引号）** | 42 / 238 | 待测 |
+| `api_keys.last_active_at` | `''` | 1 / 34 | 待测 |
+
+**⚠️ 不是污染（假阳性，已逐一核实）**：`post_store.title`（167）、`post_store.body`（15）、
+`comment_store.body`（1）里"首尾都是引号"的值，是**正文里本来就有的引号**
+（例如标题 `'AI will replace animation studios'`、含 `''` 转义的英文长文）。
+→ 再次印证：**"含引号"不等于"污染"，必须按字节长度与形态判定。**
+
+**影响（代码级证据，不是推测）**：
+
+1. **计费保护被破坏** —— `mcp_server.py:278`：
+   `COALESCE(NULLIF(sent_at,''), NULLIF(delivered_at,''), created_at)`
+   污染值是 2 字节的 `''`，**`NULLIF(delivered_at,'')` 清不掉它** → 该 COALESCE 返回垃圾串而不是 `created_at`
+   → 启动时的"存量回填首领时间"写出垃圾（这段代码的注释写明用途是**防改造后重复计费**）。
+2. **一致性审计大量假阳性** —— `mcp_server.py:2058-2059 / 2072-2073`：
+   `WHERE sys_verdict != '' AND sys_verdict != user_verdict`
+   污染值让 22,776 行"看起来已由系统评分且与用户不一致" → **一致性审计被灌入海量假分歧**。
+3. **状态过滤静默漏行** —— `sub_feedback.status` 的值是 **`'active'`（带引号）** 805 行，
+   任何 `WHERE status='active'` 都**匹配不到**这 805 行；`product_subs.track_type='outreach'`（42 行）同理。
+
+**修复方案（三步，**均待你批准**）**：
+
+| 步 | 内容 | 性质 |
+|---|---|---|
+| 1 | **默认值批量修正**：24 表 ~80 列 `SET DEFAULT <正确值>` | 元数据改动、瞬时、不重写表、不重启。**必须走"先查 `information_schema` 确认是污染形态 → 才 ALTER"** + `lock_timeout`（`mcp_server.py:488-491` 已记录教训：无条件 `SET DEFAULT` 会拿 **ACCESS EXCLUSIVE** 锁，进程启动即可卡死） |
+| 2 | **数据清理**：按类映射 `''`→`''`(真空串)、`'active'`→`active`、`'outreach'`→`outreach`、`''`→`''`… | 生产数据写入：备份 + 双端 md5 + 单事务 + 前后核数（沿用 §13.10 的做法） |
+| 3 | **代码根治**：让相关 INSERT 显式写这些列（不再依赖默认值） | 需改 `mcp_server.py` / `pipeline/*` + 部署；`delivered_log` 那条已在 §13.10 承诺随 P2b 做 |
+
+**已完成（本次）**：`delivered_log` 的 5 列默认值已修正并**行为验证**（§13.10）；
+`lead_pool.comment_id` 是 `f34470b` 家族的既有修复。
