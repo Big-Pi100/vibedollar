@@ -338,6 +338,84 @@ def _rebuild_fts(c: sqlite3.Connection) -> None:
     c.commit()
 
 
+# ── 清理加固参数 (2026-09-13 owner 定调: post_store/comment_store 是全部服务的根基) ──
+CLEANUP_BATCH = 20000        # 每批删除行数 (每批一个短事务 — 毫秒级, 不长时间占锁)
+CLEANUP_MAX_BATCHES = 300    # 单次轮次上限 (2 万 × 300 = 600 万行 — 足够一轮清完)
+CLEANUP_BUDGET_S = 1200      # 单次时间预算 (20 分钟; 未清完留到下轮, 进度已持久)
+_CLEANUP_LOCK_POST = 0x706F7374     # advisory lock key — 'post'
+_CLEANUP_LOCK_COMMENT = 0x636D6E74  # advisory lock key — 'cmnt'
+
+
+def _one(row):
+    """兼容桥取单值 (PG dict-like 行对象 / sqlite tuple 均可)。"""
+    if row is None:
+        return None
+    try:
+        return row[0]
+    except Exception:
+        try:
+            return list(row.values())[0]
+        except Exception:
+            return None
+
+
+def _advisory_lock(c, key: int) -> bool:
+    """PG 会话级 advisory lock — 跨进程/跨服务互斥 (防两个清理同时删同一批行)。
+
+    异常时返回 True (宁可跑清理, 也不要静默不清理 — 老库/兼容桥不支持时退化)。
+    """
+    try:
+        return bool(_one(c.execute("SELECT pg_try_advisory_lock(?)", (key,)).fetchone()))
+    except Exception:
+        return True
+
+
+def _prepare_id_queue(c, name: str, col: str) -> None:
+    """建 TEMP 待删队列表 (会话级; 先 DROP 防池化连接残留)。"""
+    c.execute(f"DROP TABLE IF EXISTS {name}")
+    c.execute(f"CREATE TEMP TABLE {name} ({col} TEXT PRIMARY KEY)")
+
+
+def _drain_id_queue(c, name: str, table: str, col: str = "post_id",
+                    t_start: float | None = None) -> int:
+    """把队列表里的 id 按批从主表删掉 (每批一事务 + 时间预算), 返回实删行数。
+
+    为什么先物化再分批: 原单条 DELETE 删 100 万+ 行要跑 4.5 小时, 全程持
+    RowExclusiveLock (任何 DDL 迁移排队), 且一旦进程被杀**整批回滚**。
+    现: 物化只读 (ACCESS SHARE — 不挡读写) + 分批提交 (进度持久, 中断只丢
+    最后一批) + 批间可自由 DDL/写入。
+    t_start = 本轮清理起点 (预算含物化耗时 — 整轮不超过 CLEANUP_BUDGET_S)。
+    """
+    total, batch = 0, 0
+    t0 = t_start if t_start is not None else time.time()
+    while batch < CLEANUP_MAX_BATCHES:
+        if time.time() - t0 > CLEANUP_BUDGET_S:
+            left = _one(c.execute(f"SELECT COUNT(*) FROM {name}").fetchone())
+            print(f"[post_store] {table} 清理时间预算 {CLEANUP_BUDGET_S}s 到 "
+                  f"— 已删 {total} 行, 剩 {left} 行下轮继续")
+            break
+        cur = c.execute(
+            f"WITH d AS (DELETE FROM {table} WHERE {col} IN "
+            f"(SELECT {col} FROM {name} LIMIT ?) RETURNING {col}) "
+            f"DELETE FROM {name} WHERE {col} IN (SELECT {col} FROM d)",
+            (CLEANUP_BATCH,))
+        n = cur.rowcount or 0
+        c.commit()
+        total += n
+        batch += 1
+        if n == 0:
+            break
+        if batch % 10 == 0:
+            print(f"[post_store] {table} 清理进度: 已删 {total} 行 "
+                  f"({batch} 批 / {time.time() - t0:.0f}s)")
+    try:
+        c.execute(f"DROP TABLE IF EXISTS {name}")
+        c.commit()
+    except Exception:
+        pass
+    return total
+
+
 def cleanup_expired(now_ts: int | None = None) -> int:
     """储备层滚动清理 (2026-09-03 双轨 → v2.2 口径, 见 docs/sub-anchor-search-
     redesign-20260909.md §3.1.4): 按 sub_reserve.tier 分窗口删。
@@ -347,45 +425,79 @@ def cleanup_expired(now_ts: int | None = None) -> int:
       删 >7 天 且 不在该 sub 最新 3000 内 (冷门 sub 保底 3000 条 — 7d 不足
       3000 时保留更深历史; 活跃 sub 7d 内已 >3000 → 只按 7d 删)。
     无 sub_reserve 记录 → 默认 shallow。
+
+    2026-09-13 三处加固 (owner: "post_store/comment_store 是全部服务的根基"):
+    ① 分批删除 (物化待删 id → 每批 2 万行短事务提交) — 见 _drain_id_queue;
+    ② **大小写归一**: 源数据 sub 大小写混杂 (线上 53% 行 sub <> lower(sub),
+       如 DogAdvice/dogadvice)。原 tier 判断 `sub IN (deep 清单)` 与
+       `PARTITION BY sub` **区分大小写** → 拼写不同的 deep sub 帖被按 7 天浅层
+       **误删**(静默数据损失), 每 sub 保底 3000 也被拆散。现统一 LOWER(sub)
+       (匹配侧 fts_match 本就是 LOWER(sub) IN (清单) — 此处与之对齐);
+    ③ 互斥 + 统计: advisory lock 防并发清理; 结尾 ANALYZE (线上 last_analyze
+       长期为 '-' → 规划器无统计, 大表查询易选坏计划)。
     """
     now_ts = now_ts or int(time.time())
     c = _conn()
     try:
+        if not _advisory_lock(c, _CLEANUP_LOCK_POST):
+            print("[post_store] cleanup_expired: 已有清理在进行 — 本次跳过")
+            return 0
         deep_cutoff = now_ts - POST_WINDOW_DAYS * 86400      # 90 天
         shallow_cutoff = now_ts - SHALLOW_WINDOW_DAYS * 86400  # 7 天
-        n = 0
         # 2026-09-12 (owner 定调 C): **已交付**的帖子不参与滚动清理 ——
         #   交付物正文的可靠性不该依赖语料保留窗 (交付快照在 delivered_log.body;
         #   这里额外保住语料行, 便于回溯原文/复核上下文)。列不存在时 (老库未迁移)
         #   退化为原行为, 不让清理任务整体失败。
         _dl_cols = {r[1] for r in c.execute(
             "PRAGMA table_info(delivered_log)").fetchall()}
-        keep = (" AND post_id NOT IN (SELECT post_id FROM delivered_log "
-                "WHERE COALESCE(post_id,'') <> '')" if "post_id" in _dl_cols else "")
+        # 2026-09-13 (关键): 一律用 NOT EXISTS 反连接, **绝不用 NOT IN (子查询)**。
+        # 实测 EXPLAIN: `post_id NOT IN (SELECT ... window ...)` 时 PG 不 hash 该
+        # 子计划, 而是 Materialize 后**逐外层行重扫** 110 万行结果集
+        # (Filter: NOT (SubPlan 3)) → 总代价 1295 亿 → 就是当日那条 DELETE 跑
+        # 4.5 小时/物化 12 分钟不结束的原因。改 NOT EXISTS 后 PG 走
+        # Hash Anti Join: 代价 71.6 万 (便宜 18 万倍)。
+        keep = (" AND NOT EXISTS (SELECT 1 FROM delivered_log d "
+                "WHERE d.post_id = p.post_id AND COALESCE(d.post_id,'') <> '')"
+                if "post_id" in _dl_cols else "")
+        deep_p = ("LOWER(p.sub) IN (SELECT LOWER(sub) FROM sub_reserve WHERE tier='deep')")
+        ndeep = ("LOWER(sub) NOT IN (SELECT LOWER(sub) FROM sub_reserve WHERE tier='deep')")
+        ndeep_p = ("LOWER(p.sub) NOT IN (SELECT LOWER(sub) FROM sub_reserve WHERE tier='deep')")
+        _prepare_id_queue(c, "_expired_ids", "post_id")
+        started = time.time()   # 本轮起点 (预算含物化耗时)
         # deep sub: 删 90 天前 (完整需求历史)
-        cur = c.execute(
-            "DELETE FROM post_store WHERE created_utc < ? AND sub IN "
-            "(SELECT sub FROM sub_reserve WHERE tier='deep')" + keep,
-            (deep_cutoff,))
-        n += cur.rowcount
+        c.execute(f"INSERT INTO _expired_ids (post_id) "
+                  f"SELECT p.post_id FROM post_store p "
+                  f"WHERE p.created_utc < ? AND {deep_p}{keep} ON CONFLICT DO NOTHING",
+                  (deep_cutoff,))
         # 非 deep (shallow/none/未记录): 删 >7d 且 非每 sub 最新 3000 (保底)
-        cur2 = c.execute(
-            "DELETE FROM post_store p WHERE p.created_utc < ? "
-            "AND p.sub NOT IN (SELECT sub FROM sub_reserve WHERE tier='deep') "
-            "AND p.post_id NOT IN ("
-            "  SELECT post_id FROM ("
-            "    SELECT post_id, row_number() OVER ("
-            "      PARTITION BY sub ORDER BY created_utc DESC) rn "
-            "    FROM post_store "
-            "    WHERE sub NOT IN (SELECT sub FROM sub_reserve WHERE tier='deep')"
-            "  ) t WHERE t.rn <= ?)" + keep,
-            (shallow_cutoff, SHALLOW_KEEP_TOP))
-        n += cur2.rowcount
+        c.execute(f"INSERT INTO _expired_ids (post_id) "
+                  f"SELECT p.post_id FROM post_store p "
+                  f"WHERE p.created_utc < ? AND {ndeep_p} "
+                  f"AND NOT EXISTS (SELECT 1 FROM ("
+                  f"  SELECT post_id, row_number() OVER ("
+                  f"    PARTITION BY LOWER(sub) ORDER BY created_utc DESC) rn "
+                  f"  FROM post_store WHERE {ndeep}"
+                  f"  ) t WHERE t.post_id = p.post_id AND t.rn <= ?)"
+                  f"{keep} ON CONFLICT DO NOTHING",
+                  (shallow_cutoff, SHALLOW_KEEP_TOP))
+        c.commit()  # 物化只读扫描期间随时可回滚, 这里先落盘待删集合
+        queued = _one(c.execute("SELECT COUNT(*) FROM _expired_ids").fetchone())
+        print(f"[post_store] cleanup 待删集物化: {queued} 行 / {time.time() - started:.1f}s")
+        n = _drain_id_queue(c, "_expired_ids", "post_store", t_start=started)
         if n:
             _rebuild_fts(c)
+            try:
+                c.execute("ANALYZE post_store")   # 规划器统计 (大表查询用)
+            except Exception as e:  # noqa: BLE001
+                print(f"[post_store] cleanup ANALYZE 跳过 ({str(e)[:50]})")
         c.commit()
         return n
     finally:
+        try:
+            c.execute("SELECT pg_advisory_unlock_all()")  # 池化连接必须显式释放
+            c.commit()
+        except Exception:
+            pass
         c.close()
 
 
@@ -747,6 +859,9 @@ def cleanup_comments(days: int = 90) -> int:
       增量拉取下逼近评论时间)。
     调用: run_daily 每日 (v3_scheduler L380 附近, cleanup_comments() 默认 90d
     → 现内部按 tier, days 参数保留兼容旧调用 = deep 窗口)。
+    2026-09-13: 与 cleanup_expired 同批加固 — 分批提交 (进度持久) +
+    LOWER(sub) 归一 (防大小写漂移把 deep sub 评论按 7 天误删) + advisory lock
+    (详见 cleanup_expired docstring)。
     """
     cutoff_ts = int(time.time()) - days * 86400
     cutoff = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(cutoff_ts))
@@ -755,28 +870,45 @@ def cleanup_comments(days: int = 90) -> int:
         time.localtime(int(time.time()) - SHALLOW_WINDOW_DAYS * 86400))
     c = _conn()
     try:
-        n = 0
-        # deep sub: 删 >90 天 (days 参数 = deep 窗口)
-        cur = c.execute(
-            "DELETE FROM comment_store WHERE fetched_at < ? AND sub IN "
-            "(SELECT sub FROM sub_reserve WHERE tier='deep')", (cutoff,))
-        n += cur.rowcount
+        if not _advisory_lock(c, _CLEANUP_LOCK_COMMENT):
+            print("[post_store] cleanup_comments: 已有清理在进行 — 本次跳过")
+            return 0
+        ndeep = ("LOWER(sub) NOT IN (SELECT LOWER(sub) FROM sub_reserve WHERE tier='deep')")
+        deep_c = ("LOWER(cm.sub) IN (SELECT LOWER(sub) FROM sub_reserve WHERE tier='deep')")
+        ndeep_c = ("LOWER(cm.sub) NOT IN (SELECT LOWER(sub) FROM sub_reserve WHERE tier='deep')")
+        _prepare_id_queue(c, "_expired_cids", "comment_id")
+        started = time.time()   # 本轮起点 (预算含物化耗时)
+        # deep sub: 删 >90 天 (完整评论历史)
+        c.execute(f"INSERT INTO _expired_cids (comment_id) SELECT cm.comment_id "
+                  f"FROM comment_store cm WHERE cm.fetched_at < ? AND {deep_c} "
+                  f"ON CONFLICT DO NOTHING", (cutoff,))
         # 非 deep: 删 >7d 且 非每 sub 最新 3000
-        cur2 = c.execute(
-            "DELETE FROM comment_store cm WHERE cm.fetched_at < ? "
-            "AND cm.sub NOT IN (SELECT sub FROM sub_reserve WHERE tier='deep') "
-            "AND cm.comment_id NOT IN ("
-            "  SELECT comment_id FROM ("
-            "    SELECT comment_id, row_number() OVER ("
-            "      PARTITION BY sub ORDER BY fetched_at DESC) rn "
-            "    FROM comment_store "
-            "    WHERE sub NOT IN (SELECT sub FROM sub_reserve WHERE tier='deep')"
-            "  ) t WHERE t.rn <= ?)",
-            (shallow_cutoff, SHALLOW_KEEP_TOP))
-        n += cur2.rowcount
+        # (同 post_store: 必须 NOT EXISTS — NOT IN(窗口子查询) 会退化成逐行重扫)
+        c.execute(f"INSERT INTO _expired_cids (comment_id) SELECT cm.comment_id "
+                  f"FROM comment_store cm WHERE cm.fetched_at < ? AND {ndeep_c} "
+                  f"AND NOT EXISTS (SELECT 1 FROM ("
+                  f"  SELECT comment_id, row_number() OVER ("
+                  f"    PARTITION BY LOWER(sub) ORDER BY fetched_at DESC) rn "
+                  f"  FROM comment_store WHERE {ndeep}"
+                  f"  ) t WHERE t.comment_id = cm.comment_id AND t.rn <= ?) "
+                  f"ON CONFLICT DO NOTHING",
+                  (shallow_cutoff, SHALLOW_KEEP_TOP))
+        c.commit()
+        n = _drain_id_queue(c, "_expired_cids", "comment_store",
+                            col="comment_id", t_start=started)
+        if n:
+            try:
+                c.execute("ANALYZE comment_store")
+            except Exception as e:  # noqa: BLE001
+                print(f"[post_store] comments ANALYZE 跳过 ({str(e)[:50]})")
         c.commit()
         return n
     finally:
+        try:
+            c.execute("SELECT pg_advisory_unlock_all()")
+            c.commit()
+        except Exception:
+            pass
         c.close()
 
 

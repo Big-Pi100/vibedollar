@@ -1,0 +1,163 @@
+# post_store / comment_store 数据健康治理 (2026-09-13)
+
+> owner 定调：**"我们所有服务根基是 post_store 和 comment_store 的数据健康，务必确保这一点"**。
+> 本文 = 体检数字 + 三项加固 + 运行期取证 + 残留清单。例行体检脚本：
+> `_tools/store_health.py`（只读，每条查询自带 statement_timeout，可反复跑）。
+
+## 1. 体检结论（2026-09-13 11:36，`store_health.py --quick`）
+
+### 1.1 表 / 索引
+
+| 表 | 总量 | 活元组 | 死元组 | 索引 | last_vacuum | **last_analyze** |
+|---|---|---|---|---|---|---|
+| post_store | **2,885 MB** | 2,200,062 | 0 | pkey 61 MB / idx_post_sub_utc 102 MB / idx_post_tsv_gin 405 MB | 09-13 06:40 | **`-`（从未）** |
+| comment_store | 89 MB | 50,016 | 1,214 | pkey 2,568 kB / idx_comment_post_id 472 kB / idx_comment_tsv_gin 14 MB | 09-10 18:08 | `-` |
+| comment_fetch_log | 272 kB | 2,364 | 0 | — | — | — |
+
+全部索引 `indisvalid=t / indisready=t` ✓；`tsv` 生成列无 NULL ✓。
+`seq_scan=1,617,702` / `idx_scan=3,761,233`（post_store）— 存在大量全表扫
+（cleanup 的窗口函数 + `LOWER(sub)=?` 计数无函数索引，见 §5）。
+
+### 1.2 数据质量
+
+| 项 | 结果 | 判定 |
+|---|---|---|
+| created_utc 区间 | 06-13 21:25 → 09-13 11:28，零值 0，未来值 0 | ✓ |
+| post_id 形态 | 非 reddit id **0**，超长 **0** | ✓ |
+| 空 sub / 空 url / 空 title | 0 / 0 / 0 | ✓ |
+| 空 body | 652,803（29.6%） | ✓ 链接帖无正文，符合 Reddit 形态 |
+| sub 拼写含大写 | **1,165,710 行（53%）**，21,537 个不同 sub | ⚠ 见 §3 |
+| comment_store 空 body/sub/post | 0 / 0 / 0 | ✓ |
+| comment 命中水位 matched_at 非空 | 3,338（6.7%） | ⚠ 匹配腿活跃度低 |
+| **评论挂靠的帖已不在 post_store** | **3,357 / 50,016（6.7%）** | ⚠ 两库保留窗不一致（见 §5） |
+| comment 最后抓取 | **09-10 18:24**（近 3 天仅 575 条，近 7 天 42,221 条） | ⚠ 语料停增（见 §5） |
+| comment_fetch_log 最后抓取 | 09-09 17:11 | ⚠ 帖评论富集腿早已停 |
+| sub_reserve 分层 | deep 60 / high 50 / low 121 | ✓ 覆盖 231 sub |
+| post_store 属 deep 的帖 | 140,381 | ✓ |
+| delivered_log 保留豁免行 | 868 | ✓ |
+
+## 2. 加固①：清理改「物化 + 分批提交」（原 4.5h 单事务）
+
+**原实现**：`cleanup_expired` / `cleanup_comments` 各两条 `DELETE`，单事务删完
+再 commit。当日一条 DELETE 跑了 **4.5 小时**，全程持 `RowExclusiveLock`；进程被
+杀则**整批回滚**（4.5h 白跑）。
+
+**关键澄清（体检 + EXPLAIN 修正了当初的判断）**：删除**行数其实很小** ——
+`Sep 12 06:42 [v3-scheduler] daily: 清理 post_store=9533`。耗掉 4.5 小时的
+**不是删除量，而是执行计划灾难**：
+
+```sql
+-- 原写法（禁止再出现）
+AND post_id NOT IN (SELECT post_id FROM (
+      SELECT post_id, row_number() OVER (PARTITION BY sub ORDER BY created_utc DESC) rn
+      FROM post_store WHERE ...) t WHERE t.rn <= 3000)
+```
+
+线上 `EXPLAIN`（2026-09-13 12:11）：
+
+```
+基线 (NOT IN) : Index Scan on post_store  (cost=274535.39..129538196771.53)
+                Filter: (... AND (NOT (SubPlan 3)))
+                SubPlan 3 -> Materialize  ← 110 万行结果集被**逐外层行重扫**
+新写法 (NOT EXISTS): Hash Anti Join  (cost=455622.04..715813.14)
+```
+
+→ PG **不能**把带 `WindowAgg` 的 `NOT IN` 子查询 hash 化，退化成
+`Materialize` + 每外层行重扫 110 万行 = O(220 万 × 110 万) 比较，
+代价 **1,295 亿**；改写为 `NOT EXISTS`（反连接）后走 **Hash Anti Join**，
+代价 **71.6 万 —— 便宜约 18 万倍**。这既是当日 4.5 小时 DELETE 的真因，
+也是新分批版物化 12 分钟不结束的真因（同一个子查询）。
+
+**实测对照（2026-09-13 12:19，只读计数，同一 SQL 语义）**：
+
+| 形态 | 待删行数 | 耗时 |
+|---|---|---|
+| 新 `NOT EXISTS`（非 deep 分支） | **8,612** | **9.02 s** |
+| 新 `NOT EXISTS`（deep 分支） | 0 | 0.115 s |
+| 旧 `NOT IN`（非 deep 分支） | — | **>10 分钟未完成**（timeout 杀掉） |
+
+→ 待删集合只有 **8,612 行**（旧版 4.5 小时 = 9k 行删除量 + 1,295 亿代价的子计划），
+新形态 **9 秒**完成物化，之后 1 批（≤2 万）即可删完。
+
+**新实现**（`vibedollar_v2/pipeline/post_store.py`）：
+
+```
+① 物化（只读）: INSERT INTO _expired_ids (post_id)
+                 SELECT p.post_id FROM post_store p
+                 WHERE p.created_utc < ? AND <deep|非deep 谓词>
+                   AND NOT EXISTS (窗口子查询 t WHERE t.post_id = p.post_id AND t.rn <= 3000)
+                   AND NOT EXISTS (delivered_log d WHERE d.post_id = p.post_id)
+   → 对 post_store 只取 ACCESS SHARE（不挡读、不挡写）；NOT EXISTS 让 PG 走 Hash Anti Join
+② 分批删除:     WITH d AS (DELETE FROM post_store WHERE post_id IN
+                   (SELECT post_id FROM _expired_ids LIMIT 20000) RETURNING post_id)
+                 DELETE FROM _expired_ids WHERE post_id IN (SELECT post_id FROM d)
+   → 每批 ≤2 万行、**独立短事务**；批间可自由 DDL/写入；中断只丢最后一批
+③ 收尾: DROP 队列表 + ANALYZE post_store（补规划器统计）
+```
+
+常量：`CLEANUP_BATCH=20000` / `CLEANUP_MAX_BATCHES=300` / `CLEANUP_BUDGET_S=1200`
+（时间预算到即停，剩余留到下轮）。
+
+**运行期取证**（12:03，物化进行中）：
+
+```
+pg_locks:  3599607 | post_store | AccessShareLock | granted=t     ← 只有读锁
+lock_waiters=0        long_txn(>60s)=1（就是这条只读物化，不持表写锁）
+post_store 行数在物化期间持续增长（写入不受影响）
+```
+
+## 3. 加固②：tier 判断与保底窗口改 `LOWER(sub)`（防大小写静默误删）
+
+源数据 sub 大小写混杂（`DogAdvice` / `AI_Agents` / `AskMarketing` …），而
+**匹配侧本来就全是 `LOWER(p.sub) IN (清单)`**（`fts_match` / `fts_match_comments`
+/ `product_match` / `product_sub_list` 去重）。只有 cleanup 是精确大小写比较：
+
+- `sub IN (SELECT sub FROM sub_reserve WHERE tier='deep')` → **拼写不同的 deep sub
+  会被当浅层按 7 天删**（静默数据损失）；
+- `PARTITION BY sub` → 每 sub 保底 3000 被拆成多份。
+
+现统一 `LOWER(sub)` + `PARTITION BY LOWER(sub)`。
+
+**实测（重要）**：`deep 清单 60 个，精确命中 post_store 的只有 45 个，
+`LOWER` 命中 60 个` → **15 个 deep sub 存在大小写拼写差异**；但
+`>7 天 且 LOWER(sub) 属 deep 而精确拼写不在 deep 清单` 的行数 = **0**，
+`split_subs = 0`（同一 sub 的拼写是自洽的，没有一 sub 多拼写）。
+→ 结论：**结构缺陷真实存在，但今天还没有造成实际误删**（已修，属预防性）。
+另：`comment_store` 同项 `cmt_split_subs = 0`。
+
+## 4. 加固③：互斥 + 统计
+
+- `pg_try_advisory_lock`（key `post` / `cmnt`）— 防两个进程/服务同时清理同一批行；
+  `finally` 里 `pg_advisory_unlock_all()`（连接进池必须显式释放），拿不到锁则
+  跳过并打日志。
+- 清理后 `ANALYZE`（post_store / comment_store）— 直接补上 §1.1 的
+  `last_analyze='-'` 缺口。
+
+白盒测试：`_tools/test_cleanup_batching.py`（150 万行 → 75 实批 + 1 终止空批、
+每批 commit、零大单条 DELETE、LOWER 归一、豁免子句、预算到即停、unlock 必执行）
++ `_tools/test_post_store_ddl_guard.py`（DDL 守卫）全绿。
+
+## 5. 残留 / 待议（按优先级）
+
+| # | 事项 | 说明 / 建议 |
+|---|---|---|
+| 1 | **comment_store 语料停增** | 最后写入 09-10 18:24，近 3 天仅 575 条。根因：`enqueue_bulk_pull` 对**已在池**的 sub 直接跳过 → 只有新加 sub 才有新评论。修法 = 已批准的**① sub 锚点评论刷新**（订阅清单里的 sub 按陈旧度重拉评论） |
+| 2 | ~~物化仍慢（12 分钟）~~ | **已修**：`NOT IN` → `NOT EXISTS` 反连接（代价 1295 亿 → 71.6 万，见 §2）。残余成本仅剩窗口排序本身（同 sub 110 万行） |
+| 3 | 评论 → 帖孤儿 3,357 行 | 两库保留窗不一致（帖 7 天/90 天 vs 评论 90 天）。评论匹配用 sub 锚点不受影响，但"评论看上下文"会取不到原帖 |
+| 4 | `LOWER(sub)=?` 无函数索引 | `sub_pull.py:202/205` 的 `COUNT(*) ... WHERE LOWER(sub)=?` 是全表扫（seq_scan 160 万+ 的来源之一）。建议加 `post_store(LOWER(sub), created_utc)` / `comment_store(LOWER(sub))` 函数索引（需 `CREATE INDEX CONCURRENTLY`，安静窗口做） |
+| 5 | 两表 autovacuum | comment_store 死元组 1,214（09-10 起未 vacuum）；大删后建议人工 `VACUUM (ANALYZE)` 一次 |
+| 6 | 时间预算语义 | 现 `CLEANUP_BUDGET_S` 从物化起算；物化已快，改为**从 drain 起算**更严谨（可选） |
+| 7 | 清理量口径 | 每日实际删除量很小（09-12 为 9,533 行）→ 若希望真正收缩 2.9 GB 表，需重新审视"每 sub 保底 3000"容量口径（当前 21,537 sub × ≤3000 保护了绝大多数老帖） |
+| 8 | `work_mem=4MB` / `shared_buffers=128MB` | 线上 PG 参数偏小（2.9 GB 表、排序易落盘：库累计 `temp_bytes=5.2 GB / temp_files=1060`）。可评估调大 work_mem |
+| 9 | `mcp_server._init_db` 同类无条件 DDL | 只在进程启动时咬（`uq_delivered_log` / `uq_lead_pool_sub_urlhash` / `kw_change_log` 索引），同法加存在性检查 |
+
+## 6. 部署与进程状态（2026-09-13 12:0x）
+
+| 项 | 值 |
+|---|---|
+| 线上 post_store.py | `9e2def94e9c58cb28556c54f46ad7709`（分批 + NOT EXISTS 版） |
+| 备份链 | `…pre_notexists_20260913_121205`（=`87a8c01f…` 分批版）/ `…pre_batchcleanup_20260913_115653`（=`73ab31c7…` DDL 守卫版） |
+| v3-backend / mcp-server | 11:28:47 重启（DDL 守卫版）→ 11:56:53（分批版）→ 12:12:05（NOT EXISTS 版） |
+| internal_api / ops-server / vibedollar-creem | 12:00 前后重启 → 不再有持旧代码的长命进程 |
+| 旧 `backfill_sub_catalog`（跑了 5h20m，一直被锁堵） | 已 kill；supervisor 已起新进程（新代码，不再发 DDL） |
+| 单条大 DELETE / 旧形态孤儿物化 | 均已 `pg_terminate_backend` 终止（客户端已死 → 跑完也无法提交） |
