@@ -63,6 +63,7 @@ def setup(last_map, provider, circuit_skip=False, up_fn=None):
     import vibedollar_v2.pipeline.monitoring as mon
     mon.circuit_state = lambda src: {"skip": circuit_skip, "state": "open" if circuit_skip else "closed"}
     sp._comment_last_fetch = lambda subs: {s: last_map.get(s, "") for s in subs}
+    sp.comment_anchor_subs = lambda: list(SUBS)
 
 
 SUBS = ["alpha", "bravo", "charlie", "delta"]
@@ -128,10 +129,51 @@ check(r["n_comments"] == 0 and r["refreshed"] == ["alpha"], "新增 0 也记 ref
 
 print("\n[H] 锚点查询 SQL 形状 (订阅清单 ∪ 池内, 均 active)")
 import inspect  # noqa: E402
-src = inspect.getsource(sp.comment_anchor_subs)
+# 注意: setup() 会 monkeypatch comment_anchor_subs → 这里从源码文件抽真实函数体
+_txt = open(sp.__file__, encoding="utf-8").read()
+_i = _txt.index("def comment_anchor_subs(")
+src = _txt[_i:_txt.index("\ndef ", _i + 1)]
 check("product_sub_list" in src and "product_subs" in src and "sub_monitor" in src,
       "锚点 = 订阅清单 ∪ 池内")
 check(src.count("status='active'") == 2, "两边都限 active")
+
+print("\n[I] tick 内接续步 (_comment_step): 节奏 / 让路 429 / 异常不外溢")
+check(sp.comment_refresh_due(20) is True and sp.comment_refresh_due(19) is False,
+      "每 %d 轮一次 (20→due, 19→not due)" % sp.REFRESH_COMMENTS_EVERY_TICKS)
+setup({"alpha": ""}, FakeProvider())
+sp._TICK_SEQ = 0
+r1 = sp._comment_step(0)
+check(r1.get("skipped") == "not_due", "未到点跳过 (实 %s)" % r1.get("skipped"))
+check(CALLS == [], "未到点不调 API (不打扰 post 拉取)")
+sp._TICK_SEQ = sp.REFRESH_COMMENTS_EVERY_TICKS - 1
+r2 = sp._comment_step(0)
+check(r2.get("refreshed") == ["alpha"], "到点刷 1 个 sub (实 %s)" % r2.get("refreshed"))
+check(r2.get("n_comments") == 1, "入库计数带上 (实 %s)" % r2.get("n_comments"))
+sp._TICK_SEQ = sp.REFRESH_COMMENTS_EVERY_TICKS - 1
+CALLS.clear()
+r3 = sp._comment_step(1)
+check(r3.get("skipped") == "rate_limited" and CALLS == [],
+      "本轮撞 429 → 让路给 post 拉取 (零 API 调用)")
+
+
+def _boom(*a, **k):
+    raise RuntimeError("db down")
+
+
+sp.refresh_stale_comments = _boom
+sp._TICK_SEQ = sp.REFRESH_COMMENTS_EVERY_TICKS - 1
+try:
+    r4 = sp._comment_step(0)
+    check("err" in r4, "刷新异常被吞成 err (不冒泡进 tick): %s" % r4.get("err"))
+except Exception as e:  # noqa: BLE001
+    check(False, "不得抛出: %r" % e)
+
+print("\n[J] 接续性: tick_once 里评论步在 post 拉取**之后** (同一函数)")
+src_tick = inspect.getsource(sp.tick_once)
+check("_comment_step(n_rl_hit)" in src_tick, "tick_once 调用了评论步")
+check(src_tick.index("_comment_step(n_rl_hit)") > src_tick.index("retired = _finalize_paused()"),
+      "评论步位于 post 拉取循环之后 (严格接续, 非并行)")
+check("Thread" not in src_tick, "tick_once 内无线程 (不引入并行)")
 
 print("\n%s (%d 项失败)" % ("全部通过" if not FAILS else "失败: " + "; ".join(FAILS), len(FAILS)))
 sys.exit(1 if FAILS else 0)

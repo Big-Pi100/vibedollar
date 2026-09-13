@@ -380,10 +380,13 @@ def run_bulk_pull_once(sub: str | None = None) -> dict:
 # owner 定调: "评论与帖子无需考察对应, 都是独立线索" + "评论搜索也应该和帖子
 # 一样, 用 sub 做锚点" → 锚点 = 订阅清单(active) ∪ 池内(sub_monitor active);
 # 按 comment_store 该 sub 最新 fetched_at 判陈旧, 只重拉陈旧的。
-REFRESH_COMMENTS_MAX_SUBS = 60     # 每轮刷新上限 (锚点 207 → 约 3.4 天轮一遍)
+REFRESH_COMMENTS_MAX_SUBS = 60     # 单次 CLI/脚本调用上限 (锚点 207 → 约 3.4 天轮一遍)
+REFRESH_COMMENTS_EVERY_TICKS = 20  # tick 内节奏: 每 N 轮刷一批 (≈20 分钟)
+REFRESH_COMMENTS_PER_STEP = 1      # 每批刷新几个 sub (≈72/天 → 207 锚点约 2.9 天轮一遍)
 REFRESH_COMMENTS_STALE_DAYS = 3    # 陈旧阈值 (天)
 REFRESH_COMMENTS_DAYS = 7          # 拉取窗口 (与帖子浅层窗口同口径)
 REFRESH_COMMENTS_CAP = 3000        # 每 sub 条数上限 (与 SHALLOW_KEEP_TOP 同口径)
+_TICK_SEQ = 0                      # 进程内 tick 计数 (评论刷新节奏)
 
 
 def comment_anchor_subs() -> list[str]:
@@ -483,6 +486,40 @@ def refresh_stale_comments(max_subs: int = REFRESH_COMMENTS_MAX_SUBS,
         except Exception as e:  # noqa: BLE001 — 单 sub 失败不影响其余
             res["errs"].append({"sub": s, "err": str(e)[:100]})
     return res
+
+
+def comment_refresh_due(tick_seq: int) -> bool:
+    """该 tick 是否轮到刷评论 (纯函数, 便于单测)。"""
+    return (REFRESH_COMMENTS_EVERY_TICKS > 0
+            and tick_seq % REFRESH_COMMENTS_EVERY_TICKS == 0)
+
+
+def _comment_step(rl_hit: int) -> dict:
+    """① 评论锚点刷新的 **tick 内接续步** — 在 post 拉取之后、同一线程执行。
+
+    2026-09-13 (owner 追问"C2 的 post 拉取和 comment 拉取是接续还是并行? 别按下
+    葫芦起了瓢"): `scheduler_loop` 是**单线程 while 循环** (pull 60s / pipeline
+    30min / reserve 8h / daily 24h **全部内联**) → 评论刷新**绝不能放 daily 跑长批**
+    (60 个 sub 会把 post 拉取与 30min 管线一起卡住 30-60 分钟)。
+    改为: 每 REFRESH_COMMENTS_EVERY_TICKS 轮刷 REFRESH_COMMENTS_PER_STEP 个陈旧
+    sub —— 与 post 拉取**严格接续**(同轮内先 post 后 comment), 共用 429 退避信号;
+    本轮撞过 429 (`rl_hit`) 则跳过 (让路给 post 拉取); 单次仅 1 个 sub (≈10-30s),
+    不改变 tick 的 60s 节奏量级。CLI `--refresh-comments` 仍可一次性大批补跑
+    (独立进程, 与调度互不阻塞)。
+    """
+    global _TICK_SEQ
+    _TICK_SEQ += 1
+    if rl_hit:
+        return {"skipped": "rate_limited", "tick": _TICK_SEQ}
+    if not comment_refresh_due(_TICK_SEQ):
+        return {"skipped": "not_due", "tick": _TICK_SEQ}
+    try:
+        r = refresh_stale_comments(max_subs=REFRESH_COMMENTS_PER_STEP)
+        return {"tick": _TICK_SEQ, "refreshed": r.get("refreshed") or [],
+                "n_comments": r.get("n_comments", 0), "stale": r.get("stale", 0),
+                "rl_hit": r.get("rl_hit", 0), "errs": len(r.get("errs") or [])}
+    except Exception as e:  # noqa: BLE001 — 评论刷新失败绝不影响 post 拉取
+        return {"tick": _TICK_SEQ, "err": str(e)[:100]}
 
 
 def pause_sub(sub: str, reason: str) -> None:
@@ -893,12 +930,15 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
     elif pulled:
         _RL_STREAK = 0
         _RL_UNTIL = 0.0
+    # ── ① 评论锚点刷新: 接续在 post 拉取之后 (同线程, 不同时) — 见 _comment_step ──
+    _cref = _comment_step(n_rl_hit)
     return {"pulled": pulled, "paused": paused, "errors": errors,
             "retired": retired, "ts": now_str,
             "prioritized": n_prioritized, "batch": batch,
             "rate_limited": bool(n_rl_hit), "rl_streak": _RL_STREAK,
             "next_tick_in": int(max(0.0, _RL_UNTIL - time.time())),
             "rl_warn": _RL_STREAK >= RL_WARN_STREAK,
+            "comment_refresh": _cref,
             "tier_hot": sum(1 for r in rows if _vtier.get(str(r[0]).lower()) == 2),
             "tier_warm": sum(1 for r in rows if _vtier.get(str(r[0]).lower()) == 1),
             "tier_tail": sum(1 for r in rows if _vtier.get(str(r[0]).lower(), 0) == 0)}

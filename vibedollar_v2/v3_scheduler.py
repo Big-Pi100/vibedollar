@@ -422,20 +422,20 @@ def run_daily(cfg) -> dict:
                   f"comment_store={n_comm}")
     except Exception as _ce:  # noqa: BLE001 — 清理失败不影响 daily
         print(f"[v3-scheduler] daily: 清理跳过 ({str(_ce)[:60]})")
-    # -3.4c. ① sub 锚点评论刷新 (2026-09-13 owner 定调: "评论与帖子无需考察
-    # 对应, 都是独立线索" + "评论搜索也应该和帖子一样, 用 sub 做锚点")。
-    # 原缺口: enqueue_bulk_pull 对**已在池** sub 直接跳过 → 只有新加 sub 才有
-    # 新评论; 线上 comment_store 最后写入停在 2026-09-10 (锚点 207 个里 152 个
-    # 陈旧 >3 天 / 50 个从未有评论)。每轮 ≤60 sub → 约 3.4 天轮一遍全集。
+    # -3.4c. ① 评论锚点刷新 —— **已改由 tick 内接续执行** (sub_pull._comment_step,
+    # 每 20 轮 1 个 sub, 与 post 拉取同线程前后执行)。
+    # 为什么不放 daily: scheduler_loop 是**单线程** while 循环 (pull 60s /
+    # pipeline 30min / daily 24h 全内联) — 在 daily 里跑 60 个 sub 的评论拉取会把
+    # post 拉取与管线一起卡住 30-60 分钟 (owner 2026-09-13 追问"接续还是并行?
+    # 别按下葫芦起了瓢" → 改为接续)。这里只做每日体检打点 (dry_run — 只查不拉)。
     try:
         from vibedollar_v2.pipeline import sub_pull as _sp
-        _rc = _sp.refresh_stale_comments()
-        print(f"[v3-scheduler] daily: 评论刷新 {len(_rc.get('refreshed') or [])} sub / "
-              f"新增 {_rc.get('n_comments', 0)} 条 (锚点 {_rc.get('anchors')} "
-              f"陈旧 {_rc.get('stale')} 限流中断 {_rc.get('rl_hit', 0)} "
-              f"错误 {len(_rc.get('errs') or [])})")
-    except Exception as _rce:  # noqa: BLE001 — 评论刷新失败不影响 daily
-        print(f"[v3-scheduler] daily: 评论刷新跳过 ({str(_rce)[:60]})")
+        _rc = _sp.refresh_stale_comments(dry_run=True)
+        print(f"[v3-scheduler] daily: 评论锚点体检 锚点 {_rc.get('anchors')} "
+              f"陈旧 {_rc.get('stale')} (tick 内每 {_sp.REFRESH_COMMENTS_EVERY_TICKS} "
+              f"轮刷 {_sp.REFRESH_COMMENTS_PER_STEP} 个)")
+    except Exception as _rce:  # noqa: BLE001 — 体检失败不影响 daily
+        print(f"[v3-scheduler] daily: 评论锚点体检跳过 ({str(_rce)[:60]})")
     # -3.5. FTS 每日重建 (2026-08-20 Review E2: 覆盖崩溃窗口 FTS 缺行)
     try:
         from vibedollar_v2.pipeline import post_store
@@ -804,6 +804,15 @@ def scheduler_loop():
             for s in r.get("retired", []):
                 run_log.log("pull_sub", False, product=s,
                             detail="retired", err="7d observe")
+            # ① 评论锚点刷新 (tick 内接续步) 的打点 — 每 20 轮 1 个 sub
+            _cr = r.get("comment_refresh") or {}
+            if _cr.get("refreshed"):
+                run_log.log("comment_refresh", True,
+                            " ".join(f"{s}(+{_cr.get('n_comments', 0)})"
+                                     for s in _cr["refreshed"])
+                            + f" stale={_cr.get('stale')} errs={_cr.get('errs', 0)}")
+            elif _cr.get("err"):
+                run_log.log("comment_refresh", False, "tick_step", _cr["err"])
         except Exception as e:  # noqa: BLE001
             run_log.log("pull", False, "tick_once", str(e)[:200])
         now = time.time()
