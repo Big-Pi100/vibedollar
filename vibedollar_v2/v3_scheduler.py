@@ -60,6 +60,8 @@ except Exception as _m_err:  # noqa: BLE001 — 邮件模块缺失不阻断调�
 PIPELINE_INTERVAL = 1800     # 产品侧匹配打分 30min
 DAILY_INTERVAL = 86400       # 换血/承诺 每日
 RESERVE_INTERVAL = 8 * 3600  # 2026-09-03: 双轨储备名单巡检 8h (用户定稿)
+RUN_LOG_KEEP_DAYS = 30       # 2026-09-13 (owner 定调 ①): run_log 日清保留天数
+                             # (纯观测日志; 巡检只读每 event 最新一条 — 30 天够回溯)
 DISCOVERY_LIMIT = 2          # 2026-09-03 (B3): 每轮发现订阅数上限 (LLM ~45s/订阅
                              # + 补拉 — 防 Arctic/LLM 风暴 — 存量多轮消化)
 COMMENT_BATCH = 10           # 2026-09-03 (评论线索恢复): 每轮富集帖数上限
@@ -357,6 +359,33 @@ def check_lead_notifications() -> dict:
         c.close()
 
 
+def prune_run_log(days: int = RUN_LOG_KEEP_DAYS) -> int:
+    """run_log 日清 (2026-09-13 owner 定调 ①): 删 `ts < now-days` 的行, 返回删除数。
+
+    原实现**从不清理** → 实测 15.9 万行 / 54 MB, 按 ~7k 行/天 → 一年约 250 万行 /
+    900 MB。run_log 是**纯观测日志** (巡检只读每个 event 的最新一条), 30 天足够回溯。
+    分批删 (每批 2 万, 上限 30 批 = 60 万行/次) —— 与清理同款"不长时间占锁"纪律,
+    且可被 CLI/巡检单独调用验证。
+    """
+    cut = time.strftime("%Y-%m-%d %H:%M:%S",
+                        time.localtime(time.time() - int(days) * 86400))
+    n = 0
+    c = db_conn()
+    try:
+        for _ in range(30):
+            cur = c.execute(
+                "DELETE FROM run_log WHERE id IN "
+                "(SELECT id FROM run_log WHERE ts < ? LIMIT 20000)", (cut,))
+            k = int(getattr(cur, "rowcount", 0) or 0)
+            c.commit()
+            n += k
+            if k < 20000:
+                break
+    finally:
+        c.close()
+    return n
+
+
 def run_daily(cfg) -> dict:
     """每日: 邮件通知 + 回灌消费(只聚合 avg_score) + 清理 + FTS 重建 + 词池恢复
     + 承诺检查报告。自动词表决策 (rollback/行业 retire/F2/F3/decide/扩词) 已全
@@ -436,6 +465,13 @@ def run_daily(cfg) -> dict:
               f"轮刷 {_sp.REFRESH_COMMENTS_PER_STEP} 个)")
     except Exception as _rce:  # noqa: BLE001 — 体检失败不影响 daily
         print(f"[v3-scheduler] daily: 评论锚点体检跳过 ({str(_rce)[:60]})")
+    # -3.4d. run_log 日清 (2026-09-13 owner 定调 ①): 保留 RUN_LOG_KEEP_DAYS 天。
+    try:
+        _n = prune_run_log()
+        print(f"[v3-scheduler] daily: run_log 清理 {_n} 行 "
+              f"(保留 {RUN_LOG_KEEP_DAYS} 天)")
+    except Exception as _rle:  # noqa: BLE001 — 日志清理失败不影响 daily
+        print(f"[v3-scheduler] daily: run_log 清理跳过 ({str(_rle)[:60]})")
     # -3.5. FTS 每日重建 (2026-08-20 Review E2: 覆盖崩溃窗口 FTS 缺行)
     try:
         from vibedollar_v2.pipeline import post_store
