@@ -422,6 +422,20 @@ def run_daily(cfg) -> dict:
                   f"comment_store={n_comm}")
     except Exception as _ce:  # noqa: BLE001 — 清理失败不影响 daily
         print(f"[v3-scheduler] daily: 清理跳过 ({str(_ce)[:60]})")
+    # -3.4c. ① sub 锚点评论刷新 (2026-09-13 owner 定调: "评论与帖子无需考察
+    # 对应, 都是独立线索" + "评论搜索也应该和帖子一样, 用 sub 做锚点")。
+    # 原缺口: enqueue_bulk_pull 对**已在池** sub 直接跳过 → 只有新加 sub 才有
+    # 新评论; 线上 comment_store 最后写入停在 2026-09-10 (锚点 207 个里 152 个
+    # 陈旧 >3 天 / 50 个从未有评论)。每轮 ≤60 sub → 约 3.4 天轮一遍全集。
+    try:
+        from vibedollar_v2.pipeline import sub_pull as _sp
+        _rc = _sp.refresh_stale_comments()
+        print(f"[v3-scheduler] daily: 评论刷新 {len(_rc.get('refreshed') or [])} sub / "
+              f"新增 {_rc.get('n_comments', 0)} 条 (锚点 {_rc.get('anchors')} "
+              f"陈旧 {_rc.get('stale')} 限流中断 {_rc.get('rl_hit', 0)} "
+              f"错误 {len(_rc.get('errs') or [])})")
+    except Exception as _rce:  # noqa: BLE001 — 评论刷新失败不影响 daily
+        print(f"[v3-scheduler] daily: 评论刷新跳过 ({str(_rce)[:60]})")
     # -3.5. FTS 每日重建 (2026-08-20 Review E2: 覆盖崩溃窗口 FTS 缺行)
     try:
         from vibedollar_v2.pipeline import post_store

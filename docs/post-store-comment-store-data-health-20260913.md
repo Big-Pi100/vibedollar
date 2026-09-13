@@ -155,7 +155,7 @@ post_store 行数在物化期间持续增长（写入不受影响）
 
 | # | 事项 | 说明 / 建议 |
 |---|---|---|
-| 1 | **comment_store 语料停增** | 最后写入 09-10 18:24，近 3 天仅 575 条。根因：`enqueue_bulk_pull` 对**已在池**的 sub 直接跳过 → 只有新加 sub 才有新评论。修法 = 已批准的**① sub 锚点评论刷新**（订阅清单里的 sub 按陈旧度重拉评论） |
+| 1 | ~~comment_store 语料停增~~ | **已做（见 §7）**：`sub_pull.refresh_stale_comments()` = sub 锚点刷新，已上线。根因是 `enqueue_bulk_pull` 对**已在池**的 sub 直接跳过 |
 | 2 | ~~物化仍慢（12 分钟）~~ | **已修**：`NOT IN` → `NOT EXISTS` 反连接（代价 1295 亿 → 71.6 万，见 §2）。残余成本仅剩窗口排序本身（同 sub 110 万行） |
 | 3 | 评论 → 帖孤儿 3,357 行 | 两库保留窗不一致（帖 7 天/90 天 vs 评论 90 天）。评论匹配用 sub 锚点不受影响，但"评论看上下文"会取不到原帖 |
 | 4 | `LOWER(sub)=?` 无函数索引 | `sub_pull.py:202/205` 的 `COUNT(*) ... WHERE LOWER(sub)=?` 是全表扫（seq_scan 160 万+ 的来源之一）。建议加 `post_store(LOWER(sub), created_utc)` / `comment_store(LOWER(sub))` 函数索引（需 `CREATE INDEX CONCURRENTLY`，安静窗口做） |
@@ -175,3 +175,43 @@ post_store 行数在物化期间持续增长（写入不受影响）
 | internal_api / ops-server / vibedollar-creem | 12:00 前后重启 → 不再有持旧代码的长命进程 |
 | 旧 `backfill_sub_catalog`（跑了 5h20m，一直被锁堵） | 已 kill；supervisor 已起新进程（新代码，不再发 DDL） |
 | 单条大 DELETE / 旧形态孤儿物化 | 均已 `pg_terminate_backend` 终止（客户端已死 → 跑完也无法提交） |
+
+## 7. ① sub 锚点评论刷新（评论语料保活，已上线）
+
+**背景**：`enqueue_bulk_pull` 对**已在池**的 sub 直接跳过（`reason=in_pool`）→ 只有新加
+sub 才有新评论；线上 `comment_store` 最后写入停在 **2026-09-10 18:24**，207 个锚点里
+**152 个陈旧 >3 天 / 50 个从未有评论** → 评论线索枯竭。
+
+**owner 定调（2026-09-13）**：「评论与帖子无需考察对应，对我们来说都是独立线索」
+「评论搜索也应该和帖子一样，用 sub 做锚点」→ 新增 `sub_pull.refresh_stale_comments()`：
+
+- **锚点** = `product_sub_list`(active 订阅) ∪ `sub_monitor`(active 池内)，归一化去重
+  = **207 个**；
+- **陈旧判定** = 该 sub 在 `comment_store` 的最新 `fetched_at` < now-3d（从未拉过 = 最陈旧）；
+- **优先级** = 从未拉过 → 最久未拉；
+- **每轮上限** `REFRESH_COMMENTS_MAX_SUBS=60` → 207 锚点约 **3.4 天轮一遍**；
+- **拉取** = `fetch_subreddit_comments_roll(sub, days=7, cap=3000)`
+  → `post_store.upsert_comments`（按 comment_id 幂等）；
+- **守卫** = 撞 429（`provider._RATE_LIMITED` 变化）立即收尾整轮 / `source_circuit` open
+  直接停 / 单 sub 异常隔离不影响其余；
+- **入口** = 调度器 `run_daily` 的 `-3.4c` 步骤（每日一轮）+ CLI
+  `python -m vibedollar_v2.pipeline.sub_pull --refresh-comments
+  [--max-subs N] [--stale-days N] [--days N] [--sub NAME] [--dry-run]`。
+
+**验证（2026-09-13 12:36，线上）**：
+
+```
+dry-run  : anchors=207 stale=202 picked=60 skipped_fresh=5
+真跑 3 个 : refreshed=[agency, appideas, army]  n_comments=3495  errs=0
+comment_store: 50016 → 53511 行
+最后写入   : 2026-09-10 18:24 → 2026-09-13 12:36
+```
+（日志里的 `ArcticShift HTTP 422 (瞬时)` 是 provider 自身重试告警，最终 `errs=[]` 全成功。）
+
+白盒测试 `_tools/test_comment_refresh.py`：陈旧判定 / 优先级 / 每轮上限 / 429 中断 /
+熔断 / 异常隔离 / dry-run / 入库载荷 / 锚点 SQL 形状 — 全绿。
+
+**新评论如何变成线索**：`comment_store` 的匹配水位是 `matched_at=''`，
+30min 管线轮（`run_product_pipeline`）自然接管新行 → 无需在刷新里显式触发匹配。
+
+*（另：部署后另起一轮 `--max-subs 60` 后台补跑，把停更 3 天的语料一次性追回。）*

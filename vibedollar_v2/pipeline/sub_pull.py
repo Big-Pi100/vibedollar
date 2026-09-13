@@ -373,6 +373,118 @@ def run_bulk_pull_once(sub: str | None = None) -> dict:
     return res
 
 
+# ── ① sub 锚点评论刷新 (2026-09-13 owner 定调) ─────────────────────────────
+# 背景: enqueue_bulk_pull 对**已在池**的 sub 直接跳过 (reason=in_pool) → 只有
+# 新加 sub 才有新评论; 线上 comment_store 最后写入停在 2026-09-10 18:24,
+# 207 个锚点里 152 个陈旧 >3 天 / 50 个从未有评论 → 评论线索枯竭。
+# owner 定调: "评论与帖子无需考察对应, 都是独立线索" + "评论搜索也应该和帖子
+# 一样, 用 sub 做锚点" → 锚点 = 订阅清单(active) ∪ 池内(sub_monitor active);
+# 按 comment_store 该 sub 最新 fetched_at 判陈旧, 只重拉陈旧的。
+REFRESH_COMMENTS_MAX_SUBS = 60     # 每轮刷新上限 (锚点 207 → 约 3.4 天轮一遍)
+REFRESH_COMMENTS_STALE_DAYS = 3    # 陈旧阈值 (天)
+REFRESH_COMMENTS_DAYS = 7          # 拉取窗口 (与帖子浅层窗口同口径)
+REFRESH_COMMENTS_CAP = 3000        # 每 sub 条数上限 (与 SHALLOW_KEEP_TOP 同口径)
+
+
+def comment_anchor_subs() -> list[str]:
+    """评论刷新锚点 (小写去重): 订阅清单(active) ∪ 池内(sub_monitor active)。"""
+    c = _conn()
+    try:
+        rows = c.execute(
+            "SELECT DISTINCT lower(psl.sub) AS s FROM product_sub_list psl "
+            "JOIN product_subs ps ON ps.id = psl.sub_id WHERE ps.status='active' "
+            "UNION SELECT lower(sub) FROM sub_monitor WHERE status='active'"
+        ).fetchall()
+        return sorted({str(r[0]).strip().lower() for r in rows if r and r[0]})
+    except Exception:  # noqa: BLE001 — 表缺失/不兼容 → 空锚点 (不误删任何东西)
+        return []
+    finally:
+        c.close()
+
+
+def _comment_last_fetch(subs: list[str]) -> dict[str, str]:
+    """{sub: comment_store 最新 fetched_at} (空串 = 从未拉过)。"""
+    out = {s: "" for s in subs}
+    if not subs:
+        return out
+    c = _conn()
+    try:
+        marks = ",".join("?" * len(subs))
+        for r in c.execute(
+                f"SELECT lower(sub) AS s, MAX(fetched_at) FROM comment_store "
+                f"WHERE lower(sub) IN ({marks}) GROUP BY 1", tuple(subs)).fetchall():
+            out[str(r[0]).strip().lower()] = str(r[1] or "")
+    except Exception:  # noqa: BLE001 — 读不到就当"从未拉过"(会重拉, 不会漏)
+        pass
+    finally:
+        c.close()
+    return out
+
+
+def refresh_stale_comments(max_subs: int = REFRESH_COMMENTS_MAX_SUBS,
+                           stale_days: int = REFRESH_COMMENTS_STALE_DAYS,
+                           days: int = REFRESH_COMMENTS_DAYS,
+                           cap: int = REFRESH_COMMENTS_CAP,
+                           subs: list[str] | None = None,
+                           dry_run: bool = False) -> dict:
+    """按 sub 锚点刷新陈旧评论 (① 评论语料保活)。
+
+    选锚 → 判陈旧 (该 sub comment_store 最新 fetched_at < now - stale_days) →
+    **从未拉过的最优先, 其次最久未拉** → fetch_subreddit_comments_roll →
+    post_store.upsert_comments (按 comment_id 幂等)。
+
+    边界: 每轮 ≤max_subs; 撞 429 (provider._RATE_LIMITED 变化) 立即收尾;
+    source_circuit open 直接停; 单 sub 异常不影响其余。
+    新评论的订阅匹配由 30min 管线轮自然接管 (matched_at='' 水位)。
+    返回 {anchors, stale, picked, refreshed, n_comments, skipped_fresh, errs, rl_hit}
+    """
+    from vibedollar_v2.pipeline import post_store
+    from vibedollar_v2.pipeline.providers import arctic_shift_provider as _asp
+    all_subs = sorted({str(s).strip().lower()
+                       for s in (subs if subs is not None else comment_anchor_subs()) if s})
+    last = _comment_last_fetch(all_subs)
+    cutoff = time.strftime(
+        "%Y-%m-%d %H:%M:%S",
+        time.localtime(time.time() - max(1, int(stale_days)) * 86400))
+    stale = [s for s in all_subs if not last.get(s) or last[s] < cutoff]
+    stale.sort(key=lambda s: (last.get(s) or "", s))   # 空串(从未拉)排最前 → 其次最久
+    picked = stale[:max(0, int(max_subs))]
+    res = {"anchors": len(all_subs), "stale": len(stale), "picked": len(picked),
+           "refreshed": [], "n_comments": 0,
+           "skipped_fresh": len(all_subs) - len(stale),
+           "errs": [], "rl_hit": 0, "dry_run": bool(dry_run)}
+    if dry_run or not picked:
+        res["next"] = picked[:10]
+        return res
+    rl_at_start = float(getattr(_asp, "_RATE_LIMITED", 0.0) or 0.0)
+    provider = None
+    for s in picked:
+        # C3 同款守卫: 上一个 sub 撞 429 → 立即结束整轮 (不 mark failed)
+        if float(getattr(_asp, "_RATE_LIMITED", 0.0) or 0.0) > rl_at_start:
+            res["rl_hit"] = 1
+            res["errs"].append({"sub": s, "err": "rate limited (429) — 本轮停止"})
+            break
+        try:
+            from vibedollar_v2.pipeline.monitoring import circuit_state
+            if circuit_state("arctic_shift")["skip"]:
+                res["errs"].append({"sub": s, "err": "circuit open (skip)"})
+                break
+        except Exception:  # noqa: BLE001 — 健康模块不可用不阻塞刷新
+            pass
+        if provider is None:
+            from vibedollar_v2.pipeline.providers.arctic_shift_provider import (
+                ArcticShiftProvider)
+            provider = ArcticShiftProvider()
+        try:
+            cr = provider.fetch_subreddit_comments_roll(s, days=days, cap=cap)
+            n = post_store.upsert_comments(cr.get("comments") or [])
+            res["refreshed"].append(s)
+            res["n_comments"] += int(n or 0)
+        except Exception as e:  # noqa: BLE001 — 单 sub 失败不影响其余
+            res["errs"].append({"sub": s, "err": str(e)[:100]})
+    return res
+
+
 def pause_sub(sub: str, reason: str) -> None:
     """paused: 停拉 (sub_pull_state 保留, 观察期)。"""
     c = _conn()
@@ -1061,5 +1173,29 @@ if __name__ == "__main__":
         print(json.dumps(tick_once(), ensure_ascii=False, indent=1))
     elif "--daemon" in sys.argv:
         scheduler_loop()
+    elif "--refresh-comments" in sys.argv:
+        # ① sub 锚点评论刷新: --max-subs N --stale-days N --days N --sub NAME --dry-run
+        def _iarg(_name, _default):
+            if _name in sys.argv:
+                try:
+                    return int(sys.argv[sys.argv.index(_name) + 1])
+                except Exception:  # noqa: BLE001
+                    return _default
+            return _default
+
+        _subs = None
+        if "--sub" in sys.argv:
+            try:
+                _subs = [sys.argv[sys.argv.index("--sub") + 1]]
+            except Exception:  # noqa: BLE001
+                _subs = None
+        _r = refresh_stale_comments(
+            max_subs=_iarg("--max-subs", REFRESH_COMMENTS_MAX_SUBS),
+            stale_days=_iarg("--stale-days", REFRESH_COMMENTS_STALE_DAYS),
+            days=_iarg("--days", REFRESH_COMMENTS_DAYS),
+            subs=_subs, dry_run="--dry-run" in sys.argv)
+        print(json.dumps(_r, ensure_ascii=False, indent=1))
     else:
-        print("用法: --once 单次调度 / --daemon 常驻循环")
+        print("用法: --once 单次调度 / --daemon 常驻循环 / "
+              "--refresh-comments [--max-subs N] [--stale-days N] [--days N] "
+              "[--sub NAME] [--dry-run]")
