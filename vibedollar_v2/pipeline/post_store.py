@@ -120,6 +120,13 @@ def _pg_ensure_schema(c) -> bool:
     if not _pg_index_exists(c, "idx_comment_post_id"):
         ok &= _pg_try_ddl(c, "CREATE INDEX IF NOT EXISTS idx_comment_post_id "
                              "ON comment_store(post_id)", "idx_comment_post_id")
+    # comment_store.created_utc — 2026-09-13 (P2 深度口径): 评论真实时间。
+    # provider 一直返回 created_utc, 但 upsert_comments 从未落库 → 无法判断
+    # "这个 sub 的评论覆盖到多久以前" → P2 只能用条数口径 (会把已存前缀当缺口,
+    # 反复拉重复行)。存量行 created_utc=0 = 未知 (会被深度口径视为"未覆盖"→ 重拉一次)。
+    if not _pg_column_exists(c, "comment_store", "created_utc"):
+        ok &= _pg_try_ddl(c, "ALTER TABLE comment_store ADD COLUMN IF NOT EXISTS "
+                             "created_utc BIGINT DEFAULT 0", "comment_store.created_utc")
     return ok
 
 
@@ -190,7 +197,8 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
         body TEXT DEFAULT '',
         url TEXT DEFAULT '',
         score INTEGER DEFAULT 0,
-        fetched_at TEXT)""")
+        fetched_at TEXT,
+        created_utc BIGINT DEFAULT 0)""")   # 2026-09-13: 评论真实时间 (深度口径用)
     # 2026-09-03 双轨储备 (用户定稿 — post-store-expansion-design §5.6):
     # sub_reserve — 每 sub 储备层 (7 天浅 = 热度; 90 天深 = 命中≥3+帖量≥500)
     # cleanup_expired 按 tier 分窗口删 — 8h 巡检动态升降 (见 reserve_sync)
@@ -1080,11 +1088,13 @@ def upsert_comments(comments: list[dict]) -> int:
             post_id = link_id[3:] if link_id.startswith("t3_") else link_id
             cur = c.execute(
                 "INSERT OR IGNORE INTO comment_store "
-                "(comment_id, post_id, sub, author, body, url, score, fetched_at) "
-                "VALUES (?,?,?,?,?,?,?,?)",
+                "(comment_id, post_id, sub, author, body, url, score, created_utc, "
+                " fetched_at) VALUES (?,?,?,?,?,?,?,?,?)",
                 (cid, post_id, norm_sub(cm.get("subreddit")),
                  cm.get("author") or "", body, cm.get("permalink") or "",
-                 0, now))
+                 int(cm.get("score") or 0),          # 2026-09-13: 原硬编码 0 (provider 有值)
+                 int(cm.get("created_utc") or 0),    # 2026-09-13: 深度口径所需
+                 now))
             if cur.rowcount:
                 new += 1
                 # 2026-09-03 (评论线索恢复 PG 修复): FTS 双写 SQLite 专用

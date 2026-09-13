@@ -1,0 +1,31 @@
+feat(p2): P2 评论改「深度口径」(按 tier 分) + comment_store.created_utc 落库
+
+owner: "P2② 改成深度口径。20 个已被顶满的 hot sub 是什么？不在现在的队列中吗？
+要单独拉取？"
+
+原缺陷: P2 评论缺口是**条数**口径 (3000-have), 但取货是从最新往回翻的**原始行**
+(cap=缺口) → 对"最新 N 条已在库"的 sub 全落在已存前缀内 → upsert 新增 0 →
+每轮重复永不推进 (实测 bjj have=2953/缺 47 → 只拉 47 行全是 dupes)。
+
+改动:
+1. comment_store.created_utc (post_store.py): provider 一直返回评论 created_utc/
+   score 但 upsert_comments 从未落库 (score 还硬编码 0) → 无法判断"覆盖到多久以前"。
+   建表 + _pg_ensure_schema 守卫补列 (存量=0 视为未覆盖) + upsert 写 score/created_utc。
+   实证: 刷 pchelp → created_utc>0 行 0 → 297。
+2. shallow_pool_sweep.plan() 按 tier 分口径 (与保留规则一致):
+   deep → 深度口径 (保留本就 90 天): 目标=覆盖到 now-days (min(created_utc) 判断),
+          未覆盖则按原始行取货 (DEEP_COMMENT_PAGES=40 页≈4000 行, 足以翻过已存前缀);
+   非 deep (low/high) → 条数口径: 目标仍 3000 (保留=最新 3000), 但取货量改为
+          **已存前缀+缺口** (必须翻过前缀才拿得到更老的行);
+   每 sub 请求上限: depth 用 DEEP_COMMENT_PAGES, count 用 SUB_REQ_CAP(120)。
+
+P2 (tier=hot) 新旧: 137 sub 不变; 请求 6145→7266 (帖 2788→2786 / 评 3357→4480);
+ETA 4.4h→5.19h; 评论口径分布 全 count → count 96 / depth 40。
+(请求数上升是真实的: 旧估算偏低 —— 那些请求只会拉到 dupes、零进展。)
+
+那 20 个 sub 的答复 (见 docs §10.7): 15 low + 4 high + 1 deep(roverpetsitting);
+15/20 在 plan 内但评论通道原本零进展; 另 5 个 (dogadvice/malegrooming/puppy101/
+newtubers/dogs) **不在 sub_catalog** → P2 看不见 (待办: 补登记或 CLI 定向拉)。
+非 deep 的深挖本就无意义 (保留只留最新 3000, 更老会被 cleanup_comments 删)。
+
+测试: _tools/test_p2_depth_plan.py (A–G) 全绿; DDL 守卫测试同步更新为 8 条对象。

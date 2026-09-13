@@ -39,6 +39,11 @@ DEFAULT_SMALL_CAP = 3000
 DEFAULT_HOT_CAP = 3000          # P2 深池目标 (帖) — §3.3
 DEFAULT_COMMENT_CAP = 3000      # P2 评论通道目标
 PAGE = 100
+# 2026-09-13 (owner: "P2② 改成深度口径"): 深池评论通道按 **原始行** 取货 —
+# 原实现 `cap = comment_deficit`(还差多少条) 会落在"已存最新 N 条"的重复窗内
+# → upsert 新增 0 → 每轮重复、永不推进 (实测 bjj have=2953/c_def=47 →
+# 只拉 47 原始行, 全是库内已有的)。改为按 **请求预算** 翻页, 且必须翻过已存前缀。
+DEEP_COMMENT_PAGES = 40        # 深池每 sub 每轮原始行上限 (40 页 ≈ 4000 行)
 SUB_REQ_CAP = 120               # 单 sub 单次运行请求上限 (防大 sub 独占预算)
 
 
@@ -63,7 +68,7 @@ def _target(subscribers: int, posts_90d: int, small_cap: int) -> int:
 
 def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
          limit: int = 0, override_cap: int = 0,
-         comment_cap: int = 0) -> list[dict]:
+         comment_cap: int = 0, days: int = 90) -> list[dict]:
     """算"每个 sub 还差多少"的取货计划 (只读)。
 
     override_cap > 0 → 忽略分档封顶, 一律按该值取目标 (P2 深池: `--cap-hot 3000`)。
@@ -100,6 +105,24 @@ def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
             "WHERE created_at >= ?", (d30,)).fetchall()}
     except Exception:  # noqa: BLE001
         pass
+    # 2026-09-13 深度口径: deep tier 的评论保留是 90 天 (无条数帽) → 值得深挖;
+    # 非 deep (low/high) 的保留是"最新 comment_cap 条"→ 深挖出的更老评论会被
+    # cleanup_comments 删掉 → 仍用条数口径 (与保留规则一致)。
+    deep_subs: set[str] = set()
+    try:
+        deep_subs = {str(r[0]).lower() for r in conn.execute(
+            "SELECT DISTINCT lower(sub) FROM sub_reserve WHERE tier='deep'").fetchall()}
+    except Exception:  # noqa: BLE001
+        pass
+    oldest_utc: dict[str, int] = {}
+    try:
+        for r in conn.execute(
+                "SELECT lower(sub) AS s, MIN(created_utc) FROM comment_store "
+                "WHERE created_utc > 0 GROUP BY 1").fetchall():
+            oldest_utc[str(r[0]).lower()] = int(r[1] or 0)
+    except Exception:  # noqa: BLE001 — 老库无该列 → 视为全部未覆盖 (会重拉一次)
+        oldest_utc = {}
+    _now_ts = int(time.time())
     rows = conn.execute(
         "SELECT display_name, COALESCE(subscribers,0), COALESCE(posts_90d,-1) "
         "FROM sub_catalog WHERE COALESCE(display_name,'') <> ''").fetchall()
@@ -116,19 +139,41 @@ def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
             continue
         cur = have.get(key, 0)
         p_def = max(0, tgt - cur)
-        c_def = 0
+        have_n = have_c.get(key, 0)
+        c_def = 0        # 条数口径缺口 (非 deep 用; 也是报告口径)
+        c_req = 0
+        c_raw = 0        # **原始行** 取货上限 (0 = 不拉评论) — 见 DEEP_COMMENT_PAGES 注释
+        c_mode = ""
         if comment_cap > 0:
-            c_def = max(0, int(comment_cap) - have_c.get(key, 0))
-        if p_def <= 0 and c_def <= 0:
+            if key in deep_subs:
+                # 深度口径 (2026-09-13 owner 定调): 覆盖到 now - days 才算够。
+                # created_utc=0 (存量行/未落库) 一律视为"未覆盖" → 重拉一次建立深度。
+                _cut = _now_ts - int(days) * 86400
+                _old = int(oldest_utc.get(key) or 0)
+                if have_n == 0 or _old == 0 or _old > _cut:
+                    c_mode = "depth"
+                    c_raw = DEEP_COMMENT_PAGES * PAGE
+                    c_req = DEEP_COMMENT_PAGES
+            else:
+                # 非 deep (low/high): 保留规则 = 最新 comment_cap 条 → 条数口径。
+                # **原始行 = 已存前缀 + 缺口**: 取货从最新往回翻, 只取"缺口"行会
+                # 全落在已存前缀内 (bjj have=2953/缺 47 → 47 行全是 dupes →
+                # 新增 0 永不推进); 必须翻过前缀才能拿到更老的那 47 条。
+                c_def = max(0, int(comment_cap) - have_n)
+                c_raw = (have_n + c_def) if c_def else 0
+                c_req = min(SUB_REQ_CAP, (c_raw + PAGE - 1) // PAGE) if c_raw else 0
+                c_mode = "count" if c_def else ""
+        if p_def <= 0 and c_raw <= 0:
             continue
         p_req = min(SUB_REQ_CAP, (p_def + PAGE - 1) // PAGE) if p_def else 0
-        c_req = min(SUB_REQ_CAP, (c_def + PAGE - 1) // PAGE) if c_def else 0
         out.append({"sub": sub, "tier": t, "subscribers": int(subs_n or 0),
                     "posts_90d": int(p90), "target": tgt, "have": cur,
                     "deficit": p_def, "requests": p_req,
                     "comment_target": int(comment_cap) if comment_cap > 0 else 0,
-                    "comment_have": have_c.get(key, 0), "comment_deficit": c_def,
-                    "comment_requests": c_req, "requests_all": p_req + c_req})
+                    "comment_have": have_n, "comment_deficit": c_def,
+                    "comment_requests": c_req, "comment_raw": c_raw,
+                    "comment_mode": c_mode,
+                    "requests_all": p_req + c_req})
     out.sort(key=lambda x: (-x["tier"], -x["posts_90d"], x["sub"]))
     return out[:limit] if limit else out
 
@@ -170,7 +215,8 @@ def main() -> int:
             print(f"REFUSE: 目标库 {db!r} 不是 vibedollar 库", file=sys.stderr)
             return 2
         pl = plan(conn, small_cap=a.small_cap, tier=a.tier, limit=a.limit,
-                  override_cap=over_cap, comment_cap=(ccap if do_comments else 0))
+                  override_cap=over_cap, comment_cap=(ccap if do_comments else 0),
+                  days=a.days)
     finally:
         conn.close()
 
@@ -199,7 +245,9 @@ def main() -> int:
             print(f"   t{p['tier']} {p['sub'][:26]:<26} subs={p['subscribers']:>7} "
                   f"90d={p['posts_90d']:>6} 帖目标={p['target']:>5} 现有={p['have']:>5} "
                   f"缺={p['deficit']:>5}(req {p['requests']:>2}) "
-                  f"评论缺={p['comment_deficit']:>5}(req {p['comment_requests']:>2})")
+                  f"评论缺={p['comment_deficit']:>5}(req {p['comment_requests']:>2})"
+                  + (f" [{p['comment_mode']} raw={p.get('comment_raw')}]"
+                     if p.get("comment_mode") else ""))
         if not a.apply:
             print("   (dry-run: 不发请求/不写库; 确认后加 --apply)")
 
@@ -227,19 +275,29 @@ def main() -> int:
                 break
             defi = p["deficit"] if kind == "posts" else p["comment_deficit"]
             need = p["requests"] if kind == "posts" else p["comment_requests"]
-            budget = min(a.max_req_per_sub, need, a.max_requests - used)
-            if defi <= 0:
+            if kind == "posts":
+                raw = p["deficit"]
+            else:
+                raw = int(p.get("comment_raw") or p.get("comment_deficit") or 0)
+            if raw <= 0:
+                continue
+            # 深池评论按原始行翻页 → 每 sub 请求上限用 DEEP_COMMENT_PAGES
+            # (原用 max_req_per_sub 会把深挖切成 3 页, 永远翻不过已存前缀)
+            _per_sub = (DEEP_COMMENT_PAGES if p.get("comment_mode") == "depth"
+                        else a.max_req_per_sub)
+            budget = min(_per_sub, need, a.max_requests - used)
+            if budget <= 0:
                 continue
             t0 = time.time()
             try:
                 if kind == "posts":
                     r = prov.fetch_subreddit_posts_roll(p["sub"], days=a.days,
-                                                        cap=min(defi, budget * PAGE))
+                                                        cap=min(raw, budget * PAGE))
                     n_new = post_store.upsert_posts(r.get("posts") or [])
                     n_raw = len(r.get("raw") or [])
                 else:
                     r = prov.fetch_subreddit_comments_roll(p["sub"], days=a.days,
-                                                           cap=min(defi, budget * PAGE))
+                                                           cap=min(raw, budget * PAGE))
                     n_new = post_store.upsert_comments(r.get("comments") or [])
                     n_raw = len(r.get("comments") or [])
             except Exception as e:  # noqa: BLE001

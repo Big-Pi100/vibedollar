@@ -72,7 +72,8 @@ class FakeConn:
         self.rollbacks += 1
 
 
-ALL_COLS = [("post_store", "pid"), ("post_store", "tsv"), ("comment_store", "tsv")]
+ALL_COLS = [("post_store", "pid"), ("post_store", "tsv"), ("comment_store", "tsv"),
+            ("comment_store", "created_utc")]
 ALL_IX = ["idx_post_tsv_gin", "idx_post_sub_utc", "idx_comment_tsv_gin", "idx_comment_post_id"]
 MISSING = [c for _, c in ALL_COLS] + ALL_IX  # 用列名/索引名做 exists 集合元素
 
@@ -91,9 +92,9 @@ c = FakeConn(exists=())
 ok = ps._pg_ensure_schema(c)
 ddl = [s for s in c.sql if s.startswith("ALTER") or s.startswith("CREATE INDEX")]
 check(ok is True, "返回 True")
-check(len(ddl) == 7, "7 条 DDL (实发 %d)" % len(ddl))
-check(len([s for s in c.sql if s.startswith("SET lock_timeout")]) == 7, "每条 DDL 前设 lock_timeout")
-check(len([s for s in c.sql if s.startswith("RESET lock_timeout")]) == 7, "每条 DDL 后 RESET")
+check(len(ddl) == 8, "8 条 DDL (实发 %d)" % len(ddl))
+check(len([s for s in c.sql if s.startswith("SET lock_timeout")]) == 8, "每条 DDL 前设 lock_timeout")
+check(len([s for s in c.sql if s.startswith("RESET lock_timeout")]) == 8, "每条 DDL 后 RESET")
 check("%s" in ddl[0] or "BIGSERIAL" in ddl[0], "pid 列 DDL 正确: %s" % ddl[0][:60])
 check(any("idx_post_sub_utc" in s for s in ddl), "含 idx_post_sub_utc (原事故元凶)")
 check(any("idx_comment_post_id" in s for s in ddl), "含 idx_comment_post_id (同批隐患)")
@@ -112,7 +113,7 @@ c = FakeConn(exists=(), catalog_raises=True)
 try:
     ok = ps._pg_ensure_schema(c)
     check(ok is True, "返回 True (catalog 挂了但 DDL 成功 — 自愈)")
-    check(len([s for s in c.sql if s.startswith("SET lock_timeout")]) == 7,
+    check(len([s for s in c.sql if s.startswith("SET lock_timeout")]) == 8,
           "仍走限时 DDL ×7 (catalog 只用于省锁, 不是硬依赖)")
 except Exception as e:  # noqa: BLE001
     check(False, "不得抛出: %r" % e)
@@ -132,7 +133,7 @@ outside = [i for i in range(len(src))
            if _is_code(i) and ("CREATE INDEX" in src[i] or "ALTER TABLE" in src[i])
            and not (helper_at <= i < helper_end)]
 print("     helper 内 DDL 行: %d; helper 外: %d" % (len(in_helper), len(outside)))
-check(len(in_helper) == 7, "helper 内 7 条 DDL (实 %d)" % len(in_helper))
+check(len(in_helper) == 8, "helper 内 8 条 DDL (实 %d)" % len(in_helper))
 for i in outside:
     ctx = "\n".join(src[max(0, i - 8):i + 1])
     guarded = ("not is_pg()" in ctx) or ("not in cols" in ctx) or ("not in ccols" in ctx)

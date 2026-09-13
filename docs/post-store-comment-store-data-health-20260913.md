@@ -412,16 +412,61 @@ unity3d 2936   dogadvice 2931   skincareaddiction 2916   artificialinteligence 2
 - 实证（14:14）：`antiwork` 8 → **+299**（总 307）、`vent` 7 → **+277**（总 284）
   —— 都是 9 天未刷的陈旧大 sub，旧 cap 本会拉 ~3000 ✓
 
-### 10.6 顺带发现的 P2 小缺陷（既有，非本次引入）——待议
+### 10.6 P2② 已改「深度口径」（owner 2026-09-13："改成深度口径"）
 
-P2 的评论缺口是**条数**口径，但 `fetch_subreddit_comments_roll` 的 `cap` 是**原始行数**
-（从最新往回翻）→ 对"最新 N 条已在库"的 sub，取 `cap = c_def` 拉到的全是**重复行**：
+**原缺陷**：P2 评论缺口是**条数**口径（`3000 − have`），但取货是从最新往回翻的
+**原始行** `cap = 缺口` → 对"最新 N 条已在库"的 sub 全落在已存前缀内 → upsert 新增 0
+→ **每轮重复、永不推进**（实测 `bjj` have=2953/缺口 47 → 只拉 47 行全是 dupes）。
 
-- `wicked_edge` have=3054 → `c_def=0` → **整个评论通道被跳过**（永远不会深挖）；
-- `bjj` have=2953 → `c_def=47` → 每次只拉 47 条原始行（全是库内已有的最新 300 条之内）
-  → **upsert 新增 0 → 每轮重复，永不推进**。
+**改动**（两处，均已上线）：
 
-最小修法（二选一，待定）：① 取货 cap 取 `max(PAGE, c_def)`（强制翻过重复窗进入更老历史）；
-② 改成**深度口径**（看该 sub 最老评论是否早于 90 天窗 → 没到就继续翻）。
-在那之前，那 20 个已顶满的 hot sub 若要有 90 天深度，用
-`--refresh-comments --sub X --days 90 --cap 3000` 定向补（20 sub ≈ 540 请求 ≈ 25 分钟）。
+1. **`comment_store.created_utc`**（`post_store.py`）：provider 一直返回评论的
+   `created_utc`/`score`，但 `upsert_comments` 从未落库（score 还硬编码 0）→ 无法判断
+   "某 sub 的评论覆盖到多久以前"。现：建表 + `_pg_ensure_schema` 守卫补列（存量行=0
+   视为"未覆盖"→ 重拉一次建立深度）+ `upsert_comments` 写入 `score`/`created_utc`。
+   实证：刷新 `pchelp` → `created_utc>0` 行 0 → **297**。
+2. **`shallow_pool_sweep.plan()` 按 tier 分口径**（与保留规则一致）：
+   - **`deep` tier → 深度口径**：保留规则本就是 90 天（无条数帽）→ 目标 = 覆盖到
+     `now − days`（用 `min(created_utc)` 判断）；未覆盖则按 **原始行** 取货
+     （`DEEP_COMMENT_PAGES=40` 页 ≈ 4000 行，**足以翻过已存前缀**）。
+   - **非 deep（low/high）→ 条数口径**：保留规则是"最新 3000 条"→ 目标仍是 3000，
+     但取货量改为 **`已存前缀 + 缺口`**（必须翻过前缀才拿得到更老的行）；
+   - **每 sub 请求上限**：depth 用 `DEEP_COMMENT_PAGES`，count 用 `SUB_REQ_CAP(120)`。
+
+**P2 新旧对比（`tier=hot` dry-run 实测）**：
+
+| | 改前 | 改后 |
+|---|---|---|
+| plan 条数 | 137 | 137 |
+| 请求合计（帖/评） | 6,145（2,788 / 3,357） | **7,266（2,786 / 4,480）** |
+| ETA @1400rph | 4.4 h | 5.19 h |
+| 评论口径分布 | 全部 count | **count 96 / depth 40** |
+
+（请求数上升是**真实**的：旧估算偏低，因为那些请求只会拉到 dupes、零进展。）
+
+那 15 个"被顶满"的 hot sub 现在的口径：14 个 → `count raw=3000 req=30`（真能翻过前缀、
+拿到缺的那些更老行），`roverpetsitting`(deep) → `depth raw=4000 req=40`；
+`wicked_edge`（have 3054 ≥ 3000）→ 评论通道关闭（容量已满，符合保留规则）。
+白盒测试 `_tools/test_p2_depth_plan.py`（A–G 七项：depth/count/已覆盖/已满/存量 0 等）全绿。
+
+### 10.7 那 20 个 hot sub 的结论（owner 问："是什么？不在队列中吗？要单独拉取？"）
+
+**名单与分层**（锚点内近 7 天评论 ≥2500，`总 == 7d` = 历史深度 0）：
+`wicked_edge 3054 / bjj 2953 / handyman 2952 / pcmasterrace 2950 / unity3d 2936 /
+dogadvice 2931 / skincareaddiction 2916 / artificialinteligence 2889 /
+selfimprovement 2881 / malegrooming 2871 / roverpetsitting 2869 / askgaybros 2867 /
+puppy101 2825 / lgbt 2817 / fashionreps 2804 / newtubers 2790 / army 2772 /
+techsupport 2729 / dogs 2689 / vancouver 2682`
+→ **15 个 `low` + 4 个 `high` + 1 个 `deep`(`roverpetsitting`)**。
+
+**在不在 P2 队列**：15/20 在 plan 内（主要为**帖子**补量）；评论通道原来只有
+44–318 条缺口 → 只拉 1 页 dupes、零进展。另 **5 个根本不在 plan 内**
+（`dogadvice / malegrooming / puppy101 / newtubers / dogs`）—— 它们**不在 `sub_catalog`**，
+而 P2 `plan()` 只遍历 `sub_catalog` → P2 永远看不见它们。
+
+**要不要单独拉**：
+- 那 14 个非 deep 的（low/high）：**不需要**额外动作 —— 已由 §10.6 的 count 口径修复覆盖；
+  而且**深挖对它们本就无意义**（保留规则只留最新 3000 条，更老的行会被 `cleanup_comments` 删）。
+- `roverpetsitting`(deep)：**已由 depth 口径自动纳入**（无需单独拉）。
+- **那 5 个不在 `sub_catalog` 的**：P2 看不见 → 要么把它们补进 `sub_catalog`，
+  要么用 CLI 定向拉（`--refresh-comments --sub X --days 90 --cap 3000`）。**待办**。
