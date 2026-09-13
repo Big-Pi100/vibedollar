@@ -268,4 +268,91 @@ pull 打点间隔                  : 61 67 86 63 65 61 … 121(含评论步那�
 ### 8.5 待议（可选加固）
 
 若想把"共用配额"也变成硬保证，可加**跨进程 API 令牌桶**（DB 行或 advisory lock 控制
-全局请求速率）。当前靠各自退避已足够（实测 0 限流中断），是否要加请你定。
+全局请求速率）。当前靠各自退避已足够（实测 0 限流中断）。**owner 2026-09-13 决定：不加。**
+
+## 9. 第二批排查（2026-09-13 下午，owner："排查"）
+
+### 9.1 `LOWER(sub)` 函数索引 —— 已建（实测快 ~40×）
+
+**证据**：`sub_pull.account_daily_ingest` 的真实形态
+`SELECT COUNT(*) FROM post_store WHERE LOWER(sub)=? AND fetched_at LIKE ?`
+→ `Parallel Seq Scan`，**919 ms**，`Rows Removed by Filter: 778,173`×3，
+读 210,847 buffers（≈1.6 GB）。一个账号 N 个 sub 就是 N 秒（且它在每次
+`enqueue_bulk_pull` 都会被调用）。
+
+**处置**（`CREATE INDEX CONCURRENTLY` — 不阻塞读写）：
+
+```sql
+CREATE INDEX CONCURRENTLY idx_post_sub_lower    ON post_store    (lower(sub), fetched_at);  -- 25 MB
+CREATE INDEX CONCURRENTLY idx_comment_sub_lower ON comment_store (lower(sub), fetched_at);  -- 976 kB
+```
+
+| 同一查询 | 建索引前 | 建索引后 |
+|---|---|---|
+| `LOWER(sub)='saas' AND fetched_at LIKE '2026-09-13%'` | Parallel Seq Scan **669–919 ms** | Bitmap Index Scan **18.2 ms** |
+
+两条索引 `indisvalid=true / indisready=true` ✓（无 INVALID 残留）。
+
+### 9.2 `work_mem` —— **查证后不改**（无收益 + 内存本就紧）
+
+同一清理物化 SQL：默认 `work_mem=4MB` → **9.18 s**；`SET work_mem='64MB'` → **9.69 s**。
+→ **瓶颈不是排序落盘**，调大无收益；且机器 7.6 GB 内存当时仅剩 415 MB free
+（40 连接 × 64 MB 反有 OOM 风险）。机器另有 2 vCPU / load 1.8–3.1（CPU 已饱和）。
+**结论：不改。**（清理的真瓶颈已由 §2 的 `NOT IN`→`NOT EXISTS` 解决：12 min → 9–15 s。）
+
+### 9.3 v2 遗留采集死循环 —— 已停（**释放 3 GB 内存**）
+
+**发现**：业务机上积压 **20 个** `pipeline/daily_collect.py`（最久 19 天），
+`vps_collect.sh`（cron 06:00）**无任何单例保护** → 每天起一个新实例。
+它们其实**卡在死循环里持续干活**：
+
+```
+日志 /var/log/vibedollar_collect.log（11.7 MB，仍在增长）
+  补评论批次: +0 (剩余 100 帖)      ← 反复打同一行
+源码 while True: 取 comments<3 的 100 帖 → fetch_post_comments → +0 入库
+      → 条件仍成立 → 永不 break
+/proc/<pid>/io: rchar = 32 TB (19 天)  ← 单进程
+```
+
+- 这些是 **v2 遗留**：写 SQLite `data/posts.db`（v3 grep 确认**完全不消费**），
+  却持续调用 ArcticShift `fetch_post_comments`（隐藏的 API 消费者）。
+- 合计 **RSS 3,072 MB**（20 × 151 MB）。
+
+**处置**：`pkill -f pipeline/daily_collect.py` + 注释 crontab 中的 `vps_collect.sh`
+（备份 `backup/crontab.ubuntu.20260913_134052.bak`，22 行）。
+
+| 指标 | 处置前 | 处置后 |
+|---|---|---|
+| 进程数 / RSS | 20 / **3,072 MB** | 0 / 0 |
+| 内存 free / available | 407 MB / 3,848 MB | **3,170 MB / 6,660 MB** |
+| 采集日志 | 11.7 MB 且持续增长 | 停止增长 |
+
+### 9.4 `mcp_server._init_db` 同类 DDL 守卫 —— 已修（2 处）
+
+审计 45 处 DDL：`_migrate_add_column` / `scoring_feedback` / `lead_pool` 加列 /
+`uq_delivered_log` / `uq_lead_pool_sub_urlhash` **都已有存在性检查**（PRAGMA 或
+`pg_indexes`）。**漏网 2 处**（每次进程启动无条件执行）：
+
+1. `kw_change_log` 的 4 个 `CREATE INDEX IF NOT EXISTS` → 改为先查 `pg_indexes`
+   再建（PG 的 `IF NOT EXISTS` 会先拿表锁再判存在）；
+2. `ALTER TABLE lead_pool ALTER COLUMN comment_id SET DEFAULT ''` → 该 ALTER 拿
+   **ACCESS EXCLUSIVE** 锁，原实现每次启动执行；改为**只在检测到引号污染
+   （`''''`）时**才修（线上现值已是 `''::text` → 恒跳过）。
+
+**验证**：全新进程 `_init_db` **0.27 s**（含解释器启动 1.79 s）；重启后
+`lock_waiters=0`、8769 在听、`pg_conns=10`。
+
+### 9.5 `comment_store` VACUUM —— 已做
+
+`VACUUM (ANALYZE) comment_store` → 死元组 **1,214 → 1**（表另获统计）。
+`post_store` 死元组 9,556（占 0.4%，autovacuum 阈值 20% 会自行处理），不手工 VACUUM。
+
+### 9.6 本批结论
+
+| # | 项 | 结论 |
+|---|---|---|
+| 1 | `LOWER(sub)` 函数索引 | ✅ 已建（919 ms → 18 ms） |
+| 2 | `work_mem` | ✅ 查证**不改**（无收益 + 内存紧） |
+| 3 | v2 僵尸采集 | ✅ 已停（+3 GB 内存，去掉隐藏 API 消费者） |
+| 4 | `mcp_server` DDL 守卫 | ✅ 已修 2 处（init 0.27 s） |
+| 5 | `comment_store` VACUUM | ✅ 已做（死元组 1,214 → 1） |

@@ -383,7 +383,14 @@ def _init_db():
     for _ix, _col in (("idx_kwcl_kw", "kw"), ("idx_kwcl_ts", "ts"),
                       ("idx_kwcl_sub", "sub_id, ts"), ("idx_kwcl_batch", "batch_id")):
         try:
-            conn.execute(f"CREATE INDEX IF NOT EXISTS {_ix} ON kw_change_log({_col})")
+            # 2026-09-13: 先查存在性再建 — PG 的 `CREATE INDEX IF NOT EXISTS`
+            # **先拿表锁再判存在** (对象已存在也照样排队等锁): 表上有长事务时
+            # 会把进程启动卡住 (与当日 post_store 4.5h 停产同族, 见
+            # docs/post-store-lock-incident-and-ddl-guard-20260913.md)。
+            _has = conn.execute(
+                "SELECT 1 FROM pg_indexes WHERE indexname=?", (_ix,)).fetchone()
+            if not _has:
+                conn.execute(f"CREATE INDEX {_ix} ON kw_change_log({_col})")
         except Exception:  # 2026-08-25: PG 抛 psycopg2 异常非 sqlite3 — 宽捕获防逃逸
             pass
     # 2026-09-12: optimize_events 的现役写入方是本文件 vibe_opt_log —— 自持建表
@@ -478,8 +485,17 @@ def _init_db():
     try:
         from vibedollar_v2.pipeline.db import is_pg
         if is_pg():
-            conn.execute("ALTER TABLE lead_pool ALTER COLUMN comment_id "
-                         "SET DEFAULT ''")
+            # 2026-09-13: 先查现值再决定改不改 — `ALTER TABLE ... SET DEFAULT`
+            # 拿 **ACCESS EXCLUSIVE** 锁, 原实现每次进程启动无条件执行 → 只要
+            # lead_pool 上有长事务, 进程启动就卡住 (与当日 post_store 4.5h 停产
+            # 同族)。只在检测到"引号污染"形态 (''''::text) 时才修。
+            _cd = conn.execute(
+                "SELECT column_default FROM information_schema.columns "
+                "WHERE table_name='lead_pool' AND column_name='comment_id'").fetchone()
+            _cur = str(_cd[0]) if _cd and _cd[0] is not None else ""
+            if "''''" in _cur:
+                conn.execute("ALTER TABLE lead_pool ALTER COLUMN comment_id "
+                             "SET DEFAULT ''")
     except Exception:  # noqa: BLE001
         pass
     conn.commit()
