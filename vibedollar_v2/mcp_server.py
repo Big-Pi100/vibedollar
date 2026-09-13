@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
-2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 31 个)。
+2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 34 个)。
 
-工具面 (31 个 — 按职责分组):
+工具面 (34 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -26,7 +26,11 @@
   sub 清单 2:   vibe_sub_list_update (维护订阅 sub 清单 — v2.2 sub 锚点 2026-09-09) /
                   vibe_sub_catalog (候选 sub 查询: A 有货面 + B/C 词法候选 + stock)
   目录面 1:     vibe_sub_search (全量 2.7 万 sub 按名称/简介检索 + 分页 — 2026-09-11 C1)
-  (2026-09-11 计数核对: 32 个 @mcp.tool; 2026-09-12 +vibe_kw_history → 33)
+  触达助手 1:   vibe_sub_safety (sub 安全抽样 — **评论移除率为主参考** + 发帖删帖率参考 +
+                  AutoMod 单列标"不确定"; 抽样率是参考权重, **不是安全保证**)
+                (2026-09-14 触达助手 P1; 口径见 docs/outreach-assistant-project-20260913.md §10)
+  (2026-09-11 计数核对: 32 个 @mcp.tool; 2026-09-12 +vibe_kw_history → 33;
+   2026-09-14 +vibe_sub_safety → 34)
 
 架构 (2026-09-05 P3 定稿): 服务端 = 纯数据/状态层 — 采集(sub_pull/post_store) +
   FTS 匹配 raw 入池(score=0) + SQL 状态迁移; 零 LLM。供需/词表/扩词/评分全部由
@@ -498,6 +502,13 @@ def _init_db():
                              "SET DEFAULT ''")
     except Exception:  # noqa: BLE001
         pass
+    # 2026-09-14 (触达助手 P1): sub_safety / user_sub_ban 两张表 + 21 个新列
+    # (§13 定稿清单)。全部走"先查 catalog 再限时 ALTER"的守卫路径 — 见 sub_safety.ensure_schema。
+    try:
+        from vibedollar_v2.pipeline import sub_safety as _ss
+        _ss.ensure_schema(conn)
+    except Exception as e:  # noqa: BLE001
+        print(f"[init_db] sub_safety schema 跳过: {e!r}", flush=True)
     conn.commit()
     _INIT_DONE = True  # B2: 全套建表/迁移完成 — 后续请求跳过
     return conn
@@ -3360,6 +3371,45 @@ def vibe_supply_status(
 #    redesign-20260909.md §4/§5-①). agent 显式定义订阅搜索面 = 清单 sub;
 #    彻底锚点后 product_match 只在该订阅清单 sub 语料内匹配。
 _SUB_LIST_MAX = 100  # 单订阅清单上限 (防超大清单)
+
+
+@mcp.tool()
+def vibe_sub_safety(
+    sub: str,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """查某个 subreddit 的**安全参考数据** (触达助手 P1 — 2026-09-14)。
+
+    用途: 客户要在某条帖下发评论/回评论前, 判断"这个社区对回帖有多严"。
+    数据来自**公开档案抽样**(零 Reddit 凭据, 服务端后台每 30 轮抽 1 个 sub)。
+
+    返回字段 (有数据时):
+      comment_removal_rate / comment_sample_n / comment_removed_n  ← **主参考**
+        (回帖主要受"自我推广/无价值回复"规则 + mod 人工移除约束)
+      post_removal_rate / post_sample_n / post_removed_n          ← 参考
+        (发帖门槛是 karma/账号年龄/flair, 与回帖不是一回事)
+      automod_rate / automod_n  ← AutoMod 过滤占比, 语义是**不确定**(常被事后放行)
+      flair_rate / top_hours_utc ← 白拿: 该 sub 是否强制 flair / 最活跃时段(UTC)
+      confidence / strictness_label / as_of / stale / source
+
+    ⚠️ 诚实边界 (务必转述给用户, 不要包装成保证):
+      1. **评论移除率 3% 的 sub 也可能删你的回复** —— 抽样率只是参考权重, **不是安全保证**;
+         真正的判据是内容自检(像不像广告) + 账号资格(karma/年龄/是否被 ban) + 该 sub 规则。
+      2. 实测同一 sub 两个率能差 30 倍(帖 99% / 评论 3%) → **只看删帖率会让人不敢回帖**,
+         所以本工具以评论移除率为主口径。
+      3. 无数据时返回 known=False + queued=True(**已排队, 稍后再查**) —— 此时
+         **不要**把它当成"安全", 也不要当成"危险"。
+    """
+    _require_auth_read(headers)
+    from vibedollar_v2.pipeline import sub_safety as _ss
+    s = norm_sub(sub)
+    if not s:
+        return _err("sub 不能为空", "pass a subreddit name like 'SaaS' (no r/ prefix)")
+    _init_db()  # 幂等: 保证 sub_safety 表与相关列就绪
+    try:
+        return _ss.safety_view(s)
+    except Exception as e:  # noqa: BLE001
+        return _err(f"查询失败: {type(e).__name__}", "retry later")
 
 
 @mcp.tool()

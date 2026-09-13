@@ -127,6 +127,15 @@ def _pg_ensure_schema(c) -> bool:
     if not _pg_column_exists(c, "comment_store", "created_utc"):
         ok &= _pg_try_ddl(c, "ALTER TABLE comment_store ADD COLUMN IF NOT EXISTS "
                              "created_utc BIGINT DEFAULT 0", "comment_store.created_utc")
+    # 2026-09-14 (触达助手 P1, §13.5): 补两处历史缺列。档案**本来就返回**这两个
+    # 字段 → 同一请求零额外成本; 缺了则"顶层评论 vs 回复评论"无法区分(做不了
+    # "谁回了谁"), flair 使用率也只能每次回捞。加列 nullable/无 default → 只改元数据。
+    if not _pg_column_exists(c, "comment_store", "parent_id"):
+        ok &= _pg_try_ddl(c, "ALTER TABLE comment_store ADD COLUMN IF NOT EXISTS "
+                             "parent_id TEXT", "comment_store.parent_id")
+    if not _pg_column_exists(c, "post_store", "flair"):
+        ok &= _pg_try_ddl(c, "ALTER TABLE post_store ADD COLUMN IF NOT EXISTS "
+                             "flair TEXT", "post_store.flair")
     return ok
 
 

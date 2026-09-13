@@ -29,6 +29,11 @@
 >
 > **§13 已定稿（owner 批准）**；同日另按 owner 批准**执行**了 `delivered_log` 三列的字面 `''` 污染清理
 > （369/369/368 行，备份 + 单事务 + 双端 md5 一致，总行数未变），根因与**待批的 1 条止血 DDL** 见 **§13.10**。
+>
+> **P1 已实施并上线（2026-09-14，owner 说"开始"后当天完成）**：新增
+> `vibedollar_v2/pipeline/sub_safety.py` + 第 34 个 MCP 工具 `vibe_sub_safety` ×
+> + tick 接续步（与评论锚点错相）；§13 定稿的 **2 表 21 列全部落库**；
+> 线上核验与残留清单见 **§14**。
 
 ## 0. 一句话
 
@@ -152,7 +157,7 @@ vibe_outreach_advice(lead_id) →
 | 阶段 | 内容 | 前置 | 交付 |
 |---|---|---|---|
 | ~~**P0 只读调查**~~ **已完成** | ✅ 档案含 `removed_by_category`（帖子 100/100 样本；评论无此键）→ **可算删帖率，无需凭据**；剩"抓 sub 规则文本" | — | 结论见 §3（2026-09-13 实测） |
-| **P1 sub 安全 + L2 防撞墙**（1–2 天） | ① `sub_safety`（两率 + automod 单列 + 样本量/置信度/TTL + 白拿时段/flair）；② **L2 批量精确校验**（100 id/请求，点开/列表页/发送前，见 §10.7）；③ `vibe_sub_safety`；④ 补测帖级正文可得性（`url → post_store` 命中率，见 §10.4） | P0 ✅ | MCP 工具 + 巡检指标 |
+| **P1 sub 安全 + L2 防撞墙** ✅ **已完成 2026-09-14**（实施记录见 §14） | ① `sub_safety`（两率 + automod 单列 + 样本量/置信度/TTL + 白拿时段/flair）；② **L2 批量精确校验**（100 id/请求，点开/列表页/发送前，见 §10.7）；③ `vibe_sub_safety`；④ 补测帖级正文可得性（`url → post_store` 命中率，见 §10.4） | P0 ✅ | MCP 工具 + 巡检指标 |
 | P2 草稿 + 人工闸 + **客户端首屏**（1–3 天） | **客户端首屏（§11.4：一条线索卡 = 结论 + 理由 + 草稿 + 一键标记）** + ≤18 词价值优先模板（**帖下评论 / 评论下回复两形态**）+ 反点击诱饵 + `vibe_outreach_advice` + **逐条人工确认**（客户账号） + 台账（**复用 `delivered_log`**，§11.2） | P1 | **客户端首屏可用** + outcome 回填率 + 采纳率 |
 | **P2b 触达监控**（1–2 天，§12） | 按用户名自动发现用户触达（`author` 查询）+ 存活复查（`ids` 批量 100/请求）+ `delivered_log` 加 `outreach_comment_id`/`outreach_state` + L4 加 `reddit_username` | P2（需用户先发过） | **自动产出 outcome / 存活率**（不依赖用户回填） |
 | P3 半自动 + 记分卡（可选） | 一键复制/半自动 + 多账号记分卡 + 客户可见证据记分卡（agency 交付形态）。**前提：已有 outcome 回填数据**（§11.3/§11.5）；**无数据时不建空壳** | P2 | 客户包 |
@@ -249,8 +254,8 @@ sub_reserve 分层: high 42 / low 128 / deep 61     (= 231 → 同样含 24 个�
 
 | 形态 | 线索量 | 需要读什么 | 现状 |
 |---|---|---|---|
-| **帖下评论**（reply to post） | 102,439（97.7%） | 帖正文（`post_store`）+ 帖状态（L2） | 正文可得性**待测**（`lead_pool` **无 `post_id` 列** → 靠 `url` 映射到 `post_store`）→ **P1 补测** |
-| **评论下回复评论**（reply to comment） | 2,381（2.3%）；delivered 里仅 14 | **父评论正文** | ✅ **100% 可得**（2,381/2,381 在 `comment_store`；`lead_pool.comment_id` 存在） |
+| **帖下评论**（reply to post） | 102,712（97.7%） | 帖正文（`post_store`）+ 帖状态（L2） | ✅ **实测命中率 96.62%**（102,712 条里 **99,245** 条正文在库；`url` 解析出 post_id **100% 成功**）—— 见 §14.4 |
+| **评论下回复评论**（reply to comment） | 2,381（2.3%）；delivered 里仅 14 | **父评论正文** | ✅ **100% 可得**（2026-09-14 复测仍 **2,381/2,381** 在 `comment_store`） |
 
 → `vibe_outreach_advice` 需**按形态出两套草稿**；评论级必须读父评论正文才能"先帮到人"。
 
@@ -939,3 +944,66 @@ product_subs.track_type（'outreach'）    42
 
 **第 3 步（待做，随 P2b）**：让相关 `INSERT` **显式写这些列**（不再依赖默认值），根治。
 `delivered_log` 那条已在 §13.10 承诺；范围应含 `lead_pool` / `scoring_feedback` / `sub_feedback` / `sub_pull_state` 等。
+
+## 14. P1 实施记录（2026-09-14，已上线验证）
+
+### 14.1 交付物
+
+| 项 | 位置 | 说明 |
+|---|---|---|
+| **新增模块** | `vibedollar_v2/pipeline/sub_safety.py`（≈600 行） | L1 抽样 + L2 精确校验 + 读侧视图 + CLI，全部自带守卫式 DDL |
+| **DDL（§13 定稿）** | 同上 `ensure_schema()` + `post_store._pg_ensure_schema` | `sub_safety`(16 列) + `user_sub_ban`(4 列) + **21 列**加在 `api_keys`/`delivered_log`/`lead_pool`/`comment_store`/`post_store` |
+| **tick 接续步** | `sub_pull.tick_once` → `sub_safety.step()` | 每 30 轮 1 个 sub，**错相到 15/45/75…**（评论锚点是 20/40/60… 全偶数 → 永不撞轮） |
+| **MCP 工具** | `mcp_server.vibe_sub_safety(sub)`（第 34 个工具） | 返回两率 + automod + flair/时段 + confidence/strictness + 诚实边界文案 |
+| **测试** | `_tools/test_sub_safety.py`（31 断言）+ `_tools/verify_p1_live.py` | 纯函数单测 + 线上端到端 |
+
+### 14.2 上线核验（线上实测，非静态检查）
+
+```
+schema      sub_safety 16 列 / user_sub_ban 建好; lead_pool 8 个 thread_* 列;
+            post_store.flair + comment_store.parent_id 补上
+服务        7/7 active; mcp-server 监听 8769; v3-backend 重启后正常 tick
+单元测试    31/31 通过 (含两个回归点: 前缀剥离不可用字符集语义 / 错相)
+L1 抽样     SaaS        评论 n=100 移除率 19%  删帖率 53%
+            buildinpublic 评论 n=100 移除率  7%  删帖率 22%
+            ClaudeAI    评论 n=100 移除率  6%  删帖率 99%  automod 73%  flair 100%
+            3Dprinting  评论 n=100 移除率  1%  删帖率 12%  flair 100%
+错相验证    step() 第 15 轮触发抽样; 第 14/16/30 轮 skipped=not_due ✅
+L2 校验     20 条线索 → **1 个请求**(100/批): 命中 20, 其中已删 3 / 未锁 0 / 重复交付 0
+视图        known=true 全字段返回; 未抽过的 sub → known=false + queued=true (**不编造**)
+```
+
+**`ClaudeAI` 是活证据**：帖 99% / 评论 6% —— 与竞品 README 自述的 "96% removed, strict"
+同量级交叉吻合；同时**再次证明主口径必须用评论移除率**（只看删帖率会把 99% 的 sub 判成"别去"）。
+另外它的 `automod 73%`（该 sub 大量自动过滤）与 `flair 100%`（强制 flair）都是白拿到的判据。
+
+### 14.3 三条设计取舍（写在代码里，便于复核）
+
+1. **不用 `fetch_subreddit_posts`** —— 它会把已删帖**过滤掉**（line 168），拿去算删帖率恒等于 0；
+   改用 raw 端点（`_get` 直连 `posts/search`）。
+2. **快速失败** —— 抽样走 `retries=1, timeout=15`：单请求最坏 15s、两个 30s，
+   **不会把 60s 的 tick 心跳拉长到分钟级**（tick 周期决定整条调度的心跳，§10.7 教训）。
+3. **`_strip_kind` 不用 `lstrip("t13_")`** —— 那是字符集语义，会把以 1/3 开头的 base36 id 剥坏
+   （与 `subname.norm_sub` 的 `lstrip("r/")` 同类 bug）。已写成回归断言。
+
+### 14.4 ④ 帖级正文可得性补测（P1 第 4 项，实测 2026-09-14）
+
+| 线索形态 | 条数 | 正文在库 | 命中率 |
+|---|---|---|---|
+| 帖级（`comment_id` 为空） | 102,712 | **99,245** | **96.62%** |
+| 评论级（有 `comment_id`） | 2,381 | **2,381** | **100%** |
+
+`url` → post_id 解析成功率 **100%**（102,712/102,712）。
+→ **L3 草稿层要用的正文，96.6% 的帖级线索 + 100% 的评论级线索都能直接拿到**；
+剩余 3.4%（约 3,467 条）正文不在库 = 未被我们抓过的那批帖（多为池外/新 sub）→ 草稿降级为"用标题 + 线索 reason"。
+
+### 14.5 残留（下一轮，不属于 P1 验收口径）
+
+1. **`post_store.flair` / `comment_store.parent_id` 列已建但尚无写入方** —— 需在
+   `arctic_shift_provider._post_to_dict` 带出 `link_flair_text`、`post_store.upsert_posts` /
+   `upsert_comments` 落这两列（同一次抓取零额外请求）。**P1 功能不依赖它们**
+   （L2 直接读档案的 `parent_id`），但列空着会重演"建了不用"，**P2 一并做**。
+2. `sub_safety.rules_*` 三列同样已建但未采集（P0 剩项：抓 sub 规则文本）。
+3. L2 的三个触发点（列表页/点开/发送前）目前由**后端函数 + CLI**提供，
+   UI 触发要等 P2 的客户端首屏与 `vibe_outreach_advice` 接上。
+4. `--scored-only`（已评分 relevant 的每日保鲜）路径已实现但未接调度 —— 随 P2b 的监控一起上。

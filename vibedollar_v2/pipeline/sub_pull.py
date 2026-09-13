@@ -950,6 +950,14 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
         _RL_UNTIL = 0.0
     # ── ① 评论锚点刷新: 接续在 post 拉取之后 (同线程, 不同时) — 见 _comment_step ──
     _cref = _comment_step(n_rl_hit)
+    # ── ② L1 sub 安全抽样 (触达助手 P1): 每 30 轮 1 个 sub, 错相到 15/45/75…
+    #    (评论锚点是 20/40/60… 全为偶数, 本步全为奇数) → **同一轮不做两件外部请求**。
+    #    429/失败一律让路, 绝不影响主链 — 见 sub_safety.step。
+    try:
+        from vibedollar_v2.pipeline import sub_safety as _ss
+        _safe = _ss.step(n_rl_hit)
+    except Exception as _e:  # noqa: BLE001
+        _safe = {"err": str(_e)[:120]}
     return {"pulled": pulled, "paused": paused, "errors": errors,
             "retired": retired, "ts": now_str,
             "prioritized": n_prioritized, "batch": batch,
@@ -957,6 +965,7 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
             "next_tick_in": int(max(0.0, _RL_UNTIL - time.time())),
             "rl_warn": _RL_STREAK >= RL_WARN_STREAK,
             "comment_refresh": _cref,
+            "sub_safety": _safe,
             "tier_hot": sum(1 for r in rows if _vtier.get(str(r[0]).lower()) == 2),
             "tier_warm": sum(1 for r in rows if _vtier.get(str(r[0]).lower()) == 1),
             "tier_tail": sum(1 for r in rows if _vtier.get(str(r[0]).lower(), 0) == 0)}
