@@ -130,5 +130,40 @@
       "source_url": "https://www.grabbit.sh/blog/best-reddit-monitoring-tools",
       "verified_at": "2026-08-31"
     }
+  ],
+  "watchlist": [
+    {
+      "name": "reddit-growth-mcp",
+      "what": "MIT 开源 MCP server + CLI：按增长/爆款上限与 mod 删帖风险排名 subreddit、读社区爆款配方（时间/媒体/flair/关键词）、给草稿 0-100 分；纯公共档案（Arctic Shift），无需 Reddit API key，也不代发帖",
+      "price": "免费 (MIT)",
+      "free_tier": true,
+      "best_for": "发帖前的选点/合规/配方建议（发帖侧，非线索侧）",
+      "source_url": "https://github.com/latent-9/reddit-growth-mcp",
+      "verified_at": "2026-09-13",
+      "relation": "adjacent_posting",
+      "note": "同用 Arctic Shift（与我们同源不同命）；热度低（7 star / 0 fork / 最后提交 2026-07-25，已停更）→ 非当下威胁，但方法论可借鉴：删帖率+安全标签 / AutoMod 过滤≠被删 / 分数 settled≈36h 故排除最近 2 天 / 中位数排名 + 最小样本门槛 + 置信度标注 / 反点击诱饵。**不进公开对比页**（它是发帖工具，不属于 customer-discovery 对比）"
+    },
+    {
+      "name": "gtm-coding-agent (Clearbox Reddit buyer-signal engine)",
+      "what": "GTM 编码 agent 脚手架（21 章 + 可 fork starter + skills），内含 Clearbox Reddit buyer-signal engine —— 自述『find buyers without getting banned』",
+      "price": "免费 (OSS 脚手架)",
+      "free_tier": true,
+      "best_for": "用编码 agent 自建 GTM/买家信号引擎的团队",
+      "source_url": "https://github.com/shawnla90/gtm-coding-agent",
+      "verified_at": "2026-09-13",
+      "relation": "positioning_overlap",
+      "note": "⚠️ 与我们的『demand discovery / buyer signals』定位**直接撞车**（且带『不被封』话术）→ 优先深挖：它的信号源、去重方式、是否含触达/发帖、是否有付费版"
+    },
+    {
+      "name": "RedditGrow MCP (VePrompts 收录)",
+      "what": "Reddit 增长类 MCP server（目录收录项）",
+      "price": "",
+      "free_tier": null,
+      "best_for": "",
+      "source_url": "https://veprompts.com/mcp/servers/ai-redditgrow-mcp/",
+      "verified_at": "2026-09-13",
+      "relation": "unverified",
+      "note": "**待核实**（定价/能力/作者未证实 — 宁缺勿猜；核实后再补 what/price/best_for 并决定是否升级进 tools）"
+    }
   ]
 }
