@@ -49,11 +49,26 @@
 |---|---|---|
 | 线索（帖/评论 + 正文 + 为什么相关） | ✅ `lead_pool`（url/body/comment_id/reason/score）+ `delivered_log`（正文快照） | 可直接用 |
 | 目标 sub 的**发帖时间窗 / flair / 标题风格** | ✅ 可从 `post_store`(264 万帖: sub/created_utc/score/comments_count/body) 统计 | 可做（中位数 + 样本门槛） |
-| 目标 sub 的**删帖率** | ❌ **我们的语料只含"存活帖"** —— 被删的帖不在库里，**算不出删帖率** | **必须新增数据源**：Arctic Shift 的移除字段（`removed_by_category` 等）或 Reddit API 凭据做 live diff（`analyze_acceptance` 同款） |
-| **AutoMod / karma / 账号年龄门槛 / sub 规则文本** | ❌ 无 | 需抓 sub 规则（公开 sidebar/wiki）+ 标注为**推断/不确定**（宁缺勿猜） |
+| 目标 sub 的**删帖率** | ✅ **档案里有**（2026-09-13 实测，见下） | 可直接算 |
+| **AutoMod / karma / 账号年龄门槛 / sub 规则文本** | ❌ 无（`removed_by_category='automod_filtered'` 只能告诉我们"被 AutoMod 拦过"） | 需抓 sub 规则（公开 sidebar/wiki）+ 标注为**推断/不确定**（宁缺勿猜） |
 | 客户账号状态（karma/年龄） | ❌ 无（客户自己的账号） | 做成**客户自填**（表单三项）或不做门槛判断，改为风险提示 |
 
-→ **可行性结论**：**P0（建议 + 风险提示 + 草稿）在"时间窗/flair/标题风格 + 反点击诱饵"上今天就能做**；**"删帖率/安全标签"必须先解决数据源**（这是 P1 的前置）。
+**P0 调查已完成（2026-09-13，owner 指令"看 Arctic 档案"）：档案含移除字段，无需凭据。**
+
+```
+posts/search 原始键 (100/100 条样本都有):
+  removed_by_category  ← 样本值: "automod_filtered"
+  removed_by / removal_reason / mod_note / mod_reason_by / mod_reason_title / mod_reports
+  banned_at_utc / approved_at_utc / approved_by
+  被删帖 selftext = "[removed]"
+comments/search: 有 removal_reason/mod_note…, **无 removed_by_category** (评论靠 body="[removed]"/"[deleted]")
+```
+
+→ **结论**：删帖率**可由档案直接算**（这正是竞品 `analyze_acceptance` 无凭据也能跑的原因：档案里同时存了**存活帖与被删帖**）。
+**按 owner 定调：暂不申请 Reddit API 凭据** —— 本路线已足够，凭据只用于"精确 live diff 消歧"（`automod_filtered` 是否后来被放行），可后置。
+**注意口径**（照抄竞品的严谨）：`removed_by_category='automod_filtered'` 属**不确定**（常被事后放行），要与确认移除**分开计**；确认移除才计入 strict 标签。
+
+→ **可行性结论**：**删帖率/安全标签现在就能做（档案路线，无凭据）**；P0 只剩"抓 sub 规则文本"一件小事。
 
 ## 4. 方案（三档，owner 之前已认可 A 优先）
 
@@ -71,8 +86,8 @@
 
 | 阶段 | 内容 | 前置 | 交付 |
 |---|---|---|---|
-| **P0 只读调查**（0.5 天） | 核实 Arctic Shift 是否返回移除字段（`removed_by_category`/`removed`/`[removed]` 正文）→ 能否算删帖率；抓 N 个目标 sub 的规则文本 | — | 调查结论（能否算，不能则走凭据路线） |
-| P1 sub 安全与建议（1–2 天） | `sub_safety` 数据（率/标签/样本量/置信度）+ `vibe_outreach_advice` v1（时间窗+flair+风险提示，无草稿） | P0 | MCP 工具 + 巡检指标 |
+| ~~**P0 只读调查**~~ **已完成** | ✅ 档案含 `removed_by_category`（帖子 100/100 样本；评论无此键）→ **可算删帖率，无需凭据**；剩"抓 sub 规则文本" | — | 结论见 §3（2026-09-13 实测） |
+| P1 sub 安全与建议（1–2 天） | `sub_safety` 数据（确认移除率/`automod_filtered` 单列/样本量/置信度）+ `vibe_outreach_advice` v1（时间窗+flair+风险标签，无草稿） | P0 ✅ | MCP 工具 + 巡检指标 |
 | P2 草稿 + 人工闸（1–2 天） | ≤18 词价值优先模板 + 反点击诱饵 + **逐条人工确认**（客户账号） + 台账表 | P1 | 台账 + 采纳率 |
 | P3 半自动 + 记分卡（可选） | 一键复制/半自动 + 多账号记分卡 + 客户可见证据记分卡（agency 交付形态） | P2 | 客户包 |
 
@@ -107,6 +122,7 @@
 
 ## 9. 待定（要 owner 拍的）
 
-1. **P0 的调查结论决定路线**：若 Arctic 档案没有移除字段 → 是否申请 Reddit API 凭据（`script` app）来算真实删帖率？（涉及凭据管理）
+1. ~~是否申请 Reddit API 凭据~~ **已定（owner 2026-09-13）**：**暂不申请** —— 档案路线已够（`removed_by_category` 可算删帖率）；凭据仅用于"精确 live diff 消歧 AutoMod 是否被放行"，后置为可选。
 2. P1 先覆盖哪些 sub：我们的 **207 锚点**（订阅面）还是全池？
 3. 交付形态：只给 MCP 工具，还是同时给"客户可见证据记分卡/客户包"（agency 客群）？
+4. **实现口径（新增，待定）**：删帖率**按需查档案 + 缓存**（每 sub 一次 `posts/search?limit=100` → 计数 → 写 `sub_safety`，带 TTL，如 7 天），还是**在采集时落库**（给 `post_store` 加 `removed_by_category` 列）？—— 我倾向**按需+缓存**（不动 264 万行大表、成本可控），采集时落库留作后续可选。
