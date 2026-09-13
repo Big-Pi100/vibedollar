@@ -559,4 +559,7 @@ USABLE 放行 num_posts<0/门槛 50）全绿。
 
 **教训归档**：`ops_check.py` §12「运维脚本归属卫生」只覆盖 `/opt/vibedollar/ops` 与
 `scripts/ops`，**根目录的 `_pool_phase_supervisor.sh` 不在其内** → 漂移无人发现。
-本次已入库；建议把根目录这类"被 systemd 直接执行的脚本"也纳入漂移检查（待议）。
+**已补（owner："补"）**：新增清单 + 检查器 + 巡检段
+（`scripts/check_systemd_scripts.py --update/--check/--list` + `scripts/systemd-scripts.json`
++ `ops_check.py` §13 `script_drift` + `inspect.py` 渲染 `[漂移]` 告警）——
+见 §12。

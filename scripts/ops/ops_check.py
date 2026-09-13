@@ -1102,4 +1102,46 @@ try:
 except Exception as e:
     OUT["ops_hygiene"] = {"status": "⚠️", "err": str(e)[:60]}
 
+# 13. systemd/cron 脚本漂移 (2026-09-13 owner 定调 ③)
+#   事故: `_pool_phase_supervisor.sh` 被 systemd 直接执行却**从未入库** →
+#   我拿仓库旧版 (3 阶段) 覆盖线上真身 (5 阶段, 含 C6/C2'), 删掉两个阶段,
+#   靠备份才发现。§12 的"归属卫生"只看目录里有没有多余文件, **不看内容**,
+#   也**不覆盖根目录被 systemd 执行的脚本** → 这类漂移无人发现。
+#   本段消费 `scripts/systemd-scripts.json` (由 scripts/check_systemd_scripts.py
+#   --update 生成并提交), 在业务机比对每个脚本的**内容 md5**。
+try:
+    import hashlib as _hl
+    _mani_path = "/opt/vibedollar/scripts/systemd-scripts.json"
+    _sh13 = {"status": "✅", "drift": [], "missing": [], "checked": 0}
+    if not os.path.exists(_mani_path):
+        _sh13["status"] = "🟡"
+        _sh13["note"] = "清单缺失 (部署 scripts/systemd-scripts.json 后生效)"
+    else:
+        with open(_mani_path, encoding="utf-8") as _f:
+            _mani = json.load(_f)
+        for _e in (_mani.get("entries") or []):
+            _live = _e.get("live") or ""
+            if not os.path.exists(_live):
+                _sh13["missing"].append(_live)
+                continue
+            try:
+                with open(_live, "rb") as _lf:
+                    _md5 = _hl.md5(_lf.read().replace(b"\r\n", b"\n")).hexdigest()
+            except Exception:  # noqa: BLE001
+                _sh13["missing"].append(_live)
+                continue
+            _sh13["checked"] += 1
+            if _md5 != (_e.get("md5") or ""):
+                _sh13["drift"].append(_live)
+        if _sh13["drift"]:
+            _sh13["status"] = "🔴"
+            _sh13["alert"] = (f"{len(_sh13['drift'])} 个被 systemd/cron 执行的脚本"
+                              f"与仓库不一致 (漂移) — 见 drift 列表")
+        elif _sh13["missing"]:
+            _sh13["status"] = "🟡"
+            _sh13["alert"] = f"{len(_sh13['missing'])} 个清单脚本在业务机缺失"
+    OUT["script_drift"] = _sh13
+except Exception as e:  # noqa: BLE001
+    OUT["script_drift"] = {"status": "⚠️", "err": str(e)[:80]}
+
 print(json.dumps(OUT, ensure_ascii=False))

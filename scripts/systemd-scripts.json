@@ -1,0 +1,59 @@
+{
+ "note": "systemd/cron 直接执行的脚本清单 (scripts/check_systemd_scripts.py --update 生成)",
+ "entries": [
+  {
+   "live": "/opt/vibedollar/_pool_phase_supervisor.sh",
+   "repo": "_tools/pool_phase_supervisor.sh",
+   "md5": "d35906c073f99533813789524ddb30d9",
+   "in_repo": true
+  },
+  {
+   "live": "/opt/vibedollar/vibedollar_v2/mcp_server.py",
+   "repo": "vibedollar_v2/mcp_server.py",
+   "md5": "be4e589b023d20392ff965fd2b3888e5",
+   "in_repo": true
+  },
+  {
+   "live": "/opt/vibedollar/vibedollar_v2/v3_scheduler.py",
+   "repo": "vibedollar_v2/v3_scheduler.py",
+   "md5": "1271b2e38c04d4171bdac96b3bf37984",
+   "in_repo": true
+  },
+  {
+   "live": "/opt/vibedollar/scripts/ops_server.py",
+   "repo": "scripts/ops_server.py",
+   "md5": "6fb787ebe1cddbb8060b821e794cc891",
+   "in_repo": true
+  },
+  {
+   "live": "/opt/vibedollar/scripts/sub_catalog.py",
+   "repo": "scripts/sub_catalog.py",
+   "md5": "a596226e4cc9f79d29917e8772ca0dfc",
+   "in_repo": true
+  },
+  {
+   "live": "/opt/vibedollar/scripts/backfill_sub_catalog.py",
+   "repo": "scripts/backfill_sub_catalog.py",
+   "md5": "3f6152bf9056bf17cbff6003172f46a7",
+   "in_repo": true
+  },
+  {
+   "live": "/opt/vibedollar/scripts/shallow_pool_sweep.py",
+   "repo": "scripts/shallow_pool_sweep.py",
+   "md5": "cd7093cbae483731f4bdcd47da48f56c",
+   "in_repo": true
+  },
+  {
+   "live": "/opt/vibedollar/ops/ops_check.py",
+   "repo": "scripts/ops/ops_check.py",
+   "md5": "675833c152fca8cb21a4a28423175b91",
+   "in_repo": true
+  },
+  {
+   "live": "/opt/vibedollar/ops/mkt_check.py",
+   "repo": "scripts/ops/mkt_check.py",
+   "md5": "1d988e35dffed252dd3655fc282dcb7d",
+   "in_repo": true
+  }
+ ]
+}

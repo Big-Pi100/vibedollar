@@ -301,6 +301,15 @@ def main():
     if store.get("err"):
         issues.append(("🟡", f"[根基] 语料库健康读取失败: {str(store.get('err'))[:60]}"))
 
+    # systemd/cron 脚本漂移 (2026-09-13 owner 定调 ③) — 事故: 未入库的
+    # _pool_phase_supervisor.sh 被旧版覆盖, 删掉 C6/C2' 两个阶段
+    sd = d.get("script_drift", {}) or {}
+    if sd.get("status") == "🔴" or sd.get("alert"):
+        issues.append(("🔴" if sd.get("status") == "🔴" else "🟡",
+                       f"[漂移] {sd.get('alert') or 'systemd 脚本漂移'}"))
+    for _p in (sd.get("drift") or [])[:4]:
+        issues.append(("🔴", f"[漂移] {_p} (线上 ≠ 仓库)"))
+
     # 运维脚本归属卫生 (2026-09-12 owner 定调: 运维脚本只待在运维机)
     # 业务机上出现多余运维文件 → 🟡; 出现遮蔽 stdlib 的 scripts/inspect.py → 🔴
     hyg = d.get("ops_hygiene", {}) or {}
