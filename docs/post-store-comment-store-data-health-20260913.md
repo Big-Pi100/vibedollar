@@ -79,6 +79,20 @@ AND post_id NOT IN (SELECT post_id FROM (
 → 待删集合只有 **8,612 行**（旧版 4.5 小时 = 9k 行删除量 + 1,295 亿代价的子计划），
 新形态 **9 秒**完成物化，之后 1 批（≤2 万）即可删完。
 
+**产线端到端实测（12:23，用新代码手动补做当日被中断的例行清理）**：
+
+```
+[post_store] cleanup 待删集物化: 8625 行 / 14.9s
+cleanup_expired  -> 删除 8625 行 / 19.5s      ← 旧形态同操作: 4.5 小时
+cleanup_comments -> 删除 0 行 / 0.3s
+post_store live=2218460 dead=9556  last_analyze=12:23   ← 补上了 §1.1 的 '-'
+lock_waiters=0   tsv_null=0   comment_matched=3338
+```
+
+**advisory 互斥在产线生效的实证**：新 v3-backend 12:14:03 的 daily 打出
+`[post_store] cleanup_expired: 已有清理在进行 — 本次跳过` —— 当时那个旧形态
+孤儿会话仍持锁，互斥正确挡住了并发清理。
+
 **新实现**（`vibedollar_v2/pipeline/post_store.py`）：
 
 ```
