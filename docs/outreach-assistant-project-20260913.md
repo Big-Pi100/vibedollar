@@ -19,9 +19,13 @@
 > 阶段计划新增 **P2b 触达监控**。
 >
 > **再补（同日，owner 要求核对表结构改动）**：新增 **§13 表结构改动清单** ——
-> **1 个新表（`sub_safety`）+ 3 张表共 6 个新列，取消原计划的 `outreach_log` / `outreach_event` 两个新表**；
-> 并实测出"大小写重复会把 207 锚点的 join 放大到 237 行"，这正是 L1 用独立小表（PK = `lower(sub)`）、
-> 而不是给 70k 行的共享表 `sub_catalog` 加列的原因。
+> 按 owner "**不为了省而省、保查询效率、不要 JSON 列、表结构一次到位**（post_store/comment_store 缺列的教训）"
+> 重写为 **2 个新表（`sub_safety`、`user_sub_ban`）+ 5 张表共 21 个新列，全部标量/原生类型、零 JSON**，
+> 并**顺手补齐两处历史缺列**（`comment_store.parent_id`、`post_store.flair`）；
+> 取消原计划的 `outreach_log` / `outreach_event` 两个新表。
+> 另实测出两件事：① 大小写重复会把 207 锚点的 join 放大到 **237 行**（故 L1 用独立小表 PK=`lower(sub)`，
+> 而不是给 70k 行的共享表 `sub_catalog` 加列）；② 我此前把 `revisit_count/last_revisit` 当成"复查计数"是**错的**
+> —— 它记的是"用户打开详情弹窗"，已在 §12.3 更正。
 
 ## 0. 一句话
 
@@ -135,7 +139,7 @@ vibe_outreach_advice(lead_id) →
 
 **MCP 工具面（拟定，按 §3.5 四层口径）**：
 - `vibe_outreach_advice(lead_id)` → **复合 `verdict`（可以回/谨慎回/别回）+ 四层明细**（L2 阻断项 / L3 自检项 / L1 背景标签与置信度 / L4 门槛提示）+ `draft`（≤18 词，两形态）+ `evidence_level`（分层记，不混称）
-- `vibe_sub_safety(sub)` → L1 数据：`{c_removal_rate, p_removal_rate, automod_rate, sample_n, confidence（由 sample_n 推导）, strictness_label（推导）, fetched_at, source, rules_source}`（**字段与 §13.2 的 `sub_safety` 表列对齐；推导字段不落库**；**有数据才报，没有就显式 `unknown`**；**主口径 = 评论移除率**）
+- `vibe_sub_safety(sub)` → L1 数据（字段与 §13.2 表列一一对应）：`{c_removal_rate, c_removed_n, c_sample_n, p_removal_rate, p_removed_n, p_sample_n, automod_rate, automod_n, flair_rate, top_hours, rules_text, fetched_at, source}` + 推导字段 `{confidence, strictness_label}`（**推导项不落库**）；**有数据才报，没有就显式 `unknown`**；**主口径 = 评论移除率**
 - `vibe_outreach_log(lead_id, action, note)` → 台账（写 **`delivered_log.outcome`**：有效/无效/已联系；复用 `marked_at`。**v1 不新建表**；将来若要记"同一线索的多次触达事件"，再建事件表 —— 见 §11.2）
 - `vibe_outreach_profile(...)` → L4 账号**四项**写入（**Reddit 用户名** + karma 档 / 账号年龄 / 是否被该 sub ban 过；app 端也写同一处，agent 端可读可写）
 - L2 不单独给工具（在 `advice` 里现算/查缓存）；L3 是纯函数（自检明细随 `advice` 返回）
@@ -441,7 +445,9 @@ revisit_count, last_revisit, sub_id, url_hash, body, post_id
 2. `api_keys.created_at` / `last_active_at` 是 **text 类型且两种格式混存**
    （`2026-08-13T10:15:30` vs `2026-08-30 12:39:41`）→ 查活跃度时 `> now()` **直接报错**，
    字符串比较也不可靠 → **将来做用户增长/活跃统计必踩坑**，建议统一为 `timestamptz`（改表需 owner 批准）。
-3. `delivered_log.outcome` 有**两种"空"**：NULL 494 / 空串 369 → 统计时须一起处理（`coalesce(outcome,'')=''`）。
+3. `delivered_log.outcome` 有**两种"空"**：**NULL 494 / 字面 `''`（两个单引号）369** ——
+   后者与我们在 `mcp_server` 修过的 `comment_id` 默认值污染是**同一类 bug**；
+   统计时须一起当空处理，清理属生产数据写入（待批，见 §13.9-5）。
 4. `sf_rows`/`scoring_feedback` = 22,720 行（自动产生的模型反馈）→ 与"人工回填"是两回事，勿混用。
 
 ## 12. 触达监控：我们能否看见用户真的发了？（2026-09-13 owner 追问后新增）
@@ -506,12 +512,16 @@ for 每个有 reddit_username 的用户 U:
 **落点：几乎不用改表** —— `delivered_log` 当初就是为这个留的位：
 
 ```
-已有列（直接用）  post_id                       ← 与 link_id 匹配
-                 revisit_count / last_revisit ← 复查次数 / 末次复查（正是此用途）
-                 outcome / marked_at          ← 结果 / 时间
-必需加 2 列        outreach_comment_id          ← 他自己那条评论的 id（复查锚点）
-                 outreach_state               ← 存活 / 被删 / 自删 / 未知
-（不加）          reddit_username              → 放 **api_keys**（按用户，不是按交付，见 §13.3）
+已有列（直接用）  post_id          ← 与 link_id 匹配（**实测 868/868 已填 ✓** 匹配键健康）
+                 outcome          ← 监控发现即自动写（owner 定案）
+                 marked_at        ← = 首次发现时间
+**明确不复用**    revisit_count / last_revisit
+                 ← 实测语义是"**用户打开详情弹窗**的回访计数"（`pipeline/metrics.py:180`：
+                   "详情级调用记回访 (revisit_count+1) — 防翻页虚高"），与我们的监控复查
+                   **不是一回事** → 混用会把"用户看了几次"和"我们查了几次"搅在一起
+必需加 8 列       见 §13.4（锚点 / 匹配到的账号 / 存活状态 / 被删原因 / 发布时间 /
+                 复查时间 / 赞数 / 回复数）
+（不放在这）      reddit_username  → 放 **api_keys**（按用户，不是按交付，见 §13.4）
 ```
 
 **写入规则（owner 2026-09-13 定案）**：监控发现"他发了 / 被删了"→ **自动写 `delivered_log.outcome`**；
@@ -560,21 +570,36 @@ for 每个有 reddit_username 的用户 U:
 ## 13. 表结构改动清单（owner 要求：只做必要修改，不胡乱加表）
 
 > owner：*"另外现在的方案对数据库表结构的修改有哪些，确保都是必要修改，不要胡乱加表"*
+> + 追加：*"不用为了省而省，还要保证查询效率，JSON列不考虑。主要是表结构要清晰，不要有冗余也不要缺，
+> 之前的 post_store 和 comment_store 建表时缺列，造成很多不便"*
 >
-> **总结论：`1` 个新表 + `3` 张表共 `6` 个新列；同时砍掉原计划的 `2` 个新表。**
+> **总结论：`2` 个新表 + `5` 张表共 `21` 个新列。全部为标量/原生类型（无 JSON）；一次加全，避免重演"建表缺列"。**
 
-### 13.1 总览（逐条标"能否不加"）
+### 13.0 判定标准（从 post_store/comment_store 的教训反推）
 
-| # | 表 | 改动 | 为什么必要 | 能否不加？ |
-|---|---|---|---|---|
-| 1 | **`sub_safety`（新表）** | 建表，PK = `lower(sub)` | L1 的"外部数据 + TTL 缓存"，**库内无任何同类存储**（已查 `information_schema`：只有 `sub_pull_state.last_repeat_rate`、`feedback_trust.trust_rate` 等无关字段） | ❌ 不能不加；但**只有这 1 张**（见 13.2 为何不塞进 `sub_catalog`） |
-| 2 | `api_keys` | `+ reddit_username text` | **§12 监控的唯一前提**（没有它无法按作者查） | ❌ 必需 |
-| 3 | `api_keys` | `+ reddit_profile text`（JSON） | L4 自填的另三项（karma 档 / 账号年龄 / 被 ban 的 sub）—— 只用于展示与提示，**不参与判定查询** | ⚠️ 可省（省掉则 L4 只能提示"请自行确认门槛"）；**用 1 个 JSON 列代替 3 个列**，避免为展示字段铺 3 列 |
-| 4 | `delivered_log` | `+ outreach_comment_id text` | 复查锚点 —— 不知道"他哪条评论"，就无法做 24h/72h 存活复查 | ❌ 必需 |
-| 5 | `delivered_log` | `+ outreach_state text` | 存活状态（alive/removed/self_deleted/unknown）。与 `outcome`（业务结果）是**两个轴**，混一列会让后续统计无法区分"被删"与"无效" | ⚠️ 若接受把两轴混进 `outcome` 可省 → **不建议**（会让 §7 的存活率不可算） |
-| 6 | `lead_pool` | `+ thread_state text` + `+ thread_checked_at text` | L2 现查结果的 **1 天 TTL 复用**（§10.7）+ "每日保鲜"必须有落点 | ⚠️ **可省**：放弃 TTL 复用、每次现查（每页/每次打开多 1 请求，成本仍可接受）→ **建议 P1 先不加，除非实测请求量偏高** |
+**"缺列"的痛，缺的是"判定、匹配、审计必需"的列**（`comment_store` 缺 `created_utc`/`score`、`post_store` 缺 flair），
+不是缺展示字段。因此本次标准是：
 
-### 13.2 唯一的新表 `sub_safety`（为什么不能塞进 `sub_catalog`）
+| 类别 | 处置 |
+|---|---|
+| **判定 / 匹配 / TTL / 审计 必需** | **一次加全**（宁可多一列，不可事后补） |
+| **同一请求已能拿到、只是没地方存**（如 flair、parent_id） | **加**（否则等于每次都白拿又丢掉，且日后要回填 264 万行） |
+| **纯展示且可由现有列推导**（如 confidence、thread_verdict） | **不加**（避免派生状态漂移） |
+| **多值属性（1:N）** | **子表**（JSON 不用、逗号串会再痛一次） |
+
+### 13.1 总览
+
+| 表 | 改动 | 用途 / 为什么必须有 |
+|---|---|---|
+| **`sub_safety`（新表 #1）** | 16 列，PK = `lower(sub)` | L1 安全数据 + TTL 缓存；库内无任何同类存储（已查 `information_schema`） |
+| **`user_sub_ban`（新表 #2）** | 4 列，PK = `(api_key, lower(sub))` | L4"是否被**该** sub ban 过"是 **1:N**（一个用户可被多个 sub ban）→ 标量列装不下、JSON 不用 → 只能子表 |
+| `api_keys` | +3 列 | L4 自填（用户名 / karma / 账号年龄） |
+| `delivered_log` | +8 列 | 触达监控：锚点 / 账号 / 状态 / 证据 / 时间 / 互动 |
+| `lead_pool` | +8 列 | L2 现查结果缓存（TTL 1 天 + 列表页直接筛，避免每次重查） |
+| `comment_store` | +1 列 | **补历史缺列** `parent_id`（同一次抓取即可回填，零额外请求） |
+| `post_store` | +1 列 | **补历史缺列** `flair`（他点名的那个痛点） |
+
+### 13.2 新表 #1 `sub_safety`（为什么不能塞进 `sub_catalog`）
 
 **实测证据（2026-09-13）**：
 
@@ -594,35 +619,143 @@ case-insensitive join（sub_monitor.active ↔ sub_catalog）实测 = 237 行  �
 
 ```
 sub_safety(
-    sub            text PRIMARY KEY,      -- lower(sub)，归一后作主键
-    c_removal_rate real,                  -- 评论移除率（主口径，§10.1）
-    p_removal_rate real,                  -- 发帖删帖率（参考，§10.6 细则①）
-    automod_rate   real,                  -- automod_filtered 占比（单列，标"不确定"）
-    sample_n       integer,               -- 样本量（置信度由它推导 → 不设 confidence 列）
-    fetched_at     text,                  -- TTL 判定（3/7/14 天，§10.7）
-    source         text                   -- 来源（arctic-shift comments/search）
-    -- 以下 2 列**可选**：只有做"最佳时段/flair 建议"才需要（§10.6 细则③ 白拿的数据）
-    best_hours     text,                  -- 时段分布（JSON）
-    flair_rate     real                   -- flair 出现率
+    sub               text PRIMARY KEY,   -- lower(sub)；归一后作主键 → 无大小写歧义
+    -- ① 评论移除率（主口径，§10.1）：率 + 分子 + 分母 都存（率可重算、可审计）
+    c_removal_rate    real,
+    c_removed_n       integer,
+    c_sample_n        integer,
+    -- ② 发帖删帖率（参考口径，§10.6 细则①）：与①来自两次不同请求 → 分子分母必须各存
+    p_removal_rate    real,
+    p_removed_n       integer,
+    p_sample_n        integer,
+    -- ③ AutoMod 过滤（"不确定"，单独计，§3 / §10.5）
+    automod_rate      real,
+    automod_n         integer,
+    -- ④ 白拿数据（同一请求已返回，§10.6 细则③）
+    flair_rate        real,
+    top_hours         smallint[],         -- 最活跃时段（PG 原生数组，非 JSON）
+    -- ⑤ sub 规则（P0 剩项）：文本 + 来源 + 抓取时间，与抽样各自独立更新
+    rules_text        text,
+    rules_url         text,
+    rules_fetched_at  timestamptz,
+    -- ⑥ 抽样本身
+    source            text,               -- 来源端点（如 arctic-shift comments/search）
+    fetched_at        timestamptz         -- TTL 判定（3/7/14 天，§10.7）
 )
 ```
 
-### 13.3 明确**不加**的东西（逐条驳回）
+**关键取舍（逐条对应"清晰 / 不冗余 / 不缺"）**：
 
-| 原计划 | 处置 | 理由 |
+| 决定 | 理由 |
+|---|---|
+| 存**分子 + 分母**，不只存率 | 只存率则口径一变就无法重算；`post_store` 的教训就是"原始值比派生值重要" |
+| `c_sample_n` / `p_sample_n` **分列** | 评论与帖子是**两次不同请求**（§10.5），一个 `sample_n` 描述不了两个率 |
+| **不设** `confidence` 列 | 由 `sample_n` 推导（`n<30` → low，§10.7），派生值不落库 |
+| `automod_rate` **单列** | `automod_filtered` 语义是"不确定"（§3/§10.5），不能混进确认移除率 |
+| `top_hours` 用 `smallint[]` | 多值但**类型明确、可 `= ANY` 查询**；不用 JSON（你已否决），也不必为展示字段建子表 |
+| `rules_*` 三列现在就加 | §3 明说 P0 只剩"抓 sub 规则文本"；现在不加，将来又是"缺列"（正是 `post_store` 的病） |
+
+### 13.3 新表 #2 `user_sub_ban`（L4"被哪个 sub ban 过"）
+
+```
+user_sub_ban(
+    api_key     text,          -- 我们的用户
+    sub         text,          -- lower(sub)
+    note        text,          -- 用户自述（可选）
+    created_at  timestamptz,
+    PRIMARY KEY (api_key, sub)
+)
+```
+
+**为什么必须建表**：`是否被该 sub ban 过` 是 **1:N**（一个用户可被多个 sub ban）——
+标量列装不下、JSON 你不要、逗号串将来必重做（又是 `post_store` 那类痛）。
+主键 `(api_key, sub)` 正好是 L4 门槛提示的查询路径：**"该用户在目标 sub 被 ban 过吗"= 一次主键命中**。
+
+### 13.4 加列明细（3 张表 19 列）
+
+**`api_keys` +3**（L4 自填，全部标量、无 JSON）
+```
+reddit_username         text        -- §12 监控的唯一前提（按作者查）
+reddit_karma            integer     -- 自填 karma（用数值不用"档"：可比较、可查询、可告警）
+reddit_account_age_days integer     -- 自填账号年龄（天）
+```
+
+**`delivered_log` +8**（触达监控；实测 `post_id` 868/868 已填 → 匹配键健康 ✓）
+```
+outreach_comment_id     text        -- 他自己那条评论的 id（复查锚点）
+outreach_author         text        -- 实测匹配到的用户名（账号会换，审计必需）
+outreach_state          text        -- alive / removed / self_deleted / unknown
+outreach_removal_reason text        -- 被删原因原文（mod_note / removal_reason）= 证据
+outreach_posted_at      timestamptz -- 他发评论的时间（档案返回）
+outreach_checked_at     timestamptz -- 我们最后一次复查（TTL 1 天，§10.7）
+outreach_score          integer     -- 末次看到的赞数（互动）
+outreach_replies_n      integer     -- 末次看到的回复数（互动）
+```
+**复用**：`outcome`（发现即自动写，owner 定案）、`marked_at`（= 首次发现时间）。
+**明确不复用**：`revisit_count` / `last_revisit` —— 实测其语义是"**用户打开详情弹窗**的回访计数"
+（`pipeline/metrics.py:180`：*"详情级调用记回访 (revisit_count+1) — 防翻页虚高"*），
+与我们的监控复查**不是一回事**，混用会把"用户看了几次"与"我们查了几次"搅在一起。
+
+**`lead_pool` +8**（L2 现查结果缓存：TTL 1 天 + 列表页可直接筛，避免每次重查）
+```
+thread_removed          boolean     -- removed_by_category 非空
+thread_locked           boolean
+thread_archived         boolean
+thread_over18           boolean
+thread_stickied         boolean     -- mod 公告
+thread_distinguished    boolean     -- 版主身份发言
+thread_dup_hit          text        -- 重复触达命中的评论 id（"已有人回过同样内容"）
+thread_checked_at       timestamptz -- TTL 1 天
+```
+用**原生 boolean** 而不是一个 `thread_state` 字符串：布尔可组合、可索引、无歧义；
+**不设** `thread_verdict`（"可回/谨慎/别回"由这些布尔现算，避免派生状态漂移）。
+
+### 13.5 顺手补齐历史缺列（你点名的痛，2 列）
+
+| 表 | 加列 | 为什么现在加 |
 |---|---|---|
-| `outreach_log` 新表 | **取消** | 台账字段早已在 `delivered_log`（`outcome/marked_at/revisit_count/last_revisit`）；owner 已定"自动写 `outcome`" |
-| `outreach_event` 事件表 | **取消** | owner 已定"新列加在 `delivered_log`"；v1 不需要"同一线索多次触达事件"的历史 |
-| `confidence` 列 | **不加** | 可由 `sample_n` 推导（`n<30` → low confidence，§10.7） |
-| 多账号记分卡表 / 客户包表 | **不加** | P3 且当前无数据（§11.3：真实客户 3 个、outcome 99.4% 空） |
-| `api_keys` 的 3 个 L4 扁平列 | **合并为 1 个 JSON 列** | 它们是展示/提示字段，不参与查询 |
-| 为 `sub` 名归一而改数据 | **不做**（降为可选） | 选独立表后已无歧义，无需动生产数据 |
-| 新增索引 | **暂不需要** | `sub_safety` 查 PK 即命中；`delivered_log` 写回走现有唯一索引 `(api_key,url)` 前缀；`api_keys` 按 `api_key` 读。若 P1 实测 `vibe_sub_safety` 慢，再评估 |
+| `comment_store` | `parent_id text` | 实测**当前没有**这列（`comment_id,post_id,sub,author,body,url,score,fetched_at,matched_at,tsv,created_utc`）。而档案的评论对象**本来就返回 `parent_id`** → 同一次抓取零额外请求即可回填。缺它就无法区分"顶层评论 / 回复评论"，也做不了"谁回了谁" |
+| `post_store` | `flair text` | 你点名的缺列（`link_flair_text`）。L1 抽样与抓帖请求**都返回 flair** → 顺手存下，日后要算 flair 使用/是否强制时不必回捞 264 万行 |
 
-### 13.4 落地纪律（沿用本项目验证过的做法，避免重演事故）
+### 13.6 考虑过但**不加**（附理由，避免日后被问"为什么没加"）
+
+| 项 | 不加的理由 |
+|---|---|
+| `outreach_log` 新表 | 取消 —— 台账字段已在 `delivered_log`，owner 已定"自动写 `outcome`" |
+| `outreach_event` 事件表 | 取消 —— owner 已定"新列加在 `delivered_log`"；v1 不需要多次触达事件历史 |
+| `confidence` 列 | 派生值（由 `sample_n` 算），落库会漂移 |
+| `thread_verdict` 列 | 同上（由 6 个布尔现算） |
+| 多账号记分卡表 / 客户包表 | P3，且当前无数据（§11.3：真实客户 3 个、outcome 99.4% 空） |
+| `post_store.removed_by_category` | **有意不加**：抓取时快照多为空，而存活判定必须**回档案查实时值**（§10.5 已定）；存它会误导成"本地可判存活" |
+| 为 `sub` 名归一而改现网数据 | 选独立表（PK=`lower(sub)`）后已无歧义 → 降为可选，不动生产数据 |
+| 把 `api_keys` 时间列改成 `timestamptz` | 属既有遗留（§11.6-2），**本次不动**（改类型要重写表 + 需批准），但新列一律 `timestamptz` |
+
+### 13.7 时间类型：新列一律 `timestamptz`
+
+现有的 text 时间列**已经咬过我们**：`api_keys.last_active_at > now()` 直接报错、同一列两种格式混存（§11.6-2）。
+L1/L2 的 TTL 判定（`fetched_at + interval '7 days' > now()`）是**核心查询**，用 text 必然再错一次。
+
+→ 因此：**新增时间列全部 `timestamptz`**（`fetched_at` / `rules_fetched_at` / `outreach_*_at` / `thread_checked_at` / `created_at`）。
+代价：MCP 输出处需显式 `isoformat()`（`mcp_server.py` 里只有一处 `json.dumps`，其余走 SDK 序列化 → 不依赖 SDK 对 `datetime` 的行为）。
+既有 text 列保持不动（迁移是另一件事，需单独批准）。
+
+### 13.8 索引
+
+**当前不需要新增**（都走已存在的路径）：
+- `sub_safety`：PK 即命中；`vibe_sub_safety(sub)` = 一次主键查找
+- `user_sub_ban`：PK `(api_key, sub)` 即命中
+- `delivered_log`：写回/读取走现有唯一索引 `uq_delivered_log (api_key, url)` 前缀；监控批次按 `api_key` 取
+- `lead_pool`：主键 + `uq_lead_pool_sub_urlhash` 已够
+
+**唯一可能要加的**：`sub_safety.top_hours` 用 `= ANY` 反查"哪个 sub 在 9 点活跃"——只有真做该功能才加 GIN，届时再评估。
+
+### 13.9 落地纪律（沿用本项目验证过的做法，避免重演事故）
 
 1. **加列一律 nullable、无 default** → PG 只改元数据、不重写表（`delivered_log` 868 行 / `api_keys` 34 行 / `lead_pool` 10.5 万行均无风险）。
 2. **DDL 必须走守卫路径**：`_pg_column_exists` 前置检查 + `_pg_try_ddl`（`lock_timeout=3s`）。
    ⚠️ **禁止**裸写 `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` —— 它会**先拿锁再判断存在性**，正是 4.5 小时锁事故的成因（见 `post-store-lock-incident-and-ddl-guard-20260913.md`）。
 3. **幂等**：把新表/新列写进既有 `_pg_ensure_schema` 清单，并在 `_tools/test_post_store_ddl_guard.py` 一类测试里断言对象数。
 4. **生产 DDL 需 owner 批准**后单独执行；本次未执行任何 DDL。
+5. **顺带发现（待批）**：`delivered_log.outcome` 里有 **369 行是字面 `''`（两个单引号）**、494 行是 NULL ——
+   与我们在 `mcp_server` 修过的 `comment_id` 默认值污染是同一类 bug。
+   监控自动写 `outcome` 前建议先并存/清理（**清理属生产数据写入，需你批准**）；统计时须把两者一起当空处理。
