@@ -165,6 +165,15 @@ def ensure_sub(sub: str) -> dict:
             c.execute("SELECT current_interval FROM sub_pull_state WHERE sub=?",
                       (sub,)).fetchone()[0]
         c.commit()
+        # 2026-09-13 (owner 定调 ①): 写穿登记 — 入池即补进 sub_catalog
+        # (原注册表只由枚举扫描写; 池内/清单里的 niche sub 不在目录 →
+        #  P2 只遍历 sub_catalog, 永远补不了它的货; 见 catalog_ensure 注释)
+        try:
+            from vibedollar_v2.pipeline import post_store as _ps
+            if _ps.catalog_ensure(sub):
+                print(f"[sub-pull] 目录补登记: {sub} (fetched=0 → C2 下轮补体量)")
+        except Exception as _ce:  # noqa: BLE001 — 登记失败不影响入池
+            print(f"[sub-pull] 目录补登记跳过 {sub}: {str(_ce)[:60]}")
         # 2026-08-20 Review D3 修复: 返回 created (调用方不再用 interval==3600 猜)
         return {"sub": sub, "interval": interval, "created": created}
     finally:

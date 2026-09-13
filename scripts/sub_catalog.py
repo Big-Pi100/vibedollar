@@ -13,7 +13,9 @@ sub_catalog (post_store.init_tables 建表) — topic_kw 降级标注 (不挡入
 post_store helpers 写主库 (与 expand_post_store 同模式 — 生产强制 PG)。
 
 用法 (VPS — 生产 PG):
-  python scripts/sub_catalog.py --min 5000 --scan            # 游标枚举入库
+  python scripts/sub_catalog.py --min 50 --scan             # 游标枚举入库
+                                                            # (2026-09-13 owner: 门槛 5000 → 50)
+  python scripts/sub_catalog.py --register-used             # 在用 sub 补登记 (幂等)
   python scripts/sub_catalog.py --after <utc> --pages N      # 断点续跑
   python scripts/sub_catalog.py --verify                     # 试拉验证帖量
   python scripts/sub_catalog.py --top N [--kw saas]          # 浏览目录
@@ -349,7 +351,7 @@ def verify(limit: int = 200) -> int:
 def main() -> None:
     ap = argparse.ArgumentParser(description="sub_catalog — 全量注册表枚举")
     ap.add_argument("--scan", action="store_true", help="枚举入库 (游标翻页)")
-    ap.add_argument("--min", type=int, default=5000, help="最小订阅数")
+    ap.add_argument("--min", type=int, default=50, help="最小订阅数 (2026-09-13 owner 定调: 5000 → 50)")
     ap.add_argument("--max", type=int, default=0,
                     help="最大订阅数 (可选收窄 — 默认 0=不限制)")
     ap.add_argument("--after", type=int, default=0,
@@ -370,10 +372,21 @@ def main() -> None:
                     help="本地重跑标注 (名+简介 → topic_kw/topic_score; 零 API 请求, 幂等)")
     ap.add_argument("--limit", type=int, default=0, help="--reannotate 只处理前 N 行")
     ap.add_argument("--top", type=int, default=0, help="看 top N 候选 (score)")
+    ap.add_argument("--register-used", action="store_true",
+                    help="2026-09-13 (owner 定调 ②): 把\"我们在用的 sub\""
+                         "(订阅清单 ∪ 拉取池 ∪ 评论语料 ∪ 出过线索) 一次性补登记进"
+                         " sub_catalog (fetched=0 → C2 补体量); 幂等")
     ap.add_argument("--list", action="store_true", help="列目录")
     ap.add_argument("--kw", default="", help="按标注关键词过滤 (单个)")
     args = ap.parse_args()
 
+    if args.register_used:
+        # 2026-09-13 (owner 定调 ②): 存量补登记 — 我们在用的 sub 一次性进目录
+        from vibedollar_v2.pipeline import post_store
+        r = post_store.catalog_register_used()
+        print(f"\n补登记: 在用 sub 并集 {r['sources']} 个 → **新登记 {r['inserted']} 行**"
+              f" (fetched=0, C2 下轮补体量)")
+        return
     if args.reannotate:
         st = reannotate(dry=args.dry_run, limit=args.limit)
         print(f"\n标注重跑{' (dry-run)' if args.dry_run else ''}: "

@@ -470,3 +470,58 @@ techsupport 2729 / dogs 2689 / vancouver 2682`
 - `roverpetsitting`(deep)：**已由 depth 口径自动纳入**（无需单独拉）。
 - **那 5 个不在 `sub_catalog` 的**：P2 看不见 → 要么把它们补进 `sub_catalog`，
   要么用 CLI 定向拉（`--refresh-comments --sub X --days 90 --cap 3000`）。**待办**。
+
+## 11. sub_catalog 缺口治理（2026-09-13 owner："真正要查的是 sub_catalog 为什么有缺口"→"1+2，3 下调门槛到 50"）
+
+### 11.1 根因（代码级确认）
+
+- `sub_catalog` 的**唯一写入方 = 枚举扫描** `scripts/sub_catalog.py --scan`
+  （服务端过滤 `…/subreddits/search?min_subscribers={min}`，见该文件 L242），
+  默认门槛 **5000 订阅**（实测：`subscribers<5000` 行数 = 0、`subs=0` 行数 = 0）。
+- **没有任何"写穿"路径**：`product_sub_list`（agent 加搜索面）与 `sub_monitor`
+  （入池）的写入路径**从不登记目录**。
+- C2（`backfill_sub_catalog`）**只回填已有行的体量**（`fetched`/`posts_90d`），不新增行。
+
+**后果闭环**：P2（`shallow_pool_sweep.plan()` 只遍历 `sub_catalog`）与 B3
+（`sub_discovery` 只在目录内词法匹配）都看不见这些 sub → 用户/agent 自己要的
+niche sub 永远补不上货、也永远不会被推荐。
+
+### 11.2 缺口量化（治理前）
+
+| 集合 | 总数 | 不在 `sub_catalog` |
+|---|---|---|
+| 锚点（订阅 active ∪ 池内 active） | 207 | **45（21.7%）** |
+| 有评论的 sub | 445 | 64 |
+| 出过线索的 sub | 1,156 | **145（12.5%）** |
+
+缺失名单正是客户要的 niche 面：`buildinpublic / n8n / postgres / seogrowth /
+saassales / scaleinpublic / befreelance / dogwalking / sweatystartup / buhaydigital …`
+
+### 11.3 ①②③ 已实施与验证
+
+| # | 动作 | 结果 |
+|---|---|---|
+| **①** | **写穿登记** `post_store.catalog_ensure(sub, conn=None)`：在 `sub_pull.ensure_sub`（入池）与 `mcp_server.vibe_sub_list_update`（agent 加清单）时缺行即插（`fetched=0 / num_posts=-1 / subscribers=0`）；并行把 C2 的 `USABLE` 放宽为 `over18=0 AND (num_posts>=50 OR num_posts<0)`（否则登记行永远补不上体量） | 线上探针 `__writethrough_probe__`：首次 True / 再次 False（幂等），行形态 `(0,-1,0)` ✓（探针已清理） |
+| **②** | **存量补登记** `scripts/sub_catalog.py --register-used`（四路并集：订阅清单 ∪ 池 ∪ 评论语料 ∪ 出过线索，`NOT EXISTS + ON CONFLICT` 幂等） | 在用并集 **1,401** 个 → **新登记 210 行**；`catalog_total` 27,637 → **27,847**；**锚点缺口 45 → 0** ✓；C2 待补自动 7 → **210**（下轮补体量）；P2 立即可见（`n8n 帖缺 2829 / postgres 2986 / seogrowth 2882 / saassales 2185`） |
+| **③** | **枚举门槛 5000 → 50**：`sub_catalog.py --min` 默认值 + crontab 月度枚举（备份 `crontab.ubuntu.20260913_175948.bak`） | 已改 ✓（下次枚举 2026-10-01 04:10） |
+
+白盒测试 `_tools/test_catalog_ensure.py`（A–F：缺行插入/幂等/归一/四路来源/ON CONFLICT/
+USABLE 放行 num_posts<0/门槛 50）全绿。
+
+### 11.4 修正一个我此前的误读（重要）
+
+`dogadvice / malegrooming / puppy101 / newtubers / dogs` **本来就在目录里** ——
+它们"不在 P2 plan"的原因是**不是 hot**（只在池内，既不在 `product_sub_list`、
+近 7 天也没有交付）→ 被 P2 的 `--tier hot` 过滤掉。这是**另一个口径问题**
+（P2 只管 hot/deep 储备；池内非 hot sub 目前只由 60s tick 做浅拉），与目录缺口无关。
+
+### 11.5 ③ 引出的两个必须跟进项（时间压力：下一次枚举 2026-10-01）
+
+1. **C2 待补量会暴涨**（门槛 50 → 新枚举进来的行全是 `fetched=0`，每行≈1 请求），
+   而接力看守的**阶段1门控** `wait_c2()` 是"轮询到 `sub_catalog.fetched=0` 计数为 0 才进 P1"
+   → 10-01 之后 P1/P2 会被**长期饿死**（按下葫芦起了瓢）。
+   **建议**：把门控从"全表 fetched=0 = 0"改为**只计在用 sub**
+   （`sub_monitor ∪ product_sub_list ∪ comment_store ∪ lead_pool` 引用面），或加时间上限。
+2. **枚举本身会变成长爬**（服务端 `min_subscribers=50` 返回量级百倍；当前 cron
+   `timeout 5400` + `--pages 2000` + 4s 间隔 → 单次跑不完）。脚本支持
+   `--after-latest` / `--cursor-file` 断点续跑 ✓，但需要确认它能被反复触发（月度只跑一次不够）。

@@ -584,6 +584,81 @@ def catalog_upsert(rows: list[dict]) -> int:
         c.close()
 
 
+def catalog_ensure(sub: str, conn=None) -> bool:
+    """**写穿登记**: 把"我们在用的 sub"补进 sub_catalog (缺行才插, 幂等)。
+
+    2026-09-13 (owner 定调 ①): sub_catalog 原先**只由枚举扫描写入**
+    (`scripts/sub_catalog.py --min <订阅门槛>`), 而 `product_sub_list`(订阅清单) /
+    `sub_monitor`(拉取池) 的写入路径**从不登记** → 用户/agent 自己要的 niche sub
+    (订阅数低于扫描门槛) 永远不在注册表 → P2 (`shallow_pool_sweep` 只遍历
+    sub_catalog) 补不了它的货、B3 发现 (`sub_discovery` 只在目录内词法匹配) 也
+    搜不到它。实测缺口: 207 锚点里 **45 个**不在目录; 1156 个出过线索的 sub 里
+    **145 个**不在目录。
+    插入行 `fetched=0 / num_posts=-1`(未知) → C2 回填下一轮补体量。
+    返回 True = 新登记; False = 已在目录。
+    """
+    s = norm_sub(sub)
+    if not s:
+        return False
+    own = conn is None
+    c = conn or _conn()
+    try:
+        row = c.execute("SELECT 1 FROM sub_catalog WHERE LOWER(display_name)=LOWER(?)",
+                        (s,)).fetchone()
+        if row:
+            return False
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        c.execute("INSERT OR IGNORE INTO sub_catalog "
+                  "(display_name, subscribers, active_users, num_posts, "
+                  " public_description, created_utc, over18, topic_kw, topic_score, "
+                  " fetched, posts_90d, listed_at, updated_at) "
+                  "VALUES (?,0,-1,-1,'',0,0,'',0,0,-1,?,?)", (s, now, now))
+        if own:
+            c.commit()
+        return True
+    finally:
+        if own:
+            c.close()
+
+
+def catalog_register_used() -> dict:
+    """**一次性补登记**: 把"我们在用的 sub"(四路并集) 全部补进 sub_catalog。
+
+    来源: 订阅清单 `product_sub_list` / 拉取池 `sub_monitor` / 评论语料
+    `comment_store` / 出过线索 `lead_pool`。幂等 (NOT EXISTS + ON CONFLICT)。
+    owner 定调 ②: 存量缺口一次性补齐, 之后由 `catalog_ensure` 写穿维持。
+    """
+    c = _conn()
+    try:
+        src = ("SELECT DISTINCT lower(x) AS s FROM ("
+               " SELECT sub AS x FROM product_sub_list"
+               " UNION SELECT sub FROM sub_monitor"
+               " UNION SELECT sub FROM comment_store"
+               " UNION SELECT subreddit FROM lead_pool) t "
+               "WHERE COALESCE(x,'') <> ''")
+        n_all = _one(c.execute(f"SELECT COUNT(*) FROM ({src}) u").fetchone())
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        _cur = c.execute(
+            "INSERT INTO sub_catalog "
+            "(display_name, subscribers, active_users, num_posts, "
+            " public_description, created_utc, over18, topic_kw, topic_score, "
+            " fetched, posts_90d, listed_at, updated_at) "
+            f"SELECT u.s,0,-1,-1,'',0,0,'',0,0,-1,?,? FROM ({src}) u "
+            "WHERE NOT EXISTS (SELECT 1 FROM sub_catalog sc "
+            "                  WHERE LOWER(sc.display_name)=u.s) "
+            "ON CONFLICT (display_name) DO NOTHING", (now, now))
+        ins = getattr(_cur, "rowcount", None)      # 2026-09-13: rowcount 在**游标**上
+        if ins is None:                            # (连接对象没有 — 用 _one 兜底)
+            ins = _one(c.execute(
+                f"SELECT COUNT(*) FROM ({src}) u "
+                "WHERE NOT EXISTS (SELECT 1 FROM sub_catalog sc "
+                "                  WHERE LOWER(sc.display_name)=u.s)").fetchone())
+        c.commit()
+        return {"sources": int(n_all or 0), "inserted": int(ins or 0)}
+    finally:
+        c.close()
+
+
 def catalog_count() -> int:
     """注册表行数 (0 = 未扫 — 调用方降级备用热度源)。"""
     c = _conn()

@@ -3420,6 +3420,14 @@ def vibe_sub_list_update(
             cur = conn.execute(
                 "INSERT OR IGNORE INTO product_sub_list (sub_id, sub, added_at, source) "
                 "VALUES (?,?,?,?)", (subscription_id, s, now, "agent"))
+            # 2026-09-13 (owner 定调 ①): 写穿登记 — agent 加进搜索面的 sub
+            # 立即补进 sub_catalog (原注册表只由枚举扫描写 → niche sub 不在目录
+            # → P2 只遍历 sub_catalog, 永远补不了它的货; 见 post_store.catalog_ensure)
+            try:
+                from vibedollar_v2.pipeline import post_store as _psx
+                _psx.catalog_ensure(s, conn=conn)
+            except Exception:  # noqa: BLE001 — 登记失败不影响清单写入
+                pass
             # add 模式撞已存在 (大小写变体) → 归一
             if cur.rowcount == 0 and mode == "add":
                 conn.execute(

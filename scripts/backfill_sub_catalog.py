@@ -47,7 +47,10 @@ BUCKET_ORDER = ["a", "b", "c", "d"]
 
 # 待回填 = 未试拉过 或 体量为空/哨兵值(-1)
 PENDING = ("(fetched IS NULL OR fetched = 0 OR posts_90d IS NULL OR posts_90d < 0)")
-USABLE = "over18 = 0 AND num_posts >= 50"
+# 2026-09-13 (owner 定调 ①): 纳入 num_posts<0 (未知) 的行 —— 写穿登记
+# (post_store.catalog_ensure) 插入的新行正是 num_posts=-1, 而原谓词 num_posts>=50
+# 会把它们全挡掉 → 在用 sub 的体量永远补不上 (注册了却等于没注册)。
+USABLE = "over18 = 0 AND (num_posts >= 50 OR num_posts < 0)"
 
 
 def _conn():
