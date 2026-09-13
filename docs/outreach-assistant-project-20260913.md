@@ -221,3 +221,38 @@ sub_reserve 分层: high 42 / low 128 / deep 61     (= 231 → 同样含 24 个�
 | **评论下回复评论**（reply to comment） | 2,381（2.3%）；delivered 里仅 14 | **父评论正文** | ✅ **100% 可得**（2,381/2,381 在 `comment_store`；`lead_pool.comment_id` 存在） |
 
 → `vibe_outreach_advice` 需**按形态出两套草稿**；评论级必须读父评论正文才能"先帮到人"；帖级正文可得性在 P1 先补测一次（`url → post_store` 命中率）。
+
+### 10.5 存活/移除的查询形态（2026-09-13 实测，回答 owner 问"是精确查询还是怎样"）
+
+**是两种形态，各司其职** —— 别混：
+
+| 形态 | 端点（实测可用） | 返回 | 语义 | 成本 |
+|---|---|---|---|---|
+| **A 精确（逐条）** | `GET /api/posts/ids?ids=<id,id,...>`<br>`GET /api/comments/ids?ids=<...>` | **该条自己的**状态：`removed_by_category / locked / archived / over_18 / stickied / distinguished / selftext` | **事实**（这一条现在是不是被删/被锁） | **批量可行：一次 100 个 id 全部返回**（实测 10/50/100 均 100%）→ **100 条线索 = 1 请求** |
+| **B 抽样（按 sub）** | `GET /api/comments/search?subreddit=X&limit=100&sort=desc`<br>`GET /api/posts/search?...` | **率**（100 条里有几条被删） | **估计**（这个 sub 的移除率，带样本量/置信度/TTL） | 1 请求 / sub / 7 天（207 锚点 ≈ **30 请求/天**） |
+
+**实测样本（2026-09-13 22:21）**：
+
+```
+A: posts/ids?ids=1upfnnv → removed_by_category=None locked=False archived=False over_18=False
+   comments/ids?ids=p9jndl1 → body=..., removal_reason=None mod_note=None
+   A2 批量: 10/50/100 个 id → 全部返回 (100/100) ✓
+
+B: wicked_edge  评论 n=100 被删 0 (0%)   | 帖 n=100 被删  7 (7%)
+   ClaudeAI     评论 n=100 被删 3 (3%)   | 帖 n=100 被删 99 (99%)
+```
+
+**两条重要结论**：
+
+1. **`ClaudeAI` 帖 99% 被删** —— 与竞品 README 自述的 *"r/ClaudeAI: 96% removed, strict"* **同量级吻合**（外部交叉验证 ✓ 方法学可信）。
+   同时 **帖 99% vs 评论 3%** 说明：**用帖子删帖率做 L1 会把大多数 sub 误判成"极严格"** → **再次证明 L1 必须用评论移除率**（owner 的判断被数据支持）。
+2. **L2 应该用批量精确查**（不是抽样）：`posts/ids|comments/ids` 一次 100 个 id → **"打开 app 时批量校验我这页线索是否已删/已锁"** 的成本是 1 个请求 → 这是**最便宜、最有用的防撞墙**（避免客户去回一个已删帖），建议进 P1（甚至排在草稿之前）。
+
+**必须带上的诚实标注**（不许把估计当事实）：
+
+| 场景 | 标注 |
+|---|---|
+| L1 抽样率 | 带 `sample_n` + `confidence` + `fetched_at`（TTL 7 天）；样本不足 → `unknown` |
+| L2 逐条状态 | 带 `checked_at` + **短 TTL（建议 1 天）**；语义是"**档案时点**未被移除"，**不是**"永远安全" → 草稿里明写"发前再确认一眼" |
+| `removed_by_category='automod_filtered'` | **不确定**（可能事后被放行）→ 与"确认移除"分开计，不计入 strict |
+| 档案 vs 本地 | 我们库里是**抓取时快照**（`post_store` 无 removed 列）→ 存活状态**必须回档案查**，不能本地判 |
