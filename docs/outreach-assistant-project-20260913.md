@@ -70,7 +70,41 @@ comments/search: 有 removal_reason/mod_note…, **无 removed_by_category** (�
 
 → **可行性结论**：**删帖率/安全标签现在就能做（档案路线，无凭据）**；P0 只剩"抓 sub 规则文本"一件小事。
 
-## 4. 方案（三档，owner 之前已认可 A 优先）
+## 3.5 安全的定义：**四层复合判定**（2026-09-13 owner 追问后更正）
+
+> owner：「判定安全是判定 sub 安全还是什么安全？」
+> **更正**：本文早期版本把"安全"写成了 sub 级风险标签 —— 那是**四层里的一层**。
+> 客户真正要的是一个结论：**「照这份草稿、在这条帖下、用我这个账号去回，会不会被删/被封？」**
+
+| 层 | 判定对象 | 数据来源 | 可自动 | 对**回复**场景的权重 |
+|---|---|---|---|---|
+| **L1 小区 sub** | 该社区对自我推广/回复的容忍度：**评论移除率**、规则摘要、是否强制 flair、NSFW/类型 | 档案（**评论**有 `removal_reason`、被删评论 `body=[removed]/[deleted]`；帖有 `removed_by_category`/`link_flair_text`）+ `sub_catalog.public_description`（已有） | ✅ | **背景权重**（非主判据） |
+| **L2 帖子/线索 thread** | **这一条**能不能回：已删（`removed_by_category`）/`locked`/`archived`/`over_18`/mod 公告（`stickied`/`distinguished`）/太老/已有人回过同样内容 | 我们已有的 `post_store`/`lead_pool` 列 + 按需查档案 | ✅ | **高（可一票否决）** |
+| **L3 内容 draft** | 这份回复**像不像广告**：链接/品牌词/推销句式/全大写/emoji 堆砌/点击诱饵/长度/是否真回答问题 | **纯函数自检**（零数据依赖） | ✅ | **最高**（我们能控，也是被删主因） |
+| **L4 账号 account** | 客户账号有没有资格发言：karma 档/账号年龄/是否被该 sub ban/是否 shadowban | **我们看不到** → 客户**自填**；sub 规则门槛只能"提示" | ❌ | 高（门槛不过，发啥都白搭） |
+
+**两条关键修正**：
+
+1. **主判据不是 sub 删帖率，而是「L3 内容自检 + L2 帖状态」**；竞品的 `removal-aware verdict` 本质是"把 L1 基础率折进 L3 草稿判定" → 输出**复合结论**，不是给用户一堆 sub 属性。它的 `analyze_acceptance` 只覆盖 L1+规则、`evaluate_draft` 覆盖 L3；**我们是回帖场景**，必须补 **L2、L4**。
+2. **L1 要用「评论的移除率」，不是「帖子的删帖率」**：AutoMod 的 karma/年龄/flair 门槛多卡**发帖**；回帖主要受"自我推广/无价值回复"规则 + mod 人工移除约束 → posts 删帖率高 ≠ 回复会被删。档案里**评论**带 `removal_reason`/被删`body`，可算**评论级移除率**，才与场景对齐。（早期版本只提"删帖率"是错的。）
+
+**输出形态（对外只给一个结论）**：
+
+```
+vibe_outreach_advice(lead_id) →
+  verdict: 可以回 / 谨慎回 / 别回        ← 复合（四层合成）
+  layers: { L2: {blockers:[...]},          ← 一票否决项
+            L3: {checks:[...], pass:bool}, ← 草稿自检明细
+            L1: {comment_removal_rate, automod_rate, strictness_label, sample_n, confidence},
+            L4: {karma_note, age_note, gate_hint} }
+  draft: "≤18 词价值优先回复"
+  evidence_level: { source_disposition, permalink, retrieval, engagement, outcome }  ← 分层记，不混称
+```
+
+**因此后端影响比 §4 原列更小**：只有 **L1 需要落表**（`sub_safety`）+ 台账 `outreach_log`；
+**L2 现算、L3 纯函数（零存储）、L4 客户自填**（见 §4 与 §9）。
+
+
 
 | 档 | 能力 | 谁在发 | 风险 | 本项目的取舍 |
 |---|---|---|---|---|
@@ -78,9 +112,11 @@ comments/search: 有 removal_reason/mod_note…, **无 removed_by_category** (�
 | B 半自动 | A + **客户账号一键复制/半自动发送** + **台账**（发了什么、哪条线索、结果） | 客户自己（我们只准备+记账） | 低 | ✅ P2（借 Ch22 的"自家账号 + ledger + 只读观测"） |
 | C 代发/群发 | 我们代发或批量私信 | 我们 | **高（ToS/封号/声誉）** | ❌ **红线，不做** |
 
-**MCP 工具面（拟定）**：
-- `vibe_outreach_advice(lead_id)` → `{replyability:{window, flair_required, rules_digest, risk_label, confidence}, draft, anti_clickbait:{pass, reasons}, evidence_level}`
-- `vibe_sub_safety(sub)` → `{removal_rate?, strictness_label?, sample_n, confidence, rules_source}`（**有数据才报，没有就显式 `unknown`**）
+**MCP 工具面（拟定，按 §3.5 四层口径修正）**：
+- `vibe_outreach_advice(lead_id)` → **复合 `verdict`（可以回/谨慎回/别回）+ 四层明细**（L2 阻断项 / L3 自检项 / L1 背景标签与置信度 / L4 门槛提示）+ `draft`（≤18 词）+ `evidence_level`（分层记，不混称）
+- `vibe_sub_safety(sub)` → L1 数据：`{comment_removal_rate, post_removal_rate, automod_rate, strictness_label, sample_n, confidence, rules_source}`（**有数据才报，没有就显式 `unknown`**；**主口径 = 评论移除率**）
+- `vibe_outreach_log(lead_id, action, note)` → 台账（已复制/已发送/已回复/无效；追加写）
+- L2 不单独给工具（在 `advice` 里现算）；L3 是纯函数（自检明细随 `advice` 返回）；L4 由客户在 app 端自填
 
 ## 5. 阶段计划
 
@@ -122,7 +158,9 @@ comments/search: 有 removal_reason/mod_note…, **无 removed_by_category** (�
 
 ## 9. 待定（要 owner 拍的）
 
-1. ~~是否申请 Reddit API 凭据~~ **已定（owner 2026-09-13）**：**暂不申请** —— 档案路线已够（`removed_by_category` 可算删帖率）；凭据仅用于"精确 live diff 消歧 AutoMod 是否被放行"，后置为可选。
-2. P1 先覆盖哪些 sub：我们的 **207 锚点**（订阅面）还是全池？
-3. 交付形态：只给 MCP 工具，还是同时给"客户可见证据记分卡/客户包"（agency 客群）？
-4. **实现口径（新增，待定）**：删帖率**按需查档案 + 缓存**（每 sub 一次 `posts/search?limit=100` → 计数 → 写 `sub_safety`，带 TTL，如 7 天），还是**在采集时落库**（给 `post_store` 加 `removed_by_category` 列）？—— 我倾向**按需+缓存**（不动 264 万行大表、成本可控），采集时落库留作后续可选。
+1. ~~是否申请 Reddit API 凭据~~ **已定（owner 2026-09-13）**：**暂不申请** —— 档案路线已够；凭据仅用于"精确 live diff 消歧 AutoMod 是否被放行"，后置可选。
+2. **L1 口径**（§3.5 修正）：`sub_safety` 以 **评论移除率为主**（推荐，贴合回帖场景）+ 帖子删帖率作参考，还是两者并报等权？
+3. **L4 客户自填**：app 端是否加"账号三项"（karma 档 / 账号年龄 / 是否被该 sub ban 过）？不加 → L4 只能给**自查清单**，给不出判定。
+4. **覆盖范围**：P1 先做我们的 **207 锚点**（订阅面）还是全池？
+5. **交付形态**：只给 MCP 工具，还是同时给"客户可见证据记分卡/客户包"（agency 客群）？
+6. **实现口径**：L1 **按需查档案 + 缓存**（推荐：每 sub 一次 `posts|comments/search?limit=100` → 写 `sub_safety` 带 7 天 TTL）vs 采集时落库（给 264 万行 `post_store` 加 `removed_by_category` 列）。
