@@ -89,6 +89,10 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
         c.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS post_store_fts
                      USING fts5(title, body)""")
     # 2026-08-21 评论级线索: comment_store (词搜采集 → 订阅匹配打分 → lead_pool)
+    # 2026-09-12 (owner 定调): 去掉 `kw` 列 —— 该列建表时就有, 但上游
+    # (fetch_subreddit_comments_roll / fetch_post_comments) 的评论载荷从不带 kw,
+    # upsert_comments 写的一直是 '' (线上 50,016 行**全空**) → 死列。
+    # 词维度的评论表现由 lead_pool.kw + product_keywords 表现列承载。
     c.execute("""CREATE TABLE IF NOT EXISTS comment_store (
         comment_id TEXT PRIMARY KEY,
         post_id TEXT DEFAULT '',
@@ -96,7 +100,6 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
         author TEXT DEFAULT '',
         body TEXT DEFAULT '',
         url TEXT DEFAULT '',
-        kw TEXT DEFAULT '',
         score INTEGER DEFAULT 0,
         fetched_at TEXT)""")
     # 2026-09-03 双轨储备 (用户定稿 — post-store-expansion-design §5.6):
@@ -858,11 +861,11 @@ def upsert_comments(comments: list[dict]) -> int:
             post_id = link_id[3:] if link_id.startswith("t3_") else link_id
             cur = c.execute(
                 "INSERT OR IGNORE INTO comment_store "
-                "(comment_id, post_id, sub, author, body, url, kw, score, fetched_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?)",
+                "(comment_id, post_id, sub, author, body, url, score, fetched_at) "
+                "VALUES (?,?,?,?,?,?,?,?)",
                 (cid, post_id, norm_sub(cm.get("subreddit")),
                  cm.get("author") or "", body, cm.get("permalink") or "",
-                 cm.get("kw") or "", 0, now))
+                 0, now))
             if cur.rowcount:
                 new += 1
                 # 2026-09-03 (评论线索恢复 PG 修复): FTS 双写 SQLite 专用

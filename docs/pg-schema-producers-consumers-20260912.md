@@ -441,14 +441,29 @@ owner 两问：① `kw_feedback` 与 `kw_backup` 功能是否重叠？② agent 
 |---|---|
 | `comment_id` | Reddit 评论 id |
 | `post_id` | 所属帖 id（2026-09-12 加索引，详情回退查它） |
-| `sub` / `author` / `body` / `url` | 版块 / 作者 / 评论文本 / 评论链接 |
-| `kw` | 命中该评论的关键词 |
-| `score` | 匹配分 |
+| `sub` / `author` / `body` / `url` | 版块 / 作者 / 评论文本 / 评论链接（**各自独立列** —— 本节把同义短列合并成一行只是排版，不是 JSON 容器列） |
+| `score` | 匹配分（写入恒 0；仅在显式 limit 时作确定性排序用） |
 | `fetched_at` / `matched_at` | 采集 / 匹配时间（`matched_at` = 已入池去重水位） |
-| `tsv` | 生成列全文检索 |
+| `tsv` | 生成列全文检索（**仅由 `body` 生成**） |
 
-- **生产者**：`post_store.py::upsert_comments`（评论富集链 `comment_enrich.py` 拉取后写入）
-- **消费者**：`product_match.py::_match_comments`（评论线索来源）、`mcp_server.py::vibe_leads`、`metrics.py::delivered_body`（**第 4 来源**）
+> **2026-09-13 去掉 `kw` 列**（owner 定调）：该列建表时就有，但上游评论载荷
+> （`fetch_subreddit_comments_roll` / `fetch_post_comments`）从不带 `kw`，`upsert_comments`
+> 写入的**恒为空串**（线上 50,016 行 **全空**）→ 死列。词维度的评论表现由
+> `lead_pool.kw` + `product_keywords` 表现列承载。备份
+> `backup/comment_store_pre_dropkw_20260913_103649.sql`（20.9 MB，逐行校验 50,016 行一致）。
+> 同批改掉：`post_store.init_tables` 的建表语句与 `upsert_comments` 的 INSERT、测试夹具。
+
+- **生产者**：`post_store.py::upsert_comments` ← 两条采集腿：
+  ① **按 sub 批量取货（现役）**：`sub_pull.run_bulk_pull_once` → `fetch_subreddit_comments_roll`
+  （加 sub 到清单即入队；`enqueue_bulk_pull` 对**已在池**的 sub 直接跳过 → 只有新 sub 才有新评论）；
+  ② 按帖富集 `comment_enrich.run_batch`（源 = `lead_pool` 近 N 天候选帖）——
+  **2026-09-09 (v2.2) 已从调度退役**，现仅手动 CLI：`v3_scheduler --comments [--limit N]`。
+  ⚠️ 实测：`comment_store` 最后写入 **2026-09-10 18:24** —— 两条腿一停一"只在新增 sub 时触发"
+  → 评论语料 3 天未增长（而帖有接力增量）。owner 2026-09-13 定调：**评论也用 sub 做锚点**
+  （按订阅搜索面清单里的 sub 刷新），待补。
+- **消费者**：`product_match.py::_match_comments`（评论线索来源：**关键词 FTS + `LOWER(sub) IN
+  订阅清单` + `matched_at=''`，`post_id` 不在匹配条件里**）、`mcp_server.py::vibe_leads`
+  （按 `comment_id` 取正文）、`metrics.py::delivered_body`（第 4 来源：按 `post_id`+`url` 定位）
 - 生命周期：`post_store.py::cleanup_comments`（跟 sub_reserve 档位走，与帖同策略）
 
 #### ★ `sub_catalog` — Reddit 版块全量注册表（数据资产）

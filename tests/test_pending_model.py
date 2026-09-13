@@ -331,10 +331,10 @@ def main() -> int:
 
     conn.execute("DELETE FROM post_store WHERE post_id=?", (f"t{fb[0]}",))
     conn.execute(
-        "INSERT INTO comment_store (comment_id, post_id, sub, author, body, url, kw, "
-        "score, fetched_at) VALUES (?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO comment_store (comment_id, post_id, sub, author, body, url, "
+        "score, fetched_at) VALUES (?,?,?,?,?,?,?,?)",
         (f"t{fb[0]}c", f"t{fb[0]}", "testsub", "a", "COMMENT BODY", _fburl,
-         "kw1", 1, NOW))
+         1, NOW))
     conn.commit()
     det2 = M.get_delivered_detail(KEY_PRO, int(fb_dl))
     check("T5b.4 再退 comment_store (严格 post_id + url 匹配)",
