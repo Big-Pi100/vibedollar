@@ -215,3 +215,57 @@ comment_store: 50016 → 53511 行
 30min 管线轮（`run_product_pipeline`）自然接管新行 → 无需在刷新里显式触发匹配。
 
 *（另：部署后另起一轮 `--max-subs 60` 后台补跑，把停更 3 天的语料一次性追回。）*
+
+## 8. 并发/接续关系审计（owner 2026-09-13 追问："post 拉取和 comment 拉取是接续还是并行？确保没有冲突，别按下葫芦起了瓢"）
+
+### 8.1 拉取腿全景（谁在调 Arctic）
+
+| 腿 | 执行体 | 内容 | 并行关系 |
+|---|---|---|---|
+| **v3 tick** | v3-backend **单线程主循环** | post 拉取（池内到期 sub）→ **接续**：评论锚点刷新（每 20 轮 1 个陈旧 sub） | 同线程串行，无并行 |
+| v3 bulk-pull worker | v3-backend **独立 daemon 线程** | `sub_pull_request` 队列：**同一请求内 posts → comments 接续** | 与主循环并行（既有设计） |
+| **relay C2** | 独立进程（`_pool_phase_supervisor.sh`） | `scripts.backfill_sub_catalog`：sub 元数据 + 体量回填（每 sub ≤100 帖，`--min-interval 2.5`，≈900–1,400 请求/小时） | 与上面全部并行（既有设计） |
+| relay P1 / P2 | 独立进程 | `scripts.shallow_pool_sweep`：**同一 sub 内 `for kind in (posts, comments)` 严格接续**，每 kind 有 `min_interval` 节流；阶段间由看守逐段等待 | 同上 |
+| CLI `--refresh-comments` | 独立进程（一次性） | 评论锚点大批补跑 | 同上 |
+
+**结论：帖子与评论的拉取在每一条腿内部都是「接续」的**（relay 是 sub 内 posts→comments 串行；
+v3 tick 是 post 拉取 → 评论刷新串行）。跨腿之间是并行（多进程/多线程），这是既有设计。
+
+### 8.2 冲突判定
+
+- **数据层：无冲突** —— `upsert_posts` / `upsert_comments` 按主键幂等
+  （`INSERT OR IGNORE` → `ON CONFLICT DO NOTHING`）+ 短事务；评论刷新只写
+  `comment_store`，完全不碰 `post_store`。
+- **锁层：无冲突** —— 两边都是行级/短事务；`cleanup_expired` 的 advisory lock 与它们无关。
+- **API 层：共用 Arctic 配额，无跨进程互斥**（`_RATE_LIMITED` 是**进程内**全局变量）。
+  并发时可能互相挤到 429；各方都有自己的退避：v3 tick 指数退避 + 整轮让路，
+  relay 退出码 3 → 冷却 20 分钟。影响是"变慢"，不是"出错"。
+
+### 8.3 已修掉的唯一真冲突（本次引入 → 本次修掉）
+
+上一版把 `refresh_stale_comments()` 放在 **daily** 步骤里跑 60 个 sub（30–60 分钟）。
+而 `scheduler_loop` 是**单线程 while 循环**（pull 60s / pipeline 30min / reserve 8h /
+daily 24h 全部内联）→ 那 30–60 分钟里 **post 拉取与 30min 管线一起停摆** = 按下葫芦起了瓢。
+
+**修法**：评论刷新移入 `tick_once` 末尾（`_comment_step`），与 post 拉取**同线程接续**，
+每 `REFRESH_COMMENTS_EVERY_TICKS=20` 轮刷 `REFRESH_COMMENTS_PER_STEP=1` 个陈旧 sub
+（≈72/天 → 207 锚点约 2.9 天轮一遍，单次 10–30s）；tick 内 429 退避会早返回 →
+评论步自动让路；刷新异常吞成 `err` 不影响 post 拉取。daily 的 `-3.4c` 改为**体检打点
+（dry_run，只查不拉）**。
+
+### 8.4 线上验证（2026-09-13 13:17–13:21）
+
+```
+run_log event=comment_refresh : depression(+2470) stale=139 errs=0   ← tick 内接续步首次触发
+run_log event=pull            : 13:18:23 pulled=25 / 13:19:41 pulled=21 / 13:20:52 pulled=12
+pull 打点间隔                  : 61 67 86 63 65 61 … 121(含评论步那一轮) …
+```
+→ 评论步只让**那一轮** tick 长了 ~30–40 秒，前后 post 拉取节奏不变（~61–86s）✓
+
+**语料恢复**：`comment_store` 50,016 → **112,758 行**（+62,742），锚点"陈旧 >3 天"
+202 → **139**；CLI 补跑一轮 60 sub 新增 **59,247** 条（0 错误 / 0 限流）。
+
+### 8.5 待议（可选加固）
+
+若想把"共用配额"也变成硬保证，可加**跨进程 API 令牌桶**（DB 行或 advisory lock 控制
+全局请求速率）。当前靠各自退避已足够（实测 0 限流中断），是否要加请你定。
