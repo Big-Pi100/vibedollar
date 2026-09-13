@@ -134,11 +134,57 @@
 
 | 时间 | 渠道 | 内容 | 目标 |
 |------|------|------|------|
-| T-7 | GitHub / AI 导航站 | 提交 SKILL（"AI 找客户"定位） | 建立存在感 |
+| T-7 | **MCP 注册表（CodeGuilds / glama）+ GitHub / AI 导航站** | 提交 vibedollar MCP server（远端 `https://mcp.vibedollar.net/mcp`）+ SKILL（"AI 找客户"定位） | 建立存在感（**MCP 用户是目标客群第一入口** — 见 §9） |
 | T-3 | X/Twitter + 独立开发社区 | 悬念贴："你的客户已经在 Reddit 评论里等你了——但你不知道去哪里找" | 引发好奇 |
-| T-0 | 全渠道 | SKILL 发布 + 免费 3 线索 | 引爆注册 |
+| T-0 | 全渠道（含注册表详情页/quickstart） | SKILL 发布 + 免费 3 线索 | 引爆注册 |
 | T+3 | 邮件/私信 | 跟进：真实搜索示例（产品→关键词→标注结果）+ 案例 | 转化 Starter |
 | T+7 | X/社区 | 用户证言 | 社会证明 |
+
+---
+
+## 9. MCP 生态推广（注册表登记 + quickstart + demo，2026-09-13 新增）
+
+> owner：「MCP 注册要放在推广里」。目标客群（独立开发者 / Claude·Cursor 用户）**默认在 MCP 目录里发现工具** → 注册表登记是**第一入口**，不是可选项。
+
+### 9.1 渠道清单
+
+| 渠道 | 类型 | 状态 | 备注 |
+|---|---|---|---|
+| **[CodeGuilds](https://codeguilds.dev)** | 社区注册表（skill / agent / **MCP Server** / rules / hook / prompt） | 待登记 | 竞品 `reddit-growth-mcp` 已在此收录 → 同类目同受众 |
+| **[glama.ai](https://glama.ai/mcp/servers)** | MCP 目录 + **质量分徽章** | 待登记 | 可把质量分徽章放进 README/官网做社会证明 |
+| 其它 MCP 目录（mcp.so / PulseMCP / Smithery 等） | 目录 | **待核实** | 宁缺勿猜：逐个人工核实收录规则与是否收费后再登记 |
+
+### 9.2 登记前必须备好的资产（4 件）
+
+1. **Server 元数据**：名称 `vibedollar`、一句话 = **L1 定位词**（见 `docs/keyword-plan-20260913.md` §1）：
+   *"Describe your product once, get a continuous stream of Reddit leads with intent scores and the reason each one matters."* + 区分语 *"Know who is already asking — before you ever post."*
+2. **Quickstart（远端 MCP 接入）**：Claude Code / Claude Desktop / Cursor 各一段 JSON 配置，指向 `https://mcp.vibedollar.net/mcp`（HTTP transport）+ API key 获取路径（注册 → 3 条免费线索）。
+3. **Demo**：30–60s 短视频/GIF（"输入产品描述 → 关键词扩展 → 标注后的线索"），与竞品同等规格（他们用 GIF + MP4 + 对比截图）。
+4. **工具面清单页**：把现有 MCP 工具按"发现 → 验证 → 交付"分组展示（我们工具数 30+，远超竞品的 12 个 → 这本身就是卖点）。
+
+### 9.3 接入步骤（每个注册表一次）
+
+```
+① 注册账号 → ② Publish → 选类型 mcp_server（远端 URL 形态）
+→ ③ 填元数据（名称/描述/pricing 链接/文档链接/认证方式=API key）
+→ ④ 提交校验（多数目录会做连通性/清单校验）→ ⑤ 上线
+→ ⑥ 同步到 §6 的发布节奏（T-0 全渠道）+ 官网加"可用平台"徽章
+```
+
+### 9.4 闭环与度量
+
+| 环节 | 指标 | 数据源 |
+|---|---|---|
+| 注册表 → 站点 | 注册表详情页点击/访问 | 目录后台 + 站点 UTM |
+| 站点 → 接入 | `mcp.vibedollar.net` 工具调用量、API key 新增数 | `mcp_usage`、`api_keys` |
+| 接入 → 付费 | 3 条免费→Starter 转化率 | 计费/`product_subs` |
+
+**每季度复核一次**：把注册表带来的调用量与"当季新词"（L1）对照（见 `keyword-plan-20260913.md` §4），决定加词还是换渠道。
+
+### 9.5 借与不借（来自 `gtm-coding-agent` 分发打法）
+
+- **借**：登记即分发 · **Releases 当订阅**（每次发布同步目录与社交）· quickstart 极简（竞品是 `uvx` 一行）· demo 资产化 · 模板/清单当 lead magnet。
+- **不借**：把"引擎/方法论"开源（我们是托管 SaaS，核心 know-how 是 `keyword-plan-20260913.md` §8 的保密项）；也不做"代发帖"承诺（见 `outreach-assistant-project-20260913.md` §6 红线）。
 
 ---
 
