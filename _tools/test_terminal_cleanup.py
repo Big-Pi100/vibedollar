@@ -92,8 +92,8 @@ else:
     print(f"     consume_feedback → cleaned_terminal={r.get('cleaned_terminal')}")
     check(("", "") not in rows and len(rows) == 1, f"仅留 1 行 (10 天前的对照行): {rows}")
     check(("__term_probe__", "expired") in rows, "10 天前的 expired 未被动 (未到 90 天)")
-    # 清理数 = 2 行探针 + 环境里真实的超龄终态行 (如线上首跑顺带清掉 273 行) → 断言 >= 2
+    # 清理数 = 2 行探针 + 环境里真实的超龄终态行 (线上首跑顺带清掉 273 行) → 断言 >= 2
     check((r.get("cleaned_terminal") or 0) >= 2,
-          f"清理数 >= 2 (实 {r.get('cleaned_terminal')} — 含真实超龄终态行))
+          "清理数 >= 2 (实 %s — 含真实超龄终态行)" % r.get("cleaned_terminal"))
 print("\n%s (%d 项失败)" % ("全部通过" if not FAILS else "失败: " + "; ".join(FAILS), len(FAILS)))
 sys.exit(1 if FAILS else 0)
