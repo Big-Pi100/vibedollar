@@ -12,6 +12,11 @@
 > 新增 **§11 客户端首屏**（含"**客户端 = 数据生产面**"这一对我此前结论的更正、"记分卡需不需要等数据"的更正、
 > 推广门禁、实测名单/使用家底、数据质量注记），并更正本文原"台账 `outreach_log` 未建表"的说法 ——
 > **台账字段早已存在于 `delivered_log`**，缺的只是回填入口。
+>
+> **再补（同日，owner 追问"用户触达能否监控"）**：新增 **§12 触达监控** —— 实测证明**零凭据**即可在用户发出评论后
+> **约 2–4 分钟**发现（Arctic Shift 按作者查，4/4 命中），并能区分"被 mod/AutoMod 删"与"用户自己删"
+> → **§7 的存活率第一次可自动采集，不再依赖用户回填**；L4 相应由三项扩为**四项**（加 `reddit_username` —— 监控的唯一前提）；
+> 阶段计划新增 **P2b 触达监控**。
 
 ## 0. 一句话
 
@@ -91,7 +96,7 @@ comments/search: 有 removal_reason/mod_note…, **无 removed_by_category** (�
 | **L1 小区 sub** | 该社区对自我推广/回复的容忍度：**评论移除率**、规则摘要、是否强制 flair、NSFW/类型 | 档案（**评论**有 `removal_reason`、被删评论 `body=[removed]/[deleted]`；帖有 `removed_by_category`/`link_flair_text`）+ `sub_catalog.public_description`（已有） | ✅ | **背景权重**（非主判据） |
 | **L2 帖子/线索 thread** | **这一条**能不能回：已删（`removed_by_category`）/`locked`/`archived`/`over_18`/mod 公告（`stickied`/`distinguished`）/太老/已有人回过同样内容 | 我们已有的 `post_store`/`lead_pool` 列 + **按需查档案（批量精确）** | ✅ | **高（可一票否决）** |
 | **L3 内容 draft** | 这份回复**像不像广告**：链接/品牌词/推销句式/全大写/emoji 堆砌/点击诱饵/长度/是否真回答问题 | **纯函数自检**（零数据依赖） | ✅ | **最高**（我们能控，也是被删主因） |
-| **L4 账号 account** | 客户账号有没有资格发言：karma 档/账号年龄/是否被该 sub ban/是否 shadowban | **我们看不到** → 客户**自填**（§10.1 定案②）；sub 规则门槛只能"提示" | ❌ | 高（门槛不过，发啥都白搭） |
+| **L4 账号 account** | 客户账号有没有资格发言：**Reddit 用户名**（§12 监控的唯一前提）/karma 档/账号年龄/是否被该 sub ban/是否 shadowban | **我们看不到** → 客户**自填**（§10.1 定案②）；sub 规则门槛只能"提示" | ❌ | 高（门槛不过，发啥都白搭） |
 
 **两条关键修正**：
 
@@ -127,7 +132,7 @@ vibe_outreach_advice(lead_id) →
 - `vibe_outreach_advice(lead_id)` → **复合 `verdict`（可以回/谨慎回/别回）+ 四层明细**（L2 阻断项 / L3 自检项 / L1 背景标签与置信度 / L4 门槛提示）+ `draft`（≤18 词，两形态）+ `evidence_level`（分层记，不混称）
 - `vibe_sub_safety(sub)` → L1 数据：`{comment_removal_rate, post_removal_rate, automod_rate, strictness_label, sample_n, confidence, fetched_at, rules_source}`（**有数据才报，没有就显式 `unknown`**；**主口径 = 评论移除率**）
 - `vibe_outreach_log(lead_id, action, note)` → 台账（写 **`delivered_log.outcome`**：有效/无效/已联系；复用 `marked_at`。**v1 不新建表**；将来若要记"同一线索的多次触达事件"，再建事件表 —— 见 §11.2）
-- `vibe_outreach_profile(...)` → L4 账号三项写入（app 端也写同一处，agent 端可读可写）
+- `vibe_outreach_profile(...)` → L4 账号**四项**写入（**Reddit 用户名** + karma 档 / 账号年龄 / 是否被该 sub ban 过；app 端也写同一处，agent 端可读可写）
 - L2 不单独给工具（在 `advice` 里现算/查缓存）；L3 是纯函数（自检明细随 `advice` 返回）
 
 ## 5. 阶段计划
@@ -137,6 +142,7 @@ vibe_outreach_advice(lead_id) →
 | ~~**P0 只读调查**~~ **已完成** | ✅ 档案含 `removed_by_category`（帖子 100/100 样本；评论无此键）→ **可算删帖率，无需凭据**；剩"抓 sub 规则文本" | — | 结论见 §3（2026-09-13 实测） |
 | **P1 sub 安全 + L2 防撞墙**（1–2 天） | ① `sub_safety`（两率 + automod 单列 + 样本量/置信度/TTL + 白拿时段/flair）；② **L2 批量精确校验**（100 id/请求，点开/列表页/发送前，见 §10.7）；③ `vibe_sub_safety`；④ 补测帖级正文可得性（`url → post_store` 命中率，见 §10.4） | P0 ✅ | MCP 工具 + 巡检指标 |
 | P2 草稿 + 人工闸 + **客户端首屏**（1–3 天） | **客户端首屏（§11.4：一条线索卡 = 结论 + 理由 + 草稿 + 一键标记）** + ≤18 词价值优先模板（**帖下评论 / 评论下回复两形态**）+ 反点击诱饵 + `vibe_outreach_advice` + **逐条人工确认**（客户账号） + 台账（**复用 `delivered_log`**，§11.2） | P1 | **客户端首屏可用** + outcome 回填率 + 采纳率 |
+| **P2b 触达监控**（1–2 天，§12） | 按用户名自动发现用户触达（`author` 查询）+ 存活复查（`ids` 批量 100/请求）+ `delivered_log` 加 `outreach_comment_id`/`outreach_state` + L4 加 `reddit_username` | P2（需用户先发过） | **自动产出 outcome / 存活率**（不依赖用户回填） |
 | P3 半自动 + 记分卡（可选） | 一键复制/半自动 + 多账号记分卡 + 客户可见证据记分卡（agency 交付形态）。**前提：已有 outcome 回填数据**（§11.3/§11.5）；**无数据时不建空壳** | P2 | 客户包 |
 
 ## 6. 红线（写进代码与文案）
@@ -153,7 +159,7 @@ vibe_outreach_advice(lead_id) →
 |---|---|
 | 覆盖率 | 有 `verdict`（复合判定）的线索占比（目标 ≥90%；无数据的显式 `unknown` 也算覆盖） |
 | 采纳率 | 草稿被复制/使用 ÷ 给出草稿数 |
-| 存活率 | 客户账号发出后 24h/72h 未被删的比例（**唯一能证明"触达有效"的硬指标**） |
+| 存活率 | 客户账号发出后 24h/72h 未被删的比例（**唯一能证明"触达有效"的硬指标**）。**由 §12 自动采集，不依赖用户回填**；且区分"被 mod/AutoMod 删"与"用户自己删" |
 | 转化 | 触达 → 回复 → 会话 → 成交（与 `delivered_log` 对齐） |
 | 白盒 | 规则判定与草稿生成须有测试 + 反证（沿用本项目既有纪律） |
 
@@ -185,7 +191,7 @@ vibe_outreach_advice(lead_id) →
 | # | 决定 | 依据 / 落地含义 |
 |---|---|---|
 | 1 | **L1 = 评论移除率为主** | owner：*"触达主要是在对应的帖子下发评论、和评论下回复评论"* → 实测线索形态同样如此：**帖级 102,439（97.7%）/ 评论级 2,381（2.3%）**；故 L1 必须以**评论**移除率为准（帖子删帖率仅作参考）；实测反例见 §10.5 |
-| 2 | **L4 = app 端加自填 + agent 端要能获取** | 账号三项（karma 档 / 账号年龄 / 是否被该 sub ban 过）app 端录入 → **落库**（键 = api_key）→ `vibe_outreach_advice` 必须能**读**；另需写入工具 `vibe_outreach_profile(...)` 供 agent 端记录 |
+| 2 | **L4 = app 端加自填 + agent 端要能获取** | 账号**四项**（**Reddit 用户名** ← §12 监控的唯一前提 + karma 档 / 账号年龄 / 是否被该 sub ban 过）app 端录入 → **落库**（键 = api_key）→ `vibe_outreach_advice` 必须能**读**；另需写入工具 `vibe_outreach_profile(...)` 供 agent 端记录 |
 | 3 | **覆盖范围 = 207 锚点** | 定义见 §10.2 |
 | 4 | **实现 = 按需查档案 + 缓存** | 机制见 §10.3、频率见 §10.7（不落大表、不重拉历史） |
 
@@ -417,7 +423,7 @@ revisit_count, last_revisit, sub_id, url_hash, body, post_id
 
 1. 触达助手可用（P1 安全数据 + P2 草稿/人工闸）；
 2. **客户端首屏可用**（§11.4）；
-3. **`outcome` 回填入口打通**（哪怕只是 app 上一个按钮）。
+3. **`outcome` 能产出**：app 上一个回填按钮 **或** §12 自动监控兜底 —— **二者至少有一**（推荐两者都有：自动为主、人工可覆盖）。
 
 **为什么必须先有第 3 项**：名单只有 **~80 人**（subscribed），**一人只有一次第一印象**；
 而现状 **99.4% 的 outcome 是空的** —— 在这个状态下推出去，等于把名单再浪费一次，
@@ -432,3 +438,104 @@ revisit_count, last_revisit, sub_id, url_hash, body, post_id
    字符串比较也不可靠 → **将来做用户增长/活跃统计必踩坑**，建议统一为 `timestamptz`（改表需 owner 批准）。
 3. `delivered_log.outcome` 有**两种"空"**：NULL 494 / 空串 369 → 统计时须一起处理（`coalesce(outcome,'')=''`）。
 4. `sf_rows`/`scoring_feedback` = 22,720 行（自动产生的模型反馈）→ 与"人工回填"是两回事，勿混用。
+
+## 12. 触达监控：我们能否看见用户真的发了？（2026-09-13 owner 追问后新增）
+
+> owner：*"用户的触达，我们能否进行监控？用户在线索下发了评论、对评论进行了回复——我们能否监控到，看看如何实现"*
+
+### 12.1 结论：**能，且不需要任何 Reddit 凭据**（实测 2026-09-13，在本机 43.160.214.151 上真实发起）
+
+| 路径 | 实测结果 | 判定 |
+|---|---|---|
+| **Arctic Shift 按作者** `/api/comments/search?author=<用户名>&limit=100&sort=desc` | ✅ 返回该用户最近 100 条评论（含 `link_id` / `parent_id` / `body` / `score` / `permalink`） | **主路径** |
+| **Arctic Shift 按帖** `?link_id=t3_<post_id>&limit=N` | ✅ 返回该帖下全部评论 | 主路径 |
+| **Arctic Shift 按 id 批量** `?ids=<cid,...>`（实测 100 个/请求） | ✅ | 复查路径 |
+| Reddit 直连 JSON（`reddit.com` / `api.reddit.com` / `old.reddit.com`） | ❌ **全部 403**（返回 190 KB 拦截页） | **不可用 —— 方案不得依赖** |
+| Reddit RSS `<thread>/.rss` | ✅ 200（46 KB，含 `<name>/u/<用户名`、`<id>t1_<cid>`、`<updated>`） | 兜底（字段弱：无移除标记、无 score） |
+
+**近实时实测（决定"能不能刚发完就看见"）**：从热门 sub 取 4 个刚发评论的活跃用户，再按用户名反查：
+
+```
+MadManD3vi0us     他 2 分钟前发的评论 → 已能查到 ✅（延迟 0.03 h）
+TheorySudden5996  → 已能查到 ✅（0.05 h）
+mt-beefcake       → 已能查到 ✅（0.05 h）
+Fidel___Castro    → 已能查到 ✅（0.06 h）
+4/4 命中，端到端延迟约 2–4 分钟
+```
+
+→ **用户发出后约 2–4 分钟即可发现，无需凭据。**
+
+### 12.2 能监控的三件事（正好补上 §7 缺的三格）
+
+| 监控项 | 怎么查 | 依赖字段 |
+|---|---|---|
+| **① 发了没有**（采纳） | `author=<用户名>` 取最近 100 条 → 与 `delivered_log.post_id` 匹配 `link_id` | `author / link_id / parent_id / created_utc / permalink` |
+| **② 还活着吗**（存活率） | 同一 `id` 隔 24h / 72h / 7d 复查（`ids=` 批量 100/请求） | `body`（`[removed]` = 被删；`[deleted]` = 用户自删）、`removal_reason`、`mod_note`、`banned_at_utc`、`approved_at_utc` |
+| **③ 有人回他吗**（互动/转化） | 同帖列表里找 `parent_id == t1_<他的评论 id>`；`score` 变化量 | `parent_id / score / author` |
+
+**形态自动区分**：`parent_id` 为 `t3_*` = **帖下评论**；`t1_*` = **评论下回复** → 与 §10.4 的两种触达形态天然对齐。
+
+### 12.3 实现（v1，零凭据）
+
+**唯一硬前提：用户的 Reddit 用户名。** 三种取法：
+
+| 取法 | 需要什么 | 可靠性 |
+|---|---|---|
+| **a. 用户在 app 自填**（L4 四项之一，见 §10.1 定案②） | 无 | 高，需用户填一次 |
+| **b. 用户粘贴自己评论的 permalink**（`/r/x/comments/<post>/<slug>/<cid>/`） | 无 | 高 —— **一次给出 username + comment_id + 帖子**，且顺带验证他没说假话 |
+| c. Reddit OAuth（`read` 授权） | 注册 Reddit app + 用户点授权 | 最自动，但**实测已证明不需要** → 维持 §10.1"暂不申请凭据" |
+
+**匹配逻辑**：
+
+```
+for 每个有 reddit_username 的用户 U:
+    cs = AS('/comments/search?author=U&limit=100&sort=desc')      # 1 请求 = 该用户全部最近动作
+    for c in cs:
+        c.link_id   == 't3_'+delivered_log(U).post_id    → 形态 = 帖下评论
+        c.parent_id == 't1_'+delivered_log(U).评论线索id  → 形态 = 评论下回复
+        → 记 outreach_comment_id = c.id + 首见时间 + permalink
+    # 复查：T+24h/72h/7d，ids=cid,... 批量 100
+    → 判定 存活 / 被删 / 自删 / 未知 → 写 outreach_state
+```
+
+**落点：几乎不用改表** —— `delivered_log` 当初就是为这个留的位：
+
+```
+已有列（直接用）  post_id                       ← 与 link_id 匹配
+                 revisit_count / last_revisit ← 复查次数 / 末次复查（正是此用途）
+                 outcome / marked_at          ← 结果 / 时间
+建议加 2–3 列     outreach_comment_id          ← 他自己那条评论的 id（复查锚点）
+                 outreach_state               ← 存活 / 被删 / 自删 / 未知
+                 reddit_username              ← 放 api_keys 或小 profile 表（L4 四项之一）
+```
+
+### 12.4 频率与成本
+
+| 任务 | 形态 | 频率 | 成本（按 20 活跃用户估） |
+|---|---|---|---|
+| 发现（他发了什么） | `author=` 1 请求/用户 | 每用户每 6 小时 1 次；**用户点"我已发送"时立即** | ≈80 请求/天 |
+| 存活复查 | `ids=` 100 个/请求 | T+24h / 72h / 7d 各一次 | 每天新增 50 条触达 ≈ 1 请求/天 |
+| 互动（score/回复） | 随存活复查同一批 id | 同上 | 0 额外 |
+
+→ 与 §10.7 的 L1/L2 同一量级，**总量仍在配额 1% 以内**；**必须与既有外部请求错相**（同一轮不做两件外部请求，沿用教训）。
+
+### 12.5 战略价值：把 §11.2 的"99.4% 空白"变成自动产出
+
+- **§7 的存活率第一次真正可算** —— 不求用户回填；
+- §11.5 推广门禁第 3 项（outcome）有了**自动兜底**，不再是纯 UI 依赖；
+- **自报 vs 实测**：用户说"我发了"但查不到 → 要么没发、要么换了账号 —— **这是实测数据，不是自报**。
+
+### 12.6 红线与边界（必须写进代码与文案）
+
+1. **只查用户主动给我们的用户名**，且**只与他自己领过的线索匹配**；**不追踪第三方、不给任何 Reddit 用户建画像**。
+2. **不保证 100% 发现**：只取最近 100 条；用户改名/换账号/隐私受限会漏 → 标 `unknown`，**不编**。
+3. **Reddit 直连 JSON 对本机 IP 是 403** → 只走 Arctic Shift；RSS 仅兜底。
+4. **监控只读**：不改写、不互动、不代发（红线见 §6）。
+5. **用途单一**：结果只用于"该线索的效果"与"用户的采纳/存活统计"，不作其他推断。
+
+### 12.7 未验证 / 待议
+
+1. **`parent_id` 过滤未证实**（实测对一条当时无人回复的评论返回空）→ **方案不依赖它**，改用"同帖列表 + 本地匹配"。
+2. **`author` 的 100 条上限**：高频用户可能超出 → 是否支持分页 / `after` 参数**未测**（P2 前补测）。
+3. **自动写 vs 人工确认**：监控到"他发了 / 被删了"——直接写 `delivered_log.outcome`（自动），还是只作建议由用户确认？**建议：自动写 + 用户可覆盖**（待 owner 定）。
+4. 新增列名与归属（加在 `delivered_log`，还是新建 `outreach_event` 事件表）待 P2 定稿。
