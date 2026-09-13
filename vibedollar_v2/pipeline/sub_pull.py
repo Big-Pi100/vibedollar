@@ -384,8 +384,17 @@ REFRESH_COMMENTS_MAX_SUBS = 60     # 单次 CLI/脚本调用上限 (锚点 207 �
 REFRESH_COMMENTS_EVERY_TICKS = 20  # tick 内节奏: 每 N 轮刷一批 (≈20 分钟)
 REFRESH_COMMENTS_PER_STEP = 1      # 每批刷新几个 sub (≈72/天 → 207 锚点约 2.9 天轮一遍)
 REFRESH_COMMENTS_STALE_DAYS = 3    # 陈旧阈值 (天)
-REFRESH_COMMENTS_DAYS = 7          # 拉取窗口 (与帖子浅层窗口同口径)
-REFRESH_COMMENTS_CAP = 3000        # 每 sub 条数上限 (与 SHALLOW_KEEP_TOP 同口径)
+REFRESH_COMMENTS_DAYS = 7          # 拉取窗口 (新鲜度窗 — 与帖子浅层窗口同口径)
+# 2026-09-13 owner 定调 (方案 A): **本腿只管新鲜度, 深度归 P2**。
+# 背景: relay P2 (`shallow_pool_sweep --tier hot --cap-hot 3000 --both`) 用
+# **90 天**窗给 hot sub 做深挖, cap 3000; 而 P2 的评论缺口是
+# `3000 - count(comment_store)` 算的 → 若本腿用 7 天窗把计数顶到 3000,
+# P2 会判定"无缺口"而**跳过深挖** (实测已发生: 20 个最活跃 hot sub 的评论
+# 全部只有近 7 天, `总 == 7d`)。
+# 故本腿 cap 压到 300 (7 天窗内最新 300 条): 只保证"新鲜 + 水位不停更",
+# 给 P2 留下 ≥2700 的缺口 → 两者互补永不遮蔽。需要一次性深挖时用
+# CLI `--refresh-comments --days 90 --cap 3000` 显式放大。
+REFRESH_COMMENTS_CAP = 300         # 每 sub 条数上限 (新鲜度口径 — 见上; 勿调回 3000)
 _TICK_SEQ = 0                      # 进程内 tick 计数 (评论刷新节奏)
 
 
@@ -1214,7 +1223,9 @@ if __name__ == "__main__":
     elif "--daemon" in sys.argv:
         scheduler_loop()
     elif "--refresh-comments" in sys.argv:
-        # ① sub 锚点评论刷新: --max-subs N --stale-days N --days N --sub NAME --dry-run
+        # ① sub 锚点评论刷新: --max-subs N --stale-days N --days N --cap N --sub NAME --dry-run
+        # (默认 = 新鲜度口径: 7 天窗 / cap 300 / 每轮 60 sub —— 见 REFRESH_COMMENTS_CAP 注释;
+        #  定向深挖: --days 90 --cap 3000 显式放大, 但注意会遮蔽 relay P2 的深挖缺口)
         def _iarg(_name, _default):
             if _name in sys.argv:
                 try:
@@ -1233,9 +1244,10 @@ if __name__ == "__main__":
             max_subs=_iarg("--max-subs", REFRESH_COMMENTS_MAX_SUBS),
             stale_days=_iarg("--stale-days", REFRESH_COMMENTS_STALE_DAYS),
             days=_iarg("--days", REFRESH_COMMENTS_DAYS),
+            cap=_iarg("--cap", REFRESH_COMMENTS_CAP),
             subs=_subs, dry_run="--dry-run" in sys.argv)
         print(json.dumps(_r, ensure_ascii=False, indent=1))
     else:
         print("用法: --once 单次调度 / --daemon 常驻循环 / "
               "--refresh-comments [--max-subs N] [--stale-days N] [--days N] "
-              "[--sub NAME] [--dry-run]")
+              "[--cap N] [--sub NAME] [--dry-run]")

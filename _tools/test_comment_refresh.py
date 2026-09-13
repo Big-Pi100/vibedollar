@@ -175,5 +175,14 @@ check(src_tick.index("_comment_step(n_rl_hit)") > src_tick.index("retired = _fin
       "评论步位于 post 拉取循环之后 (严格接续, 非并行)")
 check("Thread" not in src_tick, "tick_once 内无线程 (不引入并行)")
 
+print("\n[K] 分工定调 (owner 2026-09-13 方案 A): 本腿只管新鲜度, 深度归 P2")
+check(sp.REFRESH_COMMENTS_CAP <= 500,
+      "cap=%d 远低于 P2 的 3000 → 不遮蔽 P2 深挖缺口" % sp.REFRESH_COMMENTS_CAP)
+check(sp.REFRESH_COMMENTS_DAYS <= 7,
+      "窗口=%d 天 (新鲜度口径; P2 是 90 天深池)" % sp.REFRESH_COMMENTS_DAYS)
+_sp_src = open(sp.__file__, encoding="utf-8").read()
+check("勿调回 3000" in _sp_src, "常量注释里写明不要调回 3000 (防回归)")
+check('"--cap"' in _sp_src, "CLI 支持 --cap 显式放大 (定向深挖用)")
+
 print("\n%s (%d 项失败)" % ("全部通过" if not FAILS else "失败: " + "; ".join(FAILS), len(FAILS)))
 sys.exit(1 if FAILS else 0)
