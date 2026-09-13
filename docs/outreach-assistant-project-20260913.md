@@ -26,6 +26,9 @@
 > 另实测出两件事：① 大小写重复会把 207 锚点的 join 放大到 **237 行**（故 L1 用独立小表 PK=`lower(sub)`，
 > 而不是给 70k 行的共享表 `sub_catalog` 加列）；② 我此前把 `revisit_count/last_revisit` 当成"复查计数"是**错的**
 > —— 它记的是"用户打开详情弹窗"，已在 §12.3 更正。
+>
+> **§13 已定稿（owner 批准）**；同日另按 owner 批准**执行**了 `delivered_log` 三列的字面 `''` 污染清理
+> （369/369/368 行，备份 + 单事务 + 双端 md5 一致，总行数未变），根因与**待批的 1 条止血 DDL** 见 **§13.10**。
 
 ## 0. 一句话
 
@@ -445,9 +448,10 @@ revisit_count, last_revisit, sub_id, url_hash, body, post_id
 2. `api_keys.created_at` / `last_active_at` 是 **text 类型且两种格式混存**
    （`2026-08-13T10:15:30` vs `2026-08-30 12:39:41`）→ 查活跃度时 `> now()` **直接报错**，
    字符串比较也不可靠 → **将来做用户增长/活跃统计必踩坑**，建议统一为 `timestamptz`（改表需 owner 批准）。
-3. `delivered_log.outcome` 有**两种"空"**：**NULL 494 / 字面 `''`（两个单引号）369** ——
-   后者与我们在 `mcp_server` 修过的 `comment_id` 默认值污染是**同一类 bug**；
-   统计时须一起当空处理，清理属生产数据写入（待批，见 §13.9-5）。
+3. `delivered_log` 的 `outcome` / `marked_at` / `last_revisit` 曾有**字面 `''`（2 字节）污染**
+   （369 / 369 / 368 行，且**仍在以 ~165 行/周新增**）；正常"空"是**空串（0 字节）**494 行（**不是 NULL**）。
+   → **已于 2026-09-13 清理完毕**（备份 + 单事务 + 双端 md5 核对，见 §13.10）；
+   根因（列默认值被污染 + INSERT 省略这三列）**待批 1 条 DDL 止血**（见 §13.10 末）。
 4. `sf_rows`/`scoring_feedback` = 22,720 行（自动产生的模型反馈）→ 与"人工回填"是两回事，勿混用。
 
 ## 12. 触达监控：我们能否看见用户真的发了？（2026-09-13 owner 追问后新增）
@@ -574,6 +578,8 @@ for 每个有 reddit_username 的用户 U:
 > 之前的 post_store 和 comment_store 建表时缺列，造成很多不便"*
 >
 > **总结论：`2` 个新表 + `5` 张表共 `21` 个新列。全部为标量/原生类型（无 JSON）；一次加全，避免重演"建表缺列"。**
+>
+> **状态：✅ 已定稿（2026-09-13 owner 批准"定稿"）** —— 本文即 P1 的 DDL 清单，等 owner 说"开工"后执行。
 
 ### 13.0 判定标准（从 post_store/comment_store 的教训反推）
 
@@ -756,6 +762,53 @@ L1/L2 的 TTL 判定（`fetched_at + interval '7 days' > now()`）是**核心查
    ⚠️ **禁止**裸写 `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` —— 它会**先拿锁再判断存在性**，正是 4.5 小时锁事故的成因（见 `post-store-lock-incident-and-ddl-guard-20260913.md`）。
 3. **幂等**：把新表/新列写进既有 `_pg_ensure_schema` 清单，并在 `_tools/test_post_store_ddl_guard.py` 一类测试里断言对象数。
 4. **生产 DDL 需 owner 批准**后单独执行；本次未执行任何 DDL。
-5. **顺带发现（待批）**：`delivered_log.outcome` 里有 **369 行是字面 `''`（两个单引号）**、494 行是 NULL ——
-   与我们在 `mcp_server` 修过的 `comment_id` 默认值污染是同一类 bug。
-   监控自动写 `outcome` 前建议先并存/清理（**清理属生产数据写入，需你批准**）；统计时须把两者一起当空处理。
+5. **污染清理（已在 2026-09-13 执行完毕，owner 批准）** —— 实测范围、根因与结果见 **§13.10**。
+
+### 13.10 污染清理记录（2026-09-13 执行，owner 批准）
+
+**现象（实测）**：`delivered_log` 的三个列被写入了**字面 `''`（2 字节，两个单引号）**：
+
+| 列 | 污染行数 | 正常"空"的形态 |
+|---|---|---|
+| `outcome` | **369** | 空串（0 字节）494 行 —— **不是 NULL**（NULL 数为 0） |
+| `marked_at` | **369** | 空串 494 行 |
+| `last_revisit` | **368** | 空串 492 行 |
+
+其余文本列（`title`/`body`/`subreddit`）**无一污染**（早前用"含撇号"粗筛出的 98/212 行是**英文标题里的合法撇号**，精确按 2 字节比对后为 0 —— 再次印证"粗筛不能当结论"）。
+
+**根因（代码级，已定位）**：`mcp_server.py:1963` 的 INSERT **只列了 9 个列**
+（`api_key, url, url_hash, title, subreddit, ts, sub_id, body, post_id`），
+**故意不写** `outcome` / `marked_at` / `last_revisit` → 这三列吃**列默认值**；
+而这三列在库里的默认值本身就是那个**被污染的两引号串**（`title`/`subreddit` 的默认值同样被污染，但因 INSERT 显式传值而不可达，故 0 污染）。
+→ 与我们在 `mcp_server` 修过的 `comment_id` 默认值污染**是同一类 bug**。
+→ **仍在新增**：污染行的 `ts` 跨 2026-08-28 → **2026-09-12**，**近 7 天 165 行**。
+
+**已执行的清理（数据）**：
+
+```
+备份   /opt/vibedollar/backup/delivered_log_quote_pollution_20260914_000853.csv
+       370 行（含表头 371 行）  md5 = d3170b55469685efa149f2248355fd6b
+       双端核对：/tmp 临时文件 md5 == backup 目录副本 md5  ✅
+更新   psql -1（单事务）：
+       UPDATE delivered_log SET outcome      = '' WHERE outcome      = chr(39)||chr(39);  -- 369
+       UPDATE delivered_log SET marked_at    = '' WHERE marked_at    = chr(39)||chr(39);  -- 369
+       UPDATE delivered_log SET last_revisit = '' WHERE last_revisit = chr(39)||chr(39);  -- 368
+结果   outcome=0  marked_at=0  last_revisit=0；总行数 868 **未变**；
+       合法值完好：nonempty_outcome = 5（valid 3 / contacted 1 / invalid 1）
+口径   归一为**空串**（与表内 494/492 行的既有空值形态一致），**不是 NULL**
+```
+
+**待批（1 条 DDL，未执行）**：把被污染的列默认值改回空串，否则清理会被继续写脏：
+
+```sql
+ALTER TABLE delivered_log
+  ALTER COLUMN outcome       SET DEFAULT '',
+  ALTER COLUMN marked_at     SET DEFAULT '',
+  ALTER COLUMN last_revisit SET DEFAULT '',
+  ALTER COLUMN title         SET DEFAULT '',   -- 同批污染，当前不可达，一并清干净
+  ALTER COLUMN subreddit     SET DEFAULT '';
+```
+性质：**仅改元数据、不重写表、瞬时完成、无需重启服务**（改的是默认值，不动任何存量行）。
+**代价说明**：不修则按现速率**每周再脏 ~165 行**。
+（另一条等价路线是改代码：让该 INSERT 显式写这三列 —— 那要改 `mcp_server.py` + 部署重启；
+建议 DDL 先止血，代码在 P2b 动 `mcp_server` 时一并显式化。）
