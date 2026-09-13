@@ -969,8 +969,14 @@ L1 抽样     SaaS        评论 n=100 移除率 19%  删帖率 53%
             ClaudeAI    评论 n=100 移除率  6%  删帖率 99%  automod 73%  flair 100%
             3Dprinting  评论 n=100 移除率  1%  删帖率 12%  flair 100%
 错相验证    step() 第 15 轮触发抽样; 第 14/16/30 轮 skipped=not_due ✅
+**调度自证** v3-backend 重启后**第 15 轮 tick (00:49:54) 自动抽了 r/ADHD**（`tick15_row=adhd`,
+            非手动）→ tick 接续步在**生产调度里真的跑通了**；实测 tick 周期 **61–68s**
+            （run_log 相邻批次间隔）→ 1330 轮/天 ÷ 30 ≈ **44 次抽样/天**（§10.7 估算 41 同量级）
 L2 校验     20 条线索 → **1 个请求**(100/批): 命中 20, 其中已删 3 / 未锁 0 / 重复交付 0
 视图        known=true 全字段返回; 未抽过的 sub → known=false + queued=true (**不编造**)
+MCP 协议    initialize→tools/list→**tools/call** 真实调用通过: `tools_total=34`、
+            `vibe_sub_safety` 已注册、返回 structuredContent 全字段; 未抽过的 sub 正确回
+            `known=false`+`queued=true`
 ```
 
 **`ClaudeAI` 是活证据**：帖 99% / 评论 6% —— 与竞品 README 自述的 "96% removed, strict"
@@ -997,7 +1003,28 @@ L2 校验     20 条线索 → **1 个请求**(100/批): 命中 20, 其中已删
 → **L3 草稿层要用的正文，96.6% 的帖级线索 + 100% 的评论级线索都能直接拿到**；
 剩余 3.4%（约 3,467 条）正文不在库 = 未被我们抓过的那批帖（多为池外/新 sub）→ 草稿降级为"用标题 + 线索 reason"。
 
-### 14.5 残留（下一轮，不属于 P1 验收口径）
+### 14.5 预填与覆盖进度（2026-09-14 00:51）
+
+`sub_safety` **65 / 207 锚点**已就绪（其中 tier-2 = 被订阅引用的高价值锚点，**还剩 99 个待抽**）。
+
+- 一次性预填两批（20 + 40 个，共 120 个请求）：**60/60 成功、0 次 429**。
+  命令即 `python -m vibedollar_v2.pipeline.sub_safety --sample --due --limit N`（价值优先排序）。
+- 剩余 99 个由调度以 **≈44/天** 的节奏补完（约 2.3 天），**无需人工值守**；
+  急着要全覆盖可再跑一次上面的命令（`--limit 99`）。
+
+**这批数据立刻就有产品价值** —— 抽到的"评论移除率 ≥15%"的 sub，正是客户最想去回帖的地方：
+
+```
+seo_digital_marketing 52%   saassales 50%   nocodesaas 47%   invoice 43%
+leadgeneration 41%          nails 36%       postgresql 34%   ppc 30%
+marketresearch 24%          seo 20%         entrepreneur 17%
+（另有 19 个 sub 强制 flair、11 个有 AutoMod 活动）
+```
+
+→ **`vibe_sub_safety` 现在能直接告诉客户"这个 sub 别去"/"发帖必须先选 flair"**，
+而不是让他们自己撞一次删帖。
+
+### 14.6 残留（下一轮，不属于 P1 验收口径）
 
 1. **`post_store.flair` / `comment_store.parent_id` 列已建但尚无写入方** —— 需在
    `arctic_shift_provider._post_to_dict` 带出 `link_flair_text`、`post_store.upsert_posts` /

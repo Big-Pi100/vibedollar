@@ -428,7 +428,9 @@ def due_subs(limit: int = SUB_SAFETY_PER_STEP) -> list[dict]:
                 cand.append({"sub": sub, "tier": tier, "ttl": ttl,
                              "fetched_at": str(fet) if fet else None,
                              "age": age if age is not None else 10 ** 9})
-        cand.sort(key=lambda d: (-d["age"], d["sub"]))
+        # 高价值优先, 再按最久未抽 (预填时 tier2 的 161 个订阅 sub 先覆盖,
+        # 而不是按字母序从 "3Dprinting" 开始)
+        cand.sort(key=lambda d: (-d["tier"], -(d["age"] or 0), d["sub"]))
         out = cand[:limit]
         # 按需 sub (锚点外): 有线索/交付但从未抽过 → LOW
         if len(out) < limit:
