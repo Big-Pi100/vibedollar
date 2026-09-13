@@ -1,0 +1,22 @@
+fix(relay): 阶段1门控改「在用 sub ∩ C2 可处理」+ 8h 硬预算 + C2 在跑时 --allow-concurrent
+
+owner: "修" (枚举门槛降到 50 后, 阶段1门控必须同步放宽, 否则 P1/P2 被饿死)
+
+事故与回滚: 我先用仓库旧版 (3 阶段 C2→P1→P2) 覆盖了线上真身 —— 线上其实是
+5 阶段 (C2→C6→C2'→P1→P2, 含 500–5,000 区间枚举 + 新行体检), diff 219 行。
+备份在 backup/pool_phase_supervisor.sh.pre_gatefix_*, 已立即回滚; 随后取线上真身
+打补丁并**把它入库** (此前从未入库 → 才导致误覆盖)。
+
+修复 (打真身, 3 处):
+① plan_left() = fetched=0 ∩ C2可处理(over18=0 且 num_posts>=50或<0) ∩ 在用集合
+   (sub_monitor ∪ product_sub_list ∪ comment_store ∪ lead_pool); 全表待补照旧打印。
+   (只加"在用"不够: 实测 3 行在用但 C2 不可处理 → 阶段1 永远等不到 0)
+② 阶段1 硬预算 WAIT_C2_MAX_ROUNDS=48 轮×600s=8h (原 seq 1 2880 = 20 天, 注释还写 8h)
+③ C2 在跑时 P1/P2 带 --allow-concurrent (否则 shallow_pool_sweep REFUSE 退出码 3,
+   原看守把 3 一律当 429 冷却 20 分钟 → 空转); rc=3 两种含义分开记日志;
+   c2_rerun (阶段3) 同样改用"在用"完成判据。
+
+验证: 18:26:50 重启后 阶段1 **1 秒完成**(全表待补 61 不挡) → 立即进 C6 枚举(页 25/累计 2483)。
+
+待议: 根目录被 systemd 直接执行的脚本 (_pool_phase_supervisor.sh 等) 不在
+ops_check §12 漂移检查范围内 — 建议纳入 (本次已入库, 见 docs §11.6)。
