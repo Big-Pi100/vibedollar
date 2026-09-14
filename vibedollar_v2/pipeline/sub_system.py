@@ -69,7 +69,8 @@ def record_top_kws(sub: str, kw: str) -> None:
         if kw not in kws:
             kws.append(kw)
             kws = kws[-TOP_KWS_LIMIT:]
-            c.execute("INSERT INTO sub_feedback (sub, top_kws, last_observed) VALUES (?,?,?) "
+            c.execute("INSERT INTO sub_feedback (sub, top_kws, last_observed, status) "
+                      "VALUES (?,?,?,'active') "
                       "ON CONFLICT(sub) DO UPDATE SET top_kws=?, last_observed=?",
                       (sub, ",".join(kws), time.strftime("%Y-%m-%d %H:%M:%S"),
                        ",".join(kws), time.strftime("%Y-%m-%d %H:%M:%S")))

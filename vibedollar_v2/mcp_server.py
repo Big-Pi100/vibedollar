@@ -797,8 +797,9 @@ def vibe_verify(email: str, code: str) -> dict:
         api_key = "vibedollar_" + secrets.token_hex(24)
         now = time.strftime("%Y-%m-%d %H:%M:%S")
         conn.execute(
-            "INSERT OR IGNORE INTO api_keys (api_key, email, created_at, status, tier) "
-            "VALUES (?,?,?,?,?)", (api_key, email, now, "active", "free"))
+            "INSERT OR IGNORE INTO api_keys (api_key, email, created_at, status, tier, "
+            "last_active_at) "
+            "VALUES (?,?,?,?,?,'')", (api_key, email, now, "active", "free"))
         conn.execute("UPDATE verification_codes SET verified=1 WHERE email=?", (email,))
         conn.commit()
         # 2026-08-21 修复: api_key 邮件发送缺失 (文档声明"key 同时邮件发送"但代码没发)
@@ -2641,7 +2642,7 @@ def vibe_keyword_add(
         else:
             conn.execute(
                 "INSERT INTO product_keywords (product_id, kw, status, kw_type, "
-                "source, created_at) VALUES (?,?,?,?,?,?)",
+                "source, created_at, removed_at) VALUES (?,?,?,?,?,?,'')",
                 (pid, kw, "active", kw_type, source, now))
             msg = "已添加" + (" (manual)" if source == "manual" else " (auto)")
             _kw_action, _kw_prev = "add", ""
@@ -2749,7 +2750,7 @@ def vibe_keyword_add_batch(
             else:
                 conn.execute(
                     "INSERT INTO product_keywords (product_id, kw, status, kw_type, "
-                    "source, created_at) VALUES (?,?,?,?,?,?)",
+                    "source, created_at, removed_at) VALUES (?,?,?,?,?,?,'')",
                     (pid, kw, "active", kt, source, now))
                 msg = "已添加" + (" (manual)" if source == "manual" else " (auto)")
                 _kw_action, _kw_prev = "add", ""

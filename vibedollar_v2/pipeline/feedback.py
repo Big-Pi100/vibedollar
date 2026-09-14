@@ -95,8 +95,9 @@ def record_kw(kw: str, angle: str, hit: int, pool_empty: bool,
             else:
                 conn.execute(
                     "INSERT INTO product_keywords (product_id, kw, status, created_at, "
-                    "query_count, hit_count, n_pooled, avg_score, last_observed) "
-                    "VALUES (?,?,'active',?,?,?,?,0,?)",
+                    "query_count, hit_count, n_pooled, avg_score, last_observed, "
+                    "removed_at) "
+                    "VALUES (?,?,'active',?,?,?,?,0,?,'')",
                     (product_id, kw, now, 1, hit if not pool_empty else 0,
                      n_pooled, now))
             conn.commit()
@@ -158,8 +159,8 @@ def record_sub(sub: str, hit: int, pool_empty: bool) -> None:
         else:
             conn.execute(
                 "INSERT INTO sub_feedback (sub, query_count, hit_count, avg_score, "
-                "last_observed, status, n_candidates, n_pooled) "
-                "VALUES (?,?,?,?,?,'active',?,0)",
+                "last_observed, status, n_candidates, n_pooled, top_kws) "
+                "VALUES (?,?,?,?,?,'active',?,0,'')",
                 (sub, 1, hit if not pool_empty else 0, hit if not pool_empty else 0, now, hit))
         conn.commit()
     finally:
