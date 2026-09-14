@@ -3382,14 +3382,18 @@ def vibe_outreach_sent(
     lead_id: int,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """「我已发送」登记 (P2b — 2026-09-14): 你去 Reddit 发完, 回来点一下。
+    """「我已发送」即时确认 (P2b — 2026-09-14)。
+
+    ⚠️ **app 界面已不再有「我已发送」按钮** (owner 2026-09-14: "评分后就自动监控") ——
+    线索一判为相关就进入监控集合, 发现任务按用户名自动跑 (每 6 小时), 命中即登记并起
+    T+24h/72h/7d 存活时钟。本工具留给 **agent** 用: 想立刻确认某一条时调它。
 
     服务端会**立刻**去那条帖里找你账号的评论 (1 个请求, 不吃缓存):
-      · 找到了 → 登记 yours (comment_id/发布时间/存活状态/赞数/回复数), 并**自动把结果标成
-        `contacted`**(仅在你还未标过时), 之后 T+24h / 72h / 7d 自动复查存活;
+      · 找到了 → 登记 (comment_id/发布时间/存活状态/赞数/回复数) + **自动把结果标成
+        `contacted`**(仅在你还没标过时), 之后自动复查存活;
       · 暂时没找到 → 记 `unknown` 并交给按用户名的增量发现继续盯 (刚发可能还没进档案)。
 
-    前置: 先在 `vibe_outreach_profile` 里填你的 Reddit 用户名 —— 没有用户名我们无法确认。
+    前置: 用户需在 **app 侧栏「Reddit account」** 填过用户名 (工具 `vibe_outreach_profile`)。
     """
     key = _require_auth(headers)
     _init_db()
