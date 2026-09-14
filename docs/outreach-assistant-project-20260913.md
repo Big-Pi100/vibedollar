@@ -1077,3 +1077,57 @@ marketresearch 24%          seo 20%         entrepreneur 17%
 
 **这张表本身就是产品**：客户原本要在这些社区各撞一次删帖才知道，现在一次查询就知道该去哪、
 哪里要先选 flair（67/100 的 sub 发帖需选 flair）。
+
+## 15. P2 实施记录（2026-09-14，已上线并用无头浏览器实拍核验）
+
+### 15.1 交付物
+
+| 层 | 交付 | 位置 |
+|---|---|---|
+| **后端** | `vibe_outreach_advice(lead_id)`（第 35 个工具）+ 四层判定/草稿/L3 自检模块 | `vibedollar_v2/mcp_server.py`、`vibedollar_v2/pipeline/outreach_advice.py`（新） |
+| **前端** | 新增「触达」tab（第 2 位）+ 线索卡（结论/理由/草稿/一键复制/一键标记） | `site/app.html`、`site/js/app.js`、`site/js/app-texts.js`（27 个 `out.*` 键，zh+en） |
+| **人工闸** | 一键标记走**既有** `vibe_mark_leads`（落 `delivered_log.outcome`）—— 复用契约，不另造 | — |
+
+**零 LLM**：判定是规则、草稿是模板（2 形态 × 3 变体）、自检是纯函数 —— 与全站"服务端零 LLM"一致。
+**红线落实**：不代发/不群发（页脚明写）、逐条人工确认、无数据一律降级"谨慎回"并把缺口写出来。
+
+### 15.2 线上核验（三层证据，都不是静态检查）
+
+1. **MCP 协议层**：`tools/list` → `tools_total=35`、`vibe_outreach_advice` 已注册；
+   真实线索 `delivered_id=3459` → 返回"谨慎回" + 3 个草稿（全部通过 L3）+ 四层明细 + 证据分层。
+2. **归属校验**：别人的 key 读同一条 → `ok=false`（越权读不到）。
+3. **浏览器实拍**（无头 chromium，真实登录 → 选订阅 → 切 tab）：
+   ```
+   页签在: true     面板字节: 6068     卡片数: 6
+   结论徽标: ["谨慎回","谨慎回","谨慎回"]   ← 前 3 张自动取建议, 其余懒加载"看建议"
+   动作按钮: 复制草稿 / 换一条 / 标记成交·有效 / 标记已触达 / 标记无效 / 看原帖 ↗
+   首卡: r/technicalwriting · 谨慎回 · 标题 · ≤18词提示 · 帖下评论 · 为什么(2-3 条) · 草稿 · why
+   页脚: 逐条人工确认… · 证据分层…
+   JS 错误: (无)
+   ```
+   截图：`_tools/out/shot-1-pending.png`（视觉基线）、`shot-2-outreach.png`（本次新增）。
+
+### 15.3 「视觉统一」是怎么保证的（owner 明确要求）
+
+1. **一个组件都不新增**：卡片完全复用既有解剖 —— 头部 chips（`.pend-row-hd` + `.t-mono`）→
+   标题（`.pend-title`，2 行截断）→ 正文（`.pend-body`，3 行截断）→ 动作行（`.card-acts`）；
+   判定/标记类动作**一律中性 `.act`**，红绿只留给结果徽标（R1）。
+2. **同一数据源与刷新点**：`state.deliveredHist` + `loadDelivered()`，与「相关线索」完全共用
+   （在 `loadDelivered` 的成功/失败分支里与 `renderRelatedPane()` 并列调用 `renderOutreachPane()`）。
+3. **同一套页面骨架**：`paneHd(标题+说明)` / `skRows(n)` 骨架屏 / `paneEmpty(图标+为什么+下一步)`，
+   加载态绝不伪装成空态。
+4. **文案全走 i18n**：27 个 `out.*` + `wb.tabOutreach`（zh/en 齐），无写死中文（R10）。
+5. **门禁全过**：UI 约定 R1–R15 ✅ / 资产 `?v=` 一致 ✅ / CSP 无内联 ✅ / `node --check` ✅ / prepush 9/9 ✅。
+
+### 15.4 一条部署教训（值得记住）
+
+推送后我轮询"新版 `?v=` 的 URL"想确认上线，结果**连续 9 次都取到旧内容** —— 因为我在 rsync
+完成前就请求了那个**全新的 URL**，Cloudflare 把这个 MISS 的旧内容**缓存到了新版本号下**。
+用带随机参数的 URL 复测立刻拿到新文件（`CF-Cache-Status: MISS`）→ 部署其实早就成功了。
+**教训：验证部署不要用"将要生效的新 URL"去预热，先等部署完成或直接加缓存破坏串。**
+
+### 15.5 残留（都不是 P2 验收口径）
+
+1. **L4 账号自填表单**（app 端 `reddit_username/karma/年龄`）—— 列已建（P1），表单属 P2b。
+2. **触达监控**（写 `delivered_log.outreach_*`、按用户名发现触达、24h/72h 存活复查）—— P2b。
+3. **§13.12 第 3 步**：让相关 INSERT 显式写那批曾被默认值污染的列。
