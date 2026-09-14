@@ -171,7 +171,9 @@ def analyze(text: str, source: str = "submit_text") -> dict:
 def analyze_all(limit: int = 0, dry: bool = False, only_missing: bool = False) -> dict:
     """扫描 sub_catalog 的 submit_text/description → 结构化字段回写。
 
-    only_missing=True: 只处理 rules_analyzed_at IS NULL 的行(增量)。
+    only_missing=True: 只处理"没分析过"或"**文本比分析更新**"的行 —— 后者是关键:
+    全量重扫是分批落文本的, 若只判 `rules_analyzed_at IS NULL`, 先到的空行会被标记成
+    已分析, 之后真规则落库就再也不会被分析(2026-09-14 实测踩到)。
     """
     from vibedollar_v2.pipeline import post_store
     c = post_store._conn()
@@ -182,7 +184,9 @@ def analyze_all(limit: int = 0, dry: bool = False, only_missing: bool = False) -
         sql = ("SELECT display_name, COALESCE(submit_text,''), "
                "COALESCE(description,''), COALESCE(public_description,'') FROM sub_catalog ")
         if only_missing:
-            sql += "WHERE rules_analyzed_at IS NULL "
+            sql += ("WHERE rules_analyzed_at IS NULL "
+                    "OR COALESCE(rules_fetched_at, TIMESTAMP '1970-01-01') "
+                    "   > rules_analyzed_at ")
         sql += "ORDER BY subscribers DESC"
         if limit:
             sql += " LIMIT %d" % int(limit)
