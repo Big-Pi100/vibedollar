@@ -14,6 +14,8 @@
   6. UI 约定 (10 条)                     scripts/check_ui_conventions.py
   7. 部署脚本 py_compile (CI 的同一份清单)
   8. 站点生成后内容不变 (CI 用生成结果部署)
+  9. 无明文凭据 (镜像 .github/workflows/secret-scan.yml)
+ 10. systemd/cron 脚本清单与仓库一致 (清单过期 = 巡检假 🔴)
 
 用法:
     python scripts/prepush_check.py            # 全跑; 任一失败退出码 1
@@ -154,8 +156,32 @@ def c8_regen() -> None:
            else "生成结果与仓库一致 (CI 部署 = 仓库内容)")
 
 
+def c10_manifest() -> None:
+    """systemd 脚本清单**过期**会伪装成"线上 ≠ 仓库"。
+
+    2026-09-14 巡检报了两处 🔴 漂移 (mcp_server.py / v3_scheduler.py), 查下来
+    线上文件与 `HEAD` blob 的 LF 归一 md5 **逐字节相同** —— 真凶是清单停在
+    `fe7c706`(09-13 18:40), 而两个脚本在 09-14 又改过 3 次, 我却没跑 `--update`。
+    清单是"期望值"的唯一来源, 所以它必须与仓库同步, 否则防线变成噪声源。"""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    try:
+        import check_systemd_scripts as css  # noqa: PLC0415
+    except Exception as exc:  # noqa: BLE001
+        record(False, "systemd 脚本清单与仓库一致", f"无法导入检查器: {exc}")
+        return
+    want = {e["repo"]: e["md5"] for e in css.build()["entries"]}
+    have = {e["repo"]: (e.get("md5") or "") for e in (css.load().get("entries") or [])}
+    bad = [f"{k}: 清单 {have.get(k, '(缺)')[:8]} ≠ 仓库 {v[:8]}"
+           for k, v in want.items() if have.get(k) != v]
+    bad += [f"{k}: 清单里多余 (仓库已无此脚本/已改名)" for k in have if k not in want]
+    record(not bad, "systemd 脚本清单与仓库一致 (第 10 项)",
+           ("; ".join(bad[:4]) + " — 跑 python scripts/check_systemd_scripts.py --update 并提交")
+           if bad else f"{len(want)} 条 md5 与仓库一致")
+
+
 CHECKS = {"1": c1_yaml, "2": c2_refs, "3": c3_assets, "4": c4_csp,
-          "5": c5_home, "6": c6_ui, "7": c7_pycompile, "8": c8_regen, "9": c9_secret}
+          "5": c5_home, "6": c6_ui, "7": c7_pycompile, "8": c8_regen, "9": c9_secret,
+          "10": c10_manifest}
 
 
 def main() -> int:
@@ -168,12 +194,12 @@ def main() -> int:
         for k in a.only.split(","):
             k = k.strip()
             if k not in CHECKS:
-                print(f"  未知检查项: {k} (可选 1-9)")
+                print(f"  未知检查项: {k} (可选 1-10)")
                 return 2
             CHECKS[k]()
     else:
         c1_yaml(); c2_refs(); c3_assets(); c4_csp(); c5_home(); c6_ui(); c7_pycompile()
-        c9_secret()
+        c9_secret(); c10_manifest()
         if not a.fast:
             c8_regen()
     fails = [r for r in results if not r[0]]

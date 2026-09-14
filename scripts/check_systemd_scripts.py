@@ -8,6 +8,12 @@
 `/opt/vibedollar/ops` 与 `scripts/ops`，**根目录被 systemd 执行的脚本不在其内**
 → 漂移无人发现。
 
+**2026-09-14 追加事故 (假警报)**：清单是"期望值"的**唯一来源** —— 我改了
+`mcp_server.py` / `v3_scheduler.py` 却忘了 `--update`，巡检 §13 便把这两条报成
+"线上 ≠ 仓库"；实际线上与 `HEAD` blob 的 LF 归一 md5 **逐字节相同**，真凶只是
+清单停在旧提交。所以：**改了被 systemd/cron 执行的脚本，必须在同一次提交里
+刷新清单**。`scripts/prepush_check.py` 第 10 项已把这条变成推前门禁。
+
 **本工具**：维护清单 `scripts/systemd-scripts.json` = 每个"被 systemd/cron 直接
 执行的脚本"的 `{live 路径, 仓库路径, 仓库内容 md5 (LF 归一)}`；`--check` 在业务机
 比对线上文件 → **md5 不一致 / 文件缺失 / 清单外的 systemd 执行路径** = 漂移。

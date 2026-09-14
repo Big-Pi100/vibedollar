@@ -10,13 +10,13 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/mcp_server.py",
    "repo": "vibedollar_v2/mcp_server.py",
-   "md5": "be4e589b023d20392ff965fd2b3888e5",
+   "md5": "4c18a04c23ad5123bbb685f166fe7d69",
    "in_repo": true
   },
   {
    "live": "/opt/vibedollar/vibedollar_v2/v3_scheduler.py",
    "repo": "vibedollar_v2/v3_scheduler.py",
-   "md5": "1271b2e38c04d4171bdac96b3bf37984",
+   "md5": "4501e5f3bf8dac4bced043940147d7da",
    "in_repo": true
   },
   {
