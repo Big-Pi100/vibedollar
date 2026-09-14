@@ -147,6 +147,61 @@ def draft_form_for(lead: dict) -> str:
     return "comment" if str(lead.get("comment_id") or "").strip() else "post"
 
 
+# ── 给 agent 的写作任务书 (owner 2026-09-14: "让 agent 写, 把 12 句原文作为案例加载 prompt") ──
+# 服务端**不生成语言**(全站零 LLM), 只输出: 线索上下文 + 硬约束 + 12 句通过自检的范例。
+# agent 用自己那侧的 LLM 按同样约束写"贴题"的一版, 可用 `draft` 参数回传复核。
+DRAFT_RULES = [
+    "**≤18 个英文词**, 一句话说完",
+    "**先帮到人**: 要么问一个具体问题, 要么给一条自己的经验 (别只表态)",
+    "**不带链接/域名** (Reddit 对链接极敏感)",
+    "**不推销**: 不提自家产品/品牌/试用/折扣/优惠; 不用 check out / sign up / DM me",
+    "**不点击诱饵**: 不用 you won't believe / one trick / game changer",
+    "**不要全大写**, emoji 至多 1 个",
+    "**贴合这条线索**: 用对方帖子里/评论里的**具体处境**换掉泛泛的说法 (这是模板做不到的地方)",
+]
+
+
+def draft_prompt(lead: dict, l1: dict | None, verdict: str,
+                 reasons: list | None = None) -> str:
+    """给 agent 的写作任务书 (纯文本)。含: 线索上下文 + 7 条硬约束 + 12 句范例。"""
+    form = draft_form_for(lead)
+    out: list[str] = []
+    out.append("【任务】为下面这条 Reddit 线索写一条**价值优先**的英文回复"
+               f"(形态: {'评论下回复评论' if form == 'comment' else '帖下评论'})。")
+    out.append("")
+    out.append("【线索】")
+    out.append("- sub: r/%s" % (norm_sub(lead.get("subreddit") or "") or "?"))
+    out.append("- 标题: %s" % (str(lead.get("title") or "")[:300] or "-"))
+    _body = str(lead.get("body") or "").strip()
+    if _body:
+        out.append("- 正文/评论摘录: %s" % _body[:400])
+    out.append("- 关键词信号: %s" % (lead.get("kw") or "-"))
+    out.append("- 我们的结论: %s" % verdict)
+    if reasons:
+        out.append("- 判定理由(code): %s" % ", ".join(
+            str(r.get("code")) for r in reasons if isinstance(r, dict)))
+    if l1 and l1.get("known"):
+        try:
+            _rate = round(float(l1.get("comment_removal_rate") or 0) * 100)
+        except Exception:  # noqa: BLE001
+            _rate = "-"
+        out.append("- 该社区: 评论移除率 %s%% / 发帖 flair %s / 评论门槛 %s" % (
+            _rate,
+            "需选择" if l1.get("link_flair_enabled") else "无要求",
+            "限制评论" if l1.get("restrict_commenting") else "无限制"))
+    out.append("")
+    out.append("【硬约束 (写完请自检; 也可把成稿放进 draft 参数让服务端复核)】")
+    for _i, _r in enumerate(DRAFT_RULES, 1):
+        out.append("%d. %s" % (_i, _r))
+    out.append("")
+    out.append("【范例 —— 全部通过自检; **不要照抄**, 按上面这条线索改写】")
+    for _f, _label in (("post", "帖下评论"), ("comment", "评论下回复评论")):
+        out.append("# %s" % _label)
+        for _d in drafts_for(_f):
+            out.append("- %s" % _d["text"])
+    return "\n".join(out)
+
+
 # ── 判定合成 (L1+L2+L3+L4 → 一个结论) ──────────────────────────────────────
 # **稳定 code**: 服务端只回 code + 参数, 由调用方按语言渲染 (仓库 R14: 服务端文案
 # 按语言取)。前端 `site/js/app-texts.js` 里有 `out.r.<code>` 的 zh/en 两份;
@@ -323,8 +378,12 @@ def account_profile(api_key: str) -> dict:
             pass
 
 
-def advise(api_key: str, delivered_id: int) -> dict:
-    """组装一次完整建议 (零外部请求: L1/L2 全部读缓存)。"""
+def advise(api_key: str, delivered_id: int, draft: str = "") -> dict:
+    """组装一次完整建议 (零外部请求: L1/L2 全部读缓存)。
+
+    `draft`: agent(或用户)自己写的一版草稿 —— 传进来会按**同一套 L3 规则**复核并返回
+    `draft_check`; 不传则只回模板与任务书。
+    """
     from vibedollar_v2.pipeline import sub_safety as _ss
     lead = record_lead_state(delivered_id, api_key)
     if not lead:
@@ -362,6 +421,11 @@ def advise(api_key: str, delivered_id: int) -> dict:
         "drafts": drafts,
         # 默认取哪一条: 按线索 id 轮转 —— 同一屏不会每张卡都是同一句
         "draft_start": draft_start_index(delivered_id, len(drafts)),
+        # 2026-09-14 owner 定调: **草稿由 agent 写** —— 服务端零 LLM, 只给任务书:
+        # 线索上下文 + 7 条硬约束 + 12 句通过自检的范例 (few-shot)。
+        "draft_prompt": draft_prompt(lead, l1, v["verdict"], v["reasons"]),
+        # 调用方把成稿放 draft 参数传回来 → 这里按同一套规则复核
+        "draft_check": (l3_check(draft) if str(draft or "").strip() else None),
         "layers": {
             "L1_sub": l1,
             "L2_thread": l2,

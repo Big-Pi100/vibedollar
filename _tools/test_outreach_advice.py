@@ -181,6 +181,23 @@ def test_codes_and_variants():
     ck(not miss2, f"{len(oa.DRAFT_WHY_CODES)} 个 why_code 在 app-texts.js 里都有 zh+en (缺: {miss2})")
 
 
+def test_draft_prompt_and_check():
+    print("== 给 agent 的写作任务书 (few-shot 12 句) + 成稿复核 ==")
+    lead = {"subreddit": "SaaS", "title": "Looking for a tool", "body": "we tried three",
+            "kw": "saas", "comment_id": ""}
+    p = oa.draft_prompt(lead, {"known": True, "comment_removal_rate": 0.19,
+                               "link_flair_enabled": True}, "careful",
+                        [{"code": "c_rate_care", "rate": 19}])
+    ck("≤18" in p, "任务书含字数硬约束")
+    ck("不推销" in p and "不点击诱饵" in p and "先帮到人" in p, "任务书含全部关键约束")
+    ck("Looking for a tool" in p, "任务书带线索标题 (贴题的原料)")
+    ck("19%" in p, "任务书带该社区评论移除率")
+    ck("c_rate_care" in p, "任务书带判定理由 code")
+    ck(all(d["text"] in p for f in ("post", "comment") for d in oa.drafts_for(f)),
+       "**12 句范例全部载入** (owner: 作为案例放进 prompt)")
+    ck(p.count("# ") >= 2, "范例按形态分组 (帖下评论 / 评论下回复)")
+
+
 def live():
     print("== LIVE: 真实线索完整建议 ==")
     c = oa._conn()
@@ -197,6 +214,16 @@ def live():
     did, key = r[0], r[1]
     res = oa.advise(key, did)
     ck(res.get("ok") is True, f"advise(delivered_id={did}) 成功")
+    ck(isinstance(res.get("draft_prompt"), str) and len(res["draft_prompt"]) > 400,
+       f"返回 draft_prompt 任务书 ({len(res.get('draft_prompt') or '')} 字符)")
+    ck(res.get("draft_check") is None, "不传 draft → draft_check 为 None")
+    # 成稿复核: 坏草稿必须被抓, 好草稿必须过
+    bad = oa.advise(key, did, draft="Check out our product at https://x.com — DM me now!")
+    ck(bool((bad.get("draft_check") or {}).get("failed")),
+       f"坏草稿被抓: {(bad.get('draft_check') or {}).get('failed')}")
+    good_text = "What does your current setup look like? Happy to share what worked for us."
+    good = oa.advise(key, did, draft=good_text)
+    ck((good.get("draft_check") or {}).get("pass") is True, "好草稿通过复核")
     ck(res.get("verdict") in (oa.V_OK, oa.V_CARE, oa.V_NO),
        f"verdict = {res.get('verdict')} ({res.get('verdict_zh')})")
     ck(isinstance(res.get("drafts"), list) and len(res["drafts"]) == oa.DRAFT_VARIANTS,
@@ -216,7 +243,7 @@ def live():
 
 def main():
     for t in (test_word_count, test_l3, test_drafts, test_verdict_matrix,
-              test_codes_and_variants):
+              test_codes_and_variants, test_draft_prompt_and_check):
         t()
     if "--live" in sys.argv:
         live()

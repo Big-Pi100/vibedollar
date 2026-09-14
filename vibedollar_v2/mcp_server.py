@@ -3493,13 +3493,22 @@ def vibe_outreach_profile(
 @mcp.tool()
 def vibe_outreach_advice(
     lead_id: int,
+    draft: str = "",
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """触达建议 (P2 — 2026-09-14): 这条线索**能不能回** + **现成草稿**。
+    """触达建议 (P2 — 2026-09-14): 这条线索**能不能回** + **草稿**。
 
     `lead_id` = `vibe_delivered` 返回的 `delivered_id` (与 `vibe_mark_leads` 同一 id 空间)。
 
-    返回**一个结论** + 四层明细 (用户不需要理解四层模型):
+    **草稿由 agent 写** (owner 2026-09-14 定调): 服务端零 LLM, 只提供三样 ——
+      · `draft_prompt` → **给 agent 的写作任务书**: 线索上下文 (sub/标题/正文摘录/关键词/
+        结论/理由/社区门槛) + **7 条硬约束** + **12 句通过自检的范例** (few-shot, 按形态分组)。
+        用你这侧的 LLM 据此写一版**贴题**的英文回复。
+      · `drafts[]`    → 那 12 句模板本身 (app 直接可用的兜底; 也是上面那份 few-shot 的来源)。
+      · `draft_check` → 把成稿放进 **`draft` 参数**传回来, 服务端按**同一套规则**复核
+        (≤18 词 / 无链接 / 无推销 / 无诱饵 / 非全大写 / emoji≤1 / 先帮到人), 返回逐项结果。
+
+    返回**一个结论** + 四层明细:
 
       verdict / verdict_zh   → can_reply 可以回 | careful 谨慎回 | dont_reply 别回
       blockers[]             → 一票否决项: thread_removed / thread_locked / thread_archived /
@@ -3528,7 +3537,7 @@ def vibe_outreach_advice(
     _init_db()
     from vibedollar_v2.pipeline import outreach_advice as _oa
     try:
-        return _oa.advise(key, int(lead_id))
+        return _oa.advise(key, int(lead_id), str(draft or ""))
     except Exception as e:  # noqa: BLE001
         return _err(f"建议生成失败: {type(e).__name__}", "retry later")
 
