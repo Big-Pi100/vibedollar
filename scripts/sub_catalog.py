@@ -289,6 +289,18 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
                     "created_utc": int(r.get("created_utc") or 0),
                     "over18": 1 if r.get("over18") else 0,
                     "topic_kw": kw, "topic_score": score,
+                    # ── 规则载体 (2026-09-14 owner: 先全量修 rules, 再结构化分析) ──
+                    # 同一响应白拿: submit_text(版主自写发帖须知) / description(侧栏全文)
+                    # + 两个门槛布尔。实测非空率: submit_text 69/100、description 98/100。
+                    # 出处显式记在 rules_source (简介**不是**规则, 消费方必须能分辨)。
+                    "submit_text": str(r.get("submit_text") or "")[:4000],
+                    "description": str(r.get("description") or "")[:4000],
+                    "rules_source": ("submit_text"
+                                     if str(r.get("submit_text") or "").strip()
+                                     else ("public_description" if pub_desc.strip() else "")),
+                    "restrict_commenting": r.get("restrict_commenting"),
+                    "link_flair_enabled": r.get("link_flair_enabled"),
+                    "rules_fetched_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                 })
             if not dry:
                 post_store.catalog_upsert(page_rows)

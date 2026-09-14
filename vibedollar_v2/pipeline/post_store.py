@@ -136,6 +136,31 @@ def _pg_ensure_schema(c) -> bool:
     if not _pg_column_exists(c, "post_store", "flair"):
         ok &= _pg_try_ddl(c, "ALTER TABLE post_store ADD COLUMN IF NOT EXISTS "
                              "flair TEXT", "post_store.flair")
+    # ── sub_catalog: 规则载体 + 结构化分析列 (2026-09-14 owner: "对所有 sub 的 rules
+    #    先进行修复, 然后结构化分析, 例如账号注册时长、Karma 要求等") ──
+    # 为什么现在才加: 枚举接口**本来就返回** submit_text / description / 两个门槛布尔
+    # (实测 limit=100 时 submit_text 非空 69/100、description 98/100, 见
+    #  docs/sub-catalog-rules-backfill-plan-20260914.md §1) —— 零额外请求白拿,
+    # 之前只是**没映射、没落列**。
+    # 三态纪律: 门槛/数值列 **NULL = 接口没给或文本未提及**, 绝不写 0 冒充"无要求"。
+    for _col, _ddl in (
+            ("submit_text", "TEXT DEFAULT ''"),
+            ("description", "TEXT DEFAULT ''"),
+            ("rules_source", "TEXT DEFAULT ''"),        # submit_text | public_description | ''
+            ("rules_fetched_at", "TIMESTAMPTZ"),
+            ("restrict_commenting", "BOOLEAN"),
+            ("link_flair_enabled", "BOOLEAN"),
+            ("min_account_age_days", "INTEGER"),        # 明文门槛 (天); NULL=未提及
+            ("min_karma", "INTEGER"),
+            ("flair_required", "BOOLEAN"),
+            ("selfpromo_ratio_pct", "INTEGER"),
+            ("rule_flags", "TEXT DEFAULT ''"),          # 命中 code, 逗号分隔
+            ("rule_evidence", "TEXT DEFAULT ''"),       # JSON: code → 原文片段
+            ("rules_analysis_source", "TEXT DEFAULT ''"),
+            ("rules_analyzed_at", "TIMESTAMPTZ")):
+        if not _pg_column_exists(c, "sub_catalog", _col):
+            ok &= _pg_try_ddl(c, "ALTER TABLE sub_catalog ADD COLUMN IF NOT EXISTS "
+                                 f"{_col} {_ddl}", f"sub_catalog.{_col}")
     return ok
 
 
@@ -235,6 +260,21 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
         topic_score INTEGER DEFAULT 0,
         fetched INTEGER DEFAULT 0,             -- 已试拉验证 (0/1)
         posts_90d INTEGER DEFAULT -1,          -- 90 天帖量实测 (-1=未拉)
+        -- 规则载体 + 结构化分析 (2026-09-14; 老库由 _pg_ensure_schema 幂等补列)
+        submit_text TEXT DEFAULT '',           -- 版主自写发帖须知 (≈规则)
+        description TEXT DEFAULT '',           -- 侧栏全文 (与 submit_text **语义不同**)
+        rules_source TEXT DEFAULT '',          -- submit_text | public_description | ''
+        rules_fetched_at TIMESTAMPTZ,
+        restrict_commenting BOOLEAN,           -- NULL = 未知
+        link_flair_enabled BOOLEAN,
+        min_account_age_days INTEGER,          -- 明文门槛(天); NULL = 未提及
+        min_karma INTEGER,
+        flair_required BOOLEAN,
+        selfpromo_ratio_pct INTEGER,
+        rule_flags TEXT DEFAULT '',            -- 命中 code, 逗号分隔
+        rule_evidence TEXT DEFAULT '',         -- JSON: code → 原文片段(可核对)
+        rules_analysis_source TEXT DEFAULT '',
+        rules_analyzed_at TIMESTAMPTZ,
         listed_at TEXT NOT NULL,
         updated_at TEXT NOT NULL)""")
     if not is_pg():
@@ -550,6 +590,15 @@ def _catalog_conn_guard():
     return c
 
 
+def _bool_or_none(v):
+    """三态布尔: None = 接口没给(未知) / True / False。
+
+    为什么不直接 `bool(v)`: `bool(None)` = False 会把"**未知**"写成"**无要求**" ——
+    假事实比空值危险 (owner 纪律: 宁缺勿猜)。
+    """
+    return None if v is None else bool(v)
+
+
 def catalog_upsert(rows: list[dict]) -> int:
     """sub_catalog 入库 (幂等 upsert — sub_catalog.py 扫描工具调用 —
     2026-09-03 B1 迁主库后主侧统一写入)。
@@ -570,15 +619,30 @@ def catalog_upsert(rows: list[dict]) -> int:
             cur = c.execute(
                 "INSERT INTO sub_catalog (display_name, subscribers, "
                 "active_users, num_posts, public_description, created_utc, "
-                "over18, topic_kw, topic_score, fetched, posts_90d, "
-                "listed_at, updated_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,0,-1,?,?) "
+                "over18, topic_kw, topic_score, submit_text, description, "
+                "rules_source, rules_fetched_at, restrict_commenting, "
+                "link_flair_enabled, fetched, posts_90d, listed_at, updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,-1,?,?) "
                 "ON CONFLICT(display_name) DO UPDATE SET subscribers="
                 "excluded.subscribers, active_users=excluded.active_users, "
                 "num_posts=excluded.num_posts, "
                 "public_description=excluded.public_description, "
                 "created_utc=excluded.created_utc, over18=excluded.over18, "
                 "topic_kw=excluded.topic_kw, topic_score=excluded.topic_score, "
+                # 规则文本: **新值非空才覆盖** —— 重扫时接口偶发返空不该抹掉已有规则
+                # (与 upsert_comments 的 fill-if-empty 同族纪律)。
+                "submit_text=CASE WHEN excluded.submit_text <> '' "
+                "THEN excluded.submit_text ELSE sub_catalog.submit_text END, "
+                "description=CASE WHEN excluded.description <> '' "
+                "THEN excluded.description ELSE sub_catalog.description END, "
+                "rules_source=CASE WHEN excluded.rules_source <> '' "
+                "THEN excluded.rules_source ELSE sub_catalog.rules_source END, "
+                "restrict_commenting=COALESCE(excluded.restrict_commenting, "
+                "sub_catalog.restrict_commenting), "
+                "link_flair_enabled=COALESCE(excluded.link_flair_enabled, "
+                "sub_catalog.link_flair_enabled), "
+                "rules_fetched_at=COALESCE(excluded.rules_fetched_at, "
+                "sub_catalog.rules_fetched_at), "
                 "updated_at=excluded.updated_at",
                 (name, int(r.get("subscribers") or 0),
                  int(r.get("active_users") if r.get("active_users") is not None else -1),
@@ -587,7 +651,13 @@ def catalog_upsert(rows: list[dict]) -> int:
                  int(r.get("created_utc") or 0),
                  1 if r.get("over18") else 0,
                  str(r.get("topic_kw") or ""),
-                 int(r.get("topic_score") or 0), now, now))
+                 int(r.get("topic_score") or 0),
+                 str(r.get("submit_text") or "")[:4000],
+                 str(r.get("description") or "")[:4000],
+                 str(r.get("rules_source") or ""),
+                 r.get("rules_fetched_at") or now,
+                 _bool_or_none(r.get("restrict_commenting")),
+                 _bool_or_none(r.get("link_flair_enabled")), now, now))
             n += cur.rowcount
         c.commit()
         return n

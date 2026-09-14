@@ -174,6 +174,7 @@ _NEW_COLUMNS = [
     ("sub_safety", "sr_restrict_posting", "BOOLEAN"),
     ("sub_safety", "sr_link_flair_enabled", "BOOLEAN"),
     ("sub_safety", "sr_submit_text", "TEXT"),
+    ("sub_safety", "rules_source", "TEXT"),      # 出处: submit_text|public_description|''
     # agent 写的那版草稿 (2026-09-14 owner: "草稿由 agent 写" → 存回来给 app 显示)
     ("delivered_log", "outreach_draft", "TEXT"),
 ]
@@ -400,6 +401,11 @@ def sample_sub_meta(sub: str) -> dict | None:
     return {
         "rules_text": rules_text or None,
         "rules_url": f"https://www.reddit.com/r/{name}/about/rules/" if name else None,
+        # 出处**显式成字段** (2026-09-14): 原来只靠文本前缀标注, 存量里因此出现
+        # 19 条"简介冒充规则且无标记" (r/SaaS: submit_text 为空, 存的却是简介原文,
+        # 与 sub_catalog.public_description 逐字相同) —— 消费方无法分辨。
+        "rules_source": ("submit_text" if submit
+                         else ("public_description" if desc else "")),
         "sr_restrict_commenting": bool(r.get("restrict_commenting")),
         "sr_restrict_posting": bool(r.get("restrict_posting")),
         "sr_link_flair_enabled": bool(r.get("link_flair_enabled")),
@@ -416,16 +422,18 @@ def upsert_meta(sub: str, meta: dict) -> bool:
         c.execute(
             "INSERT INTO sub_safety (sub, rules_text, rules_url, rules_fetched_at, "
             " sr_restrict_commenting, sr_restrict_posting, sr_link_flair_enabled, "
-            " sr_submit_text) VALUES (?,?,?, now(), ?,?,?,?) "
+            " sr_submit_text, rules_source) VALUES (?,?,?, now(), ?,?,?,?,?) "
             "ON CONFLICT (sub) DO UPDATE SET rules_text=EXCLUDED.rules_text, "
             " rules_url=EXCLUDED.rules_url, rules_fetched_at=now(), "
             " sr_restrict_commenting=EXCLUDED.sr_restrict_commenting, "
             " sr_restrict_posting=EXCLUDED.sr_restrict_posting, "
             " sr_link_flair_enabled=EXCLUDED.sr_link_flair_enabled, "
-            " sr_submit_text=EXCLUDED.sr_submit_text",
+            " sr_submit_text=EXCLUDED.sr_submit_text, "
+            " rules_source=EXCLUDED.rules_source",
             (s, meta.get("rules_text"), meta.get("rules_url"),
              meta.get("sr_restrict_commenting"), meta.get("sr_restrict_posting"),
-             meta.get("sr_link_flair_enabled"), meta.get("sr_submit_text")))
+             meta.get("sr_link_flair_enabled"), meta.get("sr_submit_text"),
+             meta.get("rules_source")))
         c.commit()
         return True
     except Exception as e:  # noqa: BLE001
