@@ -360,6 +360,7 @@
       ['sideNew', 'side.new'], ['sideLogout', 'top.logout'],
       ['subEmptyTitle', 'sub.empty'],
       ['wbTabPendingLbl', 'wb.tabPending'],
+      ['wbTabOutreachLbl', 'wb.tabOutreach'],
       ['wbTabRelatedLbl', 'wb.tabRelated'],
       ['wbTabRecycleLbl', 'wb.tabRecycle'],
       ['wbTabKwLbl', 'wb.tabKw'], ['wbTabSdLbl', 'wb.tabSd'],
@@ -1662,14 +1663,14 @@
 
   // 工作台 tab (2026-09-11 五 tab 平级: pending/related/recycle/kw/sd)
   var wbTab = 'pending';
-  var WB_TABS = ['pending', 'related', 'recycle', 'kw', 'sd'];
+  var WB_TABS = ['pending', 'outreach', 'related', 'recycle', 'kw', 'sd'];
   var WB_PANES = {
-    pending: 'pending-pane', related: 'related-pane', recycle: 'recycle-pane',
-    kw: 'kw-pane', sd: 'sd-pane',
+    pending: 'pending-pane', outreach: 'outreach-pane', related: 'related-pane',
+    recycle: 'recycle-pane', kw: 'kw-pane', sd: 'sd-pane',
   };
   var WB_TAB_BTN = {
-    pending: 'wbTabPending', related: 'wbTabRelated', recycle: 'wbTabRecycle',
-    kw: 'wbTabKw', sd: 'wbTabSd',
+    pending: 'wbTabPending', outreach: 'wbTabOutreach', related: 'wbTabRelated',
+    recycle: 'wbTabRecycle', kw: 'wbTabKw', sd: 'wbTabSd',
   };
   function setWbTab(tab) {
     var on = WB_TABS.indexOf(tab) !== -1 ? tab : 'pending';
@@ -1688,6 +1689,7 @@
   // 当前 tab 重渲 (语言切换/订阅切换/数据变更后统一入口)
   function rerenderWbPane() {
     if (wbTab === 'pending') renderPendingPane();
+    else if (wbTab === 'outreach') renderOutreachPane();
     else if (wbTab === 'related') renderRelatedPane();
     else if (wbTab === 'recycle') renderRecyclePane();
     else if (wbTab === 'kw') renderKwPane();
@@ -2609,6 +2611,7 @@
           state.curStats.delivered = r.data.total;
         }
         renderRelatedPane();
+        renderOutreachPane();   // P2: 触达 tab 与相关线索同一数据源, 同一刷新点
         renderWorkbenchHead();
         updateWbTabCounts();
       }
@@ -2618,12 +2621,219 @@
       if (state.curSub && state.curSub.id === sid) {
         state.wbDelState = 'err';
         renderRelatedPane();
+        renderOutreachPane();
       }
       if (!tryAgain) {
         await sleep(900);
         if (state.curSub) loadDelivered(sid, true);
       }
     }
+  }
+
+  // ── 触达 tab (P2 2026-09-14) ─────────────────────────────────────────────
+  // 首屏 = 一条线索一张卡: **结论**(可以回/谨慎回/别回) + 为什么 + **≤18 词草稿**
+  //   + 一键复制 / 一键标记结果。视觉**完全复用**既有卡片解剖 (头部 chips → 标题
+  //   (2 行截断) → 正文预览(3 行截断) → .card-acts 动作行), 不引入新组件/新配色 ——
+  //   与「待评分 / 相关线索」同一套; 判定类动作一律中性 .act, 红绿只留给结果徽标。
+  // 红线(§6): 只给结论与草稿, **发送由用户自己的账号完成**; 数据缺失一律降级为
+  //   「谨慎回」并把缺口写出来 —— 绝不因为"不知道"就说"可以回"。
+  var OUT_ADV = {};        // delivered_id → 建议 (本会话缓存, 避免重复往返)
+  var OUT_VAR = {};        // delivered_id → 当前草稿变体下标
+  var OUT_BUSY = {};       // delivered_id → 正在取建议
+  var OUT_PRELOAD = 3;     // 首屏自动取建议的条数 (MCP 往返便宜, 但不整列全拉)
+  var OUT_DRAFTS = 3;
+
+  function outOc(v) {      // outcome 归一 (历史字面 "''" 污染 → 未处理; 与相关线索同口径)
+    if (v == null) return '';
+    v = String(v).trim();
+    if (v === "''" || v === '' || v === 'null' || v === 'undefined') return '';
+    return v;
+  }
+  function outVerdictZh(v) {
+    return v === 'can_reply' ? T('out.canish')
+      : (v === 'dont_reply' ? T('out.no') : T('out.care'));
+  }
+  function outOutcomeLbl(oc) {
+    return oc === 'valid' ? T('lead.outcomeValid')
+      : (oc === 'contacted' ? T('lead.outcomeContacted')
+        : (oc === 'invalid' ? T('lead.outcomeInvalid') : ''));
+  }
+  function outFind(id) {
+    var all = state.deliveredHist || [];
+    for (var i = 0; i < all.length; i++) {
+      if (String(all[i].id) === String(id)) return all[i];
+    }
+    return null;
+  }
+  function outCardHtml(l) {
+    var adv = OUT_ADV[l.id];
+    var oc = outOc(l.outcome);
+    var body = String(l.body || '');
+    var short = body.length > PEND_BODY_PREVIEW
+      ? body.slice(0, PEND_BODY_PREVIEW) + ' …' : body;
+    var chip = '';
+    if (adv) chip = '<span class="t-mono pend-kwt">' + esc(outVerdictZh(adv.verdict)) + '</span>';
+    else if (OUT_BUSY[l.id]) chip = '<span class="t-mono pend-kwt">' + esc(T('out.loading')) + '</span>';
+    var h = '<div class="pend-row">' +
+      '<div class="pend-row-hd">' +
+      '<span class="t-mono pend-src">' + esc(l.subreddit || '?') + '</span>' +
+      (l.kw ? '<span class="t-mono pend-kw">' + esc(l.kw) + '</span>' : '') +
+      chip +
+      (oc ? '<span class="t-mono pend-kwt">' + esc(outOutcomeLbl(oc)) + '</span>' : '') +
+      '</div>' +
+      '<div class="pend-title" title="' + esc(l.title || '') + '">' +
+      esc(l.title || '(untitled)') + '</div>' +
+      (short ? '<div class="pend-body">' + esc(short) + '</div>' : '');
+    if (adv) {
+      if (adv.draft_form) {
+        h += '<div class="pend-body">' + esc(T('out.draftHint')) + ' · ' +
+          esc(adv.draft_form === 'comment' ? T('out.formComment') : T('out.formPost')) + '</div>';
+      }
+      if ((adv.blockers || []).length) {
+        h += '<div class="pend-why">⚠ ' + esc(T('out.gateHead')) + ': ' +
+          esc(adv.blockers.join(' · ')) + '</div>';
+      }
+      var why = (adv.reasons || []).concat(adv.unknowns || []);
+      if (why.length) {
+        h += '<div class="pend-body"><b>' + esc(T('out.whyHead')) + '</b></div>';
+        why.forEach(function (w) {
+          h += '<div class="pend-body">· ' + esc(w) + '</div>';
+        });
+      }
+      var draft = (adv.drafts || [])[OUT_VAR[l.id] || 0];
+      if (draft) {
+        h += '<div class="pend-body"><b>' + esc(T('out.draft')) + ':</b> ' +
+          esc(draft.text) + '</div>' +
+          '<div class="pend-body">' + esc(draft.why || '') + '</div>';
+      }
+      h += '<div class="card-acts">' +
+        (draft ? '<button class="act" data-out-copy="' + l.id + '">' +
+          esc(T('out.copy')) + '</button>' : '') +
+        (draft ? '<button class="act quiet" data-out-more="' + l.id + '">' +
+          esc(T('out.more')) + '</button>' : '') +
+        '<span class="nav">' +
+        '<button class="act quiet" data-out-mark="valid" data-oid="' + l.id + '">' +
+        esc(T('lead.markValid')) + '</button>' +
+        '<button class="act quiet" data-out-mark="contacted" data-oid="' + l.id + '">' +
+        esc(T('lead.markContacted')) + '</button>' +
+        '<button class="act quiet" data-out-mark="invalid" data-oid="' + l.id + '">' +
+        esc(T('lead.markInvalid')) + '</button>' +
+        (l.url ? '<a class="act quiet" href="' + esc(normUrl(l.url)) +
+          '" target="_blank" rel="noopener noreferrer">' + esc(T('pend.open')) + '</a>' : '') +
+        '</span></div>';
+    } else {
+      h += '<div class="card-acts"><span class="nav">' +
+        '<button class="act" data-out-advice="' + l.id + '">' + esc(T('out.get')) + '</button>' +
+        (l.url ? '<a class="act quiet" href="' + esc(normUrl(l.url)) +
+          '" target="_blank" rel="noopener noreferrer">' + esc(T('pend.open')) + '</a>' : '') +
+        '</span></div>';
+    }
+    return h + '</div>';
+  }
+  function outCopy(text) {
+    var ok = function () { toast(T('out.copied')); };
+    var bad = function () { toast(T('out.copyFail'), 'err'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(ok, bad);
+      return;
+    }
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      ok();
+    } catch (e) { bad(); }
+  }
+  function outFetchAdvice(id) {
+    if (OUT_ADV[id] || OUT_BUSY[id]) return;
+    OUT_BUSY[id] = true;
+    renderOutreachPane();
+    call('vibe_outreach_advice', { lead_id: Number(id) }).then(function (r) {
+      OUT_BUSY[id] = false;
+      if (r && r.ok) OUT_ADV[id] = r;
+      if (wbTab === 'outreach') renderOutreachPane();
+    }).catch(function () {
+      OUT_BUSY[id] = false;
+      if (wbTab === 'outreach') renderOutreachPane();
+    });
+  }
+  function bindOutreach(pane) {
+    var i;
+    var cp = pane.querySelectorAll('[data-out-copy]');
+    for (i = 0; i < cp.length; i++) {
+      cp[i].addEventListener('click', function () {
+        var id = this.getAttribute('data-out-copy');
+        var adv = OUT_ADV[id] || {};
+        var d = (adv.drafts || [])[OUT_VAR[id] || 0];
+        if (d) outCopy(d.text);
+      });
+    }
+    var mr = pane.querySelectorAll('[data-out-more]');
+    for (i = 0; i < mr.length; i++) {
+      mr[i].addEventListener('click', function () {
+        var id = this.getAttribute('data-out-more');
+        OUT_VAR[id] = ((OUT_VAR[id] || 0) + 1) % OUT_DRAFTS;
+        renderOutreachPane();
+      });
+    }
+    var ad = pane.querySelectorAll('[data-out-advice]');
+    for (i = 0; i < ad.length; i++) {
+      ad[i].addEventListener('click', function () {
+        OUT_BUSY[this.getAttribute('data-out-advice')] = false;
+        outFetchAdvice(this.getAttribute('data-out-advice'));
+      });
+    }
+    var mk = pane.querySelectorAll('[data-out-mark]');
+    for (i = 0; i < mk.length; i++) {
+      mk[i].addEventListener('click', function () {
+        var self = this;
+        var id = self.getAttribute('data-oid');
+        var outcome = self.getAttribute('data-out-mark');
+        self.disabled = true;
+        call('vibe_mark_leads', { lead_ids: [Number(id)], outcome: outcome }).then(function (r) {
+          if (r && r.ok) {
+            var item = outFind(id);
+            if (item) item.outcome = outcome;
+            toast(T('out.marked'));
+          }
+          if (wbTab === 'outreach') renderOutreachPane();
+        }).catch(function () { renderOutreachPane(); });
+      });
+    }
+  }
+  function renderOutreachPane() {
+    var pane = $('outreach-pane');
+    if (!pane) return;
+    var s = state.curSub;
+    if (!s) { pane.innerHTML = ''; return; }
+    var hd = paneHd(T('out.title'), T('out.sub'),
+      syncHint((state.curStats && state.curStats.delivered) || 0,
+        (state.deliveredHist || []).length));
+    if (state.wbDelState === 'loading' || !state.deliveredHist) {
+      pane.innerHTML = hd + skRows(3);
+      if (state.wbDelState !== 'loading') loadDelivered(s.id);
+      return;
+    }
+    if (state.wbDelState === 'err') {
+      pane.innerHTML = hd + paneEmpty('⚠', T('wb.loadErr'), '', '', '');
+      return;
+    }
+    var all = (state.deliveredHist || []).slice(0, 12);
+    if (!all.length) {
+      pane.innerHTML = hd + paneEmpty('🎯', T('out.emptyT'), T('out.emptyB'), '', '');
+      return;
+    }
+    var h = hd + all.map(outCardHtml).join('');
+    h += '<div class="pane-hd"><span class="sub">' + esc(T('out.noAuto')) +
+      ' · ' + esc(T('out.evidence')) + '</span></div>';
+    pane.innerHTML = h;
+    bindOutreach(pane);
+    all.slice(0, OUT_PRELOAD).forEach(function (l) {
+      if (!OUT_ADV[l.id]) outFetchAdvice(l.id);
+    });
   }
 
   function renderRelatedPane() {
@@ -3098,7 +3308,8 @@
     });
     // 工作台五 tab (静态 DOM, 绑一次 — 2026-09-11 增 pending)
     var tabDefs = [
-      ['wbTabPending', 'pending'], ['wbTabRelated', 'related'],
+      ['wbTabPending', 'pending'], ['wbTabOutreach', 'outreach'],
+      ['wbTabRelated', 'related'],
       ['wbTabRecycle', 'recycle'], ['wbTabKw', 'kw'], ['wbTabSd', 'sd'],
     ];
     tabDefs.forEach(function (d) {

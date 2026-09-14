@@ -146,6 +146,9 @@
         <button class="wb-tab on" data-tab="pending" id="wbTabPending" role="tab" aria-selected="true">
           <span id="wbTabPendingLbl" data-i18n="wb.tabPending">待评分</span> <b class="wb-tabn" id="wbTabPendingN">0</b>
         </button>
+        <button class="wb-tab" data-tab="outreach" id="wbTabOutreach" role="tab" aria-selected="false">
+          <span id="wbTabOutreachLbl" data-i18n="wb.tabOutreach">触达</span>
+        </button>
         <button class="wb-tab" data-tab="related" id="wbTabRelated" role="tab" aria-selected="false">
           <span id="wbTabRelatedLbl" data-i18n="wb.tabRelated">相关线索</span> <b class="wb-tabn" id="wbTabRelatedN">0</b>
         </button>
@@ -162,6 +165,8 @@
 
       <!-- 待评分 (人工判定: 领取 → 相关/无关 → 提交) -->
       <div id="pending-pane" class="wb-pane on"></div>
+      <!-- 触达 (P2 2026-09-14: 结论 + 理由 + ≤18 词草稿 + 逐条人工确认; 不代发) -->
+      <div id="outreach-pane" class="wb-pane"></div>
       <!-- 相关线索 -->
       <div id="related-pane" class="wb-pane"></div>
       <!-- 回收 -->
@@ -305,11 +310,11 @@
   </div>
 </div>
 
-<script src="/js/app-texts.js?v=20260912r"></script>
+<script src="/js/app-texts.js?v=20260914a"></script>
 <script src="/js/lang.js?v=20260912c"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830d"></script>
-<script src="/js/app.js?v=20260912w"></script>
+<script src="/js/app.js?v=20260914b"></script>
 <script src="/js/app-inline1.js?v=20260911c"></script>
 </body>
 </html>

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
-2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 34 个)。
+2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 35 个)。
 
-工具面 (34 个 — 按职责分组):
+工具面 (35 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -26,11 +26,12 @@
   sub 清单 2:   vibe_sub_list_update (维护订阅 sub 清单 — v2.2 sub 锚点 2026-09-09) /
                   vibe_sub_catalog (候选 sub 查询: A 有货面 + B/C 词法候选 + stock)
   目录面 1:     vibe_sub_search (全量 2.7 万 sub 按名称/简介检索 + 分页 — 2026-09-11 C1)
-  触达助手 1:   vibe_sub_safety (sub 安全抽样 — **评论移除率为主参考** + 发帖删帖率参考 +
-                  AutoMod 单列标"不确定"; 抽样率是参考权重, **不是安全保证**)
-                (2026-09-14 触达助手 P1; 口径见 docs/outreach-assistant-project-20260913.md §10)
+  触达助手 2:   vibe_sub_safety (sub 安全抽样 — **评论移除率为主参考** + 发帖删帖率参考 +
+                  AutoMod 单列标"不确定"; 抽样率是参考权重, **不是安全保证**) /
+                  vibe_outreach_advice (这条线索能不能回 + ≤18 词价值优先草稿; 四层判定)
+                (2026-09-14 触达助手 P1+P2; 口径见 docs/outreach-assistant-project-20260913.md §3.5/§10)
   (2026-09-11 计数核对: 32 个 @mcp.tool; 2026-09-12 +vibe_kw_history → 33;
-   2026-09-14 +vibe_sub_safety → 34)
+   2026-09-14 +vibe_sub_safety → 34, +vibe_outreach_advice → 35)
 
 架构 (2026-09-05 P3 定稿): 服务端 = 纯数据/状态层 — 采集(sub_pull/post_store) +
   FTS 匹配 raw 入池(score=0) + SQL 状态迁移; 零 LLM。供需/词表/扩词/评分全部由
@@ -3371,6 +3372,42 @@ def vibe_supply_status(
 #    redesign-20260909.md §4/§5-①). agent 显式定义订阅搜索面 = 清单 sub;
 #    彻底锚点后 product_match 只在该订阅清单 sub 语料内匹配。
 _SUB_LIST_MAX = 100  # 单订阅清单上限 (防超大清单)
+
+
+@mcp.tool()
+def vibe_outreach_advice(
+    lead_id: int,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """触达建议 (P2 — 2026-09-14): 这条线索**能不能回** + **现成草稿**。
+
+    `lead_id` = `vibe_delivered` 返回的 `delivered_id` (与 `vibe_mark_leads` 同一 id 空间)。
+
+    返回**一个结论** + 四层明细 (用户不需要理解四层模型):
+
+      verdict / verdict_zh   → can_reply 可以回 | careful 谨慎回 | dont_reply 别回
+      blockers[]             → 一票否决项 (帖子已删/已锁/已归档/已被别的客户拿到/社区限制评论)
+      reasons[]              → 需要知道但不否决的 (评论移除率偏高 / 账号 karma 偏低 / 版主公告帖)
+      unknowns[]             → **数据缺口** (该 sub 还没抽样 / L2 缓存过期 / 账号未填)
+      drafts[]               → ≤18 词价值优先草稿 (2 形态: 帖下评论 / 评论下回复), 每个带 why
+      draft_form             → post | comment (有 comment_id 就是回评论)
+      layers                 → L1 sub 背景 / L2 这一条 / L3 草稿自检 / L4 账号
+      evidence_level         → 证据分层 (检索到 ≠ 有互动 ≠ 有结果, 分开记)
+
+    ⚠️ 诚实边界 (务必转述给用户):
+      1. **不代发**: 我们只给结论 + 草稿, 发送由用户自己的账号完成; 逐条人工确认 (§6 红线)。
+      2. **无数据 ≠ 安全**: 该 sub 没抽样、L2 缓存过期、账号没填 —— 这些一律降到"谨慎回"
+         并写进 unknowns, 绝不因为"不知道"就说"可以回"。
+      3. 抽样率是**参考权重, 不是安全保证**; 发前请再看一眼原帖 (L2 缓存 TTL 1 天)。
+      4. 本工具**零外部请求** (只读缓存), 返回"数据未就绪"也不会去现拉。
+    """
+    key = _require_auth_read(headers)
+    _init_db()
+    from vibedollar_v2.pipeline import outreach_advice as _oa
+    try:
+        return _oa.advise(key, int(lead_id))
+    except Exception as e:  # noqa: BLE001
+        return _err(f"建议生成失败: {type(e).__name__}", "retry later")
 
 
 @mcp.tool()
