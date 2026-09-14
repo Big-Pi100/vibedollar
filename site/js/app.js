@@ -2796,7 +2796,9 @@
     if (OUT_ADV[id] || OUT_BUSY[id]) return;
     OUT_BUSY[id] = true;
     renderRelatedPane();          // 先显示"正在生成建议…"
-    call('vibe_outreach_advice', { lead_id: Number(id) }).then(function (r) {
+    // include_body:false —— app 只渲染判定/草稿, 正文另有来源 (交付详情), 不必回传
+    // (2026-09-14 owner: 避免首屏 3 条建议各带一份 ≤40KB 正文)
+    call('vibe_outreach_advice', { lead_id: Number(id), include_body: false }).then(function (r) {
       OUT_BUSY[id] = false;
       if (r && r.ok) {
         OUT_ADV[id] = r;

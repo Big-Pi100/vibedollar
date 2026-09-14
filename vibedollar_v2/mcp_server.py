@@ -3495,6 +3495,7 @@ def vibe_outreach_profile(
 def vibe_outreach_advice(
     lead_id: int,
     draft: str = "",
+    include_body: bool = True,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """触达建议 (P2 — 2026-09-14): 这条线索**能不能回** + **草稿**。
@@ -3521,6 +3522,10 @@ def vibe_outreach_advice(
                                `body_source` 说明取自哪一层 (`snapshot`/`lead_pool`/
                                `post_store`/`comment_store`), 哪层都没有 = `empty` ——
                                此时**只能靠标题写草稿**, 别硬编具体处境 (unknown 不许编)。
+                               **`include_body=False`**: 不查不回传 (body 空, `body_source`
+                               = `omitted`, 任务书也不带摘录) —— **app 端就该这么调**
+                               (它只渲染判定与草稿, 正文另有来源; 首屏 3 条各带 ≤40KB 是浪费)。
+                               写草稿的 agent 保持默认 True (这正是 A 参数存在的理由)。
       verdict / verdict_zh   → can_reply 可以回 | careful 谨慎回 | dont_reply 别回
       blockers[]             → 一票否决项: thread_removed / thread_locked / thread_archived /
                                dup_delivered / restrict_commenting
@@ -3548,7 +3553,7 @@ def vibe_outreach_advice(
     _init_db()
     from vibedollar_v2.pipeline import outreach_advice as _oa
     try:
-        return _oa.advise(key, int(lead_id), str(draft or ""))
+        return _oa.advise(key, int(lead_id), str(draft or ""), bool(include_body))
     except Exception as e:  # noqa: BLE001
         return _err(f"建议生成失败: {type(e).__name__}", "retry later")
 

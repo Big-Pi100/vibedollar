@@ -300,7 +300,8 @@ def _conn():
     return db_conn()
 
 
-def record_lead_state(delivered_id: int, api_key: str) -> dict | None:
+def record_lead_state(delivered_id: int, api_key: str,
+                      include_body: bool = True) -> dict | None:
     """按 **delivered_log.id + 归属** 读这条交付线索 + 它所在帖/评论的现查状态 (L2)。
 
     为什么用 delivered_log.id: app 手上的就是它 (`vibe_delivered` 返回 `delivered_id`,
@@ -331,16 +332,22 @@ def record_lead_state(delivered_id: int, api_key: str) -> dict | None:
         # 正文 (2026-09-14 owner 定调: 回执给全文, 与 vibe_leads 同口径):
         # 多源回退 交付快照 → lead_pool → post_store → comment_store ——
         # 全是 DB 查询, 仍**不发外部请求** (§10.3)。取不到不影响建议本身。
-        _snap = r[7] or ""
-        _body, _bsrc = _snap, ("snapshot" if _snap.strip() else "")
-        try:
-            from vibedollar_v2.pipeline.metrics import delivered_body
-            _body, _bsrc = delivered_body(c, api_key, int(r[8] or 0), url,
-                                          r[9] or "", snapshot=_snap)
-        except Exception as _e:  # noqa: BLE001 — 取正文失败不该让整条建议失败
-            print(f"[outreach] delivered_body 失败: {_e!r}", flush=True)
-        out["body"] = (_body or "")[:DRAFT_BODY_CAP]
-        out["body_source"] = _bsrc or ("empty" if not (_body or "").strip() else "unknown")
+        # `include_body=False` (app 端回收流量用; 它从交付详情取正文, 不读这里):
+        # 干脆不查、不回传 —— 回执 body 为空 + body_source=omitted, 任务书自然也不带摘录。
+        if not include_body:
+            out["body"] = ""
+            out["body_source"] = "omitted"
+        else:
+            _snap = r[7] or ""
+            _body, _bsrc = _snap, ("snapshot" if _snap.strip() else "")
+            try:
+                from vibedollar_v2.pipeline.metrics import delivered_body
+                _body, _bsrc = delivered_body(c, api_key, int(r[8] or 0), url,
+                                              r[9] or "", snapshot=_snap)
+            except Exception as _e:  # noqa: BLE001 — 取正文失败不该让整条建议失败
+                print(f"[outreach] delivered_body 失败: {_e!r}", flush=True)
+            out["body"] = (_body or "")[:DRAFT_BODY_CAP]
+            out["body_source"] = _bsrc or ("empty" if not (_body or "").strip() else "unknown")
         # 关联 lead_pool (同 api_key + 同 url) 取 thread_* / comment_id / kw
         lp = c.execute(
             "SELECT thread_removed, thread_locked, thread_archived, thread_over18, "
@@ -427,14 +434,19 @@ def save_draft(delivered_id: int, text: str) -> bool:
             pass
 
 
-def advise(api_key: str, delivered_id: int, draft: str = "") -> dict:
+def advise(api_key: str, delivered_id: int, draft: str = "",
+           include_body: bool = True) -> dict:
     """组装一次完整建议 (零外部请求: L1/L2 全部读缓存)。
 
     `draft`: agent(或用户)自己写的一版草稿 —— 传进来会按**同一套 L3 规则**复核并返回
     `draft_check`; 不传则只回模板与任务书。
+
+    `include_body`: 是否回传线索正文 (默认 True = ≤40000 全文, 与 `vibe_leads` 同口径)。
+    agent 写草稿需要它; app 端只渲染判定与草稿、正文另有来源 → 传 False 省流量
+    (回执 body 为空 + `body_source="omitted"`, 任务书也不带摘录)。
     """
     from vibedollar_v2.pipeline import sub_safety as _ss
-    lead = record_lead_state(delivered_id, api_key)
+    lead = record_lead_state(delivered_id, api_key, include_body=include_body)
     if not lead:
         return {"ok": False, "error": "lead not found for this account",
                 "hint": "check the lead_id (it must be a delivered_log id of your account)"}

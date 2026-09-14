@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""Python/脚本变更的**规范部署** — 一条命令, 把"改了代码忘了部署/带了 CRLF/忘刷清单"
+这三个反复出事的点一起管住 (owner 2026-09-14 "部署")。
+
+为什么需要 (三次实测事故):
+  1. **忘部署**: CI 只同步 `site/`(+ knowledge/case_sources/部分 scripts), `vibedollar_v2/**`
+     与 `scripts/systemd-scripts.json` 全靠手工 scp —— 仓库改了线上没改, 静默漂移。
+  2. **带 CRLF 上线**: Windows 工作区是 CRLF, 直接 scp 会把 CRLF 带上线 → §13 报"线上 ≠ 仓库"
+     (2026-09-14 误当成代码漂移查了半天)。本脚本**一律 LF 归一后上传**。
+  3. **忘刷清单**: 改了被 systemd 执行的脚本却不同步 `scripts/systemd-scripts.json`,
+     巡检 §13 立刻报 🔴 假警报。本脚本会自动 `--update` 并一起部署。
+
+用法:
+    python scripts/deploy_python.py vibedollar_v2/mcp_server.py            # 部署 + 重启 + 复核
+    python scripts/deploy_python.py vibedollar_v2/pipeline/outreach_advice.py --restart mcp-server
+    python scripts/deploy_python.py --check-only                          # 只比对线上 vs 仓库
+    python scripts/deploy_python.py --check-only --scope scripts/ops        # 换比对范围
+
+纪律 (脚本会自己检查并提醒):
+    · 部署前**先提交** —— 否则线上会领先仓库, 下一次比对就报漂移;
+    · 改了被 systemd 执行的脚本 → 刷新后的清单**必须同一次提交**;
+    · 部署后脚本自证: 双端 md5 一致 + `check_systemd_scripts.py --check` 漂移 0。
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import os
+import pathlib
+import subprocess
+import sys
+import time
+
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:  # noqa: BLE001
+    pass
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+HOST = "vibedollar"                 # ~/.ssh/config 别名 → 业务机 43.160.214.151
+REMOTE_ROOT = "/opt/vibedollar"
+SCOPE = ["vibedollar_v2", "scripts/ops"]
+# 改这些文件要重启哪个服务 (vibedollar_v2/pipeline/* 被 mcp-server 与 v3-backend 共用)
+SERVICE_OF = {
+    "vibedollar_v2/mcp_server.py": ["mcp-server"],
+    "vibedollar_v2/v3_scheduler.py": ["v3-backend"],
+    "vibedollar_v2/pipeline/": ["mcp-server", "v3-backend"],
+}
+
+
+def lf_md5(data: bytes) -> str:
+    return hashlib.md5(data.replace(b"\r\n", b"\n")).hexdigest()
+
+
+def sh(cmd: list[str], timeout: int = 120) -> tuple[int, str]:
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=timeout)
+    return r.returncode, ((r.stdout or "") + (r.stderr or "")).strip()
+
+
+def run_remote(cmd: str, timeout: int = 120, tries: int = 3) -> tuple[int, str]:
+    """ssh 跑一条命令 (SSH 偶发超时 → 有限重试, 这是环境常态)。"""
+    last = (1, "")
+    for i in range(tries):
+        rc, out = sh(["ssh", "-o", "ConnectTimeout=25", HOST, cmd], timeout=timeout)
+        if rc == 0:
+            return rc, out
+        last = (rc, out)
+        if i < tries - 1:
+            time.sleep(8)
+    return last
+
+
+def push_file(local: pathlib.Path, remote_tmp: str, tries: int = 3) -> bool:
+    for i in range(tries):
+        rc, _ = sh(["scp", "-o", "ConnectTimeout=25", str(local), f"{HOST}:{remote_tmp}"])
+        if rc == 0:
+            return True
+        if i < tries - 1:
+            time.sleep(8)
+    return False
+
+
+def services_for(rel: str) -> list[str]:
+    if rel in SERVICE_OF:
+        return SERVICE_OF[rel]
+    for prefix, svcs in SERVICE_OF.items():
+        if prefix.endswith("/") and rel.startswith(prefix):
+            return svcs
+    return []
+
+
+def git_clean(rel: str) -> bool:
+    rc, out = sh(["git", "status", "--porcelain", "--", rel])
+    return rc == 0 and not out.strip()
+
+
+def check_only(scope: list[str]) -> int:
+    """比对线上 vs 仓库 (LF 归一 md5), 范围默认整个 vibedollar_v2 + scripts/ops。"""
+    files: list[str] = []
+    for s in scope:
+        p = ROOT / s
+        if p.is_file():
+            files.append(s)
+        else:
+            files += sorted(str(f.relative_to(ROOT)).replace("\\", "/")
+                            for f in p.rglob("*.py") if "__pycache__" not in str(f))
+    if not files:
+        print("范围里没有文件")
+        return 2
+    remote = "; ".join(
+        f'if [ -f "{f}" ]; then echo "OK {f} $(tr -d "\\r" < "{f}" | md5sum | cut -d\\  -f1)"; '
+        f'else echo "MISSING {f}"; fi' for f in files)
+    rc, out = run_remote(f"cd {REMOTE_ROOT} && {remote}", timeout=180)
+    if rc != 0:
+        print(f"读取线上失败: {out[:200]}")
+        return 1
+    live: dict[str, str] = {}
+    missing: list[str] = []
+    for ln in out.splitlines():
+        parts = ln.split()
+        if len(parts) >= 3 and parts[0] == "OK":
+            live[parts[1]] = parts[2]
+        elif len(parts) >= 2 and parts[0] == "MISSING":
+            missing.append(parts[1])
+    drift, ok = [], 0
+    for f in files:
+        want = lf_md5((ROOT / f).read_bytes())
+        got = live.get(f)
+        if got is None:
+            continue
+        if got == want:
+            ok += 1
+        else:
+            drift.append(f)
+    print(f"比对 {len(files)} 个文件: 一致 {ok} / 漂移 {len(drift)} / 线上缺失 {len(missing)}")
+    for f in drift:
+        print(f"  🔴 漂移: {f}")
+    for f in missing:
+        print(f"  🟡 线上缺失: {f}")
+    print("  范围: " + ", ".join(scope))
+    return 1 if (drift or missing) else 0
+
+
+def deploy(files: list[str], restart: list[str] | None) -> int:
+    staged: dict[str, bytes] = {}
+    for rel in files:
+        p = ROOT / rel
+        if not p.is_file():
+            print(f"❌ 文件不存在: {rel}")
+            return 2
+        raw = p.read_bytes()
+        lf = raw.replace(b"\r\n", b"\n")
+        if raw != lf:
+            print(f"   {rel}: 工作区是 CRLF ({raw.count(b'\\r\\n')} 行) → 已 LF 归一后上传")
+        if not git_clean(rel):
+            print(f"⚠️  {rel} 有未提交改动 —— 线上会领先仓库, **请部署后立刻提交**")
+        staged[rel] = lf
+        print(f"   {rel}  lf_md5={lf_md5(lf)}  bytes={len(lf)}")
+
+    tmpdir = pathlib.Path(os.environ.get("TEMP", "/tmp")) / f"vibedeploy_{int(time.time())}"
+    tmpdir.mkdir(parents=True, exist_ok=True)
+    for rel, data in staged.items():
+        (tmpdir / pathlib.Path(rel).name).write_bytes(data)
+        if not push_file(tmpdir / pathlib.Path(rel).name,
+                         f"/tmp/{(pathlib.Path(rel).name)}.new"):
+            print(f"❌ 上传失败: {rel} (SSH 不通就重试或稍后再来)")
+            return 1
+
+    ts = time.strftime("%Y%m%d_%H%M%S")
+    cmds = [f"cd {REMOTE_ROOT}", f"mkdir -p backup/deploy_{ts}"]
+    for rel in staged:
+        dst = f"{REMOTE_ROOT}/{rel}"
+        cmds.append(f'mkdir -p "$(dirname "backup/deploy_{ts}/{rel}")"')
+        cmds.append(f'cp -a "{rel}" "backup/deploy_{ts}/{rel}" 2>/dev/null || true')
+        cmds.append(f'install -m 644 "/tmp/{pathlib.Path(rel).name}.new" "{rel}"')
+    rc, out = run_remote(" && ".join(cmds), timeout=180)
+    if rc != 0:
+        print(f"❌ 远端安装失败: {out[:300]}")
+        return 1
+    print(f"   已安装 {len(staged)} 个文件 (旧版备份 backup/deploy_{ts}/)")
+
+    # 清单: 只要有文件属于 systemd/cron 清单, 就本地刷新 + 一起部署
+    manifest = ROOT / "scripts" / "systemd-scripts.json"
+    try:
+        import json
+        entries = {e["repo"] for e in
+                   json.loads(manifest.read_text(encoding="utf-8")).get("entries", [])}
+    except Exception:  # noqa: BLE001
+        entries = set()
+    touched = sorted(set(staged) & entries)
+    if touched:
+        rc, out = sh([sys.executable, str(ROOT / "scripts" / "check_systemd_scripts.py"),
+                      "--update"], timeout=60)
+        print(f"   清单刷新 ({', '.join(touched)} 在清单内) — **记得和代码同一次提交**")
+        if push_file(manifest, "/tmp/systemd-scripts.json.new"):
+            run_remote(f"cd {REMOTE_ROOT} && cp -a scripts/systemd-scripts.json "
+                       f"backup/deploy_{ts}/systemd-scripts.json 2>/dev/null || true; "
+                       f"install -m 644 /tmp/systemd-scripts.json.new scripts/systemd-scripts.json",
+                       timeout=60)
+            print("   清单已同步到业务机")
+        else:
+            print("   ⚠️ 清单上传失败 — 业务机仍是旧清单, §13 会报漂移")
+
+    svcs = sorted(set(restart if restart is not None
+                      else [s for f in staged for s in services_for(f)]))
+    if svcs:
+        rc, out = run_remote("sudo systemctl restart " + " ".join(svcs), timeout=120)
+        print(f"   重启: {' '.join(svcs)} (rc={rc})")
+        time.sleep(3)
+        rc, out = run_remote("systemctl is-active " + " ".join(svcs), timeout=60)
+        print(f"   状态: {' '.join(out.split())}")
+        if "inactive" in out or "failed" in out:
+            print("❌ 服务没起来 — 立刻看 journalctl")
+            return 1
+    else:
+        print("   (未匹配到服务映射, 未重启 —— 需要的话加 --restart <服务名>)")
+
+    print("\n=== 自证 ===")
+    rc, out = run_remote(
+        "cd " + REMOTE_ROOT + " && " +
+        "; ".join(f'echo "{rel} $(tr -d "\\r" < "{rel}" | md5sum | cut -d\\  -f1)"'
+                  for rel in staged), timeout=120)
+    for ln in out.splitlines():
+        parts = ln.split()
+        if len(parts) >= 2:
+            want = lf_md5(staged[parts[0]])
+            flag = "✅" if parts[1] == want else "❌"
+            print(f"   {flag} {parts[0]}  线上={parts[1][:12]} 仓库={want[:12]}")
+    rc2, out2 = run_remote(f"cd {REMOTE_ROOT} && /opt/vibedollar/venv/bin/python "
+                           f"scripts/check_systemd_scripts.py --check", timeout=120)
+    print("   " + out2.replace("\n", "\n   "))
+    bad = [ln for ln in out.splitlines()
+           if len(ln.split()) >= 2 and ln.split()[1] != lf_md5(staged[ln.split()[0]])]
+    return 1 if (bad or rc2 != 0) else 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Python/脚本变更的规范部署 (LF 归一 + 清单 + 重启 + 自证)")
+    ap.add_argument("files", nargs="*", help="仓库相对路径")
+    ap.add_argument("--restart", default=None, help="逗号分隔的服务名 (默认按文件自动判定)")
+    ap.add_argument("--no-restart", action="store_true", help="不重启")
+    ap.add_argument("--check-only", action="store_true", help="只比对线上 vs 仓库, 不部署")
+    ap.add_argument("--scope", default="", help="--check-only 的范围 (默认 vibedollar_v2 + scripts/ops)")
+    a = ap.parse_args()
+    if a.check_only:
+        scope = [s.strip() for s in a.scope.split(",") if s.strip()] or SCOPE
+        return check_only(scope)
+    if not a.files:
+        print("用法: python scripts/deploy_python.py <仓库相对路径> [...]  (或 --check-only)")
+        return 2
+    print(f"=== 部署 {len(a.files)} 个文件 → {HOST}:{REMOTE_ROOT} ===")
+    restart = [] if a.no_restart else (
+        [s.strip() for s in a.restart.split(",") if s.strip()] if a.restart else None)
+    return deploy([f.replace("\\", "/") for f in a.files], restart)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

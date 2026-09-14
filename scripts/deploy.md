@@ -210,3 +210,38 @@ print(mcp_server.vibe_register(email='verify@example.com'))"
 - [ ] `llms-full.txt` 全量正文版（AI 深度抓取）
 - [ ] `404.html` + robots 放行策略复查（CCBot 可选）
 - [ ] 腾讯云安全组：仅放行 22/80（443 由 Cloudflare 终结）；若全走隧道可只留 22
+
+---
+
+## 八. Python / 脚本变更部署（canonical，2026-09-14 owner "部署"）
+
+> **背景（三次实测事故，都在 2026-09）**：
+> 1. **忘部署**：CI 只同步 `site/`（+ `knowledge/`、`case_sources/`、部分 `scripts/`），
+>    `vibedollar_v2/**` 与 `scripts/systemd-scripts.json` **不在 CI 里** → 仓库改了线上没改，
+>    **静默漂移**。
+> 2. **带 CRLF 上线**：Windows 工作区是 CRLF，直接 scp 会把 CRLF 带上线 → 巡检 §13 报
+>    "线上 ≠ 仓库"；2026-09-14 我按"代码漂移"查了半天，最后发现线上与 `HEAD` blob
+>    **逐字节相同**（差的只是行尾）。
+> 3. **忘刷清单**：改了被 systemd 执行的脚本却不同步 `scripts/systemd-scripts.json`
+>    → 巡检 §13 立刻报 🔴（假警报，2026-09-14 两处）。
+
+**一条命令**（本地跑；自动完成 LF 归一 → 备份 → 安装 → 刷清单 → 重启 → 双端 md5 自证）：
+
+```bash
+python scripts/deploy_python.py vibedollar_v2/mcp_server.py \
+                               vibedollar_v2/pipeline/outreach_advice.py
+python scripts/deploy_python.py --check-only                 # 只比对: 线上 vs 仓库
+python scripts/deploy_python.py --check-only --scope scripts/ops
+```
+
+| 风险 | 脚本动作 |
+|:--|:--|
+| **CRLF 上线** | 读工作区字节 → `\r\n`→`\n` → **只传 LF**；发现 CRLF 会打印行数 |
+| **线上领先仓库** | 检测到未提交改动 → ⚠️ 提醒"部署后立刻提交"（部署前先 commit 更稳） |
+| **忘刷清单** | 部署文件在清单内 → 自动 `check_systemd_scripts.py --update` + **清单一起部署** |
+| **忘了重启** | 按映射重启：`mcp_server.py`→`mcp-server`；`v3_scheduler.py`→`v3-backend`；`pipeline/**`→两者 |
+| **部署后说不清** | 旧版备份 `backup/deploy_<ts>/` + 打印双端 md5 + 跑 `--check`（漂移必须 0） |
+
+**与门禁互锁**：`scripts/prepush_check.py` 第 10 项断言"清单与仓库一致" ——
+改了被 systemd 执行的脚本而没刷清单，**push 就会被拦住**，所以线上不会再出现假 🔴。
+
