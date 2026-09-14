@@ -472,6 +472,17 @@ def run_daily(cfg) -> dict:
               f"(保留 {RUN_LOG_KEEP_DAYS} 天)")
     except Exception as _rle:  # noqa: BLE001 — 日志清理失败不影响 daily
         print(f"[v3-scheduler] daily: run_log 清理跳过 ({str(_rle)[:60]})")
+    # -3.4e. L2 线索保鲜 (触达助手 P1, 2026-09-14): "**已评分 relevant 且未触达**"的
+    # 线索每日现查一次 (帖是否已删/已锁/已归档) —— 1 请求 / 100 条, 上限 200 条 = 2 请求。
+    # 为什么不放 tick: 同 -3.4c (单线程调度) — 这里量小、幂等、且是"每日"语义。
+    try:
+        from vibedollar_v2.pipeline import sub_safety as _ss
+        _lr = _ss.refresh_leads(limit=200, scored_only=True)
+        print(f"[v3-scheduler] daily: L2 线索保鲜 取 {_lr.get('leads')} 条 → "
+              f"实查 {_lr.get('checked')} (已删 {_lr.get('removed')}, "
+              f"锁定 {_lr.get('locked')}) 请求数 {_lr.get('requests')}")
+    except Exception as _lre:  # noqa: BLE001 — 保鲜失败不影响 daily
+        print(f"[v3-scheduler] daily: L2 保鲜跳过 ({str(_lre)[:60]})")
     # -3.5. FTS 每日重建 (2026-08-20 Review E2: 覆盖崩溃窗口 FTS 缺行)
     try:
         from vibedollar_v2.pipeline import post_store

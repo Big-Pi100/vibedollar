@@ -119,6 +119,10 @@ class ArcticShiftProvider(BaseProvider):
             "subreddit": f"r/{subreddit}" if subreddit else "",
             "score": p.get("score") or 0,
             "comments_count": p.get("num_comments") or 0,
+            # 2026-09-14 (§13.5 补历史缺列 P1): 档案本就返回 link_flair_text
+            # → 顺手带出, post_store.flair 落库; 否则日后要算 flair 使用率
+            # 得回捞 266 万行。
+            "flair": (p.get("link_flair_text") or "").strip(),
             "likes": 0,
             "retweets": 0,
             "replies": 0,
@@ -280,6 +284,9 @@ class ArcticShiftProvider(BaseProvider):
                 "permalink": permalink,
                 "score": int(c.get("score") or 0),
                 "created_utc": int(c.get("created_utc") or c.get("created") or 0),
+                # 2026-09-14 (§13.5 P1): 档案本就返回 parent_id —— 它区分
+                # "顶层评论(t3_) vs 回复评论(t1_)", 是 L2 判重与"谁回了谁"的依据。
+                "parent_id": (c.get("parent_id") or "").strip(),
             })
         return {"comments": comments, "raw": len(raw), "cap": cap, "days": days}
 

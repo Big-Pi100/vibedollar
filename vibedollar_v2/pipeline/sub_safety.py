@@ -126,6 +126,10 @@ _NEW_TABLES = [
             rules_text       TEXT,
             rules_url        TEXT,
             rules_fetched_at TIMESTAMPTZ,
+            sr_restrict_commenting BOOLEAN,
+            sr_restrict_posting    BOOLEAN,
+            sr_link_flair_enabled  BOOLEAN,
+            sr_submit_text         TEXT,
             source           TEXT,
             fetched_at       TIMESTAMPTZ
         )"""),
@@ -162,6 +166,14 @@ _NEW_COLUMNS = [
     ("lead_pool", "thread_distinguished", "BOOLEAN"),
     ("lead_pool", "thread_dup_hit", "TEXT"),
     ("lead_pool", "thread_checked_at", "TIMESTAMPTZ"),
+    # sub 社区政策 (2026-09-14 残留补齐): 零凭据可得, 比散文规则更硬 ——
+    # 实测 Reddit 的 rules/about/wiki 端点对本机 IP **全 403**, 但 Arctic 的
+    # subreddits/search 返回 restrict_commenting/restrict_posting/
+    # link_flair_enabled/submit_text —— 这些才是"能不能说上话"的直接门槛。
+    ("sub_safety", "sr_restrict_commenting", "BOOLEAN"),
+    ("sub_safety", "sr_restrict_posting", "BOOLEAN"),
+    ("sub_safety", "sr_link_flair_enabled", "BOOLEAN"),
+    ("sub_safety", "sr_submit_text", "TEXT"),
 ]
 
 
@@ -351,6 +363,95 @@ def upsert_safety(sub: str, st: dict) -> bool:
             pass
 
 
+# ── 社区政策元数据 (规则/门槛, 变化极慢 → 长 TTL) ─────────────────────────
+SUB_META_TTL = 30 * 86400          # 30 天 (规则/门槛几乎不变)
+
+
+def sample_sub_meta(sub: str) -> dict | None:
+    """取 sub 的社区政策元数据 (1 个请求)。
+
+    来源 `/api/subreddits/search`。**诚实说明**: 实测(2026-09-14)Reddit 的
+    `/about/rules.json`、`/about.json`、`/wiki/config/automoderator.json` 对本机
+    IP **全部 403** → **拿不到官方 rules 数组**。退而取版主自写的 `submit_text`
+    (发帖页须知, 常直接列规则) + `public_description`, 并给出人类可点的规则页 URL。
+    同时拿到三条**直接决定"能不能说上话"**的布尔门槛 —— 这比散文规则更好用。
+    """
+    from vibedollar_v2.pipeline.providers import arctic_shift_provider as _asp
+    s = norm_sub(sub)
+    if not s:
+        return None
+    q = urllib.parse.quote(s)
+    url = f"{_asp.ENDPOINT}/subreddits/search?subreddit={q}&limit=1"
+    data = _asp._get(url, timeout=15, retries=1, wait_sec=3)
+    rows = list((data or {}).get("data") or [])
+    if not rows:
+        return None
+    r = rows[0]
+    name = str(r.get("display_name") or "").strip()
+    if name.lower() != s.lower():
+        return None                      # 前缀搜索可能返回别的 sub → 宁缺勿猜
+    submit = (r.get("submit_text") or "").strip()
+    desc = (r.get("public_description") or "").strip()
+    # 标明出处, 便于人判断可信度: submit_text = 版主自写的发帖须知(首选);
+    # 没有则退回公开简介并用前缀标注 (宁缺勿猜 —— 不把简介冒充规则)
+    rules_text = submit[:4000] if submit else (f"[public_description] {desc}"[:4000] if desc else "")
+    return {
+        "rules_text": rules_text or None,
+        "rules_url": f"https://www.reddit.com/r/{name}/about/rules/" if name else None,
+        "sr_restrict_commenting": bool(r.get("restrict_commenting")),
+        "sr_restrict_posting": bool(r.get("restrict_posting")),
+        "sr_link_flair_enabled": bool(r.get("link_flair_enabled")),
+        "sr_submit_text": submit[:2000] or None,
+    }
+
+
+def upsert_meta(sub: str, meta: dict) -> bool:
+    """写社区政策 (INSERT ... ON CONFLICT) —— **只碰元数据列, 不动两率/样本量**。"""
+    ensure_schema()
+    s = norm_sub(sub).lower()
+    c = _conn()
+    try:
+        c.execute(
+            "INSERT INTO sub_safety (sub, rules_text, rules_url, rules_fetched_at, "
+            " sr_restrict_commenting, sr_restrict_posting, sr_link_flair_enabled, "
+            " sr_submit_text) VALUES (?,?,?, now(), ?,?,?,?) "
+            "ON CONFLICT (sub) DO UPDATE SET rules_text=EXCLUDED.rules_text, "
+            " rules_url=EXCLUDED.rules_url, rules_fetched_at=now(), "
+            " sr_restrict_commenting=EXCLUDED.sr_restrict_commenting, "
+            " sr_restrict_posting=EXCLUDED.sr_restrict_posting, "
+            " sr_link_flair_enabled=EXCLUDED.sr_link_flair_enabled, "
+            " sr_submit_text=EXCLUDED.sr_submit_text",
+            (s, meta.get("rules_text"), meta.get("rules_url"),
+             meta.get("sr_restrict_commenting"), meta.get("sr_restrict_posting"),
+             meta.get("sr_link_flair_enabled"), meta.get("sr_submit_text")))
+        c.commit()
+        return True
+    except Exception as e:  # noqa: BLE001
+        try:
+            c.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        print(f"[sub_safety] upsert_meta 失败 {s}: {e!r}", flush=True)
+        return False
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def meta_due(fetched) -> bool:
+    """政策元数据是否需要(重)取: 从没取过 / 超过 SUB_META_TTL。"""
+    if fetched is None:
+        return True
+    try:
+        ts = (fetched.timestamp() if hasattr(fetched, "timestamp")
+              else time.mktime(time.strptime(str(fetched)[:19], "%Y-%m-%d %H:%M:%S")))
+        return (time.time() - ts) >= SUB_META_TTL
+    except Exception:  # noqa: BLE001
+        return True
+
+
 # ── 分层 TTL / 到期挑选 ────────────────────────────────────────────────────
 
 def tier_sql_params() -> tuple[str, tuple]:
@@ -393,6 +494,32 @@ def ttl_for_tier(tier: int) -> int:
     return SUB_SAFETY_TTL_HIGH if tier >= 2 else SUB_SAFETY_TTL_MID
 
 
+def _anchor_subs(limit: int = 200) -> list[str]:
+    """active 锚点清单 (价值分层降序, 再按名) —— 供 `--force` 预填用 (忽略 TTL)。"""
+    frag, _ = tier_sql_params()
+    c = _conn()
+    try:
+        rows = c.execute("SELECT x.sub, " + frag + " AS v FROM sub_monitor x "
+                         "WHERE x.status='active'").fetchall()
+        pairs = []
+        for r in rows:
+            try:
+                pairs.append((str(_one(r) or ""), int(r[1] or 1)))
+            except Exception:  # noqa: BLE001
+                pairs.append((str(_one(r) or ""), 1))
+        pairs = [p for p in pairs if p[0]]
+        pairs.sort(key=lambda p: (-p[1], p[0].lower()))
+        return [p[0] for p in pairs[:limit]]
+    except Exception as e:  # noqa: BLE001
+        print(f"[sub_safety] _anchor_subs 失败: {e!r}", flush=True)
+        return []
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def due_subs(limit: int = SUB_SAFETY_PER_STEP) -> list[dict]:
     """挑出到期待抽的 sub: 锚点(sub_monitor active)按分层 TTL + 按需 sub(LOW)。
 
@@ -404,7 +531,7 @@ def due_subs(limit: int = SUB_SAFETY_PER_STEP) -> list[dict]:
     out: list[dict] = []
     try:
         rows = c.execute(
-            "SELECT x.sub, s.fetched_at, " + frag + " AS v FROM sub_monitor x "
+            "SELECT x.sub, s.fetched_at, s.rules_fetched_at, " + frag + " AS v FROM sub_monitor x "
             "LEFT JOIN sub_safety s ON s.sub = lower(x.sub) "
             "WHERE x.status='active'").fetchall()
         cand = []
@@ -413,9 +540,10 @@ def due_subs(limit: int = SUB_SAFETY_PER_STEP) -> list[dict]:
             sub = str(_one(r) or "")
             try:
                 fet = r[1]
-                tier = int(r[2] or 1)
+                meta_fet = r[2]
+                tier = int(r[3] or 1)
             except Exception:  # noqa: BLE001
-                fet, tier = None, 1
+                fet, meta_fet, tier = None, None, 1
             age = None
             if fet is not None:
                 try:
@@ -424,10 +552,13 @@ def due_subs(limit: int = SUB_SAFETY_PER_STEP) -> list[dict]:
                 except Exception:  # noqa: BLE001
                     age = None
             ttl = ttl_for_tier(tier)
-            if age is None or age >= ttl:
+            rates_due = (age is None or age >= ttl)
+            m_due = meta_due(meta_fet)
+            if rates_due or m_due:
                 cand.append({"sub": sub, "tier": tier, "ttl": ttl,
                              "fetched_at": str(fet) if fet else None,
-                             "age": age if age is not None else 10 ** 9})
+                             "age": age if age is not None else 10 ** 9,
+                             "rates_due": rates_due, "meta_due": m_due})
         # 高价值优先, 再按最久未抽 (预填时 tier2 的 161 个订阅 sub 先覆盖,
         # 而不是按字母序从 "3Dprinting" 开始)
         cand.sort(key=lambda d: (-d["tier"], -(d["age"] or 0), d["sub"]))
@@ -446,7 +577,8 @@ def due_subs(limit: int = SUB_SAFETY_PER_STEP) -> list[dict]:
                 if not sub or sub.lower() in have:
                     continue
                 out.append({"sub": sub, "tier": 0, "ttl": SUB_SAFETY_TTL_LOW,
-                            "fetched_at": None, "age": None, "on_demand": True})
+                            "fetched_at": None, "age": None, "on_demand": True,
+                            "rates_due": True, "meta_due": True})
                 if len(out) >= limit:
                     break
     except Exception as e:  # noqa: BLE001
@@ -480,16 +612,19 @@ def step(rl_hit: int = 0) -> dict:
         return {"skipped": "not_due", "tick": _TICK_SEQ}
     try:
         cand = due_subs(SUB_SAFETY_PER_STEP)
-        done = []
+        done, metas = [], []
         for d in cand:
-            st = sample_sub(d["sub"])
-            if not st:
-                continue
-            if upsert_safety(d["sub"], st):
-                done.append({"sub": st["sub"], "c_removal_rate": st["c_removal_rate"],
-                             "c_n": st["c_sample_n"], "p_removal_rate": st["p_removal_rate"],
-                             "p_n": st["p_sample_n"]})
-        return {"tick": _TICK_SEQ, "sampled": done, "due": len(cand)}
+            if d.get("rates_due", True):
+                st = sample_sub(d["sub"])
+                if st and upsert_safety(d["sub"], st):
+                    done.append({"sub": st["sub"], "c_removal_rate": st["c_removal_rate"],
+                                 "c_n": st["c_sample_n"], "p_removal_rate": st["p_removal_rate"],
+                                 "p_n": st["p_sample_n"]})
+            if d.get("meta_due", True):
+                m = sample_sub_meta(d["sub"])
+                if m and upsert_meta(d["sub"], m):
+                    metas.append(d["sub"])
+        return {"tick": _TICK_SEQ, "sampled": done, "meta": metas, "due": len(cand)}
     except Exception as e:  # noqa: BLE001 — 抽样失败绝不影响主链
         return {"tick": _TICK_SEQ, "err": str(e)[:120]}
 
@@ -534,14 +669,16 @@ def get_safety(sub: str) -> dict | None:
         r = c.execute(
             "SELECT sub, c_removal_rate, c_removed_n, c_sample_n, p_removal_rate, "
             "p_removed_n, p_sample_n, automod_rate, automod_n, flair_rate, top_hours, "
-            "rules_text, rules_url, rules_fetched_at, source, fetched_at "
+            "rules_text, rules_url, rules_fetched_at, sr_restrict_commenting, "
+            "sr_restrict_posting, sr_link_flair_enabled, sr_submit_text, source, fetched_at "
             "FROM sub_safety WHERE sub=?", (s,)).fetchone()
         if not r:
             return None
         keys = ["sub", "c_removal_rate", "c_removed_n", "c_sample_n", "p_removal_rate",
                 "p_removed_n", "p_sample_n", "automod_rate", "automod_n", "flair_rate",
-                "top_hours", "rules_text", "rules_url", "rules_fetched_at", "source",
-                "fetched_at"]
+                "top_hours", "rules_text", "rules_url", "rules_fetched_at",
+                "sr_restrict_commenting", "sr_restrict_posting", "sr_link_flair_enabled",
+                "sr_submit_text", "source", "fetched_at"]
         out = {}
         for i, k in enumerate(keys):
             try:
@@ -558,6 +695,25 @@ def get_safety(sub: str) -> dict | None:
             c.close()
         except Exception:  # noqa: BLE001
             pass
+
+
+def _gates(row: dict) -> list[str]:
+    """一眼可读的硬门槛 (客户最先要知道的) —— 来自社区政策元数据。
+
+    ⚠️ **只用有区分度的字段**。实测(2026-09-14)`restrict_posting` 在 Reddit 上
+    近乎**恒为 true**(抽样 80/80, 连 r/AskReddit 都是 true —— 该字段含"先过 mod
+    审核队列"之意) → 把它当门槛会让**每个 sub 都报"限制发帖"**, 是噪音不是信息。
+    有区分度的是:
+      - `restrict_commenting`(回帖场景的核心门槛; 实测 2/80)
+      - `link_flair_enabled`(发帖必须选 flair; 实测 55/80)
+    `restrict_posting` 仍照存(原始事实, 视图里可查), 但**不进 gates**。
+    """
+    g = []
+    if row.get("sr_restrict_commenting"):
+        g.append("限制评论: 需已被该社区批准才能发言")
+    if row.get("sr_link_flair_enabled"):
+        g.append("发帖需选 flair")
+    return g
 
 
 def safety_view(sub: str) -> dict:
@@ -605,9 +761,15 @@ def safety_view(sub: str) -> dict:
         # ── 白拿 (§10.6 细则③) ──
         "flair_rate": row.get("flair_rate"),
         "top_hours_utc": row.get("top_hours"),
-        # ── 规则 (P0 剩项, 未采集时为空) ──
+        # ── 社区政策 / 门槛 (2026-09-14 补齐; 官方 rules 端点 403 拿不到, 见 sample_sub_meta) ──
+        "gates": _gates(row),
+        "restrict_commenting": row.get("sr_restrict_commenting"),
+        "restrict_posting": row.get("sr_restrict_posting"),
+        "link_flair_enabled": row.get("sr_link_flair_enabled"),
         "rules_text": row.get("rules_text"),
         "rules_url": row.get("rules_url"),
+        "rules_fetched_at": (str(row.get("rules_fetched_at"))
+                             if row.get("rules_fetched_at") else None),
         "source": row.get("source"),
         "confidence": confidence_of(row.get("c_sample_n")),
         "strictness_label": strictness_of(row.get("c_removal_rate")),
@@ -684,6 +846,12 @@ def due_leads(limit: int = DEFAULT_LEAD_CHECK_LIMIT, scored_only: bool = False,
                     " AND (lead_pool.thread_checked_at IS NULL "
                     "OR lead_pool.thread_checked_at < now() - interval '7 days')")
             sql += ")"
+            # "未触达" = 监控(P2b)还没记到任何触达动作 → 只有这些才值得每天保鲜。
+            # ⚠️ outreach_* 在 **delivered_log** 上(§13.4), 不在 lead_pool → 按 url 关联。
+            # (2026-09-14 线上实测抓到: 写成 lead_pool.outreach_comment_id → UndefinedColumn)
+            sql += (" AND NOT EXISTS (SELECT 1 FROM delivered_log d "
+                    "WHERE d.url = lead_pool.url AND (d.outreach_comment_id IS NOT NULL "
+                    "OR d.outreach_state IS NOT NULL))")
         sql += " ORDER BY id DESC LIMIT ?"
         rows = c.execute(sql, (limit,)).fetchall()
         out = []
@@ -702,11 +870,55 @@ def due_leads(limit: int = DEFAULT_LEAD_CHECK_LIMIT, scored_only: bool = False,
             pass
 
 
+def _load_leads_by_ids(lead_ids: list) -> list[dict]:
+    """按 id 显式取线索 (L2 即时查的三个 UI 触发点用)。"""
+    ids = [int(i) for i in (lead_ids or []) if str(i).strip().isdigit()]
+    if not ids:
+        return []
+    ensure_schema()
+    c = _conn()
+    try:
+        ph = ",".join(["?"] * len(ids))
+        rows = c.execute(f"SELECT id, url, comment_id FROM lead_pool "
+                         f"WHERE id IN ({ph})", tuple(ids)).fetchall()
+        return [{"id": _one(r), "url": (r[1] if len(r) > 1 else "") or "",
+                 "comment_id": (r[2] if len(r) > 2 else "") or ""} for r in rows]
+    except Exception as e:  # noqa: BLE001
+        print(f"[sub_safety] _load_leads_by_ids 失败: {e!r}", flush=True)
+        return []
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def check_leads_now(lead_ids: list, dry_run: bool = False) -> dict:
+    """**同步现查**指定线索 (不吃缓存) —— 三个 UI 触发点的原语:
+
+      ① 列表页当前页批量 (100 条 = 1 请求)
+      ② 点开/展开某条
+      ③ 点"复制草稿/准备发送"前 (最后一道防撞墙, 价值最高)
+
+    实现与 `refresh_leads` 同一套(同一个写回路径), 区别只在于**显式给 id**
+    而不是按 TTL 挑。
+    """
+    leads = _load_leads_by_ids(lead_ids)
+    if not leads:
+        return {"leads": 0, "checked": 0, "explain": "无有效 lead_id"}
+    res = refresh_leads(leads=leads, dry_run=dry_run)
+    res["mode"] = "immediate"
+    return res
+
+
 def refresh_leads(limit: int = DEFAULT_LEAD_CHECK_LIMIT, scored_only: bool = False,
-                  dry_run: bool = False) -> dict:
-    """L2 批量精确校验: 帖用 posts/ids、评论级线索用 comments/ids, 写回 lead_pool.thread_*。"""
+                  dry_run: bool = False, leads: list[dict] | None = None) -> dict:
+    """L2 批量精确校验: 帖用 posts/ids、评论级线索用 comments/ids, 写回 lead_pool.thread_*。
+
+    `leads` 传入时跳过 TTL 挑选 (供 `check_leads_now` 的即时查复用同一写回路径)。
+    """
     from vibedollar_v2.pipeline.metrics import post_id_from_url
-    leads = due_leads(limit, scored_only)
+    leads = leads if leads is not None else due_leads(limit, scored_only)
     if not leads:
         return {"checked": 0, "leads": 0, "explain": "无可查线索 (全部 TTL 内)"}
     posts, comments = [], []
@@ -892,6 +1104,33 @@ def _main() -> int:
 
     if "--body-availability" in sys.argv:
         print(json.dumps(body_availability(), ensure_ascii=False, indent=2, default=str))
+        return 0
+
+    if "--meta" in sys.argv:
+        if _arg("--sub"):
+            subs = [str(_arg("--sub"))]
+        elif "--force" in sys.argv:
+            subs = _anchor_subs(int(_arg("--limit", "200") or 200))   # 忽略 TTL 重取
+        else:
+            subs = [d["sub"] for d in due_subs(int(_arg("--limit", "20") or 20))]
+        out = []
+        for s in subs:
+            m = sample_sub_meta(s)
+            if not m:
+                out.append({"sub": s, "meta": False, "why": "429/未匹配"})
+                continue
+            if "--dry-run" not in sys.argv:
+                upsert_meta(s, m)
+            out.append({"sub": s, "meta": True,
+                        "gates": _gates(m),
+                        "rules_len": len(m.get("rules_text") or "")})
+        print(json.dumps(out, ensure_ascii=False, indent=2, default=str))
+        return 0
+
+    if "--check-now" in sys.argv:
+        ids = [x for x in str(_arg("--ids", "") or "").replace(" ", "").split(",") if x]
+        r = check_leads_now(ids, dry_run=("--dry-run" in sys.argv))
+        print(json.dumps(r, ensure_ascii=False, indent=2, default=str))
         return 0
 
     if "--view" in sys.argv:

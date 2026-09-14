@@ -319,13 +319,15 @@ def upsert_posts(posts: list[dict]) -> int:
             body = (p.get("body") or "")[:BODY_TRUNCATE]
             cur = c.execute(
                 "INSERT OR IGNORE INTO post_store "
-                "(post_id, sub, title, body, author, url, score, comments_count, created_utc, fetched_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                "(post_id, sub, title, body, author, url, score, comments_count, created_utc, "
+                " fetched_at, flair) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (pid, sub, (p.get("title") or "")[:500], body,
                  p.get("author") or "", p.get("url") or "",
                  int(p.get("score") or 0),
                  int(p.get("comments_count") or 0),
-                 int(p.get("created_utc") or int(time.time())), now))
+                 int(p.get("created_utc") or int(time.time())), now,
+                 (p.get("flair") or "").strip()[:200] or None))
             if cur.rowcount:
                 # 双写 FTS (rowid 关联 post_store) — 2026-08-25: PG 跳过
                 # (无 rowid 列 — 帖驱动用 tsv 生成列; 仅 SQLite 模式双写)
@@ -1173,12 +1175,13 @@ def upsert_comments(comments: list[dict]) -> int:
             cur = c.execute(
                 "INSERT OR IGNORE INTO comment_store "
                 "(comment_id, post_id, sub, author, body, url, score, created_utc, "
-                " fetched_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                " fetched_at, parent_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (cid, post_id, norm_sub(cm.get("subreddit")),
                  cm.get("author") or "", body, cm.get("permalink") or "",
                  int(cm.get("score") or 0),          # 2026-09-13: 原硬编码 0 (provider 有值)
                  int(cm.get("created_utc") or 0),    # 2026-09-13: 深度口径所需
-                 now))
+                 now,
+                 (cm.get("parent_id") or "").strip() or None))  # 2026-09-14 §13.5
             if cur.rowcount:
                 new += 1
                 # 2026-09-03 (评论线索恢复 PG 修复): FTS 双写 SQLite 专用
@@ -1190,6 +1193,12 @@ def upsert_comments(comments: list[dict]) -> int:
                               "VALUES (?,?)", (c.execute(
                                   "SELECT rowid FROM comment_store WHERE comment_id=?",
                                   (cid,)).fetchone()[0], body))
+            elif (cm.get("parent_id") or "").strip():
+                # 2026-09-14 (§13.5 P1): 老行且 parent_id 空 → 补上 (同一次抓取零成本)。
+                # 只补空值 → 不会反复写同一行。
+                c.execute("UPDATE comment_store SET parent_id=? WHERE comment_id=? "
+                          "AND COALESCE(parent_id,'')=''",
+                          ((cm.get("parent_id") or "").strip(), cid))
         c.commit()
     finally:
         c.close()

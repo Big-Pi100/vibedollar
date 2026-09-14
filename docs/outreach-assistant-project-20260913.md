@@ -1024,13 +1024,56 @@ marketresearch 24%          seo 20%         entrepreneur 17%
 → **`vibe_sub_safety` 现在能直接告诉客户"这个 sub 别去"/"发帖必须先选 flair"**，
 而不是让他们自己撞一次删帖。
 
-### 14.6 残留（下一轮，不属于 P1 验收口径）
+### 14.6 残留补齐记录（2026-09-14 同日完成，owner 说"先补残留"）
 
-1. **`post_store.flair` / `comment_store.parent_id` 列已建但尚无写入方** —— 需在
-   `arctic_shift_provider._post_to_dict` 带出 `link_flair_text`、`post_store.upsert_posts` /
-   `upsert_comments` 落这两列（同一次抓取零额外请求）。**P1 功能不依赖它们**
-   （L2 直接读档案的 `parent_id`），但列空着会重演"建了不用"，**P2 一并做**。
-2. `sub_safety.rules_*` 三列同样已建但未采集（P0 剩项：抓 sub 规则文本）。
-3. L2 的三个触发点（列表页/点开/发送前）目前由**后端函数 + CLI**提供，
-   UI 触发要等 P2 的客户端首屏与 `vibe_outreach_advice` 接上。
-4. `--scored-only`（已评分 relevant 的每日保鲜）路径已实现但未接调度 —— 随 P2b 的监控一起上。
+| # | 残留 | 状态 | 证据 |
+|---|---|---|---|
+| 1 | `post_store.flair` / `comment_store.parent_id` 无写入方 | ✅ **已补** | provider `_post_to_dict` 带出 `link_flair_text`、评论滚动映射带出 `parent_id`；`upsert_posts`/`upsert_comments` 落列（老行只补空值）。**运行时探针**：写探针帖 → 读回 `flair=ProbeFlair` ✅、探针评论 → 读回 `parent_id=t3_zzprobe1` ✅、**残渣 = 0** ✅ |
+| 2 | `sub_safety.rules_*` 未采集 | ✅ **已补（附重要更正）** | 见下方 §14.6.1 |
+| 3 | L2 三个 UI 触发点 | ✅ **原语已交付** | 新增 `check_leads_now(lead_ids)`（**同一条写回路径**，`mode=immediate`）+ CLI `--check-now --ids`；线上实测 10 条真实线索 → **1 个请求**、命中 10。**UI 触发本身属 P2 首屏**（这一条到此为止，不再欠） |
+| 4 | `--scored-only` 每日保鲜未接调度 | ✅ **已接** | `v3_scheduler.run_daily` 新增 **-3.4e**（上限 200 条 = 2 请求；"未触达"= `delivered_log.outreach_*` 为空）。线上实测该查询路径：leads=50、**1 请求** |
+| 5 | 覆盖不足 | ✅ **已推到 179/184 有两率、137 有政策** | 见 §14.5；tier-2 待补 35 个由调度 ≈44/天 在 1 天内补齐；也可 `--sample --due --limit N` / `--meta --force --limit N` 一键推满 |
+
+#### 14.6.1 「抓 sub 规则文本」的结论（P0 剩项，有解但换了来源）
+
+**官方规则端点拿不到**（实测 2026-09-14）：`/r/<sub>/about/rules.json`、`/about.json`、
+`/wiki/config/automoderator.json` 对本机 IP **全部 403**（与 Reddit 直连 JSON 同源封锁）。
+
+**但找到了更好的替代** —— Arctic 的 `/api/subreddits/search`（零凭据）返回：
+- **`submit_text`** = 版主自写的发帖须知，**常常直接就是规则**。实测 **88 个 sub** 拿到了
+  非空规则文本，质量很高，例如：
+  ```
+  r/3dprinting  → "#RULES  * Posts must be 3D Printing Related  * No memes …"
+  r/advice      → "###Please ensure that you have read the [rules and guideline…"
+  ```
+- 没有 `submit_text` 的用 `public_description` 兜底，并在文本前加 `[public_description]` 前缀
+  **标明出处**（宁缺勿猜 —— 不把简介冒充规则）。当前 131 个 sub 有规则文本、其中 88 个是真规则。
+- `rules_url` 一律写该 sub 的**规则页地址**（我们抓不动，但**人能点开看**）。
+- 另加 4 列（**新增 DDL，已上线**）：`sr_restrict_commenting`、`sr_restrict_posting`、
+  `sr_link_flair_enabled`、`sr_submit_text` —— 这些是"能不能说上话"的**硬门槛**。
+
+**⚠️ 一个必须记下的教训（差点把噪音当信息发出去）**：第一版我把
+`restrict_posting` 也做成门槛，结果**80/80 个 sub 全部显示"限制发帖: 需被批准"**。
+回查原始值才明白：该字段在 Reddit 上**近乎恒为 true**（连 r/AskReddit 都是 true ——
+它含"发帖先进 mod 审核队列"之意），**当门槛就是纯噪音**。
+→ 现在 `gates` **只用有区分度的字段**：`restrict_commenting`（实测 2/79）与
+`link_flair_enabled`（实测 67/100）；`restrict_posting` 仍照存为原始事实，但不进 gates。
+
+**同日线上验证还抓到我自己的另一个 bug**：`due_leads(scored_only=True)` 里我把
+`outreach_*` 写成了 `lead_pool` 列，实际在 `delivered_log` → 线上直接
+`UndefinedColumn`。已改为按 url 走 `NOT EXISTS (delivered_log …)` 并复测通过。
+（再次印证：**静态检查证明不了运行时** —— 这两处都是跑起来才暴露的。）
+
+#### 14.6.2 顺带拿到的产品级结论（179 个 sub 有数据）
+
+最严的（客户该躲开）与最松的（最该去回帖）：
+
+```
+最严:  dogtraining 67% | juststart 54% | seo_digital_marketing 52% | saassales 50%
+       startup_ideas 49% | seogrowth 48% | sidehustle 48% | nocodesaas 47%
+       invoice 43% | sideproject 43%
+最松:  dogadvice 0% | appgiveaway 0% | breakups 0% | productmanagement 0% | dogowners 0%
+```
+
+**这张表本身就是产品**：客户原本要在这些社区各撞一次删帖才知道，现在一次查询就知道该去哪、
+哪里要先选 flair（67/100 的 sub 发帖需选 flair）。
