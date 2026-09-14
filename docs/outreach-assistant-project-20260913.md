@@ -1388,7 +1388,7 @@ v3s_r16.py     b3fe02a10636bac8c226f441483e4726
 
 | 字段 | 内容 | 用途 |
 |---|---|---|
-| **`draft_prompt`** | **给 agent 的写作任务书**：线索上下文（sub / 标题 / 正文摘录 ≤400 字 / 关键词 / 我们的结论 / 判定理由 code / 该社区评论移除率与门槛）+ **7 条硬约束** + **12 句通过自检的范例**（按形态分组的 few-shot） | agent 用自己那侧的 LLM 据此写一版**贴题**的 |
+| **`draft_prompt`** | **给 agent 的写作任务书**：线索上下文（sub / 标题 / 正文摘录 ≤4000 字 / 关键词 / 我们的结论 / 判定理由 code / 该社区评论移除率与门槛）+ **7 条硬约束** + **12 句通过自检的范例**（按形态分组的 few-shot） | agent 用自己那侧的 LLM 据此写一版**贴题**的 |
 | `drafts[]` | 那 12 句模板本身（+ `draft_start` 轮转） | app 立即能用的**兜底**；也是任务书里范例的来源 |
 | **`draft_check`** | 把成稿放进 **`draft` 参数**传回来 → 服务端按**同一套 L3 规则**逐项复核 | agent 写完自检，或让服务端把关 |
 
@@ -1426,3 +1426,63 @@ outreach_draft 列已由 ensure_schema 建好 = 1 ✅
 库里 stored=[What does your current setup look like? Happy to share what worked for] ✅
 再取建议 (不带 draft) → "outreach_draft":"…"  "draft_source":"agent" ✅ (app 卡片据此显示)
 ```
+
+## 21. 缺陷修复：写草稿的 agent 原来**看不到正文**（owner 2026-09-14 追问后修）
+
+> owner：*"生成草稿和判定分数的 agent 有没有读取帖子的 body？"* —— 一体检就发现问题：
+> **判定层读了，草稿层没读**，而且文档写的是读了。
+
+### 21.1 体检结论（两条路径不一致）
+
+| 路径 | 读到正文？ | 代码证据 |
+|---|---|---|
+| **判定分数**（`vibe_leads` / `vibe_delivered` / `vibe_rejected`） | ✅ **读** | `vibe_leads` 的 SELECT 带 `body`，`_mk_pending_item` 回 `body[:40000]`（pending 找回分支同样带）；`vibe_delivered` 载荷 `body[:40000]`，且 `_attach` 会从 `comment_store`/`post_store` 反查补齐并回写 `lead_pool.body`；`vibe_rejected` **默认含全文**（前端列表传 `include_body=false` 才降级 220 字预览，另有 `vibe_rejected_body` 按需取全文） |
+| **写草稿**（`vibe_outreach_advice`） | ❌ **没读** | `outreach_advice.record_lead_state()` 的 SELECT 是 `id, url, post_id, title, subreddit, ts, outreach_draft` —— **没有 body**。于是 `draft_prompt()` 里那行 `- 正文/评论摘录: body[:400]`（有 `if _body:` 守卫）**从不触发**；`advise()` 回执里也没有 body 字段。写草稿的 agent 实际只有：标题(≤300 字) + `r/sub` + 关键词 + verdict/reasons + L1 社区门槛 |
+
+**两个后果**（都是这次才暴露）：
+
+1. §20 的工具文档写着"线索上下文（sub / 标题 / **正文摘录** / 关键词 / …）"—— **文档 ≠ 实现**；
+2. §20 的 7 条硬约束最后一条"**贴合这条线索**（用对方帖子里/评论里的具体处境换掉泛泛的说法）"
+   **在数据上不可执行**。**这才是"草稿偏泛"的机制性原因，不是模型写不好。**
+
+### 21.2 数据面：修了不是白修（线上只读实测）
+
+| 口径 | 条数 | 有正文 |
+|---|---|---|
+| `delivered_log` 全库 | 868 | 403（多源回退后 407）|
+| **2026-09-01 起交付** | 224 | **219 = 97.8%** |
+| comment 形态 | 428 | 350 = 81.8% |
+| post 形态（**全部是 08-15/16 老批次**） | 440 | 53 = 12%（`post_store` 兜底 **0** 条）|
+
+空的那 461 条几乎全是 8 月中旬的老交付——那时还没有 body 快照，语料表也兜不住。
+**当前产线线索 97.8% 都能取到正文**，所以这不是"修了也没用"。
+
+### 21.3 修法（owner 定调：**回执给全文 ≤40000，与 `vibe_leads` 同口径**）
+
+| # | 改动 | 位置 |
+|---|---|---|
+| 1 | `record_lead_state()` 增读正文，走 `metrics.delivered_body()` **多源回退**（交付快照 → `lead_pool` → `post_store` → `comment_store`）—— **纯 DB 查询，仍不发外部请求（守 §10.3）** | `outreach_advice.py` |
+| 2 | 回执新增 `body`（≤ `DRAFT_BODY_CAP` = 40000）+ `body_source`（`snapshot`/`lead_pool`/`post_store`/`comment_store`/`empty`） | 同上 |
+| 3 | 任务书摘录上限 400 → **4000**（`DRAFT_BODY_EXCERPT`）—— 同一响应里也带全文，摘录只是让任务书自洽 | 同上 |
+| 4 | 工具 docstring 同步：正文已真的进任务书 + 两个新字段 + "`body_source=empty` 时**别硬编具体处境**（unknown 不许编）" | `mcp_server.py` |
+
+### 21.4 验收（本地 → 线上 → 真实 MCP 三层）
+
+```
+本地单测    61/61 (新增 4 条: 带正文入任务书 / 无正文不输出该行 / 摘录截断=常量 / 有正文才带)
+线上单测    76/0  (含 --live: body=766 字符 来源=snapshot 任务书含摘录)
+真实 MCP    initialize → tools/call vibe_outreach_advice(delivered_id=3459)
+            ok=true  body=766  body_source='snapshot'  任务书 2313 字 含正文摘录 ✅
+部署纪律    导出 LF 版本上传 (三个文件新 CRLF 行 = 0) + 双端 md5 核对 + 备份 backup/body_fix_20260914_162747/
+清单同步    mcp_server.py 改了 → scripts/systemd-scripts.json 同一次提交刷新 (4c18a04c → 4780b505)
+```
+
+**顺带修掉的过程问题**：第一版断言我写成 `prompt.count("x") == 4000`，被测试自己打回
+（英文模板里本来就有字母 x）→ 改成按"摘录整行长度"判定。
+**测试写错也要算错，不能改断言去迁就实现。**
+
+### 21.5 教训
+
+**服务端"零 LLM"不等于"数据齐备"**：判定层拿得到的东西，不等于写草稿那一层也拿得到 ——
+两条路径各自 `SELECT`，**少取一个字段就静默降级成"只能靠标题"**。同类风险点要逐条对照
+"这一层的输入是否真的在手"，而不是相信 docstring 的承诺。

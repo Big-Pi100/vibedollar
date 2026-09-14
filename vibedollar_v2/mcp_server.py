@@ -3502,9 +3502,11 @@ def vibe_outreach_advice(
     `lead_id` = `vibe_delivered` 返回的 `delivered_id` (与 `vibe_mark_leads` 同一 id 空间)。
 
     **草稿由 agent 写** (owner 2026-09-14 定调): 服务端零 LLM, 只提供三样 ——
-      · `draft_prompt` → **给 agent 的写作任务书**: 线索上下文 (sub/标题/正文摘录/关键词/
-        结论/理由/社区门槛) + **7 条硬约束** + **12 句通过自检的范例** (few-shot, 按形态分组)。
-        用你这侧的 LLM 据此写一版**贴题**的英文回复。
+      · `draft_prompt` → **给 agent 的写作任务书**: 线索上下文 (sub/标题/**正文摘录
+        (≤4000 字, 同一响应里还有全文 body)**/关键词/结论/理由/社区门槛) + **7 条硬约束**
+        + **12 句通过自检的范例** (few-shot, 按形态分组)。
+        用你这侧的 LLM 据此写一版**贴题**的英文回复 —— 没有正文就只能靠标题泛泛而谈,
+        所以本轮补上了取正文 (2026-09-14: 原 `record_lead_state` 根本没 SELECT body)。
       · `drafts[]`    → 那 12 句模板本身 (app 直接可用的兜底; 也是上面那份 few-shot 的来源)。
       · `draft_check` / `draft_saved` → 把成稿放进 **`draft` 参数**传回来 = **交稿**:
         服务端按**同一套规则**复核 (≤18 词 / 无链接 / 无推销 / 无诱饵 / 非全大写 / emoji≤1 /
@@ -3513,6 +3515,12 @@ def vibe_outreach_advice(
 
     返回**一个结论** + 四层明细:
 
+      title / url / sub      → 线索定位
+      body / body_source     → **线索正文** (≤40000, 与 `vibe_leads` 同口径; 多源回退:
+                               交付快照 → lead_pool → post_store → comment_store)。
+                               `body_source` 说明取自哪一层 (`snapshot`/`lead_pool`/
+                               `post_store`/`comment_store`), 哪层都没有 = `empty` ——
+                               此时**只能靠标题写草稿**, 别硬编具体处境 (unknown 不许编)。
       verdict / verdict_zh   → can_reply 可以回 | careful 谨慎回 | dont_reply 别回
       blockers[]             → 一票否决项: thread_removed / thread_locked / thread_archived /
                                dup_delivered / restrict_commenting

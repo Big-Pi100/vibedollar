@@ -161,6 +161,11 @@ DRAFT_RULES = [
 ]
 
 
+DRAFT_BODY_EXCERPT = 4000   # 任务书里的正文摘录上限 (回执 body 给全文 ≤40000, 同 vibe_leads);
+                            # 摘录只是让任务书自洽 —— 同一响应里也带全文, 调用方要更多可直接取 body。
+DRAFT_BODY_CAP = 40000      # 回执 body 上限 (Reddit selftext 官方上限, 与 vibe_leads 同口径)
+
+
 def draft_prompt(lead: dict, l1: dict | None, verdict: str,
                  reasons: list | None = None) -> str:
     """给 agent 的写作任务书 (纯文本)。含: 线索上下文 + 7 条硬约束 + 12 句范例。"""
@@ -174,7 +179,7 @@ def draft_prompt(lead: dict, l1: dict | None, verdict: str,
     out.append("- 标题: %s" % (str(lead.get("title") or "")[:300] or "-"))
     _body = str(lead.get("body") or "").strip()
     if _body:
-        out.append("- 正文/评论摘录: %s" % _body[:400])
+        out.append("- 正文/评论摘录: %s" % _body[:DRAFT_BODY_EXCERPT])
     out.append("- 关键词信号: %s" % (lead.get("kw") or "-"))
     out.append("- 我们的结论: %s" % verdict)
     if reasons:
@@ -302,11 +307,15 @@ def record_lead_state(delivered_id: int, api_key: str) -> dict | None:
     `vibe_mark_leads` 也按这个 id 落 `outcome`) —— 与既有契约一致。
     `lead_pool.thread_*` 是 **P1 批量精确校验**写的缓存 (TTL 1 天); 这里**不发外部请求**
     (MCP 请求路径不许现拉外部 API, §10.3)。
+
+    2026-09-14: 增读**线索正文** (多源回退) —— 原实现只取标题, 导致 `draft_prompt`
+    里那行"正文/评论摘录"永不触发, 写草稿的 agent 只能靠标题泛泛而谈。
     """
     c = _conn()
     try:
         r = c.execute(
-            "SELECT id, url, post_id, title, subreddit, ts, outreach_draft "
+            "SELECT id, url, post_id, title, subreddit, ts, outreach_draft, "
+            "COALESCE(body,''), COALESCE(sub_id,0), COALESCE(url_hash,'') "
             "FROM delivered_log "
             "WHERE id=? AND api_key=?", (delivered_id, api_key)).fetchone()
         if not r:
@@ -319,6 +328,19 @@ def record_lead_state(delivered_id: int, api_key: str) -> dict | None:
                "removed": None, "locked": None, "archived": None, "over18": None,
                "stickied": None, "distinguished": None, "dup_delivered": False,
                "checked_at": None, "stale": True, "thread_known": False}
+        # 正文 (2026-09-14 owner 定调: 回执给全文, 与 vibe_leads 同口径):
+        # 多源回退 交付快照 → lead_pool → post_store → comment_store ——
+        # 全是 DB 查询, 仍**不发外部请求** (§10.3)。取不到不影响建议本身。
+        _snap = r[7] or ""
+        _body, _bsrc = _snap, ("snapshot" if _snap.strip() else "")
+        try:
+            from vibedollar_v2.pipeline.metrics import delivered_body
+            _body, _bsrc = delivered_body(c, api_key, int(r[8] or 0), url,
+                                          r[9] or "", snapshot=_snap)
+        except Exception as _e:  # noqa: BLE001 — 取正文失败不该让整条建议失败
+            print(f"[outreach] delivered_body 失败: {_e!r}", flush=True)
+        out["body"] = (_body or "")[:DRAFT_BODY_CAP]
+        out["body_source"] = _bsrc or ("empty" if not (_body or "").strip() else "unknown")
         # 关联 lead_pool (同 api_key + 同 url) 取 thread_* / comment_id / kw
         lp = c.execute(
             "SELECT thread_removed, thread_locked, thread_archived, thread_over18, "
@@ -443,6 +465,10 @@ def advise(api_key: str, delivered_id: int, draft: str = "") -> dict:
         "lead_id": delivered_id,
         "url": lead.get("url") or "",
         "title": lead.get("title") or "",
+        # 正文 (2026-09-14 owner 定调): **回执给全文** (≤40000, 与 vibe_leads 同口径) ——
+        # 写草稿的 agent 看不到正文就只能靠标题泛泛而谈。body_source 标来源可追溯。
+        "body": lead.get("body") or "",
+        "body_source": lead.get("body_source") or "",
         "sub": lead.get("subreddit") or "",
         "verdict": v["verdict"],
         "verdict_zh": _VERDICT_ZH.get(v["verdict"], v["verdict"]),
