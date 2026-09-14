@@ -67,7 +67,7 @@
 | 11 | `no_selling` | bool | 224 | — | 含 fundraising/soliciting |
 | 12 | `no_doxing` | bool | 195 | — | 个人信息/隐私 |
 | 13 | `megathread` | bool | 192 | — | 指定帖/日常帖要求 |
-| 14 | `account_age_karma` | bool | 158 | — | **门槛类**，与 L4 账号信息交叉 |
+| ~~14~~ | ~~`account_age_karma`~~ | — | 158（**探针桶**） | — | **⚠️ 这不是字段**：它是扫频次时的一个正则桶（年龄+karma 合扫）。**正式形态必须拆成数值门槛**，见下 |
 | 15 | `no_dm` | bool | 58 | — | |
 | 16 | **`no_service_offers`** | bool | **11** | — | ⚠️ "我给你审/测/做" —— **直接约束我们的 outreach 写法** |
 | 17 | `no_piracy` | bool | 17（标题） | — | 从高频标题发现（No Piracy 17） |
