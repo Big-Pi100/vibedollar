@@ -90,11 +90,6 @@ def services_for(rel: str) -> list[str]:
     return []
 
 
-def git_clean(rel: str) -> bool:
-    rc, out = sh(["git", "status", "--porcelain", "--", rel])
-    return rc == 0 and not out.strip()
-
-
 def check_only(scope: list[str]) -> int:
     """比对线上 vs 仓库 (LF 归一 md5), 范围默认整个 vibedollar_v2 + scripts/ops。"""
     files: list[str] = []
@@ -152,8 +147,12 @@ def deploy(files: list[str], restart: list[str] | None) -> int:
         raw = p.read_bytes()
         lf = raw.replace(b"\r\n", b"\n")
         if raw != lf:
-            print(f"   {rel}: 工作区是 CRLF ({raw.count(b'\\r\\n')} 行) → 已 LF 归一后上传")
-        if not git_clean(rel):
+            crlf = raw.count(b"\r\n")
+            print(f"   {rel}: 工作区是 CRLF ({crlf} 行) → 已 LF 归一后上传")
+        state = sh(["git", "status", "--porcelain", "--", rel])[1].strip()
+        if state.startswith("??"):
+            print(f"   {rel}: 未纳入 git (按约定不提交) — 仅部署, 无提交负担")
+        elif state:
             print(f"⚠️  {rel} 有未提交改动 —— 线上会领先仓库, **请部署后立刻提交**")
         staged[rel] = lf
         print(f"   {rel}  lf_md5={lf_md5(lf)}  bytes={len(lf)}")
