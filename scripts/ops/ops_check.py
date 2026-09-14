@@ -1080,7 +1080,12 @@ except Exception as e:  # noqa: BLE001
 #   inspect.py 三份副本, 其中 scripts/inspect.py 还遮蔽了标准库 inspect,
 #   让 `python scripts/xxx.py` 直接崩)。
 _OPS_ALLOW = {"/opt/vibedollar/ops": {"ops_check.py", "mkt_check.py", "pg_backup.sh"},
-              "/opt/vibedollar/scripts/ops": {"fetch_inbound.py"}}
+              # export_runlog.py 看着像"运维脚本"，其实是**业务机该有的**：
+              # 运维机 backup.sh 用 `ssh $BIZ "/opt/vibedollar/venv/bin/python
+              # /opt/vibedollar/scripts/ops/export_runlog.py …"` 在**业务机本地**执行
+              # (run_log 25h 导出 → 运维机 logs 快照)。2026-09-14 之前它不在白名单里，
+              # 一度被当成多余脚本 —— 差点清掉，清掉会断运维机的日志备份链。
+              "/opt/vibedollar/scripts/ops": {"fetch_inbound.py", "export_runlog.py"}}
 try:
     _mis = []
     for _d, _allow in _OPS_ALLOW.items():
@@ -1096,7 +1101,10 @@ try:
         _mis.append("/opt/vibedollar/scripts/inspect.py (遮蔽 stdlib inspect!)")
     OUT["ops_hygiene"] = {
         "status": "✅" if not _mis else "⚠️",
-        "misplaced": _mis[:6],
+        "misplaced": _mis[:10],
+        # 总数 (2026-09-14): 报告侧只渲染前 3 条 → 没有总数时"15 项"会显示成"3 项",
+        # 规模被藏住 (实测: CI 整目录下发 scripts/ops 造成 15 项, 报告只报 3)。
+        "misplaced_n": len(_mis),
         "note": "运维脚本归运维机 /opt/vibedollar-ops/; 业务机只留被 cron/巡检调用的",
     }
 except Exception as e:

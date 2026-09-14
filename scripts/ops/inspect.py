@@ -315,8 +315,13 @@ def main():
     hyg = d.get("ops_hygiene", {}) or {}
     if hyg.get("misplaced"):
         _m = hyg["misplaced"]
+        _n = hyg.get("misplaced_n") or len(_m)
         _lvl = "🔴" if any("stdlib" in str(x) for x in _m) else "🟡"
-        issues.append((_lvl, f"[归属] 业务机有多余运维脚本: {', '.join(str(x) for x in _m[:3])}"))
+        # 2026-09-14: 原来只打 `_m[:3]` 且不带总数 —— 业务机实际有 15 项多余脚本时
+        # 报告只显示 3 项, 规模被藏住了。现在**总数进标题**, 明细仍只列前 3 条。
+        _more = "" if _n <= 3 else f" (共 {_n} 项, 只列前 3)"
+        issues.append((_lvl, f"[归属] 业务机有多余运维脚本: "
+                             f"{', '.join(str(x) for x in _m[:3])}{_more}"))
 
     # 汇总
     status = "🔴 异常" if any(l == "🔴" for l, _ in issues) else (

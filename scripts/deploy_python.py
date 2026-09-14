@@ -39,13 +39,25 @@ except Exception:  # noqa: BLE001
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 HOST = "vibedollar"                 # ~/.ssh/config 别名 → 业务机 43.160.214.151
 REMOTE_ROOT = "/opt/vibedollar"
-SCOPE = ["vibedollar_v2", "scripts/ops"]
+SCOPE = ["vibedollar_v2", "scripts/ops/fetch_inbound.py",
+         "scripts/ops/export_runlog.py"]   # 默认比对范围 = 业务机该有的那部分 (其余归运维机)
 # 改这些文件要重启哪个服务 (vibedollar_v2/pipeline/* 被 mcp-server 与 v3-backend 共用)
 SERVICE_OF = {
     "vibedollar_v2/mcp_server.py": ["mcp-server"],
     "vibedollar_v2/v3_scheduler.py": ["v3-backend"],
     "vibedollar_v2/pipeline/": ["mcp-server", "v3-backend"],
 }
+# 仓库路径 → 线上路径 (默认同名)。运维采集脚本按 scripts/ops/README.md 归属表要落到
+# /opt/vibedollar/ops/ (巡检 SSH 与 cron 调用的**确切路径**), 不是 scripts/ops/。
+DEST_OVERRIDE = {
+    "scripts/ops/ops_check.py": "ops/ops_check.py",
+    "scripts/ops/mkt_check.py": "ops/mkt_check.py",
+    "scripts/ops/pg_backup.sh": "ops/pg_backup.sh",
+}
+
+
+def dest_of(rel: str) -> str:
+    return DEST_OVERRIDE.get(rel, rel)
 
 
 def lf_md5(data: bytes) -> str:
@@ -104,8 +116,9 @@ def check_only(scope: list[str]) -> int:
         print("范围里没有文件")
         return 2
     remote = "; ".join(
-        f'if [ -f "{f}" ]; then echo "OK {f} $(tr -d "\\r" < "{f}" | md5sum | cut -d\\  -f1)"; '
-        f'else echo "MISSING {f}"; fi' for f in files)
+        f'if [ -f "{dest_of(f)}" ]; then echo "OK {dest_of(f)} '
+        f'$(tr -d "\\r" < "{dest_of(f)}" | md5sum | cut -d\\  -f1)"; '
+        f'else echo "MISSING {dest_of(f)}"; fi' for f in files)
     rc, out = run_remote(f"cd {REMOTE_ROOT} && {remote}", timeout=180)
     if rc != 0:
         print(f"读取线上失败: {out[:200]}")
@@ -121,7 +134,7 @@ def check_only(scope: list[str]) -> int:
     drift, ok = [], 0
     for f in files:
         want = lf_md5((ROOT / f).read_bytes())
-        got = live.get(f)
+        got = live.get(dest_of(f))
         if got is None:
             continue
         if got == want:
@@ -169,10 +182,12 @@ def deploy(files: list[str], restart: list[str] | None) -> int:
     ts = time.strftime("%Y%m%d_%H%M%S")
     cmds = [f"cd {REMOTE_ROOT}", f"mkdir -p backup/deploy_{ts}"]
     for rel in staged:
-        dst = f"{REMOTE_ROOT}/{rel}"
-        cmds.append(f'mkdir -p "$(dirname "backup/deploy_{ts}/{rel}")"')
-        cmds.append(f'cp -a "{rel}" "backup/deploy_{ts}/{rel}" 2>/dev/null || true')
-        cmds.append(f'install -m 644 "/tmp/{pathlib.Path(rel).name}.new" "{rel}"')
+        dst_rel = dest_of(rel)
+        if dst_rel != rel:
+            print(f"   {rel} → 线上 {dst_rel} (按归属表改路径)")
+        cmds.append(f'mkdir -p "$(dirname "backup/deploy_{ts}/{dst_rel}")"')
+        cmds.append(f'cp -a "{dst_rel}" "backup/deploy_{ts}/{dst_rel}" 2>/dev/null || true')
+        cmds.append(f'install -m 644 "/tmp/{pathlib.Path(rel).name}.new" "{dst_rel}"')
     rc, out = run_remote(" && ".join(cmds), timeout=180)
     if rc != 0:
         print(f"❌ 远端安装失败: {out[:300]}")
@@ -216,21 +231,24 @@ def deploy(files: list[str], restart: list[str] | None) -> int:
         print("   (未匹配到服务映射, 未重启 —— 需要的话加 --restart <服务名>)")
 
     print("\n=== 自证 ===")
+    pairs = [(rel, dest_of(rel)) for rel in staged]
+    by_dst = {d: rel for rel, d in pairs}
     rc, out = run_remote(
         "cd " + REMOTE_ROOT + " && " +
-        "; ".join(f'echo "{rel} $(tr -d "\\r" < "{rel}" | md5sum | cut -d\\  -f1)"'
-                  for rel in staged), timeout=120)
+        "; ".join(f'echo "{d} $(tr -d "\\r" < "{d}" | md5sum | cut -d\\  -f1)"'
+                  for _, d in pairs), timeout=120)
+    bad: list[str] = []
     for ln in out.splitlines():
         parts = ln.split()
-        if len(parts) >= 2:
-            want = lf_md5(staged[parts[0]])
-            flag = "✅" if parts[1] == want else "❌"
-            print(f"   {flag} {parts[0]}  线上={parts[1][:12]} 仓库={want[:12]}")
+        if len(parts) >= 2 and parts[0] in by_dst:
+            want = lf_md5(staged[by_dst[parts[0]]])
+            same = parts[1] == want
+            if not same:
+                bad.append(parts[0])
+            print(f"   {'✅' if same else '❌'} {parts[0]}  线上={parts[1][:12]} 仓库={want[:12]}")
     rc2, out2 = run_remote(f"cd {REMOTE_ROOT} && /opt/vibedollar/venv/bin/python "
                            f"scripts/check_systemd_scripts.py --check", timeout=120)
     print("   " + out2.replace("\n", "\n   "))
-    bad = [ln for ln in out.splitlines()
-           if len(ln.split()) >= 2 and ln.split()[1] != lf_md5(staged[ln.split()[0]])]
     return 1 if (bad or rc2 != 0) else 0
 
 

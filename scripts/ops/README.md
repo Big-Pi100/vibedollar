@@ -15,6 +15,7 @@
 | `mkt_check.py` | **业务机** `/opt/vibedollar/ops/mkt_check.py` | 营销巡检器 10 项，业务机 cron 每小时 |
 | `pg_backup.sh` | **业务机** `/opt/vibedollar/ops/pg_backup.sh` | 业务机 cron 03:00 本地库备份（运维机的 `backup.sh` 随后拉走） |
 | `fetch_inbound.py` | **业务机** `/opt/vibedollar/scripts/ops/fetch_inbound.py` | 邮件 inbound 抓取，业务机 cron 每 5 分钟 |
+| `export_runlog.py` | **业务机** `/opt/vibedollar/scripts/ops/export_runlog.py` | 运维机 `backup.sh` **ssh 到业务机本地执行**（导出 run_log 25h → 运维机 `backup/logs/<date>/runlog_export.tsv`）。**别看它像运维脚本就清掉** —— 清了会断运维机的日志备份链（2026-09-14 差点误删） |
 
 ## 部署规则
 
@@ -28,8 +29,14 @@
   ```
 - **业务机**：**只**部署 `ops_check.py` → `/opt/vibedollar/ops/ops_check.py`
   （巡检 SSH 调用的确切路径，改路径会直接让巡检收不到数据）；`mkt_check.py` /
-  `pg_backup.sh` / `fetch_inbound.py` 按上表路径。**不要再往业务机 `scripts/ops/` 放
-  `inspect.py` / `agent/` / `backup.sh` / `rotate.sh`**。
+  `pg_backup.sh` 按上表路径；`scripts/ops/` 下**只放 `fetch_inbound.py` + `export_runlog.py`**。
+  **不要再往业务机 `scripts/ops/` 放 `inspect.py` / `agent/` / `backup.sh` / `rotate.sh`**。
+  用 `python scripts/deploy_python.py scripts/ops/ops_check.py` 部署（它按本表的路径映射
+  落到 `/opt/vibedollar/ops/`，并自动刷清单）。
+- **CI 侧（2026-09-14 修）**：`.github/workflows/deploy.yml` 原来把**整个 `scripts/ops`** 打进
+  业务机部署包 → 每次站点部署都在业务机造出一整套多余副本（实测 15 项），巡检 §12 报归属 ⚠️。
+  现改为**只列 `scripts/ops/fetch_inbound.py` + `scripts/ops/export_runlog.py`**；
+  运维机那套仍走 `deploy_to_ops.sh`（不经 CI）。
 - 自检：`ops_check.py` 的 `ops_hygiene` 块会列出业务机上的多余文件；巡检报告里出现
   `⚠️` 就说明有人又放错了。
 
@@ -122,6 +129,13 @@ crontab（ubuntu）:
 
 ## 相关历史
 
+- 2026-09-14：**归属漂移根治**（owner："先把业务机多余运维脚本 3 项清理"）。查下来那"3 项"
+  其实是 **15 项** —— 两处截断把规模藏小了（`ops_check.py` 的 `_mis[:6]`、`inspect.py` 的
+  `_m[:3]`，都只列明细不带总数，现两处都补上总数）。根因是 **CI 整目录下发 `scripts/ops`**
+  （见"部署规则"）。修法四件套：① 业务机 15 项移出 → `/opt/vibedollar/backup/legacy_ops_<ts>/`
+  （md5 双端核对，不删除）② CI 收窄到 2 个文件 ③ 两处截断补总数 ④ 白名单补
+  `export_runlog.py` —— 它曾被误判为多余，而它其实是运维机 `backup.sh` **在业务机执行**的
+  （清了会断日志备份链）。
 - 2026-09-12：**备份 7× 冗余修复**。`backup.sh` 原来 `rsync` 整个
   `业务机:/opt/vibedollar/data/backups/`（业务机自己的 7 天滚动集）→ 每天快照里又抄一份
   整套 → `backup/data/20260912/pg/` 实测 7 份 dump、8 份快照互相重叠、8.8 GB、日增 ~1.1G、

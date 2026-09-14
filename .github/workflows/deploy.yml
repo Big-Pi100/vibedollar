@@ -25,6 +25,9 @@ on:
       - 'scripts/gen_blog_index.py'
       - 'scripts/gen_sitemap.py'
       - 'scripts/push_indexnow.py'
+      # 2026-09-14: 业务机要的 ops 脚本现在只下发 fetch_inbound.py + export_runlog.py
+      # (见下方 tar 步骤注释) —— 加这条让"只改这两个脚本"也能触发部署, 不用等站点变更
+      - 'scripts/ops/**'
   workflow_dispatch: # 手动触发: Actions → Deploy → Run workflow
 
 jobs:
@@ -138,11 +141,18 @@ jobs:
           chmod 600 /tmp/ssh_key
           # 2026-09-11: 补 gen_blog_index.py(目录页补齐) 与 content_publisher.py(发布器) ——
           # 这两个此前靠手工 scp, 结果服务器上要么缺文件(营销链断链)要么版本落后。
+          # 2026-09-14 (owner "先把多余运维脚本清理"): 原来这里整个 `scripts/ops` 目录下发,
+          #   而按 scripts/ops/README.md 归属表业务机只该有两个文件 →
+          #   每次站点部署都会在业务机造出一整套多余副本 (实测 15 项: inspect.py / agent/ /
+          #   backup.sh / rotate.sh / 6 个僵尸诊断脚本 …), 并且巡检 §12 报 ⚠️ 归属漂移。
+          #   现在**只下发业务机真正需要的两个**: fetch_inbound.py (cron 每 5 分钟) +
+          #   export_runlog.py (运维机 backup.sh ssh 到业务机执行)。运维机那套走
+          #   scripts/ops/deploy_to_ops.sh, 不经 CI。
           tar czf /tmp/sc.tar.gz --exclude='__pycache__' \
             case_sources scripts/backfill_sub_domain.py \
             scripts/outreach_mail.py scripts/email_screen_cases.py \
             scripts/gen_blog_index.py scripts/content_publisher.py \
-            scripts/ops
+            scripts/ops/fetch_inbound.py scripts/ops/export_runlog.py
           scp -o StrictHostKeyChecking=no -i /tmp/ssh_key /tmp/sc.tar.gz ubuntu@43.160.214.151:/tmp/sc.tar.gz
           ssh -o StrictHostKeyChecking=no -i /tmp/ssh_key ubuntu@43.160.214.151 \
             "tar xzf /tmp/sc.tar.gz -C /opt/vibedollar/ && rm -rf /opt/vibedollar/case_sources/__pycache__ /opt/vibedollar/case_sources/material/__pycache__ /opt/vibedollar/scripts/ops/__pycache__ && echo 'scripts synced'"
