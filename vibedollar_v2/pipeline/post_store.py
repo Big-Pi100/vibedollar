@@ -711,7 +711,13 @@ def catalog_register_used() -> dict:
     """
     c = _conn()
     try:
-        src = ("SELECT DISTINCT lower(x) AS s FROM ("
+        # 2026-09-14: 源集与守卫都必须用**与唯一索引同一套归一化**
+        # (lower + btrim + 去 r/ 前缀)。原来只 `lower(x)`: 源里一个 `r/SaaS`
+        # 或带空白的值会绕过 `NOT EXISTS` 守卫, 再撞上刚建的
+        # uq_sub_catalog_norm → **整条 INSERT 失败**(语句级, 一行都进不去)。
+        # 归一化表达式必须与 index 定义逐字一致, 否则等于没对齐。
+        _NORM = "lower(btrim(regexp_replace({c}, '^/?r/', '', 'i')))"
+        src = ("SELECT DISTINCT " + _NORM.format(c="x") + " AS s FROM ("
                " SELECT sub AS x FROM product_sub_list"
                " UNION SELECT sub FROM sub_monitor"
                " UNION SELECT sub FROM comment_store"
@@ -726,14 +732,15 @@ def catalog_register_used() -> dict:
             " fetched, posts_90d, listed_at, updated_at) "
             f"SELECT u.s,0,-1,-1,'',0,0,'',0,0,-1,?,? FROM ({src}) u "
             "WHERE NOT EXISTS (SELECT 1 FROM sub_catalog sc "
-            "                  WHERE LOWER(sc.display_name)=u.s) "
+            "                  WHERE " + _NORM.format(c="sc.display_name") + " = u.s) "
             "ON CONFLICT (display_name) DO NOTHING", (now, now))
         ins = getattr(_cur, "rowcount", None)      # 2026-09-13: rowcount 在**游标**上
         if ins is None:                            # (连接对象没有 — 用 _one 兜底)
             ins = _one(c.execute(
                 f"SELECT COUNT(*) FROM ({src}) u "
                 "WHERE NOT EXISTS (SELECT 1 FROM sub_catalog sc "
-                "                  WHERE LOWER(sc.display_name)=u.s)").fetchone())
+                "                  WHERE " + _NORM.format(c="sc.display_name")
+                + " = u.s)").fetchone())
         c.commit()
         return {"sources": int(n_all or 0), "inserted": int(ins or 0)}
     finally:
