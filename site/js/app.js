@@ -2717,9 +2717,11 @@
       }
       var draft = (adv.drafts || [])[OUT_VAR[l.id] || 0];
       if (draft) {
+        var wk = 'out.d.' + (draft.why_code || '');
+        var wl = T(wk);
         h += '<div class="pend-body"><b>' + esc(T('out.draft')) + ':</b> ' +
           esc(draft.text) + '</div>' +
-          '<div class="pend-body">' + esc(draft.why || '') + '</div>';
+          '<div class="pend-body">' + esc(wl === wk ? (draft.why_code || '') : wl) + '</div>';
       }
       h += '<div class="card-acts">' +
         (draft ? '<button class="act" data-out-copy="' + l.id + '">' +

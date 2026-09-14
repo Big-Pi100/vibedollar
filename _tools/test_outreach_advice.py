@@ -62,7 +62,7 @@ def test_drafts():
         ck(all(oa.word_count(d["text"]) <= oa.DRAFT_MAX_WORDS for d in ds),
            f"{form}: 全部 ≤{oa.DRAFT_MAX_WORDS} 词")
         ck(all(oa.l3_check(d["text"])["pass"] for d in ds), f"{form}: 全部通过 L3 (关键回归)")
-        ck(all(d.get("why") for d in ds), f"{form}: 每个都带 why (为什么这样写)")
+        ck(all(d.get("why_code") for d in ds), f"{form}: 每个都带 why_code (为什么这样写)")
     ck(oa.drafts_for("nope") == oa.drafts_for("post"), "未知形态兜底为 post")
     ck(oa.draft_form_for({"comment_id": "abc"}) == "comment", "有 comment_id → 回评论")
     ck(oa.draft_form_for({"comment_id": ""}) == "post", "无 comment_id → 回帖")
@@ -139,7 +139,7 @@ def test_codes_and_variants():
         ck(all(oa.word_count(d["text"]) <= oa.DRAFT_MAX_WORDS for d in ds),
            f"{form}: 全部 ≤{oa.DRAFT_MAX_WORDS} 词")
         ck(all(oa.l3_check(d["text"])["pass"] for d in ds), f"{form}: 全部过 L3")
-        ck(all(d.get("why") for d in ds), f"{form}: 每个都带 why")
+        ck(all(d.get("why_code") for d in ds), f"{form}: 每个都带 why_code")
         texts += len(ds)
     uniq = {d["text"] for f in ("post", "comment") for d in oa.drafts_for(f)}
     ck(len(uniq) == texts, f"{texts} 句**互不相同** (owner: 别每张卡同一句)")
@@ -161,6 +161,16 @@ def test_codes_and_variants():
             if not re.search(pat, src):
                 miss.append(code)
     ck(not miss, f"{total} 个 code 在 app-texts.js 里都有 zh+en (缺: {miss})")
+
+    # why_code 同样只回 code (R14): 草稿对象里不得有中文散文
+    import json as _json2
+    blob2 = _json2.dumps(oa.drafts_for("post") + oa.drafts_for("comment"), ensure_ascii=False)
+    ck(not any('\u4e00' <= ch <= '\u9fff' for ch in blob2),
+       "草稿对象里**不含中文散文** (why 已改成 why_code)")
+    miss2 = [c for c in oa.DRAFT_WHY_CODES
+             if not re.search(r"'out\.d\." + re.escape(c)
+                              + r"':\s*\{\s*zh:\s*\"[^\"]+\",\s*en:\s*\"[^\"]+\"\s*\}", src)]
+    ck(not miss2, f"{len(oa.DRAFT_WHY_CODES)} 个 why_code 在 app-texts.js 里都有 zh+en (缺: {miss2})")
 
 
 def live():

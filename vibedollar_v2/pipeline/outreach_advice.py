@@ -94,33 +94,39 @@ def l3_check(text: str) -> dict:
 _DRAFTS = {
     "post": [   # 帖下评论
         {"text": "What does your current setup look like? Happy to share what finally worked for us.",
-         "why": "先问后给 —— 最安全, 也最容易聊起来"},
+         "why_code": "ask_first"},
         {"text": "We hit the same wall last year. Automating the intake step was what moved it.",
-         "why": "只分享经验, 一个字不提自己的产品"},
+         "why_code": "share_exp"},
         {"text": "Been through this. The fix turned out smaller than we expected — want the details?",
-         "why": "给价值 + 征求同意, 把主动权交给对方"},
+         "why_code": "offer_details"},
         {"text": "How are you handling this today? We tried three approaches before one stuck.",
-         "why": "把话题拉回对方的现状, 不急着给答案"},
+         "why_code": "ask_current"},
         {"text": "Same problem here. What ended up helping you get past it?",
-         "why": "共情 + 把话头交回对方, 不带任何主张"},
+         "why_code": "empathize_ask"},
         {"text": "Curious what made you pick that route — we went the other way and learned a lot.",
-         "why": "用好奇接住对方的判断, 不评判"},
+         "why_code": "curious_other"},
     ],
     "comment": [  # 评论下回复评论
         {"text": "Good point. What made you go that way instead of keeping it manual?",
-         "why": "接住对方的判断再追问 —— 不抢话"},
+         "why_code": "agree_ask"},
         {"text": "We tried it that way too. What eventually worked was shrinking the first step.",
-         "why": "认同 + 补充经验, 不推销"},
+         "why_code": "agree_share"},
         {"text": "Curious how you measure that? We ran into the same question and settled on a proxy.",
-         "why": "用提问把对话接下去"},
+         "why_code": "ask_measure"},
         {"text": "That matches what we saw. Which part gave you the most trouble in practice?",
-         "why": "印证 + 追问细节, 对方最愿意聊这个"},
+         "why_code": "confirm_ask"},
         {"text": "Fair. We ended up splitting it in two — what made you keep it whole?",
-         "why": "先认同再给做法, 不否定对方"},
+         "why_code": "agree_split"},
         {"text": "Interesting — did that hold up once it got real traffic? We had to rethink ours.",
-         "why": "拿真实场景追问, 显得是真在聊"},
+         "why_code": "probe_traffic"},
     ],
 }
+
+# why_code 用于给用户解释"为什么这样写"(界面按语言渲染); why 的中文散文一律不进返回体
+# (R14: 服务端只回 code+参数) —— 与 CODES 同样的契约, 由测试断言两边齐备。
+DRAFT_WHY_CODES = ["ask_first", "share_exp", "offer_details", "ask_current",
+                   "empathize_ask", "curious_other", "agree_ask", "agree_share",
+                   "ask_measure", "confirm_ask", "agree_split", "probe_traffic"]
 
 
 def drafts_for(form: str) -> list[dict]:
