@@ -65,6 +65,12 @@
   function fmt(t) {
     return t ? String(t).slice(0, 16) : '—';
   }
+  // sub 名的前缀**来源不一致** (有的接口返回 "SaaS", 有的返回 "r/SaaS") ——
+  // 统一成 "r/<bare>" 再显示, 防出现 "r/r/SaaS" (2026-09-14 owner 发现的既有 bug)。
+  function subLabel(s) {
+    var t = String(s == null ? '' : s).trim().replace(/^\/?r\//i, '');
+    return t ? 'r/' + esc(t) : 'r/?';
+  }
   function T(key, vars) {
     return window.VibeLang ? window.VibeLang.t(key, vars) : key;
   }
@@ -2166,7 +2172,7 @@
     $('dTitle').textContent = lead.title || '(untitled)';
     $('dBody').innerHTML =
       '<div class="u-display-1127fb">' +
-      '<span class="tag sub">r/' + esc(lead.subreddit || '?') + '</span>' +
+      '<span class="tag sub">' + subLabel(lead.subreddit) + '</span>' +
       '<span class="tag ' + esc(kwType === 'competitor' ? 'competitor' : (kwType === 'comment' ? 'comment' : 'tail')) + '">' + esc(kwLbl) + '</span>' +
       '<span class="tag sub">' + esc(T('wb.tabPending')) + '</span>' +
       (lead.kw ? '<span class="tag sub">' + esc(T('kwmgr.kw')) + ': ' + esc(lead.kw) + '</span>' : '') +
@@ -2853,7 +2859,7 @@
       return '<div class="lead u-opacity-_94" data-id="' + d.id + '">' +
         '<div class="lead-main">' +
         '<div class="lead-top">' +
-        '<span class="lead-sub">r/' + esc(d.subreddit || '?') + '</span>' +
+        '<span class="lead-sub">' + subLabel(d.subreddit) + '</span>' +
         (ocTag ? '<span class="u-margin-left-auto">' + ocTag + '</span>' : '') +
         '</div>' +
         '<div class="lt" data-id="' + d.id + '" title="' + esc(d.title || '') + '">' + esc(d.title || '(untitled)') + '</div>' +
@@ -2926,7 +2932,7 @@
       : d.outcome === 'contacted' ? T('lead.outcomeContacted') : '';
     $('dBody').innerHTML =
       '<div class="u-display-1127fb">' +
-      '<span class="tag sub">r/' + esc(d.subreddit || '?') + '</span>' +
+      '<span class="tag sub">' + subLabel(d.subreddit) + '</span>' +
       '<span class="tag ' + esc(kwType === 'competitor' ? 'competitor' : (kwType === 'comment' ? 'comment' : 'tail')) + '">' + esc(kwLbl) + '</span>' +
       (d.kw ? '<span class="tag sub">' + esc(T('kwmgr.kw')) + ': ' + esc(d.kw) + '</span>' : '') +
       (d.score != null ? '<span class="tag sub">' + esc(T('lead.score')) + ' ' + esc(d.score) + '</span>' : '') +
@@ -3127,7 +3133,7 @@
     var hasBody = !!lead.body;
     $('dBody').innerHTML =
       '<div class="u-display-1127fb">' +
-      '<span class="tag sub">r/' + esc(lead.subreddit || '?') + '</span>' +
+      '<span class="tag sub">' + subLabel(lead.subreddit) + '</span>' +
       '<span class="tag ' + esc(kwType === 'competitor' ? 'competitor' : (kwType === 'comment' ? 'comment' : 'tail')) + '">' + esc(kwLbl) + '</span>' +
       '<span class="tag sub">✗ ' + esc(T('lead.irrelevant')) + '</span>' +
       '<span class="tag sub">' + esc(T('lead.score')) + ' ' + esc(lead.score) + '</span>' +
