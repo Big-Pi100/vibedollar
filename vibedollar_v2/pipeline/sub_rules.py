@@ -16,9 +16,13 @@
   3. 数值**只抽明文写出的**("account must be over 30 days" → 30), 不推断、不猜;
   4. 证据片段必须是原文子串(测试断言), 便于人工核对。
 
-**实测命中率基线(69 条真 submit_text, 2026-09-14 —— 改动正则必须复现这些数)**:
-  no_selfpromo 17 / flair_required 12 / no_links 6 / no_selling 4 / min_account_age 3 /
-  nsfw_18 3 / megathread 2 / selfpromo_ratio 1 / no_dm 1 / points_to_wiki 39
+**实测命中率基线(69 条真 submit_text, 2026-09-14 实现后复测 —— 改动正则必须复现这些数)**:
+  no_selfpromo 17 / flair_required 12 / points_to_wiki 39 / no_links 6 / nsfw_18 3 /
+  megathread 2 / no_selling 1 / no_dm 1 / selfpromo_ratio_pct 1 /
+  min_account_age_days 1 (fashionreps 30 天) / min_karma 1 (entrepreneur 10)
+  ※ 探索期曾报 no_selling 4 / 账号类 3(混合正则) —— 那版更松, 会把"要求披露所售产品"、
+    "negative karma 审核策略"、"已被 no_selfpromo 覆盖的 selling"都算进来。
+    精确口径见 docs/sub-catalog-rules-backfill-plan-20260914.md §13.4.1。
 """
 from __future__ import annotations
 

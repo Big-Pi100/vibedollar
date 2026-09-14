@@ -225,6 +225,25 @@ Purchase Advice Thread"*；`r/askhr` 有 *"No Spam, No Links in posts"*。
 置顶帖/日常帖             ≥1 →  2/69 =  3%
 ```
 
+#### 13.4.1 精度复测（2026-09-14 实现后实测，**取代**上表的探索值）
+
+上表是**探索期**用一把更松的正则量的；`sub_rules.py` 落地后按同一语料（69 条真规则）复测，
+两处数字变**更小但更准**，逐条查清了差异来源：
+
+| 信号 | 探索值 | **实现后** | 差异来源（逐条核对） |
+|---|---|---|---|
+| `no_selfpromo` | 17 | **17** ✅ | — |
+| `flair_required` | 12 | **12** ✅ | — |
+| `points_to_wiki` | 39 | **39** ✅ | — |
+| `no_links` | 6 | **6** ✅ | — |
+| `no_dm` / `megathread` / `nsfw_18` / `selfpromo_ratio_pct` | 1 / 2 / 3 / 1 | **1 / 2 / 3 / 1** ✅ | — |
+| `no_selling` | 4 | **1** | 丢掉的 3 条：`r/sales` *"include the product you **sell**"* = **要求披露**（不是禁令）；`r/freelancers` *"No advertising. This includes **selling** your services"* 与 `r/socialmedia` *"SPAM/Advertising/**Selling** Accounts = BAN"* 都已被 **`no_selfpromo`** 命中（不重复计） |
+| `min_account_age_days` / `min_karma` | 3（一把混合正则） | **1 + 1** | 原正则把裸词 `karma` 也算命中：`r/weddingplanning` *"users with negative **karma** are held for mod approval"* = **审核策略，不是门槛**（正是单测钉住的误判）；`r/entrepreneur` *"require **10 comment karma**"* 被正确拆成 `min_karma=10`。真年龄门槛 = `r/fashionreps` *"account MUST be over **30** days"* |
+
+**教训（已写进单测）**：探索期的"命中率"不能当实现基线 —— 它的正则更松，会把
+"要求披露 / 审核策略 / 已被别的信号覆盖"都算进来。上面这张表才是**可复现的**验收口径：
+`sub_rules --stats` 在线上随时能重跑出同一组数。
+
 > **设计铁律（由上面的数字推出来）**：关键词**覆盖不了多数规则** —— 大量规则是"话题范围 / 格式 /
 > 发帖模板"（如 *"Posts must be 3D Printing Related"*），信号命不中。所以：
 > **信号只是提示，规则原文 + 规则页链接必须一起给**，判断权在人（agent 与人）。
