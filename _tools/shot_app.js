@@ -1,10 +1,8 @@
 /**
- * 线上 app 页面实拍 v2 (P2 视觉核验) —— 无头 chromium, 真实登录 → 选到有线索的订阅
- * → 待评分(视觉基线) + 触达(本次新增) 各截一张, 并 dump 真实渲染内容。
+ * 线上 app 实拍 (P2 合并版: 触达建议已内嵌进「相关线索」) —— 无头 chromium。
  *
  * 用法:
- *   VIBE_KEY=xxx OUT_DIR=E:\vibedollar\_tools\out NODE_PATH=<...>/node_modules \
- *     node E:\vibedollar\_tools\shot_app.js
+ *   VIBE_KEY=xxx OUT_DIR=... APP_LANG=en NODE_PATH=<...>/node_modules node shot_app.js
  */
 const path = require('path');
 const { chromium } = require('playwright-core');
@@ -14,8 +12,6 @@ const EXE = process.env.CHROME_EXE
 const KEY = process.env.VIBE_KEY || '';
 const OUT = process.env.OUT_DIR || __dirname;
 const URL = process.env.APP_URL || 'https://vibedollar.net/app.html';
-
-const cardsIn = (id) => `document.querySelectorAll('#${id} .pend-row').length`;
 
 (async () => {
   const browser = await chromium.launch({
@@ -28,7 +24,6 @@ const cardsIn = (id) => `document.querySelectorAll('#${id} .pend-row').length`;
 
   await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForTimeout(2000);
-  // 语言: APP_LANG=en → 点顶部语言开关里的 EN (证明英文界面下不再中英混杂)
   const LANG = (process.env.APP_LANG || '').toLowerCase();
   if (LANG) {
     await page.evaluate((want) => {
@@ -44,54 +39,43 @@ const cardsIn = (id) => `document.querySelectorAll('#${id} .pend-row').length`;
   await page.click('#auth-submit');
   await page.waitForTimeout(7000);
 
+  console.log('独立 tab 已移除(应为 false):', await page.evaluate(
+    () => !!document.getElementById('wbTabOutreach') || !!document.getElementById('outreach-pane')));
+
   const subs = await page.$$('.subnav-item');
   console.log('订阅数:', subs.length);
-
-  let picked = null;
   for (const s of subs) {
     await s.click();
     await page.waitForTimeout(4500);
-    const tabVisible = await page.isVisible('#wbTabOutreach').catch(() => false);
-    if (!tabVisible) continue;
-    await page.click('#wbTabOutreach');
-    await page.waitForTimeout(3500);
-    const n = await page.evaluate(cardsIn('outreach-pane'));
-    console.log('  试订阅 → 触达卡数:', n);
-    if (n > 0) { picked = s; break; }
+    if (!(await page.isVisible('#wbTabRelated').catch(() => false))) continue;
+    await page.click('#wbTabRelated');
+    await page.waitForTimeout(6000);   // 等前 3 条建议
+    const n = await page.evaluate(() => document.querySelectorAll('#related-pane .lead[data-id]').length);
+    const adv = await page.evaluate(() => document.querySelectorAll('#related-pane [data-out-copy]').length);
+    console.log(`  订阅 → 线索卡 ${n} 张, 已取建议 ${adv} 条`);
+    if (n > 0) break;
   }
-  if (!picked && subs.length) { await subs[0].click(); await page.waitForTimeout(4000); }
-
-  // 视觉基线: 待评分 tab
-  await page.click('#wbTabPending');
-  await page.waitForTimeout(2000);
-  await page.screenshot({ path: path.join(OUT, 'shot-1-pending.png') });
-
-  // 本次新增: 触达 tab (等建议回来)
-  await page.click('#wbTabOutreach');
-  await page.waitForTimeout(9000);
-  await page.screenshot({ path: path.join(OUT, 'shot-2-outreach.png'), fullPage: true });
+  await page.click('#wbTabRelated');
+  await page.waitForTimeout(6000);
+  await page.screenshot({ path: path.join(OUT, 'shot-related-advice.png'), fullPage: true });
 
   const info = await page.evaluate(() => {
-    const p = document.getElementById('outreach-pane');
-    const rows = p ? Array.from(p.querySelectorAll('.pend-row')) : [];
-    const txt = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim().slice(0, 220) : '');
+    const p = document.getElementById('related-pane');
+    const txt = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim().slice(0, 230) : '');
+    const cards = Array.from(p.querySelectorAll('.lead[data-id]'));
     return {
-      页签在: !!document.getElementById('wbTabOutreach'),
-      面板字节: p ? p.innerHTML.length : 0,
-      卡片数: rows.length,
-      结论徽标: Array.from(p ? p.querySelectorAll('.pend-kwt') : []).map((e) => e.textContent.trim()),
-      动作按钮: Array.from(p ? p.querySelectorAll('.card-acts .act') : []).map((e) => e.textContent.trim()),
-      首卡全文: txt(rows[0]),
-      各卡草稿: rows.slice(0, 4).map((r) => {
-        const b = Array.from(r.querySelectorAll('.pend-body b'))
+      独立tab: !!document.getElementById('wbTabOutreach'),
+      线索卡数: cards.length,
+      带建议的卡: cards.filter((c) => c.querySelector('[data-out-copy]')).length,
+      动作按钮: Array.from(p.querySelectorAll('.card-acts .act')).map((e) => e.textContent.trim()).slice(0, 12),
+      各卡草稿: cards.slice(0, 4).map((c) => {
+        const b = Array.from(c.querySelectorAll('.lead-body b'))
           .find((x) => /draft|草稿/i.test(x.textContent));
-        return b ? b.parentNode.textContent.replace(/\s+/g, ' ').trim().slice(0, 130) : '';
+        return b ? b.parentNode.textContent.replace(/\s+/g, ' ').trim().slice(0, 120) : '';
       }),
-      空态: txt(p && p.querySelector('.empty')),
-      页脚: txt(p && p.querySelector('.pane-hd:last-child')),
-      // EN 模式下的客观检查: 触达面板里还有没有中文字符 (R14 回归)
+      首卡全文: txt(cards[0]),
       中文残留字符数: p ? (p.textContent.match(/[\u4e00-\u9fff]/g) || []).length : -1,
-      中文片段: p ? Array.from(p.querySelectorAll('.pend-body,.pend-why,.pend-title,.pane-hd'))
+      中文片段: p ? Array.from(p.querySelectorAll('.mi,.pend-why,.lead-body,.lead-sub'))
         .map((e) => e.textContent.replace(/\s+/g, ' ').trim())
         .filter((s) => /[\u4e00-\u9fff]/.test(s)).slice(0, 3) : [],
     };
@@ -99,4 +83,4 @@ const cardsIn = (id) => `document.querySelectorAll('#${id} .pend-row').length`;
   console.log(JSON.stringify(info, null, 2));
   console.log('JS 错误:', errs.length ? errs.slice(0, 6) : '(无)');
   await browser.close();
-})().catch((e) => { console.log('FATAL', String(e).slice(0, 500)); process.exit(1); });
+})().catch((e) => { console.log('FATAL', String(e).slice(0, 400)); process.exit(1); });

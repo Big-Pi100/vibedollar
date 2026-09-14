@@ -360,7 +360,6 @@
       ['sideNew', 'side.new'], ['sideLogout', 'top.logout'],
       ['subEmptyTitle', 'sub.empty'],
       ['wbTabPendingLbl', 'wb.tabPending'],
-      ['wbTabOutreachLbl', 'wb.tabOutreach'],
       ['wbTabRelatedLbl', 'wb.tabRelated'],
       ['wbTabRecycleLbl', 'wb.tabRecycle'],
       ['wbTabKwLbl', 'wb.tabKw'], ['wbTabSdLbl', 'wb.tabSd'],
@@ -1663,14 +1662,14 @@
 
   // 工作台 tab (2026-09-11 五 tab 平级: pending/related/recycle/kw/sd)
   var wbTab = 'pending';
-  var WB_TABS = ['pending', 'outreach', 'related', 'recycle', 'kw', 'sd'];
+  var WB_TABS = ['pending', 'related', 'recycle', 'kw', 'sd'];
   var WB_PANES = {
-    pending: 'pending-pane', outreach: 'outreach-pane', related: 'related-pane',
-    recycle: 'recycle-pane', kw: 'kw-pane', sd: 'sd-pane',
+    pending: 'pending-pane', related: 'related-pane', recycle: 'recycle-pane',
+    kw: 'kw-pane', sd: 'sd-pane',
   };
   var WB_TAB_BTN = {
-    pending: 'wbTabPending', outreach: 'wbTabOutreach', related: 'wbTabRelated',
-    recycle: 'wbTabRecycle', kw: 'wbTabKw', sd: 'wbTabSd',
+    pending: 'wbTabPending', related: 'wbTabRelated', recycle: 'wbTabRecycle',
+    kw: 'wbTabKw', sd: 'wbTabSd',
   };
   function setWbTab(tab) {
     var on = WB_TABS.indexOf(tab) !== -1 ? tab : 'pending';
@@ -1689,7 +1688,6 @@
   // 当前 tab 重渲 (语言切换/订阅切换/数据变更后统一入口)
   function rerenderWbPane() {
     if (wbTab === 'pending') renderPendingPane();
-    else if (wbTab === 'outreach') renderOutreachPane();
     else if (wbTab === 'related') renderRelatedPane();
     else if (wbTab === 'recycle') renderRecyclePane();
     else if (wbTab === 'kw') renderKwPane();
@@ -2611,7 +2609,6 @@
           state.curStats.delivered = r.data.total;
         }
         renderRelatedPane();
-        renderOutreachPane();   // P2: 触达 tab 与相关线索同一数据源, 同一刷新点
         renderWorkbenchHead();
         updateWbTabCounts();
       }
@@ -2621,7 +2618,6 @@
       if (state.curSub && state.curSub.id === sid) {
         state.wbDelState = 'err';
         renderRelatedPane();
-        renderOutreachPane();
       }
       if (!tryAgain) {
         await sleep(900);
@@ -2630,122 +2626,38 @@
     }
   }
 
-  // ── 触达 tab (P2 2026-09-14) ─────────────────────────────────────────────
-  // 首屏 = 一条线索一张卡: **结论**(可以回/谨慎回/别回) + 为什么 + **≤18 词草稿**
-  //   + 一键复制 / 一键标记结果。视觉**完全复用**既有卡片解剖 (头部 chips → 标题
-  //   (2 行截断) → 正文预览(3 行截断) → .card-acts 动作行), 不引入新组件/新配色 ——
-  //   与「待评分 / 相关线索」同一套; 判定类动作一律中性 .act, 红绿只留给结果徽标。
-  // 红线(§6): 只给结论与草稿, **发送由用户自己的账号完成**; 数据缺失一律降级为
-  //   「谨慎回」并把缺口写出来 —— 绝不因为"不知道"就说"可以回"。
-  var OUT_ADV = {};        // delivered_id → 建议 (本会话缓存, 避免重复往返)
+  // ── 触达建议 (P2 2026-09-14; owner: **合并进「相关线索」**, 不做独立 tab) ──────
+  // 相关线索卡片内嵌三样: **结论**(可以回/谨慎回/别回) + **为什么** + **≤18 词草稿**,
+  // 动作行里加 [复制草稿][换一条] (未取建议时是 [看建议])。
+  // 视觉复用既有类 (.lead-top/.mi/.lead-body/.pend-why/.act), **不新增组件与配色**;
+  // 判定/标记一律中性 .act。红线: 不代发(草稿由用户账号发出)、无数据降级"谨慎回"。
+  // 服务端只回 code+参数 (R14), 这里按语言渲染 —— 中英两版都不该出现混排。
+  var OUT_ADV = {};        // delivered_id → 建议 (本会话缓存)
   var OUT_VAR = {};        // delivered_id → 当前草稿变体下标
   var OUT_BUSY = {};       // delivered_id → 正在取建议
-  var OUT_PRELOAD = 3;     // 首屏自动取建议的条数 (MCP 往返便宜, 但不整列全拉)
-  var OUT_DRAFTS = 3;
+  var OUT_PRELOAD = 3;     // 首屏自动取建议的条数 (其余点"看建议")
+  var OUT_DRAFTS = 6;
 
-  function outOc(v) {      // outcome 归一 (历史字面 "''" 污染 → 未处理; 与相关线索同口径)
-    if (v == null) return '';
-    v = String(v).trim();
-    if (v === "''" || v === '' || v === 'null' || v === 'undefined') return '';
-    return v;
-  }
   function outVerdictZh(v) {
     return v === 'can_reply' ? T('out.canish')
       : (v === 'dont_reply' ? T('out.no') : T('out.care'));
   }
-  function outOutcomeLbl(oc) {
-    return oc === 'valid' ? T('lead.outcomeValid')
-      : (oc === 'contacted' ? T('lead.outcomeContacted')
-        : (oc === 'invalid' ? T('lead.outcomeInvalid') : ''));
-  }
-  function outFind(id) {
-    var all = state.deliveredHist || [];
-    for (var i = 0; i < all.length; i++) {
-      if (String(all[i].id) === String(id)) return all[i];
-    }
-    return null;
-  }
-  // 服务端只回 code + 参数 (R14: 服务端文案按语言取) → 这里按语言渲染。
-  // 缺键时回退显示 code 本身, 绝不显示未替换的原始 key。
-  function outWhyLine(o) {
+  // code + 参数 → 当前语言的整句 (缺键时回退显示 code, 绝不显示未替换的原始 key)
+  function outLine(o) {
     var code = (o && o.code) ? String(o.code) : '';
     if (!code) return '';
     var vars = {};
     ['rate', 'karma', 'at', 'failed'].forEach(function (k) {
       if (o[k] != null) vars[k] = Array.isArray(o[k]) ? o[k].join(', ') : o[k];
     });
-    // 键名用变量拼 (不直接写在 T(...) 字面量里 —— 否则 UI 约定 R4 会把
-    // "out.r." 当成一个缺键)
     var key = 'out.r.' + code;
     var s = T(key, vars);
     return (s === key) ? code : s;
   }
-  function outCardHtml(l) {
-    var adv = OUT_ADV[l.id];
-    var oc = outOc(l.outcome);
-    var body = String(l.body || '');
-    var short = body.length > PEND_BODY_PREVIEW
-      ? body.slice(0, PEND_BODY_PREVIEW) + ' …' : body;
-    var chip = '';
-    if (adv) chip = '<span class="t-mono pend-kwt">' + esc(outVerdictZh(adv.verdict)) + '</span>';
-    else if (OUT_BUSY[l.id]) chip = '<span class="t-mono pend-kwt">' + esc(T('out.loading')) + '</span>';
-    var h = '<div class="pend-row">' +
-      '<div class="pend-row-hd">' +
-      '<span class="t-mono pend-src">' + esc(l.subreddit || '?') + '</span>' +
-      (l.kw ? '<span class="t-mono pend-kw">' + esc(l.kw) + '</span>' : '') +
-      chip +
-      (oc ? '<span class="t-mono pend-kwt">' + esc(outOutcomeLbl(oc)) + '</span>' : '') +
-      '</div>' +
-      '<div class="pend-title" title="' + esc(l.title || '') + '">' +
-      esc(l.title || '(untitled)') + '</div>' +
-      (short ? '<div class="pend-body">' + esc(short) + '</div>' : '');
-    if (adv) {
-      if (adv.draft_form) {
-        h += '<div class="pend-body">' + esc(T('out.draftHint')) + ' · ' +
-          esc(T('out.draftLang')) + ' · ' +
-          esc(adv.draft_form === 'comment' ? T('out.formComment') : T('out.formPost')) + '</div>';
-      }
-      (adv.blockers || []).forEach(function (b) {
-        h += '<div class="pend-why">⚠ ' + esc(outWhyLine(b)) + '</div>';
-      });
-      var why = (adv.reasons || []).concat(adv.unknowns || []);
-      if (why.length) {
-        h += '<div class="pend-body"><b>' + esc(T('out.whyHead')) + '</b></div>';
-        why.forEach(function (w) {
-          h += '<div class="pend-body">· ' + esc(outWhyLine(w)) + '</div>';
-        });
-      }
-      var draft = (adv.drafts || [])[OUT_VAR[l.id] || 0];
-      if (draft) {
-        var wk = 'out.d.' + (draft.why_code || '');
-        var wl = T(wk);
-        h += '<div class="pend-body"><b>' + esc(T('out.draft')) + ':</b> ' +
-          esc(draft.text) + '</div>' +
-          '<div class="pend-body">' + esc(wl === wk ? (draft.why_code || '') : wl) + '</div>';
-      }
-      h += '<div class="card-acts">' +
-        (draft ? '<button class="act" data-out-copy="' + l.id + '">' +
-          esc(T('out.copy')) + '</button>' : '') +
-        (draft ? '<button class="act quiet" data-out-more="' + l.id + '">' +
-          esc(T('out.more')) + '</button>' : '') +
-        '<span class="nav">' +
-        '<button class="act quiet" data-out-mark="valid" data-oid="' + l.id + '">' +
-        esc(T('lead.markValid')) + '</button>' +
-        '<button class="act quiet" data-out-mark="contacted" data-oid="' + l.id + '">' +
-        esc(T('lead.markContacted')) + '</button>' +
-        '<button class="act quiet" data-out-mark="invalid" data-oid="' + l.id + '">' +
-        esc(T('lead.markInvalid')) + '</button>' +
-        (l.url ? '<a class="act quiet" href="' + esc(normUrl(l.url)) +
-          '" target="_blank" rel="noopener noreferrer">' + esc(T('pend.open')) + '</a>' : '') +
-        '</span></div>';
-    } else {
-      h += '<div class="card-acts"><span class="nav">' +
-        '<button class="act" data-out-advice="' + l.id + '">' + esc(T('out.get')) + '</button>' +
-        (l.url ? '<a class="act quiet" href="' + esc(normUrl(l.url)) +
-          '" target="_blank" rel="noopener noreferrer">' + esc(T('pend.open')) + '</a>' : '') +
-        '</span></div>';
-    }
-    return h + '</div>';
+  function outDraftWhy(d) {
+    var key = 'out.d.' + ((d && d.why_code) || '');
+    var s = T(key);
+    return (s === key) ? ((d && d.why_code) || '') : s;
   }
   function outCopy(text) {
     var ok = function () { toast(T('out.copied')); };
@@ -2767,21 +2679,59 @@
   function outFetchAdvice(id) {
     if (OUT_ADV[id] || OUT_BUSY[id]) return;
     OUT_BUSY[id] = true;
-    renderOutreachPane();
+    renderRelatedPane();          // 先显示"正在生成建议…"
     call('vibe_outreach_advice', { lead_id: Number(id) }).then(function (r) {
       OUT_BUSY[id] = false;
       if (r && r.ok) {
         OUT_ADV[id] = r;
-        // 默认草稿按线索轮转 (服务端给 draft_start) —— 同一屏不会每张卡都是同一句
+        // 默认草稿按线索轮转 (服务端 draft_start) —— 同一屏不会每张卡都是同一句
         if (OUT_VAR[id] == null) OUT_VAR[id] = r.draft_start || 0;
       }
-      if (wbTab === 'outreach') renderOutreachPane();
+      if (wbTab === 'related') renderRelatedPane();
     }).catch(function () {
       OUT_BUSY[id] = false;
-      if (wbTab === 'outreach') renderOutreachPane();
+      if (wbTab === 'related') renderRelatedPane();
     });
   }
-  function bindOutreach(pane) {
+  // 建议块 —— 插在卡片正文之后、动作行之前
+  function outAdviceHtml(l) {
+    var adv = OUT_ADV[l.id];
+    if (!adv) {
+      return OUT_BUSY[l.id]
+        ? '<div class="mi u-margin-top-5px">' + esc(T('out.loading')) + '</div>' : '';
+    }
+    var h = '<div class="lead-top u-margin-top-5px">' +
+      '<span class="lead-sub">' + esc(T('out.verdict')) + '</span>' +
+      '<b class="mi meta-kw">' + esc(outVerdictZh(adv.verdict)) + '</b>' +
+      '<span class="mi">' + esc(T('out.draftHint')) + '</span>' +
+      '</div>';
+    (adv.blockers || []).forEach(function (b) {
+      h += '<div class="pend-why">⚠ ' + esc(outLine(b)) + '</div>';
+    });
+    (adv.reasons || []).concat(adv.unknowns || []).forEach(function (w) {
+      h += '<div class="mi">· ' + esc(outLine(w)) + '</div>';
+    });
+    var d = (adv.drafts || [])[OUT_VAR[l.id] || 0];
+    if (d) {
+      h += '<p class="lead-body u-margin-top-5px"><b>' + esc(T('out.draft')) + ':</b> ' +
+        esc(d.text) + '</p>' +
+        '<div class="mi">' + esc(outDraftWhy(d)) + '</div>';
+    }
+    return h;
+  }
+  // 建议的动作 —— 放进卡片**既有**的 .card-acts 右侧 nav 组 (动作行只有一行, R2)
+  function outAdviceActsHtml(l) {
+    var adv = OUT_ADV[l.id];
+    if (!adv) {
+      return '<button class="act quiet" data-out-advice="' + l.id + '">' +
+        esc(T('out.get')) + '</button>';
+    }
+    var d = (adv.drafts || [])[OUT_VAR[l.id] || 0];
+    if (!d) return '';
+    return '<button class="act quiet" data-out-copy="' + l.id + '">' + esc(T('out.copy')) + '</button>' +
+      '<button class="act quiet" data-out-more="' + l.id + '">' + esc(T('out.more')) + '</button>';
+  }
+  function bindRelAdvice(pane) {
     var i;
     var cp = pane.querySelectorAll('[data-out-copy]');
     for (i = 0; i < cp.length; i++) {
@@ -2797,64 +2747,23 @@
       mr[i].addEventListener('click', function () {
         var id = this.getAttribute('data-out-more');
         OUT_VAR[id] = ((OUT_VAR[id] || 0) + 1) % OUT_DRAFTS;
-        renderOutreachPane();
+        renderRelatedPane();
       });
     }
     var ad = pane.querySelectorAll('[data-out-advice]');
     for (i = 0; i < ad.length; i++) {
       ad[i].addEventListener('click', function () {
-        OUT_BUSY[this.getAttribute('data-out-advice')] = false;
-        outFetchAdvice(this.getAttribute('data-out-advice'));
+        var id = this.getAttribute('data-out-advice');
+        OUT_BUSY[id] = false;
+        outFetchAdvice(id);
       });
     }
-    var mk = pane.querySelectorAll('[data-out-mark]');
-    for (i = 0; i < mk.length; i++) {
-      mk[i].addEventListener('click', function () {
-        var self = this;
-        var id = self.getAttribute('data-oid');
-        var outcome = self.getAttribute('data-out-mark');
-        self.disabled = true;
-        call('vibe_mark_leads', { lead_ids: [Number(id)], outcome: outcome }).then(function (r) {
-          if (r && r.ok) {
-            var item = outFind(id);
-            if (item) item.outcome = outcome;
-            toast(T('out.marked'));
-          }
-          if (wbTab === 'outreach') renderOutreachPane();
-        }).catch(function () { renderOutreachPane(); });
-      });
+    // 首屏: 前 N 条自动取建议 (其余保持"看建议")
+    var rows = pane.querySelectorAll('.lead[data-id]');
+    for (i = 0; i < Math.min(OUT_PRELOAD, rows.length); i++) {
+      var lid = rows[i].getAttribute('data-id');
+      if (!OUT_ADV[lid] && !OUT_BUSY[lid]) outFetchAdvice(lid);
     }
-  }
-  function renderOutreachPane() {
-    var pane = $('outreach-pane');
-    if (!pane) return;
-    var s = state.curSub;
-    if (!s) { pane.innerHTML = ''; return; }
-    var hd = paneHd(T('out.title'), T('out.sub'),
-      syncHint((state.curStats && state.curStats.delivered) || 0,
-        (state.deliveredHist || []).length));
-    if (state.wbDelState === 'loading' || !state.deliveredHist) {
-      pane.innerHTML = hd + skRows(3);
-      if (state.wbDelState !== 'loading') loadDelivered(s.id);
-      return;
-    }
-    if (state.wbDelState === 'err') {
-      pane.innerHTML = hd + paneEmpty('⚠', T('wb.loadErr'), '', '', '');
-      return;
-    }
-    var all = (state.deliveredHist || []).slice(0, 12);
-    if (!all.length) {
-      pane.innerHTML = hd + paneEmpty('🎯', T('out.emptyT'), T('out.emptyB'), '', '');
-      return;
-    }
-    var h = hd + all.map(outCardHtml).join('');
-    h += '<div class="pane-hd"><span class="sub">' + esc(T('out.noAuto')) +
-      ' · ' + esc(T('out.evidence')) + '</span></div>';
-    pane.innerHTML = h;
-    bindOutreach(pane);
-    all.slice(0, OUT_PRELOAD).forEach(function (l) {
-      if (!OUT_ADV[l.id]) outFetchAdvice(l.id);
-    });
   }
 
   function renderRelatedPane() {
@@ -2950,6 +2859,7 @@
         '<div class="lt" data-id="' + d.id + '" title="' + esc(d.title || '') + '">' + esc(d.title || '(untitled)') + '</div>' +
         (reason ? '<div class="u-margin-top-03f1ec"><b>' + esc(T('lead.reason')) + ':</b> ' + esc(reasonText(reason)) + '</div>' : '') +
         (bodyPreview ? '<p class="lead-body u-margin-top-5px">' + esc(bodyPreview) + '</p>' : '') +
+        outAdviceHtml(d) +
         '<div class="lead-meta">' +
         '<span class="mi meta-kw"><span class="kwdot ' + kwDotCls + '"></span>' + esc(kwLbl) + '</span>' +
         (d.kw ? '<span class="mi meta-kw">' + esc(T('kwmgr.kw')) + ': <b>' + esc(d.kw) + '</b></span>' : '') +
@@ -2962,6 +2872,7 @@
         '<button class="act' + (oc === 'contacted' ? ' on' : '') + ' oc-contact" data-id="' + d.id + '">' + esc(T('lead.markContacted')) + '</button>' +
         '<button class="act danger oc-invalid" data-id="' + d.id + '">' + esc(T('lead.markInvalid')) + '</button>' +
         '<span class="nav">' +
+        outAdviceActsHtml(d) +
         '<button class="act quiet act-detail" data-id="' + d.id + '">' + esc(T('lead.detail')) + '</button>' +
         (d.url ? '<a class="act quiet" href="' + esc(normUrl(d.url)) + '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a>' : '') +
         '</span>' +
@@ -2987,6 +2898,7 @@
       });
     });
     bindRelFilter(pane);
+    bindRelAdvice(pane);   // P2: 触达建议已合并进本 tab (不再有独立「触达」tab)
     bindPaneRefresh('rel-refresh', function () { var s = state.curSub; if (s) loadDelivered(s.id); });
     updateWbTabCounts();
   }
@@ -3329,8 +3241,7 @@
     });
     // 工作台五 tab (静态 DOM, 绑一次 — 2026-09-11 增 pending)
     var tabDefs = [
-      ['wbTabPending', 'pending'], ['wbTabOutreach', 'outreach'],
-      ['wbTabRelated', 'related'],
+      ['wbTabPending', 'pending'], ['wbTabRelated', 'related'],
       ['wbTabRecycle', 'recycle'], ['wbTabKw', 'kw'], ['wbTabSd', 'sd'],
     ];
     tabDefs.forEach(function (d) {

@@ -1,0 +1,11 @@
+﻿refactor(outreach): 把触达合并进「相关线索」, 撤掉独立 tab (owner 要求)
+
+- app.js/app.html 回退到 P2 之前的干净状态, 再把建议**内嵌**进相关线索卡片:
+  结论 + 为什么 + ≤18 词草稿 插在正文与动作行之间; [复制草稿][换一条]/[看建议]
+  放进卡片**既有** .card-acts 的右侧 nav 组 (动作行仍只有一行, R2)
+- 视觉零新增: 复用 .lead-top/.mi/.lead-body/.pend-why/.act; 绑定走 bindRelAdvice
+- 数据源不变: state.deliveredHist + vibe_outreach_advice; 首屏前 3 条自动取建议
+- 移除 wbTabOutreach / outreach-pane / WB_TABS 等全部接线 (无死代码)
+- rel.sub 文案更新: 说明每条都带触达建议
+- app.js/app-texts.js ?v= 再 bump
+- 门禁: node --check / R1-R15 / 资产版本 / prepush 9/9 全过
