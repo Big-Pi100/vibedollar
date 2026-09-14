@@ -1189,4 +1189,71 @@ marketresearch 24%          seo 20%         entrepreneur 17%
 
 **顺带发现（非本次改动引入，待你定）**：相关线索卡片的 sub 标签渲染成 **`r/r/technicalwriting`**
 （代码是 `'r/' + d.subreddit`，而接口返回的 `subreddit` 已带 `r/` 前缀）—— 这是 P2 之前就有的，
-要改的话是一行的事。
+要改的话是一行的事。**（已修：见 §16.5）**
+
+### 16.5 sub 前缀归一（已修）
+
+不是删掉一个 `r/`，而是**归一** —— 因为 sub 名的前缀**来源不一致**（有的接口给 `SaaS`，有的给 `r/SaaS`）：
+
+```js
+function subLabel(s) {
+  var t = String(s == null ? '' : s).trim().replace(/^\/?r\//i, '');
+  return t ? 'r/' + esc(t) : 'r/?';
+}
+```
+
+**6 处调用点**（相关线索、待评分、回收、交付详情 ×2、恢复卡片）全部换成 `subLabel()`。
+验收：归一表（`r/technicalwriting`/`technicalwriting`/`/r/SaaS`/`R/SaaS`/空值 全部正确）+
+线上实拍首卡显示 `r/technicalwriting`。
+**过程教训**：第一遍按 grep 看到的 5 行改完，自查计数发现还剩 1 处漏网（待评分卡片在另一段模板里）
+—— **"改完数一遍"比"看着改完了"可靠**。
+
+## 17. P2b 实施记录（2026-09-14，已上线并端到端验收）
+
+### 17.1 交付物
+
+| 项 | 位置 | 说明 |
+|---|---|---|
+| **监控核心** | `vibedollar_v2/pipeline/outreach_monitor.py`（新） | 发现 / 登记 / 存活复查 / 日步 + CLI；纯函数（状态判定、线索匹配、复查节奏）可单测 |
+| **2 个新工具** | `vibe_outreach_sent(lead_id)`、`vibe_outreach_profile(...)` | **工具面 35 → 37** |
+| **调度接续** | `v3_scheduler.run_daily` 新增 **-3.4f** | ① 有用户名的用户做增量发现 ② 到期触达做存活复查 |
+| **UI** | 相关线索卡片动作行 | `[我已发送]`（起存活时钟）+ L4 未填时 `[填 Reddit 用户名]` |
+
+**机制（零凭据，实测过的端点）**：
+```
+发现   /comments/search?author=<用户名>&after=<上次>&sort=asc  → 只取增量 (limit 上限 100)
+       · 帖级线索: 评论 link_id == t3_<post_id>          → 命中
+       · 评论级线索: parent_id == t1_<线索评论 id>       → 命中 (优先)
+复查   /comments/ids?ids= 批量 100/请求 → 存活/被删/自删 + 赞数
+互动   /comments/search?link_id=t3_<post> → 数 parent_id == 我们的评论 → 回复数
+登记   delivered_log.outreach_* 八列 + **outcome 自动写 `contacted`**(仅当为空, 不覆盖用户标记)
+```
+
+**频率（§10.7）**：发现每用户每 6 小时（≈80 请求/天 @20 活跃用户）；复查 T+24h/72h/7d，100 个/请求。
+
+**红线（写进模块头部与工具 docstring）**：只查**用户自己给的用户名**；只与**他自己领过的线索**匹配；
+只读不互动；查不到标 `unknown` 并说明"刚发可能要几分钟进档案"，**不编造**。
+
+### 17.2 线上端到端验收（真实 MCP 协议 + 库核对）
+
+```
+部署      4 文件备份 + 双端 md5 一致 + 线上 compile; 7/7 服务 active
+工具面    tools_total=37; vibe_outreach_sent / vibe_outreach_profile 均在列
+单测      21/0 (线上跑)
+[A] before  outcome=[] author=[] state=[]
+[B] profile 填探针用户名/karma/年龄 → ok=true 落库
+[C] sent    调 vibe_outreach_sent(3459) → found=false, state=unknown (诚实说明"可能还没进档案")
+[D] after   **outcome=[contacted]** author=[vibedollar_probe_user] state=[unknown] checked=[2026-09-14 11:38:51]
+[D] 结论    → "自动写 outcome" 这条 owner 定案**真的生效**了; 且只写空值, 不覆盖用户手动标记
+[E] discover --discover → fetched=0 / leads_unregistered=2 / matched=0 (探针用户名无评论 → 不误判)
+[F] 清理    探针用户名已清掉 (测试账号不留痕)
+```
+
+### 17.3 待优化（不影响功能）
+
+1. L4 用户名输入用的是浏览器原生 `prompt()` —— 能用但**观感不统一**；建议下一轮换成 app 自带对话框
+   （`#dlgTitle/#dlgOk/#dlgCancel` 已有）。
+2. `outreach_replies_n`（"有没有人回他"）目前**只在新命中时**查一次（1 请求/命中）；
+   复查时不再更新 —— 若要"回复数随时间变化"需另加同帖列表请求。
+3. `--discover` 的 CLI 与日步都按"每 6 小时"节流，节流依据是 `max(outreach_checked_at)` ——
+   对**从未登记过**的用户首次会立即跑一遍（符合预期）。

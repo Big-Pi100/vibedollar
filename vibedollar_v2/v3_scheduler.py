@@ -483,6 +483,19 @@ def run_daily(cfg) -> dict:
               f"锁定 {_lr.get('locked')}) 请求数 {_lr.get('requests')}")
     except Exception as _lre:  # noqa: BLE001 — 保鲜失败不影响 daily
         print(f"[v3-scheduler] daily: L2 保鲜跳过 ({str(_lre)[:60]})")
+    # -3.4f. 触达监控 (P2b 2026-09-14): ① 有用户名的用户做**增量发现** (每 6 小时一次/人)
+    # ② 到 T+24h/72h/7d 的触达做**存活复查** (100 个/请求)。零凭据 (Arctic 档案)。
+    # 只读不互动; 查不到标 unknown 不编造 — 见 docs §12 与 outreach_monitor.py 顶部红线。
+    try:
+        from vibedollar_v2.pipeline import outreach_monitor as _om
+        _mr = _om.monitor_step()
+        _rc = _mr.get("recheck") or {}
+        print(f"[v3-scheduler] daily: 触达监控 用户 {_mr.get('users')} 个; "
+              f"复查 {_rc.get('checked')} 条 (存活 {_rc.get('alive')} / 被删 "
+              f"{_rc.get('removed')} / 自删 {_rc.get('self_deleted')}) "
+              f"请求 {_rc.get('requests')}")
+    except Exception as _mre:  # noqa: BLE001 — 监控失败不影响 daily
+        print(f"[v3-scheduler] daily: 触达监控跳过 ({str(_mre)[:60]})")
     # -3.5. FTS 每日重建 (2026-08-20 Review E2: 覆盖崩溃窗口 FTS 缺行)
     try:
         from vibedollar_v2.pipeline import post_store

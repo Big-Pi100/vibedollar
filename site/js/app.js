@@ -2641,6 +2641,7 @@
   var OUT_ADV = {};        // delivered_id → 建议 (本会话缓存)
   var OUT_VAR = {};        // delivered_id → 当前草稿变体下标
   var OUT_BUSY = {};       // delivered_id → 正在取建议
+  var OUT_SENT = {};       // delivered_id → 本会话已点过「我已发送」
   var OUT_PRELOAD = 3;     // 首屏自动取建议的条数 (其余点"看建议")
   var OUT_DRAFTS = 6;
 
@@ -2732,10 +2733,22 @@
       return '<button class="act quiet" data-out-advice="' + l.id + '">' +
         esc(T('out.get')) + '</button>';
     }
+    var h = '';
     var d = (adv.drafts || [])[OUT_VAR[l.id] || 0];
-    if (!d) return '';
-    return '<button class="act quiet" data-out-copy="' + l.id + '">' + esc(T('out.copy')) + '</button>' +
-      '<button class="act quiet" data-out-more="' + l.id + '">' + esc(T('out.more')) + '</button>';
+    if (d) {
+      h += '<button class="act quiet" data-out-copy="' + l.id + '">' + esc(T('out.copy')) + '</button>' +
+        '<button class="act quiet" data-out-more="' + l.id + '">' + esc(T('out.more')) + '</button>';
+    }
+    // P2b: 点过「我已发送」→ 立刻替用户确认并起 T+24h/72h/7d 存活复查
+    if (!OUT_SENT[l.id]) {
+      h += '<button class="act quiet" data-out-sent="' + l.id + '">' + esc(T('out.sent')) + '</button>';
+    }
+    // L4 未填 → 直接在这里补 (监控的唯一前提)
+    var l4 = (adv.layers && adv.layers.L4_account) || {};
+    if (!l4.filled) {
+      h += '<button class="act quiet" data-out-profile="1">' + esc(T('out.profile')) + '</button>';
+    }
+    return h;
   }
   function bindRelAdvice(pane) {
     var i;
@@ -2762,6 +2775,34 @@
         var id = this.getAttribute('data-out-advice');
         OUT_BUSY[id] = false;
         outFetchAdvice(id);
+      });
+    }
+    // 「我已发送」→ 立刻确认 + 起存活时钟 (P2b)
+    var sn = pane.querySelectorAll('[data-out-sent]');
+    for (i = 0; i < sn.length; i++) {
+      sn[i].addEventListener('click', function () {
+        var id = this.getAttribute('data-out-sent');
+        this.disabled = true;
+        call('vibe_outreach_sent', { lead_id: Number(id) }).then(function (r) {
+          OUT_SENT[id] = true;
+          if (r && r.ok && r.found) toast(T('out.sentOk'));
+          else if (r && r.ok) toast(T('out.sentNo'));
+          else toast((r && r.error) || T('common.error'), 'err');
+          renderRelatedPane();
+        }).catch(function () { toast(T('common.error'), 'err'); renderRelatedPane(); });
+      });
+    }
+    // L4 补用户名 (监控前提) → 保存后清缓存让建议重新取 (会显示"账号已填")
+    var pf = pane.querySelectorAll('[data-out-profile]');
+    for (i = 0; i < pf.length; i++) {
+      pf[i].addEventListener('click', function () {
+        var u = window.prompt(T('out.profilePh'), '');
+        if (!u || !String(u).trim()) return;
+        call('vibe_outreach_profile', { reddit_username: String(u).trim() }).then(function (r) {
+          if (r && r.ok) { OUT_ADV = {}; toast(T('out.profileOk')); }
+          else toast((r && r.error) || T('common.error'), 'err');
+          renderRelatedPane();
+        }).catch(function () { toast(T('common.error'), 'err'); });
       });
     }
     // 首屏: 前 N 条自动取建议 (其余保持"看建议")

@@ -1,0 +1,530 @@
+"""触达监控 P2b (§12): 自动发现用户是否真的发了 + 存活复查 + 已发送登记。
+
+文档: docs/outreach-assistant-project-20260913.md §12(监控) / §10.7(频率) / §13.4(列)
+零凭据(实测 2026-09-13): Arctic Shift
+  · `/comments/search?author=<用户名>&after=<上次>&sort=asc&limit=100` —— 近实时(2–4 分钟,
+    4/4 命中), 且 `after` 只取**增量** (limit 上限 = 100, 无 offset)
+  · `/comments/ids?ids=` —— 批量 100 个/请求, 用于存活复查
+  · `/comments/search?link_id=t3_<post>` —— 数"有没有人回他" (互动)
+
+写 `delivered_log` 的 outreach_* 八列 (+ outcome='contacted' 若为空 —— owner 定案"自动写")。
+
+**红线 (§12.6)**: 只查用户**自己给我们的用户名**; 只与**他自己领过的线索**匹配;
+只读不互动; 查不到就标 `unknown`, **不编造**。
+"""
+
+from __future__ import annotations
+
+import time
+import urllib.parse
+
+from vibedollar_v2.pipeline.db import db_conn
+from vibedollar_v2.subname import norm_sub
+
+# ── 频率 (§10.7 定稿) ──────────────────────────────────────────────────────
+DISCOVER_EVERY_HOURS = 6          # 每个用户每 6 小时发现一次 (≈80 请求/天 @20 活跃用户)
+DISCOVER_WINDOW_DAYS = 7          # 首次/断档时回看窗口
+DISCOVER_LIMIT = 100              # 档案上限 (实测 100 = 单页上限)
+RECHECK_TTL = 86400               # 存活复查 TTL = 1 天
+RECHECK_STEPS_DAYS = (1, 3, 7)    # T+24h / 72h / 7d
+RECHECK_BATCH = 100               # ids 批量
+MAX_USERS_PER_RUN = 20
+RECHECK_MAX_PER_RUN = 500
+
+# 存活状态 (outreach_state 取值)
+S_ALIVE = "alive"
+S_REMOVED = "removed"             # 被 mod/AutoMod 移除
+S_SELF = "self_deleted"           # 作者自己删
+S_UNKNOWN = "unknown"
+
+
+def _conn():
+    return db_conn()
+
+
+def _one(row):
+    if row is None:
+        return None
+    try:
+        return row[0]
+    except Exception:  # noqa: BLE001
+        try:
+            return list(row.values())[0]
+        except Exception:  # noqa: BLE001
+            return None
+
+
+def _strip_kind(x) -> str:
+    """去 t1_/t3_ 前缀 (不可用 lstrip —— 字符集语义会剥坏 base36 id)。"""
+    s = str(x or "").strip()
+    low = s.lower()
+    for p in ("t1_", "t3_", "t4_", "t6_"):
+        if low.startswith(p):
+            return s[3:]
+    return s
+
+
+# ── 纯函数 (可单测) ────────────────────────────────────────────────────────
+
+def classify_state(row: dict) -> str:
+    """评论对象 → 存活状态。区分"被删"与"自己删" (§7 的存活率要用)。"""
+    body = (row.get("body") or "").strip()
+    if body == "[removed]":
+        return S_REMOVED
+    if body == "[deleted]":
+        return S_SELF
+    if (row.get("removal_reason") or "").strip():
+        return S_REMOVED
+    if body:
+        return S_ALIVE
+    return S_UNKNOWN
+
+
+def match_comments(comments: list[dict], leads: list[dict]) -> list[dict]:
+    """把"按用户名取回的评论"匹配到"该用户已交付的线索"。
+
+    leads: [{id, post_id, comment_id, url}]
+      · 帖级线索: 评论的 `link_id == t3_<post_id>` 即命中 (在该帖下发了评论)
+      · 评论级线索: 评论的 `parent_id == t1_<comment_id>` 即命中 (回复了那条评论)
+    返回 [{lead_id, comment_id, form, posted_at, state}] (纯函数, 便于单测)。
+    """
+    by_post: dict[str, dict] = {}
+    by_cid: dict[str, dict] = {}
+    for l in leads or []:
+        pid = _strip_kind(l.get("post_id") or "")
+        if pid:
+            by_post.setdefault(pid, l)
+        cid = _strip_kind(l.get("comment_id") or "")
+        if cid:
+            by_cid.setdefault(cid, l)
+    out: list[dict] = []
+    for c in comments or []:
+        cid = _strip_kind(c.get("id") or "")
+        if not cid:
+            continue
+        lid = _strip_kind(c.get("link_id") or "")
+        par = _strip_kind(c.get("parent_id") or "")
+        # 先看"是不是回复了那条线索评论" (评论级线索的精确语义), 再看"是不是在同帖里"
+        # (帖级线索, 或评论级线索但他在同帖另起了一条评论 —— 同样算触达)
+        lead = by_cid.get(par) if par else None
+        form = "comment"
+        if lead is None:
+            lead = by_post.get(lid)
+            form = "post"
+        if lead is None:
+            continue
+        out.append({"lead_id": lead.get("id"), "comment_id": cid, "form": form,
+                    "posted_at": int(c.get("created_utc") or 0),
+                    "state": classify_state(c), "score": int(c.get("score") or 0)})
+    return out
+
+
+def recheck_due_after(checked_at, posted_at, step_days: int = 1) -> bool:
+    """是否该复查 (纯函数): 距上次检查 >= step 且距发布 >= step 天。
+
+    节奏: T+24h / 72h / 7d (§10.7) —— 用"发布时间 + 阶梯"判断, 不因漏跑而堆积。
+    """
+    now = time.time()
+    if not posted_at:
+        return False
+    try:
+        age_days = (now - int(posted_at)) / 86400.0
+    except Exception:  # noqa: BLE001
+        return False
+    if age_days < step_days:
+        return False
+    if checked_at is None:
+        return True
+    try:
+        if isinstance(checked_at, (int, float)):        # epoch 秒 (测试/CLI 直接传数字)
+            ts = float(checked_at)
+        elif hasattr(checked_at, "timestamp"):
+            ts = checked_at.timestamp()
+        else:
+            ts = time.mktime(time.strptime(str(checked_at)[:19], "%Y-%m-%d %H:%M:%S"))
+    except Exception:  # noqa: BLE001
+        return True
+    return (now - ts) >= RECHECK_TTL
+
+
+# ── 档案取数 ──────────────────────────────────────────────────────────────
+
+def _get(url: str, timeout: int = 15):
+    from vibedollar_v2.pipeline.providers import arctic_shift_provider as _asp
+    return _asp._get(url, timeout=timeout, retries=1, wait_sec=3)
+
+
+def fetch_author_comments(username: str, since_ts: int, limit: int = DISCOVER_LIMIT) -> list[dict]:
+    """按用户名取**增量**评论 (after + sort=asc → 只回新增)。"""
+    from vibedollar_v2.pipeline.providers import arctic_shift_provider as _asp
+    u = norm_sub(username)          # 容忍用户填 r/xxx 或 /u/xxx 写错
+    u = u.lstrip("/")
+    if u.lower().startswith("u/"):
+        u = u[2:]
+    if not u:
+        return []
+    url = (f"{_asp.ENDPOINT}/comments/search?author={urllib.parse.quote(u)}"
+           f"&after={int(since_ts)}&sort=asc&limit={min(limit, DISCOVER_LIMIT)}")
+    data = _get(url)
+    return list((data or {}).get("data") or [])
+
+
+def fetch_ids(ids: list[str]) -> dict:
+    """批量精确查 `/comments/ids` (100 个/请求)。"""
+    from vibedollar_v2.pipeline.providers import arctic_shift_provider as _asp
+    out: dict[str, dict] = {}
+    clean = [_strip_kind(i) for i in (ids or []) if str(i).strip()]
+    for i in range(0, len(clean), RECHECK_BATCH):
+        chunk = [x for x in clean[i:i + RECHECK_BATCH] if x]
+        if not chunk:
+            continue
+        data = _get(f"{_asp.ENDPOINT}/comments/ids?ids={','.join(chunk)}", timeout=20)
+        if not data:
+            continue
+        for r in (data.get("data") or []):
+            rid = _strip_kind(r.get("id") or "")
+            if rid:
+                out[rid] = r
+    return out
+
+
+def count_replies(post_id: str, our_comment_id: str, limit: int = 100) -> int | None:
+    """数"有没有人回他": 同帖评论里 parent_id == t1_<我们的评论> 的条数 (1 个请求)。"""
+    from vibedollar_v2.pipeline.providers import arctic_shift_provider as _asp
+    pid = _strip_kind(post_id)
+    cid = _strip_kind(our_comment_id)
+    if not pid or not cid:
+        return None
+    data = _get(f"{_asp.ENDPOINT}/comments/search?link_id=t3_{pid}&limit={limit}", timeout=20)
+    if not data:
+        return None
+    n = 0
+    for r in (data.get("data") or []):
+        if _strip_kind(r.get("parent_id") or "") == cid:
+            n += 1
+    return n
+
+
+# ── 写库 ──────────────────────────────────────────────────────────────────
+
+def _write_match(lead_id: int, cid: str, username: str, posted_at: int,
+                 state: str, score: int, replies_n=None) -> None:
+    """登记一次触达: outreach_* + (outcome 为空则自动写 contacted —— owner 定案)。"""
+    c = _conn()
+    try:
+        c.execute(
+            "UPDATE delivered_log SET outreach_comment_id=?, outreach_author=?, "
+            "outreach_state=?, outreach_posted_at=?, outreach_checked_at=now(), "
+            "outreach_score=?, outreach_replies_n=COALESCE(?, outreach_replies_n) "
+            "WHERE id=? AND outreach_comment_id IS NULL",
+            (cid, username, state,
+             time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(posted_at or time.time())),
+             score, replies_n, lead_id))
+        # 触达既已发生 → 自动标 contacted (只在还没标过时, 不覆盖用户自己的 valid/invalid)
+        c.execute("UPDATE delivered_log SET outcome='contacted', "
+                  "marked_at=COALESCE(NULLIF(marked_at,''), ?) "
+                  "WHERE id=? AND (outcome IS NULL OR outcome='')",
+                  (time.strftime("%Y-%m-%d %H:%M:%S"), lead_id))
+        c.commit()
+    except Exception as e:  # noqa: BLE001
+        try:
+            c.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        print(f"[monitor] 登记失败 lead={lead_id}: {e!r}", flush=True)
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _unregistered_leads(api_key: str, limit: int = 200) -> list[dict]:
+    """该用户"已交付但还没登记触达"的线索 (帖级用 post_id, 评论级用 lead_pool.comment_id)。"""
+    c = _conn()
+    try:
+        rows = c.execute(
+            "SELECT d.id, d.post_id, d.url, d.subreddit, l.comment_id "
+            "FROM delivered_log d LEFT JOIN lead_pool l "
+            "  ON l.api_key = d.api_key AND l.url = d.url "
+            "WHERE d.api_key=? AND d.outreach_comment_id IS NULL AND d.url <> '' "
+            "ORDER BY d.id DESC LIMIT ?", (api_key, limit)).fetchall()
+        out = []
+        for r in rows:
+            out.append({"id": _one(r), "post_id": r[1] or "", "url": r[2] or "",
+                        "subreddit": r[3] or "", "comment_id": r[4] or ""})
+        return out
+    except Exception as e:  # noqa: BLE001
+        print(f"[monitor] _unregistered_leads 失败: {e!r}", flush=True)
+        return []
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _last_check(api_key: str):
+    c = _conn()
+    try:
+        r = c.execute("SELECT max(outreach_checked_at) FROM delivered_log WHERE api_key=?",
+                      (api_key,)).fetchone()
+        return _one(r)
+    except Exception:  # noqa: BLE001
+        return None
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+# ── 对外: 发现 / 登记 / 复查 ───────────────────────────────────────────────
+
+def discover_user(api_key: str, username: str | None = None,
+                  lead_ids: list[int] | None = None) -> dict:
+    """按用户名发现该用户的新触达 (1–2 请求) → 登记 outreach_*。"""
+    from vibedollar_v2.pipeline import outreach_advice as _oa
+    if not username:
+        username = (_oa.account_profile(api_key) or {}).get("reddit_username") or ""
+    username = str(username or "").strip()
+    if not username:
+        return {"api_key_tail": api_key[-6:], "skipped": "no_username"}
+    leads = _unregistered_leads(api_key)
+    if lead_ids:
+        want = {int(x) for x in lead_ids}
+        leads = [l for l in leads if int(l["id"]) in want]
+    if not leads:
+        return {"api_key_tail": api_key[-6:], "skipped": "no_unregistered_leads"}
+    last = _last_check(api_key)
+    since = int(time.time()) - DISCOVER_WINDOW_DAYS * 86400
+    if last is not None:
+        try:
+            ts = (last.timestamp() if hasattr(last, "timestamp")
+                  else time.mktime(time.strptime(str(last)[:19], "%Y-%m-%d %H:%M:%S")))
+            since = max(since, int(ts) - 60)     # 留 1 分钟重叠, 防边界丢条
+        except Exception:  # noqa: BLE001
+            pass
+    comments = fetch_author_comments(username, since)
+    hits = match_comments(comments, leads)
+    wrote = 0
+    for h in hits:
+        rep = None
+        lead = next((l for l in leads if str(l["id"]) == str(h["lead_id"])), None)
+        if lead and lead.get("post_id"):
+            rep = count_replies(lead["post_id"], h["comment_id"])   # 互动 (1 请求/新命中)
+        _write_match(int(h["lead_id"]), h["comment_id"], username, h["posted_at"],
+                     h["state"], h.get("score") or 0, rep)
+        wrote += 1
+    return {"api_key_tail": api_key[-6:], "username": username, "fetched": len(comments),
+            "leads_unregistered": len(leads), "matched": len(hits), "wrote": wrote,
+            "since": since}
+
+
+def mark_sent(api_key: str, delivered_id: int) -> dict:
+    """用户点「我已发送」: 立刻在**目标帖**里找他的评论 (1 请求, 不吃缓存)。
+
+    命中 → 登记 + 起存活时钟 (后续 T+24h/72h/7d 自动复查);
+    没找到 → 记 `unknown` 并留给下一轮按用户名发现 (可能刚发还没进档案)。
+    """
+    from vibedollar_v2.pipeline import outreach_advice as _oa
+    prof = _oa.account_profile(api_key) or {}
+    username = str(prof.get("reddit_username") or "").strip()
+    c = _conn()
+    try:
+        r = c.execute("SELECT id, url, post_id FROM delivered_log WHERE id=? AND api_key=?",
+                      (delivered_id, api_key)).fetchone()
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    if not r:
+        return {"ok": False, "error": "lead not found for this account"}
+    if not username:
+        return {"ok": False, "error": "reddit_username not set",
+                "hint": "先在设置里填你的 Reddit 用户名, 我们才能替你确认是否发出"}
+    post_id = _strip_kind(r[2] or "")
+    from vibedollar_v2.pipeline.providers import arctic_shift_provider as _asp
+    data = _get(f"{_asp.ENDPOINT}/comments/search?link_id=t3_{post_id}&limit={DISCOVER_LIMIT}",
+                timeout=20) if post_id else None
+    rows = list((data or {}).get("data") or [])
+    mine = [x for x in rows
+            if str(x.get("author") or "").strip().lower() == username.lower()]
+    if not mine:
+        _write_match(delivered_id, "", username, int(time.time()), S_UNKNOWN, 0)
+        return {"ok": True, "found": False, "state": S_UNKNOWN,
+                "note": "帖子里暂时没找到你的评论 (刚发可能要几分钟才进档案) — 我们会继续盯着"}
+    mine.sort(key=lambda x: int(x.get("created_utc") or 0), reverse=True)
+    top = mine[0]
+    cid = _strip_kind(top.get("id") or "")
+    rep = count_replies(post_id, cid)
+    _write_match(delivered_id, cid, username, int(top.get("created_utc") or time.time()),
+                 classify_state(top), int(top.get("score") or 0), rep)
+    return {"ok": True, "found": True, "comment_id": cid,
+            "state": classify_state(top), "score": int(top.get("score") or 0),
+            "replies": rep,
+            "permalink": f"https://www.reddit.com/r/{norm_sub(r[1] or '').split('/comments/')[0]}/comments/{post_id}/_/{cid}/"}
+
+
+def recheck_due(limit: int = RECHECK_MAX_PER_RUN) -> dict:
+    """存活复查: 到 T+1/3/7 天的触达, 批量查 (100/请求) → 更新 state/score/checked_at。"""
+    c = _conn()
+    rows = []
+    try:
+        rows = c.execute(
+            "SELECT id, outreach_comment_id, outreach_checked_at, outreach_posted_at, post_id "
+            "FROM delivered_log WHERE outreach_comment_id IS NOT NULL "
+            "AND outreach_comment_id <> '' "
+            "AND (outreach_checked_at IS NULL "
+            "     OR outreach_checked_at < now() - interval '1 day') "
+            "ORDER BY outreach_checked_at NULLS FIRST LIMIT ?", (limit,)).fetchall()
+    except Exception as e:  # noqa: BLE001
+        print(f"[monitor] recheck 选行失败: {e!r}", flush=True)
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    due = []
+    for r in rows:
+        try:
+            if recheck_due_after(r[2], None if not r[3] else
+                                 time.mktime(time.strptime(str(r[3])[:19], "%Y-%m-%d %H:%M:%S")),
+                                 RECHECK_STEPS_DAYS[0]):
+                due.append({"id": _one(r), "cid": r[1], "post_id": r[4] or ""})
+        except Exception:  # noqa: BLE001
+            due.append({"id": _one(r), "cid": r[1], "post_id": r[4] or ""})
+    if not due:
+        return {"due": 0, "checked": 0, "removed": 0, "self_deleted": 0, "alive": 0,
+                "requests": 0}
+    states = fetch_ids([d["cid"] for d in due])
+    checked = removed = selfd = alive = 0
+    c = _conn()
+    try:
+        for d in due:
+            row = states.get(d["cid"])
+            st = classify_state(row) if row else S_UNKNOWN
+            c.execute("UPDATE delivered_log SET outreach_state=?, outreach_checked_at=now(), "
+                      "outreach_score=COALESCE(?, outreach_score) WHERE id=?",
+                      (st, (int(row.get("score") or 0) if row else None), d["id"]))
+            checked += 1
+            removed += 1 if st == S_REMOVED else 0
+            selfd += 1 if st == S_SELF else 0
+            alive += 1 if st == S_ALIVE else 0
+        c.commit()
+    except Exception as e:  # noqa: BLE001
+        try:
+            c.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        print(f"[monitor] recheck 写回失败: {e!r}", flush=True)
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return {"due": len(due), "checked": checked, "removed": removed,
+            "self_deleted": selfd, "alive": alive,
+            "requests": (len(due) + RECHECK_BATCH - 1) // RECHECK_BATCH}
+
+
+def monitor_step(discover_users: int = MAX_USERS_PER_RUN) -> dict:
+    """调度接续步: ① 有用户名的用户做增量发现 ② 到期的触达做存活复查。"""
+    c = _conn()
+    users = []
+    try:
+        rows = c.execute(
+            "SELECT k.api_key, max(d.outreach_checked_at) AS last "
+            "FROM api_keys k JOIN delivered_log d ON d.api_key = k.api_key "
+            "WHERE coalesce(k.reddit_username,'') <> '' AND k.status='active' "
+            "GROUP BY k.api_key ORDER BY last NULLS FIRST LIMIT ?", (discover_users,)).fetchall()
+        for r in rows:
+            last = r[1]
+            ok = True
+            if last is not None:
+                try:
+                    ts = (last.timestamp() if hasattr(last, "timestamp")
+                          else time.mktime(time.strptime(str(last)[:19], "%Y-%m-%d %H:%M:%S")))
+                    ok = (time.time() - ts) >= DISCOVER_EVERY_HOURS * 3600
+                except Exception:  # noqa: BLE001
+                    ok = True
+            if ok:
+                users.append(_one(r))
+    except Exception as e:  # noqa: BLE001
+        print(f"[monitor] monitor_step 选用户失败: {e!r}", flush=True)
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    out = {"users": len(users), "discovered": []}
+    for k in users:
+        try:
+            out["discovered"].append(discover_user(k))
+        except Exception as e:  # noqa: BLE001
+            out["discovered"].append({"api_key_tail": str(k)[-6:], "err": str(e)[:80]})
+    out["recheck"] = recheck_due()
+    return out
+
+
+# ── CLI ────────────────────────────────────────────────────────────────────
+
+def _arg(name, default=None):
+    import sys
+    if name in sys.argv:
+        i = sys.argv.index(name)
+        if i + 1 < len(sys.argv):
+            return sys.argv[i + 1]
+        return True
+    return default
+
+
+def _main() -> int:
+    import json
+    import sys
+
+    if "--discover" in sys.argv:
+        key = _arg("--api-key")
+        out = []
+        if key and key is not True:
+            out.append(discover_user(str(key), _arg("--username")))
+        else:
+            c = _conn()
+            try:
+                rows = c.execute("SELECT api_key FROM api_keys "
+                                 "WHERE coalesce(reddit_username,'') <> '' AND status='active'"
+                                 ).fetchall()
+                keys = [_one(r) for r in rows]
+            finally:
+                try:
+                    c.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            for k in keys[:int(_arg("--limit", str(MAX_USERS_PER_RUN)) or MAX_USERS_PER_RUN)]:
+                out.append(discover_user(k))
+        print(json.dumps(out, ensure_ascii=False, indent=2, default=str))
+        return 0
+
+    if "--mark-sent" in sys.argv:
+        key = str(_arg("--api-key") or "")
+        lid = int(_arg("--lead-id", "0") or 0)
+        print(json.dumps(mark_sent(key, lid), ensure_ascii=False, indent=2, default=str))
+        return 0
+
+    if "--recheck" in sys.argv:
+        print(json.dumps(recheck_due(int(_arg("--limit", str(RECHECK_MAX_PER_RUN))
+                                        or RECHECK_MAX_PER_RUN)),
+                         ensure_ascii=False, indent=2, default=str))
+        return 0
+
+    if "--step" in sys.argv:
+        print(json.dumps(monitor_step(), ensure_ascii=False, indent=2, default=str))
+        return 0
+
+    print(__doc__)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())

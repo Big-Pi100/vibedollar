@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
-2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 35 个)。
+2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 37 个)。
 
-工具面 (35 个 — 按职责分组):
+工具面 (37 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -26,12 +26,15 @@
   sub 清单 2:   vibe_sub_list_update (维护订阅 sub 清单 — v2.2 sub 锚点 2026-09-09) /
                   vibe_sub_catalog (候选 sub 查询: A 有货面 + B/C 词法候选 + stock)
   目录面 1:     vibe_sub_search (全量 2.7 万 sub 按名称/简介检索 + 分页 — 2026-09-11 C1)
-  触达助手 2:   vibe_sub_safety (sub 安全抽样 — **评论移除率为主参考** + 发帖删帖率参考 +
+  触达助手 4:   vibe_sub_safety (sub 安全抽样 — **评论移除率为主参考** + 发帖删帖率参考 +
                   AutoMod 单列标"不确定"; 抽样率是参考权重, **不是安全保证**) /
-                  vibe_outreach_advice (这条线索能不能回 + ≤18 词价值优先草稿; 四层判定)
-                (2026-09-14 触达助手 P1+P2; 口径见 docs/outreach-assistant-project-20260913.md §3.5/§10)
+                  vibe_outreach_advice (这条线索能不能回 + ≤18 词价值优先草稿; 四层判定) /
+                  vibe_outreach_sent (「我已发送」登记 → 立刻确认 + 起 T+24h/72h/7d 存活复查) /
+                  vibe_outreach_profile (L4 账号: Reddit 用户名 + karma + 年龄; 监控的前提)
+                (2026-09-14 触达助手 P1+P2+P2b; 口径见 docs/outreach-assistant-project-20260913.md §3.5/§10/§12)
   (2026-09-11 计数核对: 32 个 @mcp.tool; 2026-09-12 +vibe_kw_history → 33;
-   2026-09-14 +vibe_sub_safety → 34, +vibe_outreach_advice → 35)
+   2026-09-14 +vibe_sub_safety → 34, +vibe_outreach_advice → 35,
+   +vibe_outreach_sent / +vibe_outreach_profile → 37)
 
 架构 (2026-09-05 P3 定稿): 服务端 = 纯数据/状态层 — 采集(sub_pull/post_store) +
   FTS 匹配 raw 入池(score=0) + SQL 状态迁移; 零 LLM。供需/词表/扩词/评分全部由
@@ -3372,6 +3375,76 @@ def vibe_supply_status(
 #    redesign-20260909.md §4/§5-①). agent 显式定义订阅搜索面 = 清单 sub;
 #    彻底锚点后 product_match 只在该订阅清单 sub 语料内匹配。
 _SUB_LIST_MAX = 100  # 单订阅清单上限 (防超大清单)
+
+
+@mcp.tool()
+def vibe_outreach_sent(
+    lead_id: int,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """「我已发送」登记 (P2b — 2026-09-14): 你去 Reddit 发完, 回来点一下。
+
+    服务端会**立刻**去那条帖里找你账号的评论 (1 个请求, 不吃缓存):
+      · 找到了 → 登记 yours (comment_id/发布时间/存活状态/赞数/回复数), 并**自动把结果标成
+        `contacted`**(仅在你还未标过时), 之后 T+24h / 72h / 7d 自动复查存活;
+      · 暂时没找到 → 记 `unknown` 并交给按用户名的增量发现继续盯 (刚发可能还没进档案)。
+
+    前置: 先在 `vibe_outreach_profile` 里填你的 Reddit 用户名 —— 没有用户名我们无法确认。
+    """
+    key = _require_auth(headers)
+    _init_db()
+    from vibedollar_v2.pipeline import outreach_monitor as _om
+    try:
+        return _om.mark_sent(key, int(lead_id))
+    except Exception as e:  # noqa: BLE001
+        return _err(f"登记失败: {type(e).__name__}", "retry later")
+
+
+@mcp.tool()
+def vibe_outreach_profile(
+    reddit_username: str = "",
+    reddit_karma: int = -1,
+    reddit_account_age_days: int = -1,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """填写/更新 L4 账号信息 (触达助手): **Reddit 用户名** + karma + 账号年龄(天)。
+
+    - `reddit_username` 是**监控的唯一前提**: 我们只按它去公开档案里找**你自己**发的评论,
+      用来确认"他到底发了没有 / 现在还在不在"; 不填则无法确认 (也不会去猜)。
+    - karma / 账号年龄只作**门槛提示** (AutoMod 常拦低 karma 新号); 传 -1 表示不改。
+    - 隐私: 只查你给的这个用户名, 且只与**你自己领过的线索**匹配; 不追踪第三方、不建画像。
+    """
+    key = _require_auth(headers)
+    conn = _init_db()
+    uname = str(reddit_username or "").strip().lstrip("/")
+    if uname.lower().startswith("u/"):
+        uname = uname[2:]
+    sets, args = [], []
+    if uname:
+        sets.append("reddit_username=?")
+        args.append(uname)
+    if int(reddit_karma) >= 0:
+        sets.append("reddit_karma=?")
+        args.append(int(reddit_karma))
+    if int(reddit_account_age_days) >= 0:
+        sets.append("reddit_account_age_days=?")
+        args.append(int(reddit_account_age_days))
+    if not sets:
+        return _err("没有任何要更新的字段", "pass reddit_username / reddit_karma / "
+                                           "reddit_account_age_days")
+    args.append(key)
+    try:
+        conn.execute("UPDATE api_keys SET " + ", ".join(sets) + " WHERE api_key=?", tuple(args))
+        conn.commit()
+    except Exception as e:  # noqa: BLE001
+        return _err(f"保存失败: {type(e).__name__}", "retry later")
+    from vibedollar_v2.pipeline import outreach_advice as _oa
+    p = _oa.account_profile(key)
+    return {"ok": True, "profile": {"reddit_username": p.get("reddit_username"),
+                                    "reddit_karma": p.get("reddit_karma"),
+                                    "reddit_account_age_days": p.get("reddit_account_age_days")},
+            "note": "已保存。之后我们每 6 小时按这个用户名增量发现你的触达, "
+                    "并在 T+24h/72h/7d 复查存活。"}
 
 
 @mcp.tool()

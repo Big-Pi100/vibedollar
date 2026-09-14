@@ -143,6 +143,12 @@ window.VibeLangTexts = {
   'out.gateHead': { zh: "拦阻项", en: "Blockers" },
   'out.evidence': { zh: "证据分层：检索到 ≠ 有互动 ≠ 有结果（分开记）", en: "Evidence layers: retrieved ≠ engaged ≠ outcome (kept apart)" },
   'out.noAuto': { zh: "逐条人工确认：草稿只在你的账号里发送，我们不代发、不群发。", en: "Per-item human gate: drafts are sent only from your account — no auto-posting, no bulk DMs." },
+  'out.sent': { zh: "我已发送", en: "I posted it" },
+  'out.sentOk': { zh: "已确认收到你的评论 — 之后 24h/72h/7d 自动复查它还在不在", en: "Found your comment — we'll re-check it at 24h/72h/7d" },
+  'out.sentNo': { zh: "暂时没找到（刚发可能要几分钟进档案）— 我们会继续盯", en: "Not found yet (a fresh comment takes a few minutes to appear) — we'll keep watching" },
+  'out.profile': { zh: "填 Reddit 用户名", en: "Add Reddit username" },
+  'out.profilePh': { zh: "你的 Reddit 用户名（不带 u/）—— 我们只按它确认你自己发的评论", en: "Your Reddit username (no u/ prefix) — we only use it to confirm your own comments" },
+  'out.profileOk': { zh: "已保存 — 之后每 6 小时自动发现你的触达，并在 24h/72h/7d 复查存活", en: "Saved — we'll discover your outreach every 6 hours and re-check survival at 24h/72h/7d" },
   'out.draftLang': { zh: "英文草稿（Reddit 上就用英文回）", en: "English draft (reply in English on Reddit)" },
   // ── 判定理由 (服务端只回 code + 参数; 这里给 zh/en 两份 —— R14) ──
   'out.r.thread_removed': { zh: "这条帖/评论已被移除 —— 回在这里没人看得到", en: "This post/comment was removed — nobody will see a reply here" },
