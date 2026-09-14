@@ -1317,12 +1317,24 @@ column_default 去掉 '::text' → 去外层引号 → 反转义(''→') → 若
   `''''::text`（污染空串）→ 还原成空串；`'''active'''::text`（污染字面量）→ 还原成 `active`。
 - **线上不变量**：查 `information_schema` 断言"污染形态的列数 = 0"。
 
-### 18.3 残留（未逐处改写的 INSERT，已由守卫覆盖）
+### 18.3 残留 —— **已收尾**（owner 2026-09-14 "要"）
 
 `sub_pull`（sub_monitor / sub_pull_state）、`feedback` 与 `sub_system`（sub_feedback）、
 `word_pool` 与 `mcp_server` 的 product_keywords、`mcp_server` 的 product_subs / api_keys ——
-这些路径的省略列**全部落在自愈守卫的覆盖范围内**（污染不可能复发），只是尚未逐处显式化；
-后续顺手补即可，**不影响正确性**。
+已逐处显式化完毕（共 **6 处**补齐）：`api_keys.last_active_at`、`product_keywords.removed_at`（3 处）、
+`sub_feedback.top_kws`、`sub_feedback.status`。其余 INSERT 经枚举确认**本就显式写了**这些列。
+
+**新增门禁工具** `_tools/enum_explicit_columns.py`：正则枚举所有 `INSERT ... INTO <表> (...)`，
+按表核对"曾被污染的列"是否在列清单里：
+
+```bash
+python _tools/enum_explicit_columns.py          # 打印工作清单 + 每处源码原文
+python _tools/enum_explicit_columns.py --check  # 有遗漏则退出码 1 (可当回归门禁)
+# 现状: 共 10 处 INSERT 涉及这些表; 仍需显式化 0 处 ✅
+```
+
+（写它时踩了个小坑并修掉了：SQL 由多段 Python 字符串拼接，列名会被拼进 `"` 与空白 ——
+归一化时必须把引号一起去掉，否则 `"sys_verdict` 会被误判成缺列；另外要跳过被注释掉的代码块。）
 
 ## 19. 决策留痕：**不做**"待触达邮件催办"（owner 2026-09-14）
 
