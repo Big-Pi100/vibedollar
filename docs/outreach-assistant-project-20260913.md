@@ -1168,3 +1168,25 @@ marketresearch 24%          seo 20%         entrepreneur 17%
 2. **我又用 PowerShell 文本 cmdlet 重写了 UTF-8 的 `app.html`**（`-replace`/`Set-Content`），
    直接把它写成 GBK → 检查器报 `UnicodeDecodeError`。已 `git checkout` 回滚并用 edit 工具重做。
    —— **owner 那条"绝不用 pwsh 文本 cmdlet 过 UTF-8"是对的，这次代价是一次回滚。**
+
+### 16.4 合并进「相关线索」（owner：*"Outreach 应该合并到 Related，而不是独立页面"*）
+
+**已按此重构**：撤掉独立「触达」tab，把建议**内嵌**进相关线索卡片。
+
+- `site/js/app.js` / `app.html` **回退到 P2 之前的干净状态**（避免留下死代码），再重新内嵌 ——
+  净 **−98 行**（+123 / −221）；`wbTabOutreach` / `outreach-pane` / `WB_TABS` 等接线全部移除。
+- 卡片内位置：正文之后、动作行之前插 **结论 + 为什么 + ≤18 词草稿**；
+  `[复制草稿][换一条]`（未取建议时为 `[看建议]`）放进卡片**既有** `.card-acts` 的右侧 `nav` 组
+  —— **动作行仍然只有一行**（R2）。
+- 视觉零新增：复用 `.lead-top / .mi / .lead-body / .pend-why / .act`，一个新组件都没加。
+- 数据源与绑定不变：`state.deliveredHist` + `vibe_outreach_advice`；首屏前 3 条自动取建议，
+  其余保持「看建议」懒加载；`bindRelAdvice(pane)` 在既有绑定之后调用。
+- `rel.sub` 文案改为明说"每条都带触达建议：能不能回、为什么、≤18 词草稿"。
+
+**线上实拍验收**（EN 模式，`_tools/out/shot-related-advice.png`）：
+无独立 tab ✅ / 6 张卡 / 前 3 张带建议 / **动作行单行**（Mark validation·contacted·invalid ‖ Copy draft·Another·Details·Open on Reddit）/
+三张卡草稿各不相同 ✅ / **中文残留 0** ✅ / 零 JS 错误 ✅。
+
+**顺带发现（非本次改动引入，待你定）**：相关线索卡片的 sub 标签渲染成 **`r/r/technicalwriting`**
+（代码是 `'r/' + d.subreddit`，而接口返回的 `subreddit` 已带 `r/` 前缀）—— 这是 P2 之前就有的，
+要改的话是一行的事。
