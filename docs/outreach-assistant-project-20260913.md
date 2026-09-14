@@ -1336,6 +1336,35 @@ python _tools/enum_explicit_columns.py --check  # 有遗漏则退出码 1 (可�
 （写它时踩了个小坑并修掉了：SQL 由多段 Python 字符串拼接，列名会被拼进 `"` 与空白 ——
 归一化时必须把引号一起去掉，否则 `"sys_verdict` 会被误判成缺列；另外要跳过被注释掉的代码块。）
 
+### 18.4 遗留重复文件已归档（owner 2026-09-14"归档"）
+
+**怎么发现的**：本地枚举器报"10 处 / 0 缺口"，线上却报"15 处 / 4 缺口" —— 差额落在
+**服务器上有、仓库里没有的 4 个 9/5 架构清理残余副本**：
+
+```
+vibedollar_v2/pipeline/mcp_server.py   (8/25, 51KB)  ← 与真模块同名的**旧副本**
+vibedollar_v2/pipeline/pdm_r13.py      (8/25)
+vibedollar_v2/v3s_r15.py / v3s_r16.py  (8/26)
+```
+
+**为什么是隐患**：`vibedollar_v2/pipeline/mcp_server.py` 是一份**未打补丁的旧 mcp_server**
+（既没有 §13.12 的显式列，也没有自愈守卫）—— 谁要是少写一层路径
+（`from vibedollar_v2.pipeline import mcp_server`）就会加载到它。
+
+**处置**：确认**零引用**（全库 grep 无引用文件；systemd `ExecStart` 用的是
+`vibedollar_v2/mcp_server.py` 与 `vibedollar_v2.v3_scheduler`）→ **移动而非删除**到
+`backup/legacy_20260914/`，双端 md5 逐一核对：
+
+```
+mcp_server.py  dd75e0aff0a3c71e55ee3c597c6ec77d   ← 归档副本 md5 == 原文件 md5
+pdm_r13.py     24d0e023af22ea5ba451af53e32fdc21
+v3s_r15.py     e3be5a44635132d53eb22f508ca8b890
+v3s_r16.py     b3fe02a10636bac8c226f441483e4726
+```
+
+顺带清掉对应 `__pycache__/*.pyc`；活树复核 4 个文件均已移出；服务 active。
+**线上枚举：15 处/4 缺口 → 11 处/0 缺口** ✅（0 缺口 = 显式化覆盖完整）。
+
 ## 19. 决策留痕：**不做**"待触达邮件催办"（owner 2026-09-14）
 
 > owner：*"邮件不用改，如果用户一直都领取线索，没有理由不触达"*
