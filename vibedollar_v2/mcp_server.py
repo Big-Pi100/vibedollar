@@ -3430,8 +3430,13 @@ def vibe_outreach_profile(
         sets.append("reddit_account_age_days=?")
         args.append(int(reddit_account_age_days))
     if not sets:
-        return _err("没有任何要更新的字段", "pass reddit_username / reddit_karma / "
-                                           "reddit_account_age_days")
+        # 只读模式: 不传任何字段 = 读当前档案 (app 侧栏"个人信息"用它回显)
+        from vibedollar_v2.pipeline import outreach_advice as _oa2
+        p0 = _oa2.account_profile(key)
+        return {"ok": True, "profile": {"reddit_username": p0.get("reddit_username"),
+                                        "reddit_karma": p0.get("reddit_karma"),
+                                        "reddit_account_age_days":
+                                            p0.get("reddit_account_age_days")}}
     args.append(key)
     try:
         conn.execute("UPDATE api_keys SET " + ", ".join(sets) + " WHERE api_key=?", tuple(args))

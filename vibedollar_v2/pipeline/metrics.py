@@ -230,7 +230,9 @@ def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
             cond += " AND sub_id=?"
             params.append(sub_id)
         rows = conn.execute(
-            "SELECT id, url, title, subreddit, ts, outcome FROM delivered_log "
+            "SELECT id, url, title, subreddit, ts, outcome, "
+            "outreach_comment_id, outreach_state, outreach_checked_at, outreach_posted_at "
+            "FROM delivered_log "
             + cond + " ORDER BY id DESC LIMIT ? OFFSET ?",
             params + [limit, offset]).fetchall()
         # 2026-09-06 (前端徽章 96→44 闪现根因): total 原不带 sub_id 过滤 —
@@ -241,7 +243,13 @@ def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
             "SELECT COUNT(*) FROM delivered_log " + cond, params).fetchone()[0]
         return {"delivered": [
             {"id": r[0], "url": r[1], "title": r[2], "subreddit": r[3],
-             "delivered_at": r[4], "outcome": r[5] or None}
+             "delivered_at": r[4], "outcome": r[5] or None,
+             # P2b 2026-09-14: 触达状态给前端渲染「待触达 / 已回复(存活·被删·自删)」,
+             # 以及统计"还有几条没触达" —— 不再需要用户点「我已发送」。
+             "outreach_comment_id": r[6] or None,
+             "outreach_state": r[7] or None,
+             "outreach_checked_at": (str(r[8]) if r[8] else None),
+             "outreach_posted_at": (str(r[9]) if r[9] else None)}
             for r in rows], "total": total}
     finally:
         conn.close()

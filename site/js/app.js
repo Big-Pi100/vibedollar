@@ -189,6 +189,114 @@
       try { okBtn.focus(); } catch (e) {}
     });
   }
+  // ── 个人信息: Reddit 账号 (P2b 2026-09-14) ─────────────────────────────
+  // owner: "输入换成 app 对话框 —— 放在左侧栏, 全局只用设置一次; 不用「我已发送」按钮,
+  //         评分后自动监控; 没触达就提醒待触达, 已回复就监控(存活)。"
+  // 复用与 confirmDialog **同一套 DOM/样式** (#dlgWrap/#dlgTitle/#dlgBody/#dlgOk/#dlgCancel),
+  // 只是 body 里放三个输入 —— 视觉与既有确认框完全一致。
+  var PROFILE = { username: '', karma: null, age: null };
+  var PROFILE_BOUND = false;
+  var PROFILE_LOADED = false;
+
+  function profileDialog(cur) {
+    cur = cur || {};
+    return new Promise(function (resolve) {
+      var wrap = $('dlgWrap'), titleEl = $('dlgTitle'), bodyEl = $('dlgBody');
+      var okBtn = $('dlgOk'), cancelBtn = $('dlgCancel');
+      if (!wrap || !bodyEl || !okBtn || !cancelBtn) { resolve(null); return; }
+      var prevFocus = document.activeElement;
+      titleEl.textContent = T('prof.dlgTitle');
+      bodyEl.innerHTML =
+        '<div class="row u-margin-top-8px"><input type="text" id="profUser"' +
+        ' class="u-max-width-320px" placeholder="' + esc(T('prof.userPh')) + '"></div>' +
+        '<div class="row u-margin-top-8px"><input type="number" id="profKarma" min="0"' +
+        ' class="u-max-width-320px" placeholder="' + esc(T('prof.karmaPh')) + '"></div>' +
+        '<div class="row u-margin-top-8px"><input type="number" id="profAge" min="0"' +
+        ' class="u-max-width-320px" placeholder="' + esc(T('prof.agePh')) + '"></div>' +
+        '<div class="mi u-margin-top-8px">' + esc(T('prof.note')) + '</div>';
+      var u = $('profUser'), k = $('profKarma'), a = $('profAge');
+      if (u && cur.username) u.value = cur.username;
+      if (k && cur.karma != null) k.value = cur.karma;
+      if (a && cur.age != null) a.value = cur.age;
+      okBtn.textContent = T('prof.save');
+      cancelBtn.textContent = T('dlg.cancel');
+      okBtn.className = 'btn';
+      wrap.hidden = false;
+      wrap.classList.add('on');
+      var done = function (val) {
+        wrap.classList.remove('on');
+        wrap.hidden = true;
+        okBtn.removeEventListener('click', onOk);
+        cancelBtn.removeEventListener('click', onCancel);
+        wrap.removeEventListener('click', onWrap);
+        document.removeEventListener('keydown', onKey);
+        if (prevFocus && document.contains(prevFocus)) { try { prevFocus.focus(); } catch (e) {} }
+        resolve(val);
+      };
+      var onOk = function () {
+        done({
+          reddit_username: u ? String(u.value || '').trim() : '',
+          reddit_karma: k && k.value !== '' ? Number(k.value) : -1,
+          reddit_account_age_days: a && a.value !== '' ? Number(a.value) : -1,
+        });
+      };
+      var onCancel = function () { done(null); };
+      var onWrap = function (e) { if (e.target === wrap) done(null); };
+      var onKey = function (e) {
+        if (e.key === 'Escape') { e.preventDefault(); done(null); }
+      };
+      okBtn.addEventListener('click', onOk);
+      cancelBtn.addEventListener('click', onCancel);
+      wrap.addEventListener('click', onWrap);
+      document.addEventListener('keydown', onKey);
+      try { if (u) u.focus(); } catch (e) {}
+    });
+  }
+
+  function renderProfileRow() {
+    if (!PROFILE_BOUND) { PROFILE_BOUND = true; bindProfileRow(); }
+    var el = $('sideProfileMeta');
+    if (!el) return;
+    var show = function () {
+      el.textContent = PROFILE.username
+        ? '@' + PROFILE.username + (PROFILE.karma != null ? ' · karma ' + PROFILE.karma : '')
+        : T('prof.unset');
+    };
+    if (PROFILE_LOADED) { show(); return; }      // 只取一次 (语言切换/统计刷新不重复往返)
+    if (!state.apiKey) { el.textContent = T('prof.unset'); return; }
+    call('vibe_outreach_profile', {}).then(function (r) {
+      var p = (r && r.profile) || {};
+      PROFILE.username = p.reddit_username || '';
+      PROFILE.karma = p.reddit_karma;
+      PROFILE.age = p.reddit_account_age_days;
+      PROFILE_LOADED = true;
+      show();
+    }).catch(function () { el.textContent = T('prof.unset'); });
+  }
+
+  function bindProfileRow() {
+    var b = $('sideProfile');
+    if (!b) return;
+    b.addEventListener('click', function () {
+      profileDialog(PROFILE).then(function (vals) {
+        if (!vals) return;
+        call('vibe_outreach_profile', vals).then(function (r) {
+          if (r && r.ok) {
+            PROFILE = { username: (r.profile || {}).reddit_username || '',
+                        karma: (r.profile || {}).reddit_karma,
+                        age: (r.profile || {}).reddit_account_age_days };
+            OUT_ADV = {};                       // 让建议重新取 (L4 状态变了)
+            toast(T('prof.saved'));
+            renderProfileRow();
+            if (wbTab === 'related') renderRelatedPane();
+          } else {
+            toast((r && r.error) || T('common.error'), 'err');
+          }
+        }).catch(function () { toast(T('common.error'), 'err'); });
+      });
+    });
+  }
+
   function busy(btn, on, text) {
     if (!btn) return;
     // 2026-09-12: 复合控件 (按钮内部有元素子节点, 如邮件开关 .sw 的 track/knob/state)
@@ -418,6 +526,7 @@
       '<div class="side-stat"><div class="lbl">' + esc(T('top.quota')) + '</div><div class="val">' + esc(qUsed) + '/' + esc(qLimit) + '</div></div>' +
       '<div class="side-stat"><div class="lbl">' + esc(T('top.daily')) + '</div><div class="val">' + esc(dayUsed) + '/' + esc(dayCap) + '</div></div>';
     renderNotify();
+    renderProfileRow();   // P2b: 侧栏 Reddit 账号回显
   }
 
   // 邮件提醒开关 (2026-09-12 owner): 状态来自 vibe_balance.notify_leads
@@ -2727,28 +2836,26 @@
     return h;
   }
   // 建议的动作 —— 放进卡片**既有**的 .card-acts 右侧 nav 组 (动作行只有一行, R2)
+  // 触达状态 chip (owner: 没触达就提醒待触达; 已回复就显示存活状态)
+  function outChipHtml(d) {
+    var cid = d.outreach_comment_id, st = d.outreach_state;
+    var key = 'out.chipPending';
+    if (st === 'alive') key = 'out.chipAlive';
+    else if (st === 'removed') key = 'out.chipRemoved';
+    else if (st === 'self_deleted') key = 'out.chipSelf';
+    else if (cid) key = 'out.chipUnknown';
+    return '<span class="mi meta-kw">' + esc(T(key)) + '</span>';
+  }
   function outAdviceActsHtml(l) {
     var adv = OUT_ADV[l.id];
     if (!adv) {
       return '<button class="act quiet" data-out-advice="' + l.id + '">' +
         esc(T('out.get')) + '</button>';
     }
-    var h = '';
     var d = (adv.drafts || [])[OUT_VAR[l.id] || 0];
-    if (d) {
-      h += '<button class="act quiet" data-out-copy="' + l.id + '">' + esc(T('out.copy')) + '</button>' +
-        '<button class="act quiet" data-out-more="' + l.id + '">' + esc(T('out.more')) + '</button>';
-    }
-    // P2b: 点过「我已发送」→ 立刻替用户确认并起 T+24h/72h/7d 存活复查
-    if (!OUT_SENT[l.id]) {
-      h += '<button class="act quiet" data-out-sent="' + l.id + '">' + esc(T('out.sent')) + '</button>';
-    }
-    // L4 未填 → 直接在这里补 (监控的唯一前提)
-    var l4 = (adv.layers && adv.layers.L4_account) || {};
-    if (!l4.filled) {
-      h += '<button class="act quiet" data-out-profile="1">' + esc(T('out.profile')) + '</button>';
-    }
-    return h;
+    if (!d) return '';
+    return '<button class="act quiet" data-out-copy="' + l.id + '">' + esc(T('out.copy')) + '</button>' +
+      '<button class="act quiet" data-out-more="' + l.id + '">' + esc(T('out.more')) + '</button>';
   }
   function bindRelAdvice(pane) {
     var i;
@@ -2775,34 +2882,6 @@
         var id = this.getAttribute('data-out-advice');
         OUT_BUSY[id] = false;
         outFetchAdvice(id);
-      });
-    }
-    // 「我已发送」→ 立刻确认 + 起存活时钟 (P2b)
-    var sn = pane.querySelectorAll('[data-out-sent]');
-    for (i = 0; i < sn.length; i++) {
-      sn[i].addEventListener('click', function () {
-        var id = this.getAttribute('data-out-sent');
-        this.disabled = true;
-        call('vibe_outreach_sent', { lead_id: Number(id) }).then(function (r) {
-          OUT_SENT[id] = true;
-          if (r && r.ok && r.found) toast(T('out.sentOk'));
-          else if (r && r.ok) toast(T('out.sentNo'));
-          else toast((r && r.error) || T('common.error'), 'err');
-          renderRelatedPane();
-        }).catch(function () { toast(T('common.error'), 'err'); renderRelatedPane(); });
-      });
-    }
-    // L4 补用户名 (监控前提) → 保存后清缓存让建议重新取 (会显示"账号已填")
-    var pf = pane.querySelectorAll('[data-out-profile]');
-    for (i = 0; i < pf.length; i++) {
-      pf[i].addEventListener('click', function () {
-        var u = window.prompt(T('out.profilePh'), '');
-        if (!u || !String(u).trim()) return;
-        call('vibe_outreach_profile', { reddit_username: String(u).trim() }).then(function (r) {
-          if (r && r.ok) { OUT_ADV = {}; toast(T('out.profileOk')); }
-          else toast((r && r.error) || T('common.error'), 'err');
-          renderRelatedPane();
-        }).catch(function () { toast(T('common.error'), 'err'); });
       });
     }
     // 首屏: 前 N 条自动取建议 (其余保持"看建议")
@@ -2858,6 +2937,9 @@
     ];
     // 2026-09-12 P2: 头部统一 (标题 + 说明 + 服务端/本会话同步 + 刷新)
     var hd = paneHd(T('rel.title'), T('rel.sub'),
+      '<span class="sync">' + esc(T('rel.pendingN', { n: all.filter(function (d) {
+        return !d.outreach_comment_id || !d.outreach_state || d.outreach_state === 'unknown';
+      }).length })) + '</span>' +
       syncHint((state.curStats && state.curStats.delivered) || 0, all.length, 'rel-refresh'));
     var bar = hd + '<div class="flt" id="relFlt">' + chips.map(function (c) {
       return '<button class="flt-btn' + (flt === c[0] ? ' on' : '') + '" data-f="' + c[0] + '">' +
@@ -2901,6 +2983,7 @@
         '<div class="lead-main">' +
         '<div class="lead-top">' +
         '<span class="lead-sub">' + subLabel(d.subreddit) + '</span>' +
+        outChipHtml(d) +
         (ocTag ? '<span class="u-margin-left-auto">' + ocTag + '</span>' : '') +
         '</div>' +
         '<div class="lt" data-id="' + d.id + '" title="' + esc(d.title || '') + '">' + esc(d.title || '(untitled)') + '</div>' +
