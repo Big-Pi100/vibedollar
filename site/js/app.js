@@ -3090,7 +3090,7 @@
         return '<div class="lead" data-id="' + l.id + '">' +
           '<div class="lead-main">' +
           '<div class="lead-top">' +
-          '<span class="lead-sub">r/' + esc(l.subreddit || '?') + '</span>' +
+          '<span class="lead-sub">' + subLabel(l.subreddit) + '</span>' +
           '<span class="lead-raw u-margin-left-auto">✗ ' + esc(T('lead.irrelevant')) + ' · ' + l.score + '</span>' +
           '</div>' +
           '<div class="lt" data-id="' + l.id + '" title="' + esc(l.title || '') + '">' + esc(l.title || '(untitled)') + '</div>' +
