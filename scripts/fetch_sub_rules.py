@@ -133,6 +133,23 @@ def main() -> int:
                                                           nm.lower()))
                 got += 1
                 rules_n += len(payload["raw"])
+            # 阳性/阴性都落库 (2026-09-14 实测): 请求成功但**没返回**的 sub = 归档里没有规则。
+            # 不记下来的话它们永远 `rules_json IS NULL` → ① 每次增量重复请求 ② 覆盖率永远
+            # 卡在 88%, 分不清"真没有"还是"还没拉"。阴性行写 `raw: []` + `missing: true`
+            # (+ fetched_at), 读侧据此区分"有规则 / 确认无规则", 并按 TTL 到期再试。
+            returned = {(item.get("subreddit") or item.get("display_name") or "").strip().lower()
+                        for item in data}
+            miss = [n for n in names if n.lower() not in returned]
+            for n in miss:
+                payload = {"schema_version": 1, "source": "rules_api", "fetched_at": now,
+                           "rules_url": f"https://www.reddit.com/r/{n}/about/rules/",
+                           "raw": [], "missing": True}
+                c.execute("UPDATE sub_catalog SET rules_json=?::jsonb, "
+                          "rules_source='rules_api', rules_fetched_at=now() "
+                          "WHERE lower(display_name)=?",
+                          (json.dumps(payload, ensure_ascii=False), n.lower()))
+            if miss:
+                print("    (阴性缓存: %d 个请求了但归档无规则)" % len(miss))
             c.commit()
             batches += 1
             print("  批次 %d: %d 个 → 累计 %d sub / %d 条规则"
