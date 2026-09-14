@@ -28,6 +28,18 @@ const cardsIn = (id) => `document.querySelectorAll('#${id} .pend-row').length`;
 
   await page.goto(URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForTimeout(2000);
+  // 语言: APP_LANG=en → 点顶部语言开关里的 EN (证明英文界面下不再中英混杂)
+  const LANG = (process.env.APP_LANG || '').toLowerCase();
+  if (LANG) {
+    await page.evaluate((want) => {
+      const sw = document.getElementById('langSwitch');
+      const btns = sw ? Array.from(sw.querySelectorAll('button,a,span')) : [];
+      const hit = btns.find((b) => b.textContent.trim().toLowerCase() === want);
+      if (hit) hit.click();
+    }, LANG);
+    await page.waitForTimeout(1200);
+    console.log('lang switched to:', LANG);
+  }
   await page.fill('#auth-key', KEY);
   await page.click('#auth-submit');
   await page.waitForTimeout(7000);
@@ -70,6 +82,11 @@ const cardsIn = (id) => `document.querySelectorAll('#${id} .pend-row').length`;
       结论徽标: Array.from(p ? p.querySelectorAll('.pend-kwt') : []).map((e) => e.textContent.trim()),
       动作按钮: Array.from(p ? p.querySelectorAll('.card-acts .act') : []).map((e) => e.textContent.trim()),
       首卡全文: txt(rows[0]),
+      各卡草稿: rows.slice(0, 4).map((r) => {
+        const b = Array.from(r.querySelectorAll('.pend-body b'))
+          .find((x) => /draft|草稿/i.test(x.textContent));
+        return b ? b.parentNode.textContent.replace(/\s+/g, ' ').trim().slice(0, 130) : '';
+      }),
       空态: txt(p && p.querySelector('.empty')),
       页脚: txt(p && p.querySelector('.pane-hd:last-child')),
     };

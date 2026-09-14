@@ -3386,11 +3386,18 @@ def vibe_outreach_advice(
     返回**一个结论** + 四层明细 (用户不需要理解四层模型):
 
       verdict / verdict_zh   → can_reply 可以回 | careful 谨慎回 | dont_reply 别回
-      blockers[]             → 一票否决项 (帖子已删/已锁/已归档/已被别的客户拿到/社区限制评论)
-      reasons[]              → 需要知道但不否决的 (评论移除率偏高 / 账号 karma 偏低 / 版主公告帖)
-      unknowns[]             → **数据缺口** (该 sub 还没抽样 / L2 缓存过期 / 账号未填)
-      drafts[]               → ≤18 词价值优先草稿 (2 形态: 帖下评论 / 评论下回复), 每个带 why
-      draft_form             → post | comment (有 comment_id 就是回评论)
+      blockers[]             → 一票否决项: thread_removed / thread_locked / thread_archived /
+                               dup_delivered / restrict_commenting
+      reasons[]              → 不否决但要知道: c_rate_hard{c_rate} / c_rate_care{rate} /
+                               flair_required / karma_low{karma} / over18 / mod_post / l3_failed{failed}
+      unknowns[]             → **数据缺口**: l1_missing / l1_rate_missing / l1_low_sample /
+                               l2_stale{at} / l4_missing
+      ↑ 三者都是 **稳定 code + 参数** (如 `{"code":"c_rate_care","rate":19}`), **不含散文** ——
+        面向界面的调用方按语言渲染 (仓库 R14: 服务端文案按语言取), agent 直接读 code 即可;
+        完整清单见 `outreach_advice.CODES`
+      drafts[]               → ≤18 词价值优先英文草稿 (Reddit 上回帖就是英文), 每个带 why;
+                               draft_start 是建议默认展示的那一条 (按线索轮转)
+      draft_form             → post (帖下评论) | comment (评论下回复)
       layers                 → L1 sub 背景 / L2 这一条 / L3 草稿自检 / L4 账号
       evidence_level         → 证据分层 (检索到 ≠ 有互动 ≠ 有结果, 分开记)
 

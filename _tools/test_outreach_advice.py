@@ -98,8 +98,8 @@ def test_verdict_matrix():
     l1h = dict(clean_l1)
     l1h["comment_removal_rate"] = 0.5
     v = oa.build_verdict(l1h, clean_l2, l3ok, l4ok)
-    ck(v["verdict"] == oa.V_CARE and any("50%" in r for r in v["reasons"]),
-       "移除率 50% → 谨慎回 + 说明 (不否决)")
+    ck(v["verdict"] == oa.V_CARE and any(r["code"] == "c_rate_hard" for r in v["reasons"]),
+       "移除率 50% → 谨慎回 + c_rate_hard (不否决)")
 
     v = oa.build_verdict(None, clean_l2, l3ok, l4ok)
     ck(v["verdict"] == oa.V_CARE and v["unknowns"], "**无 sub 数据 → 谨慎回 + unknowns** (不编造)")
@@ -107,19 +107,60 @@ def test_verdict_matrix():
     l2s = dict(clean_l2)
     l2s["stale"] = True
     v = oa.build_verdict(clean_l1, l2s, l3ok, l4ok)
-    ck(v["verdict"] == oa.V_CARE and v["unknowns"], "L2 缓存过期 → 谨慎回 + 提示现查")
+    ck(v["verdict"] == oa.V_CARE and any(u["code"] == "l2_stale" for u in v["unknowns"]),
+       "L2 缓存过期 → 谨慎回 + l2_stale")
 
     v = oa.build_verdict(clean_l1, clean_l2, l3ok, {})
-    ck(v["verdict"] == oa.V_CARE and any("账号" in u for u in v["unknowns"]),
-       "账号未填 → 谨慎回 + 提示补")
+    ck(v["verdict"] == oa.V_CARE and any(u["code"] == "l4_missing" for u in v["unknowns"]),
+       "账号未填 → 谨慎回 + l4_missing")
 
     v = oa.build_verdict(clean_l1, clean_l2, l3ok,
                          {"reddit_username": "x", "reddit_karma": 3})
-    ck(v["verdict"] == oa.V_CARE and any("karma" in r for r in v["reasons"]),
-       "karma 3 → 谨慎回 + 说明")
+    ck(v["verdict"] == oa.V_CARE and any(r["code"] == "karma_low" for r in v["reasons"]),
+       "karma 3 → 谨慎回 + karma_low")
 
     v = oa.build_verdict(clean_l1, clean_l2, {"pass": False, "failed": ["no_pitch"]}, l4ok)
-    ck(v["verdict"] == oa.V_CARE and any("自检" in r for r in v["reasons"]), "草稿不过检 → 谨慎回")
+    ck(v["verdict"] == oa.V_CARE and any(r["code"] == "l3_failed" for r in v["reasons"]),
+       "草稿不过检 → 谨慎回 + l3_failed")
+
+    # 服务端只回 code + 参数 (R14): 断言文案里没有中文散文
+    import json as _json
+    blob = _json.dumps(oa.build_verdict(None, clean_l2, l3ok, None), ensure_ascii=False)
+    ck(not any('\u4e00' <= ch <= '\u9fff' for ch in blob),
+       "判定结果里**不含中文散文** (只回 code+参数 —— 否则英文界面中英混杂)")
+
+
+def test_codes_and_variants():
+    print("== 草稿变体 + code <-> i18n 契约 ==")
+    texts = 0
+    for form in ("post", "comment"):
+        ds = oa.drafts_for(form)
+        ck(len(ds) == oa.DRAFT_VARIANTS, f"{form}: {oa.DRAFT_VARIANTS} 个变体")
+        ck(all(oa.word_count(d["text"]) <= oa.DRAFT_MAX_WORDS for d in ds),
+           f"{form}: 全部 ≤{oa.DRAFT_MAX_WORDS} 词")
+        ck(all(oa.l3_check(d["text"])["pass"] for d in ds), f"{form}: 全部过 L3")
+        ck(all(d.get("why") for d in ds), f"{form}: 每个都带 why")
+        texts += len(ds)
+    uniq = {d["text"] for f in ("post", "comment") for d in oa.drafts_for(f)}
+    ck(len(uniq) == texts, f"{texts} 句**互不相同** (owner: 别每张卡同一句)")
+
+    starts = [oa.draft_start_index(i, oa.DRAFT_VARIANTS) for i in range(3450, 3458)]
+    ck(len(set(starts)) >= 3, f"相邻线索默认草稿不同 → 轮转生效 (starts={starts})")
+
+    import pathlib
+    import re
+    p = pathlib.Path(__file__).resolve().parent.parent / "site" / "js" / "app-texts.js"
+    src = p.read_text(encoding="utf-8")
+    miss = []
+    total = 0
+    for _grp, codes in oa.CODES.items():
+        for code in codes:
+            total += 1
+            pat = (r"'out\.r\." + re.escape(code)
+                   + r"':\s*\{\s*zh:\s*\"[^\"]+\",\s*en:\s*\"[^\"]+\"\s*\}")
+            if not re.search(pat, src):
+                miss.append(code)
+    ck(not miss, f"{total} 个 code 在 app-texts.js 里都有 zh+en (缺: {miss})")
 
 
 def live():
@@ -156,7 +197,8 @@ def live():
 
 
 def main():
-    for t in (test_word_count, test_l3, test_drafts, test_verdict_matrix):
+    for t in (test_word_count, test_l3, test_drafts, test_verdict_matrix,
+              test_codes_and_variants):
         t()
     if "--live" in sys.argv:
         live()

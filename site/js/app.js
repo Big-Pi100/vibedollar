@@ -2665,6 +2665,21 @@
     }
     return null;
   }
+  // 服务端只回 code + 参数 (R14: 服务端文案按语言取) → 这里按语言渲染。
+  // 缺键时回退显示 code 本身, 绝不显示未替换的原始 key。
+  function outWhyLine(o) {
+    var code = (o && o.code) ? String(o.code) : '';
+    if (!code) return '';
+    var vars = {};
+    ['rate', 'karma', 'at', 'failed'].forEach(function (k) {
+      if (o[k] != null) vars[k] = Array.isArray(o[k]) ? o[k].join(', ') : o[k];
+    });
+    // 键名用变量拼 (不直接写在 T(...) 字面量里 —— 否则 UI 约定 R4 会把
+    // "out.r." 当成一个缺键)
+    var key = 'out.r.' + code;
+    var s = T(key, vars);
+    return (s === key) ? code : s;
+  }
   function outCardHtml(l) {
     var adv = OUT_ADV[l.id];
     var oc = outOc(l.outcome);
@@ -2687,17 +2702,17 @@
     if (adv) {
       if (adv.draft_form) {
         h += '<div class="pend-body">' + esc(T('out.draftHint')) + ' · ' +
+          esc(T('out.draftLang')) + ' · ' +
           esc(adv.draft_form === 'comment' ? T('out.formComment') : T('out.formPost')) + '</div>';
       }
-      if ((adv.blockers || []).length) {
-        h += '<div class="pend-why">⚠ ' + esc(T('out.gateHead')) + ': ' +
-          esc(adv.blockers.join(' · ')) + '</div>';
-      }
+      (adv.blockers || []).forEach(function (b) {
+        h += '<div class="pend-why">⚠ ' + esc(outWhyLine(b)) + '</div>';
+      });
       var why = (adv.reasons || []).concat(adv.unknowns || []);
       if (why.length) {
         h += '<div class="pend-body"><b>' + esc(T('out.whyHead')) + '</b></div>';
         why.forEach(function (w) {
-          h += '<div class="pend-body">· ' + esc(w) + '</div>';
+          h += '<div class="pend-body">· ' + esc(outWhyLine(w)) + '</div>';
         });
       }
       var draft = (adv.drafts || [])[OUT_VAR[l.id] || 0];
@@ -2753,7 +2768,11 @@
     renderOutreachPane();
     call('vibe_outreach_advice', { lead_id: Number(id) }).then(function (r) {
       OUT_BUSY[id] = false;
-      if (r && r.ok) OUT_ADV[id] = r;
+      if (r && r.ok) {
+        OUT_ADV[id] = r;
+        // 默认草稿按线索轮转 (服务端给 draft_start) —— 同一屏不会每张卡都是同一句
+        if (OUT_VAR[id] == null) OUT_VAR[id] = r.draft_start || 0;
+      }
       if (wbTab === 'outreach') renderOutreachPane();
     }).catch(function () {
       OUT_BUSY[id] = false;

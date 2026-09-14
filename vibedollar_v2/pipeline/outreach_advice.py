@@ -29,7 +29,7 @@ V_CARE = "careful"        # 谨慎回
 V_NO = "dont_reply"       # 别回
 
 DRAFT_MAX_WORDS = 18
-DRAFT_VARIANTS = 3
+DRAFT_VARIANTS = 6        # 每形态 6 条 (2026-09-14 owner: 别每张卡都是同一句)
 
 # L1 阈值 (评论移除率 —— 主口径; 写在一处便于调)
 C_RATE_CARE = 0.15        # ≥15% → 谨慎
@@ -86,7 +86,11 @@ def l3_check(text: str) -> dict:
             "failed": [c["k"] for c in bad]}
 
 
-# ── 草稿模板 (零 LLM: 2 形态 × 3 变体; 全部预先通过 L3 自检) ────────────────
+# ── 草稿模板 (零 LLM: 2 形态 × 6 变体; 全部预先通过 L3 自检) ─────────────────
+# 2026-09-14 (owner: "所有草稿都是同一句话"): 从 3 条扩到 6 条, 且 **UI 按线索 id
+# 轮转默认变体** (不是每张卡都取 [0]) —— 同一屏不会出现两句一模一样的草稿。
+# 语言: Reddit 上回帖就是英文, 所以草稿是英文; UI 会显式标注"英文草稿", 避免
+# 被当成界面语言错乱 (界面本身的文案全部走 i18n)。
 _DRAFTS = {
     "post": [   # 帖下评论
         {"text": "What does your current setup look like? Happy to share what finally worked for us.",
@@ -95,6 +99,12 @@ _DRAFTS = {
          "why": "只分享经验, 一个字不提自己的产品"},
         {"text": "Been through this. The fix turned out smaller than we expected — want the details?",
          "why": "给价值 + 征求同意, 把主动权交给对方"},
+        {"text": "How are you handling this today? We tried three approaches before one stuck.",
+         "why": "把话题拉回对方的现状, 不急着给答案"},
+        {"text": "Same problem here. What ended up helping you get past it?",
+         "why": "共情 + 把话头交回对方, 不带任何主张"},
+        {"text": "Curious what made you pick that route — we went the other way and learned a lot.",
+         "why": "用好奇接住对方的判断, 不评判"},
     ],
     "comment": [  # 评论下回复评论
         {"text": "Good point. What made you go that way instead of keeping it manual?",
@@ -103,6 +113,12 @@ _DRAFTS = {
          "why": "认同 + 补充经验, 不推销"},
         {"text": "Curious how you measure that? We ran into the same question and settled on a proxy.",
          "why": "用提问把对话接下去"},
+        {"text": "That matches what we saw. Which part gave you the most trouble in practice?",
+         "why": "印证 + 追问细节, 对方最愿意聊这个"},
+        {"text": "Fair. We ended up splitting it in two — what made you keep it whole?",
+         "why": "先认同再给做法, 不否定对方"},
+        {"text": "Interesting — did that hold up once it got real traffic? We had to rethink ours.",
+         "why": "拿真实场景追问, 显得是真在聊"},
     ],
 }
 
@@ -112,70 +128,88 @@ def drafts_for(form: str) -> list[dict]:
     return list(_DRAFTS.get(form) or _DRAFTS["post"])
 
 
+def draft_start_index(lead_id, n: int) -> int:
+    """默认草稿下标 —— 按线索 id 轮转, 保证同一屏不会全是同一句。"""
+    try:
+        return int(lead_id) % max(1, int(n))
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def draft_form_for(lead: dict) -> str:
     """形态判定: 有 comment_id → 回评论('comment'); 否则 → 回帖('post')。"""
     return "comment" if str(lead.get("comment_id") or "").strip() else "post"
 
 
 # ── 判定合成 (L1+L2+L3+L4 → 一个结论) ──────────────────────────────────────
+# **稳定 code**: 服务端只回 code + 参数, 由调用方按语言渲染 (仓库 R14: 服务端文案
+# 按语言取)。前端 `site/js/app-texts.js` 里有 `out.r.<code>` 的 zh/en 两份;
+# 改动任一 code 都等于契约变更, `_tools/test_outreach_advice.py` 会断言两边一致。
+CODES = {
+    "blockers": ["thread_removed", "thread_locked", "thread_archived",
+                 "dup_delivered", "restrict_commenting"],
+    "reasons": ["over18", "mod_post", "c_rate_hard", "c_rate_care", "flair_required",
+                "karma_low", "l3_failed"],
+    "unknowns": ["l2_stale", "l1_missing", "l1_rate_missing", "l1_low_sample",
+                 "l4_missing"],
+}
+
+
 def build_verdict(l1: dict | None, l2: dict, l3: dict | None, l4: dict | None) -> dict:
-    """四层 → {verdict, reasons[], blockers[], unknowns[]}。
+    """四层 → {verdict, blockers[], reasons[], unknowns[]} (**code + 参数, 无散文**)。
 
     顺序即优先级: L2 一票否决 → L1 政策门槛 → L1 移除率 → 数据缺失 → L4 门槛。
     任何"没数据"都**降级**为 谨慎回 并写进 unknowns —— 不许拿未知当安全。
     """
-    reasons: list[str] = []
-    blockers: list[str] = []
-    unknowns: list[str] = []
+    reasons: list[dict] = []
+    blockers: list[dict] = []
+    unknowns: list[dict] = []
 
     # ── L2: 这一条能不能回 (可一票否决) ──
-    if l2.get("stale"):
-        unknowns.append("这一条的存活状态是 %s 查的, 已过 1 天 TTL —— 发前请现查一次"
-                        % (l2.get("checked_at") or "更早"))
     if l2.get("removed"):
-        blockers.append("这条帖/评论**已被移除** —— 回在这里没人看得到")
+        blockers.append({"code": "thread_removed"})
     if l2.get("locked"):
-        blockers.append("这条帖**已锁定** —— 无法新增评论")
+        blockers.append({"code": "thread_locked"})
     if l2.get("archived"):
-        blockers.append("这条帖**已归档** —— 无法新增评论")
+        blockers.append({"code": "thread_archived"})
     if l2.get("dup_delivered"):
-        blockers.append("**已有另一位客户拿到并可能回帖**同一条 —— 避免自家重复触达")
+        blockers.append({"code": "dup_delivered"})
+    if l2.get("stale"):
+        unknowns.append({"code": "l2_stale", "at": l2.get("checked_at") or ""})
     if l2.get("over18"):
-        reasons.append("该帖标记 18+ —— 你的账号设置需允许")
+        reasons.append({"code": "over18"})
     if l2.get("stickied") or l2.get("distinguished"):
-        reasons.append("这是版主/公告帖 —— 在下面回帖推广极易被处理")
+        reasons.append({"code": "mod_post"})
 
     # ── L1: 社区背景 (门槛 + 移除率) ──
     if not l1 or l1.get("known") is False:
-        unknowns.append("该 sub 的安全抽样还没就绪 (后台每 30 轮抽 1 个) —— 没有数据不等于安全")
+        unknowns.append({"code": "l1_missing"})
     else:
         if l1.get("restrict_commenting"):
-            blockers.append("该社区**限制评论**(需已被批准才能发言)")
+            blockers.append({"code": "restrict_commenting"})
         c_rate = l1.get("comment_removal_rate")
         if c_rate is None:
-            unknowns.append("该 sub 的评论移除率暂缺")
+            unknowns.append({"code": "l1_rate_missing"})
         elif c_rate >= C_RATE_HARD:
-            reasons.append("该 sub 评论移除率 **%.0f%%** (很严) —— 建议换一个社区说同一件事"
-                           % (c_rate * 100))
+            reasons.append({"code": "c_rate_hard", "rate": round(c_rate * 100)})
         elif c_rate >= C_RATE_CARE:
-            reasons.append("该 sub 评论移除率 %.0f%% (偏严) —— 措辞再像路人聊技术一点"
-                           % (c_rate * 100))
-        if (l1.get("link_flair_enabled") and not l1.get("restrict_posting")):
-            reasons.append("该社区发帖需选 flair (回帖不需要, 但你迟早会发帖)")
+            reasons.append({"code": "c_rate_care", "rate": round(c_rate * 100)})
+        if l1.get("link_flair_enabled") and not l1.get("restrict_posting"):
+            reasons.append({"code": "flair_required"})
         if l1.get("confidence") == "low":
-            unknowns.append("该 sub 样本量 < 30 —— 移除率只作参考")
+            unknowns.append({"code": "l1_low_sample"})
 
     # ── L3: 内容 (权重最高, 我们能控) ──
     if l3 is not None and not l3.get("pass"):
-        reasons.append("草稿自检未过: " + ", ".join(l3.get("failed") or []))
+        reasons.append({"code": "l3_failed", "failed": l3.get("failed") or []})
 
     # ── L4: 账号 (自填; 缺了只提示) ──
     if not l4 or not l4.get("reddit_username"):
-        unknowns.append("账号信息未填 (用户名/karma/年龄) —— 无法判断门槛, 建议补上")
+        unknowns.append({"code": "l4_missing"})
     else:
         karma = l4.get("reddit_karma")
         if karma is not None and int(karma) < L4_KARMA_WARN:
-            reasons.append("你的账号 karma %s 偏低 —— AutoMod 门槛常拦低 karma 号" % karma)
+            reasons.append({"code": "karma_low", "karma": int(karma)})
 
     if blockers:
         verdict = V_NO
@@ -316,6 +350,8 @@ def advise(api_key: str, delivered_id: int) -> dict:
         "draft_form": form,
         "draft_form_zh": "评论下回复评论" if form == "comment" else "帖下评论",
         "drafts": drafts,
+        # 默认取哪一条: 按线索 id 轮转 —— 同一屏不会每张卡都是同一句
+        "draft_start": draft_start_index(delivered_id, len(drafts)),
         "layers": {
             "L1_sub": l1,
             "L2_thread": l2,
