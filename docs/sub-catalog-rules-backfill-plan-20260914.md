@@ -1,8 +1,14 @@
 # sub 清单补 rules / submit_text 方案（2026-09-14）
 
-> **owner**：*"全量的 sub 清单中好像没有 rules，你看看拉取 sub 清单的时候有没有返回 rules"*
-> **结论**：**接口返了，是我们拉清单时没取**（不是接口限制）。
-> 本文**只出方案，未改任何代码**（owner 2026-09-14："先不动代码，只出一份补数方案给我看"）。
+> **owner（问题一）**：*"全量的 sub 清单中好像没有 rules，你看看拉取 sub 清单的时候有没有返回 rules"*
+> **结论**：**接口返了，是我们拉清单时没取**（不是接口限制）。→ §1–§12（补数方案）
+>
+> **owner（问题二）**：*"触达的分析和建议里边好像没有分析 sub 的 rules"*
+> **结论**：**成立，且是两件事** —— 规则既没进判定/任务书/界面，现有数据里还混着"简介冒充规则"。
+> → **§13（消费侧：规则信号分析设计）**
+>
+> 全文**只出方案，未改任何代码**（owner 2026-09-14："先不动代码，只出一份补数方案给我看" /
+> "先只补设计文档，代码先不动"）。
 
 ---
 
@@ -150,3 +156,161 @@ sub_catalog  23 MB 总 (heap 18MB) / 70,561 行; public_description avg 120 字,
 2. **走哪条次序**：推荐 **B′（96 个, 2–3 分钟）→ A（706 个, 夜间 ~60 分钟）**；也可只做 A。
 3. **A 怎么触发**：手工跑一次，还是一次性 cron（避免占用月度增量的 `--after-latest` 语义）？
 4. **是否要"按规则文本检索"**（需给 `sub_catalog` 加 FTS，属独立工单）？
+
+---
+
+## 13. 消费侧设计：触达建议里的"规则分析"（2026-09-14 owner 追问后补）
+
+> **owner**：*"触达的分析和建议里边好像没有分析 sub 的 rules"* —— **成立，而且是两件事**：
+> ① 规则**既没进判定、也没进草稿任务书、界面上也不显示**；② 现有 `rules_text` 里还混着
+> **"简介冒充规则"**。本节只出设计，**未改代码**（owner："先只补设计文档，代码先不动"）。
+
+### 13.1 现状（线上实测，`delivered_id=3459`）
+
+| 检查点 | 实测 |
+|---|---|
+| `layers.L1_sub.rules_text` | **有**（r/SaaS 79 字；fashionreps **1,005 字**、pcmasterrace 988、3dprinting 924），`rules_url` 也有 |
+| 判定 `reasons / blockers / unknowns` | **无一条来自规则**（只有 `c_rate_care` + `l2_unchecked`/`l4_missing`） |
+| `draft_prompt` 含规则 | **False**（"规则/rules" 与 `rules_text` 片段都不出现） |
+| 代码事实 | `outreach_advice.py` 中 `rules` 关键字**出现 0 次**；`build_verdict` 只看 `comment_removal_rate / restrict_commenting / link_flair_enabled / confidence` |
+
+**具体损失举例**：`r/fashionreps` 规则明写 *"Your account MUST be over 30 days…"* ——
+我们 L4 明明收着用户的账号年龄，却**从不做这个交叉**；`r/3dprinting` 有 *"Use the Stickied
+Purchase Advice Thread"*；`r/askhr` 有 *"No Spam, No Links in posts"*。
+
+### 13.2 数据质量：`rules_text` 131 条的出处拆解
+
+| 类型 | 条数 | 说明 |
+|---|---|---|
+| 真 `submit_text`（发帖须知） | **69** | 可用（avg 347 字，max 1,005，min 30；**24/69 含 URL**，常指向 wiki/规则页） |
+| 简介兜底 + `[public_description]` 前缀 | **43** | 标了出处，合规 |
+| 简介兜底 + **无任何标记** | **19** | ⚠️ **会被当规则读** |
+
+`r/SaaS` 属这 19 条：现场复拉 `submit_text` = **空**，而库存 `rules_text` 与
+`sub_catalog.public_description` **逐字相同**（79 字），无前缀 → 消费方无法分辨。
+
+### 13.3 覆盖缺口（"分析"必须配"补数"）
+
+| 口径 | 有规则 |
+|---|---|
+| `lead_pool` 去重 sub 1,155 | **131（11%）** |
+| **交付过的 sub 96** | **49（51%）** |
+| 目录 `sub_catalog` 70,561 | **0**（无列，见 §1–§2） |
+
+→ 规则分析要见效，必须联动 §5 的 **B′（先补交付过的 96 个）**。
+
+### 13.4 信号设计（在真实语料上量的命中率，不是拍脑袋列词）
+
+只在**69 条真 `submit_text`** 上统计（兜底行不参与设计）：
+
+| code（建议） | 正则要点 | 真规则命中 | 动作 | 实测样例 |
+|---|---|---|---|---|
+| `rule_no_selfpromo` | `self[\s-]?promo` / `no promotion` / `advertis` / `spam` / `solicit` | **17/69（25%）** | `reasons` | `r/askhr`: *"No Spam, No Links in posts"* |
+| `rule_flair_required` | `flair` | **12/69（17%）** | 与现有 `flair_required` 合并 | `r/instructionaldesign`: *"remember to flair your post"* |
+| `rule_no_links` | `no links?` / `link posts?` / `external links?` / `referral` / `affiliate` | 6/69 | `reasons`（与 L3 `no_link` 互证） | `r/askhr` |
+| `rule_no_selling` | `no selling` / `no buying` / `marketplace` / `giveaway` | 4/69 | `reasons` | `r/sales`（要求标注所售产品/目标市场） |
+| `rule_acct_age` | `account (must be\|needs to be\|older)` / `\d+ days? old` / `karma` / `account age` | **3/69** | **× L4 → 可升级 blocker** | `r/weddingplanning`: *"new accounts or users with negative karma are held for mod approval"* |
+| `rule_min_ratio` | `\b10\s?%` / `ten percent` / `9:1` / `self-promotion ratio` | 1/69 | `reasons` | `r/3dprinting`: *"Less than 10% Self Promotion"* |
+| `rule_no_dm` | `no dms?` / `do not dm` / `direct message` / `private message` | 1/69 | `reasons` | `r/techsupport`: *"keep communication public"* |
+| `rule_sticky_thread` | `stick(y\|ied)` / `megathread` / `daily thread` / `pinned` | 2/69 | `unknowns`→提示 | `r/skiing`: *"Make sure there isn't a megathread for your topic"* |
+| `rule_nsfw_18` | `\b18\+` / `nsfw` / `over 18` | 3/69 | `reasons` | `r/pcmasterrace` |
+| `rule_points_to_wiki` | `wiki` / `/about/rules` / `guidelines` | **39/69（57%）** | **只给链接**（文本本身不是规则，是"去看规则"的指引） | `r/flutterdev`: *"see the submission rules in the sidebar"* |
+| `english_only` | — | **0/69** | **不做**（无命中，别加噪声） | — |
+
+**组合覆盖**（决定了"信号能替代多少人工"）：
+
+```
+门槛类(账号/flair/比例/链接) ≥1 → 19/69 = 28%
+软性(自宣/私信/售卖)      ≥1 → 18/69 = 26%
+置顶帖/日常帖             ≥1 →  2/69 =  3%
+```
+
+> **设计铁律（由上面的数字推出来）**：关键词**覆盖不了多数规则** —— 大量规则是"话题范围 / 格式 /
+> 发帖模板"（如 *"Posts must be 3D Printing Related"*），信号命不中。所以：
+> **信号只是提示，规则原文 + 规则页链接必须一起给**，判断权在人（agent 与人）。
+> 绝不能因为"没有信号命中"就说"这个社区没限制"。
+
+另：兜底行（简介）的信号命中率仅 **0–4/62** —— 反向证明**它不是规则**，不能参与判定。
+
+### 13.5 进判定（`outreach_advice.build_verdict`）
+
+- 新增 `reasons` code：`rule_no_selfpromo` / `rule_no_links` / `rule_no_selling` / `rule_min_ratio`
+  / `rule_no_dm` / `rule_nsfw_18` —— 形态 `{"code": "...", "hits": ["<原文片段 ≤120 字>"]}`（**带证据**）。
+- **交叉升级**：`rule_acct_age` × L4 实填值 → 若用户账号年龄 < 规则要求 → **blocker**（`acct_age_block`）；
+  未填 L4 → `unknowns`（`rule_acct_age_unverifiable`），**不猜**。
+- `rule_points_to_wiki` **不产生 reason**，只进 `layers.L1_sub.rules_url` 与卡片链接（避免把
+  "请去看规则"误报成"限制"）。
+- 沿用仓库 R14：服务端只回 **code + 参数/片段**，中文/英文由前端 `app-texts.js` 的 `out.r.*` 渲染。
+  → 每个新 code 必须在 `app-texts.js` 配 zh+en，并由测试钉住（与现有 17 个 code 同一套契约）。
+
+### 13.6 进草稿任务书（`outreach_advice.draft_prompt`）
+
+在【线索】之后、【硬约束】之前插入一段（**仅在有命中时输出**）：
+
+```
+【该社区规则要点 —— 关键词命中, 请自行核对原文】
+- 禁止自我推广/广告 (原文: "No Spam, No Links in posts")   ← 命中片段, 非改写
+- 发帖需选 flair
+- 规则原文/规则页: https://www.reddit.com/r/<sub>/about/rules/   （须自行点开确认）
+```
+
+硬约束增加**动态第 8 条**（现有 7 条之上）：
+
+```
+8. **不要触碰该社区明令禁止的事** —— 上面命中的禁令(如禁自宣/禁链接/禁私信)一律不要出现;
+   若命中"账号年龄/karma 门槛", 先确认自己账号够格再回。
+```
+
+（L3 自检**不必改**：`no_pitch` 已覆盖"禁自宣"、`no_link` 已覆盖"禁链接"；本条的增量是
+**让 agent 知道为什么**，以及让使用者看到社区特有的约束。）
+
+### 13.7 进卡片（`site/js/app.js` 的建议区）
+
+- 显示一行「社区规则」摘要：命中项（i18n 后的短句）+ **出处标签**：
+  `必读须知(版主自写)` / `简介(非规则)` / `无公开规则`；
+- 右侧给 `rules_url` 链接（**人来点**）；
+- 无规则数据时显示 `未知 —— 发前请自行看规则页`（**不写"无限制"**）。
+
+### 13.8 数据出处修复（19 条无标记兜底）
+
+两种处置（推荐前者）：
+
+| 方案 | 动作 |
+|---|---|
+| **A（推荐）** | 给 `sub_safety` 加一列 `rules_source TEXT`（`submit_text` / `public_description` / `none`），回填历史 131 条；**同时**把 19 条无前缀的兜底行补上 `[public_description]` 前缀（或直接把 `rules_text` 置空并把原文留在 `sr_submit_text`=空 + `rules_source=public_description`） |
+| B | 只补前缀，不加列（出处仍只能靠字符串前缀判断，脆弱） |
+
+> 与 §7 的"两列分开存"一致：**出处要显式成字段，不要靠前缀猜**。
+
+### 13.9 与补数联动（§5）
+
+1. **B′（96 个交付过的 sub，~96 请求，2–3 分钟）** → 规则覆盖率 49/96 → 接近 100%；
+2. 再做规则信号分析（本文 §13.5–§13.7）；
+3. **A（706 请求，夜间）** → 目录侧也有 `submit_text`，可将规则命中推广到"发现新 sub"场景。
+
+### 13.10 验收口径（可证伪）
+
+- **命中率复现**：在 69 条真规则上，`rule_no_selfpromo` = **17**、`rule_flair_required` = **12**、
+  `rule_acct_age` = **3**、`rule_points_to_wiki` = **39**（±0；若差异大说明正则被改坏了）；
+- **3 个已知 sub 的期望输出**：
+  `r/3dprinting` → 命中 `rule_min_ratio` + `rule_no_selling`(memes/交易) 且给 `rules_url`；
+  `r/fashionreps` → 命中 `rule_acct_age`（30 天）；
+  `r/SaaS` → **`rules_source=public_description`、`rules_text` 不得作为"规则要点"输出**；
+- **空就是空**：无规则数据的 sub，`reasons` 里**不得出现任何 `rule_*`**，卡片显示"未知"；
+- **不编造**：命中片段必须是 `rules_text` 的**原文子串**（测试断言子串包含关系）；
+- **R14**：新 code 在 `app-texts.js` zh/en 齐备（缺键即测试红）。
+
+### 13.11 诚实边界（必须写进工具文案）
+
+1. 这是**版主自写的发帖须知/简介**，**不是** Reddit 官方 rules 数组（本机 IP 403，P1 已实证）；
+2. 关键词命中**只覆盖少数规则**（实测门槛 28% / 软性 26%）—— **没命中 ≠ 没限制**；
+3. 规则会变、抓取有时间差（`rules_fetched_at` 要显示）；
+4. 最终判断权在人：**发前请点开规则页**（与 §6 红线一致：不代发、逐条人工确认）。
+
+### 13.12 待 owner 决策
+
+1. 是否按 §13.4 的 code 清单实现（其中 `english_only` 实测 0 命中 → **建议不做**）？
+2. `rule_acct_age` × L4 升级为 blocker —— 是否采用（涉及"能不能回"的硬结论）？
+3. §13.8 出处修复走 A（加 `rules_source` 列）还是 B（只补前缀）？
+4. 卡片上规则区的位置与文案（一行摘要 + 链接，还是折叠）？
+
