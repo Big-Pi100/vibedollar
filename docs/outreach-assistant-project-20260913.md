@@ -1131,3 +1131,40 @@ marketresearch 24%          seo 20%         entrepreneur 17%
 1. **L4 账号自填表单**（app 端 `reddit_username/karma/年龄`）—— 列已建（P1），表单属 P2b。
 2. **触达监控**（写 `delivered_log.outreach_*`、按用户名发现触达、24h/72h 存活复查）—— P2b。
 3. **§13.12 第 3 步**：让相关 INSERT 显式写那批曾被默认值污染的列。
+
+## 16. owner 反馈修正记录（2026-09-14 当天）
+
+> owner：*"Outreach 中英文混杂，所有 Draft 都是同一句话，这句话怎么来的？"* —— **两条都成立**，
+> 而且第二条是设计缺陷（不是渲染 bug）。
+
+### 16.1 「这句草稿哪来的」
+
+来自 `outreach_advice._DRAFTS["post"][0]` —— **我写死的模板第一条**；UI 一律取 `drafts[0]`，
+于是每张卡都长一样。修法：
+
+- 每形态 3 → **6 条变体**（共 12 句，互不相同），全部预先通过 L3 自检；
+- 服务端回 `draft_start`（按 `delivered_id` 轮转），前端据此取默认值 → **同一屏不再重复**；
+- 草稿语言显式标注「**英文草稿（Reddit 上就用英文回）**」，避免被当成界面语言错乱。
+
+### 16.2 「中英文混杂」= 我违反了仓库 R14
+
+根因：`blockers/reasons/unknowns` 与草稿的 `why` 原本都是**服务端中文散句** —— 切到英文界面时
+那些句子仍是中文（R14「服务端文案按语言取」防的正是这个）。
+
+修法：**服务端只回稳定 code + 参数**（`{"code":"c_rate_care","rate":19}` / `why_code:"ask_first"`），
+由前端按语言渲染：
+- `outreach_advice.CODES`（17 个）+ `DRAFT_WHY_CODES`（12 个）= 唯一契约清单；
+- `app-texts.js` 每个 code 各配 zh/en；
+- 测试把契约钉住：**判定结果与草稿对象里不得出现任何中文散文** + 每个 code 双语齐备。
+
+**客观验收**（EN 模式实拍）：`中文残留字符数 = 0`、`中文片段 = []`、零 JS 错误。
+（第一轮修完还剩 44 个中文字符，正是草稿 `why` 那批 —— 靠这个"残留字符数"指标才逮到。）
+
+### 16.3 两个过程教训（都记在案）
+
+1. **`--update` 会掩盖"忘记 bump `?v=`"**：我改了 JS 内容后只跑 `asset-versions --update`，
+   校验照样通过，但 Cloudflare 会继续按旧 URL 发旧文件（叠加 §15.4 的预热污染）。
+   **规矩：内容一改就 bump，`--update` 只负责刷新清单。**
+2. **我又用 PowerShell 文本 cmdlet 重写了 UTF-8 的 `app.html`**（`-replace`/`Set-Content`），
+   直接把它写成 GBK → 检查器报 `UnicodeDecodeError`。已 `git checkout` 回滚并用 edit 工具重做。
+   —— **owner 那条"绝不用 pwsh 文本 cmdlet 过 UTF-8"是对的，这次代价是一次回滚。**

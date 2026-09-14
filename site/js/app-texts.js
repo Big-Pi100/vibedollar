@@ -157,6 +157,7 @@ window.VibeLangTexts = {
   'out.r.karma_low': { zh: "你的账号 karma {karma} 偏低 —— AutoMod 门槛常拦低 karma 号", en: "Your karma is {karma} — AutoMod gates often block low-karma accounts" },
   'out.r.l3_failed': { zh: "草稿自检未过：{failed}", en: "Draft self-check failed: {failed}" },
   'out.r.l2_stale': { zh: "这条的存活状态是 {at} 查的，已过 1 天 TTL —— 发前请现查一次", en: "Thread state was checked at {at}, older than the 1-day TTL — re-check before sending" },
+  'out.r.l2_unchecked': { zh: "这条还没做过存活现查 —— 发前请查一次（帖子可能已被删/已锁）", en: "This thread has never been checked — check once before sending (it may be removed or locked)" },
   'out.r.l1_missing': { zh: "该 sub 的安全抽样还没就绪（后台每 30 轮抽 1 个）—— 没有数据不等于安全", en: "No safety sample for this sub yet (we sample one every 30 ticks) — no data is not the same as safe" },
   'out.r.l1_rate_missing': { zh: "该 sub 的评论移除率暂缺", en: "Comment removal rate for this sub is missing" },
   'out.r.l1_low_sample': { zh: "该 sub 样本量 < 30 —— 移除率只作参考", en: "Sample size is under 30 — treat the rate as indicative only" },

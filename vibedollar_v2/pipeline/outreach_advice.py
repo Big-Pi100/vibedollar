@@ -156,8 +156,8 @@ CODES = {
                  "dup_delivered", "restrict_commenting"],
     "reasons": ["over18", "mod_post", "c_rate_hard", "c_rate_care", "flair_required",
                 "karma_low", "l3_failed"],
-    "unknowns": ["l2_stale", "l1_missing", "l1_rate_missing", "l1_low_sample",
-                 "l4_missing"],
+    "unknowns": ["l2_stale", "l2_unchecked", "l1_missing", "l1_rate_missing",
+                 "l1_low_sample", "l4_missing"],
 }
 
 
@@ -181,7 +181,11 @@ def build_verdict(l1: dict | None, l2: dict, l3: dict | None, l4: dict | None) -
     if l2.get("dup_delivered"):
         blockers.append({"code": "dup_delivered"})
     if l2.get("stale"):
-        unknowns.append({"code": "l2_stale", "at": l2.get("checked_at") or ""})
+        # 从没查过 与 查过但过期 分开出码 —— 否则 {at} 为空会渲染成"checked at ,"这种残句
+        if l2.get("checked_at"):
+            unknowns.append({"code": "l2_stale", "at": str(l2.get("checked_at"))})
+        else:
+            unknowns.append({"code": "l2_unchecked"})
     if l2.get("over18"):
         reasons.append({"code": "over18"})
     if l2.get("stickied") or l2.get("distinguished"):

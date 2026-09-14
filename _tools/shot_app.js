@@ -89,6 +89,11 @@ const cardsIn = (id) => `document.querySelectorAll('#${id} .pend-row').length`;
       }),
       空态: txt(p && p.querySelector('.empty')),
       页脚: txt(p && p.querySelector('.pane-hd:last-child')),
+      // EN 模式下的客观检查: 触达面板里还有没有中文字符 (R14 回归)
+      中文残留字符数: p ? (p.textContent.match(/[\u4e00-\u9fff]/g) || []).length : -1,
+      中文片段: p ? Array.from(p.querySelectorAll('.pend-body,.pend-why,.pend-title,.pane-hd'))
+        .map((e) => e.textContent.replace(/\s+/g, ' ').trim())
+        .filter((s) => /[\u4e00-\u9fff]/.test(s)).slice(0, 3) : [],
     };
   });
   console.log(JSON.stringify(info, null, 2));

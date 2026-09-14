@@ -106,9 +106,17 @@ def test_verdict_matrix():
 
     l2s = dict(clean_l2)
     l2s["stale"] = True
+    l2s["checked_at"] = "2026-09-13 10:00:00"
     v = oa.build_verdict(clean_l1, l2s, l3ok, l4ok)
     ck(v["verdict"] == oa.V_CARE and any(u["code"] == "l2_stale" for u in v["unknowns"]),
-       "L2 缓存过期 → 谨慎回 + l2_stale")
+       "L2 查过但过期 → 谨慎回 + l2_stale(带 at)")
+
+    l2n = dict(clean_l2)
+    l2n["stale"] = True
+    l2n["checked_at"] = None
+    v = oa.build_verdict(clean_l1, l2n, l3ok, l4ok)
+    ck(any(u["code"] == "l2_unchecked" for u in v["unknowns"]),
+       "L2 从没查过 → l2_unchecked (不渲染成 'checked at ,' 残句)")
 
     v = oa.build_verdict(clean_l1, clean_l2, l3ok, {})
     ck(v["verdict"] == oa.V_CARE and any(u["code"] == "l4_missing" for u in v["unknowns"]),
