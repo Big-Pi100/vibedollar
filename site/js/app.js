@@ -2800,8 +2800,10 @@
       OUT_BUSY[id] = false;
       if (r && r.ok) {
         OUT_ADV[id] = r;
-        // 默认草稿按线索轮转 (服务端 draft_start) —— 同一屏不会每张卡都是同一句
-        if (OUT_VAR[id] == null) OUT_VAR[id] = r.draft_start || 0;
+        // 默认草稿: agent 那版排第 0 位 (有就用它, OUT_VAR=null); 否则按 draft_start 轮转模板
+        if (OUT_VAR[id] == null && !String(r.outreach_draft || '').trim()) {
+          OUT_VAR[id] = r.draft_start || 0;
+        }
       }
       if (wbTab === 'related') renderRelatedPane();
     }).catch(function () {
@@ -2827,15 +2829,31 @@
     (adv.reasons || []).concat(adv.unknowns || []).forEach(function (w) {
       h += '<div class="mi">· ' + esc(outLine(w)) + '</div>';
     });
-    var d = (adv.drafts || [])[OUT_VAR[l.id] || 0];
+    var d = outDraftOf(l);
     if (d) {
       h += '<p class="lead-body u-margin-top-5px"><b>' + esc(T('out.draft')) + ':</b> ' +
         esc(d.text) + '</p>' +
-        '<div class="mi">' + esc(outDraftWhy(d)) + '</div>';
+        '<div class="mi">' + esc(d.own ? T('out.draftOwn') : outDraftWhy(d)) + '</div>';
     }
     return h;
   }
   // 建议的动作 —— 放进卡片**既有**的 .card-acts 右侧 nav 组 (动作行只有一行, R2)
+  // 当前该显示哪一版草稿: agent 写的那版排第 0 位 (有就用它), 模板排后面备选
+  function outDraftOf(l) {
+    var adv = OUT_ADV[l.id];
+    if (!adv) return null;
+    var own = (adv.outreach_draft || '').trim();
+    var i = OUT_VAR[l.id] == null ? 0 : OUT_VAR[l.id];
+    if (own) {
+      if (i === 0) return { text: own, own: true };
+      return (adv.drafts || [])[i - 1] || null;
+    }
+    return (adv.drafts || [])[i] || null;
+  }
+  function outDraftCount(l) {
+    var adv = OUT_ADV[l.id] || {};
+    return ((adv.outreach_draft || '').trim() ? 1 : 0) + (adv.drafts || []).length;
+  }
   // 触达状态 chip (owner: 没触达就提醒待触达; 已回复就显示存活状态)
   function outChipHtml(d) {
     var cid = d.outreach_comment_id, st = d.outreach_state;
@@ -2852,10 +2870,18 @@
       return '<button class="act quiet" data-out-advice="' + l.id + '">' +
         esc(T('out.get')) + '</button>';
     }
-    var d = (adv.drafts || [])[OUT_VAR[l.id] || 0];
-    if (!d) return '';
-    return '<button class="act quiet" data-out-copy="' + l.id + '">' + esc(T('out.copy')) + '</button>' +
-      '<button class="act quiet" data-out-more="' + l.id + '">' + esc(T('out.more')) + '</button>';
+    var d = outDraftOf(l);
+    var n = outDraftCount(l);
+    var h2 = '';
+    if (d) {
+      h2 += '<button class="act quiet" data-out-copy="' + l.id + '">' + esc(T('out.copy')) +
+        '</button>';
+      if (n > 1) {
+        h2 += '<button class="act quiet" data-out-more="' + l.id + '">' + esc(T('out.more')) +
+          '</button>';
+      }
+    }
+    return h2;
   }
   function bindRelAdvice(pane) {
     var i;
@@ -2863,8 +2889,8 @@
     for (i = 0; i < cp.length; i++) {
       cp[i].addEventListener('click', function () {
         var id = this.getAttribute('data-out-copy');
-        var adv = OUT_ADV[id] || {};
-        var d = (adv.drafts || [])[OUT_VAR[id] || 0];
+        var found = outFind(id) || { id: id };
+        var d = outDraftOf(found);
         if (d) outCopy(d.text);
       });
     }
@@ -2872,7 +2898,8 @@
     for (i = 0; i < mr.length; i++) {
       mr[i].addEventListener('click', function () {
         var id = this.getAttribute('data-out-more');
-        OUT_VAR[id] = ((OUT_VAR[id] || 0) + 1) % OUT_DRAFTS;
+        var n = outDraftCount(outFind(id) || { id: id });
+        OUT_VAR[id] = ((OUT_VAR[id] == null ? 0 : OUT_VAR[id]) + 1) % Math.max(1, n);
         renderRelatedPane();
       });
     }

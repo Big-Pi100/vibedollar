@@ -1366,3 +1366,22 @@ draft_prompt 含 **全部 12 句范例** + 7 条约束 + 线索标题 + 该社�
 
 **未做（如需再说）**：把 agent 写好的草稿**存回后台**并在 app 卡片上显示（需在 `delivered_log`
 加一列 + 一个写入工具）；当前 app 仍展示 12 句模板作兜底。
+
+### 20.1 已补：agent 那版草稿存回后台 + app 卡片优先显示（owner 2026-09-14 "补"）
+
+| 环节 | 实现 |
+|---|---|
+| **新列** | `delivered_log.outreach_draft TEXT` —— 由 `sub_safety.ensure_schema` **幂等补**（无需手工 DDL，服务重启即建） |
+| **交稿语义** | `vibe_outreach_advice(lead_id, draft="...")` = **复核 + 落库**（返回 `draft_check` 逐项结果 + `draft_saved`） |
+| **读取** | 同一个工具返回 `outreach_draft` 与 `draft_source`（`agent` \| `template`） |
+| **app 卡片** | **agent 那版排第 0 位优先显示**，下方标注「为你这条线索定制（agent 写的；发出前你自己过一遍）」；「换一条」在 **[agent 版] + 12 句模板**之间循环（≥2 版才出现该按钮） |
+| **红线未变** | 仍然**不代发**：草稿只是准备好，复制与发送由用户自己的账号完成；模板继续作兜底 |
+
+**线上端到端验收**：
+```
+outreach_draft 列已由 ensure_schema 建好 = 1 ✅
+交稿 advise(lead_id=3459, draft="What does your current setup look like? …")
+  → "draft_saved":true  "draft_source":"agent" ✅
+库里 stored=[What does your current setup look like? Happy to share what worked for] ✅
+再取建议 (不带 draft) → "outreach_draft":"…"  "draft_source":"agent" ✅ (app 卡片据此显示)
+```

@@ -174,6 +174,8 @@ _NEW_COLUMNS = [
     ("sub_safety", "sr_restrict_posting", "BOOLEAN"),
     ("sub_safety", "sr_link_flair_enabled", "BOOLEAN"),
     ("sub_safety", "sr_submit_text", "TEXT"),
+    # agent 写的那版草稿 (2026-09-14 owner: "草稿由 agent 写" → 存回来给 app 显示)
+    ("delivered_log", "outreach_draft", "TEXT"),
 ]
 
 

@@ -306,13 +306,15 @@ def record_lead_state(delivered_id: int, api_key: str) -> dict | None:
     c = _conn()
     try:
         r = c.execute(
-            "SELECT id, url, post_id, title, subreddit, ts FROM delivered_log "
+            "SELECT id, url, post_id, title, subreddit, ts, outreach_draft "
+            "FROM delivered_log "
             "WHERE id=? AND api_key=?", (delivered_id, api_key)).fetchone()
         if not r:
             return None
         url = r[1] or ""
         out = {"delivered_id": delivered_id, "url": url, "post_id": r[2] or "",
                "title": r[3] or "", "subreddit": r[4] or "", "ts": r[5] or "",
+               "outreach_draft": (r[6] or ""),
                "comment_id": "", "kw": "",
                "removed": None, "locked": None, "archived": None, "over18": None,
                "stickied": None, "distinguished": None, "dup_delivered": False,
@@ -378,6 +380,31 @@ def account_profile(api_key: str) -> dict:
             pass
 
 
+def save_draft(delivered_id: int, text: str) -> bool:
+    """存下 agent/用户写的那版草稿 —— app 卡片优先显示它 (决定权仍在人手里, 不代发)。"""
+    t = str(text or "").strip()
+    if not t:
+        return False
+    c = _conn()
+    try:
+        c.execute("UPDATE delivered_log SET outreach_draft=? WHERE id=?",
+                  (t[:2000], delivered_id))
+        c.commit()
+        return True
+    except Exception as e:  # noqa: BLE001
+        try:
+            c.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        print(f"[outreach] save_draft 失败 (列可能还没建): {e!r}", flush=True)
+        return False
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def advise(api_key: str, delivered_id: int, draft: str = "") -> dict:
     """组装一次完整建议 (零外部请求: L1/L2 全部读缓存)。
 
@@ -404,6 +431,12 @@ def advise(api_key: str, delivered_id: int, draft: str = "") -> dict:
     form = draft_form_for(lead)
     drafts = drafts_for(form)
     l3 = l3_check(drafts[0]["text"]) if drafts else None
+    # 交稿: 传了 draft = 复核 + 落库 (app 卡片会优先显示它)
+    own = str(draft or "").strip()
+    own_check = l3_check(own) if own else None
+    saved = save_draft(delivered_id, own) if own else False
+    if saved:
+        lead["outreach_draft"] = own
     v = build_verdict(l1, l2, l3, l4)
     return {
         "ok": True,
@@ -424,8 +457,12 @@ def advise(api_key: str, delivered_id: int, draft: str = "") -> dict:
         # 2026-09-14 owner 定调: **草稿由 agent 写** —— 服务端零 LLM, 只给任务书:
         # 线索上下文 + 7 条硬约束 + 12 句通过自检的范例 (few-shot)。
         "draft_prompt": draft_prompt(lead, l1, v["verdict"], v["reasons"]),
-        # 调用方把成稿放 draft 参数传回来 → 这里按同一套规则复核
-        "draft_check": (l3_check(draft) if str(draft or "").strip() else None),
+        # 传了 draft → 按同一套规则复核 + 落库; 这里回执给调用方
+        "draft_check": own_check,
+        "draft_saved": bool(saved),
+        # agent/用户写的那版 (app 卡片优先显示; 没有则用 drafts[] 模板兜底)
+        "outreach_draft": (lead.get("outreach_draft") or None),
+        "draft_source": "agent" if (lead.get("outreach_draft") or "").strip() else "template",
         "layers": {
             "L1_sub": l1,
             "L2_thread": l2,
