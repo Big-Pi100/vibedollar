@@ -497,13 +497,38 @@ def _init_db():
             # 拿 **ACCESS EXCLUSIVE** 锁, 原实现每次进程启动无条件执行 → 只要
             # lead_pool 上有长事务, 进程启动就卡住 (与当日 post_store 4.5h 停产
             # 同族)。只在检测到"引号污染"形态 (''''::text) 时才修。
-            _cd = conn.execute(
-                "SELECT column_default FROM information_schema.columns "
-                "WHERE table_name='lead_pool' AND column_name='comment_id'").fetchone()
-            _cur = str(_cd[0]) if _cd and _cd[0] is not None else ""
-            if "''''" in _cur:
-                conn.execute("ALTER TABLE lead_pool ALTER COLUMN comment_id "
-                             "SET DEFAULT ''")
+            # 2026-09-14 (§13.12 第 3 步: 根治, 不再逐列打补丁):
+            # **全库自愈** —— 历史上某条 DDL 执行路径把 SQL 引号统一加倍, 使
+            # `DEFAULT ''` 变成 `''''`(2 字节)、`DEFAULT 'active'` 变成 `'active'`,
+            # 波及 20 张表 74 列 (实测 §13.11)。这里启动时扫一遍 information_schema,
+            # 用"去掉 ::text → 去外层引号 → 反转义 → 若仍被引号包住就剥一层"
+            # 还原**应然值**并修正 —— 覆盖全部历史列与将来新增的列。
+            # 只在检测到污染时才发 ALTER (它拿 ACCESS EXCLUSIVE 锁; 无条件执行会在
+            # 有长事务时卡住启动 —— 与 4.5h 停产事故同族)。
+            _bad = conn.execute(
+                "SELECT table_name, column_name, column_default "
+                "FROM information_schema.columns "
+                "WHERE table_schema='public' AND column_default LIKE '%''''%'"
+            ).fetchall()
+            _fixed = 0
+            for _r in _bad:
+                _t, _c, _cd = str(_r[0]), str(_r[1]), str(_r[2] or "")
+                _lit = _cd[:-6] if _cd.endswith("::text") else _cd
+                _inner = (_lit[1:-1].replace("''", "'")
+                          if _lit.startswith("'") and _lit.endswith("'") and len(_lit) >= 2
+                          else _lit)
+                if not (_inner.startswith("'") and _inner.endswith("'") and len(_inner) >= 2):
+                    continue                      # 正常默认值 (含空串) → 不动
+                _want = _inner[1:-1]              # 剥掉被误加的那一层引号
+                try:
+                    conn.execute('ALTER TABLE "%s" ALTER COLUMN "%s" SET DEFAULT %s'
+                                 % (_t, _c, "'" + _want.replace("'", "''") + "'"))
+                    _fixed += 1
+                except Exception:  # noqa: BLE001 — 单列失败不影响其它列
+                    pass
+            if _fixed:
+                print(f"[init_db] 列默认值污染自愈: 修正 {_fixed} 列 "
+                      f"(§13.11 同源 bug)", flush=True)
     except Exception:  # noqa: BLE001
         pass
     # 2026-09-14 (触达助手 P1): sub_safety / user_sub_ban 两张表 + 21 个新列
@@ -1954,10 +1979,15 @@ def vibe_submit_score(
                 # 评分反馈记录 (回灌用) — override 也照记 (agent 的与人的各一条, 可审计)
                 conn.execute(
                     "INSERT INTO scoring_feedback (api_key, sub_id, lead_id, url, "
-                    "user_verdict, user_score, user_reason, kw, scored_at) "
-                    "VALUES (?,?,?,?,?,?,?,?,?)",
+                    "user_verdict, user_score, user_reason, kw, scored_at, "
+                    "sys_verdict, replied_at, reply) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                     (key, lead[0], lid, lead[1], verdict, uscore, reason,
-                     lead[4] or "", now))
+                     lead[4] or "", now,
+                     # 2026-09-14 (§13.12 第 3 步): 显式置空 —— 原先省略这两类列,
+                     # 吃到被多重转义污染的默认值 (实测 2 字节的 '') → 一致性审计
+                     # 把它们误判成"系统已评分且与用户不一致" (22,776 行假分歧)。
+                     "", "", ""))
                 _mkt = conn.execute(
                     "SELECT is_marketing FROM api_keys WHERE api_key=?",
                     (key,)).fetchone()
@@ -1977,10 +2007,14 @@ def vibe_submit_score(
                         conn.execute(
                             "INSERT OR IGNORE INTO delivered_log "
                             "(api_key, url, url_hash, title, subreddit, ts, sub_id, "
-                            " body, post_id) "
-                            "VALUES (?,?,?,?,?,?,?,?,?)",
+                            " body, post_id, outcome, marked_at, last_revisit) "
+                            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                             (key, lead[1], _url_hash(lead[1]), lead[2] or "",
-                             lead[3] or "", now, lead[0], lead[6] or "", _pid))
+                             lead[3] or "", now, lead[0], lead[6] or "", _pid,
+                             # 2026-09-14 (§13.12 第 3 步): 这三列原先省略 → 吃到
+                             # 被多重转义污染的默认值 (实测 369 行 outcome/marked_at、
+                             # 368 行 last_revisit 写成 2 字节的 ''), 而"未标记"应是空串。
+                             "", "", ""))
                         # 老行 (同 url 已存在) 快照为空 → 补上 (交付正文的唯一可靠副本)
                         if lead[6]:
                             conn.execute(

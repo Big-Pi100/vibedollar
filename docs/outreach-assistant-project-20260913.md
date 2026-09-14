@@ -1278,3 +1278,48 @@ function subLabel(s) {
 **线上实拍（EN）**：独立 tab 无 ✅ / 6 张卡 / 3 张带建议 / 首卡 chip = `Not yet replied`（待触达）✅ /
 动作行**已无「我已发送」** ✅ / **中文残留 0** ✅ / **零 JS 错误** ✅。
 门禁：`node --check` / R1–R15 / 资产 `?v=` / prepush **9/9** 全过。
+
+## 18. §13.12 第 3 步落地：代码侧根治默认值污染（2026-09-14）
+
+§13.11 的污染（20 张表 74 列）此前只修了**默认值**与**存量数据**；凡是**省略该列**的 INSERT
+仍会依赖默认值 —— 一旦 DDL 路径再出问题就会复发。这一步把它根治：
+
+### 18.1 两件事一起做
+
+**① 已知"省略列"的 INSERT 全部改成显式写**（实测污染最重的几处）：
+
+| 文件 | INSERT | 显式补上的列 | 对应污染量 |
+|---|---|---|---|
+| `product_match.py` ×2 | lead_pool 帖级 / 评论级 | `delivered_at, sent_at` | **81,287 / 81,135 行** |
+| `post_driven_match.py` | lead_pool 行业词 | `delivered_at, sent_at` | 同上 |
+| `mcp_server.py` | delivered_log | `outcome, marked_at, last_revisit` | 369 / 369 / 368 行 |
+| `mcp_server.py` + `metrics.py` | scoring_feedback ×2 | `sys_verdict, replied_at, reply` | **22,776 / 22,779 / 22,779 行** |
+
+> 这与代码里**已有的先例一致**（`product_match` 早就为 `comment_id` 显式写 `''`，注释写着
+> "走列默认会得到垃圾字面（DEFAULT 被多重转义成 `''''::text`）"）—— 现在把它推广到其余列。
+
+**② 全库自愈守卫**（比逐列打补丁更强）：`_init_db` 里原来只盯 `lead_pool.comment_id` 一列，
+现在改成**扫 `information_schema` 全库**，用与 §13.12 相同的推导还原应然值：
+
+```
+column_default 去掉 '::text' → 去外层引号 → 反转义(''→') → 若仍被引号包住 → 剥一层 = 应然值
+                       （正确空串 'active' 等 → 推导为"正常", 一律不动）
+```
+
+覆盖**全部历史列 + 将来新增的列**；只在检测到污染时才发 `ALTER`（它拿 ACCESS EXCLUSIVE 锁，
+无条件执行会在有长事务时卡住启动 —— 与 4.5h 停产事故同族）。
+
+### 18.2 回归测试（`_tools/test_explicit_columns.py`）
+
+- **源码断言**：上述 6 处 INSERT 必须含对应列；守卫必须存在且用"还原"而非"一律置空"
+  （后者会把 `DEFAULT 'active'` 误改成空串 —— 我第一版差点这么写）。
+- **推导单测**：`''::text`（正确空串）→ 不动；`'active'::text`（正常）→ 不动；
+  `''''::text`（污染空串）→ 还原成空串；`'''active'''::text`（污染字面量）→ 还原成 `active`。
+- **线上不变量**：查 `information_schema` 断言"污染形态的列数 = 0"。
+
+### 18.3 残留（未逐处改写的 INSERT，已由守卫覆盖）
+
+`sub_pull`（sub_monitor / sub_pull_state）、`feedback` 与 `sub_system`（sub_feedback）、
+`word_pool` 与 `mcp_server` 的 product_keywords、`mcp_server` 的 product_subs / api_keys ——
+这些路径的省略列**全部落在自愈守卫的覆盖范围内**（污染不可能复发），只是尚未逐处显式化；
+后续顺手补即可，**不影响正确性**。

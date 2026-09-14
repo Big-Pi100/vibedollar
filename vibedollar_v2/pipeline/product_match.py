@@ -386,8 +386,8 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str],
             # 显式写真 id。
             cur = c.execute(
                 "INSERT OR IGNORE INTO lead_pool "
-                "(sub_id, api_key, url, url_hash, title, body, subreddit, score, reason, intent, status, created_at, kw, kw_type, comment_id) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "(sub_id, api_key, url, url_hash, title, body, subreddit, score, reason, intent, status, created_at, kw, kw_type, comment_id, delivered_at, sent_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (sub_id, info["api_key"], p.get("url") or "",
                  # C5 (§2.4.2): 唯一键改 (sub_id, url_hash) — 32 位 md5 替掉 url
                  # 全文索引 (68 MB + 67 MB 冗余副本 → 一个小索引)
@@ -396,7 +396,11 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str],
                  # 302 MB 且可从池重建; 领取时由 vibe_leads 按 post_id 从 post_store
                  # 附着一次 (sent/delivered 之后永久保留, 交付物不丢)。
                  "", p.get("sub") or "", 0, _reason, "unknown",
-                 "new", now, _kw, _kwt, ""))
+                 "new", now, _kw, _kwt, "",
+                 # 2026-09-14 (§13.12 第 3 步: 不再依赖列默认值): delivered_at /
+                 # sent_at 原先省略 → 吃到被多重转义污染的默认值 (实测 81,287 / 81,135
+                 # 行写成 2 字节的 ''), 破坏"是否已交付/已发送"的判断。显式写空串。
+                 "", ""))
             if cur.rowcount:
                 pooled += 1
                 top_kws_pairs.append((p.get("sub") or "", _kw))
@@ -484,14 +488,15 @@ def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
                     cur = c.execute(
                         "INSERT OR IGNORE INTO lead_pool "
                         "(sub_id, api_key, url, url_hash, title, body, subreddit, score, reason, intent, "
-                        "status, created_at, kw, comment_id, kw_type) "
-                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        "status, created_at, kw, comment_id, kw_type, delivered_at, sent_at) "
+                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (sub_id, info["api_key"], url, _url_hash(url), title,
                          # C5: 同帖候选 —— new 不存正文 (领取时按 comment_id 从
                          # comment_store 附着; title 已保留评论片段供列表展示)
                          "", cm.get("sub") or "", 0,
                          f"评论线索 (词: {kw})", "unknown", "new", now, kw,
-                         cm.get("comment_id") or "", "comment"))
+                         cm.get("comment_id") or "", "comment",
+                         "", ""))   # §13.12 第 3 步: delivered_at/sent_at 显式写
                     if cur.rowcount:
                         n_pooled += 1
                     # N1: 水位置位 (无论本订阅是否重复, 已匹配即标记 → 防全局白跑)

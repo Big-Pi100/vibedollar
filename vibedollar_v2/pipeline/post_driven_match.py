@@ -115,8 +115,8 @@ def _match_batch(c, offset_id, limit=BATCH):
                     # 2026-08-28 (综合修复 5.2): 加 body 列 (停用中 — 重建时补真 body)
                     # C5 (§2.4.2): 唯一键 = (sub_id, url_hash) — 插入需带 md5(url)
                     c.execute("""INSERT INTO lead_pool
-                        (sub_id, api_key, url, url_hash, title, body, subreddit, score, reason, intent, kw, kw_type, status, created_at)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,'',%s,'industry', 'new', %s)
+                        (sub_id, api_key, url, url_hash, title, body, subreddit, score, reason, intent, kw, kw_type, status, created_at, delivered_at, sent_at)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,'',%s,'industry', 'new', %s, '', '')
                         ON CONFLICT DO NOTHING""",
                               (sub_id, api_key, url, _url_hash(url),
                                title[:200], "",

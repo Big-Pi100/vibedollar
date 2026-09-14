@@ -125,10 +125,15 @@ def _enqueue_invalid_penalty(conn, api_key: str, lead_ids: list[int], now: str) 
             continue  # 池行已清 (仅 rejected 30 天清理会删) 或 kw 缺失 — 溯源失败
         conn.execute(
             "INSERT INTO scoring_feedback (api_key, sub_id, lead_id, url, "
-            "user_verdict, user_score, user_reason, kw, scored_at, consumed) "
-            "VALUES (?,?,?,?,?,?,?,?,?,0)",
+            "user_verdict, user_score, user_reason, kw, scored_at, consumed, "
+            "sys_verdict, replied_at, reply) "
+            "VALUES (?,?,?,?,?,?,?,?,?,0,?,?,?)",
             (api_key, sub_id, kw_row[1], url, "irrelevant", 0,
-             "delivered-invalid", kw_row[0], now))
+             "delivered-invalid", kw_row[0], now,
+             # 2026-09-14 (§13.12 第 3 步): 这三列原先省略 → 吃到被多重转义污染的
+             # 默认值 (实测 sys_verdict 22,776 行 / replied_at 22,779 / reply 22,779
+             # 写成 2 字节的 ''), 导致"系统已评分且与用户不一致"被误判。
+             "", "", ""))
         n += 1
     return n
 
