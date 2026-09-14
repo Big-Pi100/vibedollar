@@ -130,6 +130,35 @@ owner 问：*"之前的 sub 清单不是全量吗？为什么按分带跑又有�
 
 > 本节结论同时应回写进 `docs/sub-catalog-capacity-pull-plan-20260911.md`（C6 机制归属那份文档）。
 
+#### 5.3 ⚠️ 增量更新纪律（owner 2026-09-14 定："以后 sub 清单的增量更新记得要全字段更新，不要把 rules 漏了"）
+
+**背景**：`sub_catalog` 的字段来自**两个不同的端点**，任何"只跑一个"的增量都会漏字段：
+
+| 字段组 | 来源 | 单次成本 |
+|---|---|---|
+| `display_name`/`subscribers`/`active_users`/`num_posts`/`public_description`/`description`/`submit_text`/`restrict_commenting`/`link_flair_enabled` | `/api/subreddits/search`（枚举，`scripts/sub_catalog.py --scan`） | 100 行/请求 |
+| **`rules_json`（规则数组原文）** | **`/api/subreddits/rules?subreddits=a,b,c`**（`scripts/fetch_sub_rules.py`） | **500+ 个 sub/请求**（1000 个会 414，按 URL 长度切批） |
+
+**纪律（写进代码注释 + 本文档，今后不得违反）**：**任何增量更新目录的动作都必须同时跑两件事** ——
+1. `python scripts/sub_catalog.py --scan --min 50 --after-latest`（枚举 + 文本/门槛字段）
+2. `python scripts/fetch_sub_rules.py --scope all`（补 `rules_json`）
+
+**为什么必须显式写**：2026-09-14 我第一版只跑枚举，结果 r/SaaS 这种 `submit_text` 为空的 sub
+**规则全空**（owner 贴出它真实有 11 条规则才发现）；覆盖率天花板被卡在 submit_text 的 ~64%，
+而 rules 端点是**权威结构化来源**（8,505 条规则 / 3 个请求拿到 1,008 个 sub）。
+
+**可续跑判据（天然幂等）**：
+- `rules_json IS NULL` → 从未拉过（新 sub 的正常状态）
+- `rules_fetched_at < ` 本次枚举时间 → 已过期（枚举刷新了文本但 rules 还是旧的）
+
+**同步要求**：分带轮转补覆盖（§5.2）同样必须带 rules；`catalog_upsert` 的 `ON CONFLICT`
+**不得触碰** `rules_json`（已确认不在更新列表里 —— 这是对的，规则文本的新值覆盖策略由
+`fetch_sub_rules` 单独管）。
+
+> **归档 ≠ 实时**（实测）：Arctic 的 subreddit 元数据"只不常更新"，r/SaaS 归档里是 **7 条**、
+> 而 owner 当前页面看到的是 **11 条**。所以 `rules_json` 必须带 `fetched_at`，消费侧一律标注
+> "**归档快照 + 规则页链接**"，让人点开确认最新（与"原文与链接一起给"的纪律一致）。
+
 ## 6. 关键坑：月度 cron 是 `--after-latest`（不会回填存量）
 
 现役 cron（业务机 `crontab`，第 19-20 行）：
