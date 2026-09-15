@@ -14,7 +14,27 @@
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+def _repo_root():
+    """定位仓库根 —— 本测试既能在本地 _tools/ 跑, 也能从业务机 /tmp 跑
+    (业务机约定: 临时脚本放 /tmp, 不往 /opt/vibedollar/_tools 里塞东西)。
+    判据: 同时有 vibedollar_v2/pipeline/outreach_advice.py 和 site/js/app-texts.js。"""
+    import pathlib
+    cands = []
+    here = pathlib.Path(__file__).resolve()
+    cands += [here.parent] + list(here.parents)
+    cands.append(pathlib.Path.cwd())
+    for p in cands:
+        try:
+            if ((p / "vibedollar_v2" / "pipeline" / "outreach_advice.py").is_file()
+                    and (p / "site" / "js" / "app-texts.js").is_file()):
+                return p
+        except OSError:
+            continue
+    return here.parent.parent
+
+
+REPO = _repo_root()
+sys.path.insert(0, str(REPO))
 
 from vibedollar_v2.pipeline import outreach_advice as oa  # noqa: E402
 
@@ -157,7 +177,7 @@ def test_codes_and_variants():
 
     import pathlib
     import re
-    p = pathlib.Path(__file__).resolve().parent.parent / "site" / "js" / "app-texts.js"
+    p = REPO / "site" / "js" / "app-texts.js"
     src = p.read_text(encoding="utf-8")
     miss = []
     total = 0
@@ -349,13 +369,14 @@ def test_rules_i18n_and_prompt():
     print("== 规则段的界面契约 (决策 #4/#5/#7) ==")
     import pathlib
     import re as _re
-    p = pathlib.Path(__file__).resolve().parent.parent / "site" / "js" / "app-texts.js"
+    p = REPO / "site" / "js" / "app-texts.js"
     src = p.read_text(encoding="utf-8")
 
     # 验收 §三.3: available=false → 「未知」, **禁止**「无限制」
     m = _re.search(r"'out\.rule\.unknown':\s*\{\s*zh:\s*\"([^\"]*)\"", src)
-    ck(bool(m) and "未知" in m.group(1), "无数据时卡片文案含「未知」")
-    ck(bool(m) and "无限制" not in m.group(1),
+    _zh = m.group(1) if m else ""
+    ck("未知" in _zh, f"无数据时卡片文案含「未知」 (实 {_zh[:24]!r})")
+    ck(bool(_zh) and "无限制" not in _zh,
        "**绝不**出现「无限制」(归档缺失 ≠ 该社区没有限制) —— 验收 §三.3")
 
     # 出处标签三种 (决策 #5): 规则归档 / 说明区 / 无数据 —— 且不暴露技术来源 (决策 #7)
