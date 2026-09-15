@@ -95,6 +95,30 @@
 或用变量拼（`SCHEME='postgre'; SCHEME="${SCHEME}sql"`）。
 **没有使用任何 allowlist**（按 owner 定调：allowlist 会随文档增长而腐化）。
 
+### P4-2 ✅ 已实施：C6「游标停滞」告警（计划文档 §5.2 第 4 条「可观测」）
+
+`scripts/ops/ops_check.py` 新增**第 14 段** `catalog_c6`（提交 `418c2d7`）：
+- **① 有 `sub_catalog --scan` 在跑**（= 正处在 C6 阶段）**但游标文件 3h 未更新 → 🟡**
+  "在跑但停滞，疑似上游持续超时/卡死" —— **这条最锋利，正好覆盖本次事故形态**（冻结 2 天无人知）。
+- ② 无进程在跑且游标 **7 天**未推进 → 🟡（阈值放宽：接力会在 C2/C2'/P1/P2 停留，C2 单阶段可达一天）。
+- 附带回读 `sub_catalog` 行数与游标日期作上下文。
+
+**逆测通过**（不是"看着对"）：把游标 mtime 改成 4h 前 → 立即输出
+`{"status":"🟡", ..., "alert":"C6 在跑但游标 4.0h 未推进（停在 2017-12-12）— 疑似上游持续超时/卡死"}`；
+恢复 mtime → 回到 ✅。**逐带 `done_at` 版**待第 2 条建表后再补，但"冻结无人知"这个洞已堵上。
+
+### ⚠️ 我在 P1 里引入过一个回归，已修（教训与交接文档 §C.2 同一模式）
+
+- **症状**：把硬编码 DSN 兜底换成"缺则报错"之后，**cron 最小 env / 运维机 SSH 直调**的进程拿不到
+  `VIBEDOLLAR_PG_DSN` → `ops/ops_check.py` 库段全空；更糟的是 `db.py` 的告警打在 **stdout**，
+  把 ops_check 的"单行 JSON"契约**直接打碎**（这正是"删代码兜底会暴露隐式依赖"）。
+- **修法**（提交 `d7c64d7`）：**不把口令写回代码**，而是变量缺失时读**同一份权威真源**
+  `/opt/vibedollar/.env`（与 systemd `EnvironmentFile` 同源）；告警一律走 **stderr**。
+  覆盖 `db.py`（所有 `db_conn()` 消费方，含 ops_check 13 处）+ `health_check_pg.py` /
+  `clean_comment_id_literal.py` / `migrate_wallet_split.py`（直连 psycopg2 的三个）。
+- **验证**：`env -i`（**完全无环境变量**）跑 ops_check → stdout **恰好 1 行**合法 JSON、
+  库段正常（`hb` 五项齐全、`lead_sent=218`）、stderr 只有一条"已读权威真源"的提示。
+
 ### P3 清 `/tmp`（待做）
 
 - 实测：`/tmp` **2,088 个文件 / 34 MB**，**549 个含连接串形态**、360 个提到 `VIBEDOLLAR_PG_DSN`；`sk-` 0 命中。
@@ -166,6 +190,12 @@
    **补充（P0 实测）**：`EnvironmentFile=` **会覆盖**同名的 drop-in `Environment=`，
    所以这类残留**不会立刻炸**、只会静默潜伏 —— 反而更难发现，别因为"服务还活着"就放过。
 2. **删"代码兜底"会暴露隐式依赖**：`db.py` 兜底一删，creem 缺 DSN 立刻炸 → 改兜底前先排查谁在依赖它。
+   **本轮我自己又踩了一次（同一模式）**：把"缺则报错"铺到 cron 脚本上之后，**cron 最小 env**
+   与**运维机 SSH 直调**的进程立刻失败 —— 它们过去**正是靠兜底活着的**（脚本注释里
+   "cron 最小 env 下也能跑"就是这个意思）。而且这类程序常把 **stdout 当数据契约**
+   （`ops_check.py` 打单行 JSON）→ 一句 `print` 就能打碎它。
+   **正确姿势**：变量缺失时读**权威真源 `.env`**（与 systemd `EnvironmentFile` 同源），
+   诊断信息一律走 **stderr**。"不兜底"指的是**不把口令写进代码**，不是"不许它去读真源文件"。
 3. **PowerShell 传 ssh 内层引号会被吞**：`2>/dev/null`、`$( )`、SQL 单引号、`printf '%-56s '`、
    `grep -E "a|b"` 全崩过（本轮 ≥3 次）。**唯一可靠：写成 `.sh` → scp → `bash`**。
    **另**：TS 里拼 shell 脚本时，`${...}` 会被模板串当插值、`\1`/`\s` 会被转义吃掉 ——
