@@ -1,0 +1,39 @@
+# vibedollar Creem 支付服务 systemd 单元 (境外新加坡 VPS)
+# 安装: 复制到 /etc/systemd/system/vibedollar-creem.service
+#       sudo systemctl daemon-reload && sudo systemctl enable --now vibedollar-creem
+# 说明: uvicorn 只监听 127.0.0.1:8780, 不暴露公网;
+#       公网入站走既有 Cloudflare 隧道规则 mcp.vibedollar.net/creem/* → 127.0.0.1:8780
+#       (隧道规则见 deploy/cloudflared-add-rule.md)
+#
+# ⚠️ 2026-09-15 修复（轮换 PG 口令时暴露）:
+#   本单元原先**只**加载 `creem_payment/.env`，而该文件里没有 `VIBEDOLLAR_PG_DSN` ——
+#   过去这个缺口被 `vibedollar_v2/pipeline/db.py` 里**硬编码的兜底 DSN**（含生产口令）掩盖了。
+#   2026-09-15 按安全要求移除兜底（提交 4b9fe3a）并轮换 PG 口令后，本服务立刻
+#   `password authentication failed` 起不来（NRestarts=8），因为它的进程环境里**根本没有 DSN**。
+#   修复 = **同时加载主 .env**（下面第一行 EnvironmentFile）。业务机上当时用 drop-in 落地
+#   （`/etc/systemd/system/vibedollar-creem.service.d/env.conf`），本模板即它的真源。
+#   教训: 任何"直连 PG 的服务"都必须在自己的 unit 里显式加载主 .env —— 不要再依赖代码兜底。
+#
+# 本文件与业务机 `/etc/systemd/system/vibedollar-creem.service` 对齐; 改动后请在业务机核对:
+#   `systemctl cat vibedollar-creem` 与本文件的差异
+
+[Unit]
+Description=vibedollar creem payment (FastAPI)
+After=network.target
+Wants=internal_api.service
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/vibedollar
+# 主 .env（提供 VIBEDOLLAR_PG_DSN 等）—— 缺失会让本服务无法连库（见上方 2026-09-15 修复）
+EnvironmentFile=/opt/vibedollar/.env
+# 本服务自有的 Creem/内部 API 配置
+EnvironmentFile=/opt/vibedollar/creem_payment/.env
+ExecStart=/opt/vibedollar/venv/bin/uvicorn creem_payment.app:app --host 127.0.0.1 --port 8780 --workers 1
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
