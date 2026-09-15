@@ -56,6 +56,11 @@
 ### 3.4 `lead_pool`（候选池）
 
 - 候选条目：1 帖 = 1 条；1 评论 = 1 条（**评论作者同样算潜在客户**）。
+- ⚠️ **`lead_pool.sub_id` 是 `product_subs.id`（订阅 id），不是 `sub_catalog.id`**
+  （2026-09-15 实测判定：sub_id=4 在 `product_subs` 里是 "meal prep app for bodybuilders"=**产品**，
+  在 `sub_catalog` 里是 "AIAgentsInAction"=**subreddit**）。取值域 **4–375 / 206 个不同值**，
+  而 `sub_catalog.id` 到 **12.7 万** —— 两者数量级根本不同，别按名字想当然。
+  同理 `delivered_log.sub_id` 也是订阅 id。**"按订阅"聚合候选/交付时用这个口径。**
 - `body` 是**临时副本**，会随语料清理消失 → 不可作为唯一正文来源。
 - 领取闸门 `PENDING_LOCK=50`：**只数 `claimed_by='agent'` 的 `sent` 行**，web-pending 不计入
   （web 侧由 `WEB_PENDING_CAP=100` 单独约束）。
