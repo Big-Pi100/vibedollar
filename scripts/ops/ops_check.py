@@ -1104,13 +1104,26 @@ try:
     #   做两件事: ① **不变量**: systemd ExecStart 里出现的根目录 .sh/.py 必须在
     #   清单内(否则 §13 比不到它的内容); ② **点名**: 根目录白名单外多出来的脚本。
     _ROOT = "/opt/vibedollar"
-    _ROOT_ALLOW = {"_pool_phase_supervisor.sh",   # systemd 直接执行 (在清单内)
-                   "_start_pool_phase.sh",        # 接力启动入口
-                   "internal_api.py",             # internal_api.service 的 uvicorn app(按模块名加载)
-                   "mailer.py",                   # 业务机邮件库
-                   "launch_em.sh", "launch_ss.sh"}
-    _ROOT_LEGACY = {"_c2_run.sh", "_c2_supervisor.sh", "_c2_supervisor2.sh"}  # C2 时代遗留入口
-    _bad_root, _extra_root, _legacy_root = [], [], []
+    _ROOT_ALLOW = {
+        # 被 systemd 直接执行 (在清单内, §13 比对内容)
+        "_pool_phase_supervisor.sh",
+        # 接力启动入口 (手动调用)
+        "_start_pool_phase.sh",
+        # internal_api.service 的 uvicorn app —— 按**模块名** internal_api:app 加载, 不是路径
+        "internal_api.py",
+        # 业务机邮件库 (internal_api / mcp 侧引用)
+        "mailer.py",
+        "launch_em.sh", "launch_ss.sh",
+        # 2026-09-15 逐项查证过引用, **不是遗留垃圾**:
+        #   调用方 = _tools/pool_phase_supervisor.sh 的 c2_alive()(第 70-74 行), 按**精确命令行**
+        #   "bash /opt/vibedollar/_c2_supervisor2.sh"|".../_c2_supervisor.sh" 识别它们。
+        #   为何必须留: 该 nohup 看守会在 429 冷却后自己起下一轮; 若接力认不出它, 会在冷却
+        #   间隙误判"没人跑"而**并跑第二个回填 → 双倍请求**(上游本来就在限流)。
+        #   (同批的 _c2_run.sh 查证为**零引用**, 已于 2026-09-15 归档到
+        #    backup/legacy_c2_20260915/, 故不在白名单内 —— 若它再出现, §12 会 ⚠️ 提醒。)
+        "_c2_supervisor.sh", "_c2_supervisor2.sh",
+    }
+    _bad_root, _extra_root = [], []
     _live = set()
     try:
         with open("/opt/vibedollar/scripts/systemd-scripts.json", encoding="utf-8") as _mf:
@@ -1134,13 +1147,13 @@ try:
                 continue
             if _f in _ROOT_ALLOW:
                 continue
-            (_legacy_root if _f in _ROOT_LEGACY else _extra_root).append(f"{_ROOT}/{_f}")
+            _extra_root.append(f"{_ROOT}/{_f}")
     OUT["ops_root"] = {
         "status": "⚠️" if (_bad_root or _extra_root) else "✅",
         "not_in_manifest": _bad_root[:10],
         "extras": _extra_root[:10],
-        "legacy": _legacy_root[:10],
-        "note": "根目录脚本: systemd 引用的必须在清单内(不变量); 白名单外的点名; legacy 待 owner 定去留",
+        "allow": sorted(_ROOT_ALLOW),
+        "note": "根目录脚本: systemd 引用的必须在清单内(不变量); 白名单外的一律点名(extras)",
     }
     if os.path.exists("/opt/vibedollar/scripts/inspect.py"):
         _mis.append("/opt/vibedollar/scripts/inspect.py (遮蔽 stdlib inspect!)")
