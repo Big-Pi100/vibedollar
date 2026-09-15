@@ -138,6 +138,12 @@
 **顺带完成的确认**（owner 要求）：全机（`/etc /opt /home /root /usr/local /tmp`，排除 venv/backup）
 有效凭据**只剩** `/opt/vibedollar/.env` 与 `/opt/vibedollar/creem_payment/.env` —— 正是那两份真源。
 
+> **小尾巴（收尾时才发现）**：`scripts/deploy_python.py` 每次部署都会在业务机留下
+> `/tmp/<basename>.new`（本轮是 `db.py.new`）—— 它是**上传中转文件**，内容与仓库文件相同。
+> 部署本身没问题，但**它会自己长回来**：清理 `/tmp` 之后只要再部署一次就会出现。
+> 已知即可；要根治就在 deploy 脚本的远端命令末尾加一句 `rm -f /tmp/<name>.new`。
+> （本轮已清掉，`/tmp` 复归 **2 个文件 / 0 含连接串 / 172 KB**。）
+
 ### P4 触达线剩余（唯一剩下的主线功能缺口）
 
 - **§四.2 机制修复**：`sub_catalog_band_state(band, cursor, last_full_pass_at, done_at)` + 分带轮转 +
