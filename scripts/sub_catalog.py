@@ -471,15 +471,17 @@ def main() -> None:
         return
     if args.band_list:
         from vibedollar_v2.pipeline import post_store
-        print(f"{'带':<10}{'subs 区间':<18}{'游标(日期)':<22}{'处理数':<10}"
-              f"{'上次推进':<22}{'上轮走完':<22}轮次")
+        # 英文表头 + 宽字段: 中文表头在等宽终端里宽度对不齐(CJK 双宽)
+        print(f"{'band':<9}{'subs':<20}{'cursor(date)':<26}{'processed':<11}"
+              f"{'last_progress':<21}{'last_pass_done':<21}passes")
         for b in post_store.catalog_band_rows():
             _cu = b["cursor"]
-            _cd = (time.strftime("%Y-%m-%d", time.localtime(_cu)) if _cu else "从头")
-            print(f"{b['band']:<10}{str(b['min_subs']) + '-' + str(b['max_subs']):<18}"
-                  f"{str(_cu) + ' (' + _cd + ')':<22}{b['processed_total']:<10}"
-                  f"{(b['last_progress_at'] or '—')[:19]:<22}"
-                  f"{(b['last_pass_done_at'] or '—')[:19]:<22}{b['passes']}")
+            _cd = (time.strftime("%Y-%m-%d", time.localtime(_cu)) if _cu else "from-start")
+            _hi = "inf" if b["max_subs"] >= 10 ** 9 else str(b["max_subs"])
+            print(f"{b['band']:<9}{str(b['min_subs']) + '-' + _hi:<20}"
+                  f"{str(_cu) + ' (' + _cd + ')':<26}{b['processed_total']:<11}"
+                  f"{(b['last_progress_at'] or '-')[:19]:<21}"
+                  f"{(b['last_pass_done_at'] or '-')[:19]:<21}{b['passes']}")
         return
     if args.scan:
         after_start = args.after
