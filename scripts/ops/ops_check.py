@@ -1098,6 +1098,50 @@ try:
                     continue          # 部署备份/隐藏文件不算漂移
                 if _f not in _allow:
                     _mis.append(f"{_d}/{_f}")
+    # 12b (2026-09-15): **根目录**被 systemd 执行的脚本 —— 09-13 事故的盲区。
+    #   当年 _pool_phase_supervisor.sh 被 systemd 直接执行却从未入库, 而 §12 只看
+    #   ops/ 与 scripts/ops/ 两个目录 → 根目录完全没覆盖 → 无人发现(靠备份才发现)。
+    #   做两件事: ① **不变量**: systemd ExecStart 里出现的根目录 .sh/.py 必须在
+    #   清单内(否则 §13 比不到它的内容); ② **点名**: 根目录白名单外多出来的脚本。
+    _ROOT = "/opt/vibedollar"
+    _ROOT_ALLOW = {"_pool_phase_supervisor.sh",   # systemd 直接执行 (在清单内)
+                   "_start_pool_phase.sh",        # 接力启动入口
+                   "internal_api.py",             # internal_api.service 的 uvicorn app(按模块名加载)
+                   "mailer.py",                   # 业务机邮件库
+                   "launch_em.sh", "launch_ss.sh"}
+    _ROOT_LEGACY = {"_c2_run.sh", "_c2_supervisor.sh", "_c2_supervisor2.sh"}  # C2 时代遗留入口
+    _bad_root, _extra_root, _legacy_root = [], [], []
+    _live = set()
+    try:
+        with open("/opt/vibedollar/scripts/systemd-scripts.json", encoding="utf-8") as _mf:
+            _live = {e.get("live") for e in (json.load(_mf).get("entries") or [])}
+    except Exception:  # noqa: BLE001
+        _live = set()
+    # ① 不变量: systemd 引用的根目录脚本必须在清单里
+    #    ([.] 而非 \. 以避免转义; 只取根目录那一层)
+    _exec_paths = sh("grep -hoE '/opt/vibedollar/[A-Za-z0-9_.-]+[.](sh|py)' "
+                     "/etc/systemd/system/*.service 2>/dev/null | sort -u")
+    for _p in (_exec_paths or "").splitlines():
+        _p = _p.strip()
+        if not _p or os.path.dirname(_p) != _ROOT:
+            continue
+        if _p not in _live:
+            _bad_root.append(f"{_p} (被 systemd 执行但不在清单 → §13 比不到内容)")
+    # ② 点名: 根目录多出来的 .sh/.py
+    if os.path.isdir(_ROOT):
+        for _f in sorted(os.listdir(_ROOT)):
+            if not (_f.endswith(".sh") or _f.endswith(".py")):
+                continue
+            if _f in _ROOT_ALLOW:
+                continue
+            (_legacy_root if _f in _ROOT_LEGACY else _extra_root).append(f"{_ROOT}/{_f}")
+    OUT["ops_root"] = {
+        "status": "⚠️" if (_bad_root or _extra_root) else "✅",
+        "not_in_manifest": _bad_root[:10],
+        "extras": _extra_root[:10],
+        "legacy": _legacy_root[:10],
+        "note": "根目录脚本: systemd 引用的必须在清单内(不变量); 白名单外的点名; legacy 待 owner 定去留",
+    }
     if os.path.exists("/opt/vibedollar/scripts/inspect.py"):
         _mis.append("/opt/vibedollar/scripts/inspect.py (遮蔽 stdlib inspect!)")
     OUT["ops_hygiene"] = {
@@ -1222,6 +1266,23 @@ try:
             _alerts.append(f"{len(_stale)}/{_btot} 个分带 24h 未推进 "
                            f"({', '.join(_stale[:5])}{' …' if len(_stale) > 5 else ''})"
                            f" — 轮转没喂到这些带")
+        # 14c (2026-09-15): 阶段2 上次结束时是否**因时间预算提前结束(非完成)**。
+        #   必须让它可见 —— 否则 C6_MAX_SECONDS 只是把"静默饿死"换成"静默截断"
+        #   (同一类看不见的降级, 见坑列表 §C.2)。正常完成时 supervisor 会删掉该 stamp。
+        _bs = "/opt/vibedollar/_sub_catalog_c6.budget_hit"
+        if os.path.exists(_bs):
+            _bage = round(max(0, int(time.time() - os.path.getmtime(_bs))) / 3600.0, 1)
+            _c6["budget_hit_age_h"] = _bage
+            try:
+                with open(_bs, encoding="utf-8") as _bf:
+                    _c6["budget_hit_detail"] = _bf.read().strip()[:160]
+            except Exception:  # noqa: BLE001
+                pass
+            if _bage < 24:
+                _alerts.append(f"阶段2 上次因**时间预算**提前结束(非完成) — "
+                               f"{_bage}h 前; 仍有 {len(_stale)} 个带未喂到")
+        else:
+            _c6["budget_hit_age_h"] = None
         if _alerts:
             _c6["status"] = "🟡"
             _c6["alert"] = "；".join(_alerts)

@@ -16,6 +16,7 @@
   8. 站点生成后内容不变 (CI 用生成结果部署)
   9. 无明文凭据 (镜像 .github/workflows/secret-scan.yml)
  10. systemd/cron 脚本清单与仓库一致 (清单过期 = 巡检假 🔴)
+ 11. 接力看守两份副本一致 (09-13 "仓库旧副本覆盖线上真身" 事故的结构性防线)
 
 用法:
     python scripts/prepush_check.py            # 全跑; 任一失败退出码 1
@@ -195,9 +196,40 @@ def c10_manifest() -> None:
            if bad else f"{len(want)} 条 md5 与仓库一致")
 
 
+def c11_supervisor_mirror() -> None:
+    """接力看守脚本的**两份仓库副本必须一致**（LF 归一 md5）。
+
+    2026-09-13 事故: `/opt/vibedollar/_pool_phase_supervisor.sh` 被 systemd 直接执行,
+    而仓库里 `scripts/` 那份是**陈旧的 197 行副本**(线上真身 237 行) → 有人按仓库路径
+    部署, 把线上五阶段接力覆盖成三阶段, **删掉了 C6/C2' 两个阶段**(靠备份才发现)。
+    真源 = `_tools/pool_phase_supervisor.sh`(清单 + `deploy_python.py` 的 `DEST_OVERRIDE` 都指它)。
+
+    **删任何一份都不解决"以后还会不会再分叉"** → 把结构约束变成**可检查的不变量**:
+    两份不一致就在这里红。若真要收敛成一份, 请**同一次提交里删掉本检查**并注明原因。
+    """
+    import hashlib as _hl
+    a = ROOT / "_tools" / "pool_phase_supervisor.sh"
+    b = ROOT / "scripts" / "pool_phase_supervisor.sh"
+    name = "接力看守两份副本一致 (第 11 项)"
+    if not a.exists() and not b.exists():
+        record(False, name, "两份都不存在 — 真源丢了?")
+        return
+    if a.exists() != b.exists():
+        record(False, name,
+               f"只剩一份({' _tools/' if a.exists() else ' scripts/'}) — 若是有意收敛成一份, "
+               f"请**同一次提交**删掉本检查并注明原因")
+        return
+    ma = _hl.md5(a.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    mb = _hl.md5(b.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    record(ma == mb, name,
+           "LF 归一 md5 一致" if ma == mb else
+           f"_tools/={ma[:8]} != scripts/={mb[:8]} — 真源是 _tools/(清单与 DEST_OVERRIDE 都指它); "
+           f"请把 _tools/ 的内容同步到 scripts/")
+
+
 CHECKS = {"1": c1_yaml, "2": c2_refs, "3": c3_assets, "4": c4_csp,
           "5": c5_home, "6": c6_ui, "7": c7_pycompile, "8": c8_regen, "9": c9_secret,
-          "10": c10_manifest}
+          "10": c10_manifest, "11": c11_supervisor_mirror}
 
 
 def main() -> int:
@@ -210,12 +242,12 @@ def main() -> int:
         for k in a.only.split(","):
             k = k.strip()
             if k not in CHECKS:
-                print(f"  未知检查项: {k} (可选 1-10)")
+                print(f"  未知检查项: {k} (可选 1-11)")
                 return 2
             CHECKS[k]()
     else:
         c1_yaml(); c2_refs(); c3_assets(); c4_csp(); c5_home(); c6_ui(); c7_pycompile()
-        c9_secret(); c10_manifest()
+        c9_secret(); c10_manifest(); c11_supervisor_mirror()
         if not a.fast:
             c8_regen()
     fails = [r for r in results if not r[0]]

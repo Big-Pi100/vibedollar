@@ -37,6 +37,9 @@ PY=/opt/vibedollar/venv/bin/python
 # 2026-09-15: 分带轮转后游标搬进 sub_catalog_band_state, 此文件仅作历史留档(不再被写)
 C6_CURSOR=/opt/vibedollar/_sub_catalog_c6.cursor
 C6_MAX_SECONDS=${C6_MAX_SECONDS:-14400}   # 阶段2 硬预算 4h (防单带占住接力饿死 P1/P2)
+# 预算到点时的 stamp (ops_check 第14段读它) —— 必须让"因预算提前结束"**可见**,
+# 否则预算只是把"静默饿死"换成"静默截断"(同 §C.2 那类看不见的降级)。
+C6_BUDGET_STAMP=/opt/vibedollar/_sub_catalog_c6.budget_hit
 WAIT_C2_MAX_ROUNDS=${WAIT_C2_MAX_ROUNDS:-48}     # 阶段1 预算 (8 小时 @600s/轮)
 
 log() { echo "[$(date '+%F %T')] $*" >> "$LOG"; }
@@ -190,6 +193,7 @@ c6_enumerate() {
       log "C6 轮次 $i 该带未走完 (目录 $before → $after, $(band_brief)) — 10s 后续跑"
     fi
     if [ "$(bands_stale_n)" = "0" ]; then
+      rm -f "$C6_BUDGET_STAMP"   # 正常完成 -> 清掉"上次因预算截断"的标记
       log "C6 各带均已推进(6h 内) — 阶段完成 (目录 $(catalog_n) 行)"
       return 0
     fi
@@ -197,7 +201,11 @@ c6_enumerate() {
     # 没有上限时 8 带轮完可能把 P1/P2 饿死(阶段1 也吃过这个亏, 见 WAIT_C2_MAX_ROUNDS)。
     elapsed=$(( $(date +%s) - t0 ))
     if [ "$elapsed" -ge "$C6_MAX_SECONDS" ]; then
-      log "C6 到达时间预算 (${elapsed}s >= ${C6_MAX_SECONDS}s) — 转下一阶段 (目录 $(catalog_n) 行, 待轮转带 $(bands_stale_n) 个)"
+      # 措辞必须与"完成"**区分开**; 并落 stamp 让巡检能读到(否则就是静默截断)。
+      printf '%s elapsed=%ss max=%ss stale_bands=%s catalog=%s\n' \
+        "$(date '+%Y-%m-%d %H:%M:%S')" "$elapsed" "$C6_MAX_SECONDS" \
+        "$(bands_stale_n)" "$(catalog_n)" > "$C6_BUDGET_STAMP"
+      log "阶段2 因**时间预算到点提前结束(非完成)**: ${elapsed}s >= ${C6_MAX_SECONDS}s; 仍有 $(bands_stale_n) 个带未喂到; 目录 $(catalog_n) 行"
       return 0
     fi
     sleep 10
