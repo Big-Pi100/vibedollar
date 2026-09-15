@@ -40,13 +40,13 @@
   {
    "live": "/opt/vibedollar/scripts/shallow_pool_sweep.py",
    "repo": "scripts/shallow_pool_sweep.py",
-   "md5": "cd7093cbae483731f4bdcd47da48f56c",
+   "md5": "77f66a285a618bee229d3a0b330a21cb",
    "in_repo": true
   },
   {
    "live": "/opt/vibedollar/ops/ops_check.py",
    "repo": "scripts/ops/ops_check.py",
-   "md5": "2db2195fd857ac7a505d130f87907e39",
+   "md5": "15e5698a3a0c5eb5b0095dc2af3b7617",
    "in_repo": true
   },
   {

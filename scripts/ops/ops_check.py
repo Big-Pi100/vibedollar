@@ -867,6 +867,47 @@ except Exception as e:
 # 这里给出: 接力服务态 + C2 剩余/速率 + **停滞判定** + 接力日志新鲜度 + 限流冷却。
 try:
     _pool: dict = {}
+    # ── 2026-09-16 (A): **当前阶段 + 阶段内耗时** —— 直接观测接力走到哪一步 ──
+    #   背景: 原先 §11 只能靠"sub_catalog.updated_at 多久没动"**侧面猜**"可能卡了"
+    #   (告警文案还写成"C2 体检停滞"), 而 **P1/P2 根本不写 sub_catalog** ——
+    #   2026-09-15 那次 P1 坏了 4 小时(✗3,319/✓1), 报告只能说"停滞 227 分钟",
+    #   既指错了方向(C2 早已完成), 也看不出卡在哪个阶段。
+    #   这里直接解析 `_pool_phase.log` 的最后一条「阶段N:」行 —— 接力每个阶段入口都 log 一条。
+    #   各阶段"正常上限"(分钟): 阶段1 预算 48×600s=8h / 阶段2 预算 4h / 阶段3 秒级 /
+    #   阶段4 P1 预算 1500 请求 @2.5s≈1h / 阶段5 P2 同。超上限 → 🔴。
+    _STAGE_CAP_MIN = {"1": 540, "2": 300, "3": 60, "4": 180, "5": 240}
+    _STAGE_NAME = {"1": "C2 体量回填", "2": "C6 分带轮转", "3": "C2' 新行体检",
+                   "4": "P1 浅池达标", "5": "P2 深池(hot)"}
+    _pool["stage"] = None
+    _pool["stage_age_min"] = None
+    try:
+        _lg0 = "/opt/vibedollar/_pool_phase.log"
+        if os.path.exists(_lg0):
+            _last_stage = None
+            with open(_lg0, "r", encoding="utf-8", errors="replace") as _f0:
+                _tail0 = _f0.readlines()[-400:]      # 只看尾部 —— 阶段入口行必然在最近若干行内
+            for _l0 in _tail0:
+                _m0 = re.match(r"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] 阶段(\d)[:：]", _l0)
+                if _m0:
+                    _last_stage = (_m0.group(2), _m0.group(1))
+            if _last_stage:
+                _sn, _sts = _last_stage
+                _pool["stage"] = int(_sn)
+                _pool["stage_name"] = _STAGE_NAME.get(_sn, "")
+                try:
+                    _pool["stage_started"] = _sts
+                    _pool["stage_age_min"] = int((time.time() - time.mktime(
+                        time.strptime(_sts, "%Y-%m-%d %H:%M:%S"))) // 60)
+                except Exception:  # noqa: BLE001
+                    pass
+                _cap = _STAGE_CAP_MIN.get(_sn)
+                _age = _pool.get("stage_age_min")
+                if _cap and isinstance(_age, int) and _age > _cap:
+                    _pool["status"] = "🔴"
+                    _pool["alert"] = (f"阶段{_sn} {_STAGE_NAME.get(_sn,'')} "
+                                      f"已运行 {_age} 分钟 (正常上限 {_cap})").strip()
+    except Exception as _e0:  # noqa: BLE001
+        _pool["stage_err"] = str(_e0)[:60]
     # C2 进度: fetched=1 的行数 + updated_at 新鲜度 (catalog_mark_fetched 维护)
     _c11 = db_conn()
     try:
@@ -895,14 +936,31 @@ try:
         except Exception:  # noqa: BLE001
             _stale_min = -1
         _pool["catalog_stale_min"] = _stale_min
-        if _pool["catalog_remaining"] > 0 and _last_h == 0 and _stale_min > 120:
+        # 2026-09-16 (C): 这条判据是**侧面信号**(看 sub_catalog.updated_at) ——
+        #   只有 阶段1/2/3 (C2/C6/C2') 才写 sub_catalog; **阶段4/5 (P1/P2) 根本不写**,
+        #   所以那时它必然为真(剩余恒 >0) → P1/P2 每轮超过 2h 就误报一次"停滞"。
+        #   2026-09-15 那次误报正是如此: 文案写着"C2 体检停滞"把排查引向 C2, 而 C2 早已完成。
+        #   现在**只在真正写 sub_catalog 的阶段启用**, 文案也点明是哪个阶段的信号。
+        #   ⚠️ 再加一层: **只在阶段1/3** (C2 体检 / C2' 新行体检) 启用 —— 只有这两段会
+        #     调 `catalog_mark_fetched` 推进 `updated_at`。
+        #     阶段2 (C6 枚举) 是**插入新行**才动 updated_at, 深游标爬半天没插到新的很正常
+        #     → 在阶段2 用这条判据会**误报**(2026-09-16 实测踩到: 报了 290 分钟, 而
+        #     relay_log_age_min=0 说明 C6 明明在写日志、在干活)。
+        #     阶段2 的正确信号是**分带推进**, 由 §14b (catalog_c6) 覆盖, 不在这里重复。
+        _st = _pool.get("stage")
+        if (_pool["catalog_remaining"] > 0 and _last_h == 0 and _stale_min > 120
+                and _st in (1, 3)):
             _pool["status"] = "🔴"
-            _pool["alert"] = (f"C2 体检停滞: 剩余 {_pool['catalog_remaining']} 个, "
-                              f"{_stale_min} 分钟无进展")
+            _pool["alert"] = (str(_pool.get("alert", "")) +
+                              f" | 阶段{_st} {_pool.get('stage_name', '')} 期间 "
+                              f"sub_catalog {_stale_min} 分钟无新体检 "
+                              f"(剩余 {_pool['catalog_remaining']})").strip(" |")
         elif _pool["catalog_remaining"] > 0:
-            _pool["status"] = "✅"
+            if _pool.get("status") != "🔴":      # 别把 A/B 已判的 🔴 覆盖回 ✅
+                _pool["status"] = "✅"
         else:
-            _pool["status"] = "✅"
+            if _pool.get("status") != "🔴":
+                _pool["status"] = "✅"
             _pool["note"] = "P0 体检已全覆盖"
     finally:
         _c11.close()
@@ -916,7 +974,10 @@ try:
                 _tail = _f.readlines()[-3:]
             _pool["relay_last"] = [t.strip()[:110] for t in _tail]
             # 日志 6 小时没动 + 服务 active → 可疑 (阶段1 等 C2 时会每轮写, 不该这么久)
-            if _age_min > 360:
+            # 2026-09-16: 加 🔴 守卫 —— 别把 A/B 判出的 🔴 降级成 ⚠️。
+            # (另注: 阶段4/5 一整轮都不写主日志, 所以这条在 P1/P2 期间会自然逼近阈值,
+            #  但那时 A 早已按"阶段内耗时"给出更准的判断。)
+            if _age_min > 360 and _pool.get("status") != "🔴":
                 _pool["status"] = "⚠️"
                 _pool["alert"] = (str(_pool.get("alert", "")) +
                                   f" | 接力日志 {_age_min} 分钟未更新").strip(" |")
@@ -924,6 +985,36 @@ try:
             _pool["relay_log_age_min"] = -1
     except Exception as _e:  # noqa: BLE001
         _pool["relay_log_err"] = str(_e)[:60]
+    # ── 2026-09-16 (B): P1/P2 **子任务成败比** —— 这次真正的信号 ──
+    #   2026-09-15 的 P1 坏了 4 小时: `/tmp/_phase_P1.out` 里 **✗3,319 / ✓1**
+    #   (shallow_pool_sweep 对 provider 的 int 字段取 len), 而巡检对此**零覆盖** ——
+    #   报告只能说"停滞", 分不清"上游慢"还是"代码坏了"(处置完全不同)。
+    #   ⚠️ 只在**当前阶段就是 4/5** 时评估: 该文件由接力每轮覆盖写(> 到 tmp),
+    #      不在 P1/P2 时读到的是**上一轮的陈旧统计** → 会一直误报(修好之后也一样)。
+    _tag = {4: "P1", 5: "P2"}.get(_pool.get("stage"))
+    if _tag:
+        try:
+            _pf = "/tmp/_phase_" + _tag + ".out"
+            if os.path.exists(_pf):
+                _ok = _bad = 0
+                _last_err = ""
+                with open(_pf, "r", encoding="utf-8", errors="replace") as _fp:
+                    for _lp in _fp:
+                        if "✗" in _lp:
+                            _bad += 1
+                            _last_err = _lp.strip()[:110]
+                        elif "✓" in _lp:
+                            _ok += 1
+                _pool[_tag + "_ok"] = _ok
+                _pool[_tag + "_bad"] = _bad
+                _pool[_tag + "_last_err"] = _last_err
+                if _bad > 20 and _bad > _ok:
+                    _pool["status"] = "🔴"
+                    _pool["alert"] = (str(_pool.get("alert", "")) +
+                                      " | " + _tag + " 子任务大面积失败 ✗" + str(_bad) +
+                                      "/✓" + str(_ok) + ": " + _last_err).strip(" |")
+        except Exception as _eb:  # noqa: BLE001
+            _pool[_tag + "_err"] = str(_eb)[:60]
     # 限流冷却状态: 近期 429 次数 (接力日志里带 429/冷却 行)
     try:
         _n429 = sh("grep -c '429' /opt/vibedollar/_pool_phase.log 2>/dev/null") or "0"

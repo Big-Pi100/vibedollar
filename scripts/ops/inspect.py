@@ -394,6 +394,13 @@ def main():
         if pool.get("err"):
             L.append(f"- ⚠️ 读取失败: {pool.get('err')}")
         else:
+            # 2026-09-16 (A): **当前阶段 + 阶段内耗时** —— 直接观测接力走到哪一步。
+            #   原先这一段只能靠"C2 体检"侧面推, 而 **P1/P2 根本不写 sub_catalog** →
+            #   P1/P2 期间必然显示"停滞", 完全看不出卡在哪个阶段(2026-09-15 那次就是)。
+            if pool.get("stage"):
+                _sage = pool.get("stage_age_min")
+                L.append(f"- 当前阶段: 阶段{pool['stage']} {pool.get('stage_name','')}"
+                         + (f" (已 {_sage} 分钟)" if _sage is not None else ""))
             _rem = pool.get("catalog_remaining", "?")
             L.append(f"- C2 体检: {pool.get('catalog_fetched','?')}/{pool.get('catalog_total','?')}"
                      f" ({pool.get('catalog_done_pct','?')}%) | 剩余 {_rem}"
@@ -401,6 +408,14 @@ def main():
                      f" | 上次 {pool.get('catalog_stale_min','?')} 分钟前")
             if pool.get("catalog_last_ts"):
                 L.append(f"- 最近体检时间: {pool.get('catalog_last_ts')}")
+            # 2026-09-16 (B): P1/P2 **子任务成败比** —— 这次真正的信号 (✗3,319/✓1)
+            for _tg in ("P1", "P2"):
+                if pool.get(_tg + "_bad") is not None:
+                    _line = (f"- {_tg} 子任务: ✓{pool.get(_tg + '_ok', 0)} "
+                             f"/ ✗{pool.get(_tg + '_bad', 0)}")
+                    if pool.get(_tg + "_bad"):
+                        _line += f" — 末条: {pool.get(_tg + '_last_err', '')[:80]}"
+                    L.append(_line)
             if pool.get("relay_log_age_min") is not None:
                 L.append(f"- 接力日志: {pool.get('relay_log_age_min')} 分钟前更新")
             for _ln in (pool.get("relay_last") or [])[-2:]:
