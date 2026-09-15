@@ -93,6 +93,26 @@
 ### 1.7 ⚠️ 六类之外：第九类「停用但未删」
 【实测现状】两轮清理的对象都是「代码里 if False / 已停调、但表和数据还在」——它们**不会被死表扫描发现**（静态扫描看到 SQL 引用就算「活」）；且存在四个「每日复活点」（只删表没删代码会被每天建回来）：kw_feedback（feedback._conn() → _migrate()）、kw_backup + optimize_log（word_optimizer._ensure_opt_tables()）、optimize_log（optimizer._conn()）、eval_pool（monitoring._conn() → _migrate()）（pg-schema-producers-consumers-20260912.md:969-978,1048）。
 
+### 1.8 ⚠️ 六类之外：**匹配类命令把自己也算进去**（2026-09-15 同一 pattern 踩两次）
+
+`pgrep -f <p>` / `pkill -f <p>` 匹配的是**整条命令行**，
+而你的 ssh / 本地命令行里**必然含**那个 `<p>` → **自匹配**。实测两次：
+
+1. `pkill -f merge_sub_rules` → 把**自己那条 ssh 命令**也杀了 → **命令零输出**
+   （看起来像"没执行"，实际是自尽）；
+2. `while pgrep -f merge_sub >/dev/null; do sleep 60; done`（等合并跑完）→ **条件永远为真**，
+   只能等满循环上限才退出 —— 我当时写 150 分钟上限，**等于白等 2.5 小时**，
+   而那时合并其实早就跑完了。
+
+**写法**：用方括号打断自匹配 —— `pgrep -f "[m]erge_sub_rules"`
+（正则 `[m]` 匹配 `m`，但你自己命令行里是**字面** `[m]`，不匹配）；
+或用 pid 文件；或 `pgrep -x` 按**进程名**精确匹配。
+**等一个已知任务**更稳的写法是**等具体 pid**：`while kill -0 <pid> 2>/dev/null; do sleep 30; done`
+—— 不依赖任何 pattern。
+
+**同族**：`grep -c "<自己写的字符串>"` 会把自己算进去（本会话改 ops_check 时也遇到过，
+所以仓库的"零引用"判定一律用 `git grep` 而非 `grep -r`）。
+
 ---
 
 ## 2. 事故时间线（按日期，只留可复用教训）
