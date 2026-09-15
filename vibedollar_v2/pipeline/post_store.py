@@ -1409,10 +1409,19 @@ def upsert_comments(comments: list[dict]) -> int:
 def fts_match_comments(query: str, sub: str | None = None,
                        subs: list[str] | None = None,
                        limit: int | None = None,
-                       only_new: bool = False) -> list[dict]:
+                       only_new: bool = False,
+                       since: str = "") -> list[dict]:
     """FTS 评论匹配 (与 fts_match 同构; SQLite FTS5 词含单引号自动短语包裹;
     PG 用 comment_store.tsv @@ websearch — 2026-09-03 评论线索恢复 PG 分支)。
     2026-08-21 N1: only_new=True → 只查未匹配水位 (matched_at='') 的评论。
+    2026-09-15 (按产品水位): since="YYYY-MM-DD HH:MM:SS" → 只查
+      fetched_at >= since 的评论。**这是 only_new 的替代** —— 旧的 matched_at 是
+      **全局**标记, 谁先搜到谁把评论吃掉, 其他产品再也看不到 (实测损失: 已消费 570 条 +
+      正在被抢 1,769 条; 且某产品评论候选恒 0 而它自己的词其实命中 192 条)。
+      since 建在 **fetched_at** 上而不是 created_utc —— 实测 created_utc **78% 为空/0**
+      (119,479/153,847), 用它做水位会静默跳过绝大多数评论; fetched_at 零空值、
+      格式统一 (定长 19 字符)、且随插入单调递增, 是天然的到达序水位。
+      两者都给时 **since 优先** (only_new 保留兼容)。
     2026-09-09 (职责边界): limit 默认 None = 全召回 (水位 only_new 已防重;
     评论命中与帖通道一致全交 agent); 传 int 兼容旧调用方 (热度排序保留 —
     仅在显式截断时用作确定性排序, 非相关性语义)。
@@ -1426,7 +1435,10 @@ def fts_match_comments(query: str, sub: str | None = None,
                     "cs.body, cs.url FROM comment_store cs "
                     "WHERE cs.tsv @@ websearch_to_tsquery('english', %s)")
             _args = [query]
-            if only_new:
+            if since:
+                _sql += " AND cs.fetched_at >= %s"
+                _args.append(since)
+            elif only_new:
                 _sql += " AND cs.matched_at = ''"
             if subs:
                 marks = ",".join(["%s"] * len(subs))
@@ -1446,7 +1458,10 @@ def fts_match_comments(query: str, sub: str | None = None,
                "FROM comment_store_fts f JOIN comment_store cs ON cs.rowid = f.rowid "
                "WHERE comment_store_fts MATCH ?")
         args: list = [safe_q]
-        if only_new:
+        if since:
+            sql += " AND cs.fetched_at >= ?"
+            args.append(since)
+        elif only_new:
             sql += " AND cs.matched_at = ''"
         if subs:
             marks = ",".join(["?"] * len(subs))

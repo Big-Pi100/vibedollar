@@ -45,6 +45,10 @@ def _conn():
         score INTEGER DEFAULT 0,
         scored_at TEXT DEFAULT '',
         UNIQUE(sub_id, url))""")
+    # 2026-09-15: 按产品的评论水位存这里 (KV 游标表)。幂等建表 ——
+    # 不依赖 post_driven_match 是否先跑过 (它也在建同一张, 结构一致)。
+    conn.execute("""CREATE TABLE IF NOT EXISTS pd_cursor (
+        key TEXT PRIMARY KEY, value TEXT)""")
     conn.commit()
     return conn
 
@@ -448,6 +452,11 @@ def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
     comment_id 仅定位; title=评论正文截断 (评论即信号, 用户评分定去留)。
     2026-08-21 N1 修复: only_new 水位 — 已入池评论置 matched_at,
     后续轮次不再重复 FTS 匹配 (防每 30min 白跑)。
+    2026-09-15 (owner 决策, 替代 N1 的全局水位): **按 (product_id, sub_id) 的
+    fetched_at 水位** —— N1 的 matched_at 是**全局**标记, 谁先搜到谁把评论吃掉,
+    其他产品再也看不到 (实测: 已消费 570 条 + 正在被抢 1,769 条; 且 pid=206 的评论
+    候选恒 0, 而它自己的词其实命中 192 条)。水位存 pd_cursor, 无需新表。
+    实测一次性增量: 评论型候选 2,955 → 3,437 (**+482 / +16%**), 查询 <0.1s。
     2026-09-07 F3 (M1): 词源 = comment 类型词 (原误传帖词 kws → comment 词
     从未进评论通道); 每词观测 record_kw (qc+1, hit=匹配评论数) 落库 —
     评论词表现不再冻结 (retire_zero_hit 可判)。
@@ -466,11 +475,27 @@ def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
     try:
         c = post_store._conn()
         try:
+            # 2026-09-15 (按产品水位, 替代全局 matched_at 闸门):
+            #   key = (product_id, sub_id) —— **粒度必须是这个**: run_product_pipeline
+            #   是**按订阅**跑的, 而评论词是**按产品**取的。若只按 product_id 存水位,
+            #   同一产品的两个订阅会互相饿死 (A 订阅推进水位后, B 订阅 sub 范围内的
+            #   那些评论再也搜不到 —— 与原全局闸门同一类错误, 只是上移了一层)。
+            _wkey = f"comment_since:{product_id}:{sub_id}"
+            _t_start = now          # 水位取**开始时刻** (见下方推进注释)
+            _since = ""
+            try:
+                _wr = c.execute("SELECT value FROM pd_cursor WHERE key=?",
+                                (_wkey,)).fetchone()
+                _since = (_wr[0] or "") if _wr else ""
+            except Exception:  # noqa: BLE001 — 读不到水位 → 退化为全量扫 (只会多不会漏)
+                _since = ""
             for kw in kws:
                 try:
+                    # 2026-09-15: 闸门 = 本 (产品,订阅) 的 fetched_at 水位,
+                    # 不再是全局 matched_at='' (后者让先搜到的产品独占评论)。
                     hits = post_store.fts_match_comments(kw, subs=subs,
                                                          limit=None,
-                                                         only_new=True)
+                                                         since=_since)
                 except Exception:  # noqa: BLE001 — 单词搜索失败记 0 观测
                     hits = []
                 # F3: 评论词观测 — qc+1, hit=匹配到的评论数 (本订阅未去重前)
@@ -499,10 +524,24 @@ def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
                          "", ""))   # §13.12 第 3 步: delivered_at/sent_at 显式写
                     if cur.rowcount:
                         n_pooled += 1
-                    # N1: 水位置位 (无论本订阅是否重复, 已匹配即标记 → 防全局白跑)
+                    # matched_at **保留写入, 但已不是闸门** —— 只作观测:
+                    #   巡检的「命中水位非空」计数、docs/core/02 §4 的统计仍读它。
+                    #   语义 = 首次被**任一**产品命中的时刻 (全局)。
+                    #   闸门已改为上面的 per-(product,sub_id) fetched_at 水位。
                     c.execute(
                         "UPDATE comment_store SET matched_at=? WHERE comment_id=? AND "
                         "matched_at=''", (now, cm.get("comment_id") or ""))
+            # 2026-09-15 水位推进: 用**本次开始时刻**(不是结束时刻) ——
+            #   语义 = "fetched_at < _t_start 的评论本(产品,订阅)都已考虑过"。
+            #   期间新入库的评论留到下轮 (at-least-once; INSERT OR IGNORE 兜重, 不会漏)。
+            #   写失败只影响效率 (下轮重扫), 不影响正确性。
+            try:
+                c.execute(
+                    "INSERT INTO pd_cursor (key, value) VALUES (?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    (_wkey, _t_start))
+            except Exception:  # noqa: BLE001
+                pass
             c.commit()  # 2026-08-21: 缺 commit → close 回滚, 入池丢失
         finally:
             c.close()
