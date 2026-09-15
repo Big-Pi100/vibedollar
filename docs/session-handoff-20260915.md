@@ -144,7 +144,8 @@ gates:      min_account_age_days 201 | min_karma 324 | selfpromo_ratio_pct 108
 
 ## 七、2026-09-15 下午补齐：**触达侧接线 A/B/C/D 已落地**（本文 §四.1 已完成）
 
-> 提交：`cd7bade`（A/B/C/D 全量）· `402e98f`（GitNexus 索引刷新）· `1645d81`（单测可从 /tmp 跑）。
+> 提交：`cd7bade`（A/B/C/D 全量）· `402e98f`（GitNexus 索引刷新）· `1645d81`（单测可从 /tmp 跑）·
+> `a008c26`（本文 §七）· `b9a9fb7`（**GitNexus 升到 1.6.12 + 重建索引**，见下方「工具链」）。
 > **实测验收（不是推断）**：`_tools/test_outreach_advice.py` 业务机 `--live` **131/131 通过**；
 > `prepush_check.py --fast` **9/9 通过**（含 R1–R15 + 资产 `?v=` 一致 + systemd 清单 md5）；
 > 站点资产经 CDN 复核：`app.html → app.js?v=20260915a`，且线上下发的确实是新代码。
@@ -179,22 +180,42 @@ gates:      min_account_age_days 201 | min_karma 324 | selfpromo_ratio_pct 108
    （只有 age=30）→ 三源合并对 karma 这一条**漏抽**。黄金样例目前只证明了 age；
    → **待办：karma/ratio 的 submit_text 正则抽查**。
 
-### 工具链（本轮踩到，下轮直接用）
+### 工具链：GitNexus 已升到 **1.6.12** 并重建（2026-09-15 下午追记 —— **覆盖本节的旧记录**）
 
-- **GitNexus 索引曾过期 10 天**（停在 `5ab566a` / 09-05）→ `query`/`context` **查不到整条 sub rules + 触达主线**，
-  等于用旧图读新代码。已 `gitnexus analyze` 重建（10,5xx nodes / 26,9xx edges / 431 clusters）。
-- 本机索引了 **3 个仓库**（`pi-mono` / `CoEvo` / `vibedollar`）→ **CLI 必须带 `-r vibedollar`**，
-  否则一律报 "Multiple repositories indexed"。
+> 前一版这里写「装坏 → `npm i -g gitnexus` 修复」，**只对了一半**。以下都是升级后的实测事实。
+
+- **本机曾有 2 份全局安装抢 PATH**：`C:\Users\Lenovo\AppData\Roaming\npm\node_modules\gitnexus` = **1.3.11**（在**前**，
+  所以真正被执行的是它）与 `D:\node-dev\npm-global\node_modules\gitnexus` = **1.6.12**（`npm prefix -g`）。
+  → `gitnexus --version` 一直显示 1.3.11；`npm i -g gitnexus` 只修好了 D: 那份。
+  **排查命令：`Get-Command gitnexus -All`**（看解析到哪一份）。旧 shim 与 `node_modules/gitnexus` 已改名
+  `*.bak_20260915`（可回滚），现在 PATH 上只有 1.6.12。
+- **两个版本互相读不了对方的索引（实测）**：1.6.12 读 1.3.11 的索引 →
+  `stale KuzuDB index from a previous version … rebuilds with LadybugDB`，registry 校验 `hasCodeIndexDB:false`
+  → **vibedollar 在图上「不存在」**（`Available: CoEvo`）。**升级 CLI 之后必须重跑 `analyze`**。
+- 重建结果（1.6.12 / LadybugDB 存储）：**21,313 nodes / 39,382 edges / 549 clusters / 1,177 flows**
+  （旧版 1.3.11：10,513 / 26,801 / 431 / 300）。再 `gitnexus embeddings sync` **离线**生成 **8,982** 条向量
+  （复用已缓存的 Snowflake Arctic Embed XS，不需要外网）→ 概念检索恢复可用。
+- **FTS(BM25) 与 VECTOR 扩展装不上**（网络，不是配置）：`extension.ladybugdb.com` 本机实测 **~0.5 KB/s**
+  （13 MB 要数小时）→ `analyze --repair-fts` 的 15s 超时必然失败。影响：`query` 只剩语义 exact-scan
+  （8,982 < 上限 10,000，**覆盖完整**）；`context`/`impact`/`detect-changes`/`cypher` 等图遍历**不受影响**。
+  另注：`extensions.ladybugdb.com`（复数）DNS 根本不存在，扩展主机是 `extension.ladybugdb.com`。
+- **CLI 入口**：`gitnexus <cmd>`，或按新 AGENTS.md 用 `node .gitnexus/run.cjs <cmd>`（自动选 runner）。
+  **`detect-changes` 在 1.6.12 里是存在的**（旧记录说「没有」是 1.3.11 的事）：
+  `node .gitnexus/run.cjs detect-changes --scope all --repo .`。
+- registry 里还有 `pi-mono` / `CoEvo`，**它们的旧格式索引在 1.6.12 下同样不可用**（`pi-mono` 已被 registry 跳过）—— **未重建**。
+- 本机索引了多个仓库 → **CLI 仍必须带 `-r vibedollar`**，否则报 "Multiple repositories indexed"。
 - DSH 这个 harness **没有绑定 GitNexus 的 MCP 工具** → 等价命令是
-  `gitnexus query|context|impact|cypher -r vibedollar ...`（原生 CLI，无 MCP）。没有 `detect-changes` 子命令。
-- 全局 `gitnexus` CLI 曾**装坏**（`dist/cli/index.js` 丢失）→ `npm i -g gitnexus` 修复。
+  `gitnexus query|context|impact|cypher|detect-changes -r vibedollar ...`（原生 CLI，无 MCP）。
 
 ### §四 待办更新
 
 1. ~~触达侧接线 A/B/C/D~~ **已完成**（上表）。
 2. 机制修复（`sub_catalog_band_state` 分带轮转 + `done_at` 超期告警）—— **仍未做**。
 3. 小项：`sub_rule_llm` 加版本戳 / 合并脚本进度输出 / §5.2 回写 —— **仍未做**。
-4. **新增**：合并脚本 bans 去重口径（事实 5）、submit_text 的 karma/ratio 抽取缺口（事实 6）、
+4. **新增（数据侧）**：合并脚本 bans 去重口径（事实 5）、submit_text 的 karma/ratio 抽取缺口（事实 6）、
    全库 `gates` 的 `"stated"` 清理（事实 4）。
-5. **剩余唯一人工验收**：卡片渲染的**无头浏览器实拍**（服务端 4 条已自动化；前端只过了
+5. **新增（工具链）**：若哪天网络能通 `extension.ladybugdb.com`，一次性装好 `libfts` + `libvector`
+   （放 `~/.lbdb/extension/<ver>/win_amd64/<ext>/`）再 `analyze --repair-fts`，`query` 的关键词检索即可恢复；
+   另 `pi-mono` / `CoEvo` 的索引在 1.6.12 下已失效，需要时各自重跑 `analyze`。
+6. **剩余唯一人工验收**：卡片渲染的**无头浏览器实拍**（服务端 4 条已自动化；前端只过了
    `node --check` + R1–R15 + CDN 资产复核 —— 未在真实登录态下目视过那一行规则文案）。
