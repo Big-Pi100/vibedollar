@@ -160,7 +160,7 @@
 | 7 | biz | 获客漏斗/收入/扣费/钱包；账号口径 account_kind = customer/test/internal；日期动态（原 6 处硬编码 2026-08-22 已改） | ops_check.py:418-518 |
 | 7.8 | pg_conn | pg_stat_activity 计数 **>15 告警**（池 40；desc-fetch 泄漏曾占满 20） | ops_check.py:519-538 |
 | 8 | seo | 爬虫视角站点可访问性；排除扫描器/探测路径（曾污染 231 假访问） | ops_check.py:539-575 |
-| 9 | opt | free 达标线 = FREE_MONTHLY_CAP 30（原 800 → 永久 LOW 误报）；饿死判据 = 近 24h lead_pool 入池新增 = 0；豁免 comp_01 知识库入料端与 vibedollar_mkt_ 自订阅 | ops_check.py:576-712 |
+| 9 | opt | free 达标线 = FREE_MONTHLY_CAP 30（原 800 → 永久 LOW 误报）。⚠️ **「逐订阅饿死」判据已于 2026-09-15 删除**（`opt.starv` + `inspect.py` 的「饿死订阅 N 个」一行）：那是「服务端负责把线索交付到每个订阅」的旧形态，现在 agent 端与 APP 端直接关联、**服务端收缩为仅数据供应**，该判据已失效，且历史上反复误报营销订阅 | ops_check.py:576-700 |
 | 10 | integrity | 约束存在/重复/生成列：lead_pool 唯一键 = (sub_id, url_hash) 唯一索引（C5 起按 url_hash 判重）；tsv NULL > 0 = 生成列异常 | ops_check.py:713-777 |
 | 11.5 | quality | 候选带 kw 率，**>50% 即健康方向** | ops_check.py:778-791 |
 | 11 | backup | /opt/vibedollar/data/backups 最新 .dump：无 dump → 🔴；age > 26h → 🔴；size == 0 → 🔴；count > 8 → ⚠️ | ops_check.py:792-824 |

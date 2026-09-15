@@ -552,9 +552,9 @@ def main():
         det = opt.get("detail") or []
         for x in det[-6:]:
             L.append(f"  - {x}")
-        starv = opt.get("starv") or []
-        L.append(f"- 饿死订阅 {len(starv)} 个" +
-                 (f": {'; '.join(starv)}" if starv else " ✅"))
+        # 2026-09-15: "饿死订阅"一行已删 —— 那是"服务端负责交付到每个订阅"
+        # 时代的判据; 现在服务端仅数据供应、agent/APP 端直接取用, 该判据失效
+        # (见 ops_check.py 同处注释)。供应侧健康看 §14b(catalog_c6) 与 data 段。
         ev = opt.get("events") or {}
         if ev:
             L.append(f"- 事件历史: 成功 {ev.get('optimized',0)} / 失败 {ev.get('failed',0)} / 跳过 {ev.get('skipped',0)}")

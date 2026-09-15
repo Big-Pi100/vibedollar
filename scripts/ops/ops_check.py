@@ -586,7 +586,7 @@ try:
     # 2026-09-12 (owner 定调「都清理」): 数据源 optimize_log → optimize_events。
     # optimize_log 已停写 (最后 2026-09-05 12:13, 写入代码注释) 并已 DROP;
     # 现役优化台账 = optimize_events (agent/app 经 vibe_opt_log 写)。本段原读
-    # optimize_log → 断供判据 (`starv`) 一直在用 09-05 的陈旧水位, 会误报。
+    # optimize_log 已停写 → 本段原先读它, 等于一直用 09-05 的陈旧水位, 会误报。
     opt = OUT.setdefault("opt", {})
     opt["today"] = c.execute(
         "SELECT COUNT(*) FROM optimize_events WHERE date=?", (today_ts,)).fetchone()[0]
@@ -596,33 +596,15 @@ try:
             "SELECT ts, product, n_new_kw, n_replaced FROM optimize_events "
             "WHERE date=? ORDER BY ts", (today_ts,)):
         opt["detail"].append(f"{r[0][11:16]}|{str(r[1])[:20]}|+{r[2]}/-{r[3]}")
-    # 饿死: 供给断供 (近 24h 入池新增=0) 且 今日无优化 (用完整 product 名匹配)
-    # 2026-09-01: 新订阅豁免 — created_at <1h 候选 0 是积累窗口 (词表刚
-    # 生成 + pipeline 首轮未跑) — 不算饿死 (重建 14 订阅被误标暴露)
-    # 2026-09-04 (agent 化口径修正): 原判据 = 瞬时 status='new' 计数=0 —
-    # 营销舰队交还后 lead_judge_sync agent 每日清空池子 (new→sent→判真→
-    # delivered/rejected), 瞬时 new=0 成 agent 收盘正常稳态 → 10 个自家
-    # 订阅误报饿死。改判据为统计量: 近 24h lead_pool 入池新增
-    # (created_at >= now-24h) = 0 才是真断供 — agent 正常作业的订阅
-    # 24h 新增恒 >0 (巡检表 "候选0+NN/日" 即此口径)。
-    opt["starv"] = []
-    _new_cutoff = time.strftime("%Y-%m-%d %H:%M:%S",
-                                time.localtime(time.time() - 3600))  # 用户定调: 24h→1h
-    _add_cutoff = time.strftime("%Y-%m-%d %H:%M:%S",
-                                time.localtime(time.time() - 86400))  # 24h 供给窗口
-    for r in c.execute(
-            "SELECT id, product, created_at FROM product_subs WHERE status='active'"):
-        sid, prod_full, created_at = r
-        if (created_at or "") >= _new_cutoff:
-            continue  # 新订阅积累窗口豁免
-        n_add = c.execute(
-            "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND created_at >= ?",
-            (sid, _add_cutoff)).fetchone()[0]
-        last_opt = c.execute(
-            "SELECT ts FROM optimize_events WHERE product=? ORDER BY id DESC LIMIT 1",
-            (prod_full,)).fetchone()
-        if n_add == 0 and (last_opt is None or last_opt[0][:10] < today_ts):
-            opt["starv"].append(f"sub{sid}:{prod_full[:26]}")
+    # 2026-09-15 (owner 定调): **删除"逐订阅饿死"(原 opt.starv) 监控**。
+    #   它属于"服务端负责把线索交付到每个订阅"的旧形态 —— 判据曾是
+    #   "该订阅近 24h 入池新增 = 0 且今日无优化动作" ⇒ 服务端没喂到 = 饿死。
+    #   现在 **agent 端与 APP 端直接关联、服务端收缩为仅数据供应**,
+    #   "某个订阅有没有被喂到"不再是服务端的失败模式 → 该判据**已失效**,
+    #   继续报只制造噪音 (历史上还反复误报营销订阅: 交还 agent 后
+    #   lead_judge_sync 每日清空池子, 瞬时 new=0 是正常稳态)。
+    #   ⚠️ 数据**供应**侧的健康由 §14b (catalog_c6 分带推进) 与 §data 承担。
+    #      **不要再把逐订阅的 starving 判据加回来。**
     # 优化失败检测: guard 触发数 vs 今日优化事件数 (触发但无记录 = 失败)
     g_trig = c.execute(
         "SELECT COUNT(*) FROM run_log WHERE event='guard' AND ts LIKE ? "
@@ -1219,7 +1201,8 @@ except Exception as e:  # noqa: BLE001
 #       **不再被写**，拿它判活会在 3h 后**永远误报"停滞"**（本段自己踩到过，已改）。
 #     ① 有 sub_catalog --scan 在跑(=正处在 C6 阶段)，但**所有分带** 3h 未推进 → 🟡
 #     ② 没进程在跑，且**所有分带** 7 天未推进 → 🟡（接力会在 C2/C2'/P1/P2 停留）
-#     ③ 逐带：某带 24h 未推进 → 🟡（定位"哪一带被饿死"）
+#     ③ 逐带：某带 24h 未推进 → 🟡（定位"哪一带没推进"; 这是**数据供应**
+#        覆盖问题, 与已删除的逐订阅"饿死"判据无关）
 #   判据一律用 **last_progress_at**（推进即刷新），**不用 last_pass_done_at** ——
 #   上游吞吐受限，"走完一轮"可能长期达不到，用 done 会永远 NULL 然后被误报。
 try:

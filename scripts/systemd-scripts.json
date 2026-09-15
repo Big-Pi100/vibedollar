@@ -22,7 +22,7 @@
   {
    "live": "/opt/vibedollar/scripts/ops_server.py",
    "repo": "scripts/ops_server.py",
-   "md5": "6fb787ebe1cddbb8060b821e794cc891",
+   "md5": "24a2d02a41fd8184cc3eb0a4b5faaff6",
    "in_repo": true
   },
   {
@@ -46,7 +46,7 @@
   {
    "live": "/opt/vibedollar/ops/ops_check.py",
    "repo": "scripts/ops/ops_check.py",
-   "md5": "adf7c0949521612774c24d1f9193616e",
+   "md5": "d4b8e47c55edcdf00b6d3bac206fbc4b",
    "in_repo": true
   },
   {

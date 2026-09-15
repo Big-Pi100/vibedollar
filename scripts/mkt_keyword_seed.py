@@ -146,7 +146,7 @@ def _log_opt(mc, sub_id: int, key: str, added: int, origin: str,
 
     对齐理由: 客户端 agent 的动作后必调 `vibe_opt_log`(按次决策叙事), 营销端此前
     只写自家 `decisions` 表(SQLite 营销库) → 客户端台账里没有足迹 → 巡检
-    `opt.starv`("今日无优化动作")把营销订阅全标出来、`vibe_sub_health.last_opt`
+    (`opt.starv` 已于 2026-09-15 删除 —— 服务端收缩为数据供应后该判据失效) `vibe_sub_health.last_opt`
     与 app 健康页也看不到营销动作。营销端 = 自建 agent, 就该走同一条链。
 
     返回错误串 ('' = 成功); 失败只记警告, **不阻断补种**。

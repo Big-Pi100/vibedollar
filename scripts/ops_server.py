@@ -216,7 +216,7 @@ def _subs() -> list[dict]:
     轨道判定 (对齐 sub_operator): mkt_01/02→cold / mkt_09/10→hot / comp→comp。
     2026-09-04 (agent 化口径): 主列 added_24h = 近 24h 入池新增 (统计量) —
     原 new_cnt (瞬时可领取) 在营销舰队被 lead_judge_sync agent 每日清空后
-    恒 0, 显示误导 (与 ops_check 饿死判据修复同口径); new_cnt 保留作
+    恒 0, 显示误导 (同一时期 ops_check 也踩过这个坑); new_cnt 保留作
     可领取参考 (tooltip)。"""
     import time as _t
     os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
