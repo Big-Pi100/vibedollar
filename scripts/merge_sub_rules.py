@@ -94,9 +94,13 @@ try:
                 continue
             if code in GATE_MAP:
                 # 2026-09-15 (P4-③): 只登记「有这个门槛」, **不写字符串占位**
+                # 注意: gates_stated 收的是 **code**(gate_karma), 不是字段名(min_karma) ——
+                # 与文档契约一致 (outreach_advice.rules_view docstring: "归档说'有门槛'
+                # 但没给数值的 **code**"; mcp_server docstring 也是 gates{gate_*} 并列)。
+                # 写成字段名会让消费侧比对不上 → **静默丢信息**(2026-09-15 预览实测抓到)。
                 gates.setdefault(GATE_MAP[code], None)
-                if GATE_MAP[code] not in gates_stated:
-                    gates_stated.append(GATE_MAP[code])
+                if code not in gates_stated:
+                    gates_stated.append(code)
                 item["policy"] = policy
                 st["bans"].append(item)
             elif code in BANS_GROUPS:
@@ -140,7 +144,9 @@ try:
         # (旧版是遍历 gates_by 再判 gates.get(k)=="stated" —— 遍历的全是**已有真值**
         #  的键, 条件永远不成立, 属死代码, 已删。)
         if gates_by:
-            gates_stated[:] = [k for k in gates_stated if k not in gates_by]
+            # 拿到真值 → 摘掉对应 code (gates_by 的键是**字段名**, 要经 GATE_MAP 反查)
+            gates_stated[:] = [c for c in gates_stated
+                               if GATE_MAP.get(c) not in gates_by]
         # ── 2026-09-15 (P4-①): 合并语义改为 **按 code 收敛 + 具体优先** ──
         #   旧键 (code, applies_to) **太细**: 同一 code 的 both 与 post 两条会**都留下**,
         #   消费侧拿到的是**互相矛盾的策略**。实测(2026-09-15): 同 code 多 applies_to 的

@@ -396,7 +396,8 @@ def rules_view(rules_json, submit_text: str = "") -> dict:
     for code, field in GATE_CODE_FIELD.items():
         _val = g.get(field)
         if _val is None:
-            if code in _stated_codes:
+            # 两种写法都认: code(gate_karma, 契约规定) 或 field(min_karma, 防御性兼容)
+            if code in _stated_codes or field in _stated_codes:
                 out["gates_stated"].append(code)
             continue
         n = _as_int(_val)
