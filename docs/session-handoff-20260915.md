@@ -139,3 +139,62 @@ gates:      min_account_age_days 201 | min_karma 324 | selfpromo_ratio_pct 108
 `c617ccf`（业务机 15 项多余运维脚本归档 + CI 收窄 + 两处截断补总数）· `40cdcc2`（登记归一化）·
 `2ce8dd1`（§5.2 机制级发现）· `df1943e`（深翻页上限实测更正）。
 `（`_tools/*` 按约定不入 git，脚本都在业务机 /tmp 与本地 `E:\vibedollar\_tools\`）`。
+
+---
+
+## 七、2026-09-15 下午补齐：**触达侧接线 A/B/C/D 已落地**（本文 §四.1 已完成）
+
+> 提交：`cd7bade`（A/B/C/D 全量）· `402e98f`（GitNexus 索引刷新）· `1645d81`（单测可从 /tmp 跑）。
+> **实测验收（不是推断）**：`_tools/test_outreach_advice.py` 业务机 `--live` **131/131 通过**；
+> `prepush_check.py --fast` **9/9 通过**（含 R1–R15 + 资产 `?v=` 一致 + systemd 清单 md5）；
+> 站点资产经 CDN 复核：`app.html → app.js?v=20260915a`，且线上下发的确实是新代码。
+
+### 落地内容（对应规格 §二）
+
+| 项 | 位置 | 关键实现 |
+|---|---|---|
+| A1 `rules` 段 | `outreach_advice.rules_view()` + `read_sub_rules()` | 只留第一批 4 个 code；归一化与唯一索引 `uq_sub_catalog_norm` **逐字相同**（EXPLAIN 实测 Index Scan） |
+| A2 blocker | `build_verdict(..., rules=None)` | 只认「归档门槛 × L4 已填值不达标」→ `acct_age_block`/`karma_block{need,have}`；其余 → `gate_unverifiable`（unknowns） |
+| A3 L3 第 8 条 | `l3_check` + `DRAFT_RULES` | `no_service_offers`：禁「我帮你审/做/送」 |
+| A4 任务书 | `draft_prompt(..., rules=None)` + `_add_rules_brief()` | 「该社区规则要点（归档快照）」= 命中项 + 原文片段(≤300) + 规则页链接 + 归档时间 |
+| B docstring | `mcp_server.vibe_outreach_advice` | `rules` 段字段 + 新 code + 三条消费纪律 |
+| C 前端 | `app-texts.js` / `app.js` / `app.html` | 5 个判定 code + 8 条 L3 自检项文案 + 卡片「该社区规则」一行；`?v=20260915a` |
+
+### 本轮**新实测**的 6 条数据事实（都会影响消费侧，别再用旧假设）
+
+1. **提升列只有 3/5**：`selfpromo_policy` / `has_no_selfpromo` **不存在**（只有 age/karma/flair/ratio）。
+   且 `structured.gates` 覆盖（age **382** / karma **732**）**远高于**提升列（**13 / 6**），两者**不一致 336 / 697 行**
+   → 消费侧**一律读 `rules_json`**，不要把提升列当第二个真源。
+2. **`missing:true` = 63,196 / 95,217（66.4%）** → 「未知」是**主路径**，不是边缘情况：
+   「无数据必须显示未知、绝不显示无限制」这条纪律每天都在用。
+3. **`structured.by` 全是 `"llm"`**（no_selfpromo 649 / gate_account_age 48 / gate_karma 41 / no_service_offers 20）
+   → **拿不到** rules_api/submit_text 的逐 code 出处；出处标签只能按「有 raw / 只有 submit_text / 都没有」给。
+4. **`gates` 里有字面量 `"stated"`**（归档说「有门槛」但没给数值，40+ 个 sub）→ 既不能当 0 也不能丢，
+   一律 `gate_unverifiable`（`gates_stated[]` 原样带出）。
+5. **r/SaaS 有两条 `no_selfpromo`**（`banned` 的 "Promotion is ok here, but…" + `conditional` 的
+   "You may submit your blog post…"），`applies_to` 分别是 `both` / `post` → **合并脚本按 (code, applies_to)
+   去重没合上**（实测 14 个 sub 是这种混装）。消费侧取「有条件允许」，否则验收 §三.2 必失败。
+   → **待办：合并脚本的 bans 去重口径要回头看**。
+6. **r/fashionreps 的 `submit_text` 写着 "at least 10/10 karma"，但 `gates.min_karma` 是 null**
+   （只有 age=30）→ 三源合并对 karma 这一条**漏抽**。黄金样例目前只证明了 age；
+   → **待办：karma/ratio 的 submit_text 正则抽查**。
+
+### 工具链（本轮踩到，下轮直接用）
+
+- **GitNexus 索引曾过期 10 天**（停在 `5ab566a` / 09-05）→ `query`/`context` **查不到整条 sub rules + 触达主线**，
+  等于用旧图读新代码。已 `gitnexus analyze` 重建（10,5xx nodes / 26,9xx edges / 431 clusters）。
+- 本机索引了 **3 个仓库**（`pi-mono` / `CoEvo` / `vibedollar`）→ **CLI 必须带 `-r vibedollar`**，
+  否则一律报 "Multiple repositories indexed"。
+- DSH 这个 harness **没有绑定 GitNexus 的 MCP 工具** → 等价命令是
+  `gitnexus query|context|impact|cypher -r vibedollar ...`（原生 CLI，无 MCP）。没有 `detect-changes` 子命令。
+- 全局 `gitnexus` CLI 曾**装坏**（`dist/cli/index.js` 丢失）→ `npm i -g gitnexus` 修复。
+
+### §四 待办更新
+
+1. ~~触达侧接线 A/B/C/D~~ **已完成**（上表）。
+2. 机制修复（`sub_catalog_band_state` 分带轮转 + `done_at` 超期告警）—— **仍未做**。
+3. 小项：`sub_rule_llm` 加版本戳 / 合并脚本进度输出 / §5.2 回写 —— **仍未做**。
+4. **新增**：合并脚本 bans 去重口径（事实 5）、submit_text 的 karma/ratio 抽取缺口（事实 6）、
+   全库 `gates` 的 `"stated"` 清理（事实 4）。
+5. **剩余唯一人工验收**：卡片渲染的**无头浏览器实拍**（服务端 4 条已自动化；前端只过了
+   `node --check` + R1–R15 + CDN 资产复核 —— 未在真实登录态下目视过那一行规则文案）。
