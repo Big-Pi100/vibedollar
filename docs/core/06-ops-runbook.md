@@ -98,15 +98,21 @@
 - 【实测现状 · 2026-09-15 已补齐】ops_check 第 1 段原先**只检查 5 个**：mcp-server、v3-backend、cloudflared、vibedollar-creem、pool-phase —— **internal_api 与 ops-server 不在名单内**（漏检 = 挂了没人知道；`internal_api` 还是支付入账链上游）。已于 2026-09-15 补成 **7/7**（scripts/ops/ops_check.py:30-36）。
 - 【实测现状】国内机服务：**vibedollar-pay**(8100 微信支付网关)、**mailproxy**(8200 QQ 邮件代理)、**nginx**（80/443）
   —— 三者实测均 `active + enabled`，端口全开，磁盘 15.8%，近 24h 零错误行（review-ops.md:7；2026-09-15 实测）。
-- **国内机系统级巡检：工具已就绪，⚠️ 尚未接线**（2026-09-15）：
-  - 新增 `scripts/ops/domestic_check.py` —— **在国内机本机跑**，纯标准库（那台机没有业务机的 venv），
-    **stdout 恰好 1 行 JSON**（与 `ops_check.py` 同契约），查：3 个服务 active/enabled、80/443/8100/8200 监听、
-    磁盘/内存、各服务近 24h 错误关键字行数、`reconcile.log` 大小与新鲜度。
-  - **尚未挂定时任务** —— 要在**支付机**上加 cron、或把 `~/.ssh/coevo_key` 部署到运维机，
-    两者都是 owner 决策（涉及支付机 crontab / 私钥落盘）。**在此之前这台机仍然没人盯。**
-  - 推荐的接法（运维机侧，实测**网络可达**，仅差 host key 与密钥）：
-    `ssh ubuntu@111.230.197.4 'python3 /opt/vibedollar-pay/scripts/domestic_check.py'`
-  - 登录方式：`ubuntu` + `~/.ssh/coevo_key`（`docs/starter-reprice-runbook-20260910.md:222`）。
+- ✅ **国内机系统级巡检：已落到运维机**（2026-09-15 当晚接线完成，此前是"没人盯"的盲区）：
+  - 探针 `scripts/ops/domestic_check.py` —— **在国内机本机跑**（它查的是本机服务/端口/资源），
+    纯标准库（那台机没有业务机的 venv），**stdout 恰好 1 行 JSON**（与 `ops_check.py` 同契约）：
+    3 个服务 active/enabled、80/443/8100/8200 监听、磁盘/内存、各服务近 24h 错误关键字行数、
+    `reconcile.log` 大小与新鲜度。已装到国内机 `/opt/vibedollar-pay/scripts/`（md5 与仓库逐字节一致）。
+  - **接线方式**：运维机 `inspect.py` 在**既有那条每小时链**里（`cron: runner.mjs inspect`）
+   多拉一次国内机 → 解析 JSON → 报告新增「国内支付/邮件机」段，并把 `issues` 并入异常汇总
+    （🔴 不可达 / 🟡 服务未 enable、端口未监听、磁盘偏高、近 24h 有错误行…）→ **随既有邮件发出**。
+   即：**没有新增 cron**，复用了现成的巡检链。
+  - **认证卫生**：运维机**本地生成**专用密钥 `~/.ssh/domestic_ops`（**私钥从未离开运维机**），
+    公钥授权到国内机 `authorized_keys`。**没有搬用个人 `coevo_key`。**
+  - 实测（2026-09-15 21:38）：`ssh_rc=0`，报告段渲染为
+    `服务: vibedollar-pay✅ mailproxy✅ nginx✅` / `端口 80:open 443:open 8100:open 8200:open` /
+    磁盘 15.8% / 近 24h 错误行 0、0、0 / `reconcile.log` 106KB（0.1h 前），`issues` 为空。
+  - 人肉登录仍用 `ubuntu` + `~/.ssh/coevo_key`（`docs/starter-reprice-runbook-20260910.md:222`）。
 - 【设计意图】部署架构 = Cloudflare 边缘（CDN + 隧道）→ 腾讯云新加坡 VPS:80 的 Nginx 服务静态站 site/；mcp.vibedollar.net 走 cloudflared 隧道（不暴露端口）（scripts/deploy.md:10-30）。
 
 ---

@@ -18,6 +18,12 @@ ENV_PATH = "/opt/vibedollar-ops/.env"
 REPORT_DIR = "/opt/vibedollar-ops/reports"
 BACKUP_DIR = "/opt/vibedollar-ops/backup"
 MAIL_TO = "690861018@qq.com"
+# 2026-09-15: 国内支付/邮件机 —— 第二处"监控者盲区" (第一处是运维机自身, 见 6b)。
+# 专用密钥由运维机本地生成 (私钥不落别处), 公钥已授权到国内机 authorized_keys。
+DOM_USER = "ubuntu"
+DOM_HOST = "111.230.197.4"
+DOM_KEY = "/home/ubuntu/.ssh/domestic_ops"
+DOM_SCRIPT = "/opt/vibedollar-pay/scripts/domestic_check.py"
 
 
 def load_env():
@@ -36,6 +42,24 @@ def ssh(cmd, timeout=40):
         ["ssh", "-i", SSH_KEY, "-o", "ConnectTimeout=20",
          "-o", "StrictHostKeyChecking=accept-new",
          f"{BIZ_USER}@{BIZ_HOST}", cmd],
+        capture_output=True, text=True, timeout=timeout)
+    return r.returncode, r.stdout.strip()
+
+
+def ssh_domestic(cmd, timeout=60):
+    """2026-09-15: 到**国内支付/邮件机** (111.230.197.4) 执行命令。
+
+    这台机跑着**微信支付网关**(vibedollar-pay:8100) 与 **QQ 邮件代理**(mailproxy:8200),
+    此前没有任何东西在盯它 —— 业务机 ops_check §5 只探得到它的**公网可达性**,
+    探不到**内部**状态 (服务死活/磁盘/日志)。
+
+    探针 (docs 见 scripts/ops/domestic_check.py) 跑在**国内机本机** (它查的是本机状态),
+    运维机只负责取那份**单行 JSON** —— 与 ops_check 同契约。
+    """
+    r = subprocess.run(
+        ["ssh", "-i", DOM_KEY, "-o", "ConnectTimeout=15",
+         "-o", "StrictHostKeyChecking=accept-new",
+         f"{DOM_USER}@{DOM_HOST}", cmd],
         capture_output=True, text=True, timeout=timeout)
     return r.returncode, r.stdout.strip()
 
@@ -123,6 +147,17 @@ def main():
     rc, out = ssh("python3 /opt/vibedollar/ops/ops_check.py", timeout=90)
     # 营销巡检 (2026-08-31 — mkt_check.py — 10 项 — 独立 JSON)
     rc_m, out_m = ssh("python3 /opt/vibedollar/ops/mkt_check.py", timeout=60)
+    # 国内支付/邮件机 (2026-09-15) —— 第二处监控盲区。
+    # 失败**不阻断**整份报告 (业务机才是主链路): 降级成 🔴/🟡 进 issues, 段落照常渲染。
+    rc_d, out_d = ssh_domestic("python3 " + DOM_SCRIPT, timeout=60)
+    dd: dict = {}
+    if rc_d == 0 and out_d.strip():
+        try:
+            dd = json.loads(out_d.strip().splitlines()[-1])
+        except Exception:  # noqa: BLE001
+            dd = {"status": "🟡", "err": "domestic_check 输出非 JSON"}
+    else:
+        dd = {"status": "🔴", "err": f"不可达或检查失败 (SSH rc={rc_d})"}
     if rc != 0 or not out.strip():
         body = (f"# vibedollar 巡检报告 {ts}\n\n"
                 f"## 🔴 业务机检查失败 (SSH rc={rc})\n"
@@ -253,6 +288,16 @@ def main():
         # 备份去重体检: 单快照含 >1 份 dump = 每日拉取在抄整套滚动集 (空间浪费 N 倍)
         if (sr.get("dumps_per_snap") or 0) > 1:
             issues.append(("🟡", f"备份快照内含 {sr['dumps_per_snap']} 份 dump (应 1 份 — 拉取未去重)"))
+
+    # 6c. 国内支付/邮件机 (2026-09-15 — 第二处监控盲区, 同 6b 的性质)
+    #   跑着微信支付网关(8100)+QQ 邮件代理(8200)。此前**无人盯** —— 服务挂/盘满/日志报错
+    #   都只能靠人上去看。现由运维机每小时拉一次本机探针。
+    if dd.get("err"):
+        _dlvl = "🔴" if dd.get("status") == "🔴" else "🟡"
+        issues.append((_dlvl, f"国内支付机: {dd['err']}"))
+    else:
+        for _it in (dd.get("issues") or []):
+            issues.append(("🟡", f"国内支付机 {_it}"))
 
     # 8. SEO/GEO 告警 (每日基础检查)
     seo = d.get("seo", {}) or {}
@@ -447,6 +492,29 @@ def main():
     L.append("\n## 站点健康")
     L.append(f"- 首页 title: {site.get('home_title') or '-'} "
              f"({'✅' if str(site.get('status')) == '✅' else '🔴 ' + str(site.get('issues') or '')[:60]})")
+    # 国内支付/邮件机 (2026-09-15)
+    L.append("\n## 国内支付/邮件机 (111.230.197.4)")
+    if dd.get("err"):
+        _dlvl2 = "🔴" if dd.get("status") == "🔴" else "🟡"
+        L.append(f"- {_dlvl2} {dd['err']}")
+    else:
+        _dsv = dd.get("svc") or {}
+        _dparts = []
+        for _k, _v in _dsv.items():
+            _dparts.append(_k + ("✅" if _v.get("active") == "active" else "🔴")
+                           + ("" if _v.get("enabled") == "enabled" else "(未 enable)"))
+        L.append("- 服务: " + " ".join(_dparts))
+        _dpo = dd.get("ports") or {}
+        L.append("- 端口: " + " ".join(_k + ":" + str(_v) for _k, _v in _dpo.items()))
+        _drs = dd.get("res") or {}
+        L.append(f"- 磁盘 {_drs.get('disk_pct')}% (剩 {_drs.get('disk_free_gb')}G)"
+                 f" / 内存可用 {_drs.get('mem_avail_mb')}MB")
+        L.append(f"- 近 24h 错误行: {dd.get('err_24h')}")
+        L.append(f"- reconcile.log: {dd.get('reconcile_log_bytes')}B"
+                 f" ({dd.get('reconcile_log_age_h')}h 前)")
+        for _it in (dd.get("issues") or []):
+            L.append(f"  - 🟡 {_it}")
+
     L.append("\n## 付款链路")
     for name, code in pay.items():
         # P3 (2026-09-03): 探测服务根 404 = 可达 (无根路由) — 非故障 —
