@@ -627,6 +627,47 @@ def main() -> int:
           len(d14c.get("pending") or []) >= 55,
           f"n={len(d14c.get('pending') or [])} status={d14c.get('source_status')}")
 
+    # ── 2026-09-15: 结果标记并入评分调用 (scores[].outcome 可选字段) ──
+    #   动机: 评分是强制的(不解锁下一批), 而结果标记原先要另打一次
+    #   vibe_mark_leads, 属可选 → 实测真实客户 618 行交付只被标记过 5 条,
+    #   outcome 常年为空 → 词级 valid/invalid/contacted 面板全零、
+    #   词降权(F1)闭环不触发。这里让客户端在**已经要打的那次调用**里顺手标记。
+    _dl2 = q1("SELECT id FROM delivered_log WHERE api_key=? AND url LIKE ?",
+              (KEY_PRO, f"%t{o_ids[0]}/%"))
+    check("T15.0 前置: 该候选存在交付行 (outcome 测试的靶子)", bool(_dl2),
+          f"dl_id={_dl2} lead_id={o_ids[0]}")
+    r15a = submit([{"id": o_ids[0], "verdict": "relevant", "score": 88,
+                    "reason": "mark valid", "outcome": "valid"}], override=True)
+    check("T15.1 outcome 随评分一并标记 (marked=1 且落库 valid)",
+          r15a.get("marked") == 1
+          and q1("SELECT outcome FROM delivered_log WHERE id=?", (_dl2,)) == "valid",
+          f"marked={r15a.get('marked')} "
+          f"db={q1('SELECT outcome FROM delivered_log WHERE id=?', (_dl2,))}")
+    r15b = submit([{"id": o_ids[0], "verdict": "relevant", "score": 88,
+                    "reason": "no outcome"}], override=True)
+    check("T15.2 不传 outcome → marked=0 且原标记不变 (纯增量, 老客户端不受影响)",
+          r15b.get("marked") == 0
+          and q1("SELECT outcome FROM delivered_log WHERE id=?", (_dl2,)) == "valid",
+          f"marked={r15b.get('marked')} "
+          f"db={q1('SELECT outcome FROM delivered_log WHERE id=?', (_dl2,))}")
+    r15c = submit([{"id": o_ids[0], "verdict": "relevant", "score": 88,
+                    "reason": "bad outcome", "outcome": "hacked"}], override=True)
+    check("T15.3 非法 outcome 被忽略: 不报错、不写库、不影响本次评分",
+          not r15c.get("errors") and r15c.get("marked") == 0
+          and r15c.get("passed") == 1
+          and q1("SELECT outcome FROM delivered_log WHERE id=?", (_dl2,)) == "valid",
+          f"errors={r15c.get('errors')} marked={r15c.get('marked')}")
+    check("T15.4 unmarked_delivered 随响应回传 (客户端可见自己还有多少条没标记)",
+          isinstance(r15c.get("unmarked_delivered"), int)
+          and r15c["unmarked_delivered"] >= 0,
+          f"unmarked={r15c.get('unmarked_delivered')}")
+    # 标记后未被标记数应下降 (该账号已无空 outcome 行时为 0)
+    _unm = q1("SELECT COUNT(*) FROM delivered_log WHERE api_key=? "
+              "AND (outcome IS NULL OR outcome='')", (KEY_PRO,))
+    check("T15.5 unmarked_delivered 与库中空 outcome 行数一致",
+          r15c.get("unmarked_delivered") == _unm,
+          f"resp={r15c.get('unmarked_delivered')} db={_unm}")
+
     conn.close()
     fails = [r for r in _RESULTS if not r[0]]
     print(f"\n=== {len(_RESULTS) - len(fails)}/{len(_RESULTS)} PASS ===")

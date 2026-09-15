@@ -15,7 +15,14 @@ set -uo pipefail
 
 # 2026-09-15 (P1): 不再内置口令 —— 未显式给 VIBEDOLLAR_TEST_DSN 时，
 # 由 VIBEDOLLAR_PG_DSN 换库名推导（角色/口令复用，库名换成 *_test）
-DSN="${VIBEDOLLAR_TEST_DSN:-${VIBEDOLLAR_PG_DSN:?请设 VIBEDOLLAR_PG_DSN（见 /opt/vibedollar/.env）}%/*}/vibedollar_test}"
+# 2026-09-15 (P1) 修正: 上面写成 ${VIBEDOLLAR_PG_DSN:?...}%/* 时, %/* 会落进 :? 的
+#   错误消息里变成**字面量**, 库名被污染成 'vibedollar_test}' → 测试永远连不上。
+if [ -n "${VIBEDOLLAR_TEST_DSN:-}" ]; then
+  DSN="$VIBEDOLLAR_TEST_DSN"
+else
+  : "${VIBEDOLLAR_PG_DSN:?请设 VIBEDOLLAR_PG_DSN（见 /opt/vibedollar/.env）}"
+  DSN="${VIBEDOLLAR_PG_DSN%/*}/vibedollar_test"
+fi
 DBNAME="${DSN##*/}"
 PY="${PY:-/opt/vibedollar/venv/bin/python}"
 ROOT="${ROOT:-/opt/vibedollar}"

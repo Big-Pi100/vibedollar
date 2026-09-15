@@ -1874,7 +1874,18 @@ def vibe_submit_score(
 
     scores 格式 (用户 agent 用自己的 LLM 评分后按此回传):
       [{"id": 候选id, "verdict": "relevant|irrelevant",
-        "score": 0-100, "reason": "简短理由"}]
+        "score": 0-100, "reason": "简短理由",
+        "outcome": "valid|invalid|contacted"  # 可选, 见下}]
+
+    outcome (**可选**, 2026-09-15 新增): 结果标记并入本次调用。
+      此前结果标记要另打一次 vibe_mark_leads, 而评分是强制的(不解锁下一批)、
+      标记不是 → 实测真实客户 618 行交付只标记过 5 条, outcome 常年为空,
+      导致词级 valid/invalid/contacted 面板全零、词降权闭环不触发。
+      现在: verdict=relevant 的条目若同时给 outcome, 服务端**顺手**把该交付行
+      标记掉 (等价于对 delivered_id 调用一次 vibe_mark_leads)。
+      **不传 outcome → 行为与改动前完全一致**(纯增量, 老客户端不受影响)。
+      响应 marked = 本次标记成功条数; unmarked_delivered = 你仍有待标记的
+      交付行数 (>0 表示下次请对相应 delivered_id 补传 outcome)。
     - relevant: 计月配额 1 条 → 进 delivered_log (交付列表)
     - irrelevant: 记反馈 → 每日聚合为该候选关联词的 avg_score 降权分信号
       (vibe_keywords 可读 — avg_score 越低 = 该词被标不相关的候选越多);
@@ -1895,6 +1906,8 @@ def vibe_submit_score(
       delivered_id = 该条在 delivered_log 的行 id (irrelevant/营销账号 → None)。
       app 端判完后本地插入"相关线索"行必须用 delivered_id —— 详情取正文与结果
       标记都按 delivered_log.id 定位; 误用 lead_pool.id 会导致正文取不到且标记无效。
+      与上面的 outcome 字段配合: 传了 outcome 就用这里的 delivered_id 落标记,
+      客户端**不需要**再单独调一次 vibe_mark_leads。
     """
     key = _require_auth_pipeline(headers)
     conn = _init_db()
@@ -1904,7 +1917,7 @@ def vibe_submit_score(
     # → 同 key 并发评分串行 (锁持到 commit) → used 计数准确 (SQLite
     # 写锁天然串行 — 行为不变)
     conn.execute("UPDATE api_keys SET last_active_at=? WHERE api_key=?", (now, key))
-    passed, rejected, overridden, errors = 0, 0, 0, []
+    passed, rejected, overridden, marked, errors = 0, 0, 0, 0, []
     # 2026-09-12: 逐条回传交付行 id (见下方 items 注释) — app 端要用它
     items: list[dict] = []
     try:
@@ -2026,6 +2039,25 @@ def vibe_submit_score(
                             "SELECT id FROM delivered_log WHERE api_key=? AND url=?",
                             (key, lead[1])).fetchone()
                         _dl_id = _r[0] if _r else None
+                        # 2026-09-15: 结果标记**并入**评分调用。
+                        #   背景: 评分是强制的(不解锁下一批), 而结果标记要另打一次
+                        #   vibe_mark_leads, 属可选 → 实测真实客户 618 行交付里
+                        #   只有 5 条被标记过 (0.8%), outcome 常年为空:
+                        #   词级 valid/invalid/contacted 面板全零, F1 降权闭环不触发。
+                        #   这里让客户端在**已经要打的这一次调用**里顺手标记,
+                        #   摩擦从 2 次调用降到 1 次。
+                        #   入参 outcome 是**可选**的: 不传 → 行为与改动前完全一致。
+                        _oc = str(s.get("outcome") or "").strip().lower()
+                        if _dl_id and _oc in ("valid", "invalid", "contacted"):
+                            try:
+                                conn.execute(
+                                    "UPDATE delivered_log SET outcome=?, marked_at=? "
+                                    "WHERE api_key=? AND id=?",
+                                    (_oc, now, key, _dl_id))
+                                marked += 1
+                            except Exception:  # noqa: BLE001
+                                # 标记失败**绝不影响**评分落库 (评分是主链路)
+                                pass
                     # 2026-09-12 交付行 id 回传: app 判完后会本地插入一行"相关线索",
                     # 那一行必须带 **delivered_log.id** —— 详情取正文
                     # (vibe_get_delivered) 与结果标记 (vibe_mark_leads) 都按
@@ -2061,12 +2093,24 @@ def vibe_submit_score(
         used_after = conn.execute(
             "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND ts LIKE ?",
             (key, (time.strftime("%Y-%m") + "%"))).fetchone()[0]
+        # 2026-09-15: 该账号**还没标记结果**的交付行数 —— 让客户端(agent)每次评分
+        #   都看见"还有多少条没标记", 而不是等它自己想起来。也是北极星采集健康度的
+        #   客户端侧留痕 (服务端侧由 ops_check 盯)。
+        unmarked_after = conn.execute(
+            "SELECT COUNT(*) FROM delivered_log WHERE api_key=? "
+            "AND (outcome IS NULL OR outcome='')",
+            (key,)).fetchone()[0]
     finally:
         conn.close()
     return {"ok": True, "passed": passed, "rejected": rejected,
             "overridden": overridden,
+            # 2026-09-15: 本次通过 outcome 字段顺手标记成功的条数
+            "marked": marked,
             "errors": errors, "quota_used": used_after,
             "quota_limit": qty if qty else 0,
+            # 2026-09-15: 该账号仍**未标记结果**的交付行数 (>0 时请在 items 里
+            #   对相应 delivered_id 补传 outcome: valid/invalid/contacted)
+            "unmarked_delivered": unmarked_after,
             # 2026-09-12: 逐条结果 (id=lead_pool.id; delivered_id=交付行 id 或 None)
             # — app 端据 delivered_id 建本地行, 保证详情/标记命中同一行。
             "items": items,

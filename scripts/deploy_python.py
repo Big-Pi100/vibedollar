@@ -239,6 +239,11 @@ def deploy(files: list[str], restart: list[str] | None) -> int:
         if "inactive" in out or "failed" in out:
             print("❌ 服务没起来 — 立刻看 journalctl")
             return 1
+    elif restart is not None:
+        # 2026-09-15: 原先把 --no-restart 也报成"未匹配到服务映射" —— 会让人
+        # 以为映射表缺项 (映射表其实是全的), 进而漏掉"服务仍在跑旧代码"这件事。
+        print("   (按 --no-restart 跳过重启 —— 文件已落盘, 但服务**仍在跑旧代码**, "
+              "记得自己重启)")
     else:
         print("   (未匹配到服务映射, 未重启 —— 需要的话加 --restart <服务名>)")
 
