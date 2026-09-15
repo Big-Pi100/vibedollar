@@ -32,11 +32,13 @@
 
 | 项 | 位置 | 说明 |
 |---|---|---|
-| PostgreSQL `vibedollar` | **业务机本地** | 连接串在业务机 `/opt/vibedollar/.env`（变量名 `VIBEDOLLAR_PG_DSN` 一类，`(未核实确切名)`）；`VIBEDOLLAR_DB_MODE=postgres` |
+| PostgreSQL `vibedollar` | **业务机本地** | 连接串在业务机 `/opt/vibedollar/.env`，变量名 **`VIBEDOLLAR_PG_DSN`**（2026-09-15 复核实测；5 个 systemd 单元都加载该 `.env`，所以它是权威来源）。⚠️ **`VIBEDOLLAR_DB_MODE` 并不存在** —— 2026-09-06 大清理已移除双后端，`db.py` 恒 PG。⚠️ **同一个口令还明文写在仓库里**，见第六节第 5 项 |
 | 应用侧访问 | `vibedollar_v2/pipeline/db.py`（兼容桥，恒 PG） | **清理/写入必须用应用角色**（`metrics._conn()`），别用 `sudo -u postgres`（会静默失败，已踩） |
 | 备份 | 业务机 cron 03:00 `ops/pg_backup.sh` → 运维机 `backup.sh` 拉最新一份 dump | 运维机保留 7 天滚动 |
 
 ## 四、应用密钥（**只在 .env，不入 git**）
+
+> ⚠️ **例外（2026-09-15 复核发现）**：PostgreSQL 口令**同时明文写在仓库** `vibedollar_v2/pipeline/db.py` 的默认 DSN 兜底值里 —— 见第六节第 5 项。
 
 | 用途 | 位置 | 备注 |
 |---|---|---|
@@ -61,6 +63,19 @@
 2. **GitHub Actions `VPS_SSH_KEY`**：本会话未读取、未改动 `(未核实)`；如怀疑泄露请轮换。
 3. **本会话公开过的非密钥信息**（可接受，但知悉一下）：两个主机 IP、运维机 ssh 别名、DB 名、服务端口（8769/8771/8788/8780）、测试账号 `account_kind`、业务机文件路径、`fashionreps/SaaS` 等公开 sub 名。
 4. **轮换后要改的地方**：业务机 `/opt/vibedollar/.env`（LLM/支付/邮件）→ 重启对应服务（`mcp-server`/`v3-backend`/`internal_api`/`vibedollar-creem`）；运维机 `.env.agent` → 巡检 cron 自动生效；GitHub 仓库 Secrets → CI 下次跑生效。
+5. **⚠️ PostgreSQL 口令（2026-09-15 复核发现，优先级高于上面几条）**：口令**明文写在仓库**里
+   —— `vibedollar_v2/pipeline/db.py:19` 的默认 DSN 兜底值（自 `11de71f`「P1 PG 迁移」起就在 git 历史中），
+   且实测**与线上 `.env` 的值逐字节相同**（只比对 md5，未读取明文）：线上那条 `VIBEDOLLAR_PG_DSN` 行与
+   仓库默认值行的 md5 都是 `b7c422794eab60185d73ece17382a0bb`。
+   风险面不止仓库：业务机 `/tmp` 里 **537 个**文件含 `postgresql://user:pass@` 形态（其中 360 个提到
+   `VIBEDOLLAR_PG_DSN`），等于同一口令散落在 2,136 个临时文件堆里。
+   → 建议：**轮换 PG 口令**（改 PG 角色 + 业务机 `.env`；顺手把 `db.py` 的默认值改成读不到就报错，
+   不再兜底真口令）；若仓库是私有的，风险可降级，但**本文件第四节的「不入 git」对 DB 不成立**这一点要知悉。
+   → 附：`scripts/prepush_check.py` 第 9 项（镜像 `secret-scan.yml`，两者都跑 `git grep` **全树**）
+   的规则只有三条 —— `vibedollar_[0-9a-f]{32,}` / `TEST_TOKEN=[0-9a-fA-F]{16,}` / `BEGIN … PRIVATE KEY`，
+   **没有** `postgresql://user:pass@`、也**没有** `sk-…`。所以本次全程 9/9 通过**并不代表**没有明文凭据，
+   只代表没命中那三条正则（这正是「靠扫描器背书」的陷阱）。
+6. **Reddit**：仍然零凭据（红线），本次复核未发现任何 Reddit 凭据；第三方只走 Arctic Shift。
 
 ## 七、本机（开发机）依赖
 
@@ -74,6 +89,10 @@
 ## 八、交接前自检（建议 owner 逐项确认）
 
 - [ ] DeepSeek key 是否需要轮换（见第六节）
-- [ ] 业务机 `/tmp` 下的临时脚本（`llm_review_rules.py`、`merge_rules_json.py`、`rules_*.sh`）是否要保留/清理
+- [ ] 业务机 `/tmp` 是否清理：**实测 2,136 个文件 / 34 MB**（≈3 周会话堆积），其中
+      **537 个**含 `postgresql://user:pass@` 形态、360 个提到 `VIBEDOLLAR_PG_DSN`
+      （含 `llm_review_rules.py`、`merge_rules_json.py`、`rules_*.sh` 等）。无 `sk-` 形态命中。
+      建议：**先轮换 PG 口令再清**（否则清了也是已泄露状态），清理只需 `find /tmp -maxdepth 1 -user ubuntu -mtime +7 -delete`
+- [ ] `vibedollar_v2/pipeline/db.py` 的默认 DSN 兜底值是否改成「读不到 `VIBEDOLLAR_PG_DSN` 就报错」（见第六节第 5 项）
 - [ ] 两份交接文档（`docs/session-handoff-20260915.md`、本文件）是否只存在私有仓库
 - [ ] SSH 私钥、`~/.cloudflared/`、各 `.env` 是否都有 owner 侧备份（它们是唯一副本）
