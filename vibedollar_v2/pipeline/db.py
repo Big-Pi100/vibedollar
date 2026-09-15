@@ -28,7 +28,12 @@ import os
 #   正解**不是**把口令写回代码, 而是: 变量缺失时**读同一份权威真源**
 #   /opt/vibedollar/.env —— 与 systemd 的 EnvironmentFile 是同一个来源,
 #   既不含任何内嵌凭据, 又让调用方式无关紧要。
-#   告警一律走 **stderr**(stdout 可能被当数据消费)。
+#   告警一律走 **stderr**(stdout 可能被当数据消费 —— ops_check 的单行 JSON 契约
+#   就是被一句 stdout 告警打碎的)。
+#   ⚠️ 已知局限: 这里只读**主** .env。若某服务的 DSN **只**存在于它自己的
+#   EnvironmentFile(如 creem_payment/.env), 此处取不到 → 届时应改为
+#   "先试该单元自己的 env 文件, 再回落主 .env"。当前两份 .env 的 DSN 同值(同 md5),
+#   且各单元普遍加载主 .env, 所以暂不触发。
 import sys as _sys
 
 _PG_DSN = os.environ.get("VIBEDOLLAR_PG_DSN") or ""
