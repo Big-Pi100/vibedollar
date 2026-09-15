@@ -217,9 +217,12 @@ def deploy(files: list[str], restart: list[str] | None) -> int:
                       "--update"], timeout=60)
         print(f"   清单刷新 ({', '.join(touched)} 在清单内) — **记得和代码同一次提交**")
         if push_file(manifest, "/tmp/systemd-scripts.json.new"):
+            # 2026-09-15: 末尾顺手删中转文件 —— 否则 /tmp 里会一直躺一个
+            # systemd-scripts.json.new(正文与部署文件相同), 清完 /tmp 又会自己长回来。
             run_remote(f"cd {REMOTE_ROOT} && cp -a scripts/systemd-scripts.json "
                        f"backup/deploy_{ts}/systemd-scripts.json 2>/dev/null || true; "
-                       f"install -m 644 /tmp/systemd-scripts.json.new scripts/systemd-scripts.json",
+                       f"install -m 644 /tmp/systemd-scripts.json.new scripts/systemd-scripts.json; "
+                       f"rm -f /tmp/systemd-scripts.json.new",
                        timeout=60)
             print("   清单已同步到业务机")
         else:
