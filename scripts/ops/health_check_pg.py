@@ -3,7 +3,18 @@
 import os, sys, json
 from datetime import datetime, timedelta
 
-DSN = os.environ["VIBEDOLLAR_PG_DSN"]   # 缺则 KeyError（不兜底 — 2026-09-15 P1）
+# 2026-09-15 (P1 后续修正): 不内嵌口令, 但**从权威真源 /opt/vibedollar/.env 取值** ——
+# 调用方(cron 最小 env / 运维机 SSH 直调)不保证给环境变量。
+if not os.environ.get("VIBEDOLLAR_PG_DSN"):
+    try:
+        with open("/opt/vibedollar/.env", encoding="utf-8") as _f:
+            for _ln in _f:
+                if _ln.strip().startswith("VIBEDOLLAR_PG_DSN="):
+                    os.environ["VIBEDOLLAR_PG_DSN"] = _ln.split("=", 1)[1].strip().strip('"').strip("'")
+                    break
+    except OSError:
+        pass
+DSN = os.environ["VIBEDOLLAR_PG_DSN"]
 
 try:
     import psycopg2

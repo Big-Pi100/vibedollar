@@ -20,10 +20,36 @@ import os
 # 设计选择: 不 raise (import 期报错会让本地/工具链直接崩), 而是给**必然连不上**的占位符
 # + 显式告警 —— 缺变量时错误信息直指根因, 不会静默连到别处。
 # 注: 本注释**故意不写 DSN 形态样例** —— 写了会被后续加的"DSN 明文"扫描规则命中。
+#
+# 2026-09-15 (P1 后续修正 —— 补上一个我自己引入的回归):
+#   去掉硬编码兜底后, 那些"**cron 最小 env**"或"**运维机 SSH 直调**"的进程
+#   (如 ops/ops_check.py) 拿不到 VIBEDOLLAR_PG_DSN → 库段全空、巡检 JSON 变残;
+#   更糟的是旧告警打在 **stdout**, 直接把 ops_check 的"单行 JSON"契约打碎。
+#   正解**不是**把口令写回代码, 而是: 变量缺失时**读同一份权威真源**
+#   /opt/vibedollar/.env —— 与 systemd 的 EnvironmentFile 是同一个来源,
+#   既不含任何内嵌凭据, 又让调用方式无关紧要。
+#   告警一律走 **stderr**(stdout 可能被当数据消费)。
+import sys as _sys
+
 _PG_DSN = os.environ.get("VIBEDOLLAR_PG_DSN") or ""
 if not _PG_DSN:
-    print("[db] ⚠️ 缺 VIBEDOLLAR_PG_DSN —— 拒绝内置兜底(历史兜底明文含生产口令), "
-          "连接将失败; 请在 .env 配置(systemd 单元均 EnvironmentFile 加载)", flush=True)
+    try:
+        with open("/opt/vibedollar/.env", encoding="utf-8") as _f:
+            for _ln in _f:
+                _ln = _ln.strip()
+                if _ln.startswith("VIBEDOLLAR_PG_DSN="):
+                    _PG_DSN = _ln.split("=", 1)[1].strip().strip('"').strip("'")
+                    break
+    except Exception:  # noqa: BLE001 — 本地/工具链没有该文件是正常的
+        pass
+    if _PG_DSN:
+        print("[db] 未由调用方提供 VIBEDOLLAR_PG_DSN —— 已读权威真源 "
+              "/opt/vibedollar/.env（建议调用方显式加载 .env）",
+              file=_sys.stderr, flush=True)
+if not _PG_DSN:
+    print("[db] ⚠️ 缺 VIBEDOLLAR_PG_DSN，且读不到 /opt/vibedollar/.env —— "
+          "拒绝内置兜底(历史兜底明文含生产口令), 连接将失败",
+          file=_sys.stderr, flush=True)
     # 形态故意不含 "user:pass@" —— 既是"必然连不上", 也不匹配后续的 DSN 明文扫描规则
     _PG_DSN = "postgresql://VIBEDOLLAR_PG_DSN_MISSING.invalid/vibedollar"
 

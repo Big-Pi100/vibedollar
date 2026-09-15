@@ -8,6 +8,16 @@ vibe_leads is_comment 误判。清空帖行 comment_id + 任何引号字面垃�
 import os, sys
 os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
 import psycopg2
+# 2026-09-15 (P1 后续修正): 不内嵌口令, 但缺环境变量时读权威真源 .env
+if not os.environ.get("VIBEDOLLAR_PG_DSN"):
+    try:
+        with open("/opt/vibedollar/.env", encoding="utf-8") as _f:
+            for _ln in _f:
+                if _ln.strip().startswith("VIBEDOLLAR_PG_DSN="):
+                    os.environ["VIBEDOLLAR_PG_DSN"] = _ln.split("=", 1)[1].strip().strip('"').strip("'")
+                    break
+    except OSError:
+        pass
 conn = psycopg2.connect(os.environ["VIBEDOLLAR_PG_DSN"])
 c = conn.cursor()
 # 1) 帖行 comment_id 全清
