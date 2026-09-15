@@ -1153,4 +1153,49 @@ try:
 except Exception as e:  # noqa: BLE001
     OUT["script_drift"] = {"status": "⚠️", "err": str(e)[:80]}
 
+# 14. 目录「全量腿」(C6 分带枚举) 停滞告警
+#   2026-09-15（计划文档 §5.2 修复设计第 4 条「可观测」）。
+#   教训：C6 游标自 09-13 起**冻结整整 2 天**，期间巡检**毫无反应** —— 腿停了没人知道，
+#   这才是那次事故代价最大的部分（不是"扫得慢"）。
+#   两个信号，都只依据客观事实，不猜：
+#     ① 有 sub_catalog --scan 进程在跑(=正处在 C6 阶段)，但游标文件 3h 未更新
+#        → 🟡「在跑但停滞」。**最锋利，正好覆盖本次事故形态。**
+#     ② 没进程在跑，且游标 7 天未推进 → 🟡「全量腿长期未推进」。
+#        阈值放宽是因为接力会在 C2/C2'/P1/P2 各阶段停留（C2 单阶段可达一天）。
+try:
+    _c6 = {"status": "✅", "cursor": 0, "cursor_date": "", "age_h": None,
+           "running": False, "rows": None}
+    _cur = "/opt/vibedollar/_sub_catalog_c6.cursor"
+    _c6["running"] = bool(sh("pgrep -f 'scripts.sub_catalog --scan' | head -1"))
+    if os.path.exists(_cur):
+        try:
+            with open(_cur, encoding="utf-8") as _f:
+                _c6["cursor"] = int((_f.read() or "0").strip() or 0)
+        except Exception:  # noqa: BLE001
+            _c6["cursor"] = 0
+        if _c6["cursor"]:
+            _c6["cursor_date"] = time.strftime("%Y-%m-%d", time.localtime(_c6["cursor"]))
+        _age = max(0, int(time.time() - os.path.getmtime(_cur)))
+        _c6["age_h"] = round(_age / 3600.0, 1)
+        if _c6["running"] and _age > 3 * 3600:
+            _c6["status"] = "🟡"
+            _c6["alert"] = (f"C6 在跑但游标 {_c6['age_h']}h 未推进"
+                            f"（停在 {_c6['cursor_date']}）— 疑似上游持续超时/卡死")
+        elif (not _c6["running"]) and _age > 7 * 86400:
+            _c6["status"] = "🟡"
+            _c6["alert"] = (f"目录全量腿 {_c6['age_h'] / 24:.1f} 天未推进"
+                            f"（游标 {_c6['cursor_date']}）")
+    else:
+        _c6["status"] = "🟡"
+        _c6["alert"] = "游标文件缺失 — 全量腿可能从未启动"
+    try:
+        _cc = db_conn()
+        _c6["rows"] = _cc.execute("SELECT COUNT(1) FROM sub_catalog").fetchone()[0]
+        _cc.close()
+    except Exception:  # noqa: BLE001
+        pass
+    OUT["catalog_c6"] = _c6
+except Exception as e:  # noqa: BLE001
+    OUT["catalog_c6"] = {"status": "⚠️", "err": str(e)[:80]}
+
 print(json.dumps(OUT, ensure_ascii=False))
