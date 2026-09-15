@@ -1194,16 +1194,22 @@ try:
                          "FROM sub_catalog_band_state").fetchone()
         _gage = None if (_g is None or _g[0] is None) else float(_g[0])
         _c6["bands_progress_age_h"] = None if _gage is None else round(_gage, 1)
-        _alerts, _stale, _btot = [], [], 0
+        _alerts, _stale, _btot, _never = [], [], 0, []
         for _r in _cc.execute(
-                "SELECT band, EXTRACT(EPOCH FROM (now() - last_progress_at))/3600.0 "
+                "SELECT band, EXTRACT(EPOCH FROM (now() - last_progress_at))/3600.0, "
+                "COALESCE(passes,0), last_pass_done_at "
                 "FROM sub_catalog_band_state ORDER BY min_subs"):
             _btot += 1
             _age = None if _r[1] is None else float(_r[1])
             if _age is None or _age > 24:
                 _stale.append(f"{_r[0]}({'从未' if _age is None else str(round(_age)) + 'h'})")
+            # 信息项(**不作告警**): 该带是否走完过一整轮。按 owner 提醒, 上游受限时
+            # "走完"可能长期达不到 —— 所以只作为**可读信号**给出, 不据此判故障。
+            if not _r[2]:
+                _never.append(_r[0])
         _cc.close()
         _c6["bands_total"] = _btot
+        _c6["bands_never_completed"] = _never
         _c6["bands_stale_24h"] = _stale
         _gtxt = "从未" if _gage is None else f"{round(_gage, 1)}h"
         if _c6["running"] and (_gage is None or _gage > 3):

@@ -34,7 +34,9 @@ set -a; . /opt/vibedollar/.env; set +a
 export VIBEDOLLAR_DB_MODE=postgres
 LOG=/opt/vibedollar/_pool_phase.log
 PY=/opt/vibedollar/venv/bin/python
+# 2026-09-15: 分带轮转后游标搬进 sub_catalog_band_state, 此文件仅作历史留档(不再被写)
 C6_CURSOR=/opt/vibedollar/_sub_catalog_c6.cursor
+C6_MAX_SECONDS=${C6_MAX_SECONDS:-14400}   # 阶段2 硬预算 4h (防单带占住接力饿死 P1/P2)
 WAIT_C2_MAX_ROUNDS=${WAIT_C2_MAX_ROUNDS:-48}     # 阶段1 预算 (8 小时 @600s/轮)
 
 log() { echo "[$(date '+%F %T')] $*" >> "$LOG"; }
@@ -168,7 +170,10 @@ bands_stale_n() {
 
 c6_enumerate() {
   log "阶段2: C6 分带轮转 (补覆盖) —— 目录当前 $(catalog_n) 行, 待轮转带 $(bands_stale_n) 个"
-  local i before after
+  local i before after t0 elapsed
+  # 硬预算: 单带可能跑很久(blank 带每页都有新行 / 深带被上游拖慢) —— 没有墙钟上限时,
+  # 8 带轮完可能把 P1/P2 饿死(阶段1 也吃过这个亏, 见 WAIT_C2_MAX_ROUNDS)。
+  t0=$(date +%s)
   for i in $(seq 1 40); do
     before=$(catalog_n)
     # 2026-09-15 (P4-1): page_limit 100→25（"深游标+大页"会被上游当超时返回 422，
@@ -186,6 +191,13 @@ c6_enumerate() {
     fi
     if [ "$(bands_stale_n)" = "0" ]; then
       log "C6 各带均已推进(6h 内) — 阶段完成 (目录 $(catalog_n) 行)"
+      return 0
+    fi
+    # 墙钟上限: 单带可能跑很久(blank 带每页都有新行, 或深带被上游拖慢) ——
+    # 没有上限时 8 带轮完可能把 P1/P2 饿死(阶段1 也吃过这个亏, 见 WAIT_C2_MAX_ROUNDS)。
+    elapsed=$(( $(date +%s) - t0 ))
+    if [ "$elapsed" -ge "$C6_MAX_SECONDS" ]; then
+      log "C6 到达时间预算 (${elapsed}s >= ${C6_MAX_SECONDS}s) — 转下一阶段 (目录 $(catalog_n) 行, 待轮转带 $(bands_stale_n) 个)"
       return 0
     fi
     sleep 10

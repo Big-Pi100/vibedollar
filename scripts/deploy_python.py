@@ -192,6 +192,11 @@ def deploy(files: list[str], restart: list[str] | None) -> int:
         cmds.append(f'mkdir -p "$(dirname "backup/deploy_{ts}/{dst_rel}")"')
         cmds.append(f'cp -a "{dst_rel}" "backup/deploy_{ts}/{dst_rel}" 2>/dev/null || true')
         cmds.append(f'install -m 644 "/tmp/{pathlib.Path(rel).name}.new" "{dst_rel}"')
+    # 2026-09-15: 顺手删掉上传中转文件 —— 它们不被任何东西消费, 却会在 /tmp 里
+    # 一直堆积(内容与部署文件相同)。不在这里删, 就得每次手工清 /tmp。
+    if staged:
+        cmds.append("rm -f " + " ".join(
+            f'"/tmp/{pathlib.Path(rel).name}.new"' for rel in staged))
     rc, out = run_remote(" && ".join(cmds), timeout=180)
     if rc != 0:
         print(f"❌ 远端安装失败: {out[:300]}")
