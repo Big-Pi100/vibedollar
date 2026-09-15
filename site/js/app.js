@@ -2758,14 +2758,22 @@
     return v === 'can_reply' ? T('out.canish')
       : (v === 'dont_reply' ? T('out.no') : T('out.care'));
   }
+  // L3 自检项 code → 当前语言 (卡片 l3_failed 的 failed[] 逐项翻, 不给用户看内部键名)
+  function outL3Check(k) {
+    var key = 'out.r.l3_failed.' + k;
+    var s = T(key);
+    return (s === key) ? k : s;
+  }
   // code + 参数 → 当前语言的整句 (缺键时回退显示 code, 绝不显示未替换的原始 key)
   function outLine(o) {
     var code = (o && o.code) ? String(o.code) : '';
     if (!code) return '';
     var vars = {};
-    ['rate', 'karma', 'at', 'failed'].forEach(function (k) {
+    // need/have: 2026-09-15 归档门槛 blocker (acct_age_block/karma_block) 的两个参数
+    ['rate', 'karma', 'at', 'need', 'have'].forEach(function (k) {
       if (o[k] != null) vars[k] = Array.isArray(o[k]) ? o[k].join(', ') : o[k];
     });
+    if (Array.isArray(o.failed)) vars.failed = o.failed.map(outL3Check).join(', ');
     var key = 'out.r.' + code;
     var s = T(key, vars);
     return (s === key) ? code : s;
@@ -2813,6 +2821,67 @@
       if (wbTab === 'related') renderRelatedPane();
     });
   }
+  // ── 该社区规则一行 (2026-09-15 owner 决策 #5/#7): 要点 + 出处标签 + 归档时间 + 链接 ──
+  // 三条纪律:
+  //   ① available=false(归档里没有规则) → **只显示「未知」**, 绝不显示「无限制」
+  //      (归档缺失 ≠ 该社区没有限制; 这是我们最容易被误读成背书的句子)
+  //   ② 出处只给三种标签 (规则归档 / 社区说明区 / 无数据), **不暴露 LLM/正则等技术来源**
+  //   ③ 归档是**快照** → 一律带归档日期 + 规则页链接, 让用户自己核对最新
+  function outRuleSrcLabel(r) {
+    var s = (r && r.source) || 'none';
+    if (s === 'rules_api') return T('out.rule.srcApi');
+    if (s === 'submit_text') return T('out.rule.srcSubmit');
+    return T('out.rule.srcNone');
+  }
+  function outRuleEnfLabel(v) {
+    if (v === 'ban') return T('out.rule.enfBan');
+    if (v === 'remove') return T('out.rule.enfRemove');
+    if (v === 'mod_review') return T('out.rule.enfModReview');
+    return '';
+  }
+  function outRuleLink(r) {
+    return r && r.url
+      ? ' · <a href="' + esc(r.url) + '" target="_blank" rel="noopener">' +
+        esc(T('out.rule.view')) + '</a>'
+      : '';
+  }
+  function outRulesHtml(r) {
+    if (!r) return '';
+    var h = '<div class="mi u-margin-top-5px">' + esc(T('out.rule.head')) + ': ';
+    if (!r.available) {
+      h += esc(T('out.rule.unknown'));
+      if (r.source === 'submit_text') h += '（' + esc(T('out.rule.srcSubmitNote')) + '）';
+      h += ' · ' + esc(outRuleSrcLabel(r)) + outRuleLink(r);
+      return h + '</div>';
+    }
+    var bits = [];
+    var sp = r.selfpromo_policy;
+    if (sp === 'banned') bits.push(T('out.rule.spBanned'));
+    else if (sp === 'conditional') bits.push(T('out.rule.spConditional'));
+    else if (sp === 'allowed') bits.push(T('out.rule.spAllowed'));
+    else if (sp === 'unknown') bits.push(T('out.rule.spUnknown'));
+    var g = r.gates || {};
+    if (g.gate_account_age != null) bits.push(T('out.rule.gateAge', { n: g.gate_account_age }));
+    if (g.gate_karma != null) bits.push(T('out.rule.gateKarma', { n: g.gate_karma }));
+    if ((r.gates_stated || []).length) bits.push(T('out.rule.gateStated'));
+    (r.bans || []).forEach(function (b) {
+      if (b && b.code === 'no_service_offers') bits.push(T('out.rule.noService'));
+    });
+    h += esc(bits.join(' · '));
+    var seen = {};
+    var enf = [];
+    (r.enforcement_notes || []).forEach(function (e) {
+      var v = outRuleEnfLabel(e && e.enforcement);
+      if (v && !seen[v]) { seen[v] = 1; enf.push(v); }
+    });
+    if (enf.length) h += ' · ' + esc(T('out.rule.enforce', { v: enf.join(', ') }));
+    h += ' · ' + esc(outRuleSrcLabel(r));
+    if (r.fetched_at) {
+      h += ' · ' + esc(T('out.rule.snapshot', { at: String(r.fetched_at).slice(0, 10) }));
+    }
+    h += outRuleLink(r);
+    return h + '</div>';
+  }
   // 建议块 —— 插在卡片正文之后、动作行之前
   function outAdviceHtml(l) {
     var adv = OUT_ADV[l.id];
@@ -2831,6 +2900,7 @@
     (adv.reasons || []).concat(adv.unknowns || []).forEach(function (w) {
       h += '<div class="mi">· ' + esc(outLine(w)) + '</div>';
     });
+    h += outRulesHtml(adv.rules);   // 该社区规则一行 (2026-09-15 决策 #5)
     var d = outDraftOf(l);
     if (d) {
       h += '<p class="lead-body u-margin-top-5px"><b>' + esc(T('out.draft')) + ':</b> ' +

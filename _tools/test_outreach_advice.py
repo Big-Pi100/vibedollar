@@ -196,6 +196,215 @@ def test_draft_prompt_and_check():
     ck(all(d["text"] in p for f in ("post", "comment") for d in oa.drafts_for(f)),
        "**12 句范例全部载入** (owner: 作为案例放进 prompt)")
     ck(p.count("# ") >= 2, "范例按形态分组 (帖下评论 / 评论下回复)")
+    # 2026-09-14: 正文入任务书 (原实现只给标题 → 草稿只能泛泛而谈)
+    ck("正文/评论摘录" in p and "we tried three" in p,
+       "任务书带线索正文 (缺陷修复: 原来 record_lead_state 不 SELECT body)")
+    ck("正文/评论摘录" not in oa.draft_prompt(
+        {"subreddit": "SaaS", "title": "t", "body": ""}, None, "careful"),
+       "无正文 → 不输出摘录行 (不硬编具体处境)")
+    _long = oa.draft_prompt({"subreddit": "SaaS", "title": "t", "body": "x" * 9000},
+                            None, "careful")
+    _pre = "- 正文/评论摘录: "
+    _line = [ln for ln in _long.splitlines() if ln.startswith(_pre)]
+    ck(len(_line) == 1 and (len(_line[0]) - len(_pre)) == oa.DRAFT_BODY_EXCERPT,
+       f"任务书摘录截断 = DRAFT_BODY_EXCERPT ({oa.DRAFT_BODY_EXCERPT}, 实 "
+       f"{len(_line[0]) - len(_pre) if _line else 'none'})")
+
+
+def test_rules_view():
+    print("== 该社区归档规则 rules_view (形状取自线上真实返回) ==")
+    # r/fashionreps 线上实测形状 (2026-09-14 归档): 顶层 raw/source/rules_url/fetched_at/structured
+    fr = {"schema_version": 1, "source": "rules_api",
+          "fetched_at": "2026-09-14 20:49:17", 
+          "rules_url": "https://www.reddit.com/r/fashionreps/about/rules/",
+          "raw": [{"priority": 0, "short_name": "No Advertisement unless Approved"}],
+          "structured": {
+              "bans": [
+                  {"code": "no_selfpromo", "policy": "banned", "applies_to": "both",
+                   "enforcement": "ban",
+                   "evidence": "All advertisement or self-promotion MUST be approved by moderators or you will be banned."},
+                  {"code": "no_low_effort", "policy": "unknown", "evidence": "no low effort"},
+              ],
+              "gates": {"min_account_age_days": 30, "min_karma": None,
+                        "min_comment_karma": None, "min_link_karma": None,
+                        "selfpromo_ratio_pct": None, "negative_karma_moderated": None},
+              "scope": None}}
+    rv = oa.rules_view(fr)
+    ck(rv["available"] is True, "raw 非空 → available=True")
+    ck(rv["source"] == "rules_api", f"出处 = rules_api (实 {rv['source']})")
+    ck(rv["url"].endswith("/about/rules/"), "带规则页链接 (快照必须可回溯)")
+    ck(rv["gates"].get("gate_account_age") == 30,
+       f"门槛按 **code** 作键: gate_account_age=30 (实 {rv['gates']})")
+    ck([b["code"] for b in rv["bans"]] == ["no_selfpromo"],
+       "第一批只留 no_selfpromo —— no_low_effort 不进判定也不进卡片 (决策 #6)")
+    ck(rv["selfpromo_policy"] == "banned", "自我推广三态 = banned (决策 #2)")
+    ck(any(e["code"] == "no_selfpromo" and e["enforcement"] == "ban"
+           for e in rv["enforcement_notes"]), "enforcement 上卡片 (决策 #5)")
+    ck(rv["bans"][0]["evidence"].startswith("All advertisement"),
+       "带规则**原文片段** (决策 #4)")
+
+    # 负数门槛值: 归档说"有门槛"但没给数值 ("stated" —— 实测 40+ 个 sub 是这样)
+    st = {"raw": [{"priority": 0}], "structured": {"bans": [],
+          "gates": {"min_account_age_days": "stated", "min_karma": "10"}}}
+    rv2 = oa.rules_view(st)
+    ck(rv2["gates_stated"] == ["gate_account_age"],
+       f"'stated' 不当数值也不丢弃 → gates_stated (实 {rv2['gates_stated']})")
+    ck(rv2["gates"].get("gate_karma") == 10, "数字字符串 '10' 能归一成 10")
+    ck(oa._as_int("stated") is None and oa._as_int("30") == 30
+       and oa._as_int(None) is None and oa._as_int(True) is None,
+       "_as_int: 只认干净十进制 (避免 stated 被当成 0 或真值)")
+
+    # 阴性缓存 (归档明确无规则) —— **未知, 不是"没有限制"**
+    neg = {"raw": [], "source": "rules_api", "missing": True,
+           "rules_url": "https://www.reddit.com/r/CorporateTV/about/rules/",
+           "fetched_at": "2026-09-15 11:30:04",
+           "structured": {"bans": [], "gates": {"min_karma": None,
+                           "min_account_age_days": None}}}
+    rv3 = oa.rules_view(neg)
+    ck(rv3["available"] is False and rv3["missing"] is True,
+       "missing:true → available=False (卡片必须显示「未知」)")
+    ck(rv3["url"], "无规则也要给规则页链接 (让用户自己去看)")
+    rv4 = oa.rules_view(None, "")
+    ck(rv4["available"] is False and rv4["source"] == "none", "读不到 → source=none")
+    rv5 = oa.rules_view(None, "some description text")
+    ck(rv5["available"] is False and rv5["source"] == "submit_text",
+       "归档没抓到但说明区有文本 → 出处 = submit_text (仍然 available=False)")
+
+
+def test_rules_verdict():
+    print("== 归档规则 → 判定 (决策 #1 唯一硬 blocker / 决策 #2 三态) ==")
+    clean_l1 = {"known": True, "comment_removal_rate": 0.01, "confidence": "ok",
+                "restrict_commenting": False, "link_flair_enabled": False}
+    clean_l2 = {"removed": False, "locked": False, "archived": False,
+                "dup_delivered": False, "stale": False}
+    l3ok = oa.l3_check(oa.drafts_for("post")[0]["text"])
+    l4ok = {"reddit_username": "someone", "reddit_karma": 500,
+            "reddit_account_age_days": 900}
+
+    # 验收 §三.1 黄金样例: r/fashionreps 门槛 30 天, L4 账号只有 5 天 → **blocker**
+    fr = {"available": True, "source": "rules_api", "gates": {"gate_account_age": 30},
+          "selfpromo_policy": "unknown"}
+    v = oa.build_verdict(clean_l1, clean_l2, l3ok,
+                         {"reddit_username": "u", "reddit_karma": 50,
+                          "reddit_account_age_days": 5}, fr)
+    ck(v["verdict"] == oa.V_NO
+       and any(b["code"] == "acct_age_block" for b in v["blockers"]),
+       f"账号 5 天 < 门槛 30 天 → 别回 + acct_age_block (实 {v['verdict']}/{v['blockers']})")
+    _b = [b for b in v["blockers"] if b["code"] == "acct_age_block"][0]
+    ck(_b.get("need") == 30 and _b.get("have") == 5,
+       "blocker 带 {need}/{have} 两个参数 (界面要渲染「要 30 你有 5」)")
+
+    # 达标 → 不否决
+    v = oa.build_verdict(clean_l1, clean_l2, l3ok, l4ok, fr)
+    ck(v["verdict"] != oa.V_NO and not v["blockers"], "账号 900 天 ≥ 30 → 不否决")
+
+    # 验收 §三.1 后半: L4 **未填** → unknowns (不猜)
+    v = oa.build_verdict(clean_l1, clean_l2, l3ok, {}, fr)
+    ck(v["verdict"] == oa.V_CARE
+       and any(u["code"] == "gate_unverifiable" for u in v["unknowns"]),
+       "门槛存在但账号信息未填 → gate_unverifiable (不猜、也不说可以回)")
+
+    # karma 门槛
+    kr = {"available": True, "gates": {"gate_karma": 100}}
+    v = oa.build_verdict(clean_l1, clean_l2, l3ok,
+                         {"reddit_username": "u", "reddit_karma": 20,
+                          "reddit_account_age_days": 900}, kr)
+    ck(v["verdict"] == oa.V_NO
+       and any(b["code"] == "karma_block" for b in v["blockers"]),
+       "karma 20 < 门槛 100 → karma_block")
+
+    # "stated": 归档说"有门槛"但没给数值 → 不许当 blocker, 也不许当"过了"
+    sd = {"available": True, "gates": {}, "gates_stated": ["gate_account_age"]}
+    v = oa.build_verdict(clean_l1, clean_l2, l3ok, l4ok, sd)
+    ck(not v["blockers"]
+       and any(u["code"] == "gate_unverifiable" for u in v["unknowns"]),
+       "门槛只有 'stated' → 不产 blocker, 转 gate_unverifiable")
+
+    # 决策 #2 + 验收 §三.2: no_selfpromo
+    v = oa.build_verdict(clean_l1, clean_l2, l3ok, l4ok,
+                         {"available": True, "selfpromo_policy": "banned"})
+    ck(v["verdict"] == oa.V_CARE
+       and any(r["code"] == "rule_no_selfpromo" for r in v["reasons"]),
+       "policy=banned → 谨慎回 + rule_no_selfpromo (降级是提示, 不是否决)")
+    v = oa.build_verdict(clean_l1, clean_l2, l3ok, l4ok,
+                         {"available": True, "selfpromo_policy": "conditional"})
+    ck(v["verdict"] == oa.V_OK
+       and any(r["code"] == "rule_selfpromo_conditional" for r in v["reasons"]),
+       f"policy=conditional → **不降级**(中性) (实 {v['verdict']})")
+    ck(not v["blockers"], "conditional **不产生 blocker** (决策 #2 / 验收 §三.2)")
+
+    # r/SaaS 实测: 同一 sub 同时有 banned + conditional 两条 (applies_to 不同 → 没被合并)
+    saas = {"available": True, "selfpromo_policy": "conditional"}
+    v = oa.build_verdict(clean_l1, clean_l2, l3ok, l4ok, saas)
+    ck(v["verdict"] == oa.V_OK, "r/SaaS 型(混装) → 不得降级为别回/谨慎回")
+
+    # 规则段缺失 / 空 → 判定与既有行为一致 (向后兼容: 第 5 参数可省)
+    ck(oa.build_verdict(clean_l1, clean_l2, l3ok, l4ok)["verdict"] == oa.V_OK,
+       "不传 rules 时行为不变 (可省参数, 既有调用不受影响)")
+    ck(oa.build_verdict(clean_l1, clean_l2, l3ok, l4ok, None)["verdict"] == oa.V_OK,
+       "rules=None 安全")
+
+
+def test_rules_i18n_and_prompt():
+    print("== 规则段的界面契约 (决策 #4/#5/#7) ==")
+    import pathlib
+    import re as _re
+    p = pathlib.Path(__file__).resolve().parent.parent / "site" / "js" / "app-texts.js"
+    src = p.read_text(encoding="utf-8")
+
+    # 验收 §三.3: available=false → 「未知」, **禁止**「无限制」
+    m = _re.search(r"'out\.rule\.unknown':\s*\{\s*zh:\s*\"([^\"]*)\"", src)
+    ck(bool(m) and "未知" in m.group(1), "无数据时卡片文案含「未知」")
+    ck(bool(m) and "无限制" not in m.group(1),
+       "**绝不**出现「无限制」(归档缺失 ≠ 该社区没有限制) —— 验收 §三.3")
+
+    # 出处标签三种 (决策 #5): 规则归档 / 说明区 / 无数据 —— 且不暴露技术来源 (决策 #7)
+    for _k in ("srcApi", "srcSubmit", "srcNone"):
+        ck(bool(_re.search(r"'out\.rule\." + _k + r"':\s*\{\s*zh:\s*\"[^\"]+\",\s*en:\s*\"[^\"]+\"", src)),
+           f"出处标签 out.rule.{_k} 有 zh+en")
+    _blob = src[src.index("'out.rule.srcApi'"):src.index("'out.rule.srcApi'") + 1500]
+    ck("LLM" not in _blob and "正则" not in _blob and "regex" not in _blob.lower(),
+       "出处标签**不暴露** LLM/正则等技术来源 (决策 #7)")
+
+    # 任务书: 有归档 → 要点 + 原文片段 + 快照标注 + 规则页链接
+    lead = {"subreddit": "fashionreps", "title": "t", "body": "b", "kw": "k"}
+    rv = oa.rules_view({"raw": [{"priority": 0}], "source": "rules_api",
+                        "fetched_at": "2026-09-14 20:49:17",
+                        "rules_url": "https://www.reddit.com/r/fashionreps/about/rules/",
+                        "structured": {"bans": [{"code": "no_selfpromo", "policy": "banned",
+                                                 "enforcement": "ban",
+                                                 "evidence": "No advertisement unless approved."}],
+                                       "gates": {"min_account_age_days": 30}}})
+    pr = oa.draft_prompt(lead, None, "careful", [], rv)
+    ck("归档快照" in pr, "任务书标注「归档快照」(规则会变: r/SaaS 归档 7 条 vs 当前 11 条)")
+    ck("https://www.reddit.com/r/fashionreps/about/rules/" in pr, "任务书带规则页链接")
+    ck("No advertisement unless approved." in pr, "任务书带规则**原文片段** (决策 #4)")
+    ck("30" in pr and "账号年龄" in pr, "任务书带该社区门槛数值")
+
+    # 任务书: 无归档 → 明说「未知」, 不许写成"没有限制"
+    pr2 = oa.draft_prompt(lead, None, "careful", [],
+                          oa.rules_view(None, ""))
+    ck("未知" in pr2, "无规则归档 → 任务书明说「未知」")
+    ck("没有限制" not in pr2, "无规则归档 → **不写**「没有限制」(验收 §三.3 同口径)")
+
+    # 归档里没命中这 4 类 → 也不能读成"没限制"
+    pr3 = oa.draft_prompt(lead, None, "careful", [],
+                          oa.rules_view({"raw": [{"priority": 0}],
+                                         "structured": {"bans": [], "gates": {}}}))
+    ck("没命中" in pr3, "4 类都没命中 → 明说「这只是没命中, 不等于没有限制」")
+
+
+def test_l3_service_offers():
+    print("== L3 第 8 条: 不得承诺代为审阅/制作/赠送 (决策 #3) ==")
+    for _t, _lbl in (("i'll review it", "I'll review it"),
+                     ("happy to build this for you", "happy to build this for you"),
+                     ("DM me and I'll test it", "DM me and I'll test it")):
+        ck("no_service_offers" in oa.l3_check(_t)["failed"],
+           f"抓到服务要约: {_lbl}")
+    ck(oa.l3_check("Happy to share what finally worked for us.")["pass"],
+       "**happy to share 不算服务要约** (否则 12 句模板会被自己误杀)")
+    ck(any(r.startswith("**不承诺代为审阅") for r in oa.DRAFT_RULES),
+       "草稿硬约束同步加了第 8 条 (决策 #3: 任务书与自检同一套)")
 
 
 def live():
@@ -216,6 +425,27 @@ def live():
     ck(res.get("ok") is True, f"advise(delivered_id={did}) 成功")
     ck(isinstance(res.get("draft_prompt"), str) and len(res["draft_prompt"]) > 400,
        f"返回 draft_prompt 任务书 ({len(res.get('draft_prompt') or '')} 字符)")
+    # 2026-09-14: 回执必须带线索正文 (全文 ≤40000, 同 vibe_leads) + 来源
+    ck(isinstance(res.get("body"), str), "回执含 body 字段")
+    ck(len(res.get("body") or "") <= oa.DRAFT_BODY_CAP,
+       f"body 不超上限 {oa.DRAFT_BODY_CAP} (实 {len(res.get('body') or '')})")
+    ck(res.get("body_source") in ("snapshot", "lead_pool", "post_store", "comment_store",
+                                  "empty"),
+       f"body_source 可追溯 = {res.get('body_source')!r}")
+    if (res.get("body") or "").strip():
+        ck("正文/评论摘录" in (res.get("draft_prompt") or ""),
+           f"有正文 → 任务书含摘录 (body {len(res['body'])} 字符, 来源 {res.get('body_source')})")
+    else:
+        ck("正文/评论摘录" not in (res.get("draft_prompt") or ""),
+           "无正文 → 任务书不含摘录行")
+    # include_body=False (2026-09-14 owner): app 端口径 —— 不查不回传正文, 省首屏流量
+    nb = oa.advise(key, did, include_body=False)
+    ck(nb.get("body") == "" and nb.get("body_source") == "omitted",
+       f"include_body=False → body 空 + body_source=omitted (实 {nb.get('body_source')!r})")
+    ck("正文/评论摘录" not in (nb.get("draft_prompt") or ""),
+       "include_body=False → 任务书不带摘录 (流量真的省下来了)")
+    ck(bool(nb.get("drafts")) and nb.get("verdict") == res.get("verdict"),
+       "include_body=False 不影响判定与草稿 (只是不带正文)")
     ck(res.get("draft_check") is None, "不传 draft → draft_check 为 None")
     # 成稿复核: 坏草稿必须被抓, 好草稿必须过
     bad = oa.advise(key, did, draft="Check out our product at https://x.com — DM me now!")
@@ -235,6 +465,48 @@ def live():
     print(f"   reasons={res.get('reasons')}")
     print(f"   unknowns={res.get('unknowns')}")
     print(f"   草稿[0]={res['drafts'][0]['text']}")
+    # ── 验收 §三.1~#3: **黄金样例**用线上真数据 (不是构造) ──
+    ck(isinstance(res.get("rules"), dict) and "available" in res["rules"],
+       f"回执带 rules 段 (available={ (res.get('rules') or {}).get('available') })")
+    _fr = oa.read_sub_rules("fashionreps")
+    ck(_fr.get("available") is True and _fr["gates"].get("gate_account_age") == 30,
+       f"黄金样例 r/fashionreps: 归档门槛 30 天 (实 gates={_fr.get('gates')})")
+    _clean_l1 = {"known": True, "comment_removal_rate": 0.01, "confidence": "ok",
+                 "restrict_commenting": False, "link_flair_enabled": False}
+    _clean_l2 = {"removed": False, "locked": False, "archived": False,
+                 "dup_delivered": False, "stale": False}
+    _l3ok = oa.l3_check(oa.drafts_for("post")[0]["text"])
+    _v = oa.build_verdict(_clean_l1, _clean_l2, _l3ok,
+                          {"reddit_username": "u", "reddit_karma": 100,
+                           "reddit_account_age_days": 5}, _fr)
+    ck(_v["verdict"] == oa.V_NO
+       and any(b["code"] == "acct_age_block" for b in _v["blockers"]),
+       f"验收 §三.1: r/fashionreps + 账号 5 天 → 别回 ({_v['verdict']}/{_v['blockers']})")
+    _sa = oa.read_sub_rules("SaaS")
+    ck(_sa.get("selfpromo_policy") == "conditional",
+       f"验收 §三.2: r/SaaS 归档=有条件允许推广 (实 {_sa.get('selfpromo_policy')})")
+    _v2 = oa.build_verdict(_clean_l1, _clean_l2, _l3ok,
+                           {"reddit_username": "u", "reddit_karma": 100,
+                            "reddit_account_age_days": 999}, _sa)
+    ck(_v2["verdict"] == oa.V_OK and not _v2["blockers"],
+       f"验收 §三.2: r/SaaS **不得**被降级 (实 {_v2['verdict']})")
+    # 验收 §三.3: 归档"无规则"的 sub → available=False + 规则页链接 (界面显示「未知」)
+    c2 = oa._conn()
+    try:
+        _negrow = c2.execute("SELECT display_name FROM sub_catalog "
+                             "WHERE rules_json->>'missing'='true' LIMIT 1").fetchone()
+    finally:
+        c2.close()
+    if _negrow:
+        _neg = oa.read_sub_rules(tuple(_negrow)[0])
+        ck(_neg.get("available") is False and bool(_neg.get("url")),
+           f"验收 §三.3: r/{tuple(_negrow)[0]} 归档无规则 → available=False + 规则页链接 "
+           f"(界面按「未知」渲染, 绝不显示「无限制」)")
+    # 验收 §三.4: 服务要约草稿必须被 L3 第 8 条抓出 (真路径: advise 的 draft 参数)
+    _so = oa.advise(key, did, draft="Happy to review your setup if you want.")
+    ck("no_service_offers" in ((_so.get("draft_check") or {}).get("failed") or []),
+       f"验收 §三.4: 服务要约草稿被 L3 抓出 "
+       f"({(_so.get('draft_check') or {}).get('failed')})")
     bad = oa.advise(key, 999999999)
     ck(bad.get("ok") is False, "不存在的 id → ok=False (不抛)")
     ck(oa.advise("__no_such_key__", did).get("ok") is False,
@@ -243,7 +515,9 @@ def live():
 
 def main():
     for t in (test_word_count, test_l3, test_drafts, test_verdict_matrix,
-              test_codes_and_variants, test_draft_prompt_and_check):
+              test_codes_and_variants, test_draft_prompt_and_check,
+              test_rules_view, test_rules_verdict, test_rules_i18n_and_prompt,
+              test_l3_service_offers):
         t()
     if "--live" in sys.argv:
         live()

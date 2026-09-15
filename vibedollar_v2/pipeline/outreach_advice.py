@@ -48,6 +48,14 @@ _VALUE_MARKERS = ("?", "happy to", "we hit", "been through", "what worked", "we 
                   "finally worked", "eventually worked", "we tried")
 _LINK_RE = re.compile(r"https?://|www\.|\b[a-z0-9-]+\.(com|io|net|org|ai|co)\b", re.I)
 _EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF]")
+# 2026-09-15 (owner 决策 #3): **不得承诺"我帮你审/测/做/送"** —— 原 L3 只禁推销自家产品,
+# 但"我来帮你审一下"是另一种被删主因: 它把回复变成**服务要约**(该 sub 的
+# no_service_offers 规则针对的就是这个, 实测 20 个 sub 明确禁"我给你做")。
+# 三条式样来自 docs/outreach-rules-wiring-20260915.md §二 A.3。
+_SERVICE_OFFER_RE = re.compile(
+    r"i'?ll\s+(?:review|audit|check|test|build|make|design)\s+(?:it|this|your)"
+    r"|happy to\s+(?:review|build|make)"
+    r"|dm me (?:and )?i'?ll", re.I)
 
 
 def word_count(text: str) -> int:
@@ -80,6 +88,10 @@ def l3_check(text: str) -> dict:
         {"k": "emoji", "ok": emojis <= 1, "note": f"emoji {emojis} 个 (≤1)"},
         {"k": "value_first", "ok": any(m in low for m in _VALUE_MARKERS),
          "note": "先帮到人(提问或分享经验)"},
+        # 第 8 条 (2026-09-15 决策 #3): 禁"代为审阅/制作/赠送" —— 与 no_pitch 分工不同:
+        # no_pitch 管"推销自家产品", 这条管"把自己变成免费服务方"。
+        {"k": "no_service_offers", "ok": not _SERVICE_OFFER_RE.search(t),
+         "note": "不承诺代为审阅/制作/赠送"},
     ]
     bad = [c for c in checks if not c["ok"]]
     return {"pass": not bad, "checks": checks, "warn_n": len(bad),
@@ -156,6 +168,8 @@ DRAFT_RULES = [
     "**不带链接/域名** (Reddit 对链接极敏感)",
     "**不推销**: 不提自家产品/品牌/试用/折扣/优惠; 不用 check out / sign up / DM me",
     "**不点击诱饵**: 不用 you won't believe / one trick / game changer",
+    "**不承诺代为审阅/制作/赠送**: 不说 I'll review it / happy to build this for you /"
+    " DM me and I will…(那是服务要约, 不是帮忙)",
     "**不要全大写**, emoji 至多 1 个",
     "**贴合这条线索**: 用对方帖子里/评论里的**具体处境**换掉泛泛的说法 (这是模板做不到的地方)",
 ]
@@ -166,9 +180,72 @@ DRAFT_BODY_EXCERPT = 4000   # 任务书里的正文摘录上限 (回执 body 给
 DRAFT_BODY_CAP = 40000      # 回执 body 上限 (Reddit selftext 官方上限, 与 vibe_leads 同口径)
 
 
+def _add_rules_brief(out: list, rules: dict, l1: dict | None) -> None:
+    """任务书里的「该社区规则要点」段 (决策 #4)。
+
+    只放**命中项 + 原文片段(≤300 字)+ 规则页链接**, 并标注**归档快照** —— 不放整篇规则
+    (均值 433 字, 会把 12 句 few-shot 挤掉)。没有归档时**明说未知**, 不写成「没有限制」。
+    """
+    out.append("【该社区规则要点 (归档快照 —— 发前请自行确认最新)】")
+    _url = rules.get("url") or (l1 or {}).get("rules_url")
+    if _url:
+        out.append("- 规则页: %s" % _url)
+    _fet = rules.get("fetched_at")
+    if _fet:
+        out.append("- 归档时间: %s" % _fet)
+    _hit = False
+    _sp = rules.get("selfpromo_policy")
+    if _sp == "banned":
+        out.append("- **禁自我推广** (policy=banned): 别提自家产品/品牌/试用 —— 这是本社区"
+                   "最容易招删的一条")
+        _hit = True
+    elif _sp == "conditional":
+        out.append("- **允许有条件推广** (policy=conditional): 可以讲自己的经验, 但"
+                   "**别提自家产品名/链接** —— 本社区判据是「相关且对读者真有用」")
+        _hit = True
+    elif _sp == "allowed":
+        out.append("- 自我推广: 归档显示**允许**(但内容仍然不能像广告)")
+        _hit = True
+    for _g, _label in (("gate_account_age", "账号年龄"), ("gate_karma", "karma")):
+        if _g in (rules.get("gates") or {}):
+            out.append("- 门槛: %s ≥ %s" % (_label, rules["gates"][_g]))
+            _hit = True
+        elif _g in (rules.get("gates_stated") or []):
+            out.append("- 门槛: %s **有要求但归档没给具体数值** —— 无法核对, 保守一点"
+                       % _label)
+            _hit = True
+    if RULE_SERVICE_OFFERS in [b.get("code") for b in (rules.get("bans") or [])]:
+        out.append("- **禁提供服务要约**: 本社区明确禁止「我帮你审/做/送」(见硬约束第 8 条)")
+        _hit = True
+    if rules.get("scope"):
+        out.append("- 话题范围: %s" % str(rules["scope"].get("text") or "")[:200])
+        _hit = True
+    _enf = rules.get("enforcement_notes") or []
+    if _enf:
+        out.append("- 违规后果: %s" % ", ".join(
+            "%s=%s" % (e.get("code"), e.get("enforcement")) for e in _enf))
+    # 原文片段: 让 agent 看到出处原话, 而不是我的转述(决策 #4 的「原文片段」)
+    _ev = [(b.get("code"), b.get("evidence")) for b in (rules.get("bans") or [])
+           if b.get("evidence")]
+    _ev += [(c, e) for c, e in (rules.get("gate_evidence") or {}).items() if e]
+    for _c, _e in _ev[:3]:
+        out.append("- 规则原文(%s): %s" % (_c, _e))
+    if not rules.get("available"):
+        out.append("- **本社区暂无规则归档 → 限制情况未知**; 没写不等于没有"
+                   "(没命中 ≠ 没限制), 按保守写")
+    elif not _hit:
+        out.append("- 归档里没有命中我们接的这 4 类规则 —— **这只是「没命中」, 不等于"
+                   "「没有限制」**, 按保守写")
+
+
 def draft_prompt(lead: dict, l1: dict | None, verdict: str,
-                 reasons: list | None = None) -> str:
-    """给 agent 的写作任务书 (纯文本)。含: 线索上下文 + 7 条硬约束 + 12 句范例。"""
+                 reasons: list | None = None, rules: dict | None = None) -> str:
+    """给 agent 的写作任务书 (纯文本)。含: 线索上下文 + 该社区规则要点 + 8 条硬约束 + 12 句范例。
+
+    `rules` (来自 `rules_view`): 决策 #4 —— 只放**命中项 + 原文片段(≤300 字)+ 规则页链接**,
+    并**标注"归档快照"**(r/SaaS 归档 7 条 vs 当前 11 条); 不放整篇规则(均值 433 字会挤掉 few-shot)。
+    没有规则归档时**明说"未知"**, 绝不写成"没有限制"(决策 #5)。
+    """
     form = draft_form_for(lead)
     out: list[str] = []
     out.append("【任务】为下面这条 Reddit 线索写一条**价值优先**的英文回复"
@@ -194,6 +271,9 @@ def draft_prompt(lead: dict, l1: dict | None, verdict: str,
             _rate,
             "需选择" if l1.get("link_flair_enabled") else "无要求",
             "限制评论" if l1.get("restrict_commenting") else "无限制"))
+    if rules:
+        out.append("")
+        _add_rules_brief(out, rules, l1)
     out.append("")
     out.append("【硬约束 (写完请自检; 也可把成稿放进 draft 参数让服务端复核)】")
     for _i, _r in enumerate(DRAFT_RULES, 1):
@@ -207,25 +287,188 @@ def draft_prompt(lead: dict, l1: dict | None, verdict: str,
     return "\n".join(out)
 
 
+# ── 该社区规则 (sub_catalog.rules_json = **归档快照**) ────────────────────────
+# 数据形状: docs/sub-rules-schema-v1-20260914.md §2; **消费纪律 §6**(必须遵守):
+#   ① missing:true = 归档无规则 → 卡片显示「未知 + 规则页链接」, **绝不能显示"无限制"**
+#   ② 规则是**快照**(r/SaaS 归档 7 条 vs 当前 11 条) → 一律带 fetched_at + 规则页链接
+#   ③ 没命中 ≠ 没限制 (关键词/LLM 只覆盖可机读的部分)
+# owner 2026-09-15 决策 #6: **第一批只接 4 个 code** —— no_selfpromo(三态) /
+# gate_account_age / gate_karma / no_service_offers; 其余 18 个 code 只随 layers 带出,
+# 不产判定、不写卡片文案(避免一次性铺 22 条 zh/en)。
+RULE_SELF_PROMO = "no_selfpromo"
+RULE_SERVICE_OFFERS = "no_service_offers"
+# 对外只暴露 code (与 R14 一致); 门槛 code ↔ structured.gates 字段名
+GATE_CODE_FIELD = {"gate_account_age": "min_account_age_days",
+                   "gate_karma": "min_karma"}
+DRAFT_RULE_EXCERPT = 300     # 任务书里的规则原文片段上限(规则均值 433 字, 放全文会挤掉 few-shot)
+# 中性 reason: **不参与降级**。no_selfpromo=conditional 是"允许有条件推广" ——
+# 决策 #2 要求它"显式中性/加分", 若按普通 reason 处理会被降成"谨慎回"(等于误伤)。
+NEUTRAL_REASON_CODES = ("rule_selfpromo_conditional",)
+
+
+def _as_int(v) -> int | None:
+    """门槛值归一: 只认**干净的十进制数字**。
+
+    gates 里的值实测有三种形态: JSON 数字、数字字符串、以及字面量 "stated"
+    (= 归档说"有门槛"但没给数值; 实测 40+ 个 sub 的 min_account_age_days/min_karma
+    都是它)。"stated" **不猜成 0、也不当没有** —— 返回 None, 由调用方按"门槛存在但
+    无法核对"降级(→ unknowns), 绝不静默丢弃。
+    """
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v
+    s = str(v).strip()
+    return int(s) if s.isdigit() else None
+
+
+def rules_view(rules_json, submit_text: str = "") -> dict:
+    """sub_catalog.rules_json → 判定与展示用的**极简视图** (纯函数: 无 DB、无外部请求)。
+
+    只取第一批 4 个 code + scope 文本(决策 #6); 其余 code 原样留在 layers 里。
+    **绝不因为"没读到"就产出"没有限制"** —— 读不到一律 available=False(决策 #5)。
+    返回:
+      available        bool   归档里有规则原文(raw 非空) —— 只有它为 True 才谈得上"有规则"
+      source           str    rules_api | submit_text | none (决策 #5 的出处标签)
+      missing          bool   归档**明确**无规则(负缓存 raw:[]+missing:true)
+      url / fetched_at 规则页链接 + 抓取时间(快照必须标出来)
+      bans[]          第一批的禁令(code/policy/applies_to/enforcement/evidence 原文片段)
+      selfpromo_policy banned | conditional | allowed | unknown | None (三态, 决策 #2)
+      gates{}         {gate_account_age|gate_karma: int} —— **按 code 作键**(与 R14 一致)
+      gates_stated[]  归档说"有门槛"但没给数值的 code(→ 无法核对, 不是没过)
+      gate_evidence{} 门槛的规则原文片段(决策 #4 的"原文片段")
+      enforcement_notes[]  [ {code, enforcement} ] —— 上卡片(决策 #5)
+      scope           话题范围 {text} 或 None(是"允许什么", 不是约束)
+    """
+    out = {"available": False, "source": "none", "missing": False,
+           "fetched_at": None, "url": None, "bans": [],
+           "selfpromo_policy": None, "gates": {}, "gates_stated": [],
+           "gate_evidence": {}, "enforcement_notes": [], "scope": None}
+    if not isinstance(rules_json, dict):
+        # 从未抓到 / 读取失败: 与"归档无规则"分开记(前者是我们没查过, 后者是查过且确认没有)
+        out["source"] = "submit_text" if (submit_text or "").strip() else "none"
+        return out
+    st = rules_json.get("structured")
+    st = st if isinstance(st, dict) else {}
+    raw = rules_json.get("raw")
+    raw = raw if isinstance(raw, list) else []
+    out["missing"] = bool(rules_json.get("missing"))
+    out["fetched_at"] = str(rules_json.get("fetched_at") or "") or None
+    out["url"] = rules_json.get("rules_url") or None
+    out["available"] = bool(raw) and not out["missing"]
+    out["source"] = "rules_api" if out["available"] else (
+        "submit_text" if (submit_text or "").strip() else "none")
+
+    # ── 禁令 (只留第一批 2 个 bans code) ──
+    entries = st.get("bans")
+    entries = entries if isinstance(entries, list) else []
+    for b in entries:
+        if not isinstance(b, dict):
+            continue
+        code = str(b.get("code") or "")
+        if code not in (RULE_SELF_PROMO, RULE_SERVICE_OFFERS):
+            continue
+        out["bans"].append({
+            "code": code,
+            "policy": b.get("policy") or None,
+            "applies_to": b.get("applies_to") or None,
+            "enforcement": b.get("enforcement") or None,
+            "evidence": str(b.get("evidence") or "")[:DRAFT_RULE_EXCERPT],
+        })
+        enf = b.get("enforcement")
+        if enf and enf != "unknown":
+            pair = {"code": code, "enforcement": enf}
+            if pair not in out["enforcement_notes"]:
+                out["enforcement_notes"].append(pair)
+
+    # ── 门槛 (结构化 gates 是三源合并的**权威**产物: r/fashionreps 的 30 天
+    #    **只在 submit_text 里**, raw 规则数组里没有 —— 见交接文档 §二.8) ──
+    g = st.get("gates")
+    g = g if isinstance(g, dict) else {}
+    for code, field in GATE_CODE_FIELD.items():
+        if g.get(field) is None:
+            continue
+        n = _as_int(g.get(field))
+        if n is None:
+            out["gates_stated"].append(code)
+        else:
+            out["gates"][code] = n
+    # 门槛的原文片段 + enforcement(来自同 code 的 bans 条目)
+    for b in entries:
+        if not isinstance(b, dict):
+            continue
+        code = str(b.get("code") or "")
+        if code not in GATE_CODE_FIELD:
+            continue
+        if code not in out["gate_evidence"]:
+            out["gate_evidence"][code] = str(b.get("evidence") or "")[:DRAFT_RULE_EXCERPT]
+        enf = b.get("enforcement")
+        if enf and enf != "unknown":
+            pair = {"code": code, "enforcement": enf}
+            if pair not in out["enforcement_notes"]:
+                out["enforcement_notes"].append(pair)
+
+    # ── no_selfpromo 三态 (决策 #2) ──
+    pol = [b["policy"] for b in out["bans"]
+           if b["code"] == RULE_SELF_PROMO and b["policy"]]
+    if pol:
+        # 同一 sub 可能**同时**有 banned 与 conditional 两条 —— 实测 14 个, r/SaaS 就是:
+        #   "Promotion is ok here, but … Overdoing it results in a ban." → 判 banned
+        #   "You may submit your blog post as long as …"                → 判 conditional
+        # 合并脚本按 (code, applies_to) 去重, 而这两条 applies_to 不同(both/post) → 没合并。
+        # **取"有条件允许"**: ① 决策 #1 的立论就是归档规则不许一票否决/误杀
+        # ② 两条 evidence 的本意都是"可以推广, 但…" ③ 验收 §三.2 要求 r/SaaS 不得被降级。
+        if "conditional" in pol:
+            out["selfpromo_policy"] = "conditional"
+        elif "banned" in pol:
+            out["selfpromo_policy"] = "banned"
+        elif "allowed" in pol:
+            out["selfpromo_policy"] = "allowed"
+        else:
+            out["selfpromo_policy"] = "unknown"
+    elif out["available"] or out["missing"]:
+        # 有归档却没提到自我推广 = **未知**, 不是"允许"(消费纪律 §6 ③)
+        out["selfpromo_policy"] = "unknown"
+
+    # ── scope: 话题范围(独立字段, 不是禁令) ──
+    sc = st.get("scope")
+    if isinstance(sc, dict) and str(sc.get("text") or "").strip():
+        out["scope"] = {"text": str(sc.get("text"))[:DRAFT_RULE_EXCERPT]}
+    return out
+
+
 # ── 判定合成 (L1+L2+L3+L4 → 一个结论) ──────────────────────────────────────
 # **稳定 code**: 服务端只回 code + 参数, 由调用方按语言渲染 (仓库 R14: 服务端文案
 # 按语言取)。前端 `site/js/app-texts.js` 里有 `out.r.<code>` 的 zh/en 两份;
 # 改动任一 code 都等于契约变更, `_tools/test_outreach_advice.py` 会断言两边一致。
 CODES = {
+    # 2026-09-15: acct_age_block / karma_block = 该社区**已归档的门槛**与 L4 **已填**值
+    # 交叉出的硬 blocker(决策 #1: 规则类里**只有**这一种允许否决, 其余一律只作提示)。
     "blockers": ["thread_removed", "thread_locked", "thread_archived",
-                 "dup_delivered", "restrict_commenting"],
+                 "dup_delivered", "restrict_commenting",
+                 "acct_age_block", "karma_block"],
+    # rule_no_selfpromo: 该社区**禁**自我推广(降级"谨慎回"+"别提自家产品名")。
+    # rule_selfpromo_conditional: **允许有条件推广**(中性/加分 —— 见 NEUTRAL_REASON_CODES)。
     "reasons": ["over18", "mod_post", "c_rate_hard", "c_rate_care", "flair_required",
-                "karma_low", "l3_failed"],
+                "karma_low", "l3_failed",
+                "rule_no_selfpromo", "rule_selfpromo_conditional"],
+    # gate_unverifiable: 该社区**有**门槛(gates/同一份里 gates_stated), 但要么客户没填
+    # 账号信息、要么归档只写"有门槛"没给数值 → **无法核对**。这是数据缺口, 不是"过了"。
     "unknowns": ["l2_stale", "l2_unchecked", "l1_missing", "l1_rate_missing",
-                 "l1_low_sample", "l4_missing"],
+                 "l1_low_sample", "l4_missing", "gate_unverifiable"],
 }
 
 
-def build_verdict(l1: dict | None, l2: dict, l3: dict | None, l4: dict | None) -> dict:
-    """四层 → {verdict, blockers[], reasons[], unknowns[]} (**code + 参数, 无散文**)。
+def build_verdict(l1: dict | None, l2: dict, l3: dict | None, l4: dict | None,
+                  rules: dict | None = None) -> dict:
+    """四层 + 该社区规则 → {verdict, blockers[], reasons[], unknowns[]} (**code + 参数, 无散文**)。
 
-    顺序即优先级: L2 一票否决 → L1 政策门槛 → L1 移除率 → 数据缺失 → L4 门槛。
+    顺序即优先级: L2 一票否决 → L1 政策门槛 → L1 移除率 → 数据缺失 → L4 门槛 → 规则门槛。
     任何"没数据"都**降级**为 谨慎回 并写进 unknowns —— 不许拿未知当安全。
+
+    `rules` (来自 `rules_view`, 归档快照, 可缺省): 决策 #1 规定它是**唯一**能产生
+    规则类 blocker 的来源, 且**仅在 L4 已填**时 —— 规则是快照(r/SaaS 归档 7 条 vs
+    当前 11 条), 拿它一票否决会误杀; 其余规则一律只作提示(reason/unknown)。
     """
     reasons: list[dict] = []
     blockers: list[dict] = []
@@ -281,9 +524,44 @@ def build_verdict(l1: dict | None, l2: dict, l3: dict | None, l4: dict | None) -
         if karma is not None and int(karma) < L4_KARMA_WARN:
             reasons.append({"code": "karma_low", "karma": int(karma)})
 
+    # ── 该社区规则 (归档快照; 决策 #1/#2) ──
+    # 只有"L4 已填 + 门槛已知 + 确实不达标"才否决; 其余(没填/没给数值/只是提示)一律
+    # 走 unknowns 或中性 reason —— **绝不拿没数据当"过了"**, 也绝不拿快照一票否决。
+    _rv = rules if isinstance(rules, dict) else None
+    if _rv:
+        _need = _rv.get("gates") if isinstance(_rv.get("gates"), dict) else {}
+        _stated = _rv.get("gates_stated") or []
+        _have = {"gate_account_age": _as_int((l4 or {}).get("reddit_account_age_days")),
+                 "gate_karma": _as_int((l4 or {}).get("reddit_karma"))}
+        _unver: list[str] = []
+        for _code in GATE_CODE_FIELD:
+            _n = _as_int(_need.get(_code))
+            if _n is None:
+                if _code in _stated:
+                    _unver.append(_code)     # 归档说"有门槛"但没给数值("stated")
+                continue                     # 该 sub 根本没这条门槛
+            _h = _have.get(_code)
+            if _h is None:
+                _unver.append(_code)         # 客户没填这一项 → 无法核对(**不猜**)
+            elif _h < _n:
+                blockers.append({
+                    "code": "acct_age_block" if _code == "gate_account_age"
+                            else "karma_block",
+                    "need": _n, "have": _h})
+        if _unver:
+            unknowns.append({"code": "gate_unverifiable", "gates": _unver})
+        _sp = _rv.get("selfpromo_policy")
+        if _sp == "banned":
+            reasons.append({"code": "rule_no_selfpromo"})
+        elif _sp == "conditional":
+            # 中性提示: **不参与降级**(决策 #2 —— "允许有条件推广"不该被说成"别回")
+            reasons.append({"code": "rule_selfpromo_conditional"})
+
+    _downgrade = [r for r in reasons
+                  if r.get("code") not in NEUTRAL_REASON_CODES]
     if blockers:
         verdict = V_NO
-    elif unknowns or reasons:
+    elif unknowns or _downgrade:
         verdict = V_CARE
     else:
         verdict = V_OK
@@ -298,6 +576,42 @@ _VERDICT_ZH = {V_OK: "可以回", V_CARE: "谨慎回", V_NO: "别回"}
 
 def _conn():
     return db_conn()
+
+
+def read_sub_rules(sub: str) -> dict:
+    """按 sub 读**归档规则** → `rules_view` (只读, 零外部请求; 失败 → available=False)。
+
+    归一化表达式与唯一索引 `uq_sub_catalog_norm` **逐字相同** —— 实测 EXPLAIN 走
+    Index Scan; 若写成 `lower(display_name)=lower(?)` 就退化成 95k 行全表扫
+    (仓库记录过同类坑: 归一化不一致 → 守卫失效/索引失效, 见交接文档 §五.9)。
+    """
+    s = norm_sub(sub or "")
+    if not s:
+        return rules_view(None)
+    c = _conn()
+    try:
+        r = c.execute(
+            "SELECT rules_json, COALESCE(submit_text,'') FROM sub_catalog "
+            "WHERE lower(btrim(regexp_replace(display_name,'^/?r/','','i')))=lower(?) "
+            "LIMIT 1", (s,)).fetchone()
+        if not r:
+            return rules_view(None)
+        rj = r[0]
+        if isinstance(rj, str):
+            import json as _json
+            try:
+                rj = _json.loads(rj)
+            except Exception:  # noqa: BLE001 — 坏 JSON 当没数据, 不编造
+                rj = None
+        return rules_view(rj, r[1] or "")
+    except Exception as e:  # noqa: BLE001 — 规则读不到不该让整条建议失败
+        print(f"[outreach] read_sub_rules 失败 {s}: {e!r}", flush=True)
+        return rules_view(None)
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def record_lead_state(delivered_id: int, api_key: str,
@@ -462,6 +776,9 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
         except Exception as e:  # noqa: BLE001
             print(f"[outreach] safety_view 失败 {sub}: {e!r}", flush=True)
     l4 = account_profile(api_key)
+    # 该社区**归档规则** (决策 #1~#7; 只读缓存, 零外部请求) —— 与 L1(safety_view) 分开:
+    # L1 是抽样统计(移除率), 这里是规则原文的机器视图。读不到 → available=False(未知)。
+    rules = read_sub_rules(sub) if sub else rules_view(None)
     form = draft_form_for(lead)
     drafts = drafts_for(form)
     l3 = l3_check(drafts[0]["text"]) if drafts else None
@@ -471,7 +788,7 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
     saved = save_draft(delivered_id, own) if own else False
     if saved:
         lead["outreach_draft"] = own
-    v = build_verdict(l1, l2, l3, l4)
+    v = build_verdict(l1, l2, l3, l4, rules)
     return {
         "ok": True,
         "lead_id": delivered_id,
@@ -487,6 +804,10 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
         "reasons": v["reasons"],
         "blockers": v["blockers"],
         "unknowns": v["unknowns"],
+        # ── 该社区规则 (=归档快照的机器视图; 决策 #5: 卡片要用它出「规则要点 + 出处标签」)。
+        #    数据形状见 docs/sub-rules-schema-v1-20260914.md §2; available=False 时
+        #    界面必须显示「未知」而**不是**「无限制」(§6 纪律②)。
+        "rules": rules,
         "draft_form": form,
         "draft_form_zh": "评论下回复评论" if form == "comment" else "帖下评论",
         "drafts": drafts,
@@ -494,7 +815,7 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
         "draft_start": draft_start_index(delivered_id, len(drafts)),
         # 2026-09-14 owner 定调: **草稿由 agent 写** —— 服务端零 LLM, 只给任务书:
         # 线索上下文 + 7 条硬约束 + 12 句通过自检的范例 (few-shot)。
-        "draft_prompt": draft_prompt(lead, l1, v["verdict"], v["reasons"]),
+        "draft_prompt": draft_prompt(lead, l1, v["verdict"], v["reasons"], rules),
         # 传了 draft → 按同一套规则复核 + 落库; 这里回执给调用方
         "draft_check": own_check,
         "draft_saved": bool(saved),

@@ -3504,14 +3504,17 @@ def vibe_outreach_advice(
 
     **草稿由 agent 写** (owner 2026-09-14 定调): 服务端零 LLM, 只提供三样 ——
       · `draft_prompt` → **给 agent 的写作任务书**: 线索上下文 (sub/标题/**正文摘录
-        (≤4000 字, 同一响应里还有全文 body)**/关键词/结论/理由/社区门槛) + **7 条硬约束**
+        (≤4000 字, 同一响应里还有全文 body)**/关键词/结论/理由/社区门槛/**该社区规则要点
+        (命中项 + 原文片段 ≤300 字 + 规则页链接, 标注「归档快照」)**) + **8 条硬约束**
         + **12 句通过自检的范例** (few-shot, 按形态分组)。
         用你这侧的 LLM 据此写一版**贴题**的英文回复 —— 没有正文就只能靠标题泛泛而谈,
         所以本轮补上了取正文 (2026-09-14: 原 `record_lead_state` 根本没 SELECT body)。
       · `drafts[]`    → 那 12 句模板本身 (app 直接可用的兜底; 也是上面那份 few-shot 的来源)。
       · `draft_check` / `draft_saved` → 把成稿放进 **`draft` 参数**传回来 = **交稿**:
         服务端按**同一套规则**复核 (≤18 词 / 无链接 / 无推销 / 无诱饵 / 非全大写 / emoji≤1 /
-        先帮到人) 并**落库** —— app 的线索卡片会**优先显示这一版** (模板退为备选)。
+        先帮到人 / **不承诺代为审阅/制作/赠送**) 并**落库** —— app 的线索卡片会**优先显示这一版**
+        (模板退为备选)。第 8 条是 2026-09-15 owner 决策 #3: 「我帮你审一下」是**服务要约**,
+        另一个被删主因 (该 sub 的 no_service_offers 针对的就是这个)。
       · `outreach_draft` / `draft_source` → 当前卡片上那一版来自 agent 还是模板。
 
     返回**一个结论** + 四层明细:
@@ -3528,11 +3531,27 @@ def vibe_outreach_advice(
                                写草稿的 agent 保持默认 True (这正是 A 参数存在的理由)。
       verdict / verdict_zh   → can_reply 可以回 | careful 谨慎回 | dont_reply 别回
       blockers[]             → 一票否决项: thread_removed / thread_locked / thread_archived /
-                               dup_delivered / restrict_commenting
-      reasons[]              → 不否决但要知道: c_rate_hard{c_rate} / c_rate_care{rate} /
-                               flair_required / karma_low{karma} / over18 / mod_post / l3_failed{failed}
+                               dup_delivered / restrict_commenting /
+                               acct_age_block{need,have} / karma_block{need,have}
+      reasons[]              → 不否决但要知道: c_rate_hard{rate} / c_rate_care{rate} /
+                               flair_required / karma_low{karma} / over18 / mod_post /
+                               l3_failed{failed} / rule_no_selfpromo /
+                               rule_selfpromo_conditional (**中性: 不参与降级**)
       unknowns[]             → **数据缺口**: l1_missing / l1_rate_missing / l1_low_sample /
-                               l2_stale{at} / l4_missing
+                               l2_stale{at} / l4_missing / gate_unverifiable{gates}
+      rules                  → **该社区归档规则**的机器视图 (2026-09-15 owner 7 条决策):
+                               available(归档里有规则原文?) / source(rules_api|submit_text|none) /
+                               missing / url / fetched_at / bans[] / selfpromo_policy /
+                               gates{gate_account_age,gate_karma} / gates_stated[] /
+                               gate_evidence{} / enforcement_notes[] / scope
+                               ⚠️ 三条纪律: ① available=false = **未知**, 界面必须显示
+                               「未知 + 规则页链接」, **绝不能显示「无限制」**; ② 规则是**快照**
+                               (r/SaaS 归档 7 条 vs 当前 11 条) → 一律带 fetched_at + 链接;
+                               ③ **没命中 ≠ 没限制**。
+                               第一批只接 4 个 code (no_selfpromo 三态 / gate_account_age /
+                               gate_karma / no_service_offers), 其余 18 个 code 不出判定、不写卡片。
+                               规则类里**只有**「归档门槛 × 你已填的账号值确实不达标」才产 blocker
+                               (acct_age_block/karma_block) —— 拿快照一票否决会误杀。
       ↑ 三者都是 **稳定 code + 参数** (如 `{"code":"c_rate_care","rate":19}`), **不含散文** ——
         面向界面的调用方按语言渲染 (仓库 R14: 服务端文案按语言取), agent 直接读 code 即可;
         完整清单见 `outreach_advice.CODES`
