@@ -26,7 +26,9 @@
 - 旧版说"值只在服务器 .env / ssh / cloudflared" → **PG 口令曾在仓库**（`db.py:19`，`4b9fe3a` 已移除，git 历史仍在）；
 - 旧版说"secret-scan 通过 = 无明文凭据" → **错**：当时只有 3 条正则（`vibedollar_[0-9a-f]{32,}` / `TEST_TOKEN=` / `BEGIN … PRIVATE KEY`），**不覆盖 DSN/`sk-`**（P2 已补，见下）；
 - 旧版说"`/tmp` 只有 3 个文件" → 实际 **2,088 个 / 34 MB**，其中 **549 个含 DSN 明文**、360 个提到 `VIBEDOLLAR_PG_DSN`；`sk-` **0 命中**；
-- 旧版说 `VIBEDOLLAR_DB_MODE` 存在 → **2026-09-06 已移除**（陈旧 drop-in 里还残留 —— P0 已确认**并保留该指令**，因为主 `.env` 里确实没有它）。
+- 旧版说 `VIBEDOLLAR_DB_MODE` 存在 → **半对半错**：2026-09-06 大清理只让**主 DB 抽象**（`vibedollar_v2/pipeline/db.py`）恒 PG，
+  但**该变量仍被 3 个生产路径读取**（`internal_api.py:214/416`、`creem_payment/subscriptions_store.py:29,53`、`scripts/reconcile_creem.py:51`），
+  充当"PG / 否则**静默回落 SQLite**"的闸门 → **所以 P0 保留它，不可当死配置清理**（详见轮换单 §0.1 的更正）。
 
 ---
 

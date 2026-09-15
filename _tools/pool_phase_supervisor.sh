@@ -159,8 +159,11 @@ c6_enumerate() {
   local i before after
   for i in $(seq 1 40); do
     before=$(catalog_n)
+    # 2026-09-15 (P4-1): page_limit 100→25（"深游标+大页"会被上游当超时返回 422，
+    # 旧代码退避耗尽即 break，看着像"翻到底了"）→ 单页小 4 倍，
+    # --pages 按比例 400→1600 保持单轮覆盖量不变。
     $PY -u -m scripts.sub_catalog --scan --min 500 --max 5000 \
-        --pages 400 --interval 3.0 --cursor-file "$C6_CURSOR" >> "$LOG" 2>&1
+        --pages 1600 --interval 3.0 --cursor-file "$C6_CURSOR" >> "$LOG" 2>&1
     after=$(catalog_n)
     if tail -40 "$LOG" | grep -q '枚举到末尾'; then
       log "C6 枚举到末尾 (目录 $before → $after 行)"

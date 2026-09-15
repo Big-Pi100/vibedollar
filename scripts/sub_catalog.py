@@ -73,6 +73,10 @@ TOPIC_KWS = (
 )
 
 # sub 名黑名单 (垃圾/NSFW/泛主题 — 宁缺勿猜 — 入库排除)
+# 2026-09-15 (P4-1): 深游标 + 大页 → 上游**查询超时**, 却以 HTTP 422 返回
+# (body 实测 = {"error":"Timeout. Maybe slow down a bit"})。该游标下实测
+# limit<=30 通、>=50 一律 422 → 触发时先"降页重试", 而不是直接停批。
+DEGRADE_LIMIT = 10
 BLOCK_SUB = {"announcements", "funny", "gaming", "askreddit", "pics", "aww",
              "worldnews", "todayilearned", "videos", "politics", "nsfw", "gonewild",
              "memes", "dankmemes", "cryptocurrency", "wallstreetbets",
@@ -85,7 +89,18 @@ def _get(url: str, timeout: int = 25) -> dict | None:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read().decode())
     except Exception as e:  # noqa: BLE001
-        print(f"  ⚠️ 请求失败 {url[:90]}: {str(e)[:60]}")
+        # 2026-09-15 (P4-1): ① 打**上游报文** ② URL 不再截到 90 字符。
+        # 旧写法只打 "HTTP Error 422: Unprocessable Entity"（无 body）+ 把 URL 截在
+        # "&limit=100" 正好看起来像"少了 sort 参数" → 把"上游超时"误读成"翻页硬上限"。
+        detail = ""
+        _rd = getattr(e, "read", None)
+        if callable(_rd):
+            try:
+                detail = _rd().decode("utf-8", "replace")[:120]
+            except Exception:  # noqa: BLE001
+                detail = ""
+        print(f"  ⚠️ 请求失败 {url[:200]}: {str(e)[:60]}"
+              + (f" | body={detail}" if detail else ""))
         if "422" in str(e):
             time.sleep(15)  # 2026-09-02: 422 限流退避 — 重试一次 (大区间
                             # 扫描常被 422 打断 — 不加退避必中断)
@@ -94,7 +109,7 @@ def _get(url: str, timeout: int = 25) -> dict | None:
                 r = urllib.request.urlopen(req, timeout=20)
                 return json.loads(r.read())
             except Exception as e2:  # noqa: BLE001
-                print(f"  ⚠️ 422 重试失败: {str(e2)[:50]}")
+                print(f"  ⚠️ 422 重试失败: {str(e2)[:80]}")
         return None
 
 
@@ -209,7 +224,7 @@ def reannotate(dry: bool = False, limit: int = 0) -> dict:
 
 
 def scan(min_subs: int, max_subs: int, dry: bool = False,
-         page_limit: int = 100, max_pages: int = 2000,
+         page_limit: int = 25, max_pages: int = 2000,
          interval: float = 4.0, after_start: int = 0,
          cursor_file: str = "") -> int:
     """游标翻页枚举 sub 目录 → 全量入库 (2026-09-02 实测: sort_type=
@@ -224,6 +239,13 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
     每拉完一页即落盘。**不能对 500–5k 区间用 `--after-latest`**: 那个游标取自
     整表 MAX(created_utc) (≥5k 区间已扫到 2026-07), 会让本次枚举直接跳到最新、
     跳过整个区间。走到末尾时打印 "✅ 枚举到末尾" 供看守进程判完成。
+
+    2026-09-15 (P4-1 — 修 C6 卡死 2 天的真因): `page_limit` 默认 100 → **25**。
+    根因**不是**"接口有深翻页上限"（旧结论），而是**深游标 + 大页 → 上游查询超时**，
+    却以 HTTP 422 返回（body: "Timeout. Maybe slow down a bit"）；旧代码退避重试耗尽后
+    直接 break，于是**看起来**像"翻到底了"。该游标实测：limit<=30 → 200，>=50 → 422。
+    配套：失败时先**降页重试**（见 DEGRADE_LIMIT），并把上游报文打进日志。
+    注：`--pages` 需按比例放大，否则单轮覆盖变少（supervisor 已 400 → 1600）。
     """
     from vibedollar_v2.pipeline import post_store
     added = skipped = 0
@@ -240,26 +262,40 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
         except Exception:  # noqa: BLE001 — 无文件/坏内容 → 从头
             after = 0
     try:
-        while page < max_pages:
-            url = (f"{ENDPOINT}/subreddits/search?min_subscribers={min_subs}"
-                   f"&limit={page_limit}&sort_type=created_utc&sort=asc")
+        def _url(limit: int) -> str:
+            u = (f"{ENDPOINT}/subreddits/search?min_subscribers={min_subs}"
+                 f"&limit={limit}&sort_type=created_utc&sort=asc")
             if after > 0:
-                url += f"&after={after}"
+                u += f"&after={after}"
             if max_subs and max_subs < 10 ** 9:
-                url += f"&max_subscribers={max_subs}"
+                u += f"&max_subscribers={max_subs}"
+            return u
+
+        while page < max_pages:
+            url = _url(page_limit)
             d = _get(url)
             if not d or not d.get("data"):
                 # 2026-09-09: 3 次退避 (20/40/60s) — 仍失败才停 (可续跑)
                 got = False
                 for _attempt in (20, 40, 60):
-                    print(f"  页 {page+1}: 限流/空 — sleep {_attempt}s 重试...")
+                    print(f"  页 {page+1}: 无数据/超时 — sleep {_attempt}s 重试...")
                     time.sleep(_attempt)
                     d = _get(url)
                     if d and d.get("data"):
                         got = True
                         break
+                if not got and page_limit > DEGRADE_LIMIT:
+                    # 2026-09-15 (P4-1): "深游标 + 大页"会让上游查询超时(伪装 422)。
+                    # 降页重试；成功则**本轮后续都沿用小页**（避免每页都先撞一次超时）。
+                    print(f"  页 {page+1}: 退避重试仍失败 → 降页重试 "
+                          f"(limit {page_limit} → {DEGRADE_LIMIT})")
+                    d = _get(_url(DEGRADE_LIMIT))
+                    if d and d.get("data"):
+                        got = True
+                        page_limit = DEGRADE_LIMIT
+                        print(f"  页 {page+1}: 降页成功 → 本轮后续沿用 limit={page_limit}")
                 if not got:
-                    print(f"  页 {page+1}: 3 次重试仍失败 — 停 (已 {page} 页)"
+                    print(f"  页 {page+1}: 重试+降页均失败 — 停 (已 {page} 页)"
                           f" — 续跑加 --after {after} 或 --after-latest")
                     break
             rows = d["data"]

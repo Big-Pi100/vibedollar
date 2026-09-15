@@ -39,8 +39,22 @@ sudo grep -rlE "${SCHEME}://[^:[:space:]]+:[^@[:space:]]+@" /etc /opt --include=
 ```
 
 **判定**：凡是出现"**显式 `Environment=` 内嵌 DSN**"的地方（而不是 `EnvironmentFile=` 引用）→
-**必须在轮换前改成 `EnvironmentFile=` 或同步改值**；`VIBEDOLLAR_DB_MODE` 这类 2026-09-06 已移除的变量
-一并清理（陈旧 drop-in 的典型特征）。
+**必须在轮换前改成 `EnvironmentFile=` 或同步改值**。
+
+> **⚠️ 2026-09-15 更正 —— 原写"`VIBEDOLLAR_DB_MODE` 2026-09-06 已移除，应一并清理"，这句是错的；照做会打坏支付。**
+>
+> 实测：**该变量仍是 3 个生产路径读取的活开关**，不是死配置 ——
+> - `internal_api.py:214` `_connect()`：`== "postgres"` 走 `db_conn()`(PG)，**否则回落 sqlite**；
+>   `:416` `!= "postgres"` 时发 `BEGIN IMMEDIATE`（SQLite 专属语法，PG 上是语法错 → 500）。
+> - `creem_payment/subscriptions_store.py:29,53`：同样的 PG / 否则-sqlite 回落。
+> - `scripts/reconcile_creem.py:51`：每日到期降级的 cron —— 该 cron **在命令行显式带了** `VIBEDOLLAR_DB_MODE=postgres`。
+>
+> 即：2026-09-06 大清理只让**主 DB 抽象**（`vibedollar_v2/pipeline/db.py`）变成恒 PG；
+> **这三个消费方仍以它作"回落闸门"** —— 变量一旦缺失，它们会**静默写回 SQLite**，
+> 正是当年"充值/置 tier 写进了另一张库"的架构脱节事故。
+>
+> **结论：保留，不要清**（P0 处置据此保留）。要真正退役，需先把这 3 处的 PG 分支**写死**并跑通相关测试，
+> 再删变量 —— 那是独立的一次重构，不能顺手做。
 **本单已按此修复**：删 `pg.conf`（备份 `backup/creem_dropin_20260915_162931/pg.conf`），
 保留 `env.conf`（`EnvironmentFile=/opt/vibedollar/.env`）→ creem 的 DSN 只剩**一个真源**；
 并把 `<repo>/deploy/vibedollar-creem.service` 补入库（原先根本没入库，提交 `cc3552f`）。

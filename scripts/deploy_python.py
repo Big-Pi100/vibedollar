@@ -53,6 +53,10 @@ DEST_OVERRIDE = {
     "scripts/ops/ops_check.py": "ops/ops_check.py",
     "scripts/ops/mkt_check.py": "ops/mkt_check.py",
     "scripts/ops/pg_backup.sh": "ops/pg_backup.sh",
+    # 2026-09-15: 清单(live)里它的路径是 /opt/vibedollar/_pool_phase_supervisor.sh ——
+    # 缺这条映射时 install 会去建 /opt/vibedollar/_tools/ (不存在) 并整体失败,
+    # 而 systemd 执行的是**线上那份**, 于是"部署成功"却一行没生效。
+    "_tools/pool_phase_supervisor.sh": "_pool_phase_supervisor.sh",
 }
 
 
