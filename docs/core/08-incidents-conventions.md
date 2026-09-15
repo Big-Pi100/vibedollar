@@ -99,7 +99,7 @@
 
 | 日期 | 事件 | 可复用教训 | 出处 |
 |---|---|---|---|
-| 2026-08-13 | review-ops 首轮巡检：1 个 P1「定时炸弹」（VIBEDOLLAR_INTERNAL_TOKEN 三处不一致）+ PAY_TEST_TOKEN 非空 + usage_log 双重记账 | ⚠️ 三条**均已被后续实测推翻**（见 07 文档 §5）——教训：审计结论需按「今天的实测」复核，不能当现状引用 | review-ops.md:95-108；review-status-20260911.md:48-50 |
+| 2026-08-13 | review-ops 首轮巡检：1 个 P1「定时炸弹」（VIBEDOLLAR_INTERNAL_TOKEN 三处不一致）+ PAY_TEST_TOKEN 非空 + usage_log 双重记账 | ⚠️ 三条**均不成立为「现状」**（见 07 文档 §5）——教训：审计结论需按「今天的实测」复核，不能当现状引用。**细则**：前两条是**已修复**（token 已一致、`PAY_TEST_TOKEN` 已为空）；第三条**确实发生过**（2026-08-15/16 两组指纹）但**已停止**，09 月起 0 组 —— 见 `docs/core/02-data-model.md` §3.6 | review-ops.md:95-108；review-status-20260911.md:48-50 |
 | 2026-08-26 | R28 备份上线 +「运维架构认知纠正」 | ⚠️ 推翻「运维机部署待执行 / 巡检只在业务机」；教训：**运维机有独立访问链路，部署/排查/报告前必须先接入核对** | pg-ops28-backup-20260826.md:29-36 |
 | 2026-08-27 | 首页回退事故（geo_generator 无条件覆盖 site/index.html，约 4 小时） | 职责边界错误：内容生成器把**手写产品 landing** 纳入覆盖范围。防复发建议：CI 生成步骤后加「首页完整性断言」，并把全站页面 git vs 生产一致性纳入巡检 | homepage-rollback-investigation-20260827.md:14-59 |
 | 2026-08-27 | guard connection pool exhausted 连续 4 次失败 | LLM 调用量暴涨（15,308 次/日，1.8× 峰值）触发的**服务端过载**；call_llm **不检查 HTTP status_code**。待审批：A guard 降级 + C 429/5xx 识别与指数退避 + B 打分预算 | guard-connection-pool-investigation-20260827.md:5-51 |

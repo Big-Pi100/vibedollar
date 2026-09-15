@@ -104,7 +104,8 @@
 
 - ⚠️ **已被推翻**：计费点挂在 `vibe_submit_score`（verdict=relevant 才扣配额/钱包，超额 $0.05/条）（`docs/billing-spec-20260910.md:86-87`；`docs/billing-implementation-20260910.md:15`）。**现结论**：计费点移到 `vibe_leads` 领取；`vibe_submit_score` 只写 `scoring_feedback` / `delivered_log`（纯反馈）。
 - ⚠️ **已被推翻**：`PENDING_LOCK = 10`（`docs/billing-implementation-20260910.md:16`）。**现结论**：50。
-- 【实测现状 · 已知 bug】`usage_log` 超量双写：overquota 分支 `_charge()` 写一行后 `_log_usage()` 又写一行 → `SUM(usage_log.cost_usd)` 虚增 2 倍（生产库同秒两条 1.5），钱包只扣一次；导致财务对账失真（`docs/review-core.md:20,46`；`docs/review-ops.md:106-108`）。
+- ⚠️ **已被推翻（2026-09-15 查库 + 读码）**：`usage_log` 超量双写（`_charge()` 写一行 + `_log_usage()` 又写一行 → `SUM(cost_usd)` 虚增）是 **SQLite 时代的真实缺陷，不是现行状态**：实测 2026-09 的 560 行全部是 `vibe_leads` 且 `leads_used>0`、**0 组重复**；现存仅 **08-15/16 两组残留**，且两组 `cost` 合计 **0.0**（金额未虚增）。
+  **权威口径与完整证据见 `docs/core/02-data-model.md` §3.6 —— 本文不重复维护。**（旧出处 `docs/review-core.md` / `docs/review-ops.md` 均已归档）
 - 【实测现状 · 审计缺口】15/18 个 key 的 `credit_usd` 与流水 diff≠0：13 个 pre-v1.3 key 的初始 $1 无 `credit_logs` 流水（建议回填 `credit_type='legacy_free'`），至今未做（`docs/review-ops.md:59-62,125-126`；`docs/review-status-20260911.md:56`）。
 - 【设计意图未落地】公平使用的 `daily_ingest_cap` **只落参数、未强制**（第 2 阶段未做），其取值"starter 25,000 / pro 50,000 条/日"仍标待确认（`docs/billing-implementation-20260910.md:59-60`；`docs/billing-spec-20260910.md:124-127`）。
 - 【设计意图未落地】"7 天未评分条目的回收策略"现无（`docs/billing-implementation-20260910.md:65`）。

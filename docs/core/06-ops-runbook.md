@@ -234,7 +234,7 @@
 | 「巡检报的 sub_pull 心跳超时 + 摄入停滞是巡检口径误报」 | ⚠️ review 修正为**真实故障**：sub_pull_state.last_post_ids 脏数据 "'{}'" 崩 json.loads → 每个拉取成功的 sub 都在更新间隔前崩，pulled=0 持续 9h（inspection-anomaly-intake-stall-20260907.md:4-6,40-53） |
 | review-ops P1-1「VIBEDOLLAR_INTERNAL_TOKEN 三处 md5 各不相同 → 下一次支付即爆」 | ⚠️ 已解决：2026-09-11 真金 ¥1 充值从国内网关 → 回调 → 境外 internal_api 入账**全程成功**（topup_applied credit_cny=1.0）；token 已非 review 时取值（review-status-20260911.md:48） |
 | review-ops P1-2「PAY_TEST_TOKEN 生产非空（32 字符）+ ¥0.01 starter 实单」 | ⚠️ 已解决：生产 .env 该值实测**为空** → 服务端 _test_token_valid() 恒 False → 订阅场景带 amount_cents 一律 403（自由充值 tier=topup 走白名单 ¥1~¥1000 不受影响）；入口已封（review-status-20260911.md:49；security-api-key-rotation-20260911.md:18-20） |
-| review-ops P1-3「usage_log 超额扣费双重记账」 | ⚠️ 已解决/不可复现：现行为计费 v2「每批只写 1 行 usage_log + 1 行 credit_logs」（review-status-20260911.md:50） |
+| review-ops P1-3「usage_log 超额扣费双重记账」 | ⚠️ 已解决/不可复现：现行为计费 v2「每批只写 1 行 usage_log + 1 行 credit_logs」（review-status-20260911.md:50）；**2026-09-15 查库复核**：全库 890 行仅 2 组旧指纹且都在 **08-15/16**、两组 cost 合计 0（金额未虚增），**2026-09 起 0 组** —— 权威口径见 `docs/core/02-data-model.md` §3.6 |
 | 「站点首页巡检用 body 文案 'Find the customers…' 判断」 | ⚠️ 该文案被 blog 页 footer 品牌行共享，首页=blog 版时**不触发**；已改为**结构性检查**（title 非空 + 含 vibedollar + 非 Blog 前缀）（ops_check.py:841-844） |
 | 「CI 的首页断言 grep 英文文案」 | ⚠️ 文案被改稿删除 → 断言每次都失败 → 部署在 SSH 之前中止（CI 五天没部署的真因）；已改结构标记 + 反例（ci-blog-generator-fix-20260911.md:11-31） |
 | 「check_asset_versions 报 ?v= 没 bump」 | ⚠️ 不是漏 bump：校验脚本自己在 Windows（CRLF）与 runner（LF）算出不同 md5；已改为按仓库存储形态哈希并钉死 .gitattributes（app-ui-ux-refactor-plan-20260912.md:392-405） |
