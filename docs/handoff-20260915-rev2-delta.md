@@ -305,10 +305,20 @@
 - **分带轮转解决不了吞吐**（同一上游、同样得用小页）；它解决的是**覆盖**（`--after-latest` 结构上补不了的老 sub）。
 - 下一步优先级应是 **§5.2 第 4 条「可观测」**（`done_at` 超期 → 🟡）：这次"冻结 2 天无人知"代价最大，
   **吞吐可以慢慢磨，静默不行**。
-- **三条数据侧待办**：合并脚本 `bans` 去重口径 / `fashionreps` 的 `min_karma` 漏抽 /
-  全库 `gates` 里 `stated` 占位值清理。
-- 小项：`sub_rule_llm` 加 `prompt_version`+`run_id`（改 prompt 会新老混杂、无法按版本审计）；
-  合并脚本加"每 500 sub 一行进度"（现在中途无输出，只能靠 `structured` 计数判断）。
+- ✅ **三条数据侧待办 + 两个小项：2026-09-15 全部完成**（提交 `6f92982` + `5d475e5`）。
+  实测数字（都比当初记的大）：同 code 多 `applies_to` 的 sub **225** 个（其中**策略真矛盾 49**，文档原记 14）；
+  `gates` 含字面量 `stated` 的 sub **60** 个（原记 40+）；合并脚本要跑的是**全量 95,217 行**
+  （不只 `sub_rule_llm` 那 8,505 条）。
+  - `bans`：改为**按 code 收敛 + 具体优先**（`post`/`comment` > `both` > `unknown`，同具体度取最严）。
+    预览实测 r/SaaS 的 `no_selfpromo` 由"两条矛盾"变为**一条 `post:conditional`** —— 满足验收 §三.2。
+  - `min_karma`：`sub_rules.py` 加 `N/M karma` 比值正则（原三条都要求**单数字紧邻 karma**，
+    `10/10 karma` → **静默漏抽**）。5 用例本地验证含两个否定对照。
+  - `stated`：移进 `structured.gates_stated[]`（收 **code** 不収字段名 —— 我第一版写错，
+    会让消费侧**静默丢信息**，是**预览实测**抓到的）。消费侧 `rules_view` 同步为**两种写法都认**。
+  - `sub_rule_llm`：加 `prompt_version`/`run_id`；**存量留空 = 版本未知**（不做虚假追溯）。
+  - 合并脚本：每 500 行一条进度（含速率/ETA）。
+  - 另：两个 `_tools/` 下**未入 git** 的一次性脚本已提升为 tracked 的
+    `scripts/llm_review_sub_rules.py` / `scripts/merge_sub_rules.py`。
 
 ---
 
