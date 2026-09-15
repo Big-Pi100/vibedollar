@@ -1305,4 +1305,48 @@ try:
 except Exception as e:  # noqa: BLE001
     OUT["catalog_c6"] = {"status": "⚠️", "err": str(e)[:80]}
 
+# ── 北极星采集健康度 (2026-09-15) ──────────────────────────────
+# 背景: 结果标记 delivered_log.outcome 原先要靠客户端**额外**调一次
+#   vibe_mark_leads, 而评分是强制的(不解锁下一批)、标记不是 → 实测真实客户
+#   618 行交付里只被标记过 5 条。outcome 空 → 词级 valid/invalid/contacted
+#   面板全零, 词降权(F1)闭环不触发。2026-09-15 起 outcome 可随
+#   vibe_submit_score 一并提交 (摩擦 2 次调用 → 1 次), 本项负责让它**看得见**。
+# 判据刻意宽松: 只在"30 天完全零标记"时才告警 —— 刚上线标记量本来就低,
+#   一上来就 🔴 会退化成噪音; 其余情况如实报数, 供人看趋势。
+try:
+    _ns = {}
+    _nc = db_conn()
+    try:
+        _nak = [r[1] for r in _nc.execute("PRAGMA table_info(api_keys)").fetchall()]
+        _ncs = "account_kind='customer'" if "account_kind" in _nak else "is_marketing=0"
+        _ncs = _ncs.replace("account_kind", "a.account_kind")
+        _ns["customer_delivered"] = _nc.execute(
+            "SELECT COUNT(*) FROM delivered_log dl JOIN api_keys a "
+            "ON a.api_key=dl.api_key WHERE " + _ncs).fetchone()[0]
+        _ns["unmarked"] = _nc.execute(
+            "SELECT COUNT(*) FROM delivered_log dl JOIN api_keys a "
+            "ON a.api_key=dl.api_key WHERE " + _ncs
+            + " AND (dl.outcome IS NULL OR dl.outcome='')").fetchone()[0]
+        _cut30 = time.strftime("%Y-%m-%d", time.localtime(time.time() - 30 * 86400))
+        _ns["marked_30d"] = _nc.execute(
+            "SELECT COUNT(*) FROM delivered_log dl JOIN api_keys a "
+            "ON a.api_key=dl.api_key WHERE " + _ncs
+            + " AND COALESCE(dl.marked_at,'')<>'' AND dl.marked_at >= ?",
+            (_cut30,)).fetchone()[0]
+    finally:
+        _nc.close()
+    _tot = _ns["customer_delivered"] or 0
+    _ns["marked_pct"] = (round(100.0 * (_tot - _ns["unmarked"]) / _tot, 1)
+                         if _tot else None)
+    if _tot > 0 and _ns["marked_30d"] == 0:
+        _ns["status"] = "⚠️"
+        _ns["alert"] = (f"结果标记 30 天零记录 (客户交付 {_tot} 行, 未标记 "
+                        f"{_ns['unmarked']}) — 北极星指标没有在采集; 客户端应在 "
+                        "vibe_submit_score 里带 outcome, 或调 vibe_mark_leads")
+    else:
+        _ns["status"] = "✅"
+    OUT["north_star"] = _ns
+except Exception as e:  # noqa: BLE001
+    OUT["north_star"] = {"status": "⚠️", "err": str(e)[:80]}
+
 print(json.dumps(OUT, ensure_ascii=False))
