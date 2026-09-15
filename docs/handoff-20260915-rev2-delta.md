@@ -105,11 +105,26 @@
 - **§四.2 机制修复**：`sub_catalog_band_state(band, cursor, last_full_pass_at, done_at)` + 分带轮转 +
   巡检"某带 `done_at` 超期 → 🟡"。根因：游标卡在 2017-12 无人告警；`--after-latest`
   **结构上补不了**"门槛放宽后早存在但不达标"的 sub（实测 24,689 行 **100%** 属此类）。
-- **⚠️ 本次新发现（17:0x 实测，非本次改动引起）**：`pool-phase` 的 C6 阶段**当前打不动** ——
-  `scripts/sub_catalog --scan --min 500 --max 5000` 对 ArcticShift
-  `/api/subreddits/search?min_subscribers=500&limit=100` **持续 HTTP 422**，只在
-  "页 1: 限流/空 — sleep 40s/60s 重试"里循环；`v3-backend` 同期也见过一次 422（瞬时）。
-  即"上游接口变了 / 参数不再被接受"的形态，**建议优先于 §四.2 排查**（否则分带轮转也只是在 422 上转）。
+- **⚠️ 本次新发现（17:2x 实测，非本次改动引起）：C6 阶段已空转 2 天，根因已定位**
+  - **现象**：`scripts/sub_catalog --scan --min 500 --max 5000 --pages 400` 停在游标 `1512266899`（2017-12-03），
+    日志反复 `C6 轮次 N 未到末尾 (目录 95217 → 95217)`；游标文件 mtime 停在 **09-13 18:59**，已空转 **56 轮**。
+  - **不是**"参数契约变了"（我一度这么判断）：上游返回的 422 报文其实是
+    `{"data":null,"error":"Timeout. Maybe slow down a bit"}` —— **上游查询超时冒充 422**。
+  - **可复现的触发条件**（业务机直连实测，同参数只改一处）：
+
+    | 请求 | 结果 |
+    |---|---|
+    | `after=1512266899&limit=100`（脚本当前形态） | **422 Timeout** |
+    | 同参数但 `limit=20` | **200 ✓** |
+    | 不带 `after`（浅游标） | 200 ✓ |
+
+    即"**深游标 + 大页**"这一组合让上游查询超时；页小就没事。
+  - **建议修法（未改，留 owner 定）**：把 `page_limit` 降到 20–25（或对连续 422 的页自动降页重试），
+    代价是页数变多、总时长变长，`--pages 400` 需相应放大。
+  - **一个易误导点**：日志里那条 URL 被 `url[:90]` **截断**，正好停在 `&limit=100`，
+    看起来像"少了 sort_type/sort 参数"——实际发送的是完整 URL（脚本第 244-245 行确实带了）。
+  - 与 §四.2 的关系：分带轮转解决"哪一带该扫"，但**不解决"这一带的某一页永远超时"** →
+    建议先修本条，再上分带。
 - **三条数据侧待办**：合并脚本 `bans` 去重口径 / `fashionreps` 的 `min_karma` 漏抽 /
   全库 `gates` 里 `stated` 占位值清理。
 - 小项：`sub_rule_llm` 加 `prompt_version`+`run_id`（改 prompt 会新老混杂、无法按版本审计）；
@@ -155,6 +170,10 @@
     真正的巡检脚本一行没改** —— 直到复扫发现"刚部署完怎么还有真凭据"才暴露。
     **改被 systemd/cron 执行的脚本，一律走 `python scripts/deploy_python.py <repo相对路径>`**，
     它同时管住 LF 归一、目标路径映射、清单刷新与双端 md5 自证。
+13. **别用 PowerShell 管道算 md5/md5 比对**：`git show ... | Out-String | Set-Content -Encoding utf8` 会**加 BOM**，
+    算出来的 md5 与真实文件对不上 —— 本轮因此误报了一次"sub_catalog.py 线上漂移"（实际漂移 0/9）。
+    算 md5 一律用 `scripts/check_systemd_scripts.py` / `deploy_python.py --check-only` 这类现成工具，
+    或 `python -c` 直接读字节。
 
 ---
 
