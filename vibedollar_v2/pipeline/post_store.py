@@ -56,6 +56,17 @@ def _pg_column_exists(c, table: str, column: str) -> bool:
         return False
 
 
+def _pg_table_exists(c, table: str) -> bool:
+    """PG 表存在性 (information_schema 纯 SELECT — 不拿表锁)。"""
+    try:
+        row = c.execute("SELECT 1 FROM information_schema.tables "
+                        "WHERE table_name=?", (table,)).fetchone()
+        return bool(row)
+    except Exception as e:  # noqa: BLE001
+        print(f"[post_store.init] 表存在性检查失败 ({table}): {e!r}", flush=True)
+        return False
+
+
 def _pg_index_exists(c, index: str) -> bool:
     """PG 索引存在性 (pg_indexes 纯 SELECT — 不拿表锁)。"""
     try:
@@ -161,6 +172,37 @@ def _pg_ensure_schema(c) -> bool:
         if not _pg_column_exists(c, "sub_catalog", _col):
             ok &= _pg_try_ddl(c, "ALTER TABLE sub_catalog ADD COLUMN IF NOT EXISTS "
                                  f"{_col} {_ddl}", f"sub_catalog.{_col}")
+    # ── sub_catalog 分带轮转状态 (2026-09-15, 计划文档 §5.2 第 2/3 条) ──
+    # 为什么需要: 增量腿 (`--after-latest`) **结构上补不了**"门槛放宽后才达标的老 sub"
+    #   (实测 24,689 行 100% 属此类) → 覆盖只能由"全量腿按订阅数分带轮转"兜住。
+    # **判据用 last_progress_at, 不用 done_at**(owner 提醒, 避免变成"没人看的表"):
+    #   上游吞吐受限(深游标小页也只有 +4 行/5 分钟), "走完一轮"可能长期达不到;
+    #   布尔 done 会永远 NULL 然后被巡检当故障 → 记"本轮处理数 + 上次推进时间", 推进即刷新。
+    #   `last_pass_done_at` 只在**真的走到带末端**时写, 供人看, **不作告警判据**。
+    # 轮转策略(定死): 接力 C6 阶段每次**认领 1 带** = last_progress_at 最旧者
+    #   (NULL 视为最旧 → 新带优先); 撞 422/没走完 → cursor 已持久化, 下轮续跑。
+    if not _pg_table_exists(c, "sub_catalog_band_state"):
+        ok &= _pg_try_ddl(c, """CREATE TABLE IF NOT EXISTS sub_catalog_band_state (
+            band              TEXT PRIMARY KEY,
+            min_subs          INTEGER NOT NULL,
+            max_subs          BIGINT  NOT NULL,
+            cursor            BIGINT  DEFAULT 0,
+            processed_total   BIGINT  DEFAULT 0,
+            last_progress_at  TIMESTAMPTZ,
+            last_pass_done_at TIMESTAMPTZ,
+            last_pass_rows    BIGINT  DEFAULT 0,
+            passes            INTEGER DEFAULT 0,
+            updated_at        TIMESTAMPTZ DEFAULT now())""", "sub_catalog_band_state")
+    for _b, _lo, _hi in (("50-100", 50, 100), ("100-500", 100, 500),
+                         ("500-5k", 500, 5000), ("5k-10k", 5000, 10000),
+                         ("10k-50k", 10000, 50000), ("50k-100k", 50000, 100000),
+                         ("100k-1M", 100000, 1000000), ("1M+", 1000000, 10 ** 9)):
+        try:
+            c.execute("INSERT INTO sub_catalog_band_state (band, min_subs, max_subs) "
+                      "VALUES (?, ?, ?) ON CONFLICT (band) DO NOTHING", (_b, _lo, _hi))
+        except Exception as e:  # noqa: BLE001
+            ok = False
+            print(f"[post_store.init] 分带种子跳过 ({_b}): {e!r}", flush=True)
     return ok
 
 
@@ -753,6 +795,88 @@ def catalog_count() -> int:
     try:
         r = c.execute("SELECT COUNT(*) FROM sub_catalog").fetchone()
         return int(r[0]) if r else 0
+    finally:
+        c.close()
+
+
+def catalog_band_rows() -> list[dict]:
+    """分带轮转状态 (按订阅数带宽升序) —— 供巡检/诊断读。"""
+    c = _conn()
+    try:
+        out = []
+        for r in c.execute(
+                "SELECT band, min_subs, max_subs, cursor, processed_total, "
+                "last_progress_at, last_pass_done_at, last_pass_rows, passes "
+                "FROM sub_catalog_band_state ORDER BY min_subs"):
+            out.append({
+                "band": r[0], "min_subs": r[1], "max_subs": r[2],
+                "cursor": int(r[3] or 0), "processed_total": int(r[4] or 0),
+                "last_progress_at": str(r[5]) if r[5] else "",
+                "last_pass_done_at": str(r[6]) if r[6] else "",
+                "last_pass_rows": int(r[7] or 0), "passes": int(r[8] or 0),
+            })
+        return out
+    finally:
+        c.close()
+
+
+def catalog_band_next() -> dict | None:
+    """**轮转策略**（唯一需要定死的一条）：认领 = last_progress_at 最旧者优先。
+
+    NULL 视为最旧 → **没碰过的带先跑**（这正是"补覆盖"要的：低订阅带从来就是空白）。
+    撞 422 / 没走完**不算完成** —— cursor 已持久化，该带下轮会被再次选中并续跑，
+    所以"卡住"不会饿死其它带。
+    """
+    c = _conn()
+    try:
+        r = c.execute(
+            "SELECT band, min_subs, max_subs, cursor FROM sub_catalog_band_state "
+            "ORDER BY last_progress_at NULLS FIRST, min_subs LIMIT 1").fetchone()
+        if not r:
+            return None
+        return {"band": r[0], "min_subs": r[1], "max_subs": r[2], "cursor": int(r[3] or 0)}
+    finally:
+        c.close()
+
+
+def catalog_band_get(band: str) -> dict | None:
+    """按名字取一带 (--band <name> 用)。"""
+    c = _conn()
+    try:
+        r = c.execute("SELECT band, min_subs, max_subs, cursor FROM sub_catalog_band_state "
+                      "WHERE band=?", (band,)).fetchone()
+        if not r:
+            return None
+        return {"band": r[0], "min_subs": r[1], "max_subs": r[2], "cursor": int(r[3] or 0)}
+    finally:
+        c.close()
+
+
+def catalog_band_progress(band: str, cursor: int, rows: int) -> None:
+    """记一带的**推进**（每拉完一页调用）—— 推进即刷新 last_progress_at（告警判据）。"""
+    c = _conn()
+    try:
+        c.execute("UPDATE sub_catalog_band_state SET cursor=?, "
+                  "processed_total=COALESCE(processed_total,0)+?, "
+                  "last_progress_at=now(), updated_at=now() WHERE band=?",
+                  (int(cursor), int(rows), band))
+        c.commit()
+    finally:
+        c.close()
+
+
+def catalog_band_complete(band: str, rows_this_pass: int) -> None:
+    """一带**真的走到末端**：重置游标（下轮从头再走一遍以捕获门槛变化）+ 记完成轮次。
+
+    注意：这里写的是 `last_pass_done_at`（供人看），**不是**告警判据。
+    """
+    c = _conn()
+    try:
+        c.execute("UPDATE sub_catalog_band_state SET cursor=0, "
+                  "last_pass_done_at=now(), last_pass_rows=?, "
+                  "passes=COALESCE(passes,0)+1, last_progress_at=now(), updated_at=now() "
+                  "WHERE band=?", (int(rows_this_pass), band))
+        c.commit()
     finally:
         c.close()
 

@@ -1191,9 +1191,31 @@ try:
     try:
         _cc = db_conn()
         _c6["rows"] = _cc.execute("SELECT COUNT(1) FROM sub_catalog").fetchone()[0]
+        # 14b (2026-09-15, 计划文档 §5.2 第 2/3 条): **逐带**停滞 —— 比"整条游标"
+        #   更能定位"某一带被饿死"。判据用 **last_progress_at**(推进即刷新),
+        #   **不用 last_pass_done_at**: 上游吞吐受限,"走完一轮"可能长期达不到,
+        #   用 done 会永远 NULL 然后被当成故障(owner 2026-09-15 特意提醒过)。
+        _alerts = [_c6["alert"]] if _c6.get("alert") else []
+        _stale, _btot = [], 0
+        for _r in _cc.execute(
+                "SELECT band, EXTRACT(EPOCH FROM (now() - last_progress_at))/3600.0 "
+                "FROM sub_catalog_band_state ORDER BY min_subs"):
+            _btot += 1
+            _age = None if _r[1] is None else float(_r[1])
+            if _age is None or _age > 24:
+                _stale.append(f"{_r[0]}({'从未' if _age is None else str(round(_age)) + 'h'})")
         _cc.close()
-    except Exception:  # noqa: BLE001
-        pass
+        _c6["bands_total"] = _btot
+        _c6["bands_stale_24h"] = _stale
+        if _stale:
+            _c6["status"] = "🟡"
+            _alerts.append(f"{len(_stale)}/{_btot} 个分带 24h 未推进 "
+                           f"({', '.join(_stale[:5])}{' …' if len(_stale) > 5 else ''})"
+                           f" — 轮转没喂到这些带")
+        if _alerts:
+            _c6["alert"] = "；".join(_alerts)
+    except Exception as e:  # noqa: BLE001
+        _c6["bands_err"] = str(e)[:80]
     OUT["catalog_c6"] = _c6
 except Exception as e:  # noqa: BLE001
     OUT["catalog_c6"] = {"status": "⚠️", "err": str(e)[:80]}

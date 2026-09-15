@@ -154,26 +154,40 @@ wait_c2() {
   return 0
 }
 
+# 分带轮转 (2026-09-15, 计划文档 §5.2 第 2/3 条)
+#   为什么: 增量腿 --after-latest **结构上补不了**"门槛放宽后才达标的老 sub"
+#   (实测 24,689 行 100% 属此类) → 覆盖只能靠全量腿**按订阅数分带轮转**兜住。
+#   策略(定死): 每次认领 last_progress_at **最旧**的一带(NULL=最旧 → 没碰过的先跑);
+#   **撞 422/没走完不算完成** —— cursor 已持久化, 该带下轮续跑, 不会饿死其它带。
+band_brief() { grep -o '认领 \[[^]]*\]' "$LOG" 2>/dev/null | tail -1; }
+# 还没"喂过"的带数 (last_progress_at 超 6h 或从未推进) —— 0 = 本轮轮转完成
+bands_stale_n() {
+  psql_t "SELECT count(1) FROM sub_catalog_band_state
+          WHERE last_progress_at IS NULL OR last_progress_at < now() - interval '6 hours'"
+}
+
 c6_enumerate() {
-  log "阶段2: C6 小 sub 区间补全 (500–5,000 订阅) —— 目录当前 $(catalog_n) 行"
+  log "阶段2: C6 分带轮转 (补覆盖) —— 目录当前 $(catalog_n) 行, 待轮转带 $(bands_stale_n) 个"
   local i before after
   for i in $(seq 1 40); do
     before=$(catalog_n)
     # 2026-09-15 (P4-1): page_limit 100→25（"深游标+大页"会被上游当超时返回 422，
-    # 旧代码退避耗尽即 break，看着像"翻到底了"）→ 单页小 4 倍，
-    # --pages 按比例 400→1600 保持单轮覆盖量不变。
-    $PY -u -m scripts.sub_catalog --scan --min 500 --max 5000 \
-        --pages 1600 --interval 3.0 --cursor-file "$C6_CURSOR" >> "$LOG" 2>&1
+    # 旧代码退避耗尽即 break，看着像"翻到底了"）→ 单页小 4 倍，--pages 400→1600。
+    # 2026-09-15 (§5.2 第 2/3 条): 固定 500-5k → **--band auto**(最久未推进的带)。
+    $PY -u -m scripts.sub_catalog --scan --band auto \
+        --pages 1600 --interval 3.0 >> "$LOG" 2>&1
     after=$(catalog_n)
-    if tail -40 "$LOG" | grep -q '枚举到末尾'; then
-      log "C6 枚举到末尾 (目录 $before → $after 行)"
-      # 2026-09-12: 枚举完顺手本地重跑标注 (名+简介 → topic_kw/score; 零 API 请求,
-      # 幂等) —— 新收录的长尾小 sub 只有被标注了才"可挑"
+    if tail -60 "$LOG" | grep -q '枚举到末尾'; then
+      # 2026-09-12: 一带走完顺手本地重跑标注 (名+简介 → topic_kw/score; 零 API 请求, 幂等)
       $PY -u -m scripts.sub_catalog --reannotate >> "$LOG" 2>&1
-      log "C6 标注重跑完成 (见日志上一行统计)"
+      log "C6 一带走完并重跑标注 (目录 $before → $after)"
+    else
+      log "C6 轮次 $i 该带未走完 (目录 $before → $after, $(band_brief)) — 10s 后续跑"
+    fi
+    if [ "$(bands_stale_n)" = "0" ]; then
+      log "C6 各带均已推进(6h 内) — 阶段完成 (目录 $(catalog_n) 行)"
       return 0
     fi
-    log "C6 轮次 $i 未到末尾 (目录 $before → $after, 游标 $(cat "$C6_CURSOR" 2>/dev/null)), 10s 后续跑"
     sleep 10
   done
   log "C6 达到轮次上限 (目录 $(catalog_n) 行), 转下一阶段"

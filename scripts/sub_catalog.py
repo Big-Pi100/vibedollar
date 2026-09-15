@@ -226,7 +226,7 @@ def reannotate(dry: bool = False, limit: int = 0) -> dict:
 def scan(min_subs: int, max_subs: int, dry: bool = False,
          page_limit: int = 25, max_pages: int = 2000,
          interval: float = 4.0, after_start: int = 0,
-         cursor_file: str = "") -> int:
+         cursor_file: str = "", band: str = "") -> int:
     """游标翻页枚举 sub 目录 → 全量入库 (2026-09-02 实测: sort_type=
     created_utc&sort=asc + after 游标 → 零 422 — 不传 max_subscribers
     (大区间触发 422) — min_subscribers=下限过滤)。
@@ -353,15 +353,31 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
                         f.write(str(after))
                 except Exception:  # noqa: BLE001
                     pass
+            if band and not dry:
+                # 分带轮转 (2026-09-15): **每页推进**都刷新 last_progress_at ——
+                # 巡检据此判"这一带是不是停滞了"。状态写失败**不得中断扫描**
+                # (状态是观测设施, 扫描才是正事)。
+                try:
+                    post_store.catalog_band_progress(band, after, len(page_rows))
+                except Exception as e:  # noqa: BLE001
+                    print(f"  ⚠️ 分带状态写入失败 ({band}): {e!r}")
             if page % 25 == 0 or page == 1:
                 print(f"  页 {page}: 本页 {len(page_rows)} 入库 — 累计 {added}"
                       f" (游标 {after} — {time.strftime('%H:%M:%S')})")
             time.sleep(interval)
     finally:
         pass
+    if band and done and not dry:
+        # 只有**真的走到带末端**才写 last_pass_done_at（供人看，不作告警判据）；
+        # 撞 422 停批**不算完成** —— cursor 已持久化，该带下轮续跑。
+        try:
+            post_store.catalog_band_complete(band, added)
+        except Exception as e:  # noqa: BLE001
+            print(f"  ⚠️ 分带完成标记写入失败 ({band}): {e!r}")
     print(f"\n目录扫描: 新增/更新 {added} | 跳过 {skipped}"
           + (" (dry-run)" if dry else "")
-          + f" (游标 {page} 页 — subs {min_subs}-{max_subs})"
+          + f" (游标 {page} 页 — subs {min_subs}-{max_subs}"
+          + (f", 带 {band}" if band else "") + ")"
           + ("  ✅ 枚举到末尾" if done else f"  ⏸ 未到末尾, 续跑游标 {after}"))
     return added
 
@@ -429,6 +445,10 @@ def main() -> None:
                     help="2026-09-13 (owner 定调 ②): 把\"我们在用的 sub\""
                          "(订阅清单 ∪ 拉取池 ∪ 评论语料 ∪ 出过线索) 一次性补登记进"
                          " sub_catalog (fetched=0 → C2 补体量); 幂等")
+    ap.add_argument("--band", default="",
+                    help="分带轮转(计划文档 §5.2 第 2/3 条): 带名(如 500-5k)或 auto —— "
+                         "从 sub_catalog_band_state 取 min/max/游标, 并把推进/完成写回该表")
+    ap.add_argument("--band-list", action="store_true", help="打印各带轮转状态")
     ap.add_argument("--list", action="store_true", help="列目录")
     ap.add_argument("--kw", default="", help="按标注关键词过滤 (单个)")
     args = ap.parse_args()
@@ -449,6 +469,18 @@ def main() -> None:
         for s in st.get("samples", []):
             print(f"    {s}")
         return
+    if args.band_list:
+        from vibedollar_v2.pipeline import post_store
+        print(f"{'带':<10}{'subs 区间':<18}{'游标(日期)':<22}{'处理数':<10}"
+              f"{'上次推进':<22}{'上轮走完':<22}轮次")
+        for b in post_store.catalog_band_rows():
+            _cu = b["cursor"]
+            _cd = (time.strftime("%Y-%m-%d", time.localtime(_cu)) if _cu else "从头")
+            print(f"{b['band']:<10}{str(b['min_subs']) + '-' + str(b['max_subs']):<18}"
+                  f"{str(_cu) + ' (' + _cd + ')':<22}{b['processed_total']:<10}"
+                  f"{(b['last_progress_at'] or '—')[:19]:<22}"
+                  f"{(b['last_pass_done_at'] or '—')[:19]:<22}{b['passes']}")
+        return
     if args.scan:
         after_start = args.after
         if args.after_latest:
@@ -462,9 +494,25 @@ def main() -> None:
                 _c.close()
             print(f"  --after-latest: 游标起点 = {after_start}"
                   f" ({time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(after_start))})")
-        scan(args.min, args.max, dry=args.dry_run,
+        _band, _min, _max, _cursor_file = "", args.min, args.max, args.cursor_file
+        if args.band:
+            from vibedollar_v2.pipeline import post_store
+            _b = (post_store.catalog_band_next() if args.band == "auto"
+                  else post_store.catalog_band_get(args.band))
+            if not _b:
+                print(f"❌ 分带状态表取不到 [{args.band}] —— 先让 init_tables 建表/写种子，"
+                      f"或用 --band-list 看现有带名")
+                return
+            _band, _min, _max = _b["band"], _b["min_subs"], _b["max_subs"]
+            after_start = _b["cursor"]          # 带模式: 游标以状态表为准
+            _cursor_file = ""                    # 不混用游标文件
+            print(f"  分带轮转: 认领 [{_band}] (subs {_min}-{_max}), "
+                  + (f"续跑游标 {after_start} "
+                     f"({time.strftime('%Y-%m-%d', time.localtime(after_start))})"
+                     if after_start else "从头开始"))
+        scan(_min, _max, dry=args.dry_run,
              max_pages=args.pages, interval=args.interval,
-             after_start=after_start, cursor_file=args.cursor_file)
+             after_start=after_start, cursor_file=_cursor_file, band=_band)
         return
     if args.verify:
         verify()
