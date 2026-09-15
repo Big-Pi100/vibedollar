@@ -119,12 +119,24 @@
 - **验证**：`env -i`（**完全无环境变量**）跑 ops_check → stdout **恰好 1 行**合法 JSON、
   库段正常（`hb` 五项齐全、`lead_sent=218`）、stderr 只有一条"已读权威真源"的提示。
 
-### P3 清 `/tmp`（待做）
+### P3 ✅ 已清 `/tmp`（2026-09-15 18:0x，按 "mv → 观察 → 删"）
 
-- 实测：`/tmp` **2,088 个文件 / 34 MB**，**549 个含连接串形态**、360 个提到 `VIBEDOLLAR_PG_DSN`；`sk-` 0 命中。
-- 处置：先 `mv` 到 `/tmp/_trash_$(date +%s)/`，确认服务无恙再删。
-- 本次 P0/P1 往 `/tmp` 推过若干检查脚本（`p0_*.sh`、`p1_server_scan.sh`、`shcheck*.sh`、
-  `changed_sh.*`、`vd_dbcheck.py` 等）—— 一并清掉。
+**数字留档（前后对比）**：
+
+| 指标 | 清前 | 清后 |
+|---|---|---|
+| `/tmp` 顶层文件 | **2,128** | **2**（`stargate.lock` + `sgdaemon.log`，均系统/厂商在用，保留） |
+| 顶层目录 | 67 | **14**（全是 `systemd-private-*` / `snap-private-tmp` / `.X11-unix` 等系统目录） |
+| 含连接串文件 | **554** | **0** |
+| 占用 | **37 MB** | **176 KB** |
+
+做法：先全部 `mv` 到 `/tmp/_trash_<ts>/`（**跳过 3 个被进程打开的文件 + 10 个 10 分钟内改动过的**，
+以及 `*.lock`/`*.sock`），观察服务无恙后再 `rm -rf` 该目录；第二轮把 `h####`（小时快照）、
+`v2*`/`kwlog*`/`*_stage` 等残留子目录一并移入。**删除前设了健康闸门**（7/7 active + 端口探测通过）才执行。
+被删的两处大块是 P4 诊断也不需要的历史快照。
+
+**顺带完成的确认**（owner 要求）：全机（`/etc /opt /home /root /usr/local /tmp`，排除 venv/backup）
+有效凭据**只剩** `/opt/vibedollar/.env` 与 `/opt/vibedollar/creem_payment/.env` —— 正是那两份真源。
 
 ### P4 触达线剩余（唯一剩下的主线功能缺口）
 
