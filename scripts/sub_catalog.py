@@ -76,7 +76,7 @@ TOPIC_KWS = (
 # 2026-09-15 (P4-1): 深游标 + 大页 → 上游**查询超时**, 却以 HTTP 422 返回
 # (body 实测 = {"error":"Timeout. Maybe slow down a bit"})。该游标下实测
 # limit<=30 通、>=50 一律 422 → 触发时先"降页重试", 而不是直接停批。
-DEGRADE_LIMIT = 10
+DEGRADE_LADDER = (10, 5)
 BLOCK_SUB = {"announcements", "funny", "gaming", "askreddit", "pics", "aww",
              "worldnews", "todayilearned", "videos", "politics", "nsfw", "gonewild",
              "memes", "dankmemes", "cryptocurrency", "wallstreetbets",
@@ -244,7 +244,9 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
     根因**不是**"接口有深翻页上限"（旧结论），而是**深游标 + 大页 → 上游查询超时**，
     却以 HTTP 422 返回（body: "Timeout. Maybe slow down a bit"）；旧代码退避重试耗尽后
     直接 break，于是**看起来**像"翻到底了"。该游标实测：limit<=30 → 200，>=50 → 422。
-    配套：失败时先**降页重试**（见 DEGRADE_LIMIT），并把上游报文打进日志。
+    配套：失败时**先降页（阶梯 25→10→5，见 DEGRADE_LADDER）、再退避**，并把上游报文打进日志。
+    为何"降页优先于退避"：实测这是"页太大"而非真限流 —— 退避 120s 治不了它（白等），
+    缩小页则立刻能过（首轮重测即从"卡在页 1"变成"页 1 降页成功后连续推进"）。
     注：`--pages` 需按比例放大，否则单轮覆盖变少（supervisor 已 400 → 1600）。
     """
     from vibedollar_v2.pipeline import post_store
@@ -275,27 +277,30 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
             url = _url(page_limit)
             d = _get(url)
             if not d or not d.get("data"):
-                # 2026-09-09: 3 次退避 (20/40/60s) — 仍失败才停 (可续跑)
                 got = False
-                for _attempt in (20, 40, 60):
-                    print(f"  页 {page+1}: 无数据/超时 — sleep {_attempt}s 重试...")
-                    time.sleep(_attempt)
-                    d = _get(url)
+                # 2026-09-15 (P4-1): **先降页，再退避**。
+                # 失败主因是"深游标 + 大页"→ 上游查询超时(伪装 422)：对这种情况
+                # 退避 120s 完全无用（实测白等），而缩小页立刻能过。
+                # 阶梯 25 → 10 → 5，第一档能过就锁定，本轮后续都沿用（不再每页重撞）。
+                for _lim in [x for x in DEGRADE_LADDER if x < page_limit]:
+                    print(f"  页 {page+1}: 无数据/超时 → 降页重试 (limit {page_limit} → {_lim})")
+                    d = _get(_url(_lim))
                     if d and d.get("data"):
                         got = True
-                        break
-                if not got and page_limit > DEGRADE_LIMIT:
-                    # 2026-09-15 (P4-1): "深游标 + 大页"会让上游查询超时(伪装 422)。
-                    # 降页重试；成功则**本轮后续都沿用小页**（避免每页都先撞一次超时）。
-                    print(f"  页 {page+1}: 退避重试仍失败 → 降页重试 "
-                          f"(limit {page_limit} → {DEGRADE_LIMIT})")
-                    d = _get(_url(DEGRADE_LIMIT))
-                    if d and d.get("data"):
-                        got = True
-                        page_limit = DEGRADE_LIMIT
+                        page_limit = _lim
                         print(f"  页 {page+1}: 降页成功 → 本轮后续沿用 limit={page_limit}")
+                        break
+                # 阶梯走完仍失败 → 才按"真限流"退避重试 (20/40/60s)
                 if not got:
-                    print(f"  页 {page+1}: 重试+降页均失败 — 停 (已 {page} 页)"
+                    for _attempt in (20, 40, 60):
+                        print(f"  页 {page+1}: 无数据/超时 — sleep {_attempt}s 重试...")
+                        time.sleep(_attempt)
+                        d = _get(_url(page_limit))
+                        if d and d.get("data"):
+                            got = True
+                            break
+                if not got:
+                    print(f"  页 {page+1}: 降页+退避均失败 — 停 (已 {page} 页)"
                           f" — 续跑加 --after {after} 或 --after-latest")
                     break
             rows = d["data"]
