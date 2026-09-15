@@ -34,6 +34,22 @@ _HEADERS = {
 }
 
 
+def _body_snippet(resp, n: int = 200) -> str:
+    """2026-09-15: 打印上游**响应正文** —— 只打状态码会误判。
+
+    实证 (sub-catalog 冻结 2 天): 上游返回 422, 但 body 是
+    {"data":null,"error":"Timeout. Maybe slow down a bit"} —— 这是**上游超时**,
+    不是"深翻页硬上限"; 只看状态码时被误判成"参数契约变了", 白查很久。
+    scripts/sub_catalog.py 已修, 本 provider 是其余所有采集路径的共用入口, 一并补上。
+    单行化 + 截断, 免把多行 JSON 打散到日志。
+    """
+    try:
+        t = (resp.text or "").strip().replace("\n", " ").replace("\r", " ")
+        return t[:n] if t else "(empty)"
+    except Exception:  # noqa: BLE001 — 日志绝不影响主流程
+        return "(unreadable)"
+
+
 def _get(url: str, timeout: int = 15, retries: int = 3, wait_sec: int = 15) -> dict | None:
     """GET JSON, 失败返回 None (不抛异常, 由调用方统计)。
 
@@ -67,15 +83,20 @@ def _get(url: str, timeout: int = 15, retries: int = 3, wait_sec: int = 15) -> d
                 if resp.status_code == 429:
                     # 429 持久限流 — 快速失败 + 标记 (调用方 break 整轮)
                     _RATE_LIMITED = time.time()
-                    print(f"    ⚠️ ArcticShift HTTP 429 (限流中) — 快速失败: {url[:70]}")
+                    # 2026-09-15: URL 不再截断 —— 旧的 url[:70] 恰好截在 &limit=100 之前,
+                    # 看起来像"少了参数", 是那次误判的成因之一。
+                    print(f"    ⚠️ ArcticShift HTTP 429 (限流中) — 快速失败: {url}")
+                    print(f"       上游 body: {_body_snippet(resp)}")
                     return None
                 if resp.status_code == 422 and attempt < retries - 1:
                     backoff = 5 * (3 ** attempt)  # 5 → 15 → 30 (瞬时限流可重试)
-                    print(f"    ⚠️ ArcticShift HTTP 422 (瞬时), {backoff}s 后重试 {attempt + 1}/{retries}")
+                    print(f"    ⚠️ ArcticShift HTTP 422 (瞬时), {backoff}s 后重试 {attempt + 1}/{retries}"
+                          f" | 上游 body: {_body_snippet(resp)}")
                     time.sleep(backoff)
                     continue
                 if resp.status_code != 200:
-                    print(f"    ⚠️ ArcticShift HTTP {resp.status_code}: {url[:80]}")
+                    print(f"    ⚠️ ArcticShift HTTP {resp.status_code}: {url}")
+                    print(f"       上游 body: {_body_snippet(resp)}")
                     return None
                 return resp.json()
             except Exception as e:  # noqa: BLE001 — 网络/解析失败统一降级

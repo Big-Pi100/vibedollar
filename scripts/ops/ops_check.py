@@ -28,7 +28,11 @@ def sh(cmd, timeout=20):
 
 # 1. 服务
 for s in ["mcp-server", "v3-backend", "cloudflared", "vibedollar-creem",
-          "pool-phase"]:   # 2026-09-12: 接力看守 (C2→C6→C2'→P1→P2) 纳入服务检查
+          "pool-phase",
+          # 2026-09-15: 补齐 7/7 —— 这两个也是生产服务, 原先不在检查名单内
+          # (internal_api 是**支付入账链上游** /internal/set_tier|add_credit,
+          #  ops-server 是运维控制台)。漏检 = 挂了没人知道。
+          "internal_api", "ops-server"]:   # 2026-09-12: 接力看守 (C2→C6→C2'→P1→P2) 纳入服务检查
     # R21b (2026-08-26): 恢复字符串格式 — dict 结构导致 LLM 消费端
     # (stream-deepseek 报告渲染) 误把 active 标 🔴 (结构变化未适配)
     _st = (sh(f"systemctl is-active {s}") or "unknown").strip()

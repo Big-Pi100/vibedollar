@@ -2016,25 +2016,39 @@ def vibe_submit_score(
                     # 2026-08-24 管线 v3: 北极星隔离 — 营销账号评分不写 delivered_log
                     _dl_id = None
                     if not _is_mkt:
-                        from vibedollar_v2.pipeline.metrics import post_id_from_url
+                        from vibedollar_v2.pipeline.metrics import (
+                            post_id_from_url, delivered_body)
                         _pid = post_id_from_url(lead[1])
+                        # 2026-09-15: 交付快照**不再只信 lead_pool.body**。
+                        #   `lead_pool` 里 status='new' 的候选按 C5 设计**不存正文**
+                        #   (领取时才附着), 所以 lead[6] 为空时快照会永久留空。
+                        #   实测 2026-09 有 5 行如此 —— 而 post_store 里其实有正文:
+                        #   属"没去别的表取", 不是数据不存在 (与 09-12「弹窗正文都是空」同因)。
+                        #   这里复用详情侧同一条多源回退: lead_pool → post_store → comment_store。
+                        _snap = lead[6] or ""
+                        if not _snap.strip():
+                            try:
+                                _snap, _src = delivered_body(
+                                    conn, key, lead[0], lead[1], _url_hash(lead[1]))
+                            except Exception:  # noqa: BLE001 — 取正文失败不该阻断交付
+                                _snap = ""
                         conn.execute(
                             "INSERT OR IGNORE INTO delivered_log "
                             "(api_key, url, url_hash, title, subreddit, ts, sub_id, "
                             " body, post_id, outcome, marked_at, last_revisit) "
                             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                             (key, lead[1], _url_hash(lead[1]), lead[2] or "",
-                             lead[3] or "", now, lead[0], lead[6] or "", _pid,
+                             lead[3] or "", now, lead[0], _snap, _pid,
                              # 2026-09-14 (§13.12 第 3 步): 这三列原先省略 → 吃到
                              # 被多重转义污染的默认值 (实测 369 行 outcome/marked_at、
                              # 368 行 last_revisit 写成 2 字节的 ''), 而"未标记"应是空串。
                              "", "", ""))
                         # 老行 (同 url 已存在) 快照为空 → 补上 (交付正文的唯一可靠副本)
-                        if lead[6]:
+                        if _snap:
                             conn.execute(
                                 "UPDATE delivered_log SET body=?, post_id=? "
                                 "WHERE api_key=? AND url=? AND COALESCE(body,'')=''",
-                                (lead[6], _pid, key, lead[1]))
+                                (_snap, _pid, key, lead[1]))
                         _r = conn.execute(
                             "SELECT id FROM delivered_log WHERE api_key=? AND url=?",
                             (key, lead[1])).fetchone()

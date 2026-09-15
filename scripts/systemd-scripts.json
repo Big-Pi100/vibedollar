@@ -10,7 +10,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/mcp_server.py",
    "repo": "vibedollar_v2/mcp_server.py",
-   "md5": "b24aac27068b77064aea07d71515a649",
+   "md5": "c7d5bc51bfc9ffd556e37981f2fad964",
    "in_repo": true
   },
   {
@@ -46,7 +46,7 @@
   {
    "live": "/opt/vibedollar/ops/ops_check.py",
    "repo": "scripts/ops/ops_check.py",
-   "md5": "d4b8e47c55edcdf00b6d3bac206fbc4b",
+   "md5": "2db2195fd857ac7a505d130f87907e39",
    "in_repo": true
   },
   {

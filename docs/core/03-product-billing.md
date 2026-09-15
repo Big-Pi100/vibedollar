@@ -130,7 +130,12 @@
 - 读面：`vibe_delivered`（列表，字段只有 id/url/title/subreddit/delivered_at/outcome，**不带 body**）、`vibe_get_delivered(lead_id)`（详情，按需取正文）、`vibe_mark_leads(lead_ids, outcome)`（写 `delivered_log.outcome/marked_at`）、`vibe_export_leads(status="delivered")`（`docs/mcp-service-guide.md:127-129,131`；`docs/delivered-detail-id-mismatch-20260912.md:44-45`）。
 - **id 空间不变量**【实测】：`lead_pool.id` 1 ~ 4,201,839；`delivered_log.id` 10 ~ 3,459；`vibe_get_delivered` / `vibe_mark_leads` 收的是 **`delivered_log.id`**；`vibe_export_leads` 返回的却是 **lead id**（历史遗留，未修）（`docs/delivered-detail-id-mismatch-20260912.md:10-16,145-147`）。
 - ⚠️ **已被推翻**：交付物正文"住在" `lead_pool.body`（临时副本，会随语料清理消失）。**现结论**：`delivered_log` 新增 `body` / `post_id` 两列，详情取正文改**多源回退**（snapshot → lead_pool → post_store → comment_store，返回 `body_src`），`post_store.cleanup_expired` 两条 DELETE 加 `AND post_id NOT IN (SELECT post_id FROM delivered_log …)` 豁免已交付帖（`docs/delivered-detail-id-mismatch-20260912.md:99-123`）。
-- 【实测现状 · 残留】**868 条交付行中 465 条正文彻底缺失**（语料已过期，只能重抓或永久标"未存档"）；owner 账号 188 条；`delivered_log.sub_id = 0` 的 417 行在"按订阅"视图里不出现（`docs/delivered-detail-id-mismatch-20260912.md:86-97,140-144`）。
+- ⚠️ **2026-09-15 已回填 + 真因已修**（原：868 条交付行中 465 条正文缺失；`sub_id=0` 417 行在"按订阅"视图里不出现）：
+  - `body` 空 **465 → 404**（回填 61 行）；`sub_id=0` **417 → 263**（回填 154 行）。
+    余下不可恢复：`post_store` 已按分档过期 / `lead_pool` 行已清理 —— 语料保质期的设计后果。
+  - **真因**：交付快照只取 `lead_pool.body`，而 `status='new'` 候选按 C5 **不存正文** → 快照永久留空。
+    已改为多源回退。**完整口径与证据见 `docs/core/02-data-model.md` §3.5，本文不重复维护。**
+  - owner 账号 188 条为历史存量（不追溯）。
 - ⚠️ **已被推翻**：「交付物正文取不到 = 显示（无正文）」。**现结论**：显式显示"正文没取到（记录未命中或网络失败）" + "同步后重试"（`docs/delivered-detail-id-mismatch-20260912.md:57-59`）。
 
 ### 5.3 明确算 / 不算「交付」

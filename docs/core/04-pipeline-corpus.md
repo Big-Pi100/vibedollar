@@ -111,8 +111,11 @@ plan_left_all() { ... WHERE COALESCE(fetched,0)=0 AND ${C2_ACTIONABLE}; }       
 ## 7. 上游数据源（ArcticShift）
 
 - 无 key；**并发 2 就 429**。**只做拉取**，搜索/匹配全在 PG 内。
-- 【已知缺口】`vibedollar_v2/pipeline/providers/arctic_shift_provider.py` 的 `_get()`
-  **不记录上游响应正文** → 上游报错时只能看到状态码，排查困难（`scripts/sub_catalog.py` 已修，provider 未修）。
+- ✅ **已修（2026-09-15）**：`vibedollar_v2/pipeline/providers/arctic_shift_provider.py` 的 `_get()`
+  原先**只打状态码、不打上游响应正文**，且 URL 被 `url[:70]`/`[:80]` 截断（恰好截在 `&limit=100` 之前）——
+  这正是「C6 冻结 2 天被误判成参数契约变了」的成因。现已补 `_body_snippet(resp)`（单行化+截断 200 字），
+  429/422/非 200 三条分支都打印上游 body，且**URL 不再截断**。
+  （`scripts/sub_catalog.py` 早先已修；provider 是其余所有采集路径的共用入口，本次一并补齐。）
 
 ## 8. ★ 坑：422 不是"深翻页硬上限"
 

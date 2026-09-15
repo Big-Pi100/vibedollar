@@ -95,7 +95,7 @@
 | pool-phase | — | 接力看守（C2→C6→C2'→P1→P2），2026-09-12 起纳入服务检查 | scripts/ops/ops_check.py:29-31 |
 | cloudflared | 本地入口 127.0.0.1:8769 | 隧道；默认路由→8769，其余 404 | access-handoff-20260915.md:27；review-ops.md:31 |
 
-- 【实测现状】ops_check 第 1 段只检查 5 个：mcp-server、v3-backend、cloudflared、vibedollar-creem、pool-phase —— **internal_api 与 ops-server 不在心跳/服务检查名单内**（scripts/ops/ops_check.py:30-35）。
+- 【实测现状 · 2026-09-15 已补齐】ops_check 第 1 段原先**只检查 5 个**：mcp-server、v3-backend、cloudflared、vibedollar-creem、pool-phase —— **internal_api 与 ops-server 不在名单内**（漏检 = 挂了没人知道；`internal_api` 还是支付入账链上游）。已于 2026-09-15 补成 **7/7**（scripts/ops/ops_check.py:30-36）。
 - 【实测现状】国内机服务：vibedollar-pay(8100)、mailproxy(8200)（review-ops.md:7）。
 - 【设计意图】部署架构 = Cloudflare 边缘（CDN + 隧道）→ 腾讯云新加坡 VPS:80 的 Nginx 服务静态站 site/；mcp.vibedollar.net 走 cloudflared 隧道（不暴露端口）（scripts/deploy.md:10-30）。
 
