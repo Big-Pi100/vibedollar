@@ -15,6 +15,35 @@
 - [ ] 仓库工作区干净：`git status --porcelain` 应为空（否则先归档）
 - [ ] 记录当前服务基线：`systemctl is-active` 7 个 + 一条只读查询（如 `SELECT count(*) FROM sub_catalog`）
 
+### 0.1 ⚠️ **强制前置：枚举每个服务的全部 EnvironmentFile 与 drop-in**（2026-09-15 事故换来的）
+
+**事故**：轮换后的第一分钟，`vibedollar-creem`（支付）就 `password authentication failed` 崩溃循环 `NRestarts=8`。
+根因**不是**代码兜底，而是 **2026-09-06 有人给它加了一个 drop-in**
+`/etc/systemd/system/vibedollar-creem.service.d/pg.conf`，把 `VIBEDOLLAR_PG_DSN`（含旧口令）
+`Environment=` **硬编码进 systemd 环境** —— 轮换只改了 `/opt/vibedollar/.env`，这个隐藏副本没跟着改。
+（`db.py` 的硬编码兜底同期**掩盖了"该服务本该有自己的 DSN 来源"**，两个机制叠加才让轮换变成隐性故障。）
+
+**所以轮换前必须做**（任何一处漏掉 = 换完就有服务起不来）：
+
+```bash
+# ① 每个单元的 EnvironmentFile（可能不止一个！creem 同时有主 .env 与自有 .env）
+for u in mcp-server v3-backend internal_api ops-server vibedollar-creem pool-phase; do
+  echo "== $u"; systemctl show "$u" -p EnvironmentFiles --value
+done
+# ② **drop-in**（隐藏副本都在这儿；目录存在本身就要看）
+ls -l /etc/systemd/system/*.service.d/ 2>&1
+grep -rn 'PG_DSN\|Environment=' /etc/systemd/system/*.service.d/ 2>&1
+# ③ 全机搜"含 DSN 形态的文件"（排除 /proc /sys）
+sudo grep -rlE 'postgresql://[^:[:space:]]+:[^@[:space:]]+@' /etc /opt --include='*.conf' --include='*.env' --include='*.service' 2>&1
+```
+
+**判定**：凡是出现"**显式 `Environment=` 内嵌 DSN**"的地方（而不是 `EnvironmentFile=` 引用）→
+**必须在轮换前改成 `EnvironmentFile=` 或同步改值**；`VIBEDOLLAR_DB_MODE` 这类 2026-09-06 已移除的变量
+一并清理（陈旧 drop-in 的典型特征）。
+**本单已按此修复**：删 `pg.conf`（备份 `backup/creem_dropin_20260915_162931/pg.conf`），
+保留 `env.conf`（`EnvironmentFile=/opt/vibedollar/.env`）→ creem 的 DSN 只剩**一个真源**；
+并把 `<repo>/deploy/vibedollar-creem.service` 补入库（原先根本没入库，提交 `cc3552f`）。
+
 ## 1. 备份（改前必做，能一步回到旧状态）
 
 ```bash
