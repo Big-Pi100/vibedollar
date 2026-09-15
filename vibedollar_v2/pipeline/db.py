@@ -14,11 +14,12 @@ PRAGMA table_info|index_list → information_schema (迁移在建表路径仍需
 """
 import os
 
-# ⚠️ 2026-09-15 安全修复: 原兜底值 `postgresql://vibedollar:<真口令>@…` **明文含生产口令**,
+# ⚠️ 2026-09-15 安全修复: 原兜底常量里内嵌了**真实的「用户名:口令」对**（明文生产口令），
 # 自 11de71f (P1 PG 迁移) 起就在 git 历史里, 且与线上 `.env` 那行**逐字节相同**
 # (md5 b7c422794eab60185d73ece17382a0bb) → 口令轮换中作废, 这里**永不恢复真值**。
 # 设计选择: 不 raise (import 期报错会让本地/工具链直接崩), 而是给**必然连不上**的占位符
 # + 显式告警 —— 缺变量时错误信息直指根因, 不会静默连到别处。
+# 注: 本注释**故意不写 DSN 形态样例** —— 写了会被后续加的"DSN 明文"扫描规则命中。
 _PG_DSN = os.environ.get("VIBEDOLLAR_PG_DSN") or ""
 if not _PG_DSN:
     print("[db] ⚠️ 缺 VIBEDOLLAR_PG_DSN —— 拒绝内置兜底(历史兜底明文含生产口令), "
