@@ -140,8 +140,8 @@ owner 问：*"之前的 sub 清单不是全量吗？为什么按分带跑又有�
 | # | 事项 | 做法 |
 |---|---|---|
 | 1 | **两条腿分工写清** | 增量 = 只捕"新建 sub"；**补覆盖必须由分带轮转负责**。文档 + 月度 cron 注释都要写明 **`--after-latest` ≠ 补覆盖** |
-| 2 | **分带状态表** | `sub_catalog_band_state(band, cursor, last_full_pass_at, done_at, requests_used)`；带清单 `50-100 / 100-500 / 500-5k / 5k-10k / 10k-50k / 50k-100k / 100k-1M / 1M+` |
-| 3 | **接力按带轮转** | 每带独立游标；**走完一轮即写 `done_at`**，接力按带轮转推进（如每周一个带），保证"门槛放宽/历史遗漏"有机制兜住 |
+| 2 | **分带状态表** | `sub_catalog_band_state(band, cursor, last_full_pass_at, done_at, requests_used)`；带清单 `50-100 / 100-500 / 500-5k / 5k-10k / 10k-50k / 50k-100k / 100k-1M / 1M+` |<br>**✅ 2026-09-15 已实施**（提交 `52e90af`）：实际列 = `band / min_subs / max_subs / cursor / processed_total / last_progress_at / last_pass_done_at / last_pass_rows / passes / updated_at` —— 比原设计多 `min_subs/max_subs`（驱动扫描区间）与 `last_progress_at`（**告警判据**），并按 owner 提醒**不用布尔 done**。
+| 3 | **接力按带轮转** | 每带独立游标；**走完一轮即写 `done_at`**，接力按带轮转推进（如每周一个带），保证"门槛放宽/历史遗漏"有机制兜住 |<br>**✅ 2026-09-15 已实施**：策略定死 = 接力 C6 每次认领 **1 带**，顺序 = `last_progress_at` 最旧优先（NULL 视为最旧 → **没碰过的带先跑**）；**撞 422/没走完不算完成**（cursor 已持久化，下轮续跑，不饿死其它带）；接力退出条件 = 各带 `last_progress_at` 都在 6h 内。
 
 > **（2026-09-15 更正）第 2/3 条"仍要做"，但它们不是 C6 走不完的原因。** 见 §5.1 末尾实测：
 > C6 卡在 2017-12 是"**深游标 + 大页 → 上游超时（伪装 422）→ 重试耗尽停批**"造成的，与"带"无关。
