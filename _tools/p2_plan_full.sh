@@ -1,6 +1,6 @@
 #!/bin/bash
 # 2026-09-13: 直接调 plan() 取全量 — 那 20 个 sub 在不在 P2 队列、评论通道状态
-DSN="postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar"
+DSN="${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}"
 export PGPASSWORD=vibedollar_pg_2026
 cd /opt/vibedollar
 ./venv/bin/python - <<'PY'

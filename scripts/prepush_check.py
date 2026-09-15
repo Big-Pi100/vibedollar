@@ -119,12 +119,28 @@ def c7_pycompile() -> None:
 
 def c9_secret() -> None:
     """明文凭据扫描 (镜像 .github/workflows/secret-scan.yml) —— 那条工作流**每次 push
-    都跑**, 所以本地必须同款拦截: 命中即失败, 否则推到远端才红。"""
-    pat = r"vibedollar_[0-9a-f]{32,}|TEST_TOKEN=[0-9a-fA-F]{16,}|BEGIN [A-Z ]*PRIVATE KEY"
-    rc, out = run(["git", "grep", "-nIE", pat, "--", "."])
-    hits = [ln for ln in out.splitlines() if ln.strip()][:5]
-    record(rc != 0, "无明文凭据 (镜像 secret-scan.yml)",
-           "命中: " + " | ".join(hits) if hits else "OK: 未发现明文凭据")
+    都跑**, 所以本地必须同款拦截: 命中即失败, 否则推到远端才红。
+
+    2026-09-15 (P2) 由 3 条扩到 4 组 (轮换后补的洞: "扫描器通过" != "没有明文凭据"):
+      ① tokens / 私钥 (既存)
+      ② DSN **内嵌凭据** —— scheme 用字符类写, 规则本身不会自命中
+      ③ 模型 key (sk- 前缀)
+      ④ docs/ 里连"连接串形态"的样例都不许写 (只扫 docs/, 避免误伤代码里的正则在匹配)
+    """
+    pats = [
+        (r"vibedollar_[0-9a-f]{32,}|TEST_TOKEN=[0-9a-fA-F]{16,}|BEGIN [A-Z ]*PRIVATE KEY", "tokens/私钥"),
+        (r"postgre[a-z]*://[A-Za-z0-9_.\-]+:[A-Za-z0-9_.\-]{6,}@", "DSN 内嵌凭据"),
+        (r"sk-[A-Za-z0-9_-]{20,}", "模型 key"),
+    ]
+    hits: list[str] = []
+    for pat, label in pats:
+        _rc, out = run(["git", "grep", "-nIE", pat, "--", "."])
+        hits += [f"[{label}] {ln}" for ln in out.splitlines() if ln.strip()]
+    # 文档专用: 任何连接串形态(含样例/占位)都不许出现 —— 文档只写 <scheme>:// 或变量名
+    _rc, out = run(["git", "grep", "-nIE", r"postgre[a-z]*://", "--", "docs"])
+    hits += [f"[docs 连接串样例] {ln}" for ln in out.splitlines() if ln.strip()]
+    record(not hits, "无明文凭据 (镜像 secret-scan.yml)",
+           "命中: " + " | ".join(hits[:5]) if hits else "OK: 未发现明文凭据")
 
 
 def _site_diff() -> set[str]:

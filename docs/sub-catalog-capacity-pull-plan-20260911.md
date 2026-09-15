@@ -633,7 +633,7 @@ Type=simple
 WorkingDirectory=/opt/vibedollar
 EnvironmentFile=-/opt/vibedollar/.env
 Environment=VIBEDOLLAR_DB_MODE=postgres
-Environment=VIBEDOLLAR_PG_DSN=postgresql://vibedollar:***@127.0.0.1:5432/vibedollar
+# DSN 由 EnvironmentFile 提供（2026-09-15: 此处曾内嵌明文，已移除）
 ExecStart=/bin/bash /opt/vibedollar/_pool_phase_supervisor.sh
 User=ubuntu
 Restart=always          # 挂了自动拉起

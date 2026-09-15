@@ -8,7 +8,7 @@ set -u
 EXPECT=$(cat /tmp/post_store.md5)
 SRC=/tmp/post_store.py
 DST=/opt/vibedollar/vibedollar_v2/pipeline/post_store.py
-DSN="postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar"
+DSN="${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}"
 export PGPASSWORD=vibedollar_pg_2026
 Q() { psql "$DSN" -tA -F'|' -c "$1"; }
 md5() { md5sum "$1" | cut -d' ' -f1; }

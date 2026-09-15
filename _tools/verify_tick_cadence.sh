@@ -1,6 +1,6 @@
 #!/bin/bash
 # 2026-09-13: tick 评论刷新节奏验证 + run_log/健康 (只读)
-DSN="postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar"
+DSN="${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}"
 export PGPASSWORD=vibedollar_pg_2026
 export PGOPTIONS="-c statement_timeout=60000 -c lock_timeout=3000"
 Q() { psql "$DSN" -tA -F'|' -c "$1"; }

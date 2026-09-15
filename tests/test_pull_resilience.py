@@ -11,7 +11,7 @@
   5. 非限流错误 (422/超时) → 该 sub 顺延 15 分钟排队尾 (不占下一轮队首)。
 
 运行 (必须在临时库上):
-    export VIBEDOLLAR_PG_DSN='postgresql://vibedollar:***@127.0.0.1:5432/vibedollar_test'
+    export VIBEDOLLAR_PG_DSN="<临时库 DSN — 库名须含 test>"
     cd /opt/vibedollar/_stg && /opt/vibedollar/venv/bin/python tests/test_pull_resilience.py
 """
 from __future__ import annotations

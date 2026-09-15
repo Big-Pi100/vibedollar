@@ -1,6 +1,6 @@
 #!/bin/bash
 # 2026-09-13: 验证 NOT IN → NOT EXISTS / 反连接 能否让 PG 走 hash (只 EXPLAIN, 不执行)
-DSN="postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar"
+DSN="${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}"
 export PGPASSWORD=vibedollar_pg_2026
 export PGOPTIONS="-c statement_timeout=60000 -c lock_timeout=3000"
 CUT=$(( $(date +%s) - 7*86400 ))   # 真实代码传的是 int 秒 (不是 extract(epoch) → 避免 numeric 转换)

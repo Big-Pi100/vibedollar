@@ -1,6 +1,6 @@
 #!/bin/bash
 # 2026-09-13 反证: 语料库告警分支真的会响吗 (业务机侧 — 注入异常值跑临时副本)
-DSN="postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar"
+DSN="${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}"
 export PGPASSWORD=vibedollar_pg_2026
 cd /opt/vibedollar
 # 在判定前注入: comment_age_h=100h (停增) + lock_waiters=3 (等锁) + post_analyze_age_h=99

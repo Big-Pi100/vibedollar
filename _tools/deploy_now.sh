@@ -6,7 +6,7 @@ exec > >(tee "$LOG") 2>&1
 SRC=/tmp/post_store.py
 DST=/opt/vibedollar/vibedollar_v2/pipeline/post_store.py
 EXPECT=$(cat /tmp/post_store.md5)
-DSN="postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar"
+DSN="${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}"
 export PGPASSWORD=vibedollar_pg_2026
 export PGOPTIONS="-c statement_timeout=20000 -c lock_timeout=3000"
 Q() { psql "$DSN" -tA -F'|' -c "$1"; }

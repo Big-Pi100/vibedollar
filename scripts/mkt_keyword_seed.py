@@ -51,9 +51,8 @@ for _base in (ROOT, "/opt/vibedollar"):
 # sweep 需读 PG (product_subs/product_keywords) — 默认 PG + DSN 兜底
 # (lead_judge_sync 同模式 — cron 最小 env 下也能跑; 本地无 PG 时不跑 sweep)
 os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
-os.environ.setdefault(
-    "VIBEDOLLAR_PG_DSN",
-    "postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar")
+if not os.environ.get("VIBEDOLLAR_PG_DSN"):
+    raise SystemExit("缺少 VIBEDOLLAR_PG_DSN（不兜底）— 由 /opt/vibedollar/.env 提供")
 
 SEED_N = 12            # 初词数 (对齐旧 word_initializer 25 → 12 聚焦)
 SEED_TIMEOUT = 60

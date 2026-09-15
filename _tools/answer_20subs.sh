@@ -1,6 +1,6 @@
 #!/bin/bash
 # 2026-09-13: 答 owner 问 — 那 20 个被顶满的 hot sub 是什么/在不在 P2 队列/要不要单独拉
-DSN="postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar"
+DSN="${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}"
 export PGPASSWORD=vibedollar_pg_2026
 export PGOPTIONS="-c statement_timeout=180000 -c lock_timeout=3000"
 Q() { psql "$DSN" -tA -F'|' -c "$1"; }

@@ -521,8 +521,9 @@ except Exception as e:
 try:
     import os as _os_pg
     _os_pg.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
-    _os_pg.environ.setdefault("VIBEDOLLAR_PG_DSN",
-        "postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar")
+    # 2026-09-15 (P1): 不再内置 DSN 兜底 —— 缺则明确报错（外层 try 会记进 OUT["pg_conn"]）
+    if not _os_pg.environ.get("VIBEDOLLAR_PG_DSN"):
+        raise RuntimeError("缺少 VIBEDOLLAR_PG_DSN（不兜底）")
     import sys as _sys_pg
     _sys_pg.path.insert(0, "/opt/vibedollar")
     from vibedollar_v2.pipeline.db import db_conn as _pgc

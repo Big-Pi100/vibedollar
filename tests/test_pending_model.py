@@ -18,9 +18,9 @@
     #    sudo -u postgres pg_dump -d vibedollar --schema-only --no-owner \\
     #      --no-privileges --no-comments -f /tmp/vd_schema.sql
     #    sudo -u postgres createdb -O vibedollar vibedollar_test
-    #    psql "postgresql://vibedollar:***@127.0.0.1:5432/vibedollar_test" -f /tmp/vd_schema.sql
+    #    psql "$VIBEDOLLAR_PG_DSN" -f /tmp/vd_schema.sql
     # 2) 跑:
-    export VIBEDOLLAR_PG_DSN='postgresql://vibedollar:***@127.0.0.1:5432/vibedollar_test'
+    export VIBEDOLLAR_PG_DSN="<临时库 DSN — 库名须含 test>"
     cd /opt/vibedollar/_stg && /opt/vibedollar/venv/bin/python tests/test_pending_model.py
 
 未设 VIBEDOLLAR_PG_DSN → 跳过 (本地无 PG 时不会误连生产)。

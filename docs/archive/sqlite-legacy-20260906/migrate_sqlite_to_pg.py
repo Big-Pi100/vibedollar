@@ -17,7 +17,7 @@ import psycopg2
 
 def _pg_conn():
     """迁移用原生 psycopg2 (不经兼容桥 — SQL 已 PG 化)。"""
-    return psycopg2.connect("postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar")
+    return psycopg2.connect(os.environ["VIBEDOLLAR_PG_DSN"])
 
 # 跳过的表 (会话/临时)
 SKIP_TABLES = {"verification_codes", "run_log"}

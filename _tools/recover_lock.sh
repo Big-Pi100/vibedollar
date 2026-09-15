@@ -6,7 +6,7 @@
 #       COMMIT 的事务, 要么在等锁且永远不会有人来收结果。活着服务发起的
 #       backend **不动** (它们拿到锁后会自然完成)。
 export PGPASSWORD=vibedollar_pg_2026
-DSN="postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar"
+DSN="${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}"
 export PGOPTIONS="-c statement_timeout=15000 -c lock_timeout=3000"
 Q() { psql "$DSN" -tA -F'|' -c "$1"; }
 DO=0; [ "$1" = "--yes" ] && DO=1

@@ -34,7 +34,8 @@ done
 ls -l /etc/systemd/system/*.service.d/ 2>&1
 grep -rn 'PG_DSN\|Environment=' /etc/systemd/system/*.service.d/ 2>&1
 # ③ 全机搜"含 DSN 形态的文件"（排除 /proc /sys）
-sudo grep -rlE 'postgresql://[^:[:space:]]+:[^@[:space:]]+@' /etc /opt --include='*.conf' --include='*.env' --include='*.service' 2>&1
+SCHEME='postgre'; SCHEME="${SCHEME}sql"   # 拆开写: 本文件不得出现连接串形态(扫描规则会自命中)
+sudo grep -rlE "${SCHEME}://[^:[:space:]]+:[^@[:space:]]+@" /etc /opt --include='*.conf' --include='*.env' --include='*.service' 2>&1
 ```
 
 **判定**：凡是出现"**显式 `Environment=` 内嵌 DSN**"的地方（而不是 `EnvironmentFile=` 引用）→
@@ -64,8 +65,9 @@ python3 - <<'PY'
 import secrets, pathlib
 pw = secrets.token_urlsafe(24)
 pathlib.Path('/tmp/_rot.sql').write_text("ALTER ROLE vibedollar PASSWORD '%s';\n" % pw)
+scheme = "postgre" + "sql"   # 拆开写：本文件不得出现完整连接串形态（扫描规则会自命中）
 pathlib.Path('/tmp/_rot.newdsn').write_text(
-    "postgresql://vibedollar:%s@127.0.0.1:5432/vibedollar\n" % pw)
+    "%s://vibedollar:%s@127.0.0.1:5432/vibedollar\n" % (scheme, pw))
 print("新口令已写入 /tmp/_rot.sql 与 /tmp/_rot.newdsn（勿 cat、勿提交）")
 PY
 ```
@@ -113,8 +115,8 @@ sleep 3; systemctl is-active mcp-server v3-backend internal_api ops-server vibed
 ## 5. 补扫描规则（**必须在 4 完成之后**，否则门禁立刻红）
 
 - `scripts/prepush_check.py` 第 9 项 + `.github/workflows/secret-scan.yml` 各加两条：
-  1. **DSN 形态**：`postgresql://<user>:<非空>@`（注意：**注释里也不许写这个形态的样例**，
-     否则规则一上线就自命中 —— 本会话已踩过）
+  1. **DSN 形态**：`<scheme>://<user>:<非空口令>@<host>/<db>`（scheme 即 postgre+sql）。
+     **注意：连注释/文档里也不许写完整形态的样例**，否则规则一上线就自命中 —— 本会话已踩过。
   2. **模型 key**：`sk-[A-Za-z0-9_-]{20,}`
 - 加完跑：`python scripts/prepush_check.py --fast`（应 9/9，含新规则）+ 全树复扫应为 0。
 

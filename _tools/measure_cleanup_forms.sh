@@ -1,6 +1,6 @@
 #!/bin/bash
 # 2026-09-13: 只读量测 — 新形态 (NOT EXISTS) 物化耗时 vs 旧形态 (NOT IN)
-DSN="postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar"
+DSN="${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}"
 export PGPASSWORD=vibedollar_pg_2026
 export PGOPTIONS="-c statement_timeout=600000 -c lock_timeout=3000"
 CUT=$(( $(date +%s) - 7*86400 ))

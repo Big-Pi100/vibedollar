@@ -1,7 +1,7 @@
 #!/bin/bash
 # 2026-09-13: 锁修复后的收尾核查 (只读 + 杀我自己的遗留探针)
 export PGPASSWORD=vibedollar_pg_2026
-DSN="postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar"
+DSN="${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}"
 export PGOPTIONS="-c statement_timeout=15000 -c lock_timeout=3000"
 Q() { psql "$DSN" -tA -F'|' -c "$1"; }
 

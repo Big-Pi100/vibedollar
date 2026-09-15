@@ -12,8 +12,8 @@
 import os, sys, argparse
 sys.path.insert(0, '/opt/vibedollar')
 os.environ.setdefault('VIBEDOLLAR_DB_MODE', 'postgres')
-os.environ.setdefault('VIBEDOLLAR_PG_DSN',
-                      'postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar')
+if not os.environ.get('VIBEDOLLAR_PG_DSN'):
+    raise SystemExit('缺少 VIBEDOLLAR_PG_DSN（不兜底）— 由 /opt/vibedollar/.env 提供')
 import vibedollar_v2.pipeline.db as db
 
 DEV_EMAILS = ('mr.bigpi100@qq.com', 'mr.bigpi@foxmail.com')

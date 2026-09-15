@@ -39,9 +39,8 @@ for _base in (ROOT, "/opt/vibedollar"):
         sys.path.insert(0, _base)
 
 os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
-os.environ.setdefault(
-    "VIBEDOLLAR_PG_DSN",
-    "postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar")
+if not os.environ.get("VIBEDOLLAR_PG_DSN"):
+    raise SystemExit("缺少 VIBEDOLLAR_PG_DSN（不兜底）— 由 /opt/vibedollar/.env 提供")
 
 # 营销账号 key — 与既有脚本同模式
 MKT_KEYS = [f"vibedollar_mkt_{i:02d}_" + "m" * 24 for i in range(1, 11)]

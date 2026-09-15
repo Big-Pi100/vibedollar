@@ -32,9 +32,9 @@ USABLE_SQL="COALESCE(fetched,0)=0 AND EXISTS (SELECT 1 FROM (
     UNION SELECT lower(sub) FROM comment_store
     UNION SELECT lower(subreddit) FROM lead_pool) u
   WHERE u.s = lower(sub_catalog.display_name))"
-psql "postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar" -tAc \
+psql "${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}" -tAc \
   "SELECT '在用待补(新门控)='||count(1) FROM sub_catalog WHERE ${USABLE_SQL}"
-psql "postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar" -tAc \
+psql "${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}" -tAc \
   "SELECT '全表待补(旧门控)='||count(1) FROM sub_catalog WHERE COALESCE(fetched,0)=0"
 
 echo

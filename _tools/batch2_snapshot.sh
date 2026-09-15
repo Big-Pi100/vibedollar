@@ -1,6 +1,6 @@
 #!/bin/bash
 # 2026-09-13 排查交付快照 (留档用)
-DSN="postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar"
+DSN="${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}"
 export PGPASSWORD=vibedollar_pg_2026
 export PGOPTIONS="-c statement_timeout=60000"
 Q() { psql "$DSN" -tA -F'|' -c "$1"; }

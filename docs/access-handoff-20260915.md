@@ -67,13 +67,13 @@
    —— `vibedollar_v2/pipeline/db.py:19` 的默认 DSN 兜底值（自 `11de71f`「P1 PG 迁移」起就在 git 历史中），
    且实测**与线上 `.env` 的值逐字节相同**（只比对 md5，未读取明文）：线上那条 `VIBEDOLLAR_PG_DSN` 行与
    仓库默认值行的 md5 都是 `b7c422794eab60185d73ece17382a0bb`。
-   风险面不止仓库：业务机 `/tmp` 里 **537 个**文件含 `postgresql://user:pass@` 形态（其中 360 个提到
+   风险面不止仓库：业务机 `/tmp` 里 **537 个**文件含 `<scheme>://user:pass@` 形态（scheme 即 postgre+sql；其中 360 个提到
    `VIBEDOLLAR_PG_DSN`），等于同一口令散落在 2,136 个临时文件堆里。
    → 建议：**轮换 PG 口令**（改 PG 角色 + 业务机 `.env`；顺手把 `db.py` 的默认值改成读不到就报错，
    不再兜底真口令）；若仓库是私有的，风险可降级，但**本文件第四节的「不入 git」对 DB 不成立**这一点要知悉。
    → 附：`scripts/prepush_check.py` 第 9 项（镜像 `secret-scan.yml`，两者都跑 `git grep` **全树**）
    的规则只有三条 —— `vibedollar_[0-9a-f]{32,}` / `TEST_TOKEN=[0-9a-fA-F]{16,}` / `BEGIN … PRIVATE KEY`，
-   **没有** `postgresql://user:pass@`、也**没有** `sk-…`。所以本次全程 9/9 通过**并不代表**没有明文凭据，
+   **没有** `<scheme>://user:pass@`、也**没有** `sk-…`。所以本次全程 9/9 通过**并不代表**没有明文凭据，
    只代表没命中那三条正则（这正是「靠扫描器背书」的陷阱）。
 6. **Reddit**：仍然零凭据（红线），本次复核未发现任何 Reddit 凭据；第三方只走 Arctic Shift。
 
@@ -90,7 +90,7 @@
 
 - [ ] DeepSeek key 是否需要轮换（见第六节）
 - [ ] 业务机 `/tmp` 是否清理：**实测 2,136 个文件 / 34 MB**（≈3 周会话堆积），其中
-      **537 个**含 `postgresql://user:pass@` 形态、360 个提到 `VIBEDOLLAR_PG_DSN`
+      **537 个**含 `<scheme>://user:pass@` 形态、360 个提到 `VIBEDOLLAR_PG_DSN`
       （含 `llm_review_rules.py`、`merge_rules_json.py`、`rules_*.sh` 等）。无 `sk-` 形态命中。
       建议：**先轮换 PG 口令再清**（否则清了也是已泄露状态），清理只需 `find /tmp -maxdepth 1 -user ubuntu -mtime +7 -delete`
 - [ ] `vibedollar_v2/pipeline/db.py` 的默认 DSN 兜底值是否改成「读不到 `VIBEDOLLAR_PG_DSN` 就报错」（见第六节第 5 项）

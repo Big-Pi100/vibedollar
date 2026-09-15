@@ -3,7 +3,7 @@
 set -u
 UA="vibedollar-probe/1.0 (+https://vibedollar.net)"
 API="https://arctic-shift.photon-reddit.com/api"
-DSN="postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar"
+DSN="${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}"
 export PGPASSWORD=vibedollar_pg_2026
 export PGOPTIONS="-c statement_timeout=60000"
 Q() { psql "$DSN" -tA -c "$1"; }

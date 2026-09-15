@@ -5,10 +5,10 @@ set -u
 LOG=/tmp/add_lower_index.log
 exec > >(tee "$LOG") 2>&1
 export PGPASSWORD=vibedollar_pg_2026
-psql "postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar" -c \
+psql "${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}" -c \
   "SET statement_timeout='30min'" >/dev/null 2>&1
-Q() { psql "postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar" -tA -F'|' -c "$1"; }
-PSQL="psql postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar"
+Q() { psql "${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}" -tA -F'|' -c "$1"; }
+PSQL="psql "${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}""
 
 echo "=== 现在 $(date '+%F %T')"
 echo "--- 磁盘可用"; df -h /opt | tail -1

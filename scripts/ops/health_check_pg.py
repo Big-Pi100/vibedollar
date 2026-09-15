@@ -3,7 +3,7 @@
 import os, sys, json
 from datetime import datetime, timedelta
 
-DSN = os.environ.get("VIBEDOLLAR_PG_DSN", "postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar")
+DSN = os.environ["VIBEDOLLAR_PG_DSN"]   # 缺则 KeyError（不兜底 — 2026-09-15 P1）
 
 try:
     import psycopg2

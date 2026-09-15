@@ -8,8 +8,7 @@ vibe_leads is_comment 误判。清空帖行 comment_id + 任何引号字面垃�
 import os, sys
 os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
 import psycopg2
-conn = psycopg2.connect(
-    "postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar")
+conn = psycopg2.connect(os.environ["VIBEDOLLAR_PG_DSN"])
 c = conn.cursor()
 # 1) 帖行 comment_id 全清
 c.execute("UPDATE lead_pool SET comment_id='' WHERE COALESCE(kw_type,'') != 'comment'")

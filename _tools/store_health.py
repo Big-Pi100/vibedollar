@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import os  # P1 2026-09-15: env-based DSN
 """post_store / comment_store 数据健康体检 (只读, 可反复跑)。
 
 2026-09-13 owner 定调: "所有服务根基是 post_store 和 comment_store 的数据健康"
@@ -14,7 +15,7 @@ import time
 
 import psycopg2
 
-DSN = "postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar"
+DSN = os.environ["VIBEDOLLAR_PG_DSN"]
 QUICK = "--quick" in sys.argv
 conn = psycopg2.connect(DSN)
 conn.autocommit = True

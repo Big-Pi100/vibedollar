@@ -10,10 +10,12 @@
 #
 # 用法（业务机）:
 #   bash /opt/vibedollar/scripts/run_tests.sh
-#   VIBEDOLLAR_TEST_DSN='postgresql://…@127.0.0.1:5432/mytest' bash scripts/run_tests.sh
+#   VIBEDOLLAR_TEST_DSN="<临时库 DSN>" bash scripts/run_tests.sh
 set -uo pipefail
 
-DSN="${VIBEDOLLAR_TEST_DSN:-postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar_test}"
+# 2026-09-15 (P1): 不再内置口令 —— 未显式给 VIBEDOLLAR_TEST_DSN 时，
+# 由 VIBEDOLLAR_PG_DSN 换库名推导（角色/口令复用，库名换成 *_test）
+DSN="${VIBEDOLLAR_TEST_DSN:-${VIBEDOLLAR_PG_DSN:?请设 VIBEDOLLAR_PG_DSN（见 /opt/vibedollar/.env）}%/*}/vibedollar_test}"
 DBNAME="${DSN##*/}"
 PY="${PY:-/opt/vibedollar/venv/bin/python}"
 ROOT="${ROOT:-/opt/vibedollar}"

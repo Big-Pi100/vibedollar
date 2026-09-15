@@ -1,6 +1,6 @@
 #!/bin/bash
 # 2026-09-13 排查证据 (只读): ① LOWER(sub) 查询代价 ② work_mem 影响 ③ 内存/负载 ④ 僵尸进程
-DSN="postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar"
+DSN="${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}"
 export PGPASSWORD=vibedollar_pg_2026
 export PGOPTIONS="-c statement_timeout=300000 -c lock_timeout=3000"
 echo "=== 现在 $(date '+%F %T')"

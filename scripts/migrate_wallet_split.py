@@ -20,10 +20,7 @@ import sys
 
 RATE = 7.2  # USD → CNY (当初微信充值的折算汇率)
 
-DSN = os.environ.get(
-    "VIBEDOLLAR_PG_DSN",
-    "postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar",
-)
+DSN = os.environ["VIBEDOLLAR_PG_DSN"]
 
 
 def main() -> int:

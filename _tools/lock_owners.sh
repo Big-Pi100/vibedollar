@@ -2,7 +2,7 @@
 # 2026-09-13: 定位 post_store 锁队列里每个 backend 的**客户端进程** (只读)
 # 用途: 决定哪些服务能安全重启 (跑 DELETE 的那个进程绝不能重启 — 4.5h 进度会回滚)
 export PGPASSWORD=vibedollar_pg_2026
-DSN="postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar"
+DSN="${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}"
 export PGOPTIONS="-c statement_timeout=8000 -c lock_timeout=3000"
 Q() { psql "$DSN" -tA -F'|' -c "$1"; }
 

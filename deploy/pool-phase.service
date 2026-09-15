@@ -9,7 +9,7 @@ Type=simple
 WorkingDirectory=/opt/vibedollar
 EnvironmentFile=-/opt/vibedollar/.env
 Environment=VIBEDOLLAR_DB_MODE=postgres
-Environment=VIBEDOLLAR_PG_DSN=postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar
+# 2026-09-15 (P1): DSN 只来自上面的 EnvironmentFile（此处曾内嵌轮换前口令）
 ExecStart=/bin/bash /opt/vibedollar/_pool_phase_supervisor.sh
 User=ubuntu
 # 机器重启/进程被杀 → 自动拉起: 各阶段都以"数据库状态/游标文件/缺口"为断点, 幂等续跑

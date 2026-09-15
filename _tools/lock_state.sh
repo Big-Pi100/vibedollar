@@ -4,7 +4,7 @@
 # 本版: 只查共享内存视图 (pg_stat_activity/pg_locks/pg_stat_user_tables) +
 #       PGOPTIONS 兜底 statement_timeout, 绝不阻塞。
 export PGPASSWORD=vibedollar_pg_2026
-DSN="postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar"
+DSN="${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}"
 export PGOPTIONS="-c statement_timeout=8000 -c lock_timeout=3000"
 Q() { psql "$DSN" -tA -F'|' -c "$1"; }
 

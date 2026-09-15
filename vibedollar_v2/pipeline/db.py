@@ -24,7 +24,8 @@ _PG_DSN = os.environ.get("VIBEDOLLAR_PG_DSN") or ""
 if not _PG_DSN:
     print("[db] ⚠️ 缺 VIBEDOLLAR_PG_DSN —— 拒绝内置兜底(历史兜底明文含生产口令), "
           "连接将失败; 请在 .env 配置(systemd 单元均 EnvironmentFile 加载)", flush=True)
-    _PG_DSN = "postgresql://MISSING_VIBEDOLLAR_PG_DSN@127.0.0.1:5432/vibedollar"
+    # 形态故意不含 "user:pass@" —— 既是"必然连不上", 也不匹配后续的 DSN 明文扫描规则
+    _PG_DSN = "postgresql://VIBEDOLLAR_PG_DSN_MISSING.invalid/vibedollar"
 
 
 def url_hash(url: str) -> str:

@@ -58,13 +58,13 @@ crontab -l | grep -cv '^\s*$'
 echo
 echo "########## 3. VACUUM (ANALYZE) comment_store (小表, 秒级; 清死元组+补统计) ##########"
 export PGPASSWORD=vibedollar_pg_2026
-psql "postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar" -c "VACUUM (ANALYZE) comment_store" 2>&1 | tail -2
-psql "postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar" -tA -F'|' -c \
+psql "${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}" -c "VACUUM (ANALYZE) comment_store" 2>&1 | tail -2
+psql "${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}" -tA -F'|' -c \
   "SELECT relname, n_live_tup, n_dead_tup FROM pg_stat_user_tables
    WHERE relname IN ('comment_store','post_store')"
 echo
 echo "########## 4. 服务是否仍健康 ##########"
 for s in mcp-server v3-backend internal_api; do printf '%-14s %s\n' "$s" "$(systemctl is-active $s 2>&1)"; done
-psql "postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar" -tAc \
+psql "${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}" -tAc \
   "SELECT 'pg_conns='||count(*) FROM pg_stat_activity"
 echo "=== done $(date '+%F %T')"

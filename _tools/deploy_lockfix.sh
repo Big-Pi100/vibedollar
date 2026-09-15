@@ -9,7 +9,7 @@ CP() { sudo -n cp "$@" 2>/dev/null || cp "$@"; }
 echo "=== 0. 前置: tsv NULL 行数 (重启前, 记录状态)"
 cd /opt/vibedollar
 export PGPASSWORD=vibedollar_pg_2026
-PSQL="psql postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar -tA -c"
+PSQL="psql "${VIBEDOLLAR_PG_DSN:?VIBEDOLLAR_PG_DSN not set (see /opt/vibedollar/.env)}" -tA -c"
 $PSQL "SELECT 'post_store_rows='||count(*) FROM post_store"
 $PSQL "SELECT 'post_tsv_null='||count(*) FROM post_store WHERE tsv IS NULL"
 $PSQL "SELECT 'comment_tsv_null='||count(*) FROM comment_store WHERE tsv IS NULL"
