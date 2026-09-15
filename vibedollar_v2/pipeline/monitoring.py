@@ -123,6 +123,45 @@ def record_source_stats(product: str, source_stats: dict) -> None:
         conn.close()
 
 
+# ── 2026-09-15: `source_health` 保留策略 ─────────────────────────────
+# 背景: 该表是**纯写入遥测** (每次取货记各源 ok/n/t)。它唯一的读者 `health_report`
+#   已于 2026-09-09 废弃 (注释见本文件下方: "零活调用, P3 服务端零 LLM 后死链")
+#   → **零消费者**。实测 2026-09-15: 30 天累积 **99.2 万行 / 98 MB**, 且每天仍在写。
+#   没有保留策略 = 无限增长且无人读。
+# 做法: 按 `ts` 保留最近 N 天, **分批删** (每批一个短事务)。**不要写成单条大 DELETE** ——
+#   长事务持锁是 2026-09-13 post_store 停产 4.5h 的同族原因 (见 docs/core/02-data-model.md §6 铁律)。
+SOURCE_HEALTH_KEEP_DAYS = 30
+SOURCE_HEALTH_BATCH = 20000
+SOURCE_HEALTH_MAX_BATCHES = 60      # 首次跑清历史积压; 60×2万 = 120 万行上限
+
+
+def purge_source_health(days: int = SOURCE_HEALTH_KEEP_DAYS,
+                        batch: int = SOURCE_HEALTH_BATCH,
+                        max_batches: int = SOURCE_HEALTH_MAX_BATCHES) -> int:
+    """删除 `source_health` 中 `ts` 早于 N 天的行 (分批), 返回删除行数。
+
+    幂等: 只删超期的, 重复调用稳定收敛到 0。每批一个短事务 —— 不长时间占锁。
+    """
+    cutoff = time.strftime("%Y-%m-%d %H:%M:%S",
+                           time.localtime(time.time() - days * 86400))
+    conn = _conn()
+    total = 0
+    try:
+        for _ in range(max_batches):
+            cur = conn.execute(
+                "DELETE FROM source_health WHERE id IN ("
+                " SELECT id FROM source_health WHERE ts < ? ORDER BY id LIMIT ?)",
+                (cutoff, batch))
+            n = cur.rowcount or 0
+            conn.commit()
+            total += n
+            if n < batch:      # 已无超期行
+                break
+        return total
+    finally:
+        conn.close()
+
+
 # [废弃 2026-09-09] health_report — 原 各搜索源健康报告 (成功率/均耗时/degraded) — 零活调用, P3 服务端零 LLM 后死链; 需时从 git 历史恢复
 # def health_report() -> dict:
 #     """各源健康报告: 成功率/均耗时/最近状态 (连续失败标记 degraded)。"""
