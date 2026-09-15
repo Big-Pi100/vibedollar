@@ -1,0 +1,114 @@
+# PG 口令轮换操作单（2026-09-15，**待 owner 批准后执行**）
+
+> 触发：`db.py` 的兜底常量明文含生产口令（== 线上 `.env`，md5 `b7c42279…`），且全树扫描确认
+> **PG 明文 DSN 共 290 处**（tracked 十余处 + `_tools/**` 约 200 处 + 业务机 `/tmp` 537 个文件）；
+> `sk-` 形态 **0 命中**（DeepSeek key 未落文件）。
+> **结论：文件替换只能缩小暴露面，唯一真修复是轮换口令。**
+> 本单**不含任何口令值**（执行时由操作者现场生成，不落入聊天/日志/提交）。
+
+---
+
+## 0. 前置检查（不改动任何东西）
+
+- [ ] 确认 PG 角色名：从 DSN 看是 `vibedollar`（**未核实**：登录 `psql` 后 `\du` 确认）
+- [ ] 确认哪些单元读 `.env`：`grep -l EnvironmentFile /etc/systemd/system/*.service`（预期 5 个：`mcp-server`/`v3-backend`/`internal_api`/`ops-server`/`vibedollar-creem`；`pool-phase` 另计）
+- [ ] 仓库工作区干净：`git status --porcelain` 应为空（否则先归档）
+- [ ] 记录当前服务基线：`systemctl is-active` 7 个 + 一条只读查询（如 `SELECT count(*) FROM sub_catalog`）
+
+## 1. 备份（改前必做，能一步回到旧状态）
+
+```bash
+# 业务机
+cp -a /opt/vibedollar/.env /opt/vibedollar/backup/env_before_rotate_$(date +%Y%m%d_%H%M%S)
+md5sum /opt/vibedollar/.env            # 记录 md5（本单不留值）
+# 单元文件（若里面内嵌过 DSN）
+sudo tar czf /opt/vibedollar/backup/systemd_$(date +%Y%m%d_%H%M%S).tgz -C /etc/systemd/system mcp-server.service v3-backend.service internal_api.service ops-server.service vibedollar-creem.service pool-phase.service 2>/dev/null
+```
+
+## 2. 生成新口令（**不回显、不进 history**）
+
+```bash
+# 业务机上执行；方案 A：openssl（新口令只落在变量里）
+NEWPW=$(openssl rand -base64 24 | tr -d '/+=' | cut -c1-24)
+# 方案 B（推荐）：直接写进临时 SQL 文件，避免出现在任何命令行参数里
+python3 - <<'PY'
+import secrets, pathlib
+pw = secrets.token_urlsafe(24)
+pathlib.Path('/tmp/_rot.sql').write_text("ALTER ROLE vibedollar PASSWORD '%s';\n" % pw)
+pathlib.Path('/tmp/_rot.newdsn').write_text(
+    "postgresql://vibedollar:%s@127.0.0.1:5432/vibedollar\n" % pw)
+print("新口令已写入 /tmp/_rot.sql 与 /tmp/_rot.newdsn（勿 cat、勿提交）")
+PY
+```
+
+## 3. 轮换（顺序不可换）
+
+```bash
+# ① 改 PG 侧（用超级用户；从 stdin 读，不进 history）
+sudo -u postgres psql -d vibedollar -f /tmp/_rot.sql
+# ② 改业务机 .env（只替换 VIBEDOLLAR_PG_DSN 那一行）
+python3 - <<'PY'
+import pathlib, re
+env = pathlib.Path('/opt/vibedollar/.env')
+new = pathlib.Path('/tmp/_rot.newdsn').read_text().strip()
+t = env.read_text(encoding='utf-8')
+t2 = re.sub(r'(?m)^VIBEDOLLAR_PG_DSN=.*$', 'VIBEDOLLAR_PG_DSN=' + new, t)
+assert t2 != t, "没找到 VIBEDOLLAR_PG_DSN 行"
+env.write_text(t2, encoding='utf-8')
+print("已更新 .env（未回显口令）")
+PY
+# ③ 重启 5 个服务并验证
+sudo systemctl restart mcp-server v3-backend internal_api ops-server vibedollar-creem
+sleep 3; systemctl is-active mcp-server v3-backend internal_api ops-server vibedollar-creem
+# ④ 关键读路径 + 巡检
+/opt/vibedollar/venv/bin/python -c "import sys;sys.path.insert(0,'/opt/vibedollar');from vibedollar_v2.pipeline import metrics;print(metrics._conn().execute('SELECT count(*) FROM sub_catalog').fetchone()[0])"
+/opt/vibedollar/venv/bin/python ops/ops_check.py > /tmp/ops_after.json && echo "ops_check rc=0"
+```
+
+**回滚（任一步失败）**：`ALTER ROLE` 改回旧口令 + `cp -a` 还原 `.env` + 重启服务。
+> 旧口令在轮换后即失效，所以**回滚必须在旧口令作废前完成**（PG 只有一把；若要保险，可先用
+> 一个临时角色并行验证新口令，再作废旧口令 —— 需要时我补这一版）。
+
+## 4. 清掉 290 处明文（**在轮换之后**，否则清了也仍是已泄露状态）
+
+```bash
+# 4.1 tracked 文件（十余处）：把真值改成读环境变量
+#   典型：scripts/ops/health_check_pg.py、scripts/backfill_*.py、scripts/run_tests.sh ……
+#   口径：os.environ["VIBEDOLLAR_PG_DSN"]（缺则报错，不兜底）；shell: ${VIBEDOLLAR_PG_DSN:?}
+#   注意：scripts/ops/ops_check.py 在 systemd/清单白名单里 → 改完必须 check_systemd_scripts --update 并同次提交
+# 4.2 deploy/*.service：Environment=VIBEDOLLAR_PG_DSN=…  →  改为 EnvironmentFile=/opt/vibedollar/.env
+# 4.3 _tools/**（约 200 处）：这些是未纳管临时件 → 建议**整批归档或删除**
+#     （删前确认无脚本在跑：pgrep -af '_tools'）
+```
+
+## 5. 补扫描规则（**必须在 4 完成之后**，否则门禁立刻红）
+
+- `scripts/prepush_check.py` 第 9 项 + `.github/workflows/secret-scan.yml` 各加两条：
+  1. **DSN 形态**：`postgresql://<user>:<非空>@`（注意：**注释里也不许写这个形态的样例**，
+     否则规则一上线就自命中 —— 本会话已踩过）
+  2. **模型 key**：`sk-[A-Za-z0-9_-]{20,}`
+- 加完跑：`python scripts/prepush_check.py --fast`（应 9/9，含新规则）+ 全树复扫应为 0。
+
+## 6. 清 `/tmp`（轮换 + 规则补完后）
+
+```bash
+pgrep -af 'merge_rules_json|fetch_sub_rules|sub_catalog'   # 确认无脚本在跑
+# 只删本次会话与历史探针留下的文件（2,129 个；其中 537 个含 DSN 形态）
+ls /tmp | wc -l    # 删前后对比
+# 保守做法：先 mv 到 /tmp/_trash_$(date +%s)/，确认服务无恙后再真正删
+```
+
+## 7. 验收（可证伪）
+
+- [ ] 服务 7/7 `active`，关键读路径正常（`sub_catalog` 计数 > 0）
+- [ ] `ops_check.py` rc=0，且 §13 漂移 0
+- [ ] 全树复扫：DSN 形态 **0**、`sk-` **0**
+- [ ] `prepush --fast` 全绿（含新加的两条规则）
+- [ ] `deploy_python.py` 自证仍通过（说明 `.env` 被正确加载）
+- [ ] 旧口令已失效：用旧 DSN 连一次应**失败**（`psql` 报认证错误）
+
+## 8. 明确不做
+
+- **不重写 git 历史**（`filter-repo` 风险大于收益；靠轮换作废即可）——
+  代价：历史里的旧口令字符串仍在，但已无效；如未来要开源仓库，必须重写。
+- 不把新口令写入任何注释、提交信息、日志或本单。
