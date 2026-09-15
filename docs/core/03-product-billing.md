@@ -108,7 +108,10 @@
   **权威口径与完整证据见 `docs/core/02-data-model.md` §3.6 —— 本文不重复维护。**（旧出处 `docs/review-core.md` / `docs/review-ops.md` 均已归档）
 - 【实测现状 · 审计缺口】15/18 个 key 的 `credit_usd` 与流水 diff≠0：13 个 pre-v1.3 key 的初始 $1 无 `credit_logs` 流水（建议回填 `credit_type='legacy_free'`），至今未做（`docs/review-ops.md:59-62,125-126`；`docs/review-status-20260911.md:56`）。
 - 【设计意图未落地】公平使用的 `daily_ingest_cap` **只落参数、未强制**（第 2 阶段未做），其取值"starter 25,000 / pro 50,000 条/日"仍标待确认（`docs/billing-implementation-20260910.md:59-60`；`docs/billing-spec-20260910.md:124-127`）。
-- 【设计意图未落地】"7 天未评分条目的回收策略"现无（`docs/billing-implementation-20260910.md:65`）。
+- ⚠️ **已被推翻（2026-09-15 读码）**：~~【设计意图未落地】"7 天未评分条目的回收策略"现无~~。
+  **该策略早已实现**：`word_optimizer.consume_feedback()` 每日把 **agent 领走**且超 7 天未评的 `sent`
+  置 `expired`（`SENT_EXPIRE_DAYS=7`），`vibe_submit_score` 对 `expired` 直接拒收。
+  **唯一"没有"的是 web 端**，而那是 owner 定调的"不过期"，**不是遗漏** —— 详见本节上面的「过期兜底」条。
 
 ---
 
@@ -147,7 +150,14 @@
 - **机制**【实测现状】：已领未评分（`lead_pool.status='sent'`）累计 ≥ `PENDING_LOCK` 时，`vibe_leads` 返回 `source_status:"locked"` + pending 列表（含 id/正文），**锁下一批**；把 pending 评完即解锁（`docs/app-data-ui-refactor-design-20260911.md:121,131`；`docs/mcp-service-guide.md:81-83,270-271`）。
 - 常量值：`PENDING_LOCK = 50`（从 10 提高）（`docs/billing-implementation-20260910.md:16`）。
 - 归属维度：闸门**只数 `claimed_by='agent'`** 的 `sent` 行，web-pending 不计入（web 侧由 `WEB_PENDING_CAP=100` 单独约束）（`docs/sub-catalog-capacity-pull-plan-20260911.md:865-877`；`docs/pg-schema-producers-consumers-20260912.md:630`）。
-- 过期兜底：未评分超过 **7 天**的候选自动过期释放（`docs/mcp-service-guide.md:83`）。
+- 过期兜底（2026-09-15 读码精确化）：`lead_pool.status='sent'` 且超 **7 天**未评 →
+  自动置 `status='expired'`。常量 `word_optimizer.SENT_EXPIRE_DAYS = 7`（`word_optimizer.py:322`），
+  每日由 `v3_scheduler` 调 `word_optimizer.consume_feedback()` 执行（`word_optimizer.py:431-437`）。
+  - ⚠️ **只对 `claimed_by='agent'` 生效；`claimed_by='web'` 明确豁免** ——
+    owner 2026-09-11 定调「web pending 不过期」（人什么时候判都算），代码里是 `AND COALESCE(claimed_by,'') != 'web'`。
+    这**不是**遗漏，是设计。
+  - 过期后再评分会被拒：「该候选已过期 (超 7 天未评分, 不再处理)」（`mcp_server.py:1973-1974`）。
+  - 相邻保留期：`rejected` 终态保留 **90 天**后清理（`REJECTED_RETENTION_DAYS = 90`）。
 - **共享不变量**：app 人工端与 agent 端**共用同一把服务端闸门与同一份额度**；"谁先领谁评"；一端囤到 50 条，另一端拿不到新货、只会拿到"待评分"清单（`docs/app-data-ui-refactor-design-20260911.md:110,163,470`）。
 
 ### 6.1 刻意副作用清单（设计上就要这样）
