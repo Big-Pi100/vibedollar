@@ -60,6 +60,14 @@ _AGE_ALT = re.compile(r"(\d{1,4})\s*(day|week|month|year)s?\s+old\s+account", re
 _AGE_VERB = re.compile(r"must|need|requir|at least|minimum|over|above|older|younger|under|"
                        r"less than|aged", re.I)
 _UNIT_DAYS = {"day": 1, "week": 7, "month": 30, "year": 365}
+# 2026-09-15 (P4-②): **`N/M karma` 比值形式** (link/comment 分开要求)。
+# 实测 r/fashionreps 的 submit_text 写着 "have at least **10/10 karma**" ——
+# 而下面三条正则都要求**单个数字紧邻 karma**, 10 后面是 /10 karma → **静默漏抽**
+# (min_karma 恒 None, 不报错)。这是 Reddit 的**常见写法**, 且 schema 里本来就有
+# min_link_karma / min_comment_karma 两个字段, 说明设计上就该支持。
+_KARMA_RATIO = re.compile(
+    r"(?:at least|minimum(?: of)?|need(?:s)?|require(?:s)?|have)\s+"
+    r"(\d{1,6})\s*/\s*(\d{1,6})\s*karma", re.I)
 # "negative karma" / "zero karma" 不是门槛 → 前置否定词必须排除
 _KARMA_PATTERNS = [
     r"(?:at least|minimum(?: of)?|need(?:s)?|require(?:s)?|have)\s+(\d{1,6})\s*(?:link |comment )?karma",
@@ -131,7 +139,22 @@ def analyze(text: str, source: str = "submit_text") -> dict:
                 except Exception:  # noqa: BLE001
                     pass
                 break
+        # 2026-09-15 (P4-②): **先试比值形式** `N/M karma`。
+        # 单一 min_karma 取两者**较大**(约束更紧的那个) —— 与模块"冲突取严"一致;
+        # 关键词原文完整进 evidence, 便于事后核对 link/comment 各要多少。
+        _mr = _KARMA_RATIO.search(t)
+        if _mr:
+            _pre_r = t[max(0, _mr.start() - 10):_mr.start()]
+            if not (_KARMA_NEG_GUARD.search(_pre_r)
+                    or _KARMA_NEG_GUARD.search(_mr.group(0))):
+                try:
+                    out["min_karma"] = max(int(_mr.group(1)), int(_mr.group(2)))
+                    out["evidence"]["min_karma"] = _snippet(t, _mr)
+                except Exception:  # noqa: BLE001
+                    pass
         for p in _KARMA_PATTERNS:
+            if out["min_karma"] is not None:   # 比值已命中 → 不再被单值形式覆盖
+                break
             m = re.search(p, t, re.I)
             if not m:
                 continue

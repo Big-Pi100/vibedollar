@@ -385,10 +385,21 @@ def rules_view(rules_json, submit_text: str = "") -> dict:
     #    **只在 submit_text 里**, raw 规则数组里没有 —— 见交接文档 §二.8) ──
     g = st.get("gates")
     g = g if isinstance(g, dict) else {}
+    # 2026-09-15 (P4-③ 同步消费侧): 合并脚本已把「有门槛但**没给数值**」从 gates 里
+    #   **移出**到 structured.gates_stated[] (gates.* 现在是严格 int|null)。
+    #   本函数原先靠"gates[field] 不是 int"**反推**, gates[field] 一旦变成 None 就会
+    #   走上面那条 continue → 把"有门槛无数值"误判成"没有门槛" (**违反纪律**:
+    #   有门槛无数字 != 没有门槛, 必须显示未知)。现在两个来源都认:
+    #     ① 新形状 structured.gates_stated[]
+    #     ② 旧形状 gates[field] == 非数字字面量 (历史数据 / 尚未重跑的行)
+    _stated_codes = set(st.get("gates_stated") or [])
     for code, field in GATE_CODE_FIELD.items():
-        if g.get(field) is None:
+        _val = g.get(field)
+        if _val is None:
+            if code in _stated_codes:
+                out["gates_stated"].append(code)
             continue
-        n = _as_int(g.get(field))
+        n = _as_int(_val)
         if n is None:
             out["gates_stated"].append(code)
         else:
