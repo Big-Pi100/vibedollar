@@ -10,14 +10,20 @@ PRAGMA table_info|index_list → information_schema (迁移在建表路径仍需
 吞掉 journal_mode 与 FTS VIRTUAL TABLE (旧 SQLite 专属语句 — 不再执行)。
 
 用法: from vibedollar_v2.pipeline.db import db_conn
-环境变量: VIBEDOLLAR_PG_DSN (默认 postgresql://vibedollar:***@127.0.0.1:5432/vibedollar)
+环境变量: VIBEDOLLAR_PG_DSN (**必填** —— 2026-09-15 起**不再内置兜底**)
 """
 import os
 
-_PG_DSN = os.environ.get(
-    "VIBEDOLLAR_PG_DSN",
-    "postgresql://vibedollar:vibedollar_pg_2026@127.0.0.1:5432/vibedollar",
-)
+# ⚠️ 2026-09-15 安全修复: 原兜底值 `postgresql://vibedollar:<真口令>@…` **明文含生产口令**,
+# 自 11de71f (P1 PG 迁移) 起就在 git 历史里, 且与线上 `.env` 那行**逐字节相同**
+# (md5 b7c422794eab60185d73ece17382a0bb) → 口令轮换中作废, 这里**永不恢复真值**。
+# 设计选择: 不 raise (import 期报错会让本地/工具链直接崩), 而是给**必然连不上**的占位符
+# + 显式告警 —— 缺变量时错误信息直指根因, 不会静默连到别处。
+_PG_DSN = os.environ.get("VIBEDOLLAR_PG_DSN") or ""
+if not _PG_DSN:
+    print("[db] ⚠️ 缺 VIBEDOLLAR_PG_DSN —— 拒绝内置兜底(历史兜底明文含生产口令), "
+          "连接将失败; 请在 .env 配置(systemd 单元均 EnvironmentFile 加载)", flush=True)
+    _PG_DSN = "postgresql://MISSING_VIBEDOLLAR_PG_DSN@127.0.0.1:5432/vibedollar"
 
 
 def url_hash(url: str) -> str:
