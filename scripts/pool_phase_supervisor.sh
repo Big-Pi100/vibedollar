@@ -1,3 +1,8 @@
+# NOTE 2026-09-15: MIRROR of _tools/pool_phase_supervisor.sh -- that one is CANONICAL.
+#   Why this note: scripts/ used to hold a STALE 197-line copy; the 2026-09-13 incident
+#   was exactly someone deploying the stale repo copy over the live 5-stage relay.
+#   Live path: /opt/vibedollar/_pool_phase_supervisor.sh (manifest + DEST_OVERRIDE both
+#   point at _tools/). Deploy with: python scripts/deploy_python.py _tools/pool_phase_supervisor.sh
 #!/bin/bash
 # C2 → C6 → C2' → P1 → P2 无人值守接力 (owner 2026-09-12 定调)
 #
@@ -12,6 +17,22 @@
 # 速率: C2/C2' 与取货脚本按 --min-interval 塑形 (≈1,200–1,400 请求/小时), tick 另占 ~212/h。
 # 撞 429: C2 由自身看守退避; 取货脚本退出码 3 → 本看守冷却 20 分钟重试。
 # 日志: /opt/vibedollar/_pool_phase.log
+#
+# ── 2026-09-13 修订 (owner: "枚举门槛降到 50 后, 阶段1门控必须同步放宽, 否则按下葫芦起了瓢") ──
+#   背景: 枚举门槛 5000→50 (sub_catalog.py + 月度 cron) 后, sub_catalog 会涌入
+#   **数万个** fetched=0 的枚举新增行 (每行≈1 请求, 可能跑数周)。原门控是
+#   "轮询到**全表** fetched=0 计数为 0 才进下一阶段" + C2' 同样按全表判完成
+#   → P1/P2 会被无限期饿死; 且 `shallow_pool_sweep` 在 C2 在跑时 REFUSE(退出码 3),
+#   原脚本把 3 一律当 429 冷却 20 分钟 → 接力空转。
+#   修订三点:
+#     ① **门控只计"在用 sub"** (拉取池 ∪ 订阅清单 ∪ 评论语料 ∪ 出过线索) ——
+#        我们的 sub 只有几百个; 枚举新增的几万个**不该挡 P1/P2**。
+#        全表待补仍照旧打印 (plan_left_all) 供观测。
+#     ② 阶段1 有**硬预算** WAIT_C2_MAX_ROUNDS (默认 48 轮 × 600s = 8 小时), 到点即继续
+#        (原 `seq 1 2880` × 600s = **20 天**, 注释却写"8 小时窗口" — 一并修正)。
+#     ③ C2 仍在跑时 P1/P2 带 `--allow-concurrent` (共享额度靠各自 429 退避 —
+#        owner 已定"不加跨进程令牌桶"); 并把 rc=3 的两种含义 (429 / C2 REFUSE)
+#        分开记日志, 便于事后判定。
 set -u
 cd /opt/vibedollar
 set -a; . /opt/vibedollar/.env; set +a
@@ -19,11 +40,25 @@ export VIBEDOLLAR_DB_MODE=postgres
 LOG=/opt/vibedollar/_pool_phase.log
 PY=/opt/vibedollar/venv/bin/python
 C6_CURSOR=/opt/vibedollar/_sub_catalog_c6.cursor
+WAIT_C2_MAX_ROUNDS=${WAIT_C2_MAX_ROUNDS:-48}     # 阶段1 预算 (8 小时 @600s/轮)
 
 log() { echo "[$(date '+%F %T')] $*" >> "$LOG"; }
 psql_t() { sudo -u postgres psql -d vibedollar -tAc "$1" 2>/dev/null | tr -d ' '; }
 
-plan_left() { psql_t "SELECT count(1) FROM sub_catalog WHERE COALESCE(fetched,0)=0"; }
+# 在用 sub = 拉取池 ∪ 订阅清单 ∪ 评论语料 ∪ 出过线索 (与 post_store.catalog_register_used 同口径)
+IN_USE_SQL="EXISTS (SELECT 1 FROM (
+    SELECT lower(sub) AS s FROM sub_monitor
+    UNION SELECT lower(sub) FROM product_sub_list
+    UNION SELECT lower(sub) FROM comment_store
+    UNION SELECT lower(subreddit) FROM lead_pool) u
+  WHERE u.s = lower(sub_catalog.display_name))"
+# 门控还要叠加 **C2 可处理** 口径 (与 backfill_sub_catalog 的 USABLE 同口径):
+# over18=0 且 (num_posts>=50 或未知)。否则 NSFW/黑名单/体量已知<50 的**在用**行
+# 会让阶段1 永远等不到 0 (实测 3 行) → 白耗 8 小时预算, P1/P2 照样被拖住。
+C2_ACTIONABLE="over18 = 0 AND (num_posts >= 50 OR num_posts < 0)"
+
+plan_left() { psql_t "SELECT count(1) FROM sub_catalog WHERE COALESCE(fetched,0)=0 AND ${C2_ACTIONABLE} AND ${IN_USE_SQL}"; }
+plan_left_all() { psql_t "SELECT count(1) FROM sub_catalog WHERE COALESCE(fetched,0)=0"; }
 catalog_n() { psql_t "SELECT count(1) FROM sub_catalog"; }
 
 c2_alive() {
@@ -80,7 +115,7 @@ check_stall() {                        # 在阶段1 每轮循环里调用
   [ -z "$last_ts" ] && return 0
   stale_min=$(( ($(date +%s) - $(date -d "$last_ts" +%s 2>/dev/null || echo 0)) / 60 ))
   if [ "$stale_min" -gt 120 ] 2>/dev/null; then
-    log "⚠️ C2 停滞 $stale_min 分钟 (剩余 $left) — 触发自告警"
+    log "⚠️ C2 停滞 $stale_min 分钟 (在用待补 $left) — 触发自告警"
     alert_stalled "$stale_min" "$left"
   fi
 }
@@ -89,58 +124,75 @@ wait_c2() {
   # 阶段1 (2026-09-12 systemd 化): 不再是"傻等外部 C2 看守", 而是
   #   · 还有剩余且**有**回填进程在跑 → 等 (别抢同一份额度);
   #   · 还有剩余但**没有**进程在跑 (机器重启/看守被杀) → **本看守接手跑一轮**。
-  # 这样整条 C2→C6→C2'→P1→P2 只由一个 systemd 服务托管, 重启后自动续跑
-  # (断点 = 数据库里的 fetched/posts_90d 状态, 天然幂等)。
-  log "阶段1: C2 (P0 体量回填)"
+  # 2026-09-13: "剩余"= **在用 sub** 的待补量 (见文件头修订①), 且有 8 小时预算上限 (修订②)。
+  log "阶段1: C2 (P0 体量回填) — 门控=在用 sub (全表待补 $(plan_left_all) 不挡接力)"
   local i left rc
-  for i in $(seq 1 2880); do
+  for i in $(seq 1 "$WAIT_C2_MAX_ROUNDS"); do
     left=$(plan_left)
     if [ "${left:-1}" = "0" ]; then
       if c2_alive; then
-        log "剩余=0 但回填进程仍在收尾, 等它退出"
+        log "在用待补=0 但回填进程仍在收尾, 等它退出 (全表待补 $(plan_left_all))"
         sleep 120
         continue
       fi
-      log "C2 完成 (fetched 全覆盖 $(catalog_n) 行)"
+      log "阶段1 完成: 在用 sub 体量全覆盖 (目录 $(catalog_n) 行; 全表待补 $(plan_left_all))"
       return 0
     fi
     if c2_alive; then
       check_stall                     # 停滞兜底告警 (有进展则内部自判不告警)
+      [ $((i % 6)) -eq 1 ] && log "阶段1 等待中: 在用待补 $left (轮次 $i/$WAIT_C2_MAX_ROUNDS; 全表待补 $(plan_left_all))"
       sleep 600
       continue
     fi
-    log "C2 无进程在跑 (剩余 $left) → 接力接手本轮"
+    log "C2 无进程在跑 (在用待补 $left) → 接力接手本轮"
     $PY -u -m scripts.backfill_sub_catalog --bucket all --max-requests 1000 \
         --min-interval 2.5 >> "$LOG" 2>&1
     rc=$?
     if [ "$rc" = "3" ]; then
-      log "C2 撞 429 (剩余 $(plan_left)) → 冷却 20 分钟"
+      log "C2 撞 429 (在用待补 $(plan_left)) → 冷却 20 分钟"
       sleep 1200
     else
       sleep 5
     fi
   done
-  log "阶段1 轮询窗口结束 (剩余 $(plan_left)), 继续接力"
+  log "阶段1 预算用尽 ($WAIT_C2_MAX_ROUNDS 轮) — 在用待补 $(plan_left), 继续接力"
   return 0
 }
 
+# 分带轮转 (2026-09-15, 计划文档 §5.2 第 2/3 条)
+#   为什么: 增量腿 --after-latest **结构上补不了**"门槛放宽后才达标的老 sub"
+#   (实测 24,689 行 100% 属此类) → 覆盖只能靠全量腿**按订阅数分带轮转**兜住。
+#   策略(定死): 每次认领 last_progress_at **最旧**的一带(NULL=最旧 → 没碰过的先跑);
+#   **撞 422/没走完不算完成** —— cursor 已持久化, 该带下轮续跑, 不会饿死其它带。
+band_brief() { grep -o '认领 \[[^]]*\]' "$LOG" 2>/dev/null | tail -1; }
+# 还没"喂过"的带数 (last_progress_at 超 6h 或从未推进) —— 0 = 本轮轮转完成
+bands_stale_n() {
+  psql_t "SELECT count(1) FROM sub_catalog_band_state
+          WHERE last_progress_at IS NULL OR last_progress_at < now() - interval '6 hours'"
+}
+
 c6_enumerate() {
-  log "阶段2: C6 小 sub 区间补全 (500–5,000 订阅) —— 目录当前 $(catalog_n) 行"
+  log "阶段2: C6 分带轮转 (补覆盖) —— 目录当前 $(catalog_n) 行, 待轮转带 $(bands_stale_n) 个"
   local i before after
   for i in $(seq 1 40); do
     before=$(catalog_n)
-    $PY -u -m scripts.sub_catalog --scan --min 500 --max 5000 \
-        --pages 400 --interval 3.0 --cursor-file "$C6_CURSOR" >> "$LOG" 2>&1
+    # 2026-09-15 (P4-1): page_limit 100→25（"深游标+大页"会被上游当超时返回 422，
+    # 旧代码退避耗尽即 break，看着像"翻到底了"）→ 单页小 4 倍，--pages 400→1600。
+    # 2026-09-15 (§5.2 第 2/3 条): 固定 500-5k → **--band auto**(最久未推进的带)。
+    $PY -u -m scripts.sub_catalog --scan --band auto \
+        --pages 1600 --interval 3.0 >> "$LOG" 2>&1
     after=$(catalog_n)
-    if tail -40 "$LOG" | grep -q '枚举到末尾'; then
-      log "C6 枚举到末尾 (目录 $before → $after 行)"
-      # 2026-09-12: 枚举完顺手本地重跑标注 (名+简介 → topic_kw/score; 零 API 请求,
-      # 幂等) —— 新收录的长尾小 sub 只有被标注了才"可挑"
+    if tail -60 "$LOG" | grep -q '枚举到末尾'; then
+      # 2026-09-12: 一带走完顺手本地重跑标注 (名+简介 → topic_kw/score; 零 API 请求, 幂等)
       $PY -u -m scripts.sub_catalog --reannotate >> "$LOG" 2>&1
-      log "C6 标注重跑完成 (见日志上一行统计)"
+      log "C6 一带走完并重跑标注 (目录 $before → $after)"
+    else
+      log "C6 轮次 $i 该带未走完 (目录 $before → $after, $(band_brief)) — 10s 后续跑"
+    fi
+    if [ "$(bands_stale_n)" = "0" ]; then
+      log "C6 各带均已推进(6h 内) — 阶段完成 (目录 $(catalog_n) 行)"
       return 0
     fi
-    log "C6 轮次 $i 未到末尾 (目录 $before → $after, 游标 $(cat "$C6_CURSOR" 2>/dev/null)), 10s 后续跑"
     sleep 10
   done
   log "C6 达到轮次上限 (目录 $(catalog_n) 行), 转下一阶段"
@@ -148,12 +200,14 @@ c6_enumerate() {
 }
 
 c2_rerun() {
-  log "阶段3: C2' 新收录行体检 (待体检 $(plan_left) 个)"
+  # 2026-09-13: 完成判据同样改为**在用 sub** —— 否则 min=50 的枚举新增会让本阶段
+  # 追着几万行长跑, P1/P2 继续饿死 (阶段3 与阶段1 同一门控口径)。
+  log "阶段3: C2' 新收录行体检 (在用待补 $(plan_left) 个 / 全表 $(plan_left_all))"
   local i left rc
   for i in $(seq 1 400); do
     left=$(plan_left)
     if [ "${left:-1}" = "0" ]; then
-      log "C2' 完成 (全部 fetched)"
+      log "C2' 完成 (在用 sub 全部 fetched; 全表待补 $(plan_left_all) 留给下一轮月度枚举)"
       return 0
     fi
     $PY -u -m scripts.backfill_sub_catalog --bucket all --max-requests 1000 \
@@ -161,31 +215,39 @@ c2_rerun() {
     rc=$?
     left=$(plan_left)
     if [ "$rc" = "3" ]; then
-      log "C2' 撞 429 (剩余 $left) → 冷却 20 分钟"
+      log "C2' 撞 429 (在用待补 $left) → 冷却 20 分钟"
       sleep 1200
     else
-      log "C2' 轮次 $i 结束 rc=$rc (剩余 $left)"
+      log "C2' 轮次 $i 结束 rc=$rc (在用待补 $left)"
       sleep 10
     fi
   done
-  log "C2' 达到轮次上限 (剩余 $(plan_left))"
+  log "C2' 达到轮次上限 (在用待补 $(plan_left))"
   return 0
 }
 
 run_until_done() {                     # $1=标签, 其余=取货脚本参数
   local tag="$1"; shift
-  local i rc tmp
+  local i rc tmp extra
   tmp=/tmp/_phase_${tag}.out
   for i in $(seq 1 400); do
+    extra=""
+    # 2026-09-13 修订③: C2 仍在跑 → 带 --allow-concurrent, 否则取货脚本 REFUSE(3) 空转
+    if pgrep -f 'scripts.backfill_sub_catalog' >/dev/null; then
+      extra="--allow-concurrent"
+    fi
     $PY -u -m scripts.shallow_pool_sweep --apply --max-requests 1500 \
-        --min-interval 2.5 "$@" > "$tmp" 2>&1
+        --min-interval 2.5 $extra "$@" > "$tmp" 2>&1
     rc=$?
     cat "$tmp" >> "$LOG"
     if grep -q '待补 sub=0' "$tmp"; then
       log "$tag 完成 (无缺口)"
       return 0
     fi
-    if [ "$rc" = "3" ]; then
+    if grep -q 'REFUSE' "$tmp"; then
+      log "$tag 被 REFUSE (C2 在跑) → 20 分钟冷却 (轮次 $i)"
+      sleep 1200
+    elif [ "$rc" = "3" ]; then
       log "$tag 撞 429 → 冷却 20 分钟 (轮次 $i)"
       sleep 1200
     else
@@ -197,7 +259,7 @@ run_until_done() {                     # $1=标签, 其余=取货脚本参数
   return 1
 }
 
-log "=== 接力看守启动 (pid $$) · 阶段: C2 → C6 → C2' → P1 → P2 ==="
+log "=== 接力看守启动 (pid $$) · 阶段: C2 → C6 → C2' → P1 → P2 · 门控=在用 sub / 预算 ${WAIT_C2_MAX_ROUNDS} 轮 ==="
 wait_c2
 c6_enumerate
 c2_rerun

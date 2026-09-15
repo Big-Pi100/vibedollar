@@ -526,7 +526,12 @@ owner 定调：**C2 跑完后自动接上 P1，再自动接 P2**。
 - P2 的 `--cap-hot` 会**忽略分档封顶**（部分 hot sub 的 `posts_90d` 还是 -1，因为 C2 尚未体检到它们；
   深池按业务价值给固定目标 3,000，不依赖体量是否已知）。
 
-### 4.4.2 接力看守（`scripts/pool_phase_supervisor.sh` + `scripts/start_pool_phase.sh`）
+### 4.4.2 接力看守（`_tools/pool_phase_supervisor.sh` + `scripts/start_pool_phase.sh`）
+
+> **路径更正（2026-09-15）**：看守脚本的**权威副本是 `_tools/pool_phase_supervisor.sh`**
+> （systemd 执行 `/opt/vibedollar/_pool_phase_supervisor.sh`，清单与 `deploy_python.py` 的
+> `DEST_OVERRIDE` 都指向它）。`scripts/pool_phase_supervisor.sh` 早先是一份**陈旧的 197 行副本**，
+> 2026-09-13 的事故就是"用仓库旧副本覆盖了线上五阶段真身"；现已与权威副本同步（仅多 5 行指向说明）。
 
 ```
 阶段1  等 C2 跑完: 每 10 分钟查"fetched=0 剩余"+"回填进程是否在跑", 两者都收尾才放行
