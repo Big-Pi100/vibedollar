@@ -294,12 +294,21 @@ def main() -> int:
                     r = prov.fetch_subreddit_posts_roll(p["sub"], days=a.days,
                                                         cap=min(raw, budget * PAGE))
                     n_new = post_store.upsert_posts(r.get("posts") or [])
-                    n_raw = len(r.get("raw") or [])
                 else:
                     r = prov.fetch_subreddit_comments_roll(p["sub"], days=a.days,
                                                            cap=min(raw, budget * PAGE))
                     n_new = post_store.upsert_comments(r.get("comments") or [])
-                    n_raw = len(r.get("comments") or [])
+                # 2026-09-15 修 (P1 帖子通道从未成功过):
+                #   provider 契约是 `{"posts": [...], "raw": len(raw)}` —— **`raw 是 int(条数)`**
+                #   (arctic_shift_provider.py:273 / :312)。原代码 `len(r.get("raw") or [])`
+                #   对 int 取 len **必抛 TypeError** → [posts] 通道 **✗3,319 / ✓1**、主日志 0 条成功行;
+                #   更糟的是异常发生在 `used += pages` 与节流 `sleep` **之前** → 被跳过:
+                #     · `--max-requests` 预算永不生效 → 一轮跑完全部 16,383 个 sub(≈50.8h)、
+                #       `run_until_done` 的 400 轮上限形同虚设 → **P2 实际不可达**;
+                #     · `--min-interval` 塑形失效 → 与 C2/C6 **无协调**地抢上游额度;
+                #     · 成功日志一行都不出 → 外面完全看不见。
+                #   两条通道统一按契约取 int(原始条数) —— `raw` 本身就是 len, 不能再套 len。
+                n_raw = int(r.get("raw") or 0)
             except Exception as e:  # noqa: BLE001
                 print(f"   ✗ {p['sub']} [{kind}]: {str(e)[:70]}")
                 if getattr(ASP, "_RATE_LIMITED", 0):
