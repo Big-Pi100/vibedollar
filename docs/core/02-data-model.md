@@ -44,6 +44,20 @@
   `selfpromo_ratio_pct 108` / `scope 498`；
   `min_comment_karma` 与 `negative_karma_moderated` = **0**（细则维度确定性抽不到）。
 - 精提取：1,142 个"产品实际用到的 sub"由 LLM 精提取，其余为确定性口径。
+- **`rules_json.structured` 的形状**（合并产物；消费者读这个）：
+  `bans[] / topic_bans[] / process[] / scope{text} / gates{} / gates_stated[] / notes[] / by{} / disagreements[] / unmapped[] / proposed[] / merged_at`。
+  - ⚠️ **`gates.*` 严格 int|null**；「归档说有门槛但**没给数值**」的键走 **`gates_stated[]`**
+    （2026-09-15 P4-③ 从 `gates` 移出 —— 原先写字面量字符串 `"stated"`，实测 **60 个 sub**；
+    混字符串会让每个消费方都得特判）。**纪律不变**：「有门槛无数字」!= 「没有门槛」→ 消费侧必须显示**未知**。
+  - ⚠️ **`bans[]` 同一 code 只留一条**（2026-09-15 P4-①）：按键 `code` 收敛，
+    **applies_to 更具体者优先**（`post`/`comment` > `both` > `unknown`），
+    同具体度再按 policy 取最严。旧键 `(code, applies_to)` **太细** → 同一 code 会留下互相矛盾的两条
+    （实测 225 个 sub 有同 code 多 applies_to，其中 **49 个策略真矛盾**；r/SaaS 的 `no_selfpromo`
+    就是 `both:banned` + `post:conditional`，验收要求得出 **conditional**）。
+- **`sub_rule_llm`**（LLM 精提取结果表，**非** rules_json）：8,490 行。2026-09-15 起有
+  `prompt_version` / `run_id` 两列；**此前产出的行留空 = 版本未知**（不做虚假追溯）。
+  提取脚本 = `scripts/llm_review_sub_rules.py`；合并脚本 = `scripts/merge_sub_rules.py`
+  （两者原先都在 `_tools/` 下**未入 git**，2026-09-15 提升为 tracked）。
 
 ### 3.3 `sub_catalog_band_state`（分带轮转状态）【本会话新增】
 

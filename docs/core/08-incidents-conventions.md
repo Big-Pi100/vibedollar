@@ -232,7 +232,7 @@
 | 「ops_check 报告 3 项多余运维脚本」 | 实际 15 项（两处截断藏了总数） | scripts/ops/README.md:132-136 |
 | 「content_type_restricted 是一个 code」 | ⚠️ 已撤销：实测一上线成新垃圾箱 618 条、45% 拿不出具体约束词 | session-handoff-20260915.md:77 |
 | 「三源 gates 合并已生效」 | 补丁从 rules_json 找 submit_text（实际在列上）→ 不报错的静默降级，gates 全空；靠黄金样例 fashionreps 才逮出来 | session-handoff-20260915.md:113-114；_tools/merge_rules_json.py:34-36 |
-| 「LLM 精提取结果表无版本可追溯」 | 属已知缺陷（sub_rule_llm 无版本戳）；待办：加 prompt_version + run_id（改 prompt 会新老混杂、无法按版本审计） | session-handoff-20260915.md:52,99 |
+| 「LLM 精提取结果表无版本可追溯」 | ✅ **已修（2026-09-15）**：`sub_rule_llm` 加 `prompt_version` + `run_id` 两列；提取脚本提升为 `scripts/llm_review_sub_rules.py`（原先在 `_tools/` **未入 git**）。**存量 8,490 行留空 = 版本未知**（不做虚假追溯）。 | session-handoff-20260915.md:52,99 |
 
 ---
 
@@ -243,5 +243,12 @@
 - 文档未覆盖：guard connection pool 修复方案（A/B/C）最终是否实施（文档状态为「待审批」）。
 - ~~文档未覆盖：post_store 的 cleanup_expired 分批 DELETE 是否落地（文档为「建议」）。~~ **已核实（2026-09-15 读码）：已落地** —— `CLEANUP_BATCH=20000` + `_expired_ids` 先取 ID 再按批 DELETE，删除条件改用 `NOT EXISTS` 反连接。旧文档的「建议改分批」应视为已完成。
 - 文档未覆盖：ALTER ROLE vibedollar SET lock_timeout='5s' 是否最终采用（文档为「待 owner 定」）。
-- 文档未覆盖：sub_rule_llm 加 prompt_version / run_id、合并脚本 bans 去重口径、r/fashionreps 的 min_karma 漏抽、全库 gates 的 "stated" 清理 —— 四项均标「待办」，无完成记录。
+- ~~文档未覆盖：sub_rule_llm 加 prompt_version / run_id、合并脚本 bans 去重口径、r/fashionreps 的 min_karma 漏抽、全库 gates 的 "stated" 清理 —— 四项均标「待办」，无完成记录。~~
+  ✅ **四项 + 进度输出已于 2026-09-15 全部实施**（提交 `6f92982`）：
+  - `sub_rule_llm` 加 `prompt_version`/`run_id`（存量留空=未知）；
+  - `sub_rules.py` 支持 `N/M karma` 比值形式（fashionreps 的 `10/10 karma` 原先**静默漏抽**）；
+  - 合并脚本 bans 改为**按 code 收敛 + 具体优先**（旧键 `(code, applies_to)` 太细 → 225 个 sub 有同 code 多 applies_to，其中 **49 个策略真矛盾**）；
+  - `gates` 不再写字面量 `"stated"`（实测 **60 个 sub**）→ 移进 `gates_stated[]`，**消费侧 `outreach_advice.rules_view` 同步为两种形状都认**；
+  - 合并脚本每 500 行一条进度（原先全量 **95,217 行中途零输出**）。
+  另：两个 `_tools/` 下**未入 git** 的一次性脚本已提升为 `scripts/llm_review_sub_rules.py` / `scripts/merge_sub_rules.py`。
 - 文档未覆盖：那 5 个不在 sub_catalog 的 hot sub（dogadvice / malegrooming / puppy101 / newtubers / dogs）的处置结果（文档为「待办」）。
