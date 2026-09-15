@@ -1,0 +1,247 @@
+> 本文由文档整理而来，覆盖到 2026-09-15。已归档的旧文档见 docs/archive/。
+
+# 08 · 事故史 · 错误模式 · 约定与纪律
+
+标注：【设计意图】= 文档写明的规范；【实测现状】= 文档记录的实测值；⚠️ 已被推翻 = 旧结论已被后续实测否定，附现结论。
+
+---
+
+## 1. 六类反复出现的错误模式
+
+### 1.1 静默降级 / 静默失效
+| 实例 | 事实 | 出处 |
+|---|---|---|
+| db.py 兜底掩盖真实依赖 | 【实测现状】hardcode DSN 兜底「掩盖了『该服务本该有自己的 DSN 来源』」——两个机制叠加才让 PG 轮换变成隐性故障 | pg-password-rotation-runbook-20260915.md:24 |
+| v3-backend 缺 EnvironmentFile | 【实测现状】日志近 14 天 **12 次** mailer 未配置（缺 SMTP_HOST/USER/PASS/MAIL_FROM），跳过发送（2026-08-30 01:36 → 09-12 03:58，每天一次）；进程环境实测 v3-backend = **0** 个 SMTP/MAIL 变量，mcp-server = **7** 个；unit 审计：只有 v3-backend 没有 EnvironmentFile | pg-schema-producers-consumers-20260912.md:897 |
+| backup.sh logs 模式 | 【实测现状】runlog_export.tsv 恒 0 字节，时间戳停 2026-09-06 18:10；根因=内嵌 python -c 直连 SQLite 空壳 + 调用处 > /dev/null 2>&1 **把报错也吞了** → 「空文件」看起来像成功 | pg-schema-producers-consumers-20260912.md:941-944 |
+| 三源 gates 补丁 | 【实测现状】从 rules_json 找 submit_text，但它其实在**列**上 → 补丁「看起来生效、不报错」，实际没读到（gates 全空）。教训：每个补丁都要用黄金样例验证它真的读到了数据 | session-handoff-20260915.md:113-114 |
+| 提升列 vs structured.gates | 【实测现状】提升列只有 3/5（selfpromo_policy / has_no_selfpromo **不存在**）；structured.gates 覆盖（age 382 / karma 732）**远高于**提升列（13 / 6），两者**不一致 336 / 697 行** → 消费侧一律读 rules_json，不要把提升列当第二个真源 | session-handoff-20260915.md:166-168 |
+| merge_rules_json 静默降级（已修） | 【实测现状】2026-09-14 修复：submit_text / description 在**列**上，不在 rules_json 里；是黄金样例（fashionreps 应有 min_account_age_days=30）把这个静默降级逮出来的 | _tools/merge_rules_json.py:34-36 |
+| **反向形态：删「代码兜底」会暴露隐式依赖** | 【实测现状】db.py 兜底一删，creem 缺 DSN 立刻炸；P1 把「缺则报错」铺到 cron 脚本上后，**cron 最小 env 与运维机 SSH 直调**的进程立刻失败 —— 它们过去**正是靠兜底活着的**（脚本注释里「cron 最小 env 下也能跑」就是这个意思） | handoff-20260915-rev2-delta.md:321-324 |
+| **对称的另一半：stdout 混入诊断** | 【实测现状】ops_check.py 的单行 JSON 被 db.py 一句 print（stdout）打碎 —— 与「静默降级」是对称的两半：一个悄悄少做事，一个悄悄多输出。**凡 stdout 会被程序当数据消费，就不得混入任何诊断信息** | handoff-20260915-rev2-delta.md:335-338 |
+| 【设计意图】正解 | 「不兜底」= **不把口令写进代码**，**不是**「缺变量就报错」；正解是「变量缺失时读**同一份权威真源 .env**（与 systemd EnvironmentFile 同源）」 | handoff-20260915-rev2-delta.md:326-329 |
+
+### 1.2 覆盖线上真身 / 副本漂移（仓库 ≠ 线上）
+| 实例 | 事实 | 出处 |
+|---|---|---|
+| 2026-09-13 事故 | 【实测现状】_pool_phase_supervisor.sh 被 systemd 直接执行却**从未入库** → 拿仓库旧版（3 阶段）覆盖线上真身（**5 阶段**，含 C6/C2'），删掉两个阶段，靠备份才发现 | scripts/ops/ops_check.py:1171-1175 |
+| 陈旧副本 | 【实测现状】scripts/pool_phase_supervisor.sh 是**陈旧的 197 行副本**（线上真身 237 行），而 09-13 事故正是「用仓库旧副本覆盖线上五阶段真身」；现已与权威副本 _tools/pool_phase_supervisor.sh 逐行同步 | handoff-20260915-rev2-delta.md:161-164 |
+| ops_check 两份不同源 | 【实测现状】曾出现「业务机 ops/ 与 scripts/ops/ 两份不同源（差 19 行）」，巡检跑的是 ops/ 那份 → 修在 scripts/ops/ 的完整性检查没进巡检；现规定业务机只留一份 | scripts/ops/README.md:153-154 |
+| inspect.py 三份副本 | 【实测现状】其中 scripts/inspect.py **遮蔽标准库 inspect** → python scripts/xxx.py 直接崩 | scripts/ops/README.md:11 |
+| 同名目录 ≠ 同职责 | 【实测现状】/opt/vibedollar-ops/ 在两台机器上不是一回事；曾打算 rm -rf（以为整棵都是漂移），被 root 权限挡下 —— **先 grep 引用再删** | scripts/ops/README.md:103-117 |
+| 仓库路径 ≠ 线上路径 | 【实测现状】按仓库相对路径手工 scp，结果在 /opt/vibedollar/scripts/ops/ 建了个没人用的副本，**真正的巡检脚本一行没改** —— 直到复扫发现「刚部署完怎么还有真凭据」才暴露 | handoff-20260915-rev2-delta.md:364-369 |
+| 部署到「不是被执行的那条路径」 | 【实测现状】行业清理只部署到 /opt/vibedollar/scripts/ops/ 而**不是** /opt/vibedollar/ops/ → quality 段一直报 relation "industry_keywords" does not exist。教训：部署要核对「谁真正被执行」的路径 | pg-schema-producers-consumers-20260912.md:1029-1032 |
+| 陈旧代码副本陷阱 | 【实测现状】deploy_python.py 缺 DEST_OVERRIDE 时 install 会去建 /opt/vibedollar/_tools/（不存在）并整体失败 | handoff-20260915-rev2-delta.md:292-293 |
+
+### 1.3 监控盲区 / 「观测设施自己坏了」
+| 实例 | 事实 | 出处 |
+|---|---|---|
+| 首页覆盖 9.5h 无人知 | 【实测现状】2026-08-31 01:46 起首页被 blog 覆盖，11:05 才由**人工发现**（用户报告）；巡检无站点首页健康项 —— **监控盲区 = 事故第二根因** | marketing/index-overwrite-incident-report-20260831.md:8-9 |
+| C6 游标冻结 2 天 | 【实测现状】游标停在 2017-12-03，游标文件 mtime 停在 09-13 18:59，已空转 **56 轮**，巡检毫无反应 | handoff-20260915-rev2-delta.md:263-265 |
+| 运维机自身磁盘 74% | 【实测现状】巡检原先只看业务机磁盘 → 运维机自己 74% 却无人可见（2026-09-12 才加自查） | scripts/ops/README.md:121-122 |
+| ⚠️ 判据与实现分离（自己引入的假阳性） | 【实测现状】分带轮转上线后 _sub_catalog_c6.cursor **不再被写**，而第 14 段原来正是拿它的 mtime 判活 → 3 小时后会**永远误报**「C6 在跑但游标停滞」；已改为看 sub_catalog_band_state，旧游标降级为 legacy_*。**教训：换了数据源，必须回头检查所有消费者** | handoff-20260915-rev2-delta.md:155-159 |
+| 误报掩盖真故障 | 【实测现状】旧判据 pull_sub age>15min→🔴 在「无到期 sub / 24h 周期」合法静默时必误报（10:05 即此形态被标为「口径误报」）；而真停滞（到期 sub 全失败 pulled=0）时 pull_sub 同样静默 → 必须用**到期数**区分。修正判据：①pull（每 ~60s 无条件写）停 >15min → 🔴；②pull_sub 停滞 = due_n>0 且无明细 >40min → 🔴；③due_n=0 → 静默合法不告警 | inspection-anomaly-intake-stall-20260907.md:79-90 |
+| 报告侧截断藏规模 | 【实测现状】owner 说「多余运维脚本 3 项」，实际 **15 项** —— ops_check.py 的 _mis[:6]、inspect.py 的 _m[:3] 都只列明细不带总数；现两处都补上总数 | scripts/ops/README.md:132-136 |
+| ⚠️ 「巡检口径误报」的初判本身是错的 | 【实测现状】2026-09-07 报告初判「两处异常均为巡检口径误报——系统实际健康」，review 12:33 修正为**真实故障**（脏数据崩 tick 循环） | inspection-anomaly-intake-stall-20260907.md:4-6 |
+
+### 1.4 脏值 / 默认值污染（PG 迁移事故 f34470b 家族）
+| 实例 | 事实 | 出处 |
+|---|---|---|
+| matched_at 污染 | 【实测现状】comment_store.matched_at 在 **49,742 / 49,742 行（100%）** 存字面量两个单引号（不是空串）；水位条件 AND cs.matched_at = '' 恒假 → 没有任何一条评论会被扫描。来源：PG 迁移事故 f34470b 家族的默认值污染（默认值即「两个引号」这个字符串） | comment-channel-rootcause-fix-20260910.md:19-27 |
+| 写入路径持续制造污染 | 【实测现状】upsert_comments 的 INSERT 列表为 (comment_id, post_id, sub, author, body, url, kw, score, fetched_at) —— **不含 matched_at** → 每条新评论入库即带污染默认值，一出生就被「永久标记为已处理」 | comment-channel-rootcause-fix-20260910.md:28-31 |
+| last_post_ids 脏数据 | 【实测现状】sub_pull_state.last_post_ids = "'{}'"（带外层单引号，历史写入 bug）→ tick 循环 json.loads 抛 Expecting value: line 1 column 1 → 每个拉取成功的 sub 都在更新间隔前崩 → 全部进 errors → pulled=0 → 摄入停滞 9h | inspection-anomaly-intake-stall-20260907.md:43-47 |
+| gates 里的 "stated" | 【实测现状】归档说「有门槛」但没给数值（40+ 个 sub）→ 既不能当 0 也不能丢，一律 gate_unverifiable（gates_stated[] 原样带出） | session-handoff-20260915.md:173-174 |
+| 时间列是字符串 | 【实测现状】ts / created_at / delivered_at 都是 text；比较靠字典序；历史脏值有字面 '' （两个字面引号）导致 ::timestamp 转换炸过 | pg-schema-producers-consumers-20260912.md:1044 |
+| 同类已修先例 | 【实测现状】comment_id 在 2026-09-09 已用「显式 '' + SET DEFAULT ''」修过，matched_at 当时**漏掉了** | comment-channel-rootcause-fix-20260910.md:32-33 |
+| 【设计意图】三态纪律 | 未知 = NULL，**绝不写 0 冒充「无要求」**；「无数据必须显示未知，绝不显示无限制」 | session-handoff-20260915.md:44,85 |
+
+### 1.5 守卫假通过 / 守门脚本无效
+| 实例 | 事实 | 出处 |
+|---|---|---|
+| check_deploy_refs 第一版无效 | 【实测现状】只匹配带引号的路径 + python xxx.py 紧跟的路径，而事故恰恰是**续行里的裸路径**；改成扫所有裸 scripts/… token 后反证才通过（注入已删除脚本 → exit 1 并点名；真文件 → 15 个路径全存在 exit 0）。**通用教训：守门脚本必须按「事故的真实形态」设计，并用反证证明它会失败** | app-ui-ux-refactor-plan-20260912.md:432-439 |
+| 校验脚本自己不一致 | 【实测现状】check_asset_versions.py 报 10 个资产「内容变了但 ?v= 没变」，其中 4 个根本没改过 —— 校验脚本自己在两个平台算出了不同的值（Windows CRLF md5 vs runner LF md5） | app-ui-ux-refactor-plan-20260912.md:392-397 |
+| 扫描器背书陷阱 | ⚠️ 已被推翻：「secret-scan 9/9 通过 = 无明文凭据」是错的 —— 当时只有 3 条正则，不覆盖 DSN、也不覆盖 sk-，只代表没命中那三条 | handoff-20260915-rev2-delta.md:27；access-handoff-20260915.md:74-77 |
+| systemctl is-active 会说谎 | 【实测现状】creem 崩溃循环时仍可能返回 active；重启后短暂 activating 也**不等于**失败 → 必须配健康检查（curl 端口）+ journalctl | handoff-20260915-rev2-delta.md:343-344 |
+| 探测兜底叠加 | 【实测现状】探测函数的 || echo 000 会把「连不上」加倍成 000000 → != "000" 的判活条件被绕过（本轮就被绕过一次 → 误报）。兜底要判空、不要叠加 | handoff-20260915-rev2-delta.md:351-353 |
+| 归档守卫拦住自己 | 【实测现状】归档守卫第一次拦住了自己 —— 因为把「已归档 _c2_run.sh」写进了 ops_check.py 的注释，于是「全机 grep 引用」命中了那条注释。这恰好说明**守卫本身有效**（它不区分「代码引用」与「我自己的记录」）；把守卫改成排除检查器自身后才走完归档 | handoff-20260915-rev2-delta.md:228-231 |
+| 两次「假通过」总账 | 【设计意图】守门脚本若不按事故真实形态设计，就只是「一段让人安心的死代码」（本项目已出现两次假通过：资产版本号那次、check_deploy_refs 那次） | app-ui-ux-refactor-plan-20260912.md:438 |
+
+### 1.6 热路径 DDL / 锁（2026-09-13 post_store 停产）
+【实测现状】事故全貌（post-store-lock-incident-and-ddl-guard-20260913.md:5-15）：
+- post_store.init_tables 里两条**无条件 CREATE INDEX IF NOT EXISTS** 在**每次 _conn()（每请求）**都执行；旧版第 85 行 idx_post_sub_utc 与第 139 行 idx_comment_post_id 在 _PG_SCHEMA_DONE 守卫**之外**（守卫只包住 pid/tsv/GIN 三条）→ 每次 _conn() 都发一次。
+- **PG 语义**：CREATE INDEX IF NOT EXISTS / ALTER … IF NOT EXISTS **先拿表锁再判断对象是否存在**（对象已存在也照样排队等锁）—— CREATE INDEX → ShareLock，ALTER TABLE → AccessExclusiveLock，命中已存在才发 NOTICE 跳过。
+- **锁队列连带**：未授予的 AccessExclusiveLock 会挡住其后**所有**锁请求（PG 防饿死）→ 「只是加个列」的排队把**正常读**也拖死 → 影响面从「新进程起不来」升级为「post_store 全面不可用（含读）」。
+- 【实测现状】当日 06:43 一条 cleanup_expired 的大 DELETE 持有 RowExclusiveLock **4.5 小时**；客户侧 vibe_leads 类请求挂死 **28 分钟**，ops_check 挂死 **23 分钟**；锁等待链 9 个 backend。
+
+【实测现状｜孤儿事务（重要教训）】（post-store-lock-incident-and-ddl-guard-20260913.md:42-56）：
+- 10:36 重启 v3-backend 时**旧进程正在跑那条 DELETE**。进程被 systemd 杀掉后：PG 的 backend 仍在执行该语句（不检查客户端存活），但**再没有任何客户端会发 COMMIT** → 这条 DELETE **跑完也永远无法提交**，最终只会回滚；期间它继续持有 RowExclusiveLock，把堵塞维持下去。
+- 判定手段（可复用）：pg_stat_activity.client_port → ss -tnp 看该端口是否有属主；CLOSE-WAIT 且无属主 = 客户端已消失 = 孤儿。本次 5 个孤儿全部由此定位：[53836, 41110, 54678, 49768, 36712]。
+- 【设计意图】**重启任何服务前，先确认它没有长事务在跑**（SELECT pid, now()-xact_start FROM pg_stat_activity WHERE xact_start IS NOT NULL）。本次 3h53m 的清理进度 + 4.5h 的 IO 全废。
+
+【实测现状】修法（post-store-lock-incident-and-ddl-guard-20260913.md:58-73）：新增 _pg_column_exists / _pg_index_exists（information_schema.columns / pg_indexes 纯 SELECT，不拿表锁）；_pg_try_ddl（DDL 前 SET lock_timeout='3s'，失败 rollback + 告警**不抛**）；_pg_ensure_schema 把 PG 侧 7 个对象收敛到一处、先查存在性、只在缺失时才发 DDL；两条 CREATE INDEX 从热路径移出；_PG_SCHEMA_DONE = _pg_ensure_schema(c)（任一 DDL 被跳过则下次 init 重试，自愈）。
+【实测现状】白盒测试 _tools/test_post_store_ddl_guard.py：A 对象齐全=零 DDL；B 全缺=7 条限时 DDL；C 拿不到锁=吞异常+返回 False；D catalog 挂=仍自愈；E 源码静态审计。
+【实测现状】修复后：全新进程 init_tables **20–51 分钟 → 0.08s / 0.05s**；锁等待 9 → **0**；SELECT count(*) FROM post_store = 2,204,399 行 ✓；线上 md5 83a06a54e29282d78b6542191cfb889a → 73ab31c7dc918cafa06cd6e1f4725652；备份 /opt/vibedollar/backup/post_store.py.pre_lockfix_20260913_112847。
+
+【实测现状｜残留风险】（post-store-lock-incident-and-ddl-guard-20260913.md:88-103）：
+1. cleanup_expired 仍是单条大 DELETE（本次 4.5h）→ 修复后不会再堵死读，但长时间占 RowExclusiveLock，期间**任何 DDL 迁移**都做不了，且下次日跑（06:00 前后）会重演长事务；建议改分批 DELETE（LIMIT + 循环提交）。
+2. 老代码长命进程（内存里仍是旧 post_store）：ops_server(Sep 6)、internal_api(Sep 11)、vibedollar-creem(Sep 11)、backfill_sub_catalog(06:36)。
+3. mcp_server._init_db 里同类的无条件 DDL（uq_delivered_log / uq_lead_pool_sub_urlhash / kw_change_log 索引）：只在进程启动时咬，未修（后续 2026-09-13 已修 2 处：kw_change_log 4 个 CREATE INDEX 改为先查 pg_indexes；ALTER TABLE lead_pool ALTER COLUMN comment_id SET DEFAULT '' 改为只在检测到引号污染 '' '' 时才修 —— pg-schema…data-health-20260913.md:330-343）。
+4. ALTER ROLE vibedollar SET lock_timeout='5s' 可作全局兜底（把「无限排队」变成「3–5s 后失败」），代价是合法慢锁也会失败 —— **待 owner 定**（未做）。
+5. ~20 个 pipeline/daily_collect.py 僵尸进程（Aug 25 起每天 06:00 一个，最久 19 天）。
+6. 本次被终止的清理**未执行**（行数已因回滚复原）→ 下次日跑仍会删。
+
+### 1.7 ⚠️ 六类之外：第九类「停用但未删」
+【实测现状】两轮清理的对象都是「代码里 if False / 已停调、但表和数据还在」——它们**不会被死表扫描发现**（静态扫描看到 SQL 引用就算「活」）；且存在四个「每日复活点」（只删表没删代码会被每天建回来）：kw_feedback（feedback._conn() → _migrate()）、kw_backup + optimize_log（word_optimizer._ensure_opt_tables()）、optimize_log（optimizer._conn()）、eval_pool（monitoring._conn() → _migrate()）（pg-schema-producers-consumers-20260912.md:969-978,1048）。
+
+---
+
+## 2. 事故时间线（按日期，只留可复用教训）
+
+| 日期 | 事件 | 可复用教训 | 出处 |
+|---|---|---|---|
+| 2026-08-13 | review-ops 首轮巡检：1 个 P1「定时炸弹」（VIBEDOLLAR_INTERNAL_TOKEN 三处不一致）+ PAY_TEST_TOKEN 非空 + usage_log 双重记账 | ⚠️ 三条**均已被后续实测推翻**（见 07 文档 §5）——教训：审计结论需按「今天的实测」复核，不能当现状引用 | review-ops.md:95-108；review-status-20260911.md:48-50 |
+| 2026-08-26 | R28 备份上线 +「运维架构认知纠正」 | ⚠️ 推翻「运维机部署待执行 / 巡检只在业务机」；教训：**运维机有独立访问链路，部署/排查/报告前必须先接入核对** | pg-ops28-backup-20260826.md:29-36 |
+| 2026-08-27 | 首页回退事故（geo_generator 无条件覆盖 site/index.html，约 4 小时） | 职责边界错误：内容生成器把**手写产品 landing** 纳入覆盖范围。防复发建议：CI 生成步骤后加「首页完整性断言」，并把全站页面 git vs 生产一致性纳入巡检 | homepage-rollback-investigation-20260827.md:14-59 |
+| 2026-08-27 | guard connection pool exhausted 连续 4 次失败 | LLM 调用量暴涨（15,308 次/日，1.8× 峰值）触发的**服务端过载**；call_llm **不检查 HTTP status_code**。待审批：A guard 降级 + C 429/5xx 识别与指数退避 + B 打分预算 | guard-connection-pool-investigation-20260827.md:5-51 |
+| 2026-08-27 | Zyncli「竞品」敲门砖差点误发 | 需要**黑名单闸**：选收件人后查黑名单；「候选帖是用户需求不是竞品能力」 | marketing/competitor-blacklist-20260827.md:11,53,95 |
+| 2026-08-28 | 订阅 #138 被 R19 去重误删（活跃行 + 683 候选） | 去重策略必须考虑 status（保留 active、删 cancelled，或保留最近创建）；与 api_keys 误删（GROUP BY 误删 NULL 组）同源 —— **同一缺陷第二次表现** | sub138-deletion-investigation-20260828.md:4,40-41 |
+| 2026-08-28 23:38 | c837541 把 scripts/ 73 个文件当「历史遗留未提交删除」固化 | 清理/提交删除前三步：①grep 引用 ②确认调度 ③确认产物性质（运行时依赖 vs 一次性产物）；恢复用 git；其余可疑项先保留（宁缺毋滥） | knowledge-data-quality-audit-20260828.md:321-336 |
+| 2026-08-31 01:46 | 首页被 blog 内容覆盖（约 9.5h，人工发现） | 三因叠加：部署命令目标路径错误 + 部署后验证只查 blog 页 + 巡检无站点首页健康项；四层闭环（巡检 home_ok / deploy_site.sh tar 备份 / 脚本固化逐文件路径 + md5 + 公网冒烟 / B2 衔接标注） | marketing/index-overwrite-incident-report-20260831.md:8-9,19-31,49-58 |
+| 2026-08-31 | e2e 验证脚本误触发：对全表 active 执行（88 个 SQLite 旧订阅） | 手动触发脚本必须有 scope 限制 | marketing/e2e-verification-and-manual-trigger-report-20260831.md:47 |
+| 2026-09-05 | scripts/qa_*.json 等审计产物含 4 个 QA key 明文 | 审计产物也要脱敏；反查 PG 确认「已不存在」再决定处置 | security-api-key-rotation-20260911.md:13-14 |
+| 2026-09-06 → 09-12 | 线索积累通知邮件**从未送达**（notification_log 恒 0） | 两个叠加根因：缺 EnvironmentFile（进程 0 个 SMTP 变量）+ 开关 notify_leads=0 且 app 里看不见状态。通用建议：新增/迁移服务时用 systemctl cat 对比同类 unit 的 Environment(File)，别默认「另一个服务能跑我也能」 | pg-schema-producers-consumers-20260912.md:888-927,1049-1050 |
+| 2026-09-06 18:10 → 09-12 | 运维机 logs 备份静默失效（0 字节） | 静默重定向会吞掉失败；导出脚本必须有非零退出码 | pg-schema-producers-consumers-20260912.md:936-962 |
+| 2026-09-07 | 摄入停滞 9h（last_post_ids 脏数据崩 tick 循环） | ⚠️ 初判「巡检口径误报」是错的；错误把 ArcticShift 422 当主嫌疑 —— 实为自身脏数据 + 无防护 json.loads。修 _safe_loads + 存量清洗 | inspection-anomaly-intake-stall-20260907.md:4-6,40-53 |
+| 2026-09-10 | 评论通道 0 产出（49,742 条评论无一被扫描） | 默认值污染（matched_at = 两个引号）+ 写入路径不含该列 → 一出生即被标记已处理；同类问题 09-09 已修过 comment_id，matched_at 漏了 | comment-channel-rootcause-fix-20260910.md:19-33 |
+| 2026-09-11 | 旧博客 301 Location 用 http://（4 处） | 源站只监听 80 + CF 终结 TLS → 用本次请求 scheme 生成绝对 Location；修法 absolute_redirect off | nginx-redirect-https-fix-20260911.md:8-32 |
+| 2026-09-11 | API key 轮换（同日两次） | 第一次验证查询用 select * 含 api_key 原始列 → 值被打进日志 → 立刻二次轮换。纪律：一律 left(api_key,12)||'...' | security-api-key-rotation-20260911.md:77-91 |
+| 2026-09-11 | SSH 管理私钥轮换 | 逐步验证、不留「把自己锁在门外」的窗口；先摸清影响面（auth.log 指纹统计）再动手 | security-api-key-rotation-20260911.md:93-118 |
+| 2026-09-11 | **CI 五天没部署** | 断言不能耦合会被改写的英文文案（改结构标记）；去掉 rsync --delete（会删掉只存在于服务器的文章） | ci-blog-generator-fix-20260911.md:11-42 |
+| 2026-09-11 | 部署后 app 页布局错乱 | 不要用 PowerShell 往返回写 UTF-8 文件（GBK 解码 + 属性引号被吞）；改动用 edit 工具重施 + 校验结构 | app-data-ui-refactor-design-20260911.md:386-407 |
+| 2026-09-12 | CI 事故①资产 md5 与行尾；②工作流引用已删除脚本 | ①校验器要按仓库存储形态哈希 + .gitattributes 钉死行尾；②守门脚本必须按事故真实形态设计并用**反证**证明会失败 | app-ui-ux-refactor-plan-20260912.md:390-439 |
+| 2026-09-12 | 建 prepush_check.py + pre-push 钩子 | 把「红 push」挡在本地：owner 的注意力成本不能靠「下次注意」；钩子跑快速档、不是替代 CI | app-ui-ux-refactor-plan-20260912.md:441-478 |
+| 2026-09-12 | PG 表清理三轮 76 → 38 张 | 默认 dry-run；先 pg_dump 且**逐表校验 dump 里出现该表名**，任一缺失即中止；DROP 不带 CASCADE；先删代码里的 CREATE 再 DROP 表（防每日复活） | pg-schema-producers-consumers-20260912.md:37-59,820-826,969-978 |
+| 2026-09-12 | 漏掉 superuser 独有的 lead_pool_bak_20260827 | **快照要以应用角色视角取 → superuser 独有的表不可见**；复核用 sudo -u postgres psql -c '\dt' | pg-schema-producers-consumers-20260912.md:839-845 |
+| 2026-09-12 | 归属漂移（3 项 → 实际 15 项） | 截断明细而不给总数会把规模藏起来；根因是 CI 整目录下发 scripts/ops | scripts/ops/README.md:132-138 |
+| 2026-09-12 | 备份 7× 冗余 + 巡检报告无限增长 | 备份只拉最新一份（KEEP=7 自然滚出，无需人工删）；报告按文件名判龄留 90 天 | scripts/ops/README.md:139-147 |
+| 2026-09-13 06:39–11:28 | post_store 锁队列停产（4h+；客户请求挂死 28min、ops_check 挂死 23min） | 见 §1.6；核心：热路径 DDL + IF NOT EXISTS 先拿锁 + 锁队列连带 + 孤儿事务 | post-store-lock-incident-and-ddl-guard-20260913.md:5-56 |
+| 2026-09-13 | 4.5h DELETE 真因 = 执行计划灾难 | ⚠️ 推翻「删除量大」：待删只有 8,612–9,533 行，代价从 1,295 亿 → 71.6 万（改 NOT IN 为 NOT EXISTS 反连接） | pg-schema…data-health-20260913.md:39-79 |
+| 2026-09-13 | v2 僵尸采集 20 进程 / RSS 3,072 MB / 单进程 rchar 32 TB | cron 脚本**必须单例保护**；v2 遗留脚本是**隐藏的 API 消费者**（写 SQLite 但持续调 ArcticShift） | pg-schema…data-health-20260913.md:303-329 |
+| 2026-09-13 | 用仓库旧副本覆盖线上真身（pool_phase_supervisor.sh） | 需要「内容 md5 漂移检查」（ops_check §13）+ 根目录不变量 + prepush 两份副本一致 | scripts/ops/ops_check.py:1171-1177；handoff-20260915-rev2-delta.md:195-207 |
+| 2026-09-13 | 429 被当成「空结果」在判死 sub | 限流必须与「无内容」区分：429 → 整轮 break、**不写任何状态**、指数退避；唯一挡住风暴的是熔断器 | sub-catalog-capacity-pull-plan-20260911.md:375-404 |
+| 2026-09-13 | 深度遮蔽（P2 90 天 vs 本腿 7 天） | 谁先把计数顶满，谁就让另一方判定「无缺口」而跳过；口径（条数 vs 深度）必须与保留规则一致 | pg-schema…data-health-20260913.md:394-472 |
+| 2026-09-15 16:22 | PG 口令轮换致 creem 崩溃循环（NRestarts=8） | 隐藏 drop-in 会带凭据；**轮换前必须枚举 systemctl show -p EnvironmentFiles + *.service.d/*.conf** | pg-password-rotation-runbook-20260915.md:18-42 |
+| 2026-09-15 17:0x | P0：4 处内嵌旧口令（3 个 pg.conf + pool-phase.service 自身） | ⚠️ **EnvironmentFile= 在 exec 期应用、覆盖 drop-in 的 Environment=** → 这类残留**不会立刻炸、只会静默潜伏**；**判「服务为什么 active」必须读 /proc/<MainPID>/environ，不能只看 systemctl show** | handoff-20260915-rev2-delta.md:39-61 |
+| 2026-09-15 | P1 引入并修掉的回归（缺则报错 → cron/SSH 直调全空 + stdout 打碎 JSON 契约） | 「删代码兜底会暴露隐式依赖」；修法是读同一份权威真源；stdout 是数据契约 | handoff-20260915-rev2-delta.md:110-120,321-338 |
+| 2026-09-15 | C6 游标冻结 2 天（空转 56 轮） | ⚠️ 推翻「参数契约变了」：上游 422 实为 Timeout 冒充；「深游标 + 大页」触发，limit=20 即 200。修 page_limit 100→25 + DEGRADE_LADDER (10,5) 先降页再退避 | handoff-20260915-rev2-delta.md:263-299 |
+| 2026-09-15 | 分带轮转 + C6_MAX_SECONDS 的「截断必须可见」+ 逐带告警 | 判据用 last_progress_at 不用布尔 done；预算到点必须留可见 stamp（否则又是看不见的降级）；逆测通过才算修好 | handoff-20260915-rev2-delta.md:122-193 |
+| 2026-09-15 | 三个 _c2_* 脚本「先验引用，再归档或白名单」 | 不要直接删、也不要先加白名单；**去掉长期挂黄字的 _ROOT_LEGACY 概念**（几次之后大家就学会忽略它，比没有检查更糟）；归档守卫会拦着自己 | handoff-20260915-rev2-delta.md:214-231 |
+| 2026-09-15 | P3 清 /tmp（2,128 → 2 个文件；含连接串 554 → 0） | 做法「mv → 观察 → 删」，跳过被进程打开/近期改动/锁文件；删除前设健康闸门 | handoff-20260915-rev2-delta.md:233-256 |
+
+---
+
+## 3. 约定与纪律清单
+
+### 3.1 提交与写者
+- 【设计意图】**单写者**；提交前 git diff --cached --name-only 复核；**永不 git add -A**（handoff-20260915-rev2-delta.md:346-347）。
+- 【设计意图】提交信息一律用 write 工具写文件，不要用 Set-Content -Encoding utf8 —— PowerShell 5.1 会加 BOM，git log 里主题行首出现不可见字符（2026-09-12 已发生两次，第二次靠 --amend + --force-with-lease 修回）（app-ui-ux-refactor-plan-20260912.md:416-418）。
+
+### 3.2 部署
+- 【设计意图】改被 systemd/cron 执行的脚本，**一律** python scripts/deploy_python.py <repo相对路径>（LF 归一 + 目标路径映射 + 清单刷新 + 重启 + 双端 md5 自证）（handoff-20260915-rev2-delta.md:364-369）。
+- 【设计意图】LF 归一：归一化在开发机做（生成 LF 副本再传），传完必须核对 md5；双端 md5 一致才是唯一可靠判据（scripts/ops/README.md:52,63-65）。
+- 【设计意图】清单同步：改 systemd 清单里的脚本必须同次跑 check_systemd_scripts.py --update 并同次提交（handoff-20260915-rev2-delta.md:71-72）。
+- 【设计意图】站点类操作一律 deploy_site.sh（首页覆盖事故防线）——禁止手写 scp 多文件同目录（marketing/vps-deploy-verification-checklist-20260902.md:160；marketing-automation-architecture-20260901.md:219）。
+- 【设计意图】先改代码、再动文件（handoff-20260915-rev2-delta.md:231）；先部署代码再删表（pg-schema-producers-consumers-20260912.md:56,865-866）。
+- 【设计意图】部署前先断言线上模块存在预期函数（pg-schema-producers-consumers-20260912.md:929-934）。
+- 【设计意图】运维机部署走 deploy_to_ops.sh（备份 + 校验 + 渲染冒烟），不经 CI（scripts/ops/README.md:25-29,36-39）。
+
+### 3.3 删除 / 清理
+- 【设计意图】**先 grep 引用再删**；三步：①grep 引用 ②确认调度 ③确认产物性质（scripts/ops/README.md:117；knowledge-data-quality-audit-20260828.md:330）。
+- 【设计意图】清理要用**写入时的同一角色**（metrics._conn()），别用 sudo -u postgres psql（会静默失败）（session-handoff-20260915.md:127-128）。
+- 【设计意图】归档而非删除；备份带 md5 / MD5SUMS.txt 写明原因（handoff-20260915-rev2-delta.md:222）。
+- 【设计意图】删表：默认 dry-run、--apply 才动手；先 pg_dump 并逐表校验；DROP 不带 CASCADE（宁可失败也不连带删别人）；删后打印 before/after 表清单 + 关键表行数对照（pg-schema-producers-consumers-20260912.md:820-826）。
+- 【设计意图】停用功能时**同时**处理数据侧（删表或标 _deprecated_），别只注释调用点（pg-schema-producers-consumers-20260912.md:1048）。
+- 【设计意图】不替别人删工作（untracked 的 _tools/ 会话残留没有删除；若要清建议整目录归档）（handoff-20260915-rev2-delta.md:82-83）。
+
+### 3.4 运行与排障
+- 【设计意图】长任务必须后台（nohup … > log 2>&1 & 配 launcher 脚本 + python -u）（session-handoff-20260915.md:112）。
+- 【设计意图】**前台超时 ≠ 远端进程死了**：ssh 超时只切断客户端，远端进程继续跑 —— 超时后先 pgrep 确认再决定是否重启（曾因此误起第二个合并进程，两个 writer 抢锁浪费十几分钟）（session-handoff-20260915.md:110-111）。
+- 【设计意图】绝不用 pwsh 内联复杂命令：ssh "… 2>/dev/null …"、$( )、SQL 单引号嵌套都会崩（本会话崩了 3 次，其中一次连 git commit 都没执行）；一律写脚本文件 + scp + bash /tmp/x.sh；psql 查询写成 .sh 里的 heredoc（session-handoff-20260915.md:107-109）。
+- 【设计意图】重启任何服务前，先确认它没有长事务在跑（post-store-lock-incident-and-ddl-guard-20260913.md:54-56）。
+- 【设计意图】判「起不来」至少等 10–15 秒并用 journalctl 确认，别用单次 curl 下结论（uvicorn/FastAPI 约 3 秒才 bind）（handoff-20260915-rev2-delta.md:348-350）。
+- 【设计意图】探测函数兜底要判空、不要叠加（handoff-20260915-rev2-delta.md:351-353）。
+- 【设计意图】凡 stdout 会被程序当数据消费，就不得混入任何诊断信息（handoff-20260915-rev2-delta.md:338）。
+
+### 3.5 验证
+- 【设计意图】逆测 / 反证：守卫必须按「事故的真实形态」设计，并用反证证明它会失败；告警要逆测（植入假状态 → 看 alert 出现 → 复原）（app-ui-ux-refactor-plan-20260912.md:438；handoff-20260915-rev2-delta.md:106-108,192-193）。
+- 【设计意图】每个补丁都要用**黄金样例**验证它真的读到了数据（session-handoff-20260915.md:114）。
+- 【设计意图】口径必须分开报（全库「确定性口径」只覆盖 65% 的标题 vs 1,142 个「LLM 精口径」；bans 非空全库只有 990 —— 混报会把结论带偏）（session-handoff-20260915.md:118-119）。
+- 【设计意图】长输出会被截断到**尾部**，别拿它做集合判断（要判断全集就落盘到文件，或用 git grep —— 它本身就以 tracked 为界）（handoff-20260915-rev2-delta.md:359-363）。
+- 【设计意图】别用 PowerShell 管道算 md5/做 md5 比对（会加 BOM）—— 用 scripts/check_systemd_scripts.py / deploy_python.py --check-only 或 python -c 直接读字节（handoff-20260915-rev2-delta.md:370-373）。
+
+### 3.6 凭据
+- 【设计意图】索引类文档只写「在哪、谁持有、怎么用、怎么轮换」，绝不写任何密钥值（access-handoff-20260915.md:3）。
+- 【设计意图】任何查询/日志/文档不得 select 或打印 api_key 原始列，一律 left(api_key,12)||'...'（security-api-key-rotation-20260911.md:89-90）。
+- 【设计意图】轮换前必须枚举每个单元的 EnvironmentFiles **与** drop-in *.service.d/*.conf（pg-password-rotation-runbook-20260915.md:26-42）。
+- 【设计意图】「不兜底」= 不把口令写进代码，≠ 不许读真源文件（handoff-20260915-rev2-delta.md:326-329）。
+- 【设计意图】不要把 key 写进命令行（review-status-20260911.md:55）。
+
+### 3.7 系统级审视（流程纪律）
+- 【设计意图】模块/功能 review 必跑链路 4 问（输入来自谁 / 输出去哪 / 谁消费它 / 不接它数据流断在哪）—— 规则 0 是默认前置，链路上下文优先于模块细节（process/system-review-checklist.md:11,18）。
+- 【设计意图】文档内部一致性**两轮查不完** = 问题不在文档内部，而在系统层 → 强制跳出文档执行六问，不许再查第 3 轮内部细节（process/system-review-checklist.md:20）。
+- 【设计意图】审视产出三条出路，不许停在口头：落文档 / 落任务 / **落机制**（教训固化成自动检查，例：竞品价格 → competitor_pricing_check；首页覆盖 → ops_check title 级）（process/system-review-checklist.md:38-42）。
+
+---
+
+## 4. 「明确不做」清单（owner 定调，不得再问）
+
+| 项 | 说明 | 出处 |
+|---|---|---|
+| 不重写 git 历史 | filter-repo 风险大于收益；靠轮换作废即可；代价=历史里旧口令字符串仍在但已无效；**如未来要开源仓库，必须重写** | pg-password-rotation-runbook-20260915.md:155-158 |
+| 不加跨进程 API 令牌桶 | 当前靠各自退避已足够（实测 0 限流中断）；**owner 2026-09-13 决定：不加** | pg-schema…data-health-20260913.md:268-271 |
+| 不追「走完一轮」 | 上游受限下很可能长期达不到；追它等于跟上游斗，收益只是把 bands_stale_24h 数字变好看；现有姿态 = 轮转持续循环 + 只有「长期零推进」才告警，让它自愈 | handoff-20260915-rev2-delta.md:209-212 |
+| 不调大 work_mem | 查证后无收益（4MB → 9.18s，64MB → 9.69s）且内存紧（当时仅剩 415 MB free，40 连接 × 64MB 反有 OOM 风险） | pg-schema…data-health-20260913.md:296-301 |
+| 不做邮箱枚举修复 | 改中性响应会牺牲注册 UX（P1-3，UX 取舍） | review-status-20260911.md:32,86 |
+| 不做验证码哈希 | TTL 10 分钟、且 DB 本就按设计存明文 API key（BYOK）→ 收益有限 | review-status-20260911.md:34,86 |
+| 不改 API key 明文存储 | BYOK 设计取舍，保持 | review-status-20260911.md:35,86 |
+| 不做 _ROOT_LEGACY 概念 | 长期挂黄字会让人学会忽略，「比没有检查更糟」 | handoff-20260915-rev2-delta.md:224-226 |
+| 扫描规则不用 allowlist | allowlist 会随文档增长而腐化 | handoff-20260915-rev2-delta.md:96 |
+| 不做人工追溯 | 历史 5 笔 ¥0.01 实单入口已封（token 为空），对应 starter 订阅也已自然到期 | security-api-key-rotation-20260911.md:32-33 |
+
+---
+
+## 5. ⚠️ 已被推翻的旧结论（本文件范围）
+
+| 旧结论 | 现结论 | 出处 |
+|---|---|---|
+| 「4.5 小时 DELETE 是因为删除量大」 | 待删只有 8,612–9,533 行；真因是 NOT IN + WindowAgg 的执行计划灾难（代价 1,295 亿 → NOT EXISTS 71.6 万） | pg-schema-producers-consumers-20260912.md 同批 data-health-20260913.md:46-79 |
+| 「R32（2026-08-26）已修 post_store 的 DDL 问题」 | 只修了 ALTER，**漏了两条 CREATE INDEX IF NOT EXISTS** —— 正是 09-13 停产事故的直接原因 | post-store-lock-incident-and-ddl-guard-20260913.md:34-35 |
+| 「C6 停滞是参数契约变了」 | 上游 422 报文实为 Timeout（"Timeout. Maybe slow down a bit"）冒充 422；深游标 + 大页触发 | handoff-20260915-rev2-delta.md:266-276 |
+| 「09-07 两处异常均为巡检口径误报——系统实际健康」 | 真实故障：last_post_ids 脏数据崩 tick 循环，pulled=0 持续 9h | inspection-anomaly-intake-stall-20260907.md:4-6,40-53 |
+| 「pull_sub 心跳超时=巡检口径误报」 | 修正判据后确认为真实故障（到期 sub 全失败 pulled=0）；新判据用 due_n 区分合法静默与真停滞 | inspection-anomaly-intake-stall-20260907.md:79-90 |
+| 「巡检第 14 段用 _sub_catalog_c6.cursor mtime 判活」 | 分带轮转后该文件不再被写 → 3h 后必然永久误报；已改为看 sub_catalog_band_state，旧游标降级为 legacy_* | handoff-20260915-rev2-delta.md:155-159 |
+| 「secret-scan 通过 = 无明文凭据」 | 错：当时只有 3 条正则，不含 DSN / sk-；P2 已补到 4 组 | handoff-20260915-rev2-delta.md:27,85-96 |
+| 「仓库里没有明文凭据（值只在服务器 .env / ssh / cloudflared）」 | PG 口令曾在仓库 db.py:19，与线上 .env 逐字节相同（md5 b7c42279…） | handoff-20260915-rev2-delta.md:26 |
+| 「PG 明文 DSN 共 290 处」 | 实测 301 处（grep -oE 出现次数，含 untracked）；290 是 grep 截断前的下限 | handoff-20260915-rev2-delta.md:65 |
+| 「业务机 /tmp 只有 3 个文件」 | 实测 2,088 个 / 34 MB（后续 2,128 / 37 MB） | handoff-20260915-rev2-delta.md:28,237-242 |
+| 「VIBEDOLLAR_DB_MODE 已移除，应一并清理」 | 仍是 3 个生产路径读取的活开关（internal_api.py:214/416、creem_payment/subscriptions_store.py:29,53、scripts/reconcile_creem.py:51）；保留，不要清 | pg-password-rotation-runbook-20260915.md:44-57 |
+| 「运维机部署待执行 / 巡检只在业务机」 | 巡检一直部署在新加坡运维机、每小时跑 | pg-ops28-backup-20260826.md:29-36 |
+| 「REFRESH_COMMENTS_CAP=3000」 | 已改 **300**（7 天窗内最新 300 条），常量注释写明**勿调回 3000**（防回归，测试断言 cap ≤500 / 窗口 ≤7 天） | pg-schema…data-health-20260913.md:406-409 |
+| 「P2 评论缺口 = 3000 − have（条数口径）」 | 已改按 tier 分口径：deep → 深度口径（覆盖到 now − days）；非 deep → 保底 3000 但取货量改为「已存前缀 + 缺口」 | pg-schema…data-health-20260913.md:415-435 |
+| 「sshd 加固 drop-in 放 99- 即可」 | sshd_config 首次出现的值生效，被 cloud-init 的 50-cloud-init.conf 压过；改名 10- 才生效 | review-status-20260911.md:19-21 |
+| 「ops_check 报告 3 项多余运维脚本」 | 实际 15 项（两处截断藏了总数） | scripts/ops/README.md:132-136 |
+| 「content_type_restricted 是一个 code」 | ⚠️ 已撤销：实测一上线成新垃圾箱 618 条、45% 拿不出具体约束词 | session-handoff-20260915.md:77 |
+| 「三源 gates 合并已生效」 | 补丁从 rules_json 找 submit_text（实际在列上）→ 不报错的静默降级，gates 全空；靠黄金样例 fashionreps 才逮出来 | session-handoff-20260915.md:113-114；_tools/merge_rules_json.py:34-36 |
+| 「LLM 精提取结果表无版本可追溯」 | 属已知缺陷（sub_rule_llm 无版本戳）；待办：加 prompt_version + run_id（改 prompt 会新老混杂、无法按版本审计） | session-handoff-20260915.md:52,99 |
+
+---
+
+## 6. 文档未覆盖
+
+- 文档未覆盖：正式的事故台账 / on-call / SLA / 事故等级定义 —— 事故散落在各专题报告与 handoff 里，无统一编号体系。
+- 文档未覆盖：2026-09-15 之后的事故与纪律变更（本文覆盖到 2026-09-15）。
+- 文档未覆盖：guard connection pool 修复方案（A/B/C）最终是否实施（文档状态为「待审批」）。
+- ~~文档未覆盖：post_store 的 cleanup_expired 分批 DELETE 是否落地（文档为「建议」）。~~ **已核实（2026-09-15 读码）：已落地** —— `CLEANUP_BATCH=20000` + `_expired_ids` 先取 ID 再按批 DELETE，删除条件改用 `NOT EXISTS` 反连接。旧文档的「建议改分批」应视为已完成。
+- 文档未覆盖：ALTER ROLE vibedollar SET lock_timeout='5s' 是否最终采用（文档为「待 owner 定」）。
+- 文档未覆盖：sub_rule_llm 加 prompt_version / run_id、合并脚本 bans 去重口径、r/fashionreps 的 min_karma 漏抽、全库 gates 的 "stated" 清理 —— 四项均标「待办」，无完成记录。
+- 文档未覆盖：那 5 个不在 sub_catalog 的 hot sub（dogadvice / malegrooming / puppy101 / newtubers / dogs）的处置结果（文档为「待办」）。

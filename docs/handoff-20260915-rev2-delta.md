@@ -384,3 +384,32 @@
 
 备份：`backup/env_before_rotate_20260915_162212`（旧 .env）、`backup/creem_dropin_20260915_162931/`（旧 drop-in）、
 `/opt/vibedollar/backup/p0_dropins_20260915_170132/`（P0 的 4 个原始单元/drop-in）。
+
+---
+
+## E. 文档整理（2026-09-15 晚，本次会话）
+
+**动机**：`docs/` 多次迭代后口径混乱 —— 旧文档与现行结论混放，"已作废的定价""已修复的 token 不一致"仍被当权威读。
+
+**做了什么**
+1. **分类 + 归档**（`f61627e`，用 `git mv`，历史可追溯）：119 份 tracked 文档 → `docs/archive/202608/`（118）+ `docs/archive/marketing-old/`（1）。**归档而非删除**。
+2. **归纳为 8 份核心文档** `docs/core/01..08`（唯一"现行口径"来源），并新增 `docs/README.md` 作总索引。
+3. **`docs/README.md` §三 登记 11 条"已被推翻的结论"** —— 归档文档的旧结论必须在此留痕（**归档 ≠ 免责**）。
+4. **引用边界**：有 **28 份文档被代码按路径引用**（`.py`/`.sh`/`.js` 的注释/docstring）→ 移动或改名 = 断链。**动文档前先 grep 引用。**
+
+**新增纪律**
+- 核心文档**不得出现连接串形态**（`postgre` + `://`）—— 已由 prepush 第 9 项的扫描规则组 ④ 覆盖。
+- 归档文档若含被推翻的结论，**必须在 `docs/README.md` §三 登记一行**。
+- 正文写完后要**读码复核**：子代理只读文档，曾把"`cleanup_expired` 改分批"记为「建议/未落地」，实际**已落地**（`CLEANUP_BATCH=20000` + `NOT EXISTS`）—— 已更正。
+
+## F. 门禁现状更正（务必知道）
+
+- **全量 `prepush_check.py` 在本机必失败 1 项，且不是仓库问题**：第 8 项"站点生成"用 `bash -lc` 包装，
+  而本机 `bash` 解析到 **WSL**，沙箱下报 `Bash/Service/CreateInstance/E_ACCESS_DENIED`。
+  同一条命令改用原生 `python pipeline/geo_site_generator.py` **退出 0、正常产出 4 页**（已实测）。
+  → 本机能给的最强本地证据是 **`python scripts/prepush_check.py --fast` = 10/10**；
+  第 8 项只能靠 CI（真 Linux bash）或手工原生 python 覆盖。**别把全量失败误判成"自己改坏了东西"。**
+- **`site/` 会"假脏"**：跑一次生成器后 `git status` 报 `M site/robots.txt`、`M site/sitemap.xml`，
+  但 `git diff --exit-code -- site/` **返回 0**（内容其实一致，只是行尾归一后的 stat 缓存）。
+  用 `git checkout -- site/` 清掉即可，**不要当真实改动提交**。
+

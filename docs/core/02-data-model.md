@@ -1,0 +1,125 @@
+> 本文由文档整理而来，覆盖到 2026-09-15。已归档的旧文档见 `docs/archive/`。
+> 表清单由**代码 DDL 枚举**得出（非抄旧文档）；标注同上：**【实测】**=读过码/查过库，**⚠️ 已被推翻**=旧结论作废。
+
+# 02 · 数据模型
+
+## 1. 定位：自建仓库 + 库内搜索
+
+**架构定位（owner 定调）**：「外部只拉水，自建库蓄水 + 搜索」。ArcticShift 只负责**拉取**（并发 2 就 429），
+**搜索/匹配/打分全部由 PostgreSQL 承担**（in-PG FTS），服务端**零 LLM**。
+
+**服务根基 = `post_store` + `comment_store`**（owner 2026-09-13 原话：
+「我们所有服务根基是 post_store 和 comment_store 的数据健康，务必确保这一点」）。`post_store` 占全库约 **82%**。
+
+👉 **任何"省空间/清历史"的动作，先问：会不会动这两张表？**
+
+## 2. 表清单（按域，来源：代码内 `CREATE TABLE` 实测枚举）
+
+| 域 | 表 |
+|---|---|
+| **语料（根基）** | `post_store` `comment_store` `comment_fetch_log` |
+| **sub 注册表** | `sub_catalog` `sub_catalog_band_state` `sub_safety` `sub_monitor` `sub_discovery_log` `sub_feedback` `sub_reserve` `user_sub_ban` |
+| **拉取状态** | `sub_pull_state` `sub_pull_request` `pd_cursor` `source_circuit` `source_health` |
+| **产品/匹配** | `products` `product_keywords` `product_sub_list` `product_subs` `lead_pool` `scored_posts` |
+| **交付/计费** | `delivered_log` `mcp_usage` `credit_logs` `api_keys` `notification_log` |
+| **账号/注册** | `verification_codes` `feedback_trust` `scoring_feedback` |
+| **词库治理** | `kw_backup` `kw_change_log` `optimize_events` `run_log` |
+| **支付/订阅** | `subscriptions`（Creem 侧）· 钱包/额度字段在主库 |
+| **营销库（独立）** | `emails` `outreach_log` `outreach_queue` `bounce_suppress` `stop_contact` `inbound_mail` `articles` `crawl_daily` `metrics` `industries` `industry_keywords` `product_industries` `pipeline_leads` `startup_pipeline` `materials` `objection_kb` `decisions` `distributions` `social_accounts` `creation_params` `email_verifications` |
+
+> ⚠️ **营销库那一组不在主库主链路上**，与 `post_store`/`comment_store` **不同域**，别混着做容量规划。
+
+## 3. 核心表要点
+
+### 3.1 `post_store` / `comment_store`（根基）
+
+- `post_store`：帖子正文/作者/时间/sub/score/FTS 向量；`comment_store`：评论。
+- 【实测】`comment_store` 有 `matched_at` 列（`post_store.py:334-335`，默认 `''`）。
+- **正文会被清理**：交付物正文**不能**只依赖 `lead_pool.body` —— 见 §5。
+
+### 3.2 `sub_catalog`（sub 注册表）
+
+- 【实测】97,707 行（本会话实测；会话开始时 95,217）；`rules_json` 100%、`structured` 100%。
+- **全库门槛**（实测值）：`min_account_age_days 201` / `min_karma 324` /
+  `selfpromo_ratio_pct 108` / `scope 498`；
+  `min_comment_karma` 与 `negative_karma_moderated` = **0**（细则维度确定性抽不到）。
+- 精提取：1,142 个"产品实际用到的 sub"由 LLM 精提取，其余为确定性口径。
+
+### 3.3 `sub_catalog_band_state`（分带轮转状态）【本会话新增】
+
+列：`band, min_subs, max_subs, cursor, processed_total, last_progress_at, last_pass_done_at, last_pass_rows, passes, updated_at`；**8 个带**已 seed。
+
+- **每翻一页写一次** `cursor`；整带走完写 `last_pass_done_at`。
+- **切带依据是"最旧"**：`bands_stale_n()` 按 `last_progress_at` 找最久没动的带。
+- ⚠️ 这里取代了旧的 `_sub_catalog_c6.cursor` 时间戳语义 —— **别再按老文件的 mtime 判活**（本会话踩过，见 06/08）。
+
+### 3.4 `lead_pool`（候选池）
+
+- 候选条目：1 帖 = 1 条；1 评论 = 1 条（**评论作者同样算潜在客户**）。
+- `body` 是**临时副本**，会随语料清理消失 → 不可作为唯一正文来源。
+- 领取闸门 `PENDING_LOCK=50`：**只数 `claimed_by='agent'` 的 `sent@@ 行**，web-pending 不计入
+  （web 侧由 `WEB_PENDING_CAP=100` 单独约束）。
+- 未评分超 **7 天**的候选**自动过期释放**。
+
+### 3.5 `delivered_log`（交付台账）
+
+- 为补"正文随语料消失"，**新增 `body` / `post_id` 两列**；详情取正文改为**多源回退**：
+  `snapshot → lead_pool → post_store`。
+- 【实测风险】`sub_id = 0` 有 **417 行**；**465 行**交付记录正文永久丢失；
+  `outcome` 空 **862/868** → **北极星指标实际没在采集**。
+
+### 3.6 `api_keys` / `mcp_usage` / `usage_log`
+
+- 计费落在 `usage_log.leads_used`（`tool='vibe_leads'`），**首次领取**时记账。
+- 【实测风险】`usage_log` 存在**双写**，会让成本汇总**虚高**（未修）。
+
+## 4. 三种"水位线"（别混）
+
+| 水位 | 位置 | 语义 |
+|---|---|---|
+| **按 sub 的拉取水位** | `sub_pull.py::_advance_watermark(sub)` | 每个 sub 各自推进 |
+| **全局评论匹配水位** | `comment_store.matched_at`（`product_match.py:504-505`） | `only_new=True` 时只取 `matched_at=''` 的评论 |
+| **游标类** | `pd_cursor` `sub_pull_state` `sub_catalog_band_state.cursor` | 分页/断点续跑 |
+
+⚠️ **`matched_at` 是全局的、不是按产品的** —— 这直接导致**产品级偏斜**：
+评论被任一产品匹配掉，其他产品就再也看不到它。本会话实测：**152,307** 条评论中 **148,475 条未被任何产品匹配**，
+而入选的候选**只集中在 3 个 sub**（371→1,710、367→1,135、343→8）。**未修**，待定。
+
+## 5. 保留与清理
+
+- 【实测】`cleanup_expired` **已分批**：`CLEANUP_BATCH = 20000`（`post_store.py:443`），
+  先 `_expired_ids` 取 ID 再按批删，每批一个短事务（毫秒级），删除条件用 `NOT EXISTS` 反连接。
+  ⚠️ **旧文档写「建议改分批」= 已过时**，此项已完成。
+- 交付正文快照落 `delivered_log.body` —— **语料是有保质期的原料，不能当客户资产的唯一副本**。
+- 【实测缺口】**无保留策略的表**：`source_health`（约 93 万行）、`scored_posts`（约 33 万行）。
+  持续增长、无 TTL，**未处理**。
+
+## 6. ★ DDL 不变量（09-13 停摆 4.5h 的根因，**最重要的一节**）
+
+**PG 语义**：`CREATE INDEX IF NOT EXISTS` / `ALTER … IF NOT EXISTS` **先拿表锁、再判断对象是否存在**
+—— 对象**已存在也照样排队等锁**。`CREATE INDEX` → `ShareLock`；`ALTER TABLE` → `AccessExclusiveLock`。
+
+**事故链（2026-09-13）**：`post_store.init_tables@@ 里两条**无条件** `CREATE INDEX IF NOT EXISTS`
+在**每次 `_conn()`（即每请求）**都执行；当日 06:43 一条 `cleanup_expired` 的大 DELETE 持有
+`RowExclusiveLock` **4.5 小时** → 每次连接都去排队拿 ShareLock → 锁等待链堆到 **9 个 backend** →
+客户侧 `vibe_leads` 类请求**挂死 28 分钟**、`ops_check` **挂死 23 分钟**。
+
+**铁律**：
+1. **绝不在热路径写裸 `CREATE INDEX IF NOT EXISTS` / `ALTER … IF NOT EXISTS`**。
+2. 一律走守卫：`_pg_column_exists` / `_pg_index_exists` **先查** +
+   `_pg_try_ddl(lock_timeout='3s')` **后改**。
+3. ⚠️ **"R32（2026-08-26）已修 post_store 的 DDL 问题"是半对**——只修了 `ALTER`，
+   **漏了那两条 `CREATE INDEX IF NOT EXISTS`**，正是 09-13 事故的直接原因。
+4. 长事务（如大 DELETE）会让**任何** DDL 迁移拿不到锁 → 清理也要分批。
+
+## 7. 未处理的风险清单（读码/查库得出，非文档转述）
+
+| # | 风险 | 影响 |
+|---|---|---|
+| 1 | `usage_log` 双写 | 成本汇总虚高 |
+| 2 | `delivered_log.sub_id = 0`（417 行） | 归属不明 |
+| 3 | 465 行交付正文永久丢失 | 客户资产缺口 |
+| 4 | `delivered_log.outcome` 空 862/868 | **北极星指标未采集** |
+| 5 | `matched_at` 全局水位 | **产品级偏斜**（§4 实测） |
+| 6 | `source_health` / `scored_posts` 无保留 | 无限增长 |
+| 7 | 国内支付机（111.230.197.4）无系统级巡检 | 监控盲区 |

@@ -1,0 +1,285 @@
+> 本文由文档整理而来，覆盖到 2026-09-15。已归档的旧文档见 docs/archive/。
+
+# 03 产品与商业模型（vibedollar）
+
+标签约定：【设计意图】= 计划/方案文档所述；【实测现状】= 有线上实测/部署记录或对外定稿条款；⚠️ 已被推翻 = 旧结论被后续文档明确取代。
+
+## 0. 口径优先级（本文的取舍规则）
+
+1. 计费条款以 `docs/billing-spec-20260910.md`（owner 定稿 v1）为准。
+2. 对外可写口径以 `docs/mcp-service-guide.md` + `docs/public-copy-redline-checklist.md` 为准。
+3. 价格/部署真值以 `docs/starter-reprice-runbook-20260910.md`（含 2026-09-10 实测执行记录）为准。
+4. 名单内的 `docs/vibedollar-产品重构方案-v1.md`、`docs/system_design.md`、`docs/vibedollar-geo-architecture.md` 含大量**已废价格/已废定位**，引用时一律标注。
+
+---
+
+## 1. 产品是什么
+
+**一句话【实测现状】**：vibedollar 是托管在 MCP 上的 **Reddit 需求线索持续监控 API**——客户用一句话描述产品建订阅，后台持续采集+匹配 Reddit 帖/评论，客户（或其 agent）从候选池**领取条目**，用自己的 LLM 判定相关性（`docs/mcp-service-guide.md:42-43,61-69`；`docs/starter-reprice-runbook-20260910.md:120`）。
+
+- 交付形态：远程 MCP 服务 `https://mcp.vibedollar.net/mcp`（FastMCP HTTP transport）；注册两步 `vibe_register` → `vibe_verify` 拿 api_key，之后所有数据工具走请求头鉴权（`Authorization: Bearer <key>` 或 `Api-Key`）（`docs/mcp-service-guide.md:42-56,155-156`）。
+- 标准闭环：`vibe_subscribe(product)` → 后台采集匹配、候选自动积累 → `vibe_leads(subscription_id, limit)` **领取（此刻计费）** → 客户 LLM 评分 → `vibe_submit_score(scores)` → `relevant` 进交付列表（`docs/mcp-service-guide.md:61-69,122-123`）。
+- 定位原文（Creem 商品描述，2026-09-10 替换后）："Demand-discovery data for indie developers, delivered as a remote API over the Model Context Protocol (MCP) … A lead is billed when you first claim it; scoring, re-reading and exporting are free. … BYOK — relevance judging runs on your own model."（`docs/starter-reprice-runbook-20260910.md:120,125,130`）
+- 真实客户样本：订阅 **#367**（dog walking，窄垂直）与 **#371**（SaaS，热垂直）（`docs/delivery-assessment-implementation-20260910.md:47-48`）。
+- 网页自助链路（可选）：`https://vibedollar.net/account.html` 完成注册/验证/支付/充值，与 agent 链路共用同一套后端接口（`docs/mcp-service-guide.md:58-59`；`docs/vibedollar-web-selfservice-design.md:6`）。
+- GEO 内容站（vibedollar.net）定位为**获客面**（被动被 AI 引用），不是付费产品；GEO 自身的计费端点（per-page / per-site-build / per-snapshot）只见于设计稿（`docs/vibedollar-geo-architecture.md:767-773`）——是否上线**文档未覆盖**。
+
+### 1.1 已被推翻的产品定位
+
+- ⚠️ **已被推翻**：卖「知识库/案例库数据 + BYOK 零 LLM 端点」。旧表述见 `docs/vibedollar-geo-architecture.md:25-26`（D4 双形态 SKILL+MCP、D5 BYOK）、`docs/vibedollar-产品重构方案-v1.md:95,109`（`vibe_knowledge`）。**现结论**：knowledge 已独立成 vibedollar_knowledge 项目，`vibe_knowledge` 已从线上工具面移除，主站不得出现"案例库/知识库/Database of N+ products/Starter Story/483+/480+/470+"（`docs/public-copy-redline-checklist.md:71-76`）。
+- ⚠️ **已被推翻**：注册送 $1 钱包（`FREE_CREDIT_USD = 1.0`）。**现结论**：`FREE_CREDIT_USD = 0.0`，注册不送钱，改为 Welcome Credit「付 $0.01 得 $1」（`docs/vibedollar-welcome-credit-design.md:13-18,207`）。
+- ⚠️ **已被推翻**：「服务端 LLM 打分、不是 BYOK」的定案（`docs/vibedollar-产品重构方案-v1.md:36-40` #6）。**现结论**：2026-08-20 起为**纯用户评分**（用户 agent 用自己的 LLM 评分），对外**可**讲 BYOK，反而**禁写**"分析由服务端完成 / 无需你配置任何模型"（`docs/public-copy-redline-checklist.md:59-61`）。
+
+---
+
+## 2. tier / 配额表（现行口径）
+
+出处：`docs/mcp-service-guide.md:183-188`（条款原文 `docs/billing-spec-20260910.md:19-23`）
+
+| 档位 | 价格 | 月领取额度 | 每日上限 | 超出单价 | 请求限流（三桶独立，2026-09-11） |
+|---|---|---|---|---|---|
+| Free | $0 | **1,000 条/月** | 1,000 条/日 | 无（用完即停，可升级） | 读 120 · 管道 10 · 写 5 req/min |
+| Starter | **$19/mo**（中国微信 **¥99**） | **5,000 条/月** | 1,000 条/日 | **$5 / 千条**（USD 钱包）· **¥25 / 千条**（CNY 钱包） | 读 240 · 管道 20 · 写 10 |
+| Pro | **$79/mo**（中国微信 **¥399**） | **30,000 条/月** | 3,000 条/日 | **$3.50 / 千条**（USD 钱包）· **¥18 / 千条**（CNY 钱包） | 读 480 · 管道 40 · 写 20 |
+| Wallet Top-up | $1–$200（¥1–¥1000，任意次） | — | — | 支付超出月额度的领取；充 $1 = $1（USD）/ 充 ¥1 = ¥1（CNY） | — |
+
+- 计费单位 = **账号当月「首次领取」的候选条目数**（1 帖 = 1 条；1 评论 = 1 条，评论作者同样算潜在客户）（`docs/billing-spec-20260910.md:11`；`docs/mcp-service-guide.md:164`）。
+- 单次领取上限 `limit`：Free 20 / Starter 30 / Pro 50（超出按上限返回）（`docs/mcp-service-guide.md:194`）。
+- 月额度按**自然月**重置（每月 1 日 00:00 +08）（`docs/billing-spec-20260910.md:36`）。
+- 折算单价：Starter $3.80/千条 · Pro $2.63/千条；硬性定价规则 **超出单价 > 含额度折算单价**（防倒挂）（`docs/billing-spec-20260910.md:22-33`）。
+- 公平使用（条款级、不计费）：账号每日拉取/匹配上限 Free 5,000 / Starter 25,000 / Pro 50,000 条，超出顺延次日（`docs/billing-spec-20260910.md:61-65`；`docs/mcp-service-guide.md:198-199`）。
+- 面/关键词**不计费、不设额度**；技术上限：单订阅清单 ≤100 sub（`_SUB_LIST_MAX`）、参与匹配词表 帖 top-30 / 评论 top-15（`docs/billing-spec-20260910.md:38-44`）。
+- 字段：`mcp_server.TIER_LIMITS` 增 `claimed_quota` / `over_price_per_1k` / `over_price_per_1k_cny` / `daily_delivery_cap` / `daily_ingest_cap`；`delivered_scope` 退役为展示（`docs/billing-spec-20260910.md:94`）。
+- 实现落点：`vibedollar_v2/pipeline/billing.py`（`plan_claim()` / `split_charge()`，金额用"毫"整数运算规避浮点误差）（`docs/billing-implementation-20260910.md:11`）。
+
+### 2.1 已废价格（禁写）
+
+| 旧口径 | 出处 | 现结论 |
+|---|---|---|
+| Starter $39 / 800 线索，Pro $79 / 3000 | `docs/vibedollar-产品重构方案-v1.md:18,52-53`；`docs/billing-spec-20260910.md:85` | $19/5,000 与 $79/30,000 |
+| Starter $39 / 500 线索，按量 $0.05/条 | `docs/vibedollar-topup-design.md:205`；`docs/pricing-inversion-investigation.md:12-13` | 超出 $5/$3.5 每千条（`docs/billing-spec-20260910.md:87`） |
+| free 档 30 条/月 / 3 线索/月 | `docs/public-copy-redline-checklist.md:52`；`docs/vibedollar-welcome-credit-design.md:17` | Free 1,000 条/月（`docs/mcp-service-guide.md:185`） |
+| 微信 ¥136.8 / ¥568.8（USD×7.2） | `docs/starter-reprice-runbook-20260910.md:227,297-300` | 定档 ¥99 / ¥399，与汇率解耦 |
+| Starter $29（草案） | `docs/billing-spec-draft-20260910.md:103` | 未采用，定稿 $19 |
+
+- ⚠️ **已被推翻**："按相关线索付费 / 通过才计费 / candidates free / $0.05 每条 / pay-per-outcome"（`docs/billing-spec-20260910.md:80-88`；`docs/public-copy-redline-checklist.md:45,52`）。**现结论**：首领即计费，评分不计费。
+- ⚠️ **已被推翻**：`v3.1-user-scoring.md:156` 的 free 档"demo / relevant 不计配额、通过才扣配额"。**现结论**：free 也有 1,000 条/月领取额度、用完即停（`docs/mcp-service-guide.md:185`；`docs/billing-spec-20260910.md:158`）。
+
+---
+
+## 3. 双钱包与结算币种
+
+- 两个钱包：`api_keys.credit_usd`（Creem 充值，$1 = $1）与 `api_keys.credit_cny`（微信充值，¥1 = ¥1，**不再 ÷7.2**）（`docs/billing-spec-20260910.md:111-119`；`docs/wallet-split-design-20260910.md:104-111`）。
+- 结算币种字段 `api_keys.billing_currency`（`'usd' | 'cny' | ''`=自动）；工具 `vibe_set_currency(currency)`；自动规则 = 单边有钱取该币种 → 最近订阅渠道（wechat→cny / creem→usd）→ 兜底 usd；解析函数 `_settlement_currency()` / `_wallet_of()`（`docs/wallet-split-design-20260910.md:101,107`；`docs/billing-spec-20260910.md:113-115`）。
+- 超量从**结算币种对应钱包**扣；该钱包不足 → 卡量交付（只交付买得起的条数）或停止交付，条目不丢（`docs/billing-implementation-20260910.md:29`；`docs/billing-spec-20260910.md:116-117`）。
+- 流水跨币种分列：`credit_logs.currency` + `credit_logs.amount_cny`（对账/退款不被汇率绑架）（`docs/billing-spec-20260910.md:118`）。
+- 充值单次上限：**USD 200 / CNY 1000**（`internal_api.add_credit`）（`docs/wallet-split-design-20260910.md:108`）。
+- 汇率 `CNY_PER_USD = 7.2` **已不参与计价**（档位定档；钱包 ¥1=¥1），仅作历史换算常量保留（`docs/billing-spec-20260910.md:107,119`）。
+- 存量迁移【实测】：18 个账号 $146.45 → **¥1054.44**（按 7.2 折算），快照表 `api_keys_wallet_snapshot_20260911_002313`（`docs/starter-reprice-runbook-20260910.md:358`；`docs/wallet-split-design-20260910.md:102`）。
+- 真金端到端【实测，2026-09-11 02:10】：¥1 微信充值，`out_trade_no=VDdffad77e96cd8d9c650f`；`credit_cny` 0.36 → 1.36，`credit_usd` 保持 0；`credit_logs(amount_cny=1, currency=cny, provider=wechat, amount_usd=0)`（`docs/wallet-split-design-20260910.md:119-133`）。
+- 超量扣费真链路【实测，事务回滚】：pro + CNY、月额度用满、领 5 条 → `charge=0.09`（¥18/千条×5），钱包 1.36 → 1.27；额度剩 2 条、领 5 条 → 免费 2 + 超额 3、`charge=0.054`；强制 usd 结算 → `charge=0.0175`（$3.5/千条×5）。流水 `provider='wallet-claim'`、`credit_type='claim-over'`（`docs/wallet-split-design-20260910.md:145-153`）。
+
+### 3.1 已推翻/已废止
+
+- ⚠️ **已被推翻**：单一美元余额 + 微信充值按 ÷7.2 折算（`docs/wallet-split-design-20260910.md:13-24` "现状"）。**现结论**：双钱包 + ¥1=¥1。
+- ⚠️ **已被推翻**：Welcome Credit「付 $0.01（或 ¥0.01）得 $1」，每人一次、跨渠道合计一次（`docs/vibedollar-welcome-credit-design.md:13-18,158-164`）。**现结论**：**已取消**——2026-08-30 入口禁用，下单 400；Creem 侧 Welcome Credit 产品已归档（`docs/starter-reprice-runbook-20260910.md:78,247,279-282`）。
+- ⚠️ **已被推翻**：Top-up v1.0 的 5 个固定档位 `topup_5 ~ topup_100`。**现结论**：单一订单类型 `'topup'` + 自由金额（微信 ¥1~¥1000 / Creem PWYW $1~$200）（`docs/vibedollar-topup-design.md:3-7,37-52`）。
+
+---
+
+## 4. 扣费时机：首领即计费
+
+- **何时扣**：客户调用 `vibe_leads` **首次领取**条目时，服务端在交付时记账（`usage_log.leads_used`，tool=`'vibe_leads'`），先扣月含额度、后扣钱包；**可核验、不可自报**（`docs/billing-spec-20260910.md:11-12`；`docs/billing-implementation-20260910.md:13,24-29`）。
+- **按什么扣**：条数 × 档位单价；超出部分按 `over_price_per_1k`（USD）或 `over_price_per_1k_cny`（CNY）从**结算币种**钱包扣（`docs/billing-spec-20260910.md:34-35`；`docs/wallet-split-design-20260910.md:106`）。
+- **不计费**：评分回传（`vibe_submit_score`）、重复查看、导出、恢复（`vibe_recover_lead`）；同一订阅同一线索**只首次领取扣一次**，回收（判 `irrelevant`）后恢复重评不再收费（`docs/billing-spec-20260910.md:14-15`；`docs/mcp-service-guide.md:167-169`）。
+- **入库 ≠ 交付 ≠ 计费**：`ingest`（我方后台拉帖/评论 + 跑匹配）由我方承担成本、不计费；`claim`（客户从池里领走）才是计费单位；风险是客户"提货少、要货多"（配 100 个超大版只领 100 条），故设入库上限（`docs/billing-spec-20260910.md:48-59`）。
+- **每日节流**：当日领取达 `daily_delivery_cap` → 返回"今日额度已满，剩余条目已保留，明日 00:00 继续"，不丢货（`docs/billing-spec-20260910.md:74`；`docs/billing-implementation-20260910.md:14`）。
+- **记账可视化**：`vibe_leads` 每次返回 `billing` 块 `{claimed_batch, free_items, billable_items, charge_usd, claimed_this_month, claimed_quota, over_price_per_1k, daily_used, daily_cap, wallet_usd}`（`docs/mcp-service-guide.md:173-179`）。
+- 用量视图 `vibe_balance`：`billing_model="claimed_items_v1"` + `claim_quota{month_used, month_limit, currency, over_price_per_1k, overage_items, daily_used, daily_cap, wallet, wallet_usd, policy}`；旧 `quota`（delivered）保留兼容（`docs/billing-implementation-20260910.md:17`；`docs/mcp-service-guide.md:55-57`）。
+- **实测解耦证明**：领 3 条 → 把这 3 条评分（irrelevant）→ 再查 `vibe_balance`：`month_used` 仍 3、钱包仍 0.05、`delivered_month` 增加 → **评分不再计费**（`docs/billing-implementation-20260910.md:84`）。
+- 事务/精度：`pipeline/billing.py` 用"毫美元/毫元"整数运算（USD 用 mills、CNY 用 1/1000 元）（`docs/wallet-split-design-20260910.md:77`）。
+- 语义不变量：`credit_*` 只由充值/对账改动、**不随领取实时扣**（2026-09-10 计费定稿后）（`docs/pg-schema-producers-consumers-20260912.md:190`）。
+
+### 4.1 计费相关的已推翻项与已知缺陷
+
+- ⚠️ **已被推翻**：计费点挂在 `vibe_submit_score`（verdict=relevant 才扣配额/钱包，超额 $0.05/条）（`docs/billing-spec-20260910.md:86-87`；`docs/billing-implementation-20260910.md:15`）。**现结论**：计费点移到 `vibe_leads` 领取；`vibe_submit_score` 只写 `scoring_feedback` / `delivered_log`（纯反馈）。
+- ⚠️ **已被推翻**：`PENDING_LOCK = 10`（`docs/billing-implementation-20260910.md:16`）。**现结论**：50。
+- 【实测现状 · 已知 bug】`usage_log` 超量双写：overquota 分支 `_charge()` 写一行后 `_log_usage()` 又写一行 → `SUM(usage_log.cost_usd)` 虚增 2 倍（生产库同秒两条 1.5），钱包只扣一次；导致财务对账失真（`docs/review-core.md:20,46`；`docs/review-ops.md:106-108`）。
+- 【实测现状 · 审计缺口】15/18 个 key 的 `credit_usd` 与流水 diff≠0：13 个 pre-v1.3 key 的初始 $1 无 `credit_logs` 流水（建议回填 `credit_type='legacy_free'`），至今未做（`docs/review-ops.md:59-62,125-126`；`docs/review-status-20260911.md:56`）。
+- 【设计意图未落地】公平使用的 `daily_ingest_cap` **只落参数、未强制**（第 2 阶段未做），其取值"starter 25,000 / pro 50,000 条/日"仍标待确认（`docs/billing-implementation-20260910.md:59-60`；`docs/billing-spec-20260910.md:124-127`）。
+- 【设计意图未落地】"7 天未评分条目的回收策略"现无（`docs/billing-implementation-20260910.md:65`）。
+
+---
+
+## 5. 「交付（delivered）」的两套语义
+
+⚠️ **文档间存在冲突，无单一权威定义**；下文把两套语义分列，不合并。
+
+### 5.1 语义 A：计费/额度口径 = 领取（claim）
+
+- 服务端在 `vibe_leads` **交付时**记账；"交付上限" `daily_delivery_cap` 指的也是**领取条数**（Free/Starter 1,000、Pro 3,000 条/日）（`docs/billing-spec-20260910.md:11-12,22-23,88`；`docs/mcp-service-guide.md:170`）。
+- 超出顺延次日、不丢货；降级档位时超出新档的**未领取条目**保留 30 天；取消订阅后**已交付条目**保留可导出（`docs/billing-spec-20260910.md:74,77-78`）。
+
+### 5.2 语义 B：数据模型口径 = 评分 relevant 后的 delivered_log
+
+- `vibe_submit_score` 判定 `relevant` → `lead_pool.status='delivered'` + 写 `delivered_log`；`irrelevant` → `rejected`（`docs/app-data-ui-refactor-design-20260911.md:145,448,486`）。
+- 读面：`vibe_delivered`（列表，字段只有 id/url/title/subreddit/delivered_at/outcome，**不带 body**）、`vibe_get_delivered(lead_id)`（详情，按需取正文）、`vibe_mark_leads(lead_ids, outcome)`（写 `delivered_log.outcome/marked_at`）、`vibe_export_leads(status="delivered")`（`docs/mcp-service-guide.md:127-129,131`；`docs/delivered-detail-id-mismatch-20260912.md:44-45`）。
+- **id 空间不变量**【实测】：`lead_pool.id` 1 ~ 4,201,839；`delivered_log.id` 10 ~ 3,459；`vibe_get_delivered` / `vibe_mark_leads` 收的是 **`delivered_log.id`**；`vibe_export_leads` 返回的却是 **lead id**（历史遗留，未修）（`docs/delivered-detail-id-mismatch-20260912.md:10-16,145-147`）。
+- ⚠️ **已被推翻**：交付物正文"住在" `lead_pool.body`（临时副本，会随语料清理消失）。**现结论**：`delivered_log` 新增 `body` / `post_id` 两列，详情取正文改**多源回退**（snapshot → lead_pool → post_store → comment_store，返回 `body_src`），`post_store.cleanup_expired` 两条 DELETE 加 `AND post_id NOT IN (SELECT post_id FROM delivered_log …)` 豁免已交付帖（`docs/delivered-detail-id-mismatch-20260912.md:99-123`）。
+- 【实测现状 · 残留】**868 条交付行中 465 条正文彻底缺失**（语料已过期，只能重抓或永久标"未存档"）；owner 账号 188 条；`delivered_log.sub_id = 0` 的 417 行在"按订阅"视图里不出现（`docs/delivered-detail-id-mismatch-20260912.md:86-97,140-144`）。
+- ⚠️ **已被推翻**：「交付物正文取不到 = 显示（无正文）」。**现结论**：显式显示"正文没取到（记录未命中或网络失败）" + "同步后重试"（`docs/delivered-detail-id-mismatch-20260912.md:57-59`）。
+
+### 5.3 明确算 / 不算「交付」
+
+| 动作 | 是否计费 | 是否算语义 A 交付 | 出处 |
+|---|---|---|---|
+| `vibe_leads` 领取 | **是** | 是 | `docs/mcp-service-guide.md:122,168` |
+| `vibe_submit_score` 评分回传 | 否 | 是（→ 语义 B 的 delivered_log） | `docs/billing-spec-20260910.md:14-15` |
+| 重复查看 / 导出 / `vibe_recover_lead` 恢复 | 否 | 否 | `docs/billing-spec-20260910.md:14`；`docs/mcp-service-guide.md:153,169` |
+| 后台 ingest（拉取+匹配） | 否（我方成本） | 否 | `docs/billing-spec-20260910.md:50-56` |
+| monitor 预沉淀线索 | 否（不入客户配额，归全局候选池） | 否 | `docs/vibedollar-产品重构方案-v1.md:208-211`【设计意图】 |
+
+---
+
+## 6. 闸门 `PENDING_LOCK = 50` 与它的刻意副作用
+
+- **机制**【实测现状】：已领未评分（`lead_pool.status='sent'`）累计 ≥ `PENDING_LOCK` 时，`vibe_leads` 返回 `source_status:"locked"` + pending 列表（含 id/正文），**锁下一批**；把 pending 评完即解锁（`docs/app-data-ui-refactor-design-20260911.md:121,131`；`docs/mcp-service-guide.md:81-83,270-271`）。
+- 常量值：`PENDING_LOCK = 50`（从 10 提高）（`docs/billing-implementation-20260910.md:16`）。
+- 归属维度：闸门**只数 `claimed_by='agent'`** 的 `sent` 行，web-pending 不计入（web 侧由 `WEB_PENDING_CAP=100` 单独约束）（`docs/sub-catalog-capacity-pull-plan-20260911.md:865-877`；`docs/pg-schema-producers-consumers-20260912.md:630`）。
+- 过期兜底：未评分超过 **7 天**的候选自动过期释放（`docs/mcp-service-guide.md:83`）。
+- **共享不变量**：app 人工端与 agent 端**共用同一把服务端闸门与同一份额度**；"谁先领谁评"；一端囤到 50 条，另一端拿不到新货、只会拿到"待评分"清单（`docs/app-data-ui-refactor-design-20260911.md:110,163,470`）。
+
+### 6.1 刻意副作用清单（设计上就要这样）
+
+1. **未评分 → 锁后续领取**（防白嫖/防囤积）。这是**有意**的产品行为，且被允许对外表述为"先处理再取下一批"、"未评分累积到 50 条暂停领取"（`docs/public-copy-redline-checklist.md:43,46`）。
+2. **Free 档日上限 = 月额度 = 1,000 是有意的**：额度可当天用尽 → 尽早产生升级动力，同时 1,000 条候选 ≈ 200–350 条相关（实测相关率 17–35%）保证 free 有有效产出（`docs/billing-spec-20260910.md:21,162-163`）。
+3. **超出单价刻意高于含额度折算单价**（starter $3.80→$5；pro $2.63→$3.5；CNY ¥19.8→¥25、¥13.3→¥18）：否则客户会故意买小档走超额、升级激励失效。升级算例：starter 当月领 60,000 条 = $19+55×$5 = **$294**；换 pro = $79+30×$3.5 = **$184** → 应升级（`docs/billing-spec-20260910.md:25-31`；`docs/wallet-split-design-20260910.md:46-49`）。
+4. **每日硬上限 + 顺延次日不丢货**（Free/Starter 1,000、Pro 3,000 条/日）（`docs/billing-spec-20260910.md:74,88`）。
+5. **钱包不足即卡量/停交付**，条目不丢、提示 `Insufficient credit — please top up`（`docs/billing-implementation-20260910.md:29`；`docs/mcp-service-guide.md:196-197`）。
+6. **降级到期生效**，超出新档的未领取条目保留 30 天（`docs/billing-spec-20260910.md:77`）。
+7. **不按用量诱导**：监控多少 sub / 用多少词由客户决定，不按监控面收费；pro 30,000/月**维持不改**，即使实测窄垂直用不完（`gap_reason=supply_ceiling`）也不借机下调额度换超额收入（`docs/billing-spec-20260910.md:129-135,200-201`）。
+8. **Welcome Credit 的 $0.01→$1 是 100 倍杠杆**，因此**刻意限每人一次**（跨渠道合计）——文档明写原风险"不限则 $0.01→$1 100 倍杠杆囤额度"（`docs/vibedollar-welcome-credit-design.md:647`）。该产品现已取消（见 §3.1）。
+9. **超量套利止血的硬顶**：`OVERQUOTA_MAX_RESULTS = 5`、单次线索上限 30（5 帖 + 5×5 评论）；目标是"单次成本封顶可控 + 文档可承诺"，**不**追求对齐订阅单价（`docs/vibedollar-topup-design.md:174-176,208`）。
+10. **限额与免费额不发流水**导致审计缺口是已知代价（见 §4.1）。
+
+### 6.2 闸门相关的已知失效
+
+- 【事故】160 条 claim 后全部变 `sent` → `vibe_leads` 闸门锁死、订阅停摆，用户以为产品坏了/服务故障 → 弃用；报告结论："闸门锁死是最糟体验"（`docs/usage-pitfalls-report-20260830.md:23,35,47`）。
+- 【缺口】闸门**可被自动评分绕过**：drain 类脚本用 judge() 自动提交评分即可持续解锁、**领完全池**（555 条全量实证）（`docs/sub138-comprehensive-fix-plan-20260828.md:91-97`）。
+- 【坑】闸门满（50）时曾对 web 端同扣 → app 点领取返回 0 条、文案只说"暂无可领取的候选"（真实原因是 agent 闸门，**文案误导**）；后改为只约束 agent（`docs/app-data-ui-refactor-design-20260911.md:569-572`；`docs/sub-catalog-capacity-pull-plan-20260911.md:865-877`）。
+- 【事故】老缓存 JS 领取不带 `source` → 记成 agent-pending，条目"掉进人对面看不见的地方"（owner 报障"昨天领的帖子不显示"）（`docs/app-data-ui-refactor-design-20260911.md:572,622-623`）。
+
+---
+
+## 7. 支付三渠道与 webhook 要点
+
+### 7.1 角色
+
+| 渠道 | 角色 / 覆盖 | 出处 |
+|---|---|---|
+| **微信支付**（国内） | 国内 CNY；Native 统一下单 → `code_url` 二维码；`subscriptions.provider='wechat'`；域名 `pay.keyievolution.fun`（粤ICP备2026061557号-1），`notify_url=https://pay.keyievolution.fun/api/pay/notify` | `docs/vibedollar-payment-gateway-design.md:17,33-42,55,70,202-204` |
+| **Creem**（境外 MoR） | 海外 USD 卡；MoR 承担税/合规/发票/退款；提现：支付宝 CNY（单次 ≤5 万）+ USDC via Polygon（2%）；服务 `creem_payment`（127.0.0.1:8780，Cloudflare 隧道 `mcp.vibedollar.net/creem/*`）；`provider='creem'` | `docs/vibedollar-creem-payment-design.md:19,42,60,63,74,95` |
+| **Lemon Squeezy** | ⚠️ **从未上线**（纯设计稿）。Creem 方案"架构骨架 100% 沿用 LS 方案，仅替换平台差异" | `docs/vibedollar-creem-payment-design.md:7,26,44,623` |
+
+- ⚠️ **已被推翻**：`internal_api` provider 白名单 `{wechat, lemon_squeezy}`。**现结论**：`ALLOWED_PROVIDERS = frozenset({"wechat", "creem"})`，因 LS 未上线**无需存量迁移**（`docs/vibedollar-creem-payment-design.md:44,358,623`）。
+- 入口链路【实测】：官网 `account.html` → `POST https://mcp.vibedollar.net/pay/native` → 境外 `creem_payment`(8780) **反代** `WECHAT_PAY_BASE_URL=https://pay.keyievolution.fun` → 国内 `vibedollar-pay`(8100) → 微信。**金额由国内网关决定**（`docs/starter-reprice-runbook-20260910.md:27-29`）。
+- 置 tier 唯一收敛点：`internal_api.py` `POST /internal/set_tier`（`ALLOWED_TIERS={starter,pro}`，**无 free**）；降级（置 free）**不走 internal_api**，由 `scripts/reconcile_creem.py` 直连 DB（`docs/vibedollar-creem-payment-design.md:77,357-368,570`）。
+- 加额度唯一收敛点：`internal_api.py` `POST /internal/add_credit`（充值 `credit_type=""`、限次福利 `credit_type="welcome_credit"`）（`docs/vibedollar-topup-design.md:239-240,448`）。
+
+### 7.2 webhook 要点
+
+- **微信**：验签（微信支付公钥 pub_key.pem，签名串 `timestamp\nnonce\nbody\n`）→ AES-256-GCM 解密 `resource` → 校验 `mchid/appid` + **金额 `total_cents == order.amount_cents`** → 幂等门闩 `NOTPAY→SUCCESS(claimed)` → 调 internal → 订单 `tier_applied=1` → 应答 `{"code":"SUCCESS"}`；失败返回非 2xx 让微信重试（默认 24h 内退避）（`docs/vibedollar-payment-gateway-design.md:206-217,320-328`；`docs/vibedollar-welcome-credit-design.md:542-553`）。
+- **Creem**：header `creem-signature` = **HMAC-SHA256(secret, raw_body)**，**无时间戳拼接**（与 LS 的 `X-Signature: t=…,v1=…` 不同）→ 必须取 `raw = await request.body()` 验签，**严禁用已解析 JSON 验签** → 解析 `object.metadata{api_key, plan}` 分流（`docs/vibedollar-creem-payment-design.md:31,304,322-342`）。
+- Creem 事件集 **13 类**：`checkout.completed` / `subscription.active·paid·canceled·scheduled_cancel·past_due·unpaid·expired·update·trialing·paused` / `refund.created` / `dispute.created`；未处理事件只记录 `summary='unhandled'` 并回 200（防重试风暴）（`docs/vibedollar-creem-payment-design.md:33,104-110,385-404`）。
+- 首单**双事件**（`checkout.completed` + `subscription.active`）靠 `provider_sub_id` 幂等；`provider_sub_id` = **Creem subscription id**（非 checkout id / 事件 id），续费才能幂等顺延 `period_end`（`docs/vibedollar-creem-payment-design.md:34,45,567`）。
+- 状态类事件**只标状态、不实时降级**：`scheduled_cancel/canceled` → `status='cancelled'` 保留 period_end；`past_due/unpaid` 保留 tier；`refund.created/dispute.created` **只告警不降级**（dispute 告警级别最高）；降级统一由每日 reconcile 执行（`docs/vibedollar-creem-payment-design.md:36-38,77,392-401`）。
+- 重试与错误语义：Creem 非 200 → **30s→1m→5m→1h 渐进退避**；`duplicate=true`（幂等 `idempotent` / 限次 `already_used`）一律视为成功 `ok=true`，绝不触发渠道重试——否则告警风暴（`docs/vibedollar-creem-payment-design.md:40`；`docs/vibedollar-welcome-credit-design.md:636`）。
+- 错误码语义（两渠道 + internal 对齐）：200=成功，400=业务错误不重试，401=验签/鉴权失败不重试，404=`api_key not found` → 告警 + 人工核查退款 + 终止重试，500=可重试（`docs/vibedollar-creem-payment-design.md:569`；`docs/vibedollar-welcome-credit-design.md:636`）。
+- 幂等两把独立键（`credit_logs`）：`UNIQUE(provider, provider_sub_id)` 防"同支付单重复回调加两次钱"；`UNIQUE(api_key, credit_type)` 防"跨单/跨渠道多次购买"。事务铁律：`INSERT credit_logs` + 限次检查 + `UPDATE api_keys` 必须在同一 `BEGIN IMMEDIATE` 事务；`UPDATE` 0 行必须 ROLLBACK；限次命中同样必须 ROLLBACK（"未加钱就不留流水"）（`docs/vibedollar-welcome-credit-design.md:176-201,631-633`）。
+- `orders.tier` 列**复用承载订单类型**（`starter/pro/welcome_credit/topup`），零迁移；`tier_applied` 列名保留、语义扩展为"业务动作已执行"（`docs/vibedollar-topup-design.md:449`；`docs/vibedollar-welcome-credit-design.md:634`）。
+- Creem 状态事件对 onetime（`welcome_credit` / `topup`）一律跳过（`_is_onetime` 泛化）（`docs/vibedollar-topup-design.md:230,450`）。
+- Cloudflare 侧：Creem **无 IP 白名单**，必须禁用 Bot Fight Mode 或为 `/creem/webhook` 配 WAF skip rule，否则 webhook 被边缘拦截（`docs/vibedollar-creem-payment-design.md:81,98-102,574`）。
+
+### 7.3 支付相关的已推翻/已知问题
+
+- ⚠️ **已被推翻**：`GET /creem/checkout` 明文 `api_key` 直链。**现结论**：该端点**已下线 → 405**；一律用 `POST /creem/checkout`（body 传 key）。原因：生产已泄漏 7 条（journalctl 记录完整 key）（`docs/vibedollar-web-selfservice-design.md:16,49,350`；`docs/review-pay.md:116-124`）。
+- 【实测事故】`VIBEDOLLAR_INTERNAL_TOKEN` 三处 md5 各不相同 → 重启后新支付/回调**必然 401**（"下一次支付即爆"）（`docs/review-ops.md:95-99`）。
+- 【实测事故】`PAY_TEST_TOKEN` 生产非空（32 字符），且存在 1 笔 ¥0.01 买断 starter 的 SUCCESS 订单（`deploy-verify2`，`tier_applied=1`）（`docs/review-ops.md:101-104`）。
+- 【缺口 P1-5】`api_keys.tier` 单值被多渠道无条件覆盖：微信买 pro 后再在 Creem 买 starter → tier 被降为 starter，但 pro 仍在扣费；建议"只升不降"或由 reconcile 到期降级（`docs/review-pay.md:105-112`）。
+- 【缺口】`add_credit` 当时**无业务金额上限**（建议 ≤200 USD）（`docs/review-pay.md:100-101`）；回调**不校验时间戳新鲜度**（`docs/review-pay.md:132`）；轮询路径 `mark_paid(out_trade_no, "")` 空 transaction_id 且 `query_order` 不核对金额（`docs/review-pay.md:134`）。
+- 【对账缺口】微信侧回调原文**只有 stdout 日志、无结构化事件表**；退款/拒付**无处理、无留痕**；时间戳用本地时间非 UTC。Creem 侧 `creem_events.db.payload` 全量留痕（但含完整 api_key 明文落库）（`docs/review-pay.md:137,141,169-171`）。
+- 【实测偏差】站点长期写 $39/$79，Creem 实收 **$39.99/$79.99**，2026-09-10 才一并对齐为 $19.00/$79.00（`docs/starter-reprice-runbook-20260910.md:11,80-81`）。
+
+### 7.4 对账（reconcile）机制
+
+- `scripts/reconcile_creem.py`：每日扫描 `provider='creem' AND period_end < now` 的订阅 → `api_keys.tier='free'` + `subscriptions.status='expired'`；cron 在 `0 3 * * *` 清单（`docs/vibedollar-creem-payment-design.md:168,500-504,573`）。
+- **坑**【实测】：该 cron 默认走 SQLite，连生产库必失败（`no such table: subscriptions`）→ 必须显式 `VIBEDOLLAR_DB_MODE=postgres` 并加载 `/opt/vibedollar/.env`；已改并手工跑通（`expired_count: 0`）（`docs/review-status-20260911.md:16`）。
+- `scripts/reconcile_orders.py`（微信卡单补偿）：扫 `status='SUCCESS' and tier_applied=0` 超时订单自动重试/告警；国内此前**只在文档写了 cron、并未挂**，2026-09-11 才挂上（每 5 分钟，`scanned:0 / exit 0`）（`docs/review-pay.md:64`；`docs/review-status-20260911.md:15,68`）。
+- 流水串联：订单（`payment/payments.db.orders` / `creem_payment/creem_events.db`）→ 入账 `credit_logs` → 消费 `usage_log`（`docs/review-pay.md:162-168`）。
+- Creem 可选增强：用 `GET /v1/subscriptions` 与本地 `subscriptions` 交叉核对（文档列为可选、未做）（`docs/vibedollar-creem-payment-design.md:573,605`）。
+
+---
+
+## 8. 达标线 / 交付评估投影口径
+
+- **承诺线语义定稿**：**只做累计核算，不是每日门槛**——因首日存量爆发（实测 246 → 次日 ~30）用"`pooled_today < line`"判 gap 会永远误判（`docs/delivery-assessment-design-20260910.md:7`；`docs/agent-run-simulation-20260907.md:55,180`；`docs/frontend-agent-refactor-design-20260907.md:16,175-178`）。
+- 旧口径（delivered 配额时代）字段：`quota = TIER_LIMITS[tier]["delivered_scope"]`（starter 800/mo、pro 3000/mo）；`line = 2 × (quota // 30)`（pro 200/天，入池供给线）；交付目标 = `quota / 30`（pro 100/天）；`commitment_remaining = quota − delivered_month`（`docs/delivery-assessment-design-20260910.md:67-74`；`docs/delivery-assessment-367-worked-example-20260910.md:13-16`）。
+- ⚠️ **已被推翻**：`commitment` 锚 `quota`（delivered 配额）。**现结论**：`commitment_remaining = 月含领取额度 − 已领取`（计费口径对齐），`commitment` 改为"当前面 + 节流下的可交付预期"，与额度并列展示（`docs/billing-implementation-20260910.md:94`；`docs/billing-spec-20260910.md:100,120`）。
+- 展示面：扩展 `vibe_sub_health`（不新增工具），**始终并存**返回承诺口径与现实投影（评估）；缺口时给归因、不撤承诺（`docs/delivery-assessment-design-20260910.md:36-45`）。
+- 投影公式【实测实现】：`月预期交付 = 存量清面 + 增量预期 × 本月剩余天数`；`存量清面 = backlog_stock × pass_rate`；`increment_per_day = supply_per_day × pass_rate`；`supply_per_day = 近 7d 新建候选 ÷ 7`；`pass_rate = delivered ÷ (delivered + rejected)`（近 7d；已评分 <5 条回落全量）；`days_left_month` 不含今天（`docs/delivery-assessment-implementation-20260910.md:17-25,69`）。
+- 字段规格：`assessment.status`（`committed_ok/shortfall/unavailable`）、`basis`（`rolling`）、`backlog_stock`、`backlog_pass_rate`、`backlog_sweep`、`supply_per_day`、`increment_per_day`、`days_left_month`、`increment_projection`、`projected_month`、`commitment_remaining`、`gap`、`gap_reason`、`assessed_at`（`docs/delivery-assessment-implementation-20260910.md:28-37`）。
+- `gap_reason` 判定顺序：`collecting`（采集断）→ `no_data`（无评分样本）→ `word_face`（通过率 <15%）→ `supply_ceiling`（供给予 < 入池线）→ `capacity`（供给够、瓶颈在配额/评分侧）→ `ok`（`docs/billing-implementation-20260910.md:95-97`；`docs/delivery-assessment-implementation-20260910.md:39-41`）。
+- 核验口径原文（给客户的问法）："当前搜索面能不能填满这个账号的月领取额度？"，口径与计费单位一致 = **候选条目**（`docs/mcp-service-guide.md:239-246`）。
+- 【实测 #367（dog，窄）】`status=shortfall` · `gap_reason=supply_ceiling` · `backlog_stock 1084` · 通过率 0.284 · 清面 308 · 供给 188.0/天 · 增量 53.5/天 · 投影 1378 · 剩余 2934 · **gap −1556**（`docs/delivery-assessment-implementation-20260910.md:85`）。
+- 【实测 #371（SaaS，热）】`status=committed_ok` · 存量 8665 · 通过率 0.2 · 清面 1733 · 供给 1242.1/天 · 投影 6701 · 剩余 2994 · **gap +3707**（`docs/delivery-assessment-implementation-20260910.md:86`）。
+- 【实测业务含义】pro 的"100 条/天"对 dog 类窄垂直**不可承诺**：干净配置（5 从业者 sub + 15 从业者侧评论词）实测 173.4 候选/天 × 34% 相关率 ≈ **59/天**（=承诺的 59%），且扩面/词面两侧杠杆均已封顶（`docs/delivery-assessment-367-worked-example-20260910.md:18-24,48-60`）。
+- 【实测】30,000 条/月 ≈ 需日均 1,500 条供给：dog 5-sub 面 188/天**填不满**（`supply_ceiling`）；SaaS 12-sub 面 1,242/天 ≈ 33.5k/月**刚好填满**；即"30,000/月"约等于 12–15 个 SaaS 量级 sub 的月产出（`docs/billing-implementation-20260910.md:102-106`）。
+- 【已知局限，如实记录】`supply_per_day` 用 `lead_pool.created_at` 统计，**首拉 7d backlog 波会放大它**（#371 的 8,695 条一次性入池 → 1,242/天），需滚动一轮后收敛；`days_left_month` 不含今天，月末当天为 0；评估**不落库**，每次实时算（`docs/delivery-assessment-implementation-20260910.md:65-73`）。
+- 【已知误导】订阅创建时立即触发的 `_v3_immediate` 运行只 print 不写 `run_log` → #371 的 8,695 大波在轮次日志里显示 `pooled=0`（易误判"没匹配到"）；已补写（`trigger=subscribe`）（`docs/delivery-assessment-implementation-20260910.md:94-95`；`docs/billing-spec-20260910.md:122`）。
+
+---
+
+## 9. 对外文案红线（可说 / 禁写）
+
+权威清单：`docs/public-copy-redline-checklist.md`；本文件属对外可见文档，改动前须过该清单（`docs/mcp-service-guide.md:311-317`）。
+
+### 9.1 可说（允许）
+
+- 结果描述（"分析 Reddit 内容找客户"、"线索自动积累"）、公开术语（已交付/线索/订阅）（`docs/public-copy-redline-checklist.md:21`）。
+- "线索在**首次领取**时计费"；档位与单价（Free 1,000/月 · Starter $19 含 5,000、超出 $5/千条 · Pro $79 含 30,000、超出 $3.50/千条）；每日上限（Free/Starter 1,000、Pro 3,000）与"超出顺延次日不丢货"；"评分 / 重复查看 / 导出免费"；钱包 $1–$200；条款级公平使用上限（free 5k / starter 25k / pro 50k 条/日，**仅限 terms.html 这类条款位置**，不写进首页卖点）（`docs/public-copy-redline-checklist.md:51`）。
+- 允许的对外行为字段：`locked` / `pending` / `source_status`、系统参考分（`score`）、"7 天自动过期释放"、"领取后需评完才解锁下一批"、"未评分累积到 50 条暂停领取"（用户规则 = 可公开）（`docs/public-copy-redline-checklist.md:46`）。
+
+### 9.2 禁写（旧口径，已失效）
+
+"按相关线索付费" / "pay-per-outcome" / "通过才计费" / "候选免费" / "$0.05 每条" / "Starter $39" / "800 条/月" / "免费 30 条/月"（`docs/public-copy-redline-checklist.md:52`）。
+
+### 9.3 禁写（内部实现）
+
+- 计量表名（`usage_log`、`leads_used`）、顺延实现手法（改写 `created_at` 到次日 00:00）、常量名 `PENDING_LOCK=50`、超量判定与钱包扣费代码路径（`docs/public-copy-redline-checklist.md:53`）。
+- 内部状态词 `sent` / `expired` / `new`；"候选池 / 池中剩余 / 评分处理"；"批次闸门 / 闸门 / grace"（对外改说"先处理再取下一批"）；`scoring_feedback` / `feedback_trust` / `sys_verdict` / 一致率 / 抽检（`docs/public-copy-redline-checklist.md:41-45`）。
+- 方法论词：扩词 / 关键词扩展 / keyword research / 翻译成 / 客户的语言 / 方法保密 / 内部环节 / signal / lexicon / 词库 / 信号词 / 阈值（20/60/5/2 等）/ 产品词-痛点表达对照示例（`docs/public-copy-redline-checklist.md:31-36`）。
+- 基础设施：Cloudflare / 隧道 / tunnel / 托管节点 / VPS IP / 端口号（8769/8770 等）/ 服务状态反馈行 / 内部日志格式（`docs/public-copy-redline-checklist.md:64-68`）。
+- 案例库相关：案例库 / 知识库 / Database of N+ products / indie hacker products / founder interviews / case-study / Starter Story / `vibe_knowledge` / 483+ / 480+ / 470+（`docs/public-copy-redline-checklist.md:71-76`）。
+- 密钥与实现：API key / 密钥 / provider key；`mcp_server.py` / 计费逻辑 / 配额内部实现（`docs/public-copy-redline-checklist.md:80-82`）。
+- ⚠️ **方向反转**：`BYOK` / `Bring Your Own Key` **不再是禁词**；**反而禁写**"相关性/需求分析服务端完成 / 无需你配置任何模型"（与纯用户评分模式矛盾、误导用户）（`docs/public-copy-redline-checklist.md:59-61`）。
+- 部署提示：`mcp-service-guide.md` 附录要求不得使用"Starter $39"等旧价目（`docs/mcp-service-guide.md:311-317`）。
+- 文案红线补充（Creem 商品描述）：不再提案例库数量（470+/480+ 禁写）、不再提 knowledge/cases 工具、不再用 "over-quota per call / pay-per-outcome" 措辞；"no LLM dependency" 已改为 "relevance judging runs on your own model"（只陈述客户侧事实）（`docs/starter-reprice-runbook-20260910.md:133-137`）。
+
+### 9.4 已修的两处不实文案【实测】
+
+1. 把 `over_price=0` 无条件当单价印出（与紧邻表格 `no overage` 自相矛盾，暗示"超出还能 0 元继续领"）→ 改为按档位分支，无超量时明说"额度用尽即暂停至次月、不产生费用"；并给 "Charge overage in" 加注"免费档该设置仅在付费档生效"（`docs/billing-spec-20260910.md:165-169`）。
+2. "Upgrade to unlock more leads, **full detail views**, and higher rate limits." 属**不实付费承诺**（代码里没有任何按档位限制明细查看的逻辑）→ 改为只讲额度与限流，并声明"评分、重看、导出在每个档位都免费"（`docs/billing-spec-20260910.md:170`）。
+
+---
+
+## 10. 文档未覆盖（不推测）
+
+- 获客指标（CAC / 渠道转化 / 注册→付费转化率）与收入指标（MRR / ARR / churn / 留存 / 续费率）：所读文档**无任何定义或实测数字**。
+- SLA / 赔偿条款 / 退款政策文本：只见"取消后档位保留到当期结束"与"已交付条目保留可导出"，**无 SLA 条款**。
+- 「交付（delivered）」**没有单一权威定义文档**：计费口径（领取）与数据模型口径（评分 relevant 后的 `delivered_log`）并存，冲突未在文档层面收敛（本文 §5 只做分列，不做合并）。
+- 空结果率的采集实现：明确标注"待新增"，当前 `count=0` 无法区分"池耗尽空"与"真无结果空"（`docs/vibedollar-产品重构方案-v1.md:72`）。
+- 北极星指标"有效线索率"依赖新增工具 `vibe_mark_leads`、"回访率"依赖 `vibe_get_delivered(id)` 详情级埋点——均为**设计意图**，未见指标口径的实测数据（`docs/vibedollar-产品重构方案-v1.md:67-76`）。
+- 公平使用每日入库上限的最终定稿值（文中仍标"待确认"）（`docs/billing-spec-20260910.md:124-127`）。
+- 跨渠道 tier 聚合/只升不降的落地方案（review-pay P1-5 只给建议）（`docs/review-pay.md:105-112`）。
+- GEO 模块对外计费端点（per-page / per-site-build / per-snapshot）是否上线（`docs/vibedollar-geo-architecture.md:767-773`）。
+- MCP 工具条数口径不一致：`docs/mcp-service-guide.md:7` 写"33 个工具"，同文件 `:109` 标题写"工具清单（31 个）"——文档未给出一致口径。
