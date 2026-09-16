@@ -254,6 +254,31 @@ try:
 except Exception as _e:  # noqa: BLE001
     check("T0e 交叉断言可跑", False, repr(_e))
 
+# ★ 第二套帽的"钉子" (不依赖 _build_parser 是否存在 → 能直接跑在旧版脚本上给出反证)
+import inspect as _inspect  # noqa: E402
+try:
+    from scripts import shallow_pool_sweep as _S2
+    import ast as _ast
+    _src = _inspect.getsource(_S2)
+    # 扫 **AST** 而不是源码文本 —— 注释/文档里提到 "--cap-hot 已删" 不算命中
+    _opts, _names = set(), set()
+    for _n in _ast.walk(_ast.parse(_src)):
+        if isinstance(_n, _ast.Constant) and isinstance(_n.value, str) \
+                and _n.value.startswith("--"):
+            _opts.add(_n.value)
+        elif isinstance(_n, _ast.Name):
+            _names.add(_n.id)
+        elif isinstance(_n, _ast.Attribute):
+            _names.add(_n.attr)
+    check("T0i ★CLI 不再注册 --cap-hot, 也不再引用 DEFAULT_HOT_CAP (hot 档无独立目标帽)",
+          "--cap-hot" not in _opts and "DEFAULT_HOT_CAP" not in _names,
+          "opts=%s bad_names=%s" % (sorted(_opts), sorted(_names & {"DEFAULT_HOT_CAP"})))
+    check("T0j ★plan() 不再有 override_cap 参数 (目标帽只有 _band_cap 一处)",
+          "override_cap" not in _inspect.signature(_S2.plan).parameters,
+          str(sorted(_inspect.signature(_S2.plan).parameters)))
+except Exception as _e2:  # noqa: BLE001
+    check("T0i 第二套帽钉子可跑", False, repr(_e2))
+
 print("== 1. cleanup_expired (帖) ==")
 deleted = P.cleanup_expired(now_ts=NOW)
 # 预期删: p_del_over30 / p_none_tier_over30 / p_deep_old / p_camel_deep = 4

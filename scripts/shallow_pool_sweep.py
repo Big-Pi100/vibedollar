@@ -5,8 +5,10 @@
   **P1 浅池达标**: 每个 sub 的库内帖数补到封顶口径目标 ——
       目标帖数 = min(posts_90d, cap(subscribers))
         subscribers ≥ 100k → cap 800 · ≥ 20k → 1,500 · 其余 → `--small-cap`(2026-09-16 起默认 **300**)
-  **P2 深池**: 清单引用 / 近 7 天交付命中的 **hot** sub 拉满 `--cap-hot`(默认 3000) 帖
-      **+ 评论通道** (`--comments` / `--both`) —— §3.3 的 "30+30 请求/sub"。
+  **P2 深池**: 清单引用 / 近 7 天交付命中的 **hot** sub —— **与 P1 同一套目标口径**
+      (帖 = min(posts_90d, 分档帽) / 评论 = 分档帽) + 评论通道 (`--comments` / `--both`)。
+      ⚠️ 2026-09-16 owner: `--cap-hot` **已删除** (它把 hot 档帖目标强推 3000, 而保留上限是
+      档位帽 → "拉了又删"; 且与"帖/评一套机制"直接冲突)。hot 仍然只是一个**优先级/排序**维度。
 
 排序 (§3.6 取货优先级, 与 tick 的价值分层一致):
   hot(清单引用 ∪ 近 7 天交付) > warm(近 30 天入池) > tail, 同层按 posts_90d 降序。
@@ -19,10 +21,10 @@
 用法 (服务器, /opt/vibedollar; 未跑完时**缺口就是游标**, 反复调用即续跑):
     # 计划 (默认 dry-run):
     python -m scripts.shallow_pool_sweep                    # P1 全量
-    python -m scripts.shallow_pool_sweep --tier hot --cap-hot 3000 --both --json   # P2
+    python -m scripts.shallow_pool_sweep --tier hot --both --json                   # P2
     # 执行:
     python -m scripts.shallow_pool_sweep --apply --max-requests 1500 --min-interval 2.5
-    python -m scripts.shallow_pool_sweep --apply --tier hot --cap-hot 3000 --both \
+    python -m scripts.shallow_pool_sweep --apply --tier hot --both \
         --max-requests 1500 --min-interval 2.5
 
 完成判据 (2026-09-16 起, 看守的接力靠它):
@@ -55,7 +57,8 @@ from vibedollar_v2.pipeline.db import db_conn
 DEFAULT_SMALL_CAP = post_store.SHALLOW_KEEP_TOP   # 非 deep (<20k 订阅) 拉取帽 = 保留上限 (300)
                                                   # 实测: 目标帖数合计 12,197,967 → 10,000,684 (-18%);
                                                   # 受影响 (<20k 订阅 且 p90>300) 的 sub 3,693 个。
-DEFAULT_HOT_CAP = 3000          # P2 深池目标 (帖) — §3.3
+# ⚠️ 2026-09-16: `DEFAULT_HOT_CAP`(3000) 与 `--cap-hot` **已删除** —— hot 档不再有
+#    独立目标帽 (它曾是"两套机制"的最后一处: 帖目标 3000 vs 保留上限 800/1500)。
 # ⚠️ 评论**不再有独立帽** (2026-09-16 owner: "一直强调对齐 post 机制, 你还是搞两套机制"):
 #    评论目标 = 与帖**同一套分档帽** (300/1500/800) —— 见 _comment_target()。
 #    --comment-cap 只剩"一次性覆盖"用途, 默认 0 = 按档位。
@@ -116,11 +119,11 @@ def _target(subscribers: int, posts_90d: int, small_cap: int) -> int:
 
 
 def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
-         limit: int = 0, override_cap: int = 0,
+         limit: int = 0,
          comments: bool = False, comment_cap: int = 0, days: int = 90) -> list[dict]:
     """算"每个 sub 还差多少"的取货计划 (只读)。
 
-    override_cap > 0 → 忽略分档封顶, 一律按该值取目标 (P2 深池: `--cap-hot 3000`)。
+    (原 override_cap/--cap-hot 已删 —— 目标帽只有 _band_cap() 一处, 见文件头。)
     comments=True    → 追加评论通道缺口。**评论目标 = 与帖同一套分档帽**
                        (comment_cap > 0 时按显式值一次性覆盖)。
     """
@@ -185,7 +188,7 @@ def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
     out = []
     for sub, subs_n, p90 in rows:
         key = str(sub or "").lower()
-        tgt = int(override_cap) if override_cap > 0 else _target(subs_n, p90, small_cap)
+        tgt = _target(subs_n, p90, small_cap)
         if tgt <= 0:
             continue
         t = 2 if key in hot else (1 if key in warm else 0)
@@ -372,13 +375,12 @@ def sweep_save(conn, key: str, state: dict) -> None:
         print("[P] 轮转游标写入失败: %s" % str(e)[:80], file=sys.stderr)
 
 
-def main() -> int:
+def _build_parser() -> argparse.ArgumentParser:
+    """CLI 定义 (单独成函数 → 测试可以断言"没有 --cap-hot 这类第二套帽")。"""
     ap = argparse.ArgumentParser(description="P1 浅池达标 / P2 深池 (默认 dry-run)")
     ap.add_argument("--apply", action="store_true", help="真跑 (不加=只出计划)")
     ap.add_argument("--tier", default="all", choices=["all", "hot", "warm"])
     ap.add_argument("--limit", type=int, default=0, help="只处理计划里的前 N 个 sub")
-    ap.add_argument("--cap-hot", type=int, default=0,
-                    help="P2 深池: 忽略分档封顶, 一律按该帖数取目标 (如 3000)")
     ap.add_argument("--comments", action="store_true",
                     help="只拉评论通道 (P2)")
     ap.add_argument("--both", action="store_true", help="帖 + 评论双通道 (P2)")
@@ -397,14 +399,15 @@ def main() -> int:
     ap.add_argument("--sweep-round", action="store_true",
                     help="轮转模式 (看守用): 按 sub 名升序分段扫, 游标存 pd_cursor; "
                          "扫完一遍打印 '[P] 本轮扫完' 并回绕。不加=旧行为 (不受游标影响)")
-    a = ap.parse_args()
+    return ap
+
+
+def main() -> int:
+    a = _build_parser().parse_args()
 
     do_comments = bool(a.comments or a.both)
     do_posts = not a.comments            # --comments = 只评论
     ccap = int(a.comment_cap or 0)   # 0 = 按订户分档帽 (与帖同一套; >0 = 一次性覆盖)
-    over_cap = int(a.cap_hot or 0)
-    if over_cap and not do_posts:
-        over_cap = 0                     # 只评论时不需要帖目标
 
     # 轮转游标 (只在 --sweep-round 下参与)
     ckey = sweep_cursor_key(a.tier, do_posts, do_comments)
@@ -418,7 +421,7 @@ def main() -> int:
         if a.sweep_round:
             cstate = sweep_load(conn, ckey)
         pl_all = plan(conn, small_cap=a.small_cap, tier=a.tier, limit=a.limit,
-                      override_cap=over_cap, comments=do_comments, comment_cap=ccap,
+                      comments=do_comments, comment_cap=ccap,
                       days=a.days)
     finally:
         conn.close()

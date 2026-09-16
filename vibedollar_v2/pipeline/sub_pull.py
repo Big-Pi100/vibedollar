@@ -400,9 +400,9 @@ REFRESH_COMMENTS_PER_STEP = 1      # 每批刷新几个 sub (≈72/天 → 207 �
 REFRESH_COMMENTS_STALE_DAYS = 3    # 陈旧阈值 (天)
 REFRESH_COMMENTS_DAYS = 7          # 拉取窗口 (新鲜度窗 — 与帖子浅层窗口同口径)
 # 2026-09-13 owner 定调 (方案 A): **本腿只管新鲜度, 深度归 P2**。
-# 背景: relay P2 (`shallow_pool_sweep --tier hot --cap-hot 3000 --both`) 用
-# **90 天**窗给 hot sub 做深挖, cap 3000; 而 P2 的评论缺口是
-# `3000 - count(comment_store)` 算的 → 若本腿用 7 天窗把计数顶到 3000,
+# 背景: relay P2 (`shallow_pool_sweep --tier hot --both`, 90 天窗) 给 hot sub 做深挖;
+# 2026-09-16 起 P2 的评论帽 = 与帖同一套**分档帽** (300/800/1500),
+# 而 P2 的评论缺口是 `分档帽 - count(comment_store)` 算的 → 若本腿用 7 天窗把计数顶到该帽,
 # P2 会判定"无缺口"而**跳过深挖** (实测已发生: 20 个最活跃 hot sub 的评论
 # 全部只有近 7 天, `总 == 7d`)。
 # 故本腿 cap 压到 300 (7 天窗内最新 300 条): 只保证"新鲜 + 水位不停更",

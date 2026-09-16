@@ -309,6 +309,10 @@ c2_rerun
 #   现由 run_until_done 传 `--sweep-round` + 认"[P] 本轮扫完"为完成 (见该函数注释)。
 log "阶段4: P1 浅池达标 (轮转扫一遍; tier=hot —— 只补在用的 hot 档)"
 run_until_done P1 --tier hot
-log "阶段5: P2 深池 (轮转扫一遍; hot: 3000 帖 + 3000 评论)"
-run_until_done P2 --tier hot --cap-hot 3000 --both
+# 2026-09-16 (owner: "把 --cap-hot 也拿掉"): P2 不再有独立目标帽 —— 与 P1 **同一套**
+#   目标口径 (帖 min(posts_90d, 分档帽 300/800/1500) / 评论同帽), hot 只决定**优先级与范围**。
+#   原因: --cap-hot 3000 会让 hot 档"拉 3000、留档位帽" = 拉了又删 (实测非 deep 的 132 个
+#   hot sub / 234,149 行 属于此类), 且是"帖/评一套机制"之外的最后一处两套。
+log "阶段5: P2 深池 (轮转扫一遍; hot: 与 P1 同一套分档帽 300/800/1500 + 评论同帽)"
+run_until_done P2 --tier hot --both
 log "=== 接力全部完成 (目录 $(catalog_n) 行) ==="

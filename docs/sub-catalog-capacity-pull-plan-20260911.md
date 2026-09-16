@@ -525,6 +525,11 @@ owner 定调：**C2 跑完后自动接上 P1，再自动接 P2**。
   `--max-requests` 硬上限 + `--min-interval` 按页塑形 + 撞 429 停批（exit 3，重跑自动续）。
 - P2 的 `--cap-hot` 会**忽略分档封顶**（部分 hot sub 的 `posts_90d` 还是 -1，因为 C2 尚未体检到它们；
   深池按业务价值给固定目标 3,000，不依赖体量是否已知）。
+  > ⚠️ **2026-09-16 已作废**（owner："把 `--cap-hot` 也拿掉"）：该 flag **已从脚本删除**，
+  > P2 与 P1 **同一套目标**（`min(posts_90d, 分档帽)`）；保留上限 = 同一套帽 → 不再"拉了又删"。
+  > 另外 hot 档实测**已全部体检**（172/172 都有 `posts_90d`），原先"p90=-1 也不放过"的理由已消失；
+  > 去掉后 P2 的帖目标面从 145 个 sub 降到 **13 个**（其余已达标）。见
+  > `docs/post-comment-unified-pull-design-20260916.md` §2 第 3 条 / §6 P2-3。
 
 ### 4.4.2 接力看守（`_tools/pool_phase_supervisor.sh` + `scripts/start_pool_phase.sh`）
 
