@@ -278,8 +278,18 @@ log "=== 接力看守启动 (pid $$) · 阶段: C2 → C6 → C2' → P1 → P2 
 wait_c2
 c6_enumerate
 c2_rerun
-log "阶段4: P1 浅池达标 (分档封顶)"
-run_until_done P1
+# 2026-09-16 (owner 决策): **P1 也按「在用」门控**。
+#   原来跑的是 `--tier all` —— 会把 catalog 里**从未产生过任何候选**的 tail sub
+#   (实测 15,413 个, 占 P1 待补的 **97%**)也逐个补到 3000 帖, 合计 **612.9 万帖 ≈ 49 小时**;
+#   而 C6 还在不停往目录加 sub (当日 98,631 → **139,231**) → 「待补 sub=0」永远到不了
+#   → `run_until_done P1` 一直循环 → **阶段5 P2 永远排不上**(实测: P1 已循环 3 轮,
+#   P2 一次都没跑过)。
+#   这同时是**接力自身的口径不一致**: 阶段1(C2) 早就按看守里那条 `IN_USE_SQL` 门控了,
+#   唯独 P1 没有。
+#   tier 定义 (见 shallow_pool_sweep.plan): hot = `product_sub_list`(我们在监控的 sub)
+#   ∪ 近 7 天有交付的 sub —— 即真正的服务面。tail/warm 留作后续按需扩面。
+log "阶段4: P1 浅池达标 (分档封顶; tier=hot —— 只补在用的 hot 档)"
+run_until_done P1 --tier hot
 log "阶段5: P2 深池 (hot: 3000 帖 + 3000 评论)"
 run_until_done P2 --tier hot --cap-hot 3000 --both
 log "=== 接力全部完成 (目录 $(catalog_n) 行) ==="

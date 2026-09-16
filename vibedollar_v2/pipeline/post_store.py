@@ -665,7 +665,15 @@ def catalog_upsert(rows: list[dict]) -> int:
                 "rules_source, rules_fetched_at, restrict_commenting, "
                 "link_flair_enabled, fetched, posts_90d, listed_at, updated_at) "
                 "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,-1,?,?) "
-                "ON CONFLICT(display_name) DO UPDATE SET subscribers="
+                # 2026-09-16 修 (C6 死循环): 冲突目标原写 `ON CONFLICT(display_name)`,
+                # 而 sub_catalog 上有**两个**唯一索引 —— 裸列 sub_catalog_display_name_key
+                # 与**归一化表达式** uq_sub_catalog_norm。当传入的裸名不同、归一化后相同
+                # (如 r/solodevelopment vs 已有 solodevelopment) 时, 前者不触发、后者触发
+                # → UniqueViolation → **整条语句失败** → 该带永不推进(实测 C6 在一带上
+                # 空转 15 轮、目录 139231→139231 零增长)。
+                # 冲突目标必须与唯一索引**逐字一致**。
+                "ON CONFLICT(lower(btrim(regexp_replace(display_name, "
+                "'^/?r/', '', 'i')))) DO UPDATE SET subscribers="
                 "excluded.subscribers, active_users=excluded.active_users, "
                 "num_posts=excluded.num_posts, "
                 "public_description=excluded.public_description, "
@@ -775,7 +783,9 @@ def catalog_register_used() -> dict:
             f"SELECT u.s,0,-1,-1,'',0,0,'',0,0,-1,?,? FROM ({src}) u "
             "WHERE NOT EXISTS (SELECT 1 FROM sub_catalog sc "
             "                  WHERE " + _NORM.format(c="sc.display_name") + " = u.s) "
-            "ON CONFLICT (display_name) DO NOTHING", (now, now))
+            # 同上: 冲突目标对齐 uq_sub_catalog_norm (归一化表达式), 不是裸 display_name。
+            "ON CONFLICT (lower(btrim(regexp_replace(display_name, "
+            "'^/?r/', '', 'i')))) DO NOTHING", (now, now))
         ins = getattr(_cur, "rowcount", None)      # 2026-09-13: rowcount 在**游标**上
         if ins is None:                            # (连接对象没有 — 用 _one 兜底)
             ins = _one(c.execute(
