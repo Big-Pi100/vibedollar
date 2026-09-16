@@ -16,10 +16,14 @@
 容量靠监控 + 扩盘，靠备份分层省钱。**
 
 ```
-帖目标 = min(posts_90d,     cap(subscribers))
-评目标 = min(comments_90d,  cap(subscribers))      # 新增量纲, 见 §3.2
-cap(s) = 800 (s>=100k) | 1500 (s>=20k) | 不封顶 (5k<=s<20k) | 其余 small_cap
+帖目标 = min(posts_window(tier),    cap(subscribers))
+评目标 = min(comments_window(tier), cap(subscribers))   # 评论量纲新增, 见 §3.2
+window(deep) = 90 天 | window(非 deep) = 7 天           # 浅/深 在窗口上也分, 见 §3.3
+cap(s)      = 800 (s>=100k) | 1500 (s>=20k) | 不封顶 (5k<=s<20k) | 其余 small_cap
 ```
+
+> ⚠️ **窗口也必须按 tier**。今天的 P1/P2 用 `--days` 默认 **90 天**（一刀切），
+> 与"保留窗 / tick 冷启动窗 / 评论刷新窗"都按 tier 分的现状**不一致** —— 见 §2 第 8 条与 §3.3。
 
 帽子是给"**噪音控制 + 请求时长**"设的（原设计原文：*"封顶不是为了省盘（只省 1.8 GB），
 而是为了噪音控制与取货时长"*，`sub-catalog-capacity-pull-plan-20260911.md:113`），
@@ -59,6 +63,7 @@ owner 列了 5 条，我逐条核了代码，**结论：全部成立**，其中 
 |---|---|---|---|
 | **6** | **时间基准** | 帖 `created_utc <= 0`：**0 行**；评论：**119,479 / 530,531 = 22.5%**（全是老数据，新拉的都有） | 新数据统一用 `created_utc`；存量靠 `COALESCE` 兜底（或回填，**待拍**） |
 | **7** | **交付保护** | 帖有 `delivered_log` 反连接；评论**没有**；且 `delivered_log` **无 `comment_id` 列**（只有 `post_id` / `url`） | **owner 已定：补 `comment_id` 列** → 评论保护即可与帖同构 |
+| **8** | **取货窗一刀切 90 天** | 保留窗、tick 冷启动窗、评论刷新窗**都按 tier 分**（7/90），**唯独 P1/P2 的 `--days` 默认 90** | 见 §3.3（改窗必须同时有 7 天量纲，否则缺口永不闭合） |
 
 > 另外确认**已经统一、不用改**的四项：`SHALLOW_KEEP_TOP=3000` + deep/non-deep 分窗保留、
 > `upsert_posts/upsert_comments`、FTS 匹配 + 水位（评论水位已按产品统一）、
@@ -102,6 +107,37 @@ owner 列了 5 条，我逐条核了代码，**结论：全部成立**，其中 
    （provider 已映射为 `comments_count`），窗口内 100 帖求和 ×（90/span）即得 `comments_90d`；
 2. 运行时从已存帖求和（`sum(comments_count)` over `post_store`）—— **但对还没有帖的 sub 恒为 0**，
    与第 2 条"全量 `sub_catalog` 同面"矛盾，**不能单独用**。
+
+### 3.3 浅池/深池今天分在哪：**五处按 tier，一处没分**（2026-09-16 owner 追问）
+
+owner 问："为什么都是 90 天，不是有浅池一直到深池的逻辑吗？" —— 有，但**唯独取货窗没分**：
+
+| 维度 | 浅（非 deep） | 深（deep） | 代码 |
+|---|---|---|---|
+| 保留窗 | **7 天** + 最新 3000 | **90 天** | `cleanup_expired` / `cleanup_comments` |
+| tick 冷启动取货窗 | **7 天** | **90 天** | `sub_pull.py:881-882` |
+| 评论锚点刷新窗 | **7 天**（帽 300） | — | `REFRESH_COMMENTS_DAYS = 7` |
+| 取货帽 | `min(p90, 800/1500/3000)` | hot 档 `--cap-hot 3000`（P2） | `_target()` |
+| 升 deep 的动作 | — | **自动补拉 90 天** | `reserve_sync` → `enqueue_bulk_pull(days=90)` |
+| **P1/P2 取货窗** | ❌ **90 天（一刀切）** | 90 天 | `--days` 默认 90，`shallow_pool_sweep.py:349` |
+
+**两个必须一起看的事实**：
+1. **目标与窗口是两个轴**：`_target()` 是**条数口径**（`min(p90, cap)`，与 `--days` 无关），
+   而实际取货是**窗口口径**（`fetch_*_roll(days=a.days)`）。所以"只把窗改成 7 天"会让
+   **目标仍按 90 天的量算 → 缺口永远差着 → 又变空转**（与 §3.2 同一个病）。
+2. **所以按 tier 分窗的前提是"每个窗口都有量纲"**。好消息：**体检那 1 次请求就够了** ——
+   返回的 100 帖**带 `created_utc` 和 `num_comments`**，一次可以同时算出**四个量纲**：
+
+```
+posts_7d / posts_90d        (按 created_utc 切窗口)
+comments_7d / comments_90d  (按 num_comments 求和)
+```
+
+   → 浅池用 7 天量纲（`min(posts_7d, cap)`）、深池用 90 天量纲，两边都不空转，**零额外请求**。
+   → 而且"某 sub 变重要"时的补拉机制**已经存在**（`reserve_sync` 升 deep → `enqueue_bulk_pull(days=90)`），不用新写。
+
+**收益**：非 deep（34,929 个 sub 的绝大多数）只拉 7 天窗 → P1 的请求量会明显下降
+（具体降幅要等 `posts_7d` 量纲出来才能算）。
 
 ---
 
@@ -174,15 +210,17 @@ python -m scripts.shallow_pool_sweep --apply --both [--tier ...]   # 不再有 -
 |---|---|---|---|
 | **P0-1** | `delivered_log` 加 `comment_id` 列（**owner 已定**） | 无 | 低（加列用 `_pg_column_exists` + `_pg_try_ddl`，**绝不裸 `ALTER`**） |
 | **P0-2** | 评论交付保护（`cleanup_comments` 加反连接，走新列） | P0-1 | 低 |
-| **P0-3** | C2 量体顺带写 `comments_90d` 列 | 无 | 低（零额外请求） |
+| **P0-3** | C2 量体顺带写**四个量纲**列：`posts_7d / posts_90d / comments_7d / comments_90d`（一次请求全出，零额外请求，见 §3.3） | 无 | 低 |
 | **P1-1** | `pull_sub` 加评论通道（评论有了 tick 增量） | 无 | 中（**请求量上升**，需与 P2/C6 分享额度） |
-| **P1-2** | `_target()` 支持评论量纲 → `评目标 = min(comments_90d, cap)` | P0-3 | 低 |
+| **P1-2** | `_target()` 支持"窗口按 tier"：帖/评目标都改成 `min(window_量纲(tier), cap)` | P0-3 | 低 |
+| **P1-3** | `shallow_pool_sweep` 的 `--days` 从"一刀切 90"改为**按 tier 传**（非 deep 7 / deep 90；deep 升档仍有 `enqueue_bulk_pull(days=90)` 兜底） | P0-3 + P1-2 | 中（**改了窗不改目标 = 空转**，必须同上） |
 | **P2-1** | 删锚点腿 + `REFRESH_COMMENTS_*` | P1-1 稳定运行后 | 中（**先观察 1–2 周**再删） |
 | **P2-2** | 删"新鲜度 vs 深度"分工、合并 `--comments/--comment-cap` 开关 | P2-1 | 中 |
 | **P2-3** | P2 的 `--tier hot` 特例对齐帖口径 | P1-2 | 低 |
 | **P3** | 备份分层（元数据每日 + 语料周备） | 无 | 低（改 `backup.sh` / `rotate.sh` + 巡检阈值） |
 
-> **顺序不能颠倒**：P1-1 之前删锚点腿 = 评论停更；P0-3 之前统一帽 = 评论空转。
+> **顺序不能颠倒**：① P1-1 之前删锚点腿 = 评论停更；② P0-3/P1-2 之前改窗或统一帽 = **空转**
+> （目标与窗口是两个轴，只改一个必然对不上）；③ P1-2/P1-3 必须**同上**（只改 `--days` 不改目标量纲 = 缺口永不闭合）。
 
 ---
 
@@ -193,6 +231,10 @@ python -m scripts.shallow_pool_sweep --apply --both [--tier ...]   # 不再有 -
 3. **备份分层**是否做（§5.3 推荐档）；以及"语料是否接受最多 7 天的已删内容丢失"。
 4. **`comments_90d` 的估值口径**：是否与 `posts_90d` 一样按 100 帖外推（同样有 18,000 式上偏），
    还是用 `num_comments` 的实际和（不外推，但对触到单页上限的 sub 会低估）。
+5. **取货窗是否按 tier 分**（§3.3）：非 deep 用 7 天窗能显著省请求，但要先有 `posts_7d` 量纲；
+   若不分，就承认"浅池的浅只体现在**帽值**与**保留窗**上，取货窗一律 90 天"（现状）。
+6. **体检那一次请求要不要同时写 4 个量纲**（`posts_7d/90d` + `comments_7d/90d`）——
+   它是"按 tier 分窗"的前提，成本为零；但会让 `sub_catalog` 多 3–4 列。
 
 ---
 
