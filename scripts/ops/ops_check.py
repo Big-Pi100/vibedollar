@@ -1109,17 +1109,26 @@ try:
                                   f" (轮次上限 {_cap_min} 分钟)").strip(" |")
     except Exception as _ed:  # noqa: BLE001
         _pool["sweep_cursor_err"] = str(_ed)[:60]
-    # 配置漂移守卫: 阶段4/5 却没传 --sweep-round (= 没有游标) → 会退回"空转到轮次上限"。
-    #   P2 首轮要 ~60 分钟才写第一次游标, 所以给 90 分钟宽限, 免得开局就误报。
+    # 配置漂移守卫: 阶段4/5 却没传 --sweep-round (= 该模式的游标不存在) → 会退回
+    #   "空转到轮次上限" (这正是 P2 被饿死 2 小时的那个形态)。
+    #   ⚠️ 必须按**当前阶段对应的模式**判, 不能只看"有没有任何游标": P1 跑完会留下
+    #      sweep_cur:hot:posts, 拿它当"有游标"会让本守卫对阶段5 永远失效。
+    #      (2026-09-16 实测踩到: 阶段5 已 12 分钟, 报告里只有 P1 那条 posts 游标。)
+    #   P2 首轮要 ~60 分钟才写第一次游标 → 给 120 分钟宽限, 免得开局就误报;
+    #   超 120 分钟仍没有, 要么没传 --sweep-round, 要么这一轮远超预算还没结束 —— 两种都该看。
     try:
         _stg = _pool.get("stage")
         _sag = _pool.get("stage_age_min")
-        if (_stg in (4, 5) and not _pool.get("sweep_cursor")
-                and isinstance(_sag, int) and _sag > 90):
-            _pool["status"] = "🔴"
-            _pool["alert"] = (str(_pool.get("alert", "")) +
-                              f" | 阶段{_stg} 已 {_sag} 分钟但无轮转游标 —— "
-                              "看守可能没传 --sweep-round (会空转到轮次上限)").strip(" |")
+        _want_mode = {4: (":posts",), 5: (":both", ":comments")}.get(_stg or 0, ())
+        if _want_mode and isinstance(_sag, int) and _sag > 120:
+            _has = any(str(_k).endswith(_want_mode)
+                       for _k in (_pool.get("sweep_cursor") or {}))
+            if not _has:
+                _pool["status"] = "🔴"
+                _pool["alert"] = (str(_pool.get("alert", "")) +
+                                  f" | 阶段{_stg} 已 {_sag} 分钟但仍无对应的轮转游标"
+                                  f" (期望 *{'/'.join(_want_mode)}) —— 看守可能没传"
+                                  " --sweep-round, 或该轮远超预算未结束").strip(" |")
     except Exception:  # noqa: BLE001
         pass
     # 文件口径入库量 (P1/P2 当前轮) —— 只在阶段 4/5 有意义 (tmp 文件是每轮覆盖写)
