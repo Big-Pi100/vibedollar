@@ -504,14 +504,16 @@ def run_daily(cfg) -> dict:
         print(f"[v3-scheduler] daily: FTS 重建 {n} 帖")
     except Exception as e:  # noqa: BLE001
         pass
-    # -3.6. source_health 保留策略 (2026-09-15) —— 零消费者的纯写入遥测表:
-    #   30 天累积 99 万行/98MB 且每天仍在写 (唯一读者 health_report 已于 09-09 废弃)。
-    #   按 ts 保留 30 天, 内部已分批删 (不在日更里做大 DELETE)。
+    # -3.6. source_health 保留策略 (2026-09-15; 2026-09-17 owner 确认 30 → 7 天) ——
+    #   零消费者的纯写入遥测表 (唯一读者 health_report 已于 09-09 废弃), 保留窗口只影响
+    #   dump 体积, 不影响任何服务 (实测 30 天 99 万行/98MB → 7 天约 23 万行/23MB)。
+    #   内部已分批删 (不在日更里做大 DELETE)。
     try:
         from vibedollar_v2.pipeline import monitoring as _mon
         _n_sh = _mon.purge_source_health()
         if _n_sh:
-            print(f"[v3-scheduler] daily: source_health 清理 {_n_sh} 行 (保留 30 天)")
+            print(f"[v3-scheduler] daily: source_health 清理 {_n_sh} 行 "
+                  f"(保留 {_mon.SOURCE_HEALTH_KEEP_DAYS} 天)")
     except Exception as _she:  # noqa: BLE001 — 清理失败不影响 daily
         print(f"[v3-scheduler] daily: source_health 清理跳过 ({str(_she)[:60]})")
     # -2. 回灌消费 (用户评分 irrelevant → kw 降权; sent 过期清理)

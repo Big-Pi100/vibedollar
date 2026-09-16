@@ -128,9 +128,13 @@ def record_source_stats(product: str, source_stats: dict) -> None:
 #   已于 2026-09-09 废弃 (注释见本文件下方: "零活调用, P3 服务端零 LLM 后死链")
 #   → **零消费者**。实测 2026-09-15: 30 天累积 **99.2 万行 / 98 MB**, 且每天仍在写。
 #   没有保留策略 = 无限增长且无人读。
+#   2026-09-17 (owner 确认): 窗口 30 → **7 天** —— 零消费者表, 留 30 天只是让每日 dump
+#   白背 99 MB (压缩后 ~20 MB × 7 份 ≈ 140 MB); 7 天足够回答"最近还在写吗/写得对吗"。
 # 做法: 按 `ts` 保留最近 N 天, **分批删** (每批一个短事务)。**不要写成单条大 DELETE** ——
 #   长事务持锁是 2026-09-13 post_store 停产 4.5h 的同族原因 (见 docs/core/02-data-model.md §6 铁律)。
-SOURCE_HEALTH_KEEP_DAYS = 30
+# 2026-09-17 (owner 确认): 30 → **7 天**。理由: 零消费者表, 保留 30 天只是让 dump 里
+#   每天白背 99 MB(压缩后 ~20 MB ×7 份 ≈ 140 MB); 7 天足够看"最近是否还在写/写得对不对"。
+SOURCE_HEALTH_KEEP_DAYS = 7
 SOURCE_HEALTH_BATCH = 20000
 SOURCE_HEALTH_MAX_BATCHES = 60      # 首次跑清历史积压; 60×2万 = 120 万行上限
 

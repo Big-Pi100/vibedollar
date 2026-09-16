@@ -370,8 +370,9 @@ dump 压缩率实测 **15.4%**（1,493 MB / 9,681 MB）→ **元数据 ≈120 MB
    的 `rules_json` 快照，全仓**零引用**）→ 先 `pg_dump -t` 归档（16 MB，`pg_restore -l` 验过；
    业务机 `data/archive/` + 运维机 `backup/archive/` 各一份，md5 一致）→ 再 `DROP TABLE`。
    实测每日元数据 dump **141 M → 121 M**；
-2. ⏳ **仍开着** `source_health` = **99 MB / 997,773 行** —— 30 天保留已在跑，可评估收到 7 天
-   （这是 policy 变更，等 owner 一句话）；
+2. ✅ **已做（2026-09-17）** `source_health` 保留窗 **30 → 7 天**（`SOURCE_HEALTH_KEEP_DAYS`）——
+   实测 1,000,796 行 → **81,651 行**（删 919,143 行 / 21s，分批；二次调用 0 行 = 幂等）；
+   该表**零消费者**（唯一读者 `health_report` 2026-09-09 已废弃），窗口只影响 dump 体积；
 3. ✅ **已做（2026-09-17）** `run_log` 不进 dump —— 另有小时级导出异地在运维机 `backup/logs/`，
    新的每日 dump 已带 `--exclude-table=run_log`。
 
