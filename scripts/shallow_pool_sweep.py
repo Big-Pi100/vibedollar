@@ -24,7 +24,20 @@
     python -m scripts.shallow_pool_sweep --apply --max-requests 1500 --min-interval 2.5
     python -m scripts.shallow_pool_sweep --apply --tier hot --cap-hot 3000 --both \
         --max-requests 1500 --min-interval 2.5
+
+完成判据 (2026-09-16 起, 看守的接力靠它):
+    · **手工/临时调用**: 不看判据 —— 缺口就是游标, 反复调用即续跑 (旧行为, 不变)。
+    · **看守 (--sweep-round)**: 判据 = **计划内 sub 全部扫过一遍** (不是"缺口=0")。
+      缺口口径对一批 sub 结构上关不上 —— target 来自 sub_catalog.posts_90d, 而
+      该值是 C2 试拉 100 条的外推, **高估**真实可获取量 (实测: P1 计划 79 个
+      hot sub / 203 请求, 但 88% 的取货行是"入库 0")。于是旧判据
+      `待补 sub=0` 永不成立 → 看守空转到 400 轮上限 → **P2 永远排不上**。
+      轮转模式做两件事: ①按 sub 名升序分段执行 + 游标存 pd_cursor (预算被截断
+      也能保证前进; 优先级序下高优 sub 恒在队首, 队尾永远到不了 —— P2 计划
+      8,409 请求 > 单轮 1,500, 实测正是如此); ②扫完一遍打印
+      `[P] 本轮扫完` 并把游标回绕。看守据此结束该阶段。
 """
+
 from __future__ import annotations
 
 import argparse
@@ -184,6 +197,120 @@ def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
     return out[:limit] if limit else out
 
 
+# ── 本轮轮转游标 (2026-09-16 owner 决策: 完成判据 = "扫过一遍", 不是"缺口=0") ──
+# 为什么必须换判据 (实测):
+#   P1 的计划是"缺口驱动"的 —— 缺口 = target - have, 而 target 来自 sub_catalog.
+#   posts_90d (C2 体检时的试拉结果)。对一批 sub, 该值**高估了真实可获取量**
+#   (试拉到 100 条就外推), 于是缺口永远关不上: 实测 P1 计划 = 79 个 hot sub /
+#   203 请求 (一整轮预算 1500 都装得下), 但 88% 的 ✓ 行是"入库 0" →
+#   `待补 sub=0` 结构上不可达 → 看守 run_until_done 空转到 400 轮上限,
+#   **阶段5 P2 永远排不上** (实测 P1 已循环 13+ 轮, P2 一次没跑过)。
+#   P2 更重: 实测 171 个 hot sub / 8,409 请求 (帖 2,849 + 评 5,560) ≈ 6.0 小时,
+#   而单轮预算 1500 → 一整轮覆盖不了, 且计划按 (tier, posts_90d) 排序 →
+#   每轮都从**队首**重来, 队尾永远到不了 (即使换成"扫完一遍"判据也照样饿死)。
+# 所以两件事一起做:
+#   ① **游标**: 轮转模式下按 sub 名**升序**执行 (放弃 pass 内的 posts_90d 优先序 ——
+#      覆盖优先; tier 过滤仍由 --tier 决定), 游标只存"已连续覆盖到哪个键",
+#      每轮推进一段互不重叠的区间 → 预算被截断也能保证前进。
+#   ② **判据**: 游标越过计划里最大的键 且 无待重试 → 打印 "[P] 本轮扫完"。
+#      看守据此结束该阶段 (而不是等一个永远不来的 `待补 sub=0`)。
+# 游标存 pd_cursor (现成 KV 表, 不新增表/不改 schema —— 09-13 DDL 事故的教训);
+# 键带 (tier, 通道) 维度, 免得 P1(--tier hot 仅帖) 的游标把 P2(--both) 的 sub 跳过。
+# 只在 --sweep-round 下启用: 手工/临时调用行为完全不变 (不会被历史游标跳过)。
+SWEEP_RETRY_MAX = 3              # 同一 sub 连续失败重试上限 (超过则放弃并**前进**)
+
+
+def sweep_cursor_key(tier: str, do_posts: bool, do_comments: bool) -> str:
+    mode = ("both" if (do_posts and do_comments)
+            else ("comments" if do_comments else "posts"))
+    return "sweep_cur:%s:%s" % (tier, mode)
+
+
+def sweep_state_new() -> dict:
+    return {"cur": "", "fail": {}}
+
+
+def sweep_todo(pl: list, state: dict) -> list:
+    """本轮要处理的 sub —— **按 sub 名升序** (见上方①)。
+
+    fail 里的 sub 无条件入选 (它们都在 cur 之前, 排序后自然排在本轮最前)。
+    """
+    cur = str(state.get("cur") or "")
+    fail = state.get("fail") or {}
+    todo = [p for p in pl
+            if str(p["sub"]).lower() > cur or str(p["sub"]).lower() in fail]
+    todo.sort(key=lambda p: str(p["sub"]).lower())
+    return todo
+
+
+def sweep_advance(state: dict, sub: str, ok: bool,
+                  retry_max: int = SWEEP_RETRY_MAX) -> dict:
+    """推进游标 / 记失败 (**纯函数**, 便于单测)。
+
+    · ok=True  → 游标单调前进到该 sub (执行是升序的, "到过"即"前缀已覆盖")
+    · ok=False → 记一次失败, 未超上限则**不前进** (下轮重试该 sub);
+      超上限则放弃**并前进** —— 否则一个永远失败的 sub 会让"本轮扫完"永远为假,
+      又变成另一种静默饿死 (宁可记日志跳过, 也不能卡死整条接力)。
+    """
+    key = str(sub).lower()
+    st = {"cur": str(state.get("cur") or ""), "fail": dict(state.get("fail") or {})}
+    if ok:
+        if key > st["cur"]:
+            st["cur"] = key
+        st["fail"].pop(key, None)
+        return st
+    n = int(st["fail"].get(key, 0)) + 1
+    if n >= int(retry_max):
+        st["fail"].pop(key, None)
+        if key > st["cur"]:
+            st["cur"] = key
+    else:
+        st["fail"][key] = n
+    return st
+
+
+def sweep_done(state: dict, plan_keys: list) -> bool:
+    """本轮是否已扫完: 游标越过计划里最大的键, 且无待重试 (纯函数)。"""
+    if state.get("fail"):
+        return False
+    if not plan_keys:
+        return True
+    return str(state.get("cur") or "") >= max(plan_keys)
+
+
+def sweep_load(conn, key: str) -> dict:
+    """读轮转游标 (读不到/脏数据 → 从头开始, 只会重扫不会漏)。"""
+    try:
+        # 刻意**不做 DDL**: pd_cursor 由 product_match/post_driven_match 建 (线上已有)。
+        # 09-13 的 4.5 小时事故就是"带 IF NOT EXISTS 的 DDL 先拿锁后判存在" ——
+        # 这里表不存在时直接降级 (从头扫), 不在取货热路径上建表。
+        r = conn.execute("SELECT value FROM pd_cursor WHERE key=?", (key,)).fetchone()
+        raw = r[0] if r else None
+        if not raw:
+            return sweep_state_new()
+        d = json.loads(raw)
+        if not isinstance(d, dict):
+            return sweep_state_new()
+        fail = d.get("fail") or {}
+        return {"cur": str(d.get("cur") or ""),
+                "fail": {str(k): int(v) for k, v in dict(fail).items()}}
+    except Exception as e:  # noqa: BLE001 — 游标坏了不该拖垮取货
+        print("[P] 轮转游标读取失败 (按从头开始): %s" % str(e)[:80], file=sys.stderr)
+        return sweep_state_new()
+
+
+def sweep_save(conn, key: str, state: dict) -> None:
+    try:
+        conn.execute("INSERT INTO pd_cursor (key, value) VALUES (?, ?) "
+                     "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                     (key, json.dumps({"cur": state.get("cur") or "",
+                                       "fail": state.get("fail") or {}},
+                                      ensure_ascii=False)))
+        conn.commit()
+    except Exception as e:  # noqa: BLE001 — 写失败只影响效率 (下轮重扫)
+        print("[P] 轮转游标写入失败: %s" % str(e)[:80], file=sys.stderr)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="P1 浅池达标 / P2 深池 (默认 dry-run)")
     ap.add_argument("--apply", action="store_true", help="真跑 (不加=只出计划)")
@@ -205,6 +332,9 @@ def main() -> int:
     ap.add_argument("--allow-concurrent", action="store_true",
                     help="C2 回填在跑时也强跑 (抢限流预算, 不建议)")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--sweep-round", action="store_true",
+                    help="轮转模式 (看守用): 按 sub 名升序分段扫, 游标存 pd_cursor; "
+                         "扫完一遍打印 '[P] 本轮扫完' 并回绕。不加=旧行为 (不受游标影响)")
     a = ap.parse_args()
 
     do_comments = bool(a.comments or a.both)
@@ -214,23 +344,37 @@ def main() -> int:
     if over_cap and not do_posts:
         over_cap = 0                     # 只评论时不需要帖目标
 
+    # 轮转游标 (只在 --sweep-round 下参与)
+    ckey = sweep_cursor_key(a.tier, do_posts, do_comments)
+    cstate = sweep_state_new()
     conn = db_conn()
     try:
         db = conn.execute("SELECT current_database()").fetchone()[0]
         if "vibedollar" not in str(db):
             print(f"REFUSE: 目标库 {db!r} 不是 vibedollar 库", file=sys.stderr)
             return 2
-        pl = plan(conn, small_cap=a.small_cap, tier=a.tier, limit=a.limit,
-                  override_cap=over_cap, comment_cap=(ccap if do_comments else 0),
-                  days=a.days)
+        if a.sweep_round:
+            cstate = sweep_load(conn, ckey)
+        pl_all = plan(conn, small_cap=a.small_cap, tier=a.tier, limit=a.limit,
+                      override_cap=over_cap, comment_cap=(ccap if do_comments else 0),
+                      days=a.days)
     finally:
         conn.close()
+
+    plan_keys = sorted(str(p["sub"]).lower() for p in pl_all)
+    early_done = False
+    pl = pl_all
+    if a.sweep_round:
+        pl = sweep_todo(pl_all, cstate)
+        # 计划非空但游标已在末尾 → 上一轮已把这一遍扫完 (提前收尾, 不必空跑一轮)
+        if pl_all and not pl:
+            early_done = True
 
     tot_req = sum(p["requests_all"] for p in pl)
     by_tier = {2: 0, 1: 0, 0: 0}
     for p in pl:
         by_tier[p["tier"]] += 1
-    summary = {"subs": len(pl), "requests": tot_req,
+    summary = {"subs": len(pl), "plan_all": len(pl_all), "requests": tot_req,
                "posts_requests": sum(p["requests"] for p in pl),
                "comment_requests": sum(p["comment_requests"] for p in pl),
                "hot": by_tier[2], "warm": by_tier[1], "tail": by_tier[0],
@@ -243,10 +387,16 @@ def main() -> int:
     else:
         mode = ("帖+评" if (do_posts and do_comments) else
                 ("仅评论" if do_comments else "仅帖"))
+        _sweep = ""
+        if a.sweep_round:
+            _sweep = (f" [轮转: 计划共 {len(pl_all)}, 本轮 {len(pl)}, "
+                      f"游标={cstate.get('cur') or '(起点)'}"
+                      + (f", 待重试 {len(cstate.get('fail') or {})}"
+                         if cstate.get("fail") else "") + "]")
         print(f"[P] 模式={mode} 待补 sub={len(pl)} 请求≈{tot_req} "
               f"(帖 {summary['posts_requests']} / 评 {summary['comment_requests']}; "
               f"hot={by_tier[2]} warm={by_tier[1]} tail={by_tier[0]}) "
-              f"≈{summary['eta_hours_at_1400rph']}h @1400 请求/小时")
+              f"≈{summary['eta_hours_at_1400rph']}h @1400 请求/小时{_sweep}")
         for p in pl[:15]:
             print(f"   t{p['tier']} {p['sub'][:26]:<26} subs={p['subscribers']:>7} "
                   f"90d={p['posts_90d']:>6} 帖目标={p['target']:>5} 现有={p['have']:>5} "
@@ -257,12 +407,38 @@ def main() -> int:
         if not a.apply:
             print("   (dry-run: 不发请求/不写库; 确认后加 --apply)")
 
+    if a.sweep_round and early_done:
+        # 上一轮已把这一遍扫到末尾 (游标越界) → 本轮无事可做 = 该遍完成
+        print("[P] 本轮扫完 — 计划内 sub 已全部扫过一遍 (游标在末尾)")
+        if a.apply:
+            try:
+                _c = db_conn()
+                try:
+                    sweep_save(_c, ckey, sweep_state_new())   # 回绕: 下次从头开始
+                finally:
+                    _c.close()
+            except Exception as e:  # noqa: BLE001
+                print("[P] 轮转游标回绕失败: %s" % str(e)[:80], file=sys.stderr)
+        return 0
     if not a.apply:
         return 0
     if summary["c2_running"] and not a.allow_concurrent:
         print("REFUSE: C2 体量回填在跑 (同一份额度) —— 等它结束, "
               "或加 --allow-concurrent 强制 (不建议)", file=sys.stderr)
         return 3
+
+    def _save_sweep() -> None:
+        """落盘轮转游标 (只在轮转模式; 失败只影响效率 —— 下轮重扫同一段)。"""
+        if not a.sweep_round:
+            return
+        try:
+            _cc = db_conn()
+            try:
+                sweep_save(_cc, ckey, cstate)
+            finally:
+                _cc.close()
+        except Exception as e:  # noqa: BLE001
+            print("[P] 轮转游标保存失败: %s" % str(e)[:80], file=sys.stderr)
 
     # ── 执行 ──
     from vibedollar_v2.pipeline import post_store
@@ -275,6 +451,7 @@ def main() -> int:
     for p in pl:
         if used >= a.max_requests:
             break
+        sub_failed = False
         for kind in (["posts"] if do_posts else []) + \
                 (["comments"] if do_comments else []):
             if used >= a.max_requests:
@@ -319,10 +496,13 @@ def main() -> int:
                 print(f"   ✗ {p['sub']} [{kind}]: {str(e)[:70]}")
                 if getattr(ASP, "_RATE_LIMITED", 0):
                     print("[P] 撞 429 → 停批 (重跑自动续)")
+                    _save_sweep()
                     return 3
+                sub_failed = True
                 continue
             if getattr(ASP, "_RATE_LIMITED", 0):
                 print("[P] 撞 429 → 停批 (重跑自动续)")
+                _save_sweep()
                 return 3
             pages = max(1, (n_raw + PAGE - 1) // PAGE)
             used += pages
@@ -332,8 +512,21 @@ def main() -> int:
             if wait > 0:
                 time.sleep(wait)
         done += 1
+        if a.sweep_round:
+            # 该 sub 本轮处理完毕 (成功 / 无需取货) → 游标前进;
+            # 任一通道抛非 429 异常 → 记失败 (不前进, 下轮重试)
+            cstate = sweep_advance(cstate, p["sub"], not sub_failed)
     print(f"[P] 完成 sub={done} 请求≈{used} (上限 {a.max_requests}); "
           f"重跑可继续 (缺口即游标)")
+    if a.sweep_round:
+        _finished = sweep_done(cstate, plan_keys)
+        if _finished:
+            print("[P] 本轮扫完 — 计划内 sub 已全部扫过一遍 (判据=游标越界, 非缺口=0)")
+            cstate = sweep_state_new()      # 回绕: 下一遍从头开始
+        else:
+            print(f"[P] 轮转游标推进到 {cstate.get('cur') or '(起点)'} "
+                  f"(待重试 {len(cstate.get('fail') or {})}) — 下轮续扫")
+        _save_sweep()
     return 0
 
 

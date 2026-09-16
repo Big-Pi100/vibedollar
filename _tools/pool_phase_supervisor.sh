@@ -252,11 +252,24 @@ run_until_done() {                     # $1=标签, 其余=取货脚本参数
       extra="--allow-concurrent"
     fi
     $PY -u -m scripts.shallow_pool_sweep --apply --max-requests 1500 \
-        --min-interval 2.5 $extra "$@" > "$tmp" 2>&1
+        --min-interval 2.5 $extra --sweep-round "$@" > "$tmp" 2>&1
     rc=$?
     cat "$tmp" >> "$LOG"
+    # 完成判据 (2026-09-16 owner 决策 —— "每个在范围内的 sub 本轮至少扫过一遍"):
+    #   旧判据只有"待补 sub=0"。但缺口 = target - have, 而 target 来自
+    #   sub_catalog.posts_90d (C2 试拉 100 条的外推) —— 对一批 sub **高估**了真实
+    #   可获取量 → 那个 0 结构上永远到不了。实测: P1 计划 79 个 hot sub / 203 请求
+    #   (单轮预算 1,500 装得下), 但 88% 的取货行是"入库 0" → 看守空转到 400 轮上限,
+    #   **P2 一次没跑过** (阶段5 被永久饿死)。
+    #   现值取 --sweep-round: 脚本按 sub 名升序分段扫 + 游标存 pd_cursor, 扫完一遍
+    #   打印"[P] 本轮扫完"。P2 计划 8,409 请求 (> 单轮 1,500) → 需 ~6 轮推进,
+    #   游标保证这 6 轮互不重叠 (优先级序下高优 sub 恒在队首, 队尾永远到不了)。
     if grep -q '待补 sub=0' "$tmp"; then
       log "$tag 完成 (无缺口)"
+      return 0
+    fi
+    if grep -q '本轮扫完' "$tmp"; then
+      log "$tag 完成 (计划内 sub 已全部扫过一遍 — 轮转判据)"
       return 0
     fi
     if grep -q 'REFUSE' "$tmp"; then
@@ -288,8 +301,14 @@ c2_rerun
 #   唯独 P1 没有。
 #   tier 定义 (见 shallow_pool_sweep.plan): hot = `product_sub_list`(我们在监控的 sub)
 #   ∪ 近 7 天有交付的 sub —— 即真正的服务面。tail/warm 留作后续按需扩面。
-log "阶段4: P1 浅池达标 (分档封顶; tier=hot —— 只补在用的 hot 档)"
+# 2026-09-16 续 (上一版只改了 tier, **不够** —— 判据本身也要改):
+#   tier=hot 把 P1 计划压到 79 个 sub (实测 203 请求, 单轮预算装得下), 但
+#   88% 的取货行是"入库 0": 缺口 = target - have, target 来自 posts_90d 的外推,
+#   对一批 sub 高估了真实可获取量 → `待补 sub=0` 仍然结构上不可达 →
+#   P1 从 11:20 起已空转 13+ 轮, 每轮 79 sub / 204 请求, P2 一次没跑过。
+#   现由 run_until_done 传 `--sweep-round` + 认"[P] 本轮扫完"为完成 (见该函数注释)。
+log "阶段4: P1 浅池达标 (轮转扫一遍; tier=hot —— 只补在用的 hot 档)"
 run_until_done P1 --tier hot
-log "阶段5: P2 深池 (hot: 3000 帖 + 3000 评论)"
+log "阶段5: P2 深池 (轮转扫一遍; hot: 3000 帖 + 3000 评论)"
 run_until_done P2 --tier hot --cap-hot 3000 --both
 log "=== 接力全部完成 (目录 $(catalog_n) 行) ==="
