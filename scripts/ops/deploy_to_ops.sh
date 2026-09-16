@@ -14,7 +14,7 @@ set -uo pipefail
 SRC="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 DST="${OPS_DIR:-/opt/vibedollar-ops/scripts}"
 TS=$(date '+%Y%m%d_%H%M%S')
-FILES=(inspect.py backup.sh rotate.sh ops_check.py inspect_schema.py)
+FILES=(inspect.py backup.sh rotate.sh ops_check.py inspect_schema.py store_alerts.py)
 DIRS=(agent)
 
 echo "源: $SRC"
