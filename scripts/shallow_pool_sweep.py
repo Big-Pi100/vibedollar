@@ -56,7 +56,9 @@ DEFAULT_SMALL_CAP = post_store.SHALLOW_KEEP_TOP   # 非 deep (<20k 订阅) 拉�
                                                   # 实测: 目标帖数合计 12,197,967 → 10,000,684 (-18%);
                                                   # 受影响 (<20k 订阅 且 p90>300) 的 sub 3,693 个。
 DEFAULT_HOT_CAP = 3000          # P2 深池目标 (帖) — §3.3
-DEFAULT_COMMENT_CAP = post_store.COMMENT_KEEP_TOP  # P2 评论目标 = 评论保留上限 (3000, 平铺)
+# ⚠️ 评论**不再有独立帽** (2026-09-16 owner: "一直强调对齐 post 机制, 你还是搞两套机制"):
+#    评论目标 = 与帖**同一套分档帽** (300/1500/800) —— 见 _comment_target()。
+#    --comment-cap 只剩"一次性覆盖"用途, 默认 0 = 按档位。
 PAGE = 100
 # 2026-09-13 (owner: "P2② 改成深度口径"): 深池评论通道按 **原始行** 取货 —
 # 原实现 `cap = comment_deficit`(还差多少条) 会落在"已存最新 N 条"的重复窗内
@@ -75,6 +77,32 @@ def _c2_running() -> bool:
         return False
 
 
+def _band_cap(subscribers: int, small_cap: int) -> int:
+    """**唯一的分档帽**: 帖的目标帽、帖的保留上限、评论的目标帽、评论的保留上限, 全是它。
+
+    与 post_store.keep_cap_for_subscribers() 同源 (仅多一个运行期 small_cap 覆盖);
+    test_retention_ceiling.py 的 T0e 用订户网格交叉断言两者一致。
+    """
+    s = int(subscribers or 0)
+    if s >= post_store.SUB_BAND_100K:
+        return post_store.SUB_CAP_100K
+    if s >= post_store.SUB_BAND_20K:
+        return post_store.SUB_CAP_20K
+    return int(small_cap)
+
+
+def _comment_target(subscribers: int, small_cap: int, override: int = 0) -> int:
+    """评论目标 = **与帖同一套分档帽** (override > 0 时按显式覆盖, 一次性用途)。
+
+    2026-09-16 owner 定调: 不许再搞"帖一套、评一套"。帖的目标是 min(量纲, 帽),
+    评论目前**还没有量纲** (comments_90d = P0-3 未做) → 退化成纯帽 (条数口径);
+    P0-3/P1-2 落地后这里改成 min(comments_90d, _band_cap(...)), **帽的部分不再动**。
+    """
+    if int(override or 0) > 0:
+        return int(override)
+    return _band_cap(subscribers, small_cap)
+
+
 def _target(subscribers: int, posts_90d: int, small_cap: int) -> int:
     """封顶口径目标帖数 (§2.2); posts_90d 未知 (=C2 未体检) → 0 (跳过)。
 
@@ -84,23 +112,17 @@ def _target(subscribers: int, posts_90d: int, small_cap: int) -> int:
     p90 = max(0, int(posts_90d or 0))
     if p90 <= 0:
         return 0
-    s = int(subscribers or 0)
-    if s >= post_store.SUB_BAND_100K:
-        cap = post_store.SUB_CAP_100K
-    elif s >= post_store.SUB_BAND_20K:
-        cap = post_store.SUB_CAP_20K
-    else:
-        cap = small_cap
-    return min(p90, cap)
+    return min(p90, _band_cap(subscribers, small_cap))
 
 
 def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
          limit: int = 0, override_cap: int = 0,
-         comment_cap: int = 0, days: int = 90) -> list[dict]:
+         comments: bool = False, comment_cap: int = 0, days: int = 90) -> list[dict]:
     """算"每个 sub 还差多少"的取货计划 (只读)。
 
     override_cap > 0 → 忽略分档封顶, 一律按该值取目标 (P2 深池: `--cap-hot 3000`)。
-    comment_cap > 0  → 追加评论通道缺口 (按 comment_store 现有条数)。
+    comments=True    → 追加评论通道缺口。**评论目标 = 与帖同一套分档帽**
+                       (comment_cap > 0 时按显式值一次性覆盖)。
     """
     # 2026-09-16 (注释纠错): 原注释写"post_store.sub / comment_store.sub 都是归一化
     # 小写"—— **是错的**, 且误导过一次排查。事实: sub 入库取**上游回包**的
@@ -112,7 +134,7 @@ def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
     have = {str(r[0]).lower(): int(r[1]) for r in conn.execute(
         "SELECT sub, COUNT(1) FROM post_store GROUP BY sub").fetchall()}
     have_c = {}
-    if comment_cap > 0:
+    if comments:
         try:
             have_c = {str(r[0]).lower(): int(r[1]) for r in conn.execute(
                 "SELECT sub, COUNT(1) FROM comment_store GROUP BY sub").fetchall()}
@@ -139,9 +161,9 @@ def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
             "WHERE created_at >= ?", (d30,)).fetchall()}
     except Exception:  # noqa: BLE001
         pass
-    # 2026-09-13 深度口径: deep tier 的评论保留是 90 天 (无条数帽) → 值得深挖;
-    # 非 deep (low/high) 的保留是"最新 comment_cap 条"→ 深挖出的更老评论会被
-    # cleanup_comments 删掉 → 仍用条数口径 (与保留规则一致)。
+    # 2026-09-13 深度口径: deep tier 的评论保留是 90 天 (条数帽 30000) → 值得深挖;
+    # 非 deep (low/high) 的保留是"最新 c_tgt 条" (c_tgt = 与帖同一套分档帽) → 深挖出的
+    # 更老评论会被 cleanup_comments 删掉 → 仍用条数口径 (与保留规则一致)。
     deep_subs: set[str] = set()
     try:
         deep_subs = {str(r[0]).lower() for r in conn.execute(
@@ -178,7 +200,8 @@ def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
         c_req = 0
         c_raw = 0        # **原始行** 取货上限 (0 = 不拉评论) — 见 DEEP_COMMENT_PAGES 注释
         c_mode = ""
-        if comment_cap > 0:
+        if comments:
+            c_tgt = _comment_target(subs_n, small_cap, comment_cap)
             if key in deep_subs:
                 # 深度口径 (2026-09-13 owner 定调): 覆盖到 now - days 才算够。
                 # created_utc=0 (存量行/未落库) 一律视为"未覆盖" → 重拉一次建立深度。
@@ -189,11 +212,11 @@ def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
                     c_raw = DEEP_COMMENT_PAGES * PAGE
                     c_req = DEEP_COMMENT_PAGES
             else:
-                # 非 deep (low/high): 保留规则 = 最新 comment_cap 条 → 条数口径。
-                # **原始行 = 已存前缀 + 缺口**: 取货从最新往回翻, 只取"缺口"行会
-                # 全落在已存前缀内 (bjj have=2953/缺 47 → 47 行全是 dupes →
+                # 非 deep (low/high): 保留规则 = 最新 c_tgt 条 (c_tgt = 与帖同一套分档帽)
+                # → 条数口径。**原始行 = 已存前缀 + 缺口**: 取货从最新往回翻, 只取"缺口"行
+                # 会全落在已存前缀内 (bjj have=2953/缺 47 → 47 行全是 dupes →
                 # 新增 0 永不推进); 必须翻过前缀才能拿到更老的那 47 条。
-                c_def = max(0, int(comment_cap) - have_n)
+                c_def = max(0, int(c_tgt) - have_n)
                 c_raw = (have_n + c_def) if c_def else 0
                 c_req = min(SUB_REQ_CAP, (c_raw + PAGE - 1) // PAGE) if c_raw else 0
                 c_mode = "count" if c_def else ""
@@ -203,7 +226,7 @@ def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
         out.append({"sub": sub, "tier": t, "subscribers": int(subs_n or 0),
                     "posts_90d": int(p90), "target": tgt, "have": cur,
                     "deficit": p_def, "requests": p_req,
-                    "comment_target": int(comment_cap) if comment_cap > 0 else 0,
+                    "comment_target": int(c_tgt) if comments else 0,
                     "comment_have": have_n, "comment_deficit": c_def,
                     "comment_requests": c_req, "comment_raw": c_raw,
                     "comment_mode": c_mode,
@@ -360,7 +383,8 @@ def main() -> int:
                     help="只拉评论通道 (P2)")
     ap.add_argument("--both", action="store_true", help="帖 + 评论双通道 (P2)")
     ap.add_argument("--comment-cap", type=int, default=0,
-                    help="评论目标条数 (0=不拉评论; --comments/--both 时默认 3000)")
+                    help="评论目标条数覆盖 (0=按订户分档帽 300/1500/800, 与帖同一套; "
+                         ">0 = 一次性覆盖 —— 会超过保留上限, 只在明确要深挖时用)")
     ap.add_argument("--days", type=int, default=90, help="取货窗口天数 (默认 90)")
     ap.add_argument("--max-requests", type=int, default=3000, help="本次运行请求上限")
     ap.add_argument("--max-req-per-sub", type=int, default=SUB_REQ_CAP)
@@ -377,7 +401,7 @@ def main() -> int:
 
     do_comments = bool(a.comments or a.both)
     do_posts = not a.comments            # --comments = 只评论
-    ccap = int(a.comment_cap or (DEFAULT_COMMENT_CAP if do_comments else 0))
+    ccap = int(a.comment_cap or 0)   # 0 = 按订户分档帽 (与帖同一套; >0 = 一次性覆盖)
     over_cap = int(a.cap_hot or 0)
     if over_cap and not do_posts:
         over_cap = 0                     # 只评论时不需要帖目标
@@ -394,7 +418,7 @@ def main() -> int:
         if a.sweep_round:
             cstate = sweep_load(conn, ckey)
         pl_all = plan(conn, small_cap=a.small_cap, tier=a.tier, limit=a.limit,
-                      override_cap=over_cap, comment_cap=(ccap if do_comments else 0),
+                      override_cap=over_cap, comments=do_comments, comment_cap=ccap,
                       days=a.days)
     finally:
         conn.close()

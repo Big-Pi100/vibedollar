@@ -35,10 +35,11 @@ SUB_CAP_20K = 1500       # 20k–100k 订阅的保留上限 = 其拉取帽 (`_ta
 SUB_CAP_100K = 800       # >=100k 订阅的保留上限 = 其拉取帽 (`_target`: 800)
 SUB_BAND_20K = 20_000    # 分档阈值 (与 _target 同源)
 SUB_BAND_100K = 100_000
-COMMENT_KEEP_TOP = 3000  # **评论**非 deep 保留上限 = 评论取货/目标帽 (平铺 —— 评论目标
-                         # `--comment-cap` 默认 DEFAULT_COMMENT_CAP=3000, 队列 roll 也是
-                         # BULK_PULL_CAP=3000; 评论**不按订阅分档**, 所以这里也不分档)。
-                         # ⚠️ 等 P0-3/P1-2 把评论目标改成按量纲 (comments_90d) 后, 本值要跟着改。
+# 评论**不再有独立帽** (2026-09-16 owner: "一直强调对齐 post 机制, 你还是搞两套机制"):
+#   帖与评论共用上面三个分档帽 (sub_catalog.subscribers 分档) —— 目标侧见
+#   shallow_pool_sweep._band_cap/_comment_target, 保留侧见 cleanup_comments(per_sub_cap)。
+#   评论目前**还没有量纲** (comments_90d, P0-3 未做) → 目标是纯帽 (条数口径);
+#   P0-3/P1-2 落地后只把目标改成 min(comments_90d, 同一个帽), 帽本身不再动。
 DEEP_KEEP_TOP = 30000    # 2026-09-16 (owner 决策 P0-4): deep 每 sub **保留上限**。
                          # 实测 deep 90 天量最大 **25,766 < 30,000** → 该上限不生效, 真正生效的是
                          # 90 天窗 = deep 现状不变 (178,668 行)。
@@ -1307,9 +1308,9 @@ def cleanup_comments(days: int = 90) -> int:
     """评论滚动清理 (R23 2026-08-26 → v2.2 口径 2026-09-09): 与帖子同 tier 分窗。
 
     - deep sub: 删 fetched_at >90 天 **或** 排名 > DEEP_KEEP_TOP(30000) (完整评论历史);
-    - 非 deep (shallow/none): 删 fetched_at >30 天 **或** 排名 > COMMENT_KEEP_TOP(3000) 条
-      (评论取货帽是**平铺** 3000 —— 目标 --comment-cap 默认 3000、队列 roll 也是 3000;
-      评论目标**不按订阅分档**, 所以保留上限也不分档)
+    - 非 deep (shallow/none): 删 fetched_at >30 天 **或** 排名 > **该 sub 的档位帽**
+      (与帖**同一套**: >=100k 800 / 20k-100k 1500 / 其余 300 —— 2026-09-16 owner 定调
+      "对齐 post 机制, 不许两套"; 目标侧同源见 shallow_pool_sweep._comment_target)
       (评论无 created_utc 列, fetched_at≈拉取时刻; 增量拉取下逼近评论时间)。
   **2026-09-16 (owner 决策 P0-4)**: 与帖子同步改成「**上限**」语义 + 浅窗 7 → 30 天,
   结构化重排 SQL 到 _keep_rank_sql (帖/评同构, 免得两边再次漂移)。
@@ -1341,15 +1342,17 @@ def cleanup_comments(days: int = 90) -> int:
         # 与帖同构: 上限语义 = 两条腿并集 (拆腿保 anti-join 计划, 见 _keep_rank_sql)
         #   (必须 NOT EXISTS — NOT IN(窗口子查询) 会退化成逐行重扫)
         _deep_rank = _keep_rank_sql("cm", "comment_store", "comment_id", "fetched_at", deep)
-        _ndeep_rank = _keep_rank_sql("cm", "comment_store", "comment_id", "fetched_at", ndeep)
+        # 非 deep: 与帖**同一套分档帽** (300/800/1500) —— 不再有"评论专属 3000"
+        _ndeep_rank = _keep_rank_sql("cm", "comment_store", "comment_id", "fetched_at", ndeep,
+                                     per_sub_cap=True)
         for _scope_c, _cut, _rank_sql, _top in (
                 (deep_c, cutoff, _deep_rank, DEEP_KEEP_TOP),
-                (ndeep_c, shallow_cutoff, _ndeep_rank, COMMENT_KEEP_TOP)):
+                (ndeep_c, shallow_cutoff, _ndeep_rank, SHALLOW_KEEP_TOP)):
             # 腿①: 超窗 (deep: 90 天 / 非 deep: 30 天)
             c.execute(f"INSERT INTO _expired_cids (comment_id) SELECT cm.comment_id "
                       f"FROM comment_store cm WHERE cm.fetched_at < ? AND {_scope_c} "
                       f"ON CONFLICT DO NOTHING", (_cut,))
-            # 腿②: 排名 > 上限 (deep: 30000 / 非 deep: 平铺 3000 = 评论取货帽)
+            # 腿②: 排名 > 上限 (deep: 30000 / 非 deep: 该 sub 的档位帽 300/800/1500)
             c.execute(f"INSERT INTO _expired_cids (comment_id) SELECT cm.comment_id "
                       f"FROM comment_store cm WHERE {_rank_sql} AND {_scope_c} "
                       f"ON CONFLICT DO NOTHING", (_top,))
