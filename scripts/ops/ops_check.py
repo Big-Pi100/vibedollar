@@ -875,7 +875,12 @@ try:
     #   这里直接解析 `_pool_phase.log` 的最后一条「阶段N:」行 —— 接力每个阶段入口都 log 一条。
     #   各阶段"正常上限"(分钟): 阶段1 预算 48×600s=8h / 阶段2 预算 4h / 阶段3 秒级 /
     #   阶段4 P1 预算 1500 请求 @2.5s≈1h / 阶段5 P2 同。超上限 → 🔴。
-    _STAGE_CAP_MIN = {"1": 540, "2": 300, "3": 60, "4": 180, "5": 240}
+    #   ⚠️ 2026-09-16 实测修正: **阶段4/5 不能用墙钟上限** —— 它们是"循环到积压清零",
+    #      一轮 ~72 分钟, 而积压 ~16,000 个 sub / ~68,000 次请求 ≈ **50 小时**才清完,
+    #      所以 P1 合理地会跑几十小时。给它们设上限必然长期误报(实测设 180 分钟 → 立刻 🔴)。
+    #      阶段4/5 改用**进度判据**(tmp 文件 mtime 陈旧 → 真卡住), 见下面 (B) 那段。
+    #      只有 阶段1/2/3 才有"预算"概念, 用墙钟上限。
+    _STAGE_CAP_MIN = {"1": 540, "2": 300, "3": 60}
     _STAGE_NAME = {"1": "C2 体量回填", "2": "C6 分带轮转", "3": "C2' 新行体检",
                    "4": "P1 浅池达标", "5": "P2 深池(hot)"}
     _pool["stage"] = None
@@ -883,13 +888,33 @@ try:
     try:
         _lg0 = "/opt/vibedollar/_pool_phase.log"
         if os.path.exists(_lg0):
+            # 2026-09-16 修: 原用"最后 400 行"窗口 → **会找不到阶段行**。
+            #   阶段4/5 每轮都把整轮输出(plan + 逐 sub 的 ✓ 行, 约千行)追加进日志,
+            #   实测 3 轮后阶段4 的 banner 已被推到 ~3,000 行之前 → stage=None
+            #   (即"新加的观测字段自己瞎了")。
+            #   改为**从文件尾部反向分块扫描**(256KB/块), 命中即停 —— 有界,
+            #   且不受某阶段的日志追加量影响。
             _last_stage = None
-            with open(_lg0, "r", encoding="utf-8", errors="replace") as _f0:
-                _tail0 = _f0.readlines()[-400:]      # 只看尾部 —— 阶段入口行必然在最近若干行内
-            for _l0 in _tail0:
-                _m0 = re.match(r"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] 阶段(\d)[:：]", _l0)
-                if _m0:
-                    _last_stage = (_m0.group(2), _m0.group(1))
+            try:
+                _fsz = os.path.getsize(_lg0)
+                _tailb = b""
+                _pos = _fsz
+                with open(_lg0, "rb") as _f0:
+                    while _pos > 0 and _last_stage is None:
+                        _step = min(262144, _pos)
+                        _pos -= _step
+                        _f0.seek(_pos)
+                        _lines0 = (_f0.read(_step) + _tailb).split(b"\n")
+                        _tailb = _lines0[0]      # 可能被块边界切断的首行 → 留给下一轮拼
+                        for _lnb in reversed(_lines0[1:]):
+                            _m0 = re.match(
+                                r"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] 阶段(\d)[:：]",
+                                _lnb.decode("utf-8", "replace"))
+                            if _m0:
+                                _last_stage = (_m0.group(2), _m0.group(1))
+                                break
+            except Exception as _e0b:  # noqa: BLE001
+                _pool["stage_err"] = str(_e0b)[:60]
             if _last_stage:
                 _sn, _sts = _last_stage
                 _pool["stage"] = int(_sn)
@@ -996,6 +1021,16 @@ try:
         try:
             _pf = "/tmp/_phase_" + _tag + ".out"
             if os.path.exists(_pf):
+                # 2026-09-16: 阶段4/5 的**进度判据** —— 该文件由子进程 stdout 连续写,
+                #   所以"mtime 陈旧" = 真的卡住(而不是"跑得久")。这才是 4/5 该看的信号。
+                #   (主日志 _pool_phase.log 不行: 它只在**整轮结束**时才 cat 追加。)
+                _pf_age = int((time.time() - os.path.getmtime(_pf)) // 60)
+                _pool[_tag + "_age_min"] = _pf_age
+                if _pf_age > 25:
+                    _pool["status"] = "🔴"
+                    _pool["alert"] = (str(_pool.get("alert", "")) +
+                                      " | " + _tag + " 已 " + str(_pf_age) +
+                                      " 分钟无新进度").strip(" | ")
                 _ok = _bad = 0
                 _last_err = ""
                 with open(_pf, "r", encoding="utf-8", errors="replace") as _fp:
