@@ -113,6 +113,23 @@ def self_res():
             out["dump_age_h"] = round((time.time() - newest.stat().st_mtime) / 3600, 1)
             # 快照里 pg/ 的 dump 份数 >1 说明每日拉取把业务机整套滚动集又抄了一遍
             out["dumps_per_snap"] = len(list(snaps[-1].glob("pg/*.dump"))) if snaps else 0
+        # 2026-09-17 (备份分层, owner "落地"): 日备=元数据(在 data/<date>/pg/), 周备=语料全量
+        #   (在 backup/full/)。两者的"新鲜度/体积"要分开看 —— 只有一个 dump_age 的话,
+        #   元数据每天更新会把"周备已经停跑两周"这种状态完全掩盖掉。
+        metas = list((Path(BACKUP_DIR) / "data").glob("*/pg/*meta*.dump"))
+        out["meta_count"] = len(metas)
+        if metas:
+            nm = max(metas, key=lambda p: p.stat().st_mtime)
+            out["meta_last_age_h"] = round((time.time() - nm.stat().st_mtime) / 3600, 1)
+            out["latest_meta_mb"] = round(nm.stat().st_size / 1048576)
+        fulls = list((Path(BACKUP_DIR) / "full").glob("vibedollar_full_*.dump"))
+        out["full_count"] = len(fulls)
+        if fulls:
+            nf = max(fulls, key=lambda p: p.stat().st_mtime)
+            out["full_last_age_d"] = round((time.time() - nf.stat().st_mtime) / 86400, 1)
+            out["latest_full_mb"] = round(nf.stat().st_size / 1048576)
+        out["dump_dir"] = BACKUP_DIR
+        out["dump_dir_gb"] = out.get("backup_gb")
     except Exception as e:  # noqa: BLE001
         out["err2"] = str(e)[:80]
     return out
@@ -280,11 +297,16 @@ def main():
             issues.append(("🔴", f"运维机磁盘 {sr['pct']}% (剩 {sr['free_gb']}G) — 备份将失败"))
         elif sr["pct"] > 85:
             issues.append(("🟡", f"运维机磁盘 {sr['pct']}% (剩 {sr['free_gb']}G)"))
-        if sr.get("dump_age_h") is not None:
-            if sr["dump_age_h"] > 72:
-                issues.append(("🔴", f"运维机最新 PG 备份已 {sr['dump_age_h']}h 未更新"))
-            elif sr["dump_age_h"] > 36:
-                issues.append(("🟡", f"运维机最新 PG 备份 {sr['dump_age_h']}h 未更新"))
+        # 备份分层判据 (2026-09-17): 元数据 30h / 全量 10-21 天 / 目录 15-25G ——
+        # 阈值口径统一在 store_alerts.py (与业务机 ops_check 同一套, 可单测)。
+        # 原先这里是 ad-hoc 的 dump_age 36/72h; 分层后"元数据每天更新"会掩盖"周备停跑",
+        # 所以必须 meta 与 full 分开看。
+        try:
+            from store_alerts import dump_alerts as _dump_alerts
+            for _lvl, _msg in _dump_alerts(sr):
+                issues.append((_lvl, _msg))
+        except Exception as _de:  # noqa: BLE001
+            issues.append(("🟡", f"备份判据模块不可用: {str(_de)[:50]}"))
         # 备份去重体检: 单快照含 >1 份 dump = 每日拉取在抄整套滚动集 (空间浪费 N 倍)
         if (sr.get("dumps_per_snap") or 0) > 1:
             issues.append(("🟡", f"备份快照内含 {sr['dumps_per_snap']} 份 dump (应 1 份 — 拉取未去重)"))
@@ -653,6 +675,16 @@ def main():
             _sr += (f" | 最新 dump {sr['newest_dump']} ({sr['newest_dump_mb']}M, "
                     f"{sr['dump_age_h']}h 前)")
         L.append(f"## 运维机自身: {_sr}")
+        # 2026-09-17 备份分层明细 (元数据每日 / 语料全量每周) —— 只报数, 判据在 issues 里
+        _meta = sr.get("meta_last_age_h")
+        _full = sr.get("full_last_age_d")
+        L.append("- 备份分层: 元数据 "
+                 + (f"{sr.get('latest_meta_mb', '?')}M / {_meta}h 前 / {sr.get('meta_count', '?')} 份"
+                    if _meta is not None else "**缺失**")
+                 + " | 语料全量 "
+                 + (f"{sr.get('latest_full_mb', '?')}M / {_full} 天前 / {sr.get('full_count', '?')} 份"
+                    if _full is not None else "**尚无** (周备未跑)")
+                 + f" | 目录 {sr.get('backup_gb', '?')}G")
     # 8.5 爬虫抓取观察 (2026-08-28 GSC 验证后 — Google/AI 爬虫监控)
     cr = d.get("crawl", {}) or {}
     if cr and not cr.get("err"):

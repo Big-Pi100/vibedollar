@@ -106,5 +106,27 @@ check("J3 阈值常量与注释口径一致",
        A.CLEANUP_DAY_WARN, A.CLEANUP_3D_WARN, A.OVER_WINDOW_WARN)
       == (0.30, 0.60, 0.40, 0.70, 500_000, 100_000, 2_000))
 
+print("== B. 备份分层 (元数据每日 / 语料每周) ==")
+check("B0 业务机 ops_check 不传 dump 指标 → 判据自动跳过 (不误报'没有 dump')",
+      A.judge({"dump_dir": ""}) == [] and A.dump_alerts({}) == [])
+check("B1 元数据 3h 前 + 全量 2 天前 + 目录 5G → 不报",
+      A.dump_alerts({"dump_dir": "/x", "meta_last_age_h": 3, "full_last_age_d": 2,
+                     "dump_dir_gb": 5.0}) == [])
+_b2 = A.dump_alerts({"dump_dir": "/x", "meta_last_age_h": 40, "full_last_age_d": 12,
+                     "dump_dir_gb": 16.0})
+check("B2 ★逆测: 元数据 40h 未更 + 全量 12 天未更 + 目录 16G → 三条 🟡",
+      lvls(_b2) == ["🟡", "🟡", "🟡"], str(_b2))
+_b3 = A.dump_alerts({"dump_dir": "/x", "meta_last_age_h": 1, "full_last_age_d": 25,
+                     "dump_dir_gb": 26.0})
+check("B3 ★逆测: 全量 25 天 → 🔴 (周备停跑) + 目录 26G → 🔴",
+      lvls(_b3) == ["🔴", "🔴"], str(_b3))
+_b4 = A.dump_alerts({"dump_dir": "/x", "meta_last_age_h": None, "full_last_age_d": None,
+                     "dump_dir_gb": 0.5})
+check("B4 ★逆测: 完全没有 dump → 两条 🟡 (元数据缺失 + 无全量)",
+      lvls(_b4) == ["🟡", "🟡"] and "全量" in _b4[1][1], str(_b4))
+check("B5 阈值常量与文档口径一致 (目录 15/25G, 元数据 30h, 全量 10/21 天)",
+      (A.DUMP_DIR_WARN_GB, A.DUMP_DIR_CRIT_GB, A.META_STALE_WARN_H,
+       A.FULL_STALE_WARN_D, A.FULL_STALE_CRIT_D) == (15.0, 25.0, 30, 10, 21))
+
 print("\n=== %d/%d PASS ===" % (PASSED, PASSED + FAILED))
 sys.exit(1 if FAILED else 0)

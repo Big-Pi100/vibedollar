@@ -20,6 +20,12 @@
 """
 from __future__ import annotations
 
+# 备份分层 (2026-09-17 owner "落地"): 元数据每日 / 语料每周 (见 cap300 文档 §7)
+DUMP_DIR_WARN_GB, DUMP_DIR_CRIT_GB = 15.0, 25.0   # dump 目录总体积 (运维机 40 G 盘)
+META_STALE_WARN_H = 30          # 日备: 超过 30h 没有新元数据 dump
+FULL_STALE_WARN_D = 10          # 周备: 超过 10 天没有新全量语料 dump
+FULL_STALE_CRIT_D = 21          # 三周没有 = 周备真的停了
+
 DEAD_WARN, DEAD_CRIT = 0.30, 0.60        # 死元组 / 活元组
 WATER_WARN, WATER_CRIT = 0.40, 0.70      # 水位 / 政策天花板
 CLEANUP_DAY_WARN = 500_000               # 单日删除量
@@ -109,11 +115,49 @@ def over_window_alert(m: dict) -> list[tuple[str, str]]:
             % (subs or 20, format(n, ","), age_s))]
 
 
+def dump_alerts(m: dict) -> list[tuple[str, str]]:
+    """备份分层是否在正常工作 (2026-09-17 owner "落地" 后新增)。
+
+    m: {meta_last_age_h, full_last_age_d, meta_count, full_count,
+        dump_dir_gb, latest_meta_mb, latest_full_mb, dump_dir}
+    为什么必须有这条: 分层把"语料不每日备"变成**常态**, 一旦周备静默停跑 (cron 挂了/权限变了),
+    单看目录只会"看起来很正常" —— 直到真要恢复那天才发现只有元数据。
+    """
+    # 门控: 只有**扫过 dump 目录**的调用方 (运维机 inspect.py) 才传这些指标 ——
+    # 业务机 ops_check 看不到运维机的 dump, 不能因为这个报"没有 dump"。
+    if not m.get("dump_dir"):
+        return []
+    out = []
+    gb = float(m.get("dump_dir_gb") or 0)
+    if gb >= DUMP_DIR_CRIT_GB:
+        out.append(("🔴", "dump 目录 %.1f GB (>%.0fG) — 盘要满了, 检查分层是否生效/扩盘"
+                    % (gb, DUMP_DIR_CRIT_GB)))
+    elif gb >= DUMP_DIR_WARN_GB:
+        out.append(("🟡", "dump 目录 %.1f GB (>%.0fG)" % (gb, DUMP_DIR_WARN_GB)))
+    meta_h = m.get("meta_last_age_h")
+    if meta_h is None:
+        out.append(("🟡", "没有找到元数据 dump (每日备份可能没跑)"))
+    elif float(meta_h) > META_STALE_WARN_H:
+        out.append(("🟡", "元数据 dump 已 %.0fh 未更新 (>%dh) — 每日备份可能没跑"
+                    % (float(meta_h), META_STALE_WARN_H)))
+    full_d = m.get("full_last_age_d")
+    if full_d is None:
+        out.append(("🟡", "尚无全量语料 dump — 周备从未跑过 (只有元数据可恢复)"))
+    elif float(full_d) > FULL_STALE_CRIT_D:
+        out.append(("🔴", "全量语料 dump 已 %.0f 天未更新 (>%d) — 周备停跑"
+                    % (float(full_d), FULL_STALE_CRIT_D)))
+    elif float(full_d) > FULL_STALE_WARN_D:
+        out.append(("🟡", "全量语料 dump 已 %.0f 天未更新 (>%d 天)"
+                    % (float(full_d), FULL_STALE_WARN_D)))
+    return out
+
+
 def judge(m: dict) -> list[tuple[str, str]]:
-    """汇总四种判据 (顺序固定, 便于测试与阅读)。"""
+    """汇总判据 (顺序固定, 便于测试与阅读)。"""
     out: list[tuple[str, str]] = []
     out += dead_tup_alerts(m)
     out += water_alerts(m)
     out += cleanup_trend_alerts(m.get("cleanup_days") or [])
     out += over_window_alert(m)
+    out += dump_alerts(m)
     return out

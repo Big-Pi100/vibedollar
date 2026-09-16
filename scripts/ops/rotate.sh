@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# vibedollar 备份轮转 (运维机, 每日调用): 保留 7 天滚动
+# vibedollar 备份轮转 (运维机, 每日调用)
+# 2026-09-17 (owner "落地"): 备份分层后**两套保留** ——
+#   data/ 快照(元数据 dump + site + creem) 7 天 / logs/ 7 天 / 报告 90 天 (不变)
+#   full/ 语料全量 dump **2 份** (每周一份 → 覆盖约两周; 见 cap300 文档 §7)
 set -uo pipefail
 BASE="/opt/vibedollar-ops/backup"
 KEEP=7
+FULL_KEEP=2
 
 echo "[rotate] 数据备份保留:"
 for d in "$BASE"/data/*/; do
@@ -29,6 +33,15 @@ for d in "$BASE"/logs/*/; do
     echo "  保留 $name ($age 天)"
   fi
 done
+
+# 2026-09-17: 语料全量 dump 保留 FULL_KEEP 份 (分层后它不再每日增长)
+echo "[rotate] 语料全量 dump 保留 ${FULL_KEEP} 份:"
+if [ -d "$BASE/full" ]; then
+  ls -1t "$BASE"/full/vibedollar_full_*.dump 2>/dev/null | tail -n +$((FULL_KEEP + 1)) | while read -r f; do
+    rm -f "$f"; echo "  删除 $(basename "$f")"
+  done
+  echo "  现存 $(ls -1 "$BASE"/full/vibedollar_full_*.dump 2>/dev/null | wc -l) 份"
+fi
 
 # 2026-09-12 新增: 巡检报告留存 (原先只增不减 —— 实测已 516 个文件)
 # 命名形如 health-YYYYMMDD-HHMM.md → 从文件名取日期判龄; 非标准命名(手工存档)不动。

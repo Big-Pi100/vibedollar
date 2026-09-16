@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # vibedollar 备份 (运维机 43.160.194.26 执行, SSH 到业务机 214.151 拉取)
 # 用法: backup.sh data|logs|all
-# data: 每日全量 (mcp_store.db + creem_events.db + site/) → backup/data/<date>/
+# data: 每日 (元数据 dump + creem_events.db + site/) → backup/data/<date>/;
+#       语料全量 dump (每周一份) → backup/full/ (2 份轮转) — 2026-09-17 分层
 # logs: 每小时增量 (run_log 导出 + 服务日志) → backup/logs/<date>/
 # 保留: 7 天滚动 (rotate.sh 由 agent 每日调用)
 set -uo pipefail
@@ -30,18 +31,32 @@ if [[ "$mode" == "data" || "$mode" == "all" ]]; then
   # (config BASE_DIR) — 原 data/creem_events.db 每次拉取 ❌ 噪音
   rsync -az --timeout=60 -e "ssh $KEY" "$BIZ:/opt/vibedollar/creem_payment/creem_events.db" "$BASE/data/$DATE/" \
     && echo "  ✅ creem_events.db" || echo "  ❌ creem_events.db"
-  # R28 (2026-08-26): PG dump 异地 — 生产权威数据 (原仅业务机本地,
-  # 整机丢失即全丢) → 随每日拉取同步 (业务机 7 天轮转 + 运维机保留)
-  # 2026-09-12 修正 (实测): 原为 rsync 整个 backups/ 目录 → 业务机"7 天滚动集"
-  # 被整套抄进每天的快照目录 = 7× 冗余 (运维机 backup 8.9G, 日增 ~1.1G, 可用 11G,
-  # 约 10 天撑爆, 而巡检只看业务机磁盘 → 无人发现)。改为只拉**最新一份** dump:
-  # 运维机自留 7 天快照 = 同样 7 天窗口, 体积降 ~7 倍。
-  NEWDUMP=$(ssh $KEY "$BIZ" "ls -1t /opt/vibedollar/data/backups/vibedollar_*.dump 2>/dev/null | head -1")
-  if [ -n "$NEWDUMP" ]; then
-    rsync -az --timeout=120 -e "ssh $KEY" "$BIZ:$NEWDUMP" "$BASE/data/$DATE/pg/" \
-      && echo "  ✅ pg dump $(basename "$NEWDUMP")" || echo "  ❌ pg dump"
+  # R28 (2026-08-26): PG dump 异地 — 生产权威数据 (原仅业务机本地, 整机丢失即全丢)。
+  # 2026-09-12 修正: 原为 rsync 整个 backups/ 目录 → 业务机"7 天滚动集"被整套抄进
+  #   每天的快照目录 = 7× 冗余 (运维机 8.9G/日增 1.1G/约 10 天撑爆) → 改为只拉最新一份。
+  # 2026-09-17 (owner "落地", 见 docs/full-catalog-comment-pull-cap300-20260916.md §7):
+  #   **分层** —— 元数据 dump **每日**拉 (快照目录内, 跟 data 一起 7 天轮转);
+  #   语料全量 dump **每周**一份, 放在 $BASE/full/ (独立 2 份轮转, rotate.sh 管)。
+  #   为什么不再拉"最新一份全库": 语料占库体 92% 却可重拉, 每日全量会让运维机先爆。
+  NEWMETA=$(ssh $KEY "$BIZ" "ls -1t /opt/vibedollar/data/backups/meta/vibedollar_meta_*.dump 2>/dev/null | head -1")
+  if [ -n "$NEWMETA" ]; then
+    rsync -az --timeout=120 -e "ssh $KEY" "$BIZ:$NEWMETA" "$BASE/data/$DATE/pg/" \
+      && echo "  ✅ 元数据 dump $(basename "$NEWMETA")" || echo "  ❌ 元数据 dump"
   else
-    echo "  ❌ pg dump (业务机无 dump 可拉)"
+    echo "  ❌ 元数据 dump (业务机 meta/ 里没有可拉的 dump)"
+  fi
+  NEWFULL=$(ssh $KEY "$BIZ" "ls -1t /opt/vibedollar/data/backups/full/vibedollar_full_*.dump 2>/dev/null | head -1")
+  if [ -n "$NEWFULL" ]; then
+    FB=$(basename "$NEWFULL")
+    if [ -f "$BASE/full/$FB" ]; then
+      echo "  ⏭️  语料全量已存在 ($FB)"
+    else
+      mkdir -p "$BASE/full"
+      rsync -az --timeout=300 -e "ssh $KEY" "$BIZ:$NEWFULL" "$BASE/full/" \
+        && echo "  ✅ 语料全量 dump $FB" || echo "  ❌ 语料全量 dump"
+    fi
+  else
+    echo "  ⚠️  业务机暂无语料全量 dump (周备未跑?)"
   fi
   rsync -az --timeout=60 -e "ssh $KEY" "$BIZ:/opt/vibedollar/site/" "$BASE/data/$DATE/site/" \
     && echo "  ✅ site/" || echo "  ❌ site/"
