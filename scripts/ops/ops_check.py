@@ -1104,14 +1104,17 @@ try:
                 "subs_last": int(_dc.get("subs_last") or 0),
                 "new_last": int(_dc.get("new_last") or 0),
                 "at": _at, "at_age_min": _age}
-            # 推进判据: 上一轮结束太久 + 当前阶段正是 4/5 → 说明这一轮迟迟不结束
-            #   (阈值给足: P1 一轮 ~10 分钟, P2 一轮 ~60 分钟; 2 倍余量免误报)
+            # 推进判据: **多久没有任何一个 sub 完成**。
+            #   2026-09-16 (owner "做" 断点续扫) 后 at = 上次有 sub 完成的时刻 ——
+            #   游标改成每完成一个 sub 就落盘, 所以这条比原来("上一轮是否结束")更灵敏,
+            #   也更贴切: 真卡住时它会静默; 正常时 P2 每个 sub 几秒~2 分钟就刷一次。
+            #   阈值给足 (单 sub 最坏 ~40 页 × 2.5s + 422 退避 ≈ 10 分钟, 取 45/150)。
             _cap_min = {"P1": 45, "P2": 150}.get(_tag or "", 0)
             if _cap_min and 0 <= _age > _cap_min:
                 _pool["status"] = "🔴"
                 _pool["alert"] = (str(_pool.get("alert", "")) +
-                                  f" | 轮转游标 {_key_short} 上一轮 {_age} 分钟未结束"
-                                  f" (轮次上限 {_cap_min} 分钟)").strip(" |")
+                                  f" | 轮转游标 {_key_short} 已 {_age} 分钟"
+                                  f"**无任何 sub 完成** (阈值 {_cap_min} 分钟)").strip(" |")
     except Exception as _ed:  # noqa: BLE001
         _pool["sweep_cursor_err"] = str(_ed)[:60]
     # 配置漂移守卫: 阶段4/5 却没传 --sweep-round (= 该模式的游标不存在) → 会退回

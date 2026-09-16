@@ -455,18 +455,40 @@ def main() -> int:
               "或加 --allow-concurrent 强制 (不建议)", file=sys.stderr)
         return 3
 
+    _sweep_conn = None
+
     def _save_sweep() -> None:
-        """落盘轮转游标 (只在轮转模式; 失败只影响效率 —— 下轮重扫同一段)。"""
+        """落盘轮转游标 (只在轮转模式; 失败只影响效率 —— 下轮重扫同一段)。
+
+        2026-09-16 (owner: "做" —— 断点续扫): **每完成一个 sub 就落一次盘**, 不再是每轮一次。
+          原来只在整轮末落盘 → 中途重启接力会丢掉**整整一轮**的进度 (P2 一轮 ≈ 60 分钟,
+          实测第一轮 13:57→15:00); 现在最多重做 1 个 sub (upsert 幂等, 重做无害)。
+          代价刻意压到最低: 单行 UPDATE 打在 pd_cursor (KV 小表), 且**整轮复用一个连接**
+          (原实现每次 db_conn() 重连) —— 于是 P1 (78 sub / 10 分钟一轮) 也只是 78 次极轻写入。
+
+        ⚠️ 语义随之变化 (巡检读它): at = **上次有 sub 完成的时刻** (不再是"上一轮结束时刻")
+          → 巡检据此判"多久没有任何推进"; rounds/subs_last/new_last **仍只在整轮结束时**
+          更新, 语义保持"已完成遍数 / 上一轮的最终值"。
+        """
+        nonlocal _sweep_conn
         if not a.sweep_round:
             return
         try:
-            _cc = db_conn()
-            try:
-                sweep_save(_cc, ckey, cstate)
-            finally:
-                _cc.close()
+            if _sweep_conn is None:
+                _sweep_conn = db_conn()
+            sweep_save(_sweep_conn, ckey, cstate)
         except Exception as e:  # noqa: BLE001
             print("[P] 轮转游标保存失败: %s" % str(e)[:80], file=sys.stderr)
+
+    def _close_sweep() -> None:
+        """释放复用连接 (进程退出本会回收, 这里显式收尾)。"""
+        nonlocal _sweep_conn
+        if _sweep_conn is not None:
+            try:
+                _sweep_conn.close()
+            except Exception:  # noqa: BLE001
+                pass
+            _sweep_conn = None
 
     # ── 执行 ──
     from vibedollar_v2.pipeline import post_store
@@ -527,12 +549,14 @@ def main() -> int:
                 if getattr(ASP, "_RATE_LIMITED", 0):
                     print("[P] 撞 429 → 停批 (重跑自动续)")
                     _save_sweep()
+                    _close_sweep()
                     return 3
                 sub_failed = True
                 continue
             if getattr(ASP, "_RATE_LIMITED", 0):
                 print("[P] 撞 429 → 停批 (重跑自动续)")
                 _save_sweep()
+                _close_sweep()
                 return 3
             pages = max(1, (n_raw + PAGE - 1) // PAGE)
             used += pages
@@ -548,6 +572,9 @@ def main() -> int:
             # 该 sub 本轮处理完毕 (成功 / 无需取货) → 游标前进;
             # 任一通道抛非 429 异常 → 记失败 (不前进, 下轮重试)
             cstate = sweep_advance(cstate, p["sub"], not sub_failed)
+            # 断点续扫: 每完成一个 sub 落一次盘 (at 随之刷新 = "上次推进时刻")
+            cstate["at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            _save_sweep()
     print(f"[P] 完成 sub={done} 请求≈{used} (上限 {a.max_requests}); "
           f"重跑可继续 (缺口即游标)")
     if a.sweep_round:
@@ -568,6 +595,7 @@ def main() -> int:
             print(f"[P] 轮转游标推进到 {cstate.get('cur') or '(起点)'} "
                   f"(待重试 {len(cstate.get('fail') or {})}; 本轮入库 {new_total}) — 下轮续扫")
         _save_sweep()
+    _close_sweep()
     return 0
 
 

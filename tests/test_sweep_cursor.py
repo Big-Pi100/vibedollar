@@ -161,5 +161,28 @@ st_r["rounds"] = 7
 check("T11 rounds 是单调累加量 (不在状态里被归零)",
       S.sweep_state_new()["rounds"] == 0 and st_r["rounds"] == 7)
 
+print("== 9. 断点续扫 (2026-09-16 owner '做': 每完成一个 sub 就落盘) ==")
+# 背景: 原来只在**整轮末**落盘 → 中途重启接力会丢掉整整一轮的进度
+#   (P2 一轮 ≈ 60 分钟; 实测第一轮 13:57:51 → 15:00:32)。现在每完成一个 sub 落一次,
+#   重启后最多重做 1 个 (upsert 幂等)。这里用"落盘 3/10 → 新进程重新读"复现该场景。
+c3 = sqlite3.connect(":memory:")
+c3.execute("CREATE TABLE pd_cursor (key TEXT PRIMARY KEY, value TEXT)")
+kk = S.sweep_cursor_key("hot", True, True)
+st_half = S.sweep_state_new()
+for p in S.sweep_todo(pl, st_half)[:3]:          # 只跑完前 3 个, 每个都落盘
+    st_half = S.sweep_advance(st_half, p["sub"], True)
+    st_half["at"] = "2026-09-16 15:30:00"        # main() 的新行为: at 随之刷新
+    S.sweep_save(c3, kk, st_half)
+st_re = S.sweep_load(c3, kk)                     # ← 模拟"接力被杀 → 重启"
+check("T12a 重启后从上次落盘处续扫 (不重做已完成的前 3 个)",
+      [p["sub"] for p in S.sweep_todo(pl, st_re)] == keys[3:],
+      str([p["sub"] for p in S.sweep_todo(pl, st_re)]))
+check("T12b at 已随推进落盘 (巡检据此判'多久没推进')",
+      st_re["at"] == "2026-09-16 15:30:00", str(st_re))
+check("T12c 续扫不影响完成判据", S.sweep_done(st_re, plan_keys) is False)
+st_fresh = S.sweep_load(c3, "sweep_cur:hot:posts")   # 从没落过盘的键
+check("T12d 对照: 没落过盘 → 从头开始 (旧行为下重启即重做整轮)",
+      [p["sub"] for p in S.sweep_todo(pl, st_fresh)] == keys)
+
 print("\n=== %d/%d PASS ===" % (PASSED, PASSED + FAILED))
 sys.exit(1 if FAILED else 0)

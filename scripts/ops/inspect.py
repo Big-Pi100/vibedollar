@@ -428,7 +428,7 @@ def main():
                              % (_ck, (_cv.get("cur") or "(起点)")[:22]))
                     continue
                 _ln = ("- 轮转游标 [%s]: 已完成 %s 遍 | 位置 %s | 上轮 %s sub / 入库 %s 条"
-                       " | 上轮结束 %s"
+                       " | 上次推进 %s"
                        % (_ck, _cv.get("rounds", 0),
                           (_cv.get("cur") or "(起点)")[:22], _cv.get("subs_last", 0),
                           _cv.get("new_last", 0),
