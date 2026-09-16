@@ -446,7 +446,11 @@ def main():
                         _s += " (%s/h)" % _ph
                     _parts.append(_s)
             if _parts:
-                L.append("- 入库量: " + " | ".join(_parts))
+                _gmin = _ing.get("gap_min")
+                _line = "- 入库量: " + " | ".join(_parts)
+                if isinstance(_gmin, int) and _gmin >= 0:
+                    _line += " [窗口 %s 分钟]" % _gmin
+                L.append(_line)
             if pool.get("relay_log_age_min") is not None:
                 L.append(f"- 接力日志: {pool.get('relay_log_age_min')} 分钟前更新")
             for _ln in (pool.get("relay_last") or [])[-2:]:

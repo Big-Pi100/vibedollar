@@ -1182,7 +1182,11 @@ try:
                 except Exception:  # noqa: BLE001
                     _gap_min = -1
                 _pool["ingest"][_rn + "_new"] = _tv - _pv
-                if _gap_min > 0:
+                # 速率只在**窗口够长**时才给: 巡检跑密了 (手搓/刚部署过) 窗口可能只有
+                # 1 分钟 → 外推成 "204600/h" 这种吓人数字 (上线首日实测踩到)。
+                # <20 分钟只报增量, 连窗口一起报出去, 让人自己判断。
+                _pool["ingest"]["gap_min"] = _gap_min
+                if _gap_min >= 20:
                     _pool["ingest"][_rn + "_per_h"] = int(
                         round((_tv - _pv) * 60.0 / _gap_min))
         _pool["ingest"]["snap_at"] = _cur_snap["at"]
