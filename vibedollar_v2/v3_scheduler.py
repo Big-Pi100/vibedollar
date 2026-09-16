@@ -429,10 +429,11 @@ def run_daily(cfg) -> dict:
     # 词搜索恢复后持续写入无清理; word_queue ref=0 failed 永久残留)
     # 2026-09-09 (C-2): word_queue 清理随词搜腿退役停用 (队列无消费者排期,
     # agent 加词仍联动 ref_count — 表保留, 不再每日维护删除)
+    n_post, n_comm = 0, 0                              # 2026-09-17: 清理计数要进 run_log
     try:
         from vibedollar_v2.pipeline import post_store
-        n_post = post_store.cleanup_expired()          # post_store 90 天
-        n_comm = post_store.cleanup_comments(90)       # comment_store 90 天
+        n_post = post_store.cleanup_expired()          # post_store 30/90 天 + 档位帽
+        n_comm = post_store.cleanup_comments(90)       # comment_store 30/90 天 + 同档位帽
         # R23b (2026-08-26 复评): 独立连接 — 原 c 是 sub_pull._conn()
         # 已 close (175 行) → word_queue 清理每次抛被 except 吞 (从未
         # 生效 — ref=0 failed 继续累积 1503+) → 用 word_pool._conn()
@@ -605,7 +606,10 @@ def run_daily(cfg) -> dict:
         commit = check_all_users_commitment()
     except Exception as e:  # noqa: BLE001
         commit = [{"err": str(e)[:80]}]
-    return {"word": word, "blood": [], "commitment": commit, "roll": roll}
+    return {"word": word, "blood": [], "commitment": commit, "roll": roll,
+            # 2026-09-17: 清理删除量进 run_log → 巡检能看**趋势**
+            # (首轮 244 万是一次性的; 之后单日仍 >50 万 / 连续 3 日 >10 万 = 口径又错位)
+            "cleanup": {"post": int(n_post or 0), "comment": int(n_comm or 0)}}
 
 
 # [废弃 2026-09-09 C-2] _kw_anchor_subs / WORDS_LIB_MODE / run_word_searches —
@@ -997,8 +1001,11 @@ def scheduler_loop():
         if now - last_daily >= DAILY_INTERVAL:
             try:
                 r = run_daily(cfg)
+                _cl = r.get("cleanup") or {}
                 run_log.log("daily", True,
-                            f"blood={len(r['blood'])} commitment={len(r['commitment'])}")
+                            f"blood={len(r['blood'])} commitment={len(r['commitment'])} "
+                            f"cleanup_post={int(_cl.get('post', 0))} "
+                            f"cleanup_comment={int(_cl.get('comment', 0))}")
                 for b in r.get("blood", []):
                     run_log.log("blood_sub", b.get("ok", True),
                                 product=f"sub{b.get('sub_id', '')}",

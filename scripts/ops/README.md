@@ -12,6 +12,7 @@
 | `agent/`（`AGENTS.md` / `runner.mjs` / `stream-deepseek.mjs`） | **运维机** | 运维 agent 规则与 LLM 报告渲染；文件里引用的路径就是 `/opt/vibedollar-ops/…` |
 | `backup.sh` / `rotate.sh` | **运维机** | 运维机 SSH 到业务机拉备份 + 本地 7 天轮转（`BASE=/opt/vibedollar-ops/backup`） |
 | `ops_check.py` | **业务机** `/opt/vibedollar/ops/ops_check.py` | **巡检的采集端**：运维机 SSH 进来执行（要读本地 PG/`systemctl`）—— 所以它必须留在业务机，且**只有这一份** |
+| `store_alerts.py` | **业务机** `/opt/vibedollar/ops/store_alerts.py` | **语料保留/清理的判定口径**（纯函数，零 IO）：死元组比例 / 水位·政策天花板 / 清理删除量趋势 / 抽样超窗未清。与 `ops_check.py` **同目录**（它 import 它）；阈值有 `tests/test_store_alerts.py` 逆测守着（2026-09-17 owner "同意" 新增） |
 | `mkt_check.py` | **业务机** `/opt/vibedollar/ops/mkt_check.py` | 营销巡检器 10 项，业务机 cron 每小时 |
 | `pg_backup.sh` | **业务机** `/opt/vibedollar/ops/pg_backup.sh` | 业务机 cron 03:00 本地库备份（运维机的 `backup.sh` 随后拉走） |
 | `fetch_inbound.py` | **业务机** `/opt/vibedollar/scripts/ops/fetch_inbound.py` | 邮件 inbound 抓取，业务机 cron 每 5 分钟 |
@@ -27,12 +28,13 @@
   bash deploy_to_ops.sh            # 源 = 本脚本所在目录
   DRY=1 bash deploy_to_ops.sh      # 先看它要做什么
   ```
-- **业务机**：**只**部署 `ops_check.py` → `/opt/vibedollar/ops/ops_check.py`
-  （巡检 SSH 调用的确切路径，改路径会直接让巡检收不到数据）；`mkt_check.py` /
-  `pg_backup.sh` 按上表路径；`scripts/ops/` 下**只放 `fetch_inbound.py` + `export_runlog.py`**。
+- **业务机**：**只**部署 `ops_check.py` + `store_alerts.py` → `/opt/vibedollar/ops/`
+  （巡检 SSH 调用的确切路径，改路径会直接让巡检收不到数据；后者是前者的判定模块，
+  **必须同目录**）；`mkt_check.py` / `pg_backup.sh` 按上表路径；
+  `scripts/ops/` 下**只放 `fetch_inbound.py` + `export_runlog.py`**。
   **不要再往业务机 `scripts/ops/` 放 `inspect.py` / `agent/` / `backup.sh` / `rotate.sh`**。
-  用 `python scripts/deploy_python.py scripts/ops/ops_check.py` 部署（它按本表的路径映射
-  落到 `/opt/vibedollar/ops/`，并自动刷清单）。
+  用 `python scripts/deploy_python.py scripts/ops/ops_check.py scripts/ops/store_alerts.py`
+  部署（它按本表 + `deploy_python.DEST_OVERRIDE` 的路径映射落到 `/opt/vibedollar/ops/`，并自动刷清单）。
 - **CI 侧（2026-09-14 修）**：`.github/workflows/deploy.yml` 原来把**整个 `scripts/ops`** 打进
   业务机部署包 → 每次站点部署都在业务机造出一整套多余副本（实测 15 项），巡检 §12 报归属 ⚠️。
   现改为**只列 `scripts/ops/fetch_inbound.py` + `scripts/ops/export_runlog.py`**；

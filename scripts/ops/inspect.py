@@ -492,6 +492,26 @@ def main():
             L.append(f"- post_store 统计: 上次 ANALYZE/vacuum 距今 "
                      f"{store.get('post_analyze_age_h','?')}h"
                      f" (清理收尾会 ANALYZE — 过旧即清理未跑)")
+            # 2026-09-17 (owner "同意"): 保留/清理四判据的**明细**(判定在 ops_check,
+            # 阈值口径见 scripts/ops/store_alerts.py)
+            L.append(f"- 死元组: 帖 {store.get('post_dead_tup','?')}"
+                     f" / 评 {store.get('comment_dead_tup','?')}"
+                     f" | autovacuum worker {len(store.get('av_workers') or [])} 个")
+            if store.get("ceiling_rows"):
+                L.append(f"- 水位/政策天花板: 帖 {store.get('post_water_rows','?')}"
+                         f" ({store.get('water_pct_post','?')}%)"
+                         f" | 评 {store.get('comment_water_rows','?')}"
+                         f" ({store.get('water_pct_comment','?')}%)"
+                         f" | 天花板 {store.get('ceiling_rows')} 行"
+                         f" (帽来源 {store.get('caps_src','?')})")
+            _cd = store.get("cleanup_days") or []
+            if _cd:
+                L.append("- 清理删除量 (最近→最旧): "
+                         + " / ".join("%s+%s" % (d.get("post", 0), d.get("comment", 0))
+                                      for d in _cd[:5]))
+            if store.get("over_window_sampled") is not None:
+                L.append(f"- 抽样超窗未清: {store.get('over_window_sampled')} 行"
+                         f" (样本 {store.get('over_window_subs','?')} 个最大 sub)")
         for _al in (store.get("alerts") or []):
             L.append(f"- {_al.get('level')} {_al.get('msg')}")
     # 2026-09-12 修复: 这里原来读一个**从未赋值**的局部变量 `ratio` → NameError,

@@ -57,6 +57,9 @@ DEST_OVERRIDE = {
     # 缺这条映射时 install 会去建 /opt/vibedollar/_tools/ (不存在) 并整体失败,
     # 而 systemd 执行的是**线上那份**, 于是"部署成功"却一行没生效。
     "_tools/pool_phase_supervisor.sh": "_pool_phase_supervisor.sh",
+    # 2026-09-17: ops_check 的判定模块 (纯函数) —— 它与 ops_check.py **同目录**
+    # (业务机 /opt/vibedollar/ops/), 缺这条映射会落到 scripts/ops/ → import 失败.
+    "scripts/ops/store_alerts.py": "ops/store_alerts.py",
 }
 
 

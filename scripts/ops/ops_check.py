@@ -9,6 +9,9 @@ import os, re, sqlite3, subprocess, time, sys
 
 DB = "/opt/vibedollar/data/mcp_store.db"
 sys.path.insert(0, "/opt/vibedollar")
+# 2026-09-17: 语料保留/清理的**判定口径**单独成模块 (纯函数, 可单测) ——
+# 它在**本文件同目录**(业务机 /opt/vibedollar/ops/, 仓库 scripts/ops/)。
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # 2026-08-25 修复: 巡检数据必须查生产 PG (run_log 心跳留 SQLite — 显式连接)
 os.environ.setdefault("VIBEDOLLAR_DB_MODE", "postgres")
 from vibedollar_v2.pipeline.db import db_conn  # PG 数据连接 (2026-08-25)
@@ -1299,6 +1302,73 @@ try:
             _sv["post_dead_tup"] = int(_st[3] or 0)
             _sv["post_last_vacuum"] = str(_st[0])
             _sv["post_analyze_age_h"] = _age_h(_st[1])
+        # ── 2026-09-17 (owner "同意"): 语料**保留/清理**的四个判据 ──
+        #  口径与阈值见 scripts/ops/store_alerts.py (纯函数, tests/test_store_alerts.py 守着)。
+        #  A. 死元组比例 (帖 + 评; 评论侧此前**完全没采**)
+        _stc = c14.execute(
+            "SELECT n_live_tup, n_dead_tup FROM pg_stat_user_tables "
+            "WHERE relname='comment_store'").fetchone()
+        if _stc:
+            _sv["comment_live_tup"] = int(_stc[0] or 0)
+            _sv["comment_dead_tup"] = int(_stc[1] or 0)
+        #    当前有没有 autovacuum worker 在跑 (PG<13 无 relid → 看 query 文本)
+        _sv["av_workers"] = [str(r[0] or "")[:40] for r in c14.execute(
+            "SELECT query FROM pg_stat_activity "
+            "WHERE backend_type='autovacuum worker'").fetchall()]
+        #  B. 水位 ÷ 政策天花板 (Σ每 sub 档位帽; 常量**从 post_store 取**, 不另写一套)
+        try:
+            from vibedollar_v2.pipeline import post_store as _PS
+            _b100, _c100 = int(_PS.SUB_BAND_100K), int(_PS.SUB_CAP_100K)
+            _b20, _c20 = int(_PS.SUB_BAND_20K), int(_PS.SUB_CAP_20K)
+            _cs, _cd = int(_PS.SHALLOW_KEEP_TOP), int(_PS.DEEP_KEEP_TOP)
+            _caps_src = "post_store"
+        except Exception as _pe:  # noqa: BLE001 — 常量取不到也要出数, 但**标注来源**
+            _b100, _c100, _b20, _c20, _cs, _cd = 100_000, 800, 20_000, 1_500, 300, 30_000
+            _caps_src = "fallback(%s)" % str(_pe)[:30]
+        _ceil = int(c14.execute(
+            "SELECT (SELECT COUNT(*) FROM sub_reserve WHERE tier='deep') * %s + COALESCE(("
+            "  SELECT SUM(CASE WHEN COALESCE(c.subscribers,0) >= %s THEN %s "
+            "                  WHEN COALESCE(c.subscribers,0) >= %s THEN %s ELSE %s END) "
+            "  FROM sub_catalog c "
+            "  WHERE COALESCE(c.posts_90d,0) > 0 AND COALESCE(c.display_name,'') <> '' "
+            "    AND LOWER(btrim(regexp_replace(c.display_name,'^/?r/','','i'))) "
+            "        NOT IN (SELECT LOWER(sub) FROM sub_reserve WHERE tier='deep')), 0)",
+            (_cd, _b100, _c100, _b20, _c20, _cs)).fetchone()[0] or 0)
+        _sv["ceiling_rows"] = _ceil
+        _sv["caps_src"] = _caps_src
+        _sv["post_water_rows"] = int(_sv.get("post_live_tup") or 0)
+        _sv["comment_water_rows"] = int(_sv.get("comment_rows") or 0)
+        if _ceil > 0:
+            _sv["water_pct_post"] = round(100.0 * _sv["post_water_rows"] / _ceil, 1)
+            _sv["water_pct_comment"] = round(100.0 * _sv["comment_water_rows"] / _ceil, 1)
+        #  C. 清理删除量趋势 (run_daily 把 cleanup_post/cleanup_comment 写进 daily detail)
+        _cdays = []
+        for _ts, _det in c14.execute(
+                "SELECT ts, COALESCE(detail,'') FROM run_log WHERE event='daily' "
+                "ORDER BY id DESC LIMIT 7").fetchall():
+            _mm = re.search(r"cleanup_post=(\d+)\s+cleanup_comment=(\d+)", _det or "")
+            if _mm:
+                _cdays.append({"ts": str(_ts), "post": int(_mm.group(1)),
+                               "comment": int(_mm.group(2))})
+        _sv["cleanup_days"] = _cdays
+        _sv["cleanup_last"] = _cdays[0] if _cdays else None
+        #  D. 抽样"超窗未清" (取 posts_90d 最大的 20 个 sub, 走 idx_post_sub_lower 索引)
+        _tops = [str(r[0]) for r in c14.execute(
+            "SELECT LOWER(btrim(regexp_replace(display_name,'^/?r/','','i'))) AS s "
+            "FROM sub_catalog WHERE COALESCE(posts_90d,0) > 0 "
+            "  AND COALESCE(display_name,'') <> '' ORDER BY posts_90d DESC LIMIT 20").fetchall()
+            if r[0]]
+        _cut30 = int(time.time()) - 30 * 86400
+        _ov = 0
+        for _s in _tops:
+            _ov += int(c14.execute(
+                "SELECT COUNT(*) FROM post_store p WHERE LOWER(p.sub)=%s AND p.created_utc < %s "
+                "AND LOWER(p.sub) NOT IN (SELECT LOWER(sub) FROM sub_reserve WHERE tier='deep') "
+                "AND NOT EXISTS (SELECT 1 FROM delivered_log d WHERE d.post_id=p.post_id "
+                "                AND COALESCE(d.post_id,'') <> '')",
+                (_s, _cut30)).fetchone()[0] or 0)
+        _sv["over_window_sampled"] = _ov
+        _sv["over_window_subs"] = len(_tops)
         # 锚点刷新最近一次 (run_log 按 id 倒序走主键 — 不扫全表)
         _cr = c14.execute(
             "SELECT ts, detail FROM run_log WHERE event='comment_refresh' "
@@ -1334,6 +1404,13 @@ try:
     _aa = _sv.get("post_analyze_age_h", -1)
     if isinstance(_aa, (int, float)) and _aa > 26:
         _sa("🟡", f"post_store 统计 {_aa}h 未更新 — 清理/ANALYZE 可能没跑")
+    # 2026-09-17: 语料保留/清理四判据 (死元组 / 水位·天花板 / 删除量趋势 / 超窗未清)
+    try:
+        from store_alerts import judge as _store_judge
+        for _lvl, _msg in _store_judge(_sv):
+            _sa(_lvl, _msg)
+    except Exception as _sae:  # noqa: BLE001 — 判定模块缺失必须**显式可见**, 不许静默降级
+        _sa("🟡", f"store_alerts 判定模块不可用 (保留/清理判据未生效): {str(_sae)[:60]}")
     _at, _as_n = _sv.get("anchor_total") or 0, _sv.get("anchor_stale") or 0
     _crh = _sv.get("comment_refresh_age_h", 999)
     if _at and _as_n and (_as_n / _at) > 0.3 and (_crh if _crh >= 0 else 999) > 24:
@@ -1347,7 +1424,9 @@ except Exception as e:  # noqa: BLE001
 #   cron 调用 / 被巡检 SSH 采集的那几个 —— 多出来的就是漂移 (历史上出过:
 #   inspect.py 三份副本, 其中 scripts/inspect.py 还遮蔽了标准库 inspect,
 #   让 `python scripts/xxx.py` 直接崩)。
-_OPS_ALLOW = {"/opt/vibedollar/ops": {"ops_check.py", "mkt_check.py", "pg_backup.sh"},
+_OPS_ALLOW = {"/opt/vibedollar/ops": {"ops_check.py", "mkt_check.py", "pg_backup.sh",
+                                           # 2026-09-17: ops_check 的判定模块 (纯函数, 同目录)
+                                           "store_alerts.py"},
               # export_runlog.py 看着像"运维脚本"，其实是**业务机该有的**：
               # 运维机 backup.sh 用 `ssh $BIZ "/opt/vibedollar/venv/bin/python
               # /opt/vibedollar/scripts/ops/export_runlog.py …"` 在**业务机本地**执行

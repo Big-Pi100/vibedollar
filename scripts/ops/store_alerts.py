@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""语料库**保留/清理**的判定口径 (纯函数, 零 IO) —— ops_check §14 与测试共用。
+
+为什么要单独成模块:
+  · 阈值必须有**判据**, 而 ops_check.py 是"顶层全跑 + 打印单行 JSON"的脚本 → 导入它
+    会把整套巡检跑一遍 (还要 SSH/DB), 做不了单测;
+  · 放这里, tests/test_store_alerts.py 就能喂**构造数据**做逆测 (含阈值边界)。
+
+阈值依据 (2026-09-17 首轮清理实测 —— 2,147,106 帖 + 291,164 评 / 199.5s):
+  · **死元组比例**: 删完 post_store dead/live = 2.21M/4.29M = **51%**; autovacuum
+    (触发阈 = 0.2×live+50 ≈ 86 万) 过了约 6 分钟才追上。这种"大删后的真空期"必须有人
+    看得见 —— 若被长事务挡住, 巡检原先只有"ANALYZE 龄 >26h"这种**隔天**才响的信号。
+    🟡 >30% (刚过大删量级) / 🔴 >60% (vacuum 明显落后或被挡)。
+  · **水位 ÷ 政策天花板**: 新保留模型下天花板 = Σ每 sub 档位帽 (300/800/1500) + deep×30000
+    ≈ 2,550 万行/表。水位贴天花板 = 取货/保留口径又错位。🟡 >40% / 🔴 >70%
+    (unified 文档 §5.2 早已把这条列为"现在没有", 本次补上)。
+  · **清理删除量趋势**: 首轮 244 万是**一次性**的; 之后单日仍 >50 万, 或**连续 3 日** >10 万,
+    说明"每天都在裁大量" = 取货帽与保留帽又错位; **连续 3 日零删除** = 规则不再生效。
+  · **抽样超窗未清**: 直接正向验证"规则真的在删" —— 专治"SQL 改了没生效"的静默失效。
+"""
+from __future__ import annotations
+
+DEAD_WARN, DEAD_CRIT = 0.30, 0.60        # 死元组 / 活元组
+WATER_WARN, WATER_CRIT = 0.40, 0.70      # 水位 / 政策天花板
+CLEANUP_DAY_WARN = 500_000               # 单日删除量
+CLEANUP_3D_WARN = 100_000                # 连续 3 日每日删除量
+OVER_WINDOW_WARN = 2_000                 # 抽样 20 个最大 sub 的超窗未清行数
+
+
+def _int(v) -> int:
+    try:
+        return int(v or 0)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def dead_tup_alerts(m: dict) -> list[tuple[str, str]]:
+    """死元组比例 (帖 + 评)。m: {post/comment_live_tup, post/comment_dead_tup, av_workers}"""
+    out = []
+    for name, live_k, dead_k in (("post_store", "post_live_tup", "post_dead_tup"),
+                                 ("comment_store", "comment_live_tup", "comment_dead_tup")):
+        live, dead = _int(m.get(live_k)), _int(m.get(dead_k))
+        if live + dead <= 0:
+            continue
+        ratio = dead / float(max(live, 1))
+        if ratio < DEAD_WARN:
+            continue
+        lvl = "🔴" if ratio >= DEAD_CRIT else "🟡"
+        extra = "" if (m.get("av_workers") or []) else " (且当前无 autovacuum worker 在跑)"
+        out.append((lvl, "%s 死元组 %.0f%% (活 %s / 死 %s) — autovacuum 落后或被长事务挡住%s"
+                    % (name, ratio * 100, format(live, ","), format(dead, ","), extra)))
+    return out
+
+
+def water_alerts(m: dict) -> list[tuple[str, str]]:
+    """水位 ÷ 政策天花板。m: {post/comment_water_rows, ceiling_rows, caps_src}"""
+    out = []
+    ceil = _int(m.get("ceiling_rows"))
+    if ceil <= 0:
+        return out
+    for name, key in (("post_store", "post_water_rows"), ("comment_store", "comment_water_rows")):
+        water = _int(m.get(key))
+        if water <= 0:
+            continue
+        ratio = water / float(ceil)
+        if ratio < WATER_WARN:
+            continue
+        lvl = "🔴" if ratio >= WATER_CRIT else "🟡"
+        out.append((lvl, "%s 水位占政策天花板 %.0f%% (%s / %s 行, 帽来源=%s) — "
+                         "取货/保留口径可能又错位"
+                    % (name, ratio * 100, format(water, ","), format(ceil, ","),
+                       m.get("caps_src") or "?")))
+    return out
+
+
+def cleanup_trend_alerts(days: list[dict]) -> list[tuple[str, str]]:
+    """清理删除量趋势。days: [{ts, post, comment}] 最近→最旧 (只含带该字段的日子)。"""
+    out = []
+    if not days:
+        return out
+    last = days[0]
+    tot_last = _int(last.get("post")) + _int(last.get("comment"))
+    if tot_last > CLEANUP_DAY_WARN:
+        out.append(("🟡", "最近一次清理删了 %s 行 (> %s) — 若是首轮/一次性可忽略, "
+                          "连续出现说明规则在持续裁大量" % (format(tot_last, ","),
+                                                  format(CLEANUP_DAY_WARN, ","))))
+    if len(days) >= 3:
+        trio = [(_int(d.get("post")) + _int(d.get("comment"))) for d in days[:3]]
+        if all(t > CLEANUP_3D_WARN for t in trio):
+            out.append(("🟡", "连续 3 次清理删除量都 > %s (%s) — 取货帽与保留帽疑似又错位"
+                              % (format(CLEANUP_3D_WARN, ","),
+                                 "/".join(format(t, ",") for t in trio))))
+        if all(t == 0 for t in trio):
+            out.append(("🟡", "连续 3 次清理**零删除** — 保留规则可能失效 "
+                              "(对 3 万多 sub 的语料连续 3 天零删除不正常)"))
+    return out
+
+
+def over_window_alert(m: dict) -> list[tuple[str, str]]:
+    """抽样"超窗未清": 直接验证规则确实在删 (静默失效的正向探针)。"""
+    n = _int(m.get("over_window_sampled"))
+    subs = _int(m.get("over_window_subs"))
+    if n < OVER_WINDOW_WARN:
+        return []
+    age = m.get("post_analyze_age_h")
+    age_s = ("最近清理 %.1fh 前" % age) if isinstance(age, (int, float)) and age >= 0 else "清理时点未知"
+    return [("🟡", "抽样 %d 个大 sub 里有 %s 行**超过保留窗未清** (%s) — "
+                   "清理可能没跑, 或规则改了没生效"
+            % (subs or 20, format(n, ","), age_s))]
+
+
+def judge(m: dict) -> list[tuple[str, str]]:
+    """汇总四种判据 (顺序固定, 便于测试与阅读)。"""
+    out: list[tuple[str, str]] = []
+    out += dead_tup_alerts(m)
+    out += water_alerts(m)
+    out += cleanup_trend_alerts(m.get("cleanup_days") or [])
+    out += over_window_alert(m)
+    return out
