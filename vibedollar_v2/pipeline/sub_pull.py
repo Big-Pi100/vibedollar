@@ -334,9 +334,11 @@ def run_bulk_pull_once(sub: str | None = None) -> dict:
     status = "done"
     try:
         prov = ArcticShiftProvider()
-        pr = prov.fetch_subreddit_posts_roll(s, days=days, cap=post_store.SHALLOW_KEEP_TOP)
+        # 2026-09-16: 队列 roll 上限改用独立常量 BULK_PULL_CAP —— 不再复用
+        # SHALLOW_KEEP_TOP(保留保底, 已改 300), 否则 deep 深补拉会被压到 300 条。
+        pr = prov.fetch_subreddit_posts_roll(s, days=days, cap=post_store.BULK_PULL_CAP)
         res["n_posts"] = post_store.upsert_posts(pr["posts"])
-        cr = prov.fetch_subreddit_comments_roll(s, days=days, cap=post_store.SHALLOW_KEEP_TOP)
+        cr = prov.fetch_subreddit_comments_roll(s, days=days, cap=post_store.BULK_PULL_CAP)
         res["n_comments"] = post_store.upsert_comments(cr["comments"])
         ensure_sub(s)  # 入池 (低频起步; 评分 relevant ≥1 后升频 — HIGH 由 reserve)
         res["err"] = None

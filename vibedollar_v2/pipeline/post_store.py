@@ -22,8 +22,16 @@ ROOT = Path(__file__).parent.parent.parent  # vibedollar_v2/ 的上级 = 仓库�
 
 POST_WINDOW_DAYS = 90  # 90 天滚动窗口 (V3 §3.4)
 SHALLOW_WINDOW_DAYS = 7  # 2026-09-03 双轨: 7 天浅储备窗口 (shallow/none — 用户定稿)
-SHALLOW_KEEP_TOP = 3000  # 2026-09-09 v2.2: 浅储备每 sub 保底条数 (容量口径 =
-                         # max(7d 窗口, 最近 3000 条) — docs/sub-anchor-search-… §3.1.4)
+SHALLOW_KEEP_TOP = 300   # 2026-09-16 (owner 决策): 浅储备每 sub **保留**保底条数 3000 → **300**。
+                         # 原口径 = max(7d 窗口, 最近 3000 条) (docs/sub-anchor-search-… §3.1.4),
+                         # 但 2026-09-16 实测: 34,929 个非 deep sub 的 **7 天帖量中位数只有 5 条**
+                         # (仅 3 个 ≥3000) → max 恒等于 3000 → **"7 天窗"这层从未生效**,
+                         # 保留规则事实上不删 (实测只删 1,214 行 / 6.31M 行 = 0.019%)。
+                         # 现与拉取帽对齐到 300 (= 拉 300 / 存 300)。
+BULK_PULL_CAP = 3000     # **取货队列** roll 的每 sub 原始行上限 (浅试货 7d / deep 深补 90d 同用)。
+                         # 2026-09-16 拆出来: 原先直接复用 SHALLOW_KEEP_TOP —— 那个常量改成 300 后
+                         # 会把"deep 深补拉 90 天历史"也压到 300 条 (deep 的意义就是补历史) →
+                         # 独立成常量并**保持 3000 不变** (sub_pull.run_bulk_pull_once 使用)。
 BODY_TRUNCATE = 40000   # body 截断 (Reddit selftext 官方上限 40000 — 完整保存)
 
 
@@ -569,9 +577,12 @@ def cleanup_expired(now_ts: int | None = None) -> int:
     redesign-20260909.md §3.1.4): 按 sub_reserve.tier 分窗口删。
 
     - deep (90 天深储备 — 被评分验证 delivered ≥10 的 sub): 删 >90 天
-    - shallow/none (浅储备 — 容量 = max(7d 窗口, 每 sub 最新 3000 条)):
+    - shallow/none (浅储备 — 容量 = max(7d 窗口, 每 sub 最新 SHALLOW_KEEP_TOP 条)):
       删 >7 天 且 不在该 sub 最新 3000 内 (冷门 sub 保底 3000 条 — 7d 不足
-      3000 时保留更深历史; 活跃 sub 7d 内已 >3000 → 只按 7d 删)。
+      该条数时保留更深历史; 活跃 sub 7d 内已超过 → 只按 7d 删)。
+  **2026-09-16**: SHALLOW_KEEP_TOP 3000 → **300** —— 实测 34,929 个非 deep sub 的 7 天帖量
+  中位数只有 **5 条** (仅 3 个 ≥3000) → 旧保底让 7 天窗完全失效、保留规则事实上不删。
+  ⚠️ 该常量**不再被取货复用**: 队列 roll 上限已拆成 BULK_PULL_CAP(3000)。
     无 sub_reserve 记录 → 默认 shallow。
 
     2026-09-13 三处加固 (owner: "post_store/comment_store 是全部服务的根基"):
@@ -617,7 +628,7 @@ def cleanup_expired(now_ts: int | None = None) -> int:
                   f"SELECT p.post_id FROM post_store p "
                   f"WHERE p.created_utc < ? AND {deep_p}{keep} ON CONFLICT DO NOTHING",
                   (deep_cutoff,))
-        # 非 deep (shallow/none/未记录): 删 >7d 且 非每 sub 最新 3000 (保底)
+        # 非 deep (shallow/none/未记录): 删 >7d 且 非每 sub 最新 SHALLOW_KEEP_TOP(300) 保底
         c.execute(f"INSERT INTO _expired_ids (post_id) "
                   f"SELECT p.post_id FROM post_store p "
                   f"WHERE p.created_utc < ? AND {ndeep_p} "
@@ -1059,8 +1070,8 @@ def reserve_sync() -> dict:
     reserve 职责 = 对在池 sub 按 delivered 分存留层:
 
       deep (90d): 累计 delivered ≥ DEEP_DELIVERED(10) — 稳定交付, 90d 历史
-      high      : 近 7d delivered ≥1 (Q3 轻验证) — 高频增量 (7d+3000 存留)
-      low       : 池内其余 (清单引用试货/无近期交付) — 低频 (7d+3000 存留)
+      high      : 近 7d delivered ≥1 (Q3 轻验证) — 高频增量 (7d + SHALLOW_KEEP_TOP 存留)
+      low       : 池内其余 (清单引用试货/无近期交付) — 低频 (7d + SHALLOW_KEEP_TOP 存留)
 
     + 升 deep → 触发 90d 深补拉 (帖+评, 取货队列, sub_pull.enqueue days=90);
     + low 且 30d 无清单引用且无 delivered → 退池 (retire);
@@ -1208,7 +1219,7 @@ def cleanup_comments(days: int = 90) -> int:
 
     - deep sub: fetched_at >90 天删 (完整评论历史);
     - 非 deep (shallow/none): 删 fetched_at >7 天 且 非该 sub 最新
-      SHALLOW_KEEP_TOP (3000) 条 (评论无 created_utc 列, fetched_at≈拉取时刻;
+      SHALLOW_KEEP_TOP (2026-09-16 起 300) 条 (评论无 created_utc 列, fetched_at≈拉取时刻;
       增量拉取下逼近评论时间)。
     调用: run_daily 每日 (v3_scheduler L380 附近, cleanup_comments() 默认 90d
     → 现内部按 tier, days 参数保留兼容旧调用 = deep 窗口)。
@@ -1235,7 +1246,7 @@ def cleanup_comments(days: int = 90) -> int:
         c.execute(f"INSERT INTO _expired_cids (comment_id) SELECT cm.comment_id "
                   f"FROM comment_store cm WHERE cm.fetched_at < ? AND {deep_c} "
                   f"ON CONFLICT DO NOTHING", (cutoff,))
-        # 非 deep: 删 >7d 且 非每 sub 最新 3000
+        # 非 deep: 删 >7d 且 非每 sub 最新 SHALLOW_KEEP_TOP(300)
         # (同 post_store: 必须 NOT EXISTS — NOT IN(窗口子查询) 会退化成逐行重扫)
         c.execute(f"INSERT INTO _expired_cids (comment_id) SELECT cm.comment_id "
                   f"FROM comment_store cm WHERE cm.fetched_at < ? AND {ndeep_c} "

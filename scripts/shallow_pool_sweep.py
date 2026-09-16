@@ -4,7 +4,7 @@
 目标 (docs/sub-catalog-capacity-pull-plan-20260911.md §3.3):
   **P1 浅池达标**: 每个 sub 的库内帖数补到封顶口径目标 ——
       目标帖数 = min(posts_90d, cap(subscribers))
-        subscribers ≥ 100k → cap 800 · ≥ 20k → 1,500 · 其余 → `--small-cap`(默认 3000)
+        subscribers ≥ 100k → cap 800 · ≥ 20k → 1,500 · 其余 → `--small-cap`(2026-09-16 起默认 **300**)
   **P2 深池**: 清单引用 / 近 7 天交付命中的 **hot** sub 拉满 `--cap-hot`(默认 3000) 帖
       **+ 评论通道** (`--comments` / `--both`) —— §3.3 的 "30+30 请求/sub"。
 
@@ -48,7 +48,10 @@ import time
 
 from vibedollar_v2.pipeline.db import db_conn
 
-DEFAULT_SMALL_CAP = 3000
+DEFAULT_SMALL_CAP = 300      # 2026-09-16 (owner 决策): 非 deep(<20k 订阅) 的**拉取帽** 3000 → 300。
+                             # 只影响"以后拉多少", **不动任何存量** (存量由 SHALLOW_KEEP_TOP 决定)。
+                             # 实测: 目标帖数合计 12,197,967 → 10,000,684 (-18%);
+                             # 受影响 (<20k 订阅 且 p90>300) 的 sub 3,693 个。
 DEFAULT_HOT_CAP = 3000          # P2 深池目标 (帖) — §3.3
 DEFAULT_COMMENT_CAP = 3000      # P2 评论通道目标
 PAGE = 100

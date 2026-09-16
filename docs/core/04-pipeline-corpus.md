@@ -178,7 +178,7 @@ plan_left_all() { ... WHERE COALESCE(fetched,0)=0 AND ${C2_ACTIONABLE}; }       
 
 - 触发误判的两个原因：①日志里 URL 被 `url[:90]` 截断，**恰好截在 `&limit=100` 之前**，
   看起来像"翻到某页就被拒"；②**没记录响应正文**，只有状态码。
-- **顺带更正**：`posts/search@@ 的 `limit=100` **是 200 OK**，page size **不需要改**；
+- **顺带更正**：`posts/search` 的 `limit=100` **是 200 OK**，page size **不需要改**；
   C2 的"bucket"是**本地 DB 选择器**，**不是** API 参数（`scripts/backfill_sub_catalog.py` 无需改 page size）。
 - 修复：`sub_catalog.py` 改为**记录上游响应正文 + 不再截断 URL**。
 
