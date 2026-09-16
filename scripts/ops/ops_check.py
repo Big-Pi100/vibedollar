@@ -1095,6 +1095,11 @@ try:
             _pool["sweep_cursor"][_key_short] = {
                 "cur": str(_dc.get("cur") or ""),
                 "fail": len(_dc.get("fail") or {}),
+                # 2026-09-16: 区分"**旧格式负载**"与"真的是 0" —— 观测字段是本次才加的,
+                #   升级后第一轮落盘的仍是旧负载 {cur, fail}。若照直渲染, 报告会写
+                #   "上轮 0 sub / 入库 0 条" —— 看着像空转, 实际只是字段还没写进来
+                #   (实测: 15:01 P2 第一轮落盘就是这种, 而那一轮真入库近 10 万条评论)。
+                "obs": ("rounds" in _dc or "at" in _dc),
                 "rounds": int(_dc.get("rounds") or 0),
                 "subs_last": int(_dc.get("subs_last") or 0),
                 "new_last": int(_dc.get("new_last") or 0),

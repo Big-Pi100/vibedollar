@@ -421,6 +421,12 @@ def main():
             #   直接信号 (mtime 只能证明子进程在写输出 —— P1 那种"取货在跑、零入库"的
             #   空转在 mtime 上一直是绿的)。单位: 游标 rounds 单调递增 = 推进。
             for _ck, _cv in sorted((pool.get("sweep_cursor") or {}).items()):
+                if not _cv.get("obs", True):
+                    # 旧格式负载 (观测字段本轮才上线) —— 不能照直渲染成"0 sub / 0 条"
+                    L.append("- 轮转游标 [%s]: 位置 %s | 观测字段未落盘"
+                             " (旧格式负载 — 下一轮起有)"
+                             % (_ck, (_cv.get("cur") or "(起点)")[:22]))
+                    continue
                 _ln = ("- 轮转游标 [%s]: 已完成 %s 遍 | 位置 %s | 上轮 %s sub / 入库 %s 条"
                        " | 上轮结束 %s"
                        % (_ck, _cv.get("rounds", 0),
