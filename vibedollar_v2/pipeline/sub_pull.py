@@ -182,10 +182,13 @@ def ensure_sub(sub: str) -> dict:
 
 # ── v2.2 池外 sub 批量取货 (2026-09-09 — docs/sub-anchor-search-redesign ──
 #    §5.1③): agent 清单引用的池外 sub → sub_pull_request 队列 → 独立 worker
-#    串行帖+评滚动拉 (双通道, 目标 max(7d 窗口, 3000 条)) → 入库 + 入池。
+#    串行帖+评滚动拉 (双通道; 目标 = 窗口内最新 <= BULK_PULL_CAP 条) → 入库 + 入池。
 #    与 60s tick 共享 ArcticShift 全局锁 (provider._ARCTIC_LOCK) — 天然串行防风暴。
 BULK_PULL_DAYS = 7      # 首次取货窗口 (7d; deep 深补拉 90d 由 reserve 触发)
-BULK_PULL_CAP = 3000    # 每通道保底/封顶条数 (max(7d, 3000) 的 3000 分量)
+# (原 BULK_PULL_CAP=3000 于 2026-09-16 删除: 它是**死常量** —— 全仓唯一引用就是它自己,
+#  实际生效的是 post_store.BULK_PULL_CAP, 见 run_bulk_pull_once。留着只会让人改错那个。
+#  另外它旧注释写的 "max(7d, 3000)" 是**已废弃的保底口径**, 保留规则现在是
+#  "30 天窗 + 上限按档位帽" —— 见 post_store 顶部与 docs/core/02-data-model.md §5。)
 
 
 def account_daily_ingest(sub_id: int, day_prefix: str) -> int:

@@ -46,14 +46,17 @@ import subprocess
 import sys
 import time
 
+from vibedollar_v2.pipeline import post_store
 from vibedollar_v2.pipeline.db import db_conn
 
-DEFAULT_SMALL_CAP = 300      # 2026-09-16 (owner 决策): 非 deep(<20k 订阅) 的**拉取帽** 3000 → 300。
-                             # 只影响"以后拉多少", **不动任何存量** (存量由 SHALLOW_KEEP_TOP 决定)。
-                             # 实测: 目标帖数合计 12,197,967 → 10,000,684 (-18%);
-                             # 受影响 (<20k 订阅 且 p90>300) 的 sub 3,693 个。
+# ⚠️ 下面这两个帽**同时是保留上限** (post_store 的 cleanup 按它们裁) —— 2026-09-16 owner 决策 A:
+#    "保留上限 = 该 sub 的取货帽" (硬约束①: 否则拉进来下一轮就被删, 白烧上游额度)。
+#    所以**只能从 post_store 取**, 不许在这里另写字面量 (改一边 = 数据被误删或白烧额度)。
+DEFAULT_SMALL_CAP = post_store.SHALLOW_KEEP_TOP   # 非 deep (<20k 订阅) 拉取帽 = 保留上限 (300)
+                                                  # 实测: 目标帖数合计 12,197,967 → 10,000,684 (-18%);
+                                                  # 受影响 (<20k 订阅 且 p90>300) 的 sub 3,693 个。
 DEFAULT_HOT_CAP = 3000          # P2 深池目标 (帖) — §3.3
-DEFAULT_COMMENT_CAP = 3000      # P2 评论通道目标
+DEFAULT_COMMENT_CAP = post_store.COMMENT_KEEP_TOP  # P2 评论目标 = 评论保留上限 (3000, 平铺)
 PAGE = 100
 # 2026-09-13 (owner: "P2② 改成深度口径"): 深池评论通道按 **原始行** 取货 —
 # 原实现 `cap = comment_deficit`(还差多少条) 会落在"已存最新 N 条"的重复窗内
@@ -73,12 +76,21 @@ def _c2_running() -> bool:
 
 
 def _target(subscribers: int, posts_90d: int, small_cap: int) -> int:
-    """封顶口径目标帖数 (§2.2); posts_90d 未知 (=C2 未体检) → 0 (跳过)。"""
+    """封顶口径目标帖数 (§2.2); posts_90d 未知 (=C2 未体检) → 0 (跳过)。
+
+    分档值来自 post_store (与保留上限**同源** —— 见文件头注释); small_cap 只是
+    "小档"的运行期覆盖 (--small-cap, 默认 = post_store.SHALLOW_KEEP_TOP)。
+    """
     p90 = max(0, int(posts_90d or 0))
     if p90 <= 0:
         return 0
     s = int(subscribers or 0)
-    cap = 800 if s >= 100_000 else (1_500 if s >= 20_000 else small_cap)
+    if s >= post_store.SUB_BAND_100K:
+        cap = post_store.SUB_CAP_100K
+    elif s >= post_store.SUB_BAND_20K:
+        cap = post_store.SUB_CAP_20K
+    else:
+        cap = small_cap
     return min(p90, cap)
 
 

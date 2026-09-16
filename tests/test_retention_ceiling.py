@@ -9,6 +9,10 @@
       DELETE ... WHERE (created_utc < 窗 OR 排名 > N) AND <交付保护>
   并把 SHALLOW_WINDOW_DAYS 7 → **30** (≥ 候选寿命 NEW_RETENTION_DAYS=30 —— 未领候选不存正文,
   领取时才从语料附着, 窗口短于 30 天会让候选失去正文)。
+  **N 不是常数**(2026-09-16 owner 决策"方案 A": 保留上限 = 该 sub 的取货帽, 硬约束①):
+    · 帖 (非 deep): 按 sub_catalog.subscribers 分档 300 / 1500(≥20k) / 800(≥100k)
+    · 帖 (deep)   : 30000          · 评论 (非 deep): **平铺 3000** (评论目标不按订阅分档)
+    · 查不到 sub_catalog 的 sub → COALESCE 兜到 300 (与 _target() 的 else 分支同口径)
 
 本测试跑**真 SQL**(不是替身): 在**独立测试库 vibedollar_test** 里建表 → 灌最小样例 →
 调 cleanup_expired / cleanup_comments → 逐 id 断言 → 收尾删表。**不碰生产库 vibedollar**。
@@ -16,9 +20,11 @@
 
 逆测 (反向证据 —— 下列用例在**旧代码上必然失败**):
   T3  非 deep: 超 30 天窗、但排名 ≤300  → 必须**删** (旧: 保底留)
-  T4  非 deep: 在 30 天窗内、但排名 >300 → 必须**删** (旧: 窗内留)
+  T4  非 deep: 在 30 天窗内、但排名 >300 (无 sub_catalog 行 → 兜底档) → 必须**删**
+  T12/T13 档位帽: 20k–100k 留到 1500 / ≥100k 留到 800 —— "一律 300" 的版本必然失败
   T6  deep   : 在 90 天窗内、但排名 >30000 → 必须**删** (旧: 无此上限)
-  C2/C3 评论侧同上 (且评论仍**无**交付保护 = P0-2 未做, 见 C6)
+  C2/C3 评论侧同上; C10 评论上限**平铺** 3000 (不随订户分档)
+       (且评论仍**无**交付保护 = P0-2 未做, 见 C6)
 
 运行 (业务机; 会自建/自删 scratch schema):
     set -a; . /opt/vibedollar/.env; set +a
@@ -121,6 +127,11 @@ c.execute("""CREATE TABLE IF NOT EXISTS delivered_log (
 c.execute("INSERT INTO sub_reserve (sub, tier) VALUES ('deep_sub','deep')")
 c.execute("INSERT INTO sub_reserve (sub, tier) VALUES ('deep_big','deep')")
 c.execute("INSERT INTO sub_reserve (sub, tier) VALUES ('shallow_sub','shallow')")
+# 订户分档 (决定保留上限 = 取货帽): 20k–100k → 1500 / >=100k → 800。
+# big_sub / bigc_sub **故意不建 sub_catalog 行** → 走 COALESCE 兜底 = 小档 300。
+for _dn, _subs in (('cap20k_sub', 50000), ('cap100k_sub', 200000)):
+    c.execute("INSERT INTO sub_catalog (display_name, subscribers, listed_at, updated_at) "
+              "VALUES (?,?,?,?)", (_dn, _subs, fmt(NOW), fmt(NOW)))
 
 
 def ins_post(pid, sub, created):
@@ -152,11 +163,18 @@ c.execute("INSERT INTO post_store (post_id, sub, title, body, url, created_utc, 
 c.execute("INSERT INTO post_store (post_id, sub, title, body, url, created_utc, fetched_at) "
           "SELECT 'dbb-'||g, 'deep_big', 't', 'b', 'u', ?, ? FROM generate_series(1,30005) g",
           (NOW - 40 * 86400, fmt(NOW - 40 * 86400)))
+# ── 帖: 档位帽 (保留上限 = 该 sub 的取货帽 800/1500) ────────────────
+c.execute("INSERT INTO post_store (post_id, sub, title, body, url, created_utc, fetched_at) "
+          "SELECT 'b20k-'||g, 'cap20k_sub', 't', 'b', 'u', ?, ? FROM generate_series(1,1605) g",
+          (NOW - 20 * 86400, fmt(NOW - 20 * 86400)))
+c.execute("INSERT INTO post_store (post_id, sub, title, body, url, created_utc, fetched_at) "
+          "SELECT 'b100k-'||g, 'cap100k_sub', 't', 'b', 'u', ?, ? FROM generate_series(1,805) g",
+          (NOW - 20 * 86400, fmt(NOW - 20 * 86400)))
 # 让排名确定 (created_utc 严格递增): 上面 generate_series 缺了偏移 → 补上
-c.execute("UPDATE post_store SET created_utc = created_utc + "
-          "CAST(replace(post_id,'big-','') AS INTEGER) WHERE sub='big_sub'")
-c.execute("UPDATE post_store SET created_utc = created_utc + "
-          "CAST(replace(post_id,'dbb-','') AS INTEGER) WHERE sub='deep_big'")
+for _pre, _sub in (('big-', 'big_sub'), ('dbb-', 'deep_big'),
+                   ('b20k-', 'cap20k_sub'), ('b100k-', 'cap100k_sub')):
+    c.execute("UPDATE post_store SET created_utc = created_utc + "
+              "CAST(replace(post_id,?, '') AS INTEGER) WHERE sub=?", (_pre, _sub))
 # ── 评论样例 ───────────────────────────────────────────────────────
 ins_comment("c_keep_in30", "shallow_sub", NOW - 3600)
 ins_comment("c_del_over30", "shallow_sub", NOW - 31 * 86400)
@@ -166,11 +184,16 @@ ins_comment("c_deep_old", "deep_sub", NOW - 91 * 86400)
 ins_comment("c_deep_in90", "deep_sub", NOW - 89 * 86400)
 ins_comment("c_camel_deep", "DEEP_SUB", NOW - 91 * 86400)
 c.execute("INSERT INTO comment_store (comment_id, post_id, sub, body, url, fetched_at, created_utc) "
-          "SELECT 'bigc-'||g, '', 'bigc_sub', 'b', 'u', ?, ? FROM generate_series(1,305) g",
+          "SELECT 'bigc-'||g, '', 'bigc_sub', 'b', 'u', ?, ? FROM generate_series(1,3005) g",
           (fmt(NOW - 20 * 86400), NOW - 20 * 86400))
 c.execute("UPDATE comment_store SET fetched_at = to_char(to_timestamp("
           "extract(epoch from fetched_at::timestamp) + CAST(replace(comment_id,'bigc-','') AS INTEGER)"
           "), 'YYYY-MM-DD HH24:MI:SS') WHERE sub='bigc_sub'")
+# ⚠️ 评论上限是**平铺 3000**(不随订户分档): 这个 20k–100k 的 sub 有 1605 条 →
+#    按帖的口径只该留 1500, 按评论口径应**一条不删** (1605 < 3000)。
+c.execute("INSERT INTO comment_store (comment_id, post_id, sub, body, url, fetched_at, created_utc) "
+          "SELECT 'c20k-'||g, '', 'cap20k_sub', 'b', 'u', ?, ? FROM generate_series(1,1605) g",
+          (fmt(NOW - 20 * 86400), NOW - 20 * 86400))
 c.commit()
 
 
@@ -191,7 +214,8 @@ def comment_exists(cid):
                             (cid,)).fetchone()) is not None
 
 
-POSTS0, COMMENTS0 = 305 + 30005 + 8, 305 + 7
+POSTS0 = 305 + 30005 + 1605 + 805 + 8      # big/deep_big/档位两组/显式 8 条
+COMMENTS0 = 3005 + 1605 + 7
 
 print("== 0. 常量口径 (P0-4) ==")
 check("T0a SHALLOW_WINDOW_DAYS == 30", P.SHALLOW_WINDOW_DAYS == 30, str(P.SHALLOW_WINDOW_DAYS))
@@ -200,12 +224,29 @@ check("T0c DEEP_KEEP_TOP == 30000", getattr(P, "DEEP_KEEP_TOP", None) == 30000,
       str(getattr(P, "DEEP_KEEP_TOP", None)))
 check("T0d 样例行数就绪", n_posts() == POSTS0 and n_comments() == COMMENTS0,
       "posts=%s/%s comments=%s/%s" % (n_posts(), POSTS0, n_comments(), COMMENTS0))
+# ★ 单一真源: 保留上限 与 取货帽 (_target) 必须**逐点一致**, 否则要么白烧额度要么误删
+try:
+    from scripts import shallow_pool_sweep as _S
+    _grid = (0, 1, 19_999, 20_000, 50_000, 99_999, 100_000, 5_000_000)
+    _bad = [(n, P.keep_cap_for_subscribers(n), _S._target(n, 10 ** 9, P.SHALLOW_KEEP_TOP))
+            for n in _grid
+            if P.keep_cap_for_subscribers(n) != _S._target(n, 10 ** 9, P.SHALLOW_KEEP_TOP)]
+    check("T0e ★保留上限 == 取货帽 (keep_cap_for_subscribers vs _target, 8 点网格)",
+          not _bad, str(_bad[:3]))
+    check("T0f 档位值 300/1500/800",
+          (P.keep_cap_for_subscribers(0), P.keep_cap_for_subscribers(20_000),
+           P.keep_cap_for_subscribers(100_000)) == (300, 1500, 800))
+except Exception as _e:  # noqa: BLE001
+    check("T0e 交叉断言可跑", False, repr(_e))
 
 print("== 1. cleanup_expired (帖) ==")
 deleted = P.cleanup_expired(now_ts=NOW)
-# 预期删: p_del_over30 / p_none_tier_over30 / p_deep_old / p_camel_deep
-#        + big-1..5 (排名>300) + dbb-1..5 (排名>30000) = 4 + 5 + 5 = 14
-check("T1 删除行数 == 14", deleted == 14, "deleted=%s" % deleted)
+# 预期删: p_del_over30 / p_none_tier_over30 / p_deep_old / p_camel_deep = 4
+#        + big-1..5 (无 sub_catalog 行 → 兜底 300)        = 5
+#        + dbb-1..5 (deep 30000)                          = 5
+#        + b20k-1..105 (50000 订阅 → 上限 1500, 1605-1500) = 105
+#        + b100k-1..5 (200000 订阅 → 上限 800, 805-800)    = 5
+check("T1 删除行数 == 124", deleted == 124, "deleted=%s" % deleted)
 check("T2 窗内且排名≤300 → 留 (不是无脑删)", post_exists("p_keep_in30"))
 check("T3 ★逆测: 超 30 天窗但排名≤300 → 删 (旧「保底」会留)",
       not post_exists("p_del_over30"))
@@ -223,6 +264,12 @@ check("T8 严格小于窗: 恰在 30 天边界 → 留 (created_utc == cutoff)",
       post_exists("p_at_boundary"))
 check("T9 大小写归一: 驼峰 deep 行按 90 天判 (91 天 → 删)", not post_exists("p_camel_deep"))
 check("T10 deep 深窗内 → 留", post_exists("p_deep_in90"))
+check("T12 ★逆测: 20k-100k 订阅 → 上限 1500 (不再一律 300)",
+      not post_exists("b20k-1") and post_exists("b20k-106")
+      and P._one(c.execute("SELECT COUNT(*) FROM post_store WHERE sub='cap20k_sub'").fetchone()) == 1500)
+check("T13 ★逆测: >=100k 订阅 → 上限 800",
+      not post_exists("b100k-1") and post_exists("b100k-6")
+      and P._one(c.execute("SELECT COUNT(*) FROM post_store WHERE sub='cap100k_sub'").fetchone()) == 800)
 _deleted2 = P.cleanup_expired(now_ts=NOW)
 check("T11 幂等: 再跑一次删 0 行", _deleted2 == 0, "deleted=%s" % _deleted2)
 
@@ -230,10 +277,12 @@ print("== 2. cleanup_comments (评论) ==")
 delc = P.cleanup_comments(days=90)
 # 预期删: c_del_over30 / c_delivered_comment / c_deep_old / c_camel_deep + bigc-1..5 = 9
 check("C1 删除行数 == 9", delc == 9, "deleted=%s" % delc)
-check("C2 ★逆测: 超 30 天窗但排名≤300 → 删", not comment_exists("c_del_over30"))
-check("C3 ★逆测: 窗内但排名>300 → 删 (上限 300 生效)",
+check("C2 ★逆测: 超 30 天窗但排名≤3000 → 删", not comment_exists("c_del_over30"))
+check("C3 ★逆测: 窗内但排名>3000 → 删 (评论上限 3000 生效)",
       not comment_exists("bigc-1") and not comment_exists("bigc-5")
       and comment_exists("bigc-6"))
+check("C10 ★评论上限**平铺 3000**, 不随订户分档 (cap20k_sub 的 1605 条一条不删)",
+      P._one(c.execute("SELECT COUNT(*) FROM comment_store WHERE sub='cap20k_sub'").fetchone()) == 1605)
 check("C4 窗内 (30 天 - 1h) → 留", comment_exists("c_in30_margin"))
 check("C5 deep 深窗内 → 留 / 深窗外 → 删",
       comment_exists("c_deep_in90") and not comment_exists("c_deep_old"))
