@@ -21,13 +21,24 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent.parent  # vibedollar_v2/ 的上级 = 仓库根
 
 POST_WINDOW_DAYS = 90  # 90 天滚动窗口 (V3 §3.4)
-SHALLOW_WINDOW_DAYS = 7  # 2026-09-03 双轨: 7 天浅储备窗口 (shallow/none — 用户定稿)
-SHALLOW_KEEP_TOP = 300   # 2026-09-16 (owner 决策): 浅储备每 sub **保留**保底条数 3000 → **300**。
-                         # 原口径 = max(7d 窗口, 最近 3000 条) (docs/sub-anchor-search-… §3.1.4),
-                         # 但 2026-09-16 实测: 34,929 个非 deep sub 的 **7 天帖量中位数只有 5 条**
-                         # (仅 3 个 ≥3000) → max 恒等于 3000 → **"7 天窗"这层从未生效**,
-                         # 保留规则事实上不删 (实测只删 1,214 行 / 6.31M 行 = 0.019%)。
-                         # 现与拉取帽对齐到 300 (= 拉 300 / 存 300)。
+SHALLOW_WINDOW_DAYS = 30  # 2026-09-16 (owner 决策 P0-4): 7 → **30** —— 与候选寿命对齐。
+                          # 依据: lead_pool 未领候选里 **7–30 天的有 66,994 条 (71%)**, 而 C5 设计是
+                          # "未领候选不存正文, **领取时**才从语料附着" → 语料只留 7 天 = 这批候选
+                          # 领取时取不到正文 (实测 delivered_log 已 404/868 = 46% 缺正文)。
+                          # ⚠️ 连带 (自动继承本常量, 无需另改): tick 冷启动窗 sub_pull.py:883、
+                          # 新 sub 发现窗 sub_discovery.py:213。probe 已于 2026-09-11 下线, 不受影响。
+SHALLOW_KEEP_TOP = 300   # 2026-09-16 (owner 决策 P0-4): 非 deep 每 sub **保留上限** (原为"保底/下限")。
+                         # 新语义: 删「超 30 天窗」**或**「按 created_utc 排名 > 300」的行 (OR, 见
+                         # _keep_rank_sql) → 每个非 deep sub 最多留 300 条 = 与拉取帽
+                         # (scripts/shallow_pool_sweep.DEFAULT_SMALL_CAP=300) 对齐: 拉 300 / 存 300。
+                         # 旧口径 = max(7d 窗口, 最近 3000 条): 实测 34,929 个非 deep sub 的 7 天帖量
+                         # 中位数只有 5 条 (仅 3 个 ≥3000) → max 恒等于 3000 → 7 天窗从未生效,
+                         # 保留规则事实上不删 (只删 1,214 行 / 6.31M = 0.019%)。
+DEEP_KEEP_TOP = 30000    # 2026-09-16 (owner 决策 P0-4): deep 每 sub **保留上限**。
+                         # 实测 deep 90 天量最大 **25,766 < 30,000** → 该上限不生效, 真正生效的是
+                         # 90 天窗 = deep 现状不变 (178,668 行)。
+                         # 容量账: 非 deep → 30 天窗 + 上限 300 = 保留 ~2.55M 行 (~3.8 GB),
+                         # 语料盘天花板 ≈ 16.6 GB (对比旧政策 34,929×3000 ≈ 147 GB)。
 BULK_PULL_CAP = 3000     # **取货队列** roll 的每 sub 原始行上限 (浅试货 7d / deep 深补 90d 同用)。
                          # 2026-09-16 拆出来: 原先直接复用 SHALLOW_KEEP_TOP —— 那个常量改成 300 后
                          # 会把"deep 深补拉 90 天历史"也压到 300 条 (deep 的意义就是补历史) →
@@ -572,16 +583,44 @@ def _drain_id_queue(c, name: str, table: str, col: str = "post_id",
     return total
 
 
+def _keep_rank_sql(alias: str, table: str, key: str, ts_col: str,
+                     scope: str) -> str:
+    """**上限语义**的排名子条件 (2026-09-16 owner 决策 P0-4)。
+
+    返回 "该行排名 **超过上限 N**" 的 NOT EXISTS 片段 (N 由调用处 ? 绑定),
+    调用处把它作为**独立一条腿**: 删「**超出窗口**」的那条腿 ∪ 本片段这条腿 —— 并集 = OR 语义,
+    `ON CONFLICT DO NOTHING` 自动去重。
+
+    ⚠️ **为什么不用字面 `OR`** (2026-09-16 实测, 生产库 EXPLAIN): 写成
+    `WHERE (created_utc < ? OR NOT EXISTS(...))` 时 PG **拿不到 anti-join 计划** ——
+    计划退化成一外层行一次的 `SubPlan`(`WindowAgg` 被逐行重算), 代价估到 **8.76e12**
+    (非 deep 腿) / **5.8e9** (deep 腿) —— 就是 2026-09-13 那次 4.5h DELETE 的同一类事故。
+    拆成两条 INSERT 后每条腿各自是"纯过滤"或"纯 NOT EXISTS 反连接" → 回到 Hash Anti Join
+    (与旧"保底"版同形状); 实测与口径见 docs/core/02-data-model.md §5。
+    旧语义 (保底/下限) 是**同一条腿里** `AND NOT EXISTS` —— 只删「既超窗又不在最新 N 内」的行,
+    于是 N=3000 时窗口被完全架空 (见 cleanup_expired docstring)。
+    仍一律 NOT EXISTS 反连接, **绝不用 NOT IN (子查询)** —— 原因见 cleanup_expired 2026-09-13 注。
+    """
+    return (f"NOT EXISTS (SELECT 1 FROM ("
+            f"SELECT {key}, row_number() OVER ("
+            f"PARTITION BY LOWER(sub) ORDER BY {ts_col} DESC) rn "
+            f"FROM {table} WHERE {scope}) t "
+            f"WHERE t.{key} = {alias}.{key} AND t.rn <= ?)")
+
+
 def cleanup_expired(now_ts: int | None = None) -> int:
     """储备层滚动清理 (2026-09-03 双轨 → v2.2 口径, 见 docs/sub-anchor-search-
     redesign-20260909.md §3.1.4): 按 sub_reserve.tier 分窗口删。
 
-    - deep (90 天深储备 — 被评分验证 delivered ≥10 的 sub): 删 >90 天
-    - shallow/none (浅储备 — 容量 = max(7d 窗口, 每 sub 最新 SHALLOW_KEEP_TOP 条)):
-      删 >7 天 且 不在该 sub 最新 3000 内 (冷门 sub 保底 3000 条 — 7d 不足
-      该条数时保留更深历史; 活跃 sub 7d 内已超过 → 只按 7d 删)。
-  **2026-09-16**: SHALLOW_KEEP_TOP 3000 → **300** —— 实测 34,929 个非 deep sub 的 7 天帖量
-  中位数只有 **5 条** (仅 3 个 ≥3000) → 旧保底让 7 天窗完全失效、保留规则事实上不删。
+    - deep (90 天深储备 — 被评分验证 delivered ≥10 的 sub):
+      删 >90 天 **或** 该 sub 排名 > DEEP_KEEP_TOP(30000)
+    - shallow/none (浅储备): 删 >30 天 **或** 该 sub 排名 > SHALLOW_KEEP_TOP(300)
+  **2026-09-16 (owner 决策 P0-4)**: 保留规则由「**保底(下限)**」改为「**上限**」, 浅窗 7 → 30 天。
+  旧口径 = max(7d 窗口, 最近 3000 条) → 实测 34,929 个非 deep sub 的 7 天帖量中位数只有 5 条
+  (仅 3 个 ≥3000) → max 恒等于 3000 → **7 天窗从未生效**, 保留规则事实上不删 (只删 1,214 行 /
+  6.31M = 0.019%)。改成「超窗 **或** 超排名上限」后两个旋钮都真生效 —— 实测 30 天非 deep 行
+  4,673,860 (32,102 个 sub), 其中「超 300」2,119,522 行, 加「超 30 天」后首轮一次性删 ~3.7M 行,
+  存量 6.31M → ~2.55M 行 (−60%), 语料盘天花板 ≈ 16.6 GB。
   ⚠️ 该常量**不再被取货复用**: 队列 roll 上限已拆成 BULK_PULL_CAP(3000)。
     无 sub_reserve 记录 → 默认 shallow。
 
@@ -619,26 +658,31 @@ def cleanup_expired(now_ts: int | None = None) -> int:
                 "WHERE d.post_id = p.post_id AND COALESCE(d.post_id,'') <> '')"
                 if "post_id" in _dl_cols else "")
         deep_p = ("LOWER(p.sub) IN (SELECT LOWER(sub) FROM sub_reserve WHERE tier='deep')")
+        # 不带别名的同义写法: 排名子查询里是**裸** post_store, 不能用 p. 前缀
+        deep = ("LOWER(sub) IN (SELECT LOWER(sub) FROM sub_reserve WHERE tier='deep')")
         ndeep = ("LOWER(sub) NOT IN (SELECT LOWER(sub) FROM sub_reserve WHERE tier='deep')")
         ndeep_p = ("LOWER(p.sub) NOT IN (SELECT LOWER(sub) FROM sub_reserve WHERE tier='deep')")
         _prepare_id_queue(c, "_expired_ids", "post_id")
         started = time.time()   # 本轮起点 (预算含物化耗时)
-        # deep sub: 删 90 天前 (完整需求历史)
-        c.execute(f"INSERT INTO _expired_ids (post_id) "
-                  f"SELECT p.post_id FROM post_store p "
-                  f"WHERE p.created_utc < ? AND {deep_p}{keep} ON CONFLICT DO NOTHING",
-                  (deep_cutoff,))
-        # 非 deep (shallow/none/未记录): 删 >7d 且 非每 sub 最新 SHALLOW_KEEP_TOP(300) 保底
-        c.execute(f"INSERT INTO _expired_ids (post_id) "
-                  f"SELECT p.post_id FROM post_store p "
-                  f"WHERE p.created_utc < ? AND {ndeep_p} "
-                  f"AND NOT EXISTS (SELECT 1 FROM ("
-                  f"  SELECT post_id, row_number() OVER ("
-                  f"    PARTITION BY LOWER(sub) ORDER BY created_utc DESC) rn "
-                  f"  FROM post_store WHERE {ndeep}"
-                  f"  ) t WHERE t.post_id = p.post_id AND t.rn <= ?)"
-                  f"{keep} ON CONFLICT DO NOTHING",
-                  (shallow_cutoff, SHALLOW_KEEP_TOP))
+        # 上限语义 = 两条腿的**并集** (并集 == OR; 拆腿是为了保住 anti-join 计划, 见 _keep_rank_sql):
+        #   腿① 超窗 (纯过滤) / 腿② 排名超上限 (纯 NOT EXISTS 反连接)
+        _deep_rank = _keep_rank_sql("p", "post_store", "post_id", "created_utc", deep)
+        _ndeep_rank = _keep_rank_sql("p", "post_store", "post_id", "created_utc", ndeep)
+        for _scope_p, _cut, _rank_sql, _top in (
+                (deep_p, deep_cutoff, _deep_rank, DEEP_KEEP_TOP),
+                (ndeep_p, shallow_cutoff, _ndeep_rank, SHALLOW_KEEP_TOP)):
+            # 腿①: 超窗 (deep: 90 天 / 非 deep: 30 天)
+            c.execute(f"INSERT INTO _expired_ids (post_id) "
+                      f"SELECT p.post_id FROM post_store p "
+                      f"WHERE p.created_utc < ? AND {_scope_p}{keep} "
+                      f"ON CONFLICT DO NOTHING",
+                      (_cut,))
+            # 腿②: 排名 > 上限 (deep: 30000 / 非 deep: 300)
+            c.execute(f"INSERT INTO _expired_ids (post_id) "
+                      f"SELECT p.post_id FROM post_store p "
+                      f"WHERE {_rank_sql} AND {_scope_p}{keep} "
+                      f"ON CONFLICT DO NOTHING",
+                      (_top,))
         c.commit()  # 物化只读扫描期间随时可回滚, 这里先落盘待删集合
         queued = _one(c.execute("SELECT COUNT(*) FROM _expired_ids").fetchone())
         print(f"[post_store] cleanup 待删集物化: {queued} 行 / {time.time() - started:.1f}s")
@@ -1217,10 +1261,12 @@ def reserve_sync() -> dict:
 def cleanup_comments(days: int = 90) -> int:
     """评论滚动清理 (R23 2026-08-26 → v2.2 口径 2026-09-09): 与帖子同 tier 分窗。
 
-    - deep sub: fetched_at >90 天删 (完整评论历史);
-    - 非 deep (shallow/none): 删 fetched_at >7 天 且 非该 sub 最新
-      SHALLOW_KEEP_TOP (2026-09-16 起 300) 条 (评论无 created_utc 列, fetched_at≈拉取时刻;
-      增量拉取下逼近评论时间)。
+    - deep sub: 删 fetched_at >90 天 **或** 排名 > DEEP_KEEP_TOP(30000) (完整评论历史);
+    - 非 deep (shallow/none): 删 fetched_at >30 天 **或** 排名 > SHALLOW_KEEP_TOP(300) 条
+      (评论无 created_utc 列, fetched_at≈拉取时刻; 增量拉取下逼近评论时间)。
+  **2026-09-16 (owner 决策 P0-4)**: 与帖子同步改成「**上限**」语义 + 浅窗 7 → 30 天,
+  结构化重排 SQL 到 _keep_rank_sql (帖/评同构, 免得两边再次漂移)。
+  ⚠️ 评论侧**仍无交付保护** (无 delivered_log 反连接) —— 那是 P0-2, 未做。
     调用: run_daily 每日 (v3_scheduler L380 附近, cleanup_comments() 默认 90d
     → 现内部按 tier, days 参数保留兼容旧调用 = deep 窗口)。
     2026-09-13: 与 cleanup_expired 同批加固 — 分批提交 (进度持久) +
@@ -1238,25 +1284,28 @@ def cleanup_comments(days: int = 90) -> int:
             print("[post_store] cleanup_comments: 已有清理在进行 — 本次跳过")
             return 0
         ndeep = ("LOWER(sub) NOT IN (SELECT LOWER(sub) FROM sub_reserve WHERE tier='deep')")
+        # 不带别名的同义写法: 排名子查询里是**裸** comment_store, 不能用 cm. 前缀
+        # (带上就会变成**跨层外部引用** → 子查询被逐外层行重算 = 4.5h DELETE 那类事故)
+        deep = ("LOWER(sub) IN (SELECT LOWER(sub) FROM sub_reserve WHERE tier='deep')")
         deep_c = ("LOWER(cm.sub) IN (SELECT LOWER(sub) FROM sub_reserve WHERE tier='deep')")
         ndeep_c = ("LOWER(cm.sub) NOT IN (SELECT LOWER(sub) FROM sub_reserve WHERE tier='deep')")
         _prepare_id_queue(c, "_expired_cids", "comment_id")
         started = time.time()   # 本轮起点 (预算含物化耗时)
-        # deep sub: 删 >90 天 (完整评论历史)
-        c.execute(f"INSERT INTO _expired_cids (comment_id) SELECT cm.comment_id "
-                  f"FROM comment_store cm WHERE cm.fetched_at < ? AND {deep_c} "
-                  f"ON CONFLICT DO NOTHING", (cutoff,))
-        # 非 deep: 删 >7d 且 非每 sub 最新 SHALLOW_KEEP_TOP(300)
-        # (同 post_store: 必须 NOT EXISTS — NOT IN(窗口子查询) 会退化成逐行重扫)
-        c.execute(f"INSERT INTO _expired_cids (comment_id) SELECT cm.comment_id "
-                  f"FROM comment_store cm WHERE cm.fetched_at < ? AND {ndeep_c} "
-                  f"AND NOT EXISTS (SELECT 1 FROM ("
-                  f"  SELECT comment_id, row_number() OVER ("
-                  f"    PARTITION BY LOWER(sub) ORDER BY fetched_at DESC) rn "
-                  f"  FROM comment_store WHERE {ndeep}"
-                  f"  ) t WHERE t.comment_id = cm.comment_id AND t.rn <= ?) "
-                  f"ON CONFLICT DO NOTHING",
-                  (shallow_cutoff, SHALLOW_KEEP_TOP))
+        # 与帖同构: 上限语义 = 两条腿并集 (拆腿保 anti-join 计划, 见 _keep_rank_sql)
+        #   (必须 NOT EXISTS — NOT IN(窗口子查询) 会退化成逐行重扫)
+        _deep_rank = _keep_rank_sql("cm", "comment_store", "comment_id", "fetched_at", deep)
+        _ndeep_rank = _keep_rank_sql("cm", "comment_store", "comment_id", "fetched_at", ndeep)
+        for _scope_c, _cut, _rank_sql, _top in (
+                (deep_c, cutoff, _deep_rank, DEEP_KEEP_TOP),
+                (ndeep_c, shallow_cutoff, _ndeep_rank, SHALLOW_KEEP_TOP)):
+            # 腿①: 超窗 (deep: 90 天 / 非 deep: 30 天)
+            c.execute(f"INSERT INTO _expired_cids (comment_id) SELECT cm.comment_id "
+                      f"FROM comment_store cm WHERE cm.fetched_at < ? AND {_scope_c} "
+                      f"ON CONFLICT DO NOTHING", (_cut,))
+            # 腿②: 排名 > 上限
+            c.execute(f"INSERT INTO _expired_cids (comment_id) SELECT cm.comment_id "
+                      f"FROM comment_store cm WHERE {_rank_sql} AND {_scope_c} "
+                      f"ON CONFLICT DO NOTHING", (_top,))
         c.commit()
         n = _drain_id_queue(c, "_expired_cids", "comment_store",
                             col="comment_id", t_start=started)

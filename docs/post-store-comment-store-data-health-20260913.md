@@ -161,7 +161,7 @@ post_store 行数在物化期间持续增长（写入不受影响）
 | 4 | `LOWER(sub)=?` 无函数索引 | `sub_pull.py:202/205` 的 `COUNT(*) ... WHERE LOWER(sub)=?` 是全表扫（seq_scan 160 万+ 的来源之一）。建议加 `post_store(LOWER(sub), created_utc)` / `comment_store(LOWER(sub))` 函数索引（需 `CREATE INDEX CONCURRENTLY`，安静窗口做） |
 | 5 | 两表 autovacuum | comment_store 死元组 1,214（09-10 起未 vacuum）；大删后建议人工 `VACUUM (ANALYZE)` 一次 |
 | 6 | 时间预算语义 | 现 `CLEANUP_BUDGET_S` 从物化起算；物化已快，改为**从 drain 起算**更严谨（可选） |
-| 7 | 清理量口径 | 每日实际删除量很小（09-12 为 9,533 行）→ 若希望真正收缩 2.9 GB 表，需重新审视"每 sub 保底 3000"容量口径（当前 21,537 sub × ≤3000 保护了绝大多数老帖） |
+| 7 | 清理量口径 | 每日实际删除量很小（09-12 为 9,533 行）→ 若希望真正收缩 2.9 GB 表，需重新审视"每 sub 保底 3000"容量口径（当前 21,537 sub × ≤3000 保护了绝大多数老帖）。**✅ 2026-09-16 已处理**：口径改为**上限语义**（非 deep 30 天 + 上限 300 / deep 90 天 + 上限 30000，见 `core/02` §5；实现 + 逆测 `tests/test_retention_ceiling.py` 25/25）→ 预计首轮一次性删 ~3.75M 行、存量 −60% |
 | 8 | `work_mem=4MB` / `shared_buffers=128MB` | 线上 PG 参数偏小（2.9 GB 表、排序易落盘：库累计 `temp_bytes=5.2 GB / temp_files=1060`）。可评估调大 work_mem |
 | 9 | `mcp_server._init_db` 同类无条件 DDL | 只在进程启动时咬（`uq_delivered_log` / `uq_lead_pool_sub_urlhash` / `kw_change_log` 索引），同法加存在性检查 |
 

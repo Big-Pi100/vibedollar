@@ -29,7 +29,7 @@ cap(s)      = 800 (s>=100k) | 1500 (s>=20k) | small_cap (**2026-09-16 起 300**)
 
 ### 0.1 owner 决策（2026-09-16 晚，已改代码）
 
-### 0.2 ★ 保留语义：**保底（下限）→ 上限**（owner 2026-09-16 晚已同意；**未改代码**）
+### 0.2 ★ 保留语义：**保底（下限）→ 上限**（owner 2026-09-16 晚已同意；**2026-09-16 已实现**）
 
 owner 初提："`SHALLOW_KEEP_TOP` 改成**上限**而不是下限，然后 7 天上限 3000 / 90 天上限 30000"。
 —— **目标对（存量不爆炸），但两个数字都不生效，且 7 天窗会造成交付事故**。实测三条：
@@ -55,10 +55,26 @@ owner 初提："`SHALLOW_KEEP_TOP` 改成**上限**而不是下限，然后 7 �
 2. **保留窗口必须 ≥ 候选寿命（30 天）** —— 否则未领候选领取时无正文。
    （这两条正是"7 天窗 + 3000/30000 上限"不可行的原因。）
 
-**实现语义变化（未做）**：`cleanup_expired` / `cleanup_comments` 的 SQL
-从"删「老」且「**不在**最新 N 内」"（下限）改成"删「超出窗口」**或**「排名 > N」的"（上限）；
-并把 `SHALLOW_WINDOW_DAYS` **7 → 30**（⚠️ 会**连带**影响 tick 冷启动窗 `sub_pull.py:881`
-与 probe 窗 `mcp_server.py:3318` —— 需一并确认，不能只改一处）。
+**实现语义变化（2026-09-16 已做）**：`cleanup_expired` / `cleanup_comments` 从"删「老」且
+「**不在**最新 N 内」"（下限）改成"删「超出窗口」**或**「排名 > N」"（上限），实现为
+**两条腿的并集**（`_expired_ids` 的 `ON CONFLICT DO NOTHING` 自动去重）：腿① 纯过滤（超窗）、
+腿② 纯 `NOT EXISTS` 反连接（排名 > N）；每条腿都带 `AND <交付保护>` → 已交付帖两条腿都不进。
+帖/评共用 `post_store._keep_rank_sql()`，免得两边再次漂移。
+常量：`SHALLOW_WINDOW_DAYS` **7 → 30**、`SHALLOW_KEEP_TOP = 300`（上限语义）、新增 `DEEP_KEEP_TOP = 30000`。
+
+> ⚠️ **不能写成一个字面 `OR`**（我第一版就是那么写的，被 EXPLAIN 打回）：
+> `WHERE (created_utc < ? OR NOT EXISTS(...))` 会让 PG **放弃 anti-join**，退化成逐外层行一次的
+> `SubPlan`（`WindowAgg` 逐行重算）→ 生产库实测代价 **8.76e12**（非 deep 腿）/ **5.8e9**（deep 腿），
+> 与 2026-09-13 那次 4.5h DELETE 同类；拆成两条腿后是 `Hash Anti Join`：**2.16e6 / 2.99e5**。
+
+> ✏️ **更正（2026-09-16）**：本段原先写"连带 probe 窗 `mcp_server.py:3318`" —— **是错的**：
+> `vibe_search_probe` 已于 **2026-09-11 下线**（`mcp_server.py:3247` RETIRED），且它用的是
+> **字面量 `days=7`**（`mcp_server.py:3318/3320`），根本不读该常量。
+> **真正的连带消费者**是另两个：tick 冷启动窗 `sub_pull.py:883`、sub 发现窗 `sub_discovery.py:213`。
+
+**逆测（反向证据）**：`tests/test_retention_ceiling.py` —— 真 PG 集成（独立测试库，自建自清），
+25/25 通过；把**同样的常量**灌进旧语义代码 → **15/25**（实删 2 行 vs 期望 14 行；T3/T4/T6/C2/C3 全 FAIL）
+→ 证明确实是"语义变了"，而不是"断言跟着实现写"。
 
 
 | 旋钮 | 旧 | **新** | 依据（实测） |
@@ -268,7 +284,7 @@ python -m scripts.shallow_pool_sweep --apply --both [--tier ...]   # 不再有 -
 | **P0-1** | `delivered_log` 加 `comment_id` 列（**owner 已定**） | 无 | 低（加列用 `_pg_column_exists` + `_pg_try_ddl`，**绝不裸 `ALTER`**） |
 | **P0-2** | 评论交付保护（`cleanup_comments` 加反连接，走新列） | P0-1 | 低 |
 | **P0-3** | C2 量体顺带写**四个量纲**列：`posts_7d / posts_90d / comments_7d / comments_90d`（一次请求全出，零额外请求，见 §3.3） | 无 | 低 |
-| **P0-4** | **保留语义 下限 → 上限**（§0.2）：`cleanup_expired` / `cleanup_comments` 的 SQL 改成"超窗 **或** 排名 > N"，并把 `SHALLOW_WINDOW_DAYS` 7 → **30**（连带 tick 冷启动窗与 probe 窗） | 无 | **中-高**（一次性删 ~3.7M 行非 deep 帖；且窗改 30 天会改变 tick 冷启动行为） |
+| **P0-4** ✅ 已实现 | **保留语义 下限 → 上限**（§0.2）：`cleanup_expired` / `cleanup_comments` 改成"超窗 **或** 排名 > N" + `SHALLOW_WINDOW_DAYS` 7 → **30**（连带 tick 冷启动窗 `sub_pull.py:883`、sub 发现窗 `sub_discovery.py:213`；probe 已下线不受影响） | 无 | **中-高**（一次性删 ~3.75M 行；**已实现、未部署** —— 部署即由当日 `run_daily` 生效） |
 | **P1-1** | `pull_sub` 加评论通道（评论有了 tick 增量） | 无 | 中（**请求量上升**，需与 P2/C6 分享额度） |
 | **P1-2** | `_target()` 支持"窗口按 tier"：帖/评目标都改成 `min(window_量纲(tier), cap)` | P0-3 | 低 |
 | ~~**P1-3**~~ | ~~`--days` 按 tier 传~~ | — | **已撤回**（前提错误，见 §3.3：P1/P2 的 90 天由量纲决定，不是漏改）。若日后要做"非 deep 只补 7 天"，那是**新 policy**（需 `posts_7d` 量纲），不是修 bug |
