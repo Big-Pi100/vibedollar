@@ -626,9 +626,10 @@ def _check_pause_signals(sub: str, empty_streak: int) -> str | None:
         iv_row = c.execute("SELECT current_interval FROM sub_pull_state WHERE sub=?",
                            (sub,)).fetchone()
         if iv_row and iv_row[0] >= MAX_INTERVAL:
-            ps_row = c.execute(
-                "SELECT MAX(created_utc) FROM post_store WHERE sub=?", (sub,)).fetchone()
-            max_utc = ps_row[0] if ps_row and ps_row[0] else 0
+            # 2026-09-16: 大小写安全 (原精确 sub=? 对小写状态名恒 NULL
+            # → "7 天无新帖 → 判死"永不触发 → 真死的 sub 一直占额度)。
+            from vibedollar_v2.pipeline import post_store
+            max_utc = int(post_store.post_sub_utc_bound(c, sub, "max") or 0)
             if max_utc and (int(time.time()) - max_utc) > DEAD_WINDOW_DAYS * 86400:
                 return f"dead_sub: no new posts {DEAD_WINDOW_DAYS}d (max_utc={max_utc})"
         return None
@@ -646,21 +647,37 @@ def _sub_commitment_map(c, subs: list[str], now_str: str = "") -> dict[str, int]
     关联路径: lead_pool.subreddit → sub_id → product_subs(api_key,tier)
     日线口径与 commitment_guard.daily_output 一致 (quota/30, starter 27, pro 100)。
     每轮到期 sub 通常 0-3 个 → 开销可忽略; 失败降级全 0 (不影响拉取)。
+
+    2026-09-16 (大小写审计): 原实现是**精确** subreddit IN (清单), 且回填键用
+    lead_pool 的原写法 → 两侧大小写不一致时整条关联直接丢失。实测 active 230 个
+    sub 里 **24 个**查不到 lead_pool 行 (sub_monitor 的 saas/seo/sideproject vs
+    lead_pool 的 SaaS/SEO/SideProject) → gap 恒 0 → **付费订阅点名要的 sub 失去
+    承诺保护**: 在 capacity_evict 里按"无关联"优先被挤出、在 tick 里排到最后。
+    现**两侧都按 lower() 关联** (SQL 两侧 + 归并键都是 lower)。
+    返回值**仍以调用方传入的原写作为键** —— 契约不变, 所有 _gap.get(sub, …) 调用点
+    无需改动, 也不会因为漏改某个调用点而**静默归零** (那比原来的 bug 更难发现)。
+    查不到 lead_pool 的那 1 个 sub (230 → 229) 是真无入池记录, 不属于本 bug。
     """
     if not subs:
         return {}
     today = now_str[:10] or time.strftime("%Y-%m-%d")
+    by_low: dict[str, list[str]] = {}
+    for s in subs:
+        by_low.setdefault(str(s or "").strip().lower(), []).append(s)
+    low = [k for k in by_low if k]
+    if not low:
+        return {}
     gap = {s: 0 for s in subs}
     try:
-        in_marks = ",".join("?" * len(subs))
+        in_marks = ",".join("?" * len(low))
         rows = c.execute(
-            "SELECT subreddit, sub_id FROM lead_pool "
-            "WHERE subreddit != '' AND sub_id > 0 AND subreddit IN (" + in_marks + ")",
-            list(subs)).fetchall()
+            "SELECT lower(subreddit), sub_id FROM lead_pool "
+            "WHERE subreddit != '' AND sub_id > 0 "
+            "AND lower(subreddit) IN (" + in_marks + ")", list(low)).fetchall()
         sub_to_sids: dict[str, set[int]] = {}
         for sr, sid in rows:
-            s = norm_sub(sr)
-            if s in gap:
+            s = norm_sub(sr).lower()
+            if s in by_low:
                 sub_to_sids.setdefault(s, set()).add(sid)
         if not sub_to_sids:
             return gap
@@ -691,7 +708,8 @@ def _sub_commitment_map(c, subs: list[str], now_str: str = "") -> dict[str, int]
                 elif n_today < line:
                     worst = max(worst, 1)
             if worst:
-                gap[s] = worst
+                for _orig in by_low.get(s, ()):   # 回填原写键 (契约不变)
+                    gap[_orig] = worst
     except Exception:  # noqa: BLE001 — 承诺映射失败降级全 0 (不影响拉取)
         pass
     return gap
@@ -1149,15 +1167,22 @@ def _repeat_rate(prev: list[str], cur: list[str]) -> float:
 
 
 def _advance_watermark(sub: str) -> int | None:
-    """v5.0 增量水位: 该 sub 已入库最高 created_utc (从 post_store 聚合)。"""
+    """v5.0 增量水位: 该 sub 已入库最高 created_utc (从 post_store 聚合)。
+
+    2026-09-16 备注 (审计): 本函数**当前无任何调用者** (全仓 grep 只有定义与
+    文档引用) —— 生产实际的水位是 sub_pull_state.last_max_utc: 由 tick_once
+    从**拉取返回**的 max_utc 写入 (见本文件 "v5.0 水位推进"), 读侧是
+    tick_once 的 after_ts。留此不删 (不主动删未确认死代码); 本次仅把谓词
+    改成大小写安全, 与其余几处对齐 —— 若将来接线, 不会带进同一个坑。
+    docs/core/02-data-model.md §4 曾把水位误记为"本函数", 已一并更正。
+    """
     from vibedollar_v2.pipeline import post_store
     c = post_store._conn()
     try:
-        r = c.execute("SELECT MAX(created_utc) FROM post_store WHERE sub=?",
-                      (sub,)).fetchone()
+        v = post_store.post_sub_utc_bound(c, sub, "max")
     finally:
         c.close()
-    return int(r[0]) if r and r[0] else None
+    return int(v) if v else None
 
 
 def _finalize_paused() -> list[str]:
@@ -1181,10 +1206,10 @@ def _finalize_paused() -> list[str]:
                 if time.time() - pts < PAUSE_OBSERVE_DAYS * 86400:
                     continue
                 # 复活检查: paused 期间该 sub 是否重新有新帖 (供给侧恢复)
-                ps_row = c.execute(
-                    "SELECT MAX(created_utc) FROM post_store WHERE sub=?",
-                    (sub,)).fetchone()
-                max_utc = ps_row[0] if ps_row and ps_row[0] else 0
+                # 2026-09-16: 大小写安全 (原精确 sub=? 小写名恒 NULL
+                # → "供给恢复 → 复活"永不触发 → 该复活的 paused sub 反被 retire)。
+                from vibedollar_v2.pipeline import post_store
+                max_utc = int(post_store.post_sub_utc_bound(c, sub, "max") or 0)
                 if max_utc and (int(time.time()) - max_utc) <= DEAD_WINDOW_DAYS * 86400:
                     # 供给恢复 → 复活 (清 paused — 保持 active 从 1h 重新拉)
                     c.execute(

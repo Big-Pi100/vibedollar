@@ -114,7 +114,7 @@
 
 | 水位 | 位置 | 语义 |
 |---|---|---|
-| **按 sub 的拉取水位** | `sub_pull.py::_advance_watermark(sub)` | 每个 sub 各自推进 |
+| **按 sub 的拉取水位** | `sub_pull_state.last_max_utc` | 每个 sub 各自推进。**2026-09-16 更正**：原先此处记为 `sub_pull.py::_advance_watermark(sub)` —— 该函数**全仓无调用者**（死代码，已加注不删）。生产实际是：写侧 `tick_once` 用**拉取返回**的 `max_utc` 写 `last_max_utc`，读侧同函数取它作增量下界 `after_ts` |
 | **评论匹配水位（按产品×订阅）** | `pd_cursor` 的 `comment_since:<product_id>:<sub_id>` | **2026-09-15 起**：只取 `comment_store.fetched_at >= 该水位` 的评论 |
 | ~~全局评论匹配水位~~ | ~~`comment_store.matched_at`~~ | **已废弃为闸门**（2026-09-15）：现仅作**观测**（首次被任一产品命中的时刻） |
 | **游标类** | `pd_cursor` `sub_pull_state` `sub_catalog_band_state.cursor` | 分页/断点续跑 |

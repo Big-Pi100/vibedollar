@@ -460,6 +460,53 @@ def _one(row):
             return None
 
 
+def post_sub_utc_bound(c, sub: str, agg: str = "max"):
+    """单 sub 的 post_store.created_utc 边界 (agg='max'/'min') —— 大小写安全。
+
+    2026-09-16 (sub 名大小写审计): 入库 sub 的大小写**不由我们决定** ——
+    upsert_posts 取的是上游回包的 subreddit (provider 实测: 请求
+    sideproject / SIDEPROJECT 都返回 r/SideProject), 而 norm_sub 只剥 r/ 前缀
+    **不小写** → 线上 post_store **52.2% 行** sub <> lower(sub)
+    (3,345,586/6,403,242), comment_store 67,166 行。状态侧 (sub_pull_state /
+    sub_monitor) 却混有小写名 (来源 lead_pool 与用户输入), 实测 **24 个** sub 命中
+    "小写状态名 vs 驼峰 post_store" 的失配: saas/seo/ppc/sideproject/postgresql…
+
+    精确 WHERE sub=? 恒返回 NULL 的后果:
+      · _check_pause_signals "7 天无新帖 → 判死" 永不触发 (死 sub 一直拉);
+      · _finalize_paused "供给恢复 → 复活" 永不触发 (该复活的反被 retire);
+      · reserve_sync 深补拉守卫失效 → 已有 60d 语料仍被排 90d 深拉 (白烧额度)。
+
+    **为什么不直接写 LOWER(sub)=?** (实测 EXPLAIN, 最大 sub SideProject 25,378 行):
+      · 精确 sub=?           → Index Only Scan Backward (idx_post_sub_utc),
+                               Heap Fetches 0-1, **0.09 ms**
+      · LOWER(sub)=lower(?)  → Bitmap Heap Scan (idx_post_sub_lower), 回表
+                               25,378 行, **17-37 ms**
+    差 200-400 倍, 而这是每 tick 每 sub 都跑的热路径 → **先精确 (快路径, 覆盖
+    99.9%), 未命中再 LOWER 兜底**。兜底完备: post_store 实测同 sub 大小写变体
+    **0 组** (变体只存在于状态表) → 不存在"精确命中一半 + 兜底再补一半"的拼接
+    风险, 精确命中即可直接返回, 无需合并两个结果集。
+
+    与 2026-09-13 cleanup_expired 的定调一致 (那次结论: 大小写混杂是现实, 消费侧
+    一律 LOWER()) —— 本函数只补上当时漏掉的几处精确匹配。**不动存储**: 统一小写
+    必须连 norm_sub 一起改, 否则每次 upsert 都把上游驼峰写回, 迁移会被逐步抹掉。
+    """
+    if agg not in ("max", "min"):
+        raise ValueError("post_sub_utc_bound: bad agg %r" % (agg,))
+    s = str(sub or "").strip()
+    if not s:
+        return None
+    fn = "MAX" if agg == "max" else "MIN"
+    row = c.execute("SELECT " + fn + "(created_utc) FROM post_store WHERE sub=?",
+                    (s,)).fetchone()
+    v = _one(row)
+    if v:
+        return v
+    # 精确未命中 (或只有 created_utc=0 的行) → 小写兜底
+    row = c.execute("SELECT " + fn + "(created_utc) FROM post_store "
+                    "WHERE LOWER(sub)=?", (s.lower(),)).fetchone()
+    return _one(row)
+
+
 def _advisory_lock(c, key: int) -> bool:
     """PG 会话级 advisory lock — 跨进程/跨服务互斥 (防两个清理同时删同一批行)。
 
@@ -1109,10 +1156,11 @@ def reserve_sync() -> dict:
             _deep_ok_cut = int(time.time()) - 60 * 86400
             for s in deep_promoted:
                 try:
-                    _mn = c.execute(
-                        "SELECT MIN(created_utc) FROM post_store WHERE sub=?",
-                        (s,)).fetchone()
-                    if _mn and _mn[0] and int(_mn[0]) < _deep_ok_cut:
+                    # 2026-09-16: 改走 post_sub_utc_bound (大小写安全) —— 原精确
+                    # sub=? 对小写状态名 (saas/seo/…) 恒 NULL → 守卫失效 →
+                    # 明明已有 60d 语料仍被排一次 90d 深拉 (帖+评两通道白烧额度)。
+                    _mn = post_sub_utc_bound(c, s, "min")
+                    if _mn and int(_mn) < _deep_ok_cut:
                         continue  # 已有 ≥60d 语料 — 不补
                 except Exception:  # noqa: BLE001
                     pass

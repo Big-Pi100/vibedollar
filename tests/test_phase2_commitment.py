@@ -1,14 +1,35 @@
-"""V2 复兴阶段 2 逻辑测试 (本地 SQLite 内存库)。
+"""V2 复兴阶段 2 逻辑测试 —— ⚠️ 已失效, 默认拒绝执行 (2026-09-16)。
 
-验证:
+验证 (设计意图):
 1. _sub_commitment_map: 日线缺口等级判定 (0/1/2)
 2. tick_once 排序: 承诺 sub 优先 (不绕过到期)
 3. capacity_evict: 承诺保护 + 最不活跃优先挤出
+
+⚠️ 为什么拒绝执行 (2026-09-16 审计发现):
+  本测试自建 SQLite 库并把 VIBEDOLLAR_DB_MODE/VIBEDOLLAR_DB 指过去, 但
+  **2026-09-06 "移除 SQLite 双后端" 起 db_conn() 恒 PG** (见 pipeline/db.py 头部)
+  —— 那两个环境变量已不再被读取。于是本测试:
+    · 把 fixture 写进**自己的 sqlite 文件**;
+    · 断言却读**生产 PG** (变量缺失时 db.py 会去读 /opt/vibedollar/.env 的权威 DSN)
+  → 结果恒为"subA/subB/subC 不存在 → gap 全 0"→ **永远失败, 且静默查询生产库**。
+  实测: 在业务机跑本文件, 输出的 order 是生产 sub_monitor 的清单。
+
+  处置 (不删除): 加硬门禁拒绝执行, 免得日后有人把它当"绿测试"或让它继续读生产。
+  要恢复这个测试的价值, 必须把它改写成**真 PG 临时库**版本 (参照
+  scripts/run_tests.sh 的 vibedollar_test 口径), 且注意与其它测试共用
+  sub_monitor 会互相污染 (capacity_evict 断言"恰好挤 6 个"在共享库上必然脆)。
+  大小写安全的新回归在 tests/test_sub_case_lookup.py (纯 sqlite 连接, 不碰 PG:
+  它自己 sqlite3.connect 后直接调函数, 不从 db_conn 取连接)。
 """
 import os
 import sys
 import time
 import sqlite3
+
+print("REFUSE: 本测试基于**已移除的 SQLite 后端** (db_conn() 自 2026-09-06 起恒 PG),")
+print("        继续跑会用生产 PG 做断言 —— 见文件头 2026-09-16 说明。")
+print("        大小写安全回归请跑: python tests/test_sub_case_lookup.py")
+sys.exit(2)
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # vibedollar_v2/
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # 工作区根

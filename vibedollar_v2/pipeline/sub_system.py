@@ -99,6 +99,7 @@ def capacity_evict() -> list[str]:
     有新帖 → 不参与挤出; 无关联/健康订阅的 sub 优先挤出 (按活跃度)。
     """
     from vibedollar_v2.pipeline.sub_pull import _sub_commitment_map
+    from vibedollar_v2.pipeline import post_store
     c = _conn()
     evicted = []
     try:
@@ -111,11 +112,10 @@ def capacity_evict() -> list[str]:
         today_ts = int(time.time())
         protected: set[str] = set()
         for sub in active:
+            # 2026-09-16: post_store 查询改大小写安全 (原精确 sub=? 对小写名恒 0
+            # → 有旧帖的 sub 被误判"14 天无新帖"→ 该保护的反被挤出)。
             if gap.get(sub, 0) > 0:
-                r = c.execute(
-                    "SELECT MAX(created_utc) FROM post_store WHERE sub=?",
-                    (sub,)).fetchone()
-                max_utc = r[0] if r and r[0] else 0
+                max_utc = int(post_store.post_sub_utc_bound(c, sub, "max") or 0)
                 if max_utc and today_ts - max_utc < 14 * 86400:
                     protected.add(sub)
         candidates = [s for s in active if s not in protected]

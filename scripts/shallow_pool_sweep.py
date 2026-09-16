@@ -74,7 +74,13 @@ def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
     override_cap > 0 → 忽略分档封顶, 一律按该值取目标 (P2 深池: `--cap-hot 3000`)。
     comment_cap > 0  → 追加评论通道缺口 (按 comment_store 现有条数)。
     """
-    # post_store.sub / comment_store.sub 都是归一化小写, sub_catalog.display_name 是原始名
+    # 2026-09-16 (注释纠错): 原注释写"post_store.sub / comment_store.sub 都是归一化
+    # 小写"—— **是错的**, 且误导过一次排查。事实: sub 入库取**上游回包**的
+    # subreddit (norm_sub 只剥 r/ 前缀, 不小写), 线上 post_store 52.2% 行
+    # sub <> lower(sub) (3,345,586/6,403,242), comment_store 67,166 行。
+    # 这里**必须** lower() 归并: 同一个 sub 的两种写法是同一份货, 不归并会把
+    # 已有语料当成"缺"→ 重复取货。sub_catalog.display_name 同样是原始名
+    # (catalog 来源既有上游驼峰也有用户输入的小写)。
     have = {str(r[0]).lower(): int(r[1]) for r in conn.execute(
         "SELECT sub, COUNT(1) FROM post_store GROUP BY sub").fetchall()}
     have_c = {}
