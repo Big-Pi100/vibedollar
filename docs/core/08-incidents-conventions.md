@@ -247,7 +247,7 @@
 | 「VIBEDOLLAR_DB_MODE 已移除，应一并清理」 | 仍是 3 个生产路径读取的活开关（internal_api.py:214/416、creem_payment/subscriptions_store.py:29,53、scripts/reconcile_creem.py:51）；保留，不要清 | pg-password-rotation-runbook-20260915.md:44-57 |
 | 「运维机部署待执行 / 巡检只在业务机」 | 巡检一直部署在新加坡运维机、每小时跑 | pg-ops28-backup-20260826.md:29-36 |
 | 「REFRESH_COMMENTS_CAP=3000」 | 已改 **300**（7 天窗内最新 300 条），常量注释写明**勿调回 3000**（防回归，测试断言 cap ≤500 / 窗口 ≤7 天） | pg-schema…data-health-20260913.md:406-409 |
-| 「P2 评论缺口 = 3000 − have（条数口径）」 | 已改按 tier 分口径：deep → 深度口径（覆盖到 now − days）；非 deep → 保底 3000 但取货量改为「已存前缀 + 缺口」 | pg-schema…data-health-20260913.md:415-435 |
+| 「P2 评论缺口 = 3000 − have（条数口径）」 | 已改按 tier 分口径：deep → 深度口径（覆盖到 now − days）；非 deep → 保底 3000（**当时**；2026-09-16 起改为**上限语义**，见 `core/02` §5）但取货量改为「已存前缀 + 缺口」 | pg-schema…data-health-20260913.md:415-435 |
 | 「sshd 加固 drop-in 放 99- 即可」 | sshd_config 首次出现的值生效，被 cloud-init 的 50-cloud-init.conf 压过；改名 10- 才生效 | review-status-20260911.md:19-21 |
 | 「ops_check 报告 3 项多余运维脚本」 | 实际 15 项（两处截断藏了总数） | scripts/ops/README.md:132-136 |
 | 「content_type_restricted 是一个 code」 | ⚠️ 已撤销：实测一上线成新垃圾箱 618 条、45% 拿不出具体约束词 | session-handoff-20260915.md:77 |

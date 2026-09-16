@@ -414,7 +414,7 @@ provider._get 429 → 返回 None 并置 _RATE_LIMITED
 
 ### 4.2.4 P1「浅池达标」脚本（`scripts/shallow_pool_sweep.py`，就绪待跑）
 
-- 目标 = `min(posts_90d, cap(subscribers))`，cap = 100k+ → 800 / 20k+ → 1,500 / 其余 → 3,000（防御上限）；
+- 目标 = `min(posts_90d, cap(subscribers))`，cap = 100k+ → 800 / 20k+ → 1,500 / 其余 → ~~3,000~~ **`small_cap`（2026-09-16 起 300）**；
   缺口按页（100/页）换算请求数，排序与 tick 的价值分层一致；复用 provider 既有的 `_roll` 多页滚动。
 - **安全阀**：默认 dry-run；`--apply` 时若检测到 **C2 回填在跑 → 直接拒绝**（两者共用同一份额度，
   实测总预算 ~1,800–2,000 请求/小时，而 tick ≈1,000/h + C2 ≈630/h 已占大半）；
