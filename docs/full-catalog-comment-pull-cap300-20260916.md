@@ -366,9 +366,14 @@ dump 压缩率实测 **15.4%**（1,493 MB / 9,681 MB）→ **元数据 ≈120 MB
 
 ### 7.5 顺带三个"免费瘦身"（都在每天的 dump 里 ×7）
 
-1. `sub_catalog_rules_bak_20260915` = **104 MB** —— 就是那个等你确认才能 DROP 的备份表；
-2. `source_health` = **99 MB / 997,773 行** —— 30 天保留已在跑，可评估收到 7 天；
-3. `run_log` = **55 MB** —— 另有小时级导出异地在运维机 `backup/logs/`，全库 dump 里可省。
+1. ✅ **已做（2026-09-17）** `sub_catalog_rules_bak_20260915` = **104 MB**（95,217 行，2026-09-15
+   的 `rules_json` 快照，全仓**零引用**）→ 先 `pg_dump -t` 归档（16 MB，`pg_restore -l` 验过；
+   业务机 `data/archive/` + 运维机 `backup/archive/` 各一份，md5 一致）→ 再 `DROP TABLE`。
+   实测每日元数据 dump **141 M → 121 M**；
+2. ⏳ **仍开着** `source_health` = **99 MB / 997,773 行** —— 30 天保留已在跑，可评估收到 7 天
+   （这是 policy 变更，等 owner 一句话）；
+3. ✅ **已做（2026-09-17）** `run_log` 不进 dump —— 另有小时级导出异地在运维机 `backup/logs/`，
+   新的每日 dump 已带 `--exclude-table=run_log`。
 
 > `lead_pool`（181 MB，含 title/body 快照）**必须留在每日备份里** —— 那是候选与交付的不可再生证据。
 
