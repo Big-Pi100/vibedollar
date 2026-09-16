@@ -9,6 +9,15 @@ Type=simple
 WorkingDirectory=/opt/vibedollar
 EnvironmentFile=-/opt/vibedollar/.env
 Environment=VIBEDOLLAR_DB_MODE=postgres
+# 2026-09-16 (owner: "把 600s 落进 unit 文件转正"): 阶段2 (C6 分带轮转) 的墙钟预算。
+#   原为临时 drop-in (/etc/systemd/system/pool-phase.service.d/zz-tmp-c6cap.conf),
+#   那次是为验证"预算到点能提前结束阶段2、不再饿死 P1/P2"而临时压到 600s;
+#   实测已生效 (2026-09-16 13:49:29 因 859s >= 600s 提前结束阶段2, P1 随即跑完、
+#   阶段5 P2 首次开跑) —— 临时件就此**转正**, drop-in 已删除。
+#   为什么留在 600s 而不是回到脚本默认 14400 (4h): 单带可能跑很久 (blank 带每页都有
+#   新行 / 深带被上游拖慢), 4h 会把 P1/P2 挡在门外; 6 个带分摊, 600s 够推进且能轮转。
+#   注: 这是**本次进程进入阶段2之后**的耗时, 不是累计 (重启清零)。
+Environment=C6_MAX_SECONDS=600
 # 2026-09-15 (P1): DSN 只来自上面的 EnvironmentFile（此处曾内嵌轮换前口令）
 ExecStart=/bin/bash /opt/vibedollar/_pool_phase_supervisor.sh
 User=ubuntu

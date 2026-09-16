@@ -1050,6 +1050,140 @@ try:
                                       "/✓" + str(_ok) + ": " + _last_err).strip(" |")
         except Exception as _eb:  # noqa: BLE001
             _pool[_tag + "_err"] = str(_eb)[:60]
+    # ── 2026-09-16 (D): 轮转游标推进 + 入库量 (owner: "复核一次游标推进和入库量在巡检中检视") ──
+    #   背景: P1/P2 的完成判据 2026-09-16 从"缺口=0"改成"**按 sub 名轮转扫过一遍**"
+    #   (缺口口径结构上关不上 —— target 来自 posts_90d 外推, 实测 88% 的取货行是"入库 0",
+    #    看守因此空转到 400 轮上限、P2 从未跑过)。判据换了之后, §11 原有信号就答不了
+    #   "**还在推进吗 / 到底入库了多少**":
+    #     · /tmp/_phase_P*.out 的 mtime 只说明子进程在写输出 —— P1 那种"取货在跑、
+    #       一条没进库"的空转, 光看 mtime 会**一直是绿的**;
+    #     · 主日志要等整轮结束才 cat 追加, 看不见轮内进度。
+    #   所以直接读游标负载里的**观测字段**(shallow_pool_sweep --sweep-round 每轮写):
+    #     rounds    已完成的遍数 —— **单调递增 = 推进的铁证** (只增不减)
+    #     at        上次保存时刻 → 距今 = 上一轮跑了多久
+    #     subs_last 上一轮处理的 sub 数 (与计划数比 = 进度)
+    #     new_last  上一轮**入库总条数** —— 取货在跑却整轮 0 = 空转
+    #   另给两个 DB/文件口径的入库量, 与游标互相印证:
+    #     · P1/P2 本轮**文件口径**入库 (直接求和 /tmp/_phase_*.out 里的 "入库 N")
+    #     · 全库**入库速率** (pg_stat_user_tables.n_tup_ins 增量 ÷ 与上轮巡检的间隔;
+    #       走共享内存, 零成本 —— 绝不 SELECT COUNT(*) post_store, 那是 640 万行全表扫)
+    _pool["sweep_cursor"] = {}
+    _pool["ingest"] = {}
+    try:
+        _c11d = db_conn()
+        try:
+            _crow = _c11d.execute(
+                "SELECT key, value FROM pd_cursor WHERE key LIKE 'sweep_cur:%'").fetchall()
+        finally:
+            _c11d.close()
+        for _kc, _vc in _crow:
+            try:
+                _dc = json.loads(_vc or "{}")
+                if not isinstance(_dc, dict):
+                    _dc = {}
+            except Exception:  # noqa: BLE001 — 脏负载不拖垮巡检
+                _dc = {}
+            _at = str(_dc.get("at") or "")
+            _age = -1
+            try:
+                if _at:
+                    _age = int((time.time() - time.mktime(
+                        time.strptime(_at[:19], "%Y-%m-%d %H:%M:%S"))) // 60)
+            except Exception:  # noqa: BLE001
+                _age = -1
+            _key_short = str(_kc).replace("sweep_cur:", "")
+            _pool["sweep_cursor"][_key_short] = {
+                "cur": str(_dc.get("cur") or ""),
+                "fail": len(_dc.get("fail") or {}),
+                "rounds": int(_dc.get("rounds") or 0),
+                "subs_last": int(_dc.get("subs_last") or 0),
+                "new_last": int(_dc.get("new_last") or 0),
+                "at": _at, "at_age_min": _age}
+            # 推进判据: 上一轮结束太久 + 当前阶段正是 4/5 → 说明这一轮迟迟不结束
+            #   (阈值给足: P1 一轮 ~10 分钟, P2 一轮 ~60 分钟; 2 倍余量免误报)
+            _cap_min = {"P1": 45, "P2": 150}.get(_tag or "", 0)
+            if _cap_min and 0 <= _age > _cap_min:
+                _pool["status"] = "🔴"
+                _pool["alert"] = (str(_pool.get("alert", "")) +
+                                  f" | 轮转游标 {_key_short} 上一轮 {_age} 分钟未结束"
+                                  f" (轮次上限 {_cap_min} 分钟)").strip(" |")
+    except Exception as _ed:  # noqa: BLE001
+        _pool["sweep_cursor_err"] = str(_ed)[:60]
+    # 配置漂移守卫: 阶段4/5 却没传 --sweep-round (= 没有游标) → 会退回"空转到轮次上限"。
+    #   P2 首轮要 ~60 分钟才写第一次游标, 所以给 90 分钟宽限, 免得开局就误报。
+    try:
+        _stg = _pool.get("stage")
+        _sag = _pool.get("stage_age_min")
+        if (_stg in (4, 5) and not _pool.get("sweep_cursor")
+                and isinstance(_sag, int) and _sag > 90):
+            _pool["status"] = "🔴"
+            _pool["alert"] = (str(_pool.get("alert", "")) +
+                              f" | 阶段{_stg} 已 {_sag} 分钟但无轮转游标 —— "
+                              "看守可能没传 --sweep-round (会空转到轮次上限)").strip(" |")
+    except Exception:  # noqa: BLE001
+        pass
+    # 文件口径入库量 (P1/P2 当前轮) —— 只在阶段 4/5 有意义 (tmp 文件是每轮覆盖写)
+    try:
+        if _tag:
+            _pfi = "/tmp/_phase_" + _tag + ".out"
+            if os.path.exists(_pfi):
+                _sum_new = 0
+                with open(_pfi, "r", encoding="utf-8", errors="replace") as _fi:
+                    for _li in _fi:
+                        _mi = re.search(r"入库\s*(\d+)", _li)
+                        if _mi:
+                            _sum_new += int(_mi.group(1))
+                _pool["ingest"][_tag + "_round_new"] = _sum_new
+                _okn = int(_pool.get(_tag + "_ok") or 0)
+                # 取货成功 ≥20 次却整轮 0 入库 = 空转 (P1 那个形态; 不是"上游慢")
+                if _okn >= 20 and _sum_new == 0:
+                    if _pool.get("status") != "🔴":
+                        _pool["status"] = "🟡"
+                    _pool["alert"] = (str(_pool.get("alert", "")) +
+                                      f" | {_tag} 已成功取货 {_okn} 次但**本轮入库 0 条**"
+                                      " (空转: 取回的全是库内已有)").strip(" |")
+    except Exception as _ei:  # noqa: BLE001
+        _pool["ingest_err"] = str(_ei)[:60]
+    # 全库入库速率: n_tup_ins 增量 (快照文件; 共享内存计数, 不扫表)
+    try:
+        _c11e = db_conn()
+        try:
+            _ir = _c11e.execute(
+                "SELECT relname, n_tup_ins FROM pg_stat_user_tables "
+                "WHERE relname IN ('post_store','comment_store')").fetchall()
+        finally:
+            _c11e.close()
+        _snap = "/tmp/_ops_ingest_snap.json"
+        _prev = {}
+        try:
+            with open(_snap, "r", encoding="utf-8") as _fsp:
+                _prev = json.load(_fsp) or {}
+        except Exception:  # noqa: BLE001 — 首次/被清理 → 无增量, 只报累计
+            _prev = {}
+        _cur_snap = {"at": time.strftime("%Y-%m-%d %H:%M:%S")}
+        for _rn, _tin in _ir:
+            _tv = int(_tin or 0)
+            _cur_snap[_rn] = _tv
+            _pv = _prev.get(_rn)
+            if isinstance(_pv, int) and _tv >= _pv:
+                _gap_min = -1
+                try:
+                    _gap_min = int((time.time() - time.mktime(time.strptime(
+                        str(_prev.get("at"))[:19], "%Y-%m-%d %H:%M:%S"))) // 60)
+                except Exception:  # noqa: BLE001
+                    _gap_min = -1
+                _pool["ingest"][_rn + "_new"] = _tv - _pv
+                if _gap_min > 0:
+                    _pool["ingest"][_rn + "_per_h"] = int(
+                        round((_tv - _pv) * 60.0 / _gap_min))
+        _pool["ingest"]["snap_at"] = _cur_snap["at"]
+        try:
+            with open(_snap, "w", encoding="utf-8") as _fsw:
+                json.dump(_cur_snap, _fsw)
+        except Exception:  # noqa: BLE001 — 写不了快照只影响"增量", 不影响本次读数
+            pass
+    except Exception as _ee:  # noqa: BLE001
+        _pool["ingest_snap_err"] = str(_ee)[:60]
     # 限流冷却状态: 近期 429 次数 (接力日志里带 429/冷却 行)
     try:
         _n429 = sh("grep -c '429' /opt/vibedollar/_pool_phase.log 2>/dev/null") or "0"

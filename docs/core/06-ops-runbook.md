@@ -181,17 +181,18 @@
 | 11.5 | quality | 候选带 kw 率，**>50% 即健康方向** | ops_check.py:778-791 |
 | 11 | backup | /opt/vibedollar/data/backups 最新 .dump：无 dump → 🔴；age > 26h → 🔴；size == 0 → 🔴；count > 8 → ⚠️ | ops_check.py:792-824 |
 | 13 | site | 首页 title 非空 + 含 vibedollar + **非 Blog 前缀**；反例 "Indie Hacker Revenue"；缺 pricing.html/about.html/blog/index.html/sitemap.xml；pricing/about title 含品牌词；blog 目录页缺 b2b-leadgen-reddit-demand；sitemap 无 /blog/ → 🔴 | ops_check.py:826-876 |
-| 11 | pool | C2 剩余>0 且**近 2 小时零进展**（catalog_stale_min > 120）→ 🔴；/opt/vibedollar/_pool_phase.log > 360min 未更新 → ⚠️；附 429 行计数 | ops_check.py:877-950 |
-| 14 | store | comment_age_h > 72 🔴 / > 36 🟡；24h 零新增 🟡；lock_waiters > 0 🔴；longest_xact_s > 1800 🔴 / > 600 🟡；tsv NULL > 0 🟡；post_analyze_age_h > 26 🟡（清理/ANALYZE 可能没跑）；锚点陈旧占比 > 0.3 且 24h 无刷新打点 🟡 | ops_check.py:951-1077 |
-| 12 | ops_hygiene + ops_root | 白名单：/opt/vibedollar/ops = {ops_check.py, mkt_check.py, pg_backup.sh}；/opt/vibedollar/scripts/ops = {fetch_inbound.py, export_runlog.py}；根目录 = {_pool_phase_supervisor.sh, _start_pool_phase.sh, internal_api.py, mailer.py, launch_em.sh, launch_ss.sh, _c2_supervisor.sh, _c2_supervisor2.sh}。不变量：systemd ExecStart 引用的根目录 .sh/.py 必须在清单内；白名单外一律 extras → ⚠️；.pyc/__pycache__/.bak_/隐藏文件不算漂移；/opt/vibedollar/scripts/inspect.py 存在即报「遮蔽 stdlib inspect!」 | ops_check.py:1078-1170 |
-| 13 | script_drift | 读 /opt/vibedollar/scripts/systemd-scripts.json，对每个 live 路径算 **LF 归一 md5** 比对：drift → 🔴；missing → 🟡；清单缺失 → 🟡 | ops_check.py:1171-1212 |
-| 14 | catalog_c6 | ①有 sub_catalog --scan 在跑且**所有分带** >3h 未推进 → 🟡；②未运行且所有分带 >7 天 → 🟡；③**逐带** 24h 未推进 → 🟡 并点名；④budget_hit stamp 存在且 <24h → 🟡。bands_never_completed（passes=0）**仅信息项、不作告警**；旧游标文件降级为 legacy_* | ops_check.py:1213-1306 |
+| 11 | pool | **当前阶段 + 阶段内耗时**（从 `_pool_phase.log` 尾部反向分块扫最后一条「阶段N:」）。阶段1/2/3 用墙钟上限，**阶段4/5 不用**——它们是"循环到积压清零"，改看进度判据；C2 剩余>0 且近 2h 零进展 → 🔴（**只在阶段1/3**，阶段2 会误报）；**P1/P2 子任务成败比**（`/tmp/_phase_P*.out`，mtime > 25min 或 ✗>20 且 ✗>✓ → 🔴）；**轮转游标**（`pd_cursor.sweep_cur:*` 的 rounds/at/subs_last/new_last；上一轮超 P1 45min / P2 150min → 🔴；阶段4/5 无游标且已 >90min → 🔴「看守可能没传 --sweep-round」）；**入库量**（文件口径 + `pg_stat_user_tables.n_tup_ins` 增量；成功取货 ≥20 次却整轮 0 入库 → 🟡 空转）；日志 > 360min 未更新 → ⚠️；附 429 行计数 | ops_check.py:863-1196 |
+| 14 | store | comment_age_h > 72 🔴 / > 36 🟡；24h 零新增 🟡；lock_waiters > 0 🔴；longest_xact_s > 1800 🔴 / > 600 🟡；tsv NULL > 0 🟡；post_analyze_age_h > 26 🟡（清理/ANALYZE 可能没跑）；锚点陈旧占比 > 0.3 且 24h 无刷新打点 🟡 | ops_check.py:1197-1323 |
+| 12 | ops_hygiene + ops_root | 白名单：/opt/vibedollar/ops = {ops_check.py, mkt_check.py, pg_backup.sh}；/opt/vibedollar/scripts/ops = {fetch_inbound.py, export_runlog.py}；根目录 = {_pool_phase_supervisor.sh, _start_pool_phase.sh, internal_api.py, mailer.py, launch_em.sh, launch_ss.sh, _c2_supervisor.sh, _c2_supervisor2.sh}。不变量：systemd ExecStart 引用的根目录 .sh/.py 必须在清单内；白名单外一律 extras → ⚠️；.pyc/__pycache__/.bak_/隐藏文件不算漂移；/opt/vibedollar/scripts/inspect.py 存在即报「遮蔽 stdlib inspect!」 | ops_check.py:1324-1416 |
+| 13 | script_drift | 读 /opt/vibedollar/scripts/systemd-scripts.json，对每个 live 路径算 **LF 归一 md5** 比对：drift → 🔴；missing → 🟡；清单缺失 → 🟡 | ops_check.py:1417-1458 |
+| 14 | catalog_c6 | ①有 sub_catalog --scan 在跑且**所有分带** >3h 未推进 → 🟡；②未运行且所有分带 >7 天 → 🟡；③**逐带** 24h 未推进 → 🟡 并点名；④budget_hit stamp 存在且 <24h → 🟡。bands_never_completed（passes=0）**仅信息项、不作告警**；旧游标文件降级为 legacy_* | ops_check.py:1459-1554 |
 
 ### 4.1 运维机 inspect 侧附加判据
 【实测现状】inspect.py 每次输出「## 运维机自身: 磁盘 x% (剩 yG/zG) | 备份 …G/N 份快照 | 最新 dump …」，并在以下情形告警（scripts/ops/README.md:119-128）：
 - 磁盘 >85% → 🟡；>92% 或可用 <3G → 🔴
 - 最新 PG dump 超 36h/72h 未更新 → 🟡/🔴
 - 某份快照的 pg/ 里有 >1 份 dump → 🟡（**拉取未去重的回归哨兵**）
+- 语料接力段新增两行：**轮转游标**（`sweep_cur:*` 的 已完成遍数 / 位置 / 上轮 sub 数 / 上轮入库条数 / 上轮结束距今）与**入库量**（P1/P2 本轮文件口径 + 全库 `n_tup_ins` 增量与每小时速率）。判据换成"轮转扫过一遍"后，这两项才是回答「还在推进吗 / 真的入库了吗」的直接信号 —— mtime 只能证明**子进程在写输出**，P1 那种"取货在跑、一条没进库"的空转在 mtime 上**一直是绿的**（ops_check.py §11 的 (D) 段）
 
 【实测现状】2026-09-12 首次体检即抓到 🟡「快照内含 7 份 dump」（scripts/ops/README.md:128）。
 

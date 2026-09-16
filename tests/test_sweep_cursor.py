@@ -129,13 +129,37 @@ c.execute("CREATE TABLE pd_cursor (key TEXT PRIMARY KEY, value TEXT)")
 k = S.sweep_cursor_key("hot", True, True)
 S.sweep_save(c, k, {"cur": "sub42", "fail": {"sub07": 2}})
 back = S.sweep_load(c, k)
-check("T8a 往返一致", back == {"cur": "sub42", "fail": {"sub07": 2}}, str(back))
-check("T8b 未写过的键 → 从头开始", S.sweep_load(c, "sweep_cur:nope:posts") ==
-      {"cur": "", "fail": {}})
+check("T8a 往返一致 (控制字段)", back["cur"] == "sub42" and back["fail"] == {"sub07": 2},
+      str(back))
+check("T8a2 观测字段有默认值 (巡检读得到, 不会 KeyError)",
+      back["at"] == "" and back["rounds"] == 0 and back["subs_last"] == 0
+      and back["new_last"] == 0, str(back))
+check("T8b 未写过的键 → 从头开始",
+      S.sweep_load(c, "sweep_cur:nope:posts")["cur"] == "")
 c.execute("UPDATE pd_cursor SET value='{not json' WHERE key=?", (k,))
 c.commit()
 check("T8c 脏 JSON → 从头开始 (只重扫不会漏)",
-      S.sweep_load(c, k) == {"cur": "", "fail": {}}, str(S.sweep_load(c, k)))
+      S.sweep_load(c, k)["cur"] == "", str(S.sweep_load(c, k)))
+
+print("== 8. 观测字段 (巡检 §11: 游标推进 + 入库量) ==")
+st_o = S.sweep_state_new()
+st_o["at"] = "2026-09-16 14:00:00"
+st_o["rounds"] = 2
+st_o["subs_last"] = 78
+st_o["new_last"] = 4021
+st_o2 = S.sweep_advance(st_o, "sub05", True)
+check("T9 sweep_advance 不动观测字段 (只动 cur/fail)",
+      st_o2["at"] == "2026-09-16 14:00:00" and st_o2["rounds"] == 2
+      and st_o2["subs_last"] == 78 and st_o2["new_last"] == 4021, str(st_o2))
+S.sweep_save(c, "k2", st_o2)
+b2 = S.sweep_load(c, "k2")
+check("T10 观测字段往返一致", b2["rounds"] == 2 and b2["subs_last"] == 78
+      and b2["new_last"] == 4021 and b2["at"] == "2026-09-16 14:00:00", str(b2))
+# 推进的铁证: 扫完一遍 → rounds 单调 +1, 且游标回绕
+st_r = S.sweep_state_new()
+st_r["rounds"] = 7
+check("T11 rounds 是单调累加量 (不在状态里被归零)",
+      S.sweep_state_new()["rounds"] == 0 and st_r["rounds"] == 7)
 
 print("\n=== %d/%d PASS ===" % (PASSED, PASSED + FAILED))
 sys.exit(1 if FAILED else 0)

@@ -416,6 +416,37 @@ def main():
                     if pool.get(_tg + "_bad"):
                         _line += f" — 末条: {pool.get(_tg + '_last_err', '')[:80]}"
                     L.append(_line)
+            # 2026-09-16 (D): 轮转游标 + 入库量 —— owner: "复核游标推进和入库量在巡检中检视"
+            #   判据换成"轮转扫过一遍"之后, 这两项才是回答"还在推进吗/真的入库了吗"的
+            #   直接信号 (mtime 只能证明子进程在写输出 —— P1 那种"取货在跑、零入库"的
+            #   空转在 mtime 上一直是绿的)。单位: 游标 rounds 单调递增 = 推进。
+            for _ck, _cv in sorted((pool.get("sweep_cursor") or {}).items()):
+                _ln = ("- 轮转游标 [%s]: 已完成 %s 遍 | 位置 %s | 上轮 %s sub / 入库 %s 条"
+                       " | 上轮结束 %s"
+                       % (_ck, _cv.get("rounds", 0),
+                          (_cv.get("cur") or "(起点)")[:22], _cv.get("subs_last", 0),
+                          _cv.get("new_last", 0),
+                          ("%s 分钟前" % _cv.get("at_age_min"))
+                          if _cv.get("at_age_min", -1) >= 0 else "(未落盘)"))
+                if _cv.get("fail"):
+                    _ln += " | 待重试 %s" % _cv.get("fail")
+                L.append(_ln)
+            _ing = pool.get("ingest") or {}
+            _parts = []
+            for _tg in ("P1", "P2"):
+                _v = _ing.get(_tg + "_round_new")
+                if _v is not None:
+                    _parts.append("%s 本轮入库 %s 条" % (_tg, _v))
+            for _rn, _lbl in (("post_store", "帖"), ("comment_store", "评")):
+                _v = _ing.get(_rn + "_new")
+                if _v is not None:
+                    _s = "%s +%s" % (_lbl, _v)
+                    _ph = _ing.get(_rn + "_per_h")
+                    if _ph is not None:
+                        _s += " (%s/h)" % _ph
+                    _parts.append(_s)
+            if _parts:
+                L.append("- 入库量: " + " | ".join(_parts))
             if pool.get("relay_log_age_min") is not None:
                 L.append(f"- 接力日志: {pool.get('relay_log_age_min')} 分钟前更新")
             for _ln in (pool.get("relay_last") or [])[-2:]:

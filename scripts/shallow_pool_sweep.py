@@ -227,7 +227,17 @@ def sweep_cursor_key(tier: str, do_posts: bool, do_comments: bool) -> str:
 
 
 def sweep_state_new() -> dict:
-    return {"cur": "", "fail": {}}
+    """游标状态。前两个是**控制**(判据用), 后四个是**观测** (巡检 §11 读它)。
+
+    2026-09-16 owner: "复核一次游标推进和入库量在巡检中检视" —— 游标只写盘一次/轮,
+    光有 cur 看不出"是不是在推进"、更看不出"这一轮到底入库了多少"。故一并落:
+      at        上次保存时刻 (ISO) —— 距今多久 = 这轮跑了多久/是否卡死
+      rounds    已**完成**的遍数 (扫完一遍 +1) —— 单调递增 = 推进的铁证
+      subs_last 上一轮处理的 sub 数 (vs 计划总数 = 进度条)
+      new_last  上一轮**入库总条数** —— 取货在跑却整轮 0 入库 = 空转 (P1 那个 92% 形态)
+    """
+    return {"cur": "", "fail": {}, "at": "", "rounds": 0,
+            "subs_last": 0, "new_last": 0}
 
 
 def sweep_todo(pl: list, state: dict) -> list:
@@ -253,7 +263,11 @@ def sweep_advance(state: dict, sub: str, ok: bool,
       又变成另一种静默饿死 (宁可记日志跳过, 也不能卡死整条接力)。
     """
     key = str(sub).lower()
-    st = {"cur": str(state.get("cur") or ""), "fail": dict(state.get("fail") or {})}
+    # dict(state) 保留 at/rounds/subs_last/new_last 等**观测字段** ——
+    # 本函数只动 cur/fail (控制字段), 不能把观测字段吃掉。
+    st = dict(state)
+    st["cur"] = str(state.get("cur") or "")
+    st["fail"] = dict(state.get("fail") or {})
     if ok:
         if key > st["cur"]:
             st["cur"] = key
@@ -293,7 +307,11 @@ def sweep_load(conn, key: str) -> dict:
             return sweep_state_new()
         fail = d.get("fail") or {}
         return {"cur": str(d.get("cur") or ""),
-                "fail": {str(k): int(v) for k, v in dict(fail).items()}}
+                "fail": {str(k): int(v) for k, v in dict(fail).items()},
+                "at": str(d.get("at") or ""),
+                "rounds": int(d.get("rounds") or 0),
+                "subs_last": int(d.get("subs_last") or 0),
+                "new_last": int(d.get("new_last") or 0)}
     except Exception as e:  # noqa: BLE001 — 游标坏了不该拖垮取货
         print("[P] 轮转游标读取失败 (按从头开始): %s" % str(e)[:80], file=sys.stderr)
         return sweep_state_new()
@@ -303,9 +321,14 @@ def sweep_save(conn, key: str, state: dict) -> None:
     try:
         conn.execute("INSERT INTO pd_cursor (key, value) VALUES (?, ?) "
                      "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                     (key, json.dumps({"cur": state.get("cur") or "",
-                                       "fail": state.get("fail") or {}},
-                                      ensure_ascii=False)))
+                     (key, json.dumps(
+                         {"cur": state.get("cur") or "",
+                          "fail": state.get("fail") or {},
+                          "at": state.get("at") or "",
+                          "rounds": int(state.get("rounds") or 0),
+                          "subs_last": int(state.get("subs_last") or 0),
+                          "new_last": int(state.get("new_last") or 0)},
+                         ensure_ascii=False)))
         conn.commit()
     except Exception as e:  # noqa: BLE001 — 写失败只影响效率 (下轮重扫)
         print("[P] 轮转游标写入失败: %s" % str(e)[:80], file=sys.stderr)
@@ -414,7 +437,12 @@ def main() -> int:
             try:
                 _c = db_conn()
                 try:
-                    sweep_save(_c, ckey, sweep_state_new())   # 回绕: 下次从头开始
+                    # 回绕: cur/fail 归零, 但保留 rounds/subs_last/new_last 等观测字段
+                    _st = dict(cstate)
+                    _st["cur"] = ""
+                    _st["fail"] = {}
+                    _st["at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                    sweep_save(_c, ckey, _st)
                 finally:
                     _c.close()
             except Exception as e:  # noqa: BLE001
@@ -448,10 +476,12 @@ def main() -> int:
     prov = ArcticShiftProvider()
     used = 0
     done = 0
+    new_total = 0          # 本轮**入库总条数** (观测: 巡检看"取货在跑但零入库"那种空转)
     for p in pl:
         if used >= a.max_requests:
             break
         sub_failed = False
+        sub_new = 0
         for kind in (["posts"] if do_posts else []) + \
                 (["comments"] if do_comments else []):
             if used >= a.max_requests:
@@ -506,12 +536,14 @@ def main() -> int:
                 return 3
             pages = max(1, (n_raw + PAGE - 1) // PAGE)
             used += pages
+            sub_new += int(n_new or 0)
             print(f"   ✓ {p['sub'][:26]:<26} [{kind}] 拉 {n_raw} 入库 {n_new} "
                   f"页≈{pages} 累计请求≈{used}")
             wait = pages * a.min_interval - (time.time() - t0)
             if wait > 0:
                 time.sleep(wait)
         done += 1
+        new_total += sub_new
         if a.sweep_round:
             # 该 sub 本轮处理完毕 (成功 / 无需取货) → 游标前进;
             # 任一通道抛非 429 异常 → 记失败 (不前进, 下轮重试)
@@ -520,12 +552,21 @@ def main() -> int:
           f"重跑可继续 (缺口即游标)")
     if a.sweep_round:
         _finished = sweep_done(cstate, plan_keys)
+        _rounds = int(cstate.get("rounds") or 0)
         if _finished:
             print("[P] 本轮扫完 — 计划内 sub 已全部扫过一遍 (判据=游标越界, 非缺口=0)")
-            cstate = sweep_state_new()      # 回绕: 下一遍从头开始
+            _rounds += 1
+            cstate = sweep_state_new()      # 回绕: cur/fail 归零 (rounds 下面补回)
+        # 观测字段 (巡检 §11 读): 推进铁证 = rounds 单调递增; 入库量 = new_last
+        cstate["rounds"] = _rounds
+        cstate["at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        cstate["subs_last"] = done
+        cstate["new_last"] = new_total
+        if _finished:
+            print(f"[P] 本轮入库 {new_total} 条, 累计完成 {_rounds} 遍")
         else:
             print(f"[P] 轮转游标推进到 {cstate.get('cur') or '(起点)'} "
-                  f"(待重试 {len(cstate.get('fail') or {})}) — 下轮续扫")
+                  f"(待重试 {len(cstate.get('fail') or {})}; 本轮入库 {new_total}) — 下轮续扫")
         _save_sweep()
     return 0
 
