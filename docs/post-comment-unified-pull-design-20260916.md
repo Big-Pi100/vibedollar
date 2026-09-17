@@ -1,6 +1,10 @@
 # 帖/评论统一取货设计（2026-09-16）
 
-> **状态：设计稿，未实施。** 本文只定口径与顺序，**不改代码**。
+> **状态（2026-09-17 更新）：口径已定 + 绝大多数已实施。**
+> ✅ 已落地：P0-1/P0-2（评论交付保护）、P0-3（四量纲）、P0-4（上限语义 + 30 天窗）、P1-1（评论 tick 腿）、
+> P1-2（帖评目标统一 `min(窗口量纲, 分档帽)`）、P2-3（删 `--cap-hot`）、P3（备份分层）；
+> ⏸ 待观察/未做：P2-1（删锚点腿，等 P1-1 观察 1–2 周）、P2-2（删 deep 深度口径 + 合并开关）。
+> 取货**吞吐**另有专题稿：`docs/fetch-throughput-efficiency-20260917.md`。
 >
 > **由来（owner 2026-09-16 的决策链）**
 > 1. "评论和帖子都应该全量拉 `sub_catalog`，那些设计都是多余的，帖池和评论池的拉取、搜索、更新逻辑都应该保持一致"；
@@ -349,10 +353,10 @@ python -m scripts.shallow_pool_sweep --apply --both [--tier ...]   # 不再有 -
 | 阶段 | 动作 | 依赖 | 风险 |
 |---|---|---|---|
 | **P0-1** | `delivered_log` 加 `comment_id` 列（**owner 已定**） | 无 | 低（加列用 `_pg_column_exists` + `_pg_try_ddl`，**绝不裸 `ALTER`**） |
-| **P0-2** | 评论交付保护（`cleanup_comments` 加反连接，走新列） | P0-1 | 低 |
+| **P0-2** ✅ 已实现（2026-09-17） | 评论交付保护（`cleanup_comments` 加反连接，走新列） | P0-1 | 低 |
 | **P0-3** ✅ 已实现 | C2 量体顺带写**四个量纲**列（`posts_7d / posts_90d / comments_7d / comments_90d`）：`estimate_dimensions()` 一次算完（纯函数，21 断言逆测）；`catalog_mark_fetched` 增 3 个可选参数；DDL 走 `_pg_ensure_schema` 的存在性检查。`sub_catalog.py --verify` **同步改走同一函数**（原先它写 `len(posts)` 原始条数，与 C2 的 90 天外推不一致 → 两条量体路径会给出不同 posts_90d）。
 **一次性成本**：`PENDING` 追加了 `comments_90d < 0` —— 存量已量体但缺评论量纲的行要**再量一遍**（每 sub 仍是那 1 次请求，同一份回包顺手出四列）；实测待回填 **57,105 → 119,701**（a=102,650 / b=10,445 / c=4,908 / d=1,698），按当前 ~1,000/h ≈ **5 天**跑完；之后 `comments_90d >= 0` 即不再 pending | 无 | 低 |
-| **P0-4** ✅ 已实现 | **保留语义 下限 → 上限**（§0.2）：`cleanup_expired` / `cleanup_comments` 改成"超窗 **或** 排名 > N" + `SHALLOW_WINDOW_DAYS` 7 → **30**（连带 tick 冷启动窗 `sub_pull.py:883`、sub 发现窗 `sub_discovery.py:213`；probe 已下线不受影响） | 无 | **中-高**（一次性删 **~2.14M 行 ≈ 3.0 GB**；**已实现、未部署** —— 部署即由当日 `run_daily` 生效） |
+| **P0-4** ✅ 已实现 + **已部署**（2026-09-17） | **保留语义 下限 → 上限**（§0.2）：`cleanup_expired` / `cleanup_comments` 改成"超窗 **或** 排名 > N" + `SHALLOW_WINDOW_DAYS` 7 → **30**（连带 tick 冷启动窗 `sub_pull.py:883`、sub 发现窗 `sub_discovery.py:213`；probe 已下线不受影响） | 无 | **中-高**（一次性删 **~2.14M 行 ≈ 3.0 GB**；**已实现、未部署** —— 部署即由当日 `run_daily` 生效） |
 | **P1-1** ✅ 已实现 | 评论 **tick 增量腿**：provider 新增**单页**评论拉取 + `post_store.pull_comments_sub` + `sub_pull` 同轮接续（常量 `COMMENT_TICK_*`，一键回滚 = `COMMENT_TICK_ENABLED=False`）；预算守卫 `compute_tier_intervals(comment_min_iv=…)` 把评论腿算进去 | 无 | 中（请求量 +79%：268 → 480 req/h，仍在 1800 预算内） |
 | **P1-2** ✅ 已实现 | `_target()` 支持"窗口按 tier"：帖/评目标都改成 `min(window_量纲(tier), cap)` —— `TIER_DIM_WINDOW`（deep/非 deep，**现均 90 天**）+ `dim_window_days()` + `_dim_value()`（按窗口选 7d/90d 列）；`_comment_target()` 增评论量纲（**未知才回退纯帽** = 铺满前的过渡态）；deep 档加量纲闸门（=0 → 不翻 40 页）；取货窗由 `eff_days_for_dim()` 抬齐到量纲窗（unified §7 ③"两个轴必须同上"）；`plan()` 缺列防御（老库无四列量纲 → 不崩，退回旧口径）；报告行加 `帖90d/评90d/评目标`。**逆测 `tests/test_sweep_dim_target.py` 30/30**（纯函数 + sqlite 真跑 `plan()` + 整体换回旧实现的反证 R1–R3） | P0-3 ✅ | 低 |
 | ~~**P1-3**~~ | ~~`--days` 按 tier 传~~ | — | **已撤回**（前提错误，见 §3.3：P1/P2 的 90 天由量纲决定，不是漏改）。若日后要做"非 deep 只补 7 天"，那是**新 policy**（需 `posts_7d` 量纲），不是修 bug |
