@@ -445,6 +445,18 @@ def main():
             #   判据换成"轮转扫过一遍"之后, 这两项才是回答"还在推进吗/真的入库了吗"的
             #   直接信号 (mtime 只能证明子进程在写输出 —— P1 那种"取货在跑、零入库"的
             #   空转在 mtime 上一直是绿的)。单位: 游标 rounds 单调递增 = 推进。
+            # 2026-09-17: 标出**非当前阶段模式**的游标 (P2 改全目录口径后, sweep_cur:hot:both
+            #   这类旧键永远不再更新) —— 否则"上次推进 1000 分钟前"看着像故障。
+            _cur_mode = {4: ":posts", 5: ":both"}.get(pool.get("stage") or 0, "")
+            # 当前阶段**实际在写**的那条 = 同模式里最新的那条 —— P2 改全目录口径后,
+            # hot:both 与 all:both **同后缀**, 只按后缀标不出"哪条已弃用"。
+            _live_cur = ""
+            if _cur_mode:
+                _cands = [(c.get("at_age_min", 10 ** 9), k)
+                          for k, c in (pool.get("sweep_cursor") or {}).items()
+                          if str(k).endswith(_cur_mode) and c.get("at_age_min", -1) >= 0]
+                if _cands:
+                    _live_cur = min(_cands)[1]
             for _ck, _cv in sorted((pool.get("sweep_cursor") or {}).items()):
                 if not _cv.get("obs", True):
                     # 旧格式负载 (观测字段本轮才上线) —— 不能照直渲染成"0 sub / 0 条"
@@ -461,6 +473,8 @@ def main():
                           if _cv.get("at_age_min", -1) >= 0 else "(未落盘)"))
                 if _cv.get("fail"):
                     _ln += " | 待重试 %s" % _cv.get("fail")
+                if _cur_mode and str(_ck) != _live_cur:
+                    _ln += " | (非当前阶段在写的那条 — 存档, 不参与判活)"
                 L.append(_ln)
             _ing = pool.get("ingest") or {}
             _parts = []

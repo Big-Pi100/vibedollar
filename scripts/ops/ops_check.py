@@ -19,6 +19,48 @@ OUT = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "svc": {}, "hb": {},
        "data": {}, "mail": {}, "pay": {}, "res": {}, "cost": {}, "mcp": {},
        "site": {}, "v22": {}}
 
+# 阶段 → 该阶段**该在更新**的轮转游标模式 (sweep_cur:<tier>:<mode> 的后缀) 与阶段标签。
+STAGE_CURSOR_MODE = {4: (":posts",), 5: (":both", ":comments")}
+STAGE_CURSOR_TAG = {4: "P1", 5: "P2"}
+# 游标"无推进"阈值 (分钟): P1 单 sub 最坏 ~40 页 × 2.5s + 422 退避 ≈ 10 分钟 → 留足。
+CURSOR_STALL_MIN = {"P1": 45, "P2": 150}
+
+
+def sweep_cursor_stall(cursors: dict, stage: int, tag: str) -> str:
+    """轮转游标"多久没有任何 sub 完成"告警 (纯函数, 便于逆测)。返回 "" 表示无告警。
+
+    ⚠️ **只判当前阶段对应模式的那条游标** (2026-09-17 修):
+      P2 从 `sweep_cur:hot:both` 改成 `sweep_cur:all:both` (owner: "P2按全目录口径的计划")
+      之后, 旧键**永远不再更新** —— 若对**所有**游标施加阈值, 报告会长期误报
+      "轮转游标 hot:both 已 N 分钟无任何 sub 完成" (实测会被这条假 🔴 每小时发一封邮件)。
+      与下面的"配置漂移守卫"同一条原则: 按当前阶段的模式判, 不看其余历史游标。
+    """
+    _st = int(stage or 0)
+    want = STAGE_CURSOR_MODE.get(_st, ())
+    cap = CURSOR_STALL_MIN.get(str(tag or ""), 0)
+    # 阶段标签必须与阶段自洽 (调用方 _tag 就是这么推出的) —— 不自洽宁可不判, 免得误报。
+    if not want or not cap or STAGE_CURSOR_TAG.get(_st) != str(tag or ""):
+        return ""
+    # ⚠️ 同一模式可能有多条**历史**游标 (P2 从 hot 改成 all 后 `hot:both` 就永远不动了),
+    #    所以只认**最新那条** (at_age_min 最小): 拿最旧的判会长期误报。
+    _cand = []
+    for _k, _cv in sorted((cursors or {}).items()):
+        if not any(str(_k).endswith(_w) for _w in want):
+            continue
+        try:
+            _age = int((_cv or {}).get("at_age_min", -1))
+        except Exception:  # noqa: BLE001
+            _age = -1
+        if _age >= 0:
+            _cand.append((_age, str(_k)))
+    if not _cand:
+        return ""
+    _age, _key = min(_cand)
+    if _age > cap:
+        return (f"轮转游标 {_key} 已 {_age} 分钟**无任何 sub 完成**"
+                f" (阈值 {cap} 分钟)")
+    return ""
+
 
 def sh(cmd, timeout=20):
     try:
@@ -885,7 +927,7 @@ try:
     #      只有 阶段1/2/3 才有"预算"概念, 用墙钟上限。
     _STAGE_CAP_MIN = {"1": 540, "2": 300, "3": 60}
     _STAGE_NAME = {"1": "C2 体量回填", "2": "C6 分带轮转", "3": "C2' 新行体检",
-                   "4": "P1 浅池达标", "5": "P2 深池(hot)"}
+                   "4": "P1 浅池达标", "5": "P2 深池(全目录)"}
     _pool["stage"] = None
     _pool["stage_age_min"] = None
     try:
@@ -1111,13 +1153,13 @@ try:
             #   2026-09-16 (owner "做" 断点续扫) 后 at = 上次有 sub 完成的时刻 ——
             #   游标改成每完成一个 sub 就落盘, 所以这条比原来("上一轮是否结束")更灵敏,
             #   也更贴切: 真卡住时它会静默; 正常时 P2 每个 sub 几秒~2 分钟就刷一次。
-            #   阈值给足 (单 sub 最坏 ~40 页 × 2.5s + 422 退避 ≈ 10 分钟, 取 45/150)。
-            _cap_min = {"P1": 45, "P2": 150}.get(_tag or "", 0)
-            if _cap_min and 0 <= _age > _cap_min:
-                _pool["status"] = "🔴"
-                _pool["alert"] = (str(_pool.get("alert", "")) +
-                                  f" | 轮转游标 {_key_short} 已 {_age} 分钟"
-                                  f"**无任何 sub 完成** (阈值 {_cap_min} 分钟)").strip(" |")
+        #   阈值给足 (单 sub 最坏 ~40 页 × 2.5s + 422 退避 ≈ 10 分钟, 取 45/150)。
+        #   ⚠️ 只判**当前阶段对应模式**那条游标 (见 sweep_cursor_stall 的注释)。
+        _warn = sweep_cursor_stall(_pool.get("sweep_cursor") or {},
+                                   _pool.get("stage") or 0, _tag or "")
+        if _warn:
+            _pool["status"] = "🔴"
+            _pool["alert"] = (str(_pool.get("alert", "")) + " | " + _warn).strip(" |")
     except Exception as _ed:  # noqa: BLE001
         _pool["sweep_cursor_err"] = str(_ed)[:60]
     # 配置漂移守卫: 阶段4/5 却没传 --sweep-round (= 该模式的游标不存在) → 会退回
