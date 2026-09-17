@@ -18,7 +18,9 @@
 ```
 帖目标 = min(posts_window(tier),    cap(subscribers))
 评目标 = min(comments_window(tier), cap(subscribers))   # 评论量纲新增, 见 §3.2
-window(deep) = 90 天 | window(非 deep) = 7 天           # 浅/深 在窗口上也分, 见 §3.3
+window(tier) = 由 TIER_DIM_WINDOW 一处决定 (2026-09-17, P1-2 ✅): 两个 tier **现在都是 90 天**
+                            # "非 deep 只补 7 天"是**已撤回/待拍**的 policy, 不是 bug 修复 —— 见 §3.3 结论 2/4
+取货窗 --days = eff_days_for_dim(--days)                 # 不许窄于目标量纲窗 (两个轴必须同上, §7 ③)
 cap(s)      = 800 (s>=100k) | 1500 (s>=20k) | small_cap (**2026-09-16 起 300**)   # 见下"代码实际"
 ```
 
@@ -182,6 +184,13 @@ owner 列了 5 条，我逐条核了代码，**结论：全部成立**，其中 
 > `posts_7d / posts_90d / comments_7d / comments_90d` 四列 —— 零额外请求。
 > ⚠️ **铺满需要一轮 C2**（15.7 万 sub，当前速率 ~700-1000/h → 约 6-9 天）；
 > 在铺满之前，"按量纲定评论目标"（P1-2）对**没量体的 sub** 仍会退化成纯帽。
+>
+> ✅ **2026-09-17（P1-2 已实现）**：评论目标 = **min(该 tier 窗口的量纲, 分档帽)** —— 与帖
+> 同一个算法（`_comment_target()` / `_target()` 在同一量纲值下**逐值相等**，测试 A3 网格断言）；
+> 量纲未知才回退纯帽；量纲 = 0 的 sub **不再产生任何评论请求**（旧实现在这里每轮白跑 1–3 页）；
+> deep 档也加了量纲闸门（量纲已知为 0 → 不再翻 40 页），但**深度口径本身保留**（删它 = P2-2）。
+> 逆测 `tests/test_sweep_dim_target.py` **30/30**（含 A/B 两段 + 把三个函数整体换回旧实现再跑一遍
+> `plan()` 的 R1–R3 反证）。
 
 
 帖的帽是 `min(posts_90d, cap)`（按供给封顶）；评论**没有量纲**时只能退化成**纯帽**（条数口径）
@@ -289,7 +298,8 @@ python -m scripts.shallow_pool_sweep --apply --both [--tier ...]   # 不再有 -
 （旧政策 ≈ 500 GB；一律 300 版 ≈ 230 GB）。
 > 注意天花板的分子是**行数**：帖按 1,397.6 B/行、评按 ~1,028 B/行折算体积。
 > 评论水位只有 1.1%，因为 30 天内**只有约 400 个 sub 真有评论**（评论取货面还远没铺开）；
-> 等 P0-3/P1-2 把评论目标改成按量纲后再回来收这个数。
+> 等 P0-3/P1-2 把评论目标改成按量纲后再回来收这个数（**两者均已落地**，2026-09-17 ——
+> 评论水位要等 C2 那一轮量体铺满 + P2 扫过一遍才会明显上台）。
 >
 > ✅ **2026-09-17**：上面"水位/天花板"这个比值**已进巡检**（ops_check §14 + 纯函数
 > scripts/ops/store_alerts.py + tests/test_store_alerts.py 24 断言），阈值 🟡>40% / 🔴>70%；
@@ -344,7 +354,7 @@ python -m scripts.shallow_pool_sweep --apply --both [--tier ...]   # 不再有 -
 **一次性成本**：`PENDING` 追加了 `comments_90d < 0` —— 存量已量体但缺评论量纲的行要**再量一遍**（每 sub 仍是那 1 次请求，同一份回包顺手出四列）；实测待回填 **57,105 → 119,701**（a=102,650 / b=10,445 / c=4,908 / d=1,698），按当前 ~1,000/h ≈ **5 天**跑完；之后 `comments_90d >= 0` 即不再 pending | 无 | 低 |
 | **P0-4** ✅ 已实现 | **保留语义 下限 → 上限**（§0.2）：`cleanup_expired` / `cleanup_comments` 改成"超窗 **或** 排名 > N" + `SHALLOW_WINDOW_DAYS` 7 → **30**（连带 tick 冷启动窗 `sub_pull.py:883`、sub 发现窗 `sub_discovery.py:213`；probe 已下线不受影响） | 无 | **中-高**（一次性删 **~2.14M 行 ≈ 3.0 GB**；**已实现、未部署** —— 部署即由当日 `run_daily` 生效） |
 | **P1-1** ✅ 已实现 | 评论 **tick 增量腿**：provider 新增**单页**评论拉取 + `post_store.pull_comments_sub` + `sub_pull` 同轮接续（常量 `COMMENT_TICK_*`，一键回滚 = `COMMENT_TICK_ENABLED=False`）；预算守卫 `compute_tier_intervals(comment_min_iv=…)` 把评论腿算进去 | 无 | 中（请求量 +79%：268 → 480 req/h，仍在 1800 预算内） |
-| **P1-2** | `_target()` 支持"窗口按 tier"：帖/评目标都改成 `min(window_量纲(tier), cap)` | P0-3 | 低 |
+| **P1-2** ✅ 已实现 | `_target()` 支持"窗口按 tier"：帖/评目标都改成 `min(window_量纲(tier), cap)` —— `TIER_DIM_WINDOW`（deep/非 deep，**现均 90 天**）+ `dim_window_days()` + `_dim_value()`（按窗口选 7d/90d 列）；`_comment_target()` 增评论量纲（**未知才回退纯帽** = 铺满前的过渡态）；deep 档加量纲闸门（=0 → 不翻 40 页）；取货窗由 `eff_days_for_dim()` 抬齐到量纲窗（unified §7 ③"两个轴必须同上"）；`plan()` 缺列防御（老库无四列量纲 → 不崩，退回旧口径）；报告行加 `帖90d/评90d/评目标`。**逆测 `tests/test_sweep_dim_target.py` 30/30**（纯函数 + sqlite 真跑 `plan()` + 整体换回旧实现的反证 R1–R3） | P0-3 ✅ | 低 |
 | ~~**P1-3**~~ | ~~`--days` 按 tier 传~~ | — | **已撤回**（前提错误，见 §3.3：P1/P2 的 90 天由量纲决定，不是漏改）。若日后要做"非 deep 只补 7 天"，那是**新 policy**（需 `posts_7d` 量纲），不是修 bug |
 | **P2-1** | 删锚点腿 + `REFRESH_COMMENTS_*` | ✅ P1-1 已上线 → **先观察 1–2 周**再删 | 中 |
 | **P2-2** | 删"新鲜度 vs 深度"分工、合并 `--comments/--comment-cap` 开关 | P2-1 | 中 |
@@ -367,7 +377,11 @@ python -m scripts.shallow_pool_sweep --apply --both [--tier ...]   # 不再有 -
    —— **日后要校准"外推 vs 实测"有依据**（不外推会低估触页上限的 sub）。
 5. **是否新增"非 deep 只补 7 天"这条 policy**（§3.3）：它能显著省请求，但**不是 bug 修复**——
    现状（P1/P2 用 90 天窗）是**与 `posts_90d` 量纲配套的正确实现**；要改就得同时有 `posts_7d` 量纲
-   （体检可零成本产出），并且要接受"非 deep 的语料深度从 90 天降到 7 天"。
+   （体检可零成本产出，**P0-3 已落库**），并且要接受"非 deep 的语料深度从 90 天降到 7 天"。
+   ✅ **2026-09-17（P1-2 之后）这条 policy 只有一处要改**：`shallow_pool_sweep.TIER_DIM_WINDOW`
+   里把 `"shallow"` 改成 7 —— 目标量纲（自动改读 `posts_7d/comments_7d`）与取货窗
+   （`eff_days_for_dim()`）**一起动**，结构上不会只改一个轴（这正是 P1-2 要买的保险）。
+   **仍需 owner 拍**：省额度 vs 非 deep 语料深度 90 → 7 天。
 6. **体检那一次请求要不要同时写 4 个量纲**（`posts_7d/90d` + `comments_7d/90d`）——
    它是第 5 条那条 policy 的前提（也让 `comments_90d` 有依据），成本为零；但会让 `sub_catalog` 多 3–4 列。
 

@@ -62,6 +62,17 @@ DEFAULT_SMALL_CAP = post_store.SHALLOW_KEEP_TOP   # 非 deep (<20k 订阅) 拉�
 # ⚠️ 评论**不再有独立帽** (2026-09-16 owner: "一直强调对齐 post 机制, 你还是搞两套机制"):
 #    评论目标 = 与帖**同一套分档帽** (300/1500/800) —— 见 _comment_target()。
 #    --comment-cap 只剩"一次性覆盖"用途, 默认 0 = 按档位。
+#
+# ── 目标量纲的窗口**按 tier** (P1-2, 2026-09-17) ──────────────────────────────
+# 目标 = min(**该窗口的**量纲, 分档帽)。窗口是**按 tier 给的单一事实源**, 且与 `--days` 同源:
+# 目标用哪个窗口的量纲, 取货窗就必须覆盖那个窗口, 否则缺口永不闭合 (unified §7 ③:
+# "只改 --days 不改目标量纲 = 缺口永不闭合"; 两个轴必须同上)。
+#   实测口径 (unified §3.3 结论 2/4): P1/P2 的 **90 天由量纲决定, 不是漏改** ——
+#   "浅"在帖上体现在「帽值 + 保留窗」上, 不在 P1/P2 的窗上 (故 P1-3 `--days` 按 tier 已撤回)。
+#   两个 tier 现在**都是 90**; 仍写成表, 是为了让那条被撤回的 policy ("非 deep 只补 7 天",
+#   unified §7 ⑤) 日后若要做时**只改这一处**: 目标量纲换成 posts_7d/comments_7d,
+#   取货窗 (--days) 随 main() 的守卫一起动 —— 结构上不可能只改一个轴。
+TIER_DIM_WINDOW = {"deep": 90, "shallow": 90}
 PAGE = 100
 # 2026-09-13 (owner: "P2② 改成深度口径"): 深池评论通道按 **原始行** 取货 —
 # 原实现 `cap = comment_deficit`(还差多少条) 会落在"已存最新 N 条"的重复窗内
@@ -94,28 +105,84 @@ def _band_cap(subscribers: int, small_cap: int) -> int:
     return int(small_cap)
 
 
-def _comment_target(subscribers: int, small_cap: int, override: int = 0) -> int:
-    """评论目标 = **与帖同一套分档帽** (override > 0 时按显式覆盖, 一次性用途)。
+def dim_window_days(is_deep: bool) -> int:
+    """该 tier 的目标量纲窗口 (天): deep / 非 deep 见 TIER_DIM_WINDOW。"""
+    return int(TIER_DIM_WINDOW["deep" if is_deep else "shallow"])
 
-    2026-09-16 owner 定调: 不许再搞"帖一套、评一套"。帖的目标是 min(量纲, 帽),
-    评论目前**还没有量纲** (comments_90d = P0-3 未做) → 退化成纯帽 (条数口径);
-    P0-3/P1-2 落地后这里改成 min(comments_90d, _band_cap(...)), **帽的部分不再动**。
+
+def _dim_value(v_main, v_7d, window_days: int):
+    """按窗口取量纲值; 未知 (None / 负数) 原样返回 -1 (调用方据此回退或跳过)。"""
+    v = v_7d if int(window_days) == 7 else v_main
+    return -1 if v is None else int(v)
+
+
+def _catalog_columns(conn) -> set:
+    """sub_catalog 现有列名 (探测失败 → 空集 = 一律按"缺列"处理)。
+
+    P0-3 的四列量纲由 `post_store._pg_ensure_schema` 补; 但老库/测试库可能还没有 ——
+    缺列时当"未知" (-1) 而不是让整份计划崩掉 (与下面 have_c/product_sub_list 的防御一致)。
+    sqlite 分支只服务测试 (PG 走 information_schema)。
+    """
+    try:
+        return {str(r[0]) for r in conn.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_name='sub_catalog'").fetchall()}
+    except Exception:  # noqa: BLE001 — sqlite / 老库
+        pass
+    try:
+        return {str(r[1]) for r in conn.execute(
+            "PRAGMA table_info(sub_catalog)").fetchall()}
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+def eff_days_for_dim(days: int) -> int:
+    """取货窗抬齐到目标量纲窗 (P1-2 守卫; unified §7 ③ "两个轴必须同上")。
+
+    目标用 90 天量纲却只取 7 天 → 缺口永不闭合 (每轮空转、入库 0)。只抬不压:
+    P1-3 ("非 deep 只补 7 天") 已撤回, 那是新 policy 而非 bug 修复。
+    """
+    return max(int(days), max(dim_window_days(True), dim_window_days(False)))
+
+
+def _comment_target(subscribers: int, small_cap: int, override: int = 0,
+                    comments_90d: int = -1, window_days: int = 90,
+                    comments_7d: int = -1) -> int:
+    """评论目标 = **与帖同一套**: min(该 tier 窗口的量纲, 分档帽) (P1-2, 2026-09-17)。
+
+    - override > 0        → 显式一次性覆盖 (会超过保留上限, 只在明确要深挖时用)
+    - 量纲已知 (>= 0)      → min(量纲, 帽)   ← P1-2 的核心
+    - 量纲未知 (< 0, C2 还没量到这个 sub) → **回退纯帽** (= 改前行为, 零回归;
+      铺满前 unified §3.2 说的"对没量体的 sub 仍退化成纯帽"就是这条)
+
+    为什么必须带量纲 (unified §3.2 实测): 50.7% (17,680/34,899) 的 sub 90 天评论量 < 300
+    → 目标是纯帽时**永远差着** → 每个 pass 白跑约 1 页、入库 0。量纲已知后目标 = 它真有的
+    那么多, 缺口自然闭合 (量纲=0 → 目标 0 → 该 sub 不再产生任何评论请求)。
     """
     if int(override or 0) > 0:
         return int(override)
-    return _band_cap(subscribers, small_cap)
+    cap = _band_cap(subscribers, small_cap)
+    c = _dim_value(comments_90d, comments_7d, window_days)
+    if c < 0:            # 未知 → 纯帽 (与 P0-3 之前完全一致)
+        return cap
+    return min(c, cap)
 
 
-def _target(subscribers: int, posts_90d: int, small_cap: int) -> int:
-    """封顶口径目标帖数 (§2.2); posts_90d 未知 (=C2 未体检) → 0 (跳过)。
+def _target(subscribers: int, posts_90d: int, small_cap: int,
+            posts_7d: int = -1, window_days: int = 90) -> int:
+    """封顶口径目标帖数 (§2.2) = min(**该 tier 窗口的**帖量纲, 分档帽)。
+
+    P1-2: 窗口按 tier (dim_window_days) —— 默认 90 天读 posts_90d; 窗口若配成 7 天
+    则读 posts_7d (取货窗随之 = 7, 两轴同源, 见 TIER_DIM_WINDOW)。
+    量纲未知 (C2 未体检 / 缺列, -1) → 0 (跳过: 无依据的取货纯白烧额度)。
 
     分档值来自 post_store (与保留上限**同源** —— 见文件头注释); small_cap 只是
     "小档"的运行期覆盖 (--small-cap, 默认 = post_store.SHALLOW_KEEP_TOP)。
     """
-    p90 = max(0, int(posts_90d or 0))
-    if p90 <= 0:
+    p = _dim_value(posts_90d, posts_7d, window_days)
+    if p <= 0:
         return 0
-    return min(p90, _band_cap(subscribers, small_cap))
+    return min(p, _band_cap(subscribers, small_cap))
 
 
 def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
@@ -124,8 +191,10 @@ def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
     """算"每个 sub 还差多少"的取货计划 (只读)。
 
     (原 override_cap/--cap-hot 已删 —— 目标帽只有 _band_cap() 一处, 见文件头。)
-    comments=True    → 追加评论通道缺口。**评论目标 = 与帖同一套分档帽**
-                       (comment_cap > 0 时按显式值一次性覆盖)。
+    comments=True    → 追加评论通道缺口。**评论目标 = 与帖同一套**: 先看该 tier 窗口的量纲
+                       (comments_90d / comments_7d), 未知才回退纯帽; comment_cap > 0 时按
+                       显式值一次性覆盖 (见 _comment_target)。
+    P1-2 (2026-09-17): 量纲窗口按 tier (dim_window_days), 帖评同源同窗。
     """
     # 2026-09-16 (注释纠错): 原注释写"post_store.sub / comment_store.sub 都是归一化
     # 小写"—— **是错的**, 且误导过一次排查。事实: sub 入库取**上游回包**的
@@ -182,13 +251,22 @@ def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
     except Exception:  # noqa: BLE001 — 老库无该列 → 视为全部未覆盖 (会重拉一次)
         oldest_utc = {}
     _now_ts = int(time.time())
+    cols = _catalog_columns(conn)
+
+    def _c(name: str) -> str:
+        """量纲列表达式 (缺列 → 字面量 -1 = 未知)。"""
+        return ("COALESCE(%s,-1)" % name) if name in cols else "-1"
+
     rows = conn.execute(
-        "SELECT display_name, COALESCE(subscribers,0), COALESCE(posts_90d,-1) "
-        "FROM sub_catalog WHERE COALESCE(display_name,'') <> ''").fetchall()
+        "SELECT display_name, COALESCE(subscribers,0), %s, %s, %s, %s "
+        "FROM sub_catalog WHERE COALESCE(display_name,'') <> ''"
+        % (_c("posts_90d"), _c("posts_7d"),
+           _c("comments_90d"), _c("comments_7d"))).fetchall()
     out = []
-    for sub, subs_n, p90 in rows:
+    for sub, subs_n, p90, p7, c90, c7 in rows:
         key = str(sub or "").lower()
-        tgt = _target(subs_n, p90, small_cap)
+        wd = dim_window_days(key in deep_subs)     # ← P1-2: 量纲窗口按 tier
+        tgt = _target(subs_n, p90, small_cap, p7, wd)
         if tgt <= 0:
             continue
         t = 2 if key in hot else (1 if key in warm else 0)
@@ -204,18 +282,24 @@ def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
         c_raw = 0        # **原始行** 取货上限 (0 = 不拉评论) — 见 DEEP_COMMENT_PAGES 注释
         c_mode = ""
         if comments:
-            c_tgt = _comment_target(subs_n, small_cap, comment_cap)
+            c_tgt = _comment_target(subs_n, small_cap, comment_cap, c90, wd, c7)
             if key in deep_subs:
                 # 深度口径 (2026-09-13 owner 定调): 覆盖到 now - days 才算够。
                 # created_utc=0 (存量行/未落库) 一律视为"未覆盖" → 重拉一次建立深度。
+                # (删这条"新鲜度 vs 深度分工" = P2-2; 前置 P1-1 已上线, 先观察 1-2 周。)
+                # P1-2 闸门: 量纲**已知且为 0** (这个 sub 90 天内就没有评论) → 别翻 40 页。
                 _cut = _now_ts - int(days) * 86400
                 _old = int(oldest_utc.get(key) or 0)
-                if have_n == 0 or _old == 0 or _old > _cut:
+                if _dim_value(c90, c7, wd) == 0:
+                    c_mode = ""
+                    c_raw = 0
+                    c_req = 0
+                elif have_n == 0 or _old == 0 or _old > _cut:
                     c_mode = "depth"
                     c_raw = DEEP_COMMENT_PAGES * PAGE
                     c_req = DEEP_COMMENT_PAGES
             else:
-                # 非 deep (low/high): 保留规则 = 最新 c_tgt 条 (c_tgt = 与帖同一套分档帽)
+                # 非 deep (low/high): 保留规则 = 最新 min(该 tier 量纲, 帽) 条 (P1-2 前是纯帽)
                 # → 条数口径。**原始行 = 已存前缀 + 缺口**: 取货从最新往回翻, 只取"缺口"行
                 # 会全落在已存前缀内 (bjj have=2953/缺 47 → 47 行全是 dupes →
                 # 新增 0 永不推进); 必须翻过前缀才能拿到更老的那 47 条。
@@ -227,8 +311,10 @@ def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
             continue
         p_req = min(SUB_REQ_CAP, (p_def + PAGE - 1) // PAGE) if p_def else 0
         out.append({"sub": sub, "tier": t, "subscribers": int(subs_n or 0),
-                    "posts_90d": int(p90), "target": tgt, "have": cur,
+                    "dim_window": wd, "posts_90d": int(p90), "posts_7d": int(p7),
+                    "target": tgt, "have": cur,
                     "deficit": p_def, "requests": p_req,
+                    "comments_90d": int(c90), "comments_7d": int(c7),
                     "comment_target": int(c_tgt) if comments else 0,
                     "comment_have": have_n, "comment_deficit": c_def,
                     "comment_requests": c_req, "comment_raw": c_raw,
@@ -409,6 +495,15 @@ def main() -> int:
     do_posts = not a.comments            # --comments = 只评论
     ccap = int(a.comment_cap or 0)   # 0 = 按订户分档帽 (与帖同一套; >0 = 一次性覆盖)
 
+    # P1-2 守卫 (unified §7 ③ "两个轴必须同上"): **取货窗不许窄于目标量纲窗** ——
+    # 目标用 90 天量纲却只取 7 天 = 缺口永不闭合 (每轮空转、入库 0)。这里按量纲窗抬齐,
+    # 只会更宽: P1-3 ("非 deep 只补 7 天") 已撤回, 那是 policy 不是 bug 修复。
+    days_eff = eff_days_for_dim(a.days)
+    if days_eff != int(a.days):
+        dim_days = days_eff
+        print("[P] 取货窗 --days=%d < 目标量纲窗 %d 天 → 按 %d 天执行 "
+              "(两轴必须同上, unified §7)" % (a.days, dim_days, days_eff), file=sys.stderr)
+
     # 轮转游标 (只在 --sweep-round 下参与)
     ckey = sweep_cursor_key(a.tier, do_posts, do_comments)
     cstate = sweep_state_new()
@@ -422,7 +517,7 @@ def main() -> int:
             cstate = sweep_load(conn, ckey)
         pl_all = plan(conn, small_cap=a.small_cap, tier=a.tier, limit=a.limit,
                       comments=do_comments, comment_cap=ccap,
-                      days=a.days)
+                      days=days_eff)
     finally:
         conn.close()
 
@@ -463,10 +558,14 @@ def main() -> int:
               f"hot={by_tier[2]} warm={by_tier[1]} tail={by_tier[0]}) "
               f"≈{summary['eta_hours_at_1400rph']}h @1400 请求/小时{_sweep}")
         for p in pl[:15]:
+            _cname = "comments_90d" if p.get("dim_window") == 90 else "comments_7d"
+            _cdim = (f"评{p['dim_window']}d={p.get(_cname, -1):>5} "
+                     f"评目标={p['comment_target']:>5} ") if do_comments else ""
             print(f"   t{p['tier']} {p['sub'][:26]:<26} subs={p['subscribers']:>7} "
-                  f"90d={p['posts_90d']:>6} 帖目标={p['target']:>5} 现有={p['have']:>5} "
-                  f"缺={p['deficit']:>5}(req {p['requests']:>2}) "
-                  f"评论缺={p['comment_deficit']:>5}(req {p['comment_requests']:>2})"
+                  f"帖{p['dim_window']}d={p['posts_90d']:>6} 帖目标={p['target']:>5} "
+                  f"现有={p['have']:>5} 缺={p['deficit']:>5}(req {p['requests']:>2}) "
+                  + _cdim
+                  + f"评论缺={p['comment_deficit']:>5}(req {p['comment_requests']:>2})"
                   + (f" [{p['comment_mode']} raw={p.get('comment_raw')}]"
                      if p.get("comment_mode") else ""))
         if not a.apply:
@@ -568,11 +667,11 @@ def main() -> int:
             t0 = time.time()
             try:
                 if kind == "posts":
-                    r = prov.fetch_subreddit_posts_roll(p["sub"], days=a.days,
+                    r = prov.fetch_subreddit_posts_roll(p["sub"], days=days_eff,
                                                         cap=min(raw, budget * PAGE))
                     n_new = post_store.upsert_posts(r.get("posts") or [])
                 else:
-                    r = prov.fetch_subreddit_comments_roll(p["sub"], days=a.days,
+                    r = prov.fetch_subreddit_comments_roll(p["sub"], days=days_eff,
                                                            cap=min(raw, budget * PAGE))
                     n_new = post_store.upsert_comments(r.get("comments") or [])
                 # 2026-09-15 修 (P1 帖子通道从未成功过):
