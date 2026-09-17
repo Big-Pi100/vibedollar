@@ -54,6 +54,67 @@ P2_MAX_ROUNDS=${P2_MAX_ROUNDS:-24}
 #   为什么: 在用门控=0 时阶段1 一条请求都不发, 而那几万行既不在门控里、也不进 P1/P2 计划。
 C2_TAIL_ROUNDS=${C2_TAIL_ROUNDS:-8}
 
+# ── 取货节奏**自适应阶梯** (2026-09-17 owner 同意"建议" = 吞吐稿 §3 方案 A) ──────────
+# 实测 (docs/fetch-throughput-efficiency-20260917.md §1.1): 生产 1,400/h 是**自设闸**
+#   (`--min-interval 2.5` + provider `_ARCTIC_LOCK=1` 全进程 1 在途);
+#   从运维 IP 打上游同形状查询: 4 请求/秒 + 3 并发 **全部 200, 零 429/422**。
+# 所以节奏交给看守**自己调**, 不靠手工改常量:
+#   · 起步 = 最快档 1.0s (≈2,000–2,800 请求/小时);
+#   · 撞 429 (脚本退出码 3) → **慢一档**, 落盘 (重启不清零);
+#   · 连续 RATE_GOOD_ROUNDS 轮无 429 → **快一档** (回到 1.0 为止)。
+# 阶梯**从快到慢**: 1.0 → 1.5 → 2.5 (2.5 = 改动前原值, 兜底)。
+# 环境变量/测试可覆盖: FETCH_RATE_STEPS / RATE_GOOD_ROUNDS / RATE_STEP_FILE / RATE_GOOD_FILE。
+FETCH_RATE_STEPS=${FETCH_RATE_STEPS:-"1.0 1.5 2.5"}
+RATE_GOOD_ROUNDS=${RATE_GOOD_ROUNDS:-3}
+RATE_STEP_FILE=${RATE_STEP_FILE:-/opt/vibedollar/_fetch_rate.step}
+RATE_GOOD_FILE=${RATE_GOOD_FILE:-/opt/vibedollar/_fetch_rate.good}
+
+rate_step() {                          # 当前档位 (0=最快); 脏数据→0, 越界→末档
+  local i n
+  n=$(set -- $FETCH_RATE_STEPS; echo $#)
+  i=$(cat "$RATE_STEP_FILE" 2>/dev/null || echo 0)
+  case "$i" in ''|*[!0-9]*) i=0 ;; esac
+  [ "$i" -ge "$n" ] && i=$((n - 1))
+  echo "$i"
+}
+
+fetch_interval() {                     # 当前档的 --min-interval (纯函数, 可单测)
+  local i
+  i=$(rate_step)
+  set -- $FETCH_RATE_STEPS
+  shift "$i"
+  echo "$1"
+}
+
+rate_backoff() {                       # 429 → 慢一档 (落盘)
+  local i n
+  i=$(rate_step)
+  n=$(set -- $FETCH_RATE_STEPS; echo $#)
+  if [ "$i" -lt $((n - 1)) ]; then
+    echo $((i + 1)) > "$RATE_STEP_FILE" 2>/dev/null || true
+    log "⚠️ 上游 429 → 取货节奏降档: --min-interval $(fetch_interval)"
+  else
+    log "⚠️ 上游 429, 但已在最慢档 ($(fetch_interval)s) — 保持"
+  fi
+  echo 0 > "$RATE_GOOD_FILE" 2>/dev/null || true
+}
+
+rate_good() {                          # 一轮无 429 → 计数; 够数则提速一档
+  local i n g
+  i=$(rate_step)
+  n=$(set -- $FETCH_RATE_STEPS; echo $#)
+  g=$(cat "$RATE_GOOD_FILE" 2>/dev/null || echo 0)
+  case "$g" in ''|*[!0-9]*) g=0 ;; esac
+  g=$((g + 1))
+  if [ "$i" -gt 0 ] && [ "$g" -ge "$RATE_GOOD_ROUNDS" ]; then
+    echo $((i - 1)) > "$RATE_STEP_FILE" 2>/dev/null || true
+    echo 0 > "$RATE_GOOD_FILE" 2>/dev/null || true
+    log "✅ 连续 $RATE_GOOD_ROUNDS 轮无 429 → 取货节奏升档: --min-interval $(fetch_interval)"
+  else
+    echo "$g" > "$RATE_GOOD_FILE" 2>/dev/null || true
+  fi
+}
+
 
 # 该阶段本循环的轮次上限 (纯函数 —— 单独可测, 见 tests/test_pool_phase_flags.py):
 #   0 / 未设 / 非数字 → 400 (run_until_done 原有硬上限, 即"不限")。
@@ -173,12 +234,14 @@ wait_c2_inuse() {
     fi
     log "C2 无进程在跑 (在用待补 $left) → 接力接手本轮"
     $PY -u -m scripts.backfill_sub_catalog --bucket all --max-requests 1000 \
-        --min-interval 2.5 >> "$LOG" 2>&1
+        --min-interval $(fetch_interval) >> "$LOG" 2>&1
     rc=$?
     if [ "$rc" = "3" ]; then
       log "C2 撞 429 (在用待补 $(plan_left)) → 冷却 20 分钟"
+      rate_backoff
       sleep 1200
     else
+      rate_good
       sleep 5
     fi
   done
@@ -204,12 +267,12 @@ c2_tail_slice() {
   log "阶段1 尾巴切片: 全表待补 $left — 本循环跑 $n 批 (C2_TAIL_ROUNDS=0 可关)"
   for i in $(seq 1 "$n"); do
     $PY -u -m scripts.backfill_sub_catalog --bucket all --max-requests 1000 \
-        --min-interval 2.5 >> "$LOG" 2>&1
+        --min-interval $(fetch_interval) >> "$LOG" 2>&1
     rc=$?
     left=$(psql_t "SELECT count(1) FROM sub_catalog WHERE ${C2_ACTIONABLE} AND (${C2_PENDING_SQL})")
     log "阶段1 尾巴切片 $i/$n 批结束 rc=$rc (全表待补 $left)"
     [ "${left:-0}" = "0" ] && break
-    if [ "$rc" = "3" ]; then sleep 1200; else sleep 5; fi
+    if [ "$rc" = "3" ]; then rate_backoff; sleep 1200; else rate_good; sleep 5; fi
   done
   return 0
 }
@@ -286,14 +349,16 @@ c2_rerun() {
       return 0
     fi
     $PY -u -m scripts.backfill_sub_catalog --bucket all --max-requests 1000 \
-        --min-interval 2.5 >> "$LOG" 2>&1
+        --min-interval $(fetch_interval) >> "$LOG" 2>&1
     rc=$?
     left=$(plan_left)
     if [ "$rc" = "3" ]; then
       log "C2' 撞 429 (在用待补 $left) → 冷却 20 分钟"
+      rate_backoff
       sleep 1200
     else
       log "C2' 轮次 $i 结束 rc=$rc (在用待补 $left)"
+      rate_good
       sleep 10
     fi
   done
@@ -313,7 +378,7 @@ run_until_done() {                     # $1=标签, 其余=取货脚本参数
       extra="--allow-concurrent"
     fi
     $PY -u -m scripts.shallow_pool_sweep --apply --max-requests 1500 \
-        --min-interval 2.5 $extra --sweep-round "$@" > "$tmp" 2>&1
+        --min-interval $(fetch_interval) $extra --sweep-round "$@" > "$tmp" 2>&1
     rc=$?
     cat "$tmp" >> "$LOG"
     # 完成判据 (2026-09-16 owner 决策 —— "每个在范围内的 sub 本轮至少扫过一遍"):
@@ -338,9 +403,11 @@ run_until_done() {                     # $1=标签, 其余=取货脚本参数
       sleep 1200
     elif [ "$rc" = "3" ]; then
       log "$tag 撞 429 → 冷却 20 分钟 (轮次 $i)"
+      rate_backoff
       sleep 1200
     else
       log "$tag 轮次 $i 结束 rc=$rc, 10s 后继续"
+      rate_good
       sleep 10
     fi
   done
@@ -355,6 +422,7 @@ run_until_done() {                     # $1=标签, 其余=取货脚本参数
 }
 
 log "=== 接力看守启动 (pid $$) · 阶段: C2 → C6 → C2' → P1 → P2 · 门控=在用 sub / 预算 ${WAIT_C2_MAX_ROUNDS} 轮 ==="
+log "取货节奏: --min-interval $(fetch_interval)s (阶梯 $FETCH_RATE_STEPS, 当前第 $(( $(rate_step) + 1 )) 档; 撞 429 自动降档)"
 wait_c2
 c6_enumerate
 c2_rerun

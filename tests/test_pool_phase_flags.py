@@ -22,6 +22,7 @@ import sys
 import tempfile
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _ROOT)          # 让 scripts.ops.* 可导入 (与其它 tests 一致)
 CANON = os.path.join(_ROOT, "_tools", "pool_phase_supervisor.sh")
 MIRROR = os.path.join(_ROOT, "scripts", "pool_phase_supervisor.sh")
 
@@ -153,6 +154,91 @@ _pend = _PY[_j:_PY.index(")", _j)]
 check("T4 C2_PENDING_SQL 与 backfill_sub_catalog.PENDING 同口径 (fetched/posts_90d/comments_90d)",
       all(t in SRC for t in ("COALESCE(fetched,0)=0", "posts_90d < 0", "comments_90d < 0"))
       and all(t in _pend for t in ("fetched", "posts_90d < 0", "comments_90d < 0")))
+
+print("== R. 取货节奏自适应阶梯 (A1, 吞吐稿 §3) ==")
+_call = [ln for ln in _CODE.splitlines()
+         if ln.strip().startswith("--min-interval $(fetch_interval)")]
+check("R1 四处 **调用**都走 $(fetch_interval) (每条是 --min-interval ... 起头), 不再硬编码 2.5 (得 %d 条)"
+      % len(_call),
+      len(_call) == 4 and "--min-interval 2.5" not in _CODE)
+check("R2 撞 429 的四个分支都调 rate_backoff, 成功分支都调 rate_good",
+      _CODE.count("rate_backoff") >= 4 and _CODE.count("rate_good") >= 4)
+check("R3 默认阶梯 1.0 → 1.5 → 2.5 (2.5 = 改动前原值兜底)",
+      "FETCH_RATE_STEPS=${FETCH_RATE_STEPS:-\"1.0 1.5 2.5\"}" in SRC)
+check("R4 档位/计数落盘 (重启不清零)",
+      "RATE_STEP_FILE=${RATE_STEP_FILE:-/opt/vibedollar/_fetch_rate.step}" in SRC
+      and "RATE_GOOD_FILE=${RATE_GOOD_FILE:-/opt/vibedollar/_fetch_rate.good}" in SRC)
+
+# 片段要**连变量默认值一起**取 (FETCH_RATE_STEPS 等在函数外), 否则动态跑出来是空值
+_i = SRC.index("FETCH_RATE_STEPS=")
+_fn2 = SRC[_i:SRC.index(chr(10) + "# ── 阶段1 的", _i)]
+_tmpd = tempfile.mkdtemp(dir=_ROOT, prefix="_tmp_rate_")
+_trace = (
+    "#!/bin/bash" + chr(10)
+    # 覆盖值写在脚本里 (Windows→WSL 的环境变量传导不可靠, 与 budget() 同一个坑)
+    + "RATE_STEP_FILE=\"%s\"" % os.path.join(_tmpd, "step") + chr(10)
+    + "RATE_GOOD_FILE=\"%s\"" % os.path.join(_tmpd, "good") + chr(10)
+    + "log() { echo LOG \"$*\"; }" + chr(10)
+    + _fn2 + chr(10)
+    + "echo start=$(fetch_interval)" + chr(10)
+    + "rate_backoff; echo b1=$(fetch_interval)" + chr(10)
+    + "rate_backoff; echo b2=$(fetch_interval)" + chr(10)
+    + "rate_backoff; echo b3=$(fetch_interval)" + chr(10)
+    + "rate_good; rate_good; echo g2=$(fetch_interval)" + chr(10)
+    + "rate_good; echo g3=$(fetch_interval)" + chr(10)
+)
+_fd, _tp = tempfile.mkstemp(dir=_ROOT, prefix="_tmp_ladder_", suffix=".sh")
+_env = dict(os.environ)
+_env["RATE_STEP_FILE"] = os.path.join(_tmpd, "step")
+_env["RATE_GOOD_FILE"] = os.path.join(_tmpd, "good")
+try:
+    with os.fdopen(_fd, "w", encoding="utf-8", newline=chr(10)) as _fh:
+        _fh.write(_trace)
+    _r = subprocess.run(["bash", os.path.basename(_tp)], capture_output=True,
+                        encoding="utf-8", errors="replace", cwd=_ROOT, env=_env)
+    _out = (_r.stdout or "") + (_r.stderr or "")
+    _vals = {}
+    for _ln in _out.splitlines():
+        for _k in ("start", "b1", "b2", "b3", "g2", "g3"):
+            if _ln.startswith(_k + "="):
+                _vals[_k] = _ln.split("=", 1)[1].strip()
+    if _r.returncode != 0 or not _vals:
+        skip("R5 阶梯动态走一遍", "本机 bash 跑不了 (%s)" % _out.strip()[:80])
+    else:
+        check("R5 ★动态: 起步 1.0 → 连撞 3 次 429 降到 2.5 并**停住** (得 %s)" % _vals,
+              (_vals.get("start"), _vals.get("b1"), _vals.get("b2"), _vals.get("b3"))
+              == ("1.0", "1.5", "2.5", "2.5"))
+        check("R6 ★动态: 2 轮干净不动、第 3 轮才升一档回 1.5 (得 g2=%s g3=%s)"
+              % (_vals.get("g2"), _vals.get("g3")),
+              (_vals.get("g2"), _vals.get("g3")) == ("2.5", "1.5"))
+finally:
+    for _p in (_tp,):
+        try:
+            os.unlink(_p)
+        except OSError:
+            pass
+    import shutil
+    shutil.rmtree(_tmpd, ignore_errors=True)
+
+print("== U. 上游错误率判级 (A1 的观测面) ==")
+from scripts.ops.ops_check import upstream_error_level as _ul  # noqa: E402
+check("U1 全 0 → 不报", _ul(0, 0, 0)[0] == "" and _ul(1000, 0, 0)[0] == "")
+check("U2 429 少 (2) 不报, 到 3 才 🟡 (碎限流不刷屏)",
+      _ul(1000, 2, 0)[0] == "" and _ul(1000, 3, 0)[0] == "🟡")
+check("U3 429 ≥20 → 🔴 (持久限流)", _ul(5000, 20, 0)[0] == "🔴")
+check("U4 只看比率: 422@0.5%% → 不报 / 1.5%% → 🟡 / 6%% → 🔴 (得 %s/%s/%s)"
+      % (_ul(1000, 0, 5)[0], _ul(1000, 0, 15)[0], _ul(1000, 0, 60)[0]),
+      (_ul(1000, 0, 5)[0], _ul(1000, 0, 15)[0], _ul(1000, 0, 60)[0]) == ("", "🟡", "🔴"))
+check("U5 比率把 429+422 合并算 (100 请求里各 1 → 2%% → 🟡)", _ul(100, 1, 1)[0] == "🟡")
+check("U6 无请求计数时不崩 (只看 429 绝对数)", _ul(0, 25, 0)[0] == "🔴")
+
+with open(os.path.join(_ROOT, "scripts", "ops", "ops_check.py"), encoding="utf-8") as f:
+    _OC = f.read()
+with open(os.path.join(_ROOT, "scripts", "ops", "inspect.py"), encoding="utf-8") as f:
+    _IN = f.read()
+check("U7 ops_check 采集 upstream/rate_step, inspect 渲染出来 (否则提速是盲开)",
+      '_pool["upstream"]' in _OC and '_pool["rate_step"]' in _OC
+      and "上游错误" in _IN and "取货节奏第" in _IN)
 
 print()
 print("PASSED=%d FAILED=%d SKIPPED=%d" % (PASSED, FAILED, SKIPPED))

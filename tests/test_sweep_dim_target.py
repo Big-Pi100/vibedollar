@@ -261,6 +261,38 @@ check("R3 ★旧实现: deep + 量纲 0 仍翻 %s 页 (无闸门), 新实现 0 �
 check("R4 ★窗口守卫: 旧版 --days=7 就真发 7 天窗 (与 90 天量纲对不上)",
       S.eff_days_for_dim(7) == 90)
 
+print("== B. B1: 评论量纲顺带回写 (只填 -1, 不覆盖) ==")
+_b = sqlite3.connect(":memory:")
+_b.execute("CREATE TABLE sub_catalog (display_name TEXT, subscribers INT, posts_90d INT, "
+           "posts_7d INT, comments_7d INT, comments_90d INT, updated_at TEXT)")
+_b.execute("INSERT INTO sub_catalog VALUES ('fill_me', 1000, 500, 50, -1, -1, '')")
+_b.execute("INSERT INTO sub_catalog VALUES ('has_dim', 1000, 500, 50, 7, 70, '')")
+_b.execute("INSERT INTO sub_catalog VALUES ('null_dim', 1000, 500, 50, NULL, NULL, '')")
+_b.commit()
+check("F1 量纲 = -1 → 写入并返回 True",
+      P.catalog_fill_comment_dims("fill_me", 9, 90, conn=_b) is True
+      and _b.execute("SELECT comments_7d, comments_90d FROM sub_catalog "
+                     "WHERE display_name='fill_me'").fetchone() == (9, 90))
+check("F2 ★已有量纲**绝不覆盖** (返回 False, 值不变)",
+      P.catalog_fill_comment_dims("has_dim", 99, 990, conn=_b) is False
+      and _b.execute("SELECT comments_90d FROM sub_catalog "
+                     "WHERE display_name='has_dim'").fetchone()[0] == 70)
+check("F3 NULL 也算缺 → 填",
+      P.catalog_fill_comment_dims("null_dim", 1, 11, conn=_b) is True
+      and _b.execute("SELECT comments_90d FROM sub_catalog "
+                     "WHERE display_name='null_dim'").fetchone()[0] == 11)
+check("F4 新值本身是 -1 → 不写",
+      P.catalog_fill_comment_dims("fill_me", 5, -1, conn=_b) is False)
+check("F5 目录里没有这个 sub → 返回 False (不报错)",
+      P.catalog_fill_comment_dims("nope_sub", 1, 2, conn=_b) is False)
+_sw = open(os.path.join(_ROOT, "scripts", "shallow_pool_sweep.py"), encoding="utf-8").read()
+check("F6 取货腿回写接的是**同一个公式** (import estimate_dimensions, 不另写) + 有最小样本闸",
+      "from scripts.backfill_sub_catalog import estimate_dimensions" in _sw
+      and "COMMENT_DIM_MIN_SAMPLE = 10" in _sw
+      and "catalog_fill_comment_dims(" in _sw
+      and "len(_rows) >= COMMENT_DIM_MIN_SAMPLE" in _sw
+      and "covered_90d" in _sw)   # 截断样本不写 (实测 r/movies 会算出 0)
+
 print()
 print("PASSED=%d FAILED=%d" % (PASSED, FAILED))
 sys.exit(1 if FAILED else 0)

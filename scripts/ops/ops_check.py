@@ -26,6 +26,26 @@ STAGE_CURSOR_TAG = {4: "P1", 5: "P2"}
 CURSOR_STALL_MIN = {"P1": 45, "P2": 150}
 
 
+def upstream_error_level(req: int, e429: int, e422: int):
+    """上游错误率判级 (纯函数, 可单测) → (级别, 文本); 级别 "" = 不报。
+
+    窗口 = 接力日志**尾部 1 MB**(≈近几小时) —— 分子分母同窗口, 所以比值与窗口长度无关。
+    阈值 (docs/fetch-throughput-efficiency-20260917.md §3.2):
+      · 429 = **持久限流** (provider 快速失败 + 停批) → 真信号: ≥3 次 🟡 / ≥20 次 🔴;
+      · 422 = **瞬时限流** (provider 5s 重试兜底) → 只看比率: >1% 🟡 / >5% 🔴。
+    为什么用比率: 放开采货节奏后请求数会翻倍, 只看绝对次数会把"有效率更高"误报成故障。
+    """
+    req, e429, e422 = int(req or 0), int(e429 or 0), int(e422 or 0)
+    ratio = ((e429 + e422) / req) if req else 0.0
+    txt = ("上游(接力日志尾部): 请求 %s / 429 %s / 422 %s%s"
+           % (req, e429, e422, (" (%.2f%%)" % (ratio * 100)) if req else " (无请求计数)"))
+    if e429 >= 20 or (req and ratio > 0.05):
+        return "🔴", txt
+    if e429 >= 3 or (req and ratio > 0.01):
+        return "🟡", txt
+    return "", txt
+
+
 def sweep_cursor_stall(cursors: dict, stage: int, tag: str) -> str:
     """轮转游标"多久没有任何 sub 完成"告警 (纯函数, 便于逆测)。返回 "" 表示无告警。
 
@@ -1160,6 +1180,41 @@ try:
         if _warn:
             _pool["status"] = "🔴"
             _pool["alert"] = (str(_pool.get("alert", "")) + " | " + _warn).strip(" |")
+        # 上游错误率 + 取货节奏档位 (2026-09-17 吞吐稿 §3 的观测面):
+        #   放开采货节奏后必须能**看见**上游的容忍边界, 否则"提速"是盲开。
+        #   分子分母同取自接力日志尾部 1 MB (比值与窗口长度无关; 日志行没有统一时间戳,
+        #   所以按字节窗口而不是按小时切)。
+        _up_req = _up_429 = _up_422 = 0
+        try:
+            _lp = "/opt/vibedollar/_pool_phase.log"
+            if os.path.exists(_lp):
+                _sz = os.path.getsize(_lp)
+                with open(_lp, "rb") as _lf:
+                    if _sz > 1048576:
+                        _lf.seek(_sz - 1048576)
+                        _lf.readline()          # 丢掉可能被切断的首行
+                    _txt = _lf.read().decode("utf-8", "replace")
+                _up_req = sum(int(_x) for _x in re.findall(r"请求 (\d+) / 完成", _txt))
+                _up_req += sum(int(_x) for _x in re.findall(r"请求≈(\d+)", _txt))
+                _up_429 = _txt.count("HTTP 429")
+                _up_422 = _txt.count("HTTP 422")
+        except Exception as _eu:  # noqa: BLE001
+            _pool["upstream_err"] = str(_eu)[:60]
+        _pool["upstream"] = {
+            "req": _up_req, "e429": _up_429, "e422": _up_422,
+            "ratio": (round((_up_429 + _up_422) / _up_req, 4) if _up_req else None)}
+        _lv, _msg = upstream_error_level(_up_req, _up_429, _up_422)
+        if _lv == "🔴":
+            _pool["status"] = "🔴"
+            _pool["alert"] = (str(_pool.get("alert", "")) + " | " + _msg).strip(" |")
+        elif _lv == "🟡" and _pool.get("status") != "🔴":
+            _pool["status"] = "🟡"
+            _pool["alert"] = (str(_pool.get("alert", "")) + " | " + _msg).strip(" |")
+        try:
+            with open("/opt/vibedollar/_fetch_rate.step", encoding="utf-8") as _rf:
+                _pool["rate_step"] = int((_rf.read() or "0").strip() or 0)
+        except Exception:  # noqa: BLE001 — 还没落盘 = 第 0 档
+            _pool["rate_step"] = 0
     except Exception as _ed:  # noqa: BLE001
         _pool["sweep_cursor_err"] = str(_ed)[:60]
     # 配置漂移守卫: 阶段4/5 却没传 --sweep-round (= 该模式的游标不存在) → 会退回

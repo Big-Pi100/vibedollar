@@ -1152,6 +1152,36 @@ def catalog_mark_fetched(name: str, posts_90d: int, *,
         c.close()
 
 
+def catalog_fill_comment_dims(name: str, comments_7d: int | None,
+                              comments_90d: int | None, conn=None) -> bool:
+    """**只填缺的**评论量纲 (B1, 2026-09-17; owner 同意吞吐稿 §4-B1)。
+
+    为什么: P0-3 把 `comments_90d < 0` 加进 C2 的 PENDING → 存量 **5.98 万行**要再量一遍
+    (5.98 万请求只为拿一个数字)。而**任何取货腿**拿到的回包本来就带 num_comments →
+    顺手用同一套公式算出来写回去, 那批重测请求就自动越来越少。
+
+    ⚠️ 口径: 调用方用 `backfill_sub_catalog.estimate_dimensions` 的**同一套公式**
+       (窗口求和 × 外推), 不许另写一套;
+    ⚠️ **只在 comments_90d 为空/负数时写, 绝不覆盖已有值** —— 取货样本比 C2 的"单页 100 帖"
+       更零碎, 覆盖会污染已量体的行 (P1-2 的评论目标直接吃这个值)。
+    返回 True = 真写了 (调用方可用于统计)。
+    """
+    if comments_90d is None or int(comments_90d) < 0:
+        return False
+    c = conn if conn is not None else _conn()   # conn 可注入 → sqlite 纯测试
+    try:
+        cur = c.execute(
+            "UPDATE sub_catalog SET comments_7d=?, comments_90d=?, updated_at=? "
+            "WHERE display_name=? AND (comments_90d IS NULL OR comments_90d < 0)",
+            (int(comments_7d if comments_7d is not None else -1), int(comments_90d),
+             time.strftime("%Y-%m-%d %H:%M:%S"), str(name)))
+        c.commit()
+        return bool(getattr(cur, "rowcount", 0) and cur.rowcount > 0)
+    finally:
+        if conn is None:
+            c.close()
+
+
 def catalog_list(kw: str = "", top: int = 0) -> list[dict]:
     """目录浏览 (sub_catalog.py --list/--top — topic_kw 标注过滤可选)。"""
     c = _conn()

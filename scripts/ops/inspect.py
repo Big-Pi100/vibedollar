@@ -476,6 +476,14 @@ def main():
                 if _cur_mode and str(_ck) != _live_cur:
                     _ln += " | (非当前阶段在写的那条 — 存档, 不参与判活)"
                 L.append(_ln)
+            _up = pool.get("upstream") or {}
+            if _up:
+                _rt = _up.get("ratio")
+                L.append("- 上游错误 (接力日志尾部窗口): 请求 %s / 429 %s / 422 %s%s"
+                         " | 取货节奏第 %s 档 (0=最快 1.0s)"
+                         % (_up.get("req", 0), _up.get("e429", 0), _up.get("e422", 0),
+                            (" (%.2f%%)" % (_rt * 100)) if _rt is not None else "",
+                            pool.get("rate_step", 0)))
             _ing = pool.get("ingest") or {}
             _parts = []
             for _tg in ("P1", "P2"):

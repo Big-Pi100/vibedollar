@@ -50,6 +50,9 @@ import time
 
 from vibedollar_v2.pipeline import post_store
 from vibedollar_v2.pipeline.db import db_conn
+# B1 (2026-09-17): 评论量纲的**唯一公式**在 backfill_sub_catalog.estimate_dimensions
+#   (窗口求和 × 外推)。取货腿"顺带回写"必须复用它, 不许在这里另写一套 (口径会漂)。
+from scripts.backfill_sub_catalog import estimate_dimensions
 
 # ⚠️ 下面这两个帽**同时是保留上限** (post_store 的 cleanup 按它们裁) —— 2026-09-16 owner 决策 A:
 #    "保留上限 = 该 sub 的取货帽" (硬约束①: 否则拉进来下一轮就被删, 白烧上游额度)。
@@ -74,6 +77,10 @@ DEFAULT_SMALL_CAP = post_store.SHALLOW_KEEP_TOP   # 非 deep (<20k 订阅) 拉�
 #   取货窗 (--days) 随 main() 的守卫一起动 —— 结构上不可能只改一个轴。
 TIER_DIM_WINDOW = {"deep": 90, "shallow": 90}
 PAGE = 100
+# B1 (2026-09-17): 取货时"顺带回写评论量纲"的**最小样本** —— 少于这个行数就跳过。
+#   为什么: estimate_dimensions 在样本 span 很小时会按 窗口/span 外推 (span 下限 0.5 天 → 最多 ×180),
+#   1-2 帖的样本算出来的量纲比 -1 (未知) 更糟 —— 它会让 P1-2 的评论目标定得过低。
+COMMENT_DIM_MIN_SAMPLE = 10
 # 2026-09-13 (owner: "P2② 改成深度口径"): 深池评论通道按 **原始行** 取货 —
 # 原实现 `cap = comment_deficit`(还差多少条) 会落在"已存最新 N 条"的重复窗内
 # → upsert 新增 0 → 每轮重复、永不推进 (实测 bjj have=2953/c_def=47 →
@@ -535,6 +542,7 @@ def main() -> int:
     for p in pl:
         by_tier[p["tier"]] += 1
     summary = {"subs": len(pl), "plan_all": len(pl_all), "requests": tot_req,
+               "dims_filled": 0,
                "posts_requests": sum(p["requests"] for p in pl),
                "comment_requests": sum(p["comment_requests"] for p in pl),
                "hot": by_tier[2], "warm": by_tier[1], "tail": by_tier[0],
@@ -640,6 +648,7 @@ def main() -> int:
     used = 0
     done = 0
     new_total = 0          # 本轮**入库总条数** (观测: 巡检看"取货在跑但零入库"那种空转)
+    dims_filled = 0        # 本轮顺手补上的**评论量纲**行数 (B1 观测: 少了它就看不出回写有没有生效)
     for p in pl:
         if used >= a.max_requests:
             break
@@ -670,6 +679,26 @@ def main() -> int:
                     r = prov.fetch_subreddit_posts_roll(p["sub"], days=days_eff,
                                                         cap=min(raw, budget * PAGE))
                     n_new = post_store.upsert_posts(r.get("posts") or [])
+                    # B1 (2026-09-17, owner 同意吞吐稿 §4-B1): 顺手把**评论量纲**补上。
+                    #   同一份回包本就带 num_comments → 用 estimate_dimensions 的同一套公式
+                    #   算 comments_7d/90d 写回目录 (post_store 侧**只填 -1, 不覆盖**)。
+                    #   这样 P0-3 那 5.98 万行"只为拿一个数字"的重测请求会自然变少。
+                    #   ⚠️ 两道闸 (2026-09-17 实测踩到第一道才补第二道):
+                    #      ① 样本 < COMMENT_DIM_MIN_SAMPLE 行 → 跳过 (1-2 帖外推 ×180, 比 -1 更糟);
+                    #      ② **只写"窗口已覆盖"的样本** (covered_90d) —— 截断样本的外推值会失真:
+                    #         实测 r/movies (34M 订户) 最新 100 帖的 num_comments 全是 0 →
+                    #         comments_90d 被算成 0 → P1-2 的评论目标变 0 → **该 sub 的评论再也不拉**;
+                    #         未覆盖窗口 = 外推, 宁可不写 (等 C2 或下次覆盖窗口的取货来填)。
+                    try:
+                        _rows = r.get("posts") or []
+                        if len(_rows) >= COMMENT_DIM_MIN_SAMPLE:
+                            _dims = estimate_dimensions(_rows, days_eff, int(time.time()))
+                            if _dims.get("covered_90d"):
+                                if post_store.catalog_fill_comment_dims(
+                                        p["sub"], _dims["comments_7d"], _dims["comments_90d"]):
+                                    dims_filled += 1     # 观测: 本轮真的补了几行
+                    except Exception:  # noqa: BLE001 — 补量纲失败绝不影响取货
+                        pass
                 else:
                     r = prov.fetch_subreddit_comments_roll(p["sub"], days=days_eff,
                                                            cap=min(raw, budget * PAGE))
@@ -716,8 +745,9 @@ def main() -> int:
             # 断点续扫: 每完成一个 sub 落一次盘 (at 随之刷新 = "上次推进时刻")
             cstate["at"] = time.strftime("%Y-%m-%d %H:%M:%S")
             _save_sweep()
+    summary["dims_filled"] = dims_filled
     print(f"[P] 完成 sub={done} 请求≈{used} (上限 {a.max_requests}); "
-          f"重跑可继续 (缺口即游标)")
+          f"重跑可继续 (缺口即游标); 顺手补评论量纲 {dims_filled} 行")
     if a.sweep_round:
         _finished = sweep_done(cstate, plan_keys)
         _rounds = int(cstate.get("rounds") or 0)
@@ -731,10 +761,11 @@ def main() -> int:
         cstate["subs_last"] = done
         cstate["new_last"] = new_total
         if _finished:
-            print(f"[P] 本轮入库 {new_total} 条, 累计完成 {_rounds} 遍")
+            print(f"[P] 本轮入库 {new_total} 条, 累计完成 {_rounds} 遍 (B1 补量纲 {dims_filled})")
         else:
             print(f"[P] 轮转游标推进到 {cstate.get('cur') or '(起点)'} "
-                  f"(待重试 {len(cstate.get('fail') or {})}; 本轮入库 {new_total}) — 下轮续扫")
+                  f"(待重试 {len(cstate.get('fail') or {})}; 本轮入库 {new_total}; "
+                  f"补量纲 {dims_filled}) — 下轮续扫")
         _save_sweep()
     _close_sweep()
     return 0
