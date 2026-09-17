@@ -224,6 +224,15 @@ FTS 条件从 `matched_at=''` 换成 `fetched_at >= 水位`；每轮用**本轮�
   逆测：`tests/test_retention_ceiling.py`（真 PG 集成，25 断言全过；同一套断言灌进旧代码得 16/25）。
   首轮一次性删 **2,144,478 行**（≈3.0 GB；实测口径：`post_store` 6,488,492 → 4,344,014 行）
   —— **已实现、未部署**（部署后由当日 `run_daily` 生效）。
+- 【删完回收（2026-09-17 owner "1、加"）】日清理每天删 7–8 万行，留下的死元组 **autovacuum 不会及时收**:
+  它的触发线是 `50 + 0.2×活元组` ≈ **88 万**（4.4M 行的表）→ 要攒到 ~1.2 GB 才回收。
+  现在 `run_daily` 在清理后调 `post_store.vacuum_corpus()` → **普通 `VACUUM (ANALYZE)`** 两张语料表，
+  实测 **post_store 死元组 79,212 → 0（49.4s）** / comment_store 217 → 167（2.2s，余量是清理期间的新流量）。
+  ⚠️ **绝不 `VACUUM FULL`**（锁全表重写；house 铁律）—— 普通 VACUUM 只拿 SHARE UPDATE EXCLUSIVE，
+  不挡读写，要的只是"空间可复用"（所以 DB 文件大小不变，但不再继续涨）。
+  ⚠️ 两个实现坑（都踩过）：① 表名要拼进 SQL → 只能来自白名单常量 `VACUUM_TABLES`；
+  ② `db_conn()` 返回的是 `PgConn` **包装类**，它**不转发 `autocommit`** → 必须改底层 `._conn.autocommit`，
+  否则报 `VACUUM cannot run inside a transaction block`。守卫：`tests/test_vacuum_reclaim.py`（6 断言）。
 - 【保留策略现状】`source_health`（采集源健康遥测，**零消费者** —— 唯一读者 `health_report`
   2026-09-09 已废弃）：2026-09-15 起有保留窗，**2026-09-17 owner 确认 30 → 7 天**（分批 2 万/批）。
   实测 1,000,796 行 → **81,651 行**（删 919,143 行 / 21s），体积 99 MB → 待 autovacuum 回收。

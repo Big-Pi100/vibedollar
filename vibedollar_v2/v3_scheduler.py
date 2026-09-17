@@ -450,6 +450,21 @@ def run_daily(cfg) -> dict:
         if n_post or n_comm:
             print(f"[v3-scheduler] daily: 清理 post_store={n_post} "
                   f"comment_store={n_comm}")
+        # 2026-09-17 (owner "1、加"): 清完**顺手普通 VACUUM** —— autovacuum 触发线 ~88 万死元组
+        #   (50+0.2×4.4M), 而日清理只删 7-8 万 → 要攒到 ~1.2 GB 才回收。不收的话只是占盘,
+        #   但"删了不还"会让水位/盘的口径虚高。**绝不 VACUUM FULL** (锁全表)。
+        if n_post or n_comm:
+            try:
+                _vac = post_store.vacuum_corpus()
+                if not _vac:
+                    print("[v3-scheduler] daily: VACUUM 未执行 "
+                          "(非 PG 模式 或 被守卫拦下 —— 见 post_store.vacuum_corpus)")
+                for _t, _v in (_vac or {}).items():
+                    if _v:
+                        print(f"[v3-scheduler] daily: VACUUM {_t}: 死元组 "
+                              f"{_v['dead_before']} → {_v['dead_after']} ({_v['sec']}s)")
+            except Exception as _ve:  # noqa: BLE001 — 回收失败不影响 daily
+                print(f"[v3-scheduler] daily: VACUUM 跳过 ({str(_ve)[:60]})")
     except Exception as _ce:  # noqa: BLE001 — 清理失败不影响 daily
         print(f"[v3-scheduler] daily: 清理跳过 ({str(_ce)[:60]})")
     # -3.4c. ① 评论锚点刷新 —— **已改由 tick 内接续执行** (sub_pull._comment_step,

@@ -240,6 +240,76 @@ def _pg_ensure_schema(c) -> bool:
     return ok
 
 
+# ── 删除后回收 (2026-09-17, owner "1、加") ─────────────────────────────────────
+# 日清理每天删 7-8 万行 (12:17 实测 post_store 74,371 / comment_store 10,459), 留下死元组;
+# 而 **autovacuum 的触发线是 `50 + 0.2×活元组`** ≈ 88 万 (4.4M 行的表) → 要一路攒到 ~1.2 GB
+# 才回收。清理收尾顺手跑一次普通 VACUUM 只要几秒到一分钟, 空间立刻可复用。
+#   ⚠️ **绝不 VACUUM FULL** (house 铁律: 它锁全表重写) —— 普通 VACUUM 只拿
+#      SHARE UPDATE EXCLUSIVE, 不挡读写, 要的就是"标记可复用"。
+#   ⚠️ 表名**只能来自这个白名单**: VACUUM 的表名不能参数化, 拼 SQL 就必须白名单校验。
+VACUUM_TABLES = ("post_store", "comment_store")
+
+
+def _dead_tup(c, table: str) -> int:
+    """该表当前死元组数 (读共享内存统计, 零成本); 取不到 → -1。"""
+    try:
+        r = c.execute("SELECT n_dead_tup FROM pg_stat_user_tables WHERE relname=?",
+                      (table,)).fetchone()
+        return int(r[0]) if r else -1
+    except Exception:  # noqa: BLE001
+        return -1
+
+
+def vacuum_corpus(tables: tuple = VACUUM_TABLES, conn=None) -> dict:
+    """普通 `VACUUM (ANALYZE)` 回收语料表死元组 → {表: {"dead_before","dead_after","sec"}}。
+
+    为什么: 见 VACUUM_TABLES 注释 (autovacuum 触发线太高, 日清理后攒着不回收)。
+    - 非 PG (sqlite) → **直接返回 {}**: 本函数的语义只服务生产 PG;
+    - VACUUM **不能在事务块里跑** → 临时打开 autocommit, 用完恢复 (池化连接要还回去);
+    - 任何一张表失败都只打印跳过, **绝不影响清理主流程**。
+    """
+    if not is_pg():
+        return {}
+    c = conn if conn is not None else _conn()
+    # 传进来的 conn 若还是 sqlite (测试/嵌入) → 早退: VACUUM 语法不同, 跑了只会报错。
+    #   注意 db_conn() 现在恒返回 PgConn 包装 (vibedollar_v2/pipeline/db.py), 所以不能用
+    #   type(c).__module__ 判 (那是包装类); 直接判 sqlite3.Connection 最准。
+    if isinstance(c, sqlite3.Connection):
+        if conn is None:
+            c.close()
+        return {}
+    out: dict = {}
+    # ⚠️ VACUUM 不能在事务块里跑 → 必须开 autocommit; 而 PgConn 包装**没有转发 autocommit**
+    #    (2026-09-17 实测踩到: 写 c.autocommit 是给包装对象加了个无用属性, 底层仍会自动 BEGIN
+    #     → "VACUUM cannot run inside a transaction block") → 要改**底层** self._conn。
+    raw = getattr(c, "_conn", None)
+    old = getattr(raw, "autocommit", None)
+    try:
+        if raw is not None:
+            raw.autocommit = True
+        for t in tables:
+            if t not in VACUUM_TABLES:      # 白名单: 表名要拼进 SQL, 不能来自外部
+                continue
+            before = _dead_tup(c, t)
+            t0 = time.time()
+            try:
+                c.execute(f"VACUUM (ANALYZE) {t}")
+                out[t] = {"dead_before": before, "dead_after": _dead_tup(c, t),
+                          "sec": round(time.time() - t0, 1)}
+            except Exception as e:  # noqa: BLE001 — 回收失败不影响主流程
+                print(f"[post_store] VACUUM {t} 跳过 ({str(e)[:60]})")
+                out[t] = None
+    finally:
+        if raw is not None and old is not None:
+            try:
+                raw.autocommit = old
+            except Exception:  # noqa: BLE001
+                pass
+        if conn is None:
+            c.close()
+    return out
+
+
 def _conn():
     conn = db_conn()
     # 2026-08-19: WAL + busy_timeout — 多进程 (mcp-server/v3-backend) 写冲突防护
