@@ -787,7 +787,7 @@ def main() -> int:
                     else:
                         r = prov.fetch_subreddit_posts_roll(p["sub"], days=_w["days"],
                                                             cap=min(raw, budget * PAGE),
-                                                            before=_w["before"])
+                                                            before=_w["before"], split=True)
                     n_new = post_store.upsert_posts(r.get("posts") or [])
                     # B1 (2026-09-17, owner 同意吞吐稿 §4-B1): 顺手把**评论量纲**补上。
                     #   同一份回包本就带 num_comments → 用 estimate_dimensions 的同一套公式
@@ -815,7 +815,7 @@ def main() -> int:
                     else:
                         r = prov.fetch_subreddit_comments_roll(p["sub"], days=_w["days"],
                                                                cap=min(raw, budget * PAGE),
-                                                               before=_w["before"])
+                                                               before=_w["before"], split=True)
                     n_new = post_store.upsert_comments(r.get("comments") or [])
                 # 2026-09-15 修 (P1 帖子通道从未成功过):
                 #   provider 契约是 `{"posts": [...], "raw": len(raw)}` —— **`raw 是 int(条数)`**

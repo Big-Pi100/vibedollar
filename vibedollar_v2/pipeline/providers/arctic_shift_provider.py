@@ -224,7 +224,8 @@ class ArcticShiftProvider(BaseProvider):
 
     def _roll(self, kind: str, subreddit: str, days: int = 7,
               cap: int = 3000, max_pages: int = 200,
-              after: int | None = None, before: int | None = None) -> list[dict]:
+              after: int | None = None, before: int | None = None,
+              split: bool = False) -> list[dict]:
         """滚动拉取核心 (kind: 'posts' / 'comments') — before 游标往前翻。
 
         窗口: after = now - days (或显式水位); 逐页 limit=100 sort=desc,
@@ -236,9 +237,39 @@ class ArcticShiftProvider(BaseProvider):
         往前翻, 而不是从"现在/最新"开始。用途: 取货方已经存了最新 N 行, 缺的是**更老那一段**,
         于是传 before = 自己已存的最老时间 → 一页都不重复 (详见 shallow_pool_sweep.fetch_window)。
         """
+        # ── A3-c (2026-09-17, owner "继续"): 窗对半拆 + 2 线程 ──────────────────
+        # 为什么: 页与页**不能**并行 (下一页游标依赖上一页最老时间), 但**半窗与半窗可以**。
+        #   画像证据: 一次 40 请求的小段里 SSL read 79.15s vs DB execute 2.62s —— 全卡在取货 I/O,
+        #   而"跨 sub 预取"只能重叠每通道第一页 (+30%)。
+        # 语义 (必须**调用方显式**要, 默认 False = 老行为):
+        #   split=False → 从最新往回, ≤cap 行 ("最新 cap 行" 契约; tick 不拆);
+        #   split=True  → [after, up) 拆两个互不依赖的半窗各取一半 → 结果是**整窗内 ≤cap 行**
+        #                 (老半窗取的是窗口中段那批) —— 正是"补更老缺口"要的 (sweep 传 True)。
+        #   ⚠️ 每半窗 cap = cap//2 **不加 1**: 加 1 会让新半窗多翻一页把配额塞满, 老半窗被 [:cap] 截掉。
         import urllib.parse
         now = int(time.time())
         after = after or (now - days * 86400)
+        if split and cap >= 4 and arctic_max_inflight() >= 2:
+            _up = int(before) if before else now
+            if _up - int(after) >= 2 * 86400:
+                _mid = int(after) + (_up - int(after)) // 2
+                _hc = max(1, cap // 2)
+                _hp = max(1, max_pages // 2)
+                from concurrent.futures import ThreadPoolExecutor
+                with ThreadPoolExecutor(max_workers=2) as _ex:
+                    _f1 = _ex.submit(self._roll, kind, subreddit, days, _hc, _hp, _mid, _up, False)
+                    _f2 = _ex.submit(self._roll, kind, subreddit, days, _hc, _hp, int(after), _mid, False)
+                    _rows = (_f1.result() or []) + (_f2.result() or [])
+                _seen: set = set()
+                _uniq: list[dict] = []
+                for _r in _rows:
+                    _k = str(_r.get("id") or _r.get("name") or "")
+                    if _k:
+                        if _k in _seen:
+                            continue
+                        _seen.add(_k)
+                    _uniq.append(_r)
+                return _uniq[:cap]
         q = urllib.parse.quote(subreddit)
         # None = 从最新开始 (老行为); 传值 = 从该上界往前翻 (B2-a)
         before = int(before) if before else None
@@ -279,13 +310,15 @@ class ArcticShiftProvider(BaseProvider):
     def fetch_subreddit_posts_roll(self, subreddit: str, days: int = 7,
                                    cap: int = 3000,
                                    after: int | None = None,
-                                   before: int | None = None) -> dict:
+                                   before: int | None = None,
+                                   split: bool = False) -> dict:
         """v2.2: 帖滚动取货 → upsert_posts 兼容 dict 列表。
 
         返回 {posts: [...], raw: n} — 已滤 [Removed]/[Deleted]/无作者。
         before (2026-09-17, B2-a): 起点上界 —— 取货方传"我已存的最老时间", 只拉更老的缺口。
         """
-        raw = self._roll("posts", subreddit, days=days, cap=cap, after=after, before=before)
+        raw = self._roll("posts", subreddit, days=days, cap=cap, after=after,
+                         before=before, split=split)
         posts = []
         for p in raw:
             title = p.get("title") or ""
@@ -365,14 +398,16 @@ class ArcticShiftProvider(BaseProvider):
     def fetch_subreddit_comments_roll(self, subreddit: str, days: int = 7,
                                       cap: int = 3000,
                                       after: int | None = None,
-                                      before: int | None = None) -> dict:
+                                      before: int | None = None,
+                                      split: bool = False) -> dict:
         """v2.2: 评论滚动取货 → upsert_comments 兼容 dict 列表 (sub 级, 非按帖)。
 
         返回 {comments: [...], raw: n} — 字段: comment_id(id)/body/link_id/
         subreddit/author/permalink/score/created_utc; 已滤 deleted/removed/无作者。
         before (2026-09-17, B2-a): 起点上界 (取货方已存的最老时间) —— 别再重复翻已存前缀。
         """
-        raw = self._roll("comments", subreddit, days=days, cap=cap, after=after, before=before)
+        raw = self._roll("comments", subreddit, days=days, cap=cap, after=after,
+                         before=before, split=split)
         comments = [d for d in (self._comment_to_dict(c) for c in raw) if d is not None]
         return {"comments": comments, "raw": len(raw), "cap": cap, "days": days}
 
