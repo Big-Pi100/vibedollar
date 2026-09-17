@@ -176,7 +176,13 @@ owner 列了 5 条，我逐条核了代码，**结论：全部成立**，其中 
 → **先删锚点腿 = 评论退回"数天一次"**，正是 2026-09-13 那次"评论停更 3 天、线索枯竭"的同一个病。
 **正确顺序**：`pull_sub` 增加评论通道（与帖同节奏）→ 锚点腿与"新鲜度/深度分工"**才**可退役。
 
-### 3.2 评论必须先有供给量纲 `comments_90d`
+### 3.2 评论必须先有供给量纲 `comments_90d` ✅ 量纲列已就位（2026-09-17, P0-3）
+
+> **量纲现在有了**：C2 量体（每 sub 1 次请求，返回的每帖本就带 `num_comments`）一次写出
+> `posts_7d / posts_90d / comments_7d / comments_90d` 四列 —— 零额外请求。
+> ⚠️ **铺满需要一轮 C2**（15.7 万 sub，当前速率 ~700-1000/h → 约 6-9 天）；
+> 在铺满之前，"按量纲定评论目标"（P1-2）对**没量体的 sub** 仍会退化成纯帽。
+
 
 帖的帽是 `min(posts_90d, cap)`（按供给封顶）；评论**没有量纲**时只能退化成**纯帽**（条数口径）
 → 帽本身的分档已经与帖统一（2026-09-16 owner 定调, 见 §0.2），但**空转问题仍在**：
@@ -334,7 +340,8 @@ python -m scripts.shallow_pool_sweep --apply --both [--tier ...]   # 不再有 -
 |---|---|---|---|
 | **P0-1** | `delivered_log` 加 `comment_id` 列（**owner 已定**） | 无 | 低（加列用 `_pg_column_exists` + `_pg_try_ddl`，**绝不裸 `ALTER`**） |
 | **P0-2** | 评论交付保护（`cleanup_comments` 加反连接，走新列） | P0-1 | 低 |
-| **P0-3** | C2 量体顺带写**四个量纲**列：`posts_7d / posts_90d / comments_7d / comments_90d`（一次请求全出，零额外请求，见 §3.3） | 无 | 低 |
+| **P0-3** ✅ 已实现 | C2 量体顺带写**四个量纲**列（`posts_7d / posts_90d / comments_7d / comments_90d`）：`estimate_dimensions()` 一次算完（纯函数，21 断言逆测）；`catalog_mark_fetched` 增 3 个可选参数；DDL 走 `_pg_ensure_schema` 的存在性检查。`sub_catalog.py --verify` **同步改走同一函数**（原先它写 `len(posts)` 原始条数，与 C2 的 90 天外推不一致 → 两条量体路径会给出不同 posts_90d）。
+**一次性成本**：`PENDING` 追加了 `comments_90d < 0` —— 存量已量体但缺评论量纲的行要**再量一遍**（每 sub 仍是那 1 次请求，同一份回包顺手出四列）；实测待回填 **57,105 → 119,701**（a=102,650 / b=10,445 / c=4,908 / d=1,698），按当前 ~1,000/h ≈ **5 天**跑完；之后 `comments_90d >= 0` 即不再 pending | 无 | 低 |
 | **P0-4** ✅ 已实现 | **保留语义 下限 → 上限**（§0.2）：`cleanup_expired` / `cleanup_comments` 改成"超窗 **或** 排名 > N" + `SHALLOW_WINDOW_DAYS` 7 → **30**（连带 tick 冷启动窗 `sub_pull.py:883`、sub 发现窗 `sub_discovery.py:213`；probe 已下线不受影响） | 无 | **中-高**（一次性删 **~2.14M 行 ≈ 3.0 GB**；**已实现、未部署** —— 部署即由当日 `run_daily` 生效） |
 | **P1-1** ✅ 已实现 | 评论 **tick 增量腿**：provider 新增**单页**评论拉取 + `post_store.pull_comments_sub` + `sub_pull` 同轮接续（常量 `COMMENT_TICK_*`，一键回滚 = `COMMENT_TICK_ENABLED=False`）；预算守卫 `compute_tier_intervals(comment_min_iv=…)` 把评论腿算进去 | 无 | 中（请求量 +79%：268 → 480 req/h，仍在 1800 预算内） |
 | **P1-2** | `_target()` 支持"窗口按 tier"：帖/评目标都改成 `min(window_量纲(tier), cap)` | P0-3 | 低 |
@@ -354,8 +361,10 @@ python -m scripts.shallow_pool_sweep --apply --both [--tier ...]   # 不再有 -
 1. **评论时间基准**：存量 11.9 万行 `created_utc` 为空 —— 回填（成本高）还是 `COALESCE` 兜底 + 写明？
 2. **评论是否也按 tier 做增量**（P1-1 的节奏）：跟帖一样 hot ≤1h / warm ≤6h / tail ≤24h，还是评论单独一套更松的节奏？（直接影响请求量）
 3. **备份分层**是否做（§5.3 推荐档）；以及"语料是否接受最多 7 天的已删内容丢失"。
-4. **`comments_90d` 的估值口径**：是否与 `posts_90d` 一样按 100 帖外推（同样有 18,000 式上偏），
-   还是用 `num_comments` 的实际和（不外推，但对触到单页上限的 sub 会低估）。
+4. ~~**`comments_90d` 的估值口径**~~ → ✅ **已定（2026-09-17, P0-3 落地）**：与 `posts_90d`
+   **同一套公式**（窗口内求和 → 触页上限时按 窗口/span 外推；span 下限 0.5 天 → 同样的 18,000 式上偏）。
+   理由：一处口径、一张表里四个量纲可比；且 `estimate_dimensions()` 一并返回 `covered_7d/covered_90d`
+   —— **日后要校准"外推 vs 实测"有依据**（不外推会低估触页上限的 sub）。
 5. **是否新增"非 deep 只补 7 天"这条 policy**（§3.3）：它能显著省请求，但**不是 bug 修复**——
    现状（P1/P2 用 90 天窗）是**与 `posts_90d` 量纲配套的正确实现**；要改就得同时有 `posts_7d` 量纲
    （体检可零成本产出），并且要接受"非 deep 的语料深度从 90 天降到 7 天"。

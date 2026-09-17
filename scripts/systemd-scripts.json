@@ -28,13 +28,13 @@
   {
    "live": "/opt/vibedollar/scripts/sub_catalog.py",
    "repo": "scripts/sub_catalog.py",
-   "md5": "7576b98997d6a0e695dd067a2a831a16",
+   "md5": "ed90a2678822f5254213d2080e6485c4",
    "in_repo": true
   },
   {
    "live": "/opt/vibedollar/scripts/backfill_sub_catalog.py",
    "repo": "scripts/backfill_sub_catalog.py",
-   "md5": "3f6152bf9056bf17cbff6003172f46a7",
+   "md5": "f6e233e9467543c506dce16a5c3d8139",
    "in_repo": true
   },
   {

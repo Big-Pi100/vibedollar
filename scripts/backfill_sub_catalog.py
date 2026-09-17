@@ -46,7 +46,12 @@ BUCKETS = {
 BUCKET_ORDER = ["a", "b", "c", "d"]
 
 # 待回填 = 未试拉过 或 体量为空/哨兵值(-1)
-PENDING = ("(fetched IS NULL OR fetched = 0 OR posts_90d IS NULL OR posts_90d < 0)")
+# 2026-09-17 (P0-3): **追加 comments_90d < 0** —— 存量里已经量过体的行 (posts_90d >= 0)
+#   当时没有评论量纲列 (新列默认 -1), 不重跑一次它们**永远是 -1** → P1-2"评论目标按量纲"
+#   对这批 sub 用不上。代价 = 一次性再量一遍 (每 sub 仍是那 1 次请求, 同一份回包顺手出四列),
+#   实测约 5 万级请求 → 按当前速率 ~2 天; 之后 comments_90d >= 0 → 不再 pending。
+PENDING = ("(fetched IS NULL OR fetched = 0 OR posts_90d IS NULL OR posts_90d < 0 "
+           " OR comments_90d IS NULL OR comments_90d < 0)")
 # 2026-09-13 (owner 定调 ①): 纳入 num_posts<0 (未知) 的行 —— 写穿登记
 # (post_store.catalog_ensure) 插入的新行正是 num_posts=-1, 而原谓词 num_posts>=50
 # 会把它们全挡掉 → 在用 sub 的体量永远补不上 (注册了却等于没注册)。
@@ -97,20 +102,65 @@ def select_targets(bucket: str, limit: int) -> list[dict]:
         c.close()
 
 
+def estimate_dimensions(posts: list[dict], days: int, now_utc: int,
+                        page: int = 100) -> dict:
+    """**一次请求出四个量纲** (P0-3, 2026-09-17 owner "直接做 P0-3")。
+
+    为什么零成本: C2 那一次 fetch_subreddit_posts(limit<=100, days=90) 返回的每帖
+    本来就带 num_comments (provider 已映射为 comments_count) —— 求和即得评论量纲,
+    **不需要任何额外请求**。
+
+    口径 (与既有 estimate_90d **同一套公式**, 只是对 4 个窗口各算一遍):
+      · span = (窗口内最新 - 窗口内最老)/86400, **下限 0.5 天**
+        —— 这条下限就是"18,000 天花板"的来源: 100 帖挤在 <=12 小时内 → x180。
+      · **窗口内已取全** → 直接取实际计数, 不外推。判定 = 样本没触页上限, 或
+        样本里还有**比该窗更老**的帖 (说明该窗的内容全在样本里了)。
+      · 否则 est = round(count x 窗口天数 / span), 且不小于 count。
+      · comments_* = 窗口内各帖 comments_count 之和, 按**同一比例**外推。
+        ⚠️ 口径是"**这 100 帖带来的评论量**"的窗口外推, 不是"该 sub 的全部评论"
+        (doc §7 未决第 4 条: 不外推会低估触页上限的 sub, 外推则有 18,000 式上偏;
+         这里选"与 posts 同一套公式"的一致性 —— 并把 covered_* 一并返回, 便于日后校准)。
+
+    返回 {posts_7d, posts_90d, comments_7d, comments_90d, truncated, span_days,
+          covered_7d, covered_90d}
+    """
+    cu = [(int(p.get("created_utc") or 0), int(p.get("comments_count") or 0))
+          for p in posts]
+    oldest_all = min((t for t, _ in cu), default=0)
+    truncated = len(posts) >= page
+
+    def _dim(window_days: int):
+        lo_w = now_utc - window_days * 86400
+        sel = [(t, nc) for t, nc in cu if t >= lo_w]
+        if not sel:
+            return 0, 0, 0.0, True
+        ts = [t for t, _ in sel]
+        newest, oldest = max(ts), max(min(ts), lo_w)
+        span = max((newest - oldest) / 86400.0, 0.5)
+        # 该窗内容是否已全部落入样本: 没触页上限, 或样本里有更老的帖
+        covered = (not truncated) or (oldest_all <= lo_w) or span >= window_days
+        k = 1.0 if covered else (window_days / span)
+        n_posts = len(sel)
+        n_comments = sum(nc for _, nc in sel)
+        return (max(int(round(n_posts * k)), n_posts),
+                max(int(round(n_comments * k)), n_comments), span, covered)
+
+    p7, c7, _s7, cov7 = _dim(7)
+    p90, c90, s90, cov90 = _dim(days)
+    return {"posts_7d": p7, "posts_90d": p90,
+            "comments_7d": c7, "comments_90d": c90,
+            "truncated": truncated, "span_days": round(s90, 2),
+            "covered_7d": cov7, "covered_90d": cov90}
+
+
 def estimate_90d(posts: list[dict], days: int, now_utc: int) -> tuple[int, bool]:
-    """(估算 90 天帖量, 是否被单页截断)。见模块 docstring 设计要点 2。"""
-    lo = now_utc - days * 86400
-    in_win = [int(p.get("created_utc") or 0) for p in posts
-              if int(p.get("created_utc") or 0) >= lo]
-    n = len(in_win)
-    if len(posts) < 100:            # 未触到单页上限 → 窗口内已取全
-        return n, False
-    if not in_win:
-        return 0, True
-    newest, oldest = max(in_win), max(min(in_win), lo)
-    span_days = max((newest - oldest) / 86400.0, 0.5)
-    est = n if span_days >= days else int(round(n * (days / span_days)))
-    return max(est, n), True
+    """(估算 90 天帖量, 是否被单页截断) —— 见模块 docstring 设计要点 2。
+
+    2026-09-17 (P0-3): 保留这个**签名与返回值不变**的薄壳 (sub_catalog.py 等调用方
+    仍在用), 内部走 estimate_dimensions —— 四个量纲一次算完, 两条路径口径不会漂移。
+    """
+    d = estimate_dimensions(posts, days, now_utc)
+    return d["posts_90d"], d["truncated"]
 
 
 def register_in_pool(sub: str, interval: int) -> None:
@@ -198,11 +248,16 @@ def main() -> int:
         if posts is None:
             failed += 1
         else:
-            est, truncated = estimate_90d(posts, args.days, now_utc)
+            # 2026-09-17 (P0-3): 一次请求出**四个量纲** (帖/评 x 7/90 天) —— 零额外请求
+            dims = estimate_dimensions(posts, args.days, now_utc)
+            est, truncated = dims["posts_90d"], dims["truncated"]
             if args.posts_cap > 0 and posts:
                 stored += post_store.upsert_posts(posts)
             try:
-                post_store.catalog_mark_fetched(sub, est)
+                post_store.catalog_mark_fetched(
+                    sub, est, posts_7d=dims["posts_7d"],
+                    comments_7d=dims["comments_7d"],
+                    comments_90d=dims["comments_90d"])
                 measured += 1
             except Exception as e:  # noqa: BLE001
                 failed += 1
@@ -217,7 +272,9 @@ def main() -> int:
             if not args.json and (i % 25 == 0 or i == len(targets)):
                 rate = done / max(time.time() - t0, 1) * 3600
                 print(f"  [{i}/{len(targets)}] {sub}: 帖 {len(posts)} 入库, "
-                      f"体量≈{est}{'(截断外推)' if truncated else ''}, "
+                      f"体量≈{est}帖/{dims['comments_90d']}评"
+                      f"(7天 {dims['posts_7d']}帖/{dims['comments_7d']}评)"
+                      f"{'(截断外推)' if truncated else ''}, "
                       f"速率 {rate:.0f}/小时")
         time.sleep(max(args.min_interval, 0))
         # 预算闸口: 请求数到顶就停（下一批由下一次调用继续）

@@ -405,9 +405,16 @@ def verify(limit: int = 200) -> int:
     for (name,) in rows:
         try:
             posts = prov.fetch_subreddit_posts(name, limit=100, days=90)
-            cnt = len(posts or [])
-            post_store.catalog_mark_fetched(name, cnt)
-            print(f"  ✅ r/{name}: 90d 抽样 {cnt} 帖")
+            # 2026-09-17 (P0-3): 与 C2 **同一套口径** —— 走 estimate_dimensions 一次出
+            # 四个量纲 (原先这里写 len(posts) 原始条数, 与 C2 的 90 天外推不一致 →
+            # 两条量体路径给出不同 posts_90d, 会让 P1/P2 目标在两条路径间跳变)。
+            from scripts.backfill_sub_catalog import estimate_dimensions
+            _dims = estimate_dimensions(posts or [], 90, int(time.time()))
+            post_store.catalog_mark_fetched(
+                name, _dims["posts_90d"], posts_7d=_dims["posts_7d"],
+                comments_7d=_dims["comments_7d"], comments_90d=_dims["comments_90d"])
+            print(f"  ✅ r/{name}: 90d 抽样 {len(posts or [])} 帖 → "
+                  f"量纲 {_dims['posts_90d']}帖/{_dims['comments_90d']}评")
             n += 1
         except Exception as e:  # noqa: BLE001
             post_store.catalog_mark_fetched(name, -2)

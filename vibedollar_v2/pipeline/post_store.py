@@ -195,7 +195,14 @@ def _pg_ensure_schema(c) -> bool:
             ("rule_flags", "TEXT DEFAULT ''"),          # 命中 code, 逗号分隔
             ("rule_evidence", "TEXT DEFAULT ''"),       # JSON: code → 原文片段
             ("rules_analysis_source", "TEXT DEFAULT ''"),
-            ("rules_analyzed_at", "TIMESTAMPTZ")):
+            ("rules_analyzed_at", "TIMESTAMPTZ"),
+            # 2026-09-17 (P0-3): 量体**一次出四个量纲** (C2 那一次请求本来就带
+            # num_comments) —— -1 = 未量体 (与 posts_90d 的哨兵值同口径)。
+            # posts_7d / posts_90d 是"帖", comments_7d / comments_90d 是"评论"
+            # (窗口内这 100 帖带来的评论量的窗口外推, 见 backfill_sub_catalog.estimate_dimensions)。
+            ("posts_7d", "INTEGER DEFAULT -1"),
+            ("comments_7d", "INTEGER DEFAULT -1"),
+            ("comments_90d", "INTEGER DEFAULT -1")):
         if not _pg_column_exists(c, "sub_catalog", _col):
             ok &= _pg_try_ddl(c, "ALTER TABLE sub_catalog ADD COLUMN IF NOT EXISTS "
                                  f"{_col} {_ddl}", f"sub_catalog.{_col}")
@@ -1116,17 +1123,30 @@ def catalog_search(terms: list[str], limit: int = 15) -> list[dict]:
         c.close()
 
 
-def catalog_mark_fetched(name: str, posts_90d: int) -> None:
-    """试拉验证回填 (sub_catalog.py --verify — fetched/posts_90d)。
+def catalog_mark_fetched(name: str, posts_90d: int, *,
+                         posts_7d: int | None = None,
+                         comments_7d: int | None = None,
+                         comments_90d: int | None = None) -> None:
+    """试拉验证回填 (sub_catalog.py --verify / C2 — fetched/posts_90d + P0-3 三量纲)。
 
-    2026-09-12: 顺带更新 `updated_at` —— 巡检要靠它判"体检是否还在推进"
+    2026-09-12: 顺带更新 updated_at —— 巡检要靠它判"体检是否还在推进"
     (原先只写 fetched/posts_90d, updated_at 恒停在 09-09, 停滞判据没有依据)。
+    2026-09-17 (P0-3): 增加 posts_7d / comments_7d / comments_90d (可选关键字参数)。
+      后两个是**评论量纲**, 由同一次请求的每帖 num_comments 求和外推 —— 零额外请求。
+      不传 = 不写那几列 (老调用方行为不变)。
     """
+    sets = ["fetched=1", "posts_90d=?", "updated_at=?"]
+    args: list = [int(posts_90d), time.strftime("%Y-%m-%d %H:%M:%S")]
+    for _col, _val in (("posts_7d", posts_7d), ("comments_7d", comments_7d),
+                       ("comments_90d", comments_90d)):
+        if _val is not None:
+            sets.append(f"{_col}=?")
+            args.append(int(_val))
+    args.append(name)
     c = _conn()
     try:
-        c.execute("UPDATE sub_catalog SET fetched=1, posts_90d=?, updated_at=? "
-                  "WHERE display_name=?",
-                  (int(posts_90d), time.strftime("%Y-%m-%d %H:%M:%S"), name))
+        c.execute(f"UPDATE sub_catalog SET {', '.join(sets)} WHERE display_name=?",
+                  tuple(args))
         c.commit()
     finally:
         c.close()

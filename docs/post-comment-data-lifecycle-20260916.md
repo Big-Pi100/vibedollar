@@ -49,7 +49,8 @@
 1. 对每个 `fetched=0 / posts_90d<0` 的目录行**发 1 次请求**
    （`fetch_subreddit_posts(sub, limit=100, days=90)`，取最近 100 帖；顺手入库由 `--posts-cap` 控制）；
 2. 估算 90 天帖量（见下表）；
-3. **只写 3 个字段**：`fetched=1`、`posts_90d=<估值>`、`updated_at=now`（`catalog_mark_fetched`）。
+3. **只写 5 个字段**（2026-09-17 P0-3 起）：`fetched=1`、`posts_90d=<估值>`、`updated_at=now`
+   **+ `posts_7d` / `comments_7d` / `comments_90d`（评论量纲，同一次请求零成本得出）**。
 
 **它不检查任何健康指标** —— 不判 sub 是否活着 / 被封 / 违规 / 内容质量 / 上游是否正常。
 订阅数与总帖数 `subscribers` / `num_posts` 是 **C6 枚举**（`subreddits/search`）写的，
