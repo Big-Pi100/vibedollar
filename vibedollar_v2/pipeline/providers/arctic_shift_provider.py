@@ -206,19 +206,24 @@ class ArcticShiftProvider(BaseProvider):
 
     def _roll(self, kind: str, subreddit: str, days: int = 7,
               cap: int = 3000, max_pages: int = 200,
-              after: int | None = None) -> list[dict]:
+              after: int | None = None, before: int | None = None) -> list[dict]:
         """滚动拉取核心 (kind: 'posts' / 'comments') — before 游标往前翻。
 
         窗口: after = now - days (或显式水位); 逐页 limit=100 sort=desc,
         每页取本页最老 created_utc - 1 作下页 before; 到窗口边界/拉空/cap 停。
         429/连续失败: 停 (返回已拉; 上层记录游标可续)。
         返回原始行 (未过滤) — 调用方按 kind 过滤/映射。
+
+        2026-09-17 (B2-a, ownner "开始"): 新增 **before 起点** —— 传了就从这个上界开始
+        往前翻, 而不是从"现在/最新"开始。用途: 取货方已经存了最新 N 行, 缺的是**更老那一段**,
+        于是传 before = 自己已存的最老时间 → 一页都不重复 (详见 shallow_pool_sweep.fetch_window)。
         """
         import urllib.parse
         now = int(time.time())
         after = after or (now - days * 86400)
         q = urllib.parse.quote(subreddit)
-        before = None
+        # None = 从最新开始 (老行为); 传值 = 从该上界往前翻 (B2-a)
+        before = int(before) if before else None
         out: list[dict] = []
         stall = 0
         for page in range(max_pages):
@@ -255,12 +260,14 @@ class ArcticShiftProvider(BaseProvider):
 
     def fetch_subreddit_posts_roll(self, subreddit: str, days: int = 7,
                                    cap: int = 3000,
-                                   after: int | None = None) -> dict:
+                                   after: int | None = None,
+                                   before: int | None = None) -> dict:
         """v2.2: 帖滚动取货 → upsert_posts 兼容 dict 列表。
 
         返回 {posts: [...], raw: n} — 已滤 [Removed]/[Deleted]/无作者。
+        before (2026-09-17, B2-a): 起点上界 —— 取货方传"我已存的最老时间", 只拉更老的缺口。
         """
-        raw = self._roll("posts", subreddit, days=days, cap=cap, after=after)
+        raw = self._roll("posts", subreddit, days=days, cap=cap, after=after, before=before)
         posts = []
         for p in raw:
             title = p.get("title") or ""
@@ -339,13 +346,15 @@ class ArcticShiftProvider(BaseProvider):
 
     def fetch_subreddit_comments_roll(self, subreddit: str, days: int = 7,
                                       cap: int = 3000,
-                                      after: int | None = None) -> dict:
+                                      after: int | None = None,
+                                      before: int | None = None) -> dict:
         """v2.2: 评论滚动取货 → upsert_comments 兼容 dict 列表 (sub 级, 非按帖)。
 
         返回 {comments: [...], raw: n} — 字段: comment_id(id)/body/link_id/
         subreddit/author/permalink/score/created_utc; 已滤 deleted/removed/无作者。
+        before (2026-09-17, B2-a): 起点上界 (取货方已存的最老时间) —— 别再重复翻已存前缀。
         """
-        raw = self._roll("comments", subreddit, days=days, cap=cap, after=after)
+        raw = self._roll("comments", subreddit, days=days, cap=cap, after=after, before=before)
         comments = [d for d in (self._comment_to_dict(c) for c in raw) if d is not None]
         return {"comments": comments, "raw": len(raw), "cap": cap, "days": days}
 

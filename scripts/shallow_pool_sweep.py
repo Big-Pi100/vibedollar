@@ -192,6 +192,30 @@ def _target(subscribers: int, posts_90d: int, small_cap: int,
     return min(p, _band_cap(subscribers, small_cap))
 
 
+def fetch_window(oldest_stored: int, now_ts: int, days: int) -> dict:
+    """B2-a: 该 sub 还缺的那段取货窗 → {"mode","before","days"} (纯函数, 可单测)。
+
+    背景 (2026-09-17 实测, owner "开始"): 原实现对帖是"从最新往回翻 deficit 行" —— 而缺的
+    恰恰是**更老**的, 于是历史 5,380 次帖取货里 **91% 的行是重复的、41% 的取货入库 0 行**;
+    评论侧把 `raw = have + 缺口` 刻意翻过已存前缀, 也白拉 54% 的行。
+    现在改成传 `before = 自己已存的最老时间`, **只拉更老那一段** → 一页都不重复。
+
+    三种模式:
+      · "newest"  —— 没有存量/不知道 (<=0) → 按老行为从最新拉 (days 原样);
+      · "covered" —— 已存最老 <= 窗口下界 → **整窗都有**, 缺口是"供给不足"(C2 外推高估),
+                     再拉只会重复 → 调用方**直接跳过** (这就是那 41% 零入库请求的来源);
+      · "older"   —— 拉 [窗口下界, 已存最老) 这一段, days 收到实际跨度。
+    """
+    win_start = int(now_ts) - int(days) * 86400
+    o = int(oldest_stored or 0)
+    if o <= 0:
+        return {"mode": "newest", "before": None, "days": int(days)}
+    if o <= win_start:
+        return {"mode": "covered", "before": None, "days": int(days)}
+    span = -(-(o - win_start) // 86400)          # ceil 除法 (不引 math)
+    return {"mode": "older", "before": o, "days": max(1, min(int(days), span))}
+
+
 def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
          limit: int = 0,
          comments: bool = False, comment_cap: int = 0, days: int = 90) -> list[dict]:
@@ -210,8 +234,15 @@ def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
     # 这里**必须** lower() 归并: 同一个 sub 的两种写法是同一份货, 不归并会把
     # 已有语料当成"缺"→ 重复取货。sub_catalog.display_name 同样是原始名
     # (catalog 来源既有上游驼峰也有用户输入的小写)。
-    have = {str(r[0]).lower(): int(r[1]) for r in conn.execute(
-        "SELECT sub, COUNT(1) FROM post_store GROUP BY sub").fetchall()}
+    # B2-a (2026-09-17): 顺带取**已存最老帖时间** —— 取货时用它当 before, 只拉更老那段缺口。
+    #   (原实现对帖是"从最新往回翻 deficit 行", 缺的却在更老一侧 → 91% 重复 / 41% 零入库。)
+    have: dict[str, int] = {}
+    have_oldest: dict[str, int] = {}
+    for _r in conn.execute('SELECT sub, COUNT(1), MIN(created_utc) FROM post_store '
+                           'GROUP BY sub').fetchall():
+        _k = str(_r[0]).lower()
+        have[_k] = int(_r[1] or 0)
+        have_oldest[_k] = int(_r[2] or 0)
     have_c = {}
     if comments:
         try:
@@ -319,6 +350,8 @@ def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
         p_req = min(SUB_REQ_CAP, (p_def + PAGE - 1) // PAGE) if p_def else 0
         out.append({"sub": sub, "tier": t, "subscribers": int(subs_n or 0),
                     "dim_window": wd, "posts_90d": int(p90), "posts_7d": int(p7),
+                    "post_oldest": int(have_oldest.get(key) or 0),
+                    "comment_oldest": int(oldest_utc.get(key) or 0),
                     "target": tgt, "have": cur,
                     "deficit": p_def, "requests": p_req,
                     "comments_90d": int(c90), "comments_7d": int(c7),
@@ -649,6 +682,8 @@ def main() -> int:
     done = 0
     new_total = 0          # 本轮**入库总条数** (观测: 巡检看"取货在跑但零入库"那种空转)
     dims_filled = 0        # 本轮顺手补上的**评论量纲**行数 (B1 观测: 少了它就看不出回写有没有生效)
+    gap_skipped = 0        # B2-a 观测: "整窗已覆盖"的缺口被跳过的次数 (省下的就是原来白烧的请求)
+    _now = int(time.time())
     for p in pl:
         if used >= a.max_requests:
             break
@@ -666,6 +701,25 @@ def main() -> int:
                 raw = int(p.get("comment_raw") or p.get("comment_deficit") or 0)
             if raw <= 0:
                 continue
+            # B2-a (2026-09-17, owner "开始"): 只拉"更老那段缺口" (before = 自己已存的最老时间);
+            #   整窗已覆盖 → **跳过** —— 缺口是"供给不足"(C2 外推高估), 再拉只会 100% 重复。
+            #   必须放在算 budget **之前**: 老代码把"缺口"算成"翻过已存前缀的行数"
+            #   (评论 c_raw = have + 缺口 → 实测 have=2953/缺 47 却要 31 页), 页数就是白烧的请求。
+            #   deep 评论的"深度口径"要覆盖整窗, 不走这条 (它的退役是 P2-2)。
+            _is_deep_c = (kind == "comments" and p.get("comment_mode") == "depth")
+            _oldest = (int(p.get("post_oldest") or 0) if kind == "posts"
+                       else int(p.get("comment_oldest") or 0))
+            if _is_deep_c:
+                _w = {"mode": "newest", "before": None, "days": days_eff}
+            else:
+                _w = fetch_window(_oldest, _now, days_eff)
+            if _w["mode"] == "covered":
+                gap_skipped += 1
+                continue
+            if kind == "comments" and _w["mode"] == "older":
+                # 有 before 之后只需缺口那么多行 —— "翻过前缀"是没有 before 时的将就做法
+                raw = min(raw, max(0, int(p.get("comment_deficit") or 0)))
+                need = max(1, -(-raw // PAGE)) if raw else 0
             # 深池评论按原始行翻页 → 每 sub 请求上限用 DEEP_COMMENT_PAGES
             # (原用 max_req_per_sub 会把深挖切成 3 页, 永远翻不过已存前缀)
             _per_sub = (DEEP_COMMENT_PAGES if p.get("comment_mode") == "depth"
@@ -676,8 +730,9 @@ def main() -> int:
             t0 = time.time()
             try:
                 if kind == "posts":
-                    r = prov.fetch_subreddit_posts_roll(p["sub"], days=days_eff,
-                                                        cap=min(raw, budget * PAGE))
+                    r = prov.fetch_subreddit_posts_roll(p["sub"], days=_w["days"],
+                                                        cap=min(raw, budget * PAGE),
+                                                        before=_w["before"])
                     n_new = post_store.upsert_posts(r.get("posts") or [])
                     # B1 (2026-09-17, owner 同意吞吐稿 §4-B1): 顺手把**评论量纲**补上。
                     #   同一份回包本就带 num_comments → 用 estimate_dimensions 的同一套公式
@@ -700,8 +755,9 @@ def main() -> int:
                     except Exception:  # noqa: BLE001 — 补量纲失败绝不影响取货
                         pass
                 else:
-                    r = prov.fetch_subreddit_comments_roll(p["sub"], days=days_eff,
-                                                           cap=min(raw, budget * PAGE))
+                    r = prov.fetch_subreddit_comments_roll(p["sub"], days=_w["days"],
+                                                           cap=min(raw, budget * PAGE),
+                                                           before=_w["before"])
                     n_new = post_store.upsert_comments(r.get("comments") or [])
                 # 2026-09-15 修 (P1 帖子通道从未成功过):
                 #   provider 契约是 `{"posts": [...], "raw": len(raw)}` —— **`raw 是 int(条数)`**
@@ -746,8 +802,10 @@ def main() -> int:
             cstate["at"] = time.strftime("%Y-%m-%d %H:%M:%S")
             _save_sweep()
     summary["dims_filled"] = dims_filled
+    summary["gap_skipped"] = gap_skipped
     print(f"[P] 完成 sub={done} 请求≈{used} (上限 {a.max_requests}); "
-          f"重跑可继续 (缺口即游标); 顺手补评论量纲 {dims_filled} 行")
+          f"重跑可继续 (缺口即游标); 顺手补评论量纲 {dims_filled} 行"
+          + (f"; 跳过 {gap_skipped} 个\"整窗已覆盖\"的缺口 (B2-a 省下的请求)" if gap_skipped else ""))
     if a.sweep_round:
         _finished = sweep_done(cstate, plan_keys)
         _rounds = int(cstate.get("rounds") or 0)
