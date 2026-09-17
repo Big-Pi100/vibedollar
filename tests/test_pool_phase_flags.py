@@ -258,6 +258,20 @@ print("== A3. 在途数可配置 (ARCTIC_MAX_INFLIGHT) ==")
 #   scripts/ops/inspect.py 会**遮蔽标准库 inspect** → provider 的 dataclass import 直接炸。
 check("A3f 看守里 export 了它 (生产 = 2)", "export ARCTIC_MAX_INFLIGHT=${ARCTIC_MAX_INFLIGHT:-2}" in SRC)
 
+print("== U10-U13. 语料进度/量纲/广度 (owner \"补\") ==")
+from scripts.ops.ops_check import corpus_progress_alerts as _cp  # noqa: E402
+_lv, _tx = _cp(36000, 20000, 700)
+check("U10 计划内覆盖 55%% → 不报, 文本带三个数 (%s | %s)" % (_lv, _tx[:60]),
+      _lv == "" and "20000/36000" in _tx and "700 sub" in _tx)
+check("U11 计划内覆盖 5%% (即 >90%% 未覆盖) → 🟡", _cp(36000, 1800, 700)[0] == "🟡")
+check("U12 评论语料 0 个 sub → 🔴 (取货面断了)", _cp(36000, 18000, 0)[0] == "🔴")
+check("U12b 计划为 0 (还没量体) → 不误报", _cp(0, 0, 700)[0] == "")
+check("U13 静态: ops_check 采集待补/ETA/B1/B2-a, inspect 渲染进度与量纲",
+      '_pool["c2_pending"]' in _OC and '_pool["c2_eta_days"]' in _OC
+      and '_pool["b1_filled"]' in _OC and '_pool["b2a_skipped"]' in _OC
+      and "- 进度: C2 待补" in _IN and "- 量纲: 计划内覆盖" in _IN
+      and "省请求 (B1/B2-a" in _IN)
+
 check("U9 节奏档位显示真实 --min-interval (从看守日志解析, 不写死 1.0s)",
       "取货节奏" in _OC and "rate_iv" in _OC and "1.0s)" not in _IN)
 

@@ -488,6 +488,16 @@ def main():
                             (" (%.2f%%)" % (_rt * 100)) if _rt is not None else "",
                             pool.get("rate_step", 0),
                             (" (--min-interval %ss)" % _iv) if _iv else ""))
+            if pool.get("c2_pending") is not None:
+                L.append("- 进度: C2 待补 %s 行 (近 1h 体检 %s) ≈ %s 天 | 计划 %s sub"
+                         % (pool.get("c2_pending"), pool.get("catalog_fetched_1h"),
+                            pool.get("c2_eta_days"), pool.get("plan_subs")))
+                L.append("- 量纲: 计划内覆盖 %s/%s | 全表 %s 行 | 评论语料 %s sub"
+                         % (pool.get("dims_covered_plan"), pool.get("plan_subs"),
+                            pool.get("dims_covered_all"), pool.get("comment_subs")))
+                if pool.get("b1_filled") or pool.get("b2a_skipped"):
+                    L.append("- 省请求 (B1/B2-a, 上轮): 顺带回写量纲 %s 行 | 跳过 %s 个已覆盖缺口"
+                             % (pool.get("b1_filled"), pool.get("b2a_skipped")))
             _ing = pool.get("ingest") or {}
             _parts = []
             for _tg in ("P1", "P2"):

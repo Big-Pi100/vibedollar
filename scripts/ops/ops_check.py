@@ -26,6 +26,29 @@ STAGE_CURSOR_TAG = {4: "P1", 5: "P2"}
 CURSOR_STALL_MIN = {"P1": 45, "P2": 150}
 
 
+def corpus_progress_alerts(dims_plan: int, dims_covered: int, comment_subs: int):
+    """语料进度判级 (纯函数, 可单测) → (级别, 文本)。
+
+    2026-09-17 (owner "补"): 报告要能直接回答"数据健康 + 离跑完全目录还有多远", 所以补两条:
+      · **评论量纲覆盖**: 计划内 (posts_90d>=1) 的行里有多少已经有了 comments_90d。
+        这是 P1-2 的评论目标能否按量纲走、B1 顺带回写有没有生效的**唯一口径**。
+        计划内 >90% 未覆盖 → 🟡 (还在铺, 属信息; 真降不下来才是问题)。
+      · **评论语料广度**: comment_store 覆盖了多少 sub —— 0 才是故障 (🔴)。
+        其余只渲染不报警: 它就是要好多天才铺开的量 (37k sub), 天天 🟡 会让人无视告警。
+    """
+    dims_plan = int(dims_plan or 0)
+    dims_covered = int(dims_covered or 0)
+    comment_subs = int(comment_subs or 0)
+    _pct = (dims_covered * 100.0 / dims_plan) if dims_plan else 0.0
+    txt = ("量纲覆盖: 计划内 %s/%s (%.1f%%) | 评论语料 %s sub"
+           % (dims_covered, dims_plan, _pct, comment_subs))
+    if comment_subs == 0:
+        return "🔴", "评论语料 0 个 sub (取货面断了?) | " + txt
+    if dims_plan and _pct < 10.0:
+        return "🟡", txt + " (计划内 >90% 还没量到评论量纲)"
+    return "", txt
+
+
 def upstream_error_level(req: int, e429: int, e422: int):
     """上游错误率判级 (纯函数, 可单测) → (级别, 文本); 级别 "" = 不报。
 
@@ -1018,6 +1041,33 @@ try:
                                      if _total else 0.0)
         _pool["catalog_fetched_1h"] = _last_h
         _pool["catalog_last_ts"] = _last_ts
+        # 2026-09-17 (owner "补"): 进度/量纲/广度/待补 —— 一眼看出"离跑完多远"
+        _r2 = _c11.execute(
+            "SELECT count(1) FILTER (WHERE COALESCE(posts_90d,-1) >= 1), "
+            "       count(1) FILTER (WHERE COALESCE(posts_90d,-1) >= 1 "
+            "                          AND COALESCE(comments_90d,-1) >= 0), "
+            "       count(1) FILTER (WHERE COALESCE(comments_90d,-1) >= 0), "
+            "       (SELECT count(DISTINCT lower(sub)) FROM comment_store), "
+            "       count(1) FILTER (WHERE over18=0 AND (num_posts>=50 OR num_posts<0) "
+            "            AND (COALESCE(fetched,0)=0 OR posts_90d IS NULL OR posts_90d<0 "
+            "                 OR comments_90d IS NULL OR comments_90d<0)) "
+            "FROM sub_catalog").fetchone()
+        _pool["plan_subs"] = int(_r2[0] or 0)
+        _pool["dims_covered_plan"] = int(_r2[1] or 0)
+        _pool["dims_covered_all"] = int(_r2[2] or 0)
+        _pool["comment_subs"] = int(_r2[3] or 0)
+        _pool["c2_pending"] = int(_r2[4] or 0)
+        _rate1h = max(1, int(_last_h or 0))
+        _pool["c2_eta_days"] = round(_pool["c2_pending"] / float(_rate1h) / 24.0, 1)
+        _lv3, _msg3 = corpus_progress_alerts(_pool["plan_subs"],
+                                             _pool["dims_covered_plan"],
+                                             _pool["comment_subs"])
+        if _lv3 == "🔴":
+            _pool["status"] = "🔴"
+            _pool["alert"] = (str(_pool.get("alert", "")) + " | " + _msg3).strip(" |")
+        elif _lv3 == "🟡" and _pool.get("status") != "🔴":
+            _pool["status"] = "🟡"
+            _pool["alert"] = (str(_pool.get("alert", "")) + " | " + _msg3).strip(" |")
         # 停滞判定: 还有剩余 + 近 2 小时零进展 → 🔴
         _stale_min = -1
         try:
@@ -1208,6 +1258,11 @@ try:
         #   取**最后一条**, 这样报告显示的是真实在跑的档位 (A2 后最快档是 0.5s)。
         #   为什么从日志读而不是读脚本: 不想为了一个显示值再重启一次接力。
         _ivs = re.findall(r"取货节奏[^:]*: --min-interval ([0-9.]+)s", _txt)
+        # B1/B2-a 的效果数 (取自接力日志尾部; 都是"上轮"的值)
+        _b1 = re.findall(r"补量纲 (\d+)", _txt)
+        _b2 = re.findall(r"跳过 (\d+) 个[^\n]*缺口", _txt)
+        _pool["b1_filled"] = int(_b1[-1]) if _b1 else 0
+        _pool["b2a_skipped"] = int(_b2[-1]) if _b2 else 0
         _pool["rate_iv"] = _ivs[-1] if _ivs else ""
         _lv, _msg = upstream_error_level(_up_req, _up_429, _up_422)
         if _lv == "🔴":
