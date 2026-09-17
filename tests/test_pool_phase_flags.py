@@ -252,6 +252,12 @@ check("U7 ops_check 采集 upstream/rate_step/rate_iv, inspect 渲染出来 (否
       and "上游错误" in _IN and "取货节奏第" in _IN)
 check("U8 ★inspect 不再把该段告警**硬编码成 🔴** (2026-09-17 owner 指出: 与异常汇总的 🟡 矛盾)",
       "- 🔴 {pool.get('alert')}" not in _IN and '- %s %s" % (pool.get("status")' in _IN)
+print("== A3. 在途数可配置 (ARCTIC_MAX_INFLIGHT) ==")
+# 函数级断言在 tests/test_arctic_inflight.py —— **不能在这个文件里 import provider**:
+#   本文件先 import 了 scripts.ops.ops_check, 它把自己目录插进 sys.path[0] →
+#   scripts/ops/inspect.py 会**遮蔽标准库 inspect** → provider 的 dataclass import 直接炸。
+check("A3f 看守里 export 了它 (生产 = 2)", "export ARCTIC_MAX_INFLIGHT=${ARCTIC_MAX_INFLIGHT:-2}" in SRC)
+
 check("U9 节奏档位显示真实 --min-interval (从看守日志解析, 不写死 1.0s)",
       "取货节奏" in _OC and "rate_iv" in _OC and "1.0s)" not in _IN)
 

@@ -53,6 +53,11 @@ P2_MAX_ROUNDS=${P2_MAX_ROUNDS:-24}
 # 阶段1 的**尾巴切片**: 每循环最多几批 C2 去量"不在用"的目录行 (0 = 关)。
 #   为什么: 在用门控=0 时阶段1 一条请求都不发, 而那几万行既不在门控里、也不进 P1/P2 计划。
 C2_TAIL_ROUNDS=${C2_TAIL_ROUNDS:-8}
+# 2026-09-17 (A3, owner "开始"): 本进程允许的 arctic 请求**在途数** (provider 侧读这个环境变量,
+#   默认 1 = 老行为)。依据: 实测生产 IP 2 在途 ×22 + 3 在途 ×15 全 200 零错; A2 (0.5s) 连续 3h
+#   429=0/422=0。设 2 让"fetch 1.1s + sleep"的空档被填上 (预期 2,230 → ~4,000+/小时)。
+#   回滚: 改成 1 (或删掉这行) + 重启 pool-phase。⚠️ provider 侧硬夹在 1..4。
+export ARCTIC_MAX_INFLIGHT=${ARCTIC_MAX_INFLIGHT:-2}
 
 # ── 取货节奏**自适应阶梯** (2026-09-17 owner 同意"建议" = 吞吐稿 §3 方案 A) ──────────
 # 实测 (docs/fetch-throughput-efficiency-20260917.md §1.1): 生产 1,400/h 是**自设闸**

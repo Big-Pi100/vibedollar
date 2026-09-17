@@ -9,6 +9,7 @@
 数据: 2005 至今全量历史, ~120k 请求/小时, 免费无认证。
 """
 import json
+import os
 import threading
 import time
 import urllib.request
@@ -19,8 +20,25 @@ ENDPOINT = "https://arctic-shift.photon-reddit.com/api"
 
 # v4.4 (2026-08-18 队列并发测试): ArcticShift 免费服务对并发极敏感 —
 # 2+ worker 同时请求 → 422 风暴 (每个重试 3 次 5s/15s/45s 仍超时)。
-# 全局信号量: 全进程最多 1 个 arctic 请求在途 → 串行化 arctic, 杜绝风暴。
-_ARCTIC_LOCK = threading.Semaphore(1)
+# 全局信号量: 全进程最多 N 个 arctic 请求在途 → 串行化 arctic, 杜绝风暴。
+#
+# 2026-09-17 (A3, owner "开始"; 依据 docs/fetch-throughput-efficiency-20260917.md §3):
+#   这个 N 从常量变成**可配置** `ARCTIC_MAX_INFLIGHT` (默认 1 = 老行为)。
+#   为什么敢动"有伤疤"的并发: ① 实测生产 IP 2 在途 ×22 + 3 在途 ×15 **全 200、零 429/422**;
+#   ② A2 (0.5s 塑形) 连续 3 小时 **429=0 / 422=0**; ③ 串行时的实际瓶颈是"fetch ~1.1s + sleep",
+#      2 在途能把利用率翻倍 (预期 2,230 → ~4,000+/小时)。
+#   ⚠️ 上限硬夹在 4 —— 再多就是当年那场 422 风暴的形态了; 出问题把环境变量改回 1 即可
+#      (需要重启进程, 因为信号量在 import 时创建)。
+def arctic_max_inflight() -> int:
+    """本进程允许的 arctic 请求在途数 (环境变量 `ARCTIC_MAX_INFLIGHT`, 默认 1, 夹在 1..4)。"""
+    try:
+        _n = int(os.environ.get("ARCTIC_MAX_INFLIGHT", "1") or 1)
+    except Exception:  # noqa: BLE001 — 脏值退回最保守的串行
+        _n = 1
+    return max(1, min(_n, 4))
+
+
+_ARCTIC_LOCK = threading.Semaphore(arctic_max_inflight())
 _RATE_LIMITED = 0.0  # 最近 429 时间戳 (v4.5 B 修复 — 调用方 break 整轮用)
 
 
