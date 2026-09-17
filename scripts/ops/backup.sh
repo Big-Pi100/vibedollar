@@ -42,6 +42,14 @@ if [[ "$mode" == "data" || "$mode" == "all" ]]; then
   if [ -n "$NEWMETA" ]; then
     rsync -az --timeout=120 -e "ssh $KEY" "$BIZ:$NEWMETA" "$BASE/data/$DATE/pg/" \
       && echo "  ✅ 元数据 dump $(basename "$NEWMETA")" || echo "  ❌ 元数据 dump"
+    # 2026-09-17: 同一快照目录**只留最新一份** dump —— 业务机一天可能生成多份 (cron + 手工),
+    #   运维侧也可能一天被跑多次 → 否则快照里堆 N 份 (实测 09-17 堆了 2 份),
+    #   而巡检有"单快照含 >1 份 dump = 拉取未去重"的不变量 (dumps_per_snap == 1)。
+    _old=$(ls -1t "$BASE/data/$DATE/pg/"*.dump 2>/dev/null | tail -n +2)
+    if [ -n "$_old" ]; then
+      echo "$_old" | xargs -r rm -f
+      echo "  🧹 快照内只留最新 1 份 (清掉 $(echo "$_old" | wc -l) 份旧的)"
+    fi
   else
     echo "  ❌ 元数据 dump (业务机 meta/ 里没有可拉的 dump)"
   fi
