@@ -260,8 +260,11 @@ def main():
     dt = d.get("data", {})
     # 2026-09-09 (C-2): word_queue failed 占比判据移除 — 词搜腿退役后无排期
     # 消费, word_pending/failed 失去"搜索健康"语义 (ops_check 同步移除数据项)。
-    if int(dt.get("lead_sent", 0) or 0) > 20:
-        issues.append(("🟡", f"候选积压 sent={dt.get('lead_sent')}"))
+    # 2026-09-17 (owner: "修那条误诊告警"): 原此处按 lead_sent > 20 报"候选积压"——
+    #   与 mkt_check §13b 的 sent 判据**同一事实报两次** (阈值 20 vs 50), 且同样只看绝对值。
+    #   现 sent 堆积的判定权**归 mkt_check**: 它同时取 24h 判分量/相关量, 能区分
+    #   "正常在途 / 判分链停摆 / 判定质量异常"三种情形。
+    #   此处不再报 (字段 lead_sent 仍照常渲染在"数据健康"段, 明细不缺)。
 
     # 4. 邮件链路
     mail = d.get("mail", {})

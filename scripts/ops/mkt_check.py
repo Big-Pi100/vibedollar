@@ -235,11 +235,20 @@ try:
 except Exception as e:  # noqa: BLE001
     M["subs_err2"] = str(e)[:60]
 
-# ── 13. sent 堆积 (已领未评分 — 全链断裂证据) ──
+# ── 13. sent 堆积 + 判分活动 (2026-09-17 重定义: "堆积" ≠ "链断") ──
 # P3 (2026-09-03): 只计 active 订阅 — cancelled 订阅的 sent 残留 (早前
 # mkt_scoring 时代 claim — 评分退役后永不消解) 非全链断裂证据 — 污染告警
 # (105 条 cancelled 残留实证) — 残留由一次性清理处理
+#
+# 2026-09-17 (owner: "修那条误诊告警"): 原判据只看 **sent 绝对值 ≥50** 就断言"全链断裂"。
+#   实测反证 (09-17 09:05): sent=200 里 195 条 <7 天 (正常在途窗口, 7 天到期自动 expired),
+#   且 **24h 内判了 370 条** (全是 rejected) —— 链路明明是通的。真正异常的是"判了 370 条
+#   却零相关 (最后一次 delivered 在 51 小时前)"，那是**判定质量**, 不是链路。
+#   → 现在把"堆积量 / 24h 判分量 / 24h 相关量"三者一起取, 分类判定 (见下方 §13b 判据)。
 M["sent_stuck"] = -1
+M["sent_marks_24h"] = -1
+M["sent_delivered_24h"] = -1
+M["last_relevant_at"] = ""
 try:
     pg = pg_db()
     r = pg.execute(
@@ -247,6 +256,15 @@ try:
         "ON ps.id = lp.sub_id "
         "WHERE lp.status='sent' AND ps.status='active'").fetchone()
     M["sent_stuck"] = r[0]
+    # NULLIF(delivered_at,'')::timestamp —— 该列实测混有空串, 直接 ::timestamp 会报错
+    r2 = pg.execute(
+        "SELECT COUNT(*) FILTER (WHERE status='rejected' "
+        "         AND NULLIF(delivered_at,'')::timestamp > now() - interval '24 hours'),"
+        "       COUNT(*) FILTER (WHERE status='delivered' "
+        "         AND NULLIF(delivered_at,'')::timestamp > now() - interval '24 hours'),"
+        "       COALESCE(MAX(delivered_at) FILTER (WHERE status='delivered'),'') "
+        "FROM lead_pool").fetchone()
+    M["sent_marks_24h"], M["sent_delivered_24h"], M["last_relevant_at"] = r2[0], r2[1], (r2[2] or "")
     pg.close()
 except Exception as e:  # noqa: BLE001
     M["sent_err2"] = str(e)[:60]
@@ -366,8 +384,20 @@ if M.get("kb_new_week", 1) == 0 and M.get("kb_new_prev", 0) > 0:
     _issues.append(("🟡", "知识库本周零增长 (上周有增量)"))
 if isinstance(M.get("hot_subs"), int) and M["hot_subs"] == 0:
     _issues.append(("🟡", "hot 内容源轨道 0 订阅 (案例库启动器未跑)"))
-if isinstance(M.get("sent_stuck"), int) and M["sent_stuck"] >= 50:
-    _issues.append(("🟡", f"sent 未评分堆积 {M['sent_stuck']} 条 (active 订阅 — 全链断裂)"))
+# 2026-09-17 重定义判据: 堆积量是"果", 判分活动才是"因"。三种情形分开:
+#   ① 24h 零判分        → 判分链真的停摆 (🔴 级信号, 这里先给 🟡 + 明确措辞)
+#   ② 判了但零"相关"     → 判定质量异常 (链路通, 但北极大星"交付"为 0)
+#   ③ 判了也有相关       → **正常在途**, 不报警 (数字仍留在 M 里供报告明细)
+_M_stack = M.get("sent_stuck")
+if isinstance(_M_stack, int) and _M_stack >= 50:
+    _marks, _deliv = M.get("sent_marks_24h"), M.get("sent_delivered_24h")
+    if _marks == 0:
+        _issues.append(("🟡", f"sent 堆积 {_M_stack} 条且 24h 零判分 — 判分链停摆"))
+    elif _deliv == 0:
+        _issues.append(("🟡", f"sent 堆积 {_M_stack} 条: 24h 判了 {_marks} 条但**零相关**"
+                                f"(最后一条相关 {(M.get('last_relevant_at') or '?')[:16]}) "
+                                f"— 判定质量异常, 链路是通的"))
+    # else: 正常在途, 不报
 if M.get("pricing_fail_24h", 0) > 0:
     _issues.append(("🔴", f"竞品定价核对失败 24h: {M['pricing_fail_24h']} 个 (抓取/解析)"))
 elif M.get("pricing_diff_24h", 0) > 0:
