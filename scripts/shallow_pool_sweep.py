@@ -684,11 +684,61 @@ def main() -> int:
     dims_filled = 0        # 本轮顺手补上的**评论量纲**行数 (B1 观测: 少了它就看不出回写有没有生效)
     gap_skipped = 0        # B2-a 观测: "整窗已覆盖"的缺口被跳过的次数 (省下的就是原来白烧的请求)
     _now = int(time.time())
-    for p in pl:
+    # ── A3-b (2026-09-17, owner "继续"): **跨 sub 预取** ──────────────────────
+    # 为什么: 本脚本的翻页是"下一页游标依赖上一页"(**_roll 内部天然串行**, 实测某 sub 15 页
+    #   = 15 秒), 所以并发只能**跨 sub** —— 处理第 k 个 sub 的同时, 后台已经在拉第 k+1 个的
+    #   两条通道 (posts/comments 彼此独立)。只重叠 HTTP; upsert/回写量纲/游标/预算都在主线程。
+    #   受 provider 的 ARCTIC_MAX_INFLIGHT 管辖: 默认 1 → _ex=None → **逐字节退回串行** (零回归)。
+    #   ⚠️ 预取用的 cap 取"本 sub 最多可能用到的行数"(_per_sub*PAGE): 结果只会比主循环需要的不多不少
+    #      地多取一些**真实缺口**行 (B2-a 之后没有重复行), 页数照实计进 used, 预算仍然诚实。
+    _inh = 1
+    try:
+        _inh = arctic_max_inflight()
+    except Exception:  # noqa: BLE001
+        pass
+    _ex = None
+    _pf: dict = {}
+    if _inh > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        _ex = ThreadPoolExecutor(max_workers=max(1, min(2, _inh)))
+
+    def _prefetch(k: int) -> None:
+        """把第 k 个 sub (0-based) 的两条通道**预发**出去 (只做 HTTP)。"""
+        if _ex is None or k < 0 or k >= len(pl) or k in _pf:
+            return
+        _p = pl[k]
+        _specs = []
+        if do_posts and int(_p.get("deficit") or 0) > 0:
+            _w0 = fetch_window(int(_p.get("post_oldest") or 0), _now, days_eff)
+            if _w0["mode"] != "covered":
+                _specs.append(("posts", _w0, min(int(_p["deficit"]),
+                                                a.max_req_per_sub * PAGE)))
+        if do_comments and int(_p.get("comment_raw") or 0) > 0 \
+                and _p.get("comment_mode") != "depth":
+            _c0 = fetch_window(int(_p.get("comment_oldest") or 0), _now, days_eff)
+            if _c0["mode"] != "covered":
+                _rawc = (min(int(_p.get("comment_raw") or 0),
+                             int(_p.get("comment_deficit") or 0))
+                         if _c0["mode"] == "older" else int(_p.get("comment_raw") or 0))
+                if _rawc > 0:
+                    _specs.append(("comments", _c0,
+                                   min(_rawc, a.max_req_per_sub * PAGE)))
+        if not _specs:
+            return
+        _pf[k] = {}
+        for _kind, _w0, _cap0 in _specs:
+            _fn = (prov.fetch_subreddit_posts_roll if _kind == "posts"
+                   else prov.fetch_subreddit_comments_roll)
+            _pf[k][_kind] = _ex.submit(_fn, _p["sub"], days=_w0["days"],
+                                       cap=_cap0, before=_w0["before"])
+
+    _prefetch(0)
+    for _idx, p in enumerate(pl):
         if used >= a.max_requests:
             break
         sub_failed = False
         sub_new = 0
+        _prefetch(_idx + 1)          # 先把下一个 sub 的请求发出去 (在途 <=2)
         for kind in (["posts"] if do_posts else []) + \
                 (["comments"] if do_comments else []):
             if used >= a.max_requests:
@@ -728,11 +778,16 @@ def main() -> int:
             if budget <= 0:
                 continue
             t0 = time.time()
+            # A3-b: 这一通道若已被预取, 直接取结果 (请求早已在飞); 否则同步抓。
+            _fu = (_pf.get(_idx) or {}).pop(kind, None)
             try:
                 if kind == "posts":
-                    r = prov.fetch_subreddit_posts_roll(p["sub"], days=_w["days"],
-                                                        cap=min(raw, budget * PAGE),
-                                                        before=_w["before"])
+                    if _fu is not None:
+                        r = _fu.result()
+                    else:
+                        r = prov.fetch_subreddit_posts_roll(p["sub"], days=_w["days"],
+                                                            cap=min(raw, budget * PAGE),
+                                                            before=_w["before"])
                     n_new = post_store.upsert_posts(r.get("posts") or [])
                     # B1 (2026-09-17, owner 同意吞吐稿 §4-B1): 顺手把**评论量纲**补上。
                     #   同一份回包本就带 num_comments → 用 estimate_dimensions 的同一套公式
@@ -755,9 +810,12 @@ def main() -> int:
                     except Exception:  # noqa: BLE001 — 补量纲失败绝不影响取货
                         pass
                 else:
-                    r = prov.fetch_subreddit_comments_roll(p["sub"], days=_w["days"],
-                                                           cap=min(raw, budget * PAGE),
-                                                           before=_w["before"])
+                    if _fu is not None:
+                        r = _fu.result()
+                    else:
+                        r = prov.fetch_subreddit_comments_roll(p["sub"], days=_w["days"],
+                                                               cap=min(raw, budget * PAGE),
+                                                               before=_w["before"])
                     n_new = post_store.upsert_comments(r.get("comments") or [])
                 # 2026-09-15 修 (P1 帖子通道从未成功过):
                 #   provider 契约是 `{"posts": [...], "raw": len(raw)}` —— **`raw 是 int(条数)`**
@@ -792,6 +850,7 @@ def main() -> int:
             wait = pages * a.min_interval - (time.time() - t0)
             if wait > 0:
                 time.sleep(wait)
+        _pf.pop(_idx, None)          # A3-b: 该 sub 的预取槽用完即丢
         done += 1
         new_total += sub_new
         if a.sweep_round:
@@ -801,6 +860,8 @@ def main() -> int:
             # 断点续扫: 每完成一个 sub 落一次盘 (at 随之刷新 = "上次推进时刻")
             cstate["at"] = time.strftime("%Y-%m-%d %H:%M:%S")
             _save_sweep()
+    if _ex is not None:
+        _ex.shutdown(wait=False)   # A3-b: 收尾 (别让残留抓取线程拖住进程)
     summary["dims_filled"] = dims_filled
     summary["gap_skipped"] = gap_skipped
     print(f"[P] 完成 sub={done} 请求≈{used} (上限 {a.max_requests}); "

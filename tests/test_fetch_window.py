@@ -91,6 +91,19 @@ check("W7 plan() 带 post_oldest = MIN(created_utc) = %s" % _r.get("post_oldest"
 check("W7b 该 sub 的窗口判定 = older (只覆盖最近 3 天, before=最老那条)",
       S.fetch_window(_r.get("post_oldest") or 0, NOW, 90)["mode"] == "older")
 
+print("== A3-b. 跨 sub 预取接线 (同一个 sweep 脚本) ==")
+check("B1 sweep 用 ThreadPoolExecutor 预取, 且只重叠 HTTP (upsert 仍在主线程)",
+      "ThreadPoolExecutor" in _SW and "def _prefetch(k: int) -> None:" in _SW
+      and "_ex.submit(_fn, _p[\"sub\"]" in _SW)
+check("B2 ★受在途数管辖: 默认 (1) → _ex=None → 逐字节退回串行 (零回归)",
+      "if _inh > 1:" in _SW and "_inh = arctic_max_inflight()" in _SW)
+check("B3 消费预取结果 (两条通道都走 _fu.result())",
+      _SW.count("r = _fu.result()") == 2)
+check("B4 预取槽用完即丢 + 收尾 shutdown",
+      "_pf.pop(_idx, None)" in _SW and "_ex.shutdown(wait=False)" in _SW)
+check("B5 预取也会跳过 covered 缺口 (与主循环同口径) 且不碰 deep 深度口径",
+      '_w0["mode"] != "covered"' in _SW and '_p.get("comment_mode") != "depth"' in _SW)
+
 print()
 print("PASSED=%d FAILED=%d" % (PASSED, FAILED))
 sys.exit(1 if FAILED else 0)
