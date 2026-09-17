@@ -1,0 +1,159 @@
+"""语料接力的阶段参数 (tier / 切片预算) —— 决策的静态+动态守卫 (2026-09-17)。
+
+背景 (为什么要有这个测试):
+  这两个都是 owner 明确拍过的口径, 但都活在 **bash 脚本**里 (没有单元测试的天然入口):
+    · 2026-09-17 "P2按全目录口径的计划" → P2 必须 --tier all (原来 hot) —— 只扫 171 个 sub
+      时评论面停在 448 个 sub / 水位 1.1%;
+    · 2026-09-17 "加" → P2 加**切片预算** P2_MAX_ROUNDS=24 (约 1 天/循环): 一轮全目录
+      ≈ 9.5 天, 一口气跑完会把 C2 体检挡在外面 9.5 天, 而"没量体"的 9.6 万行
+      (posts_90d<0) 根本不进 P2 计划 → 全目录永远收敛不了。
+  所以把这两条固定成断言 (静态文本 + 真正 source 那个纯函数跑一遍), 免得日后被顺手改回去。
+
+覆盖:
+  S1-S6 静态: P2=tier all / P1=tier hot / 两份副本字节一致 / 无 --cap-hot 调用 / 预算默认值 /
+             切片结束必须显式记日志
+  D1-D4 动态: 真跑 rounds_budget() ── 默认/覆盖/未设/脏值 四类
+             (Windows 上 bash 可能不可用 → 记为 SKIP; 业务机上必须真跑到)
+运行: python tests/test_pool_phase_flags.py
+"""
+import os
+import subprocess
+import sys
+import tempfile
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CANON = os.path.join(_ROOT, "_tools", "pool_phase_supervisor.sh")
+MIRROR = os.path.join(_ROOT, "scripts", "pool_phase_supervisor.sh")
+
+PASSED = 0
+FAILED = 0
+SKIPPED = 0
+
+
+def check(name, cond, detail=""):
+    global PASSED, FAILED
+    if cond:
+        PASSED += 1
+        print("  PASS %s" % name)
+    else:
+        FAILED += 1
+        print("  FAIL %s  %s" % (name, detail))
+
+
+def skip(name, why):
+    global SKIPPED
+    SKIPPED += 1
+    print("  SKIP %s (%s)" % (name, why))
+
+
+with open(CANON, encoding="utf-8") as f:
+    SRC = f.read()
+_CODE = chr(10).join(ln for ln in SRC.splitlines() if not ln.lstrip().startswith("#"))
+
+print("== S. 静态守卫 ==")
+check("S1 P2 = run_until_done P2 --tier all --both (全目录口径)",
+      "run_until_done P2 --tier all --both" in SRC)
+check("S1b P2 不再有 --tier hot", "run_until_done P2 --tier hot" not in SRC)
+check("S2 P1 = run_until_done P1 --tier hot (只补在用的 hot 档)",
+      "run_until_done P1 --tier hot" in SRC)
+check("S3 接力看守两份副本**字节一致** (prepush 第 11 项的同一不变量)",
+      open(CANON, "rb").read() == open(MIRROR, "rb").read())
+check("S4 不再有 --cap-hot 的**调用** (注释里的历史说明不算; 2026-09-16 owner)",
+      "--cap-hot" not in _CODE)
+check("S5a P2 切片预算默认 24 轮 (约 1 天)",
+      "P2_MAX_ROUNDS=${P2_MAX_ROUNDS:-24}" in SRC)
+check("S5b P1 不限 (0 → 退回 400 轮硬上限)",
+      "P1_MAX_ROUNDS=${P1_MAX_ROUNDS:-0}" in SRC)
+check("S6 切片结束必须显式记日志 (不能静默截断)",
+      "切片结束" in SRC and "非真完成" in SRC)
+
+print("== D. 动态: 真跑 rounds_budget() ==")
+# 片段必须**连变量默认值一起**取 (P2_MAX_ROUNDS=${P2_MAX_ROUNDS:-24} 在函数外),
+# 否则 D1/D2 只会看到函数内的 400 兜底 —— 那样测的就不是真实行为。
+_i = SRC.index("P1_MAX_ROUNDS=")
+_fn = SRC[_i:SRC.index(chr(10) + "}" + chr(10), SRC.index("rounds_budget() {")) + 3]
+
+
+def _posix(p):
+    """Windows 盘符路径 → Git bash 认的 /c/... 形式 (否则 bash 收到 C:Users... 报 127)。"""
+    q = p.replace(chr(92), "/")
+    if len(q) > 1 and q[1] == ":":
+        q = "/" + q[0].lower() + q[2:]
+    return q
+
+
+def budget(tag, setvar=None):
+    """跑真实的 rounds_budget() (连默认值一起 source) —— 返回它输出的轮次上限。
+
+    三个已踩过的坑 (都别改回去):
+      ① 不能走 bash -c: Windows 上 ${!v} 会被命令行桥接吃掉 (报 "invalid indirect expansion"),
+         落成**文件**跑就正常 → 每次都写临时脚本;
+      ② 临时脚本写在仓库根、只传**相对名** + cwd: 这台开发机的 bash 是 WSL (/mnt/c/...),
+         传绝对 Windows 路径必 rc=127 → 记 SKIP (业务机 Linux 上必须真跑到);
+      ③ 覆盖值**写在脚本里**而不是走 env: Windows→WSL 的环境变量传导不可靠
+         (实测 P2_MAX_ROUNDS=48 到不了 bash)。
+    setvar = (变量名, 值) 或 None (不覆盖, 测默认)。
+    """
+    fd, path = tempfile.mkstemp(dir=_ROOT, prefix="_tmp_budget_", suffix=".sh")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline=chr(10)) as fh:
+            fh.write("#!/bin/bash" + chr(10))
+            if setvar:
+                fh.write("%s=%s" % (setvar[0], setvar[1]) + chr(10))
+            fh.write(_fn + chr(10) + 'echo "$(rounds_budget %s)"' % tag + chr(10))
+        r = subprocess.run(["bash", os.path.basename(path)], capture_output=True,
+                           encoding="utf-8", errors="replace", cwd=_ROOT)
+        out = (r.stdout or "").strip()
+        if r.returncode != 0 and not out:
+            print("    [dbg] rc=%s stderr=%r" % (r.returncode, (r.stderr or "")[:160]))
+            return None
+        return out
+    except Exception as e:  # noqa: BLE001
+        print("    [dbg] %s: %s" % (type(e).__name__, str(e)[:120]))
+        return None
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+_d1 = (budget("P1", ("P1_MAX_ROUNDS", "0")), budget("P2"))
+_d2 = budget("P2", ("P2_MAX_ROUNDS", "48"))
+_d2b = budget("P2", ("P2_MAX_ROUNDS", "1"))
+_d3 = budget("P9")
+_d4 = [budget("P2", ("P2_MAX_ROUNDS", v)) for v in ("abc", "0", "-5", " ")]
+if None in (_d1 + (_d2, _d2b, _d3)) or None in _d4:
+    skip("D1-D4 动态预算断言", "本机 bash 跑不了临时脚本 —— 业务机 Linux 上必跑")
+else:
+    check("D1 默认: P1 → 400 (不限) / P2 → 24 (切片) -> %s / %s" % _d1,
+          _d1 == ("400", "24"))
+    check("D2 覆盖生效: P2_MAX_ROUNDS=48 → 48 / =1 → 1 (得 %s / %s)" % (_d2, _d2b),
+          (_d2, _d2b) == ("48", "1"))
+    check("D3 未设 (新标签 P9) → 400 (退回硬上限, 即不限) (得 %s)" % _d3, _d3 == "400")
+    # 脏值语义: 非数字/0/负数 → 400 (退回硬上限); **空值算未设** → 落回默认 (P2 = 24)。
+    check("D4 脏值 abc/0/负 → 400, 空值 → 默认 24 (得 %s)" % (_d4,),
+          _d4 == ["400", "400", "400", "24"])
+
+print("== T. C2 尾巴切片 (与 P2 切片**成对**: 否则阶段1 门控=0 时一条 C2 都不跑) ==")
+check("T1 阶段1 = wait_c2_inuse (在用门控) + c2_tail_slice (尾巴)",
+      "wait_c2_inuse() {" in SRC and "c2_tail_slice() {" in SRC
+      and "wait_c2_inuse          #" in SRC and "c2_tail_slice          #" in SRC)
+check("T2 尾巴切片默认 8 批/循环 (约 6 小时), 可 0 关",
+      "C2_TAIL_ROUNDS=${C2_TAIL_ROUNDS:-8}" in SRC
+      and "C2_TAIL_ROUNDS=0 可关" in SRC)
+check("T3 尾巴切片跑的是同一支 C2 脚本 (--bucket all)",
+      "c2_tail_slice" in SRC and SRC.count("--bucket all --max-requests 1000") >= 3)
+
+# 与 backfill_sub_catalog.PENDING **同口径**的漂移守卫 (两边各写一遍 SQL, 必须一致)
+with open(os.path.join(_ROOT, "scripts", "backfill_sub_catalog.py"), encoding="utf-8") as f:
+    _PY = f.read()
+_j = _PY.index("PENDING = (")
+_pend = _PY[_j:_PY.index(")", _j)]
+check("T4 C2_PENDING_SQL 与 backfill_sub_catalog.PENDING 同口径 (fetched/posts_90d/comments_90d)",
+      all(t in SRC for t in ("COALESCE(fetched,0)=0", "posts_90d < 0", "comments_90d < 0"))
+      and all(t in _pend for t in ("fetched", "posts_90d < 0", "comments_90d < 0")))
+
+print()
+print("PASSED=%d FAILED=%d SKIPPED=%d" % (PASSED, FAILED, SKIPPED))
+sys.exit(1 if FAILED else 0)

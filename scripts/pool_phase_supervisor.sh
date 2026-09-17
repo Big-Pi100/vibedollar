@@ -41,6 +41,29 @@ C6_MAX_SECONDS=${C6_MAX_SECONDS:-14400}   # 阶段2 硬预算 4h (防单带占�
 # 否则预算只是把"静默饿死"换成"静默截断"(同 §C.2 那类看不见的降级)。
 C6_BUDGET_STAMP=/opt/vibedollar/_sub_catalog_c6.budget_hit
 WAIT_C2_MAX_ROUNDS=${WAIT_C2_MAX_ROUNDS:-48}     # 阶段1 预算 (8 小时 @600s/轮)
+# 2026-09-17 (owner: "加" —— P2 切片预算): 阶段4/5 每循环最多跑多少轮。
+#   P2 全目录一轮 = 36,964 sub / 320,212 请求 ≈ 9.5 天; 一口气跑完的话, 阶段1-4
+#   (C2 体检 / C6 / C2' / P1) 要等它 9.5 天 —— 而目录里还有 9.6 万行**没量体**
+#   (posts_90d<0 不进 P2 计划) → "真·全目录"要等第二遍才收敛。
+#   所以给 P2 每循环一片 (默认 24 轮 ≈ 1 天), 之后接力回到阶段1 让 C2 继续量体;
+#   游标落 pd_cursor (每个 sub 完成即落盘) → 下个循环**从断点续**, 不丢进度。
+#   0 = 不限 (退回 run_until_done 原有的 400 轮硬上限)。
+P1_MAX_ROUNDS=${P1_MAX_ROUNDS:-0}
+P2_MAX_ROUNDS=${P2_MAX_ROUNDS:-24}
+# 阶段1 的**尾巴切片**: 每循环最多几批 C2 去量"不在用"的目录行 (0 = 关)。
+#   为什么: 在用门控=0 时阶段1 一条请求都不发, 而那几万行既不在门控里、也不进 P1/P2 计划。
+C2_TAIL_ROUNDS=${C2_TAIL_ROUNDS:-8}
+
+
+# 该阶段本循环的轮次上限 (纯函数 —— 单独可测, 见 tests/test_pool_phase_flags.py):
+#   0 / 未设 / 非数字 → 400 (run_until_done 原有硬上限, 即"不限")。
+rounds_budget() {
+  local v="${1}_MAX_ROUNDS" b
+  b="${!v:-0}"
+  case "$b" in ''|*[!0-9]*) b=0 ;; esac
+  [ "$b" -gt 0 ] || b=400
+  echo "$b"
+}
 
 log() { echo "[$(date '+%F %T')] $*" >> "$LOG"; }
 psql_t() { sudo -u postgres psql -d vibedollar -tAc "$1" 2>/dev/null | tr -d ' '; }
@@ -56,6 +79,10 @@ IN_USE_SQL="EXISTS (SELECT 1 FROM (
 # over18=0 且 (num_posts>=50 或未知)。否则 NSFW/黑名单/体量已知<50 的**在用**行
 # 会让阶段1 永远等不到 0 (实测 3 行) → 白耗 8 小时预算, P1/P2 照样被拖住。
 C2_ACTIONABLE="over18 = 0 AND (num_posts >= 50 OR num_posts < 0)"
+# C2 自己认的**全部**待补 (与 backfill_sub_catalog.PENDING 同口径): fetched=0, 缺体量,
+# 或缺 P0-3 的评论量纲。⚠️ 与 plan_left() 的门控口径**不同**: 门控只看在用 sub。
+C2_PENDING_SQL="COALESCE(fetched,0)=0 OR posts_90d IS NULL OR posts_90d < 0 \
+                OR comments_90d IS NULL OR comments_90d < 0"
 
 plan_left() { psql_t "SELECT count(1) FROM sub_catalog WHERE COALESCE(fetched,0)=0 AND ${C2_ACTIONABLE} AND ${IN_USE_SQL}"; }
 plan_left_all() { psql_t "SELECT count(1) FROM sub_catalog WHERE COALESCE(fetched,0)=0"; }
@@ -120,7 +147,7 @@ check_stall() {                        # 在阶段1 每轮循环里调用
   fi
 }
 
-wait_c2() {
+wait_c2_inuse() {
   # 阶段1 (2026-09-12 systemd 化): 不再是"傻等外部 C2 看守", 而是
   #   · 还有剩余且**有**回填进程在跑 → 等 (别抢同一份额度);
   #   · 还有剩余但**没有**进程在跑 (机器重启/看守被杀) → **本看守接手跑一轮**。
@@ -157,6 +184,39 @@ wait_c2() {
   done
   log "阶段1 预算用尽 ($WAIT_C2_MAX_ROUNDS 轮) — 在用待补 $(plan_left), 继续接力"
   return 0
+}
+
+# ── 阶段1 的**尾巴切片** (2026-09-17, 与 P2 切片配套) ─────────────────────
+# 为什么必须要它: 上面那段的门控是**在用** sub; 在用待补=0 时它直接 return, 一条 C2
+#   请求都不发。而目录里还有**几万个没量体**的行 (posts_90d<0) —— 它们既不进 C2 的在用
+#   门控, 也**不进 P1/P2 计划** (计划要求 posts_90d>=1) → 没有这条切片,
+#   "全目录"永远只是"已量体那一半", 而且 owner 刚批的 P2 切片 (= 让 C2 有机会跑) 也白加。
+#   (历史: 修 C2 选目标顺序之前, 在用门控**结构上永远是 2** → 接力每轮都在跑 C2 批次,
+#    尾巴是被这个 bug **顺带**量掉的; 门控修好后必须显式补回这条腿。)
+# 做法: 每次进阶段1, 只要 C2 还有**任何**待补 (c2_pending), 就跑最多 C2_TAIL_ROUNDS 批
+#   (默认 8 批 × 1000 请求 ≈ 6 小时), 然后照常进入下一阶段。C2_TAIL_ROUNDS=0 可关。
+c2_tail_slice() {
+  local n="${C2_TAIL_ROUNDS:-0}" i left rc
+  case "$n" in ''|*[!0-9]*) n=0 ;; esac
+  [ "$n" -gt 0 ] || return 0
+  left=$(psql_t "SELECT count(1) FROM sub_catalog WHERE ${C2_ACTIONABLE} AND (${C2_PENDING_SQL})")
+  [ "${left:-0}" = "0" ] && { log "阶段1 尾巴切片: 全表待补 0, 跳过"; return 0; }
+  log "阶段1 尾巴切片: 全表待补 $left — 本循环跑 $n 批 (C2_TAIL_ROUNDS=0 可关)"
+  for i in $(seq 1 "$n"); do
+    $PY -u -m scripts.backfill_sub_catalog --bucket all --max-requests 1000 \
+        --min-interval 2.5 >> "$LOG" 2>&1
+    rc=$?
+    left=$(psql_t "SELECT count(1) FROM sub_catalog WHERE ${C2_ACTIONABLE} AND (${C2_PENDING_SQL})")
+    log "阶段1 尾巴切片 $i/$n 批结束 rc=$rc (全表待补 $left)"
+    [ "${left:-0}" = "0" ] && break
+    if [ "$rc" = "3" ]; then sleep 1200; else sleep 5; fi
+  done
+  return 0
+}
+
+wait_c2() {
+  wait_c2_inuse          # ① 先把**在用** sub 的体量补齐 (门控)
+  c2_tail_slice          # ② 再给尾巴一小片 (否则没量体的几万行永远进不了计划)
 }
 
 # 分带轮转 (2026-09-15, 计划文档 §5.2 第 2/3 条)
@@ -243,9 +303,10 @@ c2_rerun() {
 
 run_until_done() {                     # $1=标签, 其余=取货脚本参数
   local tag="$1"; shift
-  local i rc tmp extra
+  local i rc tmp extra maxv maxr
   tmp=/tmp/_phase_${tag}.out
-  for i in $(seq 1 400); do
+    maxr=$(rounds_budget "$tag")        # 切片预算 (见文件头; 纯函数, 单独可测)
+  for i in $(seq 1 "$maxr"); do
     extra=""
     # 2026-09-13 修订③: C2 仍在跑 → 带 --allow-concurrent, 否则取货脚本 REFUSE(3) 空转
     if pgrep -f 'scripts.backfill_sub_catalog' >/dev/null; then
@@ -283,7 +344,13 @@ run_until_done() {                     # $1=标签, 其余=取货脚本参数
       sleep 10
     fi
   done
-  log "$tag 达到轮次上限, 接力停止"
+  if [ "$maxr" -lt 400 ]; then
+    # 切片结束 (非真完成) —— 必须显式说清楚, 否则"被预算截断"看起来跟"跑完了"一样
+    # (2026-09-15 C6 那次的教训: 静默截断 = 另一种看不见的降级)。
+    log "$tag **切片结束** (本循环预算 $maxr 轮用尽, 非真完成) — 游标已落盘, 下个接力循环从断点续"
+  else
+    log "$tag 达到轮次上限 ($maxr 轮), 接力停止"
+  fi
   return 1
 }
 
@@ -319,8 +386,10 @@ run_until_done P1 --tier hot
 #   P1 保持 `--tier hot` (它只补帖; hot = 真正的服务面, 见上面那段)。
 #   ⚠️ 一轮很长, 但游标落在 pd_cursor (键 sweep_cur:all:both), **每完成一个 sub 落一次盘**
 #      → 中途重启/换阶段都不丢进度, 下个循环从游标处续。
-#   ⚠️ 由此**接力会在阶段5 连跑很多轮** (run_until_done 上限 400 轮), 期间的 C2 体检/
-#      C6/C2' 要等它; tick 腿 (P1-1) 仍在跑 → hot/warm 的新鲜度不受影响。
+#   ✅ 2026-09-17 (owner: "加"): 给 P2 加了**切片预算** P2_MAX_ROUNDS=24 (≈1 天/循环) ——
+#      阶段5 跑满 24 轮就收尾 (游标落盘), 接力回到阶段1 让 C2 继续量体, 下个循环从断点续;
+#      不加这个, C2 要等 9.5 天才跑得上, 而**没量体**的 9.6 万行不进 P2 计划 → 全目录收敛不了。
+#      tick 腿 (P1-1) 不在接力里 → hot/warm 的新鲜度不受影响。
 log "阶段5: P2 深池 (轮转扫一遍; tier=all 全目录口径 —— 帖评同一套分档帽 300/800/1500)"
 run_until_done P2 --tier all --both
 log "=== 接力全部完成 (目录 $(catalog_n) 行) ==="
