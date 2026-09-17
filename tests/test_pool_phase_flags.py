@@ -141,8 +141,8 @@ print("== T. C2 尾巴切片 (与 P2 切片**成对**: 否则阶段1 门控=0 �
 check("T1 阶段1 = wait_c2_inuse (在用门控) + c2_tail_slice (尾巴)",
       "wait_c2_inuse() {" in SRC and "c2_tail_slice() {" in SRC
       and "wait_c2_inuse          #" in SRC and "c2_tail_slice          #" in SRC)
-check("T2 尾巴切片默认 8 批/循环 (约 6 小时), 可 0 关",
-      "C2_TAIL_ROUNDS=${C2_TAIL_ROUNDS:-8}" in SRC
+check("T2 尾巴切片默认 16 批/循环 (2026-09-17 8→16, 两腿 ~7 天收敛), 可 0 关",
+      "C2_TAIL_ROUNDS=${C2_TAIL_ROUNDS:-16}" in SRC
       and "C2_TAIL_ROUNDS=0 可关" in SRC)
 check("T3 尾巴切片跑的是同一支 C2 脚本 (--bucket all)",
       "c2_tail_slice" in SRC and SRC.count("--bucket all --max-requests 1000") >= 3)
