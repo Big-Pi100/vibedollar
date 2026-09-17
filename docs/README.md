@@ -21,7 +21,7 @@
 | 目录 | 性质 | 说明 |
 |---|---|---|
 | `docs/core/` | **权威** | 上面 8 份，唯一"现行口径"来源。**与其它文档冲突时以 core 为准** |
-| `docs/*.md`（顶层 101 份） | 现行·专题 | **取货吞吐口径见 `docs/fetch-throughput-efficiency-20260917.md`（A1/A2/A3/B1/B2-a 已上线）**； 9 月专题记录（计费 / DDL / 事故 / UI / 支付 / 架构图…）。**不是**归档，但也不是"唯一口径"；其中 **28 份被代码按路径引用，不可移动/改名** |
+| `docs/*.md`（顶层 93 份；2026-09 归档批次移出 9 份 → `docs/archive/202609/`） | 现行·专题 | **取货吞吐口径见 `docs/fetch-throughput-efficiency-20260917.md`（A1/A2/A3/B1/B2-a 已上线）**； 9 月专题记录（计费 / DDL / 事故 / UI / 支付 / 架构图…）。**不是**归档，但也不是"唯一口径"；其中 **28 份被代码按路径引用，不可移动/改名** |
 | `docs/marketing/` | 现行 | 营销自动化 16 份设计（2026-08-30 ~ 09-02） |
 | `docs/*.mermaid` + `bench_providers_result.json` | 现行 | 11 份类图/时序图 + 1 份压测结果 |
 | `docs/process/` | 现行 | 工作流/评审流程（`scripts/workflows/system_review.js` 引用） |
@@ -37,6 +37,23 @@
 
 **引用约束**：有 28 份文档被代码（`.py/.sh/.js` 的注释/docstring）按路径引用。**移动或改名 = 断链**，动之前必须先 `grep` 引用。
 
+### 2026-09 归档批次（已完结专题 → `docs/archive/202609/`）
+
+**判定口径**：逐文件 `git grep` 校验 —— ① 无代码引用（`.py/.sh/.js/.json/.service` 全 0）；② `core/` 与 README 均无引用；③ 无其他顶层文档引用。三项全过才移动，移动一律用 `git mv`（保留历史，可 `git log --follow`）。
+
+| 归档文档（`docs/archive/202609/`） | 完结形态 |
+| --- | --- |
+| `architecture-cleanup-execution-20260905.md` | P0/P1/P2 架构清理**执行记录**（已完成） |
+| `p3-cleanup-plan-20260905.md` | P3 生成物/垃圾清理方案（已执行） |
+| `scorer-context-fix-design-20260903.md` | 打分上下文修复设计（已落地） |
+| `pipeline-quality-loop-design-20260906.md` | 管线质量闭环设计（已实施） |
+| `pipeline-quality-loop-fix-record-20260906.md` | 同上：诊断 → 修复 → 验证记录 |
+| `kw-lifecycle-zero-hit-retire-design-20260907.md` | 词表零命中淘汰 定稿方案（M3 已做） |
+| `agent-loop-tool-gaps-record-20260908.md` | Agent 决策循环工具缺口记录（字段化建议已交后端） |
+| `subscription-notification-design-20260901.md` | 订阅候选就绪通知设计（已落地） |
+| `account-scoring-queue-design-20260906.md` | **已废弃**方案（app 端零 LLM/零编排后整体移除）；指针已更新于 `app-data-ui-refactor-design-20260911.md` |
+
+**归档 ≠ 免责**：归档只表示「不再演进」，不表示结论免检 —— 被推翻项仍须登记在 §三（本批登记见 §三）。
 ### 本轮（2026-09-17）新增/更新的专题（按层归纳，**都不动 core 的权威性**）
 
 | 层 | 文档 | 内容 |
@@ -49,6 +66,8 @@
 | 运维口径 | `scripts/ops/README.md`、巡检 `store_alerts.py` | 巡检新增：上游错误率+节奏档位、量纲覆盖、评论广度、C2 待补+ETA、B1/B2-a 省请求、备份分层、死元组/水位/删除量/超窗 |
 
 ## 三、⚠️ 已被推翻的结论（**读旧文档前先看这里**）
+
+- **2026-09-17 归档批次（`docs/archive/202609/`，9 份）**：唯一被推翻项 —— 「账号级评分队列（浏览器内 LLM 引擎 + 限流排期 + 多标签互斥）」方案：随 app 端定位重构**整体移除**（app 端零 LLM、零编排），设计稿自标「已废弃」并归档 → `docs/archive/202609/account-scoring-queue-design-20260906.md`；现行口径见 `docs/app-data-ui-refactor-design-20260911.md`。其余 8 份为已完结的执行/核对/修复记录，无对外口径结论被推翻。
 
 | 旧文档里的说法 | 现实 | 出处 |
 |---|---|---|

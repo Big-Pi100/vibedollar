@@ -295,7 +295,7 @@ app 页 = **数据 UI + 人工判定 + 人工口径调整**，**零 LLM**；它�
 |---|---|---|
 | `docs/backend-data-service-architecture.md` | §0 三类消费方、§1 原则 2、§4「前端编排器 Phase 1 已完成」、§7 P1 | 标注「已被 2026-09-11 决策取代：Web 端不承担 agent 循环，改为数据 UI + 人工判定」 |
 | `docs/frontend-agent-refactor-design-20260907.md` | §0「前端化 — 浏览器 Agent 循环内核」、§8 | 同上 |
-| `docs/account-scoring-queue-design-20260906.md` | 全文 | 标注「已废弃：LLM 队列移除；领取/回传保留为人工判定」 |
+| `docs/archive/202609/account-scoring-queue-design-20260906.md` | 全文 | 标注「已废弃：LLM 队列移除；领取/回传保留为人工判定」 |
 | `docs/frontend-workbench-refresh-design-20260906.md` | 缓存设计 | 标注「缓存保留；与评分管道耦合部分作废」 |
 | `publish/vibedollar-skill/SKILL*.md` + `README*.md` | 工具/叙事/门面 | ✅ **已完成（2026-09-11）**：中英双语各补 —— `SKILL*.md` 两处（① 评分规则表新增「**Web 端是同一契约上的对等方**」：人评分值带 60/1 可辨识、**谁先领谁判**、`该候选已评分处理过` → 跳过该 id 不重试、`尚未领取`/`已过期` 的含义与代价；② 「待处理候选」补充「**pending 清单是共享的**」）；`README*.md` 一处（推荐流程的规则表补「**可能有人在与你的 agent 并行判定**」，含 60/1、谁先领谁判、跳过已评分、pending 共享）。子模块提交 `d6198c4` + `39ca08a` 已推 `origin/main`（公开仓库，raw 内容已独立复核）。 |
 
