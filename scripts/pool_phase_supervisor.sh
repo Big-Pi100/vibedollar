@@ -322,26 +322,55 @@ c6_stamp() {
     "$(bands_stale_n)" "$(catalog_n)" > "$C6_BUDGET_STAMP"
 }
 
+# 本遍"还没喂到"的带, **按最旧优先** (一行一名) —— 供 c6_enumerate 做"一遍内每带最多一片"。
+c6_bands_pending() {
+  psql_t "SELECT band FROM sub_catalog_band_state
+          WHERE last_progress_at IS NULL OR last_progress_at < now() - interval '6 hours'
+          ORDER BY last_progress_at NULLS FIRST"
+}
+
 c6_enumerate() {
   log "阶段2: C6 分带轮转 (补覆盖) —— 目录当前 $(catalog_n) 行, 待轮转带 $(bands_stale_n) 个"
-  local i before after t0 elapsed rc slice_note
+  local i b before after t0 elapsed rc slice_note band tried
   # 硬预算: 单带可能跑很久(blank 带每页都有新行 / 深带被上游拖慢) —— 没有墙钟上限时,
   # 8 带轮完可能把 P1/P2 饿死(阶段1 也吃过这个亏, 见 WAIT_C2_MAX_ROUNDS)。
   t0=$(date +%s)
+  tried=" "
   for i in $(seq 1 40); do
+    if [ "$(bands_stale_n)" = "0" ]; then
+      rm -f "$C6_BUDGET_STAMP"   # 正常完成 -> 清掉"上次因预算截断"的标记
+      log "C6 各带均已推进(6h 内) — 阶段完成 (目录 $(catalog_n) 行)"
+      return 0
+    fi
+    # 2026-09-18 (P0-2, 现场实测发现): **本遍没试过的带优先**。被上游 422 锁死的带
+    # (实测 10k-50k @2017-12-04: 清窗 90s / 7 次 422 / 一页都推不动) 在"最旧 → 仍最旧"
+    # 里会被反复认领 → 整段 600s 空转在一个带上, 其它 7 带永远喂不到。
+    # 于是: 一遍内每带最多试一片; 全试完仍 stale → 落戳收手(可归因), 不空转。
+    band=""
+    for b in $(c6_bands_pending); do
+      case "$tried" in *" $b "*) continue;; esac
+      band="$b"; break
+    done
+    if [ -z "$band" ]; then
+      elapsed=$(( $(date +%s) - t0 ))
+      c6_stamp "$elapsed"
+      log "阶段2 一遍已试完全部 stale 带, 仍有 $(bands_stale_n) 个未喂到 (试过: ${tried# }) — 多为上游 422 锁死的带; 留 stamp 收手"
+      return 0
+    fi
+    tried="${tried}${band} "
     # 2026-09-18 (P0): **开片前先判预算** —— 否则会开一片注定跑不完的活(旧实测 769s/600s 才收手)。
     elapsed=$(( $(date +%s) - t0 ))
     if [ $((elapsed + C6_BAND_SECONDS)) -gt "$C6_MAX_SECONDS" ]; then
       c6_stamp "$elapsed"
-      log "阶段2 因**时间预算到点提前结束(非完成)**: 剩 ${elapsed}s 放不下 ${C6_BAND_SECONDS}s 一片 (预算 ${C6_MAX_SECONDS}s); 仍有 $(bands_stale_n) 个带未喂到; 目录 $(catalog_n) 行"
+      log "阶段2 因**时间预算到点提前结束(非完成)**: 剩 ${elapsed}s 放不下 ${C6_BAND_SECONDS}s 一片 (预算 ${C6_MAX_SECONDS}s); 仍有 $(bands_stale_n) 个带未喂到 (未试: $(c6_bands_pending | tr "\n" " ")); 目录 $(catalog_n) 行"
       return 0
     fi
     before=$(catalog_n)
     # 2026-09-15 (P4-1): page_limit 100→25（"深游标+大页"会被上游当超时返回 422，
     # 旧代码退避耗尽即 break，看着像"翻到底了"）→ 单页小 4 倍，--pages 400→1600。
     # 2026-09-15 (§5.2 第 2/3 条): 固定 500-5k → **--band auto**(最久未推进的带)。
-    # 2026-09-18 (P0): 单片时间片 (详见 C6_BAND_SECONDS 注释)
-    timeout "$C6_BAND_SECONDS" $PY -u -m scripts.sub_catalog --scan --band auto \
+    # 2026-09-18 (P0): 单片时间片 + **指定带** (不再 auto —— auto 会把 422 锁死的带反复喂上来)
+    timeout "$C6_BAND_SECONDS" $PY -u -m scripts.sub_catalog --scan --band "$band" \
         --pages 1600 --interval 3.0 >> "$LOG" 2>&1
     rc=$?
     after=$(catalog_n)
@@ -352,7 +381,7 @@ c6_enumerate() {
     else
       slice_note=""
       if [ "$rc" = "124" ]; then slice_note=" 时间片到点(${C6_BAND_SECONDS}s)"; fi
-      log "C6 轮次 $i 该带未走完 (rc=$rc$slice_note, 目录 $before → $after, $(band_brief)) — 10s 后续跑"
+      log "C6 轮次 $i 带 [$band] 未走完 (rc=$rc$slice_note, 目录 $before → $after) — 10s 后续跑"
     fi
     if [ "$(bands_stale_n)" = "0" ]; then
       rm -f "$C6_BUDGET_STAMP"   # 正常完成 -> 清掉"上次因预算截断"的标记

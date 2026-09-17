@@ -281,9 +281,9 @@ print("== C6. 阶段2 单片时间片 (2026-09-18 P0: 每循环都留 stale 带)
 # 修法: 每片 <= C6_BAND_SECONDS, 片间重新认领**最旧**带(--band auto 语义) → 600s 内 8 带各喂到一次。
 check("C6-1 单带时间片默认 60s (8 带 ×(60+10)s = 560s < unit 的 600s 预算)",
       "C6_BAND_SECONDS=${C6_BAND_SECONDS:-60}" in SRC)
-check("C6-2 带调用被 timeout 包住 (不再是裸跑到底)",
-      'timeout "$C6_BAND_SECONDS" $PY -u -m scripts.sub_catalog --scan --band auto' in SRC
-      and chr(10) + "    $PY -u -m scripts.sub_catalog --scan --band auto" not in SRC)
+check("C6-2 带调用被 timeout 包住 + **指定带** (不再 auto: auto 会把 422 锁死的带反复喂上来)",
+      'timeout "$C6_BAND_SECONDS" $PY -u -m scripts.sub_catalog --scan --band "$band"' in SRC
+      and "--scan --band auto" not in SRC)
 check("C6-3 ★开片前先判预算 (否则会开一片注定跑不完的活 —— 旧实测 769s/600s 才收手)",
       'if [ $((elapsed + C6_BAND_SECONDS)) -gt "$C6_MAX_SECONDS" ]; then' in SRC)
 check("C6-4 截断仍**可见**: stamp 格式与 ops_check 解析口径不变 (elapsed=/max=/stale_bands=/catalog=)",
@@ -291,12 +291,15 @@ check("C6-4 截断仍**可见**: stamp 格式与 ops_check 解析口径不变 (e
       and SRC.count('c6_stamp "') >= 3)
 check("C6-5 时间片到点记 rc=124 + 该带下轮续跑 (不 break 整个阶段)",
       'if [ "$rc" = "124" ]' in SRC and "slice_note" in SRC)
+check("C6-6 ★一遍内每带最多试一片 (422 锁死的带不能独吞 600s) —— pending 列表 + 试过记账 + 归因收手",
+      "c6_bands_pending() {" in SRC and 'tried=" "' in SRC and 'case "$tried" in' in SRC
+      and "一遍已试完全部 stale 带" in SRC)
 
 _ci = SRC.index("c6_stamp() {")
 _c6fn = SRC[_ci:SRC.index("c2_rerun() {", _ci)]
 
 
-def _c6_case(budget, slice_s, stale0, fake_body, pre_stamp=False):
+def _c6_case(budget, slice_s, stale0, fake_body, pre_stamp=False, bands=None):
     """真跑 c6_enumerate() (stub 掉 psql/$PY/log)。文件名用**相对名** + cwd=临时目录:
     Windows 绝对路径进 bash 会被反斜杠转义(与 R5 同一个坑), 相对名两边才看得到同一个文件。"""
     d = tempfile.mkdtemp(dir=_ROOT, prefix="_tmp_c6_")
@@ -307,6 +310,9 @@ def _c6_case(budget, slice_s, stale0, fake_body, pre_stamp=False):
     if pre_stamp:
         with open(os.path.join(d, "stamp.txt"), "w", encoding="utf-8", newline=chr(10)) as fh:
             fh.write("old stamp" + chr(10))
+    _bands = bands if bands else ["b%d" % _k for _k in range(1, 9)]
+    with open(os.path.join(d, "bands.txt"), "w", encoding="utf-8", newline=chr(10)) as fh:
+        fh.write(chr(10).join(_bands) + chr(10))
     tp = os.path.join(d, "run.sh")
     with open(tp, "w", encoding="utf-8", newline=chr(10)) as fh:
         fh.write(chr(10).join([
@@ -322,6 +328,8 @@ def _c6_case(budget, slice_s, stale0, fake_body, pre_stamp=False):
             'bands_stale_n() { cat "$STALE"; }',
             'band_brief() { echo "认领 [0-5000]"; }',
             _c6fn,
+            # stub 必须在 _c6fn **之后** —— 片段里定义了真的 c6_bands_pending(走 psql_t)
+            'c6_bands_pending() { cat bands.txt; }',
             "c6_enumerate",
             'echo "STALE=$(cat "$STALE")"',
             'echo "STAMP=$(test -f "$C6_BUDGET_STAMP" && echo yes || echo no)"',
@@ -350,10 +358,12 @@ def _c6_case(budget, slice_s, stale0, fake_body, pre_stamp=False):
 _dec1 = 'n=$(cat stale.txt); echo $((n > 1 ? n - 1 : 0)) > stale.txt; exit 0'
 _done = 'echo "枚举到末尾"; echo 0 > stale.txt; exit 0'
 _slow = 'n=$(cat stale.txt); echo $((n > 1 ? n - 1 : 0)) > stale.txt; exec sleep 30'
+_nop = 'exit 0'   # 零推进: 模拟"被上游 422 锁死"(实测 10k-50k @2017-12-04 一页都推不动)
 _cs = {"D0": _c6_case(3, 60, 8, _dec1),
        "D1": _c6_case(25, 5, 8, _dec1),
        "D2": _c6_case(600, 60, 8, _done, pre_stamp=True),
-       "D3": _c6_case(40, 3, 8, _slow)}
+       "D3": _c6_case(40, 3, 8, _slow),
+       "D4": _c6_case(600, 5, 3, _nop, bands=["b1", "b2", "b3"])}
 if any(_v is None for _v in _cs.values()) or any(not _cs[_k][0] for _k in _cs):
     skip("C6-D0..D3 动态: 真跑 c6_enumerate()", "本机 bash 跑不了临时脚本 —— 业务机 Linux 上必跑")
 else:
@@ -369,6 +379,10 @@ else:
           and _trunc in _lg["D1"])
     check("C6-D2 ★完成即清 stamp (8 带全喂到 → 阶段完成) (得 %s)" % (_v["D2"],),
           _v["D2"].get("STAMP") == "no" and "各带均已推进(6h 内) — 阶段完成" in _lg["D2"])
+    check("C6-D4 ★逆测: 每个带都零推进(模拟 422 锁死) → 一遍内各试一片后**收手**, 不空转、留戳可归因 (得 %s)"
+          % (_v["D4"],),
+          _v["D4"].get("STAMP") == "yes" and _v["D4"].get("STALE") == "3"
+          and all(("带 [%s]" % _b) in _lg["D4"] for _b in ("b1", "b2", "b3")))
     check("C6-D3 ★逆测: 慢带(30s)被 3s 片砍掉 → rc=124 记日志、循环**不吞预算**、每片仍有推进 (得 %s, rc124×%d)"
           % (_v["D3"], _lg["D3"].count("rc=124 时间片到点(3s)")),
           _lg["D3"].count("rc=124 时间片到点(3s)") >= 2
