@@ -234,8 +234,8 @@ finally:
 print("== U. 上游错误率判级 (A1 的观测面) ==")
 from scripts.ops.ops_check import upstream_error_level as _ul  # noqa: E402
 check("U1 全 0 → 不报", _ul(0, 0, 0)[0] == "" and _ul(1000, 0, 0)[0] == "")
-check("U2 429 少 (2) 不报, 到 3 才 🟡 (碎限流不刷屏)",
-      _ul(1000, 2, 0)[0] == "" and _ul(1000, 3, 0)[0] == "🟡")
+check("U2 429 少 (4) 不报, 到 5 才 🟡 (2026-09-17: 3→5, 碎限流不刷屏)",
+      _ul(1000, 4, 0)[0] == "" and _ul(1000, 5, 0)[0] == "🟡")
 check("U3 429 ≥20 → 🔴 (持久限流)", _ul(5000, 20, 0)[0] == "🔴")
 check("U4 只看比率: 422@0.5%% → 不报 / 1.5%% → 🟡 / 6%% → 🔴 (得 %s/%s/%s)"
       % (_ul(1000, 0, 5)[0], _ul(1000, 0, 15)[0], _ul(1000, 0, 60)[0]),
@@ -247,9 +247,13 @@ with open(os.path.join(_ROOT, "scripts", "ops", "ops_check.py"), encoding="utf-8
     _OC = f.read()
 with open(os.path.join(_ROOT, "scripts", "ops", "inspect.py"), encoding="utf-8") as f:
     _IN = f.read()
-check("U7 ops_check 采集 upstream/rate_step, inspect 渲染出来 (否则提速是盲开)",
-      '_pool["upstream"]' in _OC and '_pool["rate_step"]' in _OC
+check("U7 ops_check 采集 upstream/rate_step/rate_iv, inspect 渲染出来 (否则提速是盲开)",
+      '_pool["upstream"]' in _OC and '_pool["rate_step"]' in _OC and '_pool["rate_iv"]' in _OC
       and "上游错误" in _IN and "取货节奏第" in _IN)
+check("U8 ★inspect 不再把该段告警**硬编码成 🔴** (2026-09-17 owner 指出: 与异常汇总的 🟡 矛盾)",
+      "- 🔴 {pool.get('alert')}" not in _IN and '- %s %s" % (pool.get("status")' in _IN)
+check("U9 节奏档位显示真实 --min-interval (从看守日志解析, 不写死 1.0s)",
+      "取货节奏" in _OC and "rate_iv" in _OC and "1.0s)" not in _IN)
 
 print()
 print("PASSED=%d FAILED=%d SKIPPED=%d" % (PASSED, FAILED, SKIPPED))

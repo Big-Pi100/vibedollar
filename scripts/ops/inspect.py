@@ -479,11 +479,15 @@ def main():
             _up = pool.get("upstream") or {}
             if _up:
                 _rt = _up.get("ratio")
+                # 节奏档位显示**真实 --min-interval** (由看守自己写进日志, 见 ops_check 的解析):
+                #   A2 之后最快档是 0.5s, 写死 "1.0s" 会骗人 (2026-09-17 owner 指出)。
+                _iv = pool.get("rate_iv")
                 L.append("- 上游错误 (接力日志尾部窗口): 请求 %s / 429 %s / 422 %s%s"
-                         " | 取货节奏第 %s 档 (0=最快 1.0s)"
+                         " | 取货节奏第 %s 档%s"
                          % (_up.get("req", 0), _up.get("e429", 0), _up.get("e422", 0),
                             (" (%.2f%%)" % (_rt * 100)) if _rt is not None else "",
-                            pool.get("rate_step", 0)))
+                            pool.get("rate_step", 0),
+                            (" (--min-interval %ss)" % _iv) if _iv else ""))
             _ing = pool.get("ingest") or {}
             _parts = []
             for _tg in ("P1", "P2"):
@@ -509,7 +513,9 @@ def main():
             for _ln in (pool.get("relay_last") or [])[-2:]:
                 L.append(f"    · {_ln}")
             if pool.get("alert"):
-                L.append(f"- 🔴 {pool.get('alert')}")
+                # 2026-09-17 (owner 指出): 原来硬编码 🔴 —— 与"异常汇总"里同一条的 🟡 自相矛盾
+                #   (上游错误 0.1% 被画成 🔴)。现值取该段的**真实状态**, 两处一致。
+                L.append("- %s %s" % (pool.get("status") or "🟡", pool.get("alert")))
     L.append("\n## 数据健康")
     for k, v in dt.items():
         L.append(f"- {k}: {v}")

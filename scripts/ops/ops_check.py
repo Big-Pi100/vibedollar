@@ -31,7 +31,8 @@ def upstream_error_level(req: int, e429: int, e422: int):
 
     窗口 = 接力日志**尾部 1 MB**(≈近几小时) —— 分子分母同窗口, 所以比值与窗口长度无关。
     阈值 (docs/fetch-throughput-efficiency-20260917.md §3.2):
-      · 429 = **持久限流** (provider 快速失败 + 停批) → 真信号: ≥3 次 🟡 / ≥20 次 🔴;
+      · 429 = **持久限流** (provider 快速失败 + 停批) → 真信号: ≥5 次 🟡 / ≥20 次 🔴
+        (2026-09-17: 3 → 5 —— 窗口里 3 次碎 429 是噪声, 天天 🟡 会让人无视这条);
       · 422 = **瞬时限流** (provider 5s 重试兜底) → 只看比率: >1% 🟡 / >5% 🔴。
     为什么用比率: 放开采货节奏后请求数会翻倍, 只看绝对次数会把"有效率更高"误报成故障。
     """
@@ -41,7 +42,7 @@ def upstream_error_level(req: int, e429: int, e422: int):
            % (req, e429, e422, (" (%.2f%%)" % (ratio * 100)) if req else " (无请求计数)"))
     if e429 >= 20 or (req and ratio > 0.05):
         return "🔴", txt
-    if e429 >= 3 or (req and ratio > 0.01):
+    if e429 >= 5 or (req and ratio > 0.01):
         return "🟡", txt
     return "", txt
 
@@ -1203,6 +1204,11 @@ try:
         _pool["upstream"] = {
             "req": _up_req, "e429": _up_429, "e422": _up_422,
             "ratio": (round((_up_429 + _up_422) / _up_req, 4) if _up_req else None)}
+        # 当前节奏 (看守自己写进日志: '取货节奏: --min-interval 0.5s' / 降档 / 升档 三类行) →
+        #   取**最后一条**, 这样报告显示的是真实在跑的档位 (A2 后最快档是 0.5s)。
+        #   为什么从日志读而不是读脚本: 不想为了一个显示值再重启一次接力。
+        _ivs = re.findall(r"取货节奏[^:]*: --min-interval ([0-9.]+)s", _txt)
+        _pool["rate_iv"] = _ivs[-1] if _ivs else ""
         _lv, _msg = upstream_error_level(_up_req, _up_429, _up_422)
         if _lv == "🔴":
             _pool["status"] = "🔴"
