@@ -275,6 +275,108 @@ check("U13 静态: ops_check 采集待补/ETA/B1/B2-a, inspect 渲染进度与�
 check("U9 节奏档位显示真实 --min-interval (从看守日志解析, 不写死 1.0s)",
       "取货节奏" in _OC and "rate_iv" in _OC and "1.0s)" not in _IN)
 
+print("== C6. 阶段2 单片时间片 (2026-09-18 P0: 每循环都留 stale 带) ==")
+# 背景: 旧写法一次 --band auto 跑到带末 → 实测一次阶段2 用掉 769s(预算 600s) 只推进了部分带,
+# 每循环都剩带未喂 → stamp _sub_catalog_c6.budget_hit 常驻 → 巡检恒 🟡(真截断被噪音掩蔽)。
+# 修法: 每片 <= C6_BAND_SECONDS, 片间重新认领**最旧**带(--band auto 语义) → 600s 内 8 带各喂到一次。
+check("C6-1 单带时间片默认 60s (8 带 ×(60+10)s = 560s < unit 的 600s 预算)",
+      "C6_BAND_SECONDS=${C6_BAND_SECONDS:-60}" in SRC)
+check("C6-2 带调用被 timeout 包住 (不再是裸跑到底)",
+      'timeout "$C6_BAND_SECONDS" $PY -u -m scripts.sub_catalog --scan --band auto' in SRC
+      and chr(10) + "    $PY -u -m scripts.sub_catalog --scan --band auto" not in SRC)
+check("C6-3 ★开片前先判预算 (否则会开一片注定跑不完的活 —— 旧实测 769s/600s 才收手)",
+      'if [ $((elapsed + C6_BAND_SECONDS)) -gt "$C6_MAX_SECONDS" ]; then' in SRC)
+check("C6-4 截断仍**可见**: stamp 格式与 ops_check 解析口径不变 (elapsed=/max=/stale_bands=/catalog=)",
+      "elapsed=%ss max=%ss stale_bands=%s catalog=%s" in SRC and "band_slice=" not in SRC
+      and SRC.count('c6_stamp "') >= 3)
+check("C6-5 时间片到点记 rc=124 + 该带下轮续跑 (不 break 整个阶段)",
+      'if [ "$rc" = "124" ]' in SRC and "slice_note" in SRC)
+
+_ci = SRC.index("c6_stamp() {")
+_c6fn = SRC[_ci:SRC.index("c2_rerun() {", _ci)]
+
+
+def _c6_case(budget, slice_s, stale0, fake_body, pre_stamp=False):
+    """真跑 c6_enumerate() (stub 掉 psql/$PY/log)。文件名用**相对名** + cwd=临时目录:
+    Windows 绝对路径进 bash 会被反斜杠转义(与 R5 同一个坑), 相对名两边才看得到同一个文件。"""
+    d = tempfile.mkdtemp(dir=_ROOT, prefix="_tmp_c6_")
+    with open(os.path.join(d, "stale.txt"), "w", encoding="utf-8", newline=chr(10)) as fh:
+        fh.write(str(stale0))
+    with open(os.path.join(d, "fakepy"), "w", encoding="utf-8", newline=chr(10)) as fh:
+        fh.write("#!/bin/bash" + chr(10) + fake_body + chr(10))
+    if pre_stamp:
+        with open(os.path.join(d, "stamp.txt"), "w", encoding="utf-8", newline=chr(10)) as fh:
+            fh.write("old stamp" + chr(10))
+    tp = os.path.join(d, "run.sh")
+    with open(tp, "w", encoding="utf-8", newline=chr(10)) as fh:
+        fh.write(chr(10).join([
+            "#!/bin/bash",
+            "C6_MAX_SECONDS=%s" % budget,
+            "C6_BAND_SECONDS=%s" % slice_s,
+            'C6_BUDGET_STAMP="stamp.txt"',
+            'LOG="log.txt"',
+            'STALE="stale.txt"',
+            'PY="bash fakepy"',   # $PY -u -m ... → bash fakepy -u -m ...
+            'log() { echo "$*" >> "$LOG"; }',
+            'catalog_n() { echo 100; }',
+            'bands_stale_n() { cat "$STALE"; }',
+            'band_brief() { echo "认领 [0-5000]"; }',
+            _c6fn,
+            "c6_enumerate",
+            'echo "STALE=$(cat "$STALE")"',
+            'echo "STAMP=$(test -f "$C6_BUDGET_STAMP" && echo yes || echo no)"',
+        ]) + chr(10))
+    try:
+        r = subprocess.run(["bash", os.path.basename(tp)], capture_output=True,
+                           encoding="utf-8", errors="replace", cwd=d)
+    except Exception as e:  # noqa: BLE001
+        print("    [dbg] %s: %s" % (type(e).__name__, str(e)[:120]))
+        return None
+    out = (r.stdout or "") + (r.stderr or "")
+    vals = {}
+    for ln in out.splitlines():
+        k = ln.split("=", 1)[0] if "=" in ln else ""
+        if k in ("STALE", "STAMP"):
+            vals[k] = ln.split("=", 1)[1].strip()
+    try:
+        with open(os.path.join(d, "log.txt"), encoding="utf-8", errors="replace") as fh:
+            lg = fh.read()
+    except OSError:
+        lg = ""
+    return vals, lg, out, d
+
+
+# 假 python 用**字面**相对名 (它是不继承未 export 变量的子进程 —— 用 $STALE 会写不进去)
+_dec1 = 'n=$(cat stale.txt); echo $((n > 1 ? n - 1 : 0)) > stale.txt; exit 0'
+_done = 'echo "枚举到末尾"; echo 0 > stale.txt; exit 0'
+_slow = 'n=$(cat stale.txt); echo $((n > 1 ? n - 1 : 0)) > stale.txt; exec sleep 30'
+_cs = {"D0": _c6_case(3, 60, 8, _dec1),
+       "D1": _c6_case(25, 5, 8, _dec1),
+       "D2": _c6_case(600, 60, 8, _done, pre_stamp=True),
+       "D3": _c6_case(40, 3, 8, _slow)}
+if any(_v is None for _v in _cs.values()) or any(not _cs[_k][0] for _k in _cs):
+    skip("C6-D0..D3 动态: 真跑 c6_enumerate()", "本机 bash 跑不了临时脚本 —— 业务机 Linux 上必跑")
+else:
+    _v = {k: _cs[k][0] for k in _cs}
+    _lg = {k: _cs[k][1] for k in _cs}
+    _trunc = "时间预算到点提前结束(非完成)"
+    check("C6-D0 ★逆测: 片(60s) > 预算(3s) → 立刻收手, 留 stamp、stale 不动 (得 %s, log=%s)"
+          % (_v["D0"], _trunc in _lg["D0"]),
+          _v["D0"].get("STAMP") == "yes" and _v["D0"].get("STALE") == "8"
+          and _trunc in _lg["D0"])
+    check("C6-D1 ★真截断: 预算 25s / 片 5s → stamp 可见 **且已有推进** (得 %s)" % (_v["D1"],),
+          _v["D1"].get("STAMP") == "yes" and int(_v["D1"].get("STALE", "99")) < 8
+          and _trunc in _lg["D1"])
+    check("C6-D2 ★完成即清 stamp (8 带全喂到 → 阶段完成) (得 %s)" % (_v["D2"],),
+          _v["D2"].get("STAMP") == "no" and "各带均已推进(6h 内) — 阶段完成" in _lg["D2"])
+    check("C6-D3 ★逆测: 慢带(30s)被 3s 片砍掉 → rc=124 记日志、循环**不吞预算**、每片仍有推进 (得 %s, rc124×%d)"
+          % (_v["D3"], _lg["D3"].count("rc=124 时间片到点(3s)")),
+          _lg["D3"].count("rc=124 时间片到点(3s)") >= 2
+          and _v["D3"].get("STAMP") == "yes" and int(_v["D3"].get("STALE", "99")) < 8)
+    import shutil as _sh
+    for _k in _cs:
+        _sh.rmtree(_cs[_k][3], ignore_errors=True)
+
 print()
 print("PASSED=%d FAILED=%d SKIPPED=%d" % (PASSED, FAILED, SKIPPED))
 sys.exit(1 if FAILED else 0)

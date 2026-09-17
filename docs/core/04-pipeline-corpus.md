@@ -86,11 +86,17 @@ plan_left_all() { ... WHERE COALESCE(fetched,0)=0 AND ${C2_ACTIONABLE}; }       
 | 阶段 | 预算 | 变量 |
 |---|---|---|
 | 1 · C2（在用门控） | **8 小时**（48 轮 × 600s） | `WAIT_C2_MAX_ROUNDS`（默认 48） |
-| 1 · C2（**尾巴切片**，2026-09-17） | **8 批 ≈ 6 小时/循环**（在用门控=0 时才跑） | `C2_TAIL_ROUNDS`（默认 8；0=关） |
-| 2 · C6 | **10 分钟**（unit 定为 600s） | `C6_MAX_SECONDS`（脚本默认 14400；`deploy/pool-phase.service` 里 `Environment=C6_MAX_SECONDS=600`） |
+| 1 · C2（**尾巴切片**，2026-09-17） | **16 批 ≈ 4 小时/循环**（在用门控=0 时才跑） | `C2_TAIL_ROUNDS`（默认 16；0=关） |
+| 2 · C6 | **10 分钟**（unit 定为 600s）+ **单带时间片 60s** | `C6_MAX_SECONDS`（脚本默认 14400；`deploy/pool-phase.service` 里 `Environment=C6_MAX_SECONDS=600`）、**`C6_BAND_SECONDS`（默认 60，2026-09-18）** |
 | 4/5 · P1/P2（**切片**，2026-09-17） | P2 **24 轮 ≈ 1 天/循环**；P1 不限（它 1 轮就跑完） | `P2_MAX_ROUNDS`（默认 24）、`P1_MAX_ROUNDS`（默认 0） |
 
 - C6 打到预算会写**预算戳** `/opt/vibedollar/_sub_catalog_c6.budget_hit` → 下次从**别的带**开始。
+- **2026-09-18 修**：预算戳此前**每循环常驻**（实测 09-17 21:43 `elapsed=769s max=600s stale_bands=8`）——
+  根因是**一片 `--band auto` 跑到带末**，600s 被单片吃干，于是总有带没被喂到。
+  改成**单片时间片** `C6_BAND_SECONDS`（默认 60s，片间重新认领**最旧**带）+ **开片前先判预算**
+  （放不下就收手）→ 8 带 ×(60+10)s = 560s < 600s，**一轮内每带都被喂到**
+  （`last_progress_at` 是每页推进都刷新，被砍的带下轮从游标续跑，不丢进度）。
+  完成（`stale=0` → 清戳）、预算到点、轮次用尽**三条出路都留可见戳**。逆测见 `tests/test_pool_phase_flags.py` C6-D0..D3。
 - 阶段 1 到点即继续（不等满），把"在用待补"数量记进日志再往下走。
 - C2 仍在跑时，P1/P2 带 `--allow-concurrent`（**owner 已定"不加跨进程令牌桶"**，靠各自 429 退避）。
 
@@ -241,6 +247,7 @@ run_until_done P2 --tier all --both      # 全目录: 37,026 个 sub
 |---|---|---|---|
 | 取货节奏阶梯 | `FETCH_RATE_STEPS="0.5 1.0 1.5 2.5"`（第 0 档 0.5s） | 撞 429 自动降档、连续 3 轮干净自动升档；档位落 `_fetch_rate.step` | `fetch-throughput-efficiency-20260917.md` §3 |
 | 在途数 | `ARCTIC_MAX_INFLIGHT=2`（provider 默认 1、硬夹 1..4） | 配合调用方预取：C2 逐 sub 预取 / sweep 跨 sub 预取 / `_roll` 半窗并行 | 同上、`tests/test_arctic_inflight.py` |
+| C6 单片 | `C6_BAND_SECONDS=60`（片间重认领最旧带；开片前判预算） | 修"每循环都剩 stale 带"（09-17 实测 769s/600s 单片吃干预算） | `tests/test_pool_phase_flags.py` C6-1..D3 |
 | 尾巴切片 | `C2_TAIL_ROUNDS=16` | 每循环给"不在用"的目录行 16 批量体（**不是 bug 顺带**，是显式腿） | 本文 §5.2 |
 | P2 切片 | `P2_MAX_ROUNDS=24` | 全目录一轮 ≈9.5 天 → 切成每天一片，量体与取货并行推进 | 本文 §5.2 |
 | C2 选目标 | **在用优先**（`IN_USE_CTE`） | 门控所需的在用 sub 不再被几万个尾巴行挡住 | 本文 §3.1 |

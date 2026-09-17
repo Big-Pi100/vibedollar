@@ -67,6 +67,7 @@
 
 ## 三、⚠️ 已被推翻的结论（**读旧文档前先看这里**）
 
+- **2026-09-18「C6 预算到点是偶发（09-16 起已 2 次）」**：推翻 —— 09-17 起**每循环都触发**（21:43 `elapsed=769s max=600s stale_bands=8`），本质是**单片 `--band auto` 吞掉 600s 预算**、每轮都有带没被喂到。已修（单片时间片 `C6_BAND_SECONDS=60` + 开片前判预算 + 完成/截断/轮次用尽三条出路都留可见戳）→ `docs/core/04-pipeline-corpus.md` §5、`docs/core/08-incidents-conventions.md`。
 - **2026-09-17 归档批次（`docs/archive/202609/`，9 份）**：唯一被推翻项 —— 「账号级评分队列（浏览器内 LLM 引擎 + 限流排期 + 多标签互斥）」方案：随 app 端定位重构**整体移除**（app 端零 LLM、零编排），设计稿自标「已废弃」并归档 → `docs/archive/202609/account-scoring-queue-design-20260906.md`；现行口径见 `docs/app-data-ui-refactor-design-20260911.md`。其余 8 份为已完结的执行/核对/修复记录，无对外口径结论被推翻。
 
 | 旧文档里的说法 | 现实 | 出处 |

@@ -37,6 +37,13 @@ PY=/opt/vibedollar/venv/bin/python
 # 2026-09-15: 分带轮转后游标搬进 sub_catalog_band_state, 此文件仅作历史留档(不再被写)
 C6_CURSOR=/opt/vibedollar/_sub_catalog_c6.cursor
 C6_MAX_SECONDS=${C6_MAX_SECONDS:-14400}   # 阶段2 硬预算 4h (防单带占住接力饿死 P1/P2)
+# 2026-09-18 (P0 修复 "C6 每循环都留 stale 带"): **单带时间片**。
+#   旧写法一次 --band auto 跑到带末 → 实测一次阶段2 用掉 769s(预算 600s)只推进了部分带,
+#   每循环都剩带未喂 → stamp 常驻, 巡检恒 🟡(真截断被噪音掩蔽)。
+#   8 带 ×(60s 片 + 10s 间隔) = 560s < 600s → 预算内 8 带都能被喂到一次;
+#   last_progress_at 是**每页推进都刷新**(scripts/sub_catalog.py 分带轮转注释), 所以被截断的带
+#   下轮从游标续跑, 不丢进度。
+C6_BAND_SECONDS=${C6_BAND_SECONDS:-60}
 # 预算到点时的 stamp (ops_check 第14段读它) —— 必须让"因预算提前结束"**可见**,
 # 否则预算只是把"静默饿死"换成"静默截断"(同 §C.2 那类看不见的降级)。
 C6_BUDGET_STAMP=/opt/vibedollar/_sub_catalog_c6.budget_hit
@@ -307,26 +314,45 @@ bands_stale_n() {
           WHERE last_progress_at IS NULL OR last_progress_at < now() - interval '6 hours'"
 }
 
+# 截断必须可见 (2026-09-15 口径): 把"因预算提前结束"落成 stamp 让巡检读到。
+# 格式**保持原样** (elapsed=/max=/stale_bands=/catalog=) —— ops_check 按字段解析, 不要加字段。
+c6_stamp() {
+  printf '%s elapsed=%ss max=%ss stale_bands=%s catalog=%s\n' \
+    "$(date '+%Y-%m-%d %H:%M:%S')" "$1" "$C6_MAX_SECONDS" \
+    "$(bands_stale_n)" "$(catalog_n)" > "$C6_BUDGET_STAMP"
+}
+
 c6_enumerate() {
   log "阶段2: C6 分带轮转 (补覆盖) —— 目录当前 $(catalog_n) 行, 待轮转带 $(bands_stale_n) 个"
-  local i before after t0 elapsed
+  local i before after t0 elapsed rc slice_note
   # 硬预算: 单带可能跑很久(blank 带每页都有新行 / 深带被上游拖慢) —— 没有墙钟上限时,
   # 8 带轮完可能把 P1/P2 饿死(阶段1 也吃过这个亏, 见 WAIT_C2_MAX_ROUNDS)。
   t0=$(date +%s)
   for i in $(seq 1 40); do
+    # 2026-09-18 (P0): **开片前先判预算** —— 否则会开一片注定跑不完的活(旧实测 769s/600s 才收手)。
+    elapsed=$(( $(date +%s) - t0 ))
+    if [ $((elapsed + C6_BAND_SECONDS)) -gt "$C6_MAX_SECONDS" ]; then
+      c6_stamp "$elapsed"
+      log "阶段2 因**时间预算到点提前结束(非完成)**: 剩 ${elapsed}s 放不下 ${C6_BAND_SECONDS}s 一片 (预算 ${C6_MAX_SECONDS}s); 仍有 $(bands_stale_n) 个带未喂到; 目录 $(catalog_n) 行"
+      return 0
+    fi
     before=$(catalog_n)
     # 2026-09-15 (P4-1): page_limit 100→25（"深游标+大页"会被上游当超时返回 422，
     # 旧代码退避耗尽即 break，看着像"翻到底了"）→ 单页小 4 倍，--pages 400→1600。
     # 2026-09-15 (§5.2 第 2/3 条): 固定 500-5k → **--band auto**(最久未推进的带)。
-    $PY -u -m scripts.sub_catalog --scan --band auto \
+    # 2026-09-18 (P0): 单片时间片 (详见 C6_BAND_SECONDS 注释)
+    timeout "$C6_BAND_SECONDS" $PY -u -m scripts.sub_catalog --scan --band auto \
         --pages 1600 --interval 3.0 >> "$LOG" 2>&1
+    rc=$?
     after=$(catalog_n)
     if tail -60 "$LOG" | grep -q '枚举到末尾'; then
       # 2026-09-12: 一带走完顺手本地重跑标注 (名+简介 → topic_kw/score; 零 API 请求, 幂等)
       $PY -u -m scripts.sub_catalog --reannotate >> "$LOG" 2>&1
       log "C6 一带走完并重跑标注 (目录 $before → $after)"
     else
-      log "C6 轮次 $i 该带未走完 (目录 $before → $after, $(band_brief)) — 10s 后续跑"
+      slice_note=""
+      if [ "$rc" = "124" ]; then slice_note=" 时间片到点(${C6_BAND_SECONDS}s)"; fi
+      log "C6 轮次 $i 该带未走完 (rc=$rc$slice_note, 目录 $before → $after, $(band_brief)) — 10s 后续跑"
     fi
     if [ "$(bands_stale_n)" = "0" ]; then
       rm -f "$C6_BUDGET_STAMP"   # 正常完成 -> 清掉"上次因预算截断"的标记
@@ -338,15 +364,15 @@ c6_enumerate() {
     elapsed=$(( $(date +%s) - t0 ))
     if [ "$elapsed" -ge "$C6_MAX_SECONDS" ]; then
       # 措辞必须与"完成"**区分开**; 并落 stamp 让巡检能读到(否则就是静默截断)。
-      printf '%s elapsed=%ss max=%ss stale_bands=%s catalog=%s\n' \
-        "$(date '+%Y-%m-%d %H:%M:%S')" "$elapsed" "$C6_MAX_SECONDS" \
-        "$(bands_stale_n)" "$(catalog_n)" > "$C6_BUDGET_STAMP"
+      c6_stamp "$elapsed"
       log "阶段2 因**时间预算到点提前结束(非完成)**: ${elapsed}s >= ${C6_MAX_SECONDS}s; 仍有 $(bands_stale_n) 个带未喂到; 目录 $(catalog_n) 行"
       return 0
     fi
     sleep 10
   done
-  log "C6 达到轮次上限 (目录 $(catalog_n) 行), 转下一阶段"
+  # 轮次上限也必须留 stamp —— 否则又是一次静默截断 (2026-09-15 口径)
+  c6_stamp "$(( $(date +%s) - t0 ))"
+  log "C6 达到轮次上限 (目录 $(catalog_n) 行) — 各带未确认 6h 内均被喂到, 已留 stamp"
   return 0
 }
 
