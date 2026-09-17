@@ -57,6 +57,24 @@ PENDING = ("(fetched IS NULL OR fetched = 0 OR posts_90d IS NULL OR posts_90d < 
 # 会把它们全挡掉 → 在用 sub 的体量永远补不上 (注册了却等于没注册)。
 USABLE = "over18 = 0 AND (num_posts >= 50 OR num_posts < 0)"
 
+# ── 在用 sub 口径 (2026-09-17 修: 选目标**在用优先**) ────────────────────
+# 与接力看守 _pool_phase_supervisor.plan_left (阶段1 门控) 和
+# post_store.catalog_register_used **同一个口径**: 拉取池 ∪ 订阅清单 ∪ 评论语料 ∪ 出过线索。
+#
+# 为什么必须优先它们 (实测, 2026-09-17 —— 这条不是优化, 是修"门控不可达"):
+#   阶段1 的完成条件 = **在用 sub 的 fetched=0 计数 == 0** (看守 plan_left)。但原选择顺序
+#   只有"桶 a→d + subscribers ASC" → 几万个**没被任何产品用**的极小尾巴排在最前。
+#   实测门控只剩 **2** 个在用 sub (DAEX_Blockchain 5,923 订户 / UkraineOSINT 5,950),
+#   它们前面压着 **52,709** 个更小的 fetched=0 行; 每批 1,000 请求 × 预算 48 轮 (≈45 小时)
+#   **结构上永远轮不到** → 阶段1 每个循环都吃满预算, C6/C2'/P1/P2 被推迟 ~2 天
+#   (实测: P1 上次推进 865 分钟前 / P2 647 分钟前, 而修前 comment 面只有 448 个 sub)。
+#   而这 2 个 sub **一次请求就能取到** (手动各 1 请求: 3 帖 / 1 帖, 0 错) → 纯粹是顺序问题。
+# → 两遍选取: 先在用 (组内仍 桶序 + subscribers ASC), 再尾巴。尾巴照旧排队, 只是不再插队挡门控。
+IN_USE_CTE = ("WITH u AS (SELECT DISTINCT lower(sub) AS s FROM sub_monitor "
+              "UNION SELECT DISTINCT lower(sub) FROM product_sub_list "
+              "UNION SELECT DISTINCT lower(sub) FROM comment_store "
+              "UNION SELECT DISTINCT lower(subreddit) FROM lead_pool) ")
+
 
 def _conn():
     return post_store._conn()
@@ -80,26 +98,39 @@ def pending_counts(bucket: str = "all") -> dict:
         c.close()
 
 
-def select_targets(bucket: str, limit: int) -> list[dict]:
-    """选本批目标：按桶顺序，桶内按订阅数升序（先做便宜且高相关的 5k–20k）。"""
-    c = _conn()
+def select_targets(bucket: str, limit: int, conn=None) -> list[dict]:
+    """选本批目标：**在用 sub 优先**, 其次桶顺序, 桶内按订阅数升序（先做便宜且高相关的）。
+
+    2026-09-17 修 (见上面 IN_USE_CTE 注释): 原实现只按"桶 + 订阅数", 会让阶段1 门控所需的
+    在用 sub 被几万个尾巴行挡住 (实测 52,709 个) → 门控**结构上不可达**, 接力每轮白耗 45 小时。
+    conn 可注入 (默认自建) —— 便于用 sqlite 做纯测试。
+    """
+    c = conn if conn is not None else _conn()
     try:
         order = BUCKET_ORDER if bucket == "all" else [bucket]
         rows: list[dict] = []
-        for b in order:
+        for flag in (1, 0):                  # 两遍: ① 在用 ② 尾巴
             if len(rows) >= limit:
                 break
-            need = limit - len(rows)
-            got = c.execute(
-                f"SELECT display_name, subscribers, num_posts FROM sub_catalog "
-                f"WHERE {USABLE} AND {PENDING} AND {BUCKETS[b]} "
-                f"ORDER BY subscribers ASC LIMIT ?", (need,)).fetchall()
-            for r in got:
-                rows.append({"sub": str(r[0]), "subscribers": int(r[1] or 0),
-                             "num_posts": int(r[2] or 0), "bucket": b})
+            for b in order:
+                if len(rows) >= limit:
+                    break
+                need = limit - len(rows)
+                got = c.execute(
+                    IN_USE_CTE +
+                    "SELECT sc.display_name, sc.subscribers, sc.num_posts "
+                    "FROM sub_catalog sc LEFT JOIN u ON u.s = lower(sc.display_name) "
+                    f"WHERE {USABLE} AND {PENDING} AND {BUCKETS[b]} "
+                    "AND (CASE WHEN u.s IS NOT NULL THEN 1 ELSE 0 END) = ? "
+                    "ORDER BY sc.subscribers ASC LIMIT ?", (flag, need)).fetchall()
+                for r in got:
+                    rows.append({"sub": str(r[0]), "subscribers": int(r[1] or 0),
+                                 "num_posts": int(r[2] or 0), "bucket": b,
+                                 "in_use": bool(flag)})
         return rows
     finally:
-        c.close()
+        if conn is None:
+            c.close()
 
 
 def estimate_dimensions(posts: list[dict], days: int, now_utc: int,
@@ -214,14 +245,17 @@ def main() -> int:
               f"入池={'是' if args.register_in_pool else '否'}")
 
     targets = select_targets(args.bucket, args.max_requests)
+    n_in = sum(1 for t in targets if t.get("in_use"))
     if args.dry_run:
         est_sec = len(targets) * max(args.min_interval, 0.1)
         payload = {"dry_run": True, "pending": counts, "selected": len(targets),
+                   "in_use": n_in, "tail": len(targets) - n_in,
                    "first5": [t["sub"] for t in targets[:5]],
                    "est_minutes": round(est_sec / 60, 1),
                    "note": "1 请求/sub; 全量预计 = 待回填数 × 单请求耗时"}
         print(json.dumps(payload, ensure_ascii=False, indent=1) if args.json else
-              f"[C2] dry-run: 选中 {len(targets)} 个, 前 5 个 {payload['first5']}, "
+              f"[C2] dry-run: 选中 {len(targets)} 个 (在用 {n_in} / 尾巴 "
+              f"{len(targets) - n_in}), 前 5 个 {payload['first5']}, "
               f"预计耗时 {payload['est_minutes']} 分钟")
         return 0
 
@@ -286,7 +320,8 @@ def main() -> int:
     rate_h = done / max(elapsed, 1) * 3600
     eta_h = (left["total"] / rate_h) if rate_h > 0 else float("inf")
     summary = {
-        "requests": requests, "subs_done": done, "posts_stored": stored,
+        "requests": requests, "subs_done": done, "in_use": n_in,
+        "posts_stored": stored,
         "volume_measured": measured, "failed": failed, "rate_limited": rate_limited,
         "elapsed_sec": round(elapsed, 1), "requests_per_hour": round(rate_h),
         "pending_left": left, "eta_hours": (round(eta_h, 1) if eta_h != float("inf") else None),
@@ -295,7 +330,8 @@ def main() -> int:
         print(json.dumps(summary, ensure_ascii=False, indent=1))
     else:
         print(f"[C2] 本批: 请求 {requests} / 完成 {done} / 入库帖 {stored} / 回填体量 {measured} "
-              f"/ 失败 {failed} / 用时 {elapsed / 60:.1f} 分钟 ({rate_h:.0f} 请求/小时)")
+              f"/ 失败 {failed} / 用时 {elapsed / 60:.1f} 分钟 ({rate_h:.0f} 请求/小时) "
+              f"/ 在用 {n_in} 个 (门控口径)")
         print(f"[C2] 剩余待回填 {left['total']} "
               + " ".join(f"{k}={left[k]}" for k in BUCKET_ORDER if k in left)
               + (f" | 预计还需 {eta_h:.1f} 小时" if eta_h != float("inf") else ""))

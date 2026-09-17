@@ -46,6 +46,27 @@ plan_left_all() { ... WHERE COALESCE(fetched,0)=0 AND ${C2_ACTIONABLE}; }       
 > （`opt.starv` + `inspect.py` 的渲染行；该判据历史上反复误报营销订阅）。
 > **不要再加回来**；数据**供应**侧健康看 `ops_check` 的 §14b（`catalog_c6` 分带推进）与 `data` 段。
 
+### ⚠️ 实测缺陷（2026-09-17）：门控口径对了，但**选目标顺序**让它在结构上不可达
+
+`plan_left()` 口径没问题，可它的**完成条件取决于 C2 选中哪些 sub** ——
+`backfill_sub_catalog.select_targets()` 原来只按「桶 a→d + `subscribers ASC`」，
+于是**没被任何产品用**的极小尾巴排在前面，把门控要的在用 sub 挡在后面：
+
+| 实测（2026-09-17 10:50） | 值 |
+|---|---|
+| 门控"在用待补" | **2** 个（`DAEX_Blockchain` 5,923 订户 / `UkraineOSINT` 5,950） |
+| 它们前面压着的更小 `fetched=0` 行 | **52,709** 个 |
+| 阶段1 每批 × 预算 | 1,000 请求 ≈ 57 分钟 × 48 轮 ≈ **45 小时** |
+| 结果 | 这 2 个 sub **结构上永远轮不到** → 阶段1 每个循环吃满预算，C6/C2'/P1/P2 被推迟 ~2 天（实测 P1 上次推进 865 分钟前 / P2 647 分钟前，评论面停在 **448** 个 sub） |
+| 这 2 个 sub 本身 | **一次请求就取到**（手动各 1 请求：3 帖 / 1 帖，0 错）→ 纯粹是顺序问题 |
+
+**修法**：`select_targets` 改**两遍选取** —— ① 在用 sub（组内仍 桶序 + `subscribers ASC`）
+② 尾巴。尾巴照旧排队处理，只是不再插队挡住门控。口径与 `plan_left` /
+`post_store.catalog_register_used` **同一套**（`IN_USE_CTE`：`sub_monitor` ∪
+`product_sub_list` ∪ `comment_store` ∪ `lead_pool`）。
+逆测 `tests/test_c2_inuse_priority.py` **11/11**（含"旧实现 limit=2 里没有在用 sub"的反证）。
+批次日志/JSON 现在多打一个「在用 N 个 (门控口径)」，便于一眼看出门控是否在被喂。
+
 ## 4. C6 分带轮转（本会话新增）
 
 **问题**：C6 原来一口气从最小 sub 往上扫，**单带占住接力**，后面阶段被饿死。
