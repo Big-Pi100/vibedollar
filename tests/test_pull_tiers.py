@@ -87,6 +87,35 @@ def test_pure() -> None:
     print("== T4 空输入安全 ==")
     check("T4.1 空 tiers → 空结果", SP.compute_tier_intervals({}, {}) == {})
 
+    print("== T5 P1-1 评论腿的预算口径 (2026-09-17) ==")
+    # 评论 tick 增量腿上线后, 每个到期 sub 每轮多 1 次请求 → 预算守卫必须算上它,
+    # 否则"守卫说没超预算"但实际请求量翻倍 → 挤掉 C2/P1/P2 的额度。
+    _t5 = {f"h{i}": 2 for i in range(20)}
+    _t5.update({f"t{i}": 0 for i in range(2000)})
+    _c5 = {k: 3600 for k in _t5}
+    _base = SP.compute_tier_intervals(_t5, _c5, budget_per_hour=1800)
+    _with = SP.compute_tier_intervals(_t5, _c5, budget_per_hour=1800, comment_min_iv=1800)
+
+    def _rate(d, cm=0):
+        r = 0.0
+        for iv in d.values():
+            iv = max(SP.MIN_INTERVAL, int(iv))
+            r += 3600.0 / iv
+            if cm:
+                r += 3600.0 / max(iv, int(cm))
+        return r
+
+    check("T5.1 旧口径 (不算评论腿) 总速率 ≤ 预算", _rate(_base) <= 1800 * 1.001,
+          "%.0f req/h" % _rate(_base))
+    check("T5.2 ★新口径 (算上评论腿) 总速率仍 ≤ 预算", _rate(_with, 1800) <= 1800 * 1.001,
+          "%.0f req/h" % _rate(_with, 1800))
+    check("T5.3 ★评论腿让间隔**变长** (不是放行超预算)",
+          all(_with[k] >= _base[k] for k in _t5)
+          and any(_with[k] > _base[k] for k in _t5))
+    check("T5.4 向后兼容: 不传 comment_min_iv 逐值等于旧行为",
+          _base == SP.compute_tier_intervals(_t5, _c5, budget_per_hour=1800,
+                                             comment_min_iv=0))
+
 
 def test_db() -> int:
     dsn = os.environ.get("VIBEDOLLAR_PG_DSN", "")

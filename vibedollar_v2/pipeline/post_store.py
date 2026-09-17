@@ -1524,6 +1524,36 @@ def pull_sub(sub: str, provider, limit: int = 50, days: int = POST_WINDOW_DAYS,
             "t": round(time.time() - t0, 1)}
 
 
+def pull_comments_sub(sub: str, provider, limit: int = 50,
+                      days: int = SHALLOW_WINDOW_DAYS,
+                      after: int | None = None) -> dict:
+    """**单页**评论拉取 → 入库 (2026-09-17 P1-1: 评论 tick 增量腿) —— 与 pull_sub 同构。
+
+    - 冷启动 (after=None): 近 days 天首拉 (days 由调用方按 tier 传 30/90)
+    - 增量 (after=水位): 只拉该时刻之后的评论
+    - 返回 {sub, fetched, new, ids, max_utc, err?, t}; **max_utc 即使 new=0 也返回**
+      (与本函数同族的 pull_sub 一样: 空页不该把水位卡住)
+    - 水位口径: 只有 created_utc (评论里 78% 存量为 0, 但**新拉的都有**) — 调用方
+      另有 fetched_at 兜底, 见 sub_pull._comment_tick_one。
+    """
+    t0 = time.time()
+    try:
+        comments = provider.fetch_subreddit_comments(sub, limit=limit, days=days,
+                                                     after_override=after)
+    except Exception as e:  # noqa: BLE001
+        return {"sub": sub, "fetched": 0, "new": 0, "ids": [], "err": str(e)[:80],
+                "t": round(time.time() - t0, 1)}
+    n = upsert_comments(comments)
+    max_utc = 0
+    for cm in comments:
+        cu = int(cm.get("created_utc") or 0)
+        if cu > max_utc:
+            max_utc = cu
+    return {"sub": sub, "fetched": len(comments), "new": n,
+            "ids": [str(cm.get("comment_id") or "") for cm in comments],
+            "max_utc": max_utc, "t": round(time.time() - t0, 1)}
+
+
 # ── 评论级线索 (2026-08-21: 词搜采集 → 订阅匹配打分 → lead_pool) ──
 
 def upsert_comments(comments: list[dict]) -> int:

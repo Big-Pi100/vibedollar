@@ -232,7 +232,11 @@ owner 要求："把 post 入池调查清楚，别又搞错了，因为 comments 
 **对 comments 的意义（对齐的靶子就是上面这 8 条）**：评论现在只有——
 - ✅ 队列（7/90，帖评都拉）
 - ✅ P2（`--both`，90 天）
-- ❌ **没有 tick 增量腿**（帖的 #1）→ 见 §3.1
+- ✅ **tick 增量腿已补（2026-09-17, P1-1 已实现）**：与帖**同轮接续**拉（同线程、共用 429 信号），
+  窗口按 tier（deep 90 / 非 deep **30** 天——与帖同一套），水位 = 该 sub comment_store 的
+  MAX(fetched_at)（评论 created_utc 78% 是 0，只能用 fetched_at）+ 6h 重叠回退（upsert 幂等吸收）；
+  三个护栏：同 sub ≥30 分钟一次、单轮 ≤12 个 sub、**请求预算已算上它**
+  （实测：池内 230 sub，tick 268 → **480 req/h**，预算 1800 → 守卫无需拉长间隔）。
 - ❌ **保留无交付保护**（帖有）→ 见 §2 第 7 条
 - ⚠️ **多出一条帖没有的腿**：锚点刷新（7 天窗 / 300 帽）→ 补上 tick 评论通道后**才可退役**
 
@@ -332,10 +336,10 @@ python -m scripts.shallow_pool_sweep --apply --both [--tier ...]   # 不再有 -
 | **P0-2** | 评论交付保护（`cleanup_comments` 加反连接，走新列） | P0-1 | 低 |
 | **P0-3** | C2 量体顺带写**四个量纲**列：`posts_7d / posts_90d / comments_7d / comments_90d`（一次请求全出，零额外请求，见 §3.3） | 无 | 低 |
 | **P0-4** ✅ 已实现 | **保留语义 下限 → 上限**（§0.2）：`cleanup_expired` / `cleanup_comments` 改成"超窗 **或** 排名 > N" + `SHALLOW_WINDOW_DAYS` 7 → **30**（连带 tick 冷启动窗 `sub_pull.py:883`、sub 发现窗 `sub_discovery.py:213`；probe 已下线不受影响） | 无 | **中-高**（一次性删 **~2.14M 行 ≈ 3.0 GB**；**已实现、未部署** —— 部署即由当日 `run_daily` 生效） |
-| **P1-1** | `pull_sub` 加评论通道（评论有了 tick 增量） | 无 | 中（**请求量上升**，需与 P2/C6 分享额度） |
+| **P1-1** ✅ 已实现 | 评论 **tick 增量腿**：provider 新增**单页**评论拉取 + `post_store.pull_comments_sub` + `sub_pull` 同轮接续（常量 `COMMENT_TICK_*`，一键回滚 = `COMMENT_TICK_ENABLED=False`）；预算守卫 `compute_tier_intervals(comment_min_iv=…)` 把评论腿算进去 | 无 | 中（请求量 +79%：268 → 480 req/h，仍在 1800 预算内） |
 | **P1-2** | `_target()` 支持"窗口按 tier"：帖/评目标都改成 `min(window_量纲(tier), cap)` | P0-3 | 低 |
 | ~~**P1-3**~~ | ~~`--days` 按 tier 传~~ | — | **已撤回**（前提错误，见 §3.3：P1/P2 的 90 天由量纲决定，不是漏改）。若日后要做"非 deep 只补 7 天"，那是**新 policy**（需 `posts_7d` 量纲），不是修 bug |
-| **P2-1** | 删锚点腿 + `REFRESH_COMMENTS_*` | P1-1 稳定运行后 | 中（**先观察 1–2 周**再删） |
+| **P2-1** | 删锚点腿 + `REFRESH_COMMENTS_*` | ✅ P1-1 已上线 → **先观察 1–2 周**再删 | 中 |
 | **P2-2** | 删"新鲜度 vs 深度"分工、合并 `--comments/--comment-cap` 开关 | P2-1 | 中 |
 | **P2-3** ✅ 已实现 | ~~P2 的 `--tier hot` 特例对齐帖口径~~ —— 删除 `--cap-hot`（脚本 + 看守两份副本），hot 只留优先级 | 无（**不依赖 P1-2**：帽已由 `_band_cap()` 单点决定） | 低（取货量下降 = 省额度；见 §2 第 3 条） |
 | **P3** ✅ 已落地 | 备份分层（元数据**每日** 7 份 + 语料**每周** 2 份）—— 改了 `ops/pg_backup.sh`、`scripts/ops/backup.sh`、`scripts/ops/rotate.sh`，并补巡检判据 `store_alerts.dump_alerts`（元数据 30h / 全量 10·21 天 / 目录 15·25G） | 无 | 低 |

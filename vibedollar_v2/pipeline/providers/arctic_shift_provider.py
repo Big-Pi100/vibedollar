@@ -272,6 +272,71 @@ class ArcticShiftProvider(BaseProvider):
             posts.append(self._post_to_dict(p, subreddit))
         return {"posts": posts, "raw": len(raw), "cap": cap, "days": days}
 
+    def _comment_to_dict(self, c: dict) -> dict | None:
+        """评论原始行 → upsert_comments 兼容 dict (roll 与单页共用同一条映射)。
+
+        返回 None = 该行应丢弃 (deleted/removed/无作者/无正文)。
+        2026-09-17 (P1-1): 从 fetch_subreddit_comments_roll 里抽出来 —— 新增的
+        **单页** fetch_subreddit_comments 必须与 roll 用**同一套映射**, 否则两条腿
+        入库的字段会漂移。
+        """
+        body = c.get("body") or ""
+        if not body or body in ("[deleted]", "[removed]"):
+            return None
+        if not c.get("author"):
+            return None
+        cid = str(c.get("id") or "").strip()
+        permalink = c.get("permalink") or ""
+        sub = c.get("subreddit") or ""
+        if not permalink and cid:
+            link = c.get("link_id") or ""
+            pid = (link[3:] if link.startswith("t3_") else link)
+            permalink = (f"https://www.reddit.com/r/{sub}/comments/"
+                         f"{pid}/comment/{cid}/")
+        return {
+            "comment_id": cid,
+            "body": body,
+            "link_id": c.get("link_id") or "",
+            "subreddit": sub,
+            "author": c.get("author") or "",
+            "permalink": permalink,
+            "score": int(c.get("score") or 0),
+            "created_utc": int(c.get("created_utc") or c.get("created") or 0),
+            # 2026-09-14 (§13.5 P1): 档案本就返回 parent_id —— 它区分
+            # "顶层评论(t3_) vs 回复评论(t1_)", 是 L2 判重与"谁回了谁"的依据。
+            "parent_id": (c.get("parent_id") or "").strip(),
+        }
+
+    def fetch_subreddit_comments(self, subreddit: str, limit: int = 50, days: int = 30,
+                                 after_override: int | None = None) -> list[dict]:
+        """**单页**评论拉取 (2026-09-17 P1-1: 评论 tick 增量腿) — 与 fetch_subreddit_posts 同构。
+
+        - 冷启动: after_override=None → after = now - days (近 days 天)
+        - 增量: after_override=上次水位 → 只拉该时刻之后的评论
+        limit 上限 100 (ArcticShift 单次最大); 已滤 deleted/removed/无作者 (与 roll 同一映射)。
+
+        为什么需要它: tick 的增量腿必须是**一页**, 不能复用 *_roll —— roll 会按 cap
+        翻很多页 (那是"取货"语义), 每轮对每个到期 sub 跑 roll 会直接把上游额度打爆。
+        """
+        import urllib.parse
+        q = urllib.parse.quote(subreddit)
+        after = (int(after_override) if after_override
+                 else int(time.time()) - int(days) * 86400)
+        url = (f"{ENDPOINT}/comments/search?subreddit={q}"
+               f"&limit={min(limit * 2, 100)}&after={after}&sort=desc")
+        data = _get(url, timeout=20, retries=4, wait_sec=8)
+        if not data or not data.get("data"):
+            return self._fail(Exception(f"empty: {subreddit} comments"))
+        out = []
+        for c in data["data"]:
+            d = self._comment_to_dict(c)
+            if d is None:
+                continue
+            out.append(d)
+            if len(out) >= limit:
+                break
+        return self._ok(out)
+
     def fetch_subreddit_comments_roll(self, subreddit: str, days: int = 7,
                                       cap: int = 3000,
                                       after: int | None = None) -> dict:
@@ -281,34 +346,7 @@ class ArcticShiftProvider(BaseProvider):
         subreddit/author/permalink/score/created_utc; 已滤 deleted/removed/无作者。
         """
         raw = self._roll("comments", subreddit, days=days, cap=cap, after=after)
-        comments = []
-        for c in raw:
-            body = c.get("body") or ""
-            if not body or body in ("[deleted]", "[removed]"):
-                continue
-            if not c.get("author"):
-                continue
-            cid = str(c.get("id") or "").strip()
-            permalink = c.get("permalink") or ""
-            sub = c.get("subreddit") or ""
-            if not permalink and cid:
-                link = c.get("link_id") or ""
-                pid = (link[3:] if link.startswith("t3_") else link)
-                permalink = (f"https://www.reddit.com/r/{sub}/comments/"
-                             f"{pid}/comment/{cid}/")
-            comments.append({
-                "comment_id": cid,
-                "body": body,
-                "link_id": c.get("link_id") or "",
-                "subreddit": sub,
-                "author": c.get("author") or "",
-                "permalink": permalink,
-                "score": int(c.get("score") or 0),
-                "created_utc": int(c.get("created_utc") or c.get("created") or 0),
-                # 2026-09-14 (§13.5 P1): 档案本就返回 parent_id —— 它区分
-                # "顶层评论(t3_) vs 回复评论(t1_)", 是 L2 判重与"谁回了谁"的依据。
-                "parent_id": (c.get("parent_id") or "").strip(),
-            })
+        comments = [d for d in (self._comment_to_dict(c) for c in raw) if d is not None]
         return {"comments": comments, "raw": len(raw), "cap": cap, "days": days}
 
     def search_posts(self, keyword: str, limit: int = 10) -> list[dict]:

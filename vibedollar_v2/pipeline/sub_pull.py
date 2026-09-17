@@ -411,6 +411,24 @@ REFRESH_COMMENTS_DAYS = 7          # 拉取窗口 (新鲜度窗 — 与帖子浅
 REFRESH_COMMENTS_CAP = 300         # 每 sub 条数上限 (新鲜度口径 — 见上; 勿调回 3000)
 _TICK_SEQ = 0                      # 进程内 tick 计数 (评论刷新节奏)
 
+# ── P1-1 (2026-09-17 owner "同意"): 评论 **tick 增量腿** ────────────────────
+# 背景: 评论此前**没有** tick 增量腿 —— 只有 ①锚点刷新 (206 锚点, 1 sub/20 分钟,
+#   7 天窗 / 300 帽) ②队列浅试货 (新 sub 一次性) ③P2 (--tier hot)。
+#   实测 2026-09-17: 有评论的 sub 只有 **448** 个 (目录已体检 36,886) = 覆盖 1.2%,
+#   且过去 4 小时零入库 —— 评论语料是"按帽封顶的批次", 不是自然积累。
+# 现在与帖**同一套口径**: 窗口按 tier (deep 90 / 非 deep 30 天), 与帖同轮**接续**拉
+#   (同线程、共用 429 信号), 帽不在这里管 (入库后由 cleanup_expired 按同一套分档帽裁)。
+# 三个护栏 (防"评论腿把上游额度吃掉"):
+#   ① 同一 sub 两次评论拉取间隔 >= COMMENT_MIN_INTERVAL_S;
+#   ② 单轮最多 COMMENT_TICK_MAX_PER_ROUND 个 sub;
+#   ③ **预算口径**: compute_tier_intervals / apply_tier_intervals 已把评论腿的
+#      请求量算进 budget (否则 tick 请求量翻倍会挤掉 C2/P1/P2)。
+COMMENT_TICK_ENABLED = True        # False = 回到"只有锚点腿"的旧行为 (一键回滚)
+COMMENT_PAGE = 50                  # 单页条数 (与帖 pull_sub 的 limit 同口径)
+COMMENT_MIN_INTERVAL_S = 1800      # 同 sub 评论拉取最小间隔 (30 分钟)
+COMMENT_FETCH_OVERLAP_S = 6 * 3600  # 水位回退重叠 (upsert 幂等 → 重叠只花带宽, 不脏数据)
+COMMENT_TICK_MAX_PER_ROUND = 12    # 单轮最多给多少个 sub 拉评论
+
 
 def comment_anchor_subs() -> list[str]:
     """评论刷新锚点 (小写去重): 订阅清单(active) ∪ 池内(sub_monitor active)。"""
@@ -445,6 +463,53 @@ def _comment_last_fetch(subs: list[str]) -> dict[str, str]:
     finally:
         c.close()
     return out
+
+
+def comment_after_and_skip(last_fetched_at: str, now_ts: int, *,
+                           min_interval_s: int = COMMENT_MIN_INTERVAL_S,
+                           overlap_s: int = COMMENT_FETCH_OVERLAP_S):
+    """评论增量腿的**决策** (纯函数, 便于单测): 返回 (after, skip)。
+
+    为什么水位用 comment_store 的 MAX(fetched_at) 而不是 created_utc:
+      评论存量里 created_utc **78% 是 0** (老数据), 而 fetched_at 是我们**必然写入**
+      的时刻 → 不会卡住; 代价是 fetched_at 略晚于上游 created_utc → 用 overlap 回退
+      一段重叠, 靠 upsert 幂等吸收 (重叠只多花一点带宽)。
+
+    - 空水位 → (None, False): 冷启动, provider 按 days 全窗首拉
+    - 距上次 < min_interval_s → (None, True): 跳过 (防与锚点腿/取货腿重复打上游)
+    - 其它 → (上次时刻 - overlap, False)
+    """
+    s = str(last_fetched_at or "").strip()
+    if not s:
+        return None, False
+    try:
+        ts = int(time.mktime(time.strptime(s[:19], "%Y-%m-%d %H:%M:%S")))
+    except Exception:  # noqa: BLE001 — 解析不了 → 当冷启动 (重拉一次, 不会漏)
+        return None, False
+    if int(now_ts) - ts < int(min_interval_s):
+        return None, True
+    return ts - int(overlap_s), False
+
+
+def _comment_tick_one(sub: str, provider, days: int, last_fetched: str,
+                      rl_at_start: float):
+    """单 sub 评论增量拉取 (P1-1)。返回 dict 或 None(= 本轮跳过该 sub)。
+
+    last_fetched 由调用方**批量预取** (见 _comment_last_fetch) 传入 —— 不在循环里
+    每 sub 查一次库。撞 429 时返回 {"rl": True}, 由调用方结束整轮 (与帖腿同策略)。
+    """
+    from vibedollar_v2.pipeline import post_store
+    from vibedollar_v2.pipeline.providers import arctic_shift_provider as _asp
+    after, skip = comment_after_and_skip(last_fetched, int(time.time()))
+    if skip:
+        return None
+    r = post_store.pull_comments_sub(sub, provider, limit=COMMENT_PAGE,
+                                     days=days, after=after)
+    if float(getattr(_asp, "_RATE_LIMITED", 0.0) or 0.0) > rl_at_start:
+        return {"sub": sub, "rl": True, "err": r.get("err")}
+    return {"sub": sub, "new": int(r.get("new") or 0),
+            "fetched": int(r.get("fetched") or 0), "t": r.get("t"),
+            "after": after, "err": r.get("err")}
 
 
 def refresh_stale_comments(max_subs: int = REFRESH_COMMENTS_MAX_SUBS,
@@ -843,6 +908,14 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
         c.close()
 
     rl_at_start = float(getattr(_asp, "_RATE_LIMITED", 0.0) or 0.0)
+    # ── P1-1 (2026-09-17): 评论腿的**批量**水位预取 (一次查询, 不在循环里逐 sub 查) ──
+    _clast: dict[str, str] = {}
+    if COMMENT_TICK_ENABLED and rows:
+        try:
+            _clast = _comment_last_fetch([str(r[0]) for r in rows])
+        except Exception:  # noqa: BLE001 — 读不到水位 → 当冷启动 (重拉, 不会漏)
+            _clast = {}
+    n_comment_new, comments_pulled, _c_done = 0, [], 0
     for sub, interval, last_pull, last_ids_json, empty_streak, last_max_utc in rows:
         if _gap.get(sub, 0) > 0:
             n_prioritized += 1
@@ -948,6 +1021,29 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
                 c.close()
             pulled.append({"sub": sub, "new": res.get("new", 0),
                            "fetched": res.get("fetched", 0), "interval": new_interval})
+            # ── P1-1 (2026-09-17 owner "同意"): 评论 tick 增量腿 ──
+            #   与帖**同轮接续** (同线程、共用 429 信号), 只在帖成功之后跑;
+            #   两个护栏: ① 同 sub 距上次评论拉取 < COMMENT_MIN_INTERVAL_S → 跳过;
+            #             ② 单轮最多 COMMENT_TICK_MAX_PER_ROUND 个 sub。
+            #   失败/限流**不影响帖腿**已写的状态 (评论是增量腿, 丢了下一轮再拉)。
+            if COMMENT_TICK_ENABLED and _c_done < COMMENT_TICK_MAX_PER_ROUND:
+                try:
+                    _cres = _comment_tick_one(
+                        sub, provider, _days,
+                        _clast.get(str(sub).strip().lower(), ""), rl_at_start)
+                except Exception as _ce:  # noqa: BLE001
+                    _cres = {"sub": sub, "err": "comment: " + str(_ce)[:60]}
+                if _cres:
+                    _c_done += 1
+                    comments_pulled.append(_cres)
+                    n_comment_new += int(_cres.get("new") or 0)
+                    if _cres.get("rl"):
+                        n_rl_hit += 1
+                        errors.append({"sub": sub, "err": "comment 429 — 整轮停止"})
+                        break
+                    if _cres.get("err"):
+                        errors.append({"sub": sub,
+                                       "err": "comment: " + str(_cres["err"])[:60]})
             # 信号检查 → paused (方案 B: 不再传 repeat_full_streak)
             reason = _check_pause_signals(sub, new_empty)
             if reason:
@@ -988,6 +1084,9 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
             "next_tick_in": int(max(0.0, _RL_UNTIL - time.time())),
             "rl_warn": _RL_STREAK >= RL_WARN_STREAK,
             "comment_refresh": _cref,
+            # 2026-09-17 (P1-1): 评论 tick 增量腿的战果 (可观测 — 报告/日志看得到)
+            "comments_pulled": comments_pulled,
+            "comments_new": n_comment_new,
             "sub_safety": _safe,
             "tier_hot": sum(1 for r in rows if _vtier.get(str(r[0]).lower()) == 2),
             "tier_warm": sum(1 for r in rows if _vtier.get(str(r[0]).lower()) == 1),
@@ -997,14 +1096,18 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
 def compute_tier_intervals(tiers: dict[str, int], current: dict[str, int], *,
                            hot_iv: int | None = None, warm_iv: int | None = None,
                            tail_iv: int | None = None,
-                           budget_per_hour: int = PULL_BUDGET_PER_HOUR) -> dict[str, int]:
+                           budget_per_hour: int = PULL_BUDGET_PER_HOUR,
+                           comment_min_iv: int = 0) -> dict[str, int]:
     """C4 稳态分层频率 (纯函数 — 无 DB, 便于单测)。
 
-    `tiers`: sub → 2/1/0 (见 `_value_tiers`); `current`: sub → 现有自适应间隔。
+    tiers: sub → 2/1/0 (见 _value_tiers); current: sub → 现有自适应间隔。
     规则:
-      1. 层上限是**新鲜度上限**: `interval = min(现有, 层上限)` (只收紧不放松);
+      1. 层上限是**新鲜度上限**: interval = min(现有, 层上限) (只收紧不放松);
       2. 预算守卫: 若 Σ(3600/interval) > budget, **hot 保底**, 缺口由 warm+tail
          等比例拉长; 若连 hot 都超预算, 则 hot 也按比例拉长 (并保持层内一致)。
+      3. **2026-09-17 (P1-1)**: comment_min_iv > 0 时, 每个 sub 除了帖的 1 次请求,
+         还要算上评论腿的 3600/max(interval, comment_min_iv) 次/小时 —— 否则评论腿
+         上线后 tick 请求量翻倍, 守卫却按旧口径放行 → 挤掉 C2/P1/P2 的额度。
     返回 sub → 目标间隔 (秒)。
     """
     hot_iv = int(hot_iv or TIER_INTERVAL[2])
@@ -1017,7 +1120,13 @@ def compute_tier_intervals(tiers: dict[str, int], current: dict[str, int], *,
         out[sub] = max(MIN_INTERVAL, min(cur, tgt_of.get(int(t), tail_iv)))
 
     def _rate(d: dict[str, int]) -> float:
-        return sum(3600.0 / max(MIN_INTERVAL, int(iv)) for iv in d.values())
+        r = 0.0
+        for iv in d.values():
+            iv = max(MIN_INTERVAL, int(iv))
+            r += 3600.0 / iv                      # 帖腿: 每轮 1 次请求
+            if comment_min_iv:                    # 评论腿 (P1-1): 受最小间隔约束
+                r += 3600.0 / max(iv, int(comment_min_iv))
+        return r
 
     if _rate(out) <= budget_per_hour:
         return out
@@ -1067,7 +1176,10 @@ def apply_tier_intervals(budget_per_hour: int = PULL_BUDGET_PER_HOUR,
             cur_by_orig[_o] = _iv
             cur_low[_o.lower()] = _iv
         tiers = _value_tiers(c, subs, time.strftime("%Y-%m-%d %H:%M:%S"))
-        target = compute_tier_intervals(tiers, cur_low, budget_per_hour=budget_per_hour)
+        # 2026-09-17 (P1-1): 预算里算上评论腿 (每 sub 一次帖 + 一次评论) —— 见 compute_tier_intervals
+        target = compute_tier_intervals(
+        tiers, cur_low, budget_per_hour=budget_per_hour,
+        comment_min_iv=(COMMENT_MIN_INTERVAL_S if COMMENT_TICK_ENABLED else 0))
         changed = 0
         if write:
             for low, iv in target.items():
