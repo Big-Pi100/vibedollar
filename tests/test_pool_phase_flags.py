@@ -17,6 +17,7 @@
 运行: python tests/test_pool_phase_flags.py
 """
 import os
+import re as _re
 import subprocess
 import sys
 import tempfile
@@ -163,8 +164,10 @@ check("R1 四处 **调用**都走 $(fetch_interval) (每条是 --min-interval ..
       len(_call) == 4 and "--min-interval 2.5" not in _CODE)
 check("R2 撞 429 的四个分支都调 rate_backoff, 成功分支都调 rate_good",
       _CODE.count("rate_backoff") >= 4 and _CODE.count("rate_good") >= 4)
-check("R3 默认阶梯 1.0 → 1.5 → 2.5 (2.5 = 改动前原值兜底)",
-      "FETCH_RATE_STEPS=${FETCH_RATE_STEPS:-\"1.0 1.5 2.5\"}" in SRC)
+_lad = _re.search(r'FETCH_RATE_STEPS=\$\{FETCH_RATE_STEPS:-"([^"]+)"\}', SRC).group(1).split()
+check("R3 阶梯从快到慢且 2.5 兜底 (实为 %s)" % " ".join(_lad),
+      _lad[0] == "0.5" and _lad[-1] == "2.5"
+      and all(float(a) < float(b) for a, b in zip(_lad, _lad[1:])))
 check("R4 档位/计数落盘 (重启不清零)",
       "RATE_STEP_FILE=${RATE_STEP_FILE:-/opt/vibedollar/_fetch_rate.step}" in SRC
       and "RATE_GOOD_FILE=${RATE_GOOD_FILE:-/opt/vibedollar/_fetch_rate.good}" in SRC)
@@ -184,6 +187,8 @@ _trace = (
     + "rate_backoff; echo b1=$(fetch_interval)" + chr(10)
     + "rate_backoff; echo b2=$(fetch_interval)" + chr(10)
     + "rate_backoff; echo b3=$(fetch_interval)" + chr(10)
+    + "rate_backoff; echo b4=$(fetch_interval)" + chr(10)
+    + "rate_good; echo g1=$(fetch_interval)" + chr(10)
     + "rate_good; rate_good; echo g2=$(fetch_interval)" + chr(10)
     + "rate_good; echo g3=$(fetch_interval)" + chr(10)
 )
@@ -199,18 +204,24 @@ try:
     _out = (_r.stdout or "") + (_r.stderr or "")
     _vals = {}
     for _ln in _out.splitlines():
-        for _k in ("start", "b1", "b2", "b3", "g2", "g3"):
+        for _k in ("start", "b1", "b2", "b3", "b4", "g1", "g2", "g3"):
             if _ln.startswith(_k + "="):
                 _vals[_k] = _ln.split("=", 1)[1].strip()
     if _r.returncode != 0 or not _vals:
         skip("R5 阶梯动态走一遍", "本机 bash 跑不了 (%s)" % _out.strip()[:80])
     else:
-        check("R5 ★动态: 起步 1.0 → 连撞 3 次 429 降到 2.5 并**停住** (得 %s)" % _vals,
-              (_vals.get("start"), _vals.get("b1"), _vals.get("b2"), _vals.get("b3"))
-              == ("1.0", "1.5", "2.5", "2.5"))
-        check("R6 ★动态: 2 轮干净不动、第 3 轮才升一档回 1.5 (得 g2=%s g3=%s)"
-              % (_vals.get("g2"), _vals.get("g3")),
-              (_vals.get("g2"), _vals.get("g3")) == ("2.5", "1.5"))
+        # 期望值从**阶梯常量**推出来 —— 以后调整档位(如 A1→A2)不用改测试
+        _slow = _lad[-1]
+        _exp_b = [_lad[0]] + [_lad[min(k, len(_lad) - 1)] for k in (1, 2, 3, 4)]
+        _got_b = [_vals.get("start"), _vals.get("b1"), _vals.get("b2"),
+                  _vals.get("b3"), _vals.get("b4")]
+        check("R5 ★动态: 起步 %s → 连撞 4 次 429 逐档降到 %s 并**停住** (得 %s)"
+              % (_lad[0], _slow, _got_b), _got_b == _exp_b)
+        _got_g = [_vals.get("g1"), _vals.get("g2"), _vals.get("g3")]
+        # 干净计数从 0 起: 第 1 次 rate_good → 1 (不动), 第 2 次 → 到 RATE_GOOD_ROUNDS=3 → 升一档并清零,
+        # 第 3 次 → 1 (不动)。所以 g1=最慢档, g2=g3=升一档后的值。
+        check("R6 ★动态: 干净第 1 次不动、到第 %d 次才升档到 %s (得 %s)"
+              % (3, _lad[-2], _got_g), _got_g == [_slow, _lad[-2], _lad[-2]])
 finally:
     for _p in (_tp,):
         try:

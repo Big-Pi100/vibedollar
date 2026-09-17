@@ -62,9 +62,13 @@ C2_TAIL_ROUNDS=${C2_TAIL_ROUNDS:-8}
 #   · 起步 = 最快档 1.0s (≈2,000–2,800 请求/小时);
 #   · 撞 429 (脚本退出码 3) → **慢一档**, 落盘 (重启不清零);
 #   · 连续 RATE_GOOD_ROUNDS 轮无 429 → **快一档** (回到 1.0 为止)。
-# 阶梯**从快到慢**: 1.0 → 1.5 → 2.5 (2.5 = 改动前原值, 兜底)。
+# 阶梯**从快到慢**: 0.5 → 1.0 → 1.5 → 2.5 (2.5 = 改动前原值, 兜底)。
+#   A1 (1.0 起步) 2026-09-17 14:33 上线, 1h42m 窗口实测 **429=0 / 422=2 / 2,000 请求 (0.1%)**,
+#   吞吐 1,010 → 1,660/h (+64%) → owner 批准的阶梯继续走 **A2: 最快档 1.0 → 0.5s**。
+#   ⚠️ 这个列表**同时是状态语义**: _fetch_rate.step 存的是**下标**, 改列表会让旧下标换含义
+#      (A2 上线时该文件还不存在 = 下标 0, 所以是安全的; 以后要改列表先清掉那个文件)。
 # 环境变量/测试可覆盖: FETCH_RATE_STEPS / RATE_GOOD_ROUNDS / RATE_STEP_FILE / RATE_GOOD_FILE。
-FETCH_RATE_STEPS=${FETCH_RATE_STEPS:-"1.0 1.5 2.5"}
+FETCH_RATE_STEPS=${FETCH_RATE_STEPS:-"0.5 1.0 1.5 2.5"}
 RATE_GOOD_ROUNDS=${RATE_GOOD_ROUNDS:-3}
 RATE_STEP_FILE=${RATE_STEP_FILE:-/opt/vibedollar/_fetch_rate.step}
 RATE_GOOD_FILE=${RATE_GOOD_FILE:-/opt/vibedollar/_fetch_rate.good}
