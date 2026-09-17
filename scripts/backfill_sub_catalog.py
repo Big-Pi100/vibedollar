@@ -35,6 +35,8 @@ from vibedollar_v2.pipeline import post_store  # noqa: E402
 from vibedollar_v2.pipeline.providers.arctic_shift_provider import (  # noqa: E402
     ArcticShiftProvider)
 from vibedollar_v2.pipeline.providers import arctic_shift_provider as asp  # noqa: E402
+from vibedollar_v2.pipeline.providers.arctic_shift_provider import (  # noqa: E402
+    arctic_max_inflight)
 
 # 订阅数分桶（容量规划的封顶口径按此分层）
 BUCKETS = {
@@ -264,6 +266,30 @@ def main() -> int:
     done = stored = measured = failed = requests = 0
     rate_limited = False
 
+    # A3-b (2026-09-17, owner "开始"): **预先发起下一个 sub 的请求**。
+    #   为什么: A3 把 provider 的在途数放开到 2, 但本循环是"取一个、等它回来、再取下一个"
+    #   (串行), 所以放开信号量**零收益** —— 实测同形对照: 串行 10 请求 2,561/h vs
+    #   2 线程 4,674/h (+83%)。这里只重叠 **HTTP 阶段**, DB 写仍在主线程串行 (单写入者不变)。
+    #   在途数上限 = provider 的 ARCTIC_MAX_INFLIGHT (默认 1 = 完全退回老行为)。
+    _inh = 1
+    try:
+        _inh = arctic_max_inflight()
+    except Exception:  # noqa: BLE001
+        pass
+    _ex = None
+    _fut = {}
+    if _inh > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        _ex = ThreadPoolExecutor(max_workers=max(1, min(2, _inh)))
+
+    def _launch(k: int) -> None:
+        """给第 k 个 target (0-based) 预发一次抓取 —— 只做 HTTP, 不碰 DB。"""
+        if _ex is None or k >= len(targets):
+            return
+        _fut[k] = _ex.submit(prov.fetch_subreddit_posts, targets[k]["sub"],
+                             limit=min(max(args.posts_cap, 1), 100), days=args.days)
+
+    _launch(0)
     for i, t in enumerate(targets, 1):
         if asp._RATE_LIMITED and time.time() - asp._RATE_LIMITED < 300:
             rate_limited = True
@@ -271,9 +297,14 @@ def main() -> int:
                 print(f"[C2] 撞 429 限流，停批（已完成 {done} 个；重跑本脚本自动续）")
             break
         sub = t["sub"]
+        _fu = _fut.pop(i - 1, None)
+        _launch(i)                      # 先给下一个 sub 起请求 (在途 <= 2)
         try:
-            posts = prov.fetch_subreddit_posts(sub, limit=min(max(args.posts_cap, 1), 100),
-                                               days=args.days)
+            if _fu is not None:
+                posts = _fu.result()
+            else:
+                posts = prov.fetch_subreddit_posts(
+                    sub, limit=min(max(args.posts_cap, 1), 100), days=args.days)
         except Exception as e:  # noqa: BLE001
             posts = None
             if not args.json:
@@ -315,6 +346,8 @@ def main() -> int:
         if requests >= args.max_requests:
             break
 
+    if _ex is not None:
+        _ex.shutdown(wait=False)      # A3-b: 收尾 (不让残留线程拖住进程退出)
     elapsed = time.time() - t0
     left = pending_counts(args.bucket)
     rate_h = done / max(elapsed, 1) * 3600

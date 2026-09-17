@@ -139,6 +139,16 @@ check("T7 limit 生效 (limit=1 → 1 条)", len(_p1) == 1 and _p1[0]["sub"] == 
 check("T7b bucket 过滤仍生效 (只选桶 b)", all(
     r["bucket"] == "b" for r in C.select_targets("b", 5, conn=db2)))
 
+print("== P. A3-b 预取接线 (同一个 C2 脚本) ==")
+_C2 = open(os.path.join(_ROOT, "scripts", "backfill_sub_catalog.py"), encoding="utf-8").read()
+check("P1 C2 用 ThreadPoolExecutor 预取, 且只重叠 HTTP (DB 写仍在主循环)",
+      "ThreadPoolExecutor" in _C2 and "_fut[k] = _ex.submit(prov.fetch_subreddit_posts" in _C2
+      and "posts = _fu.result()" in _C2)
+check("P2 ★预取受在途数管辖: 默认 (1) 时 _ex 为 None → 完全退回老的串行行为",
+      "if _inh > 1:" in _C2 and "_inh = arctic_max_inflight()" in _C2
+      and "posts = prov.fetch_subreddit_posts(" in _C2)
+check("P3 收尾 shutdown (别让残留线程拖住进程退出)", "_ex.shutdown(wait=False)" in _C2)
+
 print()
 print("PASSED=%d FAILED=%d" % (PASSED, FAILED))
 sys.exit(1 if FAILED else 0)
