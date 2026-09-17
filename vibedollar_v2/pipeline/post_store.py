@@ -1434,7 +1434,9 @@ def cleanup_comments(days: int = 90) -> int:
       (评论无 created_utc 列, fetched_at≈拉取时刻; 增量拉取下逼近评论时间)。
   **2026-09-16 (owner 决策 P0-4)**: 与帖子同步改成「**上限**」语义 + 浅窗 7 → 30 天,
   结构化重排 SQL 到 _keep_rank_sql (帖/评同构, 免得两边再次漂移)。
-  ⚠️ 评论侧**仍无交付保护** (无 delivered_log 反连接) —— 那是 P0-2, 未做。
+  ✅ **2026-09-17 (P0-2, owner 已批)**: 评论交付保护**已加** —— 两条腿都带
+  `AND NOT EXISTS (delivered_log d WHERE d.comment_id = cm.comment_id)` (走 P0-1 新增的
+  `delivered_log.comment_id`; 列不存在则退化为原行为)。与帖同构: NOT EXISTS, 绝不 NOT IN。
     调用: run_daily 每日 (v3_scheduler L380 附近, cleanup_comments() 默认 90d
     → 现内部按 tier, days 参数保留兼容旧调用 = deep 窗口)。
     2026-09-13: 与 cleanup_expired 同批加固 — 分批提交 (进度持久) +
@@ -1457,6 +1459,17 @@ def cleanup_comments(days: int = 90) -> int:
         deep = ("LOWER(sub) IN (SELECT LOWER(sub) FROM sub_reserve WHERE tier='deep')")
         deep_c = ("LOWER(cm.sub) IN (SELECT LOWER(sub) FROM sub_reserve WHERE tier='deep')")
         ndeep_c = ("LOWER(cm.sub) NOT IN (SELECT LOWER(sub) FROM sub_reserve WHERE tier='deep')")
+        # ── P0-2 (2026-09-17, owner 已批): 评论**交付保护** —— 与帖同构 ───────────
+        #   帖那边早就有 `AND NOT EXISTS (delivered_log d WHERE d.post_id = p.post_id)`;
+        #   评论侧此前**没有**, 于是"交付时用的那份正文"可能被下一轮清理删掉。
+        #   现在: delivered_log.comment_id (P0-1 新增) 有值时, 该评论不参与清理。
+        #   ⚠️ 与帖同一条纪律: 一律 `NOT EXISTS` 反连接, **绝不用 `NOT IN (子查询)`**
+        #      (实测 NOT IN 会 Materialize 后逐外层行重扫 → 就是那次 4.5 小时 DELETE 的形态)。
+        #   ⚠️ 列不存在 (老库未迁移) → 退化为原行为, 不让清理整体失败 (与帖同一写法)。
+        _dlc = {r[1] for r in c.execute("PRAGMA table_info(delivered_log)").fetchall()}
+        keep_c = (" AND NOT EXISTS (SELECT 1 FROM delivered_log d "
+                  "WHERE d.comment_id = cm.comment_id AND COALESCE(d.comment_id,'') <> '')"
+                  if "comment_id" in _dlc else "")
         _prepare_id_queue(c, "_expired_cids", "comment_id")
         started = time.time()   # 本轮起点 (预算含物化耗时)
         # 与帖同构: 上限语义 = 两条腿并集 (拆腿保 anti-join 计划, 见 _keep_rank_sql)
@@ -1471,10 +1484,12 @@ def cleanup_comments(days: int = 90) -> int:
             # 腿①: 超窗 (deep: 90 天 / 非 deep: 30 天)
             c.execute(f"INSERT INTO _expired_cids (comment_id) SELECT cm.comment_id "
                       f"FROM comment_store cm WHERE cm.fetched_at < ? AND {_scope_c} "
+                      f"{keep_c} "
                       f"ON CONFLICT DO NOTHING", (_cut,))
             # 腿②: 排名 > 上限 (deep: 30000 / 非 deep: 该 sub 的档位帽 300/800/1500)
             c.execute(f"INSERT INTO _expired_cids (comment_id) SELECT cm.comment_id "
                       f"FROM comment_store cm WHERE {_rank_sql} AND {_scope_c} "
+                      f"{keep_c} "
                       f"ON CONFLICT DO NOTHING", (_top,))
         c.commit()
         n = _drain_id_queue(c, "_expired_cids", "comment_store",

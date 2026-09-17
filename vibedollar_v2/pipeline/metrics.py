@@ -55,7 +55,7 @@ def post_id_from_url(url: str) -> str:
 
 
 def delivered_body(conn, api_key: str, sub_id: int, url: str, url_hash: str,
-                   snapshot: str = "") -> tuple[str, str]:
+                   snapshot: str = "", want_id: bool = False):
     """按可靠性顺序取交付物正文, 返回 (body, 来源)。
 
     顺序: 交付快照 (delivered_log.body) → lead_pool → post_store → comment_store。
@@ -66,25 +66,30 @@ def delivered_body(conn, api_key: str, sub_id: int, url: str, url_hash: str,
     全库 868 条交付只命中 221 条, 多源并集 403 条, 也就是说**大部分"正文空"其实
     只是"没去别的表取"**, 而不是数据不存在。
     """
+    # want_id (2026-09-17, P0-1): 正文来自**评论**时把 comment_id 一并带出 ——
+    #   交付行要记它, cleanup_comments 才能像帖一样保护"已交付的正文"。
+    #   默认 False → 仍是老的 2 元组 (调用方零改动)。
+    _id = ""
     if snapshot:
-        return snapshot, "snapshot"
+        return (snapshot, "snapshot", _id) if want_id else (snapshot, "snapshot")
     row = conn.execute(
         "SELECT body FROM lead_pool WHERE api_key=? AND sub_id=? AND url_hash=? LIMIT 1",
         (api_key, sub_id, url_hash)).fetchone()
     if row and (row[0] or ""):
-        return row[0], "lead_pool"
+        return (row[0], "lead_pool", _id) if want_id else (row[0], "lead_pool")
     pid = post_id_from_url(url)
     if pid:
         row = conn.execute(
             "SELECT body FROM post_store WHERE post_id=? LIMIT 1", (pid,)).fetchone()
         if row and (row[0] or ""):
-            return row[0], "post_store"
+            return (row[0], "post_store", _id) if want_id else (row[0], "post_store")
         row = conn.execute(
-            "SELECT body FROM comment_store WHERE post_id=? AND url=? LIMIT 1",
+            "SELECT comment_id, body FROM comment_store WHERE post_id=? AND url=? LIMIT 1",
             (pid, url)).fetchone()
-        if row and (row[0] or ""):
-            return row[0], "comment_store"
-    return "", ""
+        if row and (row[1] or ""):
+            _id = str(row[0] or "")      # P0-1: 评论交付保护要用它
+            return (row[1], "comment_store", _id) if want_id else (row[1], "comment_store")
+    return ("", "", _id) if want_id else ("", "")
 
 
 # MAX_MARK_LEADS (2026-08-26): lead_ids 上限 — 超大列表生成超长

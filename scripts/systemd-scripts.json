@@ -10,7 +10,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/mcp_server.py",
    "repo": "vibedollar_v2/mcp_server.py",
-   "md5": "c7d5bc51bfc9ffd556e37981f2fad964",
+   "md5": "cb3f2517569b32cf46624f2a147ce539",
    "in_repo": true
   },
   {
@@ -34,13 +34,13 @@
   {
    "live": "/opt/vibedollar/scripts/backfill_sub_catalog.py",
    "repo": "scripts/backfill_sub_catalog.py",
-   "md5": "2bf1252e218e2d55c4bd96863fc3b30c",
+   "md5": "24bc0ceec125bb03f4b3b31a1609d335",
    "in_repo": true
   },
   {
    "live": "/opt/vibedollar/scripts/shallow_pool_sweep.py",
    "repo": "scripts/shallow_pool_sweep.py",
-   "md5": "3ac19977ae44d9469e4f4365a392a8c3",
+   "md5": "c6d8b53b6a8b0162fff5327dbc136113",
    "in_repo": true
   },
   {

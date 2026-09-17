@@ -310,6 +310,9 @@ def _init_db():
     # 20260912.md §3)。post_id 供 post_store 回退与清理豁免使用。
     _migrate_add_column(conn, "delivered_log", "body", "TEXT DEFAULT ''")
     _migrate_add_column(conn, "delivered_log", "post_id", "TEXT DEFAULT ''")
+    # 2026-09-17 (P0-1, owner 已定/已批): 正文快照来自**评论**时记下 comment_id ——
+    #   供 P0-2 的评论交付保护用 (帖有 delivered_log 反连接, 评论此前没有)。
+    _migrate_add_column(conn, "delivered_log", "comment_id", "TEXT DEFAULT ''")
     try:
         conn.execute("UPDATE lead_pool SET url_hash = md5(url) "
                      "WHERE COALESCE(url_hash,'') = ''")
@@ -2026,19 +2029,21 @@ def vibe_submit_score(
                         #   属"没去别的表取", 不是数据不存在 (与 09-12「弹窗正文都是空」同因)。
                         #   这里复用详情侧同一条多源回退: lead_pool → post_store → comment_store。
                         _snap = lead[6] or ""
+                        _cid = ""                  # P0-1: 正文来自评论时记下 comment_id
                         if not _snap.strip():
                             try:
-                                _snap, _src = delivered_body(
-                                    conn, key, lead[0], lead[1], _url_hash(lead[1]))
+                                _snap, _src, _cid = delivered_body(
+                                    conn, key, lead[0], lead[1], _url_hash(lead[1]),
+                                    want_id=True)
                             except Exception:  # noqa: BLE001 — 取正文失败不该阻断交付
                                 _snap = ""
                         conn.execute(
                             "INSERT OR IGNORE INTO delivered_log "
                             "(api_key, url, url_hash, title, subreddit, ts, sub_id, "
-                            " body, post_id, outcome, marked_at, last_revisit) "
-                            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                            " body, post_id, comment_id, outcome, marked_at, last_revisit) "
+                            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                             (key, lead[1], _url_hash(lead[1]), lead[2] or "",
-                             lead[3] or "", now, lead[0], _snap, _pid,
+                             lead[3] or "", now, lead[0], _snap, _pid, _cid,
                              # 2026-09-14 (§13.12 第 3 步): 这三列原先省略 → 吃到
                              # 被多重转义污染的默认值 (实测 369 行 outcome/marked_at、
                              # 368 行 last_revisit 写成 2 字节的 ''), 而"未标记"应是空串。
@@ -2046,9 +2051,9 @@ def vibe_submit_score(
                         # 老行 (同 url 已存在) 快照为空 → 补上 (交付正文的唯一可靠副本)
                         if _snap:
                             conn.execute(
-                                "UPDATE delivered_log SET body=?, post_id=? "
+                                "UPDATE delivered_log SET body=?, post_id=?, comment_id=? "
                                 "WHERE api_key=? AND url=? AND COALESCE(body,'')=''",
-                                (_snap, _pid, key, lead[1]))
+                                (_snap, _pid, _cid, key, lead[1]))
                         _r = conn.execute(
                             "SELECT id FROM delivered_log WHERE api_key=? AND url=?",
                             (key, lead[1])).fetchone()
