@@ -201,6 +201,15 @@ FTS 条件从 `matched_at=''` 换成 `fetched_at >= 水位`；每轮用**本轮�
   **实现（2026-09-16）**：`post_store.py` 新增 `_keep_rank_sql()`（帖/评同构）+ 纯函数
   `keep_cap_for_subscribers()` + `_sub_cap_sql()`，语义由 `窗 AND NOT EXISTS(最新 N)`（保底）
   改成**两条腿并集** = `[超窗] ∪ [排名>N]`，每条腿各自 `AND <交付保护>`（交付帖两条腿都不进）。
+
+- **2026-09-18 修正（评论侧的交付保护此前形同虚设）**：评论用的保护列 `delivered_log.comment_id`
+  在**交付侧接错了线** —— 旧代码只在「正文为空」的分支里去取 comment_id，而 C5 在**领取时**已把评论正文写进
+  `lead_pool.body` → 该分支永不进入 → 生产全表 `comment_id = ''`（868 行交付里 14 行是评论交付，全部落空）。
+  后果：清理侧的反连接 `NOT EXISTS(... d.comment_id = cm.comment_id)` 从未命中过任何评论 —— **真实交付的评论照样被删**。
+  已修（无条件由 lead 行取 comment_id；`metrics.delivered_body` 对评论候选先查 comment_store，避免父帖正文串味），
+  live 端到端复跑 **23/23 PASS**（tests/test_comment_delivery_live.py：真实领取→交付→真实清理；控制组被删、被交付组豁免）。
+  历史 14 行已**按 url 关联回填** comment_id（快照表 `delivered_log_cid_backfill_20260918` 保留 14 行旧值，可回滚）→ 现受保护评论行 = 14。
+  接线守卫：tests/test_comment_delivery_wiring.py（10/10）。
   上限不再写死：腿② `LEFT JOIN (sub_catalog 分档 CASE)` → 帖按订户分档、查不到的 sub 兜到 300；
   **帖与评论共用**同一套分档帽。常量 `SHALLOW_WINDOW_DAYS 7→30`、`SHALLOW_KEEP_TOP=300` /
   `SUB_CAP_20K=1500` / `SUB_CAP_100K=800` / `DEEP_KEEP_TOP=30000`（评论**不再有独立帽**）。
