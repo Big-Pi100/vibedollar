@@ -292,7 +292,17 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
                         break
                 # 阶梯走完仍失败 → 才按"真限流"退避重试 (20/40/60s)
                 if not got:
-                    for _attempt in (20, 40, 60):
+                    # 2026-09-18 (owner 拍板 ②): 页级退避**默认封顶 10s** (可 CATALOG_RETRY_SLEEPS 覆盖)。
+                    #   实测(C6 分带轮转, 清窗): 8 带里 3 带 **0 次 422** 却卡在
+                    #   "页 1: 无数据/超时 — sleep 40s 重试" → 一片 60s 只够 1 页 → 每循环都喂不到。
+                    #   降页(25→10→5, 治"页太大")已先行; 剩下的退避是治"真限流", 单片内 40/60s 太贵,
+                    #   而**跨轮次**本来就会重试(游标持久化) → 封顶 10s 更划算。
+                    try:
+                        _sleeps = [int(x) for x in os.environ.get(
+                            "CATALOG_RETRY_SLEEPS", "10 10 10").split()]
+                    except Exception:  # noqa: BLE001 — 脏值退回默认
+                        _sleeps = [10, 10, 10]
+                    for _attempt in _sleeps:
                         print(f"  页 {page+1}: 无数据/超时 — sleep {_attempt}s 重试...")
                         time.sleep(_attempt)
                         d = _get(_url(page_limit))

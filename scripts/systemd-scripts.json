@@ -4,13 +4,13 @@
   {
    "live": "/opt/vibedollar/_pool_phase_supervisor.sh",
    "repo": "_tools/pool_phase_supervisor.sh",
-   "md5": "803aa426272ae6a3664fa691e171db6c",
+   "md5": "0c90ffc97b05357d08ceb9a535312db6",
    "in_repo": true
   },
   {
    "live": "/opt/vibedollar/vibedollar_v2/mcp_server.py",
    "repo": "vibedollar_v2/mcp_server.py",
-   "md5": "cb3f2517569b32cf46624f2a147ce539",
+   "md5": "7703a7756cb7367424db0fdac85ff7c4",
    "in_repo": true
   },
   {
@@ -28,7 +28,7 @@
   {
    "live": "/opt/vibedollar/scripts/sub_catalog.py",
    "repo": "scripts/sub_catalog.py",
-   "md5": "ed90a2678822f5254213d2080e6485c4",
+   "md5": "c63c1140037c8ad2849f082badbe3ce6",
    "in_repo": true
   },
   {
@@ -40,13 +40,13 @@
   {
    "live": "/opt/vibedollar/scripts/shallow_pool_sweep.py",
    "repo": "scripts/shallow_pool_sweep.py",
-   "md5": "e741d3d6bebcb16f00dfce4bc9daf907",
+   "md5": "f82b8cd0d93a4cb7d26b7999e27ee1d4",
    "in_repo": true
   },
   {
    "live": "/opt/vibedollar/ops/ops_check.py",
    "repo": "scripts/ops/ops_check.py",
-   "md5": "8721cf88eccdf513ba1bfdbeb3c2e54a",
+   "md5": "6119bc0b2e16c4c466eb6a319ef10e3c",
    "in_repo": true
   },
   {
