@@ -275,6 +275,79 @@ check("U13 静态: ops_check 采集待补/ETA/B1/B2-a, inspect 渲染进度与�
 check("U9 节奏档位显示真实 --min-interval (从看守日志解析, 不写死 1.0s)",
       "取货节奏" in _OC and "rate_iv" in _OC and "1.0s)" not in _IN)
 
+print("== U14-U20. P3 三条巡检指标 (C6 收尾归因 / created_utc=0 占比 / C2 净速率 ETA) ==")
+# 背景: 三条都是"判定口径"活在脚本里的东西 —— 与 U1-U13 一样抽成纯函数才测得动。
+#   (a) C6 stale_bands **归因**: 2026-09-18 起"一遍已试完全部 stale 带"(多为上游 422
+#       锁死)与"预算到点"**都**落 budget_hit 戳 → 不区分 = 把 422 锁死误报成预算不够;
+#   (b) created_utc=0 占比 (P2 的存量指标; >10% → 🟡);
+#   (c) C2 尾巴 ETA 改**净速率**口径 (旧"连续跑"口径把 ETA 低估约 2 倍)。
+from scripts.ops.ops_check import (  # noqa: E402
+    comment_created_zero_level as _cz, c6_end_reason as _cer,
+    c6_stamp_level as _csl, c2_net_rate as _cnr, c2_eta_days as _ced)
+
+check("U14 实测存量 6.6% (33,270/504,501) → **不报** (常态就是 6~7%, 否则天天 🟡): "
+      + str(_cz(33270, 504501)[0]), _cz(33270, 504501)[0] == "")
+check("U14b 边界: 10.00%% 不报 / 10.10%% → 🟡 (阈值是 **> 10**)",
+      _cz(100, 1000)[0] == "" and _cz(101, 1000)[0] == "🟡")
+check("U14c ★逆测: 33%% → 🟡 且文案指向'新写入也在丢时间'(不许只说'有 0')",
+      _cz(330, 1000)[0] == "🟡" and "upsert" in _cz(330, 1000)[1])
+check("U14d 无数据 (0 行) → 不误报 (表空由别的判据管)", _cz(0, 0)[0] == "")
+
+check("U15 ★两种收尾必须**区分开**: 预算到点 vs 一遍试完全部 stale 带(422 锁死)",
+      "时间预算" in _csl(3, "budget", 1.0)[1] and "422" in _csl(3, "all_tried", 1.0)[1]
+      and _csl(3, "budget", 1.0)[1] != _csl(3, "all_tried", 1.0)[1])
+check("U15b ★逆测: all_tried 文案**不许**说成预算不够 (那正是要修的误报)",
+      "422" in _csl(2, "all_tried", 1.0)[1]
+      and "时间预算到点" not in _csl(2, "all_tried", 1.0)[1])
+check("U15c stale_bands=0 → 不报; 戳龄 >= 24h → 不报 (陈旧戳不刷屏)",
+      _csl(0, "budget", 1.0)[0] == "" and _csl(3, "all_tried", 25.0)[0] == "")
+check("U15d 日志里找不到归因 → 仍 🟡 但**明说**找不到 (不瞎猜成预算)",
+      _csl(3, "", 1.0)[0] == "🟡" and "归因" in _csl(3, "", 1.0)[1]
+      and "时间预算" not in _csl(3, "", 1.0)[1])
+check("U15e c6_end_reason 取**最后一条**收尾行 (日志是追加的)",
+      _cer("一遍已试完全部 stale 带 … 时间预算到点提前结束") == "budget"
+      and _cer("时间预算到点提前结束 … 一遍已试完全部 stale 带") == "all_tried")
+check("U15f 阶段2 正常完成 → done (调用方不据此告警)", _cer("各带均已推进(6h 内) — 阶段完成") == "done")
+
+_n2 = _cnr([(1000, 100000), (1000 + 4 * 3600, 86000)])
+check("U16 ★净速率 = 基线窗口内最早↔最晚的待补差 ÷ 实际耗时 (14,000/4h = 3,500/h): %s" % (_n2,),
+      _n2["basis"] == "log" and _n2["rate"] == 3500 and _n2["delta"] == 14000)
+check("U16b 只有 1 个循环起点 / 零推进 / 倒退 → 退回实测兜底 3,250/h (basis=default)",
+      _cnr([(1000, 100000)])["basis"] == "default"
+      and _cnr([(1000, 100000)])["rate"] == 3250
+      and _cnr([(1000, 100000), (1000 + 4 * 3600, 100000)])["basis"] == "default"
+      and _cnr([(1000, 100000), (1000 + 4 * 3600, 120000)])["basis"] == "default")
+# ★现场教训 (2026-09-18): 看守被 systemd 三连重启 → 最后两条头只隔 0.2h → 算出 1,283/h
+#   (真值 ~2,700)。所以必须"最早↔最晚"取基线 + 跨度下限。
+_n2c = _cnr([(1000, 100000), (1000 + 4 * 3600, 90000), (1000 + 4 * 3600 + 720, 89743)])
+check("U16b2 ★短窗失真防护: 基线取最早↔最晚 (4.2h → 2,442/h), **不是**最后两条 "
+      "(0.2h → 1,283/h): %s" % (_n2c,),
+      _n2c["basis"] == "log" and _n2c["span_h"] == 4.2 and _n2c["rate"] == 2442)
+check("U16b3 基线跨度 < 1h (重启密集) → 退回兜底, 不用失真值",
+      _cnr([(1000, 100000), (1000 + 720, 99743)])["basis"] == "default")
+check("U16b4 基线跨度 > 48h (太老, 不代表现在) → 退回兜底",
+      _cnr([(1000, 100000), (1000 + 72 * 3600, 50000)])["basis"] == "default")
+check("U16c ★逆测: 净口径 ETA **必然大于**旧'连续跑'口径 (后者低估约 2 倍): "
+      "净 %.1f 天 vs 瞬时 %.1f 天" % (_ced(98739, 3250), _ced(98739, 6500)),
+      _ced(98739, 3250) > _ced(98739, 6500) and _ced(98739, 6500) == 0.6)
+check("U16d 边界: 待补 0 → 0.0 天; 速率 0 → None (不编数字)",
+      _ced(0, 3250) == 0.0 and _ced(100, 0) is None)
+
+check("U17 静态: ops_check 采集三条 + inspect **渲染**三条 (采了没人看 = 白采)",
+      '_pool["c2_net_rate"]' in _OC and 'c2_eta_days(_pool.get("c2_pending")' in _OC
+      and "c6_end_reason(_txtw)" in _OC and "c6_stamp_level(_bstale" in _OC
+      and "comment_created_zero_level(" in _OC
+      and "净速率" in _IN and "C6 分带腿" in _IN and "评论时间基准" in _IN)
+check("U18 ★ETA 不再用'近 1 小时体检行数'直接算 (瞬时口径退役, 只留对照值警示)",
+      '_pool["c2_eta_days"] = round(' not in _OC
+      and '_pool["c2_eta_days_cont"]' in _OC and '_pool["c2_net_rate"]' in _OC)
+check("U19 C6 戳解析用 stamp 里的 stale_bands (格式不变: elapsed=/max=/stale_bands=/catalog=)",
+      "stale_bands=(\\d+)" in _OC          # 源码里的正则字面量 (戳格式不变)
+      and "budget_hit_stale_bands" in _OC and "budget_hit_reason" in _OC)
+check("U20 ★占比指标读的是**原始列** (兜底后就不存在 0 了): 不走兜底表达式",
+      "COUNT(*) FILTER (WHERE COALESCE(created_utc,0)=0)" in _OC
+      and "MIN(COALESCE(NULLIF" not in _OC)
+
 print("== C6. 阶段2 单片时间片 (2026-09-18 P0: 每循环都留 stale 带) ==")
 # 背景: 旧写法一次 --band auto 跑到带末 → 实测一次阶段2 用掉 769s(预算 600s) 只推进了部分带,
 # 每循环都剩带未喂 → stamp _sub_catalog_c6.budget_hit 常驻 → 巡检恒 🟡(真截断被噪音掩蔽)。

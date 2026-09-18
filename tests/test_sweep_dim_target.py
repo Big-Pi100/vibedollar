@@ -30,6 +30,7 @@
 import os
 import sqlite3
 import sys
+import time
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
@@ -116,7 +117,8 @@ def _mkdb(dims=True):
     db = sqlite3.connect(":memory:")
     for t, ddl in (
         ("post_store", "post_id TEXT, sub TEXT, created_utc INT"),
-        ("comment_store", "comment_id TEXT, sub TEXT, created_utc INT"),
+        # P2: fetched_at 是评论时间兜底列 (comment_ts_expr 要读它) —— 测试库必须有
+        ("comment_store", "comment_id TEXT, sub TEXT, created_utc INT, fetched_at TEXT"),
         ("product_sub_list", "sub TEXT"),
         ("lead_pool", "subreddit TEXT, status TEXT, delivered_at TEXT, created_at TEXT"),
         ("sub_reserve", "sub TEXT, tier TEXT"),
@@ -292,6 +294,55 @@ check("F6 取货腿回写接的是**同一个公式** (import estimate_dimension
       and "catalog_fill_comment_dims(" in _sw
       and "len(_rows) >= COMMENT_DIM_MIN_SAMPLE" in _sw
       and "covered_90d" in _sw)   # 截断样本不写 (实测 r/movies 会算出 0)
+
+# ── D. P2 评论时间基准兜底 (plan 端到端 + 逆测) ────────────────────────────────
+# 背景: comment_store.created_utc=0 占 6.6% (33,270/504,501)。旧写法
+#   `MIN(created_utc) ... WHERE created_utc > 0` 会把"时间列全 0"的 sub 判成
+#   **从未覆盖** → deep 口径每轮重翻 40 页。P2 改成 COALESCE(NULLIF(created_utc,0),
+#   epoch(fetched_at)) (唯一表达式 post_store.comment_ts_expr)。
+print("== D. P2 评论时间基准兜底 (plan + 逆测) ==")
+_now = int(time.time())
+_fmt = lambda ts: time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))  # noqa: E731
+_old_fetch = _fmt(_now - 200 * 86400)
+_dbD = _mkdb()
+_seed(_dbD)
+_dbD.execute("INSERT INTO sub_catalog VALUES (?,?,?,?,?,?)",
+             ("deep_zero", SM, 1000, 1000, 100, 30))
+_dbD.execute("INSERT INTO sub_catalog VALUES (?,?,?,?,?,?)",
+             ("deep_mix", SM, 1000, 1000, 100, 30))
+_dbD.execute("INSERT INTO sub_reserve VALUES ('deep_zero','deep')")
+_dbD.execute("INSERT INTO sub_reserve VALUES ('deep_mix','deep')")
+# deep_zero: **全部评论 created_utc=0** (模拟存量未回填), fetched_at = 200 天前
+_dbD.execute("INSERT INTO comment_store (comment_id, sub, created_utc, fetched_at) "
+             "VALUES ('z1','deep_zero',0,?)", (_old_fetch,))
+_dbD.execute("INSERT INTO comment_store (comment_id, sub, created_utc, fetched_at) "
+             "VALUES ('z2','deep_zero',0,?)", (_old_fetch,))
+# deep_mix: 一行 0 (兜底) + 一行**真实 300 天前** (真值更老 → MIN 必须取真值)
+_dbD.execute("INSERT INTO comment_store (comment_id, sub, created_utc, fetched_at) "
+             "VALUES ('m1','deep_mix',0,?)", (_old_fetch,))
+_dbD.execute("INSERT INTO comment_store (comment_id, sub, created_utc, fetched_at) "
+             "VALUES ('m2','deep_mix',?,?)", (_now - 300 * 86400, _old_fetch))
+_dbD.commit()
+_plD = {r["sub"]: r for r in S.plan(_dbD, small_cap=SMALL, tier="all",
+                                    comments=True, days=90)}
+_z = _plD.get("deep_zero") or {}
+check("D1 ★全 0 的 sub 也有评论最老时间 (= fetched_at 兜底, 不是 0): %s"
+      % _z.get("comment_oldest"), int(_z.get("comment_oldest") or 0) > 0)
+check("D2 ★兜底后该 sub 判为「窗内已覆盖」→ **0 个评论请求** (旧: 每轮 40 页): "
+      "mode=%r req=%s" % (_z.get("comment_mode"), _z.get("comment_requests")),
+      _z.get("comment_mode") == "" and _z.get("comment_requests") == 0)
+_old_sql = _dbD.execute(
+    "SELECT MIN(created_utc) FROM comment_store WHERE created_utc > 0 "
+    "AND lower(sub)='deep_zero'").fetchone()[0]
+check("D3 ★逆测: 旧写法 (WHERE created_utc>0) 对这个 sub 返回 %s → 会被当成"
+      "「从未覆盖」(旧实现 40 页/轮)" % (_old_sql,), _old_sql is None)
+_m = _plD.get("deep_mix") or {}
+check("D4 混合行: MIN 取**真值** (300 天前), 不被兜底值抬高: %s"
+      % _m.get("comment_oldest"),
+      int(_m.get("comment_oldest") or 0) == _now - 300 * 86400)
+check("D5 兜底表达式出自**唯一**一处 (post_store.comment_ts_expr)",
+      "NULLIF(created_utc,0)" in P.comment_ts_expr(conn=_dbD)
+      and "fetched_at" in P.comment_ts_expr(conn=_dbD))
 
 print()
 print("PASSED=%d FAILED=%d" % (PASSED, FAILED))

@@ -70,6 +70,140 @@ def upstream_error_level(req: int, e429: int, e422: int):
     return "", txt
 
 
+# ── P3 (2026-09-18) 三条巡检指标的**口径** (纯函数, 可单测) ─────────────────────
+# 放在这里而不是散在采集代码里: tests/test_pool_phase_flags.py 的 U 段直接 import
+# 这几个函数跑判级/逆测 (与 U1-U13 同一风格)。采集侧只负责喂数。
+C2_NET_RATE_FALLBACK = 3250.0   # C2 尾巴净速率兜底 (subs/h; 实测 16 批/循环, 循环 3~5h)
+C2_NET_RATE_MAX = 50000.0       # 净速率合理上限 (超了说明日志被轮转/算错 → 退回兜底)
+C2_NET_MIN_SPAN_H = 1.0         # 净速率**最短**基线: 两个循环起点挨太近 = 只量到一段
+C2_NET_MAX_SPAN_H = 48.0        # 净速率**最长**基线 (再老就不代表"现在"的推进了)
+
+# ⚠️ 2026-09-18 现场实测教训: 看守**会被 systemd 反复重启** (实测 00:45/00:47/00:59 三连),
+#   每次重启都会重进阶段1 并打一条「尾巴切片」头 —— 所以"最后两条头"常常只隔 0.2h:
+#   实测这样算出来 1,283 sub/h (真值 ~2,700), ETA 被低估一倍多。
+#   改法: 用**基线窗口内最早与最晚**两条头 (含全部阶段/重启的真实耗时 = 真·净速率),
+#   并要求跨度落在 [C2_NET_MIN_SPAN_H, C2_NET_MAX_SPAN_H]。
+C6_STAMP_MAX_AGE_H = 24.0       # budget_hit 戳超过这么久 = 陈旧 (接力循环 3~5h/圈)
+COMMENT_ZERO_WARN_PCT = 10.0    # created_utc=0 占比告警线 (存量实测 6.6%)
+
+# 阶段2 的四种收尾 (key → 日志里那一行的特征串)。**取文中最后出现的那个** ——
+#   2026-09-18 起"一遍已试完全部 stale 带"与"预算到点"**都会**落 budget_hit 戳,
+#   不区分就会把"上游 422 锁死"误报成"预算不够"(处置完全不同: 换带/等上游 vs 调预算)。
+_C6_END_MARKS = (
+    ("all_tried", "一遍已试完全部 stale 带"),
+    ("budget", "时间预算到点提前结束"),
+    ("rounds", "C6 达到轮次上限"),
+    ("done", "各带均已推进(6h 内) — 阶段完成"),
+)
+
+
+def c6_end_reason(text: str) -> str:
+    """阶段2 **最后一次收尾**的归因 (纯函数, P3-a) → "all_tried"/"budget"/"rounds"/"done"/""。
+
+    取文中**最后出现**的那个标记 (日志是追加的, rfind 位置最大 = 最新一条)。
+    """
+    best, pos = "", -1
+    _t = str(text or "")
+    for key, mark in _C6_END_MARKS:
+        p = _t.rfind(mark)
+        if p > pos:
+            best, pos = key, p
+    return best
+
+
+def c6_stamp_level(stale_bands, reason: str, age_h) -> tuple:
+    """阶段2 budget_hit 戳的判级 (纯函数, P3-a) → (级别, 文本); 级别 "" = 不报。
+
+    口径 (owner 要求"文案要能归因"):
+      · 戳**不存在** = 阶段2 正常完成 (调用方不调用本函数);
+      · stamp 里 stale_bands > 0 → 🟡, 且**必须区分两种收尾**:
+          - "budget"    = 时间预算到点 (调预算/看日志)
+          - "all_tried" = 一遍已试完全部 stale 带 (多为上游 422 锁死; 预算再大也没用)
+        reason="rounds" (轮次上限) 与未知 (日志被轮转) 也各给独立文案;
+      · stale_bands == 0 → 不报 (没有未喂到的带); 戳龄 >= C6_STAMP_MAX_AGE_H → 不报 (陈旧)。
+    """
+    n = int(stale_bands or 0)
+    if n <= 0:
+        return "", "阶段2 上次收尾时无 stale 带"
+    _age = "时刻未知" if age_h is None else ("%.1fh 前" % float(age_h))
+    if age_h is not None and float(age_h) >= C6_STAMP_MAX_AGE_H:
+        return "", ("阶段2 上次非正常收尾的戳已 %s (> %.0fh) — 陈旧, 不报"
+                    % (_age, C6_STAMP_MAX_AGE_H))
+    if reason == "all_tried":
+        return "🟡", ("阶段2 **一遍已试完全部 stale 带**仍推不动 — 多为上游 422 锁死的带"
+                      "(**不是**预算不够, 调 C6_MAX_SECONDS 无用); %d 个带未喂到, 上次 %s"
+                      % (n, _age))
+    if reason == "budget":
+        return "🟡", ("阶段2 因**时间预算到点**提前结束(非完成) — 上次 %s; "
+                      "仍有 %d 个带未喂到" % (_age, n))
+    if reason == "rounds":
+        return "🟡", ("阶段2 达到**轮次上限**收手(非完成) — 上次 %s; %d 个带未喂到"
+                      % (_age, n))
+    return "🟡", ("阶段2 上次非正常收尾 (**日志里找不到归因** —— 可能被轮转掉了) — "
+                  "上次 %s; %d 个带未喂到" % (_age, n))
+
+
+def comment_created_zero_level(zero_n, total_n) -> tuple:
+    """comment_store.created_utc=0 的**占比**判级 (纯函数, P3-b) → (级别, 文本)。
+
+    为什么单独看这个 (P2 之后读路径已经统一兜底了): 兜底只让**判定**不算错,
+    存量 0 本身仍是数据质量问题 —— 回填是**被动**发生的 (只随取货命中这些行),
+    占比降不下去 = 取货面没覆盖到它们, 或 upsert 又在丢时间。
+    阈值 10%: 存量实测 6.6% (33,270/504,501) 属已知且正在被动收敛 → 常态就是 6~7%,
+    设 5% 会天天 🟡; >10% 才说明"不止存量" (新写入也在丢) 或回填完全没生效。
+    """
+    z, t = int(zero_n or 0), int(total_n or 0)
+    if t <= 0:
+        return "", "comment_store 无数据 (不判占比)"
+    pct = z * 100.0 / t
+    txt = ("评论 created_utc=0 占比 %.2f%% (%d/%d; P2 回填被动收敛中)"
+           % (pct, z, t))
+    if pct > COMMENT_ZERO_WARN_PCT:
+        return "🟡", txt + (" — 超过 %.0f%%: 存量之外**可能新写入也在丢时间**"
+                            "(查 upsert_comments) 或回填没生效" % COMMENT_ZERO_WARN_PCT)
+    return "", txt
+
+
+def c2_net_rate(cycles, fallback: float = C2_NET_RATE_FALLBACK) -> dict:
+    """C2 尾巴的**净推进速率** (subs/h, 纯函数, P3-c)。
+
+    cycles = [(epoch_seconds, 全表待补行数), ...] —— 接力日志里每个循环起点的那条
+    「阶段1 尾巴切片: 全表待补 N」; 按时间升序 (只取最后两个)。
+    为什么要**净**速率: 旧口径用"近 1 小时体检行数"算 ETA = C2 **连续在跑**时的瞬时
+    速率; 而接力是 C2→C6→C2'→P1→P2 循环, C2 只占其中一段 → 瞬时速率把 ETA
+    **低估约 2 倍** (实测: 16 批/循环、循环 3~5h、净 ~3,200-3,300 subs/h)。
+    返回 {"rate", "basis": "log"|"default", "span_h", "delta", "points"}。
+    ⚠️ 取**基线窗口内最早与最晚**两条 (不是最后两条) —— 见上面 C2_NET_MIN_SPAN_H 的现场
+       教训: 看守被 systemd 反复重启时, 最后两条头可能只隔 0.2h → 速率失真一倍多。
+    """
+    _c = [c for c in (cycles or []) if c and len(c) >= 2]
+    _c = sorted(_c)
+    if len(_c) >= 2:
+        try:
+            _dt_h = (float(_c[-1][0]) - float(_c[0][0])) / 3600.0
+            _delta = int(_c[0][1]) - int(_c[-1][1])     # 待补**减少**量 = 净推进
+        except Exception:  # noqa: BLE001 — 脏数据 → 兜底
+            _dt_h, _delta = 0.0, 0
+        if C2_NET_MIN_SPAN_H <= _dt_h <= C2_NET_MAX_SPAN_H and _delta > 0:
+            _rate = _delta / _dt_h
+            if _rate <= C2_NET_RATE_MAX:
+                return {"rate": int(round(_rate)), "basis": "log",
+                        "span_h": round(_dt_h, 2), "delta": _delta,
+                        "points": len(_c)}
+    return {"rate": int(round(fallback)), "basis": "default",
+            "span_h": None, "delta": 0, "points": len(_c)}
+
+
+def c2_eta_days(pending, net_rate) -> float | None:
+    """按**净速率**算 C2 尾巴 ETA (天, 纯函数, P3-c) = 待补 ÷ 净速率(subs/h) ÷ 24。"""
+    p, r = int(pending or 0), float(net_rate or 0)
+    if p <= 0:
+        return 0.0
+    if r <= 0:
+        return None
+    return round(p / r / 24.0, 1)
+
+
 def sweep_cursor_stall(cursors: dict, stage: int, tag: str) -> str:
     """轮转游标"多久没有任何 sub 完成"告警 (纯函数, 便于逆测)。返回 "" 表示无告警。
 
@@ -1058,7 +1192,13 @@ try:
         _pool["comment_subs"] = int(_r2[3] or 0)
         _pool["c2_pending"] = int(_r2[4] or 0)
         _rate1h = max(1, int(_last_h or 0))
-        _pool["c2_eta_days"] = round(_pool["c2_pending"] / float(_rate1h) / 24.0, 1)
+        # P3-c (2026-09-18, owner): C2 尾巴 ETA 改**净速率**口径 ——
+        #   旧写法 = 待补 ÷ "近 1 小时体检行数" ÷ 24, 那是 C2 **连续在跑**时的瞬时速率;
+        #   而接力是 C2→C6→C2'→P1→P2 循环, C2 只占其中一段 → 瞬时速率把 ETA
+        #   **低估约 2 倍** (实测 16 批/循环、循环 3~5h、净 ~3,200-3,300 subs/h)。
+        #   净速率要跨循环的日志窗口 → 在下面读日志那段算 (c2_net_rate), 这里只留瞬时值作对照。
+        _pool["c2_rate_1h"] = int(_last_h or 0)
+        _pool["c2_eta_days"] = None      # 由 c2_net_rate 段填 (净速率口径)
         _lv3, _msg3 = corpus_progress_alerts(_pool["plan_subs"],
                                              _pool["dims_covered_plan"],
                                              _pool["comment_subs"])
@@ -1236,6 +1376,7 @@ try:
         #   分子分母同取自接力日志尾部 1 MB (比值与窗口长度无关; 日志行没有统一时间戳,
         #   所以按字节窗口而不是按小时切)。
         _up_req = _up_429 = _up_422 = 0
+        _txt = ""       # 尾部 1 MB (上游错误率用) —— 先初始化, 免得日志缺失时后续 NameError
         try:
             _lp = "/opt/vibedollar/_pool_phase.log"
             if os.path.exists(_lp):
@@ -1249,6 +1390,37 @@ try:
                 _up_req += sum(int(_x) for _x in re.findall(r"请求≈(\d+)", _txt))
                 _up_429 = _txt.count("HTTP 429")
                 _up_422 = _txt.count("HTTP 422")
+                # ── P3-a/c: 这两条要**跨接力循环**的窗口 ──────────────────────
+                #   1 MB 尾巴只够近几小时, 而一个循环 3~5h、阶段2(C6) 的收尾行在循环**开头**
+                #   → 单独多读一段尾部 (16 MB, 只读尾不读整文件)。
+                _wsz = os.path.getsize(_lp)
+                with open(_lp, "rb") as _lf2:
+                    if _wsz > 16 * 1048576:
+                        _lf2.seek(_wsz - 16 * 1048576)
+                        _lf2.readline()
+                    _txtw = _lf2.read().decode("utf-8", "replace")
+                # P3-a: 阶段2 最后一次收尾的归因 (预算到点 / 一遍试完全部 stale 带 / …)
+                _pool["c6_end_reason"] = c6_end_reason(_txtw)
+                # P3-c: 每个循环起点的「阶段1 尾巴切片: 全表待补 N」→ 相邻两个 = 一整个
+                #   循环的净推进; 这才是 ETA 该用的速率。
+                _cyc = []
+                for _mc in re.finditer(r"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] "
+                                       r"阶段1 尾巴切片: 全表待补 (\d+)", _txtw):
+                    try:
+                        _cyc.append((time.mktime(time.strptime(
+                            _mc.group(1), "%Y-%m-%d %H:%M:%S")), int(_mc.group(2))))
+                    except Exception:  # noqa: BLE001 — 脏行跳过
+                        pass
+                _pool["c2_cycles_seen"] = len(_cyc)
+                _net = c2_net_rate(_cyc)
+                _pool["c2_net_rate"] = _net["rate"]
+                _pool["c2_net_basis"] = _net["basis"]
+                _pool["c2_net_span_h"] = _net["span_h"]
+                _pool["c2_eta_days"] = c2_eta_days(_pool.get("c2_pending"), _net["rate"])
+                # 对照值 (只观测): 旧"连续跑"口径 —— 用它就能看出低估了多少倍
+                _pool["c2_eta_days_cont"] = (
+                    round(_pool["c2_pending"] / float(_rate1h) / 24.0, 1)
+                    if _pool.get("c2_pending") else None)
         except Exception as _eu:  # noqa: BLE001
             _pool["upstream_err"] = str(_eu)[:60]
         _pool["upstream"] = {
@@ -1428,6 +1600,27 @@ try:
         _sv["comment_matched"] = int(c14.execute(
             "SELECT COUNT(*) FROM comment_store "
             "WHERE COALESCE(matched_at,'') <> ''").fetchone()[0] or 0)
+        # ── P3-b (2026-09-18): 评论 created_utc=0 的**占比** ────────────────────
+        #   P2 已把读路径统一兜底 (post_store.comment_ts_expr) —— 兜底让**判定**不算错,
+        #   但存量 0 本身仍是数据质量指标: 回填是**被动**发生的 (只随取货命中这些行),
+        #   占比降不下去 = 取货面还没覆盖到它们, 或 upsert 又在丢时间。
+        #   ⚠️ 这里**刻意读原始列** (兜底后就不存在 0 了, 指标要的就是它) ——
+        #      tests/test_comment_ts_fallback.py 的静态守卫把它列在白名单里 (带理由)。
+        #   成本: comment_store 50 万级全表 COUNT() FILTER, 巡检 SSH 预算 90s 内可接受
+        #   (同段本来就有 COUNT(*)/COUNT(DISTINCT)/MAX(fetched_at) 三条全表聚合)。
+        _cz = c14.execute(
+            "SELECT COUNT(*) FILTER (WHERE COALESCE(created_utc,0)=0), COUNT(*) "
+            "FROM comment_store").fetchone()
+        _sv["comment_created_zero"] = int(_cz[0] or 0)
+        _sv["comment_created_total"] = int(_cz[1] or 0)
+        _sv["comment_created_zero_pct"] = (round(_cz[0] * 100.0 / _cz[1], 2)
+                                           if _cz[1] else None)
+        _lvc, _mvc = comment_created_zero_level(_sv["comment_created_zero"],
+                                                _sv["comment_created_total"])
+        _sv["comment_created_zero_level"] = _lvc
+        _sv["comment_created_zero_msg"] = _mvc
+        if _lvc:
+            _sa(_lvc, _mvc)
         # 锚点陈旧度 (订阅清单 ∪ 池内) — 评论刷新的覆盖目标
         _anc = c14.execute(
             "WITH anchor AS ("
@@ -1784,9 +1977,14 @@ try:
             _alerts.append(f"{len(_stale)}/{_btot} 个分带 24h 未推进 "
                            f"({', '.join(_stale[:5])}{' …' if len(_stale) > 5 else ''})"
                            f" — 轮转没喂到这些带")
-        # 14c (2026-09-15): 阶段2 上次结束时是否**因时间预算提前结束(非完成)**。
+        # 14c (2026-09-15; **2026-09-18 P3-a 归因**): 阶段2 上次是否**非正常收尾**。
         #   必须让它可见 —— 否则 C6_MAX_SECONDS 只是把"静默饿死"换成"静默截断"
         #   (同一类看不见的降级, 见坑列表 §C.2)。正常完成时 supervisor 会删掉该 stamp。
+        #   ⚠️ 2026-09-18 起"一遍已试完全部 stale 带"(多为上游 **422 锁死**的带) **也**落
+        #     同一个戳 → 原先一律写成"因时间预算"会把 422 锁死误报成预算不够
+        #     (处置完全不同: 前者换带/等上游, 后者调预算)。所以必须**区分两种收尾**:
+        #     归因从接力日志里取 (c6_end_reason, 阶段2 每次收尾都 log 一行特征串),
+        #     判级/文案统一走纯函数 c6_stamp_level (U 段守着)。
         _bs = "/opt/vibedollar/_sub_catalog_c6.budget_hit"
         if os.path.exists(_bs):
             _bage = round(max(0, int(time.time() - os.path.getmtime(_bs))) / 3600.0, 1)
@@ -1796,11 +1994,21 @@ try:
                     _c6["budget_hit_detail"] = _bf.read().strip()[:160]
             except Exception:  # noqa: BLE001
                 pass
-            if _bage < 24:
-                _alerts.append(f"阶段2 上次因**时间预算**提前结束(非完成) — "
-                               f"{_bage}h 前; 仍有 {len(_stale)} 个带未喂到")
+            # 戳里带的 stale_bands (格式: "TS elapsed=..s max=..s stale_bands=N catalog=M")
+            _bstale = None
+            _bm = re.search(r"stale_bands=(\d+)", _c6.get("budget_hit_detail") or "")
+            if _bm:
+                _bstale = int(_bm.group(1))
+            _c6["budget_hit_stale_bands"] = _bstale
+            _c6["budget_hit_reason"] = str(_pool.get("c6_end_reason") or "")
+            _lvb, _msgb = c6_stamp_level(_bstale, _c6["budget_hit_reason"], _bage)
+            _c6["budget_hit_level"] = _lvb
+            if _lvb:
+                _alerts.append(_msgb)
         else:
+            # 戳不存在 = 阶段2 上一次是**正常完成** (supervisor 在完成分支里 rm -f)
             _c6["budget_hit_age_h"] = None
+            _c6["budget_hit_stale_bands"] = 0
         if _alerts:
             _c6["status"] = "🟡"
             _c6["alert"] = "；".join(_alerts)

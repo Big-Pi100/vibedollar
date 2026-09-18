@@ -282,11 +282,22 @@ def plan(conn, *, small_cap: int = DEFAULT_SMALL_CAP, tier: str = "all",
         pass
     oldest_utc: dict[str, int] = {}
     try:
+        # P2 (2026-09-18, owner 已同意): **评论时间基准统一兜底** ——
+        #   created_utc=0 的存量行 (6.6% = 33,270/504,501) 用 fetched_at 兜底。
+        #   表达式**只有一处** (post_store.comment_ts_expr), 不许在这里手写 ——
+        #   旧写法 `MIN(created_utc) ... WHERE created_utc > 0` 会把"时间列全 0"的
+        #   sub 判成**从未覆盖** → 每轮都重翻 DEEP_COMMENT_PAGES 页深挖 (白烧请求),
+        #   而 deep 口径正是**拿这个值**决定要不要再拉的 (见下面 _old > _cut)。
+        #   fetched_at 只会**晚于**真实 created_utc → 保守下界 (宁可少算覆盖, 不假绿)。
+        _cts = post_store.comment_ts_expr(conn=conn)
         for r in conn.execute(
-                "SELECT lower(sub) AS s, MIN(created_utc) FROM comment_store "
-                "WHERE created_utc > 0 GROUP BY 1").fetchall():
+                "SELECT lower(sub) AS s, MIN(%s) FROM comment_store "
+                "WHERE %s > 0 GROUP BY 1" % (_cts, _cts)).fetchall():
             oldest_utc[str(r[0]).lower()] = int(r[1] or 0)
-    except Exception:  # noqa: BLE001 — 老库无该列 → 视为全部未覆盖 (会重拉一次)
+    except Exception as _ts_e:  # noqa: BLE001 — 老库无该列 → 视为全部未覆盖 (会重拉一次)
+        # 静默降级 = 兜底没生效却看不出来 (本仓最忌讳的"看不见的降级") → 打一行 stderr。
+        print("[P] 评论最老时间读取失败 (本轮按'全部未覆盖'处理): %s" % str(_ts_e)[:80],
+              file=sys.stderr)
         oldest_utc = {}
     _now_ts = int(time.time())
     cols = _catalog_columns(conn)

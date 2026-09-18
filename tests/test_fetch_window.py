@@ -73,7 +73,9 @@ check("W6d 老计划结构仍在 (have 计数没丢)", 'have[_k] = int(_r[1] or 
 print("== W7. plan() 的 post_oldest (sqlite 端到端) ==")
 db = sqlite3.connect(":memory:")
 for t, ddl in (("post_store", "post_id TEXT, sub TEXT, created_utc INT"),
-               ("comment_store", "comment_id TEXT, sub TEXT, created_utc INT"),
+               # P2: fetched_at 是评论时间兜底列 (comment_ts_expr 要读它) —— 测试库必须有,
+               # 否则 plan() 的兜底查询会静默失败 → 兜底形同虚设 (G 段守卫也测不出来)
+               ("comment_store", "comment_id TEXT, sub TEXT, created_utc INT, fetched_at TEXT"),
                ("product_sub_list", "sub TEXT"),
                ("lead_pool", "subreddit TEXT, status TEXT, delivered_at TEXT, created_at TEXT"),
                ("sub_reserve", "sub TEXT, tier TEXT")):

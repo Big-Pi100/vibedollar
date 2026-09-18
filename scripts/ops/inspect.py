@@ -362,6 +362,12 @@ def main():
         _sm = pool.get("catalog_stale_min")
         if isinstance(_sm, int) and 60 <= _sm <= 120:
             issues.append(("🟡", f"[语料] C2 近 1 小时零进展 (上次 {_sm} 分钟前)"))
+    # P3-a (2026-09-18): 阶段2 (C6 分带腿) 的**收尾归因** —— ops_check 一直在采
+    #   OUT["catalog_c6"], 但报告里**没有任何一处渲染或告警** (只躺在 JSON 里 =
+    #   采了没人看)。现在把它的判级进异常汇总, 明细在接力段渲染。
+    c6i = d.get("catalog_c6") or {}
+    if c6i.get("alert"):
+        issues.append((c6i.get("status") or "🟡", f"[C6] {c6i['alert']}"))
 
     # 语料库健康 (post_store / comment_store) — 2026-09-13 owner 定调:
     #   "所有服务根基是这两张表的数据健康" → 新鲜度/锁/清理/锚点四类判定入告警。
@@ -489,9 +495,40 @@ def main():
                             pool.get("rate_step", 0),
                             (" (--min-interval %ss)" % _iv) if _iv else ""))
             if pool.get("c2_pending") is not None:
-                L.append("- 进度: C2 待补 %s 行 (近 1h 体检 %s) ≈ %s 天 | 计划 %s sub"
+                # P3-c (2026-09-18): ETA = **净速率**口径 (跨接力循环实测的 subs/h) ——
+                #   旧口径"近 1h 体检行数"是 C2 **连续跑**时的瞬时速率, 会把 ETA
+                #   低估约 2 倍 (实测 16 批/循环、循环 3~5h、净 ~3,200-3,300 sub/h)。
+                #   这里把旧口径作对照一起打出来, 让"改对了多少"一眼可见。
+                L.append("- 进度: C2 待补 %s 行 (近 1h 体检 %s) ≈ %s 天 "
+                         "[净速率 %s sub/h, 口径 %s%s] | 计划 %s sub"
                          % (pool.get("c2_pending"), pool.get("catalog_fetched_1h"),
-                            pool.get("c2_eta_days"), pool.get("plan_subs")))
+                            pool.get("c2_eta_days"), pool.get("c2_net_rate"),
+                            pool.get("c2_net_basis") or "default",
+                            ("" if pool.get("c2_net_span_h") is None
+                             else ", 跨 %.1fh" % pool.get("c2_net_span_h")),
+                            pool.get("plan_subs")))
+                if pool.get("c2_eta_days_cont") is not None:
+                    _nx = ((pool.get("c2_eta_days") or 0)
+                           / max(0.01, float(pool.get("c2_eta_days_cont") or 1)))
+                    L.append("    · 对照: 旧「连续跑」口径 ≈ %s 天 (%.2f×净口径 —— "
+                             "该口径随阶段抖动: C2 在跑时低估约 2 倍, 不在跑时严重高估)"
+                             % (pool.get("c2_eta_days_cont"), _nx))
+            # P3-a: C6 分带腿一行 (收尾归因 + 24h 未推进的带) —— 原先完全不渲染
+            if c6i:
+                _c6lbl = {"all_tried": "一遍已试完全部 stale 带 (多为上游 422 锁死, 非预算)",
+                          "budget": "时间预算到点 (非完成)",
+                          "rounds": "轮次上限 (非完成)",
+                          "done": "正常完成 (各带 6h 内均推进)"}.get(
+                              str(c6i.get("budget_hit_reason") or ""), "未归因")
+                L.append("- C6 分带腿: 目录 %s 行 | 分带 %s 个 | 上次收尾: %s%s"
+                         % (c6i.get("rows", "?"), c6i.get("bands_total", "?"), _c6lbl,
+                            ("" if c6i.get("budget_hit_age_h") is None
+                             else " (%sh 前, %s 个带未喂到)"
+                                  % (c6i.get("budget_hit_age_h"),
+                                     c6i.get("budget_hit_stale_bands")))))
+                if c6i.get("bands_stale_24h"):
+                    L.append("    · 24h 未推进的带: %s"
+                             % ", ".join(str(x) for x in c6i["bands_stale_24h"][:6]))
                 L.append("- 量纲: 计划内覆盖 %s/%s | 全表 %s 行 | 评论语料 %s sub"
                          % (pool.get("dims_covered_plan"), pool.get("plan_subs"),
                             pool.get("dims_covered_all"), pool.get("comment_subs")))
@@ -545,6 +582,13 @@ def main():
                      f" ({store.get('comment_age_h','?')}h 前)")
             L.append(f"- 评论 24h 新增: {store.get('comment_new_24h','?')}"
                      f" | 命中水位非空 {store.get('comment_matched','?')}")
+            # P3-b (2026-09-18): 评论时间基准 —— created_utc=0 占比 (P2 读路径已统一
+            #   兜底到 fetched_at; 回填是被动的, 占比降不下去 = 取货面还没覆盖到这些行)
+            L.append(f"- 评论时间基准: created_utc=0 占 "
+                     f"{store.get('comment_created_zero_pct','?')}% "
+                     f"({store.get('comment_created_zero','?')}"
+                     f"/{store.get('comment_created_total','?')})"
+                     f" — P2 已统一兜底 (fetched_at), 回填被动收敛中")
             L.append(f"- 评论锚点: 陈旧 {store.get('anchor_stale','?')}"
                      f"/{store.get('anchor_total','?')}"
                      f" | 上次刷新 {store.get('comment_refresh_last','(无打点)')}")

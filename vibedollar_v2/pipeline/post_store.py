@@ -54,6 +54,38 @@ BULK_PULL_CAP = 3000     # **取货队列** roll 的每 sub 原始行上限 (浅
 BODY_TRUNCATE = 40000   # body 截断 (Reddit selftext 官方上限 40000 — 完整保存)
 
 
+# ── 评论时间基准 (P2, 2026-09-18 owner 已同意) ────────────────────────────────
+# 问题: `comment_store.created_utc` 有 **33,270/504,501 = 6.6%** 是 0 ——
+#   upsert_comments 落库该列是 2026-09-13 才加的, 之前入库的行时间**从未写过**。
+#   凡按"评论时间"做**窗口/分档/覆盖**判定的读路径, 0 都会把判定算错:
+#   最典型的是 shallow_pool_sweep.plan 的 oldest_utc (旧写法 MIN(created_utc)
+#   + WHERE created_utc>0): 一个 sub 只要**全部**评论都是 0, 就被判成"从未覆盖"
+#   → 每轮都重翻 40 页深挖 (实测而 deep 口径正是靠它决定要不要再拉)。
+# 口径 (单一事实源, 只此一处): 未知时间用 **fetched_at** 兜底 ——
+#   fetched_at 是我们**必然写入**的到达时刻, 只会**晚于**真实 created_utc,
+#   不会让它更早 → 是保守下界 (判定"覆盖到某时刻"时宁可少算, 不会假绿)。
+# ⚠️ 任何读 comment_store.created_utc 的 SQL **必须**用本表达式, 不许各处手写
+#   (口径漂移 = 判定漂移); tests/test_comment_ts_fallback.py 用 AST 静态守着。
+# 类型: created_utc BIGINT(epoch 秒) vs fetched_at TEXT 'YYYY-MM-DD HH:MM:SS'
+#   → PG 必须先把 fetched_at 转 epoch 再 COALESCE (否则 bigint/text 类型不匹配)。
+def comment_ts_expr(alias: str = "", conn=None) -> str:
+    """评论时间基准 SQL 片段: COALESCE(NULLIF(created_utc,0), epoch(fetched_at))。
+
+    alias 给表别名时加前缀 (如 "cm" → "cm.created_utc"); 空 = 裸列名
+    (用于 `FROM comment_store` 无别名的语句)。
+    conn 给"要跑这条 SQL 的连接" → 按**连接**判方言 (生产恒 PG; sqlite 仅测试,
+    但 tests 里 plan() 是拿真 sqlite 连接跑的, 所以不能只看全局 is_pg())。
+    """
+    _a = (str(alias) + ".") if alias else ""
+    _pg = is_pg() if conn is None else not isinstance(conn, sqlite3.Connection)
+    if _pg:
+        return ("COALESCE(NULLIF(%screated_utc,0), "
+                "CAST(EXTRACT(EPOCH FROM NULLIF(%sfetched_at,'')::timestamp) AS BIGINT))"
+                % (_a, _a))
+    return ("COALESCE(NULLIF(%screated_utc,0), "
+            "CAST(strftime('%%s',%sfetched_at) AS INTEGER))" % (_a, _a))
+
+
 _PG_SCHEMA_DONE = False  # R32: PG DDL 一次性标记 (热路径免 DDL 锁)
 
 # 2026-09-13 生产事故修复 (post_store 4.2h 清理 DELETE 占表锁):
@@ -1431,7 +1463,10 @@ def cleanup_comments(days: int = 90) -> int:
     - 非 deep (shallow/none): 删 fetched_at >30 天 **或** 排名 > **该 sub 的档位帽**
       (与帖**同一套**: >=100k 800 / 20k-100k 1500 / 其余 300 —— 2026-09-16 owner 定调
       "对齐 post 机制, 不许两套"; 目标侧同源见 shallow_pool_sweep._comment_target)
-      (评论无 created_utc 列, fetched_at≈拉取时刻; 增量拉取下逼近评论时间)。
+      (清理钟**刻意**建在 fetched_at 上而不是 created_utc —— 后者 6.6% 是 0,
+       拿它判龄会把这些行算成"远古"或"未知"; fetched_at 是必然写入的到达时刻,
+       且随插入单调递增。**读路径**要用评论时间时走 comment_ts_expr() 兜底,
+       但**保留/清理**这条腿不改 (它是"我们持有这份数据多久"的钟, 不是评论时间)。)
   **2026-09-16 (owner 决策 P0-4)**: 与帖子同步改成「**上限**」语义 + 浅窗 7 → 30 天,
   结构化重排 SQL 到 _keep_rank_sql (帖/评同构, 免得两边再次漂移)。
   ✅ **2026-09-17 (P0-2, owner 已批)**: 评论交付保护**已加** —— 两条腿都带
@@ -1691,11 +1726,22 @@ def pull_comments_sub(sub: str, provider, limit: int = 50,
 
 # ── 评论级线索 (2026-08-21: 词搜采集 → 订阅匹配打分 → lead_pool) ──
 
-def upsert_comments(comments: list[dict]) -> int:
-    """评论入库 (幂等, comment_id 主键; FTS 同步)。返回新增数。"""
+def upsert_comments(comments: list[dict], conn=None) -> int:
+    """评论入库 (幂等, comment_id 主键; FTS 同步)。返回新增数。
+
+    P2 回填 (2026-09-18, owner 已同意): **被动**补历史行的真实时间 ——
+      provider 每轮本来就带回 created_utc, 而存量行里 6.6% (33,270/504,501) 是 0
+      (该列 2026-09-13 才加到 upsert 里, 之前的行时间**从未写过**)。
+      命中的已存行若库内还是 0 → 写回真实值; **绝不覆盖非 0**
+      (WHERE COALESCE(created_utc,0)=0 —— 见 tests/test_comment_ts_fallback.py 逆测)。
+      · **零额外上游请求**: 用的就是这一次抓取的回包 (P2 轮转/评论 tick/锚点刷新/
+        comment_enrich 全走本函数 → 覆盖面自然最大, 无需在各腿各写一遍);
+      · 幂等: 补过之后第二轮回包再命中时 WHERE 不成立 → rowcount=0, 不再写。
+    conn: 可注入 (sqlite 纯测试), 与 catalog_fill_comment_dims 同一惯例。
+    """
     if not comments:
         return 0
-    c = _conn()
+    c = conn if conn is not None else _conn()
     new = 0
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     try:
@@ -1727,15 +1773,24 @@ def upsert_comments(comments: list[dict]) -> int:
                               "VALUES (?,?)", (c.execute(
                                   "SELECT rowid FROM comment_store WHERE comment_id=?",
                                   (cid,)).fetchone()[0], body))
-            elif (cm.get("parent_id") or "").strip():
+            else:
                 # 2026-09-14 (§13.5 P1): 老行且 parent_id 空 → 补上 (同一次抓取零成本)。
                 # 只补空值 → 不会反复写同一行。
-                c.execute("UPDATE comment_store SET parent_id=? WHERE comment_id=? "
-                          "AND COALESCE(parent_id,'')=''",
-                          ((cm.get("parent_id") or "").strip(), cid))
+                if (cm.get("parent_id") or "").strip():
+                    c.execute("UPDATE comment_store SET parent_id=? WHERE comment_id=? "
+                              "AND COALESCE(parent_id,'')=''",
+                              ((cm.get("parent_id") or "").strip(), cid))
+                # 2026-09-18 (P2 回填, owner 已同意): 老行 **created_utc=0** → 写回
+                # 本次回包里的真实时间。**只填 0, 绝不覆盖非 0** (整个 WHERE 就是纪律本身);
+                # 回包没带时间 (0/None) → 一条也不写 (宁缺勿错)。
+                _cu = int(cm.get("created_utc") or 0)
+                if _cu > 0:
+                    c.execute("UPDATE comment_store SET created_utc=? WHERE comment_id=? "
+                              "AND COALESCE(created_utc,0)=0", (_cu, cid))
         c.commit()
     finally:
-        c.close()
+        if conn is None:
+            c.close()
     return new
 
 
