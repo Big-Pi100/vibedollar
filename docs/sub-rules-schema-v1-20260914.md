@@ -58,14 +58,14 @@
     "bans": [ {"code": "no_selfpromo", "policy": "banned|conditional|allowed",
                "applies_to": "post|comment|both|unknown",
                "enforcement": "ban|remove|mod_review|unknown", "evidence": "...原文子串..."} ],
-    "topic_bans": [ {"code": "no_nsfw_content", "applies_to": "post", "evidence": "..."} ],
+    "topic_bans": [ {"code": "no_nsfw", "applies_to": "post", "evidence": "..."} ],
     "scope": {"text": "SaaS / tech companies / founders"} ,
     "process": [ {"code": "flair_required", "applies_to": "post", "evidence": "..."} ],
     "gates": {"min_account_age_days": null, "min_karma": null, "min_comment_karma": null,
               "min_link_karma": null, "selfpromo_ratio_pct": null,
               "negative_karma_moderated": null},
     "gates_stated": ["gate_karma"],
-    "notes": ["behaviour_soft: Be Civil"],
+    "notes": ["be_civil"],
     "by": {"no_selfpromo": "rules_api"},
     "disagreements": [], "unmapped": [], "proposed": [],
     "merged_at": "2026-09-16 00:45:59"
@@ -98,7 +98,7 @@
 |---|---|---|
 | `sub_catalog.rules_json`（`raw`/`rules_url`/`fetched_at`/`source`/`missing`） | `scripts/fetch_sub_rules.py` | 待补 = `rules_json IS NULL` |
 | `sub_catalog.rules_json->structured` | `scripts/merge_sub_rules.py` | 待补 = `NOT jsonb_exists(rules_json, 'structured')` |
-| `rule_flags` / `rule_evidence` / `rules_analysis_source` / `rules_analyzed_at` | `vibedollar_v2/pipeline/sub_rules.py --missing` | `rules_analyzed_at IS NULL OR rules_fetched_at > rules_analyzed_at` |
+| `rule_flags` / `rule_evidence` / `rules_analysis_source` / `rules_analyzed_at` | `vibedollar_v2/pipeline/sub_rules.py --missing`（存量旧码归一: `--stale-codes`，§2.5-A） | `rules_analyzed_at IS NULL OR rules_fetched_at > rules_analyzed_at` |
 | `rules_fetched_at` | **枚举器** `scripts/sub_catalog.py`（同响应白拿文本字段时） | ⚠️ **不是**"有没有拉过 rules"的判据 |
 
 三者由**接力阶段6**（`_tools/pool_phase_supervisor.sh` 的 `rules_backfill` + 配对腿
@@ -153,7 +153,9 @@ WHERE rules_json IS NULL
  },
  "aliases": {"no_nsfw_content": "no_nsfw", "title_format": "title_format_required",
              "behaviour_soft": "be_civil", "reddit_wide": "sitewide",
-             "no_politics": "politics", "no_selling": "no_soliciting"},
+             "no_politics": "politics", "no_selling": "no_soliciting",
+             "nsfw_18": "no_nsfw", "megathread": "megathread_required",
+             "points_to_wiki": "read_the_faq", "survey_banned": "no_soliciting"},
  "det_canonical": {
   "no_selfpromo": ["bans", "no_selfpromo"],        "behaviour_soft": ["notes", "be_civil"],
   "no_links": ["bans", "no_links"],                "no_nsfw_content": ["topic_bans", "no_nsfw"],
@@ -163,32 +165,122 @@ WHERE rules_json IS NULL
   "no_selling": ["bans", "no_soliciting"],         "no_soliciting": ["bans", "no_soliciting"],
   "no_service_offers": ["bans", "no_soliciting"],  "megathread_required": ["process", "megathread_required"],
   "approval_required": ["process", "approval_required"],  "no_dm": ["bans", "no_dm"],
-  "no_piracy": ["topic_bans", "no_piracy"],        "scope": ["skip", "scope"]
+  "no_piracy": ["topic_bans", "no_piracy"],        "scope": ["scope", "scope"]
  }
 }
 ```
 <!-- RULES-CANONICAL-END -->
 
-**四个落点决策**（都不是"随便选的"，各有实测依据；改这里必须同时改代码 + 本块 + 测试）：
+**五个落点决策**（都不是"随便选的"，各有实测依据；改这里必须同时改代码 + 本块 + 测试）：
 
 | 决策 | 落法 | 依据 |
 |---|---|---|
 | `no_politics` 4,331 条 | **不是 code** → 写进 `structured.topic_bans`，`code = "politics"`（话题**值**本身） | 话题禁区不是行为禁令；`politics` 是话题名，不是"no_"式禁令 |
 | `reddit_wide` 4,322 条 | **不是 sub 规则**（Reddit 全站）→ `notes` 里的 `sitewide` 标，**不进 code、不进 topic_bans** | §3.6「非本版特有，无增量信息」；但要留痕可数，所以进"记录但不产判定"的 notes |
 | `no_selling` + `no_soliciting` + `no_service_offers`（det 侧 6,995 条） | **3 合 1 → `no_soliciting`** | 三个 det 的原文在 Reddit 版规里同族（求/卖/揽活） |
-| `scope`（第 18 个 det） | **不改行为**：`det=scope` 且 LLM 没给 code → 仍不落（只计数） | 落 `scope.text` 会给几千个 sub 新填话题范围，改变活消费方 `outreach_advice` 的 prompt —— 属另一个决策 |
+| `scope`（第 18 个 det，实测 **15,596 条 / 14,306 个 sub**） | **2026-09-18 任务B owner 决定落**：`("scope","scope")` → `structured.scope = {"text": <规则标题原文, 落库截到 200 字>}` | 落 `scope.text` 会给 1.4 万个 sub 新填话题范围、改变活消费方 `outreach_advice` 的任务书 —— **本轮已实测该 diff**（§2.5：单行 ≤200 字，不撑爆） |
+| `nsfw_18` / `megathread` / `points_to_wiki` / `survey_banned`（`sub_rules.FLAG_PATTERNS` 的老名） | **同一张 alias 表** → `no_nsfw` / `megathread_required` / `read_the_faq` / `no_soliciting` | 2026-09-18 任务A：`rule_flags`/`rule_evidence` 必须与 `structured` 同码。前两条纯改名；后两条是**就近落点**（`read_the_faq`=指向规则页、`no_soliciting`=征集问卷，都不产判定），见 §2.5 |
 
 **保留 `no_service_offers` 为合法 canonical code**（**不**做进 `no_soliciting`）：
 活消费方 `outreach_advice.RULE_SERVICE_OFFERS` 依赖它（"禁提供服务要约"直接约束我们的
 outreach 写法，§3.1 称其"小众但真实"）；并进 `no_soliciting` 会让那条提示对**几千个** sub
 误触发 —— 语义不同，不能合。它的 **det** 仍按上表并进 `no_soliciting`（det 侧本来就没落过）。
 
+**`rule_flags` / `rule_evidence` 也用同一张 alias 表（2026-09-18 任务A）**：
+`vibedollar_v2/pipeline/sub_rules.py` 的检测器表 `FLAG_PATTERNS` 用的是**老名**，
+落库前一律过 `sub_rules_map.canon_code()`（**不另写映射**）；`analyze()` 的返回值仍是检测器名
+（`--stats` 的实测基线用的就是这套名字）。存量行由 `sub_rules.py --stale-codes` 反查
+（判据 = `FLAG_PATTERNS` 里 `canon_code(c) != c` 的那些，**从闭集反推、不另写名单**）
+重跑同一支 `analyze` 写回 —— **不是手工 UPDATE**。
+
 **守卫（fail-closed，写在 `tests/test_rules_leg.py`）**：
 ① 本块 `canonical_enum`/`aliases` ↔ `sub_rules_map` 常量逐字比对；
 ② 本块 `det_canonical` ↔ `merge_sub_rules.DET_CANONICAL`（唯一真源）逐字比对；
 ③ **穷举**：`{c for _,_,c,_ in sub_rules_map.PHRASE_MAP}` 必须与 `DET_CANONICAL` 的键**完全相等**
    —— 新加一个 det 而不登记 = **测试红**（逼人来归类，而不是静默长尾）；
-④ 动态真跑 `merge_sub_rules.build_structured()`：假行验证 5 类落点 + `unmapped` 空。
+④ 动态真跑 `merge_sub_rules.build_structured()`：假行验证 5 类落点 + `unmapped` 空；
+⑤ **A**：`sub_rules.FLAG_PATTERNS` 每个检测器名都必须 `canon_code()` 到闭集内（穷举，
+   新加检测器不登记 alias = 测试红）+ 真跑 `canon_flags`/`canon_evidence` +
+   **消费方源码里不得再出现旧码字面量** + `RULE_SERVICE_OFFERS` 语义不变；
+⑥ **B**：`scope` 落点（真跑 `build_structured`，`scope.text` = 规则标题原文）+ 形状
+   （`scope` 仍是 `{"text": ...}` 单键，**没有新增 structured 键**）+ **超长截断** ≤ `SCOPE_TEXT_MAX`。
+
+---
+
+### 2.5 任务A/B 落地实测（2026-09-18）—— `rule_flags` 归一 + `scope` 落库
+
+#### A. `rule_flags` / `rule_evidence` 归一到 canonical（**同一张 alias 表**）
+
+| 口径（业务机实测） | 改前 | 改后 |
+|---|---|---|
+| `rule_flags` 非空行 | 21,829 | 21,590 |
+| 旧名 token 残留（`points_to_wiki` 19,680 + `nsfw_18` 862 + `megathread` 337 + `no_selling` 73 + `survey_banned` 18） | 20,970 | **0** |
+| `read_the_faq` / `no_nsfw` / `megathread_required` / `no_soliciting` | 0 / 0 / 0 / 0 | 19,386 / 874 / 356 / 92 |
+
+- 落库走**脚本自己的写入路径**：`python -m vibedollar_v2.pipeline.sub_rules --stale-codes`
+  （选中 20,316 行 / 7.3s / `canon_off_enum=0`）。判据由 `legacy_codes()` 从闭集反推，
+  **没有手工 UPDATE**。
+- 残留反查口径 = **token 相等**（`unnest(string_to_array(rule_flags,','))` ∪
+  `jsonb_object_keys(rule_evidence)` 里等于旧名）→ **0 行**。
+  为什么不用 `LIKE '%megathread%'`：canonical 的 `megathread_required` **含**该子串
+  （字面包含口径会数出 363 行，全是新名）。
+- 行数 21,829 → 21,590：其中 277 行的文本自上次分析后已变，重跑 `analyze()` 属**重新推导**
+  （这正是 `--missing` 腿存在的理由），不是丢数据。
+- **消费方清单**（全仓扫过；旧名在 `vibedollar_v2/**` + `scripts/**` 里 0 命中）：
+  · 判定链：`vibedollar_v2/pipeline/outreach_advice.py`（`rules_view()` 读 `structured`；
+    `RULE_SERVICE_OFFERS` 比 `no_service_offers`）、`site/js/app.js:2868`（同款比较）、
+    `vibedollar_v2/mcp_server.py`（`vibe_outreach_advice` 的返回契约文档）。
+  · 生产方：`scripts/merge_sub_rules.py`（写 `structured`）、`scripts/llm_review_sub_rules.py`（闭集）。
+  · 无关读取：`scripts/ops/ops_check.py` / `inspect.py` 只数 `jsonb_exists(rules_json,'structured')`。
+  · `vibedollar_v2/v3_scheduler.py`、`vibedollar_v2/pipeline/post_store.py`（只有列定义）**0 命中**。
+  · 非生产诊断（`_tools/`，未纳 git）：`run_analyzer_sample.sh` 只按计数与 `no_selfpromo`（canonical）
+    比较；`rules_fullscan.sh` / `rules_bands_scan.sh` 只计数；`test_sub_rules.py` 用 `analyze()` 的
+    **检测器名**（本轮没改检测器名，故仍绿）。
+  · **结论**：`rule_flags` / `rule_evidence` 在判定链上**没有任何读取方**（判定只吃
+    `rules_json.structured`）—— 归一消除的是"同一个概念两套名字"这个隐患。守卫 A5 把
+    "消费方不得出现旧名字面量"变成静态不变量。
+- `RULE_SERVICE_OFFERS` 语义**未变**：`canon_code("no_service_offers") == "no_service_offers"`，
+  生产路径冒烟（`read_sub_rules` 真读库）r/DigitalArt、r/podcasts 命中数 **20**，
+  `draft_prompt` 里仍出「- **禁提供服务要约**: …」；全链路 `advise()` 真跑一条 `delivered_log`
+  返回 `ok=True` / 2,150 字任务书。
+
+#### B. `scope` 落进 `structured.scope`（第 18 个 det）
+
+| 口径（业务机实测） | 改前 | 改后 |
+|---|---|---|
+| `structured.scope` 非空行 | 498 | **14,459**（本轮新增 13,961） |
+| `scope.text` 长度 | — | min 1 / avg 33.0 / **max 200**（5 行被截断） |
+
+- 落库：`python -m scripts.merge_sub_rules --scope` —— 选中 157,808 行 / **写入 13,961** /
+  跳过无变化 143,847 / 129s。**没有新增 structured 键**（`STRUCTURED_KEYS` 不变，形状仍是
+  `{"text": <规则标题原文>}`）。
+- 抽样 3 条 `scope.text`：
+  · `r/GalaxyFold` = `Posts should be related to the Galaxy Fold line of devices, or related subject matter e.g. Fold tech`
+  · `r/MinionMasters` = `Consider keeping it private`
+  · `r/StuckOnEscalators` = `1)`
+- **消费方 prompt 前/后 diff**（用**生产同一支** `outreach_advice.rules_view` + `draft_prompt`
+  真跑 `r/GalaxyFold`，原始 unified diff）：
+
+```diff
+@@ -13,0 +14 @@
++- 话题范围: Posts should be related to the Galaxy Fold line of devices, or related subject matter e.g. Fold tech
+@@ -15 +15,0 @@
+-- 归档里没有命中我们接的这 4 类规则 —— **这只是「没命中」, 不等于「没有限制」**, 按保守写
+```
+
+  任务书总长 1,930 → 1,985 字（**+55**）；另两个样例是 **−18 / −43** 字（「没命中」那行被
+  「话题范围」替换）。**结论：撑不爆** —— 三级截断 `SCOPE_TEXT_MAX 200`（写库）≤
+  `DRAFT_RULE_EXCERPT 300`（`rules_view`）→ 提示词层再截 200；200 字的极端样例任务书仍 <2.3k 字
+  （r/bangalore 2,134 / r/playstation 2,291）。
+- ⚠️ **已知语义限制（本轮未修，需要 owner 决策）**：`det=scope` 出自
+  `sub_rules_map.PHRASE_MAP` 的**短语级**匹配，短标题（`Personal Attacks` 38 个、`Rule 1` 14 个、
+  `Rules` 12 个…）是**描述命中**才判成 scope，而落库用的是 `short_name` 原文（证据纪律：必须是
+  原文子串）→ 实测 **1,597 / 14,459（11%）** 的 `scope.text` 不在"话题范围"语域，其中 18 条
+  短于 5 字。两个可选收紧（都属**新决策**，本轮没做）：① 只在 `short_name` 自身命中 scope 短语
+  时才落；② 交 `llm_review_sub_rules` 复核后再落。
+- 消费方影响面：**只有 agent 任务书**（`outreach_advice`）。前端卡片（`site/js/app.js` 的规则卡）
+  只渲染 selfpromo 三态 / gates / gates_stated / `no_service_offers` / enforcement，**不渲染 scope**
+  （`site/js/**` 里 `r.scope` 0 命中）→ 界面上不会因为本轮多出 1.4 万条 scope 而变化。
 
 ---
 

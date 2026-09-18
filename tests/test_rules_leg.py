@@ -529,6 +529,163 @@ check("D7b no_service_offers 保留为合法 code (活消费方 outreach_advice 
       and "no_service_offers" in _RM.CANONICAL_ENUM["bans"])
 
 
+print("== A1-A6. 任务A: rule_flags / rule_evidence 归一到 canonical (同一张 alias 表) ==")
+# 背景: sub_rules.py 写 rule_flags/rule_evidence 用的是 FLAG_PATTERNS 的**检测器老名**
+#   (nsfw_18 / megathread / points_to_wiki / no_selling / survey_banned), 而 merge 写的
+#   rules_json.structured 早已 canonical —— 同一概念两套名字, 消费方按字面量比较必有一边失效。
+# 纪律: 归一只走 sub_rules_map.CANONICAL_ALIASES / can_code(), **不另写映射**。
+import pathlib as _pathlib  # noqa: E402
+import re as _re  # noqa: E402
+
+from vibedollar_v2.pipeline import sub_rules as _SR  # noqa: E402
+from vibedollar_v2.pipeline import outreach_advice as _OA  # noqa: E402
+
+_SR_SRC = _read(os.path.join(_ROOT, "vibedollar_v2", "pipeline", "sub_rules.py"))
+check("A1 写库前过 canonical: canon_flags / canon_evidence 走 sub_rules_map.canon_code",
+      "RM.canon_code" in _SR_SRC
+      and 'r = dict(r, flags=_canon, evidence=_ev)' in _SR_SRC
+      and '",".join(r["flags"])' in _SR_SRC
+      and 'json.dumps(r["evidence"]' in _SR_SRC,
+      "写库段没走归一?")
+_LEGACY = _SR.legacy_codes()
+check("A2 ★穷举 fail-closed: FLAG_PATTERNS 每个检测器名都能 canon_code 到闭集内",
+      all(_RM.canon_code(c) for c in _SR.FLAG_PATTERNS)
+      and set(_LEGACY) == {c for c in _SR.FLAG_PATTERNS if _RM.canon_code(c) != c}
+      and _LEGACY,
+      "off=%s legacy=%s" % ([c for c in _SR.FLAG_PATTERNS if not _RM.canon_code(c)], _LEGACY))
+_SR.FLAG_PATTERNS["__brand_new_det__"] = [r"never matches"]
+check("A2b ★逆测: 新加检测器不登记 alias -> 立刻进 legacy_codes (穷举腿会红, 逼人归类)",
+      "__brand_new_det__" in _SR.legacy_codes()
+      and not _RM.canon_code("__brand_new_det__"))
+del _SR.FLAG_PATTERNS["__brand_new_det__"]
+
+_cf, _cfb = _SR.canon_flags(["nsfw_18", "no_selling", "survey_banned", "no_selfpromo",
+                             "no_selling"])
+_ce, _ceb = _SR.canon_evidence({"nsfw_18": "a", "min_karma": "k10", "no_selling": "b"})
+check("A3 动态: 旧名 -> canonical (去重) / 数值键 min_karma 原样保留 / 不产第二套名字",
+      _cf == ["no_nsfw", "no_soliciting", "no_selfpromo"] and _cfb == []
+      and set(_ce) == {"no_nsfw", "min_karma", "no_soliciting"} and _ceb == []
+      and _ce["min_karma"] == "k10",
+      "flags=%s ev=%s" % (_cf, _ce))
+_r8 = _SR.analyze("No selling or advertising. NSFW 18+ content is not allowed. "
+                  "See the wiki for rules.", "submit_text")
+_c8, _b8 = _SR.canon_flags(_r8["flags"])
+check("A4 动态: 真跑 analyze() -> 落库值全是闭集内 canonical (旧名 0 残留)",
+      _b8 == [] and _c8 and all(c in _RM.CANONICAL_CODES for c in _c8)
+      and "no_soliciting" in _c8 and "no_nsfw" in _c8 and "read_the_faq" in _c8,
+      "det=%s -> canon=%s" % (_r8["flags"], _c8))
+
+
+def _consumer_blob():
+    """消费方源码 (剥掉整行注释)。定义处 excluded: 检测器表 / alias 表 / det 表。"""
+    _defs = {"vibedollar_v2/pipeline/sub_rules.py",
+             "vibedollar_v2/pipeline/sub_rules_map.py",
+             "scripts/merge_sub_rules.py"}
+    out = []
+    for _d in ("vibedollar_v2", "scripts"):
+        for _p in (_pathlib.Path(_ROOT) / _d).rglob("*.py"):
+            if "__pycache__" in str(_p):
+                continue
+            _rel = str(_p.relative_to(_ROOT)).replace("\\", "/")
+            if _rel in _defs:
+                continue
+            _txt = _p.read_text(encoding="utf-8", errors="replace")
+            out.append((_rel, chr(10).join(ln for ln in _txt.splitlines()
+                                           if not ln.lstrip().startswith("#"))))
+    return out
+
+
+_CONSUMERS = _consumer_blob()
+_hits: list = []
+for _lg in _LEGACY:
+    _rx = _re.compile(r"\b" + _re.escape(_lg) + r"\b")
+    for _rel, _txt in _CONSUMERS:
+        if _rx.search(_txt):
+            _hits.append("%s:%s" % (_rel, _lg))
+check("A5 ★消费方不再按旧码字面量比较 (vibedollar_v2 + scripts 全扫; 定义处除外)",
+      not _hits, "命中: %s" % _hits[:6])
+
+_RV_L1 = {"known": True, "comment_removal_rate": 0.01, "link_flair_enabled": False,
+          "restrict_commenting": False, "restrict_posting": False}
+_LEAD = {"subreddit": "x", "title": "t", "body": "b", "comment_id": "", "kw": "k"}
+
+
+def _rj(bans, scope=None):
+    return {"fetched_at": "2026-09-18 00:00:00",
+            "rules_url": "https://www.reddit.com/r/x/about/rules/",
+            "raw": [{"short_name": "No Service Offers", "description": "offering services"}],
+            "structured": {"bans": bans, "topic_bans": [], "process": [], "gates": {},
+                           "gates_stated": [], "notes": [], "scope": scope}}
+
+
+_SO = {"code": "no_service_offers", "applies_to": "comment", "enforcement": "ban",
+       "policy": "banned", "evidence": "No Service Offers"}
+_SP = {"code": "no_selfpromo", "applies_to": "both", "enforcement": "unknown",
+       "policy": "banned", "evidence": "No Self Promotion"}
+_rv_so = _OA.rules_view(_rj([dict(_SP), dict(_SO)]))
+_p_so = _OA.draft_prompt(_LEAD, _RV_L1, "careful", [], _rv_so)
+check("A6 RULE_SERVICE_OFFERS 语义**不变**: canonical code 仍出提示 + 进 bans/enforcement",
+      _OA.RULE_SERVICE_OFFERS == "no_service_offers"
+      and [b["code"] for b in _rv_so["bans"]] == ["no_selfpromo", "no_service_offers"]
+      and "禁提供服务要约" in _p_so and "no_service_offers" in _p_so
+      and {"code": "no_service_offers", "enforcement": "ban"} in _rv_so["enforcement_notes"],
+      "bans=%s" % [b["code"] for b in _rv_so["bans"]])
+_rv_old = _OA.rules_view(_rj([dict(_SP), {"code": "no_selling", "applies_to": "comment", "policy": "banned", "evidence": "No Selling"}]))
+_p_old = _OA.draft_prompt(_LEAD, _RV_L1, "careful", [], _rv_old)
+check("A6b ★逆测: 旧名 no_selling 写进 structured.bans **不**命中 (消费方只认 canonical)",
+      [b["code"] for b in _rv_old["bans"]] == ["no_selfpromo"]
+      and "禁提供服务要约" not in _p_old)
+
+print("== B1-B6. 任务B: 第 18 个 det scope 落进 structured ==")
+check("B1 文档 det_canonical 的 scope = ['scope','scope'] (不再是 skip), 且与代码一致",
+      (CB.get("det_canonical") or {}).get("scope") == ["scope", "scope"]
+      and _MRG.DET_CANONICAL["scope"] == ("scope", "scope"))
+check("B1b scope 是闭集内 code 且属 notes 组 (表格落点纪律)",
+      "scope" in _RM.CANONICAL_CODES and _RM.CODE_GROUP["scope"] == "notes")
+_S9: dict = {}
+_ST9, _ = _MRG.build_structured(
+    [{"short_name": "Stay on topic", "description": "posts must be related to the sub"},
+     {"short_name": "Relevance", "description": "keep posts on-topic"},
+     {"short_name": "No Self Promotion", "description": "no spam"}], "", "", {}, _S9)
+check("B2 动态: det=scope -> structured.scope.text = 规则标题原文 (第一条, 不叠加)",
+      _ST9["scope"] == {"text": "Stay on topic"}
+      and _ST9["by"].get("scope") == "rules_api" and _S9.get("scope_text_set") == 1,
+      "scope=%s by=%s" % (_ST9["scope"], _ST9.get("by")))
+check("B2b scope 不混进 bans/topic_bans/process/notes (它是'允许什么', 不是约束)",
+      [b["code"] for b in _ST9["bans"]] == ["no_selfpromo"] and _ST9["topic_bans"] == []
+      and _ST9["process"] == [] and _ST9["notes"] == [] and _ST9["unmapped"] == [])
+check("B2c 形状: scope 仍是 {'text': ...} 单键; structured 键集合 == STRUCTURED_KEYS (无新键)",
+      set(_ST9["scope"]) == {"text"} and set(_ST9) == set(_MRG.STRUCTURED_KEYS)
+      and len(_ST9) == len(_MRG.STRUCTURED_KEYS))
+_LONG = "Stay on topic " * 40
+_S10: dict = {}
+_ST10, _ = _MRG.build_structured([{"short_name": _LONG, "description": "stay on topic"}],
+                                 "", "", {}, _S10)
+check("B3 ★超长截断: 版规标题 > 上限 -> scope.text 截到 SCOPE_TEXT_MAX, 全文不进库",
+      len(_LONG) > _MRG.SCOPE_TEXT_MAX
+      and len(_ST10["scope"]["text"]) == _MRG.SCOPE_TEXT_MAX
+      and _MRG.SCOPE_TEXT_MAX <= _OA.DRAFT_RULE_EXCERPT,
+      "len=%s max=%s" % (len(_ST10["scope"]["text"]), _MRG.SCOPE_TEXT_MAX))
+_rj_b = _rj([dict(_SP)], None)
+_rj_a = _rj([dict(_SP)], {"text": _ST9["scope"]["text"]})
+_rj_a2 = _rj([dict(_SP)], {"text": _ST10["scope"]["text"]})
+_p_b = _OA.draft_prompt(_LEAD, _RV_L1, "careful", [], _OA.rules_view(_rj_b))
+_p_a = _OA.draft_prompt(_LEAD, _RV_L1, "careful", [], _OA.rules_view(_rj_a))
+_p_a2 = _OA.draft_prompt(_LEAD, _RV_L1, "careful", [], _OA.rules_view(_rj_a2))
+_diff = [ln for ln in _p_a.splitlines() if ln not in _p_b.splitlines()]
+check("B4 ★消费方真跑 (outreach_advice.draft_prompt) 前后 diff = 恰多一行「- 话题范围: …」",
+      len(_diff) == 1 and _diff[0].startswith("- 话题范围: ")
+      and "Stay on topic" in _diff[0],
+      "diff=%s" % (_diff,))
+check("B5 ★截断在**提示词层**也生效: 200 字 scope 的增量 < 400 字 (不撑爆任务书)",
+      0 < len(_p_a2) - len(_p_b) < 400
+      and "- 话题范围: " in _p_a2 and len(_p_a2) < len(_p_b) + 400,
+      "增量=%d" % (len(_p_a2) - len(_p_b)))
+check("B6 rules_view 是消费侧第二道截断 (DRAFT_RULE_EXCERPT), 两道口径一致",
+      len(_OA.rules_view(_rj([], {"text": "x" * 1000}))["scope"]["text"])
+      == _OA.DRAFT_RULE_EXCERPT
+      and _MRG.SCOPE_TEXT_MAX <= _OA.DRAFT_RULE_EXCERPT)
+
 print()
 print("=== %d/%d PASS ===" % (PASSED, PASSED + FAILED))
 print("PASSED=%d FAILED=%d SKIPPED=%d" % (PASSED, FAILED, SKIPPED))

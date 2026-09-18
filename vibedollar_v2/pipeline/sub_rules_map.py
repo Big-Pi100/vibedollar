@@ -89,6 +89,24 @@ CANONICAL_ALIASES: dict[str, str] = {
     "reddit_wide": "sitewide",
     "no_politics": "politics",
     "no_selling": "no_soliciting",
+    # ── 2026-09-18 任务A: 另一支**老检测器** (sub_rules.FLAG_PATTERNS) 的历史 code ──
+    # 为什么必须并入同一张表: sub_rules.py 写的 rule_flags / rule_evidence 用的是
+    #   FLAG_PATTERNS 的**老名** (nsfw_18 / megathread / points_to_wiki / survey_banned),
+    #   而 merge_sub_rules 写的 rules_json.structured 早已按 canonical 归一 ——
+    #   同一个库、同一个概念两套名字 = 消费方按字面量比较必然有一边静默失效。
+    #   **不另写一份映射**: 归一一律走本表 + can_code()。
+    #   · 纯改名 (与上面同族): nsfw_18 是 no_nsfw_content 更早的名字(同一个意思);
+    #     megathread 是 megathread_required 更早的名字(FLAG_PATTERNS 里含 sticky/pinned,
+    #     与 PHRASE_MAP 的 megathread|sticky|pinned 同源)。
+    #   · **落点决策** (不是纯改名, 就近落 canonical; 两条都不产判定):
+    #     points_to_wiki「规则在 wiki/自己去看」→ notes 的 read_the_faq
+    #       (同属"记录但不产判定"; 实测 19,680 条 = rule_flags 的绝大多数, 不能丢也不能自造 code);
+    #     survey_banned「禁征集问卷/调研」→ bans 的 no_soliciting
+    #       (与 no_selling / no_soliciting / no_service_offers 的"求/卖/揽活"同族)。
+    "nsfw_18": "no_nsfw",
+    "megathread": "megathread_required",
+    "points_to_wiki": "read_the_faq",
+    "survey_banned": "no_soliciting",
 }
 CANONICAL_CODES = frozenset(c for _cs in CANONICAL_ENUM.values() for c in _cs)
 CODE_GROUP: dict[str, str] = {c: g for g, cs in CANONICAL_ENUM.items() for c in cs}

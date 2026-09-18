@@ -23,12 +23,26 @@
   ※ 探索期曾报 no_selling 4 / 账号类 3(混合正则) —— 那版更松, 会把"要求披露所售产品"、
     "negative karma 审核策略"、"已被 no_selfpromo 覆盖的 selling"都算进来。
     精确口径见 docs/sub-catalog-rules-backfill-plan-20260914.md §13.4.1。
+
+**落库码 = canonical (2026-09-18 任务A)**: `analyze()` 的返回值仍是**检测器名**(上表那套 ——
+改正则要复现的基线用的也是这套名字); 但**写进 `rule_flags` / `rule_evidence` 之前一律过
+`sub_rules_map.canon_code()`**(同一张 alias 表, **不另写映射**) —— 否则同一个库里
+`rules_json.structured` 用 canonical、这两列用老名, 消费方按字面量比较必有一边静默失效。
+越界(闭集外)不写脏码: 丢弃 + 计数(`canon_off_enum`); `tests/test_rules_leg.py` 的穷举腿
+保证"FLAG_PATTERNS 的每个检测器都能归一到闭集内", 新加检测器不登记 alias = 测试红。
+
+**`--stale-codes` (2026-09-18 一次性归一)**: `--missing` 只选"没分析过 / 文本比分析新"的行,
+  所以**存量**行里的老名不会被它重写。本模式按 `legacy_codes()`(= FLAG_PATTERNS 里
+  `canon_code(c) != c` 的那些, **从闭集反推、不另写名单**)**反查存量行并重跑同一支 `analyze`**
+  —— 走的就是本模块自己的写入路径(同一条 UPDATE), 不是手工 UPDATE。
 """
 from __future__ import annotations
 
 import json
 import re
 import time
+
+from vibedollar_v2.pipeline import sub_rules_map as RM
 
 # ── 信号表 (正则经真实语料校准; 见模块头"实测基线") ─────────────────────────
 FLAG_PATTERNS: dict[str, list[str]] = {
@@ -51,6 +65,66 @@ FLAG_PATTERNS: dict[str, list[str]] = {
 }
 # 简介兜底只允许产出这一个信号(它常常是"规则在 wiki, 自己去看")
 WEAK_SOURCE_FLAGS = {"points_to_wiki"}
+
+# ══ canonical 归一 (2026-09-18 任务A: rule_flags / rule_evidence 与 structured 同码) ══
+# 真源 = sub_rules_map.CANONICAL_ALIASES / can_code() —— 本模块**不另写一份映射**。
+# 为什么: 本模块写的是**检测器老名**(nsfw_18 / megathread / points_to_wiki / no_selling),
+#   而 merge_sub_rules 写的 rules_json.structured 已是 canonical; 同一个概念两套名字时,
+#   消费方按字面量比较必然有一边静默失效。归一放在**写入边界**, 检测器名不动
+#   (--stats 的实测基线、_tools/test_sub_rules.py 用的都是检测器名)。
+# evidence 里除下面三个**数值键**外全是 code, 一律过 can_code。
+NUMERIC_EVIDENCE_KEYS = ("min_account_age_days", "min_karma", "selfpromo_ratio_pct")
+
+
+def legacy_codes() -> list[str]:
+    """FLAG_PATTERNS 里**已经不是 canonical** 的检测器名 (落库前必须归一的那批)。
+
+    单一真源: FLAG_PATTERNS (检测器) × sub_rules_map.canon_code (闭集 + alias) ——
+    **不另写名单**。新加一个检测器而忘了登记 alias, 它自动出现在这里, 由
+    tests/test_rules_leg.py 的穷举腿直接判红 (fail-closed, 逼人来归类)。
+    """
+    return sorted(c for c in FLAG_PATTERNS if RM.canon_code(c) != c)
+
+
+def canon_flags(flags) -> tuple[list[str], list[str]]:
+    """检测器 flags -> (canonical codes, 越界名)。越界**不写脏码**, 由调用方计数。"""
+    out: list[str] = []
+    bad: list[str] = []
+    for c in flags or []:
+        k = RM.canon_code(c)
+        if not k:
+            bad.append(c)
+        elif k not in out:
+            out.append(k)      # 两个检测器可能落到同一个 canonical (no_selling -> no_soliciting)
+    return out, bad
+
+
+def canon_evidence(ev: dict) -> tuple[dict, list[str]]:
+    """evidence 的键同码归一; 数值键(min_* / selfpromo_ratio_pct)原样保留。"""
+    out: dict = {}
+    bad: list[str] = []
+    for k, v in (ev or {}).items():
+        if k in NUMERIC_EVIDENCE_KEYS:
+            out[k] = v
+            continue
+        ck = RM.canon_code(k)
+        if not ck:
+            bad.append(k)
+            continue
+        out.setdefault(ck, v)  # 归一后撞键: 先到的检测器胜 (与 flags 去重口径一致)
+    return out, bad
+
+
+def _legacy_predicate() -> str:
+    """存量行反查谓词: rule_flags 命中旧名, 或 rule_evidence 的键是旧名。
+
+    ⚠️ 经 PgConn (SQLite 到 PG 的桥) 执行, 遵守 db.py:178 的约定: 谓词里
+    **不放问号占位符、不放百分号**(会被桥当占位符/格式化符处理)。
+    """
+    pat = "|".join(re.escape(c) for c in legacy_codes())
+    q = chr(34)
+    return ("(COALESCE(rule_flags,'') ~ '(^|,)(" + pat + ")(,|$)') "
+            "OR (COALESCE(rule_evidence,'') ~ '" + q + "(" + pat + ")" + q + "')")
 
 # 账号时长: 单一正则太脆 (实测 "account MUST be **over** 30 days old" —— "must be" 与
 # "over" 是两段词, 一个 alternation 接不上)。改成**两段式**: 先在 account 附近找
@@ -191,18 +265,22 @@ def analyze(text: str, source: str = "submit_text") -> dict:
 
 # ── 扫描 sub_catalog: 分析 + 回写 ────────────────────────────────────────────
 
-def analyze_all(limit: int = 0, dry: bool = False, only_missing: bool = False) -> dict:
+def analyze_all(limit: int = 0, dry: bool = False, only_missing: bool = False,
+               only_stale: bool = False) -> dict:
     """扫描 sub_catalog 的 submit_text/description → 结构化字段回写。
 
     only_missing=True: 只处理"没分析过"或"**文本比分析更新**"的行 —— 后者是关键:
     全量重扫是分批落文本的, 若只判 `rules_analyzed_at IS NULL`, 先到的空行会被标记成
     已分析, 之后真规则落库就再也不会被分析(2026-09-14 实测踩到)。
+    only_stale=True: 只处理 `rule_flags` / `rule_evidence` 里**还留着旧 code** 的行 ——
+    存量归一用 (判据由 legacy_codes() 从闭集反推, 不另写名单)。
     """
     from vibedollar_v2.pipeline import post_store
     c = post_store._conn()
     stats = {"scanned": 0, "with_submit_text": 0, "with_desc_only": 0, "no_text": 0,
              "flagged": 0, "min_account_age_days": 0, "min_karma": 0,
-             "selfpromo_ratio_pct": 0, "samples": []}
+             "selfpromo_ratio_pct": 0, "samples": [], "canon_renamed": 0,
+             "canon_off_enum": 0, "canon_off_enum_kinds": {}}
     try:
         sql = ("SELECT display_name, COALESCE(submit_text,''), "
                "COALESCE(description,''), COALESCE(public_description,'') FROM sub_catalog ")
@@ -210,6 +288,8 @@ def analyze_all(limit: int = 0, dry: bool = False, only_missing: bool = False) -
             sql += ("WHERE rules_analyzed_at IS NULL "
                     "OR COALESCE(rules_fetched_at, TIMESTAMP '1970-01-01') "
                     "   > rules_analyzed_at ")
+        elif only_stale:
+            sql += "WHERE " + _legacy_predicate() + " "
         sql += "ORDER BY subscribers DESC"
         if limit:
             sql += " LIMIT %d" % int(limit)
@@ -228,6 +308,16 @@ def analyze_all(limit: int = 0, dry: bool = False, only_missing: bool = False) -
             else:
                 stats["no_text"] += 1
                 r = analyze("", "none")
+            # ── 落库前唯一一次 canonical 归一 (检测器名只活在内存里) ──
+            _det_flags = list(r["flags"])
+            _canon, _bad = canon_flags(_det_flags)
+            _ev, _evbad = canon_evidence(r["evidence"])
+            for _b in _bad + _evbad:
+                stats["canon_off_enum"] += 1
+                stats["canon_off_enum_kinds"][_b] = stats["canon_off_enum_kinds"].get(_b, 0) + 1
+            if _canon != _det_flags or _ev != r["evidence"]:
+                stats["canon_renamed"] += 1
+            r = dict(r, flags=_canon, evidence=_ev)
             if r["flags"]:
                 stats["flagged"] += 1
             for k in ("min_account_age_days", "min_karma", "selfpromo_ratio_pct"):
@@ -293,13 +383,20 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="sub 规则结构化分析 (确定性, 零 LLM)")
     ap.add_argument("--all", action="store_true", help="扫描 sub_catalog 并回写结构化字段")
     ap.add_argument("--missing", action="store_true", help="只处理未分析过的行")
+    ap.add_argument("--stale-codes", action="store_true",
+                    help="只处理 rule_flags/rule_evidence 里还留着旧 code 的行 (存量 canonical 归一)")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--dry", action="store_true")
-    ap.add_argument("--text", default="", help="只对给定文本试跑 (调试)")
+    ap.add_argument("--text", default="", help="只对给定文本试跑 (调试; 同时打印检测器名与 canonical)")
     ap.add_argument("--stats", action="store_true", help="复现实测命中率基线")
     a = ap.parse_args()
     if a.text:
-        print(json.dumps(analyze(a.text, "submit_text"), ensure_ascii=False, indent=1))
+        _r = analyze(a.text, "submit_text")
+        _c, _bad = canon_flags(_r["flags"])
+        _e, _ebad = canon_evidence(_r["evidence"])
+        print("检测器 flags : %s" % _r["flags"])
+        print("canonical    : %s%s" % (_c, ("  [越界 %s]" % (_bad + _ebad)) if (_bad or _ebad) else ""))
+        print(json.dumps(dict(_r, flags=_c, evidence=_e), ensure_ascii=False, indent=1))
         return 0
     if a.stats:
         s = stats_baseline()
@@ -307,8 +404,10 @@ def main() -> int:
         for k, v in s["hits"].items():
             print("  %-24s %d" % (k, v))
         return 0
-    if a.all or a.missing:
-        st = analyze_all(limit=a.limit, dry=a.dry, only_missing=a.missing)
+    if a.all or a.missing or a.stale_codes:
+        st = analyze_all(limit=a.limit, dry=a.dry, only_missing=a.missing,
+                         only_stale=a.stale_codes)
+        print("legacy_codes (从闭集反推) = %s" % legacy_codes())
         print(json.dumps(st, ensure_ascii=False, indent=1))
         return 0
     ap.print_help()

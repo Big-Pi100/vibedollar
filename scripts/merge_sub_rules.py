@@ -19,10 +19,17 @@ v1.2（2026-09-18 owner 批准的**改码表**）—— 未映射长尾收敛：
     变成 code 正是长尾的根因。
   · LLM code 也过 canonical 闭集（sub_rules_map.canon_code）：越界 → 计数 + 落 disagreements，
     并**回落到 det 映射**（不静默丢数据）。
+v1.3（2026-09-18 任务B）—— 第 18 个 det scope **落进 structured.scope**：
+  · DET_CANONICAL["scope"] 由 ("skip","scope") 改成 ("scope","scope")；落点 = scope.text
+    （原文标题, 截 SCOPE_TEXT_MAX=200）。**不新增 structured 键**（scope 键早已存在）。
+  · 落法 = --scope 一次性补写: 只选 structured.scope 仍为空的行, 且**只在真算出 scope 时才
+    写库**（否则 15 万行无效 UPDATE）。判据与形状见 docs 冻结文档 §2.4/§2.5。
 用法（业务机）：
-    /opt/vibedollar/venv/bin/python -m scripts.merge_sub_rules [--dry] [--only-new|--unmapped]
+    /opt/vibedollar/venv/bin/python -m scripts.merge_sub_rules [--dry]
+        [--only-new|--unmapped|--scope]
       · --only-new : 只处理没有 structured 的行（接力阶段6 配对腿每循环跑这个）
       · --unmapped : 只处理 structured.unmapped 非空的行（2026-09-18 一次性收敛用）
+      · --scope    : 只处理 structured.scope 仍为空的行（2026-09-18 任务B 一次性落 scope）
 """
 from __future__ import annotations
 
@@ -86,13 +93,21 @@ DET_CANONICAL = {
     "approval_required": ("process", "approval_required"),      # 1,120
     "no_dm": ("bans", "no_dm"),                          # 1,006
     "no_piracy": ("topic_bans", "no_piracy"),            # 805
-    # 第 18 个 det（表里只有 17 个：scope 从来进不了 unmapped —— 老实现显式排除了它）。
-    # **不改它的行为**: 老实现 = 「det=scope 且 LLM 没给 code」→ 什么都不写。落 scope.text
-    # 会给几千个 sub 新填话题范围 -> 活消费方 outreach_advice 的 prompt 多一行, 属另一个
-    # 决策。这里只把它**记账**（scope_not_placed 计数）, 不再静默。要落就改成 ("scope", "scope")。
-    "scope": ("skip", "scope"),
+    # 第 18 个 det —— **2026-09-18 任务B: owner 决定落**（原来是 ("skip","scope"), 只记账）。
+    # 实测: det=scope 的规则 15,596 条 / 14,306 个 sub（其中 498 个已由 LLM 落过 scope）。
+    # 落点 = structured.scope = {"text": <原文标题, 落库前截到 SCOPE_TEXT_MAX 字>} ——
+    #   形状沿用冻结文档 §2.0（scope 键早已存在, 本轮**没有新增键**）, 与 LLM 给的
+    #   code=scope 走**同一条分支**（code == "scope" -> scope_text）。
+    # 消费方影响实测: outreach_advice 的 agent 任务书多一行「- 话题范围: …」, 单行 ≤200 字。
+    "scope": ("scope", "scope"),
 }
 GATE_MAP = {"gate_account_age": "min_account_age_days", "gate_karma": "min_karma"}
+# scope.text 的**落库截断上限**（2026-09-18 任务B）。为什么必须截: det=scope 落进来的是
+#   社区规则**标题原文**（69,690 种自由文本, 实测最长几百字）, 而这一行会进消费方
+#   outreach_advice 的 agent 任务书 —— 不截断等于让版规标题把 few-shot 挤掉。
+#   三级一致: 本处 200（写库）≤ outreach_advice.DRAFT_RULE_EXCERPT 300（rules_view）,
+#   提示词再截 200（_add_rules_brief）。守卫见 tests/test_rules_leg.py B4。
+SCOPE_TEXT_MAX = 200
 
 
 def build_structured(raw: list, cat_submit: str, cat_desc: str, llm_lookup: dict,
@@ -179,7 +194,12 @@ def build_structured(raw: list, cat_submit: str, cat_desc: str, llm_lookup: dict
         by[code] = "llm" if via_llm else "rules_api"
         grp = RM.CODE_GROUP.get(code)
         if code == "scope":
-            scope_text = scope_text or ev[:200]
+            # 2026-09-18 任务B: det=scope 与 LLM 的 code=scope 落**同一条**分支。
+            # 一个 sub 有多条 scope 规则时只留**第一条**(不叠加); 截到 SCOPE_TEXT_MAX,
+            # 防版规标题(自由文本)把消费方的 agent 任务书撑爆。
+            if not scope_text:
+                scope_text = ev[:SCOPE_TEXT_MAX]
+                _bump("scope_text_set")
             continue
         if grp == "bans":
             item["policy"] = policy
@@ -282,8 +302,11 @@ def main() -> int:
                      help="only rows missing structured (relay stage-6 pairing leg)")
     _ap.add_argument("--unmapped", action="store_true",
                      help="only rows whose structured.unmapped is non-empty (one-shot tail convergence)")
+    _ap.add_argument("--scope", action="store_true",
+                     help="only rows whose structured.scope is still null (one-shot scope placement)")
     A = _ap.parse_args()
     dry, only_new, only_unmapped = bool(A.dry), bool(A.only_new), bool(A.unmapped)
+    only_scope = bool(A.scope)
     from vibedollar_v2.pipeline import metrics as M    # 延迟到 main: 让本模块可被测试 import
     c = M._conn()
     try:
@@ -297,13 +320,20 @@ def main() -> int:
             _where += (" AND jsonb_exists(rules_json, 'structured')"
                        " AND jsonb_array_length(coalesce(rules_json->'structured'->'unmapped',");
             _where += " '[]'::jsonb)) > 0"
+        elif only_scope:
+            # 2026-09-18 任务B: scope 还空着的行。JSON null 与"键不存在"都要算空 ——
+            #   jsonb -> 'scope' 对不存在的键给 SQL NULL, 对 JSON null 给 jsonb 'null'。
+            _where += (" AND jsonb_exists(rules_json, 'structured')"
+                       " AND (rules_json->'structured'->'scope' IS NULL"
+                       " OR rules_json->'structured'->'scope' = 'null'::jsonb)")
         # ⚠️ 2026-09-18 实测修复 (性能, 不是语义): 回写必须按 **主键 id** 定位。
         #   原来按 lower(display_name)=? → 该表达式**没有函数索引** → 每行 UPDATE 一次
         #   **全表 Seq Scan**: EXPLAIN 实测 179ms/行 (Rows Removed by Filter: 158,007)
         #   → 合并腿只有 **7 行/秒**。改成 WHERE id=? = Index Scan (sub_catalog_pkey)。
         subs = c.execute("SELECT id, display_name, rules_json, COALESCE(submit_text,''), "
                          "COALESCE(description,'') FROM sub_catalog " + _where).fetchall()
-        _mode = " (--only-new)" if only_new else (" (--unmapped)" if only_unmapped else "")
+        _mode = (" (--only-new)" if only_new else (" (--unmapped)" if only_unmapped
+                 else (" (--scope)" if only_scope else "")))
         print("结构化合并: 选中 %d 行%s" % (len(subs), _mode))
         # 一次读全表 LLM 复核结果 → 按 sub 分组（逐 sub 过滤 8,490 行 × 15.8 万会 O(n²) 卡死）
         llm_by_sub: dict = {}
@@ -316,6 +346,7 @@ def main() -> int:
         code_subs: Counter = Counter()
         stats: dict = {}
         written = 0
+        _skipped_unchanged = 0
         _t0 = time.time()      # P4-⑤: 进度输出的基准时刻
         for _sid, nm, rj, cat_submit, cat_desc in subs:
             d = rj if isinstance(rj, dict) else json.loads(rj)
@@ -323,6 +354,13 @@ def main() -> int:
             structured, _cs = build_structured(raw, cat_submit, cat_desc,
                                                llm_by_sub.get(nm) or {}, stats)
             code_subs.update(_cs)
+            if only_scope and not (structured.get("scope")
+                                   or (d.get("structured") or {}).get("scope")):
+                # 2026-09-18 任务B: --scope 是**一次性补写** —— 没算出 scope 的行不写。
+                #   否则 15 万行无效 UPDATE(rules_json 整块重写 + rules_analyzed_at 推到现在),
+                #   而这 15 万行本来就没有 scope 可落。只有真变化才落库。
+                _skipped_unchanged += 1
+                continue
             d["structured"] = structured
             if not dry:
                 c.execute("UPDATE sub_catalog SET rules_json=?::jsonb, rules_analyzed_at=now() "
@@ -343,7 +381,9 @@ def main() -> int:
                           flush=True)
         if not dry:
             c.commit()
-        print("合并 sub = %d (写入 %d)" % (len(subs), written))
+        print("合并 sub = %d (写入 %d%s)"
+              % (len(subs), written,
+                 (", 跳过无变化 %d" % _skipped_unchanged) if only_scope else ""))
         print("")
         print("=== 未映射长尾收敛 (2026-09-18 改码表; 原始计数, 未截断) ===")
         print("  规则条数合计            %d" % stats.get("rules", 0))
@@ -356,8 +396,12 @@ def main() -> int:
         print("  LLM code 越界(闭集外)   %d %s"
               % (stats.get("llm_code_off_enum", 0),
                  dict(stats.get("llm_off_enum_codes") or {})))
-        print("  det=scope 未落(旧行为)  %d" % stats.get("scope_not_placed", 0))
+        print("  det=scope 落 scope.text %d (任务B; 每个 sub 只留第一条, 截 %d 字)"
+              % (stats.get("scope_text_set", 0), SCOPE_TEXT_MAX))
+        print("  det=scope 仍未落(防线)  %d (改码表之后不可能 > 0)" % stats.get("scope_not_placed", 0))
         print("  det 也认不出(旧行为不落) %d" % stats.get("det_none_not_placed", 0))
+        if only_scope:
+            print("  --scope 没算出 scope, 跳过不写 %d" % _skipped_unchanged)
         print("")
         print("=== 精口径分布表（per-code 的规则条数；canonical 闭集）===")
         for k, v in code_subs.most_common(22):

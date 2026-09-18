@@ -3616,6 +3616,9 @@ def vibe_outreach_advice(
                                missing / url / fetched_at / bans[] / selfpromo_policy /
                                gates{gate_account_age,gate_karma} / gates_stated[] /
                                gate_evidence{} / enforcement_notes[] / scope
+                               (话题范围; 2026-09-18 起 det=scope 的版规标题**也落这里**
+                                = {"text": ...}, 写库截 200 字 —— 只作提示、**不产判定**,
+                                进任务书时是单独一行「- 话题范围: …」)
                                ⚠️ 三条纪律: ① available=false = **未知**, 界面必须显示
                                「未知 + 规则页链接」, **绝不能显示「无限制」**; ② 规则是**快照**
                                (r/SaaS 归档 7 条 vs 当前 11 条) → 一律带 fetched_at + 链接;
