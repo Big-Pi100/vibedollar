@@ -916,3 +916,5 @@ unified diff 行数 : 0
 - **修正后**：该时间戳语义归**分析腿独占**（合并腿不再写）；判据看 **`analyzed_raw_hash`（内容指纹）**，`missing_reason()` = `no_analysis → hash_null → hash_mismatch（自愈主判据）→ text_stale（兜底）`。
 - 存量已保守回填 **153,376** 行（判据 `merged_at>=rules_fetched_at ∧ rules_analysis_source<>''`），留 NULL 5,093 行由分析腿自愈；一次性跑完后覆盖率 **100.00%**（158,469/158,469），独立复算「指纹 ≠ 当前 raw」= 0，`--missing --dry` 幂等（pending 0）。
 - ⚠️ 因此**以后不要再引用历史报告里的「analyzed=100% / pending_analysis=0」**作为"已分析"的证据 —— 那个数字当时被假已分析抬高过。
+
+- 评论时间口径（零行 = 上游缺陷、兜底即正确、不再追补）见 `docs/core/02-data-model.md`「评论时间口径」一节（2026-09-18 定稿）。

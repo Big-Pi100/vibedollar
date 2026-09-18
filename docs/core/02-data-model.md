@@ -284,3 +284,14 @@ FTS 条件从 `matched_at=''` 换成 `fetched_at >= 水位`；每轮用**本轮�
 | 5 | `matched_at` 全局水位（先到先得） | 跨产品争用真实但量级小：**570** 条已损失 + **1,769** 条正在被抢（§4 实测校正；旧口径「14.8 万」是**错误归因**）。改动=管线语义变更，**待 owner 决策** |
 | 6 | ~~`source_health` / `scored_posts` 无保留~~ | **已部分解决**：`source_health` 2026-09-15 加保留窗、**2026-09-17 收到 7 天**（实测 100 万行 → 8.2 万行）；`scored_posts` **刻意不设 TTL**（去重账本，删了会重复投递） |
 | 7 | ~~国内支付机（111.230.197.4）无系统级巡检~~ | **已解决（2026-09-15）**：探针 `scripts/ops/domestic_check.py` 跑在国内机本机；**运维机既有每小时链**拉取并渲染进报告 + 并入异常汇总（随邮件发出）。认证用运维机本地专用密钥，未搬个人 key —— 详见 `docs/core/06-ops-runbook.md` |
+
+## 评论时间口径（2026-09-18 定稿，实测结案）
+
+**结论：`comment_store.created_utc = 0` 是上游缺陷的固有存量，不是我们的缺口；读路径兜底是唯一正确语义。**
+
+1. **存量与走势**：零行 **28,936 / 1,442,219 = 2.01%**（同日 6.6% → 2.81% → 2.01%，比例随总量增长持续走低）；零行集中在 `roverpetsitting`(2,869) / `productivity`(1,986) / `petsitting`(1,777) / `saas`(1,736) / `opendogtraining`(1,055) / `smallbusiness`(955) 等 317 个 sub。
+2. **决定性实验（靶向重拉，走真实代码路径）**：对 `opendogtraining` 调 `post_store.pull_comments_sub`（其内部 `upsert_comments` —— 被动回填写在该分支）→ `fetched=98, new=4`，**`zero` 1,055 → 1,055（delta 0）**。若这些时间只是"我们写库时丢了"，重遇到即应补上；实测补不上 → **上游 arctic-shift 对这些评论不返回 `created_utc`**。
+3. **读路径兜底（已生效，唯一真源）**：`post_store.comment_ts_expr = COALESCE(NULLIF(created_utc,0), epoch(fetched_at))`；唯一功能读腿 `scripts/shallow_pool_sweep.plan().oldest_utc`。**水位与保留窗刻意不兜底**：评论水位用 `MAX(fetched_at)`（语义 = 我们上次何时到达）、`cleanup_comments` 保留窗建在 `fetched_at` 上。守卫 `tests/test_comment_ts_fallback.py`（含可判伪名单 G1/G6）。
+4. **口径（免再追）**：这类行 **不追、不补、不再人工采样**；原先的「48h 回填判据」**作废**（它隐含"这些行会被很快重访"，实际只有 P2 深轮转会重访，而**重访也不会让上游长出该字段**）。**P2 轮转的价值在评论覆盖广度，与"补时间"是两件事，分开看。**
+
+**同批已定稿的相邻口径**（详见 `docs/sub-rules-schema-v1-20260914.md` §2.11）：`submit_text` 上游本来没有 → 不补；`analyzed_at` 非空 ≠ 已分析（判据看 `analyzed_raw_hash`）；`content_form` 缺键一律视为空。
