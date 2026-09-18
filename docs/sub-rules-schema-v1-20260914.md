@@ -602,3 +602,21 @@ outreach 写法，§3.1 称其"小众但真实"）；并进 `no_soliciting` 会�
 1. **本冻结版是否照此实施**（含三态 `policy`、`applies_to`、`enforcement` 三个新维度）？
 2. `enforcement`（ban/remove/mod_review）**是否纳入首版**？它抽取难度较高（要从 description 判断后果），但**对"该不该去"的决策价值最高**。
 3. LLM 范围：只处理 `description`（≈10⁶ 字符），还是也复核 `short_name→code` 的映射？
+
+## 2.8 口径定稿（2026-09-18，owner 已批）—— 三条决策与不变量
+
+### ① 不立新码的两族：AI 内容 / 自动化
+- **决策**：`no_ai_content` / `no_ai_generated_content`（39 条 / 39 sub）与 `no_bots` / `no_automated_engagement`（14 条 / 14 sub）**不立 canonical 码**。
+- **理由（可判伪）**：§2.7 的门槛是「闭集无等价概念 **且** ≥50 条规则 **且** ≥20 个 sub **且** owner 批准」。实测提案分布 167 → 39 → 14 → 11…，**39 之后断崖**：门槛 50 恰好且仅能放进 `content_type_restricted`(167/152)。为 39 条破门槛 = 把已收敛的长尾重新打开。
+- **现在怎么处理**：这两族只在 `PROPOSAL_CANON` 里**收敛提案名**（不立码），落 `structured.proposed` 供人看；命中涨到门槛时再走同一条流程（§2.7）。
+
+### ② `content_type_restricted` 归 `process` 组
+- **决策**：canonical 组 = `process`（不是 bans / topic_bans）。
+- **理由**：它约束的是「**帖子可以是什么形式**」（static / image / video / gif / screenshot / album / link post…），与同在 `process` 的 `title_format_required`、`flair_required`、`megathread_required`、`approval_required` 同族；bans 是"禁止某类内容"，topic_bans 是"禁止某话题"，语义不同。
+- **配套证据门**：`sub_rules_map.ctr_evidence_ok()`（llm_review 与 merge **同一支**）—— 拿不出形式词就不落码，实测落码 386 条规则。
+
+### ③ 不变量定义：看「落库脏 code」，不看 `off_enum` 是否为零
+- **不变量（fail-closed，必须恒为 0）**：① 落库的 code 必须 ∈ `CANONICAL_ENUM`；② 闭集外 code / `notes` / `unmapped` 行 / scope 脏值 = 0；③ 解析层对越界 code **100% 拦截**（置空 + 计数 + 转 `proposed`）。
+- **`off_enum` 是观测计数，不是不变量**：它是「模型提出了闭集外的 code」的次数。模型偶发自造语义是**预期行为**（本轮 c 版把 population 口径压到 **0/8,424**；全表残留 **1** 条，是另一批的 `no_replicas`，解析层已正确拦下、**未落库**）。
+- **因此不再为清零调 API**：为把计数器清成 0 花 API 没有收益（下次复核还会冒出来），真正要守的是上面三条。`off_enum_kind`（group/invented）留作归因字段，巡检按 §2.6 口径展示。
+- **配套**：prompt 已加 5 条硬约束（只许精确 enum 成员 / 无法映射留空 / 输出前自检 / 话题禁不许填组名 / enforcement 值不是 code），`NON_CODE_TOKENS` 为单一真源。
