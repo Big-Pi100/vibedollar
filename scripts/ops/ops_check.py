@@ -5,6 +5,7 @@
 用法: python3 /opt/vibedollar/ops/ops_check.py
 """
 import json
+import fnmatch
 import os, re, sqlite3, subprocess, time, sys
 
 DB = "/opt/vibedollar/data/mcp_store.db"
@@ -323,6 +324,118 @@ def sweep_cursor_stall(cursors: dict, stage: int, tag: str) -> str:
         return (f"轮转游标 {_key} 已 {_age} 分钟**无任何 sub 完成**"
                 f" (阈值 {cap} 分钟)")
     return ""
+
+
+# ── §15 反向漂移 (线上有 / 仓库无) 的**白名单 + 判定口径** (2026-09-19 owner 定调) ──
+# 为什么需要: 正向比对 (仓库→线上, deploy_python.py --check-only) **看不见"线上
+# 多出来的文件"** —— 实测业务机上躺着三个从未入库的 provider 文件 (anysearch /
+# kevsosmooth / prowlo)。线上跑的是没进版本库的代码, 这类漂移能长期潜伏: 没人比对、
+# 没人知道, 而回滚时按仓库旧版覆盖就把线上真身弄丢 (2026-09-13
+# _pool_phase_supervisor.sh 就是这么丢掉 C6/C2' 两个阶段的)。
+#
+# 期望集来自 `scripts/systemd-scripts.json` 的 `expect` 段 (由
+# scripts/check_systemd_scripts.py --update 从**仓库**生成, 范围与路径映射复用
+# deploy_python.py 的单一真源) → 线上有 / 仓库无 / 不在白名单 = 🟡。
+#
+# 白名单**显式**: 每条都写清"为什么它允许不在仓库里", 免得下次有人以为漏了。
+# 白名单只决定"报不报", 不决定"看不见" —— 报告里仍渲染白名单条数。
+REVERSE_ALLOW_GLOBS = (
+    ("*.pyc", "Python 字节码 (由 .py 生成, 不入库)"),
+    ("__pycache__/*", "字节码目录 (解释器自建)"),
+    ("*.bak", "部署/人工备份"),
+    ("*.bak_*", "部署/人工备份 (带时间戳; 与 deploy_python.py 的 backup/deploy_* 同族)"),
+    ("*.orig", "合并残留"),
+    ("*.rej", "补丁拒绝残留"),
+    ("*.log", "运行日志"),
+    ("*.out", "运行输出"),
+    ("*.err", "运行错误输出"),
+    ("*.lock", "运行锁"),
+    ("*.locked", "运行锁 (接力独占锁)"),
+    ("*.cursor", "接力游标状态"),
+    ("*.stamp", "接力打点"),
+    ("*.budget_hit", "接力预算戳"),
+    ("*.good", "运行状态戳 (_fetch_rate.good 之类)"),
+    ("_sub_*", "接力状态/stamp/lock (根目录)"),
+    (".env", "业务机密钥/环境 (绝不入库)"),
+    (".env.*", "业务机密钥/环境 (绝不入库)"),
+    ("vibedollar_v2/data/*", "历史 SQLite 测试库 (已迁 PG; 留着是本地测试用)"),
+    ("backup/*", "部署备份 (回滚能力, 不入库)"),
+    ("logs/*", "运行日志"),
+)
+# ⚠️ 下面这些是**代码**文件被登记成白名单 —— 共同点 = "零引用 + 仓库里已有取代者,
+#    或已按 efc0717 归档"。判定依据逐条写在值里 (引用证据见本轮巡检报告)。
+#    纪律: 若哪天有人把它们重新用起来, 应当**收进仓库**而不是继续躺在白名单
+#    (进了白名单, 反向检查就再也不会为它们报 🟡)。
+REVERSE_ALLOW_EXACT = {
+    "vibedollar_v2/=|keep":
+        "grep 输出误落盘 (2026-09-04, 536B) —— 历史垃圾; owner 口径: 不删只登记",
+    "launch_em.sh":
+        "业务机手动启动脚本 (案例库 email_enrich; §12 根目录白名单同类) —— 全树零自动引用",
+    "launch_ss.sh":
+        "业务机手动启动脚本 (案例库 starterstory; §12 根目录白名单同类) —— 全树零自动引用",
+    "scripts/ops_check.py":
+        "ops_check 的**陈旧副本** (2026-08-27, 24KB; 真身是 ops/ops_check.py 130KB) —— 零引用, "
+        "但留在线上会让人跑错版本 (README 记过同类事故)",
+    "scripts/ops_check_fi.py":
+        "收件轮询一次性前身 (R35 2026-08-27) —— 已被 scripts/ops/fetch_inbound.py + cron 取代",
+    "scripts/backfill_categories.py":
+        "案例 category 一次性回填 (2026-08-13, 自述\"一次性\") —— 零引用",
+    "scripts/gen_queue.py":
+        "营销队列生成器 v2 (2026-08-30) —— 零引用 (现役 = scripts/marketing_flow.py + sub_operator.py)",
+    "scripts/gen_emails_by_sub.py":
+        "邮箱-订阅关联一次性修复 (email-sub-linkage-fix) —— 零引用",
+    "scripts/expand_sub_pool_v4.py":
+        "扩池 v4 一次性脚本 (2026-08-25) —— 零引用 (现役 = scripts/expand_sub_pool.py)",
+    "scripts/vps_collect.sh":
+        "旧每日采集入口 (v2.8.2) —— 零引用 (现役 = 接力看守 + 各 cron 腿)",
+    "scripts/industry/mp_r16.py":
+        "P3 产品→行业映射一次性分类 (2026-08-25, 自述逻辑已并入订阅流程) —— 零引用",
+    "vibedollar_v2/pipeline/ps_r13.py":
+        "post_store 仓库层 v13 中间版本 —— 被 v13b/现行 post_store 取代, 零引用",
+    "vibedollar_v2/pipeline/ps_r13b.py":
+        "post_store 仓库层 v13b 中间版本 —— 同上, 零引用",
+    "vibedollar_v2/pipeline/monitor.py":
+        "v2 keyword monitor 池 —— 仓库已于 efc0717 归档 (sub_pull 仅注释对齐), 零运行时 import",
+    "vibedollar_v2/pipeline/word_cleaner.py":
+        "V3 词表清洗 —— 仓库已于 efc0717 归档 (零引用)",
+    "vibedollar_v2/pipeline/mtr.py":
+        "v2 指标采集 —— 零引用 (指标面已由巡检接管)",
+    "vibedollar_v2/pipeline/migrate_sqlite_to_pg.py":
+        "SQLite→PG 迁移一次性脚本 (2026-08-24, 迁移已完成) —— 零引用",
+}
+
+
+def reverse_drift_allowed(rel: str):
+    """(纯函数) 线上相对路径是否允许"仓库没有" → 返回原因; \"\" = 不在白名单 (要报警)。"""
+    if rel in REVERSE_ALLOW_EXACT:
+        return REVERSE_ALLOW_EXACT[rel]
+    for _pat, _why in REVERSE_ALLOW_GLOBS:
+        if fnmatch.fnmatch(rel, _pat) or fnmatch.fnmatch("/" + rel, _pat):
+            return _why
+    return ""
+
+
+def reverse_drift_judge(live_paths, expect_files, limit: int = 8):
+    """(纯函数) 反向漂移判定 → dict。
+
+    live_paths   = 线上**实际存在**的相对路径 (采集侧 os.walk 得到, 已剪掉 __pycache__)
+    expect_files = 仓库侧"业务机该有"的 live 相对路径 (清单 expect.files)
+    返回 {"extra": 前 limit 条野文件, "extra_n": 总数, "allowed_n": 白名单命中数,
+          "scanned": 扫描数}。
+    ⚠️ 只按**路径**判 (不比内容): "线上有/仓库无"本身就是漂移信号 —— 内容比对是
+        §13 (正向) 的职责, 两者互补。
+    """
+    _exp = set(expect_files or ())
+    _extra, _allowed = [], 0
+    for _p in sorted(set(live_paths or ())):
+        if _p in _exp:
+            continue
+        if reverse_drift_allowed(_p):
+            _allowed += 1
+        else:
+            _extra.append(_p)
+    return {"extra": _extra[:limit], "extra_n": len(_extra),
+            "allowed_n": _allowed, "scanned": len(set(live_paths or ()))}
 
 
 def sh(cmd, timeout=20):
@@ -2129,6 +2242,68 @@ try:
     OUT["catalog_c6"] = _c6
 except Exception as e:  # noqa: BLE001
     OUT["catalog_c6"] = {"status": "⚠️", "err": str(e)[:80]}
+
+# 15. 反向漂移 —— 线上有 / 仓库无 (2026-09-19 owner 定调; 与 §13 **互补**)
+#   根因: deploy_python.py --check-only **只做正向比对** (仓库→线上), "线上多出来的
+#   文件"完全看不见 —— 实测业务机上躺着三个从未入库的 provider 文件
+#   (anysearch / kevsosmooth / prowlo; 2026-09-19 已收进仓库)。这类漂移能长期潜伏,
+#   而回滚时按仓库旧版覆盖就会把线上真身弄丢 (2026-09-13 事故)。
+#   期望集 = /opt/vibedollar/scripts/systemd-scripts.json 的 expect 段 (由
+#   scripts/check_systemd_scripts.py --update 从**仓库**生成, 随部署一起下发)。
+#   ⚠️ 分工: §13 比**内容** (md5, 正向) / §15 比**存在性** (反向) —— 两条都要在,
+#      只有正向时的盲区就是这一节存在的原因。
+#   判级/白名单是纯函数 (reverse_drift_judge / reverse_drift_allowed),
+#   tests/test_reverse_drift.py 守着 (含"合成野文件应报警、白名单项不报警"逆测)。
+try:
+    _rd = {"status": "✅", "extra": [], "extra_n": 0, "allowed_n": 0,
+           "scanned": 0, "dirs": [], "expect_n": 0}
+    _rd_mp = "/opt/vibedollar/scripts/systemd-scripts.json"
+    _rd_exp = {}
+    try:
+        with open(_rd_mp, encoding="utf-8") as _rf:
+            _rd_exp = (json.load(_rf).get("expect") or {})
+    except Exception as _rfe:  # noqa: BLE001
+        _rd["err"] = "清单读不到: %s" % str(_rfe)[:60]
+    _rd_files = _rd_exp.get("files") or []
+    _rd_dirs = list(_rd_exp.get("dirs") or ["vibedollar_v2", "scripts", "ops"])
+    _rd["expect_n"] = len(_rd_files)
+    _rd["dirs"] = _rd_dirs
+    if not _rd_files:
+        # 清单是旧的 (还没有 expect 段) —— 必须**显式可见**: 静默跳过等于这条检查
+        # 从没生效过, 而报告还是绿的 (本仓库最忌讳的"看不见的降级")。
+        _rd["status"] = "🟡"
+        _rd["alert"] = ("反向漂移**未生效**: 业务机清单缺 expect 段 —— 部署新的 "
+                        "scripts/systemd-scripts.json 后才有期望集")
+    else:
+        _rroot = "/opt/vibedollar"
+        _rlive = []
+        for _rdd in _rd_dirs:
+            _rbase = os.path.join(_rroot, _rdd)
+            if not os.path.isdir(_rbase):
+                continue
+            for _rdp, _rdn, _rdf in os.walk(_rbase):
+                _rdn[:] = [x for x in _rdn if x != "__pycache__"]
+                for _fn in _rdf:
+                    _rlive.append(os.path.relpath(os.path.join(_rdp, _fn),
+                                                  _rroot).replace(os.sep, "/"))
+        try:
+            # 根目录一层: 接力脚本/启动脚本/密钥都在这层 (深扫会把 venv/ 的几万个
+            # 文件全拖进来 —— 那是扫描范围问题, 不是漂移问题)
+            for _fn in sorted(os.listdir(_rroot)):
+                if os.path.isfile(os.path.join(_rroot, _fn)):
+                    _rlive.append(_fn)
+        except Exception:  # noqa: BLE001
+            pass
+        _rd.update(reverse_drift_judge(_rlive, _rd_files))
+        if _rd["extra_n"]:
+            _rd["status"] = "🟡"
+            _rd["alert"] = ("%d 个文件**线上有、仓库没有**且不在白名单 — 线上可能跑着"
+                            "没进版本库的代码; 前 %d 条: %s"
+                            % (_rd["extra_n"], len(_rd["extra"]),
+                               ", ".join(_rd["extra"])))
+    OUT["reverse_drift"] = _rd
+except Exception as e:  # noqa: BLE001
+    OUT["reverse_drift"] = {"status": "⚠️", "err": str(e)[:80]}
 
 # 14d. **rules 补齐腿** (阶段6, 2026-09-18 owner: "全目录的 sub rules 必须自动补齐,
 #      随 sub_catalog 更新自动跟进, 不许再手动跑") —— 此前这条腿**完全不可见**:

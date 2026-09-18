@@ -391,6 +391,16 @@ def main():
     for _p in (sd.get("drift") or [])[:4]:
         issues.append(("🔴", f"[漂移] {_p} (线上 ≠ 仓库)"))
 
+    # 反向漂移 (2026-09-19 owner 定调): 正向比对只看"仓库→线上", **线上多出来的
+    # 文件看不见** —— 三个从未入库的 provider 文件就是这么潜伏下来的。
+    # 这里只汇总 (明细在正文"部署漂移"段)。
+    rv = d.get("reverse_drift", {}) or {}
+    if rv.get("status") not in ("✅", "", None):
+        issues.append((rv.get("status") or "🟡", "[反向漂移] " + str(
+            rv.get("alert") or rv.get("err") or "线上有、仓库没有的文件")))
+    for _p in (rv.get("extra") or [])[:4]:
+        issues.append(("🟡", "[反向漂移] " + str(_p) + " (线上有 / 仓库无)"))
+
     # 运维脚本归属卫生 (2026-09-12 owner 定调: 运维脚本只待在运维机)
     # 业务机上出现多余运维文件 → 🟡; 出现遮蔽 stdlib 的 scripts/inspect.py → 🔴
     hyg = d.get("ops_hygiene", {}) or {}
@@ -866,6 +876,33 @@ def main():
         flag = "🔴" if abn else "✅"
         L.append(f"- {flag} 未达标 {len(abn)} 个: " + ("; ".join(abn) if abn else "(无)"))
 
+    # 部署漂移 (正向 §13 内容 md5 / 反向 §15 存在性) —— 2026-09-19: 反向那条必须
+    # 也渲染出来, 否则就是"ops_check 采了、报告里没有" = 采了没人看 (本仓库反复
+    # 出现的一类事故)。白名单只影响报不报, 这里仍把放过条数打出来 (保持显式)。
+    _sdd = d.get("script_drift", {}) or {}
+    _rv = d.get("reverse_drift", {}) or {}
+    L.append("\n## 部署漂移 (仓库 ↔ 业务机)")
+    if _sdd.get("err"):
+        L.append("- 🟡 正向 (内容 md5, §13): 读取失败 " + str(_sdd.get("err"))[:60])
+    else:
+        L.append("- 正向 (内容 md5, §13): 比对 %s 条 — 漂移 %s / 缺失 %s"
+                 % (_sdd.get("checked"), len(_sdd.get("drift") or []),
+                    len(_sdd.get("missing") or [])))
+        for _p in (_sdd.get("drift") or [])[:4]:
+            L.append("  - 🔴 " + str(_p) + " (线上 ≠ 仓库)")
+    if _rv.get("err"):
+        L.append("- 🟡 反向 (线上有 / 仓库无, §15): 读取失败 " + str(_rv.get("err"))[:60])
+    elif not _rv.get("expect_n"):
+        L.append("- 🟡 反向 (线上有 / 仓库无, §15): **未生效** — "
+                 + str(_rv.get("alert") or "业务机清单缺 expect 段"))
+    else:
+        _rmark = "🟡" if _rv.get("extra_n") else "✅"
+        L.append("- %s 反向 (线上有 / 仓库无, §15): 扫描 %s 个文件 | 期望 %s | "
+                 "野文件 %s | 白名单放过 %s"
+                 % (_rmark, _rv.get("scanned"), _rv.get("expect_n"),
+                    _rv.get("extra_n"), _rv.get("allowed_n")))
+        for _p in (_rv.get("extra") or []):
+            L.append("  - 🟡 " + str(_p) + " (线上有 / 仓库无)")
     L.append("\n## 异常汇总")
     L += [f"- {lvl} {item}" for lvl, item in issues] or ["(无)"]
     body = "\n".join(L)

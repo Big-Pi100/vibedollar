@@ -52,15 +52,49 @@ SERVICE_OF = {
 DEST_OVERRIDE = {
     "scripts/ops/ops_check.py": "ops/ops_check.py",
     "scripts/ops/mkt_check.py": "ops/mkt_check.py",
+    # ⚠️ pg_backup.sh 在仓库里的真源是**根目录** `ops/pg_backup.sh` (identity 映射);
+    # 这一条是历史路径, 保留只为兼容老调用 (该仓库路径本身不存在)。
     "scripts/ops/pg_backup.sh": "ops/pg_backup.sh",
     # 2026-09-15: 清单(live)里它的路径是 /opt/vibedollar/_pool_phase_supervisor.sh ——
     # 缺这条映射时 install 会去建 /opt/vibedollar/_tools/ (不存在) 并整体失败,
     # 而 systemd 执行的是**线上那份**, 于是"部署成功"却一行没生效。
     "_tools/pool_phase_supervisor.sh": "_pool_phase_supervisor.sh",
+    # 2026-09-19 (反向漂移任务): 根目录被接力看守识别/执行的三个脚本 —— 仓库副本在
+    # scripts/ (跟踪得到), 线上真身在根目录。缺这几条映射时 `deploy_python.py
+    # scripts/c2_supervisor2.sh` 会落到 /opt/vibedollar/scripts/ (没人执行那份) →
+    # "部署成功"却一行没生效 (与下面 _pool_phase_supervisor.sh 是同一个坑)。
+    "scripts/c2_supervisor.sh": "_c2_supervisor.sh",
+    "scripts/c2_supervisor2.sh": "_c2_supervisor2.sh",
+    "scripts/start_pool_phase.sh": "_start_pool_phase.sh",
     # 2026-09-17: ops_check 的判定模块 (纯函数) —— 它与 ops_check.py **同目录**
     # (业务机 /opt/vibedollar/ops/), 缺这条映射会落到 scripts/ops/ → import 失败.
     "scripts/ops/store_alerts.py": "ops/store_alerts.py",
 }
+
+
+# 反向漂移 (线上有/仓库无) 的**范围** —— 2026-09-19 owner 定调。
+# 为什么需要: 本脚本的 --check-only 只做**正向**比对 (仓库→线上); "线上多出来的
+# 文件"完全看不见 —— 实测业务机上躺着三个从未入库的 provider 文件
+# (kevsosmooth/prowlo/anysearch), 这类漂移可以长期潜伏 (线上跑的是没进版本库的代码)。
+# 这里把范围定成**单一真源**: check_systemd_scripts.py 用它生成"业务机应有文件"清单
+# (systemd-scripts.json 的 expect 段), ops_check.py §15 用那份清单做反向比对。
+REVERSE_REPO_DIRS = ("vibedollar_v2", "scripts")   # 仓库侧: 生成期望集时扫的目录
+REVERSE_LIVE_DIRS = ("vibedollar_v2", "scripts", "ops")  # 线上侧: 反向扫的目录
+# 仓库根目录里**业务机也有的**运行文件 (手工列 —— 与 ENTRIES 同一个"白名单式清单"思路)。
+# ⚠️ 刻意不用 "*.py"/"*.sh" 通配: 仓库根目录还放着开发期/测试文件 (sync_nav.py /
+#    test_resume_feature.py), 而 tests 会往根目录丢临时脚本 —— 实测 test_pool_phase_flags
+#    的 `_tmp_budget_*.sh` 与 prepush 并发时让期望清单每次都不一样 → 第 10 项假红。
+REVERSE_ROOT_FILES = ("internal_api.py", "mailer.py")
+# ⚠️ `scripts/site-verify/` 是**本地**站点验证台: 它的 chrome-profile* 目录有 2,504 个
+# 文件 (浏览器 profile), 从不上业务机 —— 不排除就会把期望清单从 ~240 条吹到 2,709 条
+# (清单每业务机每小时读一次, 体积要压住), 且会让"这些路径"被误当成业务机应有的东西。
+REVERSE_SKIP_DIRS = {"__pycache__", ".git", ".pytest_cache", "node_modules",
+                     "site-verify"}
+
+
+def reverse_scope_hit(rel: str) -> bool:
+    """部署 rel 后, 反向期望清单**可能**变了 (新增/改名/删除) → 该一起刷新。"""
+    return ("/" not in rel) or (rel.split("/", 1)[0] in REVERSE_REPO_DIRS)
 
 
 def dest_of(rel: str) -> str:
@@ -206,7 +240,12 @@ def deploy(files: list[str], restart: list[str] | None) -> int:
         return 1
     print(f"   已安装 {len(staged)} 个文件 (旧版备份 backup/deploy_{ts}/)")
 
-    # 清单: 只要有文件属于 systemd/cron 清单, 就本地刷新 + 一起部署
+    # 清单: 只要有文件属于 systemd/cron 清单 **或** 落在反向漂移范围里, 就本地刷新
+    # + 一起部署。
+    # 2026-09-19: 原来只看 `staged & entries` —— 部署一个**新增的** vibedollar_v2
+    # 文件时清单不刷 → 业务机上的 expect 段缺这条 → §15 报假 🟡 (与 §13 那次
+    # "清单停在旧提交" 的假 🔴 是同一个坑)。范围判定用**前缀**而不是集合成员,
+    # 正是因为"新文件此刻还没进清单"。
     manifest = ROOT / "scripts" / "systemd-scripts.json"
     try:
         import json
@@ -215,10 +254,13 @@ def deploy(files: list[str], restart: list[str] | None) -> int:
     except Exception:  # noqa: BLE001
         entries = set()
     touched = sorted(set(staged) & entries)
-    if touched:
+    scope_hit = sorted([f for f in staged if reverse_scope_hit(f)])
+    if touched or scope_hit:
         rc, out = sh([sys.executable, str(ROOT / "scripts" / "check_systemd_scripts.py"),
                       "--update"], timeout=60)
-        print(f"   清单刷新 ({', '.join(touched)} 在清单内) — **记得和代码同一次提交**")
+        _why = (", ".join(touched) + " 在清单内") if touched else (
+            ", ".join(scope_hit[:3]) + " 在反向范围内")
+        print("   清单刷新 (" + _why + ") — **记得和代码同一次提交**")
         if push_file(manifest, "/tmp/systemd-scripts.json.new"):
             # 2026-09-15: 末尾顺手删中转文件 —— 否则 /tmp 里会一直躺一个
             # systemd-scripts.json.new(正文与部署文件相同), 清完 /tmp 又会自己长回来。

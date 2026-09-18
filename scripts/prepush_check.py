@@ -186,14 +186,27 @@ def c10_manifest() -> None:
     except Exception as exc:  # noqa: BLE001
         record(False, "systemd 脚本清单与仓库一致", f"无法导入检查器: {exc}")
         return
-    want = {e["repo"]: e["md5"] for e in css.build()["entries"]}
+    _built = css.build()
+    want = {e["repo"]: e["md5"] for e in _built["entries"]}
     have = {e["repo"]: (e.get("md5") or "") for e in (css.load().get("entries") or [])}
     bad = [f"{k}: 清单 {have.get(k, '(缺)')[:8]} ≠ 仓库 {v[:8]}"
            for k, v in want.items() if have.get(k) != v]
     bad += [f"{k}: 清单里多余 (仓库已无此脚本/已改名)" for k in have if k not in want]
+    # 反向漂移的期望集 (2026-09-19) 也在这份清单里, 也必须与仓库同步: 它过期会让
+    # ops_check.py §15 把**刚入库的文件**报成"线上有/仓库无" (假 🟡) —— 与 09-14
+    # 那次"清单停在旧提交 → 假 🔴" 是同一个坑 (清单是期望值的唯一来源)。
+    _want_e = set((_built.get("expect") or {}).get("files") or [])
+    _have_e = set((css.load().get("expect") or {}).get("files") or [])
+    _miss, _extra = _want_e - _have_e, _have_e - _want_e
+    if not _have_e:
+        bad.append("清单缺 expect 段 (反向漂移检查在业务机会显式报\"未生效\")")
+    elif _miss or _extra:
+        bad.append("expect 段过期 (仓库有清单无 %d 条%s; 清单有仓库无 %d 条%s)"
+                   % (len(_miss), (", 如 " + ", ".join(sorted(_miss)[:2])) if _miss else "",
+                      len(_extra), (", 如 " + ", ".join(sorted(_extra)[:2])) if _extra else ""))
     record(not bad, "systemd 脚本清单与仓库一致 (第 10 项)",
            ("; ".join(bad[:4]) + " — 跑 python scripts/check_systemd_scripts.py --update 并提交")
-           if bad else f"{len(want)} 条 md5 与仓库一致")
+           if bad else f"{len(want)} 条 md5 + {len(_want_e)} 条反向期望与仓库一致")
 
 
 def c11_supervisor_mirror() -> None:
@@ -221,10 +234,27 @@ def c11_supervisor_mirror() -> None:
         return
     ma = _hl.md5(a.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
     mb = _hl.md5(b.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-    record(ma == mb, name,
-           "LF 归一 md5 一致" if ma == mb else
-           f"_tools/={ma[:8]} != scripts/={mb[:8]} — 真源是 _tools/(清单与 DEST_OVERRIDE 都指它); "
-           f"请把 _tools/ 的内容同步到 scripts/")
+    # 2026-09-19 (反向漂移任务): 同一类接力脚本的**两份副本**也一并守着。
+    #   `scripts/` 那份是**被 git 跟踪**的清单真源 (§13 用它的 md5), `_tools/` 是
+    #   开发机草稿目录 (未跟踪) —— 两个都在时必须一致, 否则就是"仓库旧副本覆盖线上
+    #   真身"那类事故的温床 (实测: 线上 _c2_supervisor2.sh 被 sed 成 min-interval 2.5,
+    #   而 _tools/ 那份还停在 3.6)。fresh clone 只有 scripts/ 那份 → 只提示不判红。
+    _more = []
+    for _n in ("c2_supervisor.sh", "c2_supervisor2.sh", "start_pool_phase.sh"):
+        _ta, _tb = ROOT / "_tools" / _n, ROOT / "scripts" / _n
+        if not _tb.exists():
+            _more.append(f"scripts/{_n} 缺失 (清单真源丢了)")
+        elif _ta.exists():
+            _m1 = _hl.md5(_ta.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+            _m2 = _hl.md5(_tb.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+            if _m1 != _m2:
+                _more.append(f"_tools/{_n}({_m1[:8]}) != scripts/{_n}({_m2[:8]})")
+    _detail = "LF 归一 md5 一致" if ma == mb else (
+        f"_tools/={ma[:8]} != scripts/={mb[:8]} — 真源是 _tools/(清单与 DEST_OVERRIDE 都指它); "
+        f"请把 _tools/ 的内容同步到 scripts/")
+    if _more:
+        _detail += "; " + "; ".join(_more)
+    record(ma == mb and not _more, name, _detail)
 
 
 CHECKS = {"1": c1_yaml, "2": c2_refs, "3": c3_assets, "4": c4_csp,

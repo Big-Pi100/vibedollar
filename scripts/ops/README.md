@@ -42,6 +42,55 @@
 - 自检：`ops_check.py` 的 `ops_hygiene` 块会列出业务机上的多余文件；巡检报告里出现
   `⚠️` 就说明有人又放错了。
 
+### 漂移检查：正向 §13（内容）+ **反向漂移** §15（存在性）—— 2026-09-19 owner 定调
+
+**两条缺一不可**。只做正向时，"线上有、仓库无"是**盲区**：实测业务机上躺着三个
+从未入库的 provider 文件（`vibedollar_v2/pipeline/providers/{anysearch,kevsosmooth,
+prowlo}_provider.py`）—— 线上跑的是没进版本库的代码，能长期潜伏；而回滚时按仓库
+旧版覆盖，就会把线上真身弄丢（2026-09-13 `_pool_phase_supervisor.sh` 事故：C6/C2'
+两个阶段被"仓库旧副本"覆盖掉，靠备份才发现）。
+
+| 检查 | 方向 | 判据 | 数据源 | 跑在哪 |
+|---|---|---|---|---|
+| §13 `script_drift` | 正向 | 期望脚本**内容 md5** 不一致 / 缺失 | `scripts/systemd-scripts.json` 的 `entries` | `ops_check.py`（业务机） |
+| §15 `reverse_drift` | **反向** | 线上有 / 仓库无 / **不在白名单** | 同一份清单的 `expect` 段 | `ops_check.py`（业务机） |
+| `deploy_python.py --check-only` | 正向 | 范围里每个文件的 LF 归一 md5 | 仓库工作区 | 开发机（ssh 业务机） |
+
+- **期望集（`expect`）**：`{dirs: [vibedollar_v2, scripts, ops], files: [<live 相对路径>…]}`，
+  由 `python scripts/check_systemd_scripts.py --update` 从**仓库**生成。范围与"仓库路径 →
+  线上路径"的映射**复用 `deploy_python.py` 的 `REVERSE_*` / `DEST_OVERRIDE`（单一真源）** ——
+  所以 `scripts/ops/ops_check.py` 在期望集里是 `ops/ops_check.py`，
+  `_tools/pool_phase_supervisor.sh` 是 `_pool_phase_supervisor.sh`。
+- **`deploy_python.py` 会自动刷清单**：只要部署的文件落在反向范围里（`vibedollar_v2/**`、
+  `scripts/**`、根目录脚本）就 `--update` 并一起下发 —— 否则新入库的文件会被 §15 报成
+  "线上有/仓库无"的**假 🟡**（和 §13 那次"清单停在旧提交"的假 🔴 同一个坑）。
+  `scripts/prepush_check.py` 第 10 项也把 `expect` 段一起盯着。
+- **白名单（允许"线上有、仓库无"）出现在 `ops_check.py` 的 `REVERSE_ALLOW_GLOBS` /
+  `REVERSE_ALLOW_EXACT`，每条都带原因**：
+  `backup/`、`logs/`、`*.log`、`*.bak` / `*.bak_*`、`*.pyc` / `__pycache__/`、
+  `_sub_*`（接力状态/stamp/lock，如 `_sub_catalog_c6.{cursor,locked,budget_hit}`）、
+  `*.cursor`/`*.lock*`/`*.stamp`/`*.budget_hit`/`*.good`、`.env`、
+  `vibedollar_v2/data/*`（历史 SQLite 测试库）。
+  另外 17 条**代码**文件被显式登记（`scripts/ops_check.py` 陈旧副本、`scripts/gen_queue.py`、
+  `vibedollar_v2/pipeline/{monitor,mtr,ps_r13,ps_r13b,word_cleaner,migrate_sqlite_to_pg}.py` …）
+  —— 共同点是"**零引用** + 仓库里已有取代者，或已按 `efc0717` 归档"；owner 口径是**不删线上文件**，
+  所以只登记。⚠️ 若哪天有人把它们重新用起来，应当**收进仓库**，而不是继续留在白名单里
+  （进了白名单，反向检查就再也不会为它们报 🟡）。
+- **判级**：非白名单的野文件 → 🟡（报告里列前 8 条 + 总数）；清单缺 `expect` 段时**显式报
+  "未生效"**（不许静默跳过 —— 那等于这条检查从没上线而报告还是绿的）。
+- 判级与白名单是纯函数（`reverse_drift_judge` / `reverse_drift_allowed`），
+  `tests/test_reverse_drift.py` 守着，含**逆测**：合成野文件必须报警、白名单项必须不报警。
+
+```bash
+# 业务机（开发机跑）：部署采集端 + 清单，并自证双端 md5
+python scripts/deploy_python.py scripts/ops/ops_check.py scripts/ops/store_alerts.py
+#   （deploy_python 会自动 --update 清单 —— 含 expect 段 —— 并一起下发）
+
+# 只看这一段（巡检每小时跑的就是它；jq 不在就直接看 JSON 里的 reverse_drift）
+ssh vibedollar "/opt/vibedollar/venv/bin/python /opt/vibedollar/ops/ops_check.py" \
+  | python -c "import json,sys; print(json.dumps(json.load(sys.stdin)['reverse_drift'], ensure_ascii=False, indent=1))"
+```
+
 ### 运维机同步（2026-09-18 补 —— 唯一没有 CI 的机器，实测漏同步过一次）
 
 运维机 `/opt/vibedollar-ops/` **不在任何 CI 流水线里**（`.github/workflows/deploy.yml` 只发业务机），

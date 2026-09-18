@@ -19,6 +19,12 @@
 比对线上文件 → **md5 不一致 / 文件缺失 / 清单外的 systemd 执行路径** = 漂移。
 ops_check.py §13 会消费同一份清单 (每小时巡检自动报)。
 
+**2026-09-19 (反向漂移)**：上面的 entries 是**正向**比对的期望值；清单现在还多带一段
+`expect`（`{dirs, files}` = 业务机**应有文件**的 live 相对路径，范围/映射复用
+`deploy_python.py` 的 `REVERSE_*` + `dest_of`），供 `ops_check.py` §15 做**反向**比对
+（线上有 / 仓库无 / 不在白名单 → 🟡）。两段都由 `--update` 一起生成，也一起被第 10 项
+推前门禁盯着 —— **改了业务机该有的文件，同一次提交里刷新清单**。
+
 用法：
   python scripts/check_systemd_scripts.py --update     # 改完脚本后刷新清单 (需提交)
   python scripts/check_systemd_scripts.py --check      # 线上比对 (业务机)
@@ -32,6 +38,11 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MANIFEST = os.path.join(REPO, "scripts", "systemd-scripts.json")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# 路径映射与"反向范围"的**单一真源**在 deploy_python.py (它是部署范围的定义者) ——
+# 在这里再写一份必然分叉 (本仓库反复踩过的坑)。
+from deploy_python import (  # noqa: E402
+    REVERSE_LIVE_DIRS, REVERSE_REPO_DIRS, REVERSE_ROOT_FILES, REVERSE_SKIP_DIRS, dest_of)
 
 # 被 systemd 服务 / 接力看守 / cron **直接执行**的脚本 (live 路径 → 仓库相对路径)。
 # 为什么手工列而不是全自动扫描: systemd 单元里 ExecStart 可能是
@@ -57,6 +68,22 @@ ENTRIES = [
     # cron 直执行 (归运维机 §12 白名单的也一并纳 md5 比对)
     ("/opt/vibedollar/ops/ops_check.py", "scripts/ops/ops_check.py"),
     ("/opt/vibedollar/ops/mkt_check.py", "scripts/ops/mkt_check.py"),
+    ("/opt/vibedollar/ops/pg_backup.sh", "ops/pg_backup.sh"),
+    # 2026-09-19 (反向漂移任务): ops_check 的**判定模块**。它一直被 deploy_python
+    # 按 DEST_OVERRIDE 落到 ops/ 部署, 却不在清单里 → 内容无 md5 比对 (§13 看不见它),
+    # 反向检查也会把它当成"线上多出来的文件"。纯函数判定模块静默漂移 = 判级口径分裂。
+    ("/opt/vibedollar/ops/store_alerts.py", "scripts/ops/store_alerts.py"),
+    # 2026-09-19 (反向漂移任务): 接力看守 c2_alive() 按**精确命令行**识别/启动的根目录
+    # 脚本。它们**从未入库**(仓库只有 _tools/ 下的同内容副本), 于是内容无人比对 ——
+    # 实测线上 _c2_supervisor2.sh 已被 _tools/c2_speedup.sh sed 成 --min-interval 2.5,
+    # 而仓库那份还停在 3.6 → 任何人按仓库路径回滚都会**静默改掉生产节奏**。
+    # (仓库侧真源 = **scripts/ 下的同名去下划线副本** —— 与 scripts/pool_phase_supervisor.sh
+    #  同一模式。⚠️ 刻意不用 _tools/ 下的那份: _tools/ 是开发机上的**未跟踪**草稿目录
+    #  (git ls-files 里只有 pool_phase_supervisor.sh 那一个被显式加过), 拿它当清单真源,
+    #  别人 clone 出来就是空的 → 清单 md5 恒空 → §13 假红。)
+    ("/opt/vibedollar/_c2_supervisor.sh", "scripts/c2_supervisor.sh"),
+    ("/opt/vibedollar/_c2_supervisor2.sh", "scripts/c2_supervisor2.sh"),
+    ("/opt/vibedollar/_start_pool_phase.sh", "scripts/start_pool_phase.sh"),
 ]
 ENTRIES = [(live, repo) for live, repo in ENTRIES if repo]   # 去掉占位/None
 
@@ -65,6 +92,34 @@ def md5_lf(path: str) -> str:
     """LF 归一 md5 (仓库 blob 与线上文件同口径 — 见部署纪律)。"""
     with open(path, "rb") as f:
         return hashlib.md5(f.read().replace(b"\r\n", b"\n")).hexdigest()
+
+
+def reverse_scope_files() -> list:
+    """业务机**该有的文件**集合 (live 相对路径) —— 供 ops_check.py §15 反向比对。
+
+    为什么需要 (2026-09-19 owner 定调): 上面的 ENTRIES 只覆盖"被 systemd/cron
+    直接执行"的十几个脚本, 而逆向漂移 (线上有/仓库无) 可以藏在任何目录里 ——
+    实测业务机上躺着 vibedollar_v2/pipeline/providers/{anysearch,kevsosmooth,prowlo}
+    _provider.py 三个从未入库的文件。
+    范围与路径映射**复用 deploy_python.py 的单一真源** (REVERSE_* + dest_of),
+    不在这里手写第二份 —— 两处各写一份必然分叉。
+    """
+    out = set()
+    for d in REVERSE_REPO_DIRS:
+        base = os.path.join(REPO, d)
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames[:] = [x for x in dirnames if x not in REVERSE_SKIP_DIRS]
+            for fn in filenames:
+                if fn.endswith(".pyc"):
+                    continue
+                rel = os.path.relpath(os.path.join(dirpath, fn), REPO)
+                out.add(dest_of(rel.replace(os.sep, "/")))
+    for fn in REVERSE_ROOT_FILES:
+        out.add(dest_of(fn))
+    # 清单登记的 live 路径 (含 DEST_OVERRIDE 改写过路径的那些) 一律算"应有"
+    for live, _rel in ENTRIES:
+        out.add(live[len("/opt/vibedollar/"):])
+    return sorted(out)
 
 
 def build() -> dict:
@@ -77,6 +132,13 @@ def build() -> dict:
             "md5": md5_lf(src) if os.path.exists(src) else "",
             "in_repo": os.path.exists(src),
         })
+    # 反向漂移的"期望集" (2026-09-19): live 相对路径 + 要扫的线上目录。
+    # ops_check.py §15 拿它判"线上有 / 仓库无 / 不在白名单" → 🟡。
+    out["expect"] = {
+        "note": "业务机应有文件 (live 相对路径); 反向漂移比对用 — 由 deploy_python 的范围生成",
+        "dirs": list(REVERSE_LIVE_DIRS),
+        "files": reverse_scope_files(),
+    }
     return out
 
 
@@ -94,7 +156,9 @@ def cmd_update() -> int:
         json.dump(m, f, ensure_ascii=False, indent=1)
         f.write("\n")
     miss = [e["repo"] for e in m["entries"] if not e["in_repo"]]
-    print(f"清单已更新: {MANIFEST} ({len(m['entries'])} 条)")
+    print("清单已更新: %s (%d 条; 反向期望 %d 个文件, 目录 %s)"
+          % (MANIFEST, len(m["entries"]), len(m["expect"]["files"]),
+             ",".join(m["expect"]["dirs"])))
     if miss:
         print(f"⚠️ 仓库里不存在的条目 (需补/删): {miss}")
     return 0
