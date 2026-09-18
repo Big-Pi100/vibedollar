@@ -29,7 +29,19 @@ v1.3（2026-09-18 任务B）—— 第 18 个 det scope **落进 structured.scop
         [--only-new|--unmapped|--scope]
       · --only-new : 只处理没有 structured 的行（接力阶段6 配对腿每循环跑这个）
       · --unmapped : 只处理 structured.unmapped 非空的行（2026-09-18 一次性收敛用）
-      · --scope    : 只处理 structured.scope 仍为空的行（2026-09-18 任务B 一次性落 scope）
+      · --scope    : scope 的**补写 + 清理**（2026-09-18 任务B/任务A）
+v1.4（2026-09-18 任务A，owner 选**方案②**）—— scope.text **必须经复核才落**（fail-closed）：
+  · 实测：v1.3 落下的 14,459 行 scope.text 里 **1,597 行（11%）不在话题范围语域**
+    （Personal Attacks / Rule 1 / Rules / 2. / USO …）。根因 = det=scope 由**描述命中**判定，
+    而落库按证据纪律用 **short_name 原文** —— 确定性判据天然挡不住这一类。
+  · 闸门：只有 scripts/llm_review_sub_rules.py --scope-review 判 **keep** 才落；
+    未复核 / verdict 越界 → **不落**；判 **drop** → 不落**且清掉已落的旧值**。
+    复核结果表 sub_scope_llm（PK = sub + scope_text，与落点一一对应）。
+  · 候选枚举与这里**同源**（scope_candidate / resolve_rule）：复核的文本 == 会落的值。
+  · --scope 的判据从"新值有没有"升级成"**新旧值是否相同**" → drop 的行才会被真的清掉。
+  · ⚠️ 连带影响: 接力阶段6 每循环跑的 **--only-new 不再落 scope**（它同样走这道闸门）。
+    新 sub 的 scope 要等一次 --scope-review + --scope 才补上 —— 这是"没复核就不落"的必然
+    代价，不是回归；巡检的 scope_dirty / 未复核计数就是为了让这件事**看得见**。
 """
 from __future__ import annotations
 
@@ -108,10 +120,69 @@ GATE_MAP = {"gate_account_age": "min_account_age_days", "gate_karma": "min_karma
 #   三级一致: 本处 200（写库）≤ outreach_advice.DRAFT_RULE_EXCERPT 300（rules_view）,
 #   提示词再截 200（_add_rules_brief）。守卫见 tests/test_rules_leg.py B4。
 SCOPE_TEXT_MAX = 200
+# ── scope 复核闸门 (owner 2026-09-18 方案②; fail-closed) ────────────────────
+# 判据来源: scripts/llm_review_sub_rules.py --scope-review 把每条候选 scope.text 判成
+#   keep/drop 落 sub_scope_llm; 这里**只认 keep**。
+# 为什么必须 fail-closed (而不是"没复核也先落"): 已落的 14,459 行里 1,597 行 (11%) 不是
+#   话题范围陈述, 而它们**全都过了 det 映射那一关** —— 光靠确定性判据挡不住, 只有复核能挡。
+#   所以"没有 keep 判定"一律**不落**, 已有值也会被清掉 (不留脏值)。
+#   代价: 新 sub 要等一次复核跑完才有 scope (可接受; 额度与花费见 --scope-review 的输出)。
+SCOPE_VERDICTS = ("keep", "drop")
+SCOPE_REVIEW_TABLE = "sub_scope_llm"
+
+
+def resolve_rule(sn: str, desc: str, row) -> dict:
+    """一条规则的三步选码 (① LLM 过闭集 ② det→canonical ③ LLM 优先)。
+
+    **build_structured 与 scope_candidate 同源调用本函数** —— 保证"复核的候选"逐字等于
+    "merge 会落的值"; 各抄一份判据 = 两份迟早分叉 (复核了 A 却落了 B, 且没人看得出来)。
+    返回 dict: det / detcode / c_det / raw_llm / llm_code / code / via_llm / registered / off_enum
+    code == "" 表示落不了 (未登记 det, 或正则完全没认出)。
+    """
+    det = RM.map_one(sn, desc)
+    raw_llm = (row[0] if row else "") or ""
+    llm_code = RM.canon_code(raw_llm)
+    detcode = det.get("code") or ""
+    c_det, registered = "", True
+    if detcode:
+        dest = DET_CANONICAL.get(detcode)
+        if dest is None:
+            registered = False
+        elif dest[0] != "skip":
+            c_det = dest[1]
+    if llm_code:
+        code, via_llm = llm_code, True
+    elif c_det:
+        code, via_llm = c_det, False
+    else:
+        code, via_llm = "", False
+    return {"det": det, "detcode": detcode, "c_det": c_det, "raw_llm": raw_llm,
+            "llm_code": llm_code, "code": code, "via_llm": via_llm,
+            "registered": registered, "off_enum": bool(raw_llm) and not llm_code}
+
+
+def scope_candidate(raw: list, llm_lookup: dict) -> tuple:
+    """该 sub **会**写进 scope.text 的候选 + 它的说明上下文 (供复核); 没候选 → (None, None)。
+
+    ⚠️ 与 build_structured 的落点**同源** (都走 resolve_rule 的 code == "scope" 分支):
+       复核的对象必须是"真要落库的那一行文本", 不能是另算的一个近似值。
+    ⚠️ 它**不看**复核结果 (这是"候选"不是"结论") —— 闸门在 build_structured 里。
+    """
+    for r in raw or []:
+        if not isinstance(r, dict):
+            continue
+        sn = (r.get("short_name") or "")[:200]
+        desc = r.get("description") or ""
+        row = (llm_lookup or {}).get(sn)
+        if resolve_rule(sn, desc, row)["code"] != "scope":
+            continue
+        ev = ((row[4] if row else "") or "") or sn   # 与 build_structured 的 ev 同式
+        return ev[:SCOPE_TEXT_MAX], desc
+    return None, None
 
 
 def build_structured(raw: list, cat_submit: str, cat_desc: str, llm_lookup: dict,
-                     stats: dict | None = None) -> tuple[dict, Counter]:
+                     stats: dict | None = None, scope_review: dict | None = None) -> tuple[dict, Counter]:
     """纯函数: 一个 sub 的 raw 规则 + 三源文本 + 该 sub 的 LLM 复核行 → structured。
 
     **不碰 DB、不读 argv** —— tests/test_rules_leg.py 的动态腿直接喂假行调它（真跑）。
@@ -131,6 +202,7 @@ def build_structured(raw: list, cat_submit: str, cat_desc: str, llm_lookup: dict
     #   混进字符串后每个消费方都得特判; 而那段"清理"逻辑只遍历已拿到真值的键, 属**死代码**,
     #   stated 从来没被清掉。现在移到这里: 信息不丢、gates.* 类型干净。
     #   纪律不变: 「有门槛但无数字」!= 「没有门槛」→ 消费侧必须显示**未知**。
+    _scope_seen = False        # 第一条 det/LLM=scope 规则 (复核闸门 + 同源不变量, 见下)
     scope_text, gates, gates_stated = None, {"min_account_age_days": None,
                                              "min_karma": None,
                                              "min_comment_karma": None,
@@ -144,34 +216,26 @@ def build_structured(raw: list, cat_submit: str, cat_desc: str, llm_lookup: dict
         _bump("rules")
         sn = (r.get("short_name") or "")[:200]
         desc = r.get("description") or ""
-        det = RM.map_one(sn, desc)
         row = llm_lookup.get(sn)
+        # ── ①②③ 走**同源**选码 (resolve_rule) —— scope_candidate 用的是同一支 ──
+        _rr = resolve_rule(sn, desc, row)
+        det, raw_llm, llm_code = _rr["det"], _rr["raw_llm"], _rr["llm_code"]
+        detcode, c_det, code, via_llm = (_rr["detcode"], _rr["c_det"], _rr["code"],
+                                         _rr["via_llm"])
         # ── ① LLM code 过 canonical 闭集（越界 → 置空 + 计数 + 落 disagreements）──
-        raw_llm = (row[0] if row else "") or ""
-        llm_code = RM.canon_code(raw_llm)
-        if raw_llm and not llm_code:
+        if _rr["off_enum"]:
             _bump("llm_code_off_enum")
             S.setdefault("llm_off_enum_codes", Counter())[raw_llm] += 1
-            disagreements.append({"short_name": sn, "det": det.get("code") or "",
+            disagreements.append({"short_name": sn, "det": detcode,
                                   "llm": raw_llm, "out_of_enum": True})
         # ── ② det → canonical（改码表; 未登记 = fail-closed 落 unmapped）──
-        detcode = det.get("code") or ""
-        c_det = ""
-        if detcode:
-            dest = DET_CANONICAL.get(detcode)
-            if dest is None:
-                _bump("det_unregistered")
-                S.setdefault("det_unregistered_kinds", Counter())[detcode] += 1
-                unmapped.append({"short_name": sn, "det": detcode})
-                continue
-            if dest[0] != "skip":
-                c_det = dest[1]
+        if detcode and not _rr["registered"]:
+            _bump("det_unregistered")
+            S.setdefault("det_unregistered_kinds", Counter())[detcode] += 1
+            unmapped.append({"short_name": sn, "det": detcode})
+            continue
         # ── ③ 选码: LLM(已是 canonical) 优先, 否则 det 映射 ──
-        if llm_code:
-            code, via_llm = llm_code, True
-        elif c_det:
-            code, via_llm = c_det, False
-        else:
+        if not code:
             # 既没有 LLM code、det 也落不了: **保持旧行为**（不写进 unmapped —— 这批是
             # "正则完全没认出"的自由文本, 实测 9.4 万条, 塞进 unmapped 会把该字段变垃圾箱）。
             if detcode == "scope":
@@ -197,9 +261,24 @@ def build_structured(raw: list, cat_submit: str, cat_desc: str, llm_lookup: dict
             # 2026-09-18 任务B: det=scope 与 LLM 的 code=scope 落**同一条**分支。
             # 一个 sub 有多条 scope 规则时只留**第一条**(不叠加); 截到 SCOPE_TEXT_MAX,
             # 防版规标题(自由文本)把消费方的 agent 任务书撑爆。
-            if not scope_text:
-                scope_text = ev[:SCOPE_TEXT_MAX]
+            # 2026-09-18 任务A(方案②): **fail-closed 闸门** —— 只有复核判 keep 才落。
+            #   未复核 / verdict 越界 → 不落; 判 drop → 不落(旧值由 --scope 的新旧值比较清掉)。
+            #   三档计数分开报, 让"为什么没落"可核对, 也让回归看得见 (未复核数突然涨 = 没跑复核)。
+            # ⚠️ "_scope_seen" 是**同源不变量**的支点: 第一条候选判 drop 之后**不给后面的候选
+            #   机会** —— 这样"候选"(scope_candidate 返回的那一条) 与 "落的值" 永远一一对应;
+            #   若允许顺延, 复核表里判 drop 的第一条会被后面的 keep 悄悄替代, 复核就白做了。
+            if _scope_seen:
+                continue
+            _scope_seen = True
+            _cand = ev[:SCOPE_TEXT_MAX]
+            _v = (scope_review or {}).get(_cand)
+            if _v == "keep":
+                scope_text = _cand
                 _bump("scope_text_set")
+            elif _v == "drop":
+                _bump("scope_text_dropped")
+            else:
+                _bump("scope_text_unreviewed")
             continue
         if grp == "bans":
             item["policy"] = policy
@@ -303,7 +382,8 @@ def main() -> int:
     _ap.add_argument("--unmapped", action="store_true",
                      help="only rows whose structured.unmapped is non-empty (one-shot tail convergence)")
     _ap.add_argument("--scope", action="store_true",
-                     help="only rows whose structured.scope is still null (one-shot scope placement)")
+                     help="scope 的补写 + 清理: 只写**复核判 keep**的候选, 并清掉被判 drop 的旧值"
+                          " (rows with structured; 新旧值相同则跳过)")
     A = _ap.parse_args()
     dry, only_new, only_unmapped = bool(A.dry), bool(A.only_new), bool(A.unmapped)
     only_scope = bool(A.scope)
@@ -321,11 +401,13 @@ def main() -> int:
                        " AND jsonb_array_length(coalesce(rules_json->'structured'->'unmapped',");
             _where += " '[]'::jsonb)) > 0"
         elif only_scope:
-            # 2026-09-18 任务B: scope 还空着的行。JSON null 与"键不存在"都要算空 ——
+            # 2026-09-18 任务B: scope 的空行。JSON null 与"键不存在"都要算空 ——
             #   jsonb -> 'scope' 对不存在的键给 SQL NULL, 对 JSON null 给 jsonb 'null'。
-            _where += (" AND jsonb_exists(rules_json, 'structured')"
-                       " AND (rules_json->'structured'->'scope' IS NULL"
-                       " OR rules_json->'structured'->'scope' = 'null'::jsonb)")
+            # 2026-09-18 任务A(方案②): **不再只选空行** —— 判 drop 的行必须能被清掉,
+            #   否则脏值永远留在库里 (线上 14,459 行非空 scope 就是这么攒出来的)。
+            #   选中所有有 structured 的行, 靠"新旧值比较"跳过无变化者 → 只有真变化才写库
+            #   (实测仍是约 1.6k 次写入, 不是 15 万次无效 UPDATE)。
+            _where += " AND jsonb_exists(rules_json, 'structured')"
         # ⚠️ 2026-09-18 实测修复 (性能, 不是语义): 回写必须按 **主键 id** 定位。
         #   原来按 lower(display_name)=? → 该表达式**没有函数索引** → 每行 UPDATE 一次
         #   **全表 Seq Scan**: EXPLAIN 实测 179ms/行 (Rows Removed by Filter: 158,007)
@@ -343,6 +425,27 @@ def main() -> int:
                                      COALESCE(confidence,'')
                               FROM sub_rule_llm""").fetchall():
             llm_by_sub.setdefault(r[0], {})[r[1]] = r[2:]
+        # 2026-09-18 任务A: scope 复核结果 = **fail-closed 闸门的数据源**。
+        #   表不存在 / 没跑过 --scope-review → 空 dict → 一条 scope 都不落 (这正是预期行为,
+        #   不是故障); 所以要**明确打一行**告诉人"为什么 scope 是空的"。
+        #   ⚠️ 用 PRAGMA table_info 判存在 (与 ops_check 同一手法): 直接 SELECT 不存在的表在
+        #      PgConn 上会中断当前事务, 后面的写就全废。
+        scope_by_sub: dict = {}
+        try:
+            _scols = {r[1] for r in c.execute("PRAGMA table_info(sub_scope_llm)").fetchall()}
+        except Exception:  # noqa: BLE001
+            _scols = set()
+        if not _scols:
+            print("⚠️ 无 %s 表 → scope **一律不落** (fail-closed); "
+                  "先跑 python scripts/llm_review_sub_rules.py --scope-review"
+                  % SCOPE_REVIEW_TABLE)
+        else:
+            for r in c.execute("SELECT sub, scope_text, COALESCE(verdict,'') "
+                               "FROM sub_scope_llm").fetchall():
+                if r[2]:
+                    scope_by_sub.setdefault(r[0], {})[r[1]] = r[2]
+            print("scope 复核结果载入 %d 行 / %d 个 sub (keep 才落, 其余不落)"
+                  % (sum(len(v) for v in scope_by_sub.values()), len(scope_by_sub)))
         code_subs: Counter = Counter()
         stats: dict = {}
         written = 0
@@ -352,15 +455,19 @@ def main() -> int:
             d = rj if isinstance(rj, dict) else json.loads(rj)
             raw = d.get("raw") or []
             structured, _cs = build_structured(raw, cat_submit, cat_desc,
-                                               llm_by_sub.get(nm) or {}, stats)
+                                               llm_by_sub.get(nm) or {}, stats,
+                                               scope_review=scope_by_sub.get(nm) or {})
             code_subs.update(_cs)
-            if only_scope and not (structured.get("scope")
-                                   or (d.get("structured") or {}).get("scope")):
-                # 2026-09-18 任务B: --scope 是**一次性补写** —— 没算出 scope 的行不写。
+            if only_scope:
+                # 2026-09-18 任务B: --scope 是**一次性补写 + 清理** —— 没算出 scope 的行不写。
                 #   否则 15 万行无效 UPDATE(rules_json 整块重写 + rules_analyzed_at 推到现在),
                 #   而这 15 万行本来就没有 scope 可落。只有真变化才落库。
-                _skipped_unchanged += 1
-                continue
+                # 2026-09-18 任务A(方案②): 判据从"新值有没有"升级成"**新旧值是否相同**" ——
+                #   判 drop 的行(新值 None / 旧值非空)必须能被真的清掉。
+                _old_scope = (d.get("structured") or {}).get("scope")
+                if structured.get("scope") == _old_scope:
+                    _skipped_unchanged += 1
+                    continue
             d["structured"] = structured
             if not dry:
                 c.execute("UPDATE sub_catalog SET rules_json=?::jsonb, rules_analyzed_at=now() "
@@ -396,8 +503,12 @@ def main() -> int:
         print("  LLM code 越界(闭集外)   %d %s"
               % (stats.get("llm_code_off_enum", 0),
                  dict(stats.get("llm_off_enum_codes") or {})))
-        print("  det=scope 落 scope.text %d (任务B; 每个 sub 只留第一条, 截 %d 字)"
+        print("  scope.text 落库(复核判 keep) %d (任务B; 每个 sub 只留第一条, 截 %d 字)"
               % (stats.get("scope_text_set", 0), SCOPE_TEXT_MAX))
+        print("  scope 复核判 drop 不落     %d (任务A; 已落值会被 --scope 清掉)"
+              % stats.get("scope_text_dropped", 0))
+        print("  scope 未复核(或 verdict 越界)不落 %d (fail-closed; 必须能对上复核表的行数)"
+              % stats.get("scope_text_unreviewed", 0))
         print("  det=scope 仍未落(防线)  %d (改码表之后不可能 > 0)" % stats.get("scope_not_placed", 0))
         print("  det 也认不出(旧行为不落) %d" % stats.get("det_none_not_placed", 0))
         if only_scope:

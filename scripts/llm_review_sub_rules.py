@@ -6,9 +6,20 @@
 硬约束：evidence 必须是**原文子串**（程序侧校验，失败整条降级）、temp=0、只回 JSON、数值范围校验。
 产出：与确定性 `sub_rules_map` 逐条比对 → disagreements（正则漏 / LLM 编）。
 
+2026-09-18 任务A（owner 选**方案②**）：本脚本新增 **scope 复核**（--scope-review）。
+  背景（业务机实测）：第 18 个 det scope 落进 structured.scope.text 的 **14,459 行里有
+  1,597（11%）不在话题范围语域** —— 例：Personal Attacks / Rule 1 / Rules / 2. / USO
+  （其中 18 条短于 5 字）。根因是 det=scope 由**描述命中**判定，而按证据纪律落库的是
+  **short_name 原文** → 落下来的是"别的规则的标题"。owner 定调：**scope.text 必须经复核才落**。
+  · --scope-review 对每条候选 scope.text 判定 keep/drop（"这段文本本身是不是话题范围陈述"），
+    结果进 sub_scope_llm；merge 侧 fail-closed（只有 keep 才落；drop/未复核不落，已落要清）。
+  · 候选枚举**与 merge 同源**（merge_sub_rules.scope_candidate）—— 不是另抄一份判据。
+
 用法（业务机）：
-    python _tools/llm_review_rules.py --limit 5      # 试跑(先看输出形态)
-    python _tools/llm_review_rules.py --all          # 全量 8,505 条
+    python scripts/llm_review_sub_rules.py --limit 5                    # 试跑(先看输出形态)
+    python scripts/llm_review_sub_rules.py --all --workers 8            # 全量 8,490 条(任务B 复跑)
+    python scripts/llm_review_sub_rules.py --scope-review --limit 300   # scope 复核: 有界样本
+    python scripts/llm_review_sub_rules.py --scope-review --all --workers 8
 """
 from __future__ import annotations
 
@@ -17,12 +28,20 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import urllib.request
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, "/opt/vibedollar")
 from vibedollar_v2.pipeline import metrics           # noqa: E402
 from vibedollar_v2.pipeline import sub_rules_map as M  # noqa: E402
+# 候选枚举/落点判据的**唯一真源**在 merge_sub_rules（scope_candidate / resolve_rule）。
+# 为什么跨模块 import 而不是在这里再写一份: "复核的候选" 必须**逐字等于** "merge 会落的值",
+# 抄一份 = 两份判据迟早分叉（本仓两份看守副本分叉的事故就是同类）。
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from scripts import merge_sub_rules as MRG           # noqa: E402
 
 # ── canonical 闭集 (owner 2026-09-18 改码表) ─────────────────────────────────
 # prompt **只允许**从这个闭集里选 code; 越界一律置空 + 计数 (转进提案池, 不写脏 code)。
@@ -91,6 +110,90 @@ gates(门槛声明, 只登记"有门槛"): %s
 版规标题: %s
 版规说明: %s"""
 
+# ── scope 复核 prompt (owner 2026-09-18 方案②) ───────────────────────────────
+# 判据只有一条: **标题文本本身**是不是一句"话题范围陈述"。
+#   为什么只看标题: 落库的 scope 只存标题原文, 消费方 (outreach_advice 的 agent 任务书)
+#   只会看到这一行 —— 标题读不出来, 这一行就是脏数据 (实测 11% 是 "Personal Attacks" /
+#   "Rule 1" / "2." 这类**别的规则的标题或编号占位**)。
+#   说明只作参考: 说明里写了"必须相关"但标题是编号 → 仍 drop (下游看不到说明)。
+# 输出: 结构化 JSON + verdict 越界计数 (沿用 code 复核的 off_enum 风格)。
+# 2026-09-18 任务A: scope 复核的**独立**版本戳 (它的 prompt 与 code 复核不是一回事,
+#   共用一串就分不清"这条 keep 是哪版判的")。改 SCOPE_PROMPT 必须递增它。
+SCOPE_PROMPT_VERSION = "20260918-scope1"
+SCOPE_PROMPT = """你是 Reddit 版规结构化专家。下面是一条版规的**标题**与**说明**。
+这条版规被确定性规则判成了「话题范围(scope)」类 —— 它**可能**是在说"本版只收什么话题 /
+内容必须与什么相关"。现在只判定一件事: **标题本身**是不是一句"话题范围陈述"?
+
+为什么只看标题: 落库的 scope 字段**只存标题原文**, 消费方(给客户写外联的任务书里)只会
+看到这一行, 看不到说明。标题读不出来是话题范围, 这一行就是**脏数据**, 会把下游带偏。
+
+- keep: 标题自身就是话题范围/相关性要求。
+  例: "Stay on topic" / "Relevance" / "Keep posts on-topic" / "Sub Relevancy" /
+      "Posts must be related to X" / "No off-topic posts" / "Only X content allowed"
+- drop: 标题**不是**话题范围陈述。以下任一情况都 drop:
+  · 编号/占位/残片: "1" / "2." / "#1" / "vi." / "Rule 1" / "Rules" / "第三章"
+  · 是**别的**规则的标题(与话题范围无关): "Personal Attacks" / "No Spam" / "Gore" /
+    "News" / "LFG" / "Be Civil" / "No Self Promotion"
+  · 只是名词/版名/缩写, 单看读不出"范围 / 相关性": "Male" / "USO" / "Jerk" / "Scum"
+  · 太短或语义不完整, 拿它无法判断话题范围
+
+说明仅供参考: 即使说明里写了"必须相关", 只要**标题**读不出来, 也 drop。
+
+只输出 JSON:
+{"verdict": "keep|drop", "reason": "<20 字以内, 说明为什么>", "confidence": "high|medium|low"}
+版规标题: %s
+版规说明: %s"""
+
+# ── 计费 (owner 明确要"花费必须报") ─────────────────────────────────────────
+# 单价来源: DeepSeek 官方价页 https://api-docs.deepseek.com/quick_start/pricing
+#   (2026-09-18 抓取) deepseek-flash: 输入(缓存未命中) $0.30/M(峰) / 输出 $1.20/M(峰);
+#   **谷时(off-peak)是峰值的一半** → 报告里同时给上下界, 不做单一数字的假精确。
+#   ⚠️ 假设: 本机 .env 没设 LLM_MODEL → 脚本默认 model="deepseek-chat"; 若该别名按别的价
+#      计费, 换掉本表即可 (报告里同时打印 API 回的 model id, 不藏假设)。
+PRICE_USD_PER_MTOK = {"in_miss_peak": 0.30, "in_hit_peak": 0.006, "out_peak": 1.20}
+
+
+class Cost:
+    """跨线程累计用量 → 调用次数 / 输入输出 token / 估算花费 (owner 要的原始数字)。"""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.calls = 0
+        self.errs = 0
+        self.in_miss = 0
+        self.in_hit = 0
+        self.out = 0
+
+    def add(self, usage: dict | None) -> None:
+        u = usage or {}
+        with self.lock:
+            self.calls += 1
+            self.in_miss += int(u.get("prompt_cache_miss_tokens",
+                                      u.get("prompt_tokens", 0)) or 0)
+            self.in_hit += int(u.get("prompt_cache_hit_tokens", 0) or 0)
+            self.out += int(u.get("completion_tokens", 0) or 0)
+
+    def add_err(self) -> None:
+        with self.lock:
+            self.errs += 1
+
+    def usd(self, half: bool = False) -> float:
+        k = 0.5 if half else 1.0
+        return k * (self.in_miss / 1e6 * PRICE_USD_PER_MTOK["in_miss_peak"]
+                    + self.in_hit / 1e6 * PRICE_USD_PER_MTOK["in_hit_peak"]
+                    + self.out / 1e6 * PRICE_USD_PER_MTOK["out_peak"])
+
+    def line(self) -> str:
+        n = max(self.calls, 1)
+        return ("调用 %d 次 (失败 %d) | 输入 token %d (缓存命中 %d) | 输出 token %d | "
+                "单条均摊 输入 %.0f / 输出 %.0f token | 估算花费 $%.4f (谷时 $%.4f)"
+                " [单价: 输入 $%.2f/M, 缓存命中 $%.3f/M, 输出 $%.2f/M, 峰时]"
+                % (self.calls, self.errs, self.in_miss + self.in_hit, self.in_hit, self.out,
+                   (self.in_miss + self.in_hit) / n, self.out / n,
+                   self.usd(False), self.usd(True),
+                   PRICE_USD_PER_MTOK["in_miss_peak"], PRICE_USD_PER_MTOK["in_hit_peak"],
+                   PRICE_USD_PER_MTOK["out_peak"]))
+
 
 def load_llm_cfg() -> dict:
     """从环境变量 / .env 找 DeepSeek 配置; 只打印掩码后的 key 前缀。"""
@@ -117,13 +220,22 @@ def load_llm_cfg() -> dict:
     return cfg
 
 
-def ask(cfg: dict, sn: str, desc: str, timeout: int = 60) -> dict | None:
-    content = PROMPT % (", ".join(sorted(WHITELIST["bans"])),
-                        ", ".join(sorted(WHITELIST["topic_bans"])),
-                        ", ".join(sorted(WHITELIST["process"])),
-                        ", ".join(sorted(WHITELIST["notes"])),
-                        ", ".join(sorted(WHITELIST["gates"])),
-                        sn, desc[:1500])
+def code_content(sn: str, desc: str) -> str:
+    """code 复核的完整提示词 (白名单从闭集现拼 —— 改了闭集, prompt 自动跟着变)。"""
+    return PROMPT % (", ".join(sorted(WHITELIST["bans"])),
+                     ", ".join(sorted(WHITELIST["topic_bans"])),
+                     ", ".join(sorted(WHITELIST["process"])),
+                     ", ".join(sorted(WHITELIST["notes"])),
+                     ", ".join(sorted(WHITELIST["gates"])),
+                     sn, desc[:1500])
+
+
+def _post(cfg: dict, content: str, timeout: int = 90) -> tuple:
+    """一次 chat/completions → (parsed|None, usage dict, api 回的 model, err|None)。
+
+    为什么单独抽出来: 花费必须可报 (owner 要求), 而 usage 只有在这一层能拿到 ——
+    原来的 ask() 把整个响应丢掉只留 content, token 数量就永远查不回来了。
+    """
     body = {
         "model": cfg["model"], "temperature": 0,
         "response_format": {"type": "json_object"},
@@ -137,91 +249,177 @@ def ask(cfg: dict, sn: str, desc: str, timeout: int = 60) -> dict | None:
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             d = json.loads(r.read().decode("utf-8", "replace"))
-        return json.loads(d["choices"][0]["message"]["content"])
+        return (json.loads(d["choices"][0]["message"]["content"]),
+                d.get("usage") or {}, d.get("model") or cfg["model"], None)
     except Exception as e:  # noqa: BLE001
-        return {"_error": repr(e)[:160]}
+        return None, {}, cfg["model"], repr(e)[:160]
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--limit", type=int, default=5)
-    ap.add_argument("--all", action="store_true")
-    a = ap.parse_args()
-    cfg = load_llm_cfg()
-    print("LLM: model=%s base=%s key=%s…(%d 字符)"
-          % (cfg["model"], cfg["base"], cfg["key"][:6], len(cfg["key"])))
-    if not cfg["key"]:
-        print("⚠️ 没找到 DeepSeek key —— 请确认 .env 里的变量名")
-        return 2
+def ask(cfg: dict, sn: str, desc: str, timeout: int = 60) -> dict | None:
+    out, _u, _m, err = _post(cfg, code_content(sn, desc), timeout)
+    if err:
+        return {"_error": err}
+    return out
 
-    c = metrics._conn()
+
+def ask_scope(cfg: dict, title: str, desc: str, timeout: int = 60) -> tuple:
+    """scope 复核一次请求 → (out|None, usage, model, err|None)。"""
+    return _post(cfg, SCOPE_PROMPT % (title[:200], (desc or "")[:800]), timeout)
+
+
+def _conn():
+    return metrics._conn()
+
+
+def _ensure_code_table(c) -> None:
+    c.execute("""CREATE TABLE IF NOT EXISTS sub_rule_llm (
+        sub TEXT, short_name TEXT, code TEXT, applies_to TEXT,
+        enforcement TEXT, policy TEXT, evidence TEXT, proposed_code TEXT,
+        confidence TEXT, det_code TEXT, agree BOOLEAN, ok_evidence BOOLEAN,
+        sanity_bad BOOLEAN, analyzed_at TIMESTAMPTZ DEFAULT now(),
+        prompt_version TEXT, run_id TEXT,
+        PRIMARY KEY (sub, short_name))""")
+    # 表**已存在**时 CREATE TABLE IF NOT EXISTS 不会补列 —— 显式加, 幂等。
+    #   2026-09-18 任务B 新增: off_enum (越界=程序侧拦下, 可 SQL 反查) / det_canon
+    #   (canonical 口径的 det, 让"两边同源才可比") / in_tokens/out_tokens (花费可回溯)。
+    for _col, _ty in (("prompt_version", "TEXT"), ("run_id", "TEXT"),
+                      ("off_enum", "BOOLEAN"), ("det_canon", "TEXT"),
+                      ("in_tokens", "INTEGER"), ("out_tokens", "INTEGER"),
+                      ("api_model", "TEXT")):
+        try:
+            c.execute("ALTER TABLE sub_rule_llm ADD COLUMN IF NOT EXISTS " + _col + " " + _ty)
+        except Exception:  # noqa: BLE001
+            pass
+    c.commit()
+
+
+def _ensure_scope_table(c) -> None:
+    """scope 复核结果表。**PK (sub, scope_text)** —— 复核的对象就是"这一行文本",
+    与 merge 的落点判据 (sub, scope.text) 一一对应, 不引入第二把钥匙。"""
+    c.execute("""CREATE TABLE IF NOT EXISTS sub_scope_llm (
+        sub TEXT, scope_text TEXT, title TEXT, src TEXT, verdict TEXT, reason TEXT,
+        confidence TEXT, prompt_version TEXT, run_id TEXT, api_model TEXT,
+        in_tokens INTEGER, out_tokens INTEGER,
+        analyzed_at TIMESTAMPTZ DEFAULT now(),
+        PRIMARY KEY (sub, scope_text))""")
+    c.commit()
+
+
+def scope_rows(c) -> list:
+    """候选枚举: **与 merge 同源** (MRG.scope_candidate) —— 复核的文本 == merge 会落的值。
+
+    为什么不用 "structured.scope 非空" 当候选集合 (那样只要 1.4 万行 SQL 就行):
+      fail-closed 之后 merge **不再**给未复核的候选落 scope → 用已落值枚举就成了死循环,
+      新 sub 永远不会有候选被复核。所以候选从 **raw 规则** 反推 (与 merge 同一支判据)。
+    """
+    rows = c.execute("SELECT display_name, rules_json, COALESCE(submit_text,''), "
+                     "COALESCE(description,'') FROM sub_catalog "
+                     "WHERE rules_json IS NOT NULL").fetchall()
+    llm_by_sub: dict = {}
+    for r in c.execute("""SELECT sub, short_name, COALESCE(code,''), COALESCE(applies_to,''),
+                                 COALESCE(enforcement,''), COALESCE(policy,''),
+                                 COALESCE(evidence,''), COALESCE(proposed_code,''),
+                                 COALESCE(confidence,'')
+                          FROM sub_rule_llm""").fetchall():
+        llm_by_sub.setdefault(r[0], {})[r[1]] = r[2:]
+    out = []
+    for nm, rj, cat_submit, cat_desc in rows:
+        d = rj if isinstance(rj, dict) else json.loads(rj)
+        text, desc = MRG.scope_candidate(d.get("raw") or [], llm_by_sub.get(nm) or {})
+        if not text:
+            continue
+        src = "rule"
+        if not desc:
+            # 标题没在 raw 里配到说明 (例: 旧 LLM 落的是 evidence 而非 short_name) →
+            # 用**列上的原文**兜底, 不编造上下文。
+            desc, src = (cat_desc or cat_submit or ""), "fallback"
+        out.append((nm, text, desc, src))
+    return out
+
+
+def run_code_review(cfg: dict, a) -> int:
+    """任务B: code 复核 (canonical 闭集 prompt) —— 可复跑, 带花费。"""
+    c = _conn()
     try:
         rows = c.execute("SELECT display_name, rules_json FROM sub_catalog "
                          "WHERE rules_json IS NOT NULL").fetchall()
-    finally:
+        # ── 断点续跑 (2026-09-14 诊断结论; 2026-09-18 改为**按版本**) ──
+        # 原实现: 跳过**所有**已处理过的 (sub, short_name) → 换了 PROMPT/白名单之后
+        #   跑 --all 会**一条都不处理** (行数冻结的另一种表现), 必须手工清表才能复跑。
+        # 现在: 只跳过**本版本**已处理过的行 → 版本一升级就自动全量复跑 (残行仍续跑)。
+        done = set()
         try:
-            c.close()
-        except Exception:  # noqa: BLE001
-            pass
-
-    try:                      # 逐行日志可见: nohup > log 时 Python stdout 是块缓冲, 看不到进度
-        sys.stdout.reconfigure(line_buffering=True)
-    except Exception:  # noqa: BLE001
-        pass
-    # ── 断点续跑 (2026-09-14 诊断结论) ──
-    # 原来每次重启都**全表重跑**并按 PK upsert 覆盖同一批行 → 表现为"行数冻结在 481、
-    # analyzed_at 却被刷新(跨度增长)"。现在跳过已处理过的 (sub, short_name), kill 后可接着跑。
-    done = set()
-    try:
-        _c = metrics._conn()
-        done = {(r[0], r[1]) for r in _c.execute(
-            "SELECT sub, short_name FROM sub_rule_llm").fetchall()}
-        _c.close()
-        print("已处理 %d 条 → 跳过, 从断点续跑" % len(done))
-    except Exception as e:  # noqa: BLE001
-        print("(无历史表, 从头开始): %s" % str(e)[:60])
-    n = 0
-    disagree = 0
-    proposed = {}
-    off_enum: dict = {}          # 闭集外 code 计数 (owner 2026-09-18: 越界=落 unmapped+计数)
-    for nm, rj in rows:
-        d = rj if isinstance(rj, dict) else json.loads(rj)
-        for r in (d.get("raw") or []):
-            if not isinstance(r, dict):
-                continue
-            sn = r.get("short_name") or ""
-            desc = r.get("description") or ""
-            if not sn.strip():
-                continue
-            if (nm, sn[:200]) in done:
-                continue                      # 断点续跑: 这条已处理过
-            n += 1
-            if not a.all and n > a.limit:
+            _c = _conn()
+            done = {(r[0], r[1]) for r in _c.execute(
+                "SELECT sub, short_name FROM sub_rule_llm WHERE prompt_version=?",
+                (PROMPT_VERSION,)).fetchall()}
+            _c.close()
+            print("已按 %s 版本处理 %d 条 → 跳过, 从断点续跑" % (PROMPT_VERSION, len(done)))
+        except Exception as e:  # noqa: BLE001
+            print("(无历史表, 从头开始): %s" % str(e)[:60])
+        _ensure_code_table(_conn())
+        # 2026-09-18 任务B: **可比复跑** —— 只重跑 09-14/15 那批存量 key (无版本戳)。
+        #   为什么必须能这样跑: 目录已从 09-15 的规模扩到 15.8 万个 sub, 全表规则条数是
+        #   **几十万**级 —— 一次全量复跑是几十万次调用 (花费/时长都不可接受), 而且与 09-15
+        #   的基线**不同 population**, 比出来的百分比没有意义。锁到同一批 key 才是苹果对苹果。
+        want = None
+        if a.redo_legacy:
+            _c = _conn()
+            want = {(r[0], r[1]) for r in _c.execute(
+                "SELECT sub, short_name FROM sub_rule_llm "
+                "WHERE prompt_version IS NULL").fetchall()}
+            _c.close()
+            print("--redo-legacy: 只复跑**存量无版本戳**的 %d 条 (与 09-15 基线同一批 key)"
+                  % len(want))
+        tasks, cnt = [], 0
+        for nm, rj in rows:
+            d = rj if isinstance(rj, dict) else json.loads(rj)
+            for r in (d.get("raw") or []):
+                if not isinstance(r, dict):
+                    continue
+                sn = r.get("short_name") or ""
+                desc = r.get("description") or ""
+                if not sn.strip():
+                    continue
+                if (nm, sn[:200]) in done:
+                    continue
+                if want is not None and (nm, sn[:200]) not in want:
+                    continue
+                tasks.append((nm, sn, desc))
+                cnt += 1
+                if not a.all and cnt >= a.limit:
+                    break
+            if not a.all and cnt >= a.limit:
                 break
+        cost = Cost()
+        stats = {"disagree": 0, "off_enum": 0, "n": 0, "agree": 0}
+        off_enum: Counter = Counter()
+        proposed: Counter = Counter()
+        lock = threading.Lock()
+        wc = _conn()
+
+        def _one(t):
+            nm, sn, desc = t
             det = M.map_one(sn, desc)
-            out = ask(cfg, sn, desc)
-            if out is None or "_error" in (out or {}):
-                print("  ❌ r/%s | %s → %s" % (nm, sn[:40], (out or {}).get("_error", "?")))
-                continue
+            out, usage, model, err = _post(cfg, code_content(sn, desc))
+            if err or not isinstance(out, dict):
+                cost.add_err()
+                print("  ❌ r/%s | %s → %s" % (nm, sn[:40], err or "空响应"))
+                return
+            cost.add(usage)
             code = (out.get("code") or "").strip()
             ev = (out.get("evidence") or "").strip()
             ok_ev = bool(ev) and ev in (sn + " " + desc)
             bad_code = bool(code) and not any(code in v for v in WHITELIST.values())
-            # ── 程序侧 code 白名单校验（2026-09-14 体检实测：仅改 prompt 不够）──
-            # LLM 仍会把**组名**（notes / topic_bans / process）或字面 'unknown' 当 code 返回。
-            # 纪律：不写脏 code —— 脏值转进提案池（便于统计），code 置空并计为分歧。
+            off = False
             if bad_code:
                 if not (out.get("proposed_code") or "").strip():
                     out["proposed_code"] = code
                 code = ""
-                # owner 2026-09-18: **越界一律落 unmapped + 计数** —— 计数落在这里,
-                # 让"LLM 又在自造 code"这件事每次运行都有可核对的数字, 而不是只闪一行日志。
-                off_enum[out["proposed_code"]] = off_enum.get(out["proposed_code"], 0) + 1
+                off = True
+                with lock:
+                    off_enum[out["proposed_code"]] += 1
                 print("      ↳ 闭集外 code 被拦(转提案池): %r" % (out.get("proposed_code"),))
-            # ── content_type_restricted 的**证据门**（2026-09-14 中途发现的"垃圾箱迁移"）──
-            # 该 code 一上线就成了新的默认值（343/1937 = 17.7%，取代了 no_low_effort 的位置）。
-            # 纪律：认定"内容形式限制"必须能在原文里指出**具体约束词**，否则不认（置空 + 进提案池）。
-            # 这是"确定性证据反查高频 code"的第一个落地样本，不是继续求 prompt。
             if code == "content_type_restricted":
                 _ct = re.compile(r"\b(only|static|image|images|photo|photos|video|gif|"
                                  r"screenshot|album|compilation|link posts?)\b", re.I)
@@ -229,93 +427,228 @@ def main() -> int:
                     out["proposed_code"] = out.get("proposed_code") or code
                     code = ""
                     print("      ↳ content_type_restricted 证据不足被拦（无具体约束词）")
-            # ── policy sanity 护栏 (2026-09-14 试跑实测: LLM 把 "No spam…" 标成 conditional) ──
-            # 标题以 No/Don't/Never/严禁 开头 = 明令禁止 → policy 不许是 conditional/allowed。
-            # 违反的行**标出来**而不是采信 LLM (不信任单一来源)。
             policy = (out.get("policy") or "unknown").strip()
             sanity_bad = False
-            if re.match(r"^\s*(no\b|don'?t\b|never\b|not allowed)", sn, re.I) and policy in ("conditional", "allowed"):
+            if re.match(r"^\s*(no\b|don'?t\b|never\b|not allowed)", sn, re.I) and policy in (
+                    "conditional", "allowed"):
                 sanity_bad = True
-                policy = "banned"          # 以原文标题为准纠正
-            # ── 镜像护栏 ①: 正向行为规范 ≠ 禁令（2026-09-14 验收②实测违反 6.8%）──
-            # prompt 里已写"Be/Follow/Respect… → policy=unknown"，仍被违反 → 程序侧定案。
+                policy = "banned"
             if (re.match(r"^\s*(be\b|follow\b|respect\b|keep\b|please keep|stay\b|be nice|be kind)",
                          sn, re.I)
                     or re.search(r"civil|reddiquette|respectful|be nice|be kind", sn, re.I)):
                 if policy == "banned":
                     sanity_bad = True
-                    policy = "unknown"     # 正向规范不产"禁止"结论
-            # ── 镜像护栏 ②: 确定性映射判定的 `scope`(话题范围) 不被 LLM 覆盖成禁令 ──
-            #    验收①实测违反 4.8%（prompt 说了"这是 scope 不是 bans"仍被违反）。
-            #    `scope` 依据 short_name 关键词锚定，可信度高于 LLM 的语义猜测 → 以确定性为准。
+                    policy = "unknown"
             if det.get("code") == "scope" and code and code not in (
                     "scope", "behaviour_soft", "reddit_wide"):
                 sanity_bad = True
                 code = "scope"
-            agree = (det.get("code") == code)
-            if not agree:
-                disagree += 1
-            # ── 结论落库: 单独一张表, 不碰 rules_json (全量跑完再做合并) ──
+            # ── 与确定性映射比对: **canonical 口径** (两边同源才可比) ──
+            # 旧版拿 raw det (如 behaviour_soft) 去比 canonical llm (be_civil) → 必然不一致,
+            # 09-15 那个 65% 里很大一块是**口径差**, 不是真分歧。这里 det 也过 DET_CANONICAL,
+            # 并把 det_canon 落库 → 口径可 SQL 反查, 不是我口头声明。
+            detcode = det.get("code") or ""
+            dest = MRG.DET_CANONICAL.get(detcode)
+            det_canon = dest[1] if (dest and dest[0] != "skip") else ""
+            agree = (det_canon == code)
             try:
-                if n == 1:
-                    _c = metrics._conn()
-                    _c.execute("""CREATE TABLE IF NOT EXISTS sub_rule_llm (
-                        sub TEXT, short_name TEXT, code TEXT, applies_to TEXT,
-                        enforcement TEXT, policy TEXT, evidence TEXT, proposed_code TEXT,
-                        confidence TEXT, det_code TEXT, agree BOOLEAN, ok_evidence BOOLEAN,
-                        sanity_bad BOOLEAN, analyzed_at TIMESTAMPTZ DEFAULT now(),
-                        prompt_version TEXT, run_id TEXT,
-                        PRIMARY KEY (sub, short_name))""")
-                    # 2026-09-15 (P4-④): 表**已存在**时 CREATE TABLE IF NOT EXISTS
-                    # 不会补列 —— 显式加, 幂等; 失败不阻断 (列已在时 PG 报错可忽略)
-                    for _col in ("prompt_version", "run_id"):
-                        try:
-                            _c.execute("ALTER TABLE sub_rule_llm ADD COLUMN IF NOT EXISTS "
-                                       + _col + " TEXT")
-                        except Exception:  # noqa: BLE001
-                            pass
-                    _c.commit()
-                    _c.close()
-                _c = metrics._conn()
-                _c.execute("""INSERT INTO sub_rule_llm
-                    (sub, short_name, code, applies_to, enforcement, policy, evidence,
-                     proposed_code, confidence, det_code, agree, ok_evidence, sanity_bad,
-                     prompt_version, run_id)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                    ON CONFLICT (sub, short_name) DO UPDATE SET
-                     code=EXCLUDED.code, applies_to=EXCLUDED.applies_to,
-                     enforcement=EXCLUDED.enforcement, policy=EXCLUDED.policy,
-                     evidence=EXCLUDED.evidence, proposed_code=EXCLUDED.proposed_code,
-                     confidence=EXCLUDED.confidence, det_code=EXCLUDED.det_code,
-                     agree=EXCLUDED.agree, ok_evidence=EXCLUDED.ok_evidence,
-                     sanity_bad=EXCLUDED.sanity_bad, analyzed_at=now(),
-                     prompt_version=EXCLUDED.prompt_version, run_id=EXCLUDED.run_id""",
-                    (nm, sn[:200], code, (out.get("applies_to") or "unknown"),
-                     (out.get("enforcement") or "unknown"), policy, ev[:400],
-                     (out.get("proposed_code") or "")[:120], (out.get("confidence") or ""),
-                     det.get("code") or "", agree, ok_ev, sanity_bad,
-                     PROMPT_VERSION, RUN_ID))
-                _c.commit()
-                _c.close()
+                with lock:
+                    wc.execute(
+                        """INSERT INTO sub_rule_llm
+                        (sub, short_name, code, applies_to, enforcement, policy, evidence,
+                         proposed_code, confidence, det_code, agree, ok_evidence, sanity_bad,
+                         prompt_version, run_id, off_enum, det_canon, in_tokens, out_tokens,
+                         api_model)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                        ON CONFLICT (sub, short_name) DO UPDATE SET
+                         code=EXCLUDED.code, applies_to=EXCLUDED.applies_to,
+                         enforcement=EXCLUDED.enforcement, policy=EXCLUDED.policy,
+                         evidence=EXCLUDED.evidence, proposed_code=EXCLUDED.proposed_code,
+                         confidence=EXCLUDED.confidence, det_code=EXCLUDED.det_code,
+                         agree=EXCLUDED.agree, ok_evidence=EXCLUDED.ok_evidence,
+                         sanity_bad=EXCLUDED.sanity_bad, analyzed_at=now(),
+                         prompt_version=EXCLUDED.prompt_version, run_id=EXCLUDED.run_id,
+                         off_enum=EXCLUDED.off_enum, det_canon=EXCLUDED.det_canon,
+                         in_tokens=EXCLUDED.in_tokens, out_tokens=EXCLUDED.out_tokens,
+                         api_model=EXCLUDED.api_model""",
+                        (nm, sn[:200], code, (out.get("applies_to") or "unknown"),
+                         (out.get("enforcement") or "unknown"), policy, ev[:400],
+                         (out.get("proposed_code") or "")[:120],
+                         (out.get("confidence") or ""), detcode, agree, ok_ev, sanity_bad,
+                         PROMPT_VERSION, RUN_ID, off, det_canon,
+                         int((usage or {}).get("prompt_tokens", 0) or 0),
+                         int((usage or {}).get("completion_tokens", 0) or 0), model))
+                    wc.commit()
             except Exception as _e:  # noqa: BLE001
                 print("  ⚠️ 落库失败: %s" % str(_e)[:90])
-            if out.get("proposed_code"):
-                proposed[out["proposed_code"]] = proposed.get(out["proposed_code"], 0) + 1
+            with lock:
+                stats["n"] += 1
+                stats["agree" if agree else "disagree"] += 1
+                stats["off_enum"] += (1 if off else 0)
+                if out.get("proposed_code"):
+                    proposed[out["proposed_code"]] += 1
             print("  %s r/%-18s %-34s det=%-18s llm=%-18s policy=%-11s enf=%-10s ev=%s%s"
                   % ("✅" if agree else "⚠️", nm[:18], sn[:34],
-                     det.get("code", "(unmapped)"), code or "(空)",
+                     detcode or "(unmapped)", code or "(空)",
                      out.get("policy", "?"), out.get("enforcement", "?"),
                      "ok" if ok_ev else "❌非原文",
                      ("  prop=" + out["proposed_code"]) if out.get("proposed_code") else ""))
-            time.sleep(0.3)
-        if not a.all and n > a.limit:
-            break
-    print("\n共处理 %d 条; 与确定性映射不一致 %d 条" % (min(n, a.limit) if not a.all else n, disagree))
-    print("闭集外(被拦, 落 unmapped/提案池) %d 条 %s"
-          % (sum(off_enum.values()), json.dumps(off_enum, ensure_ascii=False)))
-    if proposed:
-        print("LLM 建议的新 code:", json.dumps(proposed, ensure_ascii=False))
-    return 0
+
+        _t0 = time.time()
+        if a.workers > 1 and tasks:
+            with ThreadPoolExecutor(max_workers=a.workers) as ex:
+                list(ex.map(_one, tasks))
+        else:
+            for t in tasks:
+                _one(t)
+                time.sleep(0.3)
+        try:
+            wc.close()
+        except Exception:  # noqa: BLE001
+            pass
+        n = stats["n"]
+        el = max(time.time() - _t0, 1e-9)
+        print("")
+        print("=== 任务B: LLM 复核 (canonical 闭集 prompt %s) 复跑结果 ===" % PROMPT_VERSION)
+        print("共处理 %d 条; 与确定性映射(canonical 口径)不一致 %d 条 (%.1f%%)"
+              % (n, stats["disagree"], 100.0 * stats["disagree"] / max(n, 1)))
+        print("  一致 %d 条 (%.1f%%) | 其中 det 也认不出(det_canon 空) 的行会自然计入不一致"
+              % (stats["agree"], 100.0 * stats["agree"] / max(n, 1)))
+        print("闭集外(被拦, 落 proposed_code 提案池) %d 条 %s"
+              % (stats["off_enum"], json.dumps(off_enum, ensure_ascii=False)))
+        if proposed:
+            print("LLM 建议的新 code top30: %s"
+                  % json.dumps(proposed.most_common(30), ensure_ascii=False))
+        print("花费: %s" % cost.line())
+        print("耗时 %.0fs (%.1f 条/s, workers=%d)" % (el, n / el, a.workers))
+        return 0
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def run_scope_review(cfg: dict, a) -> int:
+    """任务A: scope 复核 —— 每条候选 scope.text 判 keep/drop, 落 sub_scope_llm (带花费)。"""
+    c = _conn()
+    try:
+        _ensure_scope_table(c)
+        done = {(r[0], r[1]) for r in c.execute(
+            "SELECT sub, scope_text FROM sub_scope_llm WHERE prompt_version=?",
+            (SCOPE_PROMPT_VERSION,)).fetchall()}
+        cands = scope_rows(c)
+        print("候选 scope.text (与 merge 同源枚举) = %d; 本版本已复核 %d → 跳过"
+              % (len(cands), len(done)))
+        tasks = [t for t in cands if (t[0], t[1]) not in done]
+        if not a.all:
+            tasks = tasks[:a.limit]
+        print("本次复核 %d 条 (limit=%s all=%s workers=%d)"
+              % (len(tasks), a.limit, a.all, a.workers))
+        cost = Cost()
+        vc: Counter = Counter()
+        bad_verdict: Counter = Counter()
+        lock = threading.Lock()
+        wc = _conn()
+
+        def _one(t):
+            nm, text, desc, src = t
+            out, usage, model, err = ask_scope(cfg, text, desc)
+            if err or not isinstance(out, dict):
+                cost.add_err()
+                print("  ❌ r/%-18s %-30s → %s" % (nm[:18], repr(text[:30]), err or "空响应"))
+                return
+            cost.add(usage)
+            v = str(out.get("verdict") or "").strip().lower()
+            if v not in MRG.SCOPE_VERDICTS:
+                with lock:
+                    bad_verdict[v or "(空)"] += 1
+                v = ""      # verdict 越界 = 不可采信 → 等同"未复核" (fail-closed)
+            reason = str(out.get("reason") or "")[:120]
+            conf = str(out.get("confidence") or "")[:20]
+            try:
+                with lock:
+                    wc.execute(
+                        """INSERT INTO sub_scope_llm
+                        (sub, scope_text, title, src, verdict, reason, confidence,
+                         prompt_version, run_id, api_model, in_tokens, out_tokens)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                        ON CONFLICT (sub, scope_text) DO UPDATE SET
+                         title=EXCLUDED.title, src=EXCLUDED.src, verdict=EXCLUDED.verdict,
+                         reason=EXCLUDED.reason, confidence=EXCLUDED.confidence,
+                         prompt_version=EXCLUDED.prompt_version, run_id=EXCLUDED.run_id,
+                         api_model=EXCLUDED.api_model, in_tokens=EXCLUDED.in_tokens,
+                         out_tokens=EXCLUDED.out_tokens, analyzed_at=now()""",
+                        (nm, text, text[:200], src, v, reason, conf,
+                         SCOPE_PROMPT_VERSION, RUN_ID, model,
+                         int((usage or {}).get("prompt_tokens", 0) or 0),
+                         int((usage or {}).get("completion_tokens", 0) or 0)))
+                    wc.commit()
+                    vc[v or "越界/不可采信"] += 1
+            except Exception as _e:  # noqa: BLE001
+                print("  ⚠️ 落库失败: %s" % str(_e)[:90])
+            print("  %s r/%-18s %-34s conf=%-7s %s"
+                  % (("keep" if v == "keep" else ("drop" if v == "drop" else "越界")),
+                     nm[:18], repr(text[:34]), conf, reason))
+
+        _t0 = time.time()
+        if a.workers > 1 and tasks:
+            with ThreadPoolExecutor(max_workers=a.workers) as ex:
+                list(ex.map(_one, tasks))
+        else:
+            for t in tasks:
+                _one(t)
+                time.sleep(0.3)
+        try:
+            wc.close()
+        except Exception:  # noqa: BLE001
+            pass
+        n = sum(vc.values())
+        el = max(time.time() - _t0, 1e-9)
+        print("")
+        print("=== 任务A: scope 复核 (%s) ===" % SCOPE_PROMPT_VERSION)
+        print("本次判定 %d 条: keep %d / drop %d / verdict 越界(等同未复核) %d"
+              % (n, vc.get("keep", 0), vc.get("drop", 0), sum(bad_verdict.values())))
+        if bad_verdict:
+            print("  verdict 越界明细: %s"
+                  % json.dumps(bad_verdict.most_common(10), ensure_ascii=False))
+        if n:
+            print("  越界率 %.2f%% | drop 率 %.1f%% (已知实测基线 11%%)"
+                  % (100.0 * sum(bad_verdict.values()) / n, 100.0 * vc.get("drop", 0) / n))
+        print("花费: %s" % cost.line())
+        print("耗时 %.0fs (%.1f 条/s, workers=%d)" % (el, n / el, a.workers))
+        return 0
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--limit", type=int, default=5)
+    ap.add_argument("--all", action="store_true")
+    ap.add_argument("--scope-review", action="store_true",
+                    help="任务A: 复核候选 scope.text 是否真的是话题范围陈述 (keep/drop)")
+    ap.add_argument("--workers", type=int, default=1,
+                    help="并发线程数 (默认 1 = 原来的顺序跑; 全量用 8)")
+    ap.add_argument("--redo-legacy", action="store_true",
+                    help="只复跑 sub_rule_llm 里**存量无版本戳**的那批 key (与 09-15 基线同 population)")
+    a = ap.parse_args()
+    try:                      # 逐行日志可见: nohup > log 时 Python stdout 是块缓冲, 看不到进度
+        sys.stdout.reconfigure(line_buffering=True)
+    except Exception:  # noqa: BLE001
+        pass
+    cfg = load_llm_cfg()
+    print("LLM: model=%s base=%s key=%s…(%d 字符)"
+          % (cfg["model"], cfg["base"], cfg["key"][:6], len(cfg["key"])))
+    if not cfg["key"]:
+        print("⚠️ 没找到 DeepSeek key —— 请确认 .env 里的变量名")
+        return 2
+    if a.scope_review:
+        return run_scope_review(cfg, a)
+    return run_code_review(cfg, a)
 
 
 if __name__ == "__main__":

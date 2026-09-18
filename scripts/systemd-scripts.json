@@ -52,7 +52,7 @@
   {
    "live": "/opt/vibedollar/scripts/merge_sub_rules.py",
    "repo": "scripts/merge_sub_rules.py",
-   "md5": "3214720f2e6912b21f2f7e6a2c3c4678",
+   "md5": "d0caa3914ee8693db525a1e373847f87",
    "in_repo": true
   },
   {
@@ -64,7 +64,7 @@
   {
    "live": "/opt/vibedollar/ops/ops_check.py",
    "repo": "scripts/ops/ops_check.py",
-   "md5": "5c0ef67dea451a7552630365fef78492",
+   "md5": "7ca12a1fa68e910c392aedeaafd0e423",
    "in_repo": true
   },
   {

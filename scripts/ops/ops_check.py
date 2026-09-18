@@ -150,17 +150,23 @@ RULES_LAG_WARN_H = 48.0
 RULES_STAMP_MAX_AGE_H = 24.0      # 与 C6 同一口径: 戳太老 = 上一轮的历史, 不刷屏
 
 
-def rules_leg_level(pending, struct_pending, lag_h, stamp_age_h=None, stamp_left=None) -> tuple:
+def rules_leg_level(pending, struct_pending, lag_h, stamp_age_h=None, stamp_left=None,
+                    scope_dirty=None) -> tuple:
     """阶段6 (rules 补齐腿) 的判级 (纯函数) → (级别, 文本); 级别 "" = 不报。
 
-    三条口径 (owner 2026-09-18 "rules 是触达不可或缺的数据"):
+    四条口径 (owner 2026-09-18 "rules 是触达不可或缺的数据"):
       ① **结构化落后取货** > RULES_LAG_WARN_H(48h) → 🟡
          判据 = max(rules_fetched_at) vs max(rules_analyzed_at)。
          ⚠️ 这里的"取货"= 抓取腿/枚举器最后一次写 rules_fetched_at 的时刻。
          rules_fetched_at **不是**"有没有拉过 rules"的判据(那是 rules_json IS NULL, 见
          scripts/fetch_sub_rules.py 的 PENDING_SQL) —— 它只做**新鲜度**用。
       ② budget_hit 戳存在 + 未陈旧(< 24h) + 待补 > 0 → 🟡 (预算到点 = 截断, 必须可见)
-      ③ 其余 → 不报 (返回"")。
+      ③ **scope 脏值残留** > 0 → 🟡 (2026-09-18 任务A 的 fail-closed 闸门):
+         落了 scope.text 但复核表 sub_scope_llm 里**没有**对应的 keep 判定。
+         为什么必须报: 闸门是"没 keep 就不落", 而"复核表被清 / 复核腿没跑 / merge 走了老代码"
+         这三种情况都**不会报错** —— 只会静默留下读不出来的话题范围 (实测 11% 那一批),
+         所以只有计数能看见。scope_dirty=None(读不到表)不报, 不编数字。
+      ④ 其余 → 不报 (返回"")。
     """
     out = []
     if lag_h is not None and float(lag_h) > RULES_LAG_WARN_H:
@@ -170,6 +176,10 @@ def rules_leg_level(pending, struct_pending, lag_h, stamp_age_h=None, stamp_left
             and int(stamp_left or 0) > 0):
         out.append("上次因**预算到点提前结束(非完成)** — 剩 %d 行待补, %.1fh 前"
                    % (int(stamp_left), float(stamp_age_h)))
+    if scope_dirty is not None and int(scope_dirty) > 0:
+        out.append("scope 脏值残留 %d 行 (落了 scope.text 但复核表里没有 keep 判定)"
+                   " — 跑 llm_review_sub_rules.py --scope-review 后 merge_sub_rules --scope 清理"
+                   % int(scope_dirty))
     if not out:
         return "", ""
     return "🟡", "；".join(out)
@@ -2107,9 +2117,43 @@ try:
         else:
             _rl["stamp_age_h"] = None
             _rl["stamp_pending"] = None
+        # 2026-09-18 任务A: **scope 复核闸门** (fail-closed) 的可见性 —— 四个数:
+        #   scope_placed (structured.scope.text 非空) / scope_reviewed (复核表行数)
+        #   / scope_drop (判 drop) / scope_dirty (落了但复核表里没有 keep 判定 = 脏值残留)。
+        #   为什么必须进巡检: 闸门是"没 keep 就不落", 而"复核腿没跑 / 表被清 / merge 走了老
+        #   代码"这三种情况都**不报错** —— 只会静默留下读不出来的话题范围 (实测 11% 那一批),
+        #   只有计数能看见。scope_placed 只碰 sub_catalog, 放最前 (不让下面的表缺失连累它)。
+        _rl["scope_placed"] = int(_rlc.execute(
+            "SELECT count(1) FROM sub_catalog "
+            "WHERE rules_json->'structured'->'scope'->>'text' IS NOT NULL "
+            "AND rules_json->'structured'->'scope'->>'text' <> ''").fetchone()[0] or 0)
+        try:
+            _srr = _rlc.execute(
+                "SELECT count(1), count(1) FILTER (WHERE verdict='keep'), "
+                "count(1) FILTER (WHERE verdict='drop') FROM sub_scope_llm").fetchone()
+            _rl["scope_reviewed"] = int(_srr[0] or 0)
+            _rl["scope_keep"] = int(_srr[1] or 0)
+            _rl["scope_drop"] = int(_srr[2] or 0)
+            _rl["scope_dirty"] = int(_rlc.execute(
+                "SELECT count(1) FROM sub_catalog c "
+                "WHERE c.rules_json->'structured'->'scope'->>'text' IS NOT NULL "
+                "AND NOT EXISTS (SELECT 1 FROM sub_scope_llm s "
+                "  WHERE s.sub = c.display_name "
+                "    AND s.scope_text = c.rules_json->'structured'->'scope'->>'text' "
+                "    AND s.verdict = 'keep')").fetchone()[0] or 0)
+        except Exception as _se:  # noqa: BLE001
+            # 表还没建 (没跑过 --scope-review) → 三个数都是 None (**不是 0**):
+            #   0 会被读成"复核过但都是 drop", None 才如实表示"读不到"。
+            _rl["scope_reviewed"] = _rl["scope_keep"] = _rl["scope_drop"] = None
+            _rl["scope_dirty"] = None
+            _rl["scope_err"] = str(_se)[:60]
+            try:
+                _rlc.rollback()      # 查询失败会中断当前事务, 不 rollback 后面的查全废
+            except Exception:  # noqa: BLE001
+                pass
         _lvr, _msgr = rules_leg_level(_rl["pending"], _rl["struct_pending"],
                                       _rl["lag_h"], _rl.get("stamp_age_h"),
-                                      _rl.get("stamp_pending"))
+                                      _rl.get("stamp_pending"), _rl.get("scope_dirty"))
         _rl["alert"] = _msgr
         if _lvr:
             _rl["status"] = _lvr

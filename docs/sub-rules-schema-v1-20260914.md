@@ -282,6 +282,61 @@ outreach 写法，§3.1 称其"小众但真实"）；并进 `no_soliciting` 会�
   只渲染 selfpromo 三态 / gates / gates_stated / `no_service_offers` / enforcement，**不渲染 scope**
   （`site/js/**` 里 `r.scope` 0 命中）→ 界面上不会因为本轮多出 1.4 万条 scope 而变化。
 
+### 2.6 scope 复核闸门（**fail-closed** —— 2026-09-18 任务A2 owner 选方案②）
+
+§2.5 那条"已知语义限制"（1,597 / 14,459 = 11% 的 `scope.text` 不在话题范围语域）已按
+**方案②** 修掉：`scope.text` **必须经 LLM 复核判 `keep` 才落**。
+
+- 复核入口：`scripts/llm_review_sub_rules.py --scope-review`（判据 = **标题文本本身**
+  是不是话题范围陈述；只看标题，因为落库的 `scope` 只存标题原文，消费方看不到说明）。
+  结果表 `sub_scope_llm`（PK = `sub` + `scope_text`，与落点一一对应），带
+  `verdict` / `reason` / `confidence` / `prompt_version` / `run_id` / token 数。
+- 闸门（`scripts/merge_sub_rules.py` 的 `build_structured`，**fail-closed**）：
+  · `keep` → 落；`drop` → **不落**；**未复核 / verdict 越界 → 不落**。
+  · 已落但被判 `drop` 的旧值会被 **`--scope` 清掉** —— 判据从"新值有没有"改成
+    "**新旧值是否相同**"（相同才跳过），否则旧的脏值永远留在库里。
+  · 候选枚举与落点**同源**：`merge_sub_rules.scope_candidate()` 与 `build_structured`
+    共用 `resolve_rule()` —— 复核的文本逐字等于会落的值（不是两份判据）。
+- 代价（可见即可接受）：新 sub 要等一次复核跑完才有 `scope`；复核会**花钱**（见下块口径，
+  每次运行都打印调用次数 / 输入输出 token / 估算花费）。
+
+<!-- RULES-SCOPE-REVIEW-START -->
+```json
+{
+  "table": "sub_scope_llm",
+  "verdicts": ["keep", "drop"],
+  "prompt_version": "20260918-scope1",
+  "gate": "fail-closed",
+  "candidate_source": "merge_sub_rules.scope_candidate"
+}
+```
+<!-- RULES-SCOPE-REVIEW-END -->
+
+实测（2026-09-18 业务机，全量复跑，**原始输出**）：
+
+- 候选 `scope.text`（与 merge 同源枚举）**14,921**；复核判 `keep` **13,501** /
+  `drop` **1,609**（10.7%）/ `verdict` 越界 **0**。复核表 **15,110** 行。
+- `merge_sub_rules --scope`（**脚本自己的写入路径**，无手工 UPDATE）：选中 158,306 行 →
+  **实写 2,193 行**（其余 156,113 行新旧值相同被跳过）；结果 **14,459 → 13,337**（净 −1,122）。
+  差额交代：候选里有 **462 个 sub 是复跑后才产生的**（LLM 复核把候选文本改成了 evidence），
+  它们此前根本没落过 scope —— 所以"drop 1,584"不等于"净减 1,584"。
+- **SQL 反查 3 条全 0**（脏值 0 残留的证据）：① `scope` 非空但复核表无 `keep` 判定 = **0**；
+  ② 判 `drop` 却仍在库 = **0**；③ 原问题样例 `Personal Attacks` / `Rule 1` / `Rules` /
+  `2.` / `USO` 在库 = **0**。
+- 判定抽样（各 5 条，含理由）：keep —— `r/Erie`"Posts must be related to the city of Erie…" /
+  `r/CanSkincare`"COMMENTS MUST BE ABOUT SKINCARE" / `r/ar15`"this is a sub about AR15s"；
+  drop —— `r/TrueReddit`"Submission Statements Are REQUIRED"（发帖格式要求）/
+  `r/gurgaon`"Rule 5: Use relevant user/post flairs"（flair 要求）/
+  `r/Marenmorris`"Rule #1: Content"（编号 + 泛词）。原问题样例的判定全是 `drop`。
+- 花费（DeepSeek 官方价页 `deepseek-flash`，**峰时**；API 回 `model=deepseek-flash`）：
+  scope 复核 **15,110 次调用 / 输入 7.84M（缓存命中 4.59M）/ 输出 0.385M → ≈ $1.46**（谷时 ≈ $0.73）；
+  code 复核复跑 **8,424 次 / 输入 8.16M（缓存命中 6.51M）/ 输出 0.533M → ≈ $1.17**（谷时 ≈ $0.59）。
+- 巡检可见（`scripts/ops/ops_check.py` → `OUT["rules_leg"]`）：`scope_placed` /
+  `scope_reviewed` / `scope_keep` / `scope_drop` / **`scope_dirty`**（落了但复核表里没有
+  `keep` 判定 = 脏值残留，> 0 → 🟡）。表不存在时这三个数是 `None`（**不是 0**）——
+  0 会被读成"复核过但全是 drop"。清理**前**实测 `scope_dirty=14,190` → 🟡；
+  清理**后** `scope_dirty=0` → 不报。
+
 ---
 
 ## 2. `rules_json` 结构（**设计稿（2026-09-14）** —— 实现形状见 §2.0）

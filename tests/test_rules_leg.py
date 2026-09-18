@@ -248,6 +248,14 @@ check("U6 逆测: 戳陈旧(>=24h) → 不报; 戳在但待补=0 → 不报",
       _rll(1000, 0, 1.0, 25.0, 1000)[0] == "" and _rll(0, 0, 1.0, 2.0, 0)[0] == "")
 check("U7 两条同时命中 → 合并成一条 (不丢信息)",
       _rll(1000, 5, 60.0, 2.0, 1000)[1].count("；") == 1)
+# U8-U9 (2026-09-18 任务A): scope 闸门的判级 —— 脏值残留是"闸门失效"的唯一可见信号
+check("U8 scope 脏值残留 > 0 → 🟡 且点明怎么修 (复核腿/merge 两条命令)",
+      _rll(0, 0, 0.0, None, None, 17)[0] == "🟡"
+      and "17" in _rll(0, 0, 0.0, None, None, 17)[1]
+      and "scope-review" in _rll(0, 0, 0.0, None, None, 17)[1])
+check("U9 逆测: 脏值 0 不报 / **None(读不到表)也不报** —— 不编数字, 不把'没复核'当成异常",
+      _rll(0, 0, 0.0, None, None, 0)[0] == "" and _rll(0, 0, 0.0, None, None, None)[0] == ""
+      and _rll(0, 0, 0.0)[0] == "")
 
 print("== D. 动态: 真跑 rules_backfill() (stub psql_t / $PY) ==")
 _i = SRC.index("rules_pending() {")
@@ -642,11 +650,15 @@ check("B1 文档 det_canonical 的 scope = ['scope','scope'] (不再是 skip), �
       and _MRG.DET_CANONICAL["scope"] == ("scope", "scope"))
 check("B1b scope 是闭集内 code 且属 notes 组 (表格落点纪律)",
       "scope" in _RM.CANONICAL_CODES and _RM.CODE_GROUP["scope"] == "notes")
+# 2026-09-18 任务A(方案②): scope 落库前**必须**有复核判 keep (fail-closed)。
+#   所以这一段的每个 build_structured 都要显式喂 scope_review —— 这正是新纪律的体现:
+#   没喂 = 未复核 = 不落 (见下面的 B7 逆测)。
 _S9: dict = {}
 _ST9, _ = _MRG.build_structured(
     [{"short_name": "Stay on topic", "description": "posts must be related to the sub"},
      {"short_name": "Relevance", "description": "keep posts on-topic"},
-     {"short_name": "No Self Promotion", "description": "no spam"}], "", "", {}, _S9)
+     {"short_name": "No Self Promotion", "description": "no spam"}], "", "", {}, _S9,
+    scope_review={"Stay on topic": "keep"})
 check("B2 动态: det=scope -> structured.scope.text = 规则标题原文 (第一条, 不叠加)",
       _ST9["scope"] == {"text": "Stay on topic"}
       and _ST9["by"].get("scope") == "rules_api" and _S9.get("scope_text_set") == 1,
@@ -660,7 +672,8 @@ check("B2c 形状: scope 仍是 {'text': ...} 单键; structured 键集合 == ST
 _LONG = "Stay on topic " * 40
 _S10: dict = {}
 _ST10, _ = _MRG.build_structured([{"short_name": _LONG, "description": "stay on topic"}],
-                                 "", "", {}, _S10)
+                                 "", "", {}, _S10,
+                                 scope_review={_LONG[:_MRG.SCOPE_TEXT_MAX]: "keep"})
 check("B3 ★超长截断: 版规标题 > 上限 -> scope.text 截到 SCOPE_TEXT_MAX, 全文不进库",
       len(_LONG) > _MRG.SCOPE_TEXT_MAX
       and len(_ST10["scope"]["text"]) == _MRG.SCOPE_TEXT_MAX
@@ -685,6 +698,90 @@ check("B6 rules_view 是消费侧第二道截断 (DRAFT_RULE_EXCERPT), 两道口
       len(_OA.rules_view(_rj([], {"text": "x" * 1000}))["scope"]["text"])
       == _OA.DRAFT_RULE_EXCERPT
       and _MRG.SCOPE_TEXT_MAX <= _OA.DRAFT_RULE_EXCERPT)
+
+print("== B7-B13. 任务A(方案②): scope.text **必须经复核才落** (fail-closed + drop 清除) ==")
+# 背景: 已落的 14,459 行里 1,597 行 (11%) 不是话题范围陈述 (Personal Attacks / Rule 1 /
+#   Rules / 2. …), 而它们**全都过了 det 映射那一关**。所以闸门不能设在 det 侧, 只能设成
+#   "没有复核判 keep 就不落"。
+_SC: dict = {}
+_STC, _ = _MRG.build_structured(
+    [{"short_name": "Stay on topic", "description": "posts must be related to the sub"}],
+    "", "", {}, _SC)
+check("B7 ★逆测 fail-closed: 未复核 → structured.scope 为 None + 计数 scope_text_unreviewed",
+      _STC["scope"] is None and _SC.get("scope_text_unreviewed") == 1
+      and _SC.get("scope_text_set", 0) == 0,
+      "scope=%s stats=%s" % (_STC["scope"], _SC))
+_SD: dict = {}
+_STD, _ = _MRG.build_structured(
+    [{"short_name": "Personal Attacks", "description": "no personal attacks; stay on topic"}],
+    "", "", {}, _SD, scope_review={"Personal Attacks": "drop"})
+check("B8 复核判 drop → 不落 + 计数 scope_text_dropped (与'未复核'分档, 否则分不清原因)",
+      _STD["scope"] is None and _SD.get("scope_text_dropped") == 1
+      and _SD.get("scope_text_set", 0) == 0,
+      "scope=%s stats=%s" % (_STD["scope"], _SD))
+check("B8b ★drop 时返回值必须是 None —— merge 的 --scope 靠'新旧值比较'把已落旧脏值清掉",
+      _STD["scope"] is None and _ST9["scope"] == {"text": "Stay on topic"})
+_RAW9 = [{"short_name": "Stay on topic", "description": "posts must be related to the sub"},
+         {"short_name": "Relevance", "description": "keep posts on-topic"}]
+_c9, _d9 = _MRG.scope_candidate(_RAW9, {})
+_ST9b, _ = _MRG.build_structured(_RAW9, "", "", {}, {}, scope_review={_c9: "keep"})
+check("B9 ★同源: scope_candidate() == build_structured 判 keep 后落的值 (不是两份判据)",
+      _c9 == "Stay on topic" and _ST9b["scope"] == {"text": _c9} and bool(_d9),
+      "cand=%r desc=%r" % (_c9, _d9))
+_LLMR = {"Relevance": ("scope", "post", "unknown", "unknown", "evidence-text", "", "high")}
+_RAW9b = [{"short_name": "No Self Promotion", "description": "no spam"},
+          {"short_name": "Relevance", "description": "keep posts on-topic"}]
+_c9b, _ = _MRG.scope_candidate(_RAW9b, _LLMR)
+_ST9c, _ = _MRG.build_structured(_RAW9b, "", "", _LLMR, {},
+                                 scope_review={"evidence-text": "keep"})
+check("B9b 同源(LLM 支): 候选与落点都用 LLM 证据文本 (第一条 code=scope 的那条规则)",
+      _c9b == "evidence-text" and _ST9c["scope"] == {"text": "evidence-text"},
+      "cand=%r scope=%s" % (_c9b, _ST9c["scope"]))
+_S9d: dict = {}
+_ST9d, _ = _MRG.build_structured(_RAW9, "", "", {}, _S9d,
+                                 scope_review={"Relevance": "keep"})
+check("B9c ★同源不变量: 第一条候选判 drop/未复核后**不顺延**给后面的候选 (复核不会被绕过)",
+      _ST9d["scope"] is None and _S9d.get("scope_text_unreviewed") == 1
+      and _S9d.get("scope_text_set", 0) == 0,
+      "scope=%s stats=%s" % (_ST9d["scope"], _S9d))
+check("B10 ★--scope 双向: 选中所有有 structured 的行 + 用**新旧值比较**跳过无变化者",
+      "if structured.get(\"scope\") == _old_scope:" in MG
+      and '_where += " AND jsonb_exists(rules_json, ' + SQ + 'structured' + SQ + ')"' in MG
+      and "scope_by_sub.get(nm) or {}" in MG,
+      "缺: 新旧值比较 或 选中范围 或 复核表注入")
+check("B11 复核表名/verdict 闭集**单点定义**: merge 常量 = 复核脚本用的常量",
+      _MRG.SCOPE_VERDICTS == ("keep", "drop") and _MRG.SCOPE_REVIEW_TABLE == "sub_scope_llm"
+      and "MRG.SCOPE_VERDICTS" in _LLM_SRC and "sub_scope_llm" in _LLM_SRC
+      and "SCOPE_PROMPT_VERSION" in _LLM_SRC)
+check("B12 merge 在无复核表时**明确报**'未复核就不落', 不静默空 scope",
+      "无 %s 表" in MG and "PRAGMA table_info(sub_scope_llm)" in MG)
+
+
+def _scope_block(doc):
+    i = doc.index("<!-- RULES-SCOPE-REVIEW-START -->")
+    j = doc.index(FENCE, i)
+    k = doc.index(FENCE, j + 3)
+    raw = doc[j + 3:k].strip()
+    if raw.startswith("json"):
+        raw = raw[4:]
+    return json.loads(raw)
+
+
+SB = _scope_block(DOCS)
+_sv = _re.search(r'SCOPE_PROMPT_VERSION = "([^"]+)"', _LLM_SRC).group(1)
+check("B13 文档 scope 复核块 == 代码常量 (表名/verdict 闭集/prompt 版本/闸门语义)",
+      SB.get("table") == _MRG.SCOPE_REVIEW_TABLE
+      and SB.get("verdicts") == list(_MRG.SCOPE_VERDICTS)
+      and SB.get("prompt_version") == _sv
+      and SB.get("gate") == "fail-closed",
+      "doc=%s code=(%s,%s,%s)" % (SB, _MRG.SCOPE_REVIEW_TABLE, _MRG.SCOPE_VERDICTS, _sv))
+check("B14 ops_check 采集 scope 闸门四数 + 脏值进判级 (采了没人看 = 白采)",
+      'scope_dirty' in OC and 'scope_reviewed' in OC and '"scope_placed"' in OC
+      and "scope_dirty=None" in OC and "scope_dirty" in IN
+      and "scope 复核 (fail-closed)" in IN)
+check("B15 逆测口径: 无复核表时三个数是 None(**不是 0**) —— 0 会被读成'复核过但全 drop'",
+      '_rl["scope_reviewed"] = _rl["scope_keep"] = _rl["scope_drop"] = None' in OC
+      and "_rlc.rollback()" in OC)
 
 print()
 print("=== %d/%d PASS ===" % (PASSED, PASSED + FAILED))

@@ -554,6 +554,18 @@ def main():
                             rli.get("negative_cached", "?"), rli.get("struct_pending", "?"),
                             ("%sh" % rli.get("lag_h")) if rli.get("lag_h") is not None
                             else "(无 max(rules_analyzed_at))", _rsl))
+                # 2026-09-18 任务A: scope 复核闸门 —— 落了 / 复核过 / keep / drop / 脏值。
+                #   脏值必须显式显示 (它是唯一能发现"闸门失效"的信号); 表不存在时是 None
+                #   (不是 0) —— 显示"未复核"而不是编一个零。
+                if rli.get("scope_placed") is not None:
+                    L.append("- scope 复核 (fail-closed): 已落 %s 行 | 复核表 %s 行 "
+                             "(keep %s / drop %s) | 脏值残留 %s"
+                             % (rli.get("scope_placed"),
+                                rli.get("scope_reviewed") if rli.get("scope_reviewed") is not None
+                                else "未复核",
+                                rli.get("scope_keep"), rli.get("scope_drop"),
+                                rli.get("scope_dirty") if rli.get("scope_dirty") is not None
+                                else "未复核"))
             _ing = pool.get("ingest") or {}
             _parts = []
             for _tg in ("P1", "P2"):
