@@ -202,6 +202,12 @@ FTS 条件从 `matched_at=''` 换成 `fetched_at >= 水位`；每轮用**本轮�
   `keep_cap_for_subscribers()` + `_sub_cap_sql()`，语义由 `窗 AND NOT EXISTS(最新 N)`（保底）
   改成**两条腿并集** = `[超窗] ∪ [排名>N]`，每条腿各自 `AND <交付保护>`（交付帖两条腿都不进）。
 
+- **2026-09-18 评论时间基准（owner 已定，已上线）**：`comment_store.created_utc` 有相当比例是 0 → **读路径统一兜底**为
+  `COALESCE(NULLIF(created_utc,0), epoch(fetched_at))`（唯一表达式 `post_store.comment_ts_expr`，唯一读腿 `shallow_pool_sweep.plan().oldest_utc`）；
+  **写入侧被动回填**在 `upsert_comments` 的已存在行分支（`UPDATE ... WHERE comment_id=? AND COALESCE(created_utc,0)=0`，只填 0、幂等、零额外请求）。
+  **水位/保留窗刻意不兜底**：评论水位＝`MAX(fetched_at)`（我们上次何时到达），`cleanup_comments` 保留窗建在 `fetched_at` 上。
+  实测：`created_utc=0` 从 6.6% 自然降到 ~2.99%（29,225 行）；计划侧 266 个 sub 的「最老时间」被救回（227 个从「未知」变已知）→ 省掉每轮 40 页白翻。
+
 - **2026-09-18 修正（评论侧的交付保护此前形同虚设）**：评论用的保护列 `delivered_log.comment_id`
   在**交付侧接错了线** —— 旧代码只在「正文为空」的分支里去取 comment_id，而 C5 在**领取时**已把评论正文写进
   `lead_pool.body` → 该分支永不进入 → 生产全表 `comment_id = ''`（868 行交付里 14 行是评论交付，全部落空）。

@@ -67,6 +67,8 @@
 
 ## 三、⚠️ 已被推翻的结论（**读旧文档前先看这里**）
 
+- **2026-09-18「评论时间基准未拍板 / 用 created_utc 判评论覆盖」**：已定并已上线 —— 读路径统一走 `post_store.comment_ts_expr`（`COALESCE(NULLIF(created_utc,0), epoch(fetched_at))`），唯一读腿是 `shallow_pool_sweep.plan().oldest_utc`；旧写法 `WHERE created_utc>0 + MIN(...)` 会把「时间列全 0」的 sub 判成**从未覆盖 → 每轮白翻 40 页**（实测 2,003 个有评论 sub 里 266 个 oldest 变值、227 个从「未知」救回）。被动回填写在 `upsert_comments`（**只填 0**、幂等、零额外请求）。**水位与保留窗刻意不兜底**：评论水位用 `MAX(fetched_at)`（语义＝我们上次何时到达），`cleanup_comments` 保留窗同理。可判伪名单由 `tests/test_comment_ts_fallback.py` G1/G6 自动守着（5 处白名单 + 1 处功能读 + 2 条不适用）。
+
 - **2026-09-18「P0-4 评论交付保护已部署（清理侧会保住已交付评论）」**：推翻 —— 交付侧接错线（comment_id 只挂在**永不执行**的空正文分支里），生产 `delivered_log.comment_id` **全表 0 行**，14 条真实评论交付**全部落空**，清理侧因此从未保护过任何评论（live 实测：主链路交付的评论被真实 cleanup 删掉）。已修 + 已回填 14 条历史行 + live 23/23 复跑 → `docs/core/02-data-model.md` §5、`docs/core/04-pipeline-corpus.md`。
 
 - **2026-09-18「C6 预算到点是偶发（09-16 起已 2 次）」**：推翻 —— 09-17 起**每循环都触发**（21:43 `elapsed=769s max=600s stale_bands=8`），两层根因：① 单片 `--band auto` 吞掉 600s 预算；② **清窗实测**最旧带 `10k-50k`@2017-12-04 上游**全程 422**（90s/7 次/零推进）→ auto 每片都把它再喂上来，其它带永远喂不到。已修：单片时间片 `C6_BAND_SECONDS=60` + 开片前判预算 + **一遍内每带最多试一片**（片间换 `--band <名字>`）+ 四条出路都留可见戳；逆测 C6-D0..D4。残留：该带 2017-12 区间跳段与否 = **待拍口径**→ `docs/core/04-pipeline-corpus.md` §5、`docs/core/08-incidents-conventions.md`。
