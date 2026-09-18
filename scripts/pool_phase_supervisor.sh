@@ -311,10 +311,16 @@ wait_c2() {
 #   策略(定死): 每次认领 last_progress_at **最旧**的一带(NULL=最旧 → 没碰过的先跑);
 #   **撞 422/没走完不算完成** —— cursor 已持久化, 该带下轮续跑, 不会饿死其它带。
 band_brief() { grep -o '认领 \[[^]]*\]' "$LOG" 2>/dev/null | tail -1; }
-# 还没"喂过"的带数 (last_progress_at 超 6h 或从未推进) —— 0 = 本轮轮转完成
+# 还没"喂过"的带数 —— 0 = 本轮轮转完成。
+# 2026-09-18: 判据扩成"last_progress_at **与** last_pass_done_at 都超 6h"。
+#   为何必须两处一起改: catalog_band_complete (写 last_pass_done_at) 在"带已枚举到末端"
+#   时此前**从不被调用** —— 上游返回空 data 被当成请求失败 (见 scripts/sub_catalog.py 同日修复),
+#   于是 last_pass_done_at 恒 NULL; 只看 last_progress_at 会把"已走完、没有新行"的带
+#   **永久算 stale**、每遍白跑 35s。实测 old_predicate=5 / new=5 正是"这个状态从没被写下来过"的证据。
 bands_stale_n() {
   psql_t "SELECT count(1) FROM sub_catalog_band_state
-          WHERE last_progress_at IS NULL OR last_progress_at < now() - interval '6 hours'"
+          WHERE COALESCE(last_progress_at, '-infinity') < now() - interval '6 hours'
+            AND COALESCE(last_pass_done_at, '-infinity') < now() - interval '6 hours'"
 }
 
 # 截断必须可见 (2026-09-15 口径): 把"因预算提前结束"落成 stamp 让巡检读到。
@@ -328,7 +334,8 @@ c6_stamp() {
 # 本遍"还没喂到"的带, **按最旧优先** (一行一名) —— 供 c6_enumerate 做"一遍内每带最多一片"。
 c6_bands_pending() {
   psql_t "SELECT band FROM sub_catalog_band_state
-          WHERE last_progress_at IS NULL OR last_progress_at < now() - interval '6 hours'
+          WHERE COALESCE(last_progress_at, '-infinity') < now() - interval '6 hours'
+            AND COALESCE(last_pass_done_at, '-infinity') < now() - interval '6 hours'
           ORDER BY last_progress_at NULLS FIRST"
 }
 

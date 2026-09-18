@@ -276,6 +276,18 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
         while page < max_pages:
             url = _url(page_limit)
             d = _get(url)
+            # 2026-09-18: **把"上游正常应答但没有行"与"请求失败"分开**。
+            #   旧写法 `if not d or not d.get("data")` 把两者混为一谈: 带已枚举到末端时上游
+            #   返回 data=[] → 被判成"失败" → 降页+退避后 break(done=False) → catalog_band_complete
+            #   永不写 → 该带**永远 stale、每轮白跑**。实测证据: 50k-100k / 100k-1M / 1M+ 三个带
+            #   page=0、last_pass_done_at=NULL、每遍各耗 35s; 判据 old=5 vs new(last_pass_done)=5
+            #   → 说明"走到末端"这个状态**从来没被写下来过**。
+            #   asc + after 语义下, "应答无行"就是带末端 → 记 done (会走 catalog_band_complete)。
+            #   代价: 上游偶发空 data 会被当成"该带走完", 最多 6h 后才重扫 —— 可接受且自愈。
+            if d and not d.get("data") and not d.get("error"):
+                print(f"  页 {page+1}: 上游应答无行 (data 空) → 视为该带末端")
+                done = True
+                break
             if not d or not d.get("data"):
                 got = False
                 # 2026-09-15 (P4-1): **先降页，再退避**。

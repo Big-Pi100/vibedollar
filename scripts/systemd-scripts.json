@@ -4,7 +4,7 @@
   {
    "live": "/opt/vibedollar/_pool_phase_supervisor.sh",
    "repo": "_tools/pool_phase_supervisor.sh",
-   "md5": "0c90ffc97b05357d08ceb9a535312db6",
+   "md5": "c937f25fdbb9cb1cb490f305b37a0362",
    "in_repo": true
   },
   {
@@ -28,7 +28,7 @@
   {
    "live": "/opt/vibedollar/scripts/sub_catalog.py",
    "repo": "scripts/sub_catalog.py",
-   "md5": "c63c1140037c8ad2849f082badbe3ce6",
+   "md5": "522bf4736b6158ef330e3913074ba6b1",
    "in_repo": true
   },
   {
