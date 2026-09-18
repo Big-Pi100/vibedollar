@@ -72,6 +72,47 @@ def _provider(reg=None):
     return prov
 
 
+# 429 限流标志视为"仍在限流窗口内"的时长 (秒) — 与原实现一致, 由调用方共用。
+RATE_LIMIT_WINDOW = 300
+
+
+def _rate_limited_until(prov) -> float:
+    """实例**所属模块**里的 429 打点 (epoch 秒; 0.0 = 未限流)。
+
+    2026-09-19 (429 死代码修复, 线上实证):
+      原实现写死 `from vibedollar_v2.pipeline.providers import arctic_shift_provider`
+      去读 `_RATE_LIMITED`, 而实例来自 `get_providers()` —— 它按 PROVIDER_SPECS 里的
+      **绝对包名** `pipeline.providers.arctic_shift_provider` 装载。业务机上
+      `/opt/vibedollar` 在 sys.path 里靠前 (cron `cd /opt/vibedollar`; 本脚本自己也
+      `sys.path.insert(0, ROOT)`) → 那个绝对包名解析到**根树**
+      `/opt/vibedollar/pipeline/providers/arctic_shift_provider.py`。于是
+      `实例模块 (pipeline.providers.*) != 标志模块 (vibedollar_v2.pipeline.providers.*)`
+      —— 两个模块对象、两份 `_RATE_LIMITED` → `flag 恒 0` → "429 中断该轮"**永不触发**,
+      限流窗口被静默跨过, 该窗口的帖永久缺失 (正是 P3 想修的那个洞)。
+
+    修法: 从**实例所属模块**读 (`sys.modules[type(prov).__module__]`) —— 谁是真源就读谁,
+    单一真源, 不依赖任何写死的包路径。读不到时**留可见日志**并按未限流继续
+    (宁可多拉一次, 也不能静默降级 —— 见下方 except 的 2026-09-19 修复)。
+    """
+    _modname = type(prov).__module__
+    mod = sys.modules.get(_modname)
+    if mod is None:
+        print(f"  ⚠️ 限流标志读不到: 实例模块 {_modname!r} 不在 sys.modules "
+              f"— 本轮不做 429 中断 (按未限流继续)")
+        return 0.0
+    _flag = getattr(mod, "_RATE_LIMITED", None)
+    if _flag is None:
+        print(f"  ⚠️ 实例模块 {_modname} 没有 _RATE_LIMITED 标志 "
+              f"— 本轮不做 429 中断 (该树未实现限流打点)")
+        return 0.0
+    try:
+        return float(_flag or 0.0)
+    except (TypeError, ValueError) as e:
+        print(f"  ⚠️ _RATE_LIMITED 值不可解析 ({_modname}._RATE_LIMITED={_flag!r}): {e} "
+              f"— 本轮不做 429 中断")
+        return 0.0
+
+
 def _save(posts: list[dict]) -> int:
     from vibedollar_v2.pipeline.post_store import upsert_posts
     return upsert_posts(posts)
@@ -106,19 +147,16 @@ def _expand_one(sub: str, pause: float, scroll: bool) -> tuple:
                 _before = int(time.time()) - _day * 86400
                 posts = prov.fetch_subreddit_posts(
                     sub, limit=LIMIT, days=1, before=_before)
-                # P3 收口 (2026-09-03): scroll 429 限流中断 — 原空结果 continue
-                # 静默跨过限流窗口 → 该窗口帖永久缺失 — 检测限流 flag break
-                # (帖待下轮/补拉 — 不丢窗口)
-                try:
-                    from vibedollar_v2.pipeline.providers import (
-                        arctic_shift_provider as _asp)
-                    if _asp._RATE_LIMITED and \
-                            time.time() - _asp._RATE_LIMITED < 300:
-                        print(f"  ⚠️ {sub}: Arctic 429 限流 — 滚动中断 "
-                              f"(窗口帖待续 — 下轮补拉)")
-                        break
-                except Exception:  # noqa: BLE001
-                    pass
+                # P3 收口 (2026-09-03, 2026-09-19 修死代码): scroll 429 限流中断 ——
+                #   原"空结果 continue"会静默跨过限流窗口 (该窗口帖永久缺失)。
+                #   标志读自**实例所属模块** (_rate_limited_until), 见它的 docstring:
+                #   原来写死 v2 树模块名, 而实例来自根树 → 标志恒 0, 这段**从未生效**。
+                #   读不到标志时 _rate_limited_until 自己会打可见日志 (不再静默吞异常)。
+                _rl = _rate_limited_until(prov)
+                if _rl and time.time() - _rl < RATE_LIMIT_WINDOW:
+                    print(f"  ⚠️ {sub}: Arctic 429 限流 (第 {_day + 1}/90 天窗口) — "
+                          f"滚动中断 (窗口帖待续 — 下轮补拉)")
+                    break
                 if not posts:
                     continue
                 total += _save(posts)

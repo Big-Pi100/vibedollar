@@ -127,6 +127,28 @@ check("B4 ★逆测: 完全没有 dump → 两条 🟡 (元数据缺失 + 无全
 check("B5 阈值常量与文档口径一致 (目录 15/25G, 元数据 30h, 全量 10/21 天)",
       (A.DUMP_DIR_WARN_GB, A.DUMP_DIR_CRIT_GB, A.META_STALE_WARN_H,
        A.FULL_STALE_WARN_D, A.FULL_STALE_CRIT_D) == (15.0, 25.0, 30, 10, 21))
+# ── 2026-09-19 (备份静默事故): 生产者自报 + 阈值由周期推导 ──
+_b6 = A.dump_alerts({"dump_dir": "/x", "meta_last_age_h": 3, "full_last_age_d": 2,
+                     "dump_dir_gb": 5.0, "producer_status": "FAIL",
+                     "producer_stage": "meta", "producer_rc": "126",
+                     "producer_detail": "Permission denied"})
+check("B6 ★逆测: 生产者自报 FAIL → 🔴 且点名 stage/rc (不再只说'可能没跑')",
+      lvls(_b6) == ["🔴"] and "生产者失败" in _b6[0][1] and "meta" in _b6[0][1], str(_b6))
+_b7 = A.dump_alerts({"dump_dir": "/x", "meta_last_age_h": 48, "full_last_age_d": 2,
+                     "dump_dir_gb": 5.0})
+check("B7 ★逆测: 元数据 48h → 🟡 且文案指向**生产者** (cron 03:00 + backup.log/backup.status)",
+      lvls(_b7) == ["🟡"] and "生产者" in _b7[0][1] and "backup.status" in _b7[0][1], str(_b7))
+check("B8 ★逆测: 阈值由**周期**推导 (改周期阈值自动跟, 不是写死的 30/10/21)",
+      (A.META_PERIOD_H, A.FULL_PERIOD_D) == (24, 7)
+      and (A.META_STALE_WARN_H, A.FULL_STALE_WARN_D, A.FULL_STALE_CRIT_D)
+      == (A.META_PERIOD_H + A.STALE_GRACE_H, A.FULL_PERIOD_D + 3, 3 * A.FULL_PERIOD_D))
+check("B9 生产者自报 OK → **不**额外报警 (对齐阈值 ≠ 静音真实失败, 也 ≠ 把成功报成异常)",
+      A.dump_alerts({"dump_dir": "/x", "meta_last_age_h": 2, "full_last_age_d": 1,
+                     "dump_dir_gb": 5.0, "producer_status": "OK"}) == [])
+_b10 = A.dump_alerts({"dump_dir": "/x", "meta_last_age_h": 48, "full_last_age_d": 2,
+                      "dump_dir_gb": 5.0, "producer_status": "OK"})
+check("B10 生产者自报 OK 却仍陈旧 → 文案把矛头指向**拉取侧** (不误指生产者)",
+      lvls(_b10) == ["🟡"] and "拉取侧" in _b10[0][1], str(_b10))
 
 print("\n=== %d/%d PASS ===" % (PASSED, PASSED + FAILED))
 sys.exit(1 if FAILED else 0)

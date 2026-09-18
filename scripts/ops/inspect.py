@@ -304,6 +304,20 @@ def main():
         # 阈值口径统一在 store_alerts.py (与业务机 ops_check 同一套, 可单测)。
         # 原先这里是 ad-hoc 的 dump_age 36/72h; 分层后"元数据每天更新"会掩盖"周备停跑",
         # 所以必须 meta 与 full 分开看。
+        # 2026-09-19 (备份静默事故): 生产者**自报**状态 —— 业务机 ops/pg_backup.sh 的
+        #   EXIT trap 会把 status/stage/rc/detail 写进 data/backups/backup.status。
+        #   有它就能把"元数据 48h 未更新 (备份可能没跑)"直接落成"生产者失败 meta rc=126"。
+        #   ⚠️ SSH 不通 / 文件不存在时**不注入**这些键 —— 判据退回到"看 dump 龄",
+        #   不能因为读不到就判失败 (读不到 ≠ 健康, 但也不等于失败)。
+        try:
+            _prc, _pout = ssh("cat /opt/vibedollar/data/backups/backup.status 2>/dev/null",
+                              timeout=25)
+            for _pln in (_pout or "").splitlines():
+                if "=" in _pln:
+                    _pk, _pv = _pln.split("=", 1)
+                    sr["producer_" + _pk.strip()] = _pv.strip()
+        except Exception:  # noqa: BLE001
+            pass
         try:
             from store_alerts import dump_alerts as _dump_alerts
             for _lvl, _msg in _dump_alerts(sr):
@@ -804,6 +818,10 @@ def main():
         # 2026-09-17 备份分层明细 (元数据每日 / 语料全量每周) —— 只报数, 判据在 issues 里
         _meta = sr.get("meta_last_age_h")
         _full = sr.get("full_last_age_d")
+        if sr.get("producer_status"):
+            L.append("- 备份生产者 (业务机 cron 03:00): status=%s stage=%s rc=%s ts=%s"
+                     % (sr.get("producer_status"), sr.get("producer_stage", "?"),
+                        sr.get("producer_rc", "?"), sr.get("producer_ts", "?")))
         L.append("- 备份分层: 元数据 "
                  + (f"{sr.get('latest_meta_mb', '?')}M / {_meta}h 前 / {sr.get('meta_count', '?')} 份"
                     if _meta is not None else "**缺失**")

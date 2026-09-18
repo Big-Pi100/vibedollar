@@ -5,103 +5,537 @@
    "live": "/opt/vibedollar/_pool_phase_supervisor.sh",
    "repo": "_tools/pool_phase_supervisor.sh",
    "md5": "a5f4e70d1f89b05f06143f652f9a3a58",
-   "in_repo": true
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
   },
   {
    "live": "/opt/vibedollar/vibedollar_v2/mcp_server.py",
    "repo": "vibedollar_v2/mcp_server.py",
    "md5": "966992c6c345e959a1a9ee5f916b878d",
-   "in_repo": true
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
   },
   {
    "live": "/opt/vibedollar/vibedollar_v2/v3_scheduler.py",
    "repo": "vibedollar_v2/v3_scheduler.py",
    "md5": "868a7c9744d08e7152ff401538224376",
-   "in_repo": true
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
   },
   {
    "live": "/opt/vibedollar/scripts/ops_server.py",
    "repo": "scripts/ops_server.py",
    "md5": "24a2d02a41fd8184cc3eb0a4b5faaff6",
-   "in_repo": true
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
   },
   {
    "live": "/opt/vibedollar/scripts/sub_catalog.py",
    "repo": "scripts/sub_catalog.py",
    "md5": "d0f5e31510467c38b1a1e97f98f6367d",
-   "in_repo": true
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
   },
   {
    "live": "/opt/vibedollar/scripts/backfill_sub_catalog.py",
    "repo": "scripts/backfill_sub_catalog.py",
    "md5": "24bc0ceec125bb03f4b3b31a1609d335",
-   "in_repo": true
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
   },
   {
    "live": "/opt/vibedollar/scripts/shallow_pool_sweep.py",
    "repo": "scripts/shallow_pool_sweep.py",
    "md5": "f82b8cd0d93a4cb7d26b7999e27ee1d4",
-   "in_repo": true
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
   },
   {
    "live": "/opt/vibedollar/scripts/fetch_sub_rules.py",
    "repo": "scripts/fetch_sub_rules.py",
    "md5": "73166cffe960c65747c1eac931380425",
-   "in_repo": true
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
   },
   {
    "live": "/opt/vibedollar/scripts/merge_sub_rules.py",
    "repo": "scripts/merge_sub_rules.py",
    "md5": "c37ec609ac4994dcddbaaf505f79b033",
-   "in_repo": true
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
   },
   {
    "live": "/opt/vibedollar/vibedollar_v2/pipeline/sub_rules.py",
    "repo": "vibedollar_v2/pipeline/sub_rules.py",
    "md5": "5ea27e2950238d831676399a8f52b809",
-   "in_repo": true
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
   },
   {
    "live": "/opt/vibedollar/ops/ops_check.py",
    "repo": "scripts/ops/ops_check.py",
-   "md5": "bf49e2c6d42ee945e6163e74b14ba57b",
-   "in_repo": true
+   "md5": "14b87554ad899381ee139b1e67eb7440",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
   },
   {
    "live": "/opt/vibedollar/ops/mkt_check.py",
    "repo": "scripts/ops/mkt_check.py",
    "md5": "bd8d7e3eb8c9eafab7178a8f665b5080",
-   "in_repo": true
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
   },
   {
    "live": "/opt/vibedollar/ops/pg_backup.sh",
    "repo": "ops/pg_backup.sh",
-   "md5": "087122d5bf0e3f353f5a5db8901c1e93",
-   "in_repo": true
+   "md5": "966437ac0faf2536405be10aae3e40c7",
+   "in_repo": true,
+   "need_exec": true,
+   "exec_why": "cron 直接执行 (0 3 * * *)"
   },
   {
    "live": "/opt/vibedollar/ops/store_alerts.py",
    "repo": "scripts/ops/store_alerts.py",
-   "md5": "7913034a6e5aed598b4595cff1289e2c",
-   "in_repo": true
+   "md5": "075126bdeadc02ce6844c910de536df1",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
   },
   {
    "live": "/opt/vibedollar/_c2_supervisor.sh",
    "repo": "scripts/c2_supervisor.sh",
    "md5": "f170d51f9cd8be1c2f5395c6f4e61665",
-   "in_repo": true
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
   },
   {
    "live": "/opt/vibedollar/_c2_supervisor2.sh",
    "repo": "scripts/c2_supervisor2.sh",
    "md5": "4c89e3edd5f595f46e5eb3e5300ce7c4",
-   "in_repo": true
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
   },
   {
    "live": "/opt/vibedollar/_start_pool_phase.sh",
    "repo": "scripts/start_pool_phase.sh",
    "md5": "c17b1af6e2b5c769c3ce9780559d7ba4",
-   "in_repo": true
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/__init__.py",
+   "repo": "pipeline/__init__.py",
+   "md5": "4a3bc08754fdc1cffd26ac8b7986c961",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/__main__.py",
+   "repo": "pipeline/__main__.py",
+   "md5": "faf209166ef045838ce7502d0a5673f2",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/arctic_round.py",
+   "repo": "pipeline/arctic_round.py",
+   "md5": "9be39958b93068bee217f6571247d51d",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/arctic_shift_provider.py",
+   "repo": "pipeline/arctic_shift_provider.py",
+   "md5": "1bc5a419f1b3a28aa3c582bce4c08391",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/batch_fetch_starter.py",
+   "repo": "pipeline/batch_fetch_starter.py",
+   "md5": "75f96983d440dd3e25597c732df81c12",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/benchmark.py",
+   "repo": "pipeline/benchmark.py",
+   "md5": "c989eb0e06b6e89318ac7cf52ae012e7",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/cli.py",
+   "repo": "pipeline/cli.py",
+   "md5": "e225524eaf3ea77a78221f0bbb8b3095",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/collector.py",
+   "repo": "pipeline/collector.py",
+   "md5": "537841c9d0d6b15b75a90eb20c33cd19",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/config.py",
+   "repo": "pipeline/config.py",
+   "md5": "6e9ca0a544f960de92a719427c55b6cf",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/context.py",
+   "repo": "pipeline/context.py",
+   "md5": "42ffe3f52f5ebf2af21d4016046a6747",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/daily_collect.py",
+   "repo": "pipeline/daily_collect.py",
+   "md5": "e0642e97adaf233fc55f524f6ab59d38",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/domain_subs.py",
+   "repo": "pipeline/domain_subs.py",
+   "md5": "faab33320dad2ac04b90c8b989da0584",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/enrich_cases.py",
+   "repo": "pipeline/enrich_cases.py",
+   "md5": "57a008877d5d1fbd403af674708173b8",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/evaluate.py",
+   "repo": "pipeline/evaluate.py",
+   "md5": "cebf72ea07ba1f4394bf1b5d3c88badb",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/extract_knowledge.py",
+   "repo": "pipeline/extract_knowledge.py",
+   "md5": "b4fcf80d900af84530109b4767f886c6",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/fabricate.py",
+   "repo": "pipeline/fabricate.py",
+   "md5": "8e5366c3a382092bba17316d4a57d73d",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/geo_site_generator.py",
+   "repo": "pipeline/geo_site_generator.py",
+   "md5": "54f92d0ca98d5368a2eddf570bf3a15d",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/geo_store.py",
+   "repo": "pipeline/geo_store.py",
+   "md5": "c006d521cdb8b9178f7940c148e5d68e",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/grill.py",
+   "repo": "pipeline/grill.py",
+   "md5": "cebc469f74d90b0658828819595ec58c",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/hypothesis_generator.py",
+   "repo": "pipeline/hypothesis_generator.py",
+   "md5": "5a44dd6bcd3e27105b054e1ce739b5b5",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/llm.py",
+   "repo": "pipeline/llm.py",
+   "md5": "bcfcb143faba8f6a3a9adbff9d689fb7",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/llm_r14.py",
+   "repo": "pipeline/llm_r14.py",
+   "md5": "6bfcf1f8791721205e7e5fc5f5ee9207",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/llm_scorer.py",
+   "repo": "pipeline/llm_scorer.py",
+   "md5": "38bd7d753b580b004d6510cca28f61e7",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/loop.py",
+   "repo": "pipeline/loop.py",
+   "md5": "14fac2bd60d75b9039bec31e30939a9a",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/models.py",
+   "repo": "pipeline/models.py",
+   "md5": "93032f4100ecdb68796a751fb5a7c63e",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/multi_collector.py",
+   "repo": "pipeline/multi_collector.py",
+   "md5": "06378ff581aa8de049711972f8c90e64",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/persistence.py",
+   "repo": "pipeline/persistence.py",
+   "md5": "9de4f325ae7729b8bed7fca66ae75130",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/posts.py",
+   "repo": "pipeline/posts.py",
+   "md5": "477333cb9049b5d6525e3fa41160727e",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/search.py",
+   "repo": "pipeline/search.py",
+   "md5": "48934aeeb7aa5d091d9af128a36a11bd",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/signal_lexicon.py",
+   "repo": "pipeline/signal_lexicon.py",
+   "md5": "f2e1d1a22498c75fd59328c53bbbd29d",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/store.py",
+   "repo": "pipeline/store.py",
+   "md5": "cc8f4d8a8f17fc1495cf882642dbacf3",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/sub_backend.py",
+   "repo": "pipeline/sub_backend.py",
+   "md5": "ca88eefc66e479e0e62ebf893881493a",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/vibe_opportunity.py",
+   "repo": "pipeline/vibe_opportunity.py",
+   "md5": "20ee97f908cc0e75aa0817ce7e6d82a0",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/vibe_product_demo.py",
+   "repo": "pipeline/vibe_product_demo.py",
+   "md5": "161950dd971c992e2b1f29cedb8955de",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/modules/__init__.py",
+   "repo": "pipeline/modules/__init__.py",
+   "md5": "43c08d38a6cc33dd9fca09b5535d0ec1",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/modules/benchmark_analyzer.py",
+   "repo": "pipeline/modules/benchmark_analyzer.py",
+   "md5": "83d99c0af2e714552dc328f22b10e775",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/modules/case_discoverer.py",
+   "repo": "pipeline/modules/case_discoverer.py",
+   "md5": "a406508d221154c46d758b42f732aec3",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/modules/grill_validator.py",
+   "repo": "pipeline/modules/grill_validator.py",
+   "md5": "827b73f3ae54a8247609c89a4cdee745",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/modules/hypothesis_generator.py",
+   "repo": "pipeline/modules/hypothesis_generator.py",
+   "md5": "85e491dc1ace74caa400462e7cd8ddcf",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/modules/keyword_expander.py",
+   "repo": "pipeline/modules/keyword_expander.py",
+   "md5": "6114d78b359d0e146681f2b9daa5fb7f",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/modules/knowledge_service.py",
+   "repo": "pipeline/modules/knowledge_service.py",
+   "md5": "fff753f5799543bfffda9596db5c9b8f",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/modules/need_inverter.py",
+   "repo": "pipeline/modules/need_inverter.py",
+   "md5": "306dfb8ba5235df9198ac59bbed2964c",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/modules/reddit_collector.py",
+   "repo": "pipeline/modules/reddit_collector.py",
+   "md5": "ecab3528f6870aa1c66dc3545df7e032",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/modules/solution_generator.py",
+   "repo": "pipeline/modules/solution_generator.py",
+   "md5": "4308cd1373ee542b4004830e8a93b3f8",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/providers/__init__.py",
+   "repo": "pipeline/providers/__init__.py",
+   "md5": "d31a5350ef65e9ede60678947ed5ecf8",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/providers/anysearch_provider.py",
+   "repo": "pipeline/providers/anysearch_provider.py",
+   "md5": "112983c32af8cf1dd2cca4d153fc1187",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/providers/arctic_shift_provider.py",
+   "repo": "pipeline/providers/arctic_shift_provider.py",
+   "md5": "4ef79d481db4086684553997a10eeb8b",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/providers/prowlo_provider.py",
+   "repo": "pipeline/providers/prowlo_provider.py",
+   "md5": "758434c6586e5af41b35e8b2f64bded1",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/providers/redditapis_provider.py",
+   "repo": "pipeline/providers/redditapis_provider.py",
+   "md5": "0c3057fab66fc9ad4707eaf51cfe8af8",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/pipeline/providers/xpoz_provider.py",
+   "repo": "pipeline/providers/xpoz_provider.py",
+   "md5": "9a3991aa05c45f4a490359960d3e79f8",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
   }
  ],
  "expect": {
@@ -109,7 +543,8 @@
   "dirs": [
    "vibedollar_v2",
    "scripts",
-   "ops"
+   "ops",
+   "pipeline"
   ],
   "files": [
    "_c2_supervisor.sh",
@@ -122,6 +557,57 @@
    "ops/ops_check.py",
    "ops/pg_backup.sh",
    "ops/store_alerts.py",
+   "pipeline/__init__.py",
+   "pipeline/__main__.py",
+   "pipeline/arctic_round.py",
+   "pipeline/arctic_shift_provider.py",
+   "pipeline/batch_fetch_starter.py",
+   "pipeline/benchmark.py",
+   "pipeline/cli.py",
+   "pipeline/collector.py",
+   "pipeline/config.py",
+   "pipeline/context.py",
+   "pipeline/daily_collect.py",
+   "pipeline/domain_subs.py",
+   "pipeline/enrich_cases.py",
+   "pipeline/evaluate.py",
+   "pipeline/extract_knowledge.py",
+   "pipeline/fabricate.py",
+   "pipeline/geo_site_generator.py",
+   "pipeline/geo_store.py",
+   "pipeline/grill.py",
+   "pipeline/hypothesis_generator.py",
+   "pipeline/llm.py",
+   "pipeline/llm_r14.py",
+   "pipeline/llm_scorer.py",
+   "pipeline/loop.py",
+   "pipeline/models.py",
+   "pipeline/modules/__init__.py",
+   "pipeline/modules/benchmark_analyzer.py",
+   "pipeline/modules/case_discoverer.py",
+   "pipeline/modules/grill_validator.py",
+   "pipeline/modules/hypothesis_generator.py",
+   "pipeline/modules/keyword_expander.py",
+   "pipeline/modules/knowledge_service.py",
+   "pipeline/modules/need_inverter.py",
+   "pipeline/modules/reddit_collector.py",
+   "pipeline/modules/solution_generator.py",
+   "pipeline/multi_collector.py",
+   "pipeline/persistence.py",
+   "pipeline/posts.py",
+   "pipeline/providers/__init__.py",
+   "pipeline/providers/anysearch_provider.py",
+   "pipeline/providers/arctic_shift_provider.py",
+   "pipeline/providers/prowlo_provider.py",
+   "pipeline/providers/redditapis_provider.py",
+   "pipeline/providers/xpoz_provider.py",
+   "pipeline/search.py",
+   "pipeline/signal_lexicon.py",
+   "pipeline/signal_lexicon.py.bak-20260814",
+   "pipeline/store.py",
+   "pipeline/sub_backend.py",
+   "pipeline/vibe_opportunity.py",
+   "pipeline/vibe_product_demo.py",
    "scripts/a1_judge_audit.py",
    "scripts/approve_drafts.py",
    "scripts/asset-versions.json",

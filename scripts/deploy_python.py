@@ -40,7 +40,13 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 HOST = "vibedollar"                 # ~/.ssh/config 别名 → 业务机 43.160.214.151
 REMOTE_ROOT = "/opt/vibedollar"
 SCOPE = ["vibedollar_v2", "scripts/ops/fetch_inbound.py",
-         "scripts/ops/export_runlog.py"]   # 默认比对范围 = 业务机该有的那部分 (其余归运维机)
+         "scripts/ops/export_runlog.py",
+         # 2026-09-19 (任务③): 根树 pipeline/** 与根 ops/pg_backup.sh 此前**不在任何
+         # 范围**里 → 内容漂移对 --check-only 完全不可见 (实测根树
+         # pipeline/providers/arctic_shift_provider.py 仓库 c67ae5c1 ≠ 线上 c51e2e66)。
+         # 根树 pipeline 是**运行期真源**: 业务机 sys.path 靠前时绝对包名 pipeline.*
+         # 解析到它 (vibedollar_v2/** 与 scripts/** 成片 `from pipeline.config import`)。
+         "pipeline", "ops/pg_backup.sh"]   # 默认比对范围 = 业务机该有的那部分 (其余归运维机)
 # 改这些文件要重启哪个服务 (vibedollar_v2/pipeline/* 被 mcp-server 与 v3-backend 共用)
 SERVICE_OF = {
     "vibedollar_v2/mcp_server.py": ["mcp-server"],
@@ -78,8 +84,10 @@ DEST_OVERRIDE = {
 # (kevsosmooth/prowlo/anysearch), 这类漂移可以长期潜伏 (线上跑的是没进版本库的代码)。
 # 这里把范围定成**单一真源**: check_systemd_scripts.py 用它生成"业务机应有文件"清单
 # (systemd-scripts.json 的 expect 段), ops_check.py §15 用那份清单做反向比对。
-REVERSE_REPO_DIRS = ("vibedollar_v2", "scripts")   # 仓库侧: 生成期望集时扫的目录
-REVERSE_LIVE_DIRS = ("vibedollar_v2", "scripts", "ops")  # 线上侧: 反向扫的目录
+# 2026-09-19 (任务③): 加上根树 pipeline 与根 ops —— 两者都是"线上有、此前不在范围"
+# 的真源树 (pipeline 是运行期被绝对包名导入的那棵; ops/ 是业务机 cron 调用的采集脚本目录)。
+REVERSE_REPO_DIRS = ("vibedollar_v2", "scripts", "pipeline", "ops")   # 仓库侧: 生成期望集时扫的目录
+REVERSE_LIVE_DIRS = ("vibedollar_v2", "scripts", "ops", "pipeline")  # 线上侧: 反向扫的目录
 # 仓库根目录里**业务机也有的**运行文件 (手工列 —— 与 ENTRIES 同一个"白名单式清单"思路)。
 # ⚠️ 刻意不用 "*.py"/"*.sh" 通配: 仓库根目录还放着开发期/测试文件 (sync_nav.py /
 #    test_resume_feature.py), 而 tests 会往根目录丢临时脚本 —— 实测 test_pool_phase_flags
@@ -99,6 +107,18 @@ def reverse_scope_hit(rel: str) -> bool:
 
 def dest_of(rel: str) -> str:
     return DEST_OVERRIDE.get(rel, rel)
+
+
+def dest_mode(rel: str) -> int:
+    """线上安装权限 —— **shell 脚本必须可执行**。
+
+    2026-09-19 事故 (备份静默): 本脚本原来一律 `install -m 644`, 而
+    `ops/pg_backup.sh` 是被 cron **直接执行**的 (调用处没有 `bash ` 前缀) →
+    09-17 部署后丢了 +x, rc=126 "Permission denied", 连第一行都没跑到,
+    backup.log 两天零输出, 而它的内容 md5 与仓库逐字节相同 (所以内容漂移检查永远绿)。
+    修法: .sh 一律 755 —— 直执行能跑, `bash x.sh` 也能跑, 没有副作用。
+    """
+    return 0o755 if rel.endswith(".sh") else 0o644
 
 
 def lf_md5(data: bytes) -> str:
@@ -228,7 +248,10 @@ def deploy(files: list[str], restart: list[str] | None) -> int:
             print(f"   {rel} → 线上 {dst_rel} (按归属表改路径)")
         cmds.append(f'mkdir -p "$(dirname "backup/deploy_{ts}/{dst_rel}")"')
         cmds.append(f'cp -a "{dst_rel}" "backup/deploy_{ts}/{dst_rel}" 2>/dev/null || true')
-        cmds.append(f'install -m 644 "/tmp/{pathlib.Path(rel).name}.new" "{dst_rel}"')
+        _m = oct(dest_mode(rel))[2:]
+        cmds.append(f'install -m {_m} "/tmp/{pathlib.Path(rel).name}.new" "{dst_rel}"')
+        if dest_mode(rel) != 0o644:
+            print(f"   {rel} → 线上 {oct(dest_mode(rel))[2:]} (shell 脚本需可执行位)")
     # 2026-09-15: 顺手删掉上传中转文件 —— 它们不被任何东西消费, 却会在 /tmp 里
     # 一直堆积(内容与部署文件相同)。不在这里删, 就得每次手工清 /tmp。
     if staged:
@@ -297,7 +320,8 @@ def deploy(files: list[str], restart: list[str] | None) -> int:
     by_dst = {d: rel for rel, d in pairs}
     rc, out = run_remote(
         "cd " + REMOTE_ROOT + " && " +
-        "; ".join(f'echo "{d} $(tr -d "\\r" < "{d}" | md5sum | cut -d\\  -f1)"'
+        "; ".join(f'echo "{d} $(tr -d "\\r" < "{d}" | md5sum | cut -d\\  -f1) '
+                  f'$(test -x "{d}" && echo x || echo -)"'
                   for _, d in pairs), timeout=120)
     bad: list[str] = []
     for ln in out.splitlines():
@@ -305,9 +329,15 @@ def deploy(files: list[str], restart: list[str] | None) -> int:
         if len(parts) >= 2 and parts[0] in by_dst:
             want = lf_md5(staged[by_dst[parts[0]]])
             same = parts[1] == want
-            if not same:
+            _needexec = dest_mode(by_dst[parts[0]]) == 0o755
+            _gotexec = len(parts) >= 3 and parts[2] == "x"
+            if not same or (_needexec and not _gotexec):
                 bad.append(parts[0])
-            print(f"   {'✅' if same else '❌'} {parts[0]}  线上={parts[1][:12]} 仓库={want[:12]}")
+            _tag = "" if (same and (not _needexec or _gotexec)) else (
+                " (丢了可执行位!)" if same else "")
+            print(f"   {'✅' if same and (not _needexec or _gotexec) else '❌'} "
+                  f"{parts[0]}  线上={parts[1][:12]} 仓库={want[:12]}"
+                  f" mode_x={'x' if _gotexec else '-'}{_tag}")
     rc2, out2 = run_remote(f"cd {REMOTE_ROOT} && /opt/vibedollar/venv/bin/python "
                            f"scripts/check_systemd_scripts.py --check", timeout=120)
     print("   " + out2.replace("\n", "\n   "))

@@ -21,10 +21,19 @@
 from __future__ import annotations
 
 # 备份分层 (2026-09-17 owner "落地"): 元数据每日 / 语料每周 (见 cap300 文档 §7)
+#
+# 2026-09-19 (口径对齐): 阈值**必须由周期推导**, 不写死 —— 写死会掩盖"周期改了阈值没跟",
+#   而"阈值与周期不匹配"的后果恰恰是**长期 🟡**(或更糟: 真停了也不报)。
+#   两个周期都显式列在这里, 谁改周期谁就得改这里 (tests/test_store_alerts.py B5-B7 守着)。
+#   ⚠️ 对齐的是**阈值**, 不是**判据**: 真实失败仍然照报 (2026-09-18/19 那条
+#   "元数据 dump 已 48h 未更新" 就是**真失败** —— 生产者丢了可执行位, 见下面 dump_alerts)。
+META_PERIOD_H = 24              # 业务机 cron `0 3 * * *` → 每日一份元数据 dump
+FULL_PERIOD_D = 7               # 语料全量: 周日一份 (pg_backup.sh DOW=7)
+STALE_GRACE_H = 6               # 巡检错峰余量: 运维机 03:15 拉、巡检每小时跑
 DUMP_DIR_WARN_GB, DUMP_DIR_CRIT_GB = 15.0, 25.0   # dump 目录总体积 (运维机 40 G 盘)
-META_STALE_WARN_H = 30          # 日备: 超过 30h 没有新元数据 dump
-FULL_STALE_WARN_D = 10          # 周备: 超过 10 天没有新全量语料 dump
-FULL_STALE_CRIT_D = 21          # 三周没有 = 周备真的停了
+META_STALE_WARN_H = META_PERIOD_H + STALE_GRACE_H          # 30h = 日备 + 余量
+FULL_STALE_WARN_D = FULL_PERIOD_D + 3                      # 10 天 = 漏一个周日还不到阈值
+FULL_STALE_CRIT_D = 3 * FULL_PERIOD_D                      # 21 天 = 连续漏三个周日
 
 DEAD_WARN, DEAD_CRIT = 0.30, 0.60        # 死元组 / 活元组
 WATER_WARN, WATER_CRIT = 0.40, 0.70      # 水位 / 政策天花板
@@ -119,9 +128,20 @@ def dump_alerts(m: dict) -> list[tuple[str, str]]:
     """备份分层是否在正常工作 (2026-09-17 owner "落地" 后新增)。
 
     m: {meta_last_age_h, full_last_age_d, meta_count, full_count,
-        dump_dir_gb, latest_meta_mb, latest_full_mb, dump_dir}
+        dump_dir_gb, latest_meta_mb, latest_full_mb, dump_dir,
+        producer_status, producer_ts, producer_rc, producer_stage, producer_detail}
     为什么必须有这条: 分层把"语料不每日备"变成**常态**, 一旦周备静默停跑 (cron 挂了/权限变了),
     单看目录只会"看起来很正常" —— 直到真要恢复那天才发现只有元数据。
+
+    2026-09-19 (备份静默事故): 上面那句"看起来很正常"真的发生了, 而且是**生产者**先死:
+      业务机 cron 03:00 直接执行 /opt/vibedollar/ops/pg_backup.sh, 09-17 部署时丢了 +x
+      → rc=126 "Permission denied", 死在第一行之前 (连 backup.log 都写不出来);
+      运维侧只会"拉最新一份", 把 09-17 的旧文件原样抄进 09-18 的日期目录 → 快照照常生成。
+      所以现在:
+        ① 生产者**自报**状态 (`backup.status`, 由 pg_backup.sh 的 EXIT trap 写) 存在时
+           **直接点名生产者失败** (🔴), 不再让人猜"备份可能没跑";
+        ② 元数据过期的文案直接指向生产者 (cron 03:00 + backup.log + backup.status) ——
+           "阈值"仍由周期推导 (见文件头 META_PERIOD_H), 但**真实失败照样报**。
     """
     # 门控: 只有**扫过 dump 目录**的调用方 (运维机 inspect.py) 才传这些指标 ——
     # 业务机 ops_check 看不到运维机的 dump, 不能因为这个报"没有 dump"。
@@ -129,6 +149,22 @@ def dump_alerts(m: dict) -> list[tuple[str, str]]:
         return []
     out = []
     gb = float(m.get("dump_dir_gb") or 0)
+    # ① 生产者自报状态 (2026-09-19): 有就直接点名, 无则退回"看 dump 龄"的间接判据。
+    _pst = str(m.get("producer_status") or "").strip().upper()
+    _pnote = ""
+    if _pst == "FAIL":
+        _pnote = (" (生产者自报 FAIL: stage=%s rc=%s %s)"
+                  % (m.get("producer_stage") or "?",
+                     m.get("producer_rc") or "?",
+                     str(m.get("producer_detail") or "")[:80]))
+        out.append(("🔴", "业务机备份**生产者失败** stage=%s rc=%s — 见业务机 "
+                          "/opt/vibedollar/data/backups/backup.log 与 backup.status %s"
+                    % (m.get("producer_stage") or "?",
+                       m.get("producer_rc") or "?",
+                       str(m.get("producer_detail") or "")[:80])))
+    elif _pst and _pst not in ("OK", "RUNNING"):
+        _pnote = " (生产者自报状态异常: %s)" % _pst
+        out.append(("🟡", "业务机备份生产者自报状态异常: %s — 见 backup.status" % _pst))
     if gb >= DUMP_DIR_CRIT_GB:
         out.append(("🔴", "dump 目录 %.1f GB (>%.0fG) — 盘要满了, 检查分层是否生效/扩盘"
                     % (gb, DUMP_DIR_CRIT_GB)))
@@ -136,19 +172,30 @@ def dump_alerts(m: dict) -> list[tuple[str, str]]:
         out.append(("🟡", "dump 目录 %.1f GB (>%.0fG)" % (gb, DUMP_DIR_WARN_GB)))
     meta_h = m.get("meta_last_age_h")
     if meta_h is None:
-        out.append(("🟡", "没有找到元数据 dump (每日备份可能没跑)"))
+        out.append(("🟡", "没有找到元数据 dump (每日备份可能没跑) — 生产者=业务机 cron "
+                          "03:00 ops/pg_backup.sh%s" % _pnote))
     elif float(meta_h) > META_STALE_WARN_H:
-        out.append(("🟡", "元数据 dump 已 %.0fh 未更新 (>%dh) — 每日备份可能没跑"
-                    % (float(meta_h), META_STALE_WARN_H)))
+        # 生产者自报 OK 时把矛头转向**拉取侧** —— 否则"生产者失败"这句会把排查引偏
+        # (2026-09-19 实测: 生产者已修好、自报 OK, 而运维机还没拉起新 dump 的那一小时内,
+        #  报告仍写着"生产者失败或没跑")。
+        _who = ("生产者自报 OK ⇒ 问题在**运维机拉取侧** (scripts/ops/backup.sh: "
+                "源过旧被按龄跳过? SSH 不通? rotate 提前删了?)"
+                if _pst == "OK" else
+                "**生产者**业务机 cron 03:00 /opt/vibedollar/ops/pg_backup.sh 失败或没跑: "
+                "查业务机 data/backups/backup.log 与 backup.status")
+        out.append(("🟡", "元数据 dump 已 %.0fh 未更新 (>%dh = 日备 %dh + 余量 %dh) — %s%s"
+                    % (float(meta_h), META_STALE_WARN_H, META_PERIOD_H, STALE_GRACE_H,
+                       _who, _pnote)))
     full_d = m.get("full_last_age_d")
     if full_d is None:
-        out.append(("🟡", "尚无全量语料 dump — 周备从未跑过 (只有元数据可恢复)"))
+        out.append(("🟡", "尚无全量语料 dump — 周备 (%d 天/次) 从未跑过 "
+                          "(只有元数据可恢复)" % FULL_PERIOD_D))
     elif float(full_d) > FULL_STALE_CRIT_D:
-        out.append(("🔴", "全量语料 dump 已 %.0f 天未更新 (>%d) — 周备停跑"
-                    % (float(full_d), FULL_STALE_CRIT_D)))
+        out.append(("🔴", "全量语料 dump 已 %.0f 天未更新 (>%d = 连续漏 %d 个周日) — 周备停跑"
+                    % (float(full_d), FULL_STALE_CRIT_D, 3)))
     elif float(full_d) > FULL_STALE_WARN_D:
-        out.append(("🟡", "全量语料 dump 已 %.0f 天未更新 (>%d 天)"
-                    % (float(full_d), FULL_STALE_WARN_D)))
+        out.append(("🟡", "全量语料 dump 已 %.0f 天未更新 (>%d 天; 周备周期 %d 天)"
+                    % (float(full_d), FULL_STALE_WARN_D, FULL_PERIOD_D)))
     return out
 
 

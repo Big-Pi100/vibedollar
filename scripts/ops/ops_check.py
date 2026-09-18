@@ -2096,11 +2096,13 @@ except Exception as e:
 #   靠备份才发现。§12 的"归属卫生"只看目录里有没有多余文件, **不看内容**,
 #   也**不覆盖根目录被 systemd 执行的脚本** → 这类漂移无人发现。
 #   本段消费 `scripts/systemd-scripts.json` (由 scripts/check_systemd_scripts.py
-#   --update 生成并提交), 在业务机比对每个脚本的**内容 md5**。
+#   --update 生成并提交), 在业务机比对每个脚本的**内容 md5** + (清单标了 need_exec 的)
+#   **可执行位** —— 2026-09-19 pg_backup.sh 事故: 内容 md5 逐字节相同, 但部署时丢了 +x
+#   → cron 直执行 rc=126, 第 1 行都没跑到, backup.log 静默两天。
 try:
     import hashlib as _hl
     _mani_path = "/opt/vibedollar/scripts/systemd-scripts.json"
-    _sh13 = {"status": "✅", "drift": [], "missing": [], "checked": 0}
+    _sh13 = {"status": "✅", "drift": [], "missing": [], "noexec": [], "checked": 0}
     if not os.path.exists(_mani_path):
         _sh13["status"] = "🟡"
         _sh13["note"] = "清单缺失 (部署 scripts/systemd-scripts.json 后生效)"
@@ -2121,10 +2123,22 @@ try:
             _sh13["checked"] += 1
             if _md5 != (_e.get("md5") or ""):
                 _sh13["drift"].append(_live)
+            # 2026-09-19 (备份静默事故): **权限也是期望值的一部分** —— md5 逐字节相同
+            # 但丢了 +x 的 cron 直执行脚本照样 rc=126 "Permission denied", 而且
+            # 死在第 1 行之前, 连一条 log 都写不出来 (pg_backup.sh 静默了整整两天)。
+            # md5 比对看不见权限, 所以这一条必须单独判。
+            if _e.get("need_exec") and not os.access(_live, os.X_OK):
+                _sh13["noexec"].append("%s (mode %s)"
+                                       % (_live, oct(os.stat(_live).st_mode & 0o777)))
         if _sh13["drift"]:
             _sh13["status"] = "🔴"
             _sh13["alert"] = (f"{len(_sh13['drift'])} 个被 systemd/cron 执行的脚本"
                               f"与仓库不一致 (漂移) — 见 drift 列表")
+        elif _sh13["noexec"]:
+            _sh13["status"] = "🔴"
+            _sh13["alert"] = ("%d 个被**直接执行**的脚本丢了可执行位 (内容与仓库一致, "
+                              "但 cron/systemd 直执行会 rc=126) — chmod +x: %s"
+                              % (len(_sh13["noexec"]), ", ".join(_sh13["noexec"])))
         elif _sh13["missing"]:
             _sh13["status"] = "🟡"
             _sh13["alert"] = f"{len(_sh13['missing'])} 个清单脚本在业务机缺失"

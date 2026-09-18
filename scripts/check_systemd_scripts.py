@@ -34,6 +34,7 @@ import argparse
 import hashlib
 import json
 import os
+import stat
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -85,6 +86,35 @@ ENTRIES = [
     ("/opt/vibedollar/_c2_supervisor2.sh", "scripts/c2_supervisor2.sh"),
     ("/opt/vibedollar/_start_pool_phase.sh", "scripts/start_pool_phase.sh"),
 ]
+# 2026-09-19 (任务③ 根树 pipeline/ 漂移): 下面这棵树**不是**"被 systemd/cron 直接
+# 执行"的脚本, 但它是**运行期被绝对包名导入的真源树** —— 业务机 /opt/vibedollar/pipeline
+# 在 sys.path 里靠前时就是绝对包名 `pipeline.*` 的解析目标 (scripts/expand_post_store.py
+# 与 cron 都 cd /opt/vibedollar; vibedollar_v2/** 与 scripts/** 里成片的
+# `from pipeline.config import Config` 全部落到它身上)。它此前**既不在 deploy_python 的
+# SCOPE, 也不在本 ENTRIES** → 内容漂移对 `--check-only` 与 §13 每小时巡检**都**不可见。
+# 实测已漂移: pipeline/providers/arctic_shift_provider.py 仓库 c67ae5c1 ≠ 线上 c51e2e66。
+# 与"手工列、不自动扫描"的原则不冲突: 这里扫的是**被显式声明的目录**, 不是整个仓库。
+TREE_ENTRY_DIRS = ("pipeline",)
+_TREE: list = []
+for _d in TREE_ENTRY_DIRS:
+    for _dp, _dn, _df in os.walk(os.path.join(REPO, _d)):
+        _dn[:] = [x for x in _dn if x != "__pycache__"]
+        for _fn in sorted(_df):
+            if not _fn.endswith(".py"):        # 只要 py 源 (排除 *.bak-* / 数据文件)
+                continue
+            _rel = os.path.relpath(os.path.join(_dp, _fn), REPO).replace(os.sep, "/")
+            _TREE.append(("/opt/vibedollar/" + _rel, _rel))
+ENTRIES = ENTRIES + _TREE
+
+# 被 **直接执行** (调用处没有 `bash ` / `python ` 前缀) 的 live 路径 → 必须有可执行位。
+# 2026-09-19 事故: ops/pg_backup.sh 由 cron `0 3 * * * /opt/vibedollar/ops/pg_backup.sh`
+# 直接执行, 内容 md5 与仓库**逐字节相同** (所以 §13 的 md5 比对永远绿), 却在 09-17 部署时
+# 丢了 +x → rc=126 "Permission denied", 连第 1 行都没跑到, backup.log 两天零输出。
+# **md5 看不见权限**, 所以这一项必须单独比 (deploy_python.py 部署 .sh 时已改成 755)。
+DIRECT_EXEC = {
+    "/opt/vibedollar/ops/pg_backup.sh": "cron 直接执行 (0 3 * * *)",
+}
+
 ENTRIES = [(live, repo) for live, repo in ENTRIES if repo]   # 去掉占位/None
 
 
@@ -131,6 +161,9 @@ def build() -> dict:
             "live": live, "repo": rel,
             "md5": md5_lf(src) if os.path.exists(src) else "",
             "in_repo": os.path.exists(src),
+            # 权限也必须进清单: 它是**期望值**的一部分 (md5 相同但丢了 +x 的服务照样死)
+            "need_exec": bool(DIRECT_EXEC.get(live)),
+            "exec_why": DIRECT_EXEC.get(live, ""),
         })
     # 反向漂移的"期望集" (2026-09-19): live 相对路径 + 要扫的线上目录。
     # ops_check.py §15 拿它判"线上有 / 仓库无 / 不在白名单" → 🟡。
@@ -170,7 +203,7 @@ def cmd_check(prefix: str = "") -> int:
     if not entries:
         print("清单为空 — 先跑 --update 并部署清单")
         return 1
-    drift, missing = [], []
+    drift, missing, noexec = [], [], []
     for e in entries:
         live = e["live"]
         if prefix:                      # 本地自测: /opt/vibedollar → prefix
@@ -180,12 +213,19 @@ def cmd_check(prefix: str = "") -> int:
             continue
         if md5_lf(live) != (e.get("md5") or ""):
             drift.append(e["live"])
+        # 权限: 内容一致 ≠ 能被执行 (2026-09-19 pg_backup.sh 静默事故)
+        if e.get("need_exec") and not os.access(live, os.X_OK):
+            noexec.append("%s (mode %s — %s; 修: chmod +x)"
+                          % (e["live"], oct(stat.S_IMODE(os.stat(live).st_mode)),
+                             e.get("exec_why") or "需可执行位"))
     for p in drift:
         print(f"🔴 漂移: {p} (线上 ≠ 仓库)")
+    for p in noexec:
+        print(f"🔴 不可执行 (内容与仓库一致但丢了 +x — 直接执行会 rc=126): {p}")
     for p in missing:
         print(f"🟡 缺失: {p}")
-    print(f"检查 {len(entries)} 条: 漂移 {len(drift)} / 缺失 {len(missing)}")
-    return 1 if (drift or missing) else 0
+    print(f"检查 {len(entries)} 条: 漂移 {len(drift)} / 不可执行 {len(noexec)} / 缺失 {len(missing)}")
+    return 1 if (drift or missing or noexec) else 0
 
 
 def main() -> int:

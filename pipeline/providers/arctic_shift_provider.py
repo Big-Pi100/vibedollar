@@ -16,6 +16,16 @@ from pipeline.providers import BaseProvider
 
 ENDPOINT = "https://arctic-shift.photon-reddit.com/api"
 
+# 2026-09-19 (429 死代码修复): 429 = **持久限流** → 打本标志 + **快速失败**(不重试),
+#   供调用方 break 整轮 (scripts/expand_post_store.py 的 90 天滚动循环据此中断,
+#   该窗口的帖留到下轮补拉 —— 不静默跨过)。
+#   语义与 v2 树 vibedollar_v2/pipeline/providers/arctic_shift_provider.py 里的
+#   `_RATE_LIMITED` (v4.5, "429 持久限流 — 快速失败 + 标记") **完全一致**。
+#   为什么根树也必须有一份: 业务机上绝对包名 `pipeline.providers.arctic_shift_provider`
+#   解析到**本文件** (根树), 而 expand_post_store 的实例正是从这里来的 —— 本文件此前
+#   根本没有这个标志, 于是调用方无论怎么读都读到一个不存在的变量 ⇒ "429 中断"永不触发。
+_RATE_LIMITED = 0.0
+
 
 # v2.9.2: 浏览器 UA + meta-app (社区实践: 伪装官方下载工具, 降低被限流识别概率)
 # 参考: gunbark.dev download-tool 实现; BAScraper 库的限流管理
@@ -35,15 +45,23 @@ def _get(url: str, timeout: int = 15, retries: int = 3, wait_sec: int = 15) -> d
     v2.9.2: 限流等待改 15s (社区标准, 突发窗口恢复); 浏览器 UA 伪装。
     v2.9.3: wait_sec 参数 — 采集路径用 15s (低频容错), 查询路径用 2s (快速失败,
             避免用户等待 35-45s 挂起; 复测第三轮症状根因)。
+    v2.9.4 (2026-09-19, 429 死代码修复): 429 = **持久限流** → 置 _RATE_LIMITED 并
+            **快速失败**(不重试) —— 与 v2 树 v4.5 的语义对齐 (重试 15s×N 纯浪费,
+            且会让调用方误以为"只是慢")。422 仍按瞬时限流退避重试。
     """
+    global _RATE_LIMITED
     req = urllib.request.Request(url, headers=_HEADERS)
     for attempt in range(retries):
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return json.loads(r.read().decode())
         except urllib.error.HTTPError as e:
-            if e.code in (429, 422) and attempt < retries - 1:
-                print(f"    ⚠️ ArcticShift HTTP {e.code} (限流), {wait_sec}s 后重试 {attempt + 1}/{retries}")
+            if e.code == 429:
+                _RATE_LIMITED = time.time()
+                print(f"    ⚠️ ArcticShift HTTP 429 (限流中) — 快速失败并置 _RATE_LIMITED: {url[:80]}")
+                return None
+            if e.code == 422 and attempt < retries - 1:
+                print(f"    ⚠️ ArcticShift HTTP 422 (瞬时限流), {wait_sec}s 后重试 {attempt + 1}/{retries}")
                 time.sleep(wait_sec)
                 continue
             print(f"    ⚠️ ArcticShift HTTP {e.code}: {url[:80]}")
