@@ -78,3 +78,6 @@ payment/.test_token
 
 # 主理人本机凭据 (轮换后的 key 存放处 — 绝不入库)
 .credentials/
+
+# GitNexus 生成的本地 skill 目录 (AGENTS.md 按路径引用, 但不该进仓库)
+.claude/
