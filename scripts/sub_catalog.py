@@ -74,8 +74,12 @@ TOPIC_KWS = (
 
 # sub 名黑名单 (垃圾/NSFW/泛主题 — 宁缺勿猜 — 入库排除)
 # 2026-09-15 (P4-1): 深游标 + 大页 → 上游**查询超时**, 却以 HTTP 422 返回
-# (body 实测 = {"error":"Timeout. Maybe slow down a bit"})。该游标下实测
-# limit<=30 通、>=50 一律 422 → 触发时先"降页重试", 而不是直接停批。
+# (body 实测 = {"error":"Timeout. Maybe slow down a bit"})。
+# 2026-09-18 (P4-2) ★业务机探针 (零写入, 每请求 1~3s) **推翻了"降页"方向**:
+#   同一时间窗下 limit=25 → OK,  limit=10 → 失败,  limit=5 → **反而** 422 ——
+#   页越小, 上游要向前凑满一页就得跨更长的稀疏区 → 搜索距离更长 → 更容易 Timeout。
+#   下方这个阶梯因此**不再被任何代码调用** (只留作历史常量与文档):
+#   有效机制是**时间窗上界 before** (见 scan() 的 2026-09-18 P4-2 段)。
 DEGRADE_LADDER = (10, 5)
 BLOCK_SUB = {"announcements", "funny", "gaming", "askreddit", "pics", "aww",
              "worldnews", "todayilearned", "videos", "politics", "nsfw", "gonewild",
@@ -241,12 +245,31 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
     跳过整个区间。走到末尾时打印 "✅ 枚举到末尾" 供看守进程判完成。
 
     2026-09-15 (P4-1 — 修 C6 卡死 2 天的真因): `page_limit` 默认 100 → **25**。
-    根因**不是**"接口有深翻页上限"（旧结论），而是**深游标 + 大页 → 上游查询超时**，
+    根因**不是**"接口有深翻页上限"（旧结论），而是**深游标 → 上游查询超时**，
     却以 HTTP 422 返回（body: "Timeout. Maybe slow down a bit"）；旧代码退避重试耗尽后
-    直接 break，于是**看起来**像"翻到底了"。该游标实测：limit<=30 → 200，>=50 → 422。
-    配套：失败时**先降页（阶梯 25→10→5，见 DEGRADE_LADDER）、再退避**，并把上游报文打进日志。
-    为何"降页优先于退避"：实测这是"页太大"而非真限流 —— 退避 120s 治不了它（白等），
-    缩小页则立刻能过（首轮重测即从"卡在页 1"变成"页 1 降页成功后连续推进"）。
+    直接 break，于是**看起来**像"翻到底了"。
+
+    2026-09-18 (P4-2 — **时间窗自适应**, 替换"降页阶梯"): 业务机探针 (零写入, 每请求 1~3s)
+    对两条卡死带 10k-50k@1512381950 (2017-12-04) / 100-500@1513020408 (2017-12-12) 实测:
+
+      | 假设                    | 实测                                                   | 结论     |
+      |-------------------------|--------------------------------------------------------|----------|
+      | 去掉 max_subscribers    | 两条带照样 422                                         | 无效     |
+      | sort=desc               | 一律 422 (连"无 after"也 422)                          | 无效     |
+      | 降页 25→10→5            | 同一时间窗下 **limit=5 反而 422, limit=25 却 OK**      | **负向** |
+      | 加 before 上界 (时间窗) | after=2017-12-04&before=2018-06-01 → **OK 1.4~2.1s**, 25 行 (14 行在带内) | **有效** |
+      | 无 after + asc (基线)   | OK                                                     | 端点正常 |
+
+    补充: 100-500 带在 2017-12→2018-06 窗**仍失败**, 而 2019-01→2019-07 窗 OK →
+    可过的窗宽/位置**随带而异** → 必须**二分自适应**, 不能写死。
+    机理: 上游 Timeout 的成因是**向前搜索距离太长** (要跨稀疏区凑满一页), 不是页大小、
+    不是真限流 → **降页有害** (页越小搜索距离越长), **时间窗有效** (把搜索距离封住)。
+
+    做法 (本函数): 失败 → ① 无窗: 加 _WIN0 天窗 (CATALOG_WINDOW_SECONDS, 默认 180 天);
+    ② 有窗且跨度 > _WIN_MIN(1h): 窗跨度**折半收窄** (win_end = after + max(_WIN_MIN, span//2));
+    ③ 已到 1h 仍失败: 打印"时间窗已收到最小 仍失败 — 停"并 break (退避只做最终兜底)。
+    每次重试前 sleep 2s 并重发; 连续失败 > 8 次也 break (兜底, 防病态空转)。
+    每页成功推进 → 清 _fails; 游标 after 已跨过窗前上界 → 复位 win_end=0 (无界快路径)。
     注：`--pages` 需按比例放大，否则单轮覆盖变少（supervisor 已 400 → 1600）。
     """
     from vibedollar_v2.pipeline import post_store
@@ -263,12 +286,28 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
                       f" ({time.strftime('%Y-%m-%d', time.localtime(after))})")
         except Exception:  # noqa: BLE001 — 无文件/坏内容 → 从头
             after = 0
+    # 2026-09-18 (P4-2): 时间窗自适应状态。
+    #   win_end == 0 → **无上界快路径** (上游不卡时完全不发 before — 与旧行为逐字节一致);
+    #   _WIN0 = 首次加窗的宽度 (默认 180 天, 可 CATALOG_WINDOW_SECONDS 覆盖);
+    #   _WIN_MIN = 窗的最小跨度 (1h — 再窄就不是"搜索距离"问题了, 该停);
+    #   _fails = 连续失败计数 (任一页成功推进即清零)。
+    win_end = 0
+    try:
+        _WIN0 = int(os.environ.get("CATALOG_WINDOW_SECONDS", 15552000))
+    except Exception:  # noqa: BLE001 — 脏值退回 180 天
+        _WIN0 = 15552000
+    _WIN_MIN = 3600
+    _fails = 0
     try:
         def _url(limit: int) -> str:
             u = (f"{ENDPOINT}/subreddits/search?min_subscribers={min_subs}"
                  f"&limit={limit}&sort_type=created_utc&sort=asc")
             if after > 0:
                 u += f"&after={after}"
+            # 2026-09-18 (P4-2): 时间窗**上界** —— 实测这是唯一有效机制 (见 docstring 表)。
+            #   位置: after 之后、max_subscribers 之前 (与探针验证过的参数顺序一致)。
+            if win_end and win_end > after:
+                u += f"&before={win_end}"
             if max_subs and max_subs < 10 ** 9:
                 u += f"&max_subscribers={max_subs}"
             return u
@@ -278,7 +317,7 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
             d = _get(url)
             # 2026-09-18: **把"上游正常应答但没有行"与"请求失败"分开**。
             #   旧写法 `if not d or not d.get("data")` 把两者混为一谈: 带已枚举到末端时上游
-            #   返回 data=[] → 被判成"失败" → 降页+退避后 break(done=False) → catalog_band_complete
+            #   返回 data=[] → 被判成"失败" → 重试/退避后 break(done=False) → catalog_band_complete
             #   永不写 → 该带**永远 stale、每轮白跑**。实测证据: 50k-100k / 100k-1M / 1M+ 三个带
             #   page=0、last_pass_done_at=NULL、每遍各耗 35s; 判据 old=5 vs new(last_pass_done)=5
             #   → 说明"走到末端"这个状态**从来没被写下来过**。
@@ -289,48 +328,71 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
                 done = True
                 break
             if not d or not d.get("data"):
-                got = False
-                # 2026-09-15 (P4-1): **先降页，再退避**。
-                # 失败主因是"深游标 + 大页"→ 上游查询超时(伪装 422)：对这种情况
-                # 退避 120s 完全无用（实测白等），而缩小页立刻能过。
-                # 阶梯 25 → 10 → 5，第一档能过就锁定，本轮后续都沿用（不再每页重撞）。
-                for _lim in [x for x in DEGRADE_LADDER if x < page_limit]:
-                    print(f"  页 {page+1}: 无数据/超时 → 降页重试 (limit {page_limit} → {_lim})")
-                    d = _get(_url(_lim))
-                    if d and d.get("data"):
-                        got = True
-                        page_limit = _lim
-                        print(f"  页 {page+1}: 降页成功 → 本轮后续沿用 limit={page_limit}")
-                        break
-                # 阶梯走完仍失败 → 才按"真限流"退避重试 (20/40/60s)
-                if not got:
-                    # 2026-09-18 (owner 拍板 ②): 页级退避**默认封顶 10s** (可 CATALOG_RETRY_SLEEPS 覆盖)。
-                    #   实测(C6 分带轮转, 清窗): 8 带里 3 带 **0 次 422** 却卡在
-                    #   "页 1: 无数据/超时 — sleep 40s 重试" → 一片 60s 只够 1 页 → 每循环都喂不到。
-                    #   降页(25→10→5, 治"页太大")已先行; 剩下的退避是治"真限流", 单片内 40/60s 太贵,
-                    #   而**跨轮次**本来就会重试(游标持久化) → 封顶 10s 更划算。
+                # 2026-09-18 (P4-2): **时间窗自适应** —— 取代 2026-09-15 的"降页阶梯"
+                #   (实测降页**负向**: 页越小, 上游向前凑满一页要跨的稀疏区越长 → 更易
+                #   Timeout。证据见本函数 docstring 的表)。这里只动**时间窗上界 before**。
+                _fails += 1
+                _ok = False
+                _span = (win_end - after) if win_end else 0
+                if win_end and _span > _WIN_MIN:
+                    # ② 已有窗且还能再收 → 跨度**折半**, 但绝不低于 _WIN_MIN。
+                    _new_end = after + max(_WIN_MIN, _span // 2)
+                    print(f"  页 {page+1}: 无数据/超时 → 时间窗收窄到 "
+                          f"{round((_new_end - after) / 86400.0, 2)} 天"
+                          f" ({time.strftime('%Y-%m-%d', time.localtime(after))} → "
+                          f"{time.strftime('%Y-%m-%d', time.localtime(_new_end))})")
+                    win_end = _new_end
+                elif not win_end:
+                    # ① 首次失败 → 加上 _WIN0 天上界 (实测有效: 422 → OK 1.4~2.1s)。
+                    win_end = after + _WIN0
+                    print(f"  页 {page+1}: 无数据/超时 → 加时间窗 {_WIN0 // 86400} 天"
+                          f" ({time.strftime('%Y-%m-%d', time.localtime(after))} → "
+                          f"{time.strftime('%Y-%m-%d', time.localtime(win_end))})")
+                else:
+                    # ③ 窗已收到最小 (1h) 仍失败 → 退避**只作最终兜底**一次。
+                    #   2026-09-18 (owner 拍板 ②): 页级退避**默认封顶 10s**
+                    #   (可 CATALOG_RETRY_SLEEPS 覆盖)。实测(C6 分带轮转, 清窗): 8 带里
+                    #   3 带 **0 次 422** 却卡在 "页 1: 无数据/超时 — sleep 40s 重试" →
+                    #   一片 60s 只够 1 页 → 每循环都喂不到; 而**跨轮次**本来就会重试
+                    #   (游标持久化) → 封顶 10s 更划算。
                     try:
                         _sleeps = [int(x) for x in os.environ.get(
                             "CATALOG_RETRY_SLEEPS", "10 10 10").split()]
                     except Exception:  # noqa: BLE001 — 脏值退回默认
                         _sleeps = [10, 10, 10]
                     for _attempt in _sleeps:
-                        print(f"  页 {page+1}: 无数据/超时 — sleep {_attempt}s 重试...")
+                        print(f"  页 {page+1}: 窗已最小仍失败 — sleep {_attempt}s 兜底重试...")
                         time.sleep(_attempt)
                         d = _get(_url(page_limit))
                         if d and d.get("data"):
-                            got = True
+                            _ok = True
                             break
-                if not got:
-                    print(f"  页 {page+1}: 降页+退避均失败 — 停 (已 {page} 页)"
-                          f" — 续跑加 --after {after} 或 --after-latest")
-                    break
+                    if not _ok:
+                        print(f"  页 {page+1}: 时间窗已收到最小 {_WIN_MIN // 3600}h 仍失败 — 停"
+                              f" (已 {page} 页) — 续跑加 --after {after} 或 --after-latest")
+                        break
+                if _ok:
+                    _fails = 0          # 兜底退避成功 → 本页直接可用, 不再重发
+                else:
+                    if _fails > 8:
+                        print(f"  页 {page+1}: 时间窗自适应连续失败 {_fails} 次 — 停"
+                              f" (已 {page} 页) — 续跑加 --after {after} 或 --after-latest")
+                        break
+                    time.sleep(2)
+                    continue
             rows = d["data"]
             if not rows:
                 done = True
                 break  # 拉完
             after = int(rows[-1].get("created_utc") or 0)
             page += 1
+            # 2026-09-18 (P4-2): 一页成功推进 → 上游已恢复, 清连续失败计数;
+            #   且游标已跨过窗前上界 → 复位 win_end=0 回到**无界快路径** (否则每页都
+            #   白缩一次搜索窗, 白白丢掉带内的行)。
+            _fails = 0
+            if win_end and after >= win_end:
+                print(f"  页 {page}: 游标已跨过时间窗上界 → 复位为无界 (游标 {after})")
+                win_end = 0
             page_rows: list[dict] = []
             for r in rows:
                 name = str(r.get("display_name") or "").strip()
