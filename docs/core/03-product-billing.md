@@ -299,3 +299,20 @@
 - 跨渠道 tier 聚合/只升不降的落地方案（review-pay P1-5 只给建议）（`docs/review-pay.md:105-112`）。
 - GEO 模块对外计费端点（per-page / per-site-build / per-snapshot）是否上线（`docs/vibedollar-geo-architecture.md:767-773`）。
 - MCP 工具条数口径不一致：`docs/mcp-service-guide.md:7` 写"33 个工具"，同文件 `:109` 标题写"工具清单（31 个）"——文档未给出一致口径。
+
+## 触达建议（vibe_outreach_advice）生成链路与接口契约（2026-09-18 补记）
+
+**链路（服务端零 LLM）**：`rules_view(rules_json, submit_text)` → `build_verdict(l1, l2, l3, l4, rules=rv)` → `draft_prompt(lead, l1, verdict, reasons, rules)` → **客户侧**模型按任务书自己写回复。代码：`vibedollar_v2/pipeline/outreach_advice.py`，MCP 入口 `vibe_outreach_advice`（`mcp_server.py`）。
+
+**函数契约（跑实物验证必须照调用方的方式传参，否则会得到假的"bug"）**：
+- `draft_prompt(lead, l1, verdict, reasons, rules)`：
+  - `lead` **必须带 `subreddit`**（`outreach_advice.py:255` 读的就是它）；传 `sub`/`sub_id` 会渲染成 `sub: r/?`。
+  - `reasons` 必须是 `build_verdict(...)["reasons"]`（`[{"code": …}]`）；把草稿列表塞进来会渲染出 `判定理由(code): None, None, None`（`:262-264` 取的是 `r["code"]`）。
+  - `rules` 是 `rules_view(...)` 的返回；**8 条硬约束与 12 句范例由函数内部生成**（签名里没有 drafts 入参）。
+- `rules_view` 返回键（实测）：`available / bans / enforcement_notes / fetched_at / gate_evidence / gates / gates_stated / missing / scope / selfpromo_policy / source / url`。
+
+**四层判定与优先级（`build_verdict`）**：L2 帖子/评论本身（removed/locked/archived/dup/stale）**一票否决** → L1 社区政策门槛 → L1 移除率（≥15% 谨慎、≥30% 谨慎(强)）→ **数据缺失一律降级为 `careful` 并写进 `unknowns`**（不许拿未知当安全）→ L4 门槛（gates）→ **规则门槛**（`rules` 是归档快照，**只有 L4 已填时**才允许产生规则类 blocker，否则仅作 reason/unknown，防止用旧版规误杀）。
+
+**数据依赖（与本轮数据层工作直接相关）**：规则 code 已 canonical（`no_selfpromo` 等不再有旧名）→ 判定分支不再失效；`scope.text`（13,189 行、复核脏值 0）会在任务书里多一行「话题范围」；`gates`/`gate_evidence` 提供门槛证据（截断 `DRAFT_RULE_EXCERPT=300`）；`content_form` 等**缺键按空处理**（见 `docs/sub-rules-schema-v1-20260914.md` §2.11）；`submit_text` **上游没有就不补**（实测该字段常为 0，任务书相应缺行属正常）。
+
+**实测样例（`delivered_log id=3477`，sub=SaaS）**：`verdict=careful`、`reasons=[{"code":"rule_selfpromo_conditional"}]`、`blockers=[]`、`unknowns=[l1_missing, l4_missing]`、任务书 **2,398 字**（含「话题范围」与 `no_selfpromo=remove` 后果）。
