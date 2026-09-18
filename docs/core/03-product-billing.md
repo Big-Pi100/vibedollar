@@ -18,7 +18,10 @@
 **一句话【实测现状】**：vibedollar 是托管在 MCP 上的 **Reddit 需求线索持续监控 API**——客户用一句话描述产品建订阅，后台持续采集+匹配 Reddit 帖/评论，客户（或其 agent）从候选池**领取条目**，用自己的 LLM 判定相关性（`docs/mcp-service-guide.md:42-43,61-69`；`docs/starter-reprice-runbook-20260910.md:120`）。
 
 - 交付形态：远程 MCP 服务 `https://mcp.vibedollar.net/mcp`（FastMCP HTTP transport）；注册两步 `vibe_register` → `vibe_verify` 拿 api_key，之后所有数据工具走请求头鉴权（`Authorization: Bearer <key>` 或 `Api-Key`）（`docs/mcp-service-guide.md:42-56,155-156`）。
-- 标准闭环：`vibe_subscribe(product)` → 后台采集匹配、候选自动积累 → `vibe_leads(subscription_id, limit)` **领取（此刻计费）** → 客户 LLM 评分 → `vibe_submit_score(scores)` → `relevant` 进交付列表（`docs/mcp-service-guide.md:61-69,122-123`）。
+- 标准闭环：`vibe_subscribe(product)` → **`vibe_keyword_add`（补关键词词表）+ `vibe_sub_list_update`（定 sub 搜索面清单）** → 后台采集匹配、候选自动积累 → `vibe_leads(subscription_id, limit)` **领取（此刻计费）** → 客户 LLM 评分 → `vibe_submit_score(scores)` → `relevant` 进交付列表（`docs/mcp-service-guide.md:61-69,122-123`）。
+  - ⚠️ **2026-09-18 补正（P1 — 原文漏了中间两步）**：服务端**零 LLM、不代生成**词表与 sub 清单；这两步**缺任一步 = 该订阅永不出候选**（不是"慢"，是永远不会）。
+    - 词表空（`product_keywords` 无 active/monitor 词）或 sub 清单空（`product_sub_list` 无行）时，`pipeline/product_match.run_product_pipeline` 每轮在闸门处直接返回（零匹配），并落一条 `run_log: pipeline_blocked`（`gate=no_keywords` / `gate=no_sub_list`）。
+    - 三个入口据此**必须**给出可区分的状态（不再一律"正在搜索"）：`vibe_subscribe` 返回 `setup` + 下一步工具名；`vibe_leads` 0 候选且配置为空 → `source_status="config_missing"`（配置齐全才叫 `waiting`）；`vibe_sub_health` → `gap_reason="config_empty"` + `gap_missing` / `setup`。
 - 定位原文（Creem 商品描述，2026-09-10 替换后）："Demand-discovery data for indie developers, delivered as a remote API over the Model Context Protocol (MCP) … A lead is billed when you first claim it; scoring, re-reading and exporting are free. … BYOK — relevance judging runs on your own model."（`docs/starter-reprice-runbook-20260910.md:120,125,130`）
 - 真实客户样本：订阅 **#367**（dog walking，窄垂直）与 **#371**（SaaS，热垂直）（`docs/delivery-assessment-implementation-20260910.md:47-48`）。
 - 网页自助链路（可选）：`https://vibedollar.net/account.html` 完成注册/验证/支付/充值，与 agent 链路共用同一套后端接口（`docs/mcp-service-guide.md:58-59`；`docs/vibedollar-web-selfservice-design.md:6`）。

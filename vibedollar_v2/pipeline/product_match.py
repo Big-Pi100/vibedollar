@@ -247,6 +247,161 @@ def _signal_annotate(posts: list[dict]) -> list[dict]:
     return posts
 
 
+# ── 2026-09-18 (P1 冷启动静默空转 + 文案误导) ─────────────────────────────
+# 两道闸门 (sub 清单空 / 词表空) 原先**静默跳过**本轮: 阻塞原因只写在返回值
+# 的 note 里, 从不落 run_log —— 该行与"跑了但语料没料"完全同形
+# (kws=0 matched=0 scored=0 pooled=0), 运维无从区分真因。
+# 后果 (e2e-product-flow-report-20260918 §4/P1): 新客户按文档只调
+# vibe_subscribe 后, 三个面向用户的入口 (vibe_subscribe 文案 / vibe_leads
+# source_status=waiting / vibe_sub_health gap_reason=stock_low) 全在说
+# "正在搜索", 而按代码是**永远不会**产出候选 → 客户等一个永不到来的结果。
+#
+# 现: ① 判定收敛到 setup_state() —— 三个入口与管线读**同一份**判定, 防文案漂移;
+#     ② 闸门命中落一条 pipeline_blocked 告警行 (带频控, 见 _log_config_block);
+#     ③ 闸门返回值带 blocked/block_reason, 让轮次日志能区分两类空转。
+# 纪律: 只提示不代生成 —— 服务端零 LLM 承诺不变, 词表/sub 清单仍由消费方 agent 写。
+CONFIG_MISSING_KEYWORDS = "no_keywords"    # 词表空 (product_keywords 无 active/monitor 词)
+CONFIG_MISSING_SUB_LIST = "no_sub_list"    # sub 清单空 (product_sub_list 无行)
+
+# 缺配置 → 客户 agent 的"下一步" (工具名 + 一句话; 顺序 = 建议动作顺序)
+TOOL_STEPS: dict[str, str] = {
+    CONFIG_MISSING_KEYWORDS: "vibe_keyword_add (补关键词词表)",
+    CONFIG_MISSING_SUB_LIST: "vibe_sub_list_update (定 sub 搜索面清单)",
+}
+MISSING_LABELS: dict[str, str] = {
+    CONFIG_MISSING_KEYWORDS: "关键词词表为空",
+    CONFIG_MISSING_SUB_LIST: "sub 清单为空",
+}
+# 缺配置告警的频控 (秒): 生产实测 23 个 active 订阅无 sub 清单, 管线 30min
+# 一轮 → 无频控时每天 1100+ 行同一句话 (告警疲劳, 反而没人看)。同一
+# (sub, gate) 6 小时内只记一条; 状态没变本来就不是新信息。
+CONFIG_ALERT_COOLDOWN_SEC = 6 * 3600
+
+
+def setup_state(sub_id: int, conn=None) -> dict:
+    """冷启动配置完备度 (纯查询, 零 LLM) —— 三个入口与管线的**单一判定源**。
+
+    词表 (product_keywords, status in active/monitor) 与 sub 清单
+    (product_sub_list) **任一为空** → 管线每轮都在闸门处直接返回 → 该订阅
+    **永远不会**产出候选。这与"在跑、但这一轮语料里没料"是两回事, 必须能被
+    调用方与巡检区分 (e2e 2026-09-18 §4/P1)。
+
+    conn: 复用调用方连接 (mcp_server 各工具已有 conn — 免得为一个只读判定再开
+          一条连接)。不传则自己开。
+
+    返回:
+      kw_count        参与匹配的词数 (post+comment 全类型, 与取词源同谓词)
+      sub_list_count  该订阅 sub 清单条数
+      product_id     products 关联 id (0 = 词表无处可挂 —— 也算缺词表)
+      config_missing True = 缺配置 (**永远不会跑**), 不是"没料"
+      missing        ["no_keywords"] / ["no_sub_list"] / 两者
+      missing_labels 人类可读的"缺什么" (供文案直接拼)
+      next_steps     该补哪一步 (工具名 + 一句话; 只提示, 不代生成)
+    """
+    out: dict = {"kw_count": 0, "sub_list_count": 0, "product_id": 0,
+                 "config_missing": False, "missing": [], "missing_labels": [],
+                 "next_steps": []}
+    own = conn is None
+    try:
+        c = conn if conn is not None else _conn()
+    except Exception:  # noqa: BLE001 — 连不上库 → 按"无法判定"降级 (不误报缺配置)
+        return out
+    try:
+        pr = c.execute("SELECT product_id FROM product_subs WHERE id=?",
+                       (sub_id,)).fetchone()
+        pid = int((pr[0] if pr else 0) or 0)
+        out["product_id"] = pid
+        if pid:
+            out["kw_count"] = int(c.execute(
+                "SELECT COUNT(*) FROM product_keywords WHERE product_id=? "
+                "AND status IN ('active','monitor')", (pid,)).fetchone()[0] or 0)
+        out["sub_list_count"] = int(c.execute(
+            "SELECT COUNT(*) FROM product_sub_list WHERE sub_id=?",
+            (sub_id,)).fetchone()[0] or 0)
+    except Exception:  # noqa: BLE001 — 判定失败 → 降级为"未缺配置", 不误导
+        return out
+    finally:
+        if own:
+            try:
+                c.close()
+            except Exception:  # noqa: BLE001
+                pass
+    if out["kw_count"] <= 0:
+        out["missing"].append(CONFIG_MISSING_KEYWORDS)
+    if out["sub_list_count"] <= 0:
+        out["missing"].append(CONFIG_MISSING_SUB_LIST)
+    out["missing_labels"] = [MISSING_LABELS[m] for m in out["missing"]]
+    out["next_steps"] = [TOOL_STEPS[m] for m in out["missing"]]
+    out["config_missing"] = bool(out["missing"])
+    return out
+
+
+def config_missing_message(st: dict, prefix: str = "") -> str:
+    """缺配置的统一引导文案 (只提示, 不代生成)。
+
+    三处**共用同一份** (vibe_subscribe 的 message / vibe_leads 0 候选的 message /
+    vibe_sub_health 的 gap_detail) —— 单源才有"三个入口不再各说各话"的保证,
+    守护测试直接断言这三处文本同源。
+    """
+    if not st or not st.get("config_missing"):
+        return ""
+    what = "、".join(st.get("missing_labels") or [])
+    steps = "; ".join(st.get("next_steps") or [])
+    # ⚠️ 本函数**不得**包含"正在搜索"字样 (哪怕是否定句) —— 它是空配置路径的
+    # 唯一文案源, 客户端/agent 可能在文本里做关键词判定; 守护测试也据此逆测
+    # (tests/test_cold_start_config.py A4/D2)。语义由 source_status/gap_reason
+    # 的**字段值**承担, 文案只负责说清"缺什么 + 调哪个工具"。
+    return (f"{prefix}配置不全 ({what}) — 在补齐之前本订阅**永远不会产生任何候选**"
+            "(后台不会自行补, 补之前等多久都一样): 下一步必须调 " + steps +
+            "。这两步缺任一步 = 永不出候选。")
+
+
+def _log_config_block(sub_id: int, st: dict) -> None:
+    """闸门命中 → 落一条可见 blocker 告警 (不再静默 skip)。
+
+    ok=False: 这是**需要消费方动作**的状态 (补词表/sub 清单), 巡检的
+    recent_errors 与 ops 看板都能看见, 与"跑了但没料"的 pipeline_sub 区分。
+    带频控 (CONFIG_ALERT_COOLDOWN_SEC) —— 同状态重复记只会淹没日志。
+    """
+    gate = ",".join(st.get("missing") or [])
+    if not gate:
+        return
+    try:
+        from vibedollar_v2.pipeline import run_log
+        if CONFIG_ALERT_COOLDOWN_SEC > 0:
+            hours = max(1, int(CONFIG_ALERT_COOLDOWN_SEC // 3600))
+            prev = run_log.latest(hours=hours, event="pipeline_blocked",
+                                  product=f"sub{sub_id}", limit=1)
+            # ⚠️ 必须**整词相等**比较: detail 首个空格分隔 token = "gate=<set>"。
+            # 用 startswith 会把 "gate=no_keywords" 误判为等于
+            # "gate=no_keywords,no_sub_list" (前者是后者的前缀) → 补了 sub 清单
+            # 后 gate 变化却不记新告警, 运维看不到状态推进 (守护测试 E2/E3 抓住过)。
+            _prev_gate = (str(prev[0].get("detail") or "").split(" ")[0] if prev else "")
+            if _prev_gate == "gate=" + gate:
+                return          # 同 (sub, gate) 近期已告警 → 不重复记
+        run_log.log(
+            "pipeline_blocked", False, product=f"sub{sub_id}",
+            detail=(f"gate={gate} kw_count={st.get('kw_count', 0)} "
+                    f"sub_list_count={st.get('sub_list_count', 0)} "
+                    "action=vibe_keyword_add,vibe_sub_list_update"),
+            err="配置不全 — 本轮未匹配 (补词表 + sub 清单后自动开始)")
+    except Exception:  # noqa: BLE001 — 告警失败不影响管线返回
+        pass
+
+
+def _blocked_result(sub_id: int, gate: str, note: str, t0: float,
+                    st: dict | None = None) -> dict:
+    """闸门命中的统一返回 (带机器可读的阻塞原因 + 落告警)。"""
+    st = st or setup_state(sub_id)
+    _log_config_block(sub_id, st)
+    return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0, "pooled": 0,
+            "kws": st.get("kw_count", 0),
+            "blocked": True, "block_reason": gate,
+            "setup": st,
+            "note": note,
+            "t": round(time.time() - t0, 1)}
+
+
 def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     """产品侧完整管线: 取词 → 匹配 → raw 入池 (score=0, 零 LLM)。返回统计。"""
     from vibedollar_v2.pipeline import word_pool
@@ -269,12 +424,13 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     finally:
         c0.close()
     if not subs:
-        return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
-                "pooled": 0,
-                "note": "sub 清单空 — v2.2 sub 锚点: 先用 vibe_sub_catalog 看候选, "
-                        "vibe_sub_list_update 定清单后自动开始匹配 (清单 sub 的 "
-                        "帖+评语料)",
-                "t": round(time.time() - t0, 1)}
+        # 2026-09-18 (P1): 不再静默 return —— 落 pipeline_blocked 告警 +
+        # 返回值带 blocked/block_reason/setup (调用方写进轮次日志, 可区分真因)。
+        return _blocked_result(
+            sub_id, CONFIG_MISSING_SUB_LIST,
+            "sub 清单空 — v2.2 sub 锚点: 先用 vibe_sub_catalog 看候选, "
+            "vibe_sub_list_update 定清单后自动开始匹配 (清单 sub 的帖+评语料)。"
+            "**缺这一步 = 永远不会产出候选**", t0)
 
     # 1. 稳态取词源 (2026-09-07 F3 M1 通道分组 — 修复断点1):
     #    帖词组 (post_store FTS): entity+tail+competitor (两步召回实体词优先 —
@@ -290,10 +446,11 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
         # 词表由消费方 (前端编排器 / skill agent / 营销无头 agent) 补 —
         # 用 vibe_keyword_add(source=auto) 写入后本管线自动开始匹配。
         # 空词 = 跳过本轮 (不生成词 — 不再调 word_initializer)。
-        return {"ok": True, "sub_id": sub_id, "matched": 0, "scored": 0,
-                "pooled": 0,
-                "note": "词表空 — 等消费方编排器补词 (vibe_keyword_add source=auto) 后自动开始匹配",
-                "t": round(time.time() - t0, 1)}
+        # 2026-09-18 (P1): 同上 —— 静默 skip 改落告警 + 机器可读阻塞原因。
+        return _blocked_result(
+            sub_id, CONFIG_MISSING_KEYWORDS,
+            "词表空 — 等消费方编排器补词 (vibe_keyword_add source=auto) 后自动开始匹配。"
+            "**缺这一步 = 永远不会产出候选**", t0)
 
     # 2. FTS5 匹配 (2026-09-08: 无热度截断 — 词命中全召回, 不漏)
     # 2026-08-22: 竞品词开关 — enable_competitor_kw=0 → 排除 competitor 词

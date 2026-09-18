@@ -1168,6 +1168,14 @@ def vibe_subscribe(
     用户只给 product (如 "lawn care scheduling app"), 系统自动完成分析。
     创建后立即开始, 之后每天持续运行。
 
+    ⚠️ 2026-09-18 (P1): 订阅创建时**必定**缺"关键词词表 + sub 搜索面清单"
+    (服务端零 LLM — 不代生成)。补齐之前管线每轮都在闸门处直接跳过, 该订阅
+    **永远不会**产出候选。所以本工具返回里带 setup{kw_count, sub_list_count,
+    config_missing, missing, missing_labels, next_steps} 与**下一步工具名**:
+      ① vibe_keyword_add        补关键词词表
+      ② vibe_sub_list_update    定 sub 搜索面清单
+    缺任一步 = 永不出候选 (详见返回的 message 与 docs/core/03-product-billing.md)。
+
     enable_competitor_kw (可选, 默认 True):
       开启时包含竞品对比信号 (如 "X alternative" 类帖, 供参考);
       关闭时只给直接需求帖 (长尾痛点/求方案), 过滤竞品对比帖。
@@ -1279,7 +1287,11 @@ def vibe_subscribe(
                 _rl.log("pipeline_sub", bool(r.get("ok", True)), product=f"sub{sid}",
                         detail=(f"kws={r.get('kws', 0)} matched={r.get('matched', 0)} "
                                 f"scored={r.get('scored', 0)} pooled={r.get('pooled', 0)} "
-                                f"trigger=subscribe"),
+                                f"trigger=subscribe"
+                                # 2026-09-18 (P1): 冷启动闸门命中 → 带上真因,
+                                # 否则"没词表"和"没 sub 清单"在日志里同形。
+                                + (f" blocked={r['block_reason']}"
+                                   if r.get("block_reason") else "")),
                         err=str(r.get("err", ""))[:200])
             except Exception:  # noqa: BLE001 — 日志失败不影响订阅返回
                 pass
@@ -1314,13 +1326,27 @@ def vibe_subscribe(
 
     threading.Thread(target=_fetch_desc, args=(sub_id, product), daemon=True).start()
 
+    # ── 2026-09-18 (P1 冷启动静默空转 + 文案误导) ──────────────────────
+    # 旧文案"订阅创建成功, 后台持续搜索 Reddit。首条候选通常 30 分钟~数小时
+    # 内积累"是**误导**: 服务端零 LLM, 不会自己生成词表/sub 清单; 缺这两样
+    # 时管线每轮在闸门处直接返回 — 新客户等的是一个**永远不会到来**的结果
+    # (e2e-product-flow-report-20260918 §4 实测 >10 分钟 0 候选, 代码上永久 0)。
+    # 现: 新订阅返回显式的 setup 状态 + 下一步工具名 (只提示, 不代生成)。
+    from vibedollar_v2.pipeline import product_match as _pm
+    _st = _pm.setup_state(sub_id)
+    _msg = ("订阅创建成功 (id=%d)。" % sub_id)
+    if _st.get("config_missing"):
+        _msg += ("⚠️ 现在还不会产出候选 —— " + _pm.config_missing_message(_st))
+    else:
+        _msg += ("后台持续搜索 Reddit, 首条候选通常 30 分钟~数小时内积累"
+                 "(冷门领域可能更久) —— 就绪后用 vibe_leads 领取。")
     return {
         "ok": True,
         "subscription_id": sub_id,
         "product": product,
-        "message": ("订阅创建成功, 后台持续搜索 Reddit。首条候选通常 30 分钟~"
-                    "数小时内积累（冷门领域可能更久——真实需求信号 = 等真实"
-                    "帖子出现）——就绪后用 vibe_leads 领取。"),
+        "setup": _st,
+        "next_steps": _st.get("next_steps") or [],
+        "message": _msg,
     }
 
 
@@ -1376,6 +1402,12 @@ def vibe_leads(
       - web 未评条目不过期 (agent 可接手, 人也可回头判);
       - source='web' 时: 若本端还有未判条目, **原样回吐给你** (不放新货) —
         跨设备/清缓存也能找回, 判完再点领取才发下一批 (回吐上限 WEB_PENDING_CAP)。
+
+    source_status (2026-09-18 P1 起): `ok`(有货) / `pending`(peek 只读清单) /
+      `locked`(未评分闸门) / `waiting`(**配置齐全**, 这一轮还没料) /
+      `exhausted`(池已清空) / `config_missing`(**缺词表或 sub 清单 →
+      永远不会出候选**; 响应带 setup 说明缺什么与下一步该调哪个工具)。
+      ⚠️ 后两者含义相反, 别再混为一谈: config_missing 不是"正在搜索"。
 
     peek (2026-09-12, app「待评分」找回): `peek=true` 时**纯只读** —— 返回该订阅
     当前已领取未判定 (status='sent') 的清单 (**含 agent 领的**, 字段带 claimed_by),
@@ -1618,8 +1650,29 @@ def vibe_leads(
             pool_count = conn.execute(
                 "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='new'",
                 (subscription_id,)).fetchone()[0]
+            # ── 2026-09-18 (P1 冷启动静默空转 + 文案误导) ──────────────────
+            # 空池有两种截然不同的成因, 旧代码都渲染成"后台正在搜索中":
+            #   ① 配置不全 (缺词表 / 缺 sub 清单) → 管线每轮直接跳过 → **永远**
+            #      不会出候选 (客户等一个不来的结果; e2e 2026-09-18 §4 实证);
+            #   ② 配置齐全、只是还没料 → "正在搜索"是诚实的。
+            # 现按 setup_state() 分开: ① 给显式的 config_missing 状态 + 缺什么
+            # + 下一步工具名 (只提示, 不代生成); ② 保持原文案。
+            from vibedollar_v2.pipeline import product_match as _pm
+            _setup = _pm.setup_state(subscription_id, conn)
+            if pool_count == 0 and _setup.get("config_missing"):
+                return {"ok": True, "data": {
+                        "posts": [], "count": 0,
+                        "source_status": "config_missing",
+                        "setup": _setup,
+                        "next_steps": _setup.get("next_steps") or [],
+                        "stats": sub_pool_stats(conn, key).get(int(subscription_id),
+                                 {"new": 0, "sent": 0, "delivered": 0, "rejected": 0}),
+                        "message": _pm.config_missing_message(
+                            _setup, "暂无候选线索 — ")},
+                        "cost_usd": 0.0}
             return {"ok": True, "data": {"posts": [], "count": 0,
                     "source_status": "waiting" if pool_count == 0 else "exhausted",
+                    "setup": _setup,
                     "stats": sub_pool_stats(conn, key).get(int(subscription_id),
                              {"new": 0, "sent": 0, "delivered": 0, "rejected": 0}),
                     "message": "暂无候选线索, 后台正在搜索中, 请稍后查看" if pool_count == 0
@@ -2965,6 +3018,13 @@ def vibe_sub_health(
       delivered_total  = 历史累计
       collecting_ok   = 今日 post_store 采集到帖 (区分"词面窄需扩词"
       vs "后端采集不足" — 采集不足时扩词无用, agent 不重复触发)。
+
+    2026-09-18 (P1 冷启动静默空转): 增 setup{kw_count, sub_list_count,
+    config_missing, missing, missing_labels, next_steps} —— 配置完备度。
+    `gap_reason` 取值: `config_empty`(缺词表/sub 清单 → **永远不会**产出候选,
+    gap_missing 给出缺哪几项) / `stock_low` / `under_line` / `ok`。
+    优先级 config_empty > stock_low > under_line —— "等下去就有"与"等多久都没有"
+    必须在同一字段里就分得开。
     """
     key = _require_auth_read(headers)
     conn = _init_db()
@@ -3012,7 +3072,27 @@ def vibe_sub_health(
                             "n_new": oe[3] or 0, "n_replaced": oe[4] or 0}
         except Exception:  # noqa: BLE001
             pass
+        # ── 2026-09-18 (P1): 配置完备度 (与 vibe_leads / 管线同源判定) ──────
+        # 缺配置 (词表空 / sub 清单空) 时管线每轮直接跳过 → **永远**不出候选。
+        # 旧响应只报 gap_reason="stock_low" / assessment.gap_reason="no_data",
+        # 客户与编排器都读不出"这是配置问题, 等多久都没用" → 现单列 config_empty
+        # 并带上缺什么 (setup.missing / gap_detail 给引导文案)。
+        from vibedollar_v2.pipeline import product_match as _pm
+        setup = _pm.setup_state(subscription_id, conn)
         gap = bool(quota and (pooled_today < line or stock < 20))
+        if setup.get("config_missing"):
+            gap = True
+            gap_reason = "config_empty"
+            gap_detail = _pm.config_missing_message(setup)
+        elif quota and stock < 20:
+            gap_reason = "stock_low"
+            gap_detail = ""
+        elif gap:
+            gap_reason = "under_line"
+            gap_detail = ""
+        else:
+            gap_reason = "ok"
+            gap_detail = ""
         # v2.1 (2026-09-08 交付目标驱动): 补 delivered 累计 — agent 目标检查
         # (主判据 0) 需"本月 delivered vs 承诺"。delivered_log.ts 为 text
         # "YYYY-MM-DD HH:MM:SS" (LIKE 月份前缀可查); lead_pool 作交叉核对
@@ -3068,8 +3148,11 @@ def vibe_sub_health(
             "subscription_id": subscription_id, "product": product,
             "status": status, "tier": tier, "quota": quota,
             "line": line, "pooled_today": pooled_today, "stock": stock,
-            "gap": gap, "gap_reason": ("stock_low" if (quota and stock < 20)
-                                       else "under_line" if gap else "ok"),
+            "gap": gap, "gap_reason": gap_reason,
+            # 缺什么 + 引导 (gap_reason=config_empty 时非空; 其余为空串)
+            "gap_missing": setup.get("missing") or [],
+            "gap_detail": gap_detail,
+            "setup": setup,
             "delivered_month": delivered_month, "delivered_total": delivered_total,
             "collecting_ok": collecting_ok, "last_opt": last_opt,
             "assessment": assessment,
@@ -3459,9 +3542,12 @@ def vibe_supply_status(
                     if "=" in seg:
                         k, v = seg.split("=", 1)
                         kv[k] = v
+                # 2026-09-18 (P1): blocked=<gate> 只在闸门命中时出现 —
+                # 运维/调用方一眼区分"缺配置(永远不会跑)"与"跑了但没料"。
                 recent_rounds.append({"ts": ts,
                                       "matched": kv.get("matched"),
-                                      "pooled": kv.get("pooled")})
+                                      "pooled": kv.get("pooled"),
+                                      "blocked": kv.get("blocked") or ""})
         except Exception:  # noqa: BLE001 — 最近轮读取失败不影响主返回
             pass
         return {"ok": True, "data": {

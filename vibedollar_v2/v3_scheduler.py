@@ -966,10 +966,16 @@ def scheduler_loop():
                 run_log.log("pipeline", True, f"subs={r['subs']} pooled={r['pooled']} "
                                                f"skipped={r.get('skipped', 0)}")
                 for d in r.get("detail", []):
+                    # 2026-09-18 (P1): 闸门命中时带上 blocked=<gate> —— 原先
+                    # "无词表"与"无 sub 清单"两行 detail 逐字相同 (都是
+                    # kws=0 matched=0 ...), 运维无从区分真因 (e2e §4.2 实证)。
+                    _blk = (f" blocked={d['block_reason']}"
+                            if d.get("block_reason") else "")
                     run_log.log("pipeline_sub", d.get("ok", True),
                                 product=f"sub{d.get('sub_id', '')}",
                                 detail=f"kws={d.get('kws', 0)} matched={d.get('matched', 0)} "
-                                       f"scored={d.get('scored', 0)} pooled={d.get('pooled', 0)}",
+                                       f"scored={d.get('scored', 0)} pooled={d.get('pooled', 0)}"
+                                       + _blk,
                                 err=str(d.get("err", ""))[:200])
             except Exception as e:  # noqa: BLE001
                 run_log.log("pipeline", False, "run_pipelines", str(e)[:200])
