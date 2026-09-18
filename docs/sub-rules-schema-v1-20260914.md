@@ -896,3 +896,23 @@ unified diff 行数 : 0
 **真跑**：真锁文件 / 真第二个进程被拒 / 真 EXIT trap 释放）+ tests/test_sub_rules_lock.py
 （26 条真跑：获取-释放、第二者被拒、死 pid 回收、锁龄阈值、坏锁回收、异常路径释放、CLI 契约）。
 
+
+## 2.11 口径补充（2026-09-18 owner 已定 / P0 验收后补记）
+
+### ① structured.proposed 允许出现「受门三码」
+- 证据不足（拿不出证据词）的提案**保留在池里**，因此 `structured.proposed` 允许出现 `content_type_restricted` / `no_ai_generated_content` / `no_automated_engagement` 这三个**受门码**。
+- **不变量（替换旧的「proposed 里混进闭集 code = 0」）**：proposed 里的闭集名必须 ⊆ 受门三码，且与 `proposal_evidence_blocked` 对得上；**其它**闭集 code 在 proposed 里 = 0（反查实测成立）。
+- 理由：证据不足时留住「哪条规则 + 什么证据」才可追溯；只计数不进池会丢掉上下文。回退方式：去掉合并腿里 `proposed.append(prop)` 一处即可。
+
+### ② submit_text 不补（owner 已定）
+- `submit_text` 非空约 **20.2%**（31,970 行）。它是**枚举端点**的字段（由 C6 分带轮转刷新 `rules_fetched_at`），20.2% 是长尾 5–500 订阅 sub 的**真实非空率** —— **上游本来就没有**，不属缺口、不补、不手工造。
+
+### ③ content_form 缺键一律视为空（fail-closed）
+- `content_form` 键目前只在**本轮重算过的行**存在（316 行 ctr + 543 行重算），其余约 157,763 行**没有该键**（等各自下次重算补空键；**不为补键全表重写**，那会无谓刷新 `rules_analyzed_at`）。
+- 因此**所有消费方必须把「缺键」当空**（fail-closed）；若某处按"键不存在"走别的分支或报错，视为 bug。
+
+### ④ 「analyzed_at 非空」≠「已分析」（P0 修正，重要）
+- 2026-09-18 P0 前，合并腿会写 `rules_analyzed_at=now()`，线上实测因此攒了 **3,804 行「假已分析」**（`rules_analyzed_at` 非空但 `rule_flags`/`rule_evidence` 全空）→ 分析腿永久跳过它们，结构化停留在旧文本。
+- **修正后**：该时间戳语义归**分析腿独占**（合并腿不再写）；判据看 **`analyzed_raw_hash`（内容指纹）**，`missing_reason()` = `no_analysis → hash_null → hash_mismatch（自愈主判据）→ text_stale（兜底）`。
+- 存量已保守回填 **153,376** 行（判据 `merged_at>=rules_fetched_at ∧ rules_analysis_source<>''`），留 NULL 5,093 行由分析腿自愈；一次性跑完后覆盖率 **100.00%**（158,469/158,469），独立复算「指纹 ≠ 当前 raw」= 0，`--missing --dry` 幂等（pending 0）。
+- ⚠️ 因此**以后不要再引用历史报告里的「analyzed=100% / pending_analysis=0」**作为"已分析"的证据 —— 那个数字当时被假已分析抬高过。
