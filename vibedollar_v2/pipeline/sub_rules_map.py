@@ -53,6 +53,56 @@ ENFORCE = [(r"\bbann?ed\b|\bwill get you banned\b|\bpermanent ban", "ban"),
            (r"mod approval|require approval|held for|review by mod", "mod_review")]
 
 
+# -- canonical 词表 (owner 2026-09-18 批准的改码表; 冻结在文档 §2.4 机器可读块) --
+# 为什么要有**闭集**: short_name 有 69,690 种自由文本, 而"把自由文本变成 code"正是
+# 长尾的根因 (实测 122,683 条未映射 = 38,187 行)。所以 LLM 复核**只允许从这个闭集里
+# 选 code**, 越界一律置空并计数 (落 unmapped) —— 绝不让 LLM 自造 code 长进结构化结果。
+# 与本模块 PHRASE_MAP 的关系: PHRASE_MAP 的 code 仍是 **det**(确定性猜测, 17+1 个取值),
+# det -> canonical 的映射表在 scripts/merge_sub_rules.py 的 **DET_CANONICAL**(唯一真源);
+# 本表是"canonical 能取哪些值"的真源, 两者由 tests/test_rules_leg.py 交叉守卫。
+CANONICAL_ENUM: dict[str, tuple[str, ...]] = {
+    "bans": ("no_selfpromo", "no_links", "no_short_links", "no_low_effort", "no_reposts",
+             "no_dm", "no_soliciting", "no_service_offers", "no_fundraising",
+             "no_hate_speech", "no_harassment", "no_trolling", "no_personal_attacks",
+             "no_misinformation"),
+    "topic_bans": ("no_nsfw", "no_piracy", "politics", "no_crime", "no_medical"),
+    "process": ("title_format_required", "flair_required", "megathread_required",
+                "approval_required", "spoiler_tag_required", "comment_format_required"),
+    "notes": ("be_civil", "sitewide", "moderator_discretion", "read_the_faq", "scope"),
+    "gates": ("gate_account_age", "gate_karma"),
+}
+# 旧 code -> canonical。**只做纯改名**; 语义合并(3 合 1)只在 det 侧做 —— 见 DET_CANONICAL。
+#   behaviour_soft     -> be_civil   : 原文全是 Be civil/respectful/nice/Follow Reddiquette
+#   no_nsfw_content    -> no_nsfw    : 与社区属性 community_over18 方向相反, 名字短一点
+#   title_format       -> title_format_required : 与 flair_required/megathread_required 同构
+#   reddit_wide        -> sitewide   : Reddit **全站**规则, 不是本版规则 (notes 组, 不产判定)
+#   no_politics        -> politics   : 话题**值**本身 (写进 topic_bans)
+#   no_selling         -> no_soliciting : 3 合 1 的"卖"
+# 注意 **no_service_offers 故意不归一**: 活消费方 outreach_advice.RULE_SERVICE_OFFERS
+#   依赖这个 code (它直接约束"我帮你审/做"的写法, doc §3.1 称为小众但真实)。
+#   把它并进 no_soliciting 会让那条提示对几千个 sub 误触发 —— 语义不同, 不能合。
+#   它的 **det** 仍按改码表并进 no_soliciting (见 DET_CANONICAL), 因为 det 侧本来就没落过。
+CANONICAL_ALIASES: dict[str, str] = {
+    "no_nsfw_content": "no_nsfw",
+    "title_format": "title_format_required",
+    "behaviour_soft": "be_civil",
+    "reddit_wide": "sitewide",
+    "no_politics": "politics",
+    "no_selling": "no_soliciting",
+}
+CANONICAL_CODES = frozenset(c for _cs in CANONICAL_ENUM.values() for c in _cs)
+CODE_GROUP: dict[str, str] = {c: g for g, cs in CANONICAL_ENUM.items() for c in cs}
+
+
+def canon_code(code: str) -> str:
+    """LLM/历史 code -> canonical code; **不在闭集内(越界)返回空串** (调用方计数+落 unmapped)。"""
+    c = (code or "").strip()
+    if not c:
+        return ""
+    c = CANONICAL_ALIASES.get(c, c)
+    return c if c in CANONICAL_CODES else ""
+
+
 def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^\w\s%/+-]", " ", (s or "").lower())).strip()
 

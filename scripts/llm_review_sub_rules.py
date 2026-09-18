@@ -24,54 +24,39 @@ sys.path.insert(0, "/opt/vibedollar")
 from vibedollar_v2.pipeline import metrics           # noqa: E402
 from vibedollar_v2.pipeline import sub_rules_map as M  # noqa: E402
 
-WHITELIST = {
-    "bans": {"no_selfpromo", "no_low_effort", "no_links", "no_short_links", "no_reposts",
-             "no_selling", "no_fundraising", "no_soliciting", "no_dm", "no_service_offers",
-             # 2026-09-14 试跑暴露的缺口（未映射 top15 里这批 ≥5 命中，正是"文明/恶意内容"族）：
-             # 不补的话 LLM 只能把"No bigotry, sexualization…"硬塞进 no_nsfw_content（试跑实测发生过）
-             "no_hate_speech", "no_harassment", "no_trolling",
-             "no_personal_attacks", "no_misinformation",
-             # ── v1.1 新增（2026-09-14 抽样 20 条人工校准得出，均有实例）──
-             # ① ~~content_type_restricted~~ —— **owner 2026-09-14 决定撤掉**：实测它一上线
-             #    就成了新垃圾箱（全库第一高频 **618 条**），且 **45% 拿不出原文的具体约束词**
-             #    （证据门拦下 277 条）。留一个近半数站不住的字段，比没有更糟 → 移除。
-             #    这类"内容形式限制"（EarthPorn: 只允许静态图）现在**没有对应 code**：
-             #    LLM 会把建议写进 proposed_code，白名单守卫会拦下非法 code 并转进提案池；
-             #    schema 侧先只保留原文 + notes，等它们真高频时再单独设计字段。
-             # ② 规则本身就是**门槛声明**（GetMotivated: "posting rights are restricted to
-             #    users meeting a minimum account age and minimum combined karma"）——
-             #    code 白名单里没有门槛项，LLM 只能硬塞 approval_required。
-             #    这就是 owner 最初要的"账号注册时长 / Karma 要求"的落地方式。
-             "gate_account_age", "gate_karma"},
-    "topic_bans": {"no_nsfw_content", "no_piracy", "no_politics", "no_crime", "no_medical"},
-    "process": {"flair_required", "title_format", "approval_required", "megathread_required",
-                "spoiler_tag_required",
-                # ③ 评论文本要求（IAmA: "Top-level comments must ask a question"）——
-                #    process 组原先只有发帖项，这类无处可放，只能被塞进 no_low_effort
-                "comment_format_required"},
-    # 2026-09-14 owner 定调: **把 `scope` 也设成一个可返回的 code**（再映射到字段）。
-    # 背景: `scope` 原是 schema 里的**独立字段**、不在 code 列表里，LLM 找不到它就反复硬试
-    # （日志实测 `↳ 组名/非法 code 被拦: 'scope'`），而"话题范围"又是真实高频形态。
-    # 现在它是一个合法 code；**合并阶段负责把它映射到 `scope.text` 字段**（不是 notes）。
-    "notes": {"behaviour_soft", "reddit_wide", "moderator_discretion", "read_the_faq",
-              "scope"},
-}
+# ── canonical 闭集 (owner 2026-09-18 改码表) ─────────────────────────────────
+# prompt **只允许**从这个闭集里选 code; 越界一律置空 + 计数 (转进提案池, 不写脏 code)。
+# 为什么: 实测 65% 不一致 (= 5,700/8,490) 的一大部分就是"白名单比 canonical 宽" ——
+#   LLM 选的旧名/自造名与确定性映射归一后的 canonical 对不上。现在两边**同源**:
+#   vibedollar_v2.pipeline.sub_rules_map.CANONICAL_ENUM(冻结在文档 §2.4 机器可读块)。
+# 与旧版 (2026-09-14) 的差异, 逐个交代:
+#   · behaviour_soft -> be_civil / reddit_wide -> sitewide / no_nsfw_content -> no_nsfw /
+#     title_format -> title_format_required / no_politics -> politics / no_selling ->
+#     no_soliciting : **纯改名 + 3 合 1**, 见 sub_rules_map.CANONICAL_ALIASES /
+#     merge_sub_rules.DET_CANONICAL。
+#   · content_type_restricted: owner 2026-09-14 撤掉 (上线就成了新垃圾箱: 618 条, 45%
+#     拿不出原文约束词) —— 现在 prompt 明确要求把它写进 proposed_code。
+#   · gate_account_age / gate_karma 从 bans 移到独立的 gates 组 (同集不同组, 语义更准)。
+#   · no_service_offers **保留**: 活消费方 outreach_advice.RULE_SERVICE_OFFERS 依赖它
+#     (并进 no_soliciting 会让"禁服务要约"提示对几千个 sub 误触发)。
+WHITELIST = {g: set(cs) for g, cs in M.CANONICAL_ENUM.items()}
 # 2026-09-15 (P4-④ 可追溯性): 提示词版本戳。
 #   原先 PROMPT 是内嵌常量、且被实质改过几轮 → 表里**新老口径混杂又无法区分**;
 #   本来还能靠 analyzed_at 猜时间, 但 upsert 里 analyzed_at=now() 会**刷新**它,
 #   连时间都不可靠。**每次实质修改 PROMPT, 必须递增下面这个版本串** ——
 #   它随每一行落库, 使"这条数据是哪版提示词产出的"可查。
 #   存量 8,490 行**无戳 = 版本未知** (不做虚假追溯; 需要确知就重跑)。
-PROMPT_VERSION = "20260915"
+PROMPT_VERSION = "20260918"     # 2026-09-18: 白名单换成 canonical 闭集 + gates 独立成组
 # 一次运行一个 id (批次审计: 同一次 --all 跑出来的行共享一个 run_id)
 RUN_ID = time.strftime("%Y%m%d-%H%M%S") + "-p" + str(os.getpid())
 PROMPT = """你是 Reddit 版规结构化专家。给定一条版规(标题+说明), 只输出 JSON。
 
-可选 code(只能从这里选, 不许自造):
+可选 code(只能从这里选, 不许自造 —— 闭集之外一律无效):
 bans(行为禁令): %s
-topic_bans(话题禁区): %s
+topic_bans(话题禁区, 含话题值 politics): %s
 process(发帖流程要求, 多只对发帖生效): %s
 notes(记录但不产判定): %s
+gates(门槛声明, 只登记"有门槛"): %s
 
 输出字段(全部必填):
 {"code": "<上面某一个 code>",
@@ -88,7 +73,8 @@ notes(记录但不产判定): %s
 · **no_low_effort 是严格条目，不是垃圾箱**（实测它被当成默认值塞了 237 条）：
   只有原文**明确**说 low-effort / low-quality / 低质量低投入 或给出**质量门槛**时才选它。
   以下情况**不许**选 no_low_effort：
-  － 限制内容形式（只允许静态图/禁截图/禁视频/禁剪影）→ 选 `content_type_restricted`
+  － 限制内容形式（只允许静态图/禁截图/禁视频/禁剪影）→ 闭集里**没有**对应 code，
+    把建议写进 proposed_code（如 content_type_restricted），code 留空
   － 要求评论有实质内容/必须提问 → 选 `comment_format_required`
   － 只是"必须与某话题相关 / 不许离题" → **这是话题范围，选 `scope`（不是 bans）**
 · **门槛声明要选门槛 code**：原文若写明"需要最低账号年龄 / 最低 karma 才能发帖"，
@@ -136,6 +122,7 @@ def ask(cfg: dict, sn: str, desc: str, timeout: int = 60) -> dict | None:
                         ", ".join(sorted(WHITELIST["topic_bans"])),
                         ", ".join(sorted(WHITELIST["process"])),
                         ", ".join(sorted(WHITELIST["notes"])),
+                        ", ".join(sorted(WHITELIST["gates"])),
                         sn, desc[:1500])
     body = {
         "model": cfg["model"], "temperature": 0,
@@ -196,6 +183,7 @@ def main() -> int:
     n = 0
     disagree = 0
     proposed = {}
+    off_enum: dict = {}          # 闭集外 code 计数 (owner 2026-09-18: 越界=落 unmapped+计数)
     for nm, rj in rows:
         d = rj if isinstance(rj, dict) else json.loads(rj)
         for r in (d.get("raw") or []):
@@ -226,7 +214,10 @@ def main() -> int:
                 if not (out.get("proposed_code") or "").strip():
                     out["proposed_code"] = code
                 code = ""
-                print("      ↳ 组名/非法 code 被拦: %r" % (out.get("proposed_code"),))
+                # owner 2026-09-18: **越界一律落 unmapped + 计数** —— 计数落在这里,
+                # 让"LLM 又在自造 code"这件事每次运行都有可核对的数字, 而不是只闪一行日志。
+                off_enum[out["proposed_code"]] = off_enum.get(out["proposed_code"], 0) + 1
+                print("      ↳ 闭集外 code 被拦(转提案池): %r" % (out.get("proposed_code"),))
             # ── content_type_restricted 的**证据门**（2026-09-14 中途发现的"垃圾箱迁移"）──
             # 该 code 一上线就成了新的默认值（343/1937 = 17.7%，取代了 no_low_effort 的位置）。
             # 纪律：认定"内容形式限制"必须能在原文里指出**具体约束词**，否则不认（置空 + 进提案池）。
@@ -320,6 +311,8 @@ def main() -> int:
         if not a.all and n > a.limit:
             break
     print("\n共处理 %d 条; 与确定性映射不一致 %d 条" % (min(n, a.limit) if not a.all else n, disagree))
+    print("闭集外(被拦, 落 unmapped/提案池) %d 条 %s"
+          % (sum(off_enum.values()), json.dumps(off_enum, ensure_ascii=False)))
     if proposed:
         print("LLM 建议的新 code:", json.dumps(proposed, ensure_ascii=False))
     return 0

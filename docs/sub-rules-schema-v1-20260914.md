@@ -122,6 +122,76 @@ WHERE rules_json IS NULL
 
 ---
 
+### 2.4 canonical 闭集 + det→canonical 改码表（**冻结** —— 2026-09-18 owner 批准）
+
+> 背景（业务机实测）：`structured.unmapped` 是**对象数组** `[{"det": <确定性猜测>,
+> "short_name": <社区原文标题>}, …]`，实测 **122,683 条 / 38,187 行**，而 `det` 只有
+> **17 个取值**（`short_name` 有 69,690 种自由文本）。**长尾的根因就是把自由文本变成 code**。
+> 本节的闭集 + 改码表把这条长尾收敛到 0；`short_name` 从此只作**证据文本**。
+
+两条**结构规则**（比表本身更重要，实现里写死）：
+
+1. **`short_name` 永远只是证据文本，不做 code** —— 它落 `evidence` 字段（原文另存 `raw`，
+   供人看/检索）。任何"把 short_name 映射成 code"的做法都是长尾的再生。
+2. **LLM 复核是闭集** —— `scripts/llm_review_sub_rules.py` 的 prompt **只允许**从下面的
+   `canonical_enum` 里选 code；越界一律置空 + **计数**（转 `proposed_code` 提案池，
+   不写脏 code）。实测 65% 不一致（5,700/8,490）的一大部分就是"白名单比 canonical 宽"造成的。
+
+<!-- RULES-CANONICAL-START -->
+```json
+{
+ "canonical_enum": {
+  "bans": ["no_selfpromo", "no_links", "no_short_links", "no_low_effort", "no_reposts",
+           "no_dm", "no_soliciting", "no_service_offers", "no_fundraising",
+           "no_hate_speech", "no_harassment", "no_trolling", "no_personal_attacks",
+           "no_misinformation"],
+  "topic_bans": ["no_nsfw", "no_piracy", "politics", "no_crime", "no_medical"],
+  "process": ["title_format_required", "flair_required", "megathread_required",
+              "approval_required", "spoiler_tag_required", "comment_format_required"],
+  "notes": ["be_civil", "sitewide", "moderator_discretion", "read_the_faq", "scope"],
+  "gates": ["gate_account_age", "gate_karma"]
+ },
+ "aliases": {"no_nsfw_content": "no_nsfw", "title_format": "title_format_required",
+             "behaviour_soft": "be_civil", "reddit_wide": "sitewide",
+             "no_politics": "politics", "no_selling": "no_soliciting"},
+ "det_canonical": {
+  "no_selfpromo": ["bans", "no_selfpromo"],        "behaviour_soft": ["notes", "be_civil"],
+  "no_links": ["bans", "no_links"],                "no_nsfw_content": ["topic_bans", "no_nsfw"],
+  "no_low_effort": ["bans", "no_low_effort"],      "title_format": ["process", "title_format_required"],
+  "no_reposts": ["bans", "no_reposts"],            "flair_required": ["process", "flair_required"],
+  "no_politics": ["topic_bans", "politics"],       "reddit_wide": ["notes", "sitewide"],
+  "no_selling": ["bans", "no_soliciting"],         "no_soliciting": ["bans", "no_soliciting"],
+  "no_service_offers": ["bans", "no_soliciting"],  "megathread_required": ["process", "megathread_required"],
+  "approval_required": ["process", "approval_required"],  "no_dm": ["bans", "no_dm"],
+  "no_piracy": ["topic_bans", "no_piracy"],        "scope": ["skip", "scope"]
+ }
+}
+```
+<!-- RULES-CANONICAL-END -->
+
+**四个落点决策**（都不是"随便选的"，各有实测依据；改这里必须同时改代码 + 本块 + 测试）：
+
+| 决策 | 落法 | 依据 |
+|---|---|---|
+| `no_politics` 4,331 条 | **不是 code** → 写进 `structured.topic_bans`，`code = "politics"`（话题**值**本身） | 话题禁区不是行为禁令；`politics` 是话题名，不是"no_"式禁令 |
+| `reddit_wide` 4,322 条 | **不是 sub 规则**（Reddit 全站）→ `notes` 里的 `sitewide` 标，**不进 code、不进 topic_bans** | §3.6「非本版特有，无增量信息」；但要留痕可数，所以进"记录但不产判定"的 notes |
+| `no_selling` + `no_soliciting` + `no_service_offers`（det 侧 6,995 条） | **3 合 1 → `no_soliciting`** | 三个 det 的原文在 Reddit 版规里同族（求/卖/揽活） |
+| `scope`（第 18 个 det） | **不改行为**：`det=scope` 且 LLM 没给 code → 仍不落（只计数） | 落 `scope.text` 会给几千个 sub 新填话题范围，改变活消费方 `outreach_advice` 的 prompt —— 属另一个决策 |
+
+**保留 `no_service_offers` 为合法 canonical code**（**不**做进 `no_soliciting`）：
+活消费方 `outreach_advice.RULE_SERVICE_OFFERS` 依赖它（"禁提供服务要约"直接约束我们的
+outreach 写法，§3.1 称其"小众但真实"）；并进 `no_soliciting` 会让那条提示对**几千个** sub
+误触发 —— 语义不同，不能合。它的 **det** 仍按上表并进 `no_soliciting`（det 侧本来就没落过）。
+
+**守卫（fail-closed，写在 `tests/test_rules_leg.py`）**：
+① 本块 `canonical_enum`/`aliases` ↔ `sub_rules_map` 常量逐字比对；
+② 本块 `det_canonical` ↔ `merge_sub_rules.DET_CANONICAL`（唯一真源）逐字比对；
+③ **穷举**：`{c for _,_,c,_ in sub_rules_map.PHRASE_MAP}` 必须与 `DET_CANONICAL` 的键**完全相等**
+   —— 新加一个 det 而不登记 = **测试红**（逼人来归类，而不是静默长尾）；
+④ 动态真跑 `merge_sub_rules.build_structured()`：假行验证 5 类落点 + `unmapped` 空。
+
+---
+
 ## 2. `rules_json` 结构（**设计稿（2026-09-14）** —— 实现形状见 §2.0）
 
 ```json

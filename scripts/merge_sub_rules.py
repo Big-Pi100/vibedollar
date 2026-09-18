@@ -1,12 +1,28 @@
-"""合并：`sub_rule_llm`(已回溯清理) + 确定性映射 + 数值门槛 → `rules_json.structured`（冻结版 v1.1）。
+"""合并：sub_rule_llm(已回溯清理) + 确定性映射 + 数值门槛 → rules_json.structured（冻结版 v1.2）。
 
 产出两样：
-  ① 写回 `sub_catalog.rules_json` 的结构化部分（`structured` 键；`raw` 原文不动）
-  ② 打印**精口径分布表**（per-code 的 sub 数，替代早期"提及口径"）
+  ① 写回 sub_catalog.rules_json 的结构化部分（structured 键；raw 原文不动）
+  ② 打印精口径分布表（per-code 的 sub 数）；
 字段口径见 docs/sub-rules-schema-v1-20260914.md：bans/topic_bans/scope/process/gates/notes
-+ 每条带 applies_to / enforcement / evidence / by；`scope` 映射到 `scope.text`；
-`gate_*` 映射进 `gates`；提案池进 `proposed`。
-用法（业务机）：/opt/vibedollar/venv/bin/python /tmp/merge_rules_json.py [--dry]
++ 每条带 applies_to / enforcement / evidence / by；scope 映射到 scope.text；
+gate_* 映射进 gates；提案池进 proposed。
+
+v1.2（2026-09-18 owner 批准的**改码表**）—— 未映射长尾收敛：
+  · det → canonical 映射 = 下面 **DET_CANONICAL**（唯一真源；PHRASE_MAP 的 17 个 det 全部
+    穷举 + 第 18 个 det scope）。3 合 1：no_selling / no_soliciting / no_service_offers
+    → no_soliciting；no_politics **不是 code** → 写进 topic_bans 的 politics 值；
+    reddit_wide **不是 sub 规则**（Reddit 全站）→ notes 的 sitewide 标，不进 code/topic_bans。
+  · 实测 122,683 条 / 38,187 行 unmapped → 0。只有**未登记的 det** 才落 unmapped
+    （fail-closed：tests/test_rules_leg.py 对 PHRASE_MAP 的 det 集合穷举比对 →
+     新增 det 不登记 = 测试红，逼人来归类，而不是静默长尾）。
+  · short_name 永远只是**证据文本**（落 evidence），不做 code —— 把 69,690 种自由文本
+    变成 code 正是长尾的根因。
+  · LLM code 也过 canonical 闭集（sub_rules_map.canon_code）：越界 → 计数 + 落 disagreements，
+    并**回落到 det 映射**（不静默丢数据）。
+用法（业务机）：
+    /opt/vibedollar/venv/bin/python -m scripts.merge_sub_rules [--dry] [--only-new|--unmapped]
+      · --only-new : 只处理没有 structured 的行（接力阶段6 配对腿每循环跑这个）
+      · --unmapped : 只处理 structured.unmapped 非空的行（2026-09-18 一次性收敛用）
 """
 from __future__ import annotations
 
@@ -17,7 +33,6 @@ import time
 from collections import Counter
 
 sys.path.insert(0, "/opt/vibedollar")
-from vibedollar_v2.pipeline import metrics as M          # noqa: E402
 from vibedollar_v2.pipeline import sub_rules_map as RM   # noqa: E402
 from vibedollar_v2.pipeline import sub_rules as SR       # noqa: E402
 
@@ -31,228 +46,344 @@ STRUCTURED_KEYS = ("bans", "topic_bans", "scope", "process", "gates", "gates_sta
 #   为何不全量跑: 全表 15.8 万行逐行 UPDATE = 每循环十几分钟白烧;
 #   而 "raw 变了 structured 没变" 在**只补 pending** 的前提下不可能发生
 #   (fetch_sub_rules 只选 rules_json IS NULL, 即从无 raw 的行)。
-#   ⚠️ 用 jsonb_exists(..) 而**不是** `jsonb ? 'structured'`: 本脚本经 PgConn 执行,
-#      它的 SQLite→PG 桥会把**字符串外**的 `?` 当成参数占位换成 %s (db.py:178)
-#      → `rules_json %s 'structured'` 直接语法错。函数形式语义相同且没有 `?`。
+#   ⚠️ 用 jsonb_exists(..) 而**不是** jsonb ? 'structured': 本脚本经 PgConn 执行,
+#      它的 SQLite→PG 桥会把**字符串外**的 ? 当成参数占位换成 %s (db.py:178)
+#      → rules_json %s 'structured' 直接语法错。函数形式语义相同且没有 ?。
 STRUCT_PENDING_SQL = ("rules_json IS NOT NULL AND NOT jsonb_exists(rules_json, 'structured')")
+# 一次性收敛判据 (2026-09-18 改码表): structured.unmapped 非空 = 改码表之前落的未映射长尾。
+#   ⚠️ 同样避开 ? 操作符 (用 jsonb_exists / -> 形式); 空数组用 coalesce 兜底。
+UNMAPPED_PENDING_SQL = (
+    "rules_json IS NOT NULL AND jsonb_exists(rules_json, 'structured') "
+    "AND jsonb_array_length(coalesce(rules_json->'structured'->'unmapped', '[]'::jsonb)) > 0")
 
-_ap = argparse.ArgumentParser(description="merge rules -> rules_json.structured")
-_ap.add_argument("--dry", action="store_true", help="only compute, do not write")
-_ap.add_argument("--only-new", action="store_true",
-                 help="only rows missing structured (relay stage-6 pairing leg)")
-_A = _ap.parse_args()
-DRY = bool(_A.dry)
-ONLY_NEW = bool(_A.only_new)
-BANS_GROUPS = {"no_selfpromo", "no_low_effort", "no_links", "no_short_links", "no_reposts",
-               "no_selling", "no_fundraising", "no_soliciting", "no_dm", "no_service_offers",
-               "no_hate_speech", "no_harassment", "no_trolling", "no_personal_attacks",
-               "no_misinformation"}
-TOPIC = {"no_nsfw_content", "no_piracy", "no_politics", "no_crime", "no_medical"}
-PROC = {"flair_required", "title_format", "approval_required", "megathread_required",
-        "spoiler_tag_required", "comment_format_required"}
+# ── 改码表: **det → canonical**（owner 2026-09-18 批准；唯一真源）────────────────
+# 左 = det（sub_rules_map.PHRASE_MAP 的确定性猜测，实测只有 17 个取值 + scope）；
+# 右 = (落点组, canonical code)。落点组: bans / topic_bans / process / notes /
+#      scope（写 scope.text）/ skip（**保持旧行为不落**，见 scope 那条注释）。
+# 纪律（比表更重要）:
+#   ① short_name 永远只是**证据文本**，不做 code（它落 evidence 字段，原文另存 raw）；
+#   ② LLM 复核是**闭集**（sub_rules_map.CANONICAL_ENUM），越界一律置空 + 计数。
+# 穷举守卫: tests/test_rules_leg.py 用 RM.PHRASE_MAP 反推 det 集合，与本表**逐键比对**。
+DET_CANONICAL = {
+    # det              (组, canonical)                     实测条数 (2026-09-18 业务机)
+    "no_selfpromo": ("bans", "no_selfpromo"),            # 27,030
+    "behaviour_soft": ("notes", "be_civil"),             # 21,717  原文全是 Be civil/respectful
+    "no_links": ("bans", "no_links"),                    # 12,358
+    "no_nsfw_content": ("topic_bans", "no_nsfw"),       # 10,550
+    "no_low_effort": ("bans", "no_low_effort"),          # 10,414
+    "title_format": ("process", "title_format_required"),  # 7,796
+    "no_reposts": ("bans", "no_reposts"),                # 7,795
+    "flair_required": ("process", "flair_required"),     # 4,404
+    # 不是 code: no_politics 是**话题值**本身 -> topic_bans 里 code=politics
+    "no_politics": ("topic_bans", "politics"),           # 4,331
+    # 不是 sub 规则: Reddit **全站**规则 -> notes 的 sitewide 标, 不进 code/topic_bans
+    "reddit_wide": ("notes", "sitewide"),                # 4,322
+    # 3 合 1: 卖 / 求 / 服务要约 -> no_soliciting
+    "no_selling": ("bans", "no_soliciting"),             # 3,790
+    "no_soliciting": ("bans", "no_soliciting"),          # 3,157
+    "no_service_offers": ("bans", "no_soliciting"),      # 48
+    "megathread_required": ("process", "megathread_required"),  # 2,040
+    "approval_required": ("process", "approval_required"),      # 1,120
+    "no_dm": ("bans", "no_dm"),                          # 1,006
+    "no_piracy": ("topic_bans", "no_piracy"),            # 805
+    # 第 18 个 det（表里只有 17 个：scope 从来进不了 unmapped —— 老实现显式排除了它）。
+    # **不改它的行为**: 老实现 = 「det=scope 且 LLM 没给 code」→ 什么都不写。落 scope.text
+    # 会给几千个 sub 新填话题范围 -> 活消费方 outreach_advice 的 prompt 多一行, 属另一个
+    # 决策。这里只把它**记账**（scope_not_placed 计数）, 不再静默。要落就改成 ("scope", "scope")。
+    "scope": ("skip", "scope"),
+}
 GATE_MAP = {"gate_account_age": "min_account_age_days", "gate_karma": "min_karma"}
 
-c = M._conn()
-try:
-    # ⚠️ 2026-09-14 修复（静默降级）：`submit_text` / `description` 在**列**上，不在 rules_json 里。
-    # 之前只 SELECT rules_json → "三源合并"实际退化成单源（gates 全空）且**不报错**；
-    # 是黄金样例（fashionreps 应有 `min_account_age_days=30`）把这个静默降级逮出来的。
-    _where = "WHERE rules_json IS NOT NULL"
-    if ONLY_NEW:
-        _where += " AND NOT jsonb_exists(rules_json, 'structured')"
-    # ⚠️ 2026-09-18 实测修复 (性能, 不是语义): 回写必须按 **主键 id** 定位。
-    #   原来按 `lower(display_name)=?` → 该表达式**没有函数索引** (唯一索引 uq_sub_catalog_norm
-    #   用的是 lower(btrim(regexp_replace(...))), 与查询表达式不同) → 每行 UPDATE 一次
-    #   **全表 Seq Scan**: EXPLAIN 实测 179ms/行 (Rows Removed by Filter: 158,007)
-    #   → 合并腿只有 **7 行/秒**; 24,000 行要 57 分钟, 6.3 万行要 2.5 小时。
-    #   改成 `WHERE id=?` = Index Scan (sub_catalog_pkey) → 数量级提速, 且语义**完全等价**
-    #   (id 就是刚 SELECT 出来的那一行; 归一化唯一索引保证 lower(display_name) 也只命中 1 行)。
-    subs = c.execute("SELECT id, display_name, rules_json, COALESCE(submit_text,''), "
-                     "COALESCE(description,'') FROM sub_catalog " + _where).fetchall()
-    print("结构化合并: 选中 %d 行%s" % (len(subs), "  (--only-new)" if ONLY_NEW else ""))
-    llm = {}
-    for r in c.execute("""SELECT sub, short_name, COALESCE(code,''), COALESCE(applies_to,''),
-                                 COALESCE(enforcement,''), COALESCE(policy,''),
-                                 COALESCE(evidence,''), COALESCE(proposed_code,''),
-                                 COALESCE(confidence,'')
-                          FROM sub_rule_llm""").fetchall():
-        llm[(r[0], r[1])] = r[2:]
-    code_subs = Counter()
-    written = 0
-    _t0 = time.time()      # P4-⑤: 进度输出的基准时刻
-    for _sid, nm, rj, cat_submit, cat_desc in subs:
-        d = rj if isinstance(rj, dict) else json.loads(rj)
-        raw = d.get("raw") or []
-        st = {k: [] for k in ("bans", "topic_bans", "process")}
-        notes, proposed, by, disagreements, unmapped = [], [], {}, [], []
-        # 2026-09-15 (P4-③): gates_stated = 「归档说有门槛但**没给数值**」的键。
-        #   原先直接往 gates 里写**字面量字符串 "stated"** → schema 里 gates.* 应是 int|null,
-        #   混进字符串后每个消费方都得特判; 而那段"清理"逻辑只遍历已拿到真值的键, 属**死代码**,
-        #   stated 从来没被清掉。现在移到这里: 信息不丢、gates.* 类型干净。
-        #   纪律不变: 「有门槛但无数字」!= 「没有门槛」→ 消费侧必须显示**未知**。
-        scope_text, gates, gates_stated = None, {"min_account_age_days": None,
-                                                 "min_karma": None,
-                                                 "min_comment_karma": None,
-                                                 "min_link_karma": None,
-                                                 "selfpromo_ratio_pct": None,
-                                                 "negative_karma_moderated": None}, []
-        for r in raw:
-            if not isinstance(r, dict):
-                continue
-            sn = (r.get("short_name") or "")[:200]
-            desc = r.get("description") or ""
-            det = RM.map_one(sn, desc)
-            row = llm.get((nm, sn))
-            code = row[0] if row else ""
-            applies = row[1] if row else det.get("applies_to") or "unknown"
-            enf = row[2] if row else "unknown"
-            policy = (row[3] if row else "unknown") or "unknown"
-            ev = (row[4] if row else "") or sn
-            prop = row[5] if row else ""
-            if prop:
-                proposed.append(prop)
-            dcode = det.get("code") or ""
-            if dcode and code and dcode != code:
-                disagreements.append({"short_name": sn, "det": dcode, "llm": code})
-            if not code:
-                if dcode not in ("", "scope"):
-                    unmapped.append({"short_name": sn, "det": dcode})
-                continue
-            item = {"code": code, "applies_to": applies, "enforcement": enf,
-                    "evidence": ev[:200]}
-            by[code] = "llm" if row else "rules_api"
-            if code == "scope":
-                scope_text = scope_text or ev[:200]
-                continue
-            if code in GATE_MAP:
-                # 2026-09-15 (P4-③): 只登记「有这个门槛」, **不写字符串占位**
-                # 注意: gates_stated 收的是 **code**(gate_karma), 不是字段名(min_karma) ——
-                # 与文档契约一致 (outreach_advice.rules_view docstring: "归档说'有门槛'
-                # 但没给数值的 **code**"; mcp_server docstring 也是 gates{gate_*} 并列)。
-                # 写成字段名会让消费侧比对不上 → **静默丢信息**(2026-09-15 预览实测抓到)。
-                gates.setdefault(GATE_MAP[code], None)
-                if code not in gates_stated:
-                    gates_stated.append(code)
-                item["policy"] = policy
-                st["bans"].append(item)
-            elif code in BANS_GROUPS:
-                item["policy"] = policy
-                st["bans"].append(item)
-            elif code in TOPIC:
-                st["topic_bans"].append(item)
-            elif code in PROC:
-                st["process"].append(item)
-            else:
-                notes.append(code)
-            code_subs[code] += 1
-        # ── 数值门槛：**三源合并 + 冲突取严**（2026-09-14 实测结论）──
-        # 为什么必须三源：`r/fashionreps` 的 "account MUST be over 30 days" **只在 submit_text
-        # （版主须知）里**，规则数组里压根没有（数组里有的是 "14 day ban" 这种**处罚时长**）。
-        # 两者互补而非冗余 —— 只从数组抽会把账号门槛整类丢掉。三源各自标 by；冲突**取更严**
-        # （如两源都给 min_account_age_days → 取最大值），否则后写的会抹掉更严的那个。
-        def _num(text, src):
-            if not (text or "").strip():
-                return {}
-            r_ = SR.analyze(text, "submit_text")
-            return {k: (r_[k], src) for k in ("min_account_age_days", "min_karma",
-                                              "selfpromo_ratio_pct")
-                    if r_.get(k) is not None}
 
-        ary_txt = " ".join((r.get("short_name") or "") + " " + (r.get("description") or "")
-                           for r in raw if isinstance(r, dict))
-        srcs = [_num(ary_txt, "rules_api"),
-                _num(cat_submit, "submit_text"),     # ← 列上的值（修复点：原来读 d.get(...) 恒为空）
-                _num(cat_desc, "description")]
-        gates_by = {}
-        for s_ in srcs:
-            for k, (v, src) in s_.items():
-                cur = gates.get(k)
-                if isinstance(cur, int) and isinstance(v, int):
-                    if v > cur:                      # 取更严
-                        gates[k], gates_by[k] = v, src
-                elif cur is None:
-                    gates[k], gates_by[k] = v, src
-        # 2026-09-15 (P4-③): 拿到真值 → 从 gates_stated 摘掉 (它不再是"未知")。
-        # (旧版是遍历 gates_by 再判 gates.get(k)=="stated" —— 遍历的全是**已有真值**
-        #  的键, 条件永远不成立, 属死代码, 已删。)
-        if gates_by:
-            # 拿到真值 → 摘掉对应 code (gates_by 的键是**字段名**, 要经 GATE_MAP 反查)
-            gates_stated[:] = [c for c in gates_stated
-                               if GATE_MAP.get(c) not in gates_by]
-        # ── 2026-09-15 (P4-①): 合并语义改为 **按 code 收敛 + 具体优先** ──
-        #   旧键 (code, applies_to) **太细**: 同一 code 的 both 与 post 两条会**都留下**,
-        #   消费侧拿到的是**互相矛盾的策略**。实测(2026-09-15): 同 code 多 applies_to 的
-        #   sub 有 **225** 个, 其中策略**真矛盾**的 **49** 个。
-        #   实测 r/SaaS: no_selfpromo = both:banned + post:conditional ——
-        #   而验收 §三.2 要求它得出 **conditional**; 旧的"键内取最严"给不出这个结果
-        #   (both 那条永远单独存活, 消费侧只能自己猜该信哪条)。
-        #   新规则(定死): 同一 code 只留一条 —— **applies_to 更具体者优先**
-        #   (post/comment > both > unknown), 同具体度再按 policy 取最严。
-        #   语义依据: 「这里允许发博客」比「一般不允许推广」更具体; 具体优先于泛化是版规常规。
-        _SEV = {"banned": 3, "conditional": 2, "allowed": 1, "unknown": 0, "": 0}
-        _SPEC = {"post": 2, "comment": 2, "both": 1, "unknown": 0, "": 0}
-        _dedup: dict = {}
-        for it in st["bans"]:
-            key = it["code"]
-            old = _dedup.get(key)
-            if old is None:
-                _dedup[key] = it
-                continue
-            _ns = _SPEC.get(it.get("applies_to", ""), 0)
-            _os = _SPEC.get(old.get("applies_to", ""), 0)
-            if _ns > _os or (_ns == _os and
-                             _SEV.get(it.get("policy", ""), 0) > _SEV.get(old.get("policy", ""), 0)):
-                _dedup[key] = it
-        st["bans"] = list(_dedup.values())
-        structured = {"bans": st["bans"], "topic_bans": st["topic_bans"],
-                      "scope": {"text": scope_text} if scope_text else None,
-                      "process": st["process"], "gates": gates,
-                      "gates_stated": sorted(gates_stated),   # P4-③: 「有门槛无数值」
-                      "notes": notes,
-                      "by": by, "disagreements": disagreements[:20],
-                      "unmapped": unmapped[:20], "proposed": sorted(set(proposed)),
-                      "merged_at": __import__("time").strftime("%Y-%m-%d %H:%M:%S")}
-        _extra = set(structured) - set(STRUCTURED_KEYS)
-        assert not _extra, "structured 键未登记: %s (登记后才能固化形状)" % sorted(_extra)
-        d["structured"] = structured
-        if not DRY:
-            c.execute("UPDATE sub_catalog SET rules_json=?::jsonb, rules_analyzed_at=now() "
-                      "WHERE id=?",
-                      (json.dumps(d, ensure_ascii=False), _sid))
-            written += 1
-        # 2026-09-15 (P4-⑤): **进度输出** —— 全量 8,505 条原先进程中途**零输出**,
-        #   只在最后打一行汇总; 长运行里无法判断"跑到哪 / 是不是卡住了"
-        #   (只能另开连接数 structured 计数)。每 500 条一行, 与每 200 条提交**解耦**。
-        if written % 200 == 0 and not DRY:
-            c.commit()
-            if written % 500 == 0:
-                _el = time.time() - _t0
-                _rate = written / _el if _el > 0 else 0.0
-                print("  ... 已写 %d/%d (%.0fs, %.0f 条/s, 预计剩余 %.0fs)"
-                      % (written, len(subs), _el, _rate,
-                         (len(subs) - written) / _rate if _rate > 0 else 0.0),
-                      flush=True)
-    if not DRY:
-        c.commit()
-    print("合并 sub = %d (写入 %d)" % (len(subs), written))
-    print("\n=== 精口径分布表（per-code 的 sub 数；已回溯清理 + 撤销 content_type_restricted）===")
-    for k, v in code_subs.most_common(22):
-        print("  %-24s %d" % (k, v))
-    print("\n=== 黄金样例 ===")
-    for want in ("saas", "3dprinting", "fashionreps"):
-        r = c.execute("SELECT rules_json->'structured' FROM sub_catalog "
-                      "WHERE lower(display_name)=?", (want,)).fetchone()
-        if not r or not r[0]:
-            print("  r/%s: (无)" % want)
+def build_structured(raw: list, cat_submit: str, cat_desc: str, llm_lookup: dict,
+                     stats: dict | None = None) -> tuple[dict, Counter]:
+    """纯函数: 一个 sub 的 raw 规则 + 三源文本 + 该 sub 的 LLM 复核行 → structured。
+
+    **不碰 DB、不读 argv** —— tests/test_rules_leg.py 的动态腿直接喂假行调它（真跑）。
+    llm_lookup: {short_name: (code, applies_to, enforcement, policy, evidence,
+                            proposed_code, confidence)}
+    stats: 可变计数器（调用方传入; 见 counters 的键 —— 证据/验收用）。
+    """
+    S = stats if stats is not None else {}
+
+    def _bump(k: str, n: int = 1) -> None:
+        S[k] = S.get(k, 0) + n
+
+    st = {k: [] for k in ("bans", "topic_bans", "process")}
+    notes, proposed, by, disagreements, unmapped = [], [], {}, [], []
+    # 2026-09-15 (P4-③): gates_stated = 「归档说有门槛但**没给数值**」的键。
+    #   原先直接往 gates 里写**字面量字符串 "stated"** → schema 里 gates.* 应是 int|null,
+    #   混进字符串后每个消费方都得特判; 而那段"清理"逻辑只遍历已拿到真值的键, 属**死代码**,
+    #   stated 从来没被清掉。现在移到这里: 信息不丢、gates.* 类型干净。
+    #   纪律不变: 「有门槛但无数字」!= 「没有门槛」→ 消费侧必须显示**未知**。
+    scope_text, gates, gates_stated = None, {"min_account_age_days": None,
+                                             "min_karma": None,
+                                             "min_comment_karma": None,
+                                             "min_link_karma": None,
+                                             "selfpromo_ratio_pct": None,
+                                             "negative_karma_moderated": None}, []
+    code_subs: Counter = Counter()
+    for r in raw:
+        if not isinstance(r, dict):
             continue
-        s = r[0] if isinstance(r[0], dict) else json.loads(r[0])
-        print("  r/%-14s bans=%s topic=%s scope=%s process=%s gates=%s"
-              % (want, [b["code"] for b in s["bans"]][:5],
-                 [b["code"] for b in s["topic_bans"]][:4],
-                 (s["scope"] or {}).get("text", "")[:28] if s["scope"] else "-",
-                 [b["code"] for b in s["process"]][:4], s["gates"]))
-finally:
+        _bump("rules")
+        sn = (r.get("short_name") or "")[:200]
+        desc = r.get("description") or ""
+        det = RM.map_one(sn, desc)
+        row = llm_lookup.get(sn)
+        # ── ① LLM code 过 canonical 闭集（越界 → 置空 + 计数 + 落 disagreements）──
+        raw_llm = (row[0] if row else "") or ""
+        llm_code = RM.canon_code(raw_llm)
+        if raw_llm and not llm_code:
+            _bump("llm_code_off_enum")
+            S.setdefault("llm_off_enum_codes", Counter())[raw_llm] += 1
+            disagreements.append({"short_name": sn, "det": det.get("code") or "",
+                                  "llm": raw_llm, "out_of_enum": True})
+        # ── ② det → canonical（改码表; 未登记 = fail-closed 落 unmapped）──
+        detcode = det.get("code") or ""
+        c_det = ""
+        if detcode:
+            dest = DET_CANONICAL.get(detcode)
+            if dest is None:
+                _bump("det_unregistered")
+                S.setdefault("det_unregistered_kinds", Counter())[detcode] += 1
+                unmapped.append({"short_name": sn, "det": detcode})
+                continue
+            if dest[0] != "skip":
+                c_det = dest[1]
+        # ── ③ 选码: LLM(已是 canonical) 优先, 否则 det 映射 ──
+        if llm_code:
+            code, via_llm = llm_code, True
+        elif c_det:
+            code, via_llm = c_det, False
+        else:
+            # 既没有 LLM code、det 也落不了: **保持旧行为**（不写进 unmapped —— 这批是
+            # "正则完全没认出"的自由文本, 实测 9.4 万条, 塞进 unmapped 会把该字段变垃圾箱）。
+            if detcode == "scope":
+                _bump("scope_not_placed")
+            else:
+                _bump("det_none_not_placed")
+            continue
+        _bump("placed_llm" if via_llm else "placed_det")
+        applies = row[1] if row else det.get("applies_to") or "unknown"
+        enf = row[2] if row else "unknown"
+        policy = (row[3] if row else "unknown") or "unknown"
+        ev = (row[4] if row else "") or sn      # short_name 只是**证据文本**
+        prop = row[5] if row else ""
+        if prop:
+            proposed.append(prop)
+        if c_det and llm_code and c_det != llm_code:
+            disagreements.append({"short_name": sn, "det": c_det, "llm": llm_code})
+        item = {"code": code, "applies_to": applies, "enforcement": enf,
+                "evidence": ev[:200]}
+        by[code] = "llm" if via_llm else "rules_api"
+        grp = RM.CODE_GROUP.get(code)
+        if code == "scope":
+            scope_text = scope_text or ev[:200]
+            continue
+        if grp == "bans":
+            item["policy"] = policy
+            st["bans"].append(item)
+        elif grp == "topic_bans":
+            st["topic_bans"].append(item)
+        elif grp == "process":
+            st["process"].append(item)
+        elif grp == "gates":
+            # 2026-09-15 (P4-③): 只登记「有这个门槛」, **不写字符串占位**
+            # 注意: gates_stated 收的是 **code**(gate_karma), 不是字段名(min_karma) ——
+            # 与文档契约一致 (outreach_advice.rules_view docstring: "归档说'有门槛'
+            # 但没给数值的 **code**"; mcp_server docstring 也是 gates{gate_*} 并列)。
+            # 写成字段名会让消费侧比对不上 → **静默丢信息**(2026-09-15 预览实测抓到)。
+            gates.setdefault(GATE_MAP[code], None)
+            if code not in gates_stated:
+                gates_stated.append(code)
+            item["policy"] = policy
+            st["bans"].append(item)
+        else:
+            notes.append(code)
+        code_subs[code] += 1
+    # ── 数值门槛：**三源合并 + 冲突取严**（2026-09-14 实测结论）──
+    # 为什么必须三源：r/fashionreps 的 "account MUST be over 30 days" **只在 submit_text
+    # （版主须知）里**，规则数组里压根没有（数组里有的是 "14 day ban" 这种**处罚时长**）。
+    # 两者互补而非冗余 —— 只从数组抽会把账号门槛整类丢掉。三源各自标 by；冲突**取更严**
+    # （如两源都给 min_account_age_days → 取最大值），否则后写的会抹掉更严的那个。
+    def _num(text, src):
+        if not (text or "").strip():
+            return {}
+        r_ = SR.analyze(text, "submit_text")
+        return {k: (r_[k], src) for k in ("min_account_age_days", "min_karma",
+                                          "selfpromo_ratio_pct")
+                if r_.get(k) is not None}
+
+    ary_txt = " ".join((r.get("short_name") or "") + " " + (r.get("description") or "")
+                       for r in raw if isinstance(r, dict))
+    srcs = [_num(ary_txt, "rules_api"),
+            _num(cat_submit, "submit_text"),     # ← 列上的值（修复点：原来读 d.get(...) 恒为空）
+            _num(cat_desc, "description")]
+    gates_by = {}
+    for s_ in srcs:
+        for k, (v, src) in s_.items():
+            cur = gates.get(k)
+            if isinstance(cur, int) and isinstance(v, int):
+                if v > cur:                      # 取更严
+                    gates[k], gates_by[k] = v, src
+            elif cur is None:
+                gates[k], gates_by[k] = v, src
+    # 2026-09-15 (P4-③): 拿到真值 → 从 gates_stated 摘掉 (它不再是"未知")。
+    if gates_by:
+        # 拿到真值 → 摘掉对应 code (gates_by 的键是**字段名**, 要经 GATE_MAP 反查)
+        gates_stated[:] = [c for c in gates_stated
+                           if GATE_MAP.get(c) not in gates_by]
+    # ── 2026-09-15 (P4-①): 合并语义改为 **按 code 收敛 + 具体优先** ──
+    #   旧键 (code, applies_to) **太细**: 同一 code 的 both 与 post 两条会**都留下**,
+    #   消费侧拿到的是**互相矛盾的策略**。实测(2026-09-15): 同 code 多 applies_to 的
+    #   sub 有 **225** 个, 其中策略**真矛盾**的 **49** 个。
+    #   实测 r/SaaS: no_selfpromo = both:banned + post:conditional ——
+    #   而验收 §三.2 要求它得出 **conditional**; 旧的"键内取最严"给不出这个结果
+    #   (both 那条永远单独存活, 消费侧只能自己猜该信哪条)。
+    #   新规则(定死): 同一 code 只留一条 —— **applies_to 更具体者优先**
+    #   (post/comment > both > unknown), 同具体度再按 policy 取最严。
+    #   语义依据: 「这里允许发博客」比「一般不允许推广」更具体; 具体优先于泛化是版规常规。
+    _SEV = {"banned": 3, "conditional": 2, "allowed": 1, "unknown": 0, "": 0}
+    _SPEC = {"post": 2, "comment": 2, "both": 1, "unknown": 0, "": 0}
+    _dedup: dict = {}
+    for it in st["bans"]:
+        key = it["code"]
+        old = _dedup.get(key)
+        if old is None:
+            _dedup[key] = it
+            continue
+        _ns = _SPEC.get(it.get("applies_to", ""), 0)
+        _os = _SPEC.get(old.get("applies_to", ""), 0)
+        if _ns > _os or (_ns == _os and
+                         _SEV.get(it.get("policy", ""), 0) > _SEV.get(old.get("policy", ""), 0)):
+            _dedup[key] = it
+    st["bans"] = list(_dedup.values())
+    structured = {"bans": st["bans"], "topic_bans": st["topic_bans"],
+                  "scope": {"text": scope_text} if scope_text else None,
+                  "process": st["process"], "gates": gates,
+                  "gates_stated": sorted(gates_stated),   # P4-③: 「有门槛无数值」
+                  "notes": notes,
+                  "by": by, "disagreements": disagreements[:20],
+                  "unmapped": unmapped[:20], "proposed": sorted(set(proposed)),
+                  "merged_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+    _extra = set(structured) - set(STRUCTURED_KEYS)
+    assert not _extra, "structured 键未登记: %s (登记后才能固化形状)" % sorted(_extra)
+    # unmapped 数组每行截到 20 条（形状没变）；总数由调用方打印，**截断可见**。
+    S["unmapped_written"] = S.get("unmapped_written", 0) + min(len(unmapped), 20)
+    S["unmapped_total_uncapped"] = S.get("unmapped_total_uncapped", 0) + len(unmapped)
+    return structured, code_subs
+
+
+def main() -> int:
+    _ap = argparse.ArgumentParser(description="merge rules -> rules_json.structured")
+    _ap.add_argument("--dry", action="store_true", help="only compute, do not write")
+    _ap.add_argument("--only-new", action="store_true",
+                     help="only rows missing structured (relay stage-6 pairing leg)")
+    _ap.add_argument("--unmapped", action="store_true",
+                     help="only rows whose structured.unmapped is non-empty (one-shot tail convergence)")
+    A = _ap.parse_args()
+    dry, only_new, only_unmapped = bool(A.dry), bool(A.only_new), bool(A.unmapped)
+    from vibedollar_v2.pipeline import metrics as M    # 延迟到 main: 让本模块可被测试 import
+    c = M._conn()
     try:
-        c.close()
-    except Exception:  # noqa: BLE001
-        pass
+        # ⚠️ 2026-09-14 修复（静默降级）：submit_text / description 在**列**上，不在 rules_json 里。
+        # 之前只 SELECT rules_json → "三源合并"实际退化成单源（gates 全空）且**不报错**；
+        # 是黄金样例（fashionreps 应有 min_account_age_days=30）把这个静默降级逮出来的。
+        _where = "WHERE rules_json IS NOT NULL"
+        if only_new:
+            _where += " AND NOT jsonb_exists(rules_json, 'structured')"
+        elif only_unmapped:
+            _where += (" AND jsonb_exists(rules_json, 'structured')"
+                       " AND jsonb_array_length(coalesce(rules_json->'structured'->'unmapped',");
+            _where += " '[]'::jsonb)) > 0"
+        # ⚠️ 2026-09-18 实测修复 (性能, 不是语义): 回写必须按 **主键 id** 定位。
+        #   原来按 lower(display_name)=? → 该表达式**没有函数索引** → 每行 UPDATE 一次
+        #   **全表 Seq Scan**: EXPLAIN 实测 179ms/行 (Rows Removed by Filter: 158,007)
+        #   → 合并腿只有 **7 行/秒**。改成 WHERE id=? = Index Scan (sub_catalog_pkey)。
+        subs = c.execute("SELECT id, display_name, rules_json, COALESCE(submit_text,''), "
+                         "COALESCE(description,'') FROM sub_catalog " + _where).fetchall()
+        _mode = " (--only-new)" if only_new else (" (--unmapped)" if only_unmapped else "")
+        print("结构化合并: 选中 %d 行%s" % (len(subs), _mode))
+        # 一次读全表 LLM 复核结果 → 按 sub 分组（逐 sub 过滤 8,490 行 × 15.8 万会 O(n²) 卡死）
+        llm_by_sub: dict = {}
+        for r in c.execute("""SELECT sub, short_name, COALESCE(code,''), COALESCE(applies_to,''),
+                                     COALESCE(enforcement,''), COALESCE(policy,''),
+                                     COALESCE(evidence,''), COALESCE(proposed_code,''),
+                                     COALESCE(confidence,'')
+                              FROM sub_rule_llm""").fetchall():
+            llm_by_sub.setdefault(r[0], {})[r[1]] = r[2:]
+        code_subs: Counter = Counter()
+        stats: dict = {}
+        written = 0
+        _t0 = time.time()      # P4-⑤: 进度输出的基准时刻
+        for _sid, nm, rj, cat_submit, cat_desc in subs:
+            d = rj if isinstance(rj, dict) else json.loads(rj)
+            raw = d.get("raw") or []
+            structured, _cs = build_structured(raw, cat_submit, cat_desc,
+                                               llm_by_sub.get(nm) or {}, stats)
+            code_subs.update(_cs)
+            d["structured"] = structured
+            if not dry:
+                c.execute("UPDATE sub_catalog SET rules_json=?::jsonb, rules_analyzed_at=now() "
+                          "WHERE id=?",
+                          (json.dumps(d, ensure_ascii=False), _sid))
+                written += 1
+            # 2026-09-15 (P4-⑤): **进度输出** —— 全量 8,505 条原先进程中途**零输出**,
+            #   只在最后打一行汇总; 长运行里无法判断"跑到哪 / 是不是卡住了"。
+            #   每 500 条一行, 与每 200 条提交**解耦**。
+            if written % 200 == 0 and not dry:
+                c.commit()
+                if written % 500 == 0:
+                    _el = time.time() - _t0
+                    _rate = written / _el if _el > 0 else 0.0
+                    print("  ... 已写 %d/%d (%.0fs, %.0f 条/s, 预计剩余 %.0fs)"
+                          % (written, len(subs), _el, _rate,
+                             (len(subs) - written) / _rate if _rate > 0 else 0.0),
+                          flush=True)
+        if not dry:
+            c.commit()
+        print("合并 sub = %d (写入 %d)" % (len(subs), written))
+        print("")
+        print("=== 未映射长尾收敛 (2026-09-18 改码表; 原始计数, 未截断) ===")
+        print("  规则条数合计            %d" % stats.get("rules", 0))
+        print("  落 canonical (LLM 码)   %d" % stats.get("placed_llm", 0))
+        print("  落 canonical (det 映射) %d" % stats.get("placed_det", 0))
+        print("  **未登记 det → unmapped %d** (fail-closed; 期望 0)" % stats.get("det_unregistered", 0))
+        print("  unregistered det 种类   %s" % dict(stats.get("det_unregistered_kinds") or {}))
+        print("  unmapped 写入(每行截 20) %d / 未截断 %d"
+              % (stats.get("unmapped_written", 0), stats.get("unmapped_total_uncapped", 0)))
+        print("  LLM code 越界(闭集外)   %d %s"
+              % (stats.get("llm_code_off_enum", 0),
+                 dict(stats.get("llm_off_enum_codes") or {})))
+        print("  det=scope 未落(旧行为)  %d" % stats.get("scope_not_placed", 0))
+        print("  det 也认不出(旧行为不落) %d" % stats.get("det_none_not_placed", 0))
+        print("")
+        print("=== 精口径分布表（per-code 的规则条数；canonical 闭集）===")
+        for k, v in code_subs.most_common(22):
+            print("  %-24s %d" % (k, v))
+        print("")
+        print("=== 黄金样例 ===")
+        for want in ("saas", "3dprinting", "fashionreps"):
+            r = c.execute("SELECT rules_json->'structured' FROM sub_catalog "
+                          "WHERE lower(display_name)=?", (want,)).fetchone()
+            if not r or not r[0]:
+                print("  r/%s: (无)" % want)
+                continue
+            s = r[0] if isinstance(r[0], dict) else json.loads(r[0])
+            print("  r/%-14s bans=%s topic=%s scope=%s process=%s notes=%s gates=%s"
+                  % (want, [b["code"] for b in s["bans"]][:5],
+                     [b["code"] for b in s["topic_bans"]][:4],
+                     (s["scope"] or {}).get("text", "")[:28] if s["scope"] else "-",
+                     [b["code"] for b in s["process"]][:4], s.get("notes", [])[:4],
+                     s["gates"]))
+        return 0
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

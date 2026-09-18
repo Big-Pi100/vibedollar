@@ -402,6 +402,133 @@ else:
           and int(_d3[0].get("MERGED", 0)) >= 1
           and "本循环不抓取" in _d3[1] and _d3[0].get("STAMP") == "yes")
 
+print("== C1-C7. 静态: canonical 闭集 + det→canonical 改码表 (owner 2026-09-18 改码表) ==")
+# 背景 (业务机实测): structured.unmapped = 122,683 条 / 38,187 行, 而 det 只有 17 个取值
+#   (short_name 有 69,690 种自由文本) —— 长尾的根因就是"把自由文本变成 code"。
+# 本段把改码表变成**不可静默退化**的不变量: 闭集冻结(文档<->代码) + det 穷举 + 动态真跑。
+import ast as _ast  # noqa: E402
+
+from vibedollar_v2.pipeline import sub_rules_map as _RM  # noqa: E402
+import scripts.merge_sub_rules as _MRG  # noqa: E402  (纯函数模块: DB 连接已移进 main())
+
+
+def _canon_block(doc):
+    i = doc.index("<!-- RULES-CANONICAL-START -->")
+    j = doc.index(FENCE, i)
+    k = doc.index(FENCE, j + 3)
+    raw = doc[j + 3:k].strip()
+    if raw.startswith("json"):
+        raw = raw[4:]
+    return json.loads(raw)
+
+
+CB = _canon_block(DOCS)
+_DET_LIT = None
+for _n in _ast.parse(MG).body:
+    if isinstance(_n, _ast.Assign) and getattr(_n.targets[0], "id", "") == "DET_CANONICAL":
+        _DET_LIT = _ast.literal_eval(_n.value)
+_DET_LIT = dict(_DET_LIT or {})
+check("C1 文档里有 canonical 机器可读块 (缺了守卫就失效)", bool(CB))
+check("C2 文档 canonical_enum == sub_rules_map.CANONICAL_ENUM (**冻结**)",
+      CB.get("canonical_enum") == {g: list(cs) for g, cs in _RM.CANONICAL_ENUM.items()},
+      "doc=%s" % (CB.get("canonical_enum"),))
+check("C3 文档 aliases == sub_rules_map.CANONICAL_ALIASES",
+      CB.get("aliases") == dict(_RM.CANONICAL_ALIASES),
+      "doc=%s" % (CB.get("aliases"),))
+check("C4 文档 det_canonical == merge_sub_rules.DET_CANONICAL (唯一真源)",
+      {k: tuple(v) for k, v in (CB.get("det_canonical") or {}).items()} == _DET_LIT)
+_PHRASE_DETS = {c for _, _, c, _ in _RM.PHRASE_MAP}
+check("C5 ★穷举 (fail-closed): PHRASE_MAP 能产出的 det 集合 == DET_CANONICAL 的键",
+      _PHRASE_DETS == set(_DET_LIT),
+      "PHRASE_MAP 独有=%s / 表独有=%s (未登记的新 det 必须归好类再改这里)"
+      % (sorted(_PHRASE_DETS - set(_DET_LIT)), sorted(set(_DET_LIT) - _PHRASE_DETS)))
+check("C5b 表里每个落点 code 都在闭集内 (skip 是【不落】标记, 除外)",
+      all(g == "skip" or c in _RM.CANONICAL_CODES for g, c in _DET_LIT.values()))
+check("C5c 闭集内 code 无重复 (一个 canonical code 只属于一个组)",
+      len(_RM.CANONICAL_CODES) == sum(len(v) for v in _RM.CANONICAL_ENUM.values()))
+_LLM_SRC = _read(os.path.join(_ROOT, "scripts", "llm_review_sub_rules.py"))
+check("C6 结构规则②: LLM 复核白名单 **就是** canonical 闭集 (prompt 只许闭集内选 code)",
+      "WHITELIST = {g: set(cs) for g, cs in M.CANONICAL_ENUM.items()}" in _LLM_SRC
+      and "闭集外 code 被拦" in _LLM_SRC and "off_enum" in _LLM_SRC)
+check("C7 结构规则①: merge 里 short_name 只落 evidence (没有把 short_name 当 code 用的路径)",
+      "unmapped.append({\"short_name\": sn, \"det\": detcode})" in MG
+      and "det.get(\"code\")" in MG and "ev = (row[4] if row else \"\") or sn" in MG)
+
+print("== D4-D7. 动态: 真跑 merge_sub_rules.build_structured() (假行) ==")
+# 为什么是"真跑": 直接调**生产同一支函数**(不是测试里再抄一份逻辑) —— 抄一份只会测到抄的那份。
+_F_RAW = [
+    {"short_name": "No Self Promotion", "description": "no spam or advertising"},
+    {"short_name": "Be Civil", "description": "be respectful and follow reddiquette"},
+    {"short_name": "No Politics", "description": "no politics allowed"},
+    {"short_name": "Follow the sitewide Reddit rules",
+     "description": "no doxxing / personal information"},
+    {"short_name": "No Selling", "description": "no selling anything here"},
+    {"short_name": "No Soliciting", "description": "do not solicit"},
+    {"short_name": "No Service Offers", "description": "offering services is banned"},
+    {"short_name": "Title format", "description": "titles must include a tag"},
+]
+_S4: dict = {}
+_ST4, _ = _MRG.build_structured(_F_RAW, "", "", {}, _S4)
+_bans4 = [b["code"] for b in _ST4["bans"]]
+_topic4 = [b["code"] for b in _ST4["topic_bans"]]
+_proc4 = [b["code"] for b in _ST4["process"]]
+check("D4 5 类落点: canonical / topic_bans=politics / notes=be_civil+sitewide",
+      "no_selfpromo" in _bans4 and _topic4 == ["politics"] and _proc4 == ["title_format_required"]
+      and "be_civil" in _ST4["notes"] and "sitewide" in _ST4["notes"],
+      "bans=%s topic=%s proc=%s notes=%s" % (_bans4, _topic4, _proc4, _ST4["notes"]))
+check("D4b 3 合 1 生效: no_selling / no_soliciting / no_service_offers 三个 det -> no_soliciting",
+      [_MRG.DET_CANONICAL[d] for d in ("no_selling", "no_soliciting", "no_service_offers")]
+      == [("bans", "no_soliciting")] * 3 and _bans4.count("no_soliciting") == 1,
+      "bans=%s" % (_bans4,))
+check("D4c short_name 只是证据文本: evidence 仍是原文 (没被当成 code)",
+      all(b["evidence"] in [r["short_name"] for r in _F_RAW]
+          for g in ("bans", "topic_bans", "process") for b in _ST4[g])
+      and "No Politics" in [b["evidence"] for b in _ST4["topic_bans"]])
+check("D4d 假行 unmapped == 0 且 sitewide 没进 code/topic_bans (改码表之后不再长尾)",
+      _ST4["unmapped"] == [] and _S4.get("det_unregistered", 0) == 0
+      and "sitewide" not in _bans4 and "sitewide" not in _topic4)
+# D5 ★逆测 (fail-closed): 未登记的新 det **必须**落 unmapped, 不许静默丢
+_orig_map_one = _RM.map_one
+try:
+    _RM.map_one = lambda sn, desc="": {"code": "__new_det__", "applies_to": "both",
+                                       "policy": "unknown", "enforcement": "unknown",
+                                       "evidence": sn}
+    _S5: dict = {}
+    _ST5, _ = _MRG.build_structured([{"short_name": "Brand New Rule", "description": ""}],
+                                    "", "", {}, _S5)
+finally:
+    _RM.map_one = _orig_map_one
+check("D5 ★逆测 fail-closed: 未登记的新 det -> 落 unmapped (逼人来归类, 不是静默长尾)",
+      _ST5["unmapped"] == [{"short_name": "Brand New Rule", "det": "__new_det__"}]
+      and _S5.get("det_unregistered") == 1,
+      "unmapped=%s stats=%s" % (_ST5["unmapped"], _S5.get("det_unregistered")))
+# D6 LLM code 越界 -> 计数 + 回落 det 映射 (不静默丢)
+_S6: dict = {}
+_ST6, _ = _MRG.build_structured(
+    [{"short_name": "No Self Promotion", "description": "no spam"}], "", "",
+    {"No Self Promotion": ("totally_made_up_code", "both", "unknown", "banned", "ev", "", "high")},
+    _S6)
+check("D6 LLM 越界 code -> 计数 + 回落 det 映射 (既有计数也不丢数据)",
+      [b["code"] for b in _ST6["bans"]] == ["no_selfpromo"]
+      and _S6.get("llm_code_off_enum") == 1 and _ST6["unmapped"] == []
+      and _ST6["disagreements"][0].get("out_of_enum") is True,
+      "bans=%s stats=%s" % ([b["code"] for b in _ST6["bans"]], _S6))
+# D7 LLM 历史 code -> canonical 归一 (库里不会同时留 no_nsfw 与 no_nsfw_content 两套)
+_S7: dict = {}
+_ST7, _ = _MRG.build_structured(
+    [{"short_name": "NSFW Rule", "description": ""}, {"short_name": "Be Nice", "description": ""}],
+    "", "",
+    {"NSFW Rule": ("no_nsfw_content", "both", "unknown", "banned", "ev", "", "high"),
+     "Be Nice": ("behaviour_soft", "both", "unknown", "unknown", "ev", "", "high")},
+    _S7)
+check("D7 LLM 历史 code 归一: no_nsfw_content -> no_nsfw / behaviour_soft -> be_civil",
+      [b["code"] for b in _ST7["topic_bans"]] == ["no_nsfw"] and _ST7["notes"] == ["be_civil"],
+      "topic=%s notes=%s" % ([b["code"] for b in _ST7["topic_bans"]], _ST7["notes"]))
+check("D7b no_service_offers 保留为合法 code (活消费方 outreach_advice 依赖它)",
+      _RM.canon_code("no_service_offers") == "no_service_offers"
+      and "no_service_offers" in _RM.CANONICAL_ENUM["bans"])
+
+
 print()
 print("=== %d/%d PASS ===" % (PASSED, PASSED + FAILED))
 print("PASSED=%d FAILED=%d SKIPPED=%d" % (PASSED, FAILED, SKIPPED))
