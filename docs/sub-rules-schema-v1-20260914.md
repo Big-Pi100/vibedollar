@@ -147,7 +147,8 @@ WHERE rules_json IS NULL
            "no_misinformation"],
   "topic_bans": ["no_nsfw", "no_piracy", "politics", "no_crime", "no_medical"],
   "process": ["title_format_required", "flair_required", "megathread_required",
-              "approval_required", "spoiler_tag_required", "comment_format_required"],
+              "approval_required", "spoiler_tag_required", "comment_format_required",
+              "content_type_restricted"],
   "notes": ["be_civil", "sitewide", "moderator_discretion", "read_the_faq", "scope"],
   "gates": ["gate_account_age", "gate_karma"]
  },
@@ -155,7 +156,14 @@ WHERE rules_json IS NULL
              "behaviour_soft": "be_civil", "reddit_wide": "sitewide",
              "no_politics": "politics", "no_selling": "no_soliciting",
              "nsfw_18": "no_nsfw", "megathread": "megathread_required",
-             "points_to_wiki": "read_the_faq", "survey_banned": "no_soliciting"},
+             "points_to_wiki": "read_the_faq", "survey_banned": "no_soliciting",
+             "no_doxxing": "sitewide", "no_doxing": "sitewide",
+             "no_personal_information": "sitewide", "no_personal_info": "sitewide",
+             "no_pii": "sitewide", "no_pii_sharing": "sitewide",
+             "no_phi_sharing": "sitewide", "no_private_info": "sitewide",
+             "no_ai_content": "no_ai_generated_content",
+             "no_bots": "no_automated_engagement"},
+ "proposal_canon": ["no_ai_generated_content", "no_automated_engagement"],
  "det_canonical": {
   "no_selfpromo": ["bans", "no_selfpromo"],        "behaviour_soft": ["notes", "be_civil"],
   "no_links": ["bans", "no_links"],                "no_nsfw_content": ["topic_bans", "no_nsfw"],
@@ -181,6 +189,14 @@ WHERE rules_json IS NULL
 | `scope`（第 18 个 det，实测 **15,596 条 / 14,306 个 sub**） | **2026-09-18 任务B owner 决定落**：`("scope","scope")` → `structured.scope = {"text": <规则标题原文, 落库截到 200 字>}` | 落 `scope.text` 会给 1.4 万个 sub 新填话题范围、改变活消费方 `outreach_advice` 的任务书 —— **本轮已实测该 diff**（§2.5：单行 ≤200 字，不撑爆） |
 | `nsfw_18` / `megathread` / `points_to_wiki` / `survey_banned`（`sub_rules.FLAG_PATTERNS` 的老名） | **同一张 alias 表** → `no_nsfw` / `megathread_required` / `read_the_faq` / `no_soliciting` | 2026-09-18 任务A：`rule_flags`/`rule_evidence` 必须与 `structured` 同码。前两条纯改名；后两条是**就近落点**（`read_the_faq`=指向规则页、`no_soliciting`=征集问卷，都不产判定），见 §2.5 |
 
+**2026-09-18 任务B（第二轮）追加的两个决策**（改这里必须同时改代码 + 本块 + 测试）：
+
+| 决策 | 落法 | 依据 |
+|---|---|---|
+| `content_type_restricted`（唯一按 §2.7 门槛立起来的新码） | **`process` 组**，`applies_to=post`；证据门 `sub_rules_map.ctr_evidence_ok()` | 它约束的是"**帖子可以是什么形式**"（只允许静态图 / 禁视频 / 禁截图），与 `title_format_required` / `flair_required` 同属发帖要求；不是行为禁令（bans），也不是话题禁区（topic_bans）。09-14 撤过（618 条里 45% 拿不出原文约束词），本轮**配证据门**复立：证据里没有 `static/image/video/gif/screenshot/album/compilation/link post/text post/media` 之类形式词 → 不落码、转提案池 |
+| `no_doxxing` / `no_doxing` / `no_personal_(in)formation` / `no_pii(_sharing)` / `no_phi_sharing` / `no_private_info` | **真别名 → `sitewide`**（notes 组，不产判定） | 闭集里**已有等价概念**：`PHRASE_MAP` 的 `dox|personal information|privacy` 本来就落 `notes.reddit_wide` → `DET_CANONICAL` 归一到 `sitewide`（Reddit **全站**规则）。所以这族不是新概念，是同一个落点的多种拼法 |
+| `no_ai_content` → `no_ai_generated_content`；`no_bots` → `no_automated_engagement` | **仅提案池收敛**（target 登记在 `PROPOSAL_CANON`，**不在闭集内**） | 闭集里**没有** AI 内容 / 自动化的等价概念；但规模（39/39、14/14）**够不到** §2.7 的立码门槛（≥50 条且 ≥20 sub）→ `canon_code` 对它们仍返回空（仍被拦 + 计数），只把同义拼法收敛成一个提案名。**没有擅自新立码** |
+
 **保留 `no_service_offers` 为合法 canonical code**（**不**做进 `no_soliciting`）：
 活消费方 `outreach_advice.RULE_SERVICE_OFFERS` 依赖它（"禁提供服务要约"直接约束我们的
 outreach 写法，§3.1 称其"小众但真实"）；并进 `no_soliciting` 会让那条提示对**几千个** sub
@@ -204,6 +220,9 @@ outreach 写法，§3.1 称其"小众但真实"）；并进 `no_soliciting` 会�
    **消费方源码里不得再出现旧码字面量** + `RULE_SERVICE_OFFERS` 语义不变；
 ⑥ **B**：`scope` 落点（真跑 `build_structured`，`scope.text` = 规则标题原文）+ 形状
    （`scope` 仍是 `{"text": ...}` 单键，**没有新增 structured 键**）+ **超长截断** ≤ `SCOPE_TEXT_MAX`。
+⑦ **任务A/B 第二轮**（C8-C13）：`NON_CODE_TOKENS` 与闭集**互斥** + prompt 禁止清单现拼自它 +
+   `content_type_restricted` 复立与**证据门**（正向/逆向都真跑 `build_structured`）+ 提案名
+   收敛与升格（真跑）+ 立码门槛块 ↔ 常量 ↔ `new_code_threshold_ok()` 边界 + `--proposed` 入口存在。
 
 ---
 
@@ -336,6 +355,107 @@ outreach 写法，§3.1 称其"小众但真实"）；并进 `no_soliciting` 会�
   `keep` 判定 = 脏值残留，> 0 → 🟡）。表不存在时这三个数是 `None`（**不是 0**）——
   0 会被读成"复核过但全是 drop"。清理**前**实测 `scope_dirty=14,190` → 🟡；
   清理**后** `scope_dirty=0` → 不报。
+
+---
+
+### 2.7 立新码门槛（**可判伪**）—— `content_type_restricted` 是唯一按此立起来的码
+
+> 背景（2026-09-18 任务B）：闭集复跑暴露 90 种提案，但"高频"不等于"该立码"。
+> 09-14 的教训是 `content_type_restricted` 一上线就成了新垃圾箱（618 条，45% 拿不出
+> 原文约束词）。所以先定**门槛**，再用门槛筛 —— 而不是看到高频就立。
+
+**门槛（三条同时满足才立新 canonical code）**：
+
+1. **闭集里没有等价概念** —— 能 alias 进现有 code 的都不算新概念（本轮 `no_doxxing`
+   一族 → `sitewide` 就是"有等价概念"的例子，因此不立码）；
+2. **规模**：规范化提案名（`sub_rules_map.canon_proposal`）在**全量** `sub_rule_llm` 上
+   **命中 ≥ 50 条规则** 且覆盖 **≥ 20 个不同 sub**；
+3. **owner 批准** —— 达到门槛只进评审队列，**不等于自动立码**（沿用 owner 的
+   "≥5 命中才提升为正式字段"精神）。达不到门槛的落 `structured.proposed` 并**计数**
+   （不静默丢弃、也不假装它是 code）。
+
+数字怎么来的（**可判伪**）：实测提案分布（收敛后）
+**167 → 39 → 14 → 11 → 11 → 9 → 8 → 5 → 4 …**，在 39 之后断崖。门槛 50 落在断崖里 ——
+它**能且只能**放进 `content_type_restricted`（167 条 / 152 sub），把
+`no_ai_generated_content`（39/39）与 `no_automated_engagement`（14/14）挡在门外，
+与"本轮只立一个码"的结论**互相印证**。
+
+<!-- RULES-NEW-CODE-THRESHOLD-START -->
+```json
+{
+  "min_hits": 50,
+  "min_subs": 20,
+  "new_codes_this_round": ["content_type_restricted"],
+  "not_promoted_this_round": {"no_ai_generated_content": [39, 39],
+                              "no_automated_engagement": [14, 14]}
+}
+```
+<!-- RULES-NEW-CODE-THRESHOLD-END -->
+
+守卫：`tests/test_rules_leg.py` 把 `min_hits`/`min_subs` 与
+`sub_rules_map.NEW_CODE_MIN_HITS` / `NEW_CODE_MIN_SUBS` 逐字比对，并真跑
+`new_code_threshold_ok()` 的边界（50/20 通过、49 或 19 不通过）。
+
+### 2.8 任务A/B 第二轮实测（2026-09-18）—— prompt 补最后一道锁 + 提案收敛
+
+#### A. prompt 补锁：off_enum `37 → 0`（**同 population n=8,424，逐字锁定 key**）
+
+| 口径 | 改前（prompt 20260918） | 改后（prompt 20260918c） |
+|---|---|---|
+| `off_enum`（闭集外 code，解析层拦下） | **37**（组名/字段名 25 + 自造码 12） | **0** |
+| 与确定性映射不一致（canonical 口径） | 5,163（**61.3%**） | 4,254（**50.5%**） |
+| 新 code 提案（`proposed_code`） | 321 行 / 90 种 | 1,548 行 / 1,003 种 |
+| `content_type_restricted` | 113 提案 / **0 落码**（不在闭集） | 151 提案 / **255 落码** |
+
+- 三版实测（同一支脚本，只改 `PROMPT` + `PROMPT_VERSION`）：b 版（20260918b）37 → **5**；
+  c 版（20260918c）→ **0**。**原因在 prompt，不在解析**：解析层 100% 拦下，越界分类
+  （`group` / `invented`）落在 `sub_rule_llm.off_enum_kind`，可 SQL 反查。
+- b 版残留 5 条样例（定位到两类 prompt 缺口）：
+  · `r/CommunityManager` "No Web3-related Posts." / `r/eu4` "Rule 8: Temporarily banned topics" /
+    `r/crochet` "Stale Topics…" / `r/PixelArt` "No NFT related posts" → 都填了**组名** `topic_bans`
+    （闭集里没有 crypto/Web3/临时话题这类**具体**话题码）；
+  · `r/BreakUps` "Outside links will be reviewed before posted." → 填了 **enforcement 值** `mod_review`。
+- c 版据此加：**输出前自检**（code 必须逐字等于清单成员或空串）、**话题禁令无具体码必须留空**、
+  **不许把 enforcement/policy 值当 code**；并把 enforcement/policy 字面量登记进
+  `sub_rules_map.NON_CODE_TOKENS`（prompt 禁止清单与解析分类**同一张表**）。
+- 花费（DeepSeek 官方价**峰时**；API 回 `model=deepseek-flash`）：
+  · b 版 8,422 次调用 / 输入 10.38M（缓存命中 8.69M）/ 输出 0.524M → **$1.1862**（谷时 $0.5931）；
+  · c 版 8,417 次 / 输入 12.66M（命中 10.97M）/ 输出 0.529M → **$1.2074**（谷时 $0.6037）。
+- ⚠️ 两次 c 版覆盖交代：`--keys-file` 用 **TSV** 导出 population 时，17 行 `short_name` 含换行
+  → 7 个 key 被拆断，c 版**静默少跑 7 条**（这 7 条 b 版已跑，`off_enum` 同为 0）。已给
+  `--keys-file` 加 **JSONL** 支持并把这个坑写进代码注释（守卫 C13d）。
+- ⚠️ **表级残留 1 条**（**不在**本任务 population 内，另一批 5,205 条 = prompt 20260918 的 `--all`
+  尾巴）：改前 off_enum **114** → c 版复跑后 **1**（`r/MicrobrandWatches` "Authenticity matters:
+  No replicas/counterfeits/fakes" → 自造码 `no_replicas`，`off_enum_kind=invented`）。它不是解析漏拦，
+  而是模型自造新语义 → 按纪律去提案池。**全表 off_enum 151 → 1**。
+
+#### B. 立码 + 别名收敛实测（落库全走脚本自有入口，**无手工 UPDATE**）
+
+| 口径 | 改前 | 改后 |
+|---|---|---|
+| `content_type_restricted` 落码（`process` 组） | 0（不在闭集） | **386 条规则** |
+| `structured.proposed` 非空行 | 421 | 534 |
+| proposed 里**未收敛的同义拼法** | 存在（`no_doxxing` / `no_personal_info` / `no_ai_content` / `no_bots` …） | **0** |
+| proposed 里混进的闭集 code | `scope` 42 等 | **0** |
+| `structured` 里闭集外 code / notes | 0 | **0** |
+| `unmapped` 非空行 | 0 | **0** |
+| `scope.text` 非空 | 13,337 | 13,189 |
+| scope 脏值残留（落了 scope 但复核表无 `keep`） | 0 | **0** |
+
+- 入口：`merge_sub_rules --subs-file / --proposed / --unmapped`（本轮新增前两个）+
+  `llm_review_sub_rules --scope-review`。**反查 0 残留** = 闭集外 code 0 / notes 0 /
+  未收敛同义拼法 0 / 混进池的 code 0 / `unmapped` 行 0 / scope 脏值 0。
+- 提案升格（merge 输出）：`proposal_promoted` **59 条规则**（`--subs-file` 2201 sub 口径）；
+  `proposal_absorbed` 70；**证据门拦下（不进池）104**（`ctr_evidence_ok` 与 `llm_review` 同一支）。
+- `scope.text` **−148** 的交代（**不是回归**）：LLM 复跑改了 evidence → 172 个候选**文本是新的**
+  （未复核），按 fail-closed 当时不落；本轮补跑 `--scope-review --all`（172 次 / keep 149 /
+  drop 23 / **$0.0163**）后仍少 148 —— 差额来自"新候选判 drop / 该 sub 已不再有 scope 候选"
+  的 fail-closed 清值（同 §2.6 口径）。复核表 15,282 行（keep 13,650 / drop 1,632）。
+- AI 内容 / 自动化两族**没有立码**（闭集无等价概念且规模 39/39、14/14 够不到 §2.7 门槛），
+  只收敛提案名 —— **是否立码留给 owner**。
+- 花费合计：1.1862 + 1.2074 + 0.7272（另一批清理）+ 0.0163（scope 复核） = **$3.1371**（谷时 $1.5685）。
+  其中只有前两次在任务A 的报价范围内；第三次（5,205 批清理）是为"全表 off_enum 归 0"追加的，
+  **事先未单独报价**，在此交代。
 
 ---
 

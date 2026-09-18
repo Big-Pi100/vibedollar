@@ -42,6 +42,41 @@
 - 自检：`ops_check.py` 的 `ops_hygiene` 块会列出业务机上的多余文件；巡检报告里出现
   `⚠️` 就说明有人又放错了。
 
+### 运维机同步（2026-09-18 补 —— 唯一没有 CI 的机器，实测漏同步过一次）
+
+运维机 `/opt/vibedollar-ops/` **不在任何 CI 流水线里**（`.github/workflows/deploy.yml` 只发业务机），
+所以运维侧文件**必须手工/脚本同步**。漏同步的实测后果（2026-09-18）：运维机 `inspect.py`
+还是旧渲染，巡检报告里**看不到** `scope_placed` / `scope_dirty` 与阶段6 的 rules 腿新指标
+—— 数据其实一直采着（业务机 `ops_check.py` 早就吐这四个数），只是**没人渲染**。约定：
+
+- **HOST 固定业务机**：`inspect.py` 只 SSH 业务机（`ssh vibedollar`）跑
+  `/opt/vibedollar/ops/ops_check.py`；运维机本地那份 `ops_check.py` 只是**参考副本**，
+  但它在 `deploy_to_ops.sh` 的 `FILES` 清单里，所以**一起同步**（两份别分叉）。
+- **一条链（从开发机）**：
+
+```bash
+# ① 开发机: 两份文件 LF 归一 (仓库工作区可能是 CRLF), 落到临时目录
+python - <<PY
+import pathlib; d = pathlib.Path("/tmp/ops_stage"); d.mkdir(exist_ok=True)
+for n in ("inspect.py", "ops_check.py"):
+    (d/n).write_bytes((pathlib.Path("scripts/ops")/n).read_bytes().replace(b"\r\n", b"\n"))
+PY
+md5sum /tmp/ops_stage/*.py                     # ② 记下本地 LF md5
+scp /tmp/ops_stage/{inspect.py,ops_check.py} vibedollar-ops:/tmp/ops_stage/
+ssh vibedollar-ops "md5sum /tmp/ops_stage/*.py" # ③ 双端一致才继续
+# ④ 在运维机上跑它自带的部署 (备份 + 归一 + md5 + py_compile + 渲染冒烟)
+ssh vibedollar-ops "bash /opt/vibedollar-ops/scripts/deploy_to_ops.sh /tmp/ops_stage"
+```
+
+- **判据只有 md5**：运维机 `/opt/vibedollar-ops/scripts/` 的 md5 必须等于本地 LF 归一 md5；
+  `deploy_to_ops.sh` 的 ④ 段已自动比对（对**归一化后的暂存版**），⑤ 段真跑一次渲染冒烟
+  （`send_mail` 被打桩，**不发信**）。
+- **验证渲染（与 cron 同一入口）**：
+  `ssh vibedollar-ops "cd /opt/vibedollar-ops && . ./.env.agent && python3 scripts/inspect.py --quiet"`
+  —— 输出里必须有 `rules 补齐腿 (阶段6):` 与 `scope 复核 (fail-closed):` 两行。
+- 业务机侧被 systemd/接力调用的脚本（`scripts/merge_sub_rules.py` 等）**走 `deploy_python.py`**，
+  不在这条链里。
+
 ### 行尾规则（2026-09-12 实测事故）
 
 仓库在 Windows 上 `core.autocrlf=true` —— 14 支 `*.sh` 里有 **7 支工作副本是 CRLF**
@@ -131,6 +166,12 @@ crontab（ubuntu）:
 
 ## 相关历史
 
+- 2026-09-18：**运维机同步闭环**。运维机 `inspect.py` 停在旧渲染（看不到 `scope_placed` /
+  `scope_dirty` / 阶段6 的 rules 腿新指标），根因是**运维机不走 CI**、也没有一条写下来的同步链。
+  按上面「运维机同步」一节操作：本地 LF 归一 → `scp vibedollar-ops:/tmp/ops_stage` →
+  运维机 `deploy_to_ops.sh`（备份 + md5 + py_compile + 渲染冒烟）→ 双端 md5 自证 →
+  用 cron 同一入口 `inspect.py --quiet` 验渲染（报告里出现 `rules 补齐腿 (阶段6):` 与
+  `scope 复核 (fail-closed):` 两行）。
 - 2026-09-14：**归属漂移根治**（owner："先把业务机多余运维脚本 3 项清理"）。查下来那"3 项"
   其实是 **15 项** —— 两处截断把规模藏小了（`ops_check.py` 的 `_mis[:6]`、`inspect.py` 的
   `_m[:3]`，都只列明细不带总数，现两处都补上总数）。根因是 **CI 整目录下发 `scripts/ops`**

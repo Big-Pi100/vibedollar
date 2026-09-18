@@ -462,6 +462,124 @@ check("C7 结构规则①: merge 里 short_name 只落 evidence (没有把 short
       "unmapped.append({\"short_name\": sn, \"det\": detcode})" in MG
       and "det.get(\"code\")" in MG and "ev = (row[4] if row else \"\") or sn" in MG)
 
+print("== C8-C13. 任务A/B 第二轮: 禁止 token / ctr 复立 / 提案收敛 / 立码门槛 ==")
+check("C8 禁止 token 表与闭集**互斥** (把合法 code 放进去 = 把好数据拦掉)",
+      not (_RM.NON_CODE_TOKENS & _RM.CANONICAL_CODES) and len(_RM.NON_CODE_TOKENS) >= 20,
+      "交集=%s" % sorted(_RM.NON_CODE_TOKENS & _RM.CANONICAL_CODES))
+check("C8b scope/sitewide 是**合法 code**, 故意不在禁止表 (任务A 列的字段名里这两个是例外)",
+      "scope" not in _RM.NON_CODE_TOKENS and "sitewide" not in _RM.NON_CODE_TOKENS
+      and "scope" in _RM.CANONICAL_CODES and "sitewide" in _RM.CANONICAL_CODES)
+check("C8c enforcement/policy 字面量也登记在禁止表 (实测 mod_review 被当 code 返回过)",
+      {"mod_review", "ban", "remove", "banned", "conditional", "allowed"}
+      <= _RM.NON_CODE_TOKENS)
+check("C9c prompt c 加固: 输出前自检 + 话题禁令无具体码时留空 + 不许填 enforcement/policy 值",
+      "输出前自检" in _LLM_SRC and "把具体话题名写进 proposed_code" in _LLM_SRC
+      and "enforcement 值" in _LLM_SRC and "policy 值" in _LLM_SRC)
+check("C13c llm_review 新增 --keys-file (population 逐字锁定; run_id 会被 upsert 改写)",
+      '"--keys-file"' in _LLM_SRC and "_load_keys_file" in _LLM_SRC
+      and "sn[:200]" in _LLM_SRC)
+check("C13d --keys-file 支持 **JSONL** (TSV 遇含换行的 short_name 会断行 → 静默少跑)",
+      "JSONL" in _LLM_SRC and 's.startswith("{")' in _LLM_SRC
+      and "静默少跑 7 条" in _LLM_SRC)
+check("C9 prompt 的禁止清单**现拼自** NON_CODE_TOKENS + 有无法映射就留空的硬约束",
+      "M.NON_CODE_TOKENS" in _LLM_SRC and "一律非法" in _LLM_SRC
+      and "必须填空串" in _LLM_SRC and "不许自造" in _LLM_SRC)
+check("C9b prompt 里旧名不再作为**可选 code** (改码表回归守卫)",
+      "behaviour_soft（全站性质选 reddit_wide）" not in _LLM_SRC
+      and "be_civil（全站性质选 sitewide）" in _LLM_SRC)
+check("C10 content_type_restricted 复立: 在闭集 process 组 + 证据门两边同一支",
+      "content_type_restricted" in _RM.CANONICAL_ENUM["process"]
+      and _RM.CODE_GROUP["content_type_restricted"] == "process"
+      and "M.ctr_evidence_ok" in _LLM_SRC and "RM.ctr_evidence_ok" in MG)
+_SW: dict = {}
+_STW, _ = _MRG.build_structured(
+    [{"short_name": "Widgets", "description": "rule about widgets"}], "", "",
+    {"Widgets": ("", "both", "unknown", "unknown", "no doxing of users", "no_doxxing", "high")},
+    _SW)
+check("C10b ★动态: no_doxxing 有等价概念 -> 升格成 sitewide(notes), 不进提案池",
+      "sitewide" in _STW["notes"] and _STW["proposed"] == []
+      and _SW.get("proposal_promoted") == 1,
+      "notes=%s proposed=%s stats=%s" % (_STW["notes"], _STW["proposed"], _SW))
+_SC2: dict = {}
+_STC2, _ = _MRG.build_structured(
+    [{"short_name": "Only static images allowed", "description": "only static images"}],
+    "", "",
+    {"Only static images allowed": ("", "post", "unknown", "unknown",
+                                    "Only static images allowed",
+                                    "content_type_restricted", "high")}, _SC2)
+check("C10c ★动态: 证据够 -> 提案升格成 process.code=content_type_restricted (不重跑 LLM)",
+      [b["code"] for b in _STC2["process"]] == ["content_type_restricted"]
+      and _SC2.get("proposal_promoted") == 1 and _STC2["proposed"] == [],
+      "process=%s stats=%s" % (_STC2["process"], _SC2))
+_SD2: dict = {}
+_STD2, _ = _MRG.build_structured(
+    [{"short_name": "Be Nice", "description": "be civil"}], "", "",
+    {"Be Nice": ("", "post", "unknown", "unknown", "be nice to everyone",
+                 "content_type_restricted", "low")}, _SD2)
+check("C10d ★逆测证据门: 拿不出形式词 -> **不升格** (转计数, 09-14 垃圾箱的根因)",
+      _SD2.get("proposal_promoted", 0) == 0
+      and _SD2.get("proposal_evidence_blocked") == 1
+      and "content_type_restricted" not in _STD2["proposed"],
+      "stats=%s proposed=%s" % (_SD2, _STD2["proposed"]))
+
+
+def _conv(prop):
+    _S: dict = {}
+    _st, _ = _MRG.build_structured(
+        [{"short_name": "No Spam Here", "description": "no spam"}], "", "",
+        {"No Spam Here": ("", "both", "unknown", "unknown", "no spam", prop, "high")}, _S)
+    return _st["proposed"], _S
+
+
+_c1, _ = _conv("no_ai_content")
+_c2, _ = _conv("no_ai_generated_content")
+_c3, _ = _conv("no_bots")
+_c4, _ = _conv("no_automated_engagement")
+check("C11 提案名收敛: AI 族 -> 同一个规范名; 自动化族 -> 同一个规范名",
+      _c1 == _c2 == ["no_ai_generated_content"]
+      and _c3 == _c4 == ["no_automated_engagement"],
+      "ai=%s/%s bots=%s/%s" % (_c1, _c2, _c3, _c4))
+check("C11b AI/自动化两族**没有**立码 (canon_code 仍空 = 仍被拦) + 只做提案池收敛",
+      not _RM.canon_code("no_ai_generated_content")
+      and not _RM.canon_code("no_automated_engagement")
+      and _RM.canon_proposal("no_ai_content") == "no_ai_generated_content"
+      and _RM.canon_proposal("no_bots") == "no_automated_engagement"
+      and _RM.PROPOSAL_CANON == frozenset({"no_ai_generated_content", "no_automated_engagement"}))
+check("C11c 文档 proposal_canon == 代码常量; alias 目标只有两种身份 (闭集 code / 提案名)",
+      CB.get("proposal_canon") == sorted(_RM.PROPOSAL_CANON)
+      and all(t in _RM.CANONICAL_CODES or t in _RM.PROPOSAL_CANON
+              for t in _RM.CANONICAL_ALIASES.values()),
+      "doc=%s" % (CB.get("proposal_canon"),))
+
+
+def _thr_block(doc):
+    i = doc.index("<!-- RULES-NEW-CODE-THRESHOLD-START -->")
+    j = doc.index(FENCE, i)
+    k = doc.index(FENCE, j + 3)
+    raw = doc[j + 3:k].strip()
+    if raw.startswith("json"):
+        raw = raw[4:]
+    return json.loads(raw)
+
+
+TH = _thr_block(DOCS)
+check("C12 立码门槛机器可读块 == 代码常量 + 本轮只立 content_type_restricted",
+      TH.get("min_hits") == _RM.NEW_CODE_MIN_HITS
+      and TH.get("min_subs") == _RM.NEW_CODE_MIN_SUBS
+      and TH.get("new_codes_this_round") == ["content_type_restricted"],
+      "doc=%s" % (TH,))
+check("C12b new_code_threshold_ok 边界 (可判伪): 50/20 过; 49 或 19 或 39/39 不过",
+      _RM.new_code_threshold_ok(50, 20) and not _RM.new_code_threshold_ok(49, 20)
+      and not _RM.new_code_threshold_ok(50, 19)
+      and not _RM.new_code_threshold_ok(39, 39))
+check("C13 merge 新增 --proposed (提案池收敛的**脚本自有入口**) + 判据常量 + 升格计数",
+      '"--proposed"' in MG and "PROPOSED_PENDING_SQL = (" in MG
+      and "only_proposed" in MG and "proposal_promoted" in MG
+      and "canon_proposal" in MG and "prop_code" in MG)
+check("C13b merge 新增 --subs-file (任务A 复跑后的**定向重跑**入口 + 逐键比对跳过无变化)",
+      '"--subs-file"' in MG and "_load_subs_file" in MG and "only_subs_file" in MG
+      and "_new == _oldc" in MG and "merged_at" in MG)
+
 print("== D4-D7. 动态: 真跑 merge_sub_rules.build_structured() (假行) ==")
 # 为什么是"真跑": 直接调**生产同一支函数**(不是测试里再抄一份逻辑) —— 抄一份只会测到抄的那份。
 _F_RAW = [

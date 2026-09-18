@@ -18,6 +18,9 @@
 用法（业务机）：
     python scripts/llm_review_sub_rules.py --limit 5                    # 试跑(先看输出形态)
     python scripts/llm_review_sub_rules.py --all --workers 8            # 全量 8,490 条(任务B 复跑)
+    python scripts/llm_review_sub_rules.py --redo-legacy --all --workers 8   # 存量无版本戳那批
+    python scripts/llm_review_sub_rules.py --redo-run <run_id> --all --workers 8  # 同 population
+    python scripts/llm_review_sub_rules.py --keys-file pop.tsv --all --workers 8   # 逐字锁 population
     python scripts/llm_review_sub_rules.py --scope-review --limit 300   # scope 复核: 有界样本
     python scripts/llm_review_sub_rules.py --scope-review --all --workers 8
 """
@@ -53,8 +56,10 @@ from scripts import merge_sub_rules as MRG           # noqa: E402
 #     title_format -> title_format_required / no_politics -> politics / no_selling ->
 #     no_soliciting : **纯改名 + 3 合 1**, 见 sub_rules_map.CANONICAL_ALIASES /
 #     merge_sub_rules.DET_CANONICAL。
-#   · content_type_restricted: owner 2026-09-14 撤掉 (上线就成了新垃圾箱: 618 条, 45%
-#     拿不出原文约束词) —— 现在 prompt 明确要求把它写进 proposed_code。
+#   · content_type_restricted: 2026-09-14 撤掉过 (上线就成了新垃圾箱: 618 条, 45%
+#     拿不出原文约束词); **2026-09-18 任务B 复立** (加入 process 组), 并配**证据门**
+#     (sub_rules_map.ctr_evidence_ok) —— 证据里没有具体内容形式词就拦下转提案池。
+#     规模依据: 闭集复跑 n=8,424 里 113 条提议它 = 唯一成规模的真新语义。
 #   · gate_account_age / gate_karma 从 bans 移到独立的 gates 组 (同集不同组, 语义更准)。
 #   · no_service_offers **保留**: 活消费方 outreach_advice.RULE_SERVICE_OFFERS 依赖它
 #     (并进 no_soliciting 会让"禁服务要约"提示对几千个 sub 误触发)。
@@ -65,12 +70,19 @@ WHITELIST = {g: set(cs) for g, cs in M.CANONICAL_ENUM.items()}
 #   连时间都不可靠。**每次实质修改 PROMPT, 必须递增下面这个版本串** ——
 #   它随每一行落库, 使"这条数据是哪版提示词产出的"可查。
 #   存量 8,490 行**无戳 = 版本未知** (不做虚假追溯; 需要确知就重跑)。
-PROMPT_VERSION = "20260918"     # 2026-09-18: 白名单换成 canonical 闭集 + gates 独立成组
+PROMPT_VERSION = "20260918c"    # 2026-09-18c: 第二轮加固 (b 版实测仍余 5 条越界):
+#   · +自检句 (code 必须逐字等于清单成员或空串) —— 直击"凭语义猜一个名字"的失败模式;
+#   · +话题禁令无具体码时必须留空 (实测 4 条 topic_bans: 禁 NFT/crypto/临时话题/过时话题);
+#   · +不许把 enforcement/policy 值当 code (实测 1 条 mod_review) —— 并把这族字面量
+#     登记进 sub_rules_map.NON_CODE_TOKENS (prompt 清单与解析分类同一张表)。
+# 2026-09-18b: 补"禁止组名/字段名/自造码"硬约束 + code 允许空串 (走 det 回退)
+#   + 禁止 token 清单从 sub_rules_map.NON_CODE_TOKENS 现拼 + content_type_restricted 复立。
+#   为什么必须递增: 版本戳随每行落库 —— 不递增就分不清"这条数据是哪版 prompt 产的"。
 # 一次运行一个 id (批次审计: 同一次 --all 跑出来的行共享一个 run_id)
 RUN_ID = time.strftime("%Y%m%d-%H%M%S") + "-p" + str(os.getpid())
 PROMPT = """你是 Reddit 版规结构化专家。给定一条版规(标题+说明), 只输出 JSON。
 
-可选 code(只能从这里选, 不许自造 —— 闭集之外一律无效):
+可选 code(只能从这里选, **一个字母都不许改**; 组名 / 字段名 / 自造码一律无效):
 bans(行为禁令): %s
 topic_bans(话题禁区, 含话题值 politics): %s
 process(发帖流程要求, 多只对发帖生效): %s
@@ -78,35 +90,51 @@ notes(记录但不产判定): %s
 gates(门槛声明, 只登记"有门槛"): %s
 
 输出字段(全部必填):
-{"code": "<上面某一个 code>",
+{"code": "<上面某一个 code 的**精确字符串**; 若一个都不合适, 填空串 \"\">",
  "applies_to": "post|comment|both|unknown",
  "enforcement": "ban|remove|mod_review|unknown",
  "policy": "banned|conditional|allowed|unknown",
  "evidence": "<必须是原文里的连续片段, 不许改写>",
- "proposed_code": "<若上面所有 code 都不合适, 填你建议的新 code(snake_case), 否则空串>",
+ "proposed_code": "<仅当 code 为空串时, 填你建议的新 code(snake_case); 否则空串>",
  "confidence": "high|medium|low"}
 
 纪律:
-· **code 必须是上面列出的 code 字符串本身** —— 绝不能填 bans / topic_bans / process / notes
-  这些**组名**（2026-09-14 实测出现过：LLM 把组名当 code 返回）。
+· **只许输出上面列出的 code 的精确字符串**（一字不差）。以下 token **一律非法**
+  —— 它们不是 code，实测被当成 code 返回过（组名/字段名/占位词的完整名单）:
+  %s
+  写了这些 = 整条作废：程序会把 code 置空并计数（转提案池），这一条白跑。
+· **若没有任何 code 合适，code 必须填空串 ""** —— 绝不硬塞、绝不自造新 code。
+  把建议写进 proposed_code。空 code 会走确定性回退（不会丢数据）；**不许自造** code（必被拦下）。
+· **输出前自检（逐字核对）**：code 必须**恰好等于**上面列出的某个 code，或者**恰好是空串**。
+  任何其它写法（组名 / 字段名 / enforcement 值 / policy 值 / 话题名 / 大小写变体）一律无效，
+  程序会置空并计数 —— 这一条就白跑了。
+· **话题禁令没有合适的"具体话题码"时**（禁 NFT/crypto/Web3、禁某类临时话题或过时话题等）：
+  code **留空**，把具体话题名写进 proposed_code（如 no_nft_posts / no_cryptocurrency）
+  —— **绝不**填组名 `topic_bans`。
+· code 里**不许**填 enforcement 值（`ban` / `remove` / `mod_review`）或 policy 值
+  （`banned` / `conditional` / `allowed`）：它们是**别的字段**的取值。
+  "先进 mod 队列 / 需版主审核" → 选 `approval_required`（process 组）或 code 留空。
 · **no_low_effort 是严格条目，不是垃圾箱**（实测它被当成默认值塞了 237 条）：
   只有原文**明确**说 low-effort / low-quality / 低质量低投入 或给出**质量门槛**时才选它。
   以下情况**不许**选 no_low_effort：
-  － 限制内容形式（只允许静态图/禁截图/禁视频/禁剪影）→ 闭集里**没有**对应 code，
-    把建议写进 proposed_code（如 content_type_restricted），code 留空
+  － 限制内容形式（只允许静态图/禁截图/禁视频/禁剪影）→ 选 `content_type_restricted`
+    （process 组；证据里必须真有形式词, 拿不出就 code 留空）
+  － `scope` 是合法 code, 但只有真在讲话题范围/相关性时才选; 标题读不出来的
+    (编号 / "Rule 1" / 别的规则名) 不许塞进 scope
   － 要求评论有实质内容/必须提问 → 选 `comment_format_required`
   － 只是"必须与某话题相关 / 不许离题" → **这是话题范围，选 `scope`（不是 bans）**
 · **门槛声明要选门槛 code**：原文若写明"需要最低账号年龄 / 最低 karma 才能发帖"，
   选 `gate_account_age` 或 `gate_karma`（不要塞成 approval_required）。
 · **正向行为规范 ≠ 禁令**：标题是"Be/Follow/Respect/Please keep…"这类**要求做某事**的规范
   （如 "Rule 1 - Respect" / "Keep Discussions Civil" / "Follow Reddiquette"），
-  code 选 notes 里的 behaviour_soft（全站性质选 reddit_wide），**policy 一律 unknown**
+  code 选 notes 里的 be_civil（全站性质选 sitewide），**policy 一律 unknown**
+  —— 注意这两个是**新名**：behaviour_soft / reddit_wide 是旧名，已不在可选清单里。
   —— 不许标 banned（实测被标过，方向反了，会把社区误判成严格）。
 · policy 三态: 只有原文明确写"允许但有条件"(如 promotion is ok but…) 才填 conditional;
   明写禁止(No…/Don't…/严禁)填 banned; 没说填 unknown —— 不许把"允许"猜成 banned。
 · enforcement 只在原文明确后果时填(封禁/删帖/需审核), 否则 unknown。
 · evidence 必须逐字来自原文, 否则整条作废。
-· 拿不准就填 confidence=low, 不要硬选一个 code。
+· 拿不准就填 confidence=low, **并把 code 留空**, 不要硬选一个 code。
 版规标题: %s
 版规说明: %s"""
 
@@ -220,13 +248,52 @@ def load_llm_cfg() -> dict:
     return cfg
 
 
+def _load_keys_file(path: str) -> set:
+    """读 --keys-file → {(sub, short_name[:200])}; 支持两种行格式 (可混用):
+
+      · TSV   : `sub<TAB>short_name`
+      · JSONL : {"sub": "...", "short_name": "..."}
+
+    为什么按**文件**而不是 run_id 锁 population: upsert 会把 run_id 改写成新值,
+    上一轮的 run_id 复盘时已经没了; 文件是动手前导出的, 第 N 轮都指向同一批 key。
+    short_name 截 200 —— 与落库时的 `sn[:200]` 对齐, 否则会有边界不匹配。
+    ⚠️ 实测教训 (2026-09-18 任务A): 用 **TSV** 导出 population 时, 有 17 行 short_name
+       里含换行 → 其中 7 个 key 被拆成假 key → 那一轮**静默少跑 7 条**(不报错!)。
+       要逐字锁 population 就用 **JSONL** (换行被转义, 无损)。
+    """
+    out = set()
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for ln in f:
+            if not ln.strip() or ln.startswith("#"):
+                continue
+            s = ln.strip()
+            if s.startswith("{"):
+                try:
+                    d = json.loads(s)
+                except Exception:  # noqa: BLE001
+                    continue
+                sub, sn = d.get("sub"), d.get("short_name")
+            else:
+                parts = ln.rstrip("\n").split("\t")
+                sub, sn = (parts[0], parts[1]) if len(parts) >= 2 else (None, None)
+            if sub and sn:
+                out.add((str(sub).strip(), str(sn)[:200]))
+    return out
+
+
 def code_content(sn: str, desc: str) -> str:
-    """code 复核的完整提示词 (白名单从闭集现拼 —— 改了闭集, prompt 自动跟着变)。"""
+    """code 复核的完整提示词 (白名单/禁止 token 都从常量现拼 —— 改了常量, prompt 自动跟着变)。
+
+    2026-09-18 任务A: **禁止 token 清单**也现拼自 sub_rules_map.NON_CODE_TOKENS ——
+      prompt 里禁的与解析层分类的**同一张表**, 不会一边改了一边漏 (实测 37 条越界里
+      25 条是组名/字段名, 就是 prompt 漏了这条硬约束)。
+    """
     return PROMPT % (", ".join(sorted(WHITELIST["bans"])),
                      ", ".join(sorted(WHITELIST["topic_bans"])),
                      ", ".join(sorted(WHITELIST["process"])),
                      ", ".join(sorted(WHITELIST["notes"])),
                      ", ".join(sorted(WHITELIST["gates"])),
+                     ", ".join(sorted(M.NON_CODE_TOKENS)),
                      sn, desc[:1500])
 
 
@@ -285,7 +352,9 @@ def _ensure_code_table(c) -> None:
     for _col, _ty in (("prompt_version", "TEXT"), ("run_id", "TEXT"),
                       ("off_enum", "BOOLEAN"), ("det_canon", "TEXT"),
                       ("in_tokens", "INTEGER"), ("out_tokens", "INTEGER"),
-                      ("api_model", "TEXT")):
+                      ("api_model", "TEXT"),
+                      # 2026-09-18 任务A: 越界的**分类** (group=组名/字段名, invented=自造码)。
+                      ("off_enum_kind", "TEXT")):
         try:
             c.execute("ALTER TABLE sub_rule_llm ADD COLUMN IF NOT EXISTS " + _col + " " + _ty)
         except Exception:  # noqa: BLE001
@@ -371,6 +440,25 @@ def run_code_review(cfg: dict, a) -> int:
             _c.close()
             print("--redo-legacy: 只复跑**存量无版本戳**的 %d 条 (与 09-15 基线同一批 key)"
                   % len(want))
+        elif a.keys_file:
+            # 2026-09-18 任务A: **population 的逐字备份**选择器 (比 run_id 稳)。
+            #   为什么要有: run_id 会被本轮的 upsert 改写, 上一轮的 run_id 就没了;
+            #   keys 文件 (sub<TAB>short_name) 是动手前导出的, 复跑第 N 轮都指向同一批。
+            want = _load_keys_file(a.keys_file)
+            print("--keys-file %s: 只复跑该文件的 %d 条 (逐字锁定 population)"
+                  % (a.keys_file, len(want)))
+        elif a.redo_run:
+            # 2026-09-18 任务A: **同 population 复跑**的另一把钥匙。
+            #   为什么不能继续用 --redo-legacy: 上一版跑完之后那批 key 已经带上版本戳
+            #   (prompt_version IS NULL 恒为 0 行) —— 而 upsert 会把 run_id 改写成新 run,
+            #   所以"上一次跑过谁"只能**在动手前**按 run_id 逐字锁定 (本次选 n=8,424 那批)。
+            _c = _conn()
+            want = {(r[0], r[1]) for r in _c.execute(
+                "SELECT sub, short_name FROM sub_rule_llm WHERE run_id=?",
+                (a.redo_run,)).fetchall()}
+            _c.close()
+            print("--redo-run %s: 只复跑该 run 的 %d 条 (同 population, 逐字锁定 key)"
+                  % (a.redo_run, len(want)))
         tasks, cnt = [], 0
         for nm, rj in rows:
             d = rj if isinstance(rj, dict) else json.loads(rj)
@@ -394,6 +482,7 @@ def run_code_review(cfg: dict, a) -> int:
         cost = Cost()
         stats = {"disagree": 0, "off_enum": 0, "n": 0, "agree": 0}
         off_enum: Counter = Counter()
+        off_enum_kind: Counter = Counter()
         proposed: Counter = Counter()
         lock = threading.Lock()
         wc = _conn()
@@ -412,18 +501,23 @@ def run_code_review(cfg: dict, a) -> int:
             ok_ev = bool(ev) and ev in (sn + " " + desc)
             bad_code = bool(code) and not any(code in v for v in WHITELIST.values())
             off = False
+            oek = ""                     # 越界分类: group / invented / "" (非越界)
             if bad_code:
+                oek = M.out_of_enum_kind(code)
                 if not (out.get("proposed_code") or "").strip():
                     out["proposed_code"] = code
                 code = ""
                 off = True
                 with lock:
                     off_enum[out["proposed_code"]] += 1
-                print("      ↳ 闭集外 code 被拦(转提案池): %r" % (out.get("proposed_code"),))
+                    off_enum_kind[oek] += 1
+                print("      ↳ 闭集外 code 被拦(转提案池)[%s]: %r"
+                      % (oek or "?", out.get("proposed_code")))
             if code == "content_type_restricted":
-                _ct = re.compile(r"\b(only|static|image|images|photo|photos|video|gif|"
-                                 r"screenshot|album|compilation|link posts?)\b", re.I)
-                if not _ct.search(ev + " " + sn):
+                # 2026-09-18 任务B: 证据门走**单一真源** sub_rules_map.ctr_evidence_ok
+                #   (09-14 撤码的教训: 45% 拿不出原文形式词)。这里拦下 != off_enum:
+                #   它是"证据不足", 不是"闭集外", 所以不并进 off_enum 计数。
+                if not M.ctr_evidence_ok(ev, sn):
                     out["proposed_code"] = out.get("proposed_code") or code
                     code = ""
                     print("      ↳ content_type_restricted 证据不足被拦（无具体约束词）")
@@ -458,8 +552,8 @@ def run_code_review(cfg: dict, a) -> int:
                         (sub, short_name, code, applies_to, enforcement, policy, evidence,
                          proposed_code, confidence, det_code, agree, ok_evidence, sanity_bad,
                          prompt_version, run_id, off_enum, det_canon, in_tokens, out_tokens,
-                         api_model)
-                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                         api_model, off_enum_kind)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                         ON CONFLICT (sub, short_name) DO UPDATE SET
                          code=EXCLUDED.code, applies_to=EXCLUDED.applies_to,
                          enforcement=EXCLUDED.enforcement, policy=EXCLUDED.policy,
@@ -470,14 +564,15 @@ def run_code_review(cfg: dict, a) -> int:
                          prompt_version=EXCLUDED.prompt_version, run_id=EXCLUDED.run_id,
                          off_enum=EXCLUDED.off_enum, det_canon=EXCLUDED.det_canon,
                          in_tokens=EXCLUDED.in_tokens, out_tokens=EXCLUDED.out_tokens,
-                         api_model=EXCLUDED.api_model""",
+                         api_model=EXCLUDED.api_model,
+                         off_enum_kind=EXCLUDED.off_enum_kind""",
                         (nm, sn[:200], code, (out.get("applies_to") or "unknown"),
                          (out.get("enforcement") or "unknown"), policy, ev[:400],
                          (out.get("proposed_code") or "")[:120],
                          (out.get("confidence") or ""), detcode, agree, ok_ev, sanity_bad,
                          PROMPT_VERSION, RUN_ID, off, det_canon,
                          int((usage or {}).get("prompt_tokens", 0) or 0),
-                         int((usage or {}).get("completion_tokens", 0) or 0), model))
+                         int((usage or {}).get("completion_tokens", 0) or 0), model, oek))
                     wc.commit()
             except Exception as _e:  # noqa: BLE001
                 print("  ⚠️ 落库失败: %s" % str(_e)[:90])
@@ -516,6 +611,9 @@ def run_code_review(cfg: dict, a) -> int:
               % (stats["agree"], 100.0 * stats["agree"] / max(n, 1)))
         print("闭集外(被拦, 落 proposed_code 提案池) %d 条 %s"
               % (stats["off_enum"], json.dumps(off_enum, ensure_ascii=False)))
+        print("  越界分类: %s (group=组名/字段名/占位词, 改 prompt 可修;"
+              " invented=自造码, 可真新语义)"
+              % json.dumps(dict(off_enum_kind), ensure_ascii=False))
         if proposed:
             print("LLM 建议的新 code top30: %s"
                   % json.dumps(proposed.most_common(30), ensure_ascii=False))
@@ -635,6 +733,12 @@ def main() -> int:
                     help="并发线程数 (默认 1 = 原来的顺序跑; 全量用 8)")
     ap.add_argument("--redo-legacy", action="store_true",
                     help="只复跑 sub_rule_llm 里**存量无版本戳**的那批 key (与 09-15 基线同 population)")
+    ap.add_argument("--redo-run", default="",
+                    help="只复跑指定 run_id 那批 key (**同 population 复跑**; --redo-legacy"
+                         " 的有版本戳版本 —— 上一版跑完后那批 key 已带版本戳, 只能按 run_id 锁定)")
+    ap.add_argument("--keys-file", default="",
+                    help="只复跑该文件里的 key (每行 sub<TAB>short_name; population 的逐字"
+                         " 备份 —— run_id 会被 upsert 改写, 文件不会)")
     a = ap.parse_args()
     try:                      # 逐行日志可见: nohup > log 时 Python stdout 是块缓冲, 看不到进度
         sys.stdout.reconfigure(line_buffering=True)

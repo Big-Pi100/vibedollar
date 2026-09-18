@@ -67,7 +67,16 @@ CANONICAL_ENUM: dict[str, tuple[str, ...]] = {
              "no_misinformation"),
     "topic_bans": ("no_nsfw", "no_piracy", "politics", "no_crime", "no_medical"),
     "process": ("title_format_required", "flair_required", "megathread_required",
-                "approval_required", "spoiler_tag_required", "comment_format_required"),
+                "approval_required", "spoiler_tag_required", "comment_format_required",
+                # 2026-09-18 任务B (第二轮): **复立** content_type_restricted。
+                #   为什么是 process 组: 它约束的是"**帖子可以是什么形式**"(只允许静态图/
+                #   禁视频/禁截图), 与 title_format_required/flair_required 同属
+                #   "发帖时对帖子的要求"; 不是行为禁令(bans), 也不是话题禁区(topic_bans)。
+                #   为什么这轮能立(09-14 撤过): 09-14 一上线就成垃圾箱(618 条, 45% 拿不出
+                #   原文约束词); 现在有**证据门** ctr_evidence_ok() —— 证据里没有具体
+                #   内容形式词就**不许**落这个 code (llm_review 与 merge 两边同一支判据)。
+                #   规模实测: 8,424 条闭集复跑里 113 条提议它 = 唯一成规模的真新语义。
+                "content_type_restricted"),
     "notes": ("be_civil", "sitewide", "moderator_discretion", "read_the_faq", "scope"),
     "gates": ("gate_account_age", "gate_karma"),
 }
@@ -107,7 +116,70 @@ CANONICAL_ALIASES: dict[str, str] = {
     "megathread": "megathread_required",
     "points_to_wiki": "read_the_faq",
     "survey_banned": "no_soliciting",
+    # ══ 2026-09-18 任务B (第二轮): 高频提案的 alias 收敛 ═══════════════════════
+    # 背景: 闭集复跑实测提案池 = 321 行 / 90 种, 其中前几名是**同一个概念的多种拼法**
+    #   (no_ai_content 16 + no_ai_generated_content 12 / no_bots 12 / no_doxxing 14 +
+    #    no_personal_(in)formation 8+6 + no_pii 6 + no_pii_sharing 2 + no_phi_sharing 2)。
+    # 纪律 (owner 定的"不滥立新码"): 闭集里**已有等价概念**的就 alias 过去, 不新立;
+    #   闭集里**没有**等价概念的 (AI 内容 / 自动化) **只收敛提案名**, 不开新 code ——
+    #   是否立码交给下面的门槛规则 + owner 决策 (见 doc §2.7)。
+    #
+    # A. 真别名 (target 在闭集内, canon_code 会接受并归一):
+    #    no_doxxing 一族 → **sitewide**: "dox / personal information / privacy" 在
+    #      PHRASE_MAP 里本来就落 notes 的 reddit_wide → DET_CANONICAL 归一到 sitewide
+    #      (Reddit **全站**规则, 不产判定)。所以这族的等价 canonical 就是 sitewide ——
+    #      不是新概念, 是本版 schema 早就定好的落点 (§2.4 的 reddit_wide 决策)。
+    "no_doxxing": "sitewide",
+    "no_doxing": "sitewide",
+    "no_personal_information": "sitewide",
+    "no_personal_info": "sitewide",
+    "no_pii": "sitewide",
+    "no_pii_sharing": "sitewide",
+    "no_phi_sharing": "sitewide",
+    "no_private_info": "sitewide",
+    # B. 仅**提案池收敛** (target 不在闭集内; canon_code 对它们仍返回空 = 仍被拦 + 计数):
+    #    值在 PROPOSAL_CANON 里显式登记, 守卫测试保证"alias 的 target 只有这两种身份"。
+    "no_ai_content": "no_ai_generated_content",
+    "no_bots": "no_automated_engagement",
 }
+# 只做**提案池收敛**、不落 code 的规范提案名 (不在闭集内)。两个名字是"暂不立码"的提案桶,
+#   不是 canonical code; 消费者不会看到它们 (只出现在 structured.proposed)。
+PROPOSAL_CANON = frozenset({"no_ai_generated_content", "no_automated_engagement"})
+# ── 立新码门槛 (2026-09-18 任务B; 机器可读块 doc §2.7) ──────────────────────
+# 只有**同时**满足下面三条才立新 canonical code:
+#   ① 闭集里**没有等价概念** (能 alias 进现有 code 的都不算新概念);
+#   ② 规范化提案名在**全量 LLM 复核表**上命中 >= NEW_CODE_MIN_HITS 条规则,
+#      且覆盖 >= NEW_CODE_MIN_SUBS 个不同 sub;
+#   ③ owner 批准 (达到门槛只进评审队列, **不等于自动立码** —— 沿用 owner
+#      ">=5 命中才提升为正式字段"的精神)。
+# 数字怎么来的 (可判伪): 实测分布 167 → 39 → 14 → 11 → 11 → 9 → 8 → 5 … 在 39 之后断崖;
+#   门槛 50 落在断崖里 —— 本轮**能且只能**放进 content_type_restricted (167 条/152 sub),
+#   把 no_ai_generated_content (39/39) 与 no_automated_engagement (14/14) 挡在门外,
+#   与"本轮只立 content_type_restricted"的结论互相印证。
+NEW_CODE_MIN_HITS = 50
+NEW_CODE_MIN_SUBS = 20
+# 组名 / 字段名 / 占位词 —— **明令禁止当 code 返回**的 token 清单 (值恒为空)。
+# 为什么单列 (2026-09-18 任务A): 闭集复跑 37 条越界里 25 条是这类 token
+#   (unknown 14 / notes 6 / process 3 / topic_bans 1 / reddit_wide 1) —— 根因是
+#   **prompt 少了一句硬约束**, 不是模型不会。它同时用于:
+#     ① 生成 prompt 的"禁止 token"清单 (单一真源, 改了这里 prompt 自动跟着变);
+#     ② 解析层把 off_enum 分类成 group(此表命中, 改 prompt 可修) vs invented(自造, 进提案池)。
+# ⚠️ 不变量: 本表与 CANONICAL_CODES **必须互斥** —— 把合法 code 放进来会把好数据拦掉。
+#   注意 'scope' / 'sitewide' 是**合法 canonical code**, 故意不在本表 (prompt 里另有
+#   "只有真讲话题范围才选 scope"的语义约束, 见 llm_review_sub_rules.PROMPT)。
+# 2026-09-18 任务A 第二轮 (prompt c): 又抓到两族"别的字段的值被当 code 返回" ——
+#   · enforcement 值 (ban / remove / mod_review): 实测 r/BreakUps 的
+#     "outside links will be reviewed before posted" → code 填了 mod_review;
+#   · 其余字段字面量 (banned/conditional/allowed/applies_to 的 post|comment|both/
+#     confidence 的 high|medium|low) —— 同一族的预防性登记, 让 prompt 的禁止清单覆盖全。
+NON_CODE_TOKENS = frozenset({
+    "bans", "topic_bans", "process", "notes", "gates", "by", "group", "code",
+    "unknown", "unspecified", "none", "null", "n/a", "reddit_wide",
+    "applies_to", "enforcement", "policy", "evidence", "confidence",
+    "proposed_code", "proposed", "short_name", "description",
+    "ban", "remove", "mod_review", "banned", "conditional", "allowed",
+    "post", "comment", "both", "high", "medium", "low",
+})
 CANONICAL_CODES = frozenset(c for _cs in CANONICAL_ENUM.values() for c in _cs)
 CODE_GROUP: dict[str, str] = {c: g for g, cs in CANONICAL_ENUM.items() for c in cs}
 
@@ -119,6 +191,60 @@ def canon_code(code: str) -> str:
         return ""
     c = CANONICAL_ALIASES.get(c, c)
     return c if c in CANONICAL_CODES else ""
+
+
+def new_code_threshold_ok(hits: int, subs: int) -> bool:
+    """提案是否达到**立新码门槛** (数字见 NEW_CODE_MIN_HITS/NEW_CODE_MIN_SUBS)。
+
+    注意它**不**回答"有没有等价概念" —— 那一条只能靠 alias 表反查 + 人工判定,
+    所以本函数为真 = "进 owner 评审队列", 不是"自动立码"。
+    """
+    return int(hits) >= NEW_CODE_MIN_HITS and int(subs) >= NEW_CODE_MIN_SUBS
+
+
+def canon_proposal(code: str) -> str:
+    """提案码 -> **规范提案名** (只收敛同一概念的多种拼法; 不改变 code 落点)。
+
+    与 canon_code 的区别 (2026-09-18 任务B):
+      · canon_code     只认**闭集内**的 code; 越界返回空 (仍被拦 → 落提案池)。
+      · canon_proposal 连**闭集外的规范提案名**也认 (PROPOSAL_CANON) —— 它只做
+        "no_ai_content 与 no_ai_generated_content 别再各算一个提案"这件事。
+    为什么不把提案名塞进闭集: 闭集是**落库 code** 的取值域, 一个还没被 owner 批准立码的
+      概念进去就变成了既成事实 (09-14 的 content_type_restricted 垃圾箱事故就是这个成因)。
+    """
+    c = (code or "").strip()
+    return CANONICAL_ALIASES.get(c, c) if c else ""
+
+
+def out_of_enum_kind(code: str) -> str:
+    """越界 code 的**显式分类** (供计数与定位: 是 prompt 漏约束还是真新语义)。
+
+    · "group"    = 组名/字段名/占位词 (NON_CODE_TOKENS; **改 prompt 能修**, 不该进提案池)
+    · "invented" = 自造码 (可能是真新语义 → 走立码门槛)
+    · ""         = 不是越界 (闭集内, 或空串)
+    """
+    c = (code or "").strip().lower()
+    if not c:
+        return ""
+    if c in CANONICAL_CODES:
+        return ""
+    return "group" if c in NON_CODE_TOKENS else "invented"
+
+
+# ── content_type_restricted 的**证据门** (2026-09-14 撤码的教训; 2026-09-18 任务B 复立) ──
+# 为什么必须有: 09-14 它一上线就是全库第一高频 (618 条), 其中 45% 拿不出原文里的具体
+#   内容形式词 → 一个近半数站不住的 code 比没有更糟。现在只认证据里真有形式词的:
+#   静态图/图/照片/视频/gif/截图/相册/合集/链接帖/文本帖/media。
+# **单一真源**: llm_review_sub_rules.py (复核时拦) 与 merge_sub_rules.py (提案升格时拦)
+#   都调这一支 —— 两边各写一份迟早分叉。
+CTR_EVIDENCE_RE = re.compile(
+    r"\b(only|static|image|images|photo|photos|video|videos|gif|gifs|screenshot|screenshots|"
+    r"album|compilation|link posts?|text posts?|media)\b", re.I)
+
+
+def ctr_evidence_ok(evidence: str, short_name: str = "") -> bool:
+    """content_type_restricted 的落码闸门: 证据(或标题原文)里必须有**具体内容形式词**。"""
+    return bool(CTR_EVIDENCE_RE.search((evidence or "") + " " + (short_name or "")))
 
 
 def _norm(s: str) -> str:

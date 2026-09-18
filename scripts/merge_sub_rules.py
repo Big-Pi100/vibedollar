@@ -26,9 +26,15 @@ v1.3（2026-09-18 任务B）—— 第 18 个 det scope **落进 structured.scop
     写库**（否则 15 万行无效 UPDATE）。判据与形状见 docs 冻结文档 §2.4/§2.5。
 用法（业务机）：
     /opt/vibedollar/venv/bin/python -m scripts.merge_sub_rules [--dry]
-        [--only-new|--unmapped|--scope]
+        [--only-new|--unmapped|--proposed|--scope]
       · --only-new : 只处理没有 structured 的行（接力阶段6 配对腿每循环跑这个）
       · --unmapped : 只处理 structured.unmapped 非空的行（2026-09-18 一次性收敛用）
+      · --proposed : 提案池收敛 + **提案升格**（2026-09-18 任务B: 闭集扩容/alias 之后
+                     只重写 structured.proposed 非空的行, 新旧值相同则跳过）
+      · --subs-file: 只处理文件里列出的 sub（每行一个 display_name, 或 sub<TAB>short_name）。
+                     **任务A 复跑 LLM 之后把新结果落进 structured 用** —— 被复跑的子集
+                     才需要重算, 其余行连读都不读 (不用全表 15.8 万行的白烧)。
+                     判据 = 新 structured 与旧值逐键相同(除 merged_at) 则跳过。
       · --scope    : scope 的**补写 + 清理**（2026-09-18 任务B/任务A）
 v1.4（2026-09-18 任务A，owner 选**方案②**）—— scope.text **必须经复核才落**（fail-closed）：
   · 实测：v1.3 落下的 14,459 行 scope.text 里 **1,597 行（11%）不在话题范围语域**
@@ -42,6 +48,16 @@ v1.4（2026-09-18 任务A，owner 选**方案②**）—— scope.text **必须�
   · ⚠️ 连带影响: 接力阶段6 每循环跑的 **--only-new 不再落 scope**（它同样走这道闸门）。
     新 sub 的 scope 要等一次 --scope-review + --scope 才补上 —— 这是"没复核就不落"的必然
     代价，不是回归；巡检的 scope_dirty / 未复核计数就是为了让这件事**看得见**。
+v1.5（2026-09-18 任务B，第二轮）—— 提案池收敛 + 提案升格 + 新增 --proposed:
+  · 闭集新增 `content_type_restricted`（process 组）+ 一批 alias（无等价概念的 AI/自动化
+    只收敛**提案名**，不立码）。
+  · **提案升格**（resolve_rule ④）: 上一轮 LLM 给出 proposed_code、而当时闭集里没有这个
+    概念 → 现在闭集扩了, merge 读库时把"已经能 canon_code 到闭集的提案"直接当 code ——
+    省掉一次全量 LLM 复跑（花钱）。只在 ①LLM code / ②det 映射都没有时才升格（det 优先）。
+  · `content_type_restricted` 的**证据门**与 llm_review 同一支（sub_rules_map.ctr_evidence_ok）:
+    拿不出具体内容形式词的提案不升格（09-14 撤码的根因就是 45% 拿不出证据）。
+  · 新增 `--proposed`: 只重写 structured.proposed 非空的行（新旧值相同跳过）—— 这是
+    "alias/enum 改完之后用脚本自有入口收敛提案池"的入口，**不走手工 UPDATE**。
 """
 from __future__ import annotations
 
@@ -74,6 +90,12 @@ STRUCT_PENDING_SQL = ("rules_json IS NOT NULL AND NOT jsonb_exists(rules_json, '
 UNMAPPED_PENDING_SQL = (
     "rules_json IS NOT NULL AND jsonb_exists(rules_json, 'structured') "
     "AND jsonb_array_length(coalesce(rules_json->'structured'->'unmapped', '[]'::jsonb)) > 0")
+# 提案池收敛判据 (2026-09-18 任务B): structured.proposed 非空的行。只重写这些 ——
+#   全表 15.8 万行逐行 UPDATE 不值当 (与 --unmapped/--scope 同一思路)。注意"升格"也
+#   只会发生在这些行 (升格的前提就是 LLM 给过提案), 所以这一支覆盖了任务B 的全部变化。
+PROPOSED_PENDING_SQL = (
+    "rules_json IS NOT NULL AND jsonb_exists(rules_json, 'structured') "
+    "AND jsonb_array_length(coalesce(rules_json->'structured'->'proposed', '[]'::jsonb)) > 0")
 
 # ── 改码表: **det → canonical**（owner 2026-09-18 批准；唯一真源）────────────────
 # 左 = det（sub_rules_map.PHRASE_MAP 的确定性猜测，实测只有 17 个取值 + scope）；
@@ -131,12 +153,35 @@ SCOPE_VERDICTS = ("keep", "drop")
 SCOPE_REVIEW_TABLE = "sub_scope_llm"
 
 
+def _load_subs_file(path: str) -> tuple:
+    """读 --subs-file: 每行 `display_name` 或 `sub<TAB>short_name` (后者只取第一列)。
+
+    去重 + 小写 (与 SQL 的 lower(display_name) 对齐); 空行/注释行跳过。
+    """
+    out = []
+    seen = set()
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for ln in f:
+            nm = ln.split("\t")[0].strip().lower()
+            if not nm or nm.startswith("#") or nm in seen:
+                continue
+            seen.add(nm)
+            out.append(nm)
+    return tuple(out)
+
+
 def resolve_rule(sn: str, desc: str, row) -> dict:
-    """一条规则的三步选码 (① LLM 过闭集 ② det→canonical ③ LLM 优先)。
+    """一条规则的四步选码 (① LLM 过闭集 ② det→canonical ③ LLM 优先 ④ 提案升格)。
 
     **build_structured 与 scope_candidate 同源调用本函数** —— 保证"复核的候选"逐字等于
     "merge 会落的值"; 各抄一份判据 = 两份迟早分叉 (复核了 A 却落了 B, 且没人看得出来)。
-    返回 dict: det / detcode / c_det / raw_llm / llm_code / code / via_llm / registered / off_enum
+    ④ 提案升格 (2026-09-18 任务B): 上一轮 LLM 因为闭集里没这个概念, 把建议写进了
+       proposed_code; 闭集扩了之后**不必再花钱重跑 LLM** —— merge 读库时把"已经是闭集内
+       code 的提案"直接当 code 用 (证据门同一支: content_type_restricted 必须有形式词)。
+       ⚠️ 只在 ① LLM 选了 code / ② det 有映射 **都没有** 时才升格: 有 det 映射的按 det 走
+       (确定性优先, 不让提案覆盖已登记的概念)。
+    返回 dict: det / detcode / c_det / raw_llm / llm_code / raw_prop / prop_canon /
+              prop_code / promoted / code / via_llm / registered / off_enum
     code == "" 表示落不了 (未登记 det, 或正则完全没认出)。
     """
     det = RM.map_one(sn, desc)
@@ -150,14 +195,25 @@ def resolve_rule(sn: str, desc: str, row) -> dict:
             registered = False
         elif dest[0] != "skip":
             c_det = dest[1]
+    # ── ④ 提案升格 (2026-09-18 任务B) ──
+    raw_prop = (row[5] if row and len(row) > 5 else "") or ""
+    prop_canon = RM.canon_proposal(raw_prop)      # 同义提案名收敛 (如 no_ai_content)
+    prop_code = RM.canon_code(prop_canon)         # 非空 = 这条提案已经是闭集内的 code
+    if prop_code == "content_type_restricted" and not RM.ctr_evidence_ok(
+            (row[4] if row else "") or "", sn):
+        prop_code = ""                            # 证据门: 拿不出形式词就不升格
+    promoted = False
     if llm_code:
         code, via_llm = llm_code, True
     elif c_det:
         code, via_llm = c_det, False
+    elif prop_code:
+        code, via_llm, promoted = prop_code, True, True
     else:
         code, via_llm = "", False
     return {"det": det, "detcode": detcode, "c_det": c_det, "raw_llm": raw_llm,
-            "llm_code": llm_code, "code": code, "via_llm": via_llm,
+            "llm_code": llm_code, "raw_prop": raw_prop, "prop_canon": prop_canon,
+            "prop_code": prop_code, "promoted": promoted, "code": code, "via_llm": via_llm,
             "registered": registered, "off_enum": bool(raw_llm) and not llm_code}
 
 
@@ -248,8 +304,19 @@ def build_structured(raw: list, cat_submit: str, cat_desc: str, llm_lookup: dict
         enf = row[2] if row else "unknown"
         policy = (row[3] if row else "unknown") or "unknown"
         ev = (row[4] if row else "") or sn      # short_name 只是**证据文本**
-        prop = row[5] if row else ""
-        if prop:
+        # ── 提案池 (2026-09-18 任务B): 同义拼法收敛 + **已升格成 code 的不再重复进池** ──
+        # 旧行为 = 原样抄 row[5] → no_ai_content / no_ai_generated_content 各算一个提案,
+        #   而"已经是闭集内 code 的提案"(如 content_type_restricted) 也混在提案池里,
+        #   让"闭集外残留"永远反查不干净。现在: canon_proposal 收敛拼法; prop_code 非空
+        #   = 它已经是 code → 不进提案池 (还进池就说明没落成 code)。
+        prop = _rr["prop_canon"]
+        if prop and _rr["prop_code"]:
+            _bump("proposal_promoted" if _rr["promoted"] else "proposal_absorbed")
+        elif prop and prop in RM.CANONICAL_CODES:
+            # 闭集内的 code 但**证据门没过** (目前只有 content_type_restricted): 它是
+            #   "code 被证据挡下", 不是"新提案" —— 混进池里会让"闭集外残留"永远反查不干净。
+            _bump("proposal_evidence_blocked")
+        elif prop:
             proposed.append(prop)
         if c_det and llm_code and c_det != llm_code:
             disagreements.append({"short_name": sn, "det": c_det, "llm": llm_code})
@@ -381,12 +448,19 @@ def main() -> int:
                      help="only rows missing structured (relay stage-6 pairing leg)")
     _ap.add_argument("--unmapped", action="store_true",
                      help="only rows whose structured.unmapped is non-empty (one-shot tail convergence)")
+    _ap.add_argument("--proposed", action="store_true",
+                     help="only rows whose structured.proposed is non-empty (2026-09-18 任务B:"
+                          " 提案池收敛 + 提案升格; 新旧值相同则跳过)")
+    _ap.add_argument("--subs-file", default="",
+                     help="只处理该文件列出的 sub (每行 display_name 或 sub<TAB>short_name);"
+                          " 任务A 复跑 LLM 之后把新结果落进 structured 用")
     _ap.add_argument("--scope", action="store_true",
                      help="scope 的补写 + 清理: 只写**复核判 keep**的候选, 并清掉被判 drop 的旧值"
                           " (rows with structured; 新旧值相同则跳过)")
     A = _ap.parse_args()
     dry, only_new, only_unmapped = bool(A.dry), bool(A.only_new), bool(A.unmapped)
-    only_scope = bool(A.scope)
+    only_scope, only_proposed = bool(A.scope), bool(A.proposed)
+    only_subs_file = (A.subs_file or "").strip()
     from vibedollar_v2.pipeline import metrics as M    # 延迟到 main: 让本模块可被测试 import
     c = M._conn()
     try:
@@ -394,12 +468,28 @@ def main() -> int:
         # 之前只 SELECT rules_json → "三源合并"实际退化成单源（gates 全空）且**不报错**；
         # 是黄金样例（fashionreps 应有 min_account_age_days=30）把这个静默降级逮出来的。
         _where = "WHERE rules_json IS NOT NULL"
+        _params: tuple = ()      # 只有 --subs-file 的 IN 列表会用到 (其余模式无参数)
         if only_new:
             _where += " AND NOT jsonb_exists(rules_json, 'structured')"
         elif only_unmapped:
             _where += (" AND jsonb_exists(rules_json, 'structured')"
                        " AND jsonb_array_length(coalesce(rules_json->'structured'->'unmapped',");
             _where += " '[]'::jsonb)) > 0"
+        elif only_subs_file:
+            # 任务A 复跑后的定向重算: 只碰这些 sub (IN 列表来自文件, 一次性 Seq Scan,
+            #   不是每行一次)。空文件 = 不选任何行 (fail-closed, 不误伤全表)。
+            _names = _load_subs_file(only_subs_file)
+            print("--subs-file %s: 载入 %d 个 sub" % (only_subs_file, len(_names)))
+            if not _names:
+                _where += " AND false"
+            else:
+                _where += " AND lower(display_name) IN ("
+                _where += ",".join("?" for _ in _names) + ")"
+                _params = tuple(_names)
+        elif only_proposed:
+            _where += (" AND jsonb_exists(rules_json, 'structured')"
+                       " AND jsonb_array_length(coalesce(rules_json->'structured'->'proposed',"
+                       " '[]'::jsonb)) > 0")
         elif only_scope:
             # 2026-09-18 任务B: scope 的空行。JSON null 与"键不存在"都要算空 ——
             #   jsonb -> 'scope' 对不存在的键给 SQL NULL, 对 JSON null 给 jsonb 'null'。
@@ -413,9 +503,12 @@ def main() -> int:
         #   **全表 Seq Scan**: EXPLAIN 实测 179ms/行 (Rows Removed by Filter: 158,007)
         #   → 合并腿只有 **7 行/秒**。改成 WHERE id=? = Index Scan (sub_catalog_pkey)。
         subs = c.execute("SELECT id, display_name, rules_json, COALESCE(submit_text,''), "
-                         "COALESCE(description,'') FROM sub_catalog " + _where).fetchall()
+                         "COALESCE(description,'') FROM sub_catalog " + _where,
+                         _params).fetchall()
         _mode = (" (--only-new)" if only_new else (" (--unmapped)" if only_unmapped
-                 else (" (--scope)" if only_scope else "")))
+                 else (" (--proposed)" if only_proposed
+                       else (" (--subs-file)" if only_subs_file
+                             else (" (--scope)" if only_scope else "")))))
         print("结构化合并: 选中 %d 行%s" % (len(subs), _mode))
         # 一次读全表 LLM 复核结果 → 按 sub 分组（逐 sub 过滤 8,490 行 × 15.8 万会 O(n²) 卡死）
         llm_by_sub: dict = {}
@@ -458,6 +551,22 @@ def main() -> int:
                                                llm_by_sub.get(nm) or {}, stats,
                                                scope_review=scope_by_sub.get(nm) or {})
             code_subs.update(_cs)
+            if only_subs_file:
+                # 任务A 复跑后的落库判据: **整个 structured 逐键比** (除 merged_at 这个时间戳),
+                #   不是只比 proposed —— 因为复跑还会改 code/policy/enforcement/evidence。
+                _old = (d.get("structured") or {})
+                _new = {k: v for k, v in structured.items() if k != "merged_at"}
+                _oldc = {k: v for k, v in _old.items() if k != "merged_at"}
+                if _new == _oldc:
+                    _skipped_unchanged += 1
+                    continue
+            if only_proposed:
+                # 2026-09-18 任务B: 提案池收敛 —— 新旧 proposed 相同就跳过 (只写真变过的)。
+                #   注意"升格"必然改 proposed (提案消失), 所以它一定被选中并写库。
+                _old_prop = (d.get("structured") or {}).get("proposed") or []
+                if (structured.get("proposed") or []) == _old_prop:
+                    _skipped_unchanged += 1
+                    continue
             if only_scope:
                 # 2026-09-18 任务B: --scope 是**一次性补写 + 清理** —— 没算出 scope 的行不写。
                 #   否则 15 万行无效 UPDATE(rules_json 整块重写 + rules_analyzed_at 推到现在),
@@ -503,6 +612,12 @@ def main() -> int:
         print("  LLM code 越界(闭集外)   %d %s"
               % (stats.get("llm_code_off_enum", 0),
                  dict(stats.get("llm_off_enum_codes") or {})))
+        print("  提案升格为 code (任务B) %d (闭集扩容后不必重跑 LLM; 证据门同一支)"
+              % stats.get("proposal_promoted", 0))
+        print("  提案已是 code 未重复进池 %d (llm/det 已给出 code)"
+              % stats.get("proposal_absorbed", 0))
+        print("  提案证据门拦下(不进池) %d (content_type_restricted 拿不出形式词)"
+              % stats.get("proposal_evidence_blocked", 0))
         print("  scope.text 落库(复核判 keep) %d (任务B; 每个 sub 只留第一条, 截 %d 字)"
               % (stats.get("scope_text_set", 0), SCOPE_TEXT_MAX))
         print("  scope 复核判 drop 不落     %d (任务A; 已落值会被 --scope 清掉)"
@@ -513,6 +628,10 @@ def main() -> int:
         print("  det 也认不出(旧行为不落) %d" % stats.get("det_none_not_placed", 0))
         if only_scope:
             print("  --scope 没算出 scope, 跳过不写 %d" % _skipped_unchanged)
+        if only_proposed:
+            print("  --proposed 提案池无变化, 跳过不写 %d" % _skipped_unchanged)
+        if only_subs_file:
+            print("  --subs-file structured 无变化, 跳过不写 %d" % _skipped_unchanged)
         print("")
         print("=== 精口径分布表（per-code 的规则条数；canonical 闭集）===")
         for k, v in code_subs.most_common(22):
