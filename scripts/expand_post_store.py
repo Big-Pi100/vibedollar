@@ -43,15 +43,33 @@ DAYS = 90  # 90 天窗口 (设计定调不变)
 LIMIT = 100  # Arctic 单次上限
 
 
-def _provider():
+class ProviderUnavailable(RuntimeError):
+    """扩池必需的 arctic_shift 通道不可用 (按 get_providers() 显式返回值判定)。"""
+
+
+def _registry():
+    """get_providers() 的取用口 —— 显式返回值, 不靠异常兜底 (v2.9)。"""
     from vibedollar_v2.pipeline.providers import get_providers
-    for p in get_providers():
-        if getattr(p, "name", "") == "arctic_shift" or \
-                p.__class__.__name__ == "ArcticShiftProvider":
-            return p
-    from vibedollar_v2.pipeline.providers.arctic_shift_provider import (
-        ArcticShiftProvider)
-    return ArcticShiftProvider()
+    return get_providers()
+
+
+def _provider(reg=None):
+    """取 arctic_shift 通道 —— 按返回结构判定可用性 (v2.9)。
+
+    原实现: 遍历 get_providers() 找不到 arctic_shift, 就 from ... import
+    ArcticShiftProvider 另起一条路兜底 —— "撞不到就再撞一次" 的写法, 且
+    get_providers() 遇到缺失模块会直接抛 ModuleNotFoundError。
+    v2.9 起 get_providers() 不再抛 (缺失通道只跳过, 明细在 reg.skipped),
+    所以这里改成**按显式返回值**判定: 缺就明确报错, 由 main() 早失败 ——
+    不静默换一个实现顶上。
+    """
+    reg = _registry() if reg is None else reg
+    prov = reg.get("arctic_shift")
+    if prov is None:
+        raise ProviderUnavailable(
+            "arctic_shift 通道不可用 (扩池必需) — 跳过明细: %s; 可用: %s"
+            % (reg.skipped, reg.available))
+    return prov
 
 
 def _save(posts: list[dict]) -> int:
@@ -173,6 +191,17 @@ def main():
         if fail > 0:
             sys.exit(1)  # stage_6 ok=False — 巡检 18 号 🔴
         return
+
+    # v2.9: 按显式返回值**早失败** —— arctic_shift 不可用就别起线程池各撞一次
+    # (原写法靠 get_providers() 抛异常 + 二次 import 兜底, 现在明细在 reg.skipped)
+    _reg = _registry()
+    print(f"采集通道: 可用 {_reg.available}" + (
+        f" | 跳过 {_reg.skipped}" if _reg.skipped else ""))
+    try:
+        _provider(_reg)
+    except ProviderUnavailable as e:
+        print(f"❌ {e}")
+        sys.exit(2)
 
     _skip = set()
     if args.skip_done:
