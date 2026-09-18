@@ -70,7 +70,14 @@ WHITELIST = {g: set(cs) for g, cs in M.CANONICAL_ENUM.items()}
 #   连时间都不可靠。**每次实质修改 PROMPT, 必须递增下面这个版本串** ——
 #   它随每一行落库, 使"这条数据是哪版提示词产出的"可查。
 #   存量 8,490 行**无戳 = 版本未知** (不做虚假追溯; 需要确知就重跑)。
-PROMPT_VERSION = "20260918c"    # 2026-09-18c: 第二轮加固 (b 版实测仍余 5 条越界):
+PROMPT_VERSION = "20260918d"    # 2026-09-18d (任务C): 闭集 + 两族码 (AI/自动化) + ctr 独立成组:
+#   · 组清单由 **一行 %s** 现拼 (_group_lines): 组表从 WHITELIST 派生, **空组不渲染**
+#     (CTR_GROUP 改回 process 时 content_form 自动消失, 不会留一行空组);
+#   · 新增 no_ai_generated_content / no_automated_engagement (bans) —— 原文写"禁 AI 内容 /
+#     禁 bot"且**证据里真有 AI/bot 类词**才选; 拿不出证据词 ⇒ code 留空 (走提案池);
+#   · content_type_restricted 的组名从 process 改成 content_form。
+#   ⚠️ 改 PROMPT 必须递增版本戳 (下面保留历史)。
+# 20260918c: 第二轮加固 (b 版实测仍余 5 条越界):
 #   · +自检句 (code 必须逐字等于清单成员或空串) —— 直击"凭语义猜一个名字"的失败模式;
 #   · +话题禁令无具体码时必须留空 (实测 4 条 topic_bans: 禁 NFT/crypto/临时话题/过时话题);
 #   · +不许把 enforcement/policy 值当 code (实测 1 条 mod_review) —— 并把这族字面量
@@ -83,11 +90,7 @@ RUN_ID = time.strftime("%Y%m%d-%H%M%S") + "-p" + str(os.getpid())
 PROMPT = """你是 Reddit 版规结构化专家。给定一条版规(标题+说明), 只输出 JSON。
 
 可选 code(只能从这里选, **一个字母都不许改**; 组名 / 字段名 / 自造码一律无效):
-bans(行为禁令): %s
-topic_bans(话题禁区, 含话题值 politics): %s
-process(发帖流程要求, 多只对发帖生效): %s
-notes(记录但不产判定): %s
-gates(门槛声明, 只登记"有门槛"): %s
+%s
 
 输出字段(全部必填):
 {"code": "<上面某一个 code 的**精确字符串**; 若一个都不合适, 填空串 \"\">",
@@ -118,7 +121,11 @@ gates(门槛声明, 只登记"有门槛"): %s
   只有原文**明确**说 low-effort / low-quality / 低质量低投入 或给出**质量门槛**时才选它。
   以下情况**不许**选 no_low_effort：
   － 限制内容形式（只允许静态图/禁截图/禁视频/禁剪影）→ 选 `content_type_restricted`
-    （process 组；证据里必须真有形式词, 拿不出就 code 留空）
+    （content_form 组；证据里必须真有形式词, 拿不出就 code 留空）
+  － 禁止 AI 生成内容（AI / ChatGPT / LLM / 机器生成）→ 选 `no_ai_generated_content`
+    （bans 组；证据里必须真有 AI 类词：ai / a.i. / chatgpt / llm / generated / machine…）
+  － 禁止自动化参与（bot / 自动化脚本 / 机器水军）→ 选 `no_automated_engagement`
+    （bans 组；证据里必须真有 bot 类词：bot / automated / script / automation…）
   － `scope` 是合法 code, 但只有真在讲话题范围/相关性时才选; 标题读不出来的
     (编号 / "Rule 1" / 别的规则名) 不许塞进 scope
   － 要求评论有实质内容/必须提问 → 选 `comment_format_required`
@@ -281,18 +288,42 @@ def _load_keys_file(path: str) -> set:
     return out
 
 
+# 组名 -> prompt 里的中文标签 (**顺序 = prompt 里的顺序**)。为什么单列:
+#   ① 组清单从 WHITELIST (闭集派生) 现拼 —— 闭集加组/挪码, prompt 自动跟着变;
+#   ② **空组不渲染**: 某组在闭集里一个 code 都没有 (例如把 sub_rules_map.CTR_GROUP 改回
+#      "process" 之后, content_form 组消失) 就**整行不出现** —— 否则 prompt 里会留一行
+#      "content_form(): " 这种空清单, 既误导模型又难看出来。
+#   ③ 标签是给人/模型看的语义说明, 不是 enum 成员 (真正的成员是 WHITELIST[g])。
+GROUP_LABELS = (
+    ("bans", "bans(行为禁令)"),
+    ("topic_bans", "topic_bans(话题禁区, 含话题值 politics)"),
+    ("process", "process(发帖流程要求, 多只对发帖生效)"),
+    ("content_form", "content_form(内容形式限制: 帖子/媒体可以是什么形态)"),
+    ("notes", "notes(记录但不产判定)"),
+    ("gates", 'gates(门槛声明, 只登记"有门槛")'),
+)
+
+
+def group_lines() -> str:
+    """可选 code 的**组清单** (空组不渲染)。"""
+    out = []
+    for _g, _label in GROUP_LABELS:
+        _cs = WHITELIST.get(_g) or set()
+        if not _cs:
+            continue
+        out.append("%s: %s" % (_label, ", ".join(sorted(_cs))))
+    return chr(10).join(out)
+
+
 def code_content(sn: str, desc: str) -> str:
     """code 复核的完整提示词 (白名单/禁止 token 都从常量现拼 —— 改了常量, prompt 自动跟着变)。
 
     2026-09-18 任务A: **禁止 token 清单**也现拼自 sub_rules_map.NON_CODE_TOKENS ——
       prompt 里禁的与解析层分类的**同一张表**, 不会一边改了一边漏 (实测 37 条越界里
       25 条是组名/字段名, 就是 prompt 漏了这条硬约束)。
+    2026-09-18 任务C: 组清单从"五行分别 %s"收成**一个 %s** (group_lines) —— 空组自动不渲染。
     """
-    return PROMPT % (", ".join(sorted(WHITELIST["bans"])),
-                     ", ".join(sorted(WHITELIST["topic_bans"])),
-                     ", ".join(sorted(WHITELIST["process"])),
-                     ", ".join(sorted(WHITELIST["notes"])),
-                     ", ".join(sorted(WHITELIST["gates"])),
+    return PROMPT % (group_lines(),
                      ", ".join(sorted(M.NON_CODE_TOKENS)),
                      sn, desc[:1500])
 
@@ -513,14 +544,15 @@ def run_code_review(cfg: dict, a) -> int:
                     off_enum_kind[oek] += 1
                 print("      ↳ 闭集外 code 被拦(转提案池)[%s]: %r"
                       % (oek or "?", out.get("proposed_code")))
-            if code == "content_type_restricted":
-                # 2026-09-18 任务B: 证据门走**单一真源** sub_rules_map.ctr_evidence_ok
+            if code in M.EVIDENCE_GATES:
+                # 2026-09-18 任务B/C: 证据门走**单一真源** sub_rules_map.EVIDENCE_GATES
                 #   (09-14 撤码的教训: 45% 拿不出原文形式词)。这里拦下 != off_enum:
                 #   它是"证据不足", 不是"闭集外", 所以不并进 off_enum 计数。
-                if not M.ctr_evidence_ok(ev, sn):
+                #   任务C: 从"只判 ctr"改成**遍历门表** —— 新增受门 code 只改 sub_rules_map 一处。
+                if not M.evidence_ok(code, ev, sn):
                     out["proposed_code"] = out.get("proposed_code") or code
+                    print("      ↳ %s 证据不足被拦（原文拿不出该类的证据词）" % code)
                     code = ""
-                    print("      ↳ content_type_restricted 证据不足被拦（无具体约束词）")
             policy = (out.get("policy") or "unknown").strip()
             sanity_bad = False
             if re.match(r"^\s*(no\b|don'?t\b|never\b|not allowed)", sn, re.I) and policy in (

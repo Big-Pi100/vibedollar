@@ -60,26 +60,42 @@ ENFORCE = [(r"\bbann?ed\b|\bwill get you banned\b|\bpermanent ban", "ban"),
 # 与本模块 PHRASE_MAP 的关系: PHRASE_MAP 的 code 仍是 **det**(确定性猜测, 17+1 个取值),
 # det -> canonical 的映射表在 scripts/merge_sub_rules.py 的 **DET_CANONICAL**(唯一真源);
 # 本表是"canonical 能取哪些值"的真源, 两者由 tests/test_rules_leg.py 交叉守卫。
-CANONICAL_ENUM: dict[str, tuple[str, ...]] = {
+# ── content_type_restricted 的**组归属开关** (owner 2026-09-18 任务C; **一行翻转**) ──
+# 为什么**独立成组** (语义): `process` 是**发帖流程/格式**要求 —— 标题格式 / 必选 flair /
+#   必须发到置顶帖 / 需版主审批; 而 content_type_restricted 是**内容形式**限制 ——
+#   只允许静态图 / 禁视频 / 禁截图 / 禁相册 / 禁链接帖。两者都发生在"发帖"这一刻, 但回答的是
+#   两个不同问题: "帖子要**走什么流程**" vs "帖子可以是**什么形态**"。混在同一组里, 任何
+#   **按组渲染**的消费方都会把"流程要求"与"形式限制"读成同一类提示 (agent 侧语义不准)。
+#   历史: 2026-09-14 撤码(垃圾箱 618 条) → 2026-09-18 任务B 配证据门复立(当时归 process)
+#   → 2026-09-18 任务C owner 质疑"是否该独立", 实测语义不同 ⇒ 独立成 content_form。
+# **回退成本 = 一行**: 把本值改回 "process" ⇒ ctr 自动并回 process、content_form 组消失
+#   (doc §2.4 机器可读块 + 守卫 C10/C14 会同时红 —— 故意的: 形状变更必须全链同步)。
+CTR_GROUP: str = "content_form"
+# 闭集的**基表** (不含 ctr —— 它由上面的开关决定落哪一组)。**不要再手写第二份枚举**。
+_BASE_ENUM: dict[str, tuple[str, ...]] = {
     "bans": ("no_selfpromo", "no_links", "no_short_links", "no_low_effort", "no_reposts",
              "no_dm", "no_soliciting", "no_service_offers", "no_fundraising",
              "no_hate_speech", "no_harassment", "no_trolling", "no_personal_attacks",
-             "no_misinformation"),
+             "no_misinformation",
+             # 2026-09-18 任务C (owner 明确要求**立码**): AI 内容族 / 自动化族。
+             #   为什么落 **bans** (两族都是"禁止某类内容/行为"): 原文全是 "No AI content" /
+             #     "No bots" 这类**禁令**; 不是话题禁区(topic_bans 禁的是某**话题**)、不是
+             #     流程要求(process)、也不是内容形式限制(content_form 限的是**形态**)。
+             #   **一个概念一个码**: 各拼法全部走下面的 alias 表 (canon_code 归一),
+             #     不是每个拼法立一个码。
+             #   规模实测 (全量 sub_rule_llm 13,630 行 / 提案名 1,692 种):
+             #     AI 81 条/81 sub (11 种拼法) → 过证据门 78; 自动化 24 条/24 sub (8 种)→ 24。
+             #   证据门见下面 EVIDENCE_GATES (拿不出证据词 → **不落码**, 留 proposed)。
+             "no_ai_generated_content", "no_automated_engagement"),
     "topic_bans": ("no_nsfw", "no_piracy", "politics", "no_crime", "no_medical"),
     "process": ("title_format_required", "flair_required", "megathread_required",
-                "approval_required", "spoiler_tag_required", "comment_format_required",
-                # 2026-09-18 任务B (第二轮): **复立** content_type_restricted。
-                #   为什么是 process 组: 它约束的是"**帖子可以是什么形式**"(只允许静态图/
-                #   禁视频/禁截图), 与 title_format_required/flair_required 同属
-                #   "发帖时对帖子的要求"; 不是行为禁令(bans), 也不是话题禁区(topic_bans)。
-                #   为什么这轮能立(09-14 撤过): 09-14 一上线就成垃圾箱(618 条, 45% 拿不出
-                #   原文约束词); 现在有**证据门** ctr_evidence_ok() —— 证据里没有具体
-                #   内容形式词就**不许**落这个 code (llm_review 与 merge 两边同一支判据)。
-                #   规模实测: 8,424 条闭集复跑里 113 条提议它 = 唯一成规模的真新语义。
-                "content_type_restricted"),
+                "approval_required", "spoiler_tag_required", "comment_format_required"),
     "notes": ("be_civil", "sitewide", "moderator_discretion", "read_the_faq", "scope"),
     "gates": ("gate_account_age", "gate_karma"),
 }
+# 组装 (**单点**): 基表 + CTR_GROUP 开关 —— CODE_GROUP/canon_code/闭集全由它派生。
+CANONICAL_ENUM: dict[str, tuple[str, ...]] = {g: tuple(cs) for g, cs in _BASE_ENUM.items()}
+CANONICAL_ENUM[CTR_GROUP] = CANONICAL_ENUM.get(CTR_GROUP, ()) + ("content_type_restricted",)
 # 旧 code -> canonical。**只做纯改名**; 语义合并(3 合 1)只在 det 侧做 —— 见 DET_CANONICAL。
 #   behaviour_soft     -> be_civil   : 原文全是 Be civil/respectful/nice/Follow Reddiquette
 #   no_nsfw_content    -> no_nsfw    : 与社区属性 community_over18 方向相反, 名字短一点
@@ -137,14 +153,65 @@ CANONICAL_ALIASES: dict[str, str] = {
     "no_pii_sharing": "sitewide",
     "no_phi_sharing": "sitewide",
     "no_private_info": "sitewide",
-    # B. 仅**提案池收敛** (target 不在闭集内; canon_code 对它们仍返回空 = 仍被拦 + 计数):
-    #    值在 PROPOSAL_CANON 里显式登记, 守卫测试保证"alias 的 target 只有这两种身份"。
+    # ══ 2026-09-18 任务C: AI 内容族 / 自动化族 **立码** (owner 明确要求) ══════════════
+    # 背景: 上一轮(任务B)闭集里没有这两族的等价概念, 只把拼法收敛成提案名 (PROPOSAL_CANON),
+    #   规模够不到 §2.7 门槛 ⇒ 不立码。本轮 owner **拍板立码** (两族是真实语义, 不值得
+    #   等规模涨上来; 越过门槛的记录见 doc §2.7)。
+    # 纪律: **一个概念一个码** —— 下面每个成员都是同一概念的**拼法**, 全部 canon_code 归一到
+    #   唯一 canonical; 不是"每个拼法立一个码"。
+    # 收词依据 = 全量 sub_rule_llm 实测 (13,630 行里的 27 种相关拼法), 逐个交代:
+    #   A. AI 内容族 → **no_ai_generated_content**
+    #      · no_ai_content / no_ai_generated_content : 两个主拼法 (30 + 35 条)
+    #      · ai_generated / ai_generated_content / chatgpt_banned / no_chatgpt :
+    #        owner 点名的同义拼法 (本轮库里还没出现, 预防性登记 —— 下次模型自造时直接归一)
+    #      · no_llm_content / llm_content : LLM 是 AI 的同义词 (实测 1 条)
+    #      · no_ai_posts / no_ai_slop : 同一个禁令的另一种说法 (各 1 条)
+    #      · no_ai_art / no_ai_artwork / no_ai_generated_art / no_ai_images /
+    #        no_ai_generated_images : "AI 生成图像" 族 (7+1+1+1+2 条) —— 禁的是**来源**
+    #        (AI 生成), 不是**形态**(content_form), 所以归这一族而不是 content_form
+    #      · no_nonconsensual_ai_content : 非自愿 AI 内容 (1 条), 同为 AI 内容禁令
+    #      **故意不收** (语义不同, 留作普通提案):
+    #        no_ai_tech_support (禁"AI 技术求助**话题**") / no_crypto_nft_ai_promo (禁推广) /
+    #        ai_disclosure_required · ai_attribution_required · ai_art_advocacy_redirect
+    #        (是**披露/标注要求**或重定向, 不是禁令 —— 与 bans 组语义不符)
+    #   B. 自动化族 → **no_automated_engagement**
+    #      · no_bots (17 条, 主拼法) / no_automation / automated_engagement
+    #      · bot_accounts / no_bot_accounts / no_bot_posts
+    #      · no_bots_ai_ban_evasion / no_spambots / no_karma_bots / no_automated_appraisals
+    #      **故意不收**: no_automod_circumvention (规避 automod, 不是自动化参与) /
+    #        bot_support_redirect (重定向) / no_save_bots (语义不明) / flair_auto_assigned
+    #        (flair 自动分配, 不是参与行为)
     "no_ai_content": "no_ai_generated_content",
+    "ai_generated": "no_ai_generated_content",
+    "ai_generated_content": "no_ai_generated_content",
+    "chatgpt_banned": "no_ai_generated_content",
+    "no_chatgpt": "no_ai_generated_content",
+    "no_llm_content": "no_ai_generated_content",
+    "llm_content": "no_ai_generated_content",
+    "no_ai_posts": "no_ai_generated_content",
+    "no_ai_slop": "no_ai_generated_content",
+    "no_ai_art": "no_ai_generated_content",
+    "no_ai_artwork": "no_ai_generated_content",
+    "no_ai_generated_art": "no_ai_generated_content",
+    "no_ai_images": "no_ai_generated_content",
+    "no_ai_generated_images": "no_ai_generated_content",
+    "no_nonconsensual_ai_content": "no_ai_generated_content",
     "no_bots": "no_automated_engagement",
+    "no_automation": "no_automated_engagement",
+    "automated_engagement": "no_automated_engagement",
+    "bot_accounts": "no_automated_engagement",
+    "no_bot_accounts": "no_automated_engagement",
+    "no_bot_posts": "no_automated_engagement",
+    "no_bots_ai_ban_evasion": "no_automated_engagement",
+    "no_spambots": "no_automated_engagement",
+    "no_karma_bots": "no_automated_engagement",
+    "no_automated_appraisals": "no_automated_engagement",
 }
-# 只做**提案池收敛**、不落 code 的规范提案名 (不在闭集内)。两个名字是"暂不立码"的提案桶,
-#   不是 canonical code; 消费者不会看到它们 (只出现在 structured.proposed)。
-PROPOSAL_CANON = frozenset({"no_ai_generated_content", "no_automated_engagement"})
+# **提案池专有**的规范名 (不在闭集内, 只做提案收敛)。2026-09-18 任务C 起**为空** ——
+#   原先登记的两个提案桶 (no_ai_generated_content / no_automated_engagement) 已由 owner
+#   批准**立码**, 所以它们不再是"只收敛不落码"的名字。常量保留: 守卫 C11c 用它区分
+#   "alias 的 target 只有两种身份 (闭集 code / 提案名)", 空集 = 全部 identity 都是 code。
+PROPOSAL_CANON: frozenset[str] = frozenset()
 # ── 立新码门槛 (2026-09-18 任务B; 机器可读块 doc §2.7) ──────────────────────
 # 只有**同时**满足下面三条才立新 canonical code:
 #   ① 闭集里**没有等价概念** (能 alias 进现有 code 的都不算新概念);
@@ -173,7 +240,9 @@ NEW_CODE_MIN_SUBS = 20
 #   · 其余字段字面量 (banned/conditional/allowed/applies_to 的 post|comment|both/
 #     confidence 的 high|medium|low) —— 同一族的预防性登记, 让 prompt 的禁止清单覆盖全。
 NON_CODE_TOKENS = frozenset({
-    "bans", "topic_bans", "process", "notes", "gates", "by", "group", "code",
+    # 组名 (2026-09-18 任务C: + content_form —— 新组名必须登记, 否则模型会把组名当 code 返回,
+    #   而解析层会把它误分类成 invented 而不是 group; 守卫 C8 保证本表与闭集**互斥**)。
+    "bans", "topic_bans", "process", "content_form", "notes", "gates", "by", "group", "code",
     "unknown", "unspecified", "none", "null", "n/a", "reddit_wide",
     "applies_to", "enforcement", "policy", "evidence", "confidence",
     "proposed_code", "proposed", "short_name", "description",
@@ -231,20 +300,66 @@ def out_of_enum_kind(code: str) -> str:
     return "group" if c in NON_CODE_TOKENS else "invented"
 
 
-# ── content_type_restricted 的**证据门** (2026-09-14 撤码的教训; 2026-09-18 任务B 复立) ──
-# 为什么必须有: 09-14 它一上线就是全库第一高频 (618 条), 其中 45% 拿不出原文里的具体
-#   内容形式词 → 一个近半数站不住的 code 比没有更糟。现在只认证据里真有形式词的:
-#   静态图/图/照片/视频/gif/截图/相册/合集/链接帖/文本帖/media。
-# **单一真源**: llm_review_sub_rules.py (复核时拦) 与 merge_sub_rules.py (提案升格时拦)
-#   都调这一支 —— 两边各写一份迟早分叉。
+# ── **证据门** (2026-09-18 任务B 立 ctr / 任务C 立 AI·自动化两族; **单一真源**) ──
+# 为什么必须有 (09-14 的教训): content_type_restricted 一上线就是全库第一高频 (618 条),
+#   其中 45% 拿不出原文里的具体内容形式词 → 一个近半数站不住的 code 比没有更糟。
+# **单一真源**: scripts/llm_review_sub_rules.py (复核时拦) 与 scripts/merge_sub_rules.py
+#   (提案升格时拦) 都调本文件 —— 两边各写一份迟早分叉。**拿不出证据词 ⇒ 不落码, 留 proposed**。
+# 口径 (owner 2026-09-18 任务C 点名): AI 族要 ai/chatgpt/llm/generated/machine…;
+#   自动化族要 bot/automated/script/automation…; 证据 = LLM 的 evidence + 规则标题原文。
 CTR_EVIDENCE_RE = re.compile(
     r"\b(only|static|image|images|photo|photos|video|videos|gif|gifs|screenshot|screenshots|"
     r"album|compilation|link posts?|text posts?|media)\b", re.I)
+# AI 内容族的证据词。为什么是这些 (实测 81 条提案里 78 条命中, 3 条确实拿不出证据):
+#   · 英文主干: ai / a.i. / artificial intelligence / chatgpt / gpt / llm / openai /
+#     generative / midjourney / stable diffusion / dall-e —— 都是"AI"本身的名字;
+#   · machine[- ]generated / generated: owner 点名的证据词 (generated 单用会宽一点, 但本门
+#     只在**提案名已经是 AI 族**时才生效 —— 不是独立判决, 是"提案有没有原文支撑");
+#   · large language model: 实测 r/NewToReddit 的原文写全称没缩写 → 不收会把真案例误拦;
+#   · ia: 西/葡/法语的 "AI" (实测 r/ConselhosLegais "Inteligência Artificial" 与
+#     r/AskMeuf "générées par IA" 两例) —— 边界锚定到整词, 不会命中 media/India 之类子串。
+_AI_WORDS = (r"ai|a\.i\.|ia|artificial intelligence|large language models?|chatgpt|gpt|llm|"
+             r"openai|machine[- ]generated|generated|generative|midjourney|stable diffusion|"
+             r"dall[- ]?e")
+AI_EVIDENCE_RE = re.compile(r"(?<![a-z0-9])(" + _AI_WORDS + r")(?![a-z0-9])", re.I)
+# 自动化族的证据词。为什么含复合词 (botposting / spambots / karmabots):
+#   实测 r/196 "Real botposting hours." 与 r/starterpacks "Spambots will be banned on sight."
+#   都是**真**禁令, 只是词形不被 \bbot\b 命中 —— 这是正则不够宽, 不是语义不足, 所以补上;
+#   仍不放开到"含 bot 子串就算"(bottom/bottle 会误命中)。
+_AUTO_WORDS = (r"bot|bots|spambots?|karmabots?|botposting|automated|automation|automod|"
+               r"robot|robots|script|scripts|scripted")
+AUTOMATION_EVIDENCE_RE = re.compile(r"(?<![a-z0-9])(" + _AUTO_WORDS + r")(?![a-z0-9])", re.I)
 
 
 def ctr_evidence_ok(evidence: str, short_name: str = "") -> bool:
     """content_type_restricted 的落码闸门: 证据(或标题原文)里必须有**具体内容形式词**。"""
     return bool(CTR_EVIDENCE_RE.search((evidence or "") + " " + (short_name or "")))
+
+
+def ai_evidence_ok(evidence: str, short_name: str = "") -> bool:
+    """no_ai_generated_content 的落码闸门: 证据(或标题原文)里必须有 **AI 类词**。"""
+    return bool(AI_EVIDENCE_RE.search((evidence or "") + " " + (short_name or "")))
+
+
+def automation_evidence_ok(evidence: str, short_name: str = "") -> bool:
+    """no_automated_engagement 的落码闸门: 证据(或标题原文)里必须有 **bot/自动化类词**。"""
+    return bool(AUTOMATION_EVIDENCE_RE.search((evidence or "") + " " + (short_name or "")))
+
+
+# 门表 (**唯一真源**): code -> 判据函数。**没有登记的 code = 无门** (恒真)。
+#   为什么用表而不是散落的 if: ① merge 与 llm_review 都遍历它, 新增受门 code 只改一处;
+#   ② 守卫能穷举"受门 code ⊆ 闭集" 且 each 判据函数真跑正/reverse。
+EVIDENCE_GATES: dict = {
+    "content_type_restricted": ctr_evidence_ok,
+    "no_ai_generated_content": ai_evidence_ok,
+    "no_automated_engagement": automation_evidence_ok,
+}
+
+
+def evidence_ok(code: str, evidence: str, short_name: str = "") -> bool:
+    """受门 code 的证据闸门总入口 (**单一真源**); 未登记的 code 视为无门 = True。"""
+    fn = EVIDENCE_GATES.get(code or "")
+    return True if fn is None else bool(fn(evidence, short_name))
 
 
 def _norm(s: str) -> str:

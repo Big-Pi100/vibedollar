@@ -487,10 +487,11 @@ check("C9 prompt 的禁止清单**现拼自** NON_CODE_TOKENS + 有无法映射�
 check("C9b prompt 里旧名不再作为**可选 code** (改码表回归守卫)",
       "behaviour_soft（全站性质选 reddit_wide）" not in _LLM_SRC
       and "be_civil（全站性质选 sitewide）" in _LLM_SRC)
-check("C10 content_type_restricted 复立: 在闭集 process 组 + 证据门两边同一支",
-      "content_type_restricted" in _RM.CANONICAL_ENUM["process"]
-      and _RM.CODE_GROUP["content_type_restricted"] == "process"
-      and "M.ctr_evidence_ok" in _LLM_SRC and "RM.ctr_evidence_ok" in MG)
+check("C10 content_type_restricted: 组归属由 CTR_GROUP 单点决定 + 证据门两边同一支",
+      "content_type_restricted" in _RM.CANONICAL_ENUM[_RM.CTR_GROUP]
+      and _RM.CODE_GROUP["content_type_restricted"] == _RM.CTR_GROUP
+      and "M.EVIDENCE_GATES" in _LLM_SRC and "M.evidence_ok" in _LLM_SRC
+      and "RM.evidence_ok" in MG)
 _SW: dict = {}
 _STW, _ = _MRG.build_structured(
     [{"short_name": "Widgets", "description": "rule about widgets"}], "", "",
@@ -507,19 +508,21 @@ _STC2, _ = _MRG.build_structured(
     {"Only static images allowed": ("", "post", "unknown", "unknown",
                                     "Only static images allowed",
                                     "content_type_restricted", "high")}, _SC2)
-check("C10c ★动态: 证据够 -> 提案升格成 process.code=content_type_restricted (不重跑 LLM)",
-      [b["code"] for b in _STC2["process"]] == ["content_type_restricted"]
+check("C10c ★动态: 证据够 -> 提案升格成 content_form.code=content_type_restricted (不重跑 LLM)",
+      [b["code"] for b in _STC2["content_form"]] == ["content_type_restricted"]
+      and _STC2["process"] == []
       and _SC2.get("proposal_promoted") == 1 and _STC2["proposed"] == [],
-      "process=%s stats=%s" % (_STC2["process"], _SC2))
+      "content_form=%s stats=%s" % (_STC2["content_form"], _SC2))
 _SD2: dict = {}
 _STD2, _ = _MRG.build_structured(
     [{"short_name": "Be Nice", "description": "be civil"}], "", "",
     {"Be Nice": ("", "post", "unknown", "unknown", "be nice to everyone",
                  "content_type_restricted", "low")}, _SD2)
-check("C10d ★逆测证据门: 拿不出形式词 -> **不升格** (转计数, 09-14 垃圾箱的根因)",
+check("C10d ★逆测证据门: 拿不出形式词 -> **不落码**, 但**留在 proposed** (任务C owner 明令)",
       _SD2.get("proposal_promoted", 0) == 0
       and _SD2.get("proposal_evidence_blocked") == 1
-      and "content_type_restricted" not in _STD2["proposed"],
+      and _STD2["content_form"] == [] and _STD2["process"] == []
+      and _STD2["proposed"] == ["content_type_restricted"],
       "stats=%s proposed=%s" % (_SD2, _STD2["proposed"]))
 
 
@@ -531,20 +534,30 @@ def _conv(prop):
     return _st["proposed"], _S
 
 
-_c1, _ = _conv("no_ai_content")
-_c2, _ = _conv("no_ai_generated_content")
-_c3, _ = _conv("no_bots")
-_c4, _ = _conv("no_automated_engagement")
-check("C11 提案名收敛: AI 族 -> 同一个规范名; 自动化族 -> 同一个规范名",
-      _c1 == _c2 == ["no_ai_generated_content"]
-      and _c3 == _c4 == ["no_automated_engagement"],
-      "ai=%s/%s bots=%s/%s" % (_c1, _c2, _c3, _c4))
-check("C11b AI/自动化两族**没有**立码 (canon_code 仍空 = 仍被拦) + 只做提案池收敛",
-      not _RM.canon_code("no_ai_generated_content")
-      and not _RM.canon_code("no_automated_engagement")
+_c1, _s1 = _conv("no_ai_content")
+_c2, _s2 = _conv("no_ai_generated_content")
+_c3, _s3 = _conv("no_bots")
+_c4, _s4 = _conv("no_automated_engagement")
+
+
+def _S_blocked() -> int:
+    """4 次 _conv 里"受门码证据不足 -> 不落码、留 proposed"的次数 (任务C 新口径)。"""
+    return sum(_s.get("proposal_evidence_blocked", 0) for _s in (_s1, _s2, _s3, _s4))
+check("C11 ★任务C: 两族的每个拼法 canon_code 到**同一个** code (证据不足则留池 + 计数)",
+      _RM.canon_code("no_ai_content") == _RM.canon_code("no_ai_generated_content")
+      == "no_ai_generated_content"
+      and _RM.canon_code("no_bots") == _RM.canon_code("no_automated_engagement")
+      == "no_automated_engagement"
+      and _c1 == _c2 == ["no_ai_generated_content"]
+      and _c3 == _c4 == ["no_automated_engagement"]
+      and _S_blocked() == 4,
+      "ai=%s/%s bots=%s/%s blocked=%s" % (_c1, _c2, _c3, _c4, _S_blocked()))
+check("C11b 两族**已立码** (bans 组) + PROPOSAL_CANON 因此清空 (没有只收敛不落码的名字)",
+      _RM.CODE_GROUP["no_ai_generated_content"] == "bans"
+      and _RM.CODE_GROUP["no_automated_engagement"] == "bans"
       and _RM.canon_proposal("no_ai_content") == "no_ai_generated_content"
       and _RM.canon_proposal("no_bots") == "no_automated_engagement"
-      and _RM.PROPOSAL_CANON == frozenset({"no_ai_generated_content", "no_automated_engagement"}))
+      and _RM.PROPOSAL_CANON == frozenset())
 check("C11c 文档 proposal_canon == 代码常量; alias 目标只有两种身份 (闭集 code / 提案名)",
       CB.get("proposal_canon") == sorted(_RM.PROPOSAL_CANON)
       and all(t in _RM.CANONICAL_CODES or t in _RM.PROPOSAL_CANON
@@ -563,10 +576,15 @@ def _thr_block(doc):
 
 
 TH = _thr_block(DOCS)
-check("C12 立码门槛机器可读块 == 代码常量 + 本轮只立 content_type_restricted",
+check("C12 立码门槛块 == 代码常量 + 三码 (ctr + 两族) + **owner 越过门槛的记录**在块里",
       TH.get("min_hits") == _RM.NEW_CODE_MIN_HITS
       and TH.get("min_subs") == _RM.NEW_CODE_MIN_SUBS
-      and TH.get("new_codes_this_round") == ["content_type_restricted"],
+      and TH.get("new_codes_this_round") == [
+          "content_type_restricted", "no_ai_generated_content", "no_automated_engagement"]
+      and set((TH.get("owner_override") or {}).get("codes") or [])
+      == {"no_ai_generated_content", "no_automated_engagement"}
+      and (TH.get("owner_override") or {}).get("reason")
+      and (TH.get("owner_override") or {}).get("measured_after_evidence_gate"),
       "doc=%s" % (TH,))
 check("C12b new_code_threshold_ok 边界 (可判伪): 50/20 过; 49 或 19 或 39/39 不过",
       _RM.new_code_threshold_ok(50, 20) and not _RM.new_code_threshold_ok(49, 20)
@@ -579,6 +597,102 @@ check("C13 merge 新增 --proposed (提案池收敛的**脚本自有入口**) + 
 check("C13b merge 新增 --subs-file (任务A 复跑后的**定向重跑**入口 + 逐键比对跳过无变化)",
       '"--subs-file"' in MG and "_load_subs_file" in MG and "only_subs_file" in MG
       and "_new == _oldc" in MG and "merged_at" in MG)
+
+print("== C14-C18. 任务C: ctr 独立成组 (content_form) + AI/自动化两族立码 + 证据门 ==")
+# 背景 (owner 2026-09-18 任务C): ① 两族立码 (bans; 各拼法只做 alias, **一个概念一个码**);
+#   ② ctr 从 process 独立成 content_form (组归属收敛到 sub_rules_map.CTR_GROUP **一行开关**);
+#   ③ 证据门从"只判 ctr"扩成**门表** (AI/自动化各一条), 拿不出证据词 -> 不落码、留 proposed。
+_RM_SRC = _read(os.path.join(_ROOT, "vibedollar_v2", "pipeline", "sub_rules_map.py"))
+check("C14 ★形状变更全链同步: content_form 在 STRUCTURED_KEYS + 文档机器可读块 + 闭集组",
+      "content_form" in STRUCTURED_KEYS and "content_form" in SHAPE["structured"]
+      and "content_form" in _RM.CANONICAL_ENUM
+      and set(_RM.CANONICAL_ENUM["content_form"]) == {"content_type_restricted"}
+      and "content_type_restricted" not in _RM.CANONICAL_ENUM["process"]
+      and "content_type_restricted" not in _RM.CANONICAL_ENUM["bans"],
+      "keys=%s enum=%s" % (STRUCTURED_KEYS, list(_RM.CANONICAL_ENUM)))
+check("C14b ★组归属 = 一行开关 CTR_GROUP: 基表里没有 ctr, 组装式只有一处",
+      isinstance(_RM.CTR_GROUP, str) and _RM.CTR_GROUP in ("content_form", "process")
+      and all("content_type_restricted" not in cs for cs in _RM._BASE_ENUM.values())
+      and 'CANONICAL_ENUM[CTR_GROUP] = CANONICAL_ENUM.get(CTR_GROUP, ()) + '
+      '("content_type_restricted",)' in _RM_SRC
+      and set(_RM.CODE_GROUP) == _RM.CANONICAL_CODES,
+      "CTR_GROUP=%r base=%s" % (_RM.CTR_GROUP, list(_RM._BASE_ENUM)))
+import scripts.llm_review_sub_rules as _LR  # noqa: E402  (prompt 的组清单现拼自 WHITELIST)
+_gl = _LR.group_lines()
+_gl_rows = [ln for ln in _gl.splitlines() if ln.startswith("content_form(")]
+_wl_keep = _LR.WHITELIST.get("content_form")
+try:
+    _LR.WHITELIST["content_form"] = set()     # 模拟"组被开关挪走" = 空组
+    _gl_empty = _LR.group_lines()
+finally:
+    _LR.WHITELIST["content_form"] = _wl_keep
+check("C14c ★空组不渲染: 有码 -> 恰一行; 置空 -> 整行消失 (不留 content_form(): 空清单)",
+      len(_gl_rows) == 1 and "content_type_restricted" in _gl_rows[0]
+      and "content_form(" not in _gl_empty
+      and len(_gl_empty.splitlines()) == len(_gl.splitlines()) - 1,
+      "row=%s" % (_gl_rows,))
+check("C14d 未被分派的组名不得是真 code (content_form 进 NON_CODE_TOKENS, 与闭集互斥)",
+      "content_form" in _RM.NON_CODE_TOKENS
+      and not (_RM.NON_CODE_TOKENS & _RM.CANONICAL_CODES))
+_AI_ALIAS = [a for a, t in _RM.CANONICAL_ALIASES.items() if t == "no_ai_generated_content"]
+_AUTO_ALIAS = [a for a, t in _RM.CANONICAL_ALIASES.items() if t == "no_automated_engagement"]
+check("C15 ★两族立码: 每个拼法 canon_code 到**同一个** canonical (不是每个拼法一个码)",
+      len(_AI_ALIAS) >= 10 and len(_AUTO_ALIAS) >= 6
+      and {_RM.canon_code(a) for a in _AI_ALIAS} == {"no_ai_generated_content"}
+      and {_RM.canon_code(a) for a in _AUTO_ALIAS} == {"no_automated_engagement"}
+      and _RM.CODE_GROUP["no_ai_generated_content"] == "bans"
+      and _RM.CODE_GROUP["no_automated_engagement"] == "bans",
+      "ai=%d auto=%d" % (len(_AI_ALIAS), len(_AUTO_ALIAS)))
+check("C15b ★证据门 (正/逆都真跑): AI 要 ai/chatgpt/llm/generated/machine…; 自动化要 bot/automated/script…",
+      _RM.ai_evidence_ok("No AI/ChatGPT responses.", "No AI")
+      and _RM.ai_evidence_ok("", "Please avoid using Large Language Models here")
+      and _RM.ai_evidence_ok("proibido compartilhar IA", "")
+      and _RM.ai_evidence_ok("text generated by machines", "")
+      and not _RM.ai_evidence_ok("Content must be in English", "Content Guidelines")
+      and _RM.automation_evidence_ok("Spambots will be banned on sight.", "")
+      and _RM.automation_evidence_ok("No mercy for machines.", "Real botposting hours.")
+      and _RM.automation_evidence_ok("no automated tools", "")
+      and not _RM.automation_evidence_ok("Be nice to each other", "Be Civil")
+      and _RM.evidence_ok("no_selfpromo", "whatever")   # 未登记 = 无门 (恒真)
+      and set(_RM.EVIDENCE_GATES) == {"content_type_restricted",
+                                      "no_ai_generated_content",
+                                      "no_automated_engagement"}
+      and set(_RM.EVIDENCE_GATES) <= _RM.CANONICAL_CODES,
+      "gates=%s" % sorted(_RM.EVIDENCE_GATES))
+_SB: dict = {}
+_STB, _ = _MRG.build_structured(
+    [{"short_name": "Content Guidelines", "description": "content must be in english"}], "", "",
+    {"Content Guidelines": ("", "post", "unknown", "unknown", "Content must be in English",
+                            "no_ai_content", "high")}, _SB)
+check("C15c ★真跑: AI 族拿不出证据词 -> 不落码 + **留 proposed** (owner 明令)",
+      [b["code"] for b in _STB["bans"]] == []
+      and _STB["proposed"] == ["no_ai_generated_content"]
+      and _SB.get("proposal_evidence_blocked") == 1,
+      "bans=%s proposed=%s stats=%s" % ([b["code"] for b in _STB["bans"]],
+                                       _STB["proposed"], _SB))
+_SG: dict = {}
+_raised = False
+_cg_keep = dict(_RM.CODE_GROUP)
+try:
+    _RM.CODE_GROUP["no_selfpromo"] = "__weird_group__"
+    try:
+        _MRG.build_structured([{"short_name": "No Spam", "description": "no spam"}], "", "", {}, _SG)
+    except AssertionError:
+        _raised = True
+finally:
+    _RM.CODE_GROUP.clear()
+    _RM.CODE_GROUP.update(_cg_keep)
+check("C16 ★逆测 fail-closed: 未登记的分组 -> 抛 AssertionError (旧行为是静默塞进 notes)",
+      _raised, "raised=%s" % _raised)
+check("C17 merge 分派 content_form + structured 字面量 + 文档 §2.1 同步",
+      'st = {k: [] for k in ("bans", "topic_bans", "process", "content_form")}' in MG
+      and '"content_form": st["content_form"]' in MG
+      and 'elif grp == "content_form"' in MG
+      and "content_form" in SHAPE["structured"] and "content_form" in DOCS)
+check("C18 别名表无悬空 target: 每个 alias 都 canon_code 到闭集内的同一个值",
+      all(_RM.canon_code(a) == t for a, t in _RM.CANONICAL_ALIASES.items())
+      and all(t in _RM.CANONICAL_CODES for t in _RM.CANONICAL_ALIASES.values())
+      and not _RM.PROPOSAL_CANON)
 
 print("== D4-D7. 动态: 真跑 merge_sub_rules.build_structured() (假行) ==")
 # 为什么是"真跑": 直接调**生产同一支函数**(不是测试里再抄一份逻辑) —— 抄一份只会测到抄的那份。

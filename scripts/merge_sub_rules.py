@@ -48,6 +48,17 @@ v1.4（2026-09-18 任务A，owner 选**方案②**）—— scope.text **必须�
   · ⚠️ 连带影响: 接力阶段6 每循环跑的 **--only-new 不再落 scope**（它同样走这道闸门）。
     新 sub 的 scope 要等一次 --scope-review + --scope 才补上 —— 这是"没复核就不落"的必然
     代价，不是回归；巡检的 scope_dirty / 未复核计数就是为了让这件事**看得见**。
+v1.6（2026-09-18 任务C）—— AI 内容族 / 自动化族**立码** + ctr **独立成组**:
+  · 闭集新增两个 canonical code: `no_ai_generated_content` / `no_automated_engagement`（bans 组;
+    各拼法全走 alias，`PROPOSAL_CANON` 因此清空）。落库仍走本脚本的**提案升格**（④），
+    **不调 LLM** —— 提案早已在 sub_rule_llm 里。
+  · 证据门从"只判 ctr"改成**遍历** `sub_rules_map.EVIDENCE_GATES`（受门三码）;
+    拿不出证据词 ⇒ **不落码、留在 structured.proposed**（旧行为是只计数并从池里丢掉）。
+  · 新增 structured 键 **`content_form`**: ctr 从 process 迁出（组归属由
+    `sub_rules_map.CTR_GROUP` **单点**决定，改回 "process" 即回退）。**形状变更全链同步**:
+    STRUCTURED_KEYS + doc §2.0/§2.1/§2.4 + 守卫 S6c/C10/C14。
+  · 分组分派改成 **fail-closed**: 出现本函数不认的组 → 抛 AssertionError（旧行为是静默塞
+    进 notes，会把"流程/形式限制"降级成"不产判定"）。
 v1.5（2026-09-18 任务B，第二轮）—— 提案池收敛 + 提案升格 + 新增 --proposed:
   · 闭集新增 `content_type_restricted`（process 组）+ 一批 alias（无等价概念的 AI/自动化
     只收敛**提案名**，不立码）。
@@ -75,8 +86,11 @@ from vibedollar_v2.pipeline import sub_rules as SR       # noqa: E402
 #   实测 95,217 行 100% 有 structured: 它是本脚本写进 rules_json 的**嵌套对象**,
 #   **不是**顶层键 (冻结文档 §2 的旧示例画在顶层, 已在 §2.0 更正)。
 #   守卫: tests/test_rules_leg.py 把本常量 <-> 文档机器可读块 双方比对。
-STRUCTURED_KEYS = ("bans", "topic_bans", "scope", "process", "gates", "gates_stated",
-                   "notes", "by", "disagreements", "unmapped", "proposed", "merged_at")
+# 2026-09-18 任务C: + content_form (ctr 从 process 独立出来的组, 见 sub_rules_map.CTR_GROUP)。
+#   ⚠️ 形状变更必须全链同步: 本常量 + doc §2.0/§2.1 机器可读块 + §2.4 闭集块 + 守卫 S6c。
+STRUCTURED_KEYS = ("bans", "topic_bans", "scope", "process", "content_form", "gates",
+                   "gates_stated", "notes", "by", "disagreements", "unmapped", "proposed",
+                   "merged_at")
 # 结构待补判据 (单一真源): 抓取腿刚写的新行没有 structured 键 -> 只增量处理这些。
 #   为何不全量跑: 全表 15.8 万行逐行 UPDATE = 每循环十几分钟白烧;
 #   而 "raw 变了 structured 没变" 在**只补 pending** 的前提下不可能发生
@@ -199,9 +213,12 @@ def resolve_rule(sn: str, desc: str, row) -> dict:
     raw_prop = (row[5] if row and len(row) > 5 else "") or ""
     prop_canon = RM.canon_proposal(raw_prop)      # 同义提案名收敛 (如 no_ai_content)
     prop_code = RM.canon_code(prop_canon)         # 非空 = 这条提案已经是闭集内的 code
-    if prop_code == "content_type_restricted" and not RM.ctr_evidence_ok(
-            (row[4] if row else "") or "", sn):
-        prop_code = ""                            # 证据门: 拿不出形式词就不升格
+    # 证据门 (**单一真源** sub_rules_map.EVIDENCE_GATES/evidence_ok):
+    #   受门 code = content_type_restricted / no_ai_generated_content / no_automated_engagement。
+    #   2026-09-18 任务C: 从"只判 ctr"改成**遍历门表** —— 新增受门 code 只改 sub_rules_map 一处。
+    #   拿不出证据词 → prop_code 置空 = **不升格** (提案照旧留在 proposed, 见下面的落池分支)。
+    if prop_code and not RM.evidence_ok(prop_code, (row[4] if row else "") or "", sn):
+        prop_code = ""
     promoted = False
     if llm_code:
         code, via_llm = llm_code, True
@@ -251,7 +268,7 @@ def build_structured(raw: list, cat_submit: str, cat_desc: str, llm_lookup: dict
     def _bump(k: str, n: int = 1) -> None:
         S[k] = S.get(k, 0) + n
 
-    st = {k: [] for k in ("bans", "topic_bans", "process")}
+    st = {k: [] for k in ("bans", "topic_bans", "process", "content_form")}
     notes, proposed, by, disagreements, unmapped = [], [], {}, [], []
     # 2026-09-15 (P4-③): gates_stated = 「归档说有门槛但**没给数值**」的键。
     #   原先直接往 gates 里写**字面量字符串 "stated"** → schema 里 gates.* 应是 int|null,
@@ -290,6 +307,18 @@ def build_structured(raw: list, cat_submit: str, cat_desc: str, llm_lookup: dict
             S.setdefault("det_unregistered_kinds", Counter())[detcode] += 1
             unmapped.append({"short_name": sn, "det": detcode})
             continue
+        # ── 提案池记账 · 受门码被证据门拦下 (**必须在下面的 if not code: continue 之前**) ──
+        # 2026-09-18 任务C (owner 明令"拿不出证据词 **不落码、留 proposed**"):
+        #   受门三码 (content_type_restricted / no_ai_generated_content /
+        #   no_automated_engagement) 的提案按定义**没有别的 code** (llm_code 与 det 都空) ——
+        #   若把这条记账留在下面那条 prop 分支里, 它会先被 if not code: continue 吞掉,
+        #   于是"某 sub 想要 ctr/AI 码但原文拿不出证据词"在池里**永远看不见**, 只剩一个总数。
+        #   提到这里 = 逐 sub 可见, 且与 proposal_evidence_blocked 计数一一对应 (反查见 doc §2.9)。
+        prop = _rr["prop_canon"]
+        _prop_gated_blocked = bool(prop) and not _rr["prop_code"] and prop in RM.CANONICAL_CODES
+        if _prop_gated_blocked:
+            _bump("proposal_evidence_blocked")
+            proposed.append(prop)
         # ── ③ 选码: LLM(已是 canonical) 优先, 否则 det 映射 ──
         if not code:
             # 既没有 LLM code、det 也落不了: **保持旧行为**（不写进 unmapped —— 这批是
@@ -309,14 +338,10 @@ def build_structured(raw: list, cat_submit: str, cat_desc: str, llm_lookup: dict
         #   而"已经是闭集内 code 的提案"(如 content_type_restricted) 也混在提案池里,
         #   让"闭集外残留"永远反查不干净。现在: canon_proposal 收敛拼法; prop_code 非空
         #   = 它已经是 code → 不进提案池 (还进池就说明没落成 code)。
-        prop = _rr["prop_canon"]
         if prop and _rr["prop_code"]:
             _bump("proposal_promoted" if _rr["promoted"] else "proposal_absorbed")
-        elif prop and prop in RM.CANONICAL_CODES:
-            # 闭集内的 code 但**证据门没过** (目前只有 content_type_restricted): 它是
-            #   "code 被证据挡下", 不是"新提案" —— 混进池里会让"闭集外残留"永远反查不干净。
-            _bump("proposal_evidence_blocked")
-        elif prop:
+        elif prop and not _prop_gated_blocked:
+            # 闭集**外**的新提案 → 进池 (受门码证据不足的那一类已在上面的提前记账里落池, 不重复)。
             proposed.append(prop)
         if c_det and llm_code and c_det != llm_code:
             disagreements.append({"short_name": sn, "det": c_det, "llm": llm_code})
@@ -354,6 +379,10 @@ def build_structured(raw: list, cat_submit: str, cat_desc: str, llm_lookup: dict
             st["topic_bans"].append(item)
         elif grp == "process":
             st["process"].append(item)
+        elif grp == "content_form":
+            # 2026-09-18 任务C: ctr 的独立组 (组归属由 sub_rules_map.CTR_GROUP 单点决定 ——
+            #   这里**不写死 code 名单**, 只按 RM.CODE_GROUP 分派; 未知组 fail-closed 走 notes)。
+            st["content_form"].append(item)
         elif grp == "gates":
             # 2026-09-15 (P4-③): 只登记「有这个门槛」, **不写字符串占位**
             # 注意: gates_stated 收的是 **code**(gate_karma), 不是字段名(min_karma) ——
@@ -365,8 +394,16 @@ def build_structured(raw: list, cat_submit: str, cat_desc: str, llm_lookup: dict
                 gates_stated.append(code)
             item["policy"] = policy
             st["bans"].append(item)
-        else:
+        elif grp == "notes":
             notes.append(code)
+        else:
+            # ★fail-closed (2026-09-18 任务C): 分派**不认**这个组 = 形状漂移 (有人加了组却没
+            #   同步本函数 / STRUCTURED_KEYS / doc §2.4/§2.1)。旧行为是静默塞进 notes ——
+            #   那会让"流程要求/形式限制"被当成"记录但不产判定", 消费方静默少一类约束。
+            #   这里直接炸: 落库停住, 漂移立刻可见 (接力腿会红, 而不是悄悄写脏数据)。
+            raise AssertionError(
+                "structured 未登记的分组 %r (code=%r) —— 加组必须同步: build_structured 分派 + "
+                "STRUCTURED_KEYS + doc §2.0/§2.1/§2.4 + tests/test_rules_leg.py" % (grp, code))
         code_subs[code] += 1
     # ── 数值门槛：**三源合并 + 冲突取严**（2026-09-14 实测结论）──
     # 为什么必须三源：r/fashionreps 的 "account MUST be over 30 days" **只在 submit_text
@@ -427,7 +464,8 @@ def build_structured(raw: list, cat_submit: str, cat_desc: str, llm_lookup: dict
     st["bans"] = list(_dedup.values())
     structured = {"bans": st["bans"], "topic_bans": st["topic_bans"],
                   "scope": {"text": scope_text} if scope_text else None,
-                  "process": st["process"], "gates": gates,
+                  "process": st["process"], "content_form": st["content_form"],
+                  "gates": gates,
                   "gates_stated": sorted(gates_stated),   # P4-③: 「有门槛无数值」
                   "notes": notes,
                   "by": by, "disagreements": disagreements[:20],
@@ -616,7 +654,8 @@ def main() -> int:
               % stats.get("proposal_promoted", 0))
         print("  提案已是 code 未重复进池 %d (llm/det 已给出 code)"
               % stats.get("proposal_absorbed", 0))
-        print("  提案证据门拦下(不进池) %d (content_type_restricted 拿不出形式词)"
+        print("  提案证据门拦下(不落码, **留 proposed**) %d (受门三码: ctr / AI / 自动化;"
+              " 拿不出证据词; 单一真源 sub_rules_map.EVIDENCE_GATES)"
               % stats.get("proposal_evidence_blocked", 0))
         print("  scope.text 落库(复核判 keep) %d (任务B; 每个 sub 只留第一条, 截 %d 字)"
               % (stats.get("scope_text_set", 0), SCOPE_TEXT_MAX))
