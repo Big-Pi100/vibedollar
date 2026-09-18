@@ -72,12 +72,40 @@ def delivered_body(conn, api_key: str, sub_id: int, url: str, url_hash: str,
     _id = ""
     if snapshot:
         return (snapshot, "snapshot", _id) if want_id else (snapshot, "snapshot")
+    # 2026-09-18 (P0-4 修复第二轮; 生产实测 Case C FAIL 的证据):
+    #   旧顺序 post_store → comment_store 在"父帖也在语料里"时**先命中父帖正文**
+    #   并返回 _id="" → 交付快照串成父帖正文、comment_id 又落空。评论候选必须**先查评论**。
     row = conn.execute(
-        "SELECT body FROM lead_pool WHERE api_key=? AND sub_id=? AND url_hash=? LIMIT 1",
+        "SELECT COALESCE(body,''), COALESCE(comment_id,''), COALESCE(kw_type,'') "
+        "FROM lead_pool WHERE api_key=? AND sub_id=? AND url_hash=? LIMIT 1",
         (api_key, sub_id, url_hash)).fetchone()
-    if row and (row[0] or ""):
-        return (row[0], "lead_pool", _id) if want_id else (row[0], "lead_pool")
+    _lcid = ""
+    _is_comment = False
+    if row:
+        _lcid = str(row[1] or "")
+        _is_comment = (row[2] or "") == "comment"
+        if row[0]:
+            # 评论候选: 即使正文来自 lead_pool, 也要把 comment_id 带出去 (P0-1 的初衷)
+            return ((row[0], "lead_pool", _lcid) if want_id
+                    else (row[0], "lead_pool"))
     pid = post_id_from_url(url)
+    if pid and _is_comment:
+        _cid = _lcid
+        if not _cid:
+            r = conn.execute("SELECT comment_id FROM comment_store "
+                             "WHERE post_id=? AND url=? LIMIT 1", (pid, url)).fetchone()
+            _cid = str(r[0] or "") if r else ""
+        if _cid:
+            r = conn.execute("SELECT body FROM comment_store WHERE comment_id=? LIMIT 1",
+                             (_cid,)).fetchone()
+            if r and (r[0] or ""):
+                return (r[0], "comment_store", _cid) if want_id else (r[0], "comment_store")
+        row = conn.execute(
+            "SELECT comment_id, body FROM comment_store WHERE post_id=? AND url=? LIMIT 1",
+            (pid, url)).fetchone()
+        if row and (row[1] or ""):
+            _id = str(row[0] or "")
+            return (row[1], "comment_store", _id) if want_id else (row[1], "comment_store")
     if pid:
         row = conn.execute(
             "SELECT body FROM post_store WHERE post_id=? LIMIT 1", (pid,)).fetchone()

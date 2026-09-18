@@ -1958,7 +1958,8 @@ def vibe_submit_score(
                 # 2026-09-11 (§13 owner 定调「两端重复以 app 为准」): override=True
                 # 时也受理已判过的 delivered/rejected, **人工判定覆盖且回滚交付账**。
                 lead = conn.execute(
-                    "SELECT sub_id, url, title, subreddit, kw, status, COALESCE(body,'') "
+                    "SELECT sub_id, url, title, subreddit, kw, status, COALESCE(body,''), "
+                    "COALESCE(comment_id,''), COALESCE(kw_type,'') "
                     "FROM lead_pool "
                     "WHERE id=? AND api_key=? AND "
                     + ("status IN ('sent','delivered','rejected')" if override
@@ -2029,12 +2030,20 @@ def vibe_submit_score(
                         #   属"没去别的表取", 不是数据不存在 (与 09-12「弹窗正文都是空」同因)。
                         #   这里复用详情侧同一条多源回退: lead_pool → post_store → comment_store。
                         _snap = lead[6] or ""
-                        _cid = ""                  # P0-1: 正文来自评论时记下 comment_id
+                        # 2026-09-18 (P0-4 修复, 生产实测 A4 FAIL 的证据): comment_id 必须
+                        #   **无条件**记下。旧代码只在"正文为空"时才调 delivered_body(..., want_id=True),
+                        #   而 C5 在**领取时**已把评论正文写进 lead_pool.body → 该分支永不进入
+                        #   → _cid 恒空 → 清理侧 NOT EXISTS(d.comment_id=cm.comment_id) 失效,
+                        #   真实交付过的评论照样被 cleanup 删掉 (实测 D3)。
+                        _is_comment = (lead[8] or "") == "comment"
+                        _cid = (lead[7] or "") if _is_comment else ""
                         if not _snap.strip():
                             try:
-                                _snap, _src, _cid = delivered_body(
+                                _snap, _src, _cid2 = delivered_body(
                                     conn, key, lead[0], lead[1], _url_hash(lead[1]),
                                     want_id=True)
+                                if not _cid:
+                                    _cid = _cid2 or ""
                             except Exception:  # noqa: BLE001 — 取正文失败不该阻断交付
                                 _snap = ""
                         conn.execute(
