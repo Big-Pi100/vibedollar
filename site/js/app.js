@@ -2806,7 +2806,9 @@
     renderRelatedPane();          // 先显示"正在生成建议…"
     // include_body:false —— app 只渲染判定/草稿, 正文另有来源 (交付详情), 不必回传
     // (2026-09-14 owner: 避免首屏 3 条建议各带一份 ≤40KB 正文)
-    call('vibe_outreach_advice', { lead_id: Number(id), include_body: false }).then(function (r) {
+    // P4 (2026-09-19): 本工具要的是 **delivered_id** (delivered_log.id), 不是候选 id。
+    // 老参数名 lead_id 服务端仍兼容, 但显式传 delivered_id 才不会踩"两套 id 同名"的坑。
+    call('vibe_outreach_advice', { delivered_id: Number(id), include_body: false }).then(function (r) {
       OUT_BUSY[id] = false;
       if (r && r.ok) {
         OUT_ADV[id] = r;

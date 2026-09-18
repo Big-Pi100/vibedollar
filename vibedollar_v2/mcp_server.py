@@ -106,6 +106,13 @@ from vibedollar_v2.pipeline.billing import TIER_LIMITS, over_price  # noqa: E402
 PENDING_LOCK = 50
 # §13: web 端未评条目上限 (兜底 —— 闸门不管 web, 这里防"人在 app 里无限领")
 WEB_PENDING_CAP = 100
+# ── P2 (2026-09-18 owner 已拍板): 不可交付候选的**读侧排除谓词** ──────────────
+# 存量 bot/样板/重复评论**不删行**, 只打标记 (lead_pool.nondeliverable_reason,
+# 值域见 pipeline/comment_guard) —— 于是所有"这算不算一条能领的货"的地方都必须
+# 带上这个谓词, 否则标记了却照旧被领走 (= 标记无效), 或者库存数字虚高。
+# 写侧 (vibe_submit_score 等) **不带**这个谓词: 已领走的条目仍要能评分/交付,
+# 否则用户手上那条会变成"评分报 lead not found"。
+NONDELIVERABLE_FILTER = "COALESCE(nondeliverable_reason,'')=''"
 # 2026-08-20 用户定稿: 配额用完 → 钱包兜底扣费 (按效果付费延伸)
 # 2026-09-10 计费定稿后**已弃用** (保留常量仅为兼容旧引用; 新计费见 TIER_LIMITS.
 # over_price_per_1k + pipeline/billing.py)。原语义: 交付超额 $0.05/条。
@@ -274,6 +281,18 @@ def _init_db():
     # 闸门只统计 agent 的未评条目; web 领了没评的仍可被 agent 领回; 人工判定可覆盖。
     _migrate_add_column(conn, "lead_pool", "claimed_by", "TEXT DEFAULT ''")
     _migrate_add_column(conn, "lead_pool", "first_claimed_at", "TEXT DEFAULT ''")
+    # ── P2 (2026-09-18 owner 已拍板): 评论候选质量闸 ─────────────────────────
+    #   body_hash              — 正文指纹 = md5(strip(body)) (**只对评论候选写**),
+    #                            用于"完全相同正文只保留最早一条"的去重查询;
+    #   nondeliverable_reason  — 存量标记 (nondeliverable_bot_author /
+    #                            _bot_signature / _dup_body, 值域见 pipeline/comment_guard)。
+    #                            语义 = **不可交付**: 不删行 / 不改 delivered_log /
+    #                            不改计费历史, 只从 vibe_leads 的候选选择与健康计数里排除。
+    # 为什么用独立列而不是新 status: 'delivered'/'rejected' 是交付史, 已有 1 条
+    #   存量 bot 评论**已交付**(状态必须保持原样才能与 delivered_log 对账),
+    #   而"不可交付"是**质量标记** —— 两者必须能同时成立。
+    _migrate_add_column(conn, "lead_pool", "body_hash", "TEXT DEFAULT ''")
+    _migrate_add_column(conn, "lead_pool", "nondeliverable_reason", "TEXT DEFAULT ''")
     # 存量回填 (防改造后重复计费): 非 new 的行视为已首领 — 用 sent_at/delivered_at
     # 兜底 created_at; 存量 sent 行标 agent (改造前只有 agent/营销会领)。
     # C5 交互修复 (2026-09-11): `closed` 行**排除**在外 —— C5 跳过（池里取不到正文）
@@ -310,6 +329,12 @@ def _init_db():
     # 20260912.md §3)。post_id 供 post_store 回退与清理豁免使用。
     _migrate_add_column(conn, "delivered_log", "body", "TEXT DEFAULT ''")
     _migrate_add_column(conn, "delivered_log", "post_id", "TEXT DEFAULT ''")
+    # 2026-09-19 (P4/P6 守卫测试暴露): `delivered_log.sub_id` **只在生产库里有** ——
+    #   建表 DDL 与任何迁移都没写它 (生产是当年手工加的), 于是**新建库**上
+    #   vibe_sub_health (delivered_log 月/累计交付) 与 vibe_export_leads
+    #   (dl.sub_id=lp.sub_id 关联) 直接 UndefinedColumn 崩。schema 必须可复现:
+    #   补上迁移 (幂等; 生产已有该列 → 纯 no-op)。
+    _migrate_add_column(conn, "delivered_log", "sub_id", "INTEGER DEFAULT 0")
     # 2026-09-17 (P0-1, owner 已定/已批): 正文快照来自**评论**时记下 comment_id ——
     #   供 P0-2 的评论交付保护用 (帖有 delivered_log 反连接, 评论此前没有)。
     _migrate_add_column(conn, "delivered_log", "comment_id", "TEXT DEFAULT ''")
@@ -318,6 +343,26 @@ def _init_db():
                      "WHERE COALESCE(url_hash,'') = ''")
         conn.execute("UPDATE delivered_log SET url_hash = md5(url) "
                      "WHERE COALESCE(url_hash,'') = ''")
+        # P2: body_hash 回填 (幂等; 只填空值 —— 与 url_hash 同款)。评论候选的正文
+        #   在库里只有两处: comment_store.body (权威) 与 lead_pool.body (C5 设计下
+        #   new 行为空)。所以按 comment_id 回填, **不回填帖行** (帖不去重)。
+        #   行数有界 (实测 7,947 条评论候选), 首次启动后条件恒不成立 → 零成本。
+        conn.execute(
+            "UPDATE lead_pool SET body_hash = md5(btrim(c.body)) "
+            "FROM comment_store c "
+            "WHERE c.comment_id = lead_pool.comment_id "
+            "AND lead_pool.kw_type = 'comment' "
+            "AND COALESCE(lead_pool.body_hash,'') = ''")
+        # 去重查询的支撑索引 (部分索引: 只覆盖评论候选 —— 帖行 10 万+ 不占位)。
+        # 非唯一: "最早一条"由**入池顺序**决定 (先入者已在库里 → 后来者被跳过),
+        # 唯一索引会在存量重复未标记前建不起来 (实测 657 条重复), 且会把
+        # "同一正文在不同 sub" 也锁死 —— 去重口径由 comment_guard 单点定义。
+        try:
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_lead_pool_comment_bodyhash "
+                "ON lead_pool(body_hash) WHERE kw_type = 'comment' AND body_hash <> ''")
+        except Exception:  # noqa: BLE001 — 索引失败不阻塞建表 (查询退化为顺序扫)
+            pass
         _row = None
         try:
             _row = conn.execute(
@@ -1458,6 +1503,7 @@ def vibe_leads(
                 "SELECT id, url, title, body, subreddit, score, reason, intent, "
                 "created_at, kw, comment_id, kw_type, claimed_by, sent_at FROM lead_pool "
                 "WHERE sub_id=? AND api_key=? AND status='sent' "
+                "AND " + NONDELIVERABLE_FILTER + " "
                 "ORDER BY sent_at ASC, id ASC LIMIT ?",
                 (subscription_id, key, _cap)).fetchall()
             _pend = [_mk_pending_item(_r) for _r in _rows]
@@ -1516,7 +1562,7 @@ def vibe_leads(
         # 也不锁下一批 (它在下面会被 agent 领回); web 侧另有 WEB_PENDING_CAP 兜底。
         pending_n = int(conn.execute(
             "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? "
-            "AND status='sent' AND claimed_by='agent'",
+            "AND status='sent' AND claimed_by='agent' AND " + NONDELIVERABLE_FILTER,
             (subscription_id, key)).fetchone()[0] or 0)
         web_pending = 0
         sent_rows = []
@@ -1527,14 +1573,14 @@ def vibe_leads(
             # 回吐 100 条列表), 不作为"锁住不给看"的错误。
             web_pending = int(conn.execute(
                 "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? "
-                "AND status='sent' AND claimed_by='web'",
+                "AND status='sent' AND claimed_by='web' AND " + NONDELIVERABLE_FILTER,
                 (subscription_id, key)).fetchone()[0] or 0)
             if web_pending > 0:
                 sent_rows = conn.execute(
                     "SELECT id, url, title, body, subreddit, score, reason, intent, "
                     "created_at, kw, comment_id, kw_type FROM lead_pool "
                     "WHERE sub_id=? AND api_key=? AND status='sent' "
-                    "AND claimed_by='web' "
+                    "AND claimed_by='web' AND " + NONDELIVERABLE_FILTER + " "
                     "ORDER BY sent_at ASC LIMIT ?",
                     (subscription_id, key, WEB_PENDING_CAP)).fetchall()
         elif pending_n >= PENDING_LOCK:
@@ -1542,7 +1588,7 @@ def vibe_leads(
                 "SELECT id, url, title, body, subreddit, score, reason, intent, "
                 "created_at, kw, comment_id, kw_type FROM lead_pool "
                 "WHERE sub_id=? AND api_key=? AND status='sent' "
-                "AND claimed_by='agent' "
+                "AND claimed_by='agent' AND " + NONDELIVERABLE_FILTER + " "
                 "ORDER BY id LIMIT ?",
                 (subscription_id, key, PENDING_LOCK)).fetchall()
         if sent_rows:
@@ -1583,14 +1629,15 @@ def vibe_leads(
         if only_web:
             _web_left = int(conn.execute(
                 "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? "
-                "AND status='sent' AND claimed_by='web'",
+                "AND status='sent' AND claimed_by='web' AND " + NONDELIVERABLE_FILTER,
                 (subscription_id, key)).fetchone()[0] or 0)
             fetch_n = min(int(limit or 20), _web_left) if _web_left > 0 else 0
         else:
             fetch_n = plan["deliver"]
         if fetch_n <= 0:
             _pool_left = conn.execute(
-                "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='new'",
+                "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='new' "
+                "AND " + NONDELIVERABLE_FILTER,
                 (subscription_id,)).fetchone()[0]
             # C-3 收尾 (2026-09-12) 勘误: 原想在此补"闸门满 → 说清原因"的文案, 实测
             # 发现**根本走不到这里** —— agent 的 pending_n ≥ PENDING_LOCK 在上面的
@@ -1631,10 +1678,12 @@ def vibe_leads(
                       else "(status='new' OR (status='sent' AND claimed_by='web'))")
         _claimable_p = ("(p.status='sent' AND p.claimed_by='web')" if only_web
                         else "(p.status='new' OR (p.status='sent' AND p.claimed_by='web'))")
+        # P2: 候选选择里排除"不可交付"标记行 —— 领不到 = 不计费 (首领即计费)。
         leads = conn.execute(
             "WITH cand AS ("
             " SELECT id, COALESCE(first_claimed_at,'') AS fca0 FROM lead_pool"
             " WHERE sub_id=? AND api_key=? AND " + _claimable + comp_filter +
+            " AND " + NONDELIVERABLE_FILTER +
             " ORDER BY score DESC LIMIT ?)"
             " UPDATE lead_pool p SET status='sent', sent_at=?, claimed_by=?,"
             " first_claimed_at = CASE WHEN"
@@ -1648,7 +1697,8 @@ def vibe_leads(
 
         if not leads:
             pool_count = conn.execute(
-                "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='new'",
+                "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND status='new' "
+                "AND " + NONDELIVERABLE_FILTER,
                 (subscription_id,)).fetchone()[0]
             # ── 2026-09-18 (P1 冷启动静默空转 + 文案误导) ──────────────────
             # 空池有两种截然不同的成因, 旧代码都渲染成"后台正在搜索中":
@@ -1907,9 +1957,13 @@ def sub_pool_stats(conn, api_key: str) -> dict:
     一次 GROUP BY 覆盖全部订阅 — list_subs/leads 复用.
     """
     out: dict[int, dict[str, int]] = {}
+    # P2: 不可交付标记行从**待领库存** (status='new') 里剔除 —— 否则工作台会显示
+    #   "待领 N 条"却永远领不出来。**历史桶 (sent/delivered/rejected) 不动**:
+    #   它们是"发生过什么"(其中 1 条 bot 评论存量已交付并计费), 抹掉就是篡改交付史。
     rows = conn.execute(
         "SELECT sub_id, status, COUNT(*) FROM lead_pool "
-        "WHERE api_key=? GROUP BY sub_id, status", (api_key,)).fetchall()
+        "WHERE api_key=? AND (status <> 'new' OR " + NONDELIVERABLE_FILTER + ") "
+        "GROUP BY sub_id, status", (api_key,)).fetchall()
     for sub_id, status, n in rows:
         d = out.setdefault(int(sub_id or 0), {"new": 0, "sent": 0, "delivered": 0, "rejected": 0})
         st = str(status or "")
@@ -1917,6 +1971,40 @@ def sub_pool_stats(conn, api_key: str) -> dict:
             d[st] = int(n)
         else:
             d["other"] = d.get("other", 0) + int(n)
+    return out
+
+
+def _lead_quality(conn, sub_id: int) -> dict:
+    """P2 (2026-09-18): 本订阅的**评论候选质量概览** (不可交付标记分布)。
+
+    为什么放在 vibe_sub_health: 交付健康不只看"有多少条", 还要看"这些条能不能交付"。
+    bot/样板/完全重复正文的存量行被标记为不可交付 (nondeliverable_reason, 见
+    pipeline/comment_guard) —— 标记后它们不再计入库存、也领不出来, 但**没有删行**,
+    所以必须有一个只读出口让客户/运维看见"被挡住了多少、为什么"。
+    成本: 一条 sub_id 的 GROUP BY (与同函数其它 COUNT 同量级, 不 join comment_store)。
+    """
+    from vibedollar_v2.pipeline.comment_guard import label_zh
+    out = {"comment_candidates": 0, "flagged": 0, "by_reason": {},
+           "labels_zh": {}, "note": ""}
+    try:
+        rows = conn.execute(
+            "SELECT COALESCE(nondeliverable_reason,''), COALESCE(kw_type,''), COUNT(*) "
+            "FROM lead_pool WHERE sub_id=? GROUP BY 1, 2", (sub_id,)).fetchall()
+    except Exception:  # noqa: BLE001 — 老库无列 → 返回空概览, 不影响健康查询
+        out["note"] = "列不可用 (老库尚未迁移 nondeliverable_reason)"
+        return out
+    for reason, ktype, n in rows:
+        n = int(n or 0)
+        if ktype == "comment":
+            out["comment_candidates"] += n
+        if str(reason or ""):
+            out["flagged"] += n
+            out["by_reason"][str(reason)] = out["by_reason"].get(str(reason), 0) + n
+    for r in out["by_reason"]:
+        out["labels_zh"][r] = label_zh(r)
+    out["note"] = ("flagged = 不可交付标记行 (bot 作者 / bot 样板正文 / 完全相同正文的"
+                   "重复条目); 它们 0 计费、不进库存、领不出来 —— 存量用标记, **不删行**。"
+                   "入池侧已按同一口径拦截, 新增不应再出现。")
     return out
 
 
@@ -2431,9 +2519,21 @@ def vibe_export_leads(
 
     status: delivered (默认 — 已交付客户) | rejected (回收) | new (候选)
     subscription_id: 只导该订阅; 0/缺省 = 该账号全部。
-    返回每条含: id/url/title/subreddit/delivered_at + 归因 kw/kw_type +
+    返回每条含: **lead_id / delivered_id**(P4 — 两套 id 同时给, 见下) +
+    url/title/subreddit/delivered_at + 归因 kw/kw_type +
+    **comment_id**(P3 — 评论线索必有, 帖线索恒空串) + is_comment +
     最近评分 score/reason (delivered/rejected 有) + outcome/marked_at
-    (delivered 跟进状态) + 可选 body。
+    (delivered 跟进状态) + 可选 body + body_hash(P2 正文指纹)。
+
+    ⚠️ **两套 id 空间 (P4)** —— 本工具曾经只回一个叫 id 的字段, 而它是
+    lead_pool.id; 客户把它传给 vibe_outreach_advice 只会得到
+    "lead not found for this account"。现在两个都显式给:
+      · **lead_id**      = lead_pool.id   → vibe_submit_score / vibe_recover_lead
+      · **delivered_id** = delivered_log.id → vibe_outreach_advice / vibe_mark_leads
+                                            / vibe_delivered / 导出详情
+    delivered_id 对**未交付**的行 (status='new'/'rejected') 与营销账号为 null。
+    另: status='new' 时**排除不可交付标记行** (P2: bot 作者 / bot 样板正文 /
+    完全相同正文的重复条目 —— 它们领不出来, 见 vibe_sub_health.lead_quality)。
     """
     key = _require_auth_read(headers)
     conn = _init_db()
@@ -2446,6 +2546,11 @@ def vibe_export_leads(
         body_col = "lp.body" if include_body else "''"
         # 归因: scoring_feedback 最近一条 (verdict/score/reason) —
         # delivered 用 outcome/marked_at (lead_pool.delivered_at 时间戳)
+        # P4 (2026-09-18): 两套 id 空间同名 —— 本工具原先只回 lp.id (候选 id),
+        #   而 vibe_outreach_advice / vibe_mark_leads 要的是 delivered_log.id。
+        #   现在**两个都显式回传**: lead_id (= lead_pool.id) 与 delivered_id
+        #   (= delivered_log.id; 未交付 / 营销账号为 null)。'id' 保留为 lead_id
+        #   的兼容别名 (老调用方不破), 语义写在 id_note 里。
         rows = conn.execute(
             "SELECT lp.id, lp.url, lp.title, " + body_col + ", lp.subreddit, "
             "COALESCE(lp.kw,''), COALESCE(lp.kw_type,'tail'), "
@@ -2459,13 +2564,17 @@ def vibe_export_leads(
             "(SELECT sf.user_reason FROM scoring_feedback sf "
             "  WHERE sf.lead_id=lp.id AND sf.api_key=lp.api_key "
             "  ORDER BY sf.scored_at DESC, sf.id DESC LIMIT 1) AS reason, "
-            "dl.outcome, dl.marked_at "
+            "dl.id, dl.outcome, dl.marked_at, "
+            "COALESCE(lp.comment_id,''), COALESCE(lp.body_hash,'') "
             "FROM lead_pool lp "
             # C5 (§2.4.2 回归修复): 关联走 (sub_id, url_hash) —— url 索引已换成
             # hash, 按 url 关联会全表扫描 (delivered_log 现带 url_hash 冗余列)
             "LEFT JOIN delivered_log dl ON dl.url_hash=lp.url_hash AND "
             "  dl.api_key=lp.api_key AND dl.sub_id=lp.sub_id "
             "WHERE lp.api_key=? AND lp.status=? "
+            # P2: status='new' = "还没领的候选" —— 不可交付标记行不该出现在这里
+            #   (它们领不出来); delivered/rejected 是**历史**, 原样导出以便对账。
+            + (("AND " + NONDELIVERABLE_FILTER + " ") if status == "new" else "")
             + ("AND lp.sub_id=?" if subscription_id and subscription_id > 0 else "") +
             " ORDER BY lp.id DESC LIMIT ? OFFSET ?",
             [key, status] +
@@ -2473,22 +2582,43 @@ def vibe_export_leads(
             [cap, off]).fetchall()
         out = []
         for r in rows:
+            _is_cm = (r[6] or "") == "comment"
             out.append({
-                "id": r[0], "url": r[1] or "", "title": r[2] or "",
+                # P4: 两套 id 同时暴露, 语义显式 (见 id_note)
+                "lead_id": r[0], "delivered_id": r[11],
+                "id": r[0],          # [deprecated] lead_id 的兼容别名
+                "url": r[1] or "", "title": r[2] or "",
                 "subreddit": r[4] or "", "kw": r[5], "kw_type": r[6],
                 "delivered_at": r[7] or "",
                 "verdict": r[8], "score": r[9], "reason": r[10] or "",
-                "outcome": r[11] or None, "marked_at": r[12] or None,
+                "outcome": r[12] or None, "marked_at": r[13] or None,
                 "body": r[3] or "",
+                # P3 第二半: 评论线索**必须有** comment_id
+                #   (帖线索恒空串 —— 帖没有评论 id, 与 vibe_leads 同口径)
+                "comment_id": (r[14] or "") if _is_cm else "",
+                "is_comment": _is_cm,
+                # P2: 正文指纹 (评论候选才有; 帖行空串) —— 客户侧可自查重复
+                "body_hash": (r[15] or "") if _is_cm else "",
             })
         total = conn.execute(
             "SELECT COUNT(*) FROM lead_pool WHERE api_key=? AND status=? "
+            + (("AND " + NONDELIVERABLE_FILTER + " ") if status == "new" else "")
             + ("AND sub_id=?" if subscription_id and subscription_id > 0 else ""),
             [key, status] +
             ([int(subscription_id)] if subscription_id and subscription_id > 0 else [])
         ).fetchone()[0]
-        return {"ok": True, "data": {"leads": out, "total": total,
-                                     "status": status}}
+        return {"ok": True, "data": {
+            "leads": out, "total": total, "status": status,
+            "id_note": ("lead_id = lead_pool.id (候选本体; vibe_submit_score / "
+                        "vibe_recover_lead 用它); delivered_id = delivered_log.id "
+                        "(交付行; vibe_outreach_advice / vibe_mark_leads / "
+                        "vibe_delivered 同款 id 空间)。两者不同源 —— 传错会互相找不到。"
+                        "字段 id 是 lead_id 的兼容别名, 新代码请用 lead_id。"),
+            "suppressed_nondeliverable": status == "new",
+            "suppressed_note": (("status='new' 已排除不可交付标记行 "
+                                 "(bot 作者 / bot 样板正文 / 完全相同正文的重复条目); "
+                                 "delivered|rejected 是历史, 一律原样导出")
+                                if status == "new" else "")}}
     finally:
         conn.close()
 
@@ -3043,9 +3173,12 @@ def vibe_sub_health(
         pooled_today = conn.execute(
             "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? "
             "AND created_at LIKE ?", (subscription_id, key, today + "%")).fetchone()[0]
+        # P2: 库存只数**可交付**的候选 (不可交付标记行不算库存 —— 否则
+        #   "stock 够" 与 "领不出来" 会同时成立, 与 P6 要修的那类自相矛盾同源)。
         stock = conn.execute(
             "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? "
-            "AND status IN ('new','sent')", (subscription_id,)).fetchone()[0]
+            "AND status IN ('new','sent') AND " + NONDELIVERABLE_FILTER,
+            (subscription_id,)).fetchone()[0]
         # 采集健康: 今日 post_store 是否有新帖 (该 sub 相关难以直接关联 —
         # 用全库今日采集做代理, 仅供前端区分"采集停机"大状态)
         # fetched_at = "YYYY-MM-DD HH:MM:SS" (text, 兼容桥/SQLite/PG 均 LIKE 可查)
@@ -3144,18 +3277,53 @@ def vibe_sub_health(
                                            daily_cap=_lim["daily_delivery_cap"])
         except Exception as _e:  # noqa: BLE001
             assessment = {"status": "unavailable", "error": str(_e)[:120]}
+        # ── P6 (2026-09-18 owner 已拍板): 两个作用域**显式命名**, 不再互相打脸 ──
+        # 旧响应顶层给 gap=false/gap_reason="ok", 同一响应里 assessment 又给
+        # status="shortfall"/gap=-15840 —— 两个结论**语义不同却同名**, 前端读哪个都对、
+        # 合起来就是自相矛盾 (e2e 实测 §2.6 / P6)。owner 给了两条路: 要么口径合一,
+        # 要么显式命名两个作用域并写清区别。这里走**第二条** —— 因为二者确实回答
+        # 不同问题, 强行合一反而会丢掉一个真实信号:
+        #   · pool_gap            = "**当前候选池够不够支撑今天的交付**" (库存/日线口径,
+        #                           与 vibe_leads 出不出货同源; 小时级会变);
+        #   · commitment_assessment = "**按当前供给速率, 本月还能不能交满承诺**"
+        #                           (月承诺 vs 投影; 天级会变)。
+        # 两者**可以合法地不一致** (例: 池里今天够领 = pool_gap false, 但按速率本月
+        # 交不满 30000 = commitment shortfall) —— 前提是名字与 scope_notes 说清楚。
+        _scope_notes = (
+            "pool_gap: 候选池是否够支撑今天的交付 (库存/日线口径, 与 vibe_leads "
+            "能不能出货同源) —— 它**不**回答本月承诺能否交满; "
+            "commitment_assessment: 对**本月承诺交付量**的评估 (承诺剩余 vs 按当前"
+            "供给速率的投影) —— 它**不**回答今天有没有货可领。两者可以同时"
+            "一个 true 一个 false, 这是两个不同问题, 不是矛盾。"
+            "字段 gap / gap_reason / gap_missing / gap_detail 是 pool_gap* 的"
+            "兼容别名, assessment 是 commitment_assessment 的兼容别名。")
+        _ca = dict(assessment or {})
+        _ca["scope"] = "commitment"
+        _ca["scope_label_zh"] = ("对本月承诺交付量的评估 (承诺剩余 vs 供给投影; "
+                                 "与 pool_gap 不是同一个问题)")
         return {"ok": True, "data": {
             "subscription_id": subscription_id, "product": product,
             "status": status, "tier": tier, "quota": quota,
             "line": line, "pooled_today": pooled_today, "stock": stock,
+            # ── 作用域①: 候选池够不够 (权威字段名 pool_gap*) ──
+            "pool_gap": gap, "pool_gap_reason": gap_reason,
+            "pool_gap_missing": setup.get("missing") or [],
+            "pool_gap_detail": gap_detail,
+            "gap_scope": "pool",
+            # [deprecated] 兼容别名 —— 老消费方 (app.js / mkt_keyword_seed) 读这三个。
+            # ⚠️ 新代码请用 pool_gap*, 别再把它当成"承诺够不够"。
             "gap": gap, "gap_reason": gap_reason,
-            # 缺什么 + 引导 (gap_reason=config_empty 时非空; 其余为空串)
             "gap_missing": setup.get("missing") or [],
             "gap_detail": gap_detail,
             "setup": setup,
             "delivered_month": delivered_month, "delivered_total": delivered_total,
             "collecting_ok": collecting_ok, "last_opt": last_opt,
-            "assessment": assessment,
+            # ── 作用域②: 承诺交付评估 (权威字段名 commitment_assessment) ──
+            "commitment_assessment": _ca,
+            "assessment": _ca,     # [deprecated] 兼容别名 (同一对象)
+            "scope_notes": _scope_notes,
+            # ── P2 附带: 本订阅的评论候选质量 (不可交付标记的分布) ──
+            "lead_quality": _lead_quality(conn, subscription_id),
             "checked_at": now_ts}}
     finally:
         conn.close()
@@ -3651,14 +3819,24 @@ def vibe_outreach_profile(
 
 @mcp.tool()
 def vibe_outreach_advice(
-    lead_id: int,
+    delivered_id: int = 0,
     draft: str = "",
     include_body: bool = True,
+    lead_id: int = 0,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """触达建议 (P2 — 2026-09-14): 这条线索**能不能回** + **草稿**。
 
-    `lead_id` = `vibe_delivered` 返回的 `delivered_id` (与 `vibe_mark_leads` 同一 id 空间)。
+    ⚠️ **P4 (2026-09-18) 这条工具要的是 `delivered_id`, 不是 `lead_id`。**
+      两套 id 空间同名, 混用必踩 (e2e 实测: 把 `vibe_export_leads` 的 id 传进来
+      只会得到 "lead not found for this account"):
+        · **delivered_id** (本工具) = `delivered_log.id` —— 见 `vibe_delivered` 的
+          `delivered_id`、`vibe_export_leads` 的 `delivered_id` 字段、
+          `vibe_submit_score` 回执里的 `delivered_id`;
+        · `lead_id` (候选本体) = `lead_pool.id` —— 给 `vibe_submit_score` /
+          `vibe_recover_lead` 用, **不要**传进来。
+      参数 `lead_id` 仅为兼容旧调用方保留 (**deprecated**): 它同样必须是
+      delivered_id; 若传的是候选 id, 返回里会明确指出并**给出该传的那个 id**。
 
     **草稿由 agent 写** (owner 2026-09-14 定调): 服务端零 LLM, 只提供三样 ——
       · `draft_prompt` → **给 agent 的写作任务书**: 线索上下文 (sub/标题/**正文摘录
@@ -3732,8 +3910,27 @@ def vibe_outreach_advice(
     key = _require_auth_read(headers)
     _init_db()
     from vibedollar_v2.pipeline import outreach_advice as _oa
+    # ── P4: 两个参数名都收, 但语义**只有一种** = delivered_id ────────────────
+    #   · 都传了且不同 -> 直接报错 (不猜): 猜错等于把 A 的建议安到 B 头上。
+    #   · 只传 lead_id (旧调用方) -> 当 delivered_id 用; 传的是候选 id 时由
+    #     _oa.id_space_error 分辨并告诉调用方该传哪个 (不再"lead not found")。
+    _did = int(delivered_id or 0)
+    _lid = int(lead_id or 0)
+    if _did and _lid and _did != _lid:
+        return {"ok": False, "id_kind_expected": "delivered_id",
+                "error": ("delivered_id=%s 与 lead_id=%s 同时传入且不同值 —— 本工具"
+                          "只按 delivered_id 定位, 请只传 delivered_id。"
+                          % (_did, _lid)),
+                "hint": "pass only delivered_id (vibe_export_leads.delivered_id)"}
+    _id = _did or _lid
+    if _id <= 0:
+        return {"ok": False, "id_kind_expected": "delivered_id",
+                "error": ("缺少 delivered_id —— 本工具要的是**交付 id** "
+                          "(delivered_log.id), 见 vibe_export_leads 的 delivered_id "
+                          "字段或 vibe_delivered 的 id。传 lead_pool.id 会找不到。"),
+                "hint": "pass delivered_id (a delivered_log id)"}
     try:
-        return _oa.advise(key, int(lead_id), str(draft or ""), bool(include_body))
+        return _oa.advise(key, _id, str(draft or ""), bool(include_body))
     except Exception as e:  # noqa: BLE001
         return _err(f"建议生成失败: {type(e).__name__}", "retry later")
 

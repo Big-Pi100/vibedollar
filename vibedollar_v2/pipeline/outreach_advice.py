@@ -675,10 +675,13 @@ def record_lead_state(delivered_id: int, api_key: str,
             out["body"] = (_body or "")[:DRAFT_BODY_CAP]
             out["body_source"] = _bsrc or ("empty" if not (_body or "").strip() else "unknown")
         # 关联 lead_pool (同 api_key + 同 url) 取 thread_* / comment_id / kw
+        # P4 (2026-09-18): 顺手把**候选 id** (lead_pool.id) 也带出来 —— 回执里
+        #   delivered_id 与 lead_id 同时可见, 调用方不必猜哪个是哪个。
         lp = c.execute(
             "SELECT thread_removed, thread_locked, thread_archived, thread_over18, "
             "thread_stickied, thread_distinguished, thread_dup_hit, thread_checked_at, "
-            "comment_id, kw, subreddit FROM lead_pool WHERE api_key=? AND url=? LIMIT 1",
+            "comment_id, kw, subreddit, id FROM lead_pool "
+            "WHERE api_key=? AND url=? LIMIT 1",
             (api_key, url)).fetchone()
         if lp:
             vals = list(lp)
@@ -704,6 +707,7 @@ def record_lead_state(delivered_id: int, api_key: str,
                 "thread_known": checked is not None,
                 "comment_id": vals[8] or "", "kw": vals[9] or "",
                 "subreddit": out["subreddit"] or (vals[10] or ""),
+                "lead_id": int(vals[11]) if vals[11] is not None else None,
             })
         return out
     except Exception as e:  # noqa: BLE001
@@ -760,6 +764,71 @@ def save_draft(delivered_id: int, text: str) -> bool:
             pass
 
 
+def id_space_error(api_key: str, given_id: int) -> dict:
+    """P4: 本工具按 **delivered_id** (delivered_log.id) 定位 —— 找不到时**说清该传哪个**。
+
+    为什么单独写一条 (2026-09-18, owner 已拍板): 旧实现只回
+    "lead not found for this account" + hint "it must be a delivered_log id" ——
+    而客户手上最自然的 id 恰恰是 `vibe_export_leads` 的 id (= lead_pool.id),
+    于是"传了 id 却报 lead not found"成了最容易踩的坑 (e2e 实测 P4)。
+    现在把两套 id 空间**当场分辨出来**, 并在该候选已交付时**直接把正确的
+    delivered_id 告诉调用方** —— 报错本身就是修复指引。
+    """
+    c = None
+    try:
+        c = _conn()
+        r = c.execute("SELECT id, url, COALESCE(sub_id,0), COALESCE(status,''), "
+                      "COALESCE(comment_id,'') FROM lead_pool "
+                      "WHERE id=? AND api_key=?", (int(given_id), api_key)).fetchone()
+        if r:
+            _dl = None
+            try:
+                from vibedollar_v2.pipeline.db import url_hash as _uh
+                _dl = c.execute(
+                    "SELECT id FROM delivered_log WHERE api_key=? AND url_hash=? "
+                    "AND sub_id=? ORDER BY id DESC LIMIT 1",
+                    (api_key, _uh(r[1] or ""), int(r[2] or 0))).fetchone()
+            except Exception:  # noqa: BLE001 — 查不到就当没交付行
+                _dl = None
+            if _dl:
+                return {"ok": False, "id_kind_expected": "delivered_id",
+                        "error": ("id=%s 是**候选 id** (lead_pool.id), 本工具要的是"
+                                  "**交付 id** (delivered_log.id)。该候选已交付, "
+                                  "对应的 delivered_id=%s —— 请改传 %s。"
+                                  % (given_id, _dl[0], _dl[0])),
+                        "hint": ("pass delivered_id (a delivered_log id): "
+                                 "use %s instead of %s (vibe_export_leads returns "
+                                 "both: delivered_id / lead_id)" % (_dl[0], given_id)),
+                        "lead_id": int(given_id), "delivered_id": int(_dl[0])}
+            return {"ok": False, "id_kind_expected": "delivered_id",
+                    "error": ("id=%s 是**候选 id** (lead_pool.id, status='%s'), "
+                              "本工具要的是**交付 id** (delivered_log.id; 该候选"
+                              "还没有交付行 —— 先用 vibe_submit_score 判定 relevant, "
+                              "再用回执里的 delivered_id 调本工具)。"
+                              % (given_id, r[3] or "")),
+                    "hint": ("pass delivered_id, not lead_pool.id; submit a score "
+                             "(vibe_submit_score) to get a delivered_id first"),
+                    "lead_id": int(given_id),
+                    "status": r[3] or "", "comment_id": r[4] or ""}
+        return {"ok": False, "id_kind_expected": "delivered_id",
+                "error": ("id=%s 在本账号下既不是**交付 id** (delivered_log.id) "
+                          "也不是**候选 id** (lead_pool.id)。本工具要的是 delivered_id "
+                          "= vibe_export_leads 的 delivered_id 字段 (或 vibe_delivered "
+                          "的 id)。" % given_id),
+                "hint": "check the id (delivered_id from vibe_export_leads / vibe_delivered)"}
+    except Exception as e:  # noqa: BLE001 — 兜底: 分辨失败也给可读结论
+        return {"ok": False, "id_kind_expected": "delivered_id",
+                "error": ("未找到该 id 的交付行 (delivered_log.id=%s), 且分辨 id 空间时"
+                          "出错: %s" % (given_id, type(e).__name__)),
+                "hint": "pass delivered_id (from vibe_export_leads.delivered_id)"}
+    finally:
+        try:
+            if c is not None:
+                c.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def advise(api_key: str, delivered_id: int, draft: str = "",
            include_body: bool = True) -> dict:
     """组装一次完整建议 (零外部请求: L1/L2 全部读缓存)。
@@ -774,8 +843,7 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
     from vibedollar_v2.pipeline import sub_safety as _ss
     lead = record_lead_state(delivered_id, api_key, include_body=include_body)
     if not lead:
-        return {"ok": False, "error": "lead not found for this account",
-                "hint": "check the lead_id (it must be a delivered_log id of your account)"}
+        return id_space_error(api_key, delivered_id)
     l2 = {k: lead[k] for k in ("removed", "locked", "archived", "over18", "stickied",
                                "distinguished", "dup_delivered", "checked_at", "stale")}
     if not lead.get("thread_known"):
@@ -803,7 +871,14 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
     v = build_verdict(l1, l2, l3, l4, rules)
     return {
         "ok": True,
-        "lead_id": delivered_id,
+        # P4: 两个 id 同时回传, 语义显式 —— 本工具**按 delivered_id 定位**
+        #   (delivered_log.id)。lead_id 是候选本体 id (lead_pool.id), 只作对照,
+        #   不可回传给本工具 (旧版这里把 delivered_id 叫 lead_id, 正是混淆之源)。
+        "delivered_id": delivered_id,
+        "lead_id": lead.get("lead_id"),
+        "id_note": ("delivered_id = delivered_log.id (本工具定位键); "
+                    "lead_id = lead_pool.id (候选本体, 仅对照)。"
+                    "vibe_export_leads 同时给这两个字段。"),
         "url": lead.get("url") or "",
         "title": lead.get("title") or "",
         # 正文 (2026-09-14 owner 定调): **回执给全文** (≤40000, 与 vibe_leads 同口径) ——

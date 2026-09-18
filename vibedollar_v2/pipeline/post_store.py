@@ -1763,6 +1763,63 @@ def pull_comments_sub(sub: str, provider, limit: int = 50,
             "max_utc": max_utc, "t": round(time.time() - t0, 1)}
 
 
+# ── 评论/帖 URL 归一: **单一真源** (P3, 2026-09-18 owner 已拍板) ────────────────
+# 问题 (证据: docs/e2e-product-flow-report-20260918.md P3):
+#   ArcticShift 回包的 comment permalink 是**相对路径** ('/r/SaaS/comments/...'),
+#   而帖侧的同一字段在 provider 里就地拼成了绝对 ('https://www.reddit.com' + permalink,
+#   arctic_shift_provider._post_to_dict)。评论侧没拼 -> `comment_store.url` 实测
+#   **1,442,910/1,442,910 = 100% 相对**, 于是 lead_pool / delivered_log 里的评论线索
+#   也是相对路径 —— 客户复制打不开, 导出里连 comment_id 都没有 (P3 第二半, 见
+#   vibe_export_leads)。
+#
+# 为什么**不**选写入侧 (upsert_comments) 归一 (这是本函数存在的理由, 逐条可查):
+#   ① 写入侧只能修**新行** —— 存量 1,442,910 行全是相对, 全表 UPDATE 要重写
+#      ~877 MB heap (comment_store 总 1,220 MB; 宿主 79G 盘/7.6G 内存, 当时空闲 ~3.7G)
+#      = 大表重写 + WAL 膨胀, 收益却只是把同一条 URL 存成另一种写法;
+#   ② 更关键: 修了写入侧**也修不了新候选** —— 评论候选的水位是 per-(product_id, sub_id)
+#      (product_match._match_comments), 新订阅/新产品的 since="" 会把**老评论**整批重新
+#      匹配一遍, 相对 URL 会源源不断地流进 lead_pool。
+#   读取侧 (fts_match_comments -> 唯一的评论->候选漏斗) 归一**一次覆盖全部历史+新增**。
+#   归一函数只此一处定义, abs_reddit_url 幂等 (已是绝对的不会重复拼接) ——
+#   tests/test_comment_url_absolute.py 用静态守卫钉住"定义只有一处 + 调用只有一处"。
+_REDDIT_ABS_PREFIX = "https://www.reddit.com"
+
+
+def abs_reddit_url(url) -> str:
+    """Reddit permalink 归一为**绝对 URL** (幂等; 空值原样返回空串)。
+
+    - '/r/SaaS/comments/x/comment/y/' -> 'https://www.reddit.com/r/SaaS/comments/x/comment/y/'
+    - 'https://www.reddit.com/r/...' / 'http://...' / '//...' -> **原样** (不重复拼接)
+    - 'reddit.com/r/...' (裸域) -> 'https://www.reddit.com/r/...'
+    - 其它协议 (如 'https://redd.it/...') -> 原样
+    """
+    u = str(url or "").strip()
+    if not u:
+        return ""
+    low = u.lower()
+    if low.startswith("http://") or low.startswith("https://"):
+        return u
+    if u.startswith("//"):          # 协议相对
+        return "https:" + u
+    if low.startswith("www.reddit.com") or low.startswith("reddit.com"):
+        rest = u.split("/", 1)[1] if "/" in u else ""
+        return _REDDIT_ABS_PREFIX + ("/" + rest if rest else "")
+    if not u.startswith("/"):       # 裸相对路径 'r/SaaS/...'
+        u = "/" + u
+    return _REDDIT_ABS_PREFIX + u
+
+
+def _norm_urls(rows: list[dict]) -> list[dict]:
+    """评论命中行的 url 就地归一 (fts_match_comments 的**唯一**出口)。
+
+    放在出口而不是各调用方: 这是 comment_store -> 候选/交付 的**唯一漏斗**,
+    在这里归一一次, 历史相对行与新增行都被覆盖 (见上面"为什么选读取侧")。
+    """
+    for _r in rows:
+        _r["url"] = abs_reddit_url(_r.get("url"))
+    return rows
+
+
 # ── 评论级线索 (2026-08-21: 词搜采集 → 订阅匹配打分 → lead_pool) ──
 
 def upsert_comments(comments: list[dict], conn=None) -> int:
@@ -1879,7 +1936,7 @@ def fts_match_comments(query: str, sub: str | None = None,
             else:
                 _sql += " ORDER BY cs.score DESC LIMIT %s"
                 _args.append(int(limit))
-            return [dict(r) for r in c.execute(_sql, _args).fetchall()]
+            return _norm_urls([dict(r) for r in c.execute(_sql, _args).fetchall()])
         safe_q = '"' + query.replace('"', '""') + '"'
         sql = ("SELECT cs.comment_id, cs.post_id, cs.sub, cs.author, cs.body, cs.url "
                "FROM comment_store_fts f JOIN comment_store cs ON cs.rowid = f.rowid "
@@ -1901,7 +1958,8 @@ def fts_match_comments(query: str, sub: str | None = None,
             sql += " ORDER BY cs.comment_id"   # 确定性 (score 恒 0 无排序意义)
         else:
             sql += f" ORDER BY cs.score DESC LIMIT {int(limit)}"
-        return [dict(zip(["comment_id", "post_id", "sub", "author", "body", "url"], r))
-                for r in c.execute(sql, args).fetchall()]
+        return _norm_urls(
+            [dict(zip(["comment_id", "post_id", "sub", "author", "body", "url"], r))
+             for r in c.execute(sql, args).fetchall()])
     finally:
         c.close()

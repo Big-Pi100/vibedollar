@@ -591,18 +591,23 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str],
             record_kw(kw, "", matched, False, n_pooled, pid)
     except Exception:  # noqa: BLE001
         pass
+    _cstats: dict = {}
     comments_pooled = _match_comments(pid, comment_kws, info, sub_id,
-                                      comment_kws, subs=subs)
+                                      comment_kws, subs=subs, stats=_cstats)
     if comments_pooled:
         pooled += comments_pooled
     return {"ok": True, "sub_id": sub_id, "kws": len(kws), "matched": len(posts),
             "scored": 0, "pooled": pooled, "mode": "raw",
             "comments_pooled": comments_pooled,
+            # P2: 入库前被质量闸丢弃的评论数 (按原因分桶) —— 出参可观测,
+            #   便于"修完占比应显著下降"的验收与巡检对账。
+            "comments_dropped": _cstats.get("comments_dropped") or {},
             "t": round(time.time() - t0, 1)}
 
 
 def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
-                    all_kws: list[str], subs: list[str] | None = None) -> int:
+                    all_kws: list[str], subs: list[str] | None = None,
+                    stats: dict | None = None) -> int:
     """评论线索匹配: 词表词 FTS 搜 comment_store (订阅清单 sub 内) → 入 lead_pool。
 
     url=permalink 天然唯一 (现有 UNIQUE(sub_id,url) 查重覆盖);
@@ -623,15 +628,41 @@ def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
     2026-09-09 (v2.2 Q1 锚点): subs 限定清单 — 评论只在清单 sub 语料内匹配;
     评论通道当前仍由 comment 型词驱动 (词型限制取消待评论语料充实后放开 —
     §3.2 方向: 匹配语义与帖一致)。
+    2026-09-18 (P2, owner 已拍板): **入库前**过质量闸 —— ① author=AutoModerator
+    ② 正文命中 bot 签名指纹 ③ 完全相同正文 (仅去首尾空白) 只留最早一条;
+    统计走 stats 出参 (入库即 drop 的条数按原因分桶), 见 comment_guard。
     """
     from vibedollar_v2.pipeline import post_store
+    from vibedollar_v2.pipeline import comment_guard as cg
     from vibedollar_v2.pipeline.feedback import record_kw
     n_pooled = 0
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     seen_urls = set()
+    # P2: 本批已收的正文指纹 + 库内**同一订阅**可交付评论候选的正文指纹。
+    #   ⚠️ 去重范围 = **本订阅 (sub_id)**, 不是全库 —— 这不是随手选的:
+    #     · 评论水位本身就是 per-(product_id, sub_id) (2026-09-15 owner 决策,
+    #       见 tests/test_comment_watermark.py T2/T7): 同一产品的**两个订阅**、
+    #       以及不同产品, **本来就该各自拿到同一条评论** (各自独立成池、独立计费);
+    #     · 若按全库去重, 先入池的那个产品会把评论"吃掉", 其他客户再也拿不到 ——
+    #       那正是 2026-09-15 刚修掉的错误 (只是从水位挪到了去重上)。
+    #   而 P2 实测到的重复 (10 条里 5 条正文相同) 全部发生在**同一次领取、同一个
+    #   订阅**里 → 按订阅去重正好覆盖该症状, 又不跨池饿死别人。
+    #   被标记不可交付的行不参与去重 (它们不占位)。
+    seen_bodies: set[str] = set()
+    existing_bodies: set[str] = set()
+    n_dropped: dict[str, int] = {}
     try:
         c = post_store._conn()
         try:
+            try:
+                for _r in c.execute(
+                        "SELECT body_hash FROM lead_pool WHERE sub_id=? "
+                        "AND kw_type='comment' AND COALESCE(body_hash,'')<>'' "
+                        "AND COALESCE(nondeliverable_reason,'')=''",
+                        (sub_id,)).fetchall():
+                    existing_bodies.add(str(_r[0]))
+            except Exception:  # noqa: BLE001 — 去重集取不到 → 退化为"不去重"(只多不漏)
+                existing_bodies = set()
             # 2026-09-15 (按产品水位, 替代全局 matched_at 闸门):
             #   key = (product_id, sub_id) —— **粒度必须是这个**: run_product_pipeline
             #   是**按订阅**跑的, 而评论词是**按产品**取的。若只按 product_id 存水位,
@@ -665,22 +696,41 @@ def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
                     if not url or url in seen_urls:
                         continue
                     seen_urls.add(url)
-                    body = (cm.get("body") or "")[:120]
+                    # ── P2 (2026-09-18 owner 已拍板): bot/样板**不入池** ──────────
+                    # ① 作者 = AutoModerator ② 正文命中 bot 签名指纹 —— 常量表在
+                    # comment_guard (唯一扩展点)。判定必须在 INSERT **之前**: 不入池
+                    # 就不会被领取、也就不会产生 first_claimed_at (= 计费点)。
+                    _cbody = cm.get("body") or ""
+                    _why = cg.drop_reason(cm.get("author"), _cbody)
+                    if _why:
+                        n_dropped[_why] = n_dropped.get(_why, 0) + 1
+                        continue
+                    # ③ **完全相同正文**去重 (归一化仅去首尾空白; 只保留最早一条)。
+                    #   最早 = 库里已存在的那条 (先入池者), 本轮批内用 seen_bodies 兜住。
+                    #   body_hash 建在 lead_pool 上 (idx_lead_pool_comment_bodyhash),
+                    #   所以每条只是一次索引命中 —— 不去扫 comment_store 大表。
+                    _bh = cg.body_hash(_cbody)
+                    if _bh and (_bh in seen_bodies or _bh in existing_bodies):
+                        n_dropped[cg.NONDELIVERABLE_DUP_BODY] =                             n_dropped.get(cg.NONDELIVERABLE_DUP_BODY, 0) + 1
+                        continue
+                    body = _cbody[:120]
                     title = body if body else "comment"
                     cur = c.execute(
                         "INSERT OR IGNORE INTO lead_pool "
                         "(sub_id, api_key, url, url_hash, title, body, subreddit, score, reason, intent, "
-                        "status, created_at, kw, comment_id, kw_type, delivered_at, sent_at) "
-                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        "status, created_at, kw, comment_id, kw_type, delivered_at, sent_at, body_hash) "
+                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                         (sub_id, info["api_key"], url, _url_hash(url), title,
                          # C5: 同帖候选 —— new 不存正文 (领取时按 comment_id 从
                          # comment_store 附着; title 已保留评论片段供列表展示)
                          "", cm.get("sub") or "", 0,
                          f"评论线索 (词: {kw})", "unknown", "new", now, kw,
                          cm.get("comment_id") or "", "comment",
-                         "", ""))   # §13.12 第 3 步: delivered_at/sent_at 显式写
+                         "", "", _bh))  # §13.12: delivered_at/sent_at 显式写; P2: 正文指纹
                     if cur.rowcount:
                         n_pooled += 1
+                        if _bh:
+                            seen_bodies.add(_bh)
                     # matched_at **保留写入, 但已不是闸门** —— 只作观测:
                     #   巡检的「命中水位非空」计数、docs/core/02 §4 的统计仍读它。
                     #   语义 = 首次被**任一**产品命中的时刻 (全局)。
@@ -704,4 +754,6 @@ def _match_comments(product_id: int, kws: list[str], info: dict, sub_id: int,
             c.close()
     except Exception:  # noqa: BLE001 — 评论匹配失败不影响帖子主流程
         pass
+    if stats is not None:      # P2: 出参 —— 入库前丢弃的条数 (按原因分桶, 见 comment_guard)
+        stats["comments_dropped"] = dict(n_dropped)
     return n_pooled

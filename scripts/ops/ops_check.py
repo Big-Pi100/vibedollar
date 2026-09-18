@@ -85,6 +85,11 @@ C2_NET_MAX_SPAN_H = 48.0        # 净速率**最长**基线 (再老就不代表"
 #   并要求跨度落在 [C2_NET_MIN_SPAN_H, C2_NET_MAX_SPAN_H]。
 C6_STAMP_MAX_AGE_H = 24.0       # budget_hit 戳超过这么久 = 陈旧 (接力循环 3~5h/圈)
 COMMENT_ZERO_WARN_PCT = 10.0    # created_utc=0 占比告警线 (存量实测 6.6%)
+# P2 (2026-09-19 owner 拍板): 评论**候选**里 bot/样板正文的占比告警线。
+#   实测修前 8.2% (652/7,947 条评论候选作者 = AutoModerator; e2e 报告 P2) ——
+#   5% 是"明显不对"的线, 不是"稀有"的线: 入库侧已按同一口径拦截 (comment_guard),
+#   稳态应趋近 0; 一旦回升 >5% 说明拦截漏了 (新写入又在放 bot 进池)。
+COMMENT_LEAD_BOT_WARN_PCT = 5.0
 
 # 阶段2 的四种收尾 (key → 日志里那一行的特征串)。**取文中最后出现的那个** ——
 #   2026-09-18 起"一遍已试完全部 stale 带"与"预算到点"**都会**落 budget_hit 戳,
@@ -204,6 +209,44 @@ def comment_created_zero_level(zero_n, total_n) -> tuple:
         return "🟡", txt + (" — 超过 %.0f%%: 存量之外**可能新写入也在丢时间**"
                             "(查 upsert_comments) 或回填没生效" % COMMENT_ZERO_WARN_PCT)
     return "", txt
+
+
+def comment_lead_bot_level(bot_n, total_n) -> tuple:
+    """评论**候选**里 bot/样板正文占比的判级 (纯函数, P2) -> (级别, 文本); 级别 "" = 不报。
+
+    分子 = 作者在 comment_guard.BOT_AUTHORS 或正文命中 BOT_BODY_SIGNATURES 的
+      **可交付**评论候选 (已标记不可交付的存量行**不计入**分子分母 —— 它们已经
+      被挡在候选之外, 再算进来会让占比永远降不下去, 指标就失去意义)。
+    分母 = 全部可交付评论候选 (lead_pool.kw_type='comment' 且未被标记)。
+    阈值 5%: 实测修前 8.2% (652/7,947) → 🟡; 入库拦截后稳态应趋近 0,
+      回升即说明"新写入又在放 bot 进池"(与 comment_store 指纹表同源判定)。
+    """
+    b, t = int(bot_n or 0), int(total_n or 0)
+    if t <= 0:
+        return "", "评论候选 0 条 (无数据, 不判占比)"
+    pct = b * 100.0 / t
+    txt = "评论候选 bot/样板占比 %.2f%% (%d/%d)" % (pct, b, t)
+    if pct > COMMENT_LEAD_BOT_WARN_PCT:
+        return "🟡", txt + (" — 超过 %.0f%%: 入库侧拦截可能漏了"
+                            "(查 pipeline/comment_guard 的 BOT_AUTHORS / "
+                            "BOT_BODY_SIGNATURES)" % COMMENT_LEAD_BOT_WARN_PCT)
+    return "", txt
+
+
+def comment_lead_bot_predicate() -> tuple:
+    """(SQL 谓词, 参数) —— bot/样板判定**从 comment_guard 常量表生成**。
+
+    刻意不在这里手写第二份指纹: 入库拦截 (写侧) 与巡检 (读侧) 必须同源,
+    否则"拦截口径"和"指标口径"会各走各的 (本仓库反复踩过的漂移)。
+    """
+    from vibedollar_v2.pipeline import comment_guard as _cg
+    _authors = sorted(_cg.BOT_AUTHORS)
+    _sigs = list(_cg.BOT_BODY_SIGNATURES)
+    pred = ("lower(btrim(cs.author)) IN (" + ",".join(["%s"] * len(_authors)) + ")"
+            + (" OR " if _sigs else "")
+            + " OR ".join(["cs.body ILIKE %s"] * len(_sigs)))
+    args = list(_authors) + ["%" + s + "%" for s in _sigs]
+    return pred, args
 
 
 def c2_net_rate(cycles, fallback: float = C2_NET_RATE_FALLBACK) -> dict:
@@ -1665,6 +1708,31 @@ try:
         _sv["comment_created_zero_msg"] = _mvc
         if _lvc:
             _sa(_lvc, _mvc)
+        # ── P2 (2026-09-19 owner 拍板): 评论**候选**里 bot/样板正文占比 ──────────
+        #   修前实测 8.2% (652/7,947) —— 这些候选被交付给客户白花评分精力。
+        #   分子分母都只看**可交付**候选 (已标记不可交付的存量不算) —— 指标要回答
+        #   "现在池子里还会不会漏 bot", 不是"历史上有多少"。判定与入库侧同源
+        #   (comment_lead_bot_predicate 从 comment_guard 常量表生成)。
+        #   成本: lead_pool(7,947 条评论候选) ⋈ comment_store(comment_id 主键) —— 有界。
+        try:
+            _bp, _bargs = comment_lead_bot_predicate()
+            _bq = c14.execute(
+                "SELECT COUNT(*), COUNT(*) FILTER (WHERE " + _bp + ") "
+                "FROM lead_pool lp JOIN comment_store cs "
+                "  ON cs.comment_id = lp.comment_id "
+                "WHERE lp.kw_type='comment' "
+                "AND COALESCE(lp.nondeliverable_reason,'')=''", tuple(_bargs)).fetchone()
+            _sv["comment_lead_total"] = int(_bq[0] or 0)
+            _sv["comment_lead_bot"] = int(_bq[1] or 0)
+            _sv["comment_lead_bot_pct"] = (round(_bq[1] * 100.0 / _bq[0], 2)
+                                           if _bq[0] else None)
+            _lvb, _mvb = comment_lead_bot_level(_bq[1], _bq[0])
+            _sv["comment_lead_bot_level"] = _lvb
+            _sv["comment_lead_bot_msg"] = _mvb
+            if _lvb:
+                _sa(_lvb, _mvb)
+        except Exception as _be:  # noqa: BLE001 — 指标失败不影响巡检主体
+            _sv["comment_lead_bot_msg"] = "占比判定不可用: %s" % (str(_be)[:80],)
         # 锚点陈旧度 (订阅清单 ∪ 池内) — 评论刷新的覆盖目标
         _anc = c14.execute(
             "WITH anchor AS ("
