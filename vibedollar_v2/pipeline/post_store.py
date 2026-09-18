@@ -158,6 +158,39 @@ def _pg_try_ddl(c, sql: str, label: str) -> bool:
         return False
 
 
+# ── sub_catalog rules 分析列: **可复用的安全入口** (2026-09-18 P0) ─────────────
+# 为什么单独抽一个公开函数: 阶段6 的三条腿用**三套连接工厂** ——
+#   · vibedollar_v2/pipeline/sub_rules.py  → post_store._conn()  (走本文件的 _pg_ensure_schema)
+#   · scripts/merge_sub_rules.py            → metrics._conn()     (**不走**本文件)
+#   · scripts/fetch_sub_rules.py            → metrics._conn()
+#   · scripts/backfill_rules_raw_hash.py    → metrics._conn()
+# 把补列只挂在 _pg_ensure_schema 上, 后面那几条连接**永远见不到新列** → 第一次查
+# analyzed_raw_hash 就炸 (column does not exist), 而不是"自动补上" —— 那正是本仓库
+# 反复踩过的"改了代码线上没那列"的静默漂移。所以补列动作抽成任何连接都能调的入口。
+# 判据/手法与 _pg_ensure_schema 内**同源** (先查 information_schema 纯 SELECT, 缺了才发
+# 限时 DDL —— 见 _pg_column_exists / _pg_try_ddl 的事故注释), 不另写一套裸 ALTER。
+SUB_CATALOG_RULES_COLUMNS = (
+    # 2026-09-18 P0 (owner 已同意): raw 文本指纹 —— 把"这行 raw 有没有被分析/结构化消费过"
+    #   从时间戳判据换成**内容判据**。写侧 = sub_rules.analyze_all (分析腿) 与
+    #   merge_sub_rules.main (合并腿); 算指纹的唯一函数 = sub_rules_map.raw_fingerprint。
+    ("analyzed_raw_hash", "TEXT"),
+)
+
+
+def ensure_rules_columns(c, columns=SUB_CATALOG_RULES_COLUMNS) -> bool:
+    """保证 sub_catalog 的 rules 分析列存在 (幂等; **任何连接**都可调)。True = 全就绪。
+
+    与 _pg_ensure_schema 的区别只是"给哪条连接用" —— 判据与 DDL 手法完全同源:
+    先查 information_schema (纯 SELECT, 不拿表锁), 只有确实缺列才发限时 DDL。
+    """
+    ok = True
+    for _col, _ddl in columns:
+        if not _pg_column_exists(c, "sub_catalog", _col):
+            ok &= _pg_try_ddl(c, "ALTER TABLE sub_catalog ADD COLUMN IF NOT EXISTS "
+                                 f"{_col} {_ddl}", f"sub_catalog.{_col}")
+    return ok
+
+
 def _pg_ensure_schema(c) -> bool:
     """保证 PG 侧 post_store/comment_store 的列与索引就绪 (存在性检查 + 限时 DDL)。
 
@@ -234,7 +267,10 @@ def _pg_ensure_schema(c) -> bool:
             # (窗口内这 100 帖带来的评论量的窗口外推, 见 backfill_sub_catalog.estimate_dimensions)。
             ("posts_7d", "INTEGER DEFAULT -1"),
             ("comments_7d", "INTEGER DEFAULT -1"),
-            ("comments_90d", "INTEGER DEFAULT -1")):
+            ("comments_90d", "INTEGER DEFAULT -1"),
+            # 2026-09-18 P0: raw 指纹列 —— 声明在 SUB_CATALOG_RULES_COLUMNS (单一真源),
+            #   这里**不重抄字面量** (同一份声明同时给 ensure_rules_columns 用)。
+            ) + SUB_CATALOG_RULES_COLUMNS:
         if not _pg_column_exists(c, "sub_catalog", _col):
             ok &= _pg_try_ddl(c, "ALTER TABLE sub_catalog ADD COLUMN IF NOT EXISTS "
                                  f"{_col} {_ddl}", f"sub_catalog.{_col}")
@@ -453,6 +489,9 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
         rule_evidence TEXT DEFAULT '',         -- JSON: code → 原文片段(可核对)
         rules_analysis_source TEXT DEFAULT '',
         rules_analyzed_at TIMESTAMPTZ,
+        -- 2026-09-18 P0: raw 文本指纹 (内容判据; 算它的唯一函数 = sub_rules_map.raw_fingerprint)。
+        -- 老库由 _pg_ensure_schema → SUB_CATALOG_RULES_COLUMNS 幂等补列。
+        analyzed_raw_hash TEXT,
         listed_at TEXT NOT NULL,
         updated_at TEXT NOT NULL)""")
     if not is_pg():

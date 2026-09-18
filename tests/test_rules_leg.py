@@ -30,6 +30,8 @@ _TMPDIRS = []
 
 
 def _cleanup_tmpdirs():
+    if os.environ.get("KEEP_TMP") == "1":   # 调试: KEEP_TMP=1 时保留现场
+        return
     for _d in _TMPDIRS:
         for _ in range(3):
             if not os.path.isdir(_d):
@@ -112,10 +114,19 @@ check("S3b stamp 格式可解析 (rounds=i/N pending=M struct_pending=S catalog=
 _pend_sql = Q + "rules_json IS NULL" + Q
 check("S4 待补判据与 scripts/fetch_sub_rules.py 的 PENDING_SQL **逐字一致**",
       "RULES_PENDING_SQL=" + _pend_sql in SRC and "PENDING_SQL = " + _pend_sql in FS)
-_js = "rules_json IS NOT NULL AND NOT jsonb_exists(rules_json, " + SQ + "structured" + SQ + ")"
-check("S4b 结构化待补判据与 merge_sub_rules.STRUCT_PENDING_SQL 一致",
-      "RULES_STRUCT_PENDING_SQL=" + Q + _js + Q in SRC
-      and "STRUCT_PENDING_SQL = (" + Q + _js + Q + ")" in MG)
+# S4b 的口径 2026-09-18 P0 升级: 判据不再是一个"字面量字符串", 而是
+#   merge 侧 STRUCT_PENDING_SQL / STRUCT_STALE_SQL 两个常量的组合。**不再人肉同步两处字符串**
+#   —— 这里 import 真模块取值, 与看守里的字面量**逐字比对** (最严的那种一致性检查)。
+import scripts.merge_sub_rules as _MRGM  # noqa: E402
+_sps = _MRGM.STRUCT_PENDING_SQL
+check("S4b 结构化待补判据: 看守的字面量 == merge_sub_rules.STRUCT_PENDING_SQL (**import 真值**比对)",
+      ("RULES_STRUCT_PENDING_SQL=" + Q + _sps + Q) in SRC
+      and "STRUCT_PENDING_SQL = " + Q + "rules_json IS NOT NULL AND (" + Q + " + STRUCT_STALE_SQL"
+      in MG,
+      "merge=%r" % _sps)
+check("S4c 判据含'structured 比 raw 旧'那一半 (**raw 被原地刷新**时才会重算)",
+      "STRUCT_STALE_SQL" in MG and _MRGM.STRUCT_STALE_SQL in _sps
+      and "merged_at" in _sps and "fetched_at" in _sps)
 check("S5 走**现有抓取实现** (同一支脚本), 不另写一套 HTTP",
       "-m scripts.fetch_sub_rules --scope all --limit" in _CODE
       and "urllib" not in _CODE and "curl " not in _CODE)
@@ -226,7 +237,7 @@ print("== S12. 静态: 合并腿按**主键**回写 (性能回归守卫) ==")
 #   (EXPLAIN 实测 179ms/行 / Rows Removed by Filter: 158,007) → 只有 7 行/秒。
 #   改回按 display_name 找行 = 静默退化 100 倍 (接力每循环白烧 ~1 小时)。
 # 只看**回写语句本身** (黄金样例那 3 条只读查询仍用 lower(display_name), 无妨)。
-_ui = _MG_CODE.index("UPDATE sub_catalog SET rules_json=?::jsonb, rules_analyzed_at=now()")
+_ui = _MG_CODE.index("UPDATE sub_catalog SET rules_json=?::jsonb, analyzed_raw_hash=?")
 _use = _MG_CODE[_ui:_ui + 220]
 check("S12 ★merge_sub_rules 按 id 回写 (Index Scan), 不再按 lower(display_name) 定位",
       "WHERE id=?" in _use and "lower(display_name)" not in _use
@@ -271,7 +282,10 @@ DQ = chr(34)
 #   STRUCT = 配对腿补完。所以"阴性不被重拉"这条逆测测的是**判据本身**, 不是 mock。
 FAKE = chr(10).join([
     "#!/bin/bash",
-    "mod=" + DQ + "$3" + DQ,
+    # mod = "-m" 后面那个词 (不假设位置: 看守里有的调用带 -u 有的不带)
+    "mod=" + DQ + DQ + "; prev=" + DQ + DQ,
+    "for a in " + DQ + "$@" + DQ + "; do [ " + DQ + "$prev" + DQ + " = " + DQ + "-m" + DQ + " ] && mod=" + DQ + "$a" + DQ + "; prev=" + DQ + "$a" + DQ + "; done",
+    "echo " + DQ + "MOD=[$mod]" + DQ + " >> fakedbg.txt",
     "case " + DQ + "$mod" + DQ + " in",
     "  scripts.merge_sub_rules)",
     "    echo merge >> merge.txt",
@@ -281,6 +295,30 @@ FAKE = chr(10).join([
     "    exit 0;;",
     "  vibedollar_v2.pipeline.sub_rules)",
     "    echo analyze >> analyze.txt",
+    "    exit 0;;",
+    # 2026-09-18 P0: 锁 CLI。**优先走真 python + 真锁模块** (WSL 有 /usr/bin/python3, 仓库在
+    #   /mnt/e/...) —— 这样测的是**真锁**: O_EXCL 原子获取 / pid 判活 / token 校验;
+    #   只有找不到 python3 时才退化成 bash 极简文件锁 (只验证看守的**接线**, 兜底用)。
+    #   ⚠️ 模式放在**最前**且带通配 —— 子命令在命令行里的位置不固定 (--path 在 acquire 前)。
+    "  *sub_rules_lock*)",
+    "    if [ -n " + DQ + "${REPO_PY:-}" + DQ + " ]; then",
+    "      PYTHONPATH=" + DQ + "$REPO" + DQ + " exec " + DQ + "$REPO_PY" + DQ +
+    "        -m vibedollar_v2.pipeline.sub_rules_lock " + DQ + "${@:4}" + DQ,
+    "    fi",
+    "    sub=" + DQ + DQ,
+    "    for a in " + DQ + "$@" + DQ + "; do",
+    "      case " + DQ + "$a" + DQ + " in acquire|release) sub=" + DQ + "$a" + DQ + ";; esac",
+    "    done",
+    "    if [ " + DQ + "$sub" + DQ + " = " + DQ + "acquire" + DQ + " ]; then",
+    "      if [ -e " + DQ + "$RULES_LOCK_PATH" + DQ + " ]; then echo " + DQ + "REFUSED bash-fallback: lock file exists" + DQ + " >&2; exit 9; fi",
+    "      if ( set -C; : > lockfallback ) 2>/dev/null; then",
+    "        echo " + DQ + "LOCKED token=fallbacktok path=$RULES_LOCK_PATH pid=$$ entry=bash-fallback" + DQ + ",",
+    "        exit 0",
+    "      fi",
+    "      echo " + DQ + "REFUSED bash-fallback: lock exists" + DQ + " >&2",
+    "      exit 9",
+    "    fi",
+    "    rm -f lockfallback",
     "    exit 0;;",
     "esac",
     "echo fetch >> calls.txt",
@@ -301,10 +339,33 @@ FAKE = chr(10).join([
 ])
 
 
-def _run_leg(rows, rounds, slice_s, mode, runs=1):
-    """真跑抽取出来的 rules_backfill(); 返回 (stdout 键值, log 文本, 原始输出)。"""
+def _wsl(p):
+    """Windows 路径 → WSL 路径 (/mnt/e/...) —— 临时目录在仓库根下, 假 $PY 用它做 PYTHONPATH。"""
+    d, rest = os.path.splitdrive(os.path.abspath(p))
+    if d:
+        return "/mnt/" + d[0].lower() + rest.replace("\\", "/")
+    return p.replace("\\", "/")
+
+
+def _run_leg(rows, rounds, slice_s, mode, runs=1, hold_lock=False, trap_test=False):
+    """真跑抽取出来的 rules_backfill(); 返回 (stdout 键值, log 文本, 原始输出)。
+
+    hold_lock=True : **先用真锁模块占住** $RULES_LOCK_PATH (owner_pid = 本进程 = 活的),
+                     用来真跑"第二个写入者被拒 + fail-closed 跳过整段";
+    trap_test=True : 生成"取锁后立刻 exit"的 stub —— 验证 **EXIT trap 释放** (不给显式
+                     release 的机会)。
+    """
     d = tempfile.mkdtemp(dir=_ROOT, prefix="_tmp_rulesleg_")
     _TMPDIRS.append(d)
+    _lp = os.path.join(d, "rules.lock")
+    _held = None
+    if hold_lock:
+        # 用**真锁模块**占住, 但 owner_pid 记 **1**: 本机 bash 是 WSL (Linux), 而测试进程是
+        #   Windows python —— Windows pid 在 WSL 的 pid 命名空间里查不到, 会被判成"死 pid"
+        #   而回收 (那是跨环境的观测差异, 不是锁的缺陷)。pid 1 在两个命名空间里都活着,
+        #   这样才能真跑出"第二个写入者被拒"。业务机单环境时用测试进程自己的 pid 即可。
+        import vibedollar_v2.pipeline.sub_rules_lock as _LK
+        _held = _LK.acquire("guard-held", path=_lp, owner_pid=1)
 
     def W(n, s):
         with open(os.path.join(d, n), "w", encoding="utf-8", newline=chr(10)) as f:
@@ -322,8 +383,14 @@ def _run_leg(rows, rounds, slice_s, mode, runs=1):
         "RULES_SLICE_SUBS=%d" % slice_s,
         "RULES_ANALYZE_MAX=50",
         "RULES_BUDGET_STAMP=stamp.txt",
+        "RULES_LOCK_PATH=rules.lock",      # ← 覆盖成临时文件 (真锁模块仍按真语义判别)
+        "REPO=" + DQ + _wsl(_ROOT) + DQ,   # 假 $PY 走真 python3 时需要
+        "REPO_PY=" + DQ + "$(command -v python3 2>/dev/null || true)" + DQ,
+        # 假 $PY 是**另一个 bash 进程** —— 只有 export 过去的变量它才看得见
+        "export REPO REPO_PY RULES_LOCK_PATH",
         "LOG=log.txt",
         "PY=" + DQ + "bash fakepy" + DQ,
+        E("PRELOCK", "cat " + DQ + "$RULES_LOCK_PATH" + DQ + " 2>/dev/null | tr " + DQ + chr(92) + "n" + DQ + " " + DQ + ";" + DQ),
         "catalog_n() { echo 100; }",
         "log() { echo " + DQ + "$*" + DQ + " >> " + DQ + "$LOG" + DQ + "; }",
         "rate_backoff() { echo b >> rate.txt; }",
@@ -336,7 +403,12 @@ def _run_leg(rows, rounds, slice_s, mode, runs=1):
         "  esac",
         "}",
         FUNCS,
-        chr(10).join(["rules_backfill"] * runs),
+        # trap_test: 取锁后**立刻 exit** —— 不给 rules_lock_release 显式调用的机会,
+        #   锁只能靠 EXIT trap 回来 (这是"异常/被 kill 也必须释放"的真跑验证)。
+        ("rules_lock_acquire || true" if trap_test else ""),
+        (E("LOCKBEFORE", "test -f " + DQ + "$RULES_LOCK_PATH" + DQ + " && echo yes || echo no")
+         if trap_test else ""),
+        ("exit 7" if trap_test else chr(10).join(["rules_backfill"] * runs)),
         E("PENDING", "grep -c " + DQ + "|NULL$" + DQ + " rows.txt"),
         E("RULE_ROWS", "grep -c " + DQ + "|RULES$" + DQ + " rows.txt"),
         E("NEGATIVE", "grep -c " + DQ + "|MISSING$" + DQ + " rows.txt"),
@@ -346,29 +418,43 @@ def _run_leg(rows, rounds, slice_s, mode, runs=1):
         E("ANALYZED", "cat analyze.txt 2>/dev/null | wc -l"),
         E("STAMP", "test -f " + DQ + "$RULES_BUDGET_STAMP" + DQ + " && echo yes || echo no"),
         E("STAMPBODY", "head -n 1 " + DQ + "$RULES_BUDGET_STAMP" + DQ + " 2>/dev/null"),
+        E("LOCKFILE", "test -f " + DQ + "$RULES_LOCK_PATH" + DQ + " && echo yes || echo no"),
+        E("FAKEDBG", "grep -h . fakedbg.txt 2>/dev/null | tr " + DQ + chr(92) + "n" + DQ + " " + DQ + ";" + DQ + " | head -c 300"),
         "",
     ])
     W("run.sh", stub)
     try:
+        _env = {k: v for k, v in os.environ.items()
+                if k != "VIBEDOLLAR_SUB_RULES_LOCK_TOKEN"}   # 别让重入令牌泄进被测进程
         r = subprocess.run(["bash", "run.sh"], capture_output=True, encoding="utf-8",
-                           errors="replace", cwd=d)
+                           errors="replace", cwd=d, env=_env)
     except Exception as e:
         print("    [dbg] %s: %s" % (type(e).__name__, str(e)[:120]))
+        if _held is not None:
+            _held.release()
         shutil.rmtree(d, ignore_errors=True)
         return None, "", ""
     out = (r.stdout or "") + (r.stderr or "")
     _keys = ("PENDING", "RULE_ROWS", "NEGATIVE", "SEEN", "FETCH_CALLS",
-             "MERGED", "ANALYZED", "STAMP", "STAMPBODY")
+             "MERGED", "ANALYZED", "STAMP", "STAMPBODY", "LOCKFILE", "LOCKBEFORE",
+             "FAKEDBG", "PRELOCK")
     vals = {}
     for ln in out.splitlines():
         if "=" in ln and ln.split("=", 1)[0] in _keys:
             vals[ln.split("=", 1)[0]] = ln.split("=", 1)[1].strip()
+    # LOCKAFTER 由**测试进程**在子进程退出后判 (trap 是在子进程退出时才跑完的)
+    vals["LOCKAFTER"] = "yes" if os.path.exists(_lp) else "no"
     try:
         with open(os.path.join(d, "log.txt"), encoding="utf-8", errors="replace") as f:
             lg = f.read()
     except OSError:
         lg = ""
-    shutil.rmtree(d, ignore_errors=True)
+    if _held is not None:              # 守卫自己占的锁, 由守卫自己放
+        _held.release()
+    if os.environ.get("KEEP_TMP") != "1":      # 调试用: KEEP_TMP=1 保留现场
+        shutil.rmtree(d, ignore_errors=True)
+    else:
+        print("    [keep] %s" % d)
     return vals, lg, out
 
 
@@ -1014,6 +1100,149 @@ check("B14 ops_check 采集 scope 闸门四数 + 脏值进判级 (采了没人�
 check("B15 逆测口径: 无复核表时三个数是 None(**不是 0**) —— 0 会被读成'复核过但全 drop'",
       '_rl["scope_reviewed"] = _rl["scope_keep"] = _rl["scope_drop"] = None' in OC
       and "_rlc.rollback()" in OC)
+
+print("== P. 内容判据 (2026-09-18 P0: 时间戳判据 + 人工顺序纪律 → 内容判据) ==")
+import hashlib as _hl  # noqa: E402
+from vibedollar_v2.pipeline import sub_rules_map as _RMF  # noqa: E402
+from vibedollar_v2.pipeline import sub_rules as _SRF      # noqa: E402
+_SR_SRC = _read(os.path.join(_ROOT, "vibedollar_v2", "pipeline", "sub_rules.py"))
+_SR_CODE = chr(10).join(ln for ln in _SR_SRC.splitlines() if not ln.lstrip().startswith("#"))
+_MAP_SRC = _read(os.path.join(_ROOT, "vibedollar_v2", "pipeline", "sub_rules_map.py"))
+_BG = _read(os.path.join(_ROOT, "scripts", "backfill_rules_raw_hash.py"))
+_BG_CODE = chr(10).join(ln for ln in _BG.splitlines() if not ln.lstrip().startswith("#"))
+_PS = _read(os.path.join(_ROOT, "vibedollar_v2", "pipeline", "post_store.py"))
+
+check("P1 指纹函数**单一真源**: 只有 sub_rules_map 定义 def raw_fingerprint(, 三条腿都调它",
+      "def raw_fingerprint(" in _MAP_SRC and _MAP_SRC.count("def raw_fingerprint(") == 1
+      and "raw_fingerprint(" in _SR_CODE and "raw_fingerprint(" in _MG_CODE
+      and "raw_fingerprint(" in _BG_CODE)
+check("P1b 三条腿**没有第二份实现** (md5(json.dumps(...)) 只出现在 sub_rules_map)",
+      _SR_CODE.count("md5(") == 0 and _MG_CODE.count("md5(") == 0
+      and "md5(" in _MAP_SRC)
+check("P1c 规范化口径写死在常量里 (排序键 + 稳定分隔符 + 不转义中文)",
+      "FINGERPRINT_JSON_KW" in _MAP_SRC and "sort_keys" in _MAP_SRC
+      and "separators" in _MAP_SRC and "ensure_ascii" in _MAP_SRC)
+
+_fp = _RMF.raw_fingerprint
+check("P2 指纹真跑: 键序不影响 (sort_keys)", _fp({"b": 1, "a": 2}) == _fp({"a": 2, "b": 1}))
+check("P2b 指纹真跑: 内容变了指纹就变 (自愈判据的前提)",
+      _fp([{"short_name": "No spam"}]) != _fp([{"short_name": "No spam!"}]))
+check("P2c 指纹真跑: **None(rules_json IS NULL) 与 [](阴性缓存) 必须不同**",
+      _fp(None) != _fp([]) and _fp(None) == _fp("null") and _fp([]) == _fp("[]"))
+check("P2d 指纹真跑: 等价 JSON 文本与已解析对象同值 (SQL 侧 (rules_json->'raw')::text 可直接传)",
+      _fp('[{"a": 1, "b": [1, 2]}]') == _fp([{"b": [1, 2], "a": 1}]))
+check("P2e 指纹确定性: 同输入两次调用同值 + 32 位十六进制",
+      _fp([1, 2, 3]) == _fp([1, 2, 3]) and len(_fp([1, 2, 3])) == 32)
+
+_FPROW = [{"short_name": "Be civil", "description": "no spam"}]
+_H = _fp(_FPROW)
+_AT = "2026-09-18 10:00:00"
+check("P3 --missing 判据 ①: rules_analyzed_at IS NULL → no_analysis (合并腿先落 structured 也不算已分析)",
+      _SRF.missing_reason(_H, _FPROW, None, _AT) == "no_analysis")
+check("P3b 判据 ②: 指纹为空 (列刚加/回填留空) → hash_null",
+      _SRF.missing_reason("", _FPROW, _AT, _AT) == "hash_null")
+check("P3c 判据 ③ ★自愈主判据: 指纹 ≠ 当前 raw 指纹 → hash_mismatch",
+      _SRF.missing_reason(_fp([{"short_name": "OLD"}]), _FPROW, _AT, _AT) == "hash_mismatch")
+check("P3d 判据 ④ 兜底: 指纹一致但 rules_fetched_at 比 rules_analyzed_at 新 → text_stale",
+      _SRF.missing_reason(_H, _FPROW, _AT, "2026-09-18 11:00:00") == "text_stale")
+check("P3e 逆测: 指纹一致 + 时间戳不新 → **空串** (不重分析; 否则每轮全表白跑)",
+      _SRF.missing_reason(_H, _FPROW, _AT, "2026-09-18 09:00:00") == "")
+check("P3f 逆测: fetched_at 为 NULL 时**不判过期** (不编数据)",
+      _SRF.missing_reason(_H, _FPROW, _AT, None) == "")
+
+check("P4 分析腿: rules_analyzed_at 与 analyzed_raw_hash 在**同一条 UPDATE** 里写",
+      "rules_analyzed_at=?, analyzed_raw_hash=?" in _SR_CODE
+      and "WHERE display_name=?" in _SR_CODE)
+check("P4b 分析腿: 指纹取自该行的 rules_json->'raw' (与判据同一份输入)",
+      "rules_json->'raw'" in _SR_CODE and "RM.raw_fingerprint(raw)" in _SR_CODE)
+check("P4c 分析腿: 判据是 Python 侧内容比较 (扫全表轻列 / 不在 SQL 里另凑一份指纹)",
+      "_scan_missing" in _SR_CODE and "MISSING_SCAN_PAGE" in _SR_CODE)
+
+check("P5 ★合并腿**不再写** rules_analyzed_at (该语义归分析腿独占 —— 本次 P0 的根因)",
+      "rules_analyzed_at" not in _MG_CODE)
+check("P5b 合并腿写 analyzed_raw_hash, 且仍按主键回写",
+      "analyzed_raw_hash=?" in _MG_CODE and "WHERE id=?" in _MG_CODE)
+check("P5c 合并腿增量判据含'structured 比 raw 旧' (raw 被原地刷新时自动重算)",
+      "STRUCT_STALE_SQL" in _MG_CODE and "merged_at" in _MG_CODE)
+check("P5d 合并腿用 metrics._conn() → **显式**补列 (不走 post_store.init_tables)",
+      "ensure_rules_columns" in _MG_CODE)
+
+check("P6 回填脚本判据**: merged_at >= rules_fetched_at 且 rules_analysis_source <> ''",
+      "PROVABLE_SQL" in _BG_CODE
+      and ">= rules_fetched_at" in _BG_CODE
+      and "rules_analysis_source" in _BG_CODE)
+check("P6b ★回填脚本**绝不写** rules_analyzed_at (只写指纹; 注明/打印提到它不算写)",
+      "SET rules_analyzed_at" not in _BG_CODE and "rules_analyzed_at=?" not in _BG_CODE
+      and "SET analyzed_raw_hash=?" in _BG_CODE)
+check("P6c 回填脚本默认 dry-run (--apply 才写), 且回填也走 WHERE id=? (Index Scan)",
+      '"--apply"' in _BG_CODE and "WHERE id=?" in _BG_CODE)
+check("P6d 回填脚本走**锁** (写者身份) + 走安全入口补列",
+      "sub_rules_lock" in _BG_CODE and "ensure_rules_columns" in _BG_CODE)
+
+check("P7 DDL 走既有安全入口: 列声明在 post_store 且用 _pg_column_exists/_pg_try_ddl",
+      '"analyzed_raw_hash", "TEXT"' in _PS
+      and "SUB_CATALOG_RULES_COLUMNS" in _PS
+      and "def ensure_rules_columns(" in _PS
+      and '_pg_column_exists(c, "sub_catalog", _col)' in _PS)
+check("P7b 没有裸 ALTER: 仓库里 analyzed_raw_hash 的 ALTER 只出现在 post_store 的安全入口里",
+      _SR_CODE.count("ALTER TABLE sub_catalog") == 0
+      and _MG_CODE.count("ALTER TABLE sub_catalog") == 0
+      and _BG_CODE.count("ALTER TABLE sub_catalog") == 0)
+_DOC_P0 = _read(os.path.join(_ROOT, "docs", "sub-rules-schema-v1-20260914.md"))
+check("P8 文档同步 (§2.10): 内容判据 + 互斥锁 + **3,804 行假已分析**的事实 + "
+      "'rules_analyzed_at 非空 ≠ 已分析'这条口径 (改代码不改口径 = 红)",
+      "## 2.10" in _DOC_P0 and "analyzed_raw_hash" in _DOC_P0
+      and "3,804" in _DOC_P0 and "非空 ≠ 这行被分析过" in _DOC_P0
+      and "_sub_catalog_rules.lock" in _DOC_P0)
+
+print("== LK. 互斥锁 (2026-09-18 P0: fail-closed) ==")
+_LK_SRC = _read(os.path.join(_ROOT, "vibedollar_v2", "pipeline", "sub_rules_lock.py"))
+_FS_SRC = FS
+check("LK1 锁原语: 原子获取 O_CREAT|O_EXCL + fail-closed 退出码 9 (与 3=上游不可用 区分)",
+      "O_CREAT | os.O_EXCL" in _LK_SRC and "REFUSED_EXIT = 9" in _LK_SRC)
+check("LK2 锁原语: 死 pid / pid 复用 / 锁龄三条回收判据 + 回收打日志",
+      "def _reclaim_reason(" in _LK_SRC and "已不存在" in _LK_SRC
+      and "已被复用" in _LK_SRC and "锁龄超阈值" in _LK_SRC
+      and "_log(" in _LK_SRC)
+check("LK3 三个手工入口都**先取锁再干活**, 取不到就 refuse (非零退出)",
+      "LK.acquire(" in _FS_SRC and "LK.refuse(" in _FS_SRC
+      and "LK.acquire(" in _SR_SRC and "LK.refuse(" in _SR_SRC
+      and "LK.acquire(" in _MG_CODE and "LK.refuse(" in _MG_CODE)
+check("LK3b 只读入口**不占锁** (--check/--pending/--dry/--text/--stats 不该被锁挡住)",
+      "只读" in _FS_SRC and "只读" in _SR_SRC)
+check("LK4 阶段6: rules_backfill 里**先取锁**再抓取/配对腿, 且成功路径也释放",
+      "if ! rules_lock_acquire; then" in SRC
+      and SRC.index("if ! rules_lock_acquire; then") < SRC.index("-m scripts.fetch_sub_rules --scope all")
+      and "rules_close" in SRC
+      and SRC.index("rules_lock_release          # ★成功路径也释放")
+      > SRC.index("-m scripts.merge_sub_rules --only-new"))
+check("LK5 阶段6: EXIT/INT/TERM trap 释放 (异常/被 kill 也要还锁)",
+      "trap 'rules_lock_release' EXIT INT TERM" in SRC)
+check("LK6 阶段6: 锁路径/锁龄是常量 (可覆盖), token 透传给子进程走重入",
+      "RULES_LOCK_PATH=" in SRC and "RULES_LOCK_STALE_SECONDS=" in SRC
+      and "export VIBEDOLLAR_SUB_RULES_LOCK_TOKEN=" in SRC)
+
+_d5 = _run_leg(_null(4), 2, 2, "RULES")               # 正常: 取锁 → 抓取 → 分析 → 合并 → 释放
+_d6 = _run_leg(_null(4), 2, 2, "RULES", hold_lock=True)   # 第二者: 已被真锁占住
+_d7 = _run_leg(_null(2), 0, 2, "RULES", trap_test=True)   # trap: 取锁后 exit
+if any(c[0] is None for c in (_d5, _d6, _d7)):
+    skip("LK7-LK9 动态锁断言", "本机 bash 跑不了临时脚本 —— 业务机 Linux 上必跑")
+else:
+    check("LK7 ★动态(真锁): 无冲突时 rules_backfill 正常跑完, 且**退出前锁已释放** (得 %s)"
+          % (_d5[0],),
+          _d5[0].get("LOCKFILE") == "no" and int(_d5[0].get("ANALYZED", 0)) >= 1
+          and int(_d5[0].get("MERGED", 0)) >= 1
+          and _d5[1].count("已持有互斥锁") >= 1)
+    check("LK8 ★动态(真锁被占): 第二个写入者被拒 → **整段跳过** (0 抓取/0 分析/0 合并), 且日志点名 fail-closed",
+          _d6[0].get("FETCH_CALLS") == "0" and _d6[0].get("ANALYZED") == "0"
+          and _d6[0].get("MERGED") == "0"
+          and "未取得互斥锁" in _d6[1] and "skipping" not in _d6[1].lower(),
+          "vals=%s log=%r" % (_d6[0], _d6[1][:400]))
+    check("LK8b ★被拒时**不许删别人的锁** (守卫的锁仍在: LOCKFILE=yes)",
+          _d6[0].get("LOCKFILE") == "yes", "vals=%s" % (_d6[0],))
+    check("LK9 ★动态(trap): 取锁后立刻 exit → LOCKBEFORE=yes / LOCKAFTER=no (EXIT trap 真释放)",
+          _d7[0].get("LOCKBEFORE") == "yes" and _d7[0].get("LOCKAFTER") == "no",
+          "vals=%s out=%r log=%r" % (_d7[0], _d7[2][-400:], _d7[1][:400]))
 
 print()
 print("=== %d/%d PASS ===" % (PASSED, PASSED + FAILED))

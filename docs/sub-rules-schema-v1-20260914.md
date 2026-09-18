@@ -100,13 +100,13 @@
 | 列/键 | 写入方 | 判据 |
 |---|---|---|
 | `sub_catalog.rules_json`（`raw`/`rules_url`/`fetched_at`/`source`/`missing`） | `scripts/fetch_sub_rules.py` | 待补 = `rules_json IS NULL` |
-| `sub_catalog.rules_json->structured` | `scripts/merge_sub_rules.py` | 待补 = `NOT jsonb_exists(rules_json, 'structured')` |
-| `rule_flags` / `rule_evidence` / `rules_analysis_source` / `rules_analyzed_at` | `vibedollar_v2/pipeline/sub_rules.py --missing`（存量旧码归一: `--stale-codes`，§2.5-A） | `rules_analyzed_at IS NULL OR rules_fetched_at > rules_analyzed_at` |
-| `rules_fetched_at` | **枚举器** `scripts/sub_catalog.py`（同响应白拿文本字段时） | ⚠️ **不是**"有没有拉过 rules"的判据 |
+| `sub_catalog.rules_json->structured` + `analyzed_raw_hash` | `scripts/merge_sub_rules.py` | 待补 = `STRUCT_PENDING_SQL`（缺 structured **或** structured 比它对应的 raw 旧，见 §2.10） |
+| `rule_flags` / `rule_evidence` / `rules_analysis_source` / `rules_analyzed_at` / `analyzed_raw_hash` | `vibedollar_v2/pipeline/sub_rules.py --missing`（存量旧码归一: `--stale-codes`，§2.5-A） | **内容判据** `missing_reason()`（§2.10） |
+| `rules_fetched_at` | **枚举器** `scripts/sub_catalog.py`（同响应白拿文本字段时）+ `fetch_sub_rules` | ⚠️ **不是**"有没有拉过 rules"的判据 |
 
 三者由**接力阶段6**（`_tools/pool_phase_supervisor.sh` 的 `rules_backfill` + 配对腿
-`rules_close`）**每循环自动跟**；顺序**必须先分析后合并**（合并腿写 `rules_analyzed_at=now()`，
-反序会让该行永远不再被分析）。
+`rules_close`）**每循环自动跟**；2026-09-18 起**由互斥锁**（`_sub_catalog_rules.lock`，§2.10）
+把并发写入者挡在门外，**顺序不再需要人工纪律**（合并腿不再写 `rules_analyzed_at`）。
 
 ### 2.3 待补判据（单一真源）
 
@@ -847,3 +847,52 @@ unified diff 行数 : 0
 - **纪律**：本次改动**未 `git add/commit/push`**（由 owner 统一提交）；
   部署脚本已提示"线上领先仓库"，**提交前线上与仓库存在未提交差异是预期状态**。
 - **临时物**：SQL/导出/度量脚本一律放 `/tmp`（业务机）与本机临时目录，**仓库根未留垃圾**。
+
+---
+
+## 2.10 内容判据 + 互斥锁（2026-09-18 P0，owner 已同意）
+
+### 为什么改（线上实测，不是推测）
+
+老链路的"已分析"判据是**时间戳**：分析腿看
+**rules_analyzed_at IS NULL OR rules_fetched_at > rules_analyzed_at**，
+而**合并腿也在写 rules_analyzed_at=now()** —— 于是：
+
+- 合并腿把一个 raw 结构化了 → 时间戳推到现在 → 分析腿认为"这行已经分析过"；
+- 若分析腿当时**根本没跑过这行**（典型：sub_rules --missing --limit 20000 只处理订阅数前 2 万，
+  而 merge_sub_rules --only-new 是**无上限**地把所有缺 structured 的行都补了），这行就
+  **永远不会被分析**；
+- 唯一防线是注释里的"先分析后合并"——**人工顺序纪律**，一条命令就能绕过。
+
+**线上实测**（2026-09-18）：rules_analyzed_at 非空、而 rule_flags / rule_evidence **全空**的行
+= **3,804 行**（且 rules_analysis_source = 空串，说明分析腿从没在这行落过值）。
+这就是本 P0 要修的静默漏。
+
+> 口径（本轮固化）：**rules_analyzed_at 非空 ≠ 这行被分析过**。
+> 判断"分析过没有"看 **rules_analysis_source <> 空串**（分析腿每次都写它）或 **analyzed_raw_hash**。
+
+### 改法（一列 + 两条腿 + 一把锁）
+
+| 件 | 位置（单一真源） | 口径 |
+|---|---|---|
+| 指纹函数 | vibedollar_v2/pipeline/sub_rules_map.**raw_fingerprint(raw)** | md5(json.dumps(raw, sort_keys=True, separators=(',',':'), ensure_ascii=False))；**None（没抓过）与 []（阴性缓存）必须是不同值** |
+| 列 | sub_catalog.**analyzed_raw_hash TEXT** | DDL 走 post_store.SUB_CATALOG_RULES_COLUMNS + _pg_column_exists/_pg_try_ddl（**禁裸 ALTER**）；走 metrics._conn 的那几条腿用 post_store.ensure_rules_columns(c) |
+| 分析腿判据 | sub_rules.**missing_reason()** | ① no_analysis（时间戳为空）→ ② hash_null → ③ **hash_mismatch（自愈主判据）** → ④ text_stale（旧时间戳兜底；仍必要：枚举器刷新 submit_text 时**不改** raw） |
+| 分析腿写 | analyze_all 的那条 UPDATE | rules_analyzed_at 与 analyzed_raw_hash **同生同死** |
+| 合并腿写 | merge_sub_rules 的那条 UPDATE | **只写** rules_json + analyzed_raw_hash；**不再写** rules_analyzed_at（该语义归分析腿独占） |
+| 合并腿增量判据 | STRUCT_STALE_SQL | 缺 structured **或** merged_at < rules_json.fetched_at（raw 被原地刷新 → 自动重算；实测今天该式为真的行 = **0**，所以不产生额外回填量） |
+| 存量回填 | scripts/backfill_rules_raw_hash.py（默认 dry-run，--apply 才写） | 只回填"**可证明对应**"的行：有 structured ∧ merged_at >= rules_fetched_at ∧ **rules_analysis_source <> 空串**；**绝不重写** rules_analyzed_at；其余留 NULL → 下次分析腿重新分析（自愈入口） |
+| 互斥锁 | vibedollar_v2/pipeline/sub_rules_lock.py + /opt/vibedollar/_sub_catalog_rules.lock | 阶段6 与三个手工入口（fetch_sub_rules / sub_rules / merge_sub_rules）进入前**必须**持有；原子 O_EXCL；被**活着的** pid 持有 → 明确报错 + **退出码 9**（fail-closed：不等待、不绕过）；死 pid / pid 被复用 / 锁龄 > 6h → 回收并打日志 |
+
+**为什么合并腿必须停止写 rules_analyzed_at**（不是顺手改的，是缺一不可的两条）：
+给合并腿加上指纹写入后，分析腿判据里"指纹不一致"这一条会被合并腿**提前消费掉** ——
+"合并腿落了 structured、分析腿从没跑过"的行会被判成已分析，**本次要修的 bug 反而被固化**。
+所以：① 合并腿停写该时间戳；② 分析腿判据保留 rules_analyzed_at IS NULL（no_analysis）。
+
+**锁的量级（fail-closed 不是"整个看守退出"）**：阶段6 取不到锁 → **跳过本循环 rules 腿**
+并打日志（不抓取、不写库），下个循环再试 —— 为一个手工入口把整条接力停摆是把小事故升级。
+
+**守卫**：tests/test_rules_leg.py（含 P1–P7 内容判据 + LK1–LK9 锁，其中 LK7/LK8/LK9 是
+**真跑**：真锁文件 / 真第二个进程被拒 / 真 EXIT trap 释放）+ tests/test_sub_rules_lock.py
+（26 条真跑：获取-释放、第二者被拒、死 pid 回收、锁龄阈值、坏锁回收、异常路径释放、CLI 契约）。
+

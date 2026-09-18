@@ -264,39 +264,144 @@ def analyze(text: str, source: str = "submit_text") -> dict:
 
 
 # ── 扫描 sub_catalog: 分析 + 回写 ────────────────────────────────────────────
+# 2026-09-18 P0 (owner 已同意): `--missing` 的判据从**时间戳**换成**内容指纹** ——
+#   背景: 合并腿写 `rules_analyzed_at=now()` 之后, 只要该行 raw/版规文本是之后才刷新/变化的,
+#   分析腿就会认为"已分析" → 新内容**永远不会被分析**; 原先只靠注释里的"先分析后合并"这条
+#   **人工顺序纪律**, 没有任何结构保障 (线上实测已攒 **3,804 行** rules_analyzed_at 非空、
+#   rule_flags/rule_evidence 全空的"假已分析"行)。
+#   现在: 落一列 `analyzed_raw_hash` (算法 = sub_rules_map.raw_fingerprint, **单一真源**),
+#   判据 = 见 missing_reason()。时间戳判据**保留为兜底**(text_stale), 不再是主判据。
+
+# `--missing` 的内容判据必须在 **Python 里**逐行比指纹 (判据真源 = missing_reason), 所以扫描
+#   分页; 且**不在 SQL 里**用 PG 的 jsonb 文本另凑一份指纹 —— 那就是第二份实现, 两边只要差
+#   一点 (键序/分隔符) 就永远不相等: 要么每轮全表白跑, 要么永远不重跑。
+#   为什么分页: 全表 15.8 万行 rules_json 合计 142MB (raw 部分 88MB), 一次 fetchall 会把它们
+#   全部解析进内存; 分页只带判据要用的**轻列**, 命中后按 id 小批取版规文本。
+MISSING_SCAN_PAGE = 20000      # 轻列分页 (判据扫描)
+MISSING_TEXT_CHUNK = 2000      # 版规文本按 id 分块取 (IN 列表对两端都友好)
+
+
+def _ts_gt(a, b) -> bool:
+    """a > b (两个时间戳)。任一为 None 或类型不可比 → False = **不判过期** (保守)。"""
+    if a is None or b is None:
+        return False
+    try:
+        return bool(a > b)
+    except TypeError:      # PG 给 aware datetime / SQLite 给字符串, 混比会抛
+        return False
+
+
+def missing_reason(stored_hash: str, raw, analyzed_at, fetched_at) -> str:
+    """`--missing` 的**单一真源判据**: 返回命中原因 (空串 = 这行不需要分析)。
+
+    判据顺序 (内容为主, 时间戳只兜底) —— 每条都有它**非存在不可**的理由:
+      ① `no_analysis`   : `rules_analyzed_at IS NULL` —— 分析腿从没在这行落过值。
+         **必须独立于指纹存在**: 合并腿也会写 analyzed_raw_hash (它把 raw 结构化过了),
+         只看指纹的话, "合并腿先落了 structured、分析腿从没跑过"的行会被判成"已分析" ——
+         线上实测 **3,804 行**正是这个状态。
+      ② `hash_null`     : 指纹为空 (列刚加 / 存量回填时"对应关系不可证"留空的那批)。
+      ③ `hash_mismatch` : 指纹 ≠ 当前 raw 指纹 —— **自愈主判据**: 这行的 raw 变了。
+      ④ `text_stale`    : `rules_fetched_at > rules_analyzed_at` (旧时间戳兜底)。
+         今天仍然必要: 枚举器刷新 submit_text/description 时也推 rules_fetched_at, 而这类
+         "目录文本变了"**不改 rules_json.raw** → ①②③ 都看不出来, 但分析腿消费的正是它。
+    """
+    if analyzed_at is None:
+        return "no_analysis"
+    if not stored_hash:
+        return "hash_null"
+    if stored_hash != RM.raw_fingerprint(raw):
+        return "hash_mismatch"
+    if _ts_gt(fetched_at, analyzed_at):
+        return "text_stale"
+    return ""
+
+
+def _scan_missing(c, limit: int, stats: dict) -> list:
+    """内容判据选行: 分页扫轻列 → 命中者按订阅数降序 → 按 id 取版规文本 + raw。
+
+    返回 [(display_name, submit_text, description, public_description, raw)];
+    `limit` 的口径与原 SQL 的 `ORDER BY subscribers DESC LIMIT n` **一致**。
+    """
+    need: list = []                       # (subscribers, id, name)
+    last_id = 0
+    while True:
+        rows = c.execute(
+            "SELECT id, display_name, COALESCE(subscribers,0), "
+            "COALESCE(analyzed_raw_hash,''), rules_json->'raw', "
+            "rules_analyzed_at, rules_fetched_at FROM sub_catalog "
+            "WHERE id > ? ORDER BY id LIMIT ?",
+            (last_id, MISSING_SCAN_PAGE)).fetchall()
+        if not rows:
+            break
+        for _id, _nm, _subs, _h, _raw, _at, _ft in rows:
+            last_id = _id
+            stats["scan_rows"] += 1
+            _why = missing_reason(_h, _raw, _at, _ft)
+            if _why:
+                stats["reasons"][_why] = stats["reasons"].get(_why, 0) + 1
+                need.append((_subs or 0, _id, _nm))
+        if len(rows) < MISSING_SCAN_PAGE:
+            break
+    stats["pending_found"] = len(need)
+    need.sort(key=lambda x: (-x[0], x[1]))          # 与原 SQL 同口径: 订阅数降序
+    if limit:
+        need = need[:int(limit)]
+    stats["selected"] = len(need)
+    out: list = []
+    for _i in range(0, len(need), MISSING_TEXT_CHUNK):
+        _chunk = need[_i:_i + MISSING_TEXT_CHUNK]
+        _ids = [t[1] for t in _chunk]
+        _q = ("SELECT id, display_name, COALESCE(submit_text,''), COALESCE(description,''), "
+              "COALESCE(public_description,''), rules_json->'raw' FROM sub_catalog "
+              "WHERE id IN (" + ",".join("?" for _ in _ids) + ")")
+        _by_id = {r[0]: r for r in c.execute(_q, tuple(_ids)).fetchall()}
+        for _subs, _id, _nm in _chunk:              # 保持"订阅数降序"的顺序
+            _r = _by_id.get(_id)
+            if _r is None:                          # 扫描与取文本之间被删了 → 跳过(不编数据)
+                continue
+            out.append((_r[1], _r[2] or "", _r[3] or "", _r[4] or "", _r[5]))
+    return out
+
 
 def analyze_all(limit: int = 0, dry: bool = False, only_missing: bool = False,
                only_stale: bool = False) -> dict:
-    """扫描 sub_catalog 的 submit_text/description → 结构化字段回写。
+    """扫描 sub_catalog 的 submit_text/description → 结构化字段回写 (**含 raw 指纹**)。
 
-    only_missing=True: 只处理"没分析过"或"**文本比分析更新**"的行 —— 后者是关键:
-    全量重扫是分批落文本的, 若只判 `rules_analyzed_at IS NULL`, 先到的空行会被标记成
-    已分析, 之后真规则落库就再也不会被分析(2026-09-14 实测踩到)。
+    only_missing=True: **内容判据** (2026-09-18 P0) —— 处理 missing_reason() 非空的行:
+      没分析过 / 指纹为空 / **指纹 ≠ 当前 raw 指纹** (自愈主判据) / 目录文本比分析新。
+      旧的时间戳判据保留为兜底 (text_stale), **不再是主判据** —— 它是"合并腿写
+      rules_analyzed_at=now() 让分析腿误判已分析"那条静默漏的根因。
     only_stale=True: 只处理 `rule_flags` / `rule_evidence` 里**还留着旧 code** 的行 ——
-    存量归一用 (判据由 legacy_codes() 从闭集反推, 不另写名单)。
+      存量归一用 (判据由 legacy_codes() 从闭集反推, 不另写名单)。
     """
     from vibedollar_v2.pipeline import post_store
     c = post_store._conn()
     stats = {"scanned": 0, "with_submit_text": 0, "with_desc_only": 0, "no_text": 0,
              "flagged": 0, "min_account_age_days": 0, "min_karma": 0,
              "selfpromo_ratio_pct": 0, "samples": [], "canon_renamed": 0,
-             "canon_off_enum": 0, "canon_off_enum_kinds": {}}
+             "canon_off_enum": 0, "canon_off_enum_kinds": {},
+             # ── 2026-09-18 P0: 内容判据的**可见性** (每次跑都要能回答"为什么这几行") ──
+             "scan_rows": 0,        # 判据扫过的行数 (轻列分页)
+             "reasons": {},         # 各命中原因的行数 (no_analysis/hash_null/hash_mismatch/text_stale)
+             "pending_found": 0,    # 判据命中总数 (未截断)
+             "selected": 0,         # 实际选中 (受 limit 截断)
+             "fingerprint_written": 0}
     try:
-        sql = ("SELECT display_name, COALESCE(submit_text,''), "
-               "COALESCE(description,''), COALESCE(public_description,'') FROM sub_catalog ")
         if only_missing:
-            sql += ("WHERE rules_analyzed_at IS NULL "
-                    "OR COALESCE(rules_fetched_at, TIMESTAMP '1970-01-01') "
-                    "   > rules_analyzed_at ")
-        elif only_stale:
-            sql += "WHERE " + _legacy_predicate() + " "
-        sql += "ORDER BY subscribers DESC"
-        if limit:
-            sql += " LIMIT %d" % int(limit)
-        rows = c.execute(sql).fetchall()
+            rows = _scan_missing(c, limit, stats)
+        else:
+            sql = ("SELECT display_name, COALESCE(submit_text,''), COALESCE(description,''), "
+                   "COALESCE(public_description,''), rules_json->'raw' FROM sub_catalog ")
+            if only_stale:
+                sql += "WHERE " + _legacy_predicate() + " "
+            sql += "ORDER BY subscribers DESC"
+            if limit:
+                sql += " LIMIT %d" % int(limit)
+            rows = [(nm, st or "", desc or "", pub or "", raw)
+                    for nm, st, desc, pub, raw in c.execute(sql).fetchall()]
         now = time.strftime("%Y-%m-%d %H:%M:%S")
         updates = []
-        for name, st, desc, pub in rows:
+        for name, st, desc, pub, raw in rows:
             stats["scanned"] += 1
             st = (st or "").strip()
             if st:
@@ -326,19 +431,24 @@ def analyze_all(limit: int = 0, dry: bool = False, only_missing: bool = False,
             if len(stats["samples"]) < 5 and r["flags"]:
                 stats["samples"].append("r/%s [%s] %s" % (name, r["source"],
                                                           ",".join(r["flags"][:5])))
+            # 2026-09-18 P0: 写 rules_analyzed_at 的**同一条 UPDATE** 里写指纹 ——
+            #   两列必须同生同死: 只写时间戳 = "已分析"这句话没有内容依据 (就是本次要修的
+            #   那个静默漏); 只写指纹 = 下次判据看不出"分析腿有没有跑过"(见 missing_reason ①)。
             updates.append((r["min_account_age_days"], r["min_karma"],
                             r["flair_required"], r["selfpromo_ratio_pct"],
                             ",".join(r["flags"]),
                             json.dumps(r["evidence"], ensure_ascii=False)[:4000],
-                            r["source"], now, name))
+                            r["source"], now, RM.raw_fingerprint(raw), name))
         if not dry and updates:
             c.executemany(
                 "UPDATE sub_catalog SET min_account_age_days=?, min_karma=?, "
                 "flair_required=?, selfpromo_ratio_pct=?, rule_flags=?, rule_evidence=?, "
-                "rules_analysis_source=?, rules_analyzed_at=? WHERE display_name=?",
+                "rules_analysis_source=?, rules_analyzed_at=?, analyzed_raw_hash=? "
+                "WHERE display_name=?",
                 updates)
             c.commit()
         stats["written"] = 0 if dry else len(updates)
+        stats["fingerprint_written"] = 0 if dry else len(updates)
         return stats
     finally:
         c.close()
@@ -405,8 +515,22 @@ def main() -> int:
             print("  %-24s %d" % (k, v))
         return 0
     if a.all or a.missing or a.stale_codes:
-        st = analyze_all(limit=a.limit, dry=a.dry, only_missing=a.missing,
-                         only_stale=a.stale_codes)
+        # ── 互斥锁 (2026-09-18 P0; fail-closed) ───────────────────────────────
+        # 本模式是 sub_catalog 的**写者**。取不到锁 = 明确报错 + 退出码 9, 不等待/不绕过。
+        # --dry 不写库 → 不占锁 (只读演练不该把接力挡在门外)。
+        from vibedollar_v2.pipeline import sub_rules_lock as LK
+        _lk = None
+        if not a.dry:
+            try:
+                _lk = LK.acquire("sub_rules")
+            except LK.LockHeld as e:
+                return LK.refuse("sub_rules", e)
+        try:
+            st = analyze_all(limit=a.limit, dry=a.dry, only_missing=a.missing,
+                             only_stale=a.stale_codes)
+        finally:
+            if _lk is not None:
+                _lk.release()
         print("legacy_codes (从闭集反推) = %s" % legacy_codes())
         print(json.dumps(st, ensure_ascii=False, indent=1))
         return 0

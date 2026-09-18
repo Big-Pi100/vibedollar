@@ -132,6 +132,7 @@ def main() -> int:
                     help="失败批次数达到此值 → 退出码 3 (默认 3)")
     a = ap.parse_args()
 
+    lk = None                     # 互斥锁句柄 (只读路径 --check/--pending 保持 None)
     c = metrics._conn()
     try:
         ensure_column(c)
@@ -148,6 +149,14 @@ def main() -> int:
                              + PENDING_SQL).fetchone()[0]
             print("待补判据: WHERE %s  →  %d 行" % (PENDING_SQL, pend))
             return 0
+        # ── 互斥锁 (2026-09-18 P0; fail-closed) ─────────────────────────────
+        # 只有真去抓取/写库时才占锁; `--check` / `--pending` 是**只读**诊断 (上面已 return),
+        # 不该被锁挡在门外。取不到锁 = 明确报错 + 退出码 9 (与 3=上游不可用 区分开)。
+        from vibedollar_v2.pipeline import sub_rules_lock as LK
+        try:
+            lk = LK.acquire("fetch_sub_rules")
+        except LK.LockHeld as e:
+            return LK.refuse("fetch_sub_rules", e)
         todo = [r[0] for r in c.execute(
             f"SELECT display_name FROM sub_catalog {where} "
             f"{'AND' if where else 'WHERE'} rules_json IS NULL "
@@ -222,6 +231,8 @@ def main() -> int:
             c.close()
         except Exception:  # noqa: BLE001
             pass
+        if lk is not None:        # ★异常路径也必须释放
+            lk.release()
 
 
 if __name__ == "__main__":

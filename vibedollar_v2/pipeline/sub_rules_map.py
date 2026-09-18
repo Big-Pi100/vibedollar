@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sys
@@ -251,6 +252,54 @@ NON_CODE_TOKENS = frozenset({
 })
 CANONICAL_CODES = frozenset(c for _cs in CANONICAL_ENUM.values() for c in _cs)
 CODE_GROUP: dict[str, str] = {c: g for g, cs in CANONICAL_ENUM.items() for c in cs}
+
+# ── raw 指纹 (2026-09-18 P0: 时间戳判据 + 人工顺序纪律 → 内容判据 + 互斥锁) ──────
+# 背景 (owner 2026-09-18 P0, 线上实测): 合并腿写 `rules_analyzed_at=now()` 之后, 只要该行
+#   `rules_json.raw` 是**之后**才刷新/变化的, 分析腿就会认为"已分析" → 新 raw 与依赖它的
+#   结构化**永远不会被重算**。原先只靠注释里的"先分析后合并"这条**人工顺序纪律**, 没有任何
+#   结构保障; 线上实测已经攒下 **3,804 行** `rules_analyzed_at` 非空、`rule_flags`/
+#   `rule_evidence` **全空**的"假已分析"行 —— 正是这条链的产物。
+#
+# 修法: 把"这行 raw 有没有被消费过"从时间戳换成**内容判据** —— 落一列指纹, 判据 =
+#   `analyzed_raw_hash IS NULL OR analyzed_raw_hash <> raw_fingerprint(当前 raw)`。
+#   指纹必须由**同一个函数**算: 两边各写一份实现, 只要算法差一点(键序/分隔符/None 处理),
+#   结果就**永远不相等** → 要么每轮全表重跑(白烧), 要么永远不重跑(静默漏), 两种都是灾难。
+#   所以本函数是**唯一入口**, 三条腿都调它:
+#     · 分析腿 vibedollar_v2/pipeline/sub_rules.py  (`--missing` 判据 + 写入)
+#     · 合并腿 scripts/merge_sub_rules.py           (写入 —— 它与分析腿共享"已分析"语义)
+#     · 回填脚本 scripts/backfill_rules_raw_hash.py (存量回填)
+#   守卫: tests/test_rules_leg.py 断言三条腿的源码里都出现 `raw_fingerprint(` (单一真源)。
+#
+# 规范化口径 (为什么不能直接 hash(str(raw))):
+#   · jsonb 从 PG 取回来是 dict —— **键序**由存储/驱动决定, 直接 dumps 会因键序漂移;
+#   · 于是固定 `sort_keys=True` + 稳定分隔符 `(",", ":")`(紧凑, 无空格) + `ensure_ascii=False`
+#     (中文规则文本不转义 → 人工核对时所见即所得, 字节更小);
+#   · `None`(rules_json 为 NULL = **从没抓过**) 与 `[]`(抓到了但归档无规则 = **阴性缓存**)
+#     必须是**两个不同的指纹** —— 合并成一个会把"没抓过"误判成"确认无规则"。
+FINGERPRINT_JSON_KW = {"sort_keys": True, "separators": (",", ":"), "ensure_ascii": False}
+
+
+def raw_fingerprint(raw) -> str:
+    """`rules_json.raw` → 稳定指纹 (md5 hex, 32 位)。**全链唯一实现**, 别处不许再写一份。
+
+    raw 接受: DB 驱动已解析的对象 (list/dict/None), 或等价的 JSON 文本 (str/bytes ——
+    先 json.loads 再规范化, 便于把 SQL 侧 `(rules_json->'raw')::text` 直接传进来)。
+    用途仅"判变没变"(非安全用途), 所以 md5 足够。
+    取不到/序列化不了时**不抛异常**: 退化成 repr(raw) 仍然稳定 —— 让判据给出"变了",
+    而不是让整条腿崩在指纹上 (宁可多分析一次, 不可静默漏)。
+    """
+    if isinstance(raw, (bytes, bytearray)):
+        raw = raw.decode("utf-8", "replace")
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except Exception:  # noqa: BLE001
+            pass                      # 不是合法 JSON → 原样(仍稳定)
+    try:
+        blob = json.dumps(raw, **FINGERPRINT_JSON_KW)
+    except Exception:  # noqa: BLE001
+        blob = repr(raw)
+    return hashlib.md5(blob.encode("utf-8", "replace")).hexdigest()
 
 
 def canon_code(code: str) -> str:

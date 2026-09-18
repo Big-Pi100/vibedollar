@@ -98,6 +98,18 @@ RULES_ROUNDS=${RULES_ROUNDS:-24}
 RULES_SLICE_SUBS=${RULES_SLICE_SUBS:-1000}
 # 配对腿 (结构化闭环) 每次最多分析/合并多少行 —— 防止全表 15.8 万行逐行 UPDATE 白烧。
 RULES_ANALYZE_MAX=${RULES_ANALYZE_MAX:-20000}
+# ── 互斥锁 (2026-09-18 P0, owner 已同意) ───────────────────────────────────────
+# 把"停接力"从**流程**变成**原语**: 阶段6 与三个手工入口 (fetch_sub_rules / sub_rules /
+#   merge_sub_rules 的批量模式) 写的是同一批行, 必须互斥。原先只靠注释里的
+#   "先分析后合并 / 别在接力跑时手工跑" —— 一条命令就能绕过; 线上实测已因此攒下 **3,804 行**
+#   "假已分析" (合并腿写了 rules_analyzed_at=now()、分析腿从没跑过)。
+# 锁的**唯一实现** = vibedollar_v2/pipeline/sub_rules_lock.py (原子 O_EXCL 获取 / 死 pid 与
+#   锁龄回收 / 进程树重入); 这里只调用它的 CLI —— 不在 bash 里再写一套 pid 判活逻辑。
+# fail-closed 的量级: 取不到锁 → **跳过本循环 rules 腿并打日志**, 而不是退出看守进程
+#   (为一个手工入口把整条接力停摆 = 把小事故升级成大事故)。
+RULES_LOCK_PATH=${RULES_LOCK_PATH:-/opt/vibedollar/_sub_catalog_rules.lock}
+RULES_LOCK_STALE_SECONDS=${RULES_LOCK_STALE_SECONDS:-21600}   # 6h: 超过即视为陈旧可回收
+RULES_LOCK_TOKEN=""
 # 截断必须可见 (2026-09-15 口径): 预算到点仍待补 >0 → 落 stamp; 正常清空 → 删 stamp。
 # 先例 = _sub_catalog_c6.budget_hit (ops_check 第 14c 段读它)。
 RULES_BUDGET_STAMP=${RULES_BUDGET_STAMP:-/opt/vibedollar/_sub_catalog_rules.budget_hit}
@@ -109,7 +121,11 @@ RULES_BUDGET_STAMP=${RULES_BUDGET_STAMP:-/opt/vibedollar/_sub_catalog_rules.budg
 RULES_PENDING_SQL="rules_json IS NULL"
 #   ⚠️ 结构化待补用 jsonb_exists(..) 而**不是** `jsonb ? 'structured'` —— 与 merge_sub_rules.py
 #      的 STRUCT_PENDING_SQL 逐字一致 (那条经 PgConn, 它的 ? → %s 桥会把 jsonb 的 `?` 换坏)。
-RULES_STRUCT_PENDING_SQL="rules_json IS NOT NULL AND NOT jsonb_exists(rules_json, 'structured')"
+#   ⚠️ 2026-09-18 P0: 判据从"缺 structured"升级成"**缺 structured 或 structured 比它对应的
+#      raw 旧**" —— 后半句 (merged_at < rules_json.fetched_at) 才挡得住"raw 被原地刷新"。
+#      与 scripts/merge_sub_rules.py 的 STRUCT_STALE_SQL / STRUCT_PENDING_SQL **同源**
+#      (守卫 tests/test_rules_leg.py 用 import 后的常量值比对, 不再靠人肉同步两处字符串)。
+RULES_STRUCT_PENDING_SQL="rules_json IS NOT NULL AND (NOT jsonb_exists(rules_json, 'structured') OR (rules_json->'structured'->>'merged_at') < (rules_json->>'fetched_at'))"
 # 2026-09-17 (A3, owner "开始"): 本进程允许的 arctic 请求**在途数** (provider 侧读这个环境变量,
 #   默认 1 = 老行为)。依据: 实测生产 IP 2 在途 ×22 + 3 在途 ×15 全 200 零错; A2 (0.5s) 连续 3h
 #   429=0/422=0。设 2 让"fetch 1.1s + sleep"的空档被填上 (预期 2,230 → ~4,000+/小时)。
@@ -507,14 +523,58 @@ rules_stamp() {
     > "$RULES_BUDGET_STAMP"
 }
 
+# ── 互斥锁 (2026-09-18 P0): 阶段6 进入前**必须**获取, 退出 (含异常) 释放 ─────────────
+# fail-closed: 取不到锁 → **整段跳过** (绝不"无锁照样写")。为什么不是退出看守进程:
+#   看守是常驻的, 为一个手工入口持锁就整体退出 = 把"某人在手工跑一条命令"升级成"接力停摆";
+#   跳过这一段 + 在日志里明确报出, 才是对的量级。
+# 锁实现是**单一真源** vibedollar_v2/pipeline/sub_rules_lock.py (原子 O_EXCL 获取 / 死 pid 与
+#   锁龄回收 / 进程树重入); 这里只做 CLI 调用与 token 透传 —— 不在 bash 里再写一套判活逻辑。
+rules_lock_acquire() {
+  local out rc tok
+  RULES_LOCK_TOKEN=""
+  out=$($PY -u -m vibedollar_v2.pipeline.sub_rules_lock --path "$RULES_LOCK_PATH" acquire \
+        --entry "阶段6 rules 补齐" --pid $$ --stale-seconds "$RULES_LOCK_STALE_SECONDS" 2>&1)
+  rc=$?
+  if [ "$rc" != "0" ]; then
+    log "⚠️ 阶段6 未取得互斥锁 (rc=$rc) —— fail-closed 跳过本循环 rules 腿: $out"
+    return 1
+  fi
+  tok=$(printf '%s' "$out" | sed -n 's/^LOCKED token=\([^ ]*\).*/\1/p')
+  if [ -z "$tok" ]; then
+    log "⚠️ 阶段6 锁输出无法解析 —— fail-closed 跳过: $out"
+    return 1
+  fi
+  RULES_LOCK_TOKEN="$tok"
+  # 透传给子进程 (fetch / merge / sub_rules): 它们靠这个 token 走**重入**分支 ——
+  #   阶段6 自己是持锁者, 子进程再抢一次会被拒 (fail-closed), 那不是我们想要的。
+  export VIBEDOLLAR_SUB_RULES_LOCK_TOKEN="$tok"
+  log "阶段6 已持有互斥锁 $RULES_LOCK_PATH (token=$(printf '%s' "$tok" | cut -c1-8), pid=$$)"
+  return 0
+}
+
+rules_lock_release() {
+  [ -n "${RULES_LOCK_TOKEN:-}" ] || return 0
+  unset VIBEDOLLAR_SUB_RULES_LOCK_TOKEN
+  $PY -u -m vibedollar_v2.pipeline.sub_rules_lock --path "$RULES_LOCK_PATH" release \
+      --token "$RULES_LOCK_TOKEN" >> "$LOG" 2>&1 || true
+  RULES_LOCK_TOKEN=""
+  return 0
+}
+
+# 退出 (含异常/被 kill) 也必须释放 —— 否则这把锁要等到"死 pid 回收"才回来。
+trap 'rules_lock_release' EXIT INT TERM
+
 # 配对腿: 结构化闭环。owner 口径是"rules 是触达不可缺的数据" —— 只落 raw 还不算补上:
 #   消费侧 (outreach_advice / MCP / 卡片) 读的是
 #     · rules_json.structured                       ← scripts/merge_sub_rules.py 写
 #     · rule_flags / rule_evidence /
 #       rules_analysis_source / rules_analyzed_at   ← vibedollar_v2/pipeline/sub_rules.py 写
 #   两条必须有**同一条自动腿**跟, 否则新抓的 rules 只有原文没有结构化 = 等于没补。
-#   顺序**必须先分析后合并**: 合并腿写 rules_analyzed_at=now(), 比分析腿的判据
-#   (rules_fetched_at > rules_analyzed_at) 更新 → 反序会让该行**永远不再被分析**(静默漏)。
+#   2026-09-18 P0 起:**顺序不再需要人工纪律**。原先"必须先分析后合并"是因为合并腿也写
+#   `rules_analyzed_at=now()`, 反序会让分析腿误判"已分析" → 该行**永远不再被分析**(静默漏,
+#   线上实测 3,804 行)。现在: 合并腿**不再写**那个时间戳 (它归分析腿独占), 判据是**内容指纹**
+#   (`analyzed_raw_hash`), 两腿谁先谁后都不会互相遮蔽。这里仍按"先分析后合并"跑 (先补
+#   rule_flags 再补 structured, 日志更好读), 但 **不再依赖它正确性** —— 守卫 S5c 继续锁顺序。
 rules_close() {
   local sp0 sp1 rc1 rc2
   sp0=$(rules_struct_pending)
@@ -532,6 +592,12 @@ rules_backfill() {
   # `set -u` 下必须给**每个** local 初值: 预算=0 时 for 循环一次都不跑, 但下面的
   # `rules_stamp "$i"` 仍会执行 —— 未初始化变量会直接让看守进程退出 (实测踩过同类)。
   local n=0 i=0 left=0 before=0 after=0 rc=0 sp0=0
+  # ★互斥锁 (2026-09-18 P0, fail-closed): 取不到 → **整段跳过** (不抓取/不分析/不合并),
+  #   下个接力循环再试。绝不"无锁照样写" —— 那正是这次要消灭的静默并发写。
+  if ! rules_lock_acquire; then
+    log "阶段6 **跳过**(未取得互斥锁; fail-closed —— 本循环不抓取也不写库) —— 下个接力循环再试"
+    return 1
+  fi
   n="${RULES_ROUNDS:-0}"
   case "$n" in ""|*[!0-9]*) n=0 ;; esac
   left=$(rules_pending)
@@ -565,6 +631,7 @@ rules_backfill() {
     log "阶段6 完成: 待补 0 (阴性缓存的 sub 不在待补集合内, 不会被反复重拉); stamp 已清"
   fi
   rules_close
+  rules_lock_release          # ★成功路径也释放 (异常/被 kill 由 trap 兜)
   return 0
 }
 

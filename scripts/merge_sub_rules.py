@@ -98,7 +98,20 @@ STRUCTURED_KEYS = ("bans", "topic_bans", "scope", "process", "content_form", "ga
 #   ⚠️ 用 jsonb_exists(..) 而**不是** jsonb ? 'structured': 本脚本经 PgConn 执行,
 #      它的 SQLite→PG 桥会把**字符串外**的 ? 当成参数占位换成 %s (db.py:178)
 #      → rules_json %s 'structured' 直接语法错。函数形式语义相同且没有 ?。
-STRUCT_PENDING_SQL = ("rules_json IS NOT NULL AND NOT jsonb_exists(rules_json, 'structured')")
+# 2026-09-18 P0 (内容判据): 增量判据从"**缺 structured**"升级成"缺 structured **或**
+#   structured 比**它对应的 raw**旧"。为什么必须加后半句: 抓取腿今天只选 `rules_json IS NULL`
+#   (见 fetch_sub_rules.PENDING_SQL), 所以"raw 被原地刷新"现在不会发生; 但一旦发生 (重抓/修数据),
+#   光判"缺 structured"就永远不会重算 → 结构化**停留在旧 raw** (这正是本任务要修的静默漏)。
+#   判据用 `structured.merged_at` vs `rules_json.fetched_at` (两者都是 'YYYY-MM-DD HH:MM:SS'
+#   文本, 同一台机器同一时区写出 → **字典序 = 时间序**, 不引入时区换算):
+#     · merged_at >= fetched_at → structured 是在这份 raw 之后建的 ⇒ 对应;
+#     · merged_at <  fetched_at → raw 是之后才刷新的 ⇒ **重算**。
+#   实测线上今天该式为真的行数 = **0** (所有 structured 都是在这份 raw 之后建的), 所以
+#   这次升级**不产生额外回填量**, 只是把"未来 raw 一变就自动跟上"变成结构保障。
+STRUCT_STALE_SQL = (
+    "NOT jsonb_exists(rules_json, 'structured') "
+    "OR (rules_json->'structured'->>'merged_at') < (rules_json->>'fetched_at')")
+STRUCT_PENDING_SQL = "rules_json IS NOT NULL AND (" + STRUCT_STALE_SQL + ")"
 # 一次性收敛判据 (2026-09-18 改码表): structured.unmapped 非空 = 改码表之前落的未映射长尾。
 #   ⚠️ 同样避开 ? 操作符 (用 jsonb_exists / -> 形式); 空数组用 coalesce 兜底。
 UNMAPPED_PENDING_SQL = (
@@ -500,15 +513,34 @@ def main() -> int:
     only_scope, only_proposed = bool(A.scope), bool(A.proposed)
     only_subs_file = (A.subs_file or "").strip()
     from vibedollar_v2.pipeline import metrics as M    # 延迟到 main: 让本模块可被测试 import
+    from vibedollar_v2.pipeline import post_store as PS
+    from vibedollar_v2.pipeline import sub_rules_lock as LK
+    # ── 互斥锁 (2026-09-18 P0; fail-closed) ──────────────────────────────────
+    # 本脚本是 sub_catalog 的**写者**, 与阶段6 / fetch_sub_rules / sub_rules --missing
+    # 是同一条链上的并发写入者。取不到锁 = **拒绝继续** (明确报错 + 退出码 9), 不等待、不绕过。
+    # --dry 不写库 → 不占锁 (否则只读演练会把接力挡在门外)。
+    lk = None
+    if not dry:
+        try:
+            lk = LK.acquire("merge_sub_rules")
+        except LK.LockHeld as e:
+            return LK.refuse("merge_sub_rules", e)
     c = M._conn()
     try:
+        # 2026-09-18 P0: 本脚本用 metrics._conn() (不走 post_store.init_tables) → 新列必须
+        #   **显式**补, 否则第一次写 analyzed_raw_hash 就 column does not exist。
+        #   失败 = fail-closed 退出 (宁可这条腿红着停, 也不要半途写一半)。
+        if not PS.ensure_rules_columns(c):
+            print("❌ analyzed_raw_hash 列未就绪 (DDL 未成功) —— 本次 merge 退出, 不写半个结果")
+            return 2
         # ⚠️ 2026-09-14 修复（静默降级）：submit_text / description 在**列**上，不在 rules_json 里。
         # 之前只 SELECT rules_json → "三源合并"实际退化成单源（gates 全空）且**不报错**；
         # 是黄金样例（fashionreps 应有 min_account_age_days=30）把这个静默降级逮出来的。
         _where = "WHERE rules_json IS NOT NULL"
         _params: tuple = ()      # 只有 --subs-file 的 IN 列表会用到 (其余模式无参数)
         if only_new:
-            _where += " AND NOT jsonb_exists(rules_json, 'structured')"
+            # ★单一真源 = STRUCT_STALE_SQL (与上面常量同源; 改判据只改那一处)
+            _where += " AND (" + STRUCT_STALE_SQL + ")"
         elif only_unmapped:
             _where += (" AND jsonb_exists(rules_json, 'structured')"
                        " AND jsonb_array_length(coalesce(rules_json->'structured'->'unmapped',");
@@ -617,9 +649,21 @@ def main() -> int:
                     continue
             d["structured"] = structured
             if not dry:
-                c.execute("UPDATE sub_catalog SET rules_json=?::jsonb, rules_analyzed_at=now() "
+                # ── 2026-09-18 P0: 合并腿**只写 rules_json + 指纹**, 不写 rules_analyzed_at ──
+                # 为什么**不写** rules_analyzed_at (这是本次 P0 的根因修复):
+                #   那个时间戳的语义是"**分析腿**在这行落过值", 而合并腿原先也在写 now() ——
+                #   于是"合并腿把 raw 结构化了、分析腿**从没跑过**"的行被标成"已分析",
+                #   分析腿此后再也不会碰它们。线上实测这种**假已分析**行 **3,804 条**
+                #   (rules_analyzed_at 非空而 rule_flags/rule_evidence 全空) —— 就是这条链的产物。
+                #   分析腿的判据里因此**必须**保留 `rules_analyzed_at IS NULL`
+                #   (见 sub_rules.missing_reason 的 no_analysis 分支), 两条一起才是完整修复。
+                # 为什么**要写**指纹: 合并腿确实消费了这份 raw (它建了 structured), 指纹列必须
+                #   如实记录"结构化对应的是哪一份 raw" —— 与回填脚本的判据 (merged_at>=fetched_at)
+                #   互为印证; 且它**不**影响分析腿: 分析腿另有 rules_analyzed_at 这道闸。
+                c.execute("UPDATE sub_catalog SET rules_json=?::jsonb, analyzed_raw_hash=? "
                           "WHERE id=?",
-                          (json.dumps(d, ensure_ascii=False), _sid))
+                          (json.dumps(d, ensure_ascii=False), RM.raw_fingerprint(d.get("raw")),
+                           _sid))
                 written += 1
             # 2026-09-15 (P4-⑤): **进度输出** —— 全量 8,505 条原先进程中途**零输出**,
             #   只在最后打一行汇总; 长运行里无法判断"跑到哪 / 是不是卡住了"。
@@ -696,6 +740,8 @@ def main() -> int:
             c.close()
         except Exception:  # noqa: BLE001
             pass
+        if lk is not None:            # ★异常路径也必须释放 (trap 之外的进程内兜底)
+            lk.release()
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@
   {
    "live": "/opt/vibedollar/_pool_phase_supervisor.sh",
    "repo": "_tools/pool_phase_supervisor.sh",
-   "md5": "2d3ab6d519d6cd68ea7d9e267bc67ec1",
+   "md5": "a5f4e70d1f89b05f06143f652f9a3a58",
    "in_repo": true
   },
   {
@@ -46,19 +46,19 @@
   {
    "live": "/opt/vibedollar/scripts/fetch_sub_rules.py",
    "repo": "scripts/fetch_sub_rules.py",
-   "md5": "e0877449c7ffe1feedde35670d6f9d65",
+   "md5": "73166cffe960c65747c1eac931380425",
    "in_repo": true
   },
   {
    "live": "/opt/vibedollar/scripts/merge_sub_rules.py",
    "repo": "scripts/merge_sub_rules.py",
-   "md5": "c597f574521ffd98b37fb2abf4a81726",
+   "md5": "c37ec609ac4994dcddbaaf505f79b033",
    "in_repo": true
   },
   {
    "live": "/opt/vibedollar/vibedollar_v2/pipeline/sub_rules.py",
    "repo": "vibedollar_v2/pipeline/sub_rules.py",
-   "md5": "75fdf787a55099b742ca259acb44b6ad",
+   "md5": "5ea27e2950238d831676399a8f52b809",
    "in_repo": true
   },
   {
