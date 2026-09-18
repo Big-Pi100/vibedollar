@@ -25,7 +25,104 @@
 | **归档 ≠ 实时** | r/SaaS 归档 **7 条** vs owner 当前页面 **11 条** → 必须带 `fetched_at` + 展示规则页链接 |
 | 旧来源降级 | `submit_text`（覆盖率 64%、r/SaaS 这类大 sub 恰为空）→ 仅作**补充文本**，不作主源 |
 
-## 2. `rules_json` 结构（冻结）
+## 2.0 `rules_json` 的**实测形状**（2026-09-18 业务机实测固化 —— 取代下面 §2 的示例）
+
+> ⚠️ **实测更正**：下面的设计稿（2026-09-14）把 `bans`/`topic_bans`/`scope`/`process`/`gates`/…
+> 画在 **顶层**；**实现把它们收在 `structured` 里** —— 由 `scripts/merge_sub_rules.py` 写入
+> （合并腿），`scripts/fetch_sub_rules.py` 只写 `raw` + 出处元数据。
+> 我最初按 `rules_json->'rules'` 探形状得到"不是数组"（`jsonb_array_length` 求和 = 0）——
+> 那是因为**根本没有 `rules` 这个键**：数组叫 **`raw`**。真实形状如下（不是示例，是
+> `jsonb_object_keys` 在 95,217 行上的**全量统计**）。
+
+| 顶层键 | 行数 | 谁写 | 说明 |
+|---|---|---|---|
+| `schema_version` / `source` / `fetched_at` / `rules_url` / `raw` | **95,217（全部）** | `fetch_sub_rules.py` | 抓取腿一次写全 |
+| `structured` | **95,217（全部）** | `merge_sub_rules.py` | 结构化对象（**不是**顶层键） |
+| `missing` | **63,196** | `fetch_sub_rules.py` | **仅阴性缓存行**（请求成功但归档无规则）→ `raw: []` |
+
+另外 **62,791 行 `rules_json IS NULL`** = **待补**（判据与实测见 §2.3）。
+
+```json
+{
+  "schema_version": 1,
+  "source": "rules_api",
+  "fetched_at": "2026-09-15 12:01:05",
+  "rules_url": "https://www.reddit.com/r/<sub>/about/rules/",
+  "raw": [
+    {"kind": "all", "priority": 0, "short_name": "Safe Place; No Hate",
+     "created_utc": 1652993221, "description": "Just don't be hateful, racist, ...",
+     "violation_reason": "Well, you did something."}
+  ],
+  "missing": true,                       // 仅阴性缓存行才有（此时 raw = []）
+  "structured": {
+    "bans": [ {"code": "no_selfpromo", "policy": "banned|conditional|allowed",
+               "applies_to": "post|comment|both|unknown",
+               "enforcement": "ban|remove|mod_review|unknown", "evidence": "...原文子串..."} ],
+    "topic_bans": [ {"code": "no_nsfw_content", "applies_to": "post", "evidence": "..."} ],
+    "scope": {"text": "SaaS / tech companies / founders"} ,
+    "process": [ {"code": "flair_required", "applies_to": "post", "evidence": "..."} ],
+    "gates": {"min_account_age_days": null, "min_karma": null, "min_comment_karma": null,
+              "min_link_karma": null, "selfpromo_ratio_pct": null,
+              "negative_karma_moderated": null},
+    "gates_stated": ["gate_karma"],
+    "notes": ["behaviour_soft: Be Civil"],
+    "by": {"no_selfpromo": "rules_api"},
+    "disagreements": [], "unmapped": [], "proposed": [],
+    "merged_at": "2026-09-16 00:45:59"
+  }
+}
+```
+
+### 2.1 形状守卫（机器可读 —— 改了形状不改这里 = 测试红）
+
+下面这个块由 `tests/test_rules_leg.py` 解析，并与代码里的三个常量**逐字比对**：
+`fetch_sub_rules.PAYLOAD_KEYS` / `fetch_sub_rules.RAW_ITEM_KEYS` /
+`merge_sub_rules.STRUCTURED_KEYS`（`fetch_sub_rules.payload_of()` 与
+`merge_sub_rules` 的 `structured` 字面量都有 `assert`，新键不登记就已失败）。
+
+<!-- RULES-JSON-SHAPE-START -->
+```json
+{
+  "top_level": ["schema_version", "source", "fetched_at", "rules_url", "raw", "structured"],
+  "structured": ["bans", "topic_bans", "scope", "process", "gates", "gates_stated",
+                 "notes", "by", "disagreements", "unmapped", "proposed", "merged_at"],
+  "top_level_negative_extra": ["missing"],
+  "raw_item": ["kind", "priority", "short_name", "created_utc", "description", "violation_reason"]
+}
+```
+<!-- RULES-JSON-SHAPE-END -->
+
+### 2.2 字段归属（谁写哪一块 —— 消费方按这个分工排障）
+
+| 列/键 | 写入方 | 判据 |
+|---|---|---|
+| `sub_catalog.rules_json`（`raw`/`rules_url`/`fetched_at`/`source`/`missing`） | `scripts/fetch_sub_rules.py` | 待补 = `rules_json IS NULL` |
+| `sub_catalog.rules_json->structured` | `scripts/merge_sub_rules.py` | 待补 = `NOT jsonb_exists(rules_json, 'structured')` |
+| `rule_flags` / `rule_evidence` / `rules_analysis_source` / `rules_analyzed_at` | `vibedollar_v2/pipeline/sub_rules.py --missing` | `rules_analyzed_at IS NULL OR rules_fetched_at > rules_analyzed_at` |
+| `rules_fetched_at` | **枚举器** `scripts/sub_catalog.py`（同响应白拿文本字段时） | ⚠️ **不是**"有没有拉过 rules"的判据 |
+
+三者由**接力阶段6**（`_tools/pool_phase_supervisor.sh` 的 `rules_backfill` + 配对腿
+`rules_close`）**每循环自动跟**；顺序**必须先分析后合并**（合并腿写 `rules_analyzed_at=now()`，
+反序会让该行永远不再被分析）。
+
+### 2.3 待补判据（单一真源）
+
+```sql
+-- scripts/fetch_sub_rules.py 的 PENDING_SQL；接力阶段6 与 ops_check 第 14d 段都读它
+WHERE rules_json IS NULL
+```
+
+- **阴性缓存不在此列**：归档确认无规则的行写成 `rules_json = {"raw":[],"missing":true}`，
+  `rules_json` **不是 NULL** → 不会被反复重拉（逆测见 `tests/test_rules_leg.py` 的 D3）。
+- **不能用 `rules_fetched_at`**：实测全表 158,008 行 100% 有值（枚举器写的），拿它判 pending
+  会一行都选不出来。
+- ⚠️ 走 `PgConn`（psycopg2 桥）的查询里**不能写 `jsonb ? 'structured'`** ——
+  `vibedollar_v2/pipeline/db.py:178` 会把字符串外的 `?` 换成 `%s` → 语法错；用
+  `jsonb_exists(rules_json, 'structured')`（函数形式，语义相同）。
+
+---
+
+## 2. `rules_json` 结构（**设计稿（2026-09-14）** —— 实现形状见 §2.0）
 
 ```json
 {

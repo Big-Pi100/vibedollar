@@ -13,13 +13,25 @@
     2. `python scripts/fetch_sub_rules.py --scope all`                  （本脚本：rules_json）
 否则新 sub 会没有 rules（2026-09-14 实测：r/SaaS 的 submit_text 为空 → 规则全空）。
 
-可续跑判据（天然幂等）：`rules_json IS NULL`（从未拉）/ `rules_fetched_at` 早于最近一次枚举（过期）。
+可续跑判据（天然幂等，**单一真源 = PENDING_SQL**，见下）：
+    `rules_json IS NULL`
+
+⚠️⚠️ 2026-09-18 实测更正 —— **不能用 `rules_fetched_at` 当"有没有拉过 rules"的判据**：
+  · `rules_fetched_at` 是**枚举器**（`scripts/sub_catalog.py:428`，同响应白拿文本字段）
+    写的"**文本字段刷新时间**"，线上全表 **158,008 行 100% 有值**；
+  · 拿它判 pending → 一个待补都选不出来（"覆盖率 100%"是假的）。
+  · 真正的待补 = `rules_json IS NULL`（线上 2026-09-18 实测 **62,791 行**）。
+  · **阴性缓存**（请求成功但归档无规则）由本脚本写成
+    `rules_json = {"raw": [], "missing": true, ...}` → **不是 NULL** → **天然不会被反复重拉**。
 
 用法：
     python scripts/fetch_sub_rules.py --scope pilot          # 锚点∪线索∪评论库（默认）
     python scripts/fetch_sub_rules.py --scope all            # 全库
-    python scripts/fetch_sub_rules.py --scope all --limit 2000
+    python scripts/fetch_sub_rules.py --scope all --limit 1000   # 切片（接力阶段6 用）
     python scripts/fetch_sub_rules.py --check                # 只看覆盖率，不联网
+    python scripts/fetch_sub_rules.py --pending              # 只打印**待补判据的 SQL + 条数**
+
+退出码：0 = 正常；3 = 上游整体不可用（失败批次数 >= --max-fail）→ 接力降档 + 冷却。
 """
 from __future__ import annotations
 
@@ -40,6 +52,35 @@ MAX_URL = 6000          # 保守: nginx 默认 8KB → 留余量
 SCOPE_PILOT = ("(SELECT lower(sub) FROM sub_pull_state "
                "UNION SELECT lower(subreddit) FROM lead_pool "
                "UNION SELECT lower(sub) FROM comment_store)")
+
+# ── 待补判据（**单一真源**）──────────────────────────────────────────────
+#   `scripts/pool_phase_supervisor.sh` 的阶段6 腿用它打印"待补条数"，
+#   `scripts/ops/ops_check.py` 采集它，`tests/test_rules_leg.py` 做**逐字漂移守卫**。
+#   语义 = "本脚本 --scope all 会去拉的集合"（见 main() 里的 WHERE）。
+PENDING_SQL = "rules_json IS NULL"
+
+# ── rules_json 形状（**2026-09-18 线上实测固化**）────────────────────────
+#   实测 95,217 行的顶层键频次: raw/rules_url/structured/fetched_at/schema_version/source
+#   = 95,217（全量）; missing = 63,196（**仅阴性缓存行**）。
+#   ⚠️ 冻结文档 docs/sub-rules-schema-v1-20260914.md §2 的旧示例把 bans/topic_bans/...
+#      画在**顶层** —— 实现把它们放在 `structured` 里（合并腿 merge_sub_rules.py 写）。
+#      本节常量 + 文档里的机器可读块 + 测试守卫三者必须一致。
+PAYLOAD_KEYS = ("schema_version", "source", "fetched_at", "rules_url", "raw")
+NEGATIVE_EXTRA_KEY = "missing"      # 只在"归档确认无规则"的阴性缓存行出现
+RAW_ITEM_KEYS = ("kind", "priority", "short_name", "created_utc", "description",
+                 "violation_reason")     # 上游归档返回的字段（原文只增不改）
+
+
+def payload_of(name: str, rules: list, now: str, missing: bool = False) -> dict:
+    """构造 rules_json 负载 —— 形状的**唯一入口**（守卫测试比对 PAYLOAD_KEYS）。"""
+    p = {"schema_version": 1, "source": "rules_api", "fetched_at": now,
+         "rules_url": f"https://www.reddit.com/r/{name}/about/rules/",
+         "raw": rules}
+    if missing:
+        p[NEGATIVE_EXTRA_KEY] = True
+    extra = set(p) - set(PAYLOAD_KEYS) - {NEGATIVE_EXTRA_KEY}
+    assert not extra, "rules_json 顶层键未登记: %s（登记后才能固化形状）" % sorted(extra)
+    return p
 
 
 def ensure_column(c) -> None:
@@ -85,6 +126,10 @@ def main() -> int:
     ap.add_argument("--scope", default="pilot", choices=["pilot", "all"])
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--check", action="store_true", help="只看覆盖率, 不联网")
+    ap.add_argument("--pending", action="store_true",
+                    help="只打印待补判据 (PENDING_SQL) 与条数, 不联网")
+    ap.add_argument("--max-fail", type=int, default=3,
+                    help="失败批次数达到此值 → 退出码 3 (默认 3)")
     a = ap.parse_args()
 
     c = metrics._conn()
@@ -98,16 +143,21 @@ def main() -> int:
               % (a.scope, total, have, 100.0 * have / max(total, 1), total - have))
         if a.check:
             return 0
+        if a.pending:
+            pend = c.execute("SELECT count(*) FROM sub_catalog WHERE "
+                             + PENDING_SQL).fetchone()[0]
+            print("待补判据: WHERE %s  →  %d 行" % (PENDING_SQL, pend))
+            return 0
         todo = [r[0] for r in c.execute(
             f"SELECT display_name FROM sub_catalog {where} "
             f"{'AND' if where else 'WHERE'} rules_json IS NULL "
             f"ORDER BY subscribers DESC" + (f" LIMIT {int(a.limit)}" if a.limit else "")
         ).fetchall()]
-        got = rules_n = batches = 0
+        got = rules_n = batches = fails = 0
         batch: list[str] = []
 
         def flush(names: list[str]) -> None:
-            nonlocal got, rules_n, batches
+            nonlocal got, rules_n, batches, fails
             if not names:
                 return
             data, err = fetch(names)
@@ -117,6 +167,7 @@ def main() -> int:
                 flush(names[mid:])
                 return
             if data is None:
+                fails += 1
                 print("  ⚠️ 批次失败(%d 个): %s" % (len(names), err))
                 return
             now = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -124,9 +175,7 @@ def main() -> int:
                 nm = (item.get("subreddit") or item.get("display_name") or "").strip()
                 if not nm:
                     continue
-                payload = {"schema_version": 1, "source": "rules_api", "fetched_at": now,
-                           "rules_url": f"https://www.reddit.com/r/{nm}/about/rules/",
-                           "raw": item.get("rules") or []}       # 原文只增不改
+                payload = payload_of(nm, item.get("rules") or [], now)  # 原文只增不改
                 c.execute("UPDATE sub_catalog SET rules_json=?::jsonb, "
                           "rules_source='rules_api', rules_fetched_at=now() "
                           "WHERE lower(display_name)=?", (json.dumps(payload, ensure_ascii=False),
@@ -141,9 +190,7 @@ def main() -> int:
                         for item in data}
             miss = [n for n in names if n.lower() not in returned]
             for n in miss:
-                payload = {"schema_version": 1, "source": "rules_api", "fetched_at": now,
-                           "rules_url": f"https://www.reddit.com/r/{n}/about/rules/",
-                           "raw": [], "missing": True}
+                payload = payload_of(n, [], now, missing=True)
                 c.execute("UPDATE sub_catalog SET rules_json=?::jsonb, "
                           "rules_source='rules_api', rules_fetched_at=now() "
                           "WHERE lower(display_name)=?",
@@ -163,7 +210,12 @@ def main() -> int:
             else:
                 batch.append(nm)
         flush(batch)
-        print("完成: %d 个 sub / %d 条规则 / %d 个请求" % (got, rules_n, batches))
+        print("完成: %d 个 sub / %d 条规则 / %d 个请求 / %d 个失败批次"
+              % (got, rules_n, batches, fails))
+        if fails and fails >= a.max_fail:
+            print("⚠️ 上游整体不可用 (%d 个失败批次 >= %d) → 退出码 3"
+                  % (fails, a.max_fail))
+            return 3
         return 0
     finally:
         try:

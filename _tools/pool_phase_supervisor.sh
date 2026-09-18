@@ -1,5 +1,5 @@
 #!/bin/bash
-# C2 → C6 → C2' → P1 → P2 无人值守接力 (owner 2026-09-12 定调)
+# C2 → C6 → rules补齐 → C2' → P1 → P2 无人值守接力 (owner 2026-09-12 定调; 阶段6 2026-09-18 加)
 #
 #   阶段1: 等 C2 体量回填 (P0) 跑完 —— fetched=1 覆盖 27,637 全部
 #   阶段2: C6 小 sub 区间补全 —— 枚举 500–5,000 订阅的 sub 入目录 (长尾;
@@ -8,6 +8,8 @@
 #          所以 C6 刚写入的行会被自动接手 (无需新脚本), 得到 posts_90d + 最新 100 帖
 #   阶段4: P1 浅池达标 (分档封顶)
 #   阶段5: P2 深池 (全目录口径 tier=all: 帖 + 评论, 与 P1 同一套分档帽 300/800/1500)
+#   阶段6: rules 补齐 (2026-09-18 owner) —— 抓 rules_json + 配对腿填结构化, 紧随阶段2
+#          (C6 才把新 sub 枚举进目录)。判据/预算/stamp 见 RULES_* 常量那段。
 #
 # 速率: C2/C2' 与取货脚本按 --min-interval 塑形 (≈1,200–1,400 请求/小时), tick 另占 ~212/h。
 # 撞 429: C2 由自身看守退避; 取货脚本退出码 3 → 本看守冷却 20 分钟重试。
@@ -67,6 +69,47 @@ P2_MAX_ROUNDS=${P2_MAX_ROUNDS:-24}
 #   P2 全目录 311,555 请求 (36,000/循环 → 8.7 循环 ≈ 6.6 天)。加倍 C2 后:
 #   C2 6.2 循环 / P2 8.7 循环 → 两腿一起在 ~7 天收敛 (≈09-24)。
 C2_TAIL_ROUNDS=${C2_TAIL_ROUNDS:-16}
+# ── 2026-09-18 (owner: "全目录的 sub rules 必须自动补齐, 随 sub_catalog 更新自动跟进") ──
+#   阶段6 = rules 补齐腿。为什么放在**阶段2 (C6) 之后**: 只有 C6 在往目录里加新行, 而
+#   分带枚举走的是 /api/subreddits/search —— 那个端点**不带 rules**; 新行的 rules_json 恒为
+#   NULL。放在接力末尾(C2'/P1/P2 之后)会让新行空一整个循环。
+#
+#   成本 (**2026-09-18 业务机实测, 不是估算**; 首轮真跑 12:05:33–12:45:05):
+#     · 走**归档批量**端点 /api/subreddits/rules?subreddits=a,b,c (URL 上限 MAX_URL=6000)
+#       → 实测平均 **333–458 个 sub/请求** (首批 420/428/439/414/425), 单请求 2.4s + sleep 1.2s。
+#     · 线上待补 62,791 行 → **~140–190 个请求**; 但**真正的成本在写库**: 实测
+#       **1000 sub/片 ≈ 95s** (每 sub 一条 UPDATE) → 全量 ≈ **100 分钟**;
+#       本循环默认预算 24,000 sub = **72 请求 / 39 分 32 秒** (实测值, 见首轮日志)。
+#     · 对照: 阶段5 (P2 全目录) 一个循环 **320,407 个请求** → 本腿请求量只占 **~0.02%**,
+#       所以**不跟阶段1/5 抢上游**: 它既不是同一支查询(这是 subreddit 元数据, 不是帖/评拉取),
+#       量级也相差四个数量级。要防的是**写库占用** → 由本预算 + 阶段6 墙钟上限双保险。
+#     · ⚠️ 2026-09-18 顺手修掉的性能坑: 合并腿原先按 `lower(display_name)=?` 回写 →
+#       该表达式**没有函数索引** → 每行 UPDATE 都**全表 Seq Scan** (EXPLAIN 实测 179ms/行,
+#       Rows Removed by Filter: 158,007) → 只有 **7 行/秒**, 24,000 行要 57 分钟。
+#       已改按**主键 id** 回写 (= Index Scan), 语义等价, 数量级提速。
+#
+#   预算 (每循环切片, 与 C2_TAIL_ROUNDS / P2_MAX_ROUNDS 同一先例):
+#     RULES_ROUNDS × RULES_SLICE_SUBS = 本循环最多处理多少 sub。
+#     默认 24 × 1000 = **24,000 sub/循环**; 62,791 待补 → **3 个循环**收敛;
+#     收敛后只剩 C6 新枚举的增量 (每循环几百~几千) → 1 个循环内清空。
+#     想**一个循环**跑完 6.3 万: RULES_ROUNDS=140 (≈137 请求, 仍只占 P2 的 0.04%)。
+#     关掉: RULES_ROUNDS=0 (配对腿仍会跑, 见 rules_close)。
+RULES_ROUNDS=${RULES_ROUNDS:-24}
+RULES_SLICE_SUBS=${RULES_SLICE_SUBS:-1000}
+# 配对腿 (结构化闭环) 每次最多分析/合并多少行 —— 防止全表 15.8 万行逐行 UPDATE 白烧。
+RULES_ANALYZE_MAX=${RULES_ANALYZE_MAX:-20000}
+# 截断必须可见 (2026-09-15 口径): 预算到点仍待补 >0 → 落 stamp; 正常清空 → 删 stamp。
+# 先例 = _sub_catalog_c6.budget_hit (ops_check 第 14c 段读它)。
+RULES_BUDGET_STAMP=${RULES_BUDGET_STAMP:-/opt/vibedollar/_sub_catalog_rules.budget_hit}
+# 待补判据 —— **与 scripts/fetch_sub_rules.py 的 PENDING_SQL 逐字同一条** (守卫: tests/test_rules_leg.py)。
+#   · `rules_json IS NULL` = 从未拉过 (含请求失败)。**阴性缓存** (请求成功但归档无规则)
+#     写成 rules_json={"raw":[],"missing":true} → **不是 NULL** → 不会被反复重拉 (逆测见 D3)。
+#   · 为什么**不能**用 rules_fetched_at: 那是**枚举器** (scripts/sub_catalog.py:428) 写的
+#     "文本字段刷新时间", 线上全表 158,008 行 100% 有值 → 拿它判 pending 会一个都选不出来。
+RULES_PENDING_SQL="rules_json IS NULL"
+#   ⚠️ 结构化待补用 jsonb_exists(..) 而**不是** `jsonb ? 'structured'` —— 与 merge_sub_rules.py
+#      的 STRUCT_PENDING_SQL 逐字一致 (那条经 PgConn, 它的 ? → %s 桥会把 jsonb 的 `?` 换坏)。
+RULES_STRUCT_PENDING_SQL="rules_json IS NOT NULL AND NOT jsonb_exists(rules_json, 'structured')"
 # 2026-09-17 (A3, owner "开始"): 本进程允许的 arctic 请求**在途数** (provider 侧读这个环境变量,
 #   默认 1 = 老行为)。依据: 实测生产 IP 2 在途 ×22 + 3 在途 ×15 全 200 零错; A2 (0.5s) 连续 3h
 #   429=0/422=0。设 2 让"fetch 1.1s + sleep"的空档被填上 (预期 2,230 → ~4,000+/小时)。
@@ -451,6 +494,80 @@ c2_rerun() {
   return 0
 }
 
+# ── 阶段6: rules 补齐腿 (2026-09-18 owner) ─────────────────────────────────
+# 待补条数 (判据与 fetch_sub_rules.PENDING_SQL 逐字一致; 每轮日志都打印 → 可见)。
+rules_pending() { psql_t "SELECT count(1) FROM sub_catalog WHERE ${RULES_PENDING_SQL}"; }
+rules_struct_pending() { psql_t "SELECT count(1) FROM sub_catalog WHERE ${RULES_STRUCT_PENDING_SQL}"; }
+
+# 截断可见: 格式**新增自解析** (ops_check 第 14d 段按 rounds=/pending=/struct_pending= 取字段),
+# 不改 C6 那个 stamp 的格式 (test_pool_phase_flags U19 守着它)。
+rules_stamp() {
+  printf "%s rounds=%s/%s pending=%s struct_pending=%s catalog=%s\n" \
+    "$(date "+%Y-%m-%d %H:%M:%S")" "$1" "$2" "$3" "$(rules_struct_pending)" "$(catalog_n)" \
+    > "$RULES_BUDGET_STAMP"
+}
+
+# 配对腿: 结构化闭环。owner 口径是"rules 是触达不可缺的数据" —— 只落 raw 还不算补上:
+#   消费侧 (outreach_advice / MCP / 卡片) 读的是
+#     · rules_json.structured                       ← scripts/merge_sub_rules.py 写
+#     · rule_flags / rule_evidence /
+#       rules_analysis_source / rules_analyzed_at   ← vibedollar_v2/pipeline/sub_rules.py 写
+#   两条必须有**同一条自动腿**跟, 否则新抓的 rules 只有原文没有结构化 = 等于没补。
+#   顺序**必须先分析后合并**: 合并腿写 rules_analyzed_at=now(), 比分析腿的判据
+#   (rules_fetched_at > rules_analyzed_at) 更新 → 反序会让该行**永远不再被分析**(静默漏)。
+rules_close() {
+  local sp0 sp1 rc1 rc2
+  sp0=$(rules_struct_pending)
+  log "阶段6 配对腿: 结构化闭环开始 (缺 structured $sp0 行, 每次上限 $RULES_ANALYZE_MAX 行)"
+  $PY -u -m vibedollar_v2.pipeline.sub_rules --missing --limit "$RULES_ANALYZE_MAX" >> "$LOG" 2>&1
+  rc1=$?
+  $PY -u -m scripts.merge_sub_rules --only-new >> "$LOG" 2>&1
+  rc2=$?
+  sp1=$(rules_struct_pending)
+  log "阶段6 配对腿结束 rc=$rc1/$rc2 (结构化待补 $sp0 → $sp1; 分析腿=rule_flags/rule_evidence/rules_analysis_source/rules_analyzed_at, 合并腿=rules_json.structured)"
+  return 0
+}
+
+rules_backfill() {
+  # `set -u` 下必须给**每个** local 初值: 预算=0 时 for 循环一次都不跑, 但下面的
+  # `rules_stamp "$i"` 仍会执行 —— 未初始化变量会直接让看守进程退出 (实测踩过同类)。
+  local n=0 i=0 left=0 before=0 after=0 rc=0 sp0=0
+  n="${RULES_ROUNDS:-0}"
+  case "$n" in ""|*[!0-9]*) n=0 ;; esac
+  left=$(rules_pending)
+  log "阶段6: rules 补齐 (归档批量端点) —— 待补 $left 行 (判据 WHERE ${RULES_PENDING_SQL}; 目录 $(catalog_n) 行)"
+  if [ "${n:-0}" -gt 0 ] && [ "${left:-0}" != "0" ]; then
+    log "阶段6 本循环预算: $n 片 × $RULES_SLICE_SUBS sub = $((n * RULES_SLICE_SUBS)) sub (≈ $((n * RULES_SLICE_SUBS / 458 + 1)) 个请求; 458 sub/请求 为 2026-09-18 实测)"
+    for i in $(seq 1 "$n"); do
+      before=$(rules_pending)
+      [ "${before:-0}" = "0" ] && break
+      $PY -u -m scripts.fetch_sub_rules --scope all --limit "$RULES_SLICE_SUBS" >> "$LOG" 2>&1
+      rc=$?
+      after=$(rules_pending)
+      log "阶段6 切片 $i/$n: 待补 $before → $after (本片处理 $((before - after)))"
+      if [ "$rc" = "3" ]; then
+        rate_backoff
+        log "阶段6 撞上游不可用 (rc=3) → 冷却 5 分钟 (不会冻住整个接力)"
+        sleep 300
+      else
+        rate_good
+      fi
+    done
+  else
+    log "阶段6: 本循环不抓取 (待补 $left / RULES_ROUNDS=$n) —— 配对腿照常跑"
+  fi
+  left=$(rules_pending)
+  if [ "${left:-0}" != "0" ]; then
+    rules_stamp "${i:-0}" "${n:-0}" "$left"
+    log "阶段6 **因预算到点提前结束(非完成)**: 待补 $left 行 (下个接力循环续跑); 已留 stamp $RULES_BUDGET_STAMP"
+  else
+    rm -f "$RULES_BUDGET_STAMP"
+    log "阶段6 完成: 待补 0 (阴性缓存的 sub 不在待补集合内, 不会被反复重拉); stamp 已清"
+  fi
+  rules_close
+  return 0
+}
+
 run_until_done() {                     # $1=标签, 其余=取货脚本参数
   local tag="$1"; shift
   local i rc tmp extra maxv maxr
@@ -506,10 +623,15 @@ run_until_done() {                     # $1=标签, 其余=取货脚本参数
   return 1
 }
 
-log "=== 接力看守启动 (pid $$) · 阶段: C2 → C6 → C2' → P1 → P2 · 门控=在用 sub / 预算 ${WAIT_C2_MAX_ROUNDS} 轮 ==="
+log "=== 接力看守启动 (pid $$) · 阶段: C2 → C6 → rules补齐 → C2' → P1 → P2 · 门控=在用 sub / 预算 ${WAIT_C2_MAX_ROUNDS} 轮 ==="
+log "阶段6 预算: rules 每循环 $((RULES_ROUNDS * RULES_SLICE_SUBS)) sub ($RULES_ROUNDS 片 × $RULES_SLICE_SUBS; 实测 458 sub/请求) — 调 RULES_ROUNDS 可改"
 log "取货节奏: --min-interval $(fetch_interval)s (阶梯 $FETCH_RATE_STEPS, 当前第 $(( $(rate_step) + 1 )) 档; 撞 429 自动降档)"
 wait_c2
 c6_enumerate
+# 2026-09-18 (owner: "全目录的 sub rules 必须自动补齐, 随 sub_catalog 更新自动跟进") →
+# 阶段6 rules 补齐**紧跟 C6**: 只有 C6 在往目录加新行, 而它的枚举端点不带 rules →
+# 新行 rules_json 恒 NULL; 这里补完, 下一阶段(C2' 体检/P1/P2) 的消费侧就有规则可读。
+rules_backfill
 c2_rerun
 # 2026-09-16 (owner 决策): **P1 也按「在用」门控**。
 #   原来跑的是 `--tier all` —— 会把 catalog 里**从未产生过任何候选**的 tail sub

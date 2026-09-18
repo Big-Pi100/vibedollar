@@ -1,0 +1,408 @@
+"""接力**阶段6 rules 补齐腿** + rules_json 形状 的守卫 (2026-09-18 owner)。
+
+背景 (为什么要有这个文件):
+  owner 原话: "全目录的 sub rules 必须自动补齐, 随 sub_catalog 更新自动跟进, 不许再手动跑;
+             rules 是触达不可或缺的数据, 不能等到用时才拉。"
+  实测 (2026-09-18 业务机): 接力看守里**根本没有 rules 腿** (grep 无命中), cron 里只有
+  "每月 1 日目录枚举", 而那个枚举端点 (/api/subreddits/search) **不带 rules** → 新 sub 的
+  rules_json 恒为 NULL (实测待补 62,791 行 = 39.7%)。
+
+覆盖:
+  S1-S5  静态: 腿存在 / 预算变量 / stamp 逻辑 / 待补判据与脚本**逐字一致** / 复用同一支实现
+  S6-S8  静态: 文档机器可读形状块 <-> 代码常量 (改了形状不改文档 = 红)
+  S9-S11 静态: ops_check 采集 + inspect 渲染 + jsonb_exists (PgConn 的 ? 陷阱)
+  U      纯函数: rules_leg_level 的阈值与**逆测**
+  D0-D3  ★动态: 真跑 rules_backfill() (stub psql_t/$PY) —— 预算到点留 stamp / 跑完清 stamp /
+         **阴性缓存不被重拉 (逆测)** / RULES_ROUNDS=0 仍跑配对腿
+运行: python tests/test_rules_leg.py
+"""
+import atexit
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+# 临时目录登记: 单独 rmtree 在 Windows 上会因"文件句柄还没关掉"**只删掉内容、留空目录**
+#   (实测: 本仓根目录攒了 27 个 _tmp_rulesleg_*) → 统一在进程退出时再清一遍 (带重试)。
+_TMPDIRS = []
+
+
+def _cleanup_tmpdirs():
+    for _d in _TMPDIRS:
+        for _ in range(3):
+            if not os.path.isdir(_d):
+                break
+            shutil.rmtree(_d, ignore_errors=True)
+
+
+atexit.register(_cleanup_tmpdirs)
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _ROOT)
+CANON = os.path.join(_ROOT, "_tools", "pool_phase_supervisor.sh")
+MIRROR = os.path.join(_ROOT, "scripts", "pool_phase_supervisor.sh")
+FETCH = os.path.join(_ROOT, "scripts", "fetch_sub_rules.py")
+MERGE = os.path.join(_ROOT, "scripts", "merge_sub_rules.py")
+DOC = os.path.join(_ROOT, "docs", "sub-rules-schema-v1-20260914.md")
+Q = chr(34)
+SQ = chr(39)
+FENCE = chr(96) * 3
+
+PASSED = 0
+FAILED = 0
+SKIPPED = 0
+
+
+def check(name, cond, detail=""):
+    global PASSED, FAILED
+    if cond:
+        PASSED += 1
+        print("  PASS %s" % name)
+    else:
+        FAILED += 1
+        print("  FAIL %s  %s" % (name, detail))
+
+
+def skip(name, why):
+    global SKIPPED
+    SKIPPED += 1
+    print("  SKIP %s (%s)" % (name, why))
+
+
+def _read(p):
+    with open(p, encoding="utf-8") as f:
+        return f.read()
+
+
+SRC = _read(CANON)
+FS = _read(FETCH)
+MG = _read(MERGE)
+OC = _read(os.path.join(_ROOT, "scripts", "ops", "ops_check.py"))
+IN = _read(os.path.join(_ROOT, "scripts", "ops", "inspect.py"))
+DOCS = _read(DOC)
+_CODE = chr(10).join(ln for ln in SRC.splitlines() if not ln.lstrip().startswith("#"))
+_OC_CODE = chr(10).join(ln for ln in OC.splitlines() if not ln.lstrip().startswith("#"))
+_MG_CODE = chr(10).join(ln for ln in MG.splitlines() if not ln.lstrip().startswith("#"))
+
+print("== S1-S5. 静态: 阶段6 这条腿本身 ==")
+check("S1 看守里有 rules_backfill()/rules_close() 两个函数",
+      "rules_backfill() {" in SRC and "rules_close() {" in SRC)
+_call = [i for i, ln in enumerate(SRC.splitlines()) if ln.strip() == "rules_backfill"]
+_c6 = [i for i, ln in enumerate(SRC.splitlines()) if ln.strip() == "c6_enumerate"]
+_c2r = [i for i, ln in enumerate(SRC.splitlines()) if ln.strip() == "c2_rerun"]
+check("S1b 它被**排进主序列**且紧跟 c6_enumerate (只有 C6 在往目录加新行)",
+      bool(_call) and bool(_c6) and bool(_c2r)
+      and _c6[0] < _call[0] < _c2r[0],
+      "c6=%s call=%s c2r=%s" % (_c6, _call, _c2r))
+check("S2 预算变量: RULES_ROUNDS=24 片 × RULES_SLICE_SUBS=1000 sub",
+      "RULES_ROUNDS=${RULES_ROUNDS:-24}" in SRC
+      and "RULES_SLICE_SUBS=${RULES_SLICE_SUBS:-1000}" in SRC)
+check("S2b 成本推算写进注释 (owner 要的用**实测**请求成本算给他看)",
+      "333–458 个 sub/请求" in SRC and "100 分钟" in SRC
+      and "320,407 个请求" in SRC and "39 分 32 秒" in SRC)
+check("S3 截断必须可见: 预算到点 → 落 stamp; 正常跑完 → 删 stamp",
+      "RULES_BUDGET_STAMP=${RULES_BUDGET_STAMP:-/opt/vibedollar/_sub_catalog_rules.budget_hit}" in SRC
+      and "rules_stamp() {" in SRC
+      and "rm -f " + Q + "$RULES_BUDGET_STAMP" + Q in SRC
+      and "因预算到点提前结束(非完成)" in SRC)
+check("S3b stamp 格式可解析 (rounds=i/N pending=M struct_pending=S catalog=K)",
+      "rounds=%s/%s pending=%s struct_pending=%s catalog=%s" in SRC)
+_pend_sql = Q + "rules_json IS NULL" + Q
+check("S4 待补判据与 scripts/fetch_sub_rules.py 的 PENDING_SQL **逐字一致**",
+      "RULES_PENDING_SQL=" + _pend_sql in SRC and "PENDING_SQL = " + _pend_sql in FS)
+_js = "rules_json IS NOT NULL AND NOT jsonb_exists(rules_json, " + SQ + "structured" + SQ + ")"
+check("S4b 结构化待补判据与 merge_sub_rules.STRUCT_PENDING_SQL 一致",
+      "RULES_STRUCT_PENDING_SQL=" + Q + _js + Q in SRC
+      and "STRUCT_PENDING_SQL = (" + Q + _js + Q + ")" in MG)
+check("S5 走**现有抓取实现** (同一支脚本), 不另写一套 HTTP",
+      "-m scripts.fetch_sub_rules --scope all --limit" in _CODE
+      and "urllib" not in _CODE and "curl " not in _CODE)
+check("S5b 日志每轮都打印 处理多少 → 剩余多少",
+      "log " + Q + "阶段6 切片 $i/$n: 待补 $before → $after (本片处理 $((before - after)))" in SRC)
+check("S5c 配对腿: 分析(--missing) + 合并(--only-new) 同一条腿内, 且**先分析后合并**",
+      "rules_close" in SRC
+      and "-m vibedollar_v2.pipeline.sub_rules --missing" in _CODE
+      and "-m scripts.merge_sub_rules --only-new" in _CODE
+      and _CODE.index("pipeline.sub_rules --missing") < _CODE.index("merge_sub_rules --only-new"))
+check("S5d 看守两份副本字节一致 (prepush 第 11 项同一不变量)",
+      open(CANON, "rb").read() == open(MIRROR, "rb").read())
+
+print("== S6-S8. 静态: rules_json 形状守卫 (文档 <-> 代码) ==")
+
+
+def _shape_block(doc):
+    i = doc.index("<!-- RULES-JSON-SHAPE-START -->")
+    j = doc.index(FENCE, i)
+    k = doc.index(FENCE, j + 3)
+    raw = doc[j + 3:k].strip()
+    if raw.startswith("json"):
+        raw = raw[4:]
+    return json.loads(raw)
+
+
+def _tuple_const(src, name):
+    i = src.index(name + " = (")
+    j = src.index(")", i)
+    seg = src[i:j]
+    out = []
+    p = 0
+    while True:
+        a = seg.find(Q, p)
+        if a < 0:
+            break
+        b = seg.find(Q, a + 1)
+        if b < 0:
+            break
+        out.append(seg[a + 1:b])
+        p = b + 1
+    return tuple(out)
+
+
+def _dict_keys(seg):
+    """取 dict **字面量键** (只看后面紧跟冒号的那些 —— 值不会紧跟冒号)。"""
+    out = []
+    p = 0
+    while True:
+        a = seg.find(Q, p)
+        if a < 0:
+            break
+        b = seg.find(Q, a + 1)
+        if b < 0:
+            break
+        if seg[b + 1: b + 2] == ":":
+            out.append(seg[a + 1:b])
+        p = b + 1
+    return tuple(out)
+
+
+SHAPE = _shape_block(DOCS)
+PAYLOAD_KEYS = _tuple_const(FS, "PAYLOAD_KEYS")
+RAW_ITEM_KEYS = _tuple_const(FS, "RAW_ITEM_KEYS")
+STRUCTURED_KEYS = _tuple_const(MG, "STRUCTURED_KEYS")
+_ni = FS.index("NEGATIVE_EXTRA_KEY = ")
+NEG_KEY = FS[_ni + len("NEGATIVE_EXTRA_KEY = ") + 1: FS.index(Q, _ni + len("NEGATIVE_EXTRA_KEY = ") + 1)]
+check("S6 文档里有机器可读形状块 (缺了守卫就失效)", bool(SHAPE))
+check("S6b 顶层键 = PAYLOAD_KEYS + structured (Merge 腿加的嵌套对象)",
+      SHAPE["top_level"] == list(PAYLOAD_KEYS) + ["structured"],
+      "doc=%s code=%s" % (SHAPE["top_level"], list(PAYLOAD_KEYS) + ["structured"]))
+check("S6c structured 的键 = merge_sub_rules.STRUCTURED_KEYS",
+      SHAPE["structured"] == list(STRUCTURED_KEYS),
+      "doc=%s code=%s" % (SHAPE["structured"], list(STRUCTURED_KEYS)))
+check("S6d 阴性缓存多出来的键 = NEGATIVE_EXTRA_KEY = missing",
+      SHAPE["top_level_negative_extra"] == [NEG_KEY] and NEG_KEY == "missing")
+check("S6e raw[] 元素的键 = RAW_ITEM_KEYS (上游归档字段)",
+      SHAPE["raw_item"] == list(RAW_ITEM_KEYS) and "violation_reason" in RAW_ITEM_KEYS)
+_pf = FS[FS.index("def payload_of"):FS.index("def ensure_column")]
+_pf_keys = _dict_keys(_pf[_pf.index("p = {") + 4: _pf.index("if missing")])
+check("S7 payload_of() 的**字面量键**与 PAYLOAD_KEYS 完全一致 (常量不是摆设)",
+      tuple(sorted(_pf_keys)) == tuple(sorted(PAYLOAD_KEYS)),
+      "literal=%s const=%s" % (_pf_keys, PAYLOAD_KEYS))
+check("S7b merge_sub_rules 有 structured 键的 assert (新键不登记即失败)",
+      "assert not _extra" in MG and all(k in MG for k in STRUCTURED_KEYS))
+check("S8 文档里还写着实测数字 (待补 62,791 / 阴性 63,196 / 全表 158,008)",
+      "62,791" in DOCS and "63,196" in DOCS and "158,008" in DOCS
+      and "根本没有" in DOCS and "rules_json IS NULL" in DOCS)
+
+print("== S9-S11. 静态: 巡检采集/渲染 + PgConn 陷阱 ==")
+check("S9 ops_check 采集待补/结构化待补/取货-结构化落差 (第 14d 段)",
+      "_rl[\"pending\"]" in OC and "_rl[\"struct_pending\"]" in OC
+      and "_rl[\"lag_h\"]" in OC and "rules_leg_level(" in OC
+      and "OUT[\"rules_leg\"] = _rl" in OC)
+check("S9b inspect **渲染**出来 + 进异常汇总 (采了没人看 = 白采, P3-a 的教训)",
+      "rules 补齐腿 (阶段6)" in IN and "rli" in IN and "[规则腿]" in IN)
+check("S10 阶段6 登记进 ops_check 的 _STAGE_NAME/_STAGE_CAP_MIN",
+      Q + "6" + Q + ": " + Q + "rules 补齐" + Q in OC and Q + "6" + Q + ": 90" in OC)
+check("S11 不许用 jsonb 的 ? 操作符: PgConn 的 SQLite→PG 桥会把字符串外的 ? 换成 %s",
+      "jsonb_exists(rules_json, " + SQ + "structured" + SQ + ")" in OC
+      and "jsonb_exists(rules_json, " + SQ + "structured" + SQ + ")" in MG
+      # 注释里提到这个陷阱是**对的** (要写给人看) —— 这里只查**代码行**
+      and "? " + SQ + "structured" + SQ not in _OC_CODE
+      and "? " + SQ + "structured" + SQ not in _MG_CODE)
+
+print("== S12. 静态: 合并腿按**主键**回写 (性能回归守卫) ==")
+# 背景: 原来 `WHERE lower(display_name)=?` 没有函数索引 → 每行 UPDATE 全表 Seq Scan
+#   (EXPLAIN 实测 179ms/行 / Rows Removed by Filter: 158,007) → 只有 7 行/秒。
+#   改回按 display_name 找行 = 静默退化 100 倍 (接力每循环白烧 ~1 小时)。
+# 只看**回写语句本身** (黄金样例那 3 条只读查询仍用 lower(display_name), 无妨)。
+_ui = _MG_CODE.index("UPDATE sub_catalog SET rules_json=?::jsonb, rules_analyzed_at=now()")
+_use = _MG_CODE[_ui:_ui + 220]
+check("S12 ★merge_sub_rules 按 id 回写 (Index Scan), 不再按 lower(display_name) 定位",
+      "WHERE id=?" in _use and "lower(display_name)" not in _use
+      and "SELECT id, display_name, rules_json" in _MG_CODE,
+      "回写段=%r" % _use[:160])
+
+print("== U. 纯函数: rules_leg_level (阈值 + 逆测) ==")
+from scripts.ops.ops_check import rules_leg_level as _rll  # noqa: E402
+check("U1 一切正常 → 不报", _rll(0, 0, 1.0)[0] == "")
+check("U2 结构化落后取货 > 48h → 🟡 且文本点出配对腿没跟上",
+      _rll(100, 50, 60.0)[0] == "🟡" and "配对腿" in _rll(100, 50, 60.0)[1])
+check("U3 边界: 48.0h 不报 / 48.1h → 🟡 (阈值是 > 48)",
+      _rll(100, 0, 48.0)[0] == "" and _rll(100, 0, 48.1)[0] == "🟡")
+check("U4 无 max(rules_analyzed_at) (lag=None) → 不按落差报 (不编数字)",
+      _rll(100, 0, None)[0] == "")
+check("U5 预算截断戳 (未陈旧 + 待补>0) → 🟡 且带剩余行数",
+      _rll(1000, 0, 1.0, 2.0, 1000)[0] == "🟡" and "1000" in _rll(1000, 0, 1.0, 2.0, 1000)[1])
+check("U6 逆测: 戳陈旧(>=24h) → 不报; 戳在但待补=0 → 不报",
+      _rll(1000, 0, 1.0, 25.0, 1000)[0] == "" and _rll(0, 0, 1.0, 2.0, 0)[0] == "")
+check("U7 两条同时命中 → 合并成一条 (不丢信息)",
+      _rll(1000, 5, 60.0, 2.0, 1000)[1].count("；") == 1)
+
+print("== D. 动态: 真跑 rules_backfill() (stub psql_t / $PY) ==")
+_i = SRC.index("rules_pending() {")
+_j = SRC.index("run_until_done() {", _i)
+FUNCS = SRC[_i:_j]
+CONSTS = chr(10).join(ln for ln in SRC.splitlines() if ln.startswith("RULES_"))
+DQ = chr(34)
+
+# 假 $PY: 纯 bash + coreutils (不依赖 python —— Windows 上 bash 是 WSL, python 不一定在 PATH;
+#   先例见 test_pool_phase_flags 的 "本机 bash 跑不了 → SKIP")。
+#   rows.txt 第 2 列的语义**就是**真判据: NULL = rules_json IS NULL (待补);
+#   RULES = 已有 raw 但没 structured; MISSING = **阴性缓存** (归档确认无规则);
+#   STRUCT = 配对腿补完。所以"阴性不被重拉"这条逆测测的是**判据本身**, 不是 mock。
+FAKE = chr(10).join([
+    "#!/bin/bash",
+    "mod=" + DQ + "$3" + DQ,
+    "case " + DQ + "$mod" + DQ + " in",
+    "  scripts.merge_sub_rules)",
+    "    echo merge >> merge.txt",
+    "    for nm in $(grep " + DQ + "|RULES$" + DQ + " rows.txt | cut -d" + DQ + "|" + DQ + " -f1); do",
+    "      sed -i " + DQ + "s/^$nm|RULES$/$nm|STRUCT/" + DQ + " rows.txt",
+    "    done",
+    "    exit 0;;",
+    "  vibedollar_v2.pipeline.sub_rules)",
+    "    echo analyze >> analyze.txt",
+    "    exit 0;;",
+    "esac",
+    "echo fetch >> calls.txt",
+    "lim=0",
+    "prev=" + DQ + DQ,
+    "for a in " + DQ + "$@" + DQ + "; do",
+    "  if [ " + DQ + "$prev" + DQ + " = " + DQ + "--limit" + DQ + " ]; then lim=" + DQ + "$a" + DQ + "; fi",
+    "  prev=" + DQ + "$a" + DQ,
+    "done",
+    "mode=$(cat mode.txt)",
+    "for nm in $(grep " + DQ + "|NULL$" + DQ + " rows.txt | cut -d" + DQ + "|" + DQ + " -f1 | head -n " + DQ + "$lim" + DQ + "); do",
+    "  echo " + DQ + "$nm" + DQ + " >> seen.txt",
+    "  echo " + DQ + "$nm" + DQ + " >> " + DQ + "$mode.txt" + DQ,
+    "  sed -i " + DQ + "s/^$nm|NULL$/$nm|$mode/" + DQ + " rows.txt",
+    "done",
+    "exit 0",
+    "",
+])
+
+
+def _run_leg(rows, rounds, slice_s, mode, runs=1):
+    """真跑抽取出来的 rules_backfill(); 返回 (stdout 键值, log 文本, 原始输出)。"""
+    d = tempfile.mkdtemp(dir=_ROOT, prefix="_tmp_rulesleg_")
+    _TMPDIRS.append(d)
+
+    def W(n, s):
+        with open(os.path.join(d, n), "w", encoding="utf-8", newline=chr(10)) as f:
+            f.write(s)
+
+    W("rows.txt", chr(10).join(rows) + chr(10))
+    W("mode.txt", mode + chr(10))
+    W("fakepy", FAKE)
+    E = lambda k, s: "echo " + DQ + k + "=$(" + s + ")" + DQ
+    stub = chr(10).join([
+        "#!/bin/bash",
+        "set -u",
+        CONSTS,
+        "RULES_ROUNDS=%d" % rounds,
+        "RULES_SLICE_SUBS=%d" % slice_s,
+        "RULES_ANALYZE_MAX=50",
+        "RULES_BUDGET_STAMP=stamp.txt",
+        "LOG=log.txt",
+        "PY=" + DQ + "bash fakepy" + DQ,
+        "catalog_n() { echo 100; }",
+        "log() { echo " + DQ + "$*" + DQ + " >> " + DQ + "$LOG" + DQ + "; }",
+        "rate_backoff() { echo b >> rate.txt; }",
+        "rate_good() { :; }",
+        "psql_t() {",
+        "  case " + DQ + "$*" + DQ + " in",
+        "    *jsonb_exists*) grep -c " + DQ + "|RULES$" + DQ + " rows.txt ;;",
+        "    *rules_json*) grep -c " + DQ + "|NULL$" + DQ + " rows.txt ;;",
+        "    *) echo 0 ;;",
+        "  esac",
+        "}",
+        FUNCS,
+        chr(10).join(["rules_backfill"] * runs),
+        E("PENDING", "grep -c " + DQ + "|NULL$" + DQ + " rows.txt"),
+        E("RULE_ROWS", "grep -c " + DQ + "|RULES$" + DQ + " rows.txt"),
+        E("NEGATIVE", "grep -c " + DQ + "|MISSING$" + DQ + " rows.txt"),
+        E("SEEN", "cat seen.txt 2>/dev/null | wc -l"),
+        E("FETCH_CALLS", "cat calls.txt 2>/dev/null | wc -l"),
+        E("MERGED", "cat merge.txt 2>/dev/null | wc -l"),
+        E("ANALYZED", "cat analyze.txt 2>/dev/null | wc -l"),
+        E("STAMP", "test -f " + DQ + "$RULES_BUDGET_STAMP" + DQ + " && echo yes || echo no"),
+        E("STAMPBODY", "head -n 1 " + DQ + "$RULES_BUDGET_STAMP" + DQ + " 2>/dev/null"),
+        "",
+    ])
+    W("run.sh", stub)
+    try:
+        r = subprocess.run(["bash", "run.sh"], capture_output=True, encoding="utf-8",
+                           errors="replace", cwd=d)
+    except Exception as e:
+        print("    [dbg] %s: %s" % (type(e).__name__, str(e)[:120]))
+        shutil.rmtree(d, ignore_errors=True)
+        return None, "", ""
+    out = (r.stdout or "") + (r.stderr or "")
+    _keys = ("PENDING", "RULE_ROWS", "NEGATIVE", "SEEN", "FETCH_CALLS",
+             "MERGED", "ANALYZED", "STAMP", "STAMPBODY")
+    vals = {}
+    for ln in out.splitlines():
+        if "=" in ln and ln.split("=", 1)[0] in _keys:
+            vals[ln.split("=", 1)[0]] = ln.split("=", 1)[1].strip()
+    try:
+        with open(os.path.join(d, "log.txt"), encoding="utf-8", errors="replace") as f:
+            lg = f.read()
+    except OSError:
+        lg = ""
+    shutil.rmtree(d, ignore_errors=True)
+    return vals, lg, out
+
+
+def _null(n):
+    return ["s%d|NULL" % k for k in range(1, n + 1)]
+
+
+_d0 = _run_leg(_null(10), 2, 3, "RULES")
+_d1 = _run_leg(_null(6), 5, 3, "RULES")
+_d2 = _run_leg(_null(4), 2, 2, "MISSING", runs=2)
+_d3 = _run_leg(_null(5), 0, 3, "RULES")
+_cases = (_d0, _d1, _d2, _d3)
+if any(c[0] is None or not c[0] for c in _cases):
+    skip("D0-D3 动态 rules_backfill 断言",
+         "本机 bash 跑不了临时脚本 —— 业务机 Linux 上必跑 (%s)" % str(_d0[2])[:140])
+else:
+    check("D0 预算到点(2 片 × 3) → 处理 6 剩 4, **留 stamp** (得 %s)" % (_d0[0],),
+          _d0[0].get("PENDING") == "4" and _d0[0].get("STAMP") == "yes"
+          and "切片 1/2: 待补 10 → 7" in _d0[1] and "切片 2/2: 待补 7 → 4" in _d0[1]
+          and "因预算到点提前结束(非完成)" in _d0[1]
+          and _d0[0].get("FETCH_CALLS") == "2")
+    check("D0b stamp 内容可解析 (rounds=2/2 pending=4 struct_pending=.. catalog=..): %r"
+          % _d0[0].get("STAMPBODY", ""),
+          "rounds=2/2 pending=4 struct_pending=" in _d0[0].get("STAMPBODY", "")
+          and "catalog=100" in _d0[0].get("STAMPBODY", ""))
+    check("D1 待补跑干 → **提前 break** (只用 2 片 / 预算 5) **且删掉 stamp** (得 %s)"
+          % (_d1[0],),
+          _d1[0].get("PENDING") == "0" and _d1[0].get("STAMP") == "no"
+          and _d1[0].get("FETCH_CALLS") == "2"
+          and "阶段6 完成: 待补 0" in _d1[1])
+    check("D2 ★逆测: 阴性缓存不被重拉 —— 4 行**全部**归档无规则, 第一遍清空待补,",
+          _d2[0].get("NEGATIVE") == "4" and _d2[0].get("PENDING") == "0"
+          and _d2[0].get("FETCH_CALLS") == "2"
+          and _d2[1].count("阶段6 完成: 待补 0") == 2
+          and "不会被反复重拉" in _d2[1],
+          "第二遍仍应 0 请求 — 得 %s" % (_d2[0],))
+    check("D3 逆测: RULES_ROUNDS=0 → 不抓取(0 请求)但**配对腿照常跑** (得 %s)" % (_d3[0],),
+          _d3[0].get("FETCH_CALLS") == "0" and int(_d3[0].get("ANALYZED", 0)) >= 1
+          and int(_d3[0].get("MERGED", 0)) >= 1
+          and "本循环不抓取" in _d3[1] and _d3[0].get("STAMP") == "yes")
+
+print()
+print("=== %d/%d PASS ===" % (PASSED, PASSED + FAILED))
+print("PASSED=%d FAILED=%d SKIPPED=%d" % (PASSED, FAILED, SKIPPED))
+sys.exit(1 if FAILED else 0)

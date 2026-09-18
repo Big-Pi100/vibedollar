@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 import time
@@ -20,7 +21,28 @@ from vibedollar_v2.pipeline import metrics as M          # noqa: E402
 from vibedollar_v2.pipeline import sub_rules_map as RM   # noqa: E402
 from vibedollar_v2.pipeline import sub_rules as SR       # noqa: E402
 
-DRY = "--dry" in sys.argv
+# -- structured 形状 (2026-09-18 线上实测固化) --
+#   实测 95,217 行 100% 有 structured: 它是本脚本写进 rules_json 的**嵌套对象**,
+#   **不是**顶层键 (冻结文档 §2 的旧示例画在顶层, 已在 §2.0 更正)。
+#   守卫: tests/test_rules_leg.py 把本常量 <-> 文档机器可读块 双方比对。
+STRUCTURED_KEYS = ("bans", "topic_bans", "scope", "process", "gates", "gates_stated",
+                   "notes", "by", "disagreements", "unmapped", "proposed", "merged_at")
+# 结构待补判据 (单一真源): 抓取腿刚写的新行没有 structured 键 -> 只增量处理这些。
+#   为何不全量跑: 全表 15.8 万行逐行 UPDATE = 每循环十几分钟白烧;
+#   而 "raw 变了 structured 没变" 在**只补 pending** 的前提下不可能发生
+#   (fetch_sub_rules 只选 rules_json IS NULL, 即从无 raw 的行)。
+#   ⚠️ 用 jsonb_exists(..) 而**不是** `jsonb ? 'structured'`: 本脚本经 PgConn 执行,
+#      它的 SQLite→PG 桥会把**字符串外**的 `?` 当成参数占位换成 %s (db.py:178)
+#      → `rules_json %s 'structured'` 直接语法错。函数形式语义相同且没有 `?`。
+STRUCT_PENDING_SQL = ("rules_json IS NOT NULL AND NOT jsonb_exists(rules_json, 'structured')")
+
+_ap = argparse.ArgumentParser(description="merge rules -> rules_json.structured")
+_ap.add_argument("--dry", action="store_true", help="only compute, do not write")
+_ap.add_argument("--only-new", action="store_true",
+                 help="only rows missing structured (relay stage-6 pairing leg)")
+_A = _ap.parse_args()
+DRY = bool(_A.dry)
+ONLY_NEW = bool(_A.only_new)
 BANS_GROUPS = {"no_selfpromo", "no_low_effort", "no_links", "no_short_links", "no_reposts",
                "no_selling", "no_fundraising", "no_soliciting", "no_dm", "no_service_offers",
                "no_hate_speech", "no_harassment", "no_trolling", "no_personal_attacks",
@@ -35,9 +57,19 @@ try:
     # ⚠️ 2026-09-14 修复（静默降级）：`submit_text` / `description` 在**列**上，不在 rules_json 里。
     # 之前只 SELECT rules_json → "三源合并"实际退化成单源（gates 全空）且**不报错**；
     # 是黄金样例（fashionreps 应有 `min_account_age_days=30`）把这个静默降级逮出来的。
-    subs = c.execute("SELECT display_name, rules_json, COALESCE(submit_text,''), "
-                     "COALESCE(description,'') FROM sub_catalog "
-                     "WHERE rules_json IS NOT NULL").fetchall()
+    _where = "WHERE rules_json IS NOT NULL"
+    if ONLY_NEW:
+        _where += " AND NOT jsonb_exists(rules_json, 'structured')"
+    # ⚠️ 2026-09-18 实测修复 (性能, 不是语义): 回写必须按 **主键 id** 定位。
+    #   原来按 `lower(display_name)=?` → 该表达式**没有函数索引** (唯一索引 uq_sub_catalog_norm
+    #   用的是 lower(btrim(regexp_replace(...))), 与查询表达式不同) → 每行 UPDATE 一次
+    #   **全表 Seq Scan**: EXPLAIN 实测 179ms/行 (Rows Removed by Filter: 158,007)
+    #   → 合并腿只有 **7 行/秒**; 24,000 行要 57 分钟, 6.3 万行要 2.5 小时。
+    #   改成 `WHERE id=?` = Index Scan (sub_catalog_pkey) → 数量级提速, 且语义**完全等价**
+    #   (id 就是刚 SELECT 出来的那一行; 归一化唯一索引保证 lower(display_name) 也只命中 1 行)。
+    subs = c.execute("SELECT id, display_name, rules_json, COALESCE(submit_text,''), "
+                     "COALESCE(description,'') FROM sub_catalog " + _where).fetchall()
+    print("结构化合并: 选中 %d 行%s" % (len(subs), "  (--only-new)" if ONLY_NEW else ""))
     llm = {}
     for r in c.execute("""SELECT sub, short_name, COALESCE(code,''), COALESCE(applies_to,''),
                                  COALESCE(enforcement,''), COALESCE(policy,''),
@@ -48,7 +80,7 @@ try:
     code_subs = Counter()
     written = 0
     _t0 = time.time()      # P4-⑤: 进度输出的基准时刻
-    for nm, rj, cat_submit, cat_desc in subs:
+    for _sid, nm, rj, cat_submit, cat_desc in subs:
         d = rj if isinstance(rj, dict) else json.loads(rj)
         raw = d.get("raw") or []
         st = {k: [] for k in ("bans", "topic_bans", "process")}
@@ -180,11 +212,13 @@ try:
                       "by": by, "disagreements": disagreements[:20],
                       "unmapped": unmapped[:20], "proposed": sorted(set(proposed)),
                       "merged_at": __import__("time").strftime("%Y-%m-%d %H:%M:%S")}
+        _extra = set(structured) - set(STRUCTURED_KEYS)
+        assert not _extra, "structured 键未登记: %s (登记后才能固化形状)" % sorted(_extra)
         d["structured"] = structured
         if not DRY:
             c.execute("UPDATE sub_catalog SET rules_json=?::jsonb, rules_analyzed_at=now() "
-                      "WHERE lower(display_name)=?",
-                      (json.dumps(d, ensure_ascii=False), nm.lower()))
+                      "WHERE id=?",
+                      (json.dumps(d, ensure_ascii=False), _sid))
             written += 1
         # 2026-09-15 (P4-⑤): **进度输出** —— 全量 8,505 条原先进程中途**零输出**,
         #   只在最后打一行汇总; 长运行里无法判断"跑到哪 / 是不是卡住了"

@@ -143,6 +143,38 @@ def c6_stamp_level(stale_bands, reason: str, age_h) -> tuple:
                   "上次 %s; %d 个带未喂到" % (_age, n))
 
 
+# 阶段6 (rules 补齐腿, 2026-09-18 owner) 的判据常量。
+#   48h: 接力一个循环 3~5h, 阶段6 **每个循环都跑** → 抓取→结构化的落差正常 < 6h;
+#   超 48h = 配对腿(分析/合并)真的没跟上(不是抖动)。
+RULES_LAG_WARN_H = 48.0
+RULES_STAMP_MAX_AGE_H = 24.0      # 与 C6 同一口径: 戳太老 = 上一轮的历史, 不刷屏
+
+
+def rules_leg_level(pending, struct_pending, lag_h, stamp_age_h=None, stamp_left=None) -> tuple:
+    """阶段6 (rules 补齐腿) 的判级 (纯函数) → (级别, 文本); 级别 "" = 不报。
+
+    三条口径 (owner 2026-09-18 "rules 是触达不可或缺的数据"):
+      ① **结构化落后取货** > RULES_LAG_WARN_H(48h) → 🟡
+         判据 = max(rules_fetched_at) vs max(rules_analyzed_at)。
+         ⚠️ 这里的"取货"= 抓取腿/枚举器最后一次写 rules_fetched_at 的时刻。
+         rules_fetched_at **不是**"有没有拉过 rules"的判据(那是 rules_json IS NULL, 见
+         scripts/fetch_sub_rules.py 的 PENDING_SQL) —— 它只做**新鲜度**用。
+      ② budget_hit 戳存在 + 未陈旧(< 24h) + 待补 > 0 → 🟡 (预算到点 = 截断, 必须可见)
+      ③ 其余 → 不报 (返回"")。
+    """
+    out = []
+    if lag_h is not None and float(lag_h) > RULES_LAG_WARN_H:
+        out.append("结构化落后取货 %.0fh (> %.0fh) — 配对腿(分析/合并)没跟上"
+                   % (float(lag_h), RULES_LAG_WARN_H))
+    if (stamp_age_h is not None and float(stamp_age_h) < RULES_STAMP_MAX_AGE_H
+            and int(stamp_left or 0) > 0):
+        out.append("上次因**预算到点提前结束(非完成)** — 剩 %d 行待补, %.1fh 前"
+                   % (int(stamp_left), float(stamp_age_h)))
+    if not out:
+        return "", ""
+    return "🟡", "；".join(out)
+
+
 def comment_created_zero_level(zero_n, total_n) -> tuple:
     """comment_store.created_utc=0 的**占比**判级 (纯函数, P3-b) → (级别, 文本)。
 
@@ -1103,9 +1135,11 @@ try:
     #      所以 P1 合理地会跑几十小时。给它们设上限必然长期误报(实测设 180 分钟 → 立刻 🔴)。
     #      阶段4/5 改用**进度判据**(tmp 文件 mtime 陈旧 → 真卡住), 见下面 (B) 那段。
     #      只有 阶段1/2/3 才有"预算"概念, 用墙钟上限。
-    _STAGE_CAP_MIN = {"1": 540, "2": 300, "3": 60}
+    # 2026-09-18: 加阶段6 (rules 补齐) —— 预算 = RULES_ROUNDS 片 × ~460 sub/请求,
+    #   24 片 ≈ 200s 抓取 + 配对腿(分析/合并) 数分钟; 60 分钟上限只兜"合并腿失控"。
+    _STAGE_CAP_MIN = {"1": 540, "2": 300, "3": 60, "6": 90}
     _STAGE_NAME = {"1": "C2 体量回填", "2": "C6 分带轮转", "3": "C2' 新行体检",
-                   "4": "P1 浅池达标", "5": "P2 深池(全目录)"}
+                   "4": "P1 浅池达标", "5": "P2 深池(全目录)", "6": "rules 补齐"}
     _pool["stage"] = None
     _pool["stage_age_min"] = None
     try:
@@ -2017,6 +2051,73 @@ try:
     OUT["catalog_c6"] = _c6
 except Exception as e:  # noqa: BLE001
     OUT["catalog_c6"] = {"status": "⚠️", "err": str(e)[:80]}
+
+# 14d. **rules 补齐腿** (阶段6, 2026-09-18 owner: "全目录的 sub rules 必须自动补齐,
+#      随 sub_catalog 更新自动跟进, 不许再手动跑") —— 此前这条腿**完全不可见**:
+#   接力看守里根本没有 rules 腿 (实测 grep 无命中), cron 只有每月 1 日的目录枚举,
+#   而那个枚举端点 (/api/subreddits/search) **不带 rules** → 新 sub 的 rules_json 恒 NULL。
+#   本段给出四件事 (owner 要"看得见"):
+#     ① 待补条数 (判据 = scripts/fetch_sub_rules.py 的 PENDING_SQL: rules_json IS NULL)
+#     ② 结构化待补 (rules_json 有、structured 没有 = 配对腿没跟上)
+#     ③ **结构化落后取货多久** (max(rules_analyzed_at) vs max(rules_fetched_at)) → > 48h 🟡
+#     ④ 上次是否**因预算提前结束** (stamp) —— 截断必须可见 (2026-09-15 口径)
+#   ⚠️ 待补判据**不是** rules_fetched_at IS NULL: 那是**枚举器**写的"文本刷新时间",
+#      线上全表 158,008 行 100% 有值 (2026-09-18 实测) → 用它判 pending 一个都选不出来。
+#   ⚠️ 用 jsonb_exists(..) 而不是 `jsonb ? 'structured'`: 本连接 (PgConn) 的 SQLite→PG 桥
+#      会把字符串外的 `?` 换成 %s (db.py:178) → 语法错。
+try:
+    _rl = {"status": "✅"}
+    _rlc = db_conn()
+    try:
+        _rr = _rlc.execute(
+            "SELECT count(1) FILTER (WHERE rules_json IS NULL), "
+            "       count(1) FILTER (WHERE rules_json IS NOT NULL "
+            "            AND NOT jsonb_exists(rules_json, 'structured')), "
+            "       count(1) FILTER (WHERE rules_json->>'missing' = 'true'), "
+            "       count(1) FILTER (WHERE rules_json IS NOT NULL), "
+            "       count(1), "
+            "       EXTRACT(EPOCH FROM (max(rules_fetched_at) - max(rules_analyzed_at))) / 3600.0, "
+            "       EXTRACT(EPOCH FROM (now() - max(rules_analyzed_at))) / 3600.0 "
+            "FROM sub_catalog").fetchone()
+        _rl["pending"] = int(_rr[0] or 0)
+        _rl["struct_pending"] = int(_rr[1] or 0)
+        _rl["negative_cached"] = int(_rr[2] or 0)
+        _rl["with_rules"] = int(_rr[3] or 0)
+        _rl["total"] = int(_rr[4] or 0)
+        # 2026-09-18 实测: max(rules_analyzed_at) 会**略微晚于** max(rules_fetched_at)
+        #   (合并腿在抓取之后才写 rules_analyzed_at=now()) → 差值为负, 报告里显示
+        #   "-0.0h" 很怪。夹到 0 (只表示"结构化没落后", 不是缺失)。
+        _rl["lag_h"] = None if _rr[5] is None else max(0.0, round(float(_rr[5]), 1))
+        _rl["analyzed_age_h"] = None if _rr[6] is None else round(float(_rr[6]), 1)
+        _rl["coverage_pct"] = (round(_rl["with_rules"] * 100.0 / _rl["total"], 1)
+                               if _rl["total"] else 0.0)
+        _rs = "/opt/vibedollar/_sub_catalog_rules.budget_hit"
+        if os.path.exists(_rs):
+            _rl["stamp_age_h"] = round(max(0, int(time.time() - os.path.getmtime(_rs))) / 3600.0, 1)
+            try:
+                with open(_rs, encoding="utf-8") as _rf:
+                    _rl["stamp_detail"] = _rf.read().strip()[:160]
+            except Exception:  # noqa: BLE001
+                pass
+            _rm = re.search(r"pending=(\d+)", _rl.get("stamp_detail") or "")
+            _rl["stamp_pending"] = int(_rm.group(1)) if _rm else None
+            _rm2 = re.search(r"rounds=(\d+)/(\d+)", _rl.get("stamp_detail") or "")
+            if _rm2:
+                _rl["stamp_rounds"] = "%s/%s" % (_rm2.group(1), _rm2.group(2))
+        else:
+            _rl["stamp_age_h"] = None
+            _rl["stamp_pending"] = None
+        _lvr, _msgr = rules_leg_level(_rl["pending"], _rl["struct_pending"],
+                                      _rl["lag_h"], _rl.get("stamp_age_h"),
+                                      _rl.get("stamp_pending"))
+        _rl["alert"] = _msgr
+        if _lvr:
+            _rl["status"] = _lvr
+    finally:
+        _rlc.close()
+    OUT["rules_leg"] = _rl
+except Exception as e:  # noqa: BLE001
+    OUT["rules_leg"] = {"status": "⚠️", "err": str(e)[:80]}
 
 # ── 北极星采集健康度 (2026-09-15) ──────────────────────────────
 # 背景: 结果标记 delivered_log.outcome 原先要靠客户端**额外**调一次

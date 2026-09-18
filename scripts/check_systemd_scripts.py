@@ -48,6 +48,12 @@ ENTRIES = [
     ("/opt/vibedollar/scripts/sub_catalog.py", "scripts/sub_catalog.py"),
     ("/opt/vibedollar/scripts/backfill_sub_catalog.py", "scripts/backfill_sub_catalog.py"),
     ("/opt/vibedollar/scripts/shallow_pool_sweep.py", "scripts/shallow_pool_sweep.py"),
+    # 2026-09-18 阶段6 (rules 补齐腿) 新增的两条子进程 —— 不登记就进不了漂移比对,
+    # 而它们正是"新 sub 自动补 rules"的实现本体 (静默漂移 = owner 那条腿白加)。
+    ("/opt/vibedollar/scripts/fetch_sub_rules.py", "scripts/fetch_sub_rules.py"),
+    ("/opt/vibedollar/scripts/merge_sub_rules.py", "scripts/merge_sub_rules.py"),
+    ("/opt/vibedollar/vibedollar_v2/pipeline/sub_rules.py",
+     "vibedollar_v2/pipeline/sub_rules.py"),
     # cron 直执行 (归运维机 §12 白名单的也一并纳 md5 比对)
     ("/opt/vibedollar/ops/ops_check.py", "scripts/ops/ops_check.py"),
     ("/opt/vibedollar/ops/mkt_check.py", "scripts/ops/mkt_check.py"),

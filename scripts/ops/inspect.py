@@ -368,6 +368,11 @@ def main():
     c6i = d.get("catalog_c6") or {}
     if c6i.get("alert"):
         issues.append((c6i.get("status") or "🟡", f"[C6] {c6i['alert']}"))
+    # 2026-09-18 (阶段6): rules 补齐腿 —— 同上, 采了 (OUT["rules_leg"]) 就必须进异常汇总,
+    #   否则又是"采了没人看"。owner 口径: rules 是触达不可或缺的数据, 断了要立刻看见。
+    rli = d.get("rules_leg") or {}
+    if rli.get("alert"):
+        issues.append((rli.get("status") or "🟡", f"[规则腿] {rli['alert']}"))
 
     # 语料库健康 (post_store / comment_store) — 2026-09-13 owner 定调:
     #   "所有服务根基是这两张表的数据健康" → 新鲜度/锁/清理/锚点四类判定入告警。
@@ -535,6 +540,20 @@ def main():
                 if pool.get("b1_filled") or pool.get("b2a_skipped"):
                     L.append("- 省请求 (B1/B2-a, 上轮): 顺带回写量纲 %s 行 | 跳过 %s 个已覆盖缺口"
                              % (pool.get("b1_filled"), pool.get("b2a_skipped")))
+            # 2026-09-18: 阶段6 (rules 补齐腿) 一行 —— 待补/覆盖/结构化落后/上次收尾。
+            #   这四个数是 owner 要的"自动跟进的证据": 待补下降 = 在跑; 结构化落后不涨 =
+            #   配对腿在跟; 戳不存在 = 上次跑完了(不是被预算截断)。
+            if rli:
+                _rsl = ("正常完成 (无截断戳)" if rli.get("stamp_age_h") is None
+                        else "预算到点提前结束 (%sh 前, 剩 %s 行)"
+                             % (rli.get("stamp_age_h"), rli.get("stamp_pending")))
+                L.append("- rules 补齐腿 (阶段6): 待补 %s 行 | 已有 rules %s/%s (%s%%)"
+                         " | 阴性缓存 %s 行 | 结构化待补 %s | 结构化落后取货 %s | 上次收尾: %s"
+                         % (rli.get("pending", "?"), rli.get("with_rules", "?"),
+                            rli.get("total", "?"), rli.get("coverage_pct", "?"),
+                            rli.get("negative_cached", "?"), rli.get("struct_pending", "?"),
+                            ("%sh" % rli.get("lag_h")) if rli.get("lag_h") is not None
+                            else "(无 max(rules_analyzed_at))", _rsl))
             _ing = pool.get("ingest") or {}
             _parts = []
             for _tg in ("P1", "P2"):
