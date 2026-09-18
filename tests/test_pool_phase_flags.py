@@ -179,8 +179,11 @@ _tmpd = tempfile.mkdtemp(dir=_ROOT, prefix="_tmp_rate_")
 _trace = (
     "#!/bin/bash" + chr(10)
     # 覆盖值写在脚本里 (Windows→WSL 的环境变量传导不可靠, 与 budget() 同一个坑)
-    + "RATE_STEP_FILE=\"%s\"" % os.path.join(_tmpd, "step") + chr(10)
-    + "RATE_GOOD_FILE=\"%s\"" % os.path.join(_tmpd, "good") + chr(10)
+    # 2026-09-18: 用**相对名** + cwd=_tmpd —— 绝对 Windows 路径进 WSL bash 会被反斜杠吃掉,
+    #   于是文件落在**仓库根**且每次跑都留一份 (实测根目录攒了 36 个 "E:vibedollar_tmp_rate_*"),
+    #   临时目录再 rmtree 也清不到它们。相对名两边看到同一个文件, 且随 _tmpd 一起被清。
+    + "RATE_STEP_FILE=step" + chr(10)
+    + "RATE_GOOD_FILE=good" + chr(10)
     + "log() { echo LOG \"$*\"; }" + chr(10)
     + _fn2 + chr(10)
     + "echo start=$(fetch_interval)" + chr(10)
@@ -192,15 +195,15 @@ _trace = (
     + "rate_good; rate_good; echo g2=$(fetch_interval)" + chr(10)
     + "rate_good; echo g3=$(fetch_interval)" + chr(10)
 )
-_fd, _tp = tempfile.mkstemp(dir=_ROOT, prefix="_tmp_ladder_", suffix=".sh")
+_fd, _tp = tempfile.mkstemp(dir=_tmpd, prefix="_tmp_ladder_", suffix=".sh")
 _env = dict(os.environ)
-_env["RATE_STEP_FILE"] = os.path.join(_tmpd, "step")
-_env["RATE_GOOD_FILE"] = os.path.join(_tmpd, "good")
+_env["RATE_STEP_FILE"] = "step"      # 相对名: 与脚本内一致, 且只落在 _tmpd (见上)
+_env["RATE_GOOD_FILE"] = "good"
 try:
     with os.fdopen(_fd, "w", encoding="utf-8", newline=chr(10)) as _fh:
         _fh.write(_trace)
     _r = subprocess.run(["bash", os.path.basename(_tp)], capture_output=True,
-                        encoding="utf-8", errors="replace", cwd=_ROOT, env=_env)
+                        encoding="utf-8", errors="replace", cwd=_tmpd, env=_env)
     _out = (_r.stdout or "") + (_r.stderr or "")
     _vals = {}
     for _ln in _out.splitlines():
