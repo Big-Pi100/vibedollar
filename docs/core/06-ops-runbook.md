@@ -301,3 +301,10 @@
 - 文档未覆盖：运维机 rotate.sh 的完整阈值清单（除报告留存 90 天、备份 KEEP=7 外）。
 - 文档未覆盖：国内支付机在 2026-09 之后的运维归属与巡检状态（review-ops.md 是 2026-08-13 快照）。
 - 文档未覆盖：ops_check 各段数值的历史阈值演化台账（只有零散注释里的单次变更）。
+
+### 3.9 凭据轮换与清理（2026-09-19 实战，四条纪律）
+
+1. **轮换前必须先准备回滚，且回滚脚本必须 `bash -n` 且非空** —— 本次实战中外层 JS 吞掉 `\$` 转义，首版回滚脚本生成成了空文件（跑起来报 `E1: unbound variable`）；靠"回滚记录文件始终完好"才发现并重建。这条纪律是**真救过场**，不是流程装饰。
+2. **枚举要用字面量（并额外搜 base64 形态）全盘搜，不要只靠模式匹配** —— 本次命中恰好 4 处：`/opt/vibedollar/.env`（唯一真源）、`creem_payment/.env`（副本）、`/tmp/inspect_data.py`、`/tmp/inspect_events.py`（残留调试脚本，原 644 全局可读）。同时逐 unit 跑 `systemctl show -p EnvironmentFiles -p Environment`，确认没有 09-15 那种 drop-in 残留。
+3. **轮换后必须连历史归档与副本树一起清**，否则"旧口令反查 0 命中"这条验收永远过不了 —— 本次在 `backup/**` 与 **`_stg/**`（staging 副本树）** 里都发现持 DSN 的文件：`_stg/vibedollar_v2/pipeline/db.py`(644)、`_stg/tests/test_pending_model.py`(664)、`_stg/tests/test_pull_resilience.py`(664) 已收紧为 **600**；`backup/deploy_20260915_195133/tests/test_pending_model.py`、`backup/test_pending_model.py.bak_2026091{2,5}*` 仍持上一代（已失效）DSN，**待清理/隔离**。
+4. **凭据清单检查项（每次轮换后逐项过）**：① `.env`/配置文件权限必须 600；② `/tmp` 下不得有持凭据的残留脚本；③ `/home/*/.workbuddy/skills/**`（本次发现 `anysearch/.env` 为 **666 全局可写**，已收紧 600；`/root` 那份同款）；④ `backup/**` 与 `_stg/**` 等副本树；⑤ 轮换后跑一次"字面量全盘搜 → 0 命中"作为验收。
