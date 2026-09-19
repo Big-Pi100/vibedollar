@@ -74,6 +74,9 @@ PIPELINE_TIMEOUT_SEC = 300
 # 依据 (用户核实): pipeline 已纯 PG (不碰 ArcticShift — 08-25 死锁根因已解耦),
 # 单订阅匹配实测均值 0.8s — 插队成本可忽略; 40 订阅 30min 轮全量 ~32s 不变。
 FRESH_KW_INTERVAL = 60
+# 2026-09-19 (§b1): 未判定超时释放的调度间隔 —— 与 FRESH_KW 同轮询内做, 但只
+# 每 10min 真跑一次 (窗口越小 → 双端 pending 口径越一致; 越大 → 越省 DB)。
+RELEASE_INTERVAL = 600
 # 2026-09-07 (负载自适应): PG 忙度门控 — 轮间隔动态延长。2 核 VPS,
 # 30min 轮 ~32s 占 11% 余量大; loadavg(1min) > 阈值 (2核×125%) → 下轮 ×2
 # (封顶 MAX); load < 恢复线 → 回 30min。插队单跑 (<1s) 不受门控影响。
@@ -865,6 +868,7 @@ def scheduler_loop():
     last_daily = _load_last_daily()
     # 2026-09-07: 新词表插队 (每 60s) + pipeline 间隔动态 (负载自适应)
     last_fresh_kw = 0
+    last_release = 0.0   # 未判定超时释放 (2026-09-19 §b1)
     pipe_interval = PIPELINE_INTERVAL_BASE
     while True:
         # 1. sub 拉取 (60s) — 汇总 + 每 sub 明细
@@ -925,6 +929,22 @@ def scheduler_loop():
             except Exception as e:  # noqa: BLE001
                 run_log.log("fresh_kw", False, "run_fresh_kw_subs", str(e)[:200])
             last_fresh_kw = now
+        # 1.7. 未判定超时释放 (2026-09-19 §b1) — 每 10min 全库兜底
+        # 为什么需要调度兜底: vibe_leads 的懒释放只在"有人领取"时跑 —— 一个
+        # 订阅若长时间没人调领取, 它的 pending 就会一直挂着 (徽标/口径不一致)。
+        # 这条把 24h 未判定的 sent 统一回池 (保留 first_claimed_at → 不重复计费;
+        # web 人工待判由 lead_release 内部谓词排除, 永不释放)。
+        # 单批 500 行 + 独立事务: 不长时间锁表。
+        if now - last_release >= RELEASE_INTERVAL:
+            try:
+                from vibedollar_v2.pipeline import lead_release as _lrel
+                _rc = _lrel.release_stale_standalone(reason="scheduler@10min")
+                if _rc["released"]:
+                    print(f"[v3-scheduler] 未判定超时释放 {_rc['released']} 条 "
+                          f"(cutoff={_rc['cutoff']}, target={_rc['target']})")
+            except Exception as _lre:  # noqa: BLE001 — 释放失败不影响主循环
+                run_log.log("unjudged_release", False, "scheduler", str(_lre)[:200])
+            last_release = now
         # 2. 词搜 (30min) — 2026-09-09 (C-2) 退役:
         # 词搜腿 (run_word_searches — word_queue 取词 → 锚点 sub 内搜 → 入库)
         # 已停用。internal 模式 (库内再捞) 实测 new=0 空转 (语料全量已入库);

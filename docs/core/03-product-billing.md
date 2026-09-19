@@ -153,10 +153,13 @@
 
 ---
 
-## 6. 闸门 `PENDING_LOCK = 50` 与它的刻意副作用
+## 6. 未判定闸门（`PENDING_LOCK`，默认 50）与它的刻意副作用
 
 - **机制**【实测现状】：已领未评分（`lead_pool.status='sent'`）累计 ≥ `PENDING_LOCK` 时，`vibe_leads` 返回 `source_status:"locked"` + pending 列表（含 id/正文），**锁下一批**；把 pending 评完即解锁（`docs/app-data-ui-refactor-design-20260911.md:121,131`；`docs/mcp-service-guide.md:81-83,270-271`）。
-- 常量值：`PENDING_LOCK = 50`（从 10 提高）（`docs/billing-implementation-20260910.md:16`）。
+- 常量值：`PENDING_LOCK`（从 10 提到 **50**）（`docs/billing-implementation-20260910.md:16`）。
+  - **2026-09-19 起为可配置**：唯一真源 `vibedollar_v2/pipeline/lead_release.py::pending_lock()`，
+    环境变量 `VIBE_PENDING_LOCK`（默认 50）/ `VIBE_WEB_PENDING_CAP`（默认 100，web 回吐上限）/
+    `VIBE_UNJUDGED_WARN_RATIO`（默认 0.8，用到 80% 起预警）。响应字段 `unjudged_limit` 即实时值。
 - 归属维度：闸门**只数 `claimed_by='agent'`** 的 `sent` 行，web-pending 不计入（web 侧由 `WEB_PENDING_CAP=100` 单独约束）（`docs/sub-catalog-capacity-pull-plan-20260911.md:865-877`；`docs/pg-schema-producers-consumers-20260912.md:630`）。
 - 过期兜底（2026-09-15 读码精确化）：`lead_pool.status='sent'` 且超 **7 天**未评 →
   自动置 `status='expired'`。常量 `word_optimizer.SENT_EXPIRE_DAYS = 7`（`word_optimizer.py:322`），
@@ -166,6 +169,10 @@
     这**不是**遗漏，是设计。
   - 过期后再评分会被拒：「该候选已过期 (超 7 天未评分, 不再处理)」（`mcp_server.py:1973-1974`）。
   - 相邻保留期：`rejected` 终态保留 **90 天**后清理（`REJECTED_RETENTION_DAYS = 90`）。
+  - ⚠️ **2026-09-19 修正**：这条 7 天兜底**确实在跑**（库里已有 294 行 `expired`，最近一批 2026-09-19 12:29），
+    但它是**日更 + 7 天**，门槛太高 —— 实测 2026-09-19 21:12 全库仍有 **206** 条 `sent`，最早 `sent_at=2026-09-13 06:03`（6.6 天），
+    **一条都还没到期**。它置 `expired` 后 pending 名额**确实释放**（闸门只数 `status='sent'`），但"一周才放一次"等于没有出口。
+    现新增 **24 小时自动回池**（见 §6.3），7 天 `expired` 降为兜底。
 - **共享不变量**：app 人工端与 agent 端**共用同一把服务端闸门与同一份额度**；"谁先领谁评"；一端囤到 50 条，另一端拿不到新货、只会拿到"待评分"清单（`docs/app-data-ui-refactor-design-20260911.md:110,163,470`）。
 
 ### 6.1 刻意副作用清单（设计上就要这样）
@@ -187,6 +194,69 @@
 - 【缺口】闸门**可被自动评分绕过**：drain 类脚本用 judge() 自动提交评分即可持续解锁、**领完全池**（555 条全量实证）（`docs/sub138-comprehensive-fix-plan-20260828.md:91-97`）。
 - 【坑】闸门满（50）时曾对 web 端同扣 → app 点领取返回 0 条、文案只说"暂无可领取的候选"（真实原因是 agent 闸门，**文案误导**）；后改为只约束 agent（`docs/app-data-ui-refactor-design-20260911.md:569-572`；`docs/sub-catalog-capacity-pull-plan-20260911.md:865-877`）。
 - 【事故】老缓存 JS 领取不带 `source` → 记成 agent-pending，条目"掉进人对面看不见的地方"（owner 报障"昨天领的帖子不显示"）（`docs/app-data-ui-refactor-design-20260911.md:572,622-623`）。
+- 【事故·2026-09-19 实清】验证脚本把"领取"当被测对象（计费点 / 排序 / 跨端可见性），断言走完却不判定；两轮还为验排序与够门槛**批量领取**（~122 + 20 条）→ 全库 pending 累积到 **206 条**（agent 203 + web 3）。
+  这就是"没有出口"的直接后果：闸门只在**评完**时解锁，而"我不判了"这条路在 2026-09-19 之前**不存在**。见 §6.3。
+
+### 6.3 未判定 pending 的出口（2026-09-19 新增，owner 批「同意」）
+
+**缺口**：`status='sent'` 的行原先**只有"判完"与"7 天 expired"两条出路**，没有"交还/放弃"。既有的
+`vibe_recover_lead` 只处理 `rejected → sent`（恢复误杀），`scripts/cleanup_lead_pool.py` 只碰 `status='new'` ——
+**"已领取未判定"没有任何释放入口**（本轮核实结论）。
+
+**修法**：新增唯一释放入口 `vibedollar_v2/pipeline/lead_release.py::release_stale()`，三处共用（领取路径懒执行 / 调度器 10min 兜底 /
+运维脚本 `scripts/release_unjudged_leads.py`）。语义：
+
+```sql
+UPDATE lead_pool SET status='new', sent_at='', claimed_by=''
+ WHERE status='sent' AND <时间列> < cutoff
+   AND COALESCE(claimed_by,'') <> 'web'      -- web 人工待判永不释放（§13 既定语义）
+```
+
+| 项 | 口径 | 依据 |
+|---|---|---|
+| 阈值 N | **24 小时**，`VIBE_UNJUDGED_RELEASE_HOURS`（0 = 关闭） | 闸门自己的注释写的就是"防 **24h** 内连拿空池" → 同窗；实测 agent/编排器判定闭环在分钟级（E2E 一轮 41 条 14:53→15:21），24h 宽松到不可能误伤；7 天实测不够（一周积 206 条） |
+| 目标 | `status='new'`（**回池**），不是 `expired` | 名额还给订阅；与"仍要能判 / 仍能交付"的产品意图一致 |
+| web 行 | **永不释放** | owner 2026-09-11「web pending 不过期」，代码谓词 `claimed_by <>'web'` |
+| 计费 | **不动 `first_claimed_at`** → **不重复计费** | 计费点 = `first_claimed_at`（首领即计费）；`lead_order.claim_sql` 只在它为空时才写它并计 `usage_log.leads_used` |
+| 审计 | 行内 `first_claimed_at` 原样保留 + 每次真跑写 `run_log(event='unjudged_release')` | 实测留痕：`released=124 … reason=scheduler@10min`（21:20:35）、`released=79 … reason=script:release_unjudged_leads`（21:21:51） |
+| 不碰 | `delivered_log` / `usage_log` / `credit_logs` 一行不动 | 实测清理前后 `delivered_log` 恒 879 行；`credit_logs` 无新增行 |
+
+**"是否可能被再次领取并重复计费"的结论：不会。** 两条可能的重复计费路径都被结构挡住：
+
+1. **重领**：释放**保留** `first_claimed_at`；领取语句 `claim_sql` 把旧值作为 `fca0` 回传，计费判定 `n_bill = Σ(fca0 = '')` → 重领的那批 `billable_items = 0`、`charge = 0`。
+   而且领取作用域恒为 `sub_id=? AND api_key=?` —— **只有同一个订阅主人**能再领到它（不会"换个账号再买一次"）。
+   【线上实测 2026-09-19 21:26】释放后重领 5 条：`billing.billable_items=0 / takeover_items=5 / charge=0.0`，
+   `source_detail="… 免费条目 5 条不计费（他端未评领回 / 已计费回池重领）"`。
+2. **行被删后 URL 重新入池**：入池语句是 `INSERT ... ON CONFLICT DO NOTHING` + `UNIQUE(sub_id, url_hash)`（`uq_lead_pool_sub_urlhash`），
+   行还在（`new`/`sent`/`expired`…）就不会被当成新候选重新插入 → 不产生新的 `first_claimed_at`。
+
+**对 pending 名额与闸门的影响**：释放后 `status` 离开 `sent` → `pending_counts()` 立刻不数它 → 名额即刻归还（领取路径是"**先释放再计数**"，
+所以不存在"计数说 0 却仍被卡"）。同时 `unjudged_count/limit/remaining/level` 与闸门判定**同源**（`lead_release.unjudged_gate()` 一个纯函数同时喂计数展示与拒发判定）。
+
+**实测（2026-09-19 21:12 → 21:27，线上真库）**：
+
+| 时点 | `sent` 合计 | agent | web | `new` | 动作 |
+|---|---|---|---|---|---|
+| 21:12（改动前） | **206** | 203 | 3 | 86,711 | 基线 |
+| 21:20:35 | 82 | 79 | 3 | 86,846 | 调度器 24h 规则自动释放 **124** 条（新功能上线即生效） |
+| 21:21:51 | 3 | 0 | 3 | 86,925 | 脚本 `--hours 0 --apply` 释放余下 **79** 条（today E2E 残留） |
+
+**未动的那 3 条**是 sub #345（付费 starter 客户）**web 人工待判** —— 按既定语义不过期、不自动释放，属于合法的"人在待评分"。
+（owner 派单里说"206 条全部 `claimed_by=agent`"，实测有 3 条是 `web`，已按语义保留。）
+
+**运维入口**（禁手工批量 UPDATE）：
+
+```bash
+# 只报数（默认 dry-run）
+PYTHONIOENCODING=utf-8 venv/bin/python -m scripts.release_unjudged_leads --hours 0
+# 真跑（--hours 0 = 不限年龄，清历史积压；不加则按 24h 阈值）
+PYTHONIOENCODING=utf-8 venv/bin/python -m scripts.release_unjudged_leads --hours 0 --apply
+```
+
+**守卫测试**：`tests/test_lead_release.py`（57 条断言，纯 sqlite、零 PG/网络，跑线上同一份 `release_stale` 与 `lead_order.claim_sql`）：
+时间边界（25h 释放 / 23h 不释放 / 阈值 26h 的**逆测**）、web 豁免、`dry_run` 不写、作用域精确、`target=expired` 分支、
+★ **释放→重领 `n_bill=0`** 端到端、以及**逆测**"全新候选仍计费 `n_bill=1`"（防 `n_bill` 口径被写死成 0）、
+闸门边界（49/50 warn、50/50 blocked、可配置阈值）、计数与判定一致、mcp_server 接线静态断言。
 
 ---
 
@@ -375,3 +445,177 @@
 1. `structured.gates` 的 `min_link_karma` / `min_comment_karma` / `negative_karma_moderated` **全库 0 行有值**（158,676 行全 NULL，数据源抽不到，`merge_sub_rules.py` 硬编码 None）→ 新增 `rules.gates_unavailable` + 任务书显式一行「不可得的门槛（归档抽不到数值，**不等于没有**）」。不把它们当数值门槛宣传。
 2. `r/petsitting` 的 `rule_flags='no_selfpromo,read_the_faq'` 与 `structured.bans=[]` 互相矛盾：`rules_json.raw=[]`（规则 API 没返回）而 `submit_text` 里确有禁自我推广条款。修法 = **补进 canonical 的 structured**：`merge_sub_rules.build_structured` 在 raw 没给出条目时用分析腿的 canonical flags 兜底（`by='submit_text'`，`policy='unknown'` → 任务书出「有禁自我推广规则，按保守写」）；`rules_view.available` 同步改为「raw 非空 **或** structured 有可判定内容」（另出 `raw_available` 保留原语义）。
 3. `sub_catalog.display_name` 与 `lead_pool.subreddit` 的大小写/前缀漂移（`dogwalking` vs `Dogwalking`、`r/cursor` 这类带前缀）→ `scripts/fix_sub_catalog_case.py` 按真源（lead_pool 同键投票）归一，含 `r/` 前缀剥离与「目标名已是另一行」守卫；实测归一 74 + 3 行，残留 0（`sub_catalog` 侧 0 个 `r/` 前缀）。⚠️ `lead_pool.subreddit` 自身仍有 `r/xxx` 污染（上游采集写法），未在本轮改写。
+
+---
+
+## 11. 请求限流（三桶滑动窗口）—— 实现口径与 UX 影响分析（2026-09-19）
+
+本节是对 §触达契约增补 G1 的**完整化**：G1 只写了 free 档 write 桶与错误体，这里补齐桶划分、三档全部额度、
+窗口算法、工具→桶全清单，以及"会不会影响使用体验"的逐场景分析。实现真源 = `vibedollar_v2/mcp_server.py`
+的 `_RATE_LIMIT*` / `_RATE_WINDOW` / `_RATE_BUCKETS` / `_rate_limit()` / `_require_auth{,_read,_pipeline}()`，
+以及 `_VibedollarMCP.call_tool`（限流异常 → 结构化响应体的唯一转换点）。
+
+### 11.1 桶怎么分（按**成本**分，不是按工具名分）
+
+2026-09-11 owner 定调「按推荐」：原先一个 5/10/20 的总额度同时管住纯 SQL 读、计费管道与写操作 ——
+结果是"打开订阅的 5~7 次读"就把 agent 的感知轮挤没了（实测客户端要自我限流 60s，页面看起来卡死）。
+现拆成**三个独立计数**的桶（内存键 `(api_key, bucket)`，互不挤占）：
+
+| 桶 | 语义 | 为什么单独给额度 | 入口函数 |
+|---|---|---|---|
+| `read` | 纯 SQL（FTS / 聚合 / 列表），毫秒级、不触外部、不计费 | 读不该和写抢额度，否则"看一眼"就挤死 agent | `_require_auth_read()` |
+| `pipeline` | 计费 + 行锁（领取 / 评分回传 / 误杀回收） | 计费动作要可审计、可限速，但比写宽松（是主路径） | `_require_auth_pipeline()` |
+| `write` | 其余写（订阅 / 词表 / 供需 / 标记 / 触达 profile …） | 最保守 —— 这些是"配置态"，本就不该高频 | `_require_auth()` |
+
+未在工具上显式声明桶的**默认落到 `write`**（保守优先）。
+
+### 11.2 各档位限额（次数 / 窗口）
+
+窗口 `_RATE_WINDOW = 60` 秒（三桶共用同一窗口长度）。
+
+| 档位 | `write` | `pipeline` | `read` |
+|---|---|---|---|
+| **free** | **5** / 60s | 10 / 60s | 120 / 60s |
+| **starter** | 10 / 60s | 20 / 60s | 240 / 60s |
+| **pro** | 20 / 60s | 40 / 60s | 480 / 60s |
+
+- 档位取自 `api_keys.tier`，**60s 缓存**（`_RATE_TIER_CACHE`）→ 升级后最多 1 分钟生效；查不到/异常一律按 `free`。
+- 额度是**账号级**（按 api_key），不是订阅级、也不是 IP 级（无鉴权接口才按 email/IP，见 §11.6）。
+- 三个桶**各自独立计数**：write 撞限流不影响 read / pipeline（错误体里的 `hint` 就是这么提示的）。
+
+### 11.3 窗口算法：**滑动窗口**（不是固定窗口）
+
+```python
+h = _RATE_HIST[(key, bucket)]               # deque[epoch, ...]
+while h and now - h[0] > 60: h.popleft()    # 先淘汰窗口外
+if len(h) >= limit: raise RateLimited(...)  # 再判定
+h.append(now)                               # 通过才占位
+```
+
+- 判定依据是**窗口内已发生的调用数**（`len(h)`），所以不会出现固定窗口那种"整点双倍突发"。
+- `retry_after_s` = 窗口内**最早**那次调用过期所需秒数，**向上取整 + 至少 1s**，再钳到 `[1, 60]`：
+  `int(h[0] + 60 - now) + 1`。客户端拿到 0 会立刻重试再撞一次，所以刻意不返回 0。
+- **失败放行（fail-open）**：`_rate_limit` 自身的任何异常都被吞掉（`except Exception: pass`）——
+  限流器故障不能阻塞主流程。这是**有意的取舍**，代价是"限流器坏了就完全不限"。
+- **惰性清理**：每 600s 一次（`_clean_rate_dicts`），删空 deque / 10 分钟无活动的键 / 过期的档位缓存 —— 防内存无界增长。
+
+### 11.4 超限行为：`isError=true` + **纯 JSON** 错误体（HTTP 仍 200）
+
+`_VibedollarMCP.call_tool` 捕获异常链里的 `RateLimited`（FastMCP 会包一层 `ToolError`，原异常挂在 `__cause__`），
+转成 `ToolResult(is_error=True, content=[TextContent(json.dumps(body))])`。字段（2026-09-19 G1① 定稿）：
+
+| 字段 | 含义 |
+|---|---|
+| `ok` | 恒 `false` |
+| `code` | 恒 `"rate_limited"` |
+| `error` | 人话：`rate limit exceeded (5 req/60s for free tier, write bucket)` |
+| `bucket` | `read` / `pipeline` / `write` —— 判断"换个桶 / 换 batch 工具能否继续" |
+| `tier` | 实时档位（含 60s 缓存的影响） |
+| `limit` | 该桶该档的次数上限 |
+| `window_s` | 窗口长度（当前恒 60） |
+| `used` | 窗口内已用次数（`used == limit` 时被拒） |
+| `retry_after_s` | **还要等几秒**（可直接 sleep 后重试） |
+| `hint` | 建议：批量化少占窗 + read/pipeline 是独立桶可继续调 |
+
+【线上实测 2026-09-19 21:2x，free 档测试 key，写桶第 6 次被拒】
+
+```json
+{"ok": false, "code": "rate_limited",
+ "error": "rate limit exceeded (5 req/60s for free tier, write bucket)",
+ "bucket": "write", "tier": "free", "limit": 5, "window_s": 60, "used": 5,
+ "retry_after_s": 60,
+ "hint": "retry after 60s; 批量化可少占窗 (vibe_keyword_add_batch 一次一批); read/pipeline 是**独立**桶, 可继续调用"}
+```
+
+⚠️ 旧版是 FastMCP 默认的 `Error calling tool ...` **不可解析文本** —— 客户端拿不到"等几秒"与"哪个桶"，
+只能整体 sleep 60s，看起来就是"随机卡顿"。
+
+### 11.5 哪些工具落在哪个桶（2026-09-19 逐工具核对）
+
+| 桶 | 工具 |
+|---|---|
+| `pipeline`（3） | `vibe_leads` · `vibe_submit_score` · `vibe_recover_lead` |
+| `write`（13） | `vibe_subscribe` · `vibe_unsubscribe` · `vibe_set_currency` · `vibe_set_notify` · `vibe_mark_leads` · `vibe_score_discuss` · `vibe_keyword_add` · `vibe_keyword_add_batch` · `vibe_keyword_remove` · `vibe_opt_log` · `vibe_sd_update` · `vibe_outreach_sent` · `vibe_outreach_profile` |
+| `read`（17） | `vibe_balance` · `vibe_list_subs` · `vibe_delivered` · `vibe_get_delivered` · `vibe_rejected` · `vibe_rejected_body` · `vibe_export_leads` · `vibe_keywords` · `vibe_kw_history` · `vibe_subs` · `vibe_sub_health` · `vibe_supply_status` · `vibe_sub_catalog` · `vibe_sub_search` · `vibe_sub_safety` · `vibe_outreach_advice` · `vibe_sub_list_update`（**仅 `mode=list`**） |
+| 无鉴权（注册桶，见 §11.6） | `vibe_register` · `vibe_verify` · `vibe_recover_key` · `vibe_recover_verify` |
+
+易错点两个：
+
+1. **`vibe_sub_list_update` 是"双桶"工具**：`mode=list`（纯 SELECT）走 `read`，`replace/add/remove` 走 `write`。
+   2026-09-19 刚把 `list` 从 write 挪到 read —— 原先 app「词表 / Sub」tab 每次渲染都吃一个 free 写额度，
+   与用户"加词 / 停词"抢同一份 5/60s，实测 Sub 表因 429 只剩 `Loading…`。
+2. **`vibe_keyword_add_batch` 仍在 write 桶**（它确实写库），但它是**一次调用补一批** —— 这是避开 free 写桶的正确姿势（见 §11.7-①）。
+
+### 11.6 无鉴权接口限流（与账号桶**无关**的独立计数）
+
+`_REG_LIMIT = {"email": 1, "ip": 5, "verify": 5}`，同样是 60s 滑动窗口（`_reg_limit`）：
+`vibe_register` 按 **email 1/min** + **IP 5/min**（IP 取 `CF-Connecting-IP`，回落 `X-Forwarded-For` 首段）；验证码校验 5/min。
+超限抛 `ValueError("too many requests (N/min) — try later")` —— 这条**没有**结构化错误体（与账号桶不同）。
+
+另有一个与限流无关的并发闸：`_DESC_FETCH_SEM = Semaphore(3)`（订阅描述抓取并发不超过 3，防占池）。
+
+### 11.7 会不会影响使用体验？逐场景分析
+
+#### ① 新建订阅后的配置流程（订阅 → 补词 → 定 sub 清单）
+
+- **现在**：`vibe_subscribe` 的 `setup.next_steps` **只推** `vibe_keyword_add_batch`（一次调用补齐整批），不再推逐词 `vibe_keyword_add`。
+  一次新建订阅的写调用 = **3 次**（`vibe_subscribe` + `vibe_keyword_add_batch` + `vibe_sub_list_update`），free 档 5/60s **还剩 2 次余量**。
+- **撞不撞**：按推荐路径**不撞**。若客户端仍逐词加（比如一次 6 个词）→ 第 6 次必撞（实测过）；
+  用户看到的是**可解析的 JSON 错误体**（不再是一句不可读的报错），按 `retry_after_s` 退避即可自愈。
+- **是否可自愈**：**是** —— 错误体自带 `retry_after_s` 与"改用 batch"的 `hint`，且 read/pipeline 桶不受影响。
+
+#### ② agent 循环里快速批量调用（领取 / 评分）
+
+- 领取走 `pipeline` 桶（free 10 / starter 20 / pro 40 每分钟）。典型 loop = 1 次 `vibe_leads` + N 次 `vibe_submit_score`，
+  **评分也在 pipeline 桶** → free 档一分钟只能完成约 **9 条**评分（10 减去 1 次领取）。
+- **撞了会怎样**：第 11 次调用被拒，返回结构化错误体（`bucket:"pipeline"`, `retry_after_s`）。
+  一个"每批 20 条、领完立刻逐条评分"的 free 档 agent，**每批至少被拒一次**（20 + 1 = 21 > 10）。
+- **是否可自愈**：**是**（按 `retry_after_s` 退避），但**体验上确实会看到间歇性 429** ——
+  这是 free 档 10/min 的固有代价，对外应写清"free 档评分速率约 9 条/分钟"。
+
+#### ③ app 端交互（点 tab 重拉 / 加词删词 / Sub 清单读取）
+
+- **读路径**（Sub 清单 `mode=list`、`vibe_keywords`、`vibe_list_subs`、库存类）现在全落 `read` 桶 = **free 120/min**，
+  正常点 tab 重拉（每次 1~3 个调用）**远够**。今天刚把 `mode=list` 从 write 挪到 read 正是为这个。
+- **写路径**（`vibe_keyword_add` / `vibe_keyword_remove`）走 write 桶 free **5/min**：
+  连续手工加删超过 5 次/分钟会撞。**用户看到**：操作报错（结构化 JSON，`bucket:"write"`）；
+  若 UI 只把 `isError` 当"失败"而不读 `retry_after_s`，表现就是"点了没反应/报个红"。
+- **是否可自愈**：读路径**不会撞**；写路径**靠客户端退避**才自愈 —— 目前 `site/js/app.js` 未见按 `retry_after_s`
+  自动重试的逻辑，属**待改项**（见 §11.8-③）。
+
+#### ④ 多标签页 / 多 agent 并发
+
+- 额度是**账号级**、不是会话级 → 同一账号开 3 个标签页、或一个账号跑 2 个 agent，**共用同一份 5/10/20 与 10/20/40**。
+  三条独立流各点一次 tab = 3 次 read（read 桶 120 够用）；但两条 agent 循环**并发评分**时，pipeline 桶会更快耗尽。
+- **撞了看到什么**：谁先到第 N 次谁被拒（先到先得，无优先级），错误体里 `used == limit`、`retry_after_s` 是最早腾位的秒数。
+- **是否可自愈**：**是**，但**无法区分"是我自己挤自己"还是"被别人挤"** —— 错误体里没有"同账号其它会话"的信息。
+
+### 11.8 建议（每条都可判伪）
+
+1. **free 档 write 桶 5/60s 是否该提高？** —— **建议提到 10/60s（与 starter 对齐）**：
+   "配置态"才是 free 用户的主要动作，而 5/min 会在"加 6 个词"这种**正常操作**上直接失败（batch 只是绕过，不是消除）。
+   判伪：free 账号走推荐配置路径（subscribe + batch + sub_list_update）后**立即**逐词 `vibe_keyword_add` 6 次 ——
+   改前第 6 次必被拒，改后应全部成功；同时 read / pipeline 额度**不受影响**（三桶独立，可当场对照）。
+2. **是否该给批量工具独立桶？** —— **暂不建议新增桶**（会把"写"的成本拆散、更难解释）。
+   **替代做法**：让 `vibe_keyword_add_batch` 对 write 桶**只计 1 次**（"一次批量 = 一次写"），与产品语义一致。
+   判伪：同一分钟内先调 batch（1 批 50 词）再调单写 —— batch 免计时第 6 次才被拒；batch 计 1 时第 5 次就被拒（`used` 字段直接可读）。
+3. **客户端如何退避？** —— 要求所有客户端：收到 `isError=true` 且 body `code == "rate_limited"` 时，
+   `sleep(retry_after_s)` 后**原样重试一次**（指数退避只在连续第 2 次失败后叠加）。
+   判伪：`site/js/app.js::claimBatch` 目前是 `if (!r || !r.ok) return {error}` —— **不含**退避/重试，可静态断言（加一条守卫即可）。
+4. **app 是否该在接近上限时提示？** —— **闸门侧已先做了**（`unjudged_level ∈ {ok,warn,blocked}` + `unjudged_remaining`，见 §6.3）；
+   限流侧目前**只有事后 429、没有事前提示**。**建议**：客户端按桶预留余量（free 写操作连做 4 次就该警觉），
+   或服务端在**成功**响应里也回带本桶 `used`。判伪：当前任一成功响应里**没有** `rate_limit_used` 之类的字段 —— 加上即可见。
+5. **free 档 pipeline 桶（10/min）与"领一批 20 条"不匹配** —— 建议把"一批评分能否合并成一次调用"列入设计，
+   否则 free 档评分吞吐（约 9 条/分钟）会成为结构性瓶颈。
+   判伪：free 档领 20 条后连续评分，第 11 次（含领取）被拒；若支持批量评分，一次调用即可回传 20 条。
+
+### 11.9 已知局限（按代码事实，不推测）
+
+- **单进程内存**：`_RATE_HIST` 是进程内 dict。多 worker（gunicorn `-w N`）时**有效额度约等于 N × 表值**，各 worker 互不知情。
+  当前 `mcp-server.service` 的 `ExecStart` 是单进程（无 `-w`）→ 表值即真值；一旦扩多 worker，§11.2 的数字都要乘 worker 数。
+- **多实例 / 横向扩容**同理（架构 N2 规划的 Redis 共享计数**未实现**）。
+- **限流器故障 fail-open**（§11.3）：取舍而非 bug，但意味着"限流是否生效"不能用"错误率"来观测。
+- **无鉴权桶与账号桶不可互推**：`vibe_register` 的 email/IP 限流是独立实现，错误体也不结构化。
+
+
+

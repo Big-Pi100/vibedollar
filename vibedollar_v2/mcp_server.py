@@ -156,12 +156,17 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 # ── 权限/配额 (2026-09-10 计费定稿 — docs/billing-spec-20260910.md) ──
 # TIER_LIMITS 唯一定义在 pipeline/billing.py (供 sub_pull 公平使用闸共用, 防循环导入)
 from vibedollar_v2.pipeline.billing import TIER_LIMITS, over_price  # noqa: E402,F401
-# 未评分待处理上限 (2026-09-10 owner: 10 → 50)
+# 未判定 (status='sent') 的**释放出口 + 闸门单一真源** (2026-09-19 §b) ——
+# 常量/纯函数/SQL 全在 pipeline/lead_release.py (纯模块, 守卫测试不依赖 fastmcp)。
+# 原 PENDING_LOCK=50 / WEB_PENDING_CAP=100 早已是**硬编码**, 现收成可配置:
+#   VIBE_PENDING_LOCK (默认 50) / VIBE_WEB_PENDING_CAP (默认 100) /
+#   VIBE_UNJUDGED_RELEASE_HOURS (默认 24, 0=关闭) / VIBE_UNJUDGED_WARN_RATIO (0.8)
 # 2026-09-11 (§13): 闸门**只统计 agent 领的未评条目** —— web 领了没评的会被
 # agent 领回, 不锁下一批 (否则人在 app 里领一批不判就能把 agent 卡死)。
-PENDING_LOCK = 50
-# §13: web 端未评条目上限 (兜底 —— 闸门不管 web, 这里防"人在 app 里无限领")
-WEB_PENDING_CAP = 100
+from vibedollar_v2.pipeline import lead_release as _lr  # noqa: E402
+# 兼容别名 (既有注释/脚本按名引用): 运行期一律用 _lr.pending_lock() 取值。
+PENDING_LOCK = _lr.PENDING_LOCK_DEFAULT
+WEB_PENDING_CAP = _lr.WEB_PENDING_CAP_DEFAULT
 # ── P2 (2026-09-18 owner 已拍板): 不可交付候选的**读侧排除谓词** ──────────────
 # 存量 bot/样板/重复评论**不删行**, 只打标记 (lead_pool.nondeliverable_reason,
 # 值域见 pipeline/comment_guard) —— 于是所有"这算不算一条能领的货"的地方都必须
@@ -1560,7 +1565,7 @@ def pending_counts(conn, sub_id: int, key: str) -> dict:
     原先 pending_count 只在 peek / locked 两个分支出现, 其余分支**没有这个字段**
     —— 客户端读到的 undefined/null 与 0 混用 (实测报告 G8d: "有时 null 有时 int")。
     现在所有分支都带, 恒为 int (空 = 0); 顺带拆出 agent/web 两端供闸门排障
-    (闸门 PENDING_LOCK 只数 agent —— 见 vibe_leads 的 §13 注释)。
+    (闸门只数 agent (上限由 lead_release.pending_lock() 给) —— 见 vibe_leads 的 §13 注释)。
     一次 GROUP BY 同时供 pending_n / web_pending 使用 (不额外加查询)。
     """
     try:
@@ -1599,7 +1604,7 @@ def vibe_leads(
       - web 领了没评的条目**, agent 可以领回** (领回时改判归属, 不再计费);
       - web 未评条目不过期 (agent 可接手, 人也可回头判);
       - source='web' 时: 若本端还有未判条目, **原样回吐给你** (不放新货) —
-        跨设备/清缓存也能找回, 判完再点领取才发下一批 (回吐上限 WEB_PENDING_CAP)。
+        跨设备/清缓存也能找回, 判完再点领取才发下一批 (回吐上限 = lead_release.web_pending_cap())。
 
     source_status (2026-09-18 P1 起): `ok`(有货) / `pending`(peek 只读清单) /
       `locked`(未评分闸门) / `waiting`(**配置齐全**, 这一轮还没料) /
@@ -1651,8 +1656,15 @@ def vibe_leads(
         # 严格只读: 不领取 / 不计费 / 不改归属 / **不动 last_active_at**
         # (活跃语义是"最近 7 天有领取才触发优化", 看一眼不算领取)。
         if peek:
-            _cap = max(1, min(int(limit or 20), WEB_PENDING_CAP))
+            _cap = max(1, min(int(limit or 20), _lr.web_pending_cap()))
             _pcr = pending_counts(conn, subscription_id, key)
+            # peek 保持**严格只读** (不释放/不改归属/不动 last_active_at —— 见 docstring),
+            # 所以这里只做**同一口径的计数展示**: 与闸门同一个 unjudged_gate()。
+            # 未到期释放的行仍会出现在清单里, 但它们不影响名额 (闸门在领取路径
+            # 会先释放再计数) —— 窗口 ≤ 调度兜底的 10min。
+            _pk_gf = _lr.gate_fields(
+                _lr.unjudged_gate(_pcr["pending_count_agent"]),
+                agent=_pcr["pending_count_agent"], web=_pcr["pending_count_web"])
             _pool = sub_pool_stats(conn, key).get(int(subscription_id),
                                     {"new": 0, "sent": 0, "delivered": 0, "rejected": 0})
             _rows = conn.execute(
@@ -1685,6 +1697,9 @@ def vibe_leads(
                     "pending_count_agent": _pcr["pending_count_agent"],
                     "pending_count_web": _pcr["pending_count_web"],
                     "pending_by": _by,
+                    # 缺口 (2026-09-19 §b2): peek 也带未判定字段 (同一真源) ——
+                    # 客户端不必为"看清单"和"看额度"走两条不同的解析路径。
+                    **_pk_gf,
                     "state_legend": _pm_pk.STATE_LEGEND,
                     "message": ("只读清单 (未计费): 可领取 %d 条 (pool_stats.new) / "
                                 "已领取未判定 %d 条 (本次返回 %d 条)"
@@ -1727,20 +1742,38 @@ def vibe_leads(
         # 2026-09-04 (app.html 空正文修复): pending 原只回 {id,title,url,
         # subreddit,score} — 漏 body/reason/kw → 工作台已领取未评分候选
         # 显示"（无正文）"(数据在库, 响应缺字段)。对齐新领取分支全字段。
-        # 待评分闸门 (2026-09-10 owner: 上限 10 → 50): 未评分 pending ≥ PENDING_LOCK
+        # 待评分闸门 (2026-09-10 owner: 上限 10 → 50; 2026-09-19 §b2 收成可配置): 未判定 ≥ 上限
         # 才锁下一批; 未满则允许继续领取 (本批上限 = 剩余闸门预算)。
         # 2026-09-11 (§13): **只数 agent 领的** —— web 领了没评不清空 agent 预算,
-        # 也不锁下一批 (它在下面会被 agent 领回); web 侧另有 WEB_PENDING_CAP 兜底。
+        # 也不锁下一批 (它在下面会被 agent 领回); web 侧另有 web_pending_cap() 兜底。
         # G8d (2026-09-19): 一次 GROUP BY 同时给出 agent / web / 合计三口径 ——
         #   所有分支的 pending_count 都从这里取, 保证"有时 null 有时 int" 不再发生。
+        # ── 缺口 (2026-09-19 §b1): **未判定超时自动释放** (领取路径懒执行) ──
+        # 为什么放在计数之前: 闸门 / 计数 / 本批预算**全部**从下面的 _pc 取 ——
+        # 先释放再计数, 就从结构上杜绝"计数说 0 却仍被卡"(释放后 pending 立刻
+        # 反映真实名额)。作用域 = 本条订阅 + 本 key, 与闸门口径逐字一致。
+        # web 人工待判永不释放 (lead_release 内部谓词保证, §13 语义)。
+        # 另有 v3_scheduler 每 10min 的全库兜底 (进程没被调到也能自愈)。
+        try:
+            _rel = _lr.release_stale(
+                conn, sub_id=subscription_id, api_key=key,
+                now=time.strftime("%Y-%m-%d %H:%M:%S"),
+                reason="lazy@vibe_leads")
+            if _rel["released"]:
+                conn.commit()
+        except Exception:  # noqa: BLE001 — 释放失败不阻塞领取 (下轮/调度再试)
+            pass
         _pc = pending_counts(conn, subscription_id, key)
         pending_n = _pc["pending_count_agent"]
         web_pending = _pc["pending_count_web"]
+        # 未判定闸门 = 纯函数 (计数与名额判定同一真源; owner §b2/§b3-③)
+        _gate = _lr.unjudged_gate(pending_n)
+        _gf = _lr.gate_fields(_gate, agent=pending_n, web=web_pending)
         sent_rows = []
         if src == "web":
             # §13 web 端: **手里有未判的就不再发新货** —— 直接把本端未判条目还给你
             # (跨设备/清缓存后也能找回: 判完再点领取才发下一批)。因此 web 待判
-            # 自然被限制在一批之内; WEB_PENDING_CAP 是防御性回吐上限 (一次最多
+            # 自然被限制在一批之内; web_pending_cap() 是防御性回吐上限 (一次最多
             # 回吐 100 条列表), 不作为"锁住不给看"的错误。
             if web_pending > 0:
                 sent_rows = conn.execute(
@@ -1749,15 +1782,15 @@ def vibe_leads(
                     "WHERE sub_id=? AND api_key=? AND status='sent' "
                     "AND claimed_by='web' AND " + NONDELIVERABLE_FILTER + " "
                     "ORDER BY sent_at ASC LIMIT ?",
-                    (subscription_id, key, WEB_PENDING_CAP)).fetchall()
-        elif pending_n >= PENDING_LOCK:
+                    (subscription_id, key, _lr.web_pending_cap())).fetchall()
+        elif _gate["blocked"]:
             sent_rows = conn.execute(
                 "SELECT id, url, title, body, subreddit, score, reason, intent, "
                 "created_at, kw, comment_id, kw_type FROM lead_pool "
                 "WHERE sub_id=? AND api_key=? AND status='sent' "
                 "AND claimed_by='agent' AND " + NONDELIVERABLE_FILTER + " "
                 "ORDER BY id LIMIT ?",
-                (subscription_id, key, PENDING_LOCK)).fetchall()
+                (subscription_id, key, _gate["limit"])).fetchall()
         if sent_rows:
             # 2026-09-12: 字段构造抽到 _mk_pending_item (与 peek 清单共用, 防漂移)
             pending = [_mk_pending_item(_r) for _r in sent_rows]
@@ -1777,10 +1810,20 @@ def vibe_leads(
                     "pending_count_agent": _pc["pending_count_agent"],
                     "pending_count_web": _pc["pending_count_web"],
                     "state_legend": _pm_lk.STATE_LEGEND,
-                    "message": (f"你有 {_pc['pending_count']} 条候选待评分 (本次返回 "
-                                f"{len(pending)} 条)，这是你已领取但未评分的 "
-                                "候选（含 id），请用这些 id 调用 vibe_submit_score 评分"
-                                "（评分通过才计费，不相关也请回传），全部处理完即可领取下一批")},
+                    # ── 缺口 (2026-09-19 §b2): 超限 = **显式报错 + 交还清单 + 出路** ──
+                    # 刻意保留 ok=True: 这个响应**带着真实数据** (就是你要判的那批),
+                    # 而不是传输层错误。app.js:993 是 `if (!r || !r.ok) return {error}`
+                    # → 改成 ok=False 会让"交还清单"这条救回通道在 app 端直接失效
+                    # (人看不到清单, 也判不了解锁)。所以错误信号走**字段**表达:
+                    # code/error/hint/limit/used/remaining + 逐条怎么办 (how_to_unlock)。
+                    **_gf,
+                    "code": _gate["code"] or "unjudged_limit",
+                    "error": _gate["error"] or _gate["message"],
+                    "hint": ("先 vibe_submit_score 判完这批 (每条都要回传) 即可解锁; "
+                             + _gate["release_note"]),
+                    "unjudged_cap": _gate["limit"],
+                    "message": (_gate["message"] + f" 本次交还 {len(pending)} 条 "
+                                "(含 id 与正文, 便于就地判定)。")},
                     "cost_usd": 0.0}
 
         # 取候选 (status='new', 未评分状态, 不扣费)
@@ -1795,7 +1838,7 @@ def vibe_leads(
         # 看到"暂无可领取的候选"(真实原因是 agent 闸门, 文案误导)。web 侧本就有三重约束:
         # 「有未判就回吐」+ 客户端"有未提交判定禁止再领" + 配额/钱包。
         if src == "agent":
-            fetch_n = min(fetch_n, max(0, PENDING_LOCK - pending_n))
+            fetch_n = min(fetch_n, _gate["remaining"])
         plan = plan_claim(claimed_quota=lim["claimed_quota"],
                           over_price_per_1k=over_price_cur,
                           month_claimed=month_claimed,
@@ -1819,8 +1862,8 @@ def vibe_leads(
                 "AND " + NONDELIVERABLE_FILTER,
                 (subscription_id,)).fetchone()[0]
             # C-3 收尾 (2026-09-12) 勘误: 原想在此补"闸门满 → 说清原因"的文案, 实测
-            # 发现**根本走不到这里** —— agent 的 pending_n ≥ PENDING_LOCK 在上面的
-            # 「找回通道」分支 (线 ~1324 `elif pending_n >= PENDING_LOCK`) 就已 return,
+            # 发现**根本走不到这里** —— agent 的未判定数达到闸门上限时, 在上面的
+            # 「找回通道」分支 (`elif _gate['blocked']`) 就已 return,
             # 且那条分支本就返回 source_status='locked' + "你有 N 条候选待评分…(含 id)"
             # 的完整解释。所以 C-3 真正要改的只有上面那行**闸门预算只扣 agent**
             # (web 端领不到货的根因); 文案无需改 (写过的死分支已删, 避免读代码的人
@@ -1837,6 +1880,7 @@ def vibe_leads(
                     "pending_count": _pc["pending_count"],
                     "pending_count_agent": _pc["pending_count_agent"],
                     "pending_count_web": _pc["pending_count_web"],
+                    **_gf,
                     "state_legend": _pm_ng.STATE_LEGEND,
                     "billing": {
                         "claimed_this_month": month_claimed,
@@ -1896,9 +1940,12 @@ def vibe_leads(
             _setup = _pm.setup_state(subscription_id, conn)
             _pool_w = sub_pool_stats(conn, key).get(int(subscription_id),
                         {"new": 0, "sent": 0, "delivered": 0, "rejected": 0})
+            # 缺口 (2026-09-19 §b2): 未判定字段**所有分支**都带 (含空池/缺配置) ——
+            # 否则客户端在"没货"的分支读不到 unjudged_count, 又会回到 null/int 混用。
             _pend_keys = {"pending_count": _pc["pending_count"],
                           "pending_count_agent": _pc["pending_count_agent"],
-                          "pending_count_web": _pc["pending_count_web"]}
+                          "pending_count_web": _pc["pending_count_web"],
+                          **_gf}
             if pool_count == 0 and _setup.get("config_missing"):
                 return {"ok": True, "data": {
                         "posts": [], "count": 0,
@@ -2070,6 +2117,14 @@ def vibe_leads(
         n_bill = sum(1 for _r in _kept if not _r[12])
         n_takeover = len(posts_out) - n_bill
         n_skip_nobody = len(_skip_nobody)
+        # 缺口 (2026-09-19 §b2): 本批领取**之后**的未判定计数 —— 原响应用的是
+        # 领取**前**的 _pc, 于是"刚领了 5 条"的响应里 unjudged_count 仍是 0
+        # (实测), 与"你有 N 条未判定"的语义打架。这里重算一次 (= 下一次调用
+        # 闸门真正会用的那个数), 让计数与名额判定**逐字一致**。
+        _pc = pending_counts(conn, subscription_id, key)
+        _gate = _lr.unjudged_gate(_pc["pending_count_agent"])
+        _gf = _lr.gate_fields(_gate, agent=_pc["pending_count_agent"],
+                             web=_pc["pending_count_web"])
         _split = split_charge(n=n_bill, claimed_quota=lim["claimed_quota"],
                               over_price_per_1k=over_price_cur,
                               month_claimed=month_claimed, currency=cur_code)
@@ -2120,9 +2175,11 @@ def vibe_leads(
                 "pending_count": _pc["pending_count"],
                 "pending_count_agent": _pc["pending_count_agent"],
                 "pending_count_web": _pc["pending_count_web"],
+                **_gf,
                 "state_legend": _pm_ok.STATE_LEGEND,
                 "source_detail": f"候选 {len(posts_out)} 条 (首领即计费: 本次计费 {n_bill} 条"
-                                 + (f", 领回他端未评 {n_takeover} 条不计费" if n_takeover else "")
+                                 + (f", 免费条目 {n_takeover} 条不计费 "
+                                    "(他端未评领回 / 已计费回池重领)" if n_takeover else "")
                                  + (f", {n_skip_nobody} 条因池中已无正文被清理" if n_skip_nobody else "")
                                  + f"); 评分/重复查看/导出不计费",
                 "subscription_id": subscription_id, "product": sub[1],
