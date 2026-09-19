@@ -1979,6 +1979,8 @@
     });
     // 2026-09-19: 点 tab = 用户手势 → 允许强制重拉 (见 renderKwMgr 的缓存说明)
     rerenderWbPane(true);
+    // 2026-09-2x: 待评分 tab 是**唯一**会自动对账的面 (agent 可能同时在判同一批)
+    if (on === 'pending') startPendTimer(); else stopPendTimer();
   }
   // 当前 tab 重渲 (语言切换/订阅切换/数据变更后统一入口; force=用户主动要最新)
   function rerenderWbPane(force) {
@@ -2254,6 +2256,28 @@
   // 修的是什么: 本地清单只是**本标签页草稿** (sessionStorage), 换标签/换设备就丢;
   // 而 agent 领的条目本地根本没有 → 徽标显示"待评分 N"、列表却是空的。
   var pendSrvLoading = {};
+
+  // ── 2026-09-2x (owner): 待评分清单的**自动刷新窗口** ────────────────────
+  // 场景: 同一条线索两端都能判 —— 人盯着卡片时, agent 可能已经把它判了。以前只有
+  // "打开订阅 / 点刷新 / 领取之后"才向服务端对账, 于是人看到的卡片可能早被判过, 直到
+  // 自己提交时才发现。owner 定调: **不加宽限窗**(agent 可以立即接手), 改的是**人这边的
+  // 窗口** —— 在待评分 tab 上每 20s 静默对一次账, 切回页面时立即对一次; 一旦有条目被
+  // 服务端删掉, 用 toast 明确告诉人原因 (卡片凭空消失比"被判定"更难理解)。
+  // 省额度: 后台标签 (document.hidden) 不轮询 —— peek 虽只读, 也是读桶调用。
+  var POLL_PEND_MS = 20000;
+  var pendTimer = null;
+  function startPendTimer() {
+    if (pendTimer) return;
+    pendTimer = setInterval(function () {
+      if (document.hidden) return;
+      if (wbTab !== 'pending' || !state.curSub) return;
+      pendFetchServer(state.curSub.id, true);
+    }, POLL_PEND_MS);
+  }
+  function stopPendTimer() {
+    if (pendTimer) { clearInterval(pendTimer); pendTimer = null; }
+  }
+
   function pendFetchServer(sid, silent) {
     if (!sid || pendSrvLoading[sid]) return Promise.resolve(0);
     pendSrvLoading[sid] = true;
@@ -2286,8 +2310,11 @@
         if (state.curSub.stats) state.curSub.stats.sent = total;
         updateWbTabCounts();
         if (dropped || added) renderPendingPane();
-        if (!silent && dropped) {
-          pendMsg(T('pend.pruned', { n: dropped }), false);
+        if (dropped) {
+          // 2026-09-2x: **静默轮询也要说** —— 卡片凭空消失比"被判定"更难理解
+          // (手动刷新走面板内提示, 自动轮询走 toast)。
+          if (silent) notify(T('pend.pruned', { n: dropped }), 'warn');
+          else pendMsg(T('pend.pruned', { n: dropped }), false);
         } else if (!silent && added) {
           pendMsg(T('pend.lockedMsg', { n: total }), false);
         }
@@ -3710,6 +3737,11 @@
     tabDefs.forEach(function (d) {
       var el = $(d[0]);
       if (el) el.addEventListener('click', function () { setWbTab(d[1]); });
+    });
+    // 2026-09-2x: 人切回来就立刻对一次账 (agent 可能在他离开这段时间判掉了卡片)
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) return;
+      if (wbTab === 'pending' && state.curSub) pendFetchServer(state.curSub.id, true);
     });
     // 搜索面 (sub 清单) — 2026-09-11 §14
     var sg = $('sfGo');

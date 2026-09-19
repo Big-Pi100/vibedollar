@@ -112,12 +112,36 @@ def t_server_contract():
        "⑤c 响应同时给 pending_returned 与 pending_count (客户端才能判'给全了没')")
 
 
+def t_refresh_window():
+    print("== ⑥ 自动刷新窗口 (owner: 让人马上知道 agent 已判) ==")
+    ck("var POLL_PEND_MS = 20000;" in JS, "⑥a 轮询间隔 20s")
+    ck("function startPendTimer()" in JS and "function stopPendTimer()" in JS, "⑥b start/stop 成对")
+    tick = JS.split("function startPendTimer()")[1].split("function stopPendTimer()")[0]
+    ck("if (document.hidden) return;" in tick, "⑥c 后台标签不轮询 (省读桶)")
+    ck("wbTab !== 'pending'" in tick and "!state.curSub" in tick,
+       "⑥d 只在待评分 tab 且有订阅时轮询")
+    ck("pendFetchServer(state.curSub.id, true)" in tick, "⑥e 轮询走 silent (不覆盖面板内提示)")
+    st = JS.split("function setWbTab(")[1].split("function rerenderWbPane(")[0]
+    ck("if (on === 'pending') startPendTimer(); else stopPendTimer();" in st,
+       "⑥f 切 tab 时开/关 (离开待评分就停)")
+    ck("document.addEventListener('visibilitychange'" in JS, "⑥g 切回页面立即对账")
+    vis = JS.split("visibilitychange")[1][:400]
+    ck("document.hidden" in vis and "pendFetchServer(state.curSub.id, true)" in vis,
+       "⑥h visible 才拉, 且只在待评分 tab")
+    f = JS.split("function pendFetchServer(")[1].split("function pendRemove(")[0]
+    ck("if (silent) notify(T('pend.pruned', { n: dropped }), 'warn');" in f,
+       "⑥i **静默轮询删条目也要告诉人** (toast) —— 卡片凭空消失最难理解")
+    ck("if (dropped) {" in f and "else if (!silent && added)" in f,
+       "⑥j 删除路径不再被 silent 吞掉 (added 提示仍受 silent 控制)")
+
+
 def main():
     t_trigger()
     t_reconcile()
     t_prune()
     t_message()
     t_server_contract()
+    t_refresh_window()
     print()
     if FAILS:
         print("FAILED %d:" % len(FAILS))
