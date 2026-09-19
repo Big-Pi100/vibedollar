@@ -787,6 +787,20 @@ def _init_db():
     return conn
 
 
+def _ensure_schema() -> None:
+    """确保建表/迁移已跑 —— **借用完立刻归还池连接**。
+
+    2026-09-2x 线上事故 (P0): 三处工具 (vibe_outreach_sent / vibe_outreach_advice /
+    vibe_sub_safety) **裸调 `_init_db()` 且从不 close** —— 而 `_init_db()` 返回的是
+    **池连接** (db.py: ThreadedConnectionPool(1, 40))。每次调用永久占一个,
+    第 41 次起**整个服务**所有工具报 `psycopg2.pool.PoolError: connection pool
+    exhausted` (app 侧表现为"余额/订阅全是 –/–", 实测 01:40 全站 500)。
+    只借不还 = 泄漏; 这个 helper 是唯一正确写法 (池连接的 close() = 归还, 不是真关)。
+    """
+    conn = _init_db()
+    conn.close()
+
+
 def _extract_key(headers: Mapping[str, str] | None) -> str:
     auth = (headers or {}).get("Authorization", "") or (headers or {}).get("authorization", "")
     return auth.replace("Bearer ", "").strip() if auth else ""
@@ -4307,7 +4321,7 @@ def vibe_outreach_sent(
     前置: 用户需在 **app 侧栏「Reddit account」** 填过用户名 (工具 `vibe_outreach_profile`)。
     """
     key = _require_auth(headers)
-    _init_db()
+    _ensure_schema()   # 2026-09-2x P0: 原裸调 _init_db() 每次泄漏一个池连接
     from vibedollar_v2.pipeline import outreach_monitor as _om
     try:
         return _om.mark_sent(key, int(lead_id))
@@ -4330,41 +4344,47 @@ def vibe_outreach_profile(
     - 隐私: 只查你给的这个用户名, 且只与**你自己领过的线索**匹配; 不追踪第三方、不建画像。
     """
     key = _require_auth(headers)
+    # 2026-09-2x P0: 原实现 conn = _init_db() 之后**两条分支都不 close** —— 池连接
+    # 每次调用泄漏一个 (app 打开工作台就调它回显侧栏) → 40 池打满后全服务 PoolError。
+    # 现在整段包在 try/finally 里, 任何 return/异常路径都归还。
     conn = _init_db()
-    uname = str(reddit_username or "").strip().lstrip("/")
-    if uname.lower().startswith("u/"):
-        uname = uname[2:]
-    sets, args = [], []
-    if uname:
-        sets.append("reddit_username=?")
-        args.append(uname)
-    if int(reddit_karma) >= 0:
-        sets.append("reddit_karma=?")
-        args.append(int(reddit_karma))
-    if int(reddit_account_age_days) >= 0:
-        sets.append("reddit_account_age_days=?")
-        args.append(int(reddit_account_age_days))
-    if not sets:
-        # 只读模式: 不传任何字段 = 读当前档案 (app 侧栏"个人信息"用它回显)
-        from vibedollar_v2.pipeline import outreach_advice as _oa2
-        p0 = _oa2.account_profile(key)
-        return {"ok": True, "profile": {"reddit_username": p0.get("reddit_username"),
-                                        "reddit_karma": p0.get("reddit_karma"),
-                                        "reddit_account_age_days":
-                                            p0.get("reddit_account_age_days")}}
-    args.append(key)
     try:
-        conn.execute("UPDATE api_keys SET " + ", ".join(sets) + " WHERE api_key=?", tuple(args))
-        conn.commit()
-    except Exception as e:  # noqa: BLE001
-        return _err(f"保存失败: {type(e).__name__}", "retry later")
-    from vibedollar_v2.pipeline import outreach_advice as _oa
-    p = _oa.account_profile(key)
-    return {"ok": True, "profile": {"reddit_username": p.get("reddit_username"),
-                                    "reddit_karma": p.get("reddit_karma"),
-                                    "reddit_account_age_days": p.get("reddit_account_age_days")},
-            "note": "已保存。之后我们每 6 小时按这个用户名增量发现你的触达, "
-                    "并在 T+24h/72h/7d 复查存活。"}
+        uname = str(reddit_username or "").strip().lstrip("/")
+        if uname.lower().startswith("u/"):
+            uname = uname[2:]
+        sets, args = [], []
+        if uname:
+            sets.append("reddit_username=?")
+            args.append(uname)
+        if int(reddit_karma) >= 0:
+            sets.append("reddit_karma=?")
+            args.append(int(reddit_karma))
+        if int(reddit_account_age_days) >= 0:
+            sets.append("reddit_account_age_days=?")
+            args.append(int(reddit_account_age_days))
+        if not sets:
+            # 只读模式: 不传任何字段 = 读当前档案 (app 侧栏"个人信息"用它回显)
+            from vibedollar_v2.pipeline import outreach_advice as _oa2
+            p0 = _oa2.account_profile(key)
+            return {"ok": True, "profile": {"reddit_username": p0.get("reddit_username"),
+                                            "reddit_karma": p0.get("reddit_karma"),
+                                            "reddit_account_age_days":
+                                                p0.get("reddit_account_age_days")}}
+        args.append(key)
+        try:
+            conn.execute("UPDATE api_keys SET " + ", ".join(sets) + " WHERE api_key=?", tuple(args))
+            conn.commit()
+        except Exception as e:  # noqa: BLE001
+            return _err(f"保存失败: {type(e).__name__}", "retry later")
+        from vibedollar_v2.pipeline import outreach_advice as _oa
+        p = _oa.account_profile(key)
+        return {"ok": True, "profile": {"reddit_username": p.get("reddit_username"),
+                                        "reddit_karma": p.get("reddit_karma"),
+                                        "reddit_account_age_days": p.get("reddit_account_age_days")},
+                "note": "已保存。之后我们每 6 小时按这个用户名增量发现你的触达, "
+                        "并在 T+24h/72h/7d 复查存活。"}
+    finally:
+        conn.close()
 
 
 @mcp.tool()
@@ -4458,7 +4478,7 @@ def vibe_outreach_advice(
       4. 本工具**零外部请求** (只读缓存), 返回"数据未就绪"也不会去现拉。
     """
     key = _require_auth_read(headers)
-    _init_db()
+    _ensure_schema()   # 2026-09-2x P0: 原裸调 _init_db() 每次泄漏一个池连接
     from vibedollar_v2.pipeline import outreach_advice as _oa
     # ── P4: 两个参数名都收, 但语义**只有一种** = delivered_id ────────────────
     #   · 都传了且不同 -> 直接报错 (不猜): 猜错等于把 A 的建议安到 B 头上。
@@ -4517,7 +4537,7 @@ def vibe_sub_safety(
     s = norm_sub(sub)
     if not s:
         return _err("sub 不能为空", "pass a subreddit name like 'SaaS' (no r/ prefix)")
-    _init_db()  # 幂等: 保证 sub_safety 表与相关列就绪
+    _ensure_schema()  # 幂等: 保证 sub_safety 表与相关列就绪 (2026-09-2x P0: 原裸调会泄漏池连接)
     try:
         return _ss.safety_view(s)
     except Exception as e:  # noqa: BLE001

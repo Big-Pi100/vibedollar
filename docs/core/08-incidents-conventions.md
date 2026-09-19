@@ -158,6 +158,7 @@
 | 2026-09-15 | 分带轮转 + C6_MAX_SECONDS 的「截断必须可见」+ 逐带告警 | 判据用 last_progress_at 不用布尔 done；预算到点必须留可见 stamp（否则又是看不见的降级）；逆测通过才算修好 | handoff-20260915-rev2-delta.md:122-193 |
 | 2026-09-15 | 三个 _c2_* 脚本「先验引用，再归档或白名单」 | 不要直接删、也不要先加白名单；**去掉长期挂黄字的 _ROOT_LEGACY 概念**（几次之后大家就学会忽略它，比没有检查更糟）；归档守卫会拦着自己 | handoff-20260915-rev2-delta.md:214-231 |
 | 2026-09-15 | P3 清 /tmp（2,128 → 2 个文件；含连接串 554 → 0） | 做法「mv → 观察 → 删」，跳过被进程打开/近期改动/锁文件；删除前设健康闸门 | handoff-20260915-rev2-delta.md:233-256 |
+| 2026-09-20 01:40 | **P0：mcp-server 全工具 `connection pool exhausted`**（HTTP 200，body 是人话错误；app 侧表现为"余额/订阅全是 –/–"） | ⚠️ **不是 DB 故障，是池被借空**：4 个工具借了池连接不还 —— `vibe_outreach_profile` 两条分支都不 close（**app 每次打开工作台都调它**）、`vibe_outreach_sent`/`vibe_outreach_advice`/`vibe_sub_safety` **裸调 `_init_db()`**（连变量都没接）。池上限 40 → 第 41 次起全服务 500。**A/B 复现**：修复前 45 次 `vibe_sub_safety` → PG 连接 6→44、6 次报错、随后 `vibe_balance` 死；修复后同样 45 次 → 全过、连接 5→6。教训：① 池连接的 close() = **归还**，借了必须还，`_ensure_schema()` 是唯一正确写法；② 这类故障**此前完全静默**（无日志无指标）→ 已加 80% 池高温告警（stderr）；③ AST 守卫 `tests/test_pool_no_leak.py` 把"借了不还"变成红灯 | `tests/test_pool_no_leak.py`、`vibedollar_v2/pipeline/db.py:pool_usage` |
 
 ---
 

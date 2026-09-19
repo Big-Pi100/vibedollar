@@ -309,6 +309,43 @@ def _get_pg_pool():
     return _PG_POOL
 
 
+# 2026-09-2x (P0 事故后加): 池使用率**可观测**。
+# 事故: mcp_server 有 4 个工具借了池连接不还 (vibe_outreach_profile 每次 app 打开
+# 工作台都被调) —— 40 池打满后**全服务**报 PoolError, 而此前这件事**完全不可见**:
+# 没有任何日志/指标, 用户侧只看到"余额/订阅全是 –/–"。
+_POOL_WARN_AT = 0.8
+_POOL_WARN_LAST = [0.0]
+
+
+def pool_usage() -> dict:
+    """池快照 {used, idle, max} —— 供告警/排障 (psycopg2 内部 _used/_pool 私有字段)。"""
+    try:
+        pool = _get_pg_pool()
+        used = sum(len(v) for v in (getattr(pool, "_used", {}) or {}).values())
+        idle = len(getattr(pool, "_pool", []) or [])
+        return {"used": used, "idle": idle, "max": getattr(pool, "maxconn", None)}
+    except Exception:  # noqa: BLE001 — 观测失败绝不影响业务
+        return {"used": None, "idle": None, "max": None}
+
+
+def _warn_if_pool_hot() -> None:
+    """≥80% 写一条 warning (最多每分钟一条) —— 泄漏/并发峰值要能在 journalctl 看见。"""
+    try:
+        import time as _t
+        now = _t.time()
+        if now - _POOL_WARN_LAST[0] < 60:
+            return
+        u = pool_usage()
+        mx = u.get("max") or 0
+        if mx and (u.get("used") or 0) >= mx * _POOL_WARN_AT:
+            _POOL_WARN_LAST[0] = now
+            print("[db] PG pool usage high: used=%s/%s idle=%s — 检查是否有未 close 的"
+                  "连接 (借了不还 = 泄漏, 打满即全服务 PoolError)"
+                  % (u.get("used"), mx, u.get("idle")), file=_sys.stderr, flush=True)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 class PgConn:
     """sqlite3.Connection 兼容 → psycopg2 (SQL 自动转换, 连接池复用)。"""
     def __init__(self, dsn):
@@ -322,6 +359,7 @@ class PgConn:
         self.row_factory = None
         self._closed = False
         self._broken = False
+        _warn_if_pool_hot()   # 2026-09-2x: 池接近打满要留痕 (原来完全静默)
 
     def execute(self, sql, args=None):
         pg_sql = _convert_sql(sql)
