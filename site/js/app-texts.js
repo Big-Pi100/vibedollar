@@ -11,6 +11,20 @@ window.VibeLangTexts = {
   'common.error': { zh: "出错了", en: "Something went wrong" },
   'common.loading': { zh: "加载中…", en: "Loading…" },
   'common.retry': { zh: "重试", en: "Retry" },
+  // 2026-09-2x (owner): 限流余量的**事前**提示 —— 服务端每个成功响应顶层带
+  // rate{bucket,tier,limit,used,remaining,window_s} (docs/core/03 §11.4c)。
+  // 侧栏一格显示"最快会挡住你"的桶; 进入警戒区提示一次; 撞上时说明会自动重试。
+  'top.rate': { zh: "接口余量", en: "API budget" },
+  'rate.label.pipeline': { zh: "计费额度余量", en: "Billing calls left" },
+  'rate.label.write': { zh: "写入额度余量", en: "Write calls left" },
+  'rate.label.read': { zh: "读取额度余量", en: "Read calls left" },
+  'rate.bucket.pipeline': { zh: "计费管道", en: "pipeline" },
+  'rate.bucket.write': { zh: "写入", en: "write" },
+  'rate.bucket.read': { zh: "读取", en: "read" },
+  'rate.tip': { zh: "每分钟滑动窗口的剩余调用次数（服务端实时值；三桶独立计数）", en: "Calls left in the per-minute sliding window (live server value; three independent buckets)" },
+  'rate.tipNone': { zh: "还没观测到 —— 任意一次成功调用后出现", en: "Not observed yet — appears after any successful call" },
+  'rate.warnToast': { zh: "{bucket}额度快用完了：本窗口还剩 {remaining}/{limit} 次（服务端实时值）", en: "{bucket} budget almost used: {remaining}/{limit} left in this window (live server value)" },
+  'rate.blocked': { zh: "已达{bucket}调用上限 —— {s} 秒后自动重试一次（已领取/已评分的结果不受影响）", en: "{bucket} call limit reached — retrying automatically in {s}s (nothing already claimed or scored is affected)" },
   // 2026-09-12 P0: 自研确认对话框 (替代原生 window.confirm)
   'dlg.title': { zh: "请确认", en: "Please confirm" },
   'dlg.ok': { zh: "确认", en: "Confirm" },

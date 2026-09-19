@@ -38,6 +38,9 @@
   .side-stat { background:var(--c-surface-3); border-radius:var(--r-md); padding:var(--space-8) var(--space-10); }
   .side-stat .lbl { font-size:var(--fs-11); color:var(--c-muted); text-transform:uppercase; letter-spacing:.04em; }
   .side-stat .val { font-size:var(--fs-15); font-weight:700; color:var(--fg-strong); font-family:var(--font-mono); margin-top:var(--space-2); }
+  /* 2026-09-2x: 接口余量格 —— 横跨两列 (要放"哪个桶 + 余量/上限"), 警戒时数字转 warn 色 */
+  .side-stat.wide { grid-column:1 / -1; }
+  .side-stat.wide .val.warn, .side-stat.wide.warn .val { color:var(--c-warn); }
   /* 订阅导航列表 */
   .side-subnav { display:grid; gap:var(--space-6); max-height:46vh; overflow-y:auto; }
   .subnav-item { display:block; width:100%; text-align:left; cursor:pointer; border:var(--line) solid var(--c-border);
@@ -508,6 +511,9 @@ input:hover:not(:disabled), textarea:hover:not(:disabled), select:hover:not(:dis
   animation:toast-in 160ms cubic-bezier(0,0,.2,1); }
 .toast.ok { border-color:var(--c-ok); }
 .toast.err { border-color:var(--c-err); }
+/* 2026-09-2x: 'warn' 档 —— "快用完了 / 已限流, 正在自动重试" 这类要读到但不该常驻 */
+.toast.warn { border-color:var(--c-warn); }
+.toast.warn .t-ico { color:var(--c-warn); }
 .toast .t-ico { flex:0 0 auto; font-size:var(--fs-13); line-height:var(--leading-body); }
 .toast .t-txt { flex:1 1 auto; min-width:0; word-break:break-word; }
 .toast .t-x { flex:0 0 auto; background:transparent; border:0; color:var(--c-muted);

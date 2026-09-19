@@ -129,22 +129,26 @@
   // setMsg）。现在: 全局结果走 toast 栈（可见、可关闭、成功自动消失）,
   // 上下文提示（如"先提交已标记的 N 条"）继续留在各自面板内 —— 同一套文案与时序。
   var TOAST_KEEP_MS = 4000;
+  // 2026-09-2x: 新增 'warn' 档 —— "快用完了"这类警告要读得完 (8s), 但不该像错误那样
+  // 常驻到用户手动关 (错误常驻是对的: 它意味着这次操作没成功)。
+  var TOAST_WARN_MS = 8000;
   function notify(text, kind) {
     var host = $('toastStack');
     var msg = String(text == null ? '' : text);
     if (!host || !msg) return;
     var isErr = kind === 'err';
+    var isWarn = kind === 'warn';
     var el = document.createElement('div');
-    el.className = 'toast ' + (isErr ? 'err' : 'ok');
-    el.innerHTML = '<span class="t-ico">' + (isErr ? '⚠' : '✓') + '</span>' +
+    el.className = 'toast ' + (isErr ? 'err' : (isWarn ? 'warn' : 'ok'));
+    el.innerHTML = '<span class="t-ico">' + (isErr || isWarn ? '⚠' : '✓') + '</span>' +
       '<span class="t-txt"></span>' +
       '<button class="t-x" type="button" aria-label="Close">×</button>';
     el.querySelector('.t-txt').textContent = msg;   // 纯文本插入 (防注入)
     var close = function () { if (el.parentNode) el.parentNode.removeChild(el); };
     el.querySelector('.t-x').addEventListener('click', close);
     host.appendChild(el);
-    // 失败不自动消失 (用户需要读到), 成功/信息 4s 后自动收起
-    if (!isErr) setTimeout(close, TOAST_KEEP_MS);
+    // 失败不自动消失 (用户需要读到), 成功 4s / 警告 8s 后自动收起
+    if (!isErr) setTimeout(close, isWarn ? TOAST_WARN_MS : TOAST_KEEP_MS);
   }
   function toast(text, kind) { notify(text, kind); }
 
@@ -394,6 +398,114 @@
     return parseInt(m[2], 10) * 1000 + 200;
   }
 
+  // ── 2026-09-2x (owner): 限流余量的**事前**提示 ────────────────────────
+  // 背景: 服务端自 2026-09-2x 起在**每个成功响应**顶层带
+  //   rate{bucket,tier,limit,used,remaining,window_s}    (docs/core/03 §11.4c)
+  // 而 app 此前只在**撞上**时才知道: mcpCallOnce 的 rate_limited 分支是**静默**
+  // sleep 后自动重试 —— 用户看到的是"点了一下, 过一会儿才出结果", 既不知道被限了,
+  // 也无法在"再领一批 / 再提交一次"之前判断还剩几个名额。
+  // 现在: 侧栏一格显示**最快会挡住你**的那个桶 (服务端真值, 不是客户端估算),
+  // 进入警戒区提示一次 (复位后可再提示), 撞上时把"自动重试"也说出来。
+  var RATE_BUCKETS = ['pipeline', 'write', 'read'];   // 显示优先级: 计费主路径在前
+  var RATE_WARN_RATIO = 0.2;    // 余量 ≤ 20% 视为警戒
+  var RATE_WARN_MIN = 2;        // 且至少 ≤ 2 次 —— 小额度档位才不会被天天误报
+  var RATE_TOAST_COOLDOWN_MS = 30000;  // 同一波限流只提示一次
+  var RATE_TTL_MS = 90000;      // 读数只在它那个 60s 窗口内有意义 (1.5 窗口后作废)
+  var RATE_TICK_MS = 30000;     // 过期读数自己消失, 不留一个几分钟前的假"实时值"
+  var rateState = {};           // {bucket: {limit, used, remaining, ts}}
+  var rateWarned = {};          // {bucket: true} 已提示过 (回安全区复位 → 不刷屏)
+  var rateBlockedAt = 0;
+
+  // i18n 键**整键写死**在这里 (而不是"前缀 + 桶名"拼出来) —— 拼字符串的写法
+  // 过不了 scripts/check_ui_conventions.py 的 R4 (它按 T(\'字面量键\') 收集), 于是
+  // 新键永远不会被"缺键即红"保护; 本文件末尾的 tests/test_app_rate_hint.py 反过来断言
+  // 这张表里的每个键都在 app-texts.js 里有 zh + en。
+  var RATE_BUCKET_KEY = { pipeline: 'rate.bucket.pipeline', write: 'rate.bucket.write', read: 'rate.bucket.read' };
+  var RATE_LABEL_KEY = { pipeline: 'rate.label.pipeline', write: 'rate.label.write', read: 'rate.label.read' };
+  function rateBucketText(b) { return T(RATE_BUCKET_KEY[b] || 'top.rate'); }
+
+  function rateWarnAt(limit) {
+    return Math.max(RATE_WARN_MIN, Math.ceil(Number(limit || 0) * RATE_WARN_RATIO));
+  }
+
+  // 读数是否还在有效期内 —— 过了窗口的旧值必须当"不知道", 不能当"还剩这么多"
+  function rateFresh(s) {
+    return !!(s && s.limit && (Date.now() - (s.ts || 0)) <= RATE_TTL_MS);
+  }
+
+  function startRateTimer() {
+    if (state.rateTimer) return;
+    state.rateTimer = setInterval(function () { renderRateStat(); }, RATE_TICK_MS);
+  }
+
+  // 记下服务端真值。quiet=true 用于"超限错误体"(它自带 limit/used 但没有 remaining,
+
+  // 且提示语由 rateBlockedToast 单独负责 —— 避免同一件事弹两条)。
+  function recordRate(rate, quiet) {
+    if (!rate || !rate.bucket) return;
+    var b = String(rate.bucket);
+    if (RATE_BUCKETS.indexOf(b) < 0) return;
+    var lim = Number(rate.limit) || 0;
+    var used = Number(rate.used) || 0;
+    var rem = (rate.remaining == null) ? Math.max(0, lim - used) : Number(rate.remaining) || 0;
+    if (!lim) return;
+    rateState[b] = { limit: lim, used: used, remaining: rem, ts: Date.now() };
+    renderRateStat();
+    if (rem <= rateWarnAt(lim)) {
+      if (!quiet && !rateWarned[b]) {
+        rateWarned[b] = true;
+        notify(T('rate.warnToast', { bucket: rateBucketText(b), remaining: rem, limit: lim }), 'warn');
+      }
+    } else {
+      rateWarned[b] = false;   // 回到安全区 → 允许下次再提示一次
+    }
+  }
+
+  // "最快会挡住你"的桶 = 余量比例最小的那个 (比例相同按 RATE_BUCKETS 顺序)
+  function rateTightest() {
+    var best = null;
+    for (var i = 0; i < RATE_BUCKETS.length; i++) {
+      var b = RATE_BUCKETS[i], s = rateState[b];
+      if (!rateFresh(s)) continue;
+      var r = s.remaining / s.limit;
+      if (!best || r < best.r - 1e-9) best = { b: b, r: r, s: s };
+    }
+    return best;
+  }
+
+  function renderRateStat() {
+    var cell = $('statRate'), lab = $('statRateLbl'), val = $('statRateVal');
+    if (!cell || !lab || !val) return;   // 未登录/未渲染
+    var t = rateTightest();
+    if (!t) {
+      lab.textContent = T('top.rate');
+      val.textContent = '–';
+      cell.className = 'side-stat wide';
+      cell.title = T('rate.tipNone');
+      return;
+    }
+    var warn = t.s.remaining <= rateWarnAt(t.s.limit);
+    lab.textContent = T(RATE_LABEL_KEY[t.b] || 'top.rate');
+    val.textContent = t.s.remaining + '/' + t.s.limit;
+    cell.className = 'side-stat wide' + (warn ? ' warn' : '');
+    var parts = [];
+    for (var i = 0; i < RATE_BUCKETS.length; i++) {
+      var b = RATE_BUCKETS[i], s = rateState[b];
+      if (rateFresh(s)) parts.push(rateBucketText(b) + ' ' + s.remaining + '/' + s.limit);
+    }
+    cell.title = parts.join(' · ') + ' — ' + T('rate.tip');
+  }
+
+  // 撞上限流: 自动重试是**有代价**的行为 (这次调用要等 N 秒), 必须说出来
+  function rateBlockedToast(body) {
+    var now = Date.now();
+    if (now - rateBlockedAt < RATE_TOAST_COOLDOWN_MS) return;
+    rateBlockedAt = now;
+    var b = (body && body.bucket) ? rateBucketText(body.bucket) : T('top.rate');
+    var s = Number(body && body.retry_after_s);
+    notify(T('rate.blocked', { bucket: b, s: (isFinite(s) && s > 0 ? Math.round(s) : 60) }), 'warn');
+  }
+
   // ── MCP 并发池 (2026-09-06 B: 实测网络地板 ~1.2s/请求 — 全局串行 =
   // N 个独立动作线性叠加, 是"所有操作都卡"主因) ──────────
   // UI 读取类 (delivered/rejected/keywords/subs/health/list_subs/balance…)
@@ -450,9 +562,15 @@
       if (res && res.ok === false && res.code === 'rate_limited' && retry < 1) {
         var waitS = Number(res.retry_after_s);
         var waitMs = (isFinite(waitS) && waitS > 0 ? Math.min(waitS, 60) : 60) * 1000 + 200;
+        // 2026-09-2x: 这段自动退避**曾经是静默的** —— 用户只看到"点了没反应"。
+        // 错误体自带 bucket/limit/used (无 remaining), 先落盘真值再说明自动重试。
+        recordRate({ bucket: res.bucket, limit: res.limit, used: res.used }, true);
+        rateBlockedToast(res);
         await sleep(waitMs);
         return mcpCallOnce(name, args, retry + 1);
       }
+      // 2026-09-2x: 成功响应顶层带本桶用量 (服务端真值) → 侧栏余量格 + 警戒提示
+      if (res && res.rate) recordRate(res.rate, false);
       return res || {};
     } catch (e) {
       var msg = (e && e.message) || '';
@@ -538,9 +656,14 @@
       '<div class="side-stat"><div class="lbl">' + esc(T('top.tier')) + '</div><div class="val">' + tier + '</div></div>' +
       '<div class="side-stat"><div class="lbl">' + esc(T('top.balance')) + ' (' + esc(curCode.toUpperCase()) + ')</div><div class="val">' + sym + credit + '</div></div>' +
       '<div class="side-stat"><div class="lbl">' + esc(T('top.quota')) + '</div><div class="val">' + esc(qUsed) + '/' + esc(qLimit) + '</div></div>' +
-      '<div class="side-stat"><div class="lbl">' + esc(T('top.daily')) + '</div><div class="val">' + esc(dayUsed) + '/' + esc(dayCap) + '</div></div>';
+      '<div class="side-stat"><div class="lbl">' + esc(T('top.daily')) + '</div><div class="val">' + esc(dayUsed) + '/' + esc(dayCap) + '</div></div>' +
+      // 2026-09-2x: 接口余量 (服务端 rate 真值) —— 横跨两列, 放"哪个桶 + 余量/上限"
+      '<div class="side-stat wide" id="statRate"><div class="lbl" id="statRateLbl">' + esc(T('top.rate')) + '</div>' +
+      '<div class="val" id="statRateVal">–</div></div>';
     renderNotify();
     renderProfileRow();   // P2b: 侧栏 Reddit 账号回显
+    renderRateStat();     // 2026-09-2x: 用量格必须在 innerHTML 之后回填 (元素是刚建的)
+    startRateTimer();     // 过期读数靠这个 30s 心跳自己清掉
   }
 
   // 邮件提醒开关 (2026-09-12 owner): 状态来自 vibe_balance.notify_leads

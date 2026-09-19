@@ -100,7 +100,8 @@ def t_docs():
     ck("### 11.4c" in c and "成功响应也带本桶用量" in c, "①m core/03 §11.4c 专节")
     ck("_RATE_SINK" in c, "①n core/03 写明传值通道 _RATE_SINK")
     ck("test_rate_usage_success.py" in c, "①o core/03 指向本守卫")
-    ck("rate.remaining" in c, "①p core/03 §11.8-4 标注'客户端提示尚未做'")
+    ck("读 `rate.remaining` 做 UI 提示" in c and "tests/test_app_rate_hint.py" in c,
+       '①p core/03 §11.8-4 已登记"客户端提示已做" + 守卫名')
     for rel in (SKILL_B_EN, SKILL_B_ZH):
         s = src(rel)
         ck("rate" in s and "remaining" in s, "①q %s 写明 rate 契约" % rel)
