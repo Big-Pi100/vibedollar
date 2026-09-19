@@ -362,6 +362,15 @@
 - `evidence_level.source_disposition` 按线索真实来源生成：服务端**从不打分**，人工判定（`claimed_by='web'`）不再被写成「服务端评分」；新增 `judged_by` / `prescored`。
 - `vibe_balance.quota_note` 显式说明 `quota`（旧「本月交付」口径）与 `claim_quota`（**现行计费口径** = 本月首次领取条目）是两个不同问题。
 
+**G9 领取排序（缺口#1，2026-09-19）** —— 单一真源 `vibedollar_v2/pipeline/lead_order.py`（`claim_sql()` / `LEAD_ORDER_SQL` / `ORDER_BY`）。
+- **口径**：`round_robin(subreddit by id) ASC, score DESC, lower(btrim(subreddit)) ASC, id ASC`。轮转号 = `row_number() OVER (PARTITION BY lower(btrim(subreddit)) ORDER BY id)`。
+- **轮转基集必须是「在飞池」 `status IN ('new','sent')`**（最容易被"优化"掉的一行）：领取把 `new→sent` 后行**仍占名次** → 名次跨批稳定，轮转才真能跨 sub 轮着给。若只对 `status='new'` 算名次，每领一批名次前移，字母序靠前的 `limit` 个 sub 批批霸占 —— 实测 sqlite 装置里末位 sub 反而要**第 17 批**才到（比旧排序的第 21 批只是"换了种饿死"）。终态 `delivered/rejected/closed` 不进基集（已出货，不再占轮转名额）。
+- **为什么公平层在 score 之前**：原排序 `score DESC` 在 new 候选（`score` 恒 0，G5 哨兵）上没有 tiebreak → 顺序由物理序/计划决定，某些 sub 被整体沉底（上一轮实测够到 `r/Entrepreneur` 风格场景多花 ~100 条领取，`leads_used` 34→156）。保留 `score DESC` 领衔的话，只要一个 sub 独占高分候选，别的 sub 照样无界饿死；当前数据 score 对 new 恒 0，两种写法结果相同，有分时本写法严格更优。
+- **确定性**：末键 = 主键 `id` → **全序**，同参数两次调用顺序逐字节一致（可判伪）。PG 的 `UPDATE ... RETURNING` **不保证**与 CTE 同序 → 响应数组由 `order_rows()` 复排（`rr` 随 RETURNING 第 14 列回传，第 0–12 列序不变）。
+- **响应**（仅 `source_status='ok'` 分支）：`order_by`（人类可读口径）/ `order_by_keys`（四层机器可读拆解 + 每层 why）/ `order_note`（本批覆盖几个社区、为什么先给这些）。
+- **守卫**：`tests/test_lead_order_fairness.py` —— 静态 + 便携 sqlite 跑**与线上同一份** `claim_sql`；逆测三种错误写法（旧 `score DESC` / 回退 `score DESC, sub, id` / "只对可领行算轮转号"）都让末位 sub 饿死，本排序 3 批内到。真库 PG 端到端（事务回滚，真实 `vibe_leads`）另有远程脚本实测。
+- **边界**：`lead_pool.subreddit` 的 `r/` 前缀漂移（缺口#4，本轮不修）会让 `r/Foo` 与 `Foo` 落进两个轮转分区；不影响饿死防护。
+
 **数据质量三处（2026-09-19）**
 1. `structured.gates` 的 `min_link_karma` / `min_comment_karma` / `negative_karma_moderated` **全库 0 行有值**（158,676 行全 NULL，数据源抽不到，`merge_sub_rules.py` 硬编码 None）→ 新增 `rules.gates_unavailable` + 任务书显式一行「不可得的门槛（归档抽不到数值，**不等于没有**）」。不把它们当数值门槛宣传。
 2. `r/petsitting` 的 `rule_flags='no_selfpromo,read_the_faq'` 与 `structured.bans=[]` 互相矛盾：`rules_json.raw=[]`（规则 API 没返回）而 `submit_text` 里确有禁自我推广条款。修法 = **补进 canonical 的 structured**：`merge_sub_rules.build_structured` 在 raw 没给出条目时用分析腿的 canonical flags 兜底（`by='submit_text'`，`policy='unknown'` → 任务书出「有禁自我推广规则，按保守写」）；`rules_view.available` 同步改为「raw 非空 **或** structured 有可判定内容」（另出 `raw_available` 保留原语义）。

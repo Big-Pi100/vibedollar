@@ -1862,24 +1862,23 @@ def vibe_leads(
         #     已 sent 行 (R19 原注释的原子性保证保留)。
         _claimable = ("(status='sent' AND claimed_by='web')" if only_web
                       else "(status='new' OR (status='sent' AND claimed_by='web'))")
-        _claimable_p = ("(p.status='sent' AND p.claimed_by='web')" if only_web
-                        else "(p.status='new' OR (p.status='sent' AND p.claimed_by='web'))")
+        _claimable_p = ("(lead_pool.status='sent' AND lead_pool.claimed_by='web')" if only_web
+                        else "(lead_pool.status='new' OR (lead_pool.status='sent' AND lead_pool.claimed_by='web'))")
+        # 缺口#1 (2026-09-19): 领取排序口径的单一真源 (确定性 + 跨 sub 公平)。
+        from vibedollar_v2.pipeline import lead_order as _lo
         # P2: 候选选择里排除"不可交付"标记行 —— 领不到 = 不计费 (首领即计费)。
+        # 缺口#1 (2026-09-19): 领取语句 = lead_order.claim_sql (单一真源)。
+        # 排序基集是"在飞池" (new+sent): 领取把 new→sent 后行仍占轮转名额 →
+        # 名次跨批稳定, 轮转才真正跨 sub 轮着给 (否则靠前的 sub 批批霸占)。
+        _pool_scope = ("sub_id=? AND api_key=? AND " + _lo.RANK_BASIS_SQL
+                       + comp_filter + " AND " + NONDELIVERABLE_FILTER)
         leads = conn.execute(
-            "WITH cand AS ("
-            " SELECT id, COALESCE(first_claimed_at,'') AS fca0 FROM lead_pool"
-            " WHERE sub_id=? AND api_key=? AND " + _claimable + comp_filter +
-            " AND " + NONDELIVERABLE_FILTER +
-            " ORDER BY score DESC LIMIT ?)"
-            " UPDATE lead_pool p SET status='sent', sent_at=?, claimed_by=?,"
-            " first_claimed_at = CASE WHEN"
-            "   (SELECT fca0 FROM cand c WHERE c.id=p.id) = '' THEN ?"
-            "   ELSE p.first_claimed_at END"
-            " WHERE p.id IN (SELECT id FROM cand) AND " + _claimable_p +
-            " RETURNING p.id, p.url, p.title, p.body, p.subreddit, p.score, p.reason,"
-            " p.intent, p.created_at, p.kw, p.comment_id, p.kw_type,"
-            " (SELECT fca0 FROM cand c WHERE c.id=p.id)",
+            _lo.claim_sql(_pool_scope, _claimable, _claimable_p),
             (subscription_id, key, fetch_n, now_ts, src, now_ts)).fetchall()
+
+        # 缺口#1 (2026-09-19): PG 的 UPDATE ... RETURNING 不保证与 CTE 的 ORDER BY
+        # 同序 —— 响应数组按同一口径复排 (pipeline/lead_order.py order_rows)。
+        leads = _lo.order_rows(leads)
 
         if not leads:
             pool_count = conn.execute(
@@ -2025,7 +2024,9 @@ def vibe_leads(
 
         # 候选返回 (v3.1): 免费 — 原子 UPDATE 已标记 sent (闸门锁定依据)
         posts_out = []
-        for lid, url, title, body, subreddit, score, reason, intent, created, kw, comment_id, kw_type, _fca0 in leads:
+        # 缺口#1: 第 14 列 = rr (轮转号, 只给响应复排用, 此处不消费)
+        for (lid, url, title, body, subreddit, score, reason, intent, created,
+             kw, comment_id, kw_type, _fca0, _rr) in leads:
             if lid in _skip_ids:
                 continue  # C5: 池里取不到正文 → 不交付 (已 closed)
             # 2026-08-21: 加 post_id — 下游 MCP/API 免解析 URL 直接定位回帖
@@ -2107,6 +2108,8 @@ def vibe_leads(
                     "tail 为直接痛点/需求帖(优先处理); 每条候选均带 kw_type 字段可过滤")
 
         _n_prescored = sum(1 for p in posts_out if p.get("prescored"))
+        # 缺口#1: 本批覆盖的社区数 (order_note 用 — 证明轮转层确实跨了多个 sub)
+        _n_subs_batch = len({_lo.sub_key(p.get("subreddit")) for p in posts_out})
         _pool_ok = sub_pool_stats(conn, key).get(int(subscription_id),
                     {"new": 0, "sent": 0, "delivered": 0, "rejected": 0})
         from vibedollar_v2.pipeline import product_match as _pm_ok
@@ -2154,6 +2157,9 @@ def vibe_leads(
                     "policy": ("按首次领取条目计费; 超出含额度按 "
                                f"{'¥' if cur_code == 'cny' else '$'}/千条从该币种钱包扣 "
                                "(usd=Creem钱包 / cny=微信钱包); 每日上限超出顺延次日 (不丢货)")},
+                "order_by": _lo.ORDER_BY,
+                "order_by_keys": _lo.ORDER_KEYS,
+                "order_note": _lo.order_note(len(posts_out), _n_subs_batch),
                 "source_note": src_note},
                 "cost_usd": _charge}
     finally:
