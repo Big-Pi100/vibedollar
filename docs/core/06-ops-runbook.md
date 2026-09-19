@@ -185,7 +185,7 @@
 | 14 | store | comment_age_h > 72 🔴 / > 36 🟡；24h 零新增 🟡；lock_waiters > 0 🔴；longest_xact_s > 1800 🔴 / > 600 🟡；tsv NULL > 0 🟡；post_analyze_age_h > 26 🟡（清理/ANALYZE 可能没跑）；锚点陈旧占比 > 0.3 且 24h 无刷新打点 🟡 | ops_check.py:1197-1323 |
 | 12 | ops_hygiene + ops_root | 白名单：/opt/vibedollar/ops = {ops_check.py, mkt_check.py, pg_backup.sh}；/opt/vibedollar/scripts/ops = {fetch_inbound.py, export_runlog.py}；根目录 = {_pool_phase_supervisor.sh, _start_pool_phase.sh, internal_api.py, mailer.py, launch_em.sh, launch_ss.sh, _c2_supervisor.sh, _c2_supervisor2.sh}。不变量：systemd ExecStart 引用的根目录 .sh/.py 必须在清单内；白名单外一律 extras → ⚠️；.pyc/__pycache__/.bak_/隐藏文件不算漂移；/opt/vibedollar/scripts/inspect.py 存在即报「遮蔽 stdlib inspect!」 | ops_check.py:1324-1416 |
 | 13 | script_drift | 读 /opt/vibedollar/scripts/systemd-scripts.json，对每个 live 路径算 **LF 归一 md5** 比对：drift → 🔴；missing → 🟡；清单缺失 → 🟡 | ops_check.py:1417-1458 |
-| 14 | catalog_c6 | ①有 sub_catalog --scan 在跑且**所有分带** >3h 未推进 → 🟡；②未运行且所有分带 >7 天 → 🟡；③**逐带** 24h 未推进 → 🟡 并点名；④budget_hit stamp 存在且 <24h → 🟡。bands_never_completed（passes=0）**仅信息项、不作告警**；旧游标文件降级为 legacy_* | ops_check.py:1459-1554 |
+| 14 | catalog_c6 | 2026-09-19 起判级 = **连续 N 遍零页推进**（`no_progress_passes`，看守每遍写）**且** `last_progress_at` 与 `last_pass_done_at` **都**过窗 W（W 由看守按循环时长推得、落 `_sub_catalog_c6.rhythm`）→ 全部停滞 🟡 / 部分停滞 🟡 点名；另「整条腿停摆」阈值 = max(2×循环,24h) → 🟡；budget_hit stamp 存在且 <24h 且 stale_bands>0 → 🟡（收尾归因分 budget/all_tried；**只有** locked 戳里 `reason=upstream_refused` 的带才说“上游拒绝”，有页无新行是健康的）。bands_never_completed（passes=0）**仅信息项**；旧游标文件降级为 legacy_* | ops_check.py:2248-2421 |
 
 ### 4.1 运维机 inspect 侧附加判据
 【实测现状】inspect.py 每次输出「## 运维机自身: 磁盘 x% (剩 yG/zG) | 备份 …G/N 份快照 | 最新 dump …」，并在以下情形告警（scripts/ops/README.md:119-128）：

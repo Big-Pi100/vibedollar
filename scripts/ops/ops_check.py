@@ -93,13 +93,15 @@ COMMENT_ZERO_WARN_PCT = 10.0    # created_utc=0 占比告警线 (存量实测 6.
 COMMENT_LEAD_BOT_WARN_PCT = 5.0
 
 # 阶段2 的四种收尾 (key → 日志里那一行的特征串)。**取文中最后出现的那个** ——
-#   2026-09-18 起"一遍已试完全部 stale 带"与"预算到点"**都会**落 budget_hit 戳,
-#   不区分就会把"上游 422 锁死"误报成"预算不够"(处置完全不同: 换带/等上游 vs 调预算)。
+#   2026-09-18 起"一遍已试完全部带"与"预算到点"**都会**落 budget_hit 戳,
+#   不区分就会把"零页推进"误报成"预算不够"(处置完全不同: 查上游/换带 vs 调预算)。
+#   ⚠️ 2026-09-19 (owner 批"修"): 特征串跟着看守的新措辞改了 ——
+#      "一遍已试完全部 **带**" (旧 = "…全部 stale 带") / "C6 本遍结束" (旧 = "各带均已推进(6h 内)…")。
 _C6_END_MARKS = (
-    ("all_tried", "一遍已试完全部 stale 带"),
+    ("all_tried", "一遍已试完全部带"),
     ("budget", "时间预算到点提前结束"),
     ("rounds", "C6 达到轮次上限"),
-    ("done", "各带均已推进(6h 内) — 阶段完成"),
+    ("done", "C6 本遍结束"),
 )
 
 
@@ -117,36 +119,137 @@ def c6_end_reason(text: str) -> str:
     return best
 
 
-def c6_stamp_level(stale_bands, reason: str, age_h) -> tuple:
+# ── C6 (阶段2 分带腿) 的**共享判据** (2026-09-19, owner 批"修"两层假阳性) ─────────────
+#   ① 谓词与 _tools/pool_phase_supervisor.sh 的 C6_STALE_PRED **逐字同一条**
+#      (静态守卫 tests/test_c6_locked_band.py 抽两处字面量比对; 先例 = RULES_PENDING_SQL)。
+#      三个 %s: last_progress_at 窗 / last_pass_done_at 窗 / 连续零页遍数 N。
+#   ⚠️ 两处**必须**同时含两个时间戳 —— 这就是"第二层假阳性"的修法: 旧 ops_check 只看
+#      last_progress_at, 而"已枚举到末端、last_pass_done_at 在窗内"的带会被它误报成停滞。
+C6_STALE_PRED = ("COALESCE(last_progress_at, '-infinity') < now() - interval '%s hours' "
+                 "AND COALESCE(last_pass_done_at, '-infinity') < now() - interval '%s hours' "
+                 "AND COALESCE(no_progress_passes, 0) >= %s")
+# 降级版 (看守升级前 DB 还没 no_progress_passes 列时用): **前两段逐字是 C6_STALE_PRED 的前缀**,
+#   只去掉"连续遍"那一段。这样"两个时间戳"的口径在任何情况下都不漂移。
+C6_STALE_PRED_TIME = ("COALESCE(last_progress_at, '-infinity') < now() - interval '%s hours' "
+                      "AND COALESCE(last_pass_done_at, '-infinity') < now() - interval '%s hours'")
+C6_STALE_PASSES = 2                    # 与看守 C6_STALE_PASSES 默认同值 (节奏戳才是唯一真源)
+C6_STALE_WINDOW_DEFAULT_H = 24.0       # 看守没落节奏戳时的兜底 (报告里**明说**是兜底)
+_C6_RHYTHM = "/opt/vibedollar/_sub_catalog_c6.rhythm"
+_C6_LOCKED = "/opt/vibedollar/_sub_catalog_c6.locked"
+_C6_NOROWS = "/opt/vibedollar/_sub_catalog_c6.no_new_rows"
+
+
+def c6_rhythm_stale_h(text: str):
+    """解析看守落的节奏戳 → (循环时长 h, 连续遍数 N, 阈值 W h); 缺/脏 → None。
+
+    纯函数 (P3 口径: 判定不能躺在脚本里, 否则测不动)。戳格式 (看守 c6_rhythm_write):
+        TS cycle_h=7.3 n=2 stale_h=7.3
+    """
+    _m = re.search(r"cycle_h=([0-9.]+)\s+n=(\d+)\s+stale_h=([0-9.]+)", str(text or ""))
+    if not _m:
+        return None
+    try:
+        return (float(_m.group(1)), int(_m.group(2)), float(_m.group(3)))
+    except (TypeError, ValueError):
+        return None
+
+
+def c6_stale_sql(stale_h, npass: int) -> str:
+    """填充共享谓词 (唯一填充点 —— 免得三处各写一遍 %s)。"""
+    return C6_STALE_PRED % (float(stale_h), float(stale_h), int(npass))
+
+
+def c6_stale_level(stale_n, total, running, npass, w_h, src="rhythm"):
+    """(纯函数) C6 停滞判级 → (级别, 告警文案, 信息行)。
+
+    口径与看守**同一条谓词**: 连续 npass 遍零页推进 **且** last_progress_at 与
+    last_pass_done_at **都**过 w_h 窗。判级:
+      · 所有分带都停滞 (且有 scan 在跑) → 🟡 "卡死";
+      · 部分停滞 → 🟡 点名 (轮转没喂到这些带);
+      · 0 个停滞 → 不报 (信息行仍给"阈值来自哪儿", 便于人核对判据本身)。
+    src="default" → 文案**明说**用的是兜底阈值 (不假装是量出来的)。
+    """
+    _tot = int(total or 0)
+    _n = int(stale_n or 0)
+    _w = "%g" % float(w_h)
+    _src = ("阈值 %sh = 由循环时长推得" % _w) if src == "rhythm" else (
+        "阈值 %sh = **兜底值** (看守未落节奏戳)" % _w)
+    _info = "判级: 连续 %s 遍零页推进 且 两个时间戳都过窗 (%s)" % (npass, _src)
+    if _tot <= 0 or _n <= 0:
+        return "", "", _info
+    if running and _n >= _tot:
+        return "🟡", ("C6 在跑但**所有分带**都停滞 — 连续 %s 遍零页推进 且 两个时间戳都 >%sh"
+                      % (npass, _w)), _info
+    return "🟡", ("%d/%d 个分带停滞 (连续 %s 遍零页推进 且 两个时间戳都 >%sh) — 轮转没喂到这些带"
+                  % (_n, _tot, npass, _w)), _info
+
+
+def c6_leg_age_level(cycle_h, age_h, running):
+    """(纯函数) "阶段2 整条腿多久**没开跑**" → (级别, 文案)。级别 "" = 不报。
+
+    ⚠️ 入参 age_h = **阶段2 上次开跑距今**(节奏戳龄), **不是**"分带里最旧的 last_progress_at"
+    —— 后者会把"某一带卡在带末/被上游拒绝"误当成"整条腿停摆"(2026-09-19 实测踩到:
+    10k-50k 的 last_progress_at 是 24.9h 前, 于是刚上线的第一版在这里又亮了一枚假 🟡)。
+    为什么需要**第二条**判据: "连续 N 遍零页推进"只在**被喂到时**才计数 —— 若接力卡在别的
+    阶段 (阶段2 一次都轮不上), 计数不会涨, 只靠它会把"整条腿停摆"判成健康
+    (2026-09-13 那次"游标冻结 2 天没人知道"正是这一类)。
+    阈值 = max(2×循环时长, 36h): 一个正常循环可以到 ~20h (P2 24 轮 + C2 尾巴), 所以地板取
+    36h —— 既不与正常长循环打架, 又比"2 天没人知道"那次快得多。阈值在报告里显示。
+    缺节奏戳 (age_h=None) → 不报 (判据未生效由"兜底阈值"信息行 + streak_col 降级告警承担)。
+    """
+    if age_h is None:
+        return "", ""
+    _lim = max(2.0 * float(cycle_h or 0), 36.0)
+    if float(age_h) <= _lim:
+        return "", ""
+    _txt = ("阶段2 (C6) 已 %sh 没被喂到任何带 (> max(2×循环 %sh, 36h) = %gh)"
+            % (round(float(age_h), 1), ("%g" % float(cycle_h)) if cycle_h else "?", _lim))
+    if running:
+        _txt += " — 且此刻有 --scan 进程在跑却零推进"
+    else:
+        _txt += " — 接力可能卡在别的阶段 (阶段2 一直没轮到)"
+    return "🟡", _txt
+
+
+def c6_stamp_level(stale_bands, reason: str, age_h, refused_n=0, no_rows_n=0, npass=None):
     """阶段2 budget_hit 戳的判级 (纯函数, P3-a) → (级别, 文本); 级别 "" = 不报。
 
     口径 (owner 要求"文案要能归因"):
       · 戳**不存在** = 阶段2 正常完成 (调用方不调用本函数);
-      · stamp 里 stale_bands > 0 → 🟡, 且**必须区分两种收尾**:
+      · stamp 里 stale_bands > 0 → 🟡, 且**必须区分**收尾原因:
           - "budget"    = 时间预算到点 (调预算/看日志)
-          - "all_tried" = 一遍已试完全部 stale 带 (多为上游 422 锁死; 预算再大也没用)
+          - "all_tried" = 一遍喂完全部带, 仍有带**连续 N 遍零页推进** (预算再大也没用)
         reason="rounds" (轮次上限) 与未知 (日志被轮转) 也各给独立文案;
-      · stale_bands == 0 → 不报 (没有未喂到的带); 戳龄 >= C6_STAMP_MAX_AGE_H → 不报 (陈旧)。
+      · stale_bands == 0 → 不报; 戳龄 >= C6_STAMP_MAX_AGE_H → 不报 (陈旧)。
+    ⚠️ 2026-09-19 (owner 批"修"): all_tried **不许**再断言"上游 422 锁死" ——
+      实测那 6 个"零推进"带里 4 个其实页在推进 (只是 upsert 幂等没有新行), 只有
+      locked 戳里 reason=upstream_refused 的带才配这句 (refused_n 由调用方从 locked 戳数出来)。
     """
     n = int(stale_bands or 0)
     if n <= 0:
-        return "", "阶段2 上次收尾时无 stale 带"
+        return "", "阶段2 上次收尾时无停滞带"
     _age = "时刻未知" if age_h is None else ("%.1fh 前" % float(age_h))
     if age_h is not None and float(age_h) >= C6_STAMP_MAX_AGE_H:
         return "", ("阶段2 上次非正常收尾的戳已 %s (> %.0fh) — 陈旧, 不报"
                     % (_age, C6_STAMP_MAX_AGE_H))
+    _np = ("连续 %s 遍" % npass) if npass else "连续多遍"
     if reason == "all_tried":
-        return "🟡", ("阶段2 **一遍已试完全部 stale 带**仍推不动 — 多为上游 422 锁死的带"
-                      "(**不是**预算不够, 调 C6_MAX_SECONDS 无用); %d 个带未喂到, 上次 %s"
-                      % (n, _age))
+        _t = ("阶段2 一遍已试完全部带, 仍有 %d 个带 %s**零页推进** (判据: 连续遍账本 + "
+              "last_progress_at 与 last_pass_done_at 都过窗) — **不是**预算不够 "
+              "(调 C6_MAX_SECONDS 无用)" % (n, _np))
+        if refused_n:
+            _t += "; 其中 %d 个带被上游拒绝 (upstream_refused, 页数==0)" % int(refused_n)
+        else:
+            _t += "; 本遍**没有** upstream_refused 的带 (零页另有原因, 见接力日志)"
+        return "🟡", _t + (" — 上次 %s" % _age)
     if reason == "budget":
         return "🟡", ("阶段2 因**时间预算到点**提前结束(非完成) — 上次 %s; "
-                      "仍有 %d 个带未喂到" % (_age, n))
+                      "仍有 %d 个带 %s零页推进" % (_age, n, _np))
     if reason == "rounds":
-        return "🟡", ("阶段2 达到**轮次上限**收手(非完成) — 上次 %s; %d 个带未喂到"
-                      % (_age, n))
+        return "🟡", ("阶段2 达到**轮次上限**收手(非完成) — 上次 %s; %d 个带 %s零页推进"
+                      % (_age, n, _np))
     return "🟡", ("阶段2 上次非正常收尾 (**日志里找不到归因** —— 可能被轮转掉了) — "
-                  "上次 %s; %d 个带未喂到" % (_age, n))
+                  "上次 %s; %d 个带 %s零页推进" % (_age, n, _np))
 
 
 # 阶段6 (rules 补齐腿, 2026-09-18 owner) 的判据常量。
@@ -2150,20 +2253,28 @@ except Exception as e:  # noqa: BLE001
 #   2026-09-15（计划文档 §5.2 修复设计第 4 条「可观测」）。
 #   教训：C6 游标自 09-13 起**冻结整整 2 天**，期间巡检**毫无反应** —— 腿停了没人知道，
 #   这才是那次事故代价最大的部分（不是"扫得慢"）。
-#   2026-09-15（§5.2 第 2/3 条 分带轮转上线后）判据改为**看 sub_catalog_band_state**：
-#     ⚠️ 老实现看 /opt/vibedollar/_sub_catalog_c6.cursor —— 分带轮转后那个文件
-#       **不再被写**，拿它判活会在 3h 后**永远误报"停滞"**（本段自己踩到过，已改）。
-#     ① 有 sub_catalog --scan 在跑(=正处在 C6 阶段)，但**所有分带** 3h 未推进 → 🟡
-#     ② 没进程在跑，且**所有分带** 7 天未推进 → 🟡（接力会在 C2/C2'/P1/P2 停留）
-#     ③ 逐带：某带 24h 未推进 → 🟡（定位"哪一带没推进"; 这是**数据供应**
-#        覆盖问题, 与已删除的逐订阅"饿死"判据无关）
-#   判据一律用 **last_progress_at**（推进即刷新），**不用 last_pass_done_at** ——
-#   上游吞吐受限，"走完一轮"可能长期达不到，用 done 会永远 NULL 然后被误报。
+#   ⚠️ 2026-09-19 (owner 批"修" **两层假阳性**): 本段此前自己就是假阳性源 ——
+#     ① 判据只看 last_progress_at + 两个魔法数 (3h / 24h): 而本接力**每循环只跑一次阶段2**,
+#        循环 8~18h → "C6 在跑但所有分带已 8.8h 未推进 — 卡死" **每循环必亮一次**;
+#     ② 文案把"一遍已试完全部带"断言成"多为上游 422 锁死" —— 实测那种带只占少数:
+#        02:28–02:35 那遍 6 个"零推进"里 **4 个其实页在推进** (upsert 幂等 → 没有新行);
+#     ③ 旧写法的 pgrep 模式 **自匹配执行它的那个 sh -c** → "C6 在跑" 恒真 (见下面 _c6["running"])。
+#   现口径 (**与看守同一条谓词** C6_STALE_PRED, 静态守卫比对字面量):
+#     · 逐带停滞 = 连续 N 遍零页推进 (DB 列 no_progress_passes, 看守每遍写) **且**
+#       last_progress_at **与** last_pass_done_at **都**过窗 W;
+#     · W 由看守按**循环时长**推得并落进节奏戳 → 报告里显示 (不再是拍脑袋的 3h/24h);
+#       缺戳 → 兜底 24h 且**明说**是兜底;
+#     · "整条腿停摆" (连续遍计数只在被喂到时才涨) 由 c6_leg_age_level 单独管;
+#     · "上游拒绝 (upstream_refused)" 只说 locked 戳里点名的带; "有页无新行" 是**健康**的。
 try:
     _c6 = {"status": "✅", "running": False, "rows": None,
            "legacy_cursor": 0, "legacy_cursor_date": "", "legacy_age_h": None}
     _cur = "/opt/vibedollar/_sub_catalog_c6.cursor"
-    _c6["running"] = bool(sh("pgrep -f 'scripts.sub_catalog --scan' | head -1"))
+    # ⚠️ 自匹配: 本句由 sh -c "pgrep …" 执行, 那个 shell 的 cmdline 里就含模式串 →
+    #   旧写法 (pgrep -f 直接给模式串) **恒为真**(实测), 于是"C6 在跑"是假象。
+    #   [.] 让模式与自身的字面量不再相等, 再滤掉 sh -c / pgrep 作双保险。
+    _c6["running"] = bool(sh("pgrep -af 'scripts[.]sub_catalog --scan' 2>/dev/null "
+                             "| grep -v 'sh -c' | grep -v 'pgrep' | head -1"))
     if os.path.exists(_cur):
         # 仅作**信息展示**：这是分带轮转上线前的历史游标，**已不再被写入**。
         try:
@@ -2179,51 +2290,115 @@ try:
     try:
         _cc = db_conn()
         _c6["rows"] = _cc.execute("SELECT COUNT(1) FROM sub_catalog").fetchone()[0]
-        # 14b (2026-09-15, 计划文档 §5.2 第 2/3 条): **逐带**停滞 —— 比"整条游标"
-        #   更能定位"某一带被饿死"。判据用 **last_progress_at**(推进即刷新),
-        #   **不用 last_pass_done_at**: 上游吞吐受限,"走完一轮"可能长期达不到,
-        #   用 done 会永远 NULL 然后被当成故障(owner 2026-09-15 特意提醒过)。
-        # 全局: "所有分带里最新的一次推进" 距今多久（推进即刷新）
-        _g = _cc.execute("SELECT EXTRACT(EPOCH FROM (now() - max(last_progress_at)))/3600.0 "
-                         "FROM sub_catalog_band_state").fetchone()
-        _gage = None if (_g is None or _g[0] is None) else float(_g[0])
-        _c6["bands_progress_age_h"] = None if _gage is None else round(_gage, 1)
-        _alerts, _stale, _btot, _never = [], [], 0, []
-        for _r in _cc.execute(
-                "SELECT band, EXTRACT(EPOCH FROM (now() - last_progress_at))/3600.0, "
-                "COALESCE(passes,0), last_pass_done_at "
-                "FROM sub_catalog_band_state ORDER BY min_subs"):
+        # ── 14b-0 阈值来源: 看守落的**节奏戳** (唯一真源; 由循环时长推得) ──
+        #   为什么不再写 3h / 24h: 本接力每循环只跑一次阶段2, 循环 8~18h →
+        #   任何固定小时窗都会**每循环假亮一次** ("所有分带已 8.8h 未推进" 就是这么来的)。
+        _rh_age, _rh = None, None
+        try:
+            _rh_age = round(max(0, int(time.time() - os.path.getmtime(_C6_RHYTHM))) / 3600.0, 1)
+            with open(_C6_RHYTHM, encoding="utf-8") as _rf:
+                _rh = c6_rhythm_stale_h(_rf.read())
+        except Exception:  # noqa: BLE001 — 缺戳 = 看守还没升级/没跑过 → 走兜底并**明说**
+            _rh = None
+        if _rh:
+            _c6["cycle_h"], _np, _w = _rh[0], int(_rh[1]), _rh[2]
+            _c6["stale_src"] = "rhythm"
+        else:
+            _c6["cycle_h"], _np, _w = None, C6_STALE_PASSES, C6_STALE_WINDOW_DEFAULT_H
+            _c6["stale_src"] = "default"
+        _c6["stale_passes"], _c6["stale_h"] = _np, _w
+        _c6["rhythm_age_h"] = _rh_age
+        # 连续遍账本列在不在 (看守升级前没有) → 不在就**显式降级**成"只按时间窗",
+        # 并把降级写进报告 —— 静默降级是本仓库最忌讳的那类"看不见的失效"。
+        _has_npp = False
+        try:
+            _has_npp = bool(list(_cc.execute(
+                "SELECT 1 FROM information_schema.columns WHERE "
+                "table_name='sub_catalog_band_state' AND column_name='no_progress_passes'")))
+        except Exception:  # noqa: BLE001
+            _has_npp = False
+        _c6["streak_col"] = _has_npp
+        _pred = (c6_stale_sql(_w, _np) if _has_npp
+                 else C6_STALE_PRED_TIME % (float(_w), float(_w)))
+        _c6["stale_pred"] = _pred
+        # 14b: **逐带**停滞 —— 与看守**同一条谓词** (C6_STALE_PRED), 不是"另一个口径"。
+        #   两个时间戳**都**过窗才算停滞: 只看 last_progress_at 会把"已枚举到末端、
+        #   last_pass_done_at 还在窗内"的带误报成停滞 (owner 2026-09-19 指出的第二层)。
+        _alerts, _stale, _btot, _never, _gage = [], [], 0, [], None
+        _sel = ("SELECT band, "
+                + ("COALESCE(no_progress_passes,0), " if _has_npp else "-1, ")
+                + "EXTRACT(EPOCH FROM (now() - last_progress_at))/3600.0, "
+                + "EXTRACT(EPOCH FROM (now() - last_pass_done_at))/3600.0, "
+                + "COALESCE(passes,0), CASE WHEN " + _pred + " THEN 1 ELSE 0 END "
+                + "FROM sub_catalog_band_state ORDER BY min_subs")
+        for _r in _cc.execute(_sel):
             _btot += 1
-            _age = None if _r[1] is None else float(_r[1])
-            if _age is None or _age > 24:
-                _stale.append(f"{_r[0]}({'从未' if _age is None else str(round(_age)) + 'h'})")
-            # 信息项(**不作告警**): 该带是否走完过一整轮。按 owner 提醒, 上游受限时
-            # "走完"可能长期达不到 —— 所以只作为**可读信号**给出, 不据此判故障。
-            if not _r[2]:
+            _npp, _ap, _ad = int(_r[1]), _r[2], _r[3]
+            if _ap is not None and (_gage is None or float(_ap) > _gage):
+                _gage = float(_ap)
+            if _r[5]:
+                _stale.append("%s(连续 %s 遍零页; 未推进 %s; 走完过 %s)" % (
+                    _r[0], _npp if _npp >= 0 else "?",
+                    "从未" if _ap is None else (str(round(float(_ap), 1)) + "h"),
+                    "从未" if _ad is None else (str(round(float(_ad), 1)) + "h")))
+            # 信息项(**不作告警**): 该带是否走完过一整轮。上游受限时"走完"可能长期
+            #   达不到 —— 所以只作为**可读信号**给出, 不据此判故障。
+            if not _r[4]:
                 _never.append(_r[0])
         _cc.close()
         _c6["bands_total"] = _btot
         _c6["bands_never_completed"] = _never
-        _c6["bands_stale_24h"] = _stale
-        _gtxt = "从未" if _gage is None else f"{round(_gage, 1)}h"
-        if _c6["running"] and (_gage is None or _gage > 3):
-            _alerts.append(f"C6 在跑但**所有分带**已 {_gtxt} 未推进 — 卡死")
-        elif (not _c6["running"]) and (_gage is None or _gage > 7 * 24):
-            _alerts.append(f"目录全量腿已 "
-                           f"{'从未' if _gage is None else str(round(_gage / 24, 1)) + ' 天'}"
-                           f"未推进")
-        if _stale:
-            _alerts.append(f"{len(_stale)}/{_btot} 个分带 24h 未推进 "
-                           f"({', '.join(_stale[:5])}{' …' if len(_stale) > 5 else ''})"
-                           f" — 轮转没喂到这些带")
+        _c6["bands_stale"] = _stale            # 口径已变 (旧字段名 bands_stale_24h)
+        _c6["bands_stale_n"] = len(_stale)
+        _c6["bands_progress_age_h"] = None if _gage is None else round(_gage, 1)
+        _lvl, _msg, _info = c6_stale_level(len(_stale), _btot, _c6["running"], _np, _w,
+                                           _c6["stale_src"])
+        _c6["stale_info"] = _info
+        if _lvl:
+            _alerts.append(_msg)
+        # 整条腿停摆 (连续遍计数只在"被喂到时"才涨) —— 阈值同样由节奏推得, 单独一条判据。
+        # 整条腿停摆: 入参是**节奏戳龄**(上次阶段2 开跑距今), 不是分带里最旧的推进时间。
+        _lvl2, _msg2 = c6_leg_age_level(_c6["cycle_h"], _rh_age, _c6["running"])
+        if _lvl2:
+            _alerts.append(_msg2)
+        if not _has_npp:
+            _alerts.append("C6 判据**降级**: DB 缺 no_progress_passes 列 (看守未升级) "
+                           "→ 连续遍判据失效, 只剩时间窗")
         # 14c (2026-09-15; **2026-09-18 P3-a 归因**): 阶段2 上次是否**非正常收尾**。
         #   必须让它可见 —— 否则 C6_MAX_SECONDS 只是把"静默饿死"换成"静默截断"
         #   (同一类看不见的降级, 见坑列表 §C.2)。正常完成时 supervisor 会删掉该 stamp。
-        #   ⚠️ 2026-09-18 起"一遍已试完全部 stale 带"(多为上游 **422 锁死**的带) **也**落
-        #     同一个戳 → 原先一律写成"因时间预算"会把 422 锁死误报成预算不够
-        #     (处置完全不同: 前者换带/等上游, 后者调预算)。所以必须**区分两种收尾**:
-        #     归因从接力日志里取 (c6_end_reason, 阶段2 每次收尾都 log 一行特征串),
-        #     判级/文案统一走纯函数 c6_stamp_level (U 段守着)。
+        #   ⚠️ 2026-09-19 (owner 批"修"): 只有 locked 戳里 reason=upstream_refused 的带
+        #     才配说"上游拒绝"; "有页无新行"(no_new_rows) 是**健康**的, 只作信息 ——
+        #     旧文案一律断言"多为上游 422 锁死", 而实测那种带其实在推进。
+        _refused, _other = [], []
+        try:
+            with open(_C6_LOCKED, encoding="utf-8") as _lk:
+                for _ln in _lk:
+                    _lkm = re.search(r"band=(\S+).*reason=(\S+)", _ln)
+                    if _lkm:
+                        (_refused if _lkm.group(2) == "upstream_refused"
+                         else _other).append(_lkm.group(1))
+        except Exception:  # noqa: BLE001
+            pass
+        # 观察戳里两类分开数: "有页无新行"(健康) 与 "零页但非上游拒绝"(实测 10k-50k 那种
+        #   "从头开始 + before=1970 被上游 400" → 零页 rc=0)。**都不告警**, 只在报告里点名。
+        _nr, _zr = 0, 0
+        try:
+            with open(_C6_NOROWS, encoding="utf-8") as _nf:
+                for _ln in _nf:
+                    if "reason=no_new_rows" in _ln:
+                        _nr += 1
+                    elif "reason=zero_pages_rc" in _ln:
+                        _zr += 1
+        except Exception:  # noqa: BLE001
+            pass
+        _c6["locked_refused"] = _refused
+        _c6["locked_other"] = _other
+        _c6["no_new_rows"] = _nr
+        _c6["zero_pages_other"] = _zr
+        # ⚠️ 归因**无条件**采集: 只在"戳存在"的分支里取, 会让"正常完成"显示成"未归因"
+        #   (2026-09-19 实测踩到 —— 报告里那句 上次收尾: 未归因 就是这么来的)。
+        _c6["budget_hit_reason"] = str(_pool.get("c6_end_reason") or "")
         _bs = "/opt/vibedollar/_sub_catalog_c6.budget_hit"
         if os.path.exists(_bs):
             _bage = round(max(0, int(time.time() - os.path.getmtime(_bs))) / 3600.0, 1)
@@ -2239,8 +2414,8 @@ try:
             if _bm:
                 _bstale = int(_bm.group(1))
             _c6["budget_hit_stale_bands"] = _bstale
-            _c6["budget_hit_reason"] = str(_pool.get("c6_end_reason") or "")
-            _lvb, _msgb = c6_stamp_level(_bstale, _c6["budget_hit_reason"], _bage)
+            _lvb, _msgb = c6_stamp_level(_bstale, _c6["budget_hit_reason"], _bage,
+                                         len(_refused), _nr, _np)
             _c6["budget_hit_level"] = _lvb
             if _lvb:
                 _alerts.append(_msgb)

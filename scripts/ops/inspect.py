@@ -542,22 +542,43 @@ def main():
                     L.append("    · 对照: 旧「连续跑」口径 ≈ %s 天 (%.2f×净口径 —— "
                              "该口径随阶段抖动: C2 在跑时低估约 2 倍, 不在跑时严重高估)"
                              % (pool.get("c2_eta_days_cont"), _nx))
-            # P3-a: C6 分带腿一行 (收尾归因 + 24h 未推进的带) —— 原先完全不渲染
+            # P3-a: C6 分带腿一行 (判级口径 + **阈值来源** + 收尾归因 + 零页/无新行归因)
+            #   2026-09-19 (owner 批"修"): 判据换成"连续 N 遍零页推进 + 两时间戳都过窗",
+            #   阈值由看守按循环时长推得 → **必须显示在报告里** (否则人无从核对判据本身)。
             if c6i:
-                _c6lbl = {"all_tried": "一遍已试完全部 stale 带 (多为上游 422 锁死, 非预算)",
+                _c6lbl = {"all_tried": "一遍已喂完全部带 (有带连续多遍零页推进)",
                           "budget": "时间预算到点 (非完成)",
                           "rounds": "轮次上限 (非完成)",
-                          "done": "正常完成 (各带 6h 内均推进)"}.get(
+                          "done": "正常完成 (各带本遍均已喂到)"}.get(
                               str(c6i.get("budget_hit_reason") or ""), "未归因")
-                L.append("- C6 分带腿: 目录 %s 行 | 分带 %s 个 | 上次收尾: %s%s"
-                         % (c6i.get("rows", "?"), c6i.get("bands_total", "?"), _c6lbl,
+                if c6i.get("stale_src") == "default":
+                    _c6thr = "阈值 %sh (**兜底** — 看守未落节奏戳)" % c6i.get("stale_h")
+                elif c6i.get("streak_col") is False:
+                    _c6thr = ("阈值 %sh (**降级**: DB 缺 no_progress_passes 列, 只剩时间窗)"
+                              % c6i.get("stale_h"))
+                else:
+                    _c6thr = ("连续 %s 遍零页推进 / 时间窗 %sh (循环 %sh 推得; 节奏戳 %sh 前)"
+                              % (c6i.get("stale_passes"), c6i.get("stale_h"),
+                                 c6i.get("cycle_h"), c6i.get("rhythm_age_h")))
+                L.append("- C6 分带腿: 目录 %s 行 | 分带 %s 个 | 判级: %s | 上次收尾: %s%s"
+                         % (c6i.get("rows", "?"), c6i.get("bands_total", "?"), _c6thr, _c6lbl,
                             ("" if c6i.get("budget_hit_age_h") is None
-                             else " (%sh 前, %s 个带未喂到)"
+                             else " (%sh 前, %s 个带停滞)"
                                   % (c6i.get("budget_hit_age_h"),
                                      c6i.get("budget_hit_stale_bands")))))
-                if c6i.get("bands_stale_24h"):
-                    L.append("    · 24h 未推进的带: %s"
-                             % ", ".join(str(x) for x in c6i["bands_stale_24h"][:6]))
+                if c6i.get("bands_stale"):
+                    L.append("    · 停滞的带 (%s 个): %s"
+                             % (c6i.get("bands_stale_n"),
+                                ", ".join(str(x) for x in c6i["bands_stale"][:6])))
+                if (c6i.get("locked_refused") or c6i.get("no_new_rows")
+                        or c6i.get("zero_pages_other")):
+                    L.append("    · 本遍归因 (locked/观察戳): 上游拒绝 (upstream_refused, "
+                             "页数==0) %s 个%s | 有页无新行 (健康, 已喂到) %s 个 | "
+                             "零页但非上游拒绝 %s 个"
+                             % (len(c6i.get("locked_refused") or []),
+                                (" " + ", ".join(c6i["locked_refused"][:6]))
+                                if c6i.get("locked_refused") else "",
+                                c6i.get("no_new_rows"), c6i.get("zero_pages_other")))
                 L.append("- 量纲: 计划内覆盖 %s/%s | 全表 %s 行 | 评论语料 %s sub"
                          % (pool.get("dims_covered_plan"), pool.get("plan_subs"),
                             pool.get("dims_covered_all"), pool.get("comment_subs")))

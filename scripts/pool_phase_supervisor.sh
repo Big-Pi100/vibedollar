@@ -49,9 +49,31 @@ C6_BAND_SECONDS=${C6_BAND_SECONDS:-60}
 # 预算到点时的 stamp (ops_check 第14段读它) —— 必须让"因预算提前结束"**可见**,
 # 否则预算只是把"静默饿死"换成"静默截断"(同 §C.2 那类看不见的降级)。
 C6_BUDGET_STAMP=/opt/vibedollar/_sub_catalog_c6.budget_hit
-# 2026-09-18 (owner 拍板 ③): **零推进带留痕** (上游不可达区间) —— 不改游标、不丢目录行,
-# 只把"这一遍里哪个带一片跑满却一行没动"记下来供巡检归因 (长期 🟡 但可解释)。
+# 2026-09-18 (owner 拍板 ③): **零推进带留痕** —— 不改游标、不丢目录行, 只把"这一片一行没动"
+# 记下来供巡检归因。⚠️ 2026-09-19 (owner 批"修") 收紧了**判据**: 只有 "**页数==0**" 才是真零推进;
+#   "页在推进但没有新行" (每页 upsert 幂等 → 已枚举过的行不涨行数) **不是**卡死 —— 实测 02:28–02:35
+#   那遍 8 带里 6 个 "catalog 不变" 是这种, 却全被记进 locked → 假阳性。
 C6_LOCKED_STAMP=${C6_LOCKED_STAMP:-/opt/vibedollar/_sub_catalog_c6.locked}
+# 观察戳 (2026-09-19): "有页无新行" / "零页但非上游拒绝" —— **只供观察, 不告警**, 与 locked 分开。
+C6_NOROWS_STAMP=${C6_NOROWS_STAMP:-/opt/vibedollar/_sub_catalog_c6.no_new_rows}
+# ── 2026-09-19 (owner 批"修"): 判级从"固定小时窗"改成"**连续 N 遍零页推进**" ──────────
+#   为什么 (两层假阳性, 现场实测):
+#     ① 判据错: 旧写法 "rc=124 且 catalog 行数不变" → 把"页在推进、只是没有新行"误当卡死;
+#     ② 阈值错: 旧窗固定 6h, 而本接力**每循环只跑一次阶段2**, 循环 8~18h (阶段1 尾巴 16 批 ≈3.5h
+#        + 阶段5 P2 24 轮很多小时) → 6h 窗**每循环必亮一次假 🟡** (报告里那句 "所有分带已 8.8h 未推进").
+#   改法: 判 "这一带连续几遍被喂到却**一页都没推进**" —— 自步进 (pass-paced), 循环多长都不影响判级;
+#   小时数降为**附带护栏**: W = max(下限, (N-1)×循环时长), 循环时长从接力日志量 (不猜),
+#   并写进节奏戳给巡检报告显示 (阈值从此可见)。
+C6_STALE_PASSES=${C6_STALE_PASSES:-2}       # 连续 N 遍零页推进 → 判停滞
+C6_STALE_FLOOR_H=${C6_STALE_FLOOR_H:-6}     # 时间护栏 W 下限 (h)
+C6_STALE_CEIL_H=${C6_STALE_CEIL_H:-48}      # 时间护栏 W 上限 (h)
+C6_CYCLE_MIN_H=${C6_CYCLE_MIN_H:-4}         # 循环时长夹逼 (h)
+C6_CYCLE_MAX_H=${C6_CYCLE_MAX_H:-24}
+C6_CYCLE_DEFAULT_H=${C6_CYCLE_DEFAULT_H:-10}   # 日志里量不出循环时的兜底 (h)
+C6_RHYTHM_STAMP=${C6_RHYTHM_STAMP:-/opt/vibedollar/_sub_catalog_c6.rhythm}
+# ⚠️ 连续遍账本落在 **DB 列** sub_catalog_band_state.no_progress_passes (看守写 / ops_check 读):
+#   两处判级因此共用**同一条 SQL 谓词** (见下面 C6_STALE_PRED), 不可能各自漂移。
+C6_STALE_PRED="COALESCE(last_progress_at, '-infinity') < now() - interval '%s hours' AND COALESCE(last_pass_done_at, '-infinity') < now() - interval '%s hours' AND COALESCE(no_progress_passes, 0) >= %s"
 WAIT_C2_MAX_ROUNDS=${WAIT_C2_MAX_ROUNDS:-48}     # 阶段1 预算 (8 小时 @600s/轮)
 # 2026-09-17 (owner: "加" —— P2 切片预算): 阶段4/5 每循环最多跑多少轮。
 #   P2 全目录一轮 = 36,964 sub / 320,212 请求 ≈ 9.5 天; 一口气跑完的话, 阶段1-4
@@ -370,99 +392,210 @@ wait_c2() {
 #   策略(定死): 每次认领 last_progress_at **最旧**的一带(NULL=最旧 → 没碰过的先跑);
 #   **撞 422/没走完不算完成** —— cursor 已持久化, 该带下轮续跑, 不会饿死其它带。
 band_brief() { grep -o '认领 \[[^]]*\]' "$LOG" 2>/dev/null | tail -1; }
-# 还没"喂过"的带数 —— 0 = 本轮轮转完成。
-# 2026-09-18: 判据扩成"last_progress_at **与** last_pass_done_at 都超 6h"。
-#   为何必须两处一起改: catalog_band_complete (写 last_pass_done_at) 在"带已枚举到末端"
-#   时此前**从不被调用** —— 上游返回空 data 被当成请求失败 (见 scripts/sub_catalog.py 同日修复),
-#   于是 last_pass_done_at 恒 NULL; 只看 last_progress_at 会把"已走完、没有新行"的带
-#   **永久算 stale**、每遍白跑 35s。实测 old_predicate=5 / new=5 正是"这个状态从没被写下来过"的证据。
+# ── 循环时长 / 阈值 W / 节奏戳 (2026-09-19; 全是纯函数: 只读日志 → 可单独测) ──────────
+#   循环时长 = 接力日志里相邻两条「阶段2: C6 分带轮转」的间隔 (就是"C6 多久跑一次")。
+#   取**最近 6 个间隔的最大值** —— 最大值才代表"一个完整循环有多长": systemd 中途重启会打出
+#   很短的头, 用最小值会被噪声骗小 (实测 2026-09-18 三连重启间隔 0.2h)。日志里量不出时退回
+#   「接力看守启动」间隔, 再不行用 C6_CYCLE_DEFAULT_H。只读尾部 4 MB, 不整文件扫。
+c6_cycle_ts_list() {
+  tail -c 4000000 "${LOG:-/dev/null}" 2>/dev/null | grep -a "$1" | tail -7 \
+    | sed -n 's/^\[\([0-9-]\{10\} [0-9:]\{8\}\)\].*/\1/p' \
+    | while read -r _t; do date -d "$_t" +%s 2>/dev/null; done
+}
+c6_cycle_min() {
+  local _list _prev="" _iv _max=0 _n=0 _t \
+        _lo=$(( ${C6_CYCLE_MIN_H:-4} * 60 )) _hi=$(( ${C6_CYCLE_MAX_H:-24} * 60 ))
+  _list=$(c6_cycle_ts_list '阶段2: C6 分带轮转')
+  _n=$(printf '%s\n' "$_list" | grep -c .)
+  if [ "${_n:-0}" -lt 2 ]; then _list=$(c6_cycle_ts_list '接力看守启动'); fi
+  for _t in $_list; do
+    if [ -n "$_prev" ]; then
+      _iv=$(( (_t - _prev) / 60 ))
+      [ "$_iv" -gt "$_max" ] && _max=$_iv
+    fi
+    _prev=$_t
+  done
+  if [ "$_max" -le 0 ]; then printf '%s' "$(( ${C6_CYCLE_DEFAULT_H:-10} * 60 ))"; return 0; fi
+  if [ "$_max" -lt "$_lo" ]; then _max=$_lo; fi
+  if [ "$_max" -gt "$_hi" ]; then _max=$_hi; fi
+  printf '%s' "$_max"
+}
+# W (分钟) = max(下限, (N-1)×循环时长), 夹在 [FLOOR, CEIL] h —— 判级的主力是"连续 N 遍", 这是护栏。
+c6_stale_min() {
+  local _n=${C6_STALE_PASSES:-2} _w
+  if [ "$_n" -lt 2 ]; then _n=2; fi
+  _w=$(( (_n - 1) * $(c6_cycle_min) ))
+  if [ "$_w" -lt $(( ${C6_STALE_FLOOR_H:-6} * 60 )) ]; then _w=$(( ${C6_STALE_FLOOR_H:-6} * 60 )); fi
+  if [ "$_w" -gt $(( ${C6_STALE_CEIL_H:-48} * 60 )) ]; then _w=$(( ${C6_STALE_CEIL_H:-48} * 60 )); fi
+  printf '%s' "$_w"
+}
+c6_min_h() { printf '%d.%d' "$(( $1 / 60 ))" "$(( ($1 % 60) * 10 / 60 ))"; }
+c6_stale_hours() { c6_min_h "$(c6_stale_min)"; }
+# 节奏戳: 阈值从此**可见** (巡检报告里会显示"连续 N 遍 / 时间窗 W h / 由循环 X h 推得")。
+c6_rhythm_write() {
+  printf '%s cycle_h=%s n=%s stale_h=%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" \
+    "$(c6_min_h "$(c6_cycle_min)")" "${C6_STALE_PASSES:-2}" "$(c6_stale_hours)" \
+    > "${C6_RHYTHM_STAMP:-/dev/null}" 2>/dev/null || true
+}
+# 共享 stale 谓词 (与 scripts/ops/ops_check.py 的 C6_STALE_PRED 逐字同一条; 静态守卫比对字面量)。
+c6_stale_where() { printf "$C6_STALE_PRED" "$1" "$1" "${C6_STALE_PASSES:-2}"; }
+# 停滞带数 —— **判级与调度解耦**: 判级看这里 (连续 N 遍零页推进 + 两个时间戳都过窗),
+#   调度看 c6_bands_pending (本遍还没试过), 两者不再是同一个窗口 (2026-09-19 修)。
 bands_stale_n() {
-  psql_t "SELECT count(1) FROM sub_catalog_band_state
-          WHERE COALESCE(last_progress_at, '-infinity') < now() - interval '6 hours'
-            AND COALESCE(last_pass_done_at, '-infinity') < now() - interval '6 hours'"
+  psql_t "SELECT count(1) FROM sub_catalog_band_state WHERE $(c6_stale_where "$(c6_stale_hours)")"
+}
+c6_stale_bands() {
+  psql_t "SELECT band FROM sub_catalog_band_state WHERE $(c6_stale_where "$(c6_stale_hours)") ORDER BY min_subs"
+}
+c6_band_total() { psql_t "SELECT count(1) FROM sub_catalog_band_state"; }
+# 连续遍账本: 一列落在 DB (看守写 / ops_check 读 → 同一口径)。列可能不存在 (老表), 幂等补一次;
+#   补不上就**显式降级并打日志** (绝不让"判据悄悄失效" —— 本仓库最忌讳看不见的降级)。
+c6_ensure_ledger() {
+  if [ "$(psql_t "SELECT count(1) FROM information_schema.columns WHERE table_name='sub_catalog_band_state' AND column_name='no_progress_passes'")" = "1" ]; then
+    return 0
+  fi
+  psql_t "ALTER TABLE sub_catalog_band_state ADD COLUMN IF NOT EXISTS no_progress_passes INTEGER DEFAULT 0" >/dev/null
+  if [ "$(psql_t "SELECT count(1) FROM information_schema.columns WHERE table_name='sub_catalog_band_state' AND column_name='no_progress_passes'")" != "1" ]; then
+    log "⚠️ C6 连续遍账本列 no_progress_passes 补不上 — 连续遍判据**降级** (只剩时间护栏); ops_check 会显示 streak_col=false"
+    return 1
+  fi
+  return 0
+}
+# 记一遍的喂到结果: 有推进 (页在推进 / 走到带末端 / 目录长行) → 清零; 否则 +1。
+c6_note_outcome() {
+  psql_t "UPDATE sub_catalog_band_state SET no_progress_passes = CASE WHEN $2 = 1 THEN 0 ELSE COALESCE(no_progress_passes, 0) + 1 END, updated_at = now() WHERE band = '$1'" >/dev/null
 }
 
 # 截断必须可见 (2026-09-15 口径): 把"因预算提前结束"落成 stamp 让巡检读到。
 # 格式**保持原样** (elapsed=/max=/stale_bands=/catalog=) —— ops_check 按字段解析, 不要加字段。
+# ⚠️ stale_bands 的含义 2026-09-19 变了: 旧 = "6h 没推进的带数"(调度口径, 每循环必 >0),
+#   新 = "连续 N 遍零页推进且两时间戳都过窗的带数" (判级口径)。**格式不变**, 语义在注释与守卫里。
 c6_stamp() {
   printf '%s elapsed=%ss max=%ss stale_bands=%s catalog=%s\n' \
     "$(date '+%Y-%m-%d %H:%M:%S')" "$1" "$C6_MAX_SECONDS" \
     "$(bands_stale_n)" "$(catalog_n)" > "$C6_BUDGET_STAMP"
 }
 
-# 本遍"还没喂到"的带, **按最旧优先** (一行一名) —— 供 c6_enumerate 做"一遍内每带最多一片"。
+# 本遍**还没喂到**的带, **按最旧优先** (一行一名)。
+#   2026-09-19 (修): 判据从 "6h 未推进" 改成 "**本遍还没试过**" —— 调度不再看时间窗。
+#   为什么必须改: 循环 8~18h > 6h 窗 → 旧法每循环首带一喂完就把"剩下的带"当成唯一候选, 且
+#   完成条件 (bands_stale_n==0) 会**每循环必亮一次**; 更糟: 若把判级窗 (>1 循环) 直接拿来调度,
+#   带就会"上遍刚喂过 → 本遍不算 stale → 整遍不喂" → 覆盖率掉到 1/3。故两者必须解耦。
 c6_bands_pending() {
-  psql_t "SELECT band FROM sub_catalog_band_state
-          WHERE COALESCE(last_progress_at, '-infinity') < now() - interval '6 hours'
-            AND COALESCE(last_pass_done_at, '-infinity') < now() - interval '6 hours'
-          ORDER BY last_progress_at NULLS FIRST"
+  psql_t "SELECT band FROM sub_catalog_band_state ORDER BY last_progress_at NULLS FIRST, min_subs"
 }
 
 c6_enumerate() {
-  log "阶段2: C6 分带轮转 (补覆盖) —— 目录当前 $(catalog_n) 行, 待轮转带 $(bands_stale_n) 个"
-  local i b before after t0 elapsed rc slice_note band tried
+  local i b before after t0 elapsed rc slice_note band tried pages reached prog reason
+  local zero_n prog_n norows_n out left stale_h npass
+  c6_ensure_ledger    # 连续遍账本列 (幂等补; 补不上会**显式**降级打日志)
+  c6_rhythm_write     # 阈值可见: 节奏戳供巡检报告显示 (连续 N 遍 / 由循环 X h 推得)
+  stale_h=$(c6_stale_hours); npass=${C6_STALE_PASSES:-2}
+  log "阶段2: C6 分带轮转 (补覆盖) —— 目录当前 $(catalog_n) 行, 分带 $(c6_band_total) 个; 判级 = **连续 $npass 遍零页推进** (时间护栏 ${stale_h}h, 由循环时长推得; 当前停滞 $(bands_stale_n) 个)"
   # 硬预算: 单带可能跑很久(blank 带每页都有新行 / 深带被上游拖慢) —— 没有墙钟上限时,
   # 8 带轮完可能把 P1/P2 饿死(阶段1 也吃过这个亏, 见 WAIT_C2_MAX_ROUNDS)。
   t0=$(date +%s)
   tried=" "
-  : > "$C6_LOCKED_STAMP"   # 本遍重记 (只反映最近一遍)
+  zero_n=0; prog_n=0; norows_n=0
+  : > "$C6_LOCKED_STAMP"    # 本遍重记 (只反映最近一遍): 只有"页数==0 且 rc=124"(上游拒绝)才进
+  : > "$C6_NOROWS_STAMP"    # 观察戳 (不告警): 有页无新行 / 零页但非超时
+  out="_c6_slice.$$.out"    # 切片输出**同时落临时文件** —— 页数只能从输出里数出来
   for i in $(seq 1 40); do
-    if [ "$(bands_stale_n)" = "0" ]; then
-      rm -f "$C6_BUDGET_STAMP"   # 正常完成 -> 清掉"上次因预算截断"的标记
-      rm -f "$C6_LOCKED_STAMP"   # 全部喂到 -> 没有"不可达带"要归因
-      log "C6 各带均已推进(6h 内) — 阶段完成 (目录 $(catalog_n) 行)"
-      return 0
-    fi
-    # 2026-09-18 (P0-2, 现场实测发现): **本遍没试过的带优先**。被上游 422 锁死的带
-    # (实测 10k-50k @2017-12-04: 清窗 90s / 7 次 422 / 一页都推不动) 在"最旧 → 仍最旧"
-    # 里会被反复认领 → 整段 600s 空转在一个带上, 其它 7 带永远喂不到。
-    # 于是: 一遍内每带最多试一片; 全试完仍 stale → 落戳收手(可归因), 不空转。
+    # 2026-09-18 (P0-2): 本遍没试过的带优先。被上游拒绝的带在"最旧 → 仍最旧"里会被反复认领
+    #   → 整段空转在一个带上, 其它 7 带永远喂不到。故: 一遍内每带最多试一片。
     band=""
     for b in $(c6_bands_pending); do
       case "$tried" in *" $b "*) continue;; esac
       band="$b"; break
     done
     if [ -z "$band" ]; then
+      # ★本遍每个带都喂过一遍 → 收尾判级。
+      # 2026-09-19 (修): 完成条件不再用 "bands_stale_n == 0" —— 那是**判级**口径 (连续 N 遍),
+      #   每循环必亮一次假 🟡 的根源就是"把判级窗当成完成条件"。调度看的是"本遍试没试过"。
       elapsed=$(( $(date +%s) - t0 ))
+      c6_pass_end "$elapsed" "$zero_n" "$prog_n" "$norows_n"
+      rm -f "$out"
+      return 0
+    fi
+    # 2026-09-18 (P0): **开片前先判预算** —— 否则会开一片注定跑不完的活(旧实测 769s/600s 才收手)。
+    #   ⚠️ 记账 (tried) 必须在预算判断**之后**: 否则收尾日志会把"没跑成的那片"也列进"已试"。
+    elapsed=$(( $(date +%s) - t0 ))
+    if [ $((elapsed + C6_BAND_SECONDS)) -gt "$C6_MAX_SECONDS" ]; then
+      left=""
+      for b in $(c6_bands_pending); do
+        case "$tried" in *" $b "*) continue;; esac
+        left="$left $b"
+      done
       c6_stamp "$elapsed"
-      log "阶段2 一遍已试完全部 stale 带, 仍有 $(bands_stale_n) 个未喂到 (试过: ${tried# }) — 多为上游 422 锁死的带; 留 stamp 收手"
+      log "阶段2 因**时间预算到点提前结束(非完成)**: 剩 ${elapsed}s 放不下 ${C6_BAND_SECONDS}s 一片 (预算 ${C6_MAX_SECONDS}s); 本遍已试: ${tried# }; 未试:${left}; 目录 $(catalog_n) 行"
+      rm -f "$out"
       return 0
     fi
     tried="${tried}${band} "
-    # 2026-09-18 (P0): **开片前先判预算** —— 否则会开一片注定跑不完的活(旧实测 769s/600s 才收手)。
-    elapsed=$(( $(date +%s) - t0 ))
-    if [ $((elapsed + C6_BAND_SECONDS)) -gt "$C6_MAX_SECONDS" ]; then
-      c6_stamp "$elapsed"
-      log "阶段2 因**时间预算到点提前结束(非完成)**: 剩 ${elapsed}s 放不下 ${C6_BAND_SECONDS}s 一片 (预算 ${C6_MAX_SECONDS}s); 仍有 $(bands_stale_n) 个带未喂到 (未试: $(c6_bands_pending | tr "\n" " ")); 目录 $(catalog_n) 行"
-      return 0
-    fi
     before=$(catalog_n)
     # 2026-09-15 (P4-1): page_limit 100→25（"深游标+大页"会被上游当超时返回 422，
     # 旧代码退避耗尽即 break，看着像"翻到底了"）→ 单页小 4 倍，--pages 400→1600。
-    # 2026-09-15 (§5.2 第 2/3 条): 固定 500-5k → **--band auto**(最久未推进的带)。
     # 2026-09-18 (P0): 单片时间片 + **指定带** (不再 auto —— auto 会把 422 锁死的带反复喂上来)
     timeout "$C6_BAND_SECONDS" $PY -u -m scripts.sub_catalog --scan --band "$band" \
-        --pages 1600 --interval 3.0 >> "$LOG" 2>&1
+        --pages 1600 --interval 3.0 > "$out" 2>&1
     rc=$?
+    cat "$out" >> "$LOG"
     after=$(catalog_n)
-    # 2026-09-18 (③): 一片跑满(rc=124) 且**目录一行没动** = 该带卡在上游不可达区间
-    #   (实测 10k-50k@2017-12-04: 90s / 7 次 422 / 零推进)。不改游标, 只留痕供归因。
-    if [ "$rc" = "124" ] && [ "$after" = "$before" ]; then
-      printf '%s band=%s cursor=%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$band" "$after" >> "$C6_LOCKED_STAMP"
+    # ★2026-09-19 (owner 批"修"): 零推进判据 = **页数**, 不再是"catalog 行数不变"。
+    #   页数 = 输出里 "本页 N 入库" 的行数 (sub_catalog 每推进一页就打一条, 且**第一页必打**)。
+    #     · 页数==0 且 rc=124 → 一页都没推 = 真·上游拒绝 → locked, reason=upstream_refused
+    #     · 页数>0 而目录不变 → 页在推进, 只是 upsert 幂等没有新行 → **不写 locked** (只观察)
+    pages=$(grep -c -E '本页 [0-9]+ 入库' "$out" 2>/dev/null || true)
+    [ -z "$pages" ] && pages=0
+    reached=0
+    if grep -q -E '枚举到末尾|视为该带末端' "$out" 2>/dev/null; then reached=1; fi
+    slice_note=""
+    if [ "$rc" = "124" ]; then slice_note=" 时间片到点(${C6_BAND_SECONDS}s)"; fi
+    # "喂到"的正判据 (三选一): 页在推进 / 走到带末端(已写 last_pass_done_at) / 目录长了行。
+    prog=0
+    if [ "$pages" -gt 0 ] || [ "$reached" = "1" ] || [ "$after" != "$before" ]; then prog=1; fi
+    c6_note_outcome "$band" "$prog"   # 连续遍账本: 有推进清零 / 零推进 +1
+    reason=""
+    # ⚠️ **判级 (locked) 与观察 (no_new_rows) 分开** —— 这正是那 6 条假阳性的来源:
+    #   旧写法把 "rc=124 且目录行数不变" 一律记进 locked, 而其中"页在推进、只是没有新行"
+    #   的带**本来就没卡** (prog=1, 只是 upsert 幂等)。观察戳不进 locked, 也不告警。
+    # ⚠️ 先判"走到带末端": 那种片**页数是 0** (空 data 不打 "本页" 行), 却是**已喂到**
+    #   —— sub_catalog 已写 last_pass_done_at (正是"已喂到"的正判据)。既不进 locked,
+    #   也不该进观察戳 (否则每个正常走完的带都会被记成"零页", 又是噪声)。
+    if [ "$reached" = "1" ]; then
+      reason="reached_end"
+    elif [ "$pages" = "0" ]; then
+      zero_n=$((zero_n + 1))
+      if [ "$rc" = "124" ]; then
+        reason="upstream_refused"
+        printf '%s band=%s pages=0 rc=%s reason=upstream_refused\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$band" "$rc" >> "$C6_LOCKED_STAMP"
+      else
+        reason="zero_pages_rc${rc}"
+        printf '%s band=%s pages=0 rc=%s reason=%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$band" "$rc" "$reason" >> "$C6_NOROWS_STAMP"
+      fi
+    elif [ "$after" = "$before" ]; then
+      norows_n=$((norows_n + 1))
+      reason="no_new_rows"
+      printf '%s band=%s pages=%s rows=%s->%s rc=%s reason=no_new_rows\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$band" "$pages" "$before" "$after" "$rc" >> "$C6_NOROWS_STAMP"
     fi
-    if tail -60 "$LOG" | grep -q '枚举到末尾'; then
+    prog_n=$((prog_n + prog))
+    # 日志措辞: 三种情形**必须一眼可分辨** (旧写法一律 "未走完" → 巡检假 🟡 从这儿来)
+    case "$reason" in
+      reached_end)
+        log "C6 轮次 $i 带 [$band] **走到带末端** (已写 last_pass_done_at, last_progress_at 也已刷新) — 已喂到 (目录 $before → $after)" ;;
+      upstream_refused)
+        log "C6 轮次 $i 带 [$band] **零页** (rc=$rc$slice_note) — 一页都没推进 = 上游拒绝 (upstream_refused): 已记 locked (目录 $before → $after)" ;;
+      zero_pages_rc*)
+        log "C6 轮次 $i 带 [$band] **零页**且非时间片 (rc=$rc) — 不记为上游拒绝, 只落观察戳 ($reason; 目录 $before → $after)" ;;
+      no_new_rows)
+        log "C6 轮次 $i 带 [$band] 页在推进但**无新行** (no_new_rows: pages=$pages, rc=$rc$slice_note, 目录 $before → $after) — 已喂到, **不写 locked**" ;;
+      *)
+        log "C6 轮次 $i 带 [$band] 推进中 (pages=$pages, rc=$rc$slice_note, 目录 $before → $after)" ;;
+    esac
+    if [ "$reached" = "1" ]; then
       # 2026-09-12: 一带走完顺手本地重跑标注 (名+简介 → topic_kw/score; 零 API 请求, 幂等)
       $PY -u -m scripts.sub_catalog --reannotate >> "$LOG" 2>&1
       log "C6 一带走完并重跑标注 (目录 $before → $after)"
-    else
-      slice_note=""
-      if [ "$rc" = "124" ]; then slice_note=" 时间片到点(${C6_BAND_SECONDS}s)"; fi
-      log "C6 轮次 $i 带 [$band] 未走完 (rc=$rc$slice_note, 目录 $before → $after) — 10s 后续跑"
-    fi
-    if [ "$(bands_stale_n)" = "0" ]; then
-      rm -f "$C6_BUDGET_STAMP"   # 正常完成 -> 清掉"上次因预算截断"的标记
-      log "C6 各带均已推进(6h 内) — 阶段完成 (目录 $(catalog_n) 行)"
-      return 0
     fi
     # 墙钟上限: 单带可能跑很久(blank 带每页都有新行, 或深带被上游拖慢) ——
     # 没有上限时 8 带轮完可能把 P1/P2 饿死(阶段1 也吃过这个亏, 见 WAIT_C2_MAX_ROUNDS)。
@@ -470,15 +603,41 @@ c6_enumerate() {
     if [ "$elapsed" -ge "$C6_MAX_SECONDS" ]; then
       # 措辞必须与"完成"**区分开**; 并落 stamp 让巡检能读到(否则就是静默截断)。
       c6_stamp "$elapsed"
-      log "阶段2 因**时间预算到点提前结束(非完成)**: ${elapsed}s >= ${C6_MAX_SECONDS}s; 仍有 $(bands_stale_n) 个带未喂到; 目录 $(catalog_n) 行"
+      log "阶段2 因**时间预算到点提前结束(非完成)**: ${elapsed}s >= ${C6_MAX_SECONDS}s; 目录 $(catalog_n) 行"
+      rm -f "$out"
       return 0
     fi
     sleep 10
   done
   # 轮次上限也必须留 stamp —— 否则又是一次静默截断 (2026-09-15 口径)
   c6_stamp "$(( $(date +%s) - t0 ))"
-  log "C6 达到轮次上限 (目录 $(catalog_n) 行) — 各带未确认 6h 内均被喂到, 已留 stamp"
+  log "C6 达到轮次上限 (目录 $(catalog_n) 行) — 已留 stamp"
+  rm -f "$out"
   return 0
+}
+
+# ── 一遍喂完的收尾判级 (2026-09-19) ──────────────────────────────────────────
+#   主力判据 = **连续 N 遍零页推进** (DB 列 no_progress_passes, 看守写/ops_check 读);
+#   时间护栏 = last_progress_at 与 last_pass_done_at **都**过窗 —— 两者由同一条
+#   C6_STALE_PRED 表达 (与 ops_check 逐字同一条, 静态守卫比对字面量)。
+#   满遍但只有"新鲜零页"带 (连续遍数 < N) → **不算停滞**: 清 budget_hit 戳, 只留观察戳。
+c6_pass_end() {
+  local _elapsed="$1" _zero="$2" _prog="$3" _norows="$4" _stale _npass _ref
+  _npass=${C6_STALE_PASSES:-2}
+  _stale=$(bands_stale_n)
+  _ref=$(c6_refused_n)
+  if [ "${_stale:-0}" = "0" ]; then
+    rm -f "$C6_BUDGET_STAMP"   # 正常完成 -> 清掉"上次因预算截断"的标记
+    log "C6 本遍结束 — 各带均已喂到 (页在推进 $_prog 个, 零页 $_zero 个 [其中 upstream_refused $_ref 个], 有页无新行 $_norows 个; 连续 $_npass 遍零页推进 0 个; 目录 $(catalog_n) 行)"
+  else
+    c6_stamp "$_elapsed"
+    log "阶段2 一遍已试完全部带, 仍有 $_stale 个带**连续 $_npass 遍零页推进** — 留 stamp 收手 (页在推进 $_prog 个, 零页 $_zero 个 [其中 upstream_refused $_ref 个], 有页无新行 $_norows 个; 目录 $(catalog_n) 行)"
+  fi
+}
+# 本遍 locked 戳里"真·上游拒绝"的带数 (供收尾日志与巡检文案归因)。
+c6_refused_n() {
+  if [ ! -f "$C6_LOCKED_STAMP" ]; then printf '0'; return 0; fi
+  printf '%s' "$(grep -c 'reason=upstream_refused' "$C6_LOCKED_STAMP" 2>/dev/null || echo 0)"
 }
 
 c2_rerun() {

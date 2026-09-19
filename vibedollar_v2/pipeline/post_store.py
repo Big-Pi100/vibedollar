@@ -295,6 +295,15 @@ def _pg_ensure_schema(c) -> bool:
             last_pass_rows    BIGINT  DEFAULT 0,
             passes            INTEGER DEFAULT 0,
             updated_at        TIMESTAMPTZ DEFAULT now())""", "sub_catalog_band_state")
+    # 2026-09-19 (owner 批"修" C6 两层假阳性): **连续零页推进遍数**。
+    #   为什么加列而不是记文件: 判级 = "连续 N 遍被喂到却零页推进" (自步进, 与循环时长无关),
+    #   而**判级的唯一真源必须能被看守与 ops_check 同时读** —— 落成列, 两处就用**同一条
+    #   SQL 谓词** (C6_STALE_PRED / ops_check.C6_STALE_PRED, 静态守卫比对字面量)。
+    #   语义: 每遍喂完由看守更新 (有推进→0, 零推进→+1); 走到带末端/每页推进也会清零。
+    if not _pg_column_exists(c, "sub_catalog_band_state", "no_progress_passes"):
+        ok &= _pg_try_ddl(c, "ALTER TABLE sub_catalog_band_state ADD COLUMN IF NOT EXISTS "
+                             "no_progress_passes INTEGER DEFAULT 0",
+                          "sub_catalog_band_state.no_progress_passes")
     for _b, _lo, _hi in (("50-100", 50, 100), ("100-500", 100, 500),
                          ("500-5k", 500, 5000), ("5k-10k", 5000, 10000),
                          ("10k-50k", 10000, 50000), ("50k-100k", 50000, 100000),
@@ -1112,7 +1121,8 @@ def catalog_band_rows() -> list[dict]:
         out = []
         for r in c.execute(
                 "SELECT band, min_subs, max_subs, cursor, processed_total, "
-                "last_progress_at, last_pass_done_at, last_pass_rows, passes "
+                "last_progress_at, last_pass_done_at, last_pass_rows, passes, "
+                "COALESCE(no_progress_passes, 0) "
                 "FROM sub_catalog_band_state ORDER BY min_subs"):
             out.append({
                 "band": r[0], "min_subs": r[1], "max_subs": r[2],
@@ -1120,6 +1130,7 @@ def catalog_band_rows() -> list[dict]:
                 "last_progress_at": str(r[5]) if r[5] else "",
                 "last_pass_done_at": str(r[6]) if r[6] else "",
                 "last_pass_rows": int(r[7] or 0), "passes": int(r[8] or 0),
+                "no_progress_passes": int(r[9] or 0),
             })
         return out
     finally:
@@ -1159,12 +1170,17 @@ def catalog_band_get(band: str) -> dict | None:
 
 
 def catalog_band_progress(band: str, cursor: int, rows: int) -> None:
-    """记一带的**推进**（每拉完一页调用）—— 推进即刷新 last_progress_at（告警判据）。"""
+    """记一带的**推进**（每拉完一页调用）—— 推进即刷新 last_progress_at（告警判据）。
+
+    2026-09-19: 顺手把**连续零页推进遍数**清零 —— "页在推进"是最强的"喂到"正判据,
+    与看守每遍写的 CASE 同向 (双保险; 见 init_tables 里那列的注释)。
+    """
     c = _conn()
     try:
         c.execute("UPDATE sub_catalog_band_state SET cursor=?, "
                   "processed_total=COALESCE(processed_total,0)+?, "
-                  "last_progress_at=now(), updated_at=now() WHERE band=?",
+                  "last_progress_at=now(), no_progress_passes=0, updated_at=now() "
+                  "WHERE band=?",
                   (int(cursor), int(rows), band))
         c.commit()
     finally:
@@ -1175,12 +1191,16 @@ def catalog_band_complete(band: str, rows_this_pass: int) -> None:
     """一带**真的走到末端**：重置游标（下轮从头再走一遍以捕获门槛变化）+ 记完成轮次。
 
     注意：这里写的是 `last_pass_done_at`（供人看），**不是**告警判据。
+    2026-09-19 (owner 批"修"): 但它同时是"**已喂到**"的正判据之一 —— 判 stale 时
+    `last_progress_at` **与** `last_pass_done_at` **都**过窗才算数 (见看守 C6_STALE_PRED),
+    所以走到带末端必须把 `no_progress_passes` 清零, 否则"走完却没新行"的带会被算成零推进。
     """
     c = _conn()
     try:
         c.execute("UPDATE sub_catalog_band_state SET cursor=0, "
                   "last_pass_done_at=now(), last_pass_rows=?, "
-                  "passes=COALESCE(passes,0)+1, last_progress_at=now(), updated_at=now() "
+                  "passes=COALESCE(passes,0)+1, last_progress_at=now(), "
+                  "no_progress_passes=0, updated_at=now() "
                   "WHERE band=?", (int(rows_this_pass), band))
         c.commit()
     finally:

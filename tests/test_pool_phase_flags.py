@@ -296,11 +296,15 @@ check("U14c ★逆测: 33%% → 🟡 且文案指向'新写入也在丢时间'(�
       _cz(330, 1000)[0] == "🟡" and "upsert" in _cz(330, 1000)[1])
 check("U14d 无数据 (0 行) → 不误报 (表空由别的判据管)", _cz(0, 0)[0] == "")
 
-check("U15 ★两种收尾必须**区分开**: 预算到点 vs 一遍试完全部 stale 带(422 锁死)",
-      "时间预算" in _csl(3, "budget", 1.0)[1] and "422" in _csl(3, "all_tried", 1.0)[1]
+check("U15 ★两种收尾必须**区分开**: 预算到点 vs 一遍喂完全部带(有带零页推进)",
+      "时间预算" in _csl(3, "budget", 1.0)[1]
+      and "一遍已试完全部带" in _csl(3, "all_tried", 1.0)[1]
       and _csl(3, "budget", 1.0)[1] != _csl(3, "all_tried", 1.0)[1])
-check("U15b ★逆测: all_tried 文案**不许**说成预算不够 (那正是要修的误报)",
-      "422" in _csl(2, "all_tried", 1.0)[1]
+check("U15b ★逆测: all_tried 文案**不许**再把零推进断言成 '上游 422 锁死'"
+      " (owner 2026-09-19 批修 —— 实测那种带 4/6 其实页在推进); 只有 refused_n>0 才能这么说",
+      "422" not in _csl(2, "all_tried", 1.0)[1]
+      and "被上游拒绝 (upstream_refused" not in _csl(2, "all_tried", 1.0)[1]
+      and "被上游拒绝 (upstream_refused" in _csl(2, "all_tried", 1.0, 2)[1]
       and "时间预算到点" not in _csl(2, "all_tried", 1.0)[1])
 check("U15c stale_bands=0 → 不报; 戳龄 >= 24h → 不报 (陈旧戳不刷屏)",
       _csl(0, "budget", 1.0)[0] == "" and _csl(3, "all_tried", 25.0)[0] == "")
@@ -308,9 +312,11 @@ check("U15d 日志里找不到归因 → 仍 🟡 但**明说**找不到 (不瞎
       _csl(3, "", 1.0)[0] == "🟡" and "归因" in _csl(3, "", 1.0)[1]
       and "时间预算" not in _csl(3, "", 1.0)[1])
 check("U15e c6_end_reason 取**最后一条**收尾行 (日志是追加的)",
-      _cer("一遍已试完全部 stale 带 … 时间预算到点提前结束") == "budget"
-      and _cer("时间预算到点提前结束 … 一遍已试完全部 stale 带") == "all_tried")
-check("U15f 阶段2 正常完成 → done (调用方不据此告警)", _cer("各带均已推进(6h 内) — 阶段完成") == "done")
+      _cer("一遍已试完全部带 … 时间预算到点提前结束") == "budget"
+      and _cer("时间预算到点提前结束 … 一遍已试完全部带") == "all_tried")
+check("U15f 阶段2 正常完成 → done (调用方不据此告警); 措辞 2026-09-19 随判据改过",
+      _cer("C6 本遍结束 — 各带均已喂到 (页在推进 8 个)") == "done"
+      and _cer("一遍已试完全部 stale 带") == "")
 
 _n2 = _cnr([(1000, 100000), (1000 + 4 * 3600, 86000)])
 check("U16 ★净速率 = 基线窗口内最早↔最晚的待补差 ÷ 实际耗时 (14,000/4h = 3,500/h): %s" % (_n2,),
@@ -367,12 +373,15 @@ check("C6-4 截断仍**可见**: stamp 格式与 ops_check 解析口径不变 (e
       and SRC.count('c6_stamp "') >= 3)
 check("C6-5 时间片到点记 rc=124 + 该带下轮续跑 (不 break 整个阶段)",
       'if [ "$rc" = "124" ]' in SRC and "slice_note" in SRC)
-check("C6-6 ★一遍内每带最多试一片 (422 锁死的带不能独吞 600s) —— pending 列表 + 试过记账 + 归因收手",
+check("C6-6 ★一遍内每带最多试一片 (被上游拒绝的带不能独吞 600s) —— pending 列表 + 试过记账 + 收手归因",
       "c6_bands_pending() {" in SRC and 'tried=" "' in SRC and 'case "$tried" in' in SRC
-      and "一遍已试完全部 stale 带" in SRC)
+      and "一遍已试完全部带" in SRC)
 
-_ci = SRC.index("c6_stamp() {")
+# 2026-09-19: 片段起点往前挪到"阈值/节奏戳"注释头 —— 循环时长/W/连续遍那批**纯函数**也在
+# 里面 (c6_cycle_min / c6_stale_min / c6_stale_where), 动态真跑才盖得住整条判据。
+_ci = SRC.index("# ── 循环时长 / 阈值 W / 节奏戳")
 _c6fn = SRC[_ci:SRC.index("c2_rerun() {", _ci)]
+_PRED_LINE = [ln for ln in SRC.splitlines() if ln.startswith("C6_STALE_PRED=")][0]
 
 
 def _c6_case(budget, slice_s, stale0, fake_body, pre_stamp=False, bands=None):
@@ -395,16 +404,25 @@ def _c6_case(budget, slice_s, stale0, fake_body, pre_stamp=False, bands=None):
             "#!/bin/bash",
             "C6_MAX_SECONDS=%s" % budget,
             "C6_BAND_SECONDS=%s" % slice_s,
+            "C6_STALE_PASSES=2",
             'C6_BUDGET_STAMP="stamp.txt"',
+            'C6_LOCKED_STAMP="locked.txt"',
+            'C6_NOROWS_STAMP="norows.txt"',
+            'C6_RHYTHM_STAMP="rhythm.txt"',
+            _PRED_LINE,          # 共享谓词 (与 ops_check 逐字同一条)
             'LOG="log.txt"',
             'STALE="stale.txt"',
             'PY="bash fakepy"',   # $PY -u -m ... → bash fakepy -u -m ...
             'log() { echo "$*" >> "$LOG"; }',
+            'sleep() { :; }      # 片间 10s 不真等 (2026-09-19: 完成条件已不看 stale)',
+            'psql_t() { echo 1; }',
             'catalog_n() { echo 100; }',
-            'bands_stale_n() { cat "$STALE"; }',
             'band_brief() { echo "认领 [0-5000]"; }',
             _c6fn,
-            # stub 必须在 _c6fn **之后** —— 片段里定义了真的 c6_bands_pending(走 psql_t)
+            # stub 必须在 _c6fn **之后** —— 片段里定义了真的同名函数 (走 psql_t)
+            'bands_stale_n() { cat "$STALE"; }',
+            'c6_note_outcome() { :; }',
+            'c6_ensure_ledger() { return 0; }',
             'c6_bands_pending() { cat bands.txt; }',
             "c6_enumerate",
             'echo "STALE=$(cat "$STALE")"',
@@ -433,10 +451,13 @@ def _c6_case(budget, slice_s, stale0, fake_body, pre_stamp=False, bands=None):
 # 假 python 用**字面**相对名 (它是不继承未 export 变量的子进程 —— 用 $STALE 会写不进去)
 _dec1 = 'n=$(cat stale.txt); echo $((n > 1 ? n - 1 : 0)) > stale.txt; exit 0'
 _done = 'echo "枚举到末尾"; echo 0 > stale.txt; exit 0'
-_slow = 'n=$(cat stale.txt); echo $((n > 1 ? n - 1 : 0)) > stale.txt; exec sleep 30'
-_nop = 'exit 0'   # 零推进: 模拟"被上游 422 锁死"(实测 10k-50k @2017-12-04 一页都推不动)
+# 2026-09-19: 片间 sleep 已被 stub 掉, 所以"预算真被耗尽"要用**真睡**的假片才造得出来。
+_slowish = '/bin/sleep 1; echo "  页 1: 本页 3 入库 — 累计 3"; exit 0'   # 1s < 片 2s → rc=0
+# 慢带被片砍掉: 不改 stale (真实判据下被砍的带**不会**因此变不 stale) —— 模拟 422 零页。
+_slow = 'exec /bin/sleep 30'
+_nop = 'exit 0'   # 零页且 rc=0: 实测 10k-50k (before=1970 被上游 400) / 初始游标 0 的带
 _cs = {"D0": _c6_case(3, 60, 8, _dec1),
-       "D1": _c6_case(25, 5, 8, _dec1),
+       "D1": _c6_case(10, 4, 8, _slowish),   # 片 4s ≫ 假片 1s → 不会被 timeout 砍(消抖)
        "D2": _c6_case(600, 60, 8, _done, pre_stamp=True),
        "D3": _c6_case(40, 3, 8, _slow),
        "D4": _c6_case(600, 5, 3, _nop, bands=["b1", "b2", "b3"])}
@@ -450,19 +471,22 @@ else:
           % (_v["D0"], _trunc in _lg["D0"]),
           _v["D0"].get("STAMP") == "yes" and _v["D0"].get("STALE") == "8"
           and _trunc in _lg["D0"])
-    check("C6-D1 ★真截断: 预算 25s / 片 5s → stamp 可见 **且已有推进** (得 %s)" % (_v["D1"],),
-          _v["D1"].get("STAMP") == "yes" and int(_v["D1"].get("STALE", "99")) < 8
-          and _trunc in _lg["D1"])
-    check("C6-D2 ★完成即清 stamp (8 带全喂到 → 阶段完成) (得 %s)" % (_v["D2"],),
-          _v["D2"].get("STAMP") == "no" and "各带均已推进(6h 内) — 阶段完成" in _lg["D2"])
+    check("C6-D1 ★真截断: 预算 10s / 片 4s(假片真睡 1s) → stamp 可见 + 已试过的带点名 + "
+          "有页推进的片按'推进中'记(不进观察戳) (得 %s)" % (_v["D1"],),
+          _v["D1"].get("STAMP") == "yes" and _trunc in _lg["D1"]
+          and "本遍已试:" in _lg["D1"] and "upstream_refused" not in _lg["D1"]
+          and "no_new_rows: pages=1" in _lg["D1"])
+    check("C6-D2 ★本遍全部带喂到即清 stamp (完成条件已与'stale==0'解耦) (得 %s)" % (_v["D2"],),
+          _v["D2"].get("STAMP") == "no" and "C6 本遍结束" in _lg["D2"]
+          and "走到带末端" in _lg["D2"])
     check("C6-D4 ★逆测: 每个带都零推进(模拟 422 锁死) → 一遍内各试一片后**收手**, 不空转、留戳可归因 (得 %s)"
           % (_v["D4"],),
           _v["D4"].get("STAMP") == "yes" and _v["D4"].get("STALE") == "3"
           and all(("带 [%s]" % _b) in _lg["D4"] for _b in ("b1", "b2", "b3")))
-    check("C6-D3 ★逆测: 慢带(30s)被 3s 片砍掉 → rc=124 记日志、循环**不吞预算**、每片仍有推进 (得 %s, rc124×%d)"
+    check("C6-D3 ★逆测: 慢带被 3s 片砍掉 → 每片 rc=124 + 归因 upstream_refused(页数=0), 该带下轮续跑 (得 %s, rc124×%d)"
           % (_v["D3"], _lg["D3"].count("rc=124 时间片到点(3s)")),
           _lg["D3"].count("rc=124 时间片到点(3s)") >= 2
-          and _v["D3"].get("STAMP") == "yes" and int(_v["D3"].get("STALE", "99")) < 8)
+          and _v["D3"].get("STAMP") == "yes" and "upstream_refused" in _lg["D3"])
     import shutil as _sh
     for _k in _cs:
         _sh.rmtree(_cs[_k][3], ignore_errors=True)

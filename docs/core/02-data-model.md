@@ -64,7 +64,7 @@
 列：`band, min_subs, max_subs, cursor, processed_total, last_progress_at, last_pass_done_at, last_pass_rows, passes, updated_at`；**8 个带**已 seed。
 
 - **每翻一页写一次** `cursor`；整带走完写 `last_pass_done_at`。
-- **切带依据是"最旧"**：`bands_stale_n()` 按 `last_progress_at` 找最久没动的带。
+- **切带依据是"本遍还没喂过"**（按 `last_progress_at` 最旧优先认领）；2026-09-19 起**调度与判级解耦** —— 判级 = "连续 N 遍零页推进"（列 `no_progress_passes`），不再是同一条 6h 窗（那会让判级每循环必亮一次假 🟡）。
 - ⚠️ 这里取代了旧的 `_sub_catalog_c6.cursor` 时间戳语义 —— **别再按老文件的 mtime 判活**（本会话踩过，见 06/08）。
 
 ### 3.4 `lead_pool`（候选池）

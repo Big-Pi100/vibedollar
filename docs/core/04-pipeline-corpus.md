@@ -75,7 +75,7 @@ plan_left_all() { ... WHERE COALESCE(fetched,0)=0 AND ${C2_ACTIONABLE}; }       
 
 - **每翻一页写一次** `cursor`（所以"有没有在动"看 `last_progress_at`）；
 - 整带走完写 `last_pass_done_at` / `passes`；
-- **切带依据 = "最久没动"**（`bands_stale_n()` 按 `last_progress_at` 排序）；
+- **切带依据 = "本遍还没喂过"**（按 `last_progress_at` 最旧优先认领）；2026-09-19 起**调度与判级解耦**（见下面那条 09-19 修正）。
 - 相关开关：`scripts/sub_catalog.py --band auto|<name>`、`--band-list`。
 
 **实测效果（本会话）**：跑了 5 个带（`50-100` `100-500` `5k-10k` `10k-50k`），
@@ -118,6 +118,12 @@ plan_left_all() { ... WHERE COALESCE(fetched,0)=0 AND ${C2_ACTIONABLE}; }       
   修法（缺一不可）：① `scripts/sub_catalog.py` —— 应答可解析但 `data` 空且无 `error` → 判完成（日志「视为该带末端」）；② `_tools/pool_phase_supervisor.sh` —— stale 判据改成 `last_progress_at` **与** `last_pass_done_at` **都**超 6h。
   **实测**（2026-09-18 10:47，停接力切片后立即恢复）：`1M+` **1s**、`100k-1M` 2s、`50k-100k` 1s 全 rc=0（此前每个白跑 35s），三者 `last_pass_done_at` 均落值，**stale 5 → 2**。余下 2 个是真·上游不可达带，由 `_sub_catalog_c6.locked` 点名归因。守卫 `tests/test_c6_locked_band.py` C6-7..C6-11。
 
+- **2026-09-19 C6 判据的**两层假阳性**（owner 批"修"，已现场实测）**：巡检那条「C6 在跑但所有分带已 8.8h 未推进 — 卡死」是假警报，两层原因各修一处：
+  ① **判据错**：旧写法「`rc=124` 且 `catalog` 行数不变」→ 把「页在推进、只是 upsert 幂等没有新行」当成卡死（02:28–02:35 那遍 8 带里 6 个被记进 `_sub_catalog_c6.locked`，其中 **4 个 `last_progress_at` 明明被刷新了**）。现按输出里「本页 N 入库」的**页数**判：`页数==0 且 rc=124` → 真·上游拒绝（`reason=upstream_refused`，**才**进 locked）；`页数>0 而目录不变` → 只落观察戳 `_sub_catalog_c6.no_new_rows`（`reason=no_new_rows`，不告警，且算"已喂到"）。
+  ② **阈值错**：旧窗固定 6h，而接力**每循环只跑一次阶段2**（循环 8~18h）→ 6h/3h/24h 那些固定窗每循环必亮一次。现判级 = **连续 N 遍（默认 2）零页推进**（列 `sub_catalog_band_state.no_progress_passes`，看守每遍写 / 巡检读 → 两处共用**同一条 SQL 谓词**，静态守卫比对字面量），小时窗降为**护栏** W = max(6h, (N−1)×循环时长)；循环时长从接力日志量、写进 `_sub_catalog_c6.rhythm` 并**显示在巡检报告里**；"整条腿停摆"另用 max(2×循环, 24h)。
+  ③ 顺手修掉巡检侧 `pgrep -f 'scripts.sub_catalog --scan'` 的**自匹配**（它匹配到自己那条 `sh -c` → "C6 在跑" 恒真）。
+  守卫 `tests/test_c6_locked_band.py`（40 项：A 静态判据 / B 动态真跑 + 双向逆测 / C 阈值与连续遍边界 / D 两处口径漂移）。
+
 - 阶段 1 到点即继续（不等满），把"在用待补"数量记进日志再往下走。
 - C2 仍在跑时，P1/P2 带 `--allow-concurrent`（**owner 已定"不加跨进程令牌桶"**，靠各自 429 退避）。
 
@@ -131,7 +137,7 @@ plan_left_all() { ... WHERE COALESCE(fetched,0)=0 AND ${C2_ACTIONABLE}; }       
 
 | 出路 | 可达性 | 实测 |
 |---|---|---|
-| ① 正常完成 `bands_stale_n() == 0` | **可达** | ✅ **2026-09-15 21:17:28 触发** |
+| ① 正常完成 = **本遍每个带都喂过一遍**（2026-09-19 起**不再**用 `bands_stale_n()==0` 当完成条件 —— 那是判级口径，每循环必亮假 🟡） | **可达** | ✅ 2026-09-15 21:17:28（旧口径生效时）；09-19 起走"本遍已试完全部带" |
 | ② 墙钟预算 `C6_MAX_SECONDS` 到点 | 会被重启清零 | ✅ **2026-09-16 起已 2 次**：06:02:43（`elapsed=15196s max=14400s`）、13:49:29（`elapsed=859s max=600s`，stale_bands=3） |
 
 **当晚实测（同一次运行、全程未重启）**：
