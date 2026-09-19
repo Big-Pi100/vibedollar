@@ -67,7 +67,7 @@ vibe_list_subs()                                # 看订阅状态与待领取候
    ↓
 vibe_leads(subscription_id, limit)              # 领取候选 —— 此时计费（见 §四）
    ↓ 你的 agent 用自己的 LLM 评分
-vibe_submit_score(scores=[{id, verdict, reason}])  # 评分免费；relevant → 交付列表
+vibe_submit_score(scores=[{id, verdict, reason}, ...])  # 一次传 N 条(<=100) = 1 次调用; 评分免费；relevant → 交付列表
    ↓
 vibe_get_delivered(lead_id)                     # 取相关线索完整正文 → 触达
 ```
@@ -120,7 +120,7 @@ vibe_get_delivered(lead_id)                     # 取相关线索完整正文 �
 | `vibe_set_currency` | `currency`（`usd` \| `cny` \| 空=自动） | 选**结算币种**：决定超量从哪个钱包扣（美元钱包 $5/$3.5 每千条 · 人民币钱包 ¥25/¥18 每千条） | 免费 |
 | `vibe_subscribe` | `product, enable_competitor_kw=True, track_type="outreach"` | 创建订阅并开始持续监控。`enable_competitor_kw=false` 只收直接需求线索，排除竞品对比帖 | 免费 |
 | `vibe_leads` | `subscription_id, limit=20` | **领取候选**（含系统参考分、来源类型、`billing` 记账块）。单次上限 = 档位上限（Free 20 / Starter 30 / Pro 50） | **按领取条目计费** |
-| `vibe_submit_score` | `scores=[{id, verdict, reason, score}]` | **评分回传**：`relevant` → 交付列表；`irrelevant` → 回收池并回灌优化。评分不影响计费 | **免费** |
+| `vibe_submit_score` | `scores=[{id, verdict, reason, score}, …]`（**一次最多 100 条**；`id` 权威名，`lead_id` 兼容别名） | **评分回传**：`relevant` → 交付列表；`irrelevant` → 回收池并回灌优化。评分不影响计费。**批量契约**：一次调用 = 1 个 pipeline token（与条数无关）；超 100 条返回 `code=batch_too_large`（**整单拒绝**，不部分落库）；单条非法只进 `errors`（带 `index`/`code`），不影响其余条目 | **免费** |
 | `vibe_score_discuss` | `limit=10, respond_id=0, response=""` | 评分分歧对齐：查看/回应你与系统参考分不一致的候选 | 免费 |
 | `vibe_list_subs` | — | 订阅列表 + 候选积累状态 | 免费 |
 | `vibe_unsubscribe` | `subscription_id` | 取消产品订阅（已积累线索保留） | 免费 |
@@ -187,7 +187,7 @@ vibe_get_delivered(lead_id)                     # 取相关线索完整正文 �
 | **Pro** | **$79/mo**（中国微信 ¥399） | **30,000 条/月** | 3,000 条/日 | **$3.50 / 千条**（美元钱包）· **¥18 / 千条**（人民币钱包） | 读 **480** · 管道 **40** · 写 **20** req/min |
 | **Wallet Top-up** | $1–$200（¥1–¥1000，任意次） | — | — | 用于支付超出月额度的领取；充 $1 = $1（USD 钱包）/ 充 ¥1 = ¥1（CNY 钱包），超量从**结算币种**钱包扣 | — |
 
-- **限流按成本分三桶（2026-09-11，owner 定调）**：`read` = 纯 SQL 读（balance / delivered / keywords / subs / sub_health / sub_catalog / **sub_search** / supply_status…，毫秒级、不触外部）→ 宽松; `pipeline` = 计费管道（`vibe_leads` / `vibe_submit_score` / `vibe_recover_lead`）→ 中等; `write` = 其余写（subscribe / keyword_* / sd_update / mark_leads / sub_list_update…）→ 保守。**三桶各自独立计数**，读不会挤占管道，反之亦然。
+- **限流按成本分三桶（2026-09-11，owner 定调）**：`read` = 纯 SQL 读（balance / delivered / keywords / subs / sub_health / sub_catalog / **sub_search** / supply_status…，毫秒级、不触外部）→ 宽松; `pipeline` = 计费管道（`vibe_leads` / `vibe_submit_score` / `vibe_recover_lead`）→ 中等; `write` = 其余写（subscribe / keyword_* / sd_update / mark_leads / sub_list_update…）→ 保守。**三桶各自独立计数**，读不会挤占管道，反之亦然。**桶按「调用」计数，不按条目数**：`vibe_submit_score` 一次传 N 条（≤100）**只吃 1 个** pipeline token —— 「领 20 条 + 一次评 20 条」= **2 次** pipeline 调用（旧口径的"1 + 20 = 21 次"只在**逐条调用**时成立）。
 - 为什么改：旧版是"一个 5/10/20 的额度管住所有调用"，结果 agent 的感知轮（5 读）和 app 打开订阅（5-7 读）会被自己的读操作顶满（实测：客户端要自我限流 60s，页面看起来卡死）。
 
 - 人民币（微信）价格为**定档价**：Starter ¥99 / Pro ¥399，不随汇率浮动（2026-09-10 起）。

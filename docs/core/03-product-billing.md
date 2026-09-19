@@ -487,8 +487,10 @@ PYTHONIOENCODING=utf-8 venv/bin/python -m scripts.release_unjudged_leads --hours
 - **write 桶 2026-09-2x owner 拍板「一律 ×3」**（原 5/10/20）。理由：写是"配置态"，
   5/min 会在"加 6 个词"这种**正常操作**上直接失败（batch 只是绕过，不是消除）。
   真源 = `_RATE_LIMIT`；本表与代码常量由 `tests/test_rate_limit_caller_semantics_guards.py`
-  守卫断言（只改一边会红）。**read / pipeline 桶刻意不动** —— pipeline 的瓶颈是设计问题
-  （领一批 20 条却只能评约 9 条/分钟，见 §11.8-5），不是"额度太小"，要不要 ×3 等 owner 单独拍。
+  守卫断言（只改一边会红）。**read / pipeline 桶额度刻意不动** —— pipeline 的"9 条/分钟"
+  不是"额度太小"，而是**客户端逐条调用**造成的：`vibe_submit_score` 一次收 N 条、
+  **一次调用 = 1 个 pipeline token**，桶额度从来不是瓶颈（2026-09-2x owner 选 §11.8-5 (b)，
+  见 §11.7-② / §11.8-5）。
 
 - 档位取自 `api_keys.tier`，**60s 缓存**（`_RATE_TIER_CACHE`）→ 升级后最多 1 分钟生效；查不到/异常一律按 `free`。
 - 额度是**账号级**（按 api_key），不是订阅级、也不是 IP 级（无鉴权接口才按 email/IP，见 §11.6）。
@@ -609,6 +611,14 @@ web → `ToolResult(is_error=False, content=同 JSON, structured_content=body)`*
    2026-09-19 刚把 `list` 从 write 挪到 read —— 原先 app「词表 / Sub」tab 每次渲染都吃一个 free 写额度，
    与用户"加词 / 停词"抢同一份额度（2026-09-2x ×3 前是 5/60s，现 15/60s），实测 Sub 表曾因 429 只剩 `Loading…`。
 2. **`vibe_keyword_add_batch` 仍在 write 桶**（它确实写库），但它是**一次调用补一批** —— 这是避开 free 写桶的正确姿势（见 §11.7-①）。
+3. **`vibe_submit_score` 的批量入参 = 一次调用 1 个 token（2026-09-2x 明确）**：
+   它的签名**从 v3.1 起**就是 `scores: list[dict]`，一次可传 N 条（**上限 100**；
+   `id` 是权威字段名，`lead_id` 是**兼容别名**），
+   而 pipeline 桶**按调用**计数 —— 所以「领 20 条 + 一次评 20 条」= **2 次** pipeline 调用
+   （"1 + 20 = 21 次"只在**逐条调用**时成立）。超限返回结构化 `code="batch_too_large"`
+   （`max_batch` / `got` / `suggested_calls` / `partial:false`），**整单拒绝**
+   （在开库之前 return，不存在部分落库）；单条非法只进 `errors`（带 `index` + `code`），
+   不影响其余条目。真源 = `pipeline/score_batch.py`，守卫 = `tests/test_submit_score_batch_guards.py`。
 
 ### 11.6 无鉴权接口限流（与账号桶**无关**的独立计数）
 
@@ -629,14 +639,29 @@ web → `ToolResult(is_error=False, content=同 JSON, structured_content=body)`*
   万一撞到，用户看到的是**可解析的 JSON 错误体**（不再是一句不可读的报错），按 `retry_after_s` 退避即可自愈。
 - **是否可自愈**：**是** —— 错误体自带 `retry_after_s` 与"改用 batch"的 `hint`，且 read/pipeline 桶不受影响。
 
-#### ② agent 循环里快速批量调用（领取 / 评分）
+#### ② agent 循环里批量调用（领取 / 评分）—— 2026-09-2x 改判：**推荐路径不撞**
 
-- 领取走 `pipeline` 桶（free 10 / starter 20 / pro 40 每分钟）。典型 loop = 1 次 `vibe_leads` + N 次 `vibe_submit_score`，
-  **评分也在 pipeline 桶** → free 档一分钟只能完成约 **9 条**评分（10 减去 1 次领取）。
-- **撞了会怎样**：第 11 次调用被拒，返回结构化错误体（`bucket:"pipeline"`, `retry_after_s`）。
-  一个"每批 20 条、领完立刻逐条评分"的 free 档 agent，**每批至少被拒一次**（20 + 1 = 21 > 10）。
-- **是否可自愈**：**是**（按 `retry_after_s` 退避），但**体验上确实会看到间歇性 429** ——
-  这是 free 档 10/min 的固有代价，对外应写清"free 档评分速率约 9 条/分钟"。
+- 领取走 `pipeline` 桶（free 10 / starter 20 / pro 40 每分钟）。桶**按调用**计数，
+  所以吞吐取决于**客户端怎么调**，不取决于桶多大：
+  - **推荐路径**（`vibe_leads(limit=N)` 一次领 + **一次** `vibe_submit_score(scores=[N 条])`）
+    = **2 次** pipeline 调用 → free 档 10/min 一次能跑 **5 轮（100 条）**，**不撞**。
+    对外口径：**free 档批量评分 ≈ 100 条/分钟**（5 轮 × 20 条）。
+  - **逐条调用**（每次只传 1 条）= 1 + N 次调用 → 20 条要 21 次 → **每批必被拒至少一次**，
+    有效吞吐 ≈ **9 条/分钟**。**这是旧口径描述的形态** —— 现在标注为"**逐条调用才会发生**"。
+- **单次上限 100 条**（`pipeline/score_batch.py::MAX_SCORES_PER_CALL_DEFAULT`，env
+  `VIBE_MAX_SCORES_PER_CALL` 可覆盖）：与"待评分"清单上限（`WEB_PENDING_CAP = 100`）对齐
+  —— 一次调用能把一整捆清完；且 ≥ 任何档位单次领取上限（free 20 / starter 30 / pro 50）
+  → "领一批 → 一次回传"**永不触顶**。
+- **超限会怎样**：**整单拒绝**（在开库/写库之前 return，**一条都不写**），返回结构化
+  `{"ok":false,"code":"batch_too_large","max_batch":100,"got":137,"suggested_calls":2,
+    "partial":false,"bucket":"pipeline","bucket_note":…,"hint":…}`
+  —— 注意这次调用**仍然**吃掉 1 个 pipeline token（限流在进工具时就已计数）。
+- **单条非法会怎样**：只让**那一条**进 `errors`（带 `index` 0 基位置 + `code` + `err`），
+  其余条目**照常落库** —— 部分成功是**逐条**粒度。`code` 值域：`bad_item` / `bad_id` /
+  `bad_verdict` / `not_yours` / `not_claimed` / `already_scored` / `expired` /
+  `closed` / `internal`。客户端按 `index`/`id` 挑出坏条目单独重发，**不要**因为
+  `errors` 非空就当整批失败。
+- **是否可自愈**：**是** —— 走推荐路径基本不会撞；万一撞了，错误体自带 `retry_after_s`。
 
 #### ③ app 端交互（点 tab 重拉 / 加词删词 / Sub 清单读取）
 
@@ -675,15 +700,29 @@ web → `ToolResult(is_error=False, content=同 JSON, structured_content=body)`*
 4. **app 是否该在接近上限时提示？** —— **闸门侧已先做了**（`unjudged_level ∈ {ok,warn,blocked}` + `unjudged_remaining`，见 §6.3）；
    限流侧目前**只有事后 429、没有事前提示**。**建议**：客户端按桶预留余量（free 写操作连做 4 次就该警觉），
    或服务端在**成功**响应里也回带本桶 `used`。判伪：当前任一成功响应里**没有** `rate_limit_used` 之类的字段 —— 加上即可见。
-5. **free 档 pipeline 桶（10/min）与"领一批 20 条"不匹配** —— **现存瓶颈（本轮 write ×3 刻意未动它）**：
-   一个"领 20 条、领完逐条评分"的 free 档 agent 每轮要 1 + 20 = 21 次 pipeline 调用，
-   而窗口只给 10 → **每批必被拒至少一次**，有效评分吞吐 ≈ **9 条/分钟**（10 减去 1 次领取）。
-   建议二选一，**等 owner 拍**：
-   - **(a) pipeline 桶一并 ×3**（free 10→30/60s）—— 改动最小、与 write 口径一致；代价是"计费管道"也放宽 3 倍，
-     需确认成本/滥用可接受。
-   - **(b) 给 `vibe_submit_score` 加批量入参**（一次调用回传 N 条评分）—— 从根上消掉"1 条 1 次调用"，
-     对三档都受益，且**不动任何桶额度**。推荐 (b)，(a) 作为便宜的临时缓解。
-   判伪：free 档领 20 条后连续评分，第 11 次（含领取）被拒；若支持批量评分，一次调用即可回传 20 条。
+5. **free 档 pipeline 桶与"领一批 20 条"不匹配** —— **已解（2026-09-2x owner 选 (b)）**。
+   原文（保留作对照）："一个'领 20 条、领完逐条评分'的 free 档 agent 每轮要 1 + 20 = 21 次
+   pipeline 调用，窗口只给 10 → 每批必被拒至少一次，有效评分吞吐 ≈ 9 条/分钟。"
+   **裁定 (b)：给 `vibe_submit_score` 批量入参** —— **不动任何桶额度**。
+   - **诚实事实（先说清，别读成"新加了一个本来没有的功能"）**：
+     `vibe_submit_score` **从 v3.1 起签名就是 `scores: list[dict]`，一次传 N 条一直支持**；
+     app 端（`site/js/app.js::pendSubmitClick`）也一直是一次调用回传整批。所以
+     "1 条 1 次调用"**不是服务端缺能力，而是 agent 客户端用法** —— 旧文档没把批量写成
+     推荐路径，LLM 客户端就逐条调了。这也是"每批必被拒一次"真正的来源：**逐条调用才会发生**。
+   - **本轮的真正交付（补的是"缺的那三件事"）**：
+     ① 明确**单次上限 100 条** + 结构化超限错误 `batch_too_large`（**整单拒绝**，不部分落库）；
+     ② **逐条归因** `errors[{index, id, code, err}]`（不吞错，一条坏不拖垮整批）；
+     ③ **显式契约**：一次调用 = **1 个 pipeline token**（与条数无关），响应带
+        `batch:{submitted, calls:1, bucket_tokens:1}` 回执。
+     真源 = `vibedollar_v2/pipeline/score_batch.py`（纯模块）+
+     `tests/test_submit_score_batch_guards.py`（守卫 + 逆测）。
+   - **新口径（可判伪）**：free 档「领 20 条 + 一次评 20 条」= **2 次** pipeline 调用 →
+     10/min 可跑 **5 轮 = 100 条/分钟**；旧的"≈ 9 条/分钟"**只在逐条调用时**成立。
+   - **未采纳**：(a) pipeline 桶 ×3 **不需要了** —— 桶额度从来不是瓶颈；若将来单次要 > 100 条，
+     先调 env `VIBE_MAX_SCORES_PER_CALL` 再谈 (a)。
+   - **判伪**：free 档同一窗口内 `vibe_leads(limit=20)` + `vibe_submit_score(scores=20 条)`
+     —— 桶内只占 **2** 个位（`used=2`），第 3 次 pipeline 调用仍放行；传 20 条时
+     `errors=[]`、`delivered_log` 新增行数 = 20 条里 relevant 的条数。
 
 ### 11.9 已知局限（按代码事实，不推测）
 

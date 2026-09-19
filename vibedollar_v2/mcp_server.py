@@ -244,6 +244,9 @@ from vibedollar_v2.pipeline.billing import TIER_LIMITS, over_price  # noqa: E402
 # 2026-09-11 (§13): 闸门**只统计 agent 领的未评条目** —— web 领了没评的会被
 # agent 领回, 不锁下一批 (否则人在 app 里领一批不判就能把 agent 卡死)。
 from vibedollar_v2.pipeline import lead_release as _lr  # noqa: E402
+# 2026-09-2x (§11.8-5 owner 选 (b)): vibe_submit_score 的**批量语义单一真源** ——
+# 单次上限 / 逐条归一 / 结构化错误 / 桶回执。纯模块 (无 fastmcp/DB), 守卫测试直接跑。
+from vibedollar_v2.pipeline import score_batch as _sb  # noqa: E402
 # 兼容别名 (既有注释/脚本按名引用): 运行期一律用 _lr.pending_lock() 取值。
 PENDING_LOCK = _lr.PENDING_LOCK_DEFAULT
 WEB_PENDING_CAP = _lr.WEB_PENDING_CAP_DEFAULT
@@ -2390,10 +2393,49 @@ def vibe_submit_score(
 ) -> dict:
     """v3.1 评分回传 (用户定稿): 对候选评分, relevant 才计费进交付。
 
-    scores 格式 (用户 agent 用自己的 LLM 评分后按此回传):
+    [批量] (2026-09-2x, §11.8-5 owner 选 (b)): **一次调用回传 N 条** —— 推荐路径。
+      · 诚实口径: 本工具**从 v3.1 起签名就是 scores: list[dict]** —— 一次传 N 条
+        一直支持, app 端也一直是一次调用回传整批。"1 条 1 次调用"发生在 **agent
+        客户端**(逐条调), 是**用法**问题, 不是服务端缺能力 (旧文档没把批量写成
+        推荐路径, 于是 LLM 客户端很自然地逐条调)。
+      · pipeline 桶 (free 10 / starter 20 / pro 40 每分钟) 按**调用**计数:
+        **一次调用 = 1 个 token, 与内含多少条无关** → 领 20 条 + 一次评 20 条
+        = **2 次 pipeline 调用** (不是 21 次)。
+      · **单次上限** max_batch = 100 条 (env VIBE_MAX_SCORES_PER_CALL 可覆盖;
+        100 与"待评分"清单上限对齐, 且 >= 任何档位单次领取上限 free20/starter30/pro50)。
+        超限**整单拒绝 —— 一条都不写**, 返回结构化错误:
+          {"ok": false, "code": "batch_too_large", "max_batch": 100, "got": 137,
+           "suggested_calls": 2, "partial": false, "bucket": "pipeline",
+           "bucket_note": "...本次调用仍占 1 个 pipeline token...", "hint": "..."}
+      · **逐条结果互不影响**: 某条非法 (verdict 写错 / id 不存在 / 未领取 / 已评分)
+        只让**那一条**进 errors, 其余照常落库 (返回 passed/rejected/errors/items)。
+        errors[i] 带 index (在入参数组里的 0 基位置) + code + err ——
+        **不要**因为 errors 非空就以为整批失败: 按 index/id 挑出坏条目单独重发即可。
+        code 值域: bad_item / bad_id / bad_verdict / not_yours / not_claimed /
+        already_scored / expired / closed / internal。
+
+    推荐用法 (复制即用 —— 领 N 条 + 一次回传 = **2 次** pipeline 调用):
+      # (1) 一次领 N 条
+      leads = vibe_leads(subscription_id=SID, limit=20)
+      # (2) 一次回传 N 条 (scores 是数组, 一次塞满)
+      scores = [{"id": l["id"],
+                 "verdict": "relevant" if is_buyer(l) else "irrelevant",
+                 "score": 90,                # 0-100, 可选
+                 "reason": "为什么这样判"}    # <=800 字, 可选但强烈建议
+                for l in leads["leads"]]
+      r = vibe_submit_score(scores=scores)
+      # r = {"ok": true, "passed": 12, "rejected": 8, "overridden": 0, "marked": 0,
+      #      "errors": [], "quota_used": 41, "quota_limit": 0,
+      #      "items": [{"id": 881, "verdict": "relevant", "delivered_id": 3477}, ...],
+      #      "batch": {"submitted": 20, "max_batch": 100, "calls": 1,
+      #                "bucket": "pipeline", "bucket_tokens": 1}}
+
+    scores 格式 (用户 agent 用自己的 LLM 评分后按此回传, **一次可传 N 条**):
       [{"id": 候选id, "verdict": "relevant|irrelevant",
         "score": 0-100, "reason": "简短理由",
-        "outcome": "valid|invalid|contacted"  # 可选, 见下}]
+        "outcome": "valid|invalid|contacted"  # 可选, 见下,
+        "lead_id": 兼容别名 == id  # 可选 (vibe_export_leads/文档里同一条线索叫 lead_id)},
+       {...第二条...}, ...]
 
     outcome (**可选**, 2026-09-15 新增): 结果标记并入本次调用。
       此前结果标记要另打一次 vibe_mark_leads, 而评分是强制的(不解锁下一批)、
@@ -2426,8 +2468,28 @@ def vibe_submit_score(
       标记都按 delivered_log.id 定位; 误用 lead_pool.id 会导致正文取不到且标记无效。
       与上面的 outcome 字段配合: 传了 outcome 就用这里的 delivered_id 落标记,
       客户端**不需要**再单独调一次 vibe_mark_leads。
+    batch (2026-09-2x): 本次调用的**桶回执** ——
+      {"submitted": 入参条数, "max_batch": 100, "calls": 1,
+       "bucket": "pipeline", "bucket_tokens": 1, "note": "..."}。
+      bucket_tokens=1 是**契约** (不是估算): 一次调用吃 1 个 pipeline token,
+      不论 submitted 是 1 还是 100。
+    errors (逐条, **不吞**): [{"index": 0基位置, "id": 候选id, "code": "...",
+      "err": "为什么失败"}] —— 与 items/passed/rejected 是**同一批**语义:
+      errors 里的条目**没有**落库, 其余条目**已**落库。部分成功是**逐条**粒度;
+      唯一"整单失败"是超上限 (code=batch_too_large, partial=false)。
     """
     key = _require_auth_pipeline(headers)
+    # 2026-09-2x (§11.8-5 owner 选 (b)): **批量上限** —— 在开库/写库**之前**整单
+    # 拒绝, 所以不存在"部分落库"这种中间态。注意限流已在上面计过 1 个 pipeline
+    # token (一次调用 = 1 个 token, 与条数无关): 超限被拒也仍是那 1 个 token。
+    _max_batch = _sb.max_scores_per_call()
+    _n_submitted = len(scores or [])
+    if _n_submitted > _max_batch:
+        return _sb.batch_too_large_error(_n_submitted, _max_batch)
+    # 逐条归一提前做 (纯函数, 不碰 DB; 见 pipeline/score_batch.py): 非法条目
+    # (bad_item/bad_id/bad_verdict) 在这里就进 errors 并带 index —— 一条写坏
+    # **不拖垮整批**, 也不吞错 ("哪条失败要说清哪条")。
+    _ok_items, _parse_errors = _sb.parse_scores(scores)
     conn = _init_db()
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     # R19 (2026-08-26): 配额行锁 — used 先读后写 (PG 同 key 并发双请求
@@ -2435,7 +2497,10 @@ def vibe_submit_score(
     # → 同 key 并发评分串行 (锁持到 commit) → used 计数准确 (SQLite
     # 写锁天然串行 — 行为不变)
     conn.execute("UPDATE api_keys SET last_active_at=? WHERE api_key=?", (now, key))
-    passed, rejected, overridden, marked, errors = 0, 0, 0, 0, []
+    passed, rejected, overridden, marked = 0, 0, 0, 0
+    # 解析期错误 (bad_id/bad_item/bad_verdict) 先入列 —— 它们没有 index 之外的
+    # 副作用, 也不占 passed/rejected。
+    errors: list[dict] = list(_parse_errors)
     # 2026-09-12: 逐条回传交付行 id (见下方 items 注释) — app 端要用它
     items: list[dict] = []
     try:
@@ -2457,17 +2522,12 @@ def vibe_submit_score(
             qty = 0
         month_prefix = time.strftime("%Y-%m")
 
-        for s in (scores or []):
+        # 归一/校验已在 _sb.parse_scores 里做完 (纯函数, 见函数开头): 这里只跑
+        # **合法**条目, 且每条独立 try —— 单条异常只影响那一条。
+        for s in _ok_items:
             try:
-                lid = int(s.get("id") or 0)
-                verdict = str(s.get("verdict") or "").strip().lower()
-                uscore = int(s.get("score") or 0)
-                # v2.1 (2026-09-08): reason 300→800 — 评分理由进 invalid_sample
-                # (词质量仲裁依据), 长理由不该被切
-                reason = str(s.get("reason") or "")[:800]
-                if verdict not in ("relevant", "irrelevant"):
-                    errors.append({"id": lid, "err": f"bad verdict: {verdict}"})
-                    continue
+                lid, verdict = s["id"], s["verdict"]
+                uscore, reason = s["score"], s["reason"]
                 # 校验候选归属 (2026-08-20 6.4 修复: 只受理已领取 sent;
                 # new=未领取池中候选 — id 探测不可清空候选池)
                 # 2026-09-11 (§13 owner 定调「两端重复以 app 为准」): override=True
@@ -2488,18 +2548,26 @@ def vibe_submit_score(
                     if owned:
                         st = owned[0]
                         if st in ("delivered", "rejected"):
+                            code = "already_scored"
                             err = "该候选已评分处理过 (不可重复评分; 人工覆盖请带 override)"
                         elif st == "expired":
+                            code = "expired"
                             err = "该候选已过期 (超 7 天未评分, 不再处理)"
                         elif st == "closed":
                             # C5: 领取时语料池里已无正文 → 未交付即清理 (未计费)
+                            code = "closed"
                             err = ("该候选已清理 (领取时语料池中已无正文, 未交付未计费) — "
                                    "无法评分")
                         else:
+                            code = "not_claimed"
                             err = "尚未领取该候选 — 请先通过 vibe_leads 领取后再评分"
                     else:
+                        code = "not_yours"
                         err = "not found / not yours"
-                    errors.append({"id": lid, "err": err})
+                    # 2026-09-2x: 逐条归因 —— index(位置) + id + code + err。
+                    # 客户端按 index/id 挑出坏条目单独处理, **其余条目照常落库**。
+                    errors.append({"index": s["index"], "id": lid,
+                                   "code": code, "err": err})
                     continue
                 _prev_status = (lead[5] or "sent")
                 # 覆盖 = 带 override 且**判定真的翻转** (delivered↔rejected);
@@ -2590,7 +2658,7 @@ def vibe_submit_score(
                         #   这里让客户端在**已经要打的这一次调用**里顺手标记,
                         #   摩擦从 2 次调用降到 1 次。
                         #   入参 outcome 是**可选**的: 不传 → 行为与改动前完全一致。
-                        _oc = str(s.get("outcome") or "").strip().lower()
+                        _oc = s.get("outcome") or ""  # 已在 parse_score_item 归一
                         if _dl_id and _oc in ("valid", "invalid", "contacted"):
                             try:
                                 conn.execute(
@@ -2631,7 +2699,9 @@ def vibe_submit_score(
                 if _is_override:
                     overridden += 1
             except Exception as e:  # noqa: BLE001
-                errors.append({"id": s.get("id"), "err": str(e)[:80]})
+                # 单条内部异常: 只标记这一条 (带 index), 不影响其余条目落库。
+                errors.append({"index": s.get("index"), "id": s.get("id"),
+                               "code": "internal", "err": str(e)[:80]})
         conn.commit()
         used_after = conn.execute(
             "SELECT COUNT(*) FROM delivered_log WHERE api_key=? AND ts LIKE ?",
@@ -2654,13 +2724,18 @@ def vibe_submit_score(
             # 2026-09-15: 该账号仍**未标记结果**的交付行数 (>0 时请在 items 里
             #   对相应 delivered_id 补传 outcome: valid/invalid/contacted)
             "unmarked_delivered": unmarked_after,
+            # 2026-09-2x: 桶回执 —— 让客户端**看得见**"这次只花了 1 个 pipeline
+            # token"(一次调用 = 1 token, 与条数无关)。见 pipeline/score_batch.py。
+            "batch": _sb.batch_receipt(_n_submitted, _max_batch),
             # 2026-09-12: 逐条结果 (id=lead_pool.id; delivered_id=交付行 id 或 None)
             # — app 端据 delivered_id 建本地行, 保证详情/标记命中同一行。
             "items": items,
             # e2e 2026-09-09 (问题⑧ 口径澄清): quota_used = 该账号**当月累计**
             # delivered_log 数 (跨订阅, 含本次) — 非本次 passed; 单订阅进度
             # 看 vibe_sub_health 的 delivered_month (订阅级)。
-            "note": "quota_used=账号当月累计交付(跨订阅含本次); passed=本次新增; "
+            "note": "一次调用 = 1 个 pipeline token (不论条数, 见 batch); "
+                    "errors 是**逐条**粒度 (其余条目已落库), 只有超上限才是整单拒绝; "
+                    "quota_used=账号当月累计交付(跨订阅含本次); passed=本次新增; "
                     "overridden=本次人工覆盖条数(override=true 时). "
                     "relevant 计费已入交付列表; irrelevant 已回灌优化"}
 

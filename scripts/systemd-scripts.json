@@ -12,7 +12,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/mcp_server.py",
    "repo": "vibedollar_v2/mcp_server.py",
-   "md5": "5e62ad2e99b95c41ea067b191f41ff2a",
+   "md5": "08b13ea8701512788e279788358169d5",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -812,6 +812,7 @@
    "vibedollar_v2/pipeline/providers/kevsosmooth_provider.py",
    "vibedollar_v2/pipeline/providers/prowlo_provider.py",
    "vibedollar_v2/pipeline/run_log.py",
+   "vibedollar_v2/pipeline/score_batch.py",
    "vibedollar_v2/pipeline/sub_discovery.py",
    "vibedollar_v2/pipeline/sub_pull.py",
    "vibedollar_v2/pipeline/sub_rules.py",
