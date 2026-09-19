@@ -1268,7 +1268,11 @@
     // 换设备就看不到昨天领的帖子; 现在用 peek (纯只读) 拉服务端的共享队列.
     pendRestore(sid);
     renderPendingPane();
-    if (state.curStats && (state.curStats.sent || 0) > 0) pendFetchServer(sid);
+    // 2026-09-2x: 这里原先只在 `sent > 0` 时才问服务端 —— 于是**最需要清理的那条路径
+    // 永远不触发**: agent 把最后几条也判完之后 sent 归 0, 本地草稿里那些已判过的卡片
+    // 就再也没机会被删 (owner 实测 sub 400: 徽标"待评分 5", 卡片却是上百条)。
+    // peek 是**只读零计费**(不领取/不计费/不动归属), 所以无条件对一次账。
+    pendFetchServer(sid);
   }
 
   function renderWorkbenchHead() {
@@ -2215,6 +2219,35 @@
     return added;
   }
 
+  // 服务端清单里没有的本地条目 = **已经被判定过** (agent 判的 / 人判的 / 24h 未判定被
+  // 释放回池) → 必须从待评分里删掉, 否则人看到的卡片会比服务端真实待判数多得多。
+  // 竞态保护: 刚领取的条目 (claimedAt 在宽限窗内) 先留着 —— peek 的响应可能先于
+  // 本地那次领取落地, 此时服务端清单里还没有它, 删了就等于把刚领的货弄丢。
+  var PEND_PRUNE_GRACE_MS = 60000;
+  function pendPruneToServer(sid, ids) {
+    var ent = pendEntry(sid);
+    var leads = ent.leads || [];
+    var now = Date.now();
+    var alive = {};
+    var kept = leads.filter(function (l) {
+      if (!l || l.id == null) return false;
+      if (ids[l.id]) { alive[l.id] = true; return true; }
+      if (l.claimedAt && now - l.claimedAt < PEND_PRUNE_GRACE_MS) { alive[l.id] = true; return true; }
+      return false;
+    });
+    var dropped = leads.length - kept.length;
+    if (!dropped) return 0;
+    ent.leads = kept;
+    // 删掉的条目: 勾选与"拟判定"标记一并清掉 —— 否则"已选 N"与卡片数对不上
+    var marks = ent.marks || {};
+    Object.keys(marks).forEach(function (k) { if (!alive[Number(k)]) delete marks[k]; });
+    var sel = pendSelMap(sid);
+    Object.keys(sel).forEach(function (k) { if (!alive[Number(k)]) delete sel[k]; });
+    ent.at = Date.now();
+    pendPersist();
+    return dropped;
+  }
+
   // 2026-09-12 (待评分"昨天领的帖子不显示"修复): 向服务端要一次**共享待评分队列**。
   // peek=true 是纯只读通道 (后端: 不领取/不计费/不改归属/不动 last_active_at) ——
   // 所以"打开订阅 / 刷新库存"可以放心调它, 而「领取一批」仍是唯一计费动作。
@@ -2231,13 +2264,35 @@
       if (!r || !r.ok) return 0;                  // 失败静默 (页面照旧, 不误报)
       var d = r.data || {};
       var pend = d.pending || [];
-      if (!pend.length) return 0;
-      var added = pendMerge(sid, pend, false);
-      if (added && state.curSub && state.curSub.id === sid) {
-        renderPendingPane();
-        if (!silent) pendMsg(T('pend.lockedMsg', { n: d.pending_count || pend.length }), false);
+      var total = Number(d.pending_count);
+      if (!isFinite(total)) total = pend.length;   // 老服务端没有这个字段 → 至少按返回值
+      // 2026-09-2x (owner 实测 sub 400): 服务端清单是"还在待判定"的**唯一真源** ——
+      // 本地草稿只增不减 (只被"我提交了判定"删过), agent 在别处判完的条目它一无所知。
+      // 所以这里做**双向对账**: 服务端有的补进来, 服务端没有的删掉。
+      // 只有服务端**给全**时才敢删: peek 有 web_pending_cap 上限 (100),
+      // pending_count > 返回条数 ⇒ 清单被截断, 删了会误杀没返回的条目。
+      var complete = pend.length >= total;
+      var ids = {};
+      for (var pi = 0; pi < pend.length; pi++) {
+        if (pend[pi] && pend[pi].id != null) ids[pend[pi].id] = true;
       }
-      return added;
+      var dropped = complete ? pendPruneToServer(sid, ids) : 0;
+      var added = pend.length ? pendMerge(sid, pend, false) : 0;
+      if (state.curSub && state.curSub.id === sid) {
+        // 徽标/标题原先只认 list_subs 的 stats.sent —— 那是**另一次调用**的快照,
+        // 与本次 peek 的 pending_count 可能不一致 (谁后到谁赢) → 会出现"徽章 5 / 列表 0"
+        // 这种自相矛盾。peek 这一份是同一把谓词的**实时值**, 直接用它校正。
+        if (state.curStats) state.curStats.sent = total;
+        if (state.curSub.stats) state.curSub.stats.sent = total;
+        updateWbTabCounts();
+        if (dropped || added) renderPendingPane();
+        if (!silent && dropped) {
+          pendMsg(T('pend.pruned', { n: dropped }), false);
+        } else if (!silent && added) {
+          pendMsg(T('pend.lockedMsg', { n: total }), false);
+        }
+      }
+      return added - dropped;
     }, function () { pendSrvLoading[sid] = false; return 0; });
   }
   function pendRemove(sid, ids) {

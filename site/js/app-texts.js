@@ -367,6 +367,9 @@ window.VibeLangTexts = {
   'pend.confirm': { zh: "将领取 {n} 条候选。\n\n· 领取即计费：本月已领 {used} / {lim}\n· 领取后 {d} 天内必须判完，否则过期（不退款、不再重发）\n\n继续？", en: "Claim {n} candidates?\n\n· Claiming is billed: {used} / {lim} claimed this month\n· You have {d} days to judge them, after which they expire (no refund, no re-delivery)\n\nContinue?" },
   'pend.claiming': { zh: "领取中…", en: "Claiming…" },
   'pend.lockedMsg': { zh: "后端有 {n} 条已领取未判定 — 已交还给你（可能是你的 agent 领的）。判完这批即可继续领取。", en: "The server has {n} claimed-but-unjudged leads — handed back to you (your agent may have claimed them). Judge these to unlock the next batch." },
+  // 2026-09-2x (owner 实测 sub 400): agent 判完 / 24h 未判定被释放的条目会从服务端
+  // 清单消失 —— 本地待评分必须跟着删, 并且**明确告诉人删了多少**(不然会以为货丢了)。
+  'pend.pruned': { zh: "{n} 条已不在待评分里（已被判定 · 可能是你的 agent 判的，或超过 7 天已释放）—— 已同步移除", en: "{n} lead(s) are no longer awaiting a verdict (already judged — possibly by your agent — or released after 7 days) — removed from this list" },
   'pend.claimed': { zh: "已领取 {n} 条 — 判定后点「提交」", en: "Claimed {n} — judge them, then press Submit" },
   'pend.exhausted': { zh: "候选池已清空 — 等后台继续采集", en: "Pool is empty — waiting for the collector" },
   'pend.waiting': { zh: "暂无新候选 — 后台仍在采集，稍后再试", en: "No new candidates right now — collection continues, try again later" },
