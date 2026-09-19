@@ -206,37 +206,40 @@ def t_bucket_static():
 
 
 def t_bucket_dynamic():
-    print("== 4b. 桶计数 (动态滑窗: free 10 过 / 11 拒) ==")
+    print("== 4b. 桶计数 (动态滑窗: free N 过 / N+1 拒, N = 服务端额度) ==")
     if not HAVE_M:
         print("  [SKIP] 本地无 fastmcp/导入失败: " + _IMPORT_ERR)
         return
     import time as _t
-    ck(M._RATE_LIMIT_PIPELINE == {"free": 10, "starter": 20, "pro": 40},
-       "4b.a pipeline 桶额度未被本改动触碰 (10/20/40)")
+    # 2026-09-2x: pipeline 桶与 write 同幅 ×3 (原 10/20/40) —— 断言值随口径更新,
+    # 但下面的滑窗用例**从常量取 N**, 以后再调额度不用改这里。
+    ck(M._RATE_LIMIT_PIPELINE == {"free": 30, "starter": 60, "pro": 120},
+       "4b.a pipeline 桶 = 30/60/120 (2026-09-2x ×3)")
+    _lim = M._RATE_LIMIT_PIPELINE["free"]
     k = "__guard_pipeline_%d" % _t.time_ns()
     # 预置档位缓存 → _tier_of 不查库 (离线可跑)
     M._RATE_TIER_CACHE[k] = ("free", _t.time())
     M._RATE_HIST.pop((k, "pipeline"), None)
     okc, rejected = 0, None
-    for i in range(11):
+    for i in range(_lim + 1):
         try:
             M._rate_limit(k, "pipeline")
             okc += 1
         except M.RateLimited as rl:
             rejected = rl.body
             break
-    ck(okc == 10, "4b.b 10 次放行 (=free pipeline 额度)", okc)
+    ck(okc == _lim, "4b.b %d 次放行 (=free pipeline 额度)" % _lim, okc)
     ck(rejected is not None and rejected["code"] == "rate_limited",
-       "4b.c 第 11 次抛结构化 RateLimited")
-    ck(rejected and rejected["used"] == 10 and rejected["limit"] == 10
+       "4b.c 第 %d 次抛结构化 RateLimited" % (_lim + 1))
+    ck(rejected and rejected["used"] == _lim and rejected["limit"] == _lim
        and rejected["bucket"] == "pipeline",
-       "4b.d 拒绝体 used=10/limit=10/bucket=pipeline", rejected)
+       "4b.d 拒绝体 used=limit=%d/bucket=pipeline" % _lim, rejected)
     ck(rejected and rejected["retry_after_s"] >= 1,
        "4b.e 带 retry_after_s (客户端可退避)")
     # 关键口径: 计数单位是**调用**, 与"这次塞了几条"无关 —— 一次 batch(20 条)
     # 与一次 batch(1 条) 在桶里都是 1 个占位。
-    ck(len(M._RATE_HIST[(k, "pipeline")]) == 10,
-       "4b.f 窗口内恰好 10 个占位 (调用数, 不是条目数)")
+    ck(len(M._RATE_HIST[(k, "pipeline")]) == _lim,
+       "4b.f 窗口内恰好 %d 个占位 (调用数, 不是条目数)" % _lim)
     M._RATE_HIST.pop((k, "pipeline"), None)
     M._RATE_TIER_CACHE.pop(k, None)
 

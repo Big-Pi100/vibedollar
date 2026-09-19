@@ -110,6 +110,13 @@ def main() -> int:
                 bad.append(f"内容变了但 ?v= 没变: {rel} "
                            f"(仍是 ?v={prev['v']}；请 bump 引用它的页面里的版本号，再跑 --update)")
             # 内容变了且版本号已换 → 正常
+        elif prev["v"] not in info["versions"]:
+            # 2026-09-2x 加固: 内容没变但**清单与页面的版本号对不上** = 清单没跟上一次
+            # 发布（历史上就是这么漏的: 页面 bump 到 c、清单还记 b）。此时"内容变了但
+            # ?v= 没变"那条判据会被绕过 —— 因为比的是清单里的旧值，而客户端缓存的其实
+            # 是 c 那份**旧内容**，重新部署 c 的**新内容**时所有老客户端都拿不到。
+            bad.append(f"清单版本号与页面不一致: {rel} "
+                       f"(清单 {prev['v']} / 页面 {sorted(info['versions'])}) — 跑 --update")
     for rel in old:
         if rel not in current:
             bad.append(f"清单里的资产已不再被引用: {rel} (跑 --update 清理)")

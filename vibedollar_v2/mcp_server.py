@@ -59,6 +59,7 @@ import sys
 import threading
 import time
 import json  # 2026-09-06: vibe_sd_update 序列化供需
+from contextvars import ContextVar  # 2026-09-2x: 成功响应带本桶用量 (见 _RATE_SINK)
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -187,6 +188,43 @@ def _caller_is_web(name: str, arguments) -> bool:
         return False
 
 
+def _attach_rate_usage(res, usage):
+    """成功响应带上**本桶**窗口用量 (owner 2026-09-2x 拍板)。
+
+    形状 (与 rate_limited 错误体的同名字段**同义**, 顶层单独一个对象, 不混进 data):
+        "rate": {"bucket":"pipeline", "tier":"free", "limit":30,
+                 "used":2, "remaining":28, "window_s":60}
+    为什么要有: 调用方此前**只有撞限流时**才知道自己用了多少 —— agent 无法在
+    "再评一批"之前判断还剩几个名额, 只能撞了再退避。used 是本次调用**计入后**的
+    窗口内调用数 (used=1 表示这是窗口内第 1 次)。
+
+    为什么放在 MCP 结果层而不是每个工具里: 37 个工具、37 个返回点, 逐个改必然漏;
+    `_VibedollarMCP.call_tool` 是**唯一**出口 (与 RateLimited 的转换点同一个)。
+
+    content 文本与 structured_content **必须同步**: app 侧 (site/js/mcp-client.js)
+    与 agent 侧可能各读一种。所以只在"能安全重写"时挂: structured_content 是 dict,
+    且 content 恰好一个 text 块 (FastMCP 对 dict 返回就是这一种形态)。形态不符
+    (纯字符串/多块) 一律**原样返回** —— 宁可少挂, 不可两份数据打架。
+    """
+    try:
+        if not usage:
+            return res
+        sc = getattr(res, "structured_content", None)
+        content = getattr(res, "content", None) or []
+        if not isinstance(sc, dict) or len(content) != 1:
+            return res
+        blk = content[0]
+        if getattr(blk, "type", None) != "text":
+            return res
+        merged = dict(sc)
+        merged["rate"] = dict(usage)
+        text = json.dumps(merged, ensure_ascii=False)
+        blk.text = text            # 先写文本 (pydantic 不可变会在这里抛 → 整体放弃)
+        sc["rate"] = dict(usage)   # 文本成功后才动 structured_content (两份数据一致)
+        return res
+    except Exception:  # noqa: BLE001 — 挂不上就算了, 绝不让它影响业务响应
+        return res
+
 class _VibedollarMCP(FastMCP):
     """2026-08-25: MCP 吞吐计数 (gunicorn 触发点监控 — mcp_usage 表)。
 
@@ -204,19 +242,30 @@ class _VibedollarMCP(FastMCP):
             _count_usage(name)
         except Exception:
             pass
+        # 2026-09-2x: 成功响应带本桶用量 —— 在**调用之前**把 sink 塞进 context,
+        # 工具里的 _rate_limit() 原地 update 它 (详见 _RATE_SINK / _attach_rate_usage)。
+        _sink: dict = {}
+        _tok = _RATE_SINK.set(_sink)
         try:
-            return await super().call_tool(name, arguments, **kw)
-        except Exception as _e:  # noqa: BLE001 — 只接管限流/调用方失败, 其余原样抛
-            # 2026-09-2x: 超限语义按**调用方**分流 —— source='web'(app 工作台)
-            # 保持非错误 (app.js:993 / mcp-client.js:151 依赖它), 其余置 isError。
-            _web = _caller_is_web(name, arguments)
-            _rl = _rate_limited_of(_e)
-            if _rl is not None:
-                return _rate_limited_result(_rl, is_web=_web)
-            _cf = _caller_failure_of(_e)
-            if _cf is not None:
-                return _limit_result(_cf.body, is_web=_web)
-            raise
+            try:
+                res = await super().call_tool(name, arguments, **kw)
+            except Exception as _e:  # noqa: BLE001 — 只接管限流/调用方失败, 其余原样抛
+                # 2026-09-2x: 超限语义按**调用方**分流 —— source='web'(app 工作台)
+                # 保持非错误 (app.js:993 / mcp-client.js:151 依赖它), 其余置 isError。
+                _web = _caller_is_web(name, arguments)
+                _rl = _rate_limited_of(_e)
+                if _rl is not None:
+                    return _rate_limited_result(_rl, is_web=_web)
+                _cf = _caller_failure_of(_e)
+                if _cf is not None:
+                    return _limit_result(_cf.body, is_web=_web)
+                raise
+        finally:
+            _RATE_SINK.reset(_tok)
+        # 只挂成功 (is_error=False); 错误体自带限流字段, 不重复挂。
+        if _sink and not getattr(res, "is_error", False):
+            _attach_rate_usage(res, _sink)
+        return res
 
 
 mcp = _VibedollarMCP("vibedollar-v2")
@@ -764,15 +813,25 @@ def _err(msg: str, hint: str = "") -> dict:
 _DESC_FETCH_SEM = threading.Semaphore(3)  # 2026-09-02 #601 P1-③: desc-fetch
                                              # 并发 ≤3 (防占池)
 
-# 2026-09-2x (owner 拍板): write 桶额度**一律 ×3** —— free 5→**15** /
-# starter 10→**30** / pro 20→**60**。"一次加 6 个词第 6 次必撞"这条**正常操作**
-# 被解掉 (batch 只是绕过, 不是消除)。read / pipeline 桶**不动** (见文档 §11.2;
-# pipeline free 10/min ⇒ 评分吞吐 ~9 条/分钟 仍是结构性瓶颈, 待 owner 单独拍)。
-_RATE_LIMIT = {"free": 15, "starter": 30, "pro": 60}          # write 桶 (默认)
-_RATE_LIMIT_PIPELINE = {"free": 10, "starter": 20, "pro": 40}  # 计费管道
-_RATE_LIMIT_READ = {"free": 120, "starter": 240, "pro": 480}   # 纯读
+# 2026-09-2x (owner 拍板): **write 与 pipeline 两个桶额度一律 ×3**。
+#   write:    free 5→**15**  / starter 10→**30** / pro 20→**60**
+#   pipeline: free 10→**30** / starter 20→**60** / pro 40→**120**
+# 起因: ① "一次加 6 个词第 6 次必撞" 这条**正常操作** (batch 只是绕过, 不是消除);
+#       ② pipeline 是**计费管道** (leads/submit_score/recover_lead), free 档 10/min
+#          时评分吞吐 ~9 条/分钟是结构性瓶颈 ("领 20 + 评 20" 要 2 次调用)。
+# read 桶**不动** (120/240/480): 毫秒级纯 SQL, 从来不是瓶颈 (见 docs §11.2)。
+_RATE_LIMIT = {"free": 15, "starter": 30, "pro": 60}            # write 桶 (默认)
+_RATE_LIMIT_PIPELINE = {"free": 30, "starter": 60, "pro": 120}  # 计费管道
+_RATE_LIMIT_READ = {"free": 120, "starter": 240, "pro": 480}    # 纯读
 _RATE_WINDOW = 60  # 秒
 _RATE_HIST = {}  # {(api_key, kind): deque[ts]}
+# 2026-09-2x: **成功响应也带本桶用量** (owner 拍板) —— 用"共享可变对象"把
+# _rate_limit() 里算出的 used/limit 交给 _VibedollarMCP.call_tool, 后者挂在响应
+# 的 rate 键上。为什么是 set-before-call + 原地 update 而不是"回来再读 ContextVar":
+# FastMCP 可能把同步工具丢进线程池、异步工具丢进 Task, 两者的 context 都是**拷贝**
+# —— 子 context 里 set 的新值回不到父 context; 但**拷贝的引用指向同一个 dict**,
+# 原地 update 一定可见 (唯一跨这两种执行方式都成立的传法)。
+_RATE_SINK: ContextVar = ContextVar("vibe_rate_sink", default=None)
 _RATE_TIER_CACHE = {}  # {api_key: (tier, cache_ts)} — 60s 缓存
 
 _RATE_BUCKETS = {
@@ -896,6 +955,13 @@ def _rate_limit(key: str, kind: str = "write") -> None:
                          "read/pipeline 是**独立**桶, 可继续调用"),
             })
         h.append(now)
+        # 2026-09-2x: 记下本桶窗口用量 (含本次) → call_tool 挂到成功响应的 rate 键。
+        # 原地 update 那个 set-before-call 的共享 dict (见 _RATE_SINK 的长注释)。
+        _sink = _RATE_SINK.get()
+        if _sink is not None:
+            _sink.update({"bucket": kind, "tier": tier, "limit": limit,
+                          "used": len(h), "remaining": max(0, limit - len(h)),
+                          "window_s": _RATE_WINDOW})
     except RateLimited:
         raise
     except Exception:

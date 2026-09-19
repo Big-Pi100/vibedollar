@@ -41,9 +41,9 @@
 
 | 档位 | 价格 | 月领取额度 | 每日上限 | 超出单价 | 请求限流（三桶独立，2026-09-11） |
 |---|---|---|---|---|---|
-| Free | $0 | **1,000 条/月** | 1,000 条/日 | 无（用完即停，可升级） | 读 120 · 管道 10 · 写 15 req/min |
-| Starter | **$19/mo**（中国微信 **¥99**） | **5,000 条/月** | 1,000 条/日 | **$5 / 千条**（USD 钱包）· **¥25 / 千条**（CNY 钱包） | 读 240 · 管道 20 · 写 30 |
-| Pro | **$79/mo**（中国微信 **¥399**） | **30,000 条/月** | 3,000 条/日 | **$3.50 / 千条**（USD 钱包）· **¥18 / 千条**（CNY 钱包） | 读 480 · 管道 40 · 写 60 |
+| Free | $0 | **1,000 条/月** | 1,000 条/日 | 无（用完即停，可升级） | 读 120 · 管道 30 · 写 15 req/min |
+| Starter | **$19/mo**（中国微信 **¥99**） | **5,000 条/月** | 1,000 条/日 | **$5 / 千条**（USD 钱包）· **¥25 / 千条**（CNY 钱包） | 读 240 · 管道 60 · 写 30 |
+| Pro | **$79/mo**（中国微信 **¥399**） | **30,000 条/月** | 3,000 条/日 | **$3.50 / 千条**（USD 钱包）· **¥18 / 千条**（CNY 钱包） | 读 480 · 管道 120 · 写 60 |
 | Wallet Top-up | $1–$200（¥1–¥1000，任意次） | — | — | 支付超出月额度的领取；充 $1 = $1（USD）/ 充 ¥1 = ¥1（CNY） | — |
 
 - 计费单位 = **账号当月「首次领取」的候选条目数**（1 帖 = 1 条；1 评论 = 1 条，评论作者同样算潜在客户）（`docs/billing-spec-20260910.md:11`；`docs/mcp-service-guide.md:164`）。
@@ -398,7 +398,7 @@ PYTHONIOENCODING=utf-8 venv/bin/python -m scripts.release_unjudged_leads --hours
 ### 触达契约增补（2026-09-19：G1–G8 + 数据质量三处）
 
 **G1 限流与冷启动写路径**（`mcp_server.py` 的 `_rate_limit` / `_VibedollarMCP.call_tool`）
-- free 档 write 桶 = **15 req/60s**（read 120 / pipeline 10，三桶独立计数）。
+- free 档 write 桶 = **15 req/60s**、pipeline 桶 = **30 req/60s**（read 120；三桶独立计数）。
   2026-09-2x owner 拍板：**write 桶额度一律 ×3**（free 5→15 / starter 10→30 / pro 20→60），
   "一次加 6 个词、第 6 次必撞"这条**正常操作**被解掉（旧值 5 已作废，见 §11.2）。
 - 超限**不再是** FastMCP 默认的 `Error calling tool 'x': <人话>` 纯文本，而是
@@ -463,7 +463,8 @@ PYTHONIOENCODING=utf-8 venv/bin/python -m scripts.release_unjudged_leads --hours
 本节是对 §触达契约增补 G1 的**完整化**：G1 只写了 free 档 write 桶与错误体，这里补齐桶划分、三档全部额度、
 窗口算法、工具→桶全清单，以及"会不会影响使用体验"的逐场景分析。实现真源 = `vibedollar_v2/mcp_server.py`
 的 `_RATE_LIMIT*` / `_RATE_WINDOW` / `_RATE_BUCKETS` / `_rate_limit()` / `_require_auth{,_read,_pipeline}()`，
-以及 `_VibedollarMCP.call_tool`（限流异常 → 结构化响应体的唯一转换点）。
+以及 `_VibedollarMCP.call_tool`（限流异常 → 结构化响应体的唯一转换点；**成功响应挂 `rate` 用量**也在这一个出口，见 §11.4c）、
+`_RATE_SINK`（把 `_rate_limit()` 算出的 used 传回该出口的 ContextVar）。
 
 ### 11.1 桶怎么分（按**成本**分，不是按工具名分）
 
@@ -485,17 +486,19 @@ PYTHONIOENCODING=utf-8 venv/bin/python -m scripts.release_unjudged_leads --hours
 
 | 档位 | `write` | `pipeline` | `read` |
 |---|---|---|---|
-| **free** | **15** / 60s | 10 / 60s | 120 / 60s |
-| **starter** | **30** / 60s | 20 / 60s | 240 / 60s |
-| **pro** | **60** / 60s | 40 / 60s | 480 / 60s |
+| **free** | **15** / 60s | **30** / 60s | 120 / 60s |
+| **starter** | **30** / 60s | **60** / 60s | 240 / 60s |
+| **pro** | **60** / 60s | **120** / 60s | 480 / 60s |
 
-- **write 桶 2026-09-2x owner 拍板「一律 ×3」**（原 5/10/20）。理由：写是"配置态"，
-  5/min 会在"加 6 个词"这种**正常操作**上直接失败（batch 只是绕过，不是消除）。
-  真源 = `_RATE_LIMIT`；本表与代码常量由 `tests/test_rate_limit_caller_semantics_guards.py`
-  守卫断言（只改一边会红）。**read / pipeline 桶额度刻意不动** —— pipeline 的"9 条/分钟"
-  不是"额度太小"，而是**客户端逐条调用**造成的：`vibe_submit_score` 一次收 N 条、
-  **一次调用 = 1 个 pipeline token**，桶额度从来不是瓶颈（2026-09-2x owner 选 §11.8-5 (b)，
-  见 §11.7-② / §11.8-5）。
+- **write 与 pipeline 两个桶 2026-09-2x owner 拍板「一律 ×3」**（write 原 5/10/20，
+  pipeline 原 10/20/40）。write 的理由：写是"配置态"，5/min 会在"加 6 个词"这种**正常操作**上
+  直接失败（batch 只是绕过，不是消除）。pipeline 的理由：它是**计费主路径**（领取 / 评分回传 /
+  误杀回收），10/min 时 free 档"领 20 + 评 20"只够 5 轮 —— 批量入参（§11.8-5 (b)）把"逐条调用"
+  那层浪费解掉了，但**桶本身仍偏紧**（一次窗口只放 5 个领取+回传对），owner 因此追加同幅 ×3。
+  **read 桶刻意不动**：毫秒级纯 SQL，从来不是瓶颈（§11.1）。
+  真源 = `_RATE_LIMIT` / `_RATE_LIMIT_PIPELINE`；本表与代码常量由
+  `tests/test_doc_contract_guards.py`（逐档逐桶 + 旧值逆测）与
+  `tests/test_rate_limit_caller_semantics_guards.py`（动态滑窗）**两处**守卫断言 —— 只改一边会红。
 
 - 档位取自 `api_keys.tier`，**60s 缓存**（`_RATE_TIER_CACHE`）→ 升级后最多 1 分钟生效；查不到/异常一律按 `free`。
 - 额度是**账号级**（按 api_key），不是订阅级、也不是 IP 级（无鉴权接口才按 email/IP，见 §11.6）。
@@ -563,11 +566,12 @@ web → `ToolResult(is_error=False, content=同 JSON, structured_content=body)`*
  "hint": "retry after 58s; 批量化可少占窗 (vibe_keyword_add_batch 一次一批); read/pipeline 是**独立**桶, 可继续调用"}
 ```
 
-**同一次超限、两条调用方**（pipeline 桶用 `vibe_leads(peek=true)` 填满 10/10，只读零计费，各再调一次）：
+**同一次超限、两条调用方**（pipeline 桶用 `vibe_leads(peek=true, subscription_id=…)` 填满额度，只读零计费，各再调一次）。
+**线上实测 2026-09-2x（pipeline ×3 上线后，free 档测试 key，`used` 从 1 单调走到 30、第 31 次被拒）**：
 
 | 调用 | MCP 结果层 | body |
 |---|---|---|
-| agent（不带 `source`） | `isError=true`（result 只有 `content`+`isError`，无 structuredContent） | `{"ok":false,"code":"rate_limited","bucket":"pipeline","tier":"free","limit":10,"window_s":60,"used":10,"retry_after_s":56,"hint":…}` |
+| agent（不带 `source`） | `isError=true`（result 只有 `content`+`isError`，无 structuredContent） | `{"ok":false,"code":"rate_limited","bucket":"pipeline","tier":"free","limit":30,"window_s":60,"used":30,"retry_after_s":56,"hint":…}`（**实测值**） |
 | `source='web'`（app 工作台） | **`isError=false`**（result = `content`+`isError:false`+`structuredContent`） | **与上逐字段相同** |
 
 即：同一份结构化 body，agent 拿到的结果**在 MCP 层就是失败**，app 拿到的是**可解析的非错误结果**
@@ -600,6 +604,49 @@ web → `ToolResult(is_error=False, content=同 JSON, structured_content=body)`*
 - **守卫 + 逆测**：`tests/test_rate_limit_caller_semantics_guards.py` 断言
   `_limit_result(body, is_web=True)` 返回**原对象**（不是 ToolResult）、
   非白名单工具 `_caller_is_web` 恒 False、web 路径绝不 `is_error`。
+
+### 11.4c **成功响应也带本桶用量**（2026-09-2x owner 拍板）
+
+背景：调用方此前**只在撞限流时**才知道自己用了多少（§11.8-4 的判伪条件正是"成功响应里没有这个字段"）——
+agent 无法在"再评一批"之前判断还剩几个名额，只能撞了再退避。
+
+- **出口唯一**：`_VibedollarMCP.call_tool`（与 `RateLimited` 的转换点是同一个）。**37 个工具一个都没改** ——
+  37 个工具、37 个返回点，逐个改必然漏。
+- **传值方式**：`_RATE_SINK`（`ContextVar`）在 `call_tool` **调用之前** set 一个空 dict，工具里的
+  `_rate_limit()` 命中后**原地 update** 它。为什么不是"回来后读 ContextVar"：FastMCP 可能把同步工具
+  丢进线程池、异步工具丢进 Task，两者的 context 都是**拷贝** —— 子 context 里 set 的新值回不到父 context；
+  但**拷贝的引用指向同一个 dict**，原地 update 一定可见（唯一跨这两种执行方式都成立的传法）。
+- **形状**（顶层一个 `rate` 对象，**不混进 `data`**）：
+
+```json
+{"ok": true, "data": {...},
+ "rate": {"bucket": "pipeline", "tier": "free", "limit": 30,
+          "used": 2, "remaining": 28, "window_s": 60}}
+```
+
+| 字段 | 含义 |
+|---|---|
+| `bucket` / `tier` / `limit` / `window_s` | 与**错误体同名字段同义**（`used == limit` 时**下一次**会被拒） |
+| `used` | 窗口内调用数，**含本次**（`used=1` = 这是窗口内第 1 次） |
+| `remaining` | `limit - used`；**只对这条调用所在的桶成立** —— 三桶独立，别当成全局余量 |
+
+**线上实测 2026-09-2x（free 档测试 key，`mcp.vibedollar.net`）**：
+
+```json
+// ① read 桶未动 (vibe_balance)
+{"ok": true, "rate": {"bucket": "read", "tier": "free", "limit": 120, "used": 2, "remaining": 118, "window_s": 60}}
+// ② pipeline 桶 ×3 生效 (vibe_leads peek=true 连发)
+{"ok": true, "rate": {"bucket": "pipeline", "tier": "free", "limit": 30, "used": 1, "remaining": 29, "window_s": 60}}
+// used 随后单调走到 30；第 31 次 → isError=true + code=rate_limited / limit=30 / used=30 / retry_after_s=56
+// （错误体里**没有** rate 键 —— 不重复挂）
+```
+
+- **一致性**：`content` 文本与 `structured_content` **同时**带 `rate`（app 侧 `site/js/mcp-client.js`
+  与 agent 侧各读一种）。形态不符时（返回值非 dict / content 不是单个 text 块）**原样返回、宁可不挂**，
+  不让两份数据打架。
+- **不改变**：错误体（`rate_limited` / `unjudged_limit` 的字段）**一个字都没动**；`is_error` 语义未动（§11.4b）。
+- **守卫**：`tests/test_rate_usage_success.py`（动态：dict 返回的工具经 FastMCP **全链路** → `used` 递增、
+  文本 == `structured_content`、限流路径不重复挂）。
 
 ### 11.5 哪些工具落在哪个桶（2026-09-19 逐工具核对）
 
@@ -646,13 +693,14 @@ web → `ToolResult(is_error=False, content=同 JSON, structured_content=body)`*
 
 #### ② agent 循环里批量调用（领取 / 评分）—— 2026-09-2x 改判：**推荐路径不撞**
 
-- 领取走 `pipeline` 桶（free 10 / starter 20 / pro 40 每分钟）。桶**按调用**计数，
+- 领取走 `pipeline` 桶（free 30 / starter 60 / pro 120 每分钟，2026-09-2x 追加 ×3）。桶**按调用**计数，
   所以吞吐取决于**客户端怎么调**，不取决于桶多大：
   - **推荐路径**（`vibe_leads(limit=N)` 一次领 + **一次** `vibe_submit_score(scores=[N 条])`）
-    = **2 次** pipeline 调用 → free 档 10/min 一次能跑 **5 轮（100 条）**，**不撞**。
-    对外口径：**free 档批量评分 ≈ 100 条/分钟**（5 轮 × 20 条）。
-  - **逐条调用**（每次只传 1 条）= 1 + N 次调用 → 20 条要 21 次 → **每批必被拒至少一次**，
-    有效吞吐 ≈ **9 条/分钟**。**这是旧口径描述的形态** —— 现在标注为"**逐条调用才会发生**"。
+    = **2 次** pipeline 调用 → free 档 30/min 一次能跑 **15 轮（300 条）**，**不撞**。
+    对外口径：**free 档批量评分 ≈ 300 条/分钟**（15 轮 × 20 条）。
+  - **逐条调用**（每次只传 1 条）= 1 + N 次调用 → 20 条要 21 次 → 30/min 下**窗口内刚好放行一批**
+    （21 ≤ 30），稳态 ≈ **20 条/分钟**（受 60s 窗口限制）—— 仍比推荐路径低一个数量级。
+    旧口径的"每批必被拒至少一次 / ≈ 9 条/分钟"是 **10/min 时代**的形态，现已不成立。
 - **单次上限 100 条**（`pipeline/score_batch.py::MAX_SCORES_PER_CALL_DEFAULT`，env
   `VIBE_MAX_SCORES_PER_CALL` 可覆盖）：与"待评分"清单上限（`WEB_PENDING_CAP = 100`）对齐
   —— 一次调用能把一整捆清完；且 ≥ 任何档位单次领取上限（free 20 / starter 30 / pro 50）
@@ -680,17 +728,18 @@ web → `ToolResult(is_error=False, content=同 JSON, structured_content=body)`*
 
 #### ④ 多标签页 / 多 agent 并发
 
-- 额度是**账号级**、不是会话级 → 同一账号开 3 个标签页、或一个账号跑 2 个 agent，**共用同一份 15/30/60（write）与 10/20/40（pipeline）**。
+- 额度是**账号级**、不是会话级 → 同一账号开 3 个标签页、或一个账号跑 2 个 agent，**共用同一份 15/30/60（write）与 30/60/120（pipeline）**。
   三条独立流各点一次 tab = 3 次 read（read 桶 120 够用）；但两条 agent 循环**并发评分**时，pipeline 桶会更快耗尽。
 - **撞了看到什么**：谁先到第 N 次谁被拒（先到先得，无优先级），错误体里 `used == limit`、`retry_after_s` 是最早腾位的秒数。
 - **是否可自愈**：**是**，但**无法区分"是我自己挤自己"还是"被别人挤"** —— 错误体里没有"同账号其它会话"的信息。
 
 ### 11.8 建议（每条都可判伪）
 
-1. **free 档 write 桶是否该提高？** —— **已采纳（2026-09-2x）：一律 ×3 → 15/30/60**
+1. **free 档 write 桶是否该提高？** —— **已采纳（2026-09-2x）：一律 ×3 → 15/30/60**；
+   **同一轮 owner 追加：pipeline 桶同幅 ×3 → 30/60/120**（见 §11.2 / §11.8-5）。
    （原建议是"提到 10 与 starter 对齐"；owner 拍的是三档统一 ×3，starter/pro 同比放大，保持档位梯度）。
    判伪：free 账号逐词 `vibe_keyword_add` 连发 6 次 —— 改前第 6 次必被拒，改后 6 次全过、第 16 次才拒；
-   同时 read / pipeline 额度**不受影响**（三桶独立，可当场对照）。
+   同时 **read 桶**额度**不受影响**（三桶独立，可当场对照）；pipeline 桶的判伪见 §11.8-5 末条。
 2. **是否该给批量工具独立桶？** —— **暂不建议新增桶**（会把"写"的成本拆散、更难解释）。
    **替代做法**：让 `vibe_keyword_add_batch` 对 write 桶**只计 1 次**（"一次批量 = 一次写"），与产品语义一致。
    判伪：同一分钟内先调 batch（1 批 50 词）再调单写 —— batch 免计时第 6 次才被拒；batch 计 1 时第 5 次就被拒（`used` 字段直接可读）。
@@ -703,8 +752,11 @@ web → `ToolResult(is_error=False, content=同 JSON, structured_content=body)`*
    判伪：静态断言 `mcpCallOnce` 里有 `res.code === 'rate_limited'` 与 `retry_after_s` 的重试分支；
    `claimBatch` 仍是 `if (!r || !r.ok) return {error}`（它不该自己重试 —— 重试在更下层）。
 4. **app 是否该在接近上限时提示？** —— **闸门侧已先做了**（`unjudged_level ∈ {ok,warn,blocked}` + `unjudged_remaining`，见 §6.3）；
-   限流侧目前**只有事后 429、没有事前提示**。**建议**：客户端按桶预留余量（free 写操作连做 4 次就该警觉），
-   或服务端在**成功**响应里也回带本桶 `used`。判伪：当前任一成功响应里**没有** `rate_limit_used` 之类的字段 —— 加上即可见。
+   限流侧的**前半已做（2026-09-2x owner 拍板）**：**成功响应顶层带 `rate` 对象**
+   （`bucket/tier/limit/used/remaining/window_s`，见 §11.4c）—— 客户端不必先撞限流就能知道余量，
+   agent 也能据此决定"这一批还发不发"。**尚未做**：客户端**主动**在接近上限时提示用户
+   （需 app 侧读 `rate.remaining` 做 UI 提示；服务端只给数据，不替客户端决策）。
+   判伪：成功响应里**有** `rate.remaining`（已成立），而 `site/js/app.js` 里**没有任何**读 `rate.remaining` 的提示分支（尚未做）。
 5. **free 档 pipeline 桶与"领一批 20 条"不匹配** —— **已解（2026-09-2x owner 选 (b)）**。
    原文（保留作对照）："一个'领 20 条、领完逐条评分'的 free 档 agent 每轮要 1 + 20 = 21 次
    pipeline 调用，窗口只给 10 → 每批必被拒至少一次，有效评分吞吐 ≈ 9 条/分钟。"
@@ -722,12 +774,18 @@ web → `ToolResult(is_error=False, content=同 JSON, structured_content=body)`*
      真源 = `vibedollar_v2/pipeline/score_batch.py`（纯模块）+
      `tests/test_submit_score_batch_guards.py`（守卫 + 逆测）。
    - **新口径（可判伪）**：free 档「领 20 条 + 一次评 20 条」= **2 次** pipeline 调用 →
-     10/min 可跑 **5 轮 = 100 条/分钟**；旧的"≈ 9 条/分钟"**只在逐条调用时**成立。
-   - **未采纳**：(a) pipeline 桶 ×3 **不需要了** —— 桶额度从来不是瓶颈；若将来单次要 > 100 条，
-     先调 env `VIBE_MAX_SCORES_PER_CALL` 再谈 (a)。
+     30/min（2026-09-2x 追加 ×3，见 §11.2）可跑 **15 轮 = 300 条/分钟**；
+     旧的"≈ 9 条/分钟"**只在逐条调用时**成立。
+   - **(a) 后来也做了（2026-09-2x owner 拍板）**：本条原文写"(a) pipeline 桶 ×3 **不需要了** ——
+     桶额度从来不是瓶颈"。这条判断在批量路径上线后**仍被 owner 推翻**：批量解掉的是"逐条调用"那层浪费，
+     但 free 档一次窗口只放 **5 个"领取 + 回传"对** —— 桶本身仍是主路径上的紧箍，故与 write 同幅 ×3。
+     这是**口径变更**（不是 bug 修复），两侧数字已同步（§11.2 表 + 代码常量 + 文档 5 面 + 公开定价页），
+     守卫见 §11.2 末。
    - **判伪**：free 档同一窗口内 `vibe_leads(limit=20)` + `vibe_submit_score(scores=20 条)`
-     —— 桶内只占 **2** 个位（`used=2`），第 3 次 pipeline 调用仍放行；传 20 条时
-     `errors=[]`、`delivered_log` 新增行数 = 20 条里 relevant 的条数。
+     —— 桶内只占 **2** 个位（成功响应的 `rate.used == 2`，见 §11.4c），第 3 次 pipeline 调用仍放行；
+     连发 **30** 次 `vibe_leads(peek=true)`（只读零计费）全过、**第 31 次**被拒且
+     `limit=30, used=30` —— **线上实测**（free 档测试 key），见 §11.4 的两条调用方对照表。
+     传 20 条时 `errors=[]`、`delivered_log` 新增行数 = 20 条里 relevant 的条数。
 
 ### 11.9 已知局限（按代码事实，不推测）
 

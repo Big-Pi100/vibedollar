@@ -4,7 +4,7 @@
 覆盖:
   ① 超限语义按调用方分流 —— web(app) 保持非错误 (body 原样), agent/脚本
      置 MCP 结果层 isError=true; 逆测: 不许把 web 也置成 error。
-  ② write 桶额度一律 ×3 (free 15 / starter 30 / pro 60), read/pipeline 不动;
+  ② write 与 pipeline 桶额度**各一律 ×3** (write 15/30/60, pipeline 30/60/120), read 不动;
      守卫断言**代码常量 ↔ 文档表**一致。
 
 跑法: python tests/test_rate_limit_caller_semantics_guards.py
@@ -152,7 +152,7 @@ def t_write_x3():
         print("  [SKIP] 本地无 fastmcp")
         return
     ck(M._RATE_LIMIT == {"free": 15, "starter": 30, "pro": 60}, "②write 常量 = 15/30/60")
-    ck(M._RATE_LIMIT_PIPELINE == {"free": 10, "starter": 20, "pro": 40}, "②pipeline 未动 = 10/20/40")
+    ck(M._RATE_LIMIT_PIPELINE == {"free": 30, "starter": 60, "pro": 120}, "②pipeline 也 ×3 = 30/60/120")
     ck(M._RATE_LIMIT_READ == {"free": 120, "starter": 240, "pro": 480}, "②read 未动 = 120/240/480")
 
     orig_tier = M._tier_of
@@ -217,18 +217,75 @@ def t_write_x3():
         M._RATE_HIST.clear()
 
 
+def t_pipeline_x3():
+    """② pipeline 桶也 ×3 (2026-09-2x owner 拍板) —— 动态滑窗: free 30 过 / 31 拒。"""
+    print("== ② pipeline 桶 ×3 (动态滑窗) ==")
+    if not HAVE_M:
+        print("  [SKIP] 本地无 fastmcp")
+        return
+    ck(M._RATE_LIMIT_PIPELINE == {"free": 30, "starter": 60, "pro": 120},
+       "②pipeline 常量 = 30/60/120")
+    orig_tier = M._tier_of
+    try:
+        M._RATE_HIST.clear()
+        M._tier_of = lambda k: "free"
+        k = "testkey_pipeline_x3"
+        # 旧故障场景: free 档"领 20 条 + 逐条评 20 条"= 21 次调用 —— 新额度下不再被拒
+        for i in range(21):
+            M._rate_limit(k, "pipeline")
+        ck(True, "②旧故障场景: free 档 21 次 pipeline 调用全过")
+        for i in range(21, 30):
+            M._rate_limit(k, "pipeline")
+        ck(len(M._RATE_HIST[(k, "pipeline")]) == 30, "②free pipeline 连发 30 次全过")
+        try:
+            M._rate_limit(k, "pipeline")
+            ck(False, "②第 31 次应被拒")
+        except M.RateLimited as e:
+            b = e.body
+            ck(b["limit"] == 30 and b["used"] == 30 and b["bucket"] == "pipeline",
+               "②第 31 次被拒: limit=30 used=30 bucket=pipeline", str(b))
+            ck(1 <= b["retry_after_s"] <= 60, "②retry_after_s 在 [1,60]", str(b.get("retry_after_s")))
+        # 逆测: 三桶独立 —— pipeline 撞了 write/read 不受影响
+        M._rate_limit(k, "write")
+        M._rate_limit(k, "read")
+        ck((k, "write") in M._RATE_HIST and (k, "read") in M._RATE_HIST,
+           "②逆测: pipeline 撞限不影响 write/read (独立计数)")
+        # starter / pro
+        M._RATE_HIST.clear()
+        M._tier_of = lambda kk: "starter"
+        for i in range(60):
+            M._rate_limit(k, "pipeline")
+        try:
+            M._rate_limit(k, "pipeline")
+            ck(False, "②starter 第 61 次应被拒")
+        except M.RateLimited as e:
+            ck(e.body["limit"] == 60, "②starter pipeline = 60/60s", str(e.body.get("limit")))
+        M._RATE_HIST.clear()
+        M._tier_of = lambda kk: "pro"
+        for i in range(120):
+            M._rate_limit(k, "pipeline")
+        try:
+            M._rate_limit(k, "pipeline")
+            ck(False, "②pro 第 121 次应被拒")
+        except M.RateLimited as e:
+            ck(e.body["limit"] == 120, "②pro pipeline = 120/60s", str(e.body.get("limit")))
+    finally:
+        M._tier_of = orig_tier
+        M._RATE_HIST.clear()
+
+
 def t_doc_consistency():
     """② 代码常量 ↔ 文档表 (改一边不改另一边必红)。"""
     print("== ② 常量 ↔ 文档表 ==")
     doc = src(DOC)
     rx = re.compile(
         r"^\|\s*\*\*(free|starter|pro)\*\*\s*\|\s*\*{0,2}(\d+)\*{0,2}\s*/\s*60s\s*"
-        r"\|\s*(\d+)\s*/\s*60s\s*\|\s*(\d+)\s*/\s*60s\s*\|", re.M)
+        r"\|\s*\*{0,2}(\d+)\*{0,2}\s*/\s*60s\s*\|\s*\*{0,2}(\d+)\*{0,2}\s*/\s*60s\s*\|", re.M)
     got = {}
     for m in rx.finditer(doc):
         got[m.group(1)] = (int(m.group(2)), int(m.group(3)), int(m.group(4)))
     ck(len(got) == 3, "②文档 §11.2 三档额度表可解析", str(got))
-    want = {"free": (15, 10, 120), "starter": (30, 20, 240), "pro": (60, 40, 480)}
+    want = {"free": (15, 30, 120), "starter": (30, 60, 240), "pro": (60, 120, 480)}
     ck(got == want, "②文档表 == 代码常量 (write/pipeline/read)", str(got))
     if HAVE_M:
         ck(got == {t: (M._RATE_LIMIT[t], M._RATE_LIMIT_PIPELINE[t], M._RATE_LIMIT_READ[t])
@@ -252,7 +309,7 @@ def t_app_retry():
 
 if __name__ == "__main__":
     for fn in (t_semantics_dynamic, t_is_web_dynamic, t_static_semantics,
-               t_write_x3, t_doc_consistency, t_app_retry):
+               t_write_x3, t_pipeline_x3, t_doc_consistency, t_app_retry):
         fn()
     print()
     if FAILS:

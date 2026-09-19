@@ -53,6 +53,7 @@ SKILL_B_ZH = "publish/vibedollar-skill/references/billing.zh-CN.md"
 SKILL_R_EN = "publish/vibedollar-skill/README.md"
 SKILL_R_ZH = "publish/vibedollar-skill/README.zh-CN.md"
 PRICING = "site/pricing.html"
+BACKEND = "docs/backend-data-service-architecture.md"
 
 TIERS = ("free", "starter", "pro")
 
@@ -85,8 +86,8 @@ def t_constants():
         return None
     ck(M._RATE_LIMIT == {"free": 15, "starter": 30, "pro": 60},
        "1.a write 桶 = 15/30/60", M._RATE_LIMIT)
-    ck(M._RATE_LIMIT_PIPELINE == {"free": 10, "starter": 20, "pro": 40},
-       "1.b pipeline 桶 = 10/20/40", M._RATE_LIMIT_PIPELINE)
+    ck(M._RATE_LIMIT_PIPELINE == {"free": 30, "starter": 60, "pro": 120},
+       "1.b pipeline 桶 = 30/60/120", M._RATE_LIMIT_PIPELINE)
     ck(M._RATE_LIMIT_READ == {"free": 120, "starter": 240, "pro": 480},
        "1.c read 桶 = 120/240/480", M._RATE_LIMIT_READ)
     CONST = {"read": M._RATE_LIMIT_READ, "pipeline": M._RATE_LIMIT_PIPELINE,
@@ -99,7 +100,7 @@ def _expect(const, order):
     if const is None:
         # 拿不到代码常量时退化成"硬编码期望" —— 仍然能抓文档漂移, 但不能抓"只改代码"
         const = {"read": {"free": 120, "starter": 240, "pro": 480},
-                 "pipeline": {"free": 10, "starter": 20, "pro": 40},
+                 "pipeline": {"free": 30, "starter": 60, "pro": 120},
                  "write": {"free": 15, "starter": 30, "pro": 60}}
     return [tuple(const[b][t] for b in order) for t in TIERS]
 
@@ -144,11 +145,54 @@ def t_doc_stale():
 
 
 def t_guide_note():
-    print("== 1d. 文档写明'写桶 ×3'与守卫 ==")
+    print("== 1d. 文档写明'写/管道桶 ×3'与守卫 ==")
     g = src(GUIDE)
-    ck("写桶 2026-09-2x 起「一律 ×3」" in g, "1d.a 指南写明写桶 ×3")
+    ck("写桶与管道桶 2026-09-2x 起「一律 ×3」" in g, "1d.a 指南写明**两个桶**各 ×3")
     ck("test_doc_contract_guards.py" in g, "1d.b 指南指向本守卫 (改一边会红)")
-    ck("read / pipeline 桶未动" in g, "1d.c 指南写明 read/pipeline 未动")
+    ck("read 桶未动" in g, "1d.c 指南写明 read 桶未动 (且不再写 pipeline 未动)")
+    ck("成功响应也带本桶用量" in g, "1d.d 指南写明成功响应带 rate")
+
+
+def t_other_faces(const):
+    """1e. 另外两处**当前声明**也逐桶比对 (2026-09-2x 才发现它们从没跟过)."""
+    print("== 1e. 架构文档 + app.js 注释 (同口径的另两个面) ==")
+    sa = src(BACKEND)
+    rx = {"read": r"`read` = 纯 SQL 读（\*{0,2}(\d+)/(\d+)/(\d+)\*{0,2} 每分钟",
+          "pipeline": r"`pipeline` = leads/submit_score/recover_lead（\*{0,2}(\d+)/(\d+)/(\d+)\*{0,2}",
+          "write": r"`write` = 其余写（\*{0,2}(\d+)/(\d+)/(\d+)\*{0,2}"}
+    for b, pat in rx.items():
+        mm = re.search(pat, sa)
+        got = tuple(int(x) for x in mm.groups()) if mm else None
+        exp = tuple(const[b][t] for t in TIERS) if const else None
+        ck(got == exp, "1e.a 架构文档 %s 桶 == 代码常量" % b, "%s vs %s" % (got, exp))
+    ap = src(APPJS)
+    mm = re.search(r"read (\d+)/(\d+)/(\d+) · pipeline (\d+)/(\d+)/(\d+) · write (\d+)/(\d+)/(\d+)", ap)
+    ck(mm is not None, "1e.b app.js 注释里三桶三元组可解析")
+    if mm and const:
+        g = [int(x) for x in mm.groups()]
+        exp = []
+        for b in ("read", "pipeline", "write"):
+            exp += [const[b][t] for t in TIERS]
+        ck(g == exp, "1e.c app.js 注释 == 代码常量", "%s vs %s" % (g, exp))
+
+
+def t_success_rate(const):
+    """1f. 成功响应带本桶 rate (owner 2026-09-2x 决定②) + 文档同一口径."""
+    print("== 1f. 成功响应 rate 契约 (代码 ↔ 文档) ==")
+    m = src(MCP)
+    ck("_RATE_SINK: ContextVar" in m, "1f.a 传值通道 _RATE_SINK 存在")
+    ct = m.split("async def call_tool(")[1].split("mcp = _VibedollarMCP(")[0]
+    ck("_attach_rate_usage(res, _sink)" in ct and "is_error" in ct,
+       "1f.b call_tool 只对成功响应挂 rate")
+    ck("def _attach_rate_usage(" in m, "1f.c 挂载函数存在")
+    c = src(CORE)
+    ck("### 11.4c" in c and "rate" in c and "remaining" in c,
+       "1f.d core/03 §11.4c 写明 rate 字段")
+    ck("test_rate_usage_success.py" in c, "1f.e core/03 指向动态守卫")
+    ck((ROOT / "tests" / "test_rate_usage_success.py").exists(), "1f.f 动态守卫文件存在")
+    if const:
+        ck(const["pipeline"]["free"] == 30,
+           "1f.g pipeline free = 30 (决定① ×3) == 成功响应里的 limit")
 
 
 def t_keys_static():
@@ -190,6 +234,8 @@ def main():
     t_doc_tables(const)
     t_doc_stale()
     t_guide_note()
+    t_other_faces(const)
+    t_success_rate(const)
     t_keys_static()
     t_keys_docs()
     print()

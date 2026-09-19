@@ -83,7 +83,7 @@
 ### 3.8 服务端自身调整
 - 文件头"10 个工具"注释过期 → 更新为 24 并分组
 - 双副本收敛（2026-09-05 P1 定案）：**编辑源 = `_srv_mcp.py` → cp 同步 vibedollar_v2/mcp_server.py → scp 服务器 → 重启**（P1 服务器实证：vibe_sd_update/orch 功能只在 _srv_mcp 线——早前"唯一源 = v2 版"判断被 83c7958 撤销；当前双副本同 blob 6508aed——权威源之争无实际影响）
-- 限流（**2026-09-11 改为按成本三桶，用户定调「按推荐」**）：`read` = 纯 SQL 读（120/240/480 每分钟，free/starter/pro）· `pipeline` = leads/submit_score/recover_lead（10/20/40）· `write` = 其余写（**15/30/60**，2026-09-2x owner 拍板 write 桶一律 ×3，原 5/10/20）。**三桶独立计数**。旧口径"一个 5/10/20 管所有调用 + UI 读取豁免"作废 —— 代码里从来没有过读取豁免（限流写在 `_require_auth` 里），实测后果是 app 打开订阅（5-7 读）和 agent 感知轮（5 读）被自己的读顶满，客户端被迫自我限流 60 秒
+- 限流（**2026-09-11 改为按成本三桶，用户定调「按推荐」**）：`read` = 纯 SQL 读（120/240/480 每分钟，free/starter/pro，**未动**）· `pipeline` = leads/submit_score/recover_lead（**30/60/120**，2026-09-2x owner 拍板与 write 同幅 ×3，原 10/20/40）· `write` = 其余写（**15/30/60**，2026-09-2x owner 拍板 write 桶一律 ×3，原 5/10/20）。**三桶独立计数**；成功响应顶层另带本桶 `rate` 用量（`bucket/limit/used/remaining/window_s`，见 `docs/core/03` §11.4c）。旧口径"一个 5/10/20 管所有调用 + UI 读取豁免"作废 —— 代码里从来没有过读取豁免（限流写在 `_require_auth` 里），实测后果是 app 打开订阅（5-7 读）和 agent 感知轮（5 读）被自己的读顶满，客户端被迫自我限流 60 秒
 - 服务器 13 个漂移文件回传本地 git（服务器无 git 热修丢失风险）
 
 ## 4. 前端编排器（Phase 1 已完成 —— site/js/app.js）
