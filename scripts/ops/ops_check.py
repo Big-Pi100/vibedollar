@@ -26,6 +26,25 @@ STAGE_CURSOR_TAG = {4: "P1", 5: "P2"}
 # 游标"无推进"阈值 (分钟): P1 单 sub 最坏 ~40 页 × 2.5s + 422 退避 ≈ 10 分钟 → 留足。
 CURSOR_STALL_MIN = {"P1": 45, "P2": 150}
 
+# ── scope 脏值判定 (2026-09-19 大小写漂移修复) ───────────────────────────────
+# 原判据是 **精确大小写** 的 s.sub = c.display_name。DQ3 (2026-09-19) 把
+#   sub_catalog.display_name 归一到真实大小写时**漏同步**了 sub_scope_llm →
+#   实测 22 行"脏值"**全部**是同文本 keep 行的大小写变体 (lower()=lower() 反事实 → 0)。
+#   代价不止"多报脏值", 两条路都读它:
+#     · 本判据把复核过的行报成脏 (假 🔴, 会让人去"修"本来正确的数据);
+#     · scripts/merge_sub_rules.py --scope 的闸门查不到 keep → 判"未复核" → **清空**
+#       已落的 scope (上次只靠"先 review 后 merge"的顺序侥幸躲过)。
+# 口径: 两侧都 lower() (与 merge_sub_rules 闸门的 Python 侧 _ck() **同一口径**)。
+# ⚠️ 必须配表达式索引 sub_scope_llm(lower(sub), scope_text) —— 否则 NOT EXISTS 会
+#   逐行退回 Seq Scan。建索引: python scripts/fix_sub_catalog_case.py --ensure-indexes
+SCOPE_DIRTY_SQL = (
+    "SELECT count(1) FROM sub_catalog c "
+    "WHERE c.rules_json->'structured'->'scope'->>'text' IS NOT NULL "
+    "AND NOT EXISTS (SELECT 1 FROM sub_scope_llm s "
+    "  WHERE lower(s.sub) = lower(c.display_name) "
+    "    AND s.scope_text = c.rules_json->'structured'->'scope'->>'text' "
+    "    AND s.verdict = 'keep')")
+
 
 def corpus_progress_alerts(dims_plan: int, dims_covered: int, comment_subs: int):
     """语料进度判级 (纯函数, 可单测) → (级别, 文本)。
@@ -2566,13 +2585,7 @@ try:
             _rl["scope_reviewed"] = int(_srr[0] or 0)
             _rl["scope_keep"] = int(_srr[1] or 0)
             _rl["scope_drop"] = int(_srr[2] or 0)
-            _rl["scope_dirty"] = int(_rlc.execute(
-                "SELECT count(1) FROM sub_catalog c "
-                "WHERE c.rules_json->'structured'->'scope'->>'text' IS NOT NULL "
-                "AND NOT EXISTS (SELECT 1 FROM sub_scope_llm s "
-                "  WHERE s.sub = c.display_name "
-                "    AND s.scope_text = c.rules_json->'structured'->'scope'->>'text' "
-                "    AND s.verdict = 'keep')").fetchone()[0] or 0)
+            _rl["scope_dirty"] = int(_rlc.execute(SCOPE_DIRTY_SQL).fetchone()[0] or 0)
         except Exception as _se:  # noqa: BLE001
             # 表还没建 (没跑过 --scope-review) → 三个数都是 None (**不是 0**):
             #   0 会被读成"复核过但都是 drop", None 才如实表示"读不到"。

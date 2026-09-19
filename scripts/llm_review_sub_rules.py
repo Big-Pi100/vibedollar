@@ -415,17 +415,14 @@ def scope_rows(c) -> list:
     rows = c.execute("SELECT display_name, rules_json, COALESCE(submit_text,''), "
                      "COALESCE(description,'') FROM sub_catalog "
                      "WHERE rules_json IS NOT NULL").fetchall()
-    llm_by_sub: dict = {}
-    for r in c.execute("""SELECT sub, short_name, COALESCE(code,''), COALESCE(applies_to,''),
-                                 COALESCE(enforcement,''), COALESCE(policy,''),
-                                 COALESCE(evidence,''), COALESCE(proposed_code,''),
-                                 COALESCE(confidence,'')
-                          FROM sub_rule_llm""").fetchall():
-        llm_by_sub.setdefault(r[0], {})[r[1]] = r[2:]
+    # 2026-09-19 (大小写漂移修复): 与 merge 侧**同一口径** (MRG.load_llm_gate 用
+    #   MRG._ck 归一键) —— 候选枚举是"复核什么"的真源, 它若按精确大小写查不到 LLM
+    #   规则, 复核的候选就与 merge 的落点**分叉** (同源不变量被破坏)。
+    llm_by_sub = MRG.load_llm_gate(c.execute(MRG.LLM_RULE_SQL).fetchall())
     out = []
     for nm, rj, cat_submit, cat_desc in rows:
         d = rj if isinstance(rj, dict) else json.loads(rj)
-        text, desc = MRG.scope_candidate(d.get("raw") or [], llm_by_sub.get(nm) or {})
+        text, desc = MRG.scope_candidate(d.get("raw") or [], llm_by_sub.get(MRG._ck(nm)) or {})
         if not text:
             continue
         src = "rule"

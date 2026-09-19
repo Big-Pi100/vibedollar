@@ -180,6 +180,48 @@ SCOPE_VERDICTS = ("keep", "drop")
 SCOPE_REVIEW_TABLE = "sub_scope_llm"
 
 
+def _ck(name) -> str:
+    """sub 名查表的**归一键** (大小写不敏感)。
+
+    2026-09-19 (大小写漂移修复): 闸门原来写的是 scope_by_sub.get(nm) —— **精确大小写**。
+    DQ3 把 sub_catalog.display_name 归一到真实大小写 (audioai -> AudioAI) 时**漏同步**
+    sub_scope_llm/sub_rule_llm, 于是:
+      · 复核过的 keep 行**查不到** → 被判"未复核" → 已落的 scope 被**清空**
+        (上次只靠"先 review 后 merge"的执行顺序侥幸躲过);
+      · LLM 规则同样查不到 → 该 sub 的判定整条丢失。
+    为什么归一点在 **Python 侧**: 复核表是**一次读进内存按 sub 分组**的 (逐 sub 查
+    15.8 万行会 O(n²) 卡死), 查表就是 dict 取值 —— 所以键必须在这里归一。
+    SQL 侧 (ops_check 的脏值判定) 用 lower() 是**同一口径**。
+    """
+    return str(name or "").strip().lower()
+
+
+LLM_RULE_SQL = ("SELECT sub, short_name, COALESCE(code,''), COALESCE(applies_to,''), "
+                "COALESCE(enforcement,''), COALESCE(policy,''), "
+                "COALESCE(evidence,''), COALESCE(proposed_code,''), "
+                "COALESCE(confidence,'') FROM sub_rule_llm")
+
+
+def load_llm_gate(rows) -> dict:
+    """sub_rule_llm 行 -> {归一键: {short_name: (...)}} (纯函数, 可单测)。"""
+    out: dict = {}
+    for r in rows:
+        out.setdefault(_ck(r[0]), {})[r[1]] = tuple(r[2:])
+    return out
+
+
+def load_scope_gate(rows) -> dict:
+    """sub_scope_llm 行 -> {归一键: {scope_text: verdict}} (纯函数, 可单测)。
+
+    fail-closed: verdict 为空的行**不入闸** (读不到判定 != 判 keep)。
+    """
+    out: dict = {}
+    for r in rows:
+        if r[2]:
+            out.setdefault(_ck(r[0]), {})[r[1]] = r[2]
+    return out
+
+
 def _load_subs_file(path: str) -> tuple:
     """读 --subs-file: 每行 `display_name` 或 `sub<TAB>short_name` (后者只取第一列)。
 
@@ -618,13 +660,7 @@ def main() -> int:
                              else (" (--scope)" if only_scope else "")))))
         print("结构化合并: 选中 %d 行%s" % (len(subs), _mode))
         # 一次读全表 LLM 复核结果 → 按 sub 分组（逐 sub 过滤 8,490 行 × 15.8 万会 O(n²) 卡死）
-        llm_by_sub: dict = {}
-        for r in c.execute("""SELECT sub, short_name, COALESCE(code,''), COALESCE(applies_to,''),
-                                     COALESCE(enforcement,''), COALESCE(policy,''),
-                                     COALESCE(evidence,''), COALESCE(proposed_code,''),
-                                     COALESCE(confidence,'')
-                              FROM sub_rule_llm""").fetchall():
-            llm_by_sub.setdefault(r[0], {})[r[1]] = r[2:]
+        llm_by_sub = load_llm_gate(c.execute(LLM_RULE_SQL).fetchall())
         # 2026-09-18 任务A: scope 复核结果 = **fail-closed 闸门的数据源**。
         #   表不存在 / 没跑过 --scope-review → 空 dict → 一条 scope 都不落 (这正是预期行为,
         #   不是故障); 所以要**明确打一行**告诉人"为什么 scope 是空的"。
@@ -640,10 +676,10 @@ def main() -> int:
                   "先跑 python scripts/llm_review_sub_rules.py --scope-review"
                   % SCOPE_REVIEW_TABLE)
         else:
-            for r in c.execute("SELECT sub, scope_text, COALESCE(verdict,'') "
-                               "FROM sub_scope_llm").fetchall():
-                if r[2]:
-                    scope_by_sub.setdefault(r[0], {})[r[1]] = r[2]
+            # 归一键 (_ck) 在这里统一: 复核表里的 sub 可能与 catalog 差**大小写**
+            #   (DQ3 漏同步的那批) —— 不归一 = 已复核的行被判"未复核" → 清空。
+            scope_by_sub = load_scope_gate(c.execute(
+                "SELECT sub, scope_text, COALESCE(verdict,'') FROM sub_scope_llm").fetchall())
             print("scope 复核结果载入 %d 行 / %d 个 sub (keep 才落, 其余不落)"
                   % (sum(len(v) for v in scope_by_sub.values()), len(scope_by_sub)))
         code_subs: Counter = Counter()
@@ -655,8 +691,8 @@ def main() -> int:
             d = rj if isinstance(rj, dict) else json.loads(rj)
             raw = d.get("raw") or []
             structured, _cs = build_structured(raw, cat_submit, cat_desc,
-                                               llm_by_sub.get(nm) or {}, stats,
-                                               scope_review=scope_by_sub.get(nm) or {})
+                                               llm_by_sub.get(_ck(nm)) or {}, stats,
+                                               scope_review=scope_by_sub.get(_ck(nm)) or {})
             code_subs.update(_cs)
             if only_subs_file:
                 # 任务A 复跑后的落库判据: **整个 structured 逐键比** (除 merged_at 这个时间戳),

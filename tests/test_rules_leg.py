@@ -1065,7 +1065,8 @@ check("B9c ★同源不变量: 第一条候选判 drop/未复核后**不顺延**
 check("B10 ★--scope 双向: 选中所有有 structured 的行 + 用**新旧值比较**跳过无变化者",
       "if structured.get(\"scope\") == _old_scope:" in MG
       and '_where += " AND jsonb_exists(rules_json, ' + SQ + 'structured' + SQ + ')"' in MG
-      and "scope_by_sub.get(nm) or {}" in MG,
+      and "scope_by_sub.get(_ck(nm)) or {}" in MG
+      and "def _ck(name)" in MG,   # 2026-09-19: 查表键**归一** (大小写不敏感)
       "缺: 新旧值比较 或 选中范围 或 复核表注入")
 check("B11 复核表名/verdict 闭集**单点定义**: merge 常量 = 复核脚本用的常量",
       _MRG.SCOPE_VERDICTS == ("keep", "drop") and _MRG.SCOPE_REVIEW_TABLE == "sub_scope_llm"

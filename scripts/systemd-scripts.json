@@ -68,7 +68,7 @@
   {
    "live": "/opt/vibedollar/scripts/merge_sub_rules.py",
    "repo": "scripts/merge_sub_rules.py",
-   "md5": "7f91e11cd3686061cae6d53613f80e8f",
+   "md5": "c3357ecf73968e4c81eb5e3740118af6",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -84,7 +84,7 @@
   {
    "live": "/opt/vibedollar/ops/ops_check.py",
    "repo": "scripts/ops/ops_check.py",
-   "md5": "e33d27bf3f50acbeb178a73004ad49f0",
+   "md5": "1a7bf71ef5aabe7956640c0e4d68becd",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -628,6 +628,7 @@
    "scripts/check_asset_versions.py",
    "scripts/check_deploy_refs.py",
    "scripts/check_sub_desc_alignment.py",
+   "scripts/check_sub_key_case.py",
    "scripts/check_systemd_scripts.py",
    "scripts/check_ui_conventions.py",
    "scripts/clean_comment_id_literal.py",
