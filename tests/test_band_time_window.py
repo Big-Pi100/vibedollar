@@ -9,15 +9,25 @@
     → OK 1.4~2.1s, 25 行); 且可过的窗宽/位置**随带而异** (100-500 带在
     2017-12→2018-06 窗仍 422, 2019-01→2019-07 窗 OK) → 必须**二分自适应**。
 
+2026-09-19 (P4-3 — 修 "10k-50k 永远零页"): 生产 log 实测该带 cursor=0 时旧逻辑
+  算出 win_end = 0 + 15552000 → `&before=15552000` (1970-01-01) → 上游 **HTTP 400**
+  `'before' must be a valid date (epoch, ISO, or relative)` → 二分到 0.7 天 → 退避耗尽
+  → **每遍零页**、游标永停 0。修法 = 时间窗**下界地板** _WIN_FLOOR (默认 1104537600):
+  游标 <= 地板 (含 0) 一律"从头扫描、无上界"(既不发 before 也不发 after)。
+  实测 (生产 IP, 真实 UA) 该请求 5 次里 3 次 **HTTP 200 + 25 行**。
+
 覆盖:
   S1-S8 静态: _url 里的 before={win_end} 及位置; DEGRADE_LADDER **不再被调用**;
               窗初始化/二分/复位/兜底逻辑存在; 2026-09-18 的两条修复 (带末端识别 /
               CATALOG_RETRY_SLEEPS 封顶) 未被这次改动覆盖。
+  S9    静态 (2026-09-19): _WIN_FLOOR 地板 + 两处防线 (算窗分支 / _url 发射点)。
   D1-D4 动态 (**真跑 scan()**; stub _get 记录 URL + stub time.sleep):
               D1 首次失败后 URL 出现 before=, 且窗外仍是 before= (窗保持);
               D2 成功页跨过窗前上界后 → 复位为无界, 下一请求 before= 消失;
               D3 连续失败 → 二分收窄到 _WIN_MIN 后**停下** (请求数有限、窗不再变窄);
               D4 默认 180 天窗下 → 由 _fails > 8 兜底停住 (不无限循环)。
+  D5-D8 动态 (2026-09-19): 游标=0/低于地板 → **任何请求零 before** (且不发非法 after=0);
+              游标=0 成功后能推进; 地板之上才有 before, 且值 >= 地板+180 天 (绝不是 1970)。
 
 运行: python tests/test_band_time_window.py
 """
@@ -96,6 +106,18 @@ check("S8 ★页级退避仍**封顶 10s** 且可 CATALOG_RETRY_SLEEPS 覆盖 (�
       and "_sleeps = [10, 10, 10]" in _SC
       and "for _attempt in (20, 40, 60)" not in _SC)
 
+print("== S. 2026-09-19 (P4-3): 游标=0/低于地板 绝不算出 1970 窗 ==")
+check("S9 ★时间窗下界地板 _WIN_FLOOR 存在 (默认 1104537600 = Reddit 建站前) 且可覆盖",
+      "_WIN_FLOOR = 1104537600" in _SC and '"CATALOG_CURSOR_FLOOR"' in _SC,
+      "缺 _WIN_FLOOR 默认值/CATALOG_CURSOR_FLOOR")
+check("S9b ★加窗分支被地板守住 (游标低于地板时不算窗 → 不产生 before=15552000)",
+      "elif not win_end and after >= _WIN_FLOOR:" in _SC,
+      "旧写法 'elif not win_end:' 又回来了 —— 游标=0 会算出 1970 窗")
+check("S9c ★_url 发射点二道防线 (win_end >= _WIN_FLOOR 才真的发 before)",
+      "if win_end >= _WIN_FLOOR:" in _SC)
+check("S9d ★修好的不是地板本身而是**判据**: 旧的裸分支不得残留",
+      "win_end = after + _WIN0" in _SC and "elif not win_end:" not in _SC)
+
 # ── 动态: 真跑 scan() ────────────────────────────────────────────────────────
 print("== D. 动态: 真跑 scan() (stub _get / time.sleep) ==")
 
@@ -130,11 +152,14 @@ def _num(url, key):
     return 0
 
 
-def _run(fail, win0=None, max_pages=10, step=10, rows_n=3, after0=_AFTER0):
+def _run(fail, win0=None, max_pages=10, step=10, rows_n=3, after0=_AFTER0,
+         base0=_AFTER0):
     """真跑 scan(dry=True) —— stub _get 记录每个 URL, stub sleep 让它瞬完。
 
     fail(i, url) -> True 表示第 i 次请求"失败" (返回实测那条 422 体)。
     成功时按 URL 里的 after 造 rows_n 行, 每行间隔 step → 游标每页前进 rows_n*step。
+    base0: URL 里没有 after (游标=0 的"从头扫描") 时, 造假行的时间基准 ——
+           真实 sub 的 created_utc 不可能早于 Reddit 建站, 用 0 会造出假 1970 行。
     """
     seen = []
     state = {"i": 0}
@@ -146,7 +171,7 @@ def _run(fail, win0=None, max_pages=10, step=10, rows_n=3, after0=_AFTER0):
         seen.append(url)
         if fail(i, url):
             return {"data": None, "error": "Timeout. Maybe slow down a bit"}
-        base = _num(url, "after")
+        base = _num(url, "after") or base0
         return {"data": [
             {"display_name": "probe_%d_%d" % (i, k), "subscribers": 1000,
              "created_utc": base + (k + 1) * step} for k in range(rows_n)]}
@@ -218,6 +243,70 @@ check("D4 ★默认窗下一直失败 → _fails > 8 兜底停 (请求 %d 次, �
       len(_D4_SEEK) <= 12 and "时间窗自适应连续失败" in _D4_LOG
       and "未到末尾" in _D4_LOG,
       "d4 seeks=%d log_tail=%r" % (len(_D4_SEEK), _D4_LOG[-200:]))
+
+# ── D5-D8: 2026-09-19 (游标=0 / 低于地板) ────────────────────────────────────
+print("== D. 2026-09-19: 游标=0/低于地板 → 零 before (修 10k-50k 永远零页) ==")
+
+_WIN_FLOOR = 1104537600     # 与 sub_catalog.py 的 _WIN_FLOOR 默认值一致
+_WIN0 = 15552000
+
+
+def _run_floor(floor):
+    """从 sub_catalog 源码里读回 _WIN_FLOOR 默认值 (防两边写死不同步)。"""
+    import re as _re
+    m = _re.search(r"_WIN_FLOOR = (\d+)", _SC)
+    return int(m.group(1)) if m else floor
+
+
+_WIN_FLOOR = _run_floor(_WIN_FLOOR)
+
+# D5: 游标 = 0 (10k-50k 的真实状态, 上一遍走完后 catalog_band_complete 复位) + 一直失败
+#     → **任何请求都不含 before=**, 也不含非法的 after=0; 退避耗尽后停下
+_D5_SEEK, _D5_LOG, _D5_FT = _run(lambda i, u: True, after0=0, max_pages=30)
+check("D5 ★游标=0 + 一直失败 → %d 个请求里**零个** before= (绝不再算 1970 窗)"
+      % len(_D5_SEEK),
+      len(_D5_SEEK) >= 1 and all("before=" not in u for u in _D5_SEEK)
+      and all("&after=0" not in u for u in _D5_SEEK),
+      str(_D5_SEEK))
+check("D5b ★日志明说『从头扫描、不设上界』, 且不再出现『加时间窗 180 天』(1970)",
+      "从头扫描、不设上界" in _D5_LOG and "加时间窗" not in _D5_LOG,
+      _D5_LOG[-260:])
+check("D5c 仍然退避重试 (不是一次 422 就放弃) —— 出现过 10s 兜底 sleep",
+      _D5_FT.slept.count(10) >= 1, str(_D5_FT.slept))
+
+# D6: 游标 = 0 + 首次失败后成功 → 游标真的推进 (下一次请求 after>0), 全程仍零 before
+_D6_SEEK, _D6_LOG, _ = _run(lambda i, u: i == 0, after0=0, max_pages=3, step=10)
+check("D6 ★游标=0 成功后**能推进** (末尾『续跑游标 %d』) 且全程零 before="
+      % (_AFTER0 + 90),
+      ("续跑游标 %d" % (_AFTER0 + 90)) in _D6_LOG
+      and all("before=" not in u for u in _D6_SEEK),
+      str(_D6_SEEK) + " || " + _D6_LOG[-160:])
+
+# D7: 游标 >0 但**低于地板** (理论上的脏游标) + 一直失败 → 同样零 before
+_LOW = _WIN_FLOOR - 3600
+_D7_SEEK, _D7_LOG, _ = _run(lambda i, u: True, after0=_LOW, max_pages=30)
+check("D7 ★游标 %d (0 < 游标 < 地板) + 一直失败 → 零 before (不产生 before=%d 这类 1970 窗)"
+      % (_LOW, _LOW + _WIN0),
+      len(_D7_SEEK) >= 1 and all("before=" not in u for u in _D7_SEEK),
+      str(_D7_SEEK))
+
+# D8: 游标 = 地板 (边界, 从此**允许**加窗) + 首次失败 → before == 地板 + 180 天 (合法日期)
+_D8_SEEK, _D8_LOG, _ = _run(lambda i, u: i == 0, after0=_WIN_FLOOR, max_pages=2)
+check("D8 ★游标=地板 (边界) → 首次失败即加窗, before=%d (= 地板 + 180 天, 合法日期, 非 1970)"
+      % (_WIN_FLOOR + _WIN0),
+      len(_D8_SEEK) >= 2 and "before=" not in _D8_SEEK[0]
+      and _before_of(_D8_SEEK[1]) == _WIN_FLOOR + _WIN0,
+      str([_before_of(u) for u in _D8_SEEK]))
+
+# D9: 跨全部动态场景: **任何**出现过的 before 都必须 >= 地板 + 180 天 (不变量: 绝不是 1970)
+_ALL_BEFORES = [_before_of(u) for s in (_D1_SEEK, _D2_SEEK, _D3_SEEK, _D4_SEEK,
+                                        _D5_SEEK, _D6_SEEK, _D7_SEEK, _D8_SEEK)
+                for u in s if _before_of(u)]
+check("D9 ★不变量: 所有出现过的 before (%d 个) 都 >= 地板+180 天 (%d), 最小值=%s"
+      % (len(_ALL_BEFORES), _WIN_FLOOR + _WIN0,
+         min(_ALL_BEFORES) if _ALL_BEFORES else "-"),
+      bool(_ALL_BEFORES) and min(_ALL_BEFORES) >= _WIN_FLOOR + _WIN0,
+      "before 有 1970 附近的: %s" % ([b for b in _ALL_BEFORES if b < _WIN_FLOOR + _WIN0],))
 
 print()
 print("PASSED=%d FAILED=%d" % (PASSED, FAILED))

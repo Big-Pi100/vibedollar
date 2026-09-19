@@ -721,7 +721,18 @@ rules_lock_release() {
 }
 
 # 退出 (含异常/被 kill) 也必须释放 —— 否则这把锁要等到"死 pid 回收"才回来。
-trap 'rules_lock_release' EXIT INT TERM
+# ★2026-09-19 (owner 批"修" / 运维安全隐患): INT/TERM 处理器必须**释放锁 + 明确退出**。
+#   旧写法 `trap 'rules_lock_release' EXIT INT TERM` **不退出** —— bash 的 trapped-signal
+#   语义是"处理器跑完继续执行原来的脚本" (不是像默认处置那样终止) → systemctl stop 发完
+#   SIGTERM 后看守**还在跑** (继续下一段阶段/继续 sleep), systemd 只能等到
+#   TimeoutStopSec (默认 90s; 现场实测 ~60s) 再 SIGKILL (退出码 137) 才收得掉;
+#   这段时间里既可能白跑一段阶段, 也可能又拉起新的子进程 → 与编排脚本"停→起"重叠
+#   就会**出现两个看守**。现按 Unix 信号语义显式退出: TERM → 143 (128+15) / INT → 130;
+#   EXIT 仍兜底清理 (rules_lock_release 幂等: token 已清 → 直接 return 0), 不留
+#   _sub_catalog_rules.lock 之类的锁残留。
+trap 'log "收到 SIGTERM — 释放互斥锁后退出 (rc=143)"; rules_lock_release; exit 143' TERM
+trap 'log "收到 SIGINT — 释放互斥锁后退出 (rc=130)"; rules_lock_release; exit 130' INT
+trap 'rules_lock_release' EXIT
 
 # 配对腿: 结构化闭环。owner 口径是"rules 是触达不可缺的数据" —— 只落 raw 还不算补上:
 #   消费侧 (outreach_advice / MCP / 卡片) 读的是

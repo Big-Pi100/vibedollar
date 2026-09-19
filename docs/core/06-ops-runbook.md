@@ -153,6 +153,23 @@
 - 判「端口没起来」至少等 10–15 秒并用 journalctl 确认（handoff-20260915-rev2-delta.md:348-350）。
 - 部署前先断言线上模块存在预期函数（send_lead_digest 那次网络中断致线上跑旧版、真实发出 5 封）（pg-schema-producers-consumers-20260912.md:929-934）。
 
+### 3.7 停/起接力看守（pool-phase）：**必须 `sudo systemctl`**（2026-09-19 owner 批"修"）
+
+【实测现状｜事故】接力看守的 systemd 服务名是 `pool-phase`（业务机，见 §2）。**编排脚本里不带 `sudo` 的 `systemctl stop/start` 会在 ubuntu 用户下静默失败**：polkit 回 `Interactive authentication required`，命令**退出码非 0 但脚本继续往下跑**（旧 `_tools/stop_relay.sh` 连退出码都不看）→ 看起来"停过了/起过了"，实际旧看守还活着 → 紧接着起一份新的就**两个看守并存**（现场发生过，靠人工才兜回单看守）。
+
+【设计意图｜硬纪律】
+- **生产停/起接力一律 `sudo -n systemctl stop|start pool-phase`**（`-n` = 非交互：没配免密就**立刻报错**，而不是卡住或静默过）。
+- 每步**必须查后置条件**，不看输出就等于没做：
+  - 停后 `pgrep -af '[p]ool_phase_supervisor'` 必须**为 0**；
+  - 起后必须**恰好 1 个**看守 + `systemctl is-active pool-phase` = `active` + 无 `_sub_catalog_rules.lock` 残留。
+  - ⚠️ `pgrep -f` 会**自匹配你自己的 `sh -c`**（2026-09-19 刚修过这个 bug）→ 模式里用 `[.]` 打断（`[p]ool_phase_supervisor`）。
+- 停→起全过程用 `trap` + 看门狗保证**一定起得起来**：临时停接力跑单支脚本时，若中途出错必须保证 `start` 被执行（否则整条接力腿静默停摆，只有巡检才会发现）。
+- `_tools/stop_relay.sh` / `_tools/start_relay.sh` 已按上面三条改写（`sudo -n` + 查码 + 后置条件断言 + `[.]` 防自匹配）。
+
+【实测现状｜看守的信号处置（同一批修的第二个隐患）】旧看守是 `trap 'rules_lock_release' EXIT INT TERM` —— 处理器**只释锁、不退出**。bash 的 trapped-signal 语义是"处理器跑完**继续执行**原脚本"，所以 `systemctl stop` 发完 SIGTERM 后看守**还在跑**（继续下一段阶段/继续 sleep），systemd 只能等 `TimeoutStopSec`（默认 90s，现场实测 ~60s）再 SIGKILL（rc=137）才收得掉；这段窗口正好与"停→起"重叠 → 又一个双看守来源。现改为 **TERM → 释锁并 `exit 143`（128+15）/ INT → `exit 130`（128+2）**，`EXIT` 仍兜底清理（`rules_lock_release` 幂等），退出路径不留 `_sub_catalog_rules.lock` 残留。
+
+【设计意图｜守卫】`python tests/test_pool_phase_supervisor_term.py`：静态断言 INT/TERM 处理器含 `exit` 与 `rules_lock_release`、旧裸写法不得残留、两份副本字节一致；动态（真跑 bash + 真发信号）把**真源里的 trap 行逐字**装进假看守 → TERM 应 rc=143 且数秒内退出、锁被清、未越过 trap；并带**差分对照**（换回旧写法则进程活过看门狗 = 证明守卫不是永远绿）。
+
 ---
 
 ## 4. 巡检 ops_check 各段判据与阈值

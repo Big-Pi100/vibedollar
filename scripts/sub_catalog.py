@@ -265,7 +265,19 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
     机理: 上游 Timeout 的成因是**向前搜索距离太长** (要跨稀疏区凑满一页), 不是页大小、
     不是真限流 → **降页有害** (页越小搜索距离越长), **时间窗有效** (把搜索距离封住)。
 
-    做法 (本函数): 失败 → ① 无窗: 加 _WIN0 天窗 (CATALOG_WINDOW_SECONDS, 默认 180 天);
+    2026-09-19 (P4-3 — **修 "10k-50k 永远零页"**): 时间窗下界有**地板** _WIN_FLOOR
+    (CATALOG_CURSOR_FLOOR, 默认 1104537600 = 2005-01-01, Reddit 建站前)。
+    旧逻辑对游标 =0 的带算窗 = 0 + _WIN0 = 15552000 → 生效日 1970-01-01 → 上游
+    **HTTP 400 "'before' must be a valid date"** (实测 log 原文:
+    `before=15552000 ... HTTP Error 400 ... body={"data":null,"error":"'before' must
+    be a valid date (epoch, ISO, or relative)"}`) → 二分到 0.7 天 → 退避耗尽 → 每遍
+    **零页**且游标永停 0 (10k-50k 从 2026-09-18 11:11 起一直如此)。
+    现在: 游标 <= 地板 (含 0/负数) ⟹ **从头扫描、无上界** —— 不发 before 也不发 after
+    (实测该请求 5 次里 3 次 200 + 25 行, 另 2 次上游 422 Timeout 由既有退避兜);
+    恒有 before >= _WIN_FLOOR + _WIN0, 绝不再出现 1970 窗。
+
+    做法 (本函数): 失败 → ① 无窗**且游标 >= 地板**: 加 _WIN0 天窗
+    (CATALOG_WINDOW_SECONDS, 默认 180 天);
     ② 有窗且跨度 > _WIN_MIN(1h): 窗跨度**折半收窄** (win_end = after + max(_WIN_MIN, span//2));
     ③ 已到 1h 仍失败: 打印"时间窗已收到最小 仍失败 — 停"并 break (退避只做最终兜底)。
     每次重试前 sleep 2s 并重发; 连续失败 > 8 次也 break (兜底, 防病态空转)。
@@ -298,6 +310,23 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
         _WIN0 = 15552000
     _WIN_MIN = 3600
     _fails = 0
+    # 2026-09-19 (修 "10k-50k 永远零页"): **时间窗下界地板**。
+    #   上游对 after/before 都要求**合法日期** (生产机实测, 真实 UA):
+    #     after=0                                   → HTTP 400 "'after' must be a valid date"
+    #     before=15552000                           → HTTP 400 "'before' must be a valid date"
+    #   旧逻辑游标 =0 时 win_end = 0 + _WIN0 = 15552000 (1970-01-01 附近) → 400 →
+    #   退避耗尽 → **每遍零页** (log: "续跑游标 0" / zero_pages_rc0), 该带永不动。
+    #   Reddit 建站 2005-06-23 (epoch 1119484800) 之前**不存在任何 sub** → 游标
+    #   <= 地板 (含 0/负数) 等价于"从头开始": 这种情形**不发 before、也不发 after**
+    #   (下界=0 → 从头扫描、无上界)。实测 (min=10000&max=50000&sort=created_utc&
+    #   sort=asc, 无 after 无 before): 5 次里 3 次 **HTTP 200 + 25 行**, 另 2 次上游
+    #   422 Timeout → 由既有退避重试兜 (跨请求/跨轮次都会再试)。
+    #   ★不变量: 发出去的 before 恒 >= _WIN_FLOOR + _WIN0 (≈2005-07), 绝不可能是 1970。
+    _WIN_FLOOR = 1104537600   # 2005-01-01 —— Reddit 建站前, 保守地板
+    try:
+        _WIN_FLOOR = int(os.environ.get("CATALOG_CURSOR_FLOOR", _WIN_FLOOR))
+    except Exception:  # noqa: BLE001 — 脏值保留默认地板
+        pass
     try:
         def _url(limit: int) -> str:
             u = (f"{ENDPOINT}/subreddits/search?min_subscribers={min_subs}"
@@ -307,7 +336,10 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
             # 2026-09-18 (P4-2): 时间窗**上界** —— 实测这是唯一有效机制 (见 docstring 表)。
             #   位置: after 之后、max_subscribers 之前 (与探针验证过的参数顺序一致)。
             if win_end and win_end > after:
-                u += f"&before={win_end}"
+                # 2026-09-19: 地板防线 —— before **绝不允许**落在 Reddit 建站前
+                #   (1970 附近的 before 会被上游 400 拒; 见 scan() 里 _WIN_FLOOR 注释)。
+                if win_end >= _WIN_FLOOR:
+                    u += f"&before={win_end}"
             if max_subs and max_subs < 10 ** 9:
                 u += f"&max_subscribers={max_subs}"
             return u
@@ -342,14 +374,20 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
                           f" ({time.strftime('%Y-%m-%d', time.localtime(after))} → "
                           f"{time.strftime('%Y-%m-%d', time.localtime(_new_end))})")
                     win_end = _new_end
-                elif not win_end:
+                elif not win_end and after >= _WIN_FLOOR:
                     # ① 首次失败 → 加上 _WIN0 天上界 (实测有效: 422 → OK 1.4~2.1s)。
+                    #    ★2026-09-19: 只有**游标在地板之上**才敢算窗 —— 否则
+                    #    win_end = after + _WIN0 会落在 1970 附近 (after=0 → 15552000)
+                    #    → 上游 400 "'before' must be a valid date" → 每遍零页。
                     win_end = after + _WIN0
                     print(f"  页 {page+1}: 无数据/超时 → 加时间窗 {_WIN0 // 86400} 天"
                           f" ({time.strftime('%Y-%m-%d', time.localtime(after))} → "
                           f"{time.strftime('%Y-%m-%d', time.localtime(win_end))})")
                 else:
                     # ③ 窗已收到最小 (1h) 仍失败 → 退避**只作最终兜底**一次。
+                    #    2026-09-19: 游标 <= 地板 (含 0 —— 该带已扫完一遍、游标被
+                    #    catalog_band_complete 复位) 也走这里 —— **没有上界可加**,
+                    #    只退避重试, 绝不伪造 1970 窗。
                     #   2026-09-18 (owner 拍板 ②): 页级退避**默认封顶 10s**
                     #   (可 CATALOG_RETRY_SLEEPS 覆盖)。实测(C6 分带轮转, 清窗): 8 带里
                     #   3 带 **0 次 422** 却卡在 "页 1: 无数据/超时 — sleep 40s 重试" →
@@ -360,16 +398,27 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
                             "CATALOG_RETRY_SLEEPS", "10 10 10").split()]
                     except Exception:  # noqa: BLE001 — 脏值退回默认
                         _sleeps = [10, 10, 10]
+                    _why = ("窗已最小" if win_end else
+                            "游标<=地板: 从头扫描、无上界 (不发 before)" if after < _WIN_FLOOR
+                            else "无窗")
                     for _attempt in _sleeps:
-                        print(f"  页 {page+1}: 窗已最小仍失败 — sleep {_attempt}s 兜底重试...")
+                        print(f"  页 {page+1}: {_why} 仍失败 — sleep {_attempt}s 兜底重试...")
                         time.sleep(_attempt)
                         d = _get(_url(page_limit))
                         if d and d.get("data"):
                             _ok = True
                             break
                     if not _ok:
-                        print(f"  页 {page+1}: 时间窗已收到最小 {_WIN_MIN // 3600}h 仍失败 — 停"
-                              f" (已 {page} 页) — 续跑加 --after {after} 或 --after-latest")
+                        if after >= _WIN_FLOOR:
+                            print(f"  页 {page+1}: 时间窗已收到最小 {_WIN_MIN // 3600}h 仍失败 — 停"
+                                  f" (已 {page} 页) — 续跑加 --after {after} 或 --after-latest")
+                        else:
+                            # 游标 <= 地板: 没有可加的上界 → 从头扫描、无上界仍未通
+                            #   (上游 422 是间歇的 —— 实测同一请求 200/422 交替),
+                            #   这一遍就此收手, 下个接力循环按**同一游标(0)** 再来。
+                            print(f"  页 {page+1}: 游标 {after} <= 地板 {_WIN_FLOOR} → "
+                                  f"从头扫描、不设上界 (不发 before) 仍失败 — 停"
+                                  f" (已 {page} 页) — 下个接力循环按同游标重试")
                         break
                 if _ok:
                     _fails = 0          # 兜底退避成功 → 本页直接可用, 不再重发
