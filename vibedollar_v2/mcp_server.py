@@ -65,6 +65,52 @@ from typing import Any, Mapping
 from fastmcp import FastMCP
 from fastmcp.server import Context
 from fastmcp.server.dependencies import CurrentHeaders
+from fastmcp.tools.tool import ToolResult
+from mcp.types import TextContent
+
+
+class RateLimited(Exception):
+    """限流拒绝 (2026-09-19 G1①): **结构化**错误体 —— 不再只是一句人话。
+
+    为什么: 免费档 write 桶只有 5 req/60s, 而"新建订阅"这条主路径上的
+    next_steps 曾推 6 次单独的写调用 → 客户 agent 必然在第 6 次撞限流,
+    却只拿到一句 `rate limit exceeded (5 req/60s for free tier, write bucket)`
+    —— 里面**没有**"还要等几秒"(客户端无法退避) 和"是哪个桶"(无法判断
+    换成 batch / 只读桶能不能继续)。现在随异常带 body, 由
+    _VibedollarMCP.call_tool 转成一个 isError=true 的**纯 JSON** 响应体:
+        {"ok":false, "code":"rate_limited", "bucket":"write", "tier":"free",
+         "limit":5, "window_s":60, "used":5, "retry_after_s":43, ...}
+    (旧版 = FastMCP 默认的 "Error calling tool 'x': <人话>" 文本, 不可解析。)
+    """
+
+    def __init__(self, body: dict):
+        self.body = dict(body or {})
+        super().__init__(self.body.get("error") or "rate limited")
+
+
+def _rate_limited_of(exc) -> "RateLimited | None":
+    """在异常链里找 RateLimited —— FastMCP 会把工具函数抛的异常包一层
+    ToolError(`Error calling tool 'x': ...`) from e, 原异常在 __cause__ 上。"""
+    seen = 0
+    e = exc
+    while e is not None and seen < 12:
+        if isinstance(e, RateLimited):
+            return e
+        e = getattr(e, "__cause__", None) or getattr(e, "__context__", None)
+        seen += 1
+    return None
+
+
+def _rate_limited_result(rl: RateLimited) -> ToolResult:
+    """限流 → isError=true + **纯 JSON** content (调用方可直接 json.loads)。
+
+    刻意不写 structured_content: 那条路要求工具声明 outputSchema, 而本服务
+    37 个工具都是自由 dict。纯 JSON 文本已经满足"结构化, 别只给人话"。
+    """
+    return ToolResult(
+        content=[TextContent(type="text",
+                             text=json.dumps(rl.body, ensure_ascii=False))],
+        is_error=True)
 
 
 class _VibedollarMCP(FastMCP):
@@ -73,14 +119,24 @@ class _VibedollarMCP(FastMCP):
     每 tools/call +1 (ts_hour 粒度) — 巡检读最近 24h 峰值 req/h,
     超触发点 (4.2 req/s 持续 = 15120 req/h) 🟠 告警提示多 worker。
     失败静默 (不阻塞主流程)。
+
+    2026-09-19 (G1①): 同时是**限流结构化错误体**的唯一转换点 —— 原先是同步
+    def 包一个 await 点, 现在改成 async def 以便捕获异常 (调用方一律 await,
+    语义不变)。
     """
 
-    def call_tool(self, name, arguments=None, **kw):
+    async def call_tool(self, name, arguments=None, **kw):
         try:
             _count_usage(name)
         except Exception:
             pass
-        return super().call_tool(name, arguments, **kw)
+        try:
+            return await super().call_tool(name, arguments, **kw)
+        except Exception as _e:  # noqa: BLE001 — 只接管限流, 其余原样抛
+            _rl = _rate_limited_of(_e)
+            if _rl is not None:
+                return _rate_limited_result(_rl)
+            raise
 
 
 mcp = _VibedollarMCP("vibedollar-v2")
@@ -704,9 +760,13 @@ def _tier_of(key: str) -> str:
 
 
 def _rate_limit(key: str, kind: str = "write") -> None:
-    """滑动窗口限流 (分桶): 超限 raise ValueError (限流故障静默不阻塞)。
+    """滑动窗口限流 (分桶): 超限 raise **RateLimited** (限流故障静默不阻塞)。
 
     kind: read (纯 SQL) / pipeline (计费管道) / write (默认) — 各自独立计数。
+
+    2026-09-19 (G1①): 超限从 `ValueError(人话)` 改成 `RateLimited(结构化 body)`。
+    body 至少含 retry_after_s (还要等几秒 —— 客户端可直接 sleep 后重试) 与
+    bucket/tier/limit/window_s/used (判断"换 batch 工具 / 换只读桶能否继续")。
     """
     _clean_rate_dicts()  # D1: 顺带清理
     try:
@@ -724,11 +784,27 @@ def _rate_limit(key: str, kind: str = "write") -> None:
         bucket = _RATE_BUCKETS.get(kind, _RATE_LIMIT)
         limit = bucket.get(tier, bucket.get("free", 5))
         if len(h) >= limit:
-            raise ValueError(
-                f"rate limit exceeded ({limit} req/{_RATE_WINDOW}s for {tier} tier, "
-                f"{kind} bucket)")
+            # 窗口内最早那次调用过期时, 就腾出一个名额 —— 这就是 retry_after 的来源。
+            # 向上取整 + 至少 1s (客户端拿到 0 会立刻重试再撞一次)。
+            _ra = int(h[0] + _RATE_WINDOW - now) + 1 if h else _RATE_WINDOW
+            _ra = max(1, min(_RATE_WINDOW, _ra))
+            raise RateLimited({
+                "ok": False,
+                "code": "rate_limited",
+                "error": (f"rate limit exceeded ({limit} req/{_RATE_WINDOW}s "
+                          f"for {tier} tier, {kind} bucket)"),
+                "bucket": kind,
+                "tier": tier,
+                "limit": limit,
+                "window_s": _RATE_WINDOW,
+                "used": len(h),
+                "retry_after_s": _ra,
+                "hint": (f"retry after {_ra}s; 批量化可少占窗 "
+                         "(vibe_keyword_add_batch 一次一批); "
+                         "read/pipeline 是**独立**桶, 可继续调用"),
+            })
         h.append(now)
-    except ValueError:
+    except RateLimited:
         raise
     except Exception:
         pass  # 限流故障不阻塞主流程
@@ -1057,6 +1133,17 @@ def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
                 "max_results": limits["max_results"],
                 "quota": {"scope": scope, "used": quota_used, "limit": q_limit},
                 "quota_used": quota_used,
+                # G8f (2026-09-19): 同一响应里**两套本月用量**口径不同, 原先只靠
+                #   字段名区分 (quota.used 76 vs claim_quota.month_used 20 —— 实测报告
+                #   原文), 读的人以为其中一个错了。加一句显式解释。
+                "quota_note": (
+                    "本响应有**两套**额度口径, 别混用: "
+                    "quota{scope,used,limit} = 旧口径「本月已**交付**条数」"
+                    "(delivered_log 行数; 保留作历史对照, **已不是计费口径**); "
+                    "claim_quota{month_used,month_limit,...} = **现行计费口径**"
+                    "「本月**首次领取**条目数」(usage_log.leads_used 之和, 超出按 "
+                    "over_price_per_1k 从 settlement_currency 对应钱包扣)。"
+                    "两个数字不同是正常的 —— 交付 ≠ 领取。"),
                 "billing_model": "claimed_items_v2_wallets",
                 "settlement_currency": cur,
                 "settlement_currency_source": settle["source"],
@@ -1391,6 +1478,10 @@ def vibe_subscribe(
         "product": product,
         "setup": _st,
         "next_steps": _st.get("next_steps") or [],
+        # G7 (2026-09-19): 三套状态词表的唯一映射表 (单源 = product_match.STATE_LEGEND)。
+        # 订阅是冷启动的入口, 客户最先在这里遇到 setup/source_status/gap_reason ——
+        # 放在这里最省一次困惑。
+        "state_legend": _pm.STATE_LEGEND,
         "message": _msg,
     }
 
@@ -1410,10 +1501,15 @@ def _mk_pending_item(r) -> dict:
             _pid = url.split("/comments/")[1].split("/")[0]
     except Exception:  # noqa: BLE001
         _pid = ""
+    _sc = pre_score(score)
     out = {
         "id": lid, "title": title or "", "url": url or "",
         "post_id": _pid, "body": (body or "")[:40000],
-        "subreddit": subreddit or "", "score": score,
+        "subreddit": subreddit or "",
+        # G5 (2026-09-19): 库里 score=0 是**"还没预评分"的哨兵值**, 不是"评了 0 分"
+        #   —— 直接回 0 会让调用方(和它的人类)以为系统给过分。统一归一成 null,
+        #   再用 prescored 布尔字段显式回答"这条到底有没有预评分"。
+        "score": _sc, "prescored": _sc is not None,
         "reason": reason, "intent": {"level": intent},
         "found_at": created, "kw": kw,
         # 2026-09-09: is_comment 以 kw_type='comment' 为准 — 帖行
@@ -1426,6 +1522,63 @@ def _mk_pending_item(r) -> dict:
         out["claimed_by"] = r[12] or "agent"
         out["sent_at"] = r[13] or ""
     return out
+
+
+def pre_score(v):
+    """预评分归一 (G5, 2026-09-19): 0 / NULL / 空串 = **未预评分** → None; >0 → int。
+
+    lead_pool.score 的 0 是"服务端没有预评分"的哨兵 (FTS 只做匹配不做打分,
+    扣分只在关键词降权里发生)。响应里回 0 会让 `score_note` 声称的"含系统预评分"
+    看起来成立 —— 实测 5197 条 new 候选 score 全 0 / intent 全 unknown。
+    """
+    try:
+        n = int(v)
+    except Exception:  # noqa: BLE001
+        return None
+    return n if n > 0 else None
+
+
+def clean_ts(v):
+    """时间戳列净化 (G8b, 2026-09-19): PG 迁移期的 **两个单引号字面量** → None。
+
+    product_keywords.last_observed 的**列默认值**被写成 (chr(39) || chr(39))
+    (= 2 字符的 \'\'), 实测 12492 行里 **4641 行**存的正是这个字面量, 而
+    `r[8] or ""` 对它为真 → 响应里原样回 "\'\'" (客户端读到一个"坏掉的时间戳",
+    既非空也非 null)。同类污染此前在 lead_pool.body / comment_id 上出现过
+    (\'\'\'\'::text)。这里在**读面**统一归一, 数据面由
+    scripts/repair_pg_quote_literals.py 走合并腿修 (不手工 UPDATE)。
+    """
+    s = "" if v is None else str(v).strip()
+    if not s or s.strip("'") == "" or s in ("null", "NULL", "None"):
+        return None
+    return s
+
+
+def pending_counts(conn, sub_id: int, key: str) -> dict:
+    """本订阅"已领取未判定"的全量计数 (G8d, 2026-09-19)。
+
+    原先 pending_count 只在 peek / locked 两个分支出现, 其余分支**没有这个字段**
+    —— 客户端读到的 undefined/null 与 0 混用 (实测报告 G8d: "有时 null 有时 int")。
+    现在所有分支都带, 恒为 int (空 = 0); 顺带拆出 agent/web 两端供闸门排障
+    (闸门 PENDING_LOCK 只数 agent —— 见 vibe_leads 的 §13 注释)。
+    一次 GROUP BY 同时供 pending_n / web_pending 使用 (不额外加查询)。
+    """
+    try:
+        rows = conn.execute(
+            "SELECT COALESCE(claimed_by,'agent'), COUNT(*) FROM lead_pool "
+            "WHERE sub_id=? AND api_key=? AND status='sent' "
+            "AND " + NONDELIVERABLE_FILTER + " GROUP BY 1",
+            (sub_id, key)).fetchall()
+    except Exception:  # noqa: BLE001 — 计数失败降级为 0, 不阻塞领取
+        return {"pending_count": 0, "pending_count_agent": 0, "pending_count_web": 0}
+    n_agent = n_web = 0
+    for who, n in rows:
+        if str(who or "agent") == "web":
+            n_web += int(n or 0)
+        else:
+            n_agent += int(n or 0)
+    return {"pending_count": n_agent + n_web,
+            "pending_count_agent": n_agent, "pending_count_web": n_web}
 
 
 @mcp.tool()
@@ -1499,6 +1652,9 @@ def vibe_leads(
         # (活跃语义是"最近 7 天有领取才触发优化", 看一眼不算领取)。
         if peek:
             _cap = max(1, min(int(limit or 20), WEB_PENDING_CAP))
+            _pcr = pending_counts(conn, subscription_id, key)
+            _pool = sub_pool_stats(conn, key).get(int(subscription_id),
+                                    {"new": 0, "sent": 0, "delivered": 0, "rejected": 0})
             _rows = conn.execute(
                 "SELECT id, url, title, body, subreddit, score, reason, intent, "
                 "created_at, kw, comment_id, kw_type, claimed_by, sent_at FROM lead_pool "
@@ -1510,15 +1666,30 @@ def vibe_leads(
             _by = {}
             for _p in _pend:
                 _by[_p["claimed_by"]] = _by.get(_p["claimed_by"], 0) + 1
+            # G6 (2026-09-19): 这个字段原先叫 `stats`, 装的是**池库存** (new=可领数),
+            #   却与同一响应里"当前没有待判定的候选"的文案**字面矛盾** —— 实测:
+            #   stats.new=3 与"没有待判定"同时出现, 读的人以为系统自相矛盾。
+            #   现改名 pool_stats (明确是"池"不是"待判定"), 并把两个数都写进 message。
+            #   (app.js 的 peek 消费方只读 pending/pending_count, 不读 stats —— 已核对)
+            from vibedollar_v2.pipeline import product_match as _pm_pk
             return {"ok": True, "data": {
                     "posts": [], "count": 0,
                     "source_status": "pending",
-                    "stats": sub_pool_stats(conn, key).get(int(subscription_id),
-                             {"new": 0, "sent": 0, "delivered": 0, "rejected": 0}),
-                    "pending": _pend, "pending_count": len(_pend),
+                    "pool_stats": _pool,
+                    "pool_stats_note": ("池库存口径: new=可领取(未领取, 不计费) / "
+                                        "sent=已领取未判定 / delivered,rejected=历史"),
+                    "pending": _pend,
+                    "pending_returned": len(_pend),
+                    # G8d: 恒为 int (空 = 0); 全量口径 (不受 limit 截断)
+                    "pending_count": _pcr["pending_count"],
+                    "pending_count_agent": _pcr["pending_count_agent"],
+                    "pending_count_web": _pcr["pending_count_web"],
                     "pending_by": _by,
-                    "message": (f"服务端有 {len(_pend)} 条已领取未判定 (只读清单, 未计费)"
-                                if _pend else "当前没有待判定的候选"),
+                    "state_legend": _pm_pk.STATE_LEGEND,
+                    "message": ("只读清单 (未计费): 可领取 %d 条 (pool_stats.new) / "
+                                "已领取未判定 %d 条 (本次返回 %d 条)"
+                                % (_pool.get("new", 0), _pcr["pending_count"],
+                                   len(_pend))),
                     "cost_usd": 0.0}}
 
         # 2026-09-10 计费定稿 (docs/billing-spec-20260910.md):
@@ -1560,21 +1731,17 @@ def vibe_leads(
         # 才锁下一批; 未满则允许继续领取 (本批上限 = 剩余闸门预算)。
         # 2026-09-11 (§13): **只数 agent 领的** —— web 领了没评不清空 agent 预算,
         # 也不锁下一批 (它在下面会被 agent 领回); web 侧另有 WEB_PENDING_CAP 兜底。
-        pending_n = int(conn.execute(
-            "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? "
-            "AND status='sent' AND claimed_by='agent' AND " + NONDELIVERABLE_FILTER,
-            (subscription_id, key)).fetchone()[0] or 0)
-        web_pending = 0
+        # G8d (2026-09-19): 一次 GROUP BY 同时给出 agent / web / 合计三口径 ——
+        #   所有分支的 pending_count 都从这里取, 保证"有时 null 有时 int" 不再发生。
+        _pc = pending_counts(conn, subscription_id, key)
+        pending_n = _pc["pending_count_agent"]
+        web_pending = _pc["pending_count_web"]
         sent_rows = []
         if src == "web":
             # §13 web 端: **手里有未判的就不再发新货** —— 直接把本端未判条目还给你
             # (跨设备/清缓存后也能找回: 判完再点领取才发下一批)。因此 web 待判
             # 自然被限制在一批之内; WEB_PENDING_CAP 是防御性回吐上限 (一次最多
             # 回吐 100 条列表), 不作为"锁住不给看"的错误。
-            web_pending = int(conn.execute(
-                "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? "
-                "AND status='sent' AND claimed_by='web' AND " + NONDELIVERABLE_FILTER,
-                (subscription_id, key)).fetchone()[0] or 0)
             if web_pending > 0:
                 sent_rows = conn.execute(
                     "SELECT id, url, title, body, subreddit, score, reason, intent, "
@@ -1594,14 +1761,26 @@ def vibe_leads(
         if sent_rows:
             # 2026-09-12: 字段构造抽到 _mk_pending_item (与 peek 清单共用, 防漂移)
             pending = [_mk_pending_item(_r) for _r in sent_rows]
+            from vibedollar_v2.pipeline import product_match as _pm_lk
+            _pool_lk = sub_pool_stats(conn, key).get(int(subscription_id),
+                        {"new": 0, "sent": 0, "delivered": 0, "rejected": 0})
             return {"ok": True, "data": {"posts": [], "count": 0,
                     "source_status": "locked",
-                    "stats": sub_pool_stats(conn, key).get(int(subscription_id),
-                             {"new": 0, "sent": 0, "delivered": 0, "rejected": 0}),
-                    "pending": pending, "pending_count": len(pending),
-                    "message": f"你有 {len(sent_rows)} 条候选待评分，这是你已领取但未评分的 "
-                               "候选（含 id），请用这些 id 调用 vibe_submit_score 评分"
-                               "（评分通过才计费，不相关也请回传），全部处理完即可领取下一批"},
+                    # G6: pool_stats 是权威名; stats 保留为**同一对象**的兼容别名
+                    #   (app.js 的领取路径读 d.stats 取库存 —— 已核对, 不能删)。
+                    "pool_stats": _pool_lk,
+                    "stats": _pool_lk,   # [deprecated] 兼容别名, 新代码用 pool_stats
+                    "pending": pending,
+                    "pending_returned": len(pending),
+                    # G8d: 恒为 int (空 = 0), 全量口径 (不受本批返回条数截断)
+                    "pending_count": _pc["pending_count"],
+                    "pending_count_agent": _pc["pending_count_agent"],
+                    "pending_count_web": _pc["pending_count_web"],
+                    "state_legend": _pm_lk.STATE_LEGEND,
+                    "message": (f"你有 {_pc['pending_count']} 条候选待评分 (本次返回 "
+                                f"{len(pending)} 条)，这是你已领取但未评分的 "
+                                "候选（含 id），请用这些 id 调用 vibe_submit_score 评分"
+                                "（评分通过才计费，不相关也请回传），全部处理完即可领取下一批")},
                     "cost_usd": 0.0}
 
         # 取候选 (status='new', 未评分状态, 不扣费)
@@ -1647,11 +1826,18 @@ def vibe_leads(
             # (web 端领不到货的根因); 文案无需改 (写过的死分支已删, 避免读代码的人
             # 以为这里是闸门的返回点)。
             _msg = plan["message"] or "暂无可领取的候选"
+            from vibedollar_v2.pipeline import product_match as _pm_ng
+            _pool_ng = sub_pool_stats(conn, key).get(int(subscription_id),
+                        {"new": 0, "sent": 0, "delivered": 0, "rejected": 0})
             return {"ok": True, "data": {
                     "posts": [], "count": 0,
                     "source_status": plan["status"],
-                    "stats": sub_pool_stats(conn, key).get(int(subscription_id),
-                             {"new": 0, "sent": 0, "delivered": 0, "rejected": 0}),
+                    "pool_stats": _pool_ng,
+                    "stats": _pool_ng,   # [deprecated] 兼容别名 (app.js 读它取库存)
+                    "pending_count": _pc["pending_count"],
+                    "pending_count_agent": _pc["pending_count_agent"],
+                    "pending_count_web": _pc["pending_count_web"],
+                    "state_legend": _pm_ng.STATE_LEGEND,
                     "billing": {
                         "claimed_this_month": month_claimed,
                         "claimed_quota": lim["claimed_quota"],
@@ -1709,24 +1895,35 @@ def vibe_leads(
             # + 下一步工具名 (只提示, 不代生成); ② 保持原文案。
             from vibedollar_v2.pipeline import product_match as _pm
             _setup = _pm.setup_state(subscription_id, conn)
+            _pool_w = sub_pool_stats(conn, key).get(int(subscription_id),
+                        {"new": 0, "sent": 0, "delivered": 0, "rejected": 0})
+            _pend_keys = {"pending_count": _pc["pending_count"],
+                          "pending_count_agent": _pc["pending_count_agent"],
+                          "pending_count_web": _pc["pending_count_web"]}
             if pool_count == 0 and _setup.get("config_missing"):
                 return {"ok": True, "data": {
                         "posts": [], "count": 0,
                         "source_status": "config_missing",
                         "setup": _setup,
                         "next_steps": _setup.get("next_steps") or [],
-                        "stats": sub_pool_stats(conn, key).get(int(subscription_id),
-                                 {"new": 0, "sent": 0, "delivered": 0, "rejected": 0}),
+                        "pool_stats": _pool_w,
+                        "stats": _pool_w,   # [deprecated] 兼容别名
+                        "state_legend": _pm.STATE_LEGEND,
+                        **_pend_keys,
                         "message": _pm.config_missing_message(
                             _setup, "暂无候选线索 — ")},
                         "cost_usd": 0.0}
             return {"ok": True, "data": {"posts": [], "count": 0,
                     "source_status": "waiting" if pool_count == 0 else "exhausted",
                     "setup": _setup,
-                    "stats": sub_pool_stats(conn, key).get(int(subscription_id),
-                             {"new": 0, "sent": 0, "delivered": 0, "rejected": 0}),
-                    "message": "暂无候选线索, 后台正在搜索中, 请稍后查看" if pool_count == 0
-                    else "候选池已清空, 等待后台下次搜索"},
+                    "pool_stats": _pool_w,
+                    "stats": _pool_w,   # [deprecated] 兼容别名
+                    "state_legend": _pm.STATE_LEGEND,
+                    **_pend_keys,
+                    "message": ("暂无候选线索 (配置齐全, 这一轮池里还没料 —— "
+                                "只是还没轮到, 不是缺配置), 后台持续搜索中, 请稍后查看"
+                                if pool_count == 0
+                                else "候选池已清空, 等待后台下次搜索")},
                     "cost_usd": 0.0}
 
         # R31b (2026-08-26 复评修复): 热度字段 — lead_pool 无 post_id 列
@@ -1848,7 +2045,9 @@ def vibe_leads(
                 # 2026-08-28 (综合修复 5.2): body 交付 — 用户评分可看正文
                 "body": (body or "")[:40000],
                 "subreddit": subreddit,
-                "score": score, "reason": reason, "intent": {"level": intent},
+                # G5 (2026-09-19): 0 = 未预评分哨兵 → null (诚实); prescored 显式回答。
+                "score": pre_score(score), "prescored": pre_score(score) is not None,
+                "reason": reason, "intent": {"level": intent},
                 "found_at": created, "kw": kw,
                 # 2026-09-09: is_comment 以 kw_type='comment' 为准 (帖行
                 # comment_id 曾因列默认污染误判; 评论候选才返回 comment_id)
@@ -1907,16 +2106,35 @@ def vibe_leads(
                     "kw_type=competitor 的候选来自竞品对比帖(参考信号, 意图弱于长尾需求帖); "
                     "tail 为直接痛点/需求帖(优先处理); 每条候选均带 kw_type 字段可过滤")
 
+        _n_prescored = sum(1 for p in posts_out if p.get("prescored"))
+        _pool_ok = sub_pool_stats(conn, key).get(int(subscription_id),
+                    {"new": 0, "sent": 0, "delivered": 0, "rejected": 0})
+        from vibedollar_v2.pipeline import product_match as _pm_ok
         return {"ok": True, "data": {"posts": posts_out, "count": len(posts_out),
                 "source_status": "ok",
-                "stats": sub_pool_stats(conn, key).get(int(subscription_id),
-                         {"new": 0, "sent": 0, "delivered": 0, "rejected": 0}),
+                "pool_stats": _pool_ok,
+                "stats": _pool_ok,   # [deprecated] 兼容别名 (app.js 读它取库存)
+                "pending_count": _pc["pending_count"],
+                "pending_count_agent": _pc["pending_count_agent"],
+                "pending_count_web": _pc["pending_count_web"],
+                "state_legend": _pm_ok.STATE_LEGEND,
                 "source_detail": f"候选 {len(posts_out)} 条 (首领即计费: 本次计费 {n_bill} 条"
                                  + (f", 领回他端未评 {n_takeover} 条不计费" if n_takeover else "")
                                  + (f", {n_skip_nobody} 条因池中已无正文被清理" if n_skip_nobody else "")
                                  + f"); 评分/重复查看/导出不计费",
                 "subscription_id": subscription_id, "product": sub[1],
-                "score_note": "候选含系统预评分(参考), 请用 vibe_submit_score 回传你的评分",
+                # G5 (2026-09-19): 原文案**无条件**说"候选含系统预评分", 而实测
+                #   sub371 的 5197 条 new 候选 score 全 0 / intent 全 unknown ——
+                #   文案与数据直接打架 (同一响应里 reason 自己写着"候选（未预评分）")。
+                #   现在按**本批真实情况**二选一: 有分才说含预评分, 没分就直说没有。
+                "score_note": (
+                    "本批候选**无系统预评分** (score=null, prescored=false) —— "
+                    "服务端只做关键词匹配入池、不打分; 请用你自己的 LLM 判定后回传 "
+                    "vibe_submit_score"
+                    if _n_prescored == 0 else
+                    f"本批 {_n_prescored}/{len(posts_out)} 条候选含系统预评分(参考); "
+                    "其余 score=null 表示未预评分。请统一用 vibe_submit_score 回传你的评分"),
+                "prescored_items": _n_prescored,
                 "skipped_no_body": n_skip_nobody,
                 "billing": {
                     "claimed_batch": len(posts_out),
@@ -2778,8 +2996,10 @@ def vibe_keywords(
             {"kw": r[0], "kw_type": r[1] or "tail", "status": r[2],
              "source": r[3] or "auto", "query_count": r[4] or 0,
              "hit_count": r[5] or 0, "n_pooled": r[6] or 0,
-             "avg_score": r[7] or 0, "last_observed": r[8] or "",
-             "created_at": r[9] or "", "removed_at": r[10] or "",
+             "avg_score": r[7] or 0,
+             # G8b: 引号字面量/空 → None (不再是 "\'\'")
+             "last_observed": clean_ts(r[8]),
+             "created_at": clean_ts(r[9]) or "", "removed_at": clean_ts(r[10]) or "",
              # F1.5 (2026-09-06): 词级交付/无效/回收 + 典型无效评语
              "n_delivered": kw_stats.get(r[0], {}).get("delivered", 0),
              "n_valid": kw_stats.get(r[0], {}).get("valid", 0),
@@ -3316,6 +3536,8 @@ def vibe_sub_health(
             "gap_missing": setup.get("missing") or [],
             "gap_detail": gap_detail,
             "setup": setup,
+            # G7 (2026-09-19): 三套状态词表的唯一映射表 (单源 product_match.STATE_LEGEND)
+            "state_legend": _pm.STATE_LEGEND,
             "delivered_month": delivered_month, "delivered_total": delivered_total,
             "collecting_ok": collecting_ok, "last_opt": last_opt,
             # ── 作用域②: 承诺交付评估 (权威字段名 commitment_assessment) ──

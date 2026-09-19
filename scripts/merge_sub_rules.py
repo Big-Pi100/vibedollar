@@ -418,6 +418,43 @@ def build_structured(raw: list, cat_submit: str, cat_desc: str, llm_lookup: dict
                 "structured 未登记的分组 %r (code=%r) —— 加组必须同步: build_structured 分派 + "
                 "STRUCTURED_KEYS + doc §2.0/§2.1/§2.4 + tests/test_rules_leg.py" % (grp, code))
         code_subs[code] += 1
+    # ── DQ2 (2026-09-19, 数据质量②): raw 为空时用**分析腿**兜底填 structured ──
+    # 现象 (r/petsitting, 实测): rules_json.raw = [] (规则 API 没返回任何规则) →
+    #   structured.bans = [] ; 而**同一行**的 rule_flags = 'no_selfpromo,read_the_faq'
+    #   (分析腿从 submit_text 抽到的, rules_source=submit_text)。两列**互相矛盾**:
+    #   消费侧 (outreach_advice) 读 structured 报 rules.available=false 说"本社区暂无
+    #   规则归档", 运维读 rule_flags 却看到 no_selfpromo —— 谁也说不清该信哪个。
+    # 判据 (owner 定调): **structured 是 canonical** → 缺的信息要**补进 structured**,
+    #   而不是让两列长期并存。submit_text 里"Please no work/job offers, advertising
+    #   your company…"确实是本社区的规则, 只是不在 rules API 数组里 —— 所以这是
+    #   **merge 的漏**, 不是数据源没有。
+    # 范围 (最小侵入): 只在 raw **一条对应分组条目都没给出**时才兜底 (st[grp] 空),
+    #   只补**已登记组**的 canonical code (未登记 = fail-closed 不补, 与主循环一致),
+    #   来源写进既有的 `by` 字典 (值 'submit_text'), 不新增 structured 顶层键。
+    if not st["bans"]:
+        _fb_txt = (cat_submit or "").strip() or (cat_desc or "").strip()
+        if _fb_txt:
+            try:
+                _fb = SR.analyze(_fb_txt, "submit_text")
+                _fb_flags, _fb_bad = SR.canon_flags(list(_fb.get("flags") or []))
+                _fb_ev, _fb_evbad = SR.canon_evidence(_fb.get("evidence") or {})
+            except Exception as _e:  # noqa: BLE001 — 兜底失败不该让整行 merge 失败
+                print("[merge] submit_text 兜底分析失败: %r" % (_e,))
+                _fb_flags, _fb_ev = [], {}
+            for _c in _fb_flags:
+                _grp = RM.CODE_GROUP.get(_c)
+                if _grp not in ("bans", "topic_bans", "process", "content_form"):
+                    continue          # 未登记组/非分组码 → 不补 (fail-closed)
+                if any(x.get("code") == _c for x in st[_grp]):
+                    continue
+                st[_grp].append({
+                    "code": _c, "applies_to": "unknown",
+                    # 分析与 LLM 复核都不在手上 → 程度**不猜**, 一律 unknown
+                    "enforcement": "unknown", "policy": "unknown",
+                    "evidence": str(_fb_ev.get(_c) or "")[:200],
+                })
+                by[_c] = "submit_text"
+                _bump("submit_text_fallback")
     # ── 数值门槛：**三源合并 + 冲突取严**（2026-09-14 实测结论）──
     # 为什么必须三源：r/fashionreps 的 "account MUST be over 30 days" **只在 submit_text
     # （版主须知）里**，规则数组里压根没有（数组里有的是 "14 day ban" 这种**处罚时长**）。

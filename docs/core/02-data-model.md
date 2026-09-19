@@ -40,9 +40,19 @@
 ### 3.2 `sub_catalog`（sub 注册表）
 
 - 【实测】97,707 行（本会话实测；会话开始时 95,217）；`rules_json` 100%、`structured` 100%。
+- **`display_name` 归一化（DQ3, 2026-09-19）**：catalog 名以 **`lead_pool.subreddit`**
+  为真源（同归一化键投票），且**不应带 `r/` 前缀**。实测漂移 77 行已由
+  `scripts/fix_sub_catalog_case.py` 归一（残留 0）。绝大多数查询已用归一化表达式
+  （`lower(btrim(regexp_replace(display_name,'^/?r/','','i')))`），但仍有**精确匹配**
+  路径（`sub_rules.py` / `post_store.py` 的 `WHERE display_name=?`）会静默丢行 ——
+  所以写侧新值也要过同一归一化。（⚠️ `lead_pool.subreddit` 自身仍有 `r/xxx` 污染写法。）
 - **全库门槛**（实测值）：`min_account_age_days 201` / `min_karma 324` /
   `selfpromo_ratio_pct 108` / `scope 498`；
-  `min_comment_karma` 与 `negative_karma_moderated` = **0**（细则维度确定性抽不到）。
+  `min_comment_karma` 与 `negative_karma_moderated` = **0**（细则维度确定性抽不到；
+  2026-09-19 复核：这三项在 **158,676 行里 0 行有值**，连同 `min_link_karma` 一起）。
+  → 消费侧纪律（DQ1）：**不把它们当数值门槛宣传**，但要在响应里显式标「不可得」
+  （`rules.gates_unavailable`），否则留白会被读成"没有要求"。清单单源：
+  `outreach_advice.GATES_UNAVAILABLE`。
 - 精提取：1,142 个"产品实际用到的 sub"由 LLM 精提取，其余为确定性口径。
 - **`rules_json.structured` 的形状**（合并产物；消费者读这个）：
   `bans[] / topic_bans[] / process[] / scope{text} / gates{} / gates_stated[] / notes[] / by{} / disagreements[] / unmapped[] / proposed[] / merged_at`。

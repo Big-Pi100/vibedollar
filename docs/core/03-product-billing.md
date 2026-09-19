@@ -312,10 +312,57 @@
   - `lead` **必须带 `subreddit`**（`outreach_advice.py:255` 读的就是它）；传 `sub`/`sub_id` 会渲染成 `sub: r/?`。
   - `reasons` 必须是 `build_verdict(...)["reasons"]`（`[{"code": …}]`）；把草稿列表塞进来会渲染出 `判定理由(code): None, None, None`（`:262-264` 取的是 `r["code"]`）。
   - `rules` 是 `rules_view(...)` 的返回；**8 条硬约束与 12 句范例由函数内部生成**（签名里没有 drafts 入参）。
-- `rules_view` 返回键（实测）：`available / bans / enforcement_notes / fetched_at / gate_evidence / gates / gates_stated / missing / scope / selfpromo_policy / source / url`。
+- `rules_view` 返回键（实测）：`available / raw_available / available_note / bans /
+  enforcement_notes / fetched_at / gate_evidence / gates / gates_stated /
+  gates_unavailable / gates_unavailable_note / missing / scope / selfpromo_policy /
+  source / url`（`raw_available` 与 `gates_unavailable` 为 2026-09-19 增补，见下）。
+- `draft_prompt(lead, l1, verdict, reasons, rules, publish=None)`：新签名多一个 `publish`
+  （= `publish_verdict(...)` 的返回），用于渲染「该不该发 / 发在哪」段；不传则显示"未评估"。
 
 **四层判定与优先级（`build_verdict`）**：L2 帖子/评论本身（removed/locked/archived/dup/stale）**一票否决** → L1 社区政策门槛 → L1 移除率（≥15% 谨慎、≥30% 谨慎(强)）→ **数据缺失一律降级为 `careful` 并写进 `unknowns`**（不许拿未知当安全）→ L4 门槛（gates）→ **规则门槛**（`rules` 是归档快照，**只有 L4 已填时**才允许产生规则类 blocker，否则仅作 reason/unknown，防止用旧版规误杀）。
 
 **数据依赖（与本轮数据层工作直接相关）**：规则 code 已 canonical（`no_selfpromo` 等不再有旧名）→ 判定分支不再失效；`scope.text`（13,189 行、复核脏值 0）会在任务书里多一行「话题范围」；`gates`/`gate_evidence` 提供门槛证据（截断 `DRAFT_RULE_EXCERPT=300`）；`content_form` 等**缺键按空处理**（见 `docs/sub-rules-schema-v1-20260914.md` §2.11）；`submit_text` **上游没有就不补**（实测该字段常为 0，任务书相应缺行属正常）。
 
 **实测样例（`delivered_log id=3477`，sub=SaaS）**：`verdict=careful`、`reasons=[{"code":"rule_selfpromo_conditional"}]`、`blockers=[]`、`unknowns=[l1_missing, l4_missing]`、任务书 **2,398 字**（含「话题范围」与 `no_selfpromo=remove` 后果）。
+
+### 触达契约增补（2026-09-19：G1–G8 + 数据质量三处）
+
+**G1 限流与冷启动写路径**（`mcp_server.py` 的 `_rate_limit` / `_VibedollarMCP.call_tool`）
+- free 档 write 桶 = **5 req/60s**（read 120 / pipeline 10，三桶独立计数）。
+- 超限**不再是** FastMCP 默认的 `Error calling tool 'x': <人话>` 纯文本，而是
+  `isError=true` + **纯 JSON** 响应体：`{ok:false, code:"rate_limited", bucket, tier, limit, window_s, used, retry_after_s, hint}` —— 客户端可直接 `sleep(retry_after_s)` 后重试。
+- 新订阅的 `setup.next_steps` **只推** `vibe_keyword_add_batch`（一次调用补齐整批），
+  不再推逐词 `vibe_keyword_add` —— 后者在 free 档必然撞写桶（实测第 6 次被拒）。
+  新建订阅的写调用因此从 6+ 次降到 3 次（subscribe + batch + sub_list_update）。
+- 「新建订阅一次性写配额」**未做**（batch 已消除冲突），列为后续项。
+
+**G7 三套状态词表的映射表**（单源：`product_match.STATE_LEGEND`）
+- 三套词表回答**三个不同问题**，不要互相翻译：
+  `setup{config_missing,missing[]}` = 你还没配好（永久）；`source_status` = 这次调用为什么不给你货（本次）；
+  `gap_reason/pool_gap_*` = 库存为什么不够（滚动）；`commitment_assessment.gap_reason` = 本月承诺能否交满（与前者可合法不一致）。
+- 唯一一份映射在 `STATE_LEGEND`（`schema="vibedollar.state_legend/1"`），由 `vibe_subscribe` / `vibe_leads`（非 ok 路径）/ `vibe_sub_health` 以 `state_legend` 原样带出；本节即其文档侧口径。守护测试 `tests/test_g1_g8_guards.py` 同时断言两边。
+
+**G2/G3 发布判定 `publish_verdict`（go|hold|no）**
+- 与 `verdict` **并列**、回答不同问题：`verdict` = 「这条线索能不能回」；`publish_verdict` = 「我这个账号在**这个社区**发得出去吗」（账号 × 该 sub 门槛）。两者可以合法不一致（线能回、但新号发出去会被 AutoMod 拦 → hold）。
+- 来源：`api_keys.reddit_karma / reddit_account_age_days`（`vibe_outreach_profile` 自填）× `rules.structured.gates`（`gate_karma` / `gate_account_age`）。
+- **平台级先验（启发式）**：账号年龄 < 30 天 或 karma < 50 → `hold`，响应里 `prior.heuristic=true` 且 `prior.label` 写明「**不是**该社区的归档规则」。先验**只降级到 hold，绝不单独否决成 no**（规则类硬否决的唯一来源仍是「归档给数值且不达标」）。
+- 任务书新增「【该不该发 / 发在哪】」段（`_add_publish_brief`）。
+
+**G4 模板草稿**：`drafts[]` 只回**为该 (形态, sub) 分过桶**的模板（`_DRAFT_BUCKETS` / `drafts_for_lead`）；没有桶就**回空**，不再拿 12 句通用范例充数（通用句与线索无关，实测两条不相干线逐字相同）。12 句只作任务书的 few-shot 范例。
+
+**G5 预评分**：`lead_pool.score = 0` 是「未预评分」哨兵 → 响应里归一成 `score: null` + `prescored: false`；`score_note` 按**本批真实情况**二选一（无预评分时直说没有）。
+
+**G6 peek 术语**：peek 响应的池库存字段从 `stats` 改名 `pool_stats`（`vibe_leads` 其余分支保留 `stats` 作兼容别名，app.js 读它），message 同时给「可领取 N / 已领取未判定 M」。
+
+**G8 字段级**
+- `draft_written`（本次调用是否写入草稿）为权威名；`draft_stored` = 该交付行当前是否存有草稿；`draft_saved` 保留一版作兼容别名（deprecated，下版删除）。
+- `vibe_keywords.last_observed`：读面 `clean_ts()` 把 PG 迁移期的**引号字面量**归一成 `null`；数据面由 `scripts/repair_pg_quote_literals.py` 清存量 + **DROP DEFAULT**（否则复发）。
+- `vibe_export_leads`：`lead_id`（lead_pool.id）/ `delivered_id`（delivered_log.id）都显式回，`id` 保留为 `lead_id` 的兼容别名，语义写在 `id_note`。
+- `pending_count` 在 `vibe_leads` 的**所有**分支都存在且恒为 int（空 = 0），由 `pending_counts()` 一次 GROUP BY 给出（另带 `pending_count_agent/web`）。
+- `evidence_level.source_disposition` 按线索真实来源生成：服务端**从不打分**，人工判定（`claimed_by='web'`）不再被写成「服务端评分」；新增 `judged_by` / `prescored`。
+- `vibe_balance.quota_note` 显式说明 `quota`（旧「本月交付」口径）与 `claim_quota`（**现行计费口径** = 本月首次领取条目）是两个不同问题。
+
+**数据质量三处（2026-09-19）**
+1. `structured.gates` 的 `min_link_karma` / `min_comment_karma` / `negative_karma_moderated` **全库 0 行有值**（158,676 行全 NULL，数据源抽不到，`merge_sub_rules.py` 硬编码 None）→ 新增 `rules.gates_unavailable` + 任务书显式一行「不可得的门槛（归档抽不到数值，**不等于没有**）」。不把它们当数值门槛宣传。
+2. `r/petsitting` 的 `rule_flags='no_selfpromo,read_the_faq'` 与 `structured.bans=[]` 互相矛盾：`rules_json.raw=[]`（规则 API 没返回）而 `submit_text` 里确有禁自我推广条款。修法 = **补进 canonical 的 structured**：`merge_sub_rules.build_structured` 在 raw 没给出条目时用分析腿的 canonical flags 兜底（`by='submit_text'`，`policy='unknown'` → 任务书出「有禁自我推广规则，按保守写」）；`rules_view.available` 同步改为「raw 非空 **或** structured 有可判定内容」（另出 `raw_available` 保留原语义）。
+3. `sub_catalog.display_name` 与 `lead_pool.subreddit` 的大小写/前缀漂移（`dogwalking` vs `Dogwalking`、`r/cursor` 这类带前缀）→ `scripts/fix_sub_catalog_case.py` 按真源（lead_pool 同键投票）归一，含 `r/` 前缀剥离与「目标名已是另一行」守卫；实测归一 74 + 3 行，残留 0（`sub_catalog` 侧 0 个 `r/` 前缀）。⚠️ `lead_pool.subreddit` 自身仍有 `r/xxx` 污染（上游采集写法），未在本轮改写。

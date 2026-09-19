@@ -27,6 +27,8 @@ from vibedollar_v2.subname import norm_sub
 V_OK = "can_reply"        # 可以回
 V_CARE = "careful"        # 谨慎回
 V_NO = "dont_reply"       # 别回
+# publish_verdict 的三个结论 (G2/G3, 2026-09-19) —— 定义在顶部, 供 _PUBLISH_ZH 使用
+PUB_GO, PUB_HOLD, PUB_NO = "go", "hold", "no"
 
 DRAFT_MAX_WORDS = 18
 DRAFT_VARIANTS = 6        # 每形态 6 条 (2026-09-14 owner: 别每张卡都是同一句)
@@ -142,8 +144,33 @@ DRAFT_WHY_CODES = ["ask_first", "share_exp", "offer_details", "ask_current",
 
 
 def drafts_for(form: str) -> list[dict]:
-    """草稿变体 (form: 'post' = 帖下评论 / 'comment' = 评论下回复)。"""
+    """**写作范例** (form: 'post' = 帖下评论 / 'comment' = 评论下回复)。
+
+    ⚠️ G4 (2026-09-19): 这 12 句从今往后**只作任务书里的 few-shot 范例**
+    (draft_prompt 的「范例」段, 那里明确写着"不要照抄, 按这条线索改写") ——
+    **不再**作为 `advise()` 响应里的 `drafts[]` 兜底。原做法把同一批通用句子
+    当"可用草稿"回给每条线索, 实测两条毫不相干的线索拿到**逐字相同**的 6 条,
+    与线索内容无关 (报告 G4)。线索草稿现在走 drafts_for_lead()。
+    """
     return list(_DRAFTS.get(form) or _DRAFTS["post"])
+
+
+# ── G4 (2026-09-19): 按 (形态, sub) 分桶的**线索草稿** ────────────────────────
+# 纪律 (owner 定调): **无 agent 稿时宁可留空, 不要给通用模板**。
+#   通用模板的问题不是"质量差", 而是**与线索无关** —— 它对每条线索都一样,
+#   客户复制出去就是一条放之四海皆准的空话, 还会被 Reddit 社区当成模板刷屏。
+# 所以: 只有**真的为这个 (形态, sub) 写过**的桶才会被回给调用方; 没有桶 = 回空,
+#   并在响应里说清"为什么空 + 该怎么办"(drafts_note), 而不是塞 6 句通用句充数。
+# 怎么扩: 在下面加键 —— 键 = (draft_form_for(lead), norm_sub(subreddit));
+#   值 = 与 draft 同形状的 [{text, why_code}], **必须全部通过 l3_check**
+#   (tests/test_draft_buckets.py 会逐条断言)。
+_DRAFT_BUCKETS: dict[tuple, list[dict]] = {}
+
+
+def drafts_for_lead(form: str, sub: str) -> list[dict]:
+    """该 (形态, sub) 的**已分桶**草稿; 没有桶 → [] (不回通用模板 — G4)。"""
+    key = (str(form or "post"), norm_sub(sub or ""))
+    return [dict(d) for d in (_DRAFT_BUCKETS.get(key) or [])]
 
 
 def draft_start_index(lead_id, n: int) -> int:
@@ -206,6 +233,13 @@ def _add_rules_brief(out: list, rules: dict, l1: dict | None) -> None:
     elif _sp == "allowed":
         out.append("- 自我推广: 归档显示**允许**(但内容仍然不能像广告)")
         _hit = True
+    elif RULE_SELF_PROMO in [b.get("code") for b in (rules.get("bans") or [])]:
+        # DQ2 (2026-09-19): 兜底来源 (submit_text 抽取) 的 no_selfpromo 只有
+        #   「本社区有这条规则」, 没有允许/禁止的**程度** → policy=unknown。
+        #   留白会被读成"没这条规则", 所以显式说"有, 按保守写"。
+        out.append("- **本社区有禁自我推广规则** (归档只给了规则本身, 没判定允许/"
+                   "禁止的程度) —— 按保守写: 别提自家产品名/品牌/链接")
+        _hit = True
     for _g, _label in (("gate_account_age", "账号年龄"), ("gate_karma", "karma")):
         if _g in (rules.get("gates") or {}):
             out.append("- 门槛: %s ≥ %s" % (_label, rules["gates"][_g]))
@@ -214,6 +248,13 @@ def _add_rules_brief(out: list, rules: dict, l1: dict | None) -> None:
             out.append("- 门槛: %s **有要求但归档没给具体数值** —— 无法核对, 保守一点"
                        % _label)
             _hit = True
+    # DQ1 (2026-09-19): 抽不到的门槛**显式标出** —— 不列数值, 也不留白。
+    # 留白会被读成"该社区没有这项要求"; 列数值又是编数据。第三条路: 说清"不可得"。
+    _unav = rules.get("gates_unavailable") or GATES_UNAVAILABLE
+    if _unav:
+        out.append("- 不可得的门槛 (归档抽不到数值, **不等于没有**): %s"
+                   % ", ".join(sorted(_unav.keys())))
+        _hit = True
     if RULE_SERVICE_OFFERS in [b.get("code") for b in (rules.get("bans") or [])]:
         out.append("- **禁提供服务要约**: 本社区明确禁止「我帮你审/做/送」(见硬约束第 8 条)")
         _hit = True
@@ -238,8 +279,59 @@ def _add_rules_brief(out: list, rules: dict, l1: dict | None) -> None:
                    "「没有限制」**, 按保守写")
 
 
+_PUBLISH_ZH = {PUB_GO: "可以发", PUB_HOLD: "先别发 (条件还不具备)",
+               PUB_NO: "别在这里发"}
+
+
+def _add_publish_brief(out: list, publish: dict | None, sub: str) -> None:
+    """任务书里的「该不该发 / 发在哪」段 (G3, 2026-09-19)。
+
+    为什么单独一段: 任务书原先只教"怎么写", 不回答"该不该在这里发" —— agent 会把
+    一条合格的草稿发给一个账号根本发不进去的社区 (新号/低 karma 被 AutoMod 拦)。
+    段里的平台级先验**必须**带 heuristic 标注 (它不是归档规则, 是平台级经验)。
+    """
+    out.append("【该不该发 / 发在哪 (发布者账号 x 本社区门槛)】")
+    if not publish:
+        out.append("- 未评估 (缺少账号或规则数据)")
+        return
+    _v = publish.get("verdict")
+    out.append("- 目标社区: r/%s" % (sub or "?"))
+    out.append("- 结论: %s — %s" % (_v, _PUBLISH_ZH.get(_v, _v)))
+    out.append("- 依据: %s" % (publish.get("basis") or "-"))
+    _acct = publish.get("account") or {}
+    out.append("- 发布者账号: %s (karma=%s / 年龄=%s 天)" % (
+        "已填" if _acct.get("filled") else "**未填** (vibe_outreach_profile 补)",
+        _acct.get("reddit_karma"), _acct.get("reddit_account_age_days")))
+    _gk = (publish.get("gates") or {}).get("known") or {}
+    if _gk:
+        out.append("- 已知门槛: %s" % ", ".join(
+            "%s need=%s have=%s" % (c, (d or {}).get("need"), (d or {}).get("have"))
+            for c, d in sorted(_gk.items())))
+    else:
+        out.append("- 已知门槛: 归档里没有可核对的数值门槛")
+    _unav = (publish.get("gates") or {}).get("unavailable") or GATES_UNAVAILABLE
+    out.append("- 不可得的门槛 (归档抽不到, **不等于没有**): %s"
+               % ", ".join(sorted(_unav.keys())))
+    _pr = publish.get("prior") or {}
+    if _pr.get("applied"):
+        out.append("- **平台级先验命中 (启发式, **不是**归档规则)**: %s" % ", ".join(
+            "%s have=%s prior_min=%s" % (h.get("code"), h.get("have"), h.get("prior_min"))
+            for h in (_pr.get("hits") or [])))
+        out.append("  → %s" % (_pr.get("why") or ""))
+    else:
+        out.append("- 平台级先验: 未命中")
+    _blk = publish.get("blocks") or []
+    if _blk:
+        out.append("- **阻塞 (硬结论)**: %s" % ", ".join(
+            "%s need=%s have=%s" % (b.get("code"), b.get("need"), b.get("have"))
+            for b in _blk))
+    out.append("- 口径: publish_verdict 回答「我这个账号在这个社区发得出去吗」; "
+               "它与「这条线索能不能回」是两个问题, 可以不一致。")
+
+
 def draft_prompt(lead: dict, l1: dict | None, verdict: str,
-                 reasons: list | None = None, rules: dict | None = None) -> str:
+                 reasons: list | None = None, rules: dict | None = None,
+                 publish: dict | None = None) -> str:
     """给 agent 的写作任务书 (纯文本)。含: 线索上下文 + 该社区规则要点 + 8 条硬约束 + 12 句范例。
 
     `rules` (来自 `rules_view`): 决策 #4 —— 只放**命中项 + 原文片段(≤300 字)+ 规则页链接**,
@@ -274,6 +366,10 @@ def draft_prompt(lead: dict, l1: dict | None, verdict: str,
     if rules:
         out.append("")
         _add_rules_brief(out, rules, l1)
+    # G3 (2026-09-19): 「该不该发 / 发在哪」—— 原先任务书只教"怎么写", 不回答
+    #   "该不该在这个社区发". 结论来自 publish_verdict (账号 x 门槛 x 平台级先验)。
+    out.append("")
+    _add_publish_brief(out, publish, norm_sub(lead.get("subreddit") or ""))
     out.append("")
     out.append("【硬约束 (写完请自检; 也可把成稿放进 draft 参数让服务端复核)】")
     for _i, _r in enumerate(DRAFT_RULES, 1):
@@ -300,6 +396,21 @@ RULE_SERVICE_OFFERS = "no_service_offers"
 # 对外只暴露 code (与 R14 一致); 门槛 code ↔ structured.gates 字段名
 GATE_CODE_FIELD = {"gate_account_age": "min_account_age_days",
                    "gate_karma": "min_karma"}
+# ── DQ1 (2026-09-19, 数据质量①): 归档**抽不到**的门槛字段 ───────────────────
+# 实测: sub_catalog.rules_json.structured.gates 的 min_link_karma /
+#   min_comment_karma / negative_karma_moderated 在 **158,676 行里全为 NULL**
+#   (0 行非空); 对照 min_karma=883 / min_account_age_days=589 行有值。
+#   根因在数据源: 抽取器拿不到 Reddit 规则里"分维度 karma"的数值,
+#   merge_sub_rules.py 直接把这三项写成 None (不是漏填, 是抽不到)。
+# 纪律: 「抽不到」≠「没有门槛」。所以 ① **不**把它们当门槛宣传 (任务书/卡片都不列数值),
+#   但 ② **显式标"不可得"** —— 否则空白会被读成"该社区对评论 karma 没要求"。
+GATES_UNAVAILABLE: dict[str, str] = {
+    "min_comment_karma": "评论 karma 门槛 (Reddit 按维度写, 归档抽不到数值)",
+    "min_link_karma": "链接 karma 门槛 (同上)",
+    "negative_karma_moderated": "负 karma 是否送审 (审核策略, 同样抽不到)",
+}
+GATES_UNAVAILABLE_NOTE = ("归档**抽不到**这几项的数值 —— 「不可得」不等于「没有要求」, "
+                          "别当成「没有门槛」")
 DRAFT_RULE_EXCERPT = 300     # 任务书里的规则原文片段上限(规则均值 433 字, 放全文会挤掉 few-shot)
 # 中性 reason: **不参与降级**。no_selfpromo=conditional 是"允许有条件推广" ——
 # 决策 #2 要求它"显式中性/加分", 若按普通 reason 处理会被降成"谨慎回"(等于误伤)。
@@ -343,7 +454,10 @@ def rules_view(rules_json, submit_text: str = "") -> dict:
     out = {"available": False, "source": "none", "missing": False,
            "fetched_at": None, "url": None, "bans": [],
            "selfpromo_policy": None, "gates": {}, "gates_stated": [],
-           "gate_evidence": {}, "enforcement_notes": [], "scope": None}
+           "gate_evidence": {}, "enforcement_notes": [], "scope": None,
+           # DQ1: 抽不到的门槛字段 (恒存在 —— 空着会被读成"没有门槛")
+           "gates_unavailable": dict(GATES_UNAVAILABLE),
+           "gates_unavailable_note": GATES_UNAVAILABLE_NOTE}
     if not isinstance(rules_json, dict):
         # 从未抓到 / 读取失败: 与"归档无规则"分开记(前者是我们没查过, 后者是查过且确认没有)
         out["source"] = "submit_text" if (submit_text or "").strip() else "none"
@@ -355,8 +469,13 @@ def rules_view(rules_json, submit_text: str = "") -> dict:
     out["missing"] = bool(rules_json.get("missing"))
     out["fetched_at"] = str(rules_json.get("fetched_at") or "") or None
     out["url"] = rules_json.get("rules_url") or None
-    out["available"] = bool(raw) and not out["missing"]
-    out["source"] = "rules_api" if out["available"] else (
+    # DQ2 (2026-09-19): 拆成两个信号 —— raw_available 保持原语义("规则 API 给了原文"),
+    #   available 在下面按 **structured 是否有可判定内容** 重算 (含 merge 从 submit_text
+    #   兜底补进来的 code)。原判据只看 raw, 于是 r/petsitting (raw=[] 但 structured
+    #   兜底有 no_selfpromo) 会报 "暂无规则归档", 与同一份 structured 直接打架。
+    out["raw_available"] = bool(raw) and not out["missing"]
+    out["available"] = out["raw_available"]
+    out["source"] = "rules_api" if out["raw_available"] else (
         "submit_text" if (submit_text or "").strip() else "none")
 
     # ── 禁令 (只留第一批 2 个 bans code) ──
@@ -419,6 +538,19 @@ def rules_view(rules_json, submit_text: str = "") -> dict:
             pair = {"code": code, "enforcement": enf}
             if pair not in out["enforcement_notes"]:
                 out["enforcement_notes"].append(pair)
+
+    # ── DQ2: available 重算 (structured 有内容即算"有归档") ──
+    _has_structured = bool(
+        out["bans"] or out["gates"] or out["scope"]
+        or (st.get("topic_bans") or []) or (st.get("process") or [])
+        or (st.get("content_form") or []))
+    out["available"] = out["raw_available"] or _has_structured
+    if _has_structured and not out["raw_available"]:
+        out["source"] = "submit_text"
+        out["available_note"] = (
+            "规则原文 (raw) 为空 —— 本社区**没有** rules API 归档; 下面的规则来自"
+            "**版规文本 (submit_text) 抽取** (structured.by 标了 submit_text), "
+            "所以是 archived=False 但 available=True")
 
     # ── no_selfpromo 三态 (决策 #2) ──
     pol = [b["policy"] for b in out["bans"]
@@ -541,25 +673,10 @@ def build_verdict(l1: dict | None, l2: dict, l3: dict | None, l4: dict | None,
     # 走 unknowns 或中性 reason —— **绝不拿没数据当"过了"**, 也绝不拿快照一票否决。
     _rv = rules if isinstance(rules, dict) else None
     if _rv:
-        _need = _rv.get("gates") if isinstance(_rv.get("gates"), dict) else {}
-        _stated = _rv.get("gates_stated") or []
-        _have = {"gate_account_age": _as_int((l4 or {}).get("reddit_account_age_days")),
-                 "gate_karma": _as_int((l4 or {}).get("reddit_karma"))}
-        _unver: list[str] = []
-        for _code in GATE_CODE_FIELD:
-            _n = _as_int(_need.get(_code))
-            if _n is None:
-                if _code in _stated:
-                    _unver.append(_code)     # 归档说"有门槛"但没给数值("stated")
-                continue                     # 该 sub 根本没这条门槛
-            _h = _have.get(_code)
-            if _h is None:
-                _unver.append(_code)         # 客户没填这一项 → 无法核对(**不猜**)
-            elif _h < _n:
-                blockers.append({
-                    "code": "acct_age_block" if _code == "gate_account_age"
-                            else "karma_block",
-                    "need": _n, "have": _h})
+        # 2026-09-19 (G2/G3): 门槛交叉逻辑抽到 gate_rows() —— publish_verdict 用
+        #   **同一份**判定 (原先两处各写一遍, 迟早漂移出新旧不一致的 blocker)。
+        _gblocks, _unver = gate_rows(l4, _rv)
+        blockers.extend(_gblocks)
         if _unver:
             unknowns.append({"code": "gate_unverifiable", "gates": _unver})
         _sp = _rv.get("selfpromo_policy")
@@ -582,6 +699,165 @@ def build_verdict(l1: dict | None, l2: dict, l3: dict | None, l4: dict | None,
 
 
 _VERDICT_ZH = {V_OK: "可以回", V_CARE: "谨慎回", V_NO: "别回"}
+
+
+# ── publish_verdict (G2+G3, 2026-09-19): 「该不该发 / 发在哪」 ────────────────
+# 为什么单开一个结论: 原有 verdict 只回答"**这条线索**能不能回", 完全不看
+#   **发布者账号**。实测 (报告 G2/G3): 一个 0 天 / 0 karma 的新号, 在没有任何
+#   归档门槛的 sub 上也会拿到 verdict=can_reply —— 而 Reddit 现实是新号在哪都
+#   容易被 AutoMod 拦/被当 spam。发不出去, 草稿写得再好也没用。
+# 分工 (两个结论**可以合法地不一致**, 响应里都带):
+#   verdict          = 这条线索能不能回 (L1 移除率 / L2 帖子状态 / L3 草稿 / L4 提示)
+#   publish_verdict  = 我这个账号在**这个 sub** 发得出去吗 (账号 x 该 sub 门槛 x 先验)
+# 平台级先验 (启发式 —— **不是**归档规则, 响应里必须带 heuristic 标记)
+#
+# 为什么需要: 归档门槛只覆盖 min_karma (883/158676) 与 min_account_age_days
+#   (589/158676) —— 99.5% 的 sub 归档里根本没写门槛。但 Reddit 的平台级现实是
+#   **新号 / 低 karma 在哪都容易被 AutoMod 拦**. 这不是我们从归档里读到的规则,
+#   所以: ① 显式标 heuristic=true; ② **只降级到 hold**(绝不单独否决成 no) ——
+#   规则类硬否决的唯一来源仍然是"归档给了数值且确实不达标"(决策 #1)。
+PLATFORM_PRIOR_MIN_AGE_DAYS = 30
+PLATFORM_PRIOR_MIN_KARMA = L4_KARMA_WARN      # 50 —— 与 L4 提示阈值同源, 不搞两套数
+PLATFORM_PRIOR_CODE = "platform_prior_new_or_low_karma"
+PLATFORM_PRIOR_LABEL = "启发式 (平台级经验, **不是**该社区的归档规则)"
+
+
+def source_disposition(lead: dict) -> dict:
+    """判定来源的**诚实**描述 (G8e, 2026-09-19)。
+
+    原实现**无条件**写死「关键词命中(服务端评分) — 不是人工筛选」, 而:
+      · 服务端**从不打分** (全站零 LLM; lead_pool.score 是"未预评分"哨兵, 多为 0);
+      · 大量线索是**人**在 app 里判的 (lead_pool.claimed_by='web') —— 把它说成
+        "服务端评分"等于把人的判断记到系统账上, 既不诚实也会让复盘读错来源。
+
+    返回 {judged_by, prescored, text} —— judged_by: human|agent|unknown。
+    """
+    who = str(lead.get("claimed_by") or "").strip().lower()
+    judged_by = "human" if who == "web" else ("agent" if who == "agent" else "unknown")
+    prescored = int(lead.get("pre_score") or 0) > 0
+    if prescored:
+        text = ("关键词命中 + 服务端预评分(参考) —— 最终判定由调用方回传 "
+                "(user_verdict); 本工具只做匹配与规则核对")
+    elif judged_by == "human":
+        text = ("关键词命中 —— **服务端没有评分**; 这条是**人工判定**"
+                "(web 端领取并回传 user_verdict) 的结果")
+    elif judged_by == "agent":
+        text = ("关键词命中 —— **服务端没有评分**; 判定由调用方的 agent 回传 "
+                "(user_verdict)")
+    else:
+        text = ("关键词命中 —— **服务端没有评分**; 判定来源未知"
+                "(未记录领取方/回传方)")
+    return {"judged_by": judged_by, "prescored": prescored, "text": text}
+
+
+def gate_rows(l4: dict | None, rules: dict | None) -> tuple[list, list]:
+    """(硬门槛判定, 无法核对的门槛) —— 与 build_verdict 同一套交叉逻辑, 抽出来共用。
+
+    返回 (blocks, unver):
+      blocks  [{code: karma_block|acct_age_block, need, have}] —— 归档给数值且不达标
+      unver   [code...] —— 归档说"有门槛"但没给数值 / 客户没填这一项 (**不猜**)
+    """
+    blocks: list = []
+    unver: list = []
+    _rv = rules if isinstance(rules, dict) else None
+    if not _rv:
+        return blocks, unver
+    _need = _rv.get("gates") if isinstance(_rv.get("gates"), dict) else {}
+    _stated = _rv.get("gates_stated") or []
+    _have = {"gate_account_age": _as_int((l4 or {}).get("reddit_account_age_days")),
+             "gate_karma": _as_int((l4 or {}).get("reddit_karma"))}
+    for _code in GATE_CODE_FIELD:
+        _n = _as_int(_need.get(_code))
+        if _n is None:
+            if _code in _stated:
+                unver.append(_code)
+            continue
+        _h = _have.get(_code)
+        if _h is None:
+            unver.append(_code)
+        elif _h < _n:
+            blocks.append({"code": ("acct_age_block" if _code == "gate_account_age"
+                                    else "karma_block"),
+                           "need": _n, "have": _h})
+    return blocks, unver
+
+
+def publish_verdict(l4: dict | None, rules: dict | None) -> dict:
+    """**该不该在这个社区发** (go|hold|no) —— 发布者账号 x 该 sub 的门槛 (+先验)。
+
+    结论:
+      no   —— 归档给了数值门槛且账号**确实不达标** (唯一的硬否决来源, 决策 #1)
+      hold —— ① 账号没填 (无法核对); ② 归档只说"有门槛"没给数值;
+              ③ 命中平台级先验 (启发式: 新号 / 低 karma) —— 先养号或换成熟账号
+      go   —— 账号已填、无已知门槛、未命中先验
+
+    只回 code + 参数 (与全站 R14 契约一致), 散文由调用方按语言渲染。
+    """
+    _l4 = l4 or {}
+    filled = bool(str(_l4.get("reddit_username") or "").strip())
+    karma = _as_int(_l4.get("reddit_karma"))
+    age = _as_int(_l4.get("reddit_account_age_days"))
+    blocks, unver = gate_rows(_l4, rules)
+    reasons: list = []
+    prior = {"applied": False, "code": PLATFORM_PRIOR_CODE, "heuristic": True,
+             "label": PLATFORM_PRIOR_LABEL}
+    prior_hits: list = []
+    if blocks:
+        verdict = PUB_NO
+    else:
+        if not filled:
+            reasons.append({"code": "l4_missing"})
+        if unver:
+            reasons.append({"code": "gate_unverifiable", "gates": unver})
+        # 平台级先验: 只在**账号信息已填**时才有依据 (没填已经 hold 了)
+        if filled:
+            if age is not None and age < PLATFORM_PRIOR_MIN_AGE_DAYS:
+                prior_hits.append({"code": "account_age_below_prior", "have": age,
+                                   "prior_min": PLATFORM_PRIOR_MIN_AGE_DAYS})
+            if karma is not None and karma < PLATFORM_PRIOR_MIN_KARMA:
+                prior_hits.append({"code": "karma_below_prior", "have": karma,
+                                   "prior_min": PLATFORM_PRIOR_MIN_KARMA})
+            if prior_hits:
+                prior["applied"] = True
+                prior["hits"] = prior_hits
+                prior["why"] = ("新号 / 低 karma 在 Reddit 上普遍容易被 AutoMod 拦或"
+                                "被当成 spam —— 这是**平台级经验**, 不是该社区归档里"
+                                "写着的规则; 建议先养号再用, 或换成熟账号发。")
+        verdict = PUB_HOLD if (reasons or prior["applied"]) else PUB_GO
+        if prior["applied"]:
+            reasons.append({"code": "platform_prior_downgrade", "heuristic": True,
+                            "hits": prior_hits})
+    _gate_vals = {}
+    _rv = rules if isinstance(rules, dict) else {}
+    _g = _rv.get("gates") if isinstance(_rv.get("gates"), dict) else {}
+    _have_age = _as_int(_l4.get("reddit_account_age_days"))
+    _have_karma = _as_int(_l4.get("reddit_karma"))
+    for _code, _field in GATE_CODE_FIELD.items():
+        if _code in _g:
+            _gate_vals[_code] = {
+                "need": _as_int(_g.get(_code)),
+                "have": (_have_age if _code == "gate_account_age" else _have_karma),
+            }
+    return {
+        "verdict": verdict,
+        "basis": ("archive_gate" if (blocks or unver)
+                  else ("platform_prior" if prior.get("applied")
+                        else ("account_profile" if filled else "insufficient_data"))),
+        "reasons": reasons,
+        "blocks": blocks,
+        "account": {"filled": filled,
+                    "reddit_username": _l4.get("reddit_username") or "",
+                    "reddit_karma": karma,
+                    "reddit_account_age_days": age},
+        "gates": {"known": _gate_vals,
+                  "stated": list(_rv.get("gates_stated") or []),
+                  "unavailable": dict(GATES_UNAVAILABLE)},
+        "prior": prior,
+        "note": ("publish_verdict = 「该不该在这个社区发」(发布者账号 x 该 sub 门槛); "
+                 "与 verdict(「这条线索能不能回」) 是两个问题, 可以不一致: "
+                 "线能回、但新号发出去可能被 AutoMod 拦 (hold)。"
+                 "平台级先验标了 heuristic=true —— 它**不是**归档规则。"),
+    }
 
 
 # ── 组装 (给 MCP 工具) ────────────────────────────────────────────────────
@@ -654,7 +930,8 @@ def record_lead_state(delivered_id: int, api_key: str,
                "comment_id": "", "kw": "",
                "removed": None, "locked": None, "archived": None, "over18": None,
                "stickied": None, "distinguished": None, "dup_delivered": False,
-               "checked_at": None, "stale": True, "thread_known": False}
+               "checked_at": None, "stale": True, "thread_known": False,
+               "claimed_by": "", "pre_score": 0}
         # 正文 (2026-09-14 owner 定调: 回执给全文, 与 vibe_leads 同口径):
         # 多源回退 交付快照 → lead_pool → post_store → comment_store ——
         # 全是 DB 查询, 仍**不发外部请求** (§10.3)。取不到不影响建议本身。
@@ -678,9 +955,12 @@ def record_lead_state(delivered_id: int, api_key: str,
         # P4 (2026-09-18): 顺手把**候选 id** (lead_pool.id) 也带出来 —— 回执里
         #   delivered_id 与 lead_id 同时可见, 调用方不必猜哪个是哪个。
         lp = c.execute(
+            # G8e (2026-09-19): 末尾多带两列 —— claimed_by (谁领的: agent/web →
+            #   人工判定的判据) 与 score (服务端预评分; 0 = 没有预评分)。
             "SELECT thread_removed, thread_locked, thread_archived, thread_over18, "
             "thread_stickied, thread_distinguished, thread_dup_hit, thread_checked_at, "
-            "comment_id, kw, subreddit, id FROM lead_pool "
+            "comment_id, kw, subreddit, id, COALESCE(claimed_by,''), "
+            "COALESCE(score,0) FROM lead_pool "
             "WHERE api_key=? AND url=? LIMIT 1",
             (api_key, url)).fetchone()
         if lp:
@@ -708,6 +988,9 @@ def record_lead_state(delivered_id: int, api_key: str,
                 "comment_id": vals[8] or "", "kw": vals[9] or "",
                 "subreddit": out["subreddit"] or (vals[10] or ""),
                 "lead_id": int(vals[11]) if vals[11] is not None else None,
+                # G8e: 判定来源判据 (claimed_by=web → 人领的 → 人工判定)
+                "claimed_by": str(vals[12] or ""),
+                "pre_score": int(vals[13] or 0),
             })
         return out
     except Exception as e:  # noqa: BLE001
@@ -860,8 +1143,14 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
     # L1 是抽样统计(移除率), 这里是规则原文的机器视图。读不到 → available=False(未知)。
     rules = read_sub_rules(sub) if sub else rules_view(None)
     form = draft_form_for(lead)
-    drafts = drafts_for(form)
+    # G4 (2026-09-19): 只回**为该 (形态, sub) 分过桶**的草稿; 没有桶就回空,
+    #   不再拿通用范例充当"可用草稿"(通用句与线索无关, 两条不相干线逐字相同)。
+    drafts = drafts_for_lead(form, sub)
     l3 = l3_check(drafts[0]["text"]) if drafts else None
+    # G2/G3 (2026-09-19): 「该不该发 / 发在哪」——账号 x 该 sub 门槛 (+ 启发式先验)。
+    publish = publish_verdict(l4, rules)
+    # G8e: 判定来源 (人工 / agent / 未知) —— 供 evidence_level 诚实描述
+    _disp = source_disposition(lead)
     # 交稿: 传了 draft = 复核 + 落库 (app 卡片会优先显示它)
     own = str(draft or "").strip()
     own_check = l3_check(own) if own else None
@@ -898,17 +1187,35 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
         "draft_form": form,
         "draft_form_zh": "评论下回复评论" if form == "comment" else "帖下评论",
         "drafts": drafts,
+        # G4: 空 drafts 时必须说清"为什么空 + 该怎么办", 否则调用方会当成故障。
+        "drafts_note": (("本 (形态, sub) 暂无**贴合线索**的模板草稿 —— 通用模板与线索无关, "
+                         "已按 G4 停用; 请用 draft_prompt 让你这侧的 LLM 写一版, "
+                         "或用 draft 参数回传成稿 (会按同一套 L3 规则复核)")
+                        if not drafts else "drafts 是该 (形态, sub) 专用的模板变体"),
         # 默认取哪一条: 按线索 id 轮转 —— 同一屏不会每张卡都是同一句
         "draft_start": draft_start_index(delivered_id, len(drafts)),
+        # G2/G3 (2026-09-19): 「该不该发 / 发在哪」的结论, 与 verdict 并列回传。
+        "publish_verdict": publish,
         # 2026-09-14 owner 定调: **草稿由 agent 写** —— 服务端零 LLM, 只给任务书:
-        # 线索上下文 + 7 条硬约束 + 12 句通过自检的范例 (few-shot)。
-        "draft_prompt": draft_prompt(lead, l1, v["verdict"], v["reasons"], rules),
+        # 线索上下文 + 8 条硬约束 + 12 句通过自检的范例 (few-shot) + 「该不该发」段。
+        "draft_prompt": draft_prompt(lead, l1, v["verdict"], v["reasons"], rules,
+                                     publish=publish),
         # 传了 draft → 按同一套规则复核 + 落库; 这里回执给调用方
         "draft_check": own_check,
-        "draft_saved": bool(saved),
-        # agent/用户写的那版 (app 卡片优先显示; 没有则用 drafts[] 模板兜底)
+        # G8a (2026-09-19): 原字段名叫 draft_saved, 但语义是"**本次调用写入了吗**";
+        #   实测同响应里出现 draft_saved=false **同时**带着 outreach_draft (那是上一次
+        #   调用存下的稿) —— 读的人以为"有草稿却没保存", 自相矛盾。
+        #   现: draft_written = 本次调用是否写入 (权威名); draft_stored = 该交付行当前
+        #   是否存有草稿 (与本次调用无关); draft_saved 保留一版作**兼容别名**。
+        "draft_written": bool(saved),
+        "draft_stored": bool((lead.get("outreach_draft") or "").strip()),
+        "draft_saved": bool(saved),   # [deprecated] = draft_written; 下版删除
+        "draft_saved_deprecated": ("draft_saved 已更名为 draft_written (同值); "
+                                  "draft_stored 才表示「当前是否存有草稿」"),
+        # agent/用户写的那版 (app 卡片优先显示; 没有则用 drafts[] 兜底)
         "outreach_draft": (lead.get("outreach_draft") or None),
-        "draft_source": "agent" if (lead.get("outreach_draft") or "").strip() else "template",
+        "draft_source": ("agent" if (lead.get("outreach_draft") or "").strip()
+                         else ("template" if drafts else "none")),
         "layers": {
             "L1_sub": l1,
             "L2_thread": l2,
@@ -916,7 +1223,11 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
             "L4_account": {"filled": bool(l4.get("reddit_username")), **l4},
         },
         "evidence_level": {
-            "source_disposition": "关键词命中(服务端评分) — 不是人工筛选",
+            # G8e (2026-09-19): 原为**写死**的"关键词命中(服务端评分)" —— 对人工
+            #   判定的线索是错的 (服务端从不打分)。现按 lead 的真实来源生成。
+            "source_disposition": _disp["text"],
+            "judged_by": _disp["judged_by"],
+            "prescored": _disp["prescored"],
             "retrieval": "档案抽样(零凭据)",
             "engagement": "unknown (监控 P2b 上线后才有)",
             "outcome": "unknown (等人工标记或监控)",

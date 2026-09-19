@@ -12,7 +12,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/mcp_server.py",
    "repo": "vibedollar_v2/mcp_server.py",
-   "md5": "966992c6c345e959a1a9ee5f916b878d",
+   "md5": "c661b1764e87c8a020e0099db6052597",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -68,7 +68,7 @@
   {
    "live": "/opt/vibedollar/scripts/merge_sub_rules.py",
    "repo": "scripts/merge_sub_rules.py",
-   "md5": "c37ec609ac4994dcddbaaf505f79b033",
+   "md5": "7f91e11cd3686061cae6d53613f80e8f",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -656,6 +656,7 @@
    "scripts/fetch_sub_rules.py",
    "scripts/find_kommodo_sub.py",
    "scripts/fix_kommodo_sub.py",
+   "scripts/fix_sub_catalog_case.py",
    "scripts/fix_taglines.py",
    "scripts/followup_sender.py",
    "scripts/gen_blog_index.py",
@@ -742,6 +743,7 @@
    "scripts/reconcile_creem.py",
    "scripts/reconcile_orders.py",
    "scripts/repair_delivered_log_gaps.py",
+   "scripts/repair_pg_quote_literals.py",
    "scripts/restart_pool_phase.sh",
    "scripts/retire_low_pool.py",
    "scripts/run_batch.bat",

@@ -609,6 +609,32 @@ C12 另比对 `new_codes_this_round` 与 `owner_override`（越过记录必须�
 > **合并的代价（owner 提问的原点）**：合成一个 `account_age_karma` bool 后，连"门槛是多少"都答不出，
 > 更**无法与 L4 账号信息交叉出 blocker**（"你的账号够不够格"这个最有价值的判定就没了）。
 
+> **⚠️ 2026-09-19 实测（DQ1）**：`min_link_karma` / `min_comment_karma` /
+> `negative_karma_moderated` 三个字段在 **158,676 行里 0 行有值**（全 NULL）——
+> 数据源（Reddit 规则数组 + submit_text 确定性抽取）**抽不到分维度 karma 的数值**，
+> 设计上保留这三列只是为了形状稳定。因此：
+> ① **不把它们当数值门槛宣传**（任务书/卡片都不列）；
+> ② 但**必须显式标「不可得」**——留白会被读成"该社区没有这项要求"。
+> 唯一一份清单 = `outreach_advice.GATES_UNAVAILABLE`，响应字段 `rules.gates_unavailable`
+> （+ `gates_unavailable_note`），任务书对应一行「不可得的门槛（归档抽不到数值，**不等于没有**）」。
+> 对照：`min_karma` 883 行 / `min_account_age_days` 589 行有值。
+
+> **⚠️ 2026-09-19 实测（DQ2）：`bans` 的 submit_text 兜底来源**
+> 现象：`r/petsitting` 的 `rule_flags = 'no_selfpromo,read_the_faq'`（分析腿从
+> `submit_text` 抽到）与 `structured.bans = []` **互相矛盾**——因为
+> `rules_json.raw = []`（规则 API 对该 sub 没返回任何规则），而合并腿原先只看 `raw`。
+> 但该 sub 的 `submit_text` 里确有 "Please no work/job offers, advertising your
+> company…" —— 所以这是**合并腿的漏**，不是数据源没有。
+> 修法（以 canonical 的 `structured` 为准，缺的**补进去**）：`build_structured` 在
+> `st["bans"]` 为空时，用分析腿的 canonical flags 兜底补齐（只补已登记组的码），
+> 并在既有的 `by{}` 里写 `submit_text`（**不新增顶层键**）。因为分析与 LLM 复核都
+> 不在手上，`policy` / `enforcement` / `applies_to` 一律 `unknown` ——
+> `policy=unknown` 的 `no_selfpromo` 在任务书里渲染成「本社区有禁自我推广规则
+> （归档只给了规则本身，没判定允许/禁止的程度）—— 按保守写」。
+> 消费侧同步：`rules_view.available` = 「`raw` 非空 **或** `structured` 有可判定内容」，
+> 另出 `raw_available` 保留原语义（"规则 API 给过原文"）；`source` 在兜底路径下为
+> `submit_text`，并带 `available_note` 说明 archived=False 但 available=True。
+
 ### 3.6 `notes[]` —— 记录但不产判定
 
 | 内容 | 实测 | 说明 |

@@ -264,13 +264,89 @@ CONFIG_MISSING_KEYWORDS = "no_keywords"    # 词表空 (product_keywords 无 act
 CONFIG_MISSING_SUB_LIST = "no_sub_list"    # sub 清单空 (product_sub_list 无行)
 
 # 缺配置 → 客户 agent 的"下一步" (工具名 + 一句话; 顺序 = 建议动作顺序)
+#
+# 2026-09-19 (G1②): 关键词那一步改推 **vibe_keyword_add_batch** —— 原先推的是
+# 逐词工具 vibe_keyword_add, 而一个冷启动订阅的初词表是 8~14 个词 → agent 只能
+# 逐条调, **必然**撞上 free 档的 write 桶 (5 req/60s; 实测第 6 次即被拒)。
+# batch 工具**本来就在** (mcp_server.py 顶部工具面已列, 与逐词同源、同留痕、
+# 同 canonical 归一), 一次调用完成一整批 → 新建订阅的写调用从 6+ 次降到 1 次
+# (subscribe + batch + sub_list_update = 3 次 < 5/60s), 限流冲突消失。
 TOOL_STEPS: dict[str, str] = {
-    CONFIG_MISSING_KEYWORDS: "vibe_keyword_add (补关键词词表)",
+    CONFIG_MISSING_KEYWORDS: ("vibe_keyword_add_batch (一次调用补齐关键词词表"
+                              " — 批量, 不逐个占限流窗)"),
     CONFIG_MISSING_SUB_LIST: "vibe_sub_list_update (定 sub 搜索面清单)",
 }
 MISSING_LABELS: dict[str, str] = {
     CONFIG_MISSING_KEYWORDS: "关键词词表为空",
     CONFIG_MISSING_SUB_LIST: "sub 清单为空",
+}
+
+# ── 2026-09-19 (G7): 三套状态词表的**单一映射表** ──────────────────────────────
+# 问题: 同一个"没货"在三个地方用三套词说 —— setup{config_missing, missing[]} /
+#   vibe_leads.source_status / vibe_sub_health 的 gap_reason(+pool_gap_*),
+#   外加 commitment_assessment.gap_reason。名字相近但**回答的问题不同**,
+#   客户与 agent 容易互相翻译错 (实测: 把 pool_gap_reason=stock_low 读成"订阅坏了")。
+# 做法 (owner 给的二选一里选了"给一份映射表"): 不强行收敛 —— 三套确实各自回答
+#   不同问题 (理由与 vibe_sub_health.scope_notes 同款) —— 而是把**唯一一份**映射
+#   放在这里, 由 vibe_subscribe / vibe_leads / vibe_sub_health 原样带出
+#   (state_legend), 文档 docs/core/03-product-billing.md 引用同一份口径。
+# 纪律: 改任何一套词表都必须同时改这里 + 文档, tests/test_state_legend.py 会红。
+STATE_LEGEND: dict = {
+    "schema": "vibedollar.state_legend/1",
+    "note": ("三套词表回答三个不同问题, 不要互相翻译: setup = 你还没配好(永久); "
+             "source_status = 这次调用为什么不给你货(本次); "
+             "gap_reason = 库存/供给为什么不够(滚动)。"),
+    "vocabularies": {
+        "setup": {
+            "where": "vibe_subscribe.setup / vibe_leads.data.setup / vibe_sub_health.setup",
+            "question": "订阅的配置面是否齐全 (词表 + sub 清单)",
+            "values": {
+                "config_missing=false": "配置齐全 —— 只受采集/匹配周期约束",
+                "config_missing=true": ("缺词表或 sub 清单, **在补齐之前永远不会产出"
+                                        "候选** (这不是「正在搜索」)"),
+                "missing=[no_keywords]": "关键词词表为空",
+                "missing=[no_sub_list]": "sub 搜索面清单为空",
+                "next_steps[]": ("该补哪一步 (工具名); 关键词走 vibe_keyword_add_batch "
+                                 "一次调用补齐整批"),
+            },
+        },
+        "source_status": {
+            "where": "vibe_leads.data.source_status",
+            "question": "**这一次**调用为什么不给你候选 (或给了)",
+            "values": {
+                "ok": "有货, 本次已交付",
+                "pending": "peek=true 只读清单 (未计费, 不是本次领取结果)",
+                "locked": "已有 >=PENDING_LOCK 条已领取未判定 —— 先 vibe_submit_score",
+                "waiting": "配置齐全, 但这一轮池里还没料 (等采集/匹配周期)",
+                "exhausted": "配置齐全, 池已领空",
+                "config_missing": "缺词表/sub 清单 -> 永远不会出候选 (见 setup)",
+            },
+        },
+        "gap_reason": {
+            "where": "vibe_sub_health.pool_gap_reason (兼容别名 gap_reason)",
+            "question": "候选池够不够支撑**今天**的交付 (库存/日线口径)",
+            "values": {
+                "config_empty": "缺配置 (同 setup.config_missing, 优先级最高)",
+                "stock_low": "可交付库存 < 20",
+                "under_line": "今日入池 < 日线",
+                "ok": "够",
+            },
+        },
+        "commitment_gap_reason": {
+            "where": ("vibe_sub_health.commitment_assessment.gap_reason "
+                      "(兼容别名 assessment.*)"),
+            "question": ("按当前供给速率, **本月承诺**还能不能交满 —— "
+                         "与 gap_reason 可以合法地不一致"),
+            "values": {
+                "collecting": "采集停机/不足 —— 扩词无用",
+                "no_data": "尚无评分样本, 无法判断质量",
+                "supply_ceiling": "填不满额度且供给速度不够 (面/垂直热度限制)",
+                "capacity": "需求速度 > 每日硬上限 (节流是瓶颈)",
+                "word_face": "相关率过低 (扩词/换词)",
+                "ok": "无风险",
+            },
+        },
+    },
 }
 # 缺配置告警的频控 (秒): 生产实测 23 个 active 订阅无 sub 清单, 管线 30min
 # 一轮 → 无频控时每天 1100+ 行同一句话 (告警疲劳, 反而没人看)。同一
