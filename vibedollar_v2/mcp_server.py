@@ -218,7 +218,10 @@ def _attach_rate_usage(res, usage):
             return res
         merged = dict(sc)
         merged["rate"] = dict(usage)
-        text = json.dumps(merged, ensure_ascii=False)
+        # separators 必须与 FastMCP 一致 (紧凑无空格) + ensure_ascii=False ——
+        # 实测 FastMCP 输出形如 {"ok":true,"note":"中文"}；用 json.dumps 的默认
+        # 分隔符会把**所有 37 个工具**的响应从紧凑改成带空格 (纯无谓的线上格式漂移)。
+        text = json.dumps(merged, ensure_ascii=False, separators=(",", ":"))
         blk.text = text            # 先写文本 (pydantic 不可变会在这里抛 → 整体放弃)
         sc["rate"] = dict(usage)   # 文本成功后才动 structured_content (两份数据一致)
         return res

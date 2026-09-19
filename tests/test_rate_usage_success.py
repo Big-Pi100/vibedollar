@@ -84,6 +84,8 @@ def t_static():
        "①h 文本与 structured_content **同写** (两份数据一致)")
     ck("len(content) != 1" in at and '!= "text"' in at,
        "①i 形态不符 (非 dict / 多块 / 非 text) 原样返回, 宁可不挂")
+    ck('separators=(",", ":")' in at and "ensure_ascii=False" in at,
+       "①i2 重序列化风格 == FastMCP (紧凑 + 非 ASCII 原样) —— 防线上格式漂移")
     body = m.split("raise RateLimited({")[1].split("})")[0]
     ck('"ok": False' in body, "①j 决定③: rate_limited body 仍 ok:false (owner: 不改)")
 
@@ -122,6 +124,12 @@ def t_dynamic():
             M._rate_limit(key, "pipeline")
             return {"ok": True, "data": {"hello": 1}}
 
+        @srv.tool()
+        async def guard_probe_cn() -> dict:
+            M._rate_limit(key, "pipeline")
+            # 中文 + 非 ASCII: 证明我们**没有**改 FastMCP 的序列化风格
+            return {"ok": True, "note": "中文提示 · emoji \U0001F680"}
+
         lim = M._RATE_LIMIT_PIPELINE["free"]
         r1 = asyncio.run(srv.call_tool("guard_probe", {}))
         ck(getattr(r1, "is_error", None) is False, "②a 成功响应 is_error=False")
@@ -153,6 +161,17 @@ def t_dynamic():
         ck(b3.get("used") == lim and b3.get("limit") == lim and b3.get("window_s") == 60,
            "②i 错误体字段与成功体同义 (used/limit/window_s)", b3)
         ck(1 <= b3.get("retry_after_s", 0) <= 60, "②j retry_after_s 在 [1,60]", b3.get("retry_after_s"))
+        # 序列化风格必须**逐字节保持** FastMCP 原样 (紧凑 + ensure_ascii=False) ——
+        # 否则这次改动会把全部 37 个工具的线上响应格式悄悄改掉 (纯无谓漂移)。
+        M._RATE_HIST.clear()
+        rc = asyncio.run(srv.call_tool("guard_probe_cn", {}))
+        tc = rc.content[0].text
+        ck(tc == json.dumps(rc.structured_content, ensure_ascii=False, separators=(",", ":")),
+           "②k content 仍是紧凑风格 (separators=(',',':'))", tc[:80])
+        ck("中文提示" in tc and "\\u4e2d" not in tc,
+           "②l 非 ASCII 仍是原样 UTF-8 (ensure_ascii=False 未被改)", tc[:80])
+        ck('"rate":{' in tc and tc.rstrip().endswith("}") and tc.count('"rate"') == 1,
+           "②m rate 是顶层新增键 (只加一个, 形状正确)", tc[-120:])
     finally:
         M._tier_of = orig_tier
         M._RATE_HIST.clear()
