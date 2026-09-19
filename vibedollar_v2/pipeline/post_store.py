@@ -54,6 +54,82 @@ BULK_PULL_CAP = 3000     # **取货队列** roll 的每 sub 原始行上限 (浅
 BODY_TRUNCATE = 40000   # body 截断 (Reddit selftext 官方上限 40000 — 完整保存)
 
 
+# ── 该 sub 的**保留窗天数** (单一真源: 清理腿 + C2 写入过滤共用同一函数) ────────
+# 2026-09-19 (owner 批"改"): C2 体量回填每 sub 发 **1 次请求** (days=90, limit<=100),
+#   回包**原样入库** —— 而非 deep 的保留窗只有 30 天 → 30–90 天的行"写进来就注定
+#   被次日清理删掉" (实测: 待删行 88.6% 入库 <24h, 窗口腿占删除量 91%, ≈23 万行/天 churn)。
+#   修法: **请求不变** (量纲 posts_90d 必须要 90 天样本), 只在 upsert_posts **之前**
+#   按该 sub 的保留窗过滤 (见 scripts/backfill_sub_catalog.filter_by_retention)。
+# ⚠️ 窗口定义**只能有这一处**: 清理腿 (cleanup_expired / cleanup_comments) 与写入过滤
+#   (backfill_sub_catalog) 都必须调 retention_window_days —— 两边各写一份 =
+#   口径漂移 = "写了又被删 / 该删没删"。tests/test_write_retention_window.py 用
+#   **AST 静态守卫**断言两处都调它, 且别处不许再手写这套三元式。
+DEEP_TIER = "deep"
+
+
+def _tier_of(sub_row) -> str:
+    """从 sub_reserve 的行 / tier 字符串 / None 里取 tier (小写; 取不到 → '')。"""
+    if sub_row is None:
+        return ""
+    if isinstance(sub_row, str):
+        return sub_row.strip().lower()
+    try:
+        v = sub_row["tier"]                 # dict / PG 行 (_R) / sqlite3.Row
+    except Exception:  # noqa: BLE001
+        v = getattr(sub_row, "tier", "")
+    return str(v or "").strip().lower()
+
+
+def retention_window_days(sub_row) -> int:
+    """**该 sub 的保留窗天数** —— 单一真源 (清理腿与 C2 写入过滤共用同一函数)。
+
+    sub_row: sub_reserve 的行 (dict / PG 行) / tier 字符串 / None。
+      · deep (tier='deep') → POST_WINDOW_DAYS (90 天)
+      · 其余 (含无记录)    → SHALLOW_WINDOW_DAYS (30 天) ← 与清理的缺省同口径
+
+    ⚠️ 任何地方都不许再手写 `POST_WINDOW_DAYS if tier=='deep' else SHALLOW_WINDOW_DAYS`
+      —— 那正是"两边口径漂移"的写法 (静态守卫会红)。
+    """
+    return POST_WINDOW_DAYS if _tier_of(sub_row) == DEEP_TIER else SHALLOW_WINDOW_DAYS
+
+
+def deep_subs(conn=None) -> set:
+    """sub_reserve 里 tier='deep' 的 sub 名 (**小写**集合) —— deep 判定的单一真源。
+
+    批量场景 (C2 一批 1000 个 sub) 预取一次即可 —— 与 cleanup_expired 的
+    `LOWER(sub) IN (SELECT LOWER(sub) FROM sub_reserve WHERE tier='deep')` 同口径。
+    读不到 (表未建/无权限) → 空集 = 全按浅档 (与 cleanup 的缺省、sub_pull 的 except 同口径),
+    **不抛** —— 写入侧不该因为一个 tier 读失败就整批停摆。
+    """
+    c = conn if conn is not None else _conn()
+    try:
+        rows = c.execute("SELECT LOWER(sub) FROM sub_reserve WHERE tier=?",
+                         (DEEP_TIER,)).fetchall()
+        out = set()
+        for r in rows:
+            v = str(_one(r) or "").strip().lower()
+            if v:
+                out.add(v)
+        return out
+    except Exception:  # noqa: BLE001
+        return set()
+    finally:
+        if conn is None:
+            c.close()
+
+
+def retention_window_days_for_sub(sub: str, deep_set=None, conn=None) -> int:
+    """按 **sub 名**取保留窗天数 —— C2 写入过滤的入口 (tier 判定与大小写口径也在这)。
+
+    deep_set 可由 deep_subs() 预取 (省连接); 不给则现查 sub_reserve。
+    最终天数**一律**由 retention_window_days 决定 (单一真源, 不在这里写第二套规则)。
+    """
+    s = str(sub or "").strip().lower()
+    if deep_set is None:
+        deep_set = deep_subs(conn=conn)
+    return retention_window_days(DEEP_TIER if s in deep_set else "shallow")
+
+
 # ── 评论时间基准 (P2, 2026-09-18 owner 已同意) ────────────────────────────────
 # 问题: `comment_store.created_utc` 有 **33,270/504,501 = 6.6%** 是 0 ——
 #   upsert_comments 落库该列是 2026-09-13 才加的, 之前入库的行时间**从未写过**。
@@ -841,8 +917,10 @@ def cleanup_expired(now_ts: int | None = None) -> int:
         if not _advisory_lock(c, _CLEANUP_LOCK_POST):
             print("[post_store] cleanup_expired: 已有清理在进行 — 本次跳过")
             return 0
-        deep_cutoff = now_ts - POST_WINDOW_DAYS * 86400      # 90 天
-        shallow_cutoff = now_ts - SHALLOW_WINDOW_DAYS * 86400  # 7 天
+        # 窗口**单一真源**: 天数一律由 retention_window_days 给 (deep 90 / 其余 30),
+        # 不在清理腿里另写数字 —— C2 写入过滤调的是同一个函数 (见其 docstring)。
+        deep_cutoff = now_ts - retention_window_days(DEEP_TIER) * 86400      # 90 天
+        shallow_cutoff = now_ts - retention_window_days("shallow") * 86400   # 30 天
         # 2026-09-12 (owner 定调 C): **已交付**的帖子不参与滚动清理 ——
         #   交付物正文的可靠性不该依赖语料保留窗 (交付快照在 delivered_log.body;
         #   这里额外保住语料行, 便于回溯原文/复核上下文)。列不存在时 (老库未迁移)
@@ -1515,7 +1593,7 @@ def reserve_sync() -> dict:
         c.close()
 
 
-def cleanup_comments(days: int = 90) -> int:
+def cleanup_comments(days: int = retention_window_days(DEEP_TIER)) -> int:
     """评论滚动清理 (R23 2026-08-26 → v2.2 口径 2026-09-09): 与帖子同 tier 分窗。
 
     - deep sub: 删 fetched_at >90 天 **或** 排名 > DEEP_KEEP_TOP(30000) (完整评论历史);
@@ -1541,7 +1619,7 @@ def cleanup_comments(days: int = 90) -> int:
     cutoff = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(cutoff_ts))
     shallow_cutoff = time.strftime(
         "%Y-%m-%d %H:%M:%S",
-        time.localtime(int(time.time()) - SHALLOW_WINDOW_DAYS * 86400))
+        time.localtime(int(time.time()) - retention_window_days("shallow") * 86400))
     c = _conn()
     try:
         if not _advisory_lock(c, _CLEANUP_LOCK_COMMENT):

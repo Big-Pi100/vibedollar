@@ -44,7 +44,7 @@
   {
    "live": "/opt/vibedollar/scripts/backfill_sub_catalog.py",
    "repo": "scripts/backfill_sub_catalog.py",
-   "md5": "24bc0ceec125bb03f4b3b31a1609d335",
+   "md5": "5a1d6ca423c0988a059ab3c454dabdd6",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""

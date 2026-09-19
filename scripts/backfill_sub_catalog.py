@@ -12,6 +12,13 @@
 
 设计要点:
   1. **每 sub 只发 1 次请求**（limit<=100, days=90）—— 目录体检的单位成本。
+  1b. **写入侧按该 sub 的保留窗过滤**（2026-09-19 owner 批"改"）: 请求**不变**
+      （days=90 是量纲 posts_90d 的样本，省不掉），只在 upsert_posts **之前**丢掉
+      内容年龄超出该 sub 保留窗的帖 —— deep 90 天 / 非 deep 30 天，窗口天数取
+      **单一真源** post_store.retention_window_days（与清理腿同一个函数；静态守卫
+      tests/test_write_retention_window.py 断言两处都调它）。
+      **量纲 estimate_dimensions() 仍吃未过滤的全样本**，四个量纲口径不变。
+      实测收益: 少写 ~23 万行/天（≈当日写入 21%），清理删除量同步下降；**不省请求**。
   2. **体量估算**：返回满 100 条时，用窗口内最新→最老的跨度外推 90 天;
      返回不足 100 条说明窗口内已取全 → 直接取条数。
   3. **默认不入活跃拉取池**：只把语料写进 post_store + 回填体量。
@@ -196,6 +203,40 @@ def estimate_90d(posts: list[dict], days: int, now_utc: int) -> tuple[int, bool]
     return d["posts_90d"], d["truncated"]
 
 
+def filter_by_retention(posts: list[dict], window_days: int, now_utc: int) -> tuple:
+    """**写入侧窗口感知过滤** (2026-09-19 owner 批"改"): 只留下内容年龄在**该 sub 保留窗**
+    内的帖 —— 回包照旧整页参与量纲计算, 但写库只写活得下来的那部分。
+
+    为什么: 非 deep 的保留窗只有 30 天, 而 C2 的请求是 days=90 (量纲 posts_90d 必须
+    要 90 天样本) → 30–90 天的行"写进来就注定被次日清理删掉"。实测 (2026-09-19):
+    待删行 88.6% 入库 <24h、窗口腿占删除量 91%、≈23 万行/天 churn。
+
+    ⚠️ 判据与 cleanup_expired 的窗口腿**逐字同形**: `created_utc < now - 窗 * 86400`
+      (**严格小于** —— 恰在边界的行两边都留, 不会"这边写那边删")。
+    ⚠️ 缺 created_utc 的帖按 upsert_posts 的**同款兜底取 now** (→ 必在窗内):
+      要预测"upsert 会写成什么", 不能拿 0 当真值 —— 否则会把本来留得下的行丢掉。
+    ⚠️ **量纲绝不能用返回值算**: 调用处必须先 estimate_dimensions(全样本), 再拿本函数
+      的 kept 去 upsert (静态守卫断言这个顺序)。
+
+    返回 (kept, dropped)。
+    """
+    cutoff = int(now_utc) - int(window_days) * 86400
+    kept: list[dict] = []
+    dropped = 0
+    for p in posts:
+        try:
+            t = int(p.get("created_utc") or 0)
+        except (TypeError, ValueError):
+            t = 0
+        if t <= 0:                      # 未知时间 → 与 upsert_posts 同款兜底 (写成 now)
+            t = int(now_utc)
+        if t < cutoff:
+            dropped += 1
+        else:
+            kept.append(p)
+    return kept, dropped
+
+
 def register_in_pool(sub: str, interval: int) -> None:
     """把 sub 提升为活跃拉取（默认不用）。interval 默认 86400 = tail 24h。
 
@@ -264,7 +305,11 @@ def main() -> int:
     prov = ArcticShiftProvider()
     now_utc = int(time.time())
     done = stored = measured = failed = requests = 0
+    filtered = fetched_n = 0          # 写入侧过滤掉的帖 / 回包帖总数 (证据用)
     rate_limited = False
+    # deep 名单**预取一次** (1000 个 sub 只查一次库) —— tier 判定与大小写口径在
+    # post_store.retention_window_days_for_sub 里 (与清理腿同一个真源)。
+    _deep = post_store.deep_subs()
 
     # A3-b (2026-09-17, owner "开始"): **预先发起下一个 sub 的请求**。
     #   为什么: A3 把 provider 的在途数放开到 2, 但本循环是"取一个、等它回来、再取下一个"
@@ -313,11 +358,20 @@ def main() -> int:
         if posts is None:
             failed += 1
         else:
-            # 2026-09-17 (P0-3): 一次请求出**四个量纲** (帖/评 x 7/90 天) —— 零额外请求
+            # 2026-09-17 (P0-3): 一次请求出**四个量纲** (帖/评 x 7/90 天) —— 零额外请求。
+            # ⚠️ 顺序不可换: 量纲**必须**吃未过滤的全样本 (下一段才按保留窗裁剪入库)。
             dims = estimate_dimensions(posts, args.days, now_utc)
             est, truncated = dims["posts_90d"], dims["truncated"]
+            fetched_n += len(posts)
+            kept, dropped = [], 0
             if args.posts_cap > 0 and posts:
-                stored += post_store.upsert_posts(posts)
+                # 写入侧窗口感知过滤 (2026-09-19): 请求参数**不变** (仍 days=90/limit<=100),
+                # 只把"该 sub 保留窗内"的帖交给 upsert —— 少写那些注定被清理删掉的行。
+                _win = post_store.retention_window_days_for_sub(sub, deep_set=_deep)
+                kept, dropped = filter_by_retention(posts, _win, now_utc)
+                filtered += dropped
+                if kept:
+                    stored += post_store.upsert_posts(kept)
             try:
                 post_store.catalog_mark_fetched(
                     sub, est, posts_7d=dims["posts_7d"],
@@ -336,7 +390,8 @@ def main() -> int:
             done += 1
             if not args.json and (i % 25 == 0 or i == len(targets)):
                 rate = done / max(time.time() - t0, 1) * 3600
-                print(f"  [{i}/{len(targets)}] {sub}: 帖 {len(posts)} 入库, "
+                print(f"  [{i}/{len(targets)}] {sub}: 拉取 {len(posts)} / 入库 {len(kept)}"
+                      + (f" (按保留窗过滤 {dropped})" if dropped else "") + ", "
                       f"体量≈{est}帖/{dims['comments_90d']}评"
                       f"(7天 {dims['posts_7d']}帖/{dims['comments_7d']}评)"
                       f"{'(截断外推)' if truncated else ''}, "
@@ -354,7 +409,9 @@ def main() -> int:
     eta_h = (left["total"] / rate_h) if rate_h > 0 else float("inf")
     summary = {
         "requests": requests, "subs_done": done, "in_use": n_in,
+        "posts_fetched": fetched_n,
         "posts_stored": stored,
+        "posts_filtered": filtered,          # 按该 sub 保留窗丢弃 (少写的行 = 少删的行)
         "volume_measured": measured, "failed": failed, "rate_limited": rate_limited,
         "elapsed_sec": round(elapsed, 1), "requests_per_hour": round(rate_h),
         "pending_left": left, "eta_hours": (round(eta_h, 1) if eta_h != float("inf") else None),
@@ -362,7 +419,8 @@ def main() -> int:
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, indent=1))
     else:
-        print(f"[C2] 本批: 请求 {requests} / 完成 {done} / 入库帖 {stored} / 回填体量 {measured} "
+        print(f"[C2] 本批: 请求 {requests} / 完成 {done} / 拉取帖 {fetched_n} / "
+              f"入库 {stored}（按保留窗过滤 {filtered}）/ 回填体量 {measured} "
               f"/ 失败 {failed} / 用时 {elapsed / 60:.1f} 分钟 ({rate_h:.0f} 请求/小时) "
               f"/ 在用 {n_in} 个 (门控口径)")
         print(f"[C2] 剩余待回填 {left['total']} "

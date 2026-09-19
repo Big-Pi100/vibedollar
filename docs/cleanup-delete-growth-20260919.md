@@ -3,6 +3,12 @@
 > 本轮**只调查、不再做任何修复**。所有数字都是 2026-09-19 16:2x–16:5x 在生产库
 > （业务机 vibedollar / PG vibedollar）与运维机巡检报告上实测的；每条结论都带 SQL 或日志出处。
 > 唯一做的写操作是 owner 已批的 (a)：--scope-review + merge_sub_rules --scope。
+>
+> **2026-09-19 更新（本轮之后）**：§b.7 建议 1「C2 入库按该 sub 的保留窗裁剪」**已实施**
+> —— 代码 `scripts/backfill_sub_catalog.filter_by_retention` + 单一真源
+> `post_store.retention_window_days` + 守卫 `tests/test_write_retention_window.py`；
+> 口径与实测见 `docs/core/04-pipeline-corpus.md` §3.2。**请求参数一个都没改**（不省请求）。
+> 建议 2（非在用只量体量不入库）**仍未做** —— 那是产品决策。
 
 ---
 
@@ -337,6 +343,9 @@ WHERE lower(sub) NOT IN (SELECT lower(sub) FROM sub_reserve WHERE tier='deep')
 **建议（按收益/风险排序，本轮不实施）**
 
 1. **【首选·改删除量】C2 入库按该 sub 的保留窗裁剪**（窗口感知入库）
+   ✅ **已实施（2026-09-19）**：`backfill_sub_catalog.filter_by_retention`（过滤在
+   `upsert_posts` 之前）+ 窗口单一真源 `post_store.retention_window_days`（清理腿/写入过滤
+   共用，静态守卫断言）；量纲仍吃未过滤全样本。验收见 `docs/core/04-pipeline-corpus.md` §3.2。
    - 做法：请求仍然 limit=100, days=90（体量 posts_90d 需要 90 天样本，**请求数不变**），
      但 upsert_posts() 前按 created_utc >= now − (deep ? 90d : 30d) 过滤。
    - 收益（实测）：**每天少写 ~22.4 万行、少删 ~22.4 万行**（= 当日 864,118 的 **26%**），

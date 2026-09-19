@@ -956,8 +956,10 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
                         _c3.close()
                 except Exception:  # noqa: BLE001 — sub_reserve 未建/不可读 → 默认浅
                     pass
-                _days = (post_store.POST_WINDOW_DAYS if _tier == "deep"
-                         else post_store.SHALLOW_WINDOW_DAYS)
+                # 窗的**单一真源** = post_store.retention_window_days —— 清理腿
+                # (cleanup_expired/cleanup_comments) 与 C2 写入过滤调的是同一个函数;
+                # 别在这里再写一遍三元式 (口径漂移 = 拉了又被删)。
+                _days = post_store.retention_window_days(_tier)
             res = post_store.pull_sub(sub, provider, days=_days, after=after_ts)
             # C3 (2026-09-11): **本 sub 撞了 429 → 立即结束整轮**, 且**不写**任何
             # 状态 (empty_streak / 间隔 / 判死) —— 那只是"没拿到数据"不是"没内容"。

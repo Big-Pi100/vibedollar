@@ -14,6 +14,12 @@
          漂移行只**补空**, 然后删掉漂移行; 被删行**整行留档** (--backup-dir) 可回滚。
      --dry 走**同一段代码** (SAVEPOINT 试改 + 回滚) -> 清单与实际落库逐行一致。
 
+⚠️ **破坏性操作默认关闭 (2026-09-19 owner 批"改")**: 分叉合并会**删行**, 所以它
+   **只在显式传 --merge-forks 时执行**。不带该开关时 (含 --apply): **一行都不删** ——
+   只把"哪些表有几处分叉 / 涉及几行 / 样例"列出来, 并提示需要 --merge-forks。
+   (上次 --apply 顺手删了 162 行状态行, 而这批分叉本可以先留给人看。)
+   改名 (非撞键的漂移) 不受影响 —— 它不删行, 仍照旧执行。
+
 为什么必须做第 ② 步 (实测事故):
   DQ3 只同步了 sub_catalog + product_sub_list, **漏了** sub_scope_llm / sub_rule_llm。
   留下的精确大小写判据 (scripts/ops/ops_check.py 的脏值判定 / scripts/merge_sub_rules.py
@@ -29,6 +35,10 @@
 用法:
     python scripts/fix_sub_catalog_case.py --dry              # 只看要改什么 (默认)
     python scripts/fix_sub_catalog_case.py --apply            # 落库 (catalog + 传播 + 索引)
+                                                             #  分叉**只报告**, 不删行
+    python scripts/fix_sub_catalog_case.py --apply --merge-forks
+                                                             #  ↑ 显式开关才合并分叉
+                                                             #    (删漂移行; 先整行留档)
     python scripts/fix_sub_catalog_case.py --check            # 验收: 键清单不变量 + 各表漂移=0
     python scripts/fix_sub_catalog_case.py --ensure-indexes   # 只建表达式索引 (可单独跑)
 """
@@ -170,7 +180,7 @@ def _fill_cols(c, table: str, key_cols: list) -> list:
     return out
 
 
-def _merge_fork(c, table: str, col: str, old: str, new: str, fill: list) -> int:
+def _merge_fork(c, table: str, col: str, old: str, new: str, fill: list | None = None) -> int:
     """撞键的**分叉行**合并: 规范名那行**赢**, 漂移行只**补空**, 然后删掉漂移行。
 
     为什么不能直接 UPDATE: 表的主键含 sub 名 (sub_pull_state / sub_monitor / ... 的 PK 就是
@@ -179,8 +189,12 @@ def _merge_fork(c, table: str, col: str, old: str, new: str, fill: list) -> int:
       规范行是 09-19 的活数据), 覆盖会把活数据写死。
     为什么只补空: 漂移行也可能带着规范行缺的值 (实测 sub_monitor.status 两边不同) ——
       COALESCE(NULLIF(规范,''), 漂移) 既不动活数据, 又不丢字段。
-    ⚠️ 删之前必须**先整行留档** (propagate 里先 _write_backup 再调本函数), 可回滚。
+    fill=None → 现算可补空的列 (_fill_cols 去掉 PK 列); 显式传入便于测试注入。
+    ⚠️ 删之前必须**先整行留档** (apply_forks 里先 _write_backup 再调本函数, 且只在
+      --merge-forks 显式开关下才走到这里), 可回滚。
     """
+    if fill is None:
+        fill = _fill_cols(c, table, _pk_cols(c, table))
     if fill:
         sets = ", ".join(
             '"{f}" = COALESCE(NULLIF(b."{f}", \'\'), a."{f}")'.format(f=f) for f in fill)
@@ -208,12 +222,66 @@ def _write_backup(c, backup_dir: str, forks: list) -> str:
     return path
 
 
-def propagate(c, drift: dict, dry: bool, backup_dir: str = "backup") -> tuple:
+def apply_forks(c, forks: list, merge_forks: bool, backup_dir: str, dry: bool) -> tuple:
+    """分叉行的**显式开关**处理 (2026-09-19 owner 批"改") —— 默认**一行都不删**。
+
+    返回 (删除行数, 留档文件路径或 None)。
+      · merge_forks=False (默认) → (0, None): **零 SQL、零删除**, 调用方只负责列表明细;
+      · merge_forks=True → 先 _write_backup 整行留档 (**删之前**), 再逐个 _merge_fork
+        (规范行只补空 + 删漂移行)。
+    dry=True 与落库走**同一段**代码 (由 propagate 统一 rollback) —— 所以"试改清单"与
+    实际落库逐行一致; 唯一差别是 dry **不落**留档文件 (事务回滚了, 没有"已删"要回滚)。
+    """
+    if not forks or not merge_forks:
+        return 0, None
+    backup_path = None
+    if not dry:
+        backup_path = _write_backup(c, backup_dir, forks)
+    n_deleted = 0
+    for table, col, old, new in forks:
+        n_deleted += _merge_fork(c, table, col, old, new)
+    return n_deleted, backup_path
+
+
+def fork_rows(drift: dict, forks: list, table: str | None = None) -> int:
+    """分叉涉及的**行数** (按 (表, 旧值) 从 drift 取) —— 默认不合并也要报数。"""
+    n = 0
+    for t, _c, old, _new in forks:
+        if table is not None and t != table:
+            continue
+        for o, _new2, k in (drift.get(t) or []):
+            if o == old:
+                n += int(k)
+    return n
+
+
+def _print_forks(forks: list, drift: dict, limit: int, merged: bool = False) -> None:
+    """分叉清单: 按表聚合 (处数/行数) + 逐条样例。默认策略下这是**唯一**的处理动作。"""
+    if not forks:
+        print("   分叉: 0 处 (没有撞主键的行)")
+        return
+    by_tab: dict = {}
+    for t, _c, _o, _n in forks:
+        by_tab[t] = by_tab.get(t, 0) + 1
+    print("   === 分叉 (撞主键: 同名两行本来就都在) ===")
+    for t in sorted(by_tab):
+        print("      %-18s 分叉 %2d 处 / 涉 %d 行"
+              % (t, by_tab[t], fork_rows(drift, forks, table=t)))
+    for t, col, o, n in forks[:limit]:
+        print("   [fork] %-16s %-26s -> %-26s%s"
+              % (t, o, n, " (已合并)" if merged else " (未合并)"))
+    if len(forks) > limit:
+        print("   ... 另有 %d 个分叉写法" % (len(forks) - limit))
+
+
+def propagate(c, drift: dict, dry: bool, backup_dir: str = "backup",
+              merge_forks: bool = False) -> tuple:
     """把 drift 里的旧值改成 catalog 真值。两类走法 (幂等):
 
       ① **改名** (绝大多数): 规范名在该表**没有**行 -> 直接 UPDATE;
-      ② **分叉合并** (撞 PK): 同名两行本来就都在 -> 规范行赢 + 漂移行补空 + 删漂移行
-         (整行留档到 backup_dir; 见 _merge_fork)。
+      ② **分叉** (撞 PK): 同名两行本来就都在 -> **仅当 merge_forks=True** 才合并
+         (规范行赢 + 漂移行补空 + 删漂移行, 整行留档到 backup_dir; 见 _merge_fork);
+         默认 False = 只把分叉**报出来**, 一行不删。
 
     dry=True 时照样跑 (用 SAVEPOINT 试改再回滚) —— 这样 --dry 的清单与实际落库
     **逐行一致**, 而不是两套判据。
@@ -237,14 +305,8 @@ def propagate(c, drift: dict, dry: bool, backup_dir: str = "backup") -> tuple:
                     raise
                 c.execute("RELEASE SAVEPOINT sp_case")   # 事务继续可用 (仅这一句回滚)
                 forks.append((table, col, old, new))
-    # ⚠️ 顺序: **先留档, 再删** —— 反过来就是"删了才发现备份没写成功"。
-    backup_path = None
-    if forks and not dry:
-        backup_path = _write_backup(c, backup_dir, forks)
-    n_deleted = 0
-    for table, col, old, new in forks:
-        n_deleted += _merge_fork(c, table, col, old, new,
-                                 _fill_cols(c, table, _pk_cols(c, table)))
+    # ⚠️ 分叉**只在显式开关下**合并 (默认零删除); 合并时顺序: 先留档, 再删。
+    n_deleted, backup_path = apply_forks(c, forks, merge_forks, backup_dir, dry)
     if dry:
         c.rollback()          # 试改全部丢弃 -> dry-run 零副作用
     else:
@@ -296,6 +358,9 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=45, help="清单最多打印多少行/表")
     ap.add_argument("--backup-dir", default="backup",
                     help="分叉合并前把被删行**整行留档**的目录 (可回滚)")
+    ap.add_argument("--merge-forks", action="store_true",
+                    help="★显式开关: 合并撞主键的分叉行 (规范行只补空 + 删漂移行; "
+                         "删前整行留档到 --backup-dir)。**默认关 = 一行不删, 只报告**")
     a = ap.parse_args()
     dry = not a.apply
     c = db_conn()
@@ -344,17 +409,19 @@ def main() -> int:
         if not a.apply:
             # dry-run **照样试改** (SAVEPOINT 里跑完再回滚) —— 这样清单与实际落库
             #   逐行一致, 而不是"清单一套判据、落库另一套"。
-            n_r, n_f, n_del, forks, _bp = propagate(c, drift, True, a.backup_dir)
+            n_r, n_f, n_del, forks, _bp = propagate(c, drift, True, a.backup_dir,
+                                                    a.merge_forks)
             print("")
             print("=== 试改清单 (已回滚, 零副作用) ===")
-            print("   将**改名** %d 行 / 将**合并删除分叉行** %d 行 (分叉 %d 处)"
-                  % (n_r, n_del, n_f))
-            for t, col, o, n in forks[:a.limit]:
-                print("   [fork] %-16s %-26s -> %-26s (规范行只补空不覆盖, 漂移行删除)"
-                      % (t, o, n))
-            if len(forks) > a.limit:
-                print("   ... 另有 %d 个分叉写法" % (len(forks) - a.limit))
-            print("(dry-run —— 加 --apply 落库; 分叉行落库时整行留档到 %s/)" % a.backup_dir)
+            print("   将**改名** %d 行 / 分叉 %d 处 (%d 行)"
+                  % (n_r, n_f, fork_rows(drift, forks)))
+            _print_forks(forks, drift, a.limit, merged=a.merge_forks)
+            if a.merge_forks:
+                print("   将**合并删除**分叉行 %d 行 (落库时先整行留档到 %s/)"
+                      % (n_del, a.backup_dir))
+            else:
+                print("   ⚠️ 分叉**默认不合并、不删除** —— 要执行合并请**显式**加 --merge-forks")
+            print("(dry-run —— 加 --apply 落库)")
             return rc
 
         # ── 落库: 先建索引 (传播的 join 与 ops_check 判据都吃它), 再改 catalog, 再传播 ──
@@ -384,26 +451,45 @@ def main() -> int:
         print("")
         print("=== ② 传播 (catalog 改完后按真值重算) ===")
         drift2 = key_drift(c)
-        n_r, n_f, n_del, forks, _bp = propagate(c, drift2, False, a.backup_dir)
-        print("   已改 sub_catalog %d 行 / 跳过 %d 行 / 键表**改名** %d 行 /"
-              " **分叉合并** %d 处 (删 %d 行)" % (n_sc, n_skip, n_r, n_f, n_del))
-        for t, col, o, n in forks:
-            print("   [fork] %-16s %-26s -> %-26s" % (t, o, n))
-        if _bp:
-            print("   分叉行**整行留档** (可回滚): %s" % _bp)
+        n_r, n_f, n_del, forks, _bp = propagate(c, drift2, False, a.backup_dir,
+                                                a.merge_forks)
+        print("   已改 sub_catalog %d 行 / 跳过 %d 行 / 键表**改名** %d 行"
+              % (n_sc, n_skip, n_r))
+        _print_forks(forks, drift2, a.limit, merged=a.merge_forks)
+        if n_f and a.merge_forks:
+            print("   分叉**合并**: 删 %d 行 (规范行只补空) —— 整行留档 (可回滚): %s"
+                  % (n_del, _bp))
+        elif n_f:
+            print("   ⚠️ 分叉 %d 处 / %d 行 **按默认策略未合并、未删除**"
+                  % (n_f, fork_rows(drift2, forks)))
+            print("      破坏性合并 (删漂移行) 需**显式**开关: --merge-forks"
+                  "  (执行前把被删行整行留档到 %s/)" % a.backup_dir)
 
         # ── 复核 ──
         print("")
         print("=== 复核 (after) ===")
         left_cat = _pairs(c)
         left = key_drift(c)
-        bad = 0
+        # 默认策略下**分叉本来就该留在库里** (只报告) —— 它们不计入失败, 单独计数。
+        fork_ids = {(t, o) for t, _c, o, _n in forks}
+        bad = bad_defer = 0
         for table, col, _why in SYNC_KEYS:
-            n = sum(x[2] for x in (left.get(table) or []))
+            rows = left.get(table) or []
+            n = sum(x[2] for x in rows)
+            nd = (sum(x[2] for x in rows if (table, x[0]) in fork_ids)
+                  if not a.merge_forks else 0)
             bad += n
-            print("   %-18s %-11s 漂移 %d 行" % (table, col, n))
+            bad_defer += nd
+            print("   %-18s %-11s 漂移 %d 行%s"
+                  % (table, col, n,
+                     ("  (其中 %d 行待 --merge-forks)" % nd) if nd else ""))
         print("   sub_catalog 残留 %d 行 / 键表残留 %d 行" % (len(left_cat), bad))
-        return 1 if (left_cat or bad) else 0
+        if a.merge_forks:
+            return 1 if (left_cat or bad) else 0
+        if bad_defer:
+            print("   (其中 %d 行是**按设计未合并**的分叉 —— 需显式 --merge-forks; 不计入失败)"
+                  % bad_defer)
+        return 1 if (left_cat or (bad - bad_defer)) else 0
     finally:
         try:
             c.close()
