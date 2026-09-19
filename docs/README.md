@@ -77,6 +77,7 @@
 | 旧文档里的说法 | 现实 | 出处 |
 |---|---|---|
 | 定价 `$39/800`、`$79/3000` | 已作废。现价 **Starter $19/5,000**、**Pro $79/30,000** | `core/03` |
+| 限流「写桶 5 / 10 / 20 req/min」 | 已 **×3**：free **15** / starter **30** / pro **60**（`read` 120/240/480 与 `pipeline` 10/20/40 **未动**）。仍写旧值的是**当时的快照**，不作为当前声明：`vibedollar-product-decisions.md:81`、`vibedollar-marketing-plan.md`、`billing-public-copy-inventory-20260910.md`、`starter-reprice-runbook-20260910.md`（`573324b` 当时漏改了 5 个面，2026-09-2x 已全部对齐） | `core/03 §11.2`、`mcp-service-guide.md:185`、`tests/test_doc_contract_guards.py` |
 | `VIBEDOLLAR_INTERNAL_TOKEN` 三处不一致，"下次支付必爆" | **已修复**，三处 md5 相同（`997d3531`，64 字符）。旧文档的"必爆"结论作废 | `core/07` |
 | `PAY_TEST_TOKEN` 非空是风险 | 生产环境**已不存在**该变量 | `core/07` |
 | `VIBEDOLLAR_DB_MODE` 是死配置，可清理 | **仍是活开关**，3 处生产路径读它 → **绝不能删** | `core/01 §6` |

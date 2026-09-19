@@ -1372,11 +1372,26 @@ def vibe_delivered(
 
     subscription_id (可选): 只返回该订阅的已交付线索 (工作台按订阅展示 —
     2026-09-03 用户: 已交付区混入无关订阅记录); 0/缺省返回全部。
+
+    ⚠️ 列表记录数组的键 (2026-09-2x — 同族工具键名不一致的**统一入口**):
+      · `data.posts`     = **统一别名**, 与 `vibe_leads` 的记录数组**同名同义**
+        (都是"线索/帖子记录数组") —— 新客户端只读这一个键就能同时覆盖两工具;
+      · `data.delivered` = **历史键, 保留兼容**: 线上 `site/js/app.js:2768`
+        读的就是它 (`(r.data && r.data.delivered) || []`), 改名 = 直接打断在跑的 app。
+      两者是**同一个数组** (同一份数据, 不是两套), 逐条相同; 老代码用历史键不会坏,
+      **新代码请统一用 `data.posts`**。
+      同族另两个工具的历史键: `vibe_rejected` → `data.rejected`、
+      `vibe_export_leads` → `data.leads` —— 它们带 `include_body` 时单条可达
+      40k 字, **不**再复制一份键 (否则响应体直接翻倍); 键名写在各工具 docstring 里。
     """
     key = _require_auth_read(headers)
     from vibedollar_v2.pipeline.metrics import list_delivered
-    return {"ok": True, "data": list_delivered(
-        key, limit, offset, sub_id=subscription_id if subscription_id > 0 else None)}
+    _d = list_delivered(
+        key, limit, offset, sub_id=subscription_id if subscription_id > 0 else None)
+    # 2026-09-2x: 统一列表键 posts (= vibe_leads 同款), 与历史键 delivered
+    # 指向**同一个数组**; 上游 list_delivered 保持"历史键为真源"不动。
+    _d["posts"] = _d.get("delivered") or []
+    return {"ok": True, "data": _d}
 
 
 # ── 订阅模式 (v2.2: product 监控订阅) ──────────────────
@@ -1705,6 +1720,10 @@ def vibe_leads(
     用途: app 打开订阅 / 点「刷新库存」时把服务端的共享待评分队列拉回来 ——
     否则 app 只能看到"本标签页领的"(草稿在 sessionStorage), 换标签/换设备就丢,
     而 agent 领的条目人永远看不到 (2026-09-12 实测: 徽标显示"待评分 1"、列表却是空)。
+
+    ⚠️ 列表记录数组的键 = `data.posts` —— 这是**同族列表工具的统一别名**:
+    `vibe_delivered` 同时给 `data.posts` 与历史键 `data.delivered` (见其 docstring);
+    `vibe_rejected` → `data.rejected`、`vibe_export_leads` → `data.leads` (历史命名)。
     """
     key = _require_auth_pipeline(headers)
     src = "web" if str(source or "").strip().lower() == "web" else "agent"
@@ -2874,6 +2893,11 @@ def vibe_rejected(
     include_body (2026-09-06 A): 列表默认含完整正文 (历史兼容)。前端回收
     列表传 false — 只回 220 字预览, 详情正文用 vibe_rejected_body 按需取
     (500 条 × ≤40k 全文 = 单次十几 MB 传输 → 首拉 20s 卡顿根因)。
+
+    ⚠️ 列表记录数组的键 = `data.rejected` (**历史命名, 未改名**; 消费者
+    `site/js/app.js:2724` 读它)。同族统一别名是 `data.posts` (vibe_leads /
+    vibe_delivered 都用它) —— 本工具因 `include_body=true` 时单条可达 40k 字,
+    **不**再复制一份键 (否则响应体翻倍), 故只在此写明差异。
     """
     key = _require_auth_read(headers)
     conn = _init_db()
@@ -2983,6 +3007,9 @@ def vibe_export_leads(
     delivered_id 对**未交付**的行 (status='new'/'rejected') 与营销账号为 null。
     另: status='new' 时**排除不可交付标记行** (P2: bot 作者 / bot 样板正文 /
     完全相同正文的重复条目 —— 它们领不出来, 见 vibe_sub_health.lead_quality)。
+
+    ⚠️ 列表记录数组的键 = `data.leads` (**历史命名, 未改名**; 同族统一别名是
+    `data.posts`)。同响应里还带 `total` / `status` / `id_note` (id↔lead_id 口径)。
     """
     key = _require_auth_read(headers)
     conn = _init_db()

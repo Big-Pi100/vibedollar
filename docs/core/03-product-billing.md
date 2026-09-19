@@ -41,9 +41,9 @@
 
 | 档位 | 价格 | 月领取额度 | 每日上限 | 超出单价 | 请求限流（三桶独立，2026-09-11） |
 |---|---|---|---|---|---|
-| Free | $0 | **1,000 条/月** | 1,000 条/日 | 无（用完即停，可升级） | 读 120 · 管道 10 · 写 5 req/min |
-| Starter | **$19/mo**（中国微信 **¥99**） | **5,000 条/月** | 1,000 条/日 | **$5 / 千条**（USD 钱包）· **¥25 / 千条**（CNY 钱包） | 读 240 · 管道 20 · 写 10 |
-| Pro | **$79/mo**（中国微信 **¥399**） | **30,000 条/月** | 3,000 条/日 | **$3.50 / 千条**（USD 钱包）· **¥18 / 千条**（CNY 钱包） | 读 480 · 管道 40 · 写 20 |
+| Free | $0 | **1,000 条/月** | 1,000 条/日 | 无（用完即停，可升级） | 读 120 · 管道 10 · 写 15 req/min |
+| Starter | **$19/mo**（中国微信 **¥99**） | **5,000 条/月** | 1,000 条/日 | **$5 / 千条**（USD 钱包）· **¥25 / 千条**（CNY 钱包） | 读 240 · 管道 20 · 写 30 |
+| Pro | **$79/mo**（中国微信 **¥399**） | **30,000 条/月** | 3,000 条/日 | **$3.50 / 千条**（USD 钱包）· **¥18 / 千条**（CNY 钱包） | 读 480 · 管道 40 · 写 60 |
 | Wallet Top-up | $1–$200（¥1–¥1000，任意次） | — | — | 支付超出月额度的领取；充 $1 = $1（USD）/ 充 ¥1 = ¥1（CNY） | — |
 
 - 计费单位 = **账号当月「首次领取」的候选条目数**（1 帖 = 1 条；1 评论 = 1 条，评论作者同样算潜在客户）（`docs/billing-spec-20260910.md:11`；`docs/mcp-service-guide.md:164`）。
@@ -433,6 +433,11 @@ PYTHONIOENCODING=utf-8 venv/bin/python -m scripts.release_unjudged_leads --hours
 - `draft_written`（本次调用是否写入草稿）为权威名；`draft_stored` = 该交付行当前是否存有草稿；`draft_saved` 保留一版作兼容别名（deprecated，下版删除）。
 - `vibe_keywords.last_observed`：读面 `clean_ts()` 把 PG 迁移期的**引号字面量**归一成 `null`；数据面由 `scripts/repair_pg_quote_literals.py` 清存量 + **DROP DEFAULT**（否则复发）。
 - `vibe_export_leads`：`lead_id`（lead_pool.id）/ `delivered_id`（delivered_log.id）都显式回，`id` 保留为 `lead_id` 的兼容别名，语义写在 `id_note`。
+- **列表记录数组的键（2026-09-2x 统一）**：`vibe_leads` / `vibe_delivered` 的 `data.posts` 是**同义统一键**
+  （新客户端读它即可覆盖两者）；`vibe_delivered.data.delivered` 是**历史键，保留兼容**（`site/js/app.js:2768` 在读，
+  改名 = 打断在跑的 app），与 `data.posts` 指向**同一个数组**。同族另两个工具的历史键：
+  `vibe_rejected` → `data.rejected`、`vibe_export_leads` → `data.leads`（带 `include_body` 时单条可达 40k 字，
+  故**不**再加副本键，只写在各工具 docstring 里）。守卫 = `tests/test_doc_contract_guards.py`。
 - `pending_count` 在 `vibe_leads` 的**所有**分支都存在且恒为 int（空 = 0），由 `pending_counts()` 一次 GROUP BY 给出（另带 `pending_count_agent/web`）。
 - `evidence_level.source_disposition` 按线索真实来源生成：服务端**从不打分**，人工判定（`claimed_by='web'`）不再被写成「服务端评分」；新增 `judged_by` / `prescored`。
 - `vibe_balance.quota_note` 显式说明 `quota`（旧「本月交付」口径）与 `claim_quota`（**现行计费口径** = 本月首次领取条目）是两个不同问题。
