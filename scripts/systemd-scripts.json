@@ -12,7 +12,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/mcp_server.py",
    "repo": "vibedollar_v2/mcp_server.py",
-   "md5": "65e104d2c0322ec73c394d3a894ee82e",
+   "md5": "5e62ad2e99b95c41ea067b191f41ff2a",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -20,7 +20,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/v3_scheduler.py",
    "repo": "vibedollar_v2/v3_scheduler.py",
-   "md5": "868a7c9744d08e7152ff401538224376",
+   "md5": "aa1f5614057c72132d9e0b799e4f7775",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -744,6 +744,7 @@
    "scripts/qa_ssh_raw.txt",
    "scripts/reconcile_creem.py",
    "scripts/reconcile_orders.py",
+   "scripts/release_unjudged_leads.py",
    "scripts/repair_delivered_log_gaps.py",
    "scripts/repair_pg_quote_literals.py",
    "scripts/restart_pool_phase.sh",
@@ -796,6 +797,7 @@
    "vibedollar_v2/pipeline/feedback.py",
    "vibedollar_v2/pipeline/kw_utils.py",
    "vibedollar_v2/pipeline/lead_order.py",
+   "vibedollar_v2/pipeline/lead_release.py",
    "vibedollar_v2/pipeline/metrics.py",
    "vibedollar_v2/pipeline/monitoring.py",
    "vibedollar_v2/pipeline/optimizer.py",

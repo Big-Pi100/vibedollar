@@ -340,7 +340,7 @@
   }
   var MCP_CALL_TIMEOUT_MS = 60000; // mcp 请求兜底超时 — 防止管道永久锁死
   // ── MCP 调用 + 客户端速率节流 (2026-09-06 v3) ──────────
-  // 后端限流: 滑动窗口按 tier (free 5 / starter 10 / pro 20 req 每 60s),
+  // 后端限流: 滑动窗口按 tier (write 桶 free 15 / starter 30 / pro 60 req 每 60s; 2026-09-2x ×3),
   // 所有鉴权工具共享。自动管道连批极易撞窗 — 但 UI 读取类工具
   // (list_subs/balance/delivered/rejected/keywords/subs…) 低频, 不应被
   // 管道占满的窗口拖住 (否则用户点任何界面都 sleep → "每个环节都卡")。
@@ -349,7 +349,8 @@
   var MCP_RATE_WINDOW_MS = 60000;
   // ── 统一限流预算 (2026-09-06 队列; 2026-09-11 按服务端分桶对齐) ──
   // 服务端已按成本分三个独立桶 (2026-09-11):
-  //   read 120/240/480 · pipeline 10/20/40 · write 5/10/20 (free/starter/pro, /60s)
+  //   read 120/240/480 · pipeline 10/20/40 · write 15/30/60 (free/starter/pro, /60s)
+  //   (2026-09-2x: write 桶 ×3 —— 5/10/20 → 15/30/60)
   // 客户端因此**不再用"总额度-1"卡所有调用** (那会让"打开订阅的 5-7 次读"把
   // 页面卡满 60s)。现在只在**计费管道**上保守预节流, 读类给宽松上限防跑飞。
   var Q_SCORE_CAP = { free: 8, starter: 16, pro: 32 };    // < 服务端 pipeline
@@ -440,6 +441,16 @@
         mcp.callTool(name, args || {}),
         timeoutP,
       ]);
+      // 2026-09-2x: 服务端超限对 **web 调用方**不再置 isError (isError 会被
+      // mcp-client.js 抛成异常、丢掉结构化 body), 所以按 **body** 退避重试 ——
+      // 原来只认异常里的 "rate limit exceeded" 文本, 改后 web 路径不再抛,
+      // 不补这段就会丢掉原有的"撞窗重试一次"兜底。
+      if (res && res.ok === false && res.code === 'rate_limited' && retry < 1) {
+        var waitS = Number(res.retry_after_s);
+        var waitMs = (isFinite(waitS) && waitS > 0 ? Math.min(waitS, 60) : 60) * 1000 + 200;
+        await sleep(waitMs);
+        return mcpCallOnce(name, args, retry + 1);
+      }
       return res || {};
     } catch (e) {
       var msg = (e && e.message) || '';
@@ -2171,7 +2182,8 @@
     return '';
   }
   // 待评分空态需要"为什么没货"的解释 → 这时才拉搜索面 (1 次调用, 60s 缓存)。
-  // 有货要判时不拉 —— free 档服务端只有 5 请求/60s, 打开订阅的调用越少越好。
+  // 有货要判时不拉 —— 服务端读/写额度都有限 (write 桶 free 15/60s, 2026-09-2x ×3),
+  // 打开订阅的调用越少越好。
   function warmPaneCaches(sid) {
     if (state.sfLoading && state.sfLoading[sid]) return;
     var ce = state.sfCache[sid];

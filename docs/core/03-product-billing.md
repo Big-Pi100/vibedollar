@@ -398,11 +398,16 @@ PYTHONIOENCODING=utf-8 venv/bin/python -m scripts.release_unjudged_leads --hours
 ### 触达契约增补（2026-09-19：G1–G8 + 数据质量三处）
 
 **G1 限流与冷启动写路径**（`mcp_server.py` 的 `_rate_limit` / `_VibedollarMCP.call_tool`）
-- free 档 write 桶 = **5 req/60s**（read 120 / pipeline 10，三桶独立计数）。
+- free 档 write 桶 = **15 req/60s**（read 120 / pipeline 10，三桶独立计数）。
+  2026-09-2x owner 拍板：**write 桶额度一律 ×3**（free 5→15 / starter 10→30 / pro 20→60），
+  "一次加 6 个词、第 6 次必撞"这条**正常操作**被解掉（旧值 5 已作废，见 §11.2）。
 - 超限**不再是** FastMCP 默认的 `Error calling tool 'x': <人话>` 纯文本，而是
-  `isError=true` + **纯 JSON** 响应体：`{ok:false, code:"rate_limited", bucket, tier, limit, window_s, used, retry_after_s, hint}` —— 客户端可直接 `sleep(retry_after_s)` 后重试。
+  **纯 JSON** 响应体：`{ok:false, code:"rate_limited", bucket, tier, limit, window_s, used, retry_after_s, hint}` —— 客户端可直接 `sleep(retry_after_s)` 后重试。
+  **isError 按调用方分语义**（2026-09-2x，见 §11.4b）：`source='web'`（app）不置 isError
+  （body 原样交回 app）；agent / 脚本 / MCP 通用调用置 `isError=true`。
 - 新订阅的 `setup.next_steps` **只推** `vibe_keyword_add_batch`（一次调用补齐整批），
-  不再推逐词 `vibe_keyword_add` —— 后者在 free 档必然撞写桶（实测第 6 次被拒）。
+  不再推逐词 `vibe_keyword_add` —— 改前它在 free 档 5/60s 下第 6 次必撞；×3 后逐词连发
+  6 次可**全部成功**（第 16 次才撞）。
   新建订阅的写调用因此从 6+ 次降到 3 次（subscribe + batch + sub_list_update）。
 - 「新建订阅一次性写配额」**未做**（batch 已消除冲突），列为后续项。
 
@@ -475,9 +480,15 @@ PYTHONIOENCODING=utf-8 venv/bin/python -m scripts.release_unjudged_leads --hours
 
 | 档位 | `write` | `pipeline` | `read` |
 |---|---|---|---|
-| **free** | **5** / 60s | 10 / 60s | 120 / 60s |
-| **starter** | 10 / 60s | 20 / 60s | 240 / 60s |
-| **pro** | 20 / 60s | 40 / 60s | 480 / 60s |
+| **free** | **15** / 60s | 10 / 60s | 120 / 60s |
+| **starter** | **30** / 60s | 20 / 60s | 240 / 60s |
+| **pro** | **60** / 60s | 40 / 60s | 480 / 60s |
+
+- **write 桶 2026-09-2x owner 拍板「一律 ×3」**（原 5/10/20）。理由：写是"配置态"，
+  5/min 会在"加 6 个词"这种**正常操作**上直接失败（batch 只是绕过，不是消除）。
+  真源 = `_RATE_LIMIT`；本表与代码常量由 `tests/test_rate_limit_caller_semantics_guards.py`
+  守卫断言（只改一边会红）。**read / pipeline 桶刻意不动** —— pipeline 的瓶颈是设计问题
+  （领一批 20 条却只能评约 9 条/分钟，见 §11.8-5），不是"额度太小"，要不要 ×3 等 owner 单独拍。
 
 - 档位取自 `api_keys.tier`，**60s 缓存**（`_RATE_TIER_CACHE`）→ 升级后最多 1 分钟生效；查不到/异常一律按 `free`。
 - 额度是**账号级**（按 api_key），不是订阅级、也不是 IP 级（无鉴权接口才按 email/IP，见 §11.6）。
@@ -499,10 +510,15 @@ h.append(now)                               # 通过才占位
   限流器故障不能阻塞主流程。这是**有意的取舍**，代价是"限流器坏了就完全不限"。
 - **惰性清理**：每 600s 一次（`_clean_rate_dicts`），删空 deque / 10 分钟无活动的键 / 过期的档位缓存 —— 防内存无界增长。
 
-### 11.4 超限行为：`isError=true` + **纯 JSON** 错误体（HTTP 仍 200）
+### 11.4 超限行为：**纯 JSON** 错误体 + `isError` 按调用方（HTTP 仍 200）
 
 `_VibedollarMCP.call_tool` 捕获异常链里的 `RateLimited`（FastMCP 会包一层 `ToolError`，原异常挂在 `__cause__`），
-转成 `ToolResult(is_error=True, content=[TextContent(json.dumps(body))])`。字段（2026-09-19 G1① 定稿）：
+转成 `_limit_result(...)`：**agent/脚本 → `ToolResult(is_error=True, content=[TextContent(json)])`；
+web → `ToolResult(is_error=False, content=同 JSON, structured_content=body)`**（见 §11.4b）。
+⚠️ web 路径必须带 `structured_content`：`is_error=False` 时 FastMCP 会按工具 outputSchema 校验，
+只给 content 会被拒 —— 线上原始返回就是 `Output validation error: outputSchema defined but no structured output returned`
+（本服务 37 个工具 schema 均为 `{"type":"object","additionalProperties":true}`，body 必过；`is_error=True` 跳过校验）。
+字段（2026-09-19 G1① 定稿）：
 
 | 字段 | 含义 |
 |---|---|
@@ -517,7 +533,7 @@ h.append(now)                               # 通过才占位
 | `retry_after_s` | **还要等几秒**（可直接 sleep 后重试） |
 | `hint` | 建议：批量化少占窗 + read/pipeline 是独立桶可继续调 |
 
-【线上实测 2026-09-19 21:2x，free 档测试 key，写桶第 6 次被拒】
+【线上实测 2026-09-19 21:2x，free 档测试 key，写桶第 6 次被拒 —— **write ×3 之前的旧值，留作对照**】
 
 ```json
 {"ok": false, "code": "rate_limited",
@@ -527,8 +543,56 @@ h.append(now)                               # 通过才占位
  "hint": "retry after 60s; 批量化可少占窗 (vibe_keyword_add_batch 一次一批); read/pipeline 是**独立**桶, 可继续调用"}
 ```
 
+【线上实测 2026-09-2x（write ×3 + 按调用方分语义 上线后），free 档测试 key `vibedollar_cfbd8771…`】
+
+写桶（**agent** 调用，无 `source`）：`vibe_keyword_add_batch` 连发 **16** 次 —— 前 **15** 次
+`isError=false`（body `ok:false,"keywords 不能为空"`，即正常业务错误），**第 16 次** `isError=true`：
+
+```json
+{"ok": false, "code": "rate_limited",
+ "error": "rate limit exceeded (15 req/60s for free tier, write bucket)",
+ "bucket": "write", "tier": "free", "limit": 15, "window_s": 60, "used": 15,
+ "retry_after_s": 58,
+ "hint": "retry after 58s; 批量化可少占窗 (vibe_keyword_add_batch 一次一批); read/pipeline 是**独立**桶, 可继续调用"}
+```
+
+**同一次超限、两条调用方**（pipeline 桶用 `vibe_leads(peek=true)` 填满 10/10，只读零计费，各再调一次）：
+
+| 调用 | MCP 结果层 | body |
+|---|---|---|
+| agent（不带 `source`） | `isError=true`（result 只有 `content`+`isError`，无 structuredContent） | `{"ok":false,"code":"rate_limited","bucket":"pipeline","tier":"free","limit":10,"window_s":60,"used":10,"retry_after_s":56,"hint":…}` |
+| `source='web'`（app 工作台） | **`isError=false`**（result = `content`+`isError:false`+`structuredContent`） | **与上逐字段相同** |
+
+即：同一份结构化 body，agent 拿到的结果**在 MCP 层就是失败**，app 拿到的是**可解析的非错误结果**
+（`site/js/mcp-client.js` 不会 throw）—— 这正是"按调用方分语义"要的效果。
+
 ⚠️ 旧版是 FastMCP 默认的 `Error calling tool ...` **不可解析文本** —— 客户端拿不到"等几秒"与"哪个桶"，
 只能整体 sleep 60s，看起来就是"随机卡顿"。
+
+### 11.4b 超限响应**按调用方分语义**（2026-09-2x owner 定调）
+
+同一个超限事实，两条调用路径要**不同语义**（真源：`_limit_result` / `_caller_is_web` /
+`CallerFailure` / `_WEB_CALLER_TOOLS`，转换点仍唯一 = `_VibedollarMCP.call_tool`）：
+
+| 调用方 | 怎么判 | MCP 结果层 | body | 为什么 |
+|---|---|---|---|---|
+| `source='web'`（app 工作台） | `vibe_leads` 传 `source='web'` | **`isError=false`**（`unjudged_limit` 走工具内 `return body`；`rate_limited` 走 `is_error=False` 的 ToolResult，JSON 同一份） | 原样保留 | `site/js/app.js:993` 是 `if (!r \|\| !r.ok) return {error}`；且 `site/js/mcp-client.js:151` 在 `result.isError` 时 **throw** —— 置错会让 body（`unjudged_limit` 的**待评分清单**）直接丢失，"交还清单"救回通道失效 |
+| 其余（agent / 脚本 / MCP 通用） | 默认 | **`isError=true`** | 原样保留（同样含 code/bucket/retry_after_s/清单） | agent 必须能把"被限流 / 未判定超限只交还清单"当**失败**处理，否则会以为领取成功而继续空跑 |
+
+- **`unjudged_limit`**（body `ok:true` + pending 清单）：web → `return dict`；
+  非 web → `raise CallerFailure(body)`，由 `call_tool` 转成 `ToolResult(is_error=True)`。
+  **body 一字不改**，所以 agent 解析到的清单与字段与 web 完全一致。
+- **`rate_limited`**（body `ok:false` + 结构化字段）：`_rate_limited_result(rl, is_web=...)`。
+  web 路径不置 isError → 结构化 body 能到达 app（app 侧由 `mcpCallOnce` 按
+  `code=rate_limited` + `retry_after_s` 退避重试一次，见 §11.8-3）；agent 路径置 isError。
+  ⚠️ web 路径的 body 仍是 `ok:false`（限流毕竟不是成功）—— "app 保留 ok:true"指的是
+  `unjudged_limit` 那条**带清单**的响应，不是这一条。
+- **防伪**：只有把 `source` 当"调用方身份"用的工具才认 web
+  （白名单 `_WEB_CALLER_TOOLS = {"vibe_leads"}`）—— `vibe_keyword_add(_batch)` 的
+  `source` 是 `manual|auto`，传 `source='web'` **不会**被误判成 app。
+- **守卫 + 逆测**：`tests/test_rate_limit_caller_semantics_guards.py` 断言
+  `_limit_result(body, is_web=True)` 返回**原对象**（不是 ToolResult）、
+  非白名单工具 `_caller_is_web` 恒 False、web 路径绝不 `is_error`。
 
 ### 11.5 哪些工具落在哪个桶（2026-09-19 逐工具核对）
 
@@ -543,7 +607,7 @@ h.append(now)                               # 通过才占位
 
 1. **`vibe_sub_list_update` 是"双桶"工具**：`mode=list`（纯 SELECT）走 `read`，`replace/add/remove` 走 `write`。
    2026-09-19 刚把 `list` 从 write 挪到 read —— 原先 app「词表 / Sub」tab 每次渲染都吃一个 free 写额度，
-   与用户"加词 / 停词"抢同一份 5/60s，实测 Sub 表因 429 只剩 `Loading…`。
+   与用户"加词 / 停词"抢同一份额度（2026-09-2x ×3 前是 5/60s，现 15/60s），实测 Sub 表曾因 429 只剩 `Loading…`。
 2. **`vibe_keyword_add_batch` 仍在 write 桶**（它确实写库），但它是**一次调用补一批** —— 这是避开 free 写桶的正确姿势（见 §11.7-①）。
 
 ### 11.6 无鉴权接口限流（与账号桶**无关**的独立计数）
@@ -559,9 +623,10 @@ h.append(now)                               # 通过才占位
 #### ① 新建订阅后的配置流程（订阅 → 补词 → 定 sub 清单）
 
 - **现在**：`vibe_subscribe` 的 `setup.next_steps` **只推** `vibe_keyword_add_batch`（一次调用补齐整批），不再推逐词 `vibe_keyword_add`。
-  一次新建订阅的写调用 = **3 次**（`vibe_subscribe` + `vibe_keyword_add_batch` + `vibe_sub_list_update`），free 档 5/60s **还剩 2 次余量**。
-- **撞不撞**：按推荐路径**不撞**。若客户端仍逐词加（比如一次 6 个词）→ 第 6 次必撞（实测过）；
-  用户看到的是**可解析的 JSON 错误体**（不再是一句不可读的报错），按 `retry_after_s` 退避即可自愈。
+  一次新建订阅的写调用 = **3 次**（`vibe_subscribe` + `vibe_keyword_add_batch` + `vibe_sub_list_update`），free 档 15/60s **还剩 12 次余量**。
+- **撞不撞**：按推荐路径**不撞**，逐词加**也不撞**了 —— write ×3 后 free 档 15/60s，
+  一次加 6 个词（6 次调用）**全部成功**；第 16 次才撞（旧版 5/60s 时第 6 次必撞，已实测复现）。
+  万一撞到，用户看到的是**可解析的 JSON 错误体**（不再是一句不可读的报错），按 `retry_after_s` 退避即可自愈。
 - **是否可自愈**：**是** —— 错误体自带 `retry_after_s` 与"改用 batch"的 `hint`，且 read/pipeline 桶不受影响。
 
 #### ② agent 循环里快速批量调用（领取 / 评分）
@@ -577,36 +642,47 @@ h.append(now)                               # 通过才占位
 
 - **读路径**（Sub 清单 `mode=list`、`vibe_keywords`、`vibe_list_subs`、库存类）现在全落 `read` 桶 = **free 120/min**，
   正常点 tab 重拉（每次 1~3 个调用）**远够**。今天刚把 `mode=list` 从 write 挪到 read 正是为这个。
-- **写路径**（`vibe_keyword_add` / `vibe_keyword_remove`）走 write 桶 free **5/min**：
-  连续手工加删超过 5 次/分钟会撞。**用户看到**：操作报错（结构化 JSON，`bucket:"write"`）；
-  若 UI 只把 `isError` 当"失败"而不读 `retry_after_s`，表现就是"点了没反应/报个红"。
-- **是否可自愈**：读路径**不会撞**；写路径**靠客户端退避**才自愈 —— 目前 `site/js/app.js` 未见按 `retry_after_s`
-  自动重试的逻辑，属**待改项**（见 §11.8-③）。
+- **写路径**（`vibe_keyword_add` / `vibe_keyword_remove`）走 write 桶 free **15/min**（2026-09-2x ×3）：
+  连续手工加删超过 15 次/分钟才会撞（旧版 5/min）。**用户看到**：操作报错（结构化 JSON，`bucket:"write"`）。
+- **是否可自愈**：读路径**不会撞**；写路径现在**服务端不置 isError + 客户端按 body 退避**双保险 ——
+  `site/js/app.js::mcpCallOnce` 已按 `code=rate_limited` + `retry_after_s` **原样重试一次**
+  （2026-09-2x 补，见 §11.8-③）。
 
 #### ④ 多标签页 / 多 agent 并发
 
-- 额度是**账号级**、不是会话级 → 同一账号开 3 个标签页、或一个账号跑 2 个 agent，**共用同一份 5/10/20 与 10/20/40**。
+- 额度是**账号级**、不是会话级 → 同一账号开 3 个标签页、或一个账号跑 2 个 agent，**共用同一份 15/30/60（write）与 10/20/40（pipeline）**。
   三条独立流各点一次 tab = 3 次 read（read 桶 120 够用）；但两条 agent 循环**并发评分**时，pipeline 桶会更快耗尽。
 - **撞了看到什么**：谁先到第 N 次谁被拒（先到先得，无优先级），错误体里 `used == limit`、`retry_after_s` 是最早腾位的秒数。
 - **是否可自愈**：**是**，但**无法区分"是我自己挤自己"还是"被别人挤"** —— 错误体里没有"同账号其它会话"的信息。
 
 ### 11.8 建议（每条都可判伪）
 
-1. **free 档 write 桶 5/60s 是否该提高？** —— **建议提到 10/60s（与 starter 对齐）**：
-   "配置态"才是 free 用户的主要动作，而 5/min 会在"加 6 个词"这种**正常操作**上直接失败（batch 只是绕过，不是消除）。
-   判伪：free 账号走推荐配置路径（subscribe + batch + sub_list_update）后**立即**逐词 `vibe_keyword_add` 6 次 ——
-   改前第 6 次必被拒，改后应全部成功；同时 read / pipeline 额度**不受影响**（三桶独立，可当场对照）。
+1. **free 档 write 桶是否该提高？** —— **已采纳（2026-09-2x）：一律 ×3 → 15/30/60**
+   （原建议是"提到 10 与 starter 对齐"；owner 拍的是三档统一 ×3，starter/pro 同比放大，保持档位梯度）。
+   判伪：free 账号逐词 `vibe_keyword_add` 连发 6 次 —— 改前第 6 次必被拒，改后 6 次全过、第 16 次才拒；
+   同时 read / pipeline 额度**不受影响**（三桶独立，可当场对照）。
 2. **是否该给批量工具独立桶？** —— **暂不建议新增桶**（会把"写"的成本拆散、更难解释）。
    **替代做法**：让 `vibe_keyword_add_batch` 对 write 桶**只计 1 次**（"一次批量 = 一次写"），与产品语义一致。
    判伪：同一分钟内先调 batch（1 批 50 词）再调单写 —— batch 免计时第 6 次才被拒；batch 计 1 时第 5 次就被拒（`used` 字段直接可读）。
-3. **客户端如何退避？** —— 要求所有客户端：收到 `isError=true` 且 body `code == "rate_limited"` 时，
+3. **客户端如何退避？** —— 要求所有客户端：收到超限 body（`code == "rate_limited"`）时，
    `sleep(retry_after_s)` 后**原样重试一次**（指数退避只在连续第 2 次失败后叠加）。
-   判伪：`site/js/app.js::claimBatch` 目前是 `if (!r || !r.ok) return {error}` —— **不含**退避/重试，可静态断言（加一条守卫即可）。
+   **已做（2026-09-2x）**：`site/js/app.js::mcpCallOnce` 在 `res.ok===false && res.code==='rate_limited'`
+   时按 `retry_after_s`（钳到 ≤60s）sleep 后递归重试一次。原来只有"异常文本含 rate limit exceeded"
+   才重试，而 web 路径现在**不再抛异常**（isError=false，见 §11.4b），所以必须补这条 body 判定，
+   否则会丢掉原有的单次退避。
+   判伪：静态断言 `mcpCallOnce` 里有 `res.code === 'rate_limited'` 与 `retry_after_s` 的重试分支；
+   `claimBatch` 仍是 `if (!r || !r.ok) return {error}`（它不该自己重试 —— 重试在更下层）。
 4. **app 是否该在接近上限时提示？** —— **闸门侧已先做了**（`unjudged_level ∈ {ok,warn,blocked}` + `unjudged_remaining`，见 §6.3）；
    限流侧目前**只有事后 429、没有事前提示**。**建议**：客户端按桶预留余量（free 写操作连做 4 次就该警觉），
    或服务端在**成功**响应里也回带本桶 `used`。判伪：当前任一成功响应里**没有** `rate_limit_used` 之类的字段 —— 加上即可见。
-5. **free 档 pipeline 桶（10/min）与"领一批 20 条"不匹配** —— 建议把"一批评分能否合并成一次调用"列入设计，
-   否则 free 档评分吞吐（约 9 条/分钟）会成为结构性瓶颈。
+5. **free 档 pipeline 桶（10/min）与"领一批 20 条"不匹配** —— **现存瓶颈（本轮 write ×3 刻意未动它）**：
+   一个"领 20 条、领完逐条评分"的 free 档 agent 每轮要 1 + 20 = 21 次 pipeline 调用，
+   而窗口只给 10 → **每批必被拒至少一次**，有效评分吞吐 ≈ **9 条/分钟**（10 减去 1 次领取）。
+   建议二选一，**等 owner 拍**：
+   - **(a) pipeline 桶一并 ×3**（free 10→30/60s）—— 改动最小、与 write 口径一致；代价是"计费管道"也放宽 3 倍，
+     需确认成本/滥用可接受。
+   - **(b) 给 `vibe_submit_score` 加批量入参**（一次调用回传 N 条评分）—— 从根上消掉"1 条 1 次调用"，
+     对三档都受益，且**不动任何桶额度**。推荐 (b)，(a) 作为便宜的临时缓解。
    判伪：free 档领 20 条后连续评分，第 11 次（含领取）被拒；若支持批量评分，一次调用即可回传 20 条。
 
 ### 11.9 已知局限（按代码事实，不推测）

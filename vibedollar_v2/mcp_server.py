@@ -72,14 +72,15 @@ from mcp.types import TextContent
 class RateLimited(Exception):
     """限流拒绝 (2026-09-19 G1①): **结构化**错误体 —— 不再只是一句人话。
 
-    为什么: 免费档 write 桶只有 5 req/60s, 而"新建订阅"这条主路径上的
-    next_steps 曾推 6 次单独的写调用 → 客户 agent 必然在第 6 次撞限流,
-    却只拿到一句 `rate limit exceeded (5 req/60s for free tier, write bucket)`
-    —— 里面**没有**"还要等几秒"(客户端无法退避) 和"是哪个桶"(无法判断
-    换成 batch / 只读桶能不能继续)。现在随异常带 body, 由
-    _VibedollarMCP.call_tool 转成一个 isError=true 的**纯 JSON** 响应体:
+    为什么: 免费档 write 桶只有 5 req/60s (2026-09-2x owner 定调 **×3 → 15**),
+    而"新建订阅"这条主路径上的 next_steps 曾推 6 次单独的写调用 → 客户 agent
+    必然撞限流, 却只拿到一句 `rate limit exceeded (15 req/60s for free tier,
+    write bucket)` —— 里面**没有**"还要等几秒"(客户端无法退避) 和"是哪个桶"
+    (无法判断换成 batch / 只读桶能不能继续)。现在随异常带 body, 由
+    _VibedollarMCP.call_tool 转成一个**纯 JSON** 响应体 (isError 按调用方决定,
+    见 _limit_result —— app/web 不置错, agent 置错):
         {"ok":false, "code":"rate_limited", "bucket":"write", "tier":"free",
-         "limit":5, "window_s":60, "used":5, "retry_after_s":43, ...}
+         "limit":15, "window_s":60, "used":15, "retry_after_s":43, ...}
     (旧版 = FastMCP 默认的 "Error calling tool 'x': <人话>" 文本, 不可解析。)
     """
 
@@ -101,16 +102,89 @@ def _rate_limited_of(exc) -> "RateLimited | None":
     return None
 
 
-def _rate_limited_result(rl: RateLimited) -> ToolResult:
-    """限流 → isError=true + **纯 JSON** content (调用方可直接 json.loads)。
+def _limit_result(body: dict, *, is_web: bool) -> Any:
+    """超限响应**按调用方分语义** (2026-09-2x owner 定调)。
 
-    刻意不写 structured_content: 那条路要求工具声明 outputSchema, 而本服务
-    37 个工具都是自由 dict。纯 JSON 文本已经满足"结构化, 别只给人话"。
+    - `source='web'` (app 工作台): **`is_error=False`** —— ok:true 的"交还清单"
+      (unjudged_limit) 必须留在**非错误**通道: `site/js/app.js:993` 是
+      `if (!r || !r.ok) return {error}`, 一旦置成 error, app 端就直接看不到
+      清单 (救回通道失效)。app 走的 `site/js/mcp-client.js:151` 在
+      result.isError 时会 **throw**, 所以 web 路径必须不置 isError。
+    - 其余 (agent / 脚本 / MCP 通用调用): **`is_error=True`** —— 让 agent 把
+      这次调用当**失败**处理 (否则会把"被限流 / 没拿到货"当成功继续跑)。
+
+    body **两种路径都原样保留** (code/bucket/retry_after_s/hint 与 pending
+    清单都在里面), 所以调用方解析到的数据完全一致, 差别只在 MCP 结果层的
+    isError 信号。
+
+    注意两条实现事实:
+      1. `call_tool` 的返回类型**必须是 ToolResult** (FastMCP 要调
+         `.to_mcp_result()`), 所以 web 路径也包成 ToolResult —— 只是
+         `is_error=False`, JSON 仍在同一份 content 里。
+      2. 工具**内部**的 web 分支 (vibe_leads 的 `_gate_body`) 仍然直接
+         `return body` (dict) —— 保留 FastMCP 原生的 structuredContent,
+         app 侧行为与改动前**逐字节一致**。
+    2026-09-2x 实测踩坑 (务必留着这段): `is_error=False` 时 FastMCP 会按工具的
+    outputSchema **校验**, 只给 content 不给 structured_content 会被拒 ——
+    线上原始返回就是 `Output validation error: outputSchema defined but no
+    structured output returned`。所以 **web 路径必须带 structured_content**
+    (本服务 37 个工具的 schema 都是 `{"type":"object","additionalProperties":true}`,
+    body 必过); `is_error=True` 的结果**跳过**校验, 因此 agent 路径维持纯 JSON 文本
+    (与既有 rate_limited 行为一致, 线上已验证)。
     """
-    return ToolResult(
-        content=[TextContent(type="text",
-                             text=json.dumps(rl.body, ensure_ascii=False))],
-        is_error=True)
+    content = [TextContent(type="text",
+                           text=json.dumps(body, ensure_ascii=False))]
+    if is_web:
+        return ToolResult(content=content, structured_content=body, is_error=False)
+    return ToolResult(content=content, is_error=True)
+
+
+class CallerFailure(Exception):
+    """"这次调用该被 agent 当失败, 但 body 必须原样交回" 的信号。
+
+    用于 unjudged_limit 这类**带着真实数据**的超限 (body 里有待评分清单):
+    工具在 web 调用方下正常 `return body` (ok:true), 在非 web 下 `raise`
+    本异常, 由 _VibedollarMCP.call_tool 统一转成 isError=true 的 ToolResult ——
+    转换点仍然唯一 (与 RateLimited 同一个 except 块)。
+    """
+
+    def __init__(self, body: dict):
+        self.body = dict(body or {})
+        super().__init__(self.body.get("error") or self.body.get("message")
+                         or "caller-scoped failure")
+
+
+def _caller_failure_of(exc) -> "CallerFailure | None":
+    """在异常链里找 CallerFailure —— FastMCP 同样会包一层 ToolError。"""
+    seen = 0
+    e = exc
+    while e is not None and seen < 12:
+        if isinstance(e, CallerFailure):
+            return e
+        e = getattr(e, "__cause__", None) or getattr(e, "__context__", None)
+        seen += 1
+    return None
+
+
+def _rate_limited_result(rl: RateLimited, *, is_web: bool = False) -> Any:
+    """限流 → 纯 JSON content; isError 按调用方决定 (见 _limit_result)。"""
+    return _limit_result(rl.body, is_web=is_web)
+
+
+# 只有把 source 参数当**调用方身份**用的工具才认 (vibe_leads); 别处的 source
+# (如 vibe_keyword_add / vibe_keyword_add_batch 的 manual|auto) 与调用方无关,
+# 不能因为参数里出现 'web' 就误判成 app —— 否则 agent 能靠传 source 绕过 isError。
+_WEB_CALLER_TOOLS = frozenset({"vibe_leads"})
+
+
+def _caller_is_web(name: str, arguments) -> bool:
+    """这次 MCP 调用是不是 app 工作台发的 (source='web')。"""
+    if name not in _WEB_CALLER_TOOLS:
+        return False
+    try:
+        return str((arguments or {}).get("source") or "").strip().lower() == "web"
+    except Exception:  # noqa: BLE001 — 参数形态异常一律按 agent (保守置错)
+        return False
 
 
 class _VibedollarMCP(FastMCP):
@@ -132,10 +206,16 @@ class _VibedollarMCP(FastMCP):
             pass
         try:
             return await super().call_tool(name, arguments, **kw)
-        except Exception as _e:  # noqa: BLE001 — 只接管限流, 其余原样抛
+        except Exception as _e:  # noqa: BLE001 — 只接管限流/调用方失败, 其余原样抛
+            # 2026-09-2x: 超限语义按**调用方**分流 —— source='web'(app 工作台)
+            # 保持非错误 (app.js:993 / mcp-client.js:151 依赖它), 其余置 isError。
+            _web = _caller_is_web(name, arguments)
             _rl = _rate_limited_of(_e)
             if _rl is not None:
-                return _rate_limited_result(_rl)
+                return _rate_limited_result(_rl, is_web=_web)
+            _cf = _caller_failure_of(_e)
+            if _cf is not None:
+                return _limit_result(_cf.body, is_web=_web)
             raise
 
 
@@ -681,7 +761,11 @@ def _err(msg: str, hint: str = "") -> dict:
 _DESC_FETCH_SEM = threading.Semaphore(3)  # 2026-09-02 #601 P1-③: desc-fetch
                                              # 并发 ≤3 (防占池)
 
-_RATE_LIMIT = {"free": 5, "starter": 10, "pro": 20}          # write 桶 (默认)
+# 2026-09-2x (owner 拍板): write 桶额度**一律 ×3** —— free 5→**15** /
+# starter 10→**30** / pro 20→**60**。"一次加 6 个词第 6 次必撞"这条**正常操作**
+# 被解掉 (batch 只是绕过, 不是消除)。read / pipeline 桶**不动** (见文档 §11.2;
+# pipeline free 10/min ⇒ 评分吞吐 ~9 条/分钟 仍是结构性瓶颈, 待 owner 单独拍)。
+_RATE_LIMIT = {"free": 15, "starter": 30, "pro": 60}          # write 桶 (默认)
 _RATE_LIMIT_PIPELINE = {"free": 10, "starter": 20, "pro": 40}  # 计费管道
 _RATE_LIMIT_READ = {"free": 120, "starter": 240, "pro": 480}   # 纯读
 _RATE_WINDOW = 60  # 秒
@@ -1797,7 +1881,7 @@ def vibe_leads(
             from vibedollar_v2.pipeline import product_match as _pm_lk
             _pool_lk = sub_pool_stats(conn, key).get(int(subscription_id),
                         {"new": 0, "sent": 0, "delivered": 0, "rejected": 0})
-            return {"ok": True, "data": {"posts": [], "count": 0,
+            _gate_body = {"ok": True, "data": {"posts": [], "count": 0,
                     "source_status": "locked",
                     # G6: pool_stats 是权威名; stats 保留为**同一对象**的兼容别名
                     #   (app.js 的领取路径读 d.stats 取库存 —— 已核对, 不能删)。
@@ -1816,6 +1900,9 @@ def vibe_leads(
                     # → 改成 ok=False 会让"交还清单"这条救回通道在 app 端直接失效
                     # (人看不到清单, 也判不了解锁)。所以错误信号走**字段**表达:
                     # code/error/hint/limit/used/remaining + 逐条怎么办 (how_to_unlock)。
+                    # 2026-09-2x (owner 定调): ok=True 只给 **web**; agent/脚本 的
+                    # **MCP 结果层**置 isError=true (见下面 raise CallerFailure) ——
+                    # 让 agent 当失败处理, 但 body 一字不改 (清单照样能解析)。
                     **_gf,
                     "code": _gate["code"] or "unjudged_limit",
                     "error": _gate["error"] or _gate["message"],
@@ -1825,6 +1912,12 @@ def vibe_leads(
                     "message": (_gate["message"] + f" 本次交还 {len(pending)} 条 "
                                 "(含 id 与正文, 便于就地判定)。")},
                     "cost_usd": 0.0}
+            if src != "web":
+                # 按调用方分语义 (2026-09-2x): agent/脚本 必须能把"未判定超限、
+                # 只交还清单"当**失败**处理 —— 否则会以为领取成功而继续空跑。
+                # web 保留 ok:true (app.js:993 依赖, 见上)。
+                raise CallerFailure(_gate_body)
+            return _gate_body
 
         # 取候选 (status='new', 未评分状态, 不扣费)
         # 2026-08-22: 竞品词开关 — enable=0 时领取过滤竞品对比帖
@@ -3214,7 +3307,8 @@ def vibe_keyword_add_batch(
       kw 空或 >120 跳过; kw_type 白名单外 → tail; 已存在 (含曾 removed) 复活为
       active (auto 请求保留原 source — 不把用户词改回 auto; manual 请求强制接管)。
       单词失败不影响整批; 批内重复词只处理首个。
-    1 次 MCP 调用 = N 词 — 不逐个占用账号限流窗 (free 5/starter 10/pro 20 per 60s)。
+    1 次 MCP 调用 = N 词 — 不逐个占用账号限流窗 (free 15/starter 30/pro 60 per 60s,
+    2026-09-2x write 桶 ×3)。
     keywords: [{"kw": "...", "kw_type": "entity|tail|competitor|comment"}, ...]
     返回 {ok, added, total, results:[{kw, ok, status?, message?, error?}]}。
 
