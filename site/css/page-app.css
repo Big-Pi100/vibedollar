@@ -238,6 +238,9 @@
   .kwmgr-table .num { font-family:var(--font-mono); color:var(--c-muted); white-space:nowrap; }
   /* F1.5: 降权分/无效数红色 — 负反馈信号可见 (avg<0 / inv>0) */
   .kwmgr-table .avg-neg { color:var(--c-err); font-weight:700; }
+  /* 2026-09-19: 已 removed 的词行 —— 不再参与匹配, 弱化显示 (且不给删除按钮;
+     否则用户点了 ✕ 只得到"词已是 removed 状态", 看起来像"删了没生效") */
+  .kwmgr-table tr.kw-off .kw-t { opacity:.55; text-decoration:line-through; }
   .src-manual { color:var(--c-ok); font-weight:700; }
   .src-auto { color:var(--c-muted); }
   .st-kw { display:inline-block; font-size:var(--fs-10); padding:0 var(--space-6); border-radius:999px;

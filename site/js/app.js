@@ -41,7 +41,8 @@
     wbCache: {},         // [subId] -> {delivered, recycled, dState, rState, at}
     wbDelState: 'idle',  // 当前视图: idle|loading|ok|err
     wbRecState: 'idle',
-    kwCache: {},         // [subId] -> {kw, subs, at} — 词表 tab 缓存 (变更即失效)
+    kwCache: {},         // [subId] -> {kw, subs, hist, at} — 词表 tab 缓存 (变更即失效 + TTL)
+    kwFetching: {},      // [subId] -> true — 词表在途请求 (防重复拉)
   };
 
   var mcp = null;
@@ -1177,18 +1178,24 @@
   // (product_match.py:267 直接返回 matched=0)。app 以前只能管词表, 于是"建了订阅也
   // 没货"。这里补齐: 看清单 / 按**名称或简介**搜索目录 (vibe_sub_search) /
   // 加删 (vibe_sub_list_update)。
+  var SF_CACHE_MS = 60000;      // 搜索面清单缓存 (成功)
+  // 2026-09-19: 失败也要记 (短 TTL) —— 否则渲染层永远停在 "Loading…"
+  // (实测: free 档 write 桶 429 时 Sub 表一直显示加载中, 用户以为数据不见了)
+  var SF_ERR_CACHE_MS = 20000;
   async function loadSubFace(sid, force) {
     sid = sid || (state.curSub && state.curSub.id) || 0;
     if (!sid) return null;
     var ce = state.sfCache[sid];
-    if (!force && ce && ce.ok && (Date.now() - ce.at < 60000)) return ce;
+    if (!force && ce && (Date.now() - (ce.at || 0) < (ce.ok ? SF_CACHE_MS : SF_ERR_CACHE_MS))) {
+      return ce;
+    }
     var r = null;
     try {
       r = await call('vibe_sub_list_update', {
         subscription_id: sid, subs: [], mode: 'list' });
-    } catch (e) { r = null; }
+    } catch (e) { r = { ok: false, error: (e && e.message) || '' }; }
     if (state.curSub && state.curSub.id !== sid) return r;   // 订阅切换守卫
-    if (r && r.ok) state.sfCache[sid] = { ok: true, data: r, at: Date.now() };
+    state.sfCache[sid] = { ok: !!(r && r.ok), data: r, at: Date.now() };
     return r;
   }
   function sfStatusTxt(it) {
@@ -1225,6 +1232,23 @@
     srows.forEach(function (x) { stats[String(x.sub).toLowerCase()] = x; });
     var t = $('kwmgrSubTitle');
     if (!items) {
+      // 2026-09-19: 读失败必须说出来 (原来只画 "Loading…", 失败时永远加载中)
+      if (ce && ce.ok === false) {
+        // 限流体是结构化 JSON (code/bucket/retry_after_s) —— 把"还要等多久"也说出来,
+        // 别让用户对着一个没有原因的空白面板猜
+        var _d = ce.data || {};
+        var _why = VibeLang.srv(_d, T('common.error'));
+        if (_d.code) _why += ' · ' + _d.code;
+        if (_d.retry_after_s != null) {
+          _why += ' · ' + T('sf.loadFailRetry', { s: _d.retry_after_s });
+        }
+        if (note) {
+          note.textContent = T('sf.loadFailNote') + ' ' + _why;
+          note.className = 'subface-note warn';
+        }
+        list.innerHTML = paneEmpty('⚠', T('sf.loadFail'));
+        return;
+      }
       list.innerHTML = '<div class="kwmgr-empty">' + esc(T('common.loading')) + '</div>';
       return;
     }
@@ -1413,40 +1437,52 @@
     if (sid && state.kwCache) delete state.kwCache[sid];
   }
 
-  async function renderKwMgr() {
+  var KW_CACHE_MS = 60000;   // 词表/命中/历史缓存新鲜期
+  // 2026-09-19 (owner: app「词表 / Sub」显示不正确): 该缓存此前**只写不失效** ——
+  // 命中即 return, 于是 agent 侧 (vibe_keyword_add / vibe_sub_list_update, 与 app
+  // 同一把 key 的另一个客户端) 改了词/sub, 用户在本页切来切去永远看不到, 只能 F5。
+  // 现在: 先画缓存 (零等待), 再按**新鲜度**决定是否后台重拉; 点 tab 是用户手势 →
+  // force=true 无条件重拉 (与 sfCache 同口径)。
+  async function renderKwMgr(force) {
     var s = state.curSub;
     if (!s) return;
+    var sid = s.id;
     // 2026-09-11 §14: 搜索面与词表同 tab — 一并渲染 (各自有 60s 缓存)
     // 2026-09-12 owner 反馈重排: 搜索面(清单) 与 命中统计 合成**一张** sub 表 →
     // renderSubFace 现在同时吃两个缓存 (sfCache 清单 + kwCache.subs 统计)
-    loadSubFace(s.id).then(function () {
-      if (state.curSub && state.curSub.id === s.id) renderSubFace();
+    loadSubFace(sid, force).then(function () {
+      if (state.curSub && state.curSub.id === sid) renderSubFace();
     });
-    // 2026-09-06 A: 词表 tab 缓存命中即渲染 (零 MCP — 不再每次激活拉 2 次);
-    // 首次/缓存失效/手动刷新才拉
-    var ce = state.kwCache && state.kwCache[s.id];
+    // 2026-09-06 A: 词表 tab 缓存命中即渲染 (零等待); 新鲜才跳过重拉
+    var ce = state.kwCache && state.kwCache[sid];
     if (ce && ce.ok) {
       renderKwList(ce.kw);
       renderSubFace();
       renderKwHistory(ce.hist);
-      return;
+      if (!force && (Date.now() - (ce.at || 0) < KW_CACHE_MS)) return;
     }
-    // 并行拉词表 + sub 命中 + 优化历史 (串行链排队)
-    var kwP = call('vibe_keywords', { subscription_id: s.id, status: 'all' });
-    var subP = call('vibe_subs', { subscription_id: s.id });
-    // 2026-09-12: 优化历史 — 按词变更 (kw_change_log) + 按次决策 (optimize_events)
-    // 合并时间线 (app / skill agent / 营销自建 agent 同一读面)
-    var histP = call('vibe_kw_history', { subscription_id: s.id, limit: 30 });
-    var kwR = await kwP.catch(function () { return null; });
-    var subR = await subP.catch(function () { return null; });
-    var histR = await histP.catch(function () { return null; });
-    if (!state.curSub || state.curSub.id !== s.id) return; // 订阅切换守卫
-    if (kwR && kwR.ok) {
-      state.kwCache[s.id] = { kw: kwR, subs: subR, hist: histR, ok: true, at: Date.now() };
+    if (state.kwFetching[sid]) return;   // 同一订阅已有在途请求 → 不重复拉
+    state.kwFetching[sid] = true;
+    try {
+      // 并行拉词表 + sub 命中 + 优化历史 (串行链排队)
+      var kwP = call('vibe_keywords', { subscription_id: sid, status: 'all' });
+      var subP = call('vibe_subs', { subscription_id: sid });
+      // 2026-09-12: 优化历史 — 按词变更 (kw_change_log) + 按次决策 (optimize_events)
+      // 合并时间线 (app / skill agent / 营销自建 agent 同一读面)
+      var histP = call('vibe_kw_history', { subscription_id: sid, limit: 30 });
+      var kwR = await kwP.catch(function () { return null; });
+      var subR = await subP.catch(function () { return null; });
+      var histR = await histP.catch(function () { return null; });
+      if (!state.curSub || state.curSub.id !== sid) return; // 订阅切换守卫
+      if (kwR && kwR.ok) {
+        state.kwCache[sid] = { kw: kwR, subs: subR, hist: histR, ok: true, at: Date.now() };
+      }
+      renderKwList(kwR);
+      renderSubFace();
+      renderKwHistory(histR);
+    } finally {
+      state.kwFetching[sid] = false;
     }
-    renderKwList(kwR);
-    renderSubFace();
-    renderKwHistory(histR);
   }
   // 优化历史渲染 (2026-09-12): kind=opt 按次决策 / kind=kw 按词变更
   function renderKwHistory(r) {
@@ -1519,12 +1555,15 @@
       '</tr></thead><tbody>' + rows.map(function (k) {
         var st = k.status || 'active';
         var src = k.source === 'manual';
-        var canRemove = src;
+        // 2026-09-19: 已 removed 的词不再给 ✕ —— 点了只会得到"词已是 removed 状态",
+        // 而用户看到的却是"删了还在表里"(owner 报的"显示不正确"之一)
+        var canRemove = src && st !== 'removed';
         var avgTxt = (k.avg_score != null && k.avg_score !== 0)
           ? (k.avg_score < 0 ? '<span class="avg-neg">' + k.avg_score + '</span>' : k.avg_score)
           : '0';
         var smp = String(k.invalid_sample || '').replace(/\n/g, ' ').slice(0, 80);
-        return '<tr data-kw="' + esc(k.kw) + '">' +
+        return '<tr data-kw="' + esc(k.kw) + '"' +
+          (st === 'removed' ? ' class="kw-off"' : '') + '>' +
           '<td class="kw-txt"><span class="kw-t" data-kw="' + esc(k.kw) + '"' +
           (smp ? ' title="' + esc(T('kwmgr.invSample') + ': ' + smp) + '"' : '') + '>' +
           esc(k.kw) + '</span></td>' +
@@ -1593,7 +1632,7 @@
       if (r && r.ok) {
         toast(T('kwmgr.delOk'), 'ok');
         kwCacheDrop(s.id); // 变更 → 缓存失效
-        renderKwMgr();
+        renderKwMgr(true);
       } else {
         toast(VibeLang.srv(r, T('kwmgr.delFail')), 'err');
       }
@@ -1618,7 +1657,7 @@
         inp.value = '';
         toast(T('kwmgr.addOk') + '「' + kw + '」', 'ok');
         kwCacheDrop(s.id); // 变更 → 缓存失效
-        renderKwMgr();
+        renderKwMgr(true);
       } else {
         toast(VibeLang.srv(r, T('common.error')), 'err');
       }
@@ -1798,20 +1837,21 @@
       var pane = $(WB_PANES[t]);
       if (pane) pane.classList.toggle('on', t === on);
     });
-    rerenderWbPane();
+    // 2026-09-19: 点 tab = 用户手势 → 允许强制重拉 (见 renderKwMgr 的缓存说明)
+    rerenderWbPane(true);
   }
-  // 当前 tab 重渲 (语言切换/订阅切换/数据变更后统一入口)
-  function rerenderWbPane() {
+  // 当前 tab 重渲 (语言切换/订阅切换/数据变更后统一入口; force=用户主动要最新)
+  function rerenderWbPane(force) {
     if (wbTab === 'pending') renderPendingPane();
     else if (wbTab === 'related') renderRelatedPane();
     else if (wbTab === 'recycle') renderRecyclePane();
-    else if (wbTab === 'kw') renderKwPane();
+    else if (wbTab === 'kw') renderKwPane(force);
     else if (wbTab === 'sd') renderSdPane();
   }
   // 词表/Sub tab 内容 (2026-09-08: 从弹卡改 tab — 无重拉缓存: 每次激活刷新成本低,
   // 但列表数据变化少 → 仅激活时拉一次, 保留上次结果)
-  function renderKwPane() {
-    renderKwMgr();
+  function renderKwPane(force) {
+    renderKwMgr(force);
   }
   // 供需 tab 内容
   function renderSdPane() {
@@ -3513,13 +3553,13 @@
     var kr = $('kwmgr-refresh');
     if (kr) kr.addEventListener('click', function () {
       if (state.curSub) kwCacheDrop(state.curSub.id); // 手动刷新 → 强制重拉
-      renderKwMgr();
+      renderKwMgr(true);   // 2026-09-19: 顶栏 ↻ = 整个 tab 刷新 (含 Sub 清单)
     });
     // 2026-09-12 优化历史刷新 (与词表同一缓存 — 一起重拉)
     var khr = $('kwmgrHistRefresh');
     if (khr) khr.addEventListener('click', function () {
       if (state.curSub) kwCacheDrop(state.curSub.id);
-      renderKwMgr();
+      renderKwMgr(true);
     });
     var kb = $('kwmgr-add-btn');
     if (kb) kb.addEventListener('click', addKw);

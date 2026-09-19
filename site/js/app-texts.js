@@ -399,6 +399,10 @@ window.VibeLangTexts = {
   'sf.fetching': { zh: "取货中", en: "fetching" },
   'sf.fetched': { zh: "已入库", en: "fetched" },
   'sf.failed': { zh: "取货失败", en: "pull failed" },
+  // 2026-09-19: 清单读失败态 (原来失败时页面停在 "Loading…", 无任何提示)
+  'sf.loadFail': { zh: "⚠ 搜索面清单加载失败 —— 点 ↻ 重试", en: "⚠ Failed to load the search face — click ↻ to retry" },
+  'sf.loadFailNote': { zh: "读取失败原因:", en: "Reason:" },
+  'sf.loadFailRetry': { zh: "约 {s} 秒后可重试", en: "retry in ~{s}s" },
   'sf.noteHas': { zh: "匹配只在这些 sub 的语料内进行 —— 想扩大召回就来这里加 sub。", en: "Matching runs only inside these subs' corpus — add subs here to widen recall." },
   'sf.noteStale': { zh: "另有 {n} 个 sub 有历史候选但未列入搜索面（沉在表底，点 ＋ 可加回）。", en: "Another {n} sub(s) hold past candidates but are not in the search face (bottom rows — click ＋ to add back)." },
   'sf.addStale': { zh: "＋ 全部加回 ({n})", en: "＋ Add all back ({n})" },

@@ -4223,7 +4223,14 @@ def vibe_sub_list_update(
     返回: 每 sub 的拉取状态 — in_pool (已在全局拉取池, 库内可立即搜) /
           needs_pull (不在池 — 后续服务器批量取货, 见 sub_pull 队列)。
     """
-    key = _require_auth(headers)
+    # 2026-09-19: mode='list' 是**纯读** (只 SELECT 清单 + 池状态) —— 原来走 write 桶,
+    # free 档 5 req/60s, app「词表 / Sub」tab 每次渲染都要吃掉一个, 与用户加/停词抢同
+    # 一份额度 (实测: app 端 Sub 表因 429 只剩 "Loading…")。读就该走 read 桶。
+    mode = (mode or "").strip().lower()
+    if mode not in ("replace", "add", "remove", "list"):
+        return _err(f"mode 必须是 replace/add/remove/list, 收到 {mode}",
+                    "use replace to set the full list, list to read current")
+    key = _require_auth_read(headers) if mode == "list" else _require_auth(headers)
     subs = [norm_sub(s) for s in (subs or []) if s and str(s).strip()]
     # 去重 (大小写不敏感 — sub 名大小写语义相同)
     seen: set[str] = set()
@@ -4246,9 +4253,7 @@ def vibe_sub_list_update(
             (subscription_id, key)).fetchone()
         if not own:
             return _err("订阅不存在或不属于你", "check subscription_id")
-        if mode not in ("replace", "add", "remove", "list"):
-            return _err(f"mode 必须是 replace/add/remove/list, 收到 {mode}",
-                        "use replace to set the full list, list to read current")
+        # mode 白名单 + 桶选择已提前到鉴权处 (2026-09-19, 见函数开头)
         if mode == "replace":
             conn.execute("DELETE FROM product_sub_list WHERE sub_id=?", (subscription_id,))
         for s in uniq:

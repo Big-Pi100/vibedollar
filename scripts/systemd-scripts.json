@@ -12,7 +12,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/mcp_server.py",
    "repo": "vibedollar_v2/mcp_server.py",
-   "md5": "73713138a3dd87f3896866eab86c1b34",
+   "md5": "65e104d2c0322ec73c394d3a894ee82e",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -625,6 +625,7 @@
    "scripts/casebase_launcher.py",
    "scripts/casebase_url_fill.py",
    "scripts/check_ai_crawlable.py",
+   "scripts/check_app_read_contract.py",
    "scripts/check_asset_versions.py",
    "scripts/check_deploy_refs.py",
    "scripts/check_sub_desc_alignment.py",

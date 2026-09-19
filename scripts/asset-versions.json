@@ -8,8 +8,8 @@
   "v": "20260911f"
  },
  "css/page-app.css": {
-  "md5": "2df9b2bba1ec4e2bf365ac52c4b97a4d",
-  "v": "20260912i"
+  "md5": "0ed86a424a50d0b4017ded405c71211f",
+  "v": "20260919a"
  },
  "css/page-blog.css": {
   "md5": "d886ed16a7bb7fd43ad511bc695d81f3",
@@ -44,12 +44,12 @@
   "v": "20260911c"
  },
  "js/app-texts.js": {
-  "md5": "a2895c769a26b18547e5eae7a7ec7def",
-  "v": "20260915a"
+  "md5": "d2b3055a78c54c76283d638db8711d5d",
+  "v": "20260919a"
  },
  "js/app.js": {
-  "md5": "7048a780cb53d119ea9ca1fa22aacd79",
-  "v": "20260919a"
+  "md5": "4c15d8b5d1b803096ddd44f206d10c6e",
+  "v": "20260919b"
  },
  "js/i18n-404.js": {
   "md5": "7acbf871e02ee56b166e322b36d09e8d",
