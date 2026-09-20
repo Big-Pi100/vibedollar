@@ -36,7 +36,7 @@
   {
    "live": "/opt/vibedollar/scripts/sub_catalog.py",
    "repo": "scripts/sub_catalog.py",
-   "md5": "5b135554fd4595b454f2d50869de4c4a",
+   "md5": "9d22a88ce6bb9fe269105cb31e54e9da",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -84,7 +84,7 @@
   {
    "live": "/opt/vibedollar/ops/ops_check.py",
    "repo": "scripts/ops/ops_check.py",
-   "md5": "1a7bf71ef5aabe7956640c0e4d68becd",
+   "md5": "5c72b53db063183c53b40d5638618561",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""

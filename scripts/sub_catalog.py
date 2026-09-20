@@ -106,8 +106,13 @@ def _get(url: str, timeout: int = 25) -> dict | None:
         print(f"  ⚠️ 请求失败 {url[:200]}: {str(e)[:60]}"
               + (f" | body={detail}" if detail else ""))
         if "422" in str(e):
-            time.sleep(15)  # 2026-09-02: 422 限流退避 — 重试一次 (大区间
-                            # 扫描常被 422 打断 — 不加退避必中断)
+            # 2026-09-20 (修 C6 "2/8 带停滞" 实测根因): 这个 422 的 body 是
+            #   {"data":null,"error":"Timeout. Maybe slow down a bit"} ——
+            #   它是**查询区间太宽**导致的超时, 不是限流。实测同一 URL: 180d 窗 → 422(3.8s),
+            #   7d 窗 → **200 + 25 行 (1.7s)**。所以正确的杠杆是**收窄时间窗**(见 scan 的
+            #   _WIN0/折半), 而不是退避 —— 原 15s 睡一次 + 重试 = 每次失败 ~23s, 60s 片里
+            #   只塞得下 2 次 → 那 2 个带**每遍零页**、连续 2 遍被判停滞 (实测 50-100 / 500-5k)。
+            time.sleep(1)
             try:
                 req = urllib.request.Request(url, headers={"User-Agent": "vibedollar-subcat/1.0"})
                 r = urllib.request.urlopen(req, timeout=20)
@@ -305,9 +310,9 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
     #   _fails = 连续失败计数 (任一页成功推进即清零)。
     win_end = 0
     try:
-        _WIN0 = int(os.environ.get("CATALOG_WINDOW_SECONDS", 15552000))
-    except Exception:  # noqa: BLE001 — 脏值退回 180 天
-        _WIN0 = 15552000
+        _WIN0 = int(os.environ.get("CATALOG_WINDOW_SECONDS", 604800))
+    except Exception:  # noqa: BLE001 — 脏值退回 7 天
+        _WIN0 = 604800
     _WIN_MIN = 3600
     _fails = 0
     # 2026-09-19 (修 "10k-50k 永远零页"): **时间窗下界地板**。
@@ -356,6 +361,33 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
             #   asc + after 语义下, "应答无行"就是带末端 → 记 done (会走 catalog_band_complete)。
             #   代价: 上游偶发空 data 会被当成"该带走完", 最多 6h 后才重扫 —— 可接受且自愈。
             if d and not d.get("data") and not d.get("error"):
+                if win_end and win_end > after:
+                    # ★ 2026-09-20 (owner 报 "C6 2/8 带停滞" 的实测根因之一):
+                    #   **收窄后的空窗 ≠ 带末端**。实测 /subreddits/search @2018-01:
+                    #     窗 180d → 422 Timeout / 7d → 200+25 行 / 1d → 200+10~23 行
+                    #     / 6h|1h|10m → 200 但**合法地 0 行**。
+                    #   所以"窄窗返回 data=[]"只说明**这段窗口里没有 sub**, 不代表带扫完了。
+                    #   旧代码在这里 done=True → 会给**没扫完的带**写 last_pass_done_at
+                    #   (该带从此不再被补)。正确做法: 跳过这个空窗 —— 游标推进到 win_end
+                    #   (asc 语义下不丢任何行, 下一个 sub 必 > win_end), 并记一页推进。
+                    after = win_end
+                    win_end = 0
+                    _fails = 0
+                    page += 1
+                    if cursor_file:
+                        try:
+                            with open(cursor_file, "w", encoding="utf-8") as f:
+                                f.write(str(after))
+                        except Exception:  # noqa: BLE001
+                            pass
+                    if band and not dry:
+                        try:
+                            post_store.catalog_band_progress(band, after, 0)
+                        except Exception as e:  # noqa: BLE001
+                            print(f"  ⚠️ 分带状态写入失败 ({band}): {e!r}")
+                    print(f"  页 {page}: 本页 0 入库 (窄窗无行 → 跳过空窗, "
+                          f"游标推进到 {after})")
+                    continue
                 print(f"  页 {page+1}: 上游应答无行 (data 空) → 视为该带末端")
                 done = True
                 break

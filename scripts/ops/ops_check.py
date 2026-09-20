@@ -178,13 +178,13 @@ def c6_stale_sql(stale_h, npass: int) -> str:
     return C6_STALE_PRED % (float(stale_h), float(stale_h), int(npass))
 
 
-def c6_stale_level(stale_n, total, running, npass, w_h, src="rhythm"):
+def c6_stale_level(stale_n, total, running, npass, w_h, src="rhythm", refused_n=0):
     """(纯函数) C6 停滞判级 → (级别, 告警文案, 信息行)。
 
     口径与看守**同一条谓词**: 连续 npass 遍零页推进 **且** last_progress_at 与
     last_pass_done_at **都**过 w_h 窗。判级:
       · 所有分带都停滞 (且有 scan 在跑) → 🟡 "卡死";
-      · 部分停滞 → 🟡 点名 (轮转没喂到这些带);
+      · 部分停滞 → 🟡 点名, 并**按 locked 戳归因** (被上游拒绝 / 未试才是轮转没喂到);
       · 0 个停滞 → 不报 (信息行仍给"阈值来自哪儿", 便于人核对判据本身)。
     src="default" → 文案**明说**用的是兜底阈值 (不假装是量出来的)。
     """
@@ -196,11 +196,18 @@ def c6_stale_level(stale_n, total, running, npass, w_h, src="rhythm"):
     _info = "判级: 连续 %s 遍零页推进 且 两个时间戳都过窗 (%s)" % (npass, _src)
     if _tot <= 0 or _n <= 0:
         return "", "", _info
+    # 2026-09-20 (owner 报 "C6 2/8 带停滞"): **不许再无根据地说"轮转没喂到这些带"** ——
+    #   实测那两个带(50-100 / 500-5k)每遍都**被喂到**(轮次 1/2), 只是上游对宽窗回
+    #   422 "Timeout. Maybe slow down a bit" → 页数 0 → 被判 upstream_refused。
+    #   归因要么来自 locked 戳(refused_n), 要么如实说"看接力日志的 C6 轮次行"。
+    _tail = ("— 其中 %d 个带被上游拒绝 (upstream_refused: 页数 0 / 422-timeout)" % int(refused_n)
+             if refused_n else
+             "— 逐带原因见 _pool_phase.log 的 C6 轮次行 (0 页=上游拒绝; '未试'=轮转没喂到)")
     if running and _n >= _tot:
-        return "🟡", ("C6 在跑但**所有分带**都停滞 — 连续 %s 遍零页推进 且 两个时间戳都 >%sh"
-                      % (npass, _w)), _info
-    return "🟡", ("%d/%d 个分带停滞 (连续 %s 遍零页推进 且 两个时间戳都 >%sh) — 轮转没喂到这些带"
-                  % (_n, _tot, npass, _w)), _info
+        return "🟡", ("C6 在跑但**所有分带**都停滞 — 连续 %s 遍零页推进 且 两个时间戳都 >%sh %s"
+                      % (npass, _w, _tail)), _info
+    return "🟡", ("%d/%d 个分带停滞 (连续 %s 遍零页推进 且 两个时间戳都 >%sh) %s"
+                  % (_n, _tot, npass, _w, _tail)), _info
 
 
 def c6_leg_age_level(cycle_h, age_h, running):
@@ -2344,6 +2351,7 @@ try:
         #   两个时间戳**都**过窗才算停滞: 只看 last_progress_at 会把"已枚举到末端、
         #   last_pass_done_at 还在窗内"的带误报成停滞 (owner 2026-09-19 指出的第二层)。
         _alerts, _stale, _btot, _never, _gage = [], [], 0, [], None
+        _stale_names = []   # 2026-09-20: 停滞带名 (判级要用 locked 戳归因)
         _sel = ("SELECT band, "
                 + ("COALESCE(no_progress_passes,0), " if _has_npp else "-1, ")
                 + "EXTRACT(EPOCH FROM (now() - last_progress_at))/3600.0, "
@@ -2360,18 +2368,32 @@ try:
                     _r[0], _npp if _npp >= 0 else "?",
                     "从未" if _ap is None else (str(round(float(_ap), 1)) + "h"),
                     "从未" if _ad is None else (str(round(float(_ad), 1)) + "h")))
+                _stale_names.append(_r[0])
             # 信息项(**不作告警**): 该带是否走完过一整轮。上游受限时"走完"可能长期
             #   达不到 —— 所以只作为**可读信号**给出, 不据此判故障。
             if not _r[4]:
                 _never.append(_r[0])
         _cc.close()
         _c6["bands_total"] = _btot
+        _c6["bands_stale_names"] = _stale_names
         _c6["bands_never_completed"] = _never
         _c6["bands_stale"] = _stale            # 口径已变 (旧字段名 bands_stale_24h)
         _c6["bands_stale_n"] = len(_stale)
         _c6["bands_progress_age_h"] = None if _gage is None else round(_gage, 1)
+        # 2026-09-20: locked 戳(哪些带被上游拒)**必须先读** —— 判级要用它归因。
+        _refused, _other = [], []
+        try:
+            with open(_C6_LOCKED, encoding="utf-8") as _lk:
+                for _ln in _lk:
+                    _lkm = re.search(r"band=(\S+).*reason=(\S+)", _ln)
+                    if _lkm:
+                        (_refused if _lkm.group(2) == "upstream_refused"
+                         else _other).append(_lkm.group(1))
+        except Exception:  # noqa: BLE001
+            pass
+        _stale_refused = len([b for b in _stale_names if b in set(_refused)])
         _lvl, _msg, _info = c6_stale_level(len(_stale), _btot, _c6["running"], _np, _w,
-                                           _c6["stale_src"])
+                                           _c6["stale_src"], refused_n=_stale_refused)
         _c6["stale_info"] = _info
         if _lvl:
             _alerts.append(_msg)
@@ -2389,16 +2411,6 @@ try:
         #   ⚠️ 2026-09-19 (owner 批"修"): 只有 locked 戳里 reason=upstream_refused 的带
         #     才配说"上游拒绝"; "有页无新行"(no_new_rows) 是**健康**的, 只作信息 ——
         #     旧文案一律断言"多为上游 422 锁死", 而实测那种带其实在推进。
-        _refused, _other = [], []
-        try:
-            with open(_C6_LOCKED, encoding="utf-8") as _lk:
-                for _ln in _lk:
-                    _lkm = re.search(r"band=(\S+).*reason=(\S+)", _ln)
-                    if _lkm:
-                        (_refused if _lkm.group(2) == "upstream_refused"
-                         else _other).append(_lkm.group(1))
-        except Exception:  # noqa: BLE001
-            pass
         # 观察戳里两类分开数: "有页无新行"(健康) 与 "零页但非上游拒绝"(实测 10k-50k 那种
         #   "从头开始 + before=1970 被上游 400" → 零页 rc=0)。**都不告警**, 只在报告里点名。
         _nr, _zr = 0, 0
@@ -2437,6 +2449,11 @@ try:
                                          len(_refused), _nr, _np)
             _c6["budget_hit_level"] = _lvb
             if _lvb:
+                # 2026-09-20 (owner 反馈: 两段拼在一行读起来像"现在还在停滞"): 戳是**当时**
+                #   的状态快照, 与"当前停滞数"可能已经不同 —— 当前为 0 时必须点名, 否则
+                #   人会把 15h 前的历史当成实时故障 (owner 连收 3 次同一条就是这个观感)。
+                if not _c6.get("bands_stale_n"):
+                    _msgb += "（当前停滞 0 个 —— 该戳是当时的状态快照）"
                 _alerts.append(_msgb)
         else:
             # 戳不存在 = 阶段2 上一次是**正常完成** (supervisor 在完成分支里 rm -f)
