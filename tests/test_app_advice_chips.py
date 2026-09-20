@@ -95,11 +95,59 @@ def t_rule_chips():
        "④d 诚实文案仍在 (归档缺失 ≠ 无限制), 只是不再铺在卡面上")
 
 
+def t_autoload():
+    print("== ⑤ 建议自动出现 (owner: 为什么要手动点击) ==")
+    ck("var OUT_Q = []" in JS and "OUT_MAX_INFLIGHT" in JS,
+       "⑤a 取建议改成**队列** (带在途上限)")
+    ck("function outQueueAdvice(" in JS and "function outPumpAdvice(" in JS
+       and "function outScheduleRender(" in JS, "⑤b 队列 / 泵 / 去抖重渲染 三件套在位")
+    ck("var OUT_PRELOAD" not in JS and "i < OUT_PRELOAD" not in JS,
+       "⑤c 逆测: 只预取前 N 条的 OUT_PRELOAD 已删除 (注释里的历史说明可留)")
+    body = JS.split("var rows = pane.querySelectorAll('.lead[data-id]');")[1] \
+             .split("function renderRelatedPane")[0]
+    ck("for (i = 0; i < rows.length; i++)" in body and "outQueueAdvice(lid)" in body,
+       "⑤d 渲染出来的**每一行**都排队 (不再只前 3 条)")
+    ck("OUT_MAX_INFLIGHT = 4" in JS, "⑤e 并发上限 4 (读桶宽松, 但不一次打满)")
+    ck("if (OUT_RENDER_T) return;" in JS and "OUT_RENDER_T = setTimeout(" in JS,
+       "⑤f 重渲染去抖 250ms (N 张卡不重画 N 次)")
+    ck("data-out-advice" in body or "data-out-advice" in JS,
+       "⑤g 手点[看建议]保留为兜底, 不是常态入口")
+
+
+def t_next_step():
+    print("== ⑥ 服务端把下一步交回 agent (打分 → 写草稿) ==")
+    srv = src("vibedollar_v2/mcp_server.py")
+    ck('_out["outreach_next_step"] = {' in srv, "⑥a vibe_submit_score 回执带 outreach_next_step")
+    seg = srv.split('_out["outreach_next_step"] = {')[1].split("return _out")[0]
+    ck('"delivered_ids": _dids' in seg, "⑥b 直接给出 delivered_ids (agent 不必再查列表)")
+    ck("vibe_outreach_advice" in seg and "draft=<" in seg,
+       "⑥c 说清下一步: advice 取任务书 → draft= 回传")
+    ck('_dids = [x["delivered_id"] for x in items if x.get("delivered_id")]' in srv,
+       "⑥d 只对本次真交付的行给 id (irrelevant/重复不计)")
+    for doc in ("publish/vibedollar-skill/SKILL.md",
+                "publish/vibedollar-skill/SKILL.zh-CN.md"):
+        d = src(doc)
+        ck("outreach_next_step.delivered_ids" in d and "vibe_outreach_advice" in d
+           and "draft=" in d, "⑥e %s 标准循环写明链路" % doc.split("/")[-1])
+
+
+def t_agent_draft_visible():
+    print("== ⑦ agent 写的草稿优先显示 ==")
+    ck("'out.draftOwn'" in TEXTS, "⑦a 有[agent 写的]标签文案")
+    ck("d.own" in JS and "out.draftOwn" in JS, "⑦b 卡片按 d.own 标注 agent 草稿")
+    ck("draft_source" in src("vibedollar_v2/mcp_server.py")
+       or "draft_source" in src("vibedollar_v2/pipeline/outreach_advice.py"),
+       "⑦c 服务端回传 draft_source (agent/web/none)")
+
+
 def main():
     t_chips()
     t_codes_covered()
     t_no_draft()
     t_rule_chips()
+    t_autoload()
+    t_next_step()
+    t_agent_draft_visible()
     print()
     if FAILS:
         print("FAILED %d:" % len(FAILS))

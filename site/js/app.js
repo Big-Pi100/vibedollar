@@ -3028,7 +3028,14 @@
   var OUT_VAR = {};        // delivered_id → 当前草稿变体下标
   var OUT_BUSY = {};       // delivered_id → 正在取建议
   var OUT_SENT = {};       // delivered_id → 本会话已点过「我已发送」
-  var OUT_PRELOAD = 3;     // 首屏自动取建议的条数 (其余点"看建议")
+  // 2026-09-2x (owner: "看建议为什么要手动点击而不是自动出现"): 原先只自动取前 3 条
+  //   (OUT_PRELOAD=3), 第 4 条起必须手点"看建议" —— 那个按钮因此成了常态。
+  //   现在**所有渲染出来的相关线索都自动取**, 但**排队错峰**: 最多 4 个在途 + 250ms
+  //   去抖重渲染 (否则 20 张卡 = 20 次整面板重画 + 一次性打满读桶)。
+  var OUT_Q = [];              // 待取队列
+  var OUT_INFLIGHT = 0;        // 在途数
+  var OUT_MAX_INFLIGHT = 4;    // 并发上限 (读桶宽松, 但别一次 20 个)
+  var OUT_RENDER_T = null;     // 重渲染去抖
   var OUT_DRAFTS = 6;
 
   function outVerdictZh(v) {
@@ -3094,10 +3101,30 @@
       ok();
     } catch (e) { bad(); }
   }
-  function outFetchAdvice(id) {
-    if (OUT_ADV[id] || OUT_BUSY[id]) return;
+  function outScheduleRender() {
+    if (OUT_RENDER_T) return;
+    OUT_RENDER_T = setTimeout(function () {
+      OUT_RENDER_T = null;
+      if (wbTab === 'related') renderRelatedPane();
+    }, 250);
+  }
+  function outQueueAdvice(id) {
+    if (!id || OUT_ADV[id] || OUT_BUSY[id] || OUT_Q.indexOf(id) >= 0) return;
+    OUT_Q.push(id);
+    outPumpAdvice();
+  }
+  function outPumpAdvice() {
+    while (OUT_INFLIGHT < OUT_MAX_INFLIGHT && OUT_Q.length) {
+      var id = OUT_Q.shift();
+      if (OUT_ADV[id] || OUT_BUSY[id]) continue;
+      OUT_INFLIGHT++;
+      outFetchAdvice(id, function () { OUT_INFLIGHT--; outPumpAdvice(); });
+    }
+  }
+  function outFetchAdvice(id, cb) {
+    if (OUT_ADV[id] || OUT_BUSY[id]) { if (cb) cb(); return; }
     OUT_BUSY[id] = true;
-    renderRelatedPane();          // 先显示"正在生成建议…"
+    outScheduleRender();          // 先显示"正在生成建议…" (去抖, 别 20 条各重画一次)
     // include_body:false —— app 只渲染判定/草稿, 正文另有来源 (交付详情), 不必回传
     // (2026-09-14 owner: 避免首屏 3 条建议各带一份 ≤40KB 正文)
     // P4 (2026-09-19): 本工具要的是 **delivered_id** (delivered_log.id), 不是候选 id。
@@ -3111,10 +3138,12 @@
           OUT_VAR[id] = r.draft_start || 0;
         }
       }
-      if (wbTab === 'related') renderRelatedPane();
+      outScheduleRender();
+      if (cb) cb();
     }).catch(function () {
       OUT_BUSY[id] = false;
-      if (wbTab === 'related') renderRelatedPane();
+      outScheduleRender();
+      if (cb) cb();
     });
   }
   // ── 该社区规则一行 (2026-09-15 owner 决策 #5/#7): 要点 + 出处标签 + 归档时间 + 链接 ──
@@ -3295,11 +3324,13 @@
         outFetchAdvice(id);
       });
     }
-    // 首屏: 前 N 条自动取建议 (其余保持"看建议")
+    // 2026-09-2x: **每一行都自动排队取建议** (原先只自动取前 3 条, 第 4 条起要点
+    //   「看建议」—— owner 问"为什么要手动点击"); 队列错峰见 OUT_MAX_INFLIGHT。
+    //   [data-out-advice] 按钮保留 = 失败/兜底时的手动重取, 不再是常态入口。
     var rows = pane.querySelectorAll('.lead[data-id]');
-    for (i = 0; i < Math.min(OUT_PRELOAD, rows.length); i++) {
+    for (i = 0; i < rows.length; i++) {
       var lid = rows[i].getAttribute('data-id');
-      if (!OUT_ADV[lid] && !OUT_BUSY[lid]) outFetchAdvice(lid);
+      outQueueAdvice(lid);
     }
   }
 

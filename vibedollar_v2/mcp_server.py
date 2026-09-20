@@ -2919,7 +2919,7 @@ def vibe_submit_score(
             (key,)).fetchone()[0]
     finally:
         conn.close()
-    return {"ok": True, "passed": passed, "rejected": rejected,
+    _out = {"ok": True, "passed": passed, "rejected": rejected,
             "overridden": overridden,
             # 2026-09-15: 本次通过 outcome 字段顺手标记成功的条数
             "marked": marked,
@@ -2942,6 +2942,25 @@ def vibe_submit_score(
                     "quota_used=账号当月累计交付(跨订阅含本次); passed=本次新增; "
                     "overridden=本次人工覆盖条数(override=true 时). "
                     "relevant 计费已入交付列表; irrelevant 已回灌优化"}
+    # 2026-09-2x (owner: "agent 打分以后为什么没有接着给出回复草稿?"):
+    #   实测该账号 9 条 agent 交付里只有 1 条有草稿 —— 根因不是能力缺失, 而是
+    #   **没人告诉 agent 还有下一步**: 打分只写判定 (lead_pool/delivered_log),
+    #   草稿是**另一条腿** (vibe_outreach_advice 的任务书 → 客户侧 LLM 写 → draft= 回传),
+    #   而本响应此前对触达一个字都没提。现在把 next step 连同**具体 delivered_id**
+    #   一起给出 (agent 不必再查一遍列表), 判完 relevant 就能直接接着写草稿。
+    _dids = [x["delivered_id"] for x in items if x.get("delivered_id")]
+    if _dids:
+        _out["outreach_next_step"] = {
+            "why": ("这些线索已判为 relevant 并进入交付列表 —— 但**回复草稿要由你 (agent) 写**"
+                    " (服务端零 LLM, 且不再发通用模板: 通用句与线索无关)"),
+            "do": ("逐个调 vibe_outreach_advice(delivered_id=<delivered_ids>, include_body=true) "
+                   "拿写作任务书 draft_prompt → 用你的 LLM 写成 ≤18 词回复 → 再用同一工具 "
+                   "draft=<成稿> 回传; 服务端按同一套规则复核 (≤18 词/无链接/不推销/不承诺代做)"
+                   " 并落库, app 的线索卡片会优先显示它"),
+            "delivered_ids": _dids,
+            "note": "只判分不写草稿 → 该线索在 app 里就是\"暂无草稿\"",
+        }
+    return _out
 
 
 @mcp.tool()
