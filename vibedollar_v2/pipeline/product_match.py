@@ -376,17 +376,25 @@ def setup_state(sub_id: int, conn=None) -> dict:
     """
     out: dict = {"kw_count": 0, "sub_list_count": 0, "product_id": 0,
                  "config_missing": False, "missing": [], "missing_labels": [],
-                 "next_steps": []}
+                 "next_steps": [],
+                 # 2026-09-2x (owner: 理顺 agent<->app 协作): **供需四段缺失**单独成一项 ——
+                 #   它**不阻塞产出** (所以绝不进 missing / 不置 config_missing), 但它是
+                 #   **判定口径**: product_match/batch_score 把 sd_json 当"供需恒值"喂进评分
+                 #   上下文, 空着 = 评分缺产品定位。2026-09-05 后端去 LLM 后 sd_json
+                 #   **不再自动生成** -> 只能靠 vibe_sd_update (app 手填 / agent 生成后回传),
+                 #   所以两端都必须被提示 (app 侧见供需 tab 的空态说明)。
+                 "sd_missing": False, "recommended_steps": []}
     own = conn is None
     try:
         c = conn if conn is not None else _conn()
     except Exception:  # noqa: BLE001 — 连不上库 → 按"无法判定"降级 (不误报缺配置)
         return out
     try:
-        pr = c.execute("SELECT product_id FROM product_subs WHERE id=?",
+        pr = c.execute("SELECT product_id, sd_json FROM product_subs WHERE id=?",
                        (sub_id,)).fetchone()
         pid = int((pr[0] if pr else 0) or 0)
         out["product_id"] = pid
+        out["sd_missing"] = not str((pr[1] if pr else "") or "").strip()
         if pid:
             out["kw_count"] = int(c.execute(
                 "SELECT COUNT(*) FROM product_keywords WHERE product_id=? "
@@ -409,7 +417,24 @@ def setup_state(sub_id: int, conn=None) -> dict:
     out["missing_labels"] = [MISSING_LABELS[m] for m in out["missing"]]
     out["next_steps"] = [TOOL_STEPS[m] for m in out["missing"]]
     out["config_missing"] = bool(out["missing"])
+    # 建议 (**非阻塞**): 供需四段为空 -> 提示调用方 (agent/app) 去补判定口径
+    if out["sd_missing"]:
+        out["recommended_steps"] = [SD_STEP]
     return out
+
+
+# 2026-09-2x: 供需四段 (判定口径) 缺失时的**单一文案源** —— app 供需 tab 与 agent 侧的
+#   recommended_steps 都引用它, 免得两处各写一句 ("三个入口各说各话"的老问题)。
+SD_STEP = ("vibe_sd_update — 供需四段为空 (判定口径/评分上下文): "
+           "由你的 LLM 按产品生成 supply_side/demand_side/core_friction/demand_pain "
+           "四段后回传; 不填也能出候选, 但评分会缺产品定位 (后台**不会**自行生成)")
+
+
+def sd_missing_message() -> str:
+    """供需四段缺失的提示 (供 vibe_leads / vibe_subscribe / app 共用)。"""
+    return ("本订阅**尚无供需四段** (判定口径) — 它决定 agent 与你本人判定相关性时依据的"
+            "产品定位。后台不代生成: 请调 vibe_sd_update 由你的 LLM 生成后回传"
+            " (或在 app 的供需 tab 手填四段)。")
 
 
 def config_missing_message(st: dict, prefix: str = "") -> str:

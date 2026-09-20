@@ -1866,13 +1866,23 @@
       call('vibe_sub_health', { subscription_id: active[i].id })
         .then(function (r) {
           results.push({ sub: active[i], h: (r && r.ok && r.data) || null, err: !(r && r.ok) });
+          bumpHealthProgress(active, i + 1, list);
           next(i + 1);
         })
         .catch(function () {
           results.push({ sub: active[i], h: null, err: true });
+          bumpHealthProgress(active, i + 1, list);
           next(i + 1);
         });
     })(0);
+  }
+  // 2026-09-2x (owner 审计发现): 健康页是**串行**逐订阅查 (2 个订阅约 5s, 20 个就是 ~50s),
+  //   而加载期只有一行"加载中…" —— 用户会以为卡死。这里给出进度 (第 i/n 个)。
+  function bumpHealthProgress(active, done, list) {
+    if (!list || done >= active.length) return;
+    var line = '<div class="empty"><b>' +
+      esc(T('health.loadingN', { i: done, n: active.length })) + '</b></div>';
+    list.innerHTML = line + skRows(1);
   }
   function renderHealthDone(active, results, list, sum, note) {
     var nGap = 0, nNoCollect = 0, nOk = 0, nFree = 0;
@@ -2003,8 +2013,16 @@
     // 2026-09-06 C: 供需 tab 顶部常驻完整产品描述 (截断后的唯一工作台内入口)
     var pt = $('sdProdTxt');
     if (pt) pt.textContent = (state.curSub && state.curSub.product) || '';
+    // 2026-09-2x (owner: 理顺 agent<->app 协作): 四段全空 = **判定口径缺失**, 必须说清楚
+    //   (原来只有四个空白框 —— 人不知道这是什么/为什么重要/谁来补; 后台去 LLM 后
+    //    sd_json 不再自动生成, 只能人填或 agent 调 vibe_sd_update 回传)。
+    var sd = sdCurrent();
+    var empty = !['supply_side', 'demand_side', 'core_friction', 'demand_pain']
+      .some(function (k) { return String(sd[k] || '').trim(); });
+    var box = $('sdEmpty');
+    if (box) box.hidden = !empty;
     var st = $('sdStatus');
-    if (st) st.textContent = '';
+    if (st) st.textContent = empty ? '' : T('sd.hasScope');
   }
   // 2026-09-06 A: 每订阅工作台缓存条目 (视图数组 + 加载状态)
   function wbEntry(sid) {

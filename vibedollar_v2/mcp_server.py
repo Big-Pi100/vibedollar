@@ -1771,6 +1771,27 @@ def pending_counts(conn, sub_id: int, key: str) -> dict:
             "pending_count_agent": n_agent, "pending_count_web": n_web}
 
 
+def _sd_gap_fields(conn, sub_id: int) -> dict:
+    """供需四段 (判定口径) 缺失时给 agent 的提示字段 —— 与 setup_state **同一真源**。
+
+    2026-09-2x (owner: 理顺 agent<->app 协作): 2026-09-05 后端去 LLM 后 sd_json
+    **不再自动生成**, 只有 vibe_sd_update (app 手填 / agent 生成后回传) 能补; 而它是
+    **判定口径** (product_match/batch_score 的评分上下文) —— 空着 = 评分缺产品定位。
+    之前两端都没提示: app 只显示四个空框, agent 侧 setup 也不查这一项。
+    只在**缺失**时返回 (补齐后键就消失, 不制造长期噪音); 提示失败绝不影响领取。
+    """
+    try:
+        from vibedollar_v2.pipeline import product_match as _pm
+        st = _pm.setup_state(sub_id, conn)
+        if st.get("sd_missing"):
+            return {"sd_missing": True,
+                    "recommended_steps": st.get("recommended_steps") or [_pm.SD_STEP],
+                    "sd_note": _pm.sd_missing_message()}
+    except Exception:  # noqa: BLE001 — 提示失败绝不影响领取
+        pass
+    return {}
+
+
 @mcp.tool()
 def vibe_leads(
     subscription_id: int,
@@ -2394,6 +2415,8 @@ def vibe_leads(
                     "其余 score=null 表示未预评分。请统一用 vibe_submit_score 回传你的评分"),
                 "prescored_items": _n_prescored,
                 "skipped_no_body": n_skip_nobody,
+                # 2026-09-2x: 判定口径缺失提示 (只在缺失时出现; 见 _sd_gap_fields)
+                **_sd_gap_fields(conn, subscription_id),
                 "billing": {
                     "claimed_batch": len(posts_out),
                     "billable_items": n_bill,

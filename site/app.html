@@ -240,6 +240,13 @@
           <div class="sd-prod-lbl" data-i18n="sd.prodLbl">产品描述（完整）</div>
           <div class="sd-prod-txt" id="sdProdTxt"></div>
         </div>
+        <!-- 2026-09-2x (owner: 理顺 agent<->app 协作): 判定口径**缺失**时必须说清楚 ——
+             它是什么/为什么重要/谁来补 (后台 2026-09-05 去 LLM 后不再自动生成) -->
+        <div class="sd-empty" id="sdEmpty" hidden>
+          <b data-i18n="sd.emptyT">No supply/demand scope yet</b>
+          <div class="sd-empty-b" data-i18n="sd.emptyB"></div>
+          <div class="sd-empty-b" data-i18n="sd.emptyHow"></div>
+        </div>
         <div class="eng-sd" id="sdFields">
           <label><span data-i18n="eng.supplyLbl">供给侧 (你的产品提供什么)</span>
             <textarea id="sdSupply" rows="2" spellcheck="false"></textarea></label>
@@ -311,11 +318,11 @@
   </div>
 </div>
 
-<script src="/js/app-texts.js?v=20260919c"></script>
+<script src="/js/app-texts.js?v=20260919d"></script>
 <script src="/js/lang.js?v=20260912c"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830d"></script>
-<script src="/js/app.js?v=20260919i"></script>
+<script src="/js/app.js?v=20260919j"></script>
 <script src="/js/app-inline1.js?v=20260911c"></script>
 </body>
 </html>

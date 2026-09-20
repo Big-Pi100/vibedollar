@@ -260,6 +260,7 @@ window.VibeLangTexts = {
   'recycle.recoverFail': { zh: "恢复失败 — 只有 rejected 状态可恢复", en: "Recover failed — only rejected leads can be recovered" },
   'recycle.head': { zh: "回收 (引擎判不相关 — 可恢复)", en: "Recycle (engine-irrelevant — recoverable)" },
   'recycle.headNote': { zh: "打开原文核对后可一键恢复重评", en: "open the source to verify, then recover & rescore" },
+  'health.loadingN': { zh: "正在逐个订阅查询健康（{i}/{n}）…", en: "Checking subscription health one by one ({i}/{n})…" },
   'eng.sdSaveBtn': { zh: "保存供需", en: "Save supply/demand" },
   'eng.supplyLbl': { zh: "供给侧（你的产品提供什么）", en: "Supply side (what your product provides)" },
   'eng.demandLbl': { zh: "需求侧（目标人群画像 — 判定相关性主依据）", en: "Demand side (target audience profile — main relevance criterion)" },
@@ -267,6 +268,12 @@ window.VibeLangTexts = {
   'eng.painLbl': { zh: "需求方痛点（第一人称 — 帖子命中判定依据）", en: "Demand pain (first person — what posts should express)" },
   'eng.sdSaved': { zh: "供需分析已保存 — 下次评分即用新口径", en: "Supply/demand saved — next scoring uses it" },
   'eng.sdEmptyHint': { zh: "本订阅尚无供需分析 — 可先填写上方四段手动建立判定口径", en: "No supply/demand yet — fill the four fields above to set your judgement scope" },
+  // 2026-09-2x (owner: 理顺 agent<->app 协作): 判定口径缺失的空态说明 —— 原来只有四个
+  // 空白框, 人不知道这是什么、为什么重要、谁来补 (后台去 LLM 后不再自动生成)。
+  'sd.emptyT': { zh: "本订阅尚无供需四段（判定口径）", en: "No supply/demand scope yet" },
+  'sd.emptyB': { zh: "这四段是**判定口径**：你的 agent 与你本人判定「这条帖子/评论是不是你的客户」时，依据的就是它给出的产品定位。现在为空 → 评分缺产品定位，命中判定会偏松或偏紧。", en: "These four fields are the **judgement scope**: the product framing your agent — and you — use to decide whether a post or comment is a prospect. Empty means scoring runs without that framing, so relevance drifts loose or tight." },
+  'sd.emptyHow': { zh: "补齐有两条路：① 你在下面直接填四段并保存；② 让你的 agent 调 vibe_sd_update 生成后回传（后台**不会**自动生成）。任一端补齐后，双方下次判定都用新口径。", en: "Two ways to fill it: (1) type the four fields below and save; (2) have your agent generate them and call vibe_sd_update. The backend does not generate it. Whichever side fills it, both sides judge with it from then on." },
+  'sd.hasScope': { zh: "服务端已存有判定口径 — 改完保存，双方下次判定即用新口径", en: "Scope stored on the server — save to make both sides use the new one" },
   // 2026-09-06 词表 / Sub 管理
   'kwmgr.btn': { zh: "词表 / Sub", en: "Keywords / Subs" },
   'kwmgr.kwTitle': { zh: "词表 (命中统计)", en: "Keywords (hit stats)" },
