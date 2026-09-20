@@ -31,6 +31,9 @@ sys.path.insert(0, str(ROOT))
 
 FAILS: list[str] = []
 
+# 目录体量的硬写死数 (会随采集增长而过期): 2.7 万 / 27.5k / 2.7万
+RE_BAD_CATALOG = re.compile(r"2\.7\s*万|27\.5\s*k|27,500")
+
 
 def ck(cond, label, detail=""):
     print(("  [PASS] " if cond else "  [FAIL] ") + label
@@ -229,11 +232,34 @@ def t_keys_docs():
     ck("test_doc_contract_guards.py" in c, "2b.c 文档指向本守卫")
 
 
+def t_catalog_size_rot():
+    """1g. 目录体量不得硬写死数 (2026-09-21 实测发现已经过期 4.4×)。
+
+    客户端**读到的就是工具描述**, 写死体量会随采集增长而过期:
+    2026-09-11 写的「2.7 万」到 09-21 实测已是 catalog 15.98 万 /
+    本工具自己的过滤 (over18=0 AND num_posts>=50) 后 12.19 万。
+    正确写法 = 指向回执字段 total (永远与库一致), 不是写死一个数。
+    """
+    print("== 1g. 目录体量指向 total, 不硬写死数 ==")
+    mcp = src(MCP)
+    ck("total" in mcp, "1g.a mcp_server 里 vibe_sub_search 用 total 表达体量")
+    ck(not RE_BAD_CATALOG.findall(mcp),
+       "1g.b mcp_server 无硬写死的目录体量 (2.7 万 / 27.5k 之类)",
+       RE_BAD_CATALOG.findall(mcp))
+    for rel in (GUIDE, SKILL_R_EN, SKILL_R_ZH, "publish/vibedollar-skill/SKILL.md",
+                "publish/vibedollar-skill/SKILL.zh-CN.md"):
+        d = src(rel)
+        ck(not RE_BAD_CATALOG.findall(d),
+           "1g.c %s 无硬写死的目录体量" % rel.split("/")[-1],
+           RE_BAD_CATALOG.findall(d))
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
     t_doc_stale()
     t_guide_note()
+    t_catalog_size_rot()
     t_other_faces(const)
     t_success_rate(const)
     t_keys_static()
