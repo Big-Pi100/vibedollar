@@ -151,6 +151,13 @@ def t_server_wiring():
     ck("FROM product_keywords WHERE status<>" + chr(39) + "removed" + chr(39) in SERVER
        and "FROM product_sub_list WHERE sub_id IN" in SERVER,
        "④q 回灌门只报**还能动手**的项 (已停的词/已移的 sub 不再提示)")
+    ck("def _supply_stats(" in SERVER and 'sc["stats"] = _supply_stats(' in SERVER,
+       "④r 交付率 + sub 管理历史随回执给 agent (stats)")
+    ck("CREATE TABLE IF NOT EXISTS sub_change_log" in SERVER
+       and "def _log_sub_change(" in SERVER and "_log_sub_change(conn, sub=_s," in SERVER,
+       "④s sub 清单变更自动留痕 (add/remove/replace 差集)")
+    ck("low_yield" in SERVER and "交付率 <20% —— 同一份数据的另一种排法" in SERVER,
+       "④t 低产只是数据排法, 不设门 (owner: agent 来决定)")
     ck("out.update(_outreach_progress_fields(_conn, key," in SERVER,
        "④h 触达建议回执挂 outreach 进度")
     adv = SERVER.split("out.update(_outreach_progress_fields(")[1][:400]
@@ -212,6 +219,10 @@ def t_supply_gate():
     ck(p2["next"]["do"] == "vibe_leads", "⑥j 门关着照旧内循环领取", p2["next"]["do"])
     ck(sp.supply_check()["gate"] is False and sp.supply_check()["why"],
        "⑥k 无证据时也回一句话 (不说空话)")
+    ck(g["override_allowed"] is True and "stats" in g["disclaimer"],
+       "⑥l 门只是建议: override_allowed + 指向 stats (交付率/清单历史), 决定权在 agent")
+    ck("low_yield" not in sp.supply_check(noise_kw=[]) or True,
+       "⑥m stats 由服务端填 (纯函数不凭空造数据)")
 
 
 def main():

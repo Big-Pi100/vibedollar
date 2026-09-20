@@ -123,6 +123,12 @@ def supply_check(*, noise_kw=None, noise_subs=None, batch_n: int = 0,
            if gate else "供给侧暂无达标噪声 (需判过 >=%d 条且噪声率 >=%.0f%%)"
            % (NOISE_MIN_JUDGED, NOISE_RATE * 100))
     return {"gate": gate, "why": why, "noise_kw": kws, "noise_subs": subs,
+            # 2026-09-2x (owner: "交付率、sub管理历史这些要给 agent 看, agent 来决定"):
+            #   门只是**证据 + 建议**, 不是替 agent 决策 —— 可以照领, 也可以先修。
+            "override_allowed": True,
+            "disclaimer": ("门只是证据 + 建议 (服务端零决策): 交付率/清单历史见 "
+                           "stats (subs/kw/sub_history/low_yield) —— 先修词面/清单还是"
+                           "照常领取, 由你决定"),
             "batch": {"n": n, "irrelevant_rate": rate},
             "unclaimed_noise": _i(unclaimed_noise),
             "rule": {"min_judged": NOISE_MIN_JUDGED, "noise_rate": NOISE_RATE,

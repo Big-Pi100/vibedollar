@@ -637,6 +637,19 @@ def _init_db():
         batch_id TEXT DEFAULT '',    -- 同一次调用共享 (批内可归组)
         prev_status TEXT DEFAULT '', -- 变更前状态 ('' = 新词)
         note TEXT DEFAULT '')""")
+    # 2026-09-2x (owner: "交付率、sub管理历史这些要给 agent 看, agent 来决定"):
+    #   sub 清单此前**只有当前状态** (product_sub_list 直接 DELETE/INSERT) ——
+    #   "谁在什么时候把哪个 sub 加进来/移出去、为什么"完全无痕 (词侧 09-12 就有
+    #   kw_change_log 了)。这里补同款流水, 让 agent 能自己复盘搜索面决策。
+    conn.execute("""CREATE TABLE IF NOT EXISTS sub_change_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts TEXT, sub_id INTEGER DEFAULT 0, sub TEXT NOT NULL,
+        action TEXT,                 -- add | remove | replace
+        via TEXT DEFAULT '',         -- 哪个工具/哪条路径写的
+        source TEXT DEFAULT '',      -- agent | backfill | ...
+        api_key TEXT DEFAULT '',     -- actor (账号)
+        prev_state TEXT DEFAULT '',  -- '' | in_list
+        note TEXT DEFAULT '')""")
     for _ix, _col in (("idx_kwcl_kw", "kw"), ("idx_kwcl_ts", "ts"),
                       ("idx_kwcl_sub", "sub_id, ts"), ("idx_kwcl_batch", "batch_id")):
         try:
@@ -1985,10 +1998,86 @@ def _supply_noise(conn, key: str, sub_ids=None, *, batch_n: int = 0,
         subs = [x for x in subs if str(x.get("sub") or "").lower() in _in_scope]
         unclaimed_noise = sum(int(x.get("unclaimed") or 0) for x in
                               _sp._noise_rows(kws, "kw") + _sp._noise_rows(subs, "sub"))
-        return _sp.supply_check(noise_kw=kws, noise_subs=subs, batch_n=batch_n,
-                                batch_irrelevant_rate=batch_irrelevant_rate,
-                                unclaimed_noise=unclaimed_noise)
+        sc = _sp.supply_check(noise_kw=kws, noise_subs=subs, batch_n=batch_n,
+                              batch_irrelevant_rate=batch_irrelevant_rate,
+                              unclaimed_noise=unclaimed_noise)
+        sc["stats"] = _supply_stats(conn, key, sub_ids)
+        return sc
     except Exception:  # noqa: BLE001 — 供给账失败绝不影响主流程
+        return {}
+
+
+def _supply_stats(conn, key: str, sub_ids=None, *, limit: int = 10) -> dict:
+    """每个 sub / 每个词的**交付率** + sub 清单管理历史 —— 给 agent 看, agent 决定。
+
+    2026-09-2x (owner): "交付率、sub管理历史这些要给 agent 看, agent 来决定"。
+      · 不再由服务端按阈值替 agent 决定取舍 —— 摊开入池/交付/拒绝/交付率、是否仍在
+        清单、何时加入、最近一次清单变更 (sub_change_log 流水);
+      · low_yield 只是**同一份数据的另一种排法** (判过 >=5 且交付率 <20%), 不是门。
+    """
+    try:
+        ids = [int(s) for s in (sub_ids or []) if s]
+        if not ids:
+            ids = [r[0] for r in conn.execute(
+                "SELECT id FROM product_subs WHERE api_key=?", (key,)).fetchall() if r[0]]
+        if not ids:
+            return {}
+        ph = ",".join("?" * len(ids))
+        _sel = ("SELECT %s AS k, COUNT(*), "
+                "SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END), "
+                "SUM(CASE WHEN status='rejected' THEN 1 ELSE 0 END), "
+                "SUM(CASE WHEN status='new' THEN 1 ELSE 0 END) "
+                "FROM lead_pool WHERE api_key=? AND sub_id IN (" + ph + ") "
+                "AND " + NONDELIVERABLE_FILTER + " GROUP BY 1")
+
+        def _rate(d, rj):
+            j = d + rj
+            return (round(d / j, 3) if j else None)
+
+        def _collect(col):
+            out = []
+            for r in conn.execute(_sel % col, tuple([key] + ids)).fetchall():
+                d, rj = int(r[2] or 0), int(r[3] or 0)
+                out.append({"name": r[0], "pooled": int(r[1] or 0), "delivered": d,
+                            "rejected": rj, "judged": d + rj,
+                            "delivered_rate": _rate(d, rj),
+                            "unclaimed": int(r[4] or 0)})
+            out.sort(key=lambda x: (-x["pooled"], str(x["name"])))
+            return out
+        subs = _collect("subreddit")
+        kws = _collect("kw")
+        _in_list = {str(r[0] or "").lower(): (r[1], r[2]) for r in conn.execute(
+            "SELECT sub, added_at, source FROM product_sub_list WHERE sub_id IN (" + ph + ")",
+            tuple(ids)).fetchall()}
+        _kwmeta = {str(r[0] or "").lower(): (r[1], r[2]) for r in conn.execute(
+            "SELECT kw, status, source FROM product_keywords WHERE product_id IN "
+            "(SELECT product_id FROM product_subs WHERE id IN (" + ph + "))",
+            tuple(ids)).fetchall()}
+        for x in subs:
+            m = _in_list.get(str(x["name"] or "").lower())
+            x["in_list"] = bool(m)
+            x["list_added_at"] = (m[0] if m else "")
+            x["list_source"] = (m[1] if m else "")
+        for x in kws:
+            m = _kwmeta.get(str(x["name"] or "").lower())
+            x["status"] = (m[0] if m else "not_in_list")
+            x["source"] = (m[1] if m else "")
+        hist = [{"ts": r[0], "sub": r[1], "action": r[2], "via": r[3], "note": r[4]}
+                for r in conn.execute(
+                    "SELECT ts, sub, action, via, note FROM sub_change_log "
+                    "WHERE sub_id IN (" + ph + ") ORDER BY id DESC LIMIT 10",
+                    tuple(ids)).fetchall()]
+        low_subs = [x["name"] for x in subs
+                    if x["judged"] >= 5 and (x["delivered_rate"] or 0) < 0.2]
+        low_kw = [x["name"] for x in kws
+                  if x["judged"] >= 5 and (x["delivered_rate"] or 0) < 0.2]
+        return {"subs": subs[:limit], "kw": kws[:limit], "sub_history": hist,
+                "low_yield": {"subs": low_subs[:limit], "kw": low_kw[:limit],
+                              "rule": "判过 >=5 且交付率 <20% —— 同一份数据的另一种排法, "
+                                      "收不收由你决定 (服务端不设门)"},
+                "note": ("交付率 = delivered / (delivered+rejected) —— 只统计你判过的; "
+                         "sub_history 是 add/remove/replace 流水 (谁/何时/为什么)")}
+    except Exception:  # noqa: BLE001 — 统计失败绝不影响主流程
         return {}
 
 
@@ -3708,6 +3797,25 @@ def _new_batch_id() -> str:
     return time.strftime("%Y%m%d%H%M%S") + "-" + secrets.token_hex(3)
 
 
+def _log_sub_change(conn, *, sub: str, action: str, via: str, api_key: str = "",
+                    sub_id: int = 0, source: str = "", prev_state: str = "",
+                    note: str = "") -> None:
+    """sub 清单变更流水 (2026-09-2x) —— 与 kw_change_log 同款: **结构必然**留痕。
+
+    只记真实变更 (add 真新增 / remove 真删掉 / replace 的差集); 重复操作不记。
+    不 commit (与写清单同事务); 失败不抛 —— 审计日志不阻塞主流程。
+    """
+    try:
+        conn.execute(
+            "INSERT INTO sub_change_log (ts, sub_id, sub, action, via, source, "
+            "api_key, prev_state, note) VALUES (?,?,?,?,?,?,?,?,?)",
+            (time.strftime("%Y-%m-%d %H:%M:%S"), int(sub_id or 0), str(sub)[:80],
+             str(action)[:16], str(via)[:40], str(source)[:16], str(api_key)[:80],
+             str(prev_state)[:16], str(note)[:400]))
+    except Exception:  # noqa: BLE001 — 日志失败不影响写清单
+        pass
+
+
 def _log_kw_change(conn, *, kw: str, action: str, via: str, source: str = "",
                    kw_type: str = "", api_key: str = "", sub_id: int = 0,
                    product_id: int = 0, batch_id: str = "",
@@ -4958,6 +5066,7 @@ def vibe_sub_list_update(
     subscription_id: int,
     subs: list[str],
     mode: str = "replace",
+    note: str = "",
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """维护订阅的 sub 清单 (v2.2 sub 锚点 — 2026-09-09)。
@@ -5004,6 +5113,10 @@ def vibe_sub_list_update(
             (subscription_id, key)).fetchone()
         if not own:
             return _err("订阅不存在或不属于你", "check subscription_id")
+        # 2026-09-2x: 变更前快照 —— 收尾按**差集**写 sub_change_log (只记真实变更)
+        _old_subs = [r[0] for r in conn.execute(
+            "SELECT sub FROM product_sub_list WHERE sub_id=?",
+            (subscription_id,)).fetchall() if r[0]]
         # mode 白名单 + 桶选择已提前到鉴权处 (2026-09-19, 见函数开头)
         if mode == "replace":
             conn.execute("DELETE FROM product_sub_list WHERE sub_id=?", (subscription_id,))
@@ -5030,6 +5143,23 @@ def vibe_sub_list_update(
                     "UPDATE product_sub_list SET sub=?, added_at=? "
                     "WHERE sub_id=? AND LOWER(sub)=LOWER(?)",
                     (s, now, subscription_id, s))
+        # 2026-09-2x (owner: "sub管理历史要给 agent 看"): 差集落流水 ——
+        #   add/remove/replace 三条路径统一在这里记账, 只记真变了的 sub。
+        _new_subs = [r[0] for r in conn.execute(
+            "SELECT sub FROM product_sub_list WHERE sub_id=?",
+            (subscription_id,)).fetchall() if r[0]]
+        _old_m = {str(s).lower(): s for s in _old_subs}
+        _new_m = {str(s).lower(): s for s in _new_subs}
+        _via = "sub_list_" + mode
+        for _k, _s in _new_m.items():
+            if _k not in _old_m:
+                _log_sub_change(conn, sub=_s, action="add", via=_via, api_key=key,
+                                sub_id=subscription_id, source="agent", note=note)
+        for _k, _s in _old_m.items():
+            if _k not in _new_m:
+                _log_sub_change(conn, sub=_s, action="remove", via=_via, api_key=key,
+                                sub_id=subscription_id, source="agent",
+                                prev_state="in_list", note=note)
         conn.commit()
         # 当前清单 + 每 sub 拉取状态 (in_pool = sub_monitor active;
         # needs_pull 附取货队列进度 — e2e 问题④: 大 sub 取货可达 ~9min,
