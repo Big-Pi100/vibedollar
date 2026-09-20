@@ -221,10 +221,14 @@ def _write_match(lead_id: int, cid: str, username: str, posted_at: int,
              time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(posted_at or time.time())),
              score, replies_n, lead_id))
         # 触达既已发生 → 自动标 contacted (只在还没标过时, 不覆盖用户自己的 valid/invalid)
-        c.execute("UPDATE delivered_log SET outcome='contacted', "
-                  "marked_at=COALESCE(NULLIF(marked_at,''), ?) "
-                  "WHERE id=? AND (outcome IS NULL OR outcome='')",
-                  (time.strftime("%Y-%m-%d %H:%M:%S"), lead_id))
+        # 2026-09-2x (第三轮干净 agent N1): **只有真找到评论才标** —— 原实现在
+        #   found=false(评论没找到, state=unknown, comment_id=null) 时也写了
+        #   outcome='contacted', 与同一行的 outreach_state/outreach_stats.sent=0 自相矛盾。
+        if str(cid or "").strip():
+            c.execute("UPDATE delivered_log SET outcome='contacted', "
+                      "marked_at=COALESCE(NULLIF(marked_at,''), ?) "
+                      "WHERE id=? AND (outcome IS NULL OR outcome='')",
+                      (time.strftime("%Y-%m-%d %H:%M:%S"), lead_id))
         c.commit()
     except Exception as e:  # noqa: BLE001
         try:

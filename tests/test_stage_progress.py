@@ -187,6 +187,12 @@ def t_server_wiring():
        and ("resolve_delivered_id(key, _any)" in SERVER)
        and ("_om.mark_sent(key, did)" in SERVER),
        "⑧m vibe_outreach_sent 两种 id 都认 (候选 id 不再报 lead not found)")
+    mon = src("vibedollar_v2/pipeline/outreach_monitor.py")
+    ck('if str(cid or "").strip():' in mon,
+       "⑧o N1: outreach_sent 找不到评论时**不写 outcome** (原实现在 found=false 也标 contacted)")
+    ck('subs: list[str] = None' in SERVER, "⑧p S4: mode=list 不必传 subs")
+    ck(SERVER.count('("vibe_mark_leads", "%d 条交付还没标结果"') == 0,
+       "⑧q S1: alternatives 里的 mark 也过 sent 闸门 (无残留字面量)")
     ck("unresolved_ids" in SERVER and "resolve_delivered_id(key, _x)" in SERVER,
        "⑧n vibe_mark_leads 逐条解析 id, 解析不到的显式列出 (不再静默 updated=0)")
     ck('"unmarked_delivered_scope": "account"' in SERVER,

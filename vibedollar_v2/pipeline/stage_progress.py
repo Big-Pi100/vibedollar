@@ -225,7 +225,8 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
             to_score_by_sub=dict(_bysub) or None, subscription_ids=_subs_hint)
         _a = _alts(nxt["do"], [
             ("vibe_outreach_advice", "%d 条交付还没草稿" % _open) if _open else None,
-            ("vibe_mark_leads", "%d 条交付还没标结果" % unmarked_n) if unmarked_n else None,
+            _mark_alt(sent_n=sent_n, unmarked_n=unmarked_n,
+                      to_mark_ids=to_mark_ids, to_mark_lead_ids=to_mark_lead_ids),
             ("vibe_keywords", "供给噪声: %s" % (supply.get("why") or "")) if (supply or {}).get("gate") else None])
         if _a:
             nxt["alternatives"] = _a

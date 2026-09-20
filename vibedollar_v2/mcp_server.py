@@ -4987,8 +4987,8 @@ _SUB_LIST_MAX = 100  # 单订阅清单上限 (防超大清单)
 
 @mcp.tool()
 def vibe_outreach_sent(
-    lead_id: int = 0,
     delivered_id: int = 0,
+    lead_id: int = 0,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """「我已发送」即时确认 (P2b — 2026-09-14)。
@@ -4997,10 +4997,14 @@ def vibe_outreach_sent(
     线索一判为相关就进入监控集合, 发现任务按用户名自动跑 (每 6 小时), 命中即登记并起
     T+24h/72h/7d 存活时钟。本工具留给 **agent** 用: 想立刻确认某一条时调它。
 
+    id 参数: **delivered_id 是推荐值** (交付行 id, 见 progress.todo.to_mark.delivered_ids /
+      vibe_delivered 的行 id); 传候选 id (lead_id) 也认 (内部自动映射)。
+
     服务端会**立刻**去那条帖里找你账号的评论 (1 个请求, 不吃缓存):
       · 找到了 → 登记 (comment_id/发布时间/存活状态/赞数/回复数) + **自动把结果标成
         `contacted`**(仅在你还没标过时), 之后自动复查存活;
-      · 暂时没找到 → 记 `unknown` 并交给按用户名的增量发现继续盯 (刚发可能还没进档案)。
+      · 暂时没找到 → 记 `unknown`(不标结果 — 没找到评论就没有"已触达"这回事) 并交给
+        按用户名的增量发现继续盯 (刚发可能还没进档案)。
 
     前置: 用户需在 **app 侧栏「Reddit account」** 填过用户名 (工具 `vibe_outreach_profile`)。
     """
@@ -5315,7 +5319,7 @@ def vibe_sub_safety(
 @mcp.tool()
 def vibe_sub_list_update(
     subscription_id: int,
-    subs: list[str],
+    subs: list[str] = None,
     mode: str = "replace",
     note: str = "",
     headers: Mapping[str, str] = CurrentHeaders(),
