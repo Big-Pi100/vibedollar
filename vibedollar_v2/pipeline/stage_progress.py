@@ -150,9 +150,23 @@ def _evidence(sent_n, alive_n, removed_n, replied_n, replied_ids, reply_rate,
                      "有人回 = 强有效信号, 但 valid/成交仍由你判")}
 
 
-def _base_next(*, do: str, why: str, gate: str = "", **args) -> dict:
-    return {"do": do, "why": why, "args": {k: v for k, v in args.items() if v not in (None, "")},
-            "gate": gate or STAGE_DONE_RULE}
+def _base_next(*, do: str, why: str, gate: str = "", advisory: bool = False, **args) -> dict:
+    d = {"do": do, "why": why, "args": {k: v for k, v in args.items() if v not in (None, "")},
+         "gate": gate or STAGE_DONE_RULE}
+    # 2026-09-2x (干净 agent B5): advisory 文档写在 next 顶层, 实际落进了 args —— 修正为顶层
+    if advisory:
+        d["advisory"] = True
+    return d
+
+
+def _mark_alt(*, sent_n, unmarked_n, to_mark_ids=None, to_mark_lead_ids=None) -> tuple | None:
+    """"还欠标记"的并列项 —— **sent=0 时不能推 vibe_mark_leads** (没发过没有结果可标)。"""
+    if not unmarked_n:
+        return None
+    if _i(sent_n) == 0:
+        return ("vibe_outreach_sent",
+                "%d 条交付还没发出去 —— 发出后调它登记 (要候选 id)" % unmarked_n)
+    return ("vibe_mark_leads", "先标这 %d 条的结果" % unmarked_n)
 
 
 def _alts(primary: str, drivers: list) -> list:
@@ -184,7 +198,7 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                     alive_n: int = 0, removed_n: int = 0, replied_n: int = 0,
                     replied_ids=None, reply_rate=None,
                     last_checked_at=None, self_deleted_n: int = 0,
-                    scope: str = "", by_sub=None) -> dict:
+                    scope: str = "", by_sub=None, to_mark_lead_ids=None) -> dict:
     """intake 阶段进度。claimable_now 建议用本模块的 claimable_now() 算 (同源)。"""
     claimed_now, to_score = _i(claimed_now), _i(to_score)
     to_score_web, scored_now = _i(to_score_web), _i(scored_now)
@@ -224,10 +238,11 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
             noise_kw=[x.get("kw") for x in (supply.get("noise_kw") or [])] or None,
             noise_subs=[x.get("sub") for x in (supply.get("noise_subs") or [])] or None,
             gate="先修供给侧 (回灌门), 再回内循环领取/判定",
-            advisory=True)
+            advisory=True)   # 顶层 next.advisory (干净 agent B5: 原落在 args 里)
         _a = _alts(nxt["do"], [
             ("vibe_outreach_advice", "%d 条交付还没草稿" % _open) if _open else None,
-            ("vibe_mark_leads", "%d 条交付还没标结果" % unmarked_n) if unmarked_n else None,
+            _mark_alt(sent_n=sent_n, unmarked_n=unmarked_n,
+                      to_mark_ids=to_mark_ids, to_mark_lead_ids=to_mark_lead_ids),
             ("vibe_leads", "还能领 %d 条 (跳过供给门直接领)" % claim)])
         if _a:
             nxt["alternatives"] = _a
@@ -241,7 +256,8 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
             limit=claim, peek_first=True)
         _a = _alts(nxt["do"], [
             ("vibe_outreach_advice", "%d 条交付还没草稿" % _open) if _open else None,
-            ("vibe_mark_leads", "%d 条交付还没标结果" % unmarked_n) if unmarked_n else None])
+            _mark_alt(sent_n=sent_n, unmarked_n=unmarked_n,
+                      to_mark_ids=to_mark_ids, to_mark_lead_ids=to_mark_lead_ids)])
         if _a:
             nxt["alternatives"] = _a
     elif _open > 0 or unmarked_n > 0:
@@ -252,6 +268,11 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
         if _open > 0:
             nxt = _base_next(do="vibe_outreach_advice", why=_why,
                              delivered_id=next_delivered_id, include_body=True)
+            _a = _alts(nxt["do"], [
+                _mark_alt(sent_n=sent_n, unmarked_n=unmarked_n),
+                ("vibe_leads", "回内循环领下一批 (还能领 %d)" % claim) if claim else None])
+            if _a:
+                nxt["alternatives"] = _a
         elif _i(sent_n) == 0:
             # 2026-09-2x (干净 agent 实测 P0): 一条都没发出去时 next 指向"标记结果",
             #   而 sent/alive/replied 全 0 —— 三个 outcome 只能编造。真正的缺口在客户侧。
@@ -261,9 +282,14 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                      "的前提是**真的发出过**: 发出后调 vibe_outreach_sent(lead_id) 登记 "
                      "(服务端会去找你的评论, 找到即自动标 contacted 并起 T+24h/72h/7d 复查);"
                      "也可以什么都不做, 监控腿每 6 小时按用户名自动发现" % unmarked_n),
+                lead_ids=(to_mark_lead_ids or None),
                 delivered_ids=(to_mark_ids or None),
-                note="参数是候选 id (lead_id), 不是 delivered_id —— 用 "
-                     "vibe_outreach_advice(delivered_id).lead_id 或 vibe_get_delivered 取")
+                note="参数是**候选 id (lead_id)** —— 见 lead_ids; delivered_ids 只是对照")
+            _a = _alts(nxt["do"], [
+                ("vibe_leads", "回内循环领下一批 (还能领 %d)" % claim) if claim else None,
+                _mark_alt(sent_n=sent_n, unmarked_n=unmarked_n)])
+            if _a:
+                nxt["alternatives"] = _a
         else:
             nxt = _base_next(do="vibe_mark_leads", why=_why,
                              delivered_ids=(to_mark_ids or None),
@@ -291,6 +317,8 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                      "to_score_by_sub": _bysub,
                      "claimable_now": claim, "delivered_total": _i(delivered_total),
                      "to_mark": {"n": unmarked_n, "delivered_ids": list(to_mark_ids or []),
+                                 "lead_ids": list(to_mark_lead_ids or []),
+                                 "scope": scope or "",
                                  "ids_limit": TO_MARK_IDS_LIMIT,
                                  "ids_truncated": unmarked_n > len(to_mark_ids or []),
                                  "outcome_legend": "valid(成交/有效)|invalid(无效)|contacted(已触达)"},
@@ -315,7 +343,7 @@ def outreach_progress(*, delivered_total: int = 0, drafts_missing: int = 0,
                       alive_n: int = 0, removed_n: int = 0, replied_n: int = 0,
                       replied_ids=None, reply_rate=None,
                       last_checked_at=None, self_deleted_n: int = 0,
-                      scope: str = "", by_sub=None) -> dict:
+                      scope: str = "", by_sub=None, to_mark_lead_ids=None) -> dict:
     """outreach 阶段进度 (vibe_outreach_advice 的响应挂在 progress)。"""
     delivered_total, drafts_missing = _i(delivered_total), _i(drafts_missing)
     drafts_written, unmarked_n = _i(drafts_written), _i(unmarked_n)
@@ -336,7 +364,8 @@ def outreach_progress(*, delivered_total: int = 0, drafts_missing: int = 0,
                  (drafts_missing, " (本条已存)" if draft_saved_now else "")),
             delivered_id=next_delivered_id, include_body=True)
         _a = _alts(nxt["do"], [
-            ("vibe_mark_leads", "%d 条交付还没标结果" % unmarked_n) if unmarked_n else None,
+            _mark_alt(sent_n=sent_n, unmarked_n=unmarked_n,
+                      to_mark_ids=to_mark_ids, to_mark_lead_ids=to_mark_lead_ids),
             ("vibe_leads", "回内循环领下一批 (还能领 %d)" % claim) if claim else None])
         if _a:
             nxt["alternatives"] = _a
@@ -347,8 +376,14 @@ def outreach_progress(*, delivered_total: int = 0, drafts_missing: int = 0,
             why=("%d 条交付草稿已就绪, 但一条都还没发出去 (sent=0) —— 标记结果的前提是"
                  "**真的发出过**: 发出后调 vibe_outreach_sent(lead_id) 登记 (服务端找到评论即"
                  "自动标 contacted + 起复查时钟); 或等每 6 小时的自动发现" % unmarked_n),
+            lead_ids=(to_mark_lead_ids or None),
             delivered_ids=(to_mark_ids or None),
-            note="参数是候选 id (lead_id), 不是 delivered_id")
+            note="参数是**候选 id (lead_id)** —— 见 lead_ids; delivered_ids 只是对照")
+        _a = _alts(nxt["do"], [
+            ("vibe_leads", "回内循环领下一批 (还能领 %d)" % claim) if claim else None,
+            ("vibe_outreach_advice", "%d 条交付还没草稿" % _open) if _open else None])
+        if _a:
+            nxt["alternatives"] = _a
     elif unmarked_n > 0:
         nxt = _base_next(
             do="vibe_mark_leads",
@@ -393,6 +428,8 @@ def outreach_progress(*, delivered_total: int = 0, drafts_missing: int = 0,
                      "vetoed_n": vetoed_n, "drafts_written": drafts_written,
                      "unmarked_delivered": unmarked_n, "delivered_total": delivered_total,
                      "to_mark": {"n": unmarked_n, "delivered_ids": list(to_mark_ids or []),
+                                 "lead_ids": list(to_mark_lead_ids or []),
+                                 "scope": scope or "",
                                  "ids_limit": TO_MARK_IDS_LIMIT,
                                  "ids_truncated": unmarked_n > len(to_mark_ids or []),
                                  "outcome_legend": "valid(成交/有效)|invalid(无效)|contacted(已触达)"},

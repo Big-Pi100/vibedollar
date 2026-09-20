@@ -212,10 +212,41 @@ def mark_leads(api_key: str, lead_ids: list[int], outcome: str) -> dict:
         conn.close()
 
 
+def resolve_delivered_id(api_key: str, any_id: int) -> int:
+    """把 **交付行 id** 或 **候选 id (lead_pool.id)** 统一解析成交付行 id (0 = 找不到)。
+
+    2026-09-2x (干净 agent 实测 B4): vibe_get_delivered 的参数名叫 lead_id, 实际却按
+      delivered_log.id 匹配 —— 喂候选 id 直接 lead not found, 而回执里两个 id 同时出现
+      (候选 7 位 / 交付行 4 位), 极易喂错。现在两种都认: 先按交付行 id 找, 找不到再用
+      (api_key, url_hash) 把候选 id 映射到它的最新交付行。
+    """
+    conn = _conn()
+    try:
+        r = conn.execute("SELECT id FROM delivered_log WHERE api_key=? AND id=?",
+                         (api_key, int(any_id or 0))).fetchone()
+        if r:
+            return int(r[0])
+        lr = conn.execute(
+            "SELECT COALESCE(url_hash, '') FROM lead_pool WHERE api_key=? AND id=?",
+            (api_key, int(any_id or 0))).fetchone()
+        if not lr or not lr[0]:
+            return 0
+        d = conn.execute(
+            "SELECT id FROM delivered_log WHERE api_key=? AND url_hash=? "
+            "ORDER BY id DESC LIMIT 1", (api_key, lr[0])).fetchone()
+        return int(d[0]) if d else 0
+    finally:
+        conn.close()
+
+
 def get_delivered_detail(api_key: str, lead_id: int) -> dict | None:
     """单条已交付详情 (vibe_get_delivered 实现)。
 
+    lead_id 这里是**交付行 id** (delivered_log.id) —— 参数名是历史遗留; 调用方
+    (mcp_server.vibe_get_delivered) 会先用 resolve_delivered_id() 兼容两种 id。
+
     详情级调用记回访 (revisit_count+1) — 防翻页虚高 (方案 v1.6)。
+    2026-09-2x (干净 agent B4): 回执补草稿字段 —— 否则详情页也无法核验草稿是否落库。
     """
     conn = _conn()
     try:
@@ -225,7 +256,9 @@ def get_delivered_detail(api_key: str, lead_id: int) -> dict | None:
         row = conn.execute(
             "SELECT dl.id, dl.url, dl.title, dl.subreddit, dl.ts, dl.outcome, "
             "dl.marked_at, dl.revisit_count, "
-            "COALESCE(dl.body, ''), COALESCE(dl.sub_id, 0), COALESCE(dl.url_hash, '') "
+            "COALESCE(dl.body, ''), COALESCE(dl.sub_id, 0), COALESCE(dl.url_hash, ''), "
+            "length(COALESCE(dl.outreach_draft, '')), COALESCE(dl.draft_skip, ''), "
+            "COALESCE(dl.outreach_state, ''), COALESCE(dl.outreach_replies_n, 0) "
             "FROM delivered_log dl WHERE dl.api_key=? AND dl.id=?",
             (api_key, lead_id)
         ).fetchone()
@@ -248,6 +281,14 @@ def get_delivered_detail(api_key: str, lead_id: int) -> dict | None:
             # 2026-08-28: 详情返回完整 body; 2026-09-12 起为多源回退结果
             "body": body or "",
             "body_src": body_src,
+            # 2026-09-2x: 详情也要能核验草稿/触达 (干净 agent B4)
+            "has_draft": bool(int(row[11] or 0)),
+            "draft_len": int(row[11] or 0),
+            "draft_skip": row[12] or None,
+            "outreach_state": row[13] or None,
+            "outreach_replies_n": int(row[14] or 0),
+            "id_note": ("本工具的 id 参数两种都认: 交付行 id (delivered_log.id, 回执里的 "
+                        "delivered_id) 或候选 id (lead_pool.id); 已自动解析。"),
         }
     finally:
         conn.close()

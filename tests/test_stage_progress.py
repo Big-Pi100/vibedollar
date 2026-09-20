@@ -177,6 +177,16 @@ def t_server_wiring():
        "并把别人的 delivered_id 塞进 next)")
     ck('"scope": _sc, "by_sub": by_sub[:10]' in SERVER,
        "⑧h 账号口径时把欠账摊到订阅 (by_sub) + 标明 scope")
+    # 2026-09-2x (pass2 干净 agent): 三处"字段位置/类型"错误
+    ck("def resolve_delivered_id(" in src("vibedollar_v2/pipeline/metrics.py")
+       and 'delivered_id: int = 0,' in SERVER,
+       "⑧i vibe_get_delivered 两种 id 都认 (候选 id 会映射到交付行) + 详情带 has_draft")
+    ck('"to_mark_ids": to_mark, "to_mark_lead_ids": to_mark_lead,' in SERVER,
+       "⑧j 未标记交付行 → 候选 id 映射 (vibe_outreach_sent 要的是候选 id)")
+    ck('"unmarked_delivered_scope": "account"' in SERVER,
+       "⑧k 账号口径的 unmarked_delivered 自带 scope 标注")
+    ck("if not batch_n:" in SERVER and 'sc.pop("batch", None)' in SERVER,
+       "⑧l 非评分调用不回 supply.batch (免得被读成[本批没回灌])")
     ck("out.update(_outreach_progress_fields(_conn, key," in SERVER,
        "④h 触达建议回执挂 outreach 进度")
     adv = SERVER.split("out.update(_outreach_progress_fields(")[1][:400]
@@ -238,6 +248,25 @@ def t_supply_gate():
     ck(p2["next"]["do"] == "vibe_leads", "⑥j 门关着照旧内循环领取", p2["next"]["do"])
     ck(sp.supply_check()["gate"] is False and sp.supply_check()["why"],
        "⑥k 无证据时也回一句话 (不说空话)")
+    # 2026-09-2x (pass2): advisory 必须在 next 顶层 (原来落进 args); alternatives 不许在
+    #   sent=0 时推 vibe_mark_leads; 该给候选 id 的地方不能给交付行 id
+    gg = g
+    p_gate = sp.intake_progress(to_score=0, claimable_now=50, supply=g,
+                                unmarked_n=50, to_mark_ids=[3336], to_mark_lead_ids=[4175043],
+                                sent_n=0, drafts_open=0)
+    ck(p_gate["next"].get("advisory") is True and "advisory" not in p_gate["next"]["args"],
+       "⑥l advisory 在 next 顶层 (不在 args)")
+    ck("vibe_mark_leads" not in [a["do"] for a in p_gate["next"].get("alternatives", [])],
+       "⑥m sent=0 时 alternatives 不推 vibe_mark_leads", p_gate["next"].get("alternatives"))
+    o_sent = sp.outreach_progress(delivered_total=48, drafts_missing=0, drafts_open=0,
+                                  drafts_written=48, unmarked_n=48, to_mark_ids=[3336],
+                                  to_mark_lead_ids=[4175043], sent_n=0, claimable_now=50)
+    ck(o_sent["next"]["do"] == "vibe_outreach_sent"
+       and o_sent["next"]["args"].get("lead_ids") == [4175043],
+       "⑥n 没发过 -> next 用**候选 id** 指向 vibe_outreach_sent", o_sent["next"]["args"])
+    ck(o_sent["todo"]["to_mark"]["lead_ids"] == [4175043]
+       and o_sent["todo"]["to_mark"]["scope"] == "",
+       "⑥o to_mark 带 lead_ids (候选 id) 与 scope")
     ck(g["override_allowed"] is True and "stats" in g["disclaimer"],
        "⑥l 门只是建议: override_allowed + 指向 stats (交付率/清单历史), 决定权在 agent")
     ck("low_yield" not in sp.supply_check(noise_kw=[]) or True,

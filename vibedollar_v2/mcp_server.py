@@ -1524,15 +1524,33 @@ def vibe_mark_leads(
 
 @mcp.tool()
 def vibe_get_delivered(
-    lead_id: int,
+    lead_id: int = 0,
+    delivered_id: int = 0,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """单条已交付线索详情 (回访率埋点: 仅详情级调用记回访, 防翻页虚高)。"""
+    """单条已交付线索详情 (回访率埋点: 仅详情级调用记回访, 防翻页虚高)。
+
+    2026-09-2x (干净 agent 实测 B4): 参数名历史遗留叫 lead_id, 内部却按**交付行 id**
+      匹配 —— 把回执里的候选 id (7 位) 喂进来会报 lead not found, 而同一份回执里
+      交付行 id (4 位) 与候选 id 混着出现, 极易喂错。现在两种 id 都认:
+      · delivered_id (推荐 = delivered_log.id; 各回执里的 delivered_id);
+      · lead_id (候选 id = lead_pool.id) —— 自动映射到它的交付行。
+      回执补 has_draft / draft_len / draft_skip / outreach_state, 详情页也能核验草稿。
+    """
     key = _require_auth_read(headers)
-    from vibedollar_v2.pipeline.metrics import get_delivered_detail
-    d = get_delivered_detail(key, lead_id)
+    from vibedollar_v2.pipeline.metrics import get_delivered_detail, resolve_delivered_id
+    _any = int(delivered_id or lead_id or 0)
+    if not _any:
+        return _err("需要 id: 传 delivered_id (交付行 id, 推荐) 或 lead_id (候选 id)",
+                    "pass delivered_id (preferred) or lead_id")
+    did = resolve_delivered_id(key, _any)
+    if not did:
+        return _err("找不到这个 id 的交付行 (交付行 id 与候选 id 都试过了)",
+                    "check the id belongs to this account; delivered_id comes from vibe_delivered")
+    d = get_delivered_detail(key, did)
     if not d:
-        return _err("lead not found or not yours", "check the lead_id or that it belongs to this account")
+        return _err("lead not found or not yours", "check the delivered_id")
+    d["delivered_id"] = did
     return {"ok": True, "data": d}
 
 
@@ -2018,6 +2036,10 @@ def _supply_noise(conn, key: str, sub_ids=None, *, batch_n: int = 0,
         sc = _sp.supply_check(noise_kw=kws, noise_subs=subs, batch_n=batch_n,
                               batch_irrelevant_rate=batch_irrelevant_rate,
                               unclaimed_noise=unclaimed_noise)
+        # 2026-09-2x (干净 agent C3): 不是评分调用时 batch={n:0,rate:null} 会被当成
+        #   "本批没回灌" —— 只在真有一次评分时回这个字段。
+        if not batch_n:
+            sc.pop("batch", None)
         sc["stats"] = _supply_stats(conn, key, sub_ids)
         return sc
     except Exception:  # noqa: BLE001 — 供给账失败绝不影响主流程
@@ -2118,7 +2140,7 @@ def _outreach_counts(conn, key: str, sub_ids=None) -> dict:
     """
     empty = {"delivered_total": 0, "drafts_written": 0, "drafts_missing": 0,
              "drafts_open": 0, "vetoed_n": 0, "unmarked_n": 0, "next_delivered_id": 0,
-             "to_mark_ids": [], "sent_n": 0, "alive_n": 0, "removed_n": 0,
+             "to_mark_ids": [], "to_mark_lead_ids": [], "sent_n": 0, "alive_n": 0, "removed_n": 0,
              "self_deleted_n": 0, "replied_n": 0, "replied_ids": [],
              "reply_rate": None, "last_checked_at": None,
              "scope": ("subscription " + ",".join(str(i) for i in sub_ids))
@@ -2161,6 +2183,27 @@ def _outreach_counts(conn, key: str, sub_ids=None) -> dict:
             "AND COALESCE(outreach_replies_n,0) > 0" + _scope_sql
             + " ORDER BY outreach_replies_n DESC, id LIMIT 10",
             tuple(_scope_args)).fetchall() if r[0]]
+        # 2026-09-2x (干净 agent 实测 C1): vibe_outreach_sent 要的是**候选 id**
+        #   (lead_pool.id, 7 位), 而这里原来把交付行 id (4 位) 当参数给了它 —— 照 note
+        #   执行必错。现在把未标记的交付行映射回候选 id (走 url_hash)。
+        to_mark_lead: list = []
+        try:
+            _pairs = conn.execute(
+                "SELECT id, COALESCE(url_hash, '') FROM delivered_log WHERE api_key=? "
+                "AND (outcome IS NULL OR outcome='')" + _scope_sql
+                + " ORDER BY id LIMIT 20", tuple(_scope_args)).fetchall()
+            _hashes = [str(r[1]) for r in _pairs if r[1]]
+            _map = {}
+            if _hashes:
+                _ph = ",".join("?" * len(_hashes))
+                for _lp in conn.execute(
+                        "SELECT id, url_hash FROM lead_pool WHERE api_key=? "
+                        "AND url_hash IN (%s)" % _ph,
+                        tuple([key] + _hashes)).fetchall():
+                    _map.setdefault(str(_lp[1]), int(_lp[0]))
+            to_mark_lead = [_map.get(str(r[1])) for r in _pairs if r[1] in _map]
+        except Exception:  # noqa: BLE001 — 映射失败不影响主流程 (退回只给交付行 id)
+            to_mark_lead = []
         # 账号口径时把欠账摊到订阅 (哪个订阅欠多少草稿/多少没标) —— 与 to_score_by_sub 同款
         by_sub = []
         if not ids:
@@ -2176,7 +2219,8 @@ def _outreach_counts(conn, key: str, sub_ids=None) -> dict:
                 "drafts_missing": drafts_missing,
                 "drafts_open": max(0, drafts_missing - vetoed), "vetoed_n": vetoed,
                 "unmarked_n": unmarked, "next_delivered_id": int(nxt or 0),
-                "to_mark_ids": to_mark, "sent_n": sent, "alive_n": alive,
+                "to_mark_ids": to_mark, "to_mark_lead_ids": to_mark_lead,
+                "sent_n": sent, "alive_n": alive,
                 "removed_n": removed, "self_deleted_n": selfdel, "replied_n": replied,
                 "replied_ids": replied_ids,
                 "reply_rate": (round(replied / sent, 3) if sent else None),
@@ -3359,6 +3403,9 @@ def vibe_submit_score(
             # 2026-09-15: 该账号仍**未标记结果**的交付行数 (>0 时请在 items 里
             #   对相应 delivered_id 补传 outcome: valid/invalid/contacted)
             "unmarked_delivered": unmarked_after,
+            "unmarked_delivered_scope": "account",
+            "unmarked_delivered_note": ("这个数是**账号口径** (全部订阅合计); 本次涉及的订阅在 "
+                                        "progress.todo.to_mark (含 scope 与 id 清单)"),
             # 2026-09-2x: 桶回执 —— 让客户端**看得见**"这次只花了 1 个 pipeline
             # token"(一次调用 = 1 token, 与条数无关)。见 pipeline/score_batch.py。
             "batch": _sb.batch_receipt(_n_submitted, _max_batch),
