@@ -270,7 +270,8 @@ def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
         rows = conn.execute(
             "SELECT id, url, title, subreddit, ts, outcome, "
             "outreach_comment_id, outreach_state, outreach_checked_at, outreach_posted_at, "
-            "outreach_replies_n, outreach_score, outreach_removal_reason, draft_skip "
+            "outreach_replies_n, outreach_score, outreach_removal_reason, draft_skip, "
+            "length(COALESCE(outreach_draft,'')) "
             "FROM delivered_log "
             + cond + " ORDER BY id DESC LIMIT ? OFFSET ?",
             params + [limit, offset]).fetchall()
@@ -293,7 +294,11 @@ def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
              "outreach_replies_n": int(r[10] or 0),
              "outreach_score": (int(r[11]) if r[11] is not None else None),
              "outreach_removal_reason": r[12] or None,
-             "draft_skip": r[13] or None}
+             "draft_skip": r[13] or None,
+             # 2026-09-2x (干净 agent 实测): 列表端点没有草稿字段 -> 想知道"哪条没草稿"要
+             #   对 48 个 delivered_id 扇出 advice。现在每行直接给 has_draft + 长度。
+             "has_draft": bool(int(r[14] or 0)),
+             "draft_len": int(r[14] or 0)}
             for r in rows], "total": total,
             # 价值证据: 已发 N -> 存活 M -> 有人回 K (reply_rate)。有人回 = 强有效信号;
             # 是否 valid/成交仍由人/agent 判 (vibe_mark_leads)。

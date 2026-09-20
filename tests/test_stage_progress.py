@@ -83,9 +83,19 @@ def t_intake_next():
        and c["next"]["args"].get("delivered_id") == 3488,
        "②f 才进入触达, 并给出下一条该写草稿的 delivered_id", c["next"])
     ck("outcome" not in c["next"]["args"], "②g 触达分支不混入 mark_leads 的参数")
-    d = sp.intake_progress(to_score=0, claimable_now=0, drafts_missing=0, unmarked_n=3)
-    ck(d["next"]["do"] == "vibe_mark_leads", "②h 草稿齐了但没标结果 -> vibe_mark_leads",
+    d = sp.intake_progress(to_score=0, claimable_now=0, drafts_missing=0, unmarked_n=3, sent_n=2)
+    ck(d["next"]["do"] == "vibe_mark_leads", "②h 发出过 && 没标结果 -> vibe_mark_leads",
        d["next"]["do"])
+    # 2026-09-2x (干净 agent 实测 P0): 一条都没发出去时不能叫人标结果 (三个 outcome 只能编造)
+    d0 = sp.intake_progress(to_score=0, claimable_now=0, drafts_missing=0, unmarked_n=48,
+                            sent_n=0, to_mark_ids=list(range(3336, 3356)))
+    ck(d0["next"]["do"] == "vibe_outreach_sent",
+       "②h2 没发过 (sent=0) -> 先 vibe_outreach_sent 登记, 不指向 vibe_mark_leads", d0["next"]["do"])
+    ck("lead_id" in (d0["next"]["args"].get("note") or ""),
+       "②h3 说清该工具要的是候选 id (lead_id), 不是 delivered_id")
+    ck(d0["todo"]["to_mark"]["ids_truncated"] is True
+       and d0["todo"]["to_mark"]["ids_limit"] == 20,
+       "②h4 to_mark 列表截断有显式标记 (48 条只给 20 个 id)")
     e = sp.intake_progress(to_score=0, claimable_now=0)
     ck(e["next"]["do"] == "vibe_sub_health" and e["stage_done"] is True,
        "②i 全清零 -> 本轮闭环结束 (回供给/目标检查)", e["next"]["do"])

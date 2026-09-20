@@ -2900,7 +2900,12 @@ def vibe_leads(
                                           claimed_now=len(posts_out)),
                 "billing": {
                     "claimed_batch": len(posts_out),
+                    # 2026-09-2x (干净 agent 实测): billable_items 与 free_items 同时=13
+                    #   被读成自相矛盾 —— 因为 billable_items 的语义是"**首次领取**条目数
+                    #   (计费基数)", 不是"要收钱的条数"。这里补 charged_items (真收钱),
+                    #   并用 billing_note 一句话讲清三个口径。
                     "billable_items": n_bill,
+                    "charged_items": max(0, n_bill - int(_split["free_items"] or 0)),
                     "takeover_items": n_takeover,
                     "free_items": _split["free_items"],
                     "currency": cur_code,
@@ -2913,6 +2918,10 @@ def vibe_leads(
                     "daily_cap": lim["daily_delivery_cap"],
                     "wallet": round(wallet_amt - _charge, 6),
                     "wallet_usd": round(wallet_usd - (_charge if cur_code == "usd" else 0.0), 6),
+                    "billing_note": ("billable_items = 本次**首次领取**条目数 (计费基数, "
+                                     "含额度内免费的那些); free_items = 其中额度内免费的条数; "
+                                     "charged_items = 真正从钱包扣钱的条数 (= 前者-后者); "
+                                     "takeover_items = 他端已计费、本次免费领回的条数"),
                     "policy": ("按首次领取条目计费; 超出含额度按 "
                                f"{'¥' if cur_code == 'cny' else '$'}/千条从该币种钱包扣 "
                                "(usd=Creem钱包 / cny=微信钱包); 每日上限超出顺延次日 (不丢货)")},

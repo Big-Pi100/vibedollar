@@ -78,6 +78,7 @@ NOISE_MIN_JUDGED = 10      # 判过多少条才算证据 (与决策表 qc>=3 同
 NOISE_RATE = 0.90          # 噪声率阈值 rejected/(delivered+rejected)
 BATCH_MIN_N = 5            # 本批判定数达到多少才用"本批噪声率"说话
 BATCH_RATE = 0.80          # 本批 irrelevant 占比阈值
+TO_MARK_IDS_LIMIT = 20     # to_mark.delivered_ids 每次最多给多少个 (多余靠 ids_truncated 告知)
 
 
 def _noise_rows(rows, key_field: str = "kw") -> list:
@@ -222,7 +223,8 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
             subscription_ids=_subs_hint,
             noise_kw=[x.get("kw") for x in (supply.get("noise_kw") or [])] or None,
             noise_subs=[x.get("sub") for x in (supply.get("noise_subs") or [])] or None,
-            gate="先修供给侧 (回灌门), 再回内循环领取/判定")
+            gate="先修供给侧 (回灌门), 再回内循环领取/判定",
+            advisory=True)
         _a = _alts(nxt["do"], [
             ("vibe_outreach_advice", "%d 条交付还没草稿" % _open) if _open else None,
             ("vibe_mark_leads", "%d 条交付还没标结果" % unmarked_n) if unmarked_n else None,
@@ -247,12 +249,25 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                 "%d 条交付还没草稿%s, %d 条发出去还没标结果"
                 % (_open, (" (另有 %d 条按判定不该回, 不占流程)" % vetoed_n) if vetoed_n else "",
                    unmarked_n))
-        nxt = (_base_next(do="vibe_outreach_advice", why=_why,
-                          delivered_id=next_delivered_id, include_body=True)
-               if _open > 0 else
-               _base_next(do="vibe_mark_leads", why=_why,
-                          delivered_ids=(to_mark_ids or None),
-                          outcome="(valid|invalid|contacted)"))
+        if _open > 0:
+            nxt = _base_next(do="vibe_outreach_advice", why=_why,
+                             delivered_id=next_delivered_id, include_body=True)
+        elif _i(sent_n) == 0:
+            # 2026-09-2x (干净 agent 实测 P0): 一条都没发出去时 next 指向"标记结果",
+            #   而 sent/alive/replied 全 0 —— 三个 outcome 只能编造。真正的缺口在客户侧。
+            nxt = _base_next(
+                do="vibe_outreach_sent",
+                why=("%d 条交付草稿已就绪, 但一条都还没发出去 (outreach.sent=0) —— 标记结果"
+                     "的前提是**真的发出过**: 发出后调 vibe_outreach_sent(lead_id) 登记 "
+                     "(服务端会去找你的评论, 找到即自动标 contacted 并起 T+24h/72h/7d 复查);"
+                     "也可以什么都不做, 监控腿每 6 小时按用户名自动发现" % unmarked_n),
+                delivered_ids=(to_mark_ids or None),
+                note="参数是候选 id (lead_id), 不是 delivered_id —— 用 "
+                     "vibe_outreach_advice(delivered_id).lead_id 或 vibe_get_delivered 取")
+        else:
+            nxt = _base_next(do="vibe_mark_leads", why=_why,
+                             delivered_ids=(to_mark_ids or None),
+                             outcome="(valid|invalid|contacted)")
     else:
         nxt = _base_next(
             do="vibe_sub_health",
@@ -276,6 +291,8 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                      "to_score_by_sub": _bysub,
                      "claimable_now": claim, "delivered_total": _i(delivered_total),
                      "to_mark": {"n": unmarked_n, "delivered_ids": list(to_mark_ids or []),
+                                 "ids_limit": TO_MARK_IDS_LIMIT,
+                                 "ids_truncated": unmarked_n > len(to_mark_ids or []),
                                  "outcome_legend": "valid(成交/有效)|invalid(无效)|contacted(已触达)"},
                      "vetoed_n": vetoed_n,
                      "outreach": _evidence(sent_n, alive_n, removed_n, replied_n,
@@ -323,6 +340,15 @@ def outreach_progress(*, delivered_total: int = 0, drafts_missing: int = 0,
             ("vibe_leads", "回内循环领下一批 (还能领 %d)" % claim) if claim else None])
         if _a:
             nxt["alternatives"] = _a
+    elif unmarked_n > 0 and _i(sent_n) == 0:
+        # 2026-09-2x (干净 agent 实测 P0): 没发过就没有结果可标
+        nxt = _base_next(
+            do="vibe_outreach_sent",
+            why=("%d 条交付草稿已就绪, 但一条都还没发出去 (sent=0) —— 标记结果的前提是"
+                 "**真的发出过**: 发出后调 vibe_outreach_sent(lead_id) 登记 (服务端找到评论即"
+                 "自动标 contacted + 起复查时钟); 或等每 6 小时的自动发现" % unmarked_n),
+            delivered_ids=(to_mark_ids or None),
+            note="参数是候选 id (lead_id), 不是 delivered_id")
     elif unmarked_n > 0:
         nxt = _base_next(
             do="vibe_mark_leads",
@@ -367,6 +393,8 @@ def outreach_progress(*, delivered_total: int = 0, drafts_missing: int = 0,
                      "vetoed_n": vetoed_n, "drafts_written": drafts_written,
                      "unmarked_delivered": unmarked_n, "delivered_total": delivered_total,
                      "to_mark": {"n": unmarked_n, "delivered_ids": list(to_mark_ids or []),
+                                 "ids_limit": TO_MARK_IDS_LIMIT,
+                                 "ids_truncated": unmarked_n > len(to_mark_ids or []),
                                  "outcome_legend": "valid(成交/有效)|invalid(无效)|contacted(已触达)"},
                      "outreach": _ev,
                      "outreach_scope": scope or "",
