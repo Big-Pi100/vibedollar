@@ -133,8 +133,13 @@ def t_next_step():
 
 def t_agent_draft_visible():
     print("== ⑦ agent 写的草稿优先显示 ==")
-    ck("'out.draftOwn'" in TEXTS, "⑦a 有[agent 写的]标签文案")
-    ck("d.own" in JS and "out.draftOwn" in JS, "⑦b 卡片按 d.own 标注 agent 草稿")
+    # 2026-09-2x (owner: "Tailored to this lead … 这句话多余"): 不再显示出处说明
+    ck("out.draftOwn" not in TEXTS and "out.draftOwn" not in JS,
+       "⑦a 逆测: 卡片不再显示[为你这条线索定制/agent 写的]这类出处说明")
+    ck("out.skipShort" in TEXTS and "out.skipShort" in JS,
+       "⑦b 判定[不该回]的条目有明确标签 (不是[暂无草稿])")
+    ck("l.draft_skip" in JS and "_b0 ? outLine(_b0) : T('out.skipTip')" in JS,
+       "⑦c 该标签悬停给**具体原因** (如 karma 差多少), 不是一句泛泛说明")
     ck("draft_source" in src("vibedollar_v2/mcp_server.py")
        or "draft_source" in src("vibedollar_v2/pipeline/outreach_advice.py"),
        "⑦c 服务端回传 draft_source (agent/web/none)")

@@ -3244,14 +3244,17 @@
     h += outRulesHtml(adv.rules);   // 该社区规则一行 (2026-09-15 决策 #5)
     var d = outDraftOf(l);
     if (d) {
+      // 2026-09-2x (owner): 「Tailored to this lead (written by your agent…)」这句多余 ——
+      //   不再显示任何出处说明; 模板兜底已按 G4 下线, 也就无需再区分 agent/模板。
       h += '<p class="lead-body u-margin-top-5px"><b>' + esc(T('out.draft')) + ':</b> ' +
-        esc(d.text) + '</p>' +
-        '<div class="mi">' + esc(d.own ? T('out.draftOwn') : outDraftWhy(d)) + '</div>';
+        esc(d.text) + '</p>';
     } else if (l && l.draft_skip) {
       // 2026-09-2x: 判定"不该回"的条目 (如 karma 门槛不够) —— 不是"还没写", 是
-      //   "按判定就不该回"; 免得用户以为 agent 漏了活。
+      //   "按判定就不该回"; 悬停给**具体原因** (karma 差多少), 免得用户以为 agent 漏活。
+      var _b0 = ((OUT_ADV[l.id] || {}).blockers || [])[0];
       h += '<div class="out-chips">' +
-        outChip('✕ ' + T('out.skipShort'), 'blk', T('out.skipTip')) + '</div>';
+        outChip('✕ ' + T('out.skipShort'), 'blk',
+          _b0 ? outLine(_b0) : T('out.skipTip')) + '</div>';
     } else {
       h += '<div class="out-chips">' +
         outChip('? ' + T('out.noDraftShort'), 'unk', T('out.noDraft')) + '</div>';

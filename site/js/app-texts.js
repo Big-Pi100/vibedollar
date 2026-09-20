@@ -141,7 +141,6 @@ window.VibeLangTexts = {
   'out.care': { zh: "谨慎回", en: "Be careful" },
   'out.no': { zh: "别回", en: "Don't reply" },
   'out.draft': { zh: "草稿", en: "Draft" },
-  'out.draftOwn': { zh: "为你这条线索定制（agent 写的；发出前你自己过一遍）", en: "Tailored to this lead (written by your agent — review before sending)" },
   'out.draftHint': { zh: "≤18 词 · 价值优先 · 不带链接与推销（可改）", en: "≤18 words · value first · no link or pitch (editable)" },
   'out.copy': { zh: "复制草稿", en: "Copy draft" },
   'out.copied': { zh: "草稿已复制 — 去 Reddit 粘贴后按你的判断发送", en: "Draft copied — paste on Reddit and send at your discretion" },

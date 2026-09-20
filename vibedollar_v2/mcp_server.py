@@ -5093,6 +5093,26 @@ def vibe_outreach_advice(
     #   触达阶段的进度 = 已交付 N 条 / 有草稿 M 条 / 还差 K 条 / 已发未标结果 J 条,
     #   next.do 给出下一条该处理的 delivered_id (或该去 vibe_mark_leads)。
     #   连库失败绝不影响建议本身 —— 进度块是附加信息。
+    # 2026-09-2x (owner: "Verdict Don't reply 不生成草稿吗?"): 判定"不要回"的条目
+    #   **不下发写作任务书** —— 此前实测 dont_reply 的条目照样返回 2.6k 字符的
+    #   draft_prompt, agent 很容易照写, 与判定自相矛盾。现在: prompt/drafts 清空 +
+    #   draft_allowed=false + draft_blocked(为什么/门槛差多少), 并说明补齐后仍可
+    #   draft= 交稿 (人/agent 可以覆盖判定)。
+    if isinstance(out, dict) and str(out.get("verdict") or "") == "dont_reply":
+        _pv = out.get("publish_verdict") or {}
+        out["draft_allowed"] = False
+        out["draft_blocked"] = {
+            "verdict": "dont_reply",
+            "basis": _pv.get("basis") or "",
+            "blocks": out.get("blockers") or [],
+            "why": (out.get("verdict_zh") or "")[:160],
+            "note": ("verdict=不要回 → 服务端不下发写作任务书 (draft_prompt 为空), "
+                     "这条不该有草稿; 若你/用户判定可以照发 (例如账号门槛已补齐), "
+                     "仍可把成稿放进 draft= 交稿 —— 会带 draft_warn 提示")}
+        out["draft_prompt"] = ""
+        out["drafts"] = []
+        if str(draft or "").strip():
+            out["draft_warn"] = "该条判定为 dont_reply, 草稿已存但你确认过门槛再发"
     if isinstance(out, dict):
         try:
             _ensure_schema()   # draft_skip 列 (幂等)
