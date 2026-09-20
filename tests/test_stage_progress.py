@@ -99,6 +99,17 @@ def t_intake_next():
     e = sp.intake_progress(to_score=0, claimable_now=0)
     ck(e["next"]["do"] == "vibe_sub_health" and e["stage_done"] is True,
        "②i 全清零 -> 本轮闭环结束 (回供给/目标检查)", e["next"]["do"])
+    # 2026-09-21 (严格盲测 355 实测 P0): 一个 agent 把 drain.unclaimed_total=0 当成收尾,
+    #   带着 to_score=1 交报告说"消不掉的计数伪影"。drain 只数"未领取", 手上还攥着一条
+    #   已领取未判定的 —— 阶段没走完。这里把"claimable_now=0 但 to_score>0"钉死。
+    f = sp.intake_progress(to_score=1, claimable_now=0, delivered_total=166,
+                           limits={"pool_available": 0, "daily_left": 395,
+                                   "quota_left": 4223, "gate_left": 49, "gate_limit": 50})
+    ck(f["stage_done"] is False, "②j 可领 0 但手上还有 1 条未判 -> 阶段**未**完成")
+    ck(f["next"]["do"] == "vibe_submit_score",
+       "②j2 此时下一步仍是 vibe_submit_score (不是 advance/outreach)", f["next"]["do"])
+    ck(f["todo"]["drain"]["unclaimed_total"] == 0,
+       "②j3 drain.unclaimed_total 只数未领取 -> 它是 0 不代表收尾 (必须同时看 to_score)")
 
 
 def t_shape():
@@ -235,6 +246,18 @@ def t_docs():
     zs = [l for l in zh.splitlines() if l.startswith("## ")]
     es = [l for l in en.splitlines() if l.startswith("## ")]
     ck(len(zs) == len(es), "⑤h 双语一级小节数一致 (zh %d / en %d)" % (len(zs), len(es)))
+    # 2026-09-21 (严格盲测): agent 拿 `errors[].code=already_scored`(id=A) 去解释
+    #   `pending` 里另一个 id(B), 把 to_score=1 报成"消不掉的伪影"。这个坑必须写在 SKILL 里
+    #   (服务端已经对了: 判不了就报 not_yours/not_claimed 或 already_scored 且 id 就是那条)。
+    for rel in ("publish/vibedollar-skill/SKILL.md",
+                "publish/vibedollar-skill/SKILL.zh-CN.md"):
+        d = src(rel)
+        ck("already_scored" in d and "errors[]" in d,
+           "⑤i %s 写明 already_scored 是**逐条**口径" % rel.split("/")[-1])
+        ck("unjudged_total" in d and "stage_done" in d,
+           "⑤j %s 写明收尾要读 pending/unjudged_total 归零" % rel.split("/")[-1])
+        ck("not_yours" in d and "not_claimed" in d,
+           "⑤k %s 给出判不了的真原因 (not_yours/not_claimed)" % rel.split("/")[-1])
 
 
 def t_supply_gate():
