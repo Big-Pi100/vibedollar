@@ -79,7 +79,7 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                     claimable_now: int = 0, limits: dict | None = None,
                     drafts_missing: int = 0, drafts_written: int = 0,
                     unmarked_n: int = 0, next_delivered_id: int = 0,
-                    delivered_total: int = 0) -> dict:
+                    delivered_total: int = 0, to_score_by_sub: dict | None = None) -> dict:
     """intake 阶段进度。claimable_now 建议用本模块的 claimable_now() 算 (同源)。"""
     claimed_now, to_score = _i(claimed_now), _i(to_score)
     to_score_web, scored_now = _i(to_score_web), _i(scored_now)
@@ -87,6 +87,12 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
     drafts_missing, unmarked_n = _i(drafts_missing), _i(unmarked_n)
     done = (to_score == 0 and claim == 0)
     lim = _limits(limits)
+    # 2026-09-2x (实测发现): to_score 是**账号口径** (闸门只按 api_key 数), 而
+    #   vibe_leads(subscription_id, peek=True) 的待评分清单是**逐订阅**的 ——
+    #   于是"欠 1 条但在本订阅里看不到"会永远清不了零, 阶段永远进不去。
+    #   这里把账号口径摊到订阅上, 并让 next.args 直接给出该去哪些订阅领/评。
+    _bysub = {int(k): _i(v) for k, v in (to_score_by_sub or {}).items() if _i(v) > 0}
+    _subs_hint = [s for s in sorted(_bysub, key=lambda s: -_bysub[s])[:10]] or None
 
     if to_score > 0:
         nxt = _base_next(
@@ -94,7 +100,8 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
             why=("手上有 %d 条已领取**未判定** —— 先交回这批判定 (评分免费, "
                  "一次调用最多 100 条 = 1 个 pipeline token); 判定清零后闸门才解开, "
                  "才能领下一批" % to_score),
-            n_items=to_score, note="verdict=relevant 才进交付列表")
+            n_items=to_score, note="verdict=relevant 才进交付列表",
+            to_score_by_sub=dict(_bysub) or None, subscription_ids=_subs_hint)
     elif claim > 0:
         nxt = _base_next(
             do="vibe_leads",
@@ -131,6 +138,7 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
             "round": {"claimed_now": claimed_now, "scored_now": scored_now,
                       "delivered_now": delivered_now},
             "todo": {"to_score": to_score, "to_score_web": to_score_web,
+                     "to_score_by_sub": _bysub,
                      "claimable_now": claim, "delivered_total": _i(delivered_total),
                      "limits": lim},
             "summary": summary,

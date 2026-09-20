@@ -105,6 +105,11 @@ def t_shape():
        "③c limits 四项分列 + gate_limit (0 是哪一项造成的看得清)", sorted(lim))
     ck(p["stage_index"] == 1 and p["stage_total"] == 2, "③d 阶段序号 1/2")
     ck("待评分" in p["summary"] and "可领" in p["summary"], "③e summary 是人读的完成程度")
+    q = sp.intake_progress(to_score=1, claimable_now=49, to_score_by_sub={375: 1, 400: 3})
+    ck(q["todo"]["to_score_by_sub"] == {375: 1, 400: 3},
+       "③i to_score 是账号口径 -> todo.to_score_by_sub 摊到订阅", q["todo"]["to_score_by_sub"])
+    ck(q["next"]["args"].get("subscription_ids") == [400, 375],
+       "③j next.args 直接给出该去哪些订阅 (按欠数降序)", q["next"]["args"])
     o = sp.outreach_progress(delivered_total=16, drafts_missing=13, drafts_written=3,
                              unmarked_n=15, next_delivered_id=3457)
     ck(o["stage"] == "outreach" and o["todo"]["drafts_missing"] == 13,
@@ -130,6 +135,11 @@ def t_server_wiring():
     ck("_prog = _intake_progress_fields(conn, key, scored_now=passed + rejected,"
        in SERVER, "④f 评分回执给出本轮交回条数 (scored_now = passed + rejected)")
     ck("_out.update(_prog)" in SERVER, "④g 评分回执真的挂上 progress")
+    ck('"to_score_by_sub": by_sub' in SERVER and "GROUP BY 1,2" in SERVER,
+       "④k 逐订阅摊开待评分 (一次 GROUP BY 同时给 agent/web 与 by_sub)")
+    # 实测踩过: by_sub 算出来了却没传进 builder -> 回执里 to_score_by_sub 恒为 {}
+    ck('to_score_by_sub=lim.get("to_score_by_sub")' in SERVER,
+       "④l by_sub 真的传进 intake builder (不是只算不用)")
     ck("out.update(_outreach_progress_fields(_conn, key," in SERVER,
        "④h 触达建议回执挂 outreach 进度")
     adv = SERVER.split("out.update(_outreach_progress_fields(")[1][:400]

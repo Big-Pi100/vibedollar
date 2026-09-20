@@ -1907,12 +1907,17 @@ def _claim_limits(conn, key: str, sub_ids=None) -> dict:
         pool_new = sum(int((_pool.get(i) or {}).get("new", 0) or 0) for i in ids)
         # 未判定 (闸门口径) = status='sent' 且按 claimed_by 分端 (与 pending_counts 同源)
         _rows = conn.execute(
-            "SELECT COALESCE(claimed_by,'agent'), COUNT(*) FROM lead_pool "
+            "SELECT sub_id, COALESCE(claimed_by,'agent'), COUNT(*) FROM lead_pool "
             "WHERE api_key=? AND status='sent' AND " + NONDELIVERABLE_FILTER +
-            " GROUP BY 1", (key,)).fetchall()
-        n_agent = sum(int(n or 0) for who, n in _rows
+            " GROUP BY 1,2", (key,)).fetchall()
+        n_agent = sum(int(n or 0) for _s, who, n in _rows
                       if str(who or "agent") != "web")
-        n_web = sum(int(n or 0) for who, n in _rows if str(who or "agent") == "web")
+        n_web = sum(int(n or 0) for _s, who, n in _rows if str(who or "agent") == "web")
+        # 逐订阅摊开 (to_score 是账号口径, 清单却是逐订阅的 —— 见 stage_progress 注释)
+        by_sub: dict = {}
+        for _s, who, n in _rows:
+            if str(who or "agent") != "web":
+                by_sub[int(_s or 0)] = by_sub.get(int(_s or 0), 0) + int(n or 0)
         gate = _lr.unjudged_gate(n_agent)
         price_mills = float(over_price(tier, cur) or 0.0)
         affordable = (int(round(wallet * 1000.0) // price_mills)
@@ -1926,6 +1931,7 @@ def _claim_limits(conn, key: str, sub_ids=None) -> dict:
             "affordable_over": affordable,
             "currency": cur, "wallet": wallet, "tier": tier,
             "to_score": n_agent, "to_score_web": n_web,
+            "to_score_by_sub": by_sub,
             "month_claimed": month_claimed, "today_claimed": today_claimed,
         })
     except Exception:  # noqa: BLE001 — 进度块失败绝不影响主流程
@@ -1973,6 +1979,7 @@ def _intake_progress_fields(conn, key: str, *, sub_ids=None, claimed_now: int = 
         return {"progress": _sp.intake_progress(
             claimed_now=claimed_now, scored_now=scored_now, delivered_now=delivered_now,
             to_score=lim["to_score"], to_score_web=lim["to_score_web"],
+            to_score_by_sub=lim.get("to_score_by_sub"),
             claimable_now=claim, limits=lim, **_outreach_counts(conn, key))}
     except Exception:  # noqa: BLE001 — 进度块失败绝不影响主流程
         return {}
