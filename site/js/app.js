@@ -3082,6 +3082,17 @@
     return '<span class="out-chip ' + (kind || '') + '"' +
       (title ? ' title="' + esc(title) + '"' : '') + '>' + esc(text) + '</span>';
   }
+  // 2026-09-2x (owner: "复制草稿按钮并不能成功复制草稿到剪贴板"):
+  //   点击处理器调用 outFind(id) —— 而这个函数**从来没定义过** → ReferenceError →
+  //   复制与"换一条"两个按钮都是静默失效 (没有 toast, 控制台才有报错)。
+  function outFind(id) {
+    var key = String(id == null ? '' : id);
+    var rows = state.deliveredHist || [];
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i] && rows[i].id) === key) return rows[i];
+    }
+    return null;
+  }
   function outDraftWhy(d) {
     var key = 'out.d.' + ((d && d.why_code) || '');
     var s = T(key);
@@ -3090,19 +3101,29 @@
   function outCopy(text) {
     var ok = function () { toast(T('out.copied')); };
     var bad = function () { toast(T('out.copyFail'), 'err'); };
+    var s = (text == null ? '' : String(text));
+    if (!s.trim()) { bad(); return; }   // 空草稿不该报"已复制"
+    // 老式兜底 (同步, 部分浏览器/非聚焦页面下 navigator.clipboard 会 reject)
+    var legacy = function () {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = s;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, s.length);
+        var okc = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (okc) { ok(); } else { bad(); }
+      } catch (e) { bad(); }
+    };
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(ok, bad);
+      navigator.clipboard.writeText(s).then(ok, legacy);
       return;
     }
-    try {
-      var ta = document.createElement('textarea');
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-      ok();
-    } catch (e) { bad(); }
+    legacy();
   }
   function outScheduleRender() {
     if (OUT_RENDER_T) return;

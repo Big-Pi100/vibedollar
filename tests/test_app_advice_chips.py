@@ -136,6 +136,15 @@ def t_agent_draft_visible():
     # 2026-09-2x (owner: "Tailored to this lead … 这句话多余"): 不再显示出处说明
     ck("out.draftOwn" not in TEXTS and "out.draftOwn" not in JS,
        "⑦a 逆测: 卡片不再显示[为你这条线索定制/agent 写的]这类出处说明")
+    # 2026-09-2x (owner: "复制草稿按钮并不能成功复制到剪贴板"): 点击处理器调用 outFind(id),
+    #   而这个函数**从未定义** -> ReferenceError -> 复制/换一条静默失效 (toast 都不出)。
+    ck("function outFind(" in JS and "outFind(id)" in JS,
+       "⑦d outFind 有定义且被点击处理器调用 (原 bug: 调了没定义 -> 静默失效)")
+    ck("if (!s.trim()) { bad(); return; }" in JS,
+       "⑦e 空草稿不报[已复制] (避免假成功)")
+    ck("navigator.clipboard.writeText(s).then(ok, legacy)" in JS
+       and "document.execCommand('copy')" in JS,
+       "⑦f clipboard 失败回退 execCommand (不是直接报错)")
     ck("out.skipShort" in TEXTS and "out.skipShort" in JS,
        "⑦b 判定[不该回]的条目有明确标签 (不是[暂无草稿])")
     ck("l.draft_skip" in JS and "_b0 ? outLine(_b0) : T('out.skipTip')" in JS,
