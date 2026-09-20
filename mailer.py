@@ -192,7 +192,7 @@ def send_mail(to: str, subject: str, body: str) -> bool:
     return _send_via_smtp(to, subject, body)
 
 
-def send_verification_code(email: str, code: str) -> bool:
+def send_verification_code(email: str, code: str, purpose: str = "register") -> bool:
     """发送 6 位注册验证码邮件。
 
     已配置 MAIL_PROXY_URL 时经国内发信代理发送; 否则直连 SMTP (原逻辑)。
@@ -209,11 +209,19 @@ def send_verification_code(email: str, code: str) -> bool:
         logger.warning("send_verification_code 收到空 email/code")
         return False
 
-    subject = "[vibedollar] 注册验证码"
+    # 2026-09-2x (owner: "注册验证码、key、提醒邮件是中文的, 应该是英文的"):
+    #   客户全部来自 Reddit (英文语境), 用户可见邮件统一改英文。
+    #   purpose: register(注册) | recover(找回 key) —— 同一真源, 只有首句不同。
+    _intro = ("Your vibedollar verification code is"
+              if str(purpose or "register") != "recover"
+              else "You asked to recover your vibedollar API key — your verification code is")
+    subject = ("[vibedollar] Your verification code"
+               if str(purpose or "register") != "recover"
+               else "[vibedollar] API key recovery code")
     body = (
-        f"你的 vibedollar 注册验证码是: {code}\n\n"
-        f"验证码 {VERIFICATION_CODE_TTL_MINUTES} 分钟内有效, 请尽快完成验证。\n"
-        f"如果这不是你的操作, 请忽略本邮件。\n"
+        f"{_intro}: {code}\n\n"
+        f"It is valid for {VERIFICATION_CODE_TTL_MINUTES} minutes — please finish verifying soon.\n"
+        f"If you did not request this, you can safely ignore this email.\n"
     )
     return send_mail(email, subject, body)
 
@@ -240,11 +248,11 @@ def send_api_key_email(email: str, api_key: str) -> bool:
 
     subject = "Your vibedollar API key"
     body = (
-        f"你的 vibedollar API key 是: {api_key}\n\n"
-        f"在 MCP 客户端中把该 key 配置到请求头, 即可调用 vibedollar 需求发现数据服务:\n"
+        f"Your vibedollar API key is: {api_key}\n\n"
+        f"Add it to your MCP client request headers to call the vibedollar demand-discovery service:\n"
         f"    Authorization: Bearer <api_key>\n\n"
-        f"访问 https://vibedollar.net/account.html 可查看余额与配额。\n"
-        f"如需帮助, 请联系 support@vibedollar.net。\n"
+        f"Open https://vibedollar.net/account.html to see your balance and quota.\n"
+        f"Need help? Contact support@vibedollar.net.\n"
     )
     return send_mail(email, subject, body)
 
@@ -270,16 +278,17 @@ def send_lead_notification(email: str, product: str, n: int) -> bool:
     if not email or not product:
         logger.warning("send_lead_notification 收到空 email/product")
         return False
-    subject = f"你的「{product[:30]}」有 {n} 个新客户正在等你"
+    subject = f"You have {n} new customers waiting in \"{product[:30]}\""
     body = (
-        f"「{product}」的客户正在 Reddit 上聊他们的问题——他们是真实的潜在客户，\n"
-        f"而且新鲜（越早触达，越可能成交）。\n\n"
-        f"让 agent 调用 vibe_leads 领取这批候选并评分：\n"
-        f"· 评分相关（relevant）→ 计入交付，可触达\n"
-        f"· 评分不相关 → 也会让推送越来越准\n"
-        f"评分通过才计费，没评上的不花钱。\n\n"
-        f"登录 https://vibedollar.net/account.html 或直接告诉你的 agent 即可。\n"
-        f"如需停止此类通知，回复本邮件即可。\n"
+        f"People who have the problem \"{product}\" solves are talking about it on Reddit now.\n"
+        f"They are real potential customers, and they are fresh — the sooner you reach out,\n"
+        f"the better your odds.\n\n"
+        f"Ask your agent to call vibe_leads to claim this batch and score it:\n"
+        f"- relevant -> counted as delivered, ready to reach out\n"
+        f"- not relevant -> still makes future batches more accurate\n"
+        f"Leads are billed once, on the first claim; scoring is free.\n\n"
+        f"Open https://vibedollar.net/account.html or just tell your agent.\n"
+        f"To stop these notifications, reply to this email.\n"
     )
     return send_mail(email, subject, body)
 
@@ -305,17 +314,17 @@ def send_lead_digest(email: str, items: list) -> bool:
     if len(items) == 1:
         return send_lead_notification(email, items[0][0], items[0][1])
     total = sum(n for _, n in items)
-    subject = f"你的 {len(items)} 个订阅共有 {total} 个新客户正在等你"
-    lines = "\n".join(f"· 「{p[:40]}」：{n} 个新客户" for p, n in items)
+    subject = f"You have {total} new customers waiting across {len(items)} subscriptions"
+    lines = "\n".join(f"- \"{p[:40]}\": {n} new customers" for p, n in items)
     body = (
-        f"你在 Reddit 上的目标客户正在聊他们的问题——他们是真实的潜在客户，\n"
-        f"而且新鲜（越早触达，越可能成交）。今天有 {len(items)} 个订阅攒到了新客户：\n\n"
+        f"Your target customers are talking about their problems on Reddit — real potential\n"
+        f"customers, and fresh ones. Today {len(items)} of your subscriptions picked up new leads:\n\n"
         f"{lines}\n\n"
-        f"让 agent 调用 vibe_leads 领取这些候选并评分：\n"
-        f"· 评分相关（relevant）→ 计入交付，可触达\n"
-        f"· 评分不相关 → 也会让推送越来越准\n"
-        f"评分通过才计费，没评上的不花钱。\n\n"
-        f"登录 https://vibedollar.net/account.html 或直接告诉你的 agent 即可。\n"
-        f"如需停止此类通知，回复本邮件即可。\n"
+        f"Ask your agent to call vibe_leads to claim these and score them:\n"
+        f"- relevant -> counted as delivered, ready to reach out\n"
+        f"- not relevant -> still makes future batches more accurate\n"
+        f"Leads are billed once, on the first claim; scoring is free.\n\n"
+        f"Open https://vibedollar.net/account.html or just tell your agent.\n"
+        f"To stop these notifications, reply to this email.\n"
     )
     return send_mail(email, subject, body)

@@ -1067,12 +1067,11 @@ def vibe_register(email: str,
         # 2026-08-21 修复: 验证码邮件发送缺失 (原只 print 日志, 用户收不到码)
         sent = False
         try:
-            from mailer import send_mail
-            sent = bool(send_mail(
-                email,
-                "[vibedollar] 你的验证码",
-                f"你的 vibedollar 注册验证码是: {code}\n\n"
-                f"请在 10 分钟内完成验证。如果这不是你操作的, 请忽略此邮件。"))
+            # 2026-09-2x (owner: 邮件应该是英文的): 原来这里**另写一份**中文模板,
+            #   与 mailer.send_verification_code 重复 —— 改 mailer 也修不到这里。
+            #   现统一走 mailer 单源 (英文; purpose=register)。
+            from mailer import send_verification_code
+            sent = bool(send_verification_code(email, code))
         except Exception as e:  # noqa: BLE001
             print(f"[register] 邮件发送失败 {email}: {e}")
             sent = False
@@ -1126,14 +1125,9 @@ def vibe_verify(email: str, code: str) -> dict:
         conn.commit()
         # 2026-08-21 修复: api_key 邮件发送缺失 (文档声明"key 同时邮件发送"但代码没发)
         try:
-            from mailer import send_mail
-            send_mail(
-                email,
-                "[vibedollar] 你的 API Key",
-                f"你的 vibedollar API Key 是:\n\n{api_key}\n\n"
-                f"配置方式: MCP 客户端请求头 Authorization: Bearer {api_key}\n"
-                f"（或网页自助: https://vibedollar.net/account.html）\n\n"
-                f"请妥善保存, 不要泄露给他人。")
+            # 2026-09-2x: 同上 —— 统一走 mailer 单源 (英文)
+            from mailer import send_api_key_email
+            send_api_key_email(email, api_key)
         except Exception as e:  # noqa: BLE001 — key 已在响应返回, 邮件失败不影响注册
             print(f"[verify] key 邮件发送失败 {email}: {e}")
         return {"ok": True, "api_key": api_key, "credit_usd": 0.0, "tier": "free",
@@ -1165,12 +1159,9 @@ def vibe_recover_key(email: str) -> dict:
         conn.commit()
         sent = False
         try:
-            from mailer import send_mail
-            sent = bool(send_mail(
-                email,
-                "[vibedollar] API Key 找回验证码",
-                f"你请求找回 vibedollar API Key。验证码: {code}\n\n"
-                f"请在 10 分钟内完成验证。如果这不是你操作的, 请忽略此邮件。"))
+            # 2026-09-2x: 统一走 mailer 单源 (英文; purpose=recover)
+            from mailer import send_verification_code
+            sent = bool(send_verification_code(email, code, "recover"))
         except Exception as e:  # noqa: BLE001
             print(f"[recover] 邮件发送失败 {email}: {e}")
         if not sent:
@@ -1214,13 +1205,9 @@ def vibe_recover_verify(email: str, code: str) -> dict:
         # 把 key 邮件发送到邮箱
         sent = False
         try:
-            from mailer import send_mail
-            sent = bool(send_mail(
-                email,
-                "[vibedollar] 你的 API Key",
-                f"你的 vibedollar API Key 是:\n\n{key_row[0]}\n\n"
-                f"配置方式: MCP 客户端请求头 Authorization: Bearer {key_row[0]}\n"
-                f"请妥善保存, 不要泄露给他人。"))
+            # 2026-09-2x: 统一走 mailer 单源 (英文)
+            from mailer import send_api_key_email
+            sent = bool(send_api_key_email(email, key_row[0]))
         except Exception as e:  # noqa: BLE001
             print(f"[recover] key 邮件发送失败 {email}: {e}")
         if not sent:
