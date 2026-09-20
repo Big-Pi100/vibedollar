@@ -100,6 +100,10 @@ def main():
         conn.close()
         return
 
+    # 2026-09-2x (owner 要求: agent 端配置默认语言, 以防语言漂移): 本生成器**只会英文**
+    #   (prompt 固定), 所以对目标语言不是 en 的订阅必须**跳过并点名** —— 否则就会像线上那样
+    #   造出同账号一个订阅英文、另一个中文的漂移。中文口径请让 agent 用 vibe_sd_update 写。
+    from vibedollar_v2.pipeline import product_match as _pm_lang
     env = _load_env()
     from pipeline.config import Config
     cfg = Config(deepseek_key=env.get("DEEPSEEK_API_KEY", ""),
@@ -113,6 +117,13 @@ def main():
             skip += 1
             print(f"  ⚠ sub={sid} 输入文本过短, 跳过: {txt[:50]}")
             continue
+        _lg = _pm_lang.resolve_lang(conn, sid)
+        if _lg["lang"] != "en":
+            skip += 1
+            print("  ⚠ sub=%s 目标语言 %s (来源 %s) 不是 en —— 本生成器只会英文, 跳过"
+                  " (防语言漂移; 该订阅请由 agent 用 vibe_sd_update 生成)"
+                  % (sid, _lg["lang"], _lg["lang_source"]))
+            continue
         sd = analyze_supply_demand(txt[:1500], cfg)
         if not sd:
             fail += 1
@@ -120,6 +131,8 @@ def main():
             continue
         conn.execute("UPDATE product_subs SET sd_json=? WHERE id=?",
                      (json.dumps(sd, ensure_ascii=False), sid))
+        # 记下这份口径的语言 (= 后续写入的目标语言), 让数据自描述
+        conn.execute("UPDATE product_subs SET lang='en' WHERE id=?", (sid,))
         if _clean(en) in BAD:
             conn.execute("UPDATE product_subs SET product_en='' WHERE id=?",
                          (sid,))

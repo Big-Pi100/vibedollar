@@ -430,6 +430,63 @@ SD_STEP = ("vibe_sd_update — 供需四段为空 (判定口径/评分上下文)
            "四段后回传; 不填也能出候选, 但评分会缺产品定位 (后台**不会**自行生成)")
 
 
+# ── 语言 (owner 2026-09-2x: "agent 端应该配置默认语言, 以防语言漂移") ──────────
+#   背景: 同一个账号里 sub 400 的供需四段是**中文** (我自己写的)、sub 375 是**英文**
+#   (回填生成器只会英文) → 两侧上下文语言不一致 = 漂移。根因不是"谁写错了", 而是
+#   **没有权威的目标语言**: agent 只能凭感觉选。
+#   口径 (三级回落, 订阅级优先): product_subs.lang → api_keys.lang → **自动判**
+#   (按 product_en/product 的中文占比)。服务端在 vibe_leads/vibe_sd_update 的响应里
+#   回带 lang + lang_source, agent 照着写就不会再漂。'' = 未配置 (= 自动)。
+LANG_CHOICES = ("", "en", "zh")
+LANG_LABELS = {"en": "English", "zh": "中文"}
+_CJK_RE = None
+
+
+def detect_lang(*texts) -> str:
+    """按中文字符占比判语言 (纯函数): 中文占非空白字符 > 8% → zh, 否则 en。
+
+    阈值取 25% 而不是"有没有中文": 短标题里混几个汉字很常见
+    ("AI dog walker app 抖音风格" = 4/18 ≈ 22% → 判 en), 而**真用中文写**的产品描述/
+    四段占比通常 >60% ("独立遛狗排班 + 客户记账工具" ≈ 93% → zh)。
+    """
+    total = cjk = 0
+    for t in texts:
+        for ch in str(t or ""):
+            if ch.isspace():
+                continue
+            total += 1
+            if "\u4e00" <= ch <= "\u9fff":
+                cjk += 1
+    if total <= 0:
+        return "en"          # 无文本 → 默认英文 (与生成器一致)
+    return "zh" if (cjk / float(total)) > 0.25 else "en"
+
+
+def resolve_lang(conn, sub_id: int) -> dict:
+    """该订阅的**有效语言** + 来源 (订阅级 → 账号级 → 自动判)。纯查询, 失败降级 auto。"""
+    out = {"lang": "en", "lang_source": "auto", "lang_note": ""}
+    try:
+        row = conn.execute(
+            "SELECT s.lang, a.lang, s.product_en, s.product FROM product_subs s "
+            "LEFT JOIN api_keys a ON a.api_key = s.api_key WHERE s.id=?", (sub_id,)).fetchone()
+    except Exception:  # noqa: BLE001 — 判语言失败不该影响主流程
+        return out
+    if not row:
+        return out
+    sub_lang, acc_lang, en, prod = (str(row[0] or ""), str(row[1] or ""),
+                                    row[2] or "", row[3] or "")
+    if sub_lang in ("en", "zh"):
+        out.update(lang=sub_lang, lang_source="sub")
+    elif acc_lang in ("en", "zh"):
+        out.update(lang=acc_lang, lang_source="account")
+    else:
+        out.update(lang=detect_lang(en, prod), lang_source="auto")
+    out["lang_note"] = ("目标语言 %s (来源: %s) —— 供需四段/判定草稿都用它, 别混"
+                        " (vibe_set_lang 可改账号默认)"
+                        % (LANG_LABELS.get(out["lang"], out["lang"]), out["lang_source"]))
+    return out
+
+
 def sd_missing_message() -> str:
     """供需四段缺失的提示 (供 vibe_leads / vibe_subscribe / app 共用)。"""
     return ("本订阅**尚无供需四段** (判定口径) — 它决定 agent 与你本人判定相关性时依据的"

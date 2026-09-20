@@ -410,6 +410,9 @@ def _init_db():
     # 结算币种 (usd|cny): 用户显式选择后写这里; 空 = 自动
     # (自动规则见 _settlement_currency: 单边有钱 → 该币种; 否则看订阅渠道; 兜底 usd)
     _migrate_add_column(conn, "api_keys", "billing_currency", "TEXT DEFAULT ''")
+    # 2026-09-2x (owner: "agent 端应该配置默认语言, 以防语言漂移"): 账号级语言默认值。
+    #   '' = 未配置 (= 按产品描述自动判, 见 product_match.resolve_lang)。
+    _migrate_add_column(conn, "api_keys", "lang", "TEXT DEFAULT ''")
     conn.execute("""CREATE TABLE IF NOT EXISTS verification_codes (
         email TEXT PRIMARY KEY, code TEXT, created_at TEXT, verified INTEGER DEFAULT 0,
         attempts INTEGER DEFAULT 0, locked_until TEXT)""")
@@ -455,6 +458,8 @@ def _init_db():
         UNIQUE(api_key, product))""")
     # 2026-08-20 Review P0: product_id/product_en 幂等迁移 (老库补列)
     _migrate_add_column(conn, "product_subs", "sd_json", "TEXT DEFAULT ''")
+    # 2026-09-2x: 订阅级语言 (优先于账号级; '' = 跟随账号/自动判)。
+    _migrate_add_column(conn, "product_subs", "lang", "TEXT DEFAULT ''")
     _migrate_add_column(conn, "product_subs", "product_id", "INTEGER DEFAULT 0")
     _migrate_add_column(conn, "product_subs", "product_en", "TEXT DEFAULT ''")
     # 2026-08-22 用户定调: 竞品词开关 (默认开启; 关闭后领取/匹配跳过竞品对比帖)
@@ -1414,6 +1419,63 @@ def vibe_set_notify(
         conn.close()
 
 
+@mcp.tool()
+def vibe_set_lang(
+    lang: str,
+    subscription_id: int = 0,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """配置**默认语言** (owner 2026-09-2x: "agent 端应该配置默认语言, 以防语言漂移")。
+
+    lang: 'en' | 'zh' | '' —— '' = 不配置 (= 按产品描述自动判)。
+    subscription_id: 0 = **账号默认** (所有未单独设置的订阅都跟它);
+                     >0 = 只覆盖该订阅 (**优先于**账号默认)。
+
+    为什么需要: 供需四段 (sd_json) 与判定草稿都由**你的 LLM** 生成, 而服务端此前不发话
+    该用哪种语言 → 同一个账号里会出现"一个订阅中文、另一个英文" (线上实测: sub 400 中文 /
+    sub 375 英文), 评分上下文语言不一致本身即漂移。配置后 `vibe_leads` / `vibe_sd_update`
+    的响应会回带 `lang` + `lang_source`, 照着写即可。
+
+    三级回落 (订阅级优先): product_subs.lang → api_keys.lang → 自动判 (按 product_en/product 的中文占比)。
+    """
+    key = _require_auth(headers)
+    _l = str(lang or "").strip().lower()
+    from vibedollar_v2.pipeline import product_match as _pm
+    if _l not in _pm.LANG_CHOICES:
+        return _err("lang 只能是 'en' / 'zh' / '' (空 = 自动判)",
+                    "pass lang='en', 'zh' or '' (auto)")
+    sid = int(subscription_id or 0)
+    conn = _init_db()
+    try:
+        if sid > 0:
+            row = conn.execute("SELECT id FROM product_subs WHERE id=? AND api_key=?",
+                               (sid, key)).fetchone()
+            if not row:
+                return _err("订阅不存在或不属于你", "check the subscription_id")
+            conn.execute("UPDATE product_subs SET lang=? WHERE id=?", (_l, sid))
+            conn.commit()
+            _eff = _pm.resolve_lang(conn, sid)
+            return {"ok": True, "scope": "subscription:%d" % sid, "lang_set": _l,
+                    "lang": _eff["lang"], "lang_source": _eff["lang_source"],
+                    "message": ("订阅 %d 的语言已设为 %s" % (sid, _pm.LANG_LABELS.get(_l, "自动判"))
+                                if _l else "订阅 %d 的语言已清除 (跟随账号/自动判)" % sid),
+                    "lang_note": _eff["lang_note"]}
+        conn.execute("UPDATE api_keys SET lang=? WHERE api_key=?", (_l, key))
+        conn.commit()
+        _ar = conn.execute("SELECT product_en, product FROM product_subs WHERE api_key=? "
+                           "ORDER BY id DESC LIMIT 1", (key,)).fetchone() or ("", "")
+        _auto = _pm.detect_lang(_ar[0], _ar[1])
+        return {"ok": True, "scope": "account", "lang_set": _l,
+                "lang": _l or _auto, "lang_source": ("account" if _l else "auto"),
+                "message": ("账号默认语言已设为 %s (未单独设置的订阅都跟它)"
+                            % _pm.LANG_LABELS.get(_l)) if _l else
+                           "账号默认语言已清除 (改为按产品描述自动判)",
+                "lang_note": "目标语言 %s —— 供需四段/判定草稿都用它"
+                              % _pm.LANG_LABELS.get(_l or _auto, _l or _auto)}
+    finally:
+        conn.close()
+
+
 # ── 指标采集 (v2 新增) ─────────────────────────────
 @mcp.tool()
 def vibe_mark_leads(
@@ -1771,6 +1833,20 @@ def pending_counts(conn, sub_id: int, key: str) -> dict:
             "pending_count_agent": n_agent, "pending_count_web": n_web}
 
 
+def _lang_fields(conn, sub_id: int) -> dict:
+    """目标语言 (订阅级 -> 账号级 -> 自动判) —— 挂在 agent 会读的响应里。
+
+    2026-09-2x (owner: "agent 端应该配置默认语言, 以防语言漂移"): 之前 agent 写供需四段/
+    判定草稿时**没有权威语言**, 只能凭感觉 -> 同账号里 400 中文、375 英文 (实测)。
+    现在服务端每次都回带 lang + lang_source, agent 照着写即可; vibe_set_lang 可改。
+    """
+    try:
+        from vibedollar_v2.pipeline import product_match as _pm
+        return _pm.resolve_lang(conn, sub_id)
+    except Exception:  # noqa: BLE001 — 判语言失败不该影响主流程
+        return {}
+
+
 def _sd_gap_fields(conn, sub_id: int) -> dict:
     """供需四段 (判定口径) 缺失时给 agent 的提示字段 —— 与 setup_state **同一真源**。
 
@@ -1911,6 +1987,7 @@ def vibe_leads(
                     # 客户端不必为"看清单"和"看额度"走两条不同的解析路径。
                     **_pk_gf,
                     "state_legend": _pm_pk.STATE_LEGEND,
+                    **_lang_fields(conn, subscription_id),
                     "message": ("只读清单 (未计费): 可领取 %d 条 (pool_stats.new) / "
                                 "已领取未判定 %d 条 (本次返回 %d 条)"
                                 % (_pool.get("new", 0), _pcr["pending_count"],
@@ -2417,6 +2494,8 @@ def vibe_leads(
                 "skipped_no_body": n_skip_nobody,
                 # 2026-09-2x: 判定口径缺失提示 (只在缺失时出现; 见 _sd_gap_fields)
                 **_sd_gap_fields(conn, subscription_id),
+                # 目标语言 (防漂移): agent 写供需/草稿都照它
+                **_lang_fields(conn, subscription_id),
                 "billing": {
                     "claimed_batch": len(posts_out),
                     "billable_items": n_bill,
@@ -4088,6 +4167,23 @@ def vibe_sd_update(
         if truncated:
             resp["truncated"] = truncated
             resp["message"] += f" (字段超 800 字上限被截: {', '.join(truncated)})"
+        # 2026-09-2x (owner: "agent 端应该配置默认语言, 以防语言漂移"): 提交的四段语言必须与
+        #   本订阅的目标语言一致 —— 不一致就**明说**(不静默接受), 否则同一个账号里会中文英文混着。
+        from vibedollar_v2.pipeline import product_match as _pm_lang
+        _lg = _pm_lang.resolve_lang(conn, subscription_id)
+        _got = _pm_lang.detect_lang(nxt.get("supply_side"), nxt.get("demand_side"),
+                                    nxt.get("core_friction"), nxt.get("demand_pain"))
+        resp["lang"] = _lg["lang"]
+        resp["lang_source"] = _lg["lang_source"]
+        if _got != _lg["lang"]:
+            resp["lang_mismatch"] = True
+            resp["lang_note"] = ("⚠️ 提交的四段是 %s, 而本订阅的目标语言是 %s (%s) —— "
+                                 "请用目标语言重写 (vibe_set_lang 可改默认)"
+                                 % (_pm_lang.LANG_LABELS.get(_got, _got),
+                                    _pm_lang.LANG_LABELS.get(_lg["lang"], _lg["lang"]),
+                                    _lg["lang_source"]))
+        else:
+            resp["lang_note"] = _lg["lang_note"]
         return resp
     finally:
         conn.close()

@@ -2493,6 +2493,35 @@ try:
                          "或让 agent 调 vibe_sd_update (后台不会自动生成)"
                          % (_sd["active_missing"], _sd["active"]))
         _sd["note"] = "分布: " + ", ".join(_sd["top"])
+    # 语言漂移 (owner 2026-09-2x: "agent 端应该配置默认语言, 以防语言漂移"):
+    #   逐条比"四段实际语言 vs 目标语言 (订阅级 -> 账号级 -> 自动判)"。
+    #   实测踩到: 同账号里 sub 400 中文 / sub 375 英文 —— 评分上下文语言不一致本身即漂移。
+    #   189 行秒级; 判据与写入侧 (vibe_sd_update 的 lang_mismatch) **同一函数**, 不会两套口径。
+    try:
+        from vibedollar_v2.pipeline import product_match as _pm_l
+        _drift = []
+        for _r in _sc.execute("SELECT id, left(api_key,18), coalesce(sd_json,'') "
+                              "FROM product_subs WHERE length(coalesce(sd_json,''))>0").fetchall():
+            try:
+                _dd = json.loads(_r[2])
+            except Exception:  # noqa: BLE001
+                _dd = {}
+            _got = _pm_l.detect_lang(_dd.get("supply_side"), _dd.get("demand_side"),
+                                     _dd.get("core_friction"), _dd.get("demand_pain"))
+            _eff = _pm_l.resolve_lang(_sc, _r[0])
+            if _got != _eff["lang"]:
+                _drift.append("sub %s(%s) 实际 %s / 目标 %s(%s)"
+                              % (_r[0], _r[1], _got, _eff["lang"], _eff["lang_source"]))
+        _sd["lang_drift"] = len(_drift)
+        _sd["lang_drift_sample"] = _drift[:3]
+        if _drift:
+            _sd["status"] = "🟡"
+            _sd["alert"] = ((_sd.get("alert") + " ; ") if _sd.get("alert") else "") + (
+                "%d 个订阅的供需四段语言 != 目标语言 (防漂移): %s —— 用目标语言重写"
+                " (vibe_sd_update / backfill_sd_json --mode active --ids ...)"
+                % (len(_drift), "; ".join(_drift[:2])))
+    except Exception as _de:  # noqa: BLE001
+        _sd["lang_err"] = str(_de)[:60]
     _sc.close()
 except Exception as _sde:  # noqa: BLE001
     _sd["err"] = str(_sde)[:80]
