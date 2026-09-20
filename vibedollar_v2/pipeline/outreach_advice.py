@@ -96,8 +96,29 @@ def l3_check(text: str) -> dict:
          "note": "不承诺代为审阅/制作/赠送"},
     ]
     bad = [c for c in checks if not c["ok"]]
+    # 2026-09-2x (严格盲测 agent 实测): 失败只给 failed:["no_pitch"] —— 看不到**哪个词**
+    #   踩了线, 只能盲改。这里给每个失败项补命中片段 (offending snippet)。
+    def _hit(c: dict) -> str:
+        k = c.get("k")
+        if k == "no_pitch":
+            return next((p for p in _PITCH if p in low), "")
+        if k == "no_clickbait":
+            return next((p for p in _CLICKBAIT if p in low), "")
+        if k == "no_link":
+            m = _LINK_RE.search(t)
+            return (m.group(0) if m else "")
+        if k == "no_service_offers":
+            m = _SERVICE_OFFER_RE.search(t)
+            return (m.group(0) if m else "")
+        return ""
+    for c in bad:
+        h = _hit(c)
+        if h:
+            c["hit"] = h
     return {"pass": not bad, "checks": checks, "warn_n": len(bad),
-            "failed": [c["k"] for c in bad]}
+            "failed": [c["k"] for c in bad],
+            "failed_detail": [{"k": c["k"], "hit": c.get("hit", ""), "note": c.get("note", "")}
+                              for c in bad]}
 
 
 # ── 草稿模板 (零 LLM: 2 形态 × 6 变体; 全部预先通过 L3 自检) ─────────────────

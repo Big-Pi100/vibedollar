@@ -332,6 +332,8 @@ def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
              "outreach_checked_at": (str(r[8]) if r[8] else None),
              "outreach_posted_at": (str(r[9]) if r[9] else None),
              # 2026-09-2x (owner: 结果回填/价值证据要给 agent 与客户看)
+             # 2026-09-2x (严格盲测): 行里只有 id, 而别的回执都叫 delivered_id —— 补别名
+             "delivered_id": r[0],
              "outreach_replies_n": int(r[10] or 0),
              "outreach_score": (int(r[11]) if r[11] is not None else None),
              "outreach_removal_reason": r[12] or None,

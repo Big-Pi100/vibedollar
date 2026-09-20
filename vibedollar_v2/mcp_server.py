@@ -2950,6 +2950,11 @@ def vibe_leads(
                     "其余 score=null 表示未预评分。请统一用 vibe_submit_score 回传你的评分"),
                 "prescored_items": _n_prescored,
                 "skipped_no_body": n_skip_nobody,
+                # 2026-09-2x (严格盲测): limit 超档位会被夹到 max_results, 原来只体现在
+                #   count 上 —— 现在显式回显, 免得 agent 以为"库里没货"。
+                "requested_limit": int(limit or 0),
+                "limit_applied": fetch_n,
+                "limit_clamped": bool(int(limit or 0) > cap),
                 # 2026-09-2x: 判定口径缺失提示 (只在缺失时出现; 见 _sd_gap_fields)
                 **_sd_gap_fields(conn, subscription_id),
                 # 目标语言 (防漂移): agent 写供需/草稿都照它
