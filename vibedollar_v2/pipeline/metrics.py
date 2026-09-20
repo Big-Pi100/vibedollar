@@ -227,13 +227,15 @@ def resolve_delivered_id(api_key: str, any_id: int) -> int:
         if r:
             return int(r[0])
         lr = conn.execute(
-            "SELECT COALESCE(url_hash, '') FROM lead_pool WHERE api_key=? AND id=?",
-            (api_key, int(any_id or 0))).fetchone()
+            "SELECT COALESCE(url_hash, ''), COALESCE(sub_id, 0) FROM lead_pool "
+            "WHERE api_key=? AND id=?", (api_key, int(any_id or 0))).fetchone()
         if not lr or not lr[0]:
             return 0
+        # 2026-09-2x (订阅级隔离): 交付行按**候选所属订阅**找 —— 否则同账号另一个订阅
+        #   的交付行会被错认 (delivered_id 串号)。
         d = conn.execute(
-            "SELECT id FROM delivered_log WHERE api_key=? AND url_hash=? "
-            "ORDER BY id DESC LIMIT 1", (api_key, lr[0])).fetchone()
+            "SELECT id FROM delivered_log WHERE api_key=? AND sub_id=? AND url_hash=? "
+            "ORDER BY id DESC LIMIT 1", (api_key, int(lr[1] or 0), lr[0])).fetchone()
         return int(d[0]) if d else 0
     finally:
         conn.close()

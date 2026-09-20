@@ -541,6 +541,30 @@ def _init_db():
     #   (dl.sub_id=lp.sub_id 关联) 直接 UndefinedColumn 崩。schema 必须可复现:
     #   补上迁移 (幂等; 生产已有该列 → 纯 no-op)。
     _migrate_add_column(conn, "delivered_log", "sub_id", "INTEGER DEFAULT 0")
+    # 2026-09-2x (owner: 订阅级隔离是设计 → 交付行也必须**按订阅**唯一):
+    #   原 uq_delivered_log(api_key, url) 是**账号级** —— 同一账号第二个订阅判 relevant 时
+    #   INSERT OR IGNORE 被**静默吞掉**, 随后回查又按 (api_key,url) 拿到**别的订阅**的行 →
+    #   delivered_id 串订阅 (标结果/写草稿/详情都落到别的订阅), 而客户为第二次领取已付费。
+    #   实测: 8 个账号共 630 条缺失 (627 属营销账号 —— 它们按设计不写 delivered_log; 1 条属
+    #   真实账号)。现把唯一键改成 (api_key, sub_id, url_hash), 并删掉旧的账号级唯一索引。
+    try:
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_delivered_log_sub "
+                     "ON delivered_log(api_key, sub_id, url_hash)")
+    except Exception:  # noqa: BLE001 — 建不出新键不该拖垮启动
+        try:
+            conn.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+    for _drop in ("DROP INDEX IF EXISTS uq_delivered_log",
+                  "ALTER TABLE delivered_log DROP CONSTRAINT IF EXISTS uq_delivered_log"):
+        try:
+            conn.execute(_drop)
+            break
+        except Exception:  # noqa: BLE001
+            try:
+                conn.rollback()
+            except Exception:  # noqa: BLE001
+                pass
     # 2026-09-17 (P0-1, owner 已定/已批): 正文快照来自**评论**时记下 comment_id ——
     #   供 P0-2 的评论交付保护用 (帖有 delivered_log 反连接, 评论此前没有)。
     _migrate_add_column(conn, "delivered_log", "comment_id", "TEXT DEFAULT ''")
@@ -3324,11 +3348,15 @@ def vibe_submit_score(
                         if _snap:
                             conn.execute(
                                 "UPDATE delivered_log SET body=?, post_id=?, comment_id=? "
-                                "WHERE api_key=? AND url=? AND COALESCE(body,'')=''",
-                                (_snap, _pid, _cid, key, lead[1]))
+                                "WHERE api_key=? AND sub_id=? AND url=? "
+                                "AND COALESCE(body,'')=''",
+                                (_snap, _pid, _cid, key, lead[0], lead[1]))
+                        # 2026-09-2x: 按**订阅**回查 (原来只按账号+url —— 同账号第二个订阅
+                        #   会拿到别的订阅那一行, delivered_id 串号)
                         _r = conn.execute(
-                            "SELECT id FROM delivered_log WHERE api_key=? AND url=?",
-                            (key, lead[1])).fetchone()
+                            "SELECT id FROM delivered_log WHERE api_key=? AND sub_id=? "
+                            "AND url_hash=?",
+                            (key, lead[0], _url_hash(lead[1]))).fetchone()
                         _dl_id = _r[0] if _r else None
                         # 2026-09-15: 结果标记**并入**评分调用。
                         #   背景: 评分是强制的(不解锁下一批), 而结果标记要另打一次
@@ -3370,9 +3398,11 @@ def vibe_submit_score(
                     # delivered_log 行删除 (否则交付数/月额度统计虚高; quota_used
                     # 是数 delivered_log 的, 删了自动回正)
                     if _is_override and not _is_mkt:
+                        # 2026-09-2x: 只撤回**本订阅**的交付行 (原先按账号+url 删 ——
+                        #   同账号另一个订阅的交付会被误删)
                         conn.execute(
-                            "DELETE FROM delivered_log WHERE api_key=? AND url=?",
-                            (key, lead[1]))
+                            "DELETE FROM delivered_log WHERE api_key=? AND sub_id=? AND url=?",
+                            (key, lead[0], lead[1]))
                     items.append({"id": lid, "verdict": "irrelevant",
                                   "delivered_id": None})
                     rejected += 1
