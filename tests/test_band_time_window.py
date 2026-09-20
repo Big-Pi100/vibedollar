@@ -83,10 +83,10 @@ check("S2 ★DEGRADE_LADDER 只剩定义、**不再被任何代码调用** (降�
 check("S2b 降页阶梯的失败分支文案已消失 (不再有『降页重试』)",
       "降页重试 (limit" not in _SC and "降页成功 → 本轮后续沿用" not in _SC)
 
-check("S3 窗状态初始化: win_end=0 / CATALOG_WINDOW_SECONDS 默认 180 天 / _WIN_MIN=3600 / _fails=0",
+check("S3 窗状态初始化: win_end=0 / CATALOG_WINDOW_SECONDS 默认 7 天 / _WIN_MIN=3600 / _fails=0",
       "win_end = 0" in _SC and "_WIN_MIN = 3600" in _SC and "_fails = 0" in _SC
-      and '"CATALOG_WINDOW_SECONDS", 15552000' in _SC,
-      "缺初始化之一")
+      and '"CATALOG_WINDOW_SECONDS", 604800' in _SC,
+      "缺初始化之一 (2026-09-2x C6 实测: 宽窗 422 Timeout → 默认 180d 收成 7d)")
 check("S4 ★窗口**二分**收窄 (跨度折半但不低于 _WIN_MIN)",
       "max(_WIN_MIN, _span // 2)" in _SC and "_span > _WIN_MIN" in _SC)
 check("S5 ★游标跨过窗前上界 → 复位为无界 (win_end=0) 并打印",
@@ -122,7 +122,7 @@ check("S9d ★修好的不是地板本身而是**判据**: 旧的裸分支不得
 print("== D. 动态: 真跑 scan() (stub _get / time.sleep) ==")
 
 _AFTER0 = 1512381950        # 10k-50k 卡死带游标 (2017-12-04)
-_WIN0_DEFAULT = 15552000    # 代码里的 180 天默认
+_WIN0_DEFAULT = 604800      # 代码里的默认窗 (7 天; 2026-09-2x C6 实测收窄)
 
 
 class _FakeTime:
@@ -202,17 +202,17 @@ def _before_of(url):
     return _num(url, "before")
 
 
-# D1: 第 1 次失败 → 加 180 天窗; 之后成功且游标仍在窗内 → before= 保持
+# D1: 第 1 次失败 → 加默认窗 (7 天); 之后成功且游标仍在窗内 → before= 保持
 _D1_SEEK, _D1_LOG, _ = _run(lambda i, u: i == 0, max_pages=3, step=10)
 # 1 次失败 + max_pages 次成功分页 —— 失败**不推进** page, 所以总请求 = 1 + max_pages
 _d1_ok = (len(_D1_SEEK) == 4
           and "before=" not in _D1_SEEK[0]
           and "before=%d" % (_AFTER0 + _WIN0_DEFAULT) in _D1_SEEK[1]
           and "before=" in _D1_SEEK[2])
-check("D1 ★首次失败后 URL 出现 before= (180 天窗), 且窗外仍是 before= (请求数 %d)"
+check("D1 ★首次失败后 URL 出现 before= (默认 7 天窗), 且窗外仍是 before= (请求数 %d)"
       % len(_D1_SEEK), _d1_ok, str([_before_of(u) for u in _D1_SEEK]))
-check("D1b 日志能看出**加了多大的窗** (『加时间窗 180 天』)",
-      "加时间窗 180 天" in _D1_LOG)
+check("D1b 日志能看出**加了多大的窗** (『加时间窗 7 天』)",
+      "加时间窗 7 天" in _D1_LOG)
 
 # D2: 窗 = 1 天, 成功页的最后一行恰好跨过窗上界 → 复位为无界 → 下一请求 before= 消失
 _D2_SEEK, _D2_LOG, _ = _run(lambda i, u: i == 0, win0=86400, max_pages=3, step=28800)
@@ -236,7 +236,7 @@ check("D3b 收窄过程可见 (『时间窗收窄到』) 且收不动时明说 (
 check("D3c 窗**不会**窄过 _WIN_MIN (3600s) —— 重试前 sleep(2) 而非死循环",
       all(s >= 3600 for s in _d3_spans) and _D3_FT.slept.count(2) >= 1)
 
-# D4: 默认 180 天窗 + 一直失败 → 走 _fails > 8 兜底, 也停 (不无限循环)
+# D4: 默认窗 (7 天) + 一直失败 → 走 _fails > 8 兜底, 也停 (不无限循环)
 _D4_SEEK, _D4_LOG, _ = _run(lambda i, u: True, max_pages=100)
 check("D4 ★默认窗下一直失败 → _fails > 8 兜底停 (请求 %d 次, 远小于 max_pages=100)"
       % len(_D4_SEEK),
@@ -248,7 +248,7 @@ check("D4 ★默认窗下一直失败 → _fails > 8 兜底停 (请求 %d 次, �
 print("== D. 2026-09-19: 游标=0/低于地板 → 零 before (修 10k-50k 永远零页) ==")
 
 _WIN_FLOOR = 1104537600     # 与 sub_catalog.py 的 _WIN_FLOOR 默认值一致
-_WIN0 = 15552000
+_WIN0 = 604800
 
 
 def _run_floor(floor):
@@ -290,9 +290,9 @@ check("D7 ★游标 %d (0 < 游标 < 地板) + 一直失败 → 零 before (不�
       len(_D7_SEEK) >= 1 and all("before=" not in u for u in _D7_SEEK),
       str(_D7_SEEK))
 
-# D8: 游标 = 地板 (边界, 从此**允许**加窗) + 首次失败 → before == 地板 + 180 天 (合法日期)
+# D8: 游标 = 地板 (边界, 从此**允许**加窗) + 首次失败 → before == 地板 + 默认窗 (合法日期)
 _D8_SEEK, _D8_LOG, _ = _run(lambda i, u: i == 0, after0=_WIN_FLOOR, max_pages=2)
-check("D8 ★游标=地板 (边界) → 首次失败即加窗, before=%d (= 地板 + 180 天, 合法日期, 非 1970)"
+check("D8 ★游标=地板 (边界) → 首次失败即加窗, before=%d (= 地板 + 默认窗, 合法日期, 非 1970)"
       % (_WIN_FLOOR + _WIN0),
       len(_D8_SEEK) >= 2 and "before=" not in _D8_SEEK[0]
       and _before_of(_D8_SEEK[1]) == _WIN_FLOOR + _WIN0,
@@ -302,7 +302,7 @@ check("D8 ★游标=地板 (边界) → 首次失败即加窗, before=%d (= 地�
 _ALL_BEFORES = [_before_of(u) for s in (_D1_SEEK, _D2_SEEK, _D3_SEEK, _D4_SEEK,
                                         _D5_SEEK, _D6_SEEK, _D7_SEEK, _D8_SEEK)
                 for u in s if _before_of(u)]
-check("D9 ★不变量: 所有出现过的 before (%d 个) 都 >= 地板+180 天 (%d), 最小值=%s"
+check("D9 ★不变量: 所有出现过的 before (%d 个) 都 >= 地板+默认窗 (%d), 最小值=%s"
       % (len(_ALL_BEFORES), _WIN_FLOOR + _WIN0,
          min(_ALL_BEFORES) if _ALL_BEFORES else "-"),
       bool(_ALL_BEFORES) and min(_ALL_BEFORES) >= _WIN_FLOOR + _WIN0,

@@ -12,7 +12,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/mcp_server.py",
    "repo": "vibedollar_v2/mcp_server.py",
-   "md5": "cae9abbbff45315dfacfbdc8f18277aa",
+   "md5": "9cc1e37547ba9680521efcc787de2535",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -36,7 +36,7 @@
   {
    "live": "/opt/vibedollar/scripts/sub_catalog.py",
    "repo": "scripts/sub_catalog.py",
-   "md5": "9d22a88ce6bb9fe269105cb31e54e9da",
+   "md5": "a833b422ec9f78f0a66e9c5213885db5",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -813,6 +813,7 @@
    "vibedollar_v2/pipeline/providers/prowlo_provider.py",
    "vibedollar_v2/pipeline/run_log.py",
    "vibedollar_v2/pipeline/score_batch.py",
+   "vibedollar_v2/pipeline/stage_progress.py",
    "vibedollar_v2/pipeline/sub_discovery.py",
    "vibedollar_v2/pipeline/sub_pull.py",
    "vibedollar_v2/pipeline/sub_rules.py",

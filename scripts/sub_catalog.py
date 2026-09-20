@@ -272,7 +272,7 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
 
     2026-09-19 (P4-3 — **修 "10k-50k 永远零页"**): 时间窗下界有**地板** _WIN_FLOOR
     (CATALOG_CURSOR_FLOOR, 默认 1104537600 = 2005-01-01, Reddit 建站前)。
-    旧逻辑对游标 =0 的带算窗 = 0 + _WIN0 = 15552000 → 生效日 1970-01-01 → 上游
+    旧逻辑对游标 =0 的带算窗 = 0 + _WIN0 (当时默认 15552000 = 180 天) → 生效日 1970-01-01 → 上游
     **HTTP 400 "'before' must be a valid date"** (实测 log 原文:
     `before=15552000 ... HTTP Error 400 ... body={"data":null,"error":"'before' must
     be a valid date (epoch, ISO, or relative)"}`) → 二分到 0.7 天 → 退避耗尽 → 每遍
@@ -282,7 +282,8 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
     恒有 before >= _WIN_FLOOR + _WIN0, 绝不再出现 1970 窗。
 
     做法 (本函数): 失败 → ① 无窗**且游标 >= 地板**: 加 _WIN0 天窗
-    (CATALOG_WINDOW_SECONDS, 默认 180 天);
+    (CATALOG_WINDOW_SECONDS, **默认 7 天** —— 2026-09-2x C6 实测: 宽窗 (180 天) 上游
+    稳定 422 Timeout, 7 天窗 200 + 25 行; 原默认 180 天已按实测收窄);
     ② 有窗且跨度 > _WIN_MIN(1h): 窗跨度**折半收窄** (win_end = after + max(_WIN_MIN, span//2));
     ③ 已到 1h 仍失败: 打印"时间窗已收到最小 仍失败 — 停"并 break (退避只做最终兜底)。
     每次重试前 sleep 2s 并重发; 连续失败 > 8 次也 break (兜底, 防病态空转)。
@@ -305,7 +306,7 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
             after = 0
     # 2026-09-18 (P4-2): 时间窗自适应状态。
     #   win_end == 0 → **无上界快路径** (上游不卡时完全不发 before — 与旧行为逐字节一致);
-    #   _WIN0 = 首次加窗的宽度 (默认 180 天, 可 CATALOG_WINDOW_SECONDS 覆盖);
+    #   _WIN0 = 首次加窗的宽度 (默认 7 天 = 604800, 可 CATALOG_WINDOW_SECONDS 覆盖;
     #   _WIN_MIN = 窗的最小跨度 (1h — 再窄就不是"搜索距离"问题了, 该停);
     #   _fails = 连续失败计数 (任一页成功推进即清零)。
     win_end = 0
@@ -319,7 +320,7 @@ def scan(min_subs: int, max_subs: int, dry: bool = False,
     #   上游对 after/before 都要求**合法日期** (生产机实测, 真实 UA):
     #     after=0                                   → HTTP 400 "'after' must be a valid date"
     #     before=15552000                           → HTTP 400 "'before' must be a valid date"
-    #   旧逻辑游标 =0 时 win_end = 0 + _WIN0 = 15552000 (1970-01-01 附近) → 400 →
+    #   旧逻辑游标 =0 时 win_end = 0 + _WIN0 = 15552000 (当时默认 180 天, 1970-01-01 附近) → 400 →
     #   退避耗尽 → **每遍零页** (log: "续跑游标 0" / zero_pages_rc0), 该带永不动。
     #   Reddit 建站 2005-06-23 (epoch 1119484800) 之前**不存在任何 sub** → 游标
     #   <= 地板 (含 0/负数) 等价于"从头开始": 这种情形**不发 before、也不发 after**

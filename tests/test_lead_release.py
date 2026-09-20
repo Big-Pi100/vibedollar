@@ -287,8 +287,11 @@ def t8_static_wiring() -> None:
     check("T8.7 超限响应带结构化 code/error/hint",
           '"code": _gate["code"] or "unjudged_limit"' in src and
           '"hint": (' in src)
+    # 2026-09-2x: 判据从字面 "**_gf}" 改成**意图** —— 直展 _gf 的分支 >=3,
+    # 且"没货/缺配置"分支仍展开共享的 _pend_keys (它内含 _gf)。
+    # (本次在那里追加了 progress 键, 字面断言会误报; 意图没变。)
     check("T8.8 所有分支都展开未判定字段 (_gf/_pend_keys)",
-          src.count("**_gf") >= 3 and "**_gf}" in src)
+          src.count("**_gf") >= 3 and "**_pend_keys," in src)
     sched = (ROOT / "vibedollar_v2" / "v3_scheduler.py").read_text(encoding="utf-8")
     check("T8.9 调度器有 10min 兜底释放",
           "release_stale_standalone(" in sched and "RELEASE_INTERVAL = 600" in sched)

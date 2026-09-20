@@ -1868,6 +1868,133 @@ def _sd_gap_fields(conn, sub_id: int) -> dict:
     return {}
 
 
+def _claim_limits(conn, key: str, sub_ids=None) -> dict:
+    """可领四要素 + 额度/闸门回显 —— 与 vibe_leads / billing.plan_claim 同源。
+
+    2026-09-2x (owner: "回执里驱动下一步的字段, 要包含现阶段的完成程度"):
+      "还能领多少"从来不是单一原因, 而是四项取最小 —— 池里可立即领的 (new) /
+      今日上限剩余 / 月额度剩余(+钱包买得起的超额) / 未判定闸门剩余。
+      只回一个数, agent 会把"闸门满"误读成"没货" (C-3 文案误导的先例)。
+    """
+    out: dict = {"pool_available": 0, "daily_left": 0, "quota_left": 0,
+                 "gate_left": 0, "gate_limit": 0, "affordable_over": 0,
+                 "currency": "usd", "wallet": 0.0, "tier": "free",
+                 "to_score": 0, "to_score_web": 0}
+    try:
+        row = conn.execute(
+            "SELECT credit_usd, credit_cny, billing_currency, tier FROM api_keys "
+            "WHERE api_key=?", (key,)).fetchone()
+        if not row:
+            return out
+        tier = str(row[3] or "free")
+        lim = TIER_LIMITS.get(tier, TIER_LIMITS["free"])
+        settle = _settlement_currency(conn, key, row)
+        cur = settle["currency"]
+        wallet = _wallet_of(row, cur)
+        today_p = time.strftime("%Y-%m-%d")
+        month_p = time.strftime("%Y-%m")
+        month_claimed = int(conn.execute(
+            "SELECT COALESCE(SUM(leads_used),0) FROM usage_log "
+            "WHERE api_key=? AND tool='vibe_leads' AND ts LIKE ?",
+            (key, month_p + "%")).fetchone()[0] or 0)
+        today_claimed = int(conn.execute(
+            "SELECT COALESCE(SUM(leads_used),0) FROM usage_log "
+            "WHERE api_key=? AND tool='vibe_leads' AND ts LIKE ?",
+            (key, today_p + "%")).fetchone()[0] or 0)
+        # 池: 只算 vibe_leads 真能立刻领的 new (不可交付行已被 sub_pool_stats 剔除)
+        _pool = sub_pool_stats(conn, key)
+        ids = [int(s) for s in (sub_ids if sub_ids is not None else list(_pool.keys()))]
+        pool_new = sum(int((_pool.get(i) or {}).get("new", 0) or 0) for i in ids)
+        # 未判定 (闸门口径) = status='sent' 且按 claimed_by 分端 (与 pending_counts 同源)
+        _rows = conn.execute(
+            "SELECT COALESCE(claimed_by,'agent'), COUNT(*) FROM lead_pool "
+            "WHERE api_key=? AND status='sent' AND " + NONDELIVERABLE_FILTER +
+            " GROUP BY 1", (key,)).fetchall()
+        n_agent = sum(int(n or 0) for who, n in _rows
+                      if str(who or "agent") != "web")
+        n_web = sum(int(n or 0) for who, n in _rows if str(who or "agent") == "web")
+        gate = _lr.unjudged_gate(n_agent)
+        price_mills = float(over_price(tier, cur) or 0.0)
+        affordable = (int(round(wallet * 1000.0) // price_mills)
+                      if price_mills > 0 else 0)
+        out.update({
+            "pool_available": pool_new,
+            "daily_left": max(0, int(lim["daily_delivery_cap"]) - today_claimed),
+            "quota_left": max(0, int(lim["claimed_quota"]) - month_claimed),
+            "gate_left": int(gate["remaining"]),
+            "gate_limit": int(gate["limit"]),
+            "affordable_over": affordable,
+            "currency": cur, "wallet": wallet, "tier": tier,
+            "to_score": n_agent, "to_score_web": n_web,
+            "month_claimed": month_claimed, "today_claimed": today_claimed,
+        })
+    except Exception:  # noqa: BLE001 — 进度块失败绝不影响主流程
+        pass
+    return out
+
+
+def _outreach_counts(conn, key: str) -> dict:
+    """触达阶段三个欠账: 交付总数 / 有草稿 / 发出未标结果 (+ 下一条该写草稿的 id)。"""
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*), "
+            "SUM(CASE WHEN COALESCE(outreach_draft,'') <> '' THEN 1 ELSE 0 END), "
+            "SUM(CASE WHEN outcome IS NULL OR outcome='' THEN 1 ELSE 0 END) "
+            "FROM delivered_log WHERE api_key=?", (key,)).fetchone()
+        total = int(row[0] or 0)
+        written = int(row[1] or 0)
+        unmarked = int(row[2] or 0)
+        nxt = conn.execute(
+            "SELECT MIN(id) FROM delivered_log WHERE api_key=? "
+            "AND COALESCE(outreach_draft,'') = ''", (key,)).fetchone()[0]
+        return {"delivered_total": total, "drafts_written": written,
+                "drafts_missing": max(0, total - written), "unmarked_n": unmarked,
+                "next_delivered_id": int(nxt or 0)}
+    except Exception:  # noqa: BLE001
+        return {"delivered_total": 0, "drafts_written": 0, "drafts_missing": 0,
+                "unmarked_n": 0, "next_delivered_id": 0}
+
+
+def _intake_progress_fields(conn, key: str, *, sub_ids=None, claimed_now: int = 0,
+                            scored_now: int = 0, delivered_now: int = 0) -> dict:
+    """intake 阶段 (领取→判定→交回) 进度块 —— 挂在 agent 会读的回执里。
+
+    owner 要的是"完成程度": 本轮领了多少 / 还要判多少 / 交回后还能领多少 ——
+    以及**下一步调谁** (next.do)。字段契约见 pipeline/stage_progress.py。
+    """
+    try:
+        from vibedollar_v2.pipeline import stage_progress as _sp
+        lim = _claim_limits(conn, key, sub_ids)
+        claim = _sp.claimable_now(pool_available=lim["pool_available"],
+                                 daily_left=lim["daily_left"],
+                                 quota_left=lim["quota_left"],
+                                 gate_left=lim["gate_left"],
+                                 affordable_over=lim["affordable_over"])
+        return {"progress": _sp.intake_progress(
+            claimed_now=claimed_now, scored_now=scored_now, delivered_now=delivered_now,
+            to_score=lim["to_score"], to_score_web=lim["to_score_web"],
+            claimable_now=claim, limits=lim, **_outreach_counts(conn, key))}
+    except Exception:  # noqa: BLE001 — 进度块失败绝不影响主流程
+        return {}
+
+
+def _outreach_progress_fields(conn, key: str, *, draft_saved_now: bool = False) -> dict:
+    """outreach 阶段 (写草稿→发出→标记结果) 进度块。"""
+    try:
+        from vibedollar_v2.pipeline import stage_progress as _sp
+        lim = _claim_limits(conn, key, None)
+        claim = _sp.claimable_now(pool_available=lim["pool_available"],
+                                 daily_left=lim["daily_left"],
+                                 quota_left=lim["quota_left"],
+                                 gate_left=lim["gate_left"],
+                                 affordable_over=lim["affordable_over"])
+        return {"progress": _sp.outreach_progress(
+            draft_saved_now=draft_saved_now, claimable_now=claim,
+            to_score=lim["to_score"], limits=lim, **_outreach_counts(conn, key))}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 @mcp.tool()
 def vibe_leads(
     subscription_id: int,
@@ -1988,6 +2115,8 @@ def vibe_leads(
                     **_pk_gf,
                     "state_legend": _pm_pk.STATE_LEGEND,
                     **_lang_fields(conn, subscription_id),
+                    # 2026-09-2x: 阶段进度 (owner: 回执要带"完成程度" + 下一步调谁)
+                    **_intake_progress_fields(conn, key, sub_ids=[subscription_id]),
                     "message": ("只读清单 (未计费): 可领取 %d 条 (pool_stats.new) / "
                                 "已领取未判定 %d 条 (本次返回 %d 条)"
                                 % (_pool.get("new", 0), _pcr["pending_count"],
@@ -2107,6 +2236,9 @@ def vibe_leads(
                     # **MCP 结果层**置 isError=true (见下面 raise CallerFailure) ——
                     # 让 agent 当失败处理, 但 body 一字不改 (清单照样能解析)。
                     **_gf,
+                    # 2026-09-2x: 锁住时最需要的正是进度 —— 待评分 N 条,
+                    # 交回 0 条; next.do 会直接说 vibe_submit_score
+                    **_intake_progress_fields(conn, key, sub_ids=[subscription_id]),
                     "code": _gate["code"] or "unjudged_limit",
                     "error": _gate["error"] or _gate["message"],
                     "hint": ("先 vibe_submit_score 判完这批 (每条都要回传) 即可解锁; "
@@ -2177,6 +2309,7 @@ def vibe_leads(
                     "pending_count_agent": _pc["pending_count_agent"],
                     "pending_count_web": _pc["pending_count_web"],
                     **_gf,
+                    **_intake_progress_fields(conn, key, sub_ids=[subscription_id]),
                     "state_legend": _pm_ng.STATE_LEGEND,
                     "billing": {
                         "claimed_this_month": month_claimed,
@@ -2241,7 +2374,10 @@ def vibe_leads(
             _pend_keys = {"pending_count": _pc["pending_count"],
                           "pending_count_agent": _pc["pending_count_agent"],
                           "pending_count_web": _pc["pending_count_web"],
-                          **_gf}
+                          **_gf,
+                          # config_missing/waiting 两个分支共用 —— "没货"也要
+                          # 说清可领数为什么是 0 (闸门/额度/池)
+                          **_intake_progress_fields(conn, key, sub_ids=[subscription_id])}
             if pool_count == 0 and _setup.get("config_missing"):
                 return {"ok": True, "data": {
                         "posts": [], "count": 0,
@@ -2496,6 +2632,9 @@ def vibe_leads(
                 **_sd_gap_fields(conn, subscription_id),
                 # 目标语言 (防漂移): agent 写供需/草稿都照它
                 **_lang_fields(conn, subscription_id),
+                # 阶段进度: 本轮领了 N 条 → 待评分 M 条 → 交回后还能领 K 条
+                **_intake_progress_fields(conn, key, sub_ids=[subscription_id],
+                                          claimed_now=len(posts_out)),
                 "billing": {
                     "claimed_batch": len(posts_out),
                     "billable_items": n_bill,
@@ -2707,6 +2846,7 @@ def vibe_submit_score(
     errors: list[dict] = list(_parse_errors)
     # 2026-09-12: 逐条回传交付行 id (见下方 items 注释) — app 端要用它
     items: list[dict] = []
+    _prog: dict = {}   # 2026-09-2x: 阶段进度 (owner: 回执要带完成程度 + 下一步)
     try:
         # 月配额 (relevant 才消耗)
         tier_row = conn.execute(
@@ -2917,6 +3057,13 @@ def vibe_submit_score(
             "SELECT COUNT(*) FROM delivered_log WHERE api_key=? "
             "AND (outcome IS NULL OR outcome='')",
             (key,)).fetchone()[0]
+        # 2026-09-2x (owner: "评分交回后还有多少可以领"): 交回这一批**之后**的
+        #   阶段进度 —— 本轮交回 scored_now 条, 手上还剩 to_score 条待评分,
+        #   清零后还能领 claimable_now 条; next.do 直接给出下一步工具名
+        #   (还有待评分 → vibe_submit_score; 清零且可领 → vibe_leads;
+        #    都为零 → 进入触达阶段 vibe_outreach_advice)。
+        _prog = _intake_progress_fields(conn, key, scored_now=passed + rejected,
+                                        delivered_now=passed)
     finally:
         conn.close()
     _out = {"ok": True, "passed": passed, "rejected": rejected,
@@ -2942,6 +3089,9 @@ def vibe_submit_score(
                     "quota_used=账号当月累计交付(跨订阅含本次); passed=本次新增; "
                     "overridden=本次人工覆盖条数(override=true 时). "
                     "relevant 计费已入交付列表; irrelevant 已回灌优化"}
+    # 2026-09-2x: 阶段进度块 (完成程度 + 下一步) —— 与 outreach_next_step 并存:
+    #   后者是上一版只覆盖"该写草稿"的窄口径, 保留为兼容别名 (deprecated)
+    _out.update(_prog)
     # 2026-09-2x (owner: "agent 打分以后为什么没有接着给出回复草稿?"):
     #   实测该账号 9 条 agent 交付里只有 1 条有草稿 —— 根因不是能力缺失, 而是
     #   **没人告诉 agent 还有下一步**: 打分只写判定 (lead_pool/delivered_log),
@@ -2959,6 +3109,9 @@ def vibe_submit_score(
                    " 并落库, app 的线索卡片会优先显示它"),
             "delivered_ids": _dids,
             "note": "只判分不写草稿 → 该线索在 app 里就是\"暂无草稿\"",
+            # 2026-09-2x: 统一收敛到 progress (含阶段/完成程度/下一步);
+            #   本字段只保留 delivered_ids 这个独有信息, 新客户端读 progress
+            "deprecated": True, "use": "progress",
         }
     return _out
 
@@ -4638,9 +4791,24 @@ def vibe_outreach_advice(
                           "字段或 vibe_delivered 的 id。传 lead_pool.id 会找不到。"),
                 "hint": "pass delivered_id (a delivered_log id)"}
     try:
-        return _oa.advise(key, _id, str(draft or ""), bool(include_body))
+        out = _oa.advise(key, _id, str(draft or ""), bool(include_body))
     except Exception as e:  # noqa: BLE001
         return _err(f"建议生成失败: {type(e).__name__}", "retry later")
+    # 2026-09-2x (owner: "回执里驱动下一步的字段, 要包含现阶段的完成程度"):
+    #   触达阶段的进度 = 已交付 N 条 / 有草稿 M 条 / 还差 K 条 / 已发未标结果 J 条,
+    #   next.do 给出下一条该处理的 delivered_id (或该去 vibe_mark_leads)。
+    #   连库失败绝不影响建议本身 —— 进度块是附加信息。
+    if isinstance(out, dict):
+        try:
+            _conn = _init_db()
+            try:
+                out.update(_outreach_progress_fields(_conn, key,
+                                                     draft_saved_now=bool(draft)))
+            finally:
+                _conn.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return out
 
 
 @mcp.tool()
