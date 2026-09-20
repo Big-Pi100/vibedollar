@@ -327,6 +327,15 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                                  "ids_truncated": unmarked_n > len(to_mark_ids or []),
                                  "outcome_legend": "valid(成交/有效)|invalid(无效)|contacted(已触达)"},
                      "vetoed_n": vetoed_n,
+                     # 2026-09-2x (owner: "为什么子代理不领完所有的待领?"): 内循环的**终点**
+                     #   以前只有 claimable_now 一个数, 没有任何东西告诉你"还差多少轮 / 有没有领完"。
+                     #   现在把"这条路还有多长"直接报出来。
+                     "drain": {"unclaimed_total": lim.get("pool_available", 0),
+                               "rounds_estimate": (0 - (-int(lim.get("pool_available", 0) or 0)
+                                                        // max(1, int(lim.get("gate_limit", 0) or 1)))),
+                               "note": ("内循环终点 = 把 unclaimed_total 领空; 若你按自己的预算"
+                                        "分批, 请在收尾时说清[本轮领/判了多少 + 还剩多少]——"
+                                        "领一批就停不是终点")},
                      "outreach": _evidence(sent_n, alive_n, removed_n, replied_n,
                                            replied_ids, reply_rate, last_checked_at,
                                            self_deleted_n),

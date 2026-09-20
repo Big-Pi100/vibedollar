@@ -197,6 +197,13 @@ def t_server_wiring():
        "⑧n vibe_mark_leads 逐条解析 id, 解析不到的显式列出 (不再静默 updated=0)")
     ck('"unmarked_delivered_scope": "account"' in SERVER,
        "⑧k 账号口径的 unmarked_delivered 自带 scope 标注")
+    q2 = sp.intake_progress(to_score=0, claimable_now=30,
+                            limits={"pool_available": 754, "daily_left": 900, "quota_left": 4900,
+                                    "gate_left": 50, "gate_limit": 50})
+    ck(q2["todo"]["drain"]["unclaimed_total"] == 754
+       and q2["todo"]["drain"]["rounds_estimate"] == 16,
+       "③k todo.drain 报出[还没领多少 + 还差几轮] (子代理'领一批就停'的可见性修复)",
+       q2["todo"].get("drain"))
     ck("if not batch_n:" in SERVER and 'sc.pop("batch", None)' in SERVER,
        "⑧l 非评分调用不回 supply.batch (免得被读成[本批没回灌])")
     ck("out.update(_outreach_progress_fields(_conn, key," in SERVER,
