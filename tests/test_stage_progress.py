@@ -132,14 +132,25 @@ def t_server_wiring():
     ck(n >= 5, "④d vibe_leads 的**所有出口**都带 progress (>=5 处, 实测 %d)" % n, n)
     ck("claimed_now=len(posts_out)" in SERVER,
        "④e 领取回执把本轮领取条数写进 round.claimed_now")
-    ck("_prog = _intake_progress_fields(conn, key, scored_now=passed + rejected,"
-       in SERVER, "④f 评分回执给出本轮交回条数 (scored_now = passed + rejected)")
+    ck("_judged_n = passed + rejected" in SERVER and "scored_now=_judged_n," in SERVER,
+       "④f 评分回执给出本轮交回条数 (scored_now = passed + rejected)")
     ck("_out.update(_prog)" in SERVER, "④g 评分回执真的挂上 progress")
     ck('"to_score_by_sub": by_sub' in SERVER and "GROUP BY 1,2" in SERVER,
        "④k 逐订阅摊开待评分 (一次 GROUP BY 同时给 agent/web 与 by_sub)")
     # 实测踩过: by_sub 算出来了却没传进 builder -> 回执里 to_score_by_sub 恒为 {}
     ck('to_score_by_sub=lim.get("to_score_by_sub")' in SERVER,
        "④l by_sub 真的传进 intake builder (不是只算不用)")
+    ck("def _supply_noise(" in SERVER and "supply=_supply_noise(" in SERVER,
+       "④m 供给侧噪声账 (词/sub 判过多少/多少无关) 接线到回执")
+    ck("batch_irrelevant_rate=((rejected / _judged_n) if _judged_n else None)" in SERVER,
+       "④n 评分回执把**本批噪声率**交给回灌门")
+    ck('"pool_purged": purged' in SERVER
+       and "DELETE FROM lead_pool WHERE sub_id=? AND api_key=? AND kw=?" in SERVER,
+       "④o 停词顺手清未领取旧库存 (否则停词后照样被领出来)")
+    ck("purge_pool: bool = True" in SERVER, "④p purge_pool 可关 (默认 True)")
+    ck("FROM product_keywords WHERE status<>" + chr(39) + "removed" + chr(39) in SERVER
+       and "FROM product_sub_list WHERE sub_id IN" in SERVER,
+       "④q 回灌门只报**还能动手**的项 (已停的词/已移的 sub 不再提示)")
     ck("out.update(_outreach_progress_fields(_conn, key," in SERVER,
        "④h 触达建议回执挂 outreach 进度")
     adv = SERVER.split("out.update(_outreach_progress_fields(")[1][:400]
@@ -171,11 +182,44 @@ def t_docs():
     ck(len(zs) == len(es), "⑤h 双语一级小节数一致 (zh %d / en %d)" % (len(zs), len(es)))
 
 
+def t_supply_gate():
+    print("== ⑥ 回灌门: 证据够了先修词面/sub (owner: 评分没回灌吗) ==")
+    g = sp.supply_check(noise_kw=[{"kw": "revenue", "pooled": 67, "delivered": 2, "rejected": 29}],
+                        noise_subs=[{"sub": "petsitting", "pooled": 57, "delivered": 1,
+                                     "rejected": 56}],
+                        batch_n=21, batch_irrelevant_rate=1.0, unclaimed_noise=36)
+    ck(g["gate"] is True and g["noise_kw"][0]["kw"] == "revenue",
+       "⑥a 判过>=10 且噪声率>=90% -> gate=true")
+    ck("vibe_keyword_remove" in g["why"] and "vibe_sub_list_update" in g["why"],
+       "⑥b why 给出**具体工具** (停词/移 sub 是 agent 的决定, 服务端零决策)")
+    ck(g["unclaimed_noise"] == 36, "⑥b2 带出'旧库存还剩多少条' (停词前的池内货)")
+    ck(sp.supply_check(noise_kw=[{"kw": "x", "pooled": 5, "delivered": 1, "rejected": 3}])["gate"] is False,
+       "⑥c 证据不足 (判过<10) 不触发")
+    ck(sp.supply_check(noise_kw=[{"kw": "ok", "pooled": 9, "delivered": 5, "rejected": 4}])["gate"] is False,
+       "⑥d 噪声率<90% 不触发")
+    ck(sp.supply_check(batch_n=3, batch_irrelevant_rate=1.0)["gate"] is False,
+       "⑥e 单批太小 (<5) 不单独触发")
+    ck(sp.supply_check(batch_n=6, batch_irrelevant_rate=0.9)["gate"] is True,
+       "⑥f 本批 6 条里 90% 无关 -> 触发 (短周期信号)")
+    p = sp.intake_progress(to_score=0, claimable_now=36, supply=g)
+    ck(p["next"]["do"] == "vibe_keywords",
+       "⑥g 还能领但门开着 -> next 先去修供给侧 (不再继续领噪声)", p["next"]["do"])
+    ck(p["next"]["args"].get("noise_kw") == ["revenue"]
+       and p["next"]["args"].get("noise_subs") == ["petsitting"],
+       "⑥h next.args 带上要停的词 / 要移的 sub", p["next"]["args"])
+    ck(p["todo"]["supply"]["gate"] is True, "⑥i todo.supply 原样回传 (证据可见)")
+    p2 = sp.intake_progress(to_score=0, claimable_now=36, supply=sp.supply_check())
+    ck(p2["next"]["do"] == "vibe_leads", "⑥j 门关着照旧内循环领取", p2["next"]["do"])
+    ck(sp.supply_check()["gate"] is False and sp.supply_check()["why"],
+       "⑥k 无证据时也回一句话 (不说空话)")
+
+
 def main():
     t_claimable()
     t_intake_next()
     t_shape()
     t_server_wiring()
+    t_supply_gate()
     t_docs()
     print()
     if FAILS:

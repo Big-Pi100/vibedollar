@@ -69,6 +69,65 @@ def claimable_now(*, pool_available: int, daily_left: int, quota_left: int,
     return max(0, min(_i(pool_available), _i(daily_left), cap, _i(gate_left)))
 
 
+# ── 供给侧回灌门 (2026-09-2x owner: "评分结果没有回灌到词表/sub优化吗?") ──────────
+# 判定确实回灌了 (scoring_feedback + lead_pool.status + 词级计数), 但**回灌 ≠ 自动动作**:
+# 服务端零决策, 停词/移 sub 要 agent 调 vibe_keyword_remove / vibe_sub_list_update。
+# 于是闭环的第三件事是: **让回执把这一步驱动出来** —— 噪声证据够了就别再领, 先修词面/清单,
+# 否则下一批还是同一批噪声 (实测: r/Entrepreneur+revenue 已 retire, 但 36 条旧库存还在池里)。
+NOISE_MIN_JUDGED = 10      # 判过多少条才算证据 (与决策表 qc>=3 同精神, 更严一点)
+NOISE_RATE = 0.90          # 噪声率阈值 rejected/(delivered+rejected)
+BATCH_MIN_N = 5            # 本批判定数达到多少才用"本批噪声率"说话
+BATCH_RATE = 0.80          # 本批 irrelevant 占比阈值
+
+
+def _noise_rows(rows, key_field: str = "kw") -> list:
+    """从计数行里挑出"判过 >=10 条且噪声率 >=90%"的项 (按入池量降序, 最多 5 条)。"""
+    out = []
+    for r in (rows or []):
+        d, rj = _i(r.get("delivered")), _i(r.get("rejected"))
+        judged = d + rj
+        if judged < NOISE_MIN_JUDGED:
+            continue
+        rate = (rj / judged) if judged else 0.0
+        if rate < NOISE_RATE:
+            continue
+        out.append({key_field: r.get(key_field), "pooled": _i(r.get("pooled")),
+                    "delivered": d, "rejected": rj, "noise_rate": round(rate, 3),
+                    "unclaimed": _i(r.get("unclaimed"))})
+    out.sort(key=lambda x: (-x["pooled"], str(x.get(key_field))))
+    return out[:5]
+
+
+def supply_check(*, noise_kw=None, noise_subs=None, batch_n: int = 0,
+                 batch_irrelevant_rate=None, unclaimed_noise: int = 0) -> dict:
+    """供给侧回灌门: 证据够了就 `gate=true`, 让 next 先去修词面/sub 再继续领。"""
+    kws = _noise_rows(noise_kw, "kw")
+    subs = _noise_rows(noise_subs, "sub")
+    n = _i(batch_n)
+    rate = None if batch_irrelevant_rate is None else round(float(batch_irrelevant_rate), 3)
+    batch_hit = bool(n >= BATCH_MIN_N and rate is not None and rate >= BATCH_RATE)
+    gate = bool(kws or subs or batch_hit)
+    bits = []
+    if kws:
+        bits.append("噪声词 " + ", ".join("%s(%d/%d 无关)" % (x["kw"], x["rejected"],
+                                          x["rejected"] + x["delivered"]) for x in kws[:3]))
+    if subs:
+        bits.append("噪声 sub " + ", ".join("%s(%d/%d)" % (x["sub"], x["rejected"],
+                                            x["rejected"] + x["delivered"]) for x in subs[:3]))
+    if batch_hit:
+        bits.append("本批 %d 条里 %.0f%% 判无关" % (n, (rate or 0) * 100))
+    why = ("；".join(bits) + " —— 停词/移 sub 是**你的决定** (服务端零决策): "
+           "vibe_keyword_remove(subscription_id, kw, force=true, note=理由) / "
+           "vibe_sub_list_update(subscription_id, subs=[…], mode=\"remove\") 之后 "
+           "vibe_opt_log(outcome=..., reason=...) 记一笔; 做完再领下一批"
+           if gate else "供给侧暂无达标噪声 (需判过 >=%d 条且噪声率 >=%.0f%%)"
+           % (NOISE_MIN_JUDGED, NOISE_RATE * 100))
+    return {"gate": gate, "why": why, "noise_kw": kws, "noise_subs": subs,
+            "batch": {"n": n, "irrelevant_rate": rate},
+            "unclaimed_noise": _i(unclaimed_noise),
+            "rule": {"min_judged": NOISE_MIN_JUDGED, "noise_rate": NOISE_RATE,
+                     "batch_min_n": BATCH_MIN_N, "batch_rate": BATCH_RATE}}
+
 def _base_next(*, do: str, why: str, gate: str = "", **args) -> dict:
     return {"do": do, "why": why, "args": {k: v for k, v in args.items() if v not in (None, "")},
             "gate": gate or STAGE_DONE_RULE}
@@ -79,7 +138,8 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                     claimable_now: int = 0, limits: dict | None = None,
                     drafts_missing: int = 0, drafts_written: int = 0,
                     unmarked_n: int = 0, next_delivered_id: int = 0,
-                    delivered_total: int = 0, to_score_by_sub: dict | None = None) -> dict:
+                    delivered_total: int = 0, to_score_by_sub: dict | None = None,
+                    supply: dict | None = None) -> dict:
     """intake 阶段进度。claimable_now 建议用本模块的 claimable_now() 算 (同源)。"""
     claimed_now, to_score = _i(claimed_now), _i(to_score)
     to_score_web, scored_now = _i(to_score_web), _i(scored_now)
@@ -102,6 +162,15 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                  "才能领下一批" % to_score),
             n_items=to_score, note="verdict=relevant 才进交付列表",
             to_score_by_sub=dict(_bysub) or None, subscription_ids=_subs_hint)
+    elif claim > 0 and supply and supply.get("gate"):
+        # 2026-09-2x: **回灌门** —— 还能领, 但证据说再领还是噪声: 先把词面/清单修了
+        nxt = _base_next(
+            do="vibe_keywords",
+            why=("还能领 %d 条, 但先别领: %s" % (claim, supply.get("why") or "")),
+            subscription_ids=_subs_hint,
+            noise_kw=[x.get("kw") for x in (supply.get("noise_kw") or [])] or None,
+            noise_subs=[x.get("sub") for x in (supply.get("noise_subs") or [])] or None,
+            gate="先修供给侧 (回灌门), 再回内循环领取/判定")
     elif claim > 0:
         nxt = _base_next(
             do="vibe_leads",
@@ -140,7 +209,7 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
             "todo": {"to_score": to_score, "to_score_web": to_score_web,
                      "to_score_by_sub": _bysub,
                      "claimable_now": claim, "delivered_total": _i(delivered_total),
-                     "limits": lim},
+                     "limits": lim, "supply": supply or {}},
             "summary": summary,
             "next": nxt}
 

@@ -1939,6 +1939,59 @@ def _claim_limits(conn, key: str, sub_ids=None) -> dict:
     return out
 
 
+def _supply_noise(conn, key: str, sub_ids=None, *, batch_n: int = 0,
+                  batch_irrelevant_rate=None) -> dict:
+    """词 / sub 的噪声账 (判过多少条 / 多少无关) —— 供给侧回灌门的证据。
+
+    2026-09-2x (owner: "评分结果没有回灌到词表/sub优化吗?"): 判定**已经**回灌
+    (scoring_feedback + lead_pool.status + 词级计数), 但回灌 ≠ 自动动作 ——
+    服务端零决策, 停词/移 sub 要 agent 动手。这里只把证据摊出来, 由
+    stage_progress.supply_check 决定是否让 next 先去修供给侧。
+    """
+    try:
+        from vibedollar_v2.pipeline import stage_progress as _sp
+        scope, args = "", [key]
+        ids = [int(s) for s in (sub_ids or []) if s]
+        if ids:
+            scope = " AND sub_id IN (%s)" % ",".join("?" * len(ids))
+            args = args + ids
+        base = ("SELECT %s AS k, COUNT(*) AS pooled, "
+                "SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END) AS delivered, "
+                "SUM(CASE WHEN status='rejected' THEN 1 ELSE 0 END) AS rejected, "
+                "SUM(CASE WHEN status='new' THEN 1 ELSE 0 END) AS unclaimed "
+                "FROM lead_pool WHERE api_key=?" + scope + " AND " + NONDELIVERABLE_FILTER +
+                " GROUP BY 1")
+        def _rows(col, field):
+            out = []
+            for r in conn.execute(base % col, tuple(args)).fetchall():
+                out.append({field: r[0], "pooled": r[1], "delivered": r[2],
+                            "rejected": r[3], "unclaimed": r[4]})
+            return out
+        kws = _rows("kw", "kw")
+        subs = _rows("subreddit", "sub")
+        # 2026-09-2x (实测): 只报**现在还能动手**的项 —— 已经停掉的词、已移出清单的
+        #   sub 不再提示 (否则回执一直让你去停一个早就停了的词: "history 不是待办")。
+        _scope_subs = ids or [r[0] for r in conn.execute(
+            "SELECT id FROM product_subs WHERE api_key=?", (key,)).fetchall() if r[0]]
+        _ph = ",".join("?" * len(_scope_subs)) or "NULL"
+        _active_kw = {str(r[0] or "").lower() for r in conn.execute(
+            "SELECT kw FROM product_keywords WHERE status<>'removed' AND product_id IN "
+            "(SELECT product_id FROM product_subs WHERE id IN (%s))" % _ph,
+            tuple(_scope_subs)).fetchall() if r[0]}
+        _in_scope = {str(r[0] or "").lower() for r in conn.execute(
+            "SELECT sub FROM product_sub_list WHERE sub_id IN (%s)" % _ph,
+            tuple(_scope_subs)).fetchall() if r[0]}
+        kws = [x for x in kws if str(x.get("kw") or "").lower() in _active_kw]
+        subs = [x for x in subs if str(x.get("sub") or "").lower() in _in_scope]
+        unclaimed_noise = sum(int(x.get("unclaimed") or 0) for x in
+                              _sp._noise_rows(kws, "kw") + _sp._noise_rows(subs, "sub"))
+        return _sp.supply_check(noise_kw=kws, noise_subs=subs, batch_n=batch_n,
+                                batch_irrelevant_rate=batch_irrelevant_rate,
+                                unclaimed_noise=unclaimed_noise)
+    except Exception:  # noqa: BLE001 — 供给账失败绝不影响主流程
+        return {}
+
+
 def _outreach_counts(conn, key: str) -> dict:
     """触达阶段三个欠账: 交付总数 / 有草稿 / 发出未标结果 (+ 下一条该写草稿的 id)。"""
     try:
@@ -1962,7 +2015,8 @@ def _outreach_counts(conn, key: str) -> dict:
 
 
 def _intake_progress_fields(conn, key: str, *, sub_ids=None, claimed_now: int = 0,
-                            scored_now: int = 0, delivered_now: int = 0) -> dict:
+                            scored_now: int = 0, delivered_now: int = 0,
+                            batch_n: int = 0, batch_irrelevant_rate=None) -> dict:
     """intake 阶段 (领取→判定→交回) 进度块 —— 挂在 agent 会读的回执里。
 
     owner 要的是"完成程度": 本轮领了多少 / 还要判多少 / 交回后还能领多少 ——
@@ -1980,7 +2034,10 @@ def _intake_progress_fields(conn, key: str, *, sub_ids=None, claimed_now: int = 
             claimed_now=claimed_now, scored_now=scored_now, delivered_now=delivered_now,
             to_score=lim["to_score"], to_score_web=lim["to_score_web"],
             to_score_by_sub=lim.get("to_score_by_sub"),
-            claimable_now=claim, limits=lim, **_outreach_counts(conn, key))}
+            claimable_now=claim, limits=lim,
+            supply=_supply_noise(conn, key, sub_ids, batch_n=batch_n,
+                                 batch_irrelevant_rate=batch_irrelevant_rate),
+            **_outreach_counts(conn, key))}
     except Exception:  # noqa: BLE001 — 进度块失败绝不影响主流程
         return {}
 
@@ -3069,8 +3126,20 @@ def vibe_submit_score(
         #   清零后还能领 claimable_now 条; next.do 直接给出下一步工具名
         #   (还有待评分 → vibe_submit_score; 清零且可领 → vibe_leads;
         #    都为零 → 进入触达阶段 vibe_outreach_advice)。
-        _prog = _intake_progress_fields(conn, key, scored_now=passed + rejected,
-                                        delivered_now=passed)
+        _judged_n = passed + rejected
+        try:
+            _bids = [x.get("id") for x in items if x.get("id")]
+            _bsubs = []
+            if _bids:
+                _bsubs = [int(r[0]) for r in conn.execute(
+                    "SELECT DISTINCT sub_id FROM lead_pool WHERE id IN (%s)"
+                    % ",".join("?" * len(_bids)), tuple(_bids)).fetchall() if r[0]]
+        except Exception:  # noqa: BLE001
+            _bsubs = []
+        _prog = _intake_progress_fields(
+            conn, key, sub_ids=(_bsubs or None), scored_now=_judged_n,
+            delivered_now=passed, batch_n=_judged_n,
+            batch_irrelevant_rate=((rejected / _judged_n) if _judged_n else None))
     finally:
         conn.close()
     _out = {"ok": True, "passed": passed, "rejected": rejected,
@@ -3874,6 +3943,7 @@ def vibe_keyword_remove(
     kw: str,
     force: bool = False,
     note: str = "",
+    purge_pool: bool = True,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """手动移除词表条目 (status→removed, 不再参与匹配)。
@@ -3883,6 +3953,12 @@ def vibe_keyword_remove(
     force=True (2026-09-08 前端编排器内部): 允许停用 auto 词 —
     新架构下自动优化器调度已停, 编排器接管弱词停用职责; UI 手动删除
     按钮不传 force, 保护语义不变。
+
+    purge_pool (默认 True, 2026-09-2x): 停词**顺手清掉该词未领取的池内库存**
+      (status='new' 且属于本订阅) —— 停词只影响**今后匹配**, 已匹配好的旧货照样会被
+      领出来 (实测: revenue 词 09-19 14:57 停用, 但 14:50 入池的 36 条一直躺在池里,
+      于是"停词之后还在领噪声")。new = 从未计费, 删除无账目影响; sent/delivered/
+      rejected 是已发生的历史, 一律不动。响应里 pool_purged = 清掉的条数。
 
     2026-09-12 (owner 定调): 每次实际停用自动落一行 `kw_change_log`
     (action=remove + prev_status + actor=api_key)。**强烈建议传 note** ——
@@ -3913,8 +3989,26 @@ def vibe_keyword_remove(
                 f"「{kw}」是系统生成词 (source=auto) — 手动移除会与自动优化冲突; "
                 "如确需停用请改用 vibe_keyword_add 同词覆盖为 manual 后移除, 或联系支持",
                 "only manual (user-added) keywords can be removed")
+        # 2026-09-2x: 清理旧库存 (放在"已是 removed"早退**之前** —— 重复调用也能
+        #   把上次停词时剩下的旧货清干净)
+        purged = 0
+        try:
+            purged = int(conn.execute(
+                "SELECT COUNT(*) FROM lead_pool WHERE sub_id=? AND api_key=? AND kw=? "
+                "AND status='new' AND " + NONDELIVERABLE_FILTER,
+                (subscription_id, key, kw)).fetchone()[0] or 0)
+            if purged and purge_pool:
+                conn.execute(
+                    "DELETE FROM lead_pool WHERE sub_id=? AND api_key=? AND kw=? "
+                    "AND status='new'", (subscription_id, key, kw))
+        except Exception:  # noqa: BLE001 — 清理失败不影响停词本身
+            purged = 0
         if existing[0] == "removed":
-            return {"ok": True, "kw": kw, "message": "词已是 removed 状态"}
+            conn.commit()
+            return {"ok": True, "kw": kw, "status": "removed",
+                    "pool_purged": purged,
+                    "message": "词已是 removed 状态" + (("；顺手清掉池内未领取库存 %d 条" % purged)
+                                                        if purged else "")}
         conn.execute(
             "UPDATE product_keywords SET status='removed', removed_at=? "
             "WHERE product_id=? AND kw=?",
@@ -3928,8 +4022,10 @@ def vibe_keyword_remove(
         # 2026-09-12: word_queue 引用/退队联动已去掉 (表已 DROP; "还有谁在用" 用
         # product_keywords 聚合查即可)
         conn.commit()
-        return {"ok": True, "kw": kw, "status": "removed",
-                "message": "已移除" + ("" if existing[1] == "manual" else " (auto 词, 编排器停用)")}
+        return {"ok": True, "kw": kw, "status": "removed", "pool_purged": purged,
+                "message": "已移除" + ("" if existing[1] == "manual" else " (auto 词, 编排器停用)")
+                           + (("；顺手清掉池内未领取库存 %d 条 (停词后不会再被领出)"
+                               % purged) if purged else "")}
     finally:
         conn.close()
 
