@@ -1503,7 +1503,18 @@ def vibe_mark_leads(
         try:
             _conn = _init_db()
             try:
-                res.update(_outreach_progress_fields(_conn, key))
+                # 按本次标记的条目所在订阅统计 (与 advice 同口径)
+                _subs = []
+                try:
+                    _ids = [int(x) for x in (lead_ids or []) if x]
+                    if _ids:
+                        _subs = [int(r[0]) for r in _conn.execute(
+                            "SELECT DISTINCT sub_id FROM delivered_log WHERE api_key=? "
+                            "AND id IN (%s)" % ",".join("?" * len(_ids)),
+                            tuple([key] + _ids)).fetchall() if r[0]]
+                except Exception:  # noqa: BLE001
+                    _subs = []
+                res.update(_outreach_progress_fields(_conn, key, sub_ids=(_subs or None)))
             finally:
                 _conn.close()
         except Exception:  # noqa: BLE001 — 进度块失败不影响标记本身
@@ -2087,8 +2098,14 @@ def _supply_stats(conn, key: str, sub_ids=None, *, limit: int = 10) -> dict:
         return {}
 
 
-def _outreach_counts(conn, key: str) -> dict:
+def _outreach_counts(conn, key: str, sub_ids=None) -> dict:
     """触达阶段的欠账 + **客观结果证据** (2026-09-2x owner: 结果回填要能驱动)。
+
+    2026-09-2x 修复 (355 实测): 原来这一段是**账号口径** —— 在 sub 355 上做触达, 回执却说
+      "还差草稿 122"(其中只有 46 是本订阅) 并把**别的订阅的 delivered_id** 塞进 next.args。
+      同一类错误此前在 intake 的 to_score 上出现过 (已用 to_score_by_sub 修)。
+      现在: sub_ids 给了就**按订阅**统计; 没给 (账号口径) 时额外回 `by_sub` 把欠账摊到订阅,
+      并回 `scope` 标明口径 —— 让 agent 一眼看出"这是哪个订阅的账"。
 
     欠账: 交付总数 / 有草稿 / 待写草稿(含被否决) / 待标结果 (+ id 清单)。
       · drafts_missing = 空草稿条数 (口径不动);
@@ -2103,7 +2120,15 @@ def _outreach_counts(conn, key: str) -> dict:
              "drafts_open": 0, "vetoed_n": 0, "unmarked_n": 0, "next_delivered_id": 0,
              "to_mark_ids": [], "sent_n": 0, "alive_n": 0, "removed_n": 0,
              "self_deleted_n": 0, "replied_n": 0, "replied_ids": [],
-             "reply_rate": None, "last_checked_at": None}
+             "reply_rate": None, "last_checked_at": None,
+             "scope": ("subscription " + ",".join(str(i) for i in sub_ids))
+             if sub_ids else "account", "by_sub": []}
+    ids = [int(s) for s in (sub_ids or []) if s]
+    _scope_sql, _scope_args = "", [key]
+    if ids:
+        _scope_sql = " AND sub_id IN (%s)" % ",".join("?" * len(ids))
+        _scope_args = [key] + ids
+    _sc = ("subscription " + ",".join(str(i) for i in ids)) if ids else "account"
     try:
         row = conn.execute(
             "SELECT COUNT(*), "
@@ -2117,7 +2142,7 @@ def _outreach_counts(conn, key: str) -> dict:
             "MAX(outreach_checked_at), "
             "SUM(CASE WHEN COALESCE(outreach_draft,'')='' "
             "AND COALESCE(draft_skip,'')<>'' THEN 1 ELSE 0 END) "
-            "FROM delivered_log WHERE api_key=?", (key,)).fetchone()
+            "FROM delivered_log WHERE api_key=?" + _scope_sql, tuple(_scope_args)).fetchone()
         total, written, unmarked = int(row[0] or 0), int(row[1] or 0), int(row[2] or 0)
         sent, alive = int(row[3] or 0), int(row[4] or 0)
         removed, selfdel = int(row[5] or 0), int(row[6] or 0)
@@ -2125,16 +2150,28 @@ def _outreach_counts(conn, key: str) -> dict:
         drafts_missing = max(0, total - written)
         nxt = conn.execute(
             "SELECT MIN(id) FROM delivered_log WHERE api_key=? "
-            "AND COALESCE(outreach_draft,'') = '' AND COALESCE(draft_skip,'') = ''",
-            (key,)).fetchone()[0]
+            "AND COALESCE(outreach_draft,'') = '' AND COALESCE(draft_skip,'') = ''"
+            + _scope_sql, tuple(_scope_args)).fetchone()[0]
         to_mark = [int(r[0]) for r in conn.execute(
             "SELECT id FROM delivered_log WHERE api_key=? "
-            "AND (outcome IS NULL OR outcome='') ORDER BY id LIMIT 20", (key,)).fetchall()
-            if r[0]]
+            "AND (outcome IS NULL OR outcome='')" + _scope_sql
+            + " ORDER BY id LIMIT 20", tuple(_scope_args)).fetchall() if r[0]]
         replied_ids = [int(r[0]) for r in conn.execute(
             "SELECT id FROM delivered_log WHERE api_key=? "
-            "AND COALESCE(outreach_replies_n,0) > 0 "
-            "ORDER BY outreach_replies_n DESC, id LIMIT 10", (key,)).fetchall() if r[0]]
+            "AND COALESCE(outreach_replies_n,0) > 0" + _scope_sql
+            + " ORDER BY outreach_replies_n DESC, id LIMIT 10",
+            tuple(_scope_args)).fetchall() if r[0]]
+        # 账号口径时把欠账摊到订阅 (哪个订阅欠多少草稿/多少没标) —— 与 to_score_by_sub 同款
+        by_sub = []
+        if not ids:
+            for r in conn.execute(
+                    "SELECT sub_id, COUNT(*), "
+                    "SUM(CASE WHEN COALESCE(outreach_draft,'')='' THEN 1 ELSE 0 END), "
+                    "SUM(CASE WHEN outcome IS NULL OR outcome='' THEN 1 ELSE 0 END) "
+                    "FROM delivered_log WHERE api_key=? GROUP BY 1 ORDER BY 4 DESC, 1",
+                    (key,)).fetchall():
+                by_sub.append({"sub_id": int(r[0] or 0), "delivered": int(r[1] or 0),
+                               "drafts_missing": int(r[2] or 0), "unmarked": int(r[3] or 0)})
         return {"delivered_total": total, "drafts_written": written,
                 "drafts_missing": drafts_missing,
                 "drafts_open": max(0, drafts_missing - vetoed), "vetoed_n": vetoed,
@@ -2143,7 +2180,8 @@ def _outreach_counts(conn, key: str) -> dict:
                 "removed_n": removed, "self_deleted_n": selfdel, "replied_n": replied,
                 "replied_ids": replied_ids,
                 "reply_rate": (round(replied / sent, 3) if sent else None),
-                "last_checked_at": (str(row[8]) if row[8] else None)}
+                "last_checked_at": (str(row[8]) if row[8] else None),
+                "scope": _sc, "by_sub": by_sub[:10]}
     except Exception:  # noqa: BLE001
         return dict(empty)
 
@@ -2187,7 +2225,7 @@ def _intake_progress_fields(conn, key: str, *, sub_ids=None, claimed_now: int = 
                    claimable_now=claim, limits=lim,
                    supply=_supply_noise(conn, key, sub_ids, batch_n=batch_n,
                                         batch_irrelevant_rate=batch_irrelevant_rate),
-                   **_outreach_counts(conn, key))
+                   **_outreach_counts(conn, key, sub_ids))
         _ok, _extra = _filter_kwargs(_sp.intake_progress, _kw)
         _out = {"progress": _sp.intake_progress(**_ok)}
         if _extra:
@@ -2197,11 +2235,12 @@ def _intake_progress_fields(conn, key: str, *, sub_ids=None, claimed_now: int = 
         return {"progress_error": "%s: %s" % (type(e).__name__, str(e)[:120])}
 
 
-def _outreach_progress_fields(conn, key: str, *, draft_saved_now: bool = False) -> dict:
-    """outreach 阶段 (写草稿→发出→标记结果) 进度块。"""
+def _outreach_progress_fields(conn, key: str, *, sub_ids=None,
+                             draft_saved_now: bool = False) -> dict:
+    """outreach 阶段 (写草稿→发出→标记结果) 进度块 —— **按订阅**统计 (355 实测修复)。"""
     try:
         from vibedollar_v2.pipeline import stage_progress as _sp
-        lim = _claim_limits(conn, key, None)
+        lim = _claim_limits(conn, key, sub_ids)
         claim = _sp.claimable_now(pool_available=lim["pool_available"],
                                  daily_left=lim["daily_left"],
                                  quota_left=lim["quota_left"],
@@ -2209,7 +2248,7 @@ def _outreach_progress_fields(conn, key: str, *, draft_saved_now: bool = False) 
                                  affordable_over=lim["affordable_over"])
         _kw = dict(draft_saved_now=draft_saved_now, claimable_now=claim,
                    to_score=lim["to_score"], limits=lim,
-                   **_outreach_counts(conn, key))
+                   **_outreach_counts(conn, key, sub_ids))
         _ok, _extra = _filter_kwargs(_sp.outreach_progress, _kw)
         _out = {"progress": _sp.outreach_progress(**_ok)}
         if _extra:
@@ -5129,7 +5168,18 @@ def vibe_outreach_advice(
                         "UPDATE delivered_log SET draft_skip='' WHERE api_key=? AND id=?",
                         (key, int(_id or 0)))
                 _conn.commit()
-                out.update(_outreach_progress_fields(_conn, key,
+                # 2026-09-2x: 按**这条所在的订阅**统计触达欠账 (原来账号口径 ->
+                #   在 355 上会显示别的订阅的 122 条欠稿并把别人的 id 塞进 next)
+                _sub_of = None
+                try:
+                    _r = _conn.execute(
+                        "SELECT sub_id FROM delivered_log WHERE api_key=? AND id=?",
+                        (key, int(_id or 0))).fetchone()
+                    if _r and _r[0]:
+                        _sub_of = [int(_r[0])]
+                except Exception:  # noqa: BLE001
+                    _sub_of = None
+                out.update(_outreach_progress_fields(_conn, key, sub_ids=_sub_of,
                                                      draft_saved_now=bool(draft)))
             finally:
                 _conn.close()

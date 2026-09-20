@@ -97,7 +97,9 @@ def t_shape():
     for k in ("stage", "stage_index", "stage_total", "stage_label", "stage_done",
               "round", "todo", "summary", "next"):
         ck(k in p, "③a 字段 " + k)
-    ck(set(p["next"]) == {"do", "why", "args", "gate"}, "③b next 四键固定",
+    ck({"do", "why", "args", "gate"} <= set(p["next"])
+       and set(p["next"]) <= {"do", "why", "args", "gate", "alternatives"},
+       "③b next 四键固定 (+ 可选 alternatives: 同时欠着的其它事)",
        sorted(p["next"]))
     lim = p["todo"]["limits"]
     ck(all(k in lim for k in ("pool_available", "daily_left", "quota_left",
@@ -158,6 +160,13 @@ def t_server_wiring():
        "④s sub 清单变更自动留痕 (add/remove/replace 差集)")
     ck("low_yield" in SERVER and "交付率 <20% —— 同一份数据的另一种排法" in SERVER,
        "④t 低产只是数据排法, 不设门 (owner: agent 来决定)")
+    ck("def _outreach_counts(conn, key: str, sub_ids=None)" in SERVER
+       and "**_outreach_counts(conn, key, sub_ids)" in SERVER
+       and "sub_ids=_sub_of," in SERVER and "sub_ids=(_subs or None)" in SERVER,
+       "⑧g 触达欠账按**订阅**统计 (355 实测: 账号口径会把别的订阅的 122 条欠稿算进来, "
+       "并把别人的 delivered_id 塞进 next)")
+    ck('"scope": _sc, "by_sub": by_sub[:10]' in SERVER,
+       "⑧h 账号口径时把欠账摊到订阅 (by_sub) + 标明 scope")
     ck("out.update(_outreach_progress_fields(_conn, key," in SERVER,
        "④h 触达建议回执挂 outreach 进度")
     adv = SERVER.split("out.update(_outreach_progress_fields(")[1][:400]
@@ -266,8 +275,8 @@ def t_result_wiring():
        "⑧b drafts_open / vetoed_n 与 drafts_missing 并列 (口径不动)")
     ck("to_mark_ids" in SERVER and "replied_ids" in SERVER,
        "⑧c 待标记 id 清单 + 有人回 id 清单")
-    ck("res.update(_outreach_progress_fields(_conn, key))" in SERVER,
-       "⑧d vibe_mark_leads 回执带进度 (标完当场看到还剩多少)")
+    ck("res.update(_outreach_progress_fields(_conn, key, sub_ids=(_subs or None)))" in SERVER,
+       "⑧d vibe_mark_leads 回执带进度 (标完当场看到还剩多少; 按标记条目所在订阅统计)")
     met = src("vibedollar_v2/pipeline/metrics.py")
     ck("outreach_replies_n, outreach_score, outreach_removal_reason, draft_skip" in met
        and "def _outreach_stats(" in met,

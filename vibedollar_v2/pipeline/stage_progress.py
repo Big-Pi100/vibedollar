@@ -154,6 +154,24 @@ def _base_next(*, do: str, why: str, gate: str = "", **args) -> dict:
             "gate": gate or STAGE_DONE_RULE}
 
 
+def _alts(primary: str, drivers: list) -> list:
+    """除 next 之外**还欠着的事** —— 一个订阅常常同时欠"草稿/标记/修词面"。
+
+    2026-09-2x (355 实测): 供给门把 next 指到 vibe_keywords, 而同订阅还有 46 条交付
+    没草稿 —— 只给一个 next 会让 agent 以为没有别的欠账。这里把其余驱动并列出来
+    (只是**并列**, 优先级仍由 next.do 决定; 服务端不替你做取舍)。
+    """
+    out = []
+    for item in (drivers or []):
+        if not item:          # 条件驱动 (xxx if cond else None) 会留 None, 跳过
+            continue
+        d, why = item
+        if not d or d == primary:
+            continue
+        out.append({"do": d, "why": why})
+    return out[:3]
+
+
 def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: int = 0,
                     scored_now: int = 0, delivered_now: int = 0,
                     claimable_now: int = 0, limits: dict | None = None,
@@ -164,7 +182,8 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                     vetoed_n: int = 0, to_mark_ids=None, sent_n: int = 0,
                     alive_n: int = 0, removed_n: int = 0, replied_n: int = 0,
                     replied_ids=None, reply_rate=None,
-                    last_checked_at=None, self_deleted_n: int = 0) -> dict:
+                    last_checked_at=None, self_deleted_n: int = 0,
+                    scope: str = "", by_sub=None) -> dict:
     """intake 阶段进度。claimable_now 建议用本模块的 claimable_now() 算 (同源)。"""
     claimed_now, to_score = _i(claimed_now), _i(to_score)
     to_score_web, scored_now = _i(to_score_web), _i(scored_now)
@@ -189,6 +208,12 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                  "才能领下一批" % to_score),
             n_items=to_score, note="verdict=relevant 才进交付列表",
             to_score_by_sub=dict(_bysub) or None, subscription_ids=_subs_hint)
+        _a = _alts(nxt["do"], [
+            ("vibe_outreach_advice", "%d 条交付还没草稿" % _open) if _open else None,
+            ("vibe_mark_leads", "%d 条交付还没标结果" % unmarked_n) if unmarked_n else None,
+            ("vibe_keywords", "供给噪声: %s" % (supply.get("why") or "")) if (supply or {}).get("gate") else None])
+        if _a:
+            nxt["alternatives"] = _a
     elif claim > 0 and supply and supply.get("gate"):
         # 2026-09-2x: **回灌门** —— 还能领, 但证据说再领还是噪声: 先把词面/清单修了
         nxt = _base_next(
@@ -198,6 +223,12 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
             noise_kw=[x.get("kw") for x in (supply.get("noise_kw") or [])] or None,
             noise_subs=[x.get("sub") for x in (supply.get("noise_subs") or [])] or None,
             gate="先修供给侧 (回灌门), 再回内循环领取/判定")
+        _a = _alts(nxt["do"], [
+            ("vibe_outreach_advice", "%d 条交付还没草稿" % _open) if _open else None,
+            ("vibe_mark_leads", "%d 条交付还没标结果" % unmarked_n) if unmarked_n else None,
+            ("vibe_leads", "还能领 %d 条 (跳过供给门直接领)" % claim)])
+        if _a:
+            nxt["alternatives"] = _a
     elif claim > 0:
         nxt = _base_next(
             do="vibe_leads",
@@ -206,6 +237,11 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                  (claim, lim.get("pool_available", 0), lim.get("daily_left", 0),
                   lim.get("quota_left", 0), lim.get("gate_left", 0))),
             limit=claim, peek_first=True)
+        _a = _alts(nxt["do"], [
+            ("vibe_outreach_advice", "%d 条交付还没草稿" % _open) if _open else None,
+            ("vibe_mark_leads", "%d 条交付还没标结果" % unmarked_n) if unmarked_n else None])
+        if _a:
+            nxt["alternatives"] = _a
     elif _open > 0 or unmarked_n > 0:
         _why = ("intake 阶段走完 (待评分 0 / 可领 0) → 进入触达阶段: "
                 "%d 条交付还没草稿%s, %d 条发出去还没标结果"
@@ -245,6 +281,9 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                      "outreach": _evidence(sent_n, alive_n, removed_n, replied_n,
                                            replied_ids, reply_rate, last_checked_at,
                                            self_deleted_n),
+                     # 2026-09-2x: 触达欠账的口径 (账号 / 订阅) + 账号口径时摊到订阅
+                     "outreach_scope": scope or "",
+                     "outreach_by_sub": list(by_sub or []),
                      "limits": lim, "supply": supply or {}},
             "summary": summary,
             "next": nxt}
@@ -258,7 +297,8 @@ def outreach_progress(*, delivered_total: int = 0, drafts_missing: int = 0,
                       vetoed_n: int = 0, to_mark_ids=None, sent_n: int = 0,
                       alive_n: int = 0, removed_n: int = 0, replied_n: int = 0,
                       replied_ids=None, reply_rate=None,
-                      last_checked_at=None, self_deleted_n: int = 0) -> dict:
+                      last_checked_at=None, self_deleted_n: int = 0,
+                      scope: str = "", by_sub=None) -> dict:
     """outreach 阶段进度 (vibe_outreach_advice 的响应挂在 progress)。"""
     delivered_total, drafts_missing = _i(delivered_total), _i(drafts_missing)
     drafts_written, unmarked_n = _i(drafts_written), _i(unmarked_n)
@@ -278,6 +318,11 @@ def outreach_progress(*, delivered_total: int = 0, drafts_missing: int = 0,
                  "≤18 词 → 同一工具 draft= 回传" %
                  (drafts_missing, " (本条已存)" if draft_saved_now else "")),
             delivered_id=next_delivered_id, include_body=True)
+        _a = _alts(nxt["do"], [
+            ("vibe_mark_leads", "%d 条交付还没标结果" % unmarked_n) if unmarked_n else None,
+            ("vibe_leads", "回内循环领下一批 (还能领 %d)" % claim) if claim else None])
+        if _a:
+            nxt["alternatives"] = _a
     elif unmarked_n > 0:
         nxt = _base_next(
             do="vibe_mark_leads",
@@ -287,6 +332,11 @@ def outreach_progress(*, delivered_total: int = 0, drafts_missing: int = 0,
             delivered_ids=(to_mark_ids or None),
             evidence=("有人回 %s 条 (reply_rate %s)" % (_ev["replied"], _ev["reply_rate"])),
             outcome="(valid|invalid|contacted)")
+        _a = _alts(nxt["do"], [
+            ("vibe_leads", "回内循环领下一批 (还能领 %d)" % claim) if claim else None,
+            ("vibe_mark_leads", "先标这 %d 条的结果" % unmarked_n)])
+        if _a:
+            nxt["alternatives"] = _a
     elif to_score > 0 or claim > 0:
         nxt = _base_next(
             do="vibe_submit_score" if to_score > 0 else "vibe_leads",
@@ -298,12 +348,15 @@ def outreach_progress(*, delivered_total: int = 0, drafts_missing: int = 0,
             why="触达阶段也走完 (无待写草稿/无待标结果) —— 复盘已交付清单或等下一轮",
             gate="本阶段已走完")
 
+    _bysub_note = ("；另按订阅: " + ", ".join(
+        "%s: 欠稿 %d / 待标 %d" % (x.get("sub_id"), x.get("drafts_missing"), x.get("unmarked"))
+        for x in list(by_sub or [])[:4])) if (by_sub and not scope.startswith("subscription")) else ""
     summary = ("本阶段(%s) 已交付 %d 条: 有草稿 %d / 还差草稿 %d%s; 已发 %s 存活 %s 被删 %s "
                "有人回 %s (回复率 %s); 未标结果 %d"
                % (STAGE_LABELS[STAGE_OUTREACH], delivered_total, drafts_written,
                   _open, (" (另 %d 条按判定不该回)" % vetoed_n) if vetoed_n else "",
                   _ev["sent"], _ev["alive"], _ev["removed"], _ev["replied"],
-                  _ev["reply_rate"], unmarked_n))
+                  _ev["reply_rate"], unmarked_n) + _bysub_note)
     return {"stage": STAGE_OUTREACH,
             "stage_index": STAGE_ORDER.index(STAGE_OUTREACH) + 1,
             "stage_total": len(STAGE_ORDER),
@@ -316,6 +369,8 @@ def outreach_progress(*, delivered_total: int = 0, drafts_missing: int = 0,
                      "to_mark": {"n": unmarked_n, "delivered_ids": list(to_mark_ids or []),
                                  "outcome_legend": "valid(成交/有效)|invalid(无效)|contacted(已触达)"},
                      "outreach": _ev,
+                     "outreach_scope": scope or "",
+                     "outreach_by_sub": list(by_sub or []),
                      "limits": lim},
             "summary": summary,
             "next": nxt}
