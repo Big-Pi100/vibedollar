@@ -12,7 +12,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/mcp_server.py",
    "repo": "vibedollar_v2/mcp_server.py",
-   "md5": "642e6be1819ac70978e08545d7b8d687",
+   "md5": "1a610df503e7ab4d9a3735673460c464",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -787,6 +787,7 @@
    "vibedollar_v2/docs/home_v2_preview.png",
    "vibedollar_v2/mcp_server.py",
    "vibedollar_v2/pipeline/__init__.py",
+   "vibedollar_v2/pipeline/account_ramp.py",
    "vibedollar_v2/pipeline/assessment.py",
    "vibedollar_v2/pipeline/billing.py",
    "vibedollar_v2/pipeline/comment_enrich.py",

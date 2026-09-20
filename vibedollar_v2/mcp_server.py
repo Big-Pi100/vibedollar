@@ -541,6 +541,11 @@ def _init_db():
     #   (dl.sub_id=lp.sub_id 关联) 直接 UndefinedColumn 崩。schema 必须可复现:
     #   补上迁移 (幂等; 生产已有该列 → 纯 no-op)。
     _migrate_add_column(conn, "delivered_log", "sub_id", "INTEGER DEFAULT 0")
+    # 2026-09-2x (owner: "karma 的提升——也就是养号, 这的确是个问题"): 养号要靠**复测**,
+    #   所以每次客户更新 profile 时记一次 karma 快照, 供 vibe_account_ramp 出趋势。
+    conn.execute("""CREATE TABLE IF NOT EXISTS account_karma_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        api_key TEXT, karma INTEGER, account_age_days INTEGER, ts TEXT)""")
     # 2026-09-2x (owner: 订阅级隔离是设计 → 交付行也必须**按订阅**唯一):
     #   原 uq_delivered_log(api_key, url) 是**账号级** —— 同一账号第二个订阅判 relevant 时
     #   INSERT OR IGNORE 被**静默吞掉**, 随后回查又按 (api_key,url) 拿到**别的订阅**的行 →
@@ -5110,6 +5115,21 @@ def vibe_outreach_profile(
         try:
             conn.execute("UPDATE api_keys SET " + ", ".join(sets) + " WHERE api_key=?", tuple(args))
             conn.commit()
+            # 2026-09-2x (owner: "karma 的提升——也就是养号, 这的确是个问题"): 每次真实更新
+            #   profile 就记一次 karma 快照 —— vibe_account_ramp 的养号趋势靠它。
+            try:
+                if int(reddit_karma) >= 0:
+                    _pn = conn.execute(
+                        "SELECT reddit_karma, reddit_account_age_days FROM api_keys "
+                        "WHERE api_key=?", (key,)).fetchone()
+                    conn.execute(
+                        "INSERT INTO account_karma_log (api_key, karma, account_age_days, ts) "
+                        "VALUES (?,?,?,?)",
+                        (key, int((_pn or [0])[0] or 0), int((_pn or [0, 0])[1] or 0),
+                         time.strftime("%Y-%m-%d %H:%M:%S")))
+                    conn.commit()
+            except Exception:  # noqa: BLE001 — 快照失败不影响档案写入
+                pass
         except Exception as e:  # noqa: BLE001
             return _err(f"保存失败: {type(e).__name__}", "retry later")
         from vibedollar_v2.pipeline import outreach_advice as _oa
@@ -5349,6 +5369,102 @@ def vibe_sub_safety(
         return _ss.safety_view(s)
     except Exception as e:  # noqa: BLE001
         return _err(f"查询失败: {type(e).__name__}", "retry later")
+
+
+@mcp.tool()
+def vibe_account_ramp(
+    subscription_id: int = 0,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """**账号养号体检 + 路线建议** (只读, 零 LLM) —— "karma 不够怎么办"的可执行答案。
+
+    背景 (owner 2026-09-2x): "karma 值的提升 —— 也就是养号, 这的确是个问题"。
+    账号太新/低 karma 时, 很多社区会拦或被 AutoMod 当 spam; 而平台级先验只是**建议**
+    (见 publish_verdict.prior.advisory), 真正的解法是"先在被删风险最低的社区参与真实对话,
+    把 karma 攒到目标社区的门槛之上"。
+
+    服务端能做/不做 (边界写死):
+      · 能做: ① 量出门槛差多少 ② 路由(哪些社区现在就能发) ③ 复测趋势;
+      · **不做**: 不代发帖/不代评论/不刷 karma —— 那是 spam, 会把账号做死; 养号只能由本人做。
+
+    返回:
+      account{username,karma,account_age_days,filled} + karma_trend[] (每次更新 profile 的快照),
+      subs[] 逐社区判定 (postable / gate_unmet / gate_unknown / self_removed / high_removal
+        + need_karma/gap/why; self_removed = **本账号实测被删过**, 比归档更硬),
+      plan{postable_now, ramp_first, gate_unknown, avoid, target_karma, karma_gap, eta_days, steps},
+      next{do,why,args} —— 下一步该调什么。
+    """
+    key = _require_auth_read(headers)
+    from vibedollar_v2.pipeline import account_ramp as _ar
+    _ensure_schema()
+    conn = _init_db()
+    try:
+        row = conn.execute(
+            "SELECT COALESCE(reddit_username,''), reddit_karma, reddit_account_age_days "
+            "FROM api_keys WHERE api_key=?", (key,)).fetchone()
+        uname = str((row or [""])[0] or "").strip()
+        have_k = (row or [None, None])[1]
+        have_a = (row or [None, None, None])[2]
+        hist = [{"ts": str(r[0]), "karma": int(r[1] or 0), "account_age_days": int(r[2] or 0)}
+                for r in conn.execute(
+                    "SELECT ts, karma, account_age_days FROM account_karma_log "
+                    "WHERE api_key=? ORDER BY id DESC LIMIT 12", (key,)).fetchall()]
+        if subscription_id:
+            subs = [str(r[0]) for r in conn.execute(
+                "SELECT sub FROM product_sub_list WHERE sub_id=? ORDER BY sub",
+                (subscription_id,)).fetchall() if r[0]]
+        else:
+            subs = [str(r[0]) for r in conn.execute(
+                "SELECT DISTINCT sub FROM product_sub_list WHERE sub_id IN "
+                "(SELECT id FROM product_subs WHERE api_key=?) ORDER BY sub",
+                (key,)).fetchall() if r[0]]
+        meas: dict = {}
+        for r in conn.execute(
+                "SELECT COALESCE(subreddit,''), COUNT(*), "
+                "SUM(CASE WHEN outreach_state='removed' THEN 1 ELSE 0 END) "
+                "FROM delivered_log WHERE api_key=? GROUP BY 1", (key,)).fetchall():
+            meas[str(r[0] or "").lower()] = (int(r[1] or 0), int(r[2] or 0))
+        from vibedollar_v2.pipeline import outreach_advice as _oa
+        items = []
+        for s in subs:
+            try:
+                rules = _oa.read_sub_rules(s) or {}
+            except Exception:  # noqa: BLE001 — 归档读不到就当无数据
+                rules = {}
+            p_n, rm_n = meas.get(str(s).lower(), (0, 0))
+            items.append(_ar.classify_sub(
+                sub=s, gates=rules.get("gates"), gates_stated=rules.get("gates_stated"),
+                have_karma=have_k, have_age=have_a, posted_n=p_n, removed_n=rm_n,
+                archive_removal_rate=rules.get("comment_removal_rate")))
+        plan = _ar.build_plan(items, have_karma=have_k, have_age=have_a)
+        if not uname or have_k is None or int(have_k) < 0:
+            nxt = {"do": "vibe_outreach_profile",
+                   "why": "还没填 Reddit 用户名/karma —— 填了我们才能算门槛差与趋势",
+                   "args": {"reddit_username": "<你的用户名>", "reddit_karma": 0,
+                            "reddit_account_age_days": 0}}
+        elif plan.get("postable_now"):
+            nxt = {"do": "vibe_outreach_advice",
+                   "why": ("先在**无门槛且未被删**的社区发: %s —— 取一条交付的草稿, 按那里发;"
+                           "同时按 plan.steps 攒 karma (目标 %s, 还差 %s)"
+                           % (", ".join("r/" + s for s in plan["postable_now"][:4]),
+                              plan.get("target_karma"), plan.get("karma_gap"))),
+                   "args": {"delivered_id": "<to_mark.delivered_ids 里的一条>"}}
+        else:
+            nxt = {"do": "vibe_outreach_profile",
+                   "why": ("目标社区门槛都还没达/或都存在未知门槛 —— 先按 plan.steps 攒 karma, "
+                           "攒到了再更新 profile (会自动记快照)")}
+        return {"ok": True, "data": {
+            "account": {"reddit_username": uname, "reddit_karma": have_k,
+                        "reddit_account_age_days": have_a,
+                        "filled": bool(uname) and have_k is not None and int(have_k or -1) >= 0},
+            "karma_trend": hist,
+            "subs": items,
+            "plan": plan,
+            "next": nxt,
+            "note": ("养号 = 在真实对话里持续提供价值, 让 mod 与 AutoMod 把你当正常用户; "
+                     "服务端只给门槛/路由/复测, 不代发。")}}
+    finally:
+        conn.close()
 
 
 @mcp.tool()
