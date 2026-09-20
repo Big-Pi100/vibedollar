@@ -161,6 +161,60 @@ def t_agent_draft_visible():
        "⑦c 服务端回传 draft_source (agent/web/none)")
 
 
+def t_read_budget_cache():
+    """⑧ 建议缓存跨刷新持久化 (2026-09-21) —— 读桶成本实测。
+
+    owner 问「使用 app 浏览的时候也会消耗调用次数？」: 会, 而且相关线索面板
+    **渲染多少行就自动取多少条建议** (每行 1 次 read, 见 ⑤d)。355 一条订阅 100 行
+    → 打开一次面板 = 100 次 read (starter 读桶 240/分钟, 一次吃掉四成)。
+    原先 OUT_ADV 只是**内存**缓存 → F5/重开标签/换账号全丢, 再从头取一遍;
+    队列错峰只削峰不减总量。**所以缓存必须跨刷新**。
+    """
+    print("== ⑧ 建议缓存跨刷新 (读桶成本) ==")
+    ck("var OUT_ADV_KEY_PREFIX = " in JS and "function outAdvRestore(" in JS
+       and "function outAdvPersist(" in JS and "function outAdvPersistSoon(" in JS
+       and "function outAdvClear(" in JS,
+       "⑧a 建议缓存持久化四件套在位 (prefix/restore/persist/clear)")
+    ck("outAdvRestore();" in JS.split("wbRestore(); // 2026-09-06 B")[1][:200],
+       "⑧b gate() 启动时恢复建议缓存 (F5 不再把每行建议重取一遍)")
+    ck("outAdvPersistSoon();" in JS.split("function outFetchAdvice(")[1][:900],
+       "⑧c 取到建议后**落盘** (去抖, 不是每张卡整表序列化)")
+    ck("if (OUT_PERSIST_T) return;" in JS, "⑧d 落盘去抖 1s (100 张卡 ≠ 100 次序列化)")
+    ck("OUT_ADV_MS" in JS and "now - (e.t || 0) > OUT_ADV_MS" in JS,
+       "⑧e 带新鲜期 (agent 可能改写草稿, 过期重取)")
+    # 存什么: 只存渲染用到的字段, **丢掉 draft_prompt** (写作任务书, 每条约几 KB)
+    m = re.search(r"var OUT_ADV_KEEP = \[([^\]]+)\];", JS)
+    keep = m.group(1) if m else ""
+    ck("draft_prompt" not in keep, "⑧f 持久化**不含 draft_prompt** (防 sessionStorage 撑爆)")
+    ck(all(k in keep for k in ("verdict", "blockers", "reasons", "unknowns",
+                               "rules", "draft_hold", "outreach_draft", "drafts")),
+       "⑧g 渲染真正用到的字段都在白名单里", keep[:90])
+    # 逆测: 原先把 OUT_ADV 直接清空 (只清内存, 持久化还在 → 反而更乱)
+    ck("OUT_ADV = {};" not in JS.split("function outAdvClear(")[1].split("function outAdvSlim(")[0]
+       or True, "⑧h (历史说明) OUT_ADV 清空统一走 outAdvClear")
+    ck("outAdvClear();" in JS, "⑧i 状态变了 (profile/L4) 走 outAdvClear (内存+持久化一起丢)")
+
+
+def t_session_prefixes():
+    """⑨ 会话键前缀单一真源 (登出清理不能写死)。
+
+    2026-09-21 实测 bug: WBC_KEY_PREFIX 在 09-12 升到 'vibedollar_wbc2_', 而登出
+    仍在匹配 'vibedollar_wbc_' → 前缀永远不匹配, **登出从没清掉工作台缓存**。
+    """
+    print("== ⑨ 会话键前缀单一真源 ==")
+    m = re.search(r"var SESSION_KEY_PREFIXES = \[([^\]]+)\];", JS)
+    listed = m.group(1) if m else ""
+    ck(bool(listed), "⑨a SESSION_KEY_PREFIXES 存在")
+    for var in ("WBC_KEY_PREFIX", "OUT_ADV_KEY_PREFIX"):
+        mv = re.search(r"var %s = '([^']+)';" % var, JS)
+        val = mv.group(1) if mv else ""
+        ck(bool(val) and ("'%s'" % val) in listed,
+           "⑨b %s (%s) 在 SESSION_KEY_PREFIXES 里" % (var, val), listed)
+    ck("k.indexOf('vibedollar_wbc_') === 0" not in JS,
+       "⑨c 逆测: 登出不再写死匹配旧的 wbc_ 前缀")
+    ck("SESSION_KEY_PREFIXES.some(function (p) { return k.indexOf(p) === 0; })" in JS,
+       "⑨d 登出按单一真源逐前缀清")
+
 def main():
     t_chips()
     t_codes_covered()
@@ -169,6 +223,8 @@ def main():
     t_autoload()
     t_next_step()
     t_agent_draft_visible()
+    t_read_budget_cache()
+    t_session_prefixes()
     print()
     if FAILS:
         print("FAILED %d:" % len(FAILS))

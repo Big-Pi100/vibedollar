@@ -291,7 +291,7 @@
             PROFILE = { username: (r.profile || {}).reddit_username || '',
                         karma: (r.profile || {}).reddit_karma,
                         age: (r.profile || {}).reddit_account_age_days };
-            OUT_ADV = {};                       // 让建议重新取 (L4 状态变了)
+            outAdvClear();                      // 让建议重新取 (L4 状态变了) + 清持久化
             toast(T('prof.saved'));
             renderProfileRow();
             if (wbTab === 'related') renderRelatedPane();
@@ -736,6 +736,10 @@
   // ── Key 门 / 订阅管理 ────────────────────────────────
   var DASH_CACHE_KEY = 'vibedollar_app_dash';
   var DASH_CACHE_MS = 15000;
+// 2026-09-21: 会话内持久化的键前缀 —— **单一真源** (登出/换账号按它清)。
+//   每个前缀都必须能在本文件找到对应的 var ..._KEY_PREFIX; 守卫在
+//   tests/test_app_advice_chips.py 里逐条断言 (防"改了前缀忘了登出清理")。
+var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_adv1_'];
 
   function cachedDash() {
     try {
@@ -763,6 +767,7 @@
       return;
     }
     wbRestore(); // 2026-09-06 B: 会话恢复工作台缓存 (F5 不重拉)
+    outAdvRestore(); // 2026-09-21: 建议缓存也恢复 (否则 F5 把每行建议重取一遍)
     var cached = cachedDash();
     if (cached) {
       state.balance = cached.balance || null;
@@ -848,12 +853,14 @@
     try {
       sessionStorage.removeItem(KEY_STORAGE);
       sessionStorage.removeItem(DASH_CACHE_KEY);
-      // 2026-09-06 B: 清本账号工作台缓存持久化 (前缀 v = vibedollar_wbc_)
-      // 2026-09-11: 同时清待评分本地清单 (vibedollar_pend_ — 属于本账号的判定草稿)
+      // 2026-09-06 B: 清本账号工作台缓存持久化 / 2026-09-11: 待评分本地清单
+      // 2026-09-21: 改成遍历**单一真源** SESSION_KEY_PREFIXES —— 原写死 'vibedollar_wbc_',
+      //   而 WBC_KEY_PREFIX 早在 09-12 就升到 'vibedollar_wbc2_' → 前缀永远匹配不上,
+      //   登出其实**从没清掉**工作台缓存 (候选/正文预览在标签里一直留到关标签)。
       var rem = [];
       for (var i = 0; i < sessionStorage.length; i++) {
         var k = sessionStorage.key(i);
-        if (k && (k.indexOf('vibedollar_wbc_') === 0 || k.indexOf('vibedollar_pend_') === 0)) rem.push(k);
+        if (k && SESSION_KEY_PREFIXES.some(function (p) { return k.indexOf(p) === 0; })) rem.push(k);
       }
       rem.forEach(function (k) { sessionStorage.removeItem(k); });
     } catch (e) { /* ignore */ }
@@ -3040,6 +3047,61 @@
   var OUT_MAX_INFLIGHT = 4;    // 并发上限 (读桶宽松, 但别一次 20 个)
   var OUT_RENDER_T = null;     // 重渲染去抖
   var OUT_DRAFTS = 6;
+  // ── 2026-09-21: 建议缓存**跨刷新**持久化 (F5/重开不再把 N 张卡重取一遍) ──────
+  // 实测成本: 相关线索面板**渲染多少行就自动取多少条建议** (每行 1 次 read 调用)。
+  //   355 一条订阅 100 行 → 打开一次面板 = 100 次 read (starter 读桶 240/分钟,
+  //   一次吃掉四成); 而 OUT_ADV 原先只是**内存**缓存 → F5 / 重开标签 / 换账号全丢,
+  //   又从头取一遍。队列错峰 (OUT_MAX_INFLIGHT) 只削峰, 不减总量。
+  // 存什么: 只存渲染真正用到的字段 (OUT_ADV_KEEP), **丢掉 draft_prompt**
+  //   (写作任务书, 每条约几 KB —— 存 100 行会把 sessionStorage 撑起来)。
+  // 新鲜期 30 分钟: agent 侧可能改写草稿, 过期就重新取。
+  var OUT_ADV_KEY_PREFIX = 'vibedollar_adv1_';
+  var OUT_ADV_MS = 30 * 60 * 1000;
+  var OUT_ADV_KEEP = ['ok', 'verdict', 'blockers', 'reasons', 'unknowns', 'rules',
+                      'draft_hold', 'outreach_draft', 'drafts', 'draft_start'];
+  var OUT_PERSIST_T = null;
+  function outAdvSlim(r) {
+    var o = {};
+    OUT_ADV_KEEP.forEach(function (k) { if (r && r[k] !== undefined) o[k] = r[k]; });
+    return o;
+  }
+  function outAdvPersist() {
+    try {
+      if (!state.apiKey) return;
+      var out = {};
+      Object.keys(OUT_ADV).forEach(function (id) {
+        out[id] = { t: Date.now(), a: outAdvSlim(OUT_ADV[id]) };
+      });
+      sessionStorage.setItem(OUT_ADV_KEY_PREFIX + state.apiKey, JSON.stringify(out));
+    } catch (e) { /* 存储满等忽略 */ }
+  }
+  // 队列跑完再落一次盘 (否则 100 张卡 = 100 次整表 JSON 序列化)
+  function outAdvPersistSoon() {
+    if (OUT_PERSIST_T) return;
+    OUT_PERSIST_T = setTimeout(function () { OUT_PERSIST_T = null; outAdvPersist(); }, 1000);
+  }
+  function outAdvRestore() {
+    OUT_ADV = OUT_ADV || {};   // gate() 调用得早, 此时 var OUT_ADV 还没执行到
+    try {
+      if (!state.apiKey) return;
+      var raw = sessionStorage.getItem(OUT_ADV_KEY_PREFIX + state.apiKey);
+      if (!raw) return;
+      var c = JSON.parse(raw) || {}, now = Date.now();
+      Object.keys(c).forEach(function (id) {
+        var e = c[id];
+        if (!e || !e.a) return;
+        if (now - (e.t || 0) > OUT_ADV_MS) return;   // 过期不采用 → 该行渲染时重取
+        OUT_ADV[id] = e.a;
+      });
+    } catch (e2) { /* ignore */ }
+  }
+  // 状态变了 (账号门槛/profile/L4 判定) → 内存 + 持久化一起丢
+  function outAdvClear() {
+    OUT_ADV = {};
+    try {
+      if (state.apiKey) sessionStorage.removeItem(OUT_ADV_KEY_PREFIX + state.apiKey);
+    } catch (e) { /* ignore */ }
+  }
 
   function outVerdictZh(v) {
     return v === 'can_reply' ? T('out.canish')
@@ -3157,6 +3219,7 @@
       OUT_BUSY[id] = false;
       if (r && r.ok) {
         OUT_ADV[id] = r;
+        outAdvPersistSoon();   // 落盘 (去抖) —— F5/重开不再重取这一行
         // 默认草稿: agent 那版排第 0 位 (有就用它, OUT_VAR=null); 否则按 draft_start 轮转模板
         if (OUT_VAR[id] == null && !String(r.outreach_draft || '').trim()) {
           OUT_VAR[id] = r.draft_start || 0;
