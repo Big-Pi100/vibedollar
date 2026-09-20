@@ -459,6 +459,11 @@ def _init_db():
     # 2026-08-20 Review P0: product_id/product_en 幂等迁移 (老库补列)
     _migrate_add_column(conn, "product_subs", "sd_json", "TEXT DEFAULT ''")
     # 2026-09-2x: 订阅级语言 (优先于账号级; '' = 跟随账号/自动判)。
+    # 2026-09-2x (owner: 结果回填要驱动得起来): 记下"这条**按判定就不该回**"
+    #   (verdict=dont_reply, 如 karma 门槛不够) —— 否则 drafts_missing 永远 >0,
+    #   流程永远停在"写草稿", 走不到"标结果"那一步。
+    #   drafts_missing 口径**不动** (owner 定), 另给 drafts_open / vetoed_n。
+    _migrate_add_column(conn, "delivered_log", "draft_skip", "TEXT DEFAULT ''")
     _migrate_add_column(conn, "product_subs", "lang", "TEXT DEFAULT ''")
     _migrate_add_column(conn, "product_subs", "product_id", "INTEGER DEFAULT 0")
     _migrate_add_column(conn, "product_subs", "product_en", "TEXT DEFAULT ''")
@@ -1499,10 +1504,24 @@ def vibe_mark_leads(
     """标记线索结果 (北极星"有效线索率"数据源)。
 
     outcome: valid (有效/行动) | invalid (无效) | contacted (已触达)
+
+    2026-09-2x (owner: 结果回填要驱动得起来): 回执里附**触达阶段进度** ——
+    objective 证据 (已发/存活/被删/有人回/回复率) + 还剩多少条没标 (todo.to_mark
+    含 id 清单)。这样"标记结果"这一步也是被回执推着走的, 而不是等 agent 想起来。
     """
     key = _require_auth(headers)
     from vibedollar_v2.pipeline.metrics import mark_leads
-    return mark_leads(key, lead_ids, outcome)
+    res = mark_leads(key, lead_ids, outcome)
+    if isinstance(res, dict):
+        try:
+            _conn = _init_db()
+            try:
+                res.update(_outreach_progress_fields(_conn, key))
+            finally:
+                _conn.close()
+        except Exception:  # noqa: BLE001 — 进度块失败不影响标记本身
+            pass
+    return res
 
 
 @mcp.tool()
@@ -2082,25 +2101,80 @@ def _supply_stats(conn, key: str, sub_ids=None, *, limit: int = 10) -> dict:
 
 
 def _outreach_counts(conn, key: str) -> dict:
-    """触达阶段三个欠账: 交付总数 / 有草稿 / 发出未标结果 (+ 下一条该写草稿的 id)。"""
+    """触达阶段的欠账 + **客观结果证据** (2026-09-2x owner: 结果回填要能驱动)。
+
+    欠账: 交付总数 / 有草稿 / 待写草稿(含被否决) / 待标结果 (+ id 清单)。
+      · drafts_missing = 空草稿条数 (口径不动);
+      · drafts_open    = 空草稿且**未被判定否决** (draft_skip 为空) —— 这才是"该写"的;
+      · vetoed_n       = draft_skip 非空 (verdict=dont_reply, 如 karma 不够) —— 它们
+        永远不会有草稿, 不能用来卡住流程。
+    证据: 已发出 / 存活 / 被删 / 自删 / **有人回** + 回复率 + 最近复查时间。
+      (数据来自 pipeline/outreach_monitor.py 的监控腿; 有人回 = 强有效信号, 但
+       有效/成交仍由 agent/人来判 —— 服务端只给证据。)
+    """
+    empty = {"delivered_total": 0, "drafts_written": 0, "drafts_missing": 0,
+             "drafts_open": 0, "vetoed_n": 0, "unmarked_n": 0, "next_delivered_id": 0,
+             "to_mark_ids": [], "sent_n": 0, "alive_n": 0, "removed_n": 0,
+             "self_deleted_n": 0, "replied_n": 0, "replied_ids": [],
+             "reply_rate": None, "last_checked_at": None}
     try:
         row = conn.execute(
             "SELECT COUNT(*), "
             "SUM(CASE WHEN COALESCE(outreach_draft,'') <> '' THEN 1 ELSE 0 END), "
-            "SUM(CASE WHEN outcome IS NULL OR outcome='' THEN 1 ELSE 0 END) "
+            "SUM(CASE WHEN outcome IS NULL OR outcome='' THEN 1 ELSE 0 END), "
+            "SUM(CASE WHEN COALESCE(outreach_comment_id,'') <> '' THEN 1 ELSE 0 END), "
+            "SUM(CASE WHEN outreach_state='alive' THEN 1 ELSE 0 END), "
+            "SUM(CASE WHEN outreach_state='removed' THEN 1 ELSE 0 END), "
+            "SUM(CASE WHEN outreach_state='self_deleted' THEN 1 ELSE 0 END), "
+            "SUM(CASE WHEN COALESCE(outreach_replies_n,0) > 0 THEN 1 ELSE 0 END), "
+            "MAX(outreach_checked_at), "
+            "SUM(CASE WHEN COALESCE(outreach_draft,'')='' "
+            "AND COALESCE(draft_skip,'')<>'' THEN 1 ELSE 0 END) "
             "FROM delivered_log WHERE api_key=?", (key,)).fetchone()
-        total = int(row[0] or 0)
-        written = int(row[1] or 0)
-        unmarked = int(row[2] or 0)
+        total, written, unmarked = int(row[0] or 0), int(row[1] or 0), int(row[2] or 0)
+        sent, alive = int(row[3] or 0), int(row[4] or 0)
+        removed, selfdel = int(row[5] or 0), int(row[6] or 0)
+        replied, vetoed = int(row[7] or 0), int(row[9] or 0)
+        drafts_missing = max(0, total - written)
         nxt = conn.execute(
             "SELECT MIN(id) FROM delivered_log WHERE api_key=? "
-            "AND COALESCE(outreach_draft,'') = ''", (key,)).fetchone()[0]
+            "AND COALESCE(outreach_draft,'') = '' AND COALESCE(draft_skip,'') = ''",
+            (key,)).fetchone()[0]
+        to_mark = [int(r[0]) for r in conn.execute(
+            "SELECT id FROM delivered_log WHERE api_key=? "
+            "AND (outcome IS NULL OR outcome='') ORDER BY id LIMIT 20", (key,)).fetchall()
+            if r[0]]
+        replied_ids = [int(r[0]) for r in conn.execute(
+            "SELECT id FROM delivered_log WHERE api_key=? "
+            "AND COALESCE(outreach_replies_n,0) > 0 "
+            "ORDER BY outreach_replies_n DESC, id LIMIT 10", (key,)).fetchall() if r[0]]
         return {"delivered_total": total, "drafts_written": written,
-                "drafts_missing": max(0, total - written), "unmarked_n": unmarked,
-                "next_delivered_id": int(nxt or 0)}
+                "drafts_missing": drafts_missing,
+                "drafts_open": max(0, drafts_missing - vetoed), "vetoed_n": vetoed,
+                "unmarked_n": unmarked, "next_delivered_id": int(nxt or 0),
+                "to_mark_ids": to_mark, "sent_n": sent, "alive_n": alive,
+                "removed_n": removed, "self_deleted_n": selfdel, "replied_n": replied,
+                "replied_ids": replied_ids,
+                "reply_rate": (round(replied / sent, 3) if sent else None),
+                "last_checked_at": (str(row[8]) if row[8] else None)}
     except Exception:  # noqa: BLE001
-        return {"delivered_total": 0, "drafts_written": 0, "drafts_missing": 0,
-                "unmarked_n": 0, "next_delivered_id": 0}
+        return dict(empty)
+
+
+def _filter_kwargs(fn, kw: dict) -> tuple:
+    """只把 builder 认识的键传进去; 多余的**显式报出来** (不静默丢)。
+
+    2026-09-2x 实测踩坑: _outreach_counts 新增 self_deleted_n, 而 builder 没这个
+    参数 -> TypeError 被 except 吞掉 -> 回执里 progress **整块消失**(没人发现)。
+    所以既过滤又暴露: 多余键进 progress_ignored, 异常进 progress_error。
+    """
+    import inspect
+    try:
+        params = inspect.signature(fn).parameters
+    except Exception:  # noqa: BLE001
+        return dict(kw), []
+    ok = {k: v for k, v in kw.items() if k in params}
+    return ok, sorted(set(kw) - set(ok))
 
 
 def _intake_progress_fields(conn, key: str, *, sub_ids=None, claimed_now: int = 0,
@@ -2119,16 +2193,21 @@ def _intake_progress_fields(conn, key: str, *, sub_ids=None, claimed_now: int = 
                                  quota_left=lim["quota_left"],
                                  gate_left=lim["gate_left"],
                                  affordable_over=lim["affordable_over"])
-        return {"progress": _sp.intake_progress(
-            claimed_now=claimed_now, scored_now=scored_now, delivered_now=delivered_now,
-            to_score=lim["to_score"], to_score_web=lim["to_score_web"],
-            to_score_by_sub=lim.get("to_score_by_sub"),
-            claimable_now=claim, limits=lim,
-            supply=_supply_noise(conn, key, sub_ids, batch_n=batch_n,
-                                 batch_irrelevant_rate=batch_irrelevant_rate),
-            **_outreach_counts(conn, key))}
-    except Exception:  # noqa: BLE001 — 进度块失败绝不影响主流程
-        return {}
+        _kw = dict(claimed_now=claimed_now, scored_now=scored_now,
+                   delivered_now=delivered_now, to_score=lim["to_score"],
+                   to_score_web=lim["to_score_web"],
+                   to_score_by_sub=lim.get("to_score_by_sub"),
+                   claimable_now=claim, limits=lim,
+                   supply=_supply_noise(conn, key, sub_ids, batch_n=batch_n,
+                                        batch_irrelevant_rate=batch_irrelevant_rate),
+                   **_outreach_counts(conn, key))
+        _ok, _extra = _filter_kwargs(_sp.intake_progress, _kw)
+        _out = {"progress": _sp.intake_progress(**_ok)}
+        if _extra:
+            _out["progress_ignored"] = _extra
+        return _out
+    except Exception as e:  # noqa: BLE001 — 进度块失败绝不影响主流程, 但**要看得见**
+        return {"progress_error": "%s: %s" % (type(e).__name__, str(e)[:120])}
 
 
 def _outreach_progress_fields(conn, key: str, *, draft_saved_now: bool = False) -> dict:
@@ -2141,11 +2220,16 @@ def _outreach_progress_fields(conn, key: str, *, draft_saved_now: bool = False) 
                                  quota_left=lim["quota_left"],
                                  gate_left=lim["gate_left"],
                                  affordable_over=lim["affordable_over"])
-        return {"progress": _sp.outreach_progress(
-            draft_saved_now=draft_saved_now, claimable_now=claim,
-            to_score=lim["to_score"], limits=lim, **_outreach_counts(conn, key))}
-    except Exception:  # noqa: BLE001
-        return {}
+        _kw = dict(draft_saved_now=draft_saved_now, claimable_now=claim,
+                   to_score=lim["to_score"], limits=lim,
+                   **_outreach_counts(conn, key))
+        _ok, _extra = _filter_kwargs(_sp.outreach_progress, _kw)
+        _out = {"progress": _sp.outreach_progress(**_ok)}
+        if _extra:
+            _out["progress_ignored"] = _extra
+        return _out
+    except Exception as e:  # noqa: BLE001
+        return {"progress_error": "%s: %s" % (type(e).__name__, str(e)[:120])}
 
 
 @mcp.tool()
@@ -5011,8 +5095,22 @@ def vibe_outreach_advice(
     #   连库失败绝不影响建议本身 —— 进度块是附加信息。
     if isinstance(out, dict):
         try:
+            _ensure_schema()   # draft_skip 列 (幂等)
             _conn = _init_db()
             try:
+                # 2026-09-2x: 判定"不该回"的条目标记 draft_skip —— 否则它永远空草稿,
+                #   drafts_missing 永远 >0, 流程永远停在"写草稿"走不到"标结果"。
+                #   口径不变 (drafts_missing 仍含它), 只是不再卡流程。
+                if (str(out.get("verdict") or "") == "dont_reply"
+                        and not str(draft or "").strip()):
+                    _conn.execute(
+                        "UPDATE delivered_log SET draft_skip=? WHERE api_key=? AND id=?",
+                        ("dont_reply", key, int(_id or 0)))
+                elif str(draft or "").strip():
+                    _conn.execute(
+                        "UPDATE delivered_log SET draft_skip='' WHERE api_key=? AND id=?",
+                        (key, int(_id or 0)))
+                _conn.commit()
                 out.update(_outreach_progress_fields(_conn, key,
                                                      draft_saved_now=bool(draft)))
             finally:

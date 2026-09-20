@@ -269,7 +269,8 @@ def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
             params.append(sub_id)
         rows = conn.execute(
             "SELECT id, url, title, subreddit, ts, outcome, "
-            "outreach_comment_id, outreach_state, outreach_checked_at, outreach_posted_at "
+            "outreach_comment_id, outreach_state, outreach_checked_at, outreach_posted_at, "
+            "outreach_replies_n, outreach_score, outreach_removal_reason, draft_skip "
             "FROM delivered_log "
             + cond + " ORDER BY id DESC LIMIT ? OFFSET ?",
             params + [limit, offset]).fetchall()
@@ -287,10 +288,42 @@ def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
              "outreach_comment_id": r[6] or None,
              "outreach_state": r[7] or None,
              "outreach_checked_at": (str(r[8]) if r[8] else None),
-             "outreach_posted_at": (str(r[9]) if r[9] else None)}
-            for r in rows], "total": total}
+             "outreach_posted_at": (str(r[9]) if r[9] else None),
+             # 2026-09-2x (owner: 结果回填/价值证据要给 agent 与客户看)
+             "outreach_replies_n": int(r[10] or 0),
+             "outreach_score": (int(r[11]) if r[11] is not None else None),
+             "outreach_removal_reason": r[12] or None,
+             "draft_skip": r[13] or None}
+            for r in rows], "total": total,
+            # 价值证据: 已发 N -> 存活 M -> 有人回 K (reply_rate)。有人回 = 强有效信号;
+            # 是否 valid/成交仍由人/agent 判 (vibe_mark_leads)。
+            "outreach_stats": _outreach_stats(conn, cond, params)}
     finally:
         conn.close()
+
+
+def _outreach_stats(conn, cond: str, params: list) -> dict:
+    """已发 / 存活 / 被删 / 有人回 / 回复率 —— 触达结果的价值证据 (零 LLM)。"""
+    try:
+        r = conn.execute(
+            "SELECT COUNT(*), "
+            "SUM(CASE WHEN COALESCE(outreach_comment_id,'') <> '' THEN 1 ELSE 0 END), "
+            "SUM(CASE WHEN outreach_state='alive' THEN 1 ELSE 0 END), "
+            "SUM(CASE WHEN outreach_state='removed' THEN 1 ELSE 0 END), "
+            "SUM(CASE WHEN outreach_state='self_deleted' THEN 1 ELSE 0 END), "
+            "SUM(CASE WHEN COALESCE(outreach_replies_n,0) > 0 THEN 1 ELSE 0 END), "
+            "MAX(outreach_checked_at) FROM delivered_log " + cond, params).fetchone()
+        sent = int(r[1] or 0)
+        replied = int(r[5] or 0)
+        return {"delivered": int(r[0] or 0), "sent": sent, "alive": int(r[2] or 0),
+                "removed": int(r[3] or 0), "self_deleted": int(r[4] or 0),
+                "replied": replied,
+                "reply_rate": (round(replied / sent, 3) if sent else None),
+                "last_checked_at": (str(r[6]) if r[6] else None),
+                "note": ("已发 = 服务端找到了你的评论; 存活/被删/有人回 由监控腿自动复查 "
+                         "(T+24h/72h/7d); 有人回 = 强有效信号, 但是否 valid/成交由你判")}
+    except Exception:  # noqa: BLE001
+        return {}
 
 
 def stats(api_key: str) -> dict:

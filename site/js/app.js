@@ -35,6 +35,7 @@
     curStats: null,      // 后端库存 {new,sent,delivered,rejected}
     recycled: [],        // 管道判 irrelevant 已自动提交 (本次会话, 可恢复)
     deliveredHist: [],   // 历史交付 (vibe_delivered)
+  relOutStats: {},     // 触达结果证据 (已发/存活/被删/有人回/回复率 — vibe_delivered.outreach_stats)
     loadError: false,
     // 2026-09-06 A (工作台缓存设计 docs/frontend-workbench-refresh-design-20260906.md):
     // 切订阅零重拉 — 每订阅缓存 + 视图状态; 仅首次打开/该订阅管道跑完/手动刷新才拉
@@ -2995,6 +2996,8 @@
       entry.at = Date.now();
       if (state.curSub && state.curSub.id === sid) {
         state.deliveredHist = entry.delivered.slice();
+        // 2026-09-2x (owner): 价值证据给客户看 —— 已发 N → 存活 M → 有人回 K (回复率)
+        state.relOutStats = (r.data && r.data.outreach_stats) || {};
         state.wbDelState = 'ok';
         // §2.3 徽章同源: 列表返回权威 total → 校正 delivered 徽章
         if (r.data && r.data.total != null && state.curStats) {
@@ -3244,6 +3247,11 @@
       h += '<p class="lead-body u-margin-top-5px"><b>' + esc(T('out.draft')) + ':</b> ' +
         esc(d.text) + '</p>' +
         '<div class="mi">' + esc(d.own ? T('out.draftOwn') : outDraftWhy(d)) + '</div>';
+    } else if (l && l.draft_skip) {
+      // 2026-09-2x: 判定"不该回"的条目 (如 karma 门槛不够) —— 不是"还没写", 是
+      //   "按判定就不该回"; 免得用户以为 agent 漏了活。
+      h += '<div class="out-chips">' +
+        outChip('✕ ' + T('out.skipShort'), 'blk', T('out.skipTip')) + '</div>';
     } else {
       h += '<div class="out-chips">' +
         outChip('? ' + T('out.noDraftShort'), 'unk', T('out.noDraft')) + '</div>';
@@ -3275,7 +3283,21 @@
     else if (st === 'removed') key = 'out.chipRemoved';
     else if (st === 'self_deleted') key = 'out.chipSelf';
     else if (cid) key = 'out.chipUnknown';
-    return '<span class="mi meta-kw">' + esc(T(key)) + '</span>';
+    // 2026-09-2x: 有人回 = 最强信号 (客观事实由服务端监控腿给, 判定仍归人/agent)
+    var rep = parseInt(d.outreach_replies_n || 0, 10);
+    var extra = rep > 0
+      ? '<span class="mi meta-kw out-replied">' + esc(T('rel.outReplied', { n: rep })) + '</span>'
+      : '';
+    return '<span class="mi meta-kw">' + esc(T(key)) + '</span>' + extra;
+  }
+  // 价值证据行 (owner: 客户要能看到回复率) —— 数据来自服务端监控腿, 不是我们编的
+  function outStatsHtml() {
+    var s = state.relOutStats || {};
+    if (!s.delivered) return '';
+    return '<span class="sync out-stats" title="' + esc(T('rel.outStatsTip')) + '">' +
+      esc(T('rel.outStats', { sent: s.sent || 0, alive: s.alive || 0, removed: s.removed || 0,
+        replied: s.replied || 0,
+        rate: (s.reply_rate == null ? '—' : Math.round(s.reply_rate * 100) + '%') })) + '</span>';
   }
   function outAdviceActsHtml(l) {
     var adv = OUT_ADV[l.id];
@@ -3382,6 +3404,7 @@
       '<span class="sync">' + esc(T('rel.pendingN', { n: all.filter(function (d) {
         return !d.outreach_comment_id || !d.outreach_state || d.outreach_state === 'unknown';
       }).length })) + '</span>' +
+      outStatsHtml() +
       syncHint((state.curStats && state.curStats.delivered) || 0, all.length, 'rel-refresh'));
     var bar = hd + '<div class="flt" id="relFlt">' + chips.map(function (c) {
       return '<button class="flt-btn' + (flt === c[0] ? ' on' : '') + '" data-f="' + c[0] + '">' +

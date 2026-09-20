@@ -225,12 +225,63 @@ def t_supply_gate():
        "⑥m stats 由服务端填 (纯函数不凭空造数据)")
 
 
+def t_result_feedback():
+    print("== ⑦ 结果回填: 客观证据给 agent + 下一步真的走到标记 ==")
+    a = sp.outreach_progress(delivered_total=19, drafts_missing=2, vetoed_n=2,
+                             drafts_written=17, unmarked_n=3, to_mark_ids=[10, 11, 12],
+                             sent_n=4, alive_n=3, removed_n=1, replied_n=1)
+    ck(a["next"]["do"] == "vibe_mark_leads",
+       "⑦a 被否决条目不再卡流程 (drafts_missing=2, vetoed=2 -> 走到标记)", a["next"]["do"])
+    ck(a["next"]["args"].get("delivered_ids") == [10, 11, 12],
+       "⑦b next.args 直接给待标记的 delivered_ids", a["next"]["args"])
+    ck(a["todo"]["to_mark"]["n"] == 3 and "valid" in a["todo"]["to_mark"]["outcome_legend"],
+       "⑦c todo.to_mark 带条数 + 口径")
+    ev = a["todo"]["outreach"]
+    ck((ev["sent"], ev["alive"], ev["removed"], ev["replied"]) == (4, 3, 1, 1)
+       and ev["reply_rate"] == 0.25, "⑦d 客观证据 (已发/存活/被删/有人回/回复率) 随回执", ev)
+    ck("由你判" in ev["note"], "⑦e 明说 valid/成交仍由 agent 判 (服务端只给证据)")
+    ck(a["stage_done"] is False, "⑦f 还有未标结果 -> 阶段未完成")
+    b = sp.outreach_progress(delivered_total=19, drafts_missing=2, vetoed_n=0,
+                             drafts_written=17, unmarked_n=3)
+    ck(b["next"]["do"] == "vibe_outreach_advice", "⑦g 真有该写的草稿时仍先写草稿", b["next"]["do"])
+    c = sp.outreach_progress(delivered_total=19, drafts_missing=2, vetoed_n=2,
+                             drafts_written=17, unmarked_n=0, sent_n=2, replied_n=0)
+    ck(c["stage_done"] is True, "⑦h 草稿(除否决)与结果都清了 -> 阶段完成")
+    i = sp.intake_progress(to_score=0, claimable_now=0, drafts_open=0, vetoed_n=2,
+                           unmarked_n=2, to_mark_ids=[7, 8], sent_n=1, replied_n=0)
+    ck(i["next"]["do"] == "vibe_mark_leads"
+       and i["todo"]["to_mark"]["delivered_ids"] == [7, 8],
+       "⑦i intake 侧也把[标记结果]当作下一步 (不必先调 advice)", i["next"]["do"])
+
+
+def t_result_wiring():
+    print("== ⑧ 结果回填接线 ==")
+    ck('_migrate_add_column(conn, "delivered_log", "draft_skip"' in SERVER
+       and "SET draft_skip=? WHERE api_key=? AND id=?" in SERVER,
+       "⑧a 判定[不该回]的条目写 draft_skip (不卡流程)")
+    ck("def _filter_kwargs(" in SERVER and "progress_ignored" in SERVER
+       and "progress_error" in SERVER,
+       "⑧f builder 参数过滤 + 多余键/异常**可见** (progress 不再可能静默整块消失)")
+    ck('"drafts_open": max(0, drafts_missing - vetoed)' in SERVER,
+       "⑧b drafts_open / vetoed_n 与 drafts_missing 并列 (口径不动)")
+    ck("to_mark_ids" in SERVER and "replied_ids" in SERVER,
+       "⑧c 待标记 id 清单 + 有人回 id 清单")
+    ck("res.update(_outreach_progress_fields(_conn, key))" in SERVER,
+       "⑧d vibe_mark_leads 回执带进度 (标完当场看到还剩多少)")
+    met = src("vibedollar_v2/pipeline/metrics.py")
+    ck("outreach_replies_n, outreach_score, outreach_removal_reason, draft_skip" in met
+       and "def _outreach_stats(" in met,
+       "⑧e 交付列表带回复数/赞数/移除原因 + 汇总回复率 (_outreach_stats)")
+
+
 def main():
     t_claimable()
     t_intake_next()
     t_shape()
     t_server_wiring()
     t_supply_gate()
+    t_result_feedback()
+    t_result_wiring()
     t_docs()
     print()
     if FAILS:

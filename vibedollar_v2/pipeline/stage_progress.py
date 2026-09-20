@@ -134,6 +134,21 @@ def supply_check(*, noise_kw=None, noise_subs=None, batch_n: int = 0,
             "rule": {"min_judged": NOISE_MIN_JUDGED, "noise_rate": NOISE_RATE,
                      "batch_min_n": BATCH_MIN_N, "batch_rate": BATCH_RATE}}
 
+def _evidence(sent_n, alive_n, removed_n, replied_n, replied_ids, reply_rate,
+              last_checked_at, self_deleted_n=0) -> dict:
+    """客观结果证据 (发出去之后的机械事实) —— 给 agent 判 valid 用的, 不是判定本身。"""
+    sent = _i(sent_n)
+    return {"sent": sent, "alive": _i(alive_n), "removed": _i(removed_n),
+            "self_deleted": _i(self_deleted_n),
+            "replied": _i(replied_n),
+            "reply_rate": (round(float(reply_rate), 3) if reply_rate is not None
+                           else (round(_i(replied_n) / sent, 3) if sent else None)),
+            "replied_ids": list(replied_ids or []),
+            "last_checked_at": last_checked_at,
+            "note": ("由服务端监控腿自动复查 (T+24h/72h/7d): 存活/被删/有人回 —— "
+                     "有人回 = 强有效信号, 但 valid/成交仍由你判")}
+
+
 def _base_next(*, do: str, why: str, gate: str = "", **args) -> dict:
     return {"do": do, "why": why, "args": {k: v for k, v in args.items() if v not in (None, "")},
             "gate": gate or STAGE_DONE_RULE}
@@ -145,12 +160,18 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                     drafts_missing: int = 0, drafts_written: int = 0,
                     unmarked_n: int = 0, next_delivered_id: int = 0,
                     delivered_total: int = 0, to_score_by_sub: dict | None = None,
-                    supply: dict | None = None) -> dict:
+                    supply: dict | None = None, drafts_open: int | None = None,
+                    vetoed_n: int = 0, to_mark_ids=None, sent_n: int = 0,
+                    alive_n: int = 0, removed_n: int = 0, replied_n: int = 0,
+                    replied_ids=None, reply_rate=None,
+                    last_checked_at=None, self_deleted_n: int = 0) -> dict:
     """intake 阶段进度。claimable_now 建议用本模块的 claimable_now() 算 (同源)。"""
     claimed_now, to_score = _i(claimed_now), _i(to_score)
     to_score_web, scored_now = _i(to_score_web), _i(scored_now)
     delivered_now, claim = _i(delivered_now), _i(claimable_now)
     drafts_missing, unmarked_n = _i(drafts_missing), _i(unmarked_n)
+    vetoed_n = _i(vetoed_n)
+    _open = _i(drafts_open) if drafts_open is not None else max(0, drafts_missing - vetoed_n)
     done = (to_score == 0 and claim == 0)
     lim = _limits(limits)
     # 2026-09-2x (实测发现): to_score 是**账号口径** (闸门只按 api_key 数), 而
@@ -185,13 +206,16 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                  (claim, lim.get("pool_available", 0), lim.get("daily_left", 0),
                   lim.get("quota_left", 0), lim.get("gate_left", 0))),
             limit=claim, peek_first=True)
-    elif drafts_missing > 0 or unmarked_n > 0:
+    elif _open > 0 or unmarked_n > 0:
         _why = ("intake 阶段走完 (待评分 0 / 可领 0) → 进入触达阶段: "
-                "%d 条交付还没草稿, %d 条发出去还没标结果" % (drafts_missing, unmarked_n))
+                "%d 条交付还没草稿%s, %d 条发出去还没标结果"
+                % (_open, (" (另有 %d 条按判定不该回, 不占流程)" % vetoed_n) if vetoed_n else "",
+                   unmarked_n))
         nxt = (_base_next(do="vibe_outreach_advice", why=_why,
                           delivered_id=next_delivered_id, include_body=True)
-               if drafts_missing > 0 else
+               if _open > 0 else
                _base_next(do="vibe_mark_leads", why=_why,
+                          delivered_ids=(to_mark_ids or None),
                           outcome="(valid|invalid|contacted)"))
     else:
         nxt = _base_next(
@@ -215,6 +239,12 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
             "todo": {"to_score": to_score, "to_score_web": to_score_web,
                      "to_score_by_sub": _bysub,
                      "claimable_now": claim, "delivered_total": _i(delivered_total),
+                     "to_mark": {"n": unmarked_n, "delivered_ids": list(to_mark_ids or []),
+                                 "outcome_legend": "valid(成交/有效)|invalid(无效)|contacted(已触达)"},
+                     "vetoed_n": vetoed_n,
+                     "outreach": _evidence(sent_n, alive_n, removed_n, replied_n,
+                                           replied_ids, reply_rate, last_checked_at,
+                                           self_deleted_n),
                      "limits": lim, "supply": supply or {}},
             "summary": summary,
             "next": nxt}
@@ -224,15 +254,24 @@ def outreach_progress(*, delivered_total: int = 0, drafts_missing: int = 0,
                       drafts_written: int = 0, unmarked_n: int = 0,
                       next_delivered_id: int = 0, draft_saved_now: bool = False,
                       claimable_now: int = 0, to_score: int = 0,
-                      limits: dict | None = None) -> dict:
+                      limits: dict | None = None, drafts_open: int | None = None,
+                      vetoed_n: int = 0, to_mark_ids=None, sent_n: int = 0,
+                      alive_n: int = 0, removed_n: int = 0, replied_n: int = 0,
+                      replied_ids=None, reply_rate=None,
+                      last_checked_at=None, self_deleted_n: int = 0) -> dict:
     """outreach 阶段进度 (vibe_outreach_advice 的响应挂在 progress)。"""
     delivered_total, drafts_missing = _i(delivered_total), _i(drafts_missing)
     drafts_written, unmarked_n = _i(drafts_written), _i(unmarked_n)
     claim, to_score = _i(claimable_now), _i(to_score)
+    vetoed_n = _i(vetoed_n)
+    _open = _i(drafts_open) if drafts_open is not None else max(0, drafts_missing - vetoed_n)
     lim = _limits(limits)
-    done = (drafts_missing == 0 and unmarked_n == 0)
+    # 被否决的条目**不阻塞阶段推进** (它们永远不会有草稿; drafts_missing 口径不变)
+    done = (_open == 0 and unmarked_n == 0)
+    _ev = _evidence(sent_n, alive_n, removed_n, replied_n, replied_ids, reply_rate,
+                    last_checked_at, self_deleted_n)
 
-    if drafts_missing > 0:
+    if _open > 0:
         nxt = _base_next(
             do="vibe_outreach_advice",
             why=("还有 %d 条交付没草稿%s —— 逐条取任务书 (draft_prompt) → 你的 LLM 写 "
@@ -242,7 +281,11 @@ def outreach_progress(*, delivered_total: int = 0, drafts_missing: int = 0,
     elif unmarked_n > 0:
         nxt = _base_next(
             do="vibe_mark_leads",
-            why=("%d 条交付已发出但**没标结果** —— 标完才能反哺词面质量" % unmarked_n),
+            why=("%d 条交付还没有结果 —— 客观证据已给你 (已发 %s / 存活 %s / 有人回 %s): "
+                 "见 todo.outreach, 然后 outcome=valid|invalid|contacted"
+                 % (unmarked_n, _ev["sent"], _ev["alive"], _ev["replied"])),
+            delivered_ids=(to_mark_ids or None),
+            evidence=("有人回 %s 条 (reply_rate %s)" % (_ev["replied"], _ev["reply_rate"])),
             outcome="(valid|invalid|contacted)")
     elif to_score > 0 or claim > 0:
         nxt = _base_next(
@@ -255,17 +298,24 @@ def outreach_progress(*, delivered_total: int = 0, drafts_missing: int = 0,
             why="触达阶段也走完 (无待写草稿/无待标结果) —— 复盘已交付清单或等下一轮",
             gate="本阶段已走完")
 
-    summary = ("本阶段(%s) 已交付 %d 条: 有草稿 %d / 还差草稿 %d; 已发未标结果 %d"
+    summary = ("本阶段(%s) 已交付 %d 条: 有草稿 %d / 还差草稿 %d%s; 已发 %s 存活 %s 被删 %s "
+               "有人回 %s (回复率 %s); 未标结果 %d"
                % (STAGE_LABELS[STAGE_OUTREACH], delivered_total, drafts_written,
-                  drafts_missing, unmarked_n))
+                  _open, (" (另 %d 条按判定不该回)" % vetoed_n) if vetoed_n else "",
+                  _ev["sent"], _ev["alive"], _ev["removed"], _ev["replied"],
+                  _ev["reply_rate"], unmarked_n))
     return {"stage": STAGE_OUTREACH,
             "stage_index": STAGE_ORDER.index(STAGE_OUTREACH) + 1,
             "stage_total": len(STAGE_ORDER),
             "stage_label": STAGE_LABELS[STAGE_OUTREACH],
             "stage_done": bool(done),
             "round": {"draft_saved_now": bool(draft_saved_now)},
-            "todo": {"drafts_missing": drafts_missing, "drafts_written": drafts_written,
+            "todo": {"drafts_missing": drafts_missing, "drafts_open": _open,
+                     "vetoed_n": vetoed_n, "drafts_written": drafts_written,
                      "unmarked_delivered": unmarked_n, "delivered_total": delivered_total,
+                     "to_mark": {"n": unmarked_n, "delivered_ids": list(to_mark_ids or []),
+                                 "outcome_legend": "valid(成交/有效)|invalid(无效)|contacted(已触达)"},
+                     "outreach": _ev,
                      "limits": lim},
             "summary": summary,
             "next": nxt}
