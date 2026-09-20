@@ -3248,6 +3248,15 @@
       //   不再显示任何出处说明; 模板兜底已按 G4 下线, 也就无需再区分 agent/模板。
       h += '<p class="lead-body u-margin-top-5px"><b>' + esc(T('out.draft')) + ':</b> ' +
         esc(d.text) + '</p>';
+      // 2026-09-2x (owner: "我的意思是要写, 但是没有"): 账号门槛型 dont_reply 仍要写草稿
+      //   —— 草稿照常显示, 另外给一条"门槛未达, 补齐后再发"的提示 (不吞草稿)。
+      var _hold = (OUT_ADV[l.id] || {}).draft_hold || {};
+      if (_hold.level === 'account') {
+        var _hb = (_hold.blocks || [])[0] || {};
+        h += '<div class="out-chips">' + outChip('! ' + T('out.draftHoldAcct', {
+          have: _hb.have, need: _hb.need }), 'blk',
+          T('out.draftHoldAcctTip')) + '</div>';
+      }
     } else if (l && l.draft_skip) {
       // 2026-09-2x: 判定"不该回"的条目 (如 karma 门槛不够) —— 不是"还没写", 是
       //   "按判定就不该回"; 悬停给**具体原因** (karma 差多少), 免得用户以为 agent 漏活。

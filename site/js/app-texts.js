@@ -211,6 +211,8 @@ window.VibeLangTexts = {
   'rel.outStatsTip': { zh: "已发 = 服务端找到了你的评论；存活/被删/有人回 由监控腿自动复查（T+24h/72h/7d）。有人回是强有效信号，但「成交/有效/无效」仍由你判定。",
                        en: "sent = the server found your comment; alive/removed/replied are re-checked automatically at T+24h/72h/7d. A reply is a strong valid signal, but valid/invalid is still your call." },
   'rel.outReplied': { zh: "有人回 {n}", en: "{n} replies" },
+  'out.draftHoldAcct': { zh: "门槛未达（{have}/{need}）草稿先备好", en: "gate not met ({have}/{need}) — draft kept" },
+  'out.draftHoldAcctTip': { zh: "这条内容可以回，但你的账号在该社区门槛未达（如 karma）—— 草稿已备好，补齐门槛后再发出；发不发仍由你决定。", en: "The content is worth replying to, but your account is below this community's gate (e.g. karma) — the draft is kept for when it clears; sending is still your call." },
   'out.skipShort': { zh: "按判定不该回", en: "advice: don't reply" },
   'out.skipTip': { zh: "服务端判定这条不该回（例如你的账号 karma 不够、该社区门槛未达、或被 L2 否决）—— 因此不会有草稿。这是判定结果，不是 agent 漏活。", en: "The server judged this one as do-not-reply (e.g. account karma below the gate, or blocked by the L2 veto), so no draft is expected — this is a verdict, not a missed step." },
   'out.gateHead': { zh: "拦阻项", en: "Blockers" },

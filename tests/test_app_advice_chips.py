@@ -140,6 +140,13 @@ def t_agent_draft_visible():
        "⑦b 判定[不该回]的条目有明确标签 (不是[暂无草稿])")
     ck("l.draft_skip" in JS and "_b0 ? outLine(_b0) : T('out.skipTip')" in JS,
        "⑦c 该标签悬停给**具体原因** (如 karma 差多少), 不是一句泛泛说明")
+    # 2026-09-2x (owner: "我的意思是要写, 但是没有"): 账号门槛型 dont_reply 仍要写草稿 ——
+    #   草稿照常渲染, 另加"门槛未达, 草稿先备好"提示 (不吞草稿)。
+    ck("draft_hold" in JS and "out.draftHoldAcct" in JS and "'out.draftHoldAcct'" in TEXTS,
+       "⑦d 账号门槛型 dont_reply: 草稿照常显示 + [门槛未达] 提示 (不吞草稿)")
+    ck("draft_allowed" in src("vibedollar_v2/mcp_server.py")
+       and "level" in src("vibedollar_v2/mcp_server.py"),
+       "⑦e 服务端区分 content/account 两级否决 (content 才不发任务书)")
     ck("draft_source" in src("vibedollar_v2/mcp_server.py")
        or "draft_source" in src("vibedollar_v2/pipeline/outreach_advice.py"),
        "⑦c 服务端回传 draft_source (agent/web/none)")

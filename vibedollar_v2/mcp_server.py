@@ -5093,26 +5093,38 @@ def vibe_outreach_advice(
     #   触达阶段的进度 = 已交付 N 条 / 有草稿 M 条 / 还差 K 条 / 已发未标结果 J 条,
     #   next.do 给出下一条该处理的 delivered_id (或该去 vibe_mark_leads)。
     #   连库失败绝不影响建议本身 —— 进度块是附加信息。
-    # 2026-09-2x (owner: "Verdict Don't reply 不生成草稿吗?"): 判定"不要回"的条目
-    #   **不下发写作任务书** —— 此前实测 dont_reply 的条目照样返回 2.6k 字符的
-    #   draft_prompt, agent 很容易照写, 与判定自相矛盾。现在: prompt/drafts 清空 +
-    #   draft_allowed=false + draft_blocked(为什么/门槛差多少), 并说明补齐后仍可
-    #   draft= 交稿 (人/agent 可以覆盖判定)。
-    if isinstance(out, dict) and str(out.get("verdict") or "") == "dont_reply":
+    # 2026-09-2x (owner 两次澄清: 1) "Don't reply 不生成草稿吗?" 2) "我的意思是要写, 但是没有")
+    #   → **账号门槛型**的 dont_reply (karma/账号年龄不够) 仍然要**写草稿**:
+    #     内容能回, 只是这个号现在发不出去/会被 AutoMod 拦; 门槛是可补齐的,
+    #     草稿先备好 (owner: 要写, 但是没有)。
+    #   只有**内容级否决** (帖子已删/locked/社区禁回 等, 非 archive_gate 门槛) 才
+    #     不下发任务书 + 记 draft_skip —— 那种写了也没用。
+    _ACCT_GATE_CODES = ("karma_block", "acct_age_block")
+    _content_veto = False   # 供下方 draft_skip 写入使用 (非 dict 响应时保持 False)
+    if isinstance(out, dict):
+        _verdict = str(out.get("verdict") or "")
         _pv = out.get("publish_verdict") or {}
-        out["draft_allowed"] = False
-        out["draft_blocked"] = {
-            "verdict": "dont_reply",
-            "basis": _pv.get("basis") or "",
-            "blocks": out.get("blockers") or [],
-            "why": (out.get("verdict_zh") or "")[:160],
-            "note": ("verdict=不要回 → 服务端不下发写作任务书 (draft_prompt 为空), "
-                     "这条不该有草稿; 若你/用户判定可以照发 (例如账号门槛已补齐), "
-                     "仍可把成稿放进 draft= 交稿 —— 会带 draft_warn 提示")}
-        out["draft_prompt"] = ""
-        out["drafts"] = []
-        if str(draft or "").strip():
-            out["draft_warn"] = "该条判定为 dont_reply, 草稿已存但你确认过门槛再发"
+        _blocks = out.get("blockers") or []
+        _acct_only = bool(_blocks) and all(
+            str((b or {}).get("code") or "") in _ACCT_GATE_CODES for b in _blocks)
+        _acct_gate = (str(_pv.get("basis") or "") == "archive_gate" and _acct_only)
+        _content_veto = (_verdict == "dont_reply" and not _acct_gate)
+        if _verdict == "dont_reply":
+            out["draft_hold"] = {
+                "level": ("content" if _content_veto else "account"),
+                "blocks": _blocks,
+                "basis": _pv.get("basis") or "",
+                "note": ("内容级否决 (帖子已删/社区禁回等) —— 不写草稿" if _content_veto else
+                         "账号门槛不够 (karma/账号年龄) —— **草稿照写**, 门槛补齐后再发出; "
+                         "服务端只提示, 发不发由你判")}
+        out["draft_allowed"] = not _content_veto
+        if _content_veto:
+            out["draft_prompt"] = ""
+            out["drafts"] = []
+        if str(draft or "").strip() and _verdict == "dont_reply":
+            out["draft_warn"] = ("该条 verdict=dont_reply (" +
+                                 ("内容级否决" if _content_veto else "账号门槛未达") +
+                                 "), 草稿已存 —— 确认门槛/判定后再发")
     if isinstance(out, dict):
         try:
             _ensure_schema()   # draft_skip 列 (幂等)
@@ -5121,8 +5133,7 @@ def vibe_outreach_advice(
                 # 2026-09-2x: 判定"不该回"的条目标记 draft_skip —— 否则它永远空草稿,
                 #   drafts_missing 永远 >0, 流程永远停在"写草稿"走不到"标结果"。
                 #   口径不变 (drafts_missing 仍含它), 只是不再卡流程。
-                if (str(out.get("verdict") or "") == "dont_reply"
-                        and not str(draft or "").strip()):
+                if (_content_veto and not str(draft or "").strip()):
                     _conn.execute(
                         "UPDATE delivered_log SET draft_skip=? WHERE api_key=? AND id=?",
                         ("dont_reply", key, int(_id or 0)))
