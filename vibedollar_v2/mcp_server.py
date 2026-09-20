@@ -5317,6 +5317,78 @@ def vibe_sub_safety(
 
 
 @mcp.tool()
+def vibe_pool_purge(
+    subscription_id: int,
+    kw: str = "",
+    sub: str = "",
+    out_of_scope: bool = False,
+    dry_run: bool = True,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """清理**未领取**库存 (status='new') —— 供给侧收噪声的「清库存」动作。
+
+    为什么有这个工具 (2026-09-2x, owner: "为什么 agent 没做这些动作, 这些不该是 agent
+    该做的吗?"): 停词会自动清库存 (`vibe_keyword_remove` 的 purge_pool), 但
+      · **想留的词**其旧库存仍会垄断领取轮转 (355 实测: first customers 3460 行 =
+        池子的 69%, 交付率 13% —— 词不该杀, 但旧库存该清);
+      · **已移出清单的 sub** 的存量行仍能被领出来 (355 实测 1117 行)。
+    这两类以前没有入口, 于是 agent 只能"看着噪声继续领"。这就是那个入口。
+
+    参数 (可组合, AND):
+      kw            只清这个词的库存
+      sub           只清这个 sub 的库存 (大小写不敏感)
+      out_of_scope  清所有「subreddit 已不在本订阅清单」的库存
+      dry_run       默认 True: 只报会删多少 + 抽 3 条样例, **不删**
+
+    安全边界: 只删 status='new' (从未领取 = 从未计费, 删除**零账目影响**);
+      sent/delivered/rejected 是已发生的历史, 一律不动。
+    建议: 先 dry_run 看数, 再 dry_run=false; 做完用 vibe_opt_log 记一笔决策叙事。
+    """
+    key = _require_auth(headers)
+    kw = (kw or "").strip()
+    sub_n = norm_sub(sub) if sub else ""
+    if not (kw or sub_n or out_of_scope):
+        return _err("至少给一个条件: kw / sub / out_of_scope=true",
+                    "pass kw=..., sub=... or out_of_scope=true")
+    conn = _init_db()
+    try:
+        own = conn.execute("SELECT 1 FROM product_subs WHERE id=? AND api_key=?",
+                           (subscription_id, key)).fetchone()
+        if not own:
+            return _err("订阅不存在或不属于你", "check the subscription_id")
+        where = ["api_key=?", "sub_id=?", "status='new'", NONDELIVERABLE_FILTER]
+        args: list = [key, subscription_id]
+        if kw:
+            where.append("LOWER(kw)=LOWER(?)")
+            args.append(kw)
+        if sub_n:
+            where.append("LOWER(subreddit)=LOWER(?)")
+            args.append(sub_n)
+        if out_of_scope:
+            where.append("LOWER(subreddit) NOT IN (SELECT LOWER(sub) FROM product_sub_list "
+                         "WHERE sub_id=?)")
+            args.append(subscription_id)
+        _w = " AND ".join(where)
+        n = int(conn.execute("SELECT COUNT(*) FROM lead_pool WHERE " + _w, tuple(args)).fetchone()[0] or 0)
+        sample = [{"id": int(r[0]), "sub": str(r[1] or ""), "kw": str(r[2] or ""),
+                   "title": str(r[3] or "")[:60]}
+                  for r in conn.execute(
+                      "SELECT id, subreddit, kw, title FROM lead_pool WHERE " + _w
+                      + " ORDER BY id LIMIT 3", tuple(args)).fetchall()]
+        if dry_run or n == 0:
+            return {"ok": True, "dry_run": True, "would_purge": n, "sample": sample,
+                    "note": ("只删未领取 (status='new', 从未计费); 确认后带 "
+                             "dry_run=false 再调一次")}
+        conn.execute("DELETE FROM lead_pool WHERE " + _w, tuple(args))
+        conn.commit()
+        return {"ok": True, "dry_run": False, "purged": n, "sample": sample,
+                "note": ("已清 %d 条未领取库存 (零账目影响); 建议 vibe_opt_log 记一笔"
+                         % n)}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
 def vibe_sub_list_update(
     subscription_id: int,
     subs: list[str] = None,

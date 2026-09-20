@@ -117,10 +117,12 @@ def supply_check(*, noise_kw=None, noise_subs=None, batch_n: int = 0,
                                             x["rejected"] + x["delivered"]) for x in subs[:3]))
     if batch_hit:
         bits.append("本批 %d 条里 %.0f%% 判无关" % (n, (rate or 0) * 100))
-    why = ("；".join(bits) + " —— 停词/移 sub 是**你的决定** (服务端零决策): "
+    why = ("；".join(bits) + " —— **这是你的活** (服务端只给数据与入口, 不是等人的批准): "
            "vibe_keyword_remove(subscription_id, kw, force=true, note=理由) / "
-           "vibe_sub_list_update(subscription_id, subs=[…], mode=\"remove\") 之后 "
-           "vibe_opt_log(outcome=..., reason=...) 记一笔; 做完再领下一批"
+           "vibe_sub_list_update(subscription_id, subs=[…], mode=\"remove\"); "
+           "想留词但不要旧库存 → vibe_pool_purge(subscription_id, kw=…) (先 dry_run); "
+           "做完 vibe_opt_log(outcome=..., reason=...) 记一笔, 再领下一批。"
+           "**别问、也别继续把噪声领出来**"
            if gate else "供给侧暂无达标噪声 (需判过 >=%d 条且噪声率 >=%.0f%%)"
            % (NOISE_MIN_JUDGED, NOISE_RATE * 100))
     return {"gate": gate, "why": why, "noise_kw": kws, "noise_subs": subs,
