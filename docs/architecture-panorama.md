@@ -69,7 +69,8 @@
 
 ### 0b. vibedollar_v2/ 分类（代理 a59545c9 结论，41/41 全分类）
 
-- **核心生产活跃 21**：mcp_server / v3_scheduler / pipeline(db, product_match, sub_pull, post_store, word_pool, word_optimizer, word_initializer, sub_system, sub_discovery, commitment_guard, comment_enrich, feedback(decide_* 每日接线), run_log, monitoring(sub_pull 熔断), metrics(mcp:678), desc_fetch(mcp:845), kw_utils) / modules/sub_expander / providers/arctic_shift_provider
+- **核心生产活跃 20**：mcp_server / v3_scheduler / pipeline(db, product_match, sub_pull, post_store, word_pool, word_optimizer, word_initializer, sub_system, commitment_guard, comment_enrich, feedback(decide_* 每日接线), run_log, monitoring(sub_pull 熔断), metrics(mcp:678), desc_fetch(mcp:845), kw_utils) / modules/sub_expander / providers/arctic_shift_provider
+  （原文 21 含 `pipeline/sub_discovery` —— **2026-09-21 已删**：选 sub 只能是 agent 从目录里搜或客户手动指定）
 - **独立工具 7**：tools/ 全部（bench_providers, e2e_http_test, e2e_sub_test, e2e_test, run_pipeline, optimize, distill）
 - **一次性可归档 1**：migrate_sqlite_to_pg.py（线上已 PG）
 - **废弃/建议删 8**：sub_backend.py（V3_SWITCH=0 才启）/ post_driven_match.py（if False 停用）/ pipeline/distill.py（头标废弃 P3）/ monitor.py（v2 池冻结）/ providers kevsosmooth（零引用）/ anysearch（通道移除）/ prowlo（仅回退）/ modules/reddit_collector（V3 主链不用）
@@ -158,7 +159,8 @@
 | cron 营销链活跃 | ✓（marketing_flow/sub_operator/fetch_inbound/mkt_check 实证）| ✅ |
 | sub_catalog 新 + expand_sub_pool 废弃 | ✓（09-03 游标翻页版部署）| ✅ |
 | mkt_scoring 退役 / post_driven_match if False | ✓（09-02/08-28 实证）| ✅ |
-| feedback decide_* 每日接线 / sub_discovery 新增 | ✓（v3_scheduler run_daily/discover 接线）| ✅ |
+| feedback decide_* 每日接线 | ✓（v3_scheduler run_daily 接线）| ✅ |
+| ~~sub_discovery 新增~~ | ⛔ **2026-09-21 已删除**（自动腿 09-09 退役；选 sub 归 agent/客户）| — |
 
 ### 5.2 关键修正（2026-09-05 二次实证后更新）
 
@@ -212,6 +214,6 @@ P3（生成物/垃圾——服务器清理）: social-pipeline node_modules 86MB
 
 ## 附录 B. 生产服务 import 链（判断"核心依赖"的依据）
 - mcp_server.py (v2) import: 全部 vibe_* 工具 + mailer + pipeline.config/llm 等
-- v3_scheduler import: pipeline.config + vibedollar_v2.pipeline.* (product_match/sub_pull/post_store/word_*/feedback/monitor/sub_system/sub_discovery/commitment_guard/desc_fetch/comment_enrich/run_log/monitoring/providers)
+- v3_scheduler import: pipeline.config + vibedollar_v2.pipeline.* (product_match/sub_pull/post_store/word_*/feedback/monitor/sub_system/commitment_guard/desc_fetch/comment_enrich/run_log/monitoring/providers)
 - 根 pipeline/ 被 V3 import 的文件 = **运行必需**：config/llm/llm_scorer/signal_lexicon/models/collector/providers(BaseProvider)/modules.hypothesis_generator
 

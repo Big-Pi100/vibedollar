@@ -20,7 +20,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/v3_scheduler.py",
    "repo": "vibedollar_v2/v3_scheduler.py",
-   "md5": "aa1f5614057c72132d9e0b799e4f7775",
+   "md5": "8084d82e3ecbc56af4a02d3b6f0d3017",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -815,7 +815,6 @@
    "vibedollar_v2/pipeline/run_log.py",
    "vibedollar_v2/pipeline/score_batch.py",
    "vibedollar_v2/pipeline/stage_progress.py",
-   "vibedollar_v2/pipeline/sub_discovery.py",
    "vibedollar_v2/pipeline/sub_pull.py",
    "vibedollar_v2/pipeline/sub_rules.py",
    "vibedollar_v2/pipeline/sub_rules_lock.py",

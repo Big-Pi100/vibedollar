@@ -66,7 +66,7 @@
 | daily optimize_sub_pool（换血） | run_daily L436 | 停（reserve_sync+词搜数据链已够）|
 | daily map_products（行业分类） | run_daily | 停（产出无人消费）|
 | desc_fetch `_gen_sd_json` | mcp _fetch_desc 线程 | 消费方 sd_gen → vibe_sd_update |
-| sub_discovery LLM 腿 | L176-186 | catalog 词法腿保留 |
+| ~~sub_discovery 整个模块~~ | ~~L1-274~~ | ⛔ **2026-09-21 已删除**（自动腿 09-09 退役；选 sub 归 agent 从目录搜 / 客户手动指定）|
 | sub_backend（V2 引擎） | 整文件 | 删除+移除复活口 |
 
 ## 3. MCP 服务调整（25 工具按职责分组）

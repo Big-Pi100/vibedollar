@@ -26,7 +26,7 @@ word_optimizer.optimize_daily / commitment_guard→optimize_product (服务端 L
 word_optimizer.audit_sample (服务端 LLM 抽检)
 sub_system.optimize_sub_pool (服务端 LLM 猜 sub 换血)
 map_products.run_unmapped (服务端 LLM 行业分类)
-sub_discovery.run_for_new (新订阅一次: catalog 词法 + LLM 腿)
+~~sub_discovery.run_for_new (新订阅一次: catalog 词法 + LLM 腿)~~  ⛔ 2026-09-21 模块已删
 ```
 
 ## 2. 三张 sub 表（我此前最混乱的地方）
@@ -57,7 +57,7 @@ sub_discovery.run_for_new (新订阅一次: catalog 词法 + LLM 腿)
 | 6 | run_daily → optimize_sub_pool（LLM 猜 sub 换血）| 每产品每日 ≤1 | sub_monitor 增删 | sub_pull 拉取池 | **每天 ~30 次真实 LLM**（日志 blood=34）|
 | 7 | run_daily → map_products.run_unmapped（LLM 行业分类）| 24h × ≤5 | product_industries | 仅 post_driven_match（已停 `if False`）+ words_to_pool（无调度）| **产出无人消费**，每天 5 次纯浪费 |
 | 8 | vibe_subscribe → _fetch_desc 线程 → _gen_sd_json（LLM 供需）| 每新订阅 1 | sd_json | 冷启动打分上下文 | Phase 1 前端已接管 sd；停后只保留 product_en 官网抓取（纯 HTTP）|
-| 9 | sub_discovery.run_for_new（新订阅）→ expand_subreddits LLM 腿 | 每新订阅 1 次 | sub_monitor 新增 | 拉取池冷启动 | 38 订阅已全发现，日志 checked=0（无新订阅 → 当前零成本）|
+| 9 | ~~sub_discovery.run_for_new（新订阅）→ expand_subreddits LLM 腿~~ | ⛔ **2026-09-21 已删除**（LLM 腿 09-05 停 + 自动腿 09-09 退役 → 模块整体删）| — | — | 选 sub 只能是 agent `vibe_sub_catalog`/`vibe_sub_search` 或客户手动指定 |
 | 10 | sub_backend.py（V2 引擎，6 个 LLM 点）| 已停（V3_SWITCH=0 才启）| — | — | 删除文件+复活口防回滚 |
 
 ## 5b. sub 拉取机制详解 + "数据闭环自足、LLM 仅补充阀"（2026-09-05 用户追问确认）
@@ -143,7 +143,7 @@ WHERE s.last_pull_at = '' OR s.last_pull_at <= now
 |---|---|---|
 | `optimize_sub_pool` 调用者 | context：仅 `run_daily`（v3_scheduler L277）| ✅ |
 | `init_product`（空词自愈）影响面 | impact：3 直接调用者 = product_match.run_product_pipeline + `_v3_immediate`(mcp) + run_pipelines；risk CRITICAL | ✅ |
-| sub 池管理涉及文件 | query：post_store / monitor / sub_discovery / v3_scheduler / sub_system / sub_pull | ✅ |
+| sub 池管理涉及文件 | query：post_store / monitor / v3_scheduler / sub_system / sub_pull（sub_discovery 已删）| ✅ |
 | 词优化闭环文件 | query：word_optimizer / optimizer / word_pool / v3_scheduler / sub_backend | ✅ |
 | 服务端 LLM 出口 | 根 pipeline/llm.py call_llm → deepseek（两份子代理研读 + 图谱均确认）| ✅ |
 

@@ -25,8 +25,8 @@ SHALLOW_WINDOW_DAYS = 30  # 2026-09-16 (owner 决策 P0-4): 7 → **30** —— 
                           # 依据: lead_pool 未领候选里 **7–30 天的有 66,994 条 (71%)**, 而 C5 设计是
                           # "未领候选不存正文, **领取时**才从语料附着" → 语料只留 7 天 = 这批候选
                           # 领取时取不到正文 (实测 delivered_log 已 404/868 = 46% 缺正文)。
-                          # ⚠️ 连带 (自动继承本常量, 无需另改): tick 冷启动窗 sub_pull.py:883、
-                          # 新 sub 发现窗 sub_discovery.py:213。probe 已于 2026-09-11 下线, 不受影响。
+                          # ⚠️ 连带 (自动继承本常量, 无需另改): tick 冷启动窗 sub_pull.py:883。
+                          # (原还有"新 sub 发现窗 sub_discovery.py:213" —— 该模块 2026-09-21 已删。)
 # ── 保留上限 = 该 sub 的**取货/目标帽** (硬约束①: 保留上限 ≥ 拉取帽, 否则"拉了又删") ──
 # 口径与 scripts/shallow_pool_sweep._target() 完全对齐 (该函数已改为引用下面这些常量;
 # 值由 tests/test_retention_ceiling.py 交叉断言守着 —— 别只改一边)。
@@ -1105,8 +1105,8 @@ def catalog_ensure(sub: str, conn=None) -> bool:
     (`scripts/sub_catalog.py --min <订阅门槛>`), 而 `product_sub_list`(订阅清单) /
     `sub_monitor`(拉取池) 的写入路径**从不登记** → 用户/agent 自己要的 niche sub
     (订阅数低于扫描门槛) 永远不在注册表 → P2 (`shallow_pool_sweep` 只遍历
-    sub_catalog) 补不了它的货、B3 发现 (`sub_discovery` 只在目录内词法匹配) 也
-    搜不到它。实测缺口: 207 锚点里 **45 个**不在目录; 1156 个出过线索的 sub 里
+    sub_catalog) 补不了它的货 (B3 发现腿`sub_discovery` 也已于 2026-09-21 删除)。
+    实测缺口: 207 锚点里 **45 个**不在目录; 1156 个出过线索的 sub 里
     **145 个**不在目录。
     插入行 `fetched=0 / num_posts=-1`(未知) → C2 回填下一轮补体量。
     返回 True = 新登记; False = 已在目录。

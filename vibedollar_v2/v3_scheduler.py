@@ -10,12 +10,15 @@
 - 8h:    reserve_sync — 在池 sub delivered 分层 (deep 90d / high / low)
 - 每日:  通知 + 回灌聚合 + 清理 (按 tier) + FTS 重建 + 承诺报告
 - 退役 (2026-09-09): 词搜腿 C-2 / sub_discovery 自动拉 S2 / comment_enrich
-  (按帖拉评论, 双通道取代) / 热度腿 S1 / rollback+行业 retire+换血+扩词 —
-  函数保留可手动调, CLI 见下。
+  (按帖拉评论, 双通道取代) / 热度腿 S1 / rollback+行业 retire+换血+扩词。
+- **已删除 (2026-09-21)**: `pipeline/sub_discovery.py` 整个模块 + `--discover` CLI ——
+  它的自动腿 09-09 就退役了, 剩下的是"人工触发机械选 sub"; owner 定调: 选 sub 只能是
+  **agent 从目录里搜**(vibe_sub_catalog / vibe_sub_search)**或客户手动指定**,
+  服务端不抽词、不代选。表 `sub_discovery_log` 作为历史留痕保留 (代码已无消费者)。
 - (v2.2 边界: 服务端零语义决策 — 词表/清单/评分/退役 agent; 拉取管理后端)
 
 CLI: python -m vibedollar_v2.v3_scheduler --once / --pipeline / --fresh-kw /
-     --daily / --reserve / --daemon  (--discover/--comments 保留手动)
+     --daily / --reserve / --daemon  (--comments 保留手动)
 """
 import os
 from vibedollar_v2.pipeline.db import db_conn
@@ -62,8 +65,7 @@ DAILY_INTERVAL = 86400       # 换血/承诺 每日
 RESERVE_INTERVAL = 8 * 3600  # 2026-09-03: 双轨储备名单巡检 8h (用户定稿)
 RUN_LOG_KEEP_DAYS = 30       # 2026-09-13 (owner 定调 ①): run_log 日清保留天数
                              # (纯观测日志; 巡检只读每 event 最新一条 — 30 天够回溯)
-DISCOVERY_LIMIT = 2          # 2026-09-03 (B3): 每轮发现订阅数上限 (LLM ~45s/订阅
-                             # + 补拉 — 防 Arctic/LLM 风暴 — 存量多轮消化)
+# 2026-09-21: DISCOVERY_LIMIT 已删 —— 唯一消费者是下面那段退役的 B3 自动拉 (整段注释)。
 COMMENT_BATCH = 10           # 2026-09-03 (评论线索恢复): 每轮富集帖数上限
                              # (Arctic link_id ≤10 请求/30min — comment_fetch_log 去重)
 # V2 复兴阶段 2 (用户 review P1-1 修复建议): 词驱动循环硬超时 —
@@ -971,16 +973,9 @@ def scheduler_loop():
         #     last_words = now
         # 3. 管线 (30min 自适应) — 汇总 + 每订阅明细 (候选/打分/入池)
         if now - last_pipeline >= pipe_interval:
-            # 3a. B3 订阅驱动补拉 — 2026-09-09 (v2.2 S2) 退役自动拉:
-            # sub_discovery 自动 ensure_sub + 7d 首拉停用 (agent 负责定 sub
-            # 清单; 池外 sub 由清单触发批量取货队列)。catalog 词法匹配保留
-            # 为只读候选查询 (vibe_sub_catalog)。函数保留可手动调。
-            # try:
-            #     from vibedollar_v2.pipeline import sub_discovery
-            #     dr = sub_discovery.run_for_new(limit=DISCOVERY_LIMIT, cfg=cfg)
-            #     run_log.log("discover", True, ...)
-            #     for d in dr.get("detail", []): ...
-            # except Exception as e: ...
+            # 3a. B3 订阅驱动补拉: 2026-09-09 (v2.2 S2) 退役自动拉, 2026-09-21 连模块
+            # 一起删除 —— 选 sub 只能是 agent 从目录里搜 (vibe_sub_catalog /
+            # vibe_sub_search) 或客户手动指定; 池外 sub 由清单触发批量取货队列。
             try:
                 r = run_pipelines(cfg)
                 run_log.log("pipeline", True, f"subs={r['subs']} pooled={r['pooled']} "
@@ -1143,14 +1138,6 @@ if __name__ == "__main__":
     elif "--reserve" in sys.argv:
         from vibedollar_v2.pipeline.post_store import reserve_sync
         print(json.dumps(reserve_sync(), ensure_ascii=False, indent=1)[:2000])
-    elif "--discover" in sys.argv:
-        # B3 手动补跑 (部署后存量订阅消化 / 单轮调试)
-        from vibedollar_v2.pipeline.sub_discovery import run_for_new
-        _lim = 10
-        if "--limit" in sys.argv:
-            _lim = int(sys.argv[sys.argv.index("--limit") + 1])
-        print(json.dumps(run_for_new(limit=_lim, cfg=_cfg()),
-                         ensure_ascii=False, indent=1)[:3000])
     elif "--comments" in sys.argv:
         # 评论线索恢复: 手动富集一轮 (需求帖评论 → comment_store)
         from vibedollar_v2.pipeline.comment_enrich import run_batch
@@ -1162,4 +1149,4 @@ if __name__ == "__main__":
         scheduler_loop()
     else:
         print("用法: --once / --pipeline / --fresh-kw / --daily / --reserve / "
-              "--discover / --comments / --daemon")
+              "--comments / --daemon")

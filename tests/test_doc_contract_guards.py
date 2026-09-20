@@ -287,6 +287,16 @@ def t_rules_face_exposure():
        "1h.j 词干变体参与匹配 (building->build, 否则 buildinpublic 搜不到)")
     ck("rules_hits" in mcp and "name_hits" in mcp,
        "1h.k 相关性可见 (name_hits / rules_hits 随候选返回)")
+    ck(not (ROOT / "vibedollar_v2/pipeline/sub_discovery.py").exists(),
+       "1h.n 机械抽词模块已删除 (owner: 它就不应该存在 —— agent 做或人手动选)")
+    _imp = []
+    for _p in (ROOT / "vibedollar_v2").rglob("*.py"):
+        _t = _p.read_text(encoding="utf-8", errors="replace")
+        if ("import sub_discovery" in _t
+                or "pipeline import sub_discovery" in _t
+                or "pipeline.sub_discovery import" in _t):
+            _imp.append(_p.name)
+    ck(not _imp, "1h.o 无残留 import (选 sub 只能是 agent 从目录搜 / 客户手动指定)", _imp)
     ck("sub_discovery import _extract_terms" not in mcp,
        "1h.l0 服务端不得机械抽词 (owner: 它就不应该存在 —— agent 做或人手动选)")
     ck('sd.get("demand_side")' in mcp and "sd.values()" not in mcp,

@@ -18,7 +18,7 @@
 | 域 | 表 |
 |---|---|
 | **语料（根基）** | `post_store` `comment_store` `comment_fetch_log` |
-| **sub 注册表** | `sub_catalog` `sub_catalog_band_state` `sub_safety` `sub_monitor` `sub_discovery_log` `sub_feedback` `sub_reserve` `user_sub_ban` |
+| **sub 注册表** | `sub_catalog` `sub_catalog_band_state` `sub_safety` `sub_monitor` `sub_feedback` `sub_reserve` `user_sub_ban` + 退役留痕 `sub_discovery_log`（B3 发现腿 2026-09-21 已删模块，表留作历史，无代码消费者）|
 | **拉取状态** | `sub_pull_state` `sub_pull_request` `pd_cursor` `source_circuit` `source_health` |
 | **产品/匹配** | `products` `product_keywords` `product_sub_list` `product_subs` `lead_pool` `scored_posts` |
 | **交付/计费** | `delivered_log` `mcp_usage` `credit_logs` `api_keys` `notification_log` |
@@ -244,8 +244,8 @@ FTS 条件从 `matched_at=''` 换成 `fetched_at >= 水位`；每轮用**本轮�
   水位÷政策天花板（🟡>40%/🔴>70%）、清理删除量趋势（单日>50万 / 连续 3 日>10万 / 连续 3 日零删除）、
   抽样"超窗未清"（>2000 行）；口径在 `scripts/ops/store_alerts.py`（纯函数，`tests/test_store_alerts.py`
   24 断言守着），采集在 `ops_check §14`，渲染在 `inspect.py`。
-  ⚠️ 该窗口常量另有两个消费者**自动继承** 30 天：tick 冷启动窗（`sub_pull.py:883`）、
-  sub 发现窗（`sub_discovery.py:213`）；probe 已于 2026-09-11 下线且用字面量 7 → 不受影响。
+  ⚠️ 该窗口常量另一个消费者**自动继承** 30 天：tick 冷启动窗（`sub_pull.py:883`）。
+  （原还有 sub 发现窗 `sub_discovery.py:213` —— 该模块 2026-09-21 已删）；probe 已于 2026-09-11 下线且用字面量 7 → 不受影响。
   逆测：`tests/test_retention_ceiling.py`（真 PG 集成，25 断言全过；同一套断言灌进旧代码得 16/25）。
   首轮一次性删 **2,144,478 行**（≈3.0 GB；实测口径：`post_store` 6,488,492 → 4,344,014 行）
   —— ✅ **已实现 + 已部署（2026-09-17）**：首轮手工清理实测删 **帖 2,147,106 / 评 291,164 行（199.5s，共 2,438,270）**，

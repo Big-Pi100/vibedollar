@@ -44,7 +44,8 @@ agent = 词表质量 / 相关性 / 扩词退役 / 领取交付 (全部需求侧)
   (`product_match.match_posts` → `fts_match` 无 limit); SCORE_BUDGET/
   MATCH_LIMIT 弃用。
 - 服务端零 LLM: product_match raw 入池 (score=0)、desc_fetch 纯 HTTP、
-  guard 纯查询、sub_discovery M-sub 腿已停 (n_llm 恒 0)、audit_sample 无调用。
+  guard 纯查询、sub_discovery M-sub 腿已停 (n_llm 恒 0; 整个模块 2026-09-21 已删)、
+  audit_sample 无调用。
 - MCP 29 工具: 纯读 / 按 agent 输入落库 (verdict/score/reason/status) /
   执行显式 add/remove/update/export/probe 命令; 工具内零 LLM、零替 agent 判定。
 - F2/F3/decide_kw/decide_sub/LLM 扩词: 调度调用已注释停用 (v2.1 裁决⑥)。
@@ -60,7 +61,7 @@ agent = 词表质量 / 相关性 / 扩词退役 / 领取交付 (全部需求侧)
 | 机制 | 位置 | 职责定位 | 待修 |
 |---|---|---|---|
 | reserve_sync 双轨储备 | post_store.py:461-594, 调度 8h | 容量/产出管理: 命中 ≥3 产品且入池 ≥40 → deep 90 天; 其余被命中 + num_posts 热度 top-500 → shallow 7 天; 自动注册/升降级/复活/prune。**决定"拉哪些 sub、拉多深、内容留多久" = ArcticShift 替代的核心** | 注释口径已修 (调度 L855 对齐代码 40; docstring 写明"热度 = 容量/产出管理, 与相关性无关") |
-| sub_discovery.run_for_new | sub_discovery.py:143-255, 调度 30min | 新订阅冷启动供给: 产品描述实义词 → catalog 纯 SQL 词法 (零 LLM 零热度, 不突破名录) → 欠缺 sub ensure_sub + 7 天首拉 | 无 |
+| ~~sub_discovery.run_for_new~~ | ~~sub_discovery.py~~ | ⛔ **2026-09-21 已删除** — 自动腿其实 2026-09-09 (v2.2 S2) 就退役了（选 sub 归 agent/客户），模块留着只剩"人工触发机械选 sub" | — |
 | sub_pull 自适应频率/三态 | sub_pull.py | 供给健康调度 (重复率 ±频、空结果暂停、7 天观察) | 无 |
 | cleanup_expired/cleanup_comments | post_store.py:245-277/597 | 容量窗口滚动清理 (deep 90d / 其余 7d) | 随 reserve 注释口径 |
 
@@ -160,8 +161,8 @@ C 组收敛 = 把 agent 触发的搜索**优先导向自己的 PG 语料**, 减�
    词搜腿的池外价值可被 probe 替代。→ 删 internal 空转调度 (或整体退役词搜腿,
    external 低频保留待定)。
 3. **catalog 月度纯数据刷新** (建议做, 后端职责内): sub_catalog 09-03 后停更
-   (只有手动 CLI scripts/sub_catalog.py --scan), 新 sub 不在名录 → sub_discovery
-   词法匹配搜不到、reserve 热度腿吃旧数据。加月度 cron 纯数据扫描 (补新 + 更新
+   (只有手动 CLI scripts/sub_catalog.py --scan), 新 sub 不在名录 → reserve 热度腿吃旧数据。
+   （原文还举了 sub_discovery 词法匹配 —— 该模块 2026-09-21 已删。）加月度 cron 纯数据扫描 (补新 + 更新
    体量), 非 agent 决策, 属语料供给基础设施。
 4. (可缓) _kw_anchor_subs 前缀搜库内化 / comment_enrich 保持 (数据源腿不动)。
 
