@@ -808,8 +808,8 @@ def publish_verdict(l4: dict | None, rules: dict | None) -> dict:
 
     结论:
       no   —— 归档给了数值门槛且账号**确实不达标** (唯一的硬否决来源, 决策 #1)
-      hold —— ① 账号没填 (无法核对); ② 归档只说"有门槛"没给数值;
-              ③ 命中平台级先验 (启发式: 新号 / 低 karma) —— 先养号或换成熟账号
+      hold —— ① 账号没填 (无法核对); ② 归档只说"有门槛"没给数值
+              (**不再**包含"命中平台级先验": 那是建议, 见 prior.advisory)
       go   —— 账号已填、无已知门槛、未命中先验
 
     只回 code + 参数 (与全站 R14 契约一致), 散文由调用方按语言渲染。
@@ -844,9 +844,15 @@ def publish_verdict(l4: dict | None, rules: dict | None) -> dict:
                 prior["why"] = ("新号 / 低 karma 在 Reddit 上普遍容易被 AutoMod 拦或"
                                 "被当成 spam —— 这是**平台级经验**, 不是该社区归档里"
                                 "写着的规则; 建议先养号再用, 或换成熟账号发。")
-        verdict = PUB_HOLD if (reasons or prior["applied"]) else PUB_GO
+        # 2026-09-2x (owner 实测反馈): 平台级先验 (新号/低 karma) **只是经验值, 不是该社区的
+        #   规则** —— 老板在多个 sub 用同账号发过评论, 并没有被删。所以它**不再单独把结论压成
+        #   hold**(那等于拿没有证据的先验挡掉真实触达); 只有**有证据**的情况才 hold: 账号没填、
+        #   归档只说有门槛不给数值 (无法核对)、或归档门槛确实不达标 (上面 → no)。
+        #   先验改成 advisory: 结论照 go, 但把"先在小社区试水并观察"写进 note/reasons。
+        verdict = PUB_HOLD if reasons else PUB_GO
         if prior["applied"]:
-            reasons.append({"code": "platform_prior_downgrade", "heuristic": True,
+            prior["advisory"] = True
+            reasons.append({"code": "platform_prior_advisory", "heuristic": True,
                             "hits": prior_hits})
     _gate_vals = {}
     _rv = rules if isinstance(rules, dict) else {}
@@ -862,7 +868,7 @@ def publish_verdict(l4: dict | None, rules: dict | None) -> dict:
     return {
         "verdict": verdict,
         "basis": ("archive_gate" if (blocks or unver)
-                  else ("platform_prior" if prior.get("applied")
+                  else ("platform_prior_advisory" if prior.get("applied")
                         else ("account_profile" if filled else "insufficient_data"))),
         "reasons": reasons,
         "blocks": blocks,
@@ -875,8 +881,10 @@ def publish_verdict(l4: dict | None, rules: dict | None) -> dict:
                   "unavailable": dict(GATES_UNAVAILABLE)},
         "prior": prior,
         "note": ("publish_verdict = 「该不该在这个社区发」(发布者账号 x 该 sub 门槛); "
-                 "与 verdict(「这条线索能不能回」) 是两个问题, 可以不一致: "
-                 "线能回、但新号发出去可能被 AutoMod 拦 (hold)。"
+                 "与 verdict(「这条线索能不能回」) 是两个问题, 可以不一致。"
+                 "⚠️ **平台级先验 (新号/低 karma) 只是建议 (prior.advisory=true), 不构成 hold** —— "
+                 "它不是该社区的规则; 实测同账号在多个社区评论并未被删。被 hold/no 只可能是"
+                 "有证据的情形: 账号没填 / 归档门槛抽不到数值 / 归档门槛确实不达标。"
                  "平台级先验标了 heuristic=true —— 它**不是**归档规则。"),
     }
 

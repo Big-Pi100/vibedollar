@@ -86,11 +86,16 @@ def t_g2g3():
     loose = _rules()
     pri = oa.publish_verdict({"reddit_username": "u", "reddit_karma": 1,
                               "reddit_account_age_days": 0}, loose)
-    ck(pri["verdict"] == "hold", "G3 宽松 sub + 新号低 karma -> hold")
-    ck(pri["prior"]["heuristic"] is True and pri["prior"]["applied"] is True,
-       "G3 平台级先验标了 heuristic")
+    # 2026-09-2x (owner 实测: 同账号在多个社区发评论并未被删) —— 平台级先验**只是建议**,
+    #   不再单独把结论压成 hold (那等于用没有证据的先验挡掉真实触达)。
+    ck(pri["verdict"] == "go", "G3 宽松 sub + 新号低 karma -> go (先验仅建议)")
+    ck(pri["prior"]["heuristic"] is True and pri["prior"]["applied"] is True
+       and pri["prior"].get("advisory") is True,
+       "G3 平台级先验标了 heuristic + advisory")
     ck(pri["prior"]["label"].startswith("启发式"), "G3 先验写明不是归档规则")
-    ck(pri["basis"] == "platform_prior", "G3 basis=platform_prior")
+    ck(pri["basis"] == "platform_prior_advisory", "G3 basis=platform_prior_advisory")
+    ck(any((r or {}).get("code") == "platform_prior_advisory" for r in pri["reasons"]),
+       "G3 先验以 advisory 形式留在 reasons 里 (可渲染成提示, 不是 gate)")
     ck(oa.publish_verdict({"reddit_username": "u", "reddit_karma": 900,
                           "reddit_account_age_days": 900}, loose)["verdict"] == "go",
        "G3 宽松 sub + 成熟号 -> go")
