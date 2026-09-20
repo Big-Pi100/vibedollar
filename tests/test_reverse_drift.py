@@ -78,13 +78,12 @@ print("== R3. 白名单逐类逆测 (这些**不该**报警) ==")
 _ALLOWED = [
     ("scripts/__pycache__/x.cpython-312.pyc", "字节码目录"),
     ("ops/pg_backup.pyc", "裸 .pyc"),
-    ("vibedollar_v2/mcp_server.py.bak_20260909_005802", "带时间戳备份"),
-    ("vibedollar_v2/pipeline/x.py.bak", "裸 .bak"),
     ("_pool_phase.log", "日志"),
     ("_sub_catalog_c6.budget_hit", "接力预算戳"),
     ("_sub_catalog_c6.cursor", "接力游标"),
     ("_sub_catalog_c6.locked", "接力锁"),
     ("_fetch_rate.good", "运行状态戳"),
+    ("_fetch_rate.step", "取货节奏档位下标 (2026-09-21 加入: 原先只放过 *.good)"),
     (".env", "业务机密钥"),
     ("vibedollar_v2/data/mcp_store.db", "历史 SQLite 测试库"),
     ("backup/deploy_20260919/x.py", "部署备份"),
@@ -96,6 +95,19 @@ check("R3 %d 类白名单项全部放过 (%s)" % (len(_ALLOWED), ", ".join(p for
 _d = J([p for p, _ in _ALLOWED], [])
 check("R3b 一整套白名单项喂进去 → 0 报警 / 放过 %d" % len(_ALLOWED),
       _d["extra_n"] == 0 and _d["allowed_n"] == len(_ALLOWED), str(_d))
+
+print("== R3c. ★逆测: 代码树里的散落备份**必须**报警 (2026-09-21 清掉 158 个后收紧) ==")
+# 这两条原本被白名单放过 —— 于是业务机上 158 个 .bak 一直沉默。owner 清掉后把
+# 白名单收紧: 代码树(vibedollar_v2/scripts/ops)内出现 .bak 就是反向漂移。
+_should_report = [
+    ("vibedollar_v2/mcp_server.py.bak_20260909_005802", "带时间戳备份 (代码树内)"),
+    ("vibedollar_v2/pipeline/x.py.bak", "裸 .bak (代码树内)"),
+]
+_still = [p for p, _w in _should_report if AL(p)]
+check("R3c 代码树内 .bak 不再被白名单放过", not _still, "仍被放过: " + str(_still))
+_d = J([p for p, _w in _should_report], [])
+check("R3c2 它们进 extra (extra_n=2 / allowed_n=0)",
+      _d["extra_n"] == 2 and _d["allowed_n"] == 0, str(_d))
 
 print("== R4. 显式白名单 (REVERSE_ALLOW_EXACT) 每条都放过 ==")
 _ex = OC.REVERSE_ALLOW_EXACT

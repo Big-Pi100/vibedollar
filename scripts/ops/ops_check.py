@@ -471,8 +471,12 @@ def sweep_cursor_stall(cursors: dict, stage: int, tag: str) -> str:
 REVERSE_ALLOW_GLOBS = (
     ("*.pyc", "Python 字节码 (由 .py 生成, 不入库)"),
     ("__pycache__/*", "字节码目录 (解释器自建)"),
-    ("*.bak", "部署/人工备份"),
-    ("*.bak_*", "部署/人工备份 (带时间戳; 与 deploy_python.py 的 backup/deploy_* 同族)"),
+    # 2026-09-21: `*.bak` / `*.bak_*` **移出白名单**。本反向漂移扫描只覆盖
+    #   `_rd_dirs` = vibedollar_v2 / scripts / ops —— `backup/` 根本不在扫描范围,
+    #   所以这两条白名单**唯一**的作用就是把"代码树里散落的备份"藏起来。实测业务机
+    #   这三个目录下躺了 **158 个 (11 MB)** 散落 .bak (09-07~09-13), 长期无人看见
+    #   (owner 2026-09-21 已清)。收紧了它们才会正常报 🟡。
+    #   deploy_python.py 的 backup/deploy_* 是同族但不在扫描面 → 不需要白名单。
     ("*.orig", "合并残留"),
     ("*.rej", "补丁拒绝残留"),
     ("*.log", "运行日志"),
@@ -484,6 +488,10 @@ REVERSE_ALLOW_GLOBS = (
     ("*.stamp", "接力打点"),
     ("*.budget_hit", "接力预算戳"),
     ("*.good", "运行状态戳 (_fetch_rate.good 之类)"),
+    # 2026-09-21: `_fetch_rate.step` 是取货节奏阶梯的**档位下标**(pool_phase_supervisor.sh
+    #   写), 属于正常运行时状态; 原白名单只有 *.good → 它一直以 🟡 反向漂移出现。
+    #   长期挂黄 = 大家学会忽略黄色 (与 _ROOT_LEGACY 同款教训), 所以显式放过。
+    ("*.step", "运行状态戳 (_fetch_rate.step = 取货节奏档位下标)"),
     ("_sub_*", "接力状态/stamp/lock (根目录)"),
     (".env", "业务机密钥/环境 (绝不入库)"),
     (".env.*", "业务机密钥/环境 (绝不入库)"),
