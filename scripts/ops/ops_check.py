@@ -2468,6 +2468,36 @@ try:
 except Exception as e:  # noqa: BLE001
     OUT["catalog_c6"] = {"status": "⚠️", "err": str(e)[:80]}
 
+# 14e. 供需四段 (判定口径) 覆盖 (2026-09-2x owner 审计 "Supply/Demand 为什么空了")
+#   为什么必须进巡检: active 但 sd_json 空的订阅, 评分时**没有产品定位** (判定口径缺失),
+#   而这件事以前**完全不可见** —— 只能靠人打开 app 看见四个空框。
+#   成因 (已查实): 2026-09-03 那次回填把脏值清空却不留痕 + 2026-09-05 起后端去 LLM 停掉
+#   sd_json 生成 -> 清掉的再没人补, 新建的也从不生成。
+#   修复两条路: 定向重建 python3 -m backfill_sd_json --mode active --ids ... ,
+#   或让 agent 调 vibe_sd_update (后台**不会**自动生成)。
+_sd = {"status": "✅", "active": 0, "active_missing": 0, "top": [], "note": ""}
+try:
+    _sc = db_conn()
+    _sr = _sc.execute("SELECT count(1), sum(CASE WHEN length(coalesce(sd_json,''))=0 "
+                      "THEN 1 ELSE 0 END) FROM product_subs WHERE status='active'").fetchone()
+    _sd["active"] = int(_sr[0] or 0)
+    _sd["active_missing"] = int(_sr[1] or 0)
+    if _sd["active_missing"]:
+        _sd["top"] = ["%s x%s" % (str(x[0]), x[1]) for x in _sc.execute(
+            "SELECT left(api_key, 18) k, count(1) FROM product_subs "
+            "WHERE status='active' AND length(coalesce(sd_json,''))=0 "
+            "GROUP BY 1 ORDER BY 2 DESC LIMIT 3").fetchall()]
+        _sd["status"] = "🟡"
+        _sd["alert"] = ("%d/%d 个 active 订阅**缺供需四段**(判定口径) — 评分时没有产品"
+                         "定位; 修复: python3 -m backfill_sd_json --mode active --ids ... "
+                         "或让 agent 调 vibe_sd_update (后台不会自动生成)"
+                         % (_sd["active_missing"], _sd["active"]))
+        _sd["note"] = "分布: " + ", ".join(_sd["top"])
+    _sc.close()
+except Exception as _sde:  # noqa: BLE001
+    _sd["err"] = str(_sde)[:80]
+OUT["sd_scope"] = _sd
+
 # 15. 反向漂移 —— 线上有 / 仓库无 (2026-09-19 owner 定调; 与 §13 **互补**)
 #   根因: deploy_python.py --check-only **只做正向比对** (仓库→线上), "线上多出来的
 #   文件"完全看不见 —— 实测业务机上躺着三个从未入库的 provider 文件

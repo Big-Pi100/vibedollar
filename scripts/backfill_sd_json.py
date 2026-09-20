@@ -67,6 +67,11 @@ def main():
     ap.add_argument("--dry", action="store_true")
     ap.add_argument("--mode", default="active", choices=["active", "all"])
     ap.add_argument("--limit", type=int, default=400)
+    # 2026-09-2x (owner 审计 "供需为什么空了"): 定向重建 —— 只给指定订阅花 LLM。
+    #   起因: 全库 active 缺口径的有 50 个(含营销自用 44), 一次全跑既慢又贵;
+    #   而"先修自己的几个"是最常见的需求 (例: --ids 366,367,371,397,398)。
+    ap.add_argument("--ids", default="",
+                    help="只处理这些订阅 id (逗号分隔); 空 = 不限制")
     args = ap.parse_args()
 
     from vibedollar_v2.pipeline.db import db_conn
@@ -74,6 +79,10 @@ def main():
     rows = conn.execute(
         "SELECT id, status, product, product_en, sd_json FROM product_subs "
         "ORDER BY id LIMIT ?", (args.limit,)).fetchall()
+    want = {int(x) for x in str(args.ids or "").replace(" ", "").split(",") if x.strip()}
+    if want:
+        rows = [r for r in rows if int(r[0]) in want]
+        print(f"[--ids] 限定 {sorted(want)} → 命中 {len(rows)} 条")
     act = [(r[0], r[2], r[3], r[4]) for r in rows if r[1] == "active"]
     inact = [(r[0], r[2], r[3], r[4]) for r in rows if r[1] != "active"]
     print(f"总 {len(rows)} | active {len(act)} | inactive {len(inact)}")
@@ -120,6 +129,7 @@ def main():
               f"{str(sd.get('demand_side'))[:70]}")
     print(f"\nactive: 成功 {ok} | 失败 {fail} | 跳过 {skip} | {time.time()-t0:.0f}s")
 
+    need_rebuild: list[int] = []
     if args.mode == "all":
         n2 = nb = 0
         for sid, prod, en, sd in inact:
@@ -133,14 +143,30 @@ def main():
                              (json.dumps(nd, ensure_ascii=False), sid))
                 n2 += 1
             elif st == "bad":
+                # 2026-09-2x (owner 审计): 这一步**把脏值清成空**, 而 09-05 之后生成已停用 →
+                #   清完就再没人补 (线上实测: 09-10 备份里这批还是 3 字符的 "''", 今天是空)。
+                #   清脏值本身没错 (读守卫之外的第二道), 错在**清完不留痕**: 现在把 id 记进
+                #   _sd_needs_rebuild.txt, 运维/agent 可据此定向重建 (--ids)。
                 conn.execute("UPDATE product_subs SET sd_json='' WHERE id=?",
                              (sid,))
                 nb += 1
+                need_rebuild.append(sid)
             if _clean(en) in BAD:
                 conn.execute("UPDATE product_subs SET product_en='' WHERE id=?",
                              (sid,))
         conn.commit()
         print(f"inactive: ok2→4key {n2} | bad→清空 {nb}")
+        if need_rebuild:
+            # 清空**必须留痕** —— 否则这批订阅从此与"从未生成"无法区分 (本次事故的成因)
+            try:
+                with open("/opt/vibedollar/_sd_needs_rebuild.txt", "a", encoding="utf-8") as f:
+                    f.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"),
+                                        ",".join(str(x) for x in need_rebuild)))
+            except Exception as e:  # noqa: BLE001
+                print("  ⚠️ 待重建清单写盘失败:", repr(e)[:80])
+            print("  被清空的订阅 (待重建): %s" % ",".join(str(x) for x in need_rebuild))
+            print("  定向重建: python3 -m backfill_sd_json --mode active --ids %s"
+                  % ",".join(str(x) for x in need_rebuild))
     conn.close()
 
 

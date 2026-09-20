@@ -53,6 +53,8 @@ MCP = src("vibedollar_v2/mcp_server.py")
 JS = src("site/js/app.js")
 TEXTS = src("site/js/app-texts.js")
 HTML = src("site/app.html")
+OC = src("scripts/ops/ops_check.py")
+BF_SRC = src("scripts/backfill_sd_json.py")
 
 
 def t_setup_state():
@@ -117,12 +119,29 @@ def t_health():
     ck("skRows(1)" in JS.split("function bumpHealthProgress(")[1][:300], "E.c 进度用骨架屏 (UI 约定 R5)")
 
 
+def t_repair():
+    print("== F) 修复工具: 定向重建 + 清空留痕 + 巡检可见 (owner 同意后实施) ==")
+    BF = src("scripts/backfill_sd_json.py")
+    ck('ap.add_argument("--ids"' in BF, "F.a 支持 --ids 定向重建 (不必全库花 LLM)")
+    ck("int(r[0]) in want" in BF, "F.b --ids 真的过滤")
+    ck("need_rebuild.append(sid)" in BF, "F.c 'bad -> 清空' 记录待重建清单")
+    ck('open("/opt/vibedollar/_sd_needs_rebuild.txt", "a"' in BF, "F.d 清空**留痕**到文件 (本次事故的成因就是不留痕)")
+    ck("--mode active --ids" in BF, "F.e 输出里直接给可复制的重建命令")
+    ck("sd_json='' WHERE id=?" in BF and "product_en='' WHERE id=?" in BF,
+       "F.f product_en 只在自身污染时才清 (原逻辑保留)")
+    ck('OUT["sd_scope"] = _sd' in OC, "F.g 巡检新增 sd_scope 块 (active 缺口径可见)")
+    ck('_sd["active_missing"]' in OC and "缺供需四段" in OC, "F.h 文案点名[缺供需四段]与影响")
+    ck("backfill_sd_json --mode active --ids" in OC, "F.i 告警里给可执行的修复命令")
+    ck("vibe_sd_update" in OC, "F.j 同时给出 agent 侧的修复路径")
+
+
 def main():
     t_setup_state()
     t_message()
     t_mcp()
     t_app()
     t_health()
+    t_repair()
     print()
     if FAILS:
         print("FAILED %d:" % len(FAILS))
