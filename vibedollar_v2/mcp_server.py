@@ -2346,17 +2346,19 @@ def _rules_of(rules_json) -> tuple:
 
 
 def _face_anchor_hint(conn, sub_ids) -> dict:
-    """空搜索面 -> 给 agent 定位 sub 锚点的**原料** (服务端零 LLM, 不替它决定)。
+    """空搜索面 -> 把**定位原料**原样交给 agent (服务端零 LLM, 不抽词、不判断)。
 
-    owner 2026-09-21: 「定位搜索的方式与定位帖子的关键不应该一样 —— "first customers"
-    是用户**帖子**会提到的内容, 但肯定不可能是 sub 的定位; sub 是按行业/人群/兴趣/话题
-    区分的。**sub 定位的词应该从 demand_side (target audience profile) 来**, 而帖子/评论
-    搜索的词应该从 demand_pain (第一人称, 帖子会表达什么) 推 —— 一个是推测是什么人,
-    另一个是推测说什么话。」
+    owner 2026-09-21: 「它就不应该存在 —— 要不就是 agent 去做, 要不就是纯手动选择 sub。」
+    所以这里**不做任何抽词**: 只把 sd_json 的两段原文与各自来源搬运过去 ——
+      · demand_side (目标人群画像) = **sub 锚点词**的来源 (行业/人群/兴趣/话题)
+      · demand_pain (第一人称痛点) = **帖子/评论搜索词**的来源 (作者会说什么话)
+    提什么词、提哪几个, 是 agent 的活 (或客户自己挑 sub)。服务端只当搬运工。
 
-    所以这里**只**从 `sd_json.demand_side` 抽词 (人群/行业/场景)。此前把四段拼起来抽,
-    等于把 demand_pain 的"说话内容"当成 sub 定位词 —— 方向就是错的。
-    同时把两段**原文**一并回传, 让 agent 自己换词 (它才知道这个领域该怎么叫)。
+    历史: 曾用 sub_discovery._extract_terms 机械抽前 3 个词当 hint_query —— 那是错的:
+    ① 它是 2026-09-03 B3 遗留的粗分词器, 自动腿已在 2026-09-09 退役 (v2.2 S2:
+       「agent 负责定 sub 清单」), 等于把退役机制捞回来;
+    ② 机械抽词本身就多了一个"既不是 agent 也不是人"的第三方决策者, 且质量差
+       (按原文顺序取前 N: teachers want save / E-commerce 被切成 commerce)。
     """
     ids = [int(s) for s in (sub_ids or [])]
     if not ids:
@@ -2364,8 +2366,8 @@ def _face_anchor_hint(conn, sub_ids) -> dict:
     try:
         ph = ",".join(["?"] * len(ids))
         row = conn.execute(
-            "SELECT sd_json, product, product_en FROM product_subs WHERE id IN (%s) "
-            "ORDER BY id LIMIT 1" % ph, tuple(ids)).fetchone()
+            "SELECT sd_json FROM product_subs WHERE id IN (%s) ORDER BY id LIMIT 1" % ph,
+            tuple(ids)).fetchone()
         if not row:
             return {}
         sd = {}
@@ -2377,26 +2379,21 @@ def _face_anchor_hint(conn, sub_ids) -> dict:
             sd = {}
         audience = str(sd.get("demand_side") or "").strip()
         pain = str(sd.get("demand_pain") or "").strip()
-        # 人群画像缺失时**不**回落去抽痛点 (那正是错的方向) —— 只回落到产品描述并标注, 让它补 sd。
-        src = "sd_json.demand_side (人群/行业/场景 — sub 定位)"
-        text = audience
-        if len(text) < 12:
-            text = str(row[2] or "") or str(row[1] or "")
-            src = ("product description (sd_json.demand_side 缺失/过短 — 建议先 "
-                   "vibe_sd_update 写准人群画像)")
-        from vibedollar_v2.pipeline.sub_discovery import _extract_terms
-        return {"hint_query": " ".join(_extract_terms(text)[:3]),
-                "anchor_words_from": src,
-                "audience_profile": (audience[:400] or None),
-                "keyword_words_from": ("sd_json.demand_pain (第一人称痛点 — 帖子/评论"
-                                       "搜索词, 与 sub 定位词**不同源**)"),
-                "demand_pain": (pain[:300] or None)}
-    except Exception:  # noqa: BLE001 — 提示失败绝不影响主流程
+        return {
+            "audience_profile": (audience[:400] or None),
+            "anchor_words_from": ("sd_json.demand_side (目标人群画像 —— sub 锚点词的**唯一**"
+                                   "来源: 行业/人群/兴趣/话题)"),
+            "demand_pain": (pain[:300] or None),
+            "keyword_words_from": ("sd_json.demand_pain (第一人称痛点 —— 帖子/评论搜索词"
+                                   "的来源; 与锚点词**不同源**)"),
+            "sd_missing_side": (not audience),
+        }
+    except Exception:  # noqa: BLE001 — 搬运失败绝不影响主流程
         return {}
 
 
 def _face_missing(conn, key: str, sub_ids=None) -> tuple:
-    """搜索面为空 (product_sub_list 无行) 的 active 订阅 -> (ids, hint_query)。
+    """搜索面为空 (product_sub_list 无行) 的 active 订阅 -> (ids, 定位原料 dict)。
 
     2026-09-21 (owner: 先让 agent 从清单里搜索, 再按命中调整): 语料只经 sub 清单进来,
     清单为空的订阅**永远不会产出候选** —— 但此前 intake 回执照报 stage_done=true +
@@ -2416,7 +2413,7 @@ def _face_missing(conn, key: str, sub_ids=None) -> tuple:
         out = [int(r[0]) for r in rows]
         return out, (_face_anchor_hint(conn, out[:1]) if out else {})
     except Exception:  # noqa: BLE001 — 判定失败按「不缺」降级, 不误报
-        return [], ""
+        return [], {}
 
 
 def _intake_progress_fields(conn, key: str, *, sub_ids=None, claimed_now: int = 0,
@@ -2439,7 +2436,6 @@ def _intake_progress_fields(conn, key: str, *, sub_ids=None, claimed_now: int = 
         _kw = dict(claimed_now=claimed_now, scored_now=scored_now,
                    delivered_now=delivered_now, to_score=lim["to_score"],
                    face_missing=_face_ids,
-                   face_hint=(_face_anchor.get("hint_query") or ""),
                    face_anchor=_face_anchor,
                    to_score_web=lim["to_score_web"],
                    to_score_by_sub=lim.get("to_score_by_sub"),

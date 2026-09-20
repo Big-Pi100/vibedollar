@@ -276,7 +276,7 @@ def t_rules_face_exposure():
        "1h.d 回执区分「有原文」与「问过但没有」(missing != 无限制)")
     ck("def _face_missing(" in mcp and "face_missing=_face_ids" in mcp,
        "1h.e 空搜索面被算成配置缺口并传进 intake 进度")
-    ck("face_missing=None, face_hint" in sp and 'do="vibe_sub_list_update"' in sp,
+    ck("face_missing=None, face_anchor" in sp and 'do="vibe_sub_list_update"' in sp,
        "1h.f 状态机: 空搜索面 -> next.do=vibe_sub_list_update")
     ck("and not _face" in sp, "1h.g 空搜索面时 stage_done 必须为 False")
     ck("未回填" in mcp and "sort_note" in mcp,
@@ -287,6 +287,8 @@ def t_rules_face_exposure():
        "1h.j 词干变体参与匹配 (building->build, 否则 buildinpublic 搜不到)")
     ck("rules_hits" in mcp and "name_hits" in mcp,
        "1h.k 相关性可见 (name_hits / rules_hits 随候选返回)")
+    ck("sub_discovery import _extract_terms" not in mcp,
+       "1h.l0 服务端不得机械抽词 (owner: 它就不应该存在 —— agent 做或人手动选)")
     ck('sd.get("demand_side")' in mcp and "sd.values()" not in mcp,
        "1h.l 锚点词只从 demand_side 抽 (owner: 不能把四段拼起来 —— 会把 first customers "
        "这种说话内容当成 sub 定位词)")

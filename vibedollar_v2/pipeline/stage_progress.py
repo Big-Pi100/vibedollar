@@ -201,8 +201,7 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                     replied_ids=None, reply_rate=None,
                     last_checked_at=None, self_deleted_n: int = 0,
                     scope: str = "", by_sub=None, to_mark_lead_ids=None,
-                    face_missing=None, face_hint: str = "",
-                    face_anchor=None) -> dict:
+                    face_missing=None, face_anchor=None) -> dict:
     """intake 阶段进度。claimable_now 建议用本模块的 claimable_now() 算 (同源)。"""
     claimed_now, to_score = _i(claimed_now), _i(to_score)
     to_score_web, scored_now = _i(to_score_web), _i(scored_now)
@@ -256,18 +255,19 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                  "⚠️ **sub 锚点词只能来自 demand_side(目标人群画像): 行业/人群/兴趣/话题**;"
                  " 不要把 demand_pain 的**说话内容** (如 first customers / 我拿不到客户)"
                  "当成 sub 定位词 —— 那是帖子/评论搜索词, 两者**不同源**。"
-                 "用 vibe_sub_catalog(query=<人群/行业短词>) 给 A 面(真实交付过"
+                 "⚠️ 锚点词**由你自己**从 audience_profile 里提 (服务端不抽词、不给候选词;"
+                 " 也可以直接问客户要 sub)。用 vibe_sub_catalog(query=<人群/行业短词>) 给 A 面(真实交付过"
                  "的 sub)+B/C 面(名录词法候选), vibe_sub_search 全量目录检索; 每条都带该"
                  " sub 的 **rules 原文**(版主写的定位, 如 Stay on Topic / All posts should"
                  " be related to X —— 比简介更准) 与 public_description, 用它判「这个社区"
                  "的人是不是你的客户」; 挑完 vibe_sub_list_update(subscription_id, subs=[…],"
                  " mode=replace) 落清单。服务端零 LLM, 不代生成" % _fs),
             subscription_ids=[s for s in _face[:10]] or None,
-            hint_query=(face_hint or None),
             anchor_words_from=(_fa.get("anchor_words_from") or None),
             audience_profile=(_fa.get("audience_profile") or None),
             keyword_words_from=(_fa.get("keyword_words_from") or None),
             demand_pain=(_fa.get("demand_pain") or None),
+            sd_missing_side=(_fa.get("sd_missing_side") or None),
             missing=["no_sub_list"],
             face_missing_subs=[s for s in _face[:10]] or None,
             gate="搜索面为空 —— 这是产出候选的前提 (setup.config_missing); 不是等人批准")
@@ -373,7 +373,6 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                      # 冷启动配置缺口 (搜索面为空) —— 与 setup.config_missing 同源, 供
                      #   客户端一眼看出"不是没料, 是还没定搜索面"。
                      "face": {"missing_subs": list(_face),
-                              "hint_query": (face_hint or None),
                               "anchor_words_from": (_fa.get("anchor_words_from") or None),
                               "keyword_words_from": (_fa.get("keyword_words_from") or None),
                               "config_missing": bool(_face)},

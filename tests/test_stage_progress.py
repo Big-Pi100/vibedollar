@@ -114,12 +114,14 @@ def t_intake_next():
     #   订阅搜索面为空 -> 26/26 零候选, 而回执报的是 stage_done=true + next=vibe_sub_health,
     #   把「永远不会产出」说成了「没事可做」): 空搜索面 = 配置缺口, 阶段不可能走完。
     h = sp.intake_progress(to_score=0, claimable_now=0, face_missing=[371],
-                           face_hint="first customers", limits={"pool_available": 0})
+                           limits={"pool_available": 0})
     ck(h["stage_done"] is False, "②k 搜索面为空 -> 阶段**未**完成 (不是没事可做)")
     ck(h["next"]["do"] == "vibe_sub_list_update",
        "②k2 空搜索面 -> next 直接指向 vibe_sub_list_update", h["next"]["do"])
-    ck(h["next"]["args"].get("hint_query") == "first customers",
-       "②k3 args 带 hint_query (从产品描述/供需四段推的领域词, 不是让 agent 盲猜)")
+    # 2026-09-21 (owner: 「它就不应该存在 —— 要不就是 agent 去做, 要不就是纯手动选择 sub」):
+    #   服务端**不得**再机械抽词给候选词。回执只搬两段原文。
+    ck("hint_query" not in h["next"]["args"] and "hint_query" not in h["todo"]["face"],
+       "②k3 服务端不抽词: 回执里没有 hint_query / 候选词")
     ck(h["next"]["args"].get("subscription_ids") == [371],
        "②k4 args 给出欠搜索面的订阅 id")
     ck(h["next"]["args"].get("missing") == ["no_sub_list"],
@@ -134,7 +136,6 @@ def t_intake_next():
     # 2026-09-21 (owner: sub 锚点词与帖子搜索词**不同源** —— 一个是推测是什么人,
     #   另一个是推测说什么话): 回执把两段原文与来源都摊开, 词由 agent 自己定。
     k = sp.intake_progress(to_score=0, claimable_now=0, face_missing=[371],
-                           face_hint="saas founders",
                            face_anchor={"anchor_words_from": "sd_json.demand_side (人群/行业/场景 — sub 定位)",
                                         "audience_profile": "SaaS founders building B2B tools",
                                         "keyword_words_from": "sd_json.demand_pain (第一人称痛点)",
@@ -302,8 +303,8 @@ def t_docs():
         d = src(rel)
         nm = rel.split("/")[-1]
         ck("冷启动" in d or "Cold start" in d, "⑤l %s 写明冷启动一步" % nm)
-        ck("vibe_sub_list_update" in d and "hint_query" in d,
-           "⑤m %s 冷启动指向 vibe_sub_list_update (+hint_query)" % nm)
+        ck("vibe_sub_list_update" in d and "hint_query" not in d,
+           "⑤m %s 冷启动指向 vibe_sub_list_update 且**不再**承诺服务端抽词" % nm)
         ck("rules_available" in d and "rules_missing" in d and "submit_text" in d,
            "⑤n %s 写明 rules 原文字段与 rules_missing 语义" % nm)
         ck("backfill" in d, "⑤o %s 写明 backfill 初始面是起点不是终点" % nm)
