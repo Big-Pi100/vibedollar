@@ -2290,6 +2290,117 @@ def _filter_kwargs(fn, kw: dict) -> tuple:
     return ok, sorted(set(kw) - set(ok))
 
 
+def _term_variants(t: str) -> list:
+    """粗糙英文词干 (够用即可, 不引依赖): building->build, customers->customer。
+
+    2026-09-21 实测: sub 名常把词**连写/截短** (r/buildinpublic = buildin + public),
+    精确子串匹配会让它连搜索面都进不来 —— 用领域词永远搜不到这个 sub 本身。
+    """
+    out = [t]
+    for suf in ("ings", "ing", "ers", "er", "ies", "es", "s"):
+        if t.endswith(suf) and len(t) - len(suf) >= 3:
+            base = t[: -len(suf)]
+            out.append(base)
+            if suf == "ies":
+                out.append(base[:-1] + "y")
+            break
+    return out
+
+
+def _rules_of(rules_json) -> tuple:
+    """`rules_json.raw` -> (rules[{short_name,description,priority}], available, missing)。
+
+    2026-09-21 (owner: 我说的 rules 是**原文**字段, 不是结构化的 rules_json —— 例如
+    r/buildinpublic 的 Stay on Topic: "All posts should be related to building in
+    public ... Off-topic content will be removed" —— sub 的定位其实清楚地写在 rules 里):
+      原文在 `rules_json.raw[]` (版主写的那句), `structured` 只是衍生 (gates/bans/by);
+      实测 structured 的分析源是 public_description (119,367) 而**从没用过 raw** ——
+      所以定位判据必须给原文。
+    missing=True = 问过 rules API 但 Reddit 侧没有公开规则 (`raw: []`) —— 必须与
+      "这个 sub 没限制" 区分开, 否则 agent 会当成绿灯。
+    """
+    try:
+        j = rules_json
+        if not isinstance(j, dict):
+            j = json.loads(rules_json or "{}")
+        if not isinstance(j, dict):
+            return [], False, True
+    except Exception:  # noqa: BLE001
+        return [], False, True
+    raw, missing = j.get("raw"), bool(j.get("missing"))
+    out: list = []
+    for it in (raw if isinstance(raw, list) else []):
+        if not isinstance(it, dict):
+            continue
+        desc = str(it.get("description") or "").strip()
+        name = str(it.get("short_name") or "").strip()
+        if not (desc or name):
+            continue
+        try:
+            pri = int(it.get("priority") or 0)
+        except Exception:  # noqa: BLE001
+            pri = 0
+        out.append({"short_name": name, "description": desc[:600], "priority": pri})
+    out.sort(key=lambda x: x["priority"])
+    return out, bool(out), (bool(missing) and not out)
+
+
+def _face_hint_query(conn, sub_ids) -> str:
+    """空搜索面的订阅 -> 给 agent 一条「该拿什么词去目录里找 sub」的提示。
+
+    owner 2026-09-21: 定位锚点应当**从产品描述/供需四段推**, 不是盲猜。这里只做
+    机械的词面提取 (**零 LLM**): 优先 sd_json 的供需四段文本, 回落 product/product_en,
+    去结构停用词后取前 3 个 —— 这是**提示, 不是决定** (agent 可自行换词)。
+    """
+    ids = [int(s) for s in (sub_ids or [])]
+    if not ids:
+        return ""
+    try:
+        ph = ",".join(["?"] * len(ids))
+        row = conn.execute(
+            "SELECT sd_json, product, product_en FROM product_subs WHERE id IN (%s) "
+            "ORDER BY id LIMIT 1" % ph, tuple(ids)).fetchone()
+        if not row:
+            return ""
+        text = ""
+        try:
+            sd = json.loads(row[0] or "{}")
+            if isinstance(sd, dict):
+                text = " ".join(str(v) for v in sd.values() if isinstance(v, str))
+        except Exception:  # noqa: BLE001
+            text = ""
+        if len(text.strip()) < 20:
+            text = str(row[2] or "") or str(row[1] or "")
+        from vibedollar_v2.pipeline.sub_discovery import _extract_terms
+        return " ".join(_extract_terms(text)[:3])
+    except Exception:  # noqa: BLE001 — 提示失败绝不影响主流程
+        return ""
+
+
+def _face_missing(conn, key: str, sub_ids=None) -> tuple:
+    """搜索面为空 (product_sub_list 无行) 的 active 订阅 -> (ids, hint_query)。
+
+    2026-09-21 (owner: 先让 agent 从清单里搜索, 再按命中调整): 语料只经 sub 清单进来,
+    清单为空的订阅**永远不会产出候选** —— 但此前 intake 回执照报 stage_done=true +
+    next=vibe_sub_health。这里把它算成配置缺口, 让 next 走到 vibe_sub_list_update。
+    """
+    try:
+        where = ["s.api_key=?", "s.status='active'",
+                 "NOT EXISTS (SELECT 1 FROM product_sub_list p WHERE p.sub_id=s.id)"]
+        args: list = [key]
+        ids = [int(s) for s in (sub_ids or [])]
+        if ids:
+            where.append("s.id IN (%s)" % ",".join(["?"] * len(ids)))
+            args.extend(ids)
+        rows = conn.execute(
+            "SELECT s.id FROM product_subs s WHERE " + " AND ".join(where)
+            + " ORDER BY s.id", tuple(args)).fetchall()
+        out = [int(r[0]) for r in rows]
+        return out, (_face_hint_query(conn, out[:1]) if out else "")
+    except Exception:  # noqa: BLE001 — 判定失败按「不缺」降级, 不误报
+        return [], ""
+
+
 def _intake_progress_fields(conn, key: str, *, sub_ids=None, claimed_now: int = 0,
                             scored_now: int = 0, delivered_now: int = 0,
                             batch_n: int = 0, batch_irrelevant_rate=None) -> dict:
@@ -2306,8 +2417,10 @@ def _intake_progress_fields(conn, key: str, *, sub_ids=None, claimed_now: int = 
                                  quota_left=lim["quota_left"],
                                  gate_left=lim["gate_left"],
                                  affordable_over=lim["affordable_over"])
+        _face_ids, _face_hint = _face_missing(conn, key, sub_ids)
         _kw = dict(claimed_now=claimed_now, scored_now=scored_now,
                    delivered_now=delivered_now, to_score=lim["to_score"],
+                   face_missing=_face_ids, face_hint=_face_hint,
                    to_score_web=lim["to_score_web"],
                    to_score_by_sub=lim.get("to_score_by_sub"),
                    claimable_now=claim, limits=lim,
@@ -5808,6 +5921,32 @@ def vibe_sub_catalog(
                                     -(x.get("subs") or 0)))
         else:
             out.sort(key=lambda x: -(x.get("delivered") or 0))
+        # 2026-09-21 (owner: sub 的定位清楚地写在 rules 原文里): 一次性 IN 查询给最终
+        #   <=limit 条挂上**规则原文** + submit_text —— A 面 / B/C 面都能看到定位判据;
+        #   rule_flags 是衍生物 (实测分析源是 public_description, 从没用过 raw), 标注清楚。
+        try:
+            _names = [str(x.get("sub") or "").lower() for x in out if x.get("sub")]
+            if _names:
+                _ph2 = ",".join(["?"] * len(_names))
+                _by = {str(x.get("sub")).lower(): x for x in out}
+                for _r in conn.execute(
+                        "SELECT display_name, rules_json, submit_text, rule_flags "
+                        "FROM sub_catalog WHERE LOWER(display_name) IN (%s)" % _ph2,
+                        tuple(_names)):
+                    _e0 = _by.get(str(_r[0]).lower())
+                    if _e0 is None:
+                        continue
+                    _rl, _rav, _rms = _rules_of(_r[1])
+                    _e0["rules"] = _rl
+                    _e0["rules_available"] = _rav
+                    _e0["rules_missing"] = _rms
+                    if _r[2]:
+                        _e0["submit_text"] = post_store.desc_short(_r[2])
+                    if _r[3]:
+                        _e0["rule_flags"] = str(_r[3])[:300]
+                        _e0["rule_flags_derived_from"] = "public_description (非版主规则原文)"
+        except Exception:  # noqa: BLE001 — 挂规则失败不影响候选列表
+            pass
         out = out[:limit]
         return {"ok": True, "query": query, "count": len(out),
                 "data": out,
@@ -5837,8 +5976,13 @@ def vibe_sub_search(
         给 app / agent 让用户自己挑 sub, 也可用来核查某个 sub 的体量与在池状态。
 
     query: 名称或简介关键词 (多词 OR 并集, LOWER LIKE); 空 = 浏览全量
-    sort : subscribers(默认) | active | name | volume(需 posts_90d 已回填)
-    每条返回: sub / description / subscribers / active_users / num_posts /
+    query: 名称或简介关键词。**多词 OR** 匹配, 但排序**相关度优先** —— 先 sub 名命中数、
+      再简介命中数, 最后才按 sort。⚠️ 想找"这个领域住在哪个 sub"就用**短领域词**
+      (building in public 而不是整句产品描述); 排序里看 `name_hits` (名字就叫这个的才是锚点)。
+    sort : subscribers(默认) | posts(近 90 天帖量) | name | volume(同 posts)
+           ⚠️ 传 active 会被当成 posts 并在 sort_note 里说明 (active_users 全表未回填)
+    每条返回: sub / **rules(版主规则原文)** / **submit_text** / description /
+      subscribers / active_users / num_posts /
       posts_90d + volume_measured / stock(in_pool|needs_pull) / tier /
       delivered / listed(是否已被任一订阅清单引用)
     """
@@ -5848,32 +5992,73 @@ def vibe_sub_search(
     lim = min(max(1, int(limit or 25)), 100)
     conn = _init_db()
     try:
-        where = ["over18 = 0", "num_posts >= 50"]
+        # 2026-09-21 实测 (owner: 该从目录里搜出符合定位的 sub): 原来是
+        #   `num_posts >= 50` —— 而 num_posts 有**未知哨兵值 -1** (未回填)。
+        #   实测 r/buildinpublic: num_posts=-1, subscribers=0, 但 posts_90d=13485
+        #   (r/SaaSSales 同样 num_posts=-1 / posts_90d=578) —— 两个**很活跃**的 sub
+        #   就这样被'体量不足'挡在目录外, 用领域词永远搜不到。
+        #   改成: 只在 num_posts **已知且确实过小** (0..49) 时才排除。
+        where = ["over18 = 0",
+                 "(num_posts IS NULL OR num_posts < 0 OR num_posts >= 50)"]
         params: list = []
         terms = [t for t in re.split(r"[^a-z0-9_]+", str(query or "").lower())
                  if len(t) >= 3]
+        # 2026-09-21 (owner: sub 定位清楚地写在 rules 原文里 / buildinpublic 这种连写名):
+        #   每个词出**词干变体** (building -> build) 再匹配 —— 否则 r/buildinpublic
+        #   (名字里只有 "buildin") 连搜索面都进不来。规则原文不放进 WHERE:
+        #   实测 `rules_json::text ILIKE` 做全表扫会把这次调用从 ~1s 拖到 13.9s,
+        #   它只在 ORDER BY (仅对已命中的行求值) 里当相关性信号。
+        _tv = [(t, _term_variants(t)) for t in terms]
+        _allv = [v for _t, vs in _tv for v in vs]
         if terms:
             conds = []
-            for t in terms:
-                conds.append("(LOWER(display_name) LIKE ? "
-                             "OR LOWER(public_description) LIKE ?)")
-                params.extend([f"%{t}%", f"%{t}%"])
+            for _t, vs in _tv:
+                _sub = ["(LOWER(display_name) LIKE ? OR LOWER(public_description) LIKE ?)"
+                        for _v in vs]
+                conds.append("(" + " OR ".join(_sub) + ")")
+                for v in vs:
+                    params.extend([f"%{v}%", f"%{v}%"])
             where.append("(" + " OR ".join(conds) + ")")
         wsql = " AND ".join(where)
         total = int(conn.execute(
             f"SELECT count(*) FROM sub_catalog WHERE {wsql}",
             tuple(params)).fetchone()[0] or 0)
+        # 2026-09-21 实测: active_users 全表未回填 (159,823 行全 NULL/-1) ->
+        #   sort=active 一直是**静默乱序**。保留键名兼容 (app 只传 subscribers),
+        #   改按近 90 天帖量排, 并在回执 sort_note 里说明改了。
+        _sort = str(sort or "")
+        _sort_note = ""
+        if _sort == "active":
+            _sort = "posts"
+            _sort_note = ("active_users 未回填 (全表为空) -> sort=active 已按近 90 天"
+                          "帖量 posts_90d 排序")
         order = {
             "subscribers": "subscribers DESC NULLS LAST",
-            "active": "active_users DESC NULLS LAST",
+            "posts": "COALESCE(posts_90d, 0) DESC, subscribers DESC",
             "name": "LOWER(display_name) ASC",
             "volume": "COALESCE(posts_90d, 0) DESC, subscribers DESC",
-        }.get(str(sort or ""), "subscribers DESC NULLS LAST")
+        }.get(_sort, "subscribers DESC NULLS LAST")
+        # 2026-09-21 实测暴露的相关性缺陷: 词是 **OR** 匹配 + 按体量排序 ->
+        #   query="build in public" 的前 5 名是 pcmasterrace / roblox / magicTCG /
+        #   CPTSD / conservatives (只因简介里出现过 "public"), 而 r/buildinpublic
+        #   本身不在前 5 —— 拿它"定位锚点"等于在噪声里挑。修法: 有 query 时
+        #   **相关度优先** (sub 名命中数 > 简介命中数), 再按调用方给的 sort 做次序。
+        _rel, _rel_args = "", []
+        if _allv:
+            _n = " + ".join(["CASE WHEN LOWER(display_name) LIKE ? THEN 1 ELSE 0 END"]
+                            * len(_allv))
+            _r = " + ".join(["CASE WHEN COALESCE(rules_json::text, '') ILIKE ? THEN 1 ELSE 0 END"]
+                            * len(_allv))
+            _d = " + ".join(["CASE WHEN LOWER(public_description) LIKE ? THEN 1 ELSE 0 END"]
+                            * len(_allv))
+            # 次序 = 名字就叫这个 > 版主规则原文写着这个 > 简介偶然提到 (同分再按 sort)
+            _rel = "(%s) DESC, (%s) DESC, (%s) DESC, " % (_n, _r, _d)
+            _rel_args = ["%%%s%%" % v for v in _allv] * 3
         rows = conn.execute(
             "SELECT display_name, subscribers, active_users, num_posts, "
-            "public_description, posts_90d FROM sub_catalog "
-            f"WHERE {wsql} ORDER BY {order} OFFSET ? LIMIT ?",
-            tuple(params) + (off, lim)).fetchall()
+            "public_description, posts_90d, rules_json, submit_text FROM sub_catalog "
+            f"WHERE {wsql} ORDER BY {_rel}{order} OFFSET ? LIMIT ?",
+            tuple(params) + tuple(_rel_args) + (off, lim)).fetchall()
         # 状态标注 (三张小表, 一次取回内存映射)
         pool = {r[0].lower() for r in conn.execute(
             "SELECT sub FROM sub_monitor WHERE status='active'").fetchall()}
@@ -5889,7 +6074,18 @@ def vibe_sub_search(
         for r in rows:
             s = str(r[0])
             ps = int(r[5]) if r[5] is not None else -1
+            _rl, _rav, _rms = _rules_of(r[6])
+            _rnote = ("rules = **版主规则原文** (该 sub 的定位最清楚的出处; 判「相关性」/"
+                      "定位优先看它, 不是看简介)" if _rl else
+                      ("Reddit 侧无公开规则 (missing) —— 这是「问过但没有」, **不等于**"
+                       "这个 sub 没限制" if _rms else
+                       "未抓到规则原文 —— 只能用 description / submit_text 判"))
             items.append({
+                "rules": _rl,
+                "rules_available": _rav,
+                "rules_missing": _rms,
+                "rules_note": _rnote,
+                "submit_text": (_ps.desc_short(r[7]) if r[7] else ""),
                 "sub": s,
                 "description": _ps.desc_short(r[4]),
                 "subscribers": int(r[1] or 0),
@@ -5901,12 +6097,29 @@ def vibe_sub_search(
                 "tier": tier_map.get(s, "none"),
                 "delivered": int(deliv.get(s, 0)),
                 "listed": s.lower() in listed,
+                # 相关性可见 (2026-09-21): 让 agent 一眼看出这条是「名字就叫这个」
+                #   还是「简介里偶然出现了这个词」—— 前者才是它该锚的 sub。
+                "name_hits": sum(1 for _t, vs in _tv
+                                   if any(v in s.lower() for v in vs)),
+                "desc_hits": sum(1 for _t, vs in _tv
+                                   if any(v in str(r[4] or "").lower() for v in vs)),
+                "rules_hits": sum(1 for _t, vs in _tv
+                                   if any(v in str(r[6] or "").lower() for v in vs)),
             })
-        return {"ok": True, "query": query, "sort": sort, "offset": off,
+        return {"ok": True, "query": query, "sort": _sort, "offset": off,
+                "sort_note": (_sort_note or None),
+                "query_terms": terms,
+                "rank_note": ("有 query 时**相关度优先**: 先按 sub 名命中数, 再按简介命中数,"
+                              " 最后才按 sort —— 名字就叫这个领域的 sub 排在最前" if terms else None),
                 "limit": lim, "total": total, "count": len(items),
                 "items": items,
-                "note": "description = sub 简介 (搜索即按 名称+简介 匹配); "
-                        "volume_measured=false 表示 posts_90d 尚未回填 (体量未知, "
+                "note": "rules = **版主规则原文** (2026-09-21 起返回; 该 sub 的定位"
+                         "最清楚的出处 —— 如 r/buildinpublic 的 Stay on Topic: All posts "
+                         "should be related to building in public。判定位看它, 不是看简介); "
+                         "rules_missing=true = 问过 rules API 但 Reddit 侧无公开规则, "
+                         "**不等于**该 sub 没限制; description = sub 简介 "
+                         "(搜索即按 名称+简介 匹配); "
+                         "volume_measured=false 表示 posts_90d 尚未回填 (体量未知, "
                         "勿用 num_posts 当 90 天体量); stock=in_pool 库内可立即搜, "
                         "needs_pull 加入清单后批量取货; listed=已被某个订阅清单引用"}
     finally:

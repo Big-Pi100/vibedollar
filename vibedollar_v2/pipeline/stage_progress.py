@@ -200,7 +200,8 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                     alive_n: int = 0, removed_n: int = 0, replied_n: int = 0,
                     replied_ids=None, reply_rate=None,
                     last_checked_at=None, self_deleted_n: int = 0,
-                    scope: str = "", by_sub=None, to_mark_lead_ids=None) -> dict:
+                    scope: str = "", by_sub=None, to_mark_lead_ids=None,
+                    face_missing=None, face_hint: str = "") -> dict:
     """intake 阶段进度。claimable_now 建议用本模块的 claimable_now() 算 (同源)。"""
     claimed_now, to_score = _i(claimed_now), _i(to_score)
     to_score_web, scored_now = _i(to_score_web), _i(scored_now)
@@ -208,7 +209,12 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
     drafts_missing, unmarked_n = _i(drafts_missing), _i(unmarked_n)
     vetoed_n = _i(vetoed_n)
     _open = _i(drafts_open) if drafts_open is not None else max(0, drafts_missing - vetoed_n)
-    done = (to_score == 0 and claim == 0)
+    # 2026-09-21 (owner: 先让 agent 从清单里搜索…先定位 sub 锚点; 实测 26 个订阅搜索面
+    #   为空 → 26/26 零候选, 但回执报的是 stage_done=true + next=vibe_sub_health ——
+    #   "闭环结束" 把"永远不会产出"说成了"没事可做"): 搜索面为空 = 配置缺口,
+    #   阶段不可能走完。把它钉进 done 与 next 的优先级。
+    _face = [int(x) for x in (face_missing or []) if str(x).strip()]
+    done = (to_score == 0 and claim == 0 and not _face)
     lim = _limits(limits)
     # 2026-09-2x (实测发现): to_score 是**账号口径** (闸门只按 api_key 数), 而
     #   vibe_leads(subscription_id, peek=True) 的待评分清单是**逐订阅**的 ——
@@ -230,6 +236,32 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
             _mark_alt(sent_n=sent_n, unmarked_n=unmarked_n,
                       to_mark_ids=to_mark_ids, to_mark_lead_ids=to_mark_lead_ids),
             ("vibe_keywords", "供给噪声: %s" % (supply.get("why") or "")) if (supply or {}).get("gate") else None])
+        if _a:
+            nxt["alternatives"] = _a
+    elif _face:
+        # 2026-09-21 (owner: 先让 agent 从清单里搜索, 按产品描述/供需分析定位锚点):
+        #   冷启动的**根**分支 —— 语料只经 sub 清单进来 (product_match), 清单为空则
+        #   管线每轮在闸门处直接返回, 词表再好也 0 候选。这不是「在跑但这一轮没料」。
+        _fs = ", ".join(str(s) for s in _face[:5])
+        nxt = _base_next(
+            do="vibe_sub_list_update",
+            why=("订阅 %s 的 **sub 搜索面是空的** —— 匹配只在该清单内的 sub 语料里跑,"
+                 "空清单 = **永远不会产出候选** (不等于「在跑但这一轮没料」)。按产品描述/"
+                 "供需四段先定位锚点: vibe_sub_catalog(query=<领域短词>) 给 A 面(真实交付过"
+                 "的 sub)+B/C 面(名录词法候选), vibe_sub_search 全量目录检索; 每条都带该"
+                 " sub 的 **rules 原文**(版主写的定位, 如 Stay on Topic / All posts should"
+                 " be related to X —— 比简介更准) 与 public_description, 用它判「这个社区"
+                 "的人是不是你的客户」; 挑完 vibe_sub_list_update(subscription_id, subs=[…],"
+                 " mode=replace) 落清单。服务端零 LLM, 不代生成" % _fs),
+            subscription_ids=[s for s in _face[:10]] or None,
+            hint_query=(face_hint or None),
+            missing=["no_sub_list"],
+            face_missing_subs=[s for s in _face[:10]] or None,
+            gate="搜索面为空 —— 这是产出候选的前提 (setup.config_missing); 不是等人批准")
+        _a = _alts(nxt["do"], [
+            ("vibe_outreach_advice", "%d 条交付还没草稿" % _open) if _open else None,
+            _mark_alt(sent_n=sent_n, unmarked_n=unmarked_n,
+                      to_mark_ids=to_mark_ids, to_mark_lead_ids=to_mark_lead_ids)])
         if _a:
             nxt["alternatives"] = _a
     elif claim > 0 and supply and supply.get("gate"):
@@ -310,6 +342,11 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                   to_score, claim,
                   ("; 下一阶段欠: 待写草稿 %d, 待标结果 %d" % (drafts_missing, unmarked_n))
                   if (drafts_missing or unmarked_n) else ""))
+    if _face:
+        # 搜索面为空必须出现在人读的那一行里 —— 否则 summary 与 next 会互相矛盾
+        #   ("还差: 待评分 0, 可领 0" 读起来像"没事了")。
+        summary += (" [搜索面为空: 订阅 %s —— 先 vibe_sub_list_update 定锚点]"
+                    % ", ".join(str(s) for s in _face[:5]))
     return {"stage": STAGE_INTAKE,
             "stage_index": STAGE_ORDER.index(STAGE_INTAKE) + 1,
             "stage_total": len(STAGE_ORDER),
@@ -320,6 +357,11 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
             "todo": {"to_score": to_score, "to_score_web": to_score_web,
                      "to_score_by_sub": _bysub,
                      "claimable_now": claim, "delivered_total": _i(delivered_total),
+                     # 冷启动配置缺口 (搜索面为空) —— 与 setup.config_missing 同源, 供
+                     #   客户端一眼看出"不是没料, 是还没定搜索面"。
+                     "face": {"missing_subs": list(_face),
+                              "hint_query": (face_hint or None),
+                              "config_missing": bool(_face)},
                      "to_mark": {"n": unmarked_n, "delivered_ids": list(to_mark_ids or []),
                                  "lead_ids": list(to_mark_lead_ids or []),
                                  "scope": scope or "",

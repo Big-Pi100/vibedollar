@@ -110,6 +110,27 @@ def t_intake_next():
        "②j2 此时下一步仍是 vibe_submit_score (不是 advance/outreach)", f["next"]["do"])
     ck(f["todo"]["drain"]["unclaimed_total"] == 0,
        "②j3 drain.unclaimed_total 只数未领取 -> 它是 0 不代表收尾 (必须同时看 to_score)")
+    # 2026-09-21 (owner: 先让 agent 从清单里搜索, 按产品描述/供需四段定位锚点; 实测 26 个
+    #   订阅搜索面为空 -> 26/26 零候选, 而回执报的是 stage_done=true + next=vibe_sub_health,
+    #   把「永远不会产出」说成了「没事可做」): 空搜索面 = 配置缺口, 阶段不可能走完。
+    h = sp.intake_progress(to_score=0, claimable_now=0, face_missing=[371],
+                           face_hint="first customers", limits={"pool_available": 0})
+    ck(h["stage_done"] is False, "②k 搜索面为空 -> 阶段**未**完成 (不是没事可做)")
+    ck(h["next"]["do"] == "vibe_sub_list_update",
+       "②k2 空搜索面 -> next 直接指向 vibe_sub_list_update", h["next"]["do"])
+    ck(h["next"]["args"].get("hint_query") == "first customers",
+       "②k3 args 带 hint_query (从产品描述/供需四段推的领域词, 不是让 agent 盲猜)")
+    ck(h["next"]["args"].get("subscription_ids") == [371],
+       "②k4 args 给出欠搜索面的订阅 id")
+    ck(h["next"]["args"].get("missing") == ["no_sub_list"],
+       "②k5 args.missing 与 setup.config_missing 同词表")
+    ck(h["todo"]["face"]["config_missing"] is True
+       and h["todo"]["face"]["missing_subs"] == [371],
+       "②k6 todo.face 可见 (客户端一眼看出不是没料)")
+    ck("搜索面为空" in h["summary"],
+       "②k7 summary 也说出来 (否则「还差 0/0」读起来像没事)")
+    ck(sp.intake_progress(to_score=0, claimable_now=0, face_missing=[])["stage_done"] is True,
+       "②k8 搜索面正常时 stage_done 不受影响")
 
 
 def t_shape():
@@ -258,6 +279,18 @@ def t_docs():
            "⑤j %s 写明收尾要读 pending/unjudged_total 归零" % rel.split("/")[-1])
         ck("not_yours" in d and "not_claimed" in d,
            "⑤k %s 给出判不了的真原因 (not_yours/not_claimed)" % rel.split("/")[-1])
+    # 2026-09-21 (owner: 先让 agent 从清单里搜索…定位锚点; rules 是**原文**不是结构化):
+    #   冷启动那一步必须写在两份 SKILL 里, 且必须点明「判定位看 rules 原文」。
+    for rel in ("publish/vibedollar-skill/SKILL.md",
+                "publish/vibedollar-skill/SKILL.zh-CN.md"):
+        d = src(rel)
+        nm = rel.split("/")[-1]
+        ck("冷启动" in d or "Cold start" in d, "⑤l %s 写明冷启动一步" % nm)
+        ck("vibe_sub_list_update" in d and "hint_query" in d,
+           "⑤m %s 冷启动指向 vibe_sub_list_update (+hint_query)" % nm)
+        ck("rules_available" in d and "rules_missing" in d and "submit_text" in d,
+           "⑤n %s 写明 rules 原文字段与 rules_missing 语义" % nm)
+        ck("backfill" in d, "⑤o %s 写明 backfill 初始面是起点不是终点" % nm)
 
 
 def t_supply_gate():

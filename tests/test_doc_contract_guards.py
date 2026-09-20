@@ -254,12 +254,47 @@ def t_catalog_size_rot():
            RE_BAD_CATALOG.findall(d))
 
 
+def t_rules_face_exposure():
+    """1h. 冷启动锚点面: rules **原文** 与空搜索面都必须接在 agent 能读到的地方。
+
+    2026-09-21 (owner): "先让 agent 从清单里搜索, 按产品描述/供需分析先定位 sub 锚点" +
+    "我说的 rules 是**原文**字段…sub 定位其实清楚地写在 rules 中"。实测: 原文在
+    `sub_catalog.rules_json.raw[]` (45,388 个 sub 有), 但 mcp_server 里 rule_flags /
+    min_karma / rules_json **引用数为 0** —— agent 物理上看不到; 且 structured 分析源
+    是 public_description (119,367) 而**从没用过 raw**。所以这两条必须钉住:
+      ① 候选里带规则原文; ② 空搜索面时 next 指向 vibe_sub_list_update。
+    """
+    print("== 1h. 冷启动锚点: rules 原文 + 空搜索面接线 ==")
+    mcp = src(MCP)
+    sp = src("vibedollar_v2/pipeline/stage_progress.py")
+    ck("def _rules_of(" in mcp, "1h.a mcp_server 有 _rules_of (rules_json.raw -> 原文)")
+    ck("rules_json, submit_text FROM sub_catalog" in mcp,
+       "1h.b vibe_sub_search 的 SELECT 带 rules_json + submit_text")
+    ck(mcp.count("_rules_of(") >= 3,
+       "1h.c _rules_of 被两处工具消费 (search + catalog)", mcp.count("_rules_of("))
+    ck('"rules_available"' in mcp and '"rules_missing"' in mcp,
+       "1h.d 回执区分「有原文」与「问过但没有」(missing != 无限制)")
+    ck("def _face_missing(" in mcp and "face_missing=_face_ids" in mcp,
+       "1h.e 空搜索面被算成配置缺口并传进 intake 进度")
+    ck("face_missing=None, face_hint" in sp and 'do="vibe_sub_list_update"' in sp,
+       "1h.f 状态机: 空搜索面 -> next.do=vibe_sub_list_update")
+    ck("and not _face" in sp, "1h.g 空搜索面时 stage_done 必须为 False")
+    ck("未回填" in mcp and "sort_note" in mcp,
+       "1h.h sort=active 的死列 (active_users 全空) 不再静默乱序")
+    ck("num_posts < 0 OR num_posts >= 50" in mcp,
+       "1h.i 目录体量过滤不再把未知哨兵 -1 当成\"太小\" (buildinpublic/SaaSSales 曾被挡)")
+    ck("def _term_variants(" in mcp and "_allv" in mcp,
+       "1h.j 词干变体参与匹配 (building->build, 否则 buildinpublic 搜不到)")
+    ck("rules_hits" in mcp and "name_hits" in mcp,
+       "1h.k 相关性可见 (name_hits / rules_hits 随候选返回)")
+
 def main():
     const = t_constants()
     t_doc_tables(const)
     t_doc_stale()
     t_guide_note()
     t_catalog_size_rot()
+    t_rules_face_exposure()
     t_other_faces(const)
     t_success_rate(const)
     t_keys_static()
