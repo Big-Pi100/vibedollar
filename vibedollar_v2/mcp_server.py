@@ -2345,36 +2345,54 @@ def _rules_of(rules_json) -> tuple:
     return out, bool(out), (bool(missing) and not out)
 
 
-def _face_hint_query(conn, sub_ids) -> str:
-    """空搜索面的订阅 -> 给 agent 一条「该拿什么词去目录里找 sub」的提示。
+def _face_anchor_hint(conn, sub_ids) -> dict:
+    """空搜索面 -> 给 agent 定位 sub 锚点的**原料** (服务端零 LLM, 不替它决定)。
 
-    owner 2026-09-21: 定位锚点应当**从产品描述/供需四段推**, 不是盲猜。这里只做
-    机械的词面提取 (**零 LLM**): 优先 sd_json 的供需四段文本, 回落 product/product_en,
-    去结构停用词后取前 3 个 —— 这是**提示, 不是决定** (agent 可自行换词)。
+    owner 2026-09-21: 「定位搜索的方式与定位帖子的关键不应该一样 —— "first customers"
+    是用户**帖子**会提到的内容, 但肯定不可能是 sub 的定位; sub 是按行业/人群/兴趣/话题
+    区分的。**sub 定位的词应该从 demand_side (target audience profile) 来**, 而帖子/评论
+    搜索的词应该从 demand_pain (第一人称, 帖子会表达什么) 推 —— 一个是推测是什么人,
+    另一个是推测说什么话。」
+
+    所以这里**只**从 `sd_json.demand_side` 抽词 (人群/行业/场景)。此前把四段拼起来抽,
+    等于把 demand_pain 的"说话内容"当成 sub 定位词 —— 方向就是错的。
+    同时把两段**原文**一并回传, 让 agent 自己换词 (它才知道这个领域该怎么叫)。
     """
     ids = [int(s) for s in (sub_ids or [])]
     if not ids:
-        return ""
+        return {}
     try:
         ph = ",".join(["?"] * len(ids))
         row = conn.execute(
             "SELECT sd_json, product, product_en FROM product_subs WHERE id IN (%s) "
             "ORDER BY id LIMIT 1" % ph, tuple(ids)).fetchone()
         if not row:
-            return ""
-        text = ""
+            return {}
+        sd = {}
         try:
             sd = json.loads(row[0] or "{}")
-            if isinstance(sd, dict):
-                text = " ".join(str(v) for v in sd.values() if isinstance(v, str))
+            if not isinstance(sd, dict):
+                sd = {}
         except Exception:  # noqa: BLE001
-            text = ""
-        if len(text.strip()) < 20:
+            sd = {}
+        audience = str(sd.get("demand_side") or "").strip()
+        pain = str(sd.get("demand_pain") or "").strip()
+        # 人群画像缺失时**不**回落去抽痛点 (那正是错的方向) —— 只回落到产品描述并标注, 让它补 sd。
+        src = "sd_json.demand_side (人群/行业/场景 — sub 定位)"
+        text = audience
+        if len(text) < 12:
             text = str(row[2] or "") or str(row[1] or "")
+            src = ("product description (sd_json.demand_side 缺失/过短 — 建议先 "
+                   "vibe_sd_update 写准人群画像)")
         from vibedollar_v2.pipeline.sub_discovery import _extract_terms
-        return " ".join(_extract_terms(text)[:3])
+        return {"hint_query": " ".join(_extract_terms(text)[:3]),
+                "anchor_words_from": src,
+                "audience_profile": (audience[:400] or None),
+                "keyword_words_from": ("sd_json.demand_pain (第一人称痛点 — 帖子/评论"
+                                       "搜索词, 与 sub 定位词**不同源**)"),
+                "demand_pain": (pain[:300] or None)}
     except Exception:  # noqa: BLE001 — 提示失败绝不影响主流程
-        return ""
+        return {}
 
 
 def _face_missing(conn, key: str, sub_ids=None) -> tuple:
@@ -2396,7 +2414,7 @@ def _face_missing(conn, key: str, sub_ids=None) -> tuple:
             "SELECT s.id FROM product_subs s WHERE " + " AND ".join(where)
             + " ORDER BY s.id", tuple(args)).fetchall()
         out = [int(r[0]) for r in rows]
-        return out, (_face_hint_query(conn, out[:1]) if out else "")
+        return out, (_face_anchor_hint(conn, out[:1]) if out else {})
     except Exception:  # noqa: BLE001 — 判定失败按「不缺」降级, 不误报
         return [], ""
 
@@ -2417,10 +2435,12 @@ def _intake_progress_fields(conn, key: str, *, sub_ids=None, claimed_now: int = 
                                  quota_left=lim["quota_left"],
                                  gate_left=lim["gate_left"],
                                  affordable_over=lim["affordable_over"])
-        _face_ids, _face_hint = _face_missing(conn, key, sub_ids)
+        _face_ids, _face_anchor = _face_missing(conn, key, sub_ids)
         _kw = dict(claimed_now=claimed_now, scored_now=scored_now,
                    delivered_now=delivered_now, to_score=lim["to_score"],
-                   face_missing=_face_ids, face_hint=_face_hint,
+                   face_missing=_face_ids,
+                   face_hint=(_face_anchor.get("hint_query") or ""),
+                   face_anchor=_face_anchor,
                    to_score_web=lim["to_score_web"],
                    to_score_by_sub=lim.get("to_score_by_sub"),
                    claimable_now=claim, limits=lim,

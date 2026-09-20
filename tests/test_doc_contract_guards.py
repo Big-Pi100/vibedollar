@@ -287,6 +287,12 @@ def t_rules_face_exposure():
        "1h.j 词干变体参与匹配 (building->build, 否则 buildinpublic 搜不到)")
     ck("rules_hits" in mcp and "name_hits" in mcp,
        "1h.k 相关性可见 (name_hits / rules_hits 随候选返回)")
+    ck('sd.get("demand_side")' in mcp and "sd.values()" not in mcp,
+       "1h.l 锚点词只从 demand_side 抽 (owner: 不能把四段拼起来 —— 会把 first customers "
+       "这种说话内容当成 sub 定位词)")
+    sp2 = src("vibedollar_v2/pipeline/stage_progress.py")
+    ck("audience_profile" in sp2 and "keyword_words_from" in sp2 and "face_anchor" in sp2,
+       "1h.m 状态机把锚点原料/来源摊给 agent (词由它自己定)")
 
 def main():
     const = t_constants()

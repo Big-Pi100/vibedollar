@@ -201,7 +201,8 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                     replied_ids=None, reply_rate=None,
                     last_checked_at=None, self_deleted_n: int = 0,
                     scope: str = "", by_sub=None, to_mark_lead_ids=None,
-                    face_missing=None, face_hint: str = "") -> dict:
+                    face_missing=None, face_hint: str = "",
+                    face_anchor=None) -> dict:
     """intake 阶段进度。claimable_now 建议用本模块的 claimable_now() 算 (同源)。"""
     claimed_now, to_score = _i(claimed_now), _i(to_score)
     to_score_web, scored_now = _i(to_score_web), _i(scored_now)
@@ -214,6 +215,11 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
     #   "闭环结束" 把"永远不会产出"说成了"没事可做"): 搜索面为空 = 配置缺口,
     #   阶段不可能走完。把它钉进 done 与 next 的优先级。
     _face = [int(x) for x in (face_missing or []) if str(x).strip()]
+    # owner 2026-09-21: **定位 sub 的锚点词**与**帖子/评论搜索词**不同源 ——
+    #   sub 按行业/人群/兴趣/话题区分 (来自 sd_json.demand_side 目标人群画像);
+    #   帖子词是作者会说的话 (来自 demand_pain 第一人称痛点)。回执把两段原文
+    #   与各自来源都摊开, 由 agent 自己换词 (服务端零 LLM, 不替它决定措辞)。
+    _fa = face_anchor if isinstance(face_anchor, dict) else {}
     done = (to_score == 0 and claim == 0 and not _face)
     lim = _limits(limits)
     # 2026-09-2x (实测发现): to_score 是**账号口径** (闸门只按 api_key 数), 而
@@ -246,8 +252,11 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
         nxt = _base_next(
             do="vibe_sub_list_update",
             why=("订阅 %s 的 **sub 搜索面是空的** —— 匹配只在该清单内的 sub 语料里跑,"
-                 "空清单 = **永远不会产出候选** (不等于「在跑但这一轮没料」)。按产品描述/"
-                 "供需四段先定位锚点: vibe_sub_catalog(query=<领域短词>) 给 A 面(真实交付过"
+                 "空清单 = **永远不会产出候选** (不等于「在跑但这一轮没料」)。先定锚点 ——"
+                 "⚠️ **sub 锚点词只能来自 demand_side(目标人群画像): 行业/人群/兴趣/话题**;"
+                 " 不要把 demand_pain 的**说话内容** (如 first customers / 我拿不到客户)"
+                 "当成 sub 定位词 —— 那是帖子/评论搜索词, 两者**不同源**。"
+                 "用 vibe_sub_catalog(query=<人群/行业短词>) 给 A 面(真实交付过"
                  "的 sub)+B/C 面(名录词法候选), vibe_sub_search 全量目录检索; 每条都带该"
                  " sub 的 **rules 原文**(版主写的定位, 如 Stay on Topic / All posts should"
                  " be related to X —— 比简介更准) 与 public_description, 用它判「这个社区"
@@ -255,6 +264,10 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                  " mode=replace) 落清单。服务端零 LLM, 不代生成" % _fs),
             subscription_ids=[s for s in _face[:10]] or None,
             hint_query=(face_hint or None),
+            anchor_words_from=(_fa.get("anchor_words_from") or None),
+            audience_profile=(_fa.get("audience_profile") or None),
+            keyword_words_from=(_fa.get("keyword_words_from") or None),
+            demand_pain=(_fa.get("demand_pain") or None),
             missing=["no_sub_list"],
             face_missing_subs=[s for s in _face[:10]] or None,
             gate="搜索面为空 —— 这是产出候选的前提 (setup.config_missing); 不是等人批准")
@@ -361,6 +374,8 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                      #   客户端一眼看出"不是没料, 是还没定搜索面"。
                      "face": {"missing_subs": list(_face),
                               "hint_query": (face_hint or None),
+                              "anchor_words_from": (_fa.get("anchor_words_from") or None),
+                              "keyword_words_from": (_fa.get("keyword_words_from") or None),
                               "config_missing": bool(_face)},
                      "to_mark": {"n": unmarked_n, "delivered_ids": list(to_mark_ids or []),
                                  "lead_ids": list(to_mark_lead_ids or []),

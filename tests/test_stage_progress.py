@@ -131,6 +131,22 @@ def t_intake_next():
        "②k7 summary 也说出来 (否则「还差 0/0」读起来像没事)")
     ck(sp.intake_progress(to_score=0, claimable_now=0, face_missing=[])["stage_done"] is True,
        "②k8 搜索面正常时 stage_done 不受影响")
+    # 2026-09-21 (owner: sub 锚点词与帖子搜索词**不同源** —— 一个是推测是什么人,
+    #   另一个是推测说什么话): 回执把两段原文与来源都摊开, 词由 agent 自己定。
+    k = sp.intake_progress(to_score=0, claimable_now=0, face_missing=[371],
+                           face_hint="saas founders",
+                           face_anchor={"anchor_words_from": "sd_json.demand_side (人群/行业/场景 — sub 定位)",
+                                        "audience_profile": "SaaS founders building B2B tools",
+                                        "keyword_words_from": "sd_json.demand_pain (第一人称痛点)",
+                                        "demand_pain": "how do I get my first customers"})
+    ck(k["next"]["args"].get("audience_profile") == "SaaS founders building B2B tools",
+       "②k9 args 给出 demand_side 原文 (sub 锚点词的原料)")
+    ck(k["next"]["args"].get("demand_pain") == "how do I get my first customers",
+       "②k10 args 同时给出 demand_pain 原文 (帖子/评论词的原料, 另一回事)")
+    ck("demand_side" in (k["next"]["args"].get("anchor_words_from") or "")
+       and "demand_pain" in (k["next"]["args"].get("keyword_words_from") or ""),
+       "②k11 两个来源各自标注 (agent 知道该看哪段)")
+    ck(k["todo"]["face"].get("anchor_words_from"), "②k12 todo.face 也带来源")
 
 
 def t_shape():
@@ -291,6 +307,12 @@ def t_docs():
         ck("rules_available" in d and "rules_missing" in d and "submit_text" in d,
            "⑤n %s 写明 rules 原文字段与 rules_missing 语义" % nm)
         ck("backfill" in d, "⑤o %s 写明 backfill 初始面是起点不是终点" % nm)
+        ck("demand_side" in d and "demand_pain" in d,
+           "⑤p %s 写明锚点词(demand_side)与帖子词(demand_pain)" % nm)
+        ck("不同源" in d or "NOT come from the same source" in d,
+           "⑤q %s 明说两者**不同源** (别把 first customers 当 sub 定位)" % nm)
+        ck("audience_profile" in d and "keyword_words_from" in d,
+           "⑤r %s 写明回执给两段原文 + 各自来源 (词由 agent 定)" % nm)
 
 
 def t_supply_gate():
