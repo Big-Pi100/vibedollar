@@ -3055,6 +3055,23 @@
     var s = T(key, vars);
     return (s === key) ? code : s;
   }
+  // 2026-09-2x (owner: "模板化的建议应该以标签的方式呈现重要信息, 没必要这么大段话"):
+  //   判定要点改**标签**呈现, **完整句子进 title** —— 诚实文案一个字没删, 只是不再铺三行。
+  //   没登记短标签的 code 自动回退整句 (绝不显示未替换的 key)。
+  var OUT_SHORT_ARGS = ['rate', 'karma', 'at', 'need', 'have'];
+  function outShort(o) {
+    var code = (o && o.code) ? String(o.code) : '';
+    if (!code) return '';
+    var vars = {};
+    OUT_SHORT_ARGS.forEach(function (k) { if (o[k] != null) vars[k] = o[k]; });
+    var key = 'out.short.' + code;
+    var s = T(key, vars);
+    return (s === key) ? outLine(o) : s;
+  }
+  function outChip(text, kind, title) {
+    return '<span class="out-chip ' + (kind || '') + '"' +
+      (title ? ' title="' + esc(title) + '"' : '') + '>' + esc(text) + '</span>';
+  }
   function outDraftWhy(d) {
     var key = 'out.d.' + ((d && d.why_code) || '');
     var s = T(key);
@@ -3124,13 +3141,23 @@
         esc(T('out.rule.view')) + '</a>'
       : '';
   }
+  // 2026-09-2x: 规则链接也做成标签 (与其它要点同一行, 不再是句尾一个孤立链接)
+  function outRuleLinkChip(r) {
+    return (r && r.url)
+      ? '<a class="out-chip link" href="' + esc(r.url) +
+        '" target="_blank" rel="noopener">' + esc(T('out.rule.view')) + '</a>'
+      : '';
+  }
   function outRulesHtml(r) {
     if (!r) return '';
-    var h = '<div class="mi u-margin-top-5px">' + esc(T('out.rule.head')) + ': ';
+    // 2026-09-2x: 规则行同样改**标签** (要点各自一枚, 出处/快照日期/链接各一枚)
+    var h = '<div class="out-chips">';
     if (!r.available) {
-      h += esc(T('out.rule.unknown'));
-      if (r.source === 'submit_text') h += '（' + esc(T('out.rule.srcSubmitNote')) + '）';
-      h += ' · ' + esc(outRuleSrcLabel(r)) + outRuleLink(r);
+      // 标签只放**短**结论; 长解释(含"这不等于没有限制")进 title —— owner: 没必要这么大段话
+      h += outChip(T('out.rule.head') + ': ' + T('out.rule.shortUnknown'), 'unk',
+                   T('out.rule.unknown') +
+                   (r.source === 'submit_text' ? '（' + T('out.rule.srcSubmitNote') + '）' : ''));
+      h += outChip(outRuleSrcLabel(r), '', T('out.rule.srcTip')) + outRuleLinkChip(r);
       return h + '</div>';
     }
     var bits = [];
@@ -3146,19 +3173,19 @@
     (r.bans || []).forEach(function (b) {
       if (b && b.code === 'no_service_offers') bits.push(T('out.rule.noService'));
     });
-    h += esc(bits.join(' · '));
+    bits.forEach(function (b) { h += outChip(b, '', T('out.rule.bitTip')); });
     var seen = {};
     var enf = [];
     (r.enforcement_notes || []).forEach(function (e) {
       var v = outRuleEnfLabel(e && e.enforcement);
       if (v && !seen[v]) { seen[v] = 1; enf.push(v); }
     });
-    if (enf.length) h += ' · ' + esc(T('out.rule.enforce', { v: enf.join(', ') }));
-    h += ' · ' + esc(outRuleSrcLabel(r));
+    if (enf.length) h += outChip(T('out.rule.enforce', { v: enf.join(', ') }), '', T('out.rule.enfTip'));
+    h += outChip(outRuleSrcLabel(r), '', T('out.rule.srcTip'));
     if (r.fetched_at) {
-      h += ' · ' + esc(T('out.rule.snapshot', { at: String(r.fetched_at).slice(0, 10) }));
+      h += outChip(T('out.rule.snapshot', { at: String(r.fetched_at).slice(0, 10) }), '', T('out.rule.snapTip'));
     }
-    h += outRuleLink(r);
+    h += outRuleLinkChip(r);
     return h + '</div>';
   }
   // 建议块 —— 插在卡片正文之后、动作行之前
@@ -3173,18 +3200,24 @@
       '<b class="mi meta-kw">' + esc(outVerdictZh(adv.verdict)) + '</b>' +
       '<span class="mi">' + esc(T('out.draftHint')) + '</span>' +
       '</div>';
-    (adv.blockers || []).forEach(function (b) {
-      h += '<div class="pend-why">⚠ ' + esc(outLine(b)) + '</div>';
+    // 2026-09-2x (owner): 长句 → **标签** (kind 决定配色/前缀); 整句仍可 hover 看到。
+    var chips = [];
+    (adv.blockers || []).forEach(function (b) { chips.push(outChip('⚠ ' + outShort(b), 'blk', outLine(b))); });
+    (adv.reasons || []).forEach(function (w) {
+      chips.push(outChip(outShort(w),
+        (w.code === 'rule_selfpromo_conditional' ? 'neu' : 'rsn'), outLine(w)));
     });
-    (adv.reasons || []).concat(adv.unknowns || []).forEach(function (w) {
-      h += '<div class="mi">· ' + esc(outLine(w)) + '</div>';
-    });
+    (adv.unknowns || []).forEach(function (w) { chips.push(outChip('? ' + outShort(w), 'unk', outLine(w))); });
+    if (chips.length) h += '<div class="out-chips">' + chips.join('') + '</div>';
     h += outRulesHtml(adv.rules);   // 该社区规则一行 (2026-09-15 决策 #5)
     var d = outDraftOf(l);
     if (d) {
       h += '<p class="lead-body u-margin-top-5px"><b>' + esc(T('out.draft')) + ':</b> ' +
         esc(d.text) + '</p>' +
         '<div class="mi">' + esc(d.own ? T('out.draftOwn') : outDraftWhy(d)) + '</div>';
+    } else {
+      h += '<div class="out-chips">' +
+        outChip('? ' + T('out.noDraftShort'), 'unk', T('out.noDraft')) + '</div>';
     }
     return h;
   }

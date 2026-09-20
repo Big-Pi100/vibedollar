@@ -40,6 +40,18 @@
   .side-stat .val { font-size:var(--fs-15); font-weight:700; color:var(--fg-strong); font-family:var(--font-mono); margin-top:var(--space-2); }
   /* 2026-09-2x: 接口余量格 —— 横跨两列 (要放"哪个桶 + 余量/上限"), 警戒时数字转 warn 色 */
   .side-stat.wide { grid-column:1 / -1; }
+  /* 2026-09-2x (owner): 触达建议的要点用**标签**呈现 —— 不再铺三行长句; 完整句在 title */
+  .out-chips { display:flex; flex-wrap:wrap; gap:var(--space-4) var(--space-6); margin-top:var(--space-6); }
+  .out-chip { display:inline-flex; align-items:center; gap:var(--space-2);
+    font-size:var(--fs-11); line-height:1.5; padding:1px var(--space-6); border-radius:999px;
+    border:var(--line) solid var(--c-border-strong); color:var(--c-muted);
+    background:var(--c-surface-3); white-space:nowrap; }
+  .out-chip.blk { color:var(--err-fg); border-color:color-mix(in srgb, var(--c-err) 45%, transparent); }
+  .out-chip.rsn { color:var(--c-warn); border-color:color-mix(in srgb, var(--c-warn) 40%, transparent); }
+  .out-chip.unk { color:var(--c-muted); border-style:dashed; }
+  .out-chip.neu { color:var(--c-muted); }
+  .out-chip.link { color:var(--link); text-decoration:none; }
+  .out-chip.link:hover { text-decoration:underline; }
   .side-stat.wide .val.warn, .side-stat.wide.warn .val { color:var(--c-warn); }
   /* 订阅导航列表 */
   .side-subnav { display:grid; gap:var(--space-6); max-height:46vh; overflow-y:auto; }
