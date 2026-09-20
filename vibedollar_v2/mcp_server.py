@@ -1497,8 +1497,23 @@ def vibe_mark_leads(
     含 id 清单)。这样"标记结果"这一步也是被回执推着走的, 而不是等 agent 想起来。
     """
     key = _require_auth(headers)
-    from vibedollar_v2.pipeline.metrics import mark_leads
-    res = mark_leads(key, lead_ids, outcome)
+    from vibedollar_v2.pipeline.metrics import mark_leads, resolve_delivered_id
+    # 2026-09-2x: 参数叫 lead_ids, 但 SQL 是 WHERE delivered_log.id IN (...) —— 喂候选 id
+    #   会**静默 updated=0** (看起来成功)。现在逐条解析 (两种 id 都认), 解析不到的显式报错。
+    _raw = [int(x) for x in (lead_ids or []) if x]
+    _resolved, _unresolved = [], []
+    for _x in _raw:
+        _did = resolve_delivered_id(key, _x)
+        (_resolved if _did else _unresolved).append(_did or _x)
+    if not _resolved:
+        return _err("这些 id 都找不到交付行 (候选 id 与交付行 id 都试过了): %s"
+                    % ",".join(str(x) for x in _unresolved[:5]),
+                    "use delivered_id from vibe_delivered / progress.todo.to_mark")
+    res = mark_leads(key, _resolved, outcome)
+    if isinstance(res, dict) and _unresolved:
+        res["unresolved_ids"] = _unresolved
+        res["unresolved_note"] = ("这些 id 没解析到交付行, 已跳过; 解析成功的已处理 "
+                                  "(%d 条)" % len(_resolved))
     if isinstance(res, dict):
         try:
             _conn = _init_db()
@@ -4972,7 +4987,8 @@ _SUB_LIST_MAX = 100  # 单订阅清单上限 (防超大清单)
 
 @mcp.tool()
 def vibe_outreach_sent(
-    lead_id: int,
+    lead_id: int = 0,
+    delivered_id: int = 0,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """「我已发送」即时确认 (P2b — 2026-09-14)。
@@ -4991,8 +5007,21 @@ def vibe_outreach_sent(
     key = _require_auth(headers)
     _ensure_schema()   # 2026-09-2x P0: 原裸调 _init_db() 每次泄漏一个池连接
     from vibedollar_v2.pipeline import outreach_monitor as _om
+    from vibedollar_v2.pipeline.metrics import resolve_delivered_id
+    # 2026-09-2x (第三轮干净 agent 实测): 本工具内部按**交付行 id** 查 (delivered_log.id),
+    #   但参数名是 lead_id —— 喂候选 id 会报 "lead not found for this account";
+    #   而 progress.args 里 delivered_ids(4 位) 与 lead_ids(7 位候选) 同时出现, agent 极易传错。
+    #   现在两种都认 (先按交付行 id, 找不到再把候选 id 映射过来)。
+    _any = int(delivered_id or lead_id or 0)
+    if not _any:
+        return _err("需要 id: 传 delivered_id (交付行 id, 推荐) 或 lead_id (候选 id)",
+                    "pass delivered_id (preferred) or lead_id")
+    did = resolve_delivered_id(key, _any)
+    if not did:
+        return _err("找不到这个 id 的交付行 (交付行 id 与候选 id 都试过了)",
+                    "delivered_id comes from vibe_delivered / progress.todo.to_mark")
     try:
-        return _om.mark_sent(key, int(lead_id))
+        return _om.mark_sent(key, did)
     except Exception as e:  # noqa: BLE001
         return _err(f"登记失败: {type(e).__name__}", "retry later")
 

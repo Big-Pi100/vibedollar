@@ -165,7 +165,7 @@ def _mark_alt(*, sent_n, unmarked_n, to_mark_ids=None, to_mark_lead_ids=None) ->
         return None
     if _i(sent_n) == 0:
         return ("vibe_outreach_sent",
-                "%d 条交付还没发出去 —— 发出后调它登记 (要候选 id)" % unmarked_n)
+                "%d 条交付还没发出去 —— 发出后调它登记 (用 delivered_ids)" % unmarked_n)
     return ("vibe_mark_leads", "先标这 %d 条的结果" % unmarked_n)
 
 
@@ -284,7 +284,8 @@ def intake_progress(*, claimed_now: int = 0, to_score: int = 0, to_score_web: in
                      "也可以什么都不做, 监控腿每 6 小时按用户名自动发现" % unmarked_n),
                 lead_ids=(to_mark_lead_ids or None),
                 delivered_ids=(to_mark_ids or None),
-                note="参数是**候选 id (lead_id)** —— 见 lead_ids; delivered_ids 只是对照")
+                note="**两个 id 都认** (已做兼容): 推荐 delivered_ids (交付行 id); "
+                     "lead_ids 是候选 id, 仅供对照")
             _a = _alts(nxt["do"], [
                 ("vibe_leads", "回内循环领下一批 (还能领 %d)" % claim) if claim else None,
                 _mark_alt(sent_n=sent_n, unmarked_n=unmarked_n)])
@@ -378,7 +379,8 @@ def outreach_progress(*, delivered_total: int = 0, drafts_missing: int = 0,
                  "自动标 contacted + 起复查时钟); 或等每 6 小时的自动发现" % unmarked_n),
             lead_ids=(to_mark_lead_ids or None),
             delivered_ids=(to_mark_ids or None),
-            note="参数是**候选 id (lead_id)** —— 见 lead_ids; delivered_ids 只是对照")
+            note="**两个 id 都认** (已做兼容): 推荐 delivered_ids (交付行 id); "
+                 "lead_ids 是候选 id, 仅供对照")
         _a = _alts(nxt["do"], [
             ("vibe_leads", "回内循环领下一批 (还能领 %d)" % claim) if claim else None,
             ("vibe_outreach_advice", "%d 条交付还没草稿" % _open) if _open else None])

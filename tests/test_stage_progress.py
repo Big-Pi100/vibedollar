@@ -183,6 +183,13 @@ def t_server_wiring():
        "⑧i vibe_get_delivered 两种 id 都认 (候选 id 会映射到交付行) + 详情带 has_draft")
     ck('"to_mark_ids": to_mark, "to_mark_lead_ids": to_mark_lead,' in SERVER,
        "⑧j 未标记交付行 → 候选 id 映射 (vibe_outreach_sent 要的是候选 id)")
+    ck('def vibe_outreach_sent(
+    lead_id: int = 0,
+    delivered_id: int = 0,' in SERVER
+       and "resolve_delivered_id(key, _any)" in SERVER,
+       "⑧m vibe_outreach_sent 两种 id 都认 (候选 id 不再报 lead not found)")
+    ck("unresolved_ids" in SERVER and "resolve_delivered_id(key, _x)" in SERVER,
+       "⑧n vibe_mark_leads 逐条解析 id, 解析不到的显式列出 (不再静默 updated=0)")
     ck('"unmarked_delivered_scope": "account"' in SERVER,
        "⑧k 账号口径的 unmarked_delivered 自带 scope 标注")
     ck("if not batch_n:" in SERVER and 'sc.pop("batch", None)' in SERVER,
