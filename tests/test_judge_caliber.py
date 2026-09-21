@@ -10,7 +10,9 @@
   ④ 形态不是判据 (显式写成规则);
   ⑤ 边界带 (40-70) 要回 confidence;
   ⑥ 契约不变: verdict = relevant iff score >= 60;
-  ⑦ 两份文件必须同时存在并互相指认 (单一真源 + 可执行副本)。
+  ⑦ 两份文件必须同时存在并互相指认 (单一真源 + 可执行副本);
+  ⑧ sd_gen.md 的 demand_side 定义必须与口径一致 —— 它是**新订阅**搜索面的起点,
+     这里漂了, 后面整套词/帖判定都跟着漂 (2026-09-21 新增)。
 """
 from __future__ import annotations
 
@@ -36,6 +38,7 @@ def ck(cond, label, detail=''):
 JP = (ROOT / 'publish/vibedollar-skill/scripts/judge_prompt.md').read_text(
     encoding='utf-8', errors='replace')
 DOC = (ROOT / 'docs/lead-relevance-caliber-20260921.md').read_text(encoding='utf-8', errors='replace')
+SD = (ROOT / 'publish/vibedollar-skill/scripts/sd_gen.md').read_text(encoding='utf-8', errors='replace')
 
 
 def main():
@@ -56,6 +59,14 @@ def main():
        '⑦ 两份文件互相指认 (记录 ↔ 可执行副本)')
     ck('4 次' in DOC or '4次' in DOC,
        '⑦b 记录里保留「4 次翻车都指向口径」的证据 (防口径被随手改回去)')
+    ck('recruiting their own first users/testers' in SD,
+       '⑧a sd_gen.md demand_side 含「招募自家首批用户/测试者」')
+    ck("post's FORM is never the criterion" in SD,
+       '⑧b sd_gen.md 显式写明「形态不是判据」')
+    ck('judge_prompt.md' in SD,
+       '⑧c sd_gen.md 指向 judge_prompt.md (定义不许自成一套)')
+    ck('companies that already have a mature/working acquisition system' in SD,
+       '⑧d 反向: 「已有成熟获客系统」仍在排除项 (没被顺手删掉)')
     print()
     if FAILS:
         print('FAILED %d:' % len(FAILS))
