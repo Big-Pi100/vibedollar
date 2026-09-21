@@ -167,6 +167,38 @@ def load_all_prompts(config: Config) -> dict:
     }
 
 
+def _extract_json(text: str):
+    """从 LLM 输出文本里取出**第一个顶层 JSON 值** (对象或数组) — 纯函数, 可单测。
+
+    2026-09-22 (P0 事故「素材评分全批默认 irrelevant」): 旧实现逐字符找第一对
+    配平 `{}` → 对 `[{"id":1},{"id":2}]` 这种**对象数组**永远只返回第一个元素,
+    真正的数组分支 (regex 方括号通配) 对含对象的数组**不可达**。批量调用方
+    (case_sources/material/run.py 的素材评分) 拿到的是单个 dict, 又按
+    `resp["scores"]` 取值 → 取到空列表 → 整批被默认成 irrelevant/score 0/空理由,
+    持续数周 (278: 4055/4055, 289: 3306/3306)。
+
+    新口径: 看第一个 `{` 与 `[` 谁先出现, 在**那一位**用 `raw_decode` 解析
+    **完整**顶层值 (raw_decode 天然支持嵌套与尾部多余文本); 该位置解析失败再
+    退回另一个括号 (正文里先出现 `[` 且不是 JSON 的场合)。
+    单对象场景 (绝大多数调用方) 行为与旧实现完全一致。
+    """
+    s = re.sub(r"^```(?:json)?\s*\n?", "", (text or "").strip(),
+               flags=re.MULTILINE)
+    s = re.sub(r"\n?```\s*$", "", s, flags=re.MULTILINE)
+    if not s:
+        return None
+    dec = json.JSONDecoder()
+    cands = sorted(i for i in (s.find("{"), s.find("[")) if i >= 0)
+    for i in cands:
+        try:
+            val, _end = dec.raw_decode(s, i)
+        except ValueError:
+            continue
+        if val is not None:
+            return val
+    return None
+
+
 def call_llm(prompt: str, context: str, config: Config, max_tokens: int = None,
              timeout: int = None) -> dict:
     """调用 DeepSeek API，返回 JSON 响应
@@ -211,29 +243,11 @@ def call_llm(prompt: str, context: str, config: Config, max_tokens: int = None,
                           _u.get("completion_tokens", 0))
             msg = data["choices"][0]["message"]
             text = msg.get("content") or msg.get("reasoning_content") or ""
-            # 剥离markdown代码块包裹
-            text = re.sub(r"^```(?:json)?\s*\n?", "", text.strip(), flags=re.MULTILINE)
-            text = re.sub(r"\n?```\s*$", "", text, flags=re.MULTILINE)
-            # 健壮的 JSON 提取：逐层找匹配的 {} (2026-08-20: +[] 数组支持)
-            depth = 0
-            start = -1
-            for i, c in enumerate(text):
-                if c == "{":
-                    if depth == 0:
-                        start = i
-                    depth += 1
-                elif c == "}":
-                    depth -= 1
-                    if depth == 0 and start >= 0:
-                        return json.loads(text[start:i+1])
-            # fallback: regex 对象 → 数组 (2026-08-20: 纯数组返回被 {"raw"} 吞掉,
-            # 修复 — word_initializer 批量初始化发现)
-            match = re.search(r"\{.*\}", text, re.DOTALL)
-            if match:
-                return json.loads(match.group())
-            match_arr = re.search(r"\[.*\]", text, re.DOTALL)
-            if match_arr:
-                return json.loads(match_arr.group())
+            # 2026-09-22 (P0): 统一走 _extract_json —— 第一个顶层 JSON 值
+            # (对象**或对象数组**)。旧的内联深度扫描把 `[{...},{...}]` 截成首元素。
+            val = _extract_json(text)
+            if val is not None:
+                return val
             return {"raw": text[:200]}
         except Exception as e:
             if attempt < 2:

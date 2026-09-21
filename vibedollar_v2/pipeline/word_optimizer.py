@@ -340,6 +340,31 @@ TERMINAL_RETENTION_DAYS = 90
 TERMINAL_CLEAN_PER_RUN = 5000   # 每轮上限 (防一次删太多 — 同其它治理规则纪律)
 
 
+def feedback_has_evidence(user_verdict, user_score, user_reason) -> bool:
+    """一条评分反馈**是否带证据** —— 零证据的 irrelevant 不参与降权 (2026-09-22 P0)。
+
+    事故背景 (实测): 素材采集器的适配器把"这一批没判出来"写成了
+    `irrelevant + score 0 + 空理由` —— 18,143 条这样的假反馈把 8 个产品的
+    35~56 个源词 avg_score 一路压到 -30 (F2 退役线 -6 的 5 倍), 而 agent 读的就是
+    avg_score 排序/去留。回灌链只该消费**证据**, 不该消费"没判出来"。
+
+    口径纯**结构性** (不看内容语义 — 服务端零语义):
+      · 非 irrelevant → 返回 False (本函数只服务降权路径);
+      · irrelevant 且 (score > 0 或 reason 非空) → 有证据
+        (人端 app 发 1/60, agent 端必带 reason — 两条真实路径都满足);
+      · irrelevant + score 0 + 空理由 → **零证据**。
+    """
+    if str(user_verdict or "").strip().lower() != "irrelevant":
+        return False
+    try:
+        sc = int(user_score or 0)
+    except (TypeError, ValueError):
+        sc = 0
+    if sc > 0:
+        return True
+    return bool(str(user_reason or "").strip())
+
+
 def consume_feedback() -> dict:
     """消费 scoring_feedback: irrelevant → 聚合成 avg_score 降权分信号; 清理过期 sent。
 
@@ -359,7 +384,8 @@ def consume_feedback() -> dict:
         # (订阅 id) → product_subs.product_id (产品实体 id — product_keywords 维度)
         rows = c.execute(
             "SELECT f.id, f.kw, COALESCE(ps.product_id, 0), "
-            "COALESCE(t.trust_rate, 1.0), COALESCE(lp.status, '') "
+            "COALESCE(t.trust_rate, 1.0), COALESCE(lp.status, ''), "
+            "COALESCE(f.user_score, 0), COALESCE(f.user_reason, '') "
             "FROM scoring_feedback f "
             "LEFT JOIN product_subs ps ON ps.id = f.sub_id "
             "LEFT JOIN feedback_trust t ON t.api_key = f.api_key "
@@ -367,7 +393,16 @@ def consume_feedback() -> dict:
             "WHERE f.user_verdict='irrelevant' AND f.kw != '' AND f.consumed=0").fetchall()
         penalized = []
         reverted = 0            # C-4(a): 判定已被人翻转 → 不施加降权的条数
-        for fid, kw, product_id, trust, lp_status in rows:
+        no_evidence = 0         # 2026-09-22 P0: 零证据反馈 (score 0 + 空理由) 的条数
+        for fid, kw, product_id, trust, lp_status, f_score, f_reason in rows:
+            # ── 2026-09-22 (P0 事故): **零证据不降权** ──
+            # 素材采集器适配器曾把"整批没判出来"写成 irrelevant/score 0/空理由
+            # (实测 18,143 条), 把源词 avg_score 压到 -30。只标记 consumed (不重复判),
+            # 不施加降权 —— 回灌链只消费证据。
+            if not feedback_has_evidence("irrelevant", f_score, f_reason):
+                c.execute("UPDATE scoring_feedback SET consumed=1 WHERE id=?", (fid,))
+                no_evidence += 1
+                continue
             # ── C-4(a) 2026-09-12: **消费时校验最终态** ──
             # 本条反馈是"当时判 irrelevant", 但人工可以在 app 端用 override 把候选翻成
             # relevant (打脸 agent)。若不校验, 那笔 −3 会永久留在 product_keywords.avg_score,
@@ -486,6 +521,7 @@ def consume_feedback() -> dict:
                 "capped": n_capped, "over_cap_subs": len(_over),
                 "cleaned_terminal": n_terminal,
                 "reverted": reverted,
+                "no_evidence": no_evidence,
                 "detail": penalized[:20]}
     finally:
         c.close()

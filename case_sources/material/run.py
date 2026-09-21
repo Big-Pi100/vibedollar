@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -128,6 +129,9 @@ def main() -> int:
             if args.dry_run:
                 print(f"[dry-run] pending 评分预览 ({len(pend_scores)} 条): "
                       f"relevant={sum(1 for s in pend_scores if s.get('verdict')=='relevant')}")
+            elif not pend_scores:
+                # 2026-09-22 (P0): 空 = 没有可用判定 — **不提交** (旧行为: 整批默认 irrelevant)
+                print("⛔ pending 无可用判定 — 本轮不提交 (不伪造判定)")
             else:
                 rp = mc.submit_score(pend_scores, key)
                 print(f"pending 评分提交: passed={rp.get('passed')} "
@@ -153,6 +157,9 @@ def main() -> int:
                 print(f"  - {s.get('id')} {s.get('verdict')} {s.get('score')} "
                       f"{str(s.get('reason'))[:60]}")
             return 0
+        if not scores:
+            print("⛔ 无可用判定 (LLM 形状/映射失败) — 本轮不提交 (不伪造判定)")
+            return 0
         res = mc.submit_score(scores, key)
         print(f"评分回传: passed={res.get('passed')} rejected={res.get('rejected')} "
               f"errors={len(res.get('errors') or [])} quota={res.get('quota_used')}")
@@ -161,13 +168,24 @@ def main() -> int:
             used = budget.record_passed(key, res["passed"], ROOT)
             print(f"预算累计: {used}/{budget.daily_budget()}")
         # 素材库落盘 (相关帖 + 排名)
-        relevant = [{"id": s["id"], "title": s.get("title"),
-                     "url": s.get("url"), "body": (s.get("body") or "")[:2000],
-                     "score": s.get("score"), "heat": s.get("heat", 0),
-                     "comments": s.get("heat_comments", 0),
-                     "subreddit": s.get("subreddit"), "kw": s.get("kw"),
+        # 2026-09-22: 按 **id** 关联 (旧代码 zip(scores, posts) 假设逐位对齐;
+        # 现在 scores 只含命中条目 — 逐位对齐会错配 title/body)
+        _by_id = {}
+        for _p in posts:
+            try:
+                _by_id[int(_p.get("id"))] = _p
+            except (TypeError, ValueError):
+                continue
+        relevant = [{"id": s["id"], "title": _by_id.get(s["id"], {}).get("title"),
+                     "url": _by_id.get(s["id"], {}).get("url"),
+                     "body": (_by_id.get(s["id"], {}).get("body") or "")[:2000],
+                     "score": s.get("score"),
+                     "heat": _by_id.get(s["id"], {}).get("heat", 0),
+                     "comments": _by_id.get(s["id"], {}).get("heat_comments", 0),
+                     "subreddit": _by_id.get(s["id"], {}).get("subreddit"),
+                     "kw": _by_id.get(s["id"], {}).get("kw"),
                      "reason": s.get("reason")}
-                    for s, p in zip(scores, posts)
+                    for s in scores
                     if s.get("verdict") == "relevant"]
         ranked = rank_posts(relevant, RANK_CREATE)
         out = Path(args.out or MATERIALS_DIR) / str(args.sub)
@@ -186,6 +204,97 @@ def main() -> int:
     return 1
 
 
+_VERDICT_YES = ("relevant", "yes", "true", "1")
+_VERDICT_NO = ("irrelevant", "no", "false", "0")
+
+
+def _normalize_verdict(raw) -> str:
+    """LLM 的 verdict 归一 → "relevant"/"irrelevant"; 认不出来 → "" (宁缺勿猜)。"""
+    v = str(raw or "").strip().lower()
+    if v in _VERDICT_YES or v.startswith("relevant"):
+        return "relevant"
+    if v in _VERDICT_NO or v.startswith("irrelevant"):
+        return "irrelevant"
+    return ""
+
+
+def _llm_score_items(resp):
+    """LLM 回传 → 评分条目列表; **认不出来就返回 None** (调用方不得据此伪造判定)。
+
+    2026-09-22 (P0 事故): 旧实现在认不出形状时返回空列表, 调用方随后把整批
+    按"默认 irrelevant"回传 —— 实测 sub 278/289 因此产生 4055/3306 条
+    score=0/空理由的假判定 (并进回灌链把源词 avg_score 一路压到 -30)。
+    形状识别现在显式覆盖四种真实情况, 且把"认不出来"与"LLM 说都无关"分开:
+      · 对象数组  [{...}, {...}]      (批量 — 正常路径)
+      · 单个对象  {...}                (batch=1 时 LLM 常直接给对象)
+      · 包装对象  {"scores": [...]}   (部分模型会包一层)
+      · {"raw": "<文本>"}             (call_llm 提取失败时的原文 — 再试一次)
+    """
+    if isinstance(resp, list):
+        return resp
+    if not isinstance(resp, dict) or resp.get("error"):
+        return None
+    for k in ("scores", "results", "data"):
+        v = resp.get(k)
+        if isinstance(v, list):
+            return v
+    raw = resp.get("raw")
+    if isinstance(raw, str) and raw.strip():
+        try:
+            from pipeline.llm import _extract_json
+            v = _extract_json(raw)
+        except Exception:  # noqa: BLE001 — 兜底解析失败 = 认不出来
+            v = None
+        if isinstance(v, list):
+            return v
+        if isinstance(v, dict) and v.get("id") is not None:
+            return [v]
+    if resp.get("id") is not None or resp.get("lead_id") is not None:
+        return [resp]      # 单条判定的裸对象
+    return None
+
+
+def _map_scores(posts: list[dict], items) -> tuple:
+    """按 id 把 LLM 条目对齐到候选 (纯函数)。返回 (评分, 统计)。
+
+    **对不上的候选一律丢弃 — 绝不补默认判定** (旧行为补 irrelevant 是事故根因)。
+    """
+    by_id: dict = {}
+    for s in items or []:
+        if not isinstance(s, dict):
+            continue
+        raw_id = s.get("id", s.get("lead_id"))
+        try:
+            by_id[int(raw_id)] = s
+        except (TypeError, ValueError):
+            continue
+    out: list = []
+    stat = {"matched": 0, "unmatched": 0, "bad_verdict": 0}
+    for p in posts:
+        try:
+            pid = int(p.get("id"))
+        except (TypeError, ValueError):
+            stat["unmatched"] += 1
+            continue
+        s = by_id.get(pid)
+        if s is None:
+            stat["unmatched"] += 1
+            continue
+        verdict = _normalize_verdict(s.get("verdict"))
+        if not verdict:
+            stat["bad_verdict"] += 1
+            continue
+        m = re.search(r"-?[0-9]+", str(s.get("score"))) if s.get("score") is not None else None
+        try:
+            score = max(0, min(100, int(m.group()))) if m else 0
+        except Exception:  # noqa: BLE001
+            score = 0
+        out.append({"id": pid, "verdict": verdict, "score": score,
+                    "reason": str(s.get("reason") or "")[:200]})
+        stat["matched"] += 1
+    return out, stat
+
+
 def _score_batch(posts: list[dict], product_desc: str = "",
                  dry_run: bool = False) -> list[dict]:
     """LLM 评分 (DeepSeek — 复用生产 call_llm): 判 relevant + 0-100 + reason。
@@ -194,15 +303,14 @@ def _score_batch(posts: list[dict], product_desc: str = "",
     dry_run=True 时不调用 LLM (只落盘候选 — 调试/预览)。
     遵守 LLM 铁律: 不硬编码 max_tokens (config.max_tokens 默认);
     输入截断用 config.input_chars (64000) — 不手写切片。
+
+    **返回空列表 = "没有可用判定"**, 调用方必须跳过提交 —— 不是"全无关"。
     """
-    if dry_run and not os.getenv("DEEPSEEK_API_KEY"):
-        return [{"id": p.get("id"), "verdict": "irrelevant",
-                 "score": 0, "reason": "dry-run 且无 DEEPSEEK_API_KEY — 未评分"}
-                for p in posts]
     if not os.getenv("DEEPSEEK_API_KEY"):
-        return [{"id": p.get("id"), "verdict": "irrelevant",
-                 "score": 0, "reason": "无 DEEPSEEK_API_KEY — 未评分"}
-                for p in posts]
+        print("⚠️ 无 DEEPSEEK_API_KEY — 未评分 (不提交判定)")
+        return []
+    if dry_run:
+        return []
     from pipeline.llm import call_llm
     from pipeline.config import Config
 
@@ -214,6 +322,7 @@ def _score_batch(posts: list[dict], product_desc: str = "",
         "真需求 = 帖主正在寻找/抱怨/询问与产品直接相关的问题（有采用或购买意图，"
         "如 'looking for', 'any tool that', 'we need', 'how do I'）。\n"
         "非真需求 = 成功故事 / 广告 / 招聘 / 与产品无关 / 泛泛行业讨论。\n"
+        "每个输入条目必须恰好输出一条, id 原样回填。\n"
         "只输出 JSON 数组，不要其他文字: "
         '[{"id": <帖子id>, "verdict": "relevant|irrelevant", "score": 0-100, '
         '"reason": "简短英文理由"}]'
@@ -227,28 +336,19 @@ def _score_batch(posts: list[dict], product_desc: str = "",
             f"body: {body[:1200]}\n---")
     try:
         resp = call_llm(prompt, "\n".join(ctx_lines), cfg)
-        # call_llm 返回已解析 JSON (dict/list) — 或 {"error":...}/{"raw":...}
-        if isinstance(resp, list):
-            scores = resp
-        elif isinstance(resp, dict) and not resp.get("error"):
-            scores = (resp.get("scores") or resp.get("results")
-                      or resp.get("data") or [])
-        else:
-            raise RuntimeError(str(resp)[:120])
-        if not isinstance(scores, list):
-            raise RuntimeError(f"LLM 返回非数组: {str(scores)[:120]}")
-    except Exception as e:  # noqa: BLE001 — 评分失败保守 irrelevant
-        print(f"⚠️ LLM 评分失败: {str(e)[:120]} — 保守 irrelevant")
-        return [{"id": p.get("id"), "verdict": "irrelevant",
-                 "score": 0, "reason": f"scoring error: {str(e)[:60]}"}
-                for p in posts]
-    # 对齐 posts 顺序 (LLM 可能漏/多)
-    by_id = {s.get("id"): s for s in scores}
-    return [{"id": p.get("id"),
-             "verdict": by_id.get(p.get("id"), {}).get("verdict", "irrelevant"),
-             "score": int(by_id.get(p.get("id"), {}).get("score", 0) or 0),
-             "reason": by_id.get(p.get("id"), {}).get("reason", "")[:200]}
-            for p in posts]
+    except Exception as e:  # noqa: BLE001 — 调用失败 → 无判定 (不伪造)
+        print(f"⚠️ LLM 调用失败: {str(e)[:120]} — 本轮不提交判定")
+        return []
+    items = _llm_score_items(resp)
+    if items is None:
+        print(f"⚠️ LLM 回传形状无法识别: {str(resp)[:120]} — 本轮不提交判定")
+        return []
+    scores, stat = _map_scores(posts, items)
+    print(f"   评分映射: 入参 {len(posts)} / LLM {len(items)} / 命中 {stat['matched']} "
+          f"/ 未命中 {stat['unmatched']} / verdict 非法 {stat['bad_verdict']}")
+    if not scores:
+        print("⚠️ 无一条命中 (id 对不上) — 本轮不提交判定 (旧行为会整批默认 irrelevant)")
+    return scores
 
 
 if __name__ == "__main__":
