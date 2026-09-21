@@ -686,6 +686,7 @@
    "scripts/jev_gold_eval_caliber2.py",
    "scripts/kw_effect.py",
    "scripts/kw_mine_alphaandbetausers_20260921.json",
+   "scripts/kw_precision_alphaandbetausers_20260921.json",
    "scripts/lead_judge_sync.py",
    "scripts/live_smoke_wallets.py",
    "scripts/llm_review_sub_rules.py",

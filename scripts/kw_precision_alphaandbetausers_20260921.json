@@ -1,0 +1,190 @@
+{
+ "date": "2026-09-21",
+ "subscription_id": 355,
+ "method": "按 kw 分层抽样未领取库存 (每词 20 条, 不领取不计费), 剥掉 kw 列后独立 agent 盲判 (定稿口径)",
+ "judged_total": 367,
+ "relevant_total": 272,
+ "stratified_precision": 0.741,
+ "stock_weighted_precision_before": 0.52,
+ "unclaimed_before": 12136,
+ "actions": [
+  {
+   "kw": "test for test",
+   "precision": 0.0,
+   "unclaimed": 3238,
+   "action": "remove keyword (auto, force) + purge stock (FTS AND 语义 -> 含 test + 含 for)"
+  },
+  {
+   "kw": "first customers",
+   "precision": 0.18,
+   "unclaimed": 11,
+   "action": "purge stock only (词保留)"
+  },
+  {
+   "kw": "first user",
+   "precision": 0.25,
+   "unclaimed": 942,
+   "action": "purge stock only (owner 手动词不删)"
+  }
+ ],
+ "released_rows": 4191,
+ "expected_relevant_lost": 237,
+ "unclaimed_after": 7945,
+ "stock_weighted_precision_after": 0.764,
+ "per_kw": [
+  {
+   "kw": "test for test",
+   "unclaimed": 3238,
+   "sampled": 20,
+   "relevant": 0,
+   "precision": 0.0
+  },
+  {
+   "kw": "first customers",
+   "unclaimed": 11,
+   "sampled": 11,
+   "relevant": 2,
+   "precision": 0.182
+  },
+  {
+   "kw": "first user",
+   "unclaimed": 942,
+   "sampled": 20,
+   "relevant": 5,
+   "precision": 0.25
+  },
+  {
+   "kw": "test yours back",
+   "unclaimed": 414,
+   "sampled": 20,
+   "relevant": 10,
+   "precision": 0.5
+  },
+  {
+   "kw": "early users",
+   "unclaimed": 518,
+   "sampled": 20,
+   "relevant": 12,
+   "precision": 0.6
+  },
+  {
+   "kw": "how to get first users",
+   "unclaimed": 11,
+   "sampled": 11,
+   "relevant": 7,
+   "precision": 0.636
+  },
+  {
+   "kw": "feedback wanted",
+   "unclaimed": 3312,
+   "sampled": 20,
+   "relevant": 13,
+   "precision": 0.65
+  },
+  {
+   "kw": "beta users",
+   "unclaimed": 9,
+   "sampled": 9,
+   "relevant": 6,
+   "precision": 0.667
+  },
+  {
+   "kw": "brutally honest feedback",
+   "unclaimed": 169,
+   "sampled": 20,
+   "relevant": 16,
+   "precision": 0.8
+  },
+  {
+   "kw": "testers wanted",
+   "unclaimed": 23,
+   "sampled": 20,
+   "relevant": 16,
+   "precision": 0.8
+  },
+  {
+   "kw": "12 testers",
+   "unclaimed": 226,
+   "sampled": 20,
+   "relevant": 18,
+   "precision": 0.9
+  },
+  {
+   "kw": "honest feedback",
+   "unclaimed": 1393,
+   "sampled": 20,
+   "relevant": 18,
+   "precision": 0.9
+  },
+  {
+   "kw": "beta feedback",
+   "unclaimed": 371,
+   "sampled": 20,
+   "relevant": 18,
+   "precision": 0.9
+  },
+  {
+   "kw": "closed testers",
+   "unclaimed": 14,
+   "sampled": 14,
+   "relevant": 13,
+   "precision": 0.929
+  },
+  {
+   "kw": "alpha testers",
+   "unclaimed": 19,
+   "sampled": 19,
+   "relevant": 18,
+   "precision": 0.947
+  },
+  {
+   "kw": "early testers",
+   "unclaimed": 249,
+   "sampled": 20,
+   "relevant": 19,
+   "precision": 0.95
+  },
+  {
+   "kw": "closed testing",
+   "unclaimed": 465,
+   "sampled": 20,
+   "relevant": 19,
+   "precision": 0.95
+  },
+  {
+   "kw": "testers needed",
+   "unclaimed": 428,
+   "sampled": 20,
+   "relevant": 19,
+   "precision": 0.95
+  },
+  {
+   "kw": "beta testers wanted",
+   "unclaimed": 43,
+   "sampled": 20,
+   "relevant": 20,
+   "precision": 1.0
+  },
+  {
+   "kw": "beta testers",
+   "unclaimed": 278,
+   "sampled": 20,
+   "relevant": 20,
+   "precision": 1.0
+  },
+  {
+   "kw": "early adopters",
+   "unclaimed": 1,
+   "sampled": 1,
+   "relevant": 1,
+   "precision": 1.0
+  },
+  {
+   "kw": "pre-launch",
+   "unclaimed": 2,
+   "sampled": 2,
+   "relevant": 2,
+   "precision": 1.0
+  }
+ ]
+}
