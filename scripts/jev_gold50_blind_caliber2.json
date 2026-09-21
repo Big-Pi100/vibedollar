@@ -1,0 +1,352 @@
+[
+  {
+    "sid": "1",
+    "verdict": "irrelevant",
+    "score": 42,
+    "confidence": 0.4,
+    "reason": "作者以'我一直在研究这个问题'的口吻问别人怎么做 AI 客服答案的 QA，全篇没有自述工单积压或要买 AI 客服，属同领域的需求调查，需求是否属于本人不清楚 (borderline)"
+  },
+  {
+    "sid": "2",
+    "verdict": "irrelevant",
+    "score": 25,
+    "confidence": 0.75,
+    "reason": "'我一年来拿到了多家 B2B SaaS 的站点分析与热图'的咨询式长文，分享未转化访客研究，通篇无求助也无自身需求（RB2B 要的是'不知道访客是谁'的痛点）"
+  },
+  {
+    "sid": "3",
+    "verdict": "irrelevant",
+    "score": 45,
+    "confidence": 0.4,
+    "reason": "作者以'I'm researching this workflow'发问 Zendesk AI 如何处理帮助中心之外的内部知识，属同领域探讨，未表明自己正被工单淹没或要找方案 (borderline)"
+  },
+  {
+    "sid": "4",
+    "verdict": "relevant",
+    "score": 68,
+    "confidence": 0.65,
+    "reason": "自述'帮团队停止凭感觉做营销'、HubSpot 与 ERP 之间是手工交接、要做闭环归因，正是该产品解决的归因需求；只是他是新入职专员，问的是架构从哪起步"
+  },
+  {
+    "sid": "5",
+    "verdict": "relevant",
+    "score": 85,
+    "confidence": 0.8,
+    "reason": "'找工作一年多、连面试都难'、想尽快转入营销岗，正是该产品（向求职者收费的岗位匹配）的目标用户，且是主动求助"
+  },
+  {
+    "sid": "6",
+    "verdict": "relevant",
+    "score": 78,
+    "confidence": 0.75,
+    "reason": "'银行流水+一份不愿打开的表格'、报税季才慌乱弄清什么可抵扣，并主动问有没有人用过 AI 记账工具，与该产品的里程/费用/抵扣痛点一致"
+  },
+  {
+    "sid": "7",
+    "verdict": "relevant",
+    "score": 70,
+    "confidence": 0.7,
+    "reason": "Shopify 新服装品牌，弃购/结账自动化打开率 20%、点击 5%，一天 8 个加购却零成交，正在同领域求助，属该电商邮件平台的买家画像"
+  },
+  {
+    "sid": "8",
+    "verdict": "irrelevant",
+    "score": 50,
+    "confidence": 0.4,
+    "reason": "18 岁想帮父母超市做线上（Shopify/社媒），'完全不知从哪开始'、怕花钱；与'没有技术资源要做数字产品'接近，但实际要的是电商/网站运营而非定制开发 (borderline)"
+  },
+  {
+    "sid": "9",
+    "verdict": "irrelevant",
+    "score": 30,
+    "confidence": 0.6,
+    "reason": "纯观点长文争论 AI lock-in 在框架层还是 ops 层，结尾只是问别人有没有同样经历，无求助也无自身待解决需求"
+  },
+  {
+    "sid": "10",
+    "verdict": "irrelevant",
+    "score": 55,
+    "confidence": 0.4,
+    "reason": "本人就是独立遛狗师、还在 Walkies 试用期内，属同赛道可能换工具的买家，但发问要的是取消/预付政策模板，而非排期冲突或催款需求 (borderline)"
+  },
+  {
+    "sid": "11",
+    "verdict": "irrelevant",
+    "score": 35,
+    "confidence": 0.65,
+    "reason": "自述已搭好购后邮件序列/积分/推荐并展示复购 18%→31%，是成果分享，没有当前未解决的需求"
+  },
+  {
+    "sid": "12",
+    "verdict": "irrelevant",
+    "score": 52,
+    "confidence": 0.4,
+    "reason": "独立开发者分享被 Apple 推荐、德奥瑞士登顶的里程碑；虽然当初确实不知道自己在德国榜上（该产品卖点），但现状已自行解决且全文无任何求助 (borderline)"
+  },
+  {
+    "sid": "13",
+    "verdict": "irrelevant",
+    "score": 50,
+    "confidence": 0.4,
+    "reason": "'别人怎么做到一个周末上线产品'是对 AI 编程工具/模板泛泛的好奇与讨论，未表明自己有想法却造不出来，与无代码代建的匹配不清 (borderline)"
+  },
+  {
+    "sid": "14",
+    "verdict": "relevant",
+    "score": 72,
+    "confidence": 0.7,
+    "reason": "'我不是全职工程师'，在 Glide/Adalo/Bubble/base44/Softr 之间纠结、'不想一年后全部重做'，明确在为自己找不用维持代码的建法，正是该产品的 demand_side"
+  },
+  {
+    "sid": "15",
+    "verdict": "relevant",
+    "score": 65,
+    "confidence": 0.6,
+    "reason": "AI 毕业生要做 CV 项目，自述'过度依赖 AI、独立实现就卡住'并问 3–4 周该怎么做，需求是 CV 实操指导，正是该教学平台的受众"
+  },
+  {
+    "sid": "16",
+    "verdict": "irrelevant",
+    "score": 30,
+    "confidence": 0.65,
+    "reason": "问的是把兼职转全职的合规/HR 指南，不是在监控远程工时或验证工时真实性，与时间追踪产品没有共同需求"
+  },
+  {
+    "sid": "17",
+    "verdict": "relevant",
+    "score": 65,
+    "confidence": 0.55,
+    "reason": "新任 ED 想让理事会成员培训'成为必修'，有成本与时间顾虑，连 SharePoint 登录都要手把手教，正是该平台面向非营利做的培训交付/追踪需求"
+  },
+  {
+    "sid": "18",
+    "verdict": "irrelevant",
+    "score": 40,
+    "confidence": 0.5,
+    "reason": "在比较 OpenRouter 替代方案的自托管/合规/审计网关且已选定 TrueFoundry 试点，是评测综述+经验交流，与该产品（部署管理 AI 助理）的需求不同 (borderline)"
+  },
+  {
+    "sid": "19",
+    "verdict": "relevant",
+    "score": 72,
+    "confidence": 0.65,
+    "reason": "'希望有现成模块可以 just license 来做员工反歧视培训'，直接对应该平台的现成课程+交付追踪"
+  },
+  {
+    "sid": "20",
+    "verdict": "relevant",
+    "score": 88,
+    "confidence": 0.85,
+    "reason": "自建 SaaS 刚出 beta、'想再多要些反馈和一些用户'、问怎么让新 app 触达更多人，正是零用户/首批用户阶段找客户的人"
+  },
+  {
+    "sid": "21",
+    "verdict": "relevant",
+    "score": 90,
+    "confidence": 0.9,
+    "reason": "'刚做完一个 SaaS，想要最初几个用户来测'，直接问去哪找早期测试者、别人前 5–10 个用户怎么来的，口径明确算相关"
+  },
+  {
+    "sid": "22",
+    "verdict": "relevant",
+    "score": 80,
+    "confidence": 0.75,
+    "reason": "新站不到一个月、8k 曝光只有 12 点击、自认关键词研究没做好，具体问流程和工具并吐槽 SEMRush 长尾无搜索量，正是自动化 SEO 平台的目标需求"
+  },
+  {
+    "sid": "23",
+    "verdict": "irrelevant",
+    "score": 52,
+    "confidence": 0.4,
+    "reason": "自由职业者已用 Notion 自建客户/发票/收入追踪并说'现在清楚业务状况了'，只是顺口问有没有更好的，需求基本已自我解决 (borderline)"
+  },
+  {
+    "sid": "24",
+    "verdict": "irrelevant",
+    "score": 28,
+    "confidence": 0.65,
+    "reason": "全栈开发者侧项目 SEO 掉到第三页、冷邮件求外链无人回应，需求是 SEO/外链，不是该产品的邮箱/社媒线索抓取"
+  },
+  {
+    "sid": "25",
+    "verdict": "relevant",
+    "score": 75,
+    "confidence": 0.65,
+    "reason": "独立技术创始人已建好票务平台、'代码部分做完了'，问定价/切入口/如何触达场地，是没客户、正在找客户的早期创始人"
+  },
+  {
+    "sid": "26",
+    "verdict": "relevant",
+    "score": 88,
+    "confidence": 0.85,
+    "reason": "beta 产品公开招募测试者，请人提交匿名评价压测提交流程并给 UI 反馈，口径明确把'招募首批用户/测试者'算相关"
+  },
+  {
+    "sid": "27",
+    "verdict": "irrelevant",
+    "score": 25,
+    "confidence": 0.6,
+    "reason": "学生团队展示本地/Spotify/YouTube 音乐播放器并求反馈，是自建开源项目的 showcase，与社媒统一 API（发帖/消息）不同领域"
+  },
+  {
+    "sid": "28",
+    "verdict": "irrelevant",
+    "score": 15,
+    "confidence": 0.8,
+    "reason": "发布自家 nomos.can() 权限原语的设计/宣传文，无求助无自身需求，且本身是同类基础设施的建造者"
+  },
+  {
+    "sid": "29",
+    "verdict": "irrelevant",
+    "score": 32,
+    "confidence": 0.65,
+    "reason": "非技术创始人有完整点子，想找人/外包把 app 做出来，问 NDA、报价、如何防抄袭；口径明确'想为自己的项目找开发者'不算相关"
+  },
+  {
+    "sid": "30",
+    "verdict": "irrelevant",
+    "score": 48,
+    "confidence": 0.4,
+    "reason": "私测约 20 个用户、每月烧 350 美元 token，问的是要不要开始收费，是变现/成本问题而非在红迪找首批客户 (borderline)"
+  },
+  {
+    "sid": "31",
+    "verdict": "irrelevant",
+    "score": 20,
+    "confidence": 0.75,
+    "reason": "纯横向测评长文（Serper/Brave/Exa/Firecrawl/Tavily），无提问、无自身需求"
+  },
+  {
+    "sid": "32",
+    "verdict": "irrelevant",
+    "score": 20,
+    "confidence": 0.75,
+    "reason": "以'我今年常被雇来清理 AI 写的代码库'自述接单经验并反问同行，是服务提供方/同行，不是买家"
+  },
+  {
+    "sid": "33",
+    "verdict": "relevant",
+    "score": 80,
+    "confidence": 0.7,
+    "reason": "自述用'Reddit Goldmine Method'手动搜 'wish there was/looking for' 抄 20 条抱怨却屡屡走神失败，又已选定社媒排期工具方向，正是该需求信号 feed 要服务的人"
+  },
+  {
+    "sid": "34",
+    "verdict": "irrelevant",
+    "score": 20,
+    "confidence": 0.75,
+    "reason": "Meta 官方 MCP + Claude 的几周使用评测与待测工具清单，是广告投放工具测评，与该 AI SEO 产品无共同需求"
+  },
+  {
+    "sid": "35",
+    "verdict": "relevant",
+    "score": 70,
+    "confidence": 0.6,
+    "reason": "6 年硬件产品、pre-revenue pre-launch、广告预算近乎为零，问内容优先能否成为可复制的获客渠道，属早期没预算要找客户"
+  },
+  {
+    "sid": "36",
+    "verdict": "irrelevant",
+    "score": 15,
+    "confidence": 0.8,
+    "reason": "分享用 Codex/Claude 做首个项目的复盘与两工具对比，无提问无自身需求，与该 GPU 加速/职业培训产品无关"
+  },
+  {
+    "sid": "37",
+    "verdict": "irrelevant",
+    "score": 25,
+    "confidence": 0.65,
+    "reason": "AEO/AI 引用数据复盘并问'有谁把 AI 引用转成真实访问'，需求在网站 SEO 而非 App Store 排名/评论翻译"
+  },
+  {
+    "sid": "38",
+    "verdict": "irrelevant",
+    "score": 50,
+    "confidence": 0.4,
+    "reason": "学生笔记 SaaS 只有给朋友看过的用户、试遍各社媒无果，问的是怎么营销 SaaS；与'社媒排期需求信号 feed/排期工具'的需求不重合 (borderline)"
+  },
+  {
+    "sid": "39",
+    "verdict": "irrelevant",
+    "score": 20,
+    "confidence": 0.75,
+    "reason": "十年投放经验分享 10 个高影响 split test 的长文，是专家展示，无求助、无数据自动化需求"
+  },
+  {
+    "sid": "40",
+    "verdict": "relevant",
+    "score": 82,
+    "confidence": 0.8,
+    "reason": "自建 HyperNova AI 并公开'正在找愿意来挑刺的 beta 测试者'，明确处于招募首批用户/测试者阶段"
+  },
+  {
+    "sid": "41",
+    "verdict": "relevant",
+    "score": 68,
+    "confidence": 0.6,
+    "reason": "独立开发者首个 app 收到第一笔 28 美元，问'从第一美元到真正做起来，什么最有效：渠道/留存/定价'，是在找下一步获客路径的早期创始人"
+  },
+  {
+    "sid": "42",
+    "verdict": "irrelevant",
+    "score": 18,
+    "confidence": 0.8,
+    "reason": "新手问 2026 年最好的 no-code/low-code 移动 app 构建器，与线索抓取/邮箱验证产品无关"
+  },
+  {
+    "sid": "43",
+    "verdict": "irrelevant",
+    "score": 15,
+    "confidence": 0.8,
+    "reason": "发布自家开源 VION Protocol agent 治理层并求讨论，是同类基础设施的建造者而非买家"
+  },
+  {
+    "sid": "44",
+    "verdict": "irrelevant",
+    "score": 48,
+    "confidence": 0.4,
+    "reason": "晒 872 个用户是撞上黑客松 Discord 的运气、事后才提'没接 analytics'，全文无提问且已转向新产品 (borderline)"
+  },
+  {
+    "sid": "45",
+    "verdict": "irrelevant",
+    "score": 5,
+    "confidence": 0.95,
+    "reason": "减重平台期求助，与该红迪线索生成工具领域完全无关"
+  },
+  {
+    "sid": "46",
+    "verdict": "irrelevant",
+    "score": 30,
+    "confidence": 0.6,
+    "reason": "B2B 创始人抱怨到处只有同行，并明确说'我不要 SEO、不想写半年内容等谷歌'，正好排除了该 AI SEO 产品的价值主张"
+  },
+  {
+    "sid": "47",
+    "verdict": "irrelevant",
+    "score": 22,
+    "confidence": 0.7,
+    "reason": "2026 SEO/广告打法变化分享+自述调整，无自身需求，也不涉及 AI 文本检测"
+  },
+  {
+    "sid": "48",
+    "verdict": "irrelevant",
+    "score": 28,
+    "confidence": 0.7,
+    "reason": "非技术创始人问如何搭 MVP、正在找技术合伙人/开发报价，口径明确'为自己的项目找开发者'不算相关"
+  },
+  {
+    "sid": "49",
+    "verdict": "irrelevant",
+    "score": 15,
+    "confidence": 0.8,
+    "reason": "自由职业者问发票与催款怎么处理，与该红迪线索工具无共同需求"
+  },
+  {
+    "sid": "50",
+    "verdict": "irrelevant",
+    "score": 15,
+    "confidence": 0.8,
+    "reason": "会计吐槽培训不足、同事被偏心与想离职，是职场处境求助，与虚拟陪读/抗拖延产品无关"
+  }
+]
