@@ -772,6 +772,9 @@ def _init_db():
             conn.execute("ALTER TABLE scoring_feedback ADD COLUMN reply TEXT DEFAULT ''")
         if "replied_at" not in cols:
             conn.execute("ALTER TABLE scoring_feedback ADD COLUMN replied_at TEXT DEFAULT ''")
+        # 2026-09-21 (原则「模型层分工」第 4 条): 判定置信 —— 由调用方回传, 服务端**只存**。
+        if "user_confidence" not in cols:
+            conn.execute("ALTER TABLE scoring_feedback ADD COLUMN user_confidence REAL")
     except Exception:  # 2026-08-25: PG 抛 psycopg2 异常非 sqlite3 — 宽捕获防 aborted 逃逸
         pass
     # 2026-08-20: 超额钱包扣费流水 (对齐 internal_api 的 v1 表结构)
@@ -3326,9 +3329,15 @@ def vibe_submit_score(
     scores 格式 (用户 agent 用自己的 LLM 评分后按此回传, **一次可传 N 条**):
       [{"id": 候选id, "verdict": "relevant|irrelevant",
         "score": 0-100, "reason": "简短理由",
+        "confidence": 0.0-1.0  # 可选: **你自己算的判定置信** (见下),
         "outcome": "valid|invalid|contacted"  # 可选, 见下,
         "lead_id": 兼容别名 == id  # 可选 (vibe_export_leads/文档里同一条线索叫 lead_id)},
        {...第二条...}, ...]
+
+    confidence (2026-09-21, 原则「模型层分工」第 4 条): 判定置信由**调用方**自己算好回传
+      (例: 用 Jev/TypeSafe 的 Noul 概率, 传 |p-0.5|*2; 或用 Score 的 confidence)。
+      服务端**只存不用** —— 不据它改 verdict/score, 不做任何自动决定, 不参与计费;
+      缺省不传 = 与改动前完全一致 (向后兼容)。它只是让「机器判的有多确定」可见、可审计。
 
     outcome (**可选**, 2026-09-15 新增): 结果标记并入本次调用。
       此前结果标记要另打一次 vibe_mark_leads, 而评分是强制的(不解锁下一批)、
@@ -3475,14 +3484,16 @@ def vibe_submit_score(
                 conn.execute(
                     "INSERT INTO scoring_feedback (api_key, sub_id, lead_id, url, "
                     "user_verdict, user_score, user_reason, kw, scored_at, "
-                    "sys_verdict, replied_at, reply) "
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "sys_verdict, replied_at, reply, user_confidence) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (key, lead[0], lid, lead[1], verdict, uscore, reason,
                      lead[4] or "", now,
                      # 2026-09-14 (§13.12 第 3 步): 显式置空 —— 原先省略这两类列,
                      # 吃到被多重转义污染的默认值 (实测 2 字节的 '') → 一致性审计
                      # 把它们误判成"系统已评分且与用户不一致" (22,776 行假分歧)。
-                     "", "", ""))
+                     "", "", "",
+                     # 置信: 原样存 (None 也存 None) —— 服务端不解释、不使用
+                     s.get("confidence")))
                 _mkt = conn.execute(
                     "SELECT is_marketing FROM api_keys WHERE api_key=?",
                     (key,)).fetchone()

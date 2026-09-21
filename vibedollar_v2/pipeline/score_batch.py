@@ -113,11 +113,24 @@ def parse_score_item(raw, index: int = 0):
         uscore = int(raw.get("score") or 0)
     except (TypeError, ValueError):
         uscore = 0
+    # 2026-09-21 (原则「模型层分工」第 4 条): **判定置信由调用方自己算好回传**
+    #   (如 Jev/TypeSafe 的 Noul 概率)。服务端**只存不用** —— 绝不据它改 verdict/score,
+    #   也不拿它做任何自动决定。缺省不传 = 与改动前完全一致 (向后兼容)。
+    #   Noul 没有独立 confidence, 调用方一般传 |p-0.5|*2 之类的代理值; 这里只夹到 [0,1]。
+    conf = raw.get("confidence")
+    if conf is None or conf == "":
+        conf = None
+    else:
+        try:
+            conf = max(0.0, min(1.0, float(conf)))
+        except (TypeError, ValueError):
+            conf = None
     return {
         "index": index,
         "id": lid,
         "verdict": verdict,
         "score": uscore,
+        "confidence": conf,
         "reason": str(raw.get("reason") or "")[:REASON_MAX],
         "outcome": str(raw.get("outcome") or "").strip().lower(),
     }, None
