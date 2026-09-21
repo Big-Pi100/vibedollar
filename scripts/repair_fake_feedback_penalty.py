@@ -44,18 +44,24 @@ ARTIFACT = os.path.join(ROOT, "scripts", "fake_feedback_repair_%s.json"
 
 
 def _replay_penalty(rows, penalty, clamp, threshold):
-    """重放一批反馈 → 应得 avg_score (与 consume_feedback 同算术)。"""
+    """重放一批反馈 → (应得 avg_score, 生效数, 已翻转数, 被重放的行 id)。
+
+    "被重放的行 id" 必须在 --apply 时标 consumed=1: 这些行的效果已经**烘进**重算出来的
+    avg_score 里了, 若留下 consumed=0, 下一次每日回灌会把它们**再扣一遍** (双扣)。
+    """
+    ids: list = []
     avg, applied, reverted = 0.0, 0, 0
-    for _fid, trust, lp_status, is_fake in rows:
+    for fid, trust, lp_status, is_fake in rows:
+        if is_fake:
+            continue               # 事故行: 不参与 (另有 FAKE_WHERE 统一标记)
+        ids.append(fid)
         if lp_status and lp_status != "rejected":
             reverted += 1          # C-4(a): 已被翻转 → 当时就没扣
             continue
-        if is_fake:
-            continue               # 事故行: 不参与
         p = penalty * (0.5 if trust < threshold else 1.0)
         avg = clamp if avg + p < clamp else avg + p
         applied += 1
-    return avg, applied, reverted
+    return avg, applied, reverted, ids
 
 
 def main() -> int:
@@ -86,6 +92,7 @@ def main() -> int:
             "WHERE " + FAKE_WHERE + " AND COALESCE(ps.product_id,0) != 0 "
             "ORDER BY 1, 2").fetchall()
         print("受影响 (product, kw) 组合: %d" % len(pairs))
+        consumed_ids: list = []   # 被重放 (效果已烘进 avg_score) 的有证据行 id
 
         for product_id, kw in pairs:
             cur = c.execute("SELECT avg_score, COALESCE(status,'') FROM product_keywords "
@@ -102,9 +109,10 @@ def main() -> int:
                 "LEFT JOIN lead_pool lp ON lp.id = f.lead_id "
                 "WHERE f.user_verdict='irrelevant' AND f.kw=? AND ps.product_id=?",
                 (kw, product_id)).fetchall()
-            new_avg, applied, reverted = _replay_penalty(
+            new_avg, applied, reverted, replayed_ids = _replay_penalty(
                 rows, wo.FEEDBACK_PENALTY, -30.0, wo.TRUST_THRESHOLD)
             n_fake = sum(1 for r in rows if r[3])
+            consumed_ids.extend(replayed_ids)
             rec = {"product_id": product_id, "kw": kw, "before": cur[0],
                    "after": new_avg, "status": cur[1], "fake_in_pair": n_fake,
                    "honest_applied": applied, "reverted": reverted}
@@ -123,6 +131,15 @@ def main() -> int:
                           + FAKE_WHERE.replace("f.", "")).rowcount
             out["marked_consumed"] = int(n)
             print("已标 consumed=1 的事故行: %d" % n)
+            # 被重放的有证据行也要标 —— 否则每日回灌会把它们再扣一遍 (双扣)
+            n2 = 0
+            for i in range(0, len(consumed_ids), 500):
+                chunk = consumed_ids[i:i + 500]
+                ph = ",".join("?" * len(chunk))
+                n2 += c.execute("UPDATE scoring_feedback SET consumed=1 "
+                                "WHERE id IN (%s) AND consumed=0" % ph, chunk).rowcount
+            out["marked_replayed"] = int(n2)
+            print("已标 consumed=1 的被重放有证据行: %d (防双扣)" % n2)
             c.commit()
             with open(ARTIFACT, "w", encoding="utf-8") as f:
                 json.dump(out, f, ensure_ascii=False, indent=1)

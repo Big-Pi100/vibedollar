@@ -146,3 +146,10 @@ avg=-30 (30 条)。**agent 读的正是 avg_score** —— 这些词本该是"�
   本次只在 `case_sources/` 找到一处 (`_tools/` 下另有一处探针), 但它说明**模式**还在。
 - `scoring_feedback` 里 `sys_verdict / replied_at / reply` 三列在事故行上是空串 —— 与
   §13.12 已记录的历史污染同族, 本次不动 (不动已消费的历史行)。
+- **`consumed=0` 不能当"待处理队列"读** (实测口径): 回灌链只消费 `irrelevant` 且 `kw` 非空
+  的行 —— 全库 `consumed=0` 3,928 行里 **3,738 行是 `relevant`** (永不进降权路径, 所以永远
+  保持 0), 真正待处理的是 190 行 `irrelevant`。修复脚本会把"被重放过的有证据行"一并标
+  `consumed=1` (本次 3 行) —— 否则那些行的 -3 会**再扣一遍** (双扣)。
+- 无损验证手法 (可复用): 要判断某个每日任务"到底跑没跑/抛不抛", 把它的 `_conn` 换成
+  同一个连接、把 `commit` 换成 no-op, 跑完看返回体 —— 线上零副作用 (本次实测
+  `consume_feedback` 正常: penalized=165 / reverted=28 / no_evidence=0)。
