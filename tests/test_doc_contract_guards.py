@@ -306,6 +306,31 @@ def t_rules_face_exposure():
     ck("audience_profile" in sp2 and "keyword_words_from" in sp2 and "face_anchor" in sp2,
        "1h.m 状态机把锚点原料/来源摊给 agent (词由它自己定)")
 
+def t_tool_count():
+    print("== 1i MCP 工具计数 (手写计数必然漂 —— 直接数 decorator) ==")
+    txt = src("vibedollar_v2/mcp_server.py")
+    lines = txt.splitlines()
+    live = [lines[i + 1].split("def ", 1)[1].split("(", 1)[0].strip()
+            for i, l in enumerate(lines[:-1])
+            if l.strip() == "@mcp.tool()" and lines[i + 1].lstrip().startswith("def ")]
+    m = re.search(r"工具面 \((\d+) 个", txt)
+    hdr = int(m.group(1)) if m else -1
+    # 2026-09-21: 表头写着 37, 实际 41 —— 09-14 之后加的 3 个 + 本轮的 vibe_sub_corpus 都没记账。
+    #   「手写流水」这种账**必然漂**, 所以改成守卫直接数。
+    ck(hdr == len(live), "1i.a 表头工具数 == 实际 @mcp.tool() 数",
+       f"header={hdr} live={len(live)}")
+    doc = txt.split('"""')[1] if txt.count('"""') >= 2 else ""
+    miss = [t for t in live if t not in doc]
+    ck(not miss, "1i.b 每个在役工具都在模块表头列过 (防加了工具不记账)", miss)
+    ck("vibe_sub_corpus" in live, "1i.c 语料面入口在役 (高精度人群 sub → 全量扫贴 → agent 提词)")
+    sc = txt.split("def vibe_sub_corpus(", 1)
+    body = sc[1].split("@mcp.tool()")[0] if len(sc) > 1 else ""
+    ck(body and "不筛选" in body and "提词是 agent 的活" in body,
+       "1i.d 语料面写明服务端零语义 (只翻页, 不筛选/不排序/不抽词)")
+    ck("ORDER BY created_utc" in body and "next_cursor" in body,
+       "1i.e 翻页是确定性 + 可续的 (created_utc 游标), 不是随机/无状态抽样")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -317,6 +342,7 @@ def main():
     t_success_rate(const)
     t_keys_static()
     t_keys_docs()
+    t_tool_count()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
-2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 37 个)。
+2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 41 个)。
 
-工具面 (37 个 — 按职责分组):
+工具面 (41 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -26,6 +26,14 @@
   sub 清单 2:   vibe_sub_list_update (维护订阅 sub 清单 — v2.2 sub 锚点 2026-09-09) /
                   vibe_sub_catalog (候选 sub 查询: A 有货面 + B/C 词法候选 + stock)
   目录面 1:     vibe_sub_search (全量目录按名称/简介检索 + 分页 — 体量以回执 total 为准; 2026-09-11 C1)
+  账户设置 2:   vibe_set_lang (默认语言 — 防语言漂移) /
+                vibe_set_currency (结算币种 usd|cny — 决定超量从哪个钱包扣)
+  账号养号 1:   vibe_account_ramp (养号体检 + 路线建议 — "karma 不够怎么办"的可执行答案)
+  交付详情 1:   vibe_get_delivered (单条交付详情; 仅详情级调用记回访, 防翻页虚高)
+  库存清理 1:   vibe_pool_purge (清理未领取库存 status='new' — 供给侧"清库存", 先 dry_run)
+  语料面 1:     vibe_sub_corpus (逐贴全量扫描某 sub 的**本地语料** — "高精度人群 sub → 全量扫贴
+                → agent 自己提炼 kw" 的入口; 服务端零语义: 只确定性翻页, 不筛选/不排序/不抽词;
+                2026-09-21 owner: 「机械抽词不应该存在, 要不就是 agent 去做」)
   触达助手 4:   vibe_sub_safety (sub 安全抽样 — **评论移除率为主参考** + 发帖删帖率参考 +
                   AutoMod 单列标"不确定"; 抽样率是参考权重, **不是安全保证**) /
                   vibe_outreach_advice (这条线索能不能回 + ≤18 词价值优先草稿; 四层判定) /
@@ -34,7 +42,11 @@
                 (2026-09-14 触达助手 P1+P2+P2b; 口径见 docs/outreach-assistant-project-20260913.md §3.5/§10/§12)
   (2026-09-11 计数核对: 32 个 @mcp.tool; 2026-09-12 +vibe_kw_history → 33;
    2026-09-14 +vibe_sub_safety → 34, +vibe_outreach_advice → 35,
-   +vibe_outreach_sent / +vibe_outreach_profile → 37)
+   +vibe_outreach_sent / +vibe_outreach_profile → 37;
+   2026-09-21 +vibe_sub_corpus → 38;
+   ⚠️ 2026-09-21 **复核**: 实际 @mcp.tool() = **41** —— 上面这份流水从 09-14 的 37 起就没再对过,
+   中间又加了 3 个没人计数。**手写计数必然漂**: 守卫 test_doc_contract_guards 1i 现在直接数
+   decorator 与本行对比, 不一致就红。)
 
 架构 (2026-09-05 P3 定稿): 服务端 = 纯数据/状态层 — 采集(sub_pull/post_store) +
   FTS 匹配 raw 入池(score=0) + SQL 状态迁移; 零 LLM。供需/词表/扩词/评分全部由
@@ -6037,6 +6049,117 @@ def vibe_sub_catalog(
                         "needs_pull 加入清单后服务器批量取货; "
                         "delivered = 该 sub 累计 relevant 交付数 (价值口径); "
                         "description = sub 简介 (2026-09-11 C1 起返回)"}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_sub_corpus(
+    sub: str,
+    cursor: str = "",
+    limit: int = 200,
+    include_body: bool = False,
+    order: str = "new",
+    max_body_chars: int = 1200,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """逐贴全量扫描某个 sub 的**本地语料** (纯读, 2026-09-21) — 从人群画像 sub 提炼关键词的入口。
+
+    分工 (与 `vibe_sub_catalog` / `vibe_sub_search` 的区别):
+      - 那两个是**挑 sub** (决策面 / 目录面);
+      - 本工具是**读那个 sub 的语料本身** (`post_store` 里我们已采集的全部帖) ——
+        逐贴翻页, 由 agent 读原文、自己提炼关键词。
+
+    **服务端零语义**: 不筛选、不排序语义、不抽词、不打分 —— 只按 `order` 确定性翻页并返回原文。
+    提词是 agent 的活 (owner 2026-09-21: 「机械抽词就不应该存在, 要不就是 agent 去做」),
+    所以「高精度人群 sub → 全量扫贴 → 提炼 kw」这条路径不引入任何隐藏语义机制。
+
+    典型用法 (先扫标题, 再按需取正文 —— 标题才是人们陈述需求的地方):
+      1. `vibe_sub_corpus(sub="alphaandbetausers", limit=200)` → 只回 title (便宜);
+      2. 拿 `next_cursor` 一路翻到 `has_more=false` = **该 sub 语料全量扫完**;
+      3. 想看某一段的正文 → 用那一段的 cursor 起头, `include_body=true` 重取。
+         (实测 alphaandbetausers 3417 帖全文约 250 万字, 标题扫完只要几十万字符。)
+
+    sub            : sub 名 (无 r/ 前缀)
+    cursor         : 上一页的 `next_cursor` (格式 `created_utc:post_id`); 空 = 从最新开始
+    limit          : 每页条数 (1-500, 默认 200)
+    include_body   : 是否带正文 (默认 False)
+    order          : new(默认: 新→旧) | old(旧→新) —— **没有 top**: 排序语义归 agent
+    max_body_chars : 单条正文截断上限 (80-4000, 默认 1200)
+
+    每条: post_id / title / author / score / comments_count / created_utc / url / flair [, body]
+    回执: total(该 sub 语料总量) / with_body / returned / cursor_used / next_cursor / has_more
+    """
+    _require_auth_read(headers)  # 鉴权 (纯读桶)
+    s = norm_sub(sub or "")
+    if not s:
+        return _err("sub 不能为空",
+                    "传入 sub 名 (无 r/ 前缀), 例如 vibe_sub_corpus(sub=\"alphaandbetausers\")")
+    o = (order or "new").strip().lower()
+    if o not in ("new", "old"):
+        return _err("order 只能是 new / old, 收到 %r" % o,
+                    "排序语义归 agent: 服务端只按时间确定性翻页 (要按 score 排请在本地排)")
+    lim = min(max(1, int(limit or 200)), 500)
+    mb = min(max(80, int(max_body_chars or 1200)), 4000)
+    cur_utc, cur_pid = None, None
+    cur = (cursor or "").strip()
+    if cur:
+        a, _sep, b = cur.partition(":")
+        try:
+            cur_utc, cur_pid = int(a), b
+        except Exception:  # noqa: BLE001
+            return _err("cursor 无效: %r" % cur[:40],
+                        "原样传回上一页的 next_cursor (格式 created_utc:post_id)")
+        if not cur_pid:
+            return _err("cursor 无效: 缺少 post_id", "原样传回上一页的 next_cursor")
+    conn = _init_db()
+    try:
+        total = int(conn.execute("SELECT COUNT(*) FROM post_store WHERE lower(sub)=lower(?)",
+                                 (s,)).fetchone()[0] or 0)
+        if not total:
+            return {"ok": True,
+                    "data": {"sub": s, "order": o, "total": 0, "with_body": 0, "returned": 0,
+                             "cursor_used": cur, "next_cursor": "", "has_more": False,
+                             "posts": []},
+                    "note": "本地语料里没有这个 sub 的帖 —— 先用 vibe_sub_list_update(mode=\"add\") "
+                            "把它加进清单让服务端取货, 或用 vibe_supply_status 看已采集了哪些 sub"}
+        withb = int(conn.execute("SELECT COUNT(*) FROM post_store WHERE lower(sub)=lower(?) "
+                                 "AND length(COALESCE(body,''))>0", (s,)).fetchone()[0] or 0)
+        desc = (o != "old")
+        op = "<" if desc else ">"
+        direction = "DESC" if desc else "ASC"
+        where = "lower(sub)=lower(?)"
+        args: list = [s]
+        if cur_utc is not None:
+            where += " AND (created_utc %s ? OR (created_utc = ? AND post_id %s ?))" % (op, op)
+            args += [cur_utc, cur_utc, cur_pid]
+        cols = "post_id, title, author, score, comments_count, created_utc, url, flair"
+        if include_body:
+            cols += ", substr(COALESCE(body, ''), 1, %d)" % mb
+        rows = conn.execute(
+            "SELECT %s FROM post_store WHERE %s ORDER BY created_utc %s, post_id %s LIMIT ?"
+            % (cols, where, direction, direction), tuple(args) + (lim + 1,)).fetchall()
+        has_more = len(rows) > lim
+        rows = rows[:lim]
+        posts = []
+        last = None
+        for r in rows:
+            d = {"post_id": r[0], "title": r[1] or "", "author": r[2] or "", "score": r[3],
+                 "comments_count": r[4], "created_utc": r[5], "url": r[6] or "", "flair": r[7] or ""}
+            if include_body:
+                d["body"] = r[8] or ""
+            posts.append(d)
+            last = (r[5], r[0])
+        nxt = ("%d:%s" % last) if (last and has_more) else ""
+        return {"ok": True,
+                "data": {"sub": s, "order": o, "include_body": bool(include_body),
+                         "total": total, "with_body": withb, "returned": len(posts),
+                         "cursor_used": cur, "next_cursor": nxt, "has_more": has_more,
+                         "posts": posts},
+                "note": ("服务端零语义: 只按 created_utc %s 确定性翻页, 不筛选 / 不打分 / 不抽词 —— "
+                         "提词是 agent 的活。has_more=true 时把 next_cursor 原样传回取下一页; "
+                         "翻到 has_more=false = 该 sub 语料全量扫完 (total=%d)。要按 score 排请在本地排。"
+                         % ("新→旧" if desc else "旧→新", total))}
     finally:
         conn.close()
 
