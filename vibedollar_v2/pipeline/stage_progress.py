@@ -172,6 +172,12 @@ def supply_check(*, noise_kw=None, noise_subs=None, batch_n: int = 0,
 PAIR_MIN_JUDGED = 5      # 少于这些判过的不给结论
 PAIR_LOW_RATE = 0.20     # 配对算"差"的线
 PAIR_GOOD_RATE = 0.40    # 词/sub 在**别处**算"还行"的线
+# 2026-09-21 实测补: "别处"的对照**也要够样本**才配下结论。
+#   事故: closed testing x Entrepreneur 判 0/5, 而 kw_rate_elsewhere=0.2 是由**另外 5 行**
+#   (GrowthHacking 1/5) 算出来的 —— hint 因此判成"词面问题", 可实际这个词的 412 条未领库存
+#   抽样看全是 Android 开发者招测试者(正是目标人群), 问题被局限在两个 sub 里。
+#   对照样本不足时 hint 必须是 None(证据不足), 不能给一个会误导动作的归因。
+PAIR_MIN_ELSEWHERE = 5
 
 
 def _rate_of(d, rj):
@@ -208,23 +214,30 @@ def pair_stats(pair_rows, kw_rows, sub_rows, *, limit: int = 10,
         rate = _rate_of(d, rj)
         kwx = kw_i.get(kw.lower())
         sbx = sub_i.get(sub.lower())
-        kw_else = _rate_of(*_minus((int(kwx.get("delivered") or 0), int(kwx.get("rejected") or 0)),
-                                   (d, rj))) if kwx else None
-        sub_else = _rate_of(*_minus((int(sbx.get("delivered") or 0), int(sbx.get("rejected") or 0)),
-                                    (d, rj))) if sbx else None
+        _kwe = _minus((int(kwx.get("delivered") or 0), int(kwx.get("rejected") or 0)),
+                      (d, rj)) if kwx else (0, 0)
+        _sbe = _minus((int(sbx.get("delivered") or 0), int(sbx.get("rejected") or 0)),
+                      (d, rj)) if sbx else (0, 0)
+        kw_else, sub_else = _rate_of(*_kwe), _rate_of(*_sbe)
         hint = None
         if rate is not None and rate < PAIR_LOW_RATE:
-            kwok = kw_else is not None and kw_else >= PAIR_GOOD_RATE
-            subok = sub_else is not None and sub_else >= PAIR_GOOD_RATE
+            # ⚠️ 对照样本要够 (PAIR_MIN_ELSEWHERE), 否则不给归因 —— 见常量处的事故说明
+            _kwenough = (_kwe[0] + _kwe[1]) >= PAIR_MIN_ELSEWHERE
+            _sbenough = (_sbe[0] + _sbe[1]) >= PAIR_MIN_ELSEWHERE
+            kwok = _kwenough and kw_else >= PAIR_GOOD_RATE
+            subok = _sbenough and sub_else >= PAIR_GOOD_RATE
             if kwok and subok:
                 hint = "配对问题"
-            elif kw_else is not None and not kwok:
+            elif _kwenough and not kwok:
                 hint = "词面问题"
-            elif sub_else is not None and not subok:
+            elif _sbenough and not subok:
                 hint = "sub 问题"
         out.append({"kw": kw, "sub": sub, "pooled": pooled, "delivered": d, "rejected": rj,
                     "judged": judged, "delivered_rate": rate, "unclaimed": nw,
                     "kw_rate_elsewhere": kw_else, "sub_rate_other_kw": sub_else,
+                    # 对照样本量一并给出 —— hint 的依据要可审计
+                    "kw_elsewhere_judged": _kwe[0] + _kwe[1],
+                    "sub_other_kw_judged": _sbe[0] + _sbe[1],
                     "hint": hint})
     out.sort(key=lambda x: ((x["delivered_rate"] if x["delivered_rate"] is not None else 1.0),
                             -x["judged"], str(x["kw"])))

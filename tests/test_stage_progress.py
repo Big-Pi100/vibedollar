@@ -476,6 +476,20 @@ def t_pair_stats():
     ck(sp.PAIR_MIN_JUDGED == 5 and sp.PAIR_LOW_RATE == 0.2 and sp.PAIR_GOOD_RATE == 0.4,
        "网格i 三条线是常量 (min_judged 5 / low 0.2 / good 0.4)", (sp.PAIR_MIN_JUDGED,
                                                                sp.PAIR_LOW_RATE, sp.PAIR_GOOD_RATE))
+    # 2026-09-21 实测事故: closed testing x Entrepreneur 判 0/5, 而 kw_rate_elsewhere=0.2 是由
+    #   **另外 5 行**算出来的 -> hint 误判「词面问题」; 而该词的 412 条库存抽样看全是目标人群,
+    #   问题其实局限在个别 sub。**对照样本不足时不能归因**。
+    thin = sp.pair_stats([("closed testing", "Entrepreneur", 5, 0, 5, 0)],
+                         [{"name": "closed testing", "delivered": 1, "rejected": 4}],   # 别处仅 1 行
+                         [{"name": "Entrepreneur", "delivered": 5, "rejected": 5}], limit=5)
+    ck(thin and thin[0]["hint"] is None and thin[0]["kw_elsewhere_judged"] < sp.PAIR_MIN_ELSEWHERE,
+       "网格j 对照样本不足 -> **不给归因** (hint=None, 防误导动作)", thin)
+    fat = sp.pair_stats([("closed testing", "Entrepreneur", 5, 0, 5, 0)],
+                        [{"name": "closed testing", "delivered": 1, "rejected": 29}],  # 别处 25 行
+                        [{"name": "Entrepreneur", "delivered": 5, "rejected": 25}], limit=5)
+    ck(fat and fat[0]["hint"] == "词面问题",
+       "网格k 对照样本够了才给归因", fat)
+    ck(sp.PAIR_MIN_ELSEWHERE == 5, "网格l 对照样本门槛是常量 (5)", sp.PAIR_MIN_ELSEWHERE)
 
 
 def main():
