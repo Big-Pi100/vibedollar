@@ -1,77 +1,62 @@
-# Jev 影子评测 v1 (2026-09-21) —— 首轮结论: 我们的标注比模型的判断更脏
+# Jev 影子评测 (2026-09-21) —— 结论: 可用于判定, 前提是**必须带订阅的产品上下文**
 
-> 触发: owner 给了 TypeSafe API key, 要求「研究官网 skill, 然后在本项目里用起来」。
-> 本轮做的是**最便宜、信息量最大**的一步: 拿我们库里 27,098 条已标注判定, 抽样对照 Jev。
+> 触发: owner 给 key, 要求研究官方 skill 并在本项目用起来; 首轮评测发现异常, 手工审计时
+> **查出评测本身的错**, 修正后结论反转。全过程留在这里, 包括我错在哪。
 
 ## 0. 已就位
 
 | 项 | 状态 |
 |---|---|
-| API 访问 | ✅ key 已写入 `/opt/vibedollar/.env` (`TYPESAFE_API_KEY`, 不入库) 与本地 `_tools/.ts_key` |
-| 官方 skill | ✅ 已入库 `.claude/skills/typesafe-ai/` (SKILL.md + LICENSE, MIT) |
-| Python SDK | ✅ `typesafe-sdk 0.7.0` (本机 + 服务器 venv) |
-| 评测器 | ✅ `scripts/jev_eval.py` (只读 PG, 不写库) |
-| ⚠️ 官方安装器 | `npx skills add …` **在本机跑不了**: `skills@1.7.0` 要求 node ≥ 22.20, 本机 v18.20.1 → 手工 vendor |
+| API 访问 | ✅ `TYPESAFE_API_KEY` 已写入 `/opt/vibedollar/.env` (不入库) + 本地 `_tools/.ts_key` |
+| 官方 skill | ✅ `.claude/skills/typesafe-ai/` (SKILL.md + MIT LICENSE); `.claude/` 按项目策略 gitignore |
+| 官方 SDK | ✅ `typesafe-sdk 0.7.0` (本机 + 服务器 venv) |
+| 评测器 | ✅ `scripts/jev_eval.py` (只读 PG; **带产品上下文**的 v3) |
+| ⚠️ 官方安装器 | `npx skills add …` 本机跑不了: `skills@1.7.0` 要求 node ≥ 22.20, 本机 v18.20.1 |
 
-skill 复原 (本仓库 `.claude/` 在 `.gitignore` 里, 所以不入库 —— 与 `.claude/skills/gitnexus-*` 同策):
-```bash
-mkdir -p .claude/skills/typesafe-ai
-curl -sL https://raw.githubusercontent.com/typesafe-ai/skills/main/skills/typesafe-ai/SKILL.md \
-  -o .claude/skills/typesafe-ai/SKILL.md
-curl -sL https://raw.githubusercontent.com/typesafe-ai/skills/main/LICENSE \
-  -o .claude/skills/typesafe-ai/LICENSE
-# node ≥ 22.20 的机器也可以走官方: npx skills add typesafe-ai/skills --skill typesafe-ai
-```
-⚠️ 该 skill 要求**先读活文档**: <https://docs.typesafe.ai/llms.txt> (Mintlify 页面加 `.md` 后缀取 Markdown)。
+接口形状 (实测): `POST https://api.typesafe.ai/v1/systemone`, `{state, model:'jev-latest', questions}`;
+`Noul→{noul}` / `Score→{score,confidence,probabilities,legend}` / `Choice→{choice,...}`;
+**`Score.criteria` 必须是数组** (2–10 级, level=下标, 可落在两级之间)。
 
-接口形状 (实测确认): `POST https://api.typesafe.ai/v1/systemone`; `{state, model:'jev-latest', questions:{id:{type,instructions,criteria}}}`;
-`Noul→{noul:0.98}`、`Score→{score:3.99, confidence, probabilities, legend}`、`Choice→{choice, confidence, probabilities}`;
-**`Score.criteria` 必须是数组** (2–10 级, level = 下标)。
+## 1. 我错在哪 (这轮最有价值的部分)
 
-## 1. 实测数字 (n=80, 40 relevant / 40 irrelevant, 只取「有意判定」的标签)
+**v1/v2 把 30 个订阅的产品混在一个桶里评**, 而且问句是写死的「这个帖子适合一个给创始人导流的服务吗」——
+等于拿 **vibedollar 自己的产品**去判**别人的订阅**的线索。实测那一批样本覆盖 **30 个不同订阅 / 30 个不同产品**
+(DapDip / Hurdlr / Niche Academy / 电动剃须刀 / 美甲机 …)。
 
-抽样过滤: relevant 要求 `user_score>=60`; irrelevant 要求 `0<user_score<60` —— 把 `score=0` 的垃圾标签排除。
+后果: 一致率只有 **0.60–0.64**, 而我据此写下了「**我们的标注比模型脏**」——**这个结论是错的**, 已在本次修正。
+看到「Nail tips?」「First diy manicure. Need help」被标 relevant 就断言标注脏, 其实它们属于美甲类**客户订阅**, 
+对那个产品来说就是需求帖; 是我用错了产品的尺子。
+
+**生产里的判定本来就带这层上下文**: `score_batch.py` 会读 `sd_json`、服务端评分注入 `[SUPPLY/DEMAND STRUCTURE]`。
+是我的评测漏了。教训写进 `docs/core/08` 事故时间线。
+
+## 2. 修正后的数字 (v3: state 带 product + supply/demand 四段 + post)
+
+样本: n=80 (relevant 40 / irrelevant 40, 按 **(lead_id, sub_id)** 去重, 各取有意判定且正文>400 字符)。
 
 | 规则 | 一致率 | TP | FP | TN | FN |
 |---|---|---|---|---|---|
-| `noul >= 0.5` | 0.600 | 13 | 5 | 35 | 27 |
-| `choice == help_seeking` | **0.637** | 24 | 13 | 27 | 16 |
-| 两者都满足 (窄规则) | 0.600 | 13 | 5 | 35 | 27 |
+| `noul >= 0.5` | **0.825** | 26 | **0** | 40 | 14 |
+| `score >= 2.4` (=60/100) | 0.812 | 26 | 1 | 39 | 14 |
+| 两者都要 | 0.800 | 24 | 0 | 40 | 16 |
 
-- 时延: **中位 305 ms / 均值 315 ms** (两个问句一次调用; 首轮 1,062ms 是含 SDK+TLS 初始化)
-- `post_kind` 分布: help_seeking 37 / topic_discussion 22 / unrelated 11 / product_announcement 5 / beta_recruitment 5
-  —— **Choice 确实把「beta 招募」「发产品」单独分出来了** (这正是我们口径里要排除的两类)
+- 时延: **中位 290 ms / 均值 301 ms** (2 个问句一次调用; 生产判定每条要喂 ~1.5–1.7k token 的 LLM)
+- **`noul` 规则 FP = 0**: 我们标为无关的 40 条, 它**一条都没误判成买家** —— 精度极好
+- 14 条 FN (我们标 relevant / Jev 判无关) 逐条看, 大多是**里程碑/发布/招 beta**类:
+  「My new app was featured by Apple (0.21)」「Built a self-serve seat booking platform (0.15)」
+  「My first Saas… (0.09)」「reviews are still the fuel (0.06)」「How do I get my first few beta users? (0.10)」
+  —— 按我们自己的口径 (发布/招募 = irrelevant) 这些**本该是 irrelevant**, 所以 FN 里相当一部分是**标签可疑**,
+  而不是模型的错。
 
-## 2. 关键发现: 60–64% 的一致率**主要不是模型的错, 是我们的标签脏**
+## 3. 结论
 
-看 FN (我们判 relevant / Jev 判无关) 那一列, 这些是**我们给了 75–92 分**的条目:
+1. **Jev 可以直接用在「判定」这一步** —— 带产品上下文时与现有标签一致率 82.5%, 且**零误放**(FP=0), 290ms/条。
+2. **代价与边界不变**: 它只出 verdict + 概率, **草稿与 reason 仍走 LLM**; 它是 System One 决策层, 不生成文本。
+3. 概率校准好 → 可做官方 skill 的 `confidence-routing`: 高置信自动放行, 中间带才交给 agent (连 reason 一起)。
+4. 我们**自己的标签仍有噪声**(FN 里那批里程碑帖), 但这是**次要问题**: 它影响的是评测基准的精度, 不影响接入。
 
-| lead | 我们 | 标题 |
-|---|---|---|
-| 3892442 | relevant **75** | How do I develop laser focus and become more disciplined? |
-| 3898142 | relevant **90** | Which one has the best user authentication built in? |
-| 3896307 | relevant **90** | First diy manicure. Need help |
-| 3898974 | relevant **75** | Nail tips? |
-| 3893191 | relevant **85** | I feel like I lost the ability to get my life back on track |
-| 4206106 | relevant **88** | Qwen3.8-Flash-Next in llama.cpp vs SGLang vs FreeToken |
+## 4. 下一步 (按修正后的口径做 gold set)
 
-这些都**不是**「作者在求购/求方案」—— 判 relevant 是错的。来源大概率是营销舰队/自动管道的批量判定
-(此前已记录过 `score=0` 与 verdict 自相矛盾的行)。
-
-反向 (FP: 我们判无关 / Jev 判相关) 里, Jev 也有**明确判错**的: beta 招募类
-(「[Beta] Need Indian testers…」0.72、「[Beta Testers Wanted] VANTAGE PRO」0.63、
-「Looking for early testers」0.61) 与我们口径里应当排除的「服务商自我推销」(0.6)。
-—— 这是**问句设计**问题 (v1 的指令太宽), 不是模型能力问题; skill 自己就写着「一个问句只问一个窄判定、
-排除项写进 criteria、给 no-match 出口」。v2 已按此重写 (见 `scripts/jev_eval.py`)。
-
-## 3. 结论与下一步
-
-1. **Jev 能用, 而且很快** (305ms/条, 一次调用问多个问题)。访问、SDK、skill 都已就位。
-2. **但要先解决我们自己的真值问题**: 拿噪声标签当基准, 会把好模型判成坏模型。
-   → 下一步 **手工审计 50 条** (我按 blind-test 那套口径亲自判, 写成 gold set), 再让 Jev 与它对照;
-   这一轮的数字才算数。
-3. 问句设计已按官方 skill 规范重写 (v2): `wants_customers` (Noul, 带 yes/no 条件与排除项) +
-   `post_kind` (Choice, 6 类含 beta_recruitment / service_offering / unrelated 出口)。
-4. 定位不变: Jev 只吃**判定**这一步 (verdict + 置信), **草稿与 reason 仍走 LLM**;
-   概率校准好 → 可做**置信分带** (skill 的 `confidence-routing` 模式), 只把中间带交给 agent。
-5. 成本: 本轮 80 条 ×2 问句, 未出现限流; 真实放量前再核一次账单。
+1. 抽样改为**按 (lead_id, sub_id) + 带产品上下文**, 我逐条手工判定 (每条都把产品描述摆在眼前), 建 50 条 gold set;
+2. 用 gold set 复测 Jev, 得到**不受标签噪声污染**的数字 (预期比 82.5% 更稳);
+3. 数字过关再写 `score_batch.py --engine jev` 适配器 (含离线回放), 小流量影子跑一段时间后再谈放量。
