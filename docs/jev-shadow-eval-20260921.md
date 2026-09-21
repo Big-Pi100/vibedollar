@@ -153,7 +153,39 @@
 (**招募自家测试者/首批用户**; **只问别人经历、自己没有诉求**), 再用同一批样本复跑。
 **生产形态确认**: `acquisition_ask` 当召回筛子 → 分歧带交 agent;`is_buyer` 单独用召回太低, 不能当唯一判据。
 
-### 7.4 顺带发现的池子问题: 同一帖子重复入池
+### 7.4 池子重复: **纠正** —— 不是「同帖重复入池」, 是「同一文案的多个不同帖」
+
+⚠️ **上一版这个判断是错的, 特此撤回。** 我按标题/正文相同就断言"同一帖重复入池", 查了 url 才发现:
+
+```
+4237707  .../comments/1wllv7e/tell_me_what_your_startup_does_…/
+4237708  .../comments/1wllkz4/tell_me_what_your_startup_does_…/     ← post id 不同
+4238573  .../comments/1v5z95o/5_linkedin_automationoutreach_tools_compared/
+4238574  .../comments/1v59x8a/5_linkedin_automationoutreach_tools_compared/   ← post id 不同
+```
+
+**它们是不同的 Reddit 帖 (不同 post id / URL), 只是文案逐字相同** —— 同一作者重复发, 或同文案跨帖搬运。
+**URL 级去重是好的**: 全库 `(sub_id, url_hash)` 重复组 = **0**。
+
+真正的两层问题 (这才是要处理的):
+
+| 层 | 现状 | 证据 |
+|---|---|---|
+| **帖子候选没有内容指纹** | `body_hash` 文档写明"**只对评论候选写**"(`mcp_server.py:532`); 帖子候选用 url_hash 去重 | 同 sub 同 body 组 **18**, 多出 **238 行** |
+| **`thread_dup_hit` 列存在但从未写过** | 全库 109,989 行**全部为 NULL** —— 列/索引/`sub_safety` 登记都在, 就是没有写入方 | `SELECT COUNT(*) … WHERE thread_dup_hit IS NOT NULL` = 0 |
+| **跨 sub 同文案完全不去重** | 同一文案被搬进 5 个 sub 就是 5 条候选 (判 5 次、计 5 次费) | 跨 sub 同 body 组 **59** |
+
+样本可读性: `r/buildinpublic` 的「Drop your app/SaaS, I'll try them out」同一段话出现在 5 个不同 thread;
+`r/RoverPetSitting` 同一段「today I have been deemed the rover police」是 3 个不同 post id。
+
+**处理建议 (按「给证据不给决定」的原则)**:
+1. **同 sub 内同 body 的帖子候选**: 把评论那套 `(sub_id, body_hash)` 去重推广到 thread 候选 ——
+   这属于把**已写明的意图**补齐 (评论侧已有索引 `idx_lead_pool_comment_bodyhash`), 不是新语义;
+2. **跨 sub 同文案 (59 组)**: **不静默去重** —— 在候选里带 `dup_of` / `dup_n` 证据, 由 agent 决定判不判
+   (不同 sub 可能是不同受众, 也可能就是同一个人 spam; 这是判断, 不是机械规则);
+3. 待确认: 那 18 组同 sub 同 body 是**去重上线前的存量**还是**某条插入路径绕过了** —— 需再看写入路径。
+
+### 7.4b (原判断, 保留作对照)
 
 本轮 28 条里**至少 2 对是同一条 Reddit 帖的两次入池** (id 不同、标题与正文完全相同):
 `4238573/4238574`、`4237707/4237708` — 相当于本轮 **14% 是重复条目** (重复评审 = 白花钱与白花注意力)。
