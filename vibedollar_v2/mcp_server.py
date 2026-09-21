@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
-2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 41 个)。
+2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 42 个)。
 
-工具面 (41 个 — 按职责分组):
+工具面 (42 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -31,6 +31,8 @@
   账号养号 1:   vibe_account_ramp (养号体检 + 路线建议 — "karma 不够怎么办"的可执行答案)
   交付详情 1:   vibe_get_delivered (单条交付详情; 仅详情级调用记回访, 防翻页虚高)
   库存清理 1:   vibe_pool_purge (清理未领取库存 status='new' — 供给侧"清库存", 先 dry_run)
+  供给动作 1:   vibe_pair_exclude (声明「这个词, 但不要在那个 sub」—— (词 x sub) 排除格;
+                服务端只执行不决策; 证据见 todo.supply.stats.pairs 的 hint)
   语料面 1:     vibe_sub_corpus (逐贴全量扫描某 sub 的**本地语料** — "高精度人群 sub → 全量扫贴
                 → agent 自己提炼 kw" 的入口; 服务端零语义: 只确定性翻页, 不筛选/不排序/不抽词;
                 2026-09-21 owner: 「机械抽词不应该存在, 要不就是 agent 去做」)
@@ -43,7 +45,7 @@
   (2026-09-11 计数核对: 32 个 @mcp.tool; 2026-09-12 +vibe_kw_history → 33;
    2026-09-14 +vibe_sub_safety → 34, +vibe_outreach_advice → 35,
    +vibe_outreach_sent / +vibe_outreach_profile → 37;
-   2026-09-21 +vibe_sub_corpus → 38;
+   2026-09-21 +vibe_sub_corpus → 38, +vibe_pair_exclude → 42 (另加 vibe_set_currency 等 3 个此前未计数);
    ⚠️ 2026-09-21 **复核**: 实际 @mcp.tool() = **41** —— 上面这份流水从 09-14 的 37 起就没再对过,
    中间又加了 3 个没人计数。**手写计数必然漂**: 守卫 test_doc_contract_guards 1i 现在直接数
    decorator 与本行对比, 不一致就红。)
@@ -737,6 +739,16 @@ def _init_db():
         api_key TEXT DEFAULT '',     -- actor (账号)
         prev_state TEXT DEFAULT '',  -- '' | in_list
         note TEXT DEFAULT '')""")
+    # 2026-09-21: (词 x sub) 排除格 —— **调用方声明的过滤器** (与词表/清单同族)。
+    #   由来: 实测同一个词能在一个 sub 95%、在另一个 sub 0% (closed testing 95% /
+    #   b2bmarketing 13%), 而搜索面是 (词表 x 清单) 的笛卡尔积, 表达不了
+    #   「这个词, 但不要在那个 sub」。服务端只执行、不自己按阈值停捞 (见 core/01 模型层分工)。
+    #   软删 (removed_at) 而不是 DELETE —— 撤销也要留痕。
+    conn.execute("""CREATE TABLE IF NOT EXISTS pair_kw_exclude (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sub_id INTEGER NOT NULL, kw TEXT NOT NULL, sub TEXT NOT NULL,
+        api_key TEXT DEFAULT '', created_at TEXT DEFAULT '',
+        removed_at TEXT DEFAULT '', note TEXT DEFAULT '')""")
     for _ix, _col in (("idx_kwcl_kw", "kw"), ("idx_kwcl_ts", "ts"),
                       ("idx_kwcl_sub", "sub_id, ts"), ("idx_kwcl_batch", "batch_id")):
         try:
@@ -6082,6 +6094,90 @@ def vibe_sub_catalog(
                         "needs_pull 加入清单后服务器批量取货; "
                         "delivered = 该 sub 累计 relevant 交付数 (价值口径); "
                         "description = sub 简介 (2026-09-11 C1 起返回)"}
+    finally:
+        conn.close()
+
+
+@mcp.tool()
+def vibe_pair_exclude(
+    subscription_id: int,
+    kw: str = "",
+    sub: str = "",
+    mode: str = "list",
+    note: str = "",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """声明「这个词, 但不要在那个 sub」—— (词 × sub) 排除格 (2026-09-21)。
+
+    为什么需要: 搜索面 = (词表 × sub 清单) 的**笛卡尔积**, 而质量信号是 per「(词, sub)」。
+    实测**同一个词能在一个 sub 95%、在另一个 sub 0%** (`closed testing` 全局 95% / 在
+    `b2bmarketing` 13%)。没有这一层时, 低精度只能被误读成「这个 sub 不行」(实测差点因此
+    删掉 4 个**人群没问题**的 sub), 或者只能事后清库存 —— 而清掉的会被重新捞回来。
+
+    **服务端只执行, 不决策**: 排除格由**调用方声明**。服务端只把每个 (词, sub) 的交付率算好
+    摆在 `todo.supply.stats.pairs` 里 (带 `kw_rate_elsewhere` / `sub_rate_other_kw` / `hint`),
+    绝不自己按阈值停捞 —— 那是隐藏的语义机制 (见 docs/core/01 §模型层分工原则)。
+
+    先看 `stats.pairs` 的 hint 再决定:
+      · hint=**配对问题** → 本工具正好治它 (词与 sub 各自在别处都不错, 只有这个组合差);
+      · hint=**词面问题** → 该改词 (`vibe_keyword_remove`) 或换**更窄的词形**;
+      · hint=**sub 问题** → 该考虑移 sub (`vibe_sub_list_update(mode="remove")`)。
+
+    mode:
+      list   读当前排除格 (**纯读**, 走 read 桶)
+      add    声明排除 kw × sub (两者都必填)
+      remove 撤销 (软删, 历史保留)
+    参数: kw / sub 大小写不敏感; note 记理由 (≤300 字, 审计用)。
+    生效点: `product_match._pool_raw` 入池前跳过该格, 且在写 scored_posts **之前** ——
+    撤销后这些帖还能被重新考虑; 每轮回执带 `excluded_pairs_skipped` 可对账。
+    """
+    mode = (mode or "list").strip().lower()
+    if mode not in ("list", "add", "remove"):
+        return _err("mode 必须是 list / add / remove, 收到 %s" % mode,
+                    "list 看当前排除格, add 声明排除, remove 撤销")
+    key = _require_auth_read(headers) if mode == "list" else _require_auth(headers)
+    k = (kw or "").strip()
+    s = norm_sub(sub) if sub else ""
+    if mode != "list" and not (k and s):
+        return _err("add/remove 需要同时给 kw 和 sub",
+                    "例如 vibe_pair_exclude(subscription_id=355, kw=\"closed testing\", "
+                    "sub=\"b2bmarketing\", mode=\"add\", note=\"实测 2/15\")")
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    conn = _init_db()
+    try:
+        own = conn.execute("SELECT 1 FROM product_subs WHERE id=? AND api_key=?",
+                           (subscription_id, key)).fetchone()
+        if not own:
+            return _err("订阅不存在或不属于你", "check the subscription_id")
+        if mode == "add":
+            old = conn.execute("SELECT id FROM pair_kw_exclude WHERE sub_id=? AND lower(kw)=lower(?) "
+                               "AND lower(sub)=lower(?)", (subscription_id, k, s)).fetchone()
+            if old:
+                conn.execute("UPDATE pair_kw_exclude SET removed_at='', created_at=?, api_key=?, "
+                             "note=? WHERE id=?", (now, key, note[:300], old[0]))
+            else:
+                conn.execute("INSERT INTO pair_kw_exclude (sub_id, kw, sub, api_key, created_at, "
+                             "removed_at, note) VALUES (?,?,?,?,?,?,?)",
+                             (subscription_id, k, s, key, now, "", note[:300]))
+            conn.commit()
+        elif mode == "remove":
+            conn.execute("UPDATE pair_kw_exclude SET removed_at=? WHERE sub_id=? AND lower(kw)=lower(?) "
+                         "AND lower(sub)=lower(?) AND removed_at=''",
+                         (now, subscription_id, k, s))
+            conn.commit()
+        # ⚠️ 2026-09-21 实测坑: 插入时 removed_at 写的是空字符串, 而原来这里判「removed_at IS NULL」
+        #   —— 空串 IS NULL 为假, 于是 add 成功但 list 永远读到 0 条。判空要写成
+        #   (removed_at IS NULL OR removed_at='') 才同时兼容两种写法。
+        rows = conn.execute("SELECT kw, sub, created_at, note FROM pair_kw_exclude "
+                            "WHERE sub_id=? AND (removed_at IS NULL OR removed_at='') ORDER BY id",
+                            (subscription_id,)).fetchall()
+        out = [{"kw": r[0], "sub": r[1], "created_at": r[2], "note": r[3]} for r in rows]
+        return {"ok": True, "data": {"subscription_id": subscription_id, "mode": mode,
+                                     "excluded": out, "count": len(out)},
+                "note": ("排除格在 product_match 入池前生效 (写 scored_posts 之前, 所以撤销后还能"
+                         "重新考虑)。服务端只执行你的声明, 不自己按阈值停捞; 证据见 "
+                         "todo.supply.stats.pairs 的 hint (配对问题 / 词面问题 / sub 问题)。"
+                         "人那侧的界面是一个平铺清单, 不是矩阵。")}
     finally:
         conn.close()
 

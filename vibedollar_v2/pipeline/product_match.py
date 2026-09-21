@@ -651,6 +651,39 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
 GRACE_SCORE_THRESHOLD = 3  # 保留常量 (文档/审计引用 — 判定语义已无调用方)
 
 
+# ── (词 x sub) 排除格 (2026-09-21) ──────────────────────────────────────────
+# 由调用方**声明**, 服务端只执行 —— 不是服务端自己算阈值然后偷偷停捞。
+# 由来: 实测同一个词能在一个 sub 95%、在另一个 sub 0% (closed testing 95% / b2bmarketing 13%),
+#   而搜索面是 (词 x 清单) 的笛卡尔积, 表达不了"这个词但不要在那个 sub"。
+# 证据面见 todo.supply.stats.pairs (含 kw_rate_elsewhere / sub_rate_other_kw / hint);
+# 本表是动作面: 命中的格子在入池前被跳过 (且在写 scored_posts 之前 —— 排除是**可撤销**的)。
+
+
+def pair_exclude_set(conn, sub_id: int) -> set:
+    """该订阅声明的 (词, sub) 排除格 -> {(kw_lower, sub_lower)}。
+
+    读失败返回空集 (排除是优化, 绝不能因为它挂掉整条管线)。
+    表不存在也返回空集 —— 旧库/开发库不必先跑 DDL。
+    """
+    try:
+        return {(str(r[0] or "").lower(), str(r[1] or "").lower())
+                for r in conn.execute(
+                    # 判空两种写法都认 (空串与 NULL) —— 见 mcp_server.vibe_pair_exclude 的实测坑:
+                    #   只写 removed_at IS NULL 会漏掉插入时的空字符串, 排除格看起来"没生效"。
+                    "SELECT kw, sub FROM pair_kw_exclude WHERE sub_id=? "
+                    "AND (removed_at IS NULL OR removed_at='')",
+                    (sub_id,)).fetchall()}
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+def is_excluded(excl, kw, sub) -> bool:
+    """某个 (词, sub) 是否被调用方声明排除 —— 纯函数, 可离线单测。"""
+    if not excl:
+        return False
+    return (str(kw or "").lower(), str(sub or "").lower()) in excl
+
+
 def _pool_raw(posts: list[dict], pid: int, kws: list[str],
               comment_kws: list[str], sub_id: int,
               info: dict, t0: float, subs: list[str] | None = None) -> dict:
@@ -669,6 +702,8 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str],
     # A1: sub 反馈聚合 (交还路径同款 — 见主打分路径)
     per_sub_matched: dict[str, int] = {}
     per_sub_pooled: dict[str, int] = {}
+    _excl = pair_exclude_set(c, sub_id)   # 调用方声明的 (词 x sub) 排除格
+    _n_excl = 0
     kw_type_map = {}
     try:
         kw_type_map = dict(c.execute(
@@ -680,6 +715,11 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str],
             sc = int(p.get("score") or 0)
             _kw = p.get("kw") or ""
             _psub = norm_sub(p.get("sub"))
+            # (词 x sub) 排除格: 在写 scored_posts **之前**跳过 —— 排除可撤销,
+            #   撤销后这些帖应当还能被重新考虑 (写进 scored_posts 就再也回不来了)。
+            if is_excluded(_excl, _kw, _psub):
+                _n_excl += 1
+                continue
             if _psub:
                 per_sub_matched[_psub] = per_sub_matched.get(_psub, 0) + 1
             if _kw:
@@ -760,6 +800,8 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str],
             # P2: 入库前被质量闸丢弃的评论数 (按原因分桶) —— 出参可观测,
             #   便于"修完占比应显著下降"的验收与巡检对账。
             "comments_dropped": _cstats.get("comments_dropped") or {},
+            # 本轮因 (词 x sub) 排除格少捞的条数 —— 可见、可对账
+            "excluded_pairs_skipped": _n_excl,
             "t": round(time.time() - t0, 1)}
 
 
