@@ -19,6 +19,7 @@
 | merge_rules_json 静默降级（已修） | 【实测现状】2026-09-14 修复：submit_text / description 在**列**上，不在 rules_json 里；是黄金样例（fashionreps 应有 min_account_age_days=30）把这个静默降级逮出来的 | _tools/merge_rules_json.py:34-36 |
 | **反向形态：删「代码兜底」会暴露隐式依赖** | 【实测现状】db.py 兜底一删，creem 缺 DSN 立刻炸；P1 把「缺则报错」铺到 cron 脚本上后，**cron 最小 env 与运维机 SSH 直调**的进程立刻失败 —— 它们过去**正是靠兜底活着的**（脚本注释里「cron 最小 env 下也能跑」就是这个意思） | handoff-20260915-rev2-delta.md:321-324 |
 | **对称的另一半：stdout 混入诊断** | 【实测现状】ops_check.py 的单行 JSON 被 db.py 一句 print（stdout）打碎 —— 与「静默降级」是对称的两半：一个悄悄少做事，一个悄悄多输出。**凡 stdout 会被程序当数据消费，就不得混入任何诊断信息** | handoff-20260915-rev2-delta.md:335-338 |
+| **批量解析失败伪装成"判定为否"（2026-09-22）** | 【实测现状】`call_llm` 的 JSON 提取对**对象数组**只返回第一个元素 → 素材评分 `_score_batch` 取 `resp["scores"]` 得空 → 整批候选被写成 `irrelevant + score 0 + 空理由`：**18,143 条假判定 / 24 天**，交付率归零，回灌链把 8 个产品的源词 avg_score 压到 -30。教训：**"认不出来" 必须是独立状态**，不能与"判定为否"共用出口 | docs/material-score-fake-verdict-20260922.md |
 | 【设计意图】正解 | 「不兜底」= **不把口令写进代码**，**不是**「缺变量就报错」；正解是「变量缺失时读**同一份权威真源 .env**（与 systemd EnvironmentFile 同源）」 | handoff-20260915-rev2-delta.md:326-329 |
 
 ### 1.2 覆盖线上真身 / 副本漂移（仓库 ≠ 线上）
@@ -291,6 +292,35 @@
 和一行被推翻的 `irrelevant`，JOIN 恰好取到前者 → 被 `old_verdict=='relevant'` 的条件跳过）。
 补回后才与判分一致（204 翻案 / 9 保留 / 共 213）。**判据写在状态表上，不写在 JOIN 结果上。**
 
+### 3.11 批量接口：「认不出来」≠「判定为否」（2026-09-22）
+
+**规则**（适用于任何"批量 LLM 调用 + 解析结果"的代码，服务端与客户端都算）：
+
+1. **解析形状无法识别时，返回值必须是"没有判定"**（空 / 抛错 / 显式 error 字段），
+   **绝不是**"全部为否"。缺数据要**可见**，不能静默转成否定结论。
+2. 批量任务按 **id 对齐**，不要假设 LLM 返回顺序或条数与入参逐位一致；对不上的条目
+   **丢弃并计数**，不要补默认值。
+3. 消费证据的链路（回灌 / 降权 / 退役）必须**只消费有证据的行**：`irrelevant` 且
+   `score=0` 且 `reason` 为空 = 零证据，标 `consumed` 跳过，不施加任何惩罚。
+
+**实测代价**：2026-08-29 → 09-22 共 **18,143 条** `irrelevant/0/空理由` 的假判定
+（sub 278 4055、286 3714、289 3306、284 2180、283 1446、285 1294、288 1236、287 662 …，
+其中 **sub 400 是真实客户**被污染 3 条）；6 个订阅交付率因此为 0，8 个产品 35~56 个源词
+`avg_score ≤ -6`（F2 退役线），大量钉在 -30 下限 —— 而 agent 读的正是 `avg_score`。
+
+**根因两层**（都要修，缺一层都会复发）：`pipeline/llm.py::call_llm` 的 JSON 提取对
+对象数组只返回首元素（数组分支对含对象的数组不可达）；`case_sources/material/run.py`
+`_score_batch` 认不出形状时按 `resp["scores"] or ...` 取到空列表后**补默认 `irrelevant`**。
+
+**这个坑早就被记录过**：`scripts/mkt_scoring.py` 的注释写明"call_llm 的 JSON 提取只返回
+第一个对象（数组 fallback 被单对象匹配抢先）"并自己绕开了 —— **素材评分那份没绕**。
+→ 约定：**修一个已知解析坑时，要 grep 全仓同款取法**（`resp.get("scores")` 这类），
+别只修眼前这一份。
+
+守卫：`tests/test_llm_json_extract.py` · `tests/test_material_score_parse.py` ·
+`tests/test_feedback_evidence.py`；修复脚本 `scripts/repair_fake_feedback_penalty.py`
+（默认 dry-run，事故行标 `consumed=1` **不删** = 保留审计证据）。
+
 ---
 
 ## 4. 「明确不做」清单（owner 定调，不得再问）
@@ -336,6 +366,7 @@
 | 「ops_check 报告 3 项多余运维脚本」 | 实际 15 项（两处截断藏了总数） | scripts/ops/README.md:132-136 |
 | 「content_type_restricted 是一个 code」 | ⚠️ 已撤销：实测一上线成新垃圾箱 618 条、45% 拿不出具体约束词 | session-handoff-20260915.md:77 |
 | 「三源 gates 合并已生效」 | 补丁从 rules_json 找 submit_text（实际在列上）→ 不报错的静默降级，gates 全空；靠黄金样例 fashionreps 才逮出来 | session-handoff-20260915.md:113-114；_tools/merge_rules_json.py:34-36 |
+| 「营销机队那几站 0% 交付 = 供应或判分环节有问题」 | **作废**: 真因是**消费端适配器伪造判定**（`call_llm` 对象数组截断 + `_score_batch` 补默认 irrelevant, 18,143 条 / 24 天）—— 判分与供应都不是主因。**但池子的真实相关率只有 ~14% (盲判 23/160)**, 那才是要攻的指标; "0%" 与 "14%" 不是同一件事 | docs/material-score-fake-verdict-20260922.md |
 | 「LLM 精提取结果表无版本可追溯」 | ✅ **已修（2026-09-15）**：`sub_rule_llm` 加 `prompt_version` + `run_id` 两列；提取脚本提升为 `scripts/llm_review_sub_rules.py`（原先在 `_tools/` **未入 git**）。**存量 8,490 行留空 = 版本未知**（不做虚假追溯）。 | session-handoff-20260915.md:52,99 |
 
 ---

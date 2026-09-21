@@ -219,7 +219,8 @@ def t_bucket_dynamic():
     k = "__guard_pipeline_%d" % _t.time_ns()
     # 预置档位缓存 → _tier_of 不查库 (离线可跑)
     M._RATE_TIER_CACHE[k] = ("free", _t.time())
-    M._RATE_HIST.pop((k, "pipeline"), None)
+    # 2026-09-21: 桶键加了 channel —— 键是 (api_key, kind, channel), 不是两元组
+    M._RATE_HIST.pop((k, "pipeline", "agent"), None)
     okc, rejected = 0, None
     for i in range(_lim + 1):
         try:
@@ -238,9 +239,9 @@ def t_bucket_dynamic():
        "4b.e 带 retry_after_s (客户端可退避)")
     # 关键口径: 计数单位是**调用**, 与"这次塞了几条"无关 —— 一次 batch(20 条)
     # 与一次 batch(1 条) 在桶里都是 1 个占位。
-    ck(len(M._RATE_HIST[(k, "pipeline")]) == _lim,
+    ck(len(M._RATE_HIST[(k, "pipeline", "agent")]) == _lim,
        "4b.f 窗口内恰好 %d 个占位 (调用数, 不是条目数)" % _lim)
-    M._RATE_HIST.pop((k, "pipeline"), None)
+    M._RATE_HIST.pop((k, "pipeline", "agent"), None)
     M._RATE_TIER_CACHE.pop(k, None)
 
 

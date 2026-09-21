@@ -300,7 +300,7 @@
   {
    "live": "/opt/vibedollar/pipeline/llm.py",
    "repo": "pipeline/llm.py",
-   "md5": "bcfcb143faba8f6a3a9adbff9d689fb7",
+   "md5": "552437e88e08ab48751cd8996b699f53",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -760,6 +760,7 @@
    "scripts/reconcile_orders.py",
    "scripts/release_unjudged_leads.py",
    "scripts/repair_delivered_log_gaps.py",
+   "scripts/repair_fake_feedback_penalty.py",
    "scripts/repair_pg_quote_literals.py",
    "scripts/restart_pool_phase.sh",
    "scripts/retire_low_pool.py",

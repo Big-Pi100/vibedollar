@@ -300,7 +300,8 @@ def _score_batch(posts: list[dict], product_desc: str = "",
     """LLM 评分 (DeepSeek — 复用生产 call_llm): 判 relevant + 0-100 + reason。
 
     读 title+body (完整判断 — 非只看 title); 产品描述作上下文。
-    dry_run=True 时不调用 LLM (只落盘候选 — 调试/预览)。
+    dry_run=True **仍会调 LLM**(给调用方打印预览用), 但**是否提交由调用方决定** ——
+    本函数从不提交, 也不为 dry_run 造默认判定。
     遵守 LLM 铁律: 不硬编码 max_tokens (config.max_tokens 默认);
     输入截断用 config.input_chars (64000) — 不手写切片。
 
@@ -308,8 +309,6 @@ def _score_batch(posts: list[dict], product_desc: str = "",
     """
     if not os.getenv("DEEPSEEK_API_KEY"):
         print("⚠️ 无 DEEPSEEK_API_KEY — 未评分 (不提交判定)")
-        return []
-    if dry_run:
         return []
     from pipeline.llm import call_llm
     from pipeline.config import Config

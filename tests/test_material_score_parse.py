@@ -139,6 +139,13 @@ def t_score_batch():
             ck(len(got) == want, label + " (%d)" % len(got), got)
             if want == 0:
                 ck(got == [], label + " — 必须是空列表不是默认 irrelevant", got)
+        # dry_run **仍调 LLM** (调用方要打印预览), 但从不提交 —— 这是诊断路径,
+        # 不能因为修事故就把它变成"永远空" (会静默丢掉线上排查手段)
+        llm.call_llm = lambda *a, **k: [
+            {"id": 11, "verdict": "relevant", "score": 90, "reason": "x"}]
+        got = mr._score_batch(POSTS3, "p", dry_run=True)
+        ck(len(got) == 1 and got[0]["id"] == 11,
+           "④h dry_run 仍给预览 (1 条)", got)
     finally:
         os.environ.pop("DEEPSEEK_API_KEY", None)
 
