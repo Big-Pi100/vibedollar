@@ -12,7 +12,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/mcp_server.py",
    "repo": "vibedollar_v2/mcp_server.py",
-   "md5": "677d1db3d46919b6c730ccce404d3b77",
+   "md5": "8e880e1026794e5429f1f964090006ae",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -747,6 +747,7 @@
    "scripts/pool_phase_supervisor.sh",
    "scripts/prepush_check.py",
    "scripts/probe_candidate_pool.py",
+   "scripts/project_funnel.py",
    "scripts/push_indexnow.py",
    "scripts/qa_billing_auth.py",
    "scripts/qa_phase1.json",
