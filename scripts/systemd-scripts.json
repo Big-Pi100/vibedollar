@@ -622,6 +622,7 @@
    "scripts/backfill_sub_domain.py",
    "scripts/backfill_sub_list.py",
    "scripts/batch_unsub_invalid.py",
+   "scripts/blind_audit.py",
    "scripts/casebase_launcher.py",
    "scripts/casebase_url_fill.py",
    "scripts/check_ai_crawlable.py",
