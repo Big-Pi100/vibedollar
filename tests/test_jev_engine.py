@@ -42,13 +42,17 @@ spec.loader.exec_module(sb)
 def t_decide():
     print('== ① jev_decide (纯函数) ==')
     a = sb.jev_decide(0.9, 0.1)
-    ck(a['relevant'] is True and a['escalate'] is True, '①a 单问命中 → relevant, 且标记分歧升级', a)
+    # 2026-09-21 判据调整: 升级 = 落在不确定带 [0.3,0.7], **不是**两问分歧
+    #   (实测 1145 条: 分歧判据同升级率下自动带错误翻倍)。分歧仍单独报为 disagree。
+    ck(a['relevant'] is True and a['escalate'] is False and a['disagree'] is True,
+       '①a 单问强命中 → relevant 且**不升级** (0.9 在带外); 分歧记为 disagree 仅供参考', a)
     ck(abs(a['confidence'] - 0.8) < 1e-6, '①b 置信 = 最强证据离 0.5 的距离×2', a)
     b = sb.jev_decide(0.1, 0.1)
     ck(b['relevant'] is False and b['escalate'] is False, '①c 两问都否 → irrelevant 且不升级', b)
     ck(abs(b['confidence'] - 0.8) < 1e-6, '①d 否判的置信同样按距离折算', b)
     c = sb.jev_decide(0.55, 0.52)
-    ck(c['relevant'] is True and c['escalate'] is False, '①e 两问都过 → relevant, 不分歧', c)
+    ck(c['relevant'] is True and c['escalate'] is True,
+       '①e 两问都过但都在 0.55 附近 → **仍然升级** (抛硬币就该交人; 升级看带不看分歧)', c)
     ck(c['confidence'] < 0.2, '①f 都贴近边界 → 置信低 (应交给 agent)', c)
     d = sb.jev_decide(0.0, 1.0)
     ck(d['confidence'] == 1.0 and d['score'] == 100, '①g 极值不越界', d)
@@ -95,7 +99,10 @@ def t_replay_e2e():
     out = json.loads(buf.getvalue().strip().split('\n')[-1])
     ck(out['engine'] == 'jev/replay', '②a 回执标明引擎=jev/replay (可审计)', out.get('engine'))
     ck(out['judged'] == 3 and out['failed'] == 0, '②b 三条全判出 (回放无网络)', out)
-    ck(sorted(out['escalate_ids']) == [101, 102], '②c 分歧的两条进升级带', out.get('escalate_ids'))
+    # 101(0.9/0.1) 与 102(0.1/0.8) 都是"一问强命中" → 置信高, 自动过;
+    # 103(0.2/0.3) 两问都低且 max=0.3 落在带上 → 这才是要交人看的那条。
+    ck(sorted(out['escalate_ids']) == [103], '②c 只有落在不确定带的那条升级 (不是分歧的那两条)',
+       out.get('escalate_ids'))
     ck(out['relevant'] == 2, '②d OR 规则: 101/102 relevant, 103 不是', out.get('relevant'))
     by = {p['id']: p for p in FakeMCP.submitted}
     ck(by[101]['verdict'] == 'relevant' and by[103]['verdict'] == 'irrelevant',
