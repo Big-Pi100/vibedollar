@@ -199,7 +199,8 @@ def pair_stats(pair_rows, kw_rows, sub_rows, *, limit: int = 10,
 
     每格返回: kw / sub / pooled / delivered / rejected / judged / delivered_rate / unclaimed
       + kw_rate_elsewhere / sub_rate_other_kw  (扣掉本格后的"别处"交付率 —— 定位问题在哪)
-      + hint: 配对问题(词与 sub 各自在别处都好) / 词面问题 / sub 问题 / None
+      + hint: 配对问题(词与 sub 各自在别处都好) / 词面问题 / sub 问题 / **词与 sub 都差** /
+        None(样本不足或格不差) —— 判据全在这行自带的数据里(含 *_judged 对照样本量), 可复算
     排序: 交付率升序 (最差的在前), 只收 judged >= min_judged 的格。
     """
     kw_i = {str(x.get("name") or "").lower(): x for x in (kw_rows or [])}
@@ -226,8 +227,13 @@ def pair_stats(pair_rows, kw_rows, sub_rows, *, limit: int = 10,
             _sbenough = (_sbe[0] + _sbe[1]) >= PAIR_MIN_ELSEWHERE
             kwok = _kwenough and kw_else >= PAIR_GOOD_RATE
             subok = _sbenough and sub_else >= PAIR_GOOD_RATE
+            # 2026-09-21 实测补: **两个都差**必须单独说 —— 否则会归到"词面问题", 让人以为
+            #   停词就能解决, 而那个 sub 自己也在低产 (实测 closed testing x Entrepreneur:
+            #   词的别处率 0.2, sub 的别处率 0.207 且该 sub 就在 low_yield.subs 里)。
             if kwok and subok:
                 hint = "配对问题"
+            elif _kwenough and not kwok and _sbenough and not subok:
+                hint = "词与 sub 都差"
             elif _kwenough and not kwok:
                 hint = "词面问题"
             elif _sbenough and not subok:

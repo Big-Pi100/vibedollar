@@ -490,6 +490,18 @@ def t_pair_stats():
     ck(fat and fat[0]["hint"] == "词面问题",
        "网格k 对照样本够了才给归因", fat)
     ck(sp.PAIR_MIN_ELSEWHERE == 5, "网格l 对照样本门槛是常量 (5)", sp.PAIR_MIN_ELSEWHERE)
+    # 2026-09-21 实测: **两个都差**必须单独说 —— 归到"词面问题"会让人以为停词就够,
+    #   而那个 sub 自己也在低产 (closed testing x Entrepreneur: 词 0.2 / sub 0.207, sub 自身在 low_yield)。
+    both = sp.pair_stats([("closed testing", "Entrepreneur", 5, 0, 5, 0)],
+                         [{"name": "closed testing", "delivered": 1, "rejected": 29}],
+                         [{"name": "Entrepreneur", "delivered": 2, "rejected": 20}], limit=5)
+    ck(both and both[0]["hint"] == "词与 sub 都差",
+       "网格m 词与 sub 各自在别处都差 -> 单独归类 (停词救不了)", both)
+    only_kw = sp.pair_stats([("closed testing", "Entrepreneur", 5, 0, 5, 0)],
+                            [{"name": "closed testing", "delivered": 1, "rejected": 29}],
+                            [{"name": "Entrepreneur", "delivered": 20, "rejected": 5}], limit=5)
+    ck(only_kw and only_kw[0]["hint"] == "词面问题",
+       "网格n 只有词差 (sub 在别处还行) -> 词面问题", only_kw)
 
 
 def main():
