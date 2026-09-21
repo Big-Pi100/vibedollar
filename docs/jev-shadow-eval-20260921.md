@@ -13,6 +13,17 @@
 | 评测器 | ✅ `scripts/jev_eval.py` (只读 PG, 不写库) |
 | ⚠️ 官方安装器 | `npx skills add …` **在本机跑不了**: `skills@1.7.0` 要求 node ≥ 22.20, 本机 v18.20.1 → 手工 vendor |
 
+skill 复原 (本仓库 `.claude/` 在 `.gitignore` 里, 所以不入库 —— 与 `.claude/skills/gitnexus-*` 同策):
+```bash
+mkdir -p .claude/skills/typesafe-ai
+curl -sL https://raw.githubusercontent.com/typesafe-ai/skills/main/skills/typesafe-ai/SKILL.md \
+  -o .claude/skills/typesafe-ai/SKILL.md
+curl -sL https://raw.githubusercontent.com/typesafe-ai/skills/main/LICENSE \
+  -o .claude/skills/typesafe-ai/LICENSE
+# node ≥ 22.20 的机器也可以走官方: npx skills add typesafe-ai/skills --skill typesafe-ai
+```
+⚠️ 该 skill 要求**先读活文档**: <https://docs.typesafe.ai/llms.txt> (Mintlify 页面加 `.md` 后缀取 Markdown)。
+
 接口形状 (实测确认): `POST https://api.typesafe.ai/v1/systemone`; `{state, model:'jev-latest', questions:{id:{type,instructions,criteria}}}`;
 `Noul→{noul:0.98}`、`Score→{score:3.99, confidence, probabilities, legend}`、`Choice→{choice, confidence, probabilities}`;
 **`Score.criteria` 必须是数组** (2–10 级, level = 下标)。
