@@ -192,7 +192,11 @@ vibe_get_delivered(lead_id)                     # 取相关线索完整正文 �
 - **写桶与管道桶 2026-09-2x 起「一律 ×3」**（写 free 5→**15** / starter 10→**30** / pro 20→**60**；
   管道 free 10→**30** / starter 20→**60** / pro 40→**120**）；**read 桶未动**（120/240/480）。
   上表与代码常量由 `tests/test_doc_contract_guards.py` **逐档逐桶**断言 —— 只改一边必红（本表曾漏改一次，就是这个守卫要防的）。
-- **成功响应也带本桶用量**（2026-09-2x owner 拍板）：顶层 `rate` = `{bucket, tier, limit, used, remaining, window_s}`
+- **桶按调用方分离 `agent` / `web`**（2026-09-21，owner：「agent 端的桶不被 app 端占用」）：桶键 = `(api_key, kind, channel)`。
+  app 是浏览器跨源调用（带 `Origin`/`Referer`）→ 算 `web`；MCP 客户端不带 → 算 `agent`。**各自独立计数**：
+  `pipeline`/`write` 与 agent 同值，`read` 更宽（free **480** / starter **960** / pro **1920**）—— app 一屏就可能上百次读。
+  回执 `rate` 带 `channel`；⚠️ `Origin` 可伪造，这是「谁在用」的判定不是安全边界。守卫 = `tests/test_rate_channel_split.py`。
+- **成功响应也带本桶用量**（2026-09-2x owner 拍板）：顶层 `rate` = `{bucket, channel, tier, limit, used, remaining, window_s}`
   （`used` **含本次**；三桶独立，`remaining` 只对**本桶**成立）。错误体（`rate_limited`）字段一个都没动；
   动态守卫 = `tests/test_rate_usage_success.py`。
 

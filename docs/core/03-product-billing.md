@@ -501,6 +501,24 @@ PYTHONIOENCODING=utf-8 venv/bin/python -m scripts.release_unjudged_leads --hours
   `tests/test_rate_limit_caller_semantics_guards.py`（动态滑窗）**两处**守卫断言 —— 只改一边会红。
 
 - 档位取自 `api_keys.tier`，**60s 缓存**（`_RATE_TIER_CACHE`）→ 升级后最多 1 分钟生效；查不到/异常一律按 `free`。
+
+**桶再按调用方分离：`agent` 与 `web`（2026-09-21，owner：「agent 端的桶不被 app 端占用，保证 agent 流畅运行」）**
+
+桶键 = `(api_key, kind, channel)`；channel ∈ `agent`（MCP 客户端）/ `web`（app 工作台）。
+上表是 **agent** 的值；**web 侧独立计数**，`pipeline`/`write` 与 agent 同值（计费与写入语义不变），
+只有 `read` 更宽 —— 因为 app 一屏就可能几十上百次读（相关线索面板**渲染多少行就取多少条建议**，
+实测 sub 355 一屏 100 行 = 100 次 read；starter 读桶 240/分钟会被一次吃 42%）。
+
+| channel | read (free / starter / pro) | pipeline | write |
+|---|---|---|---|
+| `agent` | 120 / 240 / 480 | 同上表 | 同上表 |
+| `web` | **480 / 960 / 1920** | 同 agent | 同 agent |
+
+身份怎么认：app 是**浏览器跨源**调 `mcp.vibedollar.net`（页面在 `vibedollar.net`）→ 必带 `Origin`/`Referer`；
+MCP 客户端不带。另有历史信号 `source='web'`（只对 `vibe_leads` 生效，见 `_caller_is_web` 注释）。
+⚠️ `Origin` **可伪造** —— 这不是安全边界，只是「谁在用」的尽力判定；伪造收益仅是给自己的同一个 key
+多拿一份独立 web 读桶。回执 `rate` 里带 `channel`，调用方看的是**自己那一份**。
+真源 = `_RATE_BUCKETS_WEB` / `_caller_channel`；守卫 = `tests/test_rate_channel_split.py`。
 - 额度是**账号级**（按 api_key），不是订阅级、也不是 IP 级（无鉴权接口才按 email/IP，见 §11.6）。
 - 三个桶**各自独立计数**：write 撞限流不影响 read / pipeline（错误体里的 `hint` 就是这么提示的）。
 

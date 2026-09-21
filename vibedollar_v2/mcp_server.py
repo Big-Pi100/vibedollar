@@ -178,6 +178,47 @@ def _rate_limited_result(rl: RateLimited, *, is_web: bool = False) -> Any:
 _WEB_CALLER_TOOLS = frozenset({"vibe_leads"})
 
 
+# ── 2026-09-21 (owner: 「agent 端的桶不被 app 端占用, 保证 agent 流畅运行」) ──
+# 限流桶按 (api_key, kind, **channel**) 分离: app 工作台 与 agent 各用各的计数 ——
+#   app 无论怎么刷都不再吃掉 agent 的余量。
+# 为什么需要: app 是**浏览器跨源**调 mcp.vibedollar.net (页面在 vibedollar.net),
+#   必然带 Origin/Referer; 而 MCP 客户端(agent/SDK)不带。此前只有 vibe_leads 认
+#   参数 source='web', 其余 23 个工具全被算成 agent —— 实测 app 打开一次相关线索
+#   面板 = 100 次 read, 直接把 starter 读桶 240/分钟吃掉 42%。
+# 边界(说清楚): Origin **可以伪造** —— 这不是安全边界, 只是"谁在用"的尽力判定。
+#   伪造的收益 = 给自己的**同一个 key** 多拿一份独立的 web 桶 (纯读更宽), 不改变
+#   计费/写入语义 (web 的 pipeline/write 与 agent 同值)。
+_WEB_ORIGIN_HOSTS = frozenset({"vibedollar.net", "www.vibedollar.net"})
+
+
+def _hdrs_lower(headers) -> dict:
+    """请求头 → 全小写键的普通 dict (HTTP 头大小写不敏感, 别依赖原样大小写)。"""
+    try:
+        return {str(k).lower(): str(v) for k, v in dict(headers or {}).items()}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _origin_host(headers) -> str:
+    """Origin 优先, 回落 Referer → 主机名 (小写, 无端口)。取不到返回空串。"""
+    h = _hdrs_lower(headers)
+    raw = h.get("origin") or h.get("referer") or h.get("referrer") or ""
+    if not raw or raw == "null":
+        return ""
+    m = re.match(r"^[a-zA-Z][a-zA-Z0-9+.\-]*://([^/:]+)", raw)
+    return (m.group(1).lower() if m else "")
+
+
+def _caller_channel(name: str = "", arguments=None, headers=None) -> str:
+    """'web' (app 工作台) | 'agent' (MCP 客户端)。两种信号取或:
+      ① 参数 source='web' (历史, 仅 vibe_leads —— 见 _caller_is_web 的注释);
+      ② Origin/Referer 主机是本站 (覆盖 app 的全部工具调用)。
+    """
+    if _caller_is_web(name, arguments):
+        return "web"
+    return "web" if _origin_host(headers) in _WEB_ORIGIN_HOSTS else "agent"
+
+
 def _caller_is_web(name: str, arguments) -> bool:
     """这次 MCP 调用是不是 app 工作台发的 (source='web')。"""
     if name not in _WEB_CALLER_TOOLS:
@@ -893,7 +934,7 @@ _RATE_LIMIT = {"free": 15, "starter": 30, "pro": 60}            # write 桶 (默
 _RATE_LIMIT_PIPELINE = {"free": 30, "starter": 60, "pro": 120}  # 计费管道
 _RATE_LIMIT_READ = {"free": 120, "starter": 240, "pro": 480}    # 纯读
 _RATE_WINDOW = 60  # 秒
-_RATE_HIST = {}  # {(api_key, kind): deque[ts]}
+_RATE_HIST = {}  # {(api_key, kind, channel): deque[ts]}  # channel: agent|web (2026-09-21)
 # 2026-09-2x: **成功响应也带本桶用量** (owner 拍板) —— 用"共享可变对象"把
 # _rate_limit() 里算出的 used/limit 交给 _VibedollarMCP.call_tool, 后者挂在响应
 # 的 rate 键上。为什么是 set-before-call + 原地 update 而不是"回来再读 ContextVar":
@@ -907,6 +948,15 @@ _RATE_BUCKETS = {
     "read": _RATE_LIMIT_READ,
     "pipeline": _RATE_LIMIT_PIPELINE,
     "write": _RATE_LIMIT,
+}
+# 2026-09-21 (owner: agent 的桶不被 app 占用): app 工作台**独立的三个桶** ——
+#   纯读给它更宽 (一次面板就可能 100 次读, 见 _caller_channel 注释);
+#   pipeline/write **与 agent 同值** (计费与写入语义不变, 只是独立计数)。
+_RATE_LIMIT_WEB_READ = {"free": 480, "starter": 960, "pro": 1920}
+_RATE_BUCKETS_WEB = {
+    "read": _RATE_LIMIT_WEB_READ,
+    "pipeline": dict(_RATE_LIMIT_PIPELINE),
+    "write": dict(_RATE_LIMIT),
 }
 
 
@@ -979,10 +1029,12 @@ def _tier_of(key: str) -> str:
     return tier
 
 
-def _rate_limit(key: str, kind: str = "write") -> None:
+def _rate_limit(key: str, kind: str = "write", channel: str = "agent") -> None:
     """滑动窗口限流 (分桶): 超限 raise **RateLimited** (限流故障静默不阻塞)。
 
     kind: read (纯 SQL) / pipeline (计费管道) / write (默认) — 各自独立计数。
+    channel: 'agent' (MCP 客户端) / 'web' (app 工作台) —— **各自独立计数** (2026-09-21),
+      所以 app 怎么刷都不会占掉 agent 的余量; web 读桶更宽, pipeline/write 同值。
 
     2026-09-19 (G1①): 超限从 `ValueError(人话)` 改成 `RateLimited(结构化 body)`。
     body 至少含 retry_after_s (还要等几秒 —— 客户端可直接 sleep 后重试) 与
@@ -993,7 +1045,8 @@ def _rate_limit(key: str, kind: str = "write") -> None:
         import time as _t
         from collections import deque
         now = _t.time()
-        bkey = (key, kind)
+        chan = "web" if str(channel) == "web" else "agent"
+        bkey = (key, kind, chan)
         h = _RATE_HIST.get(bkey)
         if h is None:
             h = deque()
@@ -1001,7 +1054,8 @@ def _rate_limit(key: str, kind: str = "write") -> None:
         while h and now - h[0] > _RATE_WINDOW:
             h.popleft()
         tier = _tier_of(key)
-        bucket = _RATE_BUCKETS.get(kind, _RATE_LIMIT)
+        bucket = (_RATE_BUCKETS_WEB if chan == "web" else _RATE_BUCKETS).get(kind)
+        bucket = bucket or _RATE_LIMIT
         limit = bucket.get(tier, bucket.get("free", 5))
         if len(h) >= limit:
             # 窗口内最早那次调用过期时, 就腾出一个名额 —— 这就是 retry_after 的来源。
@@ -1014,6 +1068,7 @@ def _rate_limit(key: str, kind: str = "write") -> None:
                 "error": (f"rate limit exceeded ({limit} req/{_RATE_WINDOW}s "
                           f"for {tier} tier, {kind} bucket)"),
                 "bucket": kind,
+                "channel": chan,
                 "tier": tier,
                 "limit": limit,
                 "window_s": _RATE_WINDOW,
@@ -1028,8 +1083,9 @@ def _rate_limit(key: str, kind: str = "write") -> None:
         # 原地 update 那个 set-before-call 的共享 dict (见 _RATE_SINK 的长注释)。
         _sink = _RATE_SINK.get()
         if _sink is not None:
-            _sink.update({"bucket": kind, "tier": tier, "limit": limit,
-                          "used": len(h), "remaining": max(0, limit - len(h)),
+            _sink.update({"bucket": kind, "channel": chan, "tier": tier,
+                          "limit": limit, "used": len(h),
+                          "remaining": max(0, limit - len(h)),
                           "window_s": _RATE_WINDOW})
     except RateLimited:
         raise
@@ -1042,7 +1098,7 @@ def _require_auth(headers: Mapping[str, str]) -> str:
     key = _extract_key(headers)
     if not key:
         raise ValueError("missing API key (Authorization: Bearer <key>)")
-    _rate_limit(key, "write")
+    _rate_limit(key, "write", _caller_channel(headers=headers))
     return key
 
 
@@ -1052,7 +1108,7 @@ def _require_auth_read(headers: Mapping[str, str]) -> str:
     key = _extract_key(headers)
     if not key:
         raise ValueError("missing API key (Authorization: Bearer <key>)")
-    _rate_limit(key, "read")
+    _rate_limit(key, "read", _caller_channel(headers=headers))
     return key
 
 
@@ -1062,7 +1118,7 @@ def _require_auth_pipeline(headers: Mapping[str, str]) -> str:
     key = _extract_key(headers)
     if not key:
         raise ValueError("missing API key (Authorization: Bearer <key>)")
-    _rate_limit(key, "pipeline")
+    _rate_limit(key, "pipeline", _caller_channel(headers=headers))
     return key
 
 

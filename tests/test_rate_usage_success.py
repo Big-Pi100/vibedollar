@@ -150,7 +150,7 @@ def t_dynamic():
         ck((r2.structured_content.get("rate") or {}).get("used") == 2,
            "②f 第二次 used=2 (**含本次**)", r2.structured_content.get("rate"))
         # 把窗口填满 → 下一次必被拒
-        dq = M._RATE_HIST[(key, "pipeline")]
+        dq = M._RATE_HIST[(key, "pipeline", "agent")]  # 2026-09-21: 桶键加了 channel
         now = time.time()
         while len(dq) < lim:
             dq.append(now)

@@ -166,7 +166,7 @@ def t_write_x3():
         ck(True, "②原故障场景: free 逐词 6 次全过")
         for i in range(6, 15):
             M._rate_limit(k, "write")
-        used_ok = len(M._RATE_HIST[(k, "write")])
+        used_ok = len(M._RATE_HIST[(k, "write", "agent")])
         ck(used_ok == 15, "②free write 连发 15 次全过", str(used_ok))
         try:
             M._rate_limit(k, "write")
@@ -181,7 +181,7 @@ def t_write_x3():
         # 逆测: 三桶独立 —— write 撞了 read/pipeline 不受影响
         M._rate_limit(k, "read")
         M._rate_limit(k, "pipeline")
-        ck((k, "read") in M._RATE_HIST and (k, "pipeline") in M._RATE_HIST,
+        ck((k, "read", "agent") in M._RATE_HIST and (k, "pipeline", "agent") in M._RATE_HIST,
            "②逆测: write 撞限不影响 read/pipeline (独立计数)")
         # starter / pro
         M._RATE_HIST.clear()
@@ -236,7 +236,7 @@ def t_pipeline_x3():
         ck(True, "②旧故障场景: free 档 21 次 pipeline 调用全过")
         for i in range(21, 30):
             M._rate_limit(k, "pipeline")
-        ck(len(M._RATE_HIST[(k, "pipeline")]) == 30, "②free pipeline 连发 30 次全过")
+        ck(len(M._RATE_HIST[(k, "pipeline", "agent")]) == 30, "②free pipeline 连发 30 次全过")
         try:
             M._rate_limit(k, "pipeline")
             ck(False, "②第 31 次应被拒")
@@ -248,7 +248,7 @@ def t_pipeline_x3():
         # 逆测: 三桶独立 —— pipeline 撞了 write/read 不受影响
         M._rate_limit(k, "write")
         M._rate_limit(k, "read")
-        ck((k, "write") in M._RATE_HIST and (k, "read") in M._RATE_HIST,
+        ck((k, "write", "agent") in M._RATE_HIST and (k, "read", "agent") in M._RATE_HIST,
            "②逆测: pipeline 撞限不影响 write/read (独立计数)")
         # starter / pro
         M._RATE_HIST.clear()

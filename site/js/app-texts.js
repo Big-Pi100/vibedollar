@@ -21,7 +21,7 @@ window.VibeLangTexts = {
   'rate.bucket.pipeline': { zh: "计费管道", en: "pipeline" },
   'rate.bucket.write': { zh: "写入", en: "write" },
   'rate.bucket.read': { zh: "读取", en: "read" },
-  'rate.tip': { zh: "每分钟滑动窗口的剩余调用次数（服务端实时值；三桶独立计数）", en: "Calls left in the per-minute sliding window (live server value; three independent buckets)" },
+  'rate.tip': { zh: "每分钟滑动窗口的剩余调用次数（服务端实时值；三桶独立计数，且网页端与 agent 各自独立 —— 你在这里浏览不会占用 agent 的额度）", en: "Calls left in the per-minute sliding window (live server value; three independent buckets, and web and agent are counted separately — browsing here does not consume your agent's budget)" },
   'rate.tipNone': { zh: "还没观测到 —— 任意一次成功调用后出现", en: "Not observed yet — appears after any successful call" },
   'rate.warnToast': { zh: "{bucket}额度快用完了：本窗口还剩 {remaining}/{limit} 次（服务端实时值）", en: "{bucket} budget almost used: {remaining}/{limit} left in this window (live server value)" },
   'rate.blocked': { zh: "已达{bucket}调用上限 —— {s} 秒后自动重试一次（已领取/已评分的结果不受影响）", en: "{bucket} call limit reached — retrying automatically in {s}s (nothing already claimed or scored is affected)" },
