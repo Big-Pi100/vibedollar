@@ -346,6 +346,24 @@ def t_supply_gate():
     ck(p2["next"]["do"] == "vibe_leads", "⑥j 门关着照旧内循环领取", p2["next"]["do"])
     ck(sp.supply_check()["gate"] is False and sp.supply_check()["why"],
        "⑥k 无证据时也回一句话 (不说空话)")
+    # 2026-09-21 实盘: **「噪声率高」≠「该停」** —— sub 355 上 `beta users` 已交付 44 条
+    #   (全表最多之一) 却被闸门列为"噪声词、建议删"; 根因是 _noise_rows 早期漏了
+    #   `delivered == 0` 条件 (设计文档 frontend-agent-refactor-design-20260907.md:356
+    #   写的就是「0 delivered + >=2 rejected」)。证据照给, 建议要分开。
+    g4 = sp.supply_check(noise_kw=[{"kw": "beta users", "pooled": 458, "delivered": 44,
+                                    "rejected": 410}])
+    ck(g4["gate"] is True and g4["noise_kw"][0]["zero_delivered"] is False,
+       "⑥p 有交付的高噪声词仍作为**证据**列出, 但标记 zero_delivered=False")
+    ck("不建议停" in g4["why"] and "beta users" in g4["why"],
+       "⑥p2 why 明说**不建议停** (对齐 skill 决策表: delivered>0 不自停)")
+    g5 = sp.supply_check(noise_kw=[{"kw": "revenue0", "pooled": 67, "delivered": 0,
+                                    "rejected": 29}])
+    ck(g5["noise_kw"][0]["zero_delivered"] is True and "零交付噪声词" in g5["why"],
+       "⑥q 零交付的噪声词才构成退役建议")
+    ck(g["noise_kw"][0]["zero_delivered"] is False and "不建议停" in g["why"],
+       "⑥r ⑥a 那组 (delivered=2) 按同一规则只能是观察, 不是退役建议")
+    ck(sp.supply_check()["rule"].get("removal_requires_zero_delivered") is True,
+       "⑥s rule 里写明这条判据 (防再被漏掉)")
     # 2026-09-2x (pass2): advisory 必须在 next 顶层 (原来落进 args); alternatives 不许在
     #   sent=0 时推 vibe_mark_leads; 该给候选 id 的地方不能给交付行 id
     gg = g

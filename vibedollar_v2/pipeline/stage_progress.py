@@ -82,7 +82,14 @@ TO_MARK_IDS_LIMIT = 20     # to_mark.delivered_ids 每次最多给多少个 (多
 
 
 def _noise_rows(rows, key_field: str = "kw") -> list:
-    """从计数行里挑出"判过 >=10 条且噪声率 >=90%"的项 (按入池量降序, 最多 5 条)。"""
+    """从计数行里挑出"判过 >=10 条且噪声率 >=90%"的项 (按入池量降序, 最多 5 条)。
+
+    2026-09-21 实盘补丁: 每行加 `zero_delivered` —— **"噪声率高" ≠ "该停"**。
+    设计文档一直是「**0 delivered + ≥2 rejected**」(frontend-agent-refactor-design-20260907.md:356),
+    skill 决策表也写着「delivered>0 的词不停, flagging weak 只表示 watch」
+    (publish/vibedollar-skill/scripts/kw_opt.md), 但这里早期只实现了"噪声率>=90%",
+    把 `delivered` 丢掉了 —— 于是 sub 355 上 **`beta users`(已交付 44 条, 全表最多之一)
+    被判成"噪声词、建议删"**。证据列表照旧全给 (它确实是证据), 但**只有零交付的项才构成退役建议**。"""
     out = []
     for r in (rows or []):
         d, rj = _i(r.get("delivered")), _i(r.get("rejected"))
@@ -94,6 +101,7 @@ def _noise_rows(rows, key_field: str = "kw") -> list:
             continue
         out.append({key_field: r.get(key_field), "pooled": _i(r.get("pooled")),
                     "delivered": d, "rejected": rj, "noise_rate": round(rate, 3),
+                    "zero_delivered": d == 0,
                     "unclaimed": _i(r.get("unclaimed"))})
     out.sort(key=lambda x: (-x["pooled"], str(x.get(key_field))))
     return out[:5]
@@ -108,18 +116,33 @@ def supply_check(*, noise_kw=None, noise_subs=None, batch_n: int = 0,
     rate = None if batch_irrelevant_rate is None else round(float(batch_irrelevant_rate), 3)
     batch_hit = bool(n >= BATCH_MIN_N and rate is not None and rate >= BATCH_RATE)
     gate = bool(kws or subs or batch_hit)
+    # 2026-09-21: 退役建议只给**零交付**的项; 有交付的只标注观察 (与 skill 决策表一致)。
+    zero_kw = [x for x in kws if x["zero_delivered"]]
+    watch_kw = [x for x in kws if not x["zero_delivered"]]
+    zero_sb = [x for x in subs if x["zero_delivered"]]
+    watch_sb = [x for x in subs if not x["zero_delivered"]]
     bits = []
-    if kws:
-        bits.append("噪声词 " + ", ".join("%s(%d/%d 无关)" % (x["kw"], x["rejected"],
-                                          x["rejected"] + x["delivered"]) for x in kws[:3]))
-    if subs:
-        bits.append("噪声 sub " + ", ".join("%s(%d/%d)" % (x["sub"], x["rejected"],
-                                            x["rejected"] + x["delivered"]) for x in subs[:3]))
+    if zero_kw:
+        bits.append("零交付噪声词 " + ", ".join("%s(%d/%d 无关)" % (x["kw"], x["rejected"],
+                                          x["rejected"] + x["delivered"]) for x in zero_kw[:3]))
+    if zero_sb:
+        bits.append("零交付噪声 sub " + ", ".join("%s(%d/%d)" % (x["sub"], x["rejected"],
+                                        x["rejected"] + x["delivered"]) for x in zero_sb[:3]))
+    if watch_kw:
+        bits.append("低产但**有交付**的词 " + ", ".join(
+            "%s(%d/%d 无关, 已交付 %d, **不建议停**)" % (x["kw"], x["rejected"],
+            x["rejected"] + x["delivered"], x["delivered"]) for x in watch_kw[:3]))
+    if watch_sb:
+        bits.append("低产但**有交付**的 sub " + ", ".join(
+            "%s(%d/%d, 已交付 %d, **不建议移**)" % (x["sub"], x["rejected"],
+            x["rejected"] + x["delivered"], x["delivered"]) for x in watch_sb[:3]))
     if batch_hit:
         bits.append("本批 %d 条里 %.0f%% 判无关" % (n, (rate or 0) * 100))
     why = ("；".join(bits) + " —— **这是你的活** (服务端只给数据与入口, 不是等人的批准): "
+           "停词/移 sub **只针对零交付的项** —— "
            "vibe_keyword_remove(subscription_id, kw, force=true, note=理由) / "
            "vibe_sub_list_update(subscription_id, subs=[…], mode=\"remove\"); "
+           "**有交付的项按 skill 决策表保留** (delivered>0 不自停, flagging weak 只等于观察): "
            "想留词但不要旧库存 → vibe_pool_purge(subscription_id, kw=…) (先 dry_run); "
            "做完 vibe_opt_log(outcome=..., reason=...) 记一笔, 再领下一批。"
            "**别问、也别继续把噪声领出来**"
@@ -135,6 +158,7 @@ def supply_check(*, noise_kw=None, noise_subs=None, batch_n: int = 0,
             "batch": {"n": n, "irrelevant_rate": rate},
             "unclaimed_noise": _i(unclaimed_noise),
             "rule": {"min_judged": NOISE_MIN_JUDGED, "noise_rate": NOISE_RATE,
+                     "removal_requires_zero_delivered": True,
                      "batch_min_n": BATCH_MIN_N, "batch_rate": BATCH_RATE}}
 
 def _evidence(sent_n, alive_n, removed_n, replied_n, replied_ids, reply_rate,
