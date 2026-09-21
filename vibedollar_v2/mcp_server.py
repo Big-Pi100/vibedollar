@@ -2169,13 +2169,16 @@ def _supply_stats(conn, key: str, sub_ids=None, *, limit: int = 10) -> dict:
         清单、何时加入、最近一次清单变更 (sub_change_log 流水);
       · low_yield 只是**同一份数据的另一种排法** (判过 >=5 且交付率 <20%), 不是门。
     """
+    from vibedollar_v2.pipeline import stage_progress as _sp  # 2026-09-21: 本函数用 pair_stats,
+    #   _sp 原来只在别的函数里局部 import —— 漏了这里会 NameError, 而下面的 except 会**静默**
+    #   把整个 stats 块吞成空 dict: 实测 peek 回执 stats keys=[] 而没有任何报错。
     try:
         ids = [int(s) for s in (sub_ids or []) if s]
         if not ids:
             ids = [r[0] for r in conn.execute(
                 "SELECT id FROM product_subs WHERE api_key=?", (key,)).fetchall() if r[0]]
         if not ids:
-            return {}
+            return {"note": "本账号还没有订阅 —— 不是「没有数据」"}
         ph = ",".join("?" * len(ids))
         _sel = ("SELECT %s AS k, COUNT(*), "
                 "SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END), "
@@ -2200,6 +2203,18 @@ def _supply_stats(conn, key: str, sub_ids=None, *, limit: int = 10) -> dict:
             return out
         subs = _collect("subreddit")
         kws = _collect("kw")
+        # 2026-09-21: (词 x sub) 网格 —— 词表和清单各自都是"平"的, 谁也表达不了
+        #   "W 在 A 里是好词、在 B 里是垃圾"。实测同一个词能在一个 sub 95%、另一个 0%
+        #   (closed testing 95% / b2bmarketing 13%), 低精度因此被误读成"sub 不行"。
+        #   这里只做**确定性聚合 + 摆证据** (见 _sp.pair_stats), 服务端不设门、不自动排除。
+        _pair_rows = conn.execute(
+            "SELECT kw, subreddit, COUNT(*), "
+            "SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END), "
+            "SUM(CASE WHEN status='rejected' THEN 1 ELSE 0 END), "
+            "SUM(CASE WHEN status='new' THEN 1 ELSE 0 END) "
+            "FROM lead_pool WHERE api_key=? AND sub_id IN (" + ph + ") "
+            "AND " + NONDELIVERABLE_FILTER + " GROUP BY 1, 2",
+            tuple([key] + ids)).fetchall()
         _in_list = {str(r[0] or "").lower(): (r[1], r[2]) for r in conn.execute(
             "SELECT sub, added_at, source FROM product_sub_list WHERE sub_id IN (" + ph + ")",
             tuple(ids)).fetchall()}
@@ -2225,14 +2240,32 @@ def _supply_stats(conn, key: str, sub_ids=None, *, limit: int = 10) -> dict:
                     if x["judged"] >= 5 and (x["delivered_rate"] or 0) < 0.2]
         low_kw = [x["name"] for x in kws
                   if x["judged"] >= 5 and (x["delivered_rate"] or 0) < 0.2]
-        return {"subs": subs[:limit], "kw": kws[:limit], "sub_history": hist,
+        pairs = _sp.pair_stats(_pair_rows, kws, subs, limit=limit)
+        # 2026-09-21: 标记该格所在的 sub 是否**还在清单里** —— 不在清单的格子只是历史账
+        #   (sub 已移出, 不会被再捞), 别让它混在可行动的格子里误导判断。
+        for _p in pairs:
+            _p["in_list"] = str(_p.get("sub") or "").lower() in _in_list
+        low_pairs = ["%s × %s" % (p["kw"], p["sub"]) for p in pairs
+                     if (p["delivered_rate"] or 0) < 0.2]
+        return {"subs": subs[:limit], "kw": kws[:limit], "pairs": pairs, "sub_history": hist,
                 "low_yield": {"subs": low_subs[:limit], "kw": low_kw[:limit],
+                              "pairs": low_pairs[:limit],
                               "rule": "判过 >=5 且交付率 <20% —— 同一份数据的另一种排法, "
                                       "收不收由你决定 (服务端不设门)"},
                 "note": ("交付率 = delivered / (delivered+rejected) —— 只统计你判过的; "
-                         "sub_history 是 add/remove/replace 流水 (谁/何时/为什么)")}
-    except Exception:  # noqa: BLE001 — 统计失败绝不影响主流程
-        return {}
+                         "sub_history 是 add/remove/replace 流水 (谁/何时/为什么); "
+                         "**pairs = (词 x sub) 网格**: 同一个词能在一个 sub 95%、在另一个 sub 0%, "
+                         "所以低精度要先看是哪一层的问题 —— 每格带 kw_rate_elsewhere / "
+                         "sub_rate_other_kw (扣掉本格后的「别处」交付率) 与 hint "
+                         "(配对问题 = 词与 sub 各自在别处都不错, 只有这个组合差; 词面问题; sub 问题)。"
+                         "hint 是**确定性分类, 只是提示**: 服务端不据此停词/移 sub/排除任何格 —— "
+                         "要排除某个 (词, sub) 组合由你声明; 也可以先试**更窄的词形**"
+                         "(如 closed testing → closed testing testers)")}
+    except Exception as _se:  # noqa: BLE001 — 统计失败不影响主流程, 但**必须可见**
+        # 2026-09-21 事故: 这里原来是「静默返回空 dict」—— 一个 NameError 让整个 stats 块消失,
+        #   回执看不出任何异常 (agent 会以为「没有数据」)。静默降级 = 教人忽略红灯。
+        return {"_error": str(_se)[:160],
+                "note": "统计失败 (这是错误, 不是「没有数据」) —— 见服务端日志"}
 
 
 def _outreach_counts(conn, key: str, sub_ids=None) -> dict:

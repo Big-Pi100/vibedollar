@@ -331,6 +331,22 @@ def t_tool_count():
        "1i.e 翻页是确定性 + 可续的 (created_utc 游标), 不是随机/无状态抽样")
 
 
+def t_supply_stats_visible():
+    print("== stat 供给统计块: 失败必须可见 (2026-09-21 静默吞异常事故) ==")
+    mcp = src("vibedollar_v2/mcp_server.py")
+    body = mcp.split("def _supply_stats(")[1].split(chr(10) + "def ")[0]
+    ck("_error" in body, "stat.a _supply_stats 失败必须写 _error (不得静默返回空 dict)")
+    ck("return {}" not in body,
+       "stat.b 没有静默空返回 —— 一个 NameError 曾让整个 stats 块消失, 回执看不出异常")
+    ck("stage_progress as _sp" in body,
+       "stat.c 本函数自己 import _sp (局部 import 的坑: 别处 import 不等于这里有)")
+    ck("pair_stats" in body and '"in_list"' in body,
+       "stat.d (词 x sub) 网格已接线, 且每格带 in_list (不在清单的格子只是历史账)")
+    sp2 = src("vibedollar_v2/pipeline/stage_progress.py")
+    ck("def pair_stats(" in sp2 and "PAIR_MIN_JUDGED" in sp2 and "hint" in sp2,
+       "stat.e 网格的纯计算在 stage_progress (可离线单测), 且带 hint")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -343,6 +359,7 @@ def main():
     t_keys_static()
     t_keys_docs()
     t_tool_count()
+    t_supply_stats_visible()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

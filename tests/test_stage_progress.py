@@ -438,6 +438,46 @@ def t_result_wiring():
        "⑧e 交付列表带回复数/赞数/移除原因 + 汇总回复率 (_outreach_stats)")
 
 
+def t_pair_stats():
+    print("== (词 x sub) 网格: 低精度要先看是哪一层的问题 ==")
+    # A) 词与 sub 各自在别处都不错, 只有这个组合差 -> 配对问题 (就是本轮差点误删 4 个 sub 的那件事)
+    kw_rows = [{"name": "closed testing", "delivered": 100, "rejected": 20},
+               {"name": "junk word", "delivered": 1, "rejected": 29},
+               {"name": "beta testers", "delivered": 200, "rejected": 20}]
+    sub_rows = [{"name": "b2bmarketing", "delivered": 30, "rejected": 20},
+                {"name": "SaaS", "delivered": 50, "rejected": 10},
+                {"name": "badsub", "delivered": 1, "rejected": 40}]
+    rows = [("closed testing", "b2bmarketing", 15, 2, 13, 0),     # 0.133 -> 配对问题
+            ("junk word", "SaaS", 10, 0, 10, 0),                   # 0.0   -> 词面问题
+            ("beta testers", "badsub", 10, 0, 10, 0),              # 0.0   -> sub 问题
+            ("beta testers", "SaaS", 6, 3, 3, 0),                  # 0.5   -> 好格
+            ("junk word", "badsub", 3, 0, 3, 0)]                   # judged 3 < 5 -> 不收
+    out = sp.pair_stats(rows, kw_rows, sub_rows, limit=10)
+    by = {(x["kw"], x["sub"]): x for x in out}
+    ck(len(out) == 4, "网格a 判过 <5 的格不收 (4 格: 3 差 + 1 好)", [x["kw"] + "x" + x["sub"] for x in out])
+    a = by.get(("closed testing", "b2bmarketing"))
+    ck(a and a["hint"] == "配对问题", "网格b 词与 sub 各自在别处都好 -> hint=配对问题", a)
+    # 别处率的**减法**必须精确: kw 别处 = (100-2)/(120-15)=98/105=0.933; sub 别处 = (30-2)/(50-15)=28/35=0.8
+    ck(a and a["kw_rate_elsewhere"] == 0.933 and a["sub_rate_other_kw"] == 0.8,
+       "网格c 「别处」交付率是扣掉本格算的 (不是拿整体冒充)", a)
+    ck(by.get(("junk word", "SaaS"), {}).get("hint") == "词面问题",
+       "网格d 词在别处也差 -> hint=词面问题", by.get(("junk word", "SaaS")))
+    ck(by.get(("beta testers", "badsub"), {}).get("hint") == "sub 问题",
+       "网格e sub 用别的词也差 -> hint=sub 问题", by.get(("beta testers", "badsub")))
+    good = by.get(("beta testers", "SaaS"))
+    ck(good and good["hint"] is None and good["delivered_rate"] == 0.5,
+       "网格f 好格没有 hint (提示只给差格)", good)
+    ck([x["kw"] for x in out][:2] == ["beta testers", "closed testing"]
+       or out[0]["delivered_rate"] <= out[1]["delivered_rate"] <= out[2]["delivered_rate"],
+       "网格g 排序是交付率升序 (最差的在前)", [(x["kw"], x["delivered_rate"]) for x in out])
+    # 反证: 若把"别处"算成整体率(不扣本格), A 的 kw 别处会 = 100/120 = 0.833 而不是 0.933
+    ck(not (a and a["kw_rate_elsewhere"] == 0.833),
+       "网格h 反向: 别处率不是整体率 (不扣本格就会退化成 0.833)")
+    ck(sp.PAIR_MIN_JUDGED == 5 and sp.PAIR_LOW_RATE == 0.2 and sp.PAIR_GOOD_RATE == 0.4,
+       "网格i 三条线是常量 (min_judged 5 / low 0.2 / good 0.4)", (sp.PAIR_MIN_JUDGED,
+                                                               sp.PAIR_LOW_RATE, sp.PAIR_GOOD_RATE))
+
+
 def main():
     t_claimable()
     t_intake_next()
@@ -447,6 +487,7 @@ def main():
     t_result_feedback()
     t_result_wiring()
     t_docs()
+    t_pair_stats()
     print()
     if FAILS:
         print("FAILED %d:" % len(FAILS))

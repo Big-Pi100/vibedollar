@@ -161,6 +161,76 @@ def supply_check(*, noise_kw=None, noise_subs=None, batch_n: int = 0,
                      "removal_requires_zero_delivered": True,
                      "batch_min_n": BATCH_MIN_N, "batch_rate": BATCH_RATE}}
 
+# ── (词 x sub) 网格 (2026-09-21) ─────────────────────────────────────────────
+# 由来: 实测同一个词能在一个 sub 95%、在另一个 sub 0% (closed testing 全局 95% /
+#   b2bmarketing 13%; feedback wanted 全局 65% / Entrepreneur 7%)。词表和清单各自都是
+#   "平"的, 谁也表达不了"W 在 A 里是好词、在 B 里是垃圾" —— 于是低精度被误读成"这个 sub 不行",
+#   差点把 4 个**人群没问题**的 sub 删掉。
+#
+# 本函数只做**确定性聚合 + 摆证据**, 服务端不设门、不自动排除 (那会是隐藏的语义机制,
+#   违反 docs/core/01 §模型层分工原则)。排除必须由调用方声明。
+PAIR_MIN_JUDGED = 5      # 少于这些判过的不给结论
+PAIR_LOW_RATE = 0.20     # 配对算"差"的线
+PAIR_GOOD_RATE = 0.40    # 词/sub 在**别处**算"还行"的线
+
+
+def _rate_of(d, rj):
+    j = (d or 0) + (rj or 0)
+    return (round(d / j, 3) if j else None)
+
+
+def _minus(tot, part):
+    """从合计里扣掉本格, 得到"在别处"的 (delivered, rejected)。"""
+    return (max(0, int(tot[0]) - int(part[0])), max(0, int(tot[1]) - int(part[1])))
+
+
+def pair_stats(pair_rows, kw_rows, sub_rows, *, limit: int = 10,
+               min_judged: int = PAIR_MIN_JUDGED) -> list:
+    """(词 x sub) 网格: 每个配对的交付率 + 「词在别处 / sub 用别的词」对照 + 提示。
+
+    pair_rows: [(kw, sub, pooled, delivered, rejected, unclaimed), ...] (DB 行原样)
+    kw_rows / sub_rows: _collect() 出来的词级 / sub 级行 (含 delivered/rejected/judged)
+
+    每格返回: kw / sub / pooled / delivered / rejected / judged / delivered_rate / unclaimed
+      + kw_rate_elsewhere / sub_rate_other_kw  (扣掉本格后的"别处"交付率 —— 定位问题在哪)
+      + hint: 配对问题(词与 sub 各自在别处都好) / 词面问题 / sub 问题 / None
+    排序: 交付率升序 (最差的在前), 只收 judged >= min_judged 的格。
+    """
+    kw_i = {str(x.get("name") or "").lower(): x for x in (kw_rows or [])}
+    sub_i = {str(x.get("name") or "").lower(): x for x in (sub_rows or [])}
+    out = []
+    for r in (pair_rows or []):
+        kw, sub = str(r[0] or ""), str(r[1] or "")
+        pooled, d, rj, nw = int(r[2] or 0), int(r[3] or 0), int(r[4] or 0), int(r[5] or 0)
+        judged = d + rj
+        if judged < min_judged:
+            continue
+        rate = _rate_of(d, rj)
+        kwx = kw_i.get(kw.lower())
+        sbx = sub_i.get(sub.lower())
+        kw_else = _rate_of(*_minus((int(kwx.get("delivered") or 0), int(kwx.get("rejected") or 0)),
+                                   (d, rj))) if kwx else None
+        sub_else = _rate_of(*_minus((int(sbx.get("delivered") or 0), int(sbx.get("rejected") or 0)),
+                                    (d, rj))) if sbx else None
+        hint = None
+        if rate is not None and rate < PAIR_LOW_RATE:
+            kwok = kw_else is not None and kw_else >= PAIR_GOOD_RATE
+            subok = sub_else is not None and sub_else >= PAIR_GOOD_RATE
+            if kwok and subok:
+                hint = "配对问题"
+            elif kw_else is not None and not kwok:
+                hint = "词面问题"
+            elif sub_else is not None and not subok:
+                hint = "sub 问题"
+        out.append({"kw": kw, "sub": sub, "pooled": pooled, "delivered": d, "rejected": rj,
+                    "judged": judged, "delivered_rate": rate, "unclaimed": nw,
+                    "kw_rate_elsewhere": kw_else, "sub_rate_other_kw": sub_else,
+                    "hint": hint})
+    out.sort(key=lambda x: ((x["delivered_rate"] if x["delivered_rate"] is not None else 1.0),
+                            -x["judged"], str(x["kw"])))
+    return out[:limit]
+
+
 def _evidence(sent_n, alive_n, removed_n, replied_n, replied_ids, reply_rate,
               last_checked_at, self_deleted_n=0) -> dict:
     """客观结果证据 (发出去之后的机械事实) —— 给 agent 判 valid 用的, 不是判定本身。"""
