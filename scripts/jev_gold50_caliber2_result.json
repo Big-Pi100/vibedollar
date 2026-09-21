@@ -1,0 +1,452 @@
+[
+ {
+  "sid": "1",
+  "gold": "relevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.66,
+  "p2": 0.03,
+  "title": "For businesses using AI customer support: how do you kno"
+ },
+ {
+  "sid": "2",
+  "gold": "irrelevant",
+  "low": true,
+  "jev": "irrelevant",
+  "p1": 0.27,
+  "p2": 0.07,
+  "title": "The stat nobody talks about: what actually happens to th"
+ },
+ {
+  "sid": "3",
+  "gold": "relevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.76,
+  "p2": 0.03,
+  "title": "Zendesk AI users: how do you handle knowledge that is no"
+ },
+ {
+  "sid": "4",
+  "gold": "relevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.85,
+  "p2": 0.03,
+  "title": "New to marketing analytics/attribution trying to connect"
+ },
+ {
+  "sid": "5",
+  "gold": "relevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.67,
+  "p2": 0.04,
+  "title": "I’m struggling so much to find a job and it’s really tak"
+ },
+ {
+  "sid": "6",
+  "gold": "relevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.95,
+  "p2": 0.02,
+  "title": "Small/solo business owners — what's your actual bookkeep"
+ },
+ {
+  "sid": "7",
+  "gold": "relevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.77,
+  "p2": 0.35,
+  "title": "Abandon Cart And Checkout Automations Help"
+ },
+ {
+  "sid": "8",
+  "gold": "irrelevant",
+  "low": true,
+  "jev": "relevant",
+  "p1": 0.61,
+  "p2": 0.92,
+  "title": "I want to help my parents’ small Chinese supermarket. Wh"
+ },
+ {
+  "sid": "9",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "irrelevant",
+  "p1": 0.32,
+  "p2": 0.04,
+  "title": "I think we're arguing about the wrong kind of AI lock-in"
+ },
+ {
+  "sid": "10",
+  "gold": "relevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.86,
+  "p2": 0.03,
+  "title": "Cancelation and Prepayment/Deposit Policies"
+ },
+ {
+  "sid": "11",
+  "gold": "irrelevant",
+  "low": true,
+  "jev": "relevant",
+  "p1": 0.56,
+  "p2": 0.07,
+  "title": "At what point did you realize you were overspending on a"
+ },
+ {
+  "sid": "12",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "irrelevant",
+  "p1": 0.19,
+  "p2": 0.08,
+  "title": "My new app was featured by Apple in 'New Apps, Features,"
+ },
+ {
+  "sid": "13",
+  "gold": "irrelevant",
+  "low": true,
+  "jev": "relevant",
+  "p1": 0.83,
+  "p2": 0.04,
+  "title": "How are people shipping so fast now?"
+ },
+ {
+  "sid": "14",
+  "gold": "irrelevant",
+  "low": true,
+  "jev": "relevant",
+  "p1": 0.9,
+  "p2": 0.04,
+  "title": "Trying to pick the best app builder in 2026 for a non de"
+ },
+ {
+  "sid": "15",
+  "gold": "relevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.76,
+  "p2": 0.02,
+  "title": "How do AI researchers actually build projects without re"
+ },
+ {
+  "sid": "16",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "irrelevant",
+  "p1": 0.16,
+  "p2": 0.02,
+  "title": "Tips/Guides for moving from all part time employees to m"
+ },
+ {
+  "sid": "17",
+  "gold": "relevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.65,
+  "p2": 0.04,
+  "title": "What should board member onboarding look like?"
+ },
+ {
+  "sid": "18",
+  "gold": "relevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.79,
+  "p2": 0.03,
+  "title": "Looking at openRouter alternatives now that our usage ou"
+ },
+ {
+  "sid": "19",
+  "gold": "relevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.72,
+  "p2": 0.03,
+  "title": "Discrimination training [NJ]"
+ },
+ {
+  "sid": "20",
+  "gold": "relevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.62,
+  "p2": 0.98,
+  "title": "My first Saas, I built this in start of the 2026, now I "
+ },
+ {
+  "sid": "21",
+  "gold": "relevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.85,
+  "p2": 0.98,
+  "title": "How do I get my first few beta users?"
+ },
+ {
+  "sid": "22",
+  "gold": "relevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.81,
+  "p2": 0.74,
+  "title": "need your advice for keyword research"
+ },
+ {
+  "sid": "23",
+  "gold": "relevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.82,
+  "p2": 0.03,
+  "title": "What do you actually use to track clients and invoices?"
+ },
+ {
+  "sid": "24",
+  "gold": "irrelevant",
+  "low": true,
+  "jev": "relevant",
+  "p1": 0.46,
+  "p2": 0.62,
+  "title": "SEO it's too hard and depressing, any advice?"
+ },
+ {
+  "sid": "25",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.37,
+  "p2": 0.85,
+  "title": "Built a self-serve seat booking & ticketing platform to "
+ },
+ {
+  "sid": "26",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.51,
+  "p2": 0.46,
+  "title": "[Beta] MyJobRated.com – An open, un-gatewalled alternati"
+ },
+ {
+  "sid": "27",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "irrelevant",
+  "p1": 0.03,
+  "p2": 0.11,
+  "title": "Sonora: native, crossplatform music player with first-cl"
+ },
+ {
+  "sid": "28",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "irrelevant",
+  "p1": 0.05,
+  "p2": 0.04,
+  "title": "nomos.can() – authority as a first-class primitive"
+ },
+ {
+  "sid": "29",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "irrelevant",
+  "p1": 0.07,
+  "p2": 0.04,
+  "title": "I have an app idea fully planned out, but I’m not a deve"
+ },
+ {
+  "sid": "30",
+  "gold": "irrelevant",
+  "low": true,
+  "jev": "irrelevant",
+  "p1": 0.2,
+  "p2": 0.13,
+  "title": "Losing money on each user - keep going? (I will not prom"
+ },
+ {
+  "sid": "31",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "irrelevant",
+  "p1": 0.21,
+  "p2": 0.03,
+  "title": "The best web search APIs for AI in 2026"
+ },
+ {
+  "sid": "32",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "irrelevant",
+  "p1": 0.05,
+  "p2": 0.04,
+  "title": "I keep getting hired to clean up AI written codebases an"
+ },
+ {
+  "sid": "33",
+  "gold": "irrelevant",
+  "low": true,
+  "jev": "relevant",
+  "p1": 0.46,
+  "p2": 0.91,
+  "title": "After nearly a week choosing my SaaS idea, I finally cho"
+ },
+ {
+  "sid": "34",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "irrelevant",
+  "p1": 0.08,
+  "p2": 0.04,
+  "title": "I tested Meta's official MCP with Claude for a few weeks"
+ },
+ {
+  "sid": "35",
+  "gold": "relevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.45,
+  "p2": 0.97,
+  "title": "How do you market a physical product with basically zero"
+ },
+ {
+  "sid": "36",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "irrelevant",
+  "p1": 0.06,
+  "p2": 0.06,
+  "title": "Over 10 billion tokens and a mad 3 week solo span. Its f"
+ },
+ {
+  "sid": "37",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "irrelevant",
+  "p1": 0.1,
+  "p2": 0.26,
+  "title": "AI assistants cite my site 10,000+ times a month. It sen"
+ },
+ {
+  "sid": "38",
+  "gold": "irrelevant",
+  "low": true,
+  "jev": "relevant",
+  "p1": 0.25,
+  "p2": 0.99,
+  "title": "I don’t know how to market my saas, and it’s driving me "
+ },
+ {
+  "sid": "39",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "irrelevant",
+  "p1": 0.03,
+  "p2": 0.03,
+  "title": "After a decade of working with Facebook ads, these are t"
+ },
+ {
+  "sid": "40",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.33,
+  "p2": 0.61,
+  "title": "New founders here's a new way to start up"
+ },
+ {
+  "sid": "41",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.63,
+  "p2": 0.92,
+  "title": "Made my first $28 from an app after my original version "
+ },
+ {
+  "sid": "42",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "irrelevant",
+  "p1": 0.03,
+  "p2": 0.03,
+  "title": "What’s the best no-code or low-code builder for mobile a"
+ },
+ {
+  "sid": "43",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "irrelevant",
+  "p1": 0.08,
+  "p2": 0.07,
+  "title": "I built an open source governance layer for AI agents — "
+ },
+ {
+  "sid": "44",
+  "gold": "irrelevant",
+  "low": true,
+  "jev": "irrelevant",
+  "p1": 0.23,
+  "p2": 0.27,
+  "title": "i got lucky with 872 users i guess"
+ },
+ {
+  "sid": "45",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "irrelevant",
+  "p1": 0.01,
+  "p2": 0.01,
+  "title": "Is it time to lower calories? Stuck on a plateau and nee"
+ },
+ {
+  "sid": "46",
+  "gold": "relevant",
+  "low": false,
+  "jev": "relevant",
+  "p1": 0.12,
+  "p2": 0.99,
+  "title": "every b2b founder on reddit"
+ },
+ {
+  "sid": "47",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "irrelevant",
+  "p1": 0.12,
+  "p2": 0.04,
+  "title": "2026 has quietly changed the SEO/ads playbook. Here's wh"
+ },
+ {
+  "sid": "48",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "irrelevant",
+  "p1": 0.17,
+  "p2": 0.05,
+  "title": "How to build a good MVP if I’m non technical. I will not"
+ },
+ {
+  "sid": "49",
+  "gold": "irrelevant",
+  "low": false,
+  "jev": "irrelevant",
+  "p1": 0.05,
+  "p2": 0.03,
+  "title": "How do you handle unpaid invoices as a freelancer?"
+ },
+ {
+  "sid": "50",
+  "gold": "irrelevant",
+  "low": true,
+  "jev": "irrelevant",
+  "p1": 0.05,
+  "p2": 0.02,
+  "title": "Need advice on career and training."
+ }
+]
