@@ -55,8 +55,38 @@
 3. 概率校准好 → 可做官方 skill 的 `confidence-routing`: 高置信自动放行, 中间带才交给 agent (连 reason 一起)。
 4. 我们**自己的标签仍有噪声**(FN 里那批里程碑帖), 但这是**次要问题**: 它影响的是评测基准的精度, 不影响接入。
 
-## 4. 下一步 (按修正后的口径做 gold set)
+## 4. 人工 gold set (50 条, 盲审) —— 最终数字
 
-1. 抽样改为**按 (lead_id, sub_id) + 带产品上下文**, 我逐条手工判定 (每条都把产品描述摆在眼前), 建 50 条 gold set;
-2. 用 gold set 复测 Jev, 得到**不受标签噪声污染**的数字 (预期比 82.5% 更稳);
-3. 数字过关再写 `score_batch.py --engine jev` 适配器 (含离线回放), 小流量影子跑一段时间后再谈放量。
+做法: 按 **(lead_id, sub_id)** 抽样 50 条 (25/25 分层), **每条都把该订阅的产品描述与人群摆在眼前**, 
+我逐条判定 (审的时候**看不到**历史标签, 避免锚定), 记录 11 条低置信。
+固件: `scripts/jev_gold50.json` (判定) + `scripts/jev_gold_eval.py` (复跑); 抽样 SQL 见评测脚本。
+
+| 对比对象 | 一致率 | TP | FP | TN | FN |
+|---|---|---|---|---|---|
+| **Jev (`noul>=0.5`) vs gold** | **0.840** | 13 | 4 | 29 | 4 |
+| ↳ 只算高置信 gold (n=39) | **0.897** | 13 | **0** | 22 | 4 |
+| Jev (`score>=2.4`) vs gold | 0.780 | 13 | 7 | 26 | 4 |
+| **历史标签 (我们) vs gold** | **0.760** | 15 | **10** | 23 | 2 |
+
+- **Jev 比我们的历史标签更准** (0.840 vs 0.760), 在高置信 gold 上到 **0.897 且 FP=0**。
+- **我们的标签偏宽**: FP=10 / FN=2 —— 把 10 条其实不对的帖子判成了 relevant (里程碑/纯讨论/发布), 
+  这与之前「相关率虚高」的观察一致。
+- 时延中位 **304 ms**。
+
+### 4.1 Jev 的错在哪 (可解释、可通过问句修)
+
+| 类 | 例子 | 判定 |
+|---|---|---|
+| **漏掉 vibedollar 最想要的那类** | sub 355「How do I get my first few beta users?」0.20、「How do you market a physical product with basically zero ad budget?」0.28、「how are you actually supposed to market a b2b saas」0.13 | ⚠️ **我的指令把它排除了**: `answer_no_when` 里写了「recruiting testers…」→ 把「问怎么拿到第一批用户」误伤成「招测试」。**下一版必须区分「问怎么获客」vs「招募测试者」**, 并把「marketing/get customers 的泛问」明确列入 yes |
+| 介于两者之间 (gold 低置信) | sub 351 Creme「best app builder for a non dev」0.88、「How are people shipping so fast?」0.82; sub 301 Well Copy 0.74 | 这几条我标了低置信 —— 换个角度 Jev 可能是对的 (非技术创始人要造 app, 正是 Creme 的 ICP)。**需要用更多标注定论** |
+
+**这正是官方 skill 说的迭代方式**: 「把判定写进 instructions、可能答案写进 criteria、一个问句一个窄判定」——残差集中在**问句设计**, 不是模型能力。
+
+## 5. 下一步 (按修正后的口径做 gold set)
+
+1. ✅ **已完成**: 50 条带产品上下文的盲审 gold set + 复测 (见 §4)。
+2. **改问句** (最高优先级, 只改 `instructions`/`criteria`, 不碰模型): 区分「问怎么获客」与「招募测试者」; 
+   把「marketing / get customers 的泛问」明确列入 yes。改完用同一份 gold set 复跑, 看 FN 是否下降。
+3. 问句定稿后写 `score_batch.py --engine jev` 适配器 (**含离线回放**, 先不烧额度), 小流量影子跑;
+4. 影子跑期间同时记录 **置信带**(`noul` 0.3–0.7 那段)送给 agent 复核 —— 这就是 skill 的 `confidence-routing`;
+5. 只有当影子跑证明「省下的 agent token/时间 > 误判代价」时才谈放量。
