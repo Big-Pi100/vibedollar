@@ -133,9 +133,34 @@ def t_contract():
     ck(lo == 0.3 and hi == 0.7, '③d 升级带常量 = [0.3,0.7] (判据调整后的唯一真源)', (lo, hi))
 
 
+def t_compose():
+    print('== ④ 每订阅问句 + 通用合成 (2026-09-21) ==')
+    spec = {'questions': {'q1': {}, 'q2': {}}, 'gate': {'yes': {}, 'no': {}}, 'band': [0.3, 0.7]}
+    ck(sb.jev_compose(spec, {'q1': 0.9, 'q2': 0.1})['relevant'] is True, '④a need 取 OR (保召回)')
+    ck(sb.jev_compose(spec, {'q1': 0.1, 'q2': 0.1})['relevant'] is False, '④b 都不够 -> irrelevant')
+    ck(sb.jev_compose(spec, {'q1': 0.1, 'q2': 0.1, 'gate_yes': 0.95, 'gate_no': 0.9})['relevant'] is False,
+       '④c 闸门是**合取**: gate_yes 高但 gate_no 也高 -> **不**相关 (做成 OR 腿就会错)')
+    ck(sb.jev_compose(spec, {'q1': 0.1, 'q2': 0.1, 'gate_yes': 0.95, 'gate_no': 0.1})['relevant'] is True,
+       '④d gate_yes 高且 gate_no 低 -> relevant')
+    bad = [p for p in (0.0, 0.3, 0.5, 0.7, 1.0)
+           if (sb.jev_compose(spec, {'q1': p})['score'] >= 60) != sb.jev_compose(spec, {'q1': p})['relevant']]
+    ck(not bad, '④e 契约: score>=60 ⟺ relevant', bad)
+    ck(sb.jev_compose(spec, {'q1': 0.5})['score'] == 60, '④f 边界夹到 60 (不是 50)')
+    d = sb.jev_compose(spec, {'q1': 0.1, 'q2': 0.1, 'gate_yes': 0.95, 'gate_no': 0.5})
+    ck(d['escalate'] is False,
+       '④g gate_no 落在带内**不**触发升级 (实测: 拉它会把复核量从 44% 推到 55-63%, 收益相同)', d)
+    ck(sb.jev_compose(spec, {'q1': 0.5})['escalate'] is True, '④h need 落在带内 -> 升级')
+    src = (ROOT / 'publish/vibedollar-skill/scripts/score_batch.py').read_text(encoding='utf-8')
+    ck('def jev_questions' not in src,
+       '④i 代码里**没有**内建问句函数 —— 问句必须来自该订阅自己的画像, 不许硬编码')
+    ck('jev_gen.md' in src, '④j 缺问句文件时的报错指向 jev_gen.md (教 agent 自己写)')
+    ck(sb.JEV_BAND_LO == 0.3 and sb.JEV_BAND_HI == 0.7, '④k 升级带默认 [0.3,0.7] 可被 spec.band 覆盖')
+
+
 def main():
     t_decide()
     t_contract()
+    t_compose()
     t_replay_e2e()
     print()
     if FAILS:
