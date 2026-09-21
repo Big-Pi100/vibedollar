@@ -609,6 +609,7 @@
    "pipeline/vibe_opportunity.py",
    "pipeline/vibe_product_demo.py",
    "scripts/a1_judge_audit.py",
+   "scripts/ab_rejudge_alphaandbetausers_20260921.json",
    "scripts/approve_drafts.py",
    "scripts/asset-versions.json",
    "scripts/backfill_account_kind.py",
