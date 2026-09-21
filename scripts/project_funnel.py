@@ -10,17 +10,16 @@ SUBS = [int(x) for x in (sys.argv[1].split(",") if len(sys.argv) > 1 else
                          ["355", "400", "342", "352", "359", "343", "286", "289"])]
 now = datetime.datetime.now()
 for sid in SUBS:
-    row = c.execute("SELECT COALESCE(product,''), COALESCE(sd_json,'{}') FROM product_subs WHERE id=?",
-                    (sid,)).fetchone()
+    row = c.execute("SELECT COALESCE(s.product,''), COALESCE(s.sd_json,'{}'), COALESCE(a.tier,'?'), COALESCE(a.is_marketing,-1) FROM product_subs s LEFT JOIN api_keys a ON a.api_key=s.api_key WHERE s.id=?", (sid,)).fetchone()
     if not row:
         print("sub %s: 不存在" % sid); continue
-    prod, sd = row
+    prod, sd, tier, mkt = row
     try:
         d = json.loads(sd or "{}")
     except Exception:
         d = {}
     print("=" * 78)
-    print("sub %-4d %s" % (sid, (prod or "")[:84].replace(chr(10), " ")))
+    print("sub %-4d [%s%s] %s" % (sid, tier, " · 营销机队" if mkt == 1 else "",           (prod or "")[:76].replace(chr(10), " ")))
     print("  [1] sd: demand_side=%d 字  demand_pain=%d 字  %s" % (
         len(d.get("demand_side") or ""), len(d.get("demand_pain") or ""),
         "OK" if (d.get("demand_side") and d.get("demand_pain")) else "** 缺 **"))
