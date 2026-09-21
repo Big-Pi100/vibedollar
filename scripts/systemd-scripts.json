@@ -677,6 +677,7 @@
    "scripts/industry/verify_mapping.py",
    "scripts/industry/words_to_pool.py",
    "scripts/install_pool_phase_unit.sh",
+   "scripts/jev_eval.py",
    "scripts/kw_effect.py",
    "scripts/lead_judge_sync.py",
    "scripts/live_smoke_wallets.py",
