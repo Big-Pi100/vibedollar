@@ -674,7 +674,7 @@ agent 无法在"再评一批"之前判断还剩几个名额，只能撞了再退
 |---|---|
 | `pipeline`（3） | `vibe_leads` · `vibe_submit_score` · `vibe_recover_lead` |
 | `write`（13） | `vibe_subscribe` · `vibe_unsubscribe` · `vibe_set_currency` · `vibe_set_notify` · `vibe_mark_leads` · `vibe_score_discuss` · `vibe_keyword_add` · `vibe_keyword_add_batch` · `vibe_keyword_remove` · `vibe_opt_log` · `vibe_sd_update` · `vibe_outreach_sent` · `vibe_outreach_profile` |
-| `read`（17） | `vibe_balance` · `vibe_list_subs` · `vibe_delivered` · `vibe_get_delivered` · `vibe_rejected` · `vibe_rejected_body` · `vibe_export_leads` · `vibe_keywords` · `vibe_kw_history` · `vibe_subs` · `vibe_sub_health` · `vibe_supply_status` · `vibe_sub_catalog` · `vibe_sub_search` · `vibe_sub_safety` · `vibe_outreach_advice` · `vibe_sub_list_update`（**仅 `mode=list`**） |
+| `read`（18） | `vibe_balance` · `vibe_list_subs` · `vibe_delivered` · `vibe_get_delivered` · `vibe_rejected` · `vibe_rejected_body` · `vibe_export_leads` · `vibe_keywords` · `vibe_kw_history` · `vibe_subs` · `vibe_sub_health` · `vibe_supply_status` · `vibe_sub_catalog` · `vibe_sub_search` · `vibe_sub_corpus`(2026-09-21) · `vibe_sub_safety` · `vibe_outreach_advice` · `vibe_sub_list_update`（**仅 `mode=list`**） |
 | 无鉴权（注册桶，见 §11.6） | `vibe_register` · `vibe_verify` · `vibe_recover_key` · `vibe_recover_verify` |
 
 易错点两个：
