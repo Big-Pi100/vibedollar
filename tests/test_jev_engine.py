@@ -112,8 +112,30 @@ def t_replay_e2e():
     ck(by[101].get('reason', '').startswith('[jev'), '②g reason 标为机器记录 (非解释)', by[101].get('reason'))
 
 
+def t_contract():
+    print('== ③ score/verdict 契约 (隔离跑实测的缺陷) ==')
+    # 2026-09-21 隔离跑查出: OR 规则下 max(p1,p2)=0.5 → relevant, 但 0.5*100=50 < 60 —— 与
+    #   judge_prompt「relevant iff score>=60」自相矛盾 (实测 4239775=59/4239776=58/4238972=50)。
+    bad = []
+    for a in (0.0, 0.1, 0.3, 0.5, 0.55, 0.6, 0.8, 1.0):
+        for b in (0.0, 0.1, 0.3, 0.5, 0.55, 0.6, 0.8, 1.0):
+            d = sb.jev_decide(a, b)
+            if (d['score'] >= 60) != d['relevant'] or not (0 <= d['score'] <= 100):
+                bad.append((a, b, d['score'], d['relevant']))
+    ck(not bad, '③a 全组合满足 relevant ⟺ score>=60 且 0<=score<=100 (契约不变式)', bad[:3])
+    d = sb.jev_decide(0.5, 0.1)
+    ck(d['relevant'] is True and d['score'] == 60,
+       '③b 边界: p2 刚好 0.5 触发 OR → relevant 且 score 夹到 60 (不是 50)', d)
+    d2 = sb.jev_decide(0.4, 0.4)
+    ck(d2['relevant'] is False and d2['score'] == 40,
+       '③c 否判保留量级 (0.4 -> score 40, 不被夹)', d2)
+    lo, hi = sb.ESCALATE_LO, sb.ESCALATE_HI
+    ck(lo == 0.3 and hi == 0.7, '③d 升级带常量 = [0.3,0.7] (判据调整后的唯一真源)', (lo, hi))
+
+
 def main():
     t_decide()
+    t_contract()
     t_replay_e2e()
     print()
     if FAILS:
