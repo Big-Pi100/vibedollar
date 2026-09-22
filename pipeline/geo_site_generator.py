@@ -425,17 +425,23 @@ def generate_sitemap(cases: list[dict]) -> str:
     修复 blog 从未进 sitemap 的 SEO 缺陷——deploy-blog-index-fix-plan-20260827)。
     """
     urls = [f"<url><loc>{DOMAIN}/</loc></url>"]
+    # 2026-09-23 (GSC 排查): **不再把 account.html 写进 sitemap** —— 它是 `noindex`
+    #   的私有页, 一边告诉 Google"别索引"一边在 sitemap 里"来抓我"是自相矛盾的信号,
+    #   GSC 就把它归到"被 noindex 标记排除"里白占抓取预算。sitemap 只放**可索引**页。
     urls += [
         f"<url><loc>{DOMAIN}/pricing.html</loc></url>",
         f"<url><loc>{DOMAIN}/terms.html</loc></url>",
         f"<url><loc>{DOMAIN}/privacy.html</loc></url>",
         f"<url><loc>{DOMAIN}/about.html</loc></url>",
-        f"<url><loc>{DOMAIN}/account.html</loc></url>",
     ]
     # 案例页 URL 仅在案例库启用时进 sitemap (2026-09-11 默认下线)
     if CASE_LIBRARY_ENABLED:
         urls += [f'<url><loc>{DOMAIN}/cases/{c["slug"]}/</loc></url>' for c in cases]
     blog_dir = SITE_DIR / "blog"
+    # 2026-09-23 (GSC 排查): blog **目录页**原本漏在 sitemap 外 (只扫了子目录里的文章)。
+    #   它是文章页的内部枢纽, 缺了它文章只能靠零散内链被发现 → "已发现/已抓取-尚未编入索引"。
+    if (blog_dir / "index.html").is_file():
+        urls.append(f"<url><loc>{DOMAIN}/blog/</loc></url>")
     if blog_dir.is_dir():
         for d in sorted(blog_dir.iterdir()):
             if d.is_dir() and (d / "index.html").exists():
