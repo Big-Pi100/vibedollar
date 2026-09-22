@@ -81,6 +81,85 @@ def _llm_key() -> str:
     return os.environ.get("LLM_API_KEY", "")
 
 
+# ── 触达阶段 (2026-09-22, owner: "vibedollar 的订阅后期的相关帖子就没有产生草稿") ────
+# 实测 (线上): 355 delivered 655 条里只有 166 条有草稿 (25%), 最近 10 条**全部无草稿**;
+# 345/367 的 delivered 56/72 条**一条草稿都没有**; posted 合计 1~2 条; outcome 标记 0 条。
+# 原因与 intake 侧同构: skill 把"写草稿→发出→标结果"交给宿主 agent, 而真实订阅没有那个宿主
+# cron —— 所以 intake 有 runner 了, outreach 还空着。
+#
+# 本阶段只做**机械的那一半**: 取任务书 → 用 LLM 写 ≤18 词草稿 → 交回服务端复核落库。
+# **绝不自动发帖**(发帖是对外动作, 必须由人/agent 决定): 发出与标记仍走
+# vibe_outreach_sent(lead_id) / vibe_mark_leads(outcome=...)。
+DRAFT_MAX_WORDS = 18
+
+
+def _llm_write_draft(prompt: str, lk: str, timeout: int = 90) -> str:
+    """按服务端给的任务书写一版英文回复 (≤18 词; 服务端还会再复核一遍)。"""
+    import urllib.request
+    body = json.dumps({"model": "deepseek-chat", "temperature": 0.4, "max_tokens": 400,
+                       "messages": [{"role": "user", "content": prompt}]}).encode()
+    req = urllib.request.Request("https://api.deepseek.com/v1/chat/completions", data=body,
+                                 headers={"Content-Type": "application/json",
+                                          "Authorization": "Bearer " + lk})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        d = json.loads(r.read().decode("utf-8", "replace"))
+    txt = ((d.get("choices") or [{}])[0].get("message", {}) or {}).get("content", "") or ""
+    txt = txt.strip().strip('"').replace("\n", " ").strip()
+    words = txt.split()
+    if len(words) > DRAFT_MAX_WORDS:
+        txt = " ".join(words[:DRAFT_MAX_WORDS])
+    return txt
+
+
+def _outreach_stage(args, subs, lk) -> int:
+    """给"该写但没草稿"的交付线索补草稿 (服务端口径: outreach_draft 空 且 draft_skip 空)。"""
+    from case_sources.material.collector import MaterialCollector
+    from vibedollar_v2.pipeline.metrics import _conn
+    c = _conn()
+    try:
+        for t in subs[:args.max_subs]:
+            sid = t["sub_id"]
+            rows = c.execute(
+                "SELECT id FROM delivered_log WHERE sub_id=? "
+                "AND COALESCE(outreach_draft,'')='' AND COALESCE(draft_skip,'')='' "
+                "ORDER BY id DESC LIMIT ?", (sid, args.outreach_per_sub)).fetchall()
+            if not rows:
+                continue
+            mc = MaterialCollector(api_keys=[t["key"]])
+            n_ok = 0
+            for (dlid,) in rows:
+                try:
+                    adv = mc._call("vibe_outreach_advice",
+                                   {"delivered_id": int(dlid), "include_body": True}, t["key"])
+                except Exception as e:  # noqa: BLE001
+                    _log("sub%s 触达任务书失败 id=%s: %s" % (sid, dlid, str(e)[:70]))
+                    continue
+                pr = (adv or {}).get("draft_prompt") or ""
+                if not pr:
+                    continue      # 服务端已否决 (draft_skip) 或该线索不该回
+                try:
+                    txt = _llm_write_draft(pr, lk)
+                    if not txt:
+                        continue
+                    sv = mc._call("vibe_outreach_advice",
+                                  {"delivered_id": int(dlid), "draft": txt}, t["key"])
+                    ok = bool((sv or {}).get("ok", True)) and not (sv or {}).get("draft_check", {}).get("errors")
+                    n_ok += 1 if ok else 0
+                    if not ok:
+                        _log("sub%s 草稿被复核打回 id=%s: %s" % (sid, dlid, str(sv)[:120]))
+                except Exception as e:  # noqa: BLE001 — 单条失败不影响其余
+                    _log("sub%s 写草稿失败 id=%s: %s" % (sid, dlid, str(e)[:70]))
+                time.sleep(1.0)
+            if n_ok or rows:
+                _log("sub%s [%s] 触达: 该写 %d 条 → 落库 %d 条草稿 (发出仍需人/agent: vibe_outreach_sent)"
+                     % (sid, t["tier"], len(rows), n_ok))
+            if args.sleep:
+                time.sleep(args.sleep)
+    finally:
+        c.close()
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="按节奏跑判分循环 (逐订阅调 skill)")
     ap.add_argument("--subs", default="", help="只跑这些订阅 id (逗号分隔; 空=全部在役非营销)")
@@ -90,6 +169,10 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--sleep", type=float, default=5.0, help="订阅之间间隔秒 (同账号限流)")
     ap.add_argument("--max-subs", type=int, default=50)
+    ap.add_argument("--stage", default="both", choices=("intake", "outreach", "both"),
+                    help="intake=领取→判真→交回; outreach=补草稿(不发帖); both=两段都跑")
+    ap.add_argument("--outreach-per-sub", type=int, default=5,
+                    help="每次每订阅最多补几条草稿 (成本闸门)")
     ap.add_argument("--timeout", type=int, default=900)
     args = ap.parse_args()
 
@@ -120,6 +203,9 @@ def main() -> int:
         return 1
 
     picked = 0
+    _all_subs = list(todo)          # 触达阶段要用**全部**适格订阅 (不受 intake 开关影响)
+    if args.stage == "outreach":
+        todo = []          # --stage outreach = 只补草稿, 不领取 (领取即计费)
     for t in todo:
         sid = t["sub_id"]
         if picked >= args.max_subs:
@@ -169,6 +255,11 @@ def main() -> int:
         picked += 1
         if args.sleep:
             time.sleep(args.sleep)
+    if args.stage in ("outreach", "both") and not args.dry_run:
+        try:
+            _outreach_stage(args, _all_subs, lk)
+        except Exception as e:  # noqa: BLE001 — 触达阶段失败不影响 intake 的账
+            _log("触达阶段失败: %s" % str(e)[:100])
     state["claimed"] = claimed_today
     _save_state(state)
     _log("完成: 处理 %d 个订阅 (当日累计领取 %s)"
