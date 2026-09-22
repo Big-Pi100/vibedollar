@@ -2990,19 +2990,29 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
 
   // 相关线索 pane = 后端已交付 (自动提交的相关 + outcome 追踪)
   // 2026-09-06 A: 同 loadRejected — 按 sid 写缓存; total 校正 delivered 徽章
-  async function loadDelivered(sid, tryAgain) {
+  // 2026-09-22 (owner: "Related tab 只显示 100 条, 没有翻页; 用过的也永远在里边"):
+  //   分页 (offset) + 时间升/降序 (order) + 默认只显示「未处理」。
+  var REL_PAGE = 100;
+  async function loadDelivered(sid, tryAgain, opts) {
+    opts = opts || {};
     sid = sid || (state.curSub && state.curSub.id) || 0;
     if (!sid) return;
-    if (state.curSub && state.curSub.id === sid) state.wbDelState = 'loading';
+    var _ord = opts.order || state.relOrder || 'new';
+    var _off = opts.offset || 0;
+    if (state.curSub && state.curSub.id === sid && !opts.append) state.wbDelState = 'loading';
     try {
-      var r = await call('vibe_delivered', { limit: 100, subscription_id: sid });
+      var r = await call('vibe_delivered',
+        { limit: REL_PAGE, offset: _off, subscription_id: sid, order: _ord });
       if (!r || !r.ok) { throw new Error(VibeLang.srv(r, 'bad resp')); }
       var entry = wbEntry(sid);
-      entry.delivered = (r.data && r.data.delivered) || [];
+      var _rows = (r.data && r.data.delivered) || [];
+      entry.delivered = opts.append ? (entry.delivered || []).concat(_rows) : _rows;
       entry.dState = 'ok';
       entry.at = Date.now();
       if (state.curSub && state.curSub.id === sid) {
         state.deliveredHist = entry.delivered.slice();
+        state.relOrder = _ord;
+        state.relLoaded = (entry.delivered || []).length;
         // 2026-09-2x (owner): 价值证据给客户看 —— 已发 N → 存活 M → 有人回 K (回复率)
         state.relOutStats = (r.data && r.data.outreach_stats) || {};
         state.wbDelState = 'ok';
@@ -3452,6 +3462,22 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     }
   }
 
+  // 时间排序 + 分页条 (2026-09-22 owner): 默认新→旧; 旧→新要能翻到底。
+  //   抽成独立函数而不是写在 renderRelatedPane 里 —— 那个函数有 6000 字符的
+  //   "动作行 .card-acts" 约定窗口 (scripts/check_ui_conventions.py R2), 往里塞
+  //   会把卡片模板挤出窗口 → 假红。
+  function relMoreBar(allLen) {
+    var _tot = Number((state.curStats && state.curStats.delivered) || allLen);
+    var _loaded = Number(state.relLoaded || allLen);
+    var _ordNow = state.relOrder || 'new';
+    return '<div class="flt" id="relMore">' +
+      '<button class="flt-btn" id="rel-sort">' +
+        esc(_ordNow === 'old' ? T('rel.sortOld') : T('rel.sortNew')) + '</button>' +
+      '<span class="sync">' + esc(T('rel.loadedOf', { n: _loaded, total: _tot })) + '</span>' +
+      (_loaded < _tot ? '<button class="act" id="rel-loadmore">' + esc(T('rel.loadMore')) + '</button>' : '') +
+      '</div>';
+  }
+
   function renderRelatedPane() {
     var pane = $('related-pane');
     if (!pane) return;
@@ -3482,18 +3508,23 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       if (v === "''" || v === '' || v === 'null' || v === 'undefined') return '';
       return v;
     };
-    var flt = state.relFilter || 'all';
-    var cnt = function (v) {
-      return all.filter(function (d) {
-        if (v === 'un') return ocv(d) === '';
-        if (v === 'all') return true;
-        return ocv(d) === v;
-      }).length;
+    // 默认收敛到「未处理」—— 已触达/已标记的线索不再永远占着默认视图 (owner 2026-09-22)
+    var flt = state.relFilter || 'un';
+    var _posted = function (d) { return !!d.outreach_posted_at; };
+    // 触达建议的**结论**随行返回 (has_draft / draft_skip), 不需要再逐行扇出 advice
+    var _match = function (d, v) {
+      if (v === 'un') return ocv(d) === '';
+      if (v === 'all') return true;
+      if (v === 'draft') return !!d.has_draft && !_posted(d);   // 有草稿待发
+      if (v === 'skip') return !!d.draft_skip;                  // 服务端已判「不该回」
+      return ocv(d) === v;
     };
+    var cnt = function (v) { return all.filter(function (d) { return _match(d, v); }).length; };
     var chips = [
-      ['all', T('rel.fAll')], ['valid', T('rel.fValid')],
+      ['un', T('rel.fUn')], ['draft', T('rel.fDraft')], ['skip', T('rel.fSkip')],
+      ['all', T('rel.fAll')],
+      ['valid', T('rel.fValid')],
       ['contacted', T('lead.outcomeContacted')], ['invalid', T('lead.outcomeInvalid')],
-      ['un', T('rel.fUn')],
     ];
     // 2026-09-12 P2: 头部统一 (标题 + 说明 + 服务端/本会话同步 + 刷新)
     var hd = paneHd(T('rel.title'), T('rel.sub'),
@@ -3505,7 +3536,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     var bar = hd + '<div class="flt" id="relFlt">' + chips.map(function (c) {
       return '<button class="flt-btn' + (flt === c[0] ? ' on' : '') + '" data-f="' + c[0] + '">' +
         esc(c[1]) + ' <i>' + cnt(c[0]) + '</i></button>';
-    }).join('') + '</div>';
+    }).join('') + '</div>' + relMoreBar(all.length);
     if (!all.length) {
       pane.innerHTML = bar + paneEmpty('✓', T('lead.deliveredEmpty'), T('recycle.relHint'),
         '', '<button class="act" id="rel-go-pending">' + esc(T('rel.goPending')) + '</button>');
@@ -3516,11 +3547,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       updateWbTabCounts();
       return;
     }
-    var rows = all.filter(function (d) {
-      if (flt === 'un') return ocv(d) === '';
-      if (flt === 'all') return true;
-      return ocv(d) === flt;
-    });
+    var rows = all.filter(function (d) { return _match(d, flt); });
     if (!rows.length) {
       pane.innerHTML = bar + paneEmpty('✓', T('rel.filterEmpty'), '');
       bindRelFilter(pane);
@@ -3601,11 +3628,28 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     for (var i = 0; i < btns.length; i++) {
       (function (b) {
         b.addEventListener('click', function () {
-          state.relFilter = b.getAttribute('data-f') || 'all';
+          state.relFilter = b.getAttribute('data-f') || 'un';
           renderRelatedPane();
         });
       })(btns[i]);
     }
+    // 2026-09-22: 时间排序 (新→旧 / 旧→新) + 分页「加载更多」
+    var sb = pane.querySelector('#rel-sort');
+    if (sb) sb.addEventListener('click', function () {
+      var s2 = state.curSub;
+      if (!s2) return;
+      var next = (state.relOrder === 'old') ? 'new' : 'old';
+      state.relOrder = next;
+      state.relLoaded = 0;
+      loadDelivered(s2.id, false, { order: next, offset: 0 });   // 换序必须从第 0 页重拉
+    });
+    var mb = pane.querySelector('#rel-loadmore');
+    if (mb) mb.addEventListener('click', function () {
+      var s3 = state.curSub;
+      if (!s3) return;
+      var off = Number(state.relLoaded || (state.deliveredHist || []).length || 0);
+      loadDelivered(s3.id, false, { append: true, offset: off });
+    });
   }
 
   function openDeliveredDetail(d) {

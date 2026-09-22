@@ -297,12 +297,13 @@ def get_delivered_detail(api_key: str, lead_id: int) -> dict | None:
 
 
 def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
-                   sub_id: int | None = None) -> dict:
+                   sub_id: int | None = None, order: str = "new") -> dict:
     """列表 (vibe_delivered 保留) — 列表级不记回访 (防虚高)。
 
     2026-09-03 (用户: 工作台已交付区显示无关订阅记录): 加 sub_id 过滤 —
     前端按当前订阅展示; 兼容旧调用 (sub_id=None → 全量, 营销内部用)。
     """
+    _ord = "ASC" if str(order or "new").strip().lower() in ("old", "asc", "time_asc") else "DESC"
     conn = _conn()
     try:
         cond = "WHERE api_key=?"
@@ -315,8 +316,12 @@ def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
             "outreach_comment_id, outreach_state, outreach_checked_at, outreach_posted_at, "
             "outreach_replies_n, outreach_score, outreach_removal_reason, draft_skip, "
             "length(COALESCE(outreach_draft,'')) "
+            # 2026-09-22 (owner: "Related tab 只显示 100 条... 加上按时间升序降序排列"):
+            #   分页 (limit/offset) 早就有, 但**只有新→旧一种顺序**, 客户端翻到后面也
+            #   无法按时间倒着看。这里加 order: new(默认)=新→旧 / old=旧→新。
+            #   排序键用 ts 再按 id 兜底 (ts 是 TEXT, 同秒多行时靠 id 保证确定性/可分页)。
             "FROM delivered_log "
-            + cond + " ORDER BY id DESC LIMIT ? OFFSET ?",
+            + cond + " ORDER BY ts " + _ord + ", id " + _ord + " LIMIT ? OFFSET ?",
             params + [limit, offset]).fetchall()
         # 2026-09-06 (前端徽章 96→44 闪现根因): total 原不带 sub_id 过滤 —
         # sub 过滤时 total=全账号(96) 而 rows=本订阅(44) → 前端徽章校正用了

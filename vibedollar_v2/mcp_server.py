@@ -1686,6 +1686,7 @@ def vibe_delivered(
     limit: int = 50,
     offset: int = 0,
     subscription_id: int = 0,
+    order: str = "new",
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """已交付线索列表 (回访入口, 列表级不记回访防虚高)。
@@ -1706,8 +1707,12 @@ def vibe_delivered(
     """
     key = _require_auth_read(headers)
     from vibedollar_v2.pipeline.metrics import list_delivered
+    # order (2026-09-22): new = 新→旧 (默认, 与历史行为一致) / old = 旧→新。
+    #   配合 limit/offset 才能把"100 条以外"的线索真正翻出来 (owner: Related tab
+    #   永远只有那 100 条, 其他线索够不到)。非法值一律回落 new (不报错)。
     _d = list_delivered(
-        key, limit, offset, sub_id=subscription_id if subscription_id > 0 else None)
+        key, limit, offset, sub_id=subscription_id if subscription_id > 0 else None,
+        order=order)
     # 2026-09-2x: 统一列表键 posts (= vibe_leads 同款), 与历史键 delivered
     # 指向**同一个数组**; 上游 list_delivered 保持"历史键为真源"不动。
     _d["posts"] = _d.get("delivered") or []
