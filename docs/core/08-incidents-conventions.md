@@ -192,6 +192,8 @@
 | 2026-09-21 | **严格盲测（隔离包 · sub 355）：agent 把 `already_scored`(id=A) 当成 `pending`(id=B) 收不掉的证据** —— 带着 `to_score=1` 交报告，写「这是消不掉的计数伪影, 不是漏判」。实测 B（4235715，`lead_pool.status=sent`/`claimed_by=agent`）**从未被判定**（`scoring_feedback` 无该行），补一条 `vibe_submit_score` 立刻 `to_score=0` / `stage_done=true`。真正 `already_scored` 的是同批另一个 id（4235374） | 两条**不同 id**的记录不能互证：`errors[]` 是逐条口径，只对报出的那个 id 成立。**收尾的唯一信号是 `stage_done=true` + `vibe_leads(peek=true)` 的 `pending[]`/`unjudged_total` 归零** —— `drain.unclaimed_total` 只数「未领取」，它是 0 **不代表**收尾。已把契约钉进纯函数守卫（`②j` 可领 0 但 to_score>0 → 仍是 `vibe_submit_score`）与双语 SKILL 文档守卫（`⑤i`~`⑤k`） | `tests/test_stage_progress.py`；`publish/vibedollar-skill/SKILL{,.zh-CN}.md` |
 | 2026-09-22 | **"0% 交付"的真因是消费端适配器伪造判定, 不是判分也不是供应** —— 素材库采集器 (`case_sources/material/scheduler.py` 每小时 :00) 把"这一批没判出来"写成 `irrelevant + score 0 + 空理由`: **18,143 行 / 24 天** (sub 278 4055、286 3714、289 3306…, 含真实客户 sub 400 的 3 条)。根因两层: `call_llm` 的 JSON 提取对**对象数组**只返回首元素 (数组分支对含对象的数组不可达) + `_score_batch` 认不出形状时**补默认 irrelevant**。伤害: 6 个订阅交付率归零 + 回灌链把 8 个产品 35~56 个源词 avg_score 压到 -30。**"认不出来"必须是独立状态** | docs/material-score-fake-verdict-20260922.md |
 | 2026-09-22 | **sub 400 隔离重建: 卡的是搜索面 (sub 清单), 不是判分**。现行 4 词 × 3 sub 只能凑 **12** 条候选, 而语料里 `r/RoverPetSitting` **2,091** 帖 / `r/petsitting` **904** 帖一个都不在清单; 在役词全语料 348 命中 / 清单内 63 (**流失 82%**)。修 sd (原 `demand_side` 写的是**宠物主**, 买家是遛狗人) + 清单 3→5 + 词表按**盲判实测精度**选 (软件意图组 30% vs 领域组 ≤5%, 103 条两轮独立盲判, 隔离审计 PASS); 一次 tick 入池 **93** 条 (此前整周 12 条面)。跨产品: 7 个订阅流失率 78~95%, 但**流失率不能单看** —— 355 清单内仍有 31,708 命中, 400 只有 63 | docs/sub400-isolated-rebuild-20260922.md |
+| 2026-09-22 | **服务端配置写入不回读 = "看起来改了"** —— 两次给内部 runner 的 cron 加参数 (`--outreach-per-sub 25` / `--outreach-scan 800`) 都**没落地** (变量塞进单引号 → 本地不展开、远端当空 → `crontab` 收到旧内容), 命令零报错, 我还在报告里声称"已提高上限"。实际那段时间草稿只按模板默认 5 条/轮在涨; 直到 `crontab -l \| grep` 才看见。**配置写入必须回读**, 守卫测试覆盖不到服务器状态 | docs/core/08 §3.13 |
+| 2026-09-22 | **公网 MCP 端点会间歇性失败** —— 服务器自身走 `https://mcp.vibedollar.net/mcp` 实测 `ssl.SSLEOFError: UNEXPECTED_EOF_WHILE_READING` / 握手超时 / `RemoteDisconnected`; 素材采集每小时一轮, 一次瞬断丢一轮 (日志"采集 4 订阅"而非 12)。**原则: 必须走公网** (客户走的就是这条路) → 修法是**退避重试 + 会话自愈**, 不是改道 loopback; `collector.py` 已补 (含 400/404 会话失效重握手 —— mcp-server 每次部署都重启) | fix(collector) 0feda97; 守卫 1p |
 | 2026-09-22 | **探针/契约测试写进了客户订阅的池子 —— 把尺子污染了 73%**。sub 400 已判 156 行里 **114 行是自己探针** (`G1-G8 contract probe cleanup` 之类 reason), 账面交付率 5.8% 而真实行是 4/39 = 10% —— 排序/调参/判断"是不是市场难"全建立在这把被污染的尺子上。约定: **探针跑在专用 sandbox 订阅上; 读指标前先按 reason 过滤探针行** | docs/sub400-isolated-rebuild-20260922.md |
 | 2026-09-20 01:40 | **P0：mcp-server 全工具 `connection pool exhausted`**（HTTP 200，body 是人话错误；app 侧表现为"余额/订阅全是 –/–"） | ⚠️ **不是 DB 故障，是池被借空**：4 个工具借了池连接不还 —— `vibe_outreach_profile` 两条分支都不 close（**app 每次打开工作台都调它**）、`vibe_outreach_sent`/`vibe_outreach_advice`/`vibe_sub_safety` **裸调 `_init_db()`**（连变量都没接）。池上限 40 → 第 41 次起全服务 500。**A/B 复现**：修复前 45 次 `vibe_sub_safety` → PG 连接 6→44、6 次报错、随后 `vibe_balance` 死；修复后同样 45 次 → 全过、连接 5→6。教训：① 池连接的 close() = **归还**，借了必须还，`_ensure_schema()` 是唯一正确写法；② 这类故障**此前完全静默**（无日志无指标）→ 已加 80% 池高温告警（stderr）；③ AST 守卫 `tests/test_pool_no_leak.py` 把"借了不还"变成红灯 | `tests/test_pool_no_leak.py`、`vibedollar_v2/pipeline/db.py:pool_usage` |
 
@@ -336,6 +338,24 @@
 
 **顺带的口径**: 报告交付率/精度这类指标时, 分母要写明**过滤规则** (是否含探针、是否含
 空理由行), 否则同一个订阅能算出三个不同的数。
+
+### 3.13 服务端配置写入必须**回读验证**（2026-09-22）
+
+**规则**: 任何对**服务器状态**的写操作（`crontab`、systemd unit、.env、pg 参数、目录权限…）
+写完必须**读回**确认（`crontab -l | grep <关键词>`、`systemctl show -p EnvironmentFile`…），
+并把回读结果贴进当日记录。**"命令没报错"不等于"改成了"**。
+
+**实测代价**: 2026-09-22 我改了两次内部 runner 的 cron（加 `--outreach-per-sub 25` 与
+`--outreach-scan 800`），两次都**没落地** —— 原因是把带 `${line}` 的变量塞进单引号字符串，
+本地不展开、远端当空变量，`crontab` 收到的是旧内容。命令**零报错**，我还在报告里
+声称"cron 已提到 25/轮"。真相是：那段时间 355 的草稿只按模板**默认 5 条/轮**在涨。
+直到 `crontab -l | grep loop_runner` 才看出来。
+
+**为什么守卫测试抓不到**: `tests/` 只能覆盖**仓库里**的字符串与结构；服务器状态不在覆盖面内。
+所以这条只能靠**纪律**（写完回读），不靠测试。
+
+**同族**: §1.1 静默降级（"看起来做了"）、§3.9 盲测写审计（"只读"要能被核验）、
+§3.11 "认不出来 ≠ 判定为否"（缺数据要可见）。**共性 = 不要相信没有证据的"完成"。**
 
 ---
 
