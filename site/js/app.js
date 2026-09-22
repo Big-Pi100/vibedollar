@@ -3012,6 +3012,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       if (state.curSub && state.curSub.id === sid) {
         state.deliveredHist = entry.delivered.slice();
         state.relOrder = _ord;
+        state.relFetchedAt = Date.now();      // 刷新按钮显示"数据年龄"用
         state.relLoaded = (entry.delivered || []).length;
         // 2026-09-2x (owner): 价值证据给客户看 —— 已发 N → 存活 M → 有人回 K (回复率)
         state.relOutStats = (r.data && r.data.outreach_stats) || {};
@@ -3494,7 +3495,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     // 2026-09-06 A (§2.2): 加载中/失败态 — 不伪装成"空"
     // 2026-09-12 P2: 加载中给骨架屏 (不是一行"加载中"文字), 头部始终在位
     if (state.wbDelState === 'loading') {
-      pane.innerHTML = paneHd(T('rel.title'), T('rel.sub')) + skRows(3);
+      pane.innerHTML = paneHd(T('rel.title'), '') + skRows(3);   // 骨架态同样不带说明句
       return;
     }
     if (state.wbDelState === 'err') {
@@ -3549,14 +3550,29 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       return Math.max(0, _allN - _skip - _sent - _done);          // 待处理 = 其余
     };
     // 2026-09-12 P2: 头部统一 (标题 + 说明 + 服务端/本会话同步 + 刷新)
-    var hd = paneHd(T('rel.title'), T('rel.sub'),
+    // 2026-09-22 (owner: "为什么要有这行说明, 以及需要一个手动刷新按钮?"):
+    //   ① 副标题那句说明**与界面重复** (阶段 chip + 建议徽章已经把"这是什么"讲完了) ——
+    //      从头部删掉, 改为标题的 title 提示 (悬停可见, 不占版面)。
+    //   ② 刷新按钮**仍然必要**: 列表按会话缓存 (F5 不重拉), 而服务端侧会**自动**变化
+    //      (runner 每 30 分钟补草稿 / 其他端标记) → 需要一个"重取服务端真相"的出口。
+    //      但它不该是一个无信息的按钮: 标签带**数据年龄**(刷新 · 2 分钟前), 用户能自己判断该不该点。
+    var _age = function () {
+      var at = Number(state.relFetchedAt || 0);
+      if (!at) return '';
+      var s2 = Math.max(0, Math.floor((Date.now() - at) / 1000));
+      if (s2 < 60) return T('rel.agoSec', { n: s2 });
+      if (s2 < 3600) return T('rel.agoMin', { n: Math.floor(s2 / 60) });
+      return T('rel.agoHour', { n: Math.floor(s2 / 3600) });
+    };
+    var hd = paneHd(T('rel.title'), '',
       '<span class="sync">' + esc(T('rel.pendingN', { n: all.filter(function (d) {
         return !d.outreach_comment_id || !d.outreach_state || d.outreach_state === 'unknown';
       }).length })) + '</span>' +
       outStatsHtml() +
       // 2026-09-22 (owner: "server 664 · this session 100" 与"已加载 N/共 total"重复):
       //   相关线索面板只留 Refresh —— 同步口径由下面的"已加载 N / 共 total"承担。
-      '<button class="act quiet" id="rel-refresh">' + esc(T('pane.refresh')) + '</button>');
+      '<button class="act quiet" id="rel-refresh" title="' + esc(T('rel.sub')) + '">' +
+        esc(T('rel.refreshAgo', { ago: _age() })) + '</button>');
     var bar = hd + '<div class="flt" id="relFlt">' + STAGES.map(function (c) {
       return '<button class="flt-btn' + (flt === c[0] ? ' on' : '') + '" data-f="' + c[0] + '">' +
         esc(c[1]) + ' <i>' + cnt(c[0]) + '</i></button>';
