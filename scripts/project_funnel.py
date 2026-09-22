@@ -69,4 +69,33 @@ for sid in SUBS:
             "SELECT kw, SUM(CASE WHEN status='delivered' THEN 1 ELSE 0 END), COUNT(*) "
             "FROM lead_pool WHERE sub_id=? AND status<>'new' GROUP BY 1 ORDER BY 2 DESC LIMIT 4",
             (sid,)).fetchall()))
+    # [8] 清单外流失率 (2026-09-22 加): 词在**全语料**的命中 vs 在本订阅清单内的命中。
+    #   为什么需要: 400 的七环节体检看着都"正常"(sd 有/词在役/池不空), 只有交付率低;
+    #   实测它的 4 个在役词在全语料命中 288+842+…, 而清单内只有 12 条 —— **搜索面被
+    #   清单饿死**, 这不是判分能看出来的。指标 = 1 - 清单内命中/全语料命中。
+    try:
+        from vibedollar_v2.pipeline import post_store as _PS
+        inkw = [x[0] for x in act]
+        tot = inl = 0
+        leak_subs = collections.Counter()
+        for _kw in inkw:
+            try:
+                allh = _PS.fts_match(_kw, limit=None)
+            except Exception:
+                continue
+            if not allh:
+                continue
+            _in = {h.get("post_id") for h in _PS.fts_match(_kw, subs=lst, limit=None)}
+            tot += len(allh)
+            inl += len(_in)
+            for h in allh:
+                s2 = (h.get("sub") or "").lower()
+                if s2 and s2 not in {x.lower() for x in lst}:
+                    leak_subs[s2] += 1
+        if tot:
+            print("  [8] 清单外流失率: %.0f%% (在役词全语料命中 %d / 清单内 %d) — 清单外命中最多的 sub: %s"
+                  % (100.0*(tot-inl)/tot, tot, inl, leak_subs.most_common(3)))
+            print("      含义: 清单外命中越多, 说明候选面被清单卡住 —— 先扩清单, 再谈判分")
+    except Exception as _e:  # noqa: BLE001 — 体检项失败不影响其它环节
+        print("  [8] 清单外流失率: 计算失败 (%s)" % str(_e)[:60])
 c.close()
