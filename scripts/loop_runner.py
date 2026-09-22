@@ -41,8 +41,14 @@ DEFAULT_TPL = ("/opt/vibedollar/publish/vibedollar-skill/scripts/loop_runner.py"
                else os.path.join(ROOT, "publish", "vibedollar-skill", "scripts", "loop_runner.py"))
 
 
+def _mask(s: str) -> str:
+    """日志里**永不出现凭据** (2026-09-22 事故: 子进程 stderr 原样入日志, argparse 报错带 --llm-key)。"""
+    import re as _re
+    return _re.sub(r"sk-[A-Za-z0-9_\-]{6,}", "sk-***", s or "")
+
+
 def _log(line: str) -> None:
-    msg = "[%s] %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), line)
+    msg = _mask("[%s] %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), line))
     print(msg)
     try:
         os.makedirs(os.path.dirname(LOG), exist_ok=True)
@@ -75,6 +81,7 @@ def main() -> int:
     ap.add_argument("--outreach-per-sub", type=int, default=5)
     ap.add_argument("--outreach-scan", type=int, default=200,
                     help="补草稿时向前扫多少条已交付 (透传给模板; 旧积压要大窗口)")
+    ap.add_argument("--parallel", type=int, default=1, help="写草稿并发数 (透传给模板)")
     ap.add_argument("--template", default=DEFAULT_TPL, help="skill 模板路径 (唯一真源)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--sleep", type=float, default=5.0)
@@ -113,6 +120,7 @@ def main() -> int:
                "--limit", str(args.limit), "--daily-cap", str(args.daily_cap),
                "--outreach-per-sub", str(args.outreach_per_sub),
                "--outreach-scan", str(args.outreach_scan),
+               "--parallel", str(args.parallel),
                "--state", STATE]
         if args.dry_run:
             cmd.append("--dry-run")
@@ -124,7 +132,8 @@ def main() -> int:
             for ln in tail[-2:]:
                 _log("sub%s [%s] %s | %s" % (sid, tier, (prod or "")[:24], ln.split("] ", 1)[-1][:150]))
             if r.returncode:
-                _log("sub%s 模板返回 rc=%d: %s" % (sid, r.returncode, (r.stderr or "")[-100:]))
+                _log("sub%s 模板返回 rc=%d: %s" % (sid, r.returncode,
+                     ((r.stderr or "").strip().splitlines() or [""])[-1][:120]))
         except subprocess.TimeoutExpired:
             _log("sub%s 模板超时 (%ds)" % (sid, args.timeout))
         except Exception as e:  # noqa: BLE001 — 单订阅失败不影响其余

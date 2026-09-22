@@ -556,6 +556,26 @@ def t_mcp_public_retry():
     ck("127.0.0.1" not in s and "localhost" not in s, "1p.g collector 不得出现 loopback 端点")
 
 
+
+
+def t_draft_parallel():
+    """1q. 写草稿可并行 (owner 2026-09-22: 串行 3.3s/条 = 17~21 条/分钟, 清积压太慢)。
+
+    实测: 串行一轮 900s 写 259 条 / 300s 写 107 条; 写桶 (starter 30/分钟) 未触顶 ——
+    并行后写桶成为真瓶颈, 所以 --parallel 默认 1, 清积压时按档位调 4~8。
+    """
+    print("== 1q. 草稿并行 (默认 1) ==")
+    tpl = src("publish/vibedollar-skill/scripts/loop_runner.py")
+    ck("--parallel" in tpl, "1q.a 模板有 --parallel")
+    ck("ThreadPoolExecutor" in tpl and "ex.map(_one" in tpl, "1q.b 真并行 (线程池 map)")
+    ck("min(args.parallel, 16)" in tpl, "1q.c 并发有硬上限 (16), 不无限开")
+    ck("def _one(x) -> int:" in tpl and "单条失败不影响其余" in tpl,
+       "1q.d 单条失败隔离仍在 (并行不等于吞错)")
+    ck("条/分钟" in tpl, "1q.e 并行路径打速率日志 (可验收)")
+    wr = src("scripts/loop_runner.py")
+    ck("--parallel" in wr and 'str(args.parallel)' in wr, "1q.f 内部薄封装透传并发数")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -576,6 +596,7 @@ def main():
     t_runner_template()
     t_runner_single_source()
     t_mcp_public_retry()
+    t_draft_parallel()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
