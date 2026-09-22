@@ -49,7 +49,9 @@
 
 | 项 | 位置 | 说明 |
 |---|---|---|
-| `vibedollar.net` | **Cloudflare** 控制台（owner 账号） | NS 在 Cloudflare；根域 A → 业务机，橙云代理+CDN |
+| `vibedollar.net` | **Cloudflare 隧道**（2026-09-23 起，原来是 A → 业务机） | NS 在 Cloudflare；根域现在是**隧道 CNAME**（`cloudflared tunnel route dns vibedollar-mcp vibedollar.net --overwrite-dns` 创建），本地入口 `127.0.0.1:80`（nginx）。`www.vibedollar.net` 是它的 CNAME，同样走隧道（ingress 里单独一条 `www` 规则）。
+**为什么改**：2026-09-22 22:54 起站点间歇 522 —— CF 边缘到源站 80 的入站被丢（直连 IP:80 4/4 成功、经 CF 只有 30~70%，失败请求在源站日志零痕迹）。机器侧已排除（`INPUT ACCEPT`、无 CF 网段封禁、`ListenOverflows=0`、fd 充足），轻量服务器云防火墙也确认 80/443 全放通 → 只剩机房外那一层。隧道是**出站**连接，直接绕开整条入站路径。
+**回滚**：Cloudflare 控制台把根域改回 `A 43.160.214.151`（已代理）并删除该隧道 CNAME 记录即可；本机配置备份在业务机 `~/.cloudflared/config.yml.pre-site-<时间戳>`。 |
 | `mcp.vibedollar.net` | Cloudflare 隧道（`cloudflared`，业务机 systemd 服务） | 隧道凭据在业务机 `~/.cloudflared/`（**不入 git**）；本地入口 `127.0.0.1:8769` |
 | IndexNow key | 站点根目录（`site/` 内 key 文件） | 由 CI 步骤 `push_indexnow.py` 使用 |
 | DNS 注册商 | DNSPod（owner 账号） | 仅注册商，NS 已迁 Cloudflare |
