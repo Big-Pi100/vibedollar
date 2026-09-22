@@ -507,6 +507,32 @@ def t_runner_template():
         ck("never posts" in flat or "绝不自动发帖" in flat, "1n.g %s 写明不发帖" % tag)
 
 
+
+
+def t_runner_single_source():
+    """1o. 内部 runner 必须是**薄封装** —— 循环逻辑只有一份 (在 skill 模板里) (2026-09-22)。
+
+    owner: "把内部那份也收敛成『读库 → 直接复用模板』的一层薄封装"。
+    风险面: 两份逻辑必然漂移 (skill 改了成本闸门/触达口径, 内部这份还在按老逻辑花客户额度)。
+    """
+    print("== 1o. runner 单一真源 (内部=薄封装) ==")
+    s = src("scripts/loop_runner.py")
+    ck("publish" in s and "loop_runner.py" in s and "skill" in s,
+       "1o.a 内部 runner 指向 skill 模板 (唯一真源)")
+    ck("找不到 skill 模板" in s and "sys.exit" in s,
+       "1o.b 模板缺失 = 硬失败 (不悄悄退回旧逻辑)")
+    for bad in ("vibe_outreach_advice", "_llm_write_draft", "score_batch.py --sub",
+                "vibe_leads"):
+        ck(bad not in s, "1o.c 内部 runner 不自己实现循环 (%s)" % bad)
+    ck("--key" in s and "--llm-key" in s, "1o.d 只把凭据/闸门透传给模板")
+    for tok in ("--stage", "--limit", "--daily-cap", "--outreach-per-sub", "--state"):
+        ck(tok in s, "1o.e 闸门透传 %s" % tok)
+    ck("is_marketing,0)=0" in s, "1o.f 仍然只碰非营销订阅 (机队有自己链路)")
+    tpl = src("publish/vibedollar-skill/scripts/loop_runner.py")
+    ck("def _outreach" in tpl and "_llm_write_draft" in tpl,
+       "1o.g 循环逻辑确实在 skill 模板里 (同一份被客户与内部共用)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -525,6 +551,7 @@ def main():
     t_stale_judge_alarm()
     t_word_face_recipe()
     t_runner_template()
+    t_runner_single_source()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
