@@ -476,6 +476,37 @@ def t_word_face_recipe():
        "1m.h 可用口径按 post_store 正文是否存在来算")
 
 
+
+
+def t_runner_template():
+    """1n. 定时器模板随 skill 发布 (2026-09-22, owner: "把 runner 做成随 skill 发布的模板")。
+
+    由来: 没有宿主侧定时器时, 循环会停在半路 —— 实测三种半截: intake 不动 (6/8 订阅判定
+    停在 11~14 天前或从未) / outreach 不动 (355 交付 655 条只有 166 条草稿) / word_face 不动。
+    """
+    print("== 1n. runner 模板随 skill 发布 ==")
+    import os as _os
+    p = ROOT / "publish/vibedollar-skill/scripts/loop_runner.py"
+    ck(p.exists(), "1n.a 模板存在于 skill 包内 (scripts/loop_runner.py)")
+    if p.exists():
+        s = p.read_text(encoding="utf-8", errors="replace")
+        for tok in ("--stage", "--outreach-per-sub", "--daily-cap", "--mcp-url",
+                    "VIBEDOLLAR_API_KEY", "LLM_API_KEY", "VIBEDOLLAR_MCP_URL",
+                    "score_batch.py", "vibe_outreach_advice", "cron", "systemd"):
+            ck(tok in s, "1n.b 模板含 %s" % tok)
+        ck("绝不自动发帖" in s or "never posts" in s or "绝不" in s,
+           "1n.c 模板明确「不发帖」(发出归人/agent)")
+        for bad in ("from vibedollar_v2", "import vibedollar_v2", "psycopg2"):
+            ck(bad not in s, "1n.d 模板不依赖服务端内部代码 (%s)" % bad)
+    EN = src("publish/vibedollar-skill/SKILL.md")
+    ZH = src("publish/vibedollar-skill/SKILL.zh-CN.md")
+    for body, tag in ((EN, "EN"), (ZH, "ZH")):
+        flat = " ".join(body.split())
+        ck("scripts/loop_runner.py" in flat, "1n.e %s 指向模板" % tag)
+        ck("systemd" in flat, "1n.f %s 提安装方式 (cron/systemd)" % tag)
+        ck("never posts" in flat or "绝不自动发帖" in flat, "1n.g %s 写明不发帖" % tag)
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -493,6 +524,7 @@ def main():
     t_loop_log()
     t_stale_judge_alarm()
     t_word_face_recipe()
+    t_runner_template()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
