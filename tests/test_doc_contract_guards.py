@@ -379,6 +379,33 @@ def t_loop_cadence():
        "1j.h 反模式 (跑一次就不回来) 两份都点名")
 
 
+
+
+def t_loop_log():
+    """1k. 循环状态进**日志**, 不做成需要人操作的卡片 (2026-09-22 owner 定调)。
+
+    owner: "todo/progress 不要做成卡片, 人工不要参与, 做成日志就行了"。
+    所以状态转移 (领了多少 / 判了多少 / 还剩多少) 只往 run_log 追加,
+    读回走 vibe_supply_status.log[] —— 只读、无按钮、无提示语。
+    """
+    print("== 1k. 循环日志 (claim/score/轮次) ==")
+    mcp = src("vibedollar_v2/mcp_server.py")
+    ck("def _loop_log(" in mcp, "1k.a 统一写入口 _loop_log (失败静默, 不影响工具返回)")
+    ck('_loop_log("intake_claim"' in mcp, "1k.b 真的领了一批 → 记一行 intake_claim")
+    ck('_loop_log("intake_score"' in mcp, "1k.c 真的交回 → 记一行 intake_score (按 sub 分行)")
+    ck("pending_agent=" in mcp and "to_score=" in mcp,
+       "1k.d 日志带 todo 口径 (pending_agent / to_score) —— 账要能对上回执里的 progress")
+    ck("'pipeline_sub','pipeline_blocked'," in mcp and "'intake_claim','intake_score'" in mcp,
+       "1k.e 读回同时含匹配轮/阻塞与领取/交回 (四类事件一张账)")
+    ck('"log": _loop_log_rows' in mcp, "1k.f vibe_supply_status 回执带 log[] (只读, 无按钮)")
+    ck("LIMIT 30" in mcp.split("_loop_log_rows")[1][:900],
+       "1k.g 读回有条数上限 (日志不是全表扫描)")
+    rl = src("vibedollar_v2/pipeline/run_log.py")
+    det = rl.split("DETAIL_EVENTS = {")[1].split("}")[0]
+    ck("intake_claim" not in det and "intake_score" not in det,
+       "1k.h 新事件不进 DETAIL_EVENTS (⇒ 走 30 天档, 客户日志比运维明细值钱)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -393,6 +420,7 @@ def main():
     t_tool_count()
     t_supply_stats_visible()
     t_loop_cadence()
+    t_loop_log()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

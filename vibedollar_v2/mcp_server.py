@@ -2591,6 +2591,30 @@ def _outreach_progress_fields(conn, key: str, *, sub_ids=None,
         return {"progress_error": "%s: %s" % (type(e).__name__, str(e)[:120])}
 
 
+def _loop_log(event: str, ok: bool, product: str, detail: str) -> None:
+    """循环状态转移落日志 (2026-09-22, owner: "todo/progress 不要做成卡片, 人工不要参与,
+    做成日志就行了")。
+
+    为什么是日志而不是卡片/todo UI: 循环的状态 (待评分 / 可领 / 阻塞) **已经有机器读者**
+    (progress/todo 在每次回执里), 人不需要按提示操作; 需要的是**可回溯的账** ——
+    哪一轮领了多少、判了多少、还剩多少。所以这里只往 run_log 追加一行,
+    读回走 vibe_supply_status.log[]。
+
+    事件命名 (product 列 = 'sub<id>', 与 pipeline_sub 同款):
+      · intake_claim — 真的领了一批 (peek 不记, 不产生状态转移)
+      · intake_score — 真的交回了一批 (含 to_score 交回后剩余)
+      · pipeline_sub / pipeline_blocked — 匹配轮 (既有写入方: v3_scheduler / subscribe)
+    保留: 这两个事件**不进** run_log.DETAIL_EVENTS → 走 30 天那一档 (客户日志比运维明细值钱)。
+
+    失败静默: 日志写失败绝不影响工具返回 (与 run_log.log 自身同纪律)。
+    """
+    try:
+        from vibedollar_v2.pipeline import run_log as _rl
+        _rl.log(event, ok, product=product, detail=detail)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 @mcp.tool()
 def vibe_leads(
     subscription_id: int,
@@ -3196,6 +3220,10 @@ def vibe_leads(
         _pool_ok = sub_pool_stats(conn, key).get(int(subscription_id),
                     {"new": 0, "sent": 0, "delivered": 0, "rejected": 0})
         from vibedollar_v2.pipeline import product_match as _pm_ok
+        # 2026-09-22: 循环状态转移落日志 (真的领了一批才记; peek/空批不记)
+        _loop_log("intake_claim", True, "sub%s" % subscription_id,
+                  "claimed=%d billed=%d pending_agent=%d"
+                  % (len(posts_out), n_bill, _pc["pending_count_agent"]))
         return {"ok": True, "data": {"posts": posts_out, "count": len(posts_out),
                 "source_status": "ok",
                 "pool_stats": _pool_ok,
@@ -3700,6 +3728,30 @@ def vibe_submit_score(
             conn, key, sub_ids=(_bsubs or None), scored_now=_judged_n,
             delivered_now=passed, batch_n=_judged_n,
             batch_irrelevant_rate=((rejected / _judged_n) if _judged_n else None))
+        # 2026-09-22: 循环状态转移落日志 —— 一批可能跨多个订阅, 按 sub 各记一行
+        # (读回见 vibe_supply_status.log[]); to_score 取交回**之后**的剩余。
+        # _intake_progress_fields 返回 {"progress": {...}} —— to_score 在 progress.todo 里
+        _to_score = ((((_prog or {}).get("progress") or {}).get("todo")
+                      or (_prog or {}).get("todo")) or {}).get("to_score")
+        try:
+            _per = {}
+            if _bids:
+                for _sid2, _n2, _rel2 in conn.execute(
+                        "SELECT sub_id, COUNT(*), SUM(CASE WHEN status='delivered' "
+                        "THEN 1 ELSE 0 END) FROM lead_pool WHERE id IN (%s) "
+                        "GROUP BY sub_id" % ",".join("?" * len(_bids)),
+                        tuple(_bids)).fetchall():
+                    if _sid2:
+                        _per[int(_sid2)] = (int(_n2 or 0), int(_rel2 or 0))
+        except Exception:  # noqa: BLE001
+            _per = {}
+        if not _per:
+            _per = {0: (_judged_n, passed)}
+        for _sid2, (_n2, _rel2) in _per.items():
+            _loop_log("intake_score", True, ("sub%s" % _sid2) if _sid2 else "sub-",
+                      "scored=%d relevant=%d rejected=%d to_score=%s"
+                      % (_n2, _rel2, max(0, _n2 - _rel2),
+                         _to_score if _to_score is not None else "-"))
     finally:
         conn.close()
     _out = {"ok": True, "passed": passed, "rejected": rejected,
@@ -5258,6 +5310,23 @@ def vibe_supply_status(
                                       "blocked": kv.get("blocked") or ""})
         except Exception:  # noqa: BLE001 — 最近轮读取失败不影响主返回
             pass
+        # 2026-09-22 (owner: "todo/progress ... 做成日志就行了, 人工不要参与"):
+        #   把该订阅的循环日志原样摊开 —— 匹配轮 + 阻塞 + 领取 + 交回,
+        #   只读不改 (人/agent 看账, 不需要按提示操作)。
+        _loop_log_rows = []
+        try:
+            _ll = conn.execute(
+                "SELECT ts, event, ok, detail FROM run_log WHERE product=? "
+                "AND event IN ('pipeline_sub','pipeline_blocked',"
+                "'intake_claim','intake_score') "
+                "ORDER BY id DESC LIMIT 30",
+                (f"sub{subscription_id}",)).fetchall()
+            for ts, ev, okf, detail in reversed(_ll):
+                _loop_log_rows.append({"ts": ts, "event": ev,
+                                       "ok": int(okf or 0),
+                                       "detail": str(detail or "")})
+        except Exception:  # noqa: BLE001 — 日志读取失败不影响主返回
+            pass
         return {"ok": True, "data": {
             "sub_pool": {"active": n_active,
                          "reserve": {"deep": reserve.get("deep", 0),
@@ -5267,6 +5336,8 @@ def vibe_supply_status(
                         "last_updated_at": cat_updated or ""},
             "arctic": arctic,
             "pipeline_recent": recent_rounds,   # v2.1: 该 sub 最近 5 轮 matched/pooled
+            # 2026-09-22: 循环日志 (匹配轮/阻塞/领取/交回 最近 30 条, 时间正序)
+            "log": _loop_log_rows,
             "checked_at": now_ts}}
     finally:
         conn.close()
