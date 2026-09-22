@@ -347,6 +347,38 @@ def t_supply_stats_visible():
        "stat.e 网格的纯计算在 stage_progress (可离线单测), 且带 hint")
 
 
+
+
+def t_loop_cadence():
+    """1j. 循环节奏 (cadence) 必须写进两份 SKILL (2026-09-22)。
+
+    由来 (实测失效模式): 客户订阅不是"面配错"而是"跑一次就不回来" —— 2026-09-22 线上审计
+    8 个 active 客户订阅: 好几个手上积 3,000~6,000 条已领/未领候选而最后判定停在 1~2 周前,
+    另两个从未判过。原 skill 只写"缺 sd/清单 = 永远不产出"(配置侧), **没有任何一节告诉
+    agent 该多久跑一次/什么信号触发跑** —— 而 score_batch.py 明确把调度推给宿主 agent。
+    这条守卫钉住: 两份 SKILL 都要有该节 + 同一组触发字段 (EN/ZH 不得漂移)。
+    """
+    print("== 1j. 循环节奏 (cadence) 进 skill, EN/ZH 不漂移 ==")
+    EN = src("publish/vibedollar-skill/SKILL.md")
+    ZH = src("publish/vibedollar-skill/SKILL.zh-CN.md")
+    # 文档是**硬换行**的 —— 逐个 token 断言前先归一空白, 否则跨行的短语会假红
+    ENF = " ".join(EN.split())
+    ZHF = " ".join(ZH.split())
+    ck("### Loop cadence" in EN, "1j.a EN SKILL 有 Loop cadence 一节")
+    ck("### 循环节奏" in ZH, "1j.b ZH SKILL 有 循环节奏 一节")
+    TOKENS = ("progress.todo.to_score", "claimable_now", "unjudged_total",
+              "to_score_by_sub", "gap_reason", "score_batch.py --sub",
+              "starter 30 / pro 50")
+    for tok in TOKENS:
+        ck(tok in ENF, "1j.c EN 写清触发字段/配方: %s" % tok)
+        ck(tok in ZHF, "1j.d ZH 写清触发字段/配方: %s" % tok)
+    ck("🔁" in EN and "🔁" in ZH, "1j.e 主流程图上都有节奏标记 (别只写在长文里)")
+    ck("30–60 minutes" in ENF, "1j.f EN 给了具体节奏 (不是「经常跑」)")
+    ck("30~60 分钟" in ZHF, "1j.g ZH 给了具体节奏")
+    ck("never came back" in ENF and "再也没回来" in ZHF,
+       "1j.h 反模式 (跑一次就不回来) 两份都点名")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -360,6 +392,7 @@ def main():
     t_keys_docs()
     t_tool_count()
     t_supply_stats_visible()
+    t_loop_cadence()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
