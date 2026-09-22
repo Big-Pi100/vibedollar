@@ -441,6 +441,34 @@ def t_stale_judge_alarm():
        "1l.g 读回 log[] 认这个事件 (否则写了看不见)")
 
 
+
+
+def t_word_face_recipe():
+    """1m. word_face 闭环配方 + 库存可用口径 (2026-09-22)。
+
+    由来: 隔离实测 sub 362 —— 循环跑通(claimed 8/judged 8)但 relevant 0, 交付率停在 1/98,
+    而 config_missing=false/有货/无 429/额度充足 → 卡在**词与面**, 且**必须由宿主 agent 修**
+    (owner: 要的是用户端 agent 如何解决问题, 不是我手动改配置)。第二条: 池计数 ≠ 可交付
+    (366 的 715 条 new 只有 ~230 条取得到正文)。
+    """
+    print("== 1m. word_face 闭环 + 库存可用口径 ==")
+    EN = src("publish/vibedollar-skill/SKILL.md")
+    ZH = src("publish/vibedollar-skill/SKILL.zh-CN.md")
+    for body, tag in ((EN, "EN"), (ZH, "ZH")):
+        flat = " ".join(body.split())
+        ck("2b." in body and "word_face" in body, "1m.a %s 有 word_face 闭环一节" % tag)
+        ck("vibe_keywords" in flat and "invalid_sample" in flat,
+           "1m.b %s 指向词级证据 (含 invalid_sample)" % tag)
+        ck("kw_mine.md" in body or "kw_mine" in body, "1m.c %s 指向 kw_mine 重新生成词面" % tag)
+        ck("score_batch.py --sub" in flat, "1m.d %s 重测用同一条执行器" % tag)
+    ck("20%" in EN and "20%" in ZH, "1m.e 两份都给了成功判据 (≥20% 在 ≥5 条已判下)")
+    ck("vibe_opt_log" in EN and "vibe_opt_log" in ZH, "1m.f 两份都要求写下改了什么 (可追溯)")
+    mcp = src("vibedollar_v2/mcp_server.py")
+    ck('"stock_no_body"' in mcp, "1m.g 回执暴露 stock_no_body (库存 ≠ 可交付)")
+    ck("NOT EXISTS (SELECT 1 FROM post_store p WHERE p.url = lp.url)" in mcp.replace("\n", " "),
+       "1m.h 可用口径按 post_store 正文是否存在来算")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -457,6 +485,7 @@ def main():
     t_loop_cadence()
     t_loop_log()
     t_stale_judge_alarm()
+    t_word_face_recipe()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

@@ -5321,6 +5321,19 @@ def vibe_supply_status(
         # 2026-09-22 (owner: "todo/progress ... 做成日志就行了, 人工不要参与"):
         #   把该订阅的循环日志原样摊开 —— 匹配轮 + 阻塞 + 领取 + 交回,
         #   只读不改 (人/agent 看账, 不需要按提示操作)。
+        # 2026-09-22 (隔离实测 "库存 ≠ 可交付"): `stock` 数的是状态可交付的行, 但 **new 不存正文**
+        #   (C5: 领取时才从 post_store 附着) —— 正文随 post_store 滚动清理后, 这些行在领取时
+        #   只会被"无正文→不交付"清掉 (vibe_leads 里的 skipped_no_body)。实测 366: 715 条 new
+        #   只有 ~230 条取得到正文 → "宣示可领取 725" 与"实际领得到"是两回事。
+        #   这里把两个数一起摊开 (只算 new; sent 已附着正文)。
+        _stock_no_body = -1
+        try:
+            _stock_no_body = conn.execute(
+                "SELECT COUNT(*) FROM lead_pool lp WHERE lp.sub_id=? AND lp.status='new' "
+                "AND NOT EXISTS (SELECT 1 FROM post_store p WHERE p.url = lp.url)",
+                (subscription_id,)).fetchone()[0]
+        except Exception:  # noqa: BLE001 — 诊断项失败不影响主返回
+            pass
         _loop_log_rows = []
         try:
             _ll = conn.execute(
@@ -5370,6 +5383,9 @@ def vibe_supply_status(
             "pipeline_recent": recent_rounds,   # v2.1: 该 sub 最近 5 轮 matched/pooled
             # 2026-09-22: 循环日志 (匹配轮/阻塞/领取/交回 最近 30 条, 时间正序)
             "log": _loop_log_rows,
+            # 2026-09-22: 库存的"可用"口径 —— new 里**取不到正文**的行数 (领取时会被 C5 清掉,
+            # 不交付不计费)。可用库存 ≈ new - new_no_body; sent 已附着正文, 不在此列。
+            "stock_no_body": _stock_no_body,
             "checked_at": now_ts}}
     finally:
         conn.close()
