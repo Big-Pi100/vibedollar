@@ -73,6 +73,8 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=10)
     ap.add_argument("--daily-cap", type=int, default=60)
     ap.add_argument("--outreach-per-sub", type=int, default=5)
+    ap.add_argument("--outreach-scan", type=int, default=200,
+                    help="补草稿时向前扫多少条已交付 (透传给模板; 旧积压要大窗口)")
     ap.add_argument("--template", default=DEFAULT_TPL, help="skill 模板路径 (唯一真源)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--sleep", type=float, default=5.0)
@@ -108,6 +110,7 @@ def main() -> int:
                "--subs", str(sid), "--stage", args.stage,
                "--limit", str(args.limit), "--daily-cap", str(args.daily_cap),
                "--outreach-per-sub", str(args.outreach_per_sub),
+               "--outreach-scan", str(args.outreach_scan),
                "--state", STATE]
         if args.dry_run:
             cmd.append("--dry-run")

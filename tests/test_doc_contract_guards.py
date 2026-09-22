@@ -490,7 +490,7 @@ def t_runner_template():
     ck(p.exists(), "1n.a 模板存在于 skill 包内 (scripts/loop_runner.py)")
     if p.exists():
         s = p.read_text(encoding="utf-8", errors="replace")
-        for tok in ("--stage", "--outreach-per-sub", "--daily-cap", "--mcp-url",
+        for tok in ("--stage", "--outreach-per-sub", "--outreach-scan", "--daily-cap", "--mcp-url",
                     "VIBEDOLLAR_API_KEY", "LLM_API_KEY", "VIBEDOLLAR_MCP_URL",
                     "score_batch.py", "vibe_outreach_advice", "cron", "systemd"):
             ck(tok in s, "1n.b 模板含 %s" % tok)
