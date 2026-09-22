@@ -155,6 +155,9 @@ _NEW_COLUMNS = [
     ("delivered_log", "outreach_removal_reason", "TEXT"),
     ("delivered_log", "outreach_posted_at", "TIMESTAMPTZ"),
     ("delivered_log", "outreach_checked_at", "TIMESTAMPTZ"),
+    # 2026-09-23 (owner: 复制草稿 = 用户声明已发): 声明与证据**分列** —— 声明只让线索
+    #   离开"待处理"; "已发出"仍以 outreach_comment_id 为准 (§3.14)。
+    ("delivered_log", "outreach_declared_at", "TIMESTAMPTZ"),
     ("delivered_log", "outreach_score", "INTEGER"),
     ("delivered_log", "outreach_replies_n", "INTEGER"),
     # L2 现查缓存 (§13.4)

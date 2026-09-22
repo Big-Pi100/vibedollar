@@ -315,7 +315,7 @@ def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
             "SELECT id, url, title, subreddit, ts, outcome, "
             "outreach_comment_id, outreach_state, outreach_checked_at, outreach_posted_at, "
             "outreach_replies_n, outreach_score, outreach_removal_reason, draft_skip, "
-            "length(COALESCE(outreach_draft,'')) "
+            "length(COALESCE(outreach_draft,'')), outreach_declared_at "
             # 2026-09-22 (owner: "Related tab 只显示 100 条... 加上按时间升序降序排列"):
             #   分页 (limit/offset) 早就有, 但**只有新→旧一种顺序**, 客户端翻到后面也
             #   无法按时间倒着看。这里加 order: new(默认)=新→旧 / old=旧→新。
@@ -341,16 +341,22 @@ def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
                 _rows = conn.execute(
                     "SELECT COALESCE(outcome,''), length(COALESCE(outreach_draft,'')), "
                     "COALESCE(draft_skip,''), outreach_posted_at, "
-                    "COALESCE(outreach_replies_n, 0) FROM delivered_log " + cond,
+                    "COALESCE(outreach_replies_n, 0), "
+                    # 2026-09-23 (§3.14): sent 口径统一到**证据** (comment_id), 另给 declared。
+                    "COALESCE(outreach_comment_id, ''), outreach_declared_at "
+                    "FROM delivered_log " + cond,
                     params).fetchall()
                 # 2026-09-22 (Related tab 重设计 §8): 只补两个**纯计数** sent/replied ——
                 #   阶段由前端从行内事实派生, 服务端不加语义字段。
                 _c = {"all": len(_rows), "un": 0, "draft": 0, "skip": 0,
                       "valid": 0, "invalid": 0, "contacted": 0,
-                      "sent": 0, "replied": 0}
-                for _oc, _dl, _sk, _posted, _rep in _rows:
-                    if _posted:
+                      "sent": 0, "declared": 0, "replied": 0}
+                for _oc, _dl, _sk, _posted, _rep, _cid, _dec in _rows:
+                    _ev = bool(str(_cid or "").strip())   # 已发出 = 评论证据 (不是 posted_at)
+                    if _ev:
                         _c["sent"] += 1
+                    elif _dec:
+                        _c["declared"] += 1
                     if int(_rep or 0) > 0:
                         _c["replied"] += 1
                     _o = str(_oc or "").strip()
@@ -359,7 +365,7 @@ def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
                     _c[_o] = _c.get(_o, 0) + 1
                     if not _o:
                         _c["un"] += 1
-                    if int(_dl or 0) > 0 and not _posted:
+                    if int(_dl or 0) > 0 and not _ev:
                         _c["draft"] += 1
                     if str(_sk or "").strip():
                         _c["skip"] += 1
@@ -385,7 +391,10 @@ def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
              # 2026-09-2x (干净 agent 实测): 列表端点没有草稿字段 -> 想知道"哪条没草稿"要
              #   对 48 个 delivered_id 扇出 advice。现在每行直接给 has_draft + 长度。
              "has_draft": bool(int(r[14] or 0)),
-             "draft_len": int(r[14] or 0)}
+             "draft_len": int(r[14] or 0),
+             # 2026-09-23 (owner: 复制草稿 = 声明已发 §3.14): 声明时间 (待确认从哪天算起);
+             #   "已发出"仍只看 outreach_comment_id —— 声明不算证据。
+             "outreach_declared_at": (str(r[15]) if r[15] else None)}
             for r in rows], "total": total,
             # 全量口径的 chip 计数 (页内计数会随翻页变化 —— owner 2026-09-22)
             "counts": counts,
@@ -406,12 +415,16 @@ def _outreach_stats(conn, cond: str, params: list) -> dict:
             "SUM(CASE WHEN outreach_state='removed' THEN 1 ELSE 0 END), "
             "SUM(CASE WHEN outreach_state='self_deleted' THEN 1 ELSE 0 END), "
             "SUM(CASE WHEN COALESCE(outreach_replies_n,0) > 0 THEN 1 ELSE 0 END), "
-            "MAX(outreach_checked_at) FROM delivered_log " + cond, params).fetchone()
+            "MAX(outreach_checked_at), "
+            # 2026-09-23 (§3.14): 声明过但还没确认的条数 —— 只做展示, 不进 sent/分母。
+            "SUM(CASE WHEN outreach_declared_at IS NOT NULL "
+            "  AND COALESCE(outreach_comment_id,'')='' THEN 1 ELSE 0 END) "
+            "FROM delivered_log " + cond, params).fetchone()
         sent = int(r[1] or 0)
         replied = int(r[5] or 0)
         return {"delivered": int(r[0] or 0), "sent": sent, "alive": int(r[2] or 0),
                 "removed": int(r[3] or 0), "self_deleted": int(r[4] or 0),
-                "replied": replied,
+                "replied": replied, "declared": int(r[7] or 0),
                 "reply_rate": (round(replied / sent, 3) if sent else None),
                 "last_checked_at": (str(r[6]) if r[6] else None),
                 "note": ("已发 = 服务端找到了你的评论; 存活/被删/有人回 由监控腿自动复查 "

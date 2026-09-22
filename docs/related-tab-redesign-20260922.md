@@ -30,12 +30,19 @@
 
 | 阶段 | 判定(全部来自行内事实) | 用户下一步 |
 |---|---|---|
-| **待发** | 无 `outreach_posted_at` 且 `draft_skip` 空 | 取建议 → 写/用草稿 → 发出 |
+| **待处理** | 无 outcome / `draft_skip` / 回复 / `outreach_comment_id` / `outreach_declared_at` | 取建议 → 复制草稿(即声明已发) |
+| **待确认** | 有 `outreach_declared_at`, 无 `outreach_comment_id` | 无需动作 —— 服务端确认流程接手 |
 | **不宜回** | `draft_skip` 非空 | 跳过(服务端已判不该回) |
-| **已发出** | 有 `outreach_posted_at`, 无回复证据 | 等回复 / 复查 |
+| **已发出** | `outreach_comment_id` 非空(服务端**在帖里找到你的评论**), 无回复证据 | 等回复 / 复查 |
 | **已回复** | `outreach_replies_n > 0` | 跟进对话 |
 | **已结束** | `outcome` 非空(valid/invalid/contacted) | 无需动作 |
 
+> **2026-09-23 (S6) 加了「待确认」** —— owner: 点「复制草稿」= 用户声明已发。声明让线索
+> **离开"待处理"**(否则整个队列只进不出: 全库 1,594 条交付 / 839 条有草稿会永远堆在待处理,
+> 而监控腿的前提 `reddit_username` 在 86 个 active 订阅里只有 12 个填了)。
+> 但 **"已发出"只认证据**: `outreach_comment_id` 非空 = 服务端在目标帖评论档案里真找到你账号
+> 的评论; 声明不计入 `sent` / 回复率分母。口径与事故见 `docs/core/08-incidents-conventions.md` §3.14。
+>
 > 这四个筛选值取代原来的 7 个 chip + 下拉栏。**"有效/已触达/无效"是"已结束"的细分**,
 > 放在列表内的标记徽章里, 不再单独做筛选项(需要时可从"已结束"里再分, 但默认不做)。
 
@@ -130,10 +137,30 @@ r/petsitting · 建议: 可回(72) · 草稿就绪 · 未发出                 
 ### 9.2 一个容易反复被问的设计点: **没有"已发出"按钮**
 
 Related tab **故意不提供**"我已发送"按钮 —— outreach 状态由**服务端按用户名自动发现**
-(每 6h 扫一次, 命中即标 `outreach_posted_at`)。原因见 P2b(2026-09-14): 让用户手动回报"我发了"
-是**把服务端能确定的事推给人**, 且漏报会让整条触达链断掉。所以:
+(每 6h 扫一次, 命中即标 `outreach_comment_id`/`outreach_posted_at`)。原因见 P2b(2026-09-14):
+让用户手动回报"我发了"是**把服务端能确定的事推给人**, 且漏报会让整条触达链断掉。所以:
 - 阶段"已发出"由服务端事实驱动, 用户不需要做任何事;
 - 卡片在"待处理"阶段的主动作因此是 **复制草稿**(而不是"标记已发")。
+
+**2026-09-23 补充 (owner 口径, S6)**: 不按钮 ≠ 不声明。**复制草稿这个动作本身就是声明**
+—— 点它 → 前端调一次零网络的 `vibe_outreach_declare` → 线索进「待确认」。
+这样既没有"点了没反应"的多余按钮, 队列又能跟着工作推进清空; 而"已发出"仍然**只**由
+服务端确认到评论时产生 (同一工具 `vibe_outreach_mark_sent` 现在是"声明 + 即时核对"):
+命中 → 已发出; 没命中 → 只记声明, **不写发布时间**。
+
+### 9.3 S6 实施记录 (2026-09-23)
+
+| 步 | 内容 | 落点 |
+|---|---|---|
+| S6-1 | 声明与证据分列: 新列 `delivered_log.outreach_declared_at`; `_write_match` 守卫与发现查询改 `COALESCE(...)=''` | `pipeline/sub_safety.py`, `pipeline/outreach_monitor.py` |
+| S6-2 | `declare_sent()` (零网络) + 工具 `vibe_outreach_declare`; `mark_sent` 未命中只记声明 | `pipeline/outreach_monitor.py`, `mcp_server.py` |
+| S6-3 | 口径统一: `counts.sent` / `stats.sent` 同步改用 `outreach_comment_id`; 新增 `counts.declared`、`progress.declared_n`、行字段 `outreach_declared_at` | `pipeline/metrics.py`, `mcp_server.py` |
+| S6-4 | 前端: `relStageOf` 加 `declared` 阶段 (sent 判据换 `outreach_comment_id`); 阶段筛选与卡片动作**共用** `relStageOf`; 复制草稿 → `relDeclare` | `site/js/app.js`, `site/js/app-texts.js` |
+| S6-5 | 历史数据: 4 行"空串锁死 + posted_at 误写" | `scripts/fix_outreach_declared_state.py` |
+
+验收: 公网端点实测 `vibe_outreach_declare` → `state=declared` / `confirmed=false` / `comment_id` 与
+`posted_at` 均 NULL / 重复调用幂等; `vibe_delivered` 回 `counts.declared` 且 `sent` 不受影响; 回滚后
+仅 4 行历史声明。守卫 `tests/test_doc_contract_guards.py` 1t (19 条) 全绿。
 
 ## 10. 明确不做
 

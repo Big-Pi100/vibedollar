@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
-2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 42 个)。
+2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 43 个)。
 
-工具面 (42 个 — 按职责分组):
+工具面 (43 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -36,9 +36,11 @@
   语料面 1:     vibe_sub_corpus (逐贴全量扫描某 sub 的**本地语料** — "高精度人群 sub → 全量扫贴
                 → agent 自己提炼 kw" 的入口; 服务端零语义: 只确定性翻页, 不筛选/不排序/不抽词;
                 2026-09-21 owner: 「机械抽词不应该存在, 要不就是 agent 去做」)
-  触达助手 4:   vibe_sub_safety (sub 安全抽样 — **评论移除率为主参考** + 发帖删帖率参考 +
+  触达助手 5:   vibe_sub_safety (sub 安全抽样 — **评论移除率为主参考** + 发帖删帖率参考 +
                   AutoMod 单列标"不确定"; 抽样率是参考权重, **不是安全保证**) /
                   vibe_outreach_advice (这条线索能不能回 + ≤18 词价值优先草稿; 四层判定) /
+                  **vibe_outreach_declare** (声明已发: 复制草稿即调它 → 进"待确认", 零网络;
+                  2026-09-23 owner: 声明 ≠ 已发出, 只有监控腿确认到评论才算) /
                   vibe_outreach_sent (「我已发送」登记 → 立刻确认 + 起 T+24h/72h/7d 存活复查) /
                   vibe_outreach_profile (L4 账号: Reddit 用户名 + karma + 年龄; 监控的前提)
                 (2026-09-14 触达助手 P1+P2+P2b; 口径见 docs/outreach-assistant-project-20260913.md §3.5/§10/§12)
@@ -46,6 +48,7 @@
    2026-09-14 +vibe_sub_safety → 34, +vibe_outreach_advice → 35,
    +vibe_outreach_sent / +vibe_outreach_profile → 37;
    2026-09-21 +vibe_sub_corpus → 38, +vibe_pair_exclude → 42 (另加 vibe_set_currency 等 3 个此前未计数);
+   2026-09-23 +vibe_outreach_declare → 43 (声明/证据分列 §3.14);
    ⚠️ 2026-09-21 **复核**: 实际 @mcp.tool() = **41** —— 上面这份流水从 09-14 的 37 起就没再对过,
    中间又加了 3 个没人计数。**手写计数必然漂**: 守卫 test_doc_contract_guards 1i 现在直接数
    decorator 与本行对比, 不一致就红。)
@@ -2305,7 +2308,8 @@ def _outreach_counts(conn, key: str, sub_ids=None) -> dict:
     """
     empty = {"delivered_total": 0, "drafts_written": 0, "drafts_missing": 0,
              "drafts_open": 0, "vetoed_n": 0, "unmarked_n": 0, "next_delivered_id": 0,
-             "to_mark_ids": [], "to_mark_lead_ids": [], "sent_n": 0, "alive_n": 0, "removed_n": 0,
+             "to_mark_ids": [], "to_mark_lead_ids": [], "sent_n": 0, "declared_n": 0,
+             "alive_n": 0, "removed_n": 0,
              "self_deleted_n": 0, "replied_n": 0, "replied_ids": [],
              "reply_rate": None, "last_checked_at": None,
              "scope": ("subscription " + ",".join(str(i) for i in sub_ids))
@@ -2328,12 +2332,17 @@ def _outreach_counts(conn, key: str, sub_ids=None) -> dict:
             "SUM(CASE WHEN COALESCE(outreach_replies_n,0) > 0 THEN 1 ELSE 0 END), "
             "MAX(outreach_checked_at), "
             "SUM(CASE WHEN COALESCE(outreach_draft,'')='' "
-            "AND COALESCE(draft_skip,'')<>'' THEN 1 ELSE 0 END) "
+            "AND COALESCE(draft_skip,'')<>'' THEN 1 ELSE 0 END), "
+            # 2026-09-23 (§3.14): 已声明未确认 (复制草稿 = 声明) —— 供 agent 知道
+            #   哪些在"待确认", 但**不算** sent_n (sent_n 只认评论证据)。
+            "SUM(CASE WHEN outreach_declared_at IS NOT NULL "
+            "  AND COALESCE(outreach_comment_id,'')='' THEN 1 ELSE 0 END) "
             "FROM delivered_log WHERE api_key=?" + _scope_sql, tuple(_scope_args)).fetchone()
         total, written, unmarked = int(row[0] or 0), int(row[1] or 0), int(row[2] or 0)
         sent, alive = int(row[3] or 0), int(row[4] or 0)
         removed, selfdel = int(row[5] or 0), int(row[6] or 0)
         replied, vetoed = int(row[7] or 0), int(row[9] or 0)
+        declared_n = int(row[10] or 0)
         drafts_missing = max(0, total - written)
         nxt = conn.execute(
             "SELECT MIN(id) FROM delivered_log WHERE api_key=? "
@@ -2385,7 +2394,7 @@ def _outreach_counts(conn, key: str, sub_ids=None) -> dict:
                 "drafts_open": max(0, drafts_missing - vetoed), "vetoed_n": vetoed,
                 "unmarked_n": unmarked, "next_delivered_id": int(nxt or 0),
                 "to_mark_ids": to_mark, "to_mark_lead_ids": to_mark_lead,
-                "sent_n": sent, "alive_n": alive,
+                "sent_n": sent, "declared_n": declared_n, "alive_n": alive,
                 "removed_n": removed, "self_deleted_n": selfdel, "replied_n": replied,
                 "replied_ids": replied_ids,
                 "reply_rate": (round(replied / sent, 3) if sent else None),
@@ -5445,6 +5454,42 @@ def vibe_outreach_sent(
         return _om.mark_sent(key, did)
     except Exception as e:  # noqa: BLE001
         return _err(f"登记失败: {type(e).__name__}", "retry later")
+
+
+@mcp.tool()
+def vibe_outreach_declare(
+    delivered_id: int = 0,
+    lead_id: int = 0,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """**声明已发** (零网络请求, 立即返回) —— 进了"待确认", 但**不算已发出**。
+
+    owner 2026-09-23: "点击复制草稿就默认用户声明已发, 然后进入确认流程"。
+    复制草稿后调用它, 线索就离开"待处理"(不再堆积), 由服务端确认流程接手:
+      · 确认**只能**由服务端在帖里真找到你的评论时发生 (评论 id 是唯一证据) ——
+        那时才写 outreach_posted_at 并计入 sent / 回复率;
+      · 没确认到就一直停在"待确认" (不计入 sent, 也不会退回待处理)。
+    前提: 先在 app 侧栏「Reddit account」填用户名 (vibe_outreach_profile), 否则永远
+    无法确认。想立刻核对某一条时用 vibe_outreach_mark_sent (1 个请求)。
+
+    id 参数: 与 mark_sent 同款 —— delivered_id (推荐) 或候选 lead_id 都认。
+    """
+    key = _require_auth(headers)
+    _ensure_schema()
+    from vibedollar_v2.pipeline import outreach_monitor as _om
+    from vibedollar_v2.pipeline.metrics import resolve_delivered_id
+    _any = int(delivered_id or lead_id or 0)
+    if not _any:
+        return _err("需要 id: 传 delivered_id (交付行 id, 推荐) 或 lead_id (候选 id)",
+                    "pass delivered_id (preferred) or lead_id")
+    did = resolve_delivered_id(key, _any)
+    if not did:
+        return _err("找不到这个 id 的交付行 (交付行 id 与候选 id 都试过了)",
+                    "delivered_id comes from vibe_delivered / progress.todo.to_mark")
+    try:
+        return _om.declare_sent(key, did)
+    except Exception as e:  # noqa: BLE001
+        return _err(f"声明登记失败: {type(e).__name__}", "retry later")
 
 
 @mcp.tool()

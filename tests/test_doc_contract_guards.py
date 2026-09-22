@@ -593,9 +593,11 @@ def t_related_counts():
     ck("order: str = \"new\"" in ms and "order=order" in ms, "1r.e vibe_delivered 透传 order")
     js = src("site/js/app.js")
     ck("offset: _off" in js and "order: _ord" in js, "1r.f app 传 offset + order")
-    ck("rel-loadmore" in js and "rel-sort" in js, "1r.g 有「加载更多」与时间排序切换")
-    ck("state.relFilter || 'un'" in js, "1r.h 默认 chip = 未处理 (用过的离开默认视图)")
-    ck("rel.fDraft" in js and "rel.fSkip" in js, "1r.i 按建议结论的两个 chip (待发/不该回)")
+    # 2026-09-23: 这三条在 S3/S5 重设计后**已经过期**(断言的是"加载更多"+按建议筛选的
+    #   旧交互), 却一直红着没被发现 —— 断言必须跟着**当前设计**走, 否则红久了就被无视。
+    ck("rel-pg" in js and "rel-sort" in js, "1r.g 分页条 (上一页/下一页) + 时间排序切换")
+    ck("state.relStage || 'pending'" in js, "1r.h 默认阶段 = 待处理")
+    ck("rel.stDeclared" in js, "1r.i 阶段 chip 含「待确认」(S6 声明/证据分列)")
     ck("state.relCounts" in js, "1r.j chip 计数优先用服务端全量口径")
 
 
@@ -614,6 +616,52 @@ def t_update_refuses_stale():
        or 'info["versions"] == [old_state[rel].get("v")]' in s,
        "1s.c 判据: 内容 md5 变了 **且** 引用值没变")
     ck("bump ?v=" in s, "1s.d 拒绝信息直接告诉人怎么修 (先 bump 再 --update)")
+
+
+def t_declared_vs_evidence():
+    """1t. 声明 ≠ 证据: 复制草稿只进"待确认", 已发出只认评论 id (owner 2026-09-23 §3.14)。
+
+    由来: owner 问"点了复制草稿, 线索就会移入已发出吗?" —— 实测发现旧实现里
+    `mark_sent` 没找到评论时也写 `outreach_posted_at=now`, 于是 (a) 前端按 posted_at 判
+    "已发出"; (b) 服务端 sent 按 comment_id 判"没发" —— 两个口径打架, 且写进去的空串
+    被 `IS NULL` 守卫锁死, 之后真找到评论也登记不上 (全库 4 行, sent 恒 0)。
+    owner 定口径: **复制草稿 = 用户声明已发** → 进"待确认"; 监控腿确认到评论才算已发出。
+    """
+    print("== 1t. 声明/证据分列 (复制草稿 = 声明, 已发出 = 评论证据) ==")
+    om = src("vibedollar_v2/pipeline/outreach_monitor.py")
+    ck("def declare_sent(" in om, "1t.a 有 declare_sent (零网络声明入口)")
+    ck("def _mark_declared(" in om, "1t.b 声明写盘集中在一处 (_mark_declared)")
+    ck("outreach_declared_at=COALESCE(outreach_declared_at, now())" in om,
+       "1t.c 重复声明保留首次时间 (待确认从哪天算起)")
+    ck("COALESCE(outreach_comment_id, \'\')=\'\'" in om,
+       "1t.d 守卫/发现查询同口径 (空串不被 IS NULL 漏掉 → 不再锁死)")
+    ck("_mark_declared(delivered_id, S_UNKNOWN)" in om,
+       "1t.e mark_sent 没找到评论 → 只记声明, **不写 posted_at**")
+    ck("outreach_posted_at=?, " in om and "outreach_declared_at=COALESCE" in om,
+       "1t.f 只有真命中才写 posted_at (证据与声明分列)")
+    ms = src("vibedollar_v2/mcp_server.py")
+    ck("def vibe_outreach_declare(" in ms, "1t.g 工具 vibe_outreach_declare 已注册")
+    ck("declared_n" in ms, "1t.h progress 暴露 declared_n (待确认条数)")
+    m = src("vibedollar_v2/pipeline/metrics.py")
+    ck("\'\'), outreach_declared_at " in m, "1t.i 交付行回传 outreach_declared_at")
+    ck('_c["declared"] += 1' in m, "1t.j counts 有 declared (已声明未确认)")
+    ck("_ev = bool(str(_cid or \"\").strip())" in m,
+       "1t.k counts.sent 口径 = 评论证据 (与 outreach_stats 同源)")
+    ss = src("vibedollar_v2/pipeline/sub_safety.py")
+    ck("outreach_declared_at" in ss, "1t.l 迁移清单含 outreach_declared_at 列")
+    js = src("site/js/app.js")
+    ck("if (String(d.outreach_comment_id || \'\').trim()) return \'sent\'" in js,
+       "1t.m 前端 sent 判据 = 评论证据")
+    ck("if (d.outreach_declared_at) return \'declared\'" in js,
+       "1t.n 前端 declared 阶段 (待确认)")
+    ck("var _stage = relStageOf;" in js, "1t.o 阶段派生单一来源 (卡片动作与筛选不漂移)")
+    ck("call(\'vibe_outreach_declare\'" in js, "1t.p 复制草稿即声明 (relDeclare)")
+    ck("outCopy(d.text, true); relDeclare(id);" in js,
+       "1t.q 复制与声明同一个动作, 声明失败仍保留复制反馈")
+    tx = src("site/js/app-texts.js")
+    ck("'rel.stDeclared'" in tx and "'rel.declared'" in tx, "1t.r 文案 (待确认阶段) 已就位")
+    ck("_c[_o] = _c.get(_o, 0) + 1" in m or "if not _o" in m,
+       "1t.s 空 outcome 仍计入 un (兼容既有前端)")
 
 
 def main():
@@ -639,6 +687,7 @@ def main():
     t_draft_parallel()
     t_related_counts()
     t_update_refuses_stale()
+    t_declared_vs_evidence()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

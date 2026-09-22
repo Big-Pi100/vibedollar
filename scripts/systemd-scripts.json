@@ -12,7 +12,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/mcp_server.py",
    "repo": "vibedollar_v2/mcp_server.py",
-   "md5": "f2f7ecf48378ac29c846f60b8c361ad3",
+   "md5": "7a50283b626d1071fbdd5115ddb2ff1e",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -661,6 +661,7 @@
    "scripts/fetch_sub_rules.py",
    "scripts/find_kommodo_sub.py",
    "scripts/fix_kommodo_sub.py",
+   "scripts/fix_outreach_declared_state.py",
    "scripts/fix_sub_catalog_case.py",
    "scripts/fix_taglines.py",
    "scripts/followup_sender.py",

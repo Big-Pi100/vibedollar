@@ -3173,8 +3173,8 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     var s = T(key);
     return (s === key) ? ((d && d.why_code) || '') : s;
   }
-  function outCopy(text) {
-    var ok = function () { toast(T('out.copied')); };
+  function outCopy(text, silent) {
+    var ok = function () { if (!silent) toast(T('out.copied')); };
     var bad = function () { toast(T('out.copyFail'), 'err'); };
     var s = (text == null ? '' : String(text));
     if (!s.trim()) { bad(); return; }   // 空草稿不该报"已复制"
@@ -3430,6 +3430,28 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     }
     return h2;
   }
+  // 2026-09-23 (owner): **复制草稿 = 用户声明已发** (§3.14) —— 复制后立即登记声明,
+  //   线索离开"待处理"进"待确认"; 服务端确认到帖里评论才算"已发出", 声明不计入 sent。
+  //   为什么挂在复制这个动作上: 工作台上唯一"我拿走了文案去发"的信号就是它 (owner 定的
+  //   口径), 而且不新增按钮 —— 少一个按钮就少一处"点了没反应"。
+  function relDeclare(id) {
+    call('vibe_outreach_declare', { delivered_id: Number(id) }).then(function (r) {
+      if (!r || !r.ok) { toast(T('out.copied')); return; }   // 声明失败不打扰: 复制已成功
+      if (r.confirmed) {                    // 服务端其实早已确认 → 拉权威列表
+        var s = state.curSub;
+        if (s) loadDelivered(s.id, false);
+        toast(T('rel.confirmed'));
+        return;
+      }
+      var row = outFind(id);
+      if (row && !row.outreach_declared_at) row.outreach_declared_at = new Date().toISOString();
+      var c = state.relCounts;
+      if (c && c.declared != null) c.declared = Number(c.declared) + 1;
+      renderRelatedPane();
+      toast(T('rel.declared'));
+    }, function () { toast(T('out.copied')); });
+  }
+
   function bindRelAdvice(pane) {
     var i;
     var cp = pane.querySelectorAll('[data-out-copy]');
@@ -3438,7 +3460,8 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
         var id = this.getAttribute('data-out-copy');
         var found = outFind(id) || { id: id };
         var d = outDraftOf(found);
-        if (d) outCopy(d.text);
+        // 静默复制: 由 relDeclare 的 toast 一并告诉用户"已复制 + 已记为待确认"
+        if (d) { outCopy(d.text, true); relDeclare(id); }
       });
     }
     var mr = pane.querySelectorAll('[data-out-more]');
@@ -3483,7 +3506,11 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     if (oc) return 'done';
     if (d.draft_skip) return 'skip';
     if (Number(d.outreach_replies_n || 0) > 0) return 'replied';
-    if (d.outreach_posted_at) return 'sent';
+    // 2026-09-23 (owner §3.14): **已发出只认评论证据** —— 服务端在帖里真找到你的评论
+    //   才会写 outreach_comment_id。复制草稿写的 outreach_declared_at 只是"待确认",
+    //   既不算已发出、也不会退回待处理。
+    if (String(d.outreach_comment_id || '').trim()) return 'sent';
+    if (d.outreach_declared_at) return 'declared';
     return 'pending';
   }
   // 只给"这个阶段该做的动作": 待处理 → 复制草稿(无草稿则取建议); 已发出/已回复 → 标记结果;
@@ -3556,16 +3583,12 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       if (v === "''" || v === '' || v === 'null' || v === 'undefined') return '';
       return v;
     };
-    // ── 阶段模型 (2026-09-22 重设计 §3, owner 已批): 一条线索只有一个阶段 ──
-    //   待处理 → 不宜回 → 已发出 → 已回复 → 已结束; 全部由**行内事实**派生 (服务端零语义)。
-    var _stage = function (d) {
-      if (ocv(d)) return 'done';                                  // 人工标记过 → 已结束
-      if (d.draft_skip) return 'skip';                            // 服务端判「不该回」
-      if (Number(d.outreach_replies_n || 0) > 0) return 'replied';
-      if (d.outreach_posted_at) return 'sent';
-      return 'pending';
-    };
-    var STAGES = [['pending', T('rel.stPending')], ['skip', T('rel.stSkip')],
+    // ── 阶段模型 (2026-09-22 重设计 §3 + 2026-09-23 §3.14): 一条线索只有一个阶段 ──
+    //   待处理 → 待确认 → 不宜回 → 已发出 → 已回复 → 已结束; 全部由**行内事实**派生
+    //   (服务端零语义)。**单一来源** = relStageOf —— 卡片动作与筛选若各写一套必然漂移。
+    var _stage = relStageOf;
+    var STAGES = [['pending', T('rel.stPending')], ['declared', T('rel.stDeclared')],
+                  ['skip', T('rel.stSkip')],
                   ['sent', T('rel.stSent')], ['replied', T('rel.stReplied')],
                   ['done', T('rel.stDone')]];
     var flt = state.relStage || 'pending';                        // 默认落「待处理」
@@ -3580,11 +3603,14 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       var _sent = _num('sent') || 0;
       var _rep = _num('replied') || 0;
       var _skip = _num('skip') || 0;
+      var _dec = _num('declared') || 0;                          // 已声明未确认
       if (v === 'skip') return _skip;
+      if (v === 'declared') return _dec;
       if (v === 'replied') return _rep;
       if (v === 'sent') return Math.max(0, _sent - _rep);
       if (v === 'done') return _done;
-      return Math.max(0, _allN - _skip - _sent - _done);          // 待处理 = 其余
+      // 待处理 = 其余 (含声明过的要扣掉 —— 否则"待确认"的条数会在两处重复计数)
+      return Math.max(0, _allN - _skip - _sent - _done - _dec);
     };
     // 2026-09-12 P2: 头部统一 (标题 + 说明 + 服务端/本会话同步 + 刷新)
     // 2026-09-22 (owner: "为什么要有这行说明, 以及需要一个手动刷新按钮?"):

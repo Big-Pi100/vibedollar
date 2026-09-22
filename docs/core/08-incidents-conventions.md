@@ -19,6 +19,7 @@
 | merge_rules_json 静默降级（已修） | 【实测现状】2026-09-14 修复：submit_text / description 在**列**上，不在 rules_json 里；是黄金样例（fashionreps 应有 min_account_age_days=30）把这个静默降级逮出来的 | _tools/merge_rules_json.py:34-36 |
 | **反向形态：删「代码兜底」会暴露隐式依赖** | 【实测现状】db.py 兜底一删，creem 缺 DSN 立刻炸；P1 把「缺则报错」铺到 cron 脚本上后，**cron 最小 env 与运维机 SSH 直调**的进程立刻失败 —— 它们过去**正是靠兜底活着的**（脚本注释里「cron 最小 env 下也能跑」就是这个意思） | handoff-20260915-rev2-delta.md:321-324 |
 | **对称的另一半：stdout 混入诊断** | 【实测现状】ops_check.py 的单行 JSON 被 db.py 一句 print（stdout）打碎 —— 与「静默降级」是对称的两半：一个悄悄少做事，一个悄悄多输出。**凡 stdout 会被程序当数据消费，就不得混入任何诊断信息** | handoff-20260915-rev2-delta.md:335-338 |
+| **UI 说"已发出"、统计说"没发"（2026-09-23）** | 【实测现状】`mark_sent` 没找到评论也写 `outreach_posted_at=now`（前端 `relStageOf` 据此显示"已发出"），而 `stats.sent` 按 `outreach_comment_id` 判"没发"；写进去的空串又让 `outreach_comment_id IS NULL` 守卫**永久锁死**该行（4 行）。实测 `outreach_comment_id <> ''` 恒 **0** —— 全库一次真实触达都没登记成功。修法：声明与证据分列（§3.14） | docs/core/08-incidents-conventions.md §3.14 |
 | **批量解析失败伪装成"判定为否"（2026-09-22）** | 【实测现状】`call_llm` 的 JSON 提取对**对象数组**只返回第一个元素 → 素材评分 `_score_batch` 取 `resp["scores"]` 得空 → 整批候选被写成 `irrelevant + score 0 + 空理由`：**18,143 条假判定 / 24 天**，交付率归零，回灌链把 8 个产品的源词 avg_score 压到 -30。教训：**"认不出来" 必须是独立状态**，不能与"判定为否"共用出口 | docs/material-score-fake-verdict-20260922.md |
 | 【设计意图】正解 | 「不兜底」= **不把口令写进代码**，**不是**「缺变量就报错」；正解是「变量缺失时读**同一份权威真源 .env**（与 systemd EnvironmentFile 同源）」 | handoff-20260915-rev2-delta.md:326-329 |
 
@@ -195,6 +196,7 @@
 | 2026-09-22 | **服务端配置写入不回读 = "看起来改了"** —— 两次给内部 runner 的 cron 加参数 (`--outreach-per-sub 25` / `--outreach-scan 800`) 都**没落地** (变量塞进单引号 → 本地不展开、远端当空 → `crontab` 收到旧内容), 命令零报错, 我还在报告里声称"已提高上限"。实际那段时间草稿只按模板默认 5 条/轮在涨; 直到 `crontab -l \| grep` 才看见。**配置写入必须回读**, 守卫测试覆盖不到服务器状态 | docs/core/08 §3.13 |
 | 2026-09-22 | **公网 MCP 端点会间歇性失败** —— 服务器自身走 `https://mcp.vibedollar.net/mcp` 实测 `ssl.SSLEOFError: UNEXPECTED_EOF_WHILE_READING` / 握手超时 / `RemoteDisconnected`; 素材采集每小时一轮, 一次瞬断丢一轮 (日志"采集 4 订阅"而非 12)。**原则: 必须走公网** (客户走的就是这条路) → 修法是**退避重试 + 会话自愈**, 不是改道 loopback; `collector.py` 已补 (含 400/404 会话失效重握手 —— mcp-server 每次部署都重启) | fix(collector) 0feda97; 守卫 1p |
 | 2026-09-22 | **探针/契约测试写进了客户订阅的池子 —— 把尺子污染了 73%**。sub 400 已判 156 行里 **114 行是自己探针** (`G1-G8 contract probe cleanup` 之类 reason), 账面交付率 5.8% 而真实行是 4/39 = 10% —— 排序/调参/判断"是不是市场难"全建立在这把被污染的尺子上。约定: **探针跑在专用 sandbox 订阅上; 读指标前先按 reason 过滤探针行** | docs/sub400-isolated-rebuild-20260922.md |
+| 2026-09-23 | **「已发出」有两个口径在打架，坏数据还被守卫锁死** —— owner 问「点了复制草稿，线索就会移入已发出吗」时顺出来的：`mark_sent` 没找到评论也写 `posted_at`（前端据此显示已发出），而 `stats.sent` 按 `comment_id` 判没发；写进去的空串又把 `IS NULL` 守卫堵死（4 行，`comment_id <> ''` 恒 0）。owner 定口径：**复制草稿 = 声明已发 → 进「待确认」，已发出只认评论证据**（§3.14）。同日我先用一条 `IS NULL` 的迁移条件全表命中 1,594 行，dry-run 报数不合理仍 apply，当场回滚 | 已修（声明/证据分列 + `vibe_outreach_declare` + 前端「待确认」阶段） |
 | 2026-09-20 01:40 | **P0：mcp-server 全工具 `connection pool exhausted`**（HTTP 200，body 是人话错误；app 侧表现为"余额/订阅全是 –/–"） | ⚠️ **不是 DB 故障，是池被借空**：4 个工具借了池连接不还 —— `vibe_outreach_profile` 两条分支都不 close（**app 每次打开工作台都调它**）、`vibe_outreach_sent`/`vibe_outreach_advice`/`vibe_sub_safety` **裸调 `_init_db()`**（连变量都没接）。池上限 40 → 第 41 次起全服务 500。**A/B 复现**：修复前 45 次 `vibe_sub_safety` → PG 连接 6→44、6 次报错、随后 `vibe_balance` 死；修复后同样 45 次 → 全过、连接 5→6。教训：① 池连接的 close() = **归还**，借了必须还，`_ensure_schema()` 是唯一正确写法；② 这类故障**此前完全静默**（无日志无指标）→ 已加 80% 池高温告警（stderr）；③ AST 守卫 `tests/test_pool_no_leak.py` 把"借了不还"变成红灯 | `tests/test_pool_no_leak.py`、`vibedollar_v2/pipeline/db.py:pool_usage` |
 
 ---
@@ -356,6 +358,40 @@
 
 **同族**: §1.1 静默降级（"看起来做了"）、§3.9 盲测写审计（"只读"要能被核验）、
 §3.11 "认不出来 ≠ 判定为否"（缺数据要可见）。**共性 = 不要相信没有证据的"完成"。**
+
+### 3.14 声明 ≠ 证据：复制草稿只进「待确认」（2026-09-23）
+
+**口径（owner 定）**: 工作台上点「复制草稿」= 用户**声明已发** → 线索离开「待处理」进
+「待确认」(`delivered_log.outreach_declared_at`)。**「已发出」只认证据** —— 服务端在目标帖的
+评论档案里真找到你账号的评论 (`outreach_comment_id <> ''`) 时才写 `outreach_posted_at`
+并计入 `sent` / 回复率分母。声明**不计入** sent —— 否则价值证据自己失真。
+
+**为什么必须分列（旧实现的三重自相矛盾）**:
+1. `mark_sent` 没找到评论时也写 `outreach_posted_at=now` → 前端按 posted_at 判"已发出",
+   而 `_outreach_stats.sent` 按 comment_id 判"没发": 前端说发了、统计说 0;
+2. 写进去的是**空串**而守卫是 `outreach_comment_id IS NULL` → 该行被**锁死**, 之后按用户名
+   增量发现真找到评论也写不进 (同一函数、同一守卫);
+3. `counts.sent`(chip) 用 posted_at、`stats.sent` 用 comment_id —— 同一件事两个口径。
+实测: 全库 4 行踩中, 而 `outreach_comment_id <> ''` 恒 0 —— 一次真实触达都没登记成功。
+
+**"那不就都堆在待处理里了"（owner 追问, 问对了）**: 全库 1,594 条交付 / 839 条有草稿
+在旧口径下**全是待处理**, 而监控腿的前提是有 `reddit_username` —— 86 个 active 订阅里只有
+12 个填了 (8 个还是探针号)。所以「待处理」只放**还没动作**的, 动作过的进「待确认」;
+阶段模型 = 待处理 → 待确认 → 不宜回 → 已发出 → 已回复 → 已结束, `counts.declared` 另计,
+`vibe_outreach_declare`(零网络) 负责声明, 监控腿 (`mark_sent` / 按用户名增量发现) 负责确认。
+
+**事故（我同日自己犯的，记在这里）**: 迁移脚本第一版把条件写成 `outreach_comment_id IS NULL`
+—— 全库 1,594 行的 comment_id 都是 NULL → **全表命中**, 给 1,590 条无关行盖了
+`outreach_declared_at`。**dry-run 已经报了 1594（预期 4），我仍然 `--apply`** —— 数字不合理
+就该停。当场按 `declared_at IS NOT NULL AND outreach_state <> 'unknown'` 回滚（只留 4 条真
+声明, 见 `scripts/fix_outreach_declared_state.py` 的 docstring）。教训: ① 迁移的 WHERE 不能把
+`IS NULL` 当"空串"; ② **dry-run 的行数是安全阀, 不是仪式**。
+
+**守卫**: `tests/test_doc_contract_guards.py` 1t（声明/证据分列 19 条）。同时修了 1r.g/h/i 三条
+**早已过期却一直红**的断言（S3/S5 重设计后仍在断言"加载更多"与"按建议筛选"）—— 红久了就被
+无视, 守卫本身也要跟着设计维护。
+
+**同族**: §3.11「认不出来 ≠ 判定为否」(缺数据要可见)、§3.13 配置写入必须回读、§1.1 静默降级。
 
 ---
 

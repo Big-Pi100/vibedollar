@@ -215,8 +215,11 @@ def _write_match(lead_id: int, cid: str, username: str, posted_at: int,
         c.execute(
             "UPDATE delivered_log SET outreach_comment_id=?, outreach_author=?, "
             "outreach_state=?, outreach_posted_at=?, outreach_checked_at=now(), "
+            "outreach_declared_at=COALESCE(outreach_declared_at, now()), "
             "outreach_score=?, outreach_replies_n=COALESCE(?, outreach_replies_n) "
-            "WHERE id=? AND outreach_comment_id IS NULL",
+            # 2026-09-23 (owner A 口径): 守卫与发现查询**对称** —— 声明路径写的是 NULL,
+            #   旧数据里可能是空串; 用 COALESCE 才不会被那条''的行锁死 (§3.14)。
+            "WHERE id=? AND COALESCE(outreach_comment_id,'')=''",
             (cid, username, state,
              time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(posted_at or time.time())),
              score, replies_n, lead_id))
@@ -243,6 +246,71 @@ def _write_match(lead_id: int, cid: str, username: str, posted_at: int,
             pass
 
 
+def _mark_declared(lead_id: int, state=None) -> bool:
+    """记一次**声明** (复制草稿 / agent 交付后 / 用户说"我发了"): 只动 declared_at。
+
+    2026-09-23 (owner A 口径, §3.14): 声明 ≠ 已发出 —— `outreach_comment_id` /
+    `outreach_posted_at` 只有**在帖里真找到你的评论**时才写。声明只让线索离开
+    "待处理"进"待确认"; 重复声明保留**首次**声明时间 (待确认从哪天算起)。
+    """
+    c = _conn()
+    try:
+        c.execute(
+            "UPDATE delivered_log SET "
+            "outreach_declared_at=COALESCE(outreach_declared_at, now()), "
+            "outreach_state=COALESCE(NULLIF(outreach_state, ''), ?), "
+            "outreach_checked_at=COALESCE(outreach_checked_at, now()) "
+            "WHERE id=? AND COALESCE(outreach_comment_id, '')=''",
+            (state, lead_id))
+        c.commit()
+        return True
+    except Exception as e:  # noqa: BLE001
+        try:
+            c.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        print(f"[monitor] 声明登记失败 lead={lead_id}: {e!r}", flush=True)
+        return False
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def declare_sent(api_key: str, delivered_id: int) -> dict:
+    """**声明已发** (零网络请求): 复制草稿 / agent 交付文案后调用 → 进"待确认"。
+
+    owner 2026-09-23: "点击复制草稿就默认用户声明已发, 然后进入确认流程"。
+    确认仍归监控腿 (按用户名增量发现 + mark_sent 即时核对): 只有真在帖里找到
+    评论才写 `outreach_comment_id`/`outreach_posted_at` → "已发出·已确认", 计入 sent。
+    声明**不计入** sent / 回复率分母 —— 否则价值证据自己失真。
+    """
+    c = _conn()
+    try:
+        r = c.execute("SELECT outreach_comment_id, outreach_declared_at "
+                      "FROM delivered_log WHERE id=? AND api_key=?",
+                      (int(delivered_id or 0), api_key)).fetchone()
+        if not r:
+            return {"ok": False, "error": "lead not found for this account"}
+        if str(r[0] or "").strip():
+            return {"ok": True, "declared": True, "confirmed": True, "state": "confirmed",
+                    "note": "服务端已在这条帖里确认到你的评论 —— 已发出·已确认"}
+        if r[1]:
+            return {"ok": True, "declared": True, "confirmed": False, "already": True,
+                    "state": "declared",
+                    "note": "此前已登记为待确认, 我们继续盯 (找到评论才算已发出)"}
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    if not _mark_declared(int(delivered_id or 0)):
+        return {"ok": False, "error": "登记失败"}
+    return {"ok": True, "declared": True, "confirmed": False, "state": "declared",
+            "note": "已登记为待确认 —— 服务端确认到帖里的评论后才会算已发出 (不计入 sent)"}
+
+
 def _unregistered_leads(api_key: str, limit: int = 200) -> list[dict]:
     """该用户"已交付但还没登记触达"的线索 (帖级用 post_id, 评论级用 lead_pool.comment_id)。"""
     c = _conn()
@@ -251,7 +319,8 @@ def _unregistered_leads(api_key: str, limit: int = 200) -> list[dict]:
             "SELECT d.id, d.post_id, d.url, d.subreddit, l.comment_id "
             "FROM delivered_log d LEFT JOIN lead_pool l "
             "  ON l.api_key = d.api_key AND l.url = d.url "
-            "WHERE d.api_key=? AND d.outreach_comment_id IS NULL AND d.url <> '' "
+            # 2026-09-23: 与 _write_match 守卫同口径 (声明行 comment_id 为 NULL/空串)。
+            "WHERE d.api_key=? AND COALESCE(d.outreach_comment_id,'')='' AND d.url <> '' "
             "ORDER BY d.id DESC LIMIT ?", (api_key, limit)).fetchall()
         out = []
         for r in rows:
@@ -326,10 +395,12 @@ def discover_user(api_key: str, username: str | None = None,
 
 
 def mark_sent(api_key: str, delivered_id: int) -> dict:
-    """用户点「我已发送」: 立刻在**目标帖**里找他的评论 (1 请求, 不吃缓存)。
+    """立刻在**目标帖**里找他的评论 (1 请求, 不吃缓存) —— "声明 + 即时核对"。
 
-    命中 → 登记 + 起存活时钟 (后续 T+24h/72h/7d 自动复查);
-    没找到 → 记 `unknown` 并留给下一轮按用户名发现 (可能刚发还没进档案)。
+    命中 → 登记 (comment_id/发布时间/存活状态/赞数/回复数) + 起存活时钟;
+    没找到 → 记 `outreach_state='unknown'` + `outreach_declared_at` (待确认),
+      **不写** `outreach_posted_at`/`comment_id` —— 交给下一轮按用户名发现。
+    2026-09-23 (owner A 口径 §3.14): "已发出"只认评论证据, 声明不再是发出的证据。
     """
     from vibedollar_v2.pipeline import outreach_advice as _oa
     prof = _oa.account_profile(api_key) or {}
@@ -356,9 +427,10 @@ def mark_sent(api_key: str, delivered_id: int) -> dict:
     mine = [x for x in rows
             if str(x.get("author") or "").strip().lower() == username.lower()]
     if not mine:
-        _write_match(delivered_id, "", username, int(time.time()), S_UNKNOWN, 0)
-        return {"ok": True, "found": False, "state": S_UNKNOWN,
-                "note": "帖子里暂时没找到你的评论 (刚发可能要几分钟才进档案) — 我们会继续盯着"}
+        _mark_declared(delivered_id, S_UNKNOWN)
+        return {"ok": True, "found": False, "state": S_UNKNOWN, "declared": True,
+                "note": "帖子里暂时没找到你的评论 (刚发可能要几分钟才进档案) —— 已登记为"
+                        "待确认并继续盯; 确认到评论才算已发出"}
     mine.sort(key=lambda x: int(x.get("created_utc") or 0), reverse=True)
     top = mine[0]
     cid = _strip_kind(top.get("id") or "")
