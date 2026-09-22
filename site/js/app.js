@@ -3810,6 +3810,18 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
 
   // 标记结果 — 2026-09-06 B (乐观 UI): 点击立即上屏 + 按钮禁用 (网络 ~1.2s
   // 后台飞), 失败回滚 + 提示 — 感知延迟趋零
+  // 2026-09-22 (S5 收尾): 就地更新其实早就是乐观更新(先上屏再发请求), 缺的是**计数同步** ——
+  //   标记之后 chip 上的数字不动, 看起来像"没生效"。这里在本地把 counts 挪一格
+  //   (un ↔ valid/contacted/invalid), 成功后不回滚; 失败时反向挪回来。
+  function relCountsShift(prev, next) {
+    var c = state.relCounts;
+    if (!c) return;
+    var dec = function (v) { if (c[v] != null && Number(c[v]) > 0) c[v] = Number(c[v]) - 1; };
+    var inc = function (v) { if (c[v] != null) c[v] = Number(c[v]) + 1; };
+    if (!prev) dec('un'); else dec(prev);
+    if (!next) inc('un'); else inc(next);
+  }
+
   async function markDelivered(did, outcome) {
     var s = state.curSub;
     // 2026-09-12: 本地新插行的 id 是 lead_pool.id (不是交付行 id) → 直接标记会
@@ -3840,6 +3852,8 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     try {
       var r = await call('vibe_mark_leads', { lead_ids: [did], outcome: outcome });
       if (r && r.ok) {
+        relCountsShift(prev, outcome);   // S5: chip 计数就地跟上 (无需刷新)
+        renderRelatedPane();
         // F1 (2026-09-06): invalid → 源词降权信号已入队 (feedback_queued>0) —
         // 下次每日回灌 (consume_feedback) 落 avg_score
         toast(outcome === 'invalid' && (r.feedback_queued || 0) > 0
@@ -3850,6 +3864,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       }
     } catch (e) {
       // 失败回滚 — 仅当仍是同一订阅才回滚视图; 缓存镜像始终回滚 (原订阅)
+      relCountsShift(outcome, prev);     // S5: 失败 → 计数挪回来
       if (s && state.curSub && state.curSub.id === s.id) {
         setOut(state.deliveredHist, prev);
         renderRelatedPane();
