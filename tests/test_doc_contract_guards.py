@@ -599,6 +599,23 @@ def t_related_counts():
     ck("state.relCounts" in js, "1r.j chip 计数优先用服务端全量口径")
 
 
+def t_update_refuses_stale():
+    """1s. --update 只记账、不替你 bump: 内容变了但 ?v= 没变 → **拒绝** (owner 2026-09-22)。
+
+    同日两次实测事故: 改 site/js/app.js 内容却只跑 --update → 页面引用还是旧版本号,
+    守卫 11/11 通过, 而用户拿到的是缓存旧文件 (表现"补丁明明部署了却没生效")。
+    最危险的状态恰是"内容变了 + 引用没变", 必须在工具层拒绝而不是洗白。
+    """
+    print("== 1s. 资产清单 --update 拒绝未 bump 的内容变更 ==")
+    s = src("scripts/check_asset_versions.py")
+    ck("[REFUSE]" in s and "stale" in s, "1s.a --update 有拒绝分支")
+    ck("--force" in s and "return 3" in s, "1s.b 默认拒绝 + 显式 --force 逃生口")
+    ck("info[\"versions\"] == [old_state[rel].get(\"v\")]" in s
+       or 'info["versions"] == [old_state[rel].get("v")]' in s,
+       "1s.c 判据: 内容 md5 变了 **且** 引用值没变")
+    ck("bump ?v=" in s, "1s.d 拒绝信息直接告诉人怎么修 (先 bump 再 --update)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -621,6 +638,7 @@ def main():
     t_mcp_public_retry()
     t_draft_parallel()
     t_related_counts()
+    t_update_refuses_stale()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

@@ -80,6 +80,8 @@ def collect() -> tuple[dict[str, dict], list[str]]:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--update", action="store_true", help="把当前状态写进清单")
+    ap.add_argument("--force", action="store_true",
+                    help="--update 时允许「内容变了但 ?v= 没变」(默认拒绝)")
     args = ap.parse_args()
 
     current, warns = collect()
@@ -87,6 +89,28 @@ def main() -> int:
         print(f"  [WARN] {w}")
 
     if args.update:
+        # 2026-09-22 (owner 批准): **--update 只记账, 不替你 bump**。
+        #   事故 (同日两次): 改了 site/js/app.js 内容却只跑 --update —— 页面引用还是旧
+        #   版本号, 却没被拦住 (因为 --update 直接把现状写进清单) → 守卫 11/11 通过,
+        #   而用户拿到的是**缓存的旧文件** (表现: "补丁明明部署了却没生效")。
+        #   最危险的状态恰是"内容变了 + 引用没变", 必须在这里拒绝, 而不是洗白。
+        old_state: dict = {}
+        if MANIFEST.exists():
+            try:
+                old_state = json.loads(MANIFEST.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001 — 清单坏了 → 当首次生成
+                old_state = {}
+        stale = [rel for rel, info in sorted(current.items())
+                 if (old_state.get(rel) or {}).get("md5")
+                 and old_state[rel]["md5"] != info["md5"]
+                 and info["versions"] == [old_state[rel].get("v")]]
+        if stale and not args.force:
+            print("[REFUSE] 以下资产**内容变了但 ?v= 没变** —— 拒绝刷新清单。")
+            print("         先在引用它的页面里 bump ?v= (如 20260922c → 20260922d), 再跑 --update:")
+            for rel in stale:
+                print(f"  - {rel} (仍是 ?v={old_state[rel]['v']})")
+            print("         确实要保留旧版本号 (例如回滚到与清单同一份内容) → 加 --force")
+            return 3
         MANIFEST.write_text(
             json.dumps({k: {"md5": v["md5"], "v": v["versions"][-1]} for k, v in current.items()},
                        ensure_ascii=False, indent=1, sort_keys=True) + "\n",
