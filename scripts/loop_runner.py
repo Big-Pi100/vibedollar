@@ -79,7 +79,9 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--sleep", type=float, default=5.0)
     ap.add_argument("--max-subs", type=int, default=50)
-    ap.add_argument("--timeout", type=int, default=900)
+    ap.add_argument("--timeout", type=int, default=2400,
+                    help="单订阅子进程上限 (实测单条草稿 ~3.5s 串行 → 300 条积压要 ~18 分钟; "
+                         "900s 会在 250 条左右被砍断)")
     args = ap.parse_args()
 
     if not os.path.exists(args.template):
