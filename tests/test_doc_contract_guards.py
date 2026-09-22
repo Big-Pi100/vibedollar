@@ -463,6 +463,13 @@ def t_word_face_recipe():
         ck("score_batch.py --sub" in flat, "1m.d %s 重测用同一条执行器" % tag)
     ck("20%" in EN and "20%" in ZH, "1m.e 两份都给了成功判据 (≥20% 在 ≥5 条已判下)")
     ck("vibe_opt_log" in EN and "vibe_opt_log" in ZH, "1m.f 两份都要求写下改了什么 (可追溯)")
+    for body, tag in ((EN, "EN"), (ZH, "ZH")):
+        flat = " ".join(body.split())
+        ck("2c." in body and "vibe_export_leads" in flat and "dry_run=true" in flat,
+           "1m.i %s 有「先免费看库存再领取」(vibe_export_leads / pool_purge dry_run)" % tag)
+        ck("AND" in flat and "facebook marketplace" in flat,
+           "1m.j %s 写明 AND 语义 + 实测泛词/领域词对比" % tag)
+        ck("vibe_pair_exclude" in flat, "1m.k %s 弱词用 pair_exclude 而不是删词" % tag)
     mcp = src("vibedollar_v2/mcp_server.py")
     ck('"stock_no_body"' in mcp, "1m.g 回执暴露 stock_no_body (库存 ≠ 可交付)")
     ck("NOT EXISTS (SELECT 1 FROM post_store p WHERE p.url = lp.url)" in mcp.replace("\n", " "),
