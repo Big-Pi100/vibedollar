@@ -3402,6 +3402,9 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   function outStatsHtml() {
     var s = state.relOutStats || {};
     if (!s.delivered) return '';
+    // 2026-09-22 (owner: "sent 0 · alive 0 · removed 0 · replied 0 (reply rate —) 有什么价值"):
+    //   一条触达都还没发生时, 这行全是 0 与破折号 —— 纯噪声。**有活动才显示**。
+    if (!(s.sent || s.replied || s.alive || s.removed)) return '';
     return '<span class="sync out-stats" title="' + esc(T('rel.outStatsTip')) + '">' +
       esc(T('rel.outStats', { sent: s.sent || 0, alive: s.alive || 0, removed: s.removed || 0,
         replied: s.replied || 0,
@@ -3468,16 +3471,16 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   //   抽成独立函数而不是写在 renderRelatedPane 里 —— 那个函数有 6000 字符的
   //   "动作行 .card-acts" 约定窗口 (scripts/check_ui_conventions.py R2), 往里塞
   //   会把卡片模板挤出窗口 → 假红。
+  // 2026-09-22 (owner: "为什么跟其他标签不在同一行"): 排序/已加载/加载更多
+  //   与筛选 chip **同一个 .flt 容器** → 同一行 (窄屏自动换行), 不再是第二行。
   function relMoreBar(allLen) {
     var _tot = Number((state.curStats && state.curStats.delivered) || allLen);
     var _loaded = Number(state.relLoaded || allLen);
     var _ordNow = state.relOrder || 'new';
-    return '<div class="flt" id="relMore">' +
-      '<button class="flt-btn" id="rel-sort">' +
+    return '<button class="flt-btn" id="rel-sort">' +
         esc(_ordNow === 'old' ? T('rel.sortOld') : T('rel.sortNew')) + '</button>' +
       '<span class="sync">' + esc(T('rel.loadedOf', { n: _loaded, total: _tot })) + '</span>' +
-      (_loaded < _tot ? '<button class="act" id="rel-loadmore">' + esc(T('rel.loadMore')) + '</button>' : '') +
-      '</div>';
+      (_loaded < _tot ? '<button class="act" id="rel-loadmore">' + esc(T('rel.loadMore')) + '</button>' : '');
   }
 
   function renderRelatedPane() {
@@ -3539,11 +3542,13 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
         return !d.outreach_comment_id || !d.outreach_state || d.outreach_state === 'unknown';
       }).length })) + '</span>' +
       outStatsHtml() +
-      syncHint((state.curStats && state.curStats.delivered) || 0, all.length, 'rel-refresh'));
+      // 2026-09-22 (owner: "server 664 · this session 100" 与"已加载 N/共 total"重复):
+      //   相关线索面板只留 Refresh —— 同步口径由下面的"已加载 N / 共 total"承担。
+      '<button class="act quiet" id="rel-refresh">' + esc(T('pane.refresh')) + '</button>');
     var bar = hd + '<div class="flt" id="relFlt">' + chips.map(function (c) {
       return '<button class="flt-btn' + (flt === c[0] ? ' on' : '') + '" data-f="' + c[0] + '">' +
         esc(c[1]) + ' <i>' + cnt(c[0]) + '</i></button>';
-    }).join('') + '</div>' + relMoreBar(all.length);
+    }).join('') + relMoreBar(all.length) + '</div>';
     if (!all.length) {
       pane.innerHTML = bar + paneEmpty('✓', T('lead.deliveredEmpty'), T('recycle.relHint'),
         '', '<button class="act" id="rel-go-pending">' + esc(T('rel.goPending')) + '</button>');
