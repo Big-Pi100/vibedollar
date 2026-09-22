@@ -90,6 +90,7 @@ window.VibeLangTexts = {
   'rel.agoSec': { zh: "{n} 秒", en: "{n}s" },
   'rel.agoMin': { zh: "{n} 分钟", en: "{n}m" },
   'rel.agoHour': { zh: "{n} 小时", en: "{n}h" },
+  'rel.actSkip': { zh: "服务端判定不宜回", en: "Server says: don't reply" },
   'rel.prev': { zh: "上一页", en: "Prev" },
   'rel.next': { zh: "下一页", en: "Next" },
   'rel.pageOf': { zh: "第 {p} / {n} 页 · 共 {total}", en: "Page {p} of {n} · {total} total" },

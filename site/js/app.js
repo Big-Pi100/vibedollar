@@ -3475,18 +3475,55 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   // 排序 + **翻页** (2026-09-22 owner: "为什么是加载更多, 而不是下一页")。
   //   这是一条**工作队列**(逐条处理), 不是"无限浏览"的搜索结果 —— 所以用
   //   页式翻页: 页码/总页数可见、上一页/下一页, 边界禁用; 换阶段/换排序回到第 1 页。
-  function relMoreBar(allLen) {
+  // ── 阶段派生 (2026-09-22 重设计 §3) + 卡片动作按阶段裁剪 (§4, owner 已批) ──
+  function relStageOf(d) {
+    var oc = d.outcome;
+    oc = (oc == null) ? '' : String(oc).trim();
+    if (oc === "''" || oc === 'null' || oc === 'undefined') oc = '';
+    if (oc) return 'done';
+    if (d.draft_skip) return 'skip';
+    if (Number(d.outreach_replies_n || 0) > 0) return 'replied';
+    if (d.outreach_posted_at) return 'sent';
+    return 'pending';
+  }
+  // 只给"这个阶段该做的动作": 待处理 → 复制草稿(无草稿则取建议); 已发出/已回复 → 标记结果;
+  // 不宜回 / 已结束 → 无动作(只读)。owner: 主动作 = 复制草稿。
+  function relCardActs(d, oc) {
+    var st = relStageOf(d);
+    if (st === 'skip') {
+      return '<span class="mi">' + esc(T('rel.actSkip')) + '</span>';
+    }
+    if (st === 'done') return '';
+    if (st === 'pending') {
+      return outAdviceActsHtml(d) +                      // 复制草稿 / 取建议 (已有: 有草稿先给复制)
+        '<button class="act quiet act-detail" data-id="' + d.id + '">' + esc(T('lead.detail')) + '</button>';
+    }
+    // sent / replied: 这时候标记结果才有意义
+    return '<button class="act' + (oc === 'valid' ? ' on' : '') + ' oc-valid" data-id="' + d.id + '">' +
+        esc(T('lead.markValid')) + '</button>' +
+      '<button class="act' + (oc === 'contacted' ? ' on' : '') + ' oc-contact" data-id="' + d.id + '">' +
+        esc(T('lead.markContacted')) + '</button>' +
+      '<button class="act danger oc-invalid" data-id="' + d.id + '">' + esc(T('lead.markInvalid')) + '</button>' +
+      '<button class="act quiet act-detail" data-id="' + d.id + '">' + esc(T('lead.detail')) + '</button>';
+  }
+
+  // 翻页条 (S3): 从筛选行下移到**列表底部**
+  function relPageBar(allLen) {
     var _tot = Number((state.curStats && state.curStats.delivered) || allLen);
     var _pages = Math.max(1, Math.ceil(_tot / REL_PAGE));
     var _p = Math.min(Math.max(1, Number(state.relPage || 1)), _pages);
-    var _ordNow = state.relOrder || 'new';
-    return '<button class="flt-btn" id="rel-sort">' +
-        esc(_ordNow === 'old' ? T('rel.sortOld') : T('rel.sortNew')) + '</button>' +
+    return '<div class="flt rel-pg" id="relPg">' +
       '<button class="flt-btn" id="rel-prev"' + (_p <= 1 ? ' disabled' : '') + '>' +
         esc(T('rel.prev')) + '</button>' +
       '<span class="sync">' + esc(T('rel.pageOf', { p: _p, n: _pages, total: _tot })) + '</span>' +
       '<button class="flt-btn" id="rel-next"' + (_p >= _pages ? ' disabled' : '') + '>' +
-        esc(T('rel.next')) + '</button>';
+        esc(T('rel.next')) + '</button></div>';
+  }
+
+  function relMoreBar(allLen) {
+    var _ordNow = state.relOrder || 'new';
+    return '<button class="flt-btn" id="rel-sort">' +
+        esc(_ordNow === 'old' ? T('rel.sortOld') : T('rel.sortNew')) + '</button>';
   }
 
   function renderRelatedPane() {
@@ -3625,18 +3662,14 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
         (d.delivered_at ? '<span class="mi">' + esc(T('lead.delivered')) + ': <b>' + esc(fmt(d.delivered_at)) + '</b></span>' : '') +
         '</div>' +
         // 统一动作行 (2026-09-12): 状态动作在中性 .act 上, 选中态 = 主色; 导航统一放右侧
-        '<div class="card-acts">' +
-        '<button class="act' + (oc === 'valid' ? ' on' : '') + ' oc-valid" data-id="' + d.id + '">' + esc(T('lead.markValid')) + '</button>' +
-        '<button class="act' + (oc === 'contacted' ? ' on' : '') + ' oc-contact" data-id="' + d.id + '">' + esc(T('lead.markContacted')) + '</button>' +
-        '<button class="act danger oc-invalid" data-id="' + d.id + '">' + esc(T('lead.markInvalid')) + '</button>' +
-        '<span class="nav">' +
-        outAdviceActsHtml(d) +
-        '<button class="act quiet act-detail" data-id="' + d.id + '">' + esc(T('lead.detail')) + '</button>' +
-        (d.url ? '<a class="act quiet" href="' + esc(normUrl(d.url)) + '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a>' : '') +
-        '</span>' +
+        // 2026-09-22 (S4, owner 已批): 动作**按阶段裁剪**, 主动作 = 复制草稿。
+        //   待处理 → 复制草稿/取建议; 已发出/已回复 → 标记结果; 不宜回/已结束 → 只读。
+        '<div class="card-acts">' + relCardActs(d, oc) +
+        (d.url ? '<span class="nav"><a class="act quiet" href="' + esc(normUrl(d.url)) +
+          '" target="_blank" rel="noopener">' + esc(T('lead.openReddit')) + '</a></span>' : '') +
         '</div>' +
         '</div></div>';
-    }).join('');
+    }).join('') + relPageBar(all.length);   // S3: 翻页条在列表底部
     pane.querySelectorAll('.oc-valid').forEach(function (b) {
       b.addEventListener('click', function () { markDelivered(Number(b.getAttribute('data-id')), 'valid'); });
     });
