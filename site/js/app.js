@@ -3471,16 +3471,21 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   //   抽成独立函数而不是写在 renderRelatedPane 里 —— 那个函数有 6000 字符的
   //   "动作行 .card-acts" 约定窗口 (scripts/check_ui_conventions.py R2), 往里塞
   //   会把卡片模板挤出窗口 → 假红。
-  // 2026-09-22 (owner: "为什么跟其他标签不在同一行"): 排序/已加载/加载更多
-  //   与筛选 chip **同一个 .flt 容器** → 同一行 (窄屏自动换行), 不再是第二行。
+  // 排序 + **翻页** (2026-09-22 owner: "为什么是加载更多, 而不是下一页")。
+  //   这是一条**工作队列**(逐条处理), 不是"无限浏览"的搜索结果 —— 所以用
+  //   页式翻页: 页码/总页数可见、上一页/下一页, 边界禁用; 换阶段/换排序回到第 1 页。
   function relMoreBar(allLen) {
     var _tot = Number((state.curStats && state.curStats.delivered) || allLen);
-    var _loaded = Number(state.relLoaded || allLen);
+    var _pages = Math.max(1, Math.ceil(_tot / REL_PAGE));
+    var _p = Math.min(Math.max(1, Number(state.relPage || 1)), _pages);
     var _ordNow = state.relOrder || 'new';
     return '<button class="flt-btn" id="rel-sort">' +
         esc(_ordNow === 'old' ? T('rel.sortOld') : T('rel.sortNew')) + '</button>' +
-      '<span class="sync">' + esc(T('rel.loadedOf', { n: _loaded, total: _tot })) + '</span>' +
-      (_loaded < _tot ? '<button class="act" id="rel-loadmore">' + esc(T('rel.loadMore')) + '</button>' : '');
+      '<button class="flt-btn" id="rel-prev"' + (_p <= 1 ? ' disabled' : '') + '>' +
+        esc(T('rel.prev')) + '</button>' +
+      '<span class="sync">' + esc(T('rel.pageOf', { p: _p, n: _pages, total: _tot })) + '</span>' +
+      '<button class="flt-btn" id="rel-next"' + (_p >= _pages ? ' disabled' : '') + '>' +
+        esc(T('rel.next')) + '</button>';
   }
 
   function renderRelatedPane() {
@@ -3648,6 +3653,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       (function (b) {
         b.addEventListener('click', function () {
           state.relStage = b.getAttribute('data-f') || 'pending';
+          state.relPage = 1;                 // 换阶段回到第 1 页
           renderRelatedPane();
         });
       })(btns[i]);
@@ -3659,15 +3665,23 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       if (!s2) return;
       var next = (state.relOrder === 'old') ? 'new' : 'old';
       state.relOrder = next;
-      state.relLoaded = 0;
+      state.relPage = 1;                     // 换序回到第 1 页 (否则页码与内容会错位)
       loadDelivered(s2.id, false, { order: next, offset: 0 });   // 换序必须从第 0 页重拉
     });
-    var mb = pane.querySelector('#rel-loadmore');
-    if (mb) mb.addEventListener('click', function () {
+    // 页式翻页: 换页 = 整页替换 (不是追加) —— 队列语义下用户要的是"这一页处理完再翻页"
+    var pb = pane.querySelector('#rel-prev');
+    if (pb) pb.addEventListener('click', function () {
       var s3 = state.curSub;
-      if (!s3) return;
-      var off = Number(state.relLoaded || (state.deliveredHist || []).length || 0);
-      loadDelivered(s3.id, false, { append: true, offset: off });
+      if (!s3 || state.relPage <= 1) return;
+      state.relPage = Number(state.relPage || 1) - 1;
+      loadDelivered(s3.id, false, { offset: (state.relPage - 1) * REL_PAGE });
+    });
+    var nb = pane.querySelector('#rel-next');
+    if (nb) nb.addEventListener('click', function () {
+      var s4 = state.curSub;
+      if (!s4) return;
+      state.relPage = Number(state.relPage || 1) + 1;
+      loadDelivered(s4.id, false, { offset: (state.relPage - 1) * REL_PAGE });
     });
   }
 
