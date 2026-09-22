@@ -3473,16 +3473,6 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   //   会把卡片模板挤出窗口 → 假红。
   // 2026-09-22 (owner: "为什么跟其他标签不在同一行"): 排序/已加载/加载更多
   //   与筛选 chip **同一个 .flt 容器** → 同一行 (窄屏自动换行), 不再是第二行。
-  // 标记结果下拉栏 (2026-09-22 owner: 合并 全部/有效/已触达/无效)
-  function relOutcomeSel(sel, opts, cnt) {
-    return '<select class="flt-sel" id="rel-oc" title="' + esc(T('rel.ocTip')) + '">' +
-      '<option value=""' + (sel === '' ? ' selected' : '') + '>' + esc(T('rel.ocPh')) + '</option>' +
-      opts.map(function (o) {
-        return '<option value="' + o[0] + '"' + (sel === o[0] ? ' selected' : '') + '>' +
-          esc(o[1]) + ' (' + cnt(o[0]) + ')</option>';
-      }).join('') + '</select>';
-  }
-
   function relMoreBar(allLen) {
     var _tot = Number((state.curStats && state.curStats.delivered) || allLen);
     var _loaded = Number(state.relLoaded || allLen);
@@ -3523,31 +3513,36 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       if (v === "''" || v === '' || v === 'null' || v === 'undefined') return '';
       return v;
     };
-    // 默认收敛到「未处理」—— 已触达/已标记的线索不再永远占着默认视图 (owner 2026-09-22)
-    var flt = state.relFilter || 'un';
-    var _posted = function (d) { return !!d.outreach_posted_at; };
-    // 触达建议的**结论**随行返回 (has_draft / draft_skip), 不需要再逐行扇出 advice
-    var _match = function (d, v) {
-      if (v === 'un') return ocv(d) === '';
-      if (v === 'all') return true;
-      if (v === 'draft') return !!d.has_draft && !_posted(d);   // 有草稿待发
-      if (v === 'skip') return !!d.draft_skip;                  // 服务端已判「不该回」
-      return ocv(d) === v;
+    // ── 阶段模型 (2026-09-22 重设计 §3, owner 已批): 一条线索只有一个阶段 ──
+    //   待处理 → 不宜回 → 已发出 → 已回复 → 已结束; 全部由**行内事实**派生 (服务端零语义)。
+    var _stage = function (d) {
+      if (ocv(d)) return 'done';                                  // 人工标记过 → 已结束
+      if (d.draft_skip) return 'skip';                            // 服务端判「不该回」
+      if (Number(d.outreach_replies_n || 0) > 0) return 'replied';
+      if (d.outreach_posted_at) return 'sent';
+      return 'pending';
     };
-    // 计数优先级: 服务端全量 counts > 页内计数 (翻页时页内计数会变, 容易误导)
-    var _srvCnt = state.relCounts;
+    var STAGES = [['pending', T('rel.stPending')], ['skip', T('rel.stSkip')],
+                  ['sent', T('rel.stSent')], ['replied', T('rel.stReplied')],
+                  ['done', T('rel.stDone')]];
+    var flt = state.relStage || 'pending';                        // 默认落「待处理」
+    var _match = function (d, v) { return _stage(d) === v; };
+    // 计数**同源**: 只用服务端全量 counts (页内数字不上屏 —— 否则出现 100 vs 664 并存)
+    var _sc = state.relCounts || {};
+    var _num = function (k) { return (_sc[k] == null ? null : Number(_sc[k])); };
+    var _allN = _num('all');
     var cnt = function (v) {
-      if (_srvCnt && _srvCnt[v] != null) return Number(_srvCnt[v]);
-      return all.filter(function (d) { return _match(d, v); }).length;
+      if (_allN == null) return all.filter(function (d) { return _match(d, v); }).length;
+      var _done = (_num('valid') || 0) + (_num('invalid') || 0) + (_num('contacted') || 0);
+      var _sent = _num('sent') || 0;
+      var _rep = _num('replied') || 0;
+      var _skip = _num('skip') || 0;
+      if (v === 'skip') return _skip;
+      if (v === 'replied') return _rep;
+      if (v === 'sent') return Math.max(0, _sent - _rep);
+      if (v === 'done') return _done;
+      return Math.max(0, _allN - _skip - _sent - _done);          // 待处理 = 其余
     };
-    // 2026-09-22 (owner: "标签太多, 全部/有效/已触达/无效 完全可以合并成一个下拉栏"):
-    //   主筛选只留 3 个 chip; 标记结果类 4 个收进下拉栏 (一行放得下, 不长期占宽)。
-    var chips = [
-      ['un', T('rel.fUn')], ['draft', T('rel.fDraft')], ['skip', T('rel.fSkip')],
-    ];
-    var OC_OPTS = [['all', T('rel.fAll')], ['valid', T('rel.fValid')],
-                   ['contacted', T('lead.outcomeContacted')], ['invalid', T('lead.outcomeInvalid')]];
-    var _ocSel = OC_OPTS.some(function (o) { return o[0] === flt; }) ? flt : '';
     // 2026-09-12 P2: 头部统一 (标题 + 说明 + 服务端/本会话同步 + 刷新)
     var hd = paneHd(T('rel.title'), T('rel.sub'),
       '<span class="sync">' + esc(T('rel.pendingN', { n: all.filter(function (d) {
@@ -3557,10 +3552,10 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       // 2026-09-22 (owner: "server 664 · this session 100" 与"已加载 N/共 total"重复):
       //   相关线索面板只留 Refresh —— 同步口径由下面的"已加载 N / 共 total"承担。
       '<button class="act quiet" id="rel-refresh">' + esc(T('pane.refresh')) + '</button>');
-    var bar = hd + '<div class="flt" id="relFlt">' + chips.map(function (c) {
+    var bar = hd + '<div class="flt" id="relFlt">' + STAGES.map(function (c) {
       return '<button class="flt-btn' + (flt === c[0] ? ' on' : '') + '" data-f="' + c[0] + '">' +
         esc(c[1]) + ' <i>' + cnt(c[0]) + '</i></button>';
-    }).join('') + relOutcomeSel(_ocSel, OC_OPTS, cnt) + relMoreBar(all.length) + '</div>';
+    }).join('') + relMoreBar(all.length) + '</div>';
     if (!all.length) {
       pane.innerHTML = bar + paneEmpty('✓', T('lead.deliveredEmpty'), T('recycle.relHint'),
         '', '<button class="act" id="rel-go-pending">' + esc(T('rel.goPending')) + '</button>');
@@ -3652,18 +3647,12 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     for (var i = 0; i < btns.length; i++) {
       (function (b) {
         b.addEventListener('click', function () {
-          state.relFilter = b.getAttribute('data-f') || 'un';
+          state.relStage = b.getAttribute('data-f') || 'pending';
           renderRelatedPane();
         });
       })(btns[i]);
     }
     // 2026-09-22: 时间排序 (新→旧 / 旧→新) + 分页「加载更多」
-    // 2026-09-22: 标记结果下拉栏 (替代原先 4 个 chip)
-    var sel = pane.querySelector('#rel-oc');
-    if (sel) sel.addEventListener('change', function () {
-      state.relFilter = sel.value || 'un';
-      renderRelatedPane();
-    });
     var sb = pane.querySelector('#rel-sort');
     if (sb) sb.addEventListener('click', function () {
       var s2 = state.curSub;

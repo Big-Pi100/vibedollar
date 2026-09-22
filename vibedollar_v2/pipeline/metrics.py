@@ -340,11 +340,19 @@ def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
             try:
                 _rows = conn.execute(
                     "SELECT COALESCE(outcome,''), length(COALESCE(outreach_draft,'')), "
-                    "COALESCE(draft_skip,''), outreach_posted_at FROM delivered_log " + cond,
+                    "COALESCE(draft_skip,''), outreach_posted_at, "
+                    "COALESCE(outreach_replies_n, 0) FROM delivered_log " + cond,
                     params).fetchall()
+                # 2026-09-22 (Related tab 重设计 §8): 只补两个**纯计数** sent/replied ——
+                #   阶段由前端从行内事实派生, 服务端不加语义字段。
                 _c = {"all": len(_rows), "un": 0, "draft": 0, "skip": 0,
-                      "valid": 0, "invalid": 0, "contacted": 0}
-                for _oc, _dl, _sk, _posted in _rows:
+                      "valid": 0, "invalid": 0, "contacted": 0,
+                      "sent": 0, "replied": 0}
+                for _oc, _dl, _sk, _posted, _rep in _rows:
+                    if _posted:
+                        _c["sent"] += 1
+                    if int(_rep or 0) > 0:
+                        _c["replied"] += 1
                     _o = str(_oc or "").strip()
                     if _o in ("''", "null", "undefined"):
                         _o = ""
