@@ -54,7 +54,21 @@ def main() -> int:
         if i < 0:
             fails.append(f"R2 找不到 {fn}")
             continue
-        body = js[i:i + 6000]
+        # 2026-09-22: 窗口从"固定 6000 字符"改成**括号配平取整个函数体** ——
+        #   相关线索面板加了筛选/下拉/排序/分页后函数自然变长, 固定窗口把卡片模板
+        #   挤出窗口 → 假红 (R2 误报"未使用统一动作行")。窗口是启发式, 配平才是判据;
+        #   找不到配平就退回 6000 字符窗口 (老行为, 不放宽)。
+        _d = 0
+        _end = -1
+        for _j in range(js.find("{", i), len(js)):
+            if js[_j] == "{":
+                _d += 1
+            elif js[_j] == "}":
+                _d -= 1
+                if _d == 0:
+                    _end = _j
+                    break
+        body = js[i:_end + 1] if _end > i else js[i:i + 6000]
         if "card-acts" not in body:
             fails.append(f"R2 {label} 未使用统一动作行 .card-acts")
 

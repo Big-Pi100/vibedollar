@@ -3473,6 +3473,16 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   //   会把卡片模板挤出窗口 → 假红。
   // 2026-09-22 (owner: "为什么跟其他标签不在同一行"): 排序/已加载/加载更多
   //   与筛选 chip **同一个 .flt 容器** → 同一行 (窄屏自动换行), 不再是第二行。
+  // 标记结果下拉栏 (2026-09-22 owner: 合并 全部/有效/已触达/无效)
+  function relOutcomeSel(sel, opts, cnt) {
+    return '<select class="flt-sel" id="rel-oc" title="' + esc(T('rel.ocTip')) + '">' +
+      '<option value=""' + (sel === '' ? ' selected' : '') + '>' + esc(T('rel.ocPh')) + '</option>' +
+      opts.map(function (o) {
+        return '<option value="' + o[0] + '"' + (sel === o[0] ? ' selected' : '') + '>' +
+          esc(o[1]) + ' (' + cnt(o[0]) + ')</option>';
+      }).join('') + '</select>';
+  }
+
   function relMoreBar(allLen) {
     var _tot = Number((state.curStats && state.curStats.delivered) || allLen);
     var _loaded = Number(state.relLoaded || allLen);
@@ -3530,12 +3540,14 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       if (_srvCnt && _srvCnt[v] != null) return Number(_srvCnt[v]);
       return all.filter(function (d) { return _match(d, v); }).length;
     };
+    // 2026-09-22 (owner: "标签太多, 全部/有效/已触达/无效 完全可以合并成一个下拉栏"):
+    //   主筛选只留 3 个 chip; 标记结果类 4 个收进下拉栏 (一行放得下, 不长期占宽)。
     var chips = [
       ['un', T('rel.fUn')], ['draft', T('rel.fDraft')], ['skip', T('rel.fSkip')],
-      ['all', T('rel.fAll')],
-      ['valid', T('rel.fValid')],
-      ['contacted', T('lead.outcomeContacted')], ['invalid', T('lead.outcomeInvalid')],
     ];
+    var OC_OPTS = [['all', T('rel.fAll')], ['valid', T('rel.fValid')],
+                   ['contacted', T('lead.outcomeContacted')], ['invalid', T('lead.outcomeInvalid')]];
+    var _ocSel = OC_OPTS.some(function (o) { return o[0] === flt; }) ? flt : '';
     // 2026-09-12 P2: 头部统一 (标题 + 说明 + 服务端/本会话同步 + 刷新)
     var hd = paneHd(T('rel.title'), T('rel.sub'),
       '<span class="sync">' + esc(T('rel.pendingN', { n: all.filter(function (d) {
@@ -3548,7 +3560,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     var bar = hd + '<div class="flt" id="relFlt">' + chips.map(function (c) {
       return '<button class="flt-btn' + (flt === c[0] ? ' on' : '') + '" data-f="' + c[0] + '">' +
         esc(c[1]) + ' <i>' + cnt(c[0]) + '</i></button>';
-    }).join('') + relMoreBar(all.length) + '</div>';
+    }).join('') + relOutcomeSel(_ocSel, OC_OPTS, cnt) + relMoreBar(all.length) + '</div>';
     if (!all.length) {
       pane.innerHTML = bar + paneEmpty('✓', T('lead.deliveredEmpty'), T('recycle.relHint'),
         '', '<button class="act" id="rel-go-pending">' + esc(T('rel.goPending')) + '</button>');
@@ -3646,6 +3658,12 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       })(btns[i]);
     }
     // 2026-09-22: 时间排序 (新→旧 / 旧→新) + 分页「加载更多」
+    // 2026-09-22: 标记结果下拉栏 (替代原先 4 个 chip)
+    var sel = pane.querySelector('#rel-oc');
+    if (sel) sel.addEventListener('change', function () {
+      state.relFilter = sel.value || 'un';
+      renderRelatedPane();
+    });
     var sb = pane.querySelector('#rel-sort');
     if (sb) sb.addEventListener('click', function () {
       var s2 = state.curSub;

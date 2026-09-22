@@ -86,6 +86,8 @@ window.VibeLangTexts = {
   'rel.fDraft': { zh: "有草稿待发", en: "Draft ready" },
   'rel.fSkip': { zh: "判定不该回", en: "Skipped" },
   'rel.loadMore': { zh: "加载更多", en: "Load more" },
+  'rel.ocPh': { zh: "标记结果：全部…", en: "Outcome: any" },
+  'rel.ocTip': { zh: "按标记结果筛选（有效/已触达/无效）", en: "Filter by marked outcome" },
   'rel.loadedOf': { zh: "已加载 {n} / 共 {total}", en: "{n} of {total} loaded" },
   'rel.sortNew': { zh: "时间：新→旧", en: "Time: newest first" },
   'rel.sortOld': { zh: "时间：旧→新", en: "Time: oldest first" },
