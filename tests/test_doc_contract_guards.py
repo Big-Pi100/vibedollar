@@ -533,6 +533,29 @@ def t_runner_single_source():
        "1o.g 循环逻辑确实在 skill 模板里 (同一份被客户与内部共用)")
 
 
+
+
+def t_mcp_public_retry():
+    """1p. 公网 MCP 端点必须重试而不是改道 (owner 2026-09-22: "必须走公网, 这是原则")。
+
+    实测形态: ssl.SSLEOFError UNEXPECTED_EOF_WHILE_READING / 握手超时 / RemoteDisconnected。
+    素材采集每小时一轮, 一次瞬断丢一轮 (调度日志"采集 4 订阅"而非 12)。修法只有重试/退避 ——
+    不许把机上消费者改道 loopback (客户走的就是公网, 改道等于掩盖真实路径的问题)。
+    """
+    print("== 1p. 公网端点重试 (collector) ==")
+    s = src("case_sources/material/collector.py")
+    ck("MCP_RETRIES" in s and "MCP_BACKOFF_S" in s, "1p.a 有重试次数与退避常量")
+    ck("def _is_transient(" in s, "1p.b 瞬态错误判定独立成函数 (可单测)")
+    ck("ssl.SSLError" in s and "RemoteDisconnected" in s and "socket.timeout" in s,
+       "1p.c 覆盖实测形态 (TLS EOF / 连接被掐 / 握手超时)")
+    ck(s.count("for attempt in range(MCP_RETRIES)") >= 2,
+       "1p.d 握手 (_initialize) 与调用 (_call) 都重试", s.count("for attempt in range(MCP_RETRIES)"))
+    ck("e.code in (400, 404)" in s and "_initialize(key)" in s,
+       "1p.e 会话失效 (mcp-server 重启) → 丢会话重握手 (否则该 key 永久卡死)")
+    ck("必须走公网端点" in s, "1p.f 代码里写明原则 (禁止用 loopback 掩盖)")
+    ck("127.0.0.1" not in s and "localhost" not in s, "1p.g collector 不得出现 loopback 端点")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -552,6 +575,7 @@ def main():
     t_word_face_recipe()
     t_runner_template()
     t_runner_single_source()
+    t_mcp_public_retry()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

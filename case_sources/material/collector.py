@@ -24,6 +24,28 @@ MAX_SCORE_BATCH = 50  # 单批评分上限 (对齐 tier max_results)
 PROTOCOL_VERSION = "2025-03-26"  # MCP Streamable HTTP 协议版本
 
 
+# 2026-09-22: 公网 MCP 端点会**间歇性**失败 —— 实测两种形态:
+#   ssl.SSLEOFError: UNEXPECTED_EOF_WHILE_READING (TLS 握手被截断)
+#   urlopen error _ssl.c:983: The handshake operation timed out / RemoteDisconnected
+# 素材采集是**每小时**跑的, 一次瞬断就丢一轮 (调度日志里"采集 4 订阅"而非 12 就是它)。
+# 原则: **必须走公网端点** (客户走的就是这条路) —— 所以修法是重试/退避, 不是改走 loopback。
+# 对齐 skill 的 scripts/mcp.py (它已带 3 次退避重试)。
+MCP_RETRIES = 3
+MCP_BACKOFF_S = 1.5
+_TRANSIENT_HTTP = (429, 500, 502, 503, 504)
+
+
+def _is_transient(e: BaseException) -> bool:
+    import http.client
+    import socket
+    import ssl
+    if isinstance(e, urllib.error.HTTPError):
+        return e.code in _TRANSIENT_HTTP
+    return isinstance(e, (urllib.error.URLError, ssl.SSLError, socket.timeout,
+                          TimeoutError, ConnectionError,
+                          http.client.RemoteDisconnected, http.client.HTTPException))
+
+
 class MaterialCollector:
     """素材采集器 — MCP 客户端 (营销账号 key 池, round-robin)。
 
@@ -61,10 +83,19 @@ class MaterialCollector:
                 "User-Agent": ("Mozilla/5.0 (compatible; vibedollar-material/0.1; "
                                "+https://vibedollar.net)"),
             })
-        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
-            sid = resp.headers.get("Mcp-Session-Id") or resp.headers.get("mcp-session-id")
-            resp.read()  # 消费 body
-        return sid or ""
+        # 握手也重试 (公网 TLS 偶发 SSLEOFError/握手超时 —— 一次失败整批就没了)
+        for attempt in range(MCP_RETRIES):
+            try:
+                with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+                    sid = resp.headers.get("Mcp-Session-Id") or resp.headers.get("mcp-session-id")
+                    resp.read()  # 消费 body
+                return sid or ""
+            except Exception as e:  # noqa: BLE001
+                if _is_transient(e) and attempt < MCP_RETRIES - 1:
+                    time.sleep(MCP_BACKOFF_S * (attempt + 1))
+                    continue
+                raise
+        return ""
 
     def _call(self, name: str, arguments: dict | None = None, key: str | None = None):
         """FastMCP HTTP transport — tools/call。返回工具返回值的 JSON dict。"""
@@ -86,9 +117,35 @@ class MaterialCollector:
             "method": "tools/call",
             "params": {"name": name, "arguments": arguments or {}},
         }).encode()
-        req = urllib.request.Request(MCP_URL, data=body, headers=headers)
-        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
+        raw = ""
+        for attempt in range(MCP_RETRIES):
+            req = urllib.request.Request(MCP_URL, data=body, headers=headers)
+            try:
+                with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+                    raw = resp.read().decode("utf-8", errors="replace")
+                break
+            except urllib.error.HTTPError as e:  # noqa: BLE001
+                # 会话失效 (mcp-server 每次部署都重启 → 旧 Mcp-Session-Id 变 400/404):
+                # 丢会话 → 重新握手 → 再来一次 (否则该 key 会**永久**卡在坏会话上)
+                if e.code in (400, 404) and self._sessions.get(key):
+                    self._sessions.pop(key, None)
+                    headers.pop("Mcp-Session-Id", None)
+                    try:
+                        self._sessions[key] = self._initialize(key)
+                        if self._sessions[key]:
+                            headers["Mcp-Session-Id"] = self._sessions[key]
+                        continue
+                    except Exception:  # noqa: BLE001 — 重握手也失败 → 走下面的重试/抛错
+                        pass
+                if e.code in _TRANSIENT_HTTP and attempt < MCP_RETRIES - 1:
+                    time.sleep(MCP_BACKOFF_S * (attempt + 1))
+                    continue
+                raise RuntimeError(f"MCP {name} HTTP {e.code}: {e.read()[:200]}")
+            except Exception as e:  # noqa: BLE001
+                if _is_transient(e) and attempt < MCP_RETRIES - 1:
+                    time.sleep(MCP_BACKOFF_S * (attempt + 1))
+                    continue
+                raise RuntimeError(f"MCP {name} 连接失败 (重试 {attempt + 1} 次): {e}")
         # FastMCP 可能返回 SSE/JSON — 取最后一个 JSON 对象
         data = _parse_mcp_response(raw)
         # 错误传播 (工具层 error 字段)
