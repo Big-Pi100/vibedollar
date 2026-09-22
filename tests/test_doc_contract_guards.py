@@ -400,6 +400,18 @@ def t_loop_log():
     ck('"log": _loop_log_rows' in mcp, "1k.f vibe_supply_status 回执带 log[] (只读, 无按钮)")
     ck("LIMIT 30" in mcp.split("_loop_log_rows")[1][:900],
        "1k.g 读回有条数上限 (日志不是全表扫描)")
+    # 2026-09-22 (owner: 日志既方便客户看懂 agent 干了什么, 也方便我们排查) ——
+    # 面变更 (词/清单/口径) 与循环事件必须在**同一本账**里, 否则"为什么这一轮变了"
+    # 只能靠人回想 agent 什么时候改过 sd/清单。
+    ck('_loop_log("face_sd"' in mcp, "1k.i 口径变更 (vibe_sd_update) 也进这本账")
+    _seg = (mcp.split("# 面变更 (词/清单) 各有自己的流水表")[1][:2000]
+            if "# 面变更 (词/清单) 各有自己的流水表" in mcp else "")
+    ck('"face_kw"' in _seg and "kw_change_log" in _seg,
+       "1k.j 词变更流水合进同一时间线 (按 batch 归组, 免得刷满 30 条)")
+    ck('"face_sub"' in _seg and "sub_change_log" in _seg,
+       "1k.k 清单变更流水合进同一时间线")
+    ck("_loop_log_rows.sort(" in mcp and "_loop_log_rows[-30:]" in mcp,
+       "1k.l 三源合并后按时间排序 + 截断 (账是时间线, 不是三堆)")
     rl = src("vibedollar_v2/pipeline/run_log.py")
     det = rl.split("DETAIL_EVENTS = {")[1].split("}")[0]
     ck("intake_claim" not in det and "intake_score" not in det,

@@ -5093,6 +5093,14 @@ def vibe_sd_update(
                                     _lg["lang_source"]))
         else:
             resp["lang_note"] = _lg["lang_note"]
+        # 2026-09-22 (owner: 日志既方便客户看懂 agent 干了什么, 也方便我们排查):
+        #   口径变更也进**同一本循环账** (读回见 vibe_supply_status.log[]) ——
+        #   否则"为什么这一轮变了"只能靠人回想 agent 什么时候改了 sd。
+        _loop_log("face_sd", True, "sub%s" % subscription_id,
+                  "fields=%s truncated=%s lang=%s%s"
+                  % (",".join(k for k, v in nxt.items() if v) or "-",
+                     ",".join(sorted(truncated)) or "-", _lg["lang"],
+                     " lang_mismatch" if _got != _lg["lang"] else ""))
         return resp
     finally:
         conn.close()
@@ -5318,13 +5326,37 @@ def vibe_supply_status(
             _ll = conn.execute(
                 "SELECT ts, event, ok, detail FROM run_log WHERE product=? "
                 "AND event IN ('pipeline_sub','pipeline_blocked',"
-                "'intake_claim','intake_score') "
+                "'intake_claim','intake_score','face_sd') "
                 "ORDER BY id DESC LIMIT 30",
                 (f"sub{subscription_id}",)).fetchall()
             for ts, ev, okf, detail in reversed(_ll):
                 _loop_log_rows.append({"ts": ts, "event": ev,
                                        "ok": int(okf or 0),
                                        "detail": str(detail or "")})
+            # 面变更 (词/清单) 各有自己的流水表 —— 合进这本账, 一张时间线才解释得了
+            # "为什么这一轮变了" (词按 batch 归组, 免得一次加 100 词刷满 30 条)
+            try:
+                for ts, action, n, via in conn.execute(
+                        "SELECT MIN(ts), action, COUNT(*), MIN(via) FROM kw_change_log "
+                        "WHERE sub_id=? GROUP BY batch_id, action ORDER BY MIN(id) DESC "
+                        "LIMIT 20", (subscription_id,)).fetchall():
+                    _loop_log_rows.append({
+                        "ts": ts, "event": "face_kw", "ok": 1,
+                        "detail": "action=%s n=%d via=%s" % (action, int(n or 0), via or "-")})
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                for ts, action, sub2, via in conn.execute(
+                        "SELECT ts, action, sub, via FROM sub_change_log "
+                        "WHERE sub_id=? ORDER BY id DESC LIMIT 20",
+                        (subscription_id,)).fetchall():
+                    _loop_log_rows.append({
+                        "ts": ts, "event": "face_sub", "ok": 1,
+                        "detail": "action=%s sub=%s via=%s" % (action, sub2 or "-", via or "-")})
+            except Exception:  # noqa: BLE001
+                pass
+            _loop_log_rows.sort(key=lambda x: str(x.get("ts") or ""))
+            _loop_log_rows = _loop_log_rows[-30:]
         except Exception:  # noqa: BLE001 — 日志读取失败不影响主返回
             pass
         return {"ok": True, "data": {
