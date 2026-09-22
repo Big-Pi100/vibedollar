@@ -5326,7 +5326,7 @@ def vibe_supply_status(
             _ll = conn.execute(
                 "SELECT ts, event, ok, detail FROM run_log WHERE product=? "
                 "AND event IN ('pipeline_sub','pipeline_blocked',"
-                "'intake_claim','intake_score','face_sd') "
+                "'intake_claim','intake_score','face_sd','stale_judge') "
                 "ORDER BY id DESC LIMIT 30",
                 (f"sub{subscription_id}",)).fetchall()
             for ts, ev, okf, detail in reversed(_ll):

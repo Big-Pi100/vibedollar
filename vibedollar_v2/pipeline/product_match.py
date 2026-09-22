@@ -560,6 +560,62 @@ def _blocked_result(sub_id: int, gate: str, note: str, t0: float,
             "t": round(time.time() - t0, 1)}
 
 
+
+
+# ── 循环活性告警 (2026-09-22) ─────────────────────────────────────────────
+# 由来 (实测): 8 个非营销客户订阅里 **6 个的判定停在 11~14 天前或从未判过**,
+# 而库存堆着 (345: 5,003 待领 / 90% >7d; 397+398: 1,162 条一次没判)。
+# 服务端此前只在 gap_reason 里回答"供给够不够", **不回答"循环停没停"** ——
+# 于是"卖出去但没人用"这件事在数据里是隐形的。本函数把"停了多少天"写成日志事件,
+# 进同一本账 (vibe_supply_status.log[]) —— 客户看得懂, 我们排查时一眼定位。
+JUDGE_STALE_DAYS = 3      # 超过 N 天没有判定 = 循环停了 (客户口径: 稳态每天一次就该判)
+
+
+def _log_judge_stale(sub_id: int) -> None:
+    """库存有货但很久没人判定 → 落一条 stale_judge (每天最多一条)。失败静默。"""
+    try:
+        from vibedollar_v2.pipeline import run_log
+        c = _conn()
+        try:
+            last = c.execute(
+                "SELECT MAX(scored_at) FROM scoring_feedback WHERE sub_id=?",
+                (sub_id,)).fetchone()
+            last_ts = (last[0] if last else "") or ""
+            stock = pending = 0
+            for st2, n2 in c.execute(
+                    "SELECT status, COUNT(*) FROM lead_pool WHERE sub_id=? "
+                    "AND status IN ('new','sent') GROUP BY status", (sub_id,)).fetchall():
+                if st2 == "new":
+                    stock = int(n2 or 0)
+                elif st2 == "sent":
+                    pending = int(n2 or 0)
+        finally:
+            c.close()
+        if stock + pending <= 0:
+            return                      # 没货 → 不是"停了", 是没料 (另一类问题)
+        days = None
+        if last_ts:
+            try:
+                _t = time.strptime(str(last_ts)[:19], "%Y-%m-%d %H:%M:%S")
+                days = int((time.time() - time.mktime(_t)) // 86400)
+            except Exception:  # noqa: BLE001 — 时间解析失败 → 当作"从未判过"
+                days = None
+        if days is not None and days < JUDGE_STALE_DAYS:
+            return                      # 判定新鲜 → 不记 (不制造噪声)
+        # 频控: 同一订阅每天最多一条 (否则每 30 分钟一轮会刷满账本)
+        prev = run_log.latest(hours=24, event="stale_judge", product=f"sub{sub_id}", limit=1)
+        if prev:
+            return
+        run_log.log(
+            "stale_judge", True, product=f"sub{sub_id}",
+            detail=("days=%s stock=%d pending=%d — 循环停摆: 有货没人判 "
+                    "(host agent 该跑脚本/调度)" % (days if days is not None else "never",
+                                                    stock, pending)),
+            err="")
+    except Exception:  # noqa: BLE001 — 告警失败绝不影响管线
+        pass
+
+
 def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     """产品侧完整管线: 取词 → 匹配 → raw 入池 (score=0, 零 LLM)。返回统计。"""
     from vibedollar_v2.pipeline import word_pool
@@ -644,7 +700,10 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     #    系统参考分不再生成 (vibe_submit_score 回传分是唯一评分来源)。
     #    _pool_raw 完整覆盖: scored_posts 去重 / record_top_kws / record_sub /
     #    record_kw / _match_comments 评论线索 — 与旧打分路径副作用等价。
-    return _pool_raw(posts, pid, kws, comment_kws, sub_id, info, t0, subs)
+    _out = _pool_raw(posts, pid, kws, comment_kws, sub_id, info, t0, subs)
+    # 2026-09-22: 循环活性告警 —— "有货但很久没人判" 必须可见 (实测 6/8 客户订阅中招)
+    _log_judge_stale(sub_id)
+    return _out
 
 
 # ── 2026-09-05 (P3 后端去 LLM): 冷启动打分路径已移除 (batch_score 不再调用) ──

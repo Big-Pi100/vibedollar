@@ -418,6 +418,29 @@ def t_loop_log():
        "1k.h 新事件不进 DETAIL_EVENTS (⇒ 走 30 天档, 客户日志比运维明细值钱)")
 
 
+
+
+def t_stale_judge_alarm():
+    """1l. 循环活性告警 (2026-09-22): "有货但很久没人判" 必须写进同一本账。
+
+    由来 (实测): 8 个非营销客户订阅里 6 个判定停在 11~14 天前或从未判过, 而库存堆着
+    (345: 5,003 待领/90% >7d; 397+398: 1,162 条一次没判)。服务端此前只在 gap_reason
+    里回答"供给够不够", 不回答"循环停没停" —— 卖出去没人用这件事在数据里是隐形的。
+    """
+    print("== 1l. 循环活性告警 (stale_judge) ==")
+    pm = src("vibedollar_v2/pipeline/product_match.py")
+    mcp = src("vibedollar_v2/mcp_server.py")
+    ck("JUDGE_STALE_DAYS" in pm and "def _log_judge_stale(" in pm,
+       "1l.a 有阈值常量与判定函数")
+    ck("_log_judge_stale(sub_id)" in pm, "1l.b 每轮匹配后调用 (与 run_product_pipeline 同路径)")
+    ck('"stale_judge"' in pm, "1l.c 事件名 stale_judge")
+    ck("hours=24, event=\"stale_judge\"" in pm, "1l.d 频控: 同订阅每天最多一条")
+    ck("stock + pending <= 0" in pm, "1l.e 没货不记 (那是没料, 不是停摆)")
+    ck("days is not None and days < JUDGE_STALE_DAYS" in pm, "1l.f 判定新鲜不记 (不制造噪声)")
+    ck("'stale_judge'" in mcp.split("_loop_log_rows")[1][:1200],
+       "1l.g 读回 log[] 认这个事件 (否则写了看不见)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -433,6 +456,7 @@ def main():
     t_supply_stats_visible()
     t_loop_cadence()
     t_loop_log()
+    t_stale_judge_alarm()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
