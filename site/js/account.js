@@ -1196,9 +1196,13 @@
 
   // ── 初始化 ──────────────────────────────────────────────────────────
   function parsePlanParam() {
-    var params = new URLSearchParams(window.location.search);
-    var plan = params.get('plan');
-    state.jumpToPay = params.has('plan');
+    // 2026-09-23 (GSC 排查): pricing 页的升级/充值链接从 `?plan=` 改成 `#plan=` —— 片段
+    //   不会进服务器、也不会被 Google 当成**独立 URL** 抓一份(之前 account.html?plan=topup
+    //   就出现在"已抓取-尚未编入索引"里)。两种形式都认, 老书签/外链不会失效。
+    var qs = new URLSearchParams(window.location.search);
+    var hs = new URLSearchParams(String(window.location.hash || '').replace(/^#/, ''));
+    var plan = qs.get('plan') || hs.get('plan');
+    state.jumpToPay = !!(qs.has('plan') || hs.has('plan'));
     return VALID_PLANS.indexOf(plan) !== -1 ? plan : 'starter';
   }
 
