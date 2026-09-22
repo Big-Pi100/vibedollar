@@ -576,6 +576,29 @@ def t_draft_parallel():
     ck("--parallel" in wr and 'str(args.parallel)' in wr, "1q.f 内部薄封装透传并发数")
 
 
+def t_related_counts():
+    """1r. Related tab: 全量 chip 计数 + 分页 + 时间排序 (owner 2026-09-22)。
+
+    由来: owner 报"只显示 100 条 / 没有翻页 / 用过的永远在里边 / 不能按触达建议筛选排序"
+    + "加上按时间升降序"。诊断: app 硬编码 limit:100 不传 offset; 默认 chip=all;
+    建议文本按需生成但**结论** (has_draft/draft_skip) 已随行返回。
+    """
+    print("== 1r. Related tab (分页/排序/建议筛选/全量计数) ==")
+    m = src("vibedollar_v2/pipeline/metrics.py")
+    ck("order: str = \"new\"" in m, "1r.a list_delivered 支持 order (new|old)")
+    ck("ORDER BY ts \" + _ord + \", id \" + _ord" in m, "1r.b 排序键 ts + id 兜底 (同秒确定性)")
+    ck('"counts": counts' in m, "1r.c 回执带全量 counts")
+    ck('if total <= 5000' in m, "1r.d 大库护栏: 超 5000 行不算 counts (宁缺勿慢)")
+    ms = src("vibedollar_v2/mcp_server.py")
+    ck("order: str = \"new\"" in ms and "order=order" in ms, "1r.e vibe_delivered 透传 order")
+    js = src("site/js/app.js")
+    ck("offset: _off" in js and "order: _ord" in js, "1r.f app 传 offset + order")
+    ck("rel-loadmore" in js and "rel-sort" in js, "1r.g 有「加载更多」与时间排序切换")
+    ck("state.relFilter || 'un'" in js, "1r.h 默认 chip = 未处理 (用过的离开默认视图)")
+    ck("rel.fDraft" in js and "rel.fSkip" in js, "1r.i 按建议结论的两个 chip (待发/不该回)")
+    ck("state.relCounts" in js, "1r.j chip 计数优先用服务端全量口径")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -597,6 +620,7 @@ def main():
     t_runner_single_source()
     t_mcp_public_retry()
     t_draft_parallel()
+    t_related_counts()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

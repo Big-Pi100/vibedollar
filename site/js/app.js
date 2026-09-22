@@ -3015,6 +3015,8 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
         state.relLoaded = (entry.delivered || []).length;
         // 2026-09-2x (owner): 价值证据给客户看 —— 已发 N → 存活 M → 有人回 K (回复率)
         state.relOutStats = (r.data && r.data.outreach_stats) || {};
+        // 2026-09-22: chip 计数用**服务端全量口径** (页内计数会随翻页变化)
+        state.relCounts = (r.data && r.data.counts) || null;
         state.wbDelState = 'ok';
         // §2.3 徽章同源: 列表返回权威 total → 校正 delivered 徽章
         if (r.data && r.data.total != null && state.curStats) {
@@ -3519,7 +3521,12 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       if (v === 'skip') return !!d.draft_skip;                  // 服务端已判「不该回」
       return ocv(d) === v;
     };
-    var cnt = function (v) { return all.filter(function (d) { return _match(d, v); }).length; };
+    // 计数优先级: 服务端全量 counts > 页内计数 (翻页时页内计数会变, 容易误导)
+    var _srvCnt = state.relCounts;
+    var cnt = function (v) {
+      if (_srvCnt && _srvCnt[v] != null) return Number(_srvCnt[v]);
+      return all.filter(function (d) { return _match(d, v); }).length;
+    };
     var chips = [
       ['un', T('rel.fUn')], ['draft', T('rel.fDraft')], ['skip', T('rel.fSkip')],
       ['all', T('rel.fAll')],

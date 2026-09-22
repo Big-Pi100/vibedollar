@@ -329,6 +329,35 @@ def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
         # (含 sub_id) — 口径与 rows 一致。
         total = conn.execute(
             "SELECT COUNT(*) FROM delivered_log " + cond, params).fetchone()[0]
+        # 2026-09-22 (owner: chip 计数是"页内计数", 翻页后会变 → 要全量口径):
+        #   一次投影查询把**整个过滤集**的状态算出来 (与前端 ocv/建议结论同一套口径):
+        #     un=未处理 · draft=有草稿待发 · skip=判定不该回 · all=总数
+        #     + outcome 三态 (valid/invalid/contacted)
+        #   ⚠️ 大库护栏: 只在该订阅行数 ≤ 5000 时算 (超过则 counts=None, 前端回落页内计数);
+        #      这是纯展示口径, 宁缺勿慢 (vibe_delivered 是读桶热路径)。
+        counts = None
+        if total <= 5000:
+            try:
+                _rows = conn.execute(
+                    "SELECT COALESCE(outcome,''), length(COALESCE(outreach_draft,'')), "
+                    "COALESCE(draft_skip,''), outreach_posted_at FROM delivered_log " + cond,
+                    params).fetchall()
+                _c = {"all": len(_rows), "un": 0, "draft": 0, "skip": 0,
+                      "valid": 0, "invalid": 0, "contacted": 0}
+                for _oc, _dl, _sk, _posted in _rows:
+                    _o = str(_oc or "").strip()
+                    if _o in ("''", "null", "undefined"):
+                        _o = ""
+                    _c[_o] = _c.get(_o, 0) + 1
+                    if not _o:
+                        _c["un"] += 1
+                    if int(_dl or 0) > 0 and not _posted:
+                        _c["draft"] += 1
+                    if str(_sk or "").strip():
+                        _c["skip"] += 1
+                counts = _c
+            except Exception:  # noqa: BLE001 — 计数失败不影响列表
+                counts = None
         return {"delivered": [
             {"id": r[0], "url": r[1], "title": r[2], "subreddit": r[3],
              "delivered_at": r[4], "outcome": r[5] or None,
@@ -350,6 +379,8 @@ def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
              "has_draft": bool(int(r[14] or 0)),
              "draft_len": int(r[14] or 0)}
             for r in rows], "total": total,
+            # 全量口径的 chip 计数 (页内计数会随翻页变化 —— owner 2026-09-22)
+            "counts": counts,
             # 价值证据: 已发 N -> 存活 M -> 有人回 K (reply_rate)。有人回 = 强有效信号;
             # 是否 valid/成交仍由人/agent 判 (vibe_mark_leads)。
             "outreach_stats": _outreach_stats(conn, cond, params)}
