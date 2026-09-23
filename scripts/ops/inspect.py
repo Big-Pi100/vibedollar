@@ -322,9 +322,17 @@ def main():
         try:
             c = int(code)
             if c >= 500 or c == 0:
-                issues.append(("🔴", f"付款端点 {name}: HTTP {code}"))
+                # 自家域名 (mcp_host) 走 CF 回环, 000 多为抖动 → 🟡; 真·外部付款端点 5xx/000 = 🔴
+                if name == "mcp_host":
+                    issues.append(("🟡", f"自家主机 {name}: 不可达 (业务机探公网域名的回环抖动)"))
+                else:
+                    issues.append(("🔴", f"付款端点 {name}: HTTP {code}"))
         except ValueError:
-            issues.append(("🟡", f"付款端点 {name}: {code}"))
+            # 'down' = curl 000/超时
+            if name == "mcp_host":
+                issues.append(("🟡", "自家主机 mcp_host: 不可达 (回环抖动, 非付款故障)"))
+            else:
+                issues.append(("🔴", f"付款端点 {name}: {code} (不可达)"))
 
     # 6. 资源
     res = d.get("res", {})

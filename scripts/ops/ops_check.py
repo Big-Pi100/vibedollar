@@ -820,11 +820,21 @@ except Exception:
 # 预期 — 非服务故障 — 误报)。语义 = 服务在线可达即可。
 # P3 (2026-09-03): 服务根多无路由 (404) — 404/4xx/5xx = 可达 (服务在线) —
 # 仅 curl 000 (连接失败/超时) = down (不可达) — 供 inspect 标 🔴
-for name, url in [
-    ("creem", "https://mcp.vibedollar.net/"),
-    ("wechat", "https://pay.keyievolution.fun/"),
-]:
+# 2026-09-23 修两处:
+#   ① **语义错位**: 原来 "creem" 探的是**我们自己的域名** (mcp.vibedollar.net) —— 与 Creem 支付服务无关,
+#      却让报告长期显示"付款端点 creem: down"(实测外部 api.creem.io/v1/ 返回 404 = 服务在线)。
+#   ② **假红**: 业务机探自己公网域名要走 CF 回环, 实测间歇 000(超时); 于是"回环抖动"被当成"付款挂了"。
+#   现在: 探**真实端点** + 每个重试一次; 自家域名单独列 (000 由 inspect 判 🟡 回环)。
+PAY_ENDPOINTS = [
+    ("creem_api", "https://api.creem.io/v1/"),        # Creem 官方 API: 404/401/403 = 可达
+    ("wechat_pay", "https://pay.keyievolution.fun/"),  # 微信支付网关
+    ("mcp_host", "https://mcp.vibedollar.net/"),      # 自家 MCP 主机 (回环, 单独看)
+]
+for name, url in PAY_ENDPOINTS:
     code = sh(f"curl -s -m 12 -o /dev/null -w '%{{http_code}}' '{url}'")
+    if code in ("000", ""):
+        time.sleep(2)
+        code = sh(f"curl -s -m 12 -o /dev/null -w '%{{http_code}}' '{url}'")
     OUT["pay"][name] = code if code and code.strip() not in ("000", "") else "down"
 
 # 6. 资源

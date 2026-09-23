@@ -76,6 +76,10 @@ DEST_OVERRIDE = {
     # 2026-09-17: ops_check 的判定模块 (纯函数) —— 它与 ops_check.py **同目录**
     # (业务机 /opt/vibedollar/ops/), 缺这条映射会落到 scripts/ops/ → import 失败.
     "scripts/ops/store_alerts.py": "ops/store_alerts.py",
+    # 2026-09-23 (owner "做成巡检"): 采集/养号巡检项 —— 被运维机 inspect.py 用 SSH 调用
+    # (确切路径 /opt/vibedollar/ops/monitor_check.py), 缺这条映射时反向漂移会把它当"野文件"
+    # (实测 §15: 🟡 ops/monitor_check.py 线上有/仓库无), 而且 deploy 会落到 scripts/ops/ 没人调。
+    "scripts/ops/monitor_check.py": "ops/monitor_check.py",
 }
 
 

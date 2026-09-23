@@ -88,8 +88,16 @@ def water_alerts(m: dict) -> list[tuple[str, str]]:
     return out
 
 
-def cleanup_trend_alerts(days: list[dict]) -> list[tuple[str, str]]:
-    """清理删除量趋势。days: [{ts, post, comment}] 最近→最旧 (只含带该字段的日子)。"""
+def cleanup_trend_alerts(days: list[dict], intake_24h: int | None = None) -> list[tuple[str, str]]:
+    """清理删除量趋势。days: [{ts, post, comment}] 最近→最旧 (只含带该字段的日子)。
+
+    2026-09-23 (owner 让查这条 🟡): **删除量大本身不是缺陷信号** —— 我们是一个 3 万多 sub 的
+    **轮转采集**系统: 实测 24h 新增评论 ~218 万条 / 新增帖 ~30 万条, post_store 保留 90 天、
+    comment_store 保留 30 天, **出窗即删**。日删 50 万行 ≈ 轮转的正常 churn (实测 post_store
+    里 >90 天的行 = **0**, comment_store 里 >30 天的行 = **0** —— 规则在正确工作)。
+    所以判据改成**与采集量比**: 删除量 <= 采集量 × 1.2 → 记一句"正常 churn"(仍留痕), 只有删除量
+    **明显超过**采集量 (语料在净减) 才真的是"取货帽/保留帽错位"。
+    """
     out = []
     if not days:
         return out
@@ -102,9 +110,19 @@ def cleanup_trend_alerts(days: list[dict]) -> list[tuple[str, str]]:
     if len(days) >= 3:
         trio = [(_int(d.get("post")) + _int(d.get("comment"))) for d in days[:3]]
         if all(t > CLEANUP_3D_WARN for t in trio):
-            out.append(("🟡", "连续 3 次清理删除量都 > %s (%s) — 取货帽与保留帽疑似又错位"
-                              % (format(CLEANUP_3D_WARN, ","),
-                                 "/".join(format(t, ",") for t in trio))))
+            _avg = sum(trio) / 3.0
+            _intake = _int(intake_24h) if intake_24h is not None else 0
+            _seq = "/".join(format(t, ",") for t in trio)
+            if _intake and _avg <= _intake * 1.2:
+                out.append(("🟡", "连续 3 次清理删除量 > %s (%s) —— 但同期 24h 采集 %s 条, "
+                                  "**删除≈出窗轮转, 语料未净减** ⇒ 正常 churn, 非帽错位 "
+                                  "(真正要盯的是「超窗未清」与「净增」)"
+                            % (format(CLEANUP_3D_WARN, ","), _seq, format(_intake, ","))))
+            else:
+                out.append(("🟡", "连续 3 次清理删除量都 > %s (%s) 且**明显超过采集量** "
+                                  "(24h 采集 %s) — 取货帽与保留帽疑似又错位"
+                            % (format(CLEANUP_3D_WARN, ","), _seq,
+                               format(_intake, ",") if _intake else "?")))
         if all(t == 0 for t in trio):
             out.append(("🟡", "连续 3 次清理**零删除** — 保留规则可能失效 "
                               "(对 3 万多 sub 的语料连续 3 天零删除不正常)"))
@@ -204,7 +222,7 @@ def judge(m: dict) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     out += dead_tup_alerts(m)
     out += water_alerts(m)
-    out += cleanup_trend_alerts(m.get("cleanup_days") or [])
+    out += cleanup_trend_alerts(m.get("cleanup_days") or [], m.get("comment_new_24h"))
     out += over_window_alert(m)
     out += dump_alerts(m)
     return out

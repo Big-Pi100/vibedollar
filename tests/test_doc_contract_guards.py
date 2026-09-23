@@ -1292,6 +1292,26 @@ def t_retired_sections():
        "1ao.d 生成器写明三块默认不再生成 (sitemap 只有 10 条是设计值, 不是回归)")
 
 
+def t_cleanup_and_pay_probe():
+    """1ap. 清理删除量按**采集量**判级 + 付款端点探真实端点 (2026-09-23 owner 让查的两条)。"""
+    print("== 1ap. 清理 churn 判据 + 付款端点探针 ==")
+    sa = src("scripts/ops/store_alerts.py")
+    ck("def cleanup_trend_alerts(days: list[dict], intake_24h" in sa
+       and "正常 churn, 非帽错位" in sa and "_intake * 1.2" in sa,
+       "1ap.a 删除量大 ≠ 缺陷: 与 24h 采集量比 (<=1.2x = 出窗轮转的正常 churn)")
+    ck('cleanup_trend_alerts(m.get("cleanup_days") or [], m.get("comment_new_24h"))' in sa,
+       "1ap.b judge() 把采集量传进去")
+    oc = src("scripts/ops/ops_check.py")
+    ck("api.creem.io" in oc and "creem_api" in oc and "mcp_host" in oc,
+       "1ap.c 付款探针改成探**真实端点** (原来 'creem' 探的是我们自己的域名 → 语义错位)")
+    ins = src("scripts/ops/inspect.py")
+    ck("回环抖动" in ins and "mcp_host" in ins,
+       "1ap.d 自家域名的 000 判 🟡 回环抖动, 真付款端点才 🔴")
+    dp = src("scripts/deploy_python.py")
+    ck('"scripts/ops/monitor_check.py": "ops/monitor_check.py"' in dp,
+       "1ap.e monitor_check 有 dest 映射 (反向漂移不再当野文件)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1336,6 +1356,7 @@ def main():
     t_commenter_profile()
     t_patrol_never_silent()
     t_retired_sections()
+    t_cleanup_and_pay_probe()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

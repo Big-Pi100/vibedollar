@@ -84,7 +84,7 @@
   {
    "live": "/opt/vibedollar/ops/ops_check.py",
    "repo": "scripts/ops/ops_check.py",
-   "md5": "81f4aeb66a0e8d7c0841f1f5c3f3125b",
+   "md5": "15df1ea697674f682320d7740ba4df4a",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -108,7 +108,7 @@
   {
    "live": "/opt/vibedollar/ops/store_alerts.py",
    "repo": "scripts/ops/store_alerts.py",
-   "md5": "075126bdeadc02ce6844c910de536df1",
+   "md5": "4873da50ad218ff06b7ea2544a0b2b71",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -554,6 +554,7 @@
    "internal_api.py",
    "mailer.py",
    "ops/mkt_check.py",
+   "ops/monitor_check.py",
    "ops/ops_check.py",
    "ops/pg_backup.sh",
    "ops/store_alerts.py",
@@ -734,7 +735,6 @@
    "scripts/ops/health_probe.py",
    "scripts/ops/inspect.py",
    "scripts/ops/inspect_schema.py",
-   "scripts/ops/monitor_check.py",
    "scripts/ops/rotate.sh",
    "scripts/ops/send_health_report.py",
    "scripts/ops_server.py",
