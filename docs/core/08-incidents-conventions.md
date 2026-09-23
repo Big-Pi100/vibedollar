@@ -205,6 +205,7 @@
 | 2026-09-23 | **养号也改成「agent 交稿 → 用户复制草稿」**（owner: "Warm-up 应该也是让 agent 去完成, 就像触达一样, 直接复制草稿, 而不是复制任务书"）—— 养号卡片原来给的是**任务书**（用户还得自己找 AI、贴指令、贴回来），与触达那条已经跑通的路（`draft=` 交稿 → 卡片显示成稿 → 点「复制草稿」）不一致。落地：新表 `warmup_draft` + `warmup.save_draft/drafts_map` + `vibe_warmup_prompt(draft=)` 落库（`draft_written`/`draft_stored`）+ 新工具 `vibe_warmup_threads`（帖子列表一次带回草稿，一屏 20 条不扇出）+ app 主按钮「复制草稿」（`data-wu-copy`）。顺带补上 `vibe_warmup_prompt` 漏掉的鉴权 | 已上线，见 §3.25 |
 | 2026-09-23 | **养号隔离跑（客户视角）: 流程能生效, 同时挖出 4 个真缺口并修掉** —— 隔离包只放 skill+key, 场景写成真实客户(新号 karma=1, "我想直接拿到能发出去的东西"), 任务书**不提工具名**、agent 全程未读仓库。三头证据: `warmup_draft` 0→3 行 / `with_draft` 0→3 / 该 sub 是下拉默认 → 卡片必出「复制草稿」。修掉: ①列表不给正文(凭标题写稿) ②交稿无 draft_check ③纪律「同 sub 别连发」与「3-5 条/天」打架 ④并列移除率无 tie-break + 两套 tier 词表混读 | 已上线, 见 §3.25; 守卫 1ae |
 | 2026-09-23 | **养号界面一屏「147 小时前」的老帖 → 养号帖必须新鲜**（owner 直接贴回界面截图）—— 根因不是排序: **养号社区不在订阅里, 主程序从不刷新**, 界面一直放 09-13 调研快照(老帖没人看, 评论攒不到 karma)。修: 打开社区时按 **TTL 10 分钟**增量拉真·最新帖 + 排序「**有草稿的在前 → 新的在前**」+ 界面显示「快照 M 分钟前」/点刷新强制拉。坑: `get_providers()` 走的绝对包名 `pipeline.providers.*` 那份**没有 `created_utc`**, 而 `upsert_posts` 缺失兜底是 `now()` → **假新鲜**(3 天前的帖变「刚刚」); 必须显式用 v2 树那份并把无时间戳的帖丢弃 | 已上线, 见 §3.25; 守卫 1af |
+| 2026-09-23 | **养号也要监控效果 + 取帖口径从「最新」改成「有人看」**（owner: "养号的帖子发出去会监控效果吗? 和触达那样"/"不能找最新的帖子"）—— 原来只在记账那一刻查一次存活, 之后再也不看(等于账本): 现在 `warmup_log` 加 `score/replies_n/checks_n`, `recheck_logged()` 每 **6 小时**一轮按 comment_id 批量复查存活/赞数(≈karma)/有人回(最近 7 天, 与触达同构, 挂 6h 巡检腿, run_log 可核对), `effect_stats()` 汇总存活率/累计赞数/分社区, 工具与界面都摆出来(表头「已发 N · 存活 X% · +S 赞」+「复查效果」, 卡片徽章「已记录 · 存活 +3」)。取帖默认 `order=best` = 6 小时甜点窗内**先看有没有人聊**再按新(纯 new/hot 保留); 另修 `upsert_posts` 是 INSERT OR IGNORE → 新增 `_touch_fresh()` 刷新已有帖的赞数/评论数(否则热度信号永远是死的) | 已上线, 见 §3.25; 守卫 1ag |
 | 2026-09-23 | **owner 的 Reddit 号被平台封禁（不是我们 bug）+ 换号必须清发现游标** —— 用 owner 给的三条链接逐一查证: 评论在档案里存在但 `author=[deleted]`/`body=[removed]`/`author_fullname=null`，同帖别人作者名全部正常，而 `author=BigPi100` 全档案 **0 评论 0 帖子** → 账号级限制（owner 无痕窗口确认"确实已被封禁"）。换用新号 `Desperate_Suit_7624`：已写入账户档案并把 `outreach_discover_at` 置 NULL（否则旧号游标会整段跳过新号历史）；`vibe_outreach_profile` 现在**只要用户名真的变了就自动清游标** | 已切换 + 已修 (§3.19)，守卫 1y |+「刚确认的掉进已结束」= 计数与阶段判定不同源** —— 注册触达时 `_write_match` 自动写 `outcome=contacted`（09-14 旧决定），而阶段模型里 `已结束` 优先级最高 → 一登记就进已结束；同时服务端 counts 不看 outcome → chip 有数、tab 无卡。修法：counts 与 `relStageOf` 同序同集 + **注册不再写 outcome**（判定归消费方）+ 清掉历史自动 outcome + 徽章措辞改「已被 Reddit 移除」（附 AutoMod/账号受限解释）。另外查到 owner 的号在**两个独立档案里 0 评论 0 帖子**、评论正文 `[removed]`、作者 `[deleted]` → 疑似 **shadowban/账号被平台限制**（非我方 bug） | 已修，见 §3.18；守卫 1x |
 | 2026-09-23 | **「贴链接查不到」原来什么都不存 = 静默失效** —— owner 问「会一直监控状态吗」，查代码发现那个 comment_id 当时被丢掉，之后不会有任何复查（按用户名的发现腿对 `[deleted]` 作者无能为力）。改成**认领 + 重试**：存 `outreach_claim_*`，`retry_claims()` 挂 6h 一轮、按 id 批量重查、7 天封顶、命中即自动补登记；顺带修 `monitor_step` 用 `max(outreach_checked_at)` 选用户（核对一次就顺延 6h）→ 改用发现游标 | 已上线，见 §3.17；守卫 1w |
 | 2026-09-23 | **被删回复只能靠贴链接确认 + 发现节奏回到真 6h（owner: "1.要 2.是的"）** —— 新增工具 `vibe_outreach_confirm_link`（从链接解析 comment_id → 查证存在性 + 帖归属 → 登记；`provenance=user_link`）+ 前端待确认卡片「贴链接确认」；同时把触达发现从 daily(24h) 段独立成 `MONITOR_INTERVAL=6h` 的块（`_load_last_monitor` 持久化断点，`run_log` 的 `monitor` 事件可核对）。实测 owner 那条链接：`confirmed, state=removed, author=[deleted]` → 355 `sent 0→1` | 已上线，见 §3.16；守卫 1v |
@@ -867,9 +868,34 @@ fetched, new, dropped_no_ts, dropped_old, err}`; 界面表头显示「刚拉到 
 
 实测: 刷新 NoStupidQuestions → `fetched=20, with_created_utc=20`, 最新帖 **0.0 小时前** (刚刚发布的)。
 
+**养号效果也要监控（同日, owner: "养号的帖子发出去会监控效果吗? 和触达那样"）**: 原来养号只在
+**记账那一刻**查一次存活 (`log_activity` 里带 comment_id 才查), 之后**再也不看** —— 等于一个账本,
+回答不了"我这几天发的评论还活着吗、攒到 karma 了吗、哪个社区真的有用"。养号唯一的产出就是
+**评论活着 + 拿到赞 (评论赞 ≈ karma)**, 不看这个, 下一轮还是瞎猜。
+
+落地 (与触达 `recheck_due` 同构):
+  · `warmup_log` 加列 `score` / `replies_n` / `checks_n` (`sub_safety._NEW_COLUMNS`);
+  · `warmup.recheck_logged()`: 6 小时一轮、最近 7 天、按 `comment_id` **批量**直查 (`fetch_ids` 100/请求),
+    写回 存活(`state`)/赞数/有人回(`count_replies`, 每轮封顶 40 次请求)/`checks_n`; 只认**带了 id** 的记账
+    (没 id 的查不了证 —— 那不是监控, 是账本);
+  · **6h 巡检腿** (`v3_scheduler` 的 monitor 段) 每轮跑一次, `run_log` 的 monitor 事件加
+    `wu_checked/wu_alive/wu_removed/wu_score` 可核对;
+  · `warmup.effect_stats()` (零请求): 已发 / 存活率 / 累计赞数(≈karma) / 有人回 / **分社区** / 最好的几条;
+    工具侧 `vibe_warmup_subs`(带 `recheck=true` 可立刻复查) 与 `vibe_warmup_log` 都回 `effect`;
+  · 界面: 表头常驻「已发 N · 存活 X% · +S 赞」+「复查效果」按钮; 卡片的「我已发」变成
+    「已记录 · 存活 +3」(被删就显示「被删」) —— 与触达的存活徽章同构。
+
+**顺带校准"取哪些帖"**: owner 追问"养号不能找最新的帖子…这么旧的帖子评论了也没用" —— 对: "最新"不是
+目标, "**有人看**"才是。但档案通道这些社区 `score` 恒为 1、刚发布的帖 `comments_count=0`, 可用信号只有
+"新"+"评论数"。默认口径取折中 `order=best`: **6 小时内的帖**算甜点窗, 其内**先看有没有人聊 (c>0)** 再按新;
+纯 `new` / 纯 `hot` 各留一个 order。另外 `upsert_posts` 是 INSERT OR IGNORE (不更新已有行) →
+新增 `_touch_fresh()` 把已入库帖的**赞数/评论数刷新成最新**, 否则热度信号永远是死的。
+等 `effect` 数据攒起来, 就用我们**自己**的成活率/赞数去校准这个排序 (而不是继续拍脑袋)。
+
 **守卫**: `tests/test_doc_contract_guards.py` **1ad.w–ab**（表 / 存稿函数 / `draft=` 契约 / 整屏工具 / 补鉴权 /
 skill 文案）+ **1ae**（正文 / 复核 / 纪律口径 / tie-break / next 措辞 / skill 两份）+ **1af**（TTL 刷新 /
-v2 树 provider / 丢弃无时间戳 / 有草稿在前 / 界面 force + 新鲜度文案 / skill 两份）。
+v2 树 provider / 丢弃无时间戳 / 有草稿在前 / 界面 force + 新鲜度文案 / skill 两份）+ **1ag**（复查腿 /
+效果字段 / 6h 接线 / 界面状态徽章 / skill 两份）。
 
 ---
 

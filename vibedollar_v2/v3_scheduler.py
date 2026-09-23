@@ -1072,11 +1072,24 @@ def scheduler_loop():
                           f"新入库 {_rp.get('new')} 条")
                 except Exception as _rpe:  # noqa: BLE001 — 复采失败不影响监控
                     print(f"[v3-scheduler] monitor: 参考池复采跳过 ({str(_rpe)[:60]})")
+                # 2026-09-23 (owner: "养号的帖子发出去会监控效果吗? 和触达那样"): 养号评论的
+                #   效果复查 —— 存活 / 赞数(≈karma) / 有人回, 每 6 小时一轮, 最近 7 天。
+                _wu = {}
+                try:
+                    from vibedollar_v2.pipeline import warmup as _wum
+                    _wu = _wum.recheck_logged()
+                    print(f"[v3-scheduler] monitor: 养号复查 {_wu.get('checked', 0)} 条 "
+                          f"(存活 {_wu.get('alive', 0)} / 被删 {_wu.get('removed', 0)} / "
+                          f"赞 {_wu.get('score_sum', 0)})")
+                except Exception as _wue:  # noqa: BLE001 — 养号复查失败不影响监控
+                    print(f"[v3-scheduler] monitor: 养号复查跳过 ({str(_wue)[:60]})")
                 run_log.log("monitor", True,
                             f"users={_dr.get('users')} fetched={_fetched} wrote={_wrote} "
                             f"claims={_cl.get('claims', 0)} resolved={_cl.get('resolved', 0)} "
                             f"pool_posts={_rp.get('posts', 0)} pool_new={_rp.get('new', 0)} "
-                            f"pool_by_sub={_rp.get('by_sub') or {}}")
+                            f"pool_by_sub={_rp.get('by_sub') or {}} "
+                            f"wu_checked={_wu.get('checked', 0)} wu_alive={_wu.get('alive', 0)} "
+                            f"wu_removed={_wu.get('removed', 0)} wu_score={_wu.get('score_sum', 0)}")
             except Exception as _me:  # noqa: BLE001 — 发现失败不影响主循环
                 run_log.log("monitor", False, "scheduler", str(_me)[:200])
                 print(f"[v3-scheduler] monitor 跳过 ({str(_me)[:60]})")

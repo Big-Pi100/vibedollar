@@ -444,6 +444,167 @@ def today_stats(api_key: str) -> dict:
             "total": int(dict(tot).get("n") or 0) if tot else 0}
 
 
+# ── 养号效果复查 (2026-09-23 owner: "养号的帖子发出去会监控效果吗? 和触达那样") ──────────────
+# 养号唯一的产出 = **这条评论活着 + 拿到赞** (评论赞 ≈ karma)。不复查就不知道哪个社区/哪种写法
+# 真的有效, 下一轮还是瞎猜 —— 所以与触达的 recheck_due 同构: 6 小时一轮、按 comment_id 批量直查
+# (养号不依赖"按用户名发现"), 写回 state/score/replies_n/checked_at。
+WARMUP_RECHECK_MIN_H = 6
+WARMUP_RECHECK_DAYS = 7
+WARMUP_RECHECK_BATCH = 200
+WARMUP_RECHECK_REPLIES_CAP = 40   # 数"有没有人回"要逐条请求 → 每轮封顶, 别把预算吃光
+
+
+def recheck_logged(days: int = WARMUP_RECHECK_DAYS, limit: int = WARMUP_RECHECK_BATCH,
+                   force: bool = False) -> dict:
+    """复查已记账的养号评论: 存活状态 + 赞数 + 有没人回 (零 LLM, 批量档案查询)。
+
+    只查**带了 comment_id** 的行 (没 id 的记账无法查证 —— 那不是"监控", 是账本)。
+    `force=True` 忽略 6 小时节奏 (界面点「复查」/ 首轮)。
+    """
+    from vibedollar_v2.pipeline.metrics import _conn
+    c = _conn()
+    rows = []
+    try:
+        rows = c.execute(
+            "SELECT id, comment_id, post_id, sub FROM warmup_log "
+            "WHERE comment_id IS NOT NULL AND comment_id <> '' "
+            "AND declared_at >= now() - interval '%d days' "
+            "AND (checked_at IS NULL OR checked_at < now() - interval '%d hours') "
+            "ORDER BY checked_at NULLS FIRST LIMIT ?" % (int(days), 0 if force else WARMUP_RECHECK_MIN_H),
+            (int(limit),)).fetchall()
+    except Exception as e:  # noqa: BLE001
+        print(f"[warmup] 复查选行失败: {e!r}", flush=True)
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    if not rows:
+        return {"due": 0, "checked": 0, "alive": 0, "removed": 0, "self_deleted": 0,
+                "unknown": 0, "score_sum": 0, "replies_checked": 0, "requests": 0}
+    from vibedollar_v2.pipeline import outreach_monitor as _om
+    ids = [str(dict(r)["comment_id"]) for r in rows]
+    states = {}
+    try:
+        states = _om.fetch_ids(ids)
+    except Exception as e:  # noqa: BLE001
+        print(f"[warmup] 复查取数失败: {e!r}", flush=True)
+    alive = removed = selfd = unknown = 0
+    score_sum = replies_checked = 0
+    c = _conn()
+    try:
+        for r in rows:
+            d = dict(r)
+            cid = str(d.get("comment_id") or "")
+            row = states.get(cid) or states.get(cid.replace("t1_", "")) or None
+            st = _om.classify_state(row) if row else "unknown"
+            sc = (int(row.get("score") or 0) if row else None)
+            rep = None
+            if row and replies_checked < WARMUP_RECHECK_REPLIES_CAP and d.get("post_id"):
+                try:
+                    rep = _om.count_replies(str(d["post_id"]), cid)
+                    replies_checked += 1
+                except Exception:  # noqa: BLE001
+                    rep = None
+            c.execute("UPDATE warmup_log SET state=?, checked_at=now(), "
+                      "score=COALESCE(?, score), replies_n=COALESCE(?, replies_n), "
+                      "checks_n=COALESCE(checks_n, 0) + 1 WHERE id=?",
+                      (st, sc, rep, int(d["id"])))
+            if st == "alive":
+                alive += 1
+            elif st == "removed":
+                removed += 1
+            elif st == "self_deleted":
+                selfd += 1
+            else:
+                unknown += 1
+            if sc:
+                score_sum += sc
+        c.commit()
+    except Exception as e:  # noqa: BLE001
+        try:
+            c.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        print(f"[warmup] 复查写回失败: {e!r}", flush=True)
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return {"due": len(rows), "checked": len(rows), "alive": alive, "removed": removed,
+            "self_deleted": selfd, "unknown": unknown, "score_sum": score_sum,
+            "replies_checked": replies_checked,
+            "requests": (len(ids) + 99) // 100 + replies_checked}
+
+
+def effect_stats(api_key: str, days: int = 30) -> dict:
+    """养号**效果**汇总 (零外部请求): 发了多少 / 存活率 / 累计赞数(≈karma) / 分社区。
+
+    这回答 owner 的问题"养号发出去会监控效果吗"里**"效果"那半句**: 不只看"还在不在",
+    还要看"值不值" —— 哪个社区、哪种写法真的在涨。
+    """
+    from vibedollar_v2.pipeline.metrics import _conn
+    c = _conn()
+    tot = {}
+    by_sub = []
+    best = []
+    try:
+        rows = c.execute(
+            "SELECT sub, COUNT(1) AS n, "
+            "  SUM(CASE WHEN comment_id IS NOT NULL AND comment_id <> '' THEN 1 ELSE 0 END) AS with_id, "
+            "  SUM(CASE WHEN state='alive' THEN 1 ELSE 0 END) AS alive, "
+            "  SUM(CASE WHEN state='removed' THEN 1 ELSE 0 END) AS removed, "
+            "  SUM(CASE WHEN state='self_deleted' THEN 1 ELSE 0 END) AS self_deleted, "
+            "  SUM(COALESCE(score, 0)) AS score_sum, SUM(COALESCE(replies_n, 0)) AS replies_sum "
+            "FROM warmup_log WHERE api_key=? AND declared_at >= now() - interval '%d days' "
+            "GROUP BY sub ORDER BY SUM(COALESCE(score, 0)) DESC, COUNT(1) DESC" % int(days),
+            (api_key,)).fetchall()
+        for r in rows:
+            d = dict(r)
+            n = int(d.get("n") or 0)
+            wid = int(d.get("with_id") or 0)
+            al = int(d.get("alive") or 0)
+            by_sub.append({"sub": d.get("sub"), "n": n, "with_id": wid, "alive": al,
+                           "removed": int(d.get("removed") or 0),
+                           "self_deleted": int(d.get("self_deleted") or 0),
+                           "score_sum": int(d.get("score_sum") or 0),
+                           "replies_sum": int(d.get("replies_sum") or 0),
+                           "alive_rate": (round(al / wid, 3) if wid else None)})
+        try:
+            for r in c.execute(
+                    "SELECT comment_id, sub, score, replies_n, state FROM warmup_log "
+                    "WHERE api_key=? AND state='alive' AND COALESCE(score,0) > 0 "
+                    "ORDER BY score DESC LIMIT 3", (api_key,)).fetchall():
+                best.append(dict(r))
+        except Exception:  # noqa: BLE001
+            best = []
+    except Exception as e:  # noqa: BLE001
+        print(f"[warmup] 效果汇总失败: {e!r}", flush=True)
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    logged = sum(x["n"] for x in by_sub)
+    with_id = sum(x["with_id"] for x in by_sub)
+    alive = sum(x["alive"] for x in by_sub)
+    score_sum = sum(x["score_sum"] for x in by_sub)
+    tot = {"days": int(days), "logged": logged, "with_comment_id": with_id,
+           "alive": alive, "removed": sum(x["removed"] for x in by_sub),
+           "self_deleted": sum(x["self_deleted"] for x in by_sub),
+           "unknown": max(0, with_id - alive - sum(x["removed"] for x in by_sub)
+                          - sum(x["self_deleted"] for x in by_sub)),
+           "alive_rate": (round(alive / with_id, 3) if with_id else None),
+           "score_sum": score_sum,
+           "score_avg": (round(score_sum / with_id, 2) if with_id else None),
+           "replies_sum": sum(x["replies_sum"] for x in by_sub),
+           "by_sub": by_sub, "best": best}
+    tot["note"] = ("赞数来自公开档案的评论分数 (≈karma 增量); 只统计**带了 comment_id** 的记账 —— "
+                   "没 id 的记账查不了证。复查每 6 小时一轮 (与触达同节奏)。")
+    return tot
+
+
 # ── 养号帖"必须新鲜" (2026-09-23 owner 截图: 卡片全是 146 小时前 / ▲1 / 💬0) ─────────────
 # owner 把养号界面贴回来: 一屏全是 **146 小时前 (6 天)** 的帖、赞数 1、评论 0 —— 这种帖子
 # 没人看, 评论上去也攒不到 karma。根因不是排序, 而是**数据源**: 这些养号社区不在任何订阅里,
@@ -485,6 +646,42 @@ def _corpus_age_min(sub: str):
             pass
 
 
+def _touch_fresh(posts: list) -> int:
+    """把**已有**行的赞数/评论数/时间刷新成最新 —— `upsert_posts` 是 INSERT OR IGNORE, 不更新。
+
+    没有这一步, 库里永远是新帖刚发布时的 `comments_count=0` —— "有没有人聊"这个热度信号是死的,
+    排序也就只能靠"新"。返回更新行数。
+    """
+    from vibedollar_v2.pipeline.metrics import _conn
+    from vibedollar_v2.pipeline.post_store import _post_id as _pid
+    c = _conn()
+    n = 0
+    now = time.strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        for x in posts or []:
+            pid = _pid(x)
+            if not pid:
+                continue
+            cur = c.execute("UPDATE post_store SET score=?, comments_count=?, created_utc=?, fetched_at=? "
+                            "WHERE post_id=?",
+                            (int(x.get("score") or 0), int(x.get("comments_count") or 0),
+                             int(x.get("created_utc") or 0), now, pid))
+            n += int(getattr(cur, "rowcount", 0) or 0)
+        c.commit()
+    except Exception as e:  # noqa: BLE001
+        print(f"[warmup] 刷新已有帖热度失败: {e!r}", flush=True)
+        try:
+            c.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return n
+
+
 def refresh_sub(sub: str, ttl_min: int | None = None, force: bool = False) -> dict:
     """按 TTL 增量刷新该 sub 的帖快照 → 养号卡片上的是**真·最新帖**, 不是几周前的调研快照。
 
@@ -513,6 +710,7 @@ def refresh_sub(sub: str, ttl_min: int | None = None, force: bool = False) -> di
         try:
             from vibedollar_v2.pipeline.post_store import upsert_posts
             out["new"] = int(upsert_posts(keep) or 0)
+            out["updated"] = _touch_fresh(keep)
         except Exception as e:  # noqa: BLE001
             out["err"] = "upsert: %s" % str(e)[:120]
     out["refreshed"] = True
@@ -521,7 +719,15 @@ def refresh_sub(sub: str, ttl_min: int | None = None, force: bool = False) -> di
     return out
 
 
-def threads(api_key: str, sub: str, limit: int = 20, order: str = "new",
+# 取帖排序 (2026-09-23 owner 追问: "养号不能找最新的帖子…这么旧的帖子评论了也没用"):
+#   "最新"不是目标, "**有人看**"才是。但档案通道这些社区 score 恒为 1、刚发布的帖 c=0, 所以可用
+#   信号只有"新"+"评论数"。默认口径取**折中**: 6 小时内的帖算"甜点窗"(评论还来得及被看见),
+#   其内先看有没有人聊 (c>0), 再按新; 纯"最新" (`new`) 和纯"热" (`hot`) 各留一个 order,
+#   等效果数据攒起来 (`warmup_log.score`) 再用我们自己的成活率/赞数去校准。
+WARMUP_TRACTION_H = 6
+
+
+def threads(api_key: str, sub: str, limit: int = 20, order: str = "best",
             refresh: bool = True, force: bool = False) -> dict:
     """养号帖列表 (界面/agent 同款): **先按 TTL 刷新**, 再排「有草稿的在前 + 新的在前」。
 
@@ -534,7 +740,7 @@ def threads(api_key: str, sub: str, limit: int = 20, order: str = "new",
     lim = min(max(1, int(limit or 20)), 60)
     fresh = refresh_sub(sub, force=force) if refresh else {"sub": sub, "refreshed": False,
                                                            "skipped": "off"}
-    rows, drafts, logged = [], {}, set()
+    rows, drafts, logged, effect = [], {}, set(), {}
     c = _conn()
     try:
         rows = [dict(r) for r in c.execute(
@@ -562,9 +768,17 @@ def threads(api_key: str, sub: str, limit: int = 20, order: str = "new",
         if ids:
             try:
                 ph = ",".join("?" * len(ids))
-                logged = {str(dict(x)["post_id"]) for x in c.execute(
-                    "SELECT DISTINCT post_id FROM warmup_log WHERE api_key=? AND lower(sub)=lower(?) "
-                    "AND post_id IN (" + ph + ")", tuple([api_key, sub] + ids)).fetchall()}
+                # 除"记过账"外, 把**这条评论现在的效果**(存活/赞数/有人回)一起带出来 —— 卡片上
+                # 直接能看到"我发的那条还活着吗、拿到赞了吗"(2026-09-23 owner 要的监控)
+                for r in c.execute(
+                        "SELECT post_id, state, score, replies_n FROM warmup_log "
+                        "WHERE api_key=? AND lower(sub)=lower(?) AND post_id IN (" + ph + ") "
+                        "ORDER BY id", tuple([api_key, sub] + ids)).fetchall():
+                    d2 = dict(r)
+                    logged.add(str(d2["post_id"]))
+                    effect[str(d2["post_id"])] = {"state": d2.get("state") or "",
+                                                  "score": d2.get("score"),
+                                                  "replies_n": d2.get("replies_n")}
             except Exception:  # noqa: BLE001
                 logged = set()
     finally:
@@ -579,6 +793,10 @@ def threads(api_key: str, sub: str, limit: int = 20, order: str = "new",
         x["body"] = str(x.get("body") or "")[:1200]
         x["draft"] = drafts.get(pid) or None
         x["logged"] = pid in logged
+        _e = effect.get(pid) or {}
+        x["logged_state"] = _e.get("state") or None
+        x["logged_score"] = _e.get("score")
+        x["logged_replies"] = _e.get("replies_n")
         x["age_h"] = round((now - int(x.get("created_utc") or 0)) / 3600.0, 1)
     # 只筛"没草稿"的行 —— 有草稿的帖哪怕旧也要显示 (用户手上那版就挂在这条帖上)
     fresh_rows = [x for x in rows if x["draft"] or x["age_h"] <= WARMUP_FRESH_MAX_AGE_H]
@@ -586,14 +804,21 @@ def threads(api_key: str, sub: str, limit: int = 20, order: str = "new",
     if len(fresh_rows) >= min(WARMUP_FRESH_MIN_KEEP, len(rows)):
         dropped_old = len(rows) - len(fresh_rows)
         rows = fresh_rows
-    if str(order or "new").lower() == "hot":
+    od = str(order or "best").lower()
+    if od == "hot":
         rows.sort(key=lambda x: (not x["draft"], -int(x.get("comments_count") or 0),
                                  -int(x.get("created_utc") or 0)))
-    else:
+    elif od == "new":
         rows.sort(key=lambda x: (not x["draft"], -int(x.get("created_utc") or 0)))
+    else:
+        rows.sort(key=lambda x: (not x["draft"],
+                                 x["age_h"] > WARMUP_TRACTION_H,
+                                 int(x.get("comments_count") or 0) <= 0,
+                                 -int(x.get("comments_count") or 0),
+                                 -int(x.get("created_utc") or 0)))
     rows = rows[:lim]
     n_draft = sum(1 for x in rows if x.get("draft"))
-    return {"sub": sub, "order": str(order or "new"), "returned": len(rows),
+    return {"sub": sub, "order": od, "returned": len(rows),
             "with_draft": n_draft, "drafts_missing": max(0, len(rows) - n_draft),
             "posts": rows,
             "freshness": {"refreshed": bool(fresh.get("refreshed")),

@@ -217,6 +217,11 @@ _NEW_COLUMNS = [
     ("sub_safety", "rules_source", "TEXT"),      # 出处: submit_text|public_description|''
     # agent 写的那版草稿 (2026-09-14 owner: "草稿由 agent 写" → 存回来给 app 显示)
     ("delivered_log", "outreach_draft", "TEXT"),
+    # 2026-09-23 (owner: "养号的帖子发出去会监控效果吗? 和触达那样"): 养号评论也要复查
+    #   **效果** —— 存活状态、赞数(≈karma)、有没人回。没有这三列就只能"记一笔然后忘掉"。
+    ("warmup_log", "score", "INTEGER"),
+    ("warmup_log", "replies_n", "INTEGER"),
+    ("warmup_log", "checks_n", "INTEGER"),
 ]
 
 

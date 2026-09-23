@@ -5989,6 +5989,7 @@ def _warmup_of(api_key: str) -> dict:
 
 @mcp.tool()
 def vibe_warmup_subs(
+    recheck: bool = False,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """**养号社区清单** (梗图/猫狗/问答…, 与需求线索池独立) —— "karma 怎么快速攒上来"。
@@ -6002,7 +6003,11 @@ def vibe_warmup_subs(
                          以及"为什么推荐它" (低移除率优先排序);
       · avoid[]       —— 明确不推荐 + 证据 (例如 memes/dankmemes 的评论需版主批准;
                          dogpictures 规则写着"先养满一个月"+"零容忍 karma farming");
-      · rules[]       —— 养号期纪律 (不贴链接/不提产品名/换开头句式/被删就停)。
+      · rules[]       —— 养号期纪律 (不贴链接/不提产品名/换开头句式/被删就停);
+      · effect        —— **养号效果** (2026-09-23 owner: "养号的帖子发出去会监控效果吗? 和触达那样"):
+                          已发条数 / 存活率 / 累计赞数(≈karma) / 有人回 / 分社区 / 最好的几条。
+
+    `recheck=true` = **立刻复查一轮** (默认 6 小时一轮, 由 6h 巡检腿自动跑; 界面点「复查」时用)。
 
     边界: 服务端**不代养号** (不发帖/不发评论/不刷 karma); 这些社区只用来过门槛,
     不参与打分/交付, 不会混进需求线索池。
@@ -6010,7 +6015,21 @@ def vibe_warmup_subs(
     key = _require_auth_read(headers)
     _ensure_schema()
     from vibedollar_v2.pipeline import warmup as _wu
-    return {"ok": True, "data": _wu.warmup_plan(key)}
+    d = _wu.warmup_plan(key)
+    rechecked = None
+    if recheck:
+        try:
+            rechecked = _wu.recheck_logged(force=True)
+            d = _wu.warmup_plan(key)
+        except Exception as e:  # noqa: BLE001
+            rechecked = {"error": str(e)[:120]}
+    try:
+        d["effect"] = _wu.effect_stats(key)
+    except Exception as e:  # noqa: BLE001
+        d["effect"] = {"error": str(e)[:120]}
+    if rechecked is not None:
+        d["rechecked"] = rechecked
+    return {"ok": True, "data": d}
 
 
 @mcp.tool()
@@ -6110,6 +6129,18 @@ def vibe_warmup_log(
     if not out.get("ok"):
         return _err(out.get("error") or "记录失败", "retry later")
     out["today"] = _wu.today_stats(key)
+    # 2026-09-23 (owner: "发出去会监控效果吗?"): 记完账立刻回一份**最新效果** (含刚记这条的
+    #   存活状态), 让 agent/界面不用再猜; 之后的赞数/存活变化由 6h 巡检腿持续更新。
+    try:
+        out["effect"] = _wu.effect_stats(key)
+    except Exception as e:  # noqa: BLE001
+        out["effect"] = {"error": str(e)[:120]}
+    if comment_id:
+        out["monitor_note"] = ("已带 comment_id → 服务端每 6 小时复查一次存活/赞数/有人回 "
+                              "(与触达同节奏, 最近 7 天); 没带 id 的记账查不了证。")
+    else:
+        out["monitor_note"] = ("这条**没有 comment_id** → 无法复查存活/赞数。想被监控就带上"
+                              " comment_id (发出后从自己主页复制那条评论的链接也行)。")
     return {"ok": True, "data": out}
 
 

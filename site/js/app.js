@@ -3689,10 +3689,18 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     var fzTxt = fz.err ? T('wu.freshErr')
       : (fz.new ? T('wu.freshNew', { n: fz.new })
         : (fz.age_min_after == null ? '' : T('wu.freshAge', { m: Math.round(fz.age_min_after) })));
+    // 2026-09-23 (owner: "养号的帖子发出去会监控效果吗? 和触达那样"): 表头常驻一行效果 ——
+    //   已发条数 / 存活率 / 累计赞数(≈karma)。数据来自 warmup_log 的 6 小时复查。
+    var ef = pl.effect || {};
+    var efTxt = ef.logged
+      ? T('wu.effect', { n: ef.logged, a: (ef.alive_rate == null ? '—' : Math.round(ef.alive_rate * 100) + '%'), s: ef.score_sum || 0 })
+      : T('wu.effectNone');
     var hd = paneHd(T('wu.title'), T('wu.sub'),
       '<span class="sync">' + esc(T('wu.today', { n: pz.today || 0 })) + '</span>' +
       '<span class="sync">' + esc(String(pl.tier_name || pl.tier || '')) + '</span>' +
+      '<span class="sync" id="wu-effect" title="' + esc(T('wu.effectNote')) + '">' + esc(efTxt) + '</span>' +
       (fzTxt ? '<span class="sync" id="wu-fresh">' + esc(fzTxt) + '</span>' : '') +
+      '<button class="act quiet" id="wu-recheck">' + esc(T('wu.recheck')) + '</button>' +
       '<button class="act quiet" id="wu-refresh">' + esc(T('wu.refresh')) + '</button>');
     var opts = WU_STATE.subs.map(function (s) {
       return '<option value="' + esc(s.sub) + '"' + (s.sub === WU_STATE.sub ? ' selected' : '') + '>' +
@@ -3725,11 +3733,23 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
           : '<button class="act quiet" data-wu-book="' + esc(d.post_id) + '">' + esc(T('wu.taskBook')) + '</button>') +
         '<button class="act quiet" data-wu-refs="' + esc(d.post_id) + '">' + esc(T('wu.refs')) + '</button>' +
         '<button class="act quiet' + (d.logged ? ' on' : '') + '" data-wu-log="' + esc(d.post_id) + '">' +
-          esc(d.logged ? T('wu.loggedBadge') : T('wu.markDone')) + '</button>' +
+          esc(wuLoggedLabel(d)) + '</button>' +
         (d.draft ? '<div class="mi u-margin-top-5px">' + esc(String(d.draft).slice(0, 220)) + '</div>' : '') +
         '</div>' + outRefsHtml((WU_STATE.refs || {})[String(d.post_id)]) + '</div></div>';
     }).join('');
     bindWarmup(pane);
+  }
+
+  // 2026-09-23: 已发的卡片直接显示"这条现在怎么样" (存活/被删 + 拿到几个赞) —— 与触达的
+  //   存活徽章同构; 没 id 的记账只能是"已记录"(查不了证)。
+  function wuLoggedLabel(d) {
+    if (!d.logged) return T('wu.markDone');
+    var st = d.logged_state === 'alive' ? T('wu.stateAlive')
+      : d.logged_state === 'removed' ? T('wu.stateRemoved')
+        : d.logged_state === 'self_deleted' ? T('wu.stateSelf')
+          : (d.logged_state ? T('wu.stateUnknown') : '');
+    var sc = (d.logged_score == null || d.logged_score <= 0) ? '' : (' +' + d.logged_score);
+    return T('wu.loggedBadge') + (st ? (' · ' + st) : '') + sc;
   }
 
   // 2026-09-23 (owner: 一屏全是 146 小时前的老帖): 服务端现在**先拉最新帖**再返回;
@@ -3755,6 +3775,18 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     var sel = $('wu-sub');
     if (sel) sel.addEventListener('change', function () {
       WU_STATE.sub = sel.value; WU_STATE.threads = []; loadWarmupThreads(sel.value);
+    });
+    var rc = $('wu-recheck');
+    if (rc) rc.addEventListener('click', function () {
+      rc.textContent = T('wu.rechecking');
+      call('vibe_warmup_subs', { recheck: true }).then(function (r) {
+        var d = (r && r.data) || {};
+        WU_STATE.plan = d;
+        var rn = (d.rechecked || {}).checked || 0;
+        toast(T('wu.rechecked', { n: rn, a: (d.rechecked || {}).alive || 0, r: (d.rechecked || {}).removed || 0 }), 'ok');
+        renderWarmupPane(false);
+        if (WU_STATE.sub) loadWarmupThreads(WU_STATE.sub, false);
+      }).catch(function () { toast(T('wu.fail'), 'err'); });
     });
     var rf = $('wu-refresh');
     if (rf) rf.addEventListener('click', function () {

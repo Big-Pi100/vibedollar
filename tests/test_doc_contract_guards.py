@@ -1042,6 +1042,44 @@ def t_warmup_fresh_threads():
        "1af.h skill 两份说明列表会先刷新到最新帖")
 
 
+def t_warmup_effect_monitor():
+    """1ag. 养号评论**也要监控效果** (owner: "养号的帖子发出去会监控效果吗? 和触达那样")。
+
+    养号唯一的产出 = 评论活着 + 拿到赞(≈karma)。原来只在记账那一刻查一次存活, 之后**再也不看** ——
+    等于记账本。现在与触达 recheck_due 同构: 6 小时一轮、按 comment_id 批量直查、写回
+    存活/赞数/有人回; 并把效果汇总摆到工具与界面上。
+    """
+    print("== 1ag. 养号效果监控 (存活/赞数/有人回) ==")
+    w = src("vibedollar_v2/pipeline/warmup.py")
+    ms = src("vibedollar_v2/mcp_server.py")
+    ss = src("vibedollar_v2/pipeline/sub_safety.py")
+    ck("def recheck_logged(" in w and "WARMUP_RECHECK_MIN_H = 6" in w and "classify_state" in w,
+       "1ag.a recheck_logged: 6 小时一轮 + 按 comment_id 批量查存活")
+    ck("def effect_stats(" in w and "alive_rate" in w and "score_sum" in w and "by_sub" in w,
+       "1ag.b effect_stats: 存活率 + 累计赞数(≈karma) + 分社区 + 最好的几条")
+    ck("replies_n" in w and "score=COALESCE(?, score)" in w and "checks_n" in w,
+       "1ag.c 写回存活/赞数/有人回 (COALESCE 不把查不到的覆盖成空)")
+    for _c, _t in (("score", "INTEGER"), ("replies_n", "INTEGER"), ("checks_n", "INTEGER")):
+        ck('("warmup_log", "%s", "%s")' % (_c, _t) in ss, "1ag.d warmup_log 加列 " + _c)
+    ck("_wum.recheck_logged()" in src("vibedollar_v2/v3_scheduler.py")
+       and "wu_checked=" in src("vibedollar_v2/v3_scheduler.py"),
+       "1ag.e 6h 巡检腿挂上养号复查 (run_log 的 monitor 事件可核对)")
+    ck("recheck: bool = False" in ms and 'd["effect"]' in ms and "rechecked" in ms,
+       "1ag.f vibe_warmup_subs 回效果 + recheck=true 立刻复查")
+    ck('out["effect"] = _wu.effect_stats(key)' in ms and "monitor_note" in ms,
+       "1ag.g vibe_warmup_log 回执带效果, 并说清「没 comment_id 就查不了证」")
+    js = src("site/js/app.js")
+    ck("function wuLoggedLabel(" in js and "wu.stateRemoved" in js and "logged_score" in js,
+       "1ag.h 卡片显示这条现在怎么样 (存活/被删 + 赞数)")
+    ck("wu-recheck" in js and "'wu.effect'" in src("site/js/app-texts.js")
+       and "'wu.rechecked'" in src("site/js/app-texts.js"),
+       "1ag.i 表头常驻效果摘要 + 「复查效果」按钮")
+    zh = src("publish/vibedollar-skill/SKILL.zh-CN.md")
+    en = src("publish/vibedollar-skill/SKILL.md")
+    ck("effect" in zh and "存活率" in zh and "effect" in en and "alive rate" in en,
+       "1ag.j skill 两份说明养号效果字段与复查节奏")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1078,6 +1116,7 @@ def main():
     t_high_engagement_refs()
     t_warmup_isolation_fixes()
     t_warmup_fresh_threads()
+    t_warmup_effect_monitor()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
