@@ -830,6 +830,11 @@ def t_warmup_subs():
     ck("def vibe_warmup_subs(" in ms, "1aa.h 工具已注册")
     ck("**vibe_warmup_subs**" in ms, "1aa.i 表头清单已记账 (1i 守卫)")
     ck("\"warmup\": _warmup_of(key)" in ms, "1aa.j vibe_account_ramp 回执带 warmup 段")
+    js = src("site/js/app.js")
+    ck("vibe_warmup_subs" in js and "profWarmupBtn" in js,
+       "1aa.k app 侧栏 Reddit account 里有「看养号清单」入口 (复用对话框)")
+    tx = src("site/js/app-texts.js")
+    ck("'wu.tier'" in tx and "'wu.avoid'" in tx, "1aa.l 面板文案已就位 (R4 i18n)")
 
 
 def t_throttle():

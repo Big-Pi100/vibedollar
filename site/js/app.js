@@ -219,7 +219,59 @@
         ' class="u-max-width-320px" placeholder="' + esc(T('prof.karmaPh')) + '"></div>' +
         '<div class="row u-margin-top-8px"><input type="number" id="profAge" min="0"' +
         ' class="u-max-width-320px" placeholder="' + esc(T('prof.agePh')) + '"></div>' +
-        '<div class="mi u-margin-top-8px">' + esc(T('prof.note')) + '</div>';
+        '<div class="mi u-margin-top-8px">' + esc(T('prof.note')) + '</div>' +
+        // 2026-09-23 (owner): 养号清单入口 —— 复用同一个对话框, 不放新控件到侧栏
+        '<div class="row u-margin-top-8px"><button class="act quiet" id="profWarmupBtn">' +
+        esc(T('prof.warmupBtn')) + '</button></div>';
+      var _wb = $('profWarmupBtn');
+      if (_wb) {
+        _wb.addEventListener('click', function () {
+          bodyEl.innerHTML = '<div class="mi">' + esc(T('wu.loading')) + '</div>';
+          call('vibe_warmup_subs', {}).then(function (r) {
+            var d = (r && r.data) || {};
+            if (!r || !r.ok || !d.tier) {
+              bodyEl.innerHTML = '<div class="mi">' + esc(T('wu.fail')) + '</div>';
+              return;
+            }
+            var pct = function (v) { return (v == null) ? '—' : Math.round(Number(v) * 100) + '%'; };
+            var lines = [];
+            lines.push('<div><b>' + esc(T('wu.tier')) + ': ' + esc(String(d.tier_name || d.tier)) +
+              (d.target_karma != null
+                ? ' · ' + esc(T('wu.target', { k: d.target_karma, gap: (d.gap == null ? '?' : d.gap) }))
+                : '') +
+              (d.eta_days ? ' · ' + esc(T('wu.eta', { lo: d.eta_days[0], hi: d.eta_days[1] })) : '') +
+              '</b></div>');
+            var dy = d.daily || {};
+            lines.push('<div class="mi">' + esc(T('wu.daily')) + ': ' +
+              esc(String(dy.comments || '')) + ' / ' + esc(String(dy.posts || '')) +
+              (dy.why ? ' —— ' + esc(String(dy.why)) : '') + '</div>');
+            lines.push('<div class="u-margin-top-8px"><b>' + esc(T('wu.subs')) + '</b></div>');
+            (d.subs || []).forEach(function (s) {
+              lines.push('<div class="mi">r/' + esc(s.sub) + ' · ' + esc(String(s.category || '')) +
+                ' · ' + esc(s.role === 'post' ? T('wu.rolePost') : T('wu.roleComment')) +
+                ' · ' + esc(T('wu.rate', { c: pct(s.comment_removal_rate), p: pct(s.post_removal_rate) })) +
+                (s.restrict_commenting ? ' · ' + esc(T('wu.restricted')) : '') + '</div>');
+            });
+            var av = d.avoid || [];
+            if (av.length) {
+              lines.push('<div class="u-margin-top-8px"><b>' + esc(T('wu.avoid')) + '</b></div>');
+              av.forEach(function (a) {
+                lines.push('<div class="mi">r/' + esc(a.sub) + ' —— ' + esc(String(a.reason || '')) + '</div>');
+              });
+            }
+            lines.push('<div class="u-margin-top-8px"><b>' + esc(T('wu.rules')) + '</b></div>');
+            (d.rules || []).forEach(function (x) {
+              lines.push('<div class="mi">· ' + esc(String(x)) + '</div>');
+            });
+            if (d.boundary) {
+              lines.push('<div class="mi u-margin-top-8px">' + esc(String(d.boundary)) + '</div>');
+            }
+            bodyEl.innerHTML = lines.join('');
+          }).catch(function () {
+            bodyEl.innerHTML = '<div class="mi">' + esc(T('wu.fail')) + '</div>';
+          });
+        });
+      }
       var u = $('profUser'), k = $('profKarma'), a = $('profAge');
       if (u && cur.username) u.value = cur.username;
       if (k && cur.karma != null) k.value = cur.karma;
