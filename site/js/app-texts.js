@@ -251,7 +251,12 @@ window.VibeLangTexts = {
   'out.noDraft': { zh: "服务端**不发通用模板**（通用句与这条线索无关, 会被当成模板刷屏）—— 把响应里的 draft_prompt（写作任务书）交给你这侧的 LLM 写一版, 再用 draft 参数回传; 服务端会用同一套规则复核并落库, 之后这张卡优先显示它。", en: "The backend intentionally serves **no generic templates** (they are unrelated to this lead and read as spam). Hand the draft_prompt (writing brief) to your own LLM, then send it back via the draft parameter — the server re-checks it with the same rules and this card shows it first." },
   'out.chipPending': { zh: "待触达", en: "Not yet replied" },
   'out.chipAlive': { zh: "已回复 · 存活", en: "Replied · alive" },
-  'out.chipRemoved': { zh: "已回复 · 被删", en: "Replied · removed" },
+  // 2026-09-23 (owner 实测「我刚发就被删除了? 这不可能吧」): 原措辞像「你被删了/操作失败」,
+  //   实际是**公开档案里这条评论正文=[removed]、作者=[deleted]** —— 通常是 AutoMod 自动移除
+  //   或账号被 Reddit 限制。改成陈述事实 + 悬停解释。
+  'out.chipRemoved': { zh: "已被 Reddit 移除", en: "Removed by Reddit" },
+  'out.chipRemovedTip': { zh: "公开档案里这条评论的正文是 [removed]、作者是 [deleted] —— 通常是版块 AutoMod 自动移除，或这个 Reddit 号被平台限制（shadowban / 暂停）。不是我们删的，也不代表你没发成功。",
+    en: "In the public archive this comment shows body [removed] / author [deleted] — usually an AutoMod removal or a platform-level restriction on that Reddit account (shadowban/suspension). We did not delete anything; your post may still have gone through." },
   'out.chipSelf': { zh: "已回复 · 自删", en: "Replied · self-deleted" },
   'out.chipUnknown': { zh: "已登记 · 待确认", en: "Logged · unconfirmed" },
   'rel.pendingN': { zh: "{n} 条待触达", en: "{n} awaiting reply" },

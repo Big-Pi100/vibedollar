@@ -741,6 +741,29 @@ def t_claim_retry():
     ck("claims=" in sc and "resolved=" in sc, "1w.i run_log 记认领重查结果")
 
 
+def t_stage_count_alignment():
+    """1x. chip 计数必须与前端阶段派生**同序同集**; 注册触达不再自动写 outcome (§3.18)。
+
+    由来: owner 实测"已发出显示 2, 但没有卡片"; 且"刚贴链接确认的出现在已结束里"。
+    根因: (a) `_write_match` 找到评论就自动写 `outcome=contacted` (2026-09-14 旧决定), 而前端
+    阶段优先级是 `已结束(outcome)` 最前 → 那两行永远显示在已结束; (b) 服务端 counts 的 sent/
+    declared/replied 不看 outcome, 于是 chip 数到 2 而 tab 里一张卡都没有。
+    """
+    print("== 1x. 阶段计数对齐 + 注册不写 outcome ==")
+    m = src("vibedollar_v2/pipeline/metrics.py")
+    ck("if _o:                                  # 已结束优先" in m, "1x.a counts 按阶段优先级短路 (done 最前)")
+    ck('_c["skip"] += 1' in m and "continue" in m, "1x.b skip 在 sent 之前判定")
+    ck('_c["replied"] += 1' in m and '_c["sent"] += 1' in m and '_c["declared"] += 1' in m,
+       "1x.c replied/sent/declared 依次短路 (与 relStageOf 同序)")
+    om = src("vibedollar_v2/pipeline/outreach_monitor.py")
+    ck("UPDATE delivered_log SET outcome='contacted'" not in om,
+       "1x.d 登记触达不再自动写 outcome (判定归消费方)")
+    js = src("site/js/app.js")
+    ck("out.chipRemovedTip" in js, "1x.e 「已被 Reddit 移除」有悬停解释")
+    tx = src("site/js/app-texts.js")
+    ck("'out.chipRemoved'" in tx and "AutoMod" in tx, "1x.f 徽章措辞已改 (AutoMod/账号受限)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -768,6 +791,7 @@ def main():
     t_discover_cursor()
     t_confirm_link_and_6h()
     t_claim_retry()
+    t_stage_count_alignment()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

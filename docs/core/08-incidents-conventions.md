@@ -198,6 +198,7 @@
 | 2026-09-22 | **探针/契约测试写进了客户订阅的池子 —— 把尺子污染了 73%**。sub 400 已判 156 行里 **114 行是自己探针** (`G1-G8 contract probe cleanup` 之类 reason), 账面交付率 5.8% 而真实行是 4/39 = 10% —— 排序/调参/判断"是不是市场难"全建立在这把被污染的尺子上。约定: **探针跑在专用 sandbox 订阅上; 读指标前先按 reason 过滤探针行** | docs/sub400-isolated-rebuild-20260922.md |
 | 2026-09-23 | **GSC「网页未被编入索引」逐条对账 → 两处真问题 + 一批孤儿页** —— 被 noindex 排除的 4 页 (app/account/upgrade-success/404) 是故意的, 但 `account.html` **被写进了 sitemap**(自相矛盾); sitemap 还漏了 blog 目录页 `/blog/`(生成器只扫子目录); 「备用网页 2」= `/index.html` 与 **www 整站副本**。另发现**线上 483 个 `/cases/<slug>/` 案例页仍 200 且 canonical 自指自己**(案例库 2026-09-11 已停用) → 孤儿可索引页。处置: sitemap 去 account + 补 /blog/; www `return 301` 根域; `/cases/` 归档后 `location ^~ /cases/ { return 410; }` + 删目录 | 已修 (`08113c7` + 本轮; 归档 /opt/vibedollar-ops/backups/cases-site-20260923_005057.tar.gz)。**第二轮**(owner 给了 GSC 里的具体 URL): 404 是 `mcp.vibedollar.net/`(API 主机本来就没网站, 来源是公开文档/llms.txt 提到域名) → 该主机加 `robots.txt`(Disallow: /); "已抓取-未编入索引" 是 `account.html?plan=topup`(pricing 页的升级/充值链接带 query) → 链接改 `#plan=`(片段不进服务器、不产生独立 URL), account.js 两种形式都认 | 已修 |
 | 2026-09-22/23 | **站点间歇 522（CF 边缘 → 源站 80 的入站被丢），最后用隧道绕开** —— owner 报 `vibedollar.net` 522。实测: 直连源站 IP:80 **4/4 成功**、经 CF 只有 **30~70%**，**失败请求在源站 access.log 零痕迹**；机器侧全排除（`INPUT ACCEPT`、云镜链 496 条全是 /32 扫描器 REJECT 无 CF 网段、`ListenOverflows=0`/`ListenDrops=6`、nginx worker fd 10~15、:80 单 listener），轻量服务器云防火墙 80/443 对 0.0.0.0/0 全放通 → 剩下机房外的清洗/路由层。时间线吻合: 22:53:58–22:54:05 有扫描器扫漏洞路径，22:54:10 出现 522。**处置**: 站点迁到已有 `cloudflared` 隧道（出站连接），DNS 由 A 改隧道 CNAME；迁移后外部实测 **6/6 = 200**，源站日志客户端由 CF 边缘 IP 变为 `127.0.0.1`；同时给 nginx 加 `real_ip_header CF-Connecting-IP` 还原真实来访 IP，并把 SSH 加固到 `MaxAuthTries 3`/`LoginGraceTime 30`/fail2ban `bantime 24h`+`ignoreip` | 已修（`docs/access-handoff-20260915.md` §二 记录改法与回滚） |
+| 2026-09-23 | **「已发出 chip=2 但一张卡没有」+「刚确认的掉进已结束」= 计数与阶段判定不同源** —— 注册触达时 `_write_match` 自动写 `outcome=contacted`（09-14 旧决定），而阶段模型里 `已结束` 优先级最高 → 一登记就进已结束；同时服务端 counts 不看 outcome → chip 有数、tab 无卡。修法：counts 与 `relStageOf` 同序同集 + **注册不再写 outcome**（判定归消费方）+ 清掉历史自动 outcome + 徽章措辞改「已被 Reddit 移除」（附 AutoMod/账号受限解释）。另外查到 owner 的号在**两个独立档案里 0 评论 0 帖子**、评论正文 `[removed]`、作者 `[deleted]` → 疑似 **shadowban/账号被平台限制**（非我方 bug） | 已修，见 §3.18；守卫 1x |
 | 2026-09-23 | **「贴链接查不到」原来什么都不存 = 静默失效** —— owner 问「会一直监控状态吗」，查代码发现那个 comment_id 当时被丢掉，之后不会有任何复查（按用户名的发现腿对 `[deleted]` 作者无能为力）。改成**认领 + 重试**：存 `outreach_claim_*`，`retry_claims()` 挂 6h 一轮、按 id 批量重查、7 天封顶、命中即自动补登记；顺带修 `monitor_step` 用 `max(outreach_checked_at)` 选用户（核对一次就顺延 6h）→ 改用发现游标 | 已上线，见 §3.17；守卫 1w |
 | 2026-09-23 | **被删回复只能靠贴链接确认 + 发现节奏回到真 6h（owner: "1.要 2.是的"）** —— 新增工具 `vibe_outreach_confirm_link`（从链接解析 comment_id → 查证存在性 + 帖归属 → 登记；`provenance=user_link`）+ 前端待确认卡片「贴链接确认」；同时把触达发现从 daily(24h) 段独立成 `MONITOR_INTERVAL=6h` 的块（`_load_last_monitor` 持久化断点，`run_log` 的 `monitor` 事件可核对）。实测 owner 那条链接：`confirmed, state=removed, author=[deleted]` → 355 `sent 0→1` | 已上线，见 §3.16；守卫 1v |
 | 2026-09-23 | **owner 的回复其实被 Reddit 删了 + 顺带挖出发现游标被"核对"推进的 bug** —— owner 给永久链接 `.../comments/1vnsqrc/comment/pbczy9b/`, 两个独立档案都显示该评论 `author=[deleted]` / `body=[removed]`(被删/移除) → 按用户名的发现腿永远匹配不到; 该帖正是我们的交付线索 (delivered_log id=4201, sub 355)。顺着查监控腿又发现 `_last_check` 取 `MAX(outreach_checked_at)`, 而声明/立即核对也写这一列 → 用户点一次核对就把整账号发现窗口推到当下, **更早发但未发现的评论被永久跳过** | 已修: 新增 `api_keys.outreach_discover_at` 游标 (只有 discover_user 推进), 见 §3.15; 守卫 1u |
@@ -469,6 +470,33 @@
 `claims:1 pending:1 requests:1`，`tries` 1→2；测试数据已清理（不污染真实线索）。
 
 **守卫**: `tests/test_doc_contract_guards.py` 1w（12 条）。
+
+### 3.18 「有数没卡」的第二种成因：计数与阶段判定不同源 (2026-09-23)
+
+**症状（owner 实测）**: 相关线索「已发出」chip 显示 **2**，点进去**一张卡片都没有**；刚用「贴链接确认」
+登记的那条出现在「**已结束**」里，徽章写着"被删"。
+
+**根因（两处，互相叠加）**:
+1. `_write_match` 找到评论后会**自动写 `outcome='contacted'`**（2026-09-14 的旧决定："触达既已
+   发生"）。在 2026-09-22 引入的阶段模型里，`已结束(outcome)` 优先级**最高** → 一登记就进"已结束"，
+   「已发出 / 已回复」两个 tab 永远是空的。而且这本身就是**服务端替消费方做判定**。
+2. 服务端 `counts` 的 `sent/declared/replied` **不看 outcome** → chip 按"有评论证据"数到 2，
+   而 tab 的过滤按阶段（那两行是 `done`）→ 有数没卡。
+
+**修法**:
+- `counts` 与前端 `relStageOf` **同序同集**：`done > skip > replied > sent > declared > pending`
+  （短路写法，见 `pipeline/metrics.py` 的 counts 块）；
+- `_write_match` **不再写 outcome**（事实列只写事实；标记结果仍由人/agent 用 `vibe_mark_leads`）；
+- 历史数据：把"注册时自动写上的 `contacted`"清掉（判据 `marked_at == outreach_checked_at` 到秒，
+  说明是同一次调用的自动写；人工标的行不动）；
+- 徽章措辞 `out.chipRemoved`：`已回复 · 被删` → **`已被 Reddit 移除`** + 悬停解释（公开档案里
+  `body=[removed]`/`author=[deleted]` 通常意味着 AutoMod 移除或**账号被平台限制**，不是我们删的）。
+
+**验收（sub 355）**: API `counts` = `{sent:2, declared:1, skip:49, replied:0, done:1}`，与从库里直接按
+阶段优先级算出来的集合**逐项相等**（pending = 695-49-2-1-1 = 642）；两行（4201/4301）都在第 1 页。
+
+**同族**: §3.11/§3.14/§3.17 —— 都是"两个地方各算一套 → 用户看到自相矛盾"。**凡是展示口径，
+必须与产生它的判定同源**。
 
 ---
 

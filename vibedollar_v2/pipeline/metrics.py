@@ -351,24 +351,33 @@ def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
                 _c = {"all": len(_rows), "un": 0, "draft": 0, "skip": 0,
                       "valid": 0, "invalid": 0, "contacted": 0,
                       "sent": 0, "declared": 0, "replied": 0}
+                # 2026-09-23 (§3.18): chip 计数必须与**前端阶段派生**同序同集 ——
+                #   阶段优先级 done > skip > replied > sent > declared > pending。原先 sent/
+                #   declared/replied 不看 outcome, 于是"已发出 chip=2 但 tab 一张卡没有"
+                #   (那两行注册时被自动标了 outcome → 前端判成 done)。现在两侧同口径。
                 for _oc, _dl, _sk, _posted, _rep, _cid, _dec in _rows:
                     _ev = bool(str(_cid or "").strip())   # 已发出 = 评论证据 (不是 posted_at)
-                    if _ev:
-                        _c["sent"] += 1
-                    elif _dec:
-                        _c["declared"] += 1
-                    if int(_rep or 0) > 0:
-                        _c["replied"] += 1
                     _o = str(_oc or "").strip()
                     if _o in ("''", "null", "undefined"):
                         _o = ""
                     _c[_o] = _c.get(_o, 0) + 1
-                    if not _o:
-                        _c["un"] += 1
-                    if int(_dl or 0) > 0 and not _ev:
-                        _c["draft"] += 1
+                    if _o:                                  # 已结束优先
+                        continue
                     if str(_sk or "").strip():
                         _c["skip"] += 1
+                        continue
+                    if int(_rep or 0) > 0:
+                        _c["replied"] += 1
+                        continue
+                    if _ev:
+                        _c["sent"] += 1
+                        continue
+                    if _dec:
+                        _c["declared"] += 1
+                        continue
+                    _c["un"] += 1
+                    if int(_dl or 0) > 0:
+                        _c["draft"] += 1
                 counts = _c
             except Exception:  # noqa: BLE001 — 计数失败不影响列表
                 counts = None

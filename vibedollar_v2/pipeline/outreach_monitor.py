@@ -210,7 +210,13 @@ def count_replies(post_id: str, our_comment_id: str, limit: int = 100) -> int | 
 
 def _write_match(lead_id: int, cid: str, username: str, posted_at: int,
                  state: str, score: int, replies_n=None) -> None:
-    """登记一次触达: outreach_* + (outcome 为空则自动写 contacted —— owner 定案)。"""
+    """登记一次触达: 只写 `outreach_*` 这些**事实**列。
+
+    2026-09-23 (§3.18, owner 实测「刚确认的出现在已结束里」): **不再自动写 outcome**。
+    原来"找到评论 → 自动标 contacted"，在现在的阶段模型下等于"一确认就进已结束"，
+    于是「已发出 / 已回复」两个 tab 永远是空的 —— 而且它本身是**服务端替消费方做判定**，
+    与"判定归消费方"相悖。标记结果仍由人/agent 用 `vibe_mark_leads` 做。
+    """
     c = _conn()
     try:
         c.execute(
@@ -224,15 +230,7 @@ def _write_match(lead_id: int, cid: str, username: str, posted_at: int,
             (cid, username, state,
              time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(posted_at or time.time())),
              score, replies_n, lead_id))
-        # 触达既已发生 → 自动标 contacted (只在还没标过时, 不覆盖用户自己的 valid/invalid)
-        # 2026-09-2x (第三轮干净 agent N1): **只有真找到评论才标** —— 原实现在
-        #   found=false(评论没找到, state=unknown, comment_id=null) 时也写了
-        #   outcome='contacted', 与同一行的 outreach_state/outreach_stats.sent=0 自相矛盾。
-        if str(cid or "").strip():
-            c.execute("UPDATE delivered_log SET outcome='contacted', "
-                      "marked_at=COALESCE(NULLIF(marked_at,''), ?) "
-                      "WHERE id=? AND (outcome IS NULL OR outcome='')",
-                      (time.strftime("%Y-%m-%d %H:%M:%S"), lead_id))
+        # 2026-09-23 (§3.18): 这里**故意**不写 outcome —— 见 docstring。
         c.commit()
     except Exception as e:  # noqa: BLE001
         try:

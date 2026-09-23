@@ -3397,7 +3397,8 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     var extra = rep > 0
       ? '<span class="mi meta-kw out-replied">' + esc(T('rel.outReplied', { n: rep })) + '</span>'
       : '';
-    return '<span class="mi meta-kw">' + esc(T(key)) + '</span>' + extra;
+    var tip = (st === 'removed') ? ' title="' + esc(T('out.chipRemovedTip')) + '"' : '';
+    return '<span class="mi meta-kw"' + tip + '>' + esc(T(key)) + '</span>' + extra;
   }
   // 价值证据行 (owner: 客户要能看到回复率) —— 数据来自服务端监控腿, 不是我们编的
   function outStatsHtml() {
