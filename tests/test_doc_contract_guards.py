@@ -921,6 +921,12 @@ def t_high_engagement_refs():
        "1ad.j 相关线索卡片渲染参考 (details 折叠块)")
     ck("data-wu-refs" in js2 and "wu.refs" in src("site/js/app-texts.js"),
        "1ad.k 养号卡片也有「看参考」")
+    ck("ASK_PATTERNS" in a and "def _ask_counts(" in a,
+       "1ad.l 追问维度 (确定性词面匹配, 零模型)")
+    ck('x["ask_n"] = int(_ac.get(k, 0))' in a,
+       "1ad.m 每条参考都带 ask_n (有人追问的排前面)")
+    ck("out.refAsk" in js2 and "'out.refAsk'" in src("site/js/app-texts.js"),
+       "1ad.n 界面上标「N 人追问」")
 
 
 def main():

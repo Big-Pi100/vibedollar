@@ -3387,8 +3387,13 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       var where = r.source === 'same_thread' ? T('out.refSame') : T('out.refSimilar');
       var rel = (r.thread_max && r.thread_max > r.score)
         ? T('out.refRel', { s: r.score, m: r.thread_max }) : (r.score + '赞');
-      return '<li class="mi">' + esc(where) + ' · ' + esc(rel) + ' —— ' +
-        esc(String(r.body || '').slice(0, 180)) + '</li>';
+      var ask = Number(r.ask_n || 0) > 0
+        ? '<b class="mi meta-kw">' + esc(T('out.refAsk', { n: r.ask_n })) + '</b> ' : '';
+      return '<li class="mi">' + esc(where) + ' · ' + esc(rel) + ' · ' + ask +
+        esc(String(r.body || '').slice(0, 180)) +
+        (r.ask_samples && r.ask_samples.length
+          ? '<br><span class="mi">' + esc(T('out.refAskEx', { s: String(r.ask_samples[0]).slice(0, 80) })) + '</span>'
+          : '') + '</li>';
     }).join('');
     return '<details class="out-refs u-margin-top-5px"><summary>' +
       esc(T('out.refs', { n: refs.length })) + '</summary><ul>' + rows +

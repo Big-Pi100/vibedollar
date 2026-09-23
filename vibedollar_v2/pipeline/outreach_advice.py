@@ -357,6 +357,12 @@ def _add_publish_brief(out: list, publish: dict | None, sub: str) -> None:
 #   所以绝对门槛只能压到 1 (0 分的"最高赞"没有意义); 真正决定"高互动"的是**同一批候选里的
 #   相对排名** (每帖取自己的 top N, 再按整体赞数排) + 同类帖**跨 sub** 找高分回复。
 TOP_REPLY_MIN_SCORE = 2       # 同类帖跨帖比较的下限 (同帖那条线用相对排名, 不受它限制)
+
+# 2026-09-23 (owner): "能带转化的形态" —— 回复下面**有人追问** (can you share / DM me / link?) 的,
+#   才是既高互动又可能带转化的。词面匹配 (确定性, 零模型), 命中数当排序主键。
+ASK_PATTERNS = ("%share%", "%dm me%", "%send me%", "%send you%", "%link%", "%interested%",
+                "%how can i%", "%where can i%", "%what tool%", "%which tool%", "%sign me up%",
+                "%can you send%", "%do you have%", "%hook me up%")
 TOP_REPLY_PER_THREAD = 2      # 每帖最多贡献它自己的前 2 条
 TOP_REPLY_SIMILAR_POSTS = 60  # 同类帖候选 (跨 sub, 按讨论热度; 再从中按赞数取参考)
 TOP_REPLY_LIMIT = 5
@@ -408,6 +414,49 @@ def top_replies(lead: dict, limit: int = TOP_REPLY_LIMIT,
                      "thread_max": maxs.get(str(d.get("post_id") or "")),
                      "body": str(d.get("body") or "")[:TOP_REPLY_BODY_CAP]} for d in flat]
 
+        def _ask_counts(comment_ids: list) -> dict:
+            """每个候选评论下面有多少条**追问型**子回复 (parent_id = t1_<cid>)。"""
+            res: dict = {}
+            ids = [str(x) for x in comment_ids if x]
+            if not ids:
+                return res
+            ph = ",".join("?" * len(ids))
+            cond = " OR ".join(["body ILIKE ?"] * len(ASK_PATTERNS))
+            try:
+                rows = c.execute(
+                    "SELECT parent_id, COUNT(1) AS n FROM comment_store "
+                    "WHERE parent_id IN (" + ph + ") AND (" + cond + ") "
+                    "GROUP BY parent_id", tuple(["t1_" + i for i in ids]) + ASK_PATTERNS).fetchall()
+                for r in rows:
+                    d = dict(r)
+                    res[str(d.get("parent_id") or "").replace("t1_", "")] = int(d.get("n") or 0)
+            except Exception as e:  # noqa: BLE001
+                print(f"[outreach] ask_counts 失败: {e!r}", flush=True)
+            return res
+
+        def _ask_samples(comment_ids: list, cap: int = 2) -> dict:
+            """追问原文 (给消费方看"被追问成什么样")。"""
+            res: dict = {}
+            ids = [str(x) for x in comment_ids if x]
+            if not ids:
+                return res
+            ph = ",".join("?" * len(ids))
+            cond = " OR ".join(["body ILIKE ?"] * len(ASK_PATTERNS))
+            try:
+                rows = c.execute(
+                    "SELECT parent_id, body FROM comment_store WHERE parent_id IN (" + ph + ") "
+                    "  AND (" + cond + ") LIMIT 60",
+                    tuple(["t1_" + i for i in ids]) + ASK_PATTERNS).fetchall()
+                for r in rows:
+                    d = dict(r)
+                    k = str(d.get("parent_id") or "").replace("t1_", "")
+                    lst = res.setdefault(k, [])
+                    if len(lst) < cap:
+                        lst.append(str(d.get("body") or "")[:160])
+            except Exception:  # noqa: BLE001
+                pass
+            return res
+
         if pid:
             out += _thread_tops([pid], "same_thread")[:int(limit)]
         if sub and title and len(out) < limit:
@@ -438,6 +487,18 @@ def top_replies(lead: dict, limit: int = TOP_REPLY_LIMIT,
                     out.append({"source": "similar_thread", "comment_id": d.get("comment_id"),
                                 "score": int(d.get("score") or 0), "post_id": d.get("post_id"),
                                 "body": str(d.get("body") or "")[:TOP_REPLY_BODY_CAP]})
+
+        # 追问维度 (owner: "能带转化的形态"): 给每条候选补 ask_n / ask_samples,
+        #   并把"有人追问"的排前面 (同分时) —— 消费方一眼看出哪种回复能带转化。
+        if out:
+            _ac = _ask_counts([x.get("comment_id") for x in out])
+            _as = _ask_samples([x.get("comment_id") for x in out])
+            for x in out:
+                k = str(x.get("comment_id") or "")
+                x["ask_n"] = int(_ac.get(k, 0))
+                if _as.get(k):
+                    x["ask_samples"] = _as[k]
+            out.sort(key=lambda x: (-int(x.get("ask_n") or 0), -int(x.get("score") or 0)))
     except Exception as e:  # noqa: BLE001
         print(f"[outreach] top_replies 失败: {e!r}", flush=True)
     finally:
@@ -459,9 +520,17 @@ def _refs_brief(out: list[str], refs: list[dict]) -> None:
     out.append("  (a) 具体经历/数字: \"我们当时做了 X, 结果 Y\" —— 有信息量、可验证;")
     out.append("  (b) 一句能力/资源陈述且**不推销**: \"我自己写了个 lead finder + cold DM 工具\" "
                "—— 别人会主动来问你要 (注意: 只在真的能帮到对方时才提, 不要附链接).")
+    _asked = [r for r in refs if int(r.get("ask_n") or 0) > 0]
+    if _asked:
+        out.append("注意: 下面**%d 条**回复底下有人追问 (\"can you share / DM me / link?\") —— "
+                   "这种\"给信息、不推销\"的形态最容易带来转化, 优先学它们。" % len(_asked))
     for r in refs:
         where = "同帖" if r.get("source") == "same_thread" else "同类帖"
-        out.append("- [%s · %s赞] %s" % (where, r.get("score"), str(r.get("body") or "")[:300]))
+        _ask = ("（%d 人追问%s）" % (r.get("ask_n"),
+                                    (": " + str((r.get("ask_samples") or [""])[0])[:80])
+                                    if r.get("ask_samples") else "")) if int(r.get("ask_n") or 0) > 0 else ""
+        out.append("- [%s · %s赞]%s %s" % (where, r.get("score"), _ask,
+                                           str(r.get("body") or "")[:300]))
     out.append("→ 你要写的这条: 用你自己的话, 挑上面哪种形态更合适就用哪种; **不要**出现上面任何一条的原文句子。")
 
 

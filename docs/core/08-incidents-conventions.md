@@ -698,7 +698,7 @@
 **「看参考」**按钮（`vibe_warmup_prompt` 回执现在也带 `refs`）。文案 `out.refs*` / `wu.refs`。
 线上 `app.js?v=2026092317` / `app-texts.js?v=20260923i`。
 
-**守卫**: `tests/test_doc_contract_guards.py` 1ad（11 条）。
+**追问维度（owner: "筛出被追问/被要链接的形态"）**: 回复底下**有人追问** ("can you share / DM me /\nlink?") 的，才是既高互动、又可能带转化的形态。实现: `ASK_PATTERNS`（14 条词面，确定性匹配、零模型）\n+ `_ask_counts()`/`_ask_samples()`（`parent_id = t1_<cid>` 的子回复批量统计）；每条参考带 `ask_n` + 追问原文，\n**有追问的排前面**，任务书里单独提示一句，界面标「N 人追问」。\n实测: lead 4300 的参考里 `ask_n=1`（追问原文 "this is really helpful, thanks…"）；但 4301/4299 全为 0 ——\n因为我们对子回复的采集是按 sub 限额的，**候选评论的追问常常不在库里**。要提高信号需要: ① 候选帖取更多，\n或 ② 对候选评论单独补采子回复（1 请求/条）。暂不自动补，避免把采集量顶上去。\n\n**守卫**: `tests/test_doc_contract_guards.py` 1ad（15 条）。
 
 ---
 

@@ -253,6 +253,8 @@ window.VibeLangTexts = {
   'out.refSame': { zh: "同帖", en: "same thread" },
   'out.refSimilar': { zh: "同类帖", en: "similar thread" },
   'out.refRel': { zh: "{s} 赞（该帖最高 {m}）", en: "{s} upvotes (thread max {m})" },
+  'out.refAsk': { zh: "{n} 人追问", en: "{n} asked for it" },
+  'out.refAskEx': { zh: "追问: {s}", en: "reply: {s}" },
   'out.refsNote': { zh: "这些是高赞回复的**形态**参考：具体经历 + 数字，或一句有用信息不加推销。不要照抄句子，也不要用同样的产品名。",
     en: "These show the shapes that get engagement: concrete experience with numbers, or one useful fact without pitching. Don't copy sentences or product names." },
   'wu.fail': { zh: "取不到养号清单，稍后再试", en: "Could not load the warm-up list" },
