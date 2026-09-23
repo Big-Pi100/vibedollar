@@ -599,6 +599,118 @@ def _style_patterns(examples: list) -> dict:
     }
 
 
+
+
+# ── 作者画像: "这个人在哪些 sub 活跃" (2026-09-23 owner: "这 4 人在哪些 sub 活跃") ──────────
+# 两条线各说一半, 缺一不可:
+#   ① **我们库里** (零请求): 他只在我们采集过的社区里可见 —— 视野窄, 但赞数/原文是我们自己的快照;
+#   ② **公开档案** (1 个请求/人): 他**真实的活跃面** —— 实测 r/Accounting 那位 Helpful_Dev,
+#      我们库里只有 3 个 sub, 档案里最近 100 条却是 Warhammer/3D 打印为主 (r/Accounting 只占 11%)。
+# 结论口径 (确定性): 目标 sub 占他最近活跃的比例 >= 30% = **常驻**; 10-30% = **兼有**; < 10% = **路过**。
+COMMENTER_RESIDENT_SHARE = 30
+COMMENTER_ARCHIVE_LIMIT = 100
+
+
+def commenter_profile(author: str, focus_sub: str = "",
+                      limit: int = COMMENTER_ARCHIVE_LIMIT) -> dict:
+    """某个作者**在哪些社区活跃** + 他在我们库里的战绩 (owner 提问的直接答案)。
+
+    focus_sub: 传了就额外算"这个 sub 占他最近活跃的比例"并给 **常驻/兼有/路过** 的确定性判定 ——
+    这是"该不该把这个人当这个社区的语气样板"的关键: 路过型高手写得再好, 也**不代表这个社区**。
+    """
+    a = str(author or "").strip().lstrip("u/").strip()
+    if not a:
+        return {"error": "author 不能为空"}
+    fs = norm_sub(focus_sub or "")
+    lim = min(max(10, int(limit or COMMENTER_ARCHIVE_LIMIT)), 300)
+    our_subs: list = []
+    our_top: list = []
+    our_n = 0
+    try:
+        from vibedollar_v2.pipeline.metrics import _conn
+        c = _conn()
+        try:
+            for r in c.execute(
+                    "SELECT sub, COUNT(*) AS n, SUM(COALESCE(score,0)) AS s, MAX(COALESCE(score,0)) AS mx "
+                    "FROM comment_store WHERE author=? GROUP BY sub ORDER BY s DESC LIMIT 12",
+                    (a,)).fetchall():
+                d = dict(r)
+                our_subs.append({"sub": d.get("sub"), "n": int(d.get("n") or 0),
+                                 "score_sum": int(d.get("s") or 0), "score_max": int(d.get("mx") or 0)})
+                our_n += int(d.get("n") or 0)
+            for r in c.execute(
+                    "SELECT comment_id, post_id, sub, score, body FROM comment_store WHERE author=? "
+                    "ORDER BY score DESC LIMIT 5", (a,)).fetchall():
+                d = dict(r)
+                our_top.append({"sub": d.get("sub"), "score": int(d.get("score") or 0),
+                                "comment_id": d.get("comment_id"), "post_id": d.get("post_id"),
+                                "body": str(d.get("body") or "")[:STYLE_BODY_CAP]})
+        finally:
+            try:
+                c.close()
+            except Exception:  # noqa: BLE001
+                pass
+    except Exception as e:  # noqa: BLE001
+        print(f"[advice] 作者画像(本地)失败: {e!r}", flush=True)
+    # 档案: 最近活跃面
+    arch_subs: list = []
+    fetched = 0
+    arch_err = ""
+    arch_ok = False
+    try:
+        from vibedollar_v2.pipeline import outreach_monitor as _om
+        from vibedollar_v2.pipeline.providers import arctic_shift_provider as _asp
+        url = "%s/comments/search?author=%s&limit=%d" % (_asp.ENDPOINT, a, lim)
+        # 2026-09-23 (实测踩到): 档案请求**失败**与"这个人没有近期评论"在旧写法里长得一模一样
+        #   (都变成 fetched=0) —— 实测 Pristine_Shirt_3244 第一次返回 0、重试就 100 条。这类
+        #   静默失效正是 §1.1 的老毛病: 失败要**重试 + 显式报错**, 绝不能冒充"他没活动"。
+        data = None
+        for _try in range(2):
+            data = _om._get(url, timeout=30)
+            if data:
+                break
+        if not data:
+            arch_err = ("档案请求失败 (可能限流/超时) —— **这次没取到**, 不要把它当成「这个人没有活动」; "
+                        "重试即可")
+            fetched = None
+            rows = []
+        else:
+            arch_ok = True
+            rows = data.get("data") or []
+            fetched = len(rows)
+        cnt: dict = {}
+        for r in rows:
+            sub = str(r.get("subreddit") or "")
+            if not sub:
+                continue
+            e = cnt.setdefault(sub, {"sub": sub, "n": 0, "score_sum": 0})
+            e["n"] += 1
+            e["score_sum"] += int(r.get("score") or 0)
+        arch_subs = sorted(cnt.values(), key=lambda x: (-x["n"], -x["score_sum"]))
+    except Exception as e:  # noqa: BLE001
+        arch_err = "%s: %s" % (type(e).__name__, str(e)[:100])
+    focus_n = next((x["n"] for x in arch_subs if str(x["sub"]).lower() == fs.lower()), 0) if fs else 0
+    # fetched=None 表示"没取到" —— 这时**不给判定** (否则会把限流误判成"路过")
+    share = (round(100.0 * focus_n / fetched) if (fs and fetched) else None)
+    verdict = ""
+    if share is not None:
+        verdict = ("resident" if share >= COMMENTER_RESIDENT_SHARE
+                   else ("mixed" if share >= 10 else "passer_by"))
+    return {
+        "author": a, "focus_sub": fs or None,
+        "our_corpus": {"total": our_n, "subs": our_subs, "top_comments": our_top},
+        "archive": {"ok": arch_ok, "fetched": fetched, "subs": arch_subs, "err": arch_err or None,
+                    "note": ("档案 = 他**最近**的公开评论 (最多取 %d 条; 分数是索引时的快照)。"
+                             "这一面才是他真实的活跃面 —— 我们库里只看得见我们采集过的社区。" % lim)},
+        "focus_sub_share_pct": share,
+        "verdict": verdict,
+        "verdict_zh": {"resident": "常驻 (目标社区占他最近活跃 >= %d%%)" % COMMENTER_RESIDENT_SHARE,
+                       "mixed": "兼有 (10-30%)", "passer_by": "路过 (< 10%)"}.get(verdict, ""),
+        "why": ("学语气要挑**目标社区里的常驻**写手 —— 路过型高手写得再好, 也不代表这个社区的说法; "
+                "反过来, 要看他最活跃的社区是哪几个, 就知道他的写作风格是在哪种语境里练出来的。"),
+    }
+
+
 def style_corpus(sub: str, picks: int = STYLE_PICK_N, min_n: int = STYLE_PICK_MIN_N,
                  min_avg: float = STYLE_PICK_MIN_AVG, per_author: int = STYLE_EXAMPLES_PER_AUTHOR,
                  total: int = STYLE_EXAMPLES_TOTAL) -> dict:
@@ -648,6 +760,18 @@ def style_corpus(sub: str, picks: int = STYLE_PICK_N, min_n: int = STYLE_PICK_MI
                 mn = 3
         names = [a["author"] for a in picks_out]
         if names:
+            # 每个人的跨 sub 分布 (我们库里; 零网络) —— 让人一眼看到"他在我们采集范围内还活跃在哪"
+            phd = ",".join("?" * len(names))
+            dist: dict = {}
+            for r in c.execute(
+                    "SELECT author, sub, COUNT(*) AS n, SUM(COALESCE(score,0)) AS s "
+                    "FROM comment_store WHERE author IN (" + phd + ") "
+                    "GROUP BY author, sub ORDER BY author, s DESC", tuple(names)).fetchall():
+                d = dict(r)
+                dist.setdefault(str(d.get("author")), []).append(
+                    {"sub": d.get("sub"), "n": int(d.get("n") or 0), "score_sum": int(d.get("s") or 0)})
+            for a in picks_out:
+                a["subs_in_our_corpus"] = (dist.get(a["author"]) or [])[:6]
             ph = ",".join("?" * len(names))
             per: dict = {}
             for r in c.execute(
@@ -1800,6 +1924,20 @@ def top_commenters(sub: str, limit: int = TOP_COMMENTER_LIMIT, min_n: int = TOP_
                                "body": str(d.get("body") or "")[:TOP_COMMENTER_BODY_CAP]}
         for a in authors:
             a["best"] = best.get(a["author"])
+        # 2026-09-23 (owner: "这 4 人在哪些 sub 活跃"): 每个作者补一份**跨 sub 分布** ——
+        #   注意这只反映**我们采集过的**社区 (零外部请求), 要看他真实的活跃面得用 commenter_profile。
+        if names:
+            ph2 = ",".join("?" * len(names))
+            dist: dict = {}
+            for r in c.execute(
+                    "SELECT author, sub, COUNT(*) AS n, SUM(COALESCE(score,0)) AS s "
+                    "FROM comment_store WHERE author IN (" + ph2 + ") "
+                    "GROUP BY author, sub ORDER BY author, s DESC", tuple(names)).fetchall():
+                d = dict(r)
+                dist.setdefault(str(d.get("author")), []).append(
+                    {"sub": d.get("sub"), "n": int(d.get("n") or 0), "score_sum": int(d.get("s") or 0)})
+            for a in authors:
+                a["subs_in_our_corpus"] = (dist.get(a["author"]) or [])[:6]
         total = None
         try:
             total = int(tuple(c.execute("SELECT COUNT(*) FROM comment_store WHERE lower(sub)=lower(?)",

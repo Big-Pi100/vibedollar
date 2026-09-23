@@ -1192,6 +1192,33 @@ def t_style_corpus():
        "1ak.i skill 两份说明「集中几个人 + 案例富集」的方法")
 
 
+def t_commenter_profile():
+    """1al. 作者画像: "这 4 人在哪些 sub 活跃" (owner 追问) —— 两个面 + 常驻/路过判定。
+
+    实测暴露的关键差别: 我们库里只看得见**我们采集过的**社区; 档案才是**真实活跃面**
+    (r/Accounting 的 Helpful_Dev 主战场其实是 r/Warhammer/3D 打印, 在 Accounting 只占 11%)。
+    """
+    print("== 1al. 作者画像 (在哪些 sub 活跃 + 常驻/路过) ==")
+    a = src("vibedollar_v2/pipeline/outreach_advice.py")
+    ms = src("vibedollar_v2/mcp_server.py")
+    ck("def commenter_profile(" in a and "COMMENTER_RESIDENT_SHARE" in a
+       and "comments/search?author=" in a,
+       "1al.a commenter_profile: 我们库 + 档案两面 (1 个请求/人)")
+    ck('"resident"' in a and '"passer_by"' in a and "focus_sub_share_pct" in a,
+       "1al.b 常驻(>=30%)/兼有/路过 的确定性判定 (目标 sub 占最近活跃比例)")
+    ck("arch_ok" in a and "不要把它当成" in a and "for _try in range(2)" in a,
+       "1al.g 档案失败 != 没活动: 重试一次 + arch.ok 显式区分 (实测第一次 0 条、重试 100 条)")
+    ck("subs_in_our_corpus" in a and a.count("subs_in_our_corpus") >= 2,
+       "1al.c top_commenters 与 style_corpus 的 picks 都带跨 sub 分布 (零请求, 视野窄但诚实)")
+    ck("def vibe_commenter_profile(" in ms and "commenter_profile(author" in ms,
+       "1al.d 工具 vibe_commenter_profile 在役 (工具 51)")
+    zh = src("publish/vibedollar-skill/SKILL.zh-CN.md")
+    en = src("publish/vibedollar-skill/SKILL.md")
+    ck("vibe_commenter_profile" in zh and "vibe_commenter_profile" in en,
+       "1al.e skill 两份都列了这个工具")
+    ck("常驻" in zh and "resident" in en, "1al.f skill 说明「学语气要挑常驻写手」")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1233,6 +1260,7 @@ def main():
     t_top_commenters()
     t_deploy_waits_for_port()
     t_style_corpus()
+    t_commenter_profile()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

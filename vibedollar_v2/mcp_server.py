@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
-2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 50 个)。
+2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 51 个)。
 
-工具面 (50 个 — 按职责分组):
+工具面 (51 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -28,7 +28,8 @@
   目录面 1:     vibe_sub_search (全量目录按名称/简介检索 + 分页 — 体量以回执 total 为准; 2026-09-11 C1)
   账户设置 2:   vibe_set_lang (默认语言 — 防语言漂移) /
                 vibe_set_currency (结算币种 usd|cny — 决定超量从哪个钱包扣)
-  社区画像 1:   **vibe_top_commenters** (社区头部评论者 = 该 sub 被赞最多的作者 + 代表作;
+  社区画像 2:   **vibe_commenter_profile** (某人在哪些社区活跃: 我们库 + 档案两面 + 常驻/路过判定) /
+                 **vibe_top_commenters** (社区头部评论者 = 该 sub 被赞最多的作者 + 代表作;
                  Reddit 的「前 1% 评论者」徽章拿不到 —— 那是 achievement, 不在评论字段里) /
   账号养号 6:   vibe_account_ramp (养号体检 + 路线建议 — "karma 不够怎么办"的可执行答案) /
                   **vibe_warmup_subs** (养号社区清单: 梗图/猫狗/问答等无门槛高互动社区,
@@ -66,6 +67,7 @@
    2026-09-23 +vibe_warmup_threads → 48 (养号帖列表+草稿, 与触达同构: 复制草稿而非任务书);
 2026-09-23 +vibe_warmup_logged → 49 (已发清单=监控名单: 存活/赞数/有人回; owner 实测"粘了链接没生效");
 2026-09-23 +vibe_top_commenters → 50 (社区头部评论者: 按真实赞数算的"前 1%"等价物; 徽章本身不在档案字段里);
+2026-09-23 +vibe_commenter_profile → 51 (作者画像: 在哪些 sub 活跃 + 常驻/路过判定);
    ⚠️ 2026-09-21 **复核**: 实际 @mcp.tool() = **41** —— 上面这份流水从 09-14 的 37 起就没再对过,
    中间又加了 3 个没人计数。**手写计数必然漂**: 守卫 test_doc_contract_guards 1i 现在直接数
    decorator 与本行对比, 不一致就红。)
@@ -5990,6 +5992,34 @@ def _warmup_of(api_key: str) -> dict:
         return _wu.warmup_plan(api_key)
     except Exception as e:  # noqa: BLE001
         return {"error": f"warmup 生成失败: {type(e).__name__}", "detail": str(e)[:120]}
+
+
+@mcp.tool()
+def vibe_commenter_profile(
+    author: str,
+    focus_sub: str = "",
+    limit: int = 100,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """**某个人在哪些社区活跃** + 他在我们库里的战绩 (owner: "这 4 人在哪些 sub 活跃")。
+
+    两条线各说一半:
+      · `our_corpus` (零请求): 他只在我们**采集过的**社区里可见 —— 视野窄, 但赞数与评论原文是我们
+        自己的快照;
+      · `archive` (1 个请求): 他**真实的活跃面** (最近 `limit` 条公开评论, 按社区聚合)。
+    实测差别很大: r/Accounting 那位 `Helpful_Dev`, 我们库里只有 3 个 sub, 档案里最近 100 条却是
+    Warhammer/3D 打印为主 (r/Accounting 只占 11%) —— 属**路过型高手**。
+
+    传 `focus_sub` 会额外算"目标社区占他最近活跃的比例"并给**确定性判定**:
+    `resident` (>=30%, 值得当这个社区的语气样板) / `mixed` (10-30%) / `passer_by` (<10%, 不建议)。
+    """
+    key = _require_auth_read(headers)
+    _ensure_schema()
+    from vibedollar_v2.pipeline import outreach_advice as _oa
+    d = _oa.commenter_profile(author, focus_sub=focus_sub, limit=limit)
+    if d.get("error"):
+        return _err(d["error"], "pass a Reddit username (without u/)")
+    return {"ok": True, "data": d}
 
 
 @mcp.tool()

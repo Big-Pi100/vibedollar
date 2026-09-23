@@ -962,6 +962,20 @@ flair**（AITA 的 "Partassipant [1]"、NoStupidQuestions 的自定义 flair）�
 `Pristine_Shirt_3244` 4.7) + 24 条案例, 风格统计 平均 2.8 句 / 156 字 / 29% 含数字;
 r/buildinpublic (冷社区) → 自适应后仍有范例, 且**任务书 6832 字里确实带上了 `u/Sketaverse` 的评论**。
 
+**追问: "这4人在哪些 sub 活跃" (owner, 同日)** —— 这一问暴露出两个必须分清的面:
+  · **我们库里** (`comment_store`): 只看得见**我们采集过的**社区。实测那 4 位每人只有 1-3 个 sub
+    (Helpful_Dev 3 个 / CageTheFox 2 个 / 另两位各 1 个)。
+  · **公开档案** (arctic `/comments/search?author=`): 他**真实的活跃面**。同一个 Helpful_Dev 最近 100 条
+    是 r/AdeptusCustodes(15) / r/Warhammer(13, 214 赞) / r/3Dprinting(11) / r/Accounting(11, 316 赞)
+    —— **主战场其实是 Warhammer 模型**, 在 Accounting 只占 **11%**: **路过型高手**。
+    CageTheFox 是 r/Accounting 24 条(423 赞) 的**常驻**; Neelix18056 23/37 条常驻; Pristine_Shirt_3244
+    反而以 r/G37 (汽车, 38 条) 为主, Accounting 22 条。
+
+所以新增 `commenter_profile(author, focus_sub)` + 工具 `vibe_commenter_profile` (工具 **51**): 两面并排,
+并给**确定性判定** —— 目标 sub 占他最近活跃 **>=30% = 常驻 / 10-30% = 兼有 / <10% = 路过**。
+**口径意义**: 学语气要挑**目标社区的常驻**写手; 路过型高手写得再好, 也不代表这个社区的说法。
+`top_commenters`/`style_corpus` 的每个 pick 也补了 `subs_in_our_corpus` (零请求, 视野窄但诚实)。
+
 **用途（写进 skill 两份文档）**: ① 学这个社区**最会说话的人**的语气与结构（沿用"学语气、不抄内容"的纪律）；
 ② 看这些人**出现在哪条帖下** = 那条帖有流量（挑帖信号）。
 **边界（写死）**: 只输出公开事实；**不提供 DM 名单、不代发、不判断"该不该联系他"** —— 拿去做批量私信是
