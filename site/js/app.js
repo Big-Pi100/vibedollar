@@ -2154,7 +2154,9 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     var nr = $('wbTabRelatedN'), nc = $('wbTabRecycleN'), np = $('wbTabPendingN');
     var nw = $('wbTabWarmupN');
     if (nw) {
-      var wp = (WU_STATE.plan && WU_STATE.plan.progress) || {};
+      // 防脚本/缓存不一致: WU_STATE 未就绪时不要抛 (否则整个 init 链会断)
+      var wp = (typeof WU_STATE !== 'undefined' && WU_STATE && WU_STATE.plan &&
+                WU_STATE.plan.progress) || {};
       nw.textContent = wp.today != null ? wp.today : 0;   // 养号 tab 徽章 = 今天养了几条
     }
     // 徽章取后端权威库存 (curStats — list_subs stats; 判定提交后即时更新;
@@ -4428,10 +4430,13 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') closeDrawer();
     });
-    // 工作台五 tab (静态 DOM, 绑一次 — 2026-09-11 增 pending)
+    // 工作台 tab (静态 DOM, 绑一次 — 2026-09-11 增 pending; 2026-09-23 增 warmup)
+    //   坑: 这里原来是**硬编码清单**, 新加 tab 只改 WB_TABS 是不够的 —— 必须同时加进 tabDefs,
+    //   否则按钮根本没绑事件 (表现就是「点了没反应」)。守卫 1ac.p 专门盯这一致性。
     var tabDefs = [
       ['wbTabPending', 'pending'], ['wbTabRelated', 'related'],
       ['wbTabRecycle', 'recycle'], ['wbTabKw', 'kw'], ['wbTabSd', 'sd'],
+      ['wbTabWarmup', 'warmup'],
     ];
     tabDefs.forEach(function (d) {
       var el = $(d[0]);

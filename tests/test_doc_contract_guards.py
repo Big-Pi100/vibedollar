@@ -889,6 +889,9 @@ def t_warmup_actions():
     ck("wbTabWarmup" in html and "warmup-pane" in html, "1ac.n tab 与 pane 容器就位")
     tx = src("site/js/app-texts.js")
     ck("'wb.tabWarmup'" in tx and "'wu.taskBook'" in tx, "1ac.o pane 文案已就位 (R4)")
+    # 2026-09-23 事故: 新 tab 只改 WB_TABS 不够 —— tabDefs 是硬编码清单, 漏了它按钮没绑事件
+    #   (owner 报「养号按钮点了没反应」)。这条断言 = 两边清单必须一致。
+    ck("['wbTabWarmup', 'warmup']" in js, "1ac.p tabDefs 里必须也加了这个 tab (否则点了没反应)")
 
 
 def main():
