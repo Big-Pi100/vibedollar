@@ -943,6 +943,15 @@ def t_high_engagement_refs():
     ck("AS same_sub" in a and "ORDER BY same_sub DESC" in a,
        "1ad.r 相关帖池优先同社区 (否则参考到别的社区的语气)")
     ck("'out.refPoolSame'" in src("site/js/app-texts.js"), "1ad.s 界面标出「相关帖池·同社区」")
+    # 2026-09-23 (owner: "这个自动维护是在 skill 中吗? 其他用户用不了吧"): 客户侧文档必须能看见
+    #   这些能力 —— 否则功能只对"知道它存在的人"有效 (服务端自动维护 + skill 文档说明)。
+    zh = src("publish/vibedollar-skill/SKILL.zh-CN.md")
+    en = src("publish/vibedollar-skill/SKILL.md")
+    for _t in ("vibe_warmup_subs", "vibe_warmup_prompt", "vibe_warmup_log",
+               "vibe_outreach_declare", "vibe_outreach_confirm_link"):
+        ck(_t in zh and _t in en, "1ad.t skill 两份文档都列了 " + _t)
+    ck("高互动回复参考" in zh and "high-engagement reference" in en,
+       "1ad.u skill 里说明任务书带高互动参考 (学语气/不抄内容)")
 
 
 def main():
