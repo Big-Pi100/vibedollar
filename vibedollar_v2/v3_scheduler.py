@@ -1075,7 +1075,8 @@ def scheduler_loop():
                 run_log.log("monitor", True,
                             f"users={_dr.get('users')} fetched={_fetched} wrote={_wrote} "
                             f"claims={_cl.get('claims', 0)} resolved={_cl.get('resolved', 0)} "
-                            f"pool_posts={_rp.get('posts', 0)} pool_new={_rp.get('new', 0)}")
+                            f"pool_posts={_rp.get('posts', 0)} pool_new={_rp.get('new', 0)} "
+                            f"pool_by_sub={_rp.get('by_sub') or {}}")
             except Exception as _me:  # noqa: BLE001 — 发现失败不影响主循环
                 run_log.log("monitor", False, "scheduler", str(_me)[:200])
                 print(f"[v3-scheduler] monitor 跳过 ({str(_me)[:60]})")

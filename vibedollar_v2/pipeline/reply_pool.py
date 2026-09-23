@@ -37,27 +37,65 @@ def _ensure_log(conn) -> None:
         pass
 
 
-def targets(conn, sub_id: int = 0, limit: int = 200, stale_days: int = STALE_DAYS) -> list[dict]:
-    """待补/待复采的交付帖。
-
-    · 缺评论的 (comment_store 里一条都没有) → 补;
-    · 有评论但**最新快照早于 stale_days** 的 → 复采 (赞数会涨)。
-    """
-    cond = " AND d.sub_id=?" if sub_id else ""
-    args: list = [sub_id] if sub_id else []
+def _targets_for(conn, sub_id: int, stale_days: int, cap: int) -> list[dict]:
     rows = conn.execute(
         "SELECT d.post_id, COALESCE(d.sub_id,0) AS sub_id, "
         "       COUNT(cs.comment_id) AS have, MAX(cs.fetched_at) AS newest "
         "FROM delivered_log d LEFT JOIN comment_store cs ON cs.post_id = d.post_id "
-        "WHERE COALESCE(d.post_id, '') <> ''" + cond +
+        "WHERE COALESCE(d.post_id, '') <> '' AND d.sub_id=? "
         " GROUP BY d.post_id, d.sub_id "
         # 注意: comment_store.fetched_at 是 **TEXT** ('YYYY-MM-DD HH:MM:SS'), 不能直接和
         #   timestamptz 比 —— 左边显式 ::timestamptz (2026-09-23 实测踩到 UndefinedFunction)。
         " HAVING COUNT(cs.comment_id) = 0 "
         "     OR MAX(cs.fetched_at)::timestamptz < now() - (? || ' days')::interval "
         " ORDER BY have ASC, d.post_id DESC LIMIT ?",
-        tuple(args) + (str(int(stale_days)), int(limit))).fetchall()
+        (int(sub_id), str(int(stale_days)), int(cap))).fetchall()
     return [dict(r) for r in rows]
+
+
+def targets(conn, sub_id: int = 0, limit: int = 200, stale_days: int = STALE_DAYS,
+            slack: int = 3) -> list[dict]:
+    """待补/待复采的交付帖 —— **按订阅公平轮转** (2026-09-23 owner 定)。
+
+    · 缺评论的 (comment_store 里一条都没有) → 补;
+    · 有评论但**最新快照早于 stale_days** 的 → 复采 (赞数会涨)。
+
+    为什么轮转: 额度是**全局共享**的 (6h × 40 帖 ≈ 160/天)。若按全局排序取, "新帖多/欠债多"的订阅
+    会一直吃满额度, 其它客户饿着 —— 这里改成: 每个订阅先各拿一份 (limit/n), 再轮转补足,
+    单订阅最多拿 slack 倍基础份额 (避免一个订阅把额度全吞了)。
+    """
+    if sub_id:
+        return _targets_for(conn, sub_id, stale_days, limit)
+    try:
+        subs = [int(dict(r)["sub_id"]) for r in conn.execute(
+            "SELECT DISTINCT sub_id FROM delivered_log WHERE COALESCE(post_id, '') <> ''"
+            " AND COALESCE(sub_id,0) > 0").fetchall()]
+    except Exception:  # noqa: BLE001
+        subs = []
+    if not subs:
+        return []
+    base = max(1, int(limit) // max(1, len(subs)))
+    cap = max(base, min(int(limit), base * max(1, int(slack))))
+    per: dict = {}
+    for s in subs:
+        try:
+            per[s] = _targets_for(conn, s, stale_days, cap)
+        except Exception:  # noqa: BLE001
+            per[s] = []
+    out: list = []
+    idx = 0
+    while len(out) < int(limit):
+        progressed = False
+        for s in subs:
+            if idx < len(per[s]):
+                out.append(per[s][idx])
+                progressed = True
+                if len(out) >= int(limit):
+                    break
+        if not progressed:
+            break
+        idx += 1
+    return out
 
 
 def fetch_and_store(conn, items: list[dict], per_post: int = DEFAULT_PER_POST,
@@ -111,6 +149,12 @@ def refresh(limit: int = 40, sub_id: int = 0, stale_days: int = STALE_DAYS,
                     "note": "no_stale_targets"}
         out = fetch_and_store(conn, items, per_post=per_post, sleep=sleep, tag="refresh")
         out["targets"] = len(items)
+        # 公平性可观测: 这一轮覆盖了哪些订阅 (run_log 的 pool_by_sub 可核对)
+        _by: dict = {}
+        for x in items:
+            _k = str(x.get("sub_id") or "?")
+            _by[_k] = _by.get(_k, 0) + 1
+        out["by_sub"] = _by
         return out
     finally:
         try:

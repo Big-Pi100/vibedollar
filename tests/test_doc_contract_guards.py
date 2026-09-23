@@ -952,6 +952,10 @@ def t_high_engagement_refs():
         ck(_t in zh and _t in en, "1ad.t skill 两份文档都列了 " + _t)
     ck("高互动回复参考" in zh and "high-engagement reference" in en,
        "1ad.u skill 里说明任务书带高互动参考 (学语气/不抄内容)")
+    # 2026-09-23 (owner): 复采额度是全局共享的 —— 必须**按订阅公平轮转**, 否则客户一多,
+    #   "欠债多"的订阅会吃满额度, 其它客户饿着。
+    ck("def _targets_for(" in rp and "while len(out) < int(limit)" in rp and "slack" in rp,
+       "1ad.v 复采目标按订阅轮转 (公平配额 + 单订阅上限 slack 倍)")
 
 
 def main():
