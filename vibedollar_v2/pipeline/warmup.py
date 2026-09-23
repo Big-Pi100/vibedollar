@@ -173,8 +173,13 @@ def warmup_plan(api_key: str = "", karma=None, age_days=None) -> dict:
         gap = max(0, int(t["target_karma"]) - int(karma or 0))
         if gap:
             eta = [max(1, gap // KARMA_PER_DAY_HI), max(1, gap // KARMA_PER_DAY_LO)]
+    try:
+        progress = today_stats(api_key) if api_key else {"today": 0, "by_sub": [], "total": 0}
+    except Exception:  # noqa: BLE001
+        progress = {"today": 0, "by_sub": [], "total": 0}
     return {
         "account": {"karma": karma, "age_days": age_days},
+        "progress": progress,
         "tier": t["tier"], "tier_name": t["name"], "daily": t["daily"],
         "target_karma": t.get("target_karma"), "gap": gap, "eta_days": eta,
         "subs": subs, "avoid": avoid, "rules": RULES,
@@ -184,4 +189,120 @@ def warmup_plan(api_key: str = "", karma=None, age_days=None) -> dict:
                  "同一账号 7 天内被移除 >=2 条会触发 48 小时熔断。"),
         "as_of": time.strftime("%Y-%m-%d %H:%M"),
     }
+
+# ── 养号动作: 任务书 + 台账 (2026-09-23 owner: "养号能否做成触达界面") ─────────
+WARMUP_PROMPT_RULES: list[str] = [
+    "这是**养号**, 不是推广。你唯一的目标是让这条评论看起来像这个社区里一个正常用户说的话。",
+    "写 1-3 句你的**真实想法/经验/追问**; 如果是你不了解的话题, 就**跳过这条** (别硬写)。",
+    "**绝对禁止**: 任何链接、产品名、公司名、我们/our product、招聘/推销语气、emoji 堆砌。",
+    "不要复述标题; 不要用套话开头 (例如 Curious how you…); 每条的开头都不一样。",
+    "不要提及你从哪来、不要说 I am building… —— 养号期你就是个普通用户。",
+    "问答类 (AskReddit / NoStupidQuestions) 要给具体经历或具体答案, 别泛泛而谈。",
+]
+
+
+def scan_hint(sub: str) -> dict:
+    """养号扫描提示: 该 sub 的实测数据 + 去哪扫 (复用 vibe_sub_corpus, 零外部请求)。"""
+    m = _measure([sub.lower()]).get(sub.lower()) or {}
+    return {
+        "sub": sub,
+        "scan_with": {"tool": "vibe_sub_corpus",
+                      "args": {"sub": sub, "limit": 200, "order": "new"},
+                      "why": ("服务端只确定性翻页给**原文事实** (title/score/comments_count/flair); "
+                              "挑哪条由你/agent 判 —— 服务端不做语义筛选")},
+        "comment_removal_rate": m.get("c_removal_rate"),
+        "post_removal_rate": m.get("p_removal_rate"),
+        "sample_n": m.get("c_sample_n"),
+        "restrict_commenting": m.get("sr_restrict_commenting"),
+        "pick_hint": "优先挑你有真实经历/说得出话的开放式提问; 避开新闻/争议/招聘/推广帖",
+    }
+
+
+def prompt_for(sub: str, post: dict | None = None) -> str:
+    """养号评论的任务书 (给 agent 写; 服务端零 LLM) —— 与触达的 draft_prompt 同形不同规矩。"""
+    p = post or {}
+    out = ["# 养号评论任务书 (r/%s)" % sub, "", "## 硬约束"]
+    out += ["- " + x for x in WARMUP_PROMPT_RULES]
+    if p:
+        out += ["", "## 这条帖子的事实"]
+        for k, label in (("title", "标题"), ("body", "正文"), ("score", "赞数"),
+                         ("comments_count", "评论数"), ("flair", "flair"), ("url", "链接")):
+            if p.get(k) not in (None, "", 0):
+                out.append("- %s: %s" % (label, str(p[k])[:600]))
+    else:
+        out += ["", "## 还没有选帖",
+                "- 先用 vibe_sub_corpus(sub=\"%s\", limit=200) 扫这个 sub 的本地语料, 挑一条你有话说的;" % sub,
+                "- 再把那条帖的 title/正文贴回来, 我补一份带事实的任务书。"]
+    out += ["", "## 输出", "- 只回**一条**评论正文 (1-3 句), 不要解释、不要 markdown 标题。"]
+    return chr(10).join(out)
+
+
+def log_activity(api_key: str, sub: str, post_id: str = "", draft: str = "",
+                 comment_id: str = "", username: str = "") -> dict:
+    """记一次养号动作 (独立台账, 与交付/线索无关); 给了 comment_id 就顺便查存活。"""
+    from vibedollar_v2.pipeline.metrics import _conn
+    if not username:
+        try:
+            from vibedollar_v2.pipeline import outreach_advice as _oa
+            username = str((_oa.account_profile(api_key) or {}).get("reddit_username") or "")
+        except Exception:  # noqa: BLE001
+            username = ""
+    state = ""
+    if comment_id:
+        try:
+            from vibedollar_v2.pipeline import outreach_monitor as _om
+            rows = _om.fetch_ids([comment_id])
+            row = rows.get(comment_id) or rows.get(str(comment_id).strip())
+            if row:
+                state = _om.classify_state(row)
+        except Exception:  # noqa: BLE001
+            state = ""
+    c = _conn()
+    today = 0
+    try:
+        c.execute("INSERT INTO warmup_log (api_key, username, sub, post_id, comment_id, draft, state, declared_at, checked_at) "
+                  "VALUES (?, ?, ?, ?, ?, ?, ?, now(), now())",
+                  (api_key, username, sub, post_id, comment_id, str(draft or "")[:1000], state))
+        c.commit()
+        r = c.execute("SELECT COUNT(1) AS n FROM warmup_log WHERE api_key=? "
+                      "AND declared_at >= date_trunc('day', now())", (api_key,)).fetchone()
+        today = int(dict(r).get("n") or 0) if r else 0
+    except Exception as e:  # noqa: BLE001
+        try:
+            c.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        return {"ok": False, "error": "记录失败: %s" % type(e).__name__}
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return {"ok": True, "logged": True, "sub": sub, "post_id": post_id,
+            "comment_id": comment_id or None, "state": state or None,
+            "today_warmup_n": today,
+            "target": "冷号建议 3-5 条/天 (低移除率社区); 养号不受触达节流限制",
+            "note": "已记入养号台账 (与线索/交付完全分开)。"}
+
+
+def today_stats(api_key: str) -> dict:
+    """今天的养号量 + 分社区分布 (给界面显示进度)。"""
+    from vibedollar_v2.pipeline.metrics import _conn
+    c = _conn()
+    rows, tot = [], None
+    try:
+        rows = c.execute("SELECT sub, COUNT(1) AS n FROM warmup_log WHERE api_key=? "
+                         "AND declared_at >= date_trunc('day', now()) GROUP BY sub ORDER BY n DESC",
+                         (api_key,)).fetchall()
+        tot = c.execute("SELECT COUNT(1) AS n FROM warmup_log WHERE api_key=?", (api_key,)).fetchone()
+    except Exception:  # noqa: BLE001
+        return {"today": 0, "by_sub": [], "total": 0}
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return {"today": sum(int(dict(r).get("n") or 0) for r in rows),
+            "by_sub": [{"sub": dict(r)["sub"], "n": int(dict(r)["n"] or 0)} for r in rows],
+            "total": int(dict(tot).get("n") or 0) if tot else 0}
 

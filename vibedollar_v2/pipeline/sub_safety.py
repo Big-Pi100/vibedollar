@@ -141,6 +141,21 @@ _NEW_TABLES = [
             created_at TIMESTAMPTZ,
             PRIMARY KEY (api_key, sub)
         )"""),
+    # 2026-09-23 (owner: "养号能否做成触达界面"): 养号台账 —— 与交付/线索**完全分开**的独立日志。
+    #   为什么单独记: 养号不是触达, 没有 lead/交付行可挂; 但要能回答"今天养了几条/karma 涨了没"。
+    ("warmup_log", """
+        CREATE TABLE IF NOT EXISTS warmup_log (
+            id          SERIAL PRIMARY KEY,
+            api_key     TEXT NOT NULL,
+            username    TEXT,
+            sub         TEXT NOT NULL,
+            post_id     TEXT,
+            comment_id  TEXT,
+            draft       TEXT,
+            state       TEXT,
+            declared_at TIMESTAMPTZ,
+            checked_at  TIMESTAMPTZ
+        )"""),
 ]
 
 _NEW_COLUMNS = [

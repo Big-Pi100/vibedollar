@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
-2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 45 个)。
+2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 47 个)。
 
-工具面 (45 个 — 按职责分组):
+工具面 (47 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -28,9 +28,12 @@
   目录面 1:     vibe_sub_search (全量目录按名称/简介检索 + 分页 — 体量以回执 total 为准; 2026-09-11 C1)
   账户设置 2:   vibe_set_lang (默认语言 — 防语言漂移) /
                 vibe_set_currency (结算币种 usd|cny — 决定超量从哪个钱包扣)
-  账号养号 2:   vibe_account_ramp (养号体检 + 路线建议 — "karma 不够怎么办"的可执行答案) /
+  账号养号 4:   vibe_account_ramp (养号体检 + 路线建议 — "karma 不够怎么办"的可执行答案) /
                   **vibe_warmup_subs** (养号社区清单: 梗图/猫狗/问答等无门槛高互动社区,
-                  带我们实测的评论/发帖移除率; **与需求线索池独立**, 2026-09-23 owner)
+                  带我们实测的评论/发帖移除率; **与需求线索池独立**, 2026-09-23 owner) /
+                  **vibe_warmup_prompt** (养号评论任务书: 扫描→草稿→复制粘贴 那一环; 写死禁止
+                  链接/产品名/推销语气 — 养号不是推广) /
+                  **vibe_warmup_log** (养号台账: 独立记录, 可选 comment_id 查存活)
   交付详情 1:   vibe_get_delivered (单条交付详情; 仅详情级调用记回访, 防翻页虚高)
   库存清理 1:   vibe_pool_purge (清理未领取库存 status='new' — 供给侧"清库存", 先 dry_run)
   供给动作 1:   vibe_pair_exclude (声明「这个词, 但不要在那个 sub」—— (词 x sub) 排除格;
@@ -55,6 +58,7 @@
    2026-09-23 +vibe_outreach_declare → 43 (声明/证据分列 §3.14);
    2026-09-23 +vibe_outreach_confirm_link → 44 (被删回复只能靠贴链接确认);
    2026-09-23 +vibe_warmup_subs → 45 (养号社区清单独立出来);
+   2026-09-23 +vibe_warmup_prompt / +vibe_warmup_log → 47 (养号动作闭环: 任务书 + 台账);
    ⚠️ 2026-09-21 **复核**: 实际 @mcp.tool() = **41** —— 上面这份流水从 09-14 的 37 起就没再对过,
    中间又加了 3 个没人计数。**手写计数必然漂**: 守卫 test_doc_contract_guards 1i 现在直接数
    decorator 与本行对比, 不一致就红。)
@@ -6005,6 +6009,69 @@ def vibe_warmup_subs(
     _ensure_schema()
     from vibedollar_v2.pipeline import warmup as _wu
     return {"ok": True, "data": _wu.warmup_plan(key)}
+
+
+@mcp.tool()
+def vibe_warmup_prompt(
+    sub: str,
+    post_id: str = "",
+    title: str = "",
+    body: str = "",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """**养号评论任务书** (给 agent 写; 服务端零 LLM) —— 与 `draft_prompt` 同形, 但规矩相反。
+
+    养号评论的目标是"像这个社区里的普通用户", **不是推广**: 任务书里写死了禁止项 (链接/产品名/
+    推销语气/套话开头/\"I am building…\"), 并要求"没话说就跳过这条"。
+
+    用法 (与触达界面同构: 扫描 → 草稿 → 复制粘贴):
+      1. `vibe_warmup_subs()` → 挑一个**低移除率**的社区;
+      2. `vibe_sub_corpus(sub=..., limit=200)` → 扫该 sub 的本地语料, 挑一条你有话说的帖;
+      3. 本工具 (`sub` + 那条帖的 `title`/`body`) → 拿任务书给你的 LLM 写 1-3 句;
+      4. 发完用 `vibe_warmup_log(sub=..., post_id=..., draft=..., comment_id=...)` 记账。
+    """
+    from vibedollar_v2.pipeline import warmup as _wu
+    s = norm_sub(sub)
+    if not s:
+        return _err("sub 不能为空", "pass the subreddit name without r/")
+    post = {"post_id": post_id, "title": title, "body": body} if (title or body or post_id) else None
+    return {"ok": True, "data": {
+        "sub": s,
+        "prompt": _wu.prompt_for(s, post),
+        "scan_hint": _wu.scan_hint(s),
+        "next": {"do": "vibe_warmup_log",
+                 "why": "写完发出去之后记账 (可选带 comment_id, 我们会去档案里查它还在不在)",
+                 "args": {"sub": s, "post_id": post_id or "<the post you commented on>",
+                          "draft": "<你发出去的那条评论>"}},
+    }}
+
+
+@mcp.tool()
+def vibe_warmup_log(
+    sub: str,
+    post_id: str = "",
+    draft: str = "",
+    comment_id: str = "",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """**养号台账**: 记一次养号动作 (与线索/交付**完全分开**, 不参与打分/计费)。
+
+    为什么单独记: 养号没有 lead/交付行可挂, 但你要能回答"今天养了几条、在哪些社区、还在不在"。
+    给了 `comment_id` 我们会去公开档案查它的存活状态 (alive/removed/…) —— 被删就换社区/换写法。
+
+    养号**不受触达节流限制** (那 2 条/天是给推广向评论的); 冷号建议 3-5 条/天, 都在低移除率社区。
+    """
+    key = _require_auth(headers)
+    _ensure_schema()
+    from vibedollar_v2.pipeline import warmup as _wu
+    s = norm_sub(sub)
+    if not s:
+        return _err("sub 不能为空", "pass the subreddit name without r/")
+    out = _wu.log_activity(key, s, post_id=post_id, draft=draft, comment_id=comment_id)
+    if not out.get("ok"):
+        return _err(out.get("error") or "记录失败", "retry later")
+    out["today"] = _wu.today_stats(key)
+    return {"ok": True, "data": out}
 
 
 @mcp.tool()

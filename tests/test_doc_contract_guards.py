@@ -861,6 +861,28 @@ def t_throttle():
     ck('"level": "throttle"' in ms, "1ab.h 节流期间不下发草稿任务书")
 
 
+def t_warmup_actions():
+    """1ac. 养号动作闭环: 扫描 → 任务书 → 记账 (owner: "养号能否做成触达界面")。
+
+    设计要点: 养号评论**不是推广文案** —— 任务书里写死禁止链接/产品名/推销语气/套话开头, 并要求
+"没话说就跳过这条"。否则我们只是把 spam 自动化, 新号照样会被封。台账与线索/交付**完全分开**。
+    """
+    print("== 1ac. 养号动作闭环 (扫描/任务书/台账) ==")
+    w = src("vibedollar_v2/pipeline/warmup.py")
+    ck("WARMUP_PROMPT_RULES" in w, "1ac.a 有养号任务书的硬约束清单")
+    ck("任何链接、产品名" in w, "1ac.b 明确禁止链接/产品名")
+    ck("跳过这条" in w, "1ac.c 允许\"没话说就跳过\" (不逼着硬写)")
+    ck("def prompt_for(" in w and "def scan_hint(" in w, "1ac.d 任务书 + 扫描提示")
+    ck("def log_activity(" in w and "def today_stats(" in w, "1ac.e 台账 + 今日进度")
+    ck("vibe_sub_corpus" in w, "1ac.f 扫描复用既有语料工具 (不新增语义)")
+    ss = src("vibedollar_v2/pipeline/sub_safety.py")
+    ck("warmup_log" in ss, "1ac.g warmup_log 表在迁移清单里 (独立台账)")
+    ms = src("vibedollar_v2/mcp_server.py")
+    ck("def vibe_warmup_prompt(" in ms and "def vibe_warmup_log(" in ms, "1ac.h 两个工具已注册")
+    ck("**vibe_warmup_prompt**" in ms and "**vibe_warmup_log**" in ms, "1ac.i 表头清单已记账")
+    ck("\"progress\": progress," in w, "1ac.j 养号计划带今日进度 (界面用)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -893,6 +915,7 @@ def main():
     t_account_safety()
     t_warmup_subs()
     t_throttle()
+    t_warmup_actions()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
