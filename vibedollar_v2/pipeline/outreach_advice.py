@@ -1535,3 +1535,116 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
         "note": ("**逐条人工确认**: 草稿由你(或你的账号)决定发不发 —— 我们不代发。"
                  "抽样率只是参考权重, **不是安全保证**; 发前请再看一眼原帖。"),
     }
+
+# ── 社区头部评论者 (2026-09-23 owner: "有一些用户有'前 1% 最受欢迎的评论者'的标签, 这些用户能找到吗?") ──
+# 结论先说: **那个徽章本身拿不到** —— 它是 Reddit 侧的 achievement, 不在评论对象的字段里
+#   (实测: 3 个 sub × 100 条原始档案行, 全文扫 "achievement/percent/badge/commenter" **零命中**;
+#    档案的 author_flair_text 只带**社区用户 flair**, 例如 AITA 的 "Partassipant [1]")。
+# 但"谁是这个社区里被点赞最多的人"这件事**我们自己的库就能算**: comment_store 有 1000 万条评论 +
+#   真实 score。而且对我们更有用 —— 徽章是 Reddit 全站/滚动窗口的荣誉, 我们是**按你关心的社区 +
+#   我们手里的真实赞数**算出来的。
+# 口径写死 (确定性, 零模型, 零外部请求): 该 sub 内、条数 >= min_n 的作者, 按**总赞数**排;
+#   过滤机器人/版主/[deleted]; 只给事实 (条数/总赞/均赞/最高赞/代表作), 不判断"值不值得合作"。
+TOP_COMMENTER_MIN_N = 3
+TOP_COMMENTER_LIMIT = 20
+TOP_COMMENTER_BODY_CAP = 300
+_BOT_AUTHOR_RE = re.compile(r"(automoderator|moderator|[-_ ]?bot$|^bot[-_])", re.I)
+
+
+def top_commenters(sub: str, limit: int = TOP_COMMENTER_LIMIT, min_n: int = TOP_COMMENTER_MIN_N,
+                   include_bots: bool = False, sort: str = "total", min_avg: float = 0.0) -> dict:
+    """该社区的**头部评论者** (按我们手里的真实赞数) —— 用于"学这个社区里最会说话的人"。
+
+    owner 2026-09-23: "有一些用户有'前 1% 最受欢迎的评论者'的标签, 这些用户能找到吗?"
+    那个徽章拿不到 (见文件内注释: 档案原始字段里没有 achievement), 但**同一种人**可以用行为找出来:
+
+      · 统计范围 = `comment_store` 里**该 sub 的全部存量评论** (含真实 score);
+      · 门槛 `min_n` (默认 3 条) 防止"一条爆款"混进来;
+      · 排序 = **总赞数** (并列按均赞); 机器人/版主默认剔除 (`include_bots=true` 可看);
+      · 每个作者给一条**代表作** (该 sub 内他最高赞的那条, 含原文片段) —— 这才是能用来学语气的样本。
+
+    **边界**: 只输出公开数据的事实 (作者名/条数/赞数/评论原文), 不提供 DM 名单、不代发、不判断
+    "该不该联系他" —— 拿去私信拉客是 spam, 后果自负 (见 skill 的边界段)。
+    """
+    s = norm_sub(sub or "")
+    if not s:
+        return {"error": "sub 不能为空", "hint": "pass the subreddit name without r/"}
+    lim = min(max(1, int(limit or TOP_COMMENTER_LIMIT)), 100)
+    mn = max(1, int(min_n or TOP_COMMENTER_MIN_N))
+    # 两种口径的差别 (实测: 纯按总赞会把"88 条 × 1.3 赞"的刷量号排到前面):
+    #   sort=total → "谁在这个社区**最有影响力**" (总赞数, 含高频贡献者);
+    #   sort=avg   → "谁的**单条**最被认可" (学语气用这个, 配 min_n>=5 更稳)。
+    _by_avg = str(sort or "total").lower() == "avg"
+    order_by = "av DESC, s DESC" if _by_avg else "s DESC, av DESC"
+    from vibedollar_v2.pipeline.metrics import _conn
+    c = _conn()
+    authors: list[dict] = []
+    try:
+        rows = c.execute(
+            "SELECT author, COUNT(*) AS n, SUM(COALESCE(score,0)) AS s, "
+            "  MAX(COALESCE(score,0)) AS mx, ROUND(AVG(COALESCE(score,0)), 1) AS av "
+            "FROM comment_store WHERE lower(sub)=lower(?) AND author <> '' "
+            "  AND author <> '[deleted]' "
+            "GROUP BY author HAVING COUNT(*) >= ? AND AVG(COALESCE(score,0)) >= ? "
+            "ORDER BY " + order_by + " LIMIT ?",
+            (s, mn, float(min_avg or 0), lim * 3 if not include_bots else lim)).fetchall()
+        for r in rows:
+            d = dict(r)
+            au = str(d.get("author") or "")
+            if not include_bots and _BOT_AUTHOR_RE.search(au):
+                continue
+            authors.append({"author": au, "n": int(d.get("n") or 0),
+                            "score_sum": int(d.get("s") or 0),
+                            "score_max": int(d.get("mx") or 0),
+                            "score_avg": float(d.get("av") or 0)})
+            if len(authors) >= lim:
+                break
+        # 代表作: 选中的作者在该 sub 内赞数最高的一条 (一条 SQL 批量取, 再把每人第一条留下)
+        names = [a["author"] for a in authors]
+        best: dict = {}
+        if names:
+            ph = ",".join("?" * len(names))
+            for r in c.execute(
+                    "SELECT author, comment_id, post_id, score, body FROM comment_store "
+                    "WHERE lower(sub)=lower(?) AND author IN (" + ph + ") "
+                    "ORDER BY score DESC LIMIT " + str(max(20, lim * 5)),
+                    tuple([s] + names)).fetchall():
+                d = dict(r)
+                a = str(d.get("author") or "")
+                if a not in best:
+                    best[a] = {"comment_id": d.get("comment_id"), "post_id": d.get("post_id"),
+                               "score": int(d.get("score") or 0),
+                               "url": ("https://www.reddit.com/r/%s/comments/%s/comment/%s/"
+                                       % (s, d.get("post_id"), d.get("comment_id"))),
+                               "body": str(d.get("body") or "")[:TOP_COMMENTER_BODY_CAP]}
+        for a in authors:
+            a["best"] = best.get(a["author"])
+        total = None
+        try:
+            total = int(tuple(c.execute("SELECT COUNT(*) FROM comment_store WHERE lower(sub)=lower(?)",
+                                        (s,)).fetchone())[0])
+        except Exception:  # noqa: BLE001
+            total = None
+    except Exception as e:  # noqa: BLE001
+        return {"error": "统计失败: %s" % str(e)[:120], "sub": s}
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return {
+        "sub": s, "min_n": mn, "min_avg": float(min_avg or 0), "sort": ("avg" if _by_avg else "total"),
+        "returned": len(authors), "corpus_comments": total,
+        "authors": authors,
+        "method": ("条数 >= %d (且均赞 >= %s) 的作者, 按**%s**排; 机器人/版主默认剔除。"
+                   "赞数来自我们自己的评论快照 (comment_store), 不是 Reddit 的成就徽章。"
+                   "口径差别: total=总赞数(谁最有影响力, 含高频贡献者); avg=均赞(谁的单条最被认可 —— "
+                   "学语气建议 sort=avg 且 min_n>=5)。"
+                   % (mn, min_avg or 0, "均赞" if _by_avg else "总赞数")),
+        "boundary": ("只给公开事实 (作者名/条数/赞数/评论原文片段)。**不提供 DM 名单、不代发、不判断"
+                     "该不该联系** —— 拿去做批量私信是 spam (Reddit 会封号), 后果自负。"),
+        "why_not_badge": ("Reddit 的「前 1% 评论者」是 achievement, **不在**评论对象的字段里 "
+                          "(实测档案原始行里没有 achievement/percent/badge 字段), 所以拿不到徽章本身; "
+                          "这里给的是**行为等价物**: 用我们手里的真实赞数算出的该社区头部评论者。"),
+    }
+

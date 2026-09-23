@@ -207,6 +207,8 @@
 | 2026-09-23 | **养号界面一屏「147 小时前」的老帖 → 养号帖必须新鲜**（owner 直接贴回界面截图）—— 根因不是排序: **养号社区不在订阅里, 主程序从不刷新**, 界面一直放 09-13 调研快照(老帖没人看, 评论攒不到 karma)。修: 打开社区时按 **TTL 10 分钟**增量拉真·最新帖 + 排序「**有草稿的在前 → 新的在前**」+ 界面显示「快照 M 分钟前」/点刷新强制拉。坑: `get_providers()` 走的绝对包名 `pipeline.providers.*` 那份**没有 `created_utc`**, 而 `upsert_posts` 缺失兜底是 `now()` → **假新鲜**(3 天前的帖变「刚刚」); 必须显式用 v2 树那份并把无时间戳的帖丢弃 | 已上线, 见 §3.25; 守卫 1af |
 | 2026-09-23 | **养号也要监控效果 + 取帖口径从「最新」改成「有人看」**（owner: "养号的帖子发出去会监控效果吗? 和触达那样"/"不能找最新的帖子"）—— 原来只在记账那一刻查一次存活, 之后再也不看(等于账本): 现在 `warmup_log` 加 `score/replies_n/checks_n`, `recheck_logged()` 每 **6 小时**一轮按 comment_id 批量复查存活/赞数(≈karma)/有人回(最近 7 天, 与触达同构, 挂 6h 巡检腿, run_log 可核对), `effect_stats()` 汇总存活率/累计赞数/分社区, 工具与界面都摆出来(表头「已发 N · 存活 X% · +S 赞」+「复查效果」, 卡片徽章「已记录 · 存活 +3」)。取帖默认 `order=best` = 6 小时甜点窗内**先看有没有人聊**再按新(纯 new/hot 保留); 另修 `upsert_posts` 是 INSERT OR IGNORE → 新增 `_touch_fresh()` 刷新已有帖的赞数/评论数(否则热度信号永远是死的) | 已上线, 见 §3.25; 守卫 1ag |
 | 2026-09-23 | **「我已发」粘了链接什么也没发生 = 字段不同名导致的静默失效**（owner: "点了我已发粘了评论链接, 帖子还在养号里, 也不知道在哪监控…又是一团糟"）—— 实测那行 `comment_id=''` 而 `draft='https://…/comment/pbj87ut/'`: 界面框收的是**评论正文**、写死只传 `draft`, 而监控只看 `comment_id`。修: 服务端收 **permalink/链接**(复用触达 `parse_comment_permalink`, 帖 id 以链接为准)、`draft` 可省(用已存草稿补)、新增 `vibe_warmup_logged` 已发清单(=监控名单, 工具 49)、界面加「还能发的/已发(监控中)/全部」三态 + 「我已发」改收链接并明说「已进监控」或「查不了证」 | 已上线, 见 §3.25; 守卫 1ah |
+| 2026-09-23 | **「前 1% 最受欢迎的评论者」能不能找到: 徽章拿不到, 行为等价物能算**（owner 提问）—— 实测 3 sub × 100 条**档案原始行**全文扫 achievement/percent/badge **零命中**（`author_flair_text` 只带社区 flair, 不是成就）⇒ 按徽章捞人不存在。改用 `comment_store`（1066 万条带真实 score）算**社区头部评论者**（条数门槛 + 总赞数排 + 机器人过滤 + 代表作），新工具 `vibe_top_commenters`（工具 50）; 实测 Accounting 头部均赞 19-27、SaaS 30 条 87 赞。用途=学语气/挑帖; 边界=不提供 DM 名单、不代发 | 已上线, 见 §3.26; 守卫 1ai |
+| 2026-09-23 | **部署自证只查 `is-active` → MCP 全站 502 约 7 分钟没人发现** —— 一次部署连着重启 mcp-server 两次, 第二次启动卡在绑定端口前, `systemctl is-active` 仍报 active 而 cloudflared→8769 已是 502。修: deploy 脚本从 unit 取 `--port`, `ss -ltn` **轮询 40s 等端口在听**, 超时非零退出; 纪律: 部署后必须用**公网端点**各打一次 (这次就是公网 502 才暴露) | 已上线, 见 §3.27 |
 | 2026-09-23 | **owner 的 Reddit 号被平台封禁（不是我们 bug）+ 换号必须清发现游标** —— 用 owner 给的三条链接逐一查证: 评论在档案里存在但 `author=[deleted]`/`body=[removed]`/`author_fullname=null`，同帖别人作者名全部正常，而 `author=BigPi100` 全档案 **0 评论 0 帖子** → 账号级限制（owner 无痕窗口确认"确实已被封禁"）。换用新号 `Desperate_Suit_7624`：已写入账户档案并把 `outreach_discover_at` 置 NULL（否则旧号游标会整段跳过新号历史）；`vibe_outreach_profile` 现在**只要用户名真的变了就自动清游标** | 已切换 + 已修 (§3.19)，守卫 1y |+「刚确认的掉进已结束」= 计数与阶段判定不同源** —— 注册触达时 `_write_match` 自动写 `outcome=contacted`（09-14 旧决定），而阶段模型里 `已结束` 优先级最高 → 一登记就进已结束；同时服务端 counts 不看 outcome → chip 有数、tab 无卡。修法：counts 与 `relStageOf` 同序同集 + **注册不再写 outcome**（判定归消费方）+ 清掉历史自动 outcome + 徽章措辞改「已被 Reddit 移除」（附 AutoMod/账号受限解释）。另外查到 owner 的号在**两个独立档案里 0 评论 0 帖子**、评论正文 `[removed]`、作者 `[deleted]` → 疑似 **shadowban/账号被平台限制**（非我方 bug） | 已修，见 §3.18；守卫 1x |
 | 2026-09-23 | **「贴链接查不到」原来什么都不存 = 静默失效** —— owner 问「会一直监控状态吗」，查代码发现那个 comment_id 当时被丢掉，之后不会有任何复查（按用户名的发现腿对 `[deleted]` 作者无能为力）。改成**认领 + 重试**：存 `outreach_claim_*`，`retry_claims()` 挂 6h 一轮、按 id 批量重查、7 天封顶、命中即自动补登记；顺带修 `monitor_step` 用 `max(outreach_checked_at)` 选用户（核对一次就顺延 6h）→ 改用发现游标 | 已上线，见 §3.17；守卫 1w |
 | 2026-09-23 | **被删回复只能靠贴链接确认 + 发现节奏回到真 6h（owner: "1.要 2.是的"）** —— 新增工具 `vibe_outreach_confirm_link`（从链接解析 comment_id → 查证存在性 + 帖归属 → 登记；`provenance=user_link`）+ 前端待确认卡片「贴链接确认」；同时把触达发现从 daily(24h) 段独立成 `MONITOR_INTERVAL=6h` 的块（`_load_last_monitor` 持久化断点，`run_log` 的 `monitor` 事件可核对）。实测 owner 那条链接：`confirmed, state=removed, author=[deleted]` → 355 `sent 0→1` | 已上线，见 §3.16；守卫 1v |
@@ -917,10 +919,62 @@ fetched, new, dropped_no_ts, dropped_old, err}`; 界面表头显示「刚拉到 
 正文框 —— 而且**没有任何报错**。凡是"用户粘一串东西进来"的入口, 都要①收最自然的形态(链接)②当场
 验证③没解析出来就**明说查不了证**。
 
+### 3.26 「前 1% 最受欢迎的评论者」：徽章拿不到，但**行为等价物**能算 (2026-09-23)
+
+**owner**: "有一些用户有'前 1% 最受欢迎的评论者'的标签, 这些用户能找到吗?"
+
+**先给否定结论（带证据）**: Reddit 的那个标签是 **achievement**（成就），**不在评论对象的字段里** ——
+实测 3 个 sub (AskReddit / NoStupidQuestions / AmItheAsshole) 各 100 条**档案原始行**，全文扫
+`achievement / percent / badge / commenter` **零命中**；档案里的 `author_flair_text` 只带**社区用户
+flair**（AITA 的 "Partassipant [1]"、NoStupidQuestions 的自定义 flair），不是成就。所以"按徽章捞人"这条路
+不存在 —— 不要在后面某轮又把它当可行方案重提。
+
+**换个口径就能答"能找到"**: "谁是这个社区里被点赞最多的人"这件事，**我们自己的库就能算** ——
+`comment_store` 有 1066 万条评论 + **真实 score**。新增 `outreach_advice.top_commenters(sub)`：
+
+| 口径 | 值 |
+|---|---|
+| 样本 | 该 sub 在 `comment_store` 的**全部存量评论**（零外部请求） |
+| 门槛 | 条数 ≥ `min_n`（默认 3，防"一条爆款"） |
+| 排序 | 该 sub 内**总赞数**（并列看均赞） |
+| 过滤 | 机器人/版主（`_BOT_AUTHOR_RE`）默认剔除，`include_bots=true` 可看 |
+| 输出 | 每个作者：条数 / 总赞 / 均赞 / 最高赞 + **一条代表作**（原文片段 + 永久链接） |
+
+实测（存量最厚的几个社区，2026-09-23）: Accounting 头部 `Helpful_Dev` 10 条 / 193 赞 / 均 19.3、
+`Team-_-dank` 5 条 / 133 赞 / 均 26.6；SaaS `meshifthenelse` 30 条 / 87 赞（AutoModerator 902 条
+1 赞 —— 正是被过滤掉的那类）。**这正是我们的场景需要的**: 徽章是 Reddit 全站 + 滚动窗口的荣誉，
+我们算的是**你订阅的那几个社区**里的头部，而且随时可算、口径可复现。
+
+**用途（写进 skill 两份文档）**: ① 学这个社区**最会说话的人**的语气与结构（沿用"学语气、不抄内容"的纪律）；
+② 看这些人**出现在哪条帖下** = 那条帖有流量（挑帖信号）。
+**边界（写死）**: 只输出公开事实；**不提供 DM 名单、不代发、不判断"该不该联系他"** —— 拿去做批量私信是
+spam，Reddit 会封号，后果自负。工具 = `vibe_top_commenters`（工具 50 个，免费读桶）。
+
+**守卫**: **1ai**（口径 / 机器人过滤 / why_not_badge / 工具在役 / skill 两份）。
+
+### 3.27 `systemctl is-active` ≠ 服务在服务：部署自证必须**等端口在听** (2026-09-23)
+
+**事故**: 一次 `deploy_python.py` 同时部署 2 个文件 → 脚本**连着重启了 mcp-server 两次**；第二次启动
+在"绑定端口"之前卡住，`systemctl is-active` 仍报 **active**，而 `cloudflared` → `127.0.0.1:8769` 已经
+是 **502** —— **MCP 全站不可用约 7 分钟**（客服/agent 侧所有工具都调不通）。是我自己调公开端点时才发现，
+部署脚本当时打的是"✅ 部署完成 + 状态: active"。
+
+**根因**: 脚本的自证只有两条 —— 双端 md5 一致 + `is-active`。而 `is-active` 问的是"进程在不在"，
+不是"**在不在服务**"（uvicorn 还没 bind 也算 active；卡住/半启动同样算 active）。
+
+**修法**: `deploy_python.py` 重启后从 unit 的 `ExecStart` 里取 `--port`，用 `ss -ltn` **轮询最多 40 秒**
+等端口真的在听；超时 → 打印 ❌（附 `journalctl -u <svc> -n 50`）并**以非零码结束**，不许再让
+"部署完成"盖住一次线上中断。没有端口的服务（例如纯调度进程）仍只看 `is-active`。
+
+**顺带记一条操作纪律**: 部署后**不要只看脚本输出** —— 用公网端点和 /app.html 各打一次（这次就是
+公网 502 才暴露的）；SSH 在业务机上本来就间歇性 banner timeout，所以"ssh 连不上"不能当成
+"服务没事"的证据。
+
 **守卫**: `tests/test_doc_contract_guards.py` **1ad.w–ab**（表 / 存稿函数 / `draft=` 契约 / 整屏工具 / 补鉴权 /
 skill 文案）+ **1ae**（正文 / 复核 / 纪律口径 / tie-break / next 措辞 / skill 两份）+ **1af**（TTL 刷新 /
 v2 树 provider / 丢弃无时间戳 / 有草稿在前 / 界面 force + 新鲜度文案 / skill 两份）+ **1ag**（复查腿 /
-效果字段 / 6h 接线 / 界面状态徽章 / skill 两份）+ **1ah**（收链接 / 已发清单 / 三态分页 / 文案键）。
+效果字段 / 6h 接线 / 界面状态徽章 / skill 两份）+ **1ah**（收链接 / 已发清单 / 三态分页 / 文案键）+
+**1ai**（头部评论者口径 / 机器人过滤 / 徽章不可得的证据 / 工具在役 / skill 两份）。
 
 ---
 

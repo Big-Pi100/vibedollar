@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
-2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 49 个)。
+2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 50 个)。
 
-工具面 (49 个 — 按职责分组):
+工具面 (50 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -28,6 +28,8 @@
   目录面 1:     vibe_sub_search (全量目录按名称/简介检索 + 分页 — 体量以回执 total 为准; 2026-09-11 C1)
   账户设置 2:   vibe_set_lang (默认语言 — 防语言漂移) /
                 vibe_set_currency (结算币种 usd|cny — 决定超量从哪个钱包扣)
+  社区画像 1:   **vibe_top_commenters** (社区头部评论者 = 该 sub 被赞最多的作者 + 代表作;
+                 Reddit 的「前 1% 评论者」徽章拿不到 —— 那是 achievement, 不在评论字段里) /
   账号养号 6:   vibe_account_ramp (养号体检 + 路线建议 — "karma 不够怎么办"的可执行答案) /
                   **vibe_warmup_subs** (养号社区清单: 梗图/猫狗/问答等无门槛高互动社区,
                   带我们实测的评论/发帖移除率; **与需求线索池独立**, 2026-09-23 owner) /
@@ -63,6 +65,7 @@
    2026-09-23 +vibe_warmup_prompt / +vibe_warmup_log → 47 (养号动作闭环: 任务书 + 台账);
    2026-09-23 +vibe_warmup_threads → 48 (养号帖列表+草稿, 与触达同构: 复制草稿而非任务书);
 2026-09-23 +vibe_warmup_logged → 49 (已发清单=监控名单: 存活/赞数/有人回; owner 实测"粘了链接没生效");
+2026-09-23 +vibe_top_commenters → 50 (社区头部评论者: 按真实赞数算的"前 1%"等价物; 徽章本身不在档案字段里);
    ⚠️ 2026-09-21 **复核**: 实际 @mcp.tool() = **41** —— 上面这份流水从 09-14 的 37 起就没再对过,
    中间又加了 3 个没人计数。**手写计数必然漂**: 守卫 test_doc_contract_guards 1i 现在直接数
    decorator 与本行对比, 不一致就红。)
@@ -5987,6 +5990,48 @@ def _warmup_of(api_key: str) -> dict:
         return _wu.warmup_plan(api_key)
     except Exception as e:  # noqa: BLE001
         return {"error": f"warmup 生成失败: {type(e).__name__}", "detail": str(e)[:120]}
+
+
+@mcp.tool()
+def vibe_top_commenters(
+    sub: str,
+    limit: int = 20,
+    min_n: int = 3,
+    sort: str = "total",
+    min_avg: float = 0.0,
+    include_bots: bool = False,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """**社区头部评论者** (按我们手里的**真实赞数**) —— "学这个社区里最会说话的人"。
+
+    owner 2026-09-23: "有一些用户有'前 1% 最受欢迎的评论者'的标签, 这些用户能找到吗?"
+
+    **那个徽章本身拿不到**: 它是 Reddit 侧的 achievement, **不在**评论对象的字段里 —— 实测 3 个 sub
+    × 100 条原始档案行, 全文扫 "achievement / percent / badge / commenter" **零命中**; 档案的
+    `author_flair_text` 只带**社区用户 flair** (例如 AITA 的 "Partassipant [1]"), 不是成就。
+
+    但**同一种人**可以用行为找出来 (而且更贴你的场景): 统计 `comment_store` 里**该社区的全部存量评论**
+    (1000 万条, 带真实 score), 取条数 >= `min_n` 的作者, 按**总赞数**排, 每个作者给一条**代表作**
+    (他在这社区里最高赞的那条, 含原文片段)。机器人/版主默认剔除 (`include_bots=true` 可看)。
+
+    **两种口径** (`sort`, 实测差别很大): `total` (默认) = **总赞数** → "谁在这个社区最有影响力"
+    (会带上"88 条 × 1.3 赞"的高频贡献者); `avg` = **均赞** → "谁的**单条**最被认可" (学语气用它,
+    配 `min_n>=5` 更稳); `min_avg` 可再压一道 (例如 `min_avg=2`)。
+
+    用途: ①当**写作参考**(语气/结构, 见 skill 的"学语气、不抄内容"); ②看**哪条帖值得回**(这些人出现在
+    哪条帖下 = 那条帖有流量)。
+
+    **边界**: 只给公开事实 (作者名/条数/赞数/评论原文)。**不提供 DM 名单、不代发、不判断该不该联系** ——
+    拿去做批量私信是 spam, Reddit 会封号, 后果自负。
+    """
+    key = _require_auth_read(headers)
+    _ensure_schema()
+    from vibedollar_v2.pipeline import outreach_advice as _oa
+    d = _oa.top_commenters(norm_sub(sub), limit=limit, min_n=min_n, include_bots=bool(include_bots),
+                           sort=str(sort or "total"), min_avg=float(min_avg or 0))
+    if d.get("error"):
+        return _err(d["error"], "pass the subreddit name without r/")
+    return {"ok": True, "data": d}
 
 
 @mcp.tool()

@@ -27,6 +27,7 @@ import argparse
 import hashlib
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -211,6 +212,21 @@ def check_only(scope: list[str]) -> int:
     return 1 if (drift or missing) else 0
 
 
+def _svc_ports(svcs: list[str]) -> dict:
+    """从 systemd unit 的 ExecStart 里取每个服务的 --port (没有就不查)。"""
+    out_map: dict = {}
+    if not svcs:
+        return out_map
+    # 一个 unit 一个 unit 问 (2026-09-23 实测: systemctl show 的 ExecStart 里**不带 unit 名**,
+    #   拼在一起查根本对不上号 —— 第一版就是这么写的, 结果 _svc_ports 返回空、检查被静默跳过)。
+    for svc in svcs:
+        rc, out = run_remote("systemctl show -p ExecStart --value " + svc, timeout=40)
+        m = re.search(r"--port\s+(\d+)", out or "")
+        if m:
+            out_map[svc] = m.group(1)
+    return out_map
+
+
 def deploy(files: list[str], restart: list[str] | None) -> int:
     staged: dict[str, bytes] = {}
     for rel in files:
@@ -307,6 +323,23 @@ def deploy(files: list[str], restart: list[str] | None) -> int:
         if "inactive" in out or "failed" in out:
             print("❌ 服务没起来 — 立刻看 journalctl")
             return 1
+        # 2026-09-23 事故 (§3.27): `systemctl is-active` **只说明进程在, 不代表在服务** ——
+        #   实测一次部署连着重启两次, 第二次启动卡在"绑定端口"之前, is-active 仍报 active,
+        #   而 cloudflared → 127.0.0.1:8769 已经是 **502** (MCP 全站不可用约 7 分钟, 靠
+        #   我手动发现)。所以这里**必须等端口真的在听**: 从 unit 的 ExecStart 取 --port,
+        #   逐个服务轮询 ss; 超时 = 部署失败 (非零退出), 别让"✅ 部署完成"盖住一次线上中断。
+        for svc, pt in _svc_ports(svcs).items():
+            # 注意: 用 if/then/fi 而不是 { ...; } —— 后者要写 {{ }} 做 % 转义, 实测容易漏掉
+            #   (第一版就漏了, bash 报 "{{: command not found", 检查静默失效)。
+            wait = ("for i in $(seq 1 20); do if ss -ltn 2>/dev/null | grep -q ':%s '; then "
+                    "echo LISTEN_OK; exit 0; fi; sleep 2; done; echo LISTEN_TIMEOUT; exit 3" % pt)
+            rc, out = run_remote(wait, timeout=120)
+            if "LISTEN_OK" in (out or ""):
+                print(f"   ✅ {svc} 端口 {pt} 在听")
+            else:
+                print(f"   ❌ {svc} 重启后 40s 内**没在监听** (端口 {pt}) —— MCP/接口此刻对外是 502。"
+                      f" journalctl -u {svc} -n 50")
+                return 1
     elif restart is not None:
         # 2026-09-15: 原先把 --no-restart 也报成"未匹配到服务映射" —— 会让人
         # 以为映射表缺项 (映射表其实是全的), 进而漏掉"服务仍在跑旧代码"这件事。

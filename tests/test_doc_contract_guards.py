@@ -1116,6 +1116,51 @@ def t_warmup_post_link_flow():
        "1ah.i skill 两份都写了 vibe_warmup_logged (已发清单)")
 
 
+def t_top_commenters():
+    """1ai. 社区头部评论者 (owner: "有一些用户有'前 1% 最受欢迎的评论者'的标签, 这些用户能找到吗?")。
+
+    **否定结论也要钉住**: 徽章本身不在档案字段里 (实测 3 个 sub × 100 条原始行, 全文扫
+    achievement/percent/badge 零命中) —— 所以答案必须是"徽章拿不到 + 行为等价物可算",
+    而不是悄悄假装能查。
+    """
+    print("== 1ai. 社区头部评论者 (前 1% 的行为等价物) ==")
+    a = src("vibedollar_v2/pipeline/outreach_advice.py")
+    ms = src("vibedollar_v2/mcp_server.py")
+    ck("def top_commenters(" in a and "_BOT_AUTHOR_RE" in a and "TOP_COMMENTER_MIN_N" in a,
+       "1ai.a top_commenters: 按真实赞数算社区头部评论者 (条数门槛 + 机器人过滤)")
+    ck("GROUP BY author HAVING COUNT(*) >= ? AND AVG(COALESCE(score,0)) >= ?" in a
+       and 'order_by = "av DESC, s DESC" if _by_avg else "s DESC, av DESC"' in a,
+       "1ai.b 口径写死: 条数/均赞门槛(防一条爆款与刷量号) + total/avg 两种排序")
+    ck('"why_not_badge"' in a and "achievement" in a and "不提供 DM 名单" in a,
+       "1ai.c 回执里明说「徽章拿不到 + 为什么」并划边界 (不提供 DM 名单/不代发)")
+    ck("def vibe_top_commenters(" in ms and "top_commenters(norm_sub(sub)" in ms,
+       "1ai.d 工具 vibe_top_commenters 在役")
+    zh = src("publish/vibedollar-skill/SKILL.zh-CN.md")
+    en = src("publish/vibedollar-skill/SKILL.md")
+    ck("vibe_top_commenters" in zh and "vibe_top_commenters" in en,
+       "1ai.e skill 两份都列了这个工具")
+    ck("前 1%" in zh and "achievement" in en,
+       "1ai.f skill 里正面回答「能找到吗」: 徽章拿不到, 行为等价物可算")
+
+
+def t_deploy_waits_for_port():
+    """1aj. 部署自证必须**等端口在听** (2026-09-23 事故: is-active=active 但 MCP 502 约 7 分钟)。
+
+    `systemctl is-active` 问的是"进程在不在", 不是"在不在服务" —— uvicorn 卡在 bind 之前、
+    或半启动, 它都报 active。部署脚本当时因此打出了"部署完成", 而对外是 502。
+    """
+    print("== 1aj. 部署自证: 等端口在听 (is-active 不够) ==")
+    dp = src("scripts/deploy_python.py")
+    ck("def _svc_ports(" in dp and "--port" in dp and "ExecStart" in dp,
+       "1aj.a 从 unit 的 ExecStart 取 --port")
+    ck("LISTEN_OK" in dp and "LISTEN_TIMEOUT" in dp and "ss -ltn" in dp,
+       "1aj.b ss -ltn 轮询端口, 超时算部署失败")
+    ck('if "LISTEN_TIMEOUT" in out' in dp and "return 1" in dp,
+       "1aj.c 超时 -> return 1 (不许让「部署完成」盖住一次线上中断)")
+    doc = src("docs/core/08-incidents-conventions.md")
+    ck("is-active" in doc and "端口在听" in doc, "1aj.d 事故与纪律写进 docs/core/08 (§3.27)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1154,6 +1199,8 @@ def main():
     t_warmup_fresh_threads()
     t_warmup_effect_monitor()
     t_warmup_post_link_flow()
+    t_top_commenters()
+    t_deploy_waits_for_port()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
