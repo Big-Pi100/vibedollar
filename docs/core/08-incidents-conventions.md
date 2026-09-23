@@ -1088,6 +1088,31 @@ ops_check 同契约）→ inspect.py 渲染成「## 采集 / 养号巡检」一�
 
 **守卫**: **1an**（ssh_safe / 超时余量 / 失败也发信 / monitor_check 五个巡检项 / inspect 渲染接线）。
 
+### 3.29 /cases/ /tools/ /channels/ 是**主动退役**的：删文件 + 410 + 归档 + 部署 prune (2026-09-23)
+
+**owner**: "\`/cases/<slug>/\` 页是主动去除的, 直接删了"。
+
+**背景（先纠一处我自己的误报）**: 我在巡检里把"sitemap 只有 10 条 URL"当成疑点报上去 —— 那**不是**
+回归: `pipeline/geo_site_generator.py` 第 27 行早就写明"**/cases/ · /tools/ · /channels/ 三块页面与
+其 sitemap 条目默认不再生成**"。sitemap 10 条 = 首页/价格/条款/隐私/关于 + /blog/ + 4 篇文章, 是**设计值**。
+
+**实测残留与处置**: 仓库里这三块**一个文件都没有**, 但业务机上 `site/tools/` 与 `site/channels/`
+（各 1 个 index.html, mtime 09-19）**还在对外 200** —— 根因 = 部署 rsync **刻意不带 `--delete`**
+（因为 content_publisher 直写服务器 blog/）, 代价就是**仓库删掉的页面永远留在服务器**。处置:
+  · 归档 → `/opt/vibedollar/backup/removed_sections_<ts>.tar.gz`, 删目录;
+  · nginx 加 `location ^~ /tools/ { return 410; }` 与 `/channels/`（与既有 `/cases/` 同口径:
+    **410 Gone, 不是 404** —— 明确告诉搜索引擎"永久移除", 索引掉得更快）;
+  · 部署链加一步 **Prune retired sections**（`deploy.yml`）: 对退役名单 `cases tools channels`
+    先归档再删, 免得下次又靠人肉上服务器;
+  · 站内引用检查: 无页面链到 /cases/, /tools//channels/ 各仅自引用, sitemap/llms.txt 都不含它们。
+  · 线上验证: `/tools/` → **410**、`/channels/` → **410**、`/cases/x/` → 410、`/blog/` 与 `/` → 200。
+
+**顺手修掉巡检的"假红"**: 业务机探自己公网域名要走 CF 回环, 实测间歇 `000`(超时), 而外部同时刻全是
+200 —— 于是 `ops_check.py` 的 SEO 段现在**每个 URL 多探一次本机源站**(127.0.0.1 + Host, 外部结果再
+重试 1 次), `inspect.py` 按源站定级: **外部失败 + 源站 200 → 🟡(多为 CF/回环抖动)**, 源站也失败才 🔴。
+
+**守卫**: **1ao**（退役路径 prune 步骤 / 410 口径 / SEO 探针源站分级）。
+
 **守卫**: `tests/test_doc_contract_guards.py` **1ad.w–ab**（表 / 存稿函数 / `draft=` 契约 / 整屏工具 / 补鉴权 /
 skill 文案）+ **1ae**（正文 / 复核 / 纪律口径 / tie-break / next 措辞 / skill 两份）+ **1af**（TTL 刷新 /
 v2 树 provider / 丢弃无时间戳 / 有草稿在前 / 界面 force + 新鲜度文案 / skill 两份）+ **1ag**（复查腿 /

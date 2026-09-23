@@ -388,7 +388,14 @@ def main():
         if not (isinstance(item, dict) and "code" in item):
             continue
         if item.get("code") != "200":
-            issues.append(("🔴", f"SEO {name}: HTTP {item.get('code')}"))
+            # 2026-09-23: 业务机探自己公网域名要走 CF 回环, 实测间歇 000(超时) —— 而外部同时刻是
+            #   200。所以按**源站**结果定级: 源站也失败才是真 🔴, 否则是探针/回环抖动的 🟡。
+            _oc = str(item.get("origin_code") or "")
+            if _oc == "200":
+                issues.append(("🟡", f"SEO {name}: 外部探测 HTTP {item.get('code')} 但**源站 200**"
+                                     f"（多为 CF/回环抖动，非站点故障）"))
+            else:
+                issues.append(("🔴", f"SEO {name}: HTTP {item.get('code')} (源站 {_oc or '?'})"))
         if name == "robots" and isinstance(item, dict) and item.get("code") == "200" and not item.get("has_sitemap_ref"):
             issues.append(("🟡", "robots.txt 缺 Sitemap 引用"))
         if name == "sitemap" and isinstance(item, dict) and item.get("code") == "200" and not item.get("urls"):

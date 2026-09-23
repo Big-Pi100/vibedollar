@@ -1274,6 +1274,24 @@ def t_patrol_never_silent():
     ck("timeout 420" in rn and "440000" in rn, "1an.f 外层 runner 超时同步放宽到 420s")
 
 
+def t_retired_sections():
+    """1ao. 退役区块 (/cases/ /tools/ /channels/) 的处置 + 巡检假红分级 (2026-09-23)。"""
+    print("== 1ao. 退役区块: 删文件 + 410 + 归档 + 部署 prune ==")
+    wf = src(".github/workflows/deploy.yml")
+    ck("Prune retired sections on VPS" in wf and "for p in cases tools channels" in wf
+       and "retired_" in wf,
+       "1ao.a 部署链有 prune 步骤 (rsync 无 --delete 的代价: 仓库删了服务器还留着)")
+    oc = src("scripts/ops/ops_check.py")
+    ck("origin_code" in oc and "127.0.0.1{_path}" in oc,
+       "1ao.b SEO 探针多探一次本机源站 (业务机探自己公网域名要走 CF 回环, 会间歇 000)")
+    ins = src("scripts/ops/inspect.py")
+    ck("源站 200" in ins and "CF/回环抖动" in ins,
+       "1ao.c 外部失败但源站 200 → 🟡 而不是 🔴 (假红不再淹没真红)")
+    gen = src("pipeline/geo_site_generator.py")
+    ck("默认不再生成" in gen,
+       "1ao.d 生成器写明三块默认不再生成 (sitemap 只有 10 条是设计值, 不是回归)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1317,6 +1335,7 @@ def main():
     t_style_corpus()
     t_commenter_profile()
     t_patrol_never_silent()
+    t_retired_sections()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

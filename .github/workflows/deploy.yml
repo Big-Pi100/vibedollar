@@ -102,6 +102,23 @@ jobs:
           # 首页覆盖)。代价: 仓库里删掉的文件不会自动从服务器清掉, 需要手工/单独步骤。
           ARGS: '-avz --exclude=node_modules'
 
+      # 2026-09-23 (owner: "cases 是主动去除的, 直接删了"): 上面的 rsync **刻意不带 --delete**
+      #   (content_publisher 直写服务器 blog/), 代价是**仓库里删掉的页面会永远留在服务器** ——
+      #   实测残留: /cases/(483 页, 已单独清) 与 /tools/ /channels/。这里显式清掉"已退役路径"
+      #   (先归档再删, 名单随退役决策更新), 免得下次又要人肉上服务器。
+      - name: Prune retired sections on VPS
+        run: |
+          echo "${{ secrets.VPS_SSH_KEY }}" > /tmp/ssh_key
+          chmod 600 /tmp/ssh_key
+          ssh -o StrictHostKeyChecking=no -i /tmp/ssh_key ubuntu@43.160.214.151 \
+            'for p in cases tools channels; do
+               if [ -e /opt/vibedollar/site/$p ]; then
+                 tar czf /opt/vibedollar/backup/retired_E:\vibedollar\.github\workflows\deploy.yml_$(date +%Y%m%d).tar.gz -C /opt/vibedollar/site $p &&
+                   rm -rf /opt/vibedollar/site/$p && echo "pruned: $p" || echo "prune failed: $p";
+               fi
+             done'
+          rm -f /tmp/ssh_key
+
       # ① 知识库同步: rsync 只部署 site/, knowledge/ 需单独同步到 mcp-server 数据源
       #（2026-08-13 修复: 此前生产知识库停留在 7-29 初始快照, 每日增量从未同步）
       - name: Deploy knowledge to VPS

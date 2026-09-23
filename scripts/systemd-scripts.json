@@ -84,7 +84,7 @@
   {
    "live": "/opt/vibedollar/ops/ops_check.py",
    "repo": "scripts/ops/ops_check.py",
-   "md5": "52aab4cca72f3d4b34d93bf55eea2fec",
+   "md5": "81f4aeb66a0e8d7c0841f1f5c3f3125b",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
