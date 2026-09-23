@@ -972,6 +972,36 @@ def t_high_engagement_refs():
        "1ad.ab skill 说明养号也是 agent 用 draft= 交稿、用户复制草稿")
 
 
+def t_warmup_isolation_fixes():
+    """1ae. 养号隔离跑 (2026-09-23) 挖出的缺口 —— 全部钉成回归断言。
+
+    做法: 隔离包只放 skill 文档 + key, 一个没有本仓上下文的 agent 真跑了一遍线上 MCP。
+    结论: **流程本身能生效** (3 条草稿落库 → app 卡片出「复制草稿」), 但暴露 9 处歧义/缺口;
+    这里钉的是会实际伤到客户的那几条: 列表不给正文、交稿不复核、纪律自相矛盾、并列无 tie-break。
+    """
+    print("== 1ae. 养号隔离跑的缺口修复 ==")
+    ms = src("vibedollar_v2/mcp_server.py")
+    w = src("vibedollar_v2/pipeline/warmup.py")
+    ck("SELECT post_id, title, body," in ms and '"body": str(d.get("body") or "")[:1200]' in ms,
+       "1ae.a 养号帖列表带正文摘要 (原来只给标题; app 一直在传 t.body, 一直是空串)")
+    ck("def check_draft(" in w and "_LINK_RE" in w and "_PROMO_RE" in w and "_CLICHE_RE" in w,
+       "1ae.b 养号稿有确定性复核 check_draft (零 LLM, 与触达 draft_check 同形)")
+    ck('"draft_check":' in ms and '"failed_detail":' in ms and "不拦截落库" in w,
+       "1ae.c 交稿回执带 draft_check / failed_detail, 且**不拦截落库** (存稿是存稿, 通过与否另一件事)")
+    ck("每天 3-5 条" in w and "分散到 2-3 个社区" in w and "30 分钟" in w,
+       "1ae.d 纪律口径写死: 3-5 条/天 + 分散 2-3 个社区 + 同社区隔 30 分钟")
+    _rules = w[w.index("RULES: list[str] = ["):w.index("KARMA_PER_DAY_LO")]
+    ck("同一天不要在同一个 sub 连发" not in _rules,
+       "1ae.e 删掉与 3-5 条打架的旧口径 (隔离跑里 agent 就是被它绕住的)")
+    ck('"pick":' in w and "tier_note" in w and "subs[0]" in w,
+       "1ae.f 并列移除率有 tie-break (pick + 排序规则), 两套 tier 词表有说明")
+    ck("不用全写" in ms, "1ae.g next.why 不再诱导把 20 条全写满")
+    zh = src("publish/vibedollar-skill/SKILL.zh-CN.md")
+    en = src("publish/vibedollar-skill/SKILL.md")
+    for _k in ("draft_check", "body", "pick", "tier_note", "vibe_account_ramp"):
+        ck(_k in zh and _k in en, "1ae.h skill 两份文档都写了 " + _k)
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1006,6 +1036,7 @@ def main():
     t_throttle()
     t_warmup_actions()
     t_high_engagement_refs()
+    t_warmup_isolation_fixes()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

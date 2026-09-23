@@ -19,6 +19,7 @@ owner: "需要将养号 sub 独立出来, 例如梗图、猫狗等等, 这些完
 """
 from __future__ import annotations
 
+import re
 import time
 
 # ── 候选清单 (角色 + 分类 + 为什么) ─────────────────────────────────────────
@@ -66,13 +67,19 @@ WARMUP_AVOID: list[dict] = [
 ]
 
 # 每天做什么 (与账号档位一起返回)
+# 2026-09-23 (隔离跑发现): 原来第 3 条写"同一天不要在同一个 sub 连发多条", 与 daily.comments
+#   "3-5 条" 字面打架 —— 读的人不知道 3 条该分散到几个社区。真实口径是"**每天 3-5 条, 分散社区**;
+#   同一社区连发要隔开", 并显式点破"存稿 ≠ 今天发完"。同时说明养号评论**不进**触达熔断。
 RULES: list[str] = [
     "**不要贴任何链接、不要提产品名** —— 养号期的唯一目标是让人愿意给你点赞",
     "每条评论都要真的对那个帖子有用 (回答/补充/幽默), 不复读、不复制粘贴",
-    "同一天不要在同一个 sub 连发多条; 两条之间隔开 30 分钟以上",
+    "每天 3-5 条, **尽量分散到 2-3 个社区**; 同一个社区连发要隔开 30 分钟以上 "
+    "(Reddit 反 spam 看的是短时间内在同一个社区刷屏)",
     "开头句式每次换 (我们生成的触达草稿里 'Curious how you…' 重复率 32%, 那是封号指纹)",
-    "被删了立刻停 —— 本服务有熔断: 同一账号 7 天内被移除 ≥2 条触达会自动暂停 48 小时",
+    "被删了立刻停 —— 同一账号 7 天内被移除 ≥2 条**触达**评论会触发 48 小时熔断 "
+    "(养号评论不参与这个熔断, 但被删同样是「这个社区/写法不行」的信号)",
     "不要买 karma / 不要参与互赞群 / 不要搬别人的图 —— 那是封号的直接原因",
+    "**草稿可以多备, 发要按上面的纪律** —— 服务端存稿不等于让你今天全发出去",
 ]
 
 KARMA_PER_DAY_LO, KARMA_PER_DAY_HI = 5, 15   # 与 account_ramp 同一口径 (保守)
@@ -181,8 +188,19 @@ def warmup_plan(api_key: str = "", karma=None, age_days=None) -> dict:
         "account": {"karma": karma, "age_days": age_days},
         "progress": progress,
         "tier": t["tier"], "tier_name": t["name"], "daily": t["daily"],
+        # 2026-09-23 (隔离跑发现): 同一个回执里 tier="t0" 与 rate.tier="starter" 两套词表并存,
+        #   文档没解释 —— 显式说明"养号档位"与"计费档位"是两回事。
+        "tier_note": ("tier=t0/t1/t2 是**养号档位** (按 karma / 账号年龄); 与回执 rate.tier 的"
+                      "**计费档位** (free/starter/pro) 是两套词表, 不要混读。"),
         "target_karma": t.get("target_karma"), "gap": gap, "eta_days": eta,
         "subs": subs, "avoid": avoid, "rules": RULES,
+        # 2026-09-23 (隔离跑发现): 并列移除率时没有 tie-break —— 直接把"服务端的推荐"摆出来,
+        #   并写死排序规则, 免得每个 agent 自己发明一套。
+        "pick": ({"sub": subs[0]["sub"], "role": subs[0]["role"], "why": subs[0]["why"],
+                  "rule": ("排序 = 评论移除率(我们实测)升序; 并列时按这份人工清单的固定顺序 "
+                           "(问答/闲聊类在前 —— 新号在问答里最容易给出**具体答案**, 被赞概率最高)。"
+                           "pick 就是 subs[0]; 今天要发多条就顺着往下取, 别都发在同一个社区。")}
+                 if subs else None),
         "boundary": ("服务端**不代养号** —— 不发帖/不发评论/不刷 karma; 只给清单与门槛差。",
                      "这些社区与需求线索池完全分开, 不参与打分/交付。"),
         "note": ("移除率是我们抽样的背景值 (100 条评论), 不是该 sub 的保证; 被删就停 —— "
@@ -199,6 +217,60 @@ WARMUP_PROMPT_RULES: list[str] = [
     "不要提及你从哪来、不要说 I am building… —— 养号期你就是个普通用户。",
     "问答类 (AskReddit / NoStupidQuestions) 要给具体经历或具体答案, 别泛泛而谈。",
 ]
+
+
+# ── 养号稿的确定性复核 (2026-09-23 隔离跑发现: 触达有 draft_check, 养号没有) ──────────
+# 与触达的 l3_check 同理: **只报命中, 不做语义判断**; 而且**不影响落库** —— 存稿是存稿,
+# 通过与否是另一件事 (agent 自己决定要不要改一版)。隔离跑里 agent 的原话:
+# "养号回执里完全没有 draft_check/failed_detail, 所以 agent 无法知道稿子是通过了规则复核,
+#  还是根本没被复核。"
+_LINK_RE = re.compile(r"(https?://|www\.|\breddit\.com/r/|\bu/[A-Za-z0-9_-]{2,})", re.I)
+_PROMO_RE = re.compile(
+    r"(\bi\s+(built|made|created|launched|run|am\s+building)\b|\bmy\s+(product|app|tool|saas|startup|service)\b|"
+    r"\bour\s+(product|app|tool|company)\b|\bdm\s+me\b|\bcheck\s+(it|this|us)\s+out\b|\bsign\s+up\b|"
+    r"\bwould\s+you\s+mind\s+(answering|filling)\b|\bi'?m\s+(doing|conducting)\s+(research|a\s+survey)\b)", re.I)
+_CLICHE_RE = re.compile(r"^\s*(curious how|great question|as someone who|i'?ve been there|"
+                        r"this is a great|what a great|totally agree)", re.I)
+_EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF]")
+
+WARMUP_SENTENCE_MAX = 3
+
+
+def check_draft(draft: str, title: str = "") -> dict:
+    """养号稿的**确定性复核** (零 LLM): 形状与触达的 `draft_check` 一致。
+
+    返回 `{checked, ok, failed, failed_n, failed_detail[{k,hit,note}], checks[]}`。
+    """
+    t = str(draft or "").strip()
+    checks: list[dict] = []
+
+    def add(k: str, bad: bool, hit: str = "", note: str = "") -> None:
+        checks.append({"k": k, "ok": not bad, "hit": str(hit or "")[:120], "note": note})
+
+    m = _LINK_RE.search(t)
+    add("no_link", bool(m), m.group(0) if m else "", "养号评论任何时候都不许带链接/点名账号")
+    m = _PROMO_RE.search(t)
+    add("no_promo", bool(m), m.group(0) if m else "", "不许产品名/公司名/自我推销/求填问卷")
+    n_sent = len([x for x in re.split(r"[.!?。！？]+", t) if x.strip()])
+    add("sentences", n_sent > WARMUP_SENTENCE_MAX, str(n_sent),
+        "任务书要求 1-3 句 (再长就不像随手评论了)")
+    m = _CLICHE_RE.search(t)
+    add("no_cliche_opener", bool(m), m.group(0) if m else "",
+        "套话开头是封号指纹 (触达草稿里 'Curious how you…' 重复率 32%)")
+    emojis = _EMOJI_RE.findall(t)
+    add("no_emoji", len(emojis) > 1, "".join(emojis), "养号评论少用 emoji (堆 emoji 像营销号)")
+    tw = [w for w in re.findall(r"[A-Za-z']+", str(title or "").lower()) if len(w) > 2]
+    echo = ""
+    if len(tw) >= 4 and " ".join(tw[:4]) in t.lower():
+        echo = " ".join(tw[:4])
+    add("no_title_echo", bool(echo), echo, "不要在稿子里复述标题 (读者知道你回的是哪条)")
+    add("length", len(t) < 15 or len(t) > 900, str(len(t)),
+        "太短像敷衍, 太长像软文")
+    failed = [{"k": c["k"], "hit": c["hit"], "note": c["note"]} for c in checks if not c["ok"]]
+    return {"checked": bool(t), "ok": not failed, "failed": bool(failed), "failed_n": len(failed),
+            "failed_detail": failed, "checks": checks,
+            "note": ("确定性复核 (零 LLM): 只报命中, 不做语义判断, **也不拦截落库**; "
+                     "命中就改一版再交 —— 用户在 app 复制的永远是你最后一版。")}
 
 
 def scan_hint(sub: str) -> dict:

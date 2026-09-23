@@ -6033,6 +6033,8 @@ def vibe_warmup_prompt(
       3. 本工具 (`sub` + 那条帖的 `title`/`body`) → 拿任务书给你的 LLM 写 1-3 句;
       4. **把写好的那条用 `draft=` 回传** → 服务端存下来, 用户在 app 的养号卡片上点「复制草稿」
          (2026-09-23 owner: "养号也应该让 agent 去完成, 直接复制草稿, 而不是复制任务书");
+         回执同时给**确定性复核** `draft_check`(+ `failed_detail`) —— 和触达同形: 只报命中
+         (链接/产品名/推销/套话开头/复述标题/超 3 句), **不拦截落库**; 命中就改一版再交;
       5. 发出后用 `vibe_warmup_log(sub=..., post_id=..., draft=..., comment_id=...)` 记账。
     """
     key = _require_auth_read(headers)   # 2026-09-23: 原来漏了鉴权 (存草稿后必须有)
@@ -6050,6 +6052,9 @@ def vibe_warmup_prompt(
     except Exception:  # noqa: BLE001
         _refs = []
     written = _wu.save_draft(key, s, post_id, draft) if str(draft or "").strip() else False
+    # 2026-09-23 (隔离跑发现): 触达交稿有 draft_check/failed_detail, 养号什么都没有 ——
+    #   agent 无法知道稿子过没过规则。现在用**同一形状**的确定性复核 (零 LLM, 不拦截落库)。
+    _chk = _wu.check_draft(draft, title) if str(draft or "").strip() else None
     stored = ""
     if post_id:
         stored = (_wu.drafts_map(key, s, [post_id]) or {}).get(str(post_id), "")
@@ -6064,6 +6069,11 @@ def vibe_warmup_prompt(
         "draft_written": bool(written),
         "draft_stored": bool(stored),
         "outreach_draft": stored or None,
+        # 与触达同形的复核回执 (只报命中; 落库不受影响)
+        "draft_check": (_chk or {}).get("ok") if _chk else None,
+        "draft_check_failed_n": (_chk or {}).get("failed_n", 0) if _chk else 0,
+        "failed_detail": (_chk or {}).get("failed_detail", []) if _chk else [],
+        "draft_check_note": (_chk or {}).get("note", "") if _chk else "",
         "next": ({"do": "vibe_warmup_log",
                   "why": "用户在 app 上复制并发出后记账 (可选带 comment_id, 我们会去档案里查它还在不在)",
                   "args": {"sub": s, "post_id": post_id or "<the post you commented on>",
@@ -6114,6 +6124,9 @@ def vibe_warmup_threads(
 
     一次调用给 app 渲染整屏 (不用逐卡扇出)。与触达界面同构:
       卡片有草稿 → 「复制草稿」; 没草稿 → agent 用 `vibe_warmup_prompt(draft=...)` 交稿后出现。
+
+    每行给 `title` **与 `body` 摘要** (2026-09-23 隔离跑发现的缺口: 原来只有标题, agent 只能
+    凭标题写稿) + `draft` + `logged`; `next.why` 说清"**不用全写**"。
     """
     key = _require_auth_read(headers)
     _ensure_schema()
@@ -6126,13 +6139,17 @@ def vibe_warmup_threads(
     posts, drafts, logged = [], {}, set()
     conn = _init_db()
     try:
+        # 2026-09-23 (隔离跑发现): 原来只给 title/url, **不给正文** —— agent 只能凭标题写稿
+        #   (而任务书里明明有「正文」一项, app 也一直在传 t.body)。现在把 body 摘要一起给,
+        #   写稿才有依据; 界面传 body 到 vibe_warmup_prompt 也终于有值了。
         rows = conn.execute(
-            "SELECT post_id, title, author, score, comments_count, created_utc, url, flair "
+            "SELECT post_id, title, body, author, score, comments_count, created_utc, url, flair "
             "FROM post_store WHERE sub=? ORDER BY created_utc " + desc + " LIMIT ?",
             (s, lim)).fetchall()
         for r in rows:
             d = dict(r)
             posts.append({"post_id": str(d.get("post_id")), "title": d.get("title") or "",
+                          "body": str(d.get("body") or "")[:1200],
                           "author": d.get("author") or "", "score": int(d.get("score") or 0),
                           "comments_count": int(d.get("comments_count") or 0),
                           "created_utc": int(d.get("created_utc") or 0),
@@ -6160,14 +6177,16 @@ def vibe_warmup_threads(
             "with_draft": n_draft, "drafts_missing": max(0, len(posts) - n_draft),
             "posts": posts,
             "next": ({"do": "vibe_warmup_prompt",
-                     "why": "%d 条还没草稿 —— 让你的 LLM 按任务书写 1-3 句并回传给 draft=" % max(0, len(posts) - n_draft),
+                     "why": ("%d 条还没草稿 —— **不用全写**: 挑你真有话说的, 今天按纪律发 3-5 条即可 "
+                             "(分散到 2-3 个社区); 写好的用 draft= 回传" % max(0, len(posts) - n_draft)),
                      "args": {"sub": s, "post_id": "<post_id>", "title": "<title>", "body": "<body>",
                               "draft": "<你写的 1-3 句>"}} if n_draft < len(posts) else
                     {"do": "vibe_warmup_log",
                      "why": "草稿齐了: 在 app 上复制发出, 然后用它记账",
                      "args": {"sub": s, "post_id": "<post_id>", "draft": "<发出的评论>"}}),
             "note": ("养号评论 = 像这个社区的普通用户说话 (禁止链接/产品名/推销); "
-                     "草稿由你的 agent 写并回传, 用户在 app 上直接复制。")}}
+                     "草稿由你的 agent 写并回传, 用户在 app 上直接复制。"
+                     "**存稿 ≠ 今天发完**: 每天 3-5 条、分散社区, 同社区连发要隔开 30 分钟。")}}
 
 
 @mcp.tool()

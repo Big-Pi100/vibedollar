@@ -203,6 +203,7 @@
 | 2026-09-23 | **养号动作闭环（"养号版触达界面"的服务端）** —— owner 问"养号能否做成触达界面: 扫描 sub → 给草稿 → 复制粘贴"。能做，但写死一条边界：**养号评论不是推广文案**（任务书禁止链接/产品名/推销语气/套话开头，且"没话说就跳过"），否则等于把 spam 自动化。落地：`vibe_sub_corpus`(扫描, 既有) → `vibe_warmup_prompt`(任务书) → `vibe_warmup_log`(独立台账 `warmup_log`, 可带 comment_id 查存活)；`vibe_warmup_subs.progress` 给今日进度 | 已上线，见 §3.23；守卫 1ac |：`karma<50 或 年龄<30 天` = 冷号 → 每天 ≤2 条、同 sub ≤1 条、间隔 ≥30 分钟；强制点三处（`declare_sent` 拒绝 / `confirm_by_link` 拒绝 / `advise` 不下发任务书）。顺带修 `_mark_declared` 不写 `outreach_author` 导致按账号统计数不到的坑 —— 实测：声明 1 条后再声明被拒，原因与"最早可再发"写清 | 已上线，见 §3.22；守卫 1ab |
 | 2026-09-23 | **养号社区清单独立成体系**（owner: "把养号 sub 独立出来…快速积累 karma"）：抽了 23 个候选（梗图/猫狗/问答），用**实测**排序 —— 意外发现 `memes`/`dankmemes` 的 **评论需版主批准**（新号说不上话），而 `NoStupidQuestions`/`ProgrammerHumor` 评论移除率 **0%**、宠物照区（OneOrangeBraincell 发帖移除 2%、cats 6%）才是最安全的攒 karma 去处；`dogpictures` 规则原文"先养满一个月 + 零容忍 karma farming"直接劝退。落地为 `pipeline/warmup.py` + 工具 `vibe_warmup_subs`（挂进 `vibe_account_ramp`），与新号档案联动给档位/每日纪律/ETA，且**与需求线索池完全解耦** | 已上线，见 §3.21；守卫 1aa |：新号 + `r/SideProject`（抽样评论移除率 **44%**）+ 反复被删 + 草稿开头 32% 重复 = 垃圾账号指纹（草稿里 0 条含链接，不是贴链接导致）。修法：①版块移除率进入决策点（每行 `sub_removal_rate` + `advice.risk` + 卡片标红 + 冷号复制前确认）；②被删熔断（同账号 7 天 ≥2 条被移除 → 停 48h，`pause_state`/`outreach_pause`，熔断期间不下发草稿任务书） | 已上线，见 §3.20；守卫 1z |
 | 2026-09-23 | **养号也改成「agent 交稿 → 用户复制草稿」**（owner: "Warm-up 应该也是让 agent 去完成, 就像触达一样, 直接复制草稿, 而不是复制任务书"）—— 养号卡片原来给的是**任务书**（用户还得自己找 AI、贴指令、贴回来），与触达那条已经跑通的路（`draft=` 交稿 → 卡片显示成稿 → 点「复制草稿」）不一致。落地：新表 `warmup_draft` + `warmup.save_draft/drafts_map` + `vibe_warmup_prompt(draft=)` 落库（`draft_written`/`draft_stored`）+ 新工具 `vibe_warmup_threads`（帖子列表一次带回草稿，一屏 20 条不扇出）+ app 主按钮「复制草稿」（`data-wu-copy`）。顺带补上 `vibe_warmup_prompt` 漏掉的鉴权 | 已上线，见 §3.25 |
+| 2026-09-23 | **养号隔离跑（客户视角）: 流程能生效, 同时挖出 4 个真缺口并修掉** —— 隔离包只放 skill+key, 场景写成真实客户(新号 karma=1, "我想直接拿到能发出去的东西"), 任务书**不提工具名**、agent 全程未读仓库。三头证据: `warmup_draft` 0→3 行 / `with_draft` 0→3 / 该 sub 是下拉默认 → 卡片必出「复制草稿」。修掉: ①列表不给正文(凭标题写稿) ②交稿无 draft_check ③纪律「同 sub 别连发」与「3-5 条/天」打架 ④并列移除率无 tie-break + 两套 tier 词表混读 | 已上线, 见 §3.25; 守卫 1ae |
 | 2026-09-23 | **owner 的 Reddit 号被平台封禁（不是我们 bug）+ 换号必须清发现游标** —— 用 owner 给的三条链接逐一查证: 评论在档案里存在但 `author=[deleted]`/`body=[removed]`/`author_fullname=null`，同帖别人作者名全部正常，而 `author=BigPi100` 全档案 **0 评论 0 帖子** → 账号级限制（owner 无痕窗口确认"确实已被封禁"）。换用新号 `Desperate_Suit_7624`：已写入账户档案并把 `outreach_discover_at` 置 NULL（否则旧号游标会整段跳过新号历史）；`vibe_outreach_profile` 现在**只要用户名真的变了就自动清游标** | 已切换 + 已修 (§3.19)，守卫 1y |+「刚确认的掉进已结束」= 计数与阶段判定不同源** —— 注册触达时 `_write_match` 自动写 `outcome=contacted`（09-14 旧决定），而阶段模型里 `已结束` 优先级最高 → 一登记就进已结束；同时服务端 counts 不看 outcome → chip 有数、tab 无卡。修法：counts 与 `relStageOf` 同序同集 + **注册不再写 outcome**（判定归消费方）+ 清掉历史自动 outcome + 徽章措辞改「已被 Reddit 移除」（附 AutoMod/账号受限解释）。另外查到 owner 的号在**两个独立档案里 0 评论 0 帖子**、评论正文 `[removed]`、作者 `[deleted]` → 疑似 **shadowban/账号被平台限制**（非我方 bug） | 已修，见 §3.18；守卫 1x |
 | 2026-09-23 | **「贴链接查不到」原来什么都不存 = 静默失效** —— owner 问「会一直监控状态吗」，查代码发现那个 comment_id 当时被丢掉，之后不会有任何复查（按用户名的发现腿对 `[deleted]` 作者无能为力）。改成**认领 + 重试**：存 `outreach_claim_*`，`retry_claims()` 挂 6h 一轮、按 id 批量重查、7 天封顶、命中即自动补登记；顺带修 `monitor_step` 用 `max(outreach_checked_at)` 选用户（核对一次就顺延 6h）→ 改用发现游标 | 已上线，见 §3.17；守卫 1w |
 | 2026-09-23 | **被删回复只能靠贴链接确认 + 发现节奏回到真 6h（owner: "1.要 2.是的"）** —— 新增工具 `vibe_outreach_confirm_link`（从链接解析 comment_id → 查证存在性 + 帖归属 → 登记；`provenance=user_link`）+ 前端待确认卡片「贴链接确认」；同时把触达发现从 daily(24h) 段独立成 `MONITOR_INTERVAL=6h` 的块（`_load_last_monitor` 持久化断点，`run_log` 的 `monitor` 事件可核对）。实测 owner 那条链接：`confirmed, state=removed, author=[deleted]` → 355 `sent 0→1` | 已上线，见 §3.16；守卫 1v |
@@ -813,8 +814,39 @@ sub 355 一轮结果：**469 帖 → 新入库 1,274 条评论, 空帖 347, 失�
 **客户侧文档**: `publish/vibedollar-skill/SKILL.zh-CN.md` / `SKILL.md` 都补了 `vibe_warmup_threads` 行与
 "养号是同一条流水线"段落 —— 否则客户的 agent 还是只会把任务书丢给人（功能只对"知道它存在的人"有效）。
 
-**守卫**: `tests/test_doc_contract_guards.py` 1ad.w–ab（表 / 存稿函数 / `draft=` 契约 / 整屏工具 / 补鉴权 /
-skill 文案）。
+**隔离跑（同日, owner: "隔离跑一次, 看看 Warm-up 是否能正确生效"）**: 隔离包 `_tools/iso_warmup_20260923/`
+只放两份 skill + key + 任务书 (场景写成真实客户: 新号 karma=1, "我不想再看一堆规矩说明, 我想直接拿到能
+发出去的东西"), **任务书里不提任何养号工具名** —— agent 只能从文档里自己读出流程; 一个有本仓上下文的
+subagent 全程未读仓库。三头证据 (不是转述):
+
+  · **服务端**: `warmup_draft` **0 行 → 3 行** (DB 直查; 三条就是它写的原文), `warmup_log` 仍 **0 行**
+    —— 它没假记"已发出";
+  · **接口**: `vibe_warmup_threads(sub=NoStupidQuestions, limit=20)` `with_draft: 0 → 3`, 三条 `draft` 原文回填,
+    `logged: false`;
+  · **界面条件**: 该 sub 在 `vibe_warmup_subs` 可评论清单里是**第 0 个 (下拉默认)**, 卡片渲染条件是 `d.draft` 为真
+    → 主按钮就是「复制草稿」并把草稿前 220 字印在卡上。
+
+  → **结论: 流程能生效** (agent 交稿 → 服务端落库 → 用户复制草稿), 与触达那条线同构。
+
+隔离跑同时挖出 9 处歧义/缺口, 其中 4 处会实际伤到客户, 已当场修掉:
+
+| # | 缺口 (隔离 agent 的原话) | 修法 |
+|---|---|---|
+| 1 | "threads 行里只有 title/url, 没有正文 —— 我只能凭标题写"; 而 app 一直在传 `t.body` (永远是空串) | 行里加 **`body` 摘要 (1200 字)** → 任务书里终于有「这条帖子的事实」 |
+| 2 | "养号回执里完全没有 `draft_check`/`failed_detail`, 无法知道稿子过没过复核" | 新增 `warmup.check_draft()`: 确定性检查 链接/产品名/推销/套话开头/复述标题/超 3 句; 与触达同形, **只报命中、不拦截落库** |
+| 3 | `rules[2]`「同一天不要在同一个 sub 连发多条」 vs `daily.comments`「3-5 条」——"不知道 3 条该分散到几个社区" | 改成「**每天 3-5 条, 分散到 2-3 个社区**, 同社区连发隔 30 分钟」+ 显式「**草稿可以多备, 发要按纪律**」 |
+| 4 | "两个 sub 的 comment_removal_rate 都是 0.0, 没有 tie-break"; 且同回执里 `tier="t0"` 与 `rate.tier="starter"` 两套词表没解释 | `vibe_warmup_subs` 加 **`pick`** (推荐社区 + 排序规则) 与 **`tier_note`** (养号档位 ≠ 计费档位) |
+
+另外还修了 3 处措辞/说明 (不再诱导、写清分工): `next.why` 的「20 条还没草稿」→ 明说**不用全写**;
+skill 两份文档补上 `body`/`draft_check`/`pick`/`tier_note`, 以及 **`vibe_warmup_subs` (无障碍社区攒 karma) 与
+`vibe_account_ramp(subscription_id)` (体检自己的线索社区能不能发帖) 的分工**、`vibe_warmup_log` 的台账语义
+(不带 `comment_id` 也照记, 养号评论**不进**触达熔断)。
+
+留档不改的 (属"客户自己判断", 不是缺陷): 今天写几条 / 跳过哪些帖 / 复核重拉时的 limit 与排序。
+隔离包自身一个错也记下: 任务书写"账号年龄 0 天", 而服务端档案是 7 天 —— 是任务书的问题, 不是服务的。
+
+**守卫**: `tests/test_doc_contract_guards.py` **1ad.w–ab**（表 / 存稿函数 / `draft=` 契约 / 整屏工具 / 补鉴权 /
+skill 文案）+ **1ae**（正文 / 复核 / 纪律口径 / tie-break / next 措辞 / skill 两份）。
 
 ---
 
