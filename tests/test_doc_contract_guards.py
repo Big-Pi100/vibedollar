@@ -764,6 +764,23 @@ def t_stage_count_alignment():
     ck("'out.chipRemoved'" in tx and "AutoMod" in tx, "1x.f 徽章措辞已改 (AutoMod/账号受限)")
 
 
+def t_switch_account_clears_cursor():
+    """1y. 换用户名 = 换人 → 必须清空发现游标 (§3.19, 2026-09-23 owner 换号实测)。
+
+    由来: owner 的 Reddit 号被 Reddit 封禁 (全部内容变 [deleted]/[removed], 两个档案里按用户名
+    0 评论 0 帖子), 换了新号。若沿用旧号的发现游标, 新号在窗口之前发的评论会被**整段跳过**
+    —— 与 §3.15 同族 (游标被非产生者污染)。修法: 用户名真的变了就清空游标, 走一次 7 天回看。
+    """
+    print("== 1y. 换号清游标 ==")
+    ms = src("vibedollar_v2/mcp_server.py")
+    ck("outreach_discover_at=NULL" in ms, "1y.a profile 更新里会清游标")
+    ck("!= uname" in ms, "1y.b 只在用户名**真的变了**时清 (同名保存不清)")
+    ck("换用户名 = 换人" in ms, "1y.c 注释写清动机")
+    om = src("vibedollar_v2/pipeline/outreach_monitor.py")
+    ck("OR outreach_discover_at IS NULL" in om or "k.outreach_discover_at AS last" in om,
+       "1y.d 游标为空时按 7 天回看 (discover_user 的 since 逻辑)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -792,6 +809,7 @@ def main():
     t_confirm_link_and_6h()
     t_claim_retry()
     t_stage_count_alignment()
+    t_switch_account_clears_cursor()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

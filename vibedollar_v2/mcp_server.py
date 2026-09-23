@@ -5570,6 +5570,18 @@ def vibe_outreach_profile(
                                             "reddit_karma": p0.get("reddit_karma"),
                                             "reddit_account_age_days":
                                                 p0.get("reddit_account_age_days")}}
+        # 2026-09-23 (§3.19, owner 换号实测): **换用户名 = 换人** —— 发现游标必须一起清空。
+        #   否则旧账号留下的游标会把新账号的历史评论整段跳过 (静默丢数据; 与 §3.15 同族)。
+        #   只在用户名**真的变了**时清, 免得每次保存 profile 都触发一次全量回看。
+        if uname:
+            try:
+                _prev = conn.execute(
+                    "SELECT COALESCE(reddit_username, '') FROM api_keys WHERE api_key=?",
+                    (key,)).fetchone()
+                if str(dict(_prev).get("coalesce") or "") != uname:
+                    sets.append("outreach_discover_at=NULL")
+            except Exception:  # noqa: BLE001 — 读旧值失败就不清 (保守)
+                pass
         args.append(key)
         try:
             conn.execute("UPDATE api_keys SET " + ", ".join(sets) + " WHERE api_key=?", tuple(args))
