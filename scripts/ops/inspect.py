@@ -333,6 +333,14 @@ def main():
     # 2. 调度心跳
     hb = d.get("hb", {})
     now = time.time()
+    # tick 是否新鲜 (决定"pull 慢"该判 🟡 还是 🔴) —— 先算, 供循环里用
+    _tick_fresh = False
+    try:
+        _ti = hb.get("tick") or {}
+        if _ti.get("ts"):
+            _tick_fresh = ((now - time.mktime(time.strptime(_ti["ts"], "%Y-%m-%d %H:%M:%S"))) / 60) <= 5
+    except Exception:  # noqa: BLE001
+        _tick_fresh = False
     for evt, info in hb.items():
         if not info:
             issues.append(("🟡", f"{evt} 无记录"))
@@ -345,13 +353,24 @@ def main():
         # 无到期 sub/24h 周期时合法静默数小时必误报; 而真摄入停滞 (到期
         # sub 全失败 pulled=0 — 09-07 dirty last_post_ids 实证 1232 到期 9h
         # 未拉) 时 pull_sub 同样静默 → 需到期数区分。
-        # ① pull 每轮 (~60s) 无条件写 — 调度主心跳: 停 >15min = v3-backend
-        #    宕/循环卡死 (Arctic 悬挂拖死场景即表现为 pull 停摆)
-        if evt == "pull" and age > 15:
-            issues.append(("🔴", f"调度主心跳停摆 {int(age)}min (v3-backend 宕/卡死)"))
+        # ① **存活心跳 (tick)**: v3-backend 的独立守护线程每 60s 写, 与"这一轮在干什么"解耦。
+        #    tick 停 >5min = 进程真宕/卡死 (🔴);  tick 正常但 pull 慢 = **上游/档案拖慢** (🟡)。
+        #    (旧写法只看 pull: 实测 2026-09-23 夜里 archive ReadTimeout 风暴让一轮 pull 花
+        #     15-25 分钟, 于是连报 5 次 "调度主心跳停摆 15/37/25/15/19min" —— 全是假红,
+        #     同期 systemd NRestarts=0、主循环正常 sleep。)
+        if evt == "tick" and age > 5:
+            issues.append(("🔴", f"调度存活心跳停摆 {int(age)}min (v3-backend 宕/卡死)"))
         # ② pull_sub 停滞 = 有到期 active sub (due_n>0) 且无拉取明细 >40min;
         #    due_n=0 (无到期) → 静默合法不告警; due_n=-1/缺失 (旧 ops_check)
         #    → 🟡 数据不完整 (升级提示, 不按停滞误报)
+        # ①b 取货腿慢 (不是宕机): tick 正常而 pull 停 >15min —— 附 pull 的最近详情便于判因
+        if evt == "pull" and age > 15:
+            if _tick_fresh:
+                issues.append(("🟡", f"取货腿慢 {int(age)}min (调度心跳正常 — 多为上游/档案拖慢; "
+                                     f"最近一轮: {str(info.get('detail') or '')[:60]})"))
+            else:
+                # 兼容还没升级到带 tick 的进程: 按旧口径判宕机
+                issues.append(("🔴", f"调度主心跳停摆 {int(age)}min (v3-backend 宕/卡死)"))
         if evt == "pull_sub":
             due = info.get("due_n")
             if due is None or due == -1:

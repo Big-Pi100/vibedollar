@@ -876,6 +876,22 @@ def scheduler_loop():
     print("[v3-scheduler] 启动 (pull 60s / pipeline 30min+自适应 / reserve 8h / daily 24h)")
     # v2.2 (2026-09-09): 池外取货 worker 线程 (sub_pull_request 队列)
     threading.Thread(target=_bulk_pull_worker, daemon=True).start()
+
+    # 2026-09-24 (owner 报 "调度主心跳停摆 19min"): **存活心跳与工作量解耦**。
+    #   原来只有 pull 一条心跳, 而 pull 腿被上游拖慢时 (实测 archive ReadTimeout 风暴能让
+    #   一轮 pull 花 15-25 分钟 —— 见 run_log 的 pull 间隔 15/20/22/25min), 巡检就喊
+    #   "v3-backend 宕/卡死", 其实进程一直好好活着 (systemd NRestarts=0, 主循环在 sleep)。
+    #   现在独立守护线程每 60s 写一条 tick:
+    #     · tick 停 = 进程真宕/卡死 (🔴) · tick 正常但 pull 慢 = **上游慢** (🟡, 别再喊宕机)
+    def _heartbeat_tick():
+        while True:
+            try:
+                run_log.log("tick", True, "alive")
+            except Exception:  # noqa: BLE001 — 心跳写失败绝不能影响主循环
+                pass
+            time.sleep(60)
+
+    threading.Thread(target=_heartbeat_tick, daemon=True, name="heartbeat").start()
     last_pipeline = 0
     last_reserve = 0  # 2026-09-03: 双轨储备名单巡检 8h
     # R34: 持久化断点 (读上次 daily) — 原 time.time() 重启即顺延 24h →

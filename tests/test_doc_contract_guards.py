@@ -1346,6 +1346,28 @@ def t_seo_multi_vantage():
     ck("SEO 一句话" in ins, "1ar.d 采集/养号巡检段给出 SEO 一句话小结")
 
 
+def t_scheduler_liveness_heartbeat():
+    """1as. 调度存活心跳与工作量解耦 (owner: "调度主心跳停摆 19min 问题调查了吗")。
+
+    调查结论: **假红**。v3-backend 一直活着 (systemd NRestarts=0, 主循环正常 sleep), 只是 pull 腿
+    被上游拖慢 —— 实测 archive ReadTimeout 风暴让一轮 pull 花 **15-25 分钟** (run_log 的 pull 间隔
+    15/20/22/25min), 而巡检只看 pull 一条心跳 → 连报 5 次"调度主心跳停摆 15/37/25/15/19min"。
+    修法: 独立守护线程每 60s 写 tick (与"这一轮在干什么"无关), 判级分两级。
+    """
+    print("== 1as. 调度存活心跳 (tick) 与两级判级 ==")
+    sc = src("vibedollar_v2/v3_scheduler.py")
+    ck("def _heartbeat_tick(" in sc and 'run_log.log("tick", True, "alive")' in sc
+       and 'name="heartbeat"' in sc,
+       "1as.a v3-backend 起独立守护线程每 60s 写 tick (存活与工作量解耦)")
+    oc = src("scripts/ops/ops_check.py")
+    ck('"tick": 300' in oc and '"tick", "pull", "pull_sub"' in oc,
+       "1as.b ops_check 采集 tick 心跳 (预期间隔 60s / 容忍 5min)")
+    ins = src("scripts/ops/inspect.py")
+    ck("_tick_fresh" in ins and "调度存活心跳停摆" in ins and "取货腿慢" in ins,
+       "1as.c 两级判级: tick 停 >5min → 🔴 宕机; tick 正常而 pull >15min → 🟡 上游慢")
+
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1393,6 +1415,7 @@ def main():
     t_cleanup_and_pay_probe()
     t_seo_probe_honesty()
     t_seo_multi_vantage()
+    t_scheduler_liveness_heartbeat()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

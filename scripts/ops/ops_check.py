@@ -606,12 +606,14 @@ try:
     # pull 停摆 🔴; pull_sub 仅在"有到期 sub 且无明细"时判停滞。
     # 2026-09-09 (C-2): 词搜腿退役 — 心跳预期移除 words (事件不再产生,
     # 保留则恒 🔴"无记录"误报)。
-    _EXPECT = {"pull": 600, "pull_sub": 900, "pipeline": 2700,
+    # 2026-09-24: 新增 tick —— v3-backend 的**独立守护线程**每 60s 写, 与"这一轮在干什么"
+    #   无关 (见 v3_scheduler._heartbeat_tick)。预期间隔 60s, 容忍 5 分钟。
+    _EXPECT = {"tick": 300, "pull": 600, "pull_sub": 900, "pipeline": 2700,
               "guard": 2700, "daily": 93600}  # 预期间隔秒
     # (pull_sub 批量自适应周期可达 ~15min; 其余 1.5× 常规周期)
     _now_epoch = time.time()
     _now_str = time.strftime("%Y-%m-%d %H:%M:%S")
-    for e in ("pull", "pull_sub", "pipeline", "guard", "daily"):
+    for e in ("tick", "pull", "pull_sub", "pipeline", "guard", "daily"):
         r = c.execute(
             "SELECT ts, ok, substr(detail,1,80) FROM run_log WHERE event=? ORDER BY id DESC LIMIT 1",
             (e,)).fetchone()

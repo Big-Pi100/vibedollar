@@ -20,7 +20,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/v3_scheduler.py",
    "repo": "vibedollar_v2/v3_scheduler.py",
-   "md5": "d33b713f89213bc6c74f0850e35d9c78",
+   "md5": "f2cbc93202b480bc376446fec68dd962",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -84,7 +84,7 @@
   {
    "live": "/opt/vibedollar/ops/ops_check.py",
    "repo": "scripts/ops/ops_check.py",
-   "md5": "acf4b78005fd508e9539d71c287c0806",
+   "md5": "bd28937f21a5e20f6a69d0621557140c",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
