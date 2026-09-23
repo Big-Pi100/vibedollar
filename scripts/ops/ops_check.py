@@ -2139,7 +2139,10 @@ except Exception as e:  # noqa: BLE001
 #   让 `python scripts/xxx.py` 直接崩)。
 _OPS_ALLOW = {"/opt/vibedollar/ops": {"ops_check.py", "mkt_check.py", "pg_backup.sh",
                                            # 2026-09-17: ops_check 的判定模块 (纯函数, 同目录)
-                                           "store_alerts.py"},
+                                           "store_alerts.py",
+                                           # 2026-09-23 (owner "做成巡检"): 采集/养号巡检项 ——
+                                           # 被运维机 inspect.py 用 SSH 调用, 属"业务机该有的"。
+                                           "monitor_check.py"},
               # export_runlog.py 看着像"运维脚本"，其实是**业务机该有的**：
               # 运维机 backup.sh 用 `ssh $BIZ "/opt/vibedollar/venv/bin/python
               # /opt/vibedollar/scripts/ops/export_runlog.py …"` 在**业务机本地**执行
