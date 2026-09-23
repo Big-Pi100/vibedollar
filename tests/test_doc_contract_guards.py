@@ -1155,10 +1155,41 @@ def t_deploy_waits_for_port():
        "1aj.a 从 unit 的 ExecStart 取 --port")
     ck("LISTEN_OK" in dp and "LISTEN_TIMEOUT" in dp and "ss -ltn" in dp,
        "1aj.b ss -ltn 轮询端口, 超时算部署失败")
-    ck('if "LISTEN_TIMEOUT" in out' in dp and "return 1" in dp,
-       "1aj.c 超时 -> return 1 (不许让「部署完成」盖住一次线上中断)")
+    ck('if "LISTEN_OK" in (out or "")' in dp and "return 1" in dp,
+       "1aj.c 看不到 LISTEN_OK 就算失败 -> return 1 (不许让「部署完成」盖住一次线上中断)")
     doc = src("docs/core/08-incidents-conventions.md")
     ck("is-active" in doc and "端口在听" in doc, "1aj.d 事故与纪律写进 docs/core/08 (§3.27)")
+
+
+def t_style_corpus():
+    """1ak. 「集中学几个最好的 + 案例富集」(owner 2026-09-23)。
+
+    owner 原话: "方法不是给每个人找一个代表案例, 而是要**集中学习几个特别好的, 案例富集, 进行
+    模仿学习**"; 随后澄清 "我说的集中几个特别好的还是**用户** —— 即我们自己算出来的头部评论者"。
+    所以: ① 选**人** (几个) ② 每人**多条**案例 ③ 进任务书当 few-shot。
+    """
+    print("== 1ak. 头部写手的范例富集 (集中几个人 + 每人多条) ==")
+    a = src("vibedollar_v2/pipeline/outreach_advice.py")
+    ck("def style_corpus(" in a and "STYLE_PICK_N" in a and "STYLE_EXAMPLES_PER_AUTHOR" in a,
+       "1ak.a style_corpus: 选几个头部写手 + 每人多条案例")
+    ck("ORDER BY av DESC, s DESC" in a and "HAVING COUNT(*) >= ? AND AVG(COALESCE(score,0)) >= ?" in a,
+       "1ak.b 选人看**均赞**(不是总赞, 防刷量) + 条数/均赞双门槛")
+    ck("_substantive(body)" in a and "按\"人\"轮转" in a,
+       "1ak.c 只收够长够多词的案例, 且按人轮转 (不让第一个人的案例塞满)")
+    ck("len(picks_out) < 2 and mn > 3" in a and "_pick(3," in a,
+       "1ak.d 冷社区自适应 (门槛 6 选不出人时降到 3 —— 宁可少几个人, 也不要没有范例)")
+    ck("def _style_patterns(" in a and "with_number_pct" in a and "top_openers" in a,
+       "1ak.e 确定性风格统计 (长度/句数/含数字/第一人称/结尾问句/高频开头词)")
+    ck("def style_brief(" in a and "style_brief(out, style)" in a and "style=_style" in a,
+       "1ak.f style_brief 进 draft_prompt (触达任务书)")
+    ck("style_corpus(sub, picks=3, total=10)" in src("vibedollar_v2/pipeline/warmup.py"),
+       "1ak.g 养号任务书也带范例富集")
+    ck('d["style_corpus"] = _oa.style_corpus(' in src("vibedollar_v2/mcp_server.py"),
+       "1ak.h vibe_top_commenters 回执带 style_corpus (学的视图)")
+    zh = src("publish/vibedollar-skill/SKILL.zh-CN.md")
+    en = src("publish/vibedollar-skill/SKILL.md")
+    ck("案例富集" in zh and "style" in zh.lower() and "imitation" in en.lower(),
+       "1ak.i skill 两份说明「集中几个人 + 案例富集」的方法")
 
 
 def main():
@@ -1201,6 +1232,7 @@ def main():
     t_warmup_post_link_flow()
     t_top_commenters()
     t_deploy_waits_for_port()
+    t_style_corpus()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

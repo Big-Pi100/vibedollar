@@ -320,6 +320,14 @@ def prompt_for(sub: str, post: dict | None = None) -> str:
                 for r in refs]
         out += ["→ 看它们「为什么」有人赞: 通常是具体经历、具体数字、或者一句有用的信息; "
                 "照这个**说话方式**写你自己的话。"]
+    # 2026-09-23 (owner: "集中学习几个特别好的, 案例富集, 进行模仿学习"): 养号稿也要**集中学**该
+    #   社区写得最好的那几个人 —— 不是每人一条代表作, 而是几个人 + 每人多条真实评论。
+    try:
+        from vibedollar_v2.pipeline import outreach_advice as _oa2
+        _sc = _oa2.style_corpus(sub, picks=3, total=10)
+        _oa2.style_brief(out, _sc, cap=10)
+    except Exception:  # noqa: BLE001
+        pass
     out += ["", "## 输出", "- 只回**一条**评论正文 (1-3 句), 不要解释、不要 markdown 标题。"]
     return chr(10).join(out)
 

@@ -6018,6 +6018,11 @@ def vibe_top_commenters(
     (会带上"88 条 × 1.3 赞"的高频贡献者); `avg` = **均赞** → "谁的**单条**最被认可" (学语气用它,
     配 `min_n>=5` 更稳); `min_avg` 可再压一道 (例如 `min_avg=2`)。
 
+    **学法（owner 定调）**: 不是"给每个人找一条代表作"，而是 **`style_corpus`** 这一块 —— 只挑
+    **几个**写得最好的 (默认 4 位, 按均赞), 把他们的**多条**真实评论集中起来 (默认每人 8 条、共 24 条),
+    再给一份确定性**风格统计** (平均句数/字数、含数字比例、第一人称比例、结尾问句比例、高频开头词)。
+    这份富集语料**已经进任务书** (`draft_prompt` / 养号任务书) 当模仿学习的范例。
+
     用途: ①当**写作参考**(语气/结构, 见 skill 的"学语气、不抄内容"); ②看**哪条帖值得回**(这些人出现在
     哪条帖下 = 那条帖有流量)。
 
@@ -6031,6 +6036,13 @@ def vibe_top_commenters(
                            sort=str(sort or "total"), min_avg=float(min_avg or 0))
     if d.get("error"):
         return _err(d["error"], "pass the subreddit name without r/")
+    # 2026-09-23 (owner: "方法不是给每个人找一个代表案例, 而是要**集中学习几个特别好的, 案例富集,
+    #   进行模仿学习**"): 排名视图之上再给一份**学**的视图 —— 只挑几个最好的写手, 把他们的
+    #   **多条**评论集中起来 (这才是喂给写稿 LLM 的东西; 同一个块也已进任务书)。
+    try:
+        d["style_corpus"] = _oa.style_corpus(norm_sub(sub))
+    except Exception as e:  # noqa: BLE001
+        d["style_corpus"] = {"error": str(e)[:120]}
     return {"ok": True, "data": d}
 
 

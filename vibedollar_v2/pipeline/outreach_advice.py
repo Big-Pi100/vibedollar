@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import collections
 import re
 
 from vibedollar_v2.pipeline.db import db_conn
@@ -557,9 +558,173 @@ def _refs_brief(out: list[str], refs: list[dict]) -> None:
     out.append("→ 你要写的这条: 用你自己的话, 挑上面哪种形态更合适就用哪种; **不要**出现上面任何一条的原文句子。")
 
 
+
+
+# ── 社区头部写手的「范例富集」(owner 2026-09-23) ─────────────────────────────────────
+# owner: "方法不是给每个人找一个代表案例, 而是要**集中学习几个特别好的, 案例富集, 进行模仿学习**"
+#        (随后澄清: "我说的集中几个特别好的还是用户 —— 即我们自己算出来的头部评论者")。
+# 所以这里分三步, 全部确定性 (零模型):
+#   ① 选**人**: 该 sub 内条数 >= min_n 且均赞 >= min_avg 的作者, 按均赞排, 取前 picks 个 —— **集中**;
+#   ② 富集**案例**: 每人取该 sub 里够长够多词的前 N 条高赞评论 —— **不是每人一条代表作**;
+#   ③ 提**风格统计**: 长度/句数/含数字/第一人称/结尾问句/高频开头词 —— 让"模仿"有可核对的抓手。
+STYLE_PICK_N = 4               # 集中学几个人 (owner: "几个特别好的")
+STYLE_PICK_MIN_N = 6           # 候选人至少 6 条评论 (一条爆款不算"写得好")
+STYLE_PICK_MIN_AVG = 2.5       # 均赞下限
+STYLE_EXAMPLES_PER_AUTHOR = 8  # 每人几条案例 (富集)
+STYLE_EXAMPLES_TOTAL = 24      # 总共几条 (工具口径)
+STYLE_PROMPT_EXAMPLES = 14     # 写进任务书的条数 (token 预算)
+STYLE_BODY_CAP = 220
+
+
+def _style_patterns(examples: list) -> dict:
+    """确定性风格统计 (零模型) —— 让"模仿"有可核对的抓手。"""
+    bodies = [str(e.get("body") or "").strip() for e in (examples or []) if str(e.get("body") or "").strip()]
+    n = len(bodies)
+    if not n:
+        return {}
+    openers: collections.Counter = collections.Counter()
+    for t in bodies:
+        w = re.findall(r"[A-Za-z']+", t.lower())
+        if w:
+            openers[w[0]] += 1
+    return {
+        "n": n,
+        "avg_chars": int(sum(len(t) for t in bodies) / n),
+        "avg_sentences": round(sum(len([x for x in re.split(r"[.!?]+", t) if x.strip()])
+                                   for t in bodies) / n, 1),
+        "with_number_pct": round(100 * sum(1 for t in bodies if re.search(r"\d", t)) / n),
+        "first_person_pct": round(100 * sum(1 for t in bodies if re.match(r"^\s*(i|we)\b", t, re.I)) / n),
+        "endswith_question_pct": round(100 * sum(1 for t in bodies if t.endswith("?")) / n),
+        "top_openers": [w for w, _ in openers.most_common(5)],
+    }
+
+
+def style_corpus(sub: str, picks: int = STYLE_PICK_N, min_n: int = STYLE_PICK_MIN_N,
+                 min_avg: float = STYLE_PICK_MIN_AVG, per_author: int = STYLE_EXAMPLES_PER_AUTHOR,
+                 total: int = STYLE_EXAMPLES_TOTAL) -> dict:
+    """**社区头部写手的范例富集** —— 集中几个人 + 每人多条案例, 当模仿学习的语料。
+
+    与 `top_commenters` 的分工: 那个是"谁最有影响力"的**排名视图**(每人一条代表作); 这个是
+    "**怎么学**"的视图 —— 只挑几个最好的, 把他们的**多条**评论集中起来喂给写稿的 LLM。
+    """
+    s = norm_sub(sub or "")
+    if not s:
+        return {"error": "sub 不能为空"}
+    pk = min(max(1, int(picks or STYLE_PICK_N)), 10)
+    mn = max(1, int(min_n or STYLE_PICK_MIN_N))
+    from vibedollar_v2.pipeline.metrics import _conn
+    c = _conn()
+    picks_out: list[dict] = []
+    examples: list[dict] = []
+    def _pick(_mn: int, _min_avg: float) -> list:
+        rows = c.execute(
+            "SELECT author, COUNT(*) AS n, SUM(COALESCE(score,0)) AS s, "
+            "  ROUND(AVG(COALESCE(score,0)), 1) AS av, MAX(COALESCE(score,0)) AS mx "
+            "FROM comment_store WHERE lower(sub)=lower(?) AND author <> '' AND author <> '[deleted]' "
+            "GROUP BY author HAVING COUNT(*) >= ? AND AVG(COALESCE(score,0)) >= ? "
+            "ORDER BY av DESC, s DESC LIMIT ?",
+            (s, int(_mn), float(_min_avg or 0), pk * 4)).fetchall()
+        got: list = []
+        for r in rows:
+            d = dict(r)
+            au = str(d.get("author") or "")
+            if _BOT_AUTHOR_RE.search(au):
+                continue
+            got.append({"author": au, "n": int(d.get("n") or 0),
+                        "score_sum": int(d.get("s") or 0),
+                        "score_avg": float(d.get("av") or 0),
+                        "score_max": int(d.get("mx") or 0)})
+            if len(got) >= pk:
+                break
+        return got
+
+    try:
+        # 小社区自适应 (2026-09-23 实测 r/buildinpublic 只选出 1 个人): 条数门槛 6 在冷社区会让
+        #   "范例集"几乎为空 —— 退到 3 条 (均赞门槛不动), 宁可少几个人, 也不要没有范例。
+        picks_out = _pick(mn, float(min_avg or 0))
+        if len(picks_out) < 2 and mn > 3:
+            picks_out = _pick(3, float(min_avg or 0))
+            if picks_out:
+                mn = 3
+        names = [a["author"] for a in picks_out]
+        if names:
+            ph = ",".join("?" * len(names))
+            per: dict = {}
+            for r in c.execute(
+                    "SELECT author, comment_id, post_id, score, body FROM comment_store "
+                    "WHERE lower(sub)=lower(?) AND author IN (" + ph + ") "
+                    "ORDER BY score DESC LIMIT " + str(max(50, pk * per_author * 4)),
+                    tuple([s] + names)).fetchall():
+                d = dict(r)
+                au = str(d.get("author") or "")
+                body = str(d.get("body") or "")
+                if not _substantive(body):        # 只要"说得像样"的案例 (够长够多词)
+                    continue
+                if len(per.get(au, [])) >= max(1, int(per_author or STYLE_EXAMPLES_PER_AUTHOR)):
+                    continue
+                per.setdefault(au, []).append({
+                    "author": au, "score": int(d.get("score") or 0),
+                    "comment_id": d.get("comment_id"), "post_id": d.get("post_id"),
+                    "body": body[:STYLE_BODY_CAP]})
+            for a in names:                            # 按"人"轮转, 避免第一个人的案例塞满
+                for ex in per.get(a, []):
+                    if len(examples) >= max(1, int(total or STYLE_EXAMPLES_TOTAL)):
+                        break
+                    examples.append(ex)
+    except Exception as e:  # noqa: BLE001
+        return {"error": "范例富集失败: %s" % str(e)[:120], "sub": s}
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return {"sub": s, "picks": picks_out, "examples": examples,
+            "patterns": _style_patterns(examples),
+            "method": ("选人 = 条数 >= %d (冷社区自适应降到 3) 且均赞 >= %s 的前 %d 位 (机器人/版主剔除); "
+                       "案例 = 每人该 sub 内够长够多词的高赞评论 <= %d 条, 轮转收集 <= %d 条。"
+                       % (mn, min_avg, pk, per_author, total)),
+            "note": ("这是**模仿学习的语料**: 集中几个写得最好的人 + 他们的多条案例。"
+                     "只学**语气与结构**, 不许抄句子/抄内容。")}
+
+
+def style_brief(out: list[str], corpus: dict | None, cap: int = STYLE_PROMPT_EXAMPLES) -> None:
+    """把"头部写手的范例富集"写进任务书 (与 `_refs_brief` 并列: 那个讲**内容**, 这个讲**声音**)。"""
+    if not corpus or corpus.get("error"):
+        return
+    ex = list(corpus.get("examples") or [])[:max(1, int(cap or STYLE_PROMPT_EXAMPLES))]
+    pk = corpus.get("picks") or []
+    if not ex or not pk:
+        return
+    out.append("")
+    out.append("【这个社区里**写得最好的人**是怎么说话的 —— 学结构与语气, 绝对不要抄句子】")
+    out.append("选出来的是 r/%s 上被赞最多的 %d 位作者 (各 >= 6 条评论), 下面是他们的**真实评论** (%d 条):"
+               % (corpus.get("sub"), len(pk), len(ex)))
+    by_author: dict = {}
+    for e in ex:
+        by_author.setdefault(str(e.get("author")), []).append(e)
+    for a in pk:
+        au = str(a.get("author"))
+        rows = by_author.get(au)
+        if not rows:
+            continue
+        out.append("- u/%s (均赞 %s · 共 %s 条):" % (au, a.get("score_avg"), a.get("n")))
+        for e in rows:
+            out.append("    [%s赞] %s" % (e.get("score"), str(e.get("body") or "")[:STYLE_BODY_CAP]))
+    p = corpus.get("patterns") or {}
+    if p:
+        out.append("风格统计 (确定性, 供你对照): 平均 %s 句 / %s 字; 含具体数字的占 %s%%; "
+                   "以 I/we 开头的占 %s%%; 以问句结尾的占 %s%%; 高频开头词: %s"
+                   % (p.get("avg_sentences"), p.get("avg_chars"), p.get("with_number_pct"),
+                      p.get("first_person_pct"), p.get("endswith_question_pct"),
+                      "、".join(p.get("top_openers") or [])))
+    out.append("→ 模仿他们的**说话方式** (具体、有信息量、像这个社区的老用户), 但内容必须是**你自己的**; "
+               "上面任何一句都不要原样出现。")
+
+
 def draft_prompt(lead: dict, l1: dict | None, verdict: str,
                  reasons: list | None = None, rules: dict | None = None,
-                 publish: dict | None = None, refs: list | None = None) -> str:
+                 publish: dict | None = None, refs: list | None = None,
+                 style: dict | None = None) -> str:
     """给 agent 的写作任务书 (纯文本)。含: 线索上下文 + 该社区规则要点 + 8 条硬约束 + 12 句范例。
 
     `rules` (来自 `rules_view`): 决策 #4 —— 只放**命中项 + 原文片段(≤300 字)+ 规则页链接**,
@@ -606,6 +771,10 @@ def draft_prompt(lead: dict, l1: dict | None, verdict: str,
     # 2026-09-23 (owner): 高互动参考放在"硬约束"之后、"范例"之前 —— 先看真人怎么说话,
     #   再看我们自己的合规范例。
     _refs_brief(out, list(refs or []))
+    # 2026-09-23 (owner: "集中学习几个特别好的, 案例富集, 进行模仿学习"): 除了"同类高互动回复",
+    #   再给一段**该社区头部写手的范例富集** —— 前者讲"这条线索该说什么", 后者讲"这个社区的人
+    #   怎么说话" (集中几个写得最好的人 + 每人多条真实评论)。
+    style_brief(out, style)
     out.append("【范例 —— 全部通过自检; **不要照抄**, 按上面这条线索改写】")
     for _f, _label in (("post", "帖下评论"), ("comment", "评论下回复评论")):
         out.append("# %s" % _label)
@@ -1450,6 +1619,12 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
     # 2026-09-23 (owner): 高互动参考 —— **一次算完**, 同时喂任务书与回执。
     #   数据源 = ① 本帖自己的高赞回复 ② 该订阅**已交付线索池**里的高赞回复 (适用全部线索)。
     refs = top_replies(lead, api_key=api_key)
+    # 同一"证据面"里再算一次头部写手的范例富集 (零外部请求; 失败不影响建议生成)
+    _style: dict = {}
+    try:
+        _style = style_corpus(lead.get("subreddit") or "")
+    except Exception as e:  # noqa: BLE001
+        _style = {"error": str(e)[:120]}
     return {
         "ok": True,
         # P4: 两个 id 同时回传, 语义显式 —— 本工具**按 delivered_id 定位**
@@ -1492,8 +1667,14 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
         # 线索上下文 + 8 条硬约束 + 12 句通过自检的范例 (few-shot) + 「该不该发」段。
         # 2026-09-23 (owner): 同类/同帖的**高互动回复**作为参考 (学语气与结构, 不抄内容)
         "top_replies": refs,
+        # 2026-09-23 (owner): **头部写手的范例富集** (集中几个人 + 每人多条) —— 与 top_replies
+        #   并列: top_replies 是"内容像什么", style_corpus 是"声音像什么"。
+        "style_corpus": {"sub": _style.get("sub"), "picks": _style.get("picks") or [],
+                         "examples_n": len(_style.get("examples") or []),
+                         "patterns": _style.get("patterns") or {},
+                         "note": _style.get("note") or _style.get("error") or ""},
         "draft_prompt": draft_prompt(lead, l1, v["verdict"], v["reasons"], rules,
-                                     publish=publish, refs=refs),
+                                     publish=publish, refs=refs, style=_style),
         # 传了 draft → 按同一套规则复核 + 落库; 这里回执给调用方
         "draft_check": own_check,
         # G8a (2026-09-19): 原字段名叫 draft_saved, 但语义是"**本次调用写入了吗**";
