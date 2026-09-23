@@ -734,6 +734,7 @@
    "scripts/ops/health_probe.py",
    "scripts/ops/inspect.py",
    "scripts/ops/inspect_schema.py",
+   "scripts/ops/monitor_check.py",
    "scripts/ops/rotate.sh",
    "scripts/ops/send_health_report.py",
    "scripts/ops_server.py",
