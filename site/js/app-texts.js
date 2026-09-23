@@ -252,6 +252,7 @@ window.VibeLangTexts = {
     en: "High-engagement replies for reference ({n}) — learn the tone, don't copy" },
   'out.refSame': { zh: "同帖", en: "same thread" },
   'out.refSimilar': { zh: "相关帖池", en: "your delivered threads" },
+  'out.refPoolSame': { zh: "相关帖池·同社区", en: "delivered pool · same sub" },
   'out.refRel': { zh: "{s} 赞（该帖最高 {m}）", en: "{s} upvotes (thread max {m})" },
   'out.refAsk': { zh: "{n} 人追问", en: "{n} asked for it" },
   'out.refAskEx': { zh: "追问: {s}", en: "reply: {s}" },

@@ -3384,7 +3384,8 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   function outRefsHtml(refs) {
     if (!refs || !refs.length) return '';
     var rows = refs.slice(0, 4).map(function (r) {
-      var where = r.source === 'same_thread' ? T('out.refSame') : T('out.refSimilar');
+      var where = r.source === 'same_thread' ? T('out.refSame')
+        : (r.same_sub ? T('out.refPoolSame') : T('out.refSimilar'));
       var rel = (r.thread_max && r.thread_max > r.score)
         ? T('out.refRel', { s: r.score, m: r.thread_max }) : (r.score + '赞');
       var ask = Number(r.ask_n || 0) > 0

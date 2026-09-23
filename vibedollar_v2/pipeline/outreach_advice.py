@@ -483,14 +483,19 @@ def top_replies(lead: dict, limit: int = TOP_REPLY_LIMIT,
                                    (int(lead.get("delivered_id")),)).fetchone()
                     sid = int(dict(rr).get("s") or 0) if rr else 0
                 if sid:
+                    # 2026-09-23 (实测: 一个订阅横跨多个 sub, 池子里可能是**别的社区**的语气 ——
+                    #   参考到 r/pets 的"我家合同不允许别人进屋"显然不对题): 池内**优先同社区**,
+                    #   不够时再退到订阅其它社区 (排序里 same_sub 在前, 取满即止)。
                     rows = c.execute(
-                        "SELECT cs.comment_id, cs.score, cs.body, cs.post_id "
+                        "SELECT cs.comment_id, cs.score, cs.body, cs.post_id, "
+                        "       COALESCE(cs.sub, '') AS ref_sub, "
+                        "       (lower(COALESCE(cs.sub, '')) = lower(?)) AS same_sub "
                         "FROM comment_store cs JOIN delivered_log d ON d.post_id = cs.post_id "
                         "WHERE d.api_key=? AND d.sub_id=? AND COALESCE(cs.score,0) >= ? "
                         "  AND cs.post_id <> ? "
-                        "ORDER BY cs.score DESC LIMIT ?",
-                        (api_key, int(sid), max(2, int(min_score)), pid or "",
-                         max(20, int(limit) * 6))).fetchall()
+                        "ORDER BY same_sub DESC, cs.score DESC LIMIT ?",
+                        (sub or "", api_key, int(sid), max(2, int(min_score)), pid or "",
+                         max(40, int(limit) * 8))).fetchall()
                     for r in rows:
                         d = dict(r)
                         _b = str(d.get("body") or "")
@@ -498,6 +503,8 @@ def top_replies(lead: dict, limit: int = TOP_REPLY_LIMIT,
                             continue
                         out.append({"source": "lead_pool", "comment_id": d.get("comment_id"),
                                     "score": int(d.get("score") or 0), "post_id": d.get("post_id"),
+                                    "ref_sub": str(d.get("ref_sub") or ""),
+                                    "same_sub": bool(d.get("same_sub")),
                                     "body": _b[:TOP_REPLY_BODY_CAP]})
                         if len(out) >= int(limit):
                             break

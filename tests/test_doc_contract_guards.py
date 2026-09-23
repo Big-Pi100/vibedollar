@@ -917,8 +917,8 @@ def t_high_engagement_refs():
     ck("lead finder + cold DM" in a, "1ad.f 任务书写明两种高互动形态 (含\"一句能力陈述\")")
     w = src("vibedollar_v2/pipeline/warmup.py")
     ck("top_replies" in w and "高互动回复参考" in w, "1ad.g 养号任务书也带参考")
-    ck("ORDER BY cs.score DESC" in a and "def _substantive(" in a,
-       "1ad.h 池内按赞数取 + **够长够多词**过滤 (滤掉 \"nice try nerd\" 这种高赞吐槽)")
+    ck("ORDER BY same_sub DESC, cs.score DESC" in a and "def _substantive(" in a,
+       "1ad.h 池内同社区优先 + 按赞数取 + **够长够多词**过滤 (滤掉高赞吐槽)")
     ck("TOP_REPLY_PER_THREAD" in a, "1ad.i 同帖那条线用**相对**排名 (每帖自己的 top N)")
     js2 = src("site/js/app.js")
     ck("function outRefsHtml(" in js2 and "out.top_replies" in js2 or "adv.top_replies" in js2,
@@ -932,13 +932,17 @@ def t_high_engagement_refs():
     ck("out.refAsk" in js2 and "'out.refAsk'" in src("site/js/app-texts.js"),
        "1ad.n 界面上标「N 人追问」")
     rp = src("vibedollar_v2/pipeline/reply_pool.py")
-    ck("def targets(" in rp and "MAX(cs.fetched_at) < now()" in rp,
-       "1ad.o 复采判据 = 评论快照过期 (默认 3 天)")
+    ck("def targets(" in rp and "MAX(cs.fetched_at)::timestamptz < now()" in rp,
+       "1ad.o 复采判据 = 评论快照过期 (默认 3 天; fetched_at 是 TEXT 必须显式转型)")
     ck("def refresh(" in rp and "def fetch_and_store(" in rp,
        "1ad.p 补采/复采同一套逻辑 (幂等可续跑)")
     sc2 = src("vibedollar_v2/v3_scheduler.py")
     ck("_rpool.refresh(limit=40)" in sc2 and "pool_new=" in sc2,
        "1ad.q 6h 巡检腿挂上复采 (默认 40 帖/轮)")
+    # 2026-09-23 (实测: 一个订阅横跨多个 sub) —— 池内**优先同社区**, 不够再退订阅其它社区
+    ck("AS same_sub" in a and "ORDER BY same_sub DESC" in a,
+       "1ad.r 相关帖池优先同社区 (否则参考到别的社区的语气)")
+    ck("'out.refPoolSame'" in src("site/js/app-texts.js"), "1ad.s 界面标出「相关帖池·同社区」")
 
 
 def main():
