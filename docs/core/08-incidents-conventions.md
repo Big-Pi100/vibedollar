@@ -962,6 +962,13 @@ flair**（AITA 的 "Partassipant [1]"、NoStupidQuestions 的自定义 flair）�
 `Pristine_Shirt_3244` 4.7) + 24 条案例, 风格统计 平均 2.8 句 / 156 字 / 29% 含数字;
 r/buildinpublic (冷社区) → 自适应后仍有范例, 且**任务书 6832 字里确实带上了 `u/Sketaverse` 的评论**。
 
+**又一处静默失效 (同日实测)**: 兜底名单原本按 `WARMUP_SEED` 顺序取前 4 个 —— 恰好全是
+**0 条评论**的社区 (NoStupidQuestions/ProgrammerHumor/AskReddit/explainlikeimfive) → "试了没人"
+就放弃兜底, 而真正有 1200+ 条评论的 `Eyebleach`/`Catmemes` 排在第 6 位**根本没被看**。
+修: `warmup._corpus_size_order()` 把候选按**我们库里的评论量**重排 (同类目仍然优先), 兜底默认
+看到 8 个; `same_domain_subs()` (订阅域) 同样重排。实测 rarepuppers/AnimalsBeingDerps/
+NoStupidQuestions → 现在都能拿到 4 位达人的 12 条案例 (来自 Catmemes/catsstandingup)。
+
 **落地验证 (owner: "现在这些'达人'参考会被用到触达和养号的草稿创作中了吗")** —— 逐条实测, 两个都接上了,
 但**养号的来源社区往往不是当前那个** (这符合口径, 但必须知道):
   · **触达**: `vibe_outreach_advice(4301)` (r/buildinpublic) → `style_corpus.picks=4`, 24 条案例,

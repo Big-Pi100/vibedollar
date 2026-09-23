@@ -1197,6 +1197,11 @@ def t_style_corpus():
        "1ak.l 养号域的同类 sub = 同类目养号社区 (不与订阅清单混)")
     ck("_wu2.same_kind_subs(_sub) if _wu2.is_warmup_sub(_sub)" in src("vibedollar_v2/mcp_server.py"),
        "1ak.m 工具按**域**取同类 sub (养号→养号清单; 其它→订阅清单)")
+    # 2026-09-23 实测: 兜底名单按 seed 顺序取前 4 个 → 全是 0 评论的社区 → "试了没人"就放弃,
+    #   而真正有 1200+ 条评论的 Eyebleach/Catmemes 排在后面根本没被看。必须按**语料量**重排。
+    ck("def _corpus_size_order(" in src("vibedollar_v2/pipeline/warmup.py")
+       and "_corpus_size_order(out, limit)" in a,
+       "1ak.o 兜底候选按**评论语料量**重排 (语料多的才可能选出达人)")
     import pathlib as _pl
     ck((_pl.Path(__file__).resolve().parents[1] / "scripts" / "backfill_warmup_comments.py").exists(),
        "1ak.n 养号社区补评论语料的脚本存在 (否则那段范例永远是空的)")

@@ -140,7 +140,35 @@ def is_warmup_sub(sub: str) -> bool:
     return any(str(x.get("sub", "")).lower() == s for x in WARMUP_SEED)
 
 
-def same_kind_subs(sub: str, limit: int = 4) -> list:
+def _corpus_size_order(subs: list, limit: int) -> list:
+    """把候选社区按**我们库里的评论量**重排 (多的在前) —— 语料多的才可能选出达人。
+
+    2026-09-23 实测踩到: 养号清单顺序是 seed 顺序, 前 4 个 (NoStupidQuestions/ProgrammerHumor/
+    AskReddit/explainlikeimfive) **全是 0 条评论**的社区 → 兜底"试了 4 个都没人"就放弃了, 而真正
+    有 1200+ 条评论的 Eyebleach 排在第 6 位、根本没被看。按语料量重排后第一次就命中。
+    """
+    if not subs:
+        return []
+    try:
+        from vibedollar_v2.pipeline.metrics import _conn
+        c = _conn()
+        try:
+            ph = ",".join("?" * len(subs))
+            rows = c.execute("SELECT lower(sub) AS s, COUNT(*) AS n FROM comment_store "
+                             "WHERE lower(sub) IN (" + ph + ") GROUP BY lower(sub)",
+                             tuple(str(x).lower() for x in subs)).fetchall()
+            size = {str(dict(r)["s"]): int(dict(r)["n"] or 0) for r in rows}
+        finally:
+            try:
+                c.close()
+            except Exception:  # noqa: BLE001
+                pass
+        return sorted(subs, key=lambda x: -size.get(str(x).lower(), 0))[:max(1, int(limit or 4))]
+    except Exception:  # noqa: BLE001
+        return list(subs)[:max(1, int(limit or 4))]
+
+
+def same_kind_subs(sub: str, limit: int = 8) -> list:
     """养号社区的"同类 sub": **同类目**优先 (问答/猫/狗/梗...), 不够再补其它养号社区。
 
     owner 2026-09-23: "如果一个 sub 没有平均值以上的也不用强行降低标准找, 因为总有同类型 sub 有合适案例"。
@@ -153,7 +181,9 @@ def same_kind_subs(sub: str, limit: int = 4) -> list:
               if x.get("role") == "comment" and str(x.get("sub", "")).lower() != s]
     same = [x["sub"] for x in others if cat and x.get("category") == cat]
     rest = [x["sub"] for x in others if x["sub"] not in same]
-    return (same + rest)[:max(1, int(limit or 4))]
+    # 同类目优先 (它们最"同类型"), 同类目内部与其余社区都按**评论语料量**排 —— 见 _corpus_size_order
+    lim = max(1, int(limit or 8))
+    return _corpus_size_order(same, lim) + _corpus_size_order(rest, max(1, lim - len(same)))
 
 
 def warmup_plan(api_key: str = "", karma=None, age_days=None) -> dict:
