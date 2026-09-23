@@ -931,6 +931,14 @@ def t_high_engagement_refs():
        "1ad.m 每条参考都带 ask_n (有人追问的排前面)")
     ck("out.refAsk" in js2 and "'out.refAsk'" in src("site/js/app-texts.js"),
        "1ad.n 界面上标「N 人追问」")
+    rp = src("vibedollar_v2/pipeline/reply_pool.py")
+    ck("def targets(" in rp and "MAX(cs.fetched_at) < now()" in rp,
+       "1ad.o 复采判据 = 评论快照过期 (默认 3 天)")
+    ck("def refresh(" in rp and "def fetch_and_store(" in rp,
+       "1ad.p 补采/复采同一套逻辑 (幂等可续跑)")
+    sc2 = src("vibedollar_v2/v3_scheduler.py")
+    ck("_rpool.refresh(limit=40)" in sc2 and "pool_new=" in sc2,
+       "1ad.q 6h 巡检腿挂上复采 (默认 40 帖/轮)")
 
 
 def main():

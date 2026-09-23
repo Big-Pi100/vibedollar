@@ -733,10 +733,21 @@ sub 355 一轮结果：**469 帖 → 新入库 1,274 条评论, 空帖 347, 失�
 所以「相关帖池」质量没变（lead 4301 的 top-5 参考一模一样）。另外抽查确认那 347 个"空帖"**在公开
 档案里真的没有评论**（原始 `/comments/search?link_id=` 也是 0），不是脚本问题。
 
-**下一步的三个杠杆（都还没做，等 owner 定）**:
-1. 参考下限从 `score ≥ 3` 放到 `≥ 2` → 候选从 24 条涨到 **111 条**（代价: 参考的"高互动"成色下降）；
-2. **定期复采**同一批帖（赞数是**会涨的**，我们存的是快照）—— 这是唯一能真正把"高互动存量"做大的办法；
-3. 对**其它订阅**的交付帖也跑一遍补采（345/362/366/367/371/397/398，覆盖面差异可能很大）。
+**三个杠杆（owner "可以" → 已做）**:
+1. **下限**: 池内口径本来就是 `score ≥ 2`（常量 `TOP_REPLY_MIN_SCORE`），再叠"够长+够多词"过滤 →
+   总输出仍是按赞数取前 5，所以对厚池子无影响、对薄池子不再空手；
+2. **定期复采（已挂 6h 巡检腿）**: 新模块 `vibedollar_v2/pipeline/reply_pool.py`，`refresh(limit=40)`
+   每轮复采 **评论快照过期（默认 3 天）** 的交付帖（≈160 帖/天），赞数会随现实长大；
+   同一模块也提供 `targets()`（缺评论 or 过期）与 `fetch_and_store()`，CLI `scripts/backfill_delivered_comments.py`
+   只是薄封装。run_log 的 `monitor` 事件新增 `pool_posts` / `pool_new` 字段可核对；
+3. **其它订阅补采**: 345 → 56 帖 / **+220 条评论**（空 11）；362 → 8 帖 / **+247 条**（空 0，最肥）；
+   366/367/371/397/398 见运行日志 `/tmp/backfill_others.log`。
+
+**两次 SQL 踩坑（记下来省下一次）**:
+  · `comment_store.fetched_at` 是 **TEXT**（`'YYYY-MM-DD HH:MM:SS'`）→ 与 `now() - interval` 比较必须
+    `MAX(cs.fetched_at)::timestamptz`，否则 `UndefinedFunction: text < timestamptz`（实测踩到）；
+  · `comment_fetch_log.fetched_at` 也是 TEXT（表先由 `comment_enrich` 建过）→ 写入用
+    `to_char(now(), 'YYYY-MM-DD HH24:MI:SS')`，不要把建表语句改成 TIMESTAMPTZ（表已存在, 改不了也不该改）。
 
 **事故（同日，我自己踩的）**: 我把 `refs = top_replies(...)` 误插进了 `draft_prompt()` 而不是
 `advise()`（两者都有同一段 G3 注释，锚点选错）→ `advise` 返回时引用未定义变量 → 线上工具报

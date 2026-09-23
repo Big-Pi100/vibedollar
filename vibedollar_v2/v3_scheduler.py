@@ -1062,9 +1062,20 @@ def scheduler_loop():
                 print(f"[v3-scheduler] monitor: 发现 {_dr.get('users')} 个用户 "
                       f"(取回 {_fetched} 条评论 → 登记 {_wrote} 条); "
                       f"认领重查 {_cl.get('claims', 0)} 条 → 补登记 {_cl.get('resolved', 0)}")
+                # 2026-09-23 (owner): 参考池的**复采腿** —— 赞数会涨而快照会旧, 每轮复采
+                #   一小批"评论快照过期"的交付帖 (默认 40 帖/轮 ≈ 160/天), 让高互动存量追上现实。
+                _rp = {}
+                try:
+                    from vibedollar_v2.pipeline import reply_pool as _rpool
+                    _rp = _rpool.refresh(limit=40)
+                    print(f"[v3-scheduler] monitor: 参考池复采 {_rp.get('posts')} 帖 → "
+                          f"新入库 {_rp.get('new')} 条")
+                except Exception as _rpe:  # noqa: BLE001 — 复采失败不影响监控
+                    print(f"[v3-scheduler] monitor: 参考池复采跳过 ({str(_rpe)[:60]})")
                 run_log.log("monitor", True,
                             f"users={_dr.get('users')} fetched={_fetched} wrote={_wrote} "
-                            f"claims={_cl.get('claims', 0)} resolved={_cl.get('resolved', 0)}")
+                            f"claims={_cl.get('claims', 0)} resolved={_cl.get('resolved', 0)} "
+                            f"pool_posts={_rp.get('posts', 0)} pool_new={_rp.get('new', 0)}")
             except Exception as _me:  # noqa: BLE001 — 发现失败不影响主循环
                 run_log.log("monitor", False, "scheduler", str(_me)[:200])
                 print(f"[v3-scheduler] monitor 跳过 ({str(_me)[:60]})")
