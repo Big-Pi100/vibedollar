@@ -3379,6 +3379,22 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     return h + '</div>';
   }
   // 建议块 —— 插在卡片正文之后、动作行之前
+  // 2026-09-23 (owner): 把「同类帖高互动回复」直接摆在卡片上 —— 学真人语气, 不抄内容。
+  //   数据来自服务端 top_replies (本地语料 + 赞数, 只给事实)。
+  function outRefsHtml(refs) {
+    if (!refs || !refs.length) return '';
+    var rows = refs.slice(0, 4).map(function (r) {
+      var where = r.source === 'same_thread' ? T('out.refSame') : T('out.refSimilar');
+      var rel = (r.thread_max && r.thread_max > r.score)
+        ? T('out.refRel', { s: r.score, m: r.thread_max }) : (r.score + '赞');
+      return '<li class="mi">' + esc(where) + ' · ' + esc(rel) + ' —— ' +
+        esc(String(r.body || '').slice(0, 180)) + '</li>';
+    }).join('');
+    return '<details class="out-refs u-margin-top-5px"><summary>' +
+      esc(T('out.refs', { n: refs.length })) + '</summary><ul>' + rows +
+      '<div class="mi">' + esc(T('out.refsNote')) + '</div></ul></details>';
+  }
+
   function outAdviceHtml(l) {
     var adv = OUT_ADV[l.id];
     if (!adv) {
@@ -3400,6 +3416,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     (adv.unknowns || []).forEach(function (w) { chips.push(outChip('? ' + outShort(w), 'unk', outLine(w))); });
     if (chips.length) h += '<div class="out-chips">' + chips.join('') + '</div>';
     h += outRulesHtml(adv.rules);   // 该社区规则一行 (2026-09-15 决策 #5)
+    h += outRefsHtml(adv.top_replies);   // 2026-09-23: 同类帖高互动回复参考 (学真人说话)
     var d = outDraftOf(l);
     if (d) {
       // 2026-09-2x (owner): 「Tailored to this lead (written by your agent…)」这句多余 ——
@@ -3631,7 +3648,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   // ── 养号 pane (2026-09-23 owner: "养号能否做成触达界面") ─────────────────────
   //   与"相关线索"同构: 选社区 → 扫帖 → 拿任务书 → 复制粘贴 → 记账。
   //   但**规矩相反**: 养号评论是"像正常用户说话", 不是推广 —— 任务书写死了禁止项 (§3.23)。
-  var WU_STATE = { sub: "", subs: [], threads: [], plan: null, busy: false, at: 0 };
+  var WU_STATE = { sub: "", subs: [], threads: [], plan: null, busy: false, at: 0, refs: {} };
 
   function renderWarmupPane(force) {
     var pane = $('warmup-pane');
@@ -3689,8 +3706,9 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
         esc(String(d.title || '(untitled)')) + '</a></div>' +
         '<div class="card-acts">' +
         '<button class="act quiet" data-wu-book="' + esc(d.post_id) + '">' + esc(T('wu.taskBook')) + '</button>' +
+        '<button class="act quiet" data-wu-refs="' + esc(d.post_id) + '">' + esc(T('wu.refs')) + '</button>' +
         '<button class="act" data-wu-log="' + esc(d.post_id) + '">' + esc(T('wu.markDone')) + '</button>' +
-        '</div></div></div>';
+        '</div>' + outRefsHtml((WU_STATE.refs || {})[String(d.post_id)]) + '</div></div>';
     }).join('');
     bindWarmup(pane);
   }
@@ -3724,6 +3742,9 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     pane.querySelectorAll('[data-wu-log]').forEach(function (b) {
       b.addEventListener('click', function () { warmupMarkDone(b.getAttribute('data-wu-log')); });
     });
+    pane.querySelectorAll('[data-wu-refs]').forEach(function (b) {
+      b.addEventListener('click', function () { warmupShowRefs(b.getAttribute('data-wu-refs')); });
+    });
   }
 
   function warmupTaskBook(postId) {
@@ -3736,6 +3757,20 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       if (!txt) { toast(T('wu.fail'), 'err'); return; }
       outCopy(txt, true);
       toast(T('wu.bookCopied'));
+    }).catch(function () { toast(T('wu.fail'), 'err'); });
+  }
+
+  // 2026-09-23: 「看参考」= 该帖/同类帖的最高赞回复 (学真人语气; 不抄内容)
+  function warmupShowRefs(postId) {
+    var t = null;
+    (WU_STATE.threads || []).forEach(function (x) { if (String(x.post_id) === String(postId)) t = x; });
+    if (!t) return;
+    call('vibe_warmup_prompt', { sub: WU_STATE.sub, post_id: t.post_id,
+      title: t.title || '', body: t.body || '' }).then(function (r) {
+      var refs = ((r || {}).data || {}).refs || [];
+      WU_STATE.refs[String(postId)] = refs;
+      renderWarmupPane(false);
+      if (!refs.length) toast(T('wu.refsEmpty'));
     }).catch(function () { toast(T('wu.fail'), 'err'); });
   }
 

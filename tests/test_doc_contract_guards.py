@@ -913,6 +913,14 @@ def t_high_engagement_refs():
     ck("lead finder + cold DM" in a, "1ad.f 任务书写明两种高互动形态 (含\"一句能力陈述\")")
     w = src("vibedollar_v2/pipeline/warmup.py")
     ck("top_replies" in w and "高互动回复参考" in w, "1ad.g 养号任务书也带参考")
+    ck("int(limit - len(out))" in a and "cs.score DESC" in a,
+       "1ad.h 同类帖口径 = 同 sub + 标题词 OR + 按评论赞数 (三次实测后的定论, 见 §3.24)")
+    ck("TOP_REPLY_PER_THREAD" in a, "1ad.i 同帖那条线用**相对**排名 (每帖自己的 top N)")
+    js2 = src("site/js/app.js")
+    ck("function outRefsHtml(" in js2 and "out.top_replies" in js2 or "adv.top_replies" in js2,
+       "1ad.j 相关线索卡片渲染参考 (details 折叠块)")
+    ck("data-wu-refs" in js2 and "wu.refs" in src("site/js/app-texts.js"),
+       "1ad.k 养号卡片也有「看参考」")
 
 
 def main():

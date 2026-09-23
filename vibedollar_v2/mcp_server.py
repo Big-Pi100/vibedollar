@@ -6035,9 +6035,16 @@ def vibe_warmup_prompt(
     if not s:
         return _err("sub 不能为空", "pass the subreddit name without r/")
     post = {"post_id": post_id, "title": title, "body": body} if (title or body or post_id) else None
+    # 2026-09-23 (owner): 参考回复也回传 (面板里直接给用户看 —— 学真人怎么说话)
+    try:
+        from vibedollar_v2.pipeline import outreach_advice as _oa2
+        _refs = _oa2.top_replies({"post_id": post_id, "subreddit": s, "title": title})
+    except Exception:  # noqa: BLE001
+        _refs = []
     return {"ok": True, "data": {
         "sub": s,
         "prompt": _wu.prompt_for(s, post),
+        "refs": _refs,
         "scan_hint": _wu.scan_hint(s),
         "next": {"do": "vibe_warmup_log",
                  "why": "写完发出去之后记账 (可选带 comment_id, 我们会去档案里查它还在不在)",

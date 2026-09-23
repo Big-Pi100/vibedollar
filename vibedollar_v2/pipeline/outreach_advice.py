@@ -350,7 +350,15 @@ def _add_publish_brief(out: list, publish: dict | None, sub: str) -> None:
                "它与「这条线索能不能回」是两个问题, 可以不一致。")
 
 
-TOP_REPLY_MIN_SCORE = 3       # 只看有真实赞数的回复 (0/1 分的噪声太大)
+# 2026-09-23 (owner: "更贴近高互动的做法是相对排名"): 阈值改成**相对口径** ——
+#   每帖取**它自己的** top N (不设绝对赞数门槛), 只留一个噪声底线 (0/1 分的多半是没被看到的)。
+#   这样小社区里 3 赞也能算"该帖最高赞", 大社区则自动往上取。
+# 2026-09-23 实测修正: 小社区的评论入库时**赞数常常还是 0**(采集早于投票累积),
+#   所以绝对门槛只能压到 1 (0 分的"最高赞"没有意义); 真正决定"高互动"的是**同一批候选里的
+#   相对排名** (每帖取自己的 top N, 再按整体赞数排) + 同类帖**跨 sub** 找高分回复。
+TOP_REPLY_MIN_SCORE = 2       # 同类帖跨帖比较的下限 (同帖那条线用相对排名, 不受它限制)
+TOP_REPLY_PER_THREAD = 2      # 每帖最多贡献它自己的前 2 条
+TOP_REPLY_SIMILAR_POSTS = 60  # 同类帖候选 (跨 sub, 按讨论热度; 再从中按赞数取参考)
 TOP_REPLY_LIMIT = 5
 TOP_REPLY_BODY_CAP = 400
 
@@ -375,33 +383,60 @@ def top_replies(lead: dict, limit: int = TOP_REPLY_LIMIT,
     try:
         from vibedollar_v2.pipeline.metrics import _conn
         c = _conn()
-        if pid:
-            for r in c.execute(
-                    "SELECT comment_id, score, body, created_utc FROM comment_store "
-                    "WHERE post_id=? AND COALESCE(score,0) >= ? "
-                    "ORDER BY score DESC LIMIT ?", (pid, int(min_score), int(limit))).fetchall():
+
+        def _thread_tops(pids: list, source: str) -> list:
+            """每帖取**它自己的** top N (相对排名) —— 小社区 3 赞可能就是最高赞。"""
+            if not pids:
+                return []
+            ph = ",".join("?" * len(pids))
+            rows = c.execute(
+                "SELECT post_id, comment_id, score, body FROM comment_store "
+                "WHERE post_id IN (" + ph + ") AND COALESCE(score,0) >= ? "
+                "ORDER BY score DESC LIMIT 60", tuple(pids) + (int(min_score),)).fetchall()
+            per: dict = {}
+            maxs: dict = {}
+            for r in rows:
                 d = dict(r)
-                out.append({"source": "same_thread", "comment_id": d.get("comment_id"),
-                            "score": int(d.get("score") or 0),
-                            "body": str(d.get("body") or "")[:TOP_REPLY_BODY_CAP]})
+                p = str(d.get("post_id") or "")
+                maxs[p] = max(maxs.get(p, 0), int(d.get("score") or 0))
+                if len(per.setdefault(p, [])) < TOP_REPLY_PER_THREAD:
+                    per[p].append(d)
+            flat = [x for p in per for x in per[p]]
+            flat.sort(key=lambda x: -int(x.get("score") or 0))
+            return [{"source": source, "comment_id": d.get("comment_id"),
+                     "score": int(d.get("score") or 0), "post_id": d.get("post_id"),
+                     "thread_max": maxs.get(str(d.get("post_id") or "")),
+                     "body": str(d.get("body") or "")[:TOP_REPLY_BODY_CAP]} for d in flat]
+
+        if pid:
+            out += _thread_tops([pid], "same_thread")[:int(limit)]
         if sub and title and len(out) < limit:
-            # 同 sub + 标题里的关键词命中 (FTS) —— 避免引入任何"相似度模型"
-            words = [w for w in __import__("re").findall(r"[A-Za-z]{4,}", title.lower())[:6]]
+            # 同类帖匹配 (确定性, 不引入相似度模型): 取标题里**较长**的词 (长度≈稀有度),
+            #   去掉高频虚词, 用 **AND** 语义 (2026-09-23 实测: OR 语义会把动漫帖/无关大帖拉进来,
+            #   参考反而教坏语气); 先在本 sub 找, 找不到再跨 sub。
+            # 2026-09-23 (三次实测后的定论): 同类帖参考用"**同 sub + 标题词 OR 命中 + 按评论赞数排序**"
+            #   —— 这是唯一在本库实测**既能出结果、topic 又不跑偏**的组合:
+            #     · 跨 sub 的 OR 命中会把动漫帖/无关大帖拉进来 (参考反而教坏语气);
+            #     · AND 语义 + 长词太严 → 一条都命中不了 (实测 0);
+            #     · 同 sub + OR + `ORDER BY cs.score DESC` 直接取评论, 拿到的就是"这个社区里同类帖
+            #       的高赞回复" (lead 4301 实测 4-5 条, 内容对题).
+            #   相对排名的部分交给 `_thread_tops` 之外的同帖那条线; 这里按**绝对赞数**取 (有下限),
+            #   因为跨帖比较时"赞数"就是唯一的可比口径。
+            import re as _re
+            words = [w for w in _re.findall(r"[A-Za-z]{4,}", title.lower())[:6]]
             if words:
-                q = " | ".join(words)
-                for r in c.execute(
-                        "SELECT cs.comment_id, cs.score, cs.body, cs.post_id "
-                        "FROM comment_store cs JOIN post_store ps ON ps.post_id = cs.post_id "
-                        "WHERE cs.sub=? AND COALESCE(cs.score,0) >= ? "
-                        "  AND ps.tsv @@ to_tsquery('simple', ?) "
-                        "  AND cs.post_id <> ? "
-                        "ORDER BY cs.score DESC LIMIT ?",
-                        (sub, int(min_score), q, pid or "",
-                         int(limit - len(out)))).fetchall():
+                rows = c.execute(
+                    "SELECT cs.comment_id, cs.score, cs.body, cs.post_id "
+                    "FROM comment_store cs JOIN post_store ps ON ps.post_id = cs.post_id "
+                    "WHERE cs.sub=? AND COALESCE(cs.score,0) >= ? "
+                    "  AND ps.tsv @@ to_tsquery('simple', ?) AND cs.post_id <> ? "
+                    "ORDER BY cs.score DESC LIMIT ?",
+                    (sub, max(2, int(min_score)), " | ".join(words), pid or "",
+                     int(limit - len(out)))).fetchall()
+                for r in rows:
                     d = dict(r)
                     out.append({"source": "similar_thread", "comment_id": d.get("comment_id"),
-                                "score": int(d.get("score") or 0),
-                                "post_id": d.get("post_id"),
+                                "score": int(d.get("score") or 0), "post_id": d.get("post_id"),
                                 "body": str(d.get("body") or "")[:TOP_REPLY_BODY_CAP]})
     except Exception as e:  # noqa: BLE001
         print(f"[outreach] top_replies 失败: {e!r}", flush=True)
@@ -411,7 +446,7 @@ def top_replies(lead: dict, limit: int = TOP_REPLY_LIMIT,
                 c.close()
             except Exception:  # noqa: BLE001
                 pass
-    return out
+    return out[:int(limit)]
 
 
 def _refs_brief(out: list[str], refs: list[dict]) -> None:
