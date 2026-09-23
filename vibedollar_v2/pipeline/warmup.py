@@ -325,8 +325,15 @@ def prompt_for(sub: str, post: dict | None = None) -> str:
 
 
 def log_activity(api_key: str, sub: str, post_id: str = "", draft: str = "",
-                 comment_id: str = "", username: str = "") -> dict:
-    """记一次养号动作 (独立台账, 与交付/线索无关); 给了 comment_id 就顺便查存活。"""
+                 comment_id: str = "", username: str = "", permalink: str = "") -> dict:
+    """记一次养号动作 (独立台账, 与交付/线索无关) —— **并把它送进监控**。
+
+    2026-09-23 (owner 实测踩到): 他在 app 的「我已发」里粘的是**评论永久链接**, 而那个框当时
+    收的是"评论正文" → 链接被当成 draft 存了下来, `comment_id` 是空的 ⇒ **完全没进监控**,
+    卡片上什么状态都看不到 ("也不知道在哪监控")。现在**链接和 id 都收**: 传 `permalink`
+    (或把链接塞进 `comment_id`) 就解析出 `comment_id` + `post_id`, 立刻查一次存活/赞数;
+    `draft` 没给就从**已存的草稿**补 (用户只粘链接时台账里也该有那条稿)。
+    """
     from vibedollar_v2.pipeline.metrics import _conn
     if not username:
         try:
@@ -334,22 +341,55 @@ def log_activity(api_key: str, sub: str, post_id: str = "", draft: str = "",
             username = str((_oa.account_profile(api_key) or {}).get("reddit_username") or "")
         except Exception:  # noqa: BLE001
             username = ""
-    state = ""
-    if comment_id:
+    # ── 1. 把"用户粘进来的东西"变成 comment_id (链接 / 纯 id 都行) ──────────────────
+    raw = str(comment_id or permalink or "").strip()
+    cid, link_post, link_parsed, link_warn = "", "", False, ""
+    if raw:
         try:
             from vibedollar_v2.pipeline import outreach_monitor as _om
-            rows = _om.fetch_ids([comment_id])
-            row = rows.get(comment_id) or rows.get(str(comment_id).strip())
+            link_post, cid = _om.parse_comment_permalink(raw)
+            link_parsed = bool(cid)
+        except Exception as e:  # noqa: BLE001
+            link_warn = "链接解析失败: %s" % str(e)[:60]
+        if not cid:
+            cid = raw          # 也可能是直接给的 comment_id
+    if link_post:
+        post_id = link_post    # 链接里的帖 id 是权威 (用户可能点错卡片)
+    if raw and not link_parsed and not re.match(r"^[A-Za-z0-9]{5,}$", cid):
+        link_warn = "这串既不像 Reddit 评论链接、也不像 comment_id —— 存下来了, 但**查不了证**"
+        cid = ""
+    # ── 2. draft 没给就从已存草稿补 (界面只让用户粘链接) ─────────────────────────
+    if not str(draft or "").strip() and post_id:
+        try:
+            draft = (drafts_map(api_key, sub, [post_id]) or {}).get(str(post_id), "")
+        except Exception:  # noqa: BLE001
+            pass
+    # ── 3. 有 id 就当场查一次 (存活/赞数/有人回) ───────────────────────────────
+    state, score, replies = "", None, None
+    if cid:
+        try:
+            from vibedollar_v2.pipeline import outreach_monitor as _om
+            rows = _om.fetch_ids([cid])
+            row = rows.get(cid) or rows.get(cid.replace("t1_", ""))
             if row:
                 state = _om.classify_state(row)
-        except Exception:  # noqa: BLE001
-            state = ""
+                score = int(row.get("score") or 0)
+                try:
+                    replies = _om.count_replies(str(post_id or ""), cid)
+                except Exception:  # noqa: BLE001
+                    replies = None
+            else:
+                state = "unknown"
+        except Exception as e:  # noqa: BLE001
+            state, link_warn = "unknown", (link_warn or "档案查询失败: %s" % str(e)[:60])
     c = _conn()
     today = 0
     try:
-        c.execute("INSERT INTO warmup_log (api_key, username, sub, post_id, comment_id, draft, state, declared_at, checked_at) "
-                  "VALUES (?, ?, ?, ?, ?, ?, ?, now(), now())",
-                  (api_key, username, sub, post_id, comment_id, str(draft or "")[:1000], state))
+        c.execute("INSERT INTO warmup_log (api_key, username, sub, post_id, comment_id, draft, state, "
+                  "score, replies_n, checks_n, declared_at, checked_at) "
+                  "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), now())",
+                  (api_key, username, sub, post_id, cid, str(draft or "")[:1000], state,
+                   score, replies, (1 if cid else 0)))
         c.commit()
         r = c.execute("SELECT COUNT(1) AS n FROM warmup_log WHERE api_key=? "
                       "AND declared_at >= date_trunc('day', now())", (api_key,)).fetchone()
@@ -365,9 +405,24 @@ def log_activity(api_key: str, sub: str, post_id: str = "", draft: str = "",
             c.close()
         except Exception:  # noqa: BLE001
             pass
-    return {"ok": True, "logged": True, "sub": sub, "post_id": post_id,
-            "comment_id": comment_id or None, "state": state or None,
+    return {"ok": True, "logged": True, "sub": sub, "post_id": post_id or None,
+            "comment_id": cid or None, "state": state or None, "score": score,
+            "replies_n": replies,
+            # 台账里有没有留下那条稿 (只粘链接时服务端会用已存草稿补 —— 回执要说清补到没有)
+            "draft_saved": bool(str(draft or "").strip()),
+            "draft_len": len(str(draft or "").strip()),
+            "link": {"parsed": link_parsed, "given": bool(raw),
+                     "post_id_from_link": link_post or None, "warn": link_warn or None},
             "today_warmup_n": today,
+            "monitor": ({"enabled": True, "interval_h": WARMUP_RECHECK_MIN_H,
+                         "days": WARMUP_RECHECK_DAYS,
+                         "note": ("已进入监控: 每 %d 小时复查一次存活/赞数/有人回 (最近 %d 天), "
+                                  "名单见 vibe_warmup_logged —— app 养号页的「已发」页就是它。"
+                                  % (WARMUP_RECHECK_MIN_H, WARMUP_RECHECK_DAYS))}
+                        if cid else
+                        {"enabled": False,
+                         "note": ("**没有 comment_id, 查不了证** —— 把那条评论的链接(Reddit「分享→复制链接」)"
+                                  "用 vibe_warmup_log(comment_id=...) 再交一次, 就会进监控。")}),
             "target": "冷号建议 3-5 条/天 (低移除率社区); 养号不受触达节流限制",
             "note": "已记入养号台账 (与线索/交付完全分开)。"}
 
@@ -455,7 +510,7 @@ WARMUP_RECHECK_REPLIES_CAP = 40   # 数"有没有人回"要逐条请求 → 每�
 
 
 def recheck_logged(days: int = WARMUP_RECHECK_DAYS, limit: int = WARMUP_RECHECK_BATCH,
-                   force: bool = False) -> dict:
+                   force: bool = False, api_key: str = "") -> dict:
     """复查已记账的养号评论: 存活状态 + 赞数 + 有没人回 (零 LLM, 批量档案查询)。
 
     只查**带了 comment_id** 的行 (没 id 的记账无法查证 —— 那不是"监控", 是账本)。
@@ -465,13 +520,18 @@ def recheck_logged(days: int = WARMUP_RECHECK_DAYS, limit: int = WARMUP_RECHECK_
     c = _conn()
     rows = []
     try:
-        rows = c.execute(
-            "SELECT id, comment_id, post_id, sub FROM warmup_log "
-            "WHERE comment_id IS NOT NULL AND comment_id <> '' "
-            "AND declared_at >= now() - interval '%d days' "
-            "AND (checked_at IS NULL OR checked_at < now() - interval '%d hours') "
-            "ORDER BY checked_at NULLS FIRST LIMIT ?" % (int(days), 0 if force else WARMUP_RECHECK_MIN_H),
-            (int(limit),)).fetchall()
+        _sql = ("SELECT id, comment_id, post_id, sub FROM warmup_log "
+                "WHERE comment_id IS NOT NULL AND comment_id <> '' "
+                "AND declared_at >= now() - interval '%d days' "
+                "AND (checked_at IS NULL OR checked_at < now() - interval '%d hours') "
+                % (int(days), 0 if force else WARMUP_RECHECK_MIN_H))
+        _args: list = []
+        if api_key:
+            _sql += "AND api_key=? "
+            _args.append(api_key)
+        _sql += "ORDER BY checked_at NULLS FIRST LIMIT ?"
+        _args.append(int(limit))
+        rows = c.execute(_sql, tuple(_args)).fetchall()
     except Exception as e:  # noqa: BLE001
         print(f"[warmup] 复查选行失败: {e!r}", flush=True)
     finally:
@@ -603,6 +663,64 @@ def effect_stats(api_key: str, days: int = 30) -> dict:
     tot["note"] = ("赞数来自公开档案的评论分数 (≈karma 增量); 只统计**带了 comment_id** 的记账 —— "
                    "没 id 的记账查不了证。复查每 6 小时一轮 (与触达同节奏)。")
     return tot
+
+
+def list_logged(api_key: str, sub: str = "", days: int = 30, limit: int = 50) -> dict:
+    """已发的养号评论清单 = **监控页的数据源** (每条: 存活/赞数/有人回 + 帖标题/链接)。
+
+    2026-09-23 (owner: "我点了我已发…帖子还在养号里, 也不知道在哪监控"): 界面需要一个
+    "我发过什么、现在怎么样"的**清单**, 而不是把已发的卡混在待发列表里。零外部请求。
+    """
+    from vibedollar_v2.pipeline.metrics import _conn
+    lim = min(max(1, int(limit or 50)), 200)
+    args: list = [api_key]
+    sql = ("SELECT l.id, l.sub, l.post_id, l.comment_id, l.draft, l.state, l.score, l.replies_n, "
+           "l.checks_n, l.declared_at, l.checked_at, p.title, p.url "
+           "FROM warmup_log l LEFT JOIN post_store p ON p.post_id = l.post_id "
+           "WHERE l.api_key=? AND l.declared_at >= now() - interval '%d days'" % int(days))
+    if sub:
+        sql += " AND lower(l.sub)=lower(?)"
+        args.append(sub)
+    sql += " ORDER BY l.id DESC LIMIT ?"
+    args.append(lim)
+    items = []
+    c = _conn()
+    try:
+        for r in c.execute(sql, tuple(args)).fetchall():
+            d = dict(r)
+            cid = str(d.get("comment_id") or "")
+            post = str(d.get("post_id") or "")
+            items.append({
+                "id": int(d.get("id") or 0), "sub": d.get("sub"), "post_id": post,
+                "title": d.get("title") or "", "url": d.get("url") or "",
+                "comment_id": cid or None, "monitored": bool(cid),
+                "permalink": ("https://www.reddit.com/r/%s/comments/%s/comment/%s/"
+                              % (d.get("sub"), post, cid) if (cid and post) else None),
+                "draft": str(d.get("draft") or "")[:200],
+                "state": d.get("state") or None, "score": d.get("score"),
+                "replies_n": d.get("replies_n"), "checks_n": d.get("checks_n"),
+                "declared_at": str(d.get("declared_at") or "")[:16],
+                "checked_at": str(d.get("checked_at") or "")[:16]})
+    except Exception as e:  # noqa: BLE001
+        print(f"[warmup] 已发清单读取失败: {e!r}", flush=True)
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    st = {"monitored": sum(1 for x in items if x["monitored"]),
+          "unmonitored": sum(1 for x in items if not x["monitored"]),
+          "alive": sum(1 for x in items if x["state"] == "alive"),
+          "removed": sum(1 for x in items if x["state"] == "removed"),
+          "self_deleted": sum(1 for x in items if x["state"] == "self_deleted"),
+          "pending": sum(1 for x in items if x["monitored"] and not x["state"]),
+          "score_sum": sum(int(x["score"] or 0) for x in items)}
+    return {"sub": sub or None, "days": int(days), "returned": len(items), "items": items,
+            "stages": st,
+            "note": ("已发清单 = 监控名单。**没 comment_id 的行查不了证** —— app 里点「我已发」时"
+                     "粘那条评论的链接即可补上; 每 %d 小时复查一轮存活/赞数/有人回。"
+                     % WARMUP_RECHECK_MIN_H)}
+
 
 
 # ── 养号帖"必须新鲜" (2026-09-23 owner 截图: 卡片全是 146 小时前 / ▲1 / 💬0) ─────────────

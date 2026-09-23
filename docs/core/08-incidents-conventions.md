@@ -206,6 +206,7 @@
 | 2026-09-23 | **养号隔离跑（客户视角）: 流程能生效, 同时挖出 4 个真缺口并修掉** —— 隔离包只放 skill+key, 场景写成真实客户(新号 karma=1, "我想直接拿到能发出去的东西"), 任务书**不提工具名**、agent 全程未读仓库。三头证据: `warmup_draft` 0→3 行 / `with_draft` 0→3 / 该 sub 是下拉默认 → 卡片必出「复制草稿」。修掉: ①列表不给正文(凭标题写稿) ②交稿无 draft_check ③纪律「同 sub 别连发」与「3-5 条/天」打架 ④并列移除率无 tie-break + 两套 tier 词表混读 | 已上线, 见 §3.25; 守卫 1ae |
 | 2026-09-23 | **养号界面一屏「147 小时前」的老帖 → 养号帖必须新鲜**（owner 直接贴回界面截图）—— 根因不是排序: **养号社区不在订阅里, 主程序从不刷新**, 界面一直放 09-13 调研快照(老帖没人看, 评论攒不到 karma)。修: 打开社区时按 **TTL 10 分钟**增量拉真·最新帖 + 排序「**有草稿的在前 → 新的在前**」+ 界面显示「快照 M 分钟前」/点刷新强制拉。坑: `get_providers()` 走的绝对包名 `pipeline.providers.*` 那份**没有 `created_utc`**, 而 `upsert_posts` 缺失兜底是 `now()` → **假新鲜**(3 天前的帖变「刚刚」); 必须显式用 v2 树那份并把无时间戳的帖丢弃 | 已上线, 见 §3.25; 守卫 1af |
 | 2026-09-23 | **养号也要监控效果 + 取帖口径从「最新」改成「有人看」**（owner: "养号的帖子发出去会监控效果吗? 和触达那样"/"不能找最新的帖子"）—— 原来只在记账那一刻查一次存活, 之后再也不看(等于账本): 现在 `warmup_log` 加 `score/replies_n/checks_n`, `recheck_logged()` 每 **6 小时**一轮按 comment_id 批量复查存活/赞数(≈karma)/有人回(最近 7 天, 与触达同构, 挂 6h 巡检腿, run_log 可核对), `effect_stats()` 汇总存活率/累计赞数/分社区, 工具与界面都摆出来(表头「已发 N · 存活 X% · +S 赞」+「复查效果」, 卡片徽章「已记录 · 存活 +3」)。取帖默认 `order=best` = 6 小时甜点窗内**先看有没有人聊**再按新(纯 new/hot 保留); 另修 `upsert_posts` 是 INSERT OR IGNORE → 新增 `_touch_fresh()` 刷新已有帖的赞数/评论数(否则热度信号永远是死的) | 已上线, 见 §3.25; 守卫 1ag |
+| 2026-09-23 | **「我已发」粘了链接什么也没发生 = 字段不同名导致的静默失效**（owner: "点了我已发粘了评论链接, 帖子还在养号里, 也不知道在哪监控…又是一团糟"）—— 实测那行 `comment_id=''` 而 `draft='https://…/comment/pbj87ut/'`: 界面框收的是**评论正文**、写死只传 `draft`, 而监控只看 `comment_id`。修: 服务端收 **permalink/链接**(复用触达 `parse_comment_permalink`, 帖 id 以链接为准)、`draft` 可省(用已存草稿补)、新增 `vibe_warmup_logged` 已发清单(=监控名单, 工具 49)、界面加「还能发的/已发(监控中)/全部」三态 + 「我已发」改收链接并明说「已进监控」或「查不了证」 | 已上线, 见 §3.25; 守卫 1ah |
 | 2026-09-23 | **owner 的 Reddit 号被平台封禁（不是我们 bug）+ 换号必须清发现游标** —— 用 owner 给的三条链接逐一查证: 评论在档案里存在但 `author=[deleted]`/`body=[removed]`/`author_fullname=null`，同帖别人作者名全部正常，而 `author=BigPi100` 全档案 **0 评论 0 帖子** → 账号级限制（owner 无痕窗口确认"确实已被封禁"）。换用新号 `Desperate_Suit_7624`：已写入账户档案并把 `outreach_discover_at` 置 NULL（否则旧号游标会整段跳过新号历史）；`vibe_outreach_profile` 现在**只要用户名真的变了就自动清游标** | 已切换 + 已修 (§3.19)，守卫 1y |+「刚确认的掉进已结束」= 计数与阶段判定不同源** —— 注册触达时 `_write_match` 自动写 `outcome=contacted`（09-14 旧决定），而阶段模型里 `已结束` 优先级最高 → 一登记就进已结束；同时服务端 counts 不看 outcome → chip 有数、tab 无卡。修法：counts 与 `relStageOf` 同序同集 + **注册不再写 outcome**（判定归消费方）+ 清掉历史自动 outcome + 徽章措辞改「已被 Reddit 移除」（附 AutoMod/账号受限解释）。另外查到 owner 的号在**两个独立档案里 0 评论 0 帖子**、评论正文 `[removed]`、作者 `[deleted]` → 疑似 **shadowban/账号被平台限制**（非我方 bug） | 已修，见 §3.18；守卫 1x |
 | 2026-09-23 | **「贴链接查不到」原来什么都不存 = 静默失效** —— owner 问「会一直监控状态吗」，查代码发现那个 comment_id 当时被丢掉，之后不会有任何复查（按用户名的发现腿对 `[deleted]` 作者无能为力）。改成**认领 + 重试**：存 `outreach_claim_*`，`retry_claims()` 挂 6h 一轮、按 id 批量重查、7 天封顶、命中即自动补登记；顺带修 `monitor_step` 用 `max(outreach_checked_at)` 选用户（核对一次就顺延 6h）→ 改用发现游标 | 已上线，见 §3.17；守卫 1w |
 | 2026-09-23 | **被删回复只能靠贴链接确认 + 发现节奏回到真 6h（owner: "1.要 2.是的"）** —— 新增工具 `vibe_outreach_confirm_link`（从链接解析 comment_id → 查证存在性 + 帖归属 → 登记；`provenance=user_link`）+ 前端待确认卡片「贴链接确认」；同时把触达发现从 daily(24h) 段独立成 `MONITOR_INTERVAL=6h` 的块（`_load_last_monitor` 持久化断点，`run_log` 的 `monitor` 事件可核对）。实测 owner 那条链接：`confirmed, state=removed, author=[deleted]` → 355 `sent 0→1` | 已上线，见 §3.16；守卫 1v |
@@ -892,10 +893,34 @@ fetched, new, dropped_no_ts, dropped_old, err}`; 界面表头显示「刚拉到 
 新增 `_touch_fresh()` 把已入库帖的**赞数/评论数刷新成最新**, 否则热度信号永远是死的。
 等 `effect` 数据攒起来, 就用我们**自己**的成活率/赞数去校准这个排序 (而不是继续拍脑袋)。
 
+**事故：「我已发」粘了链接什么也没发生（owner 实测, 同日）**: owner 原话 —— *"我点击了我已发, 然后粘贴了
+评论链接, 但帖子还在养号里, 并且也不知道在哪监控, 总之养号的用户交互和之前触达一样, 又是一团糟"*。
+查库实测那一行: `comment_id=''` (空), `draft='https://www.reddit.com/r/NoStupidQuestions/comments/1wil9aj/comment/pbj87ut/?utm_source=share…'`
+—— **链接进了 `draft` 字段**。根因: 界面那个框 (`window.prompt(T('wu.draftPh'))`) 收的是"评论正文",
+写死只传 `draft`; 而 `vibe_warmup_log` 的监控只看 `comment_id`。两边字段不同名 ⇒ 用户以为在监控,
+其实什么都没登记 (§1.1 静默失效那一类)。
+
+修法 (与触达**同名同形**, 不再各造一套):
+  · **服务端收链接**: `log_activity(..., permalink=)`, 或把链接塞进 `comment_id` —— 复用触达的
+    `parse_comment_permalink()` 解析出 `comment_id` + `post_id` (**链接里的帖 id 是权威**, 用户点错卡也能纠正),
+    当场查存活/赞数/有人回; 粘了既不像链接也不像 id 的东西 → 明确回 `link.warn` "查不了证";
+  · **`draft` 可省**: 只粘链接时, 服务端拿这条帖**已存的草稿**补台账;
+  · **已发清单**: 新函数 `list_logged()` + 新工具 `vibe_warmup_logged(sub?, days?, limit?)` (工具 49 个) ——
+    每条给出 存活/赞数(≈karma)/有人回/复查次数/永久链接 + `stages` 计数 (在监控 / **没 id 查不了证** /
+    存活 / 被删);
+  · **界面分页**: 养号 pane 加「**还能发的 / 已发（监控中）/ 全部**」三态下拉, 已发的卡片**离开待发列表**;
+    「我已发」框改成收**评论链接**(placeholder 直接写"Reddit 分享→复制链接"), 回执按是否解析出 id
+    给两种 toast: 「已进监控 · 存活 · +N 赞(每 6 小时复查)」/「没解析出评论 ID —— 查不了证, 再粘一次链接」。
+    (app.js?v=2026092323 / app-texts.js?v=20260923p)
+
+**教训 (§1.x)**: 同一件事在两个面上**字段不同名**(触达收 permalink、养号收 draft), 用户就会把链接粘进
+正文框 —— 而且**没有任何报错**。凡是"用户粘一串东西进来"的入口, 都要①收最自然的形态(链接)②当场
+验证③没解析出来就**明说查不了证**。
+
 **守卫**: `tests/test_doc_contract_guards.py` **1ad.w–ab**（表 / 存稿函数 / `draft=` 契约 / 整屏工具 / 补鉴权 /
 skill 文案）+ **1ae**（正文 / 复核 / 纪律口径 / tie-break / next 措辞 / skill 两份）+ **1af**（TTL 刷新 /
 v2 树 provider / 丢弃无时间戳 / 有草稿在前 / 界面 force + 新鲜度文案 / skill 两份）+ **1ag**（复查腿 /
-效果字段 / 6h 接线 / 界面状态徽章 / skill 两份）。
+效果字段 / 6h 接线 / 界面状态徽章 / skill 两份）+ **1ah**（收链接 / 已发清单 / 三态分页 / 文案键）。
 
 ---
 

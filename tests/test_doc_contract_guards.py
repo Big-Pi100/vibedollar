@@ -1080,6 +1080,42 @@ def t_warmup_effect_monitor():
        "1ag.j skill 两份说明养号效果字段与复查节奏")
 
 
+def t_warmup_post_link_flow():
+    """1ah. 「我已发」必须收**评论链接**并能看到监控 (owner 实测: 粘了链接什么也没发生)。
+
+    owner 2026-09-23 原话: "我点击了我已发, 然后粘贴了评论链接, 但帖子还在养号里, 并且也不知道
+    在哪监控, 总之养号的用户交互和之前触达一样, 又是一团糟"。实测那一行: `comment_id=''`,
+    `draft='https://www.reddit.com/.../comment/pbj87ut/...'` —— 链接进了 draft 字段, 所以既没进
+    监控、卡片上也没有任何状态。
+    """
+    print("== 1ah. 养号「我已发」收链接 + 已发/监控页 ==")
+    w = src("vibedollar_v2/pipeline/warmup.py")
+    ms = src("vibedollar_v2/mcp_server.py")
+    js = src("site/js/app.js")
+    ck("permalink: str = \"\"" in w and "parse_comment_permalink" in w,
+       "1ah.a log_activity 收 permalink/链接 → 解析出 comment_id + post_id")
+    ck("drafts_map(api_key, sub, [post_id])" in w and "draft 没给就从已存草稿补" in w
+       and '"draft_saved": bool(str(draft or "").strip())' in w,
+       "1ah.b 只粘链接也能记账: draft 从已存草稿补, 并在回执里说清补到没有")
+    ck("def list_logged(" in w and "FROM warmup_log l LEFT JOIN post_store p" in w and "permalink" in w,
+       "1ah.c list_logged = 已发清单(监控名单): 状态/赞数/有人回 + 帖标题/链接")
+    ck('def vibe_warmup_logged(' in ms and "permalink: str = \"\"" in ms,
+       "1ah.d 新工具 vibe_warmup_logged + vibe_warmup_log 收 permalink")
+    ck("function wuSentCardHtml(" in js and "'wu.stageSent'" in js and "wu-stage" in js,
+       "1ah.e 界面: 「还能发的 / 已发（监控中）/ 全部」三态 + 已发卡片")
+    ck("WU_STATE.threads.filter(function (d)" in js and "!d.logged" in js,
+       "1ah.f 已发的**离开待发列表** (owner: 点了已发还留在养号里)")
+    ck("T('wu.linkPh')" in js and "wu.noLinkConfirm" in js and "wu.monitored" in js,
+       "1ah.g 「我已发」改收评论链接, 并明确回「已进监控/查不了证」")
+    tx = src("site/js/app-texts.js")
+    for _k in ("wu.stageSent", "wu.linkPh", "wu.sentEmpty", "wu.unmonitored", "wu.openComment"):
+        ck("'" + _k + "'" in tx, "1ah.h 文案键 " + _k)
+    zh = src("publish/vibedollar-skill/SKILL.zh-CN.md")
+    en = src("publish/vibedollar-skill/SKILL.md")
+    ck("vibe_warmup_logged" in zh and "vibe_warmup_logged" in en,
+       "1ah.i skill 两份都写了 vibe_warmup_logged (已发清单)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1117,6 +1153,7 @@ def main():
     t_warmup_isolation_fixes()
     t_warmup_fresh_threads()
     t_warmup_effect_monitor()
+    t_warmup_post_link_flow()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

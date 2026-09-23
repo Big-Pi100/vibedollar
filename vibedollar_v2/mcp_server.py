@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
-2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 48 个)。
+2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 49 个)。
 
-工具面 (48 个 — 按职责分组):
+工具面 (49 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -28,13 +28,14 @@
   目录面 1:     vibe_sub_search (全量目录按名称/简介检索 + 分页 — 体量以回执 total 为准; 2026-09-11 C1)
   账户设置 2:   vibe_set_lang (默认语言 — 防语言漂移) /
                 vibe_set_currency (结算币种 usd|cny — 决定超量从哪个钱包扣)
-  账号养号 5:   vibe_account_ramp (养号体检 + 路线建议 — "karma 不够怎么办"的可执行答案) /
+  账号养号 6:   vibe_account_ramp (养号体检 + 路线建议 — "karma 不够怎么办"的可执行答案) /
                   **vibe_warmup_subs** (养号社区清单: 梗图/猫狗/问答等无门槛高互动社区,
                   带我们实测的评论/发帖移除率; **与需求线索池独立**, 2026-09-23 owner) /
                   **vibe_warmup_prompt** (养号评论任务书: 扫描→草稿→复制粘贴 那一环; 写死禁止
                   链接/产品名/推销语气 — 养号不是推广) /
                   **vibe_warmup_threads** (养号帖列表 + 已存草稿, 一次给 app 渲染整屏) /
-                  **vibe_warmup_log** (养号台账: 独立记录, 可选 comment_id 查存活)
+                  **vibe_warmup_log** (养号台账 + **进监控**: 收评论链接/comment_id, 当场查存活) /
+                  **vibe_warmup_logged** (已发清单 = 监控名单: 存活/赞数/有人回 + 复查次数)
   交付详情 1:   vibe_get_delivered (单条交付详情; 仅详情级调用记回访, 防翻页虚高)
   库存清理 1:   vibe_pool_purge (清理未领取库存 status='new' — 供给侧"清库存", 先 dry_run)
   供给动作 1:   vibe_pair_exclude (声明「这个词, 但不要在那个 sub」—— (词 x sub) 排除格;
@@ -61,6 +62,7 @@
    2026-09-23 +vibe_warmup_subs → 45 (养号社区清单独立出来);
    2026-09-23 +vibe_warmup_prompt / +vibe_warmup_log → 47 (养号动作闭环: 任务书 + 台账);
    2026-09-23 +vibe_warmup_threads → 48 (养号帖列表+草稿, 与触达同构: 复制草稿而非任务书);
+2026-09-23 +vibe_warmup_logged → 49 (已发清单=监控名单: 存活/赞数/有人回; owner 实测"粘了链接没生效");
    ⚠️ 2026-09-21 **复核**: 实际 @mcp.tool() = **41** —— 上面这份流水从 09-14 的 37 起就没再对过,
    中间又加了 3 个没人计数。**手写计数必然漂**: 守卫 test_doc_contract_guards 1i 现在直接数
    decorator 与本行对比, 不一致就红。)
@@ -6019,7 +6021,7 @@ def vibe_warmup_subs(
     rechecked = None
     if recheck:
         try:
-            rechecked = _wu.recheck_logged(force=True)
+            rechecked = _wu.recheck_logged(force=True, api_key=key)
             d = _wu.warmup_plan(key)
         except Exception as e:  # noqa: BLE001
             rechecked = {"error": str(e)[:120]}
@@ -6094,9 +6096,10 @@ def vibe_warmup_prompt(
         "failed_detail": (_chk or {}).get("failed_detail", []) if _chk else [],
         "draft_check_note": (_chk or {}).get("note", "") if _chk else "",
         "next": ({"do": "vibe_warmup_log",
-                  "why": "用户在 app 上复制并发出后记账 (可选带 comment_id, 我们会去档案里查它还在不在)",
+                  "why": ("用户在 app 上复制并发出后记账 —— **一定要带上那条评论的链接或 comment_id**, "
+                          "否则查不了证、进不了监控 (每 6 小时复查存活/赞数/有人回)"),
                   "args": {"sub": s, "post_id": post_id or "<the post you commented on>",
-                           "draft": stored or "<你发出去的那条评论>"}}
+                           "comment_id": "<那条评论的永久链接 或 comment_id>"}}
                  if written or stored else
                  {"do": "vibe_warmup_prompt",
                   "why": "把写好的 1-3 句用 draft= 回传, 用户就能在 app 上直接复制",
@@ -6110,12 +6113,20 @@ def vibe_warmup_log(
     post_id: str = "",
     draft: str = "",
     comment_id: str = "",
+    permalink: str = "",
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """**养号台账**: 记一次养号动作 (与线索/交付**完全分开**, 不参与打分/计费)。
+    """**养号台账 + 进入监控**: 记一次养号动作 (与线索/交付**完全分开**, 不参与打分/计费)。
 
-    为什么单独记: 养号没有 lead/交付行可挂, 但你要能回答"今天养了几条、在哪些社区、还在不在"。
-    给了 `comment_id` 我们会去公开档案查它的存活状态 (alive/removed/…) —— 被删就换社区/换写法。
+    2026-09-23 (owner 实测踩到): 他在 app 的「我已发」里粘的是**评论永久链接**, 而那里当时收的
+    是"评论正文" → 链接进了 `draft`, `comment_id` 是空的 ⇒ **没进监控**, 界面上也看不到任何状态
+    ("帖子还在养号里, 也不知道在哪监控")。现在**链接和 id 都收**:
+
+      · `permalink="https://www.reddit.com/r/<sub>/comments/<post>/comment/<cid>/?..."` (或直接给
+        `comment_id="<cid>"`) → 解析出 comment_id **与 post_id** (链接里的帖 id 是权威),
+        当场查一次 存活/赞数/有人回, 并登记进**监控名单** (每 6 小时复查, 最近 7 天);
+      · `draft` 可以不给 —— 服务端会用这条帖**已存的养号草稿**补上;
+      · 名单本身用 `vibe_warmup_logged` 读 (app 养号页的「已发」页就是它)。
 
     养号**不受触达节流限制** (那 2 条/天是给推广向评论的); 冷号建议 3-5 条/天, 都在低移除率社区。
     """
@@ -6125,7 +6136,8 @@ def vibe_warmup_log(
     s = norm_sub(sub)
     if not s:
         return _err("sub 不能为空", "pass the subreddit name without r/")
-    out = _wu.log_activity(key, s, post_id=post_id, draft=draft, comment_id=comment_id)
+    out = _wu.log_activity(key, s, post_id=post_id, draft=draft, comment_id=comment_id,
+                           permalink=permalink)
     if not out.get("ok"):
         return _err(out.get("error") or "记录失败", "retry later")
     out["today"] = _wu.today_stats(key)
@@ -6142,6 +6154,30 @@ def vibe_warmup_log(
         out["monitor_note"] = ("这条**没有 comment_id** → 无法复查存活/赞数。想被监控就带上"
                               " comment_id (发出后从自己主页复制那条评论的链接也行)。")
     return {"ok": True, "data": out}
+
+
+@mcp.tool()
+def vibe_warmup_logged(
+    sub: str = "",
+    days: int = 30,
+    limit: int = 50,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """**已发的养号评论清单 (= 监控名单)**: 每条评论现在的 存活/赞数/有人回 + 帖标题/链接。
+
+    2026-09-23 (owner: "我点了我已发…帖子还在养号里, 也不知道在哪监控"): 已发的评论不该混在
+    "待发"列表里, 应该有一个自己的页面 —— 这个工具就是那个页面的数据源 (app 养号页的「已发」页)。
+
+    返回 `items[]` (倒序, 最近的在前) 与 `stages` 计数:
+      · `monitored` 有 comment_id = 在监控; `unmonitored` 没有 id = **查不了证** (补链接即可);
+      · 每条给 `state` (alive/removed/self_deleted)、`score` (评论赞 ≈ karma)、`replies_n`、
+        `checks_n` (复查过几次)、`declared_at` / `checked_at`、`permalink` (可直接点开看)。
+    """
+    key = _require_auth_read(headers)
+    _ensure_schema()
+    from vibedollar_v2.pipeline import warmup as _wu
+    d = _wu.list_logged(key, sub=norm_sub(sub) if sub else "", days=days, limit=limit)
+    return {"ok": True, "data": d}
 
 
 @mcp.tool()

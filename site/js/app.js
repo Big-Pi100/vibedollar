@@ -3654,7 +3654,10 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   // ── 养号 pane (2026-09-23 owner: "养号能否做成触达界面") ─────────────────────
   //   与"相关线索"同构: 选社区 → 扫帖 → 拿任务书 → 复制粘贴 → 记账。
   //   但**规矩相反**: 养号评论是"像正常用户说话", 不是推广 —— 任务书写死了禁止项 (§3.23)。
-  var WU_STATE = { sub: "", subs: [], threads: [], plan: null, busy: false, at: 0, refs: {} };
+  // stage: 'todo' = 还能发的(默认) / 'sent' = 已发(监控名单) / 'all' = 全部 ——
+  //   2026-09-23 owner: "我点了我已发…帖子还在养号里, 也不知道在哪监控" → 已发的必须离开待发列表。
+  var WU_STATE = { sub: "", subs: [], threads: [], plan: null, busy: false, at: 0, refs: {},
+                   stage: 'todo', sent: null, sentBusy: false };
 
   function renderWarmupPane(force) {
     var pane = $('warmup-pane');
@@ -3707,13 +3710,40 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
         esc('r/' + s.sub) + ' · ' + esc(T('wu.risk', { c: (s.comment_removal_rate == null ? '—' :
           Math.round(Number(s.comment_removal_rate) * 100) + '%') })) + '</option>';
     }).join('');
-    var bar = hd + '<div class="flt"><select id="wu-sub">' + opts + '</select></div>';
-    if (!WU_STATE.threads.length) {
+    var stg = WU_STATE.stage || 'todo';
+    var stageOpts = [['todo', T('wu.stageTodo')], ['sent', T('wu.stageSent')], ['all', T('wu.stageAll')]]
+      .map(function (x) {
+        return '<option value="' + x[0] + '"' + (x[0] === stg ? ' selected' : '') + '>' + esc(x[1]) + '</option>';
+      }).join('');
+    var bar = hd + '<div class="flt"><select id="wu-sub">' + opts + '</select>' +
+      '<select id="wu-stage">' + stageOpts + '</select></div>';
+    // 「已发」页 = 监控名单 (服务端 vibe_warmup_logged): 每条评论现在活着吗、拿到几个赞、复查过几次
+    if (stg === 'sent') {
+      if (WU_STATE.sent == null) {
+        pane.innerHTML = bar + paneEmpty('◌', T('wu.loading'), '');
+        bindWarmup(pane);
+        loadWarmupSent();
+        return;
+      }
+      var its = WU_STATE.sent.items || [];
+      if (!its.length) {
+        pane.innerHTML = bar + paneEmpty('◎', T('wu.sentEmpty'), T('wu.sentEmptyHint'), '', '');
+        bindWarmup(pane);
+        return;
+      }
+      pane.innerHTML = bar + its.map(wuSentCardHtml).join('');
+      bindWarmup(pane);
+      return;
+    }
+    var list = WU_STATE.threads.filter(function (d) {
+      return stg === 'all' ? true : !d.logged;
+    });
+    if (!list.length) {
       pane.innerHTML = bar + paneEmpty('◌', T('wu.pickSub'), T('wu.pickSubHint'), '', '');
       bindWarmup(pane);
       return;
     }
-    pane.innerHTML = bar + WU_STATE.threads.map(function (d) {
+    pane.innerHTML = bar + list.map(function (d) {
       var age = d.created_utc ? Math.max(0, Math.round((Date.now() / 1000 - Number(d.created_utc)) / 3600)) : null;
       return '<div class="lead u-opacity-_94" data-wu="' + esc(d.post_id) + '">' +
         '<div class="lead-main"><div class="lead-top">' +
@@ -3738,6 +3768,52 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
         '</div>' + outRefsHtml((WU_STATE.refs || {})[String(d.post_id)]) + '</div></div>';
     }).join('');
     bindWarmup(pane);
+  }
+
+  function wuStateTxt(st) {
+    return st === 'alive' ? T('wu.stateAlive')
+      : st === 'removed' ? T('wu.stateRemoved')
+        : st === 'self_deleted' ? T('wu.stateSelf')
+          : T('wu.stateUnknown');
+  }
+
+  // 已发清单的一张卡 = 「这条评论现在怎么样」: 状态 + 赞数(≈karma) + 有人回 + 复查次数 + 草稿原文。
+  //   没有 comment_id 的行明确标「查不了证」并告诉用户怎么补 (再点一次「我已发」粘链接)。
+  function wuSentCardHtml(it) {
+    var st = String(it.state || '');
+    var sc = (it.score == null ? 0 : it.score);
+    return '<div class="lead u-opacity-_94">' +
+      '<div class="lead-main"><div class="lead-top">' +
+      '<span class="lead-sub">r/' + esc(String(it.sub || '')) + '</span>' +
+      (it.monitored ? '<span class="mi meta-kw">' + esc(wuStateTxt(st)) + '</span>'
+        : '<span class="mi meta-kw">' + esc(T('wu.unmonitored')) + '</span>') +
+      '<span class="mi meta-kw">▲ ' + esc(String(sc)) + '</span>' +
+      '<span class="mi meta-kw">💬 ' + esc(String(it.replies_n == null ? 0 : it.replies_n)) + '</span>' +
+      '<span class="mi meta-kw">' + esc(T('wu.checkedN', { n: it.checks_n || 0 })) + '</span>' +
+      '<span class="mi meta-kw">' + esc(String(it.declared_at || '')) + '</span>' +
+      '</div>' +
+      '<div class="lt"><a href="' + esc(it.url || '#') + '" target="_blank" rel="noopener">' +
+      esc(String(it.title || it.post_id || '')) + '</a></div>' +
+      '<div class="card-acts">' +
+      (it.permalink ? '<a class="act quiet" href="' + esc(it.permalink) + '" target="_blank" rel="noopener">' +
+        esc(T('wu.openComment')) + '</a>' : '') +
+      (it.monitored ? '' : '<span class="mi">' + esc(T('wu.linkHint')) + '</span>') +
+      (it.draft ? '<div class="mi u-margin-top-5px">' + esc(String(it.draft).slice(0, 220)) + '</div>' : '') +
+      '</div></div></div>';
+  }
+
+  function loadWarmupSent() {
+    if (WU_STATE.sentBusy) return;
+    WU_STATE.sentBusy = true;
+    call('vibe_warmup_logged', { sub: WU_STATE.sub || '', days: 30, limit: 50 }).then(function (r) {
+      WU_STATE.sentBusy = false;
+      WU_STATE.sent = (r && r.data) || { items: [] };
+      renderWarmupPane(false);
+    }).catch(function () {
+      WU_STATE.sentBusy = false;
+      WU_STATE.sent = { items: [] };
+      renderWarmupPane(false);
+    });
   }
 
   // 2026-09-23: 已发的卡片直接显示"这条现在怎么样" (存活/被删 + 拿到几个赞) —— 与触达的
@@ -3774,7 +3850,14 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   function bindWarmup(pane) {
     var sel = $('wu-sub');
     if (sel) sel.addEventListener('change', function () {
-      WU_STATE.sub = sel.value; WU_STATE.threads = []; loadWarmupThreads(sel.value);
+      WU_STATE.sub = sel.value; WU_STATE.threads = []; WU_STATE.sent = null;
+      if (WU_STATE.stage === 'sent') loadWarmupSent(); else loadWarmupThreads(sel.value);
+    });
+    var sg = $('wu-stage');
+    if (sg) sg.addEventListener('change', function () {
+      WU_STATE.stage = sg.value;
+      if (sg.value === 'sent') { WU_STATE.sent = null; renderWarmupPane(false); }
+      else renderWarmupPane(false);
     });
     var rc = $('wu-recheck');
     if (rc) rc.addEventListener('click', function () {
@@ -3840,14 +3923,28 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     }).catch(function () { toast(T('wu.fail'), 'err'); });
   }
 
+  // 2026-09-23 (owner 实测踩到): 这个框原来收的是"评论正文", 他粘的是**评论链接** →
+  //   链接被存成 draft、comment_id 空 ⇒ 没进监控、界面上看不到任何状态。
+  //   现在这个框收**链接**(或 comment_id): 服务端解析出 id + 帖 id 并当场查存活; 草稿它自己有。
   function warmupMarkDone(postId) {
-    var txt = window.prompt(T('wu.draftPh'), '');
+    var txt = window.prompt(T('wu.linkPh'), '');
     if (txt == null) return;
-    call('vibe_warmup_log', { sub: WU_STATE.sub, post_id: String(postId), draft: String(txt) })
+    var s = String(txt || '').trim();
+    if (!s) {
+      if (!window.confirm(T('wu.noLinkConfirm'))) return;
+    }
+    call('vibe_warmup_log', { sub: WU_STATE.sub, post_id: String(postId), comment_id: s })
       .then(function (r) {
         if (r && r.ok) {
-          toast(T('wu.logged', { n: ((r.data || {}).today || {}).today || 1 }));
-          renderWarmupPane(true);
+          var d = (r.data || {});
+          if ((d.monitor || {}).enabled) {
+            toast(T('wu.monitored', { st: wuStateTxt(String(d.state || '')), sc: (d.score == null ? 0 : d.score) }), 'ok');
+          } else {
+            // 没解析出 id: 明说"查不了证", 别让用户以为在监控
+            toast(T('wu.notMonitored'), 'err');
+          }
+          WU_STATE.sent = null;
+          if (WU_STATE.stage === 'sent') loadWarmupSent(); else loadWarmupThreads(WU_STATE.sub, false);
         } else {
           toast((r && r.error) || T('wu.fail'), 'err');
         }
