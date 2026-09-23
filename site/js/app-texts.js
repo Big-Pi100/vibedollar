@@ -110,6 +110,22 @@ window.VibeLangTexts = {
   'rel.sortNew': { zh: "时间：新→旧", en: "Time: newest first" },
   'rel.sortOld': { zh: "时间：旧→新", en: "Time: oldest first" },
   'rel.filterEmpty': { zh: "该筛选下暂无线索", en: "No leads match this filter" },
+  // 2026-09-23 (owner 实测 355): chip 是服务端**全量**计数, 列表是**本页**过滤 —— 分页下
+  //   两者会不一致 (某阶段唯一的行落在很后面), 之前只是空白, 看起来像数据丢了。
+  'rel.notOnPage': { zh: "该阶段共 {n} 条，但不在本页（第 {p}/{m} 页）—— 可自动往后找",
+    en: "{n} in this stage, none on this page ({p}/{m}) — search later pages" },
+  'rel.scan': { zh: "自动翻页查找", en: "Search later pages" },
+  'rel.scanning': { zh: "正在查找…第 {p}/{n} 页", en: "Searching… page {p} of {n}" },
+  'rel.scanMiss': { zh: "已翻到最后一页仍未找到（计数 {n} 可能是旧数据）—— 点右上刷新重取",
+    en: "Scanned every page, not found ({n} may be stale) — hit Refresh" },
+  'rel.scanAgain': { zh: "再找一次", en: "Scan again" },
+  'rel.foundPage': { zh: "在第 {p} 页找到", en: "Found on page {p}" },
+  // 2026-09-23 (owner: "过了很多小时也没变成已发出"): 待确认卡片的「立即核对」
+  'rel.checkNow': { zh: "立即核对", en: "Check now" },
+  'rel.checkFound': { zh: "服务端已在那条帖里确认到你的评论 —— 已发出",
+    en: "Your comment is confirmed in that thread — sent" },
+  'rel.checkMiss': { zh: "还没在那条帖里找到你的评论（刚发可能几分钟后才进档案）",
+    en: "Your comment is not visible in that thread yet" },
   'nav.about': { zh: "关于", en: "About" },
   'nav.account': { zh: "账户", en: "Account" },
   'nav.app': { zh: "应用", en: "App" },

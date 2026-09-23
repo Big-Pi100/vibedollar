@@ -3526,12 +3526,18 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
         '<button class="act quiet act-detail" data-id="' + d.id + '">' + esc(T('lead.detail')) + '</button>';
     }
     // sent / replied: 这时候标记结果才有意义
-    return '<button class="act' + (oc === 'valid' ? ' on' : '') + ' oc-valid" data-id="' + d.id + '">' +
+    var marks = '<button class="act' + (oc === 'valid' ? ' on' : '') + ' oc-valid" data-id="' + d.id + '">' +
         esc(T('lead.markValid')) + '</button>' +
       '<button class="act' + (oc === 'contacted' ? ' on' : '') + ' oc-contact" data-id="' + d.id + '">' +
         esc(T('lead.markContacted')) + '</button>' +
       '<button class="act danger oc-invalid" data-id="' + d.id + '">' + esc(T('lead.markInvalid')) + '</button>' +
       '<button class="act quiet act-detail" data-id="' + d.id + '">' + esc(T('lead.detail')) + '</button>';
+    // 2026-09-23 (owner: "过了很多小时也没变成已发出"): 待确认的线索**不必**等下一个 6 小时
+    //   巡检 —— 给一个「立即核对」, 用户点一下服务端就去那条帖里找评论 (1 个请求)。
+    if (st === 'declared') {
+      return '<button class="act quiet" data-out-check="' + d.id + '">' + esc(T('rel.checkNow')) + '</button>' + marks;
+    }
+    return marks;
   }
 
   // 翻页条 (S3): 从筛选行下移到**列表底部**
@@ -3652,9 +3658,31 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     }
     var rows = all.filter(function (d) { return _match(d, flt); });
     if (!rows.length) {
-      pane.innerHTML = bar + paneEmpty('✓', T('rel.filterEmpty'), '');
+      // 2026-09-23 (owner 实测): **chip 是服务端全量计数, 列表只是"本页"** —— 分页下两者
+      //   必然不一致: sub 355 唯一那条"待确认"是最老的一行 (ts 09-07, 共 695 行), 落在
+      //   **第 7 页**, 于是 tab 空着而 chip 写着 1, 看起来像数据丢了。这里把事实说清,
+      //   并给一个**自动翻页查找**的按钮 (找完就停, 不无脑刷满读桶)。
+      var _allN2 = Number((state.relCounts && state.relCounts.all) || all.length);
+      var _pages2 = Math.max(1, Math.ceil(_allN2 / REL_PAGE));
+      var _p2 = Math.min(Math.max(1, Number(state.relPage || 1)), _pages2);
+      var _sc2 = state.relScan;
+      var _hint = '', _act = '';
+      if (_sc2 && _sc2.stage === flt) {
+        _hint = T('rel.scanning', { p: _sc2.page, n: _sc2.pages });
+      } else if (state.relScanMiss === flt) {
+        _hint = T('rel.scanMiss', { n: cnt(flt) });
+        _act = '<button class="act" id="rel-scan">' + esc(T('rel.scanAgain')) + '</button>';
+      } else if (cnt(flt) > 0) {
+        _hint = T('rel.notOnPage', { n: cnt(flt), p: _p2, m: _pages2 });
+        _act = '<button class="act" id="rel-scan">' + esc(T('rel.scan')) + '</button>';
+      }
+      pane.innerHTML = bar + paneEmpty('✓', T('rel.filterEmpty'), _hint, '', _act);
       bindRelFilter(pane);
-      bindPaneRefresh('rel-refresh', function () { var s = state.curSub; if (s) loadDelivered(s.id); });
+      bindPaneRefresh('rel-refresh', function () {
+        var s = state.curSub; if (s) { state.relScanMiss = null; loadDelivered(s.id); }
+      });
+      var _sb = $('rel-scan');
+      if (_sb) _sb.addEventListener('click', function () { relScanStage(flt); });
       updateWbTabCounts();
       return;
     }
@@ -3696,6 +3724,9 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
         '</div>' +
         '</div></div>';
     }).join('') + relPageBar(all.length);   // S3: 翻页条在列表底部
+    pane.querySelectorAll('[data-out-check]').forEach(function (b) {
+      b.addEventListener('click', function () { relCheckNow(Number(b.getAttribute('data-out-check'))); });
+    });
     pane.querySelectorAll('.oc-valid').forEach(function (b) {
       b.addEventListener('click', function () { markDelivered(Number(b.getAttribute('data-id')), 'valid'); });
     });
@@ -3721,6 +3752,55 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   }
 
   // 2026-09-06: 标记状态筛选条绑定 (全部/有效/已触达/无效/未处理)
+  // 2026-09-23: 某个阶段的 chip 有数、本页却没有 → 逐页往后找 (找到就停在那一页)。
+  //   为什么不做服务端筛选: owner 定过「不把阶段计算搬到服务端」(§10), 阶段是前端从行内
+  //   事实派生的; 所以这里只做**客户端翻页**, 并且找完即停, 避免把读桶刷满。
+  async function relScanStage(v) {
+    var s = state.curSub;
+    if (!s) return;
+    var _allN = Number((state.relCounts && state.relCounts.all) || state.deliveredHist.length);
+    var pages = Math.max(1, Math.ceil(_allN / REL_PAGE));
+    state.relScanMiss = null;
+    state.relScan = { stage: v, page: 1, pages: pages };
+    renderRelatedPane();
+    for (var p = 2; p <= pages; p++) {
+      state.relScan = { stage: v, page: p, pages: pages };
+      await loadDelivered(s.id, false, { offset: (p - 1) * REL_PAGE });
+      var hit = (state.deliveredHist || []).some(function (d) { return relStageOf(d) === v; });
+      if (hit) {
+        state.relPage = p;
+        state.relScan = null;
+        renderRelatedPane();
+        toast(T('rel.foundPage', { p: p }));
+        return;
+      }
+    }
+    state.relPage = 1;
+    state.relScan = null;
+    state.relScanMiss = v;
+    await loadDelivered(s.id, false, { offset: 0 });
+  }
+
+  // 2026-09-23: 待确认 → 立刻核对一次 (走 vibe_outreach_sent: 服务端去目标帖里找你的评论)。
+  //   找到 → 计数从 declared 挪到 sent (前端就地同步); 没找到 → 老实告诉用户还没找到。
+  async function relCheckNow(did) {
+    try {
+      var r = await call('vibe_outreach_sent', { delivered_id: Number(did) });
+      var s = state.curSub;
+      if (r && r.found) {
+        var c = state.relCounts;
+        if (c) {
+          if (Number(c.declared || 0) > 0) c.declared = Number(c.declared) - 1;
+          c.sent = Number(c.sent || 0) + 1;
+        }
+        toast(T('rel.checkFound'));
+        if (s) loadDelivered(s.id, false, { offset: (Math.max(1, Number(state.relPage || 1)) - 1) * REL_PAGE });
+      } else {
+        toast(T('rel.checkMiss'));
+      }
+    } catch (e) { toast(T('rel.checkMiss'), 'err'); }
+  }
+
   function bindRelFilter(pane) {
     if (!pane) return;
     var btns = pane.querySelectorAll('#relFlt .flt-btn');
@@ -3728,6 +3808,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       (function (b) {
         b.addEventListener('click', function () {
           state.relStage = b.getAttribute('data-f') || 'pending';
+    state.relScanMiss = null;      // 换阶段清掉"上次扫完没找到"的标记
           state.relPage = 1;                 // 换阶段回到第 1 页
           renderRelatedPane();
         });
