@@ -233,6 +233,21 @@ def prompt_for(sub: str, post: dict | None = None) -> str:
         out += ["", "## 还没有选帖",
                 "- 先用 vibe_sub_corpus(sub=\"%s\", limit=200) 扫这个 sub 的本地语料, 挑一条你有话说的;" % sub,
                 "- 再把那条帖的 title/正文贴回来, 我补一份带事实的任务书。"]
+    # 2026-09-23 (owner): 养号也要"学真人说话" —— 把该帖/同类帖的**高互动回复**当参考
+    #   (只给事实: 赞数 + 原文), 但规矩更严: 连"像在讲产品"都不许。
+    try:
+        from vibedollar_v2.pipeline import outreach_advice as _oa
+        refs = _oa.top_replies({"post_id": p.get("post_id"), "subreddit": sub,
+                                "title": p.get("title")})
+    except Exception:  # noqa: BLE001
+        refs = []
+    if refs:
+        out += ["", "## 同类高互动回复参考（学**语气与结构**；不许抄句子，更不许提产品/链接）"]
+        out += ["- [%s · %s赞] %s" % ("同帖" if r.get("source") == "same_thread" else "同类帖",
+                                     r.get("score"), str(r.get("body") or "")[:280])
+                for r in refs]
+        out += ["→ 看它们「为什么」有人赞: 通常是具体经历、具体数字、或者一句有用的信息; "
+                "照这个**说话方式**写你自己的话。"]
     out += ["", "## 输出", "- 只回**一条**评论正文 (1-3 句), 不要解释、不要 markdown 标题。"]
     return chr(10).join(out)
 

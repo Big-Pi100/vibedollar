@@ -350,9 +350,89 @@ def _add_publish_brief(out: list, publish: dict | None, sub: str) -> None:
                "它与「这条线索能不能回」是两个问题, 可以不一致。")
 
 
+TOP_REPLY_MIN_SCORE = 3       # 只看有真实赞数的回复 (0/1 分的噪声太大)
+TOP_REPLY_LIMIT = 5
+TOP_REPLY_BODY_CAP = 400
+
+
+def top_replies(lead: dict, limit: int = TOP_REPLY_LIMIT,
+                min_score: int = TOP_REPLY_MIN_SCORE) -> list[dict]:
+    """同类/同帖的**高互动回复** (本地 comment_store, 零外部请求)。
+
+    owner 2026-09-23: "触达评论应该去找同类型帖子的高互动率回复进行综合参考, 不然一来用词有可能
+    显得 AI, 二来说的话可能互动率低 —— 目的是学真人说话、看看怎样的回复才有高互动率"。
+
+    取两条线 (都只给**事实**: 赞数 + 原文, 不判断好坏):
+      ① 同帖最高赞回复 —— 这条帖的读者实际为什么点赞;
+      ② 同 sub 相似标题的帖子里最高赞回复 —— "同类帖的高互动回复" (FTS 匹配标题, 不引入语义模型)。
+    消费方 (agent/人) 决定怎么用; 任务书里明确写"学语气与结构, **不要抄内容**"。
+    """
+    pid = str(lead.get("post_id") or "").strip()
+    sub = norm_sub(lead.get("subreddit") or "")
+    title = str(lead.get("title") or "").strip()
+    out: list[dict] = []
+    c = None
+    try:
+        from vibedollar_v2.pipeline.metrics import _conn
+        c = _conn()
+        if pid:
+            for r in c.execute(
+                    "SELECT comment_id, score, body, created_utc FROM comment_store "
+                    "WHERE post_id=? AND COALESCE(score,0) >= ? "
+                    "ORDER BY score DESC LIMIT ?", (pid, int(min_score), int(limit))).fetchall():
+                d = dict(r)
+                out.append({"source": "same_thread", "comment_id": d.get("comment_id"),
+                            "score": int(d.get("score") or 0),
+                            "body": str(d.get("body") or "")[:TOP_REPLY_BODY_CAP]})
+        if sub and title and len(out) < limit:
+            # 同 sub + 标题里的关键词命中 (FTS) —— 避免引入任何"相似度模型"
+            words = [w for w in __import__("re").findall(r"[A-Za-z]{4,}", title.lower())[:6]]
+            if words:
+                q = " | ".join(words)
+                for r in c.execute(
+                        "SELECT cs.comment_id, cs.score, cs.body, cs.post_id "
+                        "FROM comment_store cs JOIN post_store ps ON ps.post_id = cs.post_id "
+                        "WHERE cs.sub=? AND COALESCE(cs.score,0) >= ? "
+                        "  AND ps.tsv @@ to_tsquery('simple', ?) "
+                        "  AND cs.post_id <> ? "
+                        "ORDER BY cs.score DESC LIMIT ?",
+                        (sub, int(min_score), q, pid or "",
+                         int(limit - len(out)))).fetchall():
+                    d = dict(r)
+                    out.append({"source": "similar_thread", "comment_id": d.get("comment_id"),
+                                "score": int(d.get("score") or 0),
+                                "post_id": d.get("post_id"),
+                                "body": str(d.get("body") or "")[:TOP_REPLY_BODY_CAP]})
+    except Exception as e:  # noqa: BLE001
+        print(f"[outreach] top_replies 失败: {e!r}", flush=True)
+    finally:
+        if c is not None:
+            try:
+                c.close()
+            except Exception:  # noqa: BLE001
+                pass
+    return out
+
+
+def _refs_brief(out: list[str], refs: list[dict]) -> None:
+    """把高互动参考写进任务书 (学语气/结构, 不许抄)。"""
+    if not refs:
+        return
+    out.append("")
+    out.append("【同类高互动回复参考 —— 学**语气与结构**, 绝对不要抄内容/不要用同样的产品名】")
+    out.append("这两类回复在 Reddit 上最容易拿到互动:")
+    out.append("  (a) 具体经历/数字: \"我们当时做了 X, 结果 Y\" —— 有信息量、可验证;")
+    out.append("  (b) 一句能力/资源陈述且**不推销**: \"我自己写了个 lead finder + cold DM 工具\" "
+               "—— 别人会主动来问你要 (注意: 只在真的能帮到对方时才提, 不要附链接).")
+    for r in refs:
+        where = "同帖" if r.get("source") == "same_thread" else "同类帖"
+        out.append("- [%s · %s赞] %s" % (where, r.get("score"), str(r.get("body") or "")[:300]))
+    out.append("→ 你要写的这条: 用你自己的话, 挑上面哪种形态更合适就用哪种; **不要**出现上面任何一条的原文句子。")
+
+
 def draft_prompt(lead: dict, l1: dict | None, verdict: str,
                  reasons: list | None = None, rules: dict | None = None,
-                 publish: dict | None = None) -> str:
+                 publish: dict | None = None, refs: list | None = None) -> str:
     """给 agent 的写作任务书 (纯文本)。含: 线索上下文 + 该社区规则要点 + 8 条硬约束 + 12 句范例。
 
     `rules` (来自 `rules_view`): 决策 #4 —— 只放**命中项 + 原文片段(≤300 字)+ 规则页链接**,
@@ -387,6 +467,8 @@ def draft_prompt(lead: dict, l1: dict | None, verdict: str,
     if rules:
         out.append("")
         _add_rules_brief(out, rules, l1)
+    # 高互动参考算一次, 同时喂任务书与回执 (避免同一次 advise 查两遍)
+    _refs_cache = top_replies(lead)
     # G3 (2026-09-19): 「该不该发 / 发在哪」—— 原先任务书只教"怎么写", 不回答
     #   "该不该在这个社区发". 结论来自 publish_verdict (账号 x 门槛 x 平台级先验)。
     out.append("")
@@ -396,6 +478,9 @@ def draft_prompt(lead: dict, l1: dict | None, verdict: str,
     for _i, _r in enumerate(DRAFT_RULES, 1):
         out.append("%d. %s" % (_i, _r))
     out.append("")
+    # 2026-09-23 (owner): 高互动参考放在"硬约束"之后、"范例"之前 —— 先看真人怎么说话,
+    #   再看我们自己的合规范例。
+    _refs_brief(out, list(refs or []))
     out.append("【范例 —— 全部通过自检; **不要照抄**, 按上面这条线索改写】")
     for _f, _label in (("post", "帖下评论"), ("comment", "评论下回复评论")):
         out.append("# %s" % _label)
@@ -1277,8 +1362,10 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
         "publish_verdict": publish,
         # 2026-09-14 owner 定调: **草稿由 agent 写** —— 服务端零 LLM, 只给任务书:
         # 线索上下文 + 8 条硬约束 + 12 句通过自检的范例 (few-shot) + 「该不该发」段。
+        # 2026-09-23 (owner): 同类/同帖的**高互动回复**作为参考 (学语气与结构, 不抄内容)
+        "top_replies": top_replies(lead),
         "draft_prompt": draft_prompt(lead, l1, v["verdict"], v["reasons"], rules,
-                                     publish=publish),
+                                     publish=publish, refs=_refs_cache),
         # 传了 draft → 按同一套规则复核 + 落库; 这里回执给调用方
         "draft_check": own_check,
         # G8a (2026-09-19): 原字段名叫 draft_saved, 但语义是"**本次调用写入了吗**";

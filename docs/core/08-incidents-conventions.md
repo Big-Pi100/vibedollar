@@ -198,6 +198,7 @@
 | 2026-09-22 | **探针/契约测试写进了客户订阅的池子 —— 把尺子污染了 73%**。sub 400 已判 156 行里 **114 行是自己探针** (`G1-G8 contract probe cleanup` 之类 reason), 账面交付率 5.8% 而真实行是 4/39 = 10% —— 排序/调参/判断"是不是市场难"全建立在这把被污染的尺子上。约定: **探针跑在专用 sandbox 订阅上; 读指标前先按 reason 过滤探针行** | docs/sub400-isolated-rebuild-20260922.md |
 | 2026-09-23 | **GSC「网页未被编入索引」逐条对账 → 两处真问题 + 一批孤儿页** —— 被 noindex 排除的 4 页 (app/account/upgrade-success/404) 是故意的, 但 `account.html` **被写进了 sitemap**(自相矛盾); sitemap 还漏了 blog 目录页 `/blog/`(生成器只扫子目录); 「备用网页 2」= `/index.html` 与 **www 整站副本**。另发现**线上 483 个 `/cases/<slug>/` 案例页仍 200 且 canonical 自指自己**(案例库 2026-09-11 已停用) → 孤儿可索引页。处置: sitemap 去 account + 补 /blog/; www `return 301` 根域; `/cases/` 归档后 `location ^~ /cases/ { return 410; }` + 删目录 | 已修 (`08113c7` + 本轮; 归档 /opt/vibedollar-ops/backups/cases-site-20260923_005057.tar.gz)。**第二轮**(owner 给了 GSC 里的具体 URL): 404 是 `mcp.vibedollar.net/`(API 主机本来就没网站, 来源是公开文档/llms.txt 提到域名) → 该主机加 `robots.txt`(Disallow: /); "已抓取-未编入索引" 是 `account.html?plan=topup`(pricing 页的升级/充值链接带 query) → 链接改 `#plan=`(片段不进服务器、不产生独立 URL), account.js 两种形式都认 | 已修 |
 | 2026-09-22/23 | **站点间歇 522（CF 边缘 → 源站 80 的入站被丢），最后用隧道绕开** —— owner 报 `vibedollar.net` 522。实测: 直连源站 IP:80 **4/4 成功**、经 CF 只有 **30~70%**，**失败请求在源站 access.log 零痕迹**；机器侧全排除（`INPUT ACCEPT`、云镜链 496 条全是 /32 扫描器 REJECT 无 CF 网段、`ListenOverflows=0`/`ListenDrops=6`、nginx worker fd 10~15、:80 单 listener），轻量服务器云防火墙 80/443 对 0.0.0.0/0 全放通 → 剩下机房外的清洗/路由层。时间线吻合: 22:53:58–22:54:05 有扫描器扫漏洞路径，22:54:10 出现 522。**处置**: 站点迁到已有 `cloudflared` 隧道（出站连接），DNS 由 A 改隧道 CNAME；迁移后外部实测 **6/6 = 200**，源站日志客户端由 CF 边缘 IP 变为 `127.0.0.1`；同时给 nginx 加 `real_ip_header CF-Connecting-IP` 还原真实来访 IP，并把 SSH 加固到 `MaxAuthTries 3`/`LoginGraceTime 30`/fail2ban `bantime 24h`+`ignoreip` | 已修（`docs/access-handoff-20260915.md` §二 记录改法与回滚） |
+| 2026-09-23 | **草稿参考「同类帖高互动回复」（owner 的想法）** —— `draft_prompt` 原来的 few-shot 是我们自己写的"合规范例", 保证不越界但**不保证像人/有互动**; 真人高赞回复的两种形态 (具体经历+数字 / 一句能力陈述不推销) 恰好缺失。实现 `top_replies()`: 从本地 `comment_store`(1000 万条, 带 score) 取「同帖最高赞」+「同 sub 标题 FTS 命中的同类帖最高赞」, 只给事实; 任务书加参考段并写死"学语气结构、不抄内容"。触达与养号共用。实测 lead 4301 拿到 5 条参考 (含 "posting on reddit got me like 2 users lol…") | 已上线，见 §3.24；守卫 1ad |
 | 2026-09-23 | **养号 pane 上线（"养号版触达界面"完整闭环）** —— app 工作台第 6 个 tab「养号」：下拉只列低移除率+评论不受限社区 → 帖子卡片（标题/赞数/评论数/flair）→ 「复制任务书」（喂给 AI 客户端写 1-3 句）→ 「我已发」（粘贴实际评论记账，徽章 +1）。文案全 i18n；线上 app.js?v=2026092315 | 已上线，见 §3.23 |
 | 2026-09-23 | **养号动作闭环（"养号版触达界面"的服务端）** —— owner 问"养号能否做成触达界面: 扫描 sub → 给草稿 → 复制粘贴"。能做，但写死一条边界：**养号评论不是推广文案**（任务书禁止链接/产品名/推销语气/套话开头，且"没话说就跳过"），否则等于把 spam 自动化。落地：`vibe_sub_corpus`(扫描, 既有) → `vibe_warmup_prompt`(任务书) → `vibe_warmup_log`(独立台账 `warmup_log`, 可带 comment_id 查存活)；`vibe_warmup_subs.progress` 给今日进度 | 已上线，见 §3.23；守卫 1ac |：`karma<50 或 年龄<30 天` = 冷号 → 每天 ≤2 条、同 sub ≤1 条、间隔 ≥30 分钟；强制点三处（`declare_sent` 拒绝 / `confirm_by_link` 拒绝 / `advise` 不下发任务书）。顺带修 `_mark_declared` 不写 `outreach_author` 导致按账号统计数不到的坑 —— 实测：声明 1 条后再声明被拒，原因与"最早可再发"写清 | 已上线，见 §3.22；守卫 1ab |
 | 2026-09-23 | **养号社区清单独立成体系**（owner: "把养号 sub 独立出来…快速积累 karma"）：抽了 23 个候选（梗图/猫狗/问答），用**实测**排序 —— 意外发现 `memes`/`dankmemes` 的 **评论需版主批准**（新号说不上话），而 `NoStupidQuestions`/`ProgrammerHumor` 评论移除率 **0%**、宠物照区（OneOrangeBraincell 发帖移除 2%、cats 6%）才是最安全的攒 karma 去处；`dogpictures` 规则原文"先养满一个月 + 零容忍 karma farming"直接劝退。落地为 `pipeline/warmup.py` + 工具 `vibe_warmup_subs`（挂进 `vibe_account_ramp`），与新号档案联动给档位/每日纪律/ETA，且**与需求线索池完全解耦** | 已上线，见 §3.21；守卫 1aa |：新号 + `r/SideProject`（抽样评论移除率 **44%**）+ 反复被删 + 草稿开头 32% 重复 = 垃圾账号指纹（草稿里 0 条含链接，不是贴链接导致）。修法：①版块移除率进入决策点（每行 `sub_removal_rate` + `advice.risk` + 卡片标红 + 冷号复制前确认）；②被删熔断（同账号 7 天 ≥2 条被移除 → 停 48h，`pause_state`/`outreach_pause`，熔断期间不下发草稿任务书） | 已上线，见 §3.20；守卫 1z |
@@ -648,6 +649,39 @@
 **「复制任务书」**（`vibe_warmup_prompt` → 复制到剪贴板，交给你的 AI 客户端写 1-3 句）与
 **「我已发」**（粘贴实际发出的评论 → `vibe_warmup_log` 记账，tab 徽章就地 +1）。
 所有文案走 `app-texts.js` 的 `wu.*` / `wb.tabWarmup`（R4 通过）。线上 `app.js?v=2026092315` / `app-texts.js?v=20260923h`。
+
+### 3.24 草稿要参考「同类帖的高互动回复」（学真人说话，别像 AI）(2026-09-23)
+
+**owner**: "触达评论应该去找同类型帖子的高互动率回复进行综合参考, 不然一来用词有可能显得 AI,
+二来说的话可能互动率低 —— 目的是学真人说话、看看怎样的回复才有高互动率。这个可以应用到触达和养号。"
+举例: 在一篇"如何用 Reddit 获客"的帖子里, 一条 **"I have my own lead finder and cold dming reddit tool."**
+互动很高, 一堆人求分享 —— 而我们的草稿里**没有这种形态**。
+
+**为什么我们原来没有**: `draft_prompt` 的 few-shot 是 12 句**我们自己写的**合规范例 (不越界、不推销),
+它们保证"合规", 但不保证"像人/有互动"。真人的高赞回复有两类形态恰好被我们漏掉:
+  (a) **具体经历 + 数字**: "posting on reddit got me like 2 users lol. what actually worked was …";
+  (b) **一句能力/资源陈述, 不推销**: "我自己写了个 lead finder + cold DM 工具" → 别人主动来问。
+
+**实现（零外部请求, 纯读我们自己的语料）**: `outreach_advice.top_replies(lead)` 从 `comment_store`
+(1000 万条评论, 带 `score`) 取两条线:
+  ① **同帖**最高赞回复（这条帖的读者实际为什么点赞）;
+  ② **同 sub + 标题 FTS 命中**的帖子里最高赞回复（"同类帖" —— 用 `to_tsquery` 确定性匹配,
+     不引入任何相似度模型; 服务端仍不做语义判断）。
+阈值 `TOP_REPLY_MIN_SCORE=3`（0/1 分噪声太大）, 每条截断 400 字。
+
+**进任务书的方式（`_refs_brief`）**: 放在「硬约束」之后、「范例」之前, 并写死三条:
+  1. 学**语气与结构**, **绝对不要抄内容**、不要用同样的产品名;
+  2. 点出上面两种高互动形态（含"只在真能帮到对方时才提, 不要附链接"）;
+  3. 结尾要求"不要出现上面任何一条的原文句子"。
+`vibe_outreach_advice` 回执同时给 `top_replies`（事实: 来源/赞数/原文），供 agent 与 app 渲染。
+养号的 `prompt_for()` 也带这一段（规矩更严: 连"像在讲产品"都不许）。
+
+**实测**: 交付线索 4301（r/buildinpublic）→ 5 条参考, 其中一条正是 owner 说的形态:
+"_posting on reddit got me like 2 users lol. what actually worked was finding 5 people on twitter…_"。
+另外全库 `score>=5` 且含 "lead finder / cold dm / my own tool" 的评论有 6 条 —— 这类形态确实存在,
+只是稀缺, 所以更该被当成参考而不是靠模型自由发挥。
+
+**守卫**: `tests/test_doc_contract_guards.py` 1ad（7 条）。
 
 ---
 

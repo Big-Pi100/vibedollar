@@ -894,6 +894,27 @@ def t_warmup_actions():
     ck("['wbTabWarmup', 'warmup']" in js, "1ac.p tabDefs 里必须也加了这个 tab (否则点了没反应)")
 
 
+def t_high_engagement_refs():
+    """1ad. 触达/养号草稿要参考**同类帖的高互动回复** (owner 2026-09-23)。
+
+    owner: "触达评论应该去找同类型帖子的高互动率回复进行综合参考, 不然一来用词有可能显得 AI,
+    二来说的话可能互动率低 —— 目的是学真人说话、看看怎样的回复才有高互动率"。
+    实现: 读本地 comment_store(1000 万条, 带 score) → 同帖 + 同 sub 相似标题两条线, 只给事实;
+    任务书里明确"学语气与结构, 不要抄内容", 并点出两种高互动形态。
+    """
+    print("== 1ad. 高互动回复参考 (触达 + 养号) ==")
+    a = src("vibedollar_v2/pipeline/outreach_advice.py")
+    ck("def top_replies(" in a and "TOP_REPLY_MIN_SCORE" in a, "1ad.a 有 top_replies (按赞数取事实)")
+    ck("FROM comment_store" in a and "ORDER BY score DESC" in a, "1ad.b 读本地语料 + 按赞数排序")
+    ck("to_tsquery" in a and "ps.tsv @@" in a, "1ad.c 同类帖用 FTS 标题匹配 (不引入相似度模型)")
+    ck("def _refs_brief(" in a and "不要抄" in a, "1ad.d 任务书里有参考段且禁止照抄")
+    ck("refs=_refs_cache" in a and '"top_replies": top_replies(lead)' in a,
+       "1ad.e 同一次 advise 算一次, 既进任务书也进回执")
+    ck("lead finder + cold DM" in a, "1ad.f 任务书写明两种高互动形态 (含\"一句能力陈述\")")
+    w = src("vibedollar_v2/pipeline/warmup.py")
+    ck("top_replies" in w and "高互动回复参考" in w, "1ad.g 养号任务书也带参考")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -927,6 +948,7 @@ def main():
     t_warmup_subs()
     t_throttle()
     t_warmup_actions()
+    t_high_engagement_refs()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
