@@ -134,6 +134,28 @@ def _measure(subs: list[str]) -> dict:
     return out
 
 
+def is_warmup_sub(sub: str) -> bool:
+    """这个 sub 是不是我们养号清单里的社区 (决定"同类 sub"该按哪一套找)。"""
+    s = str(sub or "").strip().lower()
+    return any(str(x.get("sub", "")).lower() == s for x in WARMUP_SEED)
+
+
+def same_kind_subs(sub: str, limit: int = 4) -> list:
+    """养号社区的"同类 sub": **同类目**优先 (问答/猫/狗/梗...), 不够再补其它养号社区。
+
+    owner 2026-09-23: "如果一个 sub 没有平均值以上的也不用强行降低标准找, 因为总有同类型 sub 有合适案例"。
+    注意养号社区与订阅清单无关 —— 所以**不能**拿订阅的 sub 当同类 (那是另一个产品域)。
+    """
+    s = str(sub or "").strip().lower()
+    cat = next((x.get("category") for x in WARMUP_SEED
+                if str(x.get("sub", "")).lower() == s), "")
+    others = [x for x in WARMUP_SEED
+              if x.get("role") == "comment" and str(x.get("sub", "")).lower() != s]
+    same = [x["sub"] for x in others if cat and x.get("category") == cat]
+    rest = [x["sub"] for x in others if x["sub"] not in same]
+    return (same + rest)[:max(1, int(limit or 4))]
+
+
 def warmup_plan(api_key: str = "", karma=None, age_days=None) -> dict:
     """养号清单 + 今日该做什么 (零外部请求; 数据来自我们自己的抽样)。
 
@@ -326,11 +348,8 @@ def prompt_for(sub: str, post: dict | None = None) -> str:
         from vibedollar_v2.pipeline import outreach_advice as _oa2
         # 同类 sub = 同一类目的**养号社区** (梗图/猫狗/问答) —— 本社区选不出达标的写手时用它,
         #   **不降标准** (owner: "总有同类型 sub 有合适案例")。
-        _cat = next((x.get("category") for x in WARMUP_SEED
-                     if str(x.get("sub", "")).lower() == str(sub or "").lower()), "")
-        _fb = [x["sub"] for x in WARMUP_SEED
-               if x.get("role") == "comment" and str(x.get("sub", "")).lower() != str(sub or "").lower()
-               and (not _cat or x.get("category") == _cat)]
+        #   同类目优先, 不够再补其它养号社区 (same_kind_subs 已按这个顺序排好)
+        _fb = same_kind_subs(sub, limit=6)
         _sc = _oa2.style_corpus(sub, picks=3, total=10, fallback_subs=_fb)
         _oa2.style_brief(out, _sc, cap=10)
     except Exception:  # noqa: BLE001

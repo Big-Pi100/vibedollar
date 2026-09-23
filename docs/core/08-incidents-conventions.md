@@ -962,6 +962,24 @@ flair**（AITA 的 "Partassipant [1]"、NoStupidQuestions 的自定义 flair）�
 `Pristine_Shirt_3244` 4.7) + 24 条案例, 风格统计 平均 2.8 句 / 156 字 / 29% 含数字;
 r/buildinpublic (冷社区) → 自适应后仍有范例, 且**任务书 6832 字里确实带上了 `u/Sketaverse` 的评论**。
 
+**落地验证 (owner: "现在这些'达人'参考会被用到触达和养号的草稿创作中了吗")** —— 逐条实测, 两个都接上了,
+但**养号的来源社区往往不是当前那个** (这符合口径, 但必须知道):
+  · **触达**: `vibe_outreach_advice(4301)` (r/buildinpublic) → `style_corpus.picks=4`, 24 条案例,
+    任务书 **10692 字**里 4 位达人**全部出现** ✅。
+    顺带修一个真 bug: 旧写法按作者顺序 append, 前两位就能把 14 条配额吃光 → **第 4 位在任务书里
+    根本不出现**。改成**轮转取满** (`while len(ex) < cap_n`) 后每位都出现。
+  · **养号**: `vibe_warmup_prompt(NoStupidQuestions)` → 任务书里**有**达人范例 (长度 944 → 3558 字) ✅,
+    但来源是**同类目社区 r/Eyebleach** 的三位 (中位赞 17 / 15.5 / 3.5) —— 因为
+    NoStupidQuestions 在我们库里只有 **52 条评论且全部 0 赞**, 选不出人; AskReddit/ProgrammerHumor
+    **0 条**。按 owner 的口径**不降标准**, 于是换同类 sub。
+  · **同类 sub 必须分域**: 养号社区与订阅清单无关 —— 拿订阅的 sub 当"同类"是错的域。新增
+    `warmup.is_warmup_sub()` / `warmup.same_kind_subs()` (同类目优先, 再补其它养号社区),
+    工具按域取: 养号→养号清单; 其它→订阅清单 (`product_sub_list`)。
+  · **补语料脚本**: `scripts/backfill_warmup_comments.py` (逐帖按 link_id 拉评论, 带真实赞数;
+    `--fresh-posts` 先从档案拉最新帖)。实测 r/explainlikeimfive +673 条 (1224 条/522 条有赞),
+    但**作者维度仍选不出人** (673 条来自 12 帖 → 没人能在单帖批次里攒到 6 条) ⇒ 说明**光补评论不够,
+    还得摊到足够多的帖上**; 而 r/Eyebleach 那批 (早先按订阅池补过) 已经能稳定选出 3 位达人。
+
 **方法 2.0（owner 第三轮口径, 同日）**: "选人应该是**每个 sub 选**, 选的标准是**看平均值**并且要
 **剔除「偶发爆款」**, 这样对于任何订阅的产品触达或者养号, 都可以有**充足的余料**进行学习; 另外如果一个
 sub 没有平均值以上的也**不用强行降低标准**找, 因为总有**同类型 sub** 有合适案例"。落地:

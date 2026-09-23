@@ -1188,6 +1188,18 @@ def t_style_corpus():
        "1ak.e 确定性风格统计 (长度/句数/含数字/第一人称/结尾问句/高频开头词)")
     ck("def style_brief(" in a and "style_brief(out, style)" in a and "style=_style" in a,
        "1ak.f style_brief 进 draft_prompt (触达任务书)")
+    # 2026-09-23 实测: 按作者顺序 append 时, 前两位达人就把 14 条配额吃光 → 最后一位在任务书里
+    #   **根本不出现** (lead 4301 的第 4 位被截掉)。改成轮转, 保证每位被选中的达人都进任务书。
+    ck("while len(ex) < cap_n" in a and "idx < len(rows)" in a,
+       "1ak.k 范例进任务书是**轮转取满** (每位达人都出现, 不让前两个人吃光配额)")
+    ck("def same_kind_subs(" in src("vibedollar_v2/pipeline/warmup.py")
+       and "def is_warmup_sub(" in src("vibedollar_v2/pipeline/warmup.py"),
+       "1ak.l 养号域的同类 sub = 同类目养号社区 (不与订阅清单混)")
+    ck("_wu2.same_kind_subs(_sub) if _wu2.is_warmup_sub(_sub)" in src("vibedollar_v2/mcp_server.py"),
+       "1ak.m 工具按**域**取同类 sub (养号→养号清单; 其它→订阅清单)")
+    import pathlib as _pl
+    ck((_pl.Path(__file__).resolve().parents[1] / "scripts" / "backfill_warmup_comments.py").exists(),
+       "1ak.n 养号社区补评论语料的脚本存在 (否则那段范例永远是空的)")
     ck("style_corpus(sub, picks=3, total=10" in src("vibedollar_v2/pipeline/warmup.py"),
        "1ak.g 养号任务书也带范例富集")
     ck('d["style_corpus"] = _oa.style_corpus(' in src("vibedollar_v2/mcp_server.py"),

@@ -6071,9 +6071,12 @@ def vibe_top_commenters(
     #   **多条**评论集中起来 (这才是喂给写稿 LLM 的东西; 同一个块也已进任务书)。
     try:
         _sub = norm_sub(sub)
-        # 同类 sub = 该订阅清单里的其它社区 (同一个产品域) —— 本社区选不出达标写手时自动兜底, 不降标准
-        d["style_corpus"] = _oa.style_corpus(
-            _sub, fallback_subs=_oa.same_domain_subs(key, _sub))
+        # 同类 sub 按**域**取: 养号社区 → 养号清单里同类目的社区 (NOTE: 养号与订阅清单无关,
+        #   拿订阅的 sub 当同类是错的域); 其它社区 → 该订阅清单里的其它社区。都不降标准。
+        from vibedollar_v2.pipeline import warmup as _wu2
+        _fb = (_wu2.same_kind_subs(_sub) if _wu2.is_warmup_sub(_sub)
+               else _oa.same_domain_subs(key, _sub))
+        d["style_corpus"] = _oa.style_corpus(_sub, fallback_subs=_fb)
     except Exception as e:  # noqa: BLE001
         d["style_corpus"] = {"error": str(e)[:120]}
     return {"ok": True, "data": d}

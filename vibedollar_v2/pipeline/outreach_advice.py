@@ -915,17 +915,40 @@ def style_brief(out: list[str], corpus: dict | None, cap: int = STYLE_PROMPT_EXA
     """把"头部写手的范例富集"写进任务书 (与 `_refs_brief` 并列: 那个讲**内容**, 这个讲**声音**)。"""
     if not corpus or corpus.get("error"):
         return
-    ex = list(corpus.get("examples") or [])[:max(1, int(cap or STYLE_PROMPT_EXAMPLES))]
     pk = corpus.get("picks") or []
-    if not ex or not pk:
+    ex_all = list(corpus.get("examples") or [])
+    if not ex_all or not pk:
         return
+    cap_n = max(1, int(cap or STYLE_PROMPT_EXAMPLES))
+    by_author: dict = {}
+    for e in ex_all:
+        by_author.setdefault(str(e.get("author")), []).append(e)
+    # **轮转取满 cap** (2026-09-23 实测): 旧写法按作者顺序 append, 前两位达人就能把 14 条配额吃光
+    #   → 最后一位在任务书里**根本不出现** (lead 4301 的第 4 位就是这样被截掉的)。改成一人一条轮着来,
+    #   保证每位被选中的达人都至少有案例进任务书。
+    ex: list = []
+    idx = 0
+    while len(ex) < cap_n:
+        added = False
+        for a in pk:
+            rows = by_author.get(str(a.get("author"))) or []
+            if idx < len(rows):
+                ex.append(rows[idx])
+                added = True
+                if len(ex) >= cap_n:
+                    break
+        if not added:
+            break
+        idx += 1
     out.append("")
     out.append("【这个社区里**写得最好的人**是怎么说话的 —— 学结构与语气, 绝对不要抄句子】")
-    out.append("选出来的是 r/%s 上被赞最多的 %d 位作者 (各 >= 6 条评论), 下面是他们的**真实评论** (%d 条):"
-               % (corpus.get("sub"), len(pk), len(ex)))
-    by_author: dict = {}
-    for e in ex:
-        by_author.setdefault(str(e.get("author")), []).append(e)
+    _n_sub = sum(1 for a in pk
+                 if str(a.get("from_sub") or "").lower() == str(corpus.get("sub") or "").lower())
+    out.append("选出来的是 r/%s 上写得最稳的 %d 位作者 (按**中位赞**排, 已剔掉「偶发爆款」%s), "
+               "下面是他们的**真实评论** (%d 条):"
+               % (corpus.get("sub"), len(pk),
+                  ("; 其中 %d 位来自同类社区" % (len(pk) - _n_sub)) if _n_sub < len(pk) else "",
+                  len(ex)))
     for a in pk:
         au = str(a.get("author"))
         rows = by_author.get(au)
