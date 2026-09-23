@@ -1041,6 +1041,19 @@ spam，Reddit 会封号，后果自负。工具 = `vibe_top_commenters`（工具
 公网 502 才暴露的）；SSH 在业务机上本来就间歇性 banner timeout，所以"ssh 连不上"不能当成
 "服务没事"的证据。
 
+**监控时抓到的一处"静默降级" (同日 22:5x)**: 养号复查把 owner 那条评论 (`pbj87ut`) 从 `alive` 写成了
+`unknown` —— 看起来像"评论被删了", 实际是**服务端到档案的读超时** (`ReadTimeout`, 刚跑完 ~1 万条评论的
+补采之后尤其明显; 同期 v3-backend 也在报同样的错), 而 `fetch_ids` 只有 **1 次尝试**, 一次抖动就变成
+"一条都没查到"。两处修:
+  · `recheck_logged()`: 批量查询**一行都没回来**时判定为**请求失败**, **不写状态**(保留上一次的
+    `alive/removed` 结论), 返回 `fetch_ok=false` + 明说"这轮没取到, 下轮重试" —— 失败绝不冒充"评论没了";
+  · `fetch_ids(retries=)`: 关键路径 (养号/触达复查) 用 **3 次尝试 + 5s 间隔**。
+修后实测: `fetch_ok=true, state=alive, score=1, checks=3` (那条评论其实一直在, 还有 1 个赞)。
+
+**运维观察 (同日)**: 我这一晚为验证连续部署了 7-8 次 → `v3-backend` 被重启 3 次/30 分钟, 调度器的
+**内存计时器被反复重置** (停机不计数据, 但 60s/30min 的节奏会被推迟)。纪律: 成批改动**攒一次部署**,
+别把生产调度器当开发热重载用。
+
 **守卫**: `tests/test_doc_contract_guards.py` **1ad.w–ab**（表 / 存稿函数 / `draft=` 契约 / 整屏工具 / 补鉴权 /
 skill 文案）+ **1ae**（正文 / 复核 / 纪律口径 / tie-break / next 措辞 / skill 两份）+ **1af**（TTL 刷新 /
 v2 树 provider / 丢弃无时间戳 / 有草稿在前 / 界面 force + 新鲜度文案 / skill 两份）+ **1ag**（复查腿 /

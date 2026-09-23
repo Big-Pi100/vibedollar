@@ -184,8 +184,13 @@ def fetch_author_comments(username: str, since_ts: int, limit: int = DISCOVER_LI
     return list((data or {}).get("data") or [])
 
 
-def fetch_ids(ids: list[str]) -> dict:
-    """批量精确查 `/comments/ids` (100 个/请求)。"""
+def fetch_ids(ids: list[str], retries: int = 1, wait_sec: int = 3) -> dict:
+    """批量精确查 `/comments/ids` (100 个/请求)。
+
+    2026-09-23 (监控时实测): 服务端到档案的读**会间歇性 ReadTimeout** (跑完一次 ~1 万条评论的
+    补采之后尤其明显), 而这里原来只有 **1 次尝试** → 一次抖动就让调用方看到"一条都没查到"
+    (养号复查把存活写成 unknown)。所以把重试次数做成参数, 关键路径 (养号/触达复查) 用 3 次。
+    """
     from vibedollar_v2.pipeline.providers import arctic_shift_provider as _asp
     out: dict[str, dict] = {}
     clean = [_strip_kind(i) for i in (ids or []) if str(i).strip()]
@@ -193,7 +198,15 @@ def fetch_ids(ids: list[str]) -> dict:
         chunk = [x for x in clean[i:i + RECHECK_BATCH] if x]
         if not chunk:
             continue
-        data = _get(f"{_asp.ENDPOINT}/comments/ids?ids={','.join(chunk)}", timeout=20)
+        data = None
+        for _try in range(max(1, int(retries))):
+            try:
+                data = _asp._get(f"{_asp.ENDPOINT}/comments/ids?ids={','.join(chunk)}",
+                                 timeout=20, retries=1, wait_sec=int(wait_sec))
+            except TypeError:      # 老签名兼容
+                data = _get(f"{_asp.ENDPOINT}/comments/ids?ids={','.join(chunk)}", timeout=20)
+            if data:
+                break
         if not data:
             continue
         for r in (data.get("data") or []):

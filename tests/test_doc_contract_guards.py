@@ -1057,6 +1057,13 @@ def t_warmup_effect_monitor():
        "1ag.a recheck_logged: 6 小时一轮 + 按 comment_id 批量查存活")
     ck("def effect_stats(" in w and "alive_rate" in w and "score_sum" in w and "by_sub" in w,
        "1ag.b effect_stats: 存活率 + 累计赞数(≈karma) + 分社区 + 最好的几条")
+    # 2026-09-23 监控实测: 服务端↔档案间歇 ReadTimeout, 一次抖动就把 alive 写成 unknown →
+    #   请求失败必须与「查不到」分开, 且关键路径要有重试。
+    ck("if ids and not states:" in w and "fetch_ok" in w,
+       "1ag.k 复查: 批量查询一行都没回来 = 请求失败 → **不写状态** (保留上次结论)")
+    ck("def fetch_ids(ids: list[str], retries: int = 1" in src("vibedollar_v2/pipeline/outreach_monitor.py")
+       and "fetch_ids(ids, retries=3" in w,
+       "1ag.l fetch_ids 支持重试, 复查用 3 次 (抗档案抖动)")
     ck("replies_n" in w and "score=COALESCE(?, score)" in w and "checks_n" in w,
        "1ag.c 写回存活/赞数/有人回 (COALESCE 不把查不到的覆盖成空)")
     for _c, _t in (("score", "INTEGER"), ("replies_n", "INTEGER"), ("checks_n", "INTEGER")):

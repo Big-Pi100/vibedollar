@@ -610,9 +610,21 @@ def recheck_logged(days: int = WARMUP_RECHECK_DAYS, limit: int = WARMUP_RECHECK_
     ids = [str(dict(r)["comment_id"]) for r in rows]
     states = {}
     try:
-        states = _om.fetch_ids(ids)
+        # 关键路径用 3 次尝试 (实测服务端↔档案会间歇 ReadTimeout; 见 fetch_ids 的 docstring)
+        states = _om.fetch_ids(ids, retries=3, wait_sec=5)
     except Exception as e:  # noqa: BLE001
         print(f"[warmup] 复查取数失败: {e!r}", flush=True)
+    # 2026-09-23 (实测踩到): 批量查询**失败**时 fetch_ids 返回空 dict, 旧写法会把所有行写成
+    #   state='unknown' —— 于是一次限流就把"存活"改成"查不到", effect 里的存活率直接掉到 0
+    #   (owner 那条 pbj87ut 就从 alive 变成了 unknown, 而它其实还在)。ids 都是真实 comment_id,
+    #   一行都没回来 = 请求失败, 这时**不写状态**, 只报错让下一轮重试。
+    if ids and not states:
+        return {"due": len(rows), "checked": 0, "alive": 0, "removed": 0, "self_deleted": 0,
+                "unknown": 0, "score_sum": 0, "replies_checked": 0, "requests": 0,
+                "fetch_ok": False,
+                "error": ("档案批量查询没有返回任何行 (可能限流/超时) —— 本轮**不写状态**, "
+                          "保留上一次的结论, 下一轮重试"),
+                "note": "失败与「查不到」必须分开: 前者不该冒充「这条评论没了」。"}
     alive = removed = selfd = unknown = 0
     score_sum = replies_checked = 0
     c = _conn()
@@ -658,7 +670,7 @@ def recheck_logged(days: int = WARMUP_RECHECK_DAYS, limit: int = WARMUP_RECHECK_
             pass
     return {"due": len(rows), "checked": len(rows), "alive": alive, "removed": removed,
             "self_deleted": selfd, "unknown": unknown, "score_sum": score_sum,
-            "replies_checked": replies_checked,
+            "replies_checked": replies_checked, "fetch_ok": True,
             "requests": (len(ids) + 99) // 100 + replies_checked}
 
 
