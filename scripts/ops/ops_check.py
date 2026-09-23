@@ -1111,10 +1111,15 @@ except Exception as e:
 # 8. SEO/GEO 每日基础检查 (2026-08-22: 爬虫视角站点可访问性)
 try:
     seo = OUT.setdefault("seo", {})
-    # 2026-09-23 (巡检"假红"排查): 业务机 curl 自己的公网域名要走 CF 回环, 实测间歇 **000**
-    #   (超时) —— 而从外部实测同时刻全是 200。于是把"外部探测失败"与"源站真的坏了"分开:
-    #   每个 URL 额外探一次**本机源站** (127.0.0.1 + Host), 并对外部结果重试 1 次。
-    #   inspect.py 据此决定级别: 外部失败但源站 200 → 🟡 (多为 CF/回环抖动), 源站也失败 → 🔴。
+
+    # 2026-09-23 (owner 让详解"SEO 外部探针" + 排查假红): 业务机 curl **自己的公网域名**要走
+    #   Cloudflare 回环, 实测两种抖动:
+    #     ① 状态码 000 (连接/超时) —— 之前把"回环抖动"报成"站点挂了";
+    #     ② **状态码 200 但 body 是空的** (实测 /sitemap.xml 与 /robots.txt 连续 3 次 0 字节,
+    #        而同一时刻**源站** 778B/341B 完全正常) —— 之前会把"取不到内容"算成
+    #        "sitemap 空 / robots 缺 Sitemap 引用 / llms 不含 mcp", 全是假事实。
+    #   所以每个 URL 记三样: code (外部码) / origin_code (本机源站码) / body_src (内容取自哪) ,
+    #   内容提取**外部空就重试, 再空就退回源站**, 并把来源写进回执供 inspect 判级。
     for name, url, check in [
         ("home", "https://vibedollar.net/", "200"),
         ("robots", "https://vibedollar.net/robots.txt", "robots"),
@@ -1129,25 +1134,31 @@ try:
         _ocode = sh("curl -s -m 8 -o /dev/null -w '%{http_code}' -H 'Host: vibedollar.net' "
                     f"'http://127.0.0.1{_path}'")
         seo[name] = {"code": code, "origin_code": _ocode}
-        _use = code if code == "200" else _ocode      # 外部失败就退回源站内容 (内容一样)
-        if check == "robots" and _use == "200":
-            body = sh(f"curl -s -m 12 '{url}'") if code == "200" else \
-                sh("curl -s -m 8 -H 'Host: vibedollar.net' 'http://127.0.0.1" + _path + "'")
-            seo[name]["has_sitemap_ref"] = "Sitemap" in body
-        if check == "sitemap" and _use == "200":
-            body = sh(f"curl -s -m 12 '{url}'") if code == "200" else \
-                sh("curl -s -m 8 -H 'Host: vibedollar.net' 'http://127.0.0.1" + _path + "'")
-            seo[name]["urls"] = body.count("<url>")
-        if check == "llms" and _use == "200":
-            body = sh(f"curl -s -m 12 '{url}'") if code == "200" else \
-                sh("curl -s -m 8 -H 'Host: vibedollar.net' 'http://127.0.0.1" + _path + "'")
-            seo[name]["has_mcp"] = "mcp" in body.lower()
+        if check != "200":
+            # body: 外部 (空则重试一次) → 退回源站; 记来源
+            body, src = "", "empty"
+            for _try in range(2):
+                body = sh(f"curl -s -m 12 '{url}'")
+                if body.strip():
+                    src = "external"
+                    break
+                time.sleep(2)
+            if not body.strip():
+                body = sh("curl -s -m 8 -H 'Host: vibedollar.net' 'http://127.0.0.1" + _path + "'")
+                src = "origin" if body.strip() else "empty"
+            seo[name]["body_src"] = src
+            if check == "robots":
+                seo[name]["has_sitemap_ref"] = "Sitemap" in body
+            if check == "sitemap":
+                seo[name]["urls"] = body.count("<url>")
+            if check == "llms":
+                seo[name]["has_mcp"] = "mcp" in body.lower()
     # 2026-08-23: SEO/GEO 指标验证 — nginx 访问日志 (blog 访问 + AI 爬虫)
+    # 2026-09-23: 这行在我重写上面那段时**被误删** → NameError → 整段 SEO 变成 {"err": ...}
+    #   (报告里 SEO 段直接空掉, 而且没有任何告警)。教训: try/except 吞掉整段的写法必须有
+    #   "探针自己失败要可见"的出口 —— inspect.py 现在会把 seo.err 渲染成 🟡。
     alog = "/var/log/nginx/access.log"
     if os.path.exists(alog):
-        # R30 (2026-08-26 冷启动计划 W1): 排除扫描器/探测路径 —
-        # 34.96.36.178 等恶意探测 (/blog/api/v1 .env .git wp- admin)
-        # 污染计数 (231 假访问) → 只数真实文章访问
         seo["visits_blog_today"] = sh(
             f"grep 'blog/' {alog} | grep -vE 'api|graphql|rest|[.]env|[.]git|wp-|admin' "
             f"| grep -c 'blog/' | head -1") or "0"

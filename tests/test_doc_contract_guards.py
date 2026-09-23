@@ -1312,6 +1312,26 @@ def t_cleanup_and_pay_probe():
        "1ap.e monitor_check 有 dest 映射 (反向漂移不再当野文件)")
 
 
+def t_seo_probe_honesty():
+    """1aq. SEO 外部探针的诚实性 (owner: "SEO 外部探针详细解释")。
+
+    探针链路: 业务机 curl 自己的公网域名 → Cloudflare 边缘 → **回源到它自己** (hairpin)。
+    实测两种抖动: ① 状态码 000; ② **200 但 body 空** (sitemap/robots 连续 3 次 0 字节,
+    而同刻源站 778B/341B 正常)。旧写法会把 (2) 算成"sitemap 空 / robots 缺引用" —— 全是假事实。
+    """
+    print("== 1aq. SEO 探针: 状态码 + 源站 + body 来源三样都要看 ==")
+    oc = src("scripts/ops/ops_check.py")
+    ck('seo[name]["body_src"] = src' in oc and "origin_code" in oc,
+       "1aq.a 每个 URL 记 code / origin_code / body_src (外部空就退回源站并标注来源)")
+    ck('alog = "/var/log/nginx/access.log"' in oc and "access.log" in oc,
+       "1aq.b 访问日志段还在 (重写探针时误删 alog 导致整段 SEO NameError —— 已恢复)")
+    ins = src("scripts/ops/inspect.py")
+    ck('_bs != "empty"' in ins and "SEO 探针执行失败" in ins,
+       "1aq.c 内容判据只在真取到内容时算数; 探针自身失败要可见 (🟡)")
+    ck('str(item.get("origin_code") or "") == "200"' in ins and "[内容取自源站]" in ins,
+       "1aq.d 报告图标与告警同口径 (外部 000+源站 200 → 🟡 且标注来源)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1357,6 +1377,7 @@ def main():
     t_patrol_never_silent()
     t_retired_sections()
     t_cleanup_and_pay_probe()
+    t_seo_probe_honesty()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

@@ -391,6 +391,9 @@ def main():
 
     # 8. SEO/GEO 告警 (每日基础检查)
     seo = d.get("seo", {}) or {}
+    if isinstance(seo, dict) and seo.get("err"):
+        # 探针自己失败必须可见 (2026-09-23: 一个 NameError 让整段 SEO 静默空掉, 报告里啥都没有)
+        issues.append(("🟡", f"SEO 探针执行失败: {seo.get('err')} (本段数据缺失, 非站点故障)"))
     for name, item in seo.items():
         # 仅 URL 检查项 (home/robots/sitemap/llms — 有 code 键); 统计项 (visits/crawlers) 跳过
         if not (isinstance(item, dict) and "code" in item):
@@ -404,10 +407,18 @@ def main():
                                      f"（多为 CF/回环抖动，非站点故障）"))
             else:
                 issues.append(("🔴", f"SEO {name}: HTTP {item.get('code')} (源站 {_oc or '?'})"))
-        if name == "robots" and isinstance(item, dict) and item.get("code") == "200" and not item.get("has_sitemap_ref"):
+        # 内容类判据只在**真的取到内容**时才算数 —— 外部 200 但 body 空 (回环截断) 时指标来自
+        # 源站; 两边都空 (body_src=empty) 才算"内容为空"
+        _bs = str(item.get("body_src") or "")
+        if name == "robots" and _bs != "empty" and not item.get("has_sitemap_ref"):
             issues.append(("🟡", "robots.txt 缺 Sitemap 引用"))
-        if name == "sitemap" and isinstance(item, dict) and item.get("code") == "200" and not item.get("urls"):
+        if name == "sitemap" and _bs != "empty" and not item.get("urls"):
             issues.append(("🟡", "sitemap.xml 空"))
+    _org = [n for n, it in seo.items()
+            if isinstance(it, dict) and it.get("body_src") == "origin"]
+    if len(_org) >= 2:
+        issues.append(("🟡", "SEO 外部探测 body 被回环截断 (%s) — 内容指标已改用**源站**"
+                             % "/".join(_org)))
     biz = d.get("biz", {}) or {}
     if biz.get("err"):
         issues.append(("🟡", f"业务指标读取失败: {biz['err'][:40]}"))
@@ -897,8 +908,16 @@ def main():
                     extra = f" urls={item.get('urls', 0)}"
                 elif name == "llms" and "has_mcp" in item:
                     extra = f" mcp={'✅' if item.get('has_mcp') else '❌'}"
-                mark = "✅" if item.get("code") == "200" else "🔴"
-                L.append(f"- {mark} {name}: HTTP {item.get('code')}{extra}")
+                # 2026-09-23: 图标与告警**同一口径** —— 外部 000 但源站 200 是 🟡 (回环抖动),
+                #   不是 🔴 (否则同一件事在报告里一行红一行黄, 读者会以为有两处故障)。
+                if item.get("code") == "200":
+                    mark = "✅"
+                elif str(item.get("origin_code") or "") == "200":
+                    mark = "🟡"
+                else:
+                    mark = "🔴"
+                _src = (" [内容取自源站]" if item.get("body_src") == "origin" else "")
+                L.append(f"- {mark} {name}: HTTP {item.get('code')}{extra}{_src}")
     cost = d.get("cost", {})
     if cost:
         # 2026-08-28: 缓存降本观察 (ops_check 提供 cache_hit_rate/yuan_real)
