@@ -245,6 +245,8 @@ window.VibeLangTexts = {
   'wu.draftPh': { zh: "把你**实际发出去**的那条评论粘进来（可留空）", en: "Paste the comment you actually posted (optional)" },
   'wu.logged': { zh: "已记账 · 今天共 {n} 条", en: "Logged · {n} today" },
   'wu.needKey': { zh: "先在账户页拿到 API key", en: "Get an API key first" },
+  'wu.copyDraft': { zh: "复制草稿", en: "Copy draft" },
+  'wu.loggedBadge': { zh: "已记录", en: "Logged" },
   'wu.refs': { zh: "看参考", en: "Top replies" },
   'wu.refsEmpty': { zh: "这条帖暂时没有可参考的高赞回复", en: "No reference replies for this thread yet" },
   // 2026-09-23: 同类帖高互动回复参考 (触达卡片 + 养号卡片共用)

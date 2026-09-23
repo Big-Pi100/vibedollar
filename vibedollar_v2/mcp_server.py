@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
-2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 47 个)。
+2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 48 个)。
 
-工具面 (47 个 — 按职责分组):
+工具面 (48 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -28,11 +28,12 @@
   目录面 1:     vibe_sub_search (全量目录按名称/简介检索 + 分页 — 体量以回执 total 为准; 2026-09-11 C1)
   账户设置 2:   vibe_set_lang (默认语言 — 防语言漂移) /
                 vibe_set_currency (结算币种 usd|cny — 决定超量从哪个钱包扣)
-  账号养号 4:   vibe_account_ramp (养号体检 + 路线建议 — "karma 不够怎么办"的可执行答案) /
+  账号养号 5:   vibe_account_ramp (养号体检 + 路线建议 — "karma 不够怎么办"的可执行答案) /
                   **vibe_warmup_subs** (养号社区清单: 梗图/猫狗/问答等无门槛高互动社区,
                   带我们实测的评论/发帖移除率; **与需求线索池独立**, 2026-09-23 owner) /
                   **vibe_warmup_prompt** (养号评论任务书: 扫描→草稿→复制粘贴 那一环; 写死禁止
                   链接/产品名/推销语气 — 养号不是推广) /
+                  **vibe_warmup_threads** (养号帖列表 + 已存草稿, 一次给 app 渲染整屏) /
                   **vibe_warmup_log** (养号台账: 独立记录, 可选 comment_id 查存活)
   交付详情 1:   vibe_get_delivered (单条交付详情; 仅详情级调用记回访, 防翻页虚高)
   库存清理 1:   vibe_pool_purge (清理未领取库存 status='new' — 供给侧"清库存", 先 dry_run)
@@ -59,6 +60,7 @@
    2026-09-23 +vibe_outreach_confirm_link → 44 (被删回复只能靠贴链接确认);
    2026-09-23 +vibe_warmup_subs → 45 (养号社区清单独立出来);
    2026-09-23 +vibe_warmup_prompt / +vibe_warmup_log → 47 (养号动作闭环: 任务书 + 台账);
+   2026-09-23 +vibe_warmup_threads → 48 (养号帖列表+草稿, 与触达同构: 复制草稿而非任务书);
    ⚠️ 2026-09-21 **复核**: 实际 @mcp.tool() = **41** —— 上面这份流水从 09-14 的 37 起就没再对过,
    中间又加了 3 个没人计数。**手写计数必然漂**: 守卫 test_doc_contract_guards 1i 现在直接数
    decorator 与本行对比, 不一致就红。)
@@ -6017,19 +6019,24 @@ def vibe_warmup_prompt(
     post_id: str = "",
     title: str = "",
     body: str = "",
+    draft: str = "",
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """**养号评论任务书** (给 agent 写; 服务端零 LLM) —— 与 `draft_prompt` 同形, 但规矩相反。
+    """**养号评论任务书 + 交稿** (给 agent 用; 服务端零 LLM) —— 与触达**完全同构**。
 
     养号评论的目标是"像这个社区里的普通用户", **不是推广**: 任务书里写死了禁止项 (链接/产品名/
-    推销语气/套话开头/\"I am building…\"), 并要求"没话说就跳过这条"。
+    推销语气/套话开头/"I am building…"), 并要求"没话说就跳过这条"。
 
-    用法 (与触达界面同构: 扫描 → 草稿 → 复制粘贴):
+    用法 (与触达界面同构: 扫描 → agent 写 → 用户在 app 里**复制草稿** → 记为已发):
       1. `vibe_warmup_subs()` → 挑一个**低移除率**的社区;
-      2. `vibe_sub_corpus(sub=..., limit=200)` → 扫该 sub 的本地语料, 挑一条你有话说的帖;
+      2. `vibe_warmup_threads(sub=..., limit=20)` → 拿帖子列表 (界面同款; 或 `vibe_sub_corpus`) ;
       3. 本工具 (`sub` + 那条帖的 `title`/`body`) → 拿任务书给你的 LLM 写 1-3 句;
-      4. 发完用 `vibe_warmup_log(sub=..., post_id=..., draft=..., comment_id=...)` 记账。
+      4. **把写好的那条用 `draft=` 回传** → 服务端存下来, 用户在 app 的养号卡片上点「复制草稿」
+         (2026-09-23 owner: "养号也应该让 agent 去完成, 直接复制草稿, 而不是复制任务书");
+      5. 发出后用 `vibe_warmup_log(sub=..., post_id=..., draft=..., comment_id=...)` 记账。
     """
+    key = _require_auth_read(headers)   # 2026-09-23: 原来漏了鉴权 (存草稿后必须有)
+    _ensure_schema()
     from vibedollar_v2.pipeline import warmup as _wu
     s = norm_sub(sub)
     if not s:
@@ -6042,15 +6049,29 @@ def vibe_warmup_prompt(
                                 api_key=key)
     except Exception:  # noqa: BLE001
         _refs = []
+    written = _wu.save_draft(key, s, post_id, draft) if str(draft or "").strip() else False
+    stored = ""
+    if post_id:
+        stored = (_wu.drafts_map(key, s, [post_id]) or {}).get(str(post_id), "")
     return {"ok": True, "data": {
         "sub": s,
+        "post_id": post_id or None,
         "prompt": _wu.prompt_for(s, post),
         "refs": _refs,
         "scan_hint": _wu.scan_hint(s),
-        "next": {"do": "vibe_warmup_log",
-                 "why": "写完发出去之后记账 (可选带 comment_id, 我们会去档案里查它还在不在)",
-                 "args": {"sub": s, "post_id": post_id or "<the post you commented on>",
-                          "draft": "<你发出去的那条评论>"}},
+        # 与触达同构的"交稿"契约: 传了 draft 就是本次写入 (draft_written),
+        #   draft_stored 表示这条帖当前是否已有一版 (与本次调用无关)。
+        "draft_written": bool(written),
+        "draft_stored": bool(stored),
+        "outreach_draft": stored or None,
+        "next": ({"do": "vibe_warmup_log",
+                  "why": "用户在 app 上复制并发出后记账 (可选带 comment_id, 我们会去档案里查它还在不在)",
+                  "args": {"sub": s, "post_id": post_id or "<the post you commented on>",
+                           "draft": stored or "<你发出去的那条评论>"}}
+                 if written or stored else
+                 {"do": "vibe_warmup_prompt",
+                  "why": "把写好的 1-3 句用 draft= 回传, 用户就能在 app 上直接复制",
+                  "args": {"sub": s, "post_id": post_id, "draft": "<你写的评论>"}}),
     }}
 
 
@@ -6080,6 +6101,73 @@ def vibe_warmup_log(
         return _err(out.get("error") or "记录失败", "retry later")
     out["today"] = _wu.today_stats(key)
     return {"ok": True, "data": out}
+
+
+@mcp.tool()
+def vibe_warmup_threads(
+    sub: str,
+    limit: int = 20,
+    order: str = "new",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """**养号帖列表 (界面同款)**: 本地语料里的帖 + 它**已存的养号草稿** + 是否已记过账。
+
+    一次调用给 app 渲染整屏 (不用逐卡扇出)。与触达界面同构:
+      卡片有草稿 → 「复制草稿」; 没草稿 → agent 用 `vibe_warmup_prompt(draft=...)` 交稿后出现。
+    """
+    key = _require_auth_read(headers)
+    _ensure_schema()
+    from vibedollar_v2.pipeline import warmup as _wu
+    s = norm_sub(sub)
+    if not s:
+        return _err("sub 不能为空", "pass the subreddit name without r/")
+    lim = min(max(1, int(limit or 20)), 60)
+    desc = "DESC" if str(order or "new").lower() != "old" else "ASC"
+    posts, drafts, logged = [], {}, set()
+    conn = _init_db()
+    try:
+        rows = conn.execute(
+            "SELECT post_id, title, author, score, comments_count, created_utc, url, flair "
+            "FROM post_store WHERE sub=? ORDER BY created_utc " + desc + " LIMIT ?",
+            (s, lim)).fetchall()
+        for r in rows:
+            d = dict(r)
+            posts.append({"post_id": str(d.get("post_id")), "title": d.get("title") or "",
+                          "author": d.get("author") or "", "score": int(d.get("score") or 0),
+                          "comments_count": int(d.get("comments_count") or 0),
+                          "created_utc": int(d.get("created_utc") or 0),
+                          "url": d.get("url") or "", "flair": d.get("flair") or ""})
+        ids = [x["post_id"] for x in posts]
+        drafts = _wu.drafts_map(key, s, ids)
+        try:
+            if ids:
+                ph = ",".join("?" * len(ids))
+                logged = {str(dict(x)["post_id"]) for x in conn.execute(
+                    "SELECT DISTINCT post_id FROM warmup_log WHERE api_key=? AND sub=? "
+                    "AND post_id IN (" + ph + ")", tuple([key, s] + ids)).fetchall()}
+        except Exception:  # noqa: BLE001
+            logged = set()
+    finally:
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001
+            pass
+    for x in posts:
+        x["draft"] = drafts.get(x["post_id"]) or None
+        x["logged"] = x["post_id"] in logged
+    n_draft = sum(1 for x in posts if x.get("draft"))
+    return {"ok": True, "data": {"sub": s, "order": str(order or "new"), "returned": len(posts),
+            "with_draft": n_draft, "drafts_missing": max(0, len(posts) - n_draft),
+            "posts": posts,
+            "next": ({"do": "vibe_warmup_prompt",
+                     "why": "%d 条还没草稿 —— 让你的 LLM 按任务书写 1-3 句并回传给 draft=" % max(0, len(posts) - n_draft),
+                     "args": {"sub": s, "post_id": "<post_id>", "title": "<title>", "body": "<body>",
+                              "draft": "<你写的 1-3 句>"}} if n_draft < len(posts) else
+                    {"do": "vibe_warmup_log",
+                     "why": "草稿齐了: 在 app 上复制发出, 然后用它记账",
+                     "args": {"sub": s, "post_id": "<post_id>", "draft": "<发出的评论>"}}),
+            "note": ("养号评论 = 像这个社区的普通用户说话 (禁止链接/产品名/推销); "
+                     "草稿由你的 agent 写并回传, 用户在 app 上直接复制。")}}
 
 
 @mcp.tool()

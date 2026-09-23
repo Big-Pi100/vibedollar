@@ -202,6 +202,7 @@
 | 2026-09-23 | **养号 pane 上线（"养号版触达界面"完整闭环）** —— app 工作台第 6 个 tab「养号」：下拉只列低移除率+评论不受限社区 → 帖子卡片（标题/赞数/评论数/flair）→ 「复制任务书」（喂给 AI 客户端写 1-3 句）→ 「我已发」（粘贴实际评论记账，徽章 +1）。文案全 i18n；线上 app.js?v=2026092315 | 已上线，见 §3.23 |
 | 2026-09-23 | **养号动作闭环（"养号版触达界面"的服务端）** —— owner 问"养号能否做成触达界面: 扫描 sub → 给草稿 → 复制粘贴"。能做，但写死一条边界：**养号评论不是推广文案**（任务书禁止链接/产品名/推销语气/套话开头，且"没话说就跳过"），否则等于把 spam 自动化。落地：`vibe_sub_corpus`(扫描, 既有) → `vibe_warmup_prompt`(任务书) → `vibe_warmup_log`(独立台账 `warmup_log`, 可带 comment_id 查存活)；`vibe_warmup_subs.progress` 给今日进度 | 已上线，见 §3.23；守卫 1ac |：`karma<50 或 年龄<30 天` = 冷号 → 每天 ≤2 条、同 sub ≤1 条、间隔 ≥30 分钟；强制点三处（`declare_sent` 拒绝 / `confirm_by_link` 拒绝 / `advise` 不下发任务书）。顺带修 `_mark_declared` 不写 `outreach_author` 导致按账号统计数不到的坑 —— 实测：声明 1 条后再声明被拒，原因与"最早可再发"写清 | 已上线，见 §3.22；守卫 1ab |
 | 2026-09-23 | **养号社区清单独立成体系**（owner: "把养号 sub 独立出来…快速积累 karma"）：抽了 23 个候选（梗图/猫狗/问答），用**实测**排序 —— 意外发现 `memes`/`dankmemes` 的 **评论需版主批准**（新号说不上话），而 `NoStupidQuestions`/`ProgrammerHumor` 评论移除率 **0%**、宠物照区（OneOrangeBraincell 发帖移除 2%、cats 6%）才是最安全的攒 karma 去处；`dogpictures` 规则原文"先养满一个月 + 零容忍 karma farming"直接劝退。落地为 `pipeline/warmup.py` + 工具 `vibe_warmup_subs`（挂进 `vibe_account_ramp`），与新号档案联动给档位/每日纪律/ETA，且**与需求线索池完全解耦** | 已上线，见 §3.21；守卫 1aa |：新号 + `r/SideProject`（抽样评论移除率 **44%**）+ 反复被删 + 草稿开头 32% 重复 = 垃圾账号指纹（草稿里 0 条含链接，不是贴链接导致）。修法：①版块移除率进入决策点（每行 `sub_removal_rate` + `advice.risk` + 卡片标红 + 冷号复制前确认）；②被删熔断（同账号 7 天 ≥2 条被移除 → 停 48h，`pause_state`/`outreach_pause`，熔断期间不下发草稿任务书） | 已上线，见 §3.20；守卫 1z |
+| 2026-09-23 | **养号也改成「agent 交稿 → 用户复制草稿」**（owner: "Warm-up 应该也是让 agent 去完成, 就像触达一样, 直接复制草稿, 而不是复制任务书"）—— 养号卡片原来给的是**任务书**（用户还得自己找 AI、贴指令、贴回来），与触达那条已经跑通的路（`draft=` 交稿 → 卡片显示成稿 → 点「复制草稿」）不一致。落地：新表 `warmup_draft` + `warmup.save_draft/drafts_map` + `vibe_warmup_prompt(draft=)` 落库（`draft_written`/`draft_stored`）+ 新工具 `vibe_warmup_threads`（帖子列表一次带回草稿，一屏 20 条不扇出）+ app 主按钮「复制草稿」（`data-wu-copy`）。顺带补上 `vibe_warmup_prompt` 漏掉的鉴权 | 已上线，见 §3.25 |
 | 2026-09-23 | **owner 的 Reddit 号被平台封禁（不是我们 bug）+ 换号必须清发现游标** —— 用 owner 给的三条链接逐一查证: 评论在档案里存在但 `author=[deleted]`/`body=[removed]`/`author_fullname=null`，同帖别人作者名全部正常，而 `author=BigPi100` 全档案 **0 评论 0 帖子** → 账号级限制（owner 无痕窗口确认"确实已被封禁"）。换用新号 `Desperate_Suit_7624`：已写入账户档案并把 `outreach_discover_at` 置 NULL（否则旧号游标会整段跳过新号历史）；`vibe_outreach_profile` 现在**只要用户名真的变了就自动清游标** | 已切换 + 已修 (§3.19)，守卫 1y |+「刚确认的掉进已结束」= 计数与阶段判定不同源** —— 注册触达时 `_write_match` 自动写 `outcome=contacted`（09-14 旧决定），而阶段模型里 `已结束` 优先级最高 → 一登记就进已结束；同时服务端 counts 不看 outcome → chip 有数、tab 无卡。修法：counts 与 `relStageOf` 同序同集 + **注册不再写 outcome**（判定归消费方）+ 清掉历史自动 outcome + 徽章措辞改「已被 Reddit 移除」（附 AutoMod/账号受限解释）。另外查到 owner 的号在**两个独立档案里 0 评论 0 帖子**、评论正文 `[removed]`、作者 `[deleted]` → 疑似 **shadowban/账号被平台限制**（非我方 bug） | 已修，见 §3.18；守卫 1x |
 | 2026-09-23 | **「贴链接查不到」原来什么都不存 = 静默失效** —— owner 问「会一直监控状态吗」，查代码发现那个 comment_id 当时被丢掉，之后不会有任何复查（按用户名的发现腿对 `[deleted]` 作者无能为力）。改成**认领 + 重试**：存 `outreach_claim_*`，`retry_claims()` 挂 6h 一轮、按 id 批量重查、7 天封顶、命中即自动补登记；顺带修 `monitor_step` 用 `max(outreach_checked_at)` 选用户（核对一次就顺延 6h）→ 改用发现游标 | 已上线，见 §3.17；守卫 1w |
 | 2026-09-23 | **被删回复只能靠贴链接确认 + 发现节奏回到真 6h（owner: "1.要 2.是的"）** —— 新增工具 `vibe_outreach_confirm_link`（从链接解析 comment_id → 查证存在性 + 帖归属 → 登记；`provenance=user_link`）+ 前端待确认卡片「贴链接确认」；同时把触达发现从 daily(24h) 段独立成 `MONITOR_INTERVAL=6h` 的块（`_load_last_monitor` 持久化断点，`run_log` 的 `monitor` 事件可核对）。实测 owner 那条链接：`confirmed, state=removed, author=[deleted]` → 355 `sent 0→1` | 已上线，见 §3.16；守卫 1v |
@@ -650,6 +651,9 @@
 **「我已发」**（粘贴实际发出的评论 → `vibe_warmup_log` 记账，tab 徽章就地 +1）。
 所有文案走 `app-texts.js` 的 `wu.*` / `wb.tabWarmup`（R4 通过）。线上 `app.js?v=2026092315` / `app-texts.js?v=20260923h`。
 
+**修订（2026-09-23, 见 §3.25）**: 卡片主按钮从「复制任务书」改成**「复制草稿」** —— agent 先用
+`vibe_warmup_prompt(..., draft=)` 交稿落库, 用户只负责复制粘贴发出; 没草稿时才回落到「取任务书」。
+
 ### 3.24 草稿要参考「同类帖的高互动回复」（学真人说话，别像 AI）(2026-09-23)
 
 **owner**: "触达评论应该去找同类型帖子的高互动率回复进行综合参考, 不然一来用词有可能显得 AI,
@@ -780,6 +784,37 @@ sub 355 一轮结果：**469 帖 → 新入库 1,274 条评论, 空帖 347, 失�
 **教训**: ① 同名注释在多处出现时不要拿它当锚点；② 线上验证要**打印错误字段**而不是只看计数。
 
 **守卫**: 1ad（15 条，含"参考取自交付池""误插导致 NameError"的回归断言）。
+
+### 3.25 养号也走「agent 交稿 → 用户复制草稿」，不许把任务书丢给人 (2026-09-23)
+
+**owner**: "Warm-up 应该也是让 agent 去完成, 就像触达一样, 直接复制草稿, 而不是复制任务书。"
+
+**为什么这不是 UI 小事**: 触达那条线早就形成契约 —— *agent 用 `draft=` 交稿 → 服务端落库 → 卡片
+显示成稿 → 用户点「复制草稿」直接发*（`outreach_draft`, 见 §3.14）。养号却停在「复制任务书」: 用户
+拿到的是**一段指令**, 还得自己找 AI 客户端、贴指令、再贴回复 —— 最后一跳留在人手里, 与"agent 干活"
+的产品姿态相反; 而且多数人这一步会**照任务书自己编一句**, 质量反而低于让 agent 写。
+
+**落地（服务端存稿 + 界面只复制成稿）**:
+
+| 环节 | 工具 / 机制 | 说明 |
+|---|---|---|
+| 存稿 | 新表 **`warmup_draft(api_key, sub, post_id, draft, created_at, updated_at)`**（`sub_safety._NEW_TABLES`）+ `warmup.save_draft()` / `drafts_map()` | 与 `outreach_draft` 完全对称: 草稿**服务端存一份**, 界面才有东西可复制 |
+| 交稿 | **`vibe_warmup_prompt(sub, post_id?, title?, body?, draft=)`** | 传了 `draft` 就是**本次写入**（`draft_written`）; `draft_stored` = 这条帖**当前**有没有稿（与本次调用无关）; `outreach_draft` 回成稿原文 |
+| 整屏读 | 新工具 **`vibe_warmup_threads(sub, limit=20, order)`** | 帖子列表 + 每条的 `draft` + `logged`, **一次调用**渲染整屏。养号一屏 20 条, 逐卡扇出会把 agent 的往返打满 |
+| 界面 | `data-wu-copy`「复制草稿」(主按钮) / 没草稿回落「取任务书」 | 另有「看参考」「我已发」; 文案走 `wu.*`（R4） |
+
+**补鉴权（同轮发现的漏洞）**: `vibe_warmup_prompt` 原来直接用 `key` 却没调 `_require_auth_read(headers)`
+—— 之前只是"生成任务书"还不明显, 一旦能**写库**就是越权入口。现在与其它养号工具一致。
+
+**实测（公网 MCP, key 见 `_tools/test_wu_draft.py`）**: `vibe_warmup_threads("NoStupidQuestions", limit=3)`
+→ `with_draft=0`; `vibe_warmup_prompt(sub, post_id, draft=<一句>)` → `draft_written=true, draft_stored=true`;
+再列 → `with_draft=1` 且那条帖带回 `draft` 原文。测试行已清理。
+
+**客户侧文档**: `publish/vibedollar-skill/SKILL.zh-CN.md` / `SKILL.md` 都补了 `vibe_warmup_threads` 行与
+"养号是同一条流水线"段落 —— 否则客户的 agent 还是只会把任务书丢给人（功能只对"知道它存在的人"有效）。
+
+**守卫**: `tests/test_doc_contract_guards.py` 1ad.w–ab（表 / 存稿函数 / `draft=` 契约 / 整屏工具 / 补鉴权 /
+skill 文案）。
 
 ---
 

@@ -916,6 +916,7 @@ def t_high_engagement_refs():
        "1ad.e 同一次 advise 算一次, 既进任务书也进回执 (曾经误插进 draft_prompt → NameError)")
     ck("lead finder + cold DM" in a, "1ad.f 任务书写明两种高互动形态 (含\"一句能力陈述\")")
     w = src("vibedollar_v2/pipeline/warmup.py")
+    ms = src("vibedollar_v2/mcp_server.py")
     ck("top_replies" in w and "高互动回复参考" in w, "1ad.g 养号任务书也带参考")
     ck("ORDER BY same_sub DESC, cs.score DESC" in a and "def _substantive(" in a,
        "1ad.h 池内同社区优先 + 按赞数取 + **够长够多词**过滤 (滤掉高赞吐槽)")
@@ -947,7 +948,7 @@ def t_high_engagement_refs():
     #   这些能力 —— 否则功能只对"知道它存在的人"有效 (服务端自动维护 + skill 文档说明)。
     zh = src("publish/vibedollar-skill/SKILL.zh-CN.md")
     en = src("publish/vibedollar-skill/SKILL.md")
-    for _t in ("vibe_warmup_subs", "vibe_warmup_prompt", "vibe_warmup_log",
+    for _t in ("vibe_warmup_subs", "vibe_warmup_threads", "vibe_warmup_prompt", "vibe_warmup_log",
                "vibe_outreach_declare", "vibe_outreach_confirm_link"):
         ck(_t in zh and _t in en, "1ad.t skill 两份文档都列了 " + _t)
     ck("高互动回复参考" in zh and "high-engagement reference" in en,
@@ -956,6 +957,19 @@ def t_high_engagement_refs():
     #   "欠债多"的订阅会吃满额度, 其它客户饿着。
     ck("def _targets_for(" in rp and "while len(out) < int(limit)" in rp and "slack" in rp,
        "1ad.v 复采目标按订阅轮转 (公平配额 + 单订阅上限 slack 倍)")
+    # 2026-09-23 (owner): 养号也要"像触达一样": agent 交稿 → 用户**复制草稿** (而不是复制任务书)
+    ss2 = src("vibedollar_v2/pipeline/sub_safety.py")
+    ck("warmup_draft" in ss2, "1ad.w warmup_draft 表 (草稿服务端存一份)")
+    ck("def save_draft(" in w and "def drafts_map(" in w, "1ad.x warmup.save_draft / drafts_map")
+    ck("draft: str = \"\"" in ms and "draft_written" in ms, "1ad.y vibe_warmup_prompt 支持 draft= 交稿")
+    ck("def vibe_warmup_threads(" in ms and 'x["draft"] = drafts.get(x["post_id"])' in ms,
+       "1ad.z vibe_warmup_threads 一次给界面渲染 (含草稿)")
+    ck("_require_auth_read(headers)" in ms[ms.index("def vibe_warmup_prompt("):ms.index("def vibe_warmup_prompt(") + 1200],
+       "1ad.aa 养号任务书工具补上鉴权 (原来漏了)")
+    # 2026-09-23 (owner: "养号应该也是让 agent 去完成, 直接复制草稿, 而不是复制任务书"):
+    #   客户侧文档必须写清这条契约 —— 否则客户的 agent 还是只会把任务书丢给人。
+    ck("复制草稿" in zh and "copy the draft" in en,
+       "1ad.ab skill 说明养号也是 agent 用 draft= 交稿、用户复制草稿")
 
 
 def main():

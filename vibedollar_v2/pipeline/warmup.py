@@ -300,6 +300,56 @@ def log_activity(api_key: str, sub: str, post_id: str = "", draft: str = "",
             "note": "已记入养号台账 (与线索/交付完全分开)。"}
 
 
+def save_draft(api_key: str, sub: str, post_id: str, draft: str) -> bool:
+    """存一份养号草稿 (agent 写的) —— 与触达同构: agent 写库, 用户在 app 里复制。
+
+    2026-09-23 (owner): "养号也应该让 agent 去完成, 就像触达一样, 直接复制草稿, 而不是复制任务书"。
+    """
+    from vibedollar_v2.pipeline.metrics import _conn
+    t = str(draft or "").strip()
+    if not t:
+        return False
+    c = _conn()
+    try:
+        c.execute("INSERT INTO warmup_draft (api_key, sub, post_id, draft, created_at, updated_at) "
+                  "VALUES (?, ?, ?, ?, now(), now()) "
+                  "ON CONFLICT (api_key, sub, post_id) DO UPDATE "
+                  "SET draft=EXCLUDED.draft, updated_at=now()",
+                  (api_key, sub, post_id, t[:1000]))
+        c.commit()
+        return True
+    except Exception as e:  # noqa: BLE001
+        print(f"[warmup] 存草稿失败: {e!r}", flush=True)
+        return False
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def drafts_map(api_key: str, sub: str, post_ids: list) -> dict:
+    """批量取这些帖的养号草稿 (给界面一次渲染完, 不用逐卡扇出)。"""
+    from vibedollar_v2.pipeline.metrics import _conn
+    ids = [str(x) for x in (post_ids or []) if str(x or "").strip()]
+    if not ids:
+        return {}
+    c = _conn()
+    try:
+        ph = ",".join("?" * len(ids))
+        rows = c.execute("SELECT post_id, draft FROM warmup_draft "
+                         "WHERE api_key=? AND sub=? AND post_id IN (" + ph + ")",
+                         tuple([api_key, sub] + ids)).fetchall()
+        return {str(dict(r)["post_id"]): (dict(r)["draft"] or "") for r in rows}
+    except Exception:  # noqa: BLE001
+        return {}
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def today_stats(api_key: str) -> dict:
     """今天的养号量 + 分社区分布 (给界面显示进度)。"""
     from vibedollar_v2.pipeline.metrics import _conn

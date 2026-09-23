@@ -143,6 +143,18 @@ _NEW_TABLES = [
         )"""),
     # 2026-09-23 (owner: "养号能否做成触达界面"): 养号台账 —— 与交付/线索**完全分开**的独立日志。
     #   为什么单独记: 养号不是触达, 没有 lead/交付行可挂; 但要能回答"今天养了几条/karma 涨了没"。
+    # 2026-09-23 (owner: "养号也应该让 agent 完成, 直接复制草稿, 而不是复制任务书"):
+    #   养号草稿也要**服务端存一份**, 和触达一样 —— agent 写, 用户在 app 里一键复制。
+    ("warmup_draft", """
+        CREATE TABLE IF NOT EXISTS warmup_draft (
+            api_key    TEXT NOT NULL,
+            sub        TEXT NOT NULL,
+            post_id    TEXT NOT NULL,
+            draft      TEXT,
+            created_at TIMESTAMPTZ,
+            updated_at TIMESTAMPTZ,
+            PRIMARY KEY (api_key, sub, post_id)
+        )"""),
     ("warmup_log", """
         CREATE TABLE IF NOT EXISTS warmup_log (
             id          SERIAL PRIMARY KEY,

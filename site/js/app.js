@@ -3710,10 +3710,16 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
         '</div>' +
         '<div class="lt"><a href="' + esc(d.url || '#') + '" target="_blank" rel="noopener">' +
         esc(String(d.title || '(untitled)')) + '</a></div>' +
+        // 2026-09-23 (owner): 与触达**同构** —— 有草稿就「复制草稿」(主), 没草稿才给「取任务书」
+        //   (任务书是给 agent 的, 不该让用户复制任务书)。
         '<div class="card-acts">' +
-        '<button class="act quiet" data-wu-book="' + esc(d.post_id) + '">' + esc(T('wu.taskBook')) + '</button>' +
+        (d.draft
+          ? '<button class="act" data-wu-copy="' + esc(d.post_id) + '">' + esc(T('wu.copyDraft')) + '</button>'
+          : '<button class="act quiet" data-wu-book="' + esc(d.post_id) + '">' + esc(T('wu.taskBook')) + '</button>') +
         '<button class="act quiet" data-wu-refs="' + esc(d.post_id) + '">' + esc(T('wu.refs')) + '</button>' +
-        '<button class="act" data-wu-log="' + esc(d.post_id) + '">' + esc(T('wu.markDone')) + '</button>' +
+        '<button class="act quiet' + (d.logged ? ' on' : '') + '" data-wu-log="' + esc(d.post_id) + '">' +
+          esc(d.logged ? T('wu.loggedBadge') : T('wu.markDone')) + '</button>' +
+        (d.draft ? '<div class="mi u-margin-top-5px">' + esc(String(d.draft).slice(0, 220)) + '</div>' : '') +
         '</div>' + outRefsHtml((WU_STATE.refs || {})[String(d.post_id)]) + '</div></div>';
     }).join('');
     bindWarmup(pane);
@@ -3723,7 +3729,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     var pane = $('warmup-pane');
     WU_STATE.threads = [];
     if (pane) pane.innerHTML = paneHd(T('wu.title'), T('wu.sub'), '') + paneEmpty('◌', T('wu.scanning'), '');
-    call('vibe_sub_corpus', { sub: sub, limit: 20, order: 'new' }).then(function (r) {
+    call('vibe_warmup_threads', { sub: sub, limit: 20, order: 'new' }).then(function (r) {
       var d = (r && r.data) || {};
       WU_STATE.threads = (d.posts || d.items || []).slice(0, 20);
       WU_STATE.at = Date.now();
@@ -3750,6 +3756,14 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     });
     pane.querySelectorAll('[data-wu-refs]').forEach(function (b) {
       b.addEventListener('click', function () { warmupShowRefs(b.getAttribute('data-wu-refs')); });
+    });
+    pane.querySelectorAll('[data-wu-copy]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-wu-copy');
+        var t = null;
+        (WU_STATE.threads || []).forEach(function (x) { if (String(x.post_id) === String(id)) t = x; });
+        if (t && t.draft) { outCopy(t.draft); }   // 与触达的「复制草稿」同款 (含 toast)
+      });
     });
   }
 
