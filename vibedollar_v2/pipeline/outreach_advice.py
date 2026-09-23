@@ -19,7 +19,10 @@
 from __future__ import annotations
 
 import collections
+import copy
 import re
+import threading
+import time
 
 from vibedollar_v2.pipeline.db import db_conn
 from vibedollar_v2.subname import norm_sub
@@ -581,6 +584,76 @@ STYLE_EXAMPLES_TOTAL = 24      # 总共几条 (工具口径)
 STYLE_PROMPT_EXAMPLES = 14     # 写进任务书的条数 (token 预算)
 STYLE_BODY_CAP = 220
 
+# ── 语料缓存 (2026-09-24 owner: "触达建议需要每次额外生成吗? 每次拉取都很慢?") ─────
+# 事实: style_corpus 是**确定性**的 (同 sub + 同参数 → 同结果), 但原来**每次调用都重算**:
+#   实测单次 7.5–12 s, 其中 8–12 s 是"跨 sub 分布"那条 SQL (author 无索引 → 8.3 GB
+#   全表扫; 见 scripts/pg_add_comment_lookup_indexes.py), 且**与线索无关**。
+# 写稿是一次会话里逐条取任务书 (每条线索一次建议) —— 同一天同一 sub 会被问很多次,
+# 每次都重算同一份语料。所以加**进程内 TTL 缓存**:
+#   · 命中就复用 (mcp-server 是长驻进程 → 跨请求有效);
+#   · 如实标注 `cached` / `age_sec` / `computed_at` —— 复用**不隐藏** (可核对是否新鲜);
+#   · 只缓存**成功**结果 (含"确实选不出人"), **错误不缓存** (瞬时故障不粘住);
+#   · TTL 10 分钟: 语料学的是"声音"(写稿风格), 不是"事实" —— 少几分钟不影响正确性,
+#     但足够覆盖一次连续写稿; 要最新值传 `fresh=True`。
+STYLE_CACHE_TTL = 600          # 秒
+STYLE_CACHE_MAX = 96           # 条目上限 (每个 sub 的 picks+examples 只有几十 KB)
+_STYLE_CACHE: "collections.OrderedDict[tuple, tuple]" = collections.OrderedDict()
+_STYLE_CACHE_LOCK = threading.Lock()
+_STYLE_CACHE_STATS = {"hit": 0, "miss": 0, "evict": 0}
+
+
+def _style_cache_key(sub, picks, min_n, min_median, per_author, total, fallback_subs) -> tuple:
+    """缓存键 = **全部影响结果**的入参 (含 fallback 顺序 —— 选人顺序会改变 picks)。"""
+    try:
+        return (norm_sub(sub or "").lower(), int(picks), int(min_n), float(min_median),
+                int(per_author), int(total),
+                tuple(norm_sub(x or "").lower() for x in (fallback_subs or [])))
+    except Exception:  # noqa: BLE001 — 入参不规整就不缓存, 绝不能因缓存报错
+        return ()
+
+
+def _style_cache_get(key: tuple):
+    """命中返回 (value, age_sec); 未命中/过期返回 None (过期即摘除)。"""
+    if not key:
+        return None
+    now = time.time()
+    with _STYLE_CACHE_LOCK:
+        ent = _STYLE_CACHE.get(key)
+        if not ent:
+            return None
+        ts, val = ent
+        if (now - ts) > STYLE_CACHE_TTL:
+            _STYLE_CACHE.pop(key, None)
+            _STYLE_CACHE_STATS["evict"] += 1
+            return None
+        _STYLE_CACHE.move_to_end(key)
+        _STYLE_CACHE_STATS["hit"] += 1
+        return val, (now - ts)
+
+
+def _style_cache_put(key: tuple, val: dict) -> None:
+    if not key or not isinstance(val, dict) or val.get("error"):
+        return
+    with _STYLE_CACHE_LOCK:
+        _STYLE_CACHE[key] = (time.time(), val)
+        _STYLE_CACHE.move_to_end(key)
+        while len(_STYLE_CACHE) > STYLE_CACHE_MAX:
+            _STYLE_CACHE.popitem(last=False)
+            _STYLE_CACHE_STATS["evict"] += 1
+
+
+def style_cache_stats() -> dict:
+    """缓存观测 (命中/未命中/淘汰/条目数) —— 供巡检与排障。"""
+    with _STYLE_CACHE_LOCK:
+        return {"ttl_sec": STYLE_CACHE_TTL, "max": STYLE_CACHE_MAX,
+                "entries": len(_STYLE_CACHE), **_STYLE_CACHE_STATS}
+
+
+def clear_style_cache() -> None:
+    """清空缓存 (测试 / 需要立刻看最新语料时)。"""
+    with _STYLE_CACHE_LOCK:
+        _STYLE_CACHE.clear()
+
 
 def _style_patterns(examples: list) -> dict:
     """确定性风格统计 (零模型) —— 让"模仿"有可核对的抓手。"""
@@ -798,11 +871,11 @@ def _robust_authors(c, sub: str, min_n: int, min_median: float, limit: int,
     return keep, dropped
 
 
-def style_corpus(sub: str, picks: int = STYLE_PICK_N, min_n: int = STYLE_PICK_MIN_N,
-                 min_median: float = STYLE_PICK_MIN_MEDIAN,
-                 per_author: int = STYLE_EXAMPLES_PER_AUTHOR,
-                 total: int = STYLE_EXAMPLES_TOTAL,
-                 fallback_subs: list | None = None) -> dict:
+def _style_corpus_compute(sub: str, picks: int = STYLE_PICK_N, min_n: int = STYLE_PICK_MIN_N,
+                         min_median: float = STYLE_PICK_MIN_MEDIAN,
+                         per_author: int = STYLE_EXAMPLES_PER_AUTHOR,
+                         total: int = STYLE_EXAMPLES_TOTAL,
+                         fallback_subs: list | None = None) -> dict:
     """**范例富集** —— **每个 sub 各自选人** + 每人多条案例, 给写稿的 LLM 当模仿语料。
 
     owner 2026-09-23 定的口径 (三轮迭代后的定论):
@@ -917,6 +990,41 @@ def style_corpus(sub: str, picks: int = STYLE_PICK_N, min_n: int = STYLE_PICK_MI
                        % (mn, min_median, int(STYLE_ONE_HIT_SHARE * 100), STYLE_MIN_SCORED,
                           STYLE_PICK_MIN_PICKS, per_author, total)),
             "note": note}
+
+
+def style_corpus(sub: str, picks: int = STYLE_PICK_N, min_n: int = STYLE_PICK_MIN_N,
+                 min_median: float = STYLE_PICK_MIN_MEDIAN,
+                 per_author: int = STYLE_EXAMPLES_PER_AUTHOR,
+                 total: int = STYLE_EXAMPLES_TOTAL,
+                 fallback_subs: list | None = None, fresh: bool = False) -> dict:
+    """**范例富集** (带进程内 TTL 缓存; 计算口径见 `_style_corpus_compute`)。
+
+    2026-09-24: 结果对**入参确定** (同 sub + 同参数 → 同结果), 而调用侧是"逐条线索取任务书"
+    —— 同一 sub 一次写稿会话里会被问很多次, 原来每次都重算 (实测 7.5–12 s/次, 且与线索无关)。
+    这里按入参缓存 STYLE_CACHE_TTL 秒; `fresh=True` 绕过缓存取最新。
+    复用**如实标注**: 回执带 `cached` / `age_sec` / `computed_at`。
+    """
+    key = _style_cache_key(sub, picks, min_n, min_median, per_author, total, fallback_subs)
+    if not fresh:
+        hit = _style_cache_get(key)
+        if hit is not None:
+            val, age = hit
+            out = copy.deepcopy(val)
+            out["cached"] = True
+            out["age_sec"] = round(float(age), 1)
+            return out
+        if key:
+            with _STYLE_CACHE_LOCK:
+                _STYLE_CACHE_STATS["miss"] += 1
+    out = _style_corpus_compute(sub, picks=picks, min_n=min_n, min_median=min_median,
+                                per_author=per_author, total=total, fallback_subs=fallback_subs)
+    if isinstance(out, dict):
+        out = dict(out)
+        out["cached"] = False
+        out["age_sec"] = 0
+        out["computed_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    _style_cache_put(key, out)
+    return out
 
 def style_brief(out: list[str], corpus: dict | None, cap: int = STYLE_PROMPT_EXAMPLES) -> None:
     """把"头部写手的范例富集"写进任务书 (与 `_refs_brief` 并列: 那个讲**内容**, 这个讲**声音**)。"""
@@ -1930,6 +2038,10 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
         "style_corpus": {"sub": _style.get("sub"), "picks": _style.get("picks") or [],
                          "examples_n": len(_style.get("examples") or []),
                          "patterns": _style.get("patterns") or {},
+                         # 2026-09-24: 语料是缓存的 → 回执必须能看出"这是复用的, 多久前的"
+                         "cached": bool(_style.get("cached")),
+                         "age_sec": _style.get("age_sec"),
+                         "computed_at": _style.get("computed_at"),
                          "note": _style.get("note") or _style.get("error") or ""},
         "draft_prompt": draft_prompt(lead, l1, v["verdict"], v["reasons"], rules,
                                      publish=publish, refs=refs, style=_style),

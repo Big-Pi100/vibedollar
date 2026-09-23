@@ -1368,6 +1368,39 @@ def t_scheduler_liveness_heartbeat():
 
 
 
+def t_advice_latency_fix():
+    """1at. 触达建议 25–44s → 亚秒: 两条缺失索引 + 语料 TTL 缓存 (owner: "每次拉取都很慢?")。
+
+    实测 (2026-09-24, comment_store 11.24M 行 / 8.3GB): 一次 `advise()` = 25–44s, 连调两次一样慢。
+    cProfile + EXPLAIN ANALYZE 定位到**两条全表扫描**, 与线索多寡无关:
+      · `parent_id IN (…) AND body ILIKE …×15` (top_replies 追问统计/取样) 各 **12–13s** — parent_id 无索引;
+      · `author IN (…) GROUP BY author, sub` (style_corpus 跨 sub 分布) **11.8s** — author 无索引。
+    修法: ① 两条索引走**一次性迁移脚本** (CONCURRENTLY; 绝不进每请求的 init 路径 —— 2026-09-13 抢锁 4h 事故);
+          ② style_corpus 确定性结果按入参加进程内 TTL 缓存, 回执如实标注 cached/age_sec/computed_at。
+    """
+    print("== 1at. 触达建议慢: 索引迁移 + 语料缓存 ==")
+    oa = src("vibedollar_v2/pipeline/outreach_advice.py")
+    ck("STYLE_CACHE_TTL" in oa and "_STYLE_CACHE_LOCK" in oa and "def _style_cache_key(" in oa,
+       "1at.a style_corpus 有进程内 TTL 缓存 (线程安全 + 入参为键)")
+    ck("def _style_corpus_compute(" in oa and "def style_corpus(" in oa
+       and "fresh: bool = False" in oa,
+       "1at.b 计算本体与缓存包装分层; fresh=True 可绕过缓存取最新")
+    ck('"cached": bool(_style.get("cached"))' in oa and '"age_sec"' in oa
+       and "def style_cache_stats(" in oa and "def clear_style_cache(" in oa,
+       "1at.c 复用**如实标注** (cached/age_sec/computed_at) + 缓存观测与清空入口")
+    ck('val.get("error")' in oa and "只缓存**成功**结果" in oa,
+       "1at.d 错误不进缓存 (只缓存成功结果, 瞬时故障不粘住)")
+    mig = src("scripts/pg_add_comment_lookup_indexes.py")
+    ck("idx_comment_author_sub" in mig and "idx_comment_parent_id" in mig
+       and "CREATE INDEX CONCURRENTLY" in mig and "autocommit = True" in mig,
+       "1at.e 一次性索引迁移脚本: 两条索引 + CONCURRENTLY (不阻塞采集写入) + autocommit")
+    ck("2026-09-13" in mig and "INVALID" in mig and "pg_indexes" in mig,
+       "1at.f 脚本写明为何不进热路径 (抢锁事故) + INVALID 残留可重跑 + 幂等")
+    ps = src("vibedollar_v2/pipeline/post_store.py")
+    ck("idx_comment_author_sub" not in ps and "idx_comment_parent_id" not in ps,
+       "1at.g 大表索引**不在**每请求的 schema init 路径里 (11M 行构建几分钟 = 重演抢锁事故)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1416,6 +1449,7 @@ def main():
     t_seo_probe_honesty()
     t_seo_multi_vantage()
     t_scheduler_liveness_heartbeat()
+    t_advice_latency_fix()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

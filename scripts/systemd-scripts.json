@@ -748,6 +748,7 @@
    "scripts/p1_verify_drafter.py",
    "scripts/p1b_probe_leads.py",
    "scripts/pair_precision_20260921.json",
+   "scripts/pg_add_comment_lookup_indexes.py",
    "scripts/pg_spotcheck_score.py",
    "scripts/pool_phase_supervisor.sh",
    "scripts/prepush_check.py",

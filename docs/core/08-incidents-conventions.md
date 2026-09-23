@@ -215,6 +215,8 @@
 | 2026-09-23 | **owner 的回复其实被 Reddit 删了 + 顺带挖出发现游标被"核对"推进的 bug** —— owner 给永久链接 `.../comments/1vnsqrc/comment/pbczy9b/`, 两个独立档案都显示该评论 `author=[deleted]` / `body=[removed]`(被删/移除) → 按用户名的发现腿永远匹配不到; 该帖正是我们的交付线索 (delivered_log id=4201, sub 355)。顺着查监控腿又发现 `_last_check` 取 `MAX(outreach_checked_at)`, 而声明/立即核对也写这一列 → 用户点一次核对就把整账号发现窗口推到当下, **更早发但未发现的评论被永久跳过** | 已修: 新增 `api_keys.outreach_discover_at` 游标 (只有 discover_user 推进), 见 §3.15; 守卫 1u |
 | 2026-09-23 | **「待确认 chip=1 但 tab 空」= 全量计数 vs 页内过滤** —— owner 实测 sub 355。chip 用服务端全量 `counts`, 阶段筛选只看**已加载的 100 行**; 那条已声明行 (`id=3336`, ts 09-07) 是 695 行里最老的一行 → **第 7 页**, 于是"有数没卡"。另一半是待确认**只能等 6 小时巡检**, 实测 `vibe_outreach_sent(3336)` → `found:false`(帖里没有该账号评论) → 它会永远停在待确认(这是"声明≠发出"的必然, 不是 bug), 但界面没有"现在核对一次"的出口 | 已修: 空态说清 + 「自动翻页查找」(找到即停) + 卡片「立即核对」 |
 | 2026-09-23 | **「已发出」有两个口径在打架，坏数据还被守卫锁死** —— owner 问「点了复制草稿，线索就会移入已发出吗」时顺出来的：`mark_sent` 没找到评论也写 `posted_at`（前端据此显示已发出），而 `stats.sent` 按 `comment_id` 判没发；写进去的空串又把 `IS NULL` 守卫堵死（4 行，`comment_id <> ''` 恒 0）。owner 定口径：**复制草稿 = 声明已发 → 进「待确认」，已发出只认评论证据**（§3.14）。同日我先用一条 `IS NULL` 的迁移条件全表命中 1,594 行，dry-run 报数不合理仍 apply，当场回滚 | 已修（声明/证据分列 + `vibe_outreach_declare` + 前端「待确认」阶段） |
+| 2026-09-24 | **「触达建议每次拉取都很慢」= 两条缺失索引在扫同一张 8.3GB 表**（owner 提问）—— 一次 `advise()` **25–44s**，连调两次一样慢。cProfile + `EXPLAIN ANALYZE` 定位：`parent_id IN (…) AND body ILIKE …×15`（追问统计/取样）各 **12–13s**、`author IN (…) GROUP BY author, sub`（语料跨 sub 分布）**11.8s**，两条都是 `Parallel Seq Scan` 且**与请求内容无关**（选不出人的社区照样 25s）。修：一次性迁移建两条索引（CONCURRENTLY）+ `style_corpus` 加 TTL 缓存（确定性结果按入参复用，回执标 `cached/age_sec`）| §3.31 |
+| 2026-09-24 | **「🔴 调度主心跳停摆 19min」是假红：存活心跳挂在了工作量上**（owner 追问）—— v3-backend 全程 `active / NRestarts=0 / Ssl sleep`，同期 journal 无重启、满是 archive `ReadTimeout`；pull 腿一轮被拖到 **15–25 分钟**，而心跳只有 pull 一条 → 连报 5 次「停摆」。修：独立 `tick` 线程（60s，与这一轮在干什么解耦）+ 两级判级（tick 停 → 🔴；tick 正常而 pull 慢 → 🟡 取货腿慢）| §3.30 |
 | 2026-09-20 01:40 | **P0：mcp-server 全工具 `connection pool exhausted`**（HTTP 200，body 是人话错误；app 侧表现为"余额/订阅全是 –/–"） | ⚠️ **不是 DB 故障，是池被借空**：4 个工具借了池连接不还 —— `vibe_outreach_profile` 两条分支都不 close（**app 每次打开工作台都调它**）、`vibe_outreach_sent`/`vibe_outreach_advice`/`vibe_sub_safety` **裸调 `_init_db()`**（连变量都没接）。池上限 40 → 第 41 次起全服务 500。**A/B 复现**：修复前 45 次 `vibe_sub_safety` → PG 连接 6→44、6 次报错、随后 `vibe_balance` 死；修复后同样 45 次 → 全过、连接 5→6。教训：① 池连接的 close() = **归还**，借了必须还，`_ensure_schema()` 是唯一正确写法；② 这类故障**此前完全静默**（无日志无指标）→ 已加 80% 池高温告警（stderr）；③ AST 守卫 `tests/test_pool_no_leak.py` 把"借了不还"变成红灯 | `tests/test_pool_no_leak.py`、`vibedollar_v2/pipeline/db.py:pool_usage` |
 
 ---
@@ -1148,6 +1150,46 @@ v2 树 provider / 丢弃无时间戳 / 有草稿在前 / 界面 force + 新鲜�
 
 ---
 
+### 3.31 触达建议一次 25–44s：两条**缺失索引**扫同一张 8.3GB 表 + 确定性语料每次重算 (2026-09-24)
+
+**owner**: "触达建议需要每次额外生成吗? 每次拉取都很慢?"
+
+**实测**（`comment_store` = 11,236,390 行 / 8.3 GB）:
+  · 一次 `advise()` = 一次 `vibe_outreach_advice` = **25–44 秒**；**同一线索连调两次一样慢**；
+  · cProfile：耗时 100% 落在 `psycopg2 cursor.execute`，且只分布在两条 SQL 上：
+
+| 查询 | 出自 | 实测量 | 为什么慢 |
+|---|---|---|---|
+| `WHERE parent_id IN (…) AND (body ILIKE …×15)` | `top_replies → _ask_counts / _ask_samples` | **12–13 s ×2** | **`parent_id` 无索引** → 8.3 GB Parallel Seq Scan |
+| `SELECT author, sub, COUNT(*), SUM(score) … WHERE author IN (…)` | `style_corpus` 跨 sub 分布 | **11.8 s** | **`author` 无索引** → 同上 |
+
+  · 关键: 两条都是**与请求内容无关**的固定成本 —— r/shaving 这种**一条候选都选不出来**的社区，
+    一次建议照样 25 s（它只是"没有 picks"，扫描一秒没少）。
+  ⇒ 所以"需要每次额外生成吗": **不需要**。语料对入参是**确定性**的（同 sub + 同参数 → 同结果），
+    而写稿是"逐条线索取任务书"→ 同一 sub 一天被问几十次，每次都重算同一份。
+
+**修法（两层，缺一不可）**:
+  · ① **索引** —— `scripts/pg_add_comment_lookup_indexes.py`（一次性迁移）:
+    `idx_comment_author_sub (author, lower(sub)) INCLUDE (score)` + `idx_comment_parent_id (parent_id)`；
+    **`CREATE INDEX CONCURRENTLY`**（不阻塞采集写入）、先查 `pg_indexes` 幂等、INVALID 残留先 DROP 再建。
+  · ② **缓存** —— `outreach_advice.style_corpus` 加**进程内 TTL 缓存**（入参为键 / 600 s / 至多 96 条）:
+    命中即复用；回执**如实标注** `cached / age_sec / computed_at`（复用不隐藏）；`fresh=True` 绕过；
+    **只缓存成功结果**（错误不粘住）。
+
+**纪律（这次差点踩的坑）**: 大表索引**绝不放进每请求的 schema init 路径**。
+2026-09-13 那次 `CREATE INDEX IF NOT EXISTS` 抢表锁 **4 小时**、所有新进程卡在 `init_tables`（见
+`post_store.py` 的事故注释）—— 11M 行建索引要**几分钟**，放进 `_pg_ensure_schema` 等于重演：
+所以走**一次性迁移脚本**，热路径一行不动。
+
+**教训**: 用户说"慢"时，先问**是哪一条 SQL**，别先怪链路/上游。
+41 s 里有 24 s 是一条 `ILIKE` 追问统计在扫 8.3 GB，另 12 s 是一条 author 分布查询 ——
+两条都是**索引缺失**，加完索引后应回落到亚秒级。**"确定性结果 + 高频重复调用"必须缓存**，
+并让回执能看出"这是复用的、多久前的"。
+
+**守卫**: **1at**（缓存 / 分层 / 如实标注 / 错误不缓存 / 迁移脚本 CONCURRENTLY / 大表索引不进热路径）。
+
+---
+
 ## 4. 「明确不做」清单（owner 定调，不得再问）
 
 | 项 | 说明 | 出处 |
@@ -1193,6 +1235,7 @@ v2 树 provider / 丢弃无时间戳 / 有草稿在前 / 界面 force + 新鲜�
 | 「三源 gates 合并已生效」 | 补丁从 rules_json 找 submit_text（实际在列上）→ 不报错的静默降级，gates 全空；靠黄金样例 fashionreps 才逮出来 | session-handoff-20260915.md:113-114；_tools/merge_rules_json.py:34-36 |
 | 「营销机队那几站 0% 交付 = 供应或判分环节有问题」 | **作废**: 真因是**消费端适配器伪造判定**（`call_llm` 对象数组截断 + `_score_batch` 补默认 irrelevant, 18,143 条 / 24 天）—— 判分与供应都不是主因。**但池子的真实相关率只有 ~14% (盲判 23/160)**, 那才是要攻的指标; "0%" 与 "14%" 不是同一件事 | docs/material-score-fake-verdict-20260922.md |
 | 「LLM 精提取结果表无版本可追溯」 | ✅ **已修（2026-09-15）**：`sub_rule_llm` 加 `prompt_version` + `run_id` 两列；提取脚本提升为 `scripts/llm_review_sub_rules.py`（原先在 `_tools/` **未入 git**）。**存量 8,490 行留空 = 版本未知**（不做虚假追溯）。 | session-handoff-20260915.md:52,99 |
+| 「触达建议一次 25–44s 是上游档案/网络慢」 | **作废**: 全在本地 PG —— 两条**缺索引**的全表扫描（`parent_id IN (…) AND body ILIKE …×15` 12–13s ×2、`author IN (…) GROUP BY author, sub` 11.8s，8.3GB Parallel Seq Scan）。上游档案慢是**另一条腿**（pull 取货/存活复查），与建议生成无关 | §3.31 |
 
 ---
 
