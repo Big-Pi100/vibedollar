@@ -716,6 +716,31 @@ def t_confirm_link_and_6h():
     ck('run_log.log("monitor"' in sc, "1v.m 每次发现记 run_log (可核对节奏)")
 
 
+def t_claim_retry():
+    """1w. 贴进来的 comment_id **必须记住并重试** (2026-09-23 owner: "会一直监控状态吗?")。
+
+    由来: owner 贴了链接, 回执说"公开档案里暂时查不到这个评论 id —— 先留在待确认"。
+    查代码发现: 查不到时**什么都没存** —— id 被丢掉, 之后不会有任何针对它的复查,
+    用户以为在盯、其实没盯 (静默失效 §1.1)。现在改成登记"认领"并每 6 小时按 id 重查,
+    最多 7 天; 档案一收录就自动补登记为已发出。
+    """
+    print("== 1w. 贴链接查不到 → 认领 + 重试 ==")
+    ss = src("vibedollar_v2/pipeline/sub_safety.py")
+    for col in ("outreach_claim_comment_id", "outreach_claim_at",
+                "outreach_claim_tries", "outreach_claim_checked_at"):
+        ck(col in ss, "1w.a 迁移清单含 " + col)
+    om = src("vibedollar_v2/pipeline/outreach_monitor.py")
+    ck("def _record_claim(" in om, "1w.b 有 _record_claim")
+    ck("claim_queued" in om, "1w.c 回执告诉用户已排队重试")
+    ck("def retry_claims(" in om, "1w.d 有 retry_claims (按 comment_id 重查)")
+    ck('out["claims"] = retry_claims()' in om, "1w.e 挂在 monitor_step 里 (6h 一轮)")
+    ck("keep_days: int = 7" in om, "1w.f 重试有封顶 (7 天, 不会假装永远在盯)")
+    ck("k.outreach_discover_at AS last" in om, "1w.g 到期判定也用发现游标 (核对不再顺延扫描)")
+    ck("max(d.outreach_checked_at)" not in om, "1w.h 旧口径已清除 (不再被核对污染)")
+    sc = src("vibedollar_v2/v3_scheduler.py")
+    ck("claims=" in sc and "resolved=" in sc, "1w.i run_log 记认领重查结果")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -742,6 +767,7 @@ def main():
     t_declared_vs_evidence()
     t_discover_cursor()
     t_confirm_link_and_6h()
+    t_claim_retry()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

@@ -162,6 +162,12 @@ _NEW_COLUMNS = [
     #   而"立即核对/声明"也会写 checked_at → **用户点一下核对就把发现窗口往前推**,
     #   可能跳过更早发的评论 (静默丢触达)。游标只能由**发现腿**推进 → 独立列。
     ("api_keys", "outreach_discover_at", "TIMESTAMPTZ"),
+    # 2026-09-23 (owner: "贴链接查不到会不会一直盯?"): 贴进来的 comment_id **必须记住并重试** ——
+    #   否则用户以为在盯、其实那条 id 早被丢了 (查不到就什么都不做 = 静默失效 §1.1)。
+    ("delivered_log", "outreach_claim_comment_id", "TEXT"),
+    ("delivered_log", "outreach_claim_at", "TIMESTAMPTZ"),
+    ("delivered_log", "outreach_claim_tries", "INTEGER"),
+    ("delivered_log", "outreach_claim_checked_at", "TIMESTAMPTZ"),
     ("delivered_log", "outreach_score", "INTEGER"),
     ("delivered_log", "outreach_replies_n", "INTEGER"),
     # L2 现查缓存 (§13.4)

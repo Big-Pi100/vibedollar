@@ -1058,10 +1058,13 @@ def scheduler_loop():
                 _disc = _dr.get("discovered") or []
                 _wrote = sum(int((x or {}).get("wrote") or 0) for x in _disc)
                 _fetched = sum(int((x or {}).get("fetched") or 0) for x in _disc)
+                _cl = _dr.get("claims") or {}
                 print(f"[v3-scheduler] monitor: 发现 {_dr.get('users')} 个用户 "
-                      f"(取回 {_fetched} 条评论 → 登记 {_wrote} 条)")
+                      f"(取回 {_fetched} 条评论 → 登记 {_wrote} 条); "
+                      f"认领重查 {_cl.get('claims', 0)} 条 → 补登记 {_cl.get('resolved', 0)}")
                 run_log.log("monitor", True,
-                            f"users={_dr.get('users')} fetched={_fetched} wrote={_wrote}")
+                            f"users={_dr.get('users')} fetched={_fetched} wrote={_wrote} "
+                            f"claims={_cl.get('claims', 0)} resolved={_cl.get('resolved', 0)}")
             except Exception as _me:  # noqa: BLE001 — 发现失败不影响主循环
                 run_log.log("monitor", False, "scheduler", str(_me)[:200])
                 print(f"[v3-scheduler] monitor 跳过 ({str(_me)[:60]})")

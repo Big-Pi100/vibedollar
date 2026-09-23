@@ -504,6 +504,92 @@ def parse_comment_permalink(url: str) -> tuple[str, str]:
     return "", ""
 
 
+def _record_claim(delivered_id: int, cid: str) -> None:
+    """记住"用户说这条评论是他的" (comment_id), 供 `retry_claims()` 反复重查。
+
+    为什么单独存: 公开档案对新评论有几分钟延迟, 被秒删的甚至要先等它进档案再消失; 用户贴了
+    链接却查不到时, 我们不能把 id 丢掉 (那是静默失效) —— 记下来按 id 重试, 收录即自动登记。
+    """
+    c = _conn()
+    try:
+        c.execute("UPDATE delivered_log SET outreach_claim_comment_id=?, "
+                  "outreach_claim_at=COALESCE(outreach_claim_at, now()), "
+                  "outreach_claim_checked_at=now(), "
+                  "outreach_claim_tries=COALESCE(outreach_claim_tries, 0) + 1, "
+                  "outreach_declared_at=COALESCE(outreach_declared_at, now()) "
+                  "WHERE id=? AND COALESCE(outreach_comment_id, '')=''", (cid, delivered_id))
+        c.commit()
+    except Exception as e:  # noqa: BLE001
+        print(f"[monitor] 认领登记失败 lead={delivered_id}: {e!r}", flush=True)
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def retry_claims(limit: int = RECHECK_MAX_PER_RUN, keep_days: int = 7) -> dict:
+    """按 comment_id 重查"用户贴过链接但档案里还没有"的认领 (每 6 小时一轮, 最多 keep_days 天)。
+
+    单请求批量查 (`/comments/ids`, 100 个/请求)。查到且帖对得上 → 直接登记为已发出; 仍查不到 →
+    累加 tries 等下一轮。超过 keep_days 的认领不再重试 (留在待确认, 不会假装在盯)。
+    """
+    c = _conn()
+    rows = []
+    try:
+        rows = c.execute(
+            "SELECT id, COALESCE(outreach_claim_comment_id, '') AS cid, "
+            "  COALESCE(post_id, '') AS pid, COALESCE(url, '') AS url "
+            "FROM delivered_log "
+            "WHERE COALESCE(outreach_comment_id, '') = '' "
+            "  AND COALESCE(outreach_claim_comment_id, '') <> '' "
+            "  AND outreach_claim_at > now() - (? || ' days')::interval "
+            "  AND (outreach_claim_checked_at IS NULL "
+            "       OR outreach_claim_checked_at < now() - interval '1 hour') "
+            "ORDER BY outreach_claim_at LIMIT ?", (str(int(keep_days)), limit)).fetchall()
+    except Exception as e:  # noqa: BLE001
+        print(f"[monitor] 认领选行失败: {e!r}", flush=True)
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    if not rows:
+        return {"claims": 0, "resolved": 0, "pending": 0, "requests": 0}
+    from vibedollar_v2.pipeline.metrics import post_id_from_url
+    states = fetch_ids([dict(r)["cid"] for r in rows])
+    resolved = pending = 0
+    for r in rows:
+        d = dict(r)
+        cid = _strip_kind(d["cid"])
+        row = states.get(cid) or states.get(d["cid"])
+        lead_pid = _strip_kind(d["pid"] or "") or _strip_kind(post_id_from_url(d["url"] or ""))
+        link_pid = _strip_kind((row or {}).get("link_id") or "")
+        if row and (not lead_pid or not link_pid or link_pid == lead_pid):
+            rep = count_replies(lead_pid or link_pid, cid)
+            _write_match(int(d["id"]), cid, str(row.get("author") or ""),
+                         int(row.get("created_utc") or time.time()), classify_state(row),
+                         int(row.get("score") or 0), rep)
+            resolved += 1
+            continue
+        pending += 1
+        cc = _conn()
+        try:
+            cc.execute("UPDATE delivered_log SET outreach_claim_checked_at=now(), "
+                       "outreach_claim_tries=COALESCE(outreach_claim_tries, 0) + 1 "
+                       "WHERE id=?", (int(d["id"]),))
+            cc.commit()
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            try:
+                cc.close()
+            except Exception:  # noqa: BLE001
+                pass
+    return {"claims": len(rows), "resolved": resolved, "pending": pending,
+            "requests": (len(rows) + RECHECK_BATCH - 1) // RECHECK_BATCH}
+
+
 def confirm_by_link(api_key: str, delivered_id: int, permalink: str) -> dict:
     """用户贴**回复链接** → 服务端按 comment_id 查证后登记触达 (2026-09-23 owner 要的入口)。
 
@@ -537,8 +623,12 @@ def confirm_by_link(api_key: str, delivered_id: int, permalink: str) -> dict:
     rows = fetch_ids([cid])
     row = rows.get(cid) or rows.get(_strip_kind(cid))
     if not row:
-        return {"ok": True, "confirmed": False, "comment_id": cid,
-                "note": "公开档案里暂时查不到这个评论 id (太新或已被彻底删除) —— 先留在待确认"}
+        # 2026-09-23 (owner: "会不会一直盯?"): **记住这个 id 并重试** —— 查不到就什么都不做
+        #   等于骗用户 (静默失效)。登记认领 → 每 6 小时按 id 重查一次, 最多 7 天。
+        _record_claim(int(d["id"]), cid)
+        return {"ok": True, "confirmed": False, "comment_id": cid, "claim_queued": True,
+                "note": ("公开档案里还没有这个评论 id (刚发可能要几分钟才进档案) —— 已登记认领: "
+                         "每 6 小时自动重查一次, 最多 7 天; 档案一收录就自动登记为已发出")}
     link_pid = _strip_kind(row.get("link_id") or "")
     if lead_pid and link_pid and link_pid != lead_pid:
         return {"ok": False, "error": "档案里这条评论不在该帖下",
@@ -624,11 +714,15 @@ def monitor_step(discover_users: int = MAX_USERS_PER_RUN) -> dict:
     c = _conn()
     users = []
     try:
+        # 2026-09-23 (§3.15): 到期判定也改用**发现游标** —— 原用 max(outreach_checked_at),
+        #   而"声明/立即核对"也写那一列 → 用户点一次核对, 这个账号 6 小时内就不再被扫。
+        #   游标只由发现腿推进, 所以"核对"不再影响扫描排期。
         rows = c.execute(
-            "SELECT k.api_key, max(d.outreach_checked_at) AS last "
-            "FROM api_keys k JOIN delivered_log d ON d.api_key = k.api_key "
+            "SELECT k.api_key, k.outreach_discover_at AS last "
+            "FROM api_keys k "
             "WHERE coalesce(k.reddit_username,'') <> '' AND k.status='active' "
-            "GROUP BY k.api_key ORDER BY last NULLS FIRST LIMIT ?", (discover_users,)).fetchall()
+            "  AND EXISTS (SELECT 1 FROM delivered_log d WHERE d.api_key = k.api_key) "
+            "ORDER BY k.outreach_discover_at NULLS FIRST LIMIT ?", (discover_users,)).fetchall()
         for r in rows:
             last = r[1]
             ok = True
@@ -655,6 +749,8 @@ def monitor_step(discover_users: int = MAX_USERS_PER_RUN) -> dict:
         except Exception as e:  # noqa: BLE001
             out["discovered"].append({"api_key_tail": str(k)[-6:], "err": str(e)[:80]})
     out["recheck"] = recheck_due()
+    # 2026-09-23: 用户贴过链接但档案里还没有的认领 —— 按 comment_id 重查 (收录即自动登记)
+    out["claims"] = retry_claims()
     return out
 
 
