@@ -168,6 +168,169 @@ DRAFT_WHY_CODES = ["ask_first", "share_exp", "offer_details", "ask_current",
                    "ask_measure", "confirm_ask", "agree_split", "probe_traffic"]
 
 
+# ── 线索意图 (2026-09-24 owner: "触达草稿有点驴唇不对马嘴") ─────────────────────
+# 事故实录: r/AppBusiness 那条「Financial Freedom Planner」—— 作者在**招测试者**(贴 Play 商店
+#   链接 / "I need testers who try and give feedback" / "I'd be happy to test your app in
+#   return"), 我们生成的草稿却是 "What part of the planning flow felt unclear when you
+#   first tried it?" —— **把做产品的人当成了用户**。
+# 根因不是文笔, 是任务书**从头到尾没说这条线索要什么**:
+#   · 只有 verdict(能不能回) + 社区规则 + 硬约束, 没有"对方是谁、他想要什么";
+#   · 12 句范例清一色**求助型**形状 (问对方处境 / 给一条我们的经验) → 模型模仿到的形状天然是"提问";
+#   · 而 `l3_check` 的 value_first 只要求**含问号** → 任何问句都算"先帮到人", 包括上面那句废话。
+# 修法 (全部确定性, 零模型):
+#   ① `lead_intent()` 分类 (招测试/求反馈 · 求工具 · 求助 · 抱怨 · 分享 · 未知);
+#   ② 任务书加「这条线索要什么」段: 他是谁 + 该写什么 + **别写什么**;
+#   ③ 范例**按意图给** (招测试型不再只拿求助型的 12 句当形状);
+#   ④ `intent_fit_check()` 进 `draft_check`: 招测试/推广型线索里, "把作者当用户"的句式**直接判不通过**。
+LEAD_INTENT_SOLICIT = "soliciting_feedback"   # 招测试 / 求反馈 / 推广自己的作品
+LEAD_INTENT_TOOL = "seeking_tool"             # 求工具 / 求推荐 / 求替代
+LEAD_INTENT_ADVICE = "seeking_advice"         # 求助 / 问方法
+LEAD_INTENT_VENT = "venting"                  # 抱怨 / 踩坑
+LEAD_INTENT_STORY = "sharing_experience"      # 分享经验 / 复盘
+LEAD_INTENT_UNKNOWN = "unknown"               # 看不出来 (按通用求助型处理)
+
+# 判定顺序 = 优先级 (从上往下, 第一个命中即定) —— **招测试/推广放最前**: 它是唯一一个
+#   "回复姿势与其他意图完全相反"的类别 (对方是 maker 不是 user), 误判代价最大。
+INTENT_PATTERNS: list = [
+    (LEAD_INTENT_SOLICIT, [
+        (r"\b(?:need|looking for|want|recruiting)\b[^.\n]{0,24}\btesters?\b", "testers"),
+        (r"\bbeta\s*test(?:ers?|ing)?\b", "beta test"),
+        (r"\btest (?:my|our|this) (?:app|product|tool|site|saas|game)\b", "test my app"),
+        (r"\b(?:any|some|all i (?:want|need) is)\s+feedback\b", "feedback"),
+        (r"\bfeedback (?:wanted|appreciated|please|pls)\b", "feedback wanted"),
+        (r"\b(?:i|we) (?:made|built|created|launched|shipped|vibe[- ]?coded)\b"
+         r"[^.\n]{0,40}\b(?:app|tool|saas|product|site|platform|extension|bot|game|startup|mvp|prototype)\b",
+         "我做了个产品"),
+        (r"\bmy (?:new |own )?(?:app|saas|tool|product|side project|startup|mvp)\b", "my app"),
+        (r"\b(?:play\.google\.com|apps\.apple\.com|producthunt\.com)\b", "商店链接"),
+        (r"\b(?:would|do) you (?:guys )?(?:use|want|try)\b", "would you use"),
+        (r"\b(?:roast|validate|review) my\b", "roast/validate my"),
+        (r"\b(?:the|my) app (?:is )?(?:named|called)\b", "app 名字"),
+        (r"\bi(?:'m| am) (?:building|working on|making)\b", "我在做"),
+    ]),
+    (LEAD_INTENT_TOOL, [
+        (r"\b(?:any|which|what)\s+(?:tool|tools|software|platform|service)s?\b", "求工具"),
+        (r"\blooking for (?:a |an )?(?:tool|platform|service|software)\b", "looking for a tool"),
+        (r"\brecommend(?:ations?)?\b", "要推荐"),
+        (r"\balternatives? to\b", "求替代"),
+        (r"\bwhat (?:do you|does everyone) use\b", "what do you use"),
+    ]),
+    (LEAD_INTENT_ADVICE, [
+        (r"\bhow (?:do|can|should) (?:i|we)\b", "how do I"),
+        (r"\bwhat should (?:i|we)\b", "what should I"),
+        (r"\bany (?:advice|tips|suggestions)\b", "any advice"),
+        (r"\b(?:need|looking for) (?:help|advice|guidance)\b", "need help"),
+        (r"\b(?:struggling|stuck|stumped|at a loss)\b", "struggling"),
+    ]),
+    (LEAD_INTENT_VENT, [
+        (r"\b(?:frustrated|frustrating|annoyed|annoying|fed up|so tired of|hate|worst)\b", "frustrated"),
+        (r"\b(?:scam|ripped off|waste of (?:time|money))\b", "scam"),
+    ]),
+    (LEAD_INTENT_STORY, [
+        (r"\b(?:lessons? learned|what (?:we|i) learned|our journey|after \d+ (?:months|years))\b", "复盘"),
+        (r"\b(?:we|i) (?:hit|ran into|tried|ended up)\b", "我们踩过"),
+        (r"\bwhat (?:finally|eventually) worked\b", "what worked"),
+    ]),
+]
+
+# 意图 → 任务书里要说清的三件事 (他是谁 / 该写什么 / **别写什么**)。
+# "别写什么"是这次事故的直接产物: 每条都写明**为什么**, 否则模型只会把它当又一条泛泛的禁令。
+LEAD_INTENT_BRIEF: dict = {
+    LEAD_INTENT_SOLICIT: {
+        "zh": "招测试 / 求反馈 / 推广自己的作品 —— **他是做产品的人, 不是用户**",
+        "wants": "反馈与用户视角: 想知道东西做出来别人怎么看、哪里卡人",
+        "do": ["给一条**具体的第一印象或观察** (哪一步最想看 / 最容易卡住 / 最像半成品)",
+               "或问**他的做法**: 最难做的是哪一步、为什么这么设计、用什么做的",
+               "语气 = 同行 / 试用者, 不是求助者"],
+        "dont": ["**别问他「你用的过程中哪里不清楚 / 你第一次试的时候感觉如何」** —— 那是把他当用户",
+                 "别问「你遇到什么问题」: 问题是他要**你**回答的, 不是他回答你",
+                 "别复述他帖子里已有的信息 (他已经写了 App 叫什么、干什么)"],
+    },
+    LEAD_INTENT_TOOL: {
+        "zh": "求工具 / 求推荐",
+        "wants": "一个能落地的选项或一条选择标准",
+        "do": ["给一条**选择标准**或**取舍** (成本 / 上手时间 / 数据归属)",
+               "或问他的约束条件 (预算 / 团队 / 合规)"],
+        "dont": ["**别报自家产品名 / 链接** —— 推销红线 (L3 直接判不通过)",
+                 "别只回「我们用 X」这种没有标准的一句话"],
+    },
+    LEAD_INTENT_ADVICE: {
+        "zh": "求助 / 问方法",
+        "wants": "一个具体可执行的办法",
+        "do": ["问一个**具体**问题 (他现在怎么做的 / 试过什么)",
+               "或给一条**自己的经验** (带具体做法)"],
+        "dont": ["别问宽泛的「你试过什么」这种谁都能答的空话"],
+    },
+    LEAD_INTENT_VENT: {
+        "zh": "抱怨 / 踩坑",
+        "wants": "被理解 + 一条出路",
+        "do": ["先**确认他的处境**, 再给一条具体经验"],
+        "dont": ["别辩护、别推销、别讲大道理"],
+    },
+    LEAD_INTENT_STORY: {
+        "zh": "分享经验 / 复盘",
+        "wants": "被追问细节 (他已经有答案了)",
+        "do": ["追问一个**具体细节**", "或补一个**不同**的数据点 / 反例"],
+        "dont": ["别再让他「给建议」—— 他不是来问的"],
+    },
+    LEAD_INTENT_UNKNOWN: {
+        "zh": "看不出来 (按通用求助型处理)",
+        "wants": "不确定 —— 用帖子里**独有**的细节问一个具体问题",
+        "do": ["问一个只有读过这条帖子才问得出来的问题"],
+        "dont": ["**别问通用问题** —— 那等于承认没读帖"],
+    },
+}
+
+
+def lead_intent(lead: dict) -> dict:
+    """线索意图 (确定性, 零模型): 他是谁 + 他想要什么 + 该写 / 别写什么。
+
+    判据 = 标题 + 正文 + 关键词信号**词面命中** (顺序即优先级, 见 INTENT_PATTERNS); 命中词一并回传,
+    让调用方与用户都能核对"为什么判成这个意图" —— **不做语义猜测**: 猜错比不判更糟。
+    """
+    text = " ".join(str(lead.get(k) or "") for k in ("title", "body", "kw"))
+    low = text.lower()
+    code, hits = LEAD_INTENT_UNKNOWN, []
+    for _code, _pats in INTENT_PATTERNS:
+        h = [label for pat, label in _pats if re.search(pat, low, re.I)]
+        if h:
+            code, hits = _code, h
+            break
+    b = LEAD_INTENT_BRIEF.get(code) or LEAD_INTENT_BRIEF[LEAD_INTENT_UNKNOWN]
+    return {"code": code, "zh": b["zh"], "hits": hits[:6],
+            "wants": b["wants"], "do": list(b["do"]), "dont": list(b["dont"]),
+            "maker": code in (LEAD_INTENT_SOLICIT,)}
+
+
+# "把作者当用户"的句式 —— 只在**招测试 / 推广型**线索里判失配 (2026-09-24 owner 报的那句
+#   "What part of the planning flow felt unclear when you first tried it?" 命中前两条)。
+# 为什么单独放这里而不塞进 l3_check: 同一个句式在**求助型**线索里完全正常 (对方就是用户),
+#   判据必须**依赖线索意图**, 所以它是 intent_fit 而不是通用 L3 规则。
+_MAKER_AS_USER_RE = re.compile(
+    r"when you (?:first )?(?:tried|used|installed|opened|downloaded)\b"
+    r"|your (?:first )?(?:experience|impression|thoughts) (?:with|using|on)\b"
+    r"|what part of\b[\w\s]{0,30}\b(?:felt|was|seemed) (?:unclear|confusing|hard|difficult|off)\b"
+    r"|did you (?:like|try|use|enjoy) (?:it|the app|the tool)\b"
+    r"|how did (?:it|the app) feel\b", re.I)
+
+
+def intent_fit_check(text: str, intent: str | None) -> dict:
+    """意图适配自检 (确定性): 只在**招测试 / 推广型**线索里查"把作者当用户"的句式。
+
+    返回 {checked, ok, hit, note}; checked=False = 该类线索不适用这条判据 (**不是**"通过")。
+    """
+    if intent != LEAD_INTENT_SOLICIT:
+        return {"checked": False, "ok": True, "hit": "", "note": "该意图不适用此判据"}
+    t = str(text or "")
+    m = _MAKER_AS_USER_RE.search(t)
+    if not m:
+        return {"checked": True, "ok": True, "hit": "",
+                "note": "没把做产品的人当用户 (招测试型线索的专属判据)"}
+    return {"checked": True, "ok": False, "hit": m.group(0)[:60],
+            "note": "这条线索的作者是**做产品的人** (在招测试 / 求反馈), 这句把他当成了用户"}
+
+
+
 def drafts_for(form: str) -> list[dict]:
     """**写作范例** (form: 'post' = 帖下评论 / 'comment' = 评论下回复)。
 
@@ -196,6 +359,38 @@ def drafts_for_lead(form: str, sub: str) -> list[dict]:
     """该 (形态, sub) 的**已分桶**草稿; 没有桶 → [] (不回通用模板 — G4)。"""
     key = (str(form or "post"), norm_sub(sub or ""))
     return [dict(d) for d in (_DRAFT_BUCKETS.get(key) or [])]
+
+
+# 意图专属范例 (2026-09-24): 通用那 12 句清一色"求助型"形状 —— 拿它们当**唯一**模仿源,
+#   模型对"招测试 / 推广"型线索就只会照抄"提问"这个形状 (owner 报的那句就是这么来的)。
+# 纪律: 每条必须通过 `l3_check` (≤18 词 / 无链接 / 不推销 / 含 value marker), 与 _DRAFTS 同标准;
+#   `why_code` 复用 DRAFT_WHY_CODES 里的既有 code (界面按 code 渲染"为什么这样写")。
+INTENT_DRAFTS: dict = {
+    LEAD_INTENT_SOLICIT: {
+        "post": [
+            {"text": "Curious how you picked the first screen — that's usually where testers drop off.",
+             "why_code": "curious_other"},
+            {"text": "Been through the beta grind. Which part of the build was hardest to get right?",
+             "why_code": "empathize_ask"},
+            {"text": "What's the one screen you're least sure about? That's where feedback pays off most.",
+             "why_code": "ask_current"},
+        ],
+        "comment": [
+            {"text": "Good point. Curious what you vibe-coded it with — the flow is unusually short.",
+             "why_code": "agree_ask"},
+            {"text": "Been through this. Which step do testers abandon first, in your own logs?",
+             "why_code": "ask_measure"},
+            {"text": "We ran into the same thing. What made you keep the onboarding that lean?",
+             "why_code": "confirm_ask"},
+        ],
+    },
+}
+
+
+def intent_examples(intent: dict | None, form: str) -> list:
+    """该意图 + 该形态的专属范例 (没有就回空 —— 调用方回落到通用池)。"""
+    code = (intent or {}).get("code")
+    return list(((INTENT_DRAFTS.get(code) or {}).get(form)) or [])
 
 
 def draft_start_index(lead_id, n: int) -> int:
@@ -1086,11 +1281,34 @@ def style_brief(out: list[str], corpus: dict | None, cap: int = STYLE_PROMPT_EXA
                "上面任何一句都不要原样出现。")
 
 
+def _add_intent_brief(out: list, intent: dict | None) -> None:
+    """任务书里的「这条线索要什么」段 (2026-09-24 owner: 草稿驴唇不对马嘴)。
+
+    为什么必须有这一段: 任务书原来只有"能不能回"(verdict/规则/硬约束), **没有"对方是谁"** ——
+    于是模型对一条"作者在招测试者"的帖子写出了"你第一次试的时候哪里不清楚" (把 maker 当 user)。
+    这一段把**他是谁 / 他要什么 / 该写什么 / 别写什么**摊开, 并把判据 (命中的词) 一并给出,
+    让 agent 能核对, 也能在判错时一眼看出来。
+    """
+    if not intent or not intent.get("code"):
+        return
+    out.append("")
+    out.append("【这条线索要什么 (意图: %s)】" % intent.get("zh"))
+    _hits = intent.get("hits") or []
+    if _hits:
+        out.append("- 判据 (命中): %s" % ", ".join(str(h) for h in _hits))
+    out.append("- 他想要: %s" % intent.get("wants"))
+    for _d in (intent.get("do") or []):
+        out.append("- ✅ 该这么写: %s" % _d)
+    for _d in (intent.get("dont") or []):
+        out.append("- ⛔ 别这么写: %s" % _d)
+
+
 def draft_prompt(lead: dict, l1: dict | None, verdict: str,
                  reasons: list | None = None, rules: dict | None = None,
                  publish: dict | None = None, refs: list | None = None,
-                 style: dict | None = None) -> str:
-    """给 agent 的写作任务书 (纯文本)。含: 线索上下文 + 该社区规则要点 + 8 条硬约束 + 12 句范例。
+                 style: dict | None = None, intent: dict | None = None) -> str:
+    """给 agent 的写作任务书 (纯文本)。含: 线索上下文 + **这条线索要什么(意图)** + 该社区规则要点
+    + 8 条硬约束 + 范例 (本意图专属 + 通用 12 句)。
 
     `rules` (来自 `rules_view`): 决策 #4 —— 只放**命中项 + 原文片段(≤300 字)+ 规则页链接**,
     并**标注"归档快照"**(r/SaaS 归档 7 条 vs 当前 11 条); 不放整篇规则(均值 433 字会挤掉 few-shot)。
@@ -1121,6 +1339,7 @@ def draft_prompt(lead: dict, l1: dict | None, verdict: str,
             _rate,
             "需选择" if l1.get("link_flair_enabled") else "无要求",
             "限制评论" if l1.get("restrict_commenting") else "无限制"))
+    _add_intent_brief(out, intent)
     if rules:
         out.append("")
         _add_rules_brief(out, rules, l1)
@@ -1141,6 +1360,13 @@ def draft_prompt(lead: dict, l1: dict | None, verdict: str,
     #   怎么说话" (集中几个写得最好的人 + 每人多条真实评论)。
     style_brief(out, style)
     out.append("【范例 —— 全部通过自检; **不要照抄**, 按上面这条线索改写】")
+    _iex = intent_examples(intent, form)
+    if _iex:
+        out.append("# 本条线索的意图 (%s) —— **优先学这个形状**"
+                   % ((intent or {}).get("zh") or ""))
+        for _d in _iex:
+            out.append("- %s" % _d["text"])
+        out.append("# 通用形状 (求助型; 只在贴合时才用)")
     for _f, _label in (("post", "帖下评论"), ("comment", "评论下回复评论")):
         out.append("# %s" % _label)
         for _d in drafts_for(_f):
@@ -1950,6 +2176,9 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
     lead = record_lead_state(delivered_id, api_key, include_body=include_body)
     if not lead:
         return id_space_error(api_key, delivered_id)
+    # 2026-09-24 (owner: "触达草稿有点驴唇不对马嘴"): 先判**这条线索要什么** ——
+    #   它既是任务书的一段, 也是 draft_check 的一条判据 (招测试型线索里"把 maker 当 user"判不通过)。
+    _intent = lead_intent(lead)
     l2 = {k: lead[k] for k in ("removed", "locked", "archived", "over18", "stickied",
                                "distinguished", "dup_delivered", "checked_at", "stale")}
     if not lead.get("thread_known"):
@@ -1977,6 +2206,19 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
     # 交稿: 传了 draft = 复核 + 落库 (app 卡片会优先显示它)
     own = str(draft or "").strip()
     own_check = l3_check(own) if own else None
+    if own_check is not None:
+        # 意图适配 = 第 9 条自检, 但**只对该意图适用** (checked=False = 不适用, 不是"通过")。
+        _ifc = intent_fit_check(own, _intent.get("code"))
+        if _ifc.get("checked"):
+            own_check["checks"] = list(own_check.get("checks") or []) + [
+                {"k": "intent_fit", "ok": bool(_ifc.get("ok")),
+                 "note": _ifc.get("note"), "hit": _ifc.get("hit") or ""}]
+            if not _ifc.get("ok"):
+                own_check["pass"] = False
+                own_check["failed"] = list(own_check.get("failed") or []) + ["intent_fit"]
+                own_check["failed_detail"] = list(own_check.get("failed_detail") or []) + [
+                    {"k": "intent_fit", "hit": _ifc.get("hit") or "", "note": _ifc.get("note")}]
+                own_check["warn_n"] = int(own_check.get("warn_n") or 0) + 1
     saved = save_draft(delivered_id, own) if own else False
     if saved:
         lead["outreach_draft"] = own
@@ -2043,8 +2285,11 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
                          "age_sec": _style.get("age_sec"),
                          "computed_at": _style.get("computed_at"),
                          "note": _style.get("note") or _style.get("error") or ""},
+        # 2026-09-24: 这条线索要什么 (意图) —— 任务书按它给"该写 / 别写", draft_check 按它判失配
+        "lead_intent": _intent,
         "draft_prompt": draft_prompt(lead, l1, v["verdict"], v["reasons"], rules,
-                                     publish=publish, refs=refs, style=_style),
+                                     publish=publish, refs=refs, style=_style,
+                                     intent=_intent),
         # 传了 draft → 按同一套规则复核 + 落库; 这里回执给调用方
         "draft_check": own_check,
         # G8a (2026-09-19): 原字段名叫 draft_saved, 但语义是"**本次调用写入了吗**";

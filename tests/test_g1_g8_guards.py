@@ -216,8 +216,66 @@ def t_dq():
     ck("regexp_replace" in fx, "DQ3 归一表达式与 post_store 同口径")
 
 
+def t_intent():
+    """线索意图 (2026-09-24 owner: "触达草稿有点驴唇不对马嘴")。
+
+    实录: r/AppBusiness 那条"招测试者"的帖子, 我们写出 "What part of the planning flow felt
+    unclear when you first tried it?" —— 把做产品的人当成了用户。修法 = 意图分类 + 任务书
+    「这条线索要什么」段 + 本意图形状范例 + intent_fit 自检 (只对招测试/推广型生效)。
+    """
+    print("== 线索意图 + 把 maker 当 user 的失配自检 ==")
+    solicitor = {"subreddit": "AppBusiness", "title": "Financial Freedom Planner",
+                 "body": ("Hi everyone! I need testers who try and give feedback of the user "
+                          "experience of an Android App that I vibe code. 1. Install the app: "
+                          "https://play.google.com/store/apps/details?id=x"),
+                 "kw": "feedback wanted"}
+    it = oa.lead_intent(solicitor)
+    ck(it["code"] == oa.LEAD_INTENT_SOLICIT and it["maker"] is True,
+       "intent.a 招测试者帖子判成 soliciting_feedback (maker=True)")
+    ck("testers" in it["hits"] and any("商店" in h or "feedback" in h for h in it["hits"]),
+       "intent.b 回传命中的词 (判据可核对, 不是黑箱)")
+    ck(oa.lead_intent({"title": "How do I get my first 10 customers?",
+                       "body": "Any advice on where to start?"})["code"] == oa.LEAD_INTENT_ADVICE,
+       "intent.c 求助型仍判 seeking_advice (逆测: 别把所有帖都判成推广)")
+    ck(oa.lead_intent({"title": "Any tool for scheduling posts?",
+                       "body": "Looking for a tool."})["code"] == oa.LEAD_INTENT_TOOL,
+       "intent.d 求工具型判 seeking_tool")
+    ck(oa.lead_intent({"title": "hi", "body": "nothing useful"})["code"] == oa.LEAD_INTENT_UNKNOWN,
+       "intent.e 无信号 -> unknown (不硬猜)")
+    BAD = "What part of the planning flow felt unclear when you first tried it?"
+    r1 = oa.intent_fit_check(BAD, oa.LEAD_INTENT_SOLICIT)
+    ck(r1["checked"] and not r1["ok"] and "unclear" in r1["hit"],
+       "intent.f owner 报的那句被判失配 (hit = 命中的片段)")
+    ck(oa.intent_fit_check(BAD, oa.LEAD_INTENT_ADVICE)["checked"] is False,
+       "intent.g 逆测: 同一句在**求助型**线索里不判 (那时候问使用体验是对的)")
+    ck(oa.intent_fit_check("Curious how you picked the first screen — that's usually where "
+                           "testers drop off.", oa.LEAD_INTENT_SOLICIT)["ok"],
+       "intent.h 同行式提问 (问他的做法) 通过")
+    bad = []
+    for _code, _forms in oa.INTENT_DRAFTS.items():
+        for _form, _items in _forms.items():
+            for _d in _items:
+                if not oa.l3_check(_d["text"])["pass"]:
+                    bad.append(_d["text"][:40])
+                if _d["why_code"] not in oa.DRAFT_WHY_CODES:
+                    bad.append("why_code:" + str(_d["why_code"]))
+    ck(not bad, "intent.i 本意图专属范例**逐条通过 l3_check** + why_code 有效", ",".join(bad))
+    ck(oa.intent_examples(oa.lead_intent(solicitor), "post") != [],
+       "intent.j 招测试型有专属范例 (不再只有求助型 12 句)")
+    pr = oa.draft_prompt(solicitor, {"known": False}, "careful", [], None,
+                         intent=oa.lead_intent(solicitor))
+    ck("【这条线索要什么" in pr and "别这么写" in pr and "优先学这个形状" in pr,
+       "intent.k 任务书带「要什么」段 + 本意图形状范例优先")
+    adv = src(OA).split("def advise(")[1]
+    ck("_intent = lead_intent(lead)" in adv and '"lead_intent": _intent' in adv
+       and "intent=_intent" in adv,
+       "intent.l advise 回执带 lead_intent 且把它传进任务书")
+    ck("intent_fit_check(own, _intent.get" in adv and '"k": "intent_fit"' in adv,
+       "intent.m 交稿走 intent_fit 自检 (成稿回传就能被指出来)")
+
+
 if __name__ == "__main__":
-    for fn in (t_g1, t_g2g3, t_g4, t_g5, t_g6, t_g7, t_g8, t_dq):
+    for fn in (t_g1, t_g2g3, t_g4, t_g5, t_g6, t_g7, t_g8, t_dq, t_intent):
         fn()
     print()
     if FAILS:

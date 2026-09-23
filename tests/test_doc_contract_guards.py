@@ -1406,6 +1406,39 @@ def t_advice_latency_fix():
        "1at.i 报告「采集 / 养号巡检」段能看到建议索引一行")
 
 
+def t_lead_intent():
+    """1au. 触达草稿"驴唇不对马嘴": 线索意图分类 + 任务书「要什么」段 + intent_fit 自检 (2026-09-24)。
+
+    owner 原文: "现在触达草稿有点驴唇不对马嘴, 例如…别人推广产品, 你问这个产品有什么问题"。
+    实录: r/AppBusiness「Financial Freedom Planner」(作者在招测试者、贴了 Play 链接), 我们生成
+    "What part of the planning flow felt unclear when you first tried it?" —— **把 maker 当 user**。
+    根因: 任务书只有"能不能回"(verdict/规则/硬约束) + 12 句清一色求助型范例, 而 l3_check 的
+    value_first 只要含问号就算"先帮到人"。修法 = ① 意图分类 ② 任务书「要什么」段 ③ 本意图范例
+    ④ intent_fit 自检 (只对招测试/推广型生效 —— 同一句在求助型线索里是对的)。
+    """
+    print("== 1au. 线索意图 (招测试者 ≠ 用户) ==")
+    oa = src("vibedollar_v2/pipeline/outreach_advice.py")
+    ck("LEAD_INTENT_SOLICIT" in oa and "def lead_intent(" in oa and "INTENT_PATTERNS" in oa
+       and "LEAD_INTENT_BRIEF" in oa,
+       "1au.a 线索意图分类: 词面命中 + 优先级 + 每个意图的 该写/别写 口径 (零模型)")
+    ck("def intent_fit_check(" in oa and "_MAKER_AS_USER_RE" in oa
+       and "when you (?:first )?(?:tried|used|installed|opened|downloaded)" in oa,
+       "1au.b 「把 maker 当 user」句式判失配 (owner 报的那句会被 when you first tried 命中)")
+    ck("def _add_intent_brief(" in oa and "该这么写" in oa and "别这么写" in oa
+       and "_add_intent_brief(out, intent)" in oa,
+       "1au.c 任务书有「这条线索要什么」段 (他是谁 / 该写 / 别写) 且真的接进 draft_prompt")
+    ck("def intent_examples(" in oa and "INTENT_DRAFTS" in oa and "优先学这个形状" in oa,
+       "1au.d 范例按意图给 (招测试型不再只拿求助型 12 句当唯一形状)")
+    ck('"lead_intent": _intent' in oa and "intent=_intent" in oa
+       and "intent_fit_check(own, _intent.get" in oa,
+       "1au.e 回执带 lead_intent (判据可核对) + 交稿走 intent_fit 自检")
+    zh = src("publish/vibedollar-skill/SKILL.zh-CN.md")
+    en = src("publish/vibedollar-skill/SKILL.md")
+    ck("lead_intent" in zh and "soliciting_feedback" in zh and "不是用户" in zh
+       and "lead_intent" in en and "soliciting_feedback" in en and "not a user" in en,
+       "1au.f skill 两份都写清「先看意图」+ maker ≠ user")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1455,6 +1488,7 @@ def main():
     t_seo_multi_vantage()
     t_scheduler_liveness_heartbeat()
     t_advice_latency_fix()
+    t_lead_intent()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
