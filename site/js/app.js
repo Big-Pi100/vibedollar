@@ -662,6 +662,7 @@
       ['wbTabRelatedLbl', 'wb.tabRelated'],
       ['wbTabRecycleLbl', 'wb.tabRecycle'],
       ['wbTabKwLbl', 'wb.tabKw'], ['wbTabSdLbl', 'wb.tabSd'],
+    ['wbTabWarmupLbl', 'wb.tabWarmup'],
       ['onboardTitle', 'on.title'],
       ['sideHealthLbl', 'health.nav'], ['sideHealthMeta', 'health.navMeta'],
       ['sideNotifyLbl', 'notify.title'],
@@ -2026,14 +2027,14 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
 
   // 工作台 tab (2026-09-11 五 tab 平级: pending/related/recycle/kw/sd)
   var wbTab = 'pending';
-  var WB_TABS = ['pending', 'related', 'recycle', 'kw', 'sd'];
+  var WB_TABS = ['pending', 'related', 'recycle', 'kw', 'sd', 'warmup'];
   var WB_PANES = {
     pending: 'pending-pane', related: 'related-pane', recycle: 'recycle-pane',
-    kw: 'kw-pane', sd: 'sd-pane',
+    kw: 'kw-pane', sd: 'sd-pane', warmup: 'warmup-pane',
   };
   var WB_TAB_BTN = {
     pending: 'wbTabPending', related: 'wbTabRelated', recycle: 'wbTabRecycle',
-    kw: 'wbTabKw', sd: 'wbTabSd',
+    kw: 'wbTabKw', sd: 'wbTabSd', warmup: 'wbTabWarmup',
   };
   function setWbTab(tab) {
     var on = WB_TABS.indexOf(tab) !== -1 ? tab : 'pending';
@@ -2059,6 +2060,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     else if (wbTab === 'recycle') renderRecyclePane();
     else if (wbTab === 'kw') renderKwPane(force);
     else if (wbTab === 'sd') renderSdPane();
+    else if (wbTab === 'warmup') renderWarmupPane(force);
   }
   // 词表/Sub tab 内容 (2026-09-08: 从弹卡改 tab — 无重拉缓存: 每次激活刷新成本低,
   // 但列表数据变化少 → 仅激活时拉一次, 保留上次结果)
@@ -2150,6 +2152,11 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
 
   function updateWbTabCounts() {
     var nr = $('wbTabRelatedN'), nc = $('wbTabRecycleN'), np = $('wbTabPendingN');
+    var nw = $('wbTabWarmupN');
+    if (nw) {
+      var wp = (WU_STATE.plan && WU_STATE.plan.progress) || {};
+      nw.textContent = wp.today != null ? wp.today : 0;   // 养号 tab 徽章 = 今天养了几条
+    }
     // 徽章取后端权威库存 (curStats — list_subs stats; 判定提交后即时更新;
     // 列表拉取成功后按返回 total 校正 — §2.3)
     var st0 = state.curStats || (state.curSub && state.curSub.stats) || {};
@@ -3619,6 +3626,131 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   }
 
   // 翻页条 (S3): 从筛选行下移到**列表底部**
+  // ── 养号 pane (2026-09-23 owner: "养号能否做成触达界面") ─────────────────────
+  //   与"相关线索"同构: 选社区 → 扫帖 → 拿任务书 → 复制粘贴 → 记账。
+  //   但**规矩相反**: 养号评论是"像正常用户说话", 不是推广 —— 任务书写死了禁止项 (§3.23)。
+  var WU_STATE = { sub: "", subs: [], threads: [], plan: null, busy: false, at: 0 };
+
+  function renderWarmupPane(force) {
+    var pane = $('warmup-pane');
+    if (!pane) return;
+    if (!state.apiKey) { pane.innerHTML = paneEmpty('○', T('wu.needKey'), ''); return; }
+    if (!WU_STATE.plan || force) {
+      if (!WU_STATE.busy) {
+        WU_STATE.busy = true;
+        pane.innerHTML = paneHd(T('wu.title'), T('wu.sub'), '') +
+          paneEmpty('◌', T('wu.loading'), '');
+        call('vibe_warmup_subs', {}).then(function (r) {
+          WU_STATE.busy = false;
+          WU_STATE.plan = (r && r.data) || null;
+          WU_STATE.subs = ((WU_STATE.plan || {}).subs || []).filter(function (s) {
+            return s.role === 'comment' && !s.restrict_commenting;
+          });
+          if (!WU_STATE.sub && WU_STATE.subs.length) WU_STATE.sub = WU_STATE.subs[0].sub;
+          renderWarmupPane(false);
+          if (WU_STATE.sub && !WU_STATE.threads.length) loadWarmupThreads(WU_STATE.sub);
+        }).catch(function () {
+          WU_STATE.busy = false;
+          pane.innerHTML = paneHd(T('wu.title'), T('wu.sub'), '') + paneEmpty('!', T('wu.fail'), '');
+        });
+      }
+      return;
+    }
+    var pl = WU_STATE.plan || {};
+    var pz = pl.progress || {};
+    var hd = paneHd(T('wu.title'), T('wu.sub'),
+      '<span class="sync">' + esc(T('wu.today', { n: pz.today || 0 })) + '</span>' +
+      '<span class="sync">' + esc(String(pl.tier_name || pl.tier || '')) + '</span>' +
+      '<button class="act quiet" id="wu-refresh">' + esc(T('wu.refresh')) + '</button>');
+    var opts = WU_STATE.subs.map(function (s) {
+      return '<option value="' + esc(s.sub) + '"' + (s.sub === WU_STATE.sub ? ' selected' : '') + '>' +
+        esc('r/' + s.sub) + ' · ' + esc(T('wu.risk', { c: (s.comment_removal_rate == null ? '—' :
+          Math.round(Number(s.comment_removal_rate) * 100) + '%') })) + '</option>';
+    }).join('');
+    var bar = hd + '<div class="flt"><select id="wu-sub">' + opts + '</select></div>';
+    if (!WU_STATE.threads.length) {
+      pane.innerHTML = bar + paneEmpty('◌', T('wu.pickSub'), T('wu.pickSubHint'), '', '');
+      bindWarmup(pane);
+      return;
+    }
+    pane.innerHTML = bar + WU_STATE.threads.map(function (d) {
+      var age = d.created_utc ? Math.max(0, Math.round((Date.now() / 1000 - Number(d.created_utc)) / 3600)) : null;
+      return '<div class="lead u-opacity-_94" data-wu="' + esc(d.post_id) + '">' +
+        '<div class="lead-main"><div class="lead-top">' +
+        '<span class="lead-sub">r/' + esc(WU_STATE.sub) + '</span>' +
+        (d.flair ? '<span class="mi meta-kw">' + esc(String(d.flair)) + '</span>' : '') +
+        '<span class="mi meta-kw">▲ ' + esc(String(d.score || 0)) + '</span>' +
+        '<span class="mi meta-kw">💬 ' + esc(String(d.comments_count == null ? 0 : d.comments_count)) + '</span>' +
+        (age == null ? '' : '<span class="mi meta-kw">' + esc(T('wu.hoursAgo', { n: age })) + '</span>') +
+        '</div>' +
+        '<div class="lt"><a href="' + esc(d.url || '#') + '" target="_blank" rel="noopener">' +
+        esc(String(d.title || '(untitled)')) + '</a></div>' +
+        '<div class="card-acts">' +
+        '<button class="act quiet" data-wu-book="' + esc(d.post_id) + '">' + esc(T('wu.taskBook')) + '</button>' +
+        '<button class="act" data-wu-log="' + esc(d.post_id) + '">' + esc(T('wu.markDone')) + '</button>' +
+        '</div></div></div>';
+    }).join('');
+    bindWarmup(pane);
+  }
+
+  function loadWarmupThreads(sub) {
+    var pane = $('warmup-pane');
+    WU_STATE.threads = [];
+    if (pane) pane.innerHTML = paneHd(T('wu.title'), T('wu.sub'), '') + paneEmpty('◌', T('wu.scanning'), '');
+    call('vibe_sub_corpus', { sub: sub, limit: 20, order: 'new' }).then(function (r) {
+      var d = (r && r.data) || {};
+      WU_STATE.threads = (d.posts || d.items || []).slice(0, 20);
+      WU_STATE.at = Date.now();
+      renderWarmupPane(false);
+    }).catch(function () {
+      WU_STATE.threads = [];
+      renderWarmupPane(false);
+      toast(T('wu.fail'), 'err');
+    });
+  }
+
+  function bindWarmup(pane) {
+    var sel = $('wu-sub');
+    if (sel) sel.addEventListener('change', function () {
+      WU_STATE.sub = sel.value; WU_STATE.threads = []; loadWarmupThreads(sel.value);
+    });
+    var rf = $('wu-refresh');
+    if (rf) rf.addEventListener('click', function () { renderWarmupPane(true); });
+    pane.querySelectorAll('[data-wu-book]').forEach(function (b) {
+      b.addEventListener('click', function () { warmupTaskBook(b.getAttribute('data-wu-book')); });
+    });
+    pane.querySelectorAll('[data-wu-log]').forEach(function (b) {
+      b.addEventListener('click', function () { warmupMarkDone(b.getAttribute('data-wu-log')); });
+    });
+  }
+
+  function warmupTaskBook(postId) {
+    var t = null;
+    (WU_STATE.threads || []).forEach(function (x) { if (String(x.post_id) === String(postId)) t = x; });
+    if (!t) return;
+    call('vibe_warmup_prompt', { sub: WU_STATE.sub, post_id: t.post_id,
+      title: t.title || '', body: t.body || '' }).then(function (r) {
+      var txt = ((r || {}).data || {}).prompt || '';
+      if (!txt) { toast(T('wu.fail'), 'err'); return; }
+      outCopy(txt, true);
+      toast(T('wu.bookCopied'));
+    }).catch(function () { toast(T('wu.fail'), 'err'); });
+  }
+
+  function warmupMarkDone(postId) {
+    var txt = window.prompt(T('wu.draftPh'), '');
+    if (txt == null) return;
+    call('vibe_warmup_log', { sub: WU_STATE.sub, post_id: String(postId), draft: String(txt) })
+      .then(function (r) {
+        if (r && r.ok) {
+          toast(T('wu.logged', { n: ((r.data || {}).today || {}).today || 1 }));
+          renderWarmupPane(true);
+        } else {
+          toast((r && r.error) || T('wu.fail'), 'err');
+        }
+      }).catch(function () { toast(T('wu.fail'), 'err'); });
+  }
+
   function relPageBar(allLen) {
     var _tot = Number((state.curStats && state.curStats.delivered) || allLen);
     var _pages = Math.max(1, Math.ceil(_tot / REL_PAGE));

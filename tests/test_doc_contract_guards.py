@@ -881,6 +881,14 @@ def t_warmup_actions():
     ck("def vibe_warmup_prompt(" in ms and "def vibe_warmup_log(" in ms, "1ac.h 两个工具已注册")
     ck("**vibe_warmup_prompt**" in ms and "**vibe_warmup_log**" in ms, "1ac.i 表头清单已记账")
     ck("\"progress\": progress," in w, "1ac.j 养号计划带今日进度 (界面用)")
+    js = src("site/js/app.js")
+    ck("function renderWarmupPane(" in js and "loadWarmupThreads" in js, "1ac.k app 养号 pane 已实现")
+    ck("vibe_warmup_prompt" in js and "vibe_warmup_log" in js, "1ac.l 卡片动作接到任务书/记账")
+    ck("restrict_commenting" in js, "1ac.m 高风险/评论受限的社区不进 pane 列表")
+    html = src("site/app.html")
+    ck("wbTabWarmup" in html and "warmup-pane" in html, "1ac.n tab 与 pane 容器就位")
+    tx = src("site/js/app-texts.js")
+    ck("'wb.tabWarmup'" in tx and "'wu.taskBook'" in tx, "1ac.o pane 文案已就位 (R4)")
 
 
 def main():

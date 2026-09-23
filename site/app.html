@@ -164,6 +164,10 @@
         <button class="wb-tab" data-tab="sd" id="wbTabSd" role="tab" aria-selected="false">
           <span id="wbTabSdLbl" data-i18n="wb.tabSd">供需</span>
         </button>
+        <!-- 养号 (2026-09-23 owner: "养号能否做成触达界面") -->
+        <button class="wb-tab" data-tab="warmup" id="wbTabWarmup" role="tab" aria-selected="false">
+          <span id="wbTabWarmupLbl" data-i18n="wb.tabWarmup">养号</span> <b class="wb-tabn" id="wbTabWarmupN">0</b>
+        </button>
       </div>
 
       <!-- 待评分 (人工判定: 领取 → 相关/无关 → 提交) -->
@@ -172,6 +176,8 @@
       <div id="related-pane" class="wb-pane"></div>
       <!-- 回收 -->
       <div id="recycle-pane" class="wb-pane"></div>
+      <!-- 养号 (独立于线索池: 扫描低风险社区 → 任务书 → 复制粘贴 → 记账) -->
+      <div id="warmup-pane" class="wb-pane"></div>
       <!-- 词表 / Sub (tab 内容 — 2026-09-12 owner 反馈重排:
            ① 词表 → ② 搜索面 Sub (清单+命中统计+管理**合一**, 原两张表已并)
            → ③ 优化历史(沉底); 标题不再带 [product…] 前缀 —— tab 本身已按订阅隔离) -->
@@ -318,11 +324,11 @@
   </div>
 </div>
 
-<script src="/js/app-texts.js?v=20260923g"></script>
+<script src="/js/app-texts.js?v=20260923h"></script>
 <script src="/js/lang.js?v=20260912c"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830d"></script>
-<script src="/js/app.js?v=2026092314"></script>
+<script src="/js/app.js?v=2026092315"></script>
 <script src="/js/app-inline1.js?v=20260911c"></script>
 </body>
 </html>
