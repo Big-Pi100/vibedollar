@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""巡检: 采集 / 养号 健康 (业务机侧, **单行 JSON** —— 与 ops_check.py 同契约)。
+
+owner 2026-09-23: "做成巡检" —— 把今晚踩到的坑 (档案间歇 ReadTimeout、复查被写成 unknown、
+达人覆盖) 变成每小时报告里的一节, 不靠人肉发现。
+
+检查项:
+  · archive        现场探一次档案 (/comments/ids, 用台账里真实 comment_id) → 成功/失败 + 耗时
+  · collect        最近 1h / 24h comment_store 新增行数 (采集是否在动)
+  · warmup_effect  养号台账: 已发/存活/被删/累计赞 + 最近一次复查时间
+  · talent         达人覆盖: 养号社区里能选出**自家**达人的比例 (兜底社区数)
+  · corpus         养号社区评论存量 top8
+用法: python3 /opt/vibedollar/ops/monitor_check.py   (inspect.py 调, 人工也可直接跑)
+"""
+import json
+import os
+import sys
+import time
+
+sys.path.insert(0, "/opt/vibedollar")
+os.environ.setdefault("VIBEDOLLAR_HOME", "/opt/vibedollar")
+
+SQL_EFFECT = """
+SELECT COUNT(*) n,
+       SUM(CASE WHEN comment_id IS NOT NULL AND comment_id <> '' THEN 1 ELSE 0 END) wid,
+       SUM(CASE WHEN state='alive' THEN 1 ELSE 0 END) alive,
+       SUM(CASE WHEN state='removed' THEN 1 ELSE 0 END) removed,
+       SUM(CASE WHEN state='unknown' THEN 1 ELSE 0 END) unknown,
+       SUM(COALESCE(score,0)) score_sum,
+       MAX(checked_at) last_check
+FROM warmup_log
+"""
+
+
+def main() -> int:
+    out = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "status": "✅", "issues": []}
+    try:
+        from vibedollar_v2.pipeline.metrics import _conn
+        c = _conn()
+    except Exception as e:  # noqa: BLE001
+        print(json.dumps({"monitor": {"status": "🔴", "err": "DB 不可用: %s" % str(e)[:80]}},
+                         ensure_ascii=False))
+        return 1
+    try:
+        # ── 采集 ───────────────────────────────────────────────────────────────
+        collect = {}
+        for label, hours in (("1h", 1), ("24h", 24)):
+            sql = ("SELECT COUNT(*) FROM comment_store WHERE "
+                   "fetched_at::timestamptz >= now() - interval '%d hours'" % hours)
+            collect[label] = int(tuple(c.execute(sql).fetchone())[0])
+        out["collect"] = collect
+        if collect["24h"] == 0:
+            out["status"] = "🔴"
+            out["issues"].append(["🔴", "采集停滞: 24h 内 comment_store 没有新增"])
+        elif collect["1h"] == 0:
+            out["issues"].append(["🟡", "最近 1h 没有新评论入库 (可能只是还没到采集点)"])
+
+        # ── 档案探针 (现场 1 个请求) ────────────────────────────────────────────
+        cid = ""
+        try:
+            r = c.execute("SELECT comment_id FROM warmup_log "
+                          "WHERE COALESCE(comment_id,'') <> '' ORDER BY id DESC LIMIT 1").fetchone()
+            cid = str(tuple(r)[0]) if r else ""
+        except Exception:  # noqa: BLE001
+            cid = ""
+        if cid:
+            t0 = time.time()
+            try:
+                from vibedollar_v2.pipeline import outreach_monitor as om
+                got = om.fetch_ids([cid], retries=2, wait_sec=4)
+                sec = round(time.time() - t0, 1)
+                out["archive"] = {"probe_id": cid, "ok": bool(got), "rows": len(got), "sec": sec}
+                if not got:
+                    out["status"] = "🔴" if out["status"] == "🔴" else "🟡"
+                    out["issues"].append(["🟡", "档案探针失败 (%ss) —— 采集与复查都会受影响" % sec])
+                elif sec > 10:
+                    # 2026-09-23 实测: 跑完大批补采之后档案会变慢 (单次 20s+), 复查与采集都跟着慢
+                    out["issues"].append(["🟡", "档案探针偏慢 (%.1fs) —— 采集/复查会跟着慢" % sec])
+            except Exception as e:  # noqa: BLE001
+                out["archive"] = {"probe_id": cid, "ok": False, "err": str(e)[:80],
+                                  "sec": round(time.time() - t0, 1)}
+                out["issues"].append(["🟡", "档案探针异常: %s" % str(e)[:60]])
+
+        # ── 养号效果 ───────────────────────────────────────────────────────────
+        try:
+            d = dict(c.execute(SQL_EFFECT).fetchone())
+            eff = {"logged": int(d.get("n") or 0), "with_id": int(d.get("wid") or 0),
+                   "alive": int(d.get("alive") or 0), "removed": int(d.get("removed") or 0),
+                   "unknown": int(d.get("unknown") or 0),
+                   "score_sum": int(d.get("score_sum") or 0),
+                   "last_check": str(d.get("last_check") or "")[:16]}
+            out["warmup_effect"] = eff
+            if eff["with_id"] and eff["unknown"] >= max(1, eff["with_id"] // 2):
+                out["issues"].append(["🟡", "养号复查半数以上 unknown —— 多半是档案取数失败 (见档案探针)"])
+        except Exception as e:  # noqa: BLE001
+            out["issues"].append(["🟡", "养号效果读取失败: %s" % str(e)[:60]])
+
+        # ── 达人覆盖 + 语料 ────────────────────────────────────────────────────
+        try:
+            from vibedollar_v2.pipeline import outreach_advice as oa, warmup as wu
+            subs = [x["sub"] for x in wu.WARMUP_SEED if x.get("role") == "comment"]
+            self_ok = fb_ok = none_ok = 0
+            detail = []
+            for s in subs:
+                sc = oa.style_corpus(s, picks=3, total=10, fallback_subs=wu.same_kind_subs(s, limit=6))
+                tp = int(sc.get("target_sub_picks") or 0)
+                fb = len(sc.get("fallback_used") or [])
+                if tp >= 2:
+                    self_ok += 1
+                    detail.append("%s:self%d" % (s, tp))
+                elif fb:
+                    fb_ok += 1
+                    detail.append("%s:fb%d" % (s, fb))
+                else:
+                    none_ok += 1
+                    detail.append("%s:none" % s)
+            out["talent"] = {"subs": len(subs), "self": self_ok, "fallback": fb_ok,
+                             "none": none_ok, "detail": detail[:12]}
+            if self_ok == 0:
+                out["issues"].append(["🟡", "养号社区一个都选不出自家达人 (全靠兜底) —— 该补语料了"])
+            ph = ",".join(["?"] * len(subs))
+            rows = c.execute("SELECT sub, COUNT(*) n FROM comment_store WHERE lower(sub) IN ("
+                             + ph + ") GROUP BY sub ORDER BY n DESC LIMIT 8",
+                             tuple(x.lower() for x in subs)).fetchall()
+            out["corpus"] = [{"sub": dict(r)["sub"], "n": int(dict(r)["n"])} for r in rows]
+        except Exception as e:  # noqa: BLE001
+            out["issues"].append(["🟡", "达人覆盖检查失败: %s" % str(e)[:60]])
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    print(json.dumps({"monitor": out}, ensure_ascii=False))
+    return 0 if out.get("status") != "🔴" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

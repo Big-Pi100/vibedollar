@@ -58,8 +58,10 @@ const SCRIPT_MAP = {
 };
 const runResult = (() => {
   try {
-    const out = execSync(`cd ${OPS} && timeout 280 ${SCRIPT_MAP[task] || SCRIPT_MAP.inspect} 2>&1`,
-      { encoding: "utf-8", timeout: 290000 });
+    // 2026-09-23: inspect.py 内部的 ops_check 已涨到 128-152s (post_store 622 万行), 外层这两个
+    //   超时必须跟着放宽 —— 否则内层放宽了、外层还是 280s 砍掉, 巡检照样静默失败。
+    const out = execSync(`cd ${OPS} && timeout 420 ${SCRIPT_MAP[task] || SCRIPT_MAP.inspect} 2>&1`,
+      { encoding: "utf-8", timeout: 440000 });
     return { ok: true, out: out.slice(-3000) };
   } catch (e) {
     return { ok: false, out: String(e.message || e).slice(-1000) };

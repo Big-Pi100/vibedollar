@@ -46,6 +46,26 @@ def ssh(cmd, timeout=40):
     return r.returncode, r.stdout.strip()
 
 
+# 2026-09-23 (owner: "巡检报告好像一天都没收到"): 实测根因 = 业务机 ops_check.py 涨到 **128-152 秒**
+#   (post_store 622 万行 / comment_store 1107 万行的 COUNT + 31 次 shell 调用), 越过了这里写死的
+#   **90 秒**超时 → subprocess.TimeoutExpired **直接抛出** → inspect.py 崩掉 → 既没报告也没邮件
+#   (最后一次成功报告: 09-22 21:05)。这类"监控自己挂了没人知道"是 §1.1 静默失效的最坏形态。
+#   两处修: ① 超时放宽到 240s (留 1.6x 余量) ② **任何异常都降级成一份 🔴 报告并照常发邮件**。
+OPS_CHECK_TIMEOUT = 240
+
+
+def ssh_safe(cmd, timeout=40, label="remote"):
+    """ssh 的安全版: 超时/异常**不抛**, 返回 (rc, out, err) —— 让巡检永远能出报告。"""
+    t0 = time.time()
+    try:
+        rc, out = ssh(cmd, timeout=timeout)
+        return rc, out, "", round(time.time() - t0, 1)
+    except subprocess.TimeoutExpired:
+        return -9, "", f"{label} 超时 (>{timeout}s)", round(time.time() - t0, 1)
+    except Exception as e:  # noqa: BLE001
+        return -8, "", f"{label} 异常: {type(e).__name__}: {str(e)[:120]}", round(time.time() - t0, 1)
+
+
 def ssh_domestic(cmd, timeout=60):
     """2026-09-15: 到**国内支付/邮件机** (111.230.197.4) 执行命令。
 
@@ -160,13 +180,32 @@ def main():
     ts_file = time.strftime("%Y%m%d-%H%M")
     issues = []
 
-    # 业务机可达 + 远端检查
-    rc, out = ssh("python3 /opt/vibedollar/ops/ops_check.py", timeout=90)
+    # 业务机可达 + 远端检查 (超时不抛异常; 见 ssh_safe 的注释)
+    rc, out, err_oc, sec_oc = ssh_safe("python3 /opt/vibedollar/ops/ops_check.py",
+                                       timeout=OPS_CHECK_TIMEOUT, label="ops_check")
     # 营销巡检 (2026-08-31 — mkt_check.py — 10 项 — 独立 JSON)
-    rc_m, out_m = ssh("python3 /opt/vibedollar/ops/mkt_check.py", timeout=60)
+    rc_m, out_m, _err_m, _sec_m = ssh_safe("python3 /opt/vibedollar/ops/mkt_check.py",
+                                           timeout=120, label="mkt_check")
     # 国内支付/邮件机 (2026-09-15) —— 第二处监控盲区。
     # 失败**不阻断**整份报告 (业务机才是主链路): 降级成 🔴/🟡 进 issues, 段落照常渲染。
-    rc_d, out_d = ssh_domestic("python3 " + DOM_SCRIPT, timeout=60)
+    try:
+        rc_d, out_d = ssh_domestic("python3 " + DOM_SCRIPT, timeout=60)
+    except Exception as _e:  # noqa: BLE001
+        rc_d, out_d = -9, ""
+    # 采集/养号 巡检 (2026-09-23 owner: "做成巡检"): 档案探针 / 采集量 / 养号效果 / 达人覆盖。
+    #   失败的读法与其他段一致 —— 降级成 🟡 进 issues, 不让整份报告挂掉。
+    rc_n, out_n, err_n, _sec_n = ssh_safe("python3 /opt/vibedollar/ops/monitor_check.py",
+                                          timeout=180, label="monitor_check")
+    dn: dict = {}
+    if rc_n == 0 and out_n.strip():
+        try:
+            dn = json.loads(out_n.strip().splitlines()[-1]).get("monitor", {})
+        except Exception:  # noqa: BLE001
+            dn = {"status": "🟡", "err": "monitor_check 输出非 JSON"}
+    elif err_n:
+        dn = {"status": "🟡", "err": err_n}
+    else:
+        dn = {"status": "🟡", "err": "monitor_check 返回空 (rc=%s)" % rc_n}
     dd: dict = {}
     if rc_d == 0 and out_d.strip():
         try:
@@ -176,9 +215,13 @@ def main():
     else:
         dd = {"status": "🔴", "err": f"不可达或检查失败 (SSH rc={rc_d})"}
     if rc != 0 or not out.strip():
+        _why = err_oc or f"SSH rc={rc}"
         body = (f"# vibedollar 巡检报告 {ts}\n\n"
-                f"## 🔴 业务机检查失败 (SSH rc={rc})\n"
-                f"{out[:200]}\n\n备份数据在运维机 /opt/vibedollar-ops/backup/（不受影响）。")
+                f"## 🔴 业务机检查失败 ({_why}, 耗时 {sec_oc}s)\n"
+                f"{out[:200]}\n\n"
+                f"- ops_check 本次耗时 **{sec_oc}s** / 上限 {OPS_CHECK_TIMEOUT}s"
+                f"{'（**逼近上限** — 该给它减负了）' if sec_oc > OPS_CHECK_TIMEOUT * 0.8 else ''}\n"
+                f"\n备份数据在运维机 /opt/vibedollar-ops/backup/（不受影响）。")
         Path(REPORT_DIR).mkdir(parents=True, exist_ok=True)
         Path(f"{REPORT_DIR}/health-{ts_file}.md").write_text(body, encoding="utf-8")
         print(body)
@@ -639,6 +682,34 @@ def main():
                 # 2026-09-17 (owner 指出): 原来硬编码 🔴 —— 与"异常汇总"里同一条的 🟡 自相矛盾
                 #   (上游错误 0.1% 被画成 🔴)。现值取该段的**真实状态**, 两处一致。
                 L.append("- %s %s" % (pool.get("status") or "🟡", pool.get("alert")))
+    # 采集 / 养号 巡检 (2026-09-23)
+    L.append("\n## 采集 / 养号巡检")
+    if dn.get("err"):
+        L.append(f"- ⚠️ {dn.get('err')}")
+    else:
+        _col = dn.get("collect") or {}
+        L.append(f"- 采集: 1h 新评论 {_col.get('1h', '?')} | 24h {_col.get('24h', '?')}")
+        _ar = dn.get("archive") or {}
+        _slow = isinstance(_ar.get("sec"), (int, float)) and _ar["sec"] > 10
+        L.append(f"- 档案探针: {'✅' if _ar.get('ok') else '🔴'} {_ar.get('probe_id', '?')}"
+                 f" rows={_ar.get('rows', '?')} 耗时 {_ar.get('sec', '?')}s"
+                 + ("  ← **偏慢**(>10s): 采集与复查会跟着慢" if _slow else ""))
+        _ef = dn.get("warmup_effect") or {}
+        L.append(f"- 养号台账: 已发 {_ef.get('logged', '?')} (带 id {_ef.get('with_id', '?')})"
+                 f" | 存活 {_ef.get('alive', '?')} / 被删 {_ef.get('removed', '?')}"
+                 f" / 未知 {_ef.get('unknown', '?')} | 累计赞 {_ef.get('score_sum', '?')}"
+                 f" | 最近复查 {_ef.get('last_check', '?')}")
+        _ta = dn.get("talent") or {}
+        L.append(f"- 达人覆盖: {_ta.get('subs', '?')} 个养号社区 → **自家 {_ta.get('self', '?')}**"
+                 f" / 兜底 {_ta.get('fallback', '?')} / 都没有 {_ta.get('none', '?')}")
+        if dn.get("corpus"):
+            L.append("- 养号语料: " + " | ".join(
+                "%s %s" % (x.get("sub"), x.get("n")) for x in dn["corpus"][:6]))
+        if _ta.get("detail"):
+            L.append("- 明细: " + " | ".join(str(x) for x in _ta["detail"][:11]))
+    for _lv, _txt in (dn.get("issues") or []):
+        issues.append((_lv, "[采集/养号] " + str(_txt)))
+
     L.append("\n## 数据健康")
     for k, v in dt.items():
         L.append(f"- {k}: {v}")

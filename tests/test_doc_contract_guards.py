@@ -1249,6 +1249,31 @@ def t_commenter_profile():
     ck("常驻" in zh and "resident" in en, "1al.f skill 说明「学语气要挑常驻写手」")
 
 
+def t_patrol_never_silent():
+    """1an. 巡检"一天没收到" -> 监控自己静默挂了 (2026-09-23)。
+
+    根因: ops_check.py 涨到 128-152s > inspect.py 写死的 90s 超时 -> TimeoutExpired 直接抛出 ->
+    报告和邮件一起消失 (26h 静默)。修: ssh_safe 不抛 + 超时 240s + 失败也出报告发邮件 + 外层
+    runner/cron 超时同步放宽; 并按 owner "做成巡检" 新增采集/养号巡检项。
+    """
+    print("== 1an. 巡检不许静默挂 (ssh_safe + 采集/养号巡检项) ==")
+    ins = src("scripts/ops/inspect.py")
+    ck("def ssh_safe(" in ins and "OPS_CHECK_TIMEOUT = 240" in ins,
+       "1an.a ssh_safe + ops_check 超时 240s (实测已 128-152s, 原来 90s 直接崩)")
+    ck("except subprocess.TimeoutExpired" in ins and "return -9" in ins,
+       "1an.b 超时不再抛异常 (返回 rc=-9 -> 走「失败也出报告」分支)")
+    ck("ssh_safe(\"python3 /opt/vibedollar/ops/monitor_check.py\"" in ins
+       and "## 采集 / 养号巡检" in ins and "[采集/养号]" in ins,
+       "1an.c inspect.py 调 monitor_check 并渲染成独立一节 + issues")
+    mc = src("scripts/ops/monitor_check.py")
+    for _k, _t in (("archive", "档案探针"), ("collect", "采集量"), ("warmup_effect", "养号台账"),
+                   ("talent", "达人覆盖"), ("corpus", "养号语料")):
+        ck(_k in mc, "1an.d monitor_check 覆盖 " + _t)
+    ck("retries=2" in mc and "> 10" in mc, "1an.e 档案探针带重试 + 偏慢(>10s)也报 🟡")
+    rn = src("scripts/ops/agent/runner.mjs")
+    ck("timeout 420" in rn and "440000" in rn, "1an.f 外层 runner 超时同步放宽到 420s")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1291,6 +1316,7 @@ def main():
     t_deploy_waits_for_port()
     t_style_corpus()
     t_commenter_profile()
+    t_patrol_never_silent()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
