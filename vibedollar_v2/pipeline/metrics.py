@@ -312,16 +312,21 @@ def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
             cond += " AND sub_id=?"
             params.append(sub_id)
         rows = conn.execute(
-            "SELECT id, url, title, subreddit, ts, outcome, "
-            "outreach_comment_id, outreach_state, outreach_checked_at, outreach_posted_at, "
-            "outreach_replies_n, outreach_score, outreach_removal_reason, draft_skip, "
-            "length(COALESCE(outreach_draft,'')), outreach_declared_at "
+            # 2026-09-23 (§3.20, owner 的号被封之后): 每行带上**该版块的评论移除率** ——
+            #   数据早就有 (sub_safety.c_removal_rate), 但从来没摆到用户做决定的地方。
+            #   前端据此在卡片上标风险, 冷号 + 高移除率时要求显式确认。
+            "SELECT d.id, d.url, d.title, d.subreddit, d.ts, d.outcome, "
+            "d.outreach_comment_id, d.outreach_state, d.outreach_checked_at, "
+            "d.outreach_posted_at, d.outreach_replies_n, d.outreach_score, "
+            "d.outreach_removal_reason, d.draft_skip, "
+            "length(COALESCE(d.outreach_draft,'')), d.outreach_declared_at, "
+            "s.c_removal_rate, s.c_sample_n "
             # 2026-09-22 (owner: "Related tab 只显示 100 条... 加上按时间升序降序排列"):
             #   分页 (limit/offset) 早就有, 但**只有新→旧一种顺序**, 客户端翻到后面也
             #   无法按时间倒着看。这里加 order: new(默认)=新→旧 / old=旧→新。
             #   排序键用 ts 再按 id 兜底 (ts 是 TEXT, 同秒多行时靠 id 保证确定性/可分页)。
-            "FROM delivered_log "
-            + cond + " ORDER BY ts " + _ord + ", id " + _ord + " LIMIT ? OFFSET ?",
+            "FROM delivered_log d LEFT JOIN sub_safety s ON s.sub = d.subreddit "
+            + cond + " ORDER BY d.ts " + _ord + ", d.id " + _ord + " LIMIT ? OFFSET ?",
             params + [limit, offset]).fetchall()
         # 2026-09-06 (前端徽章 96→44 闪现根因): total 原不带 sub_id 过滤 —
         # sub 过滤时 total=全账号(96) 而 rows=本订阅(44) → 前端徽章校正用了
@@ -403,19 +408,26 @@ def list_delivered(api_key: str, limit: int = 50, offset: int = 0,
              "draft_len": int(r[14] or 0),
              # 2026-09-23 (owner: 复制草稿 = 声明已发 §3.14): 声明时间 (待确认从哪天算起);
              #   "已发出"仍只看 outreach_comment_id —— 声明不算证据。
-             "outreach_declared_at": (str(r[15]) if r[15] else None)}
+             "outreach_declared_at": (str(r[15]) if r[15] else None),
+             # 2026-09-23 (§3.20): 该版块的**评论移除率** —— 用户做决定前必须看到它。
+             "sub_removal_rate": (float(r[16]) if r[16] is not None else None),
+             "sub_removal_n": (int(r[17]) if r[17] is not None else None)}
             for r in rows], "total": total,
             # 全量口径的 chip 计数 (页内计数会随翻页变化 —— owner 2026-09-22)
             "counts": counts,
             # 价值证据: 已发 N -> 存活 M -> 有人回 K (reply_rate)。有人回 = 强有效信号;
             # 是否 valid/成交仍由人/agent 判 (vibe_mark_leads)。
-            "outreach_stats": _outreach_stats(conn, cond, params)}
+            "outreach_stats": _outreach_stats(conn, cond, params, api_key)}
     finally:
         conn.close()
 
 
-def _outreach_stats(conn, cond: str, params: list) -> dict:
-    """已发 / 存活 / 被删 / 有人回 / 回复率 —— 触达结果的价值证据 (零 LLM)。"""
+def _outreach_stats(conn, cond: str, params: list, api_key: str = "") -> dict:
+    """已发 / 存活 / 被删 / 有人回 / 回复率 + **账号安全熔断状态** —— 价值证据 (零 LLM)。
+
+    2026-09-23 (§3.20): 加 `pause` —— 同一 Reddit 账号 7 天内被移除 ≥2 条触达 → 暂停 48h。
+    规则实现只有一处 (`outreach_monitor.pause_state`), 这里只做查询 + 调用 (延迟 import 防环)。
+    """
     try:
         r = conn.execute(
             "SELECT COUNT(*), "
@@ -431,9 +443,15 @@ def _outreach_stats(conn, cond: str, params: list) -> dict:
             "FROM delivered_log " + cond, params).fetchone()
         sent = int(r[1] or 0)
         replied = int(r[5] or 0)
+        pause = {"paused": False, "removed_7d": 0}
+        try:
+            from vibedollar_v2.pipeline import outreach_monitor as _om
+            pause = _om.outreach_pause(api_key) if api_key else pause
+        except Exception:  # noqa: BLE001 — 熔断查询失败不挡列表
+            pass
         return {"delivered": int(r[0] or 0), "sent": sent, "alive": int(r[2] or 0),
                 "removed": int(r[3] or 0), "self_deleted": int(r[4] or 0),
-                "replied": replied, "declared": int(r[7] or 0),
+                "replied": replied, "declared": int(r[7] or 0), "pause": pause,
                 "reply_rate": (round(replied / sent, 3) if sent else None),
                 "last_checked_at": (str(r[6]) if r[6] else None),
                 "note": ("已发 = 服务端找到了你的评论; 存活/被删/有人回 由监控腿自动复查 "

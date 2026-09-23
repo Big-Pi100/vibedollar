@@ -198,6 +198,7 @@
 | 2026-09-22 | **探针/契约测试写进了客户订阅的池子 —— 把尺子污染了 73%**。sub 400 已判 156 行里 **114 行是自己探针** (`G1-G8 contract probe cleanup` 之类 reason), 账面交付率 5.8% 而真实行是 4/39 = 10% —— 排序/调参/判断"是不是市场难"全建立在这把被污染的尺子上。约定: **探针跑在专用 sandbox 订阅上; 读指标前先按 reason 过滤探针行** | docs/sub400-isolated-rebuild-20260922.md |
 | 2026-09-23 | **GSC「网页未被编入索引」逐条对账 → 两处真问题 + 一批孤儿页** —— 被 noindex 排除的 4 页 (app/account/upgrade-success/404) 是故意的, 但 `account.html` **被写进了 sitemap**(自相矛盾); sitemap 还漏了 blog 目录页 `/blog/`(生成器只扫子目录); 「备用网页 2」= `/index.html` 与 **www 整站副本**。另发现**线上 483 个 `/cases/<slug>/` 案例页仍 200 且 canonical 自指自己**(案例库 2026-09-11 已停用) → 孤儿可索引页。处置: sitemap 去 account + 补 /blog/; www `return 301` 根域; `/cases/` 归档后 `location ^~ /cases/ { return 410; }` + 删目录 | 已修 (`08113c7` + 本轮; 归档 /opt/vibedollar-ops/backups/cases-site-20260923_005057.tar.gz)。**第二轮**(owner 给了 GSC 里的具体 URL): 404 是 `mcp.vibedollar.net/`(API 主机本来就没网站, 来源是公开文档/llms.txt 提到域名) → 该主机加 `robots.txt`(Disallow: /); "已抓取-未编入索引" 是 `account.html?plan=topup`(pricing 页的升级/充值链接带 query) → 链接改 `#plan=`(片段不进服务器、不产生独立 URL), account.js 两种形式都认 | 已修 |
 | 2026-09-22/23 | **站点间歇 522（CF 边缘 → 源站 80 的入站被丢），最后用隧道绕开** —— owner 报 `vibedollar.net` 522。实测: 直连源站 IP:80 **4/4 成功**、经 CF 只有 **30~70%**，**失败请求在源站 access.log 零痕迹**；机器侧全排除（`INPUT ACCEPT`、云镜链 496 条全是 /32 扫描器 REJECT 无 CF 网段、`ListenOverflows=0`/`ListenDrops=6`、nginx worker fd 10~15、:80 单 listener），轻量服务器云防火墙 80/443 对 0.0.0.0/0 全放通 → 剩下机房外的清洗/路由层。时间线吻合: 22:53:58–22:54:05 有扫描器扫漏洞路径，22:54:10 出现 522。**处置**: 站点迁到已有 `cloudflared` 隧道（出站连接），DNS 由 A 改隧道 CNAME；迁移后外部实测 **6/6 = 200**，源站日志客户端由 CF 边缘 IP 变为 `127.0.0.1`；同时给 nginx 加 `real_ip_header CF-Connecting-IP` 还原真实来访 IP，并把 SSH 加固到 `MaxAuthTries 3`/`LoginGraceTime 30`/fail2ban `bantime 24h`+`ignoreip` | 已修（`docs/access-handoff-20260915.md` §二 记录改法与回滚） |
+| 2026-09-23 | **账号被封的根因 + 两道安全闸**：新号 + `r/SideProject`（抽样评论移除率 **44%**）+ 反复被删 + 草稿开头 32% 重复 = 垃圾账号指纹（草稿里 0 条含链接，不是贴链接导致）。修法：①版块移除率进入决策点（每行 `sub_removal_rate` + `advice.risk` + 卡片标红 + 冷号复制前确认）；②被删熔断（同账号 7 天 ≥2 条被移除 → 停 48h，`pause_state`/`outreach_pause`，熔断期间不下发草稿任务书） | 已上线，见 §3.20；守卫 1z |
 | 2026-09-23 | **owner 的 Reddit 号被平台封禁（不是我们 bug）+ 换号必须清发现游标** —— 用 owner 给的三条链接逐一查证: 评论在档案里存在但 `author=[deleted]`/`body=[removed]`/`author_fullname=null`，同帖别人作者名全部正常，而 `author=BigPi100` 全档案 **0 评论 0 帖子** → 账号级限制（owner 无痕窗口确认"确实已被封禁"）。换用新号 `Desperate_Suit_7624`：已写入账户档案并把 `outreach_discover_at` 置 NULL（否则旧号游标会整段跳过新号历史）；`vibe_outreach_profile` 现在**只要用户名真的变了就自动清游标** | 已切换 + 已修 (§3.19)，守卫 1y |+「刚确认的掉进已结束」= 计数与阶段判定不同源** —— 注册触达时 `_write_match` 自动写 `outcome=contacted`（09-14 旧决定），而阶段模型里 `已结束` 优先级最高 → 一登记就进已结束；同时服务端 counts 不看 outcome → chip 有数、tab 无卡。修法：counts 与 `relStageOf` 同序同集 + **注册不再写 outcome**（判定归消费方）+ 清掉历史自动 outcome + 徽章措辞改「已被 Reddit 移除」（附 AutoMod/账号受限解释）。另外查到 owner 的号在**两个独立档案里 0 评论 0 帖子**、评论正文 `[removed]`、作者 `[deleted]` → 疑似 **shadowban/账号被平台限制**（非我方 bug） | 已修，见 §3.18；守卫 1x |
 | 2026-09-23 | **「贴链接查不到」原来什么都不存 = 静默失效** —— owner 问「会一直监控状态吗」，查代码发现那个 comment_id 当时被丢掉，之后不会有任何复查（按用户名的发现腿对 `[deleted]` 作者无能为力）。改成**认领 + 重试**：存 `outreach_claim_*`，`retry_claims()` 挂 6h 一轮、按 id 批量重查、7 天封顶、命中即自动补登记；顺带修 `monitor_step` 用 `max(outreach_checked_at)` 选用户（核对一次就顺延 6h）→ 改用发现游标 | 已上线，见 §3.17；守卫 1w |
 | 2026-09-23 | **被删回复只能靠贴链接确认 + 发现节奏回到真 6h（owner: "1.要 2.是的"）** —— 新增工具 `vibe_outreach_confirm_link`（从链接解析 comment_id → 查证存在性 + 帖归属 → 登记；`provenance=user_link`）+ 前端待确认卡片「贴链接确认」；同时把触达发现从 daily(24h) 段独立成 `MONITOR_INTERVAL=6h` 的块（`_load_last_monitor` 持久化断点，`run_log` 的 `monitor` 事件可核对）。实测 owner 那条链接：`confirmed, state=removed, author=[deleted]` → 355 `sent 0→1` | 已上线，见 §3.16；守卫 1v |
@@ -516,6 +517,38 @@
 游标保持不变（`cursor_kept: true`）。新号在档案里目前 0 评论 0 帖子（刚建号，正常）。
 
 **守卫**: `tests/test_doc_contract_guards.py` 1y（4 条）。
+
+### 3.20 账号安全闸门：版块移除率必须出现在决策点上 + 被删熔断 (2026-09-23)
+
+**背景（owner 的 Reddit 号被平台封禁）**: `BigPi100` 只发了几条评论就被封。逐条查证: 三条评论在
+两个独立档案里都是 `author=[deleted]`/`body=[removed]`/`author_fullname=null`，且 `author=BigPi100`
+全档案 **0 评论 0 帖子**（同帖其他作者按名搜索一切正常）→ 账号级限制。
+
+**根因（证据链）**: ① 我们生成的 635 条草稿**没有一条含链接/域名**（不是我们让他贴链接）；
+② 他回复的 `r/SideProject` 抽样显示**评论移除率 44%**（发帖 73%），而另一条在 `r/buildinpublic`
+只有 3%；③ 草稿开头 3 词重复率 32%（"curious how you" 出现 68 次）；④ 账号全新（age 0 / karma 1）
+且没有任何正常互动历史。**新号 + 高移除率版块 + 反复被删 + 模板化措辞 = 垃圾账号指纹**。
+封禁按"质量信号"而非数量 —— "只发了几条"恰恰印证了这一点。
+
+**修法（两道闸）**:
+1. **版块风险必须出现在决策点上**：`list_delivered` 的查询 `LEFT JOIN sub_safety`，每行带
+   `sub_removal_rate` / `sub_removal_n`（一次查询，不用逐条扇出）；`advise()` 回执带 `risk`
+   （`high ≥15%` / `medium ≥8%` / `low` / `unknown`）。前端卡片标「⚠ 该版块移除率 44%」，
+   并在**冷号**（karma<50 或 age<30 天）+ 高风险版块时，让「复制草稿」**必须先确认**（默认取消）。
+2. **被删熔断**：同一 **Reddit 账号** 7 天内被移除 ≥`PAUSE_REMOVED_N(2)` 条 → 暂停触达
+   `PAUSE_HOURS(48)` 小时（自最近一条被移除起算）。实现只有两处：`pause_state()`（纯函数，
+   吃 epoch 与 datetime）+ `outreach_pause(api_key)`（按**当前用户名**统计，换号不牵连新号）；
+   `advise()` 回执带 `pause`，`outreach_stats.pause` 给前端出横幅，`vibe_outreach_advice` 在熔断
+   期间**不下发草稿任务书**（与内容级否决同一条路径）。
+
+**阈值可改**: 全部是常量（`PAUSE_REMOVED_N` / `PAUSE_HOURS` / `SUB_RISK_HIGH` / `SUB_RISK_MED`），
+改一处即全链路生效。
+
+**实测**: `pause_state(1, now)` → 不暂停；`pause_state(2, now)` → **暂停 48h**；新号（`Desperate_Suit_7624`）
+的 `outreach_pause` → 未暂停（旧号的移除不计到新号头上）；`vibe_delivered` 每行带 `sub_removal_rate`
+（0.03 / 0.10 / 0.09…）；`vibe_outreach_advice(delivered_id=4201)` 的 `risk` = **high（22%）**。
+
+**守卫**: `tests/test_doc_contract_guards.py` 1z（12 条）。
 
 ---
 

@@ -586,7 +586,8 @@ def t_related_counts():
     print("== 1r. Related tab (分页/排序/建议筛选/全量计数) ==")
     m = src("vibedollar_v2/pipeline/metrics.py")
     ck("order: str = \"new\"" in m, "1r.a list_delivered 支持 order (new|old)")
-    ck("ORDER BY ts \" + _ord + \", id \" + _ord" in m, "1r.b 排序键 ts + id 兜底 (同秒确定性)")
+    # 2026-09-23: 行查询加了 sub_safety 的 LEFT JOIN → 列名都带 d. 前缀 (防歧义)
+    ck("ORDER BY d.ts \" + _ord + \", d.id \" + _ord" in m, "1r.b 排序键 ts + id 兜底 (同秒确定性)")
     ck('"counts": counts' in m, "1r.c 回执带全量 counts")
     ck('if total <= 5000' in m, "1r.d 大库护栏: 超 5000 行不算 counts (宁缺勿慢)")
     ms = src("vibedollar_v2/mcp_server.py")
@@ -781,6 +782,34 @@ def t_switch_account_clears_cursor():
        "1y.d 游标为空时按 7 天回看 (discover_user 的 since 逻辑)")
 
 
+def t_account_safety():
+    """1z. 账号安全闸门: 版块移除率必须出现在决策点上 + 被删熔断 (§3.20, 2026-09-23)。
+
+    由来: owner 的 Reddit 号被封 —— 新号 + 在"评论移除率 44%"的版块回推广向评论 → 评论被删
+    → 反复被删 + 零正常历史 = 垃圾账号指纹 → 账号级封禁。数据 (sub_safety.c_removal_rate) 早就
+    有, 但从来没摆到"复制草稿"这个决策点上; 被删之后也没有任何熔断。
+    """
+    print("== 1z. 账号安全闸门 (版块风险 + 被删熔断) ==")
+    om = src("vibedollar_v2/pipeline/outreach_monitor.py")
+    ck("PAUSE_REMOVED_N = 2" in om and "PAUSE_HOURS = 48" in om, "1z.a 熔断阈值 (7 天 2 条 → 停 48h)")
+    ck("def pause_state(" in om and "def outreach_pause(" in om, "1z.b 规则实现集中在两处")
+    ck("isinstance(last_removed, (int, float))" in om, "1z.c 纯函数同时吃 epoch 与 datetime")
+    ck("outreach_author=?" in om, "1z.d 熔断按 **Reddit 账号** 算 (换号不牵连新号)")
+    m = src("vibedollar_v2/pipeline/metrics.py")
+    ck("LEFT JOIN sub_safety s ON s.sub = d.subreddit" in m, "1z.e 交付行带版块移除率 (一次查询, 不用扇出)")
+    ck('"pause": pause,' in m, "1z.f outreach_stats 带熔断状态 → 前端可显示横幅")
+    a = src("vibedollar_v2/pipeline/outreach_advice.py")
+    ck("SUB_RISK_HIGH = 0.15" in a and '"risk": _sub_risk(l1)' in a, "1z.g 建议回执带 risk (high/med/low)")
+    ck('"pause": _pause_of(api_key)' in a, "1z.h 建议回执带 pause")
+    ms = src("vibedollar_v2/mcp_server.py")
+    ck("account_pause" in ms, "1z.i 熔断期间不下发草稿任务书 (像内容级否决)")
+    js = src("site/js/app.js")
+    ck("relColdRiskOk" in js and "out-risk" in js, "1z.j 卡片标风险 + 冷号复制前确认")
+    ck("rel.paused" in js, "1z.k 头部显示熔断横幅")
+    tx = src("site/js/app-texts.js")
+    ck("'rel.riskHigh'" in tx and "'rel.paused'" in tx, "1z.l 文案已就位")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -810,6 +839,7 @@ def main():
     t_claim_retry()
     t_stage_count_alignment()
     t_switch_account_clears_cursor()
+    t_account_safety()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

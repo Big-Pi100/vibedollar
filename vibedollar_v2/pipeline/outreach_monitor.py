@@ -32,6 +32,12 @@ RECHECK_BATCH = 100               # ids 批量
 MAX_USERS_PER_RUN = 20
 RECHECK_MAX_PER_RUN = 500
 
+# ── 账号安全熔断 (2026-09-23, owner 的号被封之后定的第一道闸) ────────────────
+# 由来: 新号 + 在"评论移除率 44%"的版块回推广向评论 → 评论被删 → 反复被删 + 零正常
+#   历史 = 垃圾账号指纹 → 账号级封禁。**反复被删是封号的前兆, 必须在第 2 条就停下来。**
+PAUSE_REMOVED_N = 2        # 同一 Reddit 账号 7 天内被移除 ≥2 条触达
+PAUSE_HOURS = 48           # → 暂停该账号的触达建议 48 小时 (自最近一条被移除起算)
+
 # 存活状态 (outreach_state 取值)
 S_ALIVE = "alive"
 S_REMOVED = "removed"             # 被 mod/AutoMod 移除
@@ -500,6 +506,69 @@ def parse_comment_permalink(url: str) -> tuple[str, str]:
     if parts and re.match(r"^[A-Za-z0-9]{5,}$", parts[-1]):
         return "", parts[-1]
     return "", ""
+
+
+def pause_state(n_removed, last_removed, now=None) -> dict:
+    """纯函数: 由"7 天内被移除条数 + 最近一条时间"算熔断状态 (便于单测)。"""
+    now = now or time.time()
+    if not n_removed or not last_removed:
+        return {"paused": False, "removed_7d": int(n_removed or 0), "until": None,
+                "hours_left": 0}
+    try:
+        if isinstance(last_removed, (int, float)):        # epoch 秒 (测试/CLI 传数字)
+            ts = float(last_removed)
+        elif hasattr(last_removed, "timestamp"):          # datetime (生产: PG 返回)
+            ts = last_removed.timestamp()
+        else:
+            ts = time.mktime(time.strptime(str(last_removed)[:19], "%Y-%m-%d %H:%M:%S"))
+    except Exception:  # noqa: BLE001
+        return {"paused": False, "removed_7d": int(n_removed or 0), "until": None,
+                "hours_left": 0}
+    until = ts + PAUSE_HOURS * 3600
+    left = max(0.0, (until - now) / 3600.0)
+    return {"paused": bool(int(n_removed) >= PAUSE_REMOVED_N and left > 0),
+            "removed_7d": int(n_removed),
+            "until": time.strftime("%Y-%m-%d %H:%M", time.localtime(until)),
+            "hours_left": round(left, 1)}
+
+
+def outreach_pause(api_key: str) -> dict:
+    """账号安全熔断 (按 **Reddit 账号** 算, 不是按 api_key 的人):
+
+    统计该 api_key 下 `outreach_author` == 当前用户名的触达里, 7 天内 `removed` 的条数;
+    ≥`PAUSE_REMOVED_N` → 暂停 `PAUSE_HOURS` 小时 (自最近一条被移除起算)。
+    只认**当前用户名**: 换号后旧号的移除不牵连新号 (新号是新的指纹; 但换号本身就说明
+    上一个号出过事 —— 仍建议先养号)。
+    """
+    c = _conn()
+    try:
+        u = c.execute("SELECT COALESCE(reddit_username, '') AS u FROM api_keys WHERE api_key=?",
+                      (api_key,)).fetchone()
+        uname = str(dict(u).get("u") or "").strip() if u else ""
+        if not uname:
+            return {"paused": False, "removed_7d": 0, "until": None, "hours_left": 0,
+                    "reason": "no_username"}
+        row = c.execute(
+            "SELECT COUNT(1) AS n, MAX(outreach_checked_at) AS last FROM delivered_log "
+            "WHERE api_key=? AND outreach_state=? AND outreach_author=? "
+            "  AND outreach_checked_at > now() - interval '7 days'",
+            (api_key, S_REMOVED, uname)).fetchone()
+    except Exception as e:  # noqa: BLE001
+        print(f"[monitor] 熔断查询失败: {e!r}", flush=True)
+        return {"paused": False, "removed_7d": 0, "until": None, "hours_left": 0}
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    d = dict(row) if row else {}
+    out = pause_state(d.get("n"), d.get("last"))
+    out["username"] = uname
+    try:
+        out["last_removed"] = (str(d.get("last"))[:16] if d.get("last") else None)
+    except Exception:  # noqa: BLE001
+        out["last_removed"] = None
+    return out
 
 
 def _record_claim(delivered_id: int, cid: str) -> None:

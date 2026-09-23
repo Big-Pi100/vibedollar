@@ -5758,7 +5758,23 @@ def vibe_outreach_advice(
                 "note": ("内容级否决 (帖子已删/社区禁回等) —— 不写草稿" if _content_veto else
                          "账号门槛不够 (karma/账号年龄) —— **草稿照写**, 门槛补齐后再发出; "
                          "服务端只提示, 发不发由你判")}
-        out["draft_allowed"] = not _content_veto
+        # 2026-09-23 (§3.20): **账号安全熔断** —— 7 天内被移除 ≥2 条 → 这个号先停发。
+        #   不写草稿不是惩罚, 是为了不让"反复被删"把账号送进封禁 (owner 的号就是这么没的)。
+        _pause = out.get("pause") or {}
+        if _pause.get("paused"):
+            out["draft_hold"] = {
+                "level": "account_pause",
+                "blocks": _blocks,
+                "note": ("账号触达暂停中: 7 天内 %s 条评论被移除 (最近一次 %s) —— 至 %s 前先别发, "
+                         "去别的帖子做正常互动养号; 反复被删会触发账号级封禁"
+                         % (_pause.get("removed_7d"), _pause.get("last_removed") or "-",
+                            _pause.get("until") or "-"))}
+            out["draft_prompt"] = ""
+            out["drafts"] = []
+            out["draft_allowed"] = False
+            _content_veto = True
+        else:
+            out["draft_allowed"] = not _content_veto
         if _content_veto:
             out["draft_prompt"] = ""
             out["drafts"] = []

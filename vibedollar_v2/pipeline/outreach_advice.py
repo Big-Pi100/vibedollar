@@ -1141,6 +1141,47 @@ def id_space_error(api_key: str, given_id: int) -> dict:
             pass
 
 
+SUB_RISK_HIGH = 0.15     # 评论移除率 ≥15% → 高风险版块 (对冷号)
+SUB_RISK_MED = 0.08      # ≥8% → 中等
+
+
+def _sub_risk(l1: dict | None) -> dict:
+    """该版块的评论移除风险 (纯展示, 判定归消费方) —— 数据来自 L1 抽样。"""
+    rate = None
+    n = None
+    if isinstance(l1, dict):
+        # safety_view 的键名是 comment_removal_rate / comment_sample_n;
+        # 表列名是 c_removal_rate / c_sample_n —— 两种都认, 免得将来改一处就静默变 unknown。
+        rate = l1.get("comment_removal_rate", l1.get("c_removal_rate"))
+        n = l1.get("comment_sample_n", l1.get("c_sample_n"))
+    try:
+        rate = float(rate) if rate is not None else None
+    except Exception:  # noqa: BLE001
+        rate = None
+    if rate is None:
+        level = "unknown"
+    elif rate >= SUB_RISK_HIGH:
+        level = "high"
+    elif rate >= SUB_RISK_MED:
+        level = "medium"
+    else:
+        level = "low"
+    return {"comment_removal_rate": rate, "sample_n": n, "level": level,
+            "thresholds": {"high": SUB_RISK_HIGH, "medium": SUB_RISK_MED},
+            "note": ("版块评论移除率 = 抽样里被移除的评论占比 (AutoMod/版主); 对**新号/低 karma** "
+                     "尤其致命 —— 反复被删会触发账号级封禁。"
+                     if level in ("high", "medium") else "")}
+
+
+def _pause_of(api_key: str) -> dict:
+    """账号熔断状态 (规则唯一实现在 outreach_monitor.pause_state)。"""
+    try:
+        from vibedollar_v2.pipeline import outreach_monitor as _om
+        return _om.outreach_pause(api_key)
+    except Exception:  # noqa: BLE001
+        return {"paused": False, "removed_7d": 0}
+
+
 def advise(api_key: str, delivered_id: int, draft: str = "",
            include_body: bool = True) -> dict:
     """组装一次完整建议 (零外部请求: L1/L2 全部读缓存)。
@@ -1245,6 +1286,10 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
         "outreach_draft": (lead.get("outreach_draft") or None),
         "draft_source": ("agent" if (lead.get("outreach_draft") or "").strip()
                          else ("template" if drafts else "none")),
+        # 2026-09-23 (§3.20, owner 的号被封之后): 把**该版块的评论移除率**和**账号熔断状态**
+        #   摆在回执里 —— 数据一直有 (sub_safety.c_removal_rate), 只是从没出现在决策点上。
+        "risk": _sub_risk(l1),
+        "pause": _pause_of(api_key),
         "layers": {
             "L1_sub": l1,
             "L2_thread": l2,

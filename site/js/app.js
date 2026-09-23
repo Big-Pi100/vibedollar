@@ -3398,16 +3398,35 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       ? '<span class="mi meta-kw out-replied">' + esc(T('rel.outReplied', { n: rep })) + '</span>'
       : '';
     var tip = (st === 'removed') ? ' title="' + esc(T('out.chipRemovedTip')) + '"' : '';
-    return '<span class="mi meta-kw"' + tip + '>' + esc(T(key)) + '</span>' + extra;
+    // 2026-09-23 (§3.20): 版块评论移除率 —— 一直有数据, 只是从没摆在决策点上。
+    //   ≥15% 标红/≥8% 标黄, 悬停给出抽样规模。
+    var rk = Number(d.sub_removal_rate);
+    var risk = '';
+    if (rk >= 0.15) {
+      risk = '<span class="mi meta-kw out-risk" title="' +
+        esc(T('rel.riskTip', { n: d.sub_removal_n || 0 })) + '">' +
+        esc(T('rel.riskHigh', { rate: Math.round(rk * 100) })) + '</span>';
+    } else if (rk >= 0.08) {
+      risk = '<span class="mi meta-kw" title="' +
+        esc(T('rel.riskTip', { n: d.sub_removal_n || 0 })) + '">' +
+        esc(T('rel.riskMed', { rate: Math.round(rk * 100) })) + '</span>';
+    }
+    return '<span class="mi meta-kw"' + tip + '>' + esc(T(key)) + '</span>' + extra + risk;
   }
   // 价值证据行 (owner: 客户要能看到回复率) —— 数据来自服务端监控腿, 不是我们编的
   function outStatsHtml() {
     var s = state.relOutStats || {};
-    if (!s.delivered) return '';
+    // 2026-09-23 (§3.20): 账号熔断横幅 —— 7 天内被移除 ≥2 条 → 先停发养号。
+    var pz = s.pause || {};
+    var banner = pz.paused
+      ? '<span class="sync out-pause" title="' + esc(T('rel.pausedTip')) + '">' +
+        esc(T('rel.paused', { n: pz.removed_7d || 0, until: pz.until || '' })) + '</span>'
+      : '';
+    if (!s.delivered) return banner;
     // 2026-09-22 (owner: "sent 0 · alive 0 · removed 0 · replied 0 (reply rate —) 有什么价值"):
     //   一条触达都还没发生时, 这行全是 0 与破折号 —— 纯噪声。**有活动才显示**。
-    if (!(s.sent || s.replied || s.alive || s.removed)) return '';
-    return '<span class="sync out-stats" title="' + esc(T('rel.outStatsTip')) + '">' +
+    if (!(s.sent || s.replied || s.alive || s.removed)) return banner;
+    return banner + '<span class="sync out-stats" title="' + esc(T('rel.outStatsTip')) + '">' +
       esc(T('rel.outStats', { sent: s.sent || 0, alive: s.alive || 0, removed: s.removed || 0,
         replied: s.replied || 0,
         rate: (s.reply_rate == null ? '—' : Math.round(s.reply_rate * 100) + '%') })) + '</span>';
@@ -3460,6 +3479,8 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       cp[i].addEventListener('click', function () {
         var id = this.getAttribute('data-out-copy');
         var found = outFind(id) || { id: id };
+        // 2026-09-23 (§3.20): 冷号 + 高移除率版块 = 封号高危组合 → 复制前必须显式确认
+        if (found && !relColdRiskOk(found)) return;
         var d = outDraftOf(found);
         // 静默复制: 由 relDeclare 的 toast 一并告诉用户"已复制 + 已记为待确认"
         if (d) { outCopy(d.text, true); relDeclare(id); }
@@ -3812,6 +3833,19 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   // 2026-09-23 (owner: "是的"): 回复被 Reddit 删掉 → 档案里作者变 `[deleted]` → 按用户名
   //   永远认不出。唯一可靠的是用户贴出回复链接, 服务端按 comment_id 查证 (在不在档案、
   //   是否挂在这条帖下), 成立才登记为「已发出」。
+  // 2026-09-23 (§3.20): 版块风险闸门 —— 账号"冷"(karma<50 或 年龄<30 天) 且该版块
+  //   评论移除率 ≥15% 时, 复制草稿前要用户自己确认一次 (默认取消)。
+  //   为什么是"确认"而不是"禁止": 服务端只给证据, 发不发由人判 (但必须让他看见风险)。
+  function relColdRiskOk(d) {
+    var rate = Number(d && d.sub_removal_rate);
+    if (!(rate >= 0.15)) return true;
+    var k = PROFILE.karma, a = PROFILE.age;
+    var cold = (k == null || Number(k) < 50) || (a == null || Number(a) < 30);
+    if (!cold) return true;
+    return window.confirm(T('rel.riskConfirm', {
+      sub: subLabel(d.subreddit), rate: Math.round(rate * 100) }));
+  }
+
   function relConfirmLink(did) {
     var url = window.prompt(T('rel.linkPrompt'));
     if (!url) return;
