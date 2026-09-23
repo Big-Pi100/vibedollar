@@ -6070,7 +6070,10 @@ def vibe_top_commenters(
     #   进行模仿学习**"): 排名视图之上再给一份**学**的视图 —— 只挑几个最好的写手, 把他们的
     #   **多条**评论集中起来 (这才是喂给写稿 LLM 的东西; 同一个块也已进任务书)。
     try:
-        d["style_corpus"] = _oa.style_corpus(norm_sub(sub))
+        _sub = norm_sub(sub)
+        # 同类 sub = 该订阅清单里的其它社区 (同一个产品域) —— 本社区选不出达标写手时自动兜底, 不降标准
+        d["style_corpus"] = _oa.style_corpus(
+            _sub, fallback_subs=_oa.same_domain_subs(key, _sub))
     except Exception as e:  # noqa: BLE001
         d["style_corpus"] = {"error": str(e)[:120]}
     return {"ok": True, "data": d}

@@ -1172,17 +1172,23 @@ def t_style_corpus():
     a = src("vibedollar_v2/pipeline/outreach_advice.py")
     ck("def style_corpus(" in a and "STYLE_PICK_N" in a and "STYLE_EXAMPLES_PER_AUTHOR" in a,
        "1ak.a style_corpus: 选几个头部写手 + 每人多条案例")
-    ck("ORDER BY av DESC, s DESC" in a and "HAVING COUNT(*) >= ? AND AVG(COALESCE(score,0)) >= ?" in a,
-       "1ak.b 选人看**均赞**(不是总赞, 防刷量) + 条数/均赞双门槛")
+    ck("HAVING COUNT(*) >= ? AND AVG(COALESCE(score,0)) >= ?" in a
+       and '_by_avg = str(sort or "total").lower() == "avg"' in a
+       and "ORDER BY med DESC, trim DESC, n DESC" in a,
+       "1ak.b 排名视图仍看均赞; **范例集的选人看中位赞** (两者都在, 用途不同)")
     ck("_substantive(body)" in a and "按\"人\"轮转" in a,
        "1ak.c 只收够长够多词的案例, 且按人轮转 (不让第一个人的案例塞满)")
-    ck("len(picks_out) < 2 and mn > 3" in a and "_pick(3," in a,
-       "1ak.d 冷社区自适应 (门槛 6 选不出人时降到 3 —— 宁可少几个人, 也不要没有范例)")
+    ck("def _robust_authors(" in a and "percentile_cont(0.5)" in a and "STYLE_ONE_HIT_SHARE" in a
+       and "STYLE_MIN_SCORED" in a and "excluded_sample" in a,
+       "1ak.d 每 sub 各自选人: 看**中位赞**(平均值口径) + 剔偶发爆款(单条占总赞>=50% / 有赞评论<3 条)")
+    ck("_pick(3," not in a and "def same_domain_subs(" in a and "STYLE_PICK_MIN_PICKS" in a
+       and "fallback_subs" in a and "product_sub_list" in a,
+       "1ak.j **不降标准**: 目标社区不够就换同类 sub (同一订阅清单里的其它社区) 兜底")
     ck("def _style_patterns(" in a and "with_number_pct" in a and "top_openers" in a,
        "1ak.e 确定性风格统计 (长度/句数/含数字/第一人称/结尾问句/高频开头词)")
     ck("def style_brief(" in a and "style_brief(out, style)" in a and "style=_style" in a,
        "1ak.f style_brief 进 draft_prompt (触达任务书)")
-    ck("style_corpus(sub, picks=3, total=10)" in src("vibedollar_v2/pipeline/warmup.py"),
+    ck("style_corpus(sub, picks=3, total=10" in src("vibedollar_v2/pipeline/warmup.py"),
        "1ak.g 养号任务书也带范例富集")
     ck('d["style_corpus"] = _oa.style_corpus(' in src("vibedollar_v2/mcp_server.py"),
        "1ak.h vibe_top_commenters 回执带 style_corpus (学的视图)")

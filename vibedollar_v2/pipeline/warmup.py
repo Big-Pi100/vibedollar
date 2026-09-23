@@ -324,7 +324,14 @@ def prompt_for(sub: str, post: dict | None = None) -> str:
     #   社区写得最好的那几个人 —— 不是每人一条代表作, 而是几个人 + 每人多条真实评论。
     try:
         from vibedollar_v2.pipeline import outreach_advice as _oa2
-        _sc = _oa2.style_corpus(sub, picks=3, total=10)
+        # 同类 sub = 同一类目的**养号社区** (梗图/猫狗/问答) —— 本社区选不出达标的写手时用它,
+        #   **不降标准** (owner: "总有同类型 sub 有合适案例")。
+        _cat = next((x.get("category") for x in WARMUP_SEED
+                     if str(x.get("sub", "")).lower() == str(sub or "").lower()), "")
+        _fb = [x["sub"] for x in WARMUP_SEED
+               if x.get("role") == "comment" and str(x.get("sub", "")).lower() != str(sub or "").lower()
+               and (not _cat or x.get("category") == _cat)]
+        _sc = _oa2.style_corpus(sub, picks=3, total=10, fallback_subs=_fb)
         _oa2.style_brief(out, _sc, cap=10)
     except Exception:  # noqa: BLE001
         pass

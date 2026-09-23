@@ -962,6 +962,21 @@ flair**（AITA 的 "Partassipant [1]"、NoStupidQuestions 的自定义 flair）�
 `Pristine_Shirt_3244` 4.7) + 24 条案例, 风格统计 平均 2.8 句 / 156 字 / 29% 含数字;
 r/buildinpublic (冷社区) → 自适应后仍有范例, 且**任务书 6832 字里确实带上了 `u/Sketaverse` 的评论**。
 
+**方法 2.0（owner 第三轮口径, 同日）**: "选人应该是**每个 sub 选**, 选的标准是**看平均值**并且要
+**剔除「偶发爆款」**, 这样对于任何订阅的产品触达或者养号, 都可以有**充足的余料**进行学习; 另外如果一个
+sub 没有平均值以上的也**不用强行降低标准**找, 因为总有**同类型 sub** 有合适案例"。落地:
+  · **每个 sub 各自选人** (不跨社区混排) —— 候选 SQL 以 `lower(sub)=lower(?)` 为界;
+  · **看平均值但抗爆款**: 排序键 = **中位赞** (`percentile_cont(0.5)`), 均赞只作展示; 再**剔两类**:
+    "单条占总赞 >= 50%"(`STYLE_ONE_HIT_SHARE`, 一条爆款撑起来的一次性选手) 与
+    "有赞评论 < 3 条"(`STYLE_MIN_SCORED`, 薄记录); 机器人/版主照旧剔除;
+  · **不降标准**: 删掉上一版的"冷社区把条数门槛降到 3"自适应; 目标 sub 选不满 2 人
+    (`STYLE_PICK_MIN_PICKS`) 就换**同类 sub** —— 触达用 `same_domain_subs(api_key)` = 该订阅
+    `product_sub_list` 里的其它社区 (同一个产品域, 天然同类); 养号用 `WARMUP_SEED` 里同类目的
+    养号社区。案例**从他被选中的那个 sub 取**, 逐条标 `from_sub`; 任务书里同类社区的人会标
+    "[来自同类社区 r/X]"。
+  回执新增 `target_sub_picks` / `fallback_used` / `excluded_one_hit` / `excluded_thin` ——
+  这次到底用的是谁的案例、剔了几个爆款, 一眼可核。
+
 **追问: "这4人在哪些 sub 活跃" (owner, 同日)** —— 这一问暴露出两个必须分清的面:
   · **我们库里** (`comment_store`): 只看得见**我们采集过的**社区。实测那 4 位每人只有 1-3 个 sub
     (Helpful_Dev 3 个 / CageTheFox 2 个 / 另两位各 1 个)。

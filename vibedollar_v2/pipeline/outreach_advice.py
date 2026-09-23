@@ -569,7 +569,13 @@ def _refs_brief(out: list[str], refs: list[dict]) -> None:
 #   ③ 提**风格统计**: 长度/句数/含数字/第一人称/结尾问句/高频开头词 —— 让"模仿"有可核对的抓手。
 STYLE_PICK_N = 4               # 集中学几个人 (owner: "几个特别好的")
 STYLE_PICK_MIN_N = 6           # 候选人至少 6 条评论 (一条爆款不算"写得好")
-STYLE_PICK_MIN_AVG = 2.5       # 均赞下限
+STYLE_PICK_MIN_MEDIAN = 2.0    # 2026-09-23 (owner): 选人看**平均值**, 而且要**剔偶发爆款** ——
+                               #   用**中位赞**当主键 (一条 187 赞拉不动中位数), 均赞只作展示。
+STYLE_ONE_HIT_SHARE = 0.5      # 单条占他总赞 >= 50% = 偶发爆款 (一条撑起全部) → 剔除
+STYLE_MIN_SCORED = 3           # 有赞的评论至少 3 条 (只有 1-2 条有赞的不算"稳定写得好")
+STYLE_PICK_MIN_PICKS = 2       # 目标社区至少选出 2 个人; 不够就换**同类 sub**, **不降标准**
+STYLE_FALLBACK_MAX_SUBS = 4    # 最多看几个同类 sub
+STYLE_PICK_MIN_AVG = 2.5       # [保留给旧调用方/展示] 均赞参考线
 STYLE_EXAMPLES_PER_AUTHOR = 8  # 每人几条案例 (富集)
 STYLE_EXAMPLES_TOTAL = 24      # 总共几条 (工具口径)
 STYLE_PROMPT_EXAMPLES = 14     # 写进任务书的条数 (token 预算)
@@ -711,13 +717,93 @@ def commenter_profile(author: str, focus_sub: str = "",
     }
 
 
-def style_corpus(sub: str, picks: int = STYLE_PICK_N, min_n: int = STYLE_PICK_MIN_N,
-                 min_avg: float = STYLE_PICK_MIN_AVG, per_author: int = STYLE_EXAMPLES_PER_AUTHOR,
-                 total: int = STYLE_EXAMPLES_TOTAL) -> dict:
-    """**社区头部写手的范例富集** —— 集中几个人 + 每人多条案例, 当模仿学习的语料。
+def same_domain_subs(api_key: str, exclude_sub: str = "",
+                     limit: int = STYLE_FALLBACK_MAX_SUBS) -> list:
+    """**同类 sub** = 同一个订阅清单里的其它社区 (同一个产品域, 天然同类)。
 
-    与 `top_commenters` 的分工: 那个是"谁最有影响力"的**排名视图**(每人一条代表作); 这个是
-    "**怎么学**"的视图 —— 只挑几个最好的, 把他们的**多条**评论集中起来喂给写稿的 LLM。
+    owner 2026-09-23: "如果一个 sub 没有平均值以上的也不用强行降低标准找, 因为总有同类型 sub 有合适案例"
+    —— 这就是那份"同类型"名单的来源: 该订阅自己的 sub 清单 (`product_sub_list`), 而不是我们猜。
+    """
+    key = str(api_key or "").strip()
+    if not key:
+        return []
+    from vibedollar_v2.pipeline.metrics import _conn
+    c = _conn()
+    out: list = []
+    try:
+        for r in c.execute(
+                "SELECT l.sub FROM product_sub_list l JOIN product_subs p ON p.id = l.sub_id "
+                "WHERE p.api_key=? AND lower(l.sub) <> lower(?) ORDER BY l.added_at DESC LIMIT ?",
+                (key, norm_sub(exclude_sub or ""), int(limit))).fetchall():
+            v = str(tuple(r)[0] or "").strip()
+            if v:
+                out.append(v)
+    except Exception as e:  # noqa: BLE001
+        print(f"[advice] 同类 sub 查询失败: {e!r}", flush=True)
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+def _robust_authors(c, sub: str, min_n: int, min_median: float, limit: int,
+                    exclude: set | None = None) -> tuple:
+    """该 sub 的**稳健**头部作者: 看**中位赞** (一条爆款拉不动它) + 剔**偶发爆款**。
+
+    owner 2026-09-23: "选的标准是看平均值并且要剔除「偶发爆款」" —— 中位数就是抗爆款的"平均值";
+    再把"单条占他总赞 >= 一半"或"有赞的评论 < 3 条"的人剔掉 (那是一个爆款撑起来的一次性选手)。
+    返回 (picks, dropped)。
+    """
+    rows = c.execute(
+        "SELECT author, COUNT(*) AS n, "
+        "  COUNT(*) FILTER (WHERE COALESCE(score,0) > 0) AS n_scored, "
+        "  SUM(COALESCE(score,0)) AS s, MAX(COALESCE(score,0)) AS mx, "
+        "  ROUND(AVG(COALESCE(score,0)), 2) AS av, "
+        "  percentile_cont(0.5) WITHIN GROUP (ORDER BY COALESCE(score,0)) AS med, "
+        "  ROUND((SUM(COALESCE(score,0)) - MAX(COALESCE(score,0)))::numeric "
+        "        / GREATEST(COUNT(*) - 1, 1), 2) AS trim "
+        "FROM comment_store WHERE lower(sub)=lower(?) AND author <> '' AND author <> '[deleted]' "
+        "GROUP BY author HAVING COUNT(*) >= ? "
+        "  AND percentile_cont(0.5) WITHIN GROUP (ORDER BY COALESCE(score,0)) >= ? "
+        "ORDER BY med DESC, trim DESC, n DESC LIMIT ?",
+        (sub, int(min_n), float(min_median), int(limit))).fetchall()
+    keep: list = []
+    dropped: list = []
+    for r in rows:
+        d = dict(r)
+        au = str(d.get("author") or "")
+        if _BOT_AUTHOR_RE.search(au) or (exclude and au in exclude):
+            continue
+        mx = int(d.get("mx") or 0)
+        sm = int(d.get("s") or 0)
+        share = (mx / float(sm)) if sm > 0 else 0.0
+        rec = {"author": au, "from_sub": sub, "n": int(d.get("n") or 0),
+               "n_scored": int(d.get("n_scored") or 0), "score_sum": sm, "score_max": mx,
+               "score_avg": float(d.get("av") or 0), "score_median": float(d.get("med") or 0),
+               "score_trimmed_avg": float(d.get("trim") or 0), "top_share": round(share, 2)}
+        if share >= STYLE_ONE_HIT_SHARE or rec["n_scored"] < STYLE_MIN_SCORED:
+            rec["excluded"] = ("one_hit" if share >= STYLE_ONE_HIT_SHARE else "too_few_scored")
+            dropped.append(rec)
+            continue
+        keep.append(rec)
+    return keep, dropped
+
+
+def style_corpus(sub: str, picks: int = STYLE_PICK_N, min_n: int = STYLE_PICK_MIN_N,
+                 min_median: float = STYLE_PICK_MIN_MEDIAN,
+                 per_author: int = STYLE_EXAMPLES_PER_AUTHOR,
+                 total: int = STYLE_EXAMPLES_TOTAL,
+                 fallback_subs: list | None = None) -> dict:
+    """**范例富集** —— **每个 sub 各自选人** + 每人多条案例, 给写稿的 LLM 当模仿语料。
+
+    owner 2026-09-23 定的口径 (三轮迭代后的定论):
+      ① **每个 sub 各自选人** (不跨社区混着排);
+      ② 选人**看平均值, 且剔「偶发爆款」** —— 用中位赞当主键 + "单条占总赞 >= 一半"直接剔除;
+      ③ 目标 sub 选不出人时**不降标准**, 改用**同类 sub** (触达 = 同一订阅的其它社区;
+         养号 = 同类目养号社区) —— "总有同类型 sub 有合适案例"。
+    这样任何订阅的触达/养号都能拿到**充足的余料**, 而不需要把门槛调低。
     """
     s = norm_sub(sub or "")
     if not s:
@@ -728,70 +814,63 @@ def style_corpus(sub: str, picks: int = STYLE_PICK_N, min_n: int = STYLE_PICK_MI
     c = _conn()
     picks_out: list[dict] = []
     examples: list[dict] = []
-    def _pick(_mn: int, _min_avg: float) -> list:
-        rows = c.execute(
-            "SELECT author, COUNT(*) AS n, SUM(COALESCE(score,0)) AS s, "
-            "  ROUND(AVG(COALESCE(score,0)), 1) AS av, MAX(COALESCE(score,0)) AS mx "
-            "FROM comment_store WHERE lower(sub)=lower(?) AND author <> '' AND author <> '[deleted]' "
-            "GROUP BY author HAVING COUNT(*) >= ? AND AVG(COALESCE(score,0)) >= ? "
-            "ORDER BY av DESC, s DESC LIMIT ?",
-            (s, int(_mn), float(_min_avg or 0), pk * 4)).fetchall()
-        got: list = []
-        for r in rows:
-            d = dict(r)
-            au = str(d.get("author") or "")
-            if _BOT_AUTHOR_RE.search(au):
-                continue
-            got.append({"author": au, "n": int(d.get("n") or 0),
-                        "score_sum": int(d.get("s") or 0),
-                        "score_avg": float(d.get("av") or 0),
-                        "score_max": int(d.get("mx") or 0)})
-            if len(got) >= pk:
-                break
-        return got
-
+    dropped: list = []
+    fallback_used: list = []
     try:
-        # 小社区自适应 (2026-09-23 实测 r/buildinpublic 只选出 1 个人): 条数门槛 6 在冷社区会让
-        #   "范例集"几乎为空 —— 退到 3 条 (均赞门槛不动), 宁可少几个人, 也不要没有范例。
-        picks_out = _pick(mn, float(min_avg or 0))
-        if len(picks_out) < 2 and mn > 3:
-            picks_out = _pick(3, float(min_avg or 0))
-            if picks_out:
-                mn = 3
-        names = [a["author"] for a in picks_out]
+        # ① 目标 sub: 标准不降
+        keep, drop = _robust_authors(c, s, mn, float(min_median or 0), pk * 4)
+        dropped += drop
+        picks_out = keep[:pk]
+        # ② 不够就换同类 sub (仍然不降标准)
+        if len(picks_out) < STYLE_PICK_MIN_PICKS:
+            for fb in (fallback_subs or []):
+                if len(picks_out) >= pk:
+                    break
+                fbs = norm_sub(fb or "")
+                if not fbs or fbs.lower() == s.lower():
+                    continue
+                k2, d2 = _robust_authors(c, fbs, mn, float(min_median or 0), pk * 4,
+                                         exclude={a["author"] for a in picks_out})
+                dropped += d2
+                if not k2:
+                    continue
+                take = k2[:max(1, pk - len(picks_out))]
+                picks_out += take
+                fallback_used.append({"sub": fbs, "picks": len(take)})
+        names = [(a["author"], a["from_sub"]) for a in picks_out]
         if names:
-            # 每个人的跨 sub 分布 (我们库里; 零网络) —— 让人一眼看到"他在我们采集范围内还活跃在哪"
             phd = ",".join("?" * len(names))
             dist: dict = {}
             for r in c.execute(
                     "SELECT author, sub, COUNT(*) AS n, SUM(COALESCE(score,0)) AS s "
                     "FROM comment_store WHERE author IN (" + phd + ") "
-                    "GROUP BY author, sub ORDER BY author, s DESC", tuple(names)).fetchall():
+                    "GROUP BY author, sub ORDER BY author, s DESC",
+                    tuple(n for n, _ in names)).fetchall():
                 d = dict(r)
                 dist.setdefault(str(d.get("author")), []).append(
                     {"sub": d.get("sub"), "n": int(d.get("n") or 0), "score_sum": int(d.get("s") or 0)})
             for a in picks_out:
                 a["subs_in_our_corpus"] = (dist.get(a["author"]) or [])[:6]
-            ph = ",".join("?" * len(names))
+            # 案例: **从他被选中的那个 sub 里取** (跨社区时标注 from_sub, 不混为一谈)
             per: dict = {}
-            for r in c.execute(
-                    "SELECT author, comment_id, post_id, score, body FROM comment_store "
-                    "WHERE lower(sub)=lower(?) AND author IN (" + ph + ") "
-                    "ORDER BY score DESC LIMIT " + str(max(50, pk * per_author * 4)),
-                    tuple([s] + names)).fetchall():
-                d = dict(r)
-                au = str(d.get("author") or "")
-                body = str(d.get("body") or "")
-                if not _substantive(body):        # 只要"说得像样"的案例 (够长够多词)
-                    continue
-                if len(per.get(au, [])) >= max(1, int(per_author or STYLE_EXAMPLES_PER_AUTHOR)):
-                    continue
-                per.setdefault(au, []).append({
-                    "author": au, "score": int(d.get("score") or 0),
-                    "comment_id": d.get("comment_id"), "post_id": d.get("post_id"),
-                    "body": body[:STYLE_BODY_CAP]})
-            for a in names:                            # 按"人"轮转, 避免第一个人的案例塞满
-                for ex in per.get(a, []):
+            for au, fsub in names:
+                rows = c.execute(
+                    "SELECT comment_id, post_id, score, body FROM comment_store "
+                    "WHERE lower(sub)=lower(?) AND author=? ORDER BY score DESC LIMIT 40",
+                    (fsub, au)).fetchall()
+                for r in rows:
+                    d = dict(r)
+                    body = str(d.get("body") or "")
+                    if not _substantive(body):
+                        continue
+                    if len(per.get(au, [])) >= max(1, int(per_author or STYLE_EXAMPLES_PER_AUTHOR)):
+                        break
+                    per.setdefault(au, []).append({
+                        "author": au, "from_sub": fsub, "score": int(d.get("score") or 0),
+                        "comment_id": d.get("comment_id"), "post_id": d.get("post_id"),
+                        "body": body[:STYLE_BODY_CAP]})
+            for au, _f in names:                       # 按"人"轮转, 避免第一个人的案例塞满
+                for ex in per.get(au, []):
                     if len(examples) >= max(1, int(total or STYLE_EXAMPLES_TOTAL)):
                         break
                     examples.append(ex)
@@ -802,14 +881,35 @@ def style_corpus(sub: str, picks: int = STYLE_PICK_N, min_n: int = STYLE_PICK_MI
             c.close()
         except Exception:  # noqa: BLE001
             pass
+    if not picks_out:
+        note = ("这个社区 (以及给的同类社区) **都没有达到口径的写手** —— 按 owner 的口径**不硬凑**: "
+                "换一个同类社区, 或等语料长起来。")
+    else:
+        note = ("这是**模仿学习的语料**: 每个 sub 各自选人 (中位赞排序, 剔偶发爆款), 集中几个写得最好的人"
+                " + 他们的多条案例。只学**语气与结构**, 不许抄句子/抄内容。"
+                + ("⚠️ 本社区达标的人不足 %d 个, 案例来自**同类社区**: %s (已逐条标 from_sub)。"
+                   % (STYLE_PICK_MIN_PICKS, "、".join("r/" + x["sub"] for x in fallback_used))
+                   if fallback_used else ""))
     return {"sub": s, "picks": picks_out, "examples": examples,
             "patterns": _style_patterns(examples),
-            "method": ("选人 = 条数 >= %d (冷社区自适应降到 3) 且均赞 >= %s 的前 %d 位 (机器人/版主剔除); "
-                       "案例 = 每人该 sub 内够长够多词的高赞评论 <= %d 条, 轮转收集 <= %d 条。"
-                       % (mn, min_avg, pk, per_author, total)),
-            "note": ("这是**模仿学习的语料**: 集中几个写得最好的人 + 他们的多条案例。"
-                     "只学**语气与结构**, 不许抄句子/抄内容。")}
-
+            "target_sub_picks": sum(1 for a in picks_out if a["from_sub"].lower() == s.lower()),
+            "fallback_used": fallback_used,
+            "excluded_one_hit": sum(1 for x in dropped if x.get("excluded") == "one_hit"),
+            "excluded_thin": sum(1 for x in dropped if x.get("excluded") == "too_few_scored"),
+            # 剔了谁也要能核对 (否则"剔爆款"是个黑箱) —— 按中位赞给出前几个被剔的人
+            "excluded_sample": sorted(
+                [{"author": x.get("author"), "from_sub": x.get("from_sub"),
+                  "excluded": x.get("excluded"), "score_median": x.get("score_median"),
+                  "score_max": x.get("score_max"), "score_sum": x.get("score_sum"),
+                  "top_share": x.get("top_share")} for x in dropped],
+                key=lambda y: (-(y.get("score_median") or 0), -(y.get("score_max") or 0)))[:5],
+            "method": ("**每个 sub 各自选人**: 条数 >= %d, 中位赞 >= %s, 且剔掉"
+                       "「单条占总赞 >= %d%%」与「有赞评论 < %d 条」的偶发爆款/薄记录; "
+                       "按中位赞排 (均赞只作展示)。目标社区不足 %d 人时**不降标准**, 改用同类社区。"
+                       "案例 = 每人 <= %d 条够长够多词的高赞评论, 轮转 <= %d 条。"
+                       % (mn, min_median, int(STYLE_ONE_HIT_SHARE * 100), STYLE_MIN_SCORED,
+                          STYLE_PICK_MIN_PICKS, per_author, total)),
+            "note": note}
 
 def style_brief(out: list[str], corpus: dict | None, cap: int = STYLE_PROMPT_EXAMPLES) -> None:
     """把"头部写手的范例富集"写进任务书 (与 `_refs_brief` 并列: 那个讲**内容**, 这个讲**声音**)。"""
@@ -831,7 +931,10 @@ def style_brief(out: list[str], corpus: dict | None, cap: int = STYLE_PROMPT_EXA
         rows = by_author.get(au)
         if not rows:
             continue
-        out.append("- u/%s (均赞 %s · 共 %s 条):" % (au, a.get("score_avg"), a.get("n")))
+        _from = str(a.get("from_sub") or "")
+        _tag = (" [来自同类社区 r/%s]" % _from) if _from and _from.lower() != str(corpus.get("sub") or "").lower() else ""
+        out.append("- u/%s (中位赞 %s · 均赞 %s · 共 %s 条)%s:" %
+                   (au, a.get("score_median"), a.get("score_avg"), a.get("n"), _tag))
         for e in rows:
             out.append("    [%s赞] %s" % (e.get("score"), str(e.get("body") or "")[:STYLE_BODY_CAP]))
     p = corpus.get("patterns") or {}
@@ -1746,7 +1849,8 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
     # 同一"证据面"里再算一次头部写手的范例富集 (零外部请求; 失败不影响建议生成)
     _style: dict = {}
     try:
-        _style = style_corpus(lead.get("subreddit") or "")
+        _lead_sub = lead.get("subreddit") or ""
+        _style = style_corpus(_lead_sub, fallback_subs=same_domain_subs(api_key, _lead_sub))
     except Exception as e:  # noqa: BLE001
         _style = {"error": str(e)[:120]}
     return {
