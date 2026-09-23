@@ -1285,8 +1285,8 @@ def t_retired_sections():
     ck("origin_code" in oc and "127.0.0.1{_path}" in oc,
        "1ao.b SEO 探针多探一次本机源站 (业务机探自己公网域名要走 CF 回环, 会间歇 000)")
     ins = src("scripts/ops/inspect.py")
-    ck("源站 200" in ins and "CF/回环抖动" in ins,
-       "1ao.c 外部失败但源站 200 → 🟡 而不是 🔴 (假红不再淹没真红)")
+    ck("观测点不一致" in ins and "三个观测点全部失败" in ins,
+       "1ao.c 多观测点投票: 全失败才 🔴, 部分成功 → 🟡 (假红不再淹没真红)")
     gen = src("pipeline/geo_site_generator.py")
     ck("默认不再生成" in gen,
        "1ao.d 生成器写明三块默认不再生成 (sitemap 只有 10 条是设计值, 不是回归)")
@@ -1326,10 +1326,24 @@ def t_seo_probe_honesty():
     ck('alog = "/var/log/nginx/access.log"' in oc and "access.log" in oc,
        "1aq.b 访问日志段还在 (重写探针时误删 alog 导致整段 SEO NameError —— 已恢复)")
     ins = src("scripts/ops/inspect.py")
-    ck('_bs != "empty"' in ins and "SEO 探针执行失败" in ins,
-       "1aq.c 内容判据只在真取到内容时算数; 探针自身失败要可见 (🟡)")
-    ck('str(item.get("origin_code") or "") == "200"' in ins and "[内容取自源站]" in ins,
-       "1aq.d 报告图标与告警同口径 (外部 000+源站 200 → 🟡 且标注来源)")
+    ck("SEO 探针执行失败" in ins and "_ct_src" in ins and "内容取自" in ins,
+       "1aq.c 内容判据只在真取到 body 时算数 (并标注取自哪个观测点); 探针自身失败要可见 (🟡)")
+    ck('_any and any(c != "200" for c in cs.values())' in ins and "运维机=" in ins,
+       "1aq.d 报告图标与告警同口径 (部分观测点失败 → 🟡, 并列出三处状态码)")
+
+
+def t_seo_multi_vantage():
+    """1ar. SEO 多观测点 + sitemap 条目数回归 + 报告里的一句话小结 (owner 同意三条建议)。"""
+    print("== 1ar. SEO: 多观测点投票 / sitemap 回归 / 小结行 ==")
+    ins = src("scripts/ops/inspect.py")
+    ck("def seo_probe_ops(" in ins and "SEO_URLS" in ins and '"运维机"' in ins,
+       "1ar.a 运维机侧也探同一批 URL (独立出口) —— 三观测点投票")
+    ck("三个观测点全部失败" in ins and "观测点不一致" in ins,
+       "1ar.b 全失败 = 🔴 真故障; 部分成功 = 🟡 抖动 (不再靠单一观测点定生死)")
+    ck("def _seo_prev_urls(" in ins and "掉到 {_seo_cur_urls}" in ins
+       and "SEO_STATE 状态文件方案已弃用" in ins,
+       "1ar.c sitemap 条目数**回归**判定 (读上一份报告, 零状态文件 —— 写文件会静默失败)")
+    ck("SEO 一句话" in ins, "1ar.d 采集/养号巡检段给出 SEO 一句话小结")
 
 
 def main():
@@ -1378,6 +1392,7 @@ def main():
     t_retired_sections()
     t_cleanup_and_pay_probe()
     t_seo_probe_honesty()
+    t_seo_multi_vantage()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

@@ -7,7 +7,7 @@ SSH 到业务机调 ops_check.py (JSON) → 汇总报告 → QQ SMTP 邮件 + �
 
 用法: python3 /opt/vibedollar-ops/scripts/inspect.py [--quiet]
 """
-import subprocess, sys, time, smtplib, ssl, json
+import subprocess, sys, time, smtplib, ssl, json, re
 from email.mime.text import MIMEText
 from pathlib import Path
 
@@ -52,6 +52,67 @@ def ssh(cmd, timeout=40):
 #   (最后一次成功报告: 09-22 21:05)。这类"监控自己挂了没人知道"是 §1.1 静默失效的最坏形态。
 #   两处修: ① 超时放宽到 240s (留 1.6x 余量) ② **任何异常都降级成一份 🔴 报告并照常发邮件**。
 OPS_CHECK_TIMEOUT = 240
+
+
+# 2026-09-23 (owner 同意): SEO **多观测点** —— 业务机探自己公网域名要走 CF 回环 (实测会 000
+#   或"200 但 body 空"), 所以让**运维机**也探同一批 URL (不同网络路径), 三处投票:
+#   全失败 = 真故障 (🔴), 部分成功 = 抖动 (🟡), 全成功 = 正常。内容指标取**第一个真取到 body 的观测点**。
+SEO_URLS = [("home", "/", "200"), ("robots", "/robots.txt", "robots"),
+            ("sitemap", "/sitemap.xml", "sitemap"), ("llms", "/llms.txt", "llms")]
+# (原 SEO_STATE 状态文件方案已弃用 —— 见 _seo_prev_urls(): 直接读上一份报告, 零额外状态)
+
+
+def _sh(cmd: str, timeout: int = 20) -> str:
+    """本机跑一条 shell (inspect.py 原来没有这个helper —— 2026-09-23 加, 供 SEO 本机探针用)。
+
+    注意: ops_check.py 里有个同名 sh(); inspect.py 这边一直只用 subprocess 直接跑 df/du。
+    我第一版 seo_probe_ops 直接调了 sh() → NameError → 运维机这一票恒为空("?")。"""
+    try:
+        r = subprocess.run(cmd, shell=True, capture_output=True, text=True,
+                           timeout=timeout, errors="replace")
+        return ((r.stdout or "") + (r.stderr or "")).strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def seo_probe_ops() -> dict:
+    """运维机侧的同一批探针 (纯本机 curl, 与业务机不同的出口路径)。"""
+    out: dict = {}
+    for name, path, kind in SEO_URLS:
+        url = "https://vibedollar.net" + path
+        code = _sh(f"curl -s -m 12 -o /dev/null -w '%{{http_code}}' '{url}'")
+        if code in ("000", ""):
+            time.sleep(2)
+            code = _sh(f"curl -s -m 12 -o /dev/null -w '%{{http_code}}' '{url}'")
+        body = _sh(f"curl -s -m 12 '{url}'") if code == "200" else ""
+        d = {"code": code, "body_len": len(body)}
+        if kind == "robots":
+            d["has_sitemap_ref"] = "Sitemap" in body
+        elif kind == "sitemap":
+            d["urls"] = body.count("<url>")
+        elif kind == "llms":
+            d["has_mcp"] = "mcp" in body.lower()
+        out[name] = d
+    return out
+
+
+def _seo_prev_urls() -> tuple:
+    """**上一份报告**里的 sitemap 条数 (用于"掉一半"回归判定)。
+
+    为什么不写状态文件 (2026-09-23 实测): 我在 `/opt/vibedollar-ops/reports/.seo_state.json` 上
+    做了一次读写, 结果**运行时静默没写进去** (函数单独调用却正常 —— 那种"写失败还被 except 吞掉"
+    的路径不值得留)。报告本身就是现成的历史: 取倒数第二份 `health-*.md` 里的 `urls=N` 即可,
+    没有额外状态, 也不会静默失败。
+    """
+    try:
+        files = sorted(Path(REPORT_DIR).glob("health-*.md"))
+        if len(files) < 2:
+            return 0, ""
+        txt = files[-2].read_text(encoding="utf-8", errors="replace")
+        m = re.search(r"urls=(\d+)", txt)
+        return (int(m.group(1)) if m else 0), files[-2].name
+    except Exception:  # noqa: BLE001
+        return 0, ""
 
 
 def ssh_safe(cmd, timeout=40, label="remote"):
@@ -194,6 +255,12 @@ def main():
         rc_d, out_d = -9, ""
     # 采集/养号 巡检 (2026-09-23 owner: "做成巡检"): 档案探针 / 采集量 / 养号效果 / 达人覆盖。
     #   失败的读法与其他段一致 —— 降级成 🟡 进 issues, 不让整份报告挂掉。
+    # SEO 第二观测点 (运维机本机 curl; 失败不阻断 —— 只是少一个投票人)
+    try:
+        _ops_seo = seo_probe_ops()
+    except Exception as _oe:  # noqa: BLE001
+        _ops_seo = {}
+        print(f"[seo] 运维机侧探针失败: {str(_oe)[:80]}")
     rc_n, out_n, err_n, _sec_n = ssh_safe("python3 /opt/vibedollar/ops/monitor_check.py",
                                           timeout=180, label="monitor_check")
     dn: dict = {}
@@ -394,31 +461,45 @@ def main():
     if isinstance(seo, dict) and seo.get("err"):
         # 探针自己失败必须可见 (2026-09-23: 一个 NameError 让整段 SEO 静默空掉, 报告里啥都没有)
         issues.append(("🟡", f"SEO 探针执行失败: {seo.get('err')} (本段数据缺失, 非站点故障)"))
-    for name, item in seo.items():
-        # 仅 URL 检查项 (home/robots/sitemap/llms — 有 code 键); 统计项 (visits/crawlers) 跳过
-        if not (isinstance(item, dict) and "code" in item):
-            continue
-        if item.get("code") != "200":
-            # 2026-09-23: 业务机探自己公网域名要走 CF 回环, 实测间歇 000(超时) —— 而外部同时刻是
-            #   200。所以按**源站**结果定级: 源站也失败才是真 🔴, 否则是探针/回环抖动的 🟡。
-            _oc = str(item.get("origin_code") or "")
-            if _oc == "200":
-                issues.append(("🟡", f"SEO {name}: 外部探测 HTTP {item.get('code')} 但**源站 200**"
-                                     f"（多为 CF/回环抖动，非站点故障）"))
-            else:
-                issues.append(("🔴", f"SEO {name}: HTTP {item.get('code')} (源站 {_oc or '?'})"))
-        # 内容类判据只在**真的取到内容**时才算数 —— 外部 200 但 body 空 (回环截断) 时指标来自
-        # 源站; 两边都空 (body_src=empty) 才算"内容为空"
-        _bs = str(item.get("body_src") or "")
-        if name == "robots" and _bs != "empty" and not item.get("has_sitemap_ref"):
+    _seo_prev_urls_n, _seo_prev_file = _seo_prev_urls()
+    _seo_cur_urls = 0
+    _seo_view: dict = {}
+    for name, _path, _kind in SEO_URLS:
+        item = seo.get(name) if isinstance(seo.get(name), dict) else {}
+        loc = _ops_seo.get(name) or {}
+        _v = {"业务机": str(item.get("code") or "?"),
+              "源站": str(item.get("origin_code") or "?"),
+              "运维机": str(loc.get("code") or "?")}
+        _ok = [k for k, c in _v.items() if c == "200"]
+        if not _ok:
+            issues.append(("🔴", f"SEO {name}: **三个观测点全部失败** "
+                                 f"({'; '.join('%s=%s' % (k, c) for k, c in _v.items())}) — 站点真故障"))
+        elif len(_ok) < len(_v):
+            _bad = [k for k, c in _v.items() if c != "200"]
+            issues.append(("🟡", f"SEO {name}: 观测点不一致 ({'; '.join('%s=%s' % (k, c) for k, c in _v.items())})"
+                                 f" — {'/'.join(_bad)} 侧抖动, 至少一侧可达"))
+        # 内容指标: 优先取**真取到 body**的观测点 (运维机 → 业务机外部 → 业务机源站)
+        _ct: dict = {}
+        if loc.get("body_len"):
+            _ct = {k: loc.get(k) for k in ("has_sitemap_ref", "urls", "has_mcp")}
+            _ct_src = "运维机"
+        elif str(item.get("body_src") or "") in ("external", "origin"):
+            _ct = {k: item.get(k) for k in ("has_sitemap_ref", "urls", "has_mcp")}
+            _ct_src = "业务机源站" if item.get("body_src") == "origin" else "业务机外部"
+        else:
+            _ct_src = ""
+        _seo_view[name] = {"codes": _v, "ct": _ct, "ct_src": _ct_src, "kind": _kind}
+        if _kind == "robots" and _ct and not _ct.get("has_sitemap_ref"):
             issues.append(("🟡", "robots.txt 缺 Sitemap 引用"))
-        if name == "sitemap" and _bs != "empty" and not item.get("urls"):
-            issues.append(("🟡", "sitemap.xml 空"))
-    _org = [n for n, it in seo.items()
-            if isinstance(it, dict) and it.get("body_src") == "origin"]
-    if len(_org) >= 2:
-        issues.append(("🟡", "SEO 外部探测 body 被回环截断 (%s) — 内容指标已改用**源站**"
-                             % "/".join(_org)))
+        if _kind == "sitemap" and _ct:
+            _seo_cur_urls = int(_ct.get("urls") or 0)
+            if _seo_cur_urls == 0:
+                issues.append(("🟡", "sitemap.xml 空 (内容取自 %s)" % (_ct_src or "?")))
+    # sitemap 条目数**回归**判定 (2026-09-23 owner 同意): 掉到上一次的一半以下 → 生成器/部署漏页
+    _pu = int(_seo_prev_urls_n or 0)
+    if _seo_cur_urls and _pu and _seo_cur_urls < _pu / 2:
+        issues.append(("🟡", f"sitemap 条目数从 {_pu} 掉到 {_seo_cur_urls} (< 一半) — "
+                             f"生成器/部署可能漏页 (上一份报告 {_seo_prev_file or '?'})"))
     biz = d.get("biz", {}) or {}
     if biz.get("err"):
         issues.append(("🟡", f"业务指标读取失败: {biz['err'][:40]}"))
@@ -733,6 +814,18 @@ def main():
                 "%s %s" % (x.get("sub"), x.get("n")) for x in dn["corpus"][:6]))
         if _ta.get("detail"):
             L.append("- 明细: " + " | ".join(str(x) for x in _ta["detail"][:11]))
+    # SEO 一句话 (2026-09-23 owner 同意): 4 项可达 + sitemap 条数 + 两个关键内容判据 —— 让读者
+    #   不必翻到 SEO 段就知道"爬虫视角"这一面有没有事。
+    if _seo_view:
+        _ok4 = sum(1 for _v in _seo_view.values()
+                   if any(c == "200" for c in (_v.get("codes") or {}).values()))
+        _smc = ((_seo_view.get("sitemap") or {}).get("ct") or {})
+        _rbc = ((_seo_view.get("robots") or {}).get("ct") or {})
+        _llc = ((_seo_view.get("llms") or {}).get("ct") or {})
+        _tag = "✅" if _ok4 == 4 else ("🟡" if _ok4 else "🔴")
+        L.append(f"- SEO 一句话: {_tag} 可达 {_ok4}/4 | sitemap {_smc.get('urls', '?')} 条"
+                 f" | robots Sitemap={'✅' if _rbc.get('has_sitemap_ref') else '❌'}"
+                 f" | llms mcp={'✅' if _llc.get('has_mcp') else '❌'}")
     for _lv, _txt in (dn.get("issues") or []):
         issues.append((_lv, "[采集/养号] " + str(_txt)))
 
@@ -896,28 +989,27 @@ def main():
     if seo.get("visits_blog_today") or seo.get("crawlers"):
         L.append(f"- 博客访问 {seo.get('visits_blog_today','?')} | 爬虫: " +
                  ("; ".join(f"{k}={v}" for k, v in (seo.get("crawlers") or {}).items()) if seo.get("crawlers") else "无"))
-    if seo:
-        for name, item in seo.items():
-            # 2026-08-30 修复: 渲染段与告警循环一致 — 统计项 (crawlers/
-            # visits — 无 code 键) 跳过 — 之前渲染 "crawlers: HTTP None"
-            if isinstance(item, dict) and "code" in item:
-                extra = ""
-                if name == "robots" and "has_sitemap_ref" in item:
-                    extra = f" sitemap_ref={'✅' if item.get('has_sitemap_ref') else '❌'}"
-                elif name == "sitemap":
-                    extra = f" urls={item.get('urls', 0)}"
-                elif name == "llms" and "has_mcp" in item:
-                    extra = f" mcp={'✅' if item.get('has_mcp') else '❌'}"
-                # 2026-09-23: 图标与告警**同一口径** —— 外部 000 但源站 200 是 🟡 (回环抖动),
-                #   不是 🔴 (否则同一件事在报告里一行红一行黄, 读者会以为有两处故障)。
-                if item.get("code") == "200":
-                    mark = "✅"
-                elif str(item.get("origin_code") or "") == "200":
-                    mark = "🟡"
-                else:
-                    mark = "🔴"
-                _src = (" [内容取自源站]" if item.get("body_src") == "origin" else "")
-                L.append(f"- {mark} {name}: HTTP {item.get('code')}{extra}{_src}")
+    if _seo_view:
+        _reach = sum(1 for v in _seo_view.values() if any(c == "200" for c in (v.get("codes") or {}).values()))
+        L.append(f"- 观测点: 业务机(走 CF 回环) / 源站(127.0.0.1) / 运维机(独立出口) — 可达 {_reach}/4")
+        for name, _pth, _kd in SEO_URLS:
+            v = _seo_view.get(name) or {}
+            cs = v.get("codes") or {}
+            _any = any(c == "200" for c in cs.values())
+            mark = "✅" if _any else "🔴"
+            if _any and any(c != "200" for c in cs.values()):
+                mark = "🟡"
+            extra, ct = "", (v.get("ct") or {})
+            if ct:
+                if _kd == "robots":
+                    extra = f" sitemap_ref={'✅' if ct.get('has_sitemap_ref') else '❌'}"
+                elif _kd == "sitemap":
+                    extra = f" urls={ct.get('urls', 0)}"
+                elif _kd == "llms":
+                    extra = f" mcp={'✅' if ct.get('has_mcp') else '❌'}"
+                extra += f" [内容取自{v.get('ct_src') or '?'}]"
+            L.append(f"- {mark} {name}: 业务机={cs.get('业务机')} 源站={cs.get('源站')} "
+                     f"运维机={cs.get('运维机')}{extra}")
     cost = d.get("cost", {})
     if cost:
         # 2026-08-28: 缓存降本观察 (ops_check 提供 cache_hit_rate/yuan_real)
