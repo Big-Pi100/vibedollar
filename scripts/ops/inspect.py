@@ -833,6 +833,13 @@ def main():
                 "%s %s" % (x.get("sub"), x.get("n")) for x in dn["corpus"][:6]))
         if _ta.get("detail"):
             L.append("- 明细: " + " | ".join(str(x) for x in _ta["detail"][:11]))
+        _ai = dn.get("advice_idx") or {}
+        if _ai:
+            _miss = [str(x) for x in (_ai.get("missing") or [])]
+            L.append("- 建议索引: " + ("✅ author / parent_id 两条在位 (建议 0.2–0.6s)"
+                     if _ai.get("ok") else
+                     "🟡 缺 %s ← 一次建议会退化到 25–44s, 修: " % ", ".join(_miss)
+                     + "python scripts/pg_add_comment_lookup_indexes.py --apply (§3.31)"))
     # SEO 一句话 (2026-09-23 owner 同意): 4 项可达 + sitemap 条数 + 两个关键内容判据 —— 让读者
     #   不必翻到 SEO 段就知道"爬虫视角"这一面有没有事。
     if _seo_view:

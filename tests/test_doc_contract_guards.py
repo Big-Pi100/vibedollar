@@ -1399,6 +1399,11 @@ def t_advice_latency_fix():
     ps = src("vibedollar_v2/pipeline/post_store.py")
     ck("idx_comment_author_sub" not in ps and "idx_comment_parent_id" not in ps,
        "1at.g 大表索引**不在**每请求的 schema init 路径里 (11M 行构建几分钟 = 重演抢锁事故)")
+    mc = src("scripts/ops/monitor_check.py")
+    ck("advice_idx" in mc and "idx_comment_author_sub" in mc and "退化到 25–44s" in mc,
+       "1at.h 巡检每小时核对两条建议索引 (掉一条 = 静默回归 25–44s, 并给出修复命令)")
+    ck("建议索引" in src("scripts/ops/inspect.py"),
+       "1at.i 报告「采集 / 养号巡检」段能看到建议索引一行")
 
 
 def main():

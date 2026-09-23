@@ -125,6 +125,28 @@ def main() -> int:
             out["corpus"] = [{"sub": dict(r)["sub"], "n": int(dict(r)["n"])} for r in rows]
         except Exception as e:  # noqa: BLE001
             out["issues"].append(["🟡", "达人覆盖检查失败: %s" % str(e)[:60]])
+
+        # ── 触达建议索引 (2026-09-24 §3.31: 缺一条 = 一次建议退化到 25–44s, 静默回归) ──
+        try:
+            names = ("idx_comment_author_sub", "idx_comment_parent_id")
+            ph = ",".join(["?"] * len(names))
+            rows = c.execute("SELECT i.relname AS nm, ix.indisvalid AS ok FROM pg_index ix "
+                             "JOIN pg_class i ON i.oid = ix.indexrelid "
+                             "WHERE i.relname IN (" + ph + ")", names).fetchall()
+            have = {}
+            for r in rows:
+                d = dict(r)
+                have[str(d.get("nm"))] = bool(d.get("ok"))
+            miss = [n for n in names if not have.get(n)]
+            out["advice_idx"] = {"ok": not miss, "missing": miss, "have": sorted(have.keys())}
+            if miss:
+                out["status"] = "🔴" if out["status"] == "🔴" else "🟡"
+                out["issues"].append(["🟡", "触达建议索引缺失/失效: %s —— 一次建议会退化到 25–44s; "
+                                      "修: python scripts/pg_add_comment_lookup_indexes.py --apply"
+                                      % ", ".join(miss)])
+        except Exception as e:  # noqa: BLE001
+            out["issues"].append(["🟡", "建议索引检查失败: %s" % str(e)[:60]])
+
     finally:
         try:
             c.close()
