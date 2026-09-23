@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
-2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 44 个)。
+2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 45 个)。
 
-工具面 (44 个 — 按职责分组):
+工具面 (45 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -28,7 +28,9 @@
   目录面 1:     vibe_sub_search (全量目录按名称/简介检索 + 分页 — 体量以回执 total 为准; 2026-09-11 C1)
   账户设置 2:   vibe_set_lang (默认语言 — 防语言漂移) /
                 vibe_set_currency (结算币种 usd|cny — 决定超量从哪个钱包扣)
-  账号养号 1:   vibe_account_ramp (养号体检 + 路线建议 — "karma 不够怎么办"的可执行答案)
+  账号养号 2:   vibe_account_ramp (养号体检 + 路线建议 — "karma 不够怎么办"的可执行答案) /
+                  **vibe_warmup_subs** (养号社区清单: 梗图/猫狗/问答等无门槛高互动社区,
+                  带我们实测的评论/发帖移除率; **与需求线索池独立**, 2026-09-23 owner)
   交付详情 1:   vibe_get_delivered (单条交付详情; 仅详情级调用记回访, 防翻页虚高)
   库存清理 1:   vibe_pool_purge (清理未领取库存 status='new' — 供给侧"清库存", 先 dry_run)
   供给动作 1:   vibe_pair_exclude (声明「这个词, 但不要在那个 sub」—— (词 x sub) 排除格;
@@ -52,6 +54,7 @@
    2026-09-21 +vibe_sub_corpus → 38, +vibe_pair_exclude → 42 (另加 vibe_set_currency 等 3 个此前未计数);
    2026-09-23 +vibe_outreach_declare → 43 (声明/证据分列 §3.14);
    2026-09-23 +vibe_outreach_confirm_link → 44 (被删回复只能靠贴链接确认);
+   2026-09-23 +vibe_warmup_subs → 45 (养号社区清单独立出来);
    ⚠️ 2026-09-21 **复核**: 实际 @mcp.tool() = **41** —— 上面这份流水从 09-14 的 37 起就没再对过,
    中间又加了 3 个没人计数。**手写计数必然漂**: 守卫 test_doc_contract_guards 1i 现在直接数
    decorator 与本行对比, 不一致就红。)
@@ -5947,11 +5950,49 @@ def vibe_account_ramp(
             "karma_trend": hist,
             "subs": items,
             "plan": plan,
+            # 2026-09-23 (owner): 养号社区清单**独立**给出 —— 梗图/猫狗等无门槛高互动社区,
+            #   与需求线索池完全分开 (它们的人不是需求信号)。见 pipeline/warmup.py。
+            "warmup": _warmup_of(key),
             "next": nxt,
             "note": ("养号 = 在真实对话里持续提供价值, 让 mod 与 AutoMod 把你当正常用户; "
                      "服务端只给门槛/路由/复测, 不代发。")}}
     finally:
         conn.close()
+
+
+def _warmup_of(api_key: str) -> dict:
+    """养号清单 (延迟 import + 失败不挡主流程)。"""
+    try:
+        from vibedollar_v2.pipeline import warmup as _wu
+        return _wu.warmup_plan(api_key)
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"warmup 生成失败: {type(e).__name__}", "detail": str(e)[:120]}
+
+
+@mcp.tool()
+def vibe_warmup_subs(
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """**养号社区清单** (梗图/猫狗/问答…, 与需求线索池独立) —— "karma 怎么快速攒上来"。
+
+    owner 2026-09-23: "需要将养号 sub 独立出来, 例如梗图、猫狗等等, 这些完全没有限制, 并且
+    互动率高的社区, 这样才可以快速积累 karma 值"。
+
+    返回 (零外部请求, 数据全部来自我们自己的抽样):
+      · tier / daily  —— 按你的 karma+账号年龄给档位与"今天做什么" (只评论 → 评论+发帖);
+      · subs[]        —— 每个社区的**实测**评论移除率 / 发帖移除率 / 样本量 / 评论是否受限,
+                         以及"为什么推荐它" (低移除率优先排序);
+      · avoid[]       —— 明确不推荐 + 证据 (例如 memes/dankmemes 的评论需版主批准;
+                         dogpictures 规则写着"先养满一个月"+"零容忍 karma farming");
+      · rules[]       —— 养号期纪律 (不贴链接/不提产品名/换开头句式/被删就停)。
+
+    边界: 服务端**不代养号** (不发帖/不发评论/不刷 karma); 这些社区只用来过门槛,
+    不参与打分/交付, 不会混进需求线索池。
+    """
+    key = _require_auth_read(headers)
+    _ensure_schema()
+    from vibedollar_v2.pipeline import warmup as _wu
+    return {"ok": True, "data": _wu.warmup_plan(key)}
 
 
 @mcp.tool()

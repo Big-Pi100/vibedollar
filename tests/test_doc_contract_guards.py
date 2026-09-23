@@ -810,6 +810,28 @@ def t_account_safety():
     ck("'rel.riskHigh'" in tx and "'rel.paused'" in tx, "1z.l 文案已就位")
 
 
+def t_warmup_subs():
+    """1aa. 养号社区清单独立成体系 (owner 2026-09-23: "把养号 sub 独立出来")。
+
+    由来: owner 的号被封后才意识到"新号必须先过门槛"。要求给一批**完全没有限制、互动率高**
+    的社区 (梗图/猫狗等) 快速攒 karma。实现要点: 清单与需求线索池**完全分开** (那些人不是
+    需求信号), 每条都带**我们自己抽的**评论/发帖移除率, 并明确列出不推荐 + 证据。
+    """
+    print("== 1aa. 养号社区清单 (独立于线索池) ==")
+    w = src("vibedollar_v2/pipeline/warmup.py")
+    ck("WARMUP_SEED" in w and "WARMUP_AVOID" in w, "1aa.a 有推荐清单与不推荐清单")
+    ck("sub_safety" in w and "c_removal_rate" in w, "1aa.b 推荐理由来自**我们自己抽的**移除率")
+    ck("sr_restrict_commenting" in w, "1aa.c 用「评论是否受限」排除说不上话的社区")
+    ck("KARMA_PER_DAY_LO, KARMA_PER_DAY_HI = 5, 15" in w, "1aa.d ETA 与 account_ramp 同口径")
+    ck("不代养号" in w, "1aa.e 边界写死 (服务端不代发/不刷)")
+    ck("memes" in w and "restrict_commenting=True" in w, "1aa.f memes 被标为评论受限 (证据)")
+    ck("dogpictures" in w and "karma farming" in w, "1aa.g dogpictures 引规则原文劝退")
+    ms = src("vibedollar_v2/mcp_server.py")
+    ck("def vibe_warmup_subs(" in ms, "1aa.h 工具已注册")
+    ck("**vibe_warmup_subs**" in ms, "1aa.i 表头清单已记账 (1i 守卫)")
+    ck("\"warmup\": _warmup_of(key)" in ms, "1aa.j vibe_account_ramp 回执带 warmup 段")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -840,6 +862,7 @@ def main():
     t_stage_count_alignment()
     t_switch_account_clears_cursor()
     t_account_safety()
+    t_warmup_subs()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
