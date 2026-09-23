@@ -158,6 +158,10 @@ _NEW_COLUMNS = [
     # 2026-09-23 (owner: 复制草稿 = 用户声明已发): 声明与证据**分列** —— 声明只让线索
     #   离开"待处理"; "已发出"仍以 outreach_comment_id 为准 (§3.14)。
     ("delivered_log", "outreach_declared_at", "TIMESTAMPTZ"),
+    # 2026-09-23 (发现游标, 修 bug): 原先 _last_check 取 MAX(delivered_log.outreach_checked_at),
+    #   而"立即核对/声明"也会写 checked_at → **用户点一下核对就把发现窗口往前推**,
+    #   可能跳过更早发的评论 (静默丢触达)。游标只能由**发现腿**推进 → 独立列。
+    ("api_keys", "outreach_discover_at", "TIMESTAMPTZ"),
     ("delivered_log", "outreach_score", "INTEGER"),
     ("delivered_log", "outreach_replies_n", "INTEGER"),
     # L2 现查缓存 (§13.4)

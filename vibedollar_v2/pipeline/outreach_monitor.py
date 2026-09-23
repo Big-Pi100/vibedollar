@@ -338,8 +338,21 @@ def _unregistered_leads(api_key: str, limit: int = 200) -> list[dict]:
 
 
 def _last_check(api_key: str):
+    """发现游标 (增量发现的 `after`) —— **只有发现腿**能推进它。
+
+    2026-09-23 修: 原来取 `MAX(delivered_log.outreach_checked_at)`, 但"声明/立即核对"
+    也会写 `outreach_checked_at` → 用户点一次核对就把整个账号的发现窗口推到当下,
+    **更早发但还没被发现的评论会被永久跳过** (静默丢触达)。
+    现在优先读 `api_keys.outreach_discover_at` (只有 discover_user 写);
+    该列为空时回落到旧的 MAX(checked_at) (一次性 bootstrap, 之后自然被覆盖)。
+    """
     c = _conn()
     try:
+        r = c.execute("SELECT outreach_discover_at FROM api_keys WHERE api_key=?",
+                      (api_key,)).fetchone()
+        cur = _one(r)
+        if cur:
+            return cur
         r = c.execute("SELECT max(outreach_checked_at) FROM delivered_log WHERE api_key=?",
                       (api_key,)).fetchone()
         return _one(r)
@@ -353,6 +366,24 @@ def _last_check(api_key: str):
 
 
 # ── 对外: 发现 / 登记 / 复查 ───────────────────────────────────────────────
+
+def _advance_cursor(api_key: str) -> None:
+    """推进发现游标 —— 只允许**发现腿**调用 (2026-09-23)。
+
+    为什么单独一列: 见 `_last_check` 的注释 —— 声明/核对不能动它, 否则会跳过更早的评论。
+    """
+    c = _conn()
+    try:
+        c.execute("UPDATE api_keys SET outreach_discover_at=now() WHERE api_key=?", (api_key,))
+        c.commit()
+    except Exception as e:  # noqa: BLE001
+        print(f"[monitor] 发现游标推进失败: {e!r}", flush=True)
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+
 
 def discover_user(api_key: str, username: str | None = None,
                   lead_ids: list[int] | None = None) -> dict:
@@ -379,6 +410,8 @@ def discover_user(api_key: str, username: str | None = None,
         except Exception:  # noqa: BLE001
             pass
     comments = fetch_author_comments(username, since)
+    # 游标只在这里推进 (成功取回之后) —— 声明/核对永远不会动它
+    _advance_cursor(api_key)
     hits = match_comments(comments, leads)
     wrote = 0
     for h in hits:

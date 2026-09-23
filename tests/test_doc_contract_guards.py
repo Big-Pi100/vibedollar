@@ -664,6 +664,30 @@ def t_declared_vs_evidence():
        "1t.s 空 outcome 仍计入 un (兼容既有前端)")
 
 
+def t_discover_cursor():
+    """1u. 发现游标只由发现腿推进 (2026-09-23)。
+
+    由来: owner 给了一条自己回复的永久链接, 查下来那条评论在 Reddit 上**已被删除**
+    (两个独立档案里都是 author=[deleted] / body=[removed]) → 按用户名永远匹配不到。
+    顺着这条线又发现一个我们自己的 bug: `_last_check` 取 `MAX(outreach_checked_at)`,
+    而"声明/立即核对"也写这一列 → **用户点一次核对就把整账号的发现窗口推到当下**,
+    更早发、但还没被发现的评论会被永久跳过 (静默丢触达)。
+    """
+    print("== 1u. 发现游标 (只由发现腿推进) ==")
+    ss = src("vibedollar_v2/pipeline/sub_safety.py")
+    ck('("api_keys", "outreach_discover_at", "TIMESTAMPTZ")' in ss,
+       "1u.a api_keys.outreach_discover_at 在迁移清单里")
+    om = src("vibedollar_v2/pipeline/outreach_monitor.py")
+    ck("SELECT outreach_discover_at FROM api_keys" in om, "1u.b _last_check 优先读新列")
+    ck("SELECT max(outreach_checked_at) FROM delivered_log" in om,
+       "1u.c 旧数据回落 MAX(checked_at) (一次性 bootstrap)")
+    ck("UPDATE api_keys SET outreach_discover_at=now()" in om, "1u.d 游标写在 api_keys")
+    ck("comments = fetch_author_comments(username, since)" in om
+       and "_advance_cursor(api_key)" in om,
+       "1u.e 只有 discover_user 在取回评论后推进游标")
+    ck(om.count("_advance_cursor(") == 2, "1u.f _advance_cursor 只有定义 + 一处调用")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -688,6 +712,7 @@ def main():
     t_related_counts()
     t_update_refuses_stale()
     t_declared_vs_evidence()
+    t_discover_cursor()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

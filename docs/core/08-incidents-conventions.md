@@ -198,6 +198,7 @@
 | 2026-09-22 | **探针/契约测试写进了客户订阅的池子 —— 把尺子污染了 73%**。sub 400 已判 156 行里 **114 行是自己探针** (`G1-G8 contract probe cleanup` 之类 reason), 账面交付率 5.8% 而真实行是 4/39 = 10% —— 排序/调参/判断"是不是市场难"全建立在这把被污染的尺子上。约定: **探针跑在专用 sandbox 订阅上; 读指标前先按 reason 过滤探针行** | docs/sub400-isolated-rebuild-20260922.md |
 | 2026-09-23 | **GSC「网页未被编入索引」逐条对账 → 两处真问题 + 一批孤儿页** —— 被 noindex 排除的 4 页 (app/account/upgrade-success/404) 是故意的, 但 `account.html` **被写进了 sitemap**(自相矛盾); sitemap 还漏了 blog 目录页 `/blog/`(生成器只扫子目录); 「备用网页 2」= `/index.html` 与 **www 整站副本**。另发现**线上 483 个 `/cases/<slug>/` 案例页仍 200 且 canonical 自指自己**(案例库 2026-09-11 已停用) → 孤儿可索引页。处置: sitemap 去 account + 补 /blog/; www `return 301` 根域; `/cases/` 归档后 `location ^~ /cases/ { return 410; }` + 删目录 | 已修 (`08113c7` + 本轮; 归档 /opt/vibedollar-ops/backups/cases-site-20260923_005057.tar.gz)。**第二轮**(owner 给了 GSC 里的具体 URL): 404 是 `mcp.vibedollar.net/`(API 主机本来就没网站, 来源是公开文档/llms.txt 提到域名) → 该主机加 `robots.txt`(Disallow: /); "已抓取-未编入索引" 是 `account.html?plan=topup`(pricing 页的升级/充值链接带 query) → 链接改 `#plan=`(片段不进服务器、不产生独立 URL), account.js 两种形式都认 | 已修 |
 | 2026-09-22/23 | **站点间歇 522（CF 边缘 → 源站 80 的入站被丢），最后用隧道绕开** —— owner 报 `vibedollar.net` 522。实测: 直连源站 IP:80 **4/4 成功**、经 CF 只有 **30~70%**，**失败请求在源站 access.log 零痕迹**；机器侧全排除（`INPUT ACCEPT`、云镜链 496 条全是 /32 扫描器 REJECT 无 CF 网段、`ListenOverflows=0`/`ListenDrops=6`、nginx worker fd 10~15、:80 单 listener），轻量服务器云防火墙 80/443 对 0.0.0.0/0 全放通 → 剩下机房外的清洗/路由层。时间线吻合: 22:53:58–22:54:05 有扫描器扫漏洞路径，22:54:10 出现 522。**处置**: 站点迁到已有 `cloudflared` 隧道（出站连接），DNS 由 A 改隧道 CNAME；迁移后外部实测 **6/6 = 200**，源站日志客户端由 CF 边缘 IP 变为 `127.0.0.1`；同时给 nginx 加 `real_ip_header CF-Connecting-IP` 还原真实来访 IP，并把 SSH 加固到 `MaxAuthTries 3`/`LoginGraceTime 30`/fail2ban `bantime 24h`+`ignoreip` | 已修（`docs/access-handoff-20260915.md` §二 记录改法与回滚） |
+| 2026-09-23 | **owner 的回复其实被 Reddit 删了 + 顺带挖出发现游标被"核对"推进的 bug** —— owner 给永久链接 `.../comments/1vnsqrc/comment/pbczy9b/`, 两个独立档案都显示该评论 `author=[deleted]` / `body=[removed]`(被删/移除) → 按用户名的发现腿永远匹配不到; 该帖正是我们的交付线索 (delivered_log id=4201, sub 355)。顺着查监控腿又发现 `_last_check` 取 `MAX(outreach_checked_at)`, 而声明/立即核对也写这一列 → 用户点一次核对就把整账号发现窗口推到当下, **更早发但未发现的评论被永久跳过** | 已修: 新增 `api_keys.outreach_discover_at` 游标 (只有 discover_user 推进), 见 §3.15; 守卫 1u |
 | 2026-09-23 | **「待确认 chip=1 但 tab 空」= 全量计数 vs 页内过滤** —— owner 实测 sub 355。chip 用服务端全量 `counts`, 阶段筛选只看**已加载的 100 行**; 那条已声明行 (`id=3336`, ts 09-07) 是 695 行里最老的一行 → **第 7 页**, 于是"有数没卡"。另一半是待确认**只能等 6 小时巡检**, 实测 `vibe_outreach_sent(3336)` → `found:false`(帖里没有该账号评论) → 它会永远停在待确认(这是"声明≠发出"的必然, 不是 bug), 但界面没有"现在核对一次"的出口 | 已修: 空态说清 + 「自动翻页查找」(找到即停) + 卡片「立即核对」 |
 | 2026-09-23 | **「已发出」有两个口径在打架，坏数据还被守卫锁死** —— owner 问「点了复制草稿，线索就会移入已发出吗」时顺出来的：`mark_sent` 没找到评论也写 `posted_at`（前端据此显示已发出），而 `stats.sent` 按 `comment_id` 判没发；写进去的空串又把 `IS NULL` 守卫堵死（4 行，`comment_id <> ''` 恒 0）。owner 定口径：**复制草稿 = 声明已发 → 进「待确认」，已发出只认评论证据**（§3.14）。同日我先用一条 `IS NULL` 的迁移条件全表命中 1,594 行，dry-run 报数不合理仍 apply，当场回滚 | 已修（声明/证据分列 + `vibe_outreach_declare` + 前端「待确认」阶段） |
 | 2026-09-20 01:40 | **P0：mcp-server 全工具 `connection pool exhausted`**（HTTP 200，body 是人话错误；app 侧表现为"余额/订阅全是 –/–"） | ⚠️ **不是 DB 故障，是池被借空**：4 个工具借了池连接不还 —— `vibe_outreach_profile` 两条分支都不 close（**app 每次打开工作台都调它**）、`vibe_outreach_sent`/`vibe_outreach_advice`/`vibe_sub_safety` **裸调 `_init_db()`**（连变量都没接）。池上限 40 → 第 41 次起全服务 500。**A/B 复现**：修复前 45 次 `vibe_sub_safety` → PG 连接 6→44、6 次报错、随后 `vibe_balance` 死；修复后同样 45 次 → 全过、连接 5→6。教训：① 池连接的 close() = **归还**，借了必须还，`_ensure_schema()` 是唯一正确写法；② 这类故障**此前完全静默**（无日志无指标）→ 已加 80% 池高温告警（stderr）；③ AST 守卫 `tests/test_pool_no_leak.py` 把"借了不还"变成红灯 | `tests/test_pool_no_leak.py`、`vibedollar_v2/pipeline/db.py:pool_usage` |
@@ -395,6 +396,30 @@
 无视, 守卫本身也要跟着设计维护。
 
 **同族**: §3.11「认不出来 ≠ 判定为否」(缺数据要可见)、§3.13 配置写入必须回读、§1.1 静默降级。
+
+### 3.15 游标只能由**产生它的那条腿**推进 (2026-09-23)
+
+**规则**: 增量任务的游标 (`after`/`since`) 必须由**执行该增量扫描的那条腿**独占写入。
+任何"顺手更新一下状态"的旁路写操作都不得碰它 —— 否则游标会被推到当下,
+**把中间还没被扫到的数据永久跳过**（这是最阴的一类丢数据：不报错、不报警、事后无法重建）。
+
+**实测由来**: owner 给了一条自己回复的永久链接问"为什么找不到" → 查出来那条评论在 Reddit 上
+**已被删除**（Arctic Shift 与 PullPush 两个独立档案都是 `author=[deleted]` / `body=[removed]`，
+所以按用户名的发现腿永远匹配不到）。顺着这条线查监控腿时发现我们自己的 bug：
+`_last_check(api_key)` = `MAX(delivered_log.outreach_checked_at)`，而**声明（复制草稿）与
+「立即核对」也写 `outreach_checked_at`** → 用户在 app 上点一次核对，整个账号的发现窗口就被
+推到当下，**比这次核对更早、但还没被发现的评论会被永久跳过**。
+
+**修法**: 新增 `api_keys.outreach_discover_at` 作为**发现游标**，只有 `discover_user()` 在成功
+取回评论后调 `_advance_cursor()` 推进；`_last_check()` 优先读它，为空时回落到旧的
+`MAX(outreach_checked_at)`（一次性 bootstrap）。运行时验证：`monitor_step()` 后游标 = 当下，
+随后 `mark_sent` 未命中 → 游标**纹丝不动**。
+
+**守卫**: `tests/test_doc_contract_guards.py` 1u（6 条：列在迁移清单 / 优先读新列 / 旧数据回落 /
+只有 discover_user 推进 / 调用点唯一）。
+
+**同族**: §3.13（配置写入必须回读）、§3.14（声明≠证据）、§1.1 静默降级 —— 共性都是
+**"看起来做了"不等于"真的做了"，而且失败要可见**。
 
 ---
 
