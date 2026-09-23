@@ -5763,6 +5763,18 @@ def vibe_outreach_advice(
                          "服务端只提示, 发不发由你判")}
         # 2026-09-23 (§3.20): **账号安全熔断** —— 7 天内被移除 ≥2 条 → 这个号先停发。
         #   不写草稿不是惩罚, 是为了不让"反复被删"把账号送进封禁 (owner 的号就是这么没的)。
+        _thr = out.get("throttle") or {}
+        if _thr.get("limited"):
+            out["draft_hold"] = {
+                "level": "throttle",
+                "blocks": _blocks,
+                "note": ("冷号节流: " + "; ".join(_thr.get("reasons") or []) +
+                         " —— 新号一天连发多条触达是最典型的 spam 指纹, 先按 vibe_warmup_subs "
+                         "去养号")}
+            out["draft_prompt"] = ""
+            out["drafts"] = []
+            out["draft_allowed"] = False
+            _content_veto = True
         _pause = out.get("pause") or {}
         if _pause.get("paused"):
             out["draft_hold"] = {

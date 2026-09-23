@@ -38,6 +38,14 @@ RECHECK_MAX_PER_RUN = 500
 PAUSE_REMOVED_N = 2        # 同一 Reddit 账号 7 天内被移除 ≥2 条触达
 PAUSE_HOURS = 48           # → 暂停该账号的触达建议 48 小时 (自最近一条被移除起算)
 
+# ── 触达节流 (2026-09-23, 第 3 条): 冷号一天只能发这么点 ────────────────────
+# 新号一天内连发多条推广向评论 = 最典型的 spam 指纹 (即使每条都不带链接)。
+THROTTLE_COLD_KARMA = 50      # karma < 50  或
+THROTTLE_COLD_AGE_DAYS = 30   # 账号年龄 < 30 天 → 视为"冷号", 受节流
+THROTTLE_MAX_PER_DAY = 2      # 冷号: 每天最多 2 条触达
+THROTTLE_MAX_PER_SUB_DAY = 1  # 冷号: 同一个 sub 每天最多 1 条
+THROTTLE_MIN_GAP_MIN = 30     # 冷号: 两条之间至少隔 30 分钟
+
 # 存活状态 (outreach_state 取值)
 S_ALIVE = "alive"
 S_REMOVED = "removed"             # 被 mod/AutoMod 移除
@@ -264,7 +272,11 @@ def _mark_declared(lead_id: int, state=None) -> bool:
             "UPDATE delivered_log SET "
             "outreach_declared_at=COALESCE(outreach_declared_at, now()), "
             "outreach_state=COALESCE(NULLIF(outreach_state, ''), ?), "
-            "outreach_checked_at=COALESCE(outreach_checked_at, now()) "
+            "outreach_checked_at=COALESCE(outreach_checked_at, now()), "
+            # 2026-09-23 (节流需要一个"谁发的"口径): 声明时补上**当前用户名** ——
+            #   不然 outreach_author 为空, 按账号统计的节流/熔断会永远数不到这条。
+            "outreach_author=COALESCE(NULLIF(outreach_author, ''), "
+            "  (SELECT reddit_username FROM api_keys k WHERE k.api_key = delivered_log.api_key)) "
             "WHERE id=? AND COALESCE(outreach_comment_id, '')=''",
             (state, lead_id))
         c.commit()
@@ -293,7 +305,8 @@ def declare_sent(api_key: str, delivered_id: int) -> dict:
     """
     c = _conn()
     try:
-        r = c.execute("SELECT outreach_comment_id, outreach_declared_at "
+        r = c.execute("SELECT outreach_comment_id, outreach_declared_at, "
+                      "       COALESCE(subreddit, '') AS sub "
                       "FROM delivered_log WHERE id=? AND api_key=?",
                       (int(delivered_id or 0), api_key)).fetchone()
         if not r:
@@ -301,6 +314,12 @@ def declare_sent(api_key: str, delivered_id: int) -> dict:
         if str(r[0] or "").strip():
             return {"ok": True, "declared": True, "confirmed": True, "state": "confirmed",
                     "note": "服务端已在这条帖里确认到你的评论 —— 已发出·已确认"}
+        _th = outreach_throttle(api_key, str(dict(r).get("sub") or ""))
+        if _th.get("limited"):
+            return {"ok": False, "throttled": True, "error": "冷号触达节流",
+                    "throttle": _th,
+                    "note": ("先别发: " + "; ".join(_th.get("reasons") or []) +
+                             "。新号一天连发多条 = 最典型的 spam 指纹 (2026-09-23 有号因此被封)")}
         if r[1]:
             return {"ok": True, "declared": True, "confirmed": False, "already": True,
                     "state": "declared",
@@ -571,6 +590,87 @@ def outreach_pause(api_key: str) -> dict:
     return out
 
 
+def throttle_state(cold, today_n, last_at, same_sub_today, now=None) -> dict:
+    """纯函数: 由"是否冷号 + 今天已发条数 + 上一条时间 + 该 sub 今天条数"算节流。"""
+    now = now or time.time()
+    out = {"cold": bool(cold), "limited": False, "today_n": int(today_n or 0),
+           "max_per_day": THROTTLE_MAX_PER_DAY, "max_per_sub_day": THROTTLE_MAX_PER_SUB_DAY,
+           "next_ok_at": None, "reasons": []}
+    if not cold:
+        return out
+    if int(today_n or 0) >= THROTTLE_MAX_PER_DAY:
+        out["limited"] = True
+        out["reasons"].append("冷号每天最多 %d 条触达 (今天已 %d 条)" % (THROTTLE_MAX_PER_DAY, int(today_n or 0)))
+    if int(same_sub_today or 0) >= THROTTLE_MAX_PER_SUB_DAY:
+        out["limited"] = True
+        out["reasons"].append("冷号在同一个 sub 每天最多 %d 条 (这个 sub 今天已发)" % THROTTLE_MAX_PER_SUB_DAY)
+    if last_at:
+        try:
+            ts = (float(last_at) if isinstance(last_at, (int, float))
+                  else (last_at.timestamp() if hasattr(last_at, "timestamp")
+                        else time.mktime(time.strptime(str(last_at)[:19], "%Y-%m-%d %H:%M:%S"))))
+            gap = now - ts
+            if gap < THROTTLE_MIN_GAP_MIN * 60:
+                out["limited"] = True
+                nxt = ts + THROTTLE_MIN_GAP_MIN * 60
+                out["next_ok_at"] = time.strftime("%Y-%m-%d %H:%M", time.localtime(nxt))
+                out["reasons"].append("距上一条触达不足 %d 分钟 (最早 %s 可再发)"
+                                      % (THROTTLE_MIN_GAP_MIN, out["next_ok_at"]))
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+def outreach_throttle(api_key: str, sub: str = "") -> dict:
+    """冷号触达节流 (按 **Reddit 账号**; 天按本机时区)。
+
+    计数口径: `COALESCE(outreach_posted_at, outreach_declared_at)` —— 用户"说发了"或
+    服务端"确认到"都算一次触达 (声明也算, 因为评论此刻已经存在)。
+    """
+    c = _conn()
+    try:
+        row = c.execute(
+            "SELECT COALESCE(reddit_username, '') AS u, reddit_karma AS k, "
+            "       reddit_account_age_days AS a FROM api_keys WHERE api_key=?",
+            (api_key,)).fetchone()
+        d = dict(row) if row else {}
+        if not str(d.get("u") or "").strip():
+            return throttle_state(False, 0, None, 0)
+        k, a = d.get("k"), d.get("a")
+        cold = (k is None or int(k or 0) < THROTTLE_COLD_KARMA) or \
+               (a is None or int(a or 0) < THROTTLE_COLD_AGE_DAYS)
+        if not cold:
+            return throttle_state(False, 0, None, 0)
+        agg = c.execute(
+            "SELECT COUNT(1) AS n, MAX(COALESCE(outreach_posted_at, outreach_declared_at)) AS last "
+            "FROM delivered_log WHERE api_key=? AND outreach_author=? "
+            "  AND COALESCE(outreach_posted_at, outreach_declared_at) >= date_trunc('day', now())",
+            (api_key, str(d.get("u")))).fetchone()
+        ag = dict(agg) if agg else {}
+        same = 0
+        if sub:
+            s2 = c.execute(
+                "SELECT COUNT(1) AS n FROM delivered_log WHERE api_key=? AND outreach_author=? "
+                "  AND lower(subreddit)=lower(?) "
+                "  AND COALESCE(outreach_posted_at, outreach_declared_at) >= date_trunc('day', now())",
+                (api_key, str(d.get("u")), sub)).fetchone()
+            same = int(dict(s2).get("n") or 0) if s2 else 0
+    except Exception as e:  # noqa: BLE001
+        print(f"[monitor] 节流查询失败: {e!r}", flush=True)
+        return throttle_state(False, 0, None, 0)
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    out = throttle_state(cold, ag.get("n"), ag.get("last"), same)
+    out["username"] = str(d.get("u") or "")
+    out["karma"] = k
+    out["age_days"] = a
+    out["sub"] = sub or None
+    return out
+
+
 def _record_claim(delivered_id: int, cid: str) -> None:
     """记住"用户说这条评论是他的" (comment_id), 供 `retry_claims()` 反复重查。
 
@@ -672,7 +772,8 @@ def confirm_by_link(api_key: str, delivered_id: int, permalink: str) -> dict:
                 "hint": "Reddit 分享链接形如 https://www.reddit.com/r/<sub>/comments/<post>/<slug>/<comment_id>/"}
     c = _conn()
     try:
-        r = c.execute("SELECT id, COALESCE(post_id, '') AS pid, COALESCE(url, '') AS url "
+        r = c.execute("SELECT id, COALESCE(post_id, '') AS pid, COALESCE(url, '') AS url, "
+                      "       COALESCE(subreddit, '') AS sub "
                       "FROM delivered_log WHERE id=? AND api_key=?",
                       (int(delivered_id or 0), api_key)).fetchone()
     finally:
@@ -687,6 +788,10 @@ def confirm_by_link(api_key: str, delivered_id: int, permalink: str) -> dict:
     if pid_in and lead_pid and pid_in != lead_pid:
         return {"ok": False, "error": "这条评论不在该线索的帖子里",
                 "hint": "链接指向 %s, 线索的帖是 %s" % (pid_in, lead_pid)}
+    _th = outreach_throttle(api_key, str(d.get("sub") or ""))
+    if _th.get("limited"):
+        return {"ok": False, "throttled": True, "error": "冷号触达节流", "throttle": _th,
+                "note": "先别发: " + "; ".join(_th.get("reasons") or [])}
     rows = fetch_ids([cid])
     row = rows.get(cid) or rows.get(_strip_kind(cid))
     if not row:

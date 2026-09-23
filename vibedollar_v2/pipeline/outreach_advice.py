@@ -1173,6 +1173,15 @@ def _sub_risk(l1: dict | None) -> dict:
                      if level in ("high", "medium") else "")}
 
 
+def _throttle_of(api_key: str, sub: str = "") -> dict:
+    """冷号触达节流状态 (规则唯一实现在 outreach_monitor.throttle_state)。"""
+    try:
+        from vibedollar_v2.pipeline import outreach_monitor as _om
+        return _om.outreach_throttle(api_key, sub)
+    except Exception:  # noqa: BLE001
+        return {"cold": False, "limited": False}
+
+
 def _pause_of(api_key: str) -> dict:
     """账号熔断状态 (规则唯一实现在 outreach_monitor.pause_state)。"""
     try:
@@ -1290,6 +1299,8 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
         #   摆在回执里 —— 数据一直有 (sub_safety.c_removal_rate), 只是从没出现在决策点上。
         "risk": _sub_risk(l1),
         "pause": _pause_of(api_key),
+        # 2026-09-23 (第 3 条): 冷号触达节流 (每天 ≤2 条 / 同 sub ≤1 条 / 间隔 ≥30 分钟)
+        "throttle": _throttle_of(api_key, sub),
         "layers": {
             "L1_sub": l1,
             "L2_thread": l2,

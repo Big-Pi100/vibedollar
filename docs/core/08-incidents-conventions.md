@@ -198,6 +198,7 @@
 | 2026-09-22 | **探针/契约测试写进了客户订阅的池子 —— 把尺子污染了 73%**。sub 400 已判 156 行里 **114 行是自己探针** (`G1-G8 contract probe cleanup` 之类 reason), 账面交付率 5.8% 而真实行是 4/39 = 10% —— 排序/调参/判断"是不是市场难"全建立在这把被污染的尺子上。约定: **探针跑在专用 sandbox 订阅上; 读指标前先按 reason 过滤探针行** | docs/sub400-isolated-rebuild-20260922.md |
 | 2026-09-23 | **GSC「网页未被编入索引」逐条对账 → 两处真问题 + 一批孤儿页** —— 被 noindex 排除的 4 页 (app/account/upgrade-success/404) 是故意的, 但 `account.html` **被写进了 sitemap**(自相矛盾); sitemap 还漏了 blog 目录页 `/blog/`(生成器只扫子目录); 「备用网页 2」= `/index.html` 与 **www 整站副本**。另发现**线上 483 个 `/cases/<slug>/` 案例页仍 200 且 canonical 自指自己**(案例库 2026-09-11 已停用) → 孤儿可索引页。处置: sitemap 去 account + 补 /blog/; www `return 301` 根域; `/cases/` 归档后 `location ^~ /cases/ { return 410; }` + 删目录 | 已修 (`08113c7` + 本轮; 归档 /opt/vibedollar-ops/backups/cases-site-20260923_005057.tar.gz)。**第二轮**(owner 给了 GSC 里的具体 URL): 404 是 `mcp.vibedollar.net/`(API 主机本来就没网站, 来源是公开文档/llms.txt 提到域名) → 该主机加 `robots.txt`(Disallow: /); "已抓取-未编入索引" 是 `account.html?plan=topup`(pricing 页的升级/充值链接带 query) → 链接改 `#plan=`(片段不进服务器、不产生独立 URL), account.js 两种形式都认 | 已修 |
 | 2026-09-22/23 | **站点间歇 522（CF 边缘 → 源站 80 的入站被丢），最后用隧道绕开** —— owner 报 `vibedollar.net` 522。实测: 直连源站 IP:80 **4/4 成功**、经 CF 只有 **30~70%**，**失败请求在源站 access.log 零痕迹**；机器侧全排除（`INPUT ACCEPT`、云镜链 496 条全是 /32 扫描器 REJECT 无 CF 网段、`ListenOverflows=0`/`ListenDrops=6`、nginx worker fd 10~15、:80 单 listener），轻量服务器云防火墙 80/443 对 0.0.0.0/0 全放通 → 剩下机房外的清洗/路由层。时间线吻合: 22:53:58–22:54:05 有扫描器扫漏洞路径，22:54:10 出现 522。**处置**: 站点迁到已有 `cloudflared` 隧道（出站连接），DNS 由 A 改隧道 CNAME；迁移后外部实测 **6/6 = 200**，源站日志客户端由 CF 边缘 IP 变为 `127.0.0.1`；同时给 nginx 加 `real_ip_header CF-Connecting-IP` 还原真实来访 IP，并把 SSH 加固到 `MaxAuthTries 3`/`LoginGraceTime 30`/fail2ban `bantime 24h`+`ignoreip` | 已修（`docs/access-handoff-20260915.md` §二 记录改法与回滚） |
+| 2026-09-23 | **冷号触达节流（第 3 条）**：`karma<50 或 年龄<30 天` = 冷号 → 每天 ≤2 条、同 sub ≤1 条、间隔 ≥30 分钟；强制点三处（`declare_sent` 拒绝 / `confirm_by_link` 拒绝 / `advise` 不下发任务书）。顺带修 `_mark_declared` 不写 `outreach_author` 导致按账号统计数不到的坑 —— 实测：声明 1 条后再声明被拒，原因与"最早可再发"写清 | 已上线，见 §3.22；守卫 1ab |
 | 2026-09-23 | **养号社区清单独立成体系**（owner: "把养号 sub 独立出来…快速积累 karma"）：抽了 23 个候选（梗图/猫狗/问答），用**实测**排序 —— 意外发现 `memes`/`dankmemes` 的 **评论需版主批准**（新号说不上话），而 `NoStupidQuestions`/`ProgrammerHumor` 评论移除率 **0%**、宠物照区（OneOrangeBraincell 发帖移除 2%、cats 6%）才是最安全的攒 karma 去处；`dogpictures` 规则原文"先养满一个月 + 零容忍 karma farming"直接劝退。落地为 `pipeline/warmup.py` + 工具 `vibe_warmup_subs`（挂进 `vibe_account_ramp`），与新号档案联动给档位/每日纪律/ETA，且**与需求线索池完全解耦** | 已上线，见 §3.21；守卫 1aa |：新号 + `r/SideProject`（抽样评论移除率 **44%**）+ 反复被删 + 草稿开头 32% 重复 = 垃圾账号指纹（草稿里 0 条含链接，不是贴链接导致）。修法：①版块移除率进入决策点（每行 `sub_removal_rate` + `advice.risk` + 卡片标红 + 冷号复制前确认）；②被删熔断（同账号 7 天 ≥2 条被移除 → 停 48h，`pause_state`/`outreach_pause`，熔断期间不下发草稿任务书） | 已上线，见 §3.20；守卫 1z |
 | 2026-09-23 | **owner 的 Reddit 号被平台封禁（不是我们 bug）+ 换号必须清发现游标** —— 用 owner 给的三条链接逐一查证: 评论在档案里存在但 `author=[deleted]`/`body=[removed]`/`author_fullname=null`，同帖别人作者名全部正常，而 `author=BigPi100` 全档案 **0 评论 0 帖子** → 账号级限制（owner 无痕窗口确认"确实已被封禁"）。换用新号 `Desperate_Suit_7624`：已写入账户档案并把 `outreach_discover_at` 置 NULL（否则旧号游标会整段跳过新号历史）；`vibe_outreach_profile` 现在**只要用户名真的变了就自动清游标** | 已切换 + 已修 (§3.19)，守卫 1y |+「刚确认的掉进已结束」= 计数与阶段判定不同源** —— 注册触达时 `_write_match` 自动写 `outcome=contacted`（09-14 旧决定），而阶段模型里 `已结束` 优先级最高 → 一登记就进已结束；同时服务端 counts 不看 outcome → chip 有数、tab 无卡。修法：counts 与 `relStageOf` 同序同集 + **注册不再写 outcome**（判定归消费方）+ 清掉历史自动 outcome + 徽章措辞改「已被 Reddit 移除」（附 AutoMod/账号受限解释）。另外查到 owner 的号在**两个独立档案里 0 评论 0 帖子**、评论正文 `[removed]`、作者 `[deleted]` → 疑似 **shadowban/账号被平台限制**（非我方 bug） | 已修，见 §3.18；守卫 1x |
 | 2026-09-23 | **「贴链接查不到」原来什么都不存 = 静默失效** —— owner 问「会一直监控状态吗」，查代码发现那个 comment_id 当时被丢掉，之后不会有任何复查（按用户名的发现腿对 `[deleted]` 作者无能为力）。改成**认领 + 重试**：存 `outreach_claim_*`，`retry_claims()` 挂 6h 一轮、按 id 批量重查、7 天封顶、命中即自动补登记；顺带修 `monitor_step` 用 `max(outreach_checked_at)` 选用户（核对一次就顺延 6h）→ 改用发现游标 | 已上线，见 §3.17；守卫 1w |
@@ -579,6 +580,38 @@
 推荐表按评论移除率升序 (0% → 4% 前八条), `avoid` = memes/dankmemes/me_irl/funny/dogpictures/aww。
 
 **守卫**: `tests/test_doc_contract_guards.py` 1aa（10 条）。
+
+### 3.22 冷号触达节流：日 2 条 / 同 sub 1 条 / 间隔 30 分钟 (2026-09-23)
+
+**规则**: 账号满足"冷号"（`karma < 50` **或** `账号年龄 < 30 天`）时，触达受三条硬限制：
+
+| 维度 | 上限 | 常量 |
+|---|---|---|
+| 每天触达条数 | **2** | `THROTTLE_MAX_PER_DAY` |
+| 同一 sub 每天 | **1** | `THROTTLE_MAX_PER_SUB_DAY` |
+| 两条之间间隔 | **≥30 分钟** | `THROTTLE_MIN_GAP_MIN` |
+
+**为什么**: 除了版块风险(§3.20)与重复被删的熔断，新号最典型的 spam 指纹是**一天内连发多条推广向
+评论** —— 即使每条都不带链接。Reddit 看的是行为模式，不是单条内容。
+
+**实现**: `throttle_state()`（纯函数，吃 epoch/datetime）+ `outreach_throttle(api_key, sub)`
+（按 **Reddit 账号** 统计，天按本机时区）。计数口径 = `COALESCE(outreach_posted_at, outreach_declared_at)`：
+**声明也算**（声明就意味着评论此刻已经存在）。
+
+**强制点（三处，缺一不可）**:
+1. `declare_sent()` —— 命中节流直接拒绝，回执写清原因与"最早何时可再发"（不写 declared_at）；
+2. `confirm_by_link()` —— 同上；
+3. `advise()` 回执带 `throttle`；`vibe_outreach_advice` 在节流期间**不下发草稿任务书**
+   （与 `pause` / 内容级否决同一条路径）→ agent 侧也自然停发。
+
+**顺带修的坑**: `_mark_declared()` 原来不写 `outreach_author` → 按账号统计的节流/熔断永远数不到
+声明行。现在声明时补齐**当前用户名**（`api_keys.reddit_username`）。
+
+**实测**: 冷号（karma 1）`outreach_throttle` → 首条 `limited=false`；声明 1 条后再查 →
+`limited=true, today_n=1`，原因两条（同 sub 已发 / 距上一条不足 30 分钟，最早 12:57 可再发）；
+再声明第 2 条 → **被拒**（`throttled=true` + 人话说明）。测试数据已清理。
+
+**守卫**: `tests/test_doc_contract_guards.py` 1ab（8 条）。
 
 ---
 

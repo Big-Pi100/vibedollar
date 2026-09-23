@@ -832,6 +832,30 @@ def t_warmup_subs():
     ck("\"warmup\": _warmup_of(key)" in ms, "1aa.j vibe_account_ramp 回执带 warmup 段")
 
 
+def t_throttle():
+    """1ab. 冷号触达节流: 每天 ≤2 条 / 同 sub ≤1 条 / 间隔 ≥30 分钟 (§3.22)。
+
+    由来: owner 的号因为"新号 + 高移除率版块 + 反复被删"被封。除了版块风险与熔断, 还有一条
+    最典型的 spam 指纹: **新号一天连发多条推广向评论**。这条把"冷号"的日/单版块/间隔都限住。
+    """
+    print("== 1ab. 冷号触达节流 ==")
+    om = src("vibedollar_v2/pipeline/outreach_monitor.py")
+    ck("THROTTLE_MAX_PER_DAY = 2" in om and "THROTTLE_MAX_PER_SUB_DAY = 1" in om,
+       "1ab.a 日上限 2 / 同 sub 上限 1")
+    ck("THROTTLE_MIN_GAP_MIN = 30" in om, "1ab.b 间隔 ≥30 分钟")
+    ck("def throttle_state(" in om and "def outreach_throttle(" in om,
+       "1ab.c 纯函数 + 查询分离")
+    ck("COALESCE(outreach_posted_at, outreach_declared_at)" in om,
+       "1ab.d 计数口径 = 声明或已确认 (声明就说明评论已存在)")
+    ck("outreach_author=COALESCE(NULLIF(outreach_author, ''), " in om,
+       "1ab.e 声明时补写当前用户名 (否则按账号统计永远数不到)")
+    ck("冷号触达节流" in om, "1ab.f declare/confirm 命中节流时拒绝并说明原因")
+    a = src("vibedollar_v2/pipeline/outreach_advice.py")
+    ck('"throttle": _throttle_of(api_key, sub)' in a, "1ab.g 建议回执带 throttle")
+    ms = src("vibedollar_v2/mcp_server.py")
+    ck('"level": "throttle"' in ms, "1ab.h 节流期间不下发草稿任务书")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -863,6 +887,7 @@ def main():
     t_switch_account_clears_cursor()
     t_account_safety()
     t_warmup_subs()
+    t_throttle()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
