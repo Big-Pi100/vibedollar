@@ -12,7 +12,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/mcp_server.py",
    "repo": "vibedollar_v2/mcp_server.py",
-   "md5": "a595eae3a8baebc10d2124d1d575b538",
+   "md5": "bd73dd199dae461931742e4799dbe6c4",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -616,6 +616,7 @@
    "scripts/backfill_case_url.py",
    "scripts/backfill_competitor.py",
    "scripts/backfill_delivered_body.py",
+   "scripts/backfill_delivered_comments.py",
    "scripts/backfill_product_desc.py",
    "scripts/backfill_rules_raw_hash.py",
    "scripts/backfill_sd_json.py",
