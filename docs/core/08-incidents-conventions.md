@@ -204,6 +204,7 @@
 | 2026-09-23 | **养号社区清单独立成体系**（owner: "把养号 sub 独立出来…快速积累 karma"）：抽了 23 个候选（梗图/猫狗/问答），用**实测**排序 —— 意外发现 `memes`/`dankmemes` 的 **评论需版主批准**（新号说不上话），而 `NoStupidQuestions`/`ProgrammerHumor` 评论移除率 **0%**、宠物照区（OneOrangeBraincell 发帖移除 2%、cats 6%）才是最安全的攒 karma 去处；`dogpictures` 规则原文"先养满一个月 + 零容忍 karma farming"直接劝退。落地为 `pipeline/warmup.py` + 工具 `vibe_warmup_subs`（挂进 `vibe_account_ramp`），与新号档案联动给档位/每日纪律/ETA，且**与需求线索池完全解耦** | 已上线，见 §3.21；守卫 1aa |：新号 + `r/SideProject`（抽样评论移除率 **44%**）+ 反复被删 + 草稿开头 32% 重复 = 垃圾账号指纹（草稿里 0 条含链接，不是贴链接导致）。修法：①版块移除率进入决策点（每行 `sub_removal_rate` + `advice.risk` + 卡片标红 + 冷号复制前确认）；②被删熔断（同账号 7 天 ≥2 条被移除 → 停 48h，`pause_state`/`outreach_pause`，熔断期间不下发草稿任务书） | 已上线，见 §3.20；守卫 1z |
 | 2026-09-23 | **养号也改成「agent 交稿 → 用户复制草稿」**（owner: "Warm-up 应该也是让 agent 去完成, 就像触达一样, 直接复制草稿, 而不是复制任务书"）—— 养号卡片原来给的是**任务书**（用户还得自己找 AI、贴指令、贴回来），与触达那条已经跑通的路（`draft=` 交稿 → 卡片显示成稿 → 点「复制草稿」）不一致。落地：新表 `warmup_draft` + `warmup.save_draft/drafts_map` + `vibe_warmup_prompt(draft=)` 落库（`draft_written`/`draft_stored`）+ 新工具 `vibe_warmup_threads`（帖子列表一次带回草稿，一屏 20 条不扇出）+ app 主按钮「复制草稿」（`data-wu-copy`）。顺带补上 `vibe_warmup_prompt` 漏掉的鉴权 | 已上线，见 §3.25 |
 | 2026-09-23 | **养号隔离跑（客户视角）: 流程能生效, 同时挖出 4 个真缺口并修掉** —— 隔离包只放 skill+key, 场景写成真实客户(新号 karma=1, "我想直接拿到能发出去的东西"), 任务书**不提工具名**、agent 全程未读仓库。三头证据: `warmup_draft` 0→3 行 / `with_draft` 0→3 / 该 sub 是下拉默认 → 卡片必出「复制草稿」。修掉: ①列表不给正文(凭标题写稿) ②交稿无 draft_check ③纪律「同 sub 别连发」与「3-5 条/天」打架 ④并列移除率无 tie-break + 两套 tier 词表混读 | 已上线, 见 §3.25; 守卫 1ae |
+| 2026-09-23 | **养号界面一屏「147 小时前」的老帖 → 养号帖必须新鲜**（owner 直接贴回界面截图）—— 根因不是排序: **养号社区不在订阅里, 主程序从不刷新**, 界面一直放 09-13 调研快照(老帖没人看, 评论攒不到 karma)。修: 打开社区时按 **TTL 10 分钟**增量拉真·最新帖 + 排序「**有草稿的在前 → 新的在前**」+ 界面显示「快照 M 分钟前」/点刷新强制拉。坑: `get_providers()` 走的绝对包名 `pipeline.providers.*` 那份**没有 `created_utc`**, 而 `upsert_posts` 缺失兜底是 `now()` → **假新鲜**(3 天前的帖变「刚刚」); 必须显式用 v2 树那份并把无时间戳的帖丢弃 | 已上线, 见 §3.25; 守卫 1af |
 | 2026-09-23 | **owner 的 Reddit 号被平台封禁（不是我们 bug）+ 换号必须清发现游标** —— 用 owner 给的三条链接逐一查证: 评论在档案里存在但 `author=[deleted]`/`body=[removed]`/`author_fullname=null`，同帖别人作者名全部正常，而 `author=BigPi100` 全档案 **0 评论 0 帖子** → 账号级限制（owner 无痕窗口确认"确实已被封禁"）。换用新号 `Desperate_Suit_7624`：已写入账户档案并把 `outreach_discover_at` 置 NULL（否则旧号游标会整段跳过新号历史）；`vibe_outreach_profile` 现在**只要用户名真的变了就自动清游标** | 已切换 + 已修 (§3.19)，守卫 1y |+「刚确认的掉进已结束」= 计数与阶段判定不同源** —— 注册触达时 `_write_match` 自动写 `outcome=contacted`（09-14 旧决定），而阶段模型里 `已结束` 优先级最高 → 一登记就进已结束；同时服务端 counts 不看 outcome → chip 有数、tab 无卡。修法：counts 与 `relStageOf` 同序同集 + **注册不再写 outcome**（判定归消费方）+ 清掉历史自动 outcome + 徽章措辞改「已被 Reddit 移除」（附 AutoMod/账号受限解释）。另外查到 owner 的号在**两个独立档案里 0 评论 0 帖子**、评论正文 `[removed]`、作者 `[deleted]` → 疑似 **shadowban/账号被平台限制**（非我方 bug） | 已修，见 §3.18；守卫 1x |
 | 2026-09-23 | **「贴链接查不到」原来什么都不存 = 静默失效** —— owner 问「会一直监控状态吗」，查代码发现那个 comment_id 当时被丢掉，之后不会有任何复查（按用户名的发现腿对 `[deleted]` 作者无能为力）。改成**认领 + 重试**：存 `outreach_claim_*`，`retry_claims()` 挂 6h 一轮、按 id 批量重查、7 天封顶、命中即自动补登记；顺带修 `monitor_step` 用 `max(outreach_checked_at)` 选用户（核对一次就顺延 6h）→ 改用发现游标 | 已上线，见 §3.17；守卫 1w |
 | 2026-09-23 | **被删回复只能靠贴链接确认 + 发现节奏回到真 6h（owner: "1.要 2.是的"）** —— 新增工具 `vibe_outreach_confirm_link`（从链接解析 comment_id → 查证存在性 + 帖归属 → 登记；`provenance=user_link`）+ 前端待确认卡片「贴链接确认」；同时把触达发现从 daily(24h) 段独立成 `MONITOR_INTERVAL=6h` 的块（`_load_last_monitor` 持久化断点，`run_log` 的 `monitor` 事件可核对）。实测 owner 那条链接：`confirmed, state=removed, author=[deleted]` → 355 `sent 0→1` | 已上线，见 §3.16；守卫 1v |
@@ -845,8 +846,30 @@ skill 两份文档补上 `body`/`draft_check`/`pick`/`tier_note`, 以及 **`vibe
 留档不改的 (属"客户自己判断", 不是缺陷): 今天写几条 / 跳过哪些帖 / 复核重拉时的 limit 与排序。
 隔离包自身一个错也记下: 任务书写"账号年龄 0 天", 而服务端档案是 7 天 —— 是任务书的问题, 不是服务的。
 
+**养号帖必须"新鲜"（同日, owner 直接把界面贴回来）**: owner 贴的养号屏长这样 ——
+`what's a footjob` ▲1 💬0 **147 小时前**、`Was this abuse?` 同款 …… 一屏全是 **6 天前**的帖。
+根因**不是排序**: **养号社区不在任何订阅里**, 主程序从不刷新它们的语料, `post_store` 里还是
+2026-09-13 那次养号调研留下的快照 (`MAX(fetched_at)`=09-17, 最新帖 146 小时前)。老帖没人看 →
+评论上去也**攒不到 karma**, 而养号的全部目的就是攒 karma。
+
+修法: 打开某个养号社区时**按 TTL(10 分钟) 增量拉一次真·最新帖** (arctic 档案, 最近 3 天), 再按
+写死的排序返回 —— **有草稿的在前** (刚交的稿别沉下去) → **新的在前** (`order=hot` = 评论多的在前);
+超过 3 天的帖在新鲜帖够多 (≥5) 时不显示; 每行给 `age_h`, 回执给 `freshness{refreshed, age_min_before/after,
+fetched, new, dropped_no_ts, dropped_old, err}`; 界面表头显示「刚拉到 N 条新帖 / 快照 M 分钟前」,
+点「刷新」= `force=true` 跳过 TTL。
+
+**踩到的坑（值得记）**: `providers.get_providers()` 按**绝对包名** `pipeline.providers.*` 装载, 业务机上
+那是**另一份较旧的副本** (`/opt/vibedollar/pipeline/providers/arctic_shift_provider.py`, 14 KB, 09-19),
+**它返回的帖没有 `created_utc`**; 而 `post_store.upsert_posts` 对缺失时间戳的兜底是 `int(time.time())`
+—— 直接用它 = 3 天前的帖被盖成"刚刚" (**假新鲜**, 比旧数据更坏)。仓库同源的那份
+(`vibedollar_v2/pipeline/providers/…`, 33 KB, md5 与仓库一致) 才带 `created_utc`/真实赞数。
+所以养号刷新**显式 import v2 树那个类**, 并把"没有时间戳的帖一律丢弃"写成硬规则。
+
+实测: 刷新 NoStupidQuestions → `fetched=20, with_created_utc=20`, 最新帖 **0.0 小时前** (刚刚发布的)。
+
 **守卫**: `tests/test_doc_contract_guards.py` **1ad.w–ab**（表 / 存稿函数 / `draft=` 契约 / 整屏工具 / 补鉴权 /
-skill 文案）+ **1ae**（正文 / 复核 / 纪律口径 / tie-break / next 措辞 / skill 两份）。
+skill 文案）+ **1ae**（正文 / 复核 / 纪律口径 / tie-break / next 措辞 / skill 两份）+ **1af**（TTL 刷新 /
+v2 树 provider / 丢弃无时间戳 / 有草稿在前 / 界面 force + 新鲜度文案 / skill 两份）。
 
 ---
 

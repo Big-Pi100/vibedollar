@@ -443,3 +443,169 @@ def today_stats(api_key: str) -> dict:
             "by_sub": [{"sub": dict(r)["sub"], "n": int(dict(r)["n"] or 0)} for r in rows],
             "total": int(dict(tot).get("n") or 0) if tot else 0}
 
+
+# ── 养号帖"必须新鲜" (2026-09-23 owner 截图: 卡片全是 146 小时前 / ▲1 / 💬0) ─────────────
+# owner 把养号界面贴回来: 一屏全是 **146 小时前 (6 天)** 的帖、赞数 1、评论 0 —— 这种帖子
+# 没人看, 评论上去也攒不到 karma。根因不是排序, 而是**数据源**: 这些养号社区不在任何订阅里,
+# 主程序从不刷新它们的语料, post_store 里还是 2026-09-13 那次养号调研的快照。
+#
+# 修法: 打开某个养号社区时**按 TTL 增量拉一次真·最新帖** (走 arctic 档案), 再排"新 + 有草稿"。
+# 一个坑 (实测): providers.get_providers() 按**绝对包名** pipeline.providers.* 装载, 业务机上
+# 那是另一份较旧的副本 —— 它返回的帖子**没有 created_utc**, 而 post_store.upsert_posts 对缺失
+# 时间戳的兜底是"现在" → 3 天前的帖会被盖成"刚刚"(假新鲜)。仓库同源的那份 (vibedollar_v2
+# 树, md5 与仓库一致) 才带 created_utc/真实赞数, 所以这里**显式**用它。
+WARMUP_FRESH_TTL_MIN = 10      # 自动路径: 同一个 sub 10 分钟内不重复拉
+WARMUP_FRESH_LIMIT = 100       # ArcticShift 单次上限
+WARMUP_FRESH_DAYS = 3          # 拉最近 3 天
+WARMUP_FRESH_MAX_AGE_H = 72    # 展示口径: 超过 3 天的帖不排前面 (够多时直接不显示)
+WARMUP_FRESH_MIN_KEEP = 5      # 新鲜帖少于这个数就不筛 (冷社区别让界面空掉)
+
+
+def _fresh_provider():
+    """拿一个**带 created_utc / 真实赞数**的 arctic 通道实例 (见上: 绝对包名那份会丢时间戳)。"""
+    from vibedollar_v2.pipeline.providers.arctic_shift_provider import ArcticShiftProvider
+    return ArcticShiftProvider()
+
+
+def _corpus_age_min(sub: str):
+    """该 sub 在 post_store 里的快照有多旧 (分钟); 没数据返回 None。"""
+    from vibedollar_v2.pipeline.metrics import _conn
+    c = _conn()
+    try:
+        r = c.execute("SELECT EXTRACT(EPOCH FROM (now() - MAX(fetched_at)::timestamptz)) / 60.0 AS m "
+                      "FROM post_store WHERE lower(sub)=lower(?)", (sub,)).fetchone()
+        v = dict(r).get("m") if r else None
+        return float(v) if v is not None else None
+    except Exception:  # noqa: BLE001
+        return None
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def refresh_sub(sub: str, ttl_min: int | None = None, force: bool = False) -> dict:
+    """按 TTL 增量刷新该 sub 的帖快照 → 养号卡片上的是**真·最新帖**, 不是几周前的调研快照。
+
+    失败**不阻断**(返回 err, 调用方照旧给库里的行): 养号界面的可用性优先于新鲜度。
+    """
+    ttl = WARMUP_FRESH_TTL_MIN if ttl_min is None else int(ttl_min)
+    age0 = _corpus_age_min(sub)
+    out = {"sub": sub, "refreshed": False, "age_min_before": (round(age0, 1) if age0 is not None else None),
+           "fetched": 0, "new": 0, "err": ""}
+    if not force and age0 is not None and age0 < ttl:
+        out["skipped"] = "fresh_enough"
+        # TTL 内跳过时也要回"快照多旧" —— 界面表头靠它显示「快照 M 分钟前」, 缺了就是空白。
+        out["age_min_after"] = round(age0, 1)
+        return out
+    try:
+        prov = _fresh_provider()
+        posts = prov.fetch_subreddit_posts(sub, limit=WARMUP_FRESH_LIMIT, days=WARMUP_FRESH_DAYS) or []
+    except Exception as e:  # noqa: BLE001
+        out["err"] = "%s: %s" % (type(e).__name__, str(e)[:120])
+        return out
+    # 时间戳缺失的**一律不要** —— upsert 会把它们盖成"现在", 那是假新鲜 (宁可少, 不可假)
+    keep = [x for x in posts if int(x.get("created_utc") or 0) > 0]
+    out["fetched"] = len(posts)
+    out["dropped_no_ts"] = len(posts) - len(keep)
+    if keep:
+        try:
+            from vibedollar_v2.pipeline.post_store import upsert_posts
+            out["new"] = int(upsert_posts(keep) or 0)
+        except Exception as e:  # noqa: BLE001
+            out["err"] = "upsert: %s" % str(e)[:120]
+    out["refreshed"] = True
+    age1 = _corpus_age_min(sub)
+    out["age_min_after"] = (round(age1, 1) if age1 is not None else None)
+    return out
+
+
+def threads(api_key: str, sub: str, limit: int = 20, order: str = "new",
+            refresh: bool = True, force: bool = False) -> dict:
+    """养号帖列表 (界面/agent 同款): **先按 TTL 刷新**, 再排「有草稿的在前 + 新的在前」。
+
+    排序 (写死, 免得每个调用方自己发明):
+      · `order="new"` (默认): ① 有草稿的在前 (刚交的稿别沉下去) ② created_utc 降序;
+      · `order="hot"`: ① 有草稿的在前 ② 评论数降序 ③ created_utc 降序 (看"有人聊"的帖)。
+    超过 `WARMUP_FRESH_MAX_AGE_H` 的帖: 新鲜帖够多 (>= WARMUP_FRESH_MIN_KEEP) 时**不显示**。
+    """
+    from vibedollar_v2.pipeline.metrics import _conn
+    lim = min(max(1, int(limit or 20)), 60)
+    fresh = refresh_sub(sub, force=force) if refresh else {"sub": sub, "refreshed": False,
+                                                           "skipped": "off"}
+    rows, drafts, logged = [], {}, set()
+    c = _conn()
+    try:
+        rows = [dict(r) for r in c.execute(
+            "SELECT post_id, title, body, author, score, comments_count, created_utc, url, flair "
+            "FROM post_store WHERE lower(sub)=lower(?) ORDER BY created_utc DESC LIMIT ?",
+            (sub, lim * 3)).fetchall()]
+        ids = [str(x.get("post_id")) for x in rows]
+        # 2026-09-23 (实测踩到): 刷新一次加了 100 条新帖之后, **已交稿的帖 (6 天前) 直接落在
+        #   "最近 3×limit 行"之外** → 用户刚拿到的草稿从列表里消失。草稿帖必须**无条件进候选**。
+        try:
+            dids = [str(dict(r)["post_id"]) for r in c.execute(
+                "SELECT post_id FROM warmup_draft WHERE api_key=? AND lower(sub)=lower(?)",
+                (api_key, sub)).fetchall()]
+        except Exception:  # noqa: BLE001
+            dids = []
+        missing = [x for x in dids if x and x not in ids]
+        if missing:
+            ph = ",".join("?" * len(missing))
+            for r in c.execute(
+                    "SELECT post_id, title, body, author, score, comments_count, created_utc, url, flair "
+                    "FROM post_store WHERE post_id IN (" + ph + ")", tuple(missing)).fetchall():
+                rows.append(dict(r))
+            ids = [str(x.get("post_id")) for x in rows]
+        drafts = drafts_map(api_key, sub, ids) if ids else {}
+        if ids:
+            try:
+                ph = ",".join("?" * len(ids))
+                logged = {str(dict(x)["post_id"]) for x in c.execute(
+                    "SELECT DISTINCT post_id FROM warmup_log WHERE api_key=? AND lower(sub)=lower(?) "
+                    "AND post_id IN (" + ph + ")", tuple([api_key, sub] + ids)).fetchall()}
+            except Exception:  # noqa: BLE001
+                logged = set()
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    now = int(time.time())
+    for x in rows:
+        pid = str(x.get("post_id"))
+        x["post_id"] = pid
+        x["body"] = str(x.get("body") or "")[:1200]
+        x["draft"] = drafts.get(pid) or None
+        x["logged"] = pid in logged
+        x["age_h"] = round((now - int(x.get("created_utc") or 0)) / 3600.0, 1)
+    # 只筛"没草稿"的行 —— 有草稿的帖哪怕旧也要显示 (用户手上那版就挂在这条帖上)
+    fresh_rows = [x for x in rows if x["draft"] or x["age_h"] <= WARMUP_FRESH_MAX_AGE_H]
+    dropped_old = 0
+    if len(fresh_rows) >= min(WARMUP_FRESH_MIN_KEEP, len(rows)):
+        dropped_old = len(rows) - len(fresh_rows)
+        rows = fresh_rows
+    if str(order or "new").lower() == "hot":
+        rows.sort(key=lambda x: (not x["draft"], -int(x.get("comments_count") or 0),
+                                 -int(x.get("created_utc") or 0)))
+    else:
+        rows.sort(key=lambda x: (not x["draft"], -int(x.get("created_utc") or 0)))
+    rows = rows[:lim]
+    n_draft = sum(1 for x in rows if x.get("draft"))
+    return {"sub": sub, "order": str(order or "new"), "returned": len(rows),
+            "with_draft": n_draft, "drafts_missing": max(0, len(rows) - n_draft),
+            "posts": rows,
+            "freshness": {"refreshed": bool(fresh.get("refreshed")),
+                          "skipped": fresh.get("skipped") or "",
+                          "age_min_before": fresh.get("age_min_before"),
+                          "age_min_after": fresh.get("age_min_after"),
+                          "fetched": fresh.get("fetched", 0), "new": fresh.get("new", 0),
+                          "dropped_no_ts": fresh.get("dropped_no_ts", 0),
+                          "dropped_old": dropped_old,
+                          "ttl_min": WARMUP_FRESH_TTL_MIN,
+                          "max_age_h": WARMUP_FRESH_MAX_AGE_H,
+                          "err": fresh.get("err") or "",
+                          "note": ("打开这个社区时按 TTL 增量拉最新帖 (老快照没人看, 评论攒不到 karma); "
+                                   "有草稿的排最前。")}}
+

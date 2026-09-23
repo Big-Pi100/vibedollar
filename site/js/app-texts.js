@@ -238,6 +238,10 @@ window.VibeLangTexts = {
     en: "Only subs with measured low comment-removal rates and open commenting are listed." },
   'wu.risk': { zh: "评论移除 {c}", en: "comment removal {c}" },
   'wu.hoursAgo': { zh: "{n} 小时前", en: "{n}h ago" },
+  // 2026-09-23 (owner 贴回养号界面: 全是「146 小时前」的老帖): 界面必须说清"这份列表有多新"
+  'wu.freshNew': { zh: "刚拉到 {n} 条新帖", en: "{n} fresh threads pulled" },
+  'wu.freshAge': { zh: "快照 {m} 分钟前", en: "snapshot {m} min ago" },
+  'wu.freshErr': { zh: "这次没刷新成功（照旧显示上次的列表）", en: "Refresh failed (showing the previous list)" },
   'wu.taskBook': { zh: "复制任务书", en: "Copy task book" },
   'wu.bookCopied': { zh: "任务书已复制 —— 交给你的 AI 客户端写 1-3 句（禁止链接/产品名）",
     en: "Task book copied — ask your AI client for 1-3 sentences (no links/products)" },

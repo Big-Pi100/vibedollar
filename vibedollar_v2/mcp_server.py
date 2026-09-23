@@ -6118,15 +6118,20 @@ def vibe_warmup_threads(
     sub: str,
     limit: int = 20,
     order: str = "new",
+    refresh: bool = True,
+    force: bool = False,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """**养号帖列表 (界面同款)**: 本地语料里的帖 + 它**已存的养号草稿** + 是否已记过账。
+    """**养号帖列表 (界面同款)**: **最新帖** + 它**已存的养号草稿** + 是否已记过账。
 
-    一次调用给 app 渲染整屏 (不用逐卡扇出)。与触达界面同构:
-      卡片有草稿 → 「复制草稿」; 没草稿 → agent 用 `vibe_warmup_prompt(draft=...)` 交稿后出现。
+    2026-09-23 (owner 把养号界面贴回来: 一屏全是「146 小时前 / ▲1 / 💬0」): 这些养号社区不在
+    任何订阅里, 主程序从不刷新它们的语料 —— 界面一直在放**几周前的调研快照**, 那种帖子没人看,
+    评论上去也攒不到 karma。现在本工具**先按 TTL (默认 10 分钟) 增量拉一次真·最新帖**, 再排
+    「**有草稿的在前** → 新的在前」(`order="hot"` = 评论多的在前)。`force=true` 跳过 TTL
+    (界面点「刷新」时用)。`refresh=false` 只读库里现有行。
 
-    每行给 `title` **与 `body` 摘要** (2026-09-23 隔离跑发现的缺口: 原来只有标题, agent 只能
-    凭标题写稿) + `draft` + `logged`; `next.why` 说清"**不用全写**"。
+    每行给 `title` **与 `body` 摘要** + `draft` + `logged` + `age_h`; `freshness` 段说明
+    这次有没有真去拉、拉了多久前的快照。`next.why` 说清"**不用全写**"。
     """
     key = _require_auth_read(headers)
     _ensure_schema()
@@ -6134,59 +6139,21 @@ def vibe_warmup_threads(
     s = norm_sub(sub)
     if not s:
         return _err("sub 不能为空", "pass the subreddit name without r/")
-    lim = min(max(1, int(limit or 20)), 60)
-    desc = "DESC" if str(order or "new").lower() != "old" else "ASC"
-    posts, drafts, logged = [], {}, set()
-    conn = _init_db()
-    try:
-        # 2026-09-23 (隔离跑发现): 原来只给 title/url, **不给正文** —— agent 只能凭标题写稿
-        #   (而任务书里明明有「正文」一项, app 也一直在传 t.body)。现在把 body 摘要一起给,
-        #   写稿才有依据; 界面传 body 到 vibe_warmup_prompt 也终于有值了。
-        rows = conn.execute(
-            "SELECT post_id, title, body, author, score, comments_count, created_utc, url, flair "
-            "FROM post_store WHERE sub=? ORDER BY created_utc " + desc + " LIMIT ?",
-            (s, lim)).fetchall()
-        for r in rows:
-            d = dict(r)
-            posts.append({"post_id": str(d.get("post_id")), "title": d.get("title") or "",
-                          "body": str(d.get("body") or "")[:1200],
-                          "author": d.get("author") or "", "score": int(d.get("score") or 0),
-                          "comments_count": int(d.get("comments_count") or 0),
-                          "created_utc": int(d.get("created_utc") or 0),
-                          "url": d.get("url") or "", "flair": d.get("flair") or ""})
-        ids = [x["post_id"] for x in posts]
-        drafts = _wu.drafts_map(key, s, ids)
-        try:
-            if ids:
-                ph = ",".join("?" * len(ids))
-                logged = {str(dict(x)["post_id"]) for x in conn.execute(
-                    "SELECT DISTINCT post_id FROM warmup_log WHERE api_key=? AND sub=? "
-                    "AND post_id IN (" + ph + ")", tuple([key, s] + ids)).fetchall()}
-        except Exception:  # noqa: BLE001
-            logged = set()
-    finally:
-        try:
-            conn.close()
-        except Exception:  # noqa: BLE001
-            pass
-    for x in posts:
-        x["draft"] = drafts.get(x["post_id"]) or None
-        x["logged"] = x["post_id"] in logged
-    n_draft = sum(1 for x in posts if x.get("draft"))
-    return {"ok": True, "data": {"sub": s, "order": str(order or "new"), "returned": len(posts),
-            "with_draft": n_draft, "drafts_missing": max(0, len(posts) - n_draft),
-            "posts": posts,
-            "next": ({"do": "vibe_warmup_prompt",
-                     "why": ("%d 条还没草稿 —— **不用全写**: 挑你真有话说的, 今天按纪律发 3-5 条即可 "
-                             "(分散到 2-3 个社区); 写好的用 draft= 回传" % max(0, len(posts) - n_draft)),
-                     "args": {"sub": s, "post_id": "<post_id>", "title": "<title>", "body": "<body>",
-                              "draft": "<你写的 1-3 句>"}} if n_draft < len(posts) else
-                    {"do": "vibe_warmup_log",
-                     "why": "草稿齐了: 在 app 上复制发出, 然后用它记账",
-                     "args": {"sub": s, "post_id": "<post_id>", "draft": "<发出的评论>"}}),
-            "note": ("养号评论 = 像这个社区的普通用户说话 (禁止链接/产品名/推销); "
-                     "草稿由你的 agent 写并回传, 用户在 app 上直接复制。"
-                     "**存稿 ≠ 今天发完**: 每天 3-5 条、分散社区, 同社区连发要隔开 30 分钟。")}}
+    d = _wu.threads(key, s, limit=limit, order=order, refresh=bool(refresh), force=bool(force))
+    n_draft = int(d.get("with_draft") or 0)
+    n_posts = int(d.get("returned") or 0)
+    d["next"] = ({"do": "vibe_warmup_prompt",
+                  "why": ("%d 条还没草稿 —— **不用全写**: 挑你真有话说的, 今天按纪律发 3-5 条即可 "
+                          "(分散到 2-3 个社区); 写好的用 draft= 回传" % max(0, n_posts - n_draft)),
+                  "args": {"sub": s, "post_id": "<post_id>", "title": "<title>", "body": "<body>",
+                           "draft": "<你写的 1-3 句>"}} if n_draft < n_posts else
+                 {"do": "vibe_warmup_log",
+                  "why": "草稿齐了: 在 app 上复制发出, 然后用它记账",
+                  "args": {"sub": s, "post_id": "<post_id>", "draft": "<发出的评论>"}})
+    d["note"] = ("养号评论 = 像这个社区的普通用户说话 (禁止链接/产品名/推销); "
+                 "草稿由你的 agent 写并回传, 用户在 app 上直接复制。"
+                 "**存稿 ≠ 今天发完**: 每天 3-5 条、分散社区, 同社区连发要隔开 30 分钟。")
+    return {"ok": True, "data": d}
 
 
 @mcp.tool()

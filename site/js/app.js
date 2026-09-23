@@ -3683,9 +3683,16 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     }
     var pl = WU_STATE.plan || {};
     var pz = pl.progress || {};
+    // 2026-09-23 (owner 贴回: 一屏全是「146 小时前」的老帖): 表头必须说清这份列表有多新 ——
+    //   服务端回执带 freshness{new, age_min_after, err}, 三种状态都给一句人话。
+    var fz = WU_STATE.fresh || {};
+    var fzTxt = fz.err ? T('wu.freshErr')
+      : (fz.new ? T('wu.freshNew', { n: fz.new })
+        : (fz.age_min_after == null ? '' : T('wu.freshAge', { m: Math.round(fz.age_min_after) })));
     var hd = paneHd(T('wu.title'), T('wu.sub'),
       '<span class="sync">' + esc(T('wu.today', { n: pz.today || 0 })) + '</span>' +
       '<span class="sync">' + esc(String(pl.tier_name || pl.tier || '')) + '</span>' +
+      (fzTxt ? '<span class="sync" id="wu-fresh">' + esc(fzTxt) + '</span>' : '') +
       '<button class="act quiet" id="wu-refresh">' + esc(T('wu.refresh')) + '</button>');
     var opts = WU_STATE.subs.map(function (s) {
       return '<option value="' + esc(s.sub) + '"' + (s.sub === WU_STATE.sub ? ' selected' : '') + '>' +
@@ -3725,13 +3732,16 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     bindWarmup(pane);
   }
 
-  function loadWarmupThreads(sub) {
+  // 2026-09-23 (owner: 一屏全是 146 小时前的老帖): 服务端现在**先拉最新帖**再返回;
+  //   force=true (点「刷新」) 跳过 TTL, 一定要去拉一次。
+  function loadWarmupThreads(sub, force) {
     var pane = $('warmup-pane');
     WU_STATE.threads = [];
     if (pane) pane.innerHTML = paneHd(T('wu.title'), T('wu.sub'), '') + paneEmpty('◌', T('wu.scanning'), '');
-    call('vibe_warmup_threads', { sub: sub, limit: 20, order: 'new' }).then(function (r) {
+    call('vibe_warmup_threads', { sub: sub, limit: 20, order: 'new', force: !!force }).then(function (r) {
       var d = (r && r.data) || {};
       WU_STATE.threads = (d.posts || d.items || []).slice(0, 20);
+      WU_STATE.fresh = d.freshness || null;
       WU_STATE.at = Date.now();
       renderWarmupPane(false);
     }).catch(function () {
@@ -3747,7 +3757,11 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       WU_STATE.sub = sel.value; WU_STATE.threads = []; loadWarmupThreads(sel.value);
     });
     var rf = $('wu-refresh');
-    if (rf) rf.addEventListener('click', function () { renderWarmupPane(true); });
+    if (rf) rf.addEventListener('click', function () {
+      // 刷新 = 重新拉清单 + **强制重拉最新帖** (否则 TTL 内只回旧快照)
+      WU_STATE.plan = null; WU_STATE.threads = []; renderWarmupPane(true);
+      if (WU_STATE.sub) loadWarmupThreads(WU_STATE.sub, true);
+    });
     pane.querySelectorAll('[data-wu-book]').forEach(function (b) {
       b.addEventListener('click', function () { warmupTaskBook(b.getAttribute('data-wu-book')); });
     });

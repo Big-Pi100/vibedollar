@@ -962,8 +962,10 @@ def t_high_engagement_refs():
     ck("warmup_draft" in ss2, "1ad.w warmup_draft 表 (草稿服务端存一份)")
     ck("def save_draft(" in w and "def drafts_map(" in w, "1ad.x warmup.save_draft / drafts_map")
     ck("draft: str = \"\"" in ms and "draft_written" in ms, "1ad.y vibe_warmup_prompt 支持 draft= 交稿")
-    ck("def vibe_warmup_threads(" in ms and 'x["draft"] = drafts.get(x["post_id"])' in ms,
-       "1ad.z vibe_warmup_threads 一次给界面渲染 (含草稿)")
+    # 2026-09-23: 取数逻辑搬进 warmup.threads (刷新+排序+草稿一次算完), 工具只做委托 —— 断言跟着搬。
+    ck("def vibe_warmup_threads(" in ms and "_wu.threads(" in ms
+       and 'x["draft"] = drafts.get(pid) or None' in w,
+       "1ad.z vibe_warmup_threads 一次给界面渲染 (委托 warmup.threads, 含草稿)")
     ck("_require_auth_read(headers)" in ms[ms.index("def vibe_warmup_prompt("):ms.index("def vibe_warmup_prompt(") + 1200],
        "1ad.aa 养号任务书工具补上鉴权 (原来漏了)")
     # 2026-09-23 (owner: "养号应该也是让 agent 去完成, 直接复制草稿, 而不是复制任务书"):
@@ -982,7 +984,7 @@ def t_warmup_isolation_fixes():
     print("== 1ae. 养号隔离跑的缺口修复 ==")
     ms = src("vibedollar_v2/mcp_server.py")
     w = src("vibedollar_v2/pipeline/warmup.py")
-    ck("SELECT post_id, title, body," in ms and '"body": str(d.get("body") or "")[:1200]' in ms,
+    ck("SELECT post_id, title, body," in w and 'x["body"] = str(x.get("body") or "")[:1200]' in w,
        "1ae.a 养号帖列表带正文摘要 (原来只给标题; app 一直在传 t.body, 一直是空串)")
     ck("def check_draft(" in w and "_LINK_RE" in w and "_PROMO_RE" in w and "_CLICHE_RE" in w,
        "1ae.b 养号稿有确定性复核 check_draft (零 LLM, 与触达 draft_check 同形)")
@@ -1000,6 +1002,44 @@ def t_warmup_isolation_fixes():
     en = src("publish/vibedollar-skill/SKILL.md")
     for _k in ("draft_check", "body", "pick", "tier_note", "vibe_account_ramp"):
         ck(_k in zh and _k in en, "1ae.h skill 两份文档都写了 " + _k)
+
+
+def t_warmup_fresh_threads():
+    """1af. 养号帖必须**新鲜** (2026-09-23 owner 贴回界面: 一屏全是「147 小时前 / ▲1 / 💬0」)。
+
+    根因: 养号社区不在任何订阅里 → 主程序从不刷新它们的语料, 界面一直放 09-13 那次调研快照。
+    实测坑: providers.get_providers() 走**绝对包名** pipeline.providers.*, 业务机上那份较旧的副本
+    **没有 created_utc**, 而 upsert 对缺失时间戳的兜底是"现在" → 3 天前的帖被盖成"刚刚"(假新鲜)。
+    """
+    print("== 1af. 养号帖要新鲜 (TTL 刷新 + 有草稿在前) ==")
+    w = src("vibedollar_v2/pipeline/warmup.py")
+    ms = src("vibedollar_v2/mcp_server.py")
+    ck("def refresh_sub(" in w and "WARMUP_FRESH_TTL_MIN" in w and "def threads(" in w,
+       "1af.a warmup.refresh_sub + threads (打开社区时按 TTL 刷新)")
+    ck("from vibedollar_v2.pipeline.providers.arctic_shift_provider import ArcticShiftProvider" in w,
+       "1af.b 显式用 v2 树 provider (绝对包名那份没有 created_utc → upsert 会盖成假新鲜)")
+    ck('if int(x.get("created_utc") or 0) > 0' in w and "dropped_no_ts" in w,
+       "1af.c 没有时间戳的帖一律丢弃 (宁可少, 不可假)")
+    ck('not x["draft"]' in w and "WARMUP_FRESH_MAX_AGE_H" in w,
+       "1af.d 排序 = 有草稿的在前 + 新鲜度门槛 (老帖在新鲜帖够多时不显示)")
+    # 实测踩到: 刷新进 100 条新帖后, 6 天前的**草稿帖**落在"最近 3×limit 行"之外 → 草稿凭空消失。
+    ck("SELECT post_id FROM warmup_draft WHERE api_key=? AND lower(sub)=lower(?)" in w
+       and 'x["draft"] or x["age_h"] <= WARMUP_FRESH_MAX_AGE_H' in w,
+       "1af.i 草稿帖无条件进候选、且不被新鲜度筛掉 (用户手上那版挂在这条帖上)")
+    ck('out["age_min_after"] = round(age0, 1)' in w,
+       "1af.j TTL 跳过时也回快照年龄 (否则界面表头空白)")
+    ck("refresh: bool = True" in ms and "force: bool = False" in ms and "_wu.threads(" in ms,
+       "1af.e 工具带 refresh/force 并委托给 warmup.threads")
+    js = src("site/js/app.js")
+    ck("function loadWarmupThreads(sub, force)" in js and "force: !!force" in js,
+       "1af.f 界面把 force 传下去 (点「刷新」= 强制重拉最新帖)")
+    tx = src("site/js/app-texts.js")
+    ck("wu.freshNew" in js and "'wu.freshNew'" in tx and "'wu.freshAge'" in tx and "'wu.freshErr'" in tx,
+       "1af.g 表头显示这份列表有多新 (刚拉到 N 条 / 快照 M 分钟前 / 刷新失败)")
+    zh = src("publish/vibedollar-skill/SKILL.zh-CN.md")
+    en = src("publish/vibedollar-skill/SKILL.md")
+    ck("最新帖" in zh and "re-pulled to the latest threads" in en,
+       "1af.h skill 两份说明列表会先刷新到最新帖")
 
 
 def main():
@@ -1037,6 +1077,7 @@ def main():
     t_warmup_actions()
     t_high_engagement_refs()
     t_warmup_isolation_fixes()
+    t_warmup_fresh_threads()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
