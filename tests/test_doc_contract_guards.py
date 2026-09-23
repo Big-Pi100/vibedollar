@@ -906,15 +906,19 @@ def t_high_engagement_refs():
     a = src("vibedollar_v2/pipeline/outreach_advice.py")
     ck("def top_replies(" in a and "TOP_REPLY_MIN_SCORE" in a, "1ad.a 有 top_replies (按赞数取事实)")
     ck("FROM comment_store" in a and "ORDER BY score DESC" in a, "1ad.b 读本地语料 + 按赞数排序")
-    ck("to_tsquery" in a and "ps.tsv @@" in a, "1ad.c 同类帖用 FTS 标题匹配 (不引入相似度模型)")
+    # 2026-09-23 (owner: "所有相关贴我们都已经筛选出来了"): 参考池 = **已交付线索池**,
+    #   不再按标题猜相似 (那套 FTS 已删除 —— 复杂且会跑偏)。
+    ck("JOIN delivered_log d ON d.post_id = cs.post_id" in a and '"source": "lead_pool"' in a,
+       "1ad.c 参考取自**已交付线索池** (交付集本身就是相关帖, 不再 FTS 猜相似)")
     ck("def _refs_brief(" in a and "不要抄" in a, "1ad.d 任务书里有参考段且禁止照抄")
-    ck("refs=_refs_cache" in a and '"top_replies": top_replies(lead)' in a,
-       "1ad.e 同一次 advise 算一次, 既进任务书也进回执")
+    ck("refs = top_replies(lead, api_key=api_key)" in a and '"top_replies": refs,' in a
+       and "refs=refs" in a,
+       "1ad.e 同一次 advise 算一次, 既进任务书也进回执 (曾经误插进 draft_prompt → NameError)")
     ck("lead finder + cold DM" in a, "1ad.f 任务书写明两种高互动形态 (含\"一句能力陈述\")")
     w = src("vibedollar_v2/pipeline/warmup.py")
     ck("top_replies" in w and "高互动回复参考" in w, "1ad.g 养号任务书也带参考")
-    ck("int(limit - len(out))" in a and "cs.score DESC" in a,
-       "1ad.h 同类帖口径 = 同 sub + 标题词 OR + 按评论赞数 (三次实测后的定论, 见 §3.24)")
+    ck("ORDER BY cs.score DESC" in a and "def _substantive(" in a,
+       "1ad.h 池内按赞数取 + **够长够多词**过滤 (滤掉 \"nice try nerd\" 这种高赞吐槽)")
     ck("TOP_REPLY_PER_THREAD" in a, "1ad.i 同帖那条线用**相对**排名 (每帖自己的 top N)")
     js2 = src("site/js/app.js")
     ck("function outRefsHtml(" in js2 and "out.top_replies" in js2 or "adv.top_replies" in js2,

@@ -6038,7 +6038,8 @@ def vibe_warmup_prompt(
     # 2026-09-23 (owner): 参考回复也回传 (面板里直接给用户看 —— 学真人怎么说话)
     try:
         from vibedollar_v2.pipeline import outreach_advice as _oa2
-        _refs = _oa2.top_replies({"post_id": post_id, "subreddit": s, "title": title})
+        _refs = _oa2.top_replies({"post_id": post_id, "subreddit": s, "title": title},
+                                api_key=key)
     except Exception:  # noqa: BLE001
         _refs = []
     return {"ok": True, "data": {

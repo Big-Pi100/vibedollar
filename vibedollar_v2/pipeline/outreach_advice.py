@@ -356,7 +356,7 @@ def _add_publish_brief(out: list, publish: dict | None, sub: str) -> None:
 # 2026-09-23 实测修正: 小社区的评论入库时**赞数常常还是 0**(采集早于投票累积),
 #   所以绝对门槛只能压到 1 (0 分的"最高赞"没有意义); 真正决定"高互动"的是**同一批候选里的
 #   相对排名** (每帖取自己的 top N, 再按整体赞数排) + 同类帖**跨 sub** 找高分回复。
-TOP_REPLY_MIN_SCORE = 2       # 同类帖跨帖比较的下限 (同帖那条线用相对排名, 不受它限制)
+TOP_REPLY_MIN_SCORE = 2       # 相关帖池跨帖比较的下限 (同帖那条线用相对排名, 不受它限制)
 
 # 2026-09-23 (owner): "能带转化的形态" —— 回复下面**有人追问** (can you share / DM me / link?) 的,
 #   才是既高互动又可能带转化的。词面匹配 (确定性, 零模型), 命中数当排序主键。
@@ -366,19 +366,33 @@ ASK_PATTERNS = ("%share%", "%dm me%", "%send me%", "%send you%", "%link%", "%int
 TOP_REPLY_PER_THREAD = 2      # 每帖最多贡献它自己的前 2 条
 TOP_REPLY_SIMILAR_POSTS = 60  # 同类帖候选 (跨 sub, 按讨论热度; 再从中按赞数取参考)
 TOP_REPLY_LIMIT = 5
+# 2026-09-23: 高赞 ≠ 可参考 —— "nice try nerd" 也能拿 10 赞。加两个**确定性**质量下限:
+#   够长 + 够多词 (经验/解释型回复; 一句话吐槽会被滤掉), 但不过滤内容语义 (那归消费方)。
+TOP_REPLY_MIN_CHARS = 40
+TOP_REPLY_MIN_WORDS = 8
+
+
+def _substantive(body: str) -> bool:
+    """够长够多词 = 值得当参考 (确定性判据, 不做语义判断)。"""
+    t = str(body or "").strip()
+    return len(t) >= TOP_REPLY_MIN_CHARS and len(t.split()) >= TOP_REPLY_MIN_WORDS
 TOP_REPLY_BODY_CAP = 400
 
 
 def top_replies(lead: dict, limit: int = TOP_REPLY_LIMIT,
-                min_score: int = TOP_REPLY_MIN_SCORE) -> list[dict]:
+                min_score: int = TOP_REPLY_MIN_SCORE,
+                api_key: str = "", sub_id: int | None = None) -> list[dict]:
     """同类/同帖的**高互动回复** (本地 comment_store, 零外部请求)。
 
     owner 2026-09-23: "触达评论应该去找同类型帖子的高互动率回复进行综合参考, 不然一来用词有可能
     显得 AI, 二来说的话可能互动率低 —— 目的是学真人说话、看看怎样的回复才有高互动率"。
 
     取两条线 (都只给**事实**: 赞数 + 原文, 不判断好坏):
-      ① 同帖最高赞回复 —— 这条帖的读者实际为什么点赞;
-      ② 同 sub 相似标题的帖子里最高赞回复 —— "同类帖的高互动回复" (FTS 匹配标题, 不引入语义模型)。
+      ① **同帖**最高赞回复 —— 这条帖的读者实际为什么点赞;
+      ② **相关帖池** —— 该订阅**已交付的全部线索帖**里的高赞回复 (owner 2026-09-23: "所有相关贴
+         我们都已经筛选出来了…只要在这些相关线索里找高回复评论就可以适用所有 695 条相关线索")。
+         为什么这条更好: 交付集本身就**已经是相关的** —— 不需要再按标题去猜"哪个帖相似"
+         (那套 FTS 匹配既复杂又会跑偏, 已删除)。
     消费方 (agent/人) 决定怎么用; 任务书里明确写"学语气与结构, **不要抄内容**"。
     """
     pid = str(lead.get("post_id") or "").strip()
@@ -459,34 +473,36 @@ def top_replies(lead: dict, limit: int = TOP_REPLY_LIMIT,
 
         if pid:
             out += _thread_tops([pid], "same_thread")[:int(limit)]
-        if sub and title and len(out) < limit:
-            # 同类帖匹配 (确定性, 不引入相似度模型): 取标题里**较长**的词 (长度≈稀有度),
-            #   去掉高频虚词, 用 **AND** 语义 (2026-09-23 实测: OR 语义会把动漫帖/无关大帖拉进来,
-            #   参考反而教坏语气); 先在本 sub 找, 找不到再跨 sub。
-            # 2026-09-23 (三次实测后的定论): 同类帖参考用"**同 sub + 标题词 OR 命中 + 按评论赞数排序**"
-            #   —— 这是唯一在本库实测**既能出结果、topic 又不跑偏**的组合:
-            #     · 跨 sub 的 OR 命中会把动漫帖/无关大帖拉进来 (参考反而教坏语气);
-            #     · AND 语义 + 长词太严 → 一条都命中不了 (实测 0);
-            #     · 同 sub + OR + `ORDER BY cs.score DESC` 直接取评论, 拿到的就是"这个社区里同类帖
-            #       的高赞回复" (lead 4301 实测 4-5 条, 内容对题).
-            #   相对排名的部分交给 `_thread_tops` 之外的同帖那条线; 这里按**绝对赞数**取 (有下限),
-            #   因为跨帖比较时"赞数"就是唯一的可比口径。
-            import re as _re
-            words = [w for w in _re.findall(r"[A-Za-z]{4,}", title.lower())[:6]]
-            if words:
-                rows = c.execute(
-                    "SELECT cs.comment_id, cs.score, cs.body, cs.post_id "
-                    "FROM comment_store cs JOIN post_store ps ON ps.post_id = cs.post_id "
-                    "WHERE cs.sub=? AND COALESCE(cs.score,0) >= ? "
-                    "  AND ps.tsv @@ to_tsquery('simple', ?) AND cs.post_id <> ? "
-                    "ORDER BY cs.score DESC LIMIT ?",
-                    (sub, max(2, int(min_score)), " | ".join(words), pid or "",
-                     int(limit - len(out)))).fetchall()
-                for r in rows:
-                    d = dict(r)
-                    out.append({"source": "similar_thread", "comment_id": d.get("comment_id"),
-                                "score": int(d.get("score") or 0), "post_id": d.get("post_id"),
-                                "body": str(d.get("body") or "")[:TOP_REPLY_BODY_CAP]})
+        # ② 相关帖池 (owner 2026-09-23): 该订阅**已交付的全部线索帖**里的高赞回复。
+        #   交付集本身就**已经是"相关帖"** —— 不需要再按标题猜相似 (那套 FTS 已删除)。
+        if len(out) < limit and api_key:
+            try:
+                sid = sub_id
+                if sid is None and lead.get("delivered_id"):
+                    rr = c.execute("SELECT COALESCE(sub_id,0) AS s FROM delivered_log WHERE id=?",
+                                   (int(lead.get("delivered_id")),)).fetchone()
+                    sid = int(dict(rr).get("s") or 0) if rr else 0
+                if sid:
+                    rows = c.execute(
+                        "SELECT cs.comment_id, cs.score, cs.body, cs.post_id "
+                        "FROM comment_store cs JOIN delivered_log d ON d.post_id = cs.post_id "
+                        "WHERE d.api_key=? AND d.sub_id=? AND COALESCE(cs.score,0) >= ? "
+                        "  AND cs.post_id <> ? "
+                        "ORDER BY cs.score DESC LIMIT ?",
+                        (api_key, int(sid), max(2, int(min_score)), pid or "",
+                         max(20, int(limit) * 6))).fetchall()
+                    for r in rows:
+                        d = dict(r)
+                        _b = str(d.get("body") or "")
+                        if not _substantive(_b):
+                            continue
+                        out.append({"source": "lead_pool", "comment_id": d.get("comment_id"),
+                                    "score": int(d.get("score") or 0), "post_id": d.get("post_id"),
+                                    "body": _b[:TOP_REPLY_BODY_CAP]})
+                        if len(out) >= int(limit):
+                            break
+            except Exception as e:  # noqa: BLE001
+                print(f"[outreach] 相关帖池查询失败: {e!r}", flush=True)
 
         # 追问维度 (owner: "能带转化的形态"): 给每条候选补 ask_n / ask_samples,
         #   并把"有人追问"的排前面 (同分时) —— 消费方一眼看出哪种回复能带转化。
@@ -525,7 +541,7 @@ def _refs_brief(out: list[str], refs: list[dict]) -> None:
         out.append("注意: 下面**%d 条**回复底下有人追问 (\"can you share / DM me / link?\") —— "
                    "这种\"给信息、不推销\"的形态最容易带来转化, 优先学它们。" % len(_asked))
     for r in refs:
-        where = "同帖" if r.get("source") == "same_thread" else "同类帖"
+        where = "同帖" if r.get("source") == "same_thread" else "相关帖池"
         _ask = ("（%d 人追问%s）" % (r.get("ask_n"),
                                     (": " + str((r.get("ask_samples") or [""])[0])[:80])
                                     if r.get("ask_samples") else "")) if int(r.get("ask_n") or 0) > 0 else ""
@@ -571,8 +587,6 @@ def draft_prompt(lead: dict, l1: dict | None, verdict: str,
     if rules:
         out.append("")
         _add_rules_brief(out, rules, l1)
-    # 高互动参考算一次, 同时喂任务书与回执 (避免同一次 advise 查两遍)
-    _refs_cache = top_replies(lead)
     # G3 (2026-09-19): 「该不该发 / 发在哪」—— 原先任务书只教"怎么写", 不回答
     #   "该不该在这个社区发". 结论来自 publish_verdict (账号 x 门槛 x 平台级先验)。
     out.append("")
@@ -1426,6 +1440,9 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
     if saved:
         lead["outreach_draft"] = own
     v = build_verdict(l1, l2, l3, l4, rules)
+    # 2026-09-23 (owner): 高互动参考 —— **一次算完**, 同时喂任务书与回执。
+    #   数据源 = ① 本帖自己的高赞回复 ② 该订阅**已交付线索池**里的高赞回复 (适用全部线索)。
+    refs = top_replies(lead, api_key=api_key)
     return {
         "ok": True,
         # P4: 两个 id 同时回传, 语义显式 —— 本工具**按 delivered_id 定位**
@@ -1467,9 +1484,9 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
         # 2026-09-14 owner 定调: **草稿由 agent 写** —— 服务端零 LLM, 只给任务书:
         # 线索上下文 + 8 条硬约束 + 12 句通过自检的范例 (few-shot) + 「该不该发」段。
         # 2026-09-23 (owner): 同类/同帖的**高互动回复**作为参考 (学语气与结构, 不抄内容)
-        "top_replies": top_replies(lead),
+        "top_replies": refs,
         "draft_prompt": draft_prompt(lead, l1, v["verdict"], v["reasons"], rules,
-                                     publish=publish, refs=_refs_cache),
+                                     publish=publish, refs=refs),
         # 传了 draft → 按同一套规则复核 + 落库; 这里回执给调用方
         "draft_check": own_check,
         # G8a (2026-09-19): 原字段名叫 draft_saved, 但语义是"**本次调用写入了吗**";
