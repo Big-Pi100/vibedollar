@@ -198,6 +198,7 @@
 | 2026-09-22 | **探针/契约测试写进了客户订阅的池子 —— 把尺子污染了 73%**。sub 400 已判 156 行里 **114 行是自己探针** (`G1-G8 contract probe cleanup` 之类 reason), 账面交付率 5.8% 而真实行是 4/39 = 10% —— 排序/调参/判断"是不是市场难"全建立在这把被污染的尺子上。约定: **探针跑在专用 sandbox 订阅上; 读指标前先按 reason 过滤探针行** | docs/sub400-isolated-rebuild-20260922.md |
 | 2026-09-23 | **GSC「网页未被编入索引」逐条对账 → 两处真问题 + 一批孤儿页** —— 被 noindex 排除的 4 页 (app/account/upgrade-success/404) 是故意的, 但 `account.html` **被写进了 sitemap**(自相矛盾); sitemap 还漏了 blog 目录页 `/blog/`(生成器只扫子目录); 「备用网页 2」= `/index.html` 与 **www 整站副本**。另发现**线上 483 个 `/cases/<slug>/` 案例页仍 200 且 canonical 自指自己**(案例库 2026-09-11 已停用) → 孤儿可索引页。处置: sitemap 去 account + 补 /blog/; www `return 301` 根域; `/cases/` 归档后 `location ^~ /cases/ { return 410; }` + 删目录 | 已修 (`08113c7` + 本轮; 归档 /opt/vibedollar-ops/backups/cases-site-20260923_005057.tar.gz)。**第二轮**(owner 给了 GSC 里的具体 URL): 404 是 `mcp.vibedollar.net/`(API 主机本来就没网站, 来源是公开文档/llms.txt 提到域名) → 该主机加 `robots.txt`(Disallow: /); "已抓取-未编入索引" 是 `account.html?plan=topup`(pricing 页的升级/充值链接带 query) → 链接改 `#plan=`(片段不进服务器、不产生独立 URL), account.js 两种形式都认 | 已修 |
 | 2026-09-22/23 | **站点间歇 522（CF 边缘 → 源站 80 的入站被丢），最后用隧道绕开** —— owner 报 `vibedollar.net` 522。实测: 直连源站 IP:80 **4/4 成功**、经 CF 只有 **30~70%**，**失败请求在源站 access.log 零痕迹**；机器侧全排除（`INPUT ACCEPT`、云镜链 496 条全是 /32 扫描器 REJECT 无 CF 网段、`ListenOverflows=0`/`ListenDrops=6`、nginx worker fd 10~15、:80 单 listener），轻量服务器云防火墙 80/443 对 0.0.0.0/0 全放通 → 剩下机房外的清洗/路由层。时间线吻合: 22:53:58–22:54:05 有扫描器扫漏洞路径，22:54:10 出现 522。**处置**: 站点迁到已有 `cloudflared` 隧道（出站连接），DNS 由 A 改隧道 CNAME；迁移后外部实测 **6/6 = 200**，源站日志客户端由 CF 边缘 IP 变为 `127.0.0.1`；同时给 nginx 加 `real_ip_header CF-Connecting-IP` 还原真实来访 IP，并把 SSH 加固到 `MaxAuthTries 3`/`LoginGraceTime 30`/fail2ban `bantime 24h`+`ignoreip` | 已修（`docs/access-handoff-20260915.md` §二 记录改法与回滚） |
+| 2026-09-23 | **被删回复只能靠贴链接确认 + 发现节奏回到真 6h（owner: "1.要 2.是的"）** —— 新增工具 `vibe_outreach_confirm_link`（从链接解析 comment_id → 查证存在性 + 帖归属 → 登记；`provenance=user_link`）+ 前端待确认卡片「贴链接确认」；同时把触达发现从 daily(24h) 段独立成 `MONITOR_INTERVAL=6h` 的块（`_load_last_monitor` 持久化断点，`run_log` 的 `monitor` 事件可核对）。实测 owner 那条链接：`confirmed, state=removed, author=[deleted]` → 355 `sent 0→1` | 已上线，见 §3.16；守卫 1v |
 | 2026-09-23 | **owner 的回复其实被 Reddit 删了 + 顺带挖出发现游标被"核对"推进的 bug** —— owner 给永久链接 `.../comments/1vnsqrc/comment/pbczy9b/`, 两个独立档案都显示该评论 `author=[deleted]` / `body=[removed]`(被删/移除) → 按用户名的发现腿永远匹配不到; 该帖正是我们的交付线索 (delivered_log id=4201, sub 355)。顺着查监控腿又发现 `_last_check` 取 `MAX(outreach_checked_at)`, 而声明/立即核对也写这一列 → 用户点一次核对就把整账号发现窗口推到当下, **更早发但未发现的评论被永久跳过** | 已修: 新增 `api_keys.outreach_discover_at` 游标 (只有 discover_user 推进), 见 §3.15; 守卫 1u |
 | 2026-09-23 | **「待确认 chip=1 但 tab 空」= 全量计数 vs 页内过滤** —— owner 实测 sub 355。chip 用服务端全量 `counts`, 阶段筛选只看**已加载的 100 行**; 那条已声明行 (`id=3336`, ts 09-07) 是 695 行里最老的一行 → **第 7 页**, 于是"有数没卡"。另一半是待确认**只能等 6 小时巡检**, 实测 `vibe_outreach_sent(3336)` → `found:false`(帖里没有该账号评论) → 它会永远停在待确认(这是"声明≠发出"的必然, 不是 bug), 但界面没有"现在核对一次"的出口 | 已修: 空态说清 + 「自动翻页查找」(找到即停) + 卡片「立即核对」 |
 | 2026-09-23 | **「已发出」有两个口径在打架，坏数据还被守卫锁死** —— owner 问「点了复制草稿，线索就会移入已发出吗」时顺出来的：`mark_sent` 没找到评论也写 `posted_at`（前端据此显示已发出），而 `stats.sent` 按 `comment_id` 判没发；写进去的空串又把 `IS NULL` 守卫堵死（4 行，`comment_id <> ''` 恒 0）。owner 定口径：**复制草稿 = 声明已发 → 进「待确认」，已发出只认评论证据**（§3.14）。同日我先用一条 `IS NULL` 的迁移条件全表命中 1,594 行，dry-run 报数不合理仍 apply，当场回滚 | 已修（声明/证据分列 + `vibe_outreach_declare` + 前端「待确认」阶段） |
@@ -420,6 +421,30 @@
 
 **同族**: §3.13（配置写入必须回读）、§3.14（声明≠证据）、§1.1 静默降级 —— 共性都是
 **"看起来做了"不等于"真的做了"，而且失败要可见**。
+
+### 3.16 被删回复只能靠"用户贴链接"确认；发现节奏回到真 6 小时 (2026-09-23)
+
+**背景（owner 给了一条自己回复的永久链接问"为什么找不到"）**: 那条评论在 Reddit 上**已被删**
+—— Arctic Shift 与 PullPush 两个独立档案里都是 `author=[deleted]` / `body=[removed]`，而该帖
+正是我们的交付线索（`delivered_log id=4201`, sub 355, r/SideProject）。**按用户名的发现腿对这种
+触达永远无能为力**：作者名在档案里已经不是他了。
+
+**规则一（新入口）**: 这类触达只能靠**用户贴出回复链接**确认 —— 服务端从链接解析 `comment_id`，
+再按 id 查证「评论在不在档案 / 是否挂在这条线索的帖下」，成立即登记 `outreach_comment_id` +
+`outreach_posted_at` 并计入 `sent`。口径：**链接由用户提供 = 他声明"这条是我的"，服务端做的是
+查证（存在性 + 帖归属）**，回执里用 `provenance="user_link"` 标明来源；帖不匹配则拒绝（防错贴）；
+档案里查不到 → 留在「待确认」并如实说明（**不硬记成已发出**）。工具：`vibe_outreach_confirm_link`；
+前端：待确认卡片「贴链接确认」。
+
+**规则二（节奏）**: 触达发现原来挂在 `v3_scheduler` 的 **daily(24h)** 段，与文档写的"每 6 小时按
+用户名发现"不符（实际每天一次）。现已独立成 `MONITOR_INTERVAL = 6 * 3600` 的块，并用
+`run_log` 的 `monitor` 事件做持久化断点（重启不顺延，见 `_load_last_monitor`）。
+
+**实测（2026-09-23）**: `vibe_outreach_confirm_link(delivered_id=4201, permalink=<owner 的那条>)`
+→ `confirmed:true, comment_id=pbczy9b, state=removed, author_in_index=[deleted]`；355 的 `counts`
+从 `sent:0/declared:1` 变成 `sent:1/declared:1`，行 4201 = 「已发出·已被删」。
+
+**守卫**: `tests/test_doc_contract_guards.py` 1v（13 条）。
 
 ---
 

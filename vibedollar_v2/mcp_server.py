@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
-2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 43 个)。
+2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 44 个)。
 
-工具面 (43 个 — 按职责分组):
+工具面 (44 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -36,11 +36,13 @@
   语料面 1:     vibe_sub_corpus (逐贴全量扫描某 sub 的**本地语料** — "高精度人群 sub → 全量扫贴
                 → agent 自己提炼 kw" 的入口; 服务端零语义: 只确定性翻页, 不筛选/不排序/不抽词;
                 2026-09-21 owner: 「机械抽词不应该存在, 要不就是 agent 去做」)
-  触达助手 5:   vibe_sub_safety (sub 安全抽样 — **评论移除率为主参考** + 发帖删帖率参考 +
+  触达助手 6:   vibe_sub_safety (sub 安全抽样 — **评论移除率为主参考** + 发帖删帖率参考 +
                   AutoMod 单列标"不确定"; 抽样率是参考权重, **不是安全保证**) /
                   vibe_outreach_advice (这条线索能不能回 + ≤18 词价值优先草稿; 四层判定) /
                   **vibe_outreach_declare** (声明已发: 复制草稿即调它 → 进"待确认", 零网络;
                   2026-09-23 owner: 声明 ≠ 已发出, 只有监控腿确认到评论才算) /
+                  **vibe_outreach_confirm_link** (贴回复链接 → 按 comment_id 查证后登记触达;
+                  回复被 Reddit 删掉后作者会变 [deleted], 只有这条路能确认) /
                   vibe_outreach_sent (「我已发送」登记 → 立刻确认 + 起 T+24h/72h/7d 存活复查) /
                   vibe_outreach_profile (L4 账号: Reddit 用户名 + karma + 年龄; 监控的前提)
                 (2026-09-14 触达助手 P1+P2+P2b; 口径见 docs/outreach-assistant-project-20260913.md §3.5/§10/§12)
@@ -49,6 +51,7 @@
    +vibe_outreach_sent / +vibe_outreach_profile → 37;
    2026-09-21 +vibe_sub_corpus → 38, +vibe_pair_exclude → 42 (另加 vibe_set_currency 等 3 个此前未计数);
    2026-09-23 +vibe_outreach_declare → 43 (声明/证据分列 §3.14);
+   2026-09-23 +vibe_outreach_confirm_link → 44 (被删回复只能靠贴链接确认);
    ⚠️ 2026-09-21 **复核**: 实际 @mcp.tool() = **41** —— 上面这份流水从 09-14 的 37 起就没再对过,
    中间又加了 3 个没人计数。**手写计数必然漂**: 守卫 test_doc_contract_guards 1i 现在直接数
    decorator 与本行对比, 不一致就红。)
@@ -5490,6 +5493,40 @@ def vibe_outreach_declare(
         return _om.declare_sent(key, did)
     except Exception as e:  # noqa: BLE001
         return _err(f"声明登记失败: {type(e).__name__}", "retry later")
+
+
+@mcp.tool()
+def vibe_outreach_confirm_link(
+    delivered_id: int = 0,
+    permalink: str = "",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """**贴回复链接确认触达** (2026-09-23 owner): 服务端按 comment_id 查证后登记为「已发出」。
+
+    为什么必须要有这个入口: 如果 Reddit 把你的回复删了 (AutoMod 秒删 / 作者自删), 公开档案里
+    这条评论的作者会变成 `[deleted]`、正文 `[removed]` → **按用户名发现永远认不出** (2026-09-23
+    owner 实测: 交付线索 4201 的回复正是这种)。这时只有你贴出那条回复的链接, 我们才能按
+    comment_id 查证它确实存在、确实挂在这条线索的帖下。
+
+    - 链接形如 `https://www.reddit.com/r/<sub>/comments/<post>/<slug>/<comment_id>/`;
+    - 成立即登记 (comment_id / 发布时间 / 存活状态 / 赞数 / 回复数) → 计入 sent; 即使档案显示
+      `[deleted]`/`[removed]` 也算"已发出 (已被删)", 后续按 T+24h/72h/7d 照常复查;
+    - 档案里查不到 → 留在「待确认」并如实告诉你 (不会硬记成已发出)。
+    """
+    key = _require_auth(headers)
+    _ensure_schema()
+    from vibedollar_v2.pipeline import outreach_monitor as _om
+    from vibedollar_v2.pipeline.metrics import resolve_delivered_id
+    if not str(permalink or "").strip():
+        return _err("需要 permalink: 你那条回复的链接", "pass the comment permalink")
+    did = resolve_delivered_id(key, int(delivered_id or 0)) if delivered_id else 0
+    if not did:
+        return _err("需要 delivered_id (交付行 id, 见 vibe_delivered 的行 id)",
+                    "delivered_id comes from vibe_delivered")
+    try:
+        return _om.confirm_by_link(key, did, permalink)
+    except Exception as e:  # noqa: BLE001
+        return _err(f"确认失败: {type(e).__name__}", "retry later")
 
 
 @mcp.tool()

@@ -62,6 +62,9 @@ except Exception as _m_err:  # noqa: BLE001 — 邮件模块缺失不阻断调�
 
 PIPELINE_INTERVAL = 1800     # 产品侧匹配打分 30min
 DAILY_INTERVAL = 86400       # 换血/承诺 每日
+# 2026-09-23 (owner: "要"): 触达发现从"挂在 daily(24h)"改成**真 6 小时**一次 ——
+#   文档一直写"每 6 小时按用户名发现", 实现却只在 daily 段跑 → 实际每天一次。
+MONITOR_INTERVAL = 6 * 3600  # 触达发现/存活复查 6h
 RESERVE_INTERVAL = 8 * 3600  # 2026-09-03: 双轨储备名单巡检 8h (用户定稿)
 RUN_LOG_KEEP_DAYS = 30       # 2026-09-13 (owner 定调 ①): run_log 日清保留天数
                              # (纯观测日志; 巡检只读每 event 最新一条 — 30 天够回溯)
@@ -504,19 +507,10 @@ def run_daily(cfg) -> dict:
               f"锁定 {_lr.get('locked')}) 请求数 {_lr.get('requests')}")
     except Exception as _lre:  # noqa: BLE001 — 保鲜失败不影响 daily
         print(f"[v3-scheduler] daily: L2 保鲜跳过 ({str(_lre)[:60]})")
-    # -3.4f. 触达监控 (P2b 2026-09-14): ① 有用户名的用户做**增量发现** (每 6 小时一次/人)
-    # ② 到 T+24h/72h/7d 的触达做**存活复查** (100 个/请求)。零凭据 (Arctic 档案)。
-    # 只读不互动; 查不到标 unknown 不编造 — 见 docs §12 与 outreach_monitor.py 顶部红线。
-    try:
-        from vibedollar_v2.pipeline import outreach_monitor as _om
-        _mr = _om.monitor_step()
-        _rc = _mr.get("recheck") or {}
-        print(f"[v3-scheduler] daily: 触达监控 用户 {_mr.get('users')} 个; "
-              f"复查 {_rc.get('checked')} 条 (存活 {_rc.get('alive')} / 被删 "
-              f"{_rc.get('removed')} / 自删 {_rc.get('self_deleted')}) "
-              f"请求 {_rc.get('requests')}")
-    except Exception as _mre:  # noqa: BLE001 — 监控失败不影响 daily
-        print(f"[v3-scheduler] daily: 触达监控跳过 ({str(_mre)[:60]})")
+    # -3.4f. 触达监控 —— **2026-09-23 移出 daily**: 改由主循环的 6h 块负责
+    #   (见 `if now - last_monitor >= MONITOR_INTERVAL`)。原来挂在这里导致实际是
+    #   "每天一次", 与文档写的"每 6 小时按用户名发现"不符 (owner 2026-09-23 确认要改)。
+    #   存活复查 (T+24h/72h/7d) 也随那次调用一起做, 不必在 daily 里重跑。
     # -3.5. FTS 每日重建 (2026-08-20 Review E2: 覆盖崩溃窗口 FTS 缺行)
     try:
         from vibedollar_v2.pipeline import post_store
@@ -788,6 +782,25 @@ def run_daily(cfg) -> dict:
 #             "new_subs": n_new_sub, "detail": detail}
 
 
+def _load_last_monitor() -> float:
+    """触达发现的持久化断点 (2026-09-23): 与 _load_last_daily 同款 —— 从 run_log 读
+    上次 event='monitor' 的时间, 重启不顺延。无历史 → now (首次部署不立刻刷)。"""
+    try:
+        from vibedollar_v2.pipeline import sub_pull
+        c = sub_pull._conn()
+        try:
+            r = c.execute(
+                "SELECT ts FROM run_log WHERE event='monitor' ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            if r and r[0]:
+                return time.mktime(time.strptime(r[0], "%Y-%m-%d %H:%M:%S"))
+        finally:
+            c.close()
+    except Exception:  # noqa: BLE001
+        pass
+    return time.time()
+
+
 def _load_last_daily() -> float:
     """R34 (2026-08-26): daily 断点持久化 — 从 run_log 读上次 daily 时间
     (权威 — 重启不重置 → 部署不再顺延 24h → 超 24h 立即补跑)。
@@ -868,6 +881,7 @@ def scheduler_loop():
     # R34: 持久化断点 (读上次 daily) — 原 time.time() 重启即顺延 24h →
     # 频繁部署 daily 长期空窗 (08-25 16:29 后 31h+ 实证)
     last_daily = _load_last_daily()
+    last_monitor = _load_last_monitor()   # 触达发现 6h (2026-09-23 owner)
     # 2026-09-07: 新词表插队 (每 60s) + pipeline 间隔动态 (负载自适应)
     last_fresh_kw = 0
     last_release = 0.0   # 未判定超时释放 (2026-09-19 §b1)
@@ -1035,6 +1049,23 @@ def scheduler_loop():
                 pipe_interval = PIPELINE_INTERVAL_BASE
                 print(f"[v3-scheduler] 负载 {_la:.2f} < {LOAD_LOW} — "
                       f"pipeline 恢复 {PIPELINE_INTERVAL_BASE // 60}min")
+        # 3e. 触达发现 (6h) — 2026-09-23 (owner: "要"): 原本只在 daily 段跑 → 实际每天一次,
+        #   与文档"每 6 小时按用户名发现"不符。单独排期; 发现游标只由发现腿推进 (§3.15)。
+        if now - last_monitor >= MONITOR_INTERVAL:
+            try:
+                from vibedollar_v2.pipeline import outreach_monitor as _om
+                _dr = _om.monitor_step()
+                _disc = _dr.get("discovered") or []
+                _wrote = sum(int((x or {}).get("wrote") or 0) for x in _disc)
+                _fetched = sum(int((x or {}).get("fetched") or 0) for x in _disc)
+                print(f"[v3-scheduler] monitor: 发现 {_dr.get('users')} 个用户 "
+                      f"(取回 {_fetched} 条评论 → 登记 {_wrote} 条)")
+                run_log.log("monitor", True,
+                            f"users={_dr.get('users')} fetched={_fetched} wrote={_wrote}")
+            except Exception as _me:  # noqa: BLE001 — 发现失败不影响主循环
+                run_log.log("monitor", False, "scheduler", str(_me)[:200])
+                print(f"[v3-scheduler] monitor 跳过 ({str(_me)[:60]})")
+            last_monitor = now
         # 4. 每日 (24h) — 回滚/换血/优化/承诺 明细
         if now - last_daily >= DAILY_INTERVAL:
             try:

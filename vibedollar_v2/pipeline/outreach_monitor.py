@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 import urllib.parse
 
@@ -474,6 +475,86 @@ def mark_sent(api_key: str, delivered_id: int) -> dict:
             "state": classify_state(top), "score": int(top.get("score") or 0),
             "replies": rep,
             "permalink": f"https://www.reddit.com/r/{norm_sub(r[1] or '').split('/comments/')[0]}/comments/{post_id}/_/{cid}/"}
+
+
+def parse_comment_permalink(url: str) -> tuple[str, str]:
+    """从 Reddit 永久链接里解析 (post_id, comment_id) —— 纯函数, 便于单测。
+
+    支持这些写法 (owner 2026-09-23 实测的那种是第二种):
+      /r/<sub>/comments/<post>/<slug>/<cid>/
+      /r/<sub>/comments/<post>/comment/<cid>/
+      /comments/<post>/<slug>/<cid>
+      纯 comment_id
+    """
+    s = str(url or "").strip()
+    if s[:5].lower() == "http" or s[:4].lower() == "http":
+        try:
+            s = urllib.parse.urlparse(s).path
+        except Exception:  # noqa: BLE001
+            pass
+    parts = [x for x in s.split("/") if x]
+    if "comments" in parts:
+        rest = parts[parts.index("comments") + 1:]
+        post = rest[0] if rest else ""
+        cands = [x for x in rest[1:]
+                 if x.lower() != "comment" and re.match(r"^[A-Za-z0-9]{5,}$", x)]
+        return post, (cands[-1] if cands else "")
+    if parts and re.match(r"^[A-Za-z0-9]{5,}$", parts[-1]):
+        return "", parts[-1]
+    return "", ""
+
+
+def confirm_by_link(api_key: str, delivered_id: int, permalink: str) -> dict:
+    """用户贴**回复链接** → 服务端按 comment_id 查证后登记触达 (2026-09-23 owner 要的入口)。
+
+    口径: 链接由用户提供 (= 他声明"这条评论是我的"), 服务端做的是**查证**: 该评论在不在
+    公开档案里、是不是挂在**这条线索的帖**下。成立即写 `outreach_comment_id`/
+    `outreach_posted_at` → 计入 sent; 即使档案把作者抹成 `[deleted]`、正文标 `[removed]`
+    (Reddit 删评 / AutoMod 秒删) 也照样登记 —— 这正是"按用户名发现"永远认不出的那一类。
+    """
+    from vibedollar_v2.pipeline.metrics import post_id_from_url
+    pid_in, cid = parse_comment_permalink(permalink)
+    if not cid:
+        return {"ok": False, "error": "没能从链接里解析出评论 id",
+                "hint": "Reddit 分享链接形如 https://www.reddit.com/r/<sub>/comments/<post>/<slug>/<comment_id>/"}
+    c = _conn()
+    try:
+        r = c.execute("SELECT id, COALESCE(post_id, '') AS pid, COALESCE(url, '') AS url "
+                      "FROM delivered_log WHERE id=? AND api_key=?",
+                      (int(delivered_id or 0), api_key)).fetchone()
+    finally:
+        try:
+            c.close()
+        except Exception:  # noqa: BLE001
+            pass
+    if not r:
+        return {"ok": False, "error": "lead not found for this account"}
+    d = dict(r)
+    lead_pid = _strip_kind(d.get("pid") or "") or _strip_kind(post_id_from_url(d.get("url") or ""))
+    if pid_in and lead_pid and pid_in != lead_pid:
+        return {"ok": False, "error": "这条评论不在该线索的帖子里",
+                "hint": "链接指向 %s, 线索的帖是 %s" % (pid_in, lead_pid)}
+    rows = fetch_ids([cid])
+    row = rows.get(cid) or rows.get(_strip_kind(cid))
+    if not row:
+        return {"ok": True, "confirmed": False, "comment_id": cid,
+                "note": "公开档案里暂时查不到这个评论 id (太新或已被彻底删除) —— 先留在待确认"}
+    link_pid = _strip_kind(row.get("link_id") or "")
+    if lead_pid and link_pid and link_pid != lead_pid:
+        return {"ok": False, "error": "档案里这条评论不在该帖下",
+                "hint": "%s 挂在 %s" % (cid, link_pid)}
+    from vibedollar_v2.pipeline.metrics import post_id_from_url as _p2  # noqa: F401
+    rep = count_replies(lead_pid or link_pid, cid)
+    state = classify_state(row)
+    _write_match(int(d["id"]), cid, str(row.get("author") or ""),
+                 int(row.get("created_utc") or time.time()), state,
+                 int(row.get("score") or 0), rep)
+    return {"ok": True, "confirmed": True, "comment_id": cid, "state": state,
+            "author_in_index": str(row.get("author") or ""),
+            "score": int(row.get("score") or 0), "replies": rep,
+            "provenance": "user_link",
+            "note": "已按你给的链接登记触达 —— 档案里若显示 [deleted]/[removed], 说明这条已被删, "
+                    "仍算已发出 (后续按 T+24h/72h/7d 复查)"}
 
 
 def recheck_due(limit: int = RECHECK_MAX_PER_RUN) -> dict:

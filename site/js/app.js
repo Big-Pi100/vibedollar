@@ -3535,7 +3535,11 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     // 2026-09-23 (owner: "过了很多小时也没变成已发出"): 待确认的线索**不必**等下一个 6 小时
     //   巡检 —— 给一个「立即核对」, 用户点一下服务端就去那条帖里找评论 (1 个请求)。
     if (st === 'declared') {
-      return '<button class="act quiet" data-out-check="' + d.id + '">' + esc(T('rel.checkNow')) + '</button>' + marks;
+      // 「立即核对」= 让服务端现在就去帖里找评论; 「贴链接确认」= 回复被 Reddit 删掉后
+      //   作者会变 [deleted], 按用户名永远认不出, 只有贴链接才能按 comment_id 查证
+      //   (2026-09-23 owner 实测的那条就是这种)。
+      return '<button class="act quiet" data-out-check="' + d.id + '">' + esc(T('rel.checkNow')) + '</button>' +
+        '<button class="act quiet" data-out-link="' + d.id + '">' + esc(T('rel.linkConfirm')) + '</button>' + marks;
     }
     return marks;
   }
@@ -3724,6 +3728,9 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
         '</div>' +
         '</div></div>';
     }).join('') + relPageBar(all.length);   // S3: 翻页条在列表底部
+    pane.querySelectorAll('[data-out-link]').forEach(function (b) {
+      b.addEventListener('click', function () { relConfirmLink(Number(b.getAttribute('data-out-link'))); });
+    });
     pane.querySelectorAll('[data-out-check]').forEach(function (b) {
       b.addEventListener('click', function () { relCheckNow(Number(b.getAttribute('data-out-check'))); });
     });
@@ -3799,6 +3806,30 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
         toast(T('rel.checkMiss'));
       }
     } catch (e) { toast(T('rel.checkMiss'), 'err'); }
+  }
+
+  // 2026-09-23 (owner: "是的"): 回复被 Reddit 删掉 → 档案里作者变 `[deleted]` → 按用户名
+  //   永远认不出。唯一可靠的是用户贴出回复链接, 服务端按 comment_id 查证 (在不在档案、
+  //   是否挂在这条帖下), 成立才登记为「已发出」。
+  function relConfirmLink(did) {
+    var url = window.prompt(T('rel.linkPrompt'));
+    if (!url) return;
+    call('vibe_outreach_confirm_link', { delivered_id: Number(did), permalink: String(url).trim() })
+      .then(function (r) {
+        if (r && r.confirmed) {
+          var c = state.relCounts;
+          if (c) {
+            if (Number(c.declared || 0) > 0) c.declared = Number(c.declared) - 1;
+            c.sent = Number(c.sent || 0) + 1;
+          }
+          toast(T('rel.linkOk'));
+          var s = state.curSub;
+          if (s) loadDelivered(s.id, false, { offset: (Math.max(1, Number(state.relPage || 1)) - 1) * REL_PAGE });
+        } else {
+          // R14: 服务端错误串一律走 VibeLang.srv; note 是服务端的**人话说明**(不是错误)
+          toast((r && r.note) ? r.note : VibeLang.srv(r, T('rel.linkBad')), 'err');
+        }
+      }, function () { toast(T('rel.linkBad'), 'err'); });
   }
 
   function bindRelFilter(pane) {

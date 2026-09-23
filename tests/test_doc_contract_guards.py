@@ -688,6 +688,34 @@ def t_discover_cursor():
     ck(om.count("_advance_cursor(") == 2, "1u.f _advance_cursor 只有定义 + 一处调用")
 
 
+def t_confirm_link_and_6h():
+    """1v. 被删回复只能靠"贴链接"确认 + 发现改成真 6 小时 (2026-09-23, owner 都要)。
+
+    由来: owner 给的回复永久链接在 Reddit 上**已被删** —— 两个独立档案里都是
+    `author=[deleted]` / `body=[removed]` → 按用户名的发现腿**永远**认不出这种触达。
+    于是 (a) 加"贴链接 → 按 comment_id 查证"的入口; (b) 把发现从 daily(24h) 改成真 6h。
+    """
+    print("== 1v. 贴链接确认触达 + 发现 6h ==")
+    om = src("vibedollar_v2/pipeline/outreach_monitor.py")
+    ck("def parse_comment_permalink(" in om, "1v.a 有永久链接解析 (纯函数)")
+    ck('x.lower() != "comment"' in om, "1v.b 兼容 /comments/<post>/comment/<cid>/ 这种写法")
+    ck("def confirm_by_link(" in om, "1v.c 有 confirm_by_link")
+    ck("provenance" in om and "user_link" in om, "1v.d 回执标明证据来源 = 用户链接")
+    ck("这条评论不在该线索的帖子里" in om, "1v.e 帖不匹配时拒绝 (防错贴)")
+    ms = src("vibedollar_v2/mcp_server.py")
+    ck("def vibe_outreach_confirm_link(" in ms, "1v.f 工具已注册")
+    ck("**vibe_outreach_confirm_link**" in ms, "1v.g 表头工具清单已记账 (1i 守卫)")
+    js = src("site/js/app.js")
+    ck("data-out-link" in js and "vibe_outreach_confirm_link" in js, "1v.h 前端「贴链接确认」已接线")
+    tx = src("site/js/app-texts.js")
+    ck("'rel.linkConfirm'" in tx and "'rel.linkPrompt'" in tx, "1v.i 文案已就位")
+    sc = src("vibedollar_v2/v3_scheduler.py")
+    ck("MONITOR_INTERVAL = 6 * 3600" in sc, "1v.j 发现间隔 = 6h")
+    ck("def _load_last_monitor(" in sc, "1v.k 断点持久化 (重启不顺延)")
+    ck(sc.count("_om.monitor_step()") == 1, "1v.l monitor_step 只在 6h 块里调一次")
+    ck('run_log.log("monitor"' in sc, "1v.m 每次发现记 run_log (可核对节奏)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -713,6 +741,7 @@ def main():
     t_update_refuses_stale()
     t_declared_vs_evidence()
     t_discover_cursor()
+    t_confirm_link_and_6h()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
