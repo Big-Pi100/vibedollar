@@ -83,7 +83,6 @@ RANK_COL_SQL = "row_number() OVER (PARTITION BY " + SUB_KEY_SQL + " ORDER BY id)
 #   (每轮仍是每个 sub 各取一条 → 谁也不会饿死)。新鲜 = post_utc (发帖时间) 落在窗口内;
 #   post_utc=0 (老行/未回填) 一律算"不新鲜" → 历史积压维持原 FIFO 行为。
 FRESH_WINDOW_SEC = 7200          # 「新鲜」= 发帖 ≤2 小时 (拿到手就能抢互动窗口)
-FRESH_RETURN_IDX = 14            # RETURNING 追加列 post_utc (第 14 位, 在 rr 之后 → 老调用方不受影响)
 
 
 def fresh_rank_sql(cutoff: int | None = None) -> str:
@@ -118,9 +117,13 @@ RETURNING_COLUMNS = (
     " lead_pool.subreddit, lead_pool.score, lead_pool.reason, lead_pool.intent,"
     " lead_pool.created_at, lead_pool.kw, lead_pool.comment_id, lead_pool.kw_type,"
     " (SELECT fca0 FROM cand c WHERE c.id=lead_pool.id),"
-    " (SELECT c.rr FROM cand c WHERE c.id=lead_pool.id),"
-    " post_utc"
+    " (SELECT c.rr FROM cand c WHERE c.id=lead_pool.id)"
 )
+# ⚠️ 2026-09-24 事故 (自伤, 已修): 这行曾在末尾追加 ", post_utc" (当时想顺手把发帖时间回传调试),
+#   而 vibe_leads 的解包元数是**写死的 14** → 线上每次领取都 ValueError (too many values to unpack),
+#   客户拉不到线索约 1 小时。结论: **RETURNING 列数 = 消费者解包元数** 是跨文件契约,
+#   改这里必须同时改解包; 新鲜层**不需要**这一列 —— 新鲜度已经编码在 rr 里 (rank_col_sql)。
+#   守卫 test_lead_order_fairness.py::t_returning_contract 现在会静态比对两边元数。
 
 # 人类可读口径 (响应 order_by 字段)。
 ORDER_BY = ("round_robin(subreddit by id) ASC, score DESC, "

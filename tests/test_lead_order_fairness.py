@@ -290,8 +290,8 @@ def t_fresh_layer():
     ck(got2 == {1, 2, 5}, "F3 新鲜帖领完后按原轮转继续 (不因为新鲜层改变老帖顺序)", got2)
     ck(lo.fresh_cutoff(now=FRESH_CUT + lo.FRESH_WINDOW_SEC, window=lo.FRESH_WINDOW_SEC) == FRESH_CUT,
        "F4 fresh_cutoff = now - 窗口 (口径可判伪)")
-    ck("post_utc" in lo.RETURNING_COLUMNS and lo.FRESH_RETURN_IDX == 14,
-       "F5 RETURNING 追加 post_utc (第 14 列, 在 rr 之后 → 老调用方不受影响)")
+    ck("post_utc" not in lo.RETURNING_COLUMNS,
+       "F5 新鲜层不靠新增 RETURNING 列 —— 新鲜度编码在 rr 里 (2026-09-24 自伤事故的教训)")
     ck(lo.fresh_rank_sql(None) == "1" and "CASE WHEN" in lo.fresh_rank_sql(FRESH_CUT),
        "F6 无 cutoff 时新鲜层退化为常量 1 (纯 id 序)")
     sc = src("vibedollar_v2/v3_scheduler.py")
@@ -306,9 +306,32 @@ def t_fresh_layer():
        "F9 老库补列 + 领取时传新鲜窗口 (单一真源在 lead_order)")
 
 
+# ───────────── 5. RETURNING 列数 == 消费者解包元数 (2026-09-24 自伤事故) ─────────────
+# 事故: lead_order 的 RETURNING 末尾加了一列 (post_utc, 只为调试), 而 mcp_server.vibe_leads 的
+#   解包元数是**写死的 14** → 线上每次领取都 ValueError (too many values to unpack), 客户拉不到
+#   线索约 1 小时才被发现 (同期"最后一条 leads 记账"停在事故前)。
+# 教训: 这两处是一个**跨文件契约**, 只改一边必炸, 而原有的守卫只检查了"源串里有 post_utc"
+#   (那正是我写错的那版) —— 所以补一条静态比对元数的守卫。
+def t_returning_contract():
+    print("== RETURNING 列数 == vibe_leads 解包元数 ==")
+    n_cols = len(lo.RETURNING_COLUMNS.split(","))
+    mcp = src(MCP)
+    import re as _re
+    # 解包形如: for (lid, url, title, body, subreddit, score, reason, intent, created,\n
+    #               kw, comment_id, kw_type, _fca0, _rr) in leads:
+    m = _re.search(r"for \(([^)]*)\) in leads:", mcp)
+    n_unpack = len([x for x in m.group(1).replace("\n", " ").split(",") if x.strip()]) if m else -1
+    ck(m is not None, "R1 找到 vibe_leads 的解包元组")
+    ck(n_cols == n_unpack,
+       "R2 RETURNING 列数 (%d) == vibe_leads 解包元数 (%d) —— 改一边必须同时改另一边"
+       % (n_cols, n_unpack))
+    ck(n_cols == lo.RANK_IDX + 1,
+       "R3 rr 是最后一列 (RANK_IDX=%d) —— 追加列会立刻破坏消费方" % lo.RANK_IDX)
+
+
 def main():
     for fn in (t_static, t_fairness, t_starvation_counter, t_high_score_no_starve,
-               t_determinism, t_order_rows_parity, t_fresh_layer):
+               t_determinism, t_order_rows_parity, t_fresh_layer, t_returning_contract):
         fn()
     print()
     if FAILS:
