@@ -342,6 +342,7 @@ def t_warmup_as_subscription():
                "track_type TEXT, status TEXT)")
     _c.execute("CREATE TABLE lead_pool (id INTEGER PRIMARY KEY, sub_id INTEGER, url TEXT, status TEXT, "
                "delivered_at TEXT, track_type TEXT)")
+    _c.execute("CREATE TABLE product_sub_list (sub_id INTEGER, sub TEXT, added_at TEXT, source TEXT)")
     _c.execute("INSERT INTO product_subs (id, api_key, product, track_type, status) "
                "VALUES (7,'k','Karma Warm-up','warmup','active')")
     _u = 'https://www.reddit.com/r/rarepuppers/comments/abc123/x/'
@@ -358,6 +359,17 @@ def t_warmup_as_subscription():
        "ws.i 逆测: 终态行不被改写 (幂等)")
     ck(ws.mark_lead_delivered("k", "", "abc123", conn=_c) == 0,
        "ws.j 幂等: 再推一次返回 0 条")
+    # 2026-09-24 (owner 选 A): 暂停/恢复 —— 暂停是 paused (可恢复), 不是 cancelled
+    _r1 = ws.set_enabled("k", False, conn=_c)
+    ck(_r1.get("ok") and _r1.get("status") == "paused" and _r1.get("changed"),
+       "ws.k 暂停 → status=paused", _r1.get("status"))
+    ck(ws.active("k", _c) is False, "ws.l 暂停后 active()=False")
+    _r2 = ws.set_enabled("k", False, conn=_c)
+    ck(_r2.get("status") == "paused" and not _r2.get("changed"),
+       "ws.m 幂等: 再暂停一次 changed=False")
+    _r3 = ws.set_enabled("k", True, conn=_c)
+    ck(_r3.get("status") == "active" and _r3.get("changed") and ws.active("k", _c) is True,
+       "ws.n 恢复 → active (取消/暂停后能回来)")
 
 
 

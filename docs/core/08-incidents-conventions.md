@@ -1400,9 +1400,11 @@ owner 批"同意建议" = 先 1 后 2。深度 1（§3.35）已把**订阅外壳
   去掉 `warmup`（养号入口只剩左侧栏那条订阅, **一个功能一个入口**）; 侧栏养号条目按界面语言显示名字
   （`wu.subProduct`）而不是服务端的英文名。守卫 1ax.h/i。
 
-**已知缺口（待 owner 定）**: 养号订阅能"暂停/取消"（服务端 `status` 已生效, 复查与发帖单都会停），
-但 **app 里没有"恢复"入口** —— `vibe_unsubscribe` 只把状态写成 `cancelled`, 没有反向工具。
-要么加一个 `vibe_warmup_status(enabled)`（+ 面板上的暂停/恢复按钮）, 要么把养号做成不可取消。
+**暂停/恢复（owner 选 A, 同日落地）**: 养号既然是一条订阅, 就要能"开-关-**回来**"。加 `vibe_warmup_status(enabled)`
+（工具数 51 → 52）: `false` → `paused`（不发帖单、不复查；**已发出的评论仍在监控名单**）,
+`true` → `active`; 幂等; 缺订阅按"默认开"先建。与 `vibe_unsubscribe`（`cancelled`）**不是一回事**
+（暂停可恢复, 取消不可）。app 养号页右上角有「暂停养号 / 恢复养号」按钮, 暂停时面板画暂停态 + 恢复入口
+（服务端 `vibe_warmup_threads` 回 `paused: true` + note）。守卫 1bc。
 
 **收尾（同日）**:
   · **养号池行回写 delivered**（`warmup_sub.mark_lead_delivered`）—— 领取把行标 'sent' 是对的,

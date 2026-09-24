@@ -233,6 +233,15 @@ window.VibeLangTexts = {
   'wu.today': { zh: "今天 {n} 条", en: "{n} today" },
   // 2026-09-24 (归一化): 养号是一条订阅 —— 侧栏显示"今日 x/5"(它没有线索数), 界面说清配额口径
   'wu.sideMeta': { zh: "今日 {u}/{c} 条", en: "{u}/{c} today" },
+  // 2026-09-24 (owner 选 A): 养号订阅能暂停也能恢复
+  'wu.pause': { zh: "暂停养号", en: "Pause warm-up" },
+  'wu.resume': { zh: "恢复养号", en: "Resume warm-up" },
+  'wu.toggling': { zh: "处理中…", en: "Working…" },
+  'wu.paused': { zh: "已暂停养号（不再发帖单，也不再复查）", en: "Warm-up paused (no more thread list, no re-checks)" },
+  'wu.resumed': { zh: "已恢复养号", en: "Warm-up resumed" },
+  'wu.pausedTitle': { zh: "养号已暂停", en: "Warm-up is paused" },
+  'wu.pausedHint': { zh: "点右上角「恢复养号」继续；已发出的评论仍在监控名单里。",
+                     en: "Use Resume in the header to continue; comments you already posted stay on the monitoring list." },
   'wu.subProduct': { zh: "养号 · Karma", en: "Warm-up · Karma" },
   'wu.quotaNote': { zh: "养号包含在所有付费档；每发 1 条评论占 1 条 leads 配额（每天上限 {c} 条）",
                     en: "Warm-up is included in every paid tier; each posted comment uses 1 lead of your quota (max {c}/day)" },

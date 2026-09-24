@@ -241,6 +241,42 @@ def charge(api_key: str, n: int = 1, tool: str = "vibe_warmup_log", conn=None) -
                 pass
 
 
+def set_enabled(api_key: str, enabled: bool, conn=None) -> dict:
+    """暂停 / 恢复养号订阅 (owner 2026-09-24 选 A: 加"恢复"入口 —— 取消后能回来)。
+
+    状态语义: enabled=True → 'active'; False → **'paused'** (不是 'cancelled' —— 取消是取消, 暂停可恢复)。
+    幂等: 已在目标状态就只回摘要, 不写库。没有行时先 ensure (默认开)。
+    """
+    own = conn is None
+    try:
+        c = conn or _conn()
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": str(e)[:80]}
+    try:
+        row = get(api_key, c)
+        if not row:
+            ensure(api_key, c)
+            row = get(api_key, c)
+        sid = int((row or {}).get("id") or 0)
+        want = "active" if enabled else "paused"
+        _cur = str((row or {}).get("status") or "")
+        changed = bool(sid) and _cur != want
+        if changed:
+            c.execute("UPDATE product_subs SET status=? WHERE id=?", (want, sid))
+            c.commit()
+        return {"ok": bool(sid), "sub_id": sid, "status": want, "changed": changed,
+                "from_status": _cur or None, "summary": summary(api_key, conn=c)}
+    except Exception as e:  # noqa: BLE001
+        print("[warmup_sub] set_enabled 失败 %s: %r" % (str(api_key)[:18], e), flush=True)
+        return {"ok": False, "error": str(e)[:100]}
+    finally:
+        if own:
+            try:
+                c.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+
 def mark_lead_delivered(api_key: str, sub: str = "", post_id: str = "",
                         comment_id: str = "", conn=None) -> int:
     """把对应的**养号池行**从 sent 推到 delivered (2026-09-24 收尾)。

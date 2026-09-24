@@ -1650,6 +1650,36 @@ def t_warmup_taskbook_lang():
        "1bb.f refs/style 两段支持英文输出 (lang='en' 时整段英文)")
 
 
+def t_warmup_pause_resume():
+    """1bc. 养号订阅的暂停/恢复 (owner 2026-09-24 选 A)。
+
+    为什么: 归一化成订阅后它**能停**, 但 vibe_unsubscribe 只写 cancelled、没有反向入口 → 用户取消后回不来
+    ("能开能关还得能回来")。本工具只动 track_type='warmup' 那条: false → paused (可恢复), true → active。
+    """
+    print("== 1bc. 养号订阅暂停/恢复 ==")
+    ws = src("vibedollar_v2/pipeline/warmup_sub.py")
+    ck("def set_enabled(" in ws and 'want = "active" if enabled else "paused"' in ws
+       and '"paused"' in ws and "ensure(api_key, c)" in ws,
+       "1bc.a set_enabled: false → paused (不是 cancelled), true → active; 缺订阅按默认开先建")
+    mcp = src("vibedollar_v2/mcp_server.py")
+    ck("def vibe_warmup_status(" in mcp and "_ws.set_enabled(key, bool(enabled))" in mcp
+       and "暂停不等于取消" in mcp,
+       "1bc.b 工具 vibe_warmup_status 在役 + 回执说清「暂停不等于取消」")
+    ck("工具面 (52 个" in mcp and "+vibe_warmup_status → 52" in mcp,
+       "1bc.c 工具计数 51 → 52 (表头 + 流水都要记, 守卫 1i 直接数 decorator)")
+    js = src("site/js/app.js")
+    ck("vibe_warmup_status" in js and "wu-toggle" in js and "WU_STATE.paused" in js,
+       "1bc.d 养号面板: 暂停/恢复按钮 + 暂停态渲染 (服务端 paused:true 时不装作有货)")
+    tx = src("site/js/app-texts.js")
+    ck("'wu.pause'" in tx and "'wu.resume'" in tx and "'wu.pausedTitle'" in tx,
+       "1bc.e 文案齐 (暂停/恢复/已暂停态, zh+en)")
+    zh = src("publish/vibedollar-skill/SKILL.zh-CN.md")
+    en = src("publish/vibedollar-skill/SKILL.md")
+    ck("vibe_warmup_status" in zh and "vibe_warmup_status" in en
+       and "cancelled" in zh and "cancelled" in en,
+       "1bc.f skill 两份都写了这个工具, 并点明与 vibe_unsubscribe(cancelled) 的区别")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1707,6 +1737,7 @@ def main():
     t_skill_warmup_contract()
     t_warmup_delivered_writeback()
     t_warmup_taskbook_lang()
+    t_warmup_pause_resume()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

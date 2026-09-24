@@ -3729,6 +3729,10 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       '<span class="sync">' + esc(String(pl.tier_name || pl.tier || '')) + '</span>' +
       '<span class="sync" id="wu-effect" title="' + esc(T('wu.effectNote')) + '">' + esc(efTxt) + '</span>' +
       (fzTxt ? '<span class="sync" id="wu-fresh">' + esc(fzTxt) + '</span>' : '') +
+      // 2026-09-24 (owner 选 A): 养号是一条订阅 → 能暂停也能**回来** (暂停期间不发帖单/不复查)
+      '<button class="act quiet" id="wu-toggle">' +
+      esc((pl.subscription && pl.subscription.active === false) ? T('wu.resume') : T('wu.pause')) +
+      '</button>' +
       '<button class="act quiet" id="wu-recheck">' + esc(T('wu.recheck')) + '</button>' +
       '<button class="act quiet" id="wu-refresh">' + esc(T('wu.refresh')) + '</button>');
     var opts = WU_STATE.subs.map(function (s) {
@@ -3743,6 +3747,13 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       }).join('');
     var bar = hd + '<div class="flt"><select id="wu-sub">' + opts + '</select>' +
       '<select id="wu-stage">' + stageOpts + '</select></div>';
+    // 2026-09-24: 养号订阅**已暂停**时只画暂停态 + 恢复入口 (服务端不发帖单, 界面也不该装作有货)
+    if (WU_STATE.paused) {
+      pane.innerHTML = bar + paneEmpty('⏸', T('wu.pausedTitle'),
+        WU_STATE.pausedNote || T('wu.pausedHint'), '', '');
+      bindWarmup(pane);
+      return;
+    }
     // 「已发」页 = 监控名单 (服务端 vibe_warmup_logged): 每条评论现在活着吗、拿到几个赞、复查过几次
     if (stg === 'sent') {
       if (WU_STATE.sent == null) {
@@ -3862,6 +3873,15 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     if (pane) pane.innerHTML = paneHd(T('wu.title'), T('wu.sub'), '') + paneEmpty('◌', T('wu.scanning'), '');
     call('vibe_warmup_threads', { sub: sub, limit: 20, order: 'new', force: !!force }).then(function (r) {
       var d = (r && r.data) || {};
+      // 2026-09-24: 养号订阅被暂停时服务端回 paused=true + note —— 界面照样要有"恢复"入口,
+      //   所以这里只记状态并让 renderWarmupPane 画暂停态 (而不是空列表)。
+      WU_STATE.paused = !!d.paused;
+      WU_STATE.pausedNote = d.note || '';
+      if (d.subscription) {
+        var _pl = WU_STATE.plan || {};
+        _pl.subscription = d.subscription;
+        WU_STATE.plan = _pl;
+      }
       WU_STATE.threads = (d.posts || d.items || []).slice(0, 20);
       WU_STATE.fresh = d.freshness || null;
       WU_STATE.at = Date.now();
@@ -3884,6 +3904,23 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       WU_STATE.stage = sg.value;
       if (sg.value === 'sent') { WU_STATE.sent = null; renderWarmupPane(false); }
       else renderWarmupPane(false);
+    });
+    var tg = $('wu-toggle');
+    if (tg) tg.addEventListener('click', function () {
+      var sub = (WU_STATE.plan || {}).subscription || {};
+      var on = sub.active !== false;          // 现在是"开着" → 点它就是暂停
+      tg.disabled = true;
+      tg.textContent = T('wu.toggling');
+      call('vibe_warmup_status', { enabled: !on }).then(function (r) {
+        if (!r || !r.ok) { toast(VibeLang.srv(r, T('common.error')), 'err'); }
+        else { toast(on ? T('wu.paused') : T('wu.resumed'), 'ok'); }
+        WU_STATE.plan = null; WU_STATE.threads = []; WU_STATE.paused = false;
+        renderWarmupPane(true);
+        if (!on && WU_STATE.sub) loadWarmupThreads(WU_STATE.sub, false);
+      }).catch(function (e) {
+        toast((e && e.message) || T('common.error'), 'err');
+        renderWarmupPane(false);
+      });
     });
     var rc = $('wu-recheck');
     if (rc) rc.addEventListener('click', function () {

@@ -2,7 +2,7 @@
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
 2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 51 个)。
 
-工具面 (51 个 — 按职责分组):
+工具面 (52 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -38,7 +38,8 @@
                   链接/产品名/推销语气 — 养号不是推广) /
                   **vibe_warmup_threads** (养号帖列表 + 已存草稿, 一次给 app 渲染整屏) /
                   **vibe_warmup_log** (养号台账 + **进监控**: 收评论链接/comment_id, 当场查存活) /
-                  **vibe_warmup_logged** (已发清单 = 监控名单: 存活/赞数/有人回 + 复查次数)
+                  **vibe_warmup_logged** (已发清单 = 监控名单: 存活/赞数/有人回 + 复查次数) /
+**vibe_warmup_status** (养号订阅的暂停/恢复: 归一化成订阅后要能"开-关-回来")
   交付详情 1:   vibe_get_delivered (单条交付详情; 仅详情级调用记回访, 防翻页虚高)
   库存清理 1:   vibe_pool_purge (清理未领取库存 status='new' — 供给侧"清库存", 先 dry_run)
   供给动作 1:   vibe_pair_exclude (声明「这个词, 但不要在那个 sub」—— (词 x sub) 排除格;
@@ -68,6 +69,7 @@
 2026-09-23 +vibe_warmup_logged → 49 (已发清单=监控名单: 存活/赞数/有人回; owner 实测"粘了链接没生效");
 2026-09-23 +vibe_top_commenters → 50 (社区头部评论者: 按真实赞数算的"前 1%"等价物; 徽章本身不在档案字段里);
 2026-09-23 +vibe_commenter_profile → 51 (作者画像: 在哪些 sub 活跃 + 常驻/路过判定);
+   2026-09-24 +vibe_warmup_status → 52 (养号订阅的暂停/恢复: 归一化成订阅后要能"开-关-回来");
    ⚠️ 2026-09-21 **复核**: 实际 @mcp.tool() = **41** —— 上面这份流水从 09-14 的 37 起就没再对过,
    中间又加了 3 个没人计数。**手写计数必然漂**: 守卫 test_doc_contract_guards 1i 现在直接数
    decorator 与本行对比, 不一致就红。)
@@ -6312,6 +6314,36 @@ def vibe_warmup_log(
         out["monitor_note"] = ("这条**没有 comment_id** → 无法复查存活/赞数。想被监控就带上"
                               " comment_id (发出后从自己主页复制那条评论的链接也行)。")
     return {"ok": True, "data": out}
+
+
+@mcp.tool()
+def vibe_warmup_status(
+    enabled: bool,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """**暂停 / 恢复养号订阅** (owner 2026-09-24 定 A: 养号是一条订阅, 就该能开能关**还能回来**)。
+
+    为什么需要它: 养号归一化成订阅后 (见 docs/core/08 §3.35) 就**能停**了 —— 但 app 里
+    `vibe_unsubscribe` 只把状态写成 `cancelled`, 没有反向入口, 用户一旦取消就回不来。
+    本工具只动**养号的 track_type='warmup' 那条订阅**:
+      · `enabled=true`  → status='active' (恢复: 发帖单与 6 小时复查都重新开始);
+      · `enabled=false` → status='**paused**' (不是 cancelled —— 暂停可恢复, 取消是另一回事);
+      · 幂等: 已在目标状态就只回摘要, 不写库; 没有养号订阅时按"默认开"先建一条。
+
+    回执: `{sub_id, status, changed, from_status, summary}` —— summary 就是
+    `vibe_warmup_subs.subscription` 那份 (状态 / 今日进度 / 配额口径 / 社区数)。
+    """
+    key = _require_auth(headers)
+    _ensure_schema()
+    from vibedollar_v2.pipeline import warmup_sub as _ws
+    r = _ws.set_enabled(key, bool(enabled))
+    if not r.get("ok"):
+        return _err(r.get("error") or "养号订阅状态更新失败", "retry later")
+    r["note"] = ("养号已恢复 (active): 可以继续取帖与复查。"
+                 if enabled else
+                 "养号已暂停 (paused): 不再发帖单, 也不再复查; 想继续就 enabled=true。"
+                 "注意: **暂停不等于取消** —— 已发出的评论仍在监控名单里 (vibe_warmup_logged)。")
+    return {"ok": True, "data": r}
 
 
 @mcp.tool()
