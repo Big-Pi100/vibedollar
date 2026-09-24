@@ -2211,6 +2211,15 @@ def t_delivery():
        and "before_id: before" in _js and "args.csv_header = false;" in _js and "dlPageRows()" in _js
        and ".dl-pager" in _css,
        "1bm.v app: 载入更多(keyset) + 上下页(每页 100) + 导出逐页循环拉全 —— 一页一页看得到全部")
+    ck('"registered": bool(r.get("comment_id"))}' in mcp
+       and '"monitor_coverage": _cov,' in mcp and '"scope_total": _total,' in mcp
+       and "def _unregistered_leads(api_key: str, limit: int = 2000)"
+           in src("vibedollar_v2/pipeline/outreach_monitor.py"),
+       "1bm.w 监控覆盖摊开: 每行 monitor.registered + 信封 monitor_coverage (整作用域的已登记/未登记"
+       "+ 有没有填用户名) + 账号发现候选池 200 → 2000 —— owner: 现在的效果怎么监控, 仅凭用户账号能否监控")
+    ck("dlEffectKind" in _js and "'dl.eUnreg'" in _js and "'dl.eWait'" in _js
+       and "dl.covLine" in _js and "dl.covNoUser" in _js and "if (r.monitor_coverage)" in _js,
+       "1bm.x app 效果列三态 (有事实 / 待复查 / **未登记**) + 监控覆盖行 + 缺用户名提示")
     ck("'dl.bDelivered'" in _js and "'dl.bLog'" in _js and "dl-src" in _js,
        "1bm.m 判定列标**依据** (池内已交付 / 仅交付记录) —— 交付表每行都已交付, 不标来源会让人"
        "以为'全是人工判过的'")

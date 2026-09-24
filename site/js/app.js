@@ -30,7 +30,8 @@
                    // 2026-09-25 (owner: "固定显示 200, 不能翻页, 如何看全部内容"): 服务端
                    //   keyset 翻页 (before_id) + 这里按页显示。total=服务端总数, more=还有下一页,
                    //   nextBefore=下一页游标, per=每页行数 (纯显示层, 不影响导出)。
-                   total: 0, more: false, nextBefore: 0, per: 100, page: 1 };
+                   total: 0, more: false, nextBefore: 0, per: 100, page: 1,
+                   cov: null };   // monitor_coverage (已登记/未登记 + 有没有填 Reddit 用户名)
   function deliveryRowHtml(it) {
     var j = it.judgement || {}, d = it.draft || {}, m = it.monitor || {}, st = it.status || {};
     // 空 != 不相关: 没有判定记录显示 "—", 不显示 false (今晚同类教训第三次)
@@ -43,7 +44,11 @@
       : (_bj === 'delivered_log' ? T('dl.bLog') : '');
     var stage = st.stage === 'sent' ? T('dl.sent') : (st.stage === 'declared' ? T('dl.declared')
       : T('dl.pending'));
-    var eff = m.state ? (m.state + (m.score ? ' +' + m.score : '') + (m.replies_n ? ' ↺' + m.replies_n : '')) : '—';
+    // 2026-09-25 (owner: "现在的效果怎么监控…仅凭用户账号能否监控"): 效果列必须区分三态 ——
+    //   ① 有监控事实 (state/赞/回复) ② 已登记评论但还没复查 ③ **未登记** (= 没人贴链接、
+    //   账号发现也没匹配上 → 这一行永远没有效果数据)。以前 ②③ 都显示 '—', 看不出差别。
+    var eff = m.state ? (m.state + (m.score ? ' +' + m.score : '') + (m.replies_n ? ' ↺' + m.replies_n : ''))
+      : (m.comment_id ? T('dl.eWait') : T('dl.eUnreg'));
     return '<tr>' +
       '<td>' + esc((it.lead || {}).sub || '') + '</td>' +
       // 2026-09-25 (owner: "Deliveries 撑爆窗口了"): 标题**不再硬截 70 字** —— 列宽由
@@ -103,7 +108,7 @@
     stage: [['pending', 'dl.pending'], ['declared', 'dl.declared'], ['sent', 'dl.sent']],
     judge: [['yes', 'dl.yes'], ['no', 'dl.no'], ['none', 'dl.jNone']],
     draft: [['has', 'dl.dHas'], ['miss', 'dl.dMissing'], ['skip', 'dl.skip']],
-    effect: [['has', 'dl.eHas'], ['no', 'dl.eNone']],
+    effect: [['has', 'dl.eHas'], ['no', 'dl.eWait'], ['unreg', 'dl.eUnreg']],
   };
   function dlSortVal(it, k) {
     var j = it.judgement || {}, d = it.draft || {}, m = it.monitor || {}, st = it.status || {};
@@ -123,7 +128,11 @@
     var r = (it.judgement || {}).relevant;
     return r === true ? 'yes' : (r === false ? 'no' : 'none');
   }
-  function dlHasEffect(it) { return !!(it.monitor || {}).state; }
+  function dlEffectKind(it) {
+    var m = it.monitor || {};
+    if (m.state) return 'has';
+    return m.comment_id ? 'no' : 'unreg';
+  }
   function dlFiltered() {
     var f = DELIVERY.filters || {};
     return DELIVERY.items.filter(function (it) {
@@ -133,7 +142,7 @@
       if (f.stage && String((it.status || {}).stage || '') !== f.stage) return false;
       if (f.judge && dlJudgeKind(it) !== f.judge) return false;
       if (f.draft && dlDraftKind(it) !== f.draft) return false;
-      if (f.effect && ((f.effect === 'has') !== dlHasEffect(it))) return false;
+      if (f.effect && dlEffectKind(it) !== f.effect) return false;
       return true;
     });
   }
@@ -272,6 +281,12 @@
         ? '<div class="acct-hint dl-miss">' +
           esc(T('dl.safetyThrottle', { why: (DELIVERY.safety.throttle_reasons || []).join('; ') })) +
           '</div>' : '') +
+      // 监控覆盖 (owner: "效果怎么监控"): 没登记的条数是**监控盲区**, 必须写在脸上;
+      //   账号发现没开 (= 没填 Reddit 用户名) 时一并说清楚。
+      (DELIVERY.cov && DELIVERY.cov.unregistered
+        ? '<div class="acct-hint">' +
+          esc(T('dl.covLine', { r: DELIVERY.cov.registered, u: DELIVERY.cov.unregistered })) +
+          (DELIVERY.cov.username_set ? '' : ' · ' + esc(T('dl.covNoUser'))) + '</div>' : '') +
       '<div class="acct-acts">' +
       '<button class="btn" id="dlRefresh">' + esc(T('dl.refresh')) + '</button>' +
       '<button class="btn ghost" id="dlJson">' + esc(T('dl.json')) + '</button>' +
@@ -302,6 +317,7 @@
       DELIVERY.wm = r.updated_through || DELIVERY.wm;
       DELIVERY.at = Date.now();
       if (r.account_safety) DELIVERY.safety = r.account_safety;   // 增量页可能不带, 留上次的
+      if (r.monitor_coverage) DELIVERY.cov = r.monitor_coverage;
       if (r.total != null) DELIVERY.total = r.total;
       if (r.has_more != null) DELIVERY.more = !!r.has_more;
       if (r.next_before) DELIVERY.nextBefore = r.next_before;

@@ -387,7 +387,7 @@ def declare_sent(api_key: str, delivered_id: int) -> dict:
             "note": "已登记为待确认 —— 服务端确认到帖里的评论后才会算已发出 (不计入 sent)"}
 
 
-def _unregistered_leads(api_key: str, limit: int = 200) -> list[dict]:
+def _unregistered_leads(api_key: str, limit: int = 2000) -> list[dict]:
     """该用户"已交付但还没登记触达"的线索 (帖级用 post_id, 评论级用 lead_pool.comment_id)。"""
     c = _conn()
     try:

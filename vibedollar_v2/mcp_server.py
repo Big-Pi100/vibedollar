@@ -7820,7 +7820,10 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
                     _check = None
             _mon = {"comment_id": r.get("comment_id") or "", "permalink": "",
                     "state": r.get("state") or "", "score": int(r.get("oscore") or 0),
-                    "replies_n": int(r.get("replies_n") or 0), "checked_at": r.get("checked_at") or ""}
+                    "replies_n": int(r.get("replies_n") or 0), "checked_at": r.get("checked_at") or "",
+                    # 2026-09-25 (owner: "现在的效果怎么监控?") —— **有没有登记评论** 是"能不能监控"
+                    #   的唯一开关: 没登记 (= 没人贴链接、账号发现也没匹配上) 时效果永远是空的。
+                    "registered": bool(r.get("comment_id"))}
             if str(r.get("track_type")) == "warmup":
                 _w = _wu.get(str(r.get("comment_id") or "")) or {}
                 if _w:
@@ -7887,13 +7890,31 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
                        "throttle_reasons": [str(x)[:80] for x in (_th.get("reasons") or [])]}
         except Exception:  # noqa: BLE001
             _safety = {}
+        # 监控覆盖 (2026-09-25 owner: "现在的效果怎么监控, 没地方贴链接了, 仅凭用户账号能否监控"):
+        #   把"有多少条真的能监控"摊开 —— registered = 有评论 id (声明过或被账号发现匹配上);
+        #   另外告知**账号发现的前提**: profile 里有没有 Reddit 用户名。
+        # ⚠ 覆盖数按**整个作用域**算 (不是当前这一页) —— owner 问的是"852 条里有多少能监控",
+        #   分页之后按页算会给出误导性的小数字。两个 COUNT 命中 api_key 索引, 可忽略。
+        _reg_n = int(conn.execute(
+            "SELECT COUNT(*) AS n FROM delivered_log dl WHERE " + _where +
+            " AND COALESCE(dl.outreach_comment_id,'')<>''", tuple(_args)).fetchall()[0][0])
+        _cov = {"registered": _reg_n, "unregistered": max(0, _total - _reg_n),
+                "scope_total": _total,
+                "username": "", "username_set": False, "last_check": ""}
+        try:
+            from vibedollar_v2.pipeline import outreach_monitor as _om3
+            _cov["username"] = str((_oa.account_profile(key) or {}).get("reddit_username") or "")
+            _cov["username_set"] = bool(_cov["username"])
+            _cov["last_check"] = str(_om3._last_check(key) or "")[:19]
+        except Exception:  # noqa: BLE001
+            pass
         _sum = {"total": len(items),
                 "drafts_written": sum(1 for it in items if it["draft"]["text"]),
                 "drafts_skipped": sum(1 for it in items if it["draft"]["skipped"]),
                 "drafts_missing": sum(1 for it in items if not it["draft"]["text"]
                                       and not it["draft"]["skipped"])}
         out = {"ok": True, "schema": "vibedollar.delivery/v1", "summary": _sum,
-               "account_safety": _safety,
+               "account_safety": _safety, "monitor_coverage": _cov,
                "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
                "updated_through": _upto, "since": str(since or "")[:19],
                "subscription": {"id": int(subscription_id or 0)},

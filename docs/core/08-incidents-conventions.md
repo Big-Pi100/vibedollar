@@ -1839,11 +1839,20 @@ checklist 管的是"下次新增时"。守卫是网，约定是路。
 | Deliveries 撑爆窗口 / Draft 列要和 Post 同宽并换行 / 「不是说每列加筛选排序吗?」 | 表只有 `width:100%` 没有列宽约束、标题与草稿还**硬截断**（70/90 字）→ 长文本把表撑开，右边几列被挤出视口；筛选/排序当初只在提案里，**没实现** | `colgroup` 定死列宽（Post = Draft = 24%）+ `table-layout:fixed` + `overflow-wrap:anywhere` + `.dl-scroll` 横向兜底；表头可点排序，表头下一行是每列筛选器（sub/post 文本，stage/judge/draft/effect 下拉）+ 清除筛选；筛选只换 `tbody`（不整卡重画 ⇒ 输入框不丢焦点） | 1bm.r/s |
 | 筛选/排序组件难看、「跟整个风格完全不搭」 | 我把 11px 裸 input/select 塞进了表头行（`.dl-frow`），尺寸/圆角/边框色都不属于本站控件语汇 | 筛选搬到表格**上方**的 `.dl-tools` 工具条，复用站点控件（`--r-md` / `--c-border-control` / `--c-surface-2` / `--fs-12`，宽度 auto）；排序箭头改 CSS `::after`（↕/↑/↓），不再往标题里拼字符；「清除筛选」只在有筛选时出现，计数靠右 | 1bm.t |
 | 「固定显示 200，不能翻页，如何看全部内容」 | `vibe_delivery` 一次最多回 `limit` 条且没有游标，app 一次拉 200 就到此为止（导出也只拉 500 —— 852 条只导一半） | 服务端加 **keyset 翻页**：`before_id` 游标 + `total`/`has_more`/`next_before`（取 n+1 条判有无下一页），CSV 逐页导出用 `csv_header=false` 只留一次表头；app 每页显示 100 行 + `[载入更多]` + 上一页/下一页 + 「已载 m/n 条」，导出改成逐页循环拉全 | 1bm.u/v |
+| 「现在的效果怎么监控，没地方贴链接了，仅凭用户账号能否监控」 | app 面板退场后**声明式**入口只剩 agent 侧（`vibe_outreach_sent` / `confirm_by_link`）；**账号发现式**监控其实一直开着（`monitor_step` 每 6h：按 `reddit_username` 从档案拉增量评论 → `match_comments` 按 `link_id == t3_<post_id>` 或 `parent_id == t1_<线索评论>` 匹配"已交付未登记"的线索 → 写 comment_id/state/score/replies，再走 T+24h/72h/7d 复查），但界面上既看不到它开着、也看不出为什么没数据 | 服务端把**监控覆盖**摊开：每行 `monitor.registered` + 信封 `monitor_coverage`（整作用域 已登记/未登记 + `username_set` + `last_check`）；发现候选池 `_unregistered_leads` **200 → 2000**；app 效果列改三态（有事实 / 待复查 / **未登记**）+ 覆盖行 + 缺用户名提示 | 1bm.w/x |
 
 **老行的遗憾（如实说）**：2026-09-25 之前的 **410 条 skip 没留原因**（当时只写了标记），界面显示「原因未记录」——不猜。
 从这次起新写的都带 `level + codes`；账号级原因（节流/熔断）由 `account_safety` **现算**，老行也受益。
 查过那 410 条的行内痕迹：58 条 thread_removed / 4 条 locked / 1 条 bot_author，其余 347 条行内没有任何标记 ——
 所以"理由"只能靠落库那一刻算出来的 `draft_hold`，事后无法还原（这也是为什么它必须落库）。
+
+**监控的两条路与实测边界（2026-09-25 查证，记下来免得再问）**
+- ① **声明式**：agent 发完调 `vibe_outreach_sent(delivered_id, comment_url)`（或 `confirm_by_link` 核对）→ 落 `outreach_comment_id` + `outreach_declared_at`；app 面板退场后 app 端不再有贴链接的入口。
+- ② **账号发现式（不需要任何链接）**：`v3_scheduler` → `monitor_step()` 每 6h（`run_log` 事件 `monitor`），按 profile 的 `reddit_username` 调档案 `/comments/search?author=`（Arctic Shift，**不是** Reddit 官方 `/user/about.json` —— 后者对我们 403）拉**增量**评论（游标 = 上次评论时间，只有发现腿能推进）。
+- **实测 1（能取到）**：`baixu1986@qq.com` / `u/Desperate_Suit_7624` 近 60 天拉到 **6 条**评论（AskReddit / NoStupidQuestions×2 / founder / buildinpublic / SaasDevelopers）。
+- **实测 2（匹配不上 = 事实而非 bug）**：这 6 条**没有一条**落在我们交付的帖里（buildinpublic 那条是 `t3_1wo7d41`，而该订阅交付的是 `t3_1u2f8fk`）⇒ `wrote=0`。账号发现只覆盖"他在**我们交付的帖**里评论"这一种情况。
+- **实测 3（覆盖率的真相）**：该账号 852 条交付里 **只有 2 条**登记了评论（`4301`/`4201`，且 `outreach_state=removed` —— 正是触发账号熔断的那 2 条）。剩下 848 条既没人贴链接、账号发现也没匹配上 ⇒ 效果列只能显示"未登记"。
+- **前提**：另一个客户 key（`690861018@qq.com`）**没填 `reddit_username`** ⇒ `discover_user` 直接 `skipped: no_username`，账号发现对它是关着的 —— 这就是"仅凭账号"的总开关。
 
 ## 4. 「明确不做」清单（owner 定调，不得再问）
 
