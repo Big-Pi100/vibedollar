@@ -234,6 +234,18 @@ window.VibeLangTexts = {
   // 2026-09-24 (归一化): 养号是一条订阅 —— 侧栏显示"今日 x/5"(它没有线索数), 界面说清配额口径
   'wu.sideMeta': { zh: "今日 {u}/{c} 条 · +{k} 赞", en: "{u}/{c} today · +{k} karma" },
   // 2026-09-24 (owner: "让养号值不值一眼可见"): 养号效果卡
+  // 2026-09-24 (owner: "触达侧同款效果仪表盘"): 与养号效果卡同款
+  'rel.effTitle': { zh: "触达效果", en: "Outreach effect" },
+  'rel.effSent': { zh: "已发 {n} 条", en: "{n} sent" },
+  'rel.effAlive': { zh: "存活 {n} ({p})", en: "{n} alive ({p})" },
+  'rel.effRemoved': { zh: "被删 {n}", en: "{n} removed" },
+  'rel.effReplied': { zh: "有人回 {n} ({r})", en: "{n} replied ({r})" },
+  'rel.effKarma': { zh: "累计 +{k} 赞", en: "+{k} karma" },
+  'rel.effBySub': { zh: "分社区(赞/条):", en: "by community (karma/posts):" },
+  'rel.effBest': { zh: "最好的几条:", en: "Best comments:" },
+  'rel.effUnit': { zh: "条", en: "" },
+  'rel.effRepliedShort': { zh: "回{n}", en: "{n} replied" },
+  'rel.effChecked': { zh: "最近复查 {t}", en: "last checked {t}" },
   'prof.paneSub': { zh: "全局设一次：之后评分即自动监控触达与存活", en: "Set once — we then watch your outreach automatically" },
   'prof.warmupHint': { zh: "养号（Karma）现在是左侧栏的一条独立订阅：在里面挑社区、写评论、看效果。",
                        en: "Warm-up (karma) is its own subscription in the left sidebar: pick communities, write comments, watch the effect." },

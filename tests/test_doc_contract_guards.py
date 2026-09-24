@@ -1744,6 +1744,33 @@ def t_account_as_sidebar_view():
        "1be.g 账号页文案齐 (说明 + 指向养号订阅, zh/en)")
 
 
+def t_outreach_effect_dashboard():
+    """1bf. 触达侧同款效果仪表盘 (2026-09-24 owner: "触达侧同款效果仪表盘")。
+
+    已有的是**一行 chip** (已发/存活/被删/有人回/回复率)。缺的是"哪条真的有人回、哪个社区值":
+    所以照养号那张卡补 ① 累计赞/均赞 ② 分社区(赞/条/有人回) ③ **最好的几条**(带永久链接)。
+    """
+    print("== 1bf. 触达效果仪表盘 ==")
+    mt = src("vibedollar_v2/pipeline/metrics.py")
+    ck('"score_sum": score_sum' in mt and '"score_avg"' in mt and '"by_sub": by_sub' in mt
+       and '"best": best' in mt,
+       "1bf.a outreach_stats 补齐 累计赞/均赞/分社区/最好的几条")
+    ck("SUM(COALESCE(outreach_score,0))" in mt
+       and "AND COALESCE(outreach_comment_id,'')<>'' AND COALESCE(outreach_score,0)>0" in mt,
+       "1bf.b 只把「真发出去且拿到赞」的算进最好的几条 (声明/待确认不算)")
+    ck("comment/%s/" in mt and "d.get(\"post_id\")" in mt,
+       "1bf.c 每条带**永久链接** (界面点开即看, 与养号同款)")
+    js = src("site/js/app.js")
+    ck("function outEffectHtml(" in js and "outEffectHtml()" in js
+       and "rel.effKarma" in js and "b.permalink" in js,
+       "1bf.d 相关线索面板: 效果卡 (与养号同款: 数字 + 分社区 + 最好的几条可点开)")
+    ck("var bar = hd + outEffectHtml()" in js,
+       "1bf.e 卡片挂在 bar 上 (空列表/筛选空/有列表三条路径共用一处插入)")
+    tx = src("site/js/app-texts.js")
+    ck("'rel.effTitle'" in tx and "'rel.effBest'" in tx and "'rel.effBySub'" in tx,
+       "1bf.f 效果卡文案齐 (zh/en)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1804,6 +1831,7 @@ def main():
     t_warmup_pause_resume()
     t_warmup_effect_dashboard()
     t_account_as_sidebar_view()
+    t_outreach_effect_dashboard()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

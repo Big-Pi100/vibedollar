@@ -449,10 +449,55 @@ def _outreach_stats(conn, cond: str, params: list, api_key: str = "") -> dict:
             pause = _om.outreach_pause(api_key) if api_key else pause
         except Exception:  # noqa: BLE001 — 熔断查询失败不挡列表
             pass
+        # 2026-09-24 (owner: "触达侧同款效果仪表盘"): 照养号那张卡的口径补齐三样 ——
+        #   ① 累计赞/均赞 (outreach_score); ② 分社区 (赞/条/有人回); ③ **最好的几条**(带永久链接, 点开即看)。
+        #   为什么要有: 只看"已发 12 / 存活 10 / 回复率 8%"看不出**哪条真的有人回、哪个社区值**。
+        score_sum, by_sub, best = 0, [], []
+        try:
+            _sr = conn.execute(
+                "SELECT COALESCE(SUM(outreach_score),0) FROM delivered_log " + cond, params).fetchone()
+            score_sum = int(tuple(_sr)[0] or 0)
+        except Exception:  # noqa: BLE001
+            score_sum = 0
+        try:
+            for b in conn.execute(
+                    "SELECT COALESCE(subreddit,'') AS sub, COUNT(*) AS n, "
+                    "  SUM(CASE WHEN COALESCE(outreach_comment_id,'')<>'' THEN 1 ELSE 0 END) AS sent, "
+                    "  SUM(CASE WHEN COALESCE(outreach_replies_n,0)>0 THEN 1 ELSE 0 END) AS replied, "
+                    "  SUM(COALESCE(outreach_score,0)) AS score_sum "
+                    "FROM delivered_log " + cond +
+                    " GROUP BY COALESCE(subreddit,'') "
+                    "ORDER BY SUM(COALESCE(outreach_score,0)) DESC, COUNT(*) DESC LIMIT 5", params):
+                d = dict(b)
+                by_sub.append({"sub": d.get("sub"), "n": int(d.get("n") or 0),
+                               "sent": int(d.get("sent") or 0),
+                               "replied": int(d.get("replied") or 0),
+                               "score_sum": int(d.get("score_sum") or 0)})
+        except Exception:  # noqa: BLE001
+            by_sub = []
+        try:
+            for b in conn.execute(
+                    "SELECT COALESCE(subreddit,'') AS sub, COALESCE(post_id,'') AS post_id, "
+                    "  COALESCE(outreach_comment_id,'') AS cid, COALESCE(outreach_score,0) AS score, "
+                    "  COALESCE(outreach_replies_n,0) AS replies_n "
+                    "FROM delivered_log " + cond +
+                    " AND COALESCE(outreach_comment_id,'')<>'' AND COALESCE(outreach_score,0)>0 "
+                    "ORDER BY outreach_score DESC LIMIT 3", params):
+                d = dict(b)
+                best.append({"sub": d.get("sub"), "score": int(d.get("score") or 0),
+                             "replies_n": int(d.get("replies_n") or 0),
+                             "permalink": ("https://www.reddit.com/r/%s/comments/%s/comment/%s/"
+                                           % (d.get("sub"), d.get("post_id"), d.get("cid"))
+                                           if (d.get("sub") and d.get("post_id") and d.get("cid")) else None)})
+        except Exception:  # noqa: BLE001
+            best = []
         return {"delivered": int(r[0] or 0), "sent": sent, "alive": int(r[2] or 0),
                 "removed": int(r[3] or 0), "self_deleted": int(r[4] or 0),
                 "replied": replied, "declared": int(r[7] or 0), "pause": pause,
                 "reply_rate": (round(replied / sent, 3) if sent else None),
+                "score_sum": score_sum,
+                "score_avg": (round(score_sum / sent, 2) if sent else None),
+                "by_sub": by_sub, "best": best,
                 "last_checked_at": (str(r[6]) if r[6] else None),
                 "note": ("已发 = 服务端找到了你的评论; 存活/被删/有人回 由监控腿自动复查 "
                          "(T+24h/72h/7d); 有人回 = 强有效信号, 但是否 valid/成交由你判")}

@@ -3508,6 +3508,40 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
         replied: s.replied || 0,
         rate: (s.reply_rate == null ? '—' : Math.round(s.reply_rate * 100) + '%') })) + '</span>';
   }
+  // 2026-09-24 (owner: "触达侧同款效果仪表盘"): 与养号那张效果卡**同款** ——
+  //   已发 / 存活 / 被删 / 有人回(回复率) / 累计赞 + 分社区(赞/条/有人回) + **最好的几条**(可点开)。
+  //   抽成独立函数 (不写进 renderRelatedPane: 那里有 6000 字符的 R2 约定窗口)。
+  //   数据全部来自监控腿写回的 delivered_log 事实, 零外部请求。
+  function outEffectHtml() {
+    var s = state.relOutStats || {};
+    if (!(s.sent || s.replied || s.alive || s.removed)) return '';
+    var pct = function (n, d) { return d ? Math.round(n / d * 100) + '%' : '—'; };
+    var chips = [
+      T('rel.effSent', { n: s.sent || 0 }),
+      T('rel.effAlive', { n: s.alive || 0, p: pct(s.alive || 0, s.sent || 0) }),
+      T('rel.effRemoved', { n: s.removed || 0 }),
+      T('rel.effReplied', { n: s.replied || 0,
+        r: (s.reply_rate == null ? '—' : Math.round(s.reply_rate * 100) + '%') }),
+      T('rel.effKarma', { k: s.score_sum || 0 })
+    ].map(function (x) { return '<span class="mi meta-kw">' + esc(x) + '</span>'; }).join('');
+    var subs = (s.by_sub || []).slice(0, 3).map(function (b) {
+      return 'r/' + String(b.sub || '') + ' ▲' + (b.score_sum || 0) + '/' + (b.sent || 0) +
+        T('rel.effUnit') + (b.replied ? ' · ' + T('rel.effRepliedShort', { n: b.replied }) : '');
+    }).join(' · ');
+    var best = (s.best || []).slice(0, 3).map(function (b) {
+      var label = esc('r/' + String(b.sub || '') + ' ▲' + (b.score || 0) +
+                      (b.replies_n ? ' 💬' + b.replies_n : ''));
+      return '<span class="mi meta-kw">' +
+        (b.permalink ? '<a href="' + esc(b.permalink) + '" target="_blank" rel="noopener">' + label + '</a>'
+                     : label) + '</span>';
+    }).join(' ');
+    return '<div class="lead u-opacity-_94"><div class="lead-main"><div class="lead-top">' +
+      '<span class="lead-sub">' + esc(T('rel.effTitle')) + '</span>' + chips + '</div>' +
+      (subs ? '<div class="mi">' + esc(T('rel.effBySub')) + ' ' + esc(subs) + '</div>' : '') +
+      (best ? '<div class="mi u-margin-top-5px">' + esc(T('rel.effBest')) + ' ' + best + '</div>' : '') +
+      (s.last_checked_at ? '<div class="mi">' + esc(T('rel.effChecked', { t: s.last_checked_at })) + '</div>' : '') +
+      '</div></div>';
+  }
   function outAdviceActsHtml(l) {
     var adv = OUT_ADV[l.id];
     if (!adv) {
@@ -4115,7 +4149,8 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       //   相关线索面板只留 Refresh —— 同步口径由下面的"已加载 N / 共 total"承担。
       '<button class="act quiet" id="rel-refresh" title="' + esc(T('rel.sub')) + '">' +
         esc(T('rel.refreshAgo', { ago: _age() })) + '</button>');
-    var bar = hd + '<div class="flt" id="relFlt">' + STAGES.map(function (c) {
+    // 2026-09-24: 效果卡挂在这里 (bar 被"空列表/筛选空/有列表"三条路径共用 → 一处插入全都有)
+    var bar = hd + outEffectHtml() + '<div class="flt" id="relFlt">' + STAGES.map(function (c) {
       return '<button class="flt-btn' + (flt === c[0] ? ' on' : '') + '" data-f="' + c[0] + '">' +
         esc(c[1]) + ' <i>' + cnt(c[0]) + '</i></button>';
     }).join('') + relMoreBar(all.length) + '</div>';
