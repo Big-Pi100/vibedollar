@@ -3817,7 +3817,29 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
         WU_STATE.busy = true;
         pane.innerHTML = paneHd(T('wu.title'), T('wu.sub'), '') +
           paneEmpty('◌', T('wu.loading'), '');
-        call('vibe_warmup_subs', {}).then(function (r) {
+        // 2026-09-24 (§3.44, owner 报 "Warm-up 一直在加载清单还是很慢"): 开这一屏原先要**两次**
+        //   串行往返 (清单 vibe_warmup_subs → 帖子 vibe_warmup_threads), 每次跨境 ~1.5s ⇒ 4~5s 才见内容。
+        //   已经有选中社区时 (绝大多数情况: 切回来/刷新/换 stage) 合成**一次** vibe_bundle;
+        //   首次进来还没选社区 ⇒ 回落原来两次 (行为一致, 不会空白)。
+        var _wuCalls = [{ name: 'vibe_warmup_subs', key: 'plan', args: {} }];
+        if (WU_STATE.sub) {
+          _wuCalls.push({ name: 'vibe_warmup_threads', key: 'thr',
+                          args: { sub: WU_STATE.sub, limit: 20, order: 'new', force: !!force } });
+        }
+        call('vibe_bundle', { calls: _wuCalls }).then(function (b) {
+          var d = (b && b.data) || {};
+          if (b && b.ok && d.plan) return d;
+          throw new Error('bundle unavailable');
+        }).catch(function () {
+          return call('vibe_warmup_subs', {}).then(function (r) { return { plan: r }; })
+            .catch(function () { return null; });
+        }).then(function (r0) {
+          if (!r0 || !r0.plan) {
+            WU_STATE.busy = false;
+            pane.innerHTML = paneHd(T('wu.title'), T('wu.sub'), '') + paneEmpty('!', T('wu.fail'), '');
+            return;
+          }
+          var r = r0.plan;
           WU_STATE.busy = false;
           WU_STATE.plan = (r && r.data) || null;
           WU_STATE.subs = ((WU_STATE.plan || {}).subs || []).filter(function (s) {
@@ -3825,10 +3847,12 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
           });
           if (!WU_STATE.sub && WU_STATE.subs.length) WU_STATE.sub = WU_STATE.subs[0].sub;
           renderWarmupPane(false);
-          if (WU_STATE.sub && !WU_STATE.threads.length) loadWarmupThreads(WU_STATE.sub);
-        }).catch(function () {
-          WU_STATE.busy = false;
-          pane.innerHTML = paneHd(T('wu.title'), T('wu.sub'), '') + paneEmpty('!', T('wu.fail'), '');
+          // 批量里已经带回了帖子 → 直接用, 不再多打一次往返; 否则按老路拉一次。
+          if (r0.thr && r0.thr.ok) {
+            wuApplyThreads(r0.thr);
+          } else if (WU_STATE.sub && !WU_STATE.threads.length) {
+            loadWarmupThreads(WU_STATE.sub);
+          }
         });
       }
       return;
@@ -4023,30 +4047,35 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
 
   // 2026-09-23 (owner: 一屏全是 146 小时前的老帖): 服务端现在**先拉最新帖**再返回;
   //   force=true (点「刷新」) 跳过 TTL, 一定要去拉一次。
+  // 2026-09-24 (§3.44): 帖子的**落地逻辑抽成一处** —— 单独拉 (loadWarmupThreads) 与批量读
+  //   (vibe_bundle 带回的 thr) 走同一段, 免得出现两套状态写法。
+  function wuApplyThreads(r) {
+    var d = (r && r.data) || {};
+    // 2026-09-24: 养号订阅被暂停时服务端回 paused=true + note —— 界面照样要有"恢复"入口,
+    //   所以这里只记状态并让 renderWarmupPane 画暂停态 (而不是空列表)。
+    WU_STATE.paused = !!d.paused;
+    WU_STATE.pausedNote = d.note || '';
+    if (d.subscription) {
+      var _pl = WU_STATE.plan || {};
+      _pl.subscription = d.subscription;
+      WU_STATE.plan = _pl;
+    }
+    WU_STATE.threads = (d.posts || d.items || []).slice(0, 20);
+    WU_STATE.fresh = d.freshness || null;
+    WU_STATE.at = Date.now();
+    renderWarmupPane(false);
+  }
+
   function loadWarmupThreads(sub, force) {
     var pane = $('warmup-pane');
     WU_STATE.threads = [];
     if (pane) pane.innerHTML = paneHd(T('wu.title'), T('wu.sub'), '') + paneEmpty('◌', T('wu.scanning'), '');
-    call('vibe_warmup_threads', { sub: sub, limit: 20, order: 'new', force: !!force }).then(function (r) {
-      var d = (r && r.data) || {};
-      // 2026-09-24: 养号订阅被暂停时服务端回 paused=true + note —— 界面照样要有"恢复"入口,
-      //   所以这里只记状态并让 renderWarmupPane 画暂停态 (而不是空列表)。
-      WU_STATE.paused = !!d.paused;
-      WU_STATE.pausedNote = d.note || '';
-      if (d.subscription) {
-        var _pl = WU_STATE.plan || {};
-        _pl.subscription = d.subscription;
-        WU_STATE.plan = _pl;
-      }
-      WU_STATE.threads = (d.posts || d.items || []).slice(0, 20);
-      WU_STATE.fresh = d.freshness || null;
-      WU_STATE.at = Date.now();
-      renderWarmupPane(false);
-    }).catch(function () {
-      WU_STATE.threads = [];
-      renderWarmupPane(false);
-      toast(T('wu.fail'), 'err');
-    });
+    call('vibe_warmup_threads', { sub: sub, limit: 20, order: 'new', force: !!force })
+      .then(wuApplyThreads).catch(function () {
+        WU_STATE.threads = [];
+        renderWarmupPane(false);
+        toast(T('wu.fail'), 'err');
+      });
   }
 
   function bindWarmup(pane) {
