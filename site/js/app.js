@@ -3347,7 +3347,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     outScheduleRender();
     var calls = ids.map(function (id) {
       return { name: 'vibe_outreach_advice', key: 'a' + id,
-               args: { delivered_id: Number(id), include_body: false } };
+               args: { delivered_id: Number(id), include_body: false, include_prompt: false } };
     });
     call('vibe_bundle', { calls: calls }).then(function (res) {
       var d = (res && res.data) || {};
@@ -3384,7 +3384,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     // (2026-09-14 owner: 避免首屏 3 条建议各带一份 ≤40KB 正文)
     // P4 (2026-09-19): 本工具要的是 **delivered_id** (delivered_log.id), 不是候选 id。
     // 老参数名 lead_id 服务端仍兼容, 但显式传 delivered_id 才不会踩"两套 id 同名"的坑。
-    call('vibe_outreach_advice', { delivered_id: Number(id), include_body: false }).then(function (r) {
+    call('vibe_outreach_advice', { delivered_id: Number(id), include_body: false, include_prompt: false }).then(function (r) {
       OUT_BUSY[id] = false;
       if (r && r.ok) {
         OUT_ADV[id] = r;

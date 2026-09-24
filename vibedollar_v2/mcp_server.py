@@ -5872,6 +5872,7 @@ def vibe_outreach_advice(
     delivered_id: int = 0,
     draft: str = "",
     include_body: bool = True,
+    include_prompt: bool = True,
     lead_id: int = 0,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
@@ -5980,7 +5981,7 @@ def vibe_outreach_advice(
                           "字段或 vibe_delivered 的 id。传 lead_pool.id 会找不到。"),
                 "hint": "pass delivered_id (a delivered_log id)"}
     try:
-        out = _oa.advise(key, _id, str(draft or ""), bool(include_body))
+        out = _oa.advise(key, _id, str(draft or ""), bool(include_body), bool(include_prompt))
     except Exception as e:  # noqa: BLE001
         return _err(f"建议生成失败: {type(e).__name__}", "retry later")
     # 2026-09-2x (owner: "回执里驱动下一步的字段, 要包含现阶段的完成程度"):

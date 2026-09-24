@@ -2750,7 +2750,7 @@ def _pause_of(api_key: str) -> dict:
 
 
 def advise(api_key: str, delivered_id: int, draft: str = "",
-           include_body: bool = True) -> dict:
+            include_body: bool = True, include_prompt: bool = True) -> dict:
     """组装一次完整建议 (零外部请求: L1/L2 全部读缓存)。
 
     `draft`: agent(或用户)自己写的一版草稿 —— 传进来会按**同一套 L3 规则**复核并返回
@@ -2888,7 +2888,7 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
         # 2026-09-14 owner 定调: **草稿由 agent 写** —— 服务端零 LLM, 只给任务书:
         # 线索上下文 + 8 条硬约束 + 12 句通过自检的范例 (few-shot) + 「该不该发」段。
         # 2026-09-23 (owner): 同类/同帖的**高互动回复**作为参考 (学语气与结构, 不抄内容)
-        "top_replies": refs,
+        "top_replies": (refs if include_prompt else []),
         # 2026-09-23 (owner): **头部写手的范例富集** (集中几个人 + 每人多条) —— 与 top_replies
         #   并列: top_replies 是"内容像什么", style_corpus 是"声音像什么"。
         "style_corpus": {"sub": _style.get("sub"), "picks": _style.get("picks") or [],
@@ -2903,9 +2903,11 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
         "lead_intent": _intent,
         # §3.40: 他发这条想要什么 + 该做的动作 (任务书与 draft_check 共用同一套判据)
         "poster_intent": _poster,
-        "draft_prompt": draft_prompt(lead, l1, v["verdict"], v["reasons"], rules,
-                                     publish=publish, refs=refs, style=_style,
-                                     intent=_intent, poster=_poster),
+        "draft_prompt": (draft_prompt(lead, l1, v["verdict"], v["reasons"], rules,
+                                      publish=publish, refs=refs, style=_style,
+                                      intent=_intent, poster=_poster)
+                         if include_prompt else ""),
+        "prompt_omitted": (not include_prompt),
         # 传了 draft → 按同一套规则复核 + 落库; 这里回执给调用方
         "draft_check": own_check,
         # G8a (2026-09-19): 原字段名叫 draft_saved, 但语义是"**本次调用写入了吗**";

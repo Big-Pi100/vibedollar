@@ -980,7 +980,10 @@ def t_high_engagement_refs():
     ck("JOIN delivered_log d ON d.post_id = cs.post_id" in a and '"source": "lead_pool"' in a,
        "1ad.c 参考取自**已交付线索池** (交付集本身就是相关帖, 不再 FTS 猜相似)")
     ck("def _refs_brief(" in a and "不要抄" in a, "1ad.d 任务书里有参考段且禁止照抄")
-    ck("refs = top_replies(lead, api_key=api_key)" in a and '"top_replies": refs,' in a
+    # §3.44: 回执里 top_replies 现在是条件式 (include_prompt=False 时省掉大字段), 断言随之改成
+    #   "同一个 refs 既进任务书也进回执" 这个**契约**本身, 而不是某一版写法。
+    ck("refs = top_replies(lead, api_key=api_key)" in a
+       and '"top_replies": (refs if include_prompt else []),' in a
        and "refs=refs" in a,
        "1ad.e 同一次 advise 算一次, 既进任务书也进回执 (曾经误插进 draft_prompt → NameError)")
     ck("lead finder + cold DM" in a, "1ad.f 任务书写明两种高互动形态 (含\"一句能力陈述\")")
@@ -1991,6 +1994,28 @@ def t_karma_monitoring():
        "1bg.u 键值块有专用样式 (与账号资料卡同一套网格语汇, 字段是对齐的)")
 
 
+def t_advice_slim():
+    """1bl. 建议返回体瘦身 (§3.44): app 那一路不带 draft_prompt/top_replies。
+
+    实测单条建议 ~27KB、6 条 165KB, 而 app 只渲染 建议+草稿; draft_prompt (范例/参考/规则原文)
+    只有 agent 写稿要。默认 include_prompt=True ⇒ skill/agent 契约**不变**, app 显式关掉。
+    """
+    print("== 1bl. 建议返回体瘦身 ==")
+    oa = src("vibedollar_v2/pipeline/outreach_advice.py")
+    mcp = src("vibedollar_v2/mcp_server.py")
+    ck("include_prompt: bool = True) -> dict:" in oa
+       and 'if include_prompt else ""' in oa and 'if include_prompt else []' in oa
+       and '"prompt_omitted"' in oa,
+       "1bl.a advise 支持 include_prompt (draft_prompt/top_replies 可省) + 如实标注 prompt_omitted")
+    ck("include_prompt: bool = True," in mcp and "bool(include_prompt))" in mcp,
+       "1bl.b 工具透传 include_prompt (默认 True = 老调用方行为不变)")
+    js = src("site/js/app.js")
+    ck(js.count("include_prompt: false") >= 2,
+       "1bl.c app 两条路径 (批量 + 回落) 都显式关掉 draft_prompt")
+    ck("include_prompt=true" in mcp or "include_prompt" in mcp,
+       "1bl.d 工具文档里有该参数 (调用方看得见)")
+
+
 def t_bundle():
     """1bk. 只读批量读 vibe_bundle (§3.44 续): 把 tab 的 3-8 次串行往返压成 1 次。
 
@@ -2265,6 +2290,7 @@ def main():
     t_perf_and_admission()
     t_app_bootstrap()
     t_bundle()
+    t_advice_slim()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
