@@ -1838,6 +1838,7 @@ checklist 管的是"下次新增时"。守卫是网，约定是路。
 | Draft 全是 "no reply — no draft needed" 没理由、没建议 | 只落了 `draft_skip=dont_reply`，**没落原因**；而原因在 advise 时本来是有结构的（`draft_hold.level` + `blocks[].code`） | 新列 `draft_skip_reason`（=`level:code,code`）+ 交付 JSON 带 `draft.skip_level`/`skip_codes` 与 `account_safety`；app 按 code 渲染理由与建议（账号层面 → 先养号） | 1bm.p/q |
 | Deliveries 撑爆窗口 / Draft 列要和 Post 同宽并换行 / 「不是说每列加筛选排序吗?」 | 表只有 `width:100%` 没有列宽约束、标题与草稿还**硬截断**（70/90 字）→ 长文本把表撑开，右边几列被挤出视口；筛选/排序当初只在提案里，**没实现** | `colgroup` 定死列宽（Post = Draft = 24%）+ `table-layout:fixed` + `overflow-wrap:anywhere` + `.dl-scroll` 横向兜底；表头可点排序，表头下一行是每列筛选器（sub/post 文本，stage/judge/draft/effect 下拉）+ 清除筛选；筛选只换 `tbody`（不整卡重画 ⇒ 输入框不丢焦点） | 1bm.r/s |
 | 筛选/排序组件难看、「跟整个风格完全不搭」 | 我把 11px 裸 input/select 塞进了表头行（`.dl-frow`），尺寸/圆角/边框色都不属于本站控件语汇 | 筛选搬到表格**上方**的 `.dl-tools` 工具条，复用站点控件（`--r-md` / `--c-border-control` / `--c-surface-2` / `--fs-12`，宽度 auto）；排序箭头改 CSS `::after`（↕/↑/↓），不再往标题里拼字符；「清除筛选」只在有筛选时出现，计数靠右 | 1bm.t |
+| 「固定显示 200，不能翻页，如何看全部内容」 | `vibe_delivery` 一次最多回 `limit` 条且没有游标，app 一次拉 200 就到此为止（导出也只拉 500 —— 852 条只导一半） | 服务端加 **keyset 翻页**：`before_id` 游标 + `total`/`has_more`/`next_before`（取 n+1 条判有无下一页），CSV 逐页导出用 `csv_header=false` 只留一次表头；app 每页显示 100 行 + `[载入更多]` + 上一页/下一页 + 「已载 m/n 条」，导出改成逐页循环拉全 | 1bm.u/v |
 
 **老行的遗憾（如实说）**：2026-09-25 之前的 **410 条 skip 没留原因**（当时只写了标记），界面显示「原因未记录」——不猜。
 从这次起新写的都带 `level + codes`；账号级原因（节流/熔断）由 `account_safety` **现算**，老行也受益。

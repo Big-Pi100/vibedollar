@@ -7652,7 +7652,8 @@ def vibe_perf(minutes: int = 60) -> dict:
 def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 200,
                   include_body: bool = True,
                   fields: str = "",
-                  since: str = "", headers: Mapping[str, str] = CurrentHeaders()) -> dict:
+                  since: str = "", before_id: int = 0, csv_header: bool = True,
+                  headers: Mapping[str, str] = CurrentHeaders()) -> dict:
     """**交付物** (§3.45, owner 定调 2026-09-24): 一份 JSON 就是唯一真源, CSV 与 app 表都是它的渲染。
 
     口径 (owner 拍板):
@@ -7667,6 +7668,10 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
         (judged=有判定明细 / delivered=池里标着 delivered / delivered_log=只剩交付记录 /
         unknown=有归因行但没判过)。
         **不许把"没判过"渲染成"不相关"** —— 空 ≠ 不相关。
+      · **翻页** (2026-09-25 owner: "固定显示 200, 不能翻页, 如何看全部内容"): 一次最多回 `limit` 条
+        (封顶 500), 信封里带 `total` (符合条件的总数) / `has_more` / `next_before`;
+        下一页传 `before_id=<上次的 next_before>` —— **keyset 翻页** (按 id 倒序, 不受期间新增/修改影响,
+        也不会像 offset 那样漏行/重复); CSV 逐页导出时从第二页起传 `csv_header=false` (只留一次表头)。
       · summary 是**缺口回执**: total / drafts_written / drafts_skipped (判定"不回", 本来就不该有草稿) /
         drafts_missing (**该写但没写** —— 口径与 skill 的 drafts_missing 一致); 空草稿必须能区分
         这两种, 否则表格上看起来就是"草稿全都没有"。
@@ -7705,6 +7710,16 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
             return {"ok": True, "schema": "vibedollar.delivery/v1", "fields": "ids",
                     "count": len(_ids), "ids": _ids,
                     "note": "只有 id: 用于差集 (上次有这次没有 = 已移除)"}
+        # ── 翻页 (2026-09-25): 取 limit+1 条判 has_more (经典 n+1 技巧); total 单独 COUNT 一次
+        #    (命中 dl.api_key 的索引, 全表也才 1.7k 行, 可忽略)。
+        _page_where = _where
+        _page_args = list(_args)
+        if int(before_id or 0) > 0:
+            _page_where += " AND dl.id < ?"
+            _page_args.append(int(before_id))
+        _total = int(conn.execute(
+            "SELECT COUNT(*) AS n FROM delivered_log dl WHERE " + _where,
+            tuple(_args)).fetchall()[0][0])
         rows = [dict(r) for r in conn.execute(
             "SELECT dl.id AS delivered_id, dl.sub_id, COALESCE(dl.subreddit,'') AS sub, "
             "  COALESCE(dl.post_id,'') AS post_id, COALESCE(dl.url_hash,'') AS url_hash, "
@@ -7726,8 +7741,12 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
             "  COALESCE(dl.outreach_replies_n,0) AS replies_n, "
             "  COALESCE(dl.outreach_checked_at::text,'') AS checked_at "
             "FROM delivered_log dl LEFT JOIN post_store ps ON ps.post_id = dl.post_id LEFT JOIN product_subs sb ON sb.id = dl.sub_id "
-            "WHERE " + _where + " ORDER BY dl.id DESC LIMIT ?",
-            tuple(_args + [n])).fetchall()]
+            "WHERE " + _page_where + " ORDER BY dl.id DESC LIMIT ?",
+            tuple(_page_args + [n + 1])).fetchall()]
+        _has_more = len(rows) > n
+        if _has_more:
+            rows = rows[:n]
+        _next_before = min([int(r.get("delivered_id") or 0) for r in rows] or [0])
         # 2026-09-24 (owner 定调 §3.45): intent / reason / status 在 **lead_pool** 上, delivered_log 没有这些列。
         # 2026-09-25 (owner: "Judged 列全是 not relevant?"): 上一版按 `post_id` 关联 —— **lead_pool 根本没有
         #   post_id 列**, SQL 报 UndefinedColumn, 又被 try/except **吞掉** ⇒ _lp 恒为空 ⇒ 每一行都算出
@@ -7878,7 +7897,9 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
                "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
                "updated_through": _upto, "since": str(since or "")[:19],
                "subscription": {"id": int(subscription_id or 0)},
-               "count": len(items), "items": items}
+               # 翻页信封: total=符合条件的总数, has_more=还有下一页, next_before=下一页的游标
+               "count": len(items), "total": _total, "has_more": bool(_has_more),
+               "next_before": int(_next_before), "items": items}
         if fmt == "csv":
             cols = ["delivered_id", "sub", "post_url", "title", "status", "draft_text",
                     "draft_pass", "comment_url", "state", "score", "replies_n", "checked_at",
@@ -7886,7 +7907,7 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
             def _cell(v) -> str:
                 s = "" if v is None else str(v)
                 return '"' + s.replace('"', '""') + '"' if any(c in s for c in ',"\n') else s
-            lines = [",".join(cols)]
+            lines = [",".join(cols)] if csv_header else []
             for it in items:
                 lines.append(",".join(_cell(v) for v in (
                     it["delivered_id"], it["lead"]["sub"], it["lead"]["url"], it["lead"]["title"],
@@ -7896,7 +7917,9 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
                     it["monitor"]["replies_n"], it["monitor"]["checked_at"],
                     it["sync"]["updated_at"])))
             return {"ok": True, "schema": "vibedollar.delivery/v1", "format": "csv",
-                    "columns": cols, "count": len(items), "csv": "\n".join(lines)}
+                    "columns": cols, "count": len(items), "total": _total,
+                    "has_more": bool(_has_more), "next_before": int(_next_before),
+                    "csv_header": bool(csv_header), "csv": "\n".join(lines)}
         return out
     except Exception as e:  # noqa: BLE001
         return _err("交付物生成失败: " + type(e).__name__, str(e)[:160])

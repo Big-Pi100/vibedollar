@@ -26,7 +26,11 @@
   var DELIVERY = { items: [], wm: '', at: 0, busy: false, err: '', scope: 0,
                    skipped: 0, safety: null,
                    // 2026-09-25: 每列筛选 + 表头排序 (纯客户端)
-                   filters: {}, sort: { k: 'when', dir: 'desc' } };
+                   filters: {}, sort: { k: 'when', dir: 'desc' },
+                   // 2026-09-25 (owner: "固定显示 200, 不能翻页, 如何看全部内容"): 服务端
+                   //   keyset 翻页 (before_id) + 这里按页显示。total=服务端总数, more=还有下一页,
+                   //   nextBefore=下一页游标, per=每页行数 (纯显示层, 不影响导出)。
+                   total: 0, more: false, nextBefore: 0, per: 100, page: 1 };
   function deliveryRowHtml(it) {
     var j = it.judgement || {}, d = it.draft || {}, m = it.monitor || {}, st = it.status || {};
     // 空 != 不相关: 没有判定记录显示 "—", 不显示 false (今晚同类教训第三次)
@@ -181,18 +185,54 @@
     var btn = '<button class="btn ghost sm' + (dlAnyFilter() ? '' : ' u-display-none') +
       '" id="dlClearF">' + esc(T('dl.fClear')) + '</button>';
     return '<div class="dl-tools">' + t + sel + btn +
-      '<span class="dl-count" id="dlCount">' + esc(dlCountText()) + '</span></div>';
+      '<span class="dl-count" id="dlCount">' + esc(dlCountText()) + '</span></div>' +
+      dlPagerHtml();
+  }
+  // 翻页 (纯显示层) + 载入更多 (服务端 keyset): owner 2026-09-25「固定显示 200, 不能翻页,
+  //   如何看全部内容」—— 一页 100 行, 想看更多先 [载入更多] (一次多拉 200 条), 再翻页。
+  function dlPagerHtml() {
+    var i = dlPageInfo();
+    var more = DELIVERY.more
+      ? '<button class="btn ghost sm" id="dlMore">' +
+        esc(T('dl.moreBtn', { n: Math.max(0, (DELIVERY.total || 0) - DELIVERY.items.length) })) +
+        '</button>'
+      : '<span class="dl-count">' + esc(T('dl.allLoaded')) + '</span>';
+    return '<div class="dl-pager">' + more +
+      '<span class="dl-page">' +
+      '<button class="btn ghost sm" id="dlPrev"' + (i.p <= 1 ? ' disabled' : '') + '>' +
+      esc(T('dl.prev')) + '</button>' +
+      '<span class="dl-page-txt" id="dlPageTxt">' + esc(T('dl.pageOf', { p: i.p, t: i.t })) +
+      '</span>' +
+      '<button class="btn ghost sm" id="dlNext"' + (i.p >= i.t ? ' disabled' : '') + '>' +
+      esc(T('dl.next')) + '</button>' +
+      '</span></div>';
   }
   function dlBodyHtml() {
-    var rows = dlSorted(dlFiltered());
+    var rows = dlPageRows();
     if (!rows.length) {
       return '<tr><td class="dl-none" colspan="' + DL_COLS.length + '">' +
         esc(T('dl.fNone')) + '</td></tr>';
     }
     return rows.map(deliveryRowHtml).join('');
   }
+  function dlPageInfo() {
+    var n = dlFiltered().length;
+    var t = Math.max(1, Math.ceil(n / DELIVERY.per));
+    if (DELIVERY.page > t) DELIVERY.page = t;
+    if (DELIVERY.page < 1) DELIVERY.page = 1;
+    return { p: DELIVERY.page, t: t };
+  }
+  function dlPageRows() {
+    var rows = dlSorted(dlFiltered());
+    var i = dlPageInfo();
+    var from = (i.p - 1) * DELIVERY.per;
+    return rows.slice(from, from + DELIVERY.per);
+  }
+  // 计数: 已载/服务端总数 + 第几页 (2026-09-25 owner: "如何看全部内容")
   function dlCountText() {
-    return T('dl.count', { n: dlFiltered().length, m: DELIVERY.items.length });
+    var i = dlPageInfo();
+    return T('dl.loaded', { m: DELIVERY.items.length, n: DELIVERY.total || DELIVERY.items.length,
+                            p: i.p, t: i.t });
   }
   // 只换 tbody 与计数 —— **不整卡重画**, 否则筛选框每敲一个字就丢焦点
   function dlRefreshRows() {
@@ -202,6 +242,12 @@
     if (c) c.textContent = dlCountText();
     var cb = $('dlClearF');   // 有筛选才显示「清除筛选」
     if (cb) cb.classList.toggle('u-display-none', !dlAnyFilter());
+    var i = dlPageInfo();
+    var pt = $('dlPageTxt');
+    if (pt) pt.textContent = T('dl.pageOf', { p: i.p, t: i.t });
+    var pv = $('dlPrev'), nx = $('dlNext');
+    if (pv) pv.disabled = (i.p <= 1);
+    if (nx) nx.disabled = (i.p >= i.t);
   }
   function deliveryCardHtml() {
     if (!DELIVERY.items.length && !DELIVERY.busy && !DELIVERY.err && !DELIVERY.at) return '';
@@ -256,20 +302,74 @@
       DELIVERY.wm = r.updated_through || DELIVERY.wm;
       DELIVERY.at = Date.now();
       if (r.account_safety) DELIVERY.safety = r.account_safety;   // 增量页可能不带, 留上次的
-      DELIVERY.skipped = DELIVERY.items.filter(function (x) {
-        return (x.draft || {}).skipped;
-      }).length;
+      if (r.total != null) DELIVERY.total = r.total;
+      if (r.has_more != null) DELIVERY.more = !!r.has_more;
+      if (r.next_before) DELIVERY.nextBefore = r.next_before;
+      if (!incremental) DELIVERY.page = 1;
+      dlRecompute();
       renderAccountPane();
     }).catch(function () {
       DELIVERY.busy = false; DELIVERY.err = T('dl.fail'); renderAccountPane();
     });
   }
+  function dlRecompute() {
+    DELIVERY.skipped = DELIVERY.items.filter(function (x) {
+      return (x.draft || {}).skipped;
+    }).length;
+  }
+  // [载入更多]: keyset 再拉一页 (before_id=上次的 next_before), 按 delivered_id 合并去重
+  function loadMoreDelivery() {
+    if (DELIVERY.busy || !DELIVERY.more || !state.apiKey) return;
+    DELIVERY.busy = true;
+    renderAccountPane();
+    var args = { limit: 200, include_body: false, before_id: DELIVERY.nextBefore || 0 };
+    if (DELIVERY.scope) args.subscription_id = DELIVERY.scope;
+    call('vibe_delivery', args).then(function (r) {
+      DELIVERY.busy = false;
+      if (!r || !r.ok) { DELIVERY.err = T('dl.fail'); renderAccountPane(); return; }
+      DELIVERY.err = '';
+      var by = {};
+      DELIVERY.items.forEach(function (x) { by[x.delivered_id] = x; });
+      (r.items || []).forEach(function (x) { by[x.delivered_id] = x; });
+      DELIVERY.items = Object.keys(by).map(function (k) { return by[k]; });
+      if (r.total != null) DELIVERY.total = r.total;
+      DELIVERY.more = !!r.has_more;
+      if (r.next_before) DELIVERY.nextBefore = r.next_before;
+      dlRecompute();
+      renderAccountPane();
+    }).catch(function () {
+      DELIVERY.busy = false; DELIVERY.err = T('dl.fail'); renderAccountPane();
+    });
+  }
+  // 导出 (2026-09-25 owner: "固定显示 200, 不能翻页, 如何看全部内容"): 以前一次 limit=500,
+  //   852 条只导一半。现在**逐页循环**拉全 (keyset), CSV 只在第一页带表头 (csv_header)。
   function deliveryDownload(fmt) {
-    call('vibe_delivery', { limit: 500, include_body: true, format: fmt }).then(function (r) {
-      if (!r || !r.ok) { notify(T('dl.fail'), 'err'); return; }
-      var text = (fmt === 'csv') ? (r.csv || '') : JSON.stringify(r, null, 2);
-      var type = (fmt === 'csv') ? 'text/csv' : 'application/json';
-      var name = 'vibedollar-delivery.' + (fmt === 'csv' ? 'csv' : 'json');
+    var all = [], csvParts = [], before = 0, guard = 0, first = true;
+    function step() {
+      var args = { limit: 500, include_body: true, format: fmt, before_id: before };
+      if (DELIVERY.scope) args.subscription_id = DELIVERY.scope;
+      if (fmt === 'csv' && !first) args.csv_header = false;
+      return call('vibe_delivery', args).then(function (r) {
+        if (!r || !r.ok) throw new Error('delivery export failed');
+        if (fmt === 'csv') csvParts.push(String(r.csv || ''));
+        else all = all.concat(r.items || []);
+        before = Number(r.next_before || 0);
+        first = false;
+        guard += 1;
+        if (r.has_more && before > 0 && guard < 40) return step();   // 40 页 = 2 万条, 防呆
+        return true;
+      });
+    }
+    notify(T('dl.exporting'), 'warn');
+    step().then(function () {
+      var text, type, name;
+      if (fmt === 'csv') {
+        text = csvParts.join('\n'); type = 'text/csv'; name = 'vibedollar-delivery.csv';
+      } else {
+        text = JSON.stringify({ schema: 'vibedollar.delivery/v1', generated_at:
+          new Date().toISOString(), count: all.length, total: all.length, items: all }, null, 2);
+        type = 'application/json'; name = 'vibedollar-delivery.json';
+      }
       var a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([text], { type: type }));
       a.download = name;
@@ -283,7 +383,10 @@
     if (id === 'dlRefresh') { loadDelivery(!!DELIVERY.wm); return; }
     if (id === 'dlJson') { deliveryDownload('json'); return; }
     if (id === 'dlCsv') { deliveryDownload('csv'); return; }
-    if (id === 'dlClearF') { DELIVERY.filters = {}; renderAccountPane(); return; }
+    if (id === 'dlClearF') { DELIVERY.filters = {}; DELIVERY.page = 1; renderAccountPane(); return; }
+    if (id === 'dlMore') { loadMoreDelivery(); return; }
+    if (id === 'dlPrev') { DELIVERY.page = Math.max(1, DELIVERY.page - 1); renderAccountPane(); return; }
+    if (id === 'dlNext') { DELIVERY.page = DELIVERY.page + 1; renderAccountPane(); return; }
     // 表头排序: 同列再点 = 换向; 换列 = 默认倒序
     var th = (t && t.closest) ? t.closest('th.dl-sort') : null;
     if (th) {
@@ -301,6 +404,7 @@
     if (!k || !/^dlf-/.test(t.id || '')) return;
     DELIVERY.filters = DELIVERY.filters || {};
     DELIVERY.filters[k] = String(t.value || '');
+    DELIVERY.page = 1;   // 改了筛选就回第一页 (否则会停在一个空页上)
     dlRefreshRows();
   }
   document.addEventListener('input', dlOnFilter);

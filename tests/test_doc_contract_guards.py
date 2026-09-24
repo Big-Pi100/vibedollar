@@ -2201,6 +2201,16 @@ def t_delivery():
        and "--c-border-control" in _css and "--r-md" in _css,
        "1bm.t 筛选器在**工具条**里、复用时站控件语汇 (--r-md / --c-border-control / --c-surface-2), "
        "排序箭头走 CSS ::after —— owner: 筛选排序的组件太难看, 跟整个风格完全不搭")
+    ck("before_id: int = 0" in mcp and '"has_more": bool(_has_more),' in mcp
+       and '"next_before": int(_next_before), "items": items}' in mcp
+       and "_has_more = len(rows) > n" in mcp and "csv_header" in mcp,
+       "1bm.u 服务端 **keyset 翻页**: before_id 游标 + total/has_more/next_before 信封 "
+       "(取 n+1 条判有无下一页) + CSV 逐页导出只带一次表头 —— owner: 固定显示 200, 不能翻页, 如何看全部内容")
+    ck("function loadMoreDelivery(" in _js and "function dlPagerHtml(" in _js
+       and 'id="dlMore"' in _js and 'id="dlPrev"' in _js and 'id="dlNext"' in _js
+       and "before_id: before" in _js and "args.csv_header = false;" in _js and "dlPageRows()" in _js
+       and ".dl-pager" in _css,
+       "1bm.v app: 载入更多(keyset) + 上下页(每页 100) + 导出逐页循环拉全 —— 一页一页看得到全部")
     ck("'dl.bDelivered'" in _js and "'dl.bLog'" in _js and "dl-src" in _js,
        "1bm.m 判定列标**依据** (池内已交付 / 仅交付记录) —— 交付表每行都已交付, 不标来源会让人"
        "以为'全是人工判过的'")

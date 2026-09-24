@@ -281,6 +281,12 @@
   .dl-tools input.dl-t:focus, .dl-tools select.dl-s:focus {
     border-color:var(--accent); outline:none; }
   .dl-count { margin-left:auto; color:var(--c-dim); font-size:var(--fs-12); white-space:nowrap; }
+  /* 翻页行 (2026-09-25 owner: 如何看全部内容): 左 = 载入更多, 右 = 上一页/第 x/y 页/下一页 */
+  .dl-pager { display:flex; flex-wrap:wrap; gap:var(--space-8); align-items:center;
+    margin-top:var(--space-8); }
+  .dl-page { display:inline-flex; align-items:center; gap:var(--space-6); margin-left:auto; }
+  .dl-page-txt { color:var(--c-dim); font-size:var(--fs-12); white-space:nowrap; }
+  .dl-pager .btn[disabled] { opacity:.45; cursor:default; }
   .dl-table td { padding:var(--space-6) var(--space-8); border-bottom:var(--line) solid var(--c-border);
     vertical-align:top; white-space:normal; overflow-wrap:anywhere; word-break:break-word; }
   .dl-table .dl-draft { color:var(--c-muted); }
