@@ -1833,7 +1833,7 @@ checklist 管的是"下次新增时"。守卫是网，约定是路。
 
 | 报的问题 | 真因 | 修法 | 判据 |
 |---|---|---|---|
-| 侧栏"写入额度余量 29/30"不需要 | 该桶管的是"改词表/建订阅"这类**写操作** —— app 退场后用户已经没有这些动作 | `RATE_BUCKETS` 去掉 `write`（只留 计费/读，仍取"最紧的那个"） | 1bo.q |
+| 侧栏余量行不需要（先"写入额度余量 29/30"，再"Read calls left 958/960 怎么还在?"） | 第一刀只删了 write 桶，owner 立刻发现 read 那格还在 ⇒ 结论是**用户要交付表，不要限流仪表盘** | 侧栏**整行退场**（`statRate` / `renderRateStat` / `rateTightest` / TTL / 30s 心跳全删），只留**计费桶的 toast 预警**（领取要花钱，快用完必须说一句）；app 里于是**零定时器** | 1bo.q / 1bn.a / `tests/test_app_rate_hint.py` ②⑧ |
 | "本月领取 –/– / 今日领取 –/–" | 我的 `vibe_app_bootstrap` 集成把 `{ok, balance, data}` **信封**当成了余额对象 → `state.balance.claim_quota` 恒 undefined（服务端一直是好的：`claim_quota.month_used/limit` 都在） | bootstrap 路返回余额**本体**；消费侧 `bal.balance || bal` 两条路都认 | 1bo.p |
 | Draft 全是 "no reply — no draft needed" 没理由、没建议 | 只落了 `draft_skip=dont_reply`，**没落原因**；而原因在 advise 时本来是有结构的（`draft_hold.level` + `blocks[].code`） | 新列 `draft_skip_reason`（=`level:code,code`）+ 交付 JSON 带 `draft.skip_level`/`skip_codes` 与 `account_safety`；app 按 code 渲染理由与建议（账号层面 → 先养号） | 1bm.p/q |
 

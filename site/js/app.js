@@ -624,15 +624,15 @@
   // 也无法在"再领一批 / 再提交一次"之前判断还剩几个名额。
   // 现在: 侧栏一格显示**最快会挡住你**的那个桶 (服务端真值, 不是客户端估算),
   // 进入警戒区提示一次 (复位后可再提示), 撞上时把"自动重试"也说出来。
-  // 2026-09-25 (owner: 写入额度余量 29/30 不需要, 删了): write 桶**不再进侧栏** ——
-  //   app 退场后已经没有改词表/建订阅这类写操作, 显示了只会让人以为额度快用完了。
-  //   保留 pipeline (计费=领取) 与 read, 仍按 最快会挡住你 取最紧的那个。
-  var RATE_BUCKETS = ['pipeline', 'read'];   // 显示优先级: 计费主路径在前
+  // 2026-09-25 (owner 两次: 先「写入额度余量不需要, 删了」, 再「Read calls left 958/960 怎么还在?」):
+  //   **侧栏不再显示任何余量行** —— 用户要的是交付表, 不是限流仪表盘。
+  //   只留**计费桶的事前预警** (toast): 领取要花钱, 快用完时必须说一句;
+  //   read / write 两个桶连跟踪都不做了 (app 自己那几次读远够不着 480-960/min)。
+  var RATE_BUCKETS = ['pipeline'];   // 只预警计费桶
   var RATE_WARN_RATIO = 0.2;    // 余量 ≤ 20% 视为警戒
   var RATE_WARN_MIN = 2;        // 且至少 ≤ 2 次 —— 小额度档位才不会被天天误报
   var RATE_TOAST_COOLDOWN_MS = 30000;  // 同一波限流只提示一次
-  var RATE_TTL_MS = 90000;      // 读数只在它那个 60s 窗口内有意义 (1.5 窗口后作废)
-  var RATE_TICK_MS = 30000;     // 过期读数自己消失, 不留一个几分钟前的假"实时值"
+  // (2026-09-25: 读数有效期 TTL 与 30s 心跳常量随余量格一起删除 —— 没有显示就没有"过期读数")
   var rateState = {};           // {bucket: {limit, used, remaining, ts}}
   var rateWarned = {};          // {bucket: true} 已提示过 (回安全区复位 → 不刷屏)
   var rateBlockedAt = 0;
@@ -649,15 +649,8 @@
     return Math.max(RATE_WARN_MIN, Math.ceil(Number(limit || 0) * RATE_WARN_RATIO));
   }
 
-  // 读数是否还在有效期内 —— 过了窗口的旧值必须当"不知道", 不能当"还剩这么多"
-  function rateFresh(s) {
-    return !!(s && s.limit && (Date.now() - (s.ts || 0)) <= RATE_TTL_MS);
-  }
-
-  function startRateTimer() {
-    if (state.rateTimer) return;
-    state.rateTimer = setInterval(function () { renderRateStat(); }, RATE_TICK_MS);
-  }
+  // (2026-09-25: rateFresh / startRateTimer / renderRateStat 全部删除 —— 侧栏不显示余量之后
+  //  "过期读数"这个问题不存在了; app 里也**不再有任何 setInterval 定时器**。)
 
   // 记下服务端真值。quiet=true 用于"超限错误体"(它自带 limit/used 但没有 remaining,
 
@@ -671,7 +664,6 @@
     var rem = (rate.remaining == null) ? Math.max(0, lim - used) : Number(rate.remaining) || 0;
     if (!lim) return;
     rateState[b] = { limit: lim, used: used, remaining: rem, ts: Date.now() };
-    renderRateStat();
     if (rem <= rateWarnAt(lim)) {
       if (!quiet && !rateWarned[b]) {
         rateWarned[b] = true;
@@ -682,40 +674,7 @@
     }
   }
 
-  // "最快会挡住你"的桶 = 余量比例最小的那个 (比例相同按 RATE_BUCKETS 顺序)
-  function rateTightest() {
-    var best = null;
-    for (var i = 0; i < RATE_BUCKETS.length; i++) {
-      var b = RATE_BUCKETS[i], s = rateState[b];
-      if (!rateFresh(s)) continue;
-      var r = s.remaining / s.limit;
-      if (!best || r < best.r - 1e-9) best = { b: b, r: r, s: s };
-    }
-    return best;
-  }
-
-  function renderRateStat() {
-    var cell = $('statRate'), lab = $('statRateLbl'), val = $('statRateVal');
-    if (!cell || !lab || !val) return;   // 未登录/未渲染
-    var t = rateTightest();
-    if (!t) {
-      lab.textContent = T('top.rate');
-      val.textContent = '–';
-      cell.className = 'side-stat wide';
-      cell.title = T('rate.tipNone');
-      return;
-    }
-    var warn = t.s.remaining <= rateWarnAt(t.s.limit);
-    lab.textContent = T(RATE_LABEL_KEY[t.b] || 'top.rate');
-    val.textContent = t.s.remaining + '/' + t.s.limit;
-    cell.className = 'side-stat wide' + (warn ? ' warn' : '');
-    var parts = [];
-    for (var i = 0; i < RATE_BUCKETS.length; i++) {
-      var b = RATE_BUCKETS[i], s = rateState[b];
-      if (rateFresh(s)) parts.push(rateBucketText(b) + ' ' + s.remaining + '/' + s.limit);
-    }
-    cell.title = parts.join(' · ') + ' — ' + T('rate.tip');
-  }
+  // (renderRateStat / rateTightest 已删 —— 侧栏不再有余量格, 详见 RATE_BUCKETS 上方注释)
 
   // 撞上限流: 自动重试是**有代价**的行为 (这次调用要等 N 秒), 必须说出来
   function rateBlockedToast(body) {
@@ -886,14 +845,11 @@
       '<div class="side-stat"><div class="lbl">' + esc(T('top.tier')) + '</div><div class="val">' + tier + '</div></div>' +
       '<div class="side-stat"><div class="lbl">' + esc(T('top.balance')) + ' (' + esc(curCode.toUpperCase()) + ')</div><div class="val">' + sym + credit + '</div></div>' +
       '<div class="side-stat"><div class="lbl">' + esc(T('top.quota')) + '</div><div class="val">' + esc(qUsed) + '/' + esc(qLimit) + '</div></div>' +
-      '<div class="side-stat"><div class="lbl">' + esc(T('top.daily')) + '</div><div class="val">' + esc(dayUsed) + '/' + esc(dayCap) + '</div></div>' +
-      // 2026-09-2x: 接口余量 (服务端 rate 真值) —— 横跨两列, 放"哪个桶 + 余量/上限"
-      '<div class="side-stat wide" id="statRate"><div class="lbl" id="statRateLbl">' + esc(T('top.rate')) + '</div>' +
-      '<div class="val" id="statRateVal">–</div></div>';
+      '<div class="side-stat"><div class="lbl">' + esc(T('top.daily')) + '</div><div class="val">' + esc(dayUsed) + '/' + esc(dayCap) + '</div></div>';
+    // 2026-09-25 (owner): 这里原来还有一格"接口余量" (statRate) —— 已删, 侧栏只留
+    //   等级 / 余额 / 本月领取 / 今日领取。计费桶的预警走 toast (见 recordRate)。
     renderNotify();
     renderProfileRow();   // P2b: 侧栏 Reddit 账号回显
-    renderRateStat();     // 2026-09-2x: 用量格必须在 innerHTML 之后回填 (元素是刚建的)
-    startRateTimer();     // 过期读数靠这个 30s 心跳自己清掉
   }
 
   // 邮件提醒开关 (2026-09-12 owner): 状态来自 vibe_balance.notify_leads

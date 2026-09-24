@@ -68,20 +68,24 @@ def t_source():
 
 
 def t_display():
-    print("== ② 显示 (侧栏一格, 横跨两列) ==")
+    print("== ② 显示 (2026-09-25 owner 改口径: 侧栏**不再显示**余量) ==")
+    # owner 两次原话: ① 「左侧栏的写入额度余量 29/30 不需要, 删了」
+    #                ② 「Read calls left 958/960 —— 怎么还在?」
+    #   ⇒ 结论: 侧栏一格余量都不留 (用户要的是交付表, 不是限流仪表盘)。
+    #     但**计费桶的事前预警**保留 (toast): 领取要花钱, 快用完必须说一句。
     rts = JS.split("function renderTopStats(")[1].split("function renderNotify(")[0]
-    ck('id="statRate"' in rts and 'id="statRateLbl"' in rts and 'id="statRateVal"' in rts,
-       "②a 统计区新增接口余量格")
-    ck("renderRateStat();" in rts, "②b 渲染完 innerHTML 后回填 (元素是刚建的)")
-    ck(rts.index("el.innerHTML =") < rts.index("renderRateStat();"),
-       "②c 回填在 innerHTML **之后**")
+    ck('id="statRate"' not in JS and "function renderRateStat(" not in JS
+       and "function rateTightest(" not in JS,
+       "②a 侧栏不再有余量格 (statRate / renderRateStat / rateTightest 全删)")
+    ck("function rateFresh(" not in JS and "function startRateTimer(" not in JS
+       and "RATE_TTL_MS" not in JS,
+       "②b 显示侧代码整体退场 (最紧桶/有效期/心跳都不再需要)")
+    ck("setInterval(" not in JS,
+       "②c app 里**一个定时器都没有** (余量格的心跳是最后一个)")
     ck("applyLang" in JS and "renderTopStats();" in JS.split("function applyLang(")[1][:4000],
-       "②d 语言切换会重绘统计 → 余量格文案随之切换")
-    rrs = JS.split("function renderRateStat(")[1].split("function rateBlockedToast(")[0]
-    ck("rateTightest()" in rrs, '②e 显示"最快会挡住你"的那个桶')
-    ck("'side-stat wide'" in rrs and "' warn'" in rrs, "②f 警戒时给格子加 warn 类")
-    ck("parts.join(' · ')" in rrs and "cell.title" in rrs,
-       "②g 悬停给出三桶完整余量 (不只当前桶)")
+       "②d 语言切换仍会重绘统计 (等级/余额/领取格)")
+    ck("var RATE_BUCKETS = ['pipeline'];" in JS,
+       "②e 只跟踪**计费桶** (read/write 连跟踪都不做)")
 
 
 def t_threshold():
@@ -129,7 +133,8 @@ def t_i18n():
 
     miss = [k for k in need if not ("zh:" in entry(k) and "en:" in entry(k))]
     ck(not miss, "⑤d 每个用到的键都有 zh + en", miss)
-    ck(len(need) >= 10, "⑤e 覆盖: 格子标签 + 三桶名 + 三桶标签 + 提示/警戒/超限", need)
+    ck(len(need) >= 9 and {"top.rate", "rate.warnToast", "rate.blocked"} <= set(need),
+       "⑤e 覆盖: 计费桶名 + 桶标签 + 提示/警戒/超限 (余量格退场后不再需要 rate.tip*) ", need)
     # 文案里必须带数值占位符 (否则用户不知道还剩多少)
     w = entry("rate.warnToast")
     b = entry("rate.blocked")
@@ -150,17 +155,16 @@ def t_style():
 
 
 def t_ttl():
-    print("== ⑧ 过期读数不作数 (窗口过了就不能再当\"实时值\") ==")
-    ck("var RATE_TTL_MS = 90000;" in JS, "⑧a TTL = 1.5 × 60s 窗口")
-    ck("Date.now() - (s.ts || 0)) <= RATE_TTL_MS" in JS, "⑧b rateFresh 按 ts 判有效期")
-    tight = JS.split("function rateTightest(")[1].split("function renderRateStat(")[0]
-    ck("if (!rateFresh(s)) continue;" in tight, "⑧c 过期读数不参与\"最紧的桶\"")
-    rrs = JS.split("function renderRateStat(")[1].split("function rateBlockedToast(")[0]
-    ck("if (rateFresh(s)) parts.push(" in rrs, "⑧d 过期读数不进悬停清单")
-    ck("var RATE_TICK_MS = 30000;" in JS and "setInterval(function () { renderRateStat(); }, RATE_TICK_MS)" in JS,
-       "⑧e 30s 心跳 → 过期后自己变回 \"–\"")
-    ck("startRateTimer();" in JS.split("function renderTopStats(")[1].split("function renderNotify(")[0],
-       "⑧f 心跳只在侧栏渲染后启动 (登录后)")
+    print("== ⑧ 显示退场后: 无 TTL / 无心跳 / 无定时器 ==")
+    # 余量格在时, "读数过期"是个真问题 (60s 窗口的旧值不能当实时值) —— 所以才要 TTL + 30s 心跳。
+    # 2026-09-25 owner 把格子删了之后, 这两个机制**连带退场**: 没有显示就没有过期读数。
+    ck("RATE_TTL_MS" not in JS and "RATE_TICK_MS" not in JS,
+       "⑧a TTL / 心跳常量随格子删除")
+    ck("setInterval(" not in JS, "⑧b app 里不再有任何定时器")
+    ck("rateState[b]" in JS and "rateWarned[b]" in JS,
+       "⑧c 只保留**预警所需**的最小状态 (本窗口读数 + 是否已提示)")
+    ck("function rateBlockedToast(" in JS and "RATE_TOAST_COOLDOWN_MS" in JS,
+       "⑧d 撞限流的提示 (带冷却) 仍在 —— 那是钱相关, 不属于\"余量显示\"")
 
 
 def t_live():

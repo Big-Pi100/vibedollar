@@ -2034,10 +2034,8 @@ def t_app_no_poll():
     """
     print("== 1bn. app 端不轮询 (纯手动) ==")
     js = src("site/js/app.js")
-    ck(js.count("setInterval(") == 1
-       and "setInterval(function () { renderRateStat(); }" in js,
-       "1bn.a 全 app 只剩一个 setInterval (限流窗口的纯 UI 倒计时, 不发请求); "
-       "网络轮询一个都不许留")
+    ck(js.count("setInterval(") == 0,
+       "1bn.a 全 app **零定时器** (网络轮询 3 个 + 限流余量格的心跳 1 个, 全部退场)")
     ck("function startSubTimer() { stopSubTimer(); }" in js
        and "function startPendTimer() { stopPendTimer(); }" in js,
        "1bn.b 两个网络轮询入口作废 (名字保留 = 调用点不动; 语义 = 不轮询)")
@@ -2121,9 +2119,10 @@ def t_app_delivery_only():
        and "{ ok: true, balance: d.balance }," in js,
        "1bo.p 余额**信封** bug: bootstrap 路返回的必须是余额本体 —— 原来把 {ok,balance,data} 当余额, "
        "claim_quota 恒 undefined ⇒ 侧栏'本月领取 / 今日领取'永远 -/- (owner 报)")
-    ck("var RATE_BUCKETS = ['pipeline', 'read'];" in js
-       and "'write'" not in js.split("RATE_BUCKETS = ")[1][:60],
-       "1bo.q 侧栏不再显示 write 桶 (owner: 写入额度余量 29/30 不需要, 删了)")
+    ck("var RATE_BUCKETS = ['pipeline'];" in js and 'id="statRate"' not in js
+       and "function renderRateStat(" not in js,
+       "1bo.q 侧栏**不再显示任何余量行** (owner 两次: 写入额度余量删了 → Read calls left 怎么还在?) "
+       "—— 只留计费桶的 toast 预警")
     ck('class="card u-display-none" id="subNewCard"' in html
        and 'side-healthbtn u-display-none" id="sideHealth"' in html
        and 'side-switchrow u-display-none"' in html
