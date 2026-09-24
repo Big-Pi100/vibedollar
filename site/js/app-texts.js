@@ -232,7 +232,15 @@ window.VibeLangTexts = {
   'wu.sub': { zh: "扫描低风险社区 → 复制任务书给 agent → 发完记账", en: "Scan a low-risk sub → hand the task book to your agent → log it" },
   'wu.today': { zh: "今天 {n} 条", en: "{n} today" },
   // 2026-09-24 (归一化): 养号是一条订阅 —— 侧栏显示"今日 x/5"(它没有线索数), 界面说清配额口径
-  'wu.sideMeta': { zh: "今日 {u}/{c} 条", en: "{u}/{c} today" },
+  'wu.sideMeta': { zh: "今日 {u}/{c} 条 · +{k} 赞", en: "{u}/{c} today · +{k} karma" },
+  // 2026-09-24 (owner: "让养号值不值一眼可见"): 养号效果卡
+  'wu.effTitle': { zh: "养号效果", en: "Warm-up effect" },
+  'wu.effPosted': { zh: "已发 {n} 条", en: "{n} posted" },
+  'wu.effAlive': { zh: "存活 {p}", en: "{p} alive" },
+  'wu.effKarma': { zh: "累计 +{k} 赞", en: "+{k} karma" },
+  'wu.effReplies': { zh: "有人回 {n}", en: "{n} replies" },
+  'wu.effBySub': { zh: "分社区(赞/条):", en: "by community (karma/posts):" },
+  'wu.effBest': { zh: "最好的几条:", en: "Best comments:" },
   // 2026-09-24 (owner 选 A): 养号订阅能暂停也能恢复
   'wu.pause': { zh: "暂停养号", en: "Pause warm-up" },
   'wu.resume': { zh: "恢复养号", en: "Resume warm-up" },

@@ -1680,6 +1680,37 @@ def t_warmup_pause_resume():
        "1bc.f skill 两份都写了这个工具, 并点明与 vibe_unsubscribe(cancelled) 的区别")
 
 
+def t_warmup_effect_dashboard():
+    """1bd. 养号效果进订阅侧仪表盘 (2026-09-24 owner: "让养号值不值一眼可见")。
+
+    养号唯一的产出 = **评论活着 + 拿到赞 (≈karma)**。只看"发了几条"看不出值不值 ——
+    所以订阅摘要 (侧栏那条养号订阅) 要带 effect: 存活率 / 累计赞 / 有人回 / 分社区 / **最好的几条(可点开)**。
+    """
+    print("== 1bd. 养号效果进订阅侧仪表盘 ==")
+    wu = src("vibedollar_v2/pipeline/warmup.py")
+    ck("owner: \"把养号效果接进订阅侧仪表盘" in wu or "让养号值不值一眼可见" in wu,
+       "1bd.a effect_stats 注释记了口径来源")
+    ck('d["permalink"] = ("https://www.reddit.com/r/%s/comments/%s/comment/%s/"' in wu
+       and "post_id, score, replies_n, state FROM warmup_log" in wu,
+       "1bd.b 最好的几条带 **post_id + 永久链接** (界面能直接点开那条评论)")
+    ws = src("vibedollar_v2/pipeline/warmup_sub.py")
+    ck("with_effect: bool = False" in ws and 'out["effect"] = {"days"' in ws
+       and "effect_stats" in ws and "效果只是展示" in ws,
+       "1bd.c 订阅摘要支持 with_effect (侧栏/面板共用一份口径; 失败不影响摘要)")
+    mcp = src("vibedollar_v2/mcp_server.py")
+    ck("_wsum = _ws.summary(key, conn=conn, with_effect=True)" in mcp,
+       "1bd.d vibe_list_subs 的养号行带效果 (侧栏就能看到有没有在涨 karma)")
+    js = src("site/js/app.js")
+    ck("function warmupEffectHtml(" in js and "effBlock" in js
+       and "wu.effKarma" in js and "b.permalink" in js,
+       "1bd.e 养号面板: 效果卡 (已发/存活率/累计赞/有人回 + 分社区 + 最好的几条, 可点开)")
+    ck("wuKarma" in js and "k: wuKarma" in js,
+       "1bd.f 侧栏养号行显示「今日 x/5 · +k 赞」")
+    tx = src("site/js/app-texts.js")
+    ck("'wu.effTitle'" in tx and "'wu.effBest'" in tx and "'wu.effBySub'" in tx,
+       "1bd.g 效果卡文案齐 (zh/en)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1738,6 +1769,7 @@ def main():
     t_warmup_delivered_writeback()
     t_warmup_taskbook_lang()
     t_warmup_pause_resume()
+    t_warmup_effect_dashboard()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

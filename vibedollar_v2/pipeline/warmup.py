@@ -788,11 +788,18 @@ def effect_stats(api_key: str, days: int = 30) -> dict:
                            "replies_sum": int(d.get("replies_sum") or 0),
                            "alive_rate": (round(al / wid, 3) if wid else None)})
         try:
+            # 2026-09-24 (owner: "把养号效果接进订阅侧仪表盘, 让养号值不值一眼可见"):
+            #   best 要把 **post_id + 永久链接** 带上 —— 界面要能直接点开那条评论看。
             for r in c.execute(
-                    "SELECT comment_id, sub, score, replies_n, state FROM warmup_log "
+                    "SELECT comment_id, sub, post_id, score, replies_n, state FROM warmup_log "
                     "WHERE api_key=? AND state='alive' AND COALESCE(score,0) > 0 "
                     "ORDER BY score DESC LIMIT 3", (api_key,)).fetchall():
-                best.append(dict(r))
+                d = dict(r)
+                _cid = str(d.get("comment_id") or "")
+                _post = str(d.get("post_id") or "")
+                d["permalink"] = ("https://www.reddit.com/r/%s/comments/%s/comment/%s/"
+                                  % (d.get("sub"), _post, _cid) if (_cid and _post) else None)
+                best.append(d)
         except Exception:  # noqa: BLE001
             best = []
     except Exception as e:  # noqa: BLE001

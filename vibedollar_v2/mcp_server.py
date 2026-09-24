@@ -3938,7 +3938,9 @@ def vibe_list_subs(
         #   每个账号都保证有一条 track_type='warmup' 的订阅 (幂等), 于是它天然出现在左侧栏里。
         from vibedollar_v2.pipeline import warmup_sub as _ws
         _ws.ensure(key, conn)
-        _wsum = _ws.summary(key, conn=conn)
+        # 2026-09-24 (owner: "让养号值不值一眼可见"): 养号行带**效果** (存活率/累计赞/最好的几条) ——
+        #   侧栏就能看到"有没有在涨 karma", 不用点进去。
+        _wsum = _ws.summary(key, conn=conn, with_effect=True)
         subs = conn.execute(
             "SELECT id, product, status, created_at, last_run_at, last_run_n, total_leads, "
             "sd_json, COALESCE(track_type,'') FROM product_subs WHERE api_key=? ORDER BY id DESC",

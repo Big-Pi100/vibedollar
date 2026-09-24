@@ -979,7 +979,9 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       // 2026-09-24: 养号订阅显示"今日 x/5 · 状态"(它没有线索数), 与需求订阅区别开
       var wu = (s.track_type === 'warmup') ? (s.warmup || {}) : null;
       var wuDaily = (wu && wu.daily) || {};
-      var metaTxt = wu ? (T('wu.sideMeta', { u: wuDaily.used || 0, c: wuDaily.cap || 5 }))
+      // 2026-09-24: 养号行同时给"今天发了几条"和"累计涨了多少赞" —— 侧栏一眼看出值不值
+      var wuKarma = ((wu && wu.effect) || {}).score_sum || 0;
+      var metaTxt = wu ? (T('wu.sideMeta', { u: wuDaily.used || 0, c: wuDaily.cap || 5, k: wuKarma }))
                        : (T('sub.newLeads') + ': <b>' + newLeads + '</b>');
       var on = state.curSub && state.curSub.id === s.id ? ' on' : '';
       // 2026-09-24: 养号订阅按界面语言显示名字 (服务端只给 "Karma Warm-up" 这一个英文名)
@@ -3772,15 +3774,16 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       bindWarmup(pane);
       return;
     }
+    var effBlock = warmupEffectHtml(pl.effect || {});
     var list = WU_STATE.threads.filter(function (d) {
       return stg === 'all' ? true : !d.logged;
     });
     if (!list.length) {
-      pane.innerHTML = bar + paneEmpty('◌', T('wu.pickSub'), T('wu.pickSubHint'), '', '');
+      pane.innerHTML = bar + effBlock + paneEmpty('◌', T('wu.pickSub'), T('wu.pickSubHint'), '', '');
       bindWarmup(pane);
       return;
     }
-    pane.innerHTML = bar + list.map(function (d) {
+    pane.innerHTML = bar + effBlock + list.map(function (d) {
       var age = d.created_utc ? Math.max(0, Math.round((Date.now() / 1000 - Number(d.created_utc)) / 3600)) : null;
       return '<div class="lead u-opacity-_94" data-wu="' + esc(d.post_id) + '">' +
         '<div class="lead-main"><div class="lead-top">' +
@@ -3816,6 +3819,38 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
 
   // 已发清单的一张卡 = 「这条评论现在怎么样」: 状态 + 赞数(≈karma) + 有人回 + 复查次数 + 草稿原文。
   //   没有 comment_id 的行明确标「查不了证」并告诉用户怎么补 (再点一次「我已发」粘链接)。
+  // 2026-09-24 (owner: "把养号效果接进订阅侧仪表盘, 让养号值不值一眼可见"):
+  //   效果卡 = 发了多少 / 存活率 / 累计赞(≈karma) / 有人回 + 分社区 top3 + **最好的几条**(可点开)。
+  //   数据 = vibe_warmup_subs 回执里的 effect (服务端零外部请求, 全部来自 6 小时复查的台账)。
+  function warmupEffectHtml(eff) {
+    eff = eff || {};
+    if (eff.error) return '';        // 服务端给了错误就不画卡 (不把原始错误文案端给用户)
+    if (!eff.logged) return '';
+    var ar = (eff.alive_rate == null ? '—' : Math.round(eff.alive_rate * 100) + '%');
+    var chips = [
+      T('wu.effPosted', { n: eff.logged }),
+      T('wu.effAlive', { p: ar }),
+      T('wu.effKarma', { k: eff.score_sum || 0 }),
+      T('wu.effReplies', { n: eff.replies_sum || 0 })
+    ].map(function (x) { return '<span class="mi meta-kw">' + esc(x) + '</span>'; }).join('');
+    var subs = (eff.by_sub || []).slice(0, 3).map(function (b) {
+      return 'r/' + String(b.sub || '') + ' ▲' + (b.score_sum || 0) + '/' + (b.n || 0);
+    }).join(' · ');
+    var best = (eff.best || []).slice(0, 3).map(function (b) {
+      var label = esc('r/' + String(b.sub || '') + ' ▲' + (b.score || 0) +
+                      (b.replies_n ? ' 💬' + b.replies_n : ''));
+      return '<span class="mi meta-kw">' +
+        (b.permalink ? '<a href="' + esc(b.permalink) + '" target="_blank" rel="noopener">' + label + '</a>'
+                     : label) + '</span>';
+    }).join(' ');
+    return '<div class="lead u-opacity-_94"><div class="lead-main"><div class="lead-top">' +
+      '<span class="lead-sub">' + esc(T('wu.effTitle')) + '</span>' + chips + '</div>' +
+      (subs ? '<div class="mi">' + esc(T('wu.effBySub')) + ' ' + esc(subs) + '</div>' : '') +
+      (best ? '<div class="mi u-margin-top-5px">' + esc(T('wu.effBest')) + ' ' + best + '</div>' : '') +
+      '<div class="mi">' + esc(T('wu.effectNote')) + '</div>' +
+      '</div></div>';
+  }
+
   function wuSentCardHtml(it) {
     var st = String(it.state || '');
     var sc = (it.score == null ? 0 : it.score);

@@ -319,17 +319,34 @@ def mark_lead_delivered(api_key: str, sub: str = "", post_id: str = "",
                 pass
 
 
-def summary(api_key: str, create: bool = False, conn=None) -> dict:
-    """养号订阅摘要 (侧栏 / 工作台 / 回执共用): 状态 + 今日进度 + 配额口径。
+def summary(api_key: str, create: bool = False, conn=None, with_effect: bool = False) -> dict:
+    """养号订阅摘要 (侧栏 / 工作台 / 回执共用): 状态 + 今日进度 + 配额口径 (+ 可选效果)。
 
     create=True 时缺行会补建 (调用方 = 用户交互路径); 默认**不建行** (只读路径不写库)。
+    with_effect=True 时附**效果块** (存活率 / 累计赞 / 有人回 / 分社区 / 最好的几条) ——
+    2026-09-24 (owner: "让养号值不值一眼可见"): 侧栏与面板都要能直接看到"养号有没有在涨 karma",
+    而不是只看到"发了几条"。代价是两条 warmup_log 小查询 (只在用户交互路径用)。
     """
     if create:
         ensure(api_key, conn)
     row = get(api_key, conn)
     st = str(row.get("status") or "") or "active"
-    return {"sub_id": int(row.get("id") or 0), "status": st, "track_type": TRACK_TYPE,
-            "product": row.get("product") or DISPLAY_NAME,
-            "active": st not in ("paused", "cancelled"),
-            "communities": len(communities(api_key, conn)),
-            "daily": today(api_key), "quota_note": QUOTA_NOTE}
+    out = {"sub_id": int(row.get("id") or 0), "status": st, "track_type": TRACK_TYPE,
+           "product": row.get("product") or DISPLAY_NAME,
+           "active": st not in ("paused", "cancelled"),
+           "communities": len(communities(api_key, conn)),
+           "daily": today(api_key), "quota_note": QUOTA_NOTE}
+    if with_effect:
+        try:
+            from vibedollar_v2.pipeline.warmup import effect_stats
+            _e = effect_stats(api_key) or {}
+            out["effect"] = {"days": _e.get("days"), "logged": _e.get("logged"),
+                             "alive": _e.get("alive"), "with_comment_id": _e.get("with_comment_id"),
+                             "alive_rate": _e.get("alive_rate"), "score_sum": _e.get("score_sum"),
+                             "score_avg": _e.get("score_avg"), "replies_sum": _e.get("replies_sum"),
+                             "by_sub": (_e.get("by_sub") or [])[:3],
+                             "best": (_e.get("best") or [])[:3],
+                             "note": _e.get("note")}
+        except Exception as e:  # noqa: BLE001 — 效果只是展示, 失败不影响订阅摘要
+            out["effect"] = {"error": str(e)[:80]}
+    return out
