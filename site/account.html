@@ -195,7 +195,7 @@
             <h4 data-i18n="ac.topup.creem">Creem · card (USD → USD wallet)</h4>
             <div class="topup-row">
               <span class="topup-currency">$</span>
-              <input type="number" id="topup-usd" data-i18n-ph="ac.topup.phUsd" placeholder="输入充值金额（$1-$200）" min="1" max="200" step="any" inputmode="decimal">
+              <input type="number" id="topup-usd" data-i18n-ph="ac.topup.phUsd" placeholder="Amount to top up ($1-$200)" min="1" max="200" step="any" inputmode="decimal">
             </div>
             <div class="topup-presets">
               <button type="button" class="preset-btn" data-usd="5">$5</button>
@@ -204,14 +204,14 @@
               <button type="button" class="preset-btn" data-usd="50">$50</button>
               <button type="button" class="preset-btn" data-usd="100">$100</button>
             </div>
-            <p class="topup-hint" data-i18n="ac.topup.hintCreem">金额将在 Creem 页面确认（Pay What You Want，$1 – $200）；付 $1 得 $1 美元钱包额度。</p>
+            <p class="topup-hint" data-i18n="ac.topup.hintCreem">The amount is confirmed on the Creem page (Pay What You Want, $1 – $200); $1 paid = $1 of USD wallet credit.</p>
             <button class="btn" id="pay-creem-topup" data-i18n="ac.topup.card">Top up with card</button>
           </div>
           <div class="topup-channel">
             <h4 data-i18n="ac.topup.wechat">WeChat Pay (CNY → CNY wallet)</h4>
             <div class="topup-row">
               <span class="topup-currency">¥</span>
-              <input type="number" id="topup-cny" data-i18n-ph="ac.topup.phCny" placeholder="输入充值金额（¥1-¥1000）" min="1" max="1000" step="1" inputmode="numeric">
+              <input type="number" id="topup-cny" data-i18n-ph="ac.topup.phCny" placeholder="Amount to top up (¥1-¥1000)" min="1" max="1000" step="1" inputmode="numeric">
             </div>
             <div class="topup-presets">
               <button type="button" class="preset-btn" data-cny="50">¥50</button>
@@ -220,7 +220,7 @@
               <button type="button" class="preset-btn" data-cny="500">¥500</button>
               <button type="button" class="preset-btn" data-cny="1000">¥1000</button>
             </div>
-            <p class="topup-hint" data-i18n="ac.topup.hintWechat">充值金额 ¥1~¥1000，付 ¥1 得 ¥1 人民币钱包额度（不折汇率、不过期）；结算币种为人民币时，超量按 ¥25/千条（Starter）或 ¥18/千条（Pro）从这里扣。</p>
+            <p class="topup-hint" data-i18n="ac.topup.hintWechat">Top-up amount ¥1–¥1000: ¥1 paid = ¥1 of CNY wallet credit (no FX conversion, never expires). With CNY as your settlement currency, overage is charged from here at ¥25 / 1,000 (Starter) or ¥18 / 1,000 (Pro).</p>
             <button class="btn" id="pay-wechat-topup" data-i18n="ac.topup.wechatBtn">Top up with WeChat</button>
           </div>
         </div>
@@ -235,7 +235,7 @@
 
       <div id="qr-area"></div>
       <div id="pay-msg" class="msg"></div>
-      <p class="zh" data-i18n="ac.pay.qrNote">微信支付：请用微信「扫一扫」扫描上方二维码完成付款。付款后页面会自动确认，通常几秒内到账。若长时间未确认，可点击「Check again」。</p>
+      <p class="zh" data-i18n="ac.pay.qrNote">WeChat Pay: scan the QR code above with WeChat to pay. The page confirms automatically, usually within seconds; if it takes long, click “Check again”.</p>
     </div>
   </div>
 

@@ -2046,6 +2046,39 @@ def t_app_no_poll():
        "1bn.c 切回页面**一次性**对账保留 (agent 可能在你离开时判掉了卡片; 这不是定时器)")
 
 
+def t_html_fallback_lang():
+    """1bp. 静态兜底文案 = **英文**（与 `<html lang="en">` 一致）—— 全站页面都不许留中文兜底。
+
+    owner 2026-09-25: "又是只有一份中文的?" —— 那次是交付表**漏挂重画**；这条治另一半:
+    HTML 里 `data-i18n` 元素的初始文本与 `data-i18n-ph` 的 placeholder。它们只在 lang.js
+    **没跑到**时可见（慢加载 / JS 失败），一旦是中文，页面就是中英混杂。
+    全站约定本来就是英文兜底（index / pricing / about / account 都是），app 与 account 是漏网的。
+    """
+    print("== 1bp. 静态兜底 = 英文 (全站) ==")
+    cjk = re.compile(r"[\u4e00-\u9fff]")
+    el = re.compile(r"<([a-zA-Z][\w-]*)([^>]*)>([^<]*?)</\1>")
+    tag = re.compile(r'<[^>]*data-i18n-ph="[^"]+"[^>]*>')
+    ph = re.compile(r'placeholder="([^"]*)"')
+    bad_in, bad_ph, n = [], [], 0
+    for f in sorted((ROOT / "site").rglob("*.html")):
+        if "node_modules" in str(f):
+            continue
+        n += 1
+        h = re.sub(r"<!--.*?-->", "", f.read_text(encoding="utf-8"), flags=re.S)
+        for m in el.finditer(h):
+            if "data-i18n" in m.group(2) and cjk.search(m.group(3)):
+                bad_in.append(f.name)
+        for m in tag.finditer(h):
+            p = ph.search(m.group(0))
+            if p and cjk.search(p.group(1)):
+                bad_ph.append(f.name)
+    ck(n >= 10, "1bp.a 扫到全站页面 (%d 个)" % n)
+    ck(not bad_in, "1bp.b data-i18n 元素的**初始文本**不许是中文 "
+                   "(慢加载 / JS 失败时就露出中英混杂)", ",".join(sorted(set(bad_in))))
+    ck(not bad_ph, "1bp.c data-i18n-ph 的 placeholder 兜底也不许是中文",
+       ",".join(sorted(set(bad_ph))))
+
+
 def t_app_delivery_only():
     """1bo. app = **交付表渲染** (§3.44 补; owner 2026-09-25: "app 端其实只要做个最终交付的表格
     渲染就行了" + "时不时就丢数据")。
@@ -2411,6 +2444,7 @@ def main():
     t_advice_slim()
     t_app_no_poll()
     t_app_delivery_only()
+    t_html_fallback_lang()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

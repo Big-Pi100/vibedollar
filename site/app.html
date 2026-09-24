@@ -112,7 +112,7 @@
     <!-- auth gate (初始可见兜底: JS 异常时仍显示而非空白) -->
     <div id="view-auth" class="view on">
       <div class="card">
-        <h2 id="authNeedKey">需要 API Key</h2>
+        <h2 id="authNeedKey">API key required</h2>
         <p id="authDesc">An API key is required to use the workbench.</p>
         <label id="authPasteLbl" for="auth-key">Paste API key</label>
         <input type="password" id="auth-key" placeholder="vibe_…">
@@ -159,23 +159,23 @@
       <!-- 五 tab 平级 -->
       <div class="wb-tabs" id="wbTabs" role="tablist">
         <button class="wb-tab on" data-tab="pending" id="wbTabPending" role="tab" aria-selected="true">
-          <span id="wbTabPendingLbl" data-i18n="wb.tabPending">待评分</span> <b class="wb-tabn" id="wbTabPendingN">0</b>
+          <span id="wbTabPendingLbl" data-i18n="wb.tabPending">To score</span> <b class="wb-tabn" id="wbTabPendingN">0</b>
         </button>
         <button class="wb-tab" data-tab="related" id="wbTabRelated" role="tab" aria-selected="false">
-          <span id="wbTabRelatedLbl" data-i18n="wb.tabRelated">相关线索</span> <b class="wb-tabn" id="wbTabRelatedN">0</b>
+          <span id="wbTabRelatedLbl" data-i18n="wb.tabRelated">Related</span> <b class="wb-tabn" id="wbTabRelatedN">0</b>
         </button>
         <button class="wb-tab" data-tab="recycle" id="wbTabRecycle" role="tab" aria-selected="false">
-          <span id="wbTabRecycleLbl" data-i18n="wb.tabRecycle">回收</span> <b class="wb-tabn" id="wbTabRecycleN">0</b>
+          <span id="wbTabRecycleLbl" data-i18n="wb.tabRecycle">Recycle</span> <b class="wb-tabn" id="wbTabRecycleN">0</b>
         </button>
         <button class="wb-tab" data-tab="kw" id="wbTabKw" role="tab" aria-selected="false">
-          <span id="wbTabKwLbl" data-i18n="wb.tabKw">词表 / Sub</span>
+          <span id="wbTabKwLbl" data-i18n="wb.tabKw">Keywords / Subs</span>
         </button>
         <button class="wb-tab" data-tab="sd" id="wbTabSd" role="tab" aria-selected="false">
-          <span id="wbTabSdLbl" data-i18n="wb.tabSd">供需</span>
+          <span id="wbTabSdLbl" data-i18n="wb.tabSd">Supply/Demand</span>
         </button>
         <!-- 养号 (2026-09-23 owner: "养号能否做成触达界面") -->
         <button class="wb-tab" data-tab="warmup" id="wbTabWarmup" role="tab" aria-selected="false">
-          <span id="wbTabWarmupLbl" data-i18n="wb.tabWarmup">养号</span> <b class="wb-tabn" id="wbTabWarmupN">0</b>
+          <span id="wbTabWarmupLbl" data-i18n="wb.tabWarmup">Warm-up</span> <b class="wb-tabn" id="wbTabWarmupN">0</b>
         </button>
       </div>
 
@@ -196,7 +196,7 @@
         <!-- ① 词表 -->
         <div class="pane-hd">
           <b id="kwmgrKwTitle">Keywords</b>
-          <span class="sub" data-i18n="kwmgr.kwSub">后台按命中表现自动增删；manual 词受保护</span>
+          <span class="sub" data-i18n="kwmgr.kwSub">Auto-managed by hit performance; manual keywords are protected</span>
           <span class="row u-margin-0">
             <button class="btn sm" id="kwmgr-refresh">↻</button>
           </span>
@@ -208,10 +208,10 @@
                  这种"英文 token + 中文注解"既不随语言切换, 也和词表里的类型列不一致。
                  现在只显示**当前语言**的类型名 (data-i18n 由 lang.js 填充),
                  英文 token 只留在 value 里 (API 值不变)。 -->
-            <option value="tail" data-i18n="lead.kwTail">长尾需求</option>
-            <option value="entity" data-i18n="lead.kwEntity">核心词</option>
-            <option value="competitor" data-i18n="lead.kwCompetitor">竞品对比</option>
-            <option value="comment" data-i18n="lead.kwComment">评论线索</option>
+            <option value="tail" data-i18n="lead.kwTail">long-tail need</option>
+            <option value="entity" data-i18n="lead.kwEntity">core noun</option>
+            <option value="competitor" data-i18n="lead.kwCompetitor">competitor compare</option>
+            <option value="comment" data-i18n="lead.kwComment">comment lead</option>
           </select>
           <button class="btn ok sm" id="kwmgr-add-btn">＋ Add</button>
         </div>
@@ -220,7 +220,7 @@
         <!-- ② 搜索面 Sub: 一张表管全部 (清单状态 + 命中统计 + 增删) -->
         <div class="pane-hd u-margin-top-22px">
           <b id="kwmgrSubTitle">Sub sources</b>
-          <span class="sub" data-i18n="kwmgr.subSub">线索来源：这些 sub 里捞帖 / 捞评论</span>
+          <span class="sub" data-i18n="kwmgr.subSub">Where leads come from — posts/comments pulled from these subs</span>
           <span class="row u-margin-0">
             <!-- 一键加回 (2026-09-12 owner 定调): 表底"未列入"的历史命中面批量加回搜索面;
                  标签与显隐由 renderSubFace 控制 (仅在有未列入项时出现) -->
@@ -239,8 +239,8 @@
         <!-- ③ 优化历史 (2026-09-12): 按词变更 (kw_change_log) + 按次决策 (optimize_events)
              合并时间线 —— app / skill agent / 营销自建 agent 同一读面 (vibe_kw_history) -->
         <div class="pane-hd u-margin-top-22px">
-          <b data-i18n="kwmgr.histTitle">优化历史</b>
-          <span class="sub" data-i18n="kwmgr.histSub">最近的词变更与优化事件（按时间倒序）</span>
+          <b data-i18n="kwmgr.histTitle">Optimization history</b>
+          <span class="sub" data-i18n="kwmgr.histSub">Recent keyword changes and optimization events (newest first)</span>
           <span class="row u-margin-0">
             <button class="btn sm" id="kwmgrHistRefresh" title="Refresh">↻</button>
           </span>
@@ -254,7 +254,7 @@
         </div>
         <!-- 2026-09-06 C: 完整产品描述常驻只读区 (截断后的工作台内入口) -->
         <div class="sd-prod">
-          <div class="sd-prod-lbl" data-i18n="sd.prodLbl">产品描述（完整）</div>
+          <div class="sd-prod-lbl" data-i18n="sd.prodLbl">Product description (full)</div>
           <div class="sd-prod-txt" id="sdProdTxt"></div>
         </div>
         <!-- 2026-09-2x (owner: 理顺 agent<->app 协作): 判定口径**缺失**时必须说清楚 ——
@@ -265,13 +265,13 @@
           <div class="sd-empty-b" data-i18n="sd.emptyHow"></div>
         </div>
         <div class="eng-sd" id="sdFields">
-          <label><span data-i18n="eng.supplyLbl">供给侧 (你的产品提供什么)</span>
+          <label><span data-i18n="eng.supplyLbl">Supply side (what your product provides)</span>
             <textarea id="sdSupply" rows="2" spellcheck="false"></textarea></label>
-          <label><span data-i18n="eng.demandLbl">需求侧 (目标人群画像 — 判定相关性主依据)</span>
+          <label><span data-i18n="eng.demandLbl">Demand side (target audience profile — main relevance criterion)</span>
             <textarea id="sdDemand" rows="3" spellcheck="false"></textarea></label>
-          <label><span data-i18n="eng.frictionLbl">核心摩擦 (供需之间缺什么)</span>
+          <label><span data-i18n="eng.frictionLbl">Core friction (the gap between supply and demand)</span>
             <textarea id="sdFriction" rows="2" spellcheck="false"></textarea></label>
-          <label><span data-i18n="eng.painLbl">需求方痛点 (第一人称 — 帖子命中判定依据)</span>
+          <label><span data-i18n="eng.painLbl">Demand pain (first person — what posts should express)</span>
             <textarea id="sdPain" rows="2" spellcheck="false"></textarea></label>
         </div>
         <div class="eng-hint" data-i18n="sd.hint"></div>
