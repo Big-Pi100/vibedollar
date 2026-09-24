@@ -7500,19 +7500,18 @@ def vibe_app_bootstrap(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
         subs = []
         if isinstance(ls, dict):
             for s in (((ls.get("data") or {}).get("subscriptions")) or []):
-                _w = s.get("warmup") or {}
-                _d = (_w.get("daily") or {}) if isinstance(_w, dict) else {}
-                subs.append({
-                    "id": s.get("id"), "product": s.get("product"), "status": s.get("status"),
-                    "track_type": s.get("track_type") or s.get("type") or "",
-                    "created_at": s.get("created_at"), "last_run_at": s.get("last_run_at"),
-                    "new_leads": s.get("new_leads"), "total_leads": s.get("total_leads"),
-                    "stats": s.get("stats") or {},
-                    "warmup": ({"status": _w.get("status"), "active": _w.get("active"),
-                                "communities": _w.get("communities"),
-                                "today_used": _d.get("used"), "today_cap": _d.get("cap")}
-                               if _w else None),
-                })
+                # ⚠️ 2026-09-24 hotfix (owner 报 "Supply/Demand 空了"): 这里**不能再按我猜的字段
+                #   白名单**裁剪 —— 我第一版只留了首屏看得见的字段, 结果把 SD 面板要用的
+                #   sd_json 等一起砍掉, 那个 tab 直接空白 (原来是有内容的)。
+                #   现在**整条记录原样透传**, 只摘掉最占体积的 warmup.effect (大块统计), 并如实标注。
+                _s = dict(s)
+                _w = _s.get("warmup")
+                if isinstance(_w, dict) and "effect" in _w:
+                    _w2 = dict(_w)
+                    _w2.pop("effect", None)
+                    _w2["effect_omitted"] = True   # 列表不带效果块; 详情/面板需要时另取
+                    _s["warmup"] = _w2
+                subs.append(_s)
             if ls.get("ok") is False:
                 errors.append("list_subs: " + str(ls.get("error"))[:80])
         out["data"]["subs"] = subs

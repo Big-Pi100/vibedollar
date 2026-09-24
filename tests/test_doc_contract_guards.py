@@ -2064,8 +2064,10 @@ def t_app_bootstrap():
        "1bj.a 新工具 vibe_app_bootstrap (一次返回 balance + 瘦身订阅列表)")
     ck('_fn("vibe_balance")(headers=headers)' in mcp and '_fn("vibe_list_subs")(headers=headers)' in mcp,
        "1bj.b **不新造数据**: 复用两个在役工具的函数体 (同一真源, 不会分叉)")
-    ck('"warmup": ({"status"' in mcp and '"today_used"' in mcp and '"bye"' not in mcp,
-       "1bj.c 列表瘦身: 只留首屏字段 (效果块/分社区/best[] 留给详情页按需取)")
+    ck('effect_omitted' in mcp and 'subs.append(_s)' in mcp,
+       "1bj.c 列表**整条透传**, 只摘 warmup.effect (2026-09-24 hotfix: 按猜的字段白名单裁剪")
+    ck('把 SD 面板要用的' in mcp and 'sd_json' in mcp,
+       "1bj.c2 把 '砍掉 sd_json → Supply/Demand 空白' 这次事故写在代码里 (别再裁字段)")
     ck("partial_errors" in mcp, "1bj.d 部分失败如实回传 (不假装成功)")
     js = src("site/js/app.js")
     ck("call('vibe_app_bootstrap', {})" in js and "bootstrap unavailable" in js
