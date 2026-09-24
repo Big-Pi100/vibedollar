@@ -649,12 +649,16 @@ try:
                       "ON ps.id=lp.sub_id WHERE lp.status='sent' "
                       "AND ps.status='active'"),
         ("lead_delivered", "SELECT COUNT(*) FROM lead_pool WHERE status='delivered'"),
-        ("post_store", "SELECT COUNT(*) FROM post_store"),
+        # 2026-09-24 (§3.42): 原样是 COUNT(*) —— 6,072,963 行实测 **33.1s**, 而本段 240s 预算
+        #   被这类"写于几十万行时代"的聚合吃满 (巡检因此整段变红)。改成 **reltuples 估算**
+        #   (`post_store_est=1` 标注在回执里, 报告显示 "≈")。精确值另有出处: 清理腿自己记账。
+        ("post_store", "SELECT reltuples::bigint FROM pg_class WHERE relname='post_store'"),
         # 2026-09-09 (C-2): word_queue 数据项移除 — 词搜腿退役后无排期消费,
         # word_pending/failed 失去"搜索健康"语义 (词表状态由 product_keywords
         # 反映, agent 经 vibe_keywords 查)。
     ]:
         OUT["data"][k] = c.execute(sql).fetchone()[0]
+    OUT["data"]["post_store_est"] = True      # §3.42: 上值来自 reltuples 估算 (报告显示 "≈")
     # R21: sent 积压判定 (闸门语义: >20 提示未评分候选积压)
     OUT["data"]["sent_status"] = (
         "⚠️" if (OUT["data"].get("lead_sent") or 0) > 20 else "✅")
@@ -1957,9 +1961,13 @@ try:
     try:
         # 行数 / 完整性 (post_store 复用 §3 计数与 §10 tsv 扫描 — 不重复扫大表)
         _sv["post_rows"] = OUT["data"].get("post_store")
+        _sv["post_store_est"] = bool(OUT["data"].get("post_store_est"))
         _sv["post_tsv_null"] = (OUT.get("integrity") or {}).get("tsv_null")
         _sv["comment_rows"] = int(
             c14.execute("SELECT COUNT(*) FROM comment_store").fetchone()[0] or 0)
+        # §3.42 修正: 这里**保持精确口径** COUNT(DISTINCT lower(sub)) (32.3s)。
+        #   我先试过用 pg_stats 的 n_distinct 估算, 但它给的是**大小写敏感**的 distinct
+        #   (12,736 vs 精确的 35,494) —— 换口径比慢更糟, 而且索引建好后预算已经够。
         _sv["comment_subs"] = int(c14.execute(
             "SELECT COUNT(DISTINCT lower(sub)) FROM comment_store").fetchone()[0] or 0)
         # 新鲜度 (comment_store 10 万级 → 全表聚合可接受)
@@ -1982,11 +1990,15 @@ try:
         #      tests/test_comment_ts_fallback.py 的静态守卫把它列在白名单里 (带理由)。
         #   成本: comment_store 50 万级全表 COUNT() FILTER, 巡检 SSH 预算 90s 内可接受
         #   (同段本来就有 COUNT(*)/COUNT(DISTINCT)/MAX(fetched_at) 三条全表聚合)。
+        # §3.42: 这条 FILTER+COUNT 实测 **26.2s**。它是**占比**指标 (时间基准覆盖率),
+        #   占比用 1% 抽样足够准, 且把 26s 压到 <1s; 抽样口径标在回执里
+        #   (`comment_created_zero_sampled`), 报告写 "1% 抽样"。
         _cz = c14.execute(
             "SELECT COUNT(*) FILTER (WHERE COALESCE(created_utc,0)=0), COUNT(*) "
-            "FROM comment_store").fetchone()
+            "FROM comment_store TABLESAMPLE SYSTEM (1)").fetchone()
         _sv["comment_created_zero"] = int(_cz[0] or 0)
         _sv["comment_created_total"] = int(_cz[1] or 0)
+        _sv["comment_created_zero_sampled"] = 1
         _sv["comment_created_zero_pct"] = (round(_cz[0] * 100.0 / _cz[1], 2)
                                            if _cz[1] else None)
         _lvc, _mvc = comment_created_zero_level(_sv["comment_created_zero"],

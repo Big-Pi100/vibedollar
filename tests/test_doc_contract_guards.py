@@ -1471,8 +1471,23 @@ def t_advice_latency_fix():
     mc = src("scripts/ops/monitor_check.py")
     ck("advice_idx" in mc and "idx_comment_author_sub" in mc and "退化到 25–44s" in mc,
        "1at.h 巡检每小时核对两条建议索引 (掉一条 = 静默回归 25–44s, 并给出修复命令)")
-    ck("建议索引" in src("scripts/ops/inspect.py"),
-       "1at.i 报告「采集 / 养号巡检」段能看到建议索引一行")
+    # §3.42 (2026-09-24 晚, 巡检 🔴 ops_check 超时): 水位/命中三条索引同样要盯 ——
+    #   它们被删 = 巡检自己先炸 (MAX(fetched_at) 14–32s / matched_at 16.5s, 240s 预算吃光)。
+    ck("idx_comment_fetched_at" in mig and "idx_post_fetched_at" in mig
+       and "idx_comment_matched_at" in mig,
+       "1at.j (§3.42) 索引迁移脚本含水位/命中三条 (comment.fetched_at / post.fetched_at / comment.matched_at)")
+    ck("idx_comment_fetched_at" in mc and "idx_post_fetched_at" in mc
+       and "idx_comment_matched_at" in mc and "水位聚合会退化到 14–32s" in mc,
+       "1at.k 巡检把这三条也纳入核对 (缺失 → 🟡 + 给修复命令)")
+    oc = src("scripts/ops/ops_check.py")
+    ck("reltuples::bigint FROM pg_class" in oc and "post_store_est" in oc
+       and "TABLESAMPLE SYSTEM (1)" in oc and "comment_created_zero_sampled" in oc,
+       "1at.l 大表聚合: post_store 计数改 reltuples 估算 + created_utc 占比改 1% 抽样, **都带标注**")
+    ck("COUNT(DISTINCT lower(sub)) FROM comment_store" in oc,
+       "1at.m 但**不换口径**: sub 数保持精确 lower(sub) 统计 (估算给的是大小写敏感口径, 换口径比慢更糟)")
+    ck("建议索引" in src("scripts/ops/inspect.py") and "reltuples 估算" in src("scripts/ops/inspect.py")
+       and "1% 抽样" in src("scripts/ops/inspect.py"),
+       "1at.i 报告里既有索引一行, 也**显式标出**估算/抽样口径 (估算冒充精确比不报更糟)")
 
 
 def t_lead_intent():

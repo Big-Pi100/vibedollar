@@ -217,6 +217,7 @@
 | 2026-09-23 | **「已发出」有两个口径在打架，坏数据还被守卫锁死** —— owner 问「点了复制草稿，线索就会移入已发出吗」时顺出来的：`mark_sent` 没找到评论也写 `posted_at`（前端据此显示已发出），而 `stats.sent` 按 `comment_id` 判没发；写进去的空串又把 `IS NULL` 守卫堵死（4 行，`comment_id <> ''` 恒 0）。owner 定口径：**复制草稿 = 声明已发 → 进「待确认」，已发出只认评论证据**（§3.14）。同日我先用一条 `IS NULL` 的迁移条件全表命中 1,594 行，dry-run 报数不合理仍 apply，当场回滚 | 已修（声明/证据分列 + `vibe_outreach_declare` + 前端「待确认」阶段） |
 | 2026-09-24 | **养号归一化深度 2: 养号帖进 lead_pool**（owner 批"先 1 后 2"）—— 养号不看关键词: 社区清单 → 最近 3 天有流量的帖 → 入池(`track_type='warmup'`); 管线按 track_type 分流(不需要词表/product_id); 领取回执分流、**领取不计费**(配额留在发出评论时记)、不进「未判定闸门」; 新帖即时匹配腿也覆盖养号 → 养号吃到轮转公平 + 新鲜层 + 同一本配额账 | §3.36 |
 | 2026-09-24 | **⚠️ 自伤事故: RETURNING 多一列 → 线上领取全失败约 1 小时**（客户拉不到线索）—— §3.34 新鲜层时给 RETURNING 末尾加了 post_utc, 而 vibe_leads 解包写死 14 → ValueError。修: 去掉该列 + 补跨文件契约守卫（RETURNING 列数 == 解包元数, 括号内逗号不算）| §3.36 |
+| 2026-09-24 | **巡检 🔴「ops_check 超时 240s」= 小数据时代的全表聚合长大了**（结构性, 与上午那条孤儿事务不同）—— ops_check 的"库存/水位/命中"段写于 comment_store **10 万级**时代（注释原文:"50 万级全表 COUNT() FILTER, 90s 预算内可接受"），实测已 **1,265 万行/8.3GB**：八条聚合逐条计时合计 **168.9s**（COUNT(*) 13.2 / COUNT(DISTINCT lower(sub)) 32.3 / MAX(fetched_at) 14.2 / matched_at 16.5 / created_utc FILTER 26.2 / post_store COUNT(*) 33.1 / post_store MAX 32.0）⇒ 越过 240s 预算。修: ①三条索引（CONCURRENTLY: comment.fetched_at / post.fetched_at / comment.matched_at）→ 水位 14.2s→0.9ms、32s→0.3ms、命中 16.5s→0.9s; ②post_store 计数改 reltuples、created_utc 占比改 1% 抽样（**都显式标注**）; ③**不换口径**（sub 数保持精确 lower(sub)，估算给的是大小写敏感口径 12,736 vs 精确 35,494）; ④巡检自盯这三条索引。结果 **>240s → 110.35s** | §3.42 |
 | 2026-09-24 | **旧草稿全部作废 + 范例池重写**（owner: "旧的草稿都应该重新写过, 留着基本没有什么价值"）—— 全量 1017 条旧草稿用同一套判据回测: **动作失配 620 条 = 61%**（帖型: 发布 550/54%、unknown 175、里程碑 121、求助 86、情绪 64、观点 21), 样例清一色问句收尾且都发在发布帖下。作废走 `purge_stale_drafts.py`（先归档到 `outreach_draft_archive` 再清空, **可回滚**、不动计费; 归档表即成负样本集）。同时**范例池重写**: 通用 12 句(11 个问号)+招测试型 6 句(全问号) 全改陈述句, 新增**按帖子意图给范例** `POSTER_DRAFTS`, 守卫 1bh.l 断言 31 句范例必须过 l3 + 各自意图的 move_fit + ≤18 词 + 无问号收尾; 补分类覆盖("Anyone else…"=找同类)与**具体度**判据(只提醒不否决) | §3.41 |
 | 2026-09-24 | **回复的"动作"必须匹配发帖人想要什么**（owner 校准: "当人们发帖的时候, 发帖人希望得到什么——不同类型的帖子…是不同的"）—— 两条被版主删的草稿不是信息增量问题, 是**驴唇不对马嘴**: 发布帖下质疑产品设计（"How are you handling multi-device users who still want sync?"）／抠次要分类（"what changed most for the 13-17 group?"）。实测: 26 条高赞顶层回复几乎全是**陈述句**（给判断/给经历/点破前提）, 头部达人均赞 15~32 的号共同点不是问得好; 而我们 1017 条草稿 **76% 以问号结尾**、第一人称经验 **0%**; 那两个帖子里活下来的唯一一条是"肯定取舍 + 顺着处境给下一步"。落地: `poster_intent`（五类帖子 → 他想要什么）+ `move_fit_check`（质疑/只有提问/说教/没祝贺/骑墙 = 判不通过, draft_check 第 10 条）+ 任务书写死"陈述句为主、最多一个问号"并把两条被删稿当反例; 守卫 1bh | §3.40 |
 | 2026-09-24 | **"这个号没被禁吧" → 查出被删熔断在最该拦的场景是瞎的**（owner 提问）—— 评论被移除后档案把 `author` 一起抹成 `[deleted]`，旧代码原样写进 `outreach_author`，而熔断/节流按这一列计数 ⇒ 实测 7 天内 2 条被移除、`removed_7d` 仍是 **0**（那两条其实是**版主**删的，不是平台）。修: `author_for_store()` 只在该用查询名时回填 + 新增 `outreach_author_src`（只解决归属，不代表谁删的）+ 回执 `removed_scrubbed` + 存量回填脚本（默认预演）; 窗口改 Python 算 ⇒ sqlite 夹具能跑真逻辑（守卫 1z.u）。⚠️ 我先把"作者被抹 = 站方删"当结论写进了文案/文档，被 owner 一手观察推翻 → 见 §3.39 更正段（守卫 1z.x） | §3.39 |
@@ -1647,6 +1648,51 @@ unknown 占比从 91/300 降下来（见回测）。
 
 守卫 **1bh**（a–p）: 意图判定 / 动作判据 / 任务书两段 / 真实反例 / 范例自洽 31 句 / 具体度校准 /
 分类覆盖。回测脚本 `scripts/backtest_intent_moves.py`, 作废脚本 `scripts/purge_stale_drafts.py`。
+
+---
+
+### 3.42 巡检 🔴「ops_check 超时」= 小数据时代的全表聚合长大了 (2026-09-24 晚)
+
+**症状**: 巡检报告 🔴「业务机检查失败 (ops_check 超时 (>240s), 耗时 240.3s)」—— 整段数据缺失,
+只剩备份提示。与上午那次(§3.34 后我自己的 332 分钟孤儿事务)不同, 这次是**结构性**的。
+
+**根因**: ops_check 里"库存 / 水位 / 命中 / 评论时间基准"那一段写于 comment_store **还是 10 万级**
+的时候 (代码注释里就写着"10 万级 → 全表聚合可接受"、**"50 万级全表 COUNT() FILTER, 巡检 SSH 预算
+90s 内可接受"**), 而实测已经是 **1,265 万行 / 8.3 GB**。逐条计时 (19:11, load 4.2 / 2 核):
+
+| 查询 | 耗时 |
+|---|---|
+| `COUNT(*) FROM comment_store` | 13.2 s |
+| `COUNT(DISTINCT lower(sub))` | 32.3 s |
+| `MAX(fetched_at) FROM comment_store` | 14.2 s |
+| `COUNT(*) WHERE fetched_at >= h24` | 1.3 s |
+| `COUNT(*) WHERE COALESCE(matched_at,'') <> ''` | 16.5 s |
+| `COUNT(*) FILTER (created_utc=0), COUNT(*)` | 26.2 s |
+| `COUNT(*) FROM post_store` | 33.1 s |
+| `MAX(fetched_at) FROM post_store` | 32.0 s |
+| **这一段合计** | **168.9 s** |
+
+加上其它阶段 ⇒ 越过 240 s ⇒ 报告整段变红。
+
+**修法**:
+  · **三条索引**（`scripts/pg_add_comment_lookup_indexes.py` 新增, CONCURRENTLY 不阻塞写入, 已建好,
+    用时 46.8 / 46.0 / 33.4 s）: `comment_store(fetched_at DESC)`、`post_store(fetched_at DESC)`、
+    `comment_store(matched_at)` → 水位 `MAX` **14.2s → 0.9ms / 32.0s → 0.3ms**, 命中计数 **16.5s → 0.9s**;
+  · **大表计数改估算 + 抽样（都显式标注）**: post_store 计数用 `pg_class.reltuples`（33.1s → 0，
+    回执标 `post_store_est`，报告写 "≈ (reltuples 估算)"）; `created_utc=0` 占比改 **1% 抽样**
+    （26.2s → <1s，回执标 `comment_created_zero_sampled`，报告写 "[1% 抽样]"）;
+  · **不换口径**: `comment_subs` 保持精确的 `COUNT(DISTINCT lower(sub))` (32.3s)。
+    我先试过用 pg_stats 的 n_distinct 估算, 但它给的是**大小写敏感**口径 (12,736 vs 精确 35,494) ——
+    **换口径比慢更糟**, 而且索引建好后预算已经够;
+  · 巡检（monitor_check）把这三条新索引也纳入每小时核对: 掉一条 → 🟡 + 给修复命令
+    （它们被删 = 巡检自己先炸, 必须自盯自）。
+
+**结果**（业务机实测）: ops_check **>240 s (超时) → 110.35 s**（其中还包含两个保留的精确聚合
+13.2 + 32.3 s）⇒ 2.2× 余量; 报告恢复完整渲染, 估算/抽样口径在报告里一眼可见。
+
+**教训**: ① "写于小数据时代的全表聚合"会随数据长大**静默吃掉预算**, 直到某天整段报警 ——
+把"表多大 / 单查询多久"写进注释, 定期复测; ② 改用估算/抽样时**必须显式标注**
+（估算冒充精确值比不报更糟）; ③ 口径不能为了性能偷偷改（大小写敏感 vs 不敏感就是两个数）。
 
 ---
 

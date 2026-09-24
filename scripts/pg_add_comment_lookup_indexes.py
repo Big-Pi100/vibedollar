@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""comment_store 两条**查询路径缺失的索引** (一次性迁移, §3.31)。
+"""comment_store / post_store 的**查询路径缺失索引** (一次性迁移, §3.31 + §3.42)。
+
+§3.42 (2026-09-24 晚): 巡检报 🔴「业务机检查失败 (ops_check 超时 240s)」—— 根因是
+  ops_check 里那一段"库存/水位/命中"聚合写于 comment_store 还是 10 万级的时候, 现在 1,265 万行 /
+  8.3 GB, 逐条计时合计 168.9s (见下面 INDEXES 的注释)。三条新索引把水位类聚合变成单次索引取值;
+  百分比类指标改 1% 抽样 (见 ops_check.py 同段注释)。
 
 为什么要这个脚本 (owner 2026-09-24: "触达建议…每次拉取都很慢?"):
 
@@ -51,6 +56,23 @@ INDEXES = [
      "ON comment_store (parent_id)",
      "top_replies 追问统计/取样: parent_id IN (…) AND body ILIKE … "
      "→ Bitmap Index Scan, 不再各 12s 全表扫"),
+    # ── 2026-09-24 晚 (§3.42, 巡检 🔴「业务机检查失败 ops_check 超时 240s」) ──────────
+    # 那一段的注释写着"comment_store 10 万级 → 全表聚合可接受", 而实测已是 **1,265 万行 / 8.3 GB**:
+    #   逐条计时 (同一天 19:11, load 4.2/2 核): COUNT(*) 13.2s / COUNT(DISTINCT lower(sub)) 32.3s /
+    #   MAX(fetched_at) 14.2s / matched_at<>'' 16.5s / created_utc=0 FILTER 26.2s /
+    #   post_store COUNT(*) 33.1s / post_store MAX(fetched_at) 32.0s —— 这一段就 **168.9s**,
+    #   加上其它阶段直接越过 240s 预算 ⇒ 报告整段变红。
+    # 这三条索引把"水位/命中"类的**无条件聚合**变成单次索引取值。
+    ("idx_comment_fetched_at",
+     "ON comment_store (fetched_at DESC)",
+     "巡检/健康水位 MAX(fetched_at) 与 24h 新增窗口 (14.2s → 毫秒级); "
+     "存量索引 idx_comment_sub_lower 把 fetched_at 放在第二列, 单独的 MAX/范围用不上"),
+    ("idx_post_fetched_at",
+     "ON post_store (fetched_at DESC)",
+     "同上, post_store 侧 (32.0s → 毫秒级)"),
+    ("idx_comment_matched_at",
+     "ON comment_store (matched_at)",
+     "命中水位非空计数 COALESCE(matched_at,'')<>'' (16.5s → 毫秒级; 命中只有 2 万条, 索引很小)"),
 ]
 
 # 验证: 两条**真实**查询形状 (与业务代码逐字同形, 只是参数取一个已知有数据的 sub)
@@ -60,6 +82,9 @@ _VERIFY = [
     ("parent_id 追问", "SELECT parent_id, COUNT(1) FROM comment_store "
                        "WHERE parent_id IN ('t1_x','t1_y') AND body ILIKE '%share%' "
                        "GROUP BY parent_id"),
+    ("评论水位", "SELECT MAX(fetched_at) FROM comment_store"),
+    ("帖子水位", "SELECT MAX(fetched_at) FROM post_store"),
+    ("命中水位计数", "SELECT COUNT(*) FROM comment_store WHERE COALESCE(matched_at,'') <> ''"),
 ]
 
 

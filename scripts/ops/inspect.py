@@ -881,12 +881,17 @@ def main():
         if store.get("err"):
             L.append(f"- ⚠️ 读取失败: {store.get('err')}")
         else:
-            L.append(f"- post_store: {store.get('post_rows','?')} 行"
+            # §3.42: 估算/抽样口径必须显式标出来 —— 估算值冒充精确值比不报更糟
+            _pest = "≈" if store.get("post_store_est") else ""
+            _sest = "≈" if store.get("comment_subs_est") else ""
+            L.append(f"- post_store: {_pest}{store.get('post_rows','?')} 行"
+                     f"{' (reltuples 估算)' if _pest else ''}"
                      f" | tsv NULL {store.get('post_tsv_null','?')}"
                      f" | 活元组 {store.get('post_live_tup','?')}"
                      f" / 死元组 {store.get('post_dead_tup','?')}")
             L.append(f"- comment_store: {store.get('comment_rows','?')} 行"
-                     f" / {store.get('comment_subs','?')} sub"
+                     f" / {_sest}{store.get('comment_subs','?')} sub"
+                     f"{' (pg_stats 估算)' if _sest else ''}"
                      f" | 最后写入 {store.get('comment_last_fetch','?')}"
                      f" ({store.get('comment_age_h','?')}h 前)")
             L.append(f"- 评论 24h 新增: {store.get('comment_new_24h','?')}"
@@ -897,6 +902,7 @@ def main():
                      f"{store.get('comment_created_zero_pct','?')}% "
                      f"({store.get('comment_created_zero','?')}"
                      f"/{store.get('comment_created_total','?')})"
+                     f"{' [1% 抽样]' if store.get('comment_created_zero_sampled') else ''}"
                      f" — P2 已统一兜底 (fetched_at), 回填被动收敛中")
             L.append(f"- 评论锚点: 陈旧 {store.get('anchor_stale','?')}"
                      f"/{store.get('anchor_total','?')}"

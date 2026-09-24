@@ -128,7 +128,10 @@ def main() -> int:
 
         # ── 触达建议索引 (2026-09-24 §3.31: 缺一条 = 一次建议退化到 25–44s, 静默回归) ──
         try:
-            names = ("idx_comment_author_sub", "idx_comment_parent_id")
+            # §3.42: 除建议路径两条, 再盯**水位/命中**三条 —— 它们一旦被删, 巡检自己会先炸
+            #   (MAX(fetched_at) 14–32s / matched_at 16.5s, 240s 预算直接被吃光 → 报告整段变红)。
+            names = ("idx_comment_author_sub", "idx_comment_parent_id",
+                     "idx_comment_fetched_at", "idx_post_fetched_at", "idx_comment_matched_at")
             ph = ",".join(["?"] * len(names))
             rows = c.execute("SELECT i.relname AS nm, ix.indisvalid AS ok FROM pg_index ix "
                              "JOIN pg_class i ON i.oid = ix.indexrelid "
@@ -141,7 +144,8 @@ def main() -> int:
             out["advice_idx"] = {"ok": not miss, "missing": miss, "have": sorted(have.keys())}
             if miss:
                 out["status"] = "🔴" if out["status"] == "🔴" else "🟡"
-                out["issues"].append(["🟡", "触达建议索引缺失/失效: %s —— 一次建议会退化到 25–44s; "
+                out["issues"].append(["🟡", "查询路径索引缺失/失效: %s —— 建议会退化到 25–44s、"
+                                      "巡检水位聚合会退化到 14–32s (240s 预算吃光); "
                                       "修: python scripts/pg_add_comment_lookup_indexes.py --apply"
                                       % ", ".join(miss)])
         except Exception as e:  # noqa: BLE001
