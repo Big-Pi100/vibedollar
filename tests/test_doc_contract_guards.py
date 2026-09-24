@@ -682,10 +682,12 @@ def t_discover_cursor():
     ck("SELECT outreach_discover_at FROM api_keys" in om, "1u.b _last_check 优先读新列")
     ck("SELECT max(outreach_checked_at) FROM delivered_log" in om,
        "1u.c 旧数据回落 MAX(checked_at) (一次性 bootstrap)")
-    ck("UPDATE api_keys SET outreach_discover_at=now()" in om, "1u.d 游标写在 api_keys")
-    ck("comments = fetch_author_comments(username, since)" in om
-       and "_advance_cursor(api_key)" in om,
-       "1u.e 只有 discover_user 在取回评论后推进游标")
+    ck("SET outreach_discover_at=? WHERE api_key=?" in om
+       and "ts: float | None = None" in om, "1u.d 游标写在 api_keys (显式时间戳, 不写 now())")
+    ck("page = fetch_author_comments(username, _since)" in om
+       and "_advance_cursor(api_key, (_newest_seen" in om
+       and om.index("if fetch_failed:") < om.index("_advance_cursor(api_key, (_newest_seen"),
+       "1u.e 只有 discover_user 在**成功取回**后推进游标 (失败分支在推进之前)")
     ck(om.count("_advance_cursor(") == 2, "1u.f _advance_cursor 只有定义 + 一处调用")
 
 

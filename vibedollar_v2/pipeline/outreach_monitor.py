@@ -26,6 +26,10 @@ from vibedollar_v2.subname import norm_sub
 DISCOVER_EVERY_HOURS = 6          # 每个用户每 6 小时发现一次 (≈80 请求/天 @20 活跃用户)
 DISCOVER_WINDOW_DAYS = 7          # 首次/断档时回看窗口
 DISCOVER_LIMIT = 100              # 档案上限 (实测 100 = 单页上限)
+DISCOVER_MAX_PAGES = 5            # 一轮最多翻 5 页 (=500 条评论), 防话痨账号吃掉整轮预算
+DISCOVER_SAFETY_S = 7200          # 游标**回退** 2 小时再取增量: 档案索引有延迟,
+                                  #   卡在"当下"会永久跳过刚发但还没被收录的评论 (重复取无害:
+                                  #   _write_match 有 `outreach_comment_id=''` 的对称守卫, 幂等)
 RECHECK_TTL = 86400               # 存活复查 TTL = 1 天
 RECHECK_STEPS_DAYS = (1, 3, 7)    # T+24h / 72h / 7d
 RECHECK_BATCH = 100               # ids 批量
@@ -202,8 +206,13 @@ def _get(url: str, timeout: int = 15):
     return _asp._get(url, timeout=timeout, retries=1, wait_sec=3)
 
 
-def fetch_author_comments(username: str, since_ts: int, limit: int = DISCOVER_LIMIT) -> list[dict]:
-    """按用户名取**增量**评论 (after + sort=asc → 只回新增)。"""
+def fetch_author_comments(username: str, since_ts: int, limit: int = DISCOVER_LIMIT):
+    """按用户名取**增量**评论 (after + sort=asc → 只回新增)。
+
+    2026-09-25 (owner: "确定能通过账号正确跟踪就好了"): **失败返回 None**, 成功但为空返回 []。
+    原来失败也返回 [] —— 调用方分不出"没新评论"和"档案挂了/限流", 照样推进游标 ⇒
+    **那段时间的评论被永久跳过** (静默丢触达, 正是 §3.x 那类"沉默失败")。
+    """
     from vibedollar_v2.pipeline.providers import arctic_shift_provider as _asp
     u = norm_sub(username)          # 容忍用户填 r/xxx 或 /u/xxx 写错
     u = u.lstrip("/")
@@ -214,6 +223,8 @@ def fetch_author_comments(username: str, since_ts: int, limit: int = DISCOVER_LI
     url = (f"{_asp.ENDPOINT}/comments/search?author={urllib.parse.quote(u)}"
            f"&after={int(since_ts)}&sort=asc&limit={min(limit, DISCOVER_LIMIT)}")
     data = _get(url)
+    if data is None:
+        return None            # 取数失败 —— 调用方**不许**推进游标
     return list((data or {}).get("data") or [])
 
 
@@ -443,14 +454,19 @@ def _last_check(api_key: str):
 
 # ── 对外: 发现 / 登记 / 复查 ───────────────────────────────────────────────
 
-def _advance_cursor(api_key: str) -> None:
+def _advance_cursor(api_key: str, ts: float | None = None) -> None:
     """推进发现游标 —— 只允许**发现腿**调用 (2026-09-23)。
 
     为什么单独一列: 见 `_last_check` 的注释 —— 声明/核对不能动它, 否则会跳过更早的评论。
+    2026-09-25: `ts` 可显式给**游标时间** —— 用"已见到的最后一条评论时间 - 安全回退"、
+    而不是 `now()`: 卡在当下会跳过档案还没收录的评论; 无新评论时也要回退 DISCOVER_SAFETY_S。
     """
     c = _conn()
     try:
-        c.execute("UPDATE api_keys SET outreach_discover_at=now() WHERE api_key=?", (api_key,))
+        if ts is None:
+            ts = time.time() - DISCOVER_SAFETY_S
+        _cur = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(float(ts)))
+        c.execute("UPDATE api_keys SET outreach_discover_at=? WHERE api_key=?", (_cur, api_key))
         c.commit()
     except Exception as e:  # noqa: BLE001
         print(f"[monitor] 发现游标推进失败: {e!r}", flush=True)
@@ -485,10 +501,47 @@ def discover_user(api_key: str, username: str | None = None,
             since = max(since, int(ts) - 60)     # 留 1 分钟重叠, 防边界丢条
         except Exception:  # noqa: BLE001
             pass
-    comments = fetch_author_comments(username, since)
-    # 游标只在这里推进 (成功取回之后) —— 声明/核对永远不会动它
-    _advance_cursor(api_key)
-    hits = match_comments(comments, leads)
+    # 2026-09-25 (owner: "确定能通过账号正确跟踪就好了"): 三处硬化 ——
+    #   ① **翻页取全**: 原来是单页 limit=100 + sort=asc, 窗口内超过 100 条时只回"最老的 100 条",
+    #      游标却推到当下 ⇒ 后面的评论全丢 (话痨账号/7 天首扫都能撞上);
+    #   ② **取数失败不推进游标**: 失败原来是 [] (和"没新评论"无法区分) + 无条件 `_advance_cursor`
+    #      ⇒ 档案限流/超时那段时间的评论被永久跳过;
+    #   ③ **游标停在最后一条评论 - 安全回退**, 不用 now(): 档案索引有延迟, 卡"当下"会跳过刚发
+    #      还没收录的评论 (重复取无害 —— _write_match 的 `outreach_comment_id=''` 守卫幂等)。
+    comments: list = []
+    pages = 0
+    fetch_failed = False
+    _since = since
+    while pages < DISCOVER_MAX_PAGES:
+        page = fetch_author_comments(username, _since)
+        if page is None:
+            fetch_failed = True
+            break
+        pages += 1
+        comments.extend(page)
+        if len(page) < DISCOVER_LIMIT:
+            break
+        _newest = max([int(c.get("created_utc") or 0) for c in page] or [0])
+        if not _newest or _newest <= _since:
+            break
+        _since = _newest       # 下一页从本页最后一条之后接着取
+    if fetch_failed:
+        return {"api_key_tail": api_key[-6:], "username": username, "fetch_failed": True,
+                "fetched": len(comments), "pages": pages, "leads_unregistered": len(leads),
+                "matched": 0, "wrote": 0, "since": since,
+                "note": "档案取数失败 —— 游标**未推进**, 下一轮从同一位置重试"}
+    _newest_seen = max([int(c.get("created_utc") or 0) for c in comments] or [0])
+    # 游标只在这里推进 (成功取回之后) —— 声明/核对永远不动它
+    _advance_cursor(api_key, (_newest_seen - DISCOVER_SAFETY_S) if _newest_seen else None)
+    # 翻页重叠会带回同一条评论 → 按评论 id 去重再匹配 (否则 wrote 会重复计数)
+    _seen_cid: set = set()
+    uniq: list = []
+    for c in comments:
+        _cid = _strip_kind(c.get("id") or "")
+        if _cid and _cid not in _seen_cid:
+            _seen_cid.add(_cid)
+            uniq.append(c)
+    hits = match_comments(uniq, leads)
     wrote = 0
     for h in hits:
         rep = None
@@ -500,8 +553,9 @@ def discover_user(api_key: str, username: str | None = None,
                      h["state"], h.get("score") or 0, rep, author_src=_src)
         wrote += 1
     return {"api_key_tail": api_key[-6:], "username": username, "fetched": len(comments),
-            "leads_unregistered": len(leads), "matched": len(hits), "wrote": wrote,
-            "since": since}
+            "pages": pages, "leads_unregistered": len(leads), "matched": len(hits),
+            "wrote": wrote, "cursor_at": int(_newest_seen - DISCOVER_SAFETY_S) if _newest_seen
+            else int(time.time()) - DISCOVER_SAFETY_S, "since": since}
 
 
 def mark_sent(api_key: str, delivered_id: int) -> dict:
@@ -533,6 +587,12 @@ def mark_sent(api_key: str, delivered_id: int) -> dict:
     from vibedollar_v2.pipeline.providers import arctic_shift_provider as _asp
     data = _get(f"{_asp.ENDPOINT}/comments/search?link_id=t3_{post_id}&limit={DISCOVER_LIMIT}",
                 timeout=20) if post_id else None
+    # 2026-09-25 (owner: 确定能通过账号正确跟踪): 取数失败 (None) 与"帖里没有他的评论"必须分开 ——
+    #   失败时只记**声明** (那是用户的动作), 不写 state='unknown' (那是个"事实"结论, 而事实没取到)。
+    if data is None and post_id:
+        _mark_declared(delivered_id)
+        return {"ok": True, "declared": True, "confirmed": False, "fetch_failed": True,
+                "note": "档案取数失败 —— 已记为待确认 (状态未改动), 下一轮按用户名发现"}
     rows = list((data or {}).get("data") or [])
     mine = [x for x in rows
             if str(x.get("author") or "").strip().lower() == username.lower()]

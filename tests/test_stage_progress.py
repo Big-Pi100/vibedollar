@@ -237,8 +237,10 @@ def t_server_wiring():
        and ("_om.mark_sent(key, did)" in SERVER),
        "⑧m vibe_outreach_sent 两种 id 都认 (候选 id 不再报 lead not found)")
     mon = src("vibedollar_v2/pipeline/outreach_monitor.py")
-    ck('if str(cid or "").strip():' in mon,
-       "⑧o N1: outreach_sent 找不到评论时**不写 outcome** (原实现在 found=false 也标 contacted)")
+    ck("if not mine:" in mon and "_mark_declared(delivered_id, S_UNKNOWN)" in mon
+       and "if data is None and post_id:" in mon,
+       "⑧o N1: outreach_sent 找不到评论时只记 declared+unknown (**不写 outcome/comment_id**); "
+       "档案取数失败时连 unknown 都不写 (声明照记)")
     ck('subs: list[str] = None' in SERVER, "⑧p S4: mode=list 不必传 subs")
     ck(SERVER.count('("vibe_mark_leads", "%d 条交付还没标结果"') == 0,
        "⑧q S1: alternatives 里的 mark 也过 sent 闸门 (无残留字面量)")
@@ -421,8 +423,9 @@ def t_result_feedback():
 def t_result_wiring():
     print("== ⑧ 结果回填接线 ==")
     ck('_migrate_add_column(conn, "delivered_log", "draft_skip"' in SERVER
-       and "SET draft_skip=? WHERE api_key=? AND id=?" in SERVER,
-       "⑧a 判定[不该回]的条目写 draft_skip (不卡流程)")
+       and "SET draft_skip=?, draft_skip_reason=? " in SERVER
+       and "WHERE api_key=? AND id=?" in SERVER,
+       "⑧a 判定[不该回]的条目写 draft_skip + draft_skip_reason (理由落库, 不卡流程)")
     ck("def _filter_kwargs(" in SERVER and "progress_ignored" in SERVER
        and "progress_error" in SERVER,
        "⑧f builder 参数过滤 + 多余键/异常**可见** (progress 不再可能静默整块消失)")
@@ -433,7 +436,8 @@ def t_result_wiring():
     ck("res.update(_outreach_progress_fields(_conn, key, sub_ids=(_subs or None)))" in SERVER,
        "⑧d vibe_mark_leads 回执带进度 (标完当场看到还剩多少; 按标记条目所在订阅统计)")
     met = src("vibedollar_v2/pipeline/metrics.py")
-    ck("outreach_replies_n, outreach_score, outreach_removal_reason, draft_skip" in met
+    ck("d.outreach_removal_reason, d.draft_skip, " in met
+       and "outreach_replies_n" in met and "outreach_score" in met
        and "def _outreach_stats(" in met,
        "⑧e 交付列表带回复数/赞数/移除原因 + 汇总回复率 (_outreach_stats)")
 
