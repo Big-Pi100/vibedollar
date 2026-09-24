@@ -1595,6 +1595,28 @@ def t_skill_warmup_contract():
        "1az.f 两份都写明: 养号是一条订阅, 可暂停/取消 (= 以前没有的开关)")
 
 
+def t_warmup_delivered_writeback():
+    """1ba. 养号台账 = 真发出去了 → 把**养号池行**从 sent 推到 delivered (2026-09-24 收尾)。
+
+    为什么: 领取养号帖会把行标成 'sent' 且不再可领 (对的), 但"领了"≠"发了" —— 只有
+    vibe_warmup_log 才是终点。不回写的话池子里会长期堆 'sent' 的养号行, 看不出哪些真发了,
+    阶段语义也和需求侧 (领取→交付) 不一致。
+    """
+    print("== 1ba. 养号池行回写 delivered ==")
+    ws = src("vibedollar_v2/pipeline/warmup_sub.py")
+    ck("def mark_lead_delivered(" in ws and "SET status='delivered'" in ws
+       and "track_type,'outreach')='warmup'" in ws and "url LIKE ?" in ws,
+       "1ba.a 回写只动本订阅的养号行, 用 URL 片段定位帖 (lead_pool 没有 post_id 列)")
+    ck("status IN ('new','sent')" in ws,
+       "1ba.b 只在未终态时推 (幂等; 不覆盖 delivered/closed 等终态)")
+    mcp = src("vibedollar_v2/mcp_server.py")
+    ck("_ws.mark_lead_delivered(key, s" in mcp and 'out["pool_marked"]' in mcp,
+       "1ba.c vibe_warmup_log 记完账就回写, 回执带 pool_marked (失败不阻塞记账)")
+    ck("客户侧 skill 包" in src("scripts/check_systemd_scripts.py")
+       and "publish/vibedollar-skill/SKILL.md" in src("scripts/check_systemd_scripts.py"),
+       "1ba.d 线上那份 skill 包副本纳入 §13 每小时 md5 比对 (它曾腐了两天无人报警)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1650,6 +1672,7 @@ def main():
     t_warmup_as_subscription()
     t_warmup_in_pool()
     t_skill_warmup_contract()
+    t_warmup_delivered_writeback()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

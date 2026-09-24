@@ -241,6 +241,48 @@ def charge(api_key: str, n: int = 1, tool: str = "vibe_warmup_log", conn=None) -
                 pass
 
 
+def mark_lead_delivered(api_key: str, sub: str = "", post_id: str = "",
+                        comment_id: str = "", conn=None) -> int:
+    """把对应的**养号池行**从 sent 推到 delivered (2026-09-24 收尾)。
+
+    为什么需要: 从 vibe_leads 领养号帖会把行标成 'sent' 并从此不再可领 (对的), 但**"领了"≠"发了"** ——
+    只有 vibe_warmup_log (= 真发出去了) 才是这一轮的终点。不回写的话池子里会长期堆着 'sent' 的养号行:
+    既看不出哪些真发了, 也和需求侧 (领取→交付) 的阶段语义不一致。
+    纪律: 只动**该账号自己那条养号订阅**的行; 只在 status in ('new','sent') 时推 (**幂等**, 不覆盖终态);
+    帖 id 用 URL 片段匹配 (lead_pool 没有 post_id 列 —— 帖级行的 url 就是 /comments/<pid>/...)。
+    """
+    pid = str(post_id or "").strip()
+    if not pid:
+        return 0
+    sid = int((get(api_key, conn) or {}).get("id") or 0)
+    if not sid:
+        return 0
+    own = conn is None
+    try:
+        c = conn or _conn()
+    except Exception:  # noqa: BLE001
+        return 0
+    try:
+        cur = c.execute(
+            "UPDATE lead_pool SET status='delivered', delivered_at=? "
+            "WHERE sub_id=? AND status IN ('new','sent') "
+            "  AND COALESCE(track_type,'outreach')='warmup' "
+            "  AND url LIKE ?",
+            (_now(), sid, "%/comments/" + pid + "/%"))
+        n = int(getattr(cur, "rowcount", 0) or 0)
+        c.commit()
+        return n
+    except Exception as e:  # noqa: BLE001
+        print("[warmup_sub] 回写养号池行失败 %s: %r" % (str(api_key)[:18], e), flush=True)
+        return 0
+    finally:
+        if own:
+            try:
+                c.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+
 def summary(api_key: str, create: bool = False, conn=None) -> dict:
     """养号订阅摘要 (侧栏 / 工作台 / 回执共用): 状态 + 今日进度 + 配额口径。
 

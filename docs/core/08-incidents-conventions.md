@@ -1394,7 +1394,18 @@ owner 批"同意建议" = 先 1 后 2。深度 1（§3.35）已把**订阅外壳
 （并正确处理括号内逗号, 否则 `COALESCE(a,b)` 会被数成两列）。
 教训: 我当时的守卫断言的是"源串里有 post_utc"（= 我写错的那版）—— **守卫必须断言跨文件契约成立, 而不是断言我自己的写法**。
 
-**守卫**: **1ay**（a–h）+ `t_returning_contract`（R1–R3）+ **1az**（skill 两份的 agent 侧契约）。
+**收尾（同日）**:
+  · **养号池行回写 delivered**（`warmup_sub.mark_lead_delivered`）—— 领取把行标 'sent' 是对的,
+    但"领了"≠"发了": `vibe_warmup_log` 才是终点, 记账时把该行推到 `delivered`
+    （只动本订阅、只在未终态时推 = 幂等; 回执带 `pool_marked`）。不回写的话池子里会长期堆
+    'sent' 的养号行, 看不出哪些真发了, 阶段语义也和需求侧不一致;
+  · **线上那份 skill 包副本纳入 §13 漂移比对** —— 业务机 `/opt/vibedollar/publish/vibedollar-skill/SKILL*.md`
+    是客户侧 skill 的一份副本, 实测**腐了两天无人报警**（`publish/` 既不在 ENTRIES 也不在反向范围）。
+    现纳入 `check_systemd_scripts` 的 md5 清单（69 条）, 每小时比对; 更新时一并
+    `deploy_python.py publish/vibedollar-skill/SKILL.md …` 即可（默认映射正好落到那个路径）。
+
+**守卫**: **1ay**（a–h）+ `t_returning_contract`（R1–R3）+ **1az**（skill 两份的 agent 侧契约）+
+**1ba**（回写 + skill 包纳入漂移比对）。
 
 **agent 侧契约（必须跟着改, 否则客户 agent 会拿养号行去评分/写触达稿）**: skill 两份（zh/en）都写明 ——
 ① 养号行带 `track_type='warmup'` + `warmup: true`; ② **不评分**（不进未判定闸门）、

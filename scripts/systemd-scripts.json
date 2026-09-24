@@ -12,7 +12,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/mcp_server.py",
    "repo": "vibedollar_v2/mcp_server.py",
-   "md5": "18edbdb21d5c63e056dd6eb560b8558c",
+   "md5": "6bb5c90e6e75815955a2ad472744d4b9",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -133,6 +133,22 @@
    "live": "/opt/vibedollar/_start_pool_phase.sh",
    "repo": "scripts/start_pool_phase.sh",
    "md5": "c17b1af6e2b5c769c3ce9780559d7ba4",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/publish/vibedollar-skill/SKILL.md",
+   "repo": "publish/vibedollar-skill/SKILL.md",
+   "md5": "1795734fd0b599f6cc38f3478fdd74e6",
+   "in_repo": true,
+   "need_exec": false,
+   "exec_why": ""
+  },
+  {
+   "live": "/opt/vibedollar/publish/vibedollar-skill/SKILL.zh-CN.md",
+   "repo": "publish/vibedollar-skill/SKILL.zh-CN.md",
+   "md5": "7641943ff88c84022984ff4030385270",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -609,6 +625,8 @@
    "pipeline/sub_backend.py",
    "pipeline/vibe_opportunity.py",
    "pipeline/vibe_product_demo.py",
+   "publish/vibedollar-skill/SKILL.md",
+   "publish/vibedollar-skill/SKILL.zh-CN.md",
    "scripts/a1_judge_audit.py",
    "scripts/ab_rejudge_alphaandbetausers_20260921.json",
    "scripts/approve_drafts.py",

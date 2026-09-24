@@ -17,6 +17,8 @@
 **本工具**：维护清单 `scripts/systemd-scripts.json` = 每个"被 systemd/cron 直接
 执行的脚本"的 `{live 路径, 仓库路径, 仓库内容 md5 (LF 归一)}`；`--check` 在业务机
 比对线上文件 → **md5 不一致 / 文件缺失 / 清单外的 systemd 执行路径** = 漂移。
+（2026-09-24 追加范围：业务机上那份**客户侧 skill 包** `publish/vibedollar-skill/SKILL*.md`
+也纳入 md5 比对 —— 它不是"被执行的脚本", 但同样会**静默腐坏**：实测腐了两天无人报警。）
 ops_check.py §13 会消费同一份清单 (每小时巡检自动报)。
 
 **2026-09-19 (反向漂移)**：上面的 entries 是**正向**比对的期望值；清单现在还多带一段
@@ -85,6 +87,15 @@ ENTRIES = [
     ("/opt/vibedollar/_c2_supervisor.sh", "scripts/c2_supervisor.sh"),
     ("/opt/vibedollar/_c2_supervisor2.sh", "scripts/c2_supervisor2.sh"),
     ("/opt/vibedollar/_start_pool_phase.sh", "scripts/start_pool_phase.sh"),
+    # 2026-09-24 (**不是**"被执行的脚本", 但同样会腐): 业务机上放着一份**客户侧 skill 包**副本
+    # (/opt/vibedollar/publish/vibedollar-skill/) —— 客户的 agent 读的是 git 子模块那份, 但线上这份
+    # 会被人工/脚本读取与打包。实测它曾**腐了两天**(9-22 的老版本, 不含 09-24 的养号契约)而**无人报警**,
+    # 因为 publish/ 既不在 ENTRIES 也不在反向范围。这里只纳**两份契约文档**的 md5 (不纳整个 publish/ 树 ——
+    # 那会把 references/scripts/data 一起拉进来), 让 §13 每小时比对。
+    ("/opt/vibedollar/publish/vibedollar-skill/SKILL.md",
+     "publish/vibedollar-skill/SKILL.md"),
+    ("/opt/vibedollar/publish/vibedollar-skill/SKILL.zh-CN.md",
+     "publish/vibedollar-skill/SKILL.zh-CN.md"),
 ]
 # 2026-09-19 (任务③ 根树 pipeline/ 漂移): 下面这棵树**不是**"被 systemd/cron 直接
 # 执行"的脚本, 但它是**运行期被绝对包名导入的真源树** —— 业务机 /opt/vibedollar/pipeline

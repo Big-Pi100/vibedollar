@@ -6280,6 +6280,14 @@ def vibe_warmup_log(
     from vibedollar_v2.pipeline import warmup_sub as _ws
     _daily = _ws.today(key)
     _chg = _ws.charge(key, 1)
+    # 2026-09-24 收尾: 台账 = 真发出去了 → 把**养号池行**从 sent 推到 delivered (幂等, 只动本订阅)。
+    #   不回写的话池子里会长期堆 'sent' 的养号行, 看不出哪些真发了, 阶段语义也和需求侧不一致。
+    try:
+        _mk = _ws.mark_lead_delivered(key, s, str(out.get("post_id") or post_id or ""), comment_id)
+        if _mk:
+            out["pool_marked"] = _mk
+    except Exception as e:  # noqa: BLE001 — 回写失败不影响记账
+        out["pool_marked_error"] = str(e)[:80]
     out["subscription"] = _ws.summary(key, create=True)
     out["quota"] = {"charged": int(_chg.get("charged") or 0),
                     "unit": _ws.QUOTA_UNIT, "note": _ws.QUOTA_NOTE,
