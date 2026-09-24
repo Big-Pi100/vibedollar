@@ -3112,8 +3112,10 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     var _off = opts.offset || 0;
     if (state.curSub && state.curSub.id === sid && !opts.append) state.wbDelState = 'loading';
     try {
+      // 2026-09-24 (§3.44 体积瘦身): 实测**不带这个参数一次返回 119 KB** (列表默认含完整正文,
+      //   历史兼容) —— 而这一屏只渲染判定/草稿状态, 正文在详情里另有来源。带上它 = 体积砍到零头。
       var r = await call('vibe_delivered',
-        { limit: REL_PAGE, offset: _off, subscription_id: sid, order: _ord });
+        { limit: REL_PAGE, offset: _off, subscription_id: sid, order: _ord, include_body: false });
       if (!r || !r.ok) { throw new Error(VibeLang.srv(r, 'bad resp')); }
       var entry = wbEntry(sid);
       var _rows = (r.data && r.data.delivered) || [];

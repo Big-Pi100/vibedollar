@@ -1774,8 +1774,8 @@ def t_warmup_pause_resume():
     ck("def vibe_warmup_status(" in mcp and "_ws.set_enabled(key, bool(enabled))" in mcp
        and "暂停不等于取消" in mcp,
        "1bc.b 工具 vibe_warmup_status 在役 + 回执说清「暂停不等于取消」")
-    ck("工具面 (54 个" in mcp and "+vibe_warmup_status → 52" in mcp and "+vibe_perf" in mcp
-       and "+vibe_app_bootstrap" in mcp,
+    ck("工具面 (55 个" in mcp and "+vibe_warmup_status → 52" in mcp and "+vibe_perf" in mcp
+       and "+vibe_app_bootstrap" in mcp and "+vibe_bundle" in mcp,
        "1bc.c 工具计数 52 → 53 (vibe_perf: 性能打点 + 准入隔离 §3.43; 表头 + 流水都要记, 守卫 1i 直接数 decorator)")
     js = src("site/js/app.js")
     ck("vibe_warmup_status" in js and "wu-toggle" in js and "WU_STATE.paused" in js,
@@ -1991,6 +1991,27 @@ def t_karma_monitoring():
        "1bg.u 键值块有专用样式 (与账号资料卡同一套网格语汇, 字段是对齐的)")
 
 
+def t_bundle():
+    """1bk. 只读批量读 vibe_bundle (§3.44 续): 把 tab 的 3-8 次串行往返压成 1 次。
+
+    安全边界是这条的**重点**: 只读白名单 —— 领取/计费/写库类一律拒绝 (vibe_leads 会领取计费,
+    所以它必须不在白名单里); 子调用不绕过鉴权与限流; 单个失败不影响其它。
+    """
+    print("== 1bk. 只读批量读 ==")
+    mcp = src("vibedollar_v2/mcp_server.py")
+    ck("BUNDLE_MAX = 6" in mcp and "_BUNDLE_READONLY = frozenset((" in mcp
+       and "def vibe_bundle(calls: list" in mcp,
+       "1bk.a vibe_bundle: 一次往返 N 个调用 + 上限 6 + 白名单")
+    ck('"vibe_leads"' not in mcp.split("_BUNDLE_READONLY = frozenset((")[1].split("))")[0]
+       and '"vibe_submit_score"' not in mcp.split("_BUNDLE_READONLY = frozenset((")[1].split("))")[0]
+       and '"vibe_warmup_log"' not in mcp.split("_BUNDLE_READONLY = frozenset((")[1].split("))")[0],
+       "1bk.b **只读白名单**: 领取/计费/写库类 (vibe_leads / vibe_submit_score / vibe_warmup_log) 不在其中")
+    ck("refused.append(name)" in mcp and "refused_note" in mcp,
+       "1bk.c 非白名单调用被**拒绝并如实回传** (不静默忽略)")
+    ck("fn(headers=headers, **" in mcp and "partial_errors" in mcp,
+       "1bk.d 子调用走原函数 (各自的鉴权/限流不绕过) + 单个失败如实回传")
+
+
 def t_app_bootstrap():
     """1bj. 首屏聚合读 (§3.44, owner 批): 一次往返拿齐 余额 + 订阅列表(瘦)。
 
@@ -2012,6 +2033,8 @@ def t_app_bootstrap():
        "1bj.e app 首屏先走聚合读, 老服务端自动回落到两次调用 (部署顺序无关)")
     ck("state.subs = (r.data && r.data.subscriptions) || []" in js,
        "1bj.f 回落路径与聚合路径**共用同一段渲染代码** (形状对齐, 不会出现两套逻辑)")
+    ck("include_body: false });" in js and "include_body: false" in js,
+       "1bj.g 列表调用带 include_body:false (实测不带 = 单次 119 KB, 而这一屏不需要正文)")
 
 
 def t_perf_and_admission():
@@ -2234,6 +2257,7 @@ def main():
     t_poster_move()
     t_perf_and_admission()
     t_app_bootstrap()
+    t_bundle()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

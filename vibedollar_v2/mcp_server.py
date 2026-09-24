@@ -2,7 +2,7 @@
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
 2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 51 个)。
 
-工具面 (54 个 — 按职责分组):
+工具面 (55 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -69,7 +69,7 @@
 2026-09-23 +vibe_warmup_logged → 49 (已发清单=监控名单: 存活/赞数/有人回; owner 实测"粘了链接没生效");
 2026-09-23 +vibe_top_commenters → 50 (社区头部评论者: 按真实赞数算的"前 1%"等价物; 徽章本身不在档案字段里);
 2026-09-23 +vibe_commenter_profile → 51 (作者画像: 在哪些 sub 活跃 + 常驻/路过判定);
-   2026-09-24 +vibe_warmup_status → 52; +vibe_perf (服务性能打点/准入隔离, §3.43) → 53; +vibe_app_bootstrap (首屏聚合读, §3.44) → 54 (养号订阅的暂停/恢复: 归一化成订阅后要能"开-关-回来");
+   2026-09-24 +vibe_warmup_status → 52; +vibe_perf (服务性能打点/准入隔离, §3.43) → 53; +vibe_app_bootstrap (首屏聚合读, §3.44) → 54; +vibe_bundle (只读批量读, §3.44) → 55 (养号订阅的暂停/恢复: 归一化成订阅后要能"开-关-回来");
    ⚠️ 2026-09-21 **复核**: 实际 @mcp.tool() = **41** —— 上面这份流水从 09-14 的 37 起就没再对过,
    中间又加了 3 个没人计数。**手写计数必然漂**: 守卫 test_doc_contract_guards 1i 现在直接数
    decorator 与本行对比, 不一致就红。)
@@ -7367,6 +7367,67 @@ def vibe_sub_search(
                         "needs_pull 加入清单后批量取货; listed=已被某个订阅清单引用"}
     finally:
         conn.close()
+
+
+# ── §3.44 续: 批量读 (一次往返跑 N 个只读工具) ─────────────────────────────────────────
+# 为什么: 实测用户侧**每次往返 ~1.5s** (服务端只 90ms, 全在跨境链路), 而 tab 切换要 3-8 次**串行**调用
+#   ⇒ 一个 tab 就是 5-12s。把 N 个只读调用合成 1 次往返, 收益与 N 成正比。
+# 安全边界 (硬): **只读白名单** —— 领取/计费/写库类工具一律不许进 bundle (vibe_leads 会领取计费,
+#   所以它**不在**白名单里); 单次最多 BUNDLE_MAX 个; 子调用照常走各自的限流与鉴权 (不绕过)。
+BUNDLE_MAX = 6
+_BUNDLE_READONLY = frozenset((
+    "vibe_balance", "vibe_list_subs", "vibe_delivered", "vibe_rejected", "vibe_rejected_body",
+    "vibe_get_delivered", "vibe_keywords", "vibe_kw_history", "vibe_sub_health", "vibe_subs",
+    "vibe_sub_search", "vibe_account_ramp", "vibe_outreach_profile", "vibe_warmup_threads",
+    "vibe_warmup_subs", "vibe_warmup_status", "vibe_pending_counts", "vibe_perf",
+    "vibe_top_commenters", "vibe_commenter_profile", "vibe_outreach_sent",
+))
+
+
+@mcp.tool()
+def vibe_bundle(calls: list, headers: Mapping[str, str] = CurrentHeaders()) -> dict:
+    """**批量只读读** (§3.44): 一次往返跑 N 个只读工具, 回 {name: 该工具原样结果}。
+
+    为什么: 用户侧每次往返 ~1.5s (服务端 90ms, 差在跨境链路), tab 切换 3-8 次串行调用 = 5-12s。
+    用法: calls=[{"name":"vibe_delivered","args":{"sub_id":355}}, {"name":"vibe_keywords",...}]。
+
+    边界 (硬约束): 只允许**只读白名单**里的工具 —— 领取/计费/写库类 (vibe_leads / vibe_submit_score /
+    vibe_warmup_log / vibe_outreach_advice 的投稿路径等) **一律拒绝**, 免得 bundle 变成"一次做 N 件
+    有副作用的事"。子调用照常走各自的鉴权与限流 (不绕过), 单个失败不影响其它 (errors 里如实回)。
+    """
+    if not isinstance(calls, list) or not calls:
+        return _err("calls 必填: [{name, args}]", "calls required")
+    if len(calls) > BUNDLE_MAX:
+        return _err("一次最多 %d 个调用" % BUNDLE_MAX, "too many calls (max %d)" % BUNDLE_MAX)
+    out: dict = {}
+    errors: dict = {}
+    refused: list = []
+    for c in calls:
+        if not isinstance(c, dict):
+            continue
+        name = str(c.get("name") or "")
+        args = c.get("args") or {}
+        if name not in _BUNDLE_READONLY:
+            refused.append(name)
+            continue
+        f = globals().get(name)
+        fn = getattr(f, "fn", f)
+        if not callable(fn):
+            errors[name] = "unknown tool"
+            continue
+        try:
+            out[name] = fn(headers=headers, **(args if isinstance(args, dict) else {}))
+        except Exception as e:  # noqa: BLE001
+            errors[name] = str(e)[:120]
+    res = {"ok": True, "data": out, "n": len(out), "slim": True,
+           "bundle_note": "只读白名单批量读 (一次往返)"}
+    if errors:
+        res["partial_errors"] = errors
+    if refused:
+        res["ok"] = False if not out else True
+        res["refused"] = refused
+        res["refused_note"] = "这些工具不在只读白名单里 (有副作用), 未执行"
+    return res
 
 
 @mcp.tool()
