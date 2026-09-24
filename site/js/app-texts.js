@@ -234,6 +234,9 @@ window.VibeLangTexts = {
   // 2026-09-24 (归一化): 养号是一条订阅 —— 侧栏显示"今日 x/5"(它没有线索数), 界面说清配额口径
   'wu.sideMeta': { zh: "今日 {u}/{c} 条 · +{k} 赞", en: "{u}/{c} today · +{k} karma" },
   // 2026-09-24 (owner: "让养号值不值一眼可见"): 养号效果卡
+  'prof.paneSub': { zh: "全局设一次：之后评分即自动监控触达与存活", en: "Set once — we then watch your outreach automatically" },
+  'prof.warmupHint': { zh: "养号（Karma）现在是左侧栏的一条独立订阅：在里面挑社区、写评论、看效果。",
+                       en: "Warm-up (karma) is its own subscription in the left sidebar: pick communities, write comments, watch the effect." },
   'wu.effTitle': { zh: "养号效果", en: "Warm-up effect" },
   'wu.effPosted': { zh: "已发 {n} 条", en: "{n} posted" },
   'wu.effAlive': { zh: "存活 {p}", en: "{p} alive" },

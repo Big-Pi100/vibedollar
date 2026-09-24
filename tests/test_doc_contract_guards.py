@@ -831,8 +831,11 @@ def t_warmup_subs():
     ck("**vibe_warmup_subs**" in ms, "1aa.i 表头清单已记账 (1i 守卫)")
     ck("\"warmup\": _warmup_of(key)" in ms, "1aa.j vibe_account_ramp 回执带 warmup 段")
     js = src("site/js/app.js")
-    ck("vibe_warmup_subs" in js and "profWarmupBtn" in js,
-       "1aa.k app 侧栏 Reddit account 里有「看养号清单」入口 (复用对话框)")
+    # 2026-09-24 改口: 养号已归一化成**独立订阅 + 独立面板** —— 那份"看养号清单"不再塞在
+    #   Reddit account 里 (对话框已删), 入口就是左侧栏那条养号订阅的面板。
+    ck("vibe_warmup_subs" in js and "profWarmupBtn" not in js
+       and "renderWarmupPane" in js and "wu.warmupHint" not in js,
+       "1aa.k 养号清单**不再塞在 Reddit account 里** (入口 = 侧栏那条养号订阅的面板)")
     tx = src("site/js/app-texts.js")
     ck("'wu.tier'" in tx and "'wu.avoid'" in tx, "1aa.l 面板文案已就位 (R4 i18n)")
 
@@ -1711,6 +1714,36 @@ def t_warmup_effect_dashboard():
        "1bd.g 效果卡文案齐 (zh/en)")
 
 
+def t_account_as_sidebar_view():
+    """1be. Reddit account 改成**左侧栏同等级栏目 + 主区面板** (2026-09-24 owner)。
+
+    owner: "将 Reddit account 作为一个左侧栏同等级的栏目, 而非弹窗吧"。
+    原来: 侧栏一个按钮 → 弹对话框 (#dlgWrap), 还塞了"养号清单"按钮 (那是归一化前的形态)。
+    现在: 与订阅同级的侧栏条目 (.subnav-item + .on 选中态) → 内容画在主区 #account-pane,
+    数据仍是全局配置一次 (vibe_outreach_profile), 侧栏行继续显示 "@user · karma N"。
+    """
+    print("== 1be. Reddit account = 侧栏栏目 (非弹窗) ==")
+    htm = src("site/app.html")
+    ck('class="subnav-item" id="sideProfile"' in htm and 'id="sideProfileState"' in htm,
+       "1be.a 侧栏那条用 .subnav-item 样式 (与订阅同级) + 选中/状态位")
+    ck('id="account-pane" class="wb-pane"' in htm,
+       "1be.b 主区有 account-pane 容器 (内容画在这里, 不再弹窗)")
+    js = src("site/js/app.js")
+    ck("function openAccountView(" in js and "function renderAccountPane(" in js
+       and "b.addEventListener('click', openAccountView)" in js
+       and "vibe_outreach_profile" in js,
+       "1be.c 点击 → 主区账号页 (渲染/保存都在主区, 仍走 vibe_outreach_profile)")
+    ck("profileDialog" not in js.replace("profileDialog 已删", ""),
+       "1be.d 旧的对话框实现已删 (不留第二条入口)")
+    ck("_tabs.style.display = ''" in js and "_ap.classList.remove('on')" in js,
+       "1be.e 切回订阅时恢复 tab 栏 + 收起账号面板")
+    ck("u-min-width-160px" not in js and "u-margin-top-12px" not in js,
+       "1be.f 只用仓库里真实存在的工具类 (写不存在的类 = 静默失效)")
+    tx = src("site/js/app-texts.js")
+    ck("'prof.paneSub'" in tx and "'prof.warmupHint'" in tx,
+       "1be.g 账号页文案齐 (说明 + 指向养号订阅, zh/en)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1770,6 +1803,7 @@ def main():
     t_warmup_taskbook_lang()
     t_warmup_pause_resume()
     t_warmup_effect_dashboard()
+    t_account_as_sidebar_view()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

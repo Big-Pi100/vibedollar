@@ -204,121 +204,97 @@
   var PROFILE_BOUND = false;
   var PROFILE_LOADED = false;
 
-  function profileDialog(cur) {
-    cur = cur || {};
-    return new Promise(function (resolve) {
-      var wrap = $('dlgWrap'), titleEl = $('dlgTitle'), bodyEl = $('dlgBody');
-      var okBtn = $('dlgOk'), cancelBtn = $('dlgCancel');
-      if (!wrap || !bodyEl || !okBtn || !cancelBtn) { resolve(null); return; }
-      var prevFocus = document.activeElement;
-      titleEl.textContent = T('prof.dlgTitle');
-      bodyEl.innerHTML =
-        '<div class="row u-margin-top-8px"><input type="text" id="profUser"' +
-        ' class="u-max-width-320px" placeholder="' + esc(T('prof.userPh')) + '"></div>' +
-        '<div class="row u-margin-top-8px"><input type="number" id="profKarma" min="0"' +
-        ' class="u-max-width-320px" placeholder="' + esc(T('prof.karmaPh')) + '"></div>' +
-        '<div class="row u-margin-top-8px"><input type="number" id="profAge" min="0"' +
-        ' class="u-max-width-320px" placeholder="' + esc(T('prof.agePh')) + '"></div>' +
-        '<div class="mi u-margin-top-8px">' + esc(T('prof.note')) + '</div>' +
-        // 2026-09-23 (owner): 养号清单入口 —— 复用同一个对话框, 不放新控件到侧栏
-        '<div class="row u-margin-top-8px"><button class="act quiet" id="profWarmupBtn">' +
-        esc(T('prof.warmupBtn')) + '</button></div>';
-      var _wb = $('profWarmupBtn');
-      if (_wb) {
-        _wb.addEventListener('click', function () {
-          bodyEl.innerHTML = '<div class="mi">' + esc(T('wu.loading')) + '</div>';
-          call('vibe_warmup_subs', {}).then(function (r) {
-            var d = (r && r.data) || {};
-            if (!r || !r.ok || !d.tier) {
-              bodyEl.innerHTML = '<div class="mi">' + esc(T('wu.fail')) + '</div>';
-              return;
-            }
-            var pct = function (v) { return (v == null) ? '—' : Math.round(Number(v) * 100) + '%'; };
-            var lines = [];
-            lines.push('<div><b>' + esc(T('wu.tier')) + ': ' + esc(String(d.tier_name || d.tier)) +
-              (d.target_karma != null
-                ? ' · ' + esc(T('wu.target', { k: d.target_karma, gap: (d.gap == null ? '?' : d.gap) }))
-                : '') +
-              (d.eta_days ? ' · ' + esc(T('wu.eta', { lo: d.eta_days[0], hi: d.eta_days[1] })) : '') +
-              '</b></div>');
-            var dy = d.daily || {};
-            lines.push('<div class="mi">' + esc(T('wu.daily')) + ': ' +
-              esc(String(dy.comments || '')) + ' / ' + esc(String(dy.posts || '')) +
-              (dy.why ? ' —— ' + esc(String(dy.why)) : '') + '</div>');
-            lines.push('<div class="u-margin-top-8px"><b>' + esc(T('wu.subs')) + '</b></div>');
-            (d.subs || []).forEach(function (s) {
-              lines.push('<div class="mi">r/' + esc(s.sub) + ' · ' + esc(String(s.category || '')) +
-                ' · ' + esc(s.role === 'post' ? T('wu.rolePost') : T('wu.roleComment')) +
-                ' · ' + esc(T('wu.rate', { c: pct(s.comment_removal_rate), p: pct(s.post_removal_rate) })) +
-                (s.restrict_commenting ? ' · ' + esc(T('wu.restricted')) : '') + '</div>');
-            });
-            var av = d.avoid || [];
-            if (av.length) {
-              lines.push('<div class="u-margin-top-8px"><b>' + esc(T('wu.avoid')) + '</b></div>');
-              av.forEach(function (a) {
-                lines.push('<div class="mi">r/' + esc(a.sub) + ' —— ' + esc(String(a.reason || '')) + '</div>');
-              });
-            }
-            lines.push('<div class="u-margin-top-8px"><b>' + esc(T('wu.rules')) + '</b></div>');
-            (d.rules || []).forEach(function (x) {
-              lines.push('<div class="mi">· ' + esc(String(x)) + '</div>');
-            });
-            if (d.boundary) {
-              lines.push('<div class="mi u-margin-top-8px">' + esc(String(d.boundary)) + '</div>');
-            }
-            bodyEl.innerHTML = lines.join('');
-          }).catch(function () {
-            bodyEl.innerHTML = '<div class="mi">' + esc(T('wu.fail')) + '</div>';
-          });
-        });
-      }
-      var u = $('profUser'), k = $('profKarma'), a = $('profAge');
-      if (u && cur.username) u.value = cur.username;
-      if (k && cur.karma != null) k.value = cur.karma;
-      if (a && cur.age != null) a.value = cur.age;
-      okBtn.textContent = T('prof.save');
-      cancelBtn.textContent = T('dlg.cancel');
-      okBtn.className = 'btn';
-      wrap.hidden = false;
-      wrap.classList.add('on');
-      var done = function (val) {
-        wrap.classList.remove('on');
-        wrap.hidden = true;
-        okBtn.removeEventListener('click', onOk);
-        cancelBtn.removeEventListener('click', onCancel);
-        wrap.removeEventListener('click', onWrap);
-        document.removeEventListener('keydown', onKey);
-        if (prevFocus && document.contains(prevFocus)) { try { prevFocus.focus(); } catch (e) {} }
-        resolve(val);
-      };
-      var onOk = function () {
-        done({
-          reddit_username: u ? String(u.value || '').trim() : '',
-          reddit_karma: k && k.value !== '' ? Number(k.value) : -1,
-          reddit_account_age_days: a && a.value !== '' ? Number(a.value) : -1,
-        });
-      };
-      var onCancel = function () { done(null); };
-      var onWrap = function (e) { if (e.target === wrap) done(null); };
-      var onKey = function (e) {
-        if (e.key === 'Escape') { e.preventDefault(); done(null); }
-      };
-      okBtn.addEventListener('click', onOk);
-      cancelBtn.addEventListener('click', onCancel);
-      wrap.addEventListener('click', onWrap);
-      document.addEventListener('keydown', onKey);
-      try { if (u) u.focus(); } catch (e) {}
+  // 2026-09-24 (owner: "将 Reddit account 作为一个左侧栏同等级的栏目, 而非弹窗"):
+  //   账号不再走对话框 (profileDialog 已删), 改成**主区面板** —— 与订阅/养号同一层级:
+  //   侧栏点条目 → 主区画内容, 打开订阅时再切回 tab 视图。数据仍是一次性全局配置
+  //   (vibe_outreach_profile), 侧栏行继续显示 "@user · karma N" 摘要。
+  function openAccountView() {
+    state.curSub = null;                       // 账号视图不属于任何订阅
+    var items = document.querySelectorAll('.subnav-item');
+    for (var i = 0; i < items.length; i++) items[i].classList.remove('on');
+    var b = $('sideProfile');
+    if (b) b.classList.add('on');
+    showView('wb');
+    applyLang();
+    var tabs = $('wbTabs');
+    if (tabs) tabs.style.display = 'none';     // 账号视图没有订阅 tab
+    WB_TABS.forEach(function (t) {
+      var p = $(WB_PANES[t]);
+      if (p) p.classList.remove('on');
     });
+    var ap = $('account-pane');
+    if (ap) ap.classList.add('on');
+    renderAccountPane();
+  }
+
+  function renderAccountPane() {
+    var pane = $('account-pane');
+    if (!pane) return;
+    if (!state.apiKey) { pane.innerHTML = paneEmpty('○', T('wu.needKey'), ''); return; }
+    var hd = paneHd(T('prof.title'), T('prof.paneSub'), '');
+    pane.innerHTML = hd +
+      '<div class="row u-margin-top-8px"><span class="mi">' + esc(T('prof.userPh')) +
+      '</span><input type="text" id="acctUser" class="u-max-width-320px" value="' +
+      esc(PROFILE.username || '') + '"></div>' +
+      '<div class="row u-margin-top-8px"><span class="mi">' + esc(T('prof.karmaPh')) +
+      '</span><input type="number" min="0" id="acctKarma" class="u-max-width-320px" value="' +
+      esc(PROFILE.karma == null ? '' : String(PROFILE.karma)) + '"></div>' +
+      '<div class="row u-margin-top-8px"><span class="mi">' + esc(T('prof.agePh')) +
+      '</span><input type="number" min="0" id="acctAge" class="u-max-width-320px" value="' +
+      esc(PROFILE.age == null ? '' : String(PROFILE.age)) + '"></div>' +
+      '<div class="mi u-margin-top-8px">' + esc(T('prof.note')) + '</div>' +
+      '<div class="row u-margin-top-8px"><button class="btn" id="acctSave">' + esc(T('prof.save')) +
+      '</button></div>' +
+      '<div class="mi u-margin-top-8px">' + esc(T('prof.warmupHint')) + '</div>';
+    var sv = $('acctSave');
+    if (sv) sv.addEventListener('click', function () {
+      var u = $('acctUser'), k = $('acctKarma'), a = $('acctAge');
+      var vals = {
+        reddit_username: u ? String(u.value || '').trim() : '',
+        reddit_karma: (k && k.value !== '') ? Number(k.value) : -1,
+        reddit_account_age_days: (a && a.value !== '') ? Number(a.value) : -1
+      };
+      sv.disabled = true;
+      call('vibe_outreach_profile', vals).then(function (r) {
+        sv.disabled = false;
+        if (r && r.ok) {
+          var p = (r.profile) || {};
+          PROFILE = { username: p.reddit_username || '', karma: p.reddit_karma,
+                      age: p.reddit_account_age_days };
+          PROFILE_LOADED = true;
+          outAdvClear();                      // 账号状态变了 → 建议要重新取
+          toast(T('prof.saved'));
+          renderProfileRow();
+          renderAccountPane();
+        } else {
+          toast(VibeLang.srv(r, T('common.error')), 'err');
+        }
+      }).catch(function () { sv.disabled = false; toast(T('common.error'), 'err'); });
+    });
+    // 首次进来拉一次 (与侧栏行共用同一份数据; 拉完重画, 免得输入框是空的)
+    if (!PROFILE_LOADED && state.apiKey) {
+      call('vibe_outreach_profile', {}).then(function (r) {
+        var p = (r && r.profile) || {};
+        PROFILE.username = p.reddit_username || '';
+        PROFILE.karma = p.reddit_karma;
+        PROFILE.age = p.reddit_account_age_days;
+        PROFILE_LOADED = true;
+        renderProfileRow();
+        renderAccountPane();
+      }).catch(function () {});
+    }
   }
 
   function renderProfileRow() {
     if (!PROFILE_BOUND) { PROFILE_BOUND = true; bindProfileRow(); }
     var el = $('sideProfileMeta');
+    var dot = $('sideProfileState');
     if (!el) return;
     var show = function () {
       el.textContent = PROFILE.username
         ? '@' + PROFILE.username + (PROFILE.karma != null ? ' · karma ' + PROFILE.karma : '')
         : T('prof.unset');
+      if (dot) dot.textContent = PROFILE.username ? '✓' : '·';
     };
     if (PROFILE_LOADED) { show(); return; }      // 只取一次 (语言切换/统计刷新不重复往返)
     if (!state.apiKey) { el.textContent = T('prof.unset'); return; }
@@ -335,24 +311,8 @@
   function bindProfileRow() {
     var b = $('sideProfile');
     if (!b) return;
-    b.addEventListener('click', function () {
-      profileDialog(PROFILE).then(function (vals) {
-        if (!vals) return;
-        call('vibe_outreach_profile', vals).then(function (r) {
-          if (r && r.ok) {
-            PROFILE = { username: (r.profile || {}).reddit_username || '',
-                        karma: (r.profile || {}).reddit_karma,
-                        age: (r.profile || {}).reddit_account_age_days };
-            outAdvClear();                      // 让建议重新取 (L4 状态变了) + 清持久化
-            toast(T('prof.saved'));
-            renderProfileRow();
-            if (wbTab === 'related') renderRelatedPane();
-          } else {
-            toast((r && r.error) || T('common.error'), 'err');
-          }
-        }).catch(function () { toast(T('common.error'), 'err'); });
-      });
-    });
+    // 2026-09-24: 点它 = 打开**主区账号页** (与订阅同级), 不再弹对话框
+    b.addEventListener('click', openAccountView);
   }
 
   function busy(btn, on, text) {
@@ -1327,6 +1287,11 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     }
     showView('wb');
     applyLang();
+    // 2026-09-24: 从"账号页"切回订阅时恢复 tab 栏并收起账号面板 (账号页没有订阅 tab)
+    var _tabs = $('wbTabs');
+    if (_tabs) _tabs.style.display = '';
+    var _ap = $('account-pane');
+    if (_ap) _ap.classList.remove('on');
     renderWorkbenchHead();
     // 2026-09-24: 养号订阅默认落在「养号」面板, 其它 tab 直接隐藏 (见 wbTabsFor)
     setWbTab((s && s.track_type === 'warmup') ? 'warmup' : 'pending');

@@ -51,11 +51,14 @@
         <span class="n-name"><span id="sideHealthLbl">Health</span><span class="n-new u-display-none" id="sideHealthBadge"></span></span>
         <span class="n-meta" id="sideHealthMeta">delivery commitment</span>
       </button>
-      <!-- Reddit 账号 (P2b 2026-09-14 owner): **全局设一次** → 之后评分即自动监控
-           触达与存活; 不用「我已发送」按钮。放侧栏, 用与 Health 同一行样式。 -->
-      <button class="side-healthbtn" id="sideProfile" title="Reddit account — set once, we watch your outreach">
-        <span class="n-name"><span data-i18n="prof.title">Reddit account</span></span>
-        <span class="n-meta" id="sideProfileMeta" data-i18n="prof.unset">not set — click to add</span>
+      <!-- Reddit 账号 (P2b 2026-09-14 owner): **全局设一次** → 之后评分即自动监控触达与存活。
+           2026-09-24 (owner: "将 Reddit account 作为一个左侧栏同等级的栏目, 而非弹窗"):
+           从「点开弹窗」改成**与订阅同级的侧栏栏目** —— 样式同 .subnav-item, 点击把内容画在**主区**
+           (account-pane), 有 .on 选中态, 不再用对话框。 -->
+      <button class="subnav-item" id="sideProfile" title="Reddit account — set once, we watch your outreach">
+        <span class="n-name"><span class="p" data-i18n="prof.title">Reddit account</span></span>
+        <span class="n-meta"><span class="st" id="sideProfileState">·</span>
+          <span id="sideProfileMeta" data-i18n="prof.unset">not set — click to add</span></span>
       </button>
       <!-- 邮件提醒开关 (2026-09-12 owner): 候选积压通知; 此前只有 agent 工具
            (vibe_set_notify) 能改, 用户在界面上看不到状态也改不了。
@@ -178,6 +181,8 @@
       <div id="recycle-pane" class="wb-pane"></div>
       <!-- 养号 (独立于线索池: 扫描低风险社区 → 任务书 → 复制粘贴 → 记账) -->
       <div id="warmup-pane" class="wb-pane"></div>
+      <!-- Reddit 账号 (2026-09-24 owner: 左侧栏同等级栏目 → 内容画在主区, 不再是弹窗) -->
+      <div id="account-pane" class="wb-pane"></div>
       <!-- 词表 / Sub (tab 内容 — 2026-09-12 owner 反馈重排:
            ① 词表 → ② 搜索面 Sub (清单+命中统计+管理**合一**, 原两张表已并)
            → ③ 优化历史(沉底); 标题不再带 [product…] 前缀 —— tab 本身已按订阅隔离) -->
@@ -324,11 +329,11 @@
   </div>
 </div>
 
-<script src="/js/app-texts.js?v=20260924c"></script>
+<script src="/js/app-texts.js?v=20260924d"></script>
 <script src="/js/lang.js?v=20260912c"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830d"></script>
-<script src="/js/app.js?v=20260924d"></script>
+<script src="/js/app.js?v=20260924e"></script>
 <script src="/js/app-inline1.js?v=20260911c"></script>
 </body>
 </html>
