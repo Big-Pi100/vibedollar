@@ -774,6 +774,7 @@
    "scripts/prepush_check.py",
    "scripts/probe_candidate_pool.py",
    "scripts/project_funnel.py",
+   "scripts/purge_stale_drafts.py",
    "scripts/push_indexnow.py",
    "scripts/qa_billing_auth.py",
    "scripts/qa_phase1.json",

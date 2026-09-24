@@ -2039,6 +2039,53 @@ def t_poster_move():
         ck(False, "1bh.g–k 意图/动作真逻辑", repr(e))
 
 
+    # 范例自洽 (§3.41, owner: "旧的草稿都应该重新写过"): 任务书里每一句范例
+    #   ① 过 l3_check ② 过**它自己那条意图的** move_fit ③ ≤18 词 ④ 不许问句收尾 ——
+    #   范例自己过不了判据就不许当范例 (旧 12 句 11 个问号, 等于在教模型提问)。
+    try:
+        from vibedollar_v2.pipeline import outreach_advice as _oa2
+        _ex = []
+        for _f, _a in _oa2._DRAFTS.items():
+            _ex += [(_f + str(i), d["text"], d["why_code"], None) for i, d in enumerate(_a)]
+        for _code, _forms in _oa2.INTENT_DRAFTS.items():
+            for _f, _a in _forms.items():
+                _ex += [("intent." + _f + str(i), d["text"], d["why_code"], None)
+                        for i, d in enumerate(_a)]
+        for _code, _a in _oa2.POSTER_DRAFTS.items():
+            _ex += [("poster." + _code + str(i), d["text"], d["why_code"], _code)
+                    for i, d in enumerate(_a)]
+        _bad = []
+        for _lbl, _t, _why, _pc in _ex:
+            if not _oa2.l3_check(_t)["pass"]:
+                _bad.append(_lbl + ":l3")
+            if _why not in _oa2.DRAFT_WHY_CODES:
+                _bad.append(_lbl + ":why")
+            if _pc and not _oa2.move_fit_check(_t, _pc)["ok"]:
+                _bad.append(_lbl + ":move")
+            if len(_t.split()) > _oa2.DRAFT_MAX_WORDS:
+                _bad.append(_lbl + ":len")
+            if _t.strip().endswith("?"):
+                _bad.append(_lbl + ":question")
+        ck(not _bad and len(_ex) >= 20,
+           "1bh.l 全部 %d 句范例自洽 (过 l3 + 各自意图的 move_fit + ≤18 词 + 无问句收尾)" % len(_ex),
+           str(_bad)[:200])
+        ck("范例就是规范" in oa, "1bh.m 通用池改成陈述句并写明理由 (旧 12 句 11 个问号 = 教模型提问)")
+        ck(_oa2.specificity_check("Nice app, good luck!")["ok"] is False
+           and _oa2.specificity_check("Building an app is not the same as maintaining it.")["ok"] is True
+           and _oa2.specificity_check("8k relevant audience is worth way more than 850k random viewers")["ok"] is True
+           and _oa2.specificity_check("i've been in a slump for 3 weeks")["ok"] is True,
+           "1bh.n 具体度: 空话判不具体; 真实高赞句 (含纯情绪句) 判具体")
+        ck('"k": "specificity"' in oa and "只提醒" in oa,
+           "1bh.o 具体度只提醒不否决 (高赞里也有纯情绪句, 硬否决会误杀)")
+        ck(_oa2.poster_intent({"title": "Anyone else not selling today?", "body": ""})["code"]
+           == _oa2.POST_VENT
+           and _oa2.poster_intent({"title": "Where should I start with cold email?", "body": ""})["code"]
+           == _oa2.POST_QUESTION,
+           "1bh.p 补了分类覆盖 (owner 点 2): 'Anyone else…' 判情绪(找同类)、'Where should I start…' 判求助")
+    except Exception as e:  # noqa: BLE001
+        ck(False, "1bh.l–p 范例自洽 / 具体度 / 覆盖", repr(e))
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)

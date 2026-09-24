@@ -226,33 +226,36 @@ def sanitize_draft(text: str) -> dict:
 # 语言: Reddit 上回帖就是英文, 所以草稿是英文; UI 会显式标注"英文草稿", 避免
 # 被当成界面语言错乱 (界面本身的文案全部走 i18n)。
 _DRAFTS = {
+    # 2026-09-24 (§3.41, owner: "旧的草稿都应该重新写过"): 这 12 句**原先是清一色问句式**
+    #   (11/12 以问号结尾) —— 实测我们 76% 的草稿以问号结尾、第一人称经验 0%, 而社区高赞回复
+    #   几乎全是陈述句。**范例就是规范**: 现在全部改成"陈述句为主"的形状 (先给判断/经验, 至多一问)。
     "post": [   # 帖下评论
-        {"text": "What does your current setup look like? Happy to share what finally worked for us.",
-         "why_code": "ask_first"},
-        {"text": "We hit the same wall last year. Automating the intake step was what moved it.",
+        {"text": "We hit the same wall last year. Automating the intake step is what moved it.",
          "why_code": "share_exp"},
-        {"text": "Been through this. The fix turned out smaller than we expected — want the details?",
+        {"text": "Been through this. The fix was smaller than we expected — shrinking step one did it.",
+         "why_code": "share_exp"},
+        {"text": "Same problem here. Cutting the first screen in half is what finally unblocked us.",
+         "why_code": "share_exp"},
+        {"text": "We tried three approaches; the simplest stuck. Manual first, automate after ten users.",
          "why_code": "offer_details"},
-        {"text": "How are you handling this today? We tried three approaches before one stuck.",
-         "why_code": "ask_current"},
-        {"text": "Same problem here. What ended up helping you get past it?",
-         "why_code": "empathize_ask"},
-        {"text": "Curious what made you pick that route — we went the other way and learned a lot.",
-         "why_code": "curious_other"},
+        {"text": "The constraint is usually distribution, not the build. One niche community beat launch day for us.",
+         "why_code": "stance_clear"},
+        {"text": "Keep the first step under a minute. That is where most people drop off.",
+         "why_code": "next_step"},
     ],
     "comment": [  # 评论下回复评论
-        {"text": "Good point. What made you go that way instead of keeping it manual?",
-         "why_code": "agree_ask"},
-        {"text": "We tried it that way too. What eventually worked was shrinking the first step.",
+        {"text": "Good point. Shrinking the first step is what made it stick for us.",
          "why_code": "agree_share"},
-        {"text": "Curious how you measure that? We ran into the same question and settled on a proxy.",
-         "why_code": "ask_measure"},
-        {"text": "That matches what we saw. Which part gave you the most trouble in practice?",
-         "why_code": "confirm_ask"},
-        {"text": "Fair. We ended up splitting it in two — what made you keep it whole?",
+        {"text": "We tried it that way too. Splitting it in two is what finally worked.",
          "why_code": "agree_split"},
-        {"text": "Interesting — did that hold up once it got real traffic? We had to rethink ours.",
-         "why_code": "probe_traffic"},
+        {"text": "That matches what we saw. The proxy we settled on was time-to-first-value.",
+         "why_code": "agree_share"},
+        {"text": "Fair. We kept it whole and trimmed the copy instead, which was faster for us.",
+         "why_code": "agree_split"},
+        {"text": "Interesting. Ours held up until real traffic, then we had to rethink the queue.",
+         "why_code": "share_exp"},
+        {"text": "In my experience direction over three months matters more than the absolute numbers.",
+         "why_code": "stance_clear"},
     ],
 }
 
@@ -260,7 +263,10 @@ _DRAFTS = {
 # (R14: 服务端只回 code+参数) —— 与 CODES 同样的契约, 由测试断言两边齐备。
 DRAFT_WHY_CODES = ["ask_first", "share_exp", "offer_details", "ask_current",
                    "empathize_ask", "curious_other", "agree_ask", "agree_share",
-                   "ask_measure", "confirm_ask", "agree_split", "probe_traffic"]
+                   "ask_measure", "confirm_ask", "agree_split", "probe_traffic",
+                   # 2026-09-24 (§3.41): 陈述句动作的六个新码 (与 poster_intent 的动作一一对应)
+                   "affirm_tradeoff", "next_step", "answer_direct",
+                   "relate_same", "cheer_specific", "stance_clear"]
 
 
 # ── 线索意图 (2026-09-24 owner: "触达草稿有点驴唇不对马嘴") ─────────────────────
@@ -501,10 +507,14 @@ _POST_PATTERNS: list = [
     ]),
     (POST_VENT, [
         (r"\b(?:frustrat\w*|annoy\w*|fed up|so tired of|hate|worst|rant\w*|vent\w*|struggl\w*|giving up|burn(?:t|ed) out)\b", "情绪"),
+        # 2026-09-24 (§3.41 owner 认可): "Anyone else…?" 这类**不是求助, 是找同类** ——
+        #   实测 "Anyone else not selling today?" 的高赞回复就是一句 "i've been in a slump for 3 weeks"。
+        (r"\b(?:anyone else|does anyone else|am i the only one|is it just me)\b", "找同类"),
         (r"\b(?:scam|ripped off|waste of (?:time|money)|no one (?:cares|uses))\b", "被坑"),
     ]),
     (POST_QUESTION, [
         (r"\bhow (?:do|can|should) (?:i|we|you)\b", "how do I"),
+        (r"\b(?:what would you do|how would you|where (?:do|should) i start|any tips|where should i)\b", "求具体路径"),
         (r"\b(?:any advice|anyone else|what would you|recommendations?|tips|help me)\b", "求建议"),
         (r"\bwhich (?:one|tool|stack|route) (?:should|do)\b", "求选择"),
     ]),
@@ -514,6 +524,8 @@ _POST_PATTERNS: list = [
         (r"\b(?:what(?:'s| is) the real|thoughts on|opinions on)\b", "问真正的关键"),
         (r"\b(?:dead|over|finished|the future of|hot take|unpopular opinion)\b", "论断"),
         (r"\b(?:will|is|are|does|should) \w+ (?:ever|still|really)\b", "争论"),
+        (r"\b(?:is|are) (?:x|this|that|it|\w+) (?:dead|over|done|finished)\b", "是不是完了"),
+        (r"\b(?:do|does) (?:you|anyone) (?:actually|really)\b", "是不是真的"),
     ]),
 ]
 
@@ -615,8 +627,9 @@ _RELATE_RE = re.compile(
     r"\b(?:been there|same (?:here|boat)|i (?:had|ran into|went through|hit)|we (?:had|ran into|went through|hit)"
     r"|that's rough|sounds (?:rough|brutal|awful)|i feel you|i know the feeling|we've all)\b", re.I)
 _CHEER_RE = re.compile(
-    r"\b(?:congrat|well done|nice work|love (?:this|it)|great (?:work|job)|keep (?:going|it up)"
-    r"|rooting|you got this|deserve|wish you)\b", re.I)
+    # ⚠️ 前缀词不能带尾 \b: "congratulations" 会被 \bcongrat\b 判不中 (实测踩过, 与 VENT 同一脚)
+    r"\b(?:congrat\w*|well done|nice work|love (?:this|it|that)|great (?:work|job)"
+    r"|keep (?:going|it up)|rooting|you got this|deserve|wish you)\b", re.I)
 _STANCE_RE = re.compile(
     r"\b(?:i (?:think|believe|bet)|honestly|in my experience|the real (?:reason|issue|problem)"
     r"|that's (?:the|exactly)|it's (?:just|mostly)|because)\b", re.I)
@@ -626,6 +639,58 @@ _ADVICE_RE = re.compile(
 _REVERSE_RE = re.compile(
     r"\b(?:what's your plan|how are you planning|what do you plan|any plans|what have you tried)\b", re.I)
 _EXP_RE = re.compile(r"\b(?:i |we )(?:have|had|ran|built|tried|use|used|switched|spent)\b", re.I)
+
+
+_SPEC_CAUSAL_RE = re.compile(
+    r"\b(?:because|so that|which means|that's why|ends up|leads to|if you|when you|the reason)\b", re.I)
+_SPEC_EXP_RE = re.compile(
+    r"\b(?:usually|most people|in my case|in my experience|we tried|we found|i found|we ran|i ran)\b", re.I)
+_SPEC_CMP_RE = re.compile(
+    r"\b(?:lower|higher|cheaper|faster|slower|better|worse|less|more than|worth more)\b", re.I)
+# "区分/反驳"也是具体: 高赞里最典型的一类一句话判断就是这个形状
+#   ("Building an app is not the same as maintaining it." 176 赞) —— 只靠数字/因果会漏掉它。
+_SPEC_CONTRAST_RE = re.compile(
+    r"\b(?:is not|are not|isn't|aren't|not the same|rather than|instead of|the difference)\b", re.I)
+_SPEC_STOP = {"about", "after", "again", "against", "another", "because", "been", "before", "being",
+              "between", "could", "doing", "every", "first", "found", "going", "having", "their",
+              "there", "these", "thing", "things", "think", "those", "through", "under", "where",
+              "which", "while", "would", "should", "still", "start", "started", "using", "users"}
+
+
+def specificity_check(text: str, lead: dict | None = None) -> dict:
+    """**具体度**: 这条回复里有没有"可核对的东西" (数字 / 因果 / 自己的经验 / 帖子里的细节)。
+
+    为什么做 (owner 2026-09-24 认可): 数据里最典型的一类高赞是**一句话判断** ——
+    "Building an app is not the same as maintaining it."(176 赞) /
+    "8k relevant audience is worth way more than 850k random irrelevant viewers"(160 赞)。
+    它们不靠提问, 靠**具体**。而我们的草稿大量是"正确但空"的问句。
+
+    ⚠️ 只作**提醒** (warn) 不作硬否决: 高赞里也有纯情绪句 ("i've been in a slump for 3 weeks",
+    177 赞) —— 硬否决会误杀情绪类。判据只回答"这句具体吗", 用不用由任务书与写手决定。
+    """
+    t = str(text or "")
+    low = t.lower()
+    sig = []
+    if re.search(r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten)\b", low, re.I):
+        sig.append("数字")
+    if _SPEC_CAUSAL_RE.search(low):
+        sig.append("因果/条件")
+    if _SPEC_EXP_RE.search(low):
+        sig.append("自己的经验")
+    if _SPEC_CMP_RE.search(low):
+        sig.append("比较")
+    if _SPEC_CONTRAST_RE.search(low):
+        sig.append("区分/反驳")
+    lead = lead or {}
+    terms = [w for w in re.findall(r"[a-z]{5,}", ("%s %s" % (lead.get("title") or "",
+                                                            lead.get("body") or "")).lower())
+             if w not in _SPEC_STOP]
+    used = [w for w in dict.fromkeys(terms) if w in low][:3]
+    if used:
+        sig.append("借用了帖子细节 (" + ", ".join(used) + ")")
+    return {"checked": True, "ok": bool(sig), "hit": "", "signals": sig,
+            "note": (("具体 (信号: %s)" % "、".join(sig)) if sig else
+                     "空泛: 没有数字/因果/经验/帖子细节 —— 读起来像一句正确的废话")}
 
 
 def move_fit_check(text: str, pcode: str | None) -> dict:
@@ -722,24 +787,79 @@ def drafts_for_lead(form: str, sub: str) -> list[dict]:
 #   `why_code` 复用 DRAFT_WHY_CODES 里的既有 code (界面按 code 渲染"为什么这样写")。
 INTENT_DRAFTS: dict = {
     LEAD_INTENT_SOLICIT: {
+        # 招测试 / 推广型 = 发布帖的一个子集: 形状按 §3.41 改成"肯定取舍 + 下一步 + 自己的经验",
+        #   **不再是清一色提问** (原来 6 句全以问号结尾 —— 模型照抄的就是那个形状)。
         "post": [
-            {"text": "Curious how you picked the first screen — that's usually where testers drop off.",
-             "why_code": "curious_other"},
-            {"text": "Been through the beta grind. Which part of the build was hardest to get right?",
-             "why_code": "empathize_ask"},
-            {"text": "What's the one screen you're least sure about? That's where feedback pays off most.",
-             "why_code": "ask_current"},
+            {"text": "The lean onboarding is the right call — testers bail in the first 30 seconds, not on content.",
+             "why_code": "affirm_tradeoff"},
+            {"text": "Been through the beta grind. Getting the testing list filled is the slow part, not the build.",
+             "why_code": "share_exp"},
+            {"text": "One thing that helped us: instrument the first screen, since that's where drops show up.",
+             "why_code": "next_step"},
         ],
         "comment": [
-            {"text": "Good point. Curious what you vibe-coded it with — the flow is unusually short.",
-             "why_code": "agree_ask"},
-            {"text": "Been through this. Which step do testers abandon first, in your own logs?",
-             "why_code": "ask_measure"},
-            {"text": "We ran into the same thing. What made you keep the onboarding that lean?",
-             "why_code": "confirm_ask"},
+            {"text": "Good point. Keeping the flow that short is what makes it feel finished, not small.",
+             "why_code": "agree_share"},
+            {"text": "Been through this. Our first ten testers came from one niche community, not a launch post.",
+             "why_code": "share_exp"},
+            {"text": "We ran into the same thing and shrank setup to one screen; drops fell by half.",
+             "why_code": "agree_share"},
         ],
     },
 }
+
+
+# ── 按**帖子意图**给的范例 (§3.41, 2026-09-24 owner: "旧的草稿都应该重新写过") ──────────
+# 为什么要有这一层: 通用那 12 句是"求助型"形状, INTENT_DRAFTS 只管"招测试/推广" ——
+#   而一条**情绪帖 / 里程碑帖 / 观点帖**该有的形状完全不同 (共鸣 / 祝贺 / 表态)。
+# 纪律 (守卫 1bh 逐条断言): 每句都必须 ① 通过 l3_check (≤18 词 / 无链接 / 不推销) 且
+#   ② 通过**它自己那条意图的** move_fit_check —— 范例自己过不了判据就不许当范例。
+POSTER_DRAFTS: dict = {
+    POST_LAUNCH: [
+        {"text": "Local-first was the right call — signup walls are usually where users bounce.",
+         "why_code": "affirm_tradeoff"},
+        {"text": "The next bottleneck is the testing list, not the build. Budget two weeks for that.",
+         "why_code": "next_step"},
+        {"text": "Same path here. The first ten users came from one niche sub, not launch day.",
+         "why_code": "share_exp"},
+    ],
+    POST_QUESTION: [
+        {"text": "Lead with the number you did hit, not the quota you missed. Recruiters check two years.",
+         "why_code": "answer_direct"},
+        {"text": "Pick the cheaper option first; migrating later is fine once the volume justifies it.",
+         "why_code": "answer_direct"},
+        {"text": "What worked for us was answering questions where the problem already gets discussed.",
+         "why_code": "share_exp"},
+    ],
+    POST_VENT: [
+        {"text": "Been there. We chased the same irritation for months; a cheaper tool fixed it.",
+         "why_code": "relate_same"},
+        {"text": "Same boat last quarter. Writing every message down was the only thing that helped.",
+         "why_code": "relate_same"},
+    ],
+    POST_MILESTONE: [
+        {"text": "Congratulations. Six days in and shipping beats most launches; the next ten users matter more.",
+         "why_code": "cheer_specific"},
+        {"text": "Love that you posted the zero. Most people only post the wins.",
+         "why_code": "cheer_specific"},
+    ],
+    POST_OPINION: [
+        {"text": "It will not stop. When anyone can generate it in minutes, the look gets cheap by association.",
+         "why_code": "stance_clear"},
+        {"text": "The real constraint is distribution, not tooling. Building was never the hard part.",
+         "why_code": "stance_clear"},
+    ],
+    POST_UNKNOWN: [
+        {"text": "One concrete thing: keep the first step under a minute, that is where people drop off.",
+         "why_code": "next_step"},
+    ],
+}
+
+
+def poster_examples(poster: dict | None) -> list:
+    """该**帖子意图**的专属范例 (没有就回空 —— 调用方回落到 lead_intent / 通用池)。"""
+    code = (poster or {}).get("code")
+    return [dict(x) for x in (POSTER_DRAFTS.get(code) or [])]
 
 
 def intent_examples(intent: dict | None, form: str) -> list:
@@ -1753,6 +1873,8 @@ def _add_poster_brief(out: list, poster: dict | None) -> None:
     for _d in (poster.get("dont") or []):
         out.append("- ⛔ 别做的动作: %s" % _d)
     out.append("- 纪律: **陈述句为主**; 一条回复最多一个问号, 且只在真的需要他回答时才问")
+    out.append("- 具体度: 至少给一个**可核对的东西** (数字 / 因果 / 你自己的经验 / 帖子里的细节)"
+               " —— 正确但空的话没人接 (高赞回复都具体)")
     out.append("- 真实反例 (发出去就被版主删了, 别重复): "
                "「Local-only is the right call. How are you handling multi-device users who still "
                "want sync?」/「Curious how the two age tiers differ — what changed most for the "
@@ -1820,13 +1942,19 @@ def draft_prompt(lead: dict, l1: dict | None, verdict: str,
     out.append("【范例 —— 全部通过自检; **不要照抄**, 按上面这条线索改写】")
     out.append("(下面的 `# 帖下评论` / `- ` 只是**分节标记**,"
                " 草稿里**不要**写这些符号)")
+    _pex = poster_examples(poster)
+    if _pex:
+        out.append("# 这个帖子想要的形状 (%s) —— **最优先学这个**"
+                   % ((poster or {}).get("zh") or ""))
+        for _d in _pex:
+            out.append("- %s" % _d["text"])
     _iex = intent_examples(intent, form)
     if _iex:
         out.append("# 本条线索的意图 (%s) —— **优先学这个形状**"
                    % ((intent or {}).get("zh") or ""))
         for _d in _iex:
             out.append("- %s" % _d["text"])
-        out.append("# 通用形状 (求助型; 只在贴合时才用)")
+        out.append("# 通用形状 (**陈述句为主**: 先给判断或经验, 至多一个问号)")
     for _f, _label in (("post", "帖下评论"), ("comment", "评论下回复评论")):
         out.append("# %s" % _label)
         for _d in drafts_for(_f):
@@ -2697,6 +2825,14 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
                 own_check["failed_detail"] = list(own_check.get("failed_detail") or []) + [
                     {"k": "move_fit", "hit": _mfc.get("hit") or "", "note": _mfc.get("note")}]
                 own_check["warn_n"] = int(own_check.get("warn_n") or 0) + 1
+        # 具体度 = 第 11 条自检 (§3.41): **只提醒, 不否决** —— 高赞里也有纯情绪句 (177 赞那条),
+        #   硬否决会误杀情绪类; 判据只回答"这句具体吗"。
+        _sfc = specificity_check(own, lead)
+        own_check["checks"] = list(own_check.get("checks") or []) + [
+            {"k": "specificity", "ok": bool(_sfc.get("ok")), "note": _sfc.get("note"),
+             "signals": _sfc.get("signals") or []}]
+        if not _sfc.get("ok"):
+            own_check["warn_n"] = int(own_check.get("warn_n") or 0) + 1
     saved = save_draft(delivered_id, own) if own else False
     if saved:
         lead["outreach_draft"] = own

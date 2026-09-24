@@ -494,6 +494,13 @@ window.VibeLangTexts = {
   'out.d.confirm_ask': { zh: "印证 + 追问细节，对方最愿意聊这个", en: "Confirm and probe the detail they most want to talk about" },
   'out.d.agree_split': { zh: "先认同再给做法，不否定对方", en: "Agree first, then share what you did — never dismiss them" },
   'out.d.probe_traffic': { zh: "拿真实场景追问，显得是真在聊", en: "Probe with a real-world scenario — it reads like a genuine chat" },
+  // 2026-09-24 (§3.41 陈述句动作): 与 poster_intent 的动作一一对应
+  'out.d.affirm_tradeoff': { zh: "先肯定他做对的取舍 —— 发布帖最吃这一口", en: "Affirm the tradeoff they got right — launch posts live on this" },
+  'out.d.next_step': { zh: "顺着他当下卡的地方给一条下一步", en: "One concrete next step for where they are stuck" },
+  'out.d.answer_direct': { zh: "直接给答案，别把问题问回去", en: "Answer directly — never bounce the question back" },
+  'out.d.relate_same': { zh: "共鸣 + 同类经历（情绪帖别给建议）", en: "Relate with a similar experience — no advice on a vent" },
+  'out.d.cheer_specific': { zh: "具体地祝贺，不做 KPI 分析", en: "Congratulate concretely — no KPI analysis" },
+  'out.d.stance_clear': { zh: "一句明确表态，别骑墙", en: "Take a clear stance — no fence sitting" },
   'recycle.empty': { zh: "回收站是空的 — 引擎判为不相关的线索会出现在这里", en: "Recycle bin is empty — leads your engine marked irrelevant land here" },
   'recycle.hint': { zh: "误筛的候选可随时恢复重新评分（不重复计费）", en: "Recover any mis-filtered lead to rescore it (no double billing)" },
   'recycle.relHint': { zh: "相关线索自动提交进交付 — 计费发生在领取时, 可在此记录最终结果", en: "Relevant leads are auto-submitted to Delivered — billing happened at claim; record the final outcome here" },
