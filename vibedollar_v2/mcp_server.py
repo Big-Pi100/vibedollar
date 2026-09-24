@@ -587,6 +587,10 @@ def _init_db():
     #   流程永远停在"写草稿", 走不到"标结果"那一步。
     #   drafts_missing 口径**不动** (owner 定), 另给 drafts_open / vetoed_n。
     _migrate_add_column(conn, "delivered_log", "draft_skip", "TEXT DEFAULT ''")
+    # 2026-09-25 (owner: "Draft 全是 no reply — no draft needed 没说理由?"): 只记"不回"不记**为什么**
+    #   → 界面给不出建议。这里存 <level>:<code,code> (如 throttle:karma_block / content:thread_removed),
+    #   散文仍不进库不进返回体 (R14: 服务端只回 code)。
+    _migrate_add_column(conn, "delivered_log", "draft_skip_reason", "TEXT DEFAULT ''")
     _migrate_add_column(conn, "product_subs", "lang", "TEXT DEFAULT ''")
     _migrate_add_column(conn, "product_subs", "product_id", "INTEGER DEFAULT 0")
     _migrate_add_column(conn, "product_subs", "product_en", "TEXT DEFAULT ''")
@@ -6102,13 +6106,23 @@ def vibe_outreach_advice(
                 # 2026-09-2x: 判定"不该回"的条目标记 draft_skip —— 否则它永远空草稿,
                 #   drafts_missing 永远 >0, 流程永远停在"写草稿"走不到"标结果"。
                 #   口径不变 (drafts_missing 仍含它), 只是不再卡流程。
+                # 2026-09-25: 连同**理由**一起落库 —— draft_hold 里本来就有 level + blocks(codes),
+                #   以前只写 "dont_reply", 界面只能说"不回", 给不出"先养号 / 换一条"的建议。
+                _hold = out.get("draft_hold") or {}
+                _lv = str(_hold.get("level") or "")
+                _codes = ",".join(sorted({str((b or {}).get("code") or "")
+                                          for b in (_hold.get("blocks") or [])
+                                          if (b or {}).get("code")}))[:120]
+                _skip_reason = ((_lv + ":" + _codes) if _lv else "")[:160]
                 if (_content_veto and not str(draft or "").strip()):
                     _conn.execute(
-                        "UPDATE delivered_log SET draft_skip=? WHERE api_key=? AND id=?",
-                        ("dont_reply", key, int(_id or 0)))
+                        "UPDATE delivered_log SET draft_skip=?, draft_skip_reason=? "
+                        "WHERE api_key=? AND id=?",
+                        ("dont_reply", _skip_reason, key, int(_id or 0)))
                 elif str(draft or "").strip():
                     _conn.execute(
-                        "UPDATE delivered_log SET draft_skip='' WHERE api_key=? AND id=?",
+                        "UPDATE delivered_log SET draft_skip='', draft_skip_reason='' "
+                        "WHERE api_key=? AND id=?",
                         (key, int(_id or 0)))
                 _conn.commit()
                 # 2026-09-2x: 按**这条所在的订阅**统计触达欠账 (原来账号口径 ->
@@ -7703,6 +7717,7 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
             "  COALESCE(dl.ts,'') AS delivered_ts, "
             "  COALESCE(dl.draft_updated_at::text,'') AS draft_updated_at, "
             "  COALESCE(dl.outreach_draft,'') AS draft, COALESCE(dl.draft_skip,'') AS draft_skip, "
+            "  COALESCE(dl.draft_skip_reason,'') AS draft_skip_reason, "
             "  COALESCE(dl.outcome,'') AS outcome, COALESCE(dl.marked_at::text,'') AS marked_at, "
             "  COALESCE(dl.outreach_declared_at::text,'') AS declared_at, "
             "  COALESCE(dl.outreach_posted_at::text,'') AS posted_at, "
@@ -7748,6 +7763,8 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
         from vibedollar_v2.pipeline import outreach_advice as _oa
         items = []
         for r in rows:
+            _skip_raw = str(r.get("draft_skip_reason") or "")
+            _skip_lv, _, _skip_codes = _skip_raw.partition(":")
             _lr = _lp.get((int(r.get("sub_id") or 0), str(r.get("url_hash") or ""))) or {}
             # 判定三态 (2026-09-25): true/false/**None** —— None = 没有判定记录, 界面显示 "—"。
             #   ① intent strong/medium/weak = 判过且相关; ② status=delivered = 有交付记录 (交付本身即相关凭证);
@@ -7822,6 +7839,10 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
                           #   (draft_skip=dont_reply, 本来就不该有草稿) ② **该写但没人写**。
                           #   不区分这两种, 表格上看起来就是"全都没有"。
                           "skipped": (str(r.get("draft_skip") or "") == "dont_reply"),
+                          # 不回的理由 (code, 无散文): level=content|account|throttle|account_pause,
+                          # codes 来自 draft_hold.blocks; 老行没留痕 → 空 (界面如实说"原因未记录")
+                          "skip_level": _skip_lv,
+                          "skip_codes": [c for c in _skip_codes.split(",") if c],
                           "check": _check},
                 "status": {"stage": _stage, "declared_at": str(r.get("declared_at") or "")[:19],
                            "sent_at": str(r.get("posted_at") or "")[:19],
@@ -7833,12 +7854,27 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
         _upto = max([it["sync"]["updated_at"] for it in items if it["sync"]["updated_at"]] or [""]) or ""
         # 交付物自带的**缺口回执** (2026-09-25): 客户/agent 一眼看到"该写但没写"有多少条 ——
         #   口径与 skill 的 drafts_missing 一致 (没草稿 且 没有 dont_reply 标记)。
+        # 账号级安全状态 (2026-09-25): 为什么整批都没草稿, 往往不是"忘了写", 而是号在节流/熔断。
+        #   与 advise 同源 (outreach_monitor), 只回数字与布尔 + code。
+        _safety: dict = {}
+        try:
+            from vibedollar_v2.pipeline import outreach_monitor as _om2
+            _pa = _om2.outreach_pause(key) or {}
+            _th = _om2.outreach_throttle(key, "") or {}
+            _safety = {"removed_7d": int(_pa.get("removed_7d") or 0),
+                       "paused": bool(_pa.get("paused")),
+                       "pause_until": str(_pa.get("until") or "")[:19],
+                       "throttled": bool(_th.get("limited")),
+                       "throttle_reasons": [str(x)[:80] for x in (_th.get("reasons") or [])]}
+        except Exception:  # noqa: BLE001
+            _safety = {}
         _sum = {"total": len(items),
                 "drafts_written": sum(1 for it in items if it["draft"]["text"]),
                 "drafts_skipped": sum(1 for it in items if it["draft"]["skipped"]),
                 "drafts_missing": sum(1 for it in items if not it["draft"]["text"]
                                       and not it["draft"]["skipped"])}
         out = {"ok": True, "schema": "vibedollar.delivery/v1", "summary": _sum,
+               "account_safety": _safety,
                "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
                "updated_through": _upto, "since": str(since or "")[:19],
                "subscription": {"id": int(subscription_id or 0)},

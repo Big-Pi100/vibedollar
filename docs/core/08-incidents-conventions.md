@@ -1827,6 +1827,21 @@ checklist 管的是"下次新增时"。守卫是网，约定是路。
 **教训**：① 关联前先确认**列真的存在**（这是第三次猜列名翻车：`track_type` / `intent` / `post_id`）；
 ② `try/except` 包住"数据正确性"查询 = 把错误变成假数据，宁可 500；③ "空 / 查不到 ≠ 不相关" —— 今晚第四次。
 
+---
+
+**§3.47 侧栏三项 + "不回"的理由（2026-09-25 owner 三连）**
+
+| 报的问题 | 真因 | 修法 | 判据 |
+|---|---|---|---|
+| 侧栏"写入额度余量 29/30"不需要 | 该桶管的是"改词表/建订阅"这类**写操作** —— app 退场后用户已经没有这些动作 | `RATE_BUCKETS` 去掉 `write`（只留 计费/读，仍取"最紧的那个"） | 1bo.q |
+| "本月领取 –/– / 今日领取 –/–" | 我的 `vibe_app_bootstrap` 集成把 `{ok, balance, data}` **信封**当成了余额对象 → `state.balance.claim_quota` 恒 undefined（服务端一直是好的：`claim_quota.month_used/limit` 都在） | bootstrap 路返回余额**本体**；消费侧 `bal.balance || bal` 两条路都认 | 1bo.p |
+| Draft 全是 "no reply — no draft needed" 没理由、没建议 | 只落了 `draft_skip=dont_reply`，**没落原因**；而原因在 advise 时本来是有结构的（`draft_hold.level` + `blocks[].code`） | 新列 `draft_skip_reason`（=`level:code,code`）+ 交付 JSON 带 `draft.skip_level`/`skip_codes` 与 `account_safety`；app 按 code 渲染理由与建议（账号层面 → 先养号） | 1bm.p/q |
+
+**老行的遗憾（如实说）**：2026-09-25 之前的 **410 条 skip 没留原因**（当时只写了标记），界面显示「原因未记录」——不猜。
+从这次起新写的都带 `level + codes`；账号级原因（节流/熔断）由 `account_safety` **现算**，老行也受益。
+查过那 410 条的行内痕迹：58 条 thread_removed / 4 条 locked / 1 条 bot_author，其余 347 条行内没有任何标记 ——
+所以"理由"只能靠落库那一刻算出来的 `draft_hold`，事后无法还原（这也是为什么它必须落库）。
+
 ## 4. 「明确不做」清单（owner 定调，不得再问）
 
 | 项 | 说明 | 出处 |

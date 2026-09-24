@@ -2117,6 +2117,13 @@ def t_app_delivery_only():
        "交付表停在首绘语言 (owner: 英文页面里交付表还是中文 = 中英混杂又来了)")
     ck(js.count("renderOnboard();") >= 2,
        "1bo.h 侧栏「接入引导」也在语言切换时重画 (它同样是 T() 画的, 属于同一类漏挂)")
+    ck("state.balance = bal.balance || bal;" in js
+       and "{ ok: true, balance: d.balance }," in js,
+       "1bo.p 余额**信封** bug: bootstrap 路返回的必须是余额本体 —— 原来把 {ok,balance,data} 当余额, "
+       "claim_quota 恒 undefined ⇒ 侧栏'本月领取 / 今日领取'永远 -/- (owner 报)")
+    ck("var RATE_BUCKETS = ['pipeline', 'read'];" in js
+       and "'write'" not in js.split("RATE_BUCKETS = ")[1][:60],
+       "1bo.q 侧栏不再显示 write 桶 (owner: 写入额度余量 29/30 不需要, 删了)")
     ck('class="card u-display-none" id="subNewCard"' in html
        and 'side-healthbtn u-display-none" id="sideHealth"' in html
        and 'side-switchrow u-display-none"' in html
@@ -2169,6 +2176,13 @@ def t_delivery():
        "空草稿必须区分'判定不回'与'该写没写' (owner: Draft 全都没有?)")
     ck("'dl.skip'" in _js and "'dl.missing'" in _js and "deliveryMissing" in _js,
        "1bm.o app 判定列显示'不回', 卡片上给出'该写没写'条数")
+    ck("draft_skip_reason" in mcp and '"skip_level": _skip_lv,' in mcp
+       and '"account_safety": _safety,' in mcp and "outreach_monitor as _om2" in mcp,
+       "1bm.p '不回'必须带**理由**: draft_skip_reason (= level:codes, 从 draft_hold 落库) + "
+       "账号级 account_safety (节流/熔断) —— owner: 全是 no reply 不说理由、不给建议")
+    ck("dlSkipWhy" in _js and "dl.skipContent" in _js and "dl.skipThrottle" in _js
+       and "dl.skipPause" in _js and "dl.skipUnknown" in _js and "dl.skipAdvice" in _js,
+       "1bm.q app 按 code 渲染理由 + 给建议 (帖子层面 → 换一条; 账号层面 → 先养号)")
     ck("'dl.bDelivered'" in _js and "'dl.bLog'" in _js and "dl-src" in _js,
        "1bm.m 判定列标**依据** (池内已交付 / 仅交付记录) —— 交付表每行都已交付, 不标来源会让人"
        "以为'全是人工判过的'")

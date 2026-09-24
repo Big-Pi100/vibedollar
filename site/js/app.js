@@ -23,7 +23,8 @@
   //   JSON 是唯一真源, 这张表与 CSV 都只是它的渲染 (字段名只在服务端定义一次)。
   //   刷新**纯手动**: 打开面板时拉一次 + [刷新] 按钮; 无定时轮询, 后台标签页不请求。
   //   增量: 第二次起带 since=<上次 updated_through>, 只回改动过的条目 (按 id 合并, 不整表重画)。
-  var DELIVERY = { items: [], wm: '', at: 0, busy: false, err: '', scope: 0 };
+  var DELIVERY = { items: [], wm: '', at: 0, busy: false, err: '', scope: 0,
+                   skipped: 0, safety: null };
   function deliveryRowHtml(it) {
     var j = it.judgement || {}, d = it.draft || {}, m = it.monitor || {}, st = it.status || {};
     // 空 != 不相关: 没有判定记录显示 "—", 不显示 false (今晚同类教训第三次)
@@ -46,10 +47,22 @@
       // 2026-09-25 (owner: "Draft 全都没有?"): 空草稿分两种 —— 「不回」(判定过, 本来就不该有) 与
       //   "该写但没人写" (留空 + 由卡片下面的缺口提示统一说)。不区分就等于"全都没有"。
       '<td class="dl-draft">' + (d.text ? esc(String(d.text).slice(0, 90))
-        : (d.skipped ? '<span class="dl-src">' + esc(T('dl.skip')) + '</span>' : '—')) + '</td>' +
+        : (d.skipped ? '<span class="dl-src">' + esc(T('dl.skip')) + ' · ' +
+          esc(dlSkipWhy(d)) + '</span>' : '—')) + '</td>' +
       '<td>' + esc(eff) + '</td>' +
       '<td class="dl-when">' + esc(String((it.sync || {}).updated_at || '').slice(5, 16)) + '</td>' +
       '</tr>';
+  }
+  // "不回"的**理由** (2026-09-25 owner: "全是 no reply — 没说理由? 没给建议")
+  //   服务端只回 code (level + blockers), 文案按语言在这里渲染;
+  //   2026-09-25 之前的老行没留痕 → 如实说"原因未记录", 不猜。
+  function dlSkipWhy(d) {
+    var lv = d.skip_level || '';
+    if (lv === 'content') return T('dl.skipContent');
+    if (lv === 'throttle') return T('dl.skipThrottle');
+    if (lv === 'account_pause') return T('dl.skipPause');
+    if (lv === 'account') return T('dl.skipAccount');
+    return T('dl.skipUnknown');
   }
   function deliveryMissing() {
     // 该写但没写 = 没有草稿 且 不是"判定不回" (口径与 skill 的 drafts_missing 一致)
@@ -77,6 +90,14 @@
       '<div class="acct-hint">' + esc(T('dl.meta', { n: DELIVERY.items.length, at: when })) + '</div>' +
       (deliveryMissing() ? '<div class="acct-hint dl-miss">' +
         esc(T('dl.missing', { n: deliveryMissing() })) + '</div>' : '') +
+      (DELIVERY.skipped ? '<div class="acct-hint">' + esc(T('dl.skipAdvice')) + '</div>' : '') +
+      (DELIVERY.safety && DELIVERY.safety.paused
+        ? '<div class="acct-hint dl-miss">' +
+          esc(T('dl.safetyPause', { n: DELIVERY.safety.removed_7d })) + '</div>' : '') +
+      (DELIVERY.safety && DELIVERY.safety.throttled && !DELIVERY.safety.paused
+        ? '<div class="acct-hint dl-miss">' +
+          esc(T('dl.safetyThrottle', { why: (DELIVERY.safety.throttle_reasons || []).join('; ') })) +
+          '</div>' : '') +
       '<div class="acct-acts">' +
       '<button class="btn" id="dlRefresh">' + esc(T('dl.refresh')) + '</button>' +
       '<button class="btn ghost" id="dlJson">' + esc(T('dl.json')) + '</button>' +
@@ -106,6 +127,10 @@
       }
       DELIVERY.wm = r.updated_through || DELIVERY.wm;
       DELIVERY.at = Date.now();
+      if (r.account_safety) DELIVERY.safety = r.account_safety;   // 增量页可能不带, 留上次的
+      DELIVERY.skipped = DELIVERY.items.filter(function (x) {
+        return (x.draft || {}).skipped;
+      }).length;
       renderAccountPane();
     }).catch(function () {
       DELIVERY.busy = false; DELIVERY.err = T('dl.fail'); renderAccountPane();
@@ -599,7 +624,10 @@
   // 也无法在"再领一批 / 再提交一次"之前判断还剩几个名额。
   // 现在: 侧栏一格显示**最快会挡住你**的那个桶 (服务端真值, 不是客户端估算),
   // 进入警戒区提示一次 (复位后可再提示), 撞上时把"自动重试"也说出来。
-  var RATE_BUCKETS = ['pipeline', 'write', 'read'];   // 显示优先级: 计费主路径在前
+  // 2026-09-25 (owner: 写入额度余量 29/30 不需要, 删了): write 桶**不再进侧栏** ——
+  //   app 退场后已经没有改词表/建订阅这类写操作, 显示了只会让人以为额度快用完了。
+  //   保留 pipeline (计费=领取) 与 read, 仍按 最快会挡住你 取最紧的那个。
+  var RATE_BUCKETS = ['pipeline', 'read'];   // 显示优先级: 计费主路径在前
   var RATE_WARN_RATIO = 0.2;    // 余量 ≤ 20% 视为警戒
   var RATE_WARN_MIN = 2;        // 且至少 ≤ 2 次 —— 小额度档位才不会被天天误报
   var RATE_TOAST_COOLDOWN_MS = 30000;  // 同一波限流只提示一次
@@ -985,7 +1013,10 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       return call('vibe_app_bootstrap', {}).then(function (b) {
         var d = (b && b.data) || {};
         if (b && b.ok && d.subs) {
-          return [{ ok: true, balance: d.balance, data: d.balance },
+          // 2026-09-25 (owner: 本月领取/今日领取 显示不正常): 这里原来把 {ok, balance, data}
+          //   **信封**当成了余额对象 → state.balance.claim_quota 恒 undefined → 两格永远 -/-。
+          //   返回的 balance 必须是 vibe_balance 的**原样结果**。
+          return [{ ok: true, balance: d.balance },
                   { ok: true, data: { subscriptions: d.subs } }];
         }
         throw new Error('bootstrap unavailable');
@@ -996,7 +1027,8 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
         ]);
       }).then(function (rs) {
         var bal = rs[0], r = rs[1];
-        if (bal && bal.ok) state.balance = bal;
+        // bal 可能是 {ok, balance} 信封 (bootstrap 路), 也可能是余额本体 (回落路) —— 两种都认
+        if (bal && bal.ok) state.balance = bal.balance || bal;
         if (r && r.ok) {
           state.subs = (r.data && r.data.subscriptions) || [];
           state.loadError = false;
