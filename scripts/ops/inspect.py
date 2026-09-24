@@ -833,6 +833,12 @@ def main():
                 "%s %s" % (x.get("sub"), x.get("n")) for x in dn["corpus"][:6]))
         if _ta.get("detail"):
             L.append("- 明细: " + " | ".join(str(x) for x in _ta["detail"][:11]))
+        _fr = dn.get("fresh") or {}
+        if _fr:
+            L.append("- 新鲜层: 池内新鲜候选 %s/%s | 24h 交付 %s 条 (<=1h %s 条) | 交付帖龄中位 %s 小时"
+                     % (_fr.get("pool_fresh", "?"), _fr.get("pool_new", "?"),
+                        _fr.get("delivered_24h", "?"), _fr.get("delivered_1h", "?"),
+                        _fr.get("delivered_age_p50_h", "?")))
         _ai = dn.get("advice_idx") or {}
         if _ai:
             _miss = [str(x) for x in (_ai.get("missing") or [])]

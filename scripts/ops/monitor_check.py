@@ -147,6 +147,35 @@ def main() -> int:
         except Exception as e:  # noqa: BLE001
             out["issues"].append(["🟡", "建议索引检查失败: %s" % str(e)[:60]])
 
+        # ── 新鲜层 (2026-09-24 owner: "互动最关键的是帖子发出后 10 分钟内") ──────────
+        # 盯两件事: ① 池里有没有"新鲜候选"(发帖 ≤2h 且未领) ② 实际交付的线索有多新鲜。
+        # 为什么两件都要: 只有 ① 多而 ② 老 = 新鲜层没生效 (新鲜候选被老帖 FIFO 埋在下面)。
+        try:
+            import time as _t
+            _cut = int(_t.time()) - 7200
+            fc = dict(c.execute(
+                "SELECT COUNT(*) FILTER (WHERE COALESCE(post_utc,0) >= ?) AS fresh, "
+                "       COUNT(*) AS tot FROM lead_pool WHERE status='new'", (_cut,)).fetchone())
+            dd = dict(c.execute(
+                "SELECT COUNT(*) AS n, "
+                "  COUNT(*) FILTER (WHERE age_min <= 60) AS a1h, "
+                "  percentile_cont(0.5) WITHIN GROUP (ORDER BY age_min) AS p50 "
+                "FROM (SELECT EXTRACT(EPOCH FROM (d.ts::timestamptz - to_timestamp(p.created_utc)))/60.0 AS age_min "
+                "      FROM delivered_log d JOIN post_store p ON p.post_id = d.post_id "
+                "      WHERE d.ts >= to_char(now() - interval '24 hours','YYYY-MM-DD HH24:MI:SS') "
+                "        AND COALESCE(p.created_utc,0) > 0) t").fetchone())
+            _fp, _ft = int(fc.get("fresh") or 0), int(fc.get("tot") or 0)
+            _dn, _d1 = int(dd.get("n") or 0), int(dd.get("a1h") or 0)
+            _dp = float(dd.get("p50") or 0)
+            out["fresh"] = {"pool_fresh": _fp, "pool_new": _ft, "delivered_24h": _dn,
+                            "delivered_1h": _d1, "delivered_age_p50_h": round(_dp / 60.0, 1)}
+            if _fp > 0 and _dn > 0 and _d1 == 0:
+                out["issues"].append(["🟡", "池里有 %d 条新鲜候选, 但 24h 交付的 %d 条里 0 条 <=1 小时 "
+                                           "—— 新鲜层可能没生效 (或被老帖 FIFO 压住)" % (_fp, _dn)])
+        except Exception as e:  # noqa: BLE001
+            out["issues"].append(["🟡", "新鲜层检查失败: %s" % str(e)[:60]])
+
+
     finally:
         try:
             c.close()

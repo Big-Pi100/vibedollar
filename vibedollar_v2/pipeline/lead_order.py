@@ -69,8 +69,43 @@ SUB_KEY_SQL = "COALESCE(lower(btrim(subreddit)), '')"
 # 终态 delivered/rejected/closed 不在其中 (已出货, 不再占轮转名额)。
 RANK_BASIS_SQL = "status IN ('new','sent')"
 
-# 轮转号列 (窗口函数): 每个 sub 内部按 id 排号。
+# 轮转号列 (窗口函数): 每个 sub 内部按 id 排号 (**兼容保留** —— 新鲜层见 rank_col_sql)。
 RANK_COL_SQL = "row_number() OVER (PARTITION BY " + SUB_KEY_SQL + " ORDER BY id)"
+
+# ── 新鲜层 (2026-09-24 owner: "互动最关键的是帖子发出后 10 分钟内…我们的帖池都是老贴") ──
+# 实测: 交付的线索 p50 帖龄 **14.6 天** (≤10 分钟 0 条), 但**数据源不慢** —— 全站最新帖入库只要
+#   0.3 分钟; 在订阅的 188 个 sub 里, 命中活跃关键词且"发帖 10 分钟内"就到手的 = **13 条/小时**。
+#   真凶是**交付排队**: 轮转号按 id 升序 (id ≈ 入池顺序) = 每个 sub 内 FIFO, 而池子里绝大多数是
+#   历史回填帖 (一次匹配把 30-90 天 window 全灌进来) → 新帖排在几千条老帖后面。
+# 修法 (不破坏公平轮转): 轮转号改成 **sub 内"新鲜优先"** ——
+#     ORDER BY (新鲜?0:1) ASC, id ASC
+#   同一 sub 里最新那批先占 rr=1..k, 于是**下一批交付**就轮到它们; 跨 sub 的公平保证不变
+#   (每轮仍是每个 sub 各取一条 → 谁也不会饿死)。新鲜 = post_utc (发帖时间) 落在窗口内;
+#   post_utc=0 (老行/未回填) 一律算"不新鲜" → 历史积压维持原 FIFO 行为。
+FRESH_WINDOW_SEC = 7200          # 「新鲜」= 发帖 ≤2 小时 (拿到手就能抢互动窗口)
+FRESH_RETURN_IDX = 14            # RETURNING 追加列 post_utc (第 14 位, 在 rr 之后 → 老调用方不受影响)
+
+
+def fresh_rank_sql(cutoff: int | None = None) -> str:
+    """轮转层内的**新鲜优先**表达式 (0=先, 1=后); 无 cutoff → 恒 1 = 旧行为 (纯 id 序)。"""
+    if not cutoff:
+        return "1"
+    return ("CASE WHEN COALESCE(post_utc, 0) >= %d THEN 0 ELSE 1 END" % int(cutoff))
+
+
+def rank_col_sql(cutoff: int | None = None) -> str:
+    """轮转号 (单一真源): sub 内 **新鲜优先 + id 稳定序**。"""
+    return ("row_number() OVER (PARTITION BY " + SUB_KEY_SQL
+            + " ORDER BY " + fresh_rank_sql(cutoff) + " ASC, id ASC)")
+
+
+def fresh_cutoff(now=None, window: int = FRESH_WINDOW_SEC) -> int:
+    """新鲜窗口下界 (epoch 秒) —— 调用方算好传给 claim_sql (SQL 里不留时间函数, 便于守卫测试)。"""
+    import time as _t
+    return int((now if now is not None else _t.time()) - max(1, int(window)))
+
+
+
 
 # cand 的 ORDER BY (单一真源)。
 LEAD_ORDER_SQL = "rr ASC, score DESC, " + SUB_KEY_SQL + " ASC, id ASC"
@@ -83,7 +118,8 @@ RETURNING_COLUMNS = (
     " lead_pool.subreddit, lead_pool.score, lead_pool.reason, lead_pool.intent,"
     " lead_pool.created_at, lead_pool.kw, lead_pool.comment_id, lead_pool.kw_type,"
     " (SELECT fca0 FROM cand c WHERE c.id=lead_pool.id),"
-    " (SELECT c.rr FROM cand c WHERE c.id=lead_pool.id)"
+    " (SELECT c.rr FROM cand c WHERE c.id=lead_pool.id),"
+    " post_utc"
 )
 
 # 人类可读口径 (响应 order_by 字段)。
@@ -104,7 +140,8 @@ ORDER_KEYS = [
 ]
 
 
-def claim_sql(scope_filter: str, claimable: str, claimable_p: str) -> str:
+def claim_sql(scope_filter: str, claimable: str, claimable_p: str,
+              fresh_cutoff: int | None = None) -> str:
     """完整领取语句 (原子: 选批 + 标记 sent + 首领时间 + RETURNING)。
 
     三个过滤片段由调用方拼入 (都不含用户输入; `sub_id=? / api_key=?` 必须在前):
@@ -119,7 +156,7 @@ def claim_sql(scope_filter: str, claimable: str, claimable_p: str) -> str:
     return (
         "WITH pool AS ("
         " SELECT id, first_claimed_at, score, subreddit, status, claimed_by,"
-        " " + RANK_COL_SQL + " AS rr"
+        " " + rank_col_sql(fresh_cutoff) + " AS rr"
         " FROM lead_pool WHERE " + scope_filter + ")"
         " , cand AS ("
         " SELECT id, rr, COALESCE(first_claimed_at,'') AS fca0 FROM pool"

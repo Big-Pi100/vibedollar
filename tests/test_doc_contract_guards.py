@@ -1463,6 +1463,42 @@ def t_l3_calibration():
        "1av.d 注释里留了样本量 (口径可追溯, 不是拍脑袋调阈值)")
 
 
+def t_fresh_layer():
+    """1aw. 新鲜层: 交付排序里"新鲜帖优先" + 新帖即时匹配腿 (2026-09-24 owner 批"同意")。
+
+    背景 (实测): 交付的线索 p50 帖龄 **14.6 天** (≤10 分钟 0 条), 但数据源只要 0.3 分钟就到手 ——
+    在订阅的 188 个 sub 里, 命中活跃关键词且"发帖 10 分钟内"到手的 = **13 条/小时** (≈312 条/天),
+    而一个 pro 客户 ≈4 条/小时。真凶是**排序**: 轮转号按 id 升序 = sub 内 FIFO, 历史回填帖把新帖
+    埋在后面; 加上订阅管线 ~22.5 分钟一轮 → 匹配也慢半拍。
+    修法: ① lead_order 轮转号改"sub 内新鲜优先 + id 稳定序" (跨 sub 公平不变);
+          ② v3_scheduler 新帖即时匹配腿 (每 60s, 有界 + 冷却); ③ 巡检盯"池内新鲜候选/交付帖龄"。
+    """
+    print("== 1aw. 新鲜层 (10 分钟窗口) ==")
+    lo = src("vibedollar_v2/pipeline/lead_order.py")
+    ck("FRESH_WINDOW_SEC" in lo and "def fresh_rank_sql(" in lo and "def rank_col_sql(" in lo
+       and "COALESCE(post_utc, 0) >= %d" in lo,
+       "1aw.a 轮转号支持 sub 内新鲜优先 (无 cutoff 时退化为旧 id 序 = 兼容)")
+    ck("def fresh_cutoff(" in lo and "fresh_cutoff: int | None = None" in lo
+       and "post_utc" in lo.split("RETURNING_COLUMNS")[1][:400],
+       "1aw.b claim_sql 收新鲜窗口参数 + RETURNING 追加 post_utc (在 rr 之后, 不破老契约)")
+    sc = src("vibedollar_v2/v3_scheduler.py")
+    ck("def run_fresh_post_subs(" in sc and "FRESH_POST_INTERVAL" in sc
+       and "FRESH_TRIGGER_WINDOW_SEC" in sc and "FRESH_TRIGGER_MIN_GAP_SEC" in sc
+       and "last_fresh_post" in sc,
+       "1aw.c 新帖即时匹配腿: 每 60s / 只认 ≤30 分钟新帖 / 同订阅 3 分钟冷却 / 单次有界")
+    mcp = src("vibedollar_v2/mcp_server.py")
+    ck("fresh_cutoff=_lo.fresh_cutoff()" in mcp and "post_utc BIGINT DEFAULT 0" in mcp,
+       "1aw.d 领取走新鲜窗口 + 老库补 post_utc 列 (先查 catalog 再 DDL)")
+    pm = src("vibedollar_v2/pipeline/product_match.py")
+    ck('int(p.get("created_utc") or 0)' in pm and "post_utc" in pm,
+       "1aw.e 入池时写发帖时间 (帖级线索; 评论级暂缺 —— 见 §3.34 已知边界)")
+    mc = src("scripts/ops/monitor_check.py")
+    ck('out["fresh"]' in mc and "pool_fresh" in mc and "delivered_1h" in mc,
+       "1aw.f 巡检盯两件事: 池内新鲜候选 + 实际交付帖龄 (只有前者多/后者老 = 没生效)")
+    ck("新鲜层" in src("scripts/ops/inspect.py"),
+       "1aw.g 报告「采集 / 养号巡检」段能看到新鲜层一行")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1514,6 +1550,7 @@ def main():
     t_advice_latency_fix()
     t_lead_intent()
     t_l3_calibration()
+    t_fresh_layer()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

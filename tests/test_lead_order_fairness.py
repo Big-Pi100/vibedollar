@@ -71,7 +71,7 @@ COLS = ("rowid INTEGER PRIMARY KEY, id INTEGER, sub_id INTEGER, api_key TEXT, "
         "subreddit TEXT, score INTEGER, status TEXT, claimed_by TEXT, sent_at TEXT, "
         "first_claimed_at TEXT, kw_type TEXT, nondeliverable_reason TEXT, url TEXT, "
         "title TEXT, body TEXT, reason TEXT, intent TEXT, created_at TEXT, kw TEXT, "
-        "comment_id TEXT")
+        "comment_id TEXT, post_utc INTEGER DEFAULT 0")
 INS = ("INSERT INTO lead_pool (rowid,id,sub_id,api_key,subreddit,score,status,"
        "claimed_by,sent_at,first_claimed_at,kw_type,nondeliverable_reason,url,title,"
        "body,reason,intent,created_at,kw,comment_id) "
@@ -251,9 +251,64 @@ def t_order_rows_parity():
        "O3 RETURNING 带 rr (第 14 列), 复排用全局轮转号")
 
 
+# ───────────────── 4. 新鲜层 (2026-09-24 owner: "10 分钟抢占新鲜创口") ─────────────────
+# 背景: 交付的线索 p50 帖龄 14.6 天 (≤10 分钟 0 条), 而数据源只要 0.3 分钟就到手 ——
+#   真凶是"轮转号按 id 升序 = sub 内 FIFO", 池子里历史回填帖把新帖埋在几千条后面。
+# 修法: 轮转号 = sub 内"新鲜优先 + id 稳定序"; 跨 sub 公平不变 (每轮每 sub 仍各取一条)。
+FRESH_CUT = 1700000000            # 固定 cutoff (可判伪)
+FRESH_SQL = lo.claim_sql(SCOPE, CLAIMABLE, CLAIMABLE_P, fresh_cutoff=FRESH_CUT)
+
+
+def _mk_fresh(rows, fresh_ids):
+    db = mkdb(rows)
+    for i in fresh_ids:
+        db.execute("UPDATE lead_pool SET post_utc=? WHERE id=?", (FRESH_CUT + 60, i))
+    return db
+
+
+def _claim1(db, sql, limit=1):
+    raw = db.execute(sql, (1, "k", limit, "now", "agent", "now")).fetchall()
+    return [r[0] for r in lo.order_rows(list(raw))]
+
+
+def t_fresh_layer():
+    print("== 新鲜层: 同 sub 内新鲜优先, 跨 sub 公平不变 ==")
+    rows = [(1, "Alpha", 0), (2, "Alpha", 0), (3, "Alpha", 0)]
+    ck(_claim1(mkdb(rows), CLAIM_SQL) == [1],
+       "F0 无 cutoff = 旧行为: FIFO 先出最老的 (逆测, 保证兼容)")
+    ck(_claim1(_mk_fresh(rows, [3]), FRESH_SQL) == [3],
+       "F1 同 sub 内**新鲜帖优先** (id=3 而不是最老的 id=1)")
+    # 跨 sub 公平: Alpha 有新鲜帖, 但每轮每个 sub 仍各出 1 条
+    rows2 = [(1, "Alpha", 0), (2, "Alpha", 0), (3, "Alpha", 0),
+             (4, "Beta", 0), (5, "Beta", 0), (6, "Gamma", 0)]
+    got = set(_claim1(_mk_fresh(rows2, [3]), FRESH_SQL, limit=3))
+    ck(got == {3, 4, 6}, "F2 新鲜层不破坏跨 sub 公平 (一批 3 条 = Alpha 的新鲜帖 + Beta/Gamma 各 1)", got)
+    # 新鲜帖耗尽后回落 FIFO
+    db = _mk_fresh(rows2, [3])
+    _claim1(db, FRESH_SQL, limit=3)
+    got2 = set(_claim1(db, FRESH_SQL, limit=3))
+    ck(got2 == {1, 2, 5}, "F3 新鲜帖领完后按原轮转继续 (不因为新鲜层改变老帖顺序)", got2)
+    ck(lo.fresh_cutoff(now=FRESH_CUT + lo.FRESH_WINDOW_SEC, window=lo.FRESH_WINDOW_SEC) == FRESH_CUT,
+       "F4 fresh_cutoff = now - 窗口 (口径可判伪)")
+    ck("post_utc" in lo.RETURNING_COLUMNS and lo.FRESH_RETURN_IDX == 14,
+       "F5 RETURNING 追加 post_utc (第 14 列, 在 rr 之后 → 老调用方不受影响)")
+    ck(lo.fresh_rank_sql(None) == "1" and "CASE WHEN" in lo.fresh_rank_sql(FRESH_CUT),
+       "F6 无 cutoff 时新鲜层退化为常量 1 (纯 id 序)")
+    sc = src("vibedollar_v2/v3_scheduler.py")
+    ck("def run_fresh_post_subs(" in sc and "FRESH_TRIGGER_WINDOW_SEC" in sc
+       and 'run_log.log("fresh_post"' in sc,
+       "F7 新帖即时匹配腿在役 (每 60s 检查, 有界 + 冷却)")
+    pm = src("vibedollar_v2/pipeline/product_match.py")
+    ck("post_utc" in pm and 'int(p.get("created_utc") or 0)' in pm,
+       "F8 入池时写发帖时间 (新鲜层的依据)")
+    mcp = src(MCP)
+    ck('"post_utc" not in cols' in mcp and "fresh_cutoff=_lo.fresh_cutoff()" in mcp,
+       "F9 老库补列 + 领取时传新鲜窗口 (单一真源在 lead_order)")
+
+
 def main():
     for fn in (t_static, t_fairness, t_starvation_counter, t_high_score_no_starve,
-               t_determinism, t_order_rows_parity):
+               t_determinism, t_order_rows_parity, t_fresh_layer):
         fn()
     print()
     if FAILS:

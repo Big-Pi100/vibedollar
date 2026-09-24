@@ -859,6 +859,8 @@ def _init_db():
         -- C5 (§2.4.2): 唯一键走 url_hash (url 原文索引 68 MB → hash 小一个量级);
         -- 老库由下面的迁移补列 + 换索引, 新建库直接用它
         url_hash TEXT DEFAULT '',
+        -- 2026-09-24 (新鲜层): 帖子 created_utc —— 交付排序的"新鲜优先"依据 (0=未知/老行)
+        post_utc BIGINT DEFAULT 0,
         UNIQUE(sub_id, url_hash))""")
     # v3.1 P0 (2026-08-20): sent 状态 + sent_at (批次闸门); kw 列迁移 (老库补)
     # 2026-08-21 评论级线索: comment_id 列 (定位字段, 不参与查重 — url 唯一已覆盖)
@@ -870,6 +872,8 @@ def _init_db():
             conn.execute("ALTER TABLE lead_pool ADD COLUMN kw TEXT DEFAULT ''")
         if "comment_id" not in cols:
             conn.execute("ALTER TABLE lead_pool ADD COLUMN comment_id TEXT DEFAULT ''")
+        if "post_utc" not in cols:
+            conn.execute("ALTER TABLE lead_pool ADD COLUMN post_utc BIGINT DEFAULT 0")
     except Exception:  # 2026-08-25: PG 抛 psycopg2 异常非 sqlite3 — 宽捕获防 aborted 逃逸
         pass
     # 2026-09-09 (f34470b 同款引号污染修复): 生产 lead_pool.comment_id 列默认
@@ -2998,8 +3002,11 @@ def vibe_leads(
         # 名次跨批稳定, 轮转才真正跨 sub 轮着给 (否则靠前的 sub 批批霸占)。
         _pool_scope = ("sub_id=? AND api_key=? AND " + _lo.RANK_BASIS_SQL
                        + comp_filter + " AND " + NONDELIVERABLE_FILTER)
+        # 2026-09-24 (owner: "互动最关键的是帖子发出后 10 分钟内"): 领取顺序里加**新鲜层** ——
+        #   每个 sub 内"发帖 ≤2 小时"的候选先占轮转号 (跨 sub 公平不变; 详见 lead_order 注释)。
         leads = conn.execute(
-            _lo.claim_sql(_pool_scope, _claimable, _claimable_p),
+            _lo.claim_sql(_pool_scope, _claimable, _claimable_p,
+                          fresh_cutoff=_lo.fresh_cutoff()),
             (subscription_id, key, fetch_n, now_ts, src, now_ts)).fetchall()
 
         # 缺口#1 (2026-09-19): PG 的 UPDATE ... RETURNING 不保证与 CTE 的 ORDER BY

@@ -804,8 +804,8 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str],
             # 显式写真 id。
             cur = c.execute(
                 "INSERT OR IGNORE INTO lead_pool "
-                "(sub_id, api_key, url, url_hash, title, body, subreddit, score, reason, intent, status, created_at, kw, kw_type, comment_id, delivered_at, sent_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "(sub_id, api_key, url, url_hash, title, body, subreddit, score, reason, intent, status, created_at, kw, kw_type, comment_id, delivered_at, sent_at, post_utc) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (sub_id, info["api_key"], p.get("url") or "",
                  # C5 (§2.4.2): 唯一键改 (sub_id, url_hash) — 32 位 md5 替掉 url
                  # 全文索引 (68 MB + 67 MB 冗余副本 → 一个小索引)
@@ -818,7 +818,10 @@ def _pool_raw(posts: list[dict], pid: int, kws: list[str],
                  # 2026-09-14 (§13.12 第 3 步: 不再依赖列默认值): delivered_at /
                  # sent_at 原先省略 → 吃到被多重转义污染的默认值 (实测 81,287 / 81,135
                  # 行写成 2 字节的 ''), 破坏"是否已交付/已发送"的判断。显式写空串。
-                 "", ""))
+                 "", "",
+                 # 2026-09-24 (新鲜层): **发帖时间** —— 交付排序靠它把"刚发的帖"顶到本 sub 最前
+                 # (见 pipeline/lead_order.py 的新鲜优先轮转)。取不到写 0 = 不新鲜 (维持 FIFO)。
+                 int(p.get("created_utc") or 0)))
             if cur.rowcount:
                 pooled += 1
                 top_kws_pairs.append((p.get("sub") or "", _kw))

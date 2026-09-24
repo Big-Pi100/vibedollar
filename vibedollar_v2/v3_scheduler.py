@@ -267,6 +267,61 @@ def run_fresh_kw_subs(cfg) -> dict:
     return {"ran": ran, "detail": detail}
 
 
+# ── 2026-09-24 新帖即时匹配 (owner: "互动最关键的是帖子发出后 10 分钟内, 抢占交互的新鲜创口") ──
+# 数据源侧我们**已经**够快: 全站最新帖入库 0.3 分钟; 在订阅的 188 个 sub 里, 命中活跃关键词
+#   且"发帖 10 分钟内"就到手的 = **13 条/小时**。慢的是"匹配轮 + 交付排队":
+#   订阅管线约 **22.5 分钟一轮** (实测 64 次/24h), 新帖最坏等 22 分钟才进池。
+# 本腿每 FRESH_POST_INTERVAL 秒检查一次: 谁家订阅的 sub 里刚冒出新帖 (≤ TRIGGER_WINDOW),
+#   就立刻跑该订阅的管线 (纯 PG, 均值 0.8s) → 发帖→进池 从 ~22 分钟压到 ≤1 分钟。
+# 幂等与冷却: 管线自身有 scored_posts 防重; 跑完 sync_total_leads 前移 last_run_at →
+#   同一订阅 MIN_GAP 内不会重跑 (与 run_fresh_kw_subs 同一套机制)。
+FRESH_POST_INTERVAL = 60          # 检测节拍 (秒)
+FRESH_TRIGGER_WINDOW_SEC = 1800   # 只认"发帖 ≤30 分钟"的新帖 (更老的等常规轮, 不抢资源)
+FRESH_TRIGGER_MIN_GAP_SEC = 180   # 同一订阅两次触发的最小间隔
+FRESH_TRIGGER_MAX_SUBS = 10       # 单次最多跑几个订阅 (与 run_fresh_kw_subs 同量级)
+
+
+def run_fresh_post_subs(cfg) -> dict:
+    """新帖即时匹配 —— 订阅的 sub 里出现"刚发的帖"就立刻跑该订阅管线。
+
+    返回 {ran: [sub_id...], detail}; 失败单订阅不影响其他 (逐条 try)。
+    """
+    from vibedollar_v2.pipeline import sub_pull, product_match
+    now = time.time()
+    _gap_before = time.strftime("%Y-%m-%d %H:%M:%S",
+                                time.localtime(now - FRESH_TRIGGER_MIN_GAP_SEC))
+    c = sub_pull._conn()
+    try:
+        rows = c.execute(
+            "SELECT DISTINCT ps.id, ps.product_id FROM product_subs ps "
+            "JOIN product_sub_list psl ON psl.sub_id = ps.id "
+            "JOIN post_store p ON lower(p.sub) = lower(psl.sub) "
+            "WHERE ps.status='active' AND ps.product_id > 0 "
+            "  AND COALESCE(p.created_utc, 0) >= ? "
+            "  AND (COALESCE(ps.last_run_at, '') = '' OR ps.last_run_at <= ?) "
+            "LIMIT ?",
+            (int(now) - FRESH_TRIGGER_WINDOW_SEC, _gap_before,
+             FRESH_TRIGGER_MAX_SUBS)).fetchall()
+    finally:
+        c.close()
+    if not rows:
+        return {"ran": 0, "detail": []}
+    ran, detail = 0, []
+    for sid, pid in rows:
+        try:
+            r = product_match.run_product_pipeline(sid, cfg)
+            try:
+                product_match.sync_total_leads(sid)
+            except Exception:  # noqa: BLE001
+                pass
+            ran += 1
+            detail.append({"sub_id": sid, "product_id": pid,
+                           "matched": r.get("matched", 0), "pooled": r.get("pooled", 0)})
+        except Exception as e:  # noqa: BLE001 — 单订阅失败不影响其他
+            detail.append({"sub_id": sid, "err": str(e)[:80]})
+    return {"ran": ran, "detail": detail}
+
+
 def _loadavg_1min() -> float:
     """系统 loadavg 1min (0.0 读取失败 — 不触发门控)。"""
     try:
@@ -900,6 +955,7 @@ def scheduler_loop():
     last_monitor = _load_last_monitor()   # 触达发现 6h (2026-09-23 owner)
     # 2026-09-07: 新词表插队 (每 60s) + pipeline 间隔动态 (负载自适应)
     last_fresh_kw = 0
+    last_fresh_post = 0     # 2026-09-24: 新帖即时匹配 (新鲜层) 的上次检测时刻
     last_release = 0.0   # 未判定超时释放 (2026-09-19 §b1)
     pipe_interval = PIPELINE_INTERVAL_BASE
     while True:
@@ -961,6 +1017,20 @@ def scheduler_loop():
             except Exception as e:  # noqa: BLE001
                 run_log.log("fresh_kw", False, "run_fresh_kw_subs", str(e)[:200])
             last_fresh_kw = now
+        # 1.6. 新帖即时匹配 (2026-09-24, 新鲜层): 订阅的 sub 里刚发的帖 → 立刻匹配入池,
+        #     不等 ~22 分钟的常规轮 (owner: "互动最关键的是帖子发出后 10 分钟内")。
+        if now - last_fresh_post >= FRESH_POST_INTERVAL:
+            try:
+                fp = run_fresh_post_subs(cfg)
+                if fp.get("ran"):
+                    run_log.log("fresh_post", True,
+                                f"ran={fp['ran']} " +
+                                " ".join(f"s{d['sub_id']}:pooled={d.get('pooled', 0)}"
+                                         for d in fp.get("detail", [])))
+                    print(f"[v3-scheduler] 新帖即时匹配 {fp['ran']} 订阅")
+            except Exception as e:  # noqa: BLE001
+                run_log.log("fresh_post", False, "run_fresh_post_subs", str(e)[:200])
+            last_fresh_post = now
         # 1.7. 未判定超时释放 (2026-09-19 §b1) — 每 10min 全库兜底
         # 为什么需要调度兜底: vibe_leads 的懒释放只在"有人领取"时跑 —— 一个
         # 订阅若长时间没人调领取, 它的 pending 就会一直挂着 (徽标/口径不一致)。
