@@ -2010,6 +2010,11 @@ def t_advice_slim():
     ck("include_prompt: bool = True," in mcp and "bool(include_prompt))" in mcp,
        "1bl.b 工具透传 include_prompt (默认 True = 老调用方行为不变)")
     js = src("site/js/app.js")
+    ck("call('vibe_bundle', { calls: [" in js and "_b.data.kw" in js
+       and "回落: 三次单独调用" in js,
+       "1bl.e 词表面三次请求 → 一次 vibe_bundle (失败/老服务端回落三次)")
+    ck(js.count("call('vibe_bundle'") >= 2,
+       "1bl.f 两处聚合读 (relevant tab 的 advice 批量 + 词表面)")
     ck(js.count("include_prompt: false") >= 2,
        "1bl.c app 两条路径 (批量 + 回落) 都显式关掉 draft_prompt")
     ck("include_prompt=true" in mcp or "include_prompt" in mcp,

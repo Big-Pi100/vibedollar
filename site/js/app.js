@@ -1698,15 +1698,30 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     if (state.kwFetching[sid]) return;   // 同一订阅已有在途请求 → 不重复拉
     state.kwFetching[sid] = true;
     try {
-      // 并行拉词表 + sub 命中 + 优化历史 (串行链排队)
-      var kwP = call('vibe_keywords', { subscription_id: sid, status: 'all' });
-      var subP = call('vibe_subs', { subscription_id: sid });
-      // 2026-09-12: 优化历史 — 按词变更 (kw_change_log) + 按次决策 (optimize_events)
-      // 合并时间线 (app / skill agent / 营销自建 agent 同一读面)
-      var histP = call('vibe_kw_history', { subscription_id: sid, limit: 30 });
-      var kwR = await kwP.catch(function () { return null; });
-      var subR = await subP.catch(function () { return null; });
-      var histR = await histP.catch(function () { return null; });
+      // 2026-09-24 (§3.44, owner: 少往返): 词表面原先**三次独立请求** (词表 + sub 命中 + 优化历史),
+      //   每次都要跨境走一遍 (~1.5s/次)。现在合成**一次** vibe_bundle (只读批量读, key 归位);
+      //   老服务端/失败 → 自动回落到原来三次调用 (行为一致, 不会空白)。
+      var kwR = null, subR = null, histR = null;
+      var _b = await call('vibe_bundle', { calls: [
+        { name: 'vibe_keywords', key: 'kw', args: { subscription_id: sid, status: 'all' } },
+        { name: 'vibe_subs', key: 'subs', args: { subscription_id: sid } },
+        // 2026-09-12: 优化历史 — 按词变更 (kw_change_log) + 按次决策 (optimize_events)
+        // 合并时间线 (app / skill agent / 营销自建 agent 同一读面)
+        { name: 'vibe_kw_history', key: 'hist', args: { subscription_id: sid, limit: 30 } },
+      ] }).catch(function () { return null; });
+      if (_b && _b.ok && _b.data) {
+        kwR = _b.data.kw || null;
+        subR = _b.data.subs || null;
+        histR = _b.data.hist || null;
+      }
+      if (!kwR) {   // 回落: 三次单独调用 (与旧路径逐字一致)
+        kwR = await call('vibe_keywords', { subscription_id: sid, status: 'all' })
+          .catch(function () { return null; });
+        subR = await call('vibe_subs', { subscription_id: sid })
+          .catch(function () { return null; });
+        histR = await call('vibe_kw_history', { subscription_id: sid, limit: 30 })
+          .catch(function () { return null; });
+      }
       if (!state.curSub || state.curSub.id !== sid) return; // 订阅切换守卫
       if (kwR && kwR.ok) {
         state.kwCache[sid] = { kw: kwR, subs: subR, hist: histR, ok: true, at: Date.now() };
