@@ -1478,9 +1478,15 @@ def t_fresh_layer():
     ck("FRESH_WINDOW_SEC" in lo and "def fresh_rank_sql(" in lo and "def rank_col_sql(" in lo
        and "COALESCE(post_utc, 0) >= %d" in lo,
        "1aw.a 轮转号支持 sub 内新鲜优先 (无 cutoff 时退化为旧 id 序 = 兼容)")
+    # 2026-09-24 修正: 这条原来断言"RETURNING 追加 post_utc" —— 那正是后来引发线上领取失败 1 小时的
+    #   写法 (vibe_leads 解包元数写死 14)。新鲜度**不需要**新列 (已编码在 rr 里), 现在的契约是:
+    #   ① claim_sql 收 fresh_cutoff; ② RETURNING 只带 track_type (深度 2), 且列数必须等于解包元数
+    #   (由 test_lead_order_fairness.py::t_returning_contract 守着)。
+    _blk = (lo.split("RETURNING_COLUMNS = (")[1].split("\n)")[0]
+            if "RETURNING_COLUMNS = (" in lo else "")
     ck("def fresh_cutoff(" in lo and "fresh_cutoff: int | None = None" in lo
-       and "post_utc" in lo.split("RETURNING_COLUMNS")[1][:400],
-       "1aw.b claim_sql 收新鲜窗口参数 + RETURNING 追加 post_utc (在 rr 之后, 不破老契约)")
+       and "track_type" in _blk and "post_utc" not in _blk,
+       "1aw.b claim_sql 收新鲜窗口参数; 新鲜度编码在 rr (不加列), RETURNING 只带 track_type")
     sc = src("vibedollar_v2/v3_scheduler.py")
     ck("def run_fresh_post_subs(" in sc and "FRESH_POST_INTERVAL" in sc
        and "FRESH_TRIGGER_WINDOW_SEC" in sc and "FRESH_TRIGGER_MIN_GAP_SEC" in sc
@@ -1565,6 +1571,30 @@ def t_warmup_in_pool():
        "1ay.h RETURNING 带 track_type (第 15 列), 与解包元数一致 (t_returning_contract 守着)")
 
 
+def t_skill_warmup_contract():
+    """1az. skill 两份必须写清「养号行会从 vibe_leads 回来」的契约 (2026-09-24 归一化深度 2)。
+
+    为什么这是契约而不是文档: 客户的 agent 读 skill 决定动作 —— 拿到 track_type='warmup' 的行如果去
+    评分 / 写触达草稿, 就是错的 (它没有 verdict, 也不是需求线索); 配额也因此要对齐 (领取免费, 发出才计)。
+    """
+    print("== 1az. skill: 养号行契约 (agent 侧) ==")
+    zh = src("publish/vibedollar-skill/SKILL.zh-CN.md")
+    en = src("publish/vibedollar-skill/SKILL.md")
+    ck("track_type='warmup'" in zh and "track_type='warmup'" in en
+       and "warmup: true" in zh and "warmup: true" in en,
+       "1az.a 两份都写明: 养号行带 track_type='warmup' + warmup: true")
+    ck("绝不评分" in zh and "must not be scored" in en,
+       "1az.b 两份都写明: 养号行**不评分** (它是攒 karma 的帖, 不进未判定闸门)")
+    ck("vibe_warmup_prompt" in zh and "vibe_warmup_prompt" in en,
+       "1az.c 两份都指向 vibe_warmup_prompt (而不是触达任务书)")
+    ck("1 条评论 = 1 条 lead" in zh and "1 posted comment = 1 lead" in en,
+       "1az.d 两份都写明配额口径: 发出 1 条评论 = 1 条 lead (领取不计费)")
+    ck("每天最多 5 条" in zh and "5/day" in en,
+       "1az.e 两份都写明天花板 5 条/天 (节奏不变)")
+    ck("暂停" in zh and "paused" in en,
+       "1az.f 两份都写明: 养号是一条订阅, 可暂停/取消 (= 以前没有的开关)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1619,6 +1649,7 @@ def main():
     t_fresh_layer()
     t_warmup_as_subscription()
     t_warmup_in_pool()
+    t_skill_warmup_contract()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
