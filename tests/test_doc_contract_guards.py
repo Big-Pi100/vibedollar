@@ -2075,6 +2075,10 @@ def t_app_delivery_only():
        "1bo.d 一个缓存都不许再**写** (写缓存 = 下次打开先看到旧数据, 就是 owner 报的那个形状)")
     ck("sessionStorage.getItem(KEY_STORAGE)" in js and "sessionStorage.setItem(KEY_STORAGE" in js,
        "1bo.e **key 本身照旧留在会话里** —— 它不是数据缓存, 删了每次打开都要重粘 key")
+    ck("if (_ap && _ap.classList.contains('on')) renderAccountPane();" in js
+       and "if (state.subs && state.subs.length) renderSubs();" in js,
+       "1bo.g 语言切换重画**交付表与侧栏清单** —— onVibeLang 原来只重画工作台/健康页, "
+       "交付表停在首绘语言 (owner: 英文页面里交付表还是中文 = 中英混杂又来了)")
     ck('class="card u-display-none" id="subNewCard"' in html
        and 'side-healthbtn u-display-none" id="sideHealth"' in html
        and 'side-switchrow u-display-none"' in html

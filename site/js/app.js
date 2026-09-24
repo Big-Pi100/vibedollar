@@ -794,6 +794,13 @@
     $('sub-desc').placeholder = T('sub.descPh');
     document.title = T('app.title');
     renderTopStats();
+    // 2026-09-25 (owner: "又是只有一份中文的?" —— 英文页面里交付表还是中文):
+    //   语言切换必须**重画所有用 T() 画过的东西**。onVibeLang 原来只重画工作台面板与健康页,
+    //   「账号」视图(交付表)和侧栏订阅清单被漏掉 —— 它们停在**首次绘制时**的语言, 切换语言后
+    //   只有它们不动 (中英混杂的经典形状; 与 09-12 那次 placeholder 漏 i18n 同一类事故)。
+    var _ap = $('account-pane');
+    if (_ap && _ap.classList.contains('on')) renderAccountPane();
+    if (state.subs && state.subs.length) renderSubs();
   }
 
   window.onVibeLang = function () {
