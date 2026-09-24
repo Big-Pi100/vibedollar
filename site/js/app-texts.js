@@ -251,6 +251,18 @@ window.VibeLangTexts = {
   'prof.paneSub': { zh: "全局设一次：之后评分即自动监控触达与存活", en: "Set once — we then watch your outreach automatically" },
   'prof.warmupHint': { zh: "养号（Karma）现在是左侧栏的一条独立订阅：在里面挑社区、写评论、看效果。",
                        en: "Warm-up (karma) is its own subscription in the left sidebar: pick communities, write comments, watch the effect." },
+  // ── 2026-09-24: 账号页 Karma 趋势 (owner: "能监控账号的 karma 值变化吗") ──
+  //   两条曲线分开两个数: 自报总分 (用户填的, 全站历史) / 观测到的赞 (只看我们知道的评论)
+  'karma.title': { zh: "Karma 趋势", en: "Karma trend" },
+  'karma.sub': { zh: "自报的是总分，观测的只是我们看得见的那部分", en: "Self-reported is your total; observed is only what we can see" },
+  'karma.self': { zh: "自报总分", en: "Self-reported total" },
+  'karma.observed': { zh: "观测到的赞", en: "Observed karma" },
+  'karma.now': { zh: "当前在榜", en: "Live now" },
+  'karma.nowSplit': { zh: "养号 {w} · 触达 {o}", en: "warm-up {w} · outreach {o}" },
+  'karma.none': { zh: "暂无记录", en: "No record yet" },
+  'karma.spark': { zh: "近 90 天观测:", en: "Observed, last 90d:" },
+  'karma.note': { zh: "两个数不是一回事：总分是你账号全部历史的 karma，我们只统计「我们派出去过、且你还活着」的评论拿到的赞，所以观测值永远是增长的下界。自报总分每次保存账号资料时记一笔；观测值每天自动记一笔。",
+                  en: "The two are different: your total covers all history, while we only count upvotes on comments we sent that are still alive — so observed is a lower bound on growth. The self-reported total is recorded whenever you save account details; observed is snapshotted daily." },
   'wu.effTitle': { zh: "养号效果", en: "Warm-up effect" },
   'wu.effPosted': { zh: "已发 {n} 条", en: "{n} posted" },
   'wu.effAlive': { zh: "存活 {p}", en: "{p} alive" },

@@ -624,7 +624,11 @@ def _init_db():
     #   所以每次客户更新 profile 时记一次 karma 快照, 供 vibe_account_ramp 出趋势。
     conn.execute("""CREATE TABLE IF NOT EXISTS account_karma_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        api_key TEXT, karma INTEGER, account_age_days INTEGER, ts TEXT)""")
+        api_key TEXT, karma INTEGER, account_age_days INTEGER, ts TEXT,
+        source TEXT DEFAULT 'self')""")
+    # 2026-09-24 (owner 批 1+2): source 区分两条曲线 —— 'self' 用户自报总分 / 'observed' 我们观测到的赞。
+    #   老行没有 source → 一律视为 'self' (它们本来就都是自报快照)。
+    _migrate_add_column(conn, "account_karma_log", "source", "TEXT DEFAULT 'self'")
     # 2026-09-2x (owner: 订阅级隔离是设计 → 交付行也必须**按订阅**唯一):
     #   原 uq_delivered_log(api_key, url) 是**账号级** —— 同一账号第二个订阅判 relevant 时
     #   INSERT OR IGNORE 被**静默吞掉**, 随后回查又按 (api_key,url) 拿到**别的订阅**的行 →
@@ -5620,10 +5624,21 @@ def vibe_outreach_profile(
             # 只读模式: 不传任何字段 = 读当前档案 (app 侧栏"个人信息"用它回显)
             from vibedollar_v2.pipeline import outreach_advice as _oa2
             p0 = _oa2.account_profile(key)
+            # 2026-09-24 (owner: "能监控账号的 karma 值变化吗" → 批 1+2): 只读分支把**两条曲线**一起回 ——
+            #   ① self 用户自报总分 (他每次保存记一笔); ② observed 我们观测到的赞 (每日机器快照)。
+            #   两者口径不同, 界面必须分开显示 (见 pipeline/karma_obs.py 的模块注释)。
+            _karma = {}
+            try:
+                from vibedollar_v2.pipeline import karma_obs as _ko
+                _karma = _ko.series(key, days=90)
+                _karma["now"] = _ko.observed(key)
+            except Exception as e:  # noqa: BLE001 — 趋势读失败不影响档案回显
+                _karma = {"error": str(e)[:80]}
             return {"ok": True, "profile": {"reddit_username": p0.get("reddit_username"),
                                             "reddit_karma": p0.get("reddit_karma"),
                                             "reddit_account_age_days":
-                                                p0.get("reddit_account_age_days")}}
+                                                p0.get("reddit_account_age_days")},
+                    "karma": _karma}
         # 2026-09-23 (§3.19, owner 换号实测): **换用户名 = 换人** —— 发现游标必须一起清空。
         #   否则旧账号留下的游标会把新账号的历史评论整段跳过 (静默丢数据; 与 §3.15 同族)。
         #   只在用户名**真的变了**时清, 免得每次保存 profile 都触发一次全量回看。
@@ -5648,8 +5663,8 @@ def vibe_outreach_profile(
                         "SELECT reddit_karma, reddit_account_age_days FROM api_keys "
                         "WHERE api_key=?", (key,)).fetchone()
                     conn.execute(
-                        "INSERT INTO account_karma_log (api_key, karma, account_age_days, ts) "
-                        "VALUES (?,?,?,?)",
+                        "INSERT INTO account_karma_log (api_key, karma, account_age_days, ts, source) "
+                        "VALUES (?,?,?,?, 'self')",
                         (key, int((_pn or [0])[0] or 0), int((_pn or [0, 0])[1] or 0),
                          time.strftime("%Y-%m-%d %H:%M:%S")))
                     conn.commit()
@@ -5958,10 +5973,13 @@ def vibe_account_ramp(
         uname = str((row or [""])[0] or "").strip()
         have_k = (row or [None, None])[1]
         have_a = (row or [None, None, None])[2]
+        # 2026-09-24: 只取 source='self' (总 karma 趋势) —— observed 是"我们观测到的赞"那条下界曲线,
+        #   混进来会把趋势读成"karma 掉了一半"(口径不同, 见 pipeline/karma_obs.py)。
         hist = [{"ts": str(r[0]), "karma": int(r[1] or 0), "account_age_days": int(r[2] or 0)}
                 for r in conn.execute(
                     "SELECT ts, karma, account_age_days FROM account_karma_log "
-                    "WHERE api_key=? ORDER BY id DESC LIMIT 12", (key,)).fetchall()]
+                    "WHERE api_key=? AND COALESCE(source,'self')='self' "
+                    "ORDER BY id DESC LIMIT 12", (key,)).fetchall()]
         if subscription_id:
             subs = [str(r[0]) for r in conn.execute(
                 "SELECT sub FROM product_sub_list WHERE sub_id=? ORDER BY sub",

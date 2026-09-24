@@ -238,6 +238,12 @@
     font-size:var(--fs-14); padding:var(--space-8) var(--space-10); }
   .acct-hint { margin-top:var(--space-12); font-size:var(--fs-12); color:var(--c-muted);
     line-height:var(--leading-body); }
+  /* Karma 趋势卡 (2026-09-24): 只读键值块 —— 标签 / 值 / 时间三行, 与 .acct-grid 同列宽,
+     这样「账号资料」和「Karma 趋势」两张卡的字段是齐的 (同一套网格语汇)。 */
+  .acct-kv-lbl { font-size:var(--fs-12); color:var(--c-muted); }
+  .acct-kv { margin-top:var(--space-6); font-size:var(--fs-18); font-weight:600;
+    color:var(--c-text); font-variant-numeric:tabular-nums; }
+  .acct-kv-when { margin-top:var(--space-4); font-size:var(--fs-11); color:var(--c-dim); }
   .acct-acts { display:flex; gap:var(--space-8); flex-wrap:wrap; margin-top:var(--space-14); }
 
   /* 工作台 Tab 分区 (2026-09-05: 待评分/已交付分离) */

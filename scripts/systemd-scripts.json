@@ -12,7 +12,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/mcp_server.py",
    "repo": "vibedollar_v2/mcp_server.py",
-   "md5": "fb2f28047f622c56cb125ec75ec6ea8c",
+   "md5": "aa4a2c84965ed717fd26b8bb5ad07ea1",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -20,7 +20,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/v3_scheduler.py",
    "repo": "vibedollar_v2/v3_scheduler.py",
-   "md5": "802fdfa7221daf6735ef3e7688be3b79",
+   "md5": "504147e0d0d197ffa00f429c44bd4848",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -835,6 +835,7 @@
    "vibedollar_v2/pipeline/db.py",
    "vibedollar_v2/pipeline/desc_fetch.py",
    "vibedollar_v2/pipeline/feedback.py",
+   "vibedollar_v2/pipeline/karma_obs.py",
    "vibedollar_v2/pipeline/kw_utils.py",
    "vibedollar_v2/pipeline/lead_order.py",
    "vibedollar_v2/pipeline/lead_release.py",

@@ -465,6 +465,20 @@ def run_daily(cfg) -> dict:
             "SELECT id, product, api_key FROM product_subs WHERE status='active'").fetchall()
     finally:
         c.close()
+    # -2.9. **可观测 karma 每日快照** (2026-09-24 owner: "能监控账号的 karma 值变化吗" → 批 1+2):
+    #   账号总 karma 抓不到 (官方 about.json 对本机 403; 档案那套是 2025-03 的一次性快照),
+    #   所以每天把**我们观测到的赞** (养号 + 触达评论 score 之和 = karma 增长下界) 记一笔,
+    #   让"养号到底有没有把这个号养起来"有曲线可看 (见 pipeline/karma_obs.py)。
+    try:
+        from vibedollar_v2.pipeline import karma_obs as _ko
+        _ks = _ko.daily_snapshot_all()
+        if _ks.get("written"):
+            run_log.log("karma_obs", True, "accounts=%s written=%s"
+                        % (_ks.get("accounts"), _ks.get("written")))
+            print("[v3-scheduler] daily: karma 观测快照 %s 个账号 (新记 %s 条)"
+                  % (_ks.get("accounts"), _ks.get("written")))
+    except Exception as e:  # noqa: BLE001 — 快照失败不影响 daily
+        run_log.log("karma_obs", False, str(e)[:160])
     # -3. 候选积压邮件通知 (用户定稿: "有 N 个新客户正在等你")
     try:
         notif = check_lead_notifications()

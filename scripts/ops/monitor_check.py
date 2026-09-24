@@ -175,6 +175,36 @@ def main() -> int:
         except Exception as e:  # noqa: BLE001
             out["issues"].append(["🟡", "新鲜层检查失败: %s" % str(e)[:60]])
 
+        # ── Karma 观测 (2026-09-24 §3.38: 账号页那条"观测到的赞"曲线有没有在动) ──────
+        # 口径: 只盯 source='observed' 的机器快照 (self 是用户自报, 他不来保存就不动, 不算故障)。
+        # 为什么必须盯: 曲线是**每日**腿写的 —— 腿一旦静默失败, 界面照样画平线, 谁也看不出来。
+        try:
+            ks = dict(c.execute(
+                "SELECT (SELECT COUNT(DISTINCT api_key) FROM ("
+                "          SELECT api_key FROM warmup_log WHERE COALESCE(comment_id,'')<>'' "
+                "          UNION SELECT api_key FROM delivered_log WHERE COALESCE(outreach_comment_id,'')<>'') t"
+                "       ) AS acct, "
+                "  (SELECT COUNT(DISTINCT api_key) FROM account_karma_log "
+                "     WHERE COALESCE(source,'self')='observed' "
+                "       AND ts >= to_char(now() - interval '24 hours','YYYY-MM-DD HH24:MI:SS')) AS snap_24h, "
+                "  (SELECT COUNT(DISTINCT api_key) FROM account_karma_log "
+                "     WHERE COALESCE(source,'self')='observed') AS snap_any, "
+                "  (SELECT MAX(ts) FROM account_karma_log "
+                "     WHERE COALESCE(source,'self')='observed') AS last_snap").fetchone())
+            _acct = int(ks.get("acct") or 0)
+            _s24 = int(ks.get("snap_24h") or 0)
+            _sany = int(ks.get("snap_any") or 0)
+            _ls = str(ks.get("last_snap") or "")[:16]
+            out["karma_obs"] = {"accounts": _acct, "snapped_24h": _s24,
+                                "snapped_any": _sany, "last_snap": _ls}
+            if _acct and not _sany:
+                out["issues"].append(["🟡", "%d 个账号有评论证据, 但 karma 观测快照**一条都没有** "
+                                           "—— 每日腿没跑 (界面曲线会一直是空的)" % _acct])
+            elif _sany and _s24 == 0:
+                out["issues"].append(["🟡", "karma 观测快照最近 24h 没新增 (最后 %s) —— 每日腿可能失败" % (_ls or "?")])
+        except Exception as e:  # noqa: BLE001
+            out["issues"].append(["🟡", "karma 观测检查失败: %s" % str(e)[:60]])
+
 
     finally:
         try:

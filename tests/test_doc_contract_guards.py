@@ -1780,6 +1780,110 @@ def t_outreach_effect_dashboard():
        "1bf.f 效果卡文案齐 (zh/en)")
 
 
+def t_karma_monitoring():
+    """1bg. **可观测 karma 监控** (2026-09-24 owner: "能监控账号的 karma 值变化吗" → 批 1+2, 明确不做 OAuth)。
+
+    为什么做成"我们自己评论的赞": 三条路实测 (全文记在 pipeline/karma_obs.py 模块注释里) ——
+    Reddit about.json 对本机 403; 档案 users/search 是 **2025-03-25 的冻结快照** (548 天不变,
+    连 spez 都一样, 且 4 个活跃作者里 1 个查无此人) → 数字不会动 = 既误报又漏报;
+    只有**我们自己评论的赞数** (养号 6h 复查 + 触达 T+24h/72h/7d) 在持续刷新。
+    所以两条曲线分开: self 用户自报总分 / observed 我们观测到的赞 (= 增长的**下界**); 界面必须分开显示。
+    这个守卫跑**真逻辑** (sqlite 夹具: 同口径过滤 / 幂等快照 / 两条曲线不串 / 窗口截断), 再钉住管道各处。
+    """
+    print("== 1bg. 可观测 karma 监控 ==")
+    ko = src("vibedollar_v2/pipeline/karma_obs.py")
+    ck("comment_stats_updated_at" in ko and "403" in ko and "下界" in ko,
+       "1bg.a 模块注释留下三条路的实测结论 (403 / 冻结快照 / 只有自己的评论可观测) —— 免得下次再试一遍")
+    ck("(not force) and ld" in ko and '"written": False' in ko,
+       "1bg.b 快照幂等: 同一天同值不重复写 (趋势看变化, 天天写 0 只是噪声); force=True 可强制")
+    ck("UNION SELECT api_key FROM delivered_log" in ko,
+       "1bg.c 每日腿只挑**有证据行**的账号 (没有任何评论的账号记 0 没有信息量)")
+    # ── 真逻辑 (sqlite 夹具; ts 是文本, 窗口在 Python 里算 → 夹具跑得动) ──────────
+    try:
+        import sqlite3 as _sq
+        import time as _tm
+        from vibedollar_v2.pipeline import karma_obs as _ko
+        _ago = lambda d: _tm.strftime("%Y-%m-%d %H:%M:%S",  # noqa: E731
+                                      _tm.localtime(_tm.time() - d * 86400))
+        c2 = _sq.connect(":memory:")
+        c2.row_factory = _sq.Row
+        c2.executescript(
+            "CREATE TABLE warmup_log (api_key TEXT, score INT, comment_id TEXT, checked_at TEXT);"
+            "CREATE TABLE delivered_log (api_key TEXT, outreach_score INT, outreach_comment_id TEXT,"
+            "  outreach_checked_at TEXT);"
+            "CREATE TABLE account_karma_log (id INTEGER PRIMARY KEY AUTOINCREMENT, api_key TEXT,"
+            "  karma INT, account_age_days INT, ts TEXT, source TEXT);"
+            # 带证据: 5 + 3 + 2 = 10; 声明里那两条 (99 / 7) **不许**算进来
+            "INSERT INTO warmup_log VALUES ('k1',5,'t1','2026-09-24 08:00:00'),"
+            "  ('k1',3,'t2','2026-09-24 09:00:00'), ('k1',99,'','2026-09-24 09:30:00');"
+            "INSERT INTO delivered_log VALUES ('k1',2,'c1','2026-09-24 10:00:00'),"
+            "  ('k1',7,'','2026-09-24 10:30:00');")
+        _o = _ko.observed("k1", conn=c2)
+        ck(_o["total"] == 10 and _o["warmup_karma"] == 8 and _o["outreach_karma"] == 2,
+           "1bg.d observed 只算**带证据**的赞 (5+3+2=10; 声明里那条 99/7 不算)", str(_o))
+        ck(_o["warmup_n"] == 2 and _o["outreach_n"] == 1,
+           "1bg.e 条数与赞数**同口径** (只数真发出去的), 否则界面上的均值是错的", str(_o))
+        _s1 = _ko.snapshot("k1", conn=c2)
+        _s2 = _ko.snapshot("k1", conn=c2)
+        _s3 = _ko.snapshot("k1", conn=c2, force=True)
+        ck(_s1.get("written") is True and _s2.get("written") is False and _s3.get("written") is True,
+           "1bg.f 快照幂等 (同日同值不写第二遍; force 才强制)", "%s / %s / %s" % (_s1, _s2, _s3))
+        # 自报曲线 (source='self') 与观测曲线**必须分开** —— 混在一起就是把观测值当总分
+        c2.execute("INSERT INTO account_karma_log (api_key,karma,account_age_days,ts,source) "
+                   "VALUES ('k1',1000,900,?, 'self')", (_ago(3),))
+        c2.execute("INSERT INTO account_karma_log (api_key,karma,account_age_days,ts,source) "
+                   "VALUES ('k1',1005,901,?, 'self')", (_ago(1),))
+        c2.commit()
+        _se = _ko.series("k1", days=90, conn=c2)
+        ck(len(_se["self"]) == 2 and _se["self_last"]["karma"] == 1005 and _se["self_delta"] == 5,
+           "1bg.g self 曲线 = 用户自报总分 (首尾差, 点少就给 None 不硬编 0)", str(_se["self"]))
+        ck(_se["observed_last"]["karma"] == 10 and _se["observed_spark"][-1] == 10
+           and 1005 not in _se["observed_spark"],
+           "1bg.h observed 曲线**不含**自报值 (两个数不是一回事)", str(_se["observed_spark"]))
+        _se2 = _ko.series("k1", days=2, conn=c2)
+        ck(len(_se2["self"]) == 1 and _se2["self_last"]["karma"] == 1005
+           and _se2["observed_last"]["karma"] == 10,
+           "1bg.i 窗口真的在用 (3 天前那条被 2 天窗截掉, 两条曲线各自截断)", str(_se2["self"]))
+        ck(_ko.series("nobody", days=90, conn=c2)["self"] == [],
+           "1bg.j 没记录的账号回空曲线 (界面画空态, 不报错)")
+        c2.close()
+    except Exception as e:  # noqa: BLE001
+        ck(False, "1bg.d–j karma_obs 真逻辑 (sqlite 夹具)", repr(e))
+    # ── 管道 ────────────────────────────────────────────────────────────────
+    mcp = src("vibedollar_v2/mcp_server.py")
+    ck('"karma": _karma}' in mcp and "_ko.series(key, days=90)" in mcp
+       and '_karma["now"] = _ko.observed(key)' in mcp,
+       "1bg.k 只读档案分支一次回齐 (两条曲线 + 当前在榜) —— 界面与接口同源")
+    ck("COALESCE(source,'self')='self'" in mcp,
+       "1bg.l vibe_account_ramp 的历史只取自报 (否则 30 天爬坡表会被观测快照混进来)")
+    ck("CREATE TABLE IF NOT EXISTS account_karma_log" in mcp
+       and '_migrate_add_column(conn, "account_karma_log", "source"' in mcp,
+       "1bg.m 表结构含 source (self/observed 是**数据**层区分) + 老行迁为 'self' (幂等)")
+    schd = src("vibedollar_v2/v3_scheduler.py")
+    ck("karma_obs as _ko" in schd and "_ko.daily_snapshot_all()" in schd,
+       "1bg.n 每日腿每天记一次机器快照 (不靠用户来保存) + 进了 run_log (跑没跑一眼可见)")
+    mc = src("scripts/ops/monitor_check.py")
+    ck('"karma_obs"' in mc and "每日腿没跑" in mc,
+       "1bg.o 巡检盯「快照是否在动」—— 腿静默失败时曲线照样是平的, 必须有人喊")
+    ck("Karma 观测" in src("scripts/ops/inspect.py"),
+       "1bg.p 运维巡检报告里有一行 (与其它指标同级可见)")
+    js = src("site/js/app.js")
+    ck("function karmaCardHtml(" in js and "karma.self" in js and "karma.observed" in js
+       and "ACCT_KARMA" in js,
+       "1bg.q 账号页 Karma 趋势卡: 自报 / 观测**分两个数**显示 (+ 当前在榜拆分)")
+    ck("KARMA_LOADED = false;" in js and "karmaCardHtml()" in js,
+       "1bg.r 保存档案后强制重拉曲线 (保存会记一条 self 快照, 不重拉就看不到刚填的数)")
+    tx = src("site/js/app-texts.js")
+    ck("'karma.self'" in tx and "'karma.observed'" in tx and "'karma.note'" in tx
+       and "'karma.nowSplit'" in tx,
+       "1bg.s 两条曲线的文案齐 (zh/en)")
+    ck("下界" in tx and "不是一回事" in tx,
+       "1bg.t 界面写清口径差异: 观测值永远是增长的下界 (诚实标注 > 报个好看的数)")
+    css = src("site/css/page-app.css")
+    ck(".acct-kv" in css and ".acct-kv-lbl" in css and ".acct-kv-when" in css,
+       "1bg.u 键值块有专用样式 (与账号资料卡同一套网格语汇, 字段是对齐的)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1841,6 +1945,7 @@ def main():
     t_warmup_effect_dashboard()
     t_account_as_sidebar_view()
     t_outreach_effect_dashboard()
+    t_karma_monitoring()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

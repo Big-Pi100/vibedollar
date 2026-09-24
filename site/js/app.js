@@ -203,6 +203,41 @@
   var PROFILE = { username: '', karma: null, age: null };
   var PROFILE_BOUND = false;
   var PROFILE_LOADED = false;
+  // 2026-09-24 (owner: "能监控账号的 karma 值变化吗" → 做 1+2, 不做 OAuth):
+  //   两条曲线 —— self 用户自报总分 / observed 我们观测到的赞 (karma 增长下界)。
+  var ACCT_KARMA = {};
+  var KARMA_LOADED = false;
+  // Karma 趋势卡 (与账号表单同一张卡的排版语言: 网格 + 提示)
+  function karmaCardHtml() {
+    var k = ACCT_KARMA || {};
+    if (!k || k.error) return '';
+    var n = function (v) { return (v == null ? '—' : g(v)); };
+    var d = function (v) { return (v == null ? '' : (v > 0 ? ' (+' + g(v) + ')' : ' (' + g(v) + ')')); };
+    // 千分位: karma 是四五位数, 一眼比大小的前提是位数看得出来 (1,240 vs 1240)
+    var g = function (v) { return String(v == null ? 0 : v).replace(/\B(?=(\d{3})+(?!\d))/g, ','); };
+    var selfLast = k.self_last || null;
+    var obsLast = k.observed_last || null;
+    var spark = (k.observed_spark || []);
+    var sparkTxt = spark.length > 1 ? spark.map(g).join(' → ') : '';
+    var now = k.now || {};
+    return '<div class="acct-card">' +
+      '<div class="acct-head"><span class="acct-title">' + esc(T('karma.title')) + '</span>' +
+      '<span class="acct-sub">' + esc(T('karma.sub')) + '</span></div>' +
+      '<div class="acct-grid">' +
+      '<div><div class="acct-kv-lbl">' + esc(T('karma.self')) + '</div>' +
+      '<div class="acct-kv">' + esc(selfLast ? n(selfLast.karma) + d(k.self_delta) : T('karma.none')) + '</div>' +
+      '<div class="acct-kv-when">' + esc(selfLast ? selfLast.ts : '') + '</div></div>' +
+      '<div><div class="acct-kv-lbl">' + esc(T('karma.observed')) + '</div>' +
+      '<div class="acct-kv">' + esc(obsLast ? '+' + n(obsLast.karma) + d(k.observed_delta) : T('karma.none')) + '</div>' +
+      '<div class="acct-kv-when">' + esc(obsLast ? obsLast.ts : '') + '</div></div>' +
+      '<div><div class="acct-kv-lbl">' + esc(T('karma.now')) + '</div>' +
+      '<div class="acct-kv">' + esc('+' + n(now.total || 0)) + '</div>' +
+      '<div class="acct-kv-when">' + esc(T('karma.nowSplit', { w: g(now.warmup_karma || 0), o: g(now.outreach_karma || 0) })) + '</div></div>' +
+      '</div>' +
+      (sparkTxt ? '<div class="acct-hint">' + esc(T('karma.spark')) + ' ' + esc(sparkTxt) + '</div>' : '') +
+      '<div class="acct-hint">' + esc(T('karma.note')) + '</div>' +
+      '</div>';
+  }
 
   // 2026-09-24 (owner: "将 Reddit account 作为一个左侧栏同等级的栏目, 而非弹窗"):
   //   账号不再走对话框 (profileDialog 已删), 改成**主区面板** —— 与订阅/养号同一层级:
@@ -249,6 +284,7 @@
       '<div class="acct-hint">' + esc(T('prof.note')) + '</div>' +
       '<div class="acct-acts"><button class="btn" id="acctSave">' + esc(T('prof.save')) +
       '</button></div></div>' +
+      karmaCardHtml() +
       '<div class="acct-card">' +
       '<div class="acct-head"><span class="acct-title">' + esc(T('prof.warmupTitle')) + '</span></div>' +
       '<div class="acct-hint">' + esc(T('prof.warmupHint')) + '</div></div>';
@@ -268,6 +304,7 @@
           PROFILE = { username: p.reddit_username || '', karma: p.reddit_karma,
                       age: p.reddit_account_age_days };
           PROFILE_LOADED = true;
+          KARMA_LOADED = false;               // 保存会记一条 self 快照 → 趋势要重拉
           outAdvClear();                      // 账号状态变了 → 建议要重新取
           toast(T('prof.saved'));
           renderProfileRow();
@@ -277,14 +314,17 @@
         }
       }).catch(function () { sv.disabled = false; toast(T('common.error'), 'err'); });
     });
-    // 首次进来拉一次 (与侧栏行共用同一份数据; 拉完重画, 免得输入框是空的)
-    if (!PROFILE_LOADED && state.apiKey) {
+    // 首次进来拉一次 (与侧栏行共用同一份数据; 拉完重画, 免得输入框是空的)。
+    //   2026-09-24: 同一次调用也回 karma 两条曲线 (self / observed)。
+    if ((!PROFILE_LOADED || !KARMA_LOADED) && state.apiKey) {
       call('vibe_outreach_profile', {}).then(function (r) {
         var p = (r && r.profile) || {};
         PROFILE.username = p.reddit_username || '';
         PROFILE.karma = p.reddit_karma;
         PROFILE.age = p.reddit_account_age_days;
+        ACCT_KARMA = (r && r.karma) || {};
         PROFILE_LOADED = true;
+        KARMA_LOADED = true;
         renderProfileRow();
         renderAccountPane();
       }).catch(function () {});

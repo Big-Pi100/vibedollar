@@ -839,6 +839,12 @@ def main():
                      % (_fr.get("pool_fresh", "?"), _fr.get("pool_new", "?"),
                         _fr.get("delivered_24h", "?"), _fr.get("delivered_1h", "?"),
                         _fr.get("delivered_age_p50_h", "?")))
+        _ko = dn.get("karma_obs") or {}
+        if _ko:
+            # 2026-09-24 §3.38: 只报 observed 机器快照 —— self 是用户自报, 他不来保存就不动, 不是故障。
+            L.append("- Karma 观测: 有评论证据 %s 个账号 | 近 24h 快照 %s 个 | 累计 %s 个 | 最后 %s"
+                     % (_ko.get("accounts", "?"), _ko.get("snapped_24h", "?"),
+                        _ko.get("snapped_any", "?"), _ko.get("last_snap") or "—"))
         _ai = dn.get("advice_idx") or {}
         if _ai:
             _miss = [str(x) for x in (_ai.get("missing") or [])]
