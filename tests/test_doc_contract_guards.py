@@ -1503,7 +1503,18 @@ def t_fresh_layer():
        "1aw.e 入池时写发帖时间 (帖级线索; 评论级暂缺 —— 见 §3.34 已知边界)")
     mc = src("scripts/ops/monitor_check.py")
     ck('out["fresh"]' in mc and "pool_fresh" in mc and "delivered_1h" in mc,
-       "1aw.f 巡检盯两件事: 池内新鲜候选 + 实际交付帖龄 (只有前者多/后者老 = 没生效)")
+       "1aw.f 巡检盯池内新鲜候选 + 实际交付帖龄 (两个数都要看得见)")
+    # 2026-09-24 二次修正 (实测第一版是假红): "有新鲜候选 + 交付都老" 会误报 —— 实测 12 次交付全在
+    #   06:00–09:30, 而池里那些新鲜候选 13:41 之后才入池, 交付时刻该 sub 一条 ≤10 分钟的新帖都没有。
+    #   判别式必须是"**交付发生时**同 sub 有没有已入池且 ≤10 分钟的未领行"; 有新鲜候选但没人来领 = 客户节奏。
+    ck("missed_fresh" in mc and "lp.created_at < d.ts" in mc
+       and "EXTRACT(EPOCH FROM d.ts::timestamptz) - 600" in mc,
+       "1aw.h 巡检的判别式: 交付那一刻同 sub 是否真有 ≤10 分钟的新帖可领 (而不是看总账)")
+    ck("_ms > 0" in mc and "客户节奏" in mc,
+       "1aw.i 只在真有「有货却没领」时报警; 池里堆着没人领只作数据展示 (诚实报警, 不喊狼来了)")
+    _ins = src("scripts/ops/inspect.py")
+    ck("missed_fresh" in _ins and "未领" in _ins,
+       "1aw.j 报告里同时给出三个数 (未领新鲜候选 / 交付帖龄 / 交付时曾有新帖的次数)")
     ck("新鲜层" in src("scripts/ops/inspect.py"),
        "1aw.g 报告「采集 / 养号巡检」段能看到新鲜层一行")
 

@@ -835,10 +835,15 @@ def main():
             L.append("- 明细: " + " | ".join(str(x) for x in _ta["detail"][:11]))
         _fr = dn.get("fresh") or {}
         if _fr:
-            L.append("- 新鲜层: 池内新鲜候选 %s/%s | 24h 交付 %s 条 (<=1h %s 条) | 交付帖龄中位 %s 小时"
+            # 2026-09-24 二次修正: 报的是**判别式**结果 (交付时同 sub 有没有 ≤10 分钟的新帖可领),
+            #   不是"有新鲜候选 + 交付都老" —— 后者实测踩中假红 (新鲜货是交付之后才入池的)。
+            _fm = int(_fr.get("missed_fresh") or 0)
+            L.append("- 新鲜层: 池内新鲜候选 %s/%s (未领) | 24h 交付 %s 条 (<=1h %s 条) | 交付帖龄中位 %s 小时"
+                     " | 交付时曾有 <=10 分钟新帖 %s 次%s"
                      % (_fr.get("pool_fresh", "?"), _fr.get("pool_new", "?"),
                         _fr.get("delivered_24h", "?"), _fr.get("delivered_1h", "?"),
-                        _fr.get("delivered_age_p50_h", "?")))
+                        _fr.get("delivered_age_p50_h", "?"), _fm,
+                        " ← 🟡 新鲜层没生效" if _fm else ""))
         _ko = dn.get("karma_obs") or {}
         if _ko:
             # 2026-09-24 §3.38: 只报 observed 机器快照 —— self 是用户自报, 他不来保存就不动, 不是故障。
