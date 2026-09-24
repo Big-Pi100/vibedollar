@@ -3325,13 +3325,56 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     OUT_Q.push(id);
     outPumpAdvice();
   }
+  // 2026-09-24 (§3.44, owner: 少往返): relevant tab 原来**每条线索一次往返** (~1.5s/条, 跨境链路),
+  //   20 条就是 20 次。现在把队列里最多 6 条合成**一次** vibe_bundle (服务端只读批量读, key 归位);
+  //   老服务端/异常 → 自动回落到逐条 (outFetchAdvice), 行为与以前一致, 不会白屏。
+  var OUT_BATCH = 6;
   function outPumpAdvice() {
     while (OUT_INFLIGHT < OUT_MAX_INFLIGHT && OUT_Q.length) {
-      var id = OUT_Q.shift();
-      if (OUT_ADV[id] || OUT_BUSY[id]) continue;
+      var batch = [];
+      while (OUT_Q.length && batch.length < OUT_BATCH) {
+        var id = OUT_Q.shift();
+        if (!id || OUT_ADV[id] || OUT_BUSY[id]) continue;
+        batch.push(id);
+      }
+      if (!batch.length) continue;
       OUT_INFLIGHT++;
-      outFetchAdvice(id, function () { OUT_INFLIGHT--; outPumpAdvice(); });
+      outFetchAdviceBatch(batch, function () { OUT_INFLIGHT--; outPumpAdvice(); });
     }
+  }
+  function outFetchAdviceBatch(ids, cb) {
+    ids.forEach(function (id) { OUT_BUSY[id] = true; });
+    outScheduleRender();
+    var calls = ids.map(function (id) {
+      return { name: 'vibe_outreach_advice', key: 'a' + id,
+               args: { delivered_id: Number(id), include_body: false } };
+    });
+    call('vibe_bundle', { calls: calls }).then(function (res) {
+      var d = (res && res.data) || {};
+      var hit = 0;
+      ids.forEach(function (id) {
+        var r = d['a' + id];
+        if (r && r.ok) {
+          hit++;
+          OUT_ADV[id] = r;
+          if (OUT_VAR[id] == null && !String(r.outreach_draft || '').trim()) {
+            OUT_VAR[id] = r.draft_start || 0;
+          }
+        }
+        OUT_BUSY[id] = false;
+      });
+      if (!hit) throw new Error('bundle empty');
+      outAdvPersistSoon();
+      outScheduleRender();
+      if (cb) cb();
+    }).catch(function () {
+      // 回落: 逐条取 (与旧路径完全一致)
+      var left = ids.length;
+      if (!left) { if (cb) cb(); return; }
+      ids.forEach(function (id) {
+        outFetchAdvice(id, function () { left--; if (!left && cb) cb(); });
+      });
+    });
   }
   function outFetchAdvice(id, cb) {
     if (OUT_ADV[id] || OUT_BUSY[id]) { if (cb) cb(); return; }

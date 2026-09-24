@@ -7407,18 +7407,21 @@ def vibe_bundle(calls: list, headers: Mapping[str, str] = CurrentHeaders()) -> d
             continue
         name = str(c.get("name") or "")
         args = c.get("args") or {}
+        # 同一个工具可能要批量调多次 (例: relevant tab 一次拿 6 条 advice) —— 允许调用方给 key,
+        #   结果按 key 归位 (不给就按工具名, 保持旧行为)。
+        _k = str(c.get("key") or name)
         if name not in _BUNDLE_READONLY:
             refused.append(name)
             continue
         f = globals().get(name)
         fn = getattr(f, "fn", f)
         if not callable(fn):
-            errors[name] = "unknown tool"
+            errors[_k] = "unknown tool"
             continue
         try:
-            out[name] = fn(headers=headers, **(args if isinstance(args, dict) else {}))
+            out[_k] = fn(headers=headers, **(args if isinstance(args, dict) else {}))
         except Exception as e:  # noqa: BLE001
-            errors[name] = str(e)[:120]
+            errors[_k] = str(e)[:120]
     res = {"ok": True, "data": out, "n": len(out), "slim": True,
            "bundle_note": "只读白名单批量读 (一次往返)"}
     if errors:

@@ -2008,6 +2008,8 @@ def t_bundle():
        "1bk.b **只读白名单**: 领取/计费/写库类 (vibe_leads / vibe_submit_score / vibe_warmup_log) 不在其中")
     ck("refused.append(name)" in mcp and "refused_note" in mcp,
        "1bk.c 非白名单调用被**拒绝并如实回传** (不静默忽略)")
+    ck('_k = str(c.get("key") or name)' in mcp and "out[_k] = fn(" in mcp,
+       "1bk.e 同名工具可批量 (调用方给 key 归位) —— relevant tab 一次拿 6 条 advice 靠它")
     ck("fn(headers=headers, **" in mcp and "partial_errors" in mcp,
        "1bk.d 子调用走原函数 (各自的鉴权/限流不绕过) + 单个失败如实回传")
 
