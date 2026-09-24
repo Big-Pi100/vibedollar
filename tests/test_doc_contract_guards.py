@@ -2045,8 +2045,7 @@ def t_delivery():
        '1bm.g draft_updated_at 列 (草稿重写的时间痕迹)')
     ck('fields: str = ""' in mcp and '"fields": "ids"' in mcp and '"ids": _ids' in mcp,
        '1bm.h fields="ids" 廉价删除检测 (差集: 上次有这次没有 = 已移除; owner 批)')
-    ck('"checked_at",
-                    "updated_at"]' in mcp and 'it["sync"]["updated_at"])))' in mcp,
+    ck('"checked_at",' in mcp and '"updated_at"]' in mcp and 'it["sync"]["updated_at"])))' in mcp,
        '1bm.i CSV 加 updated_at 列 (快照也能 diff)')
 
 

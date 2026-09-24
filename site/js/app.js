@@ -19,6 +19,96 @@
   'use strict';
 
   var MCP_ENDPOINT = 'https://mcp.vibedollar.net/mcp';
+  // ── 2026-09-25 (§3.45 owner 定调) 交付表: 渲染 vibe_delivery 的 JSON ──────────────
+  //   JSON 是唯一真源, 这张表与 CSV 都只是它的渲染 (字段名只在服务端定义一次)。
+  //   刷新**纯手动**: 打开面板时拉一次 + [刷新] 按钮; 无定时轮询, 后台标签页不请求。
+  //   增量: 第二次起带 since=<上次 updated_through>, 只回改动过的条目 (按 id 合并, 不整表重画)。
+  var DELIVERY = { items: [], wm: '', at: 0, busy: false, err: '' };
+  function deliveryRowHtml(it) {
+    var j = it.judgement || {}, d = it.draft || {}, m = it.monitor || {}, st = it.status || {};
+    // 空 != 不相关: 没有判定记录显示 "—", 不显示 false (今晚同类教训第三次)
+    var judge = (j.relevant === true) ? T('dl.yes') : (j.relevant === false ? T('dl.no') : '—');
+    var stage = st.stage === 'sent' ? T('dl.sent') : (st.stage === 'declared' ? T('dl.declared')
+      : T('dl.pending'));
+    var eff = m.state ? (m.state + (m.score ? ' +' + m.score : '') + (m.replies_n ? ' ↺' + m.replies_n : '')) : '—';
+    return '<tr>' +
+      '<td>' + esc((it.lead || {}).sub || '') + '</td>' +
+      '<td><a href="' + esc((it.lead || {}).url || '#') + '" target="_blank" rel="noopener">' +
+        esc(String((it.lead || {}).title || '').slice(0, 70)) + '</a></td>' +
+      '<td>' + esc(stage) + '</td><td>' + esc(judge) + '</td>' +
+      '<td class="dl-draft">' + esc(String(d.text || '').slice(0, 90)) + '</td>' +
+      '<td>' + esc(eff) + '</td>' +
+      '<td class="dl-when">' + esc(String((it.sync || {}).updated_at || '').slice(5, 16)) + '</td>' +
+      '</tr>';
+  }
+  function deliveryCardHtml() {
+    if (!DELIVERY.items.length && !DELIVERY.busy && !DELIVERY.err && !DELIVERY.at) return '';
+    var rows = DELIVERY.items.map(deliveryRowHtml).join('');
+    var when = DELIVERY.at ? new Date(DELIVERY.at).toTimeString().slice(0, 5) : '—';
+    return '<div class="acct-card" id="deliveryCard">' +
+      '<div class="acct-head"><span class="acct-title">' + esc(T('dl.title')) + '</span>' +
+      '<span class="acct-sub">' + esc(T('dl.sub')) + '</span></div>' +
+      (DELIVERY.err ? '<div class="acct-hint">' + esc(DELIVERY.err) + '</div>' : '') +
+      (rows ? '<table class="dl-table"><thead><tr>' +
+        '<th>' + esc(T('dl.cSub')) + '</th><th>' + esc(T('dl.cPost')) + '</th>' +
+        '<th>' + esc(T('dl.cStage')) + '</th><th>' + esc(T('dl.cJudge')) + '</th>' +
+        '<th>' + esc(T('dl.cDraft')) + '</th><th>' + esc(T('dl.cEffect')) + '</th>' +
+        '<th>' + esc(T('dl.cWhen')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>'
+        : '<div class="acct-hint">' + esc(DELIVERY.busy ? T('dl.loading') : T('dl.empty')) + '</div>') +
+      '<div class="acct-hint">' + esc(T('dl.meta', { n: DELIVERY.items.length, at: when })) + '</div>' +
+      '<div class="acct-acts">' +
+      '<button class="btn" id="dlRefresh">' + esc(T('dl.refresh')) + '</button>' +
+      '<button class="btn ghost" id="dlJson">' + esc(T('dl.json')) + '</button>' +
+      '<button class="btn ghost" id="dlCsv">' + esc(T('dl.csv')) + '</button>' +
+      '</div></div>';
+  }
+  function loadDelivery(incremental) {
+    if (DELIVERY.busy || !state.apiKey) return;
+    DELIVERY.busy = true;
+    renderAccountPane();
+    var args = { limit: 200, include_body: false };
+    if (incremental && DELIVERY.wm) args.since = DELIVERY.wm;
+    call('vibe_delivery', args).then(function (r) {
+      DELIVERY.busy = false;
+      if (!r || !r.ok) { DELIVERY.err = T('dl.fail'); renderAccountPane(); return; }
+      DELIVERY.err = '';
+      var inc = r.items || [];
+      if (incremental && DELIVERY.wm) {
+        var by = {};
+        DELIVERY.items.forEach(function (x) { by[x.delivered_id] = x; });
+        inc.forEach(function (x) { by[x.delivered_id] = x; });
+        DELIVERY.items = Object.keys(by).map(function (k) { return by[k]; })
+          .sort(function (a, b) { return b.delivered_id - a.delivered_id; });
+      } else {
+        DELIVERY.items = inc;
+      }
+      DELIVERY.wm = r.updated_through || DELIVERY.wm;
+      DELIVERY.at = Date.now();
+      renderAccountPane();
+    }).catch(function () {
+      DELIVERY.busy = false; DELIVERY.err = T('dl.fail'); renderAccountPane();
+    });
+  }
+  function deliveryDownload(fmt) {
+    call('vibe_delivery', { limit: 500, include_body: true, format: fmt }).then(function (r) {
+      if (!r || !r.ok) { notify(T('dl.fail'), 'err'); return; }
+      var text = (fmt === 'csv') ? (r.csv || '') : JSON.stringify(r, null, 2);
+      var type = (fmt === 'csv') ? 'text/csv' : 'application/json';
+      var name = 'vibedollar-delivery.' + (fmt === 'csv' ? 'csv' : 'json');
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: type }));
+      a.download = name;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    }).catch(function () { notify(T('dl.fail'), 'err'); });
+  }
+  // 事件代理 (CSP 禁内联事件): 卡片每次重画都不影响这几个按钮
+  document.addEventListener('click', function (e) {
+    var id = e.target && e.target.id;
+    if (id === 'dlRefresh') { loadDelivery(!!DELIVERY.wm); }
+    else if (id === 'dlJson') { deliveryDownload('json'); }
+    else if (id === 'dlCsv') { deliveryDownload('csv'); }
+  });
+
   var KEY_STORAGE = 'vibedollar_api_key';
   var POLL_SUBS_MS = 30000;       // 订阅列表轮询
   var POLL_ANALYZE_MS = 60000;    // 新订阅分析中轮询(慢)
@@ -244,6 +334,7 @@
   //   侧栏点条目 → 主区画内容, 打开订阅时再切回 tab 视图。数据仍是一次性全局配置
   //   (vibe_outreach_profile), 侧栏行继续显示 "@user · karma N" 摘要。
   function openAccountView() {
+    if (!DELIVERY.items.length && !DELIVERY.busy) loadDelivery(false);
     state.curSub = null;                       // 账号视图不属于任何订阅
     var items = document.querySelectorAll('.subnav-item');
     for (var i = 0; i < items.length; i++) items[i].classList.remove('on');
@@ -285,6 +376,7 @@
       '<div class="acct-acts"><button class="btn" id="acctSave">' + esc(T('prof.save')) +
       '</button></div></div>' +
       karmaCardHtml() +
+      deliveryCardHtml() +
       '<div class="acct-card">' +
       '<div class="acct-head"><span class="acct-title">' + esc(T('prof.warmupTitle')) + '</span></div>' +
       '<div class="acct-hint">' + esc(T('prof.warmupHint')) + '</div></div>';

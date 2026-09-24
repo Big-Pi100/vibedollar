@@ -240,7 +240,15 @@
     line-height:var(--leading-body); }
   /* Karma 趋势卡 (2026-09-24): 只读键值块 —— 标签 / 值 / 时间三行, 与 .acct-grid 同列宽,
      这样「账号资料」和「Karma 趋势」两张卡的字段是齐的 (同一套网格语汇)。 */
-  .acct-kv-lbl { font-size:var(--fs-12); color:var(--c-muted); }
+  /* 交付表 (§3.45): JSON 唯一真源的一张渲染 —— 只在账号面板里, 与 acct 卡片同一套语汇 */
+  .dl-table { width:100%; border-collapse:collapse; font-size:var(--fs-12); margin-top:var(--space-8); }
+  .dl-table th { text-align:left; color:var(--c-muted); font-weight:500; padding:var(--space-6) var(--space-8);
+    border-bottom:var(--line) solid var(--c-border); white-space:nowrap; }
+  .dl-table td { padding:var(--space-6) var(--space-8); border-bottom:var(--line) solid var(--c-border);
+    vertical-align:top; }
+  .dl-table .dl-draft { max-width:280px; color:var(--c-muted); }
+  .dl-table .dl-when { white-space:nowrap; color:var(--c-dim); }
+    .acct-kv-lbl { font-size:var(--fs-12); color:var(--c-muted); }
   .acct-kv { margin-top:var(--space-6); font-size:var(--fs-18); font-weight:600;
     color:var(--c-text); font-variant-numeric:tabular-nums; }
   .acct-kv-when { margin-top:var(--space-4); font-size:var(--fs-11); color:var(--c-dim); }
