@@ -71,7 +71,8 @@ COLS = ("rowid INTEGER PRIMARY KEY, id INTEGER, sub_id INTEGER, api_key TEXT, "
         "subreddit TEXT, score INTEGER, status TEXT, claimed_by TEXT, sent_at TEXT, "
         "first_claimed_at TEXT, kw_type TEXT, nondeliverable_reason TEXT, url TEXT, "
         "title TEXT, body TEXT, reason TEXT, intent TEXT, created_at TEXT, kw TEXT, "
-        "comment_id TEXT, post_utc INTEGER DEFAULT 0")
+        "comment_id TEXT, post_utc INTEGER DEFAULT 0, "
+        "track_type TEXT DEFAULT 'outreach'")
 INS = ("INSERT INTO lead_pool (rowid,id,sub_id,api_key,subreddit,score,status,"
        "claimed_by,sent_at,first_claimed_at,kw_type,nondeliverable_reason,url,title,"
        "body,reason,intent,created_at,kw,comment_id) "
@@ -312,9 +313,25 @@ def t_fresh_layer():
 #   线索约 1 小时才被发现 (同期"最后一条 leads 记账"停在事故前)。
 # 教训: 这两处是一个**跨文件契约**, 只改一边必炸, 而原有的守卫只检查了"源串里有 post_utc"
 #   (那正是我写错的那版) —— 所以补一条静态比对元数的守卫。
+def _count_cols(sql: str) -> int:
+    """数顶层逗号 + 1 —— **括号内的逗号不算** (COALESCE(a, b) 是一个表达式, 不是两列)。
+
+    2026-09-24 踩过: 用朴素的 split(",") 数, 一旦表达式里有函数参数逗号就多数一列, 守卫自己误报。
+    """
+    depth, n = 0, 1
+    for ch in sql:
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            n += 1
+    return n
+
+
 def t_returning_contract():
     print("== RETURNING 列数 == vibe_leads 解包元数 ==")
-    n_cols = len(lo.RETURNING_COLUMNS.split(","))
+    n_cols = _count_cols(lo.RETURNING_COLUMNS)
     mcp = src(MCP)
     import re as _re
     # 解包形如: for (lid, url, title, body, subreddit, score, reason, intent, created,\n
@@ -325,8 +342,10 @@ def t_returning_contract():
     ck(n_cols == n_unpack,
        "R2 RETURNING 列数 (%d) == vibe_leads 解包元数 (%d) —— 改一边必须同时改另一边"
        % (n_cols, n_unpack))
-    ck(n_cols == lo.RANK_IDX + 1,
-       "R3 rr 是最后一列 (RANK_IDX=%d) —— 追加列会立刻破坏消费方" % lo.RANK_IDX)
+    ck(n_cols == lo.RANK_IDX + 2 and lo.TRACK_IDX == lo.RANK_IDX + 1
+       and "track_type" in lo.RETURNING_COLUMNS,
+       "R3 rr 在第 %d 位, track_type 紧随其后 (第 %d 位) —— 追加列必须同步改解包 (R2 拦)"
+       % (lo.RANK_IDX, lo.TRACK_IDX))
 
 
 def main():

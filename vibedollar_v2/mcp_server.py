@@ -861,6 +861,8 @@ def _init_db():
         url_hash TEXT DEFAULT '',
         -- 2026-09-24 (新鲜层): 帖子 created_utc —— 交付排序的"新鲜优先"依据 (0=未知/老行)
         post_utc BIGINT DEFAULT 0,
+        -- 2026-09-24 (养号归一化深度 2): 该候选属于哪条腿 —— 'outreach'(需求线索) / 'warmup'(养号帖)
+        track_type TEXT DEFAULT 'outreach',
         UNIQUE(sub_id, url_hash))""")
     # v3.1 P0 (2026-08-20): sent 状态 + sent_at (批次闸门); kw 列迁移 (老库补)
     # 2026-08-21 评论级线索: comment_id 列 (定位字段, 不参与查重 — url 唯一已覆盖)
@@ -874,6 +876,8 @@ def _init_db():
             conn.execute("ALTER TABLE lead_pool ADD COLUMN comment_id TEXT DEFAULT ''")
         if "post_utc" not in cols:
             conn.execute("ALTER TABLE lead_pool ADD COLUMN post_utc BIGINT DEFAULT 0")
+        if "track_type" not in cols:
+            conn.execute("ALTER TABLE lead_pool ADD COLUMN track_type TEXT DEFAULT 'outreach'")
     except Exception:  # 2026-08-25: PG 抛 psycopg2 异常非 sqlite3 — 宽捕获防 aborted 逃逸
         pass
     # 2026-09-09 (f34470b 同款引号污染修复): 生产 lead_pool.comment_id 列默认
@@ -2023,8 +2027,11 @@ def pending_counts(conn, sub_id: int, key: str) -> dict:
     """
     try:
         rows = conn.execute(
+            # 2026-09-24 (养号归一化深度 2): 养号帖**不进**"已领取未判定"闸门 —— 它没有判定这回事
+            #   (没有 verdict/评分), 计进闸门只会把养号领取自己卡死。
             "SELECT COALESCE(claimed_by,'agent'), COUNT(*) FROM lead_pool "
             "WHERE sub_id=? AND api_key=? AND status='sent' "
+            "AND COALESCE(track_type,'outreach') <> 'warmup' "
             "AND " + NONDELIVERABLE_FILTER + " GROUP BY 1",
             (sub_id, key)).fetchall()
     except Exception:  # noqa: BLE001 — 计数失败降级为 0, 不阻塞领取
@@ -3163,9 +3170,11 @@ def vibe_leads(
 
         # 候选返回 (v3.1): 免费 — 原子 UPDATE 已标记 sent (闸门锁定依据)
         posts_out = []
-        # 缺口#1: 第 14 列 = rr (轮转号, 只给响应复排用, 此处不消费)
+        # 缺口#1: 第 14 列 = rr (轮转号, 只给响应复排用, 此处不消费); 第 15 列 = track_type
+        #   ⚠️ 元数必须与 lead_order.RETURNING_COLUMNS 一致 (2026-09-24 曾因多一列导致领取全失败;
+        #   守卫 tests/test_lead_order_fairness.py::t_returning_contract 会静态比对)。
         for (lid, url, title, body, subreddit, score, reason, intent, created,
-             kw, comment_id, kw_type, _fca0, _rr) in leads:
+             kw, comment_id, kw_type, _fca0, _rr, _track) in leads:
             if lid in _skip_ids:
                 continue  # C5: 池里取不到正文 → 不交付 (已 closed)
             # 2026-08-21: 加 post_id — 下游 MCP/API 免解析 URL 直接定位回帖
@@ -3200,13 +3209,20 @@ def vibe_leads(
                 # 评论候选无帖默认 0)
                 "heat_score": _heat.get(post_id, (0, 0))[0],
                 "heat_comments": _heat.get(post_id, (0, 0))[1],
+                # 2026-09-24 (养号归一化深度 2): 这条候选属于哪条腿 —— 养号帖**不参与评分/判定**,
+                #   也没有 verdict/draft_prompt; 下一步是 vibe_warmup_prompt (写一句像普通用户的话)。
+                "track_type": str(_track or "outreach"),
+                "warmup": (str(_track or "") == "warmup"),
             })
         # 记账 (2026-09-10 计费定稿; 2026-09-11 §13 首领即计费):
         # 只在 first_claimed_at 为空 (= 本次首领) 时计费; **领回 web 未评条目免费**。
         # n_bill ≤ len(posts_out), 所以不会越过 plan 的额度/钱包上限。
         # C5: 只对**真正交付**的条目计费 (取不到正文被 closed 的不算 — 已撤回首领标记)
         _kept = [_r for _r in leads if _r[0] not in _skip_ids]
-        n_bill = sum(1 for _r in _kept if not _r[12])
+        # 2026-09-24 (owner: 养号"占用 leads 配额"): 但**单位是"发出的养号评论"**(见
+        #   pipeline/warmup_sub.py) —— 领取养号帖本身**不计费**, 免得和 vibe_warmup_log 双重计费。
+        n_bill = sum(1 for _r in _kept
+                     if not _r[12] and str(_r[14] if len(_r) > 14 else "") != "warmup")
         n_takeover = len(posts_out) - n_bill
         n_skip_nobody = len(_skip_nobody)
         # 缺口 (2026-09-19 §b2): 本批领取**之后**的未判定计数 —— 原响应用的是

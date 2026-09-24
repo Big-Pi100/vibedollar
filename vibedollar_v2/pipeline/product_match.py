@@ -624,6 +624,16 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     if not info or info["status"] != "active":
         return {"ok": False, "err": "sub not found/inactive", "sub_id": sub_id}
 
+    # 2026-09-24 (养号归一化深度 2): 养号订阅**走养号帖匹配** —— 它没有词表, 也不需要 product_id;
+    #   但产出同样进 lead_pool(track_type='warmup')、同样由 vibe_leads 领取 (共用轮转与新鲜层)。
+    try:
+        from vibedollar_v2.pipeline import warmup_sub as _ws
+        if _ws.is_warmup_sub_id(sub_id):
+            from vibedollar_v2.pipeline import warmup_match as _wm
+            return _wm.run(sub_id, t0=t0)
+    except Exception as e:  # noqa: BLE001 — 分流失败不该把整轮管线打挂
+        return {"ok": False, "err": "warmup route failed: %s" % str(e)[:120], "sub_id": sub_id}
+
     pid = _product_id(sub_id)
     if pid is None:
         return {"ok": False, "err": "no product_id (M7 前需先建 products)", "sub_id": sub_id}

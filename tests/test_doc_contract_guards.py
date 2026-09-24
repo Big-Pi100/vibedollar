@@ -1533,6 +1533,38 @@ def t_warmup_as_subscription():
        "1ax.g 侧栏显示「今日 x/5」+ 界面写清配额口径 (zh/en 两份都齐)")
 
 
+def t_warmup_in_pool():
+    """1ay. 养号归一化**深度 2**: 养号帖进 lead_pool, 与需求共用领取/轮转/新鲜层 (2026-09-24 owner 批)。
+
+    设计: 养号**不看关键词** —— 社区清单 (product_sub_list) → 有流量的新帖 → lead_pool(track_type='warmup');
+    领取仍走 vibe_leads(subscription_id=<养号订阅>), 但回执分流 (不带 verdict/评分, 指到 vibe_warmup_prompt);
+    **领取不计费** (计费留在 vibe_warmup_log: 1 条发出的评论 = 1 leads_used, 见 §3.35)。
+    """
+    print("== 1ay. 养号帖进池 (深度 2) ==")
+    wm = src("vibedollar_v2/pipeline/warmup_match.py")
+    ck("WARMUP_MATCH_DAYS" in wm and "WARMUP_MATCH_MAX" in wm and "def run(" in wm
+       and "track_type" in wm and "'warmup'" in wm,
+       "1ay.a 养号帖匹配: 社区清单 + 最近 N 天 + 有流量 + 上限, 入池带 track_type='warmup'")
+    ck("warmup_draft" in wm and "warmup_log" in wm and "INSERT OR IGNORE INTO lead_pool" in wm,
+       "1ay.b 已存草稿/已记账的帖不再入池 + 唯一键去重 (不会反复灌)")
+    pm = src("vibedollar_v2/pipeline/product_match.py")
+    ck("_ws.is_warmup_sub_id(sub_id)" in pm and "warmup_match as _wm" in pm,
+       "1ay.c 管线按 track_type 分流: 养号订阅走养号匹配 (不需要词表/product_id)")
+    mcp = src("vibedollar_v2/mcp_server.py")
+    ck('"track_type": str(_track or "outreach")' in mcp and '"warmup": (str(_track or "") == "warmup")' in mcp,
+       "1ay.d 领取回执分流: 每条候选带 track_type/warmup 标记 (养号没有 verdict/评分)")
+    ck('str(_r[14] if len(_r) > 14 else "") != "warmup"' in mcp,
+       "1ay.e **领取不计费** (养号配额在发出评论时记, 避免双重计费)")
+    ck("COALESCE(track_type,'outreach') <> 'warmup'" in mcp,
+       "1ay.f 养号帖不进「已领取未判定」闸门 (它没有判定这回事, 否则会把自己卡死)")
+    sc = src("vibedollar_v2/v3_scheduler.py")
+    ck("OR ps.track_type='warmup'" in sc,
+       "1ay.g 新帖即时匹配腿也覆盖养号订阅 (刚发的帖最容易拿赞)")
+    lo = src("vibedollar_v2/pipeline/lead_order.py")
+    ck("TRACK_IDX = 14" in lo and "COALESCE(track_type, 'outreach')" in lo,
+       "1ay.h RETURNING 带 track_type (第 15 列), 与解包元数一致 (t_returning_contract 守着)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1586,6 +1618,7 @@ def main():
     t_l3_calibration()
     t_fresh_layer()
     t_warmup_as_subscription()
+    t_warmup_in_pool()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

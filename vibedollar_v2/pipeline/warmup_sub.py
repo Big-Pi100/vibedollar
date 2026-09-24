@@ -83,6 +83,28 @@ def get(api_key: str, conn=None) -> dict:
                 pass
 
 
+def is_warmup_sub_id(sub_id: int, conn=None) -> bool:
+    """该订阅 id 是不是养号订阅 (run_product_pipeline 分流用 —— 不建行)。"""
+    if not sub_id:
+        return False
+    own = conn is None
+    try:
+        c = conn or _conn()
+    except Exception:  # noqa: BLE001
+        return False
+    try:
+        r = c.execute("SELECT track_type FROM product_subs WHERE id=?", (int(sub_id),)).fetchone()
+        return bool(r) and str(dict(r).get("track_type") or "") == TRACK_TYPE
+    except Exception:  # noqa: BLE001
+        return False
+    finally:
+        if own:
+            try:
+                c.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+
 def status_of(api_key: str, conn=None) -> str:
     """'active' / 'paused' / 'cancelled' / '' (没有行 = **默认开**, 由 active() 判为开)。"""
     return str((get(api_key, conn) or {}).get("status") or "")

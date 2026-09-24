@@ -296,7 +296,9 @@ def run_fresh_post_subs(cfg) -> dict:
             "SELECT DISTINCT ps.id, ps.product_id FROM product_subs ps "
             "JOIN product_sub_list psl ON psl.sub_id = ps.id "
             "JOIN post_store p ON lower(p.sub) = lower(psl.sub) "
-            "WHERE ps.status='active' AND ps.product_id > 0 "
+            # 2026-09-24 (养号归一化深度 2): 养号订阅也要吃这条腿 —— 它 product_id=0, 靠
+            #   track_type 识别; 养号帖同样"越新越值钱"(刚发的帖最容易拿到赞)。
+            "WHERE ps.status='active' AND (ps.product_id > 0 OR ps.track_type='warmup') "
             "  AND COALESCE(p.created_utc, 0) >= ? "
             "  AND (COALESCE(ps.last_run_at, '') = '' OR ps.last_run_at <= ?) "
             "LIMIT ?",

@@ -110,14 +110,20 @@ def fresh_cutoff(now=None, window: int = FRESH_WINDOW_SEC) -> int:
 LEAD_ORDER_SQL = "rr ASC, score DESC, " + SUB_KEY_SQL + " ASC, id ASC"
 
 # RETURNING 列序契约: 第 0–12 列 = 既有调用方 (posts_out / _kept / n_bill) 认的
-# 顺序, **不可改**; 第 13 列 = rr (轮转号, 仅响应复排用)。
+# 顺序, **不可改**; 第 13 列 = rr (轮转号, 仅响应复排用); 第 14 列 = track_type。
 RANK_IDX = 13
+TRACK_IDX = 14      # COALESCE(track_type,'outreach') —— 领取端分流计费/回执用
 RETURNING_COLUMNS = (
     "lead_pool.id, lead_pool.url, lead_pool.title, lead_pool.body,"
     " lead_pool.subreddit, lead_pool.score, lead_pool.reason, lead_pool.intent,"
     " lead_pool.created_at, lead_pool.kw, lead_pool.comment_id, lead_pool.kw_type,"
     " (SELECT fca0 FROM cand c WHERE c.id=lead_pool.id),"
-    " (SELECT c.rr FROM cand c WHERE c.id=lead_pool.id)"
+    " (SELECT c.rr FROM cand c WHERE c.id=lead_pool.id),"
+    # 2026-09-24 (归一化深度 2): 第 15 列 = track_type ('outreach' / 'warmup') —— 领取端据此
+    #   分流回执与**计费口径** (养号按"发出的评论"计, 见 pipeline/warmup_sub.py)。
+    #   ⚠️ 加列必须同时改 mcp_server.vibe_leads 的解包 (见本文件 RETURNING 末尾的事故注释);
+    #   t_returning_contract 守卫会静态比对列数与解包元数。
+    " COALESCE(track_type, 'outreach')"
 )
 # ⚠️ 2026-09-24 事故 (自伤, 已修): 这行曾在末尾追加 ", post_utc" (当时想顺手把发帖时间回传调试),
 #   而 vibe_leads 的解包元数是**写死的 14** → 线上每次领取都 ValueError (too many values to unpack),
