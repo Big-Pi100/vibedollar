@@ -7381,7 +7381,13 @@ _BUNDLE_READONLY = frozenset((
     "vibe_sub_search", "vibe_account_ramp", "vibe_outreach_profile", "vibe_warmup_threads",
     "vibe_warmup_subs", "vibe_warmup_status", "vibe_pending_counts", "vibe_perf",
     "vibe_top_commenters", "vibe_commenter_profile", "vibe_outreach_sent",
+    # advice 也放进来 (relevant tab 一次拿 6 条建议) —— 但它**能写** (传 draft = 存稿),
+    #   所以配一条 deny-arg 规则: 在 bundle 里**丢掉 draft 参数** (只允许读用法)。
+    "vibe_outreach_advice",
 ))
+# 白名单里"能写但要按只读用"的工具: bundle 里必须丢掉的参数 (丢了会如实回在 stripped 里)
+_BUNDLE_DENY_ARGS = {"vibe_outreach_advice": ("draft",)}
+_BUNDLE_STRIP = {}   # 本次 bundle 实际丢掉了什么 (回执照实说)
 
 
 @mcp.tool()
@@ -7407,6 +7413,14 @@ def vibe_bundle(calls: list, headers: Mapping[str, str] = CurrentHeaders()) -> d
             continue
         name = str(c.get("name") or "")
         args = c.get("args") or {}
+        _deny = _BUNDLE_DENY_ARGS.get(name) or ()
+        if _deny and isinstance(args, dict):
+            _dropped = [k for k in args if k in _deny]
+            if _dropped:
+                args = {k: v for k, v in args.items() if k not in _deny}
+                _BUNDLE_STRIP[name] = _dropped
+        else:
+            _BUNDLE_STRIP.pop(name, None)
         # 同一个工具可能要批量调多次 (例: relevant tab 一次拿 6 条 advice) —— 允许调用方给 key,
         #   结果按 key 归位 (不给就按工具名, 保持旧行为)。
         _k = str(c.get("key") or name)
@@ -7426,6 +7440,9 @@ def vibe_bundle(calls: list, headers: Mapping[str, str] = CurrentHeaders()) -> d
            "bundle_note": "只读白名单批量读 (一次往返)"}
     if errors:
         res["partial_errors"] = errors
+    if _BUNDLE_STRIP:
+        res["stripped"] = _BUNDLE_STRIP
+        res["stripped_note"] = "bundle 只允许只读用法: 这些写参数被丢掉 (draft 等)"
     if refused:
         res["ok"] = False if not out else True
         res["refused"] = refused
