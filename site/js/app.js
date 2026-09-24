@@ -801,6 +801,7 @@
     var _ap = $('account-pane');
     if (_ap && _ap.classList.contains('on')) renderAccountPane();
     if (state.subs && state.subs.length) renderSubs();
+    renderOnboard();   // 侧栏「接入引导」也是 T() 画的, 同样会停在旧语言 (同一类漏挂)
   }
 
   window.onVibeLang = function () {

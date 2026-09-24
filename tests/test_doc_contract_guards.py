@@ -2079,6 +2079,8 @@ def t_app_delivery_only():
        and "if (state.subs && state.subs.length) renderSubs();" in js,
        "1bo.g 语言切换重画**交付表与侧栏清单** —— onVibeLang 原来只重画工作台/健康页, "
        "交付表停在首绘语言 (owner: 英文页面里交付表还是中文 = 中英混杂又来了)")
+    ck(js.count("renderOnboard();") >= 2,
+       "1bo.h 侧栏「接入引导」也在语言切换时重画 (它同样是 T() 画的, 属于同一类漏挂)")
     ck('class="card u-display-none" id="subNewCard"' in html
        and 'side-healthbtn u-display-none" id="sideHealth"' in html
        and 'side-switchrow u-display-none"' in html
