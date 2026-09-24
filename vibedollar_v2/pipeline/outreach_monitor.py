@@ -36,6 +36,7 @@ RECHECK_MAX_PER_RUN = 500
 # 由来: 新号 + 在"评论移除率 44%"的版块回推广向评论 → 评论被删 → 反复被删 + 零正常
 #   历史 = 垃圾账号指纹 → 账号级封禁。**反复被删是封号的前兆, 必须在第 2 条就停下来。**
 PAUSE_REMOVED_N = 2        # 同一 Reddit 账号 7 天内被移除 ≥2 条触达
+PAUSE_WINDOW_DAYS = 7      # 熔断统计窗口 (与 pause_state/文档口径一致, 窗口在 Python 里算)
 PAUSE_HOURS = 48           # → 暂停该账号的触达建议 48 小时 (自最近一条被移除起算)
 
 # ── 触达节流 (2026-09-23, 第 3 条): 冷号一天只能发这么点 ────────────────────
@@ -51,6 +52,31 @@ S_ALIVE = "alive"
 S_REMOVED = "removed"             # 被 mod/AutoMod 移除
 S_SELF = "self_deleted"           # 作者自己删
 S_UNKNOWN = "unknown"
+
+# ── 作者归属 (2026-09-24 §3.39 owner: "这个号没被禁吧" → 修熔断漏判) ──────────────
+# 站方移除评论后，档案里 `author` 会变成 `[deleted]`（实测: 该账号 2 条触达就是
+# body=[removed] + author=[deleted]）。而熔断/节流都按 `outreach_author` 计数 ——
+# 于是**最该拦的场景**（站方动手）永远数不到: 实测 7 天内 2 条被移除，`removed_7d` 还是 0。
+# 口径: 发现路径本来就只按**当前用户名**搜（`fetch_author_comments(username)`），
+#   所以作者被抹掉时，归属仍然是确定的 —— 存**我们查询的那个用户名**，而不是 `[deleted]`。
+#   `outreach_author_src` 如实记下这个事实（'query' = 站方把作者抹了），报告与后续统计都用得到。
+UNKNOWN_AUTHORS = ("", "[deleted]", "[removed]", "deleted", "removed")
+SRC_AUTHOR = "author"          # Reddit 如实返回的作者
+SRC_QUERY = "query"            # 作者被站方抹掉 → 用我们查询的用户名归属
+
+
+def author_for_store(queried: str, returned: str) -> tuple:
+    """决定写进 outreach_author 的值与来源标记 → `(author, src)`。
+
+    为什么不能原样存 `[deleted]`: 熔断（7 天 ≥2 条被移除 → 停 48h）与冷号节流都按
+    `outreach_author` 计数，存 `[deleted]` 等于把**站方移除**这一类彻底漏掉（实测漏判 2/2）。
+    反过来也不能一律存查询名: 只有当 Reddit **没给出可用作者**时才回填，
+    真作者可用时如实保留（否则"作者是不是被抹了"这个信号就丢了）。
+    """
+    r = str(returned or "").strip()
+    if r.lower() in UNKNOWN_AUTHORS:
+        return str(queried or "").strip(), SRC_QUERY
+    return r, SRC_AUTHOR
 
 
 def _conn():
@@ -130,7 +156,9 @@ def match_comments(comments: list[dict], leads: list[dict]) -> list[dict]:
             continue
         out.append({"lead_id": lead.get("id"), "comment_id": cid, "form": form,
                     "posted_at": int(c.get("created_utc") or 0),
-                    "state": classify_state(c), "score": int(c.get("score") or 0)})
+                    "state": classify_state(c), "score": int(c.get("score") or 0),
+                    # 原始 author 一路带到写库，才能区分"作者被站方抹了"与"作者就是他" (§3.39)
+                    "raw_author": str(c.get("author") or "")})
     return out
 
 
@@ -236,8 +264,13 @@ def count_replies(post_id: str, our_comment_id: str, limit: int = 100) -> int | 
 # ── 写库 ──────────────────────────────────────────────────────────────────
 
 def _write_match(lead_id: int, cid: str, username: str, posted_at: int,
-                 state: str, score: int, replies_n=None) -> None:
+                 state: str, score: int, replies_n=None,
+                 author_src: str = SRC_AUTHOR) -> None:
     """登记一次触达: 只写 `outreach_*` 这些**事实**列。
+
+    `username` 是**写进 `outreach_author` 的归属**: 正常是 Reddit 返回的作者, 作者被站方
+    抹掉时由 `author_for_store()` 回填成我们查询的用户名 (`author_src='query'`) ——
+    熔断/节流都按它计数, 存 `[deleted]` 会让「7 天 ≥2 条被移除 → 停 48h」漏判 (§3.39)。
 
     2026-09-23 (§3.18, owner 实测「刚确认的出现在已结束里」): **不再自动写 outcome**。
     原来"找到评论 → 自动标 contacted"，在现在的阶段模型下等于"一确认就进已结束"，
@@ -248,13 +281,14 @@ def _write_match(lead_id: int, cid: str, username: str, posted_at: int,
     try:
         c.execute(
             "UPDATE delivered_log SET outreach_comment_id=?, outreach_author=?, "
+            "outreach_author_src=?, "
             "outreach_state=?, outreach_posted_at=?, outreach_checked_at=now(), "
             "outreach_declared_at=COALESCE(outreach_declared_at, now()), "
             "outreach_score=?, outreach_replies_n=COALESCE(?, outreach_replies_n) "
             # 2026-09-23 (owner A 口径): 守卫与发现查询**对称** —— 声明路径写的是 NULL,
             #   旧数据里可能是空串; 用 COALESCE 才不会被那条''的行锁死 (§3.14)。
             "WHERE id=? AND COALESCE(outreach_comment_id,'')=''",
-            (cid, username, state,
+            (cid, username, str(author_src or SRC_AUTHOR), state,
              time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(posted_at or time.time())),
              score, replies_n, lead_id))
         # 2026-09-23 (§3.18): 这里**故意**不写 outcome —— 见 docstring。
@@ -456,8 +490,9 @@ def discover_user(api_key: str, username: str | None = None,
         lead = next((l for l in leads if str(l["id"]) == str(h["lead_id"])), None)
         if lead and lead.get("post_id"):
             rep = count_replies(lead["post_id"], h["comment_id"])   # 互动 (1 请求/新命中)
-        _write_match(int(h["lead_id"]), h["comment_id"], username, h["posted_at"],
-                     h["state"], h.get("score") or 0, rep)
+        _a, _src = author_for_store(username, h.get("raw_author"))
+        _write_match(int(h["lead_id"]), h["comment_id"], _a, h["posted_at"],
+                     h["state"], h.get("score") or 0, rep, author_src=_src)
         wrote += 1
     return {"api_key_tail": api_key[-6:], "username": username, "fetched": len(comments),
             "leads_unregistered": len(leads), "matched": len(hits), "wrote": wrote,
@@ -571,6 +606,15 @@ def outreach_pause(api_key: str) -> dict:
     ≥`PAUSE_REMOVED_N` → 暂停 `PAUSE_HOURS` 小时 (自最近一条被移除起算)。
     只认**当前用户名**: 换号后旧号的移除不牵连新号 (新号是新的指纹; 但换号本身就说明
     上一个号出过事 —— 仍建议先养号)。
+
+    2026-09-24 (§3.39) **修漏判**: 原来站方移除的评论数不到 —— 那类评论档案里 `author` 会变成
+    `[deleted]`, 而归属列存的就是它 → `removed_7d` 恒为 0（实测: 7 天内 2 条被移除, 仍是 0）。
+    现在归属列由 `author_for_store()` 写入**我们查询的用户名**（`outreach_author_src='query'`）,
+    所以这条 SQL 不用改就数得到了; 顺带把 `removed_scrubbed` (其中作者被站方抹掉的条数) 报出来
+    —— 那是**最强**的封禁/垃圾判定信号, 界面与巡检都该看得见。
+
+    窗口在 Python 里算 (`outreach_checked_at` 与 now 比) 而不是用 PG `interval`: 这样 sqlite
+    夹具能跑**真逻辑**（§3.38 的教训: 只有真跑一遍才靠得住）。
     """
     c = _conn()
     try:
@@ -580,11 +624,15 @@ def outreach_pause(api_key: str) -> dict:
         if not uname:
             return {"paused": False, "removed_7d": 0, "until": None, "hours_left": 0,
                     "reason": "no_username"}
+        cut = time.strftime("%Y-%m-%d %H:%M:%S",
+                            time.localtime(time.time() - PAUSE_WINDOW_DAYS * 86400))
         row = c.execute(
-            "SELECT COUNT(1) AS n, MAX(outreach_checked_at) AS last FROM delivered_log "
+            "SELECT COUNT(1) AS n, MAX(outreach_checked_at) AS last, "
+            "  SUM(CASE WHEN outreach_author_src=? THEN 1 ELSE 0 END) AS scrubbed "
+            "FROM delivered_log "
             "WHERE api_key=? AND outreach_state=? AND outreach_author=? "
-            "  AND outreach_checked_at > now() - interval '7 days'",
-            (api_key, S_REMOVED, uname)).fetchone()
+            "  AND outreach_checked_at > ?",
+            (SRC_QUERY, api_key, S_REMOVED, uname, cut)).fetchone()
     except Exception as e:  # noqa: BLE001
         print(f"[monitor] 熔断查询失败: {e!r}", flush=True)
         return {"paused": False, "removed_7d": 0, "until": None, "hours_left": 0}
@@ -596,6 +644,8 @@ def outreach_pause(api_key: str) -> dict:
     d = dict(row) if row else {}
     out = pause_state(d.get("n"), d.get("last"))
     out["username"] = uname
+    # 其中"作者被站方抹掉"的条数: 普通版主删帖不会抹作者 —— 这个数 >0 才是站方动的手
+    out["removed_scrubbed"] = int(d.get("scrubbed") or 0)
     try:
         out["last_removed"] = (str(d.get("last"))[:16] if d.get("last") else None)
     except Exception:  # noqa: BLE001
@@ -719,7 +769,10 @@ def retry_claims(limit: int = RECHECK_MAX_PER_RUN, keep_days: int = 7) -> dict:
     try:
         rows = c.execute(
             "SELECT id, COALESCE(outreach_claim_comment_id, '') AS cid, "
-            "  COALESCE(post_id, '') AS pid, COALESCE(url, '') AS url "
+            "  COALESCE(post_id, '') AS pid, COALESCE(url, '') AS url, "
+            # §3.39: 认领是按 id 查回的作者 —— 站方抹掉作者时要有"这是我们哪个号"的兜底
+            "  (SELECT COALESCE(k.reddit_username, '') FROM api_keys k "
+            "     WHERE k.api_key = delivered_log.api_key) AS uname "
             "FROM delivered_log "
             "WHERE COALESCE(outreach_comment_id, '') = '' "
             "  AND COALESCE(outreach_claim_comment_id, '') <> '' "
@@ -747,9 +800,10 @@ def retry_claims(limit: int = RECHECK_MAX_PER_RUN, keep_days: int = 7) -> dict:
         link_pid = _strip_kind((row or {}).get("link_id") or "")
         if row and (not lead_pid or not link_pid or link_pid == lead_pid):
             rep = count_replies(lead_pid or link_pid, cid)
-            _write_match(int(d["id"]), cid, str(row.get("author") or ""),
+            _a, _src = author_for_store(d.get("uname"), row.get("author"))
+            _write_match(int(d["id"]), cid, _a,
                          int(row.get("created_utc") or time.time()), classify_state(row),
-                         int(row.get("score") or 0), rep)
+                         int(row.get("score") or 0), rep, author_src=_src)
             resolved += 1
             continue
         pending += 1
@@ -786,7 +840,9 @@ def confirm_by_link(api_key: str, delivered_id: int, permalink: str) -> dict:
     c = _conn()
     try:
         r = c.execute("SELECT id, COALESCE(post_id, '') AS pid, COALESCE(url, '') AS url, "
-                      "       COALESCE(subreddit, '') AS sub "
+                      "       COALESCE(subreddit, '') AS sub, "
+                      "       (SELECT COALESCE(k.reddit_username, '') FROM api_keys k "
+                      "          WHERE k.api_key = delivered_log.api_key) AS uname "
                       "FROM delivered_log WHERE id=? AND api_key=?",
                       (int(delivered_id or 0), api_key)).fetchone()
     finally:
@@ -821,10 +877,12 @@ def confirm_by_link(api_key: str, delivered_id: int, permalink: str) -> dict:
     from vibedollar_v2.pipeline.metrics import post_id_from_url as _p2  # noqa: F401
     rep = count_replies(lead_pid or link_pid, cid)
     state = classify_state(row)
-    _write_match(int(d["id"]), cid, str(row.get("author") or ""),
+    _a, _src = author_for_store(d.get("uname"), row.get("author"))
+    _write_match(int(d["id"]), cid, _a,
                  int(row.get("created_utc") or time.time()), state,
-                 int(row.get("score") or 0), rep)
+                 int(row.get("score") or 0), rep, author_src=_src)
     return {"ok": True, "confirmed": True, "comment_id": cid, "state": state,
+            "author_stored": _a, "author_src": _src,
             "author_in_index": str(row.get("author") or ""),
             "score": int(row.get("score") or 0), "replies": rep,
             "provenance": "user_link",

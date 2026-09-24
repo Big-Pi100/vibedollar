@@ -620,6 +620,9 @@ def _init_db():
     #   (dl.sub_id=lp.sub_id 关联) 直接 UndefinedColumn 崩。schema 必须可复现:
     #   补上迁移 (幂等; 生产已有该列 → 纯 no-op)。
     _migrate_add_column(conn, "delivered_log", "sub_id", "INTEGER DEFAULT 0")
+    # 2026-09-24 (§3.39, owner: "这个号没被禁吧"): 触达归属来源 —— 站方把作者抹成 [deleted] 时,
+    #   我们存**查询的用户名**并在这里记下 'query'（熔断/节流按 outreach_author 计数, 否则漏判）。
+    _migrate_add_column(conn, "delivered_log", "outreach_author_src", "TEXT")
     # 2026-09-2x (owner: "karma 的提升——也就是养号, 这的确是个问题"): 养号要靠**复测**,
     #   所以每次客户更新 profile 时记一次 karma 快照, 供 vibe_account_ramp 出趋势。
     conn.execute("""CREATE TABLE IF NOT EXISTS account_karma_log (

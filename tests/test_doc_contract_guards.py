@@ -808,6 +808,60 @@ def t_account_safety():
     ck("rel.paused" in js, "1z.k 头部显示熔断横幅")
     tx = src("site/js/app-texts.js")
     ck("'rel.riskHigh'" in tx and "'rel.paused'" in tx, "1z.l 文案已就位")
+    # ── 2026-09-24 (§3.39, owner: "这个号没被禁吧") 熔断**漏判**修复 ──────────────────
+    # 站方移除评论后档案里 author 变成 [deleted], 旧代码原样写进 outreach_author → 熔断按这一列
+    # 计数 → 最该拦的那类(站方动手)永远数不到。实测: 7 天内 2 条被移除, removed_7d 仍是 0。
+    ck("def author_for_store(" in om and "UNKNOWN_AUTHORS" in om and "SRC_QUERY" in om,
+       "1z.m 归属判定是一个纯函数 (作者被抹掉 → 用查询的用户名 + src='query')")
+    ck("outreach_author_src=?" in om and "author_src=_src" in om,
+       "1z.n 写库带上来源 (src='query' 才看得出来'站方抹了作者')")
+    ck("raw_author" in om and "author_for_store(username, h.get(\"raw_author\"))" in om,
+       "1z.o 发现路径把原始 author 一路带到写库 (不能到写库才发现丢了)")
+    ck(om.count("author_for_store(d.get(\"uname\"), row.get(\"author\"))") == 2
+       and om.count("AS uname") == 2,
+       "1z.p 认领重查 / 贴链接核对两条路径都按'查询的用户名'兜底")
+    ck("PAUSE_WINDOW_DAYS" in om and "outreach_checked_at > ?" in om
+       and "interval '7 days'" not in om.split("def outreach_pause")[1][:1500],
+       "1z.q 窗口在 Python 里算 → sqlite 夹具能跑真逻辑 (§3.38 的教训)")
+    ck("removed_scrubbed" in om and "SUM(CASE WHEN outreach_author_src=?" in om,
+       "1z.r 回执报出'其中作者被站方抹掉'的条数 (最强的封禁前兆信号)")
+    ck("outreach_author_src" in ms and "outreach_author_src" in src("vibedollar_v2/pipeline/sub_safety.py"),
+       "1z.s 列进了迁移与 schema 清单 (新库可复现, 老库幂等补列)")
+    _bf = src("scripts/fix_scrubbed_author_attribution.py")
+    ck("--apply" in _bf and "om.outreach_pause(key)" in _bf and "om.SRC_QUERY" in _bf,
+       "1z.t 存量脏行有回填脚本 (默认预演 + 改完打印熔断状态)")
+    # 真逻辑: 夹具里放 2 条'站方抹了作者、我们按查询名归属'的 removed 行 → 必须触发熔断
+    try:
+        import sqlite3 as _sq
+        from vibedollar_v2.pipeline import outreach_monitor as _om
+        c3 = _sq.connect(":memory:")
+        c3.row_factory = _sq.Row
+        c3.executescript(
+            "CREATE TABLE api_keys (api_key TEXT, reddit_username TEXT);"
+            "CREATE TABLE delivered_log (api_key TEXT, outreach_state TEXT, outreach_author TEXT,"
+            "  outreach_author_src TEXT, outreach_checked_at TEXT);"
+            "INSERT INTO api_keys VALUES ('k1','Desperate_Suit_7624');")
+        _cut = _om.time.strftime("%Y-%m-%d %H:%M:%S", _om.time.localtime(_om.time.time() - 3600))
+        for _cid in ("a1", "a2"):
+            c3.execute("INSERT INTO delivered_log VALUES ('k1','removed','Desperate_Suit_7624','query',?)",
+                       (_cut,))
+        c3.commit()
+        _oldc = _om._conn
+        _om._conn = lambda: c3
+        try:
+            _pz = _om.outreach_pause("k1")
+        finally:
+            _om._conn = _oldc
+        ck(_pz.get("paused") is True and _pz.get("removed_7d") == 2
+           and _pz.get("removed_scrubbed") == 2,
+           "1z.u 真逻辑: 站方移除的 2 条**数得到**并触发熔断 (修前这里是 paused=False)", str(_pz))
+        ck(_om.author_for_store("me", "[deleted]") == ("me", "query")
+           and _om.author_for_store("me", "someone") == ("someone", "author")
+           and _om.author_for_store("me", "") == ("me", "query"),
+           "1z.v author_for_store: 只有作者不可用时才回填查询名 (真作者照实存)")
+        c3.close()
+    except Exception as e:  # noqa: BLE001
+        ck(False, "1z.u–v 熔断真逻辑 (sqlite 夹具)", repr(e))
 
 
 def t_warmup_subs():

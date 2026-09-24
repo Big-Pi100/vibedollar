@@ -178,6 +178,9 @@ _NEW_COLUMNS = [
     # 触达监控 (§12/§13.4) — P2b 用, 先建好避免二次迁移
     ("delivered_log", "outreach_comment_id", "TEXT"),
     ("delivered_log", "outreach_author", "TEXT"),
+    # 2026-09-24 (§3.39): 归属来源 —— 'author' Reddit 如实返回 / 'query' 作者被站方抹掉,
+    #   存的是**我们查询的用户名**（熔断/节流按 outreach_author 计数, 存 [deleted] 会漏判）。
+    ("delivered_log", "outreach_author_src", "TEXT"),
     ("delivered_log", "outreach_state", "TEXT"),
     ("delivered_log", "outreach_removal_reason", "TEXT"),
     ("delivered_log", "outreach_posted_at", "TIMESTAMPTZ"),
