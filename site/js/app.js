@@ -982,9 +982,11 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       var metaTxt = wu ? (T('wu.sideMeta', { u: wuDaily.used || 0, c: wuDaily.cap || 5 }))
                        : (T('sub.newLeads') + ': <b>' + newLeads + '</b>');
       var on = state.curSub && state.curSub.id === s.id ? ' on' : '';
+      // 2026-09-24: 养号订阅按界面语言显示名字 (服务端只给 "Karma Warm-up" 这一个英文名)
+      var nameTxt = wu ? T('wu.subProduct') : s.product;
       return '<button class="subnav-item' + on + '" data-sid="' + s.id + '">' +
         // 2026-09-06 布局: 产品名包 .p (CSS 2 行截断 — 长描述不再撑高卡片)
-        '<span class="n-name"><span class="p">' + esc(s.product) + '</span>' +
+        '<span class="n-name"><span class="p">' + esc(nameTxt) + '</span>' +
         (newLeads > 0 && s.status === 'active' ? '<span class="n-new">' + newLeads + '</span>' : '') +
         '</span>' +
         '<span class="n-meta">' +
@@ -2044,9 +2046,12 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     kw: 'wbTabKw', sd: 'wbTabSd', warmup: 'wbTabWarmup',
   };
   // 2026-09-24 (owner: "把养号真正的和订阅功能归一化, 将养号作为一个订阅"):
-  //   养号订阅 (track_type='warmup') 打开后**只显示养号面板** —— 它没有线索/词表/供需。
+  //   ① 养号订阅 (track_type='warmup') 打开后**只显示养号面板** (它没有线索/词表/供需);
+  //   ② **产品订阅里不再有「养号」tab** (owner 实测: "产品订阅中的 Warm-up tab 还残留着") ——
+  //      养号已经是一条独立订阅 (左侧栏 / 默认开), 入口只能有一个, 否则用户以为它属于这个产品。
+  var WB_TABS_PRODUCT = WB_TABS.filter(function (t) { return t !== 'warmup'; });
   function wbTabsFor(sub) {
-    return (sub && sub.track_type === 'warmup') ? ['warmup'] : WB_TABS;
+    return (sub && sub.track_type === 'warmup') ? ['warmup'] : WB_TABS_PRODUCT;
   }
   function applyWbTabVisibility() {
     var vis = wbTabsFor(state.curSub);

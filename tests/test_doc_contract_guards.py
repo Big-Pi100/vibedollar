@@ -1534,6 +1534,10 @@ def t_warmup_as_subscription():
     ck("wbTabsFor" in js and "track_type === 'warmup'" in js and "applyWbTabVisibility" in js
        and "'warmup'" in js,
        "1ax.f 工作台按 track_type 只显示养号面板 (养号订阅没有线索/词表/供需)")
+    ck("WB_TABS_PRODUCT" in js and "t !== 'warmup'" in js,
+       "1ax.h **产品订阅里不再有「养号」tab** (owner 实测残留: 归一化后入口只能有一个 —— 左侧栏那条订阅)")
+    ck("wu.subProduct" in js and "wu.sideMeta" in js,
+       "1ax.i 侧栏养号条目按界面语言显示名字 + 「今日 x/5」")
     tx = src("site/js/app-texts.js")
     ck("wu.sideMeta" in tx and "wu.quotaNote" in tx,
        "1ax.g 侧栏显示「今日 x/5」+ 界面写清配额口径 (zh/en 两份都齐)")
