@@ -334,6 +334,31 @@ def t_warmup_as_subscription():
        "ws.d 清单不含已知高风险社区 (memes/dankmemes/funny)")
     ck("免费档" in ws.QUOTA_NOTE and "付费档" in ws.QUOTA_NOTE,
        "ws.e 口径写清: 包含在所有付费档 (免费档也能开) + 占用 leads 配额")
+    # 2026-09-24: 回写的**运行时**语义 (sqlite 夹具, 不依赖线上) —— 只推本订阅的养号行, 幂等, 不碰触达行
+    import sqlite3 as _sq
+    _c = _sq.connect(":memory:")
+    _c.row_factory = _sq.Row      # 模块里用 dict(row) —— 夹具必须给 Row, 否则 dict(tuple) 报错
+    _c.execute("CREATE TABLE product_subs (id INTEGER PRIMARY KEY, api_key TEXT, product TEXT, "
+               "track_type TEXT, status TEXT)")
+    _c.execute("CREATE TABLE lead_pool (id INTEGER PRIMARY KEY, sub_id INTEGER, url TEXT, status TEXT, "
+               "delivered_at TEXT, track_type TEXT)")
+    _c.execute("INSERT INTO product_subs (id, api_key, product, track_type, status) "
+               "VALUES (7,'k','Karma Warm-up','warmup','active')")
+    _u = 'https://www.reddit.com/r/rarepuppers/comments/abc123/x/'
+    _c.execute("INSERT INTO lead_pool VALUES (1,7,?,'sent','','warmup')", (_u,))
+    _c.execute("INSERT INTO lead_pool VALUES (2,99,?,'new','','outreach')", (_u,))     # 别人的触达行
+    _c.execute("INSERT INTO lead_pool VALUES (3,7,?,'delivered','2026-01-01','warmup')", (_u,))  # 终态
+    _n1 = ws.mark_lead_delivered("k", "", "abc123", conn=_c)
+    ck(_n1 == 1, "ws.f 回写只推本订阅的养号行 (sent → delivered)", _n1)
+    ck(dict(_c.execute("SELECT status FROM lead_pool WHERE id=1").fetchone())["status"] == "delivered",
+       "ws.g 目标行变成 delivered")
+    ck(dict(_c.execute("SELECT status FROM lead_pool WHERE id=2").fetchone())["status"] == "new",
+       "ws.h 逆测: 同帖的**触达行**不受影响")
+    ck(dict(_c.execute("SELECT status FROM lead_pool WHERE id=3").fetchone())["status"] == "delivered",
+       "ws.i 逆测: 终态行不被改写 (幂等)")
+    ck(ws.mark_lead_delivered("k", "", "abc123", conn=_c) == 0,
+       "ws.j 幂等: 再推一次返回 0 条")
+
 
 
 if __name__ == "__main__":
