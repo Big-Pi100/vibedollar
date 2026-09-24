@@ -7605,18 +7605,34 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
             "  COALESCE(dl.title, ps.title, '') AS title, COALESCE(ps.author,'') AS author, "
             "  COALESCE(ps.created_utc,0) AS created_utc, COALESCE(ps.score,0) AS post_score, "
             "  COALESCE(ps.comments_count,0) AS comments_count, "
-            "  COALESCE(sb.track_type,'outreach') AS track_type, COALESCE(dl.intent,'') AS intent, "
-            "  COALESCE(dl.reason,'') AS reason, COALESCE(dl.outreach_draft,'') AS draft, "
-            "  COALESCE(dl.outcome,'') AS outcome, COALESCE(dl.marked_at,'') AS marked_at, "
-            "  COALESCE(dl.outreach_declared_at,'') AS declared_at, "
-            "  COALESCE(dl.outreach_posted_at,'') AS posted_at, "
+            "  COALESCE(sb.track_type,'outreach') AS track_type, "
+            "  COALESCE(dl.outreach_draft,'') AS draft, "
+            "  COALESCE(dl.outcome,'') AS outcome, COALESCE(dl.marked_at::text,'') AS marked_at, "
+            "  COALESCE(dl.outreach_declared_at::text,'') AS declared_at, "
+            "  COALESCE(dl.outreach_posted_at::text,'') AS posted_at, "
             "  COALESCE(dl.outreach_comment_id,'') AS comment_id, "
             "  COALESCE(dl.outreach_state,'') AS state, COALESCE(dl.outreach_score,0) AS oscore, "
             "  COALESCE(dl.outreach_replies_n,0) AS replies_n, "
-            "  COALESCE(dl.outreach_checked_at,'') AS checked_at "
+            "  COALESCE(dl.outreach_checked_at::text,'') AS checked_at "
             "FROM delivered_log dl LEFT JOIN post_store ps ON ps.post_id = dl.post_id LEFT JOIN product_subs sb ON sb.id = dl.sub_id "
             "WHERE " + _where + " ORDER BY dl.id DESC LIMIT ?",
             tuple(_args + [n])).fetchall()]
+        # 2026-09-24 (owner 定调 §3.45): intent / reason 在 **lead_pool** 上, delivered_log 没有这两列
+        #   (实测 UndefinedColumn 两次: track_type / intent)。所以不再猜列名 —— 单独关联取, 取不到就留空。
+        _lp: dict = {}
+        try:
+            _pids = [str(r.get("post_id") or "") for r in rows if r.get("post_id")]
+            if _pids:
+                _ph2 = ",".join(["?"] * len(_pids))
+                for _r in conn.execute(
+                        "SELECT post_id, COALESCE(sub_id,0) AS sub_id, COALESCE(intent,'') AS intent, "
+                        "  COALESCE(reason,'') AS reason FROM lead_pool "
+                        "WHERE api_key=? AND post_id IN (" + _ph2 + ")",
+                        tuple([key] + _pids)).fetchall():
+                    _d2 = dict(_r)
+                    _lp[(int(_d2.get("sub_id") or 0), str(_d2.get("post_id") or ""))] = _d2
+        except Exception:  # noqa: BLE001
+            _lp = {}
         # 养号行走同一张表, 但监控事实在 warmup_log (按 comment_id) —— 批量取一次映射进来
         _wu: dict = {}
         _cids = [str(r.get("comment_id") or "") for r in rows
@@ -7634,6 +7650,7 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
         from vibedollar_v2.pipeline import outreach_advice as _oa
         items = []
         for r in rows:
+            _lr = _lp.get((int(r.get("sub_id") or 0), str(r.get("post_id") or ""))) or {}
             _draft = str(r.get("draft") or "")
             _check = None
             if _draft:
@@ -7669,9 +7686,9 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
                          "created_utc": int(r.get("created_utc") or 0),
                          "score": int(r.get("post_score") or 0),
                          "comments_count": int(r.get("comments_count") or 0)},
-                "intent": {"lead": "", "poster": "", "wants": ""},
-                "judgement": {"relevant": bool(r.get("reason")) or bool(r.get("intent")),
-                              "note": (r.get("reason") or "")[:200],
+                "intent": {"lead": str(_lr.get("intent") or ""), "poster": "", "wants": ""},
+                "judgement": {"relevant": bool(_lr.get("reason")) or bool(_lr.get("intent")),
+                              "note": str(_lr.get("reason") or "")[:200],
                               "at": str(r.get("marked_at") or "")[:19]},
                 "draft": {"text": _draft, "source": ("agent" if _draft else "none"),
                           "check": _check},
