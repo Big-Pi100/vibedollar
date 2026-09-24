@@ -1774,7 +1774,8 @@ def t_warmup_pause_resume():
     ck("def vibe_warmup_status(" in mcp and "_ws.set_enabled(key, bool(enabled))" in mcp
        and "暂停不等于取消" in mcp,
        "1bc.b 工具 vibe_warmup_status 在役 + 回执说清「暂停不等于取消」")
-    ck("工具面 (53 个" in mcp and "+vibe_warmup_status → 52" in mcp and "+vibe_perf" in mcp,
+    ck("工具面 (54 个" in mcp and "+vibe_warmup_status → 52" in mcp and "+vibe_perf" in mcp
+       and "+vibe_app_bootstrap" in mcp,
        "1bc.c 工具计数 52 → 53 (vibe_perf: 性能打点 + 准入隔离 §3.43; 表头 + 流水都要记, 守卫 1i 直接数 decorator)")
     js = src("site/js/app.js")
     ck("vibe_warmup_status" in js and "wu-toggle" in js and "WU_STATE.paused" in js,
@@ -1988,6 +1989,29 @@ def t_karma_monitoring():
     css = src("site/css/page-app.css")
     ck(".acct-kv" in css and ".acct-kv-lbl" in css and ".acct-kv-when" in css,
        "1bg.u 键值块有专用样式 (与账号资料卡同一套网格语汇, 字段是对齐的)")
+
+
+def t_app_bootstrap():
+    """1bj. 首屏聚合读 (§3.44, owner 批): 一次往返拿齐 余额 + 订阅列表(瘦)。
+
+    为什么: app 是 MCP 客户端; 实测**服务端 90ms / 公网 190ms(本机回环 100ms) / 用户侧 ~1.5s** ——
+    慢的 95% 在跨境链路上, 所以唯一有效的杠杆是**减少往返次数**(10-20 次/页 → 4-6 次)。
+    """
+    print("== 1bj. 首屏聚合读 ==")
+    mcp = src("vibedollar_v2/mcp_server.py")
+    ck("def vibe_app_bootstrap(" in mcp and '"slim": True' in mcp and "subs_n" in mcp,
+       "1bj.a 新工具 vibe_app_bootstrap (一次返回 balance + 瘦身订阅列表)")
+    ck('_fn("vibe_balance")(headers=headers)' in mcp and '_fn("vibe_list_subs")(headers=headers)' in mcp,
+       "1bj.b **不新造数据**: 复用两个在役工具的函数体 (同一真源, 不会分叉)")
+    ck('"warmup": ({"status"' in mcp and '"today_used"' in mcp and '"bye"' not in mcp,
+       "1bj.c 列表瘦身: 只留首屏字段 (效果块/分社区/best[] 留给详情页按需取)")
+    ck("partial_errors" in mcp, "1bj.d 部分失败如实回传 (不假装成功)")
+    js = src("site/js/app.js")
+    ck("call('vibe_app_bootstrap', {})" in js and "bootstrap unavailable" in js
+       and "Promise.all([\n          call('vibe_balance'" in js.replace("\r", ""),
+       "1bj.e app 首屏先走聚合读, 老服务端自动回落到两次调用 (部署顺序无关)")
+    ck("state.subs = (r.data && r.data.subscriptions) || []" in js,
+       "1bj.f 回落路径与聚合路径**共用同一段渲染代码** (形状对齐, 不会出现两套逻辑)")
 
 
 def t_perf_and_admission():
@@ -2209,6 +2233,7 @@ def main():
     t_karma_monitoring()
     t_poster_move()
     t_perf_and_admission()
+    t_app_bootstrap()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

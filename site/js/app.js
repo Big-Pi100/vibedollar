@@ -845,10 +845,21 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
 
   function refreshDashboard() {
     initMcp().then(function () {
-      return Promise.all([
-        call('vibe_balance', {}).catch(function () { return null; }),
-        call('vibe_list_subs', {}).catch(function () { return null; }),
-      ]).then(function (rs) {
+      // 2026-09-24 (§3.44): 首屏合成**一次往返** —— 实测单次调用在跨境链路上 ~1.5s (服务端只 90ms),
+      //   首屏原先要 2 次。老服务端没这个聚合工具时自动回落到原来两次 (部署顺序无关, 不会白屏)。
+      return call('vibe_app_bootstrap', {}).then(function (b) {
+        var d = (b && b.data) || {};
+        if (b && b.ok && d.subs) {
+          return [{ ok: true, balance: d.balance, data: d.balance },
+                  { ok: true, data: { subscriptions: d.subs } }];
+        }
+        throw new Error('bootstrap unavailable');
+      }).catch(function () {
+        return Promise.all([
+          call('vibe_balance', {}).catch(function () { return null; }),
+          call('vibe_list_subs', {}).catch(function () { return null; }),
+        ]);
+      }).then(function (rs) {
         var bal = rs[0], r = rs[1];
         if (bal && bal.ok) state.balance = bal;
         if (r && r.ok) {

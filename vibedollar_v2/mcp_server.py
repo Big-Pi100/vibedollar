@@ -2,7 +2,7 @@
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
 2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 51 个)。
 
-工具面 (53 个 — 按职责分组):
+工具面 (54 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -69,7 +69,7 @@
 2026-09-23 +vibe_warmup_logged → 49 (已发清单=监控名单: 存活/赞数/有人回; owner 实测"粘了链接没生效");
 2026-09-23 +vibe_top_commenters → 50 (社区头部评论者: 按真实赞数算的"前 1%"等价物; 徽章本身不在档案字段里);
 2026-09-23 +vibe_commenter_profile → 51 (作者画像: 在哪些 sub 活跃 + 常驻/路过判定);
-   2026-09-24 +vibe_warmup_status → 52; +vibe_perf (服务性能打点/准入隔离, §3.43) → 53 (养号订阅的暂停/恢复: 归一化成订阅后要能"开-关-回来");
+   2026-09-24 +vibe_warmup_status → 52; +vibe_perf (服务性能打点/准入隔离, §3.43) → 53; +vibe_app_bootstrap (首屏聚合读, §3.44) → 54 (养号订阅的暂停/恢复: 归一化成订阅后要能"开-关-回来");
    ⚠️ 2026-09-21 **复核**: 实际 @mcp.tool() = **41** —— 上面这份流水从 09-14 的 37 起就没再对过,
    中间又加了 3 个没人计数。**手写计数必然漂**: 守卫 test_doc_contract_guards 1i 现在直接数
    decorator 与本行对比, 不一致就红。)
@@ -7367,6 +7367,71 @@ def vibe_sub_search(
                         "needs_pull 加入清单后批量取货; listed=已被某个订阅清单引用"}
     finally:
         conn.close()
+
+
+@mcp.tool()
+def vibe_app_bootstrap(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
+    """**首屏聚合读** (§3.44, 2026-09-24 owner 批): 一次往返拿齐首屏要的东西。
+
+    为什么 (实测): app 是 MCP 客户端, 每次 UI 读都是一次完整 HTTP 往返; 而从用户侧看,
+    **单次往返 ≈ 1.5s** (服务端只要 90ms, 全在跨境链路上 —— 业务机本机测回环 0.10s / 公网 0.19s)。
+    首屏原先要 2 次 (vibe_balance + vibe_list_subs), 每个 tab 切换还要 3-8 次; 10-20 次 × 1.5s
+    就是"所有页面都慢"的全部来源。所以把首屏合成 1 次。
+
+    口径: **不新造数据** —— 直接复用 vibe_balance / vibe_list_subs 两个在役工具的函数体
+    (同一真源, 不会分叉), 只把结果**瘦身**: 列表只留首屏渲染要用的字段 (效果块/分社区/best[]
+    这些留给详情页按需取), 因此返回体积也显著变小。
+
+    返回: {ok, data: {balance, subs:[{id, product, status, track_type, new_leads, total_leads,
+          stats:{new,sent,delivered,rejected}, warmup:{status, today_used, today_cap}}],
+          subs_n, slim:true}}
+    """
+    def _fn(name):
+        f = globals().get(name)
+        return getattr(f, "fn", f)
+
+    out: dict = {"ok": True, "data": {"slim": True}}
+    errors: list = []
+    try:
+        bal = _fn("vibe_balance")(headers=headers)
+        if isinstance(bal, dict) and bal.get("ok") is not None:
+            out["data"]["balance"] = bal
+        else:
+            out["data"]["balance"] = bal
+    except Exception as e:  # noqa: BLE001
+        errors.append("balance: " + str(e)[:80])
+    try:
+        ls = _fn("vibe_list_subs")(headers=headers)
+        subs = []
+        if isinstance(ls, dict):
+            for s in (((ls.get("data") or {}).get("subscriptions")) or []):
+                _w = s.get("warmup") or {}
+                _d = (_w.get("daily") or {}) if isinstance(_w, dict) else {}
+                subs.append({
+                    "id": s.get("id"), "product": s.get("product"), "status": s.get("status"),
+                    "track_type": s.get("track_type") or s.get("type") or "",
+                    "created_at": s.get("created_at"), "last_run_at": s.get("last_run_at"),
+                    "new_leads": s.get("new_leads"), "total_leads": s.get("total_leads"),
+                    "stats": s.get("stats") or {},
+                    "warmup": ({"status": _w.get("status"), "active": _w.get("active"),
+                                "communities": _w.get("communities"),
+                                "today_used": _d.get("used"), "today_cap": _d.get("cap")}
+                               if _w else None),
+                })
+            if ls.get("ok") is False:
+                errors.append("list_subs: " + str(ls.get("error"))[:80])
+        out["data"]["subs"] = subs
+        out["data"]["subs_n"] = len(subs)
+        # 限流口径沿用 list_subs 的 (同一桶), 便于 app 顶部显示余量
+        if isinstance(ls, dict) and ls.get("rate"):
+            out["rate"] = ls.get("rate")
+    except Exception as e:  # noqa: BLE001
+        errors.append("list_subs: " + str(e)[:80])
+    if errors:
+        out["partial_errors"] = errors
+        if not out["data"].get("subs") and not out["data"].get("balance"):
+            return _err("bootstrap 失败: " + "; ".join(errors), "bootstrap failed")
+    return out
 
 
 @mcp.tool()
