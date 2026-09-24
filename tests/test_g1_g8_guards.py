@@ -274,8 +274,53 @@ def t_intent():
        "intent.m 交稿走 intent_fit 自检 (成稿回传就能被指出来)")
 
 
+def t_l3_calibration():
+    """L3 校准 (2026-09-24 owner: "选一些已经生成过草稿的, 来做对比测试")。
+
+    样本 = 线上 **1017 条已存草稿** (同批跑改前/改后)。量出三类误判:
+      ① no_pitch 是**子串**匹配 → "y**our product**" 含 "our product" (18 条误报, 逐条读全是问对方产品的);
+      ② value_first 只认"问句"和 13 个词 → **陈述式经验/建议**被判"没先帮到人" (85 条);
+      ③ 有草稿把任务书的分节标记 "# 帖下评论" 抄了进来 (17 条) → 发出去评论就带这行字, 还假 length 失败。
+    校准后: value_first 85→9, no_pitch 18→2, no_markup 暴露 17 (保存时自动剥)。
+    """
+    print("== L3 校准 (对比测试量出来的三个误判) ==")
+    for t in ("AppSumo rejects fast; what's your product, and who's the one user you built it for?",
+              "$7/mo means you need volume — what's your current signup-to-paid rate?",
+              "Which WordPress versions are you testing? Curious how checkout handles delays."):
+        ck("no_pitch" not in oa.l3_check(t)["failed"], "no_pitch 不误伤: " + t[:32])
+    for t in ("Check out our app, free trial for r/SaaS folks.",
+              "We built a tool for this. DM me and I'll set it up.",
+              "Sign up for our beta and I'll send a discount code."):
+        ck("no_pitch" in oa.l3_check(t)["failed"], "no_pitch 仍拦住真推销: " + t[:28])
+    for t in ("Trimmer first on the flat-lying ones, then foil — saves me so many passes.",
+              "Foil gets closer than any trimmer, but prep and pressure matter more.",
+              "Ask five target users what they'd pay for; friends won't.",
+              "Cold outreach to 20 handpicked users beat every launch post for us."):
+        ck("value_first" not in oa.l3_check(t)["failed"], "value_first 不误伤陈述: " + t[:30])
+    for t in ("Nice app, good luck!", "Looks great, well done.", "Thanks for sharing."):
+        ck("value_first" in oa.l3_check(t)["failed"], "纯表态仍判不过: " + t[:26])
+    _s = oa.sanitize_draft("# 帖下评论 - Does the irritation hit right after the foil shaver?")
+    ck(_s["changed"] and _s["text"].startswith("Does the irritation")
+       and "length" not in oa.l3_check(_s["text"])["failed"]
+       and "no_markup" not in oa.l3_check(_s["text"])["failed"],
+       "sanitize_draft 剥掉 '# 帖下评论' → 不再假 length 失败/无残留标记")
+    ck("no_markup" in oa.l3_check("# 帖下评论 x")["failed"],
+       "逆测: 没剥干净的标记会被 no_markup 抓到")
+    ck(oa.lead_intent({"title": "Financial Freedom Planner",
+                       "body": "I need testers who try and give feedback. "
+                               "https://play.google.com/store/apps/details?id=x"}
+                      )["code"] == oa.LEAD_INTENT_SOLICIT,
+       "强招测试 (testers + 商店链接) 一票定 soliciting_feedback")
+    ck(oa.lead_intent({"title": "Where can I get genuine internal feedback for my app?",
+                       "body": "I recently launched a new app. What communities have good feedback?"}
+                      )["code"] != oa.LEAD_INTENT_SOLICIT,
+       "逆测: 「我在做, 但我在问方法」不判招测试型 (否则又会被引导成'给第一印象')")
+    ck(len(oa.INTENT_STRONG_SOLICIT) >= 6 and len(oa.INTENT_PATTERNS) >= 5,
+       "强/弱两段判定结构在 (强招测试 + 优先级列表)")
+
+
 if __name__ == "__main__":
-    for fn in (t_g1, t_g2g3, t_g4, t_g5, t_g6, t_g7, t_g8, t_dq, t_intent):
+    for fn in (t_g1, t_g2g3, t_g4, t_g5, t_g6, t_g7, t_g8, t_dq, t_intent, t_l3_calibration):
         fn()
     print()
     if FAILS:

@@ -43,15 +43,74 @@ C_RATE_HARD = 0.30        # ≥30% → 谨慎(强) / 建议换地方
 L4_KARMA_WARN = 50        # 低于此值 AutoMod 门槛常拦 (自填数据, 仅提示)
 
 # ── L3 词表 (纯规则, 命中即扣) ─────────────────────────────────────────────
-_PITCH = ("check out", "checkout", "our product", "our tool", "our app", "our saas",
-          "try our", "we built", "i built", "we launched", "my product", "sign up",
-          "signup", "dm me", "link in", "free trial", "discount", "promo code",
+# 2026-09-24 (owner: "选一些已经生成过草稿的, 来做对比测试"): 拿线上 **1017 条已存草稿**实测,
+#   发现 no_pitch 的 18 条**全是误报** —— 因为这里是**子串**匹配:
+#     · "y**our product**" 含 "our product"; "y**our app**" 含 "our app" → 问对方产品被判"推销自家产品";
+#     · "signup-to-paid rate" / "the most real signups" 含 "signup" → 问对方漏斗也被判推销;
+#     · "how checkout handles…" 含 "checkout" → 同上。
+#   修法: ① 只留**无歧义**的推销短语在 _PITCH; ② 上下文敏感的改用**词边界 + 第一人称所有格**正则
+#   (_PITCH_RE) —— "your product" 不再命中, 而 "check out our app / sign up for our beta / we built X"
+#   照样命中 (守卫里有正反两组逆测)。
+_PITCH = ("dm me", "link in", "free trial", "discount", "promo code",
           "buy now", "limited offer", "affiliate")
+_PITCH_RE = re.compile(
+    r"\b(?:our|my)\s+(?:product|products|app|apps|tool|tools|saas|platform|service|startup)\b"
+    r"|\btry (?:our|my|us)\b"
+    r"|\b(?:we|i)(?:'ve| have)?\s+(?:built|launched|shipped)\b"
+    r"|\bcheck (?:out|us out|it out|this out)\b"
+    r"|\bsign up\b"
+    r"|\bjoin (?:our|my)\b", re.I)
 _CLICKBAIT = ("you won't believe", "you wont believe", "one trick", "secret trick",
               "mind blown", "game changer", "must see", "insane", "life changing")
 _VALUE_MARKERS = ("?", "happy to", "we hit", "been through", "what worked", "we ran into",
                   "good point", "curious", "how did you", "what made you",
                   "finally worked", "eventually worked", "we tried")
+# 2026-09-24 (同一次实测): value_first 的另一半误报 —— **陈述式经验/建议**没有问号也没有上面这些词,
+#   于是被判"没先帮到人" (85/1017, 逐条读下来几乎全是好草稿: "Been there — check whether foil cost
+#   per year beats a new body." / "Cold outreach to 20 handpicked users beat every launch post for us.")。
+#   ⇒ 补一组**具体主张/建议**的标记 + "含数字" (具体到可核对) —— 但**纯表态仍判不通过**
+#   ("Nice app, good luck!" 依然 fail, 守卫里有逆测)。
+_VALUE_CLAIM_MARKERS = ("check whether", "check the", "try ", "usually", "beats", "beat every",
+                        "saved me", "saves me", "cut my", "helped", "in my case", "we switched",
+                        "switched to", "first, then", "the real constraint", "depends on",
+                        "watch out", "instead of", "worked better", "worth it", "keep any",
+                        "recruit", "tagged", "burned", "map your", "start with", "go with",
+                        "at first", "tip:", "trim the", "lead with", "worked for us")
+# "具体性"下限 (2026-09-24 第二轮校准): 只靠上面那串词是打地鼠 —— 拿 1017 条真实草稿量,
+#   剩下的 46 条 value_first 失败**逐条读下来全是好草稿** ("Trimmer first on the flat-lying ones,
+#   then foil — saves me so many passes." / "Foil gets closer than any trimmer, but prep and
+#   pressure matter more than the unit itself.")。所以改成**抓"具体"的通用信号**:
+#     数字(含英文数词) / 比较级 / 第二人称所有格+名词 / 句中专名 / 句首祈使建议动词 / 引号。
+#   纯表态 ("Nice app, good luck!"、"Looks great, well done.") 一条都命不中 → 仍然判不通过
+#   (守卫与本次对比测试里都有这两条负向对照)。
+_VALUE_SPECIFIC_RE = re.compile(
+    r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten)\b"
+    r"|\b(?:closer|better|worse|cheaper|faster|easier|harder|cheapest|best)\b"
+    r"|\b(?:your|their|his|her)\s+\w+"
+    r"|[\"“”']", re.I)
+# 句中专名 (大小写敏感 —— 不能并进上面那条: re.I 会把 [A-Z] 变成任意字母, 于是"任何 3 字母词"
+#   都算"具体", 负向对照全部误判为通过。2026-09-24 实测踩过这一脚。)
+_PROPER_NOUN_RE = re.compile(r"[A-Z][a-z]{2,}")
+
+
+def _has_proper_noun(t: str) -> bool:
+    """句中出现专名 (跳过句首的词) —— "Facebook Buy Nothing Vallejo group" 之类。"""
+    for m in _PROPER_NOUN_RE.finditer(t or ""):
+        i = m.start()
+        if i == 0 or (i > 0 and t[i - 1] in ".!?\n"):
+            continue
+        return True
+    return False
+_ADVICE_VERB_RE = re.compile(
+    r"(?:^|[.!?;:]\s+)(?:ask|try|check|skip|keep|wait|use|avoid|pick|start|trim|map|test|tag|"
+    r"lead|count|ship|track|block|measure|write|set|put|run|log|switch|move|focus|stop|do)\b",
+    re.I | re.M)
+# 任务书里的**装饰标记**被 agent 抄进草稿 (4/1017 实测: 草稿以 "# 帖下评论" 开头, 发出去就是这行字,
+#   还会被 word_count 把中文标签算成词 → 假 length 失败)。修: 保存前**确定性剥掉** + 回执如实说明。
+_DRAFT_LABEL_RE = re.compile(
+    r"^\s*#{1,6}\s*(?:帖下评论|评论下回复评论|post|comment)\b\s*[:：\-—]*\s*"
+    r"|^\s*(?:帖下评论|评论下回复评论)\s*[:：\-—]*\s*", re.I)
+_DRAFT_BULLET_RE = re.compile(r"^\s*(?:#{1,6}\s*|[-*•]\s+|\d+[.)]\s+)")
 _LINK_RE = re.compile(r"https?://|www\.|\b[a-z0-9-]+\.(com|io|net|org|ai|co)\b", re.I)
 _EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF]")
 # 2026-09-15 (owner 决策 #3): **不得承诺"我帮你审/测/做/送"** —— 原 L3 只禁推销自家产品,
@@ -88,12 +147,22 @@ def l3_check(text: str) -> dict:
         {"k": "length", "ok": 0 < wc <= DRAFT_MAX_WORDS,
          "note": f"{wc} 词 (限 ≤{DRAFT_MAX_WORDS})"},
         {"k": "no_link", "ok": not _LINK_RE.search(t), "note": "不含链接/域名"},
-        {"k": "no_pitch", "ok": not any(p in low for p in _PITCH), "note": "不含推销句式"},
+        {"k": "no_pitch",
+         "ok": not any(p in low for p in _PITCH) and not _PITCH_RE.search(t),
+         "note": "不含推销句式 (词边界 + 第一人称所有格, 不误伤「your product」)"},
+        {"k": "no_markup",
+         "ok": not (_DRAFT_BULLET_RE.match(t) or _DRAFT_LABEL_RE.match(t)),
+         "note": "不含任务书的装饰标记 (# 标题 / 列表符)"},
         {"k": "no_clickbait", "ok": not any(c in low for c in _CLICKBAIT), "note": "不含点击诱饵"},
         {"k": "no_shouting", "ok": caps <= max(3, int(len(t) * 0.30)), "note": "不是全大写"},
         {"k": "emoji", "ok": emojis <= 1, "note": f"emoji {emojis} 个 (≤1)"},
-        {"k": "value_first", "ok": any(m in low for m in _VALUE_MARKERS),
-         "note": "先帮到人(提问或分享经验)"},
+        {"k": "value_first",
+         "ok": (any(m in low for m in _VALUE_MARKERS)
+                or any(m in low for m in _VALUE_CLAIM_MARKERS)
+                or bool(_VALUE_SPECIFIC_RE.search(t))
+                or _has_proper_noun(t)
+                or bool(_ADVICE_VERB_RE.search(t))),
+         "note": "先帮到人 (提问 / 具体经验 / 具体主张 / 具体信号; 纯表态仍不算)"},
         # 第 8 条 (2026-09-15 决策 #3): 禁"代为审阅/制作/赠送" —— 与 no_pitch 分工不同:
         # no_pitch 管"推销自家产品", 这条管"把自己变成免费服务方"。
         {"k": "no_service_offers", "ok": not _SERVICE_OFFER_RE.search(t),
@@ -105,7 +174,11 @@ def l3_check(text: str) -> dict:
     def _hit(c: dict) -> str:
         k = c.get("k")
         if k == "no_pitch":
-            return next((p for p in _PITCH if p in low), "")
+            m = _PITCH_RE.search(t)
+            return (m.group(0) if m else next((p for p in _PITCH if p in low), ""))
+        if k == "no_markup":
+            m = _DRAFT_BULLET_RE.match(t) or _DRAFT_LABEL_RE.match(t)
+            return (m.group(0).strip() if m else "")
         if k == "no_clickbait":
             return next((p for p in _CLICKBAIT if p in low), "")
         if k == "no_link":
@@ -123,6 +196,28 @@ def l3_check(text: str) -> dict:
             "failed": [c["k"] for c in bad],
             "failed_detail": [{"k": c["k"], "hit": c.get("hit", ""), "note": c.get("note", "")}
                               for c in bad]}
+
+
+def sanitize_draft(text: str) -> dict:
+    """剥掉 agent 从任务书**抄进去的装饰标记** (# 帖下评论 / 列表符), 并如实回传剥了什么。
+
+    为什么要有这一步 (2026-09-24 对比测试, 线上 1017 条已存草稿):
+      · 4 条草稿以 "# 帖下评论" 开头 —— 那是任务书「范例」段的**分节标题**, 直接发出去评论就带着这行字;
+      · 它还污染词数 (CJK 逐字计词) → 把本来合规的草稿判成 length 超限 (假失败)。
+    纪律: **只剥行首标记**, 不动正文一个字 (内容仍由作者/agent 决定); 剥了什么原样回传, 让用户能核对。
+    """
+    raw = str(text or "")
+    lines, stripped = [], []
+    for ln in raw.splitlines():
+        s = ln
+        for _rx in (_DRAFT_LABEL_RE, _DRAFT_BULLET_RE):
+            m = _rx.match(s)
+            if m:
+                stripped.append((m.group(0).strip() or s.strip())[:30])
+                s = _rx.sub("", s, count=1)
+        lines.append(s.rstrip())
+    new = "\n".join(lines).strip()
+    return {"text": new, "changed": new != raw.strip(), "stripped": stripped[:5]}
 
 
 # ── 草稿模板 (零 LLM: 2 形态 × 6 变体; 全部预先通过 L3 自检) ─────────────────
@@ -189,38 +284,59 @@ LEAD_INTENT_VENT = "venting"                  # 抱怨 / 踩坑
 LEAD_INTENT_STORY = "sharing_experience"      # 分享经验 / 复盘
 LEAD_INTENT_UNKNOWN = "unknown"               # 看不出来 (按通用求助型处理)
 
-# 判定顺序 = 优先级 (从上往下, 第一个命中即定) —— **招测试/推广放最前**: 它是唯一一个
-#   "回复姿势与其他意图完全相反"的类别 (对方是 maker 不是 user), 误判代价最大。
+# 两段判定 (2026-09-24 拿 1017 条**已存草稿**做对比测试后校准):
+#   ① INTENT_STRONG_SOLICIT = **明确在招募/推广** (商店链接 / 要测试者 / "would you use" / 求 roast)
+#      —— 一票定为招测试型: 它是唯一"回复姿势与其他意图相反"的类别 (对方是 maker 不是 user);
+#   ② 其余按下面的优先级列表走。
+#   为什么要把"强"单独拆出来: 弱信号 ("我做了个 app") 常常和**提问**同时出现 ——
+#     实测 4383「Where can I get genuine internal feedback for my app?」正文是 "I've recently
+#     launched a new app … What platforms or communities have…" —— 他在**问方法**, 该给经验/给地方,
+#     不是"给一条第一印象" (旧顺序会误判成招测试型)。
+INTENT_STRONG_SOLICIT: list = [
+    (r"\b(?:need|looking for|want|recruiting)\b[^.\n]{0,24}\btesters?\b", "testers"),
+    (r"\bbeta\s*test(?:ers?|ing)?\b", "beta test"),
+    (r"\btest (?:my|our|this) (?:app|product|tool|site|saas|game)\b", "test my app"),
+    (r"\b(?:play\.google\.com|apps\.apple\.com|producthunt\.com)\b", "商店链接"),
+    (r"\b(?:would|do) you (?:guys )?(?:use|want|try)\b", "would you use"),
+    (r"\b(?:roast|validate|review) my\b", "roast/validate my"),
+    (r"\b(?:any|some|all i (?:want|need) is)\s+feedback\b", "feedback"),
+    (r"\bfeedback (?:wanted|appreciated|please|pls)\b", "feedback wanted"),
+]
+
+# 判定顺序 = 优先级 (从上往下, 第一个命中即定)。
 INTENT_PATTERNS: list = [
-    (LEAD_INTENT_SOLICIT, [
-        (r"\b(?:need|looking for|want|recruiting)\b[^.\n]{0,24}\btesters?\b", "testers"),
-        (r"\bbeta\s*test(?:ers?|ing)?\b", "beta test"),
-        (r"\btest (?:my|our|this) (?:app|product|tool|site|saas|game)\b", "test my app"),
-        (r"\b(?:any|some|all i (?:want|need) is)\s+feedback\b", "feedback"),
-        (r"\bfeedback (?:wanted|appreciated|please|pls)\b", "feedback wanted"),
-        (r"\b(?:i|we) (?:made|built|created|launched|shipped|vibe[- ]?coded)\b"
-         r"[^.\n]{0,40}\b(?:app|tool|saas|product|site|platform|extension|bot|game|startup|mvp|prototype)\b",
-         "我做了个产品"),
-        (r"\bmy (?:new |own )?(?:app|saas|tool|product|side project|startup|mvp)\b", "my app"),
-        (r"\b(?:play\.google\.com|apps\.apple\.com|producthunt\.com)\b", "商店链接"),
-        (r"\b(?:would|do) you (?:guys )?(?:use|want|try)\b", "would you use"),
-        (r"\b(?:roast|validate|review) my\b", "roast/validate my"),
-        (r"\b(?:the|my) app (?:is )?(?:named|called)\b", "app 名字"),
-        (r"\bi(?:'m| am) (?:building|working on|making)\b", "我在做"),
-    ]),
     (LEAD_INTENT_TOOL, [
         (r"\b(?:any|which|what)\s+(?:tool|tools|software|platform|service)s?\b", "求工具"),
         (r"\blooking for (?:a |an )?(?:tool|platform|service|software)\b", "looking for a tool"),
         (r"\brecommend(?:ations?)?\b", "要推荐"),
         (r"\balternatives? to\b", "求替代"),
         (r"\bwhat (?:do you|does everyone) use\b", "what do you use"),
+        # 2026-09-24 扩召回 (实测 395/1017 落在 unknown, 多是"选哪个"的对比帖):
+        (r"\b\w+\s+vs\.?\s+\w+\b", "A vs B 对比"),
+        (r"\bbest\b[^.\n]{0,24}\bfor\b", "best ... for"),
+        (r"\bworth it\b", "worth it"),
+        (r"\bwhich (?:one|brand|model|type)\b", "which one"),
+        (r"\bshould i (?:buy|get|go with|pick)\b", "should I buy"),
     ]),
     (LEAD_INTENT_ADVICE, [
-        (r"\bhow (?:do|can|should) (?:i|we)\b", "how do I"),
+        (r"\bhow (?:do|can|should|would) (?:i|we|you)\b", "how do I"),
         (r"\bwhat should (?:i|we)\b", "what should I"),
+        (r"\bwhere (?:can|do) i\b", "where can I"),
         (r"\bany (?:advice|tips|suggestions)\b", "any advice"),
-        (r"\b(?:need|looking for) (?:help|advice|guidance)\b", "need help"),
+        (r"\b(?:need|looking for) (?:help|advice|guidance|ways)\b", "need help"),
         (r"\b(?:struggling|stuck|stumped|at a loss)\b", "struggling"),
+    ]),
+    # 弱的"我做了个东西"放在**提问之后** (2026-09-24 校准): 实测 4383「Where can I get genuine
+    #   internal feedback for my app?」正文 "I've recently launched a new app … What platforms or
+    #   communities have…" —— 他在**问方法**, 该给经验/给地方; 放在求助后面才不会误判成招测试型。
+    #   没有提问的弱招测试帖 ("I made this, let me know") 仍会落到这里 → 招测试口径。
+    (LEAD_INTENT_SOLICIT, [
+        (r"\b(?:i|we) (?:made|built|created|launched|shipped|vibe[- ]?coded)\b"
+         r"[^.\n]{0,40}\b(?:app|tool|saas|product|site|platform|extension|bot|game|startup|mvp|prototype)\b",
+         "我做了个产品"),
+        (r"\bmy (?:new |own )?(?:app|saas|tool|product|side project|startup|mvp)\b", "my app"),
+        (r"\b(?:the|my) app (?:is )?(?:named|called)\b", "app 名字"),
+        (r"\bi(?:'m| am) (?:building|working on|making)\b", "我在做"),
     ]),
     (LEAD_INTENT_VENT, [
         (r"\b(?:frustrated|frustrating|annoyed|annoying|fed up|so tired of|hate|worst)\b", "frustrated"),
@@ -291,11 +407,16 @@ def lead_intent(lead: dict) -> dict:
     text = " ".join(str(lead.get(k) or "") for k in ("title", "body", "kw"))
     low = text.lower()
     code, hits = LEAD_INTENT_UNKNOWN, []
-    for _code, _pats in INTENT_PATTERNS:
-        h = [label for pat, label in _pats if re.search(pat, low, re.I)]
-        if h:
-            code, hits = _code, h
-            break
+    # ① 强招测试/推广 (一票定) → ② 优先级列表
+    _strong = [label for pat, label in INTENT_STRONG_SOLICIT if re.search(pat, low, re.I)]
+    if _strong:
+        code, hits = LEAD_INTENT_SOLICIT, _strong
+    else:
+        for _code, _pats in INTENT_PATTERNS:
+            h = [label for pat, label in _pats if re.search(pat, low, re.I)]
+            if h:
+                code, hits = _code, h
+                break
     b = LEAD_INTENT_BRIEF.get(code) or LEAD_INTENT_BRIEF[LEAD_INTENT_UNKNOWN]
     return {"code": code, "zh": b["zh"], "hits": hits[:6],
             "wants": b["wants"], "do": list(b["do"]), "dont": list(b["dont"]),
@@ -1360,6 +1481,8 @@ def draft_prompt(lead: dict, l1: dict | None, verdict: str,
     #   怎么说话" (集中几个写得最好的人 + 每人多条真实评论)。
     style_brief(out, style)
     out.append("【范例 —— 全部通过自检; **不要照抄**, 按上面这条线索改写】")
+    out.append("(下面的 `# 帖下评论` / `- ` 只是**分节标记**,"
+               " 草稿里**不要**写这些符号)")
     _iex = intent_examples(intent, form)
     if _iex:
         out.append("# 本条线索的意图 (%s) —— **优先学这个形状**"
@@ -2204,7 +2327,9 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
     # G8e: 判定来源 (人工 / agent / 未知) —— 供 evidence_level 诚实描述
     _disp = source_disposition(lead)
     # 交稿: 传了 draft = 复核 + 落库 (app 卡片会优先显示它)
-    own = str(draft or "").strip()
+    # 2026-09-24: 先**剥掉抄进来的装饰标记** (# 帖下评论 / 列表符) 再复核与落库 —— 见 sanitize_draft。
+    _san = sanitize_draft(draft or "")
+    own = _san["text"]
     own_check = l3_check(own) if own else None
     if own_check is not None:
         # 意图适配 = 第 9 条自检, 但**只对该意图适用** (checked=False = 不适用, 不是"通过")。
@@ -2297,6 +2422,9 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
         #   调用存下的稿) —— 读的人以为"有草稿却没保存", 自相矛盾。
         #   现: draft_written = 本次调用是否写入 (权威名); draft_stored = 该交付行当前
         #   是否存有草稿 (与本次调用无关); draft_saved 保留一版作**兼容别名**。
+        # 抄了任务书标记 → 已自动剥掉 (剥了什么原样回传; 存的是剥后的版本)
+        "draft_sanitized": ({"changed": bool(_san.get("changed")),
+                             "stripped": _san.get("stripped") or []} if own else None),
         "draft_written": bool(saved),
         "draft_stored": bool((lead.get("outreach_draft") or "").strip()),
         "draft_saved": bool(saved),   # [deprecated] = draft_written; 下版删除

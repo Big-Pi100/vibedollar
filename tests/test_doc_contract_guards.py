@@ -1439,6 +1439,30 @@ def t_lead_intent():
        "1au.f skill 两份都写清「先看意图」+ maker ≠ user")
 
 
+def t_l3_calibration():
+    """1av. 拿线上 1017 条**已存草稿**做对比测试后的 L3 校准 (2026-09-24)。
+
+    量出的三类误判 (改前 → 改后, 同一批样本):
+      · no_pitch **子串**匹配误伤 18 条 ("y**our product**" 含 "our product" / "signup-to-paid" 含 "signup") → 2;
+      · value_first 只认问句+13 个词, 把**陈述式经验**判成"没先帮到人" 85 条 → 9;
+      · 有草稿把任务书分节标记 "# 帖下评论" 抄进来 (17 条) → 保存时确定性剥掉 + no_markup 兜底。
+    这条守卫守住**校准不许回退**: 误报样本必须通过、真推销/纯表态必须仍然判不过。
+    """
+    print("== 1av. L3 校准 (对比测试) ==")
+    oa = src("vibedollar_v2/pipeline/outreach_advice.py")
+    ck("_PITCH_RE" in oa and r"(?:our|my)\s+(?:product" in oa
+       and "_VALUE_SPECIFIC_RE" in oa and "_ADVICE_VERB_RE" in oa
+       and "_has_proper_noun" in oa,
+       "1av.a no_pitch 改词边界+第一人称所有格; value_first 加具体性信号 (专名大小写敏感)")
+    ck("def sanitize_draft(" in oa and "no_markup" in oa
+       and '"draft_sanitized"' in oa and "_DRAFT_LABEL_RE" in oa,
+       "1av.b 抄进任务书标记的草稿: 保存前剥掉 + 回执 draft_sanitized + no_markup 兜底")
+    ck("INTENT_STRONG_SOLICIT" in oa and "强招测试" in oa,
+       "1av.c 意图分强/弱两段: 强招测试一票定, 「我在做但我在问方法」归求助")
+    ck("1017" in oa or "已存草稿" in oa,
+       "1av.d 注释里留了样本量 (口径可追溯, 不是拍脑袋调阈值)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1489,6 +1513,7 @@ def main():
     t_scheduler_liveness_heartbeat()
     t_advice_latency_fix()
     t_lead_intent()
+    t_l3_calibration()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
