@@ -7572,6 +7572,7 @@ def vibe_perf(minutes: int = 60) -> dict:
 
 @mcp.tool()
 def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 200,
+                  include_body: bool = True,
                   since: str = "", headers: Mapping[str, str] = CurrentHeaders()) -> dict:
     """**交付物** (§3.45, owner 定调 2026-09-24): 一份 JSON 就是唯一真源, CSV 与 app 表都是它的渲染。
 
@@ -7579,6 +7580,8 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
       · 交付物 = 一个**稳定的 JSON 结构** (带 schema 版本), CSV 是它的**扁平投影**,
         app 的交付表**渲染的是同一份 JSON** —— 三处字段名只在**这一个函数**里定义, 不许各写一套;
       · JSON 是本体, 所以**不裁字段**: 判定/意图/草稿/监控证据都带上 (客户验的是"值不值");
+      · lead.body = **交付那一刻的帖子正文快照** (delivered_log.body 优先, 后备 post_store.body);
+        include_body=False 时截 220 字并标 body_truncated (表格视图够用, 体积小一个量级);
       · CSV 列 = delivered_id, sub, post_url, title, status, draft_text, draft_pass,
         comment_url, state, score, replies_n, checked_at (其余留在 JSON)。
 
@@ -7603,6 +7606,7 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
             "SELECT dl.id AS delivered_id, dl.sub_id, COALESCE(dl.subreddit,'') AS sub, "
             "  COALESCE(dl.post_id,'') AS post_id, COALESCE(dl.url,'') AS url, "
             "  COALESCE(dl.title, ps.title, '') AS title, COALESCE(ps.author,'') AS author, "
+            "  COALESCE(NULLIF(dl.body,''), ps.body, '') AS body, "
             "  COALESCE(ps.created_utc,0) AS created_utc, COALESCE(ps.score,0) AS post_score, "
             "  COALESCE(ps.comments_count,0) AS comments_count, "
             "  COALESCE(sb.track_type,'outreach') AS track_type, "
@@ -7683,6 +7687,9 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
                 "lead": {"sub": r.get("sub") or "", "post_id": r.get("post_id") or "",
                          "url": r.get("url") or "", "title": r.get("title") or "",
                          "author": r.get("author") or "",
+                         "body": (str(r.get("body") or "") if include_body
+                                  else str(r.get("body") or "")[:220]),
+                         "body_truncated": (not include_body),
                          "created_utc": int(r.get("created_utc") or 0),
                          "score": int(r.get("post_score") or 0),
                          "comments_count": int(r.get("comments_count") or 0)},

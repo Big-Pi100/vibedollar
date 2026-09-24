@@ -2035,6 +2035,8 @@ def t_delivery():
        '1bm.b CSV 列在**同一处**定义 (与 JSON 同源, 不是第二套字段)')
     ck('不裁字段' in mcp and 'judgement' in mcp and 'monitor' in mcp,
        '1bm.c JSON 带判定/意图/草稿/监控证据 (不裁字段 —— SD 空白的教训)')
+    ck("lead.body" in mcp and "AS body," in mcp and "body_truncated" in mcp,
+       '1bm.d lead 带**交付那一刻的正文快照** (owner: "lead 没有 body?"); include_body=False 截 220 字并标注')
 
 
 def t_bundle():
