@@ -593,6 +593,10 @@ def recheck_logged(days: int = WARMUP_RECHECK_DAYS, limit: int = WARMUP_RECHECK_
         if api_key:
             _sql += "AND api_key=? "
             _args.append(api_key)
+        # 2026-09-24 (归一化): 养号 = 一条订阅 (track_type='warmup') —— 它被**暂停/取消**后
+        #   就不该再复查 (没有新动作, 复查只是白烧档案请求)。以前没有"关掉养号"这回事。
+        _sql += ("AND api_key NOT IN (SELECT api_key FROM product_subs "
+                 "WHERE track_type='warmup' AND status IN ('paused','cancelled')) ")
         _sql += "ORDER BY checked_at NULLS FIRST LIMIT ?"
         _args.append(int(limit))
         rows = c.execute(_sql, tuple(_args)).fetchall()

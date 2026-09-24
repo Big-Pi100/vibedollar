@@ -3916,16 +3916,25 @@ def vibe_list_subs(
         if not row:
             return _err("invalid API key: 请检查 Authorization header 是否正确，或调用 vibe_recover_key 找回（验证码发送到注册邮箱）", "check the Authorization header or use vibe_recover_key to get a new key")
 
+        # 2026-09-24 (owner: "把养号真正的和订阅功能归一化, 将养号作为一个订阅"): **默认开** ——
+        #   每个账号都保证有一条 track_type='warmup' 的订阅 (幂等), 于是它天然出现在左侧栏里。
+        from vibedollar_v2.pipeline import warmup_sub as _ws
+        _ws.ensure(key, conn)
+        _wsum = _ws.summary(key, conn=conn)
         subs = conn.execute(
             "SELECT id, product, status, created_at, last_run_at, last_run_n, total_leads, "
-            "sd_json FROM product_subs WHERE api_key=? ORDER BY id DESC", (key,)).fetchall()
+            "sd_json, COALESCE(track_type,'') FROM product_subs WHERE api_key=? ORDER BY id DESC",
+            (key,)).fetchall()
         # 真实库存统计 (2026-09-03 — 工作台四区数字; 原逐订阅查 new 一次)
         stats = sub_pool_stats(conn, key)
         result = []
-        for sid, product, status, created, last_run, last_n, total, sd_json in subs:
+        for sid, product, status, created, last_run, last_n, total, sd_json, track_type in subs:
             st = stats.get(int(sid), {"new": 0, "sent": 0, "delivered": 0, "rejected": 0})
+            _is_wu = str(track_type or "") == _ws.TRACK_TYPE
             result.append({
                 "id": sid, "product": product, "status": status,
+                # 2026-09-24: 工作台按 track_type 决定显示哪些面板 (养号订阅只显示养号面板)
+                "track_type": str(track_type or ""),
                 "created_at": created, "last_run_at": last_run,
                 "last_run_new": last_n, "total_leads": total,
                 "new_leads": st.get("new", 0),
@@ -3935,6 +3944,8 @@ def vibe_list_subs(
                 "stats": {"new": st.get("new", 0), "sent": st.get("sent", 0),
                           "delivered": st.get("delivered", 0),
                           "rejected": st.get("rejected", 0)},
+                # 养号订阅: 侧栏/工作台显示"今日 x/5 + 存活"而不是线索数 (它没有线索)
+                "warmup": (_wsum if _is_wu else None),
             })
         return {"ok": True, "data": {"subscriptions": result, "count": len(result)}}
     finally:
@@ -6117,7 +6128,14 @@ def vibe_warmup_subs(
     key = _require_auth_read(headers)
     _ensure_schema()
     from vibedollar_v2.pipeline import warmup as _wu
+    from vibedollar_v2.pipeline import warmup_sub as _ws
     d = _wu.warmup_plan(key)
+    # 2026-09-24 (归一化): 养号 = 一条**订阅** (默认开) —— 把它的状态/今日进度/配额口径一起回,
+    #   界面与 agent 都能看出"这是订阅、能暂停、占 leads 配额、今天还能发几条"。
+    try:
+        d["subscription"] = _ws.summary(key, create=True)
+    except Exception as e:  # noqa: BLE001
+        d["subscription"] = {"error": str(e)[:120]}
     rechecked = None
     if recheck:
         try:
@@ -6241,6 +6259,19 @@ def vibe_warmup_log(
     if not out.get("ok"):
         return _err(out.get("error") or "记录失败", "retry later")
     out["today"] = _wu.today_stats(key)
+    # 2026-09-24 (owner: 养号"占用 leads 配额"): 每发出 1 条养号评论 = 1 条 leads_used (同一本账),
+    #   单位与 5 条/天 同量纲 (见 pipeline/warmup_sub.py 的 QUOTA_UNIT)。
+    from vibedollar_v2.pipeline import warmup_sub as _ws
+    _daily = _ws.today(key)
+    _chg = _ws.charge(key, 1)
+    out["subscription"] = _ws.summary(key, create=True)
+    out["quota"] = {"charged": int(_chg.get("charged") or 0),
+                    "unit": _ws.QUOTA_UNIT, "note": _ws.QUOTA_NOTE,
+                    "daily": _daily}
+    if _daily.get("over_cap"):
+        out["quota"]["over_cap_note"] = ("今天已发 %d 条 (上限 %d) —— 节奏纪律: 分散到 2-3 个社区, "
+                                         "同社区隔 30 分钟以上; 明天再发更安全"
+                                         % (_daily.get("used"), _daily.get("cap")))
     # 2026-09-23 (owner: "发出去会监控效果吗?"): 记完账立刻回一份**最新效果** (含刚记这条的
     #   存活状态), 让 agent/界面不用再猜; 之后的赞数/存活变化由 6h 巡检腿持续更新。
     try:
@@ -6306,7 +6337,18 @@ def vibe_warmup_threads(
     s = norm_sub(sub)
     if not s:
         return _err("sub 不能为空", "pass the subreddit name without r/")
+    # 2026-09-24 (归一化): 养号订阅被**暂停/取消**时不再发帖单 —— 这是以前没有的"关掉养号"开关
+    from vibedollar_v2.pipeline import warmup_sub as _ws
+    _sub = _ws.summary(key, create=True)
+    if not _sub.get("active"):
+        return {"ok": True, "data": {
+            "sub": s, "threads": [], "returned": 0, "with_draft": 0,
+            "subscription": _sub,
+            "paused": True,
+            "note": ("养号订阅现在是 %s —— 已暂停/关闭, 不再发帖单。"
+                     "在左侧栏把它恢复 (active) 再继续。" % _sub.get("status"))}}
     d = _wu.threads(key, s, limit=limit, order=order, refresh=bool(refresh), force=bool(force))
+    d["subscription"] = _sub
     n_draft = int(d.get("with_draft") or 0)
     n_posts = int(d.get("returned") or 0)
     d["next"] = ({"do": "vibe_warmup_prompt",

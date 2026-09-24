@@ -976,6 +976,11 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       var st = s.status === 'active' ? 'active' : (s.status === 'cancelled' ? 'cancelled' : 'pending');
       var stTxt = s.status === 'active' ? T('sub.active') : (s.status === 'cancelled' ? T('sub.cancelled') : T('sub.pending'));
       var newLeads = Number(s.new_leads || 0);
+      // 2026-09-24: 养号订阅显示"今日 x/5 · 状态"(它没有线索数), 与需求订阅区别开
+      var wu = (s.track_type === 'warmup') ? (s.warmup || {}) : null;
+      var wuDaily = (wu && wu.daily) || {};
+      var metaTxt = wu ? (T('wu.sideMeta', { u: wuDaily.used || 0, c: wuDaily.cap || 5 }))
+                       : (T('sub.newLeads') + ': <b>' + newLeads + '</b>');
       var on = state.curSub && state.curSub.id === s.id ? ' on' : '';
       return '<button class="subnav-item' + on + '" data-sid="' + s.id + '">' +
         // 2026-09-06 布局: 产品名包 .p (CSS 2 行截断 — 长描述不再撑高卡片)
@@ -984,7 +989,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
         '</span>' +
         '<span class="n-meta">' +
         '<span class="st ' + st + '">' + esc(stTxt) + '</span>' +
-        '<span>' + esc(T('sub.newLeads')) + ': <b>' + newLeads + '</b></span>' +
+        '<span>' + (wu ? metaTxt : esc(T('sub.newLeads')) + ': <b>' + newLeads + '</b>') + '</span>' +
         '</span></button>';
     }).join('');
     list.querySelectorAll('.subnav-item').forEach(function (card) {
@@ -1319,7 +1324,9 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     showView('wb');
     applyLang();
     renderWorkbenchHead();
-    setWbTab('pending');   // 2026-09-11: 默认落在「待评分」(人工判定的入口)
+    // 2026-09-24: 养号订阅默认落在「养号」面板, 其它 tab 直接隐藏 (见 wbTabsFor)
+    setWbTab((s && s.track_type === 'warmup') ? 'warmup' : 'pending');
+    applyWbTabVisibility();
     // 数据拉取 (A): 无缓存/上次失败才拉 — 缓存命中零 MCP、零空窗
     if (entry.dState !== 'ok') loadDelivered(sid);
     if (entry.rState !== 'ok') loadRejected(sid);
@@ -2036,8 +2043,22 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     pending: 'wbTabPending', related: 'wbTabRelated', recycle: 'wbTabRecycle',
     kw: 'wbTabKw', sd: 'wbTabSd', warmup: 'wbTabWarmup',
   };
+  // 2026-09-24 (owner: "把养号真正的和订阅功能归一化, 将养号作为一个订阅"):
+  //   养号订阅 (track_type='warmup') 打开后**只显示养号面板** —— 它没有线索/词表/供需。
+  function wbTabsFor(sub) {
+    return (sub && sub.track_type === 'warmup') ? ['warmup'] : WB_TABS;
+  }
+  function applyWbTabVisibility() {
+    var vis = wbTabsFor(state.curSub);
+    WB_TABS.forEach(function (t) {
+      var btn = $(WB_TAB_BTN[t]);
+      if (btn) btn.style.display = (vis.indexOf(t) === -1 ? 'none' : '');
+    });
+    if (vis.indexOf(wbTab) === -1) setWbTab(vis[0]);
+  }
   function setWbTab(tab) {
-    var on = WB_TABS.indexOf(tab) !== -1 ? tab : 'pending';
+    var vis = wbTabsFor(state.curSub);
+    var on = vis.indexOf(tab) !== -1 ? tab : vis[0];
     wbTab = on;
     WB_TABS.forEach(function (t) {
       var btn = $(WB_TAB_BTN[t]);

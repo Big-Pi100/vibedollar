@@ -319,8 +319,26 @@ def t_l3_calibration():
        "强/弱两段判定结构在 (强招测试 + 优先级列表)")
 
 
+def t_warmup_as_subscription():
+    """养号订阅的纯函数位 (清单来源 / 配额单位 / 档位无关)。"""
+    print("== 养号 = 一条订阅 (纯函数位) ==")
+    from vibedollar_v2.pipeline import warmup_sub as ws
+    ck(ws.TRACK_TYPE == "warmup" and ws.DAILY_CAP == 5,
+       "ws.a TRACK_TYPE=warmup + 5 条/天 上限 (owner: 节奏不变)")
+    ck("leads_used" in ws.QUOTA_UNIT and "1 条" in ws.QUOTA_UNIT,
+       "ws.b 配额单位 = 1 条发出的养号评论 = 1 条 leads_used (同一量纲, 客户端看得懂)")
+    subs = ws.seed_communities()
+    ck(len(subs) >= 5 and all(s and s.lower() == s or s for s in subs),
+       "ws.c 社区清单来自 WARMUP_SEED 的 comment 社区 (与面板同一份真源, 共 %d 个)" % len(subs))
+    ck(not any(str(x).lower() in ("memes", "dankmemes", "funny") for x in subs),
+       "ws.d 清单不含已知高风险社区 (memes/dankmemes/funny)")
+    ck("免费档" in ws.QUOTA_NOTE and "付费档" in ws.QUOTA_NOTE,
+       "ws.e 口径写清: 包含在所有付费档 (免费档也能开) + 占用 leads 配额")
+
+
 if __name__ == "__main__":
-    for fn in (t_g1, t_g2g3, t_g4, t_g5, t_g6, t_g7, t_g8, t_dq, t_intent, t_l3_calibration):
+    for fn in (t_g1, t_g2g3, t_g4, t_g5, t_g6, t_g7, t_g8, t_dq, t_intent, t_l3_calibration,
+               t_warmup_as_subscription):
         fn()
     print()
     if FAILS:

@@ -1499,6 +1499,40 @@ def t_fresh_layer():
        "1aw.g 报告「采集 / 养号巡检」段能看到新鲜层一行")
 
 
+def t_warmup_as_subscription():
+    """1ax. **养号 = 一条订阅** (2026-09-24 owner: "把养号真正的和订阅功能归一化, 将养号作为一个订阅")。
+
+    为什么: 养号缺的不是"独立入口", 是**订阅这层状态机** —— 没有开关(关不掉)、没有清单、没有配额账本、
+    进不了侧栏(左侧栏只渲染 product_subs)。归一化后与触达订阅共用外壳: product_subs(track_type='warmup')
+    + product_sub_list(养号社区清单) + status(开/暂停/关) + usage_log.leads_used(**同一本配额账**)。
+    owner 四条口径: 所有付费档(免费也能开) / **占用 leads 配额** / 5 条/天不变 / **默认开**。
+    """
+    print("== 1ax. 养号 = 一条订阅 (归一化深度 1) ==")
+    ws = src("vibedollar_v2/pipeline/warmup_sub.py")
+    ck('TRACK_TYPE = "warmup"' in ws and "def ensure(" in ws and "def materialize(" in ws
+       and "def active(" in ws and "def charge(" in ws and "DAILY_CAP = 5" in ws,
+       "1ax.a 养号订阅模块: 默认开(ensure) + 清单物化 + 状态判定 + 配额记账 + 5 条/天上限")
+    ck("product_sub_list" in ws and "WARMUP_SEED" in ws and "usage_log" in ws
+       and "leads_used" in ws,
+       "1ax.b 清单落 product_sub_list (与需求池同表不同订阅) + 配额落 usage_log.leads_used (同一本账)")
+    mcp = src("vibedollar_v2/mcp_server.py")
+    ck("warmup_sub as _ws" in mcp and "_ws.ensure(key, conn)" in mcp
+       and '"track_type": str(track_type or "")' in mcp,
+       "1ax.c vibe_list_subs 保证「默认开」+ 下发 track_type (侧栏/工作台据此渲染)")
+    ck('_ws.charge(key, 1)' in mcp and "QUOTA_UNIT" in mcp and '_sub.get("active")' in mcp,
+       "1ax.d 记账即计配额 + 暂停/取消后不再发帖单 (以前没有的开关)")
+    wp = src("vibedollar_v2/pipeline/warmup.py")
+    ck("track_type='warmup' AND status IN ('paused','cancelled')" in wp,
+       "1ax.e 复查腿尊重订阅状态 (关了就不复查, 不白烧档案请求)")
+    js = src("site/js/app.js")
+    ck("wbTabsFor" in js and "track_type === 'warmup'" in js and "applyWbTabVisibility" in js
+       and "'warmup'" in js,
+       "1ax.f 工作台按 track_type 只显示养号面板 (养号订阅没有线索/词表/供需)")
+    tx = src("site/js/app-texts.js")
+    ck("wu.sideMeta" in tx and "wu.quotaNote" in tx,
+       "1ax.g 侧栏显示「今日 x/5」+ 界面写清配额口径 (zh/en 两份都齐)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1551,6 +1585,7 @@ def main():
     t_lead_intent()
     t_l3_calibration()
     t_fresh_layer()
+    t_warmup_as_subscription()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

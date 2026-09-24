@@ -231,6 +231,11 @@ window.VibeLangTexts = {
   'wu.loading': { zh: "正在取养号清单…", en: "Loading warm-up list…" },
   'wu.sub': { zh: "扫描低风险社区 → 复制任务书给 agent → 发完记账", en: "Scan a low-risk sub → hand the task book to your agent → log it" },
   'wu.today': { zh: "今天 {n} 条", en: "{n} today" },
+  // 2026-09-24 (归一化): 养号是一条订阅 —— 侧栏显示"今日 x/5"(它没有线索数), 界面说清配额口径
+  'wu.sideMeta': { zh: "今日 {u}/{c} 条", en: "{u}/{c} today" },
+  'wu.subProduct': { zh: "养号 · Karma", en: "Warm-up · Karma" },
+  'wu.quotaNote': { zh: "养号包含在所有付费档；每发 1 条评论占 1 条 leads 配额（每天上限 {c} 条）",
+                    en: "Warm-up is included in every paid tier; each posted comment uses 1 lead of your quota (max {c}/day)" },
   'wu.refresh': { zh: "刷新", en: "Refresh" },
   'wu.scanning': { zh: "正在扫这个社区的本地语料…", en: "Scanning this sub's corpus…" },
   'wu.pickSub': { zh: "选一个社区开始", en: "Pick a subreddit" },

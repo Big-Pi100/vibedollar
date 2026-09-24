@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""**养号 = 一条订阅** (2026-09-24 owner 定调: "把养号真正的和订阅功能归一化, 将养号作为一个订阅")。
+
+为什么归一化 (而不是"再给它加个侧栏入口"):
+  养号一直缺的不是"独立入口", 而是**订阅这层状态机** —— 没有开关 (关不掉)、没有清单
+  (社区散在代码常量里)、没有配额账本、进不了侧栏 (左侧栏只渲染 product_subs 行)。
+  归一化后它和触达订阅共用同一套外壳:
+    · product_subs 行 (track_type='warmup')  —— 侧栏 / 工作台 / 暂停 / 取消全部复用;
+    · product_sub_list                       —— **养号社区清单** (与需求线索池互不干扰);
+    · status                                 —— active / paused / cancelled = 开 / 暂停 / 关;
+    · usage_log.leads_used                   —— **同一本配额账** (owner: 占用 leads 配额)。
+
+owner 2026-09-24 的四条口径 (照做, 不再问):
+  · **包含在所有付费档** (免费档也能开) —— 不做档位判断;
+  · **占用 leads 配额** —— 单位 = **发出的一条养号评论** (不是"取一个帖");
+    为什么选这个单位: ① 与 5 条/天 的节奏**同一量纲**, 不打架; ② 只有真发出去才花配额, 诚实;
+  · **5 条/天 节奏不变** —— DAILY_CAP=5 既是节奏目标也是配额上限;
+  · **默认开** —— 每个账号都自动有这条订阅 (ensure 幂等; 显式 paused/cancelled 才算关)。
+
+深度 (owner 批"同意建议" = 先 1 后 2):
+  · **深度 1 (本模块, 已落地)**: 订阅外壳 + 清单 + 状态机 + 配额记账; 产出 / 交付仍走既有养号腿
+    (vibe_warmup_subs / threads / prompt / log), 规矩与纪律一条不改;
+  · 深度 2 (下一轮): 养号帖也由 run_product_pipeline 产出、由 vibe_leads 统一领取 —— 那样会
+    天然共用配额账本 + 轮转公平 + **新上线的新鲜层** (刚发的帖最容易拿赞, 正是攒 karma 的甜点)。
+"""
+from __future__ import annotations
+
+import time
+
+TRACK_TYPE = "warmup"
+DISPLAY_NAME = "Karma Warm-up"      # 侧栏 / 工作台显示名 (界面按语言渲染; 服务端只给这一个名字)
+DAILY_CAP = 5                       # owner: "5 条/天 的节奏不变" (= 节奏目标, 也是配额单位上限)
+QUOTA_UNIT = "1 条发出的养号评论 = 1 条 leads_used"
+QUOTA_NOTE = "包含在所有付费档 (免费档也能开); 占用 leads 配额: " + QUOTA_UNIT
+
+
+def _now() -> str:
+    return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _conn():
+    from vibedollar_v2.pipeline.metrics import _conn as _c
+    return _c()
+
+
+def seed_communities() -> list:
+    """养号社区清单的来源 = WARMUP_SEED 里 role='comment' 的社区 (与面板同一份真源, 不另写一份)。"""
+    try:
+        from vibedollar_v2.pipeline.warmup import WARMUP_SEED
+    except Exception:  # noqa: BLE001
+        return []
+    out, seen = [], set()
+    for x in WARMUP_SEED:
+        s = str(x.get("sub") or "").strip()
+        if not s or str(x.get("role") or "") != "comment":
+            continue
+        if s.lower() in seen:
+            continue
+        seen.add(s.lower())
+        out.append(s)
+    return out
+
+
+def get(api_key: str, conn=None) -> dict:
+    """读该账号的养号订阅 (没有 → {})。**不建行** —— 调度 / 只读路径用这个。"""
+    own = conn is None
+    try:
+        c = conn or _conn()
+    except Exception:  # noqa: BLE001
+        return {}
+    try:
+        r = c.execute("SELECT id, status, product, track_type FROM product_subs "
+                      "WHERE api_key=? AND track_type=? ORDER BY id LIMIT 1",
+                      (api_key, TRACK_TYPE)).fetchone()
+        return dict(r) if r else {}
+    except Exception:  # noqa: BLE001
+        return {}
+    finally:
+        if own:
+            try:
+                c.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def status_of(api_key: str, conn=None) -> str:
+    """'active' / 'paused' / 'cancelled' / '' (没有行 = **默认开**, 由 active() 判为开)。"""
+    return str((get(api_key, conn) or {}).get("status") or "")
+
+
+def active(api_key: str, conn=None) -> bool:
+    """默认开: 没有行也算开 (owner 定"默认开"); 只有显式 paused/cancelled 才算关。"""
+    return status_of(api_key, conn) not in ("paused", "cancelled")
+
+
+def materialize(sub_id: int, conn=None) -> int:
+    """把养号社区清单写进 product_sub_list (幂等: 唯一键 (sub_id, sub))。返回新增条数。"""
+    if not sub_id:
+        return 0
+    own = conn is None
+    try:
+        c = conn or _conn()
+    except Exception:  # noqa: BLE001
+        return 0
+    n = 0
+    try:
+        for s in seed_communities():
+            cur = c.execute("INSERT OR IGNORE INTO product_sub_list (sub_id, sub, added_at, source) "
+                            "VALUES (?,?,?,'warmup_seed')", (sub_id, s, _now()))
+            if getattr(cur, "rowcount", 0):
+                n += 1
+        c.commit()
+    except Exception as e:  # noqa: BLE001
+        print("[warmup_sub] 物化社区清单失败 sub=%s: %r" % (sub_id, e), flush=True)
+    finally:
+        if own:
+            try:
+                c.close()
+            except Exception:  # noqa: BLE001
+                pass
+    return n
+
+
+def ensure(api_key: str, conn=None) -> dict:
+    """保证该账号有一条养号订阅 (幂等, **默认开**) + 社区清单物化。返回 {sub_id, created, communities}。"""
+    own = conn is None
+    created, sid, n = False, 0, 0
+    try:
+        c = conn or _conn()
+    except Exception as e:  # noqa: BLE001
+        return {"sub_id": 0, "created": False, "communities": 0, "error": str(e)[:80]}
+    try:
+        row = get(api_key, c)
+        if row:
+            sid = int(row.get("id") or 0)
+        else:
+            c.execute("INSERT INTO product_subs (api_key, product, status, created_at, product_id, "
+                      "lang, track_type, signal_min_weight) VALUES (?,?,?,?,0,'en',?,0)",
+                      (api_key, DISPLAY_NAME, "active", _now(), TRACK_TYPE))
+            row = get(api_key, c)
+            sid = int((row or {}).get("id") or 0)
+            created = True
+        n = materialize(sid, c)
+        c.commit()
+    finally:
+        if own:
+            try:
+                c.close()
+            except Exception:  # noqa: BLE001
+                pass
+    return {"sub_id": sid, "created": created, "communities": n}
+
+
+def communities(api_key: str, conn=None) -> list:
+    """该账号养号订阅的社区清单 (product_sub_list)。"""
+    sid = int((get(api_key, conn) or {}).get("id") or 0)
+    if not sid:
+        return []
+    own = conn is None
+    try:
+        c = conn or _conn()
+    except Exception:  # noqa: BLE001
+        return []
+    try:
+        return [str(dict(r).get("sub")) for r in
+                c.execute("SELECT sub FROM product_sub_list WHERE sub_id=? ORDER BY sub", (sid,))]
+    except Exception:  # noqa: BLE001
+        return []
+    finally:
+        if own:
+            try:
+                c.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def today(api_key: str) -> dict:
+    """今日养号进度 (used / cap / left + 分社区) —— 节奏与配额同一口径。"""
+    used, by_sub, total = 0, [], 0
+    try:
+        from vibedollar_v2.pipeline.warmup import today_stats
+        t = today_stats(api_key) or {}
+        used = int(t.get("today") or 0)
+        by_sub = t.get("by_sub") or []
+        total = int(t.get("total") or 0)
+    except Exception:  # noqa: BLE001
+        pass
+    return {"used": used, "cap": DAILY_CAP, "left": max(0, DAILY_CAP - used),
+            "over_cap": used >= DAILY_CAP, "by_sub": by_sub, "total": total}
+
+
+def charge(api_key: str, n: int = 1, tool: str = "vibe_warmup_log", conn=None) -> dict:
+    """**占用 leads 配额** (owner 定): 每发出 1 条养号评论写 1 条 leads_used (同一本账)。
+
+    与触达的区别只在**单位**: 触达是"领一条线索"计费, 养号是"发出一条评论"计费 ——
+    因为养号的 5 条/天 节奏本身就是"发出多少条", 用同一个量纲客户才看得懂。
+    """
+    n = int(n or 0)
+    if n <= 0:
+        return {"charged": 0}
+    own = conn is None
+    try:
+        c = conn or _conn()
+    except Exception as e:  # noqa: BLE001
+        return {"charged": 0, "error": str(e)[:80]}
+    try:
+        c.execute("INSERT INTO usage_log (api_key, tool, cost_usd, ts, leads_used) VALUES (?,?,?,?,?)",
+                  (api_key, tool, 0.0, _now(), n))
+        c.commit()
+        return {"charged": n, "unit": QUOTA_UNIT}
+    except Exception as e:  # noqa: BLE001
+        print("[warmup_sub] 配额记账失败 %s: %r" % (str(api_key)[:18], e), flush=True)
+        return {"charged": 0, "error": str(e)[:80]}
+    finally:
+        if own:
+            try:
+                c.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def summary(api_key: str, create: bool = False, conn=None) -> dict:
+    """养号订阅摘要 (侧栏 / 工作台 / 回执共用): 状态 + 今日进度 + 配额口径。
+
+    create=True 时缺行会补建 (调用方 = 用户交互路径); 默认**不建行** (只读路径不写库)。
+    """
+    if create:
+        ensure(api_key, conn)
+    row = get(api_key, conn)
+    st = str(row.get("status") or "") or "active"
+    return {"sub_id": int(row.get("id") or 0), "status": st, "track_type": TRACK_TYPE,
+            "product": row.get("product") or DISPLAY_NAME,
+            "active": st not in ("paused", "cancelled"),
+            "communities": len(communities(api_key, conn)),
+            "daily": today(api_key), "quota_note": QUOTA_NOTE}
