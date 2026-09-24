@@ -896,6 +896,15 @@ def main():
                      f" ({store.get('comment_age_h','?')}h 前)")
             L.append(f"- 评论 24h 新增: {store.get('comment_new_24h','?')}"
                      f" | 命中水位非空 {store.get('comment_matched','?')}")
+            # §3.42 后续: 每日腿算的**精确值** (带计算时刻; 过旧显式标注)
+            if store.get("comment_rows_exact"):
+                _stale = " ⚠️ 已 %sh 未更新" % store.get("store_metrics_age_h") \
+                    if store.get("store_metrics_stale") else ""
+                L.append(f"- 库存精确值 (每日腿 {store.get('store_metrics_at','?')} 计算{_stale}): "
+                         f"comment {store.get('comment_rows_exact')} 行"
+                         f" / {store.get('comment_subs_exact','?')} sub"
+                         f" | post {store.get('post_rows_exact','?')} 行"
+                         f" | created_utc=0 {store.get('comment_created_zero_pct_exact','?')}%")
             # P3-b (2026-09-18): 评论时间基准 —— created_utc=0 占比 (P2 读路径已统一
             #   兜底到 fetched_at; 回填是被动的, 占比降不下去 = 取货面还没覆盖到这些行)
             L.append(f"- 评论时间基准: created_utc=0 占 "

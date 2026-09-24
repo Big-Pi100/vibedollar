@@ -43,6 +43,42 @@ def _migrate(conn: sqlite3.Connection):
     conn.commit()
 
 
+def store_metrics_exact(conn=None) -> dict:
+    """**库存/覆盖/时间基准的精确值** (§3.42 后续, 2026-09-24) —— 每天算一次, 供巡检读缓存。
+
+    为什么不当场在巡检里算: 这几个都是**全表聚合**, 1,265 万行 / 8.3 GB 实测 ——
+    COUNT(*) 13.2s + COUNT(DISTINCT lower(sub)) 32.3s + created_utc=0 FILTER 26.2s +
+    post_store COUNT(*) 33.1s ≈ **105s**, 而巡检有 240s 总预算 (实测已因此整段变红)。
+    所以: 每日腿算精确值 → 落 run_log(event='store_metrics'); 巡检读缓存值 + 标注计算时刻,
+    过旧就标 🟡 (报告里保留估算/抽样值), **绝不拿估算冒充精确**。
+
+    返回 {comment_rows, comment_subs, post_rows, created_zero, created_total,
+          created_zero_pct, duration_s}。
+    """
+    own = conn is None
+    c = conn or _conn()
+    t0 = time.time()
+    try:
+        comment_rows = int(c.execute("SELECT COUNT(*) FROM comment_store").fetchone()[0] or 0)
+        comment_subs = int(c.execute(
+            "SELECT COUNT(DISTINCT lower(sub)) FROM comment_store").fetchone()[0] or 0)
+        cz = c.execute("SELECT COUNT(*) FILTER (WHERE COALESCE(created_utc,0)=0), COUNT(*) "
+                       "FROM comment_store").fetchone()
+        created_zero, created_total = int(cz[0] or 0), int(cz[1] or 0)
+        post_rows = int(c.execute("SELECT COUNT(*) FROM post_store").fetchone()[0] or 0)
+    finally:
+        if own:
+            try:
+                c.close()
+            except Exception:  # noqa: BLE001
+                pass
+    return {"comment_rows": comment_rows, "comment_subs": comment_subs, "post_rows": post_rows,
+            "created_zero": created_zero, "created_total": created_total,
+            "created_zero_pct": (round(created_zero * 100.0 / created_total, 2)
+                                 if created_total else None),
+            "duration_s": round(time.time() - t0, 1)}
+
+
 def post_id_from_url(url: str) -> str:
     """从 Reddit 链接抽帖子 id (base36) —— post_store/comment_store 的稳定键。
 

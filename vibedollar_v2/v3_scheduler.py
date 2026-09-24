@@ -479,6 +479,21 @@ def run_daily(cfg) -> dict:
                   % (_ks.get("accounts"), _ks.get("written")))
     except Exception as e:  # noqa: BLE001 — 快照失败不影响 daily
         run_log.log("karma_obs", False, str(e)[:160])
+    # -2.11. **库存精确值** (§3.42 后续): 巡检要精确的库存/覆盖/时间基准, 但那些是全表聚合
+    #   (~105s / 1,265 万行) —— 放进每小时巡检会吃光 240s 预算。所以每天算一次落 run_log,
+    #   巡检读缓存值 + 标注计算时刻 (过旧标 🟡, 不拿估算冒充精确)。
+    try:
+        from vibedollar_v2.pipeline import metrics as _mx
+        _sm = _mx.store_metrics_exact()
+        run_log.log("store_metrics", True,
+                    "comment_rows=%d subs=%d post_rows=%d zero=%d total=%d pct=%s dur=%s"
+                    % (_sm["comment_rows"], _sm["comment_subs"], _sm["post_rows"],
+                       _sm["created_zero"], _sm["created_total"], _sm["created_zero_pct"],
+                       _sm["duration_s"]))
+        print("[v3-scheduler] daily: 库存精确值 comment=%d sub=%d post=%d (%.1fs)"
+              % (_sm["comment_rows"], _sm["comment_subs"], _sm["post_rows"], _sm["duration_s"]))
+    except Exception as e:  # noqa: BLE001 — 库存统计失败不影响 daily
+        run_log.log("store_metrics", False, str(e)[:160])
     # -3. 候选积压邮件通知 (用户定稿: "有 N 个新客户正在等你")
     try:
         notif = check_lead_notifications()

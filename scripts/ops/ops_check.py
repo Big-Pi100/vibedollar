@@ -1962,6 +1962,31 @@ try:
         # 行数 / 完整性 (post_store 复用 §3 计数与 §10 tsv 扫描 — 不重复扫大表)
         _sv["post_rows"] = OUT["data"].get("post_store")
         _sv["post_store_est"] = bool(OUT["data"].get("post_store_est"))
+        # §3.42 后续: **精确**库存/覆盖/时间基准来自每日腿 (run_log event='store_metrics') ——
+        #   上面那些是巡检现场能负担的估算/抽样; 精确值每天算一次, 这里读缓存 + 标计算时刻,
+        #   超过 26h 没更新就 🟡 (报告里继续用估算值, 但明说它过期了)。
+        try:
+            _smr = c14.execute(
+                "SELECT ts, detail FROM run_log WHERE event='store_metrics' AND ok=1 "
+                "ORDER BY id DESC LIMIT 1").fetchone()
+            if _smr:
+                _sts, _sdet = str(_smr[0]), str(_smr[1] or "")
+                _smd = dict(re.findall(r"([a-z_]+)=([\w.\-]+)", _sdet))
+                _sv["store_metrics_at"] = _sts[:16]
+                _sv["store_metrics_age_h"] = _age_h(_sts)
+                _sv["comment_rows_exact"] = int(_smd.get("comment_rows") or 0)
+                _sv["comment_subs_exact"] = int(_smd.get("subs") or 0)
+                _sv["post_rows_exact"] = int(_smd.get("post_rows") or 0)
+                _sv["comment_created_zero_pct_exact"] = _smd.get("pct")
+                # ⚠️ 不能写 (age or 999) > 26 —— age=0.0 是 falsy, 会立刻误报"已 0.0h 未更新"
+                _age = _sv.get("store_metrics_age_h")
+                _sv["store_metrics_stale"] = bool(_age is None or float(_age) > 26)
+                if _sv["store_metrics_stale"]:
+                    _sa("🟡", "库存精确值已 %sh 未更新 (每日腿 store_metrics 没跑) —— "
+                              "报告里的估算/抽样值仍在, 但精确值过期"
+                        % _sv.get("store_metrics_age_h"))
+        except Exception as e:  # noqa: BLE001
+            _sv["store_metrics_err"] = str(e)[:80]
         _sv["post_tsv_null"] = (OUT.get("integrity") or {}).get("tsv_null")
         _sv["comment_rows"] = int(
             c14.execute("SELECT COUNT(*) FROM comment_store").fetchone()[0] or 0)

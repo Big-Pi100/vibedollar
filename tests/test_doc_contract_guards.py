@@ -1488,6 +1488,20 @@ def t_advice_latency_fix():
     ck("建议索引" in src("scripts/ops/inspect.py") and "reltuples 估算" in src("scripts/ops/inspect.py")
        and "1% 抽样" in src("scripts/ops/inspect.py"),
        "1at.i 报告里既有索引一行, 也**显式标出**估算/抽样口径 (估算冒充精确比不报更糟)")
+    # §3.42 后续 (owner 认可 A): 精确值挪到**每日腿**, 巡检读缓存 + 标计算时刻; 过旧标 🟡 而不是
+    #   拿估算冒充精确 —— 这样巡检不再为精确性付出 105s/小时的代价。
+    _mx = src("vibedollar_v2/pipeline/metrics.py")
+    _sch = src("vibedollar_v2/v3_scheduler.py")
+    ck("def store_metrics_exact(" in _mx and "duration_s" in _mx,
+       "1at.n 精确库存聚合成一个函数 (每天算一次, 带耗时)")
+    ck('run_log.log("store_metrics"' in _sch and "store_metrics_exact()" in _sch,
+       "1at.o 每日腿记一笔 store_metrics (失败不影响 daily)")
+    ck("event='store_metrics'" in oc and "store_metrics_at" in oc and "store_metrics_stale" in oc,
+       "1at.p 巡检读每日腿的缓存值 + 计算时刻 (精确值不再在现场算)")
+    ck("_age is None or float(_age) > 26" in oc and "_age or 999" not in oc,
+       "1at.q 过旧判定不踩 falsy-zero (age=0.0 曾被 or-999 判成过期, 当场误报 🟡)")
+    ck("库存精确值" in src("scripts/ops/inspect.py") and "每日腿" in src("scripts/ops/inspect.py"),
+       "1at.r 报告显式给出「库存精确值 (每日腿 … 计算)」一行")
 
 
 def t_lead_intent():
