@@ -54,24 +54,29 @@ S_SELF = "self_deleted"           # 作者自己删
 S_UNKNOWN = "unknown"
 
 # ── 作者归属 (2026-09-24 §3.39 owner: "这个号没被禁吧" → 修熔断漏判) ──────────────
-# 站方移除评论后，档案里 `author` 会变成 `[deleted]`（实测: 该账号 2 条触达就是
+# 评论被移除后，档案里 `author` 会变成 `[deleted]`（实测: 该账号 2 条触达就是
 # body=[removed] + author=[deleted]）。而熔断/节流都按 `outreach_author` 计数 ——
-# 于是**最该拦的场景**（站方动手）永远数不到: 实测 7 天内 2 条被移除，`removed_7d` 还是 0。
+# 于是**最该拦的场景**（这一类）永远数不到: 实测 7 天内 2 条被移除，`removed_7d` 还是 0。
 # 口径: 发现路径本来就只按**当前用户名**搜（`fetch_author_comments(username)`），
 #   所以作者被抹掉时，归属仍然是确定的 —— 存**我们查询的那个用户名**，而不是 `[deleted]`。
-#   `outreach_author_src` 如实记下这个事实（'query' = 站方把作者抹了），报告与后续统计都用得到。
+#   `outreach_author_src` 如实记下这个事实（'query' = 档案当时没给出可用作者 = 这条被移除得更彻底/更早），报告/统计都用得到。
+# ⚠️ 更正 (owner 2026-09-24 一手观察推翻我原先的推断): 那两条其实是**版主手动删的**, 不是平台删的。
+#   所以「档案把作者也抹了」**不能推出是谁删的** —— 档案对被移除的评论就是会一并抹掉作者;
+#   而公开 API 根本不填 banned_by / mod_reason_title / mod_reports, 拿「这些字段为空」论证
+#   「不是版主删的」是无效证据 (我自己就犯过这个错, 记在 §3.39)。这条路径只能回答「被移除了」。
 UNKNOWN_AUTHORS = ("", "[deleted]", "[removed]", "deleted", "removed")
 SRC_AUTHOR = "author"          # Reddit 如实返回的作者
-SRC_QUERY = "query"            # 作者被站方抹掉 → 用我们查询的用户名归属
+SRC_QUERY = "query"            # 档案没给出可用作者 → 用查询的用户名归属 (不代表谁删的)
 
 
 def author_for_store(queried: str, returned: str) -> tuple:
     """决定写进 outreach_author 的值与来源标记 → `(author, src)`。
 
     为什么不能原样存 `[deleted]`: 熔断（7 天 ≥2 条被移除 → 停 48h）与冷号节流都按
-    `outreach_author` 计数，存 `[deleted]` 等于把**站方移除**这一类彻底漏掉（实测漏判 2/2）。
+    `outreach_author` 计数，存 `[deleted]` 等于把这批**全漏掉**（实测 2/2 —— 而那两条还是版主删的）。
     反过来也不能一律存查询名: 只有当 Reddit **没给出可用作者**时才回填，
-    真作者可用时如实保留（否则"作者是不是被抹了"这个信号就丢了）。
+    真作者可用时如实保留（否则"这条在档案里已经被抹了"这个事实就丢了）。
+    口径别越界: 回填只解决**计数归属**，**不表示是谁删的**（版主删 / 平台删，档案分不出）。
     """
     r = str(returned or "").strip()
     if r.lower() in UNKNOWN_AUTHORS:
@@ -157,7 +162,7 @@ def match_comments(comments: list[dict], leads: list[dict]) -> list[dict]:
         out.append({"lead_id": lead.get("id"), "comment_id": cid, "form": form,
                     "posted_at": int(c.get("created_utc") or 0),
                     "state": classify_state(c), "score": int(c.get("score") or 0),
-                    # 原始 author 一路带到写库，才能区分"作者被站方抹了"与"作者就是他" (§3.39)
+                    # 原始 author 一路带到写库，才能区分"档案没给出作者"与"作者就是他" (§3.39)
                     "raw_author": str(c.get("author") or "")})
     return out
 
@@ -268,7 +273,7 @@ def _write_match(lead_id: int, cid: str, username: str, posted_at: int,
                  author_src: str = SRC_AUTHOR) -> None:
     """登记一次触达: 只写 `outreach_*` 这些**事实**列。
 
-    `username` 是**写进 `outreach_author` 的归属**: 正常是 Reddit 返回的作者, 作者被站方
+    `username` 是**写进 `outreach_author` 的归属**: 正常是档案返回的作者; 档案不给作者时由
     抹掉时由 `author_for_store()` 回填成我们查询的用户名 (`author_src='query'`) ——
     熔断/节流都按它计数, 存 `[deleted]` 会让「7 天 ≥2 条被移除 → 停 48h」漏判 (§3.39)。
 
@@ -607,11 +612,12 @@ def outreach_pause(api_key: str) -> dict:
     只认**当前用户名**: 换号后旧号的移除不牵连新号 (新号是新的指纹; 但换号本身就说明
     上一个号出过事 —— 仍建议先养号)。
 
-    2026-09-24 (§3.39) **修漏判**: 原来站方移除的评论数不到 —— 那类评论档案里 `author` 会变成
+    2026-09-24 (§3.39) **修漏判**: 档案对被移除的评论会连作者一起抹掉 —— 这类评论档案里 `author` 会变成
     `[deleted]`, 而归属列存的就是它 → `removed_7d` 恒为 0（实测: 7 天内 2 条被移除, 仍是 0）。
     现在归属列由 `author_for_store()` 写入**我们查询的用户名**（`outreach_author_src='query'`）,
-    所以这条 SQL 不用改就数得到了; 顺带把 `removed_scrubbed` (其中作者被站方抹掉的条数) 报出来
-    —— 那是**最强**的封禁/垃圾判定信号, 界面与巡检都该看得见。
+    所以这条 SQL 不用改就数得到了; 顺带把 `removed_scrubbed` (其中档案把作者也抹掉的条数) 报出来, 让界面与巡检都看得见「这批被移除得连作者都没了」。
+    ⚠️ 口径更正 (owner 一手观察): 那两条其实是**版主**删的 —— 这个数只说明「被移除得彻底」,
+    **不能**推出是平台/站方删的 (详见 §3.39 的更正段)。
 
     窗口在 Python 里算 (`outreach_checked_at` 与 now 比) 而不是用 PG `interval`: 这样 sqlite
     夹具能跑**真逻辑**（§3.38 的教训: 只有真跑一遍才靠得住）。
@@ -644,7 +650,7 @@ def outreach_pause(api_key: str) -> dict:
     d = dict(row) if row else {}
     out = pause_state(d.get("n"), d.get("last"))
     out["username"] = uname
-    # 其中"作者被站方抹掉"的条数: 普通版主删帖不会抹作者 —— 这个数 >0 才是站方动的手
+    # 其中"档案把作者也抹了"的条数 —— 只说明被移除得彻底, 分不出版主/平台 (别读成"站方动的手")
     out["removed_scrubbed"] = int(d.get("scrubbed") or 0)
     try:
         out["last_removed"] = (str(d.get("last"))[:16] if d.get("last") else None)
@@ -770,7 +776,7 @@ def retry_claims(limit: int = RECHECK_MAX_PER_RUN, keep_days: int = 7) -> dict:
         rows = c.execute(
             "SELECT id, COALESCE(outreach_claim_comment_id, '') AS cid, "
             "  COALESCE(post_id, '') AS pid, COALESCE(url, '') AS url, "
-            # §3.39: 认领是按 id 查回的作者 —— 站方抹掉作者时要有"这是我们哪个号"的兜底
+            # §3.39: 认领是按 id 查回的作者 —— 档案不给作者时要有"这是我们哪个号"的兜底
             "  (SELECT COALESCE(k.reddit_username, '') FROM api_keys k "
             "     WHERE k.api_key = delivered_log.api_key) AS uname "
             "FROM delivered_log "

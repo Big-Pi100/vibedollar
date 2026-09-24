@@ -862,6 +862,18 @@ def t_account_safety():
         c3.close()
     except Exception as e:  # noqa: BLE001
         ck(False, "1z.u–v 熔断真逻辑 (sqlite 夹具)", repr(e))
+    # ── 口径不许越界 (owner 2026-09-24 一手观察推翻了"作者被抹=站方删") ──────────────
+    # 公开 API 根本不填 banned_by / mod_reason_title / mod_reports ⇒ "字段为空"证明不了什么;
+    # 档案对被移除的评论一律把作者抹成 [deleted] ⇒ 只能回答"被移除了", 回答不了"谁移除的"。
+    ck("不能推出是谁删的" in om and "别读成" in om,
+       "1z.w 归属口径不越界: 档案抹作者只说明'被移除了', 推不出是谁删的 (实测那两条是版主删的)")
+    ck("（站方移除）" not in tx and "site-level removal" not in tx
+       and "分不出是版主还是平台删的" in tx,
+       "1z.x 界面不再声称'站方移除' (错的口径比没有口径更糟)")
+    _doc = src("docs/core/08-incidents-conventions.md")
+    ck("owner 一手观察推翻我自己的推断" in _doc and "这条数据路径能回答" in _doc
+       and "不能回答" in _doc,
+       "1z.y 文档留下更正段 + 结论「这条路径回答不了谁移除的」(免得下次又推一遍)")
 
 
 def t_warmup_subs():

@@ -143,11 +143,12 @@ window.VibeLangTexts = {
     en: "⚠ About {rate}% of comments get removed in {sub}, and your account is still new. Continue anyway?" },
   'rel.paused': { zh: "账号触达已暂停（7 天内 {n} 条评论被移除）· 至 {until}",
     en: "Outreach paused — {n} comment(s) removed in 7 days · until {until}" },
-  // 2026-09-24 (§3.39): 版主删帖 vs 站方抹号 —— 后者才是最硬的封号前兆, 必须分开说
-  'rel.pausedScrubbed': { zh: "其中 {s} 条作者已被 Reddit 抹掉（站方移除）",
-    en: "{s} of them had the author scrubbed by Reddit (site-level removal)" },
-  'rel.pausedTip': { zh: "同一 Reddit 账号 7 天内被移除 ≥2 条触达 → 自动暂停 48 小时。反复被删是封号前兆：这段时间请只做正常的、非推广的互动来养号。若其中作者已被 Reddit 抹掉（[deleted]），说明是站方而非版主动的手，风险更高。",
-    en: "Two or more of this account's outreach comments were removed within 7 days, so outreach is paused for 48h. Repeated removals precede bans — warm the account up instead." },
+  // 2026-09-24 (§3.39): 档案对被移除的评论会连作者一起抹掉 —— 它说明"这条被移除了",
+  //   但**分不出是版主还是平台删的** (owner 一手观察: 实测那两条是版主删的), 别过度解读。
+  'rel.pausedScrubbed': { zh: "其中 {s} 条档案里作者已被抹掉（[deleted]）",
+    en: "{s} of them had the author scrubbed to [deleted] in the archive" },
+  'rel.pausedTip': { zh: "同一 Reddit 账号 7 天内被移除 ≥2 条触达 → 自动暂停 48 小时。反复被删是封号前兆：这段时间请只做正常的、非推广的互动来养号。注：公开档案对被移除的评论会连作者一起抹成 [deleted]，所以「作者被抹」只说明这条被移除了，分不出是版主还是平台删的。",
+    en: "Two or more of this account's outreach comments were removed within 7 days, so outreach is paused for 48h. Repeated removals precede bans — warm the account up instead. Note: the public archive scrubs the author to [deleted] on removed comments, so a scrubbed author only means it was removed — not who removed it." },
   'nav.about': { zh: "关于", en: "About" },
   'nav.account': { zh: "账户", en: "Account" },
   'nav.app': { zh: "应用", en: "App" },

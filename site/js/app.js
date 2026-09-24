@@ -3541,8 +3541,8 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     var s = state.relOutStats || {};
     // 2026-09-23 (§3.20): 账号熔断横幅 —— 7 天内被移除 ≥2 条 → 先停发养号。
     var pz = s.pause || {};
-    // 2026-09-24 (§3.39): 其中"作者被站方抹掉"的条数要单独说 —— 版主删帖不会抹作者,
-    //   抹了作者 = 站方动的刀, 那才是封号前兆 (owner 问"这个号没被禁吧"就是因为看不到这个区别)。
+    // 2026-09-24 (§3.39): 其中"档案把作者也抹了"的条数要单独说 —— 它意味着这条被移除得
+    //   更彻底(连作者都没了), 但**分不出版主/平台** (owner 一手观察: 实测那两条是版主删的)。
     var _scrub = pz.removed_scrubbed || 0;
     var banner = pz.paused
       ? '<span class="sync out-pause" title="' + esc(T('rel.pausedTip')) + '">' +

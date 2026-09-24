@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""把历史上「作者被站方抹掉」的触达行**归属回**当前用户名 (§3.39)。
+"""把历史上「档案没给出作者」的触达行**归属回**当前用户名 (§3.39)。
 
-背景 (owner: "Desperate_Suit_7624 这个号没被禁吧"): 站方移除评论后档案里 author 变成 [deleted],
+背景 (owner: "Desperate_Suit_7624 这个号没被禁吧"): 评论被移除后档案里 author 变成 [deleted],
 旧代码就把它**原样**写进了 outreach_author —— 而熔断（7 天 ≥2 条被移除 → 停 48h）与冷号节流
-都按这一列计数, 于是**最该拦的那一类**（站方动手）永远数不到。实测该账号 7 天内 2 条被移除,
+都按这一列计数, 于是这一类**全数不到**。实测该账号 7 天内 2 条被移除,
 removed_7d 仍是 0。代码侧已改成写「查询的用户名」+ outreach_author_src='query'
 （见 pipeline/outreach_monitor.author_for_store）, 这个脚本把**存量行**补上。
 
