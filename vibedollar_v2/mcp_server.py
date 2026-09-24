@@ -7605,7 +7605,7 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
             "  COALESCE(dl.title, ps.title, '') AS title, COALESCE(ps.author,'') AS author, "
             "  COALESCE(ps.created_utc,0) AS created_utc, COALESCE(ps.score,0) AS post_score, "
             "  COALESCE(ps.comments_count,0) AS comments_count, "
-            "  COALESCE(dl.track_type,'outreach') AS track_type, COALESCE(dl.intent,'') AS intent, "
+            "  COALESCE(sb.track_type,'outreach') AS track_type, COALESCE(dl.intent,'') AS intent, "
             "  COALESCE(dl.reason,'') AS reason, COALESCE(dl.outreach_draft,'') AS draft, "
             "  COALESCE(dl.outcome,'') AS outcome, COALESCE(dl.marked_at,'') AS marked_at, "
             "  COALESCE(dl.outreach_declared_at,'') AS declared_at, "
@@ -7614,7 +7614,7 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
             "  COALESCE(dl.outreach_state,'') AS state, COALESCE(dl.outreach_score,0) AS oscore, "
             "  COALESCE(dl.outreach_replies_n,0) AS replies_n, "
             "  COALESCE(dl.outreach_checked_at,'') AS checked_at "
-            "FROM delivered_log dl LEFT JOIN post_store ps ON ps.post_id = dl.post_id "
+            "FROM delivered_log dl LEFT JOIN post_store ps ON ps.post_id = dl.post_id LEFT JOIN product_subs sb ON sb.id = dl.sub_id "
             "WHERE " + _where + " ORDER BY dl.id DESC LIMIT ?",
             tuple(_args + [n])).fetchall()]
         # 养号行走同一张表, 但监控事实在 warmup_log (按 comment_id) —— 批量取一次映射进来
