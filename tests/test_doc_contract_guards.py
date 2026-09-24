@@ -2037,6 +2037,12 @@ def t_delivery():
        '1bm.c JSON 带判定/意图/草稿/监控证据 (不裁字段 —— SD 空白的教训)')
     ck("lead.body" in mcp and "AS body," in mcp and "body_truncated" in mcp,
        '1bm.d lead 带**交付那一刻的正文快照** (owner: "lead 没有 body?"); include_body=False 截 220 字并标注')
+    ck('"sync": {"updated_at": _upd, "at": _syncat},' in mcp and '"updated_through": _upto' in mcp,
+       '1bm.e 每条带 sync 分组时间戳 (delivered/judged/draft/declared/sent/monitor) + 信封水位')
+    ck('GREATEST(dl.ts, COALESCE(dl.marked_at' in mcp and 'AND dl.ts >= ?' not in mcp,
+       '1bm.f since 按**更新时间**过滤 (原来按交付时间 = 重写/重评/监控全漏; 已修)')
+    ck('_migrate_add_column(conn, "delivered_log", "draft_updated_at"' in mcp,
+       '1bm.g draft_updated_at 列 (草稿重写的时间痕迹)')
 
 
 def t_bundle():

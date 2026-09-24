@@ -2616,7 +2616,7 @@ def save_draft(delivered_id: int, text: str) -> bool:
         return False
     c = _conn()
     try:
-        c.execute("UPDATE delivered_log SET outreach_draft=? WHERE id=?",
+        c.execute("UPDATE delivered_log SET outreach_draft=?, draft_updated_at=now() WHERE id=?",
                   (t[:2000], delivered_id))
         c.commit()
         return True

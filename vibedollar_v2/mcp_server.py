@@ -653,6 +653,8 @@ def _init_db():
     # 2026-09-24 (§3.39, owner: "这个号没被禁吧"): 触达归属来源 —— 档案把作者抹成 [deleted] 时,
     #   我们存**查询的用户名**并在这里记下 'query'（熔断/节流按 outreach_author 计数, 否则漏判）。
     _migrate_add_column(conn, "delivered_log", "outreach_author_src", "TEXT")
+    # §3.45: 草稿**写入时间** —— 没有它就没法回答 "草稿被重写了" (交付物增量同步要用)
+    _migrate_add_column(conn, "delivered_log", "draft_updated_at", "TIMESTAMPTZ")
     # 2026-09-24 (§3.43): 每次调用的耗时/错误打点 (此前只有 mcp_usage 的小时计数, 服务端是盲的)
     conn.execute("""CREATE TABLE IF NOT EXISTS mcp_call_log (
         ts TEXT, tool TEXT, api_key_tail TEXT, ms INTEGER, ok INTEGER, err TEXT)""")
@@ -7600,7 +7602,12 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
             _where += " AND dl.sub_id=?"
             _args.append(int(subscription_id))
         if since:
-            _where += " AND dl.ts >= ?"
+            # §3.45: since = **更新时间**游标 (原来按 dl.ts 交付时间 → 草稿重写/重评分/监控更新全漏)
+            _where += (" AND GREATEST(dl.ts, COALESCE(dl.marked_at::text,''), "
+                       "COALESCE(dl.draft_updated_at::text,''), "
+                       "COALESCE(dl.outreach_declared_at::text,''), "
+                       "COALESCE(dl.outreach_posted_at::text,''), "
+                       "COALESCE(dl.outreach_checked_at::text,'')) >= ?")
             _args.append(str(since)[:19])
         rows = [dict(r) for r in conn.execute(
             "SELECT dl.id AS delivered_id, dl.sub_id, COALESCE(dl.subreddit,'') AS sub, "
@@ -7610,6 +7617,8 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
             "  COALESCE(ps.created_utc,0) AS created_utc, COALESCE(ps.score,0) AS post_score, "
             "  COALESCE(ps.comments_count,0) AS comments_count, "
             "  COALESCE(sb.track_type,'outreach') AS track_type, "
+            "  COALESCE(dl.ts,'') AS delivered_ts, "
+            "  COALESCE(dl.draft_updated_at::text,'') AS draft_updated_at, "
             "  COALESCE(dl.outreach_draft,'') AS draft, "
             "  COALESCE(dl.outcome,'') AS outcome, COALESCE(dl.marked_at::text,'') AS marked_at, "
             "  COALESCE(dl.outreach_declared_at::text,'') AS declared_at, "
@@ -7655,6 +7664,13 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
         items = []
         for r in rows:
             _lr = _lp.get((int(r.get("sub_id") or 0), str(r.get("post_id") or ""))) or {}
+            _syncat = {"delivered": str(r.get("delivered_ts") or "")[:19],
+                       "judged": str(r.get("marked_at") or "")[:19],
+                       "draft": str(r.get("draft_updated_at") or "")[:19],
+                       "declared": str(r.get("declared_at") or "")[:19],
+                       "sent": str(r.get("posted_at") or "")[:19],
+                       "monitor": str(r.get("checked_at") or "")[:19]}
+            _upd = max([_v for _v in _syncat.values() if _v] or [""]) or ""
             _draft = str(r.get("draft") or "")
             _check = None
             if _draft:
@@ -7702,11 +7718,14 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
                 "status": {"stage": _stage, "declared_at": str(r.get("declared_at") or "")[:19],
                            "sent_at": str(r.get("posted_at") or "")[:19],
                            "outcome": r.get("outcome") or ""},
+                "sync": {"updated_at": _upd, "at": _syncat},
                 "monitor": _mon,
                 "track_type": r.get("track_type") or "outreach",
             })
+        _upto = max([it["sync"]["updated_at"] for it in items if it["sync"]["updated_at"]] or [""]) or ""
         out = {"ok": True, "schema": "vibedollar.delivery/v1",
                "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+               "updated_through": _upto, "since": str(since or "")[:19],
                "subscription": {"id": int(subscription_id or 0)},
                "count": len(items), "items": items}
         if fmt == "csv":
