@@ -1777,8 +1777,8 @@ def t_warmup_pause_resume():
     ck("def vibe_warmup_status(" in mcp and "_ws.set_enabled(key, bool(enabled))" in mcp
        and "暂停不等于取消" in mcp,
        "1bc.b 工具 vibe_warmup_status 在役 + 回执说清「暂停不等于取消」")
-    ck("工具面 (55 个" in mcp and "+vibe_warmup_status → 52" in mcp and "+vibe_perf" in mcp
-       and "+vibe_app_bootstrap" in mcp and "+vibe_bundle" in mcp,
+    ck("工具面 (56 个" in mcp and "+vibe_warmup_status → 52" in mcp and "+vibe_perf" in mcp
+       and "+vibe_app_bootstrap" in mcp and "+vibe_bundle" in mcp and "+vibe_delivery" in mcp,
        "1bc.c 工具计数 52 → 53 (vibe_perf: 性能打点 + 准入隔离 §3.43; 表头 + 流水都要记, 守卫 1i 直接数 decorator)")
     js = src("site/js/app.js")
     ck("vibe_warmup_status" in js and "wu-toggle" in js and "WU_STATE.paused" in js,
@@ -2022,6 +2022,19 @@ def t_advice_slim():
        "1bl.c app 两条路径 (批量 + 回落) 都显式关掉 draft_prompt")
     ck("include_prompt=true" in mcp or "include_prompt" in mcp,
        "1bl.d 工具文档里有该参数 (调用方看得见)")
+
+
+def t_delivery():
+    """1bm. 交付物 = 一份 JSON 唯一真源, CSV 与 app 表都是它的渲染 (§3.45, owner 定调)."""
+    print('== 1bm. 交付物 JSON/CSV 同源 ==')
+    mcp = src('vibedollar_v2/mcp_server.py')
+    ck('def vibe_delivery(' in mcp and 'vibedollar.delivery/v1' in mcp,
+       '1bm.a 新工具 vibe_delivery + schema 版本号 (改动只加不改名)')
+    ck('cols = ["delivered_id", "sub", "post_url"' in mcp
+       and 'format' in mcp and 'columns' in mcp,
+       '1bm.b CSV 列在**同一处**定义 (与 JSON 同源, 不是第二套字段)')
+    ck('不裁字段' in mcp and 'judgement' in mcp and 'monitor' in mcp,
+       '1bm.c JSON 带判定/意图/草稿/监控证据 (不裁字段 —— SD 空白的教训)')
 
 
 def t_bundle():
@@ -2300,6 +2313,7 @@ def main():
     t_perf_and_admission()
     t_app_bootstrap()
     t_bundle()
+    t_delivery()
     t_advice_slim()
     print()
     if FAILS:

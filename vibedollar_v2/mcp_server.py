@@ -2,7 +2,7 @@
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
 2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 51 个)。
 
-工具面 (55 个 — 按职责分组):
+工具面 (56 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -69,7 +69,7 @@
 2026-09-23 +vibe_warmup_logged → 49 (已发清单=监控名单: 存活/赞数/有人回; owner 实测"粘了链接没生效");
 2026-09-23 +vibe_top_commenters → 50 (社区头部评论者: 按真实赞数算的"前 1%"等价物; 徽章本身不在档案字段里);
 2026-09-23 +vibe_commenter_profile → 51 (作者画像: 在哪些 sub 活跃 + 常驻/路过判定);
-   2026-09-24 +vibe_warmup_status → 52; +vibe_perf (服务性能打点/准入隔离, §3.43) → 53; +vibe_app_bootstrap (首屏聚合读, §3.44) → 54; +vibe_bundle (只读批量读, §3.44) → 55 (养号订阅的暂停/恢复: 归一化成订阅后要能"开-关-回来");
+   2026-09-24 +vibe_warmup_status → 52; +vibe_perf (服务性能打点/准入隔离, §3.43) → 53; +vibe_app_bootstrap (首屏聚合读, §3.44) → 54; +vibe_bundle (只读批量读, §3.44) → 55; +vibe_delivery (交付物 JSON/CSV 唯一真源, §3.45) → 56 (养号订阅的暂停/恢复: 归一化成订阅后要能"开-关-回来");
    ⚠️ 2026-09-21 **复核**: 实际 @mcp.tool() = **41** —— 上面这份流水从 09-14 的 37 起就没再对过,
    中间又加了 3 个没人计数。**手写计数必然漂**: 守卫 test_doc_contract_guards 1i 现在直接数
    decorator 与本行对比, 不一致就红。)
@@ -7570,7 +7570,149 @@ def vibe_perf(minutes: int = 60) -> dict:
     return out
 
 
+@mcp.tool()
+def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 200,
+                  since: str = "", headers: Mapping[str, str] = CurrentHeaders()) -> dict:
+    """**交付物** (§3.45, owner 定调 2026-09-24): 一份 JSON 就是唯一真源, CSV 与 app 表都是它的渲染。
+
+    口径 (owner 拍板):
+      · 交付物 = 一个**稳定的 JSON 结构** (带 schema 版本), CSV 是它的**扁平投影**,
+        app 的交付表**渲染的是同一份 JSON** —— 三处字段名只在**这一个函数**里定义, 不许各写一套;
+      · JSON 是本体, 所以**不裁字段**: 判定/意图/草稿/监控证据都带上 (客户验的是"值不值");
+      · CSV 列 = delivered_id, sub, post_url, title, status, draft_text, draft_pass,
+        comment_url, state, score, replies_n, checked_at (其余留在 JSON)。
+
+    用法:
+      vibe_delivery(subscription_id=355)                  → JSON (agent 落盘 / app 渲染)
+      vibe_delivery(subscription_id=355, format="csv")     → CSV 文本 + columns
+    """
+    key = _require_auth_read(headers)
+    fmt = str(format or "json").strip().lower()
+    n = max(1, min(int(limit or 200), 500))
+    conn = _init_db()
+    try:
+        _args: list = [key]
+        _where = "dl.api_key=?"
+        if int(subscription_id or 0):
+            _where += " AND dl.sub_id=?"
+            _args.append(int(subscription_id))
+        if since:
+            _where += " AND dl.ts >= ?"
+            _args.append(str(since)[:19])
+        rows = [dict(r) for r in conn.execute(
+            "SELECT dl.id AS delivered_id, dl.sub_id, COALESCE(dl.subreddit,'') AS sub, "
+            "  COALESCE(dl.post_id,'') AS post_id, COALESCE(dl.url,'') AS url, "
+            "  COALESCE(dl.title, ps.title, '') AS title, COALESCE(ps.author,'') AS author, "
+            "  COALESCE(ps.created_utc,0) AS created_utc, COALESCE(ps.score,0) AS post_score, "
+            "  COALESCE(ps.comments_count,0) AS comments_count, "
+            "  COALESCE(dl.track_type,'outreach') AS track_type, COALESCE(dl.intent,'') AS intent, "
+            "  COALESCE(dl.reason,'') AS reason, COALESCE(dl.outreach_draft,'') AS draft, "
+            "  COALESCE(dl.outcome,'') AS outcome, COALESCE(dl.marked_at,'') AS marked_at, "
+            "  COALESCE(dl.outreach_declared_at,'') AS declared_at, "
+            "  COALESCE(dl.outreach_posted_at,'') AS posted_at, "
+            "  COALESCE(dl.outreach_comment_id,'') AS comment_id, "
+            "  COALESCE(dl.outreach_state,'') AS state, COALESCE(dl.outreach_score,0) AS oscore, "
+            "  COALESCE(dl.outreach_replies_n,0) AS replies_n, "
+            "  COALESCE(dl.outreach_checked_at,'') AS checked_at "
+            "FROM delivered_log dl LEFT JOIN post_store ps ON ps.post_id = dl.post_id "
+            "WHERE " + _where + " ORDER BY dl.id DESC LIMIT ?",
+            tuple(_args + [n])).fetchall()]
+        # 养号行走同一张表, 但监控事实在 warmup_log (按 comment_id) —— 批量取一次映射进来
+        _wu: dict = {}
+        _cids = [str(r.get("comment_id") or "") for r in rows
+                 if str(r.get("track_type")) == "warmup" and r.get("comment_id")]
+        if _cids:
+            _ph = ",".join(["?"] * len(_cids))
+            try:
+                for _r in conn.execute("SELECT comment_id, state, score, replies_n, checked_at "
+                                       "FROM warmup_log WHERE comment_id IN (" + _ph + ")",
+                                       tuple(_cids)).fetchall():
+                    _d = dict(_r)
+                    _wu[str(_d.get("comment_id"))] = _d
+            except Exception:  # noqa: BLE001
+                _wu = {}
+        from vibedollar_v2.pipeline import outreach_advice as _oa
+        items = []
+        for r in rows:
+            _draft = str(r.get("draft") or "")
+            _check = None
+            if _draft:
+                try:
+                    _l3 = _oa.l3_check(_draft)
+                    _check = {"pass": bool(_l3.get("pass")), "failed": _l3.get("failed") or [],
+                              "detail": _l3.get("failed_detail") or []}
+                except Exception:  # noqa: BLE001
+                    _check = None
+            _mon = {"comment_id": r.get("comment_id") or "", "permalink": "",
+                    "state": r.get("state") or "", "score": int(r.get("oscore") or 0),
+                    "replies_n": int(r.get("replies_n") or 0), "checked_at": r.get("checked_at") or ""}
+            if str(r.get("track_type")) == "warmup":
+                _w = _wu.get(str(r.get("comment_id") or "")) or {}
+                if _w:
+                    _mon["state"] = _w.get("state") or _mon["state"]
+                    _mon["score"] = int(_w.get("score") or 0)
+                    _mon["replies_n"] = int(_w.get("replies_n") or 0)
+                    _mon["checked_at"] = str(_w.get("checked_at") or "")[:19]
+            if r.get("comment_id") and r.get("post_id"):
+                _mon["permalink"] = "https://www.reddit.com/comments/%s/_/%s/" % (
+                    r.get("post_id"), r.get("comment_id"))
+            _stage = "pending"
+            if r.get("posted_at"):
+                _stage = "sent"
+            elif r.get("declared_at"):
+                _stage = "declared"
+            items.append({
+                "delivered_id": int(r.get("delivered_id") or 0),
+                "lead": {"sub": r.get("sub") or "", "post_id": r.get("post_id") or "",
+                         "url": r.get("url") or "", "title": r.get("title") or "",
+                         "author": r.get("author") or "",
+                         "created_utc": int(r.get("created_utc") or 0),
+                         "score": int(r.get("post_score") or 0),
+                         "comments_count": int(r.get("comments_count") or 0)},
+                "intent": {"lead": "", "poster": "", "wants": ""},
+                "judgement": {"relevant": bool(r.get("reason")) or bool(r.get("intent")),
+                              "note": (r.get("reason") or "")[:200],
+                              "at": str(r.get("marked_at") or "")[:19]},
+                "draft": {"text": _draft, "source": ("agent" if _draft else "none"),
+                          "check": _check},
+                "status": {"stage": _stage, "declared_at": str(r.get("declared_at") or "")[:19],
+                           "sent_at": str(r.get("posted_at") or "")[:19],
+                           "outcome": r.get("outcome") or ""},
+                "monitor": _mon,
+                "track_type": r.get("track_type") or "outreach",
+            })
+        out = {"ok": True, "schema": "vibedollar.delivery/v1",
+               "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+               "subscription": {"id": int(subscription_id or 0)},
+               "count": len(items), "items": items}
+        if fmt == "csv":
+            cols = ["delivered_id", "sub", "post_url", "title", "status", "draft_text",
+                    "draft_pass", "comment_url", "state", "score", "replies_n", "checked_at"]
+            def _cell(v) -> str:
+                s = "" if v is None else str(v)
+                return '"' + s.replace('"', '""') + '"' if any(c in s for c in ',"\n') else s
+            lines = [",".join(cols)]
+            for it in items:
+                lines.append(",".join(_cell(v) for v in (
+                    it["delivered_id"], it["lead"]["sub"], it["lead"]["url"], it["lead"]["title"],
+                    it["status"]["stage"], it["draft"]["text"],
+                    ("" if not it["draft"]["check"] else ("1" if it["draft"]["check"]["pass"] else "0")),
+                    it["monitor"]["permalink"], it["monitor"]["state"], it["monitor"]["score"],
+                    it["monitor"]["replies_n"], it["monitor"]["checked_at"])))
+            return {"ok": True, "schema": "vibedollar.delivery/v1", "format": "csv",
+                    "columns": cols, "count": len(items), "csv": "\n".join(lines)}
+        return out
+    except Exception as e:  # noqa: BLE001
+        return _err("交付物生成失败: " + type(e).__name__, str(e)[:160])
+    finally:
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def main():
+
     import sys as _sys
     # 兼容旧调用: python mcp_server.py http  (本地测试, 0.0.0.0:8770)
     # 2026-09-05 (P3): sub_backend (V2 引擎) 已删除 — 不再启动
