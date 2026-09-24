@@ -2,7 +2,7 @@
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
 2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 51 个)。
 
-工具面 (52 个 — 按职责分组):
+工具面 (53 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -69,7 +69,7 @@
 2026-09-23 +vibe_warmup_logged → 49 (已发清单=监控名单: 存活/赞数/有人回; owner 实测"粘了链接没生效");
 2026-09-23 +vibe_top_commenters → 50 (社区头部评论者: 按真实赞数算的"前 1%"等价物; 徽章本身不在档案字段里);
 2026-09-23 +vibe_commenter_profile → 51 (作者画像: 在哪些 sub 活跃 + 常驻/路过判定);
-   2026-09-24 +vibe_warmup_status → 52 (养号订阅的暂停/恢复: 归一化成订阅后要能"开-关-回来");
+   2026-09-24 +vibe_warmup_status → 52; +vibe_perf (服务性能打点/准入隔离, §3.43) → 53 (养号订阅的暂停/恢复: 归一化成订阅后要能"开-关-回来");
    ⚠️ 2026-09-21 **复核**: 实际 @mcp.tool() = **41** —— 上面这份流水从 09-14 的 37 起就没再对过,
    中间又加了 3 个没人计数。**手写计数必然漂**: 守卫 test_doc_contract_guards 1i 现在直接数
    decorator 与本行对比, 不一致就红。)
@@ -320,34 +320,64 @@ class _VibedollarMCP(FastMCP):
     """
 
     async def call_tool(self, name, arguments=None, **kw):
+        # §3.43: 每次调用都打点 (tool/ms/ok/key尾号) + 重工具准入 (见模块头 _HEAVY_TOOLS 注释)
+        _t0 = _tm2.time()
+        _kt = ""
         try:
-            _count_usage(name)
-        except Exception:
-            pass
-        # 2026-09-2x: 成功响应带本桶用量 —— 在**调用之前**把 sink 塞进 context,
-        # 工具里的 _rate_limit() 原地 update 它 (详见 _RATE_SINK / _attach_rate_usage)。
-        _sink: dict = {}
-        _tok = _RATE_SINK.set(_sink)
+            _hdr = (kw or {}).get("headers") or {}
+            _kt = str(_extract_key(_hdr) or "")[-6:]
+        except Exception:  # noqa: BLE001
+            _kt = ""
+        _took = False
+        _ok = False
+        _err = ""
         try:
-            try:
-                res = await super().call_tool(name, arguments, **kw)
-            except Exception as _e:  # noqa: BLE001 — 只接管限流/调用方失败, 其余原样抛
-                # 2026-09-2x: 超限语义按**调用方**分流 —— source='web'(app 工作台)
-                # 保持非错误 (app.js:993 / mcp-client.js:151 依赖它), 其余置 isError。
+            _busy = await _admission(name, _kt)
+            if _busy:
+                _err = "busy"
                 _web = _caller_is_web(name, arguments)
-                _rl = _rate_limited_of(_e)
-                if _rl is not None:
-                    return _rate_limited_result(_rl, is_web=_web)
-                _cf = _caller_failure_of(_e)
-                if _cf is not None:
-                    return _limit_result(_cf.body, is_web=_web)
-                raise
+                return _limit_result({"ok": False, "code": "busy", "error": _busy,
+                                      "retry_after_s": 5,
+                                      "hint": "服务在忙 (重工具名额已满) —— 稍后重试, "
+                                              "或改用只读工具 (读不受此限)"},
+                                     is_web=_web)
+            _took = True
+            try:
+                _count_usage(name)
+            except Exception:
+                pass
+            # 2026-09-2x: 成功响应带本桶用量 —— 在**调用之前**把 sink 塞进 context,
+            # 工具里的 _rate_limit() 原地 update 它 (详见 _RATE_SINK / _attach_rate_usage)。
+            _sink: dict = {}
+            _tok = _RATE_SINK.set(_sink)
+            try:
+                try:
+                    res = await super().call_tool(name, arguments, **kw)
+                except Exception as _e:  # noqa: BLE001 — 只接管限流/调用方失败, 其余原样抛
+                    # 2026-09-2x: 超限语义按**调用方**分流 —— source='web'(app 工作台)
+                    # 保持非错误 (app.js:993 / mcp-client.js:151 依赖它), 其余置 isError。
+                    _web = _caller_is_web(name, arguments)
+                    _rl = _rate_limited_of(_e)
+                    if _rl is not None:
+                        _err = "rate_limited"
+                        return _rate_limited_result(_rl, is_web=_web)
+                    _cf = _caller_failure_of(_e)
+                    if _cf is not None:
+                        _err = "caller_failure"
+                        return _limit_result(_cf.body, is_web=_web)
+                    _err = type(_e).__name__
+                    raise
+            finally:
+                _RATE_SINK.reset(_tok)
+            # 只挂成功 (is_error=False); 错误体自带限流字段, 不重复挂。
+            if _sink and not getattr(res, "is_error", False):
+                _attach_rate_usage(res, _sink)
+            _ok = not getattr(res, "is_error", False)
+            return res
         finally:
-            _RATE_SINK.reset(_tok)
-        # 只挂成功 (is_error=False); 错误体自带限流字段, 不重复挂。
-        if _sink and not getattr(res, "is_error", False):
-            _attach_rate_usage(res, _sink)
-        return res
+            if _took:
+                _admission_release(name, _kt)
+            _perf_record(name, (_tm2.time() - _t0) * 1000.0, _ok, _kt, _err)
 
 
 mcp = _VibedollarMCP("vibedollar-v2")
@@ -623,6 +653,10 @@ def _init_db():
     # 2026-09-24 (§3.39, owner: "这个号没被禁吧"): 触达归属来源 —— 档案把作者抹成 [deleted] 时,
     #   我们存**查询的用户名**并在这里记下 'query'（熔断/节流按 outreach_author 计数, 否则漏判）。
     _migrate_add_column(conn, "delivered_log", "outreach_author_src", "TEXT")
+    # 2026-09-24 (§3.43): 每次调用的耗时/错误打点 (此前只有 mcp_usage 的小时计数, 服务端是盲的)
+    conn.execute("""CREATE TABLE IF NOT EXISTS mcp_call_log (
+        ts TEXT, tool TEXT, api_key_tail TEXT, ms INTEGER, ok INTEGER, err TEXT)""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_mcp_call_ts ON mcp_call_log (ts)")
     # 2026-09-2x (owner: "karma 的提升——也就是养号, 这的确是个问题"): 养号要靠**复测**,
     #   所以每次客户更新 profile 时记一次 karma 快照, 供 vibe_account_ramp 出趋势。
     conn.execute("""CREATE TABLE IF NOT EXISTS account_karma_log (
@@ -1008,6 +1042,153 @@ _RATE_HIST = {}  # {(api_key, kind, channel): deque[ts]}  # channel: agent|web (
 # —— 子 context 里 set 的新值回不到父 context; 但**拷贝的引用指向同一个 dict**,
 # 原地 update 一定可见 (唯一跨这两种执行方式都成立的传法)。
 _RATE_SINK: ContextVar = ContextVar("vibe_rate_sink", default=None)
+
+# ── 性能打点 + 准入隔离 (§3.43, 2026-09-24 夜 owner: "一个客户就把服务压垮那还搞个屁") ──────
+# 背景 (实测): mcp_usage 只有小时级计数, 没有耗时/错误率 —— 服务端是**盲的**; 而 52 个工具全是
+#   同步函数、单进程、线程池 40、DB 池 40 全机共享、机器 2 核。一个客户侧的 loop 一小时打 1,654 次
+#   (vibe_delivered 3,368/天 + vibe_outreach_advice 2,344/天), 交互式 app 的轻读取就排在后面。
+# 两层保护:
+#   ① **打点**: 每次调用记 (tool, ms, ok, key 尾号) —— 内存聚合 p50/p95, 批量落 mcp_call_log;
+#   ② **准入**: 重工具全局并发上限 + 单 key 上限; 轻读**不设限** ⇒ 线程池里永远给交互式读取
+#      留出通道 (重工具最多吃掉 HEAVY_MAX_CONCURRENT 个线程, 其余 36 个留给读)。
+#   超限不是静默等待: 等到 ADMISSION_WAIT_S 还进不去就回结构化 busy (带 retry_after_s), 让调用方
+#   知道"服务在忙", 而不是把连接挂死。
+import threading as _th
+import time as _tm2
+from collections import deque as _deque
+
+HEAVY_MAX_CONCURRENT = 4      # 重工具全局并发上限 (线程池 40, 留 36 给交互式读)
+HEAVY_PER_KEY = 2            # 单 key 重工具并发上限 (一个客户不能吃掉全部重工具名额)
+ADMISSION_WAIT_S = 20.0      # 等不到名额就回 busy (不挂死连接)
+
+# 哪些算"重": 走 style_corpus / 多次大表查询 / 组合读的那些。判定用**工具名白名单**,
+#   不做启发式 (错判会把交互式读取也限住, 那比不限更糟)。
+_HEAVY_TOOLS = frozenset((
+    "vibe_outreach_advice", "vibe_warmup_prompt", "vibe_top_commenters",
+    "vibe_commenter_profile", "vibe_style_corpus", "vibe_sub_health",
+))
+_HEAVY_SEM = _th.BoundedSemaphore(HEAVY_MAX_CONCURRENT)
+_KEY_SEMS: dict = {}
+_KEY_SEM_LOCK = _th.Lock()
+_PERF = _deque(maxlen=5000)          # (ts, tool, ms, ok, key_tail)
+_PERF_LOCK = _th.Lock()
+_PERF_FLUSH_AT = 100                 # 攒够这么多条批量落库 (一次调用摊 ~0)
+_PERF_DDL = ("CREATE TABLE IF NOT EXISTS mcp_call_log ("
+             "  ts TEXT, tool TEXT, api_key_tail TEXT, ms INTEGER, ok INTEGER, err TEXT)")
+
+
+def _perf_record(tool: str, ms: float, ok: bool, key_tail: str = "", err: str = "") -> None:
+    """记一次调用 (内存 + 批量落库)。打点失败绝不影响主流程。"""
+    try:
+        now = _tm2.time()
+        with _PERF_LOCK:
+            _PERF.append((now, tool, int(ms), 1 if ok else 0, key_tail, err[:120]))
+            n = len(_PERF)
+        if n >= _PERF_FLUSH_AT:
+            _perf_flush()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _perf_flush() -> int:
+    """把内存里的打点批量写进 mcp_call_log (失败就算了, 打点不该拖垮服务)。"""
+    try:
+        with _PERF_LOCK:
+            rows = list(_PERF)
+            _PERF.clear()
+        if not rows:
+            return 0
+        from vibedollar_v2.pipeline.metrics import _conn as _mc
+        c = _mc()
+        try:
+            c.execute(_PERF_DDL)
+            for r in rows:
+                c.execute("INSERT INTO mcp_call_log (ts, tool, api_key_tail, ms, ok, err) "
+                          "VALUES (?,?,?,?,?,?)",
+                          (_tm2.strftime("%Y-%m-%d %H:%M:%S", _tm2.localtime(r[0])),
+                           r[1], r[4], r[2], r[3], r[5]))
+            c.commit()
+        finally:
+            try:
+                c.close()
+            except Exception:  # noqa: BLE001
+                pass
+        return len(rows)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def perf_stats(minutes: int = 60, tool: str = "") -> dict:
+    """近 N 分钟的 p50/p95/错误率 (内存打点; 每个工具一行)。给验收基准与 vibe_perf 用。"""
+    cut = _tm2.time() - max(1, int(minutes)) * 60
+    with _PERF_LOCK:
+        rows = [r for r in _PERF if r[0] >= cut and (not tool or r[1] == tool)]
+    by: dict = {}
+    for _ts, t, ms, ok, _k, _e in rows:
+        by.setdefault(t, []).append((ms, ok))
+    out = {}
+    for t, arr in by.items():
+        arr.sort()
+        n = len(arr)
+        p = lambda q: arr[min(n - 1, int(n * q))][0]  # noqa: E731
+        out[t] = {"n": n, "p50_ms": p(0.5), "p95_ms": p(0.95), "max_ms": arr[-1][0],
+                  "err": sum(1 for _m, o in arr if not o)}
+    return out
+
+
+def _key_sem(key_tail: str):
+    """单 key 重工具名额 (懒建, 上限 HEAVY_PER_KEY)。"""
+    with _KEY_SEM_LOCK:
+        s = _KEY_SEMS.get(key_tail)
+        if s is None:
+            s = _th.BoundedSemaphore(HEAVY_PER_KEY)
+            _KEY_SEMS[key_tail] = s
+        return s
+
+
+async def _admission(name: str, key_tail: str = "") -> str:
+    """重工具准入: 拿到名额回 ""; 等超时回 busy 原因 (调用方据此回结构化错误)。
+
+    轻工具 (不在 _HEAVY_TOOLS) 直接放行 —— 这是"给交互式读留通道"的实现方式。
+    """
+    if name not in _HEAVY_TOOLS:
+        return ""
+    import asyncio as _a
+    t0 = _tm2.time()
+    ks = _key_sem(key_tail or "-")
+    got_key = False
+    got_heavy = False
+    try:
+        while True:
+            if not got_key and ks.acquire(blocking=False):
+                got_key = True
+            if got_key and _HEAVY_SEM.acquire(blocking=False):
+                got_heavy = True
+                return ""
+            if _tm2.time() - t0 > ADMISSION_WAIT_S:
+                return ("重工具并发已满 (全局 %d / 单key %d) —— 服务在忙, 稍后重试"
+                        % (HEAVY_MAX_CONCURRENT, HEAVY_PER_KEY))
+            await _a.sleep(0.05)
+    finally:
+        # 拿到但没拿到全局名额 → 立刻还掉单 key 名额, 避免占着不放
+        if got_key and not got_heavy:
+            try:
+                ks.release()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def _admission_release(name: str, key_tail: str = "") -> None:
+    if name not in _HEAVY_TOOLS:
+        return
+    try:
+        _HEAVY_SEM.release()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        _key_sem(key_tail or "-").release()
+    except Exception:  # noqa: BLE001
+        pass
 _RATE_TIER_CACHE = {}  # {api_key: (tier, cache_ts)} — 60s 缓存
 
 _RATE_BUCKETS = {
@@ -7186,6 +7367,48 @@ def vibe_sub_search(
                         "needs_pull 加入清单后批量取货; listed=已被某个订阅清单引用"}
     finally:
         conn.close()
+
+
+@mcp.tool()
+def vibe_perf(minutes: int = 60) -> dict:
+    """**服务性能打点** (§3.43): 近 N 分钟各工具的 p50/p95/错误数 + 准入隔离配置。
+
+    为什么有这个工具: 在这之前服务端**只有小时级调用计数** (mcp_usage), 没有耗时、没有错误率 ——
+    任何"app 慢"的讨论都只能靠猜。现在每次调用都记 (tool, ms, ok, key 尾号), 进程内聚合 + 批量落
+    mcp_call_log; 本工具同时给**进程内**与**落库**两个口径 (前者含刚发生的, 后者跨重启)。
+
+    验收用法 (owner 2026-09-24 定的标准: 一个客户不能把交互式 app 压垮):
+      一边按客户代表负载打循环, 一边看这里的 p95 —— 读接口 (vibe_list_subs/vibe_delivered)
+      的 p95 就是 app 的体感。
+    """
+    out: dict = {"ok": True, "window_minutes": int(minutes),
+                 "admission": {"heavy_tools": sorted(_HEAVY_TOOLS),
+                               "heavy_max_concurrent": HEAVY_MAX_CONCURRENT,
+                               "heavy_per_key": HEAVY_PER_KEY,
+                               "wait_s": ADMISSION_WAIT_S,
+                               "note": "重工具有全局+单key名额, 轻读不设限 (给交互式读留通道)"},
+                 "memory": perf_stats(minutes)}
+    try:
+        from vibedollar_v2.pipeline.metrics import _conn as _mc
+        c = _mc()
+        try:
+            rows = c.execute(
+                "SELECT tool, COUNT(*) AS n, ROUND(AVG(ms)) AS avg_ms, "
+                "  percentile_cont(0.5) WITHIN GROUP (ORDER BY ms) AS p50_ms, "
+                "  percentile_cont(0.95) WITHIN GROUP (ORDER BY ms) AS p95_ms, "
+                "  MAX(ms) AS max_ms, SUM(CASE WHEN ok=0 THEN 1 ELSE 0 END) AS err "
+                "FROM mcp_call_log WHERE ts >= to_char(now() - (? || ' minutes')::interval, "
+                "  'YYYY-MM-DD HH24:MI:SS') GROUP BY tool ORDER BY p95_ms DESC LIMIT 30",
+                (str(int(minutes)),)).fetchall()
+            out["db"] = [dict(r) for r in rows]
+        finally:
+            try:
+                c.close()
+            except Exception:  # noqa: BLE001
+                pass
+    except Exception as e:  # noqa: BLE001
+        out["db_error"] = str(e)[:120]
+    return out
 
 
 def main():

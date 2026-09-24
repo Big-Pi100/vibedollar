@@ -1774,8 +1774,8 @@ def t_warmup_pause_resume():
     ck("def vibe_warmup_status(" in mcp and "_ws.set_enabled(key, bool(enabled))" in mcp
        and "暂停不等于取消" in mcp,
        "1bc.b 工具 vibe_warmup_status 在役 + 回执说清「暂停不等于取消」")
-    ck("工具面 (52 个" in mcp and "+vibe_warmup_status → 52" in mcp,
-       "1bc.c 工具计数 51 → 52 (表头 + 流水都要记, 守卫 1i 直接数 decorator)")
+    ck("工具面 (53 个" in mcp and "+vibe_warmup_status → 52" in mcp and "+vibe_perf" in mcp,
+       "1bc.c 工具计数 52 → 53 (vibe_perf: 性能打点 + 准入隔离 §3.43; 表头 + 流水都要记, 守卫 1i 直接数 decorator)")
     js = src("site/js/app.js")
     ck("vibe_warmup_status" in js and "wu-toggle" in js and "WU_STATE.paused" in js,
        "1bc.d 养号面板: 暂停/恢复按钮 + 暂停态渲染 (服务端 paused:true 时不装作有货)")
@@ -1990,6 +1990,36 @@ def t_karma_monitoring():
        "1bg.u 键值块有专用样式 (与账号资料卡同一套网格语汇, 字段是对齐的)")
 
 
+def t_perf_and_admission():
+    """1bi. 服务性能打点 + 准入隔离 (§3.43, owner: "一个客户就把服务压垮那还搞个屁")。
+
+    背景: app 慢的讨论一直没有服务端数据 —— mcp_usage 只有小时计数, 没有耗时/错误率。
+    修的两层: ① 每次调用记 (tool, ms, ok, key尾号) → 内存 p50/p95 + 批量落 mcp_call_log;
+    ② **重工具**全局并发上限 + 单 key 上限, 轻读不设限 ⇒ 线程池里永远给交互式读留通道。
+    """
+    print("== 1bi. 性能打点 + 准入隔离 ==")
+    ms = src("vibedollar_v2/mcp_server.py")
+    ck("HEAVY_MAX_CONCURRENT = 4" in ms and "HEAVY_PER_KEY = 2" in ms
+       and "_HEAVY_TOOLS = frozenset((" in ms and "ADMISSION_WAIT_S" in ms,
+       "1bi.a 重工具准入参数集中一处 (全局 4 / 单key 2 / 等待 20s), 重工具是**白名单**不是启发式")
+    ck("def _admission(" in ms and "def _admission_release(" in ms
+       and "if name not in _HEAVY_TOOLS:\n        return \"\"" in ms,
+       "1bi.b 轻工具直接放行 (不设限 = 给交互式读留通道); 等不到名额回 busy 而不是挂死")
+    ck("def _perf_record(" in ms and "def perf_stats(" in ms and "_PERF_FLUSH_AT" in ms,
+       "1bi.c 打点: 内存聚合 + 批量落库 (每次调用摊 ~0, 失败不影响主流程)")
+    ck("CREATE TABLE IF NOT EXISTS mcp_call_log" in ms
+       and "idx_mcp_call_ts" in ms and "def vibe_perf(" in ms,
+       "1bi.d mcp_call_log (ts/tool/api_key_tail/ms/ok/err) + 索引 + vibe_perf 查询入口")
+    ck("_busy = await _admission(name, _kt)" in ms
+       and "_admission_release(name, _kt)" in ms
+       and "_perf_record(name, (_tm2.time() - _t0) * 1000.0, _ok, _kt, _err)" in ms,
+       "1bi.e call_tool 是唯一出口: 准入 + 打点都挂在这里 (52 个工具一次覆盖)")
+    ck('"code": "busy"' in ms and "retry_after_s" in ms and "服务在忙" in ms,
+       "1bi.f busy 是结构化回执 (带 retry_after_s), web 侧仍非错误 (不砸 app)")
+    ck("p95_ms" in ms and "percentile_cont(0.95)" in ms,
+       "1bi.g 打点查询给 p50/p95 (验收基准要用它, 不看平均数)")
+
+
 def t_poster_move():
     """1bh. 发帖人想要什么 → 动作匹配 (§3.40, 2026-09-24 owner 逐行校准全部认可)。
 
@@ -2178,6 +2208,7 @@ def main():
     t_outreach_effect_dashboard()
     t_karma_monitoring()
     t_poster_move()
+    t_perf_and_admission()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
