@@ -2013,6 +2013,9 @@ def t_advice_slim():
     ck("call('vibe_bundle', { calls: [" in js and "_b.data.kw" in js
        and "回落: 三次单独调用" in js,
        "1bl.e 词表面三次请求 → 一次 vibe_bundle (失败/老服务端回落三次)")
+    ck("_plan.append((_k, fn, args" in mcp and "ThreadPoolExecutor as _TPE" in mcp
+       and "min(3, len(_plan))" in mcp,
+       "1bk.g 子调用**并行**且有界 (池 ≤3; 重工具准入门槛在 call_tool, bundle 不经它 → 池刻意开小)")
     ck(js.count("call('vibe_bundle'") >= 2,
        "1bl.f 两处聚合读 (relevant tab 的 advice 批量 + 词表面)")
     ck(js.count("include_prompt: false") >= 2,
@@ -2038,14 +2041,14 @@ def t_bundle():
        "1bk.b **只读白名单**: 领取/计费/写库类 (vibe_leads / vibe_submit_score / vibe_warmup_log) 不在其中")
     ck("refused.append(name)" in mcp and "refused_note" in mcp,
        "1bk.c 非白名单调用被**拒绝并如实回传** (不静默忽略)")
-    ck('_k = str(c.get("key") or name)' in mcp and "out[_k] = fn(" in mcp,
+    ck('_k = str(c.get("key") or name)' in mcp and "out[_k] = _fu.result()" in mcp,
        "1bk.e 同名工具可批量 (调用方给 key 归位) —— relevant tab 一次拿 6 条 advice 靠它")
     _wl = mcp.split("_BUNDLE_READONLY = frozenset((")[1].split("))")[0]
     _dn = mcp.split("_BUNDLE_DENY_ARGS = {")[1].split("}")[0]
     ck('"vibe_outreach_advice"' in _wl and '"vibe_outreach_advice": ("draft",)' in mcp
        and "stripped_note" in mcp,
        "1bk.f advice 可批量 (read 用法), 但 **draft 参数被丢掉并如实回在 stripped**(能写的工具按只读用)")
-    ck("fn(headers=headers, **" in mcp and "partial_errors" in mcp,
+    ck("lambda k=_k, f=_fn, a=_a: f(headers=headers, **a)" in mcp and "partial_errors" in mcp,
        "1bk.d 子调用走原函数 (各自的鉴权/限流不绕过) + 单个失败如实回传")
 
 

@@ -7409,6 +7409,7 @@ def vibe_bundle(calls: list, headers: Mapping[str, str] = CurrentHeaders()) -> d
     out: dict = {}
     errors: dict = {}
     refused: list = []
+    _plan: list = []          # 先校验/裁剪, 再**并行**执行 (只读子调用彼此独立)
     for c in calls:
         if not isinstance(c, dict):
             continue
@@ -7433,10 +7434,22 @@ def vibe_bundle(calls: list, headers: Mapping[str, str] = CurrentHeaders()) -> d
         if not callable(fn):
             errors[_k] = "unknown tool"
             continue
-        try:
-            out[_k] = fn(headers=headers, **(args if isinstance(args, dict) else {}))
-        except Exception as e:  # noqa: BLE001
-            errors[_k] = str(e)[:120]
+        _plan.append((_k, fn, args if isinstance(args, dict) else {}))
+    # ── 并行执行 (§3.44 续) ──────────────────────────────────────────────────────
+    # 原先串行跑: 实测 6 条子调用一次 bundle = **1.39s** (服务端), 而用户侧只付一次跨境往返 ——
+    #   这里省下的每一毫秒都直接是用户等的时间。只读子调用彼此独立, 用**有界**线程池并行;
+    #   子调用各自的限流仍在函数体内生效 (_rate_limit); 但**重工具准入门槛在 call_tool 里,
+    #   bundle 这条路径不经过它** ⇒ 池子刻意开小 (最多 3), 免得一次 bundle 把重工具并发顶穿。
+    if _plan:
+        from concurrent.futures import ThreadPoolExecutor as _TPE
+        with _TPE(max_workers=max(1, min(3, len(_plan)))) as _ex:
+            _futs = [_ex.submit(lambda k=_k, f=_fn, a=_a: f(headers=headers, **a))
+                     for _k, _fn, _a in _plan]
+            for _fu, (_k, _fn, _a) in zip(_futs, _plan):
+                try:
+                    out[_k] = _fu.result()
+                except Exception as e:  # noqa: BLE001
+                    errors[_k] = str(e)[:120]
     res = {"ok": True, "data": out, "n": len(out), "slim": True,
            "bundle_note": "只读白名单批量读 (一次往返)"}
     if errors:
