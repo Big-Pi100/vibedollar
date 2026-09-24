@@ -323,11 +323,25 @@ class _VibedollarMCP(FastMCP):
         # §3.43: 每次调用都打点 (tool/ms/ok/key尾号) + 重工具准入 (见模块头 _HEAVY_TOOLS 注释)
         _t0 = _tm2.time()
         _kt = ""
+        _ch = ""
         try:
-            _hdr = (kw or {}).get("headers") or {}
+            # §3.43 收尾 (2026-09-25): **从 SDK 请求上下文取真实请求头**。
+            #   原来读 (kw or {}).get("headers") —— FastMCP 把 headers 作为**工具参数依赖**
+            #   (CurrentHeaders()) 注入, 不走 **kw, 于是这里**恒为空**: 落库的 api_key_tail
+            #   全是空串, 按 key 的重工具准入 HEAVY_PER_KEY 也从没生效过 (所有调用挤一个桶)。
+            _h = None
+            try:
+                from fastmcp.server.dependencies import get_http_headers as _ghh
+                _h = _ghh(include_all=True)   # Origin/Referer 不是标准头, 必须 include_all
+            except TypeError:
+                _h = _ghh()
+            if hasattr(_h, "__await__"):
+                _h = await _h
+            _hdr = dict(_h or {})
             _kt = str(_extract_key(_hdr) or "")[-6:]
+            _ch = _caller_channel(name, arguments, _hdr)
         except Exception:  # noqa: BLE001
-            _kt = ""
+            _kt, _ch = "", ""
         _took = False
         _ok = False
         _err = ""
@@ -377,7 +391,7 @@ class _VibedollarMCP(FastMCP):
         finally:
             if _took:
                 _admission_release(name, _kt)
-            _perf_record(name, (_tm2.time() - _t0) * 1000.0, _ok, _kt, _err)
+            _perf_record(name, (_tm2.time() - _t0) * 1000.0, _ok, _kt, _err, _ch)
 
 
 mcp = _VibedollarMCP("vibedollar-v2")
@@ -657,7 +671,11 @@ def _init_db():
     _migrate_add_column(conn, "delivered_log", "draft_updated_at", "TIMESTAMPTZ")
     # 2026-09-24 (§3.43): 每次调用的耗时/错误打点 (此前只有 mcp_usage 的小时计数, 服务端是盲的)
     conn.execute("""CREATE TABLE IF NOT EXISTS mcp_call_log (
-        ts TEXT, tool TEXT, api_key_tail TEXT, ms INTEGER, ok INTEGER, err TEXT)""")
+        ts TEXT, tool TEXT, api_key_tail TEXT, ms INTEGER, ok INTEGER, err TEXT,
+        channel TEXT)""")
+    # §3.43 收尾 (2026-09-25): 分渠道记账 —— 'web'(app 工作台) / 'agent'(MCP 客户端)。
+    #   老行没有 → 一律视为未分类 (不猜; 猜错就等于把 app 的慢算到客户 agent 头上)。
+    _migrate_add_column(conn, "mcp_call_log", "channel", "TEXT")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_mcp_call_ts ON mcp_call_log (ts)")
     # 2026-09-2x (owner: "karma 的提升——也就是养号, 这的确是个问题"): 养号要靠**复测**,
     #   所以每次客户更新 profile 时记一次 karma 快照, 供 vibe_account_ramp 出趋势。
@@ -1072,19 +1090,25 @@ _HEAVY_TOOLS = frozenset((
 _HEAVY_SEM = _th.BoundedSemaphore(HEAVY_MAX_CONCURRENT)
 _KEY_SEMS: dict = {}
 _KEY_SEM_LOCK = _th.Lock()
-_PERF = _deque(maxlen=5000)          # (ts, tool, ms, ok, key_tail)
+_PERF = _deque(maxlen=5000)          # (ts, tool, ms, ok, key_tail, err, channel)
 _PERF_LOCK = _th.Lock()
 _PERF_FLUSH_AT = 100                 # 攒够这么多条批量落库 (一次调用摊 ~0)
 _PERF_DDL = ("CREATE TABLE IF NOT EXISTS mcp_call_log ("
-             "  ts TEXT, tool TEXT, api_key_tail TEXT, ms INTEGER, ok INTEGER, err TEXT)")
+             "  ts TEXT, tool TEXT, api_key_tail TEXT, ms INTEGER, ok INTEGER, err TEXT,"
+             "  channel TEXT)")
 
 
-def _perf_record(tool: str, ms: float, ok: bool, key_tail: str = "", err: str = "") -> None:
-    """记一次调用 (内存 + 批量落库)。打点失败绝不影响主流程。"""
+def _perf_record(tool: str, ms: float, ok: bool, key_tail: str = "", err: str = "",
+                 channel: str = "") -> None:
+    """记一次调用 (内存 + 批量落库)。打点失败绝不影响主流程。
+
+    channel (2026-09-25): 'web' | 'agent' —— owner 问"app 慢是不是 app 自己在压服务",
+      没有这一列就只能看总量, 分不出**工作台**与 **agent 轮询**的账 (见 §3.43 收尾)。
+    """
     try:
         now = _tm2.time()
         with _PERF_LOCK:
-            _PERF.append((now, tool, int(ms), 1 if ok else 0, key_tail, err[:120]))
+            _PERF.append((now, tool, int(ms), 1 if ok else 0, key_tail, err[:120], channel))
             n = len(_PERF)
         if n >= _PERF_FLUSH_AT:
             _perf_flush()
@@ -1105,10 +1129,10 @@ def _perf_flush() -> int:
         try:
             c.execute(_PERF_DDL)
             for r in rows:
-                c.execute("INSERT INTO mcp_call_log (ts, tool, api_key_tail, ms, ok, err) "
-                          "VALUES (?,?,?,?,?,?)",
+                c.execute("INSERT INTO mcp_call_log (ts, tool, api_key_tail, ms, ok, err,"
+                          " channel) VALUES (?,?,?,?,?,?,?)",
                           (_tm2.strftime("%Y-%m-%d %H:%M:%S", _tm2.localtime(r[0])),
-                           r[1], r[4], r[2], r[3], r[5]))
+                           r[1], r[4], r[2], r[3], r[5], r[6]))
             c.commit()
         finally:
             try:
@@ -1126,8 +1150,13 @@ def perf_stats(minutes: int = 60, tool: str = "") -> dict:
     with _PERF_LOCK:
         rows = [r for r in _PERF if r[0] >= cut and (not tool or r[1] == tool)]
     by: dict = {}
-    for _ts, t, ms, ok, _k, _e in rows:
+    for _ts, t, ms, ok, _k, _e, _c in rows:
         by.setdefault(t, []).append((ms, ok))
+    return _agg(by)
+
+
+def _agg(by: dict) -> dict:
+    """{分组: [(ms, ok)]} → {分组: {n, p50_ms, p95_ms, max_ms, err}}。"""
     out = {}
     for t, arr in by.items():
         arr.sort()
@@ -1136,6 +1165,21 @@ def perf_stats(minutes: int = 60, tool: str = "") -> dict:
         out[t] = {"n": n, "p50_ms": p(0.5), "p95_ms": p(0.95), "max_ms": arr[-1][0],
                   "err": sum(1 for _m, o in arr if not o)}
     return out
+
+
+def perf_stats_channel(minutes: int = 60) -> dict:
+    """近 N 分钟**按渠道**的 p50/p95 (web = app 工作台 / agent = MCP 客户端)。
+
+    owner 2026-09-25 的问题 ("app 端所有页面都很慢, 是不是 app 也走 MCP 导致的") 只有
+    分渠道才答得了 —— 混在一起算总量时, 一个 agent 的批量轮询就能把 app 的体感埋掉。
+    """
+    cut = _tm2.time() - max(1, int(minutes)) * 60
+    with _PERF_LOCK:
+        rows = [r for r in _PERF if r[0] >= cut]
+    by: dict = {}
+    for _ts, _t, ms, ok, _k, _e, c in rows:
+        by.setdefault(c or "unknown", []).append((ms, ok))
+    return _agg(by)
 
 
 def _key_sem(key_tail: str):
@@ -7532,7 +7576,11 @@ def vibe_app_bootstrap(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
 
 @mcp.tool()
 def vibe_perf(minutes: int = 60) -> dict:
-    """**服务性能打点** (§3.43): 近 N 分钟各工具的 p50/p95/错误数 + 准入隔离配置。
+    """**服务性能打点** (§3.43): 近 N 分钟各工具/各**渠道**的 p50/p95/错误数 + 准入隔离配置。
+
+    渠道 (channel) 是 2026-09-25 加的: 'web' = app 工作台, 'agent' = MCP 客户端。两者混算时
+    一个 agent 的批量轮询会把工作台体感埋掉 (owner: "app 慢是不是 app 也走 MCP 导致的" —
+    没有这一列只能猜)。老行 channel 为空 → 归 'unknown', 不猜。
 
     为什么有这个工具: 在这之前服务端**只有小时级调用计数** (mcp_usage), 没有耗时、没有错误率 ——
     任何"app 慢"的讨论都只能靠猜。现在每次调用都记 (tool, ms, ok, key 尾号), 进程内聚合 + 批量落
@@ -7548,7 +7596,11 @@ def vibe_perf(minutes: int = 60) -> dict:
                                "heavy_per_key": HEAVY_PER_KEY,
                                "wait_s": ADMISSION_WAIT_S,
                                "note": "重工具有全局+单key名额, 轻读不设限 (给交互式读留通道)"},
-                 "memory": perf_stats(minutes)}
+                 "memory": perf_stats(minutes),
+                "memory_by_channel": perf_stats_channel(minutes)}
+    # vibe_perf 先落库 (2026-09-25): 内存打点满 100 条才批量落库, 只读查询若不等它, db 口径
+    #   会比 memory 口径旧一个批次 —— 同一个工具两套数字自相矛盾 ("到底哪个对")。
+    _perf_flush()
     try:
         from vibedollar_v2.pipeline.metrics import _conn as _mc
         c = _mc()
@@ -7562,6 +7614,16 @@ def vibe_perf(minutes: int = 60) -> dict:
                 "  'YYYY-MM-DD HH24:MI:SS') GROUP BY tool ORDER BY p95_ms DESC LIMIT 30",
                 (str(int(minutes)),)).fetchall()
             out["db"] = [dict(r) for r in rows]
+            rows_c = c.execute(
+                "SELECT COALESCE(NULLIF(channel,''),'unknown') AS channel, COUNT(*) AS n, "
+                "  ROUND(AVG(ms)) AS avg_ms, "
+                "  percentile_cont(0.5) WITHIN GROUP (ORDER BY ms) AS p50_ms, "
+                "  percentile_cont(0.95) WITHIN GROUP (ORDER BY ms) AS p95_ms, "
+                "  SUM(CASE WHEN ok=0 THEN 1 ELSE 0 END) AS err "
+                "FROM mcp_call_log WHERE ts >= to_char(now() - (? || ' minutes')::interval, "
+                "  'YYYY-MM-DD HH24:MI:SS') GROUP BY 1 ORDER BY n DESC",
+                (str(int(minutes)),)).fetchall()
+            out["db_by_channel"] = [dict(r) for r in rows_c]
         finally:
             try:
                 c.close()

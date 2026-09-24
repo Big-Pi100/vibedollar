@@ -1743,6 +1743,25 @@ unknown 占比从 91/300 降下来（见回测）。
 
 ---
 
+**§3.44 补（2026-09-25 夜，owner: "app 端所有页面都很慢 … 是不是 app 也从 MCP 调用的问题"）**
+
+**分渠道记账** —— 只有它能回答这个问题（混算总量时，一个 agent 的批量轮询就能把工作台的体感埋掉）:
+
+| 项 | 结果 |
+|---|---|
+| `mcp_call_log.channel` | `web` = app 工作台（Origin/Referer 是本站）/ `agent` = MCP 客户端；老行归 `unknown`（不猜） |
+| 线上实测（3 次 `vibe_perf`：1 次带 Origin + 1 次带 skill UA） | `db_by_channel` = web n=10 p50 16 ms / agent n=2 p50 16.5 ms；行级 `ch` 与 `api_key_tail` 都正确 |
+
+**顺带挖出一个完全沉默的失效**: `call_tool` 原来读 `(kw or {}).get("headers")` 取请求头 ——
+FastMCP 把 headers 作为**工具参数依赖**（`CurrentHeaders()`）注入，根本不走 `**kw`，于是
+① `api_key_tail` **全是空串**（`vibe_perf` 无法按 key 归因）; ② 重工具的**单 key 名额**
+`HEAVY_PER_KEY=2` **从未生效**（所有调用挤在 `key_tail=""` 同一个桶里 ≈ 只剩全局 4）。
+改用 SDK 请求上下文（`fastmcp.server.dependencies.get_http_headers(include_all=True)`，同时兼容
+同步/异步两种实现）后两者一起恢复。教训: 打点里**恒为空**的字段不是"没数据"，是**代码从来没拿到过** ——
+上线后必须看一次真实值（这次就是靠"key 尾号全空"这个反常特征挖出来的）。
+
+---
+
 ## 4. 「明确不做」清单（owner 定调，不得再问）
 
 | 项 | 说明 | 出处 |

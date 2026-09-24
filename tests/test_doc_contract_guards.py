@@ -2126,12 +2126,29 @@ def t_perf_and_admission():
        "1bi.d mcp_call_log (ts/tool/api_key_tail/ms/ok/err) + 索引 + vibe_perf 查询入口")
     ck("_busy = await _admission(name, _kt)" in ms
        and "_admission_release(name, _kt)" in ms
-       and "_perf_record(name, (_tm2.time() - _t0) * 1000.0, _ok, _kt, _err)" in ms,
+       and "_perf_record(name, (_tm2.time() - _t0) * 1000.0, _ok, _kt, _err, _ch)" in ms,
        "1bi.e call_tool 是唯一出口: 准入 + 打点都挂在这里 (52 个工具一次覆盖)")
     ck('"code": "busy"' in ms and "retry_after_s" in ms and "服务在忙" in ms,
        "1bi.f busy 是结构化回执 (带 retry_after_s), web 侧仍非错误 (不砸 app)")
     ck("p95_ms" in ms and "percentile_cont(0.95)" in ms,
        "1bi.g 打点查询给 p50/p95 (验收基准要用它, 不看平均数)")
+    ck("channel TEXT" in ms
+       and '_migrate_add_column(conn, "mcp_call_log", "channel", "TEXT")' in ms
+       and "COALESCE(NULLIF(channel,''),'unknown')" in ms,
+       "1bi.h channel 列 (web/agent) + 幂等迁移; 老行归 'unknown' —— 不猜 "
+       "(猜错就等于把 app 的慢算到客户 agent 头上)")
+    ck("from fastmcp.server.dependencies import get_http_headers" in ms
+       and '_hdr = (kw or {}).get("headers") or {}' not in ms
+       and "_ch = _caller_channel(name, arguments, _hdr)" in ms,
+       "1bi.i 请求头从 **SDK 请求上下文**取 —— 原来读 kw['headers'] 恒空, 于是 key 尾号全是空串、"
+       "按 key 的重工具准入 (HEAVY_PER_KEY) 从未生效: 一次完全沉默的失效")
+    ck("def perf_stats_channel(" in ms
+       and '"memory_by_channel": perf_stats_channel(minutes)' in ms and '"db_by_channel"' in ms,
+       "1bi.j vibe_perf 分渠道出账 (web vs agent) —— 「app 慢是不是 app 自己压的」只有这列能答")
+    ck("vibe_perf 先落库" in ms, "1bi.l vibe_perf 查询前先落库 (内存/落库两个口径不许自相矛盾)")
+    ck("for _ts, t, ms, ok, _k, _e, _c in rows:" in ms
+       and "for _ts, _t, ms, ok, _k, _e, c in rows:" in ms,
+       "1bi.k 内存打点解包与 _perf_record 写入**同元数** (加列必须同步, 否则 vibe_perf 直接 ValueError)")
 
 
 def t_poster_move():
