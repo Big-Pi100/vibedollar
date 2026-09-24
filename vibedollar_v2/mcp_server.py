@@ -7653,6 +7653,9 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
         (judged=有判定明细 / delivered=池里标着 delivered / delivered_log=只剩交付记录 /
         unknown=有归因行但没判过)。
         **不许把"没判过"渲染成"不相关"** —— 空 ≠ 不相关。
+      · summary 是**缺口回执**: total / drafts_written / drafts_skipped (判定"不回", 本来就不该有草稿) /
+        drafts_missing (**该写但没写** —— 口径与 skill 的 drafts_missing 一致); 空草稿必须能区分
+        这两种, 否则表格上看起来就是"草稿全都没有"。
       · 增量: since=<上次的 updated_through> 只回**更新时间**晚于它的条目; fields="ids" 只回 id
       · CSV 列 = delivered_id, sub, post_url, title, status, draft_text, draft_pass,
         comment_url, state, score, replies_n, checked_at (其余留在 JSON)。
@@ -7699,7 +7702,7 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
             "  COALESCE(sb.track_type,'outreach') AS track_type, "
             "  COALESCE(dl.ts,'') AS delivered_ts, "
             "  COALESCE(dl.draft_updated_at::text,'') AS draft_updated_at, "
-            "  COALESCE(dl.outreach_draft,'') AS draft, "
+            "  COALESCE(dl.outreach_draft,'') AS draft, COALESCE(dl.draft_skip,'') AS draft_skip, "
             "  COALESCE(dl.outcome,'') AS outcome, COALESCE(dl.marked_at::text,'') AS marked_at, "
             "  COALESCE(dl.outreach_declared_at::text,'') AS declared_at, "
             "  COALESCE(dl.outreach_posted_at::text,'') AS posted_at, "
@@ -7815,6 +7818,10 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
                               "note": (str(_lr.get("reason") or "")[:200] if _basis == "judged" else ""),
                               "at": str(_lr.get("claimed_at") or "")[:19]},
                 "draft": {"text": _draft, "source": ("agent" if _draft else "none"),
+                          # 2026-09-25 (owner: "Draft 全都没有?"): 空有两种 —— ① 判定"不回"
+                          #   (draft_skip=dont_reply, 本来就不该有草稿) ② **该写但没人写**。
+                          #   不区分这两种, 表格上看起来就是"全都没有"。
+                          "skipped": (str(r.get("draft_skip") or "") == "dont_reply"),
                           "check": _check},
                 "status": {"stage": _stage, "declared_at": str(r.get("declared_at") or "")[:19],
                            "sent_at": str(r.get("posted_at") or "")[:19],
@@ -7824,7 +7831,14 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
                 "track_type": r.get("track_type") or "outreach",
             })
         _upto = max([it["sync"]["updated_at"] for it in items if it["sync"]["updated_at"]] or [""]) or ""
-        out = {"ok": True, "schema": "vibedollar.delivery/v1",
+        # 交付物自带的**缺口回执** (2026-09-25): 客户/agent 一眼看到"该写但没写"有多少条 ——
+        #   口径与 skill 的 drafts_missing 一致 (没草稿 且 没有 dont_reply 标记)。
+        _sum = {"total": len(items),
+                "drafts_written": sum(1 for it in items if it["draft"]["text"]),
+                "drafts_skipped": sum(1 for it in items if it["draft"]["skipped"]),
+                "drafts_missing": sum(1 for it in items if not it["draft"]["text"]
+                                      and not it["draft"]["skipped"])}
+        out = {"ok": True, "schema": "vibedollar.delivery/v1", "summary": _sum,
                "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
                "updated_through": _upto, "since": str(since or "")[:19],
                "subscription": {"id": int(subscription_id or 0)},

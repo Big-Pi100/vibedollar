@@ -43,10 +43,22 @@
         esc(String((it.lead || {}).title || '').slice(0, 70)) + '</a></td>' +
       '<td>' + esc(stage) + '</td>' +
       '<td>' + esc(judge) + (_bz ? ' <span class="dl-src">' + esc(_bz) + '</span>' : '') + '</td>' +
-      '<td class="dl-draft">' + esc(String(d.text || '').slice(0, 90)) + '</td>' +
+      // 2026-09-25 (owner: "Draft 全都没有?"): 空草稿分两种 —— 「不回」(判定过, 本来就不该有) 与
+      //   "该写但没人写" (留空 + 由卡片下面的缺口提示统一说)。不区分就等于"全都没有"。
+      '<td class="dl-draft">' + (d.text ? esc(String(d.text).slice(0, 90))
+        : (d.skipped ? '<span class="dl-src">' + esc(T('dl.skip')) + '</span>' : '—')) + '</td>' +
       '<td>' + esc(eff) + '</td>' +
       '<td class="dl-when">' + esc(String((it.sync || {}).updated_at || '').slice(5, 16)) + '</td>' +
       '</tr>';
+  }
+  function deliveryMissing() {
+    // 该写但没写 = 没有草稿 且 不是"判定不回" (口径与 skill 的 drafts_missing 一致)
+    var n = 0;
+    DELIVERY.items.forEach(function (it) {
+      var d = it.draft || {};
+      if (!d.text && !d.skipped) n++;
+    });
+    return n;
   }
   function deliveryCardHtml() {
     if (!DELIVERY.items.length && !DELIVERY.busy && !DELIVERY.err && !DELIVERY.at) return '';
@@ -63,6 +75,8 @@
         '<th>' + esc(T('dl.cWhen')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>'
         : '<div class="acct-hint">' + esc(DELIVERY.busy ? T('dl.loading') : T('dl.empty')) + '</div>') +
       '<div class="acct-hint">' + esc(T('dl.meta', { n: DELIVERY.items.length, at: when })) + '</div>' +
+      (deliveryMissing() ? '<div class="acct-hint dl-miss">' +
+        esc(T('dl.missing', { n: deliveryMissing() })) + '</div>' : '') +
       '<div class="acct-acts">' +
       '<button class="btn" id="dlRefresh">' + esc(T('dl.refresh')) + '</button>' +
       '<button class="btn ghost" id="dlJson">' + esc(T('dl.json')) + '</button>' +

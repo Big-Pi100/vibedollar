@@ -2162,6 +2162,13 @@ def t_delivery():
     _js = src("site/js/app.js")
     ck("(j.relevant === true)" in _js and "j.relevant === false" in _js and "'—'" in _js,
        "1bm.l app 三态渲染: 没有判定记录显示 '—' (空 ≠ 不相关 —— 今晚同类教训第四次)")
+    ck('"drafts_missing": sum(1 for it in items if not it["draft"]["text"]' in mcp
+       and '"skipped": (str(r.get("draft_skip") or "") == "dont_reply")' in mcp
+       and '"summary": _sum,' in mcp,
+       "1bm.n 交付 JSON 带**缺口回执** summary (written/skipped/missing) + 每行标 skipped —— "
+       "空草稿必须区分'判定不回'与'该写没写' (owner: Draft 全都没有?)")
+    ck("'dl.skip'" in _js and "'dl.missing'" in _js and "deliveryMissing" in _js,
+       "1bm.o app 判定列显示'不回', 卡片上给出'该写没写'条数")
     ck("'dl.bDelivered'" in _js and "'dl.bLog'" in _js and "dl-src" in _js,
        "1bm.m 判定列标**依据** (池内已交付 / 仅交付记录) —— 交付表每行都已交付, 不标来源会让人"
        "以为'全是人工判过的'")

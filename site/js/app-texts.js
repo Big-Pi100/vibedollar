@@ -270,6 +270,8 @@ window.VibeLangTexts = {
   'dl.yes': { zh: "相关", en: "relevant" },
   'dl.bDelivered': { zh: "池内已交付", en: "in pool: delivered" },
   'dl.bLog': { zh: "仅交付记录", en: "delivery record only" },
+  'dl.skip': { zh: "不回（无需草稿）", en: "no reply — no draft needed" },
+  'dl.missing': { zh: "{n} 条该写草稿但还没有 —— 让你的 agent 跑一轮 (vibe_outreach_advice)", en: "{n} rows still need a draft — have your agent run a round (vibe_outreach_advice)" },
   'dl.no': { zh: "不相关", en: "not relevant" },
   'dl.pending': { zh: "待处理", en: "pending" },
   'dl.declared': { zh: "待确认", en: "awaiting" },

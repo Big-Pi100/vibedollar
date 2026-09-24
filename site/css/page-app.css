@@ -251,6 +251,8 @@
   /* 判定依据 (2026-09-25 "Judged 列全是 not relevant?" 之后): 交付表每行都是已交付, 所以
      relevant=true 有三种来源, 用同字号弱色标出来, 不占额外列宽。 */
   .dl-table .dl-src { margin-left:4px; font-size:var(--fs-11); color:var(--c-dim); white-space:nowrap; }
+  /* 缺口回执: "该写草稿但还没有" 的条数 —— 用 warn 色, 因为这是**待办**不是说明文字 */
+  .dl-miss { color:var(--c-warn); }
     .acct-kv-lbl { font-size:var(--fs-12); color:var(--c-muted); }
   .acct-kv { margin-top:var(--space-6); font-size:var(--fs-18); font-weight:600;
     color:var(--c-text); font-variant-numeric:tabular-nums; }
