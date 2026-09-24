@@ -240,10 +240,14 @@
     line-height:var(--leading-body); }
   /* Karma 趋势卡 (2026-09-24): 只读键值块 —— 标签 / 值 / 时间三行, 与 .acct-grid 同列宽,
      这样「账号资料」和「Karma 趋势」两张卡的字段是齐的 (同一套网格语汇)。 */
-  /* 交付表 (§3.45 + 2026-09-25 owner 三条: 撑爆窗口 / Draft 与 Post 同宽并换行 / 每列筛选+排序) ——
+  /* 交付表 (§3.45 + 2026-09-25 owner 四条: 撑爆窗口 / Draft 与 Post 同宽并换行 / 每列筛选+排序 /
+     「筛选、排序的组件也太难看了, 跟整个风格完全不搭」) ——
      · 列宽由 <colgroup> 定死 (Post 24% = Draft 24%), table-layout:fixed + 换行 ⇒ 不再撑爆;
      · .dl-scroll 是横向滚动的安全网 (极窄屏兜底), 正常宽度下不触发;
-     · 表头可点排序 (▲▼), 表头下面一行 .dl-frow 是每列筛选器。 */
+     · 筛选搬到表格**上方**的工具条 .dl-tools, 复用站点控件语汇 (尺寸/圆角 --r-md/
+       边框 --c-border-control/面 --c-surface-2) —— 原先把 11px 裸 input 塞进表头里,
+       既挤又不属于本站控件, 那正是"跟整个风格不搭"的原因;
+     · 排序 = 点表头, ↕/↑/↓ 由 CSS ::after 画 (不往标题里拼字符)。 */
   .dl-scroll { overflow-x:auto; max-width:100%; }
   /* 列宽 (与 app.js 的 DL_COLS **顺序一一对应**: sub/post/stage/judge/draft/effect/when)。
      写在这里而不是内联 style —— CSP 禁内联样式 (prepush 的 CSP 不变式会拦)。
@@ -261,9 +265,22 @@
     border-bottom:var(--line) solid var(--c-border); }
   .dl-table th.dl-sort { cursor:pointer; white-space:nowrap; user-select:none; }
   .dl-table th.dl-sort:hover { color:var(--c-text); }
-  .dl-table .dl-arrow { color:var(--c-accent); font-size:var(--fs-11); }
-  .dl-table tr.dl-frow th { padding:2px 4px; border-bottom:var(--line) solid var(--c-border); }
-  .dl-table .dl-f { width:100%; font-size:var(--fs-11); padding:2px 4px; }
+  .dl-table th.dl-sort::after { content:'↕'; margin-left:var(--space-4);
+    font-size:var(--fs-11); opacity:.35; }
+  .dl-table th.dl-sort.dl-asc::after { content:'↑'; opacity:1; color:var(--accent); }
+  .dl-table th.dl-sort.dl-desc::after { content:'↓'; opacity:1; color:var(--accent); }
+  /* 工具条 —— 与账号页其它控件同一套尺寸/圆角/边框色 (不再有"另一套皮肤") */
+  .dl-tools { display:flex; flex-wrap:wrap; gap:var(--space-8); align-items:center;
+    margin-top:var(--space-10); }
+  .dl-tools input.dl-t, .dl-tools select.dl-s { width:auto; max-width:none;
+    padding:var(--space-6) var(--space-10); font-size:var(--fs-12); line-height:1.4;
+    border:var(--line) solid var(--c-border-control); border-radius:var(--r-md);
+    background:var(--c-surface-2); color:var(--c-text); }
+  .dl-tools input.dl-t { min-width:118px; }
+  .dl-tools select.dl-s { padding-right:var(--space-24); cursor:pointer; }
+  .dl-tools input.dl-t:focus, .dl-tools select.dl-s:focus {
+    border-color:var(--accent); outline:none; }
+  .dl-count { margin-left:auto; color:var(--c-dim); font-size:var(--fs-12); white-space:nowrap; }
   .dl-table td { padding:var(--space-6) var(--space-8); border-bottom:var(--line) solid var(--c-border);
     vertical-align:top; white-space:normal; overflow-wrap:anywhere; word-break:break-word; }
   .dl-table .dl-draft { color:var(--c-muted); }

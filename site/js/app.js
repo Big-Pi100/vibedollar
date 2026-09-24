@@ -147,28 +147,41 @@
   function dlHeadHtml() {
     var s = DELIVERY.sort || {};
     var th = DL_COLS.map(function (c) {
-      var mark = (s.k === c.k) ? (s.dir === 'asc' ? ' ▲' : ' ▼') : '';
-      return '<th class="dl-sort" data-k="' + c.k + '" title="' + esc(T('dl.sortTip')) + '">' +
-        esc(T(c.t)) + '<span class="dl-arrow">' + mark + '</span></th>';
-    }).join('');
-    var f = DELIVERY.filters || {};
-    var fr = DL_COLS.map(function (c) {
-      if (!c.f) return '<th class="dl-fcell"></th>';
-      var v = f[c.k] || '';
-      if (c.f === 'text') {
-        return '<th class="dl-fcell"><input class="dl-f" id="dlf-' + c.k + '" data-k="' + c.k +
-          '" value="' + esc(v) + '" placeholder="' + esc(T('dl.fPh')) + '"></th>';
-      }
-      var sel = '<option value="">' + esc(T('dl.fAll')) + '</option>';
-      (DL_FILTER_OPTS[c.f] || []).forEach(function (o) {
-        sel += '<option value="' + o[0] + '"' + (v === o[0] ? ' selected' : '') + '>' +
-          esc(T(o[1])) + '</option>';
-      });
-      return '<th class="dl-fcell"><select class="dl-f" id="dlf-' + c.k + '" data-k="' + c.k +
-        '">' + sel + '</select></th>';
+      var cls = 'dl-sort' + (s.k === c.k ? (s.dir === 'asc' ? ' dl-asc' : ' dl-desc') : '');
+      return '<th class="' + cls + '" data-k="' + c.k + '" title="' + esc(T('dl.sortTip')) + '">' +
+        esc(T(c.t)) + '</th>';   // ↕/↑/↓ 由 CSS ::after 画 (不往标题里拼字符)
     }).join('');
     return '<colgroup>' + DL_COLS.map(function () { return '<col>'; }).join('') + '</colgroup>' +
-      '<thead><tr>' + th + '</tr><tr class="dl-frow">' + fr + '</tr></thead>';
+      '<thead><tr>' + th + '</tr></thead>';
+  }
+  function dlAnyFilter() {
+    var f = DELIVERY.filters || {};
+    for (var k in f) { if (f[k]) return true; }
+    return false;
+  }
+  // 筛选器搬到表格**上方**的工具条 (2026-09-25 owner: "筛选、排序的组件也太难看了, 跟整个风格
+  //   完全不搭") —— 原来那排塞在表头里的 11px 裸 input/select 既挤又不属于本站控件语汇。
+  //   现在复用站点控件的尺寸/圆角/边框色 (.dl-t/.dl-s, 见 page-app.css)。
+  function dlToolsHtml() {
+    var f = DELIVERY.filters || {};
+    var t = DL_COLS.filter(function (c) { return c.f === 'text'; }).map(function (c) {
+      var ph = (c.k === 'sub') ? T('dl.fSubPh') : T('dl.fPostPh');
+      return '<input class="dl-t" type="text" id="dlf-' + c.k + '" data-k="' + c.k +
+        '" value="' + esc(f[c.k] || '') + '" placeholder="' + esc(ph) + '">';
+    }).join('');
+    var sel = DL_COLS.filter(function (c) { return c.f && c.f !== 'text'; }).map(function (c) {
+      var v = f[c.k] || '';
+      var o = '<option value="">' + esc(T('dl.fAll')) + ' · ' + esc(T(c.t)) + '</option>';
+      (DL_FILTER_OPTS[c.f] || []).forEach(function (x) {
+        o += '<option value="' + x[0] + '"' + (v === x[0] ? ' selected' : '') + '>' +
+          esc(T(x[1])) + '</option>';
+      });
+      return '<select class="dl-s" id="dlf-' + c.k + '" data-k="' + c.k + '">' + o + '</select>';
+    }).join('');
+    var btn = '<button class="btn ghost sm' + (dlAnyFilter() ? '' : ' u-display-none') +
+      '" id="dlClearF">' + esc(T('dl.fClear')) + '</button>';
+    return '<div class="dl-tools">' + t + sel + btn +
+      '<span class="dl-count" id="dlCount">' + esc(dlCountText()) + '</span></div>';
   }
   function dlBodyHtml() {
     var rows = dlSorted(dlFiltered());
@@ -187,6 +200,8 @@
     if (tb) tb.innerHTML = dlBodyHtml();
     var c = $('dlCount');
     if (c) c.textContent = dlCountText();
+    var cb = $('dlClearF');   // 有筛选才显示「清除筛选」
+    if (cb) cb.classList.toggle('u-display-none', !dlAnyFilter());
   }
   function deliveryCardHtml() {
     if (!DELIVERY.items.length && !DELIVERY.busy && !DELIVERY.err && !DELIVERY.at) return '';
@@ -196,13 +211,11 @@
       '<div class="acct-head"><span class="acct-title">' + esc(T('dl.title')) + '</span>' +
       '<span class="acct-sub">' + esc(T('dl.sub')) + '</span></div>' +
       (DELIVERY.err ? '<div class="acct-hint">' + esc(DELIVERY.err) + '</div>' : '') +
+      (rows ? dlToolsHtml() : '') +
       (rows ? '<div class="dl-scroll"><table class="dl-table">' + dlHeadHtml() +
         '<tbody id="dlBody">' + dlBodyHtml() + '</tbody></table></div>'
         : '<div class="acct-hint">' + esc(DELIVERY.busy ? T('dl.loading') : T('dl.empty')) + '</div>') +
-      '<div class="acct-hint"><span id="dlCount">' + esc(dlCountText()) + '</span> · ' +
-        esc(T('dl.meta', { n: rows, at: when })) +
-        (rows ? ' <button class="btn ghost sm" id="dlClearF">' + esc(T('dl.fClear')) + '</button>' : '') +
-        '</div>' +
+      '<div class="acct-hint">' + esc(T('dl.meta', { n: rows, at: when })) + '</div>' +
       (deliveryMissing() ? '<div class="acct-hint dl-miss">' +
         esc(T('dl.missing', { n: deliveryMissing() })) + '</div>' : '') +
       (DELIVERY.skipped ? '<div class="acct-hint">' + esc(T('dl.skipAdvice')) + '</div>' : '') +
