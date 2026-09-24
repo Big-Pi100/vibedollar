@@ -2077,6 +2077,9 @@ def t_html_fallback_lang():
                    "(慢加载 / JS 失败时就露出中英混杂)", ",".join(sorted(set(bad_in))))
     ck(not bad_ph, "1bp.c data-i18n-ph 的 placeholder 兜底也不许是中文",
        ",".join(sorted(set(bad_ph))))
+    doc = src("docs/core/08-incidents-conventions.md")
+    ck("§3.45 双语契约" in doc and "挂进 `applyLang()`" in doc and "必须是英文" in doc,
+       "1bp.d 契约写进 docs/core/08 §3.45 (三层同步: 字典 / applyLang 重画清单 / 英文兜底)")
 
 
 def t_app_delivery_only():
