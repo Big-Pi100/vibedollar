@@ -7575,6 +7575,7 @@ def vibe_perf(minutes: int = 60) -> dict:
 @mcp.tool()
 def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 200,
                   include_body: bool = True,
+                  fields: str = "",
                   since: str = "", headers: Mapping[str, str] = CurrentHeaders()) -> dict:
     """**交付物** (§3.45, owner 定调 2026-09-24): 一份 JSON 就是唯一真源, CSV 与 app 表都是它的渲染。
 
@@ -7584,6 +7585,7 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
       · JSON 是本体, 所以**不裁字段**: 判定/意图/草稿/监控证据都带上 (客户验的是"值不值");
       · lead.body = **交付那一刻的帖子正文快照** (delivered_log.body 优先, 后备 post_store.body);
         include_body=False 时截 220 字并标 body_truncated (表格视图够用, 体积小一个量级);
+      · 增量: since=<上次的 updated_through> 只回**更新时间**晚于它的条目; fields="ids" 只回 id
       · CSV 列 = delivered_id, sub, post_url, title, status, draft_text, draft_pass,
         comment_url, state, score, replies_n, checked_at (其余留在 JSON)。
 
@@ -7609,6 +7611,15 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
                        "COALESCE(dl.outreach_posted_at::text,''), "
                        "COALESCE(dl.outreach_checked_at::text,'')) >= ?")
             _args.append(str(since)[:19])
+        if str(fields or "").strip().lower() in ("ids", "id"):
+            # §3.45 (owner 批): 只回 id —— 客户端拿它做差集 (上次有这次没有 = 已移除),
+            #   比拉全量便宜两个量级; 增量同步本身看不出来"被删了"。
+            _ids = [int(dict(_r).get("id") or 0) for _r in conn.execute(
+                "SELECT dl.id FROM delivered_log dl WHERE " + _where + " ORDER BY dl.id DESC LIMIT ?",
+                tuple(_args + [n])).fetchall()]
+            return {"ok": True, "schema": "vibedollar.delivery/v1", "fields": "ids",
+                    "count": len(_ids), "ids": _ids,
+                    "note": "只有 id: 用于差集 (上次有这次没有 = 已移除)"}
         rows = [dict(r) for r in conn.execute(
             "SELECT dl.id AS delivered_id, dl.sub_id, COALESCE(dl.subreddit,'') AS sub, "
             "  COALESCE(dl.post_id,'') AS post_id, COALESCE(dl.url,'') AS url, "
@@ -7730,7 +7741,8 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
                "count": len(items), "items": items}
         if fmt == "csv":
             cols = ["delivered_id", "sub", "post_url", "title", "status", "draft_text",
-                    "draft_pass", "comment_url", "state", "score", "replies_n", "checked_at"]
+                    "draft_pass", "comment_url", "state", "score", "replies_n", "checked_at",
+                    "updated_at"]
             def _cell(v) -> str:
                 s = "" if v is None else str(v)
                 return '"' + s.replace('"', '""') + '"' if any(c in s for c in ',"\n') else s
@@ -7741,7 +7753,8 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
                     it["status"]["stage"], it["draft"]["text"],
                     ("" if not it["draft"]["check"] else ("1" if it["draft"]["check"]["pass"] else "0")),
                     it["monitor"]["permalink"], it["monitor"]["state"], it["monitor"]["score"],
-                    it["monitor"]["replies_n"], it["monitor"]["checked_at"])))
+                    it["monitor"]["replies_n"], it["monitor"]["checked_at"],
+                    it["sync"]["updated_at"])))
             return {"ok": True, "schema": "vibedollar.delivery/v1", "format": "csv",
                     "columns": cols, "count": len(items), "csv": "\n".join(lines)}
         return out

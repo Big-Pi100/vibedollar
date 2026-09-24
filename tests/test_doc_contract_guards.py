@@ -2043,6 +2043,11 @@ def t_delivery():
        '1bm.f since 按**更新时间**过滤 (原来按交付时间 = 重写/重评/监控全漏; 已修)')
     ck('_migrate_add_column(conn, "delivered_log", "draft_updated_at"' in mcp,
        '1bm.g draft_updated_at 列 (草稿重写的时间痕迹)')
+    ck('fields: str = ""' in mcp and '"fields": "ids"' in mcp and '"ids": _ids' in mcp,
+       '1bm.h fields="ids" 廉价删除检测 (差集: 上次有这次没有 = 已移除; owner 批)')
+    ck('"checked_at",
+                    "updated_at"]' in mcp and 'it["sync"]["updated_at"])))' in mcp,
+       '1bm.i CSV 加 updated_at 列 (快照也能 diff)')
 
 
 def t_bundle():
