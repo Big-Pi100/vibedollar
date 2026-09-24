@@ -1739,6 +1739,15 @@ def t_account_as_sidebar_view():
        "1be.e 切回订阅时恢复 tab 栏 + 收起账号面板")
     ck("u-min-width-160px" not in js and "u-margin-top-12px" not in js,
        "1be.f 只用仓库里真实存在的工具类 (写不存在的类 = 静默失效)")
+    # 2026-09-24 (owner: "Reddit account 的排版也太难看了"): 第一版把标签塞进 flex .row → 输入框不对齐、没卡片。
+    #   现在与工作台其它面板同一套配方 (卡片 + 顶部 gloss + 网格标签 + 提示/按钮行), 并有专门的 CSS 块。
+    ck("acct-card" in js and "acct-grid" in js and "acct-acts" in js
+       and 'class="row u-margin-top-8px"' not in js.split("function renderAccountPane")[1][:2500],
+       "1be.h 账号面板用卡片 + 网格排版 (不再是把标签塞进 .row 的临时排法)")
+    css = src("site/css/page-app.css")
+    ck(".acct-card" in css and ".acct-grid" in css and ".acct-head" in css
+       and "grid-template-columns:repeat(auto-fit, minmax(190px, 260px))" in css,
+       "1be.i 专用 CSS 与设计系统同一套 token (卡片/gloss/等宽网格/限宽 900px)")
     tx = src("site/js/app-texts.js")
     ck("'prof.paneSub'" in tx and "'prof.warmupHint'" in tx,
        "1be.g 账号页文案齐 (说明 + 指向养号订阅, zh/en)")

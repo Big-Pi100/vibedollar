@@ -246,6 +246,8 @@ window.VibeLangTexts = {
   'rel.effUnit': { zh: "条", en: "" },
   'rel.effRepliedShort': { zh: "回{n}", en: "{n} replied" },
   'rel.effChecked': { zh: "最近复查 {t}", en: "last checked {t}" },
+  'prof.cardTitle': { zh: "账号资料", en: "Account details" },
+  'prof.warmupTitle': { zh: "养号", en: "Warm-up" },
   'prof.paneSub': { zh: "全局设一次：之后评分即自动监控触达与存活", en: "Set once — we then watch your outreach automatically" },
   'prof.warmupHint': { zh: "养号（Karma）现在是左侧栏的一条独立订阅：在里面挑社区、写评论、看效果。",
                        en: "Warm-up (karma) is its own subscription in the left sidebar: pick communities, write comments, watch the effect." },

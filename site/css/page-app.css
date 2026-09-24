@@ -216,6 +216,30 @@
     color:var(--c-muted); margin-bottom:var(--space-4); }
   .sd-prod-txt { font-size:var(--fs-12); line-height:var(--leading-ui); color:var(--fg); word-break:break-word;
     max-height:110px; overflow:auto; white-space:pre-wrap; }
+  /* ── Reddit account 面板 (2026-09-24 owner: "排版也太难看了") ──────────────
+     原来是把标签和输入框塞进 .row (flex) 里 —— 三个标签长短不一 → 输入框不对齐,
+     也没有卡片容器, 直接浮在面板顶上。现在与工作台其它面板**同一套配方**:
+     卡片 (.acct-card + 顶部 gloss) + 网格标签 (.acct-grid: 标签在输入框上方) + 提示/按钮行。 */
+  .acct-card { border:var(--line) solid var(--c-border); border-radius:var(--r-lg);
+    background:linear-gradient(180deg, var(--panel), var(--panel2));
+    padding:var(--space-16) var(--space-18); margin-bottom:var(--space-14);
+    position:relative; overflow:hidden; }
+  .acct-card::before { content:""; position:absolute; inset:0 0 auto; height:1px;
+    background:linear-gradient(90deg, transparent, var(--c-glass-line) 30%, var(--c-glass-line) 70%, transparent); }
+  .acct-head { display:flex; justify-content:space-between; align-items:baseline;
+    gap:var(--space-10); margin-bottom:var(--space-12); flex-wrap:wrap; }
+  .acct-title { font-size:var(--fs-xs); letter-spacing:.14em; text-transform:uppercase; color:var(--c-accent); }
+  .acct-sub { font-size:var(--fs-12); color:var(--c-muted); }
+  /* 网格: 三列**等宽**且整组限宽 —— 表单横跨整个面板会显得空 (2026-09-24 第一版截图后收的) */
+  .acct-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 260px));
+    gap:var(--space-12) var(--space-16); max-width:900px; }
+  .acct-grid label { display:block; font-size:var(--fs-12); color:var(--c-muted); }
+  .acct-grid label input { display:block; width:100%; margin-top:var(--space-6);
+    font-size:var(--fs-14); padding:var(--space-8) var(--space-10); }
+  .acct-hint { margin-top:var(--space-12); font-size:var(--fs-12); color:var(--c-muted);
+    line-height:var(--leading-body); }
+  .acct-acts { display:flex; gap:var(--space-8); flex-wrap:wrap; margin-top:var(--space-14); }
+
   /* 工作台 Tab 分区 (2026-09-05: 待评分/已交付分离) */
   .wb-tabs { display:inline-flex; gap:var(--space-6); padding:var(--space-4); margin-bottom:var(--space-14);
     border:var(--line) solid var(--c-border); border-radius:999px; background:var(--c-surface-2); }

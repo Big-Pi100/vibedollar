@@ -231,21 +231,27 @@
     var pane = $('account-pane');
     if (!pane) return;
     if (!state.apiKey) { pane.innerHTML = paneEmpty('○', T('wu.needKey'), ''); return; }
-    var hd = paneHd(T('prof.title'), T('prof.paneSub'), '');
+    var hd = paneHd(T('prof.title'), '', '');
     pane.innerHTML = hd +
-      '<div class="row u-margin-top-8px"><span class="mi">' + esc(T('prof.userPh')) +
-      '</span><input type="text" id="acctUser" class="u-max-width-320px" value="' +
-      esc(PROFILE.username || '') + '"></div>' +
-      '<div class="row u-margin-top-8px"><span class="mi">' + esc(T('prof.karmaPh')) +
-      '</span><input type="number" min="0" id="acctKarma" class="u-max-width-320px" value="' +
-      esc(PROFILE.karma == null ? '' : String(PROFILE.karma)) + '"></div>' +
-      '<div class="row u-margin-top-8px"><span class="mi">' + esc(T('prof.agePh')) +
-      '</span><input type="number" min="0" id="acctAge" class="u-max-width-320px" value="' +
-      esc(PROFILE.age == null ? '' : String(PROFILE.age)) + '"></div>' +
-      '<div class="mi u-margin-top-8px">' + esc(T('prof.note')) + '</div>' +
-      '<div class="row u-margin-top-8px"><button class="btn" id="acctSave">' + esc(T('prof.save')) +
-      '</button></div>' +
-      '<div class="mi u-margin-top-8px">' + esc(T('prof.warmupHint')) + '</div>';
+      '<div class="acct-card">' +
+      '<div class="acct-head"><span class="acct-title">' + esc(T('prof.cardTitle')) + '</span>' +
+      '<span class="acct-sub">' + esc(T('prof.paneSub')) + '</span></div>' +
+      '<div class="acct-grid">' +
+      '<label>' + esc(T('prof.userPh')) +
+      '<input type="text" id="acctUser" value="' + esc(PROFILE.username || '') + '"></label>' +
+      '<label>' + esc(T('prof.karmaPh')) +
+      '<input type="number" min="0" id="acctKarma" value="' +
+      esc(PROFILE.karma == null ? '' : String(PROFILE.karma)) + '"></label>' +
+      '<label>' + esc(T('prof.agePh')) +
+      '<input type="number" min="0" id="acctAge" value="' +
+      esc(PROFILE.age == null ? '' : String(PROFILE.age)) + '"></label>' +
+      '</div>' +
+      '<div class="acct-hint">' + esc(T('prof.note')) + '</div>' +
+      '<div class="acct-acts"><button class="btn" id="acctSave">' + esc(T('prof.save')) +
+      '</button></div></div>' +
+      '<div class="acct-card">' +
+      '<div class="acct-head"><span class="acct-title">' + esc(T('prof.warmupTitle')) + '</span></div>' +
+      '<div class="acct-hint">' + esc(T('prof.warmupHint')) + '</div></div>';
     var sv = $('acctSave');
     if (sv) sv.addEventListener('click', function () {
       var u = $('acctUser'), k = $('acctKarma'), a = $('acctAge');
