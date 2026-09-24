@@ -6209,14 +6209,17 @@ def vibe_warmup_prompt(
     written = _wu.save_draft(key, s, post_id, draft) if str(draft or "").strip() else False
     # 2026-09-23 (隔离跑发现): 触达交稿有 draft_check/failed_detail, 养号什么都没有 ——
     #   agent 无法知道稿子过没过规则。现在用**同一形状**的确定性复核 (零 LLM, 不拦截落库)。
-    _chk = _wu.check_draft(draft, title) if str(draft or "").strip() else None
+    # 2026-09-24 (owner: "任务书是中文的 → 生成的评论也常是中文"): 语言按**帖子本身**判, 一路传下去 ——
+    #   任务书整份按目标语言出, 复核也按目标语言查 (英文社区交中文稿 → 判不过)。
+    _lang = _wu.target_lang(s, {"title": title, "body": body})
+    _chk = _wu.check_draft(draft, title, lang=_lang) if str(draft or "").strip() else None
     stored = ""
     if post_id:
         stored = (_wu.drafts_map(key, s, [post_id]) or {}).get(str(post_id), "")
     return {"ok": True, "data": {
         "sub": s,
         "post_id": post_id or None,
-        "prompt": _wu.prompt_for(s, post),
+        "prompt": _wu.prompt_for(s, post, lang=_lang),
         "refs": _refs,
         "scan_hint": _wu.scan_hint(s),
         # 与触达同构的"交稿"契约: 传了 draft 就是本次写入 (draft_written),

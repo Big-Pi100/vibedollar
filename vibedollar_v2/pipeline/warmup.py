@@ -271,6 +271,45 @@ WARMUP_PROMPT_RULES: list[str] = [
 ]
 
 
+# 2026-09-24 (owner 实测: "任务书是中文的…llm 生成的评论也很大概率是中文的, 也有时是英文"):
+#   **任务书的语言会漏进正文** —— 指令是中文 + 输出要求只有一句"只回一条评论正文", 模型就按中文写。
+#   修法 (确定性): ① 任务书**按目标语言出** (英文社区 → 整份英文任务书, 含 "Write in English" 硬约束);
+#   ② check_draft 加 lang 判据 (英文目标 + 出现 CJK → 直接判不过), 让 agent 当场看到"这条不合格"。
+#   语言判定不查库: 帖子的 title/body 以 ASCII 为主 → en, CJK 占比高 → zh (养号社区都是英文, 默认 en)。
+WARMUP_PROMPT_RULES_EN: list[str] = [
+    "**Write the comment in ENGLISH.** This community is English - a Chinese comment is invalid.",
+    "This is **warm-up**, not promotion. Your only goal: read like a normal user of this community.",
+    "Write 1-3 sentences of your **real take / experience / follow-up question**; if you have nothing "
+    "to say about this topic, **skip this post** (do not force it).",
+    "**Never**: links, product/company names, we/our product, recruiting or salesy tone, emoji spam.",
+    "Do not restate the title; do not open with a cliche (e.g. Curious how you...); vary every opener.",
+    "Do not mention where you came from, never say I am building... - during warm-up you are just a user.",
+    "Q&A subs (AskReddit / NoStupidQuestions): give a **concrete** experience or answer, not generalities.",
+]
+
+_WARMUP_EN_LABELS = {"title": "Title", "body": "Body", "score": "Upvotes",
+                     "comments_count": "Comments", "url": "URL"}
+
+
+def _is_cjk_text(text: str) -> bool:
+    """文本以中文为主吗 (确定性, 零依赖): CJK 字数 > 字母数的 20% → 算中文。"""
+    s = str(text or "")
+    cjk = len(re.findall(r"[\u4e00-\u9fff]", s))
+    latin = len(re.findall(r"[A-Za-z]", s))
+    if cjk == 0:
+        return False
+    return cjk * 5 > latin
+
+
+def target_lang(sub: str = "", post: dict | None = None) -> str:
+    """该养号任务书/复核该用哪种语言: 'en' (默认) / 'zh'。
+
+    判据 = **帖子本身**的语言 (社区语言就是它): title+body 以中文为主 → zh, 否则 en。
+    养号社区清单 (WARMUP_SEED) 全是英文社区, 所以默认 en 是对的; 判 zh 只为了不误伤中文社区。
+    """
+    p = post or {}
+    return "zh" if _is_cjk_text("%s %s" % (p.get("title") or "", p.get("body") or "")) else "en"
+
 # ── 养号稿的确定性复核 (2026-09-23 隔离跑发现: 触达有 draft_check, 养号没有) ──────────
 # 与触达的 l3_check 同理: **只报命中, 不做语义判断**; 而且**不影响落库** —— 存稿是存稿,
 # 通过与否是另一件事 (agent 自己决定要不要改一版)。隔离跑里 agent 的原话:
@@ -288,10 +327,14 @@ _EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF]")
 WARMUP_SENTENCE_MAX = 3
 
 
-def check_draft(draft: str, title: str = "") -> dict:
-    """养号稿的**确定性复核** (零 LLM): 形状与触达的 `draft_check` 一致。
+def check_draft(draft: str, title: str = "", lang: str = "en") -> dict:
+    """养号稿的**确定性复核** (零 LLM): 形状与触达的 draft_check 一致。
 
-    返回 `{checked, ok, failed, failed_n, failed_detail[{k,hit,note}], checks[]}`。
+    lang: 目标语言 (默认 'en')。2026-09-24 (owner 实测"任务书是中文的 → 生成的评论也常是中文"):
+      英文目标下**出现 CJK 字符即判不过** —— 确定性, 让 agent 当场看到 failed_detail 里的 lang 命中,
+      而不是等发出去才发现。中文社区 (lang='zh') 不做这条判断。
+
+    返回 {checked, ok, failed, failed_n, failed_detail[{k,hit,note}], checks[]}。
     """
     t = str(draft or "").strip()
     checks: list[dict] = []
@@ -318,6 +361,10 @@ def check_draft(draft: str, title: str = "") -> dict:
     add("no_title_echo", bool(echo), echo, "不要在稿子里复述标题 (读者知道你回的是哪条)")
     add("length", len(t) < 15 or len(t) > 900, str(len(t)),
         "太短像敷衍, 太长像软文")
+    # 2026-09-24: 语言判据 (英文社区交中文稿 = 直接不合格; 这条正是 owner 报的现象)
+    _cjk = len(re.findall(r"[\u4e00-\u9fff]", t))
+    add("lang", (str(lang or "en") == "en" and _cjk > 0), str(_cjk),
+        "这条社区是英文社区: 评论必须是**英文** (出现中文一律不合格)")
     failed = [{"k": c["k"], "hit": c["hit"], "note": c["note"]} for c in checks if not c["ok"]]
     return {"checked": bool(t), "ok": not failed, "failed": bool(failed), "failed_n": len(failed),
             "failed_detail": failed, "checks": checks,
@@ -342,21 +389,40 @@ def scan_hint(sub: str) -> dict:
     }
 
 
-def prompt_for(sub: str, post: dict | None = None) -> str:
-    """养号评论的任务书 (给 agent 写; 服务端零 LLM) —— 与触达的 draft_prompt 同形不同规矩。"""
+def prompt_for(sub: str, post: dict | None = None, lang: str | None = None) -> str:
+    """养号评论的任务书 (给 agent 写; 服务端零 LLM) —— 与触达的 draft_prompt 同形不同规矩。
+
+    **语言** (2026-09-24 owner 实测: "任务书是中文的…llm 生成的评论也很大概率是中文的, 也有时是英文"):
+      任务书的语言会**漏进正文** —— 所以这里按目标语言整份出:**英文社区给整份英文任务书**
+      (硬约束第一条就是 Write the comment in ENGLISH), 中文社区保持中文。目标语言由**帖子本身**判定
+      (见 target_lang), 默认 en (养号社区清单全是英文社区)。
+    """
     p = post or {}
-    out = ["# 养号评论任务书 (r/%s)" % sub, "", "## 硬约束"]
-    out += ["- " + x for x in WARMUP_PROMPT_RULES]
-    if p:
-        out += ["", "## 这条帖子的事实"]
-        for k, label in (("title", "标题"), ("body", "正文"), ("score", "赞数"),
-                         ("comments_count", "评论数"), ("flair", "flair"), ("url", "链接")):
-            if p.get(k) not in (None, "", 0):
-                out.append("- %s: %s" % (label, str(p[k])[:600]))
+    lg = str(lang or target_lang(sub, p) or "en")
+    en = (lg == "en")
+    if en:
+        out = ["# Warm-up comment task book (r/%s)" % sub, "", "## Hard rules"]
+        out += ["- " + x for x in WARMUP_PROMPT_RULES_EN]
     else:
-        out += ["", "## 还没有选帖",
-                "- 先用 vibe_sub_corpus(sub=\"%s\", limit=200) 扫这个 sub 的本地语料, 挑一条你有话说的;" % sub,
-                "- 再把那条帖的 title/正文贴回来, 我补一份带事实的任务书。"]
+        out = ["# 养号评论任务书 (r/%s)" % sub, "", "## 硬约束"]
+        out += ["- " + x for x in WARMUP_PROMPT_RULES]
+    if p:
+        out += ["", ("## Facts about this post" if en else "## 这条帖子的事实")]
+        _labels = (dict(_WARMUP_EN_LABELS, flair="flair") if en else
+                   {"title": "标题", "body": "正文", "score": "赞数",
+                    "comments_count": "评论数", "flair": "flair", "url": "链接"})
+        for k in ("title", "body", "score", "comments_count", "flair", "url"):
+            if p.get(k) not in (None, "", 0):
+                out.append("- %s: %s" % (_labels.get(k, k), str(p[k])[:600]))
+    else:
+        out += ["", ("## No post selected yet" if en else "## 还没有选帖")]
+        if en:
+            out.append("- First scan this sub with vibe_sub_corpus(sub=\"%s\", limit=200), pick one you "
+                       "genuinely have something to say about;" % sub)
+            out.append("- then paste that post title/body back here and I return a task book with its facts.")
+        else:
+            out.append("- 先用 vibe_sub_corpus(sub=\"%s\", limit=200) 扫这个 sub 的本地语料, 挑一条你有话说的;" % sub)
+            out.append("- 再把那条帖的 title/正文贴回来, 我补一份带事实的任务书。")
     # 2026-09-23 (owner): 养号也要"学真人说话" —— 把该帖/同类帖的**高互动回复**当参考
     #   (只给事实: 赞数 + 原文), 但规矩更严: 连"像在讲产品"都不许。
     try:
@@ -366,25 +432,35 @@ def prompt_for(sub: str, post: dict | None = None) -> str:
     except Exception:  # noqa: BLE001
         refs = []
     if refs:
-        out += ["", "## 同类高互动回复参考（学**语气与结构**；不许抄句子，更不许提产品/链接）"]
+        if en:
+            out += ["", "## High-engagement replies (study TONE and STRUCTURE; never copy a sentence, "
+                       "never mention a product or a link)"]
+        else:
+            out += ["", "## 同类高互动回复参考（学**语气与结构**；不许抄句子，更不许提产品/链接）"]
         out += ["- [%s · %s赞] %s" % ("同帖" if r.get("source") == "same_thread" else "同类帖",
                                      r.get("score"), str(r.get("body") or "")[:280])
                 for r in refs]
-        out += ["→ 看它们「为什么」有人赞: 通常是具体经历、具体数字、或者一句有用的信息; "
-                "照这个**说话方式**写你自己的话。"]
+        out += (["-> See WHY they got upvotes: usually a concrete experience, a specific number, or one "
+                 "useful piece of information. Write your own words in that **way of speaking**."] if en else
+                ["→ 看它们「为什么」有人赞: 通常是具体经历、具体数字、或者一句有用的信息; "
+                 "照这个**说话方式**写你自己的话。"])
     # 2026-09-23 (owner: "集中学习几个特别好的, 案例富集, 进行模仿学习"): 养号稿也要**集中学**该
     #   社区写得最好的那几个人 —— 不是每人一条代表作, 而是几个人 + 每人多条真实评论。
     try:
         from vibedollar_v2.pipeline import outreach_advice as _oa2
         # 同类 sub = 同一类目的**养号社区** (梗图/猫狗/问答) —— 本社区选不出达标的写手时用它,
         #   **不降标准** (owner: "总有同类型 sub 有合适案例")。
-        #   同类目优先, 不够再补其它养号社区 (same_kind_subs 已按这个顺序排好)
         _fb = same_kind_subs(sub, limit=6)
         _sc = _oa2.style_corpus(sub, picks=3, total=10, fallback_subs=_fb)
-        _oa2.style_brief(out, _sc, cap=10)
+        _oa2.style_brief(out, _sc, cap=10, lang=lg)
     except Exception:  # noqa: BLE001
         pass
-    out += ["", "## 输出", "- 只回**一条**评论正文 (1-3 句), 不要解释、不要 markdown 标题。"]
+    if en:
+        out += ["", "## Output",
+                "- Reply with the **comment text only** (1-3 sentences), in **English**. "
+                "No explanation, no markdown heading."]
+    else:
+        out += ["", "## 输出", "- 只回**一条**评论正文 (1-3 句), 不要解释、不要 markdown 标题。"]
     return chr(10).join(out)
 
 

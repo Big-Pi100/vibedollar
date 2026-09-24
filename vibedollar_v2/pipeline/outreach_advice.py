@@ -692,6 +692,19 @@ TOP_REPLY_MIN_CHARS = 40
 TOP_REPLY_MIN_WORDS = 8
 
 
+_EXAMPLE_URL_RE = re.compile(r"(https?://\S+|www\.\S+|\b[\w-]+\.(?:redd\.it|reddit\.com|imgur\.com)\S*)", re.I)
+
+
+def clean_example(body: str) -> str:
+    """例子正文**去掉链接** (2026-09-24 owner 实测: 养号范例里混着 preview.redd.it 链接, 而同一份任务书的
+    硬约束写着「绝对禁止任何链接」—— 自己打自己的脸, 模型还可能照抄那个链接)。
+
+    只做两件确定性的事: 删链接 token + 归一空白。不做任何语义改写。
+    """
+    t = _EXAMPLE_URL_RE.sub(" ", str(body or ""))
+    return re.sub(r"\s+", " ", t).strip()
+
+
 def _substantive(body: str) -> bool:
     """够长够多词 = 值得当参考 (确定性判据, 不做语义判断)。"""
     t = str(body or "").strip()
@@ -746,7 +759,8 @@ def top_replies(lead: dict, limit: int = TOP_REPLY_LIMIT,
             return [{"source": source, "comment_id": d.get("comment_id"),
                      "score": int(d.get("score") or 0), "post_id": d.get("post_id"),
                      "thread_max": maxs.get(str(d.get("post_id") or "")),
-                     "body": str(d.get("body") or "")[:TOP_REPLY_BODY_CAP]} for d in flat]
+                     "body": clean_example(str(d.get("body") or ""))[:TOP_REPLY_BODY_CAP]}
+                    for d in flat]
 
         def _ask_counts(comment_ids: list) -> dict:
             """每个候选评论下面有多少条**追问型**子回复 (parent_id = t1_<cid>)。"""
@@ -825,7 +839,7 @@ def top_replies(lead: dict, limit: int = TOP_REPLY_LIMIT,
                                     "score": int(d.get("score") or 0), "post_id": d.get("post_id"),
                                     "ref_sub": str(d.get("ref_sub") or ""),
                                     "same_sub": bool(d.get("same_sub")),
-                                    "body": _b[:TOP_REPLY_BODY_CAP]})
+                                    "body": clean_example(_b)[:TOP_REPLY_BODY_CAP]})
                         if len(out) >= int(limit):
                             break
             except Exception as e:  # noqa: BLE001
@@ -853,11 +867,35 @@ def top_replies(lead: dict, limit: int = TOP_REPLY_LIMIT,
     return out[:int(limit)]
 
 
-def _refs_brief(out: list[str], refs: list[dict]) -> None:
-    """把高互动参考写进任务书 (学语气/结构, 不许抄)。"""
+def _refs_brief(out: list[str], refs: list[dict], lang: str = "zh") -> None:
+    """把高互动参考写进任务书 (学语气/结构, 不许抄)。
+
+    lang='en': 整段用英文 —— 2026-09-24 修「任务书语言漏进正文」(见 warmup.prompt_for 的注释)。
+    """
     if not refs:
         return
+    _en = str(lang or "zh") == "en"
     out.append("")
+    if _en:
+        out.append("[High-engagement replies (same thread / related lead pool) - study the TONE and "
+                   "STRUCTURE, never copy content or reuse a product name]")
+        out.append("These two shapes earn the most interaction on Reddit:")
+        out.append("  (a) concrete experience/numbers: we did X and got Y - informative, checkable;")
+        out.append("  (b) a capability statement with no pitch - people come and ask you "
+                   "(mention it only when it truly helps, never attach a link).")
+        _asked = [r for r in refs if int(r.get("ask_n") or 0) > 0]
+        if _asked:
+            out.append("Note: %d of the replies below got follow-up asks (can you share / DM me / "
+                       "link?) - that shape converts best; study those first." % len(_asked))
+        for r in refs:
+            where = "same thread" if r.get("source") == "same_thread" else "lead pool"
+            _ask = (" (%d ask(s)%s)" % (r.get("ask_n"),
+                                        (": " + str((r.get("ask_samples") or [""])[0])[:80])
+                                        if r.get("ask_samples") else "")) if int(r.get("ask_n") or 0) > 0 else ""
+            out.append("- [%s · %s upvotes]%s %s" % (where, r.get("score"), _ask,
+                                                     str(r.get("body") or "")[:300]))
+        out.append("-> For your comment: use your own words; **no sentence above may appear verbatim**.")
+        return
     out.append("【同类高互动回复参考 —— 学**语气与结构**, 绝对不要抄内容/不要用同样的产品名】")
     out.append("这两类回复在 Reddit 上最容易拿到互动:")
     out.append("  (a) 具体经历/数字: \"我们当时做了 X, 结果 Y\" —— 有信息量、可验证;")
@@ -1261,10 +1299,13 @@ def _style_corpus_compute(sub: str, picks: int = STYLE_PICK_N, min_n: int = STYL
                         continue
                     if len(per.get(au, [])) >= max(1, int(per_author or STYLE_EXAMPLES_PER_AUTHOR)):
                         break
+                    _clean = clean_example(body)
+                    if len(_clean) < 40:
+                        continue      # 只剩链接/太短的例子不算范例 (免得教模型带链接)
                     per.setdefault(au, []).append({
                         "author": au, "from_sub": fsub, "score": int(d.get("score") or 0),
                         "comment_id": d.get("comment_id"), "post_id": d.get("post_id"),
-                        "body": body[:STYLE_BODY_CAP]})
+                        "body": _clean[:STYLE_BODY_CAP]})
             for au, _f in names:                       # 按"人"轮转, 避免第一个人的案例塞满
                 for ex in per.get(au, []):
                     if len(examples) >= max(1, int(total or STYLE_EXAMPLES_TOTAL)):
@@ -1342,8 +1383,12 @@ def style_corpus(sub: str, picks: int = STYLE_PICK_N, min_n: int = STYLE_PICK_MI
     _style_cache_put(key, out)
     return out
 
-def style_brief(out: list[str], corpus: dict | None, cap: int = STYLE_PROMPT_EXAMPLES) -> None:
-    """把"头部写手的范例富集"写进任务书 (与 `_refs_brief` 并列: 那个讲**内容**, 这个讲**声音**)。"""
+def style_brief(out: list[str], corpus: dict | None, cap: int = STYLE_PROMPT_EXAMPLES,
+                lang: str = "zh") -> None:
+    """把"头部写手的范例富集"写进任务书 (与 _refs_brief 并列: 那个讲**内容**, 这个讲**声音**)。
+
+    lang='en': 段落文字用英文 (范例本身已是英文) —— 避免任务书语言漏进正文 (2026-09-24)。
+    """
     if not corpus or corpus.get("error"):
         return
     pk = corpus.get("picks") or []
@@ -1371,35 +1416,64 @@ def style_brief(out: list[str], corpus: dict | None, cap: int = STYLE_PROMPT_EXA
         if not added:
             break
         idx += 1
+    _en = str(lang or "zh") == "en"
     out.append("")
-    out.append("【这个社区里**写得最好的人**是怎么说话的 —— 学结构与语气, 绝对不要抄句子】")
     _n_sub = sum(1 for a in pk
                  if str(a.get("from_sub") or "").lower() == str(corpus.get("sub") or "").lower())
-    out.append("选出来的是 r/%s 上写得最稳的 %d 位作者 (按**中位赞**排, 已剔掉「偶发爆款」%s), "
-               "下面是他们的**真实评论** (%d 条):"
-               % (corpus.get("sub"), len(pk),
-                  ("; 其中 %d 位来自同类社区" % (len(pk) - _n_sub)) if _n_sub < len(pk) else "",
-                  len(ex)))
+    if _en:
+        out.append("[How the BEST writers in this community talk - study structure and tone, "
+                   "never copy sentences]")
+        out.append("Picked the steadiest %d authors on r/%s (ranked by MEDIAN upvotes, one-hit "
+                   "wonders removed%s); below are their **real comments** (%d):"
+                   % (len(pk), corpus.get("sub"),
+                      ("; %d from sibling communities" % (len(pk) - _n_sub)) if _n_sub < len(pk) else "",
+                      len(ex)))
+    else:
+        out.append("【这个社区里**写得最好的人**是怎么说话的 —— 学结构与语气, 绝对不要抄句子】")
+        out.append("选出来的是 r/%s 上写得最稳的 %d 位作者 (按**中位赞**排, 已剔掉「偶发爆款」%s), "
+                   "下面是他们的**真实评论** (%d 条):"
+                   % (corpus.get("sub"), len(pk),
+                      ("; 其中 %d 位来自同类社区" % (len(pk) - _n_sub)) if _n_sub < len(pk) else "",
+                      len(ex)))
     for a in pk:
         au = str(a.get("author"))
         rows = by_author.get(au)
         if not rows:
             continue
         _from = str(a.get("from_sub") or "")
-        _tag = (" [来自同类社区 r/%s]" % _from) if _from and _from.lower() != str(corpus.get("sub") or "").lower() else ""
-        out.append("- u/%s (中位赞 %s · 均赞 %s · 共 %s 条)%s:" %
-                   (au, a.get("score_median"), a.get("score_avg"), a.get("n"), _tag))
+        _sib = bool(_from and _from.lower() != str(corpus.get("sub") or "").lower())
+        if _en:
+            _tag = (" [from sibling sub r/%s]" % _from) if _sib else ""
+            out.append("- u/%s (median %s · avg %s · %s comments)%s:" %
+                       (au, a.get("score_median"), a.get("score_avg"), a.get("n"), _tag))
+        else:
+            _tag = (" [来自同类社区 r/%s]" % _from) if _sib else ""
+            out.append("- u/%s (中位赞 %s · 均赞 %s · 共 %s 条)%s:" %
+                       (au, a.get("score_median"), a.get("score_avg"), a.get("n"), _tag))
         for e in rows:
-            out.append("    [%s赞] %s" % (e.get("score"), str(e.get("body") or "")[:STYLE_BODY_CAP]))
+            out.append(("    [%s upvotes] %s" if _en else "    [%s赞] %s")
+                       % (e.get("score"), str(e.get("body") or "")[:STYLE_BODY_CAP]))
     p = corpus.get("patterns") or {}
     if p:
-        out.append("风格统计 (确定性, 供你对照): 平均 %s 句 / %s 字; 含具体数字的占 %s%%; "
-                   "以 I/we 开头的占 %s%%; 以问句结尾的占 %s%%; 高频开头词: %s"
-                   % (p.get("avg_sentences"), p.get("avg_chars"), p.get("with_number_pct"),
-                      p.get("first_person_pct"), p.get("endswith_question_pct"),
-                      "、".join(p.get("top_openers") or [])))
-    out.append("→ 模仿他们的**说话方式** (具体、有信息量、像这个社区的老用户), 但内容必须是**你自己的**; "
-               "上面任何一句都不要原样出现。")
+        if _en:
+            out.append("Style stats (deterministic, for calibration): avg %s sentences / %s chars; "
+                       "%s%% contain a number; %s%% start with I/we; %s%% end with a question; "
+                       "top openers: %s"
+                       % (p.get("avg_sentences"), p.get("avg_chars"), p.get("with_number_pct"),
+                          p.get("first_person_pct"), p.get("endswith_question_pct"),
+                          ", ".join(p.get("top_openers") or [])))
+        else:
+            out.append("风格统计 (确定性, 供你对照): 平均 %s 句 / %s 字; 含具体数字的占 %s%%; "
+                       "以 I/we 开头的占 %s%%; 以问句结尾的占 %s%%; 高频开头词: %s"
+                       % (p.get("avg_sentences"), p.get("avg_chars"), p.get("with_number_pct"),
+                          p.get("first_person_pct"), p.get("endswith_question_pct"),
+                          "、".join(p.get("top_openers") or [])))
+    if _en:
+        out.append("-> Imitate how they TALK (concrete, informative, like an old regular) but the "
+                   "content must be **your own**; no sentence above may appear verbatim.")
+    else:
+        out.append("→ 模仿他们的**说话方式** (具体、有信息量、像这个社区的老用户), 但内容必须是**你自己的**; "
+                   "上面任何一句都不要原样出现。")
 
 
 def _add_intent_brief(out: list, intent: dict | None) -> None:

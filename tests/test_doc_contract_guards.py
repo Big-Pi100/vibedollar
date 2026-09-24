@@ -1617,6 +1617,35 @@ def t_warmup_delivered_writeback():
        "1ba.d 线上那份 skill 包副本纳入 §13 每小时 md5 比对 (它曾腐了两天无人报警)")
 
 
+def t_warmup_taskbook_lang():
+    """1bb. 养号任务书语言 + 范例去链接 (2026-09-24 owner 贴回任务书原文)。
+
+    owner: "任务书是中文的…llm 生成的评论也很大概率是中文的…也有时是英文"。
+    根因: 任务书**整份中文**, 输出要求只有一句"只回一条评论正文" → 模型按指令语言写。
+    同一份贴回来的任务书里还暴露两个问题: 风格范例里混着 preview.redd.it 链接 (硬约束却写"绝对禁止链接")、
+    范例来自不相关类目的社区 (宠物 vs 问答)。
+    """
+    print("== 1bb. 养号任务书语言 + 范例去链接 ==")
+    wu = src("vibedollar_v2/pipeline/warmup.py")
+    ck("WARMUP_PROMPT_RULES_EN" in wu and "def target_lang(" in wu and "def _is_cjk_text(" in wu,
+       "1bb.a 任务书有英文规则版 + 目标语言判定 (按**帖子本身**判, 默认 en)")
+    ck('"# Warm-up comment task book' in wu and "Write the comment in ENGLISH" in wu
+       and '"## Output"' in wu and "Reply with the **comment text only**" in wu,
+       "1bb.b 英文社区出**整份英文任务书** (首条硬约束 = Write in ENGLISH, 输出段也点明英文)")
+    ck('add("lang", (str(lang or "en") == "en" and _cjk > 0)' in wu
+       and "英文社区: 评论必须是**英文**" in wu,
+       "1bb.c check_draft 有 lang 判据: 英文社区交中文稿 → 判不过 (确定性, 当场可见)")
+    mcp = src("vibedollar_v2/mcp_server.py")
+    ck("_wu.target_lang(s," in mcp and "lang=_lang" in mcp and "check_draft(draft, title, lang=_lang)" in mcp,
+       "1bb.d 语言按帖子判定后一路传到任务书与复核")
+    oa = src("vibedollar_v2/pipeline/outreach_advice.py")
+    ck("def clean_example(" in oa and "_EXAMPLE_URL_RE" in oa
+       and "clean_example(body)" in oa and "clean_example(_b)" in oa,
+       "1bb.e 范例正文去链接 (贴回的任务书里混着 preview.redd.it, 与「绝对禁止链接」自相矛盾)")
+    ck('lang: str = "zh"' in oa and "High-engagement replies" in oa and "How the BEST writers" in oa,
+       "1bb.f refs/style 两段支持英文输出 (lang='en' 时整段英文)")
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -1673,6 +1702,7 @@ def main():
     t_warmup_in_pool()
     t_skill_warmup_contract()
     t_warmup_delivered_writeback()
+    t_warmup_taskbook_lang()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
