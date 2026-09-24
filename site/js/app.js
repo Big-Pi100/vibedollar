@@ -110,8 +110,8 @@
   });
 
   var KEY_STORAGE = 'vibedollar_api_key';
-  var POLL_SUBS_MS = 30000;       // 订阅列表轮询
-  var POLL_ANALYZE_MS = 60000;    // 新订阅分析中轮询(慢)
+  var POLL_SUBS_MS = 30000;       // 已废弃 (2026-09-25 app 改纯手动, 见 startSubTimer)
+  var POLL_ANALYZE_MS = 60000;    // 已废弃 (同上)
   var LEADS_PAGE = 20;
 
   var state = {
@@ -1113,11 +1113,16 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     });
   }
 
-  function startSubTimer() {
-    stopSubTimer();
-    state.subTimer = setInterval(function () {
-      if (!state.curSub) loadSubs(true);
-    }, POLL_SUBS_MS);
+  // 2026-09-25 (owner: "app 端不轮询了, 纯手动吧"): 原来这里每 30s/60s 拉一次订阅列表。
+  // 删它的两个理由: ① ~1.5s 跨境往返下, 轮询本身就是"页面一直很慢"的一部分 (它还占了
+  // 读桶额度); ② 轮询回来的是 N 秒前的快照, 会盖掉你刚看到/刚改的状态 —— 也就是
+  // "时不时就丢数据"。现在列表只在: 打开工作台 / 点 [刷新] / 切订阅 时更新。
+  function startSubTimer() { stopSubTimer(); }   // 名字保留 = 调用点不动; 语义 = 不轮询
+  function stopSubTimer() {
+    if (state.subTimer) {
+      clearInterval(state.subTimer);
+      state.subTimer = null;
+    }
   }
   function stopSubTimer() {
     if (state.subTimer) {
@@ -1147,10 +1152,9 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
         setMsg('sub-msg', T('sub.created'), false);
         $('sub-desc').value = '';
         await loadSubs(true);
+        // 2026-09-25 (owner: 纯手动): 新订阅原来会 60s 轮询一次分析状态 —— 已删, 看进度
+        // 请点 [刷新] (分析是服务端慢腿, 轮询只把等待搬到你眼前)。
         stopSubTimer();
-        state.subTimer = setInterval(function () {
-          if (!state.curSub) loadSubs(true);
-        }, POLL_ANALYZE_MS);
         // 2026-09-11 (app 端去 LLM): 不再自动补供需/初词 — 空词表靠 agent 或人工补
         // (引导: 订阅导航/词表 tab 会提示; 人可手动加词, agent 走 vibe_keyword_add_batch)
         toast(T('sub.createdNext'), 'ok');
@@ -2501,23 +2505,13 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   // 而 agent 领的条目本地根本没有 → 徽标显示"待评分 N"、列表却是空的。
   var pendSrvLoading = {};
 
-  // ── 2026-09-2x (owner): 待评分清单的**自动刷新窗口** ────────────────────
-  // 场景: 同一条线索两端都能判 —— 人盯着卡片时, agent 可能已经把它判了。以前只有
-  // "打开订阅 / 点刷新 / 领取之后"才向服务端对账, 于是人看到的卡片可能早被判过, 直到
-  // 自己提交时才发现。owner 定调: **不加宽限窗**(agent 可以立即接手), 改的是**人这边的
-  // 窗口** —— 在待评分 tab 上每 20s 静默对一次账, 切回页面时立即对一次; 一旦有条目被
-  // 服务端删掉, 用 toast 明确告诉人原因 (卡片凭空消失比"被判定"更难理解)。
-  // 省额度: 后台标签 (document.hidden) 不轮询 —— peek 虽只读, 也是读桶调用。
-  var POLL_PEND_MS = 20000;
+  // ── 待评分清单的对账时点 (2026-09-25 owner: "app 端不轮询了, 纯手动吧") ───────
+  // 原来是"在待评分 tab 上每 20s 静默对一次账" —— 已删 (轮询 = 慢 + 拿旧快照盖新状态)。
+  // 保留的是一**次性**对账 (不是定时器): 打开订阅 / 点 [刷新] / 切回页面那一下
+  // (见 visibilitychange) —— agent 可能在你离开这段时间判掉了卡片, 人对账一次就够。
+  var POLL_PEND_MS = 20000;   // 已废弃: 仅为兼容老 bundle 混跑保留
   var pendTimer = null;
-  function startPendTimer() {
-    if (pendTimer) return;
-    pendTimer = setInterval(function () {
-      if (document.hidden) return;
-      if (wbTab !== 'pending' || !state.curSub) return;
-      pendFetchServer(state.curSub.id, true);
-    }, POLL_PEND_MS);
-  }
+  function startPendTimer() { stopPendTimer(); }   // 名字保留 = 调用点不动; 语义 = 不轮询
   function stopPendTimer() {
     if (pendTimer) { clearInterval(pendTimer); pendTimer = null; }
   }

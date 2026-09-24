@@ -2024,6 +2024,28 @@ def t_advice_slim():
        "1bl.d 工具文档里有该参数 (调用方看得见)")
 
 
+def t_app_no_poll():
+    """1bn. app 端**不轮询** (§3.44 收尾; owner 2026-09-25: "app 端不轮询了, 纯手动吧")。
+
+    为什么必须删: ① ~1.5s 跨境往返下, 每 20-60s 一次的轮询既是"页面一直很慢"的一部分,
+    还持续占读桶额度; ② 轮询回来的是 N 秒前的快照, **会盖掉刚发生的新状态** ——
+    owner 报的"时不时就丢数据"就是这个形状。对账改成**一次性**(打开/刷新/切回页面),
+    不许是定时器 (定时器 = 后台没人看着也在发请求)。
+    """
+    print("== 1bn. app 端不轮询 (纯手动) ==")
+    js = src("site/js/app.js")
+    ck(js.count("setInterval(") == 1
+       and "setInterval(function () { renderRateStat(); }" in js,
+       "1bn.a 全 app 只剩一个 setInterval (限流窗口的纯 UI 倒计时, 不发请求); "
+       "网络轮询一个都不许留")
+    ck("function startSubTimer() { stopSubTimer(); }" in js
+       and "function startPendTimer() { stopPendTimer(); }" in js,
+       "1bn.b 两个网络轮询入口作废 (名字保留 = 调用点不动; 语义 = 不轮询)")
+    ck("document.addEventListener('visibilitychange'" in js
+       and "pendFetchServer(state.curSub.id, true);" in js,
+       "1bn.c 切回页面**一次性**对账保留 (agent 可能在你离开时判掉了卡片; 这不是定时器)")
+
+
 def t_delivery():
     """1bm. 交付物 = 一份 JSON 唯一真源, CSV 与 app 表都是它的渲染 (§3.45, owner 定调)."""
     print('== 1bm. 交付物 JSON/CSV 同源 ==')
@@ -2344,6 +2366,7 @@ def main():
     t_bundle()
     t_delivery()
     t_advice_slim()
+    t_app_no_poll()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
