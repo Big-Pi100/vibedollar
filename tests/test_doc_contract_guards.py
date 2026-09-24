@@ -2182,6 +2182,19 @@ def t_delivery():
     ck("dlSkipWhy" in _js and "dl.skipContent" in _js and "dl.skipThrottle" in _js
        and "dl.skipPause" in _js and "dl.skipUnknown" in _js and "dl.skipAdvice" in _js,
        "1bm.q app 按 code 渲染理由 + 给建议 (帖子层面 → 换一条; 账号层面 → 先养号)")
+    _css = src("site/css/page-app.css")
+    ck("var DL_COLS = [" in _js and "table-layout:fixed" in _css
+       and ".dl-table col:nth-child(2) { width:24%; }" in _css
+       and ".dl-table col:nth-child(5) { width:24%; }" in _css
+       and "overflow-wrap:anywhere" in _css and "dl-scroll" in _js and ".dl-scroll" in _css
+       and "<col>" in _js,   // 宽度只写在 CSS (内联 style 会被 CSP 不变式拦下)
+       "1bm.r 列宽**定死**且 Post 与 Draft 同宽 (24%), table-layout:fixed + 换行 + .dl-scroll "
+       "安全网 —— owner: Deliveries 撑爆窗口 / Draft 要和 Post 同宽并换行")
+    ck("function dlSorted(" in _js and "function dlFiltered(" in _js and "function dlBodyHtml(" in _js
+       and "dlHeadHtml()" in _js and "DL_FILTER_OPTS" in _js and "dlClearF" in _js
+       and "closest('th.dl-sort')" in _js and "function dlRefreshRows(" in _js,
+       "1bm.s 每列**筛选 + 排序**都齐 (表头可点 / 下拉与文本框筛选 / 清除筛选), 且筛选只换 tbody "
+       "(不整卡重画 ⇒ 输入框不丢焦点) —— owner: 之前不是说每个列加筛选和排序吗")
     ck("'dl.bDelivered'" in _js and "'dl.bLog'" in _js and "dl-src" in _js,
        "1bm.m 判定列标**依据** (池内已交付 / 仅交付记录) —— 交付表每行都已交付, 不标来源会让人"
        "以为'全是人工判过的'")

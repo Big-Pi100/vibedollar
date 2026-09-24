@@ -240,14 +240,35 @@
     line-height:var(--leading-body); }
   /* Karma 趋势卡 (2026-09-24): 只读键值块 —— 标签 / 值 / 时间三行, 与 .acct-grid 同列宽,
      这样「账号资料」和「Karma 趋势」两张卡的字段是齐的 (同一套网格语汇)。 */
-  /* 交付表 (§3.45): JSON 唯一真源的一张渲染 —— 只在账号面板里, 与 acct 卡片同一套语汇 */
-  .dl-table { width:100%; border-collapse:collapse; font-size:var(--fs-12); margin-top:var(--space-8); }
+  /* 交付表 (§3.45 + 2026-09-25 owner 三条: 撑爆窗口 / Draft 与 Post 同宽并换行 / 每列筛选+排序) ——
+     · 列宽由 <colgroup> 定死 (Post 24% = Draft 24%), table-layout:fixed + 换行 ⇒ 不再撑爆;
+     · .dl-scroll 是横向滚动的安全网 (极窄屏兜底), 正常宽度下不触发;
+     · 表头可点排序 (▲▼), 表头下面一行 .dl-frow 是每列筛选器。 */
+  .dl-scroll { overflow-x:auto; max-width:100%; }
+  /* 列宽 (与 app.js 的 DL_COLS **顺序一一对应**: sub/post/stage/judge/draft/effect/when)。
+     写在这里而不是内联 style —— CSP 禁内联样式 (prepush 的 CSP 不变式会拦)。
+     ⚠ Post(2) 与 Draft(5) **必须同宽**: owner 原话「Draft 列应该和 Post 列宽度一致并换行」。 */
+  .dl-table col:nth-child(1) { width:10%; }
+  .dl-table col:nth-child(2) { width:24%; }
+  .dl-table col:nth-child(3) { width:9%; }
+  .dl-table col:nth-child(4) { width:13%; }
+  .dl-table col:nth-child(5) { width:24%; }
+  .dl-table col:nth-child(6) { width:12%; }
+  .dl-table col:nth-child(7) { width:8%; }
+  .dl-table { width:100%; max-width:100%; table-layout:fixed; border-collapse:collapse;
+    font-size:var(--fs-12); margin-top:var(--space-8); }
   .dl-table th { text-align:left; color:var(--c-muted); font-weight:500; padding:var(--space-6) var(--space-8);
-    border-bottom:var(--line) solid var(--c-border); white-space:nowrap; }
+    border-bottom:var(--line) solid var(--c-border); }
+  .dl-table th.dl-sort { cursor:pointer; white-space:nowrap; user-select:none; }
+  .dl-table th.dl-sort:hover { color:var(--c-text); }
+  .dl-table .dl-arrow { color:var(--c-accent); font-size:var(--fs-11); }
+  .dl-table tr.dl-frow th { padding:2px 4px; border-bottom:var(--line) solid var(--c-border); }
+  .dl-table .dl-f { width:100%; font-size:var(--fs-11); padding:2px 4px; }
   .dl-table td { padding:var(--space-6) var(--space-8); border-bottom:var(--line) solid var(--c-border);
-    vertical-align:top; }
-  .dl-table .dl-draft { max-width:280px; color:var(--c-muted); }
+    vertical-align:top; white-space:normal; overflow-wrap:anywhere; word-break:break-word; }
+  .dl-table .dl-draft { color:var(--c-muted); }
   .dl-table .dl-when { white-space:nowrap; color:var(--c-dim); }
+  .dl-table .dl-none { color:var(--c-dim); text-align:center; padding:var(--space-12); }
   /* 判定依据 (2026-09-25 "Judged 列全是 not relevant?" 之后): 交付表每行都是已交付, 所以
      relevant=true 有三种来源, 用同字号弱色标出来, 不占额外列宽。 */
   .dl-table .dl-src { margin-left:4px; font-size:var(--fs-11); color:var(--c-dim); white-space:nowrap; }

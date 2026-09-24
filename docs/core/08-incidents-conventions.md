@@ -1836,6 +1836,7 @@ checklist 管的是"下次新增时"。守卫是网，约定是路。
 | 侧栏余量行不需要（先"写入额度余量 29/30"，再"Read calls left 958/960 怎么还在?"） | 第一刀只删了 write 桶，owner 立刻发现 read 那格还在 ⇒ 结论是**用户要交付表，不要限流仪表盘** | 侧栏**整行退场**（`statRate` / `renderRateStat` / `rateTightest` / TTL / 30s 心跳全删），只留**计费桶的 toast 预警**（领取要花钱，快用完必须说一句）；app 里于是**零定时器** | 1bo.q / 1bn.a / `tests/test_app_rate_hint.py` ②⑧ |
 | "本月领取 –/– / 今日领取 –/–" | 我的 `vibe_app_bootstrap` 集成把 `{ok, balance, data}` **信封**当成了余额对象 → `state.balance.claim_quota` 恒 undefined（服务端一直是好的：`claim_quota.month_used/limit` 都在） | bootstrap 路返回余额**本体**；消费侧 `bal.balance || bal` 两条路都认 | 1bo.p |
 | Draft 全是 "no reply — no draft needed" 没理由、没建议 | 只落了 `draft_skip=dont_reply`，**没落原因**；而原因在 advise 时本来是有结构的（`draft_hold.level` + `blocks[].code`） | 新列 `draft_skip_reason`（=`level:code,code`）+ 交付 JSON 带 `draft.skip_level`/`skip_codes` 与 `account_safety`；app 按 code 渲染理由与建议（账号层面 → 先养号） | 1bm.p/q |
+| Deliveries 撑爆窗口 / Draft 列要和 Post 同宽并换行 / 「不是说每列加筛选排序吗?」 | 表只有 `width:100%` 没有列宽约束、标题与草稿还**硬截断**（70/90 字）→ 长文本把表撑开，右边几列被挤出视口；筛选/排序当初只在提案里，**没实现** | `colgroup` 定死列宽（Post = Draft = 24%）+ `table-layout:fixed` + `overflow-wrap:anywhere` + `.dl-scroll` 横向兜底；表头可点排序，表头下一行是每列筛选器（sub/post 文本，stage/judge/draft/effect 下拉）+ 清除筛选；筛选只换 `tbody`（不整卡重画 ⇒ 输入框不丢焦点） | 1bm.r/s |
 
 **老行的遗憾（如实说）**：2026-09-25 之前的 **410 条 skip 没留原因**（当时只写了标记），界面显示「原因未记录」——不猜。
 从这次起新写的都带 `level + codes`；账号级原因（节流/熔断）由 `account_safety` **现算**，老行也受益。

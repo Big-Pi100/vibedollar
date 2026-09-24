@@ -24,7 +24,9 @@
   //   刷新**纯手动**: 打开面板时拉一次 + [刷新] 按钮; 无定时轮询, 后台标签页不请求。
   //   增量: 第二次起带 since=<上次 updated_through>, 只回改动过的条目 (按 id 合并, 不整表重画)。
   var DELIVERY = { items: [], wm: '', at: 0, busy: false, err: '', scope: 0,
-                   skipped: 0, safety: null };
+                   skipped: 0, safety: null,
+                   // 2026-09-25: 每列筛选 + 表头排序 (纯客户端)
+                   filters: {}, sort: { k: 'when', dir: 'desc' } };
   function deliveryRowHtml(it) {
     var j = it.judgement || {}, d = it.draft || {}, m = it.monitor || {}, st = it.status || {};
     // 空 != 不相关: 没有判定记录显示 "—", 不显示 false (今晚同类教训第三次)
@@ -40,13 +42,15 @@
     var eff = m.state ? (m.state + (m.score ? ' +' + m.score : '') + (m.replies_n ? ' ↺' + m.replies_n : '')) : '—';
     return '<tr>' +
       '<td>' + esc((it.lead || {}).sub || '') + '</td>' +
+      // 2026-09-25 (owner: "Deliveries 撑爆窗口了"): 标题**不再硬截 70 字** —— 列宽由
+      //   colgroup 定死 (Post 与 Draft 同宽), 长文本靠换行, 不靠截断把信息吞掉。
       '<td><a href="' + esc((it.lead || {}).url || '#') + '" target="_blank" rel="noopener">' +
-        esc(String((it.lead || {}).title || '').slice(0, 70)) + '</a></td>' +
+        esc(String((it.lead || {}).title || '')) + '</a></td>' +
       '<td>' + esc(stage) + '</td>' +
       '<td>' + esc(judge) + (_bz ? ' <span class="dl-src">' + esc(_bz) + '</span>' : '') + '</td>' +
       // 2026-09-25 (owner: "Draft 全都没有?"): 空草稿分两种 —— 「不回」(判定过, 本来就不该有) 与
       //   "该写但没人写" (留空 + 由卡片下面的缺口提示统一说)。不区分就等于"全都没有"。
-      '<td class="dl-draft">' + (d.text ? esc(String(d.text).slice(0, 90))
+      '<td class="dl-draft">' + (d.text ? esc(String(d.text))
         : (d.skipped ? '<span class="dl-src">' + esc(T('dl.skip')) + ' · ' +
           esc(dlSkipWhy(d)) + '</span>' : '—')) + '</td>' +
       '<td>' + esc(eff) + '</td>' +
@@ -73,21 +77,132 @@
     });
     return n;
   }
+  // ── 列定义 + 排序/筛选 (2026-09-25 owner 三条一起):
+  //   "Deliveries 撑爆窗口了, 后边的内容看不见" / "Draft 列应该和 Post 列宽度一致并换行" /
+  //   "你之前不是说每个列加筛选和排序吗? 怎么没有" ⇒ ① 列宽用 colgroup 定死 (Post 与 Draft 同宽),
+  //   长文本一律换行, 外面套一层可横向滚动的安全网; ② 表头可点排序; ③ 表头下面一行是每列筛选器。
+  //   默认排序 = 更新时间倒序 (原隐含的 id 倒序)。筛选/排序都是**纯客户端** (数据已在手, 不再打服务端)。
+  //   列宽**不在这里写死**, 走 CSS 的 .dl-table col:nth-child(N) —— CSP 禁止内联 style,
+  //   而"在 <col> 上写内联宽度"正是一处内联样式 (被 prepush 的 CSP 不变式拦下)。
+  //   Post(2) 与 Draft(5) 在 CSS 里必须同宽, 顺序与下面这张表一一对应。
+  var DL_COLS = [
+    { k: 'sub',    t: 'dl.cSub',    f: 'text' },
+    { k: 'post',   t: 'dl.cPost',   f: 'text' },
+    { k: 'stage',  t: 'dl.cStage',  f: 'stage' },
+    { k: 'judge',  t: 'dl.cJudge',  f: 'judge' },
+    { k: 'draft',  t: 'dl.cDraft',  f: 'draft' },
+    { k: 'effect', t: 'dl.cEffect', f: 'effect' },
+    { k: 'when',   t: 'dl.cWhen',   f: '' },
+  ];
+  var DL_STAGE_ORDER = { pending: 0, declared: 1, sent: 2 };
+  var DL_FILTER_OPTS = {
+    stage: [['pending', 'dl.pending'], ['declared', 'dl.declared'], ['sent', 'dl.sent']],
+    judge: [['yes', 'dl.yes'], ['no', 'dl.no'], ['none', 'dl.jNone']],
+    draft: [['has', 'dl.dHas'], ['miss', 'dl.dMissing'], ['skip', 'dl.skip']],
+    effect: [['has', 'dl.eHas'], ['no', 'dl.eNone']],
+  };
+  function dlSortVal(it, k) {
+    var j = it.judgement || {}, d = it.draft || {}, m = it.monitor || {}, st = it.status || {};
+    if (k === 'sub') return String((it.lead || {}).sub || '').toLowerCase();
+    if (k === 'post') return String((it.lead || {}).title || '').toLowerCase();
+    if (k === 'stage') return DL_STAGE_ORDER[st.stage] != null ? DL_STAGE_ORDER[st.stage] : 0;
+    if (k === 'judge') return (j.relevant === true) ? 2 : (j.relevant === false ? 1 : 0);
+    if (k === 'draft') return d.text ? 2 : (d.skipped ? 1 : 0);
+    if (k === 'effect') return (m.state || '') + '|' + String(m.score || 0) + '|' + String(m.replies_n || 0);
+    return String((it.sync || {}).updated_at || '');
+  }
+  function dlDraftKind(it) {
+    var d = it.draft || {};
+    return d.text ? 'has' : (d.skipped ? 'skip' : 'miss');
+  }
+  function dlJudgeKind(it) {
+    var r = (it.judgement || {}).relevant;
+    return r === true ? 'yes' : (r === false ? 'no' : 'none');
+  }
+  function dlHasEffect(it) { return !!(it.monitor || {}).state; }
+  function dlFiltered() {
+    var f = DELIVERY.filters || {};
+    return DELIVERY.items.filter(function (it) {
+      var lead = it.lead || {};
+      if (f.sub && String(lead.sub || '').toLowerCase().indexOf(String(f.sub).toLowerCase()) < 0) return false;
+      if (f.post && String(lead.title || '').toLowerCase().indexOf(String(f.post).toLowerCase()) < 0) return false;
+      if (f.stage && String((it.status || {}).stage || '') !== f.stage) return false;
+      if (f.judge && dlJudgeKind(it) !== f.judge) return false;
+      if (f.draft && dlDraftKind(it) !== f.draft) return false;
+      if (f.effect && ((f.effect === 'has') !== dlHasEffect(it))) return false;
+      return true;
+    });
+  }
+  function dlSorted(arr) {
+    var s = DELIVERY.sort || { k: 'when', dir: 'desc' };
+    var out = arr.slice();
+    out.sort(function (a, b) {
+      var va = dlSortVal(a, s.k), vb = dlSortVal(b, s.k);
+      var c = (va < vb) ? -1 : (va > vb ? 1 : 0);
+      if (c === 0) c = (a.delivered_id || 0) - (b.delivered_id || 0);
+      return s.dir === 'asc' ? c : -c;
+    });
+    return out;
+  }
+  function dlHeadHtml() {
+    var s = DELIVERY.sort || {};
+    var th = DL_COLS.map(function (c) {
+      var mark = (s.k === c.k) ? (s.dir === 'asc' ? ' ▲' : ' ▼') : '';
+      return '<th class="dl-sort" data-k="' + c.k + '" title="' + esc(T('dl.sortTip')) + '">' +
+        esc(T(c.t)) + '<span class="dl-arrow">' + mark + '</span></th>';
+    }).join('');
+    var f = DELIVERY.filters || {};
+    var fr = DL_COLS.map(function (c) {
+      if (!c.f) return '<th class="dl-fcell"></th>';
+      var v = f[c.k] || '';
+      if (c.f === 'text') {
+        return '<th class="dl-fcell"><input class="dl-f" id="dlf-' + c.k + '" data-k="' + c.k +
+          '" value="' + esc(v) + '" placeholder="' + esc(T('dl.fPh')) + '"></th>';
+      }
+      var sel = '<option value="">' + esc(T('dl.fAll')) + '</option>';
+      (DL_FILTER_OPTS[c.f] || []).forEach(function (o) {
+        sel += '<option value="' + o[0] + '"' + (v === o[0] ? ' selected' : '') + '>' +
+          esc(T(o[1])) + '</option>';
+      });
+      return '<th class="dl-fcell"><select class="dl-f" id="dlf-' + c.k + '" data-k="' + c.k +
+        '">' + sel + '</select></th>';
+    }).join('');
+    return '<colgroup>' + DL_COLS.map(function () { return '<col>'; }).join('') + '</colgroup>' +
+      '<thead><tr>' + th + '</tr><tr class="dl-frow">' + fr + '</tr></thead>';
+  }
+  function dlBodyHtml() {
+    var rows = dlSorted(dlFiltered());
+    if (!rows.length) {
+      return '<tr><td class="dl-none" colspan="' + DL_COLS.length + '">' +
+        esc(T('dl.fNone')) + '</td></tr>';
+    }
+    return rows.map(deliveryRowHtml).join('');
+  }
+  function dlCountText() {
+    return T('dl.count', { n: dlFiltered().length, m: DELIVERY.items.length });
+  }
+  // 只换 tbody 与计数 —— **不整卡重画**, 否则筛选框每敲一个字就丢焦点
+  function dlRefreshRows() {
+    var tb = $('dlBody');
+    if (tb) tb.innerHTML = dlBodyHtml();
+    var c = $('dlCount');
+    if (c) c.textContent = dlCountText();
+  }
   function deliveryCardHtml() {
     if (!DELIVERY.items.length && !DELIVERY.busy && !DELIVERY.err && !DELIVERY.at) return '';
-    var rows = DELIVERY.items.map(deliveryRowHtml).join('');
+    var rows = DELIVERY.items.length;
     var when = DELIVERY.at ? new Date(DELIVERY.at).toTimeString().slice(0, 5) : '—';
     return '<div class="acct-card" id="deliveryCard">' +
       '<div class="acct-head"><span class="acct-title">' + esc(T('dl.title')) + '</span>' +
       '<span class="acct-sub">' + esc(T('dl.sub')) + '</span></div>' +
       (DELIVERY.err ? '<div class="acct-hint">' + esc(DELIVERY.err) + '</div>' : '') +
-      (rows ? '<table class="dl-table"><thead><tr>' +
-        '<th>' + esc(T('dl.cSub')) + '</th><th>' + esc(T('dl.cPost')) + '</th>' +
-        '<th>' + esc(T('dl.cStage')) + '</th><th>' + esc(T('dl.cJudge')) + '</th>' +
-        '<th>' + esc(T('dl.cDraft')) + '</th><th>' + esc(T('dl.cEffect')) + '</th>' +
-        '<th>' + esc(T('dl.cWhen')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>'
+      (rows ? '<div class="dl-scroll"><table class="dl-table">' + dlHeadHtml() +
+        '<tbody id="dlBody">' + dlBodyHtml() + '</tbody></table></div>'
         : '<div class="acct-hint">' + esc(DELIVERY.busy ? T('dl.loading') : T('dl.empty')) + '</div>') +
-      '<div class="acct-hint">' + esc(T('dl.meta', { n: DELIVERY.items.length, at: when })) + '</div>' +
+      '<div class="acct-hint"><span id="dlCount">' + esc(dlCountText()) + '</span> · ' +
+        esc(T('dl.meta', { n: rows, at: when })) +
+        (rows ? ' <button class="btn ghost sm" id="dlClearF">' + esc(T('dl.fClear')) + '</button>' : '') +
+        '</div>' +
       (deliveryMissing() ? '<div class="acct-hint dl-miss">' +
         esc(T('dl.missing', { n: deliveryMissing() })) + '</div>' : '') +
       (DELIVERY.skipped ? '<div class="acct-hint">' + esc(T('dl.skipAdvice')) + '</div>' : '') +
@@ -148,13 +263,35 @@
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
     }).catch(function () { notify(T('dl.fail'), 'err'); });
   }
-  // 事件代理 (CSP 禁内联事件): 卡片每次重画都不影响这几个按钮
+  // 事件代理 (CSP 禁内联事件): 卡片每次重画都不影响这些控件
   document.addEventListener('click', function (e) {
-    var id = e.target && e.target.id;
-    if (id === 'dlRefresh') { loadDelivery(!!DELIVERY.wm); }
-    else if (id === 'dlJson') { deliveryDownload('json'); }
-    else if (id === 'dlCsv') { deliveryDownload('csv'); }
+    var t = e.target;
+    var id = t && t.id;
+    if (id === 'dlRefresh') { loadDelivery(!!DELIVERY.wm); return; }
+    if (id === 'dlJson') { deliveryDownload('json'); return; }
+    if (id === 'dlCsv') { deliveryDownload('csv'); return; }
+    if (id === 'dlClearF') { DELIVERY.filters = {}; renderAccountPane(); return; }
+    // 表头排序: 同列再点 = 换向; 换列 = 默认倒序
+    var th = (t && t.closest) ? t.closest('th.dl-sort') : null;
+    if (th) {
+      var k = th.getAttribute('data-k');
+      var s = DELIVERY.sort || { k: '', dir: 'desc' };
+      DELIVERY.sort = { k: k, dir: (s.k === k && s.dir === 'desc') ? 'asc' : 'desc' };
+      renderAccountPane();   // 表头箭头要跟着变 (点击没有输入焦点问题)
+    }
   });
+  // 筛选: 只换 tbody + 计数, **不整卡重画** (否则每敲一个字就丢焦点)
+  function dlOnFilter(e) {
+    var t = e.target;
+    if (!t || !t.getAttribute) return;
+    var k = t.getAttribute('data-k');
+    if (!k || !/^dlf-/.test(t.id || '')) return;
+    DELIVERY.filters = DELIVERY.filters || {};
+    DELIVERY.filters[k] = String(t.value || '');
+    dlRefreshRows();
+  }
+  document.addEventListener('input', dlOnFilter);
+  document.addEventListener('change', dlOnFilter);
 
   var KEY_STORAGE = 'vibedollar_api_key';
   var POLL_SUBS_MS = 30000;       // 已废弃 (2026-09-25 app 改纯手动, 见 startSubTimer)
@@ -389,6 +526,7 @@
     if (want !== DELIVERY.scope) {           // 换作用域 = 换一份数据 (不能拿 A 的水位去增量 B)
       DELIVERY.scope = want;
       DELIVERY.items = []; DELIVERY.wm = ''; DELIVERY.at = 0; DELIVERY.err = '';
+      DELIVERY.filters = {};                 // 换订阅也把筛选清掉 (否则会"看起来没数据")
     }
     var s = null;
     (state.subs || []).forEach(function (x) { if (x.id === want) s = x; });
