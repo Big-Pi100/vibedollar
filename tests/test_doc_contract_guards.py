@@ -1961,6 +1961,84 @@ def t_karma_monitoring():
        "1bg.u 键值块有专用样式 (与账号资料卡同一套网格语汇, 字段是对齐的)")
 
 
+def t_poster_move():
+    """1bh. 发帖人想要什么 → 动作匹配 (§3.40, 2026-09-24 owner 逐行校准全部认可)。
+
+    owner 定调: 「当人们发帖的时候, 发帖人希望得到什么 —— 不同类型的帖子, 发帖人希望得到的东西
+    是不同的」; 并指出两条被版主删掉的草稿不是"信息增量"问题, 是**驴唇不对马嘴**:
+      · 发布帖下**质疑产品设计** (Local-only is the right call. How are you handling multi-device
+        users who still want sync?) —— "这种对产品质疑的, 谁不会把它删除";
+      · 发布帖下**抠次要分类** (what changed most for the 13-17 group?) —— "一个分类方法被当成重点"。
+    实测对照 (近 45 天 26 条高赞顶层回复): 高赞几乎全是**陈述句**; 而我们 1017 条草稿 **76% 以问号结尾**,
+    第一人称经验 **0%**。所以判据是**动作与帖子意图配不配** —— 四种动作 (给答案/给经历/给肯定/给情绪)
+    都可以, 唯独不该是"考问作者"。
+    """
+    print("== 1bh. 发帖人想要什么 → 动作匹配 ==")
+    oa = src("vibedollar_v2/pipeline/outreach_advice.py")
+    ck("def poster_intent(" in oa and "POST_INTENT_BRIEF" in oa and "_POST_PATTERNS" in oa,
+       "1bh.a 帖子类型判定是确定性纯函数 (词面命中 + 回传命中词, 不做语义猜测)")
+    ck("def move_fit_check(" in oa and "_CHALLENGE_RE" in oa and "MOVE_QUESTION" in oa,
+       "1bh.b 动作判据: 质疑产品设计 / 只有提问 / 说教 / 没祝贺 / 骑墙 各有句式")
+    ck("def _add_poster_brief(" in oa and "_add_poster_brief(out, poster)" in oa
+       and "【他发这条想要什么" in oa,
+       "1bh.c 任务书新增「他发这条想要什么」段 (该做的动作 / 别做的动作)")
+    ck("陈述句为主" in oa and "最多一个问号" in oa,
+       "1bh.d 任务书写死「陈述句为主 + 一条回复最多一个问号」(owner 定的方向)")
+    ck("Local-only is the right call" in oa and "13-17 group" in oa,
+       "1bh.e 两条被删的草稿作为**真实反例**进任务书 (别重复)")
+    ck('"poster_intent": _poster' in oa and "_mfc = move_fit_check(own, _poster.get(\"code\"))" in oa
+       and 'own_check["failed"] = list(own_check.get("failed") or []) + ["move_fit"]' in oa,
+       "1bh.f 回执带 poster_intent; draft_check 多一条 move_fit (动作失配直接判不通过)")
+    # ── 真逻辑: 两条被删的草稿必须判不过, 四种"对的动作"必须过 ─────────────────────
+    try:
+        from vibedollar_v2.pipeline import outreach_advice as _oa
+        _P1 = {"title": "I'm 17 and have been building a free financial literacy platform for kids. "
+                        "Here's where I'm at.", "body": ""}
+        _P2 = {"title": "I built Epidex, a TV/movie/anime tracker for Android with no account and "
+                        "no login", "body": ""}
+        _D1 = "Curious how the two age tiers differ — what changed most for the 13-17 group?"
+        _D2 = ("Local-only is the right call. How are you handling multi-device users who still "
+               "want sync?")
+        ck(_oa.poster_intent(_P1)["code"] == _oa.POST_LAUNCH
+           and _oa.poster_intent(_P2)["code"] == _oa.POST_LAUNCH,
+           "1bh.g 那两个帖子都判成**发布/成果**型", _oa.poster_intent(_P1))
+        _c1 = _oa.move_fit_check(_D1, _oa.POST_LAUNCH)
+        _c2 = _oa.move_fit_check(_D2, _oa.POST_LAUNCH)
+        ck(_c1["ok"] is False and _c2["ok"] is False
+           and "How are you handling" in _c2.get("hit", ""),
+           "1bh.h 两条被删的草稿都被判不通过 (D2 精确命中'质疑产品设计')", "%s / %s" % (_c1, _c2))
+        _ok_cases = [
+            (_oa.POST_LAUNCH, "cool to see you focusing on local-first privacy, that's a massive "
+                              "pain point for a lot of users who hate forced accounts. since you're "
+                              "working through the google play testing requirements, you might w…"),
+            (_oa.POST_QUESTION, "Recruiters mostly check the last two years; lead with the number "
+                                "you did hit and the territory you inherited."),
+            (_oa.POST_VENT, "Been there. I had a landlord who took 3 weeks to fix the heat — keep "
+                            "every message in writing."),
+            (_oa.POST_MILESTONE, "I wish you the best and hope that you 10x your profit by the end "
+                                 "of the year."),
+            (_oa.POST_OPINION, "When you can spin that up in minutes for basically nothing as "
+                               "opposed to paying a designer, it will never stop."),
+        ]
+        _bad = [_oa.move_fit_check(t, c) for c, t in _ok_cases if not _oa.move_fit_check(t, c)["ok"]]
+        ck(not _bad, "1bh.i 五种意图各自的高赞形状都放行 (含活下来的那条真实回复)", str(_bad)[:200])
+        _p_vent = _oa.poster_intent({"title": "I am so frustrated with my landlord, nothing works",
+                                     "body": ""})
+        _p_op = _oa.poster_intent({"title": "Do you think AI poster trend will ever stop ??", "body": ""})
+        _p_ms = _oa.poster_intent({"title": "My side project just made 0.000 revenue in just 6 days "
+                                            "after launch and I am so grateful", "body": ""})
+        ck(_p_vent["code"] == _oa.POST_VENT and _p_op["code"] == _oa.POST_OPINION
+           and _p_ms["code"] == _oa.POST_MILESTONE,
+           "1bh.j 情绪 / 观点 / 里程碑 三类也判得出来 (前缀词不再被 \\b 卡住)",
+           "%s/%s/%s" % (_p_vent["code"], _p_op["code"], _p_ms["code"]))
+        ck(_oa.move_fit_check("It depends. Time will tell.", _oa.POST_OPINION)["ok"] is False
+           and _oa.move_fit_check("You should try posting on LinkedIn.",
+                                  _oa.POST_VENT)["ok"] is False,
+           "1bh.k 骑墙 (观点帖) 与说教 (情绪帖) 都判不通过")
+    except Exception as e:  # noqa: BLE001
+        ck(False, "1bh.g–k 意图/动作真逻辑", repr(e))
+
+
 def main():
     const = t_constants()
     t_doc_tables(const)
@@ -2023,6 +2101,7 @@ def main():
     t_account_as_sidebar_view()
     t_outreach_effect_dashboard()
     t_karma_monitoring()
+    t_poster_move()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")

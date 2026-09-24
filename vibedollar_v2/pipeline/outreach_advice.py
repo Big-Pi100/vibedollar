@@ -452,6 +452,240 @@ def intent_fit_check(text: str, intent: str | None) -> dict:
 
 
 
+# ── 发帖人想要什么 (§3.40, 2026-09-24 owner 校准) ────────────────────────────────
+# owner 定调: 「当人们发帖的时候, 发帖人希望得到什么 —— 不同类型的帖子, 发帖人希望得到的东西
+#   是不同的」; 并指出两条被版主删掉的草稿**不是**信息增量问题, 而是驴唇不对马嘴:
+#   · r/SideProject「I built Epidex ... no account and no login」下面我们写
+#     "Local-only is the right call. How are you handling multi-device users who still want sync?"
+#     —— 后半句是**质疑产品设计** (owner: 这种对产品质疑的, 谁不会把它删除);
+#   · r/buildinpublic「I'm 17 and have been building a free financial literacy platform for kids」
+#     下面我们写 "what changed most for the 13-17 group?" —— 把**次要分类**当讨论重点, 没碰核心价值。
+# 实测对照 (近 45 天: 商业/独立开发社区 26 条高赞顶层回复 + 那两个帖子**全部**回复):
+#   · 高赞回复几乎全是**陈述句**: 给一个判断 / 讲一段自己的经历 / 点破一个前提;
+#   · 我们已存的 1017 条草稿: **76% 以问号结尾**, 第一人称经验只占 **0%**;
+#   · 那两个帖子里活下来的唯一一条 (u/Sea-Location-2456): 先**肯定他做对的取舍**
+#     (local-first / 隐私是痛点), 再**顺着他当时的处境**给下一步 (Play 测试要求) —— 一句质疑都没有;
+#   · 头部达人 (均赞 15~32 的号) 的共同点不是问得好, 是**每条都在给判断或经历**。
+# 所以判据不是"有没有价值", 是**动作与帖子意图配不配**。四种动作 (给答案/给经历/给肯定/给情绪)
+#   都可以, 唯独不该是"考问作者"。
+POST_LAUNCH = "launch"        # 发布 / 成果 (I built X / 上线了 / 我做了个东西)
+POST_QUESTION = "question"    # 求助 / 提问 (How do I… / 求建议)
+POST_VENT = "vent"            # 吐槽 / 情绪 (我很惨 / 受不了 / 被坑了)
+POST_MILESTONE = "milestone"  # 里程碑 / 自嘲 (第一笔收入 / 0.000 revenue 6 天 / 一周年)
+POST_OPINION = "opinion"      # 观点 / 争论 (AI 会不会… / 这行业是不是完了)
+POST_UNKNOWN = "unknown"
+
+MOVE_AFFIRM = "affirm"          # 肯定他做对的取舍
+MOVE_NEXT = "next_step"         # 顺着他当下的处境给下一步
+MOVE_ANSWER = "answer"          # 一个能直接用的答案
+MOVE_EXPERIENCE = "experience"  # 一段自己的具体经历
+MOVE_RELATE = "relate"          # 共鸣 (我也是 / 我懂)
+MOVE_CHEER = "cheer"            # 祝贺 / 鼓励
+MOVE_STANCE = "stance"          # 一句明确表态
+MOVE_QUESTION = "question"      # 提问 —— 默认**不是**受欢迎的动作
+
+# 顺序即优先级 (先具体后宽泛): 里程碑 → 发布 → 情绪 → 求助 → 观点。
+# 为什么 "why do…?" 归观点而不归求助: 那种帖子没人期待标准答案, 期待的是**有人表态**。
+_POST_PATTERNS: list = [
+    (POST_MILESTONE, [
+        (r"\b(?:first|our first|my first) (?:sale|customer|paying|dollar|revenue|signup)\b", "第一笔"),
+        (r"\b\d[\d,.]*\s*(?:mrr|arr|users|downloads|signups|subscribers)\b", "数字里程碑"),
+        (r"\b(?:anniversary|one year|1 year|6 months|milestone)\b", "里程碑"),
+        (r"\b0\.0+\s*revenue\b|\bmade (?:exactly )?[\d$.]+ ?(?:in|from)\b", "自嘲式战绩"),
+    ]),
+    (POST_LAUNCH, [
+        (r"\b(?:i|we) (?:built|made|launched|shipped|created|released|finished)\b", "I built/launched"),
+        (r"\b(?:been )?building (?:a|an|my|our)\b", "在做的东西"),
+        (r"\b(?:show (?:and tell|off)|side project|my product|new app|is live)\b", "发布"),
+        (r"\b(?:feedback|roast|testers?|beta)\b", "求反馈"),
+    ]),
+    (POST_VENT, [
+        (r"\b(?:frustrat\w*|annoy\w*|fed up|so tired of|hate|worst|rant\w*|vent\w*|struggl\w*|giving up|burn(?:t|ed) out)\b", "情绪"),
+        (r"\b(?:scam|ripped off|waste of (?:time|money)|no one (?:cares|uses))\b", "被坑"),
+    ]),
+    (POST_QUESTION, [
+        (r"\bhow (?:do|can|should) (?:i|we|you)\b", "how do I"),
+        (r"\b(?:any advice|anyone else|what would you|recommendations?|tips|help me)\b", "求建议"),
+        (r"\bwhich (?:one|tool|stack|route) (?:should|do)\b", "求选择"),
+    ]),
+    (POST_OPINION, [
+        (r"\bwhy (?:do|does|is|are|did)\b", "why 式讨论"),
+        (r"\b(?:do|did) you (?:think|believe|reckon)\b", "问你怎么看"),
+        (r"\b(?:what(?:'s| is) the real|thoughts on|opinions on)\b", "问真正的关键"),
+        (r"\b(?:dead|over|finished|the future of|hot take|unpopular opinion)\b", "论断"),
+        (r"\b(?:will|is|are|does|should) \w+ (?:ever|still|really)\b", "争论"),
+    ]),
+]
+
+# 发帖人想要什么 → 该做的动作 / 别做的动作 (owner 2026-09-24 逐行校准过, 全部认可)
+POST_INTENT_BRIEF: dict = {
+    POST_LAUNCH: {
+        "zh": "发布 / 成果 —— 他做了个东西, 正在给人看",
+        "wants": "被认可 + 有人真用 + 一条**能落地的下一步**",
+        "do": ["先**肯定他做对的那个取舍** (数据归属 / 少一个步骤 / 不逼注册这类看得见的选择)",
+               "再**顺着他当下卡的地方**给一条具体下一步 (过审 / 第一批用户 / 某个流程)",
+               "或给一段**你自己的同类经历** (带具体做法, 不吹)"],
+        "dont": ["**别质疑他的产品设计** (「多设备同步怎么办」「那 X 情况呢」= 当面挑刺, 会被删)",
+                 "**别把某个次要分类/参数当成讨论重点** (年龄段怎么分、字段怎么命名)",
+                 "别只丢一句 Congrats, 也别只有提问 —— 他要的是认可 + 下一步"],
+        "wanted_moves": [MOVE_AFFIRM, MOVE_NEXT, MOVE_EXPERIENCE],
+        "banned_moves": [MOVE_QUESTION],
+    },
+    POST_QUESTION: {
+        "zh": "求助 / 提问 —— 他想要一个答案",
+        "wants": "一个**能直接用的答案** (不是又一轮提问)",
+        "do": ["给**最短最具体的答案** (一条判断 / 一个做法 / 一个取舍)",
+               "或给**你自己的同类经历**, 带上当时的具体做法与数字"],
+        "dont": ["**别把问题反问回去** (「你的计划是什么」「你怎么想」)",
+                 "别只问不答 —— 那是把活儿留给提问的人"],
+        "wanted_moves": [MOVE_ANSWER, MOVE_EXPERIENCE],
+        "banned_moves": [MOVE_QUESTION],
+    },
+    POST_VENT: {
+        "zh": "吐槽 / 情绪 —— 他要的是被理解",
+        "wants": "**共鸣**, 不是指导",
+        "do": ["先**确认他的处境** (我也是 / 我懂 / 我们踩过同一个坑)",
+               "再补一段**同类经历** (同场景、同感受), 或一句幽默"],
+        "dont": ["**别说教 / 别急着给建议** (「你应该…」「试试…」)",
+                 "别辩护、别推销、别讲大道理"],
+        "wanted_moves": [MOVE_RELATE, MOVE_EXPERIENCE],
+        "banned_moves": [],
+    },
+    POST_MILESTONE: {
+        "zh": "里程碑 / 自嘲 —— 他在分享一个时刻",
+        "wants": "被祝贺、被一起笑",
+        "do": ["**祝贺 / 鼓励** (具体的, 不是模板式的)",
+               "或接住他的自嘲来一句幽默"],
+        "dont": ["别做 KPI 分析、别问增长细节、别泼冷水"],
+        "wanted_moves": [MOVE_CHEER, MOVE_RELATE],
+        "banned_moves": [],
+    },
+    POST_OPINION: {
+        "zh": "观点 / 争论 —— 他在找人表态",
+        "wants": "有人**明确站一边** (可以带情绪, 可以幽默)",
+        "do": ["给**一句明确判断**, 最好带一个理由或一段经历",
+               "或点破一个前提 (「其实问题不是 X, 是 Y」)"],
+        "dont": ["别骑墙 (「看情况」「时间会证明」「都有道理」)",
+                 "别只抛一个问题让别人回答"],
+        "wanted_moves": [MOVE_STANCE, MOVE_EXPERIENCE],
+        "banned_moves": [MOVE_QUESTION],
+    },
+    POST_UNKNOWN: {
+        "zh": "看不出来 —— 按通用求助型处理",
+        "wants": "不确定 —— 给一条**具体的**东西, 别考问",
+        "do": ["给一条具体观察 / 经验, 用上帖子里独有的细节"],
+        "dont": ["别问只有作者能答的通用问题"],
+        "wanted_moves": [MOVE_EXPERIENCE, MOVE_ANSWER],
+        "banned_moves": [],
+    },
+}
+
+
+def poster_intent(lead: dict) -> dict:
+    """发帖人想要什么 (确定性, 零模型): 帖子类型 → 他想要的东西 + 该/不该做的动作。
+
+    判据 = 标题优先、再正文, **词面命中** (顺序即优先级, 见 _POST_PATTERNS); 命中词一并回传,
+    让人能核对"为什么判成这一类" —— 与 lead_intent 同一纪律: **不做语义猜测**, 猜错比不判更糟。
+    """
+    title = str(lead.get("title") or "")
+    text = " ".join(str(lead.get(k) or "") for k in ("title", "body"))
+    code, hits = POST_UNKNOWN, []
+    for _code, _pats in _POST_PATTERNS:
+        h = [label for pat, label in _pats if re.search(pat, title, re.I)]
+        if not h:
+            h = [label for pat, label in _pats if re.search(pat, text, re.I)]
+        if h:
+            code, hits = _code, h
+            break
+    b = POST_INTENT_BRIEF.get(code) or POST_INTENT_BRIEF[POST_UNKNOWN]
+    return {"code": code, "zh": b["zh"], "hits": hits[:6], "wants": b["wants"],
+            "do": list(b["do"]), "dont": list(b["dont"]),
+            "wanted_moves": list(b["wanted_moves"]), "banned_moves": list(b["banned_moves"])}
+
+
+# 动作判据用的句式 (确定性)。为什么是这些: 都是从真实数据里拎出来的 ——
+#   _CHALLENGE_RE 直接命中那条被删的 "How are you handling multi-device users who still want sync?";
+#   _RELATE_RE / _CHEER_RE / _STANCE_RE 是高赞回复里反复出现的开头形状。
+_CHALLENGE_RE = re.compile(
+    r"\bhow (?:are|do|will) you (?:handling|plan|deal|going to)\b"
+    r"|\bwhat about\b|\bhave you (?:considered|thought about)\b"
+    r"|\bwhy (?:not|didn't|don't you)\b|\bisn't it\b|\bwon't (?:that|this|it)\b"
+    r"|\bdo you worry\b|\bwhat if (?:users|people|customers)\b", re.I)
+_RELATE_RE = re.compile(
+    r"\b(?:been there|same (?:here|boat)|i (?:had|ran into|went through|hit)|we (?:had|ran into|went through|hit)"
+    r"|that's rough|sounds (?:rough|brutal|awful)|i feel you|i know the feeling|we've all)\b", re.I)
+_CHEER_RE = re.compile(
+    r"\b(?:congrat|well done|nice work|love (?:this|it)|great (?:work|job)|keep (?:going|it up)"
+    r"|rooting|you got this|deserve|wish you)\b", re.I)
+_STANCE_RE = re.compile(
+    r"\b(?:i (?:think|believe|bet)|honestly|in my experience|the real (?:reason|issue|problem)"
+    r"|that's (?:the|exactly)|it's (?:just|mostly)|because)\b", re.I)
+_FENCE_RE = re.compile(r"\b(?:it depends|hard to say|time will tell|both sides|not sure|could go either way)\b", re.I)
+_ADVICE_RE = re.compile(
+    r"\b(?:you should|you could|try |make sure|just |start by|the trick is|what worked for me|i'd )\b", re.I)
+_REVERSE_RE = re.compile(
+    r"\b(?:what's your plan|how are you planning|what do you plan|any plans|what have you tried)\b", re.I)
+_EXP_RE = re.compile(r"\b(?:i |we )(?:have|had|ran|built|tried|use|used|switched|spent)\b", re.I)
+
+
+def move_fit_check(text: str, pcode: str | None) -> dict:
+    """动作适配自检 (确定性): 这条回复的**动作**跟帖子意图配不配。
+
+    返回 {checked, ok, hit, move, note}; checked=False = 空稿不判 (**不是**"通过")。
+    纪律: 只判**结构性**的失配 (质疑产品 / 只有提问 / 说教 / 没祝贺 / 骑墙), 不判文笔, 不判观点对错。
+    """
+    t = str(text or "").strip()
+    if not t:
+        return {"checked": False, "ok": True, "hit": "", "move": "", "note": "空稿不判"}
+    code = pcode if pcode in POST_INTENT_BRIEF else POST_UNKNOWN
+    qn = t.count("?")
+    only_q = t.rstrip().endswith("?") and qn == 1
+
+    def _fail(hit, note, move=""):
+        return {"checked": True, "ok": False, "hit": hit[:80], "move": move, "note": note}
+
+    # ① 通用: 陈述句为主 —— 两个以上问号 = 把帖子变成采访 (owner 定的方向)
+    if code in (POST_LAUNCH, POST_MILESTONE, POST_VENT, POST_OPINION) and qn >= 2:
+        return _fail("%d 个问号" % qn, "一条回复里问了 %d 个问题 = 把帖子当采访; 陈述句为主" % qn,
+                     MOVE_QUESTION)
+    # ② 发布帖: 不许质疑产品设计, 不许只有一句提问
+    if code == POST_LAUNCH:
+        m = _CHALLENGE_RE.search(t)
+        if m:
+            return _fail(m.group(0), "发布帖下质疑产品设计 —— 这正是那条被版主删掉的草稿的形状",
+                         MOVE_QUESTION)
+        if only_q:
+            return _fail("只有提问", "发布帖下只有一句提问: 他要的是认可 + 下一步, 不是被考问",
+                         MOVE_QUESTION)
+    # ③ 求助帖: 不许把问题反问回去, 不许只问不答
+    if code == POST_QUESTION:
+        m = _REVERSE_RE.search(t)
+        if m:
+            return _fail(m.group(0), "把问题反问回提问的人 —— 他要的是答案", MOVE_QUESTION)
+        if t.rstrip().endswith("?") and not (_ADVICE_RE.search(t) or _EXP_RE.search(t)):
+            return _fail("只提问", "求助帖下只反问、没给任何答案或经验", MOVE_QUESTION)
+    # ④ 情绪帖: 不许说教 (要共鸣)
+    if code == POST_VENT:
+        if _ADVICE_RE.search(t) and not _RELATE_RE.search(t):
+            return _fail("给建议", "情绪帖下直接给建议 = 说教; 先共鸣 (我也/我懂/我们踩过)", "advice")
+    # ⑤ 里程碑: 必须有祝贺/鼓励
+    if code == POST_MILESTONE and not _CHEER_RE.search(t):
+        return _fail("没祝贺", "里程碑/自嘲帖下没有祝贺或鼓励 —— 那是他唯一想要的", MOVE_ANSWER)
+    # ⑥ 观点帖: 不许骑墙
+    if code == POST_OPINION:
+        m = _FENCE_RE.search(t)
+        if m:
+            return _fail(m.group(0), "观点帖下骑墙 (看情况/时间会证明) —— 他要的是有人表态", MOVE_STANCE)
+    move = ""
+    for _m, _re in ((MOVE_AFFIRM, _CHEER_RE), (MOVE_RELATE, _RELATE_RE),
+                    (MOVE_STANCE, _STANCE_RE), (MOVE_EXPERIENCE, _EXP_RE), (MOVE_ANSWER, _ADVICE_RE)):
+        if _re.search(t):
+            move = _m
+            break
+    return {"checked": True, "ok": True, "hit": "", "move": move,
+            "note": "动作与帖子意图匹配 (动作: %s)" % (move or "陈述句")}
+
+
 def drafts_for(form: str) -> list[dict]:
     """**写作范例** (form: 'post' = 帖下评论 / 'comment' = 评论下回复)。
 
@@ -1498,10 +1732,38 @@ def _add_intent_brief(out: list, intent: dict | None) -> None:
         out.append("- ⛔ 别这么写: %s" % _d)
 
 
+def _add_poster_brief(out: list, poster: dict | None) -> None:
+    """任务书里的「他发这条想要什么」段 (§3.40, 2026-09-24 owner 逐行校准)。
+
+    为什么单独成段: 「这条线索要什么」讲的是**他是谁** (做产品的人 / 求助的人),
+    这一段讲的是**帖子类型 → 他此刻想要什么 → 该做什么动作** —— 两条被删的草稿就是错在这里:
+    发布帖下质疑产品设计、把次要分类当重点。四种动作 (给答案/给经历/给肯定/给情绪) 都可以,
+    唯独不该是"考问作者"。
+    """
+    if not poster or not poster.get("code"):
+        return
+    out.append("")
+    out.append("【他发这条想要什么 (帖子类型: %s)】" % poster.get("zh"))
+    _h = poster.get("hits") or []
+    if _h:
+        out.append("- 判据 (命中): %s" % ", ".join(str(x) for x in _h))
+    out.append("- 他想要: %s" % poster.get("wants"))
+    for _d in (poster.get("do") or []):
+        out.append("- ✅ 该做的动作: %s" % _d)
+    for _d in (poster.get("dont") or []):
+        out.append("- ⛔ 别做的动作: %s" % _d)
+    out.append("- 纪律: **陈述句为主**; 一条回复最多一个问号, 且只在真的需要他回答时才问")
+    out.append("- 真实反例 (发出去就被版主删了, 别重复): "
+               "「Local-only is the right call. How are you handling multi-device users who still "
+               "want sync?」/「Curious how the two age tiers differ — what changed most for the "
+               "13-17 group?」")
+
+
 def draft_prompt(lead: dict, l1: dict | None, verdict: str,
                  reasons: list | None = None, rules: dict | None = None,
                  publish: dict | None = None, refs: list | None = None,
-                 style: dict | None = None, intent: dict | None = None) -> str:
+                 style: dict | None = None, intent: dict | None = None,
+                 poster: dict | None = None) -> str:
     """给 agent 的写作任务书 (纯文本)。含: 线索上下文 + **这条线索要什么(意图)** + 该社区规则要点
     + 8 条硬约束 + 范例 (本意图专属 + 通用 12 句)。
 
@@ -1535,6 +1797,7 @@ def draft_prompt(lead: dict, l1: dict | None, verdict: str,
             "需选择" if l1.get("link_flair_enabled") else "无要求",
             "限制评论" if l1.get("restrict_commenting") else "无限制"))
     _add_intent_brief(out, intent)
+    _add_poster_brief(out, poster)
     if rules:
         out.append("")
         _add_rules_brief(out, rules, l1)
@@ -2376,6 +2639,9 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
     # 2026-09-24 (owner: "触达草稿有点驴唇不对马嘴"): 先判**这条线索要什么** ——
     #   它既是任务书的一段, 也是 draft_check 的一条判据 (招测试型线索里"把 maker 当 user"判不通过)。
     _intent = lead_intent(lead)
+    # §3.40: **他发这条想要什么** (帖子类型 → 该做的动作) —— 与 _intent (他是谁) 并列,
+    #   一起进任务书, 并作为 draft_check 的一条判据 (动作失配直接判不通过)。
+    _poster = poster_intent(lead)
     l2 = {k: lead[k] for k in ("removed", "locked", "archived", "over18", "stickied",
                                "distinguished", "dup_delivered", "checked_at", "stale")}
     if not lead.get("thread_known"):
@@ -2417,6 +2683,19 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
                 own_check["failed"] = list(own_check.get("failed") or []) + ["intent_fit"]
                 own_check["failed_detail"] = list(own_check.get("failed_detail") or []) + [
                     {"k": "intent_fit", "hit": _ifc.get("hit") or "", "note": _ifc.get("note")}]
+                own_check["warn_n"] = int(own_check.get("warn_n") or 0) + 1
+        # 动作适配 = 第 10 条自检 (§3.40): 动作与帖子意图配不配 (质疑产品 / 只有提问 / 说教 / 没祝贺 / 骑墙)
+        _mfc = move_fit_check(own, _poster.get("code"))
+        if _mfc.get("checked"):
+            own_check["checks"] = list(own_check.get("checks") or []) + [
+                {"k": "move_fit", "ok": bool(_mfc.get("ok")),
+                 "note": _mfc.get("note"), "hit": _mfc.get("hit") or "",
+                 "move": _mfc.get("move") or ""}]
+            if not _mfc.get("ok"):
+                own_check["pass"] = False
+                own_check["failed"] = list(own_check.get("failed") or []) + ["move_fit"]
+                own_check["failed_detail"] = list(own_check.get("failed_detail") or []) + [
+                    {"k": "move_fit", "hit": _mfc.get("hit") or "", "note": _mfc.get("note")}]
                 own_check["warn_n"] = int(own_check.get("warn_n") or 0) + 1
     saved = save_draft(delivered_id, own) if own else False
     if saved:
@@ -2486,9 +2765,11 @@ def advise(api_key: str, delivered_id: int, draft: str = "",
                          "note": _style.get("note") or _style.get("error") or ""},
         # 2026-09-24: 这条线索要什么 (意图) —— 任务书按它给"该写 / 别写", draft_check 按它判失配
         "lead_intent": _intent,
+        # §3.40: 他发这条想要什么 + 该做的动作 (任务书与 draft_check 共用同一套判据)
+        "poster_intent": _poster,
         "draft_prompt": draft_prompt(lead, l1, v["verdict"], v["reasons"], rules,
                                      publish=publish, refs=refs, style=_style,
-                                     intent=_intent),
+                                     intent=_intent, poster=_poster),
         # 传了 draft → 按同一套规则复核 + 落库; 这里回执给调用方
         "draft_check": own_check,
         # G8a (2026-09-19): 原字段名叫 draft_saved, 但语义是"**本次调用写入了吗**";
