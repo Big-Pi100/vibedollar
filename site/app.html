@@ -47,7 +47,8 @@
       <div class="side-stats" id="sideStats"></div>
       <div class="side-subnav" id="subList"></div>
       <!-- 健康仪表入口 (2026-09-08 F1: 承诺交付管理) -->
-      <button class="side-healthbtn" id="sideHealth" title="Subscription health — delivery commitment">
+      <!-- 2026-09-25 (owner): 健康页退场 (它的"承诺交付"口径已并进交付表; 用量在「账号」视图)。 -->
+      <button class="side-healthbtn u-display-none" id="sideHealth" title="Subscription health — delivery commitment">
         <span class="n-name"><span id="sideHealthLbl">Health</span><span class="n-new u-display-none" id="sideHealthBadge"></span></span>
         <span class="n-meta" id="sideHealthMeta">delivery commitment</span>
       </button>
@@ -65,7 +66,9 @@
            2026-09-12 晚 (owner 反馈"别用卡片 / 要开关 / 要能看出状态"):
            换成紧凑开关行 —— 左标签 + 右 pill 开关, 状态由 knob 位移 + 轨道配色表达,
            不再复用侧栏卡片样式 (.side-healthbtn)。 -->
-      <div class="side-switchrow">
+      <!-- 2026-09-25 (owner: app 只做交付表渲染): 邮件提醒开关退场 —— 它属于**服务设置**,
+           由 agent 侧 vibe_set_notify 管; app 上留一个开关只会让人以为通知是靠浏览器发的。 -->
+      <div class="side-switchrow u-display-none">
         <span class="sw-lbl" id="sideNotifyLbl" data-i18n="notify.title">Email alerts</span>
         <button class="sw" id="sideNotify" type="button" role="switch"
                 aria-checked="false" aria-labelledby="sideNotifyLbl">
@@ -74,7 +77,7 @@
         </button>
       </div>
       <div class="side-actions">
-        <button class="btn sm u-width-100pct" id="sideNew">＋ New subscription</button>
+        <button class="btn sm u-width-100pct u-display-none" id="sideNew">＋ New subscription</button>
         <button class="btn ghost sm u-width-100pct" id="sideLogout">Sign out</button>
       </div>
       <!-- 接入引导 (2026-09-12 owner: 一次性配置 → 挪到侧栏最下方, 可折叠, 默认收起) -->
@@ -123,7 +126,10 @@
 
     <!-- 订阅管理: 新建 (左栏为列表导航) -->
     <div id="view-subs" class="view">
-      <div class="card">
+      <!-- 2026-09-25 (owner: "app 端其实只要做个最终交付的表格渲染就行了"): **建订阅表单退场** ——
+           订阅由客户的 agent 走 MCP (vibe_subscribe) 建; 注册/付款在 price 与 Account 页。
+           表单留在 DOM 里只是给 JS/文案留引用, 不给入口 (u-display-none)。 -->
+      <div class="card u-display-none" id="subNewCard">
         <h2 id="subNewTitle">New subscription</h2>
         <p id="subNewDesc">Describe your product — the system monitors Reddit and accumulates leads for you.</p>
         <label id="subDescLbl" for="sub-desc">Product description</label>
@@ -333,7 +339,7 @@
 <script src="/js/lang.js?v=20260912c"></script>
 <script src="/js/theme.js?v=20260905"></script>
 <script src="/js/mcp-client.js?v=20260830d"></script>
-<script src="/js/app.js?v=20260924v"></script>
+<script src="/js/app.js?v=20260925a"></script>
 <script src="/js/app-inline1.js?v=20260911c"></script>
 </body>
 </html>

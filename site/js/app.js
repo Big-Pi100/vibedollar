@@ -23,7 +23,7 @@
   //   JSON 是唯一真源, 这张表与 CSV 都只是它的渲染 (字段名只在服务端定义一次)。
   //   刷新**纯手动**: 打开面板时拉一次 + [刷新] 按钮; 无定时轮询, 后台标签页不请求。
   //   增量: 第二次起带 since=<上次 updated_through>, 只回改动过的条目 (按 id 合并, 不整表重画)。
-  var DELIVERY = { items: [], wm: '', at: 0, busy: false, err: '' };
+  var DELIVERY = { items: [], wm: '', at: 0, busy: false, err: '', scope: 0 };
   function deliveryRowHtml(it) {
     var j = it.judgement || {}, d = it.draft || {}, m = it.monitor || {}, st = it.status || {};
     // 空 != 不相关: 没有判定记录显示 "—", 不显示 false (今晚同类教训第三次)
@@ -67,6 +67,7 @@
     DELIVERY.busy = true;
     renderAccountPane();
     var args = { limit: 200, include_body: false };
+    if (DELIVERY.scope) args.subscription_id = DELIVERY.scope;   // 侧栏点订阅 = 只看它的交付
     if (incremental && DELIVERY.wm) args.since = DELIVERY.wm;
     call('vibe_delivery', args).then(function (r) {
       DELIVERY.busy = false;
@@ -333,23 +334,36 @@
   //   账号不再走对话框 (profileDialog 已删), 改成**主区面板** —— 与订阅/养号同一层级:
   //   侧栏点条目 → 主区画内容, 打开订阅时再切回 tab 视图。数据仍是一次性全局配置
   //   (vibe_outreach_profile), 侧栏行继续显示 "@user · karma N" 摘要。
-  function openAccountView() {
-    if (!DELIVERY.items.length && !DELIVERY.busy) loadDelivery(false);
-    state.curSub = null;                       // 账号视图不属于任何订阅
+  // 2026-09-25 (owner: "app 端其实只要做个最终交付的表格渲染就行了"): **交付表就是主视图**。
+  //   · 不带 sid → 账号全部交付 (侧栏 Reddit account 入口)
+  //   · 带 sid   → 只看这个订阅的交付 (侧栏点订阅进来; 原来那是 6 个管理 tab 的工作台入口)
+  //   管理 tab (待评分/相关/回收/词表/供需/养号) 已退场: 判定/加词/建订阅都在客户 agent 侧走 MCP。
+  function openAccountView(sid) {
+    var want = Number(sid || 0);
+    if (want !== DELIVERY.scope) {           // 换作用域 = 换一份数据 (不能拿 A 的水位去增量 B)
+      DELIVERY.scope = want;
+      DELIVERY.items = []; DELIVERY.wm = ''; DELIVERY.at = 0; DELIVERY.err = '';
+    }
+    var s = null;
+    (state.subs || []).forEach(function (x) { if (x.id === want) s = x; });
+    state.curSub = want ? s : null;          // 只用于选数据与高亮, 不再驱动任何管理面板
     var items = document.querySelectorAll('.subnav-item');
-    for (var i = 0; i < items.length; i++) items[i].classList.remove('on');
+    for (var i = 0; i < items.length; i++) {
+      items[i].classList.toggle('on', want ? Number(items[i].getAttribute('data-sid')) === want : false);
+    }
     var b = $('sideProfile');
-    if (b) b.classList.add('on');
+    if (b) b.classList.toggle('on', !want);
     showView('wb');
     applyLang();
     var tabs = $('wbTabs');
-    if (tabs) tabs.style.display = 'none';     // 账号视图没有订阅 tab
+    if (tabs) tabs.style.display = 'none';   // 交付视图没有订阅 tab
     WB_TABS.forEach(function (t) {
       var p = $(WB_PANES[t]);
       if (p) p.classList.remove('on');
     });
     var ap = $('account-pane');
     if (ap) ap.classList.add('on');
+    if (!DELIVERY.items.length && !DELIVERY.busy) loadDelivery(false);
     renderAccountPane();
   }
 
@@ -357,6 +371,13 @@
     var pane = $('account-pane');
     if (!pane) return;
     if (!state.apiKey) { pane.innerHTML = paneEmpty('○', T('wu.needKey'), ''); return; }
+    if (DELIVERY.scope) {
+      // 订阅视图 (owner 2026-09-25: app 只做交付表渲染): **只画交付表** —— 档案/karma/养号是
+      //   **账号级**的, 混进订阅视图只会让人以为它们属于这个订阅。
+      pane.innerHTML = paneHd((state.curSub && state.curSub.product) || T('dl.title'), '', '') +
+        deliveryCardHtml();
+      return;
+    }
     var hd = paneHd(T('prof.title'), '', '');
     pane.innerHTML = hd +
       '<div class="acct-card">' +
@@ -885,27 +906,20 @@
   }
 
   // ── Key 门 / 订阅管理 ────────────────────────────────
-  var DASH_CACHE_KEY = 'vibedollar_app_dash';
-  var DASH_CACHE_MS = 15000;
+  // 2026-09-25 (owner: app 端只做交付表渲染 + "时不时就丢数据"): **仪表盘缓存退场**。
+  //   它存 subs/balance 的 15s 快照 —— F5 后先画旧快照、再被网络结果覆盖 ("数字先出来又变一下"
+  //   就是这个形状), 而且它把"看到过的东西"当成"现在的东西"。现在一律以服务端为准。
+  var DASH_CACHE_KEY = 'vibedollar_app_dash';   // 只用于**清理**老浏览器里的残留
+  var DASH_CACHE_MS = 15000;                    // 已废弃 (不再被采用)
 // 2026-09-21: 会话内持久化的键前缀 —— **单一真源** (登出/换账号按它清)。
 //   每个前缀都必须能在本文件找到对应的 var ..._KEY_PREFIX; 守卫在
 //   tests/test_app_advice_chips.py 里逐条断言 (防"改了前缀忘了登出清理")。
 var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_adv1_'];
 
-  function cachedDash() {
-    try {
-      var raw = sessionStorage.getItem(DASH_CACHE_KEY);
-      if (!raw) return null;
-      var c = JSON.parse(raw);
-      if (c && c.t && (Date.now() - c.t) < DASH_CACHE_MS && c.subs) return c;
-    } catch (e) { /* ignore */ }
-    return null;
-  }
+  function cachedDash() { return null; }   // 不采用缓存快照 (见上)
   function storeDashCache() {
-    try {
-      sessionStorage.setItem(DASH_CACHE_KEY, JSON.stringify({
-        t: Date.now(), balance: state.balance, subs: state.subs }));
-    } catch (e) { /* ignore */ }
+    // 写变成**清**: 老浏览器里的残留一次性删掉, 之后不再落盘
+    try { sessionStorage.removeItem(DASH_CACHE_KEY); } catch (e) { /* ignore */ }
   }
 
   function gate() {
@@ -1108,7 +1122,9 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     list.querySelectorAll('.subnav-item').forEach(function (card) {
       card.addEventListener('click', function () {
         var sid = Number(card.getAttribute('data-sid'));
-        openWorkbench(sid);
+        // 2026-09-25 (owner: "app 端其实只要做个最终交付的表格渲染就行了"): 点订阅 = 看它的**交付表**,
+        //   不再是 6 个管理 tab 的工作台 (判定/加词/建订阅都在客户的 agent 侧走 MCP)。
+        openAccountView(sid);
       });
     });
   }
@@ -2105,7 +2121,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     list.querySelectorAll('.health-card').forEach(function (card) {
       card.addEventListener('click', function () {
         var sid = Number(card.getAttribute('data-sid'));
-        if (sid) openWorkbench(sid);
+        if (sid) openAccountView(sid);   // 2026-09-25: 恢复的也是**交付视图**, 不是旧工作台
       });
     });
     if (sum) {
@@ -2261,45 +2277,16 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   // 2026-09-12: key 升到 wbc2 —— 旧键里存着"用 lead_pool.id 当交付行 id"的行,
   //   不清掉的话即使刷新也还在 (刷新只重放缓存, 不重拉) → 弹窗正文继续空。
   var WBC_KEY_PREFIX = 'vibedollar_wbc2_';
+  // 2026-09-25 (owner): **工作台跨刷新缓存退场** —— 写不再落盘, 读不再采用 (老残留一次性清掉)。
+  //   它与仪表盘缓存同源: F5 后重放的是**上次会话的行** (含已判过/已被 agent 收走的条目),
+  //   "刷新了还是旧数据"就出在这里。管理面板已退场, 没有任何读取方还需要它。
   function wbPersist() {
-    try {
-      if (!state.apiKey) return;
-      var out = {};
-      Object.keys(state.wbCache).forEach(function (sid) {
-        var e = state.wbCache[sid];
-        if (!e) return;
-        var strip = function (arr) {
-          return (arr || []).map(function (r) {
-            var o = {};
-            Object.keys(r).forEach(function (k) { if (k !== 'body') o[k] = r[k]; });
-            return o;
-          });
-        };
-        out[sid] = {
-          delivered: strip(e.delivered), recycled: strip(e.recycled),
-          dState: e.dState === 'ok' ? 'ok' : 'idle',
-          rState: e.rState === 'ok' ? 'ok' : 'idle',
-          at: e.at || 0,
-        };
-        if (e.stats) out[sid].stats = e.stats;
-      });
-      sessionStorage.setItem(WBC_KEY_PREFIX + state.apiKey, JSON.stringify(out));
-    } catch (e) { /* 存储满等忽略 */ }
+    try { if (state.apiKey) sessionStorage.removeItem(WBC_KEY_PREFIX + state.apiKey); }
+    catch (e) { /* ignore */ }
   }
   function wbRestore() {
-    try {
-      if (!state.apiKey) return;
-      var raw = sessionStorage.getItem(WBC_KEY_PREFIX + state.apiKey);
-      if (!raw) return;
-      var c = JSON.parse(raw) || {};
-      Object.keys(c).forEach(function (sid) {
-        var e = c[sid];
-        if (!e || !Array.isArray(e.delivered) || !Array.isArray(e.recycled)) return;
-        e.dState = e.dState === 'ok' ? 'ok' : 'idle';
-        e.rState = e.rState === 'ok' ? 'ok' : 'idle';
-        state.wbCache[sid] = e;
-      });
-    } catch (e) { /* 坏数据忽略 */ }
+    try { if (state.apiKey) sessionStorage.removeItem(WBC_KEY_PREFIX + state.apiKey); }
+    catch (e) { /* ignore */ }
   }
 
   // 手动刷新: 强制重拉当前订阅两列表 (缓存覆盖) + 重刷待评分清单
@@ -2368,38 +2355,13 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     if (!all[sid]) all[sid] = { leads: [], marks: {}, at: 0 };
     return all[sid];
   }
+  // 2026-09-25 (owner): **待评分本地清单缓存退场** —— 判定面板已退场, 这份"本标签页草稿"没有
+  //   读取方了; 更要紧的是它曾让人看到**上一轮**领的条目 (服务端已删的还在本地列表里)。
   function pendPersist() {
-    try {
-      if (!state.apiKey) return;
-      var out = {};
-      Object.keys(pendAll()).forEach(function (sid) {
-        var e = state.pending[sid];
-        if (!e) return;
-        out[sid] = {
-          leads: (e.leads || []).map(function (l) {
-            var o = {};
-            Object.keys(l).forEach(function (k) { o[k] = l[k]; });
-            if (o.body && o.body.length > PEND_BODY_KEEP) o.body = o.body.slice(0, PEND_BODY_KEEP);
-            return o;
-          }),
-          marks: e.marks || {}, at: e.at || 0,
-        };
-      });
-      sessionStorage.setItem(pendKey(), JSON.stringify(out));
-    } catch (e) { /* 存储满忽略 (内存态仍可用) */ }
+    try { if (state.apiKey) sessionStorage.removeItem(pendKey()); } catch (e) { /* ignore */ }
   }
   function pendRestore(sid) {
-    try {
-      if (!state.apiKey) return;
-      var raw = sessionStorage.getItem(pendKey());
-      if (!raw) return;
-      var c = JSON.parse(raw) || {};
-      Object.keys(c).forEach(function (k) {
-        var e = c[k];
-        if (!e || !Array.isArray(e.leads)) return;
-        pendAll()[k] = { leads: e.leads, marks: e.marks || {}, at: e.at || 0 };
-      });
-    } catch (e) { /* 坏数据忽略 */ }
+    try { if (state.apiKey) sessionStorage.removeItem(pendKey()); } catch (e) { /* ignore */ }
     if (sid && !pendAll()[sid]) pendEntry(sid);
   }
   function pendCount(sid) { return (pendEntry(sid).leads || []).length; }
@@ -3292,15 +3254,11 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     OUT_ADV_KEEP.forEach(function (k) { if (r && r[k] !== undefined) o[k] = r[k]; });
     return o;
   }
+  // 2026-09-25 (owner): **建议缓存退场** (写=清残留)。它按 30 分钟新鲜期重放上一轮的
+  //   draft_check/blockers —— agent 侧可能已经改写草稿, 重放旧建议 = 让人照着过期口径干活。
   function outAdvPersist() {
-    try {
-      if (!state.apiKey) return;
-      var out = {};
-      Object.keys(OUT_ADV).forEach(function (id) {
-        out[id] = { t: Date.now(), a: outAdvSlim(OUT_ADV[id]) };
-      });
-      sessionStorage.setItem(OUT_ADV_KEY_PREFIX + state.apiKey, JSON.stringify(out));
-    } catch (e) { /* 存储满等忽略 */ }
+    try { if (state.apiKey) sessionStorage.removeItem(OUT_ADV_KEY_PREFIX + state.apiKey); }
+    catch (e) { /* ignore */ }
   }
   // 队列跑完再落一次盘 (否则 100 张卡 = 100 次整表 JSON 序列化)
   function outAdvPersistSoon() {
@@ -3309,18 +3267,8 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   }
   function outAdvRestore() {
     OUT_ADV = OUT_ADV || {};   // gate() 调用得早, 此时 var OUT_ADV 还没执行到
-    try {
-      if (!state.apiKey) return;
-      var raw = sessionStorage.getItem(OUT_ADV_KEY_PREFIX + state.apiKey);
-      if (!raw) return;
-      var c = JSON.parse(raw) || {}, now = Date.now();
-      Object.keys(c).forEach(function (id) {
-        var e = c[id];
-        if (!e || !e.a) return;
-        if (now - (e.t || 0) > OUT_ADV_MS) return;   // 过期不采用 → 该行渲染时重取
-        OUT_ADV[id] = e.a;
-      });
-    } catch (e2) { /* ignore */ }
+    try { if (state.apiKey) sessionStorage.removeItem(OUT_ADV_KEY_PREFIX + state.apiKey); }
+    catch (e2) { /* ignore */ }
   }
   // 状态变了 (账号门槛/profile/L4 判定) → 内存 + 持久化一起丢
   function outAdvClear() {

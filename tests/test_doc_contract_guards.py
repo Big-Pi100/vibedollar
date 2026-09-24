@@ -2046,6 +2046,43 @@ def t_app_no_poll():
        "1bn.c 切回页面**一次性**对账保留 (agent 可能在你离开时判掉了卡片; 这不是定时器)")
 
 
+def t_app_delivery_only():
+    """1bo. app = **交付表渲染** (§3.44 补; owner 2026-09-25: "app 端其实只要做个最终交付的表格
+    渲染就行了" + "时不时就丢数据")。
+
+    退场: 6 个管理 tab 入口 (待评分/相关/回收/词表/供需/养号)、建订阅表单、健康页、邮件提醒开关。
+    留下: 交付表 (账号全量 / 单订阅) + 用量与档案 + 订阅清单 (只用来选数据作用域)。
+    同时删掉 4 个 sessionStorage 缓存 —— 它们正是"刷新了还是旧数据 / 数据丢一下"的来源:
+      vibedollar_app_dash / vibedollar_wbc2_* / vibedollar_pend_* / vibedollar_adv1_*。
+    """
+    print("== 1bo. app = 交付表渲染 (管理 UI 退场 + 4 个缓存删除) ==")
+    js = src("site/js/app.js")
+    html = src("site/app.html")
+    ck("openAccountView(sid)" in js and "DELIVERY.scope" in js
+       and "if (DELIVERY.scope) {" in js,
+       "1bo.a 侧栏点订阅 → 交付视图**按订阅筛选** (DELIVERY.scope); 订阅视图只画交付表")
+    ck(js.count("openWorkbench(sid)") == 1,
+       "1bo.b openWorkbench 只剩定义、**没有任何 UI 入口** (订阅点击与恢复都走交付视图)")
+    ck("function cachedDash() { return null; }" in js
+       and "sessionStorage.removeItem(WBC_KEY_PREFIX" in js
+       and "sessionStorage.removeItem(pendKey())" in js
+       and "sessionStorage.removeItem(OUT_ADV_KEY_PREFIX" in js,
+       "1bo.c 4 个缓存都不再被采用 (读=不采用, 写=清残留): app_dash / wbc2 / pend / adv1")
+    ck("sessionStorage.setItem(DASH_CACHE_KEY" not in js
+       and "sessionStorage.setItem(WBC_KEY_PREFIX" not in js
+       and "sessionStorage.setItem(pendKey()" not in js
+       and "sessionStorage.setItem(OUT_ADV_KEY_PREFIX" not in js,
+       "1bo.d 一个缓存都不许再**写** (写缓存 = 下次打开先看到旧数据, 就是 owner 报的那个形状)")
+    ck("sessionStorage.getItem(KEY_STORAGE)" in js and "sessionStorage.setItem(KEY_STORAGE" in js,
+       "1bo.e **key 本身照旧留在会话里** —— 它不是数据缓存, 删了每次打开都要重粘 key")
+    ck('class="card u-display-none" id="subNewCard"' in html
+       and 'side-healthbtn u-display-none" id="sideHealth"' in html
+       and 'side-switchrow u-display-none"' in html
+       and 'u-width-100pct u-display-none" id="sideNew"' in html,
+       "1bo.f 退场入口在 markup 上显式 u-display-none (建订阅表单/健康页/提醒开关/新建按钮) —— "
+       "DOM 留给 JS 与文案引用, 不给入口")
+
+
 def t_delivery():
     """1bm. 交付物 = 一份 JSON 唯一真源, CSV 与 app 表都是它的渲染 (§3.45, owner 定调)."""
     print('== 1bm. 交付物 JSON/CSV 同源 ==')
@@ -2367,6 +2404,7 @@ def main():
     t_delivery()
     t_advice_slim()
     t_app_no_poll()
+    t_app_delivery_only()
     print()
     if FAILS:
         print(f"FAILED {len(FAILS)}:")
