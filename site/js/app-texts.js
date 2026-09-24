@@ -268,6 +268,8 @@ window.VibeLangTexts = {
   'dl.cEffect': { zh: "效果", en: "Effect" },
   'dl.cWhen': { zh: "更新", en: "Updated" },
   'dl.yes': { zh: "相关", en: "relevant" },
+  'dl.bDelivered': { zh: "池内已交付", en: "in pool: delivered" },
+  'dl.bLog': { zh: "仅交付记录", en: "delivery record only" },
   'dl.no': { zh: "不相关", en: "not relevant" },
   'dl.pending': { zh: "待处理", en: "pending" },
   'dl.declared': { zh: "待确认", en: "awaiting" },

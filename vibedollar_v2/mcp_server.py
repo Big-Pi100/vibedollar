@@ -7647,6 +7647,12 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
       · JSON 是本体, 所以**不裁字段**: 判定/意图/草稿/监控证据都带上 (客户验的是"值不值");
       · lead.body = **交付那一刻的帖子正文快照** (delivered_log.body 优先, 后备 post_store.body);
         include_body=False 时截 220 字并标 body_truncated (表格视图够用, 体积小一个量级);
+      · judgement.relevant 是**三态** (2026-09-25 owner: "Judged 列全是 not relevant?"):
+        true = 有判定且相关 / false = 有判定且不相关 / **null = 没有判定记录** (界面显示 "—")。
+        归因键 = lead_pool.url_hash (+api_key+sub_id); judgement.basis 说明依据
+        (judged=有判定明细 / delivered=池里标着 delivered / delivered_log=只剩交付记录 /
+        unknown=有归因行但没判过)。
+        **不许把"没判过"渲染成"不相关"** —— 空 ≠ 不相关。
       · 增量: since=<上次的 updated_through> 只回**更新时间**晚于它的条目; fields="ids" 只回 id
       · CSV 列 = delivered_id, sub, post_url, title, status, draft_text, draft_pass,
         comment_url, state, score, replies_n, checked_at (其余留在 JSON)。
@@ -7684,7 +7690,8 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
                     "note": "只有 id: 用于差集 (上次有这次没有 = 已移除)"}
         rows = [dict(r) for r in conn.execute(
             "SELECT dl.id AS delivered_id, dl.sub_id, COALESCE(dl.subreddit,'') AS sub, "
-            "  COALESCE(dl.post_id,'') AS post_id, COALESCE(dl.url,'') AS url, "
+            "  COALESCE(dl.post_id,'') AS post_id, COALESCE(dl.url_hash,'') AS url_hash, "
+            "  COALESCE(dl.url,'') AS url, "
             "  COALESCE(dl.title, ps.title, '') AS title, COALESCE(ps.author,'') AS author, "
             "  COALESCE(NULLIF(dl.body,''), ps.body, '') AS body, "
             "  COALESCE(ps.created_utc,0) AS created_utc, COALESCE(ps.score,0) AS post_score, "
@@ -7703,22 +7710,24 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
             "FROM delivered_log dl LEFT JOIN post_store ps ON ps.post_id = dl.post_id LEFT JOIN product_subs sb ON sb.id = dl.sub_id "
             "WHERE " + _where + " ORDER BY dl.id DESC LIMIT ?",
             tuple(_args + [n])).fetchall()]
-        # 2026-09-24 (owner 定调 §3.45): intent / reason 在 **lead_pool** 上, delivered_log 没有这两列
-        #   (实测 UndefinedColumn 两次: track_type / intent)。所以不再猜列名 —— 单独关联取, 取不到就留空。
+        # 2026-09-24 (owner 定调 §3.45): intent / reason / status 在 **lead_pool** 上, delivered_log 没有这些列。
+        # 2026-09-25 (owner: "Judged 列全是 not relevant?"): 上一版按 `post_id` 关联 —— **lead_pool 根本没有
+        #   post_id 列**, SQL 报 UndefinedColumn, 又被 try/except **吞掉** ⇒ _lp 恒为空 ⇒ 每一行都算出
+        #   relevant=false (整列假"不相关")。归因键改用**两表都有的 url_hash** (+ api_key + sub_id; 实测 1:1,
+        #   1772 条交付里 1295 条能归因)。
+        # 这里**故意不 try/except**: 列名/语义再错就让它 500, 不要静默回一份看起来正常的错数据 (教训: 空 ≠ 不相关)。
         _lp: dict = {}
-        try:
-            _pids = [str(r.get("post_id") or "") for r in rows if r.get("post_id")]
-            if _pids:
-                _ph2 = ",".join(["?"] * len(_pids))
-                for _r in conn.execute(
-                        "SELECT post_id, COALESCE(sub_id,0) AS sub_id, COALESCE(intent,'') AS intent, "
-                        "  COALESCE(reason,'') AS reason FROM lead_pool "
-                        "WHERE api_key=? AND post_id IN (" + _ph2 + ")",
-                        tuple([key] + _pids)).fetchall():
-                    _d2 = dict(_r)
-                    _lp[(int(_d2.get("sub_id") or 0), str(_d2.get("post_id") or ""))] = _d2
-        except Exception:  # noqa: BLE001
-            _lp = {}
+        _hashes = sorted({str(r.get("url_hash") or "") for r in rows if r.get("url_hash")})
+        if _hashes:
+            _ph2 = ",".join(["?"] * len(_hashes))
+            for _r in conn.execute(
+                    "SELECT url_hash, COALESCE(sub_id,0) AS sub_id, COALESCE(status,'') AS status, "
+                    "  COALESCE(intent,'') AS intent, COALESCE(reason,'') AS reason, "
+                    "  COALESCE(score,0) AS score, COALESCE(first_claimed_at::text,'') AS claimed_at "
+                    "FROM lead_pool WHERE api_key=? AND url_hash IN (" + _ph2 + ")",
+                    tuple([key] + _hashes)).fetchall():
+                _d2 = dict(_r)
+                _lp[(int(_d2.get("sub_id") or 0), str(_d2.get("url_hash") or ""))] = _d2
         # 养号行走同一张表, 但监控事实在 warmup_log (按 comment_id) —— 批量取一次映射进来
         _wu: dict = {}
         _cids = [str(r.get("comment_id") or "") for r in rows
@@ -7736,7 +7745,24 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
         from vibedollar_v2.pipeline import outreach_advice as _oa
         items = []
         for r in rows:
-            _lr = _lp.get((int(r.get("sub_id") or 0), str(r.get("post_id") or ""))) or {}
+            _lr = _lp.get((int(r.get("sub_id") or 0), str(r.get("url_hash") or ""))) or {}
+            # 判定三态 (2026-09-25): true/false/**None** —— None = 没有判定记录, 界面显示 "—"。
+            #   ① intent strong/medium/weak = 判过且相关; ② status=delivered = 有交付记录 (交付本身即相关凭证);
+            #   ③ status=rejected = 判过且不相关; ④ 其余 (无归因行 / new / expired) = 未判定 → None。
+            _st = str(_lr.get("status") or "").lower()
+            _it = str(_lr.get("intent") or "").lower()
+            if _it in ("strong", "medium", "weak"):
+                _rel, _basis = True, "judged"
+            elif _st == "delivered":
+                _rel, _basis = True, "delivered"
+            elif _st == "rejected":
+                _rel, _basis = False, "judged"
+            elif _lr:
+                _rel, _basis = None, "unknown"        # 有归因行但没判过 (new/expired) → 未判定
+            else:
+                # 没有归因行 (lead_pool 归档/清池后查不到): **交付记录本身就是"判为相关"的凭证**,
+                #   只是缺判定明细 —— basis 如实标注来源, 界面照样显示"相关"。
+                _rel, _basis = True, "delivered_log"
             _syncat = {"delivered": str(r.get("delivered_ts") or "")[:19],
                        "judged": str(r.get("marked_at") or "")[:19],
                        "draft": str(r.get("draft_updated_at") or "")[:19],
@@ -7783,9 +7809,11 @@ def vibe_delivery(subscription_id: int = 0, format: str = "json", limit: int = 2
                          "score": int(r.get("post_score") or 0),
                          "comments_count": int(r.get("comments_count") or 0)},
                 "intent": {"lead": str(_lr.get("intent") or ""), "poster": "", "wants": ""},
-                "judgement": {"relevant": bool(_lr.get("reason")) or bool(_lr.get("intent")),
-                              "note": str(_lr.get("reason") or "")[:200],
-                              "at": str(r.get("marked_at") or "")[:19]},
+                "judgement": {"relevant": _rel, "basis": _basis,
+                              "status": _st, "intent": _it,
+                              "score": (int(_lr.get("score") or 0) if _lr else None),
+                              "note": (str(_lr.get("reason") or "")[:200] if _basis == "judged" else ""),
+                              "at": str(_lr.get("claimed_at") or "")[:19]},
                 "draft": {"text": _draft, "source": ("agent" if _draft else "none"),
                           "check": _check},
                 "status": {"stage": _stage, "declared_at": str(r.get("declared_at") or "")[:19],

@@ -28,6 +28,12 @@
     var j = it.judgement || {}, d = it.draft || {}, m = it.monitor || {}, st = it.status || {};
     // 空 != 不相关: 没有判定记录显示 "—", 不显示 false (今晚同类教训第三次)
     var judge = (j.relevant === true) ? T('dl.yes') : (j.relevant === false ? T('dl.no') : '—');
+    // 2026-09-25 (owner: "Judged 列全是 not relevant?"): 判定的**依据**也标出来 —— 交付表里每一行
+    //   都是"已交付", 所以 relevant=true 有三种来源: 有判定明细 (judged, 不标) / 池里标着 delivered /
+    //   只剩交付记录 (delivered_log)。不标就等于让人以为"全都是判过的"。
+    var _bj = j.basis || '';
+    var _bz = (_bj === 'delivered') ? T('dl.bDelivered')
+      : (_bj === 'delivered_log' ? T('dl.bLog') : '');
     var stage = st.stage === 'sent' ? T('dl.sent') : (st.stage === 'declared' ? T('dl.declared')
       : T('dl.pending'));
     var eff = m.state ? (m.state + (m.score ? ' +' + m.score : '') + (m.replies_n ? ' ↺' + m.replies_n : '')) : '—';
@@ -35,7 +41,8 @@
       '<td>' + esc((it.lead || {}).sub || '') + '</td>' +
       '<td><a href="' + esc((it.lead || {}).url || '#') + '" target="_blank" rel="noopener">' +
         esc(String((it.lead || {}).title || '').slice(0, 70)) + '</a></td>' +
-      '<td>' + esc(stage) + '</td><td>' + esc(judge) + '</td>' +
+      '<td>' + esc(stage) + '</td>' +
+      '<td>' + esc(judge) + (_bz ? ' <span class="dl-src">' + esc(_bz) + '</span>' : '') + '</td>' +
       '<td class="dl-draft">' + esc(String(d.text || '').slice(0, 90)) + '</td>' +
       '<td>' + esc(eff) + '</td>' +
       '<td class="dl-when">' + esc(String((it.sync || {}).updated_at || '').slice(5, 16)) + '</td>' +

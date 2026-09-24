@@ -2148,6 +2148,23 @@ def t_delivery():
        '1bm.h fields="ids" 廉价删除检测 (差集: 上次有这次没有 = 已移除; owner 批)')
     ck('"checked_at",' in mcp and '"updated_at"]' in mcp and 'it["sync"]["updated_at"])))' in mcp,
        '1bm.i CSV 加 updated_at 列 (快照也能 diff)')
+    ck("COALESCE(dl.url_hash" in mcp
+       and "FROM lead_pool WHERE api_key=? AND url_hash IN (" in mcp
+       and "SELECT post_id, COALESCE(sub_id,0) AS sub_id, COALESCE(intent" not in mcp,
+       "1bm.j 交付行归因改用 **url_hash** 关联 lead_pool —— 原来用 post_id (lead_pool 根本没这列), "
+       "SQL 报 UndefinedColumn 又被 except 吞掉 ⇒ _lp 恒空 ⇒ 整列假'不相关' "
+       "(owner 2026-09-25: Judged 列全是 not relevant?)")
+    ck('"relevant": _rel, "basis": _basis,' in mcp
+       and '_rel, _basis = None, "unknown"' in mcp
+       and '_rel, _basis = True, "delivered_log"' in mcp and "bool(_lr.get(" not in mcp,
+       "1bm.k judgement.relevant 是**三态**: true/false/None —— None = 没有判定记录 (界面显示 '—'); "
+       "不许再用'有字就算相关'的推断 (bool(reason)/bool(intent))")
+    _js = src("site/js/app.js")
+    ck("(j.relevant === true)" in _js and "j.relevant === false" in _js and "'—'" in _js,
+       "1bm.l app 三态渲染: 没有判定记录显示 '—' (空 ≠ 不相关 —— 今晚同类教训第四次)")
+    ck("'dl.bDelivered'" in _js and "'dl.bLog'" in _js and "dl-src" in _js,
+       "1bm.m 判定列标**依据** (池内已交付 / 仅交付记录) —— 交付表每行都已交付, 不标来源会让人"
+       "以为'全是人工判过的'")
 
 
 def t_bundle():

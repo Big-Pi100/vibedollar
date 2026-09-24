@@ -1797,6 +1797,36 @@ FastMCP 把 headers 作为**工具参数依赖**（`CurrentHeaders()`）注入�
 **为什么写进约定而不是只靠守卫**：三次里有两次是**新面板**引入的（交付表、引导卡），守卫只能钉住"已经存在的东西"；
 checklist 管的是"下次新增时"。守卫是网，约定是路。
 
+---
+
+**§3.46 交付表的"判定"列曾整列假"不相关"（2026-09-25，owner: "Judged 列全是 not relevant?"）**
+
+**症状**：`vibe_delivery` 的 `judgement.relevant` 对**每一行**都回 `false` —— app 交付表的「判定」整列"不相关"。
+
+**根因（两处叠加，都是老毛病）**
+1. 归因 SQL 写的是 `... FROM lead_pool WHERE api_key=? AND post_id IN (...)` —— **`lead_pool` 根本没有 `post_id` 列**
+   （它的键是 `url_hash`）→ SQL 报 `UndefinedColumn`；
+2. 该查询被 **`try/except: _lp = {}`** 包着 → 异常被吞 → 归因表恒空 → 每行都算出 `relevant=false`。
+   即：**一次完全静默的失败，换来一整列看起来正常的错数据**（与 §3.43 那次"key 尾号恒空"同一形状）。
+
+**修法**
+- 归因键改用**两表都有的 `url_hash`**（+ `api_key` + `sub_id`；实测 1:1，1772 条交付可归因 1295 条）；
+- 该查询**故意不再 try/except** —— 列名/语义再错就让它 500，不要静默回错数据；
+- `judgement.relevant` 改**三态** `true` / `false` / **`null`（没有判定记录 → 界面 "—"）**，并加 `judgement.basis`
+  如实标注来源：`judged`（有判定明细）/ `delivered`（池里标 delivered）/ `delivered_log`（只剩交付记录）/
+  `unknown`（有归因行但没判过）；
+- app 判定列用弱色小字标出来源（池内已交付 / 仅交付记录），避免"全都是人工判过的"错觉。
+
+**线上实测（内部 key fa822d，637 条交付）**：修正前 `relevant` 全 `false`；修正后
+`RELEVANT {True: 500, False: 0, None: 0}`、`BASIS {delivered: 388, judged: 35, delivered_log: 77}` ——
+与 SQL 真值逐项吻合（judged 35 / delivered_only 388 / no_row 214）。
+
+**判据**：guards `1bm.j`（必须用 `url_hash` 归因，旧 `post_id` 写法不许再出现）、`1bm.k`（三态 + 不许
+`bool(reason)` 式推断）、`1bm.l`（app 三态渲染）、`1bm.m`（依据要标出来）。
+
+**教训**：① 关联前先确认**列真的存在**（这是第三次猜列名翻车：`track_type` / `intent` / `post_id`）；
+② `try/except` 包住"数据正确性"查询 = 把错误变成假数据，宁可 500；③ "空 / 查不到 ≠ 不相关" —— 今晚第四次。
+
 ## 4. 「明确不做」清单（owner 定调，不得再问）
 
 | 项 | 说明 | 出处 |
