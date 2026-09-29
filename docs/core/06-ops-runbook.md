@@ -14,7 +14,7 @@
 |---|---|---|---|---|---|
 | 业务机（生产执行机） | 43.160.214.151 | ssh vibedollar（本机 ~/.ssh/config 别名） | /opt/vibedollar/ | 业务 + 站点 + MCP + PG | access-handoff-20260915.md:15 |
 | 运维机（巡检/备份/报表） | 43.160.194.26（腾讯云新加坡） | ssh vibedollar-ops；IdentityFile E:\WorkBuddy\2026-07-20-14-46-37\sg_key.pem；**root 不可用，仅 ubuntu** | /opt/vibedollar-ops/ | 巡检 + 备份 + 报表 | access-handoff-20260915.md:16；scripts/ops/README.md:74 |
-| 国内支付/邮件机 | 111.230.197.4（ubuntu） | 文档只写 ubuntu@111.230.197.4 | /opt/vibedollar-pay/ | 微信支付网关 + 邮件代理 | review-ops.md:7 |
+| 国内支付/邮件机 | 111.230.197.4（ubuntu） | **人肉登录**：`ssh -i ~/.ssh/coevo_key ubuntu@111.230.197.4`（开发机 `C:\Users\Lenovo\.ssh\coevo_key`，**RSA**；本机 `~/.ssh/config` **没有**这台机的别名，必须带 `-i`）· **自动化（巡检链）**：运维机上 `~/.ssh/domestic_ops`（私钥不出运维机）| /opt/vibedollar-pay/ | 微信支付网关 + 邮件代理 | review-ops.md:7；§1.4；starter-reprice-runbook-20260910.md:222 |
 | 开发机 | Windows，仓库 E:\vibedollar（git，分支 main） | — | — | 开发 + 部署发起 | access-handoff-20260915.md:84-87 |
 
 - 【实测现状】业务机**没有**到运维机的 ssh 通路（设计如此：业务机不该有运维脚本）；业务机 ~/.ssh/ 只有发布用 key vibedollar_publish_ed25519，无 config，known_hosts 里也没有运维机（scripts/ops/README.md:75；access-handoff-20260915.md:20）。
@@ -113,6 +113,9 @@
     `服务: vibedollar-pay✅ mailproxy✅ nginx✅` / `端口 80:open 443:open 8100:open 8200:open` /
     磁盘 15.8% / 近 24h 错误行 0、0、0 / `reconcile.log` 106KB（0.1h 前），`issues` 为空。
   - 人肉登录仍用 `ubuntu` + `~/.ssh/coevo_key`（`docs/starter-reprice-runbook-20260910.md:222`）。
+- 【实测现状 · 2026-09-25 补】国内机**两把钥匙、两个用途**（此前表里只写"文档只写 ubuntu@111.230.197.4"）：
+  `coevo_key`（开发机 `C:\Users\Lenovo\.ssh\coevo_key`，RSA）= **人肉登录**用；`domestic_ops`（运维机 `/home/ubuntu/.ssh/domestic_ops`）= **巡检链**用。
+  2026-09-25 两把都实测可用（同一台 `VM-0-17-ubuntu`，up 49 days）。仓库内引用：`scripts/ops/inspect.py:25`（`DOM_KEY`）、`_tools/dom_reach.sh`。
 - 【设计意图】部署架构 = Cloudflare 边缘（CDN + 隧道）→ 腾讯云新加坡 VPS:80 的 Nginx 服务静态站 site/；mcp.vibedollar.net 走 cloudflared 隧道（不暴露端口）（scripts/deploy.md:10-30）。
 
 ---
