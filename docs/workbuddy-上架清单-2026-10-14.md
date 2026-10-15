@@ -32,11 +32,17 @@
 | **`vibedollar-EXPERT-入口用-1.0.1.zip`** | **专家** | `plugin.json` + `.mcp.json`（声明依赖 vibedollar MCP）+ `agents/vibedollar.md` + `avatars/expert.png`（512×512 正式插画）+ `skills/vibedollar/…` | 432,976 bytes |
 | **`vibedollar-CONNECTOR-入口用-1.0.1.zip`** | **连接器** | `connector-meta.json` + `mcp.json` + `token-schema.json` + `icon.svg` + `skills/` | 105,404 bytes |
 
-**✅ 三个包同名**（2026-10-15 owner 定：「连接器包和 skill 包也要改，直接名字用 vibedollar需求调研」）：
-**`vibedollar需求调研`** / **`vibedollar Demand Research`**。
-由**同一个 `DISPLAY_NAME` 常量**生成，打包时**逐处断言** —— 共 **6 处**：
-专家 `plugin.json` · 专家 `agents/*.md` frontmatter · 专家 `.mcp.json` 引导卡片标题 ·
-技能包 frontmatter · 连接器 `connector-meta.json` 的 `name` + `name_zh`。
+**命名规则**（2026-10-15 owner 定）—— **两个常量，刻意的差异**：
+
+| 用途 | 名字 | 常量 | 出现处 |
+|:--|:--|:--|:--|
+| **专家 / 技能**（角色·方法） | **`vibedollar需求调研`**<br>`vibedollar Demand Research` | `DISPLAY_NAME` | 专家 `plugin.json` · 专家 `agents/*.md` frontmatter · **技能包 frontmatter** |
+| **连接器**（服务·数据能力） | **`vibedollar需求信号服务`**<br>`vibedollar Demand Signals` | `CONNECTOR_NAME` | 连接器 `connector-meta.json` 的 `name` + `name_zh` · 专家 `.mcp.json` **引导卡片标题** |
+
+> **为什么刻意不同名**（owner：「连接器叫『需求信号服务』更好」）：
+> 专家/技能是**角色与方法**，连接器是**服务与数据能力** ——
+> 这样用户在「召唤专家」和「连接服务」两个场景下**不会混成一个东西**。
+> 全部 **6 处**由常量生成 + **打包逐处断言**（改一处即全同步，漏改直接报错）。
 
 路径：`publish/workbuddy-dist/`
 打包脚本：`publish/build_workbuddy_skill.py`（可重复运行，三种模式都产出）

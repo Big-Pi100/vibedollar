@@ -26,6 +26,12 @@ VER = "1.0.1"
 DISPLAY_NAME = {"zh": "vibedollar需求调研", "en": "vibedollar Demand Research"}
 _DN_ZH, _DN_EN = DISPLAY_NAME["zh"], DISPLAY_NAME["en"]
 
+# 2026-10-15 (owner): **连接器刻意用另一个名** —— 「连接器叫"需求信号服务"更好」。
+#   专家/技能 = **角色/方法**（需求调研）；连接器 = **服务/数据能力**（需求信号服务）。
+#   两者不同名，用户在"召唤专家"与"连接服务"两个场景下不会混成一个东西。
+CONNECTOR_NAME = {"zh": "vibedollar需求信号服务", "en": "vibedollar Demand Signals"}
+_CN_ZH, _CN_EN = CONNECTOR_NAME["zh"], CONNECTOR_NAME["en"]
+
 # 2026-10-15: 去掉**说教式前缀**（"做产品之前，先确认有没有人要——这是人的共性，不分国内国外"
 #   及其英文版）—— owner 明确批过这句（「尤其是为什么要说"这是人的共性、不分国内外"？」）。
 #   description 只留**功能与产出**, 不留口号。
@@ -95,8 +101,8 @@ MCP_JSON = {
             "url": "https://mcp.vibedollar.net/mcp",
             "headers": {"Authorization": "Bearer ${VIBEDOLLAR_API_KEY}"},
             "x-workbuddy": {
-                # 引导卡片标题 —— 与三包同名同源 (owner 2026-10-15)
-                "displayName": DISPLAY_NAME,
+                # 引导卡片标题 —— 连接器语义（服务），用 CONNECTOR_NAME（owner 2026-10-15）
+                "displayName": CONNECTOR_NAME,
                 "description": {
                     "zh": "连接后可持续收集 Reddit 上的潜在客户线索并判断海外需求。需要 vibedollar API Key（免费档含每月 1,000 条线索）。\n\n提示：服务位于境外，跨境网络偶有波动——若连接超时，重试一次通常即可。",
                     "en": "Collect potential-customer leads from Reddit and assess overseas demand. Requires a vibedollar API key (free tier: 1,000 leads/month).\n\nNote: this service is hosted overseas; cross-border networking can be flaky - if a connection times out, simply retry once.",
@@ -140,11 +146,11 @@ ICON_SVG = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width=
 '''
 
 CONNECTOR_META = {
-    # 2026-10-15 (owner): 「连接器包和 skill 包也要改, 直接名字用 vibedollar需求调研」
-    #   ⇒ 与专家包**同名同源** (同一 DISPLAY_NAME 常量)，三包品牌完全一致。
-    "name": _DN_ZH,
-    "name_zh": _DN_ZH,
-    "name_en": _DN_EN,
+    # 2026-10-15 (owner): 连接器用 **CONNECTOR_NAME**（"需求信号服务"）——
+    #   与专家/技能的 DISPLAY_NAME（"需求调研"）**刻意不同名**（服务 vs 角色）。
+    "name": _CN_ZH,
+    "name_zh": _CN_ZH,
+    "name_en": _CN_EN,
     "description": "描述你的产品，持续收集 Reddit 上正在寻找这类方案的人。",
     "description_zh": "描述你的产品，持续收集 Reddit 上正在寻找这类方案的人。",
     "description_en": "Describe your product and continuously collect people on Reddit who are actively looking for that kind of solution.",
@@ -380,11 +386,13 @@ def build_connector():
     assert all("\\" not in n for n in names), "zip 内出现反斜杠!"
     for must in ("connector-meta.json", "mcp.json", "token-schema.json", "icon.svg"):
         assert f"{NAME}/{must}" in names, f"缺 {must}!"
-    # 2026-10-15 (owner): 三个包**必须同名** —— 连接器的展示名 + 专家引导卡片标题
-    assert CONNECTOR_META["name"] == _DN_ZH and CONNECTOR_META["name_zh"] == _DN_ZH, \
-        "连接器名与常量不符 (专家/技能/连接器三包必须同名)"
-    assert MCP_JSON["mcpServers"][NAME]["x-workbuddy"]["displayName"] == DISPLAY_NAME, \
-        "专家引导卡片标题与常量不符 (三包必须同名)"
+    # 2026-10-15 (owner): 连接器**刻意不与专家/技能同名** ——
+    #   专家/技能 = 角色/方法（`vibedollar需求调研`）；连接器 = 服务/数据能力（`vibedollar需求信号服务`）。
+    #   但两处（connector-meta + 引导卡片标题）**必须同为 CONNECTOR_NAME**，否则又是"同名不同源"。
+    assert CONNECTOR_META["name"] == _CN_ZH and CONNECTOR_META["name_zh"] == _CN_ZH, \
+        "连接器名与 CONNECTOR_NAME 不符"
+    assert MCP_JSON["mcpServers"][NAME]["x-workbuddy"]["displayName"] == CONNECTOR_NAME, \
+        "专家引导卡片标题与 CONNECTOR_NAME 不符 (连接器两处必须同源)"
     mcp_txt = (dest / "mcp.json").read_text(encoding="utf-8")
     for f in TOKEN_SCHEMA["fields"]:
         assert f"${{{f['key']}}}" in mcp_txt, f"占位符 ${{{f['key']}}} 未出现在 mcp.json"
