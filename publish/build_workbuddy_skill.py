@@ -95,8 +95,8 @@ MCP_JSON = {
             "url": "https://mcp.vibedollar.net/mcp",
             "headers": {"Authorization": "Bearer ${VIBEDOLLAR_API_KEY}"},
             "x-workbuddy": {
-                "displayName": {"zh": "vibedollar 需求信号服务",
-                                "en": "vibedollar Demand Signals"},
+                # 引导卡片标题 —— 与三包同名同源 (owner 2026-10-15)
+                "displayName": DISPLAY_NAME,
                 "description": {
                     "zh": "连接后可持续收集 Reddit 上的潜在客户线索并判断海外需求。需要 vibedollar API Key（免费档含每月 1,000 条线索）。\n\n提示：服务位于境外，跨境网络偶有波动——若连接超时，重试一次通常即可。",
                     "en": "Collect potential-customer leads from Reddit and assess overseas demand. Requires a vibedollar API key (free tier: 1,000 leads/month).\n\nNote: this service is hosted overseas; cross-border networking can be flaky - if a connection times out, simply retry once.",
@@ -140,9 +140,11 @@ ICON_SVG = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width=
 '''
 
 CONNECTOR_META = {
-    "name": "vibedollar 需求调研",
-    "name_zh": "vibedollar 需求调研",
-    "name_en": "vibedollar Demand Research",
+    # 2026-10-15 (owner): 「连接器包和 skill 包也要改, 直接名字用 vibedollar需求调研」
+    #   ⇒ 与专家包**同名同源** (同一 DISPLAY_NAME 常量)，三包品牌完全一致。
+    "name": _DN_ZH,
+    "name_zh": _DN_ZH,
+    "name_en": _DN_EN,
     "description": "描述你的产品，持续收集 Reddit 上正在寻找这类方案的人。",
     "description_zh": "描述你的产品，持续收集 Reddit 上正在寻找这类方案的人。",
     "description_en": "Describe your product and continuously collect people on Reddit who are actively looking for that kind of solution.",
@@ -378,6 +380,11 @@ def build_connector():
     assert all("\\" not in n for n in names), "zip 内出现反斜杠!"
     for must in ("connector-meta.json", "mcp.json", "token-schema.json", "icon.svg"):
         assert f"{NAME}/{must}" in names, f"缺 {must}!"
+    # 2026-10-15 (owner): 三个包**必须同名** —— 连接器的展示名 + 专家引导卡片标题
+    assert CONNECTOR_META["name"] == _DN_ZH and CONNECTOR_META["name_zh"] == _DN_ZH, \
+        "连接器名与常量不符 (专家/技能/连接器三包必须同名)"
+    assert MCP_JSON["mcpServers"][NAME]["x-workbuddy"]["displayName"] == DISPLAY_NAME, \
+        "专家引导卡片标题与常量不符 (三包必须同名)"
     mcp_txt = (dest / "mcp.json").read_text(encoding="utf-8")
     for f in TOKEN_SCHEMA["fields"]:
         assert f"${{{f['key']}}}" in mcp_txt, f"占位符 ${{{f['key']}}} 未出现在 mcp.json"

@@ -24,15 +24,22 @@
 
 ---
 
-## 1. 两个包（都已备好）
+## 1. 三个包（都已备好）
 
 | 包 | 对应入口 | 内容 | 体积 |
 |:---|:---------|:-----|:-----|
-| **`vibedollar-SKILL-入口用-1.0.0.zip`** | **技能** | `vibedollar/SKILL.md` + `references/` + `scripts/` | 102,713 bytes |
-| **`vibedollar-EXPERT-入口用-1.0.0.zip`** | **专家** | `plugin.json` + `.mcp.json`（声明依赖 vibedollar MCP）+ `agents/vibedollar.md` + `avatars/expert.png`（512×512 正式插画）+ `skills/vibedollar/…` | 432,628 bytes |
+| **`vibedollar-SKILL-入口用-1.0.1.zip`** | **技能** | `vibedollar/SKILL.md` + `references/` + `scripts/` | 102,677 bytes |
+| **`vibedollar-EXPERT-入口用-1.0.1.zip`** | **专家** | `plugin.json` + `.mcp.json`（声明依赖 vibedollar MCP）+ `agents/vibedollar.md` + `avatars/expert.png`（512×512 正式插画）+ `skills/vibedollar/…` | 432,976 bytes |
+| **`vibedollar-CONNECTOR-入口用-1.0.1.zip`** | **连接器** | `connector-meta.json` + `mcp.json` + `token-schema.json` + `icon.svg` + `skills/` | 105,404 bytes |
+
+**✅ 三个包同名**（2026-10-15 owner 定：「连接器包和 skill 包也要改，直接名字用 vibedollar需求调研」）：
+**`vibedollar需求调研`** / **`vibedollar Demand Research`**。
+由**同一个 `DISPLAY_NAME` 常量**生成，打包时**逐处断言** —— 共 **6 处**：
+专家 `plugin.json` · 专家 `agents/*.md` frontmatter · 专家 `.mcp.json` 引导卡片标题 ·
+技能包 frontmatter · 连接器 `connector-meta.json` 的 `name` + `name_zh`。
 
 路径：`publish/workbuddy-dist/`
-打包脚本：`publish/build_workbuddy_skill.py`（可重复运行，两种模式都产出）
+打包脚本：`publish/build_workbuddy_skill.py`（可重复运行，三种模式都产出）
 
 ### ⭐ 专家包已声明 MCP 依赖（关键，缺了就成空壳）
 `vibedollar/.mcp.json` + `plugin.json` 的 `dependencies`：
@@ -51,8 +58,9 @@
 
 1. 登录 `open.workbuddy.cn` → 开发者认证（个人：身份证 + 手机号 + 邮箱）
 2. **选对入口**：
-   - 做**技能** → 走「技能」入口 → 传 `vibedollar-SKILL-入口用-1.0.0.zip`
-   - 做**专家** → 走「专家」入口 → 传 `vibedollar-EXPERT-入口用-1.0.0.zip`
+   - 做**技能** → 走「技能」入口 → 传 `vibedollar-SKILL-入口用-1.0.1.zip`
+   - 做**专家** → 走「专家」入口 → 传 `vibedollar-EXPERT-入口用-1.0.1.zip`
+   - 做**连接器** → 走「连接器」入口 → 传 `vibedollar-CONNECTOR-入口用-1.0.1.zip`
 3. 填表 → 提交审核（安全扫描 → AI 审核 → 人工抽检）
 
 > 💡 我的建议：**先试「专家」** —— 专家可**声明依赖 vibedollar MCP + 自动引导用户填 API key**，且有专门的 `14-WorldWise`（跨境/海外拓展）分类，最贴合"海外需求调研"这个定位。
@@ -126,7 +134,7 @@
 ### 🟠 引流
 | 动作 | 状态 |
 |:-----|:-----|
-| 上架**配套免费 Skill**（`vibedollar-SKILL-入口用-1.0.0.zip` 已就绪，可直接传） | 待做 |
+| 上架**配套免费 Skill**（`vibedollar-SKILL-入口用-1.0.1.zip` 已就绪，可直接传） | 待做 |
 | **用 vibedollar 找自己的第一批客户**（订阅 `vibe coding` / `indie hacker` 词） | 待做 |
 | 官网加「vibe coding 前置条件」落地页 | 待做 |
 | **CodeBuddy 侧分发**（vibe coder 的真正主场） | 待做 |
