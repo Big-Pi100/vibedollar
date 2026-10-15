@@ -64,17 +64,21 @@
 | 字段 | 值 |
 |:-----|:---|
 | `name` | `vibedollar` |
-| `displayName` | **需求调研** / vibedollar |
+| `displayName` | **`vibedollar需求调研`** / `vibedollar Demand Research`（⚠️ 2026-10-15 改名：加上品牌） |
 | `profession` | **需求调研专家** / Demand Research Analyst |
 | `displayDescription` | **给我一句话描述你的产品，我持续盯着 Reddit，把正在寻找这类方案的人整理成需求调研结论——有多少真实需求、值不值得做。**（48 字） |
 | `tags` | **`需求调研` / `海外获客` / `vibe coding`** |
 | `quickPrompts` | ①我想做个产品，先确认有没有人要 ②帮我找第一批海外客户 ③我 vibe coding 做了个东西，有人要吗 |
 | `keywords` | demand research, customer discovery, vibe coding, reddit, indie hacker, overseas demand, product validation, lead generation |
 | `categoryId` | `14-WorldWise` ⚠️ 以表单实际选项为准 |
-| `version` | `1.0.0` |
+| `version` | `1.0.1`（`1.0.0` 已上架；本次改名递增） |
 | `author` | `vibedollar`（`support@vibedollar.net`）⚠️ 可换你的开发者名称 |
 
-**可选改名**（未改，等你定）：专家花名 `海外需求发现` → 可换成 **`出海需求雷达`**（更有画面感）。
+**名称已定**（2026-10-15）：**`vibedollar需求调研`** —— owner「名称改成 vibedollar需求调研，要把我们的品牌加上去」。
+> 显示名在**三处**（`plugin.json` / `agents/*.md` frontmatter / **技能包 frontmatter**）——
+> 现由**同一个 `DISPLAY_NAME` 常量**生成，打包时**逐处读回断言**，结构上不可能漂移。
+> 顺带清掉两处陈旧值：技能包 `display_name` 仍是旧名「海外需求发现」；
+> `DESC_ZH`/`DESC_EN` 仍是被 owner 批过的**说教前缀**（"这是人的共性，不分国内国外" / "a universal need that has nothing to do with borders"）。
 > 注意：`quickPrompts[0]` **必须与 `defaultInitPrompt` 完全一致**（平台强校验，脚本已加断言）。
 
 ---

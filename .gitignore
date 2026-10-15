@@ -81,3 +81,7 @@ payment/.test_token
 
 # GitNexus 生成的本地 skill 目录 (AGENTS.md 按路径引用, 但不该进仓库)
 .claude/
+
+# WorkBuddy 上架：构建产物与 AI 原图不入库（构建脚本 + 成品头像入库）
+publish/workbuddy-dist/
+publish/assets/Flat_vector_*.png
