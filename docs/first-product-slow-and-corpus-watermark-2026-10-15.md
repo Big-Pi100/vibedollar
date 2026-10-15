@@ -317,14 +317,18 @@ want to build a sentence mining workflow   1
 §六 解决的是"**写完词的那一刻**"能看到问题（`keyword_add_batch` 实时反馈）；
 本节解决"**领贴的那一刻**"—— 领完（或发现没货）时必须能当场知道**为什么**。
 
-### 7.1 挂在 4 个出口（`vibe_leads` 的每条路径）
+### 7.1 挂在 2 个出口（`_sub_yield_health` 一份实现，两条路径共用）
 
-| 出口 | `source_status` | 为什么在这 |
-|:--|:--|:--|
-| `vibe_leads` | `ok` | 领完就知道本批是哪几个 sub 贡献的、哪些词是死的 |
-| `vibe_leads` | `waiting` / `exhausted` | **最需要** —— 没货时必须回答"为什么没货" |
-| `vibe_leads` | `config_missing` | 同上 |
-| `vibe_leads` | `pending`(**peek**) | **计费前提下的免费通道**：看一眼不用先领一批（领贴"首领即计费"） |
+| 出口 | 字段 | `source_status` | 为什么在这 |
+|:--|:--|:--|:--|
+| `vibe_leads` | `yield_health` | `ok` | 领完就知道本批是哪几个 sub 贡献的、哪些词是死的 |
+| `vibe_leads` | `yield_health` | `waiting` / `exhausted` | **最需要** —— 没货时必须回答"为什么没货" |
+| `vibe_leads` | `yield_health` | `config_missing` | 同上 |
+| `vibe_leads` | `yield_health` | `pending`(**peek**) | **计费前提下的免费通道**：看一眼不用先领一批（领贴"首领即计费"） |
+| **`vibe_sub_health`** | **`sub_yield`** | — | 体检语义更对口，与同处的 `keyword_health`（管**词**）并列 —— 两者合起来才是「**扩词 vs 换 sub**」的完整依据 |
+
+> `vibe_leads.yield_health.subs` 与 `vibe_sub_health.sub_yield` **是同一份实现（`_sub_yield_health`）的输出**
+> —— 生产实测两者 JSON **完全相等**（`True`）。改一处即改两处，不会漂移。
 
 ### 7.2 返回结构
 
@@ -372,6 +376,7 @@ want to build a sentence mining workflow   1
 | **461**（owner 已在优化中：词 24→31、sub 20→14） | `pending`(peek) | **232–293 ms** | 零命中 **18/31 (58.1%)**；sub 14 个里 **10 个零产出，其中 8 个库里有料** |
 | **461**（池空） | `waiting` | 252 ms | 同上 |
 | **139**（vibedollar 自订阅，对照组） | — | 17 ms | 零命中 **0/19**；**20/20** sub 都有产出 ✅ |
+| **461**（`vibe_sub_health`） | — | 1508 ms（其中 `sub_yield` 仅 ~10ms，其余是该工具原有的实时 FTS `keyword_health`） | `sub_yield` 与 peek 的 `yield_health.subs` **JSON 完全相等** ✅ |
 
 **461 暴露的正是这套设计要抓的**：`duolingo` 库里有 **804 篇**、`EnglishLearning` **598 篇**，
 却**一条候选都没产出** —— 词表完全没覆盖这两个社区的用语。

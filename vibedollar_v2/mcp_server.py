@@ -3676,6 +3676,47 @@ def _keyword_health_for(sub_id: int, conn) -> dict:
             return {"err": str(e)[:120]}
 
 
+def _sub_yield_health(conn, sub_id: int, api_key: str,
+                      max_stock_probe: int = 12) -> dict:
+    """本订阅各 sub 的**实际产出**统计 (2026-10-15, owner:「看词和 sub 的命中率」)。
+
+    把"零产出的 sub"分成两类 —— 这是本函数存在的全部意义, 因为它直接指向**不同动作**:
+      · **库里有料** (如 duolingo 804 篇) → 词没覆盖这个社区的用语 → **改词**
+      · **库里没料** (0)                  → 该 sub 根本没被取货     → **换 sub**
+
+    两个出口 (同一份实现, 不重复计算):
+      · `vibe_leads.yield_health.subs`  —— 领贴时 (含 peek 免费通道)
+      · `vibe_sub_health.sub_yield`     —— 体检时
+
+    成本: 2 条聚合 + 对零产出 sub 的**封顶**库存探测 (逐个走 idx_post_sub_lower, ~18ms/个
+    —— 用 `LIMIT 2001` 包一层, 只为回答"有没有/多不多", 不需要精确总量)。
+    """
+    yld = {str(s or "").lower(): int(n or 0) for s, n in conn.execute(
+        "SELECT COALESCE(subreddit,''), COUNT(*) FROM lead_pool "
+        "WHERE sub_id=? AND api_key=? GROUP BY 1", (sub_id, api_key)).fetchall()}
+    subs = [str(s) for (s,) in conn.execute(
+        "SELECT sub FROM product_sub_list WHERE sub_id=? ORDER BY sub", (sub_id,)).fetchall()]
+    zero_subs = [s for s in subs if yld.get(s.lower(), 0) == 0]
+    stock: dict = {}
+    for s in zero_subs[:max_stock_probe]:
+        try:
+            stock[s] = int(conn.execute(
+                "SELECT count(*) FROM (SELECT 1 FROM post_store "
+                "WHERE lower(sub)=? LIMIT 2001) t", (s.lower(),)).fetchone()[0] or 0)
+        except Exception:  # noqa: BLE001
+            stock[s] = -1
+    return {
+        "total": len(subs),
+        "yielded": len(subs) - len(zero_subs),
+        "zero_yield_n": len(zero_subs),
+        "zero_yield": zero_subs[:8],
+        "zero_yield_stock": stock,      # {sub: 封顶库存(2001)}; -1 = 查询失败
+        "stock_probed": len(stock),
+        "best": [{"sub": s, "leads": yld.get(s.lower(), 0)}
+                 for s in sorted(subs, key=lambda x: -yld.get(x.lower(), 0))[:5]],
+    }
+
+
 def _leads_yield_health(conn, sub_id: int, api_key: str,
                         max_stock_probe: int = 12) -> dict:
     """2026-10-15 (owner 定调): **领贴时的产出体检** —— 词命中 + sub 产出。
@@ -3718,34 +3759,8 @@ def _leads_yield_health(conn, sub_id: int, api_key: str,
             "top": [{"kw": k, "hit": h} for k, h in top],
         }
 
-        # ── ② sub 维度: 每个 sub **实际贡献**了多少候选 ───────────────────
-        yld = {str(s or "").lower(): int(n or 0) for s, n in conn.execute(
-            "SELECT COALESCE(subreddit,''), COUNT(*) FROM lead_pool "
-            "WHERE sub_id=? AND api_key=? GROUP BY 1", (sub_id, api_key)).fetchall()}
-        subs = [str(s) for (s,) in conn.execute(
-            "SELECT sub FROM product_sub_list WHERE sub_id=? ORDER BY sub",
-            (sub_id,)).fetchall()]
-        zero_subs = [s for s in subs if yld.get(s.lower(), 0) == 0]
-        # 零产出 sub 必须再分两类: 「库里有料但词没命中」(→ 改词) vs 「库里真没料」(→ 换 sub)。
-        #   逐个走 idx_post_sub_lower 取**封顶**库存 (LIMIT 2001, 够判断"有没有/多不多")。
-        stock: dict = {}
-        for s in zero_subs[:max_stock_probe]:
-            try:
-                stock[s] = int(conn.execute(
-                    "SELECT count(*) FROM (SELECT 1 FROM post_store "
-                    "WHERE lower(sub)=? LIMIT 2001) t", (s.lower(),)).fetchone()[0] or 0)
-            except Exception:  # noqa: BLE001
-                stock[s] = -1
-        out["subs"] = {
-            "total": len(subs),
-            "yielded": len(subs) - len(zero_subs),
-            "zero_yield_n": len(zero_subs),
-            "zero_yield": zero_subs[:8],
-            "zero_yield_stock": stock,       # {sub: 封顶库存}; -1 = 查询失败
-            "stock_probed": len(stock),
-            "best": [{"sub": s, "leads": yld.get(s.lower(), 0)}
-                     for s in sorted(subs, key=lambda x: -yld.get(x.lower(), 0))[:5]],
-        }
+        # ── ② sub 维度: 每个 sub **实际贡献**了多少候选 (实现见 _sub_yield_health) ──
+        out["subs"] = _sub_yield_health(conn, sub_id, api_key, max_stock_probe)
 
         # ── ③ 合成**可执行**建议 (与 keyword_health 判级口径同源) ──────────
         kh, sh = out["keywords"], out["subs"]
@@ -3759,7 +3774,8 @@ def _leads_yield_health(conn, sub_id: int, api_key: str,
                 "'vocabulary while reading'); 长词拆成 2~3 个短词。"
                 % (kh["zero_hit_n"], kh["ran"]))
         elif sh["total"] and sh["zero_yield_n"] > sh["total"] * 0.5:
-            with_stock = [s for s, v in stock.items() if isinstance(v, int) and v > 0]
+            with_stock = [s for s, v in (sh.get("zero_yield_stock") or {}).items()
+                          if isinstance(v, int) and v > 0]
             out["advice"] = (
                 "%d/%d 个 sub **至今 0 产出**%s → 先按 zero_yield_stock 区分: "
                 "**库里有料的改词**(词的问题)、**库里没料的换 sub** "
@@ -5383,6 +5399,11 @@ def vibe_sub_health(
             # 4,125 篇语料 / 24 个词只有 21 条命中(21 个词零命中)。
             # 这里实时实测并给出改写建议 + 范例 (product 139 沉淀词)。
             "keyword_health": _keyword_health_for(subscription_id, conn),
+            # ── 2026-10-15 (owner): sub 产出 —— 哪些 sub 至今 **0 产出**, 以及它们是
+            #   "库里有料"(→ 问题在词, 改词) 还是 "库里没料"(→ 换 sub)。
+            #   `keyword_health` 管"词"、`sub_yield` 管"sub" —— 这正是
+            #   「该扩词还是该换 sub」这个分岔口的**数据依据**。
+            "sub_yield": _sub_yield_health(conn, subscription_id, key),
             # G7 (2026-09-19): 三套状态词表的唯一映射表 (单源 product_match.STATE_LEGEND)
             "state_legend": _pm.STATE_LEGEND,
             "delivered_month": delivered_month, "delivered_total": delivered_total,
