@@ -34,7 +34,7 @@ DESC_EN = ("Demand research on Reddit demand signals: describe your product and 
            "them and scoring is free. Use for demand research, customer discovery, and "
            "validating a vibe-coded idea.")
 DESC_ZH = ("基于 Reddit 实时需求信号做需求调研：描述产品 → 持续监控 → 候选线索自动积累 → "
-           "领取时计费，评分与导出免费。适用：需求调研、海外获客、vibe coding 想法验证。")
+           "领取时计费，评分与导出免费。适用：需求调研、海外获客、vibecoding 想法验证。")
 
 SKILL_FRONTMATTER = f'''---
 name: {NAME}
@@ -60,8 +60,13 @@ PLUGIN_SHARED = {
     "description": DESC_EN,
     "author": {"name": "vibedollar", "email": "support@vibedollar.net"},
     "license": "MIT",
-    "keywords": ["demand research", "customer discovery", "vibe coding", "reddit",
-                 "indie hacker", "overseas demand", "product validation", "lead generation"],
+    # ⚠️ 2026-10-15 (owner): "vibecoding 是专属名词, 别加空格" —— 中文展示文案统一**连写**
+    #   (中文不用空格分词, 连写更自然)。但**搜索标签两种写法都留**: 词典
+    #   (Merriam-Webster 2026-09-15 收录)主词条是 `vibe coding`(两个词), `vibecoding`
+    #   标注为 "less commonly" 的变体 —— 两个都放才能两头都命中。
+    "keywords": ["demand research", "customer discovery", "vibe coding", "vibecoding",
+                 "reddit", "indie hacker", "overseas demand", "product validation",
+                 "lead generation"],
     "displayName": DISPLAY_NAME,
     "profession": {"zh": "需求调研专家", "en": "Demand Research Analyst"},
     "displayDescription": {
@@ -74,12 +79,12 @@ PLUGIN_SHARED = {
     "tags": [
         {"zh": "需求调研", "en": "Demand Research"},
         {"zh": "海外获客", "en": "Customer Discovery"},
-        {"zh": "vibe coding", "en": "Vibe Coding"},
+        {"zh": "vibecoding", "en": "Vibe Coding"},
     ],
     "quickPrompts": [
         DEFAULT_PROMPT,  # 平台要求：必须与 defaultInitPrompt 完全一致
         {"zh": "帮我找第一批海外客户", "en": "Find my first overseas customers"},
-        {"zh": "我 vibe coding 做了个东西，有人要吗", "en": "I vibe-coded something - does anyone want it?"},
+        {"zh": "我 vibecoding 做了个东西，有人要吗", "en": "I vibe-coded something - does anyone want it?"},
     ],
 }
 
@@ -208,7 +213,7 @@ skills:
 
 两个典型场景（同一个内核，两种用法，**不要混为一谈**）：
 - **海外获客**：找到正在等你产品的海外客户
-- **vibe coding 想法验证**：AI 快速做出来的东西，先确认有没有人真正要
+- **vibecoding 想法验证**：AI 快速做出来的东西，先确认有没有人真正要
 
 ## 核心能力
 1. 用 vibedollar 的 MCP 服务订阅产品，后台持续收集 Reddit 上的需求信号

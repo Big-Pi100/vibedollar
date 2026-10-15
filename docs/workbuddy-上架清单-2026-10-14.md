@@ -67,9 +67,9 @@
 | `displayName` | **`vibedollar需求调研`** / `vibedollar Demand Research`（⚠️ 2026-10-15 改名：加上品牌） |
 | `profession` | **需求调研专家** / Demand Research Analyst |
 | `displayDescription` | **给我一句话描述你的产品，我持续盯着 Reddit，把正在寻找这类方案的人整理成需求调研结论——有多少真实需求、值不值得做。**（48 字） |
-| `tags` | **`需求调研` / `海外获客` / `vibe coding`** |
-| `quickPrompts` | ①我想做个产品，先确认有没有人要 ②帮我找第一批海外客户 ③我 vibe coding 做了个东西，有人要吗 |
-| `keywords` | demand research, customer discovery, vibe coding, reddit, indie hacker, overseas demand, product validation, lead generation |
+| `tags` | **`需求调研` / `海外获客` / `vibecoding`**（⚠️ 2026-10-15：中文一律**连写**，不再写 `vibe coding`） |
+| `quickPrompts` | ①我想做个产品，先确认有没有人要 ②帮我找第一批海外客户 ③我 **vibecoding** 做了个东西，有人要吗 |
+| `keywords` | demand research, customer discovery, **vibe coding, vibecoding**（⚠️ 两种写法都留）, reddit, indie hacker, overseas demand, product validation, lead generation |
 | `categoryId` | `14-WorldWise` ⚠️ 以表单实际选项为准 |
 | `version` | `1.0.1`（`1.0.0` 已上架；本次改名递增） |
 | `author` | `vibedollar`（`support@vibedollar.net`）⚠️ 可换你的开发者名称 |
@@ -79,6 +79,12 @@
 > 现由**同一个 `DISPLAY_NAME` 常量**生成，打包时**逐处读回断言**，结构上不可能漂移。
 > 顺带清掉两处陈旧值：技能包 `display_name` 仍是旧名「海外需求发现」；
 > `DESC_ZH`/`DESC_EN` 仍是被 owner 批过的**说教前缀**（"这是人的共性，不分国内国外" / "a universal need that has nothing to do with borders"）。
+> **`vibecoding` 写法**（2026-10-15 owner 定：是专属名词，别加空格）：
+> **中文展示文案一律连写** —— 中文不用空格分词，连写更自然。
+> 但 **`keywords`（纯搜索标签）两种写法都留**：Merriam-Webster（**2026-09-15 正式收录**）主词条是
+> `vibe coding`（两个词），`vibecoding` 被标注为 **"less commonly"** 的变体 —— 两个都放才能两头都命中。
+> 英文侧（`tags[].en` / `quickPrompts[].en`）沿用标准形 `Vibe Coding` / `vibe-coded`。
+
 > 注意：`quickPrompts[0]` **必须与 `defaultInitPrompt` 完全一致**（平台强校验，脚本已加断言）。
 
 ---
