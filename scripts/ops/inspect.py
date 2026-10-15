@@ -52,6 +52,11 @@ def ssh(cmd, timeout=40):
 #   (最后一次成功报告: 09-22 21:05)。这类"监控自己挂了没人知道"是 §1.1 静默失效的最坏形态。
 #   两处修: ① 超时放宽到 240s (留 1.6x 余量) ② **任何异常都降级成一份 🔴 报告并照常发邮件**。
 OPS_CHECK_TIMEOUT = 240
+# 2026-10-15 (owner 同意): ops_check **耗时预警线** —— 上限 240s 是"撞死线", 撞上就意味着
+#   整份报告提前结束 (见上 §注释: 2026-09-23 那次"一天没收到报告"就是这么来的)。
+#   原先 sec_oc **只在失败分支**渲染, 所以"在爬升但还没撞线"的轮次完全看不见 ——
+#   等它撞上才发现, 已经丢了好几轮。现在成功轮也渲染耗时, 过 180s (= 上限 75%) 给 🟡。
+OPS_CHECK_WARN_S = 180
 
 
 # 2026-09-23 (owner 同意): SEO **多观测点** —— 业务机探自己公网域名要走 CF 回环 (实测会 000
@@ -249,8 +254,9 @@ def main():
                                            timeout=120, label="mkt_check")
     # 国内支付/邮件机 (2026-09-15) —— 第二处监控盲区。
     # 失败**不阻断**整份报告 (业务机才是主链路): 降级成 🔴/🟡 进 issues, 段落照常渲染。
+    # 2026-10-15: 探针新增「外网可达性(国内视角)」段, 耗时增加 —— timeout 60 -> 120。
     try:
-        rc_d, out_d = ssh_domestic("python3 " + DOM_SCRIPT, timeout=60)
+        rc_d, out_d = ssh_domestic("python3 " + DOM_SCRIPT, timeout=120)
     except Exception as _e:  # noqa: BLE001
         rc_d, out_d = -9, ""
     # 采集/养号 巡检 (2026-09-23 owner: "做成巡检"): 档案探针 / 采集量 / 养号效果 / 达人覆盖。
@@ -560,8 +566,15 @@ def main():
     # 语料库健康 (post_store / comment_store) — 2026-09-13 owner 定调:
     #   "所有服务根基是这两张表的数据健康" → 新鲜度/锁/清理/锚点四类判定入告警。
     store = d.get("store", {}) or {}
+    # 2026-10-15: 允许 level="" 的**信息项** —— 只进正文留痕, **不进异常汇总**
+    #   (否则"正常 churn"这类结论会挂着 🟡 每天刷屏 → 长期挂黄 = 大家学会忽略黄色)。
+    _store_info = []
     for _al in (store.get("alerts") or []):
-        issues.append((_al.get("level") or "🟡", f"[根基] {_al.get('msg')}"))
+        _lv = str(_al.get("level") or "")
+        if _lv in ("🔴", "🟡"):
+            issues.append((_lv, f"[根基] {_al.get('msg')}"))
+        else:
+            _store_info.append(str(_al.get("msg") or ""))
     if store.get("err"):
         issues.append(("🟡", f"[根基] 语料库健康读取失败: {str(store.get('err'))[:60]}"))
 
@@ -597,10 +610,44 @@ def main():
         issues.append((_lvl, f"[归属] 业务机有多余运维脚本: "
                              f"{', '.join(str(x) for x in _m[:3])}{_more}"))
 
+    # 巡检自身耗时 (2026-10-15 owner 同意): 见 OPS_CHECK_WARN_S 的注释 ——
+    #   ops_check 从 2026-09 的 128-152s 一路爬到 2026-10-15 的 190-225s, 而
+    #   **成功轮完全看不见**这个趋势 (sec_oc 只在失败分支渲染)。现在过线即报 🟡。
+    if sec_oc and sec_oc > OPS_CHECK_WARN_S:
+        issues.append(("🟡", f"ops_check 耗时 {sec_oc}s (超预警线 {OPS_CHECK_WARN_S}s / "
+                             f"上限 {OPS_CHECK_TIMEOUT}s — 它在变慢, 该减负了)"))
+
+    # 业务机备份 (2026-10-15): ops_check **一采就是一年多**, 而 inspect **从不渲染**
+    #   这个段 —— 典型的"采了没人看"。判据修复 (2026-10-15, 见 ops_check §11) 与渲染
+    #   一起做, 否则修了也白修。
+    _bk = d.get("backup") or {}
+    if _bk.get("status") and _bk.get("status") != "✅":
+        issues.append((_bk.get("status") if _bk.get("status") in ("🔴", "🟡") else "🟡",
+                       "[备份] " + str(_bk.get("alert") or _bk.get("err") or "备份状态异常")))
+    _bkl = "- 业务机备份: %s" % (_bk.get("status") or "(无数据)")
+    if _bk.get("latest"):
+        _bkl += " %s (%.1fh 前 · %.0fMB · meta %s 份)" % (
+            _bk.get("latest"), _bk.get("age_h") or -1,
+            _bk.get("size_mb") or 0, _bk.get("meta_count"))
+    if _bk.get("full_age_d") is not None:
+        _bkl += " | 周备 %.0f 天前 (%s 份)" % (_bk.get("full_age_d"), _bk.get("full_count"))
+    if _bk.get("producer") and _bk.get("producer") != "?":
+        _bkl += " | 生产者 %s" % _bk.get("producer")
+    if _bk.get("legacy_flat_n"):
+        _bkl += " | ⚠️ 遗留扁平 dump %s 个 (%.0fMB, 可回收)" % (
+            _bk.get("legacy_flat_n"), _bk.get("legacy_flat_mb") or 0)
+    if _bk.get("alert"):
+        _bkl += " — %s" % _bk.get("alert")
+
     # 汇总
     status = "🔴 异常" if any(l == "🔴" for l, _ in issues) else (
         "🟡 警告" if issues else "✅ 正常")
-    L = [f"# vibedollar 巡检报告 {ts}  [{status}]", "\n## 服务状态"]
+    L = [f"# vibedollar 巡检报告 {ts}  [{status}]",
+         f"- 体检耗时: ops_check {sec_oc}s / 上限 {OPS_CHECK_TIMEOUT}s"
+         + (f" ⚠️ 超预警线 {OPS_CHECK_WARN_S}s"
+            if sec_oc and sec_oc > OPS_CHECK_WARN_S else ""),
+         _bkl,
+         "\n## 服务状态"]
     for s, st in svc.items():
         L.append(f"- {'✅' if st == 'active' else '🔴'} {s}: {st}")
     L.append("\n## 调度心跳")
@@ -945,6 +992,9 @@ def main():
                          f" (样本 {store.get('over_window_subs','?')} 个最大 sub)")
         for _al in (store.get("alerts") or []):
             L.append(f"- {_al.get('level')} {_al.get('msg')}")
+        # 2026-10-15: 信息项 (level="") 只在这里留痕, 不进上面的异常汇总
+        for _m in (_store_info or []):
+            L.append(f"- ℹ️ {_m}")
     # 2026-09-12 修复: 这里原来读一个**从未赋值**的局部变量 `ratio` → NameError,
     # 整份报告在渲染阶段就崩 (ops_check 的 word_queue failed 占比数据源已于
     # 2026-09-09「词搜腿退役」时移除, 这行是残留)。改成可选读取: 字段在就渲染,
@@ -1019,6 +1069,13 @@ def main():
         L.append(f"- 近 24h 错误行: {dd.get('err_24h')}")
         L.append(f"- reconcile.log: {dd.get('reconcile_log_bytes')}B"
                  f" ({dd.get('reconcile_log_age_h')}h 前)")
+        # 2026-10-15: 「国内视角」外网可达性 —— 业务机/运维机都在海外, 看不到国内用户的真实链路。
+        _dr = dd.get("reach") or {}
+        if _dr:
+            _rr = []
+            for _k, _v in _dr.items():
+                _rr.append("%s %s%% (p50 %ss)" % (_k, _v.get("rate_pct"), _v.get("p50_ttfb")))
+            L.append("- 国内可达性(本机→): " + " | ".join(_rr))
         for _it in (dd.get("issues") or []):
             L.append(f"  - 🟡 {_it}")
 

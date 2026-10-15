@@ -106,8 +106,16 @@ fi
 STAGE="rotate"
 ls -1t "$META_DIR"/vibedollar_meta_*.dump 2>/dev/null | tail -n +$((META_KEEP+1)) | xargs -r rm -f
 ls -1t "$FULL_DIR"/vibedollar_full_*.dump 2>/dev/null | tail -n +$((FULL_KEEP+1)) | xargs -r rm -f
-# 迁移期: 旧版扁平命名 vibedollar_<ts>.dump 按老规则(7 份)自然滚出
-ls -1t $BK/vibedollar_*.dump 2>/dev/null | tail -n +8 | xargs -r rm -f
+# 迁移期: 旧版扁平命名 vibedollar_<ts>.dump
+# ⚠️ 2026-10-15 修复: 原来是 `tail -n +8` = **永远留最新 7 份** —— 但扁平 dump 自
+#   2026-09-17 起**已不再产生** (改写 meta/ 与 full/), 所以这 7 份**永远挤不掉**:
+#   实测 09-10~09-16 共 **4,492 MB** 白占盘。而它们又是**现存的唯一 9 月快照**
+#   (运维机只从 10-04 起有全量、10-08 起有日备) ⇒ 也不能当场删干净。
+#   改成**按龄**: 过 FLAT_LEGACY_KEEP_DAYS 天才清 —— 既不"永远留着", 也不动唯一的历史快照。
+FLAT_LEGACY_KEEP_DAYS="${FLAT_LEGACY_KEEP_DAYS:-60}"
+_n_flat=$(find "$BK" -maxdepth 1 -name 'vibedollar_*.dump' -type f \
+            -mtime "+$FLAT_LEGACY_KEEP_DAYS" -print -delete 2>/dev/null | wc -l)
+[ "${_n_flat:-0}" -gt 0 ] && log "清掉 ${_n_flat} 份过龄遗留扁平 dump (>${FLAT_LEGACY_KEEP_DAYS} 天)"
 STAGE="done"
 echo "meta: $(ls -1 "$META_DIR"/*.dump 2>/dev/null | wc -l) 份 | full: $(ls -1 "$FULL_DIR"/*.dump 2>/dev/null | wc -l) 份"
 ls -1t "$META_DIR"/*.dump 2>/dev/null | head -2

@@ -36,10 +36,22 @@ FULL_STALE_WARN_D = FULL_PERIOD_D + 3                      # 10 天 = 漏一个�
 FULL_STALE_CRIT_D = 3 * FULL_PERIOD_D                      # 21 天 = 连续漏三个周日
 
 DEAD_WARN, DEAD_CRIT = 0.30, 0.60        # 死元组 / 活元组
-WATER_WARN, WATER_CRIT = 0.40, 0.70      # 水位 / 政策天花板
+# 2026-10-15 (owner 同意) 重校准: 40% / 70% → **80% / 95%**。
+#   为什么原阈值不对 —— 帽现在是**帖评共用同一套**的"分档保留上限"本身 (方案A 把
+#   "保留上限 = 取货帽"做成了**恒等式**) ⇒ 水位**越接近帽, 越说明"按设计留满了"**, 不是错位。
+#   真正的"取货/保留口径错位"症状是 **拉了又删** —— 那已由 net_trend_alerts(连续净减)
+#   与"删除 vs 取货"两条正面抓; 拿"用的多"当"错位"只会长期挂黄。
+#   实测 2026-10-15: comment 52.9% (旧阈值下**每天** 🟡), 但同一时刻
+#   `Fantasy` 存 794/帽 800、`FantasticFour` 存 1492/帽 1500 **都顶格** —— 全属设计内。
+#   只有**接近或超过 100%** 才说明帽挡不住了 (清理没跟上 / 帽被改小没同步) → 那才该报。
+WATER_WARN, WATER_CRIT = 0.80, 0.95      # 水位 / 政策天花板
 CLEANUP_DAY_WARN = 500_000               # 单日删除量
 CLEANUP_3D_WARN = 100_000                # 连续 3 日每日删除量
 OVER_WINDOW_WARN = 2_000                 # 抽样 20 个最大 sub 的超窗未清行数
+# 2026-10-15 (owner 定调): **逐日净变化**判据 —— "连续每天都是净减 = 问题; 上下浮动 = 稳态"。
+# 轮转系统的健康形态是"出窗即删、进出相抵" ⇒ Δ 应在 0 附近**上下浮动**;
+# **连续同向**才是"取货帽/保留帽错位"的形态。所以看方向连续性, 不看单日幅度。
+NET_STREAK_WARN = 3                      # 连续 N 天同向净减 → 报
 
 
 def _int(v) -> int:
@@ -88,8 +100,64 @@ def water_alerts(m: dict) -> list[tuple[str, str]]:
     return out
 
 
+def net_trend_alerts(net_days: list[dict],
+                     streak_warn: int = NET_STREAK_WARN) -> list[tuple[str, str]]:
+    """**逐日净变化**判据 (2026-10-15 owner 定调) —— 取代"单日删除量大小"当主判据。
+
+    net_days: [{date, post, comment, post_out, comment_out}] 最近→最旧;
+      · `post` / `comment` = 该日**行数净变化 Δ** (正=净增, 负=净减), 由相邻两天的
+        `store_metrics` **精确值**相减得到;
+      · `*_out` = 该日 cleanup 删除量 (run_log event='daily' 的 detail)。
+      ⇒ **取货量 (gross) = 删除量 + Δ** —— 自洽, 且**完全不依赖 `fetched_at`**。
+
+    判据 (owner 原话): **连续每天都是净减 = 问题; 上下浮动 = 稳态**。
+      · **只在方向连续时才报** —— 轮转系统的健康形态是"出窗即删、进出相抵",
+        Δ 应在 0 附近上下浮动; 连续同向才是"取货帽/保留帽错位"的形态。
+      · 因此**不设"单日幅度"阈值** —— 幅度天然就大, 与健康无关 (那正是旧判据的病根)。
+
+    ⚠️ 为什么不再拿 `fetched_at >= 24h` 当"采集量": 它量的是**幸存者**
+      (取货后又被 rank-cap 删掉的不算), 而 `n_tup_ins` 量的是**取货量**。
+      实测 2026-10-15: post 两者差 **6.7×** (951k vs 141k), comment 几乎相等 (56k vs 62k)
+      —— 差值只出现在**清理最激进**的那张表上 ⇒ 拿幸存者当采集量必然低估,
+      并让"删 ≫ 采"的假象**恒定成立**。
+    """
+    out: list[tuple[str, str]] = []
+    if not net_days:
+        return out
+    for name, key in (("post_store", "post"), ("comment_store", "comment")):
+        ser = [int(d.get(key) or 0) for d in net_days]
+        streak = 0
+        for v in ser:
+            if v < 0:
+                streak += 1
+            else:
+                break
+        if streak < streak_warn:
+            continue
+        head = net_days[:streak]
+        cum = sum(ser[:streak])
+        dele = sum(int(d.get(key + "_out") or 0) for d in head)
+        # max(0,·): out 与 Δ 理论上自洽 (取货=删除+Δ 恒 ≥0), 但若某天缺 store_metrics,
+        #   Δ 会跨两天算 → 可能出现负"取货"; 夹到 0 免得报告里出现"取货 -93"这种怪数。
+        ins = max(0, sum(int(d.get(key + "_out") or 0) + int(d.get(key) or 0) for d in head))
+        out.append(("🟡", "%s **连续 %d 天净减** (合计 %s 行) — 连续同向 = 取货/保留口径疑似错位; "
+                          "同期取货 %s / 删除 %s"
+                    % (name, streak, format(cum, ","), format(ins, ","), format(dele, ","))))
+    return out
+
+
 def cleanup_trend_alerts(days: list[dict], intake_24h: int | None = None) -> list[tuple[str, str]]:
     """清理删除量趋势。days: [{ts, post, comment}] 最近→最旧 (只含带该字段的日子)。
+
+    ⚠️ 2026-10-15 复核 —— 下面那段**前提已失效**:
+      原文"实测 24h 新增评论 ~218 万 / 新增帖 ~30 万"是 2026-09-23 的值; 同口径实测今天为
+      **评论 61,936 / 帖 140,764** (评论掉到 **1/35**)。原因已定性: 评论语料**已达保留帽稳态**
+      (Fantasy 存 794 / 帽 800、FantasticFour 存 1492 / 帽 1500), 不是采集退化 ——
+      见 docs/comment-store-water-and-cleanup-findings-2026-10-15.md §7.2。
+      ⇒ "日删 X ≈ 正常 churn"这个结论**今天不再成立**; **主判据已移交 `net_trend_alerts`**
+        (方向连续性: 连续净减=问题 / 上下浮动=稳态), 本函数退为**幅度留痕**。
+    ⚠️ `intake_24h` 必须是**合计 gross 取货量**(帖+评) —— 分子是两表合计, 传单表的
+      `comment_new_24h` 会因**量纲不一致**错报 (2026-10-15 修; 单位: ops_check 用"删除+Δ"算)。
 
     2026-09-23 (owner 让查这条 🟡): **删除量大本身不是缺陷信号** —— 我们是一个 3 万多 sub 的
     **轮转采集**系统: 实测 24h 新增评论 ~218 万条 / 新增帖 ~30 万条, post_store 保留 90 天、
@@ -101,12 +169,10 @@ def cleanup_trend_alerts(days: list[dict], intake_24h: int | None = None) -> lis
     out = []
     if not days:
         return out
-    last = days[0]
-    tot_last = _int(last.get("post")) + _int(last.get("comment"))
-    if tot_last > CLEANUP_DAY_WARN:
-        out.append(("🟡", "最近一次清理删了 %s 行 (> %s) — 若是首轮/一次性可忽略, "
-                          "连续出现说明规则在持续裁大量" % (format(tot_last, ","),
-                                                  format(CLEANUP_DAY_WARN, ","))))
+    # ⚠️ 2026-10-15 (owner 同意): **删掉"单日删除量 > 50 万"这条** —— 轮转稳态下它**每天必响**
+    #   (实测日删 1.4M), 纯幅度告警与健康无关 ⇒ 属于"长期挂黄 → 大家学会忽略黄色"的典型。
+    #   幅度由下面两条更有信息量的判据覆盖: ① net_trend_alerts 的**方向连续性**
+    #   ② 本函数的"删除 vs 取货"对照。
     if len(days) >= 3:
         trio = [(_int(d.get("post")) + _int(d.get("comment"))) for d in days[:3]]
         if all(t > CLEANUP_3D_WARN for t in trio):
@@ -114,10 +180,12 @@ def cleanup_trend_alerts(days: list[dict], intake_24h: int | None = None) -> lis
             _intake = _int(intake_24h) if intake_24h is not None else 0
             _seq = "/".join(format(t, ",") for t in trio)
             if _intake and _avg <= _intake * 1.2:
-                out.append(("🟡", "连续 3 次清理删除量 > %s (%s) —— 但同期 24h 采集 %s 条, "
-                                  "**删除≈出窗轮转, 语料未净减** ⇒ 正常 churn, 非帽错位 "
-                                  "(真正要盯的是「超窗未清」与「净增」)"
-                            % (format(CLEANUP_3D_WARN, ","), _seq, format(_intake, ","))))
+                # 2026-10-15: 降级为**信息项** (level="") —— 它说的是"正常 churn, 非帽错位",
+                #   却挂着 🟡 每天进异常汇总。主判据已是 net_trend_alerts, 这条只需**留痕**。
+                out.append(("", "连续 3 次清理删除量 > %s (%s) —— 但同期 24h 采集 %s 条, "
+                                "**删除≈出窗轮转, 语料未净减** ⇒ 正常 churn, 非帽错位 "
+                                "(真正要盯的是「连续净减」与「超窗未清」)"
+                          % (format(CLEANUP_3D_WARN, ","), _seq, format(_intake, ","))))
             else:
                 out.append(("🟡", "连续 3 次清理删除量都 > %s (%s) 且**明显超过采集量** "
                                   "(24h 采集 %s) — 取货帽与保留帽疑似又错位"
@@ -222,7 +290,12 @@ def judge(m: dict) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     out += dead_tup_alerts(m)
     out += water_alerts(m)
-    out += cleanup_trend_alerts(m.get("cleanup_days") or [], m.get("comment_new_24h"))
+    # 2026-10-15 (owner 定调): **主判据**换成"逐日净变化的方向连续性"(net_trend_alerts) ——
+    #   "连续净减=问题 / 上下浮动=稳态"。cleanup_trend_alerts 退为**幅度留痕**的辅助判据,
+    #   且它比对的采集量改成 **合计 gross 取货量**(`intake_24h`, 由 ops_check 按"删除+Δ"算出)。
+    #   原来传的是 `comment_new_24h` (**只有评论**), 而分子是 post+comment 合计 ⇒ 量纲错 3.3×。
+    out += net_trend_alerts(m.get("net_days") or [])
+    out += cleanup_trend_alerts(m.get("cleanup_days") or [], m.get("intake_24h"))
     out += over_window_alert(m)
     out += dump_alerts(m)
     return out

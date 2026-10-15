@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import pathlib
 import re
@@ -181,22 +182,29 @@ def check_only(scope: list[str]) -> int:
     if not files:
         print("范围里没有文件")
         return 2
-    remote = "; ".join(
-        f'if [ -f "{dest_of(f)}" ]; then echo "OK {dest_of(f)} '
-        f'$(tr -d "\\r" < "{dest_of(f)}" | md5sum | cut -d\\  -f1)"; '
-        f'else echo "MISSING {dest_of(f)}"; fi' for f in files)
-    rc, out = run_remote(f"cd {REMOTE_ROOT} && {remote}", timeout=180)
-    if rc != 0:
-        print(f"读取线上失败: {out[:200]}")
-        return 1
+    # 2026-10-15: **必须分批** —— 原来把所有文件拼成**一条** ssh 命令, 实测本机 (Windows)
+    #   在 ~8KB 处被截断: 30 个文件 (7,684 字符) OK, 40 个 (10,152 字符) 直接
+    #   `unexpected EOF while looking for matching '"'` —— 47 个文件的 `vibedollar_v2`
+    #   全量比对根本跑不了 (与引号转义无关, 已用最小用例证伪)。每批 20 个约 5KB, 稳。
+    BATCH = 20
     live: dict[str, str] = {}
     missing: list[str] = []
-    for ln in out.splitlines():
-        parts = ln.split()
-        if len(parts) >= 3 and parts[0] == "OK":
-            live[parts[1]] = parts[2]
-        elif len(parts) >= 2 and parts[0] == "MISSING":
-            missing.append(parts[1])
+    for i in range(0, len(files), BATCH):
+        chunk = files[i:i + BATCH]
+        remote = "; ".join(
+            f'if [ -f "{dest_of(f)}" ]; then echo "OK {dest_of(f)} '
+            f'$(tr -d "\\r" < "{dest_of(f)}" | md5sum | cut -d\\  -f1)"; '
+            f'else echo "MISSING {dest_of(f)}"; fi' for f in chunk)
+        rc, out = run_remote(f"cd {REMOTE_ROOT} && {remote}", timeout=180)
+        if rc != 0:
+            print(f"读取线上失败 (第 {i // BATCH + 1} 批, {len(chunk)} 个文件): {out[:200]}")
+            return 1
+        for ln in out.splitlines():
+            parts = ln.split()
+            if len(parts) >= 3 and parts[0] == "OK":
+                live[parts[1]] = parts[2]
+            elif len(parts) >= 2 and parts[0] == "MISSING":
+                missing.append(parts[1])
     drift, ok = [], 0
     for f in files:
         want = lf_md5((ROOT / f).read_bytes())
@@ -229,6 +237,115 @@ def _svc_ports(svcs: list[str]) -> dict:
         if m:
             out_map[svc] = m.group(1)
     return out_map
+
+
+def _svc_pids(svcs: list[str]) -> dict:
+    """取每个 unit 的 MainPID —— 用来证明"起来的是**新实例**"。
+
+    2026-10-15 事故: 部署 `mcp_server.py` 时老进程卡在 uvicorn 的
+    `Waiting for application shutdown`，**一直占着 127.0.0.1:8769 直到 90s 超时被 SIGKILL**。
+    于是"端口在听"检查在 18:38:2x 立刻通过 —— 而那一刻 cloudflared 已经在
+    `connection refused`（公网真实请求失败）。**端口在听 ≠ 服务可用**，只认端口就是假绿。
+    所以现在必须同时证明: ① 端口在听 ② MainPID 换了 ③ MCP `initialize` 真握手成功。
+    """
+    out_map: dict = {}
+    for svc in svcs or []:
+        rc, out = run_remote("systemctl show -p MainPID --value " + svc, timeout=40)
+        out_map[svc] = (out or "").strip().split()[0] if (out or "").strip() else ""
+    return out_map
+
+
+# MCP 真握手探针 (2026-10-15 A): 200 + 响应体里出现 serverInfo 才算"真在服务"。
+# ⚠️ 两条踩过的坑，别再犯:
+#   1) 探针串含 `%{http_code}` —— 拼串必须用 **+** 或 .format()，**绝不能用 % 格式化**
+#      （`%{http_code}` 会被 Python 当格式符，实测直接 ValueError）。
+#   2) payload **必须**用 json.dumps 生成。第一版手写拼接漏了一个引号
+#      （`"capabilities":{},clientInfo` —— 少了 `"`），远端 JSON 非法 → curl 恒返
+#      **400**，探针把"服务其实 8 秒就绪"误报成"未就绪"。
+_MCP_PAYLOAD = json.dumps({
+    "jsonrpc": "2.0", "id": 1, "method": "initialize",
+    "params": {"protocolVersion": "2024-11-05", "capabilities": {},
+               "clientInfo": {"name": "deploy-probe", "version": "1.0"}},
+}, separators=(",", ":"))
+
+
+def _probe_cmd(port: str, tries: int = 30) -> str:
+    """远端就绪探针: 轮询"端口在听 **且** MCP initialize 真返回 200+serverInfo"。
+
+    ⚠️ 三条踩过的坑，别再犯:
+      1) `%{http_code}` 不能走 Python 的 % 格式化 (拼串必须用 +)。
+      2) payload 必须 json.dumps (手写拼接漏过引号 → 恒 400)。
+      3) 无论成败**都 exit 0**，只用 stdout 标记 —— `run_remote` 对非零 rc 会重试 3 次，
+         探针自己的超时若也非零退出，会被放大成 **3 倍等待** (实测白等 229 秒)。
+    ⚠️ 计时**必须在远端** (`PROBE_SECONDS=`) —— 本机计时会把 SSH 往返算成停机
+      (实测真的只停了 3 秒, 本机却报 41 秒), 那种"每次都误报"的告警等于噪声。
+    """
+    out = "/tmp/_dep_probe_" + port + ".out"
+    return (
+        "p0=$(date +%s); ok=0; for i in $(seq 1 " + str(tries) + "); do "
+        "if ss -ltn 2>/dev/null | grep -q ':" + port + " '; then "
+        "code=$(curl -s -m 8 -o " + out + " -w '%{http_code}' "
+        "-X POST http://127.0.0.1:" + port + "/mcp "
+        "-H 'Content-Type: application/json' "
+        "-H 'Accept: application/json, text/event-stream' "
+        "-d '" + _MCP_PAYLOAD + "'); "
+        "if [ \"$code\" = \"200\" ] && grep -q serverInfo " + out + "; then "
+        "p1=$(date +%s); echo PROBE_READY; echo PROBE_SECONDS=$((p1-p0)); ok=1; break; fi; "
+        "echo PROBE_WAIT code=$code; "
+        "fi; sleep 2; done; "
+        "if [ \"$ok\" = \"0\" ]; then p1=$(date +%s); echo PROBE_TIMEOUT; "
+        "echo PROBE_SECONDS=$((p1-p0)); fi; "
+        "rm -f " + out + "; exit 0"
+    )
+
+
+def _wait_ready(svcs: list[str], ports: dict, pids_before: dict,
+                warn_s: int = 30) -> tuple[bool, list[str]]:
+    """等服务真就绪。返回 (是否成功, 问题列表)。
+
+    判定 = ① 有 --port 的服务: 端口在听 + MCP 握手 200/serverInfo
+           ② 无端口但属 systemd 的服务: is-active
+           ③ **所有**服务: MainPID 必须与重启前不同 (否则可能还在跑旧实例)
+    计时在**远端**做 (见 _probe_cmd 的说明), 时间由调用方累加。
+    """
+    problems: list[str] = []
+    global _PROBE_SECONDS
+    _PROBE_SECONDS = 0
+    for svc, pt in (ports or {}).items():
+        rc, out = run_remote(_probe_cmd(pt), timeout=180)
+        m = re.search(r"PROBE_SECONDS=(\d+)", out or "")
+        if m:
+            _PROBE_SECONDS += int(m.group(1))
+        if "PROBE_READY" in (out or ""):
+            print("   ✅ %s 端口 %s **真在服务** (MCP initialize 200 + serverInfo, 远端 %ss)"
+                  % (svc, pt, m.group(1) if m else "?"))
+        else:
+            print("   ❌ %s 端口 %s 在 60s 内未就绪 (MCP 握手失败) —— 对外此刻是 502。"
+                  " journalctl -u %s -n 50" % (svc, pt, svc))
+            problems.append(svc)
+    # 无端口的服务 (调度器之类) 只看 is-active
+    for svc in [s for s in svcs if s not in (ports or {})]:
+        rc, out = run_remote("systemctl is-active " + svc, timeout=40)
+        state = (out or "").strip().split()[0] if (out or "").strip() else ""
+        print("   %s %s (无 --port, 按 is-active 判)" % ("✅" if state == "active" else "❌", svc))
+        if state != "active":
+            problems.append(svc)
+    # ③ 新实例证明
+    pids_after = _svc_pids(svcs)
+    for svc in svcs:
+        a, b = (pids_before or {}).get(svc, ""), pids_after.get(svc, "")
+        if a and b and a == b:
+            print("   ❌ %s MainPID 未变 (%s) —— 可能仍是**重启前的旧实例**, 旧代码还在跑" % (svc, a))
+            problems.append(svc)
+        elif not b or b == "0":
+            print("   ❌ %s MainPID 为空/0 —— 进程没起来" % svc)
+            problems.append(svc)
+        else:
+            print("   ✅ %s 新实例 (MainPID %s → %s)" % (svc, a or "?", b))
+    return (not problems), problems
+
+
+_PROBE_SECONDS = 0
 
 
 def deploy(files: list[str], restart: list[str] | None) -> int:
@@ -319,31 +436,33 @@ def deploy(files: list[str], restart: list[str] | None) -> int:
     svcs = sorted(set(restart if restart is not None
                       else [s for f in staged for s in services_for(f)]))
     if svcs:
-        rc, out = run_remote("sudo systemctl restart " + " ".join(svcs), timeout=120)
-        print(f"   重启: {' '.join(svcs)} (rc={rc})")
-        time.sleep(3)
-        rc, out = run_remote("systemctl is-active " + " ".join(svcs), timeout=60)
-        print(f"   状态: {' '.join(out.split())}")
-        if "inactive" in out or "failed" in out:
-            print("❌ 服务没起来 — 立刻看 journalctl")
+        # 重启前的 MainPID —— 用来在就绪判定里证明"起来的是新实例"(见 _svc_pids 注释)
+        pids_before = _svc_pids(svcs)
+        # ⚠️ 计时在**远端**做: `systemctl restart` 本机往返含 SSH 延迟 (实测本次真停 3 秒,
+        #   本机口算却成了 41 秒) —— 本机计时的告警每次都会误报, 等于没告警。
+        rc, out = run_remote(
+            "r0=$(date +%s); sudo systemctl restart " + " ".join(svcs) +
+            "; rc=$?; r1=$(date +%s); echo RESTART_RC=$rc RESTART_SECONDS=$((r1-r0))",
+            timeout=300)
+        m_rs = re.search(r"RESTART_SECONDS=(\d+)", out or "")
+        restart_s = int(m_rs.group(1)) if m_rs else -1
+        print(f"   重启: {' '.join(svcs)} (rc={rc}, 远端耗时 {restart_s}s)")
+        if rc != 0:
+            print("   ⚠️ systemctl restart 非零退出 —— 继续做就绪判定, 结果以下面为准")
+        # 2026-10-15 A: 就绪判定 = 端口在听 + MCP 真握手 + MainPID 换了。
+        #   旧版只查 `ss` → 老进程占着端口时**立刻假绿**(实测把一次 95s 线上中断盖住)。
+        ok, problems = _wait_ready(svcs, _svc_ports(svcs), pids_before)
+        downtime = (restart_s if restart_s >= 0 else 0) + _PROBE_SECONDS
+        print("   停机时长: 约 %ds (远端重启 %ss + 真就绪探测 %ss; "
+              "**不含** SSH 往返)" % (downtime, restart_s, _PROBE_SECONDS))
+        if downtime > 30:
+            print("   🟡 **停机 %ds > 30s** —— 对外这一段时间是 502。"
+                  " 若常是 90s 量级, 说明服务在等 TimeoutStopSec 被 SIGKILL "
+                  "(见 deploy/mcp-server.service 的 TimeoutStopSec)。" % downtime)
+        if not ok:
+            print("   ❌ 重启后服务未真就绪: %s —— 立刻看 journalctl -u %s -n 50"
+                  % (", ".join(problems), problems[0] if problems else "?"))
             return 1
-        # 2026-09-23 事故 (§3.27): `systemctl is-active` **只说明进程在, 不代表在服务** ——
-        #   实测一次部署连着重启两次, 第二次启动卡在"绑定端口"之前, is-active 仍报 active,
-        #   而 cloudflared → 127.0.0.1:8769 已经是 **502** (MCP 全站不可用约 7 分钟, 靠
-        #   我手动发现)。所以这里**必须等端口真的在听**: 从 unit 的 ExecStart 取 --port,
-        #   逐个服务轮询 ss; 超时 = 部署失败 (非零退出), 别让"✅ 部署完成"盖住一次线上中断。
-        for svc, pt in _svc_ports(svcs).items():
-            # 注意: 用 if/then/fi 而不是 { ...; } —— 后者要写 {{ }} 做 % 转义, 实测容易漏掉
-            #   (第一版就漏了, bash 报 "{{: command not found", 检查静默失效)。
-            wait = ("for i in $(seq 1 20); do if ss -ltn 2>/dev/null | grep -q ':%s '; then "
-                    "echo LISTEN_OK; exit 0; fi; sleep 2; done; echo LISTEN_TIMEOUT; exit 3" % pt)
-            rc, out = run_remote(wait, timeout=120)
-            if "LISTEN_OK" in (out or ""):
-                print(f"   ✅ {svc} 端口 {pt} 在听")
-            else:
-                print(f"   ❌ {svc} 重启后 40s 内**没在监听** (端口 {pt}) —— MCP/接口此刻对外是 502。"
-                      f" journalctl -u {svc} -n 50")
-                return 1
     elif restart is not None:
         # 2026-09-15: 原先把 --no-restart 也报成"未匹配到服务映射" —— 会让人
         # 以为映射表缺项 (映射表其实是全的), 进而漏掉"服务仍在跑旧代码"这件事。

@@ -560,6 +560,203 @@ def _blocked_result(sub_id: int, gate: str, note: str, t0: float,
             "t": round(time.time() - t0, 1)}
 
 
+# ══ 2026-10-15 (owner 定调): 词表体检 —— 零命中词上报 + 好词范例 ═════════════
+# 背景 (实测 2026-10-15, product_subs.id=461):
+#   24 个词在清单内 **4,125 篇**语料里只命中 21 条, 其中 **21 个词零命中 (87.5%)**。
+#   根因**不是速度**(匹配 24 词仅 0.44s)、**也不是语料**(库里 4,125 篇),
+#   而是**词写成了"产品功能描述长句"** —— 匹配走 postgres
+#   `websearch_to_tsquery('english', kw)` = **隐式 AND**: 词里每个实词都必须出现。
+# 同语料对照实测 (product 461 的 sub 清单, 4,125 篇):
+#   "any app that adds words you tap to a review queue" (11 词) → 0
+#   "app that adds words to a review queue"             (8 词) → 0
+#   "app that adds words to a queue"                    (7 词) → 0
+#   "add words to review queue"                         (5 词) → 0
+#   "add words to anki"                                 (4 词) → 5   ← 大众工具名+自然动作
+#   "how to learn vocabulary"                           (4 词) → 90  ← 用户口语问句
+#   "vocabulary while reading"                          (3 词) → 32
+#   "how do you learn new words"                        (6 词) → 30
+#   → 同一语料换成"用户口语句式", 产出 15 → ~150 篇 (×10)。
+# ⇒ 所以: **零命中词必须主动上报给 agent**, 并附**好词范例**。owner 原话:
+#   「零命中的词要报告给 agent, 让 agent 修改关键词, 最好给 agent 反馈最佳的
+#     关键词范例, 例如 vibedollar 自订阅的关键词多轮优化后效果就很好」。
+#   → 范例直接取 product 139 (vibedollar 自订阅, 19 个 monitor 沉淀词, 实测入池 4,813)。
+KW_HEALTH_MIN_CORPUS = 200   # 清单内语料 < 此值 → 判"语料不足", 不指责词面
+KW_HEALTH_ZERO_BAD = 0.60    # 零命中词占比 ≥ 60% → keywords_too_narrow
+KW_HEALTH_ZERO_WEAK = 0.30   # ≥ 30% → keywords_weak
+KW_HEALTH_MAX_WORDS = 60     # 体检最多测这么多词 (实时 FTS 实测 ~32ms/词)
+KW_HEALTH_TOP_N = 5
+# 语料计数封顶 —— **性能关键**: post_store 实测 179 万行, 裸 count(*) + lower(sub) IN(...)
+#   走 idx_post_sub_utc 全索引扫 → **12.25s** (会拖垮工具调用); 外层套 LIMIT 后实测
+#   **18ms**(有语料) / **0.16ms**(零语料) —— 快 680 倍。我们只需要知道"够不够", 不需要精确值。
+#   超上限时 corpus_posts 记 封顶值+1 且 corpus_capped=True (文案用 "≥")。
+KW_HEALTH_CORPUS_CAP = 2000
+
+KW_PLAYBOOK: dict = {
+    "why": ("匹配是 websearch_to_tsquery 的**隐式 AND** —— 词里每个实词都必须在"
+            "同一篇帖子里出现。⇒ **词越长、越像产品说明书, 命中越接近 0。**"),
+    "rules": [
+        "写**目标用户自己会说的话**(口语 / 提问式), 不要写产品功能描述。",
+        "砍掉无实义的连接词 (app / that / to a / queue / with built in), 只留实词。",
+        "竞品词用**大众工具名 + 自然动作**('add words to anki' ✅); "
+        "不要'小众名 + alternative'('lingq alternative' ❌ 实测 0 命中)。",
+        "**领域黑话可以用**('sentence mining' / 'comprehensible input') —— "
+        "那是用户自己的说法, 实测有命中。",
+        "长度不是唯一因素: 'how do you learn new words'(6 词)=30 命中, "
+        "'app that adds words to a queue'(7 词)=0 —— 关键在**有没有实义 + 是否用户口吻**。",
+    ],
+    "templates": [
+        "how to <做某事>", "how do you <做某事>", "best way to <做某事>",
+        "<某事> while <另一件事>", "where to find <某类人/物>",
+        "<大众工具名> alternative", "<动作> <具体对象>",
+    ],
+    # ── 好词范例: 两个**实测零零命中**的已上线产品 (2026-10-15 体检) ──
+    #   风格 A = 口语问句 (product 139, vibedollar 自订阅; 19 词零命中 0/19,
+    #            清单内 166,116 篇语料命中 3,350 篇, 累计入池 4,813 条)
+    "good_examples": [
+        "how to get first customers",
+        "find customers on reddit",
+        "where to find b2b clients",
+        "where do my customers hang out",
+        "how to find b2b leads on reddit",
+        "b2b saas lead generation",
+        "reddit prospecting tool",
+        "best way to get first customers",
+        "how to find customers on reddit",
+        "reddit lead generation tool",
+    ],
+    #   风格 B = 短名词短语 (2-3 词): product 397 PulseBoard / 400 WalkLoop, 均 0 零命中
+    "good_examples_short": [
+        "feedback tool",            # PulseBoard: 2,908 命中
+        "feature requests",         # PulseBoard:   433
+        "product roadmap",          # PulseBoard:   269
+        "pet sitter schedule",      # WalkLoop:      64
+        "dog walking app",          # WalkLoop:      58
+        "pet sitting app",          # WalkLoop:      36
+    ],
+    "proven_styles": [
+        "风格 A · 口语问句 (4-6 词, 命中量最大): how to … / where to find … / "
+        "best way to … / how do you …",
+        "风格 B · 短名词短语 (2-3 词, 最稳): <品类> tool / <品类> app / "
+        "<核心名词> <核心名词>",
+        "两者都实测 0 零命中; 共同点是**全是实词、全是用户自己的说法**。",
+    ],
+    # ── 反例: product 461 原词里实测零命中的 (写成了产品功能描述) ──
+    "bad_examples": [
+        "any app that adds words you tap to a review queue",
+        "ebk reader with built in dictionary and review",
+        "tool to collect new words from articles",
+        "subtitle word lookup for language learning",
+        "lingq alternative",
+        "save looked up words automatically",
+    ],
+}
+
+
+def keyword_health(conn, sub_id: int, cap: int = KW_HEALTH_MAX_WORDS) -> dict:
+    """词表体检 (纯读, 零 LLM): **实时** FTS 统计每个在用语词的命中数。
+
+    为什么不能用 `product_keywords.hit_count`: 它是**累积列**, 新词要先跑几轮才有数,
+    而 agent 恰恰在"刚写完词"那一刻最需要反馈 —— 所以这里当场用当前语料实测。
+
+    返回: {total, measured, corpus_posts, sub_list_count,
+           zero_hit: [kw...], zero_hit_n, zero_hit_pct,
+           weak: [{kw,hit}], top: [{kw,hit}], verdict, advice, playbook}
+    verdict ∈ no_keywords / no_corpus / keywords_too_narrow / keywords_weak / ok
+    """
+    out: dict = {"total": 0, "measured": 0, "corpus_posts": 0, "corpus_capped": False,
+                 "sub_list_count": 0, "zero_hit": [], "zero_hit_n": 0,
+                 "zero_hit_pct": 0.0, "weak": [], "top": [],
+                 "verdict": "ok", "advice": ""}
+    try:
+        from vibedollar_v2.pipeline import post_store as _ps
+    except Exception as e:  # noqa: BLE001 — 拿不到匹配层就没法体检
+        out["err"] = str(e)[:120]
+        return out
+    try:
+        pid_row = conn.execute(
+            "SELECT product_id FROM product_subs WHERE id=?", (sub_id,)).fetchone()
+        pid = int((pid_row or [0])[0] or 0)
+        subs = [r[0] for r in conn.execute(
+            "SELECT sub FROM product_sub_list WHERE sub_id=?", (sub_id,)).fetchall()]
+        out["sub_list_count"] = len(subs)
+        kws = [r[0] for r in conn.execute(
+            "SELECT kw FROM product_keywords WHERE product_id=? "
+            "AND status IN ('active','monitor') ORDER BY hit_count DESC, kw",
+            (pid,)).fetchall()] if pid else []
+        out["total"] = len(kws)
+        if not kws:
+            out["verdict"] = "no_keywords"
+            out["advice"] = ("词表为空 — 用 vibe_keyword_add_batch 补词后才会产出候选。"
+                             "写词前先看 playbook 的 rules / good_examples。")
+            return out
+        if not subs:
+            out["verdict"] = "no_corpus"
+            out["advice"] = ("sub 清单为空 — 先 vibe_sub_list_update 定搜索面; "
+                             "只有清单内 sub 的语料才会被匹配。")
+            return out
+        try:
+            ph = ",".join("?" * len(subs))
+            # 外层 LIMIT = 计数封顶 (见 KW_HEALTH_CORPUS_CAP 说明: 裸 count 12.25s → 18ms)
+            out["corpus_posts"] = int(conn.execute(
+                "SELECT count(*) FROM (SELECT 1 FROM post_store "
+                "WHERE lower(sub) IN (" + ph + ") LIMIT %d) t"
+                % (KW_HEALTH_CORPUS_CAP + 1),
+                tuple(s.lower() for s in subs)).fetchone()[0] or 0)
+            out["corpus_capped"] = out["corpus_posts"] > KW_HEALTH_CORPUS_CAP
+        except Exception as e:  # noqa: BLE001 — 语料计数失败不阻断体检
+            out["corpus_posts"] = 0
+            out["corpus_err"] = str(e)[:80]
+        _cp = ("≥%d" % KW_HEALTH_CORPUS_CAP) if out["corpus_capped"] else str(out["corpus_posts"])
+        out["corpus_label"] = _cp
+        # 实时 FTS 逐词命中 (封顶 cap 个词, 防超大词表把工具调用拖慢)
+        hits: list = []
+        for kw in kws[:max(1, int(cap))]:
+            try:
+                hits.append((kw, len(_ps.fts_match(kw, subs=subs))))
+            except Exception:  # noqa: BLE001 — 单词失败不影响其余
+                hits.append((kw, -1))
+        hits = [h for h in hits if h[1] >= 0]
+        out["measured"] = len(hits)
+        if not hits:
+            return out
+        zero = [k for k, n in hits if n == 0]
+        out["zero_hit"] = zero[:40]
+        out["zero_hit_n"] = len(zero)
+        out["zero_hit_pct"] = round(100.0 * len(zero) / len(hits), 1)
+        out["weak"] = [{"kw": k, "hit": n} for k, n in hits if n == 1][:10]
+        out["top"] = [{"kw": k, "hit": n}
+                      for k, n in sorted(hits, key=lambda x: -x[1])
+                      if n > 0][:KW_HEALTH_TOP_N]
+        # ── 判级 + 给 agent 的下一步 ──
+        if out["corpus_posts"] < KW_HEALTH_MIN_CORPUS:
+            out["verdict"] = "no_corpus"
+            out["advice"] = (
+                "清单内只有 %s 篇语料 — 太少, 不是词面问题。先换/加**已在拉取池**的 "
+                "sub (vibe_sub_catalog 看候选 + vibe_sub_list_update --mode add), "
+                "或等后台批量取货。" % _cp)
+        elif out["zero_hit_pct"] >= KW_HEALTH_ZERO_BAD * 100:
+            out["verdict"] = "keywords_too_narrow"
+            out["advice"] = (
+                "库内有 %s 篇语料, 但 %d/%d 个词**一条都没命中** —— 词被写成了"
+                "产品功能描述。按 playbook.rules 与 good_examples 改成**用户口语句式**"
+                "(how to … / … while … / 大众工具名 + 自然动作), 用 "
+                "vibe_keyword_add_batch 覆盖后 ≤60s 生效。"
+                % (_cp, len(zero), len(hits)))
+        elif out["zero_hit_pct"] >= KW_HEALTH_ZERO_WEAK * 100:
+            out["verdict"] = "keywords_weak"
+            out["advice"] = (
+                "库内有 %s 篇, %d/%d 个词零命中 — 偏弱。建议把 zero_hit 里最长的几个"
+                "改短并改成口语问句 (见 playbook.good_examples)。"
+                % (_cp, len(zero), len(hits)))
+        else:
+            out["verdict"] = "ok"
+            out["advice"] = "词面命中正常 (库内 %s 篇, 零命中 %d/%d)。" % (
+                _cp, len(zero), len(hits))
+    except Exception as e:  # noqa: BLE001 — 体检是辅助信息, 绝不拖垮主流程
+        out["err"] = str(e)[:120]
+    return out
+
+
 
 
 # ── 循环活性告警 (2026-09-22) ─────────────────────────────────────────────

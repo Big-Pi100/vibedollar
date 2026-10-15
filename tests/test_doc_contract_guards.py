@@ -1225,21 +1225,76 @@ def t_top_commenters():
 
 
 def t_deploy_waits_for_port():
-    """1aj. 部署自证必须**等端口在听** (2026-09-23 事故: is-active=active 但 MCP 502 约 7 分钟)。
+    """1aj. 部署自证必须证明"**真在服务**", 不是"进程在"也不是"端口在听"。
 
-    `systemctl is-active` 问的是"进程在不在", 不是"在不在服务" —— uvicorn 卡在 bind 之前、
-    或半启动, 它都报 active。部署脚本当时因此打出了"部署完成", 而对外是 502。
+    两次事故叠加成这条规矩:
+      · 2026-09-23: `is-active` = active 但 MCP **502 约 7 分钟** (端口都没 bind 上)。
+      · 2026-10-15: 改成查端口后**又假绿了一次** —— 老进程卡在 uvicorn
+        `Waiting for connections to close`, **一直占着 127.0.0.1:8769 直到 90s 超时被 SIGKILL**,
+        于是 `ss` 立刻命中、"✅ 部署完成"照打, 而 cloudflared 同期 10 条 connection refused
+        (含公网真实请求), **一次约 95 秒的线上中断被盖住**。
+    所以现在必须**三证齐全**: ① 端口在听 ② MainPID 换了(证明是新实例) ③ MCP `initialize`
+    真握手 200 且响应含 serverInfo。
     """
-    print("== 1aj. 部署自证: 等端口在听 (is-active 不够) ==")
+    print("== 1aj. 部署自证: 真在服务 (端口在听 ≠ 服务可用) ==")
     dp = src("scripts/deploy_python.py")
     ck("def _svc_ports(" in dp and "--port" in dp and "ExecStart" in dp,
        "1aj.a 从 unit 的 ExecStart 取 --port")
-    ck("LISTEN_OK" in dp and "LISTEN_TIMEOUT" in dp and "ss -ltn" in dp,
-       "1aj.b ss -ltn 轮询端口, 超时算部署失败")
-    ck('if "LISTEN_OK" in (out or "")' in dp and "return 1" in dp,
-       "1aj.c 看不到 LISTEN_OK 就算失败 -> return 1 (不许让「部署完成」盖住一次线上中断)")
+    ck("def _probe_cmd(" in dp and "%{http_code}" in dp and "serverInfo" in dp
+       and "grep -q serverInfo" in dp,
+       "1aj.b ★真握手: MCP initialize 必须 200 **且** 响应含 serverInfo")
+    ck("def _svc_pids(" in dp and "MainPID" in dp and "新实例" in dp
+       and "MainPID 未变" in dp,
+       "1aj.c ★新实例证明: MainPID 必须变 —— 否则可能还在跑旧实例 (这次假绿的直接成因)")
+    ck("conn: connection refused" not in dp and "PROBE_READY" in dp and "PROBE_TIMEOUT" in dp,
+       "1aj.d 探针对**端口占着但已不可用**也判不就绪 (轮询到真 200 为止)")
+    ck('if not ok:' in dp and "return 1" in dp and "未真就绪" in dp,
+       "1aj.e 不就绪 = 部署失败 return 1 (不许让「部署完成」盖住一次线上中断)")
+    # 2026-10-15 追加: 计时必须**远端**做。实测同一台机真停 3 秒, 本机口算 41 秒
+    #   (把 SSH 往返算进去) —— 每次部署都误报的 🟡 等于没有告警。
+    ck("p0=$(date +%s)" in dp and "PROBE_SECONDS=" in dp
+       and "r0=$(date +%s)" in dp and "RESTART_SECONDS=" in dp,
+       "1aj.f ★停机计时在远端 (本机计时会把 SSH 往返算成停机 → 每次都误报)")
+    ck("停机时长" in dp and "downtime > 30" in dp,
+       "1aj.g 报出停机时长, > 30s 给 🟡 (不再静默)")
+    # 2026-10-15 追加: 探针自己**绝不能**用非零退出 —— run_remote 对非零 rc 会重试 3 次,
+    #   实测把一次"60s 超时"放大成 **229 秒**白等。
+    _probe_body = dp.split("def _probe_cmd(", 1)[-1].split("\ndef ", 1)[0]
+    ck("exit 0" in _probe_body and "exit 3" not in _probe_body,
+       "1aj.h ★探针无论成败都 exit 0 (用 stdout 标记), 否则被 run_remote 重试放大 3 倍",
+       _probe_body[-160:])
+    # 2026-10-15 追加: payload **必须** json.dumps —— 手写拼接漏过一个引号
+    #   (`"capabilities":{},clientInfo`), 远端 JSON 非法 → curl 恒返 **400**,
+    #   把"服务其实 8 秒就绪"误报成"未就绪"。
+    ck("_MCP_PAYLOAD = json.dumps(" in dp and "import json" in dp,
+       "1aj.j ★MCP payload 用 json.dumps 生成 (手写拼接漏引号 → 恒 400)")
+    try:
+        _dp = _load_deploy_python()
+        import json as _json
+        _p = _json.loads(_dp._MCP_PAYLOAD)
+        ck(_p["method"] == "initialize"
+           and _p["params"]["clientInfo"]["name"] == "deploy-probe"
+           and _p["params"]["protocolVersion"],
+           "1aj.k ★payload 是**合法 JSON** 且字段齐全 (真解析一遍, 不只是看字符串)")
+    except Exception as _e:  # noqa: BLE001
+        ck(False, "1aj.k ★payload 是合法 JSON 且字段齐全", str(_e))
+    # 2026-10-15 追加: --check-only 必须**分批**。原来拼成一条 ssh 命令, 本机 (Windows)
+    #   实测 ~8KB 处截断: 30 个文件 (7,684 字符) OK, 40 个 (10,152 字符) 直接
+    #   `unexpected EOF while looking for matching '"'` —— 全量比对根本跑不了。
+    ck("BATCH = 20" in dp and "for i in range(0, len(files), BATCH)" in dp,
+       "1aj.l ★--check-only 分批 (单条 ssh 命令 ~8KB 会被截断)")
     doc = src("docs/core/08-incidents-conventions.md")
-    ck("is-active" in doc and "端口在听" in doc, "1aj.d 事故与纪律写进 docs/core/08 (§3.27)")
+    ck("is-active" in doc and "端口在听" in doc, "1aj.m 事故与纪律写进 docs/core/08 (§3.27)")
+
+
+def _load_deploy_python():
+    """把 scripts/deploy_python.py 当模块加载 (供 1aj.k 真解析 payload)。"""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "_dep_probe_test", str(ROOT / "scripts" / "deploy_python.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def t_style_corpus():
@@ -1373,9 +1428,16 @@ def t_cleanup_and_pay_probe():
     ck("def cleanup_trend_alerts(days: list[dict], intake_24h" in sa
        and "正常 churn, 非帽错位" in sa and "_intake * 1.2" in sa,
        "1ap.a 删除量大 ≠ 缺陷: 与 24h 采集量比 (<=1.2x = 出窗轮转的正常 churn)")
-    ck('cleanup_trend_alerts(m.get("cleanup_days") or [], m.get("comment_new_24h"))' in sa,
-       "1ap.b judge() 把采集量传进去")
+    ck('cleanup_trend_alerts(m.get("cleanup_days") or [], m.get("intake_24h"))' in sa,
+       "1ap.b judge() 把**合计**采集量传进去 (2026-10-15 修: 原来是 comment_new_24h —— "
+       "只有评论, 而分子是 post+comment 合计 ⇒ 量纲错 3.3×)")
+    ck('net_trend_alerts(m.get("net_days") or [])' in sa and "连续 %d 天净减" in sa,
+       "1ap.f ★主判据 = 逐日净变化的**方向连续性** (owner 2026-10-15 定调: "
+       "连续净减=问题 / 上下浮动=稳态)")
     oc = src("scripts/ops/ops_check.py")
+    ck("net_days" in oc and "store_metrics_hist" in oc and "intake_24h" in oc,
+       "1ap.g ops_check 供数: store_metrics 历史 → 逐日 Δ → net_days + intake_24h "
+       "(取货量 = 删除 + Δ, 不用 fetched_at)")
     ck("api.creem.io" in oc and "creem_api" in oc and "mcp_host" in oc,
        "1ap.c 付款探针改成探**真实端点** (原来 'creem' 探的是我们自己的域名 → 语义错位)")
     ins = src("scripts/ops/inspect.py")

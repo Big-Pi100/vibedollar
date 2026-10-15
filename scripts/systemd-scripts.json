@@ -12,7 +12,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/mcp_server.py",
    "repo": "vibedollar_v2/mcp_server.py",
-   "md5": "e4d17b7bf4bb9d56aef85866c6bffc63",
+   "md5": "a3431865dc274b80f4ca0190da78c755",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -84,7 +84,7 @@
   {
    "live": "/opt/vibedollar/ops/ops_check.py",
    "repo": "scripts/ops/ops_check.py",
-   "md5": "f6f8443ec84ff50f7551f02548dba4b2",
+   "md5": "60083d1f636a7a6b9a37fa571c565c57",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -100,7 +100,7 @@
   {
    "live": "/opt/vibedollar/ops/pg_backup.sh",
    "repo": "ops/pg_backup.sh",
-   "md5": "966437ac0faf2536405be10aae3e40c7",
+   "md5": "69c9425611a6212f2dfce9221a9d49d2",
    "in_repo": true,
    "need_exec": true,
    "exec_why": "cron 直接执行 (0 3 * * *)"
@@ -108,7 +108,7 @@
   {
    "live": "/opt/vibedollar/ops/store_alerts.py",
    "repo": "scripts/ops/store_alerts.py",
-   "md5": "4873da50ad218ff06b7ea2544a0b2b71",
+   "md5": "089df77dc96c9240288c05a07ce1009d",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -755,6 +755,7 @@
    "scripts/ops/health_probe.py",
    "scripts/ops/inspect.py",
    "scripts/ops/inspect_schema.py",
+   "scripts/ops/mcp-latency-probe.sh",
    "scripts/ops/rotate.sh",
    "scripts/ops/send_health_report.py",
    "scripts/ops_server.py",

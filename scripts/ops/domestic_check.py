@@ -30,6 +30,18 @@ PORTS = [80, 443, 8100, 8200]
 DISK_WARN_PCT = 85
 MEM_FREE_WARN_MB = 60
 
+# 外网可达性探测 (2026-10-15 新增) —— 见下 §6 注释
+# ⚠️ 预算: 探测总耗时须留出余量(运维机 inspect.py 拉本探针的 timeout 是 120s,
+#    其余各段约 5-10s)。N×timeout×2 目标 = 3×8×2 = 最坏 48s。
+REACH_N = 3
+REACH_TIMEOUT = 8
+REACH_BAD_PCT = 80
+REACH_MCP_URL = "https://mcp.vibedollar.net/mcp"
+REACH_SITE_URL = "https://vibedollar.net/"
+REACH_PAYLOAD = ('{"jsonrpc":"2.0","id":1,"method":"initialize","params":'
+                 '{"protocolVersion":"2024-11-05","capabilities":{},'
+                 '"clientInfo":{"name":"domestic-probe","version":"1.0"}}}')
+
 
 def sh(cmd: str, timeout: int = 15) -> str:
     try:
@@ -115,6 +127,44 @@ def main() -> int:
         out["reconcile_log_age_h"] = round((time.time() - os.path.getmtime(rl)) / 3600.0, 1)
     except Exception:  # noqa: BLE001
         out["reconcile_log_bytes"] = None
+
+    # 6. 外网可达性 —— **「国内视角」** (2026-10-15 新增)
+    #    为什么: 业务机与运维机**都在新加坡**, 它们探 mcp.vibedollar.net 走的是海外路径,
+    #    永远是绿的; 而国内用户走的是「国际出口 → Cloudflare 边缘」这条最脆弱的链路
+    #    (实测 TCP 0.4-0.9s / TLS 0.7-7.8s, 偶发握手超时)。**只有这台国内机看得见**。
+    #    只读探测, 无副作用; 单项失败不影响其余段。
+    reach = {}
+    for _name, _url, _post in (("mcp", REACH_MCP_URL, True), ("site", REACH_SITE_URL, False)):
+        _ok, _tts = 0, []
+        for _ in range(REACH_N):
+            # 注意: 这里**不能**用 % 格式化 —— curl 的 %{http_code} 会被 Python 当成格式符
+            _cmd = ("curl -s -o /dev/null -w '%{http_code} %{time_starttransfer}' "
+                    "--connect-timeout 5 --max-time " + str(REACH_TIMEOUT) + " ")
+            if _post:
+                _cmd += ("-X POST -H 'Content-Type: application/json' "
+                         "-H 'Accept: application/json, text/event-stream' -d '"
+                         + REACH_PAYLOAD + "' ")
+            _cmd += "'" + _url + "'"
+            _p = sh(_cmd, timeout=REACH_TIMEOUT + 5).split()
+            if _p and _p[0] == "200":
+                _ok += 1
+                try:
+                    _tts.append(float(_p[1]))
+                except Exception:  # noqa: BLE001
+                    pass
+        _tts.sort()
+        _rate = round(_ok * 100.0 / REACH_N) if REACH_N else 0
+        reach[_name] = {
+            "ok": _ok,
+            "fail": REACH_N - _ok,
+            "rate_pct": _rate,
+            "p50_ttfb": round(_tts[len(_tts) // 2], 3) if _tts else None,
+            "max_ttfb": round(_tts[-1], 3) if _tts else None,
+        }
+        if _rate < REACH_BAD_PCT:
+            issues.append("[reach] %s 国内可达率 %d%% (<%d%%) — 跨境链路异常, 用户可能连不上"
+                          % (_name, _rate, REACH_BAD_PCT))
+    out["reach"] = reach
 
     out["issues"] = issues
     out["status"] = "\U0001F534" if issues else "\u2705"

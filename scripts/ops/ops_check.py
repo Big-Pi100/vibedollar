@@ -584,6 +584,45 @@ def sh(cmd, timeout=20):
         return ""
 
 
+# ── comment_store 去重子版块数 —— **进程内只算一次** (2026-10-15) ────────────────
+# 背景: `COUNT(DISTINCT lower(sub)) FROM comment_store` 是 comment_store **全表扫描**,
+#   且 `lower()` 包住列 → 索引失效。2026-10-15 实测 **59.3s/次**
+#   (见 docs/ops-check-240s-超时排查-2026-10-15.md; 作者 §3.42 记的 32.3s 已随数据量翻倍)。
+#   ⚠️ 而它在 **§11 (C2 进度)** 与 **§14 (库存)** 各算了一遍 → 白花 ~59s/轮。
+# 现在: 两处共用**同一次**结果。附带好处: 消除两段之间的**数据漂移** —— 原来是两次独立
+#   快照, 数据在动时 §11 与 §14 报的 comment_subs 可能差几行。
+# ⚠️ 口径**保持精确**: 不用 pg_stats.n_distinct 估算 (它**大小写敏感**, 12,736 vs 精确
+#   35,494) —— 换口径比慢更糟, 这是作者 §3.42 已试过并否决的路。
+#
+# ── 2026-10-15 (第二步): 改用**松散索引扫描** (loose index scan) ────────────────
+# 原写法 `SELECT COUNT(DISTINCT lower(sub)) FROM comment_store` 的实测 (20,093,484 行):
+#   `Seq Scan 31.3s (read=1,268,439 块) → Sort (work_mem=4MB → **外部归并落盘 652MB**)`
+#   → 合计 **77.3s** (作者 §3.42 记的 32.3s 已随数据量涨到 2~3 倍)。
+# `enable_seqscan=off` 也没救 (72.4s —— 计划变成 Index Scan, 1.69M 块读 ≈ 整个堆, 不是 index-only)。
+# 新写法的原理: `idx_comment_sub_lower (lower(sub), fetched_at)` 已按 lower(sub) 有序,
+#   于是"递归地取下一个更大的值"只需 **distinct 数** 次索引探针, 而不是扫 2009 万行。
+# 实测 (2026-10-15, 同一时刻对照, 同一次会话):
+#   松散扫描 **16.4s → 57460**   |   COUNT(DISTINCT) **58.6–77.3s → 57460** (逐字相同)
+#   → **口径完全不变**, 且**按 distinct 数伸缩**: 行数再涨也不会变慢。
+# 上界: 递归次数 = comment_store 里的 distinct sub 数 (当前 57,460; 受目录 sub 总数 ~141k 约束)。
+_C_COMMENT_SUBS = None
+_COMMENT_SUBS_SQL = (
+    "WITH RECURSIVE lo(v) AS ("
+    "  SELECT min(lower(sub)) FROM comment_store"
+    "  UNION ALL"
+    "  SELECT (SELECT min(lower(sub)) FROM comment_store WHERE lower(sub) > lo.v)"
+    "    FROM lo WHERE lo.v IS NOT NULL"
+    ") SELECT count(*) FROM lo WHERE v IS NOT NULL")
+
+
+def comment_subs_exact(conn) -> int:
+    """distinct sub 数 (松散索引扫描) —— 首次调用真查, 之后走进程内缓存。"""
+    global _C_COMMENT_SUBS
+    if _C_COMMENT_SUBS is None:
+        _C_COMMENT_SUBS = int(conn.execute(_COMMENT_SUBS_SQL).fetchone()[0] or 0)
+    return int(_C_COMMENT_SUBS)
+
+
 # 1. 服务
 for s in ["mcp-server", "v3-backend", "cloudflared", "vibedollar-creem",
           "pool-phase",
@@ -1375,36 +1414,91 @@ except Exception as e:
     OUT["quality"] = {"err": str(e)[:60], "status": "⚠️"}
 
 # 11. 备份健康 (R28 2026-08-26: PG dump 新鲜度/大小/轮转 — 备份故障可巡检)
+# ⚠️ 2026-10-15 修复: 判据停留在 **2026-09-17 分层之前** —— 原先只 `os.listdir` 顶层,
+#   而生产者从那天起把 dump 写进 **meta/ (日备) 与 full/ (周备)** 子目录 (见
+#   ops/pg_backup.sh)。于是顶层只剩迁移前的 7 个遗留扁平 dump (09-10~09-16),
+#   判据读到的"最新"永远是 09-16 → **每天误报 🔴「备份停摆」**(实测 709h / 29.5 天)。
+#   实测真相: `meta/vibedollar_meta_<今天>_0300.dump` 天天在产, `backup.status` = OK,
+#   cron `0 3 * * * /opt/vibedollar/ops/pg_backup.sh` 正常, `backup.log` 每天 OK。
+#   同时补两件本来就该有的:
+#     · 读 `backup.status` (生产者自报 key=value; pg_backup.sh 注释写明"巡检直接读")
+#       —— 这样"生产者死了"与"没拉到东西"能分开; 此前 ops_check **从不读它**;
+#     · 单列遗留扁平 dump 的份数/体积 (pg_backup.sh:110 的 `tail -n +8` 让这 7 份
+#       **永远留下**: 只有新扁平 dump 才把它挤下去, 而新文件不再产生 → 实测 ~4.6GB 白占盘)。
+#       **只报不删** (回收属 owner 决策)。
 try:
     bd = OUT.setdefault("backup", {})
-    _bdir = "/opt/vibedollar/data/backups"
-    dumps = []
-    for _f in os.listdir(_bdir):
-        if _f.endswith(".dump"):
-            _p = os.path.join(_bdir, _f)
-            dumps.append((os.path.getmtime(_p), os.path.getsize(_p), _f))
-    dumps.sort(reverse=True)
-    if not dumps:
+    _bk = "/opt/vibedollar/data/backups"
+    _meta_dir = os.path.join(_bk, "meta")
+    _full_dir = os.path.join(_bk, "full")
+
+    def _newest(d, pat):
+        try:
+            _fs = [os.path.join(d, f) for f in os.listdir(d)
+                   if fnmatch.fnmatch(f, pat)]
+        except Exception:  # noqa: BLE001
+            return ""
+        return max(_fs, key=os.path.getmtime) if _fs else ""
+
+    def _cnt(d, pat):
+        try:
+            return len([f for f in os.listdir(d) if fnmatch.fnmatch(f, pat)])
+        except Exception:  # noqa: BLE001
+            return 0
+
+    # 生产者自报 (单行 key=value)
+    _ps = {}
+    try:
+        with open(os.path.join(_bk, "backup.status"), encoding="utf-8") as _fh:
+            for _ln in _fh:
+                if "=" in _ln:
+                    _k, _v = _ln.split("=", 1)
+                    _ps[_k.strip()] = _v.strip()
+    except Exception:  # noqa: BLE001
+        pass
+    bd["producer"] = _ps.get("status", "?")
+    bd["producer_ts"] = _ps.get("ts", "")
+
+    _m = _newest(_meta_dir, "vibedollar_meta_*.dump")
+    _f = _newest(_full_dir, "vibedollar_full_*.dump")
+    bd["meta_count"] = _cnt(_meta_dir, "vibedollar_meta_*.dump")
+    bd["full_count"] = _cnt(_full_dir, "vibedollar_full_*.dump")
+    _legacy = [f for f in os.listdir(_bk) if fnmatch.fnmatch(f, "vibedollar_*.dump")]
+    if _legacy:
+        bd["legacy_flat_n"] = len(_legacy)
+        bd["legacy_flat_mb"] = round(
+            sum(os.path.getsize(os.path.join(_bk, f)) for f in _legacy) / 1048576, 1)
+
+    if not _m:
         bd["status"] = "🔴"
-        bd["alert"] = "无 PG dump (备份从未成功)"
+        bd["alert"] = "meta/ 无元数据 dump (备份从未成功?)"
     else:
-        _latest_ts, _size, _name = dumps[0]
-        age_h = (time.time() - _latest_ts) / 3600
-        bd["latest"] = _name
-        bd["age_h"] = round(age_h, 1)
+        _age_h = (time.time() - os.path.getmtime(_m)) / 3600
+        _size = os.path.getsize(_m)
+        bd["latest"] = os.path.basename(_m)
+        bd["age_h"] = round(_age_h, 1)
         bd["size_mb"] = round(_size / 1048576, 1)
-        bd["count"] = len(dumps)
-        if age_h > 26:
+        if _ps.get("status") == "FAIL":
             bd["status"] = "🔴"
-            bd["alert"] = f"最新 dump {age_h:.0f}h 前 (超 24h — 备份停摆?)"
+            bd["alert"] = ("生产者自报 FAIL (stage=%s) %s"
+                           % (_ps.get("stage", "?"), (_ps.get("detail") or "")[:60]))
+        elif _age_h > 26:
+            bd["status"] = "🔴"
+            bd["alert"] = f"元数据 dump {_age_h:.0f}h 前 (超 24h — 备份停摆?)"
         elif _size == 0:
             bd["status"] = "🔴"
-            bd["alert"] = "最新 dump 大小 0 (损坏?)"
-        elif len(dumps) > 8:
-            bd["status"] = "⚠️"
-            bd["alert"] = f"dump 数 {len(dumps)} > 8 (轮转失效?)"
+            bd["alert"] = "元数据 dump 大小 0 (损坏?)"
+        elif bd["meta_count"] > 8:
+            bd["status"] = "🟡"
+            bd["alert"] = f"元数据 dump 数 {bd['meta_count']} > 8 (轮转失效?)"
         else:
             bd["status"] = "✅"
+    # 周备 (周日): 阈值放宽到 14 天 —— 停两周才是问题 (元数据每日更新会掩盖它)
+    if _f:
+        bd["full_age_d"] = round((time.time() - os.path.getmtime(_f)) / 86400, 1)
+        if bd["full_age_d"] > 14 and bd["status"] == "✅":
+            bd["status"] = "🟡"
+            bd["alert"] = f"语料全量 dump {bd['full_age_d']:.0f} 天前 (周备停跑?)"
 except Exception as e:
     OUT["backup"] = {"status": "⚠️", "err": str(e)[:60]}
 
@@ -1554,12 +1648,16 @@ try:
         _pool["catalog_fetched_1h"] = _last_h
         _pool["catalog_last_ts"] = _last_ts
         # 2026-09-17 (owner "补"): 进度/量纲/广度/待补 —— 一眼看出"离跑完多远"
+        # 2026-10-15: 原先这里还**内嵌**了一个 `(SELECT count(DISTINCT lower(sub))
+        #   FROM comment_store)` (实测 58.6–77.3s), 而 §14 库存段又独立算了一遍同样的东西。
+        #   现在去掉内嵌, 两处统一走 comment_subs_exact() 的单次结果 (见该函数上方说明:
+        #   内部已改为**松散索引扫描**, 16.4s)。
+        #   → 列序随之左移一位: _r2[3] 现在是"待补" (_r2[4] 已消失)。
         _r2 = _c11.execute(
             "SELECT count(1) FILTER (WHERE COALESCE(posts_90d,-1) >= 1), "
             "       count(1) FILTER (WHERE COALESCE(posts_90d,-1) >= 1 "
             "                          AND COALESCE(comments_90d,-1) >= 0), "
             "       count(1) FILTER (WHERE COALESCE(comments_90d,-1) >= 0), "
-            "       (SELECT count(DISTINCT lower(sub)) FROM comment_store), "
             "       count(1) FILTER (WHERE over18=0 AND (num_posts>=50 OR num_posts<0) "
             "            AND (COALESCE(fetched,0)=0 OR posts_90d IS NULL OR posts_90d<0 "
             "                 OR comments_90d IS NULL OR comments_90d<0)) "
@@ -1567,8 +1665,8 @@ try:
         _pool["plan_subs"] = int(_r2[0] or 0)
         _pool["dims_covered_plan"] = int(_r2[1] or 0)
         _pool["dims_covered_all"] = int(_r2[2] or 0)
-        _pool["comment_subs"] = int(_r2[3] or 0)
-        _pool["c2_pending"] = int(_r2[4] or 0)
+        _pool["comment_subs"] = comment_subs_exact(_c11)
+        _pool["c2_pending"] = int(_r2[3] or 0)
         _rate1h = max(1, int(_last_h or 0))
         # P3-c (2026-09-18, owner): C2 尾巴 ETA 改**净速率**口径 ——
         #   旧写法 = 待补 ÷ "近 1 小时体检行数" ÷ 24, 那是 C2 **连续在跑**时的瞬时速率;
@@ -1966,9 +2064,19 @@ try:
         #   上面那些是巡检现场能负担的估算/抽样; 精确值每天算一次, 这里读缓存 + 标计算时刻,
         #   超过 26h 没更新就 🟡 (报告里继续用估算值, 但明说它过期了)。
         try:
-            _smr = c14.execute(
+            # 2026-10-15: **取 14 天历史** (原先只取最新一条) —— 供下面 C2 段算**逐日净变化**。
+            #   判据 (owner 定调): 连续每天净减 = 问题; 上下浮动 = 稳态 ⇒ 必须有序列才能判。
+            _smrs = c14.execute(
                 "SELECT ts, detail FROM run_log WHERE event='store_metrics' AND ok=1 "
-                "ORDER BY id DESC LIMIT 1").fetchone()
+                "ORDER BY id DESC LIMIT 14").fetchall()
+            _hist = []
+            for _r0, _r1 in _smrs:
+                _m1 = dict(re.findall(r"([a-z_]+)=([\w.\-]+)", str(_r1 or "")))
+                _hist.append({"date": str(_r0)[:10],
+                              "comment_rows": int(_m1.get("comment_rows") or 0),
+                              "post_rows": int(_m1.get("post_rows") or 0)})
+            _sv["store_metrics_hist"] = _hist
+            _smr = (_smrs[0] if _smrs else None)
             if _smr:
                 _sts, _sdet = str(_smr[0]), str(_smr[1] or "")
                 _smd = dict(re.findall(r"([a-z_]+)=([\w.\-]+)", _sdet))
@@ -1990,11 +2098,14 @@ try:
         _sv["post_tsv_null"] = (OUT.get("integrity") or {}).get("tsv_null")
         _sv["comment_rows"] = int(
             c14.execute("SELECT COUNT(*) FROM comment_store").fetchone()[0] or 0)
-        # §3.42 修正: 这里**保持精确口径** COUNT(DISTINCT lower(sub)) (32.3s)。
+        # §3.42 修正: 这里**保持精确口径** dist=lower(sub) 的去重计数。
         #   我先试过用 pg_stats 的 n_distinct 估算, 但它给的是**大小写敏感**的 distinct
-        #   (12,736 vs 精确的 35,494) —— 换口径比慢更糟, 而且索引建好后预算已经够。
-        _sv["comment_subs"] = int(c14.execute(
-            "SELECT COUNT(DISTINCT lower(sub)) FROM comment_store").fetchone()[0] or 0)
+        #   (12,736 vs 精确的 35,494) —— 换口径比慢更糟。
+        # 2026-10-15: `COUNT(DISTINCT lower(sub))` 实测 **58.6–77.3s** (20.09M 行; §3.42
+        #   记的 32.3s 已随数据量涨 2~3 倍, 且 work_mem=4MB → 排序落盘 652MB);
+        #   而 §11 (C2 进度) 也用同一个值 → 改为**两处共用一次结果**, 且内部换成
+        #   **松散索引扫描** (16.4s, 口径逐字不变) —— 见 comment_subs_exact 上方说明。
+        _sv["comment_subs"] = comment_subs_exact(c14)
         # 新鲜度 (comment_store 10 万级 → 全表聚合可接受)
         _last = c14.execute("SELECT MAX(fetched_at) FROM comment_store").fetchone()[0]
         _sv["comment_last_fetch"] = str(_last or "")
@@ -2058,16 +2169,32 @@ try:
         except Exception as _be:  # noqa: BLE001 — 指标失败不影响巡检主体
             _sv["comment_lead_bot_msg"] = "占比判定不可用: %s" % (str(_be)[:80],)
         # 锚点陈旧度 (订阅清单 ∪ 池内) — 评论刷新的覆盖目标
+        # ⚠️ 2026-10-15 改写: 原写法先 `GROUP BY` **整张** comment_store 求出**所有** sub 的
+        #   MAX(fetched_at) (实测 57,463 组 / Parallel Seq Scan 20.09M 行 / **29.5s**), 再与
+        #   anchor 做 LEFT JOIN —— 而 **anchor 只有 246 个** ⇒ 为 246 个目标扫了 2009 万行,
+        #   浪费 233 倍。
+        #   改成**按 anchor 定向探测**: anchor 只有 246 行 → 嵌套循环, 每个 anchor 走
+        #   `idx_comment_sub_lower` 取 max(fetched_at) / 探有无行。实测 **29.5s → 9ms**。
+        # 等价性 (实测两侧均 `246 / 陈旧 21`, 逐字相同):
+        #   原判据 `l.s IS NULL OR l.f < cutoff`:
+        #     · `l.s IS NULL` ⟺ 该 sub 在 comment_store **一行都没有**
+        #     · `l.f` = MAX(fetched_at); 无行或**全为 NULL** 时 l.f 为 NULL → 比较得 NULL → FILTER 假
+        #   新判据 `NOT has_row OR m < cutoff`: has_row 用 **EXISTS**(不是 count(*), 那会扫整段),
+        #     m 为 NULL 时比较同样得 NULL → FILTER 同样假。**两侧同构**。
+        #   ⚠️ 刻意不用更短的 `NOT EXISTS(有 fetched_at >= cutoff 的行)`: 那种写法在
+        #      "有行但 fetched_at 全为 NULL" 时会判成**陈旧**, 与原口径相反 (当前实测 0 行属该
+        #      情形, 但写成等价形式就不必依赖这个偶然事实)。
         _anc = c14.execute(
             "WITH anchor AS ("
             "  SELECT DISTINCT lower(psl.sub) AS s FROM product_sub_list psl "
             "  JOIN product_subs ps ON ps.id = psl.sub_id WHERE ps.status='active' "
-            "  UNION SELECT lower(sub) FROM sub_monitor WHERE status='active'), "
-            "last AS (SELECT lower(sub) AS s, MAX(fetched_at) AS f "
-            "         FROM comment_store GROUP BY 1) "
-            "SELECT COUNT(*), COUNT(*) FILTER (WHERE l.s IS NULL "
-            "  OR l.f::timestamp < now() - interval '3 day') "
-            "FROM anchor a LEFT JOIN last l ON l.s = a.s").fetchone()
+            "  UNION SELECT lower(sub) FROM sub_monitor WHERE status='active') "
+            "SELECT COUNT(*), COUNT(*) FILTER (WHERE NOT t.has_row "
+            "  OR t.m::timestamp < now() - interval '3 day') "
+            "FROM (SELECT a.s, "
+            "        EXISTS (SELECT 1 FROM comment_store c WHERE lower(c.sub)=a.s) AS has_row, "
+            "        (SELECT max(c.fetched_at) FROM comment_store c WHERE lower(c.sub)=a.s) AS m "
+            "      FROM anchor a) t").fetchone()
         _sv["anchor_total"] = int((_anc or [0, 0])[0] or 0)
         _sv["anchor_stale"] = int((_anc or [0, 0])[1] or 0)
         # 锁 / 长事务 — 09-13 语料库停产事故的直接检测器
@@ -2139,6 +2266,29 @@ try:
                                "comment": int(_mm.group(2))})
         _sv["cleanup_days"] = _cdays
         _sv["cleanup_last"] = _cdays[0] if _cdays else None
+        #  C2 (2026-10-15 owner 定调): **逐日净变化** —— 主判据从"单日删除量多大"改成
+        #     "**方向是否连续**": 连续每天净减 = 问题; 上下浮动 = 稳态。
+        #     口径: Δ = 当日行数 − 前一日行数 (两个相邻 `store_metrics` **精确值**之差);
+        #     **取货量 (gross) = 删除量 + Δ** —— 自洽, 且完全不依赖 `fetched_at`
+        #     (那量的是"幸存者": 取货后又被 rank-cap 删掉的不算; 实测 post 两口径差 6.7×)。
+        _hist = _sv.get("store_metrics_hist") or []
+        _net = []
+        for _i, _d in enumerate(_hist):
+            if _i + 1 >= len(_hist):
+                break                       # 最早那天没有"前一天", 算不出 Δ
+            _p = _hist[_i + 1]
+            _o = next((c for c in _cdays if c["ts"][:10] == _d["date"]), None)
+            if not _o:
+                continue                    # 缺了 cleanup 记录就不造数 (宁可少一天)
+            _net.append({"date": _d["date"],
+                         "post": int(_d["post_rows"]) - int(_p["post_rows"]),
+                         "comment": int(_d["comment_rows"]) - int(_p["comment_rows"]),
+                         "post_out": int(_o["post"]), "comment_out": int(_o["comment"])})
+        _sv["net_days"] = _net
+        if _net:
+            _n0 = _net[0]
+            _sv["intake_24h"] = ((_n0["post_out"] + _n0["post"])
+                                 + (_n0["comment_out"] + _n0["comment"]))
         #  D. 抽样"超窗未清" (取 posts_90d 最大的 20 个 sub, 走 idx_post_sub_lower 索引)
         _tops = [str(r[0]) for r in c14.execute(
             "SELECT LOWER(btrim(regexp_replace(display_name,'^/?r/','','i'))) AS s "

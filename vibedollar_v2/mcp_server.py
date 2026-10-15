@@ -3628,6 +3628,42 @@ def sub_pool_stats(conn, api_key: str) -> dict:
     return out
 
 
+def _kw_playbook() -> dict:
+    """好词范例库 (2026-10-15 owner 定调) —— 取 vibe-dollar 自订阅的沉淀词做法。
+
+    实测依据: 匹配是 `websearch_to_tsquery` 的**隐式 AND**, 词越长/越像产品说明书,
+    命中越接近 0 (product 461: 4,125 篇语料, 24 词仅 21 条命中, 21 词零命中)。
+    范例来自 product 139 (vibedollar 自订阅, monitor 沉淀态, 累计入池 4,813)。
+    取不到就返回空 dict (绝不抛)。
+    """
+    try:
+        from vibedollar_v2.pipeline import product_match as _pm
+        return _pm.KW_PLAYBOOK
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _keyword_health_for(sub_id: int, conn) -> dict:
+    """2026-10-15 (owner 定调): 词表体检的统一出口 —— **零命中词上报 + 好词范例**。
+
+    挂在三个 agent 必经的出口上 (`vibe_keywords` / `vibe_sub_health` /
+    `vibe_keyword_add_batch` 的返回), 让 agent 每次看词表都能立刻知道:
+    "哪些词在当前语料里一条都没命中, 以及好词长什么样"。
+
+    成本: 实时 FTS 逐词 (实测 ~32ms/词, 封顶 60 词)。任何异常都降级成 {}, 绝不
+    影响主工具返回。
+    """
+    try:
+        from vibedollar_v2.pipeline import product_match as _pm
+        return _pm.keyword_health(conn, sub_id)
+    except Exception as e:  # noqa: BLE001 — 体检是辅助信息, 不能拖垮主流程
+        try:
+            from vibedollar_v2.pipeline import product_match as _pm
+            return {"err": str(e)[:120], "playbook": _pm.KW_PLAYBOOK}
+        except Exception:  # noqa: BLE001
+            return {"err": str(e)[:120]}
+
+
 def _lead_quality(conn, sub_id: int) -> dict:
     """P2 (2026-09-18): 本订阅的**评论候选质量概览** (不可交付标记分布)。
 
@@ -4622,7 +4658,11 @@ def vibe_keywords(
              "n_contacted": kw_stats.get(r[0], {}).get("contacted", 0),
              "n_rejected": kw_stats.get(r[0], {}).get("rejected", 0),
              "invalid_sample": kw_stats.get(r[0], {}).get("sample", "")}
-            for r in kws], "count": len(kws)}}
+            for r in kws], "count": len(kws),
+            # ── 2026-10-15 (owner 定调): 词表体检 —— **零命中词上报** ──
+            # 累积列 hit_count 要跑几轮才有数, 而 agent 最需要的恰是"现在哪些词是死的"。
+            # 这里用当前语料**实时** FTS 实测 (实测 ~32ms/词), 并附好词范例 playbook。
+            "keyword_health": _keyword_health_for(subscription_id, conn)}}
     finally:
         conn.close()
 
@@ -4794,6 +4834,28 @@ def vibe_keyword_add_batch(
     同批共享一个 `batch_id`(本次调用的返回值里带) —— 此前营销 cron 补词
     (sub_operator → mkt_keyword_seed → 本工具) 完全无日志。note (可选) 记
     本批理由。非法词/批内重复不记 (只记实际变更)。
+
+    ── 2026-10-15 (owner 定调) ⭐ 写词前必读: 匹配是隐式 AND, 词越像说明书越搜不到 ──
+    匹配走 `websearch_to_tsquery('english', kw)` = **每个实词都必须在同一篇帖子里
+    出现**。实测 (product 461, 清单内 4,125 篇语料):
+        "any app that adds words you tap to a review queue" (11 词) → 0 命中
+        "app that adds words to a queue"                    (7 词) → 0 命中
+        "add words to anki"                                 (4 词) → 5 命中
+        "how to learn vocabulary"                           (4 词) → 90 命中
+        "vocabulary while reading"                          (3 词) → 32 命中
+    规则: ①写**用户自己会说的话**(口语/提问式), 不写产品功能描述;
+         ②砍掉无实义连接词 (app / that / to a / queue / with built in);
+         ③竞品词用**大众工具名+自然动作**("add words to anki"), 不用
+           "小众名+alternative"("lingq alternative" 实测 0);
+         ④**领域黑话可以用**("sentence mining" / "comprehensible input" 都有命中)。
+    可套句式: `how to <做某事>` / `how do you <做某事>` / `best way to <做某事>` /
+             `<某事> while <另一件事>` / `where to find <某类人>` / `<动作> <具体对象>`。
+    好词范例 (vibedollar 自订阅 product 139 的沉淀词, 累计入池 4,813 条):
+        "how to get first customers" / "find customers on reddit" /
+        "where to find b2b clients" / "where do my customers hang out" /
+        "how to find b2b leads on reddit" / "reddit prospecting tool"
+    返回值里带 `keyword_health` (实时实测**零命中词**+改写建议) 与 `playbook`
+    (完整规则/句式/正反例) —— **写完词请立刻看这两项并按建议迭代**。
     """
     key = _require_auth(headers)
     if not keywords or not isinstance(keywords, list):
@@ -4875,7 +4937,12 @@ def vibe_keyword_add_batch(
             added += 1
         conn.commit()
         return {"ok": True, "added": added, "total": len(keywords),
-                "batch_id": _batch_id, "results": results}
+                "batch_id": _batch_id, "results": results,
+                # ── 2026-10-15 (owner 定调): **写完词立刻体检** ──
+                # agent 最需要反馈的时刻就是"刚写完词"。这里用当前语料实时实测,
+                # 把零命中词当场点名 + 给出好词范例, 而不是等跑几轮看 hit_count。
+                "keyword_health": _keyword_health_for(subscription_id, conn),
+                "playbook": _kw_playbook()}
     finally:
         conn.close()
 
@@ -5198,6 +5265,12 @@ def vibe_sub_health(
             "gap_missing": setup.get("missing") or [],
             "gap_detail": gap_detail,
             "setup": setup,
+            # ── 2026-10-15 (owner 定调): 词表体检 —— 零命中词上报 + 好词范例 ──
+            # "搜不出来"的头号原因是**词面太窄**(词写成了产品功能描述, 而匹配是
+            # websearch_to_tsquery 隐式 AND — 每个实词都必须出现)。实测 product 461:
+            # 4,125 篇语料 / 24 个词只有 21 条命中(21 个词零命中)。
+            # 这里实时实测并给出改写建议 + 范例 (product 139 沉淀词)。
+            "keyword_health": _keyword_health_for(subscription_id, conn),
             # G7 (2026-09-19): 三套状态词表的唯一映射表 (单源 product_match.STATE_LEGEND)
             "state_legend": _pm.STATE_LEGEND,
             "delivered_month": delivered_month, "delivered_total": delivered_total,

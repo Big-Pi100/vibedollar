@@ -58,23 +58,34 @@ check("D7 两表都超标 → 两条", len(A.dead_tup_alerts(
 print("== W. 水位 / 政策天花板 ==")
 CEIL = 25_500_000
 check("W1 39% → 不报", lvls(A.water_alerts({"post_water_rows": 9_945_000, "ceiling_rows": CEIL})) == [])
-check("W2 43% → 🟡", lvls(A.water_alerts({"post_water_rows": 11_000_000, "ceiling_rows": CEIL,
-                                          "caps_src": "post_store"})) == ["🟡"])
-check("W3 71% → 🔴", lvls(A.water_alerts({"post_water_rows": 18_000_000, "ceiling_rows": CEIL})) == ["🔴"])
+check("W2 43% → **不报** (2026-10-15 阈值 0.40→0.80: 帽=保留上限本身, 未近满 ≠ 错位)",
+      lvls(A.water_alerts({"post_water_rows": 11_000_000, "ceiling_rows": CEIL,
+                           "caps_src": "post_store"})) == [])
+check("W2b 85% → 🟡 (接近帽)", lvls(A.water_alerts({"post_water_rows": 21_675_000,
+                                                    "ceiling_rows": CEIL})) == ["🟡"])
+check("W3 71% → **不报** (同上)", lvls(A.water_alerts({"post_water_rows": 18_000_000,
+                                                    "ceiling_rows": CEIL})) == [])
+check("W3b 96% → 🔴 (超过/贴近帽 = 清理没跟上或帽被改小)",
+      lvls(A.water_alerts({"post_water_rows": 24_480_000, "ceiling_rows": CEIL})) == ["🔴"])
 check("W4 天花板读不到 (0) → 不误报", lvls(A.water_alerts({"post_water_rows": 9_000_000,
                                                           "ceiling_rows": 0})) == [])
 _w = A.water_alerts({"post_water_rows": 4_343_081, "comment_water_rows": 278_608,
                      "ceiling_rows": CEIL, "caps_src": "post_store"})
 check("W5 ★实测: 帖 4.34M/25.5M ≈ 17% / 评 1.1% → 都不报", _w == [], str(_w))
+check("W6 ★实测 2026-10-15: 评 20,095,370 / 天花板 37,985,000 = 52.9% → 新阈值下**不再每天 🟡**",
+      A.water_alerts({"comment_water_rows": 20_095_370,
+                      "ceiling_rows": 37_985_000}) == [])
 
 print("== C. 清理删除量趋势 ==")
 check("C1 正常 (<10 万) → 不报",
       A.cleanup_trend_alerts([{"post": 657, "comment": 0}, {"post": 800, "comment": 100},
                               {"post": 500, "comment": 0}]) == [])
 _c2 = A.cleanup_trend_alerts([{"post": 2_147_106, "comment": 291_164}])
-check("C2 ★逆测: 单日 244 万 → 🟡", lvls(_c2) == ["🟡"], str(_c2))
+check("C2 ★2026-10-15: 单日幅度大**不再单独报警** (纯幅度与健康无关且每天必响 ⇒ "
+      "长期挂黄被忽略; 改由方向连续性主判据 + '删除 vs 取货' 两条覆盖)",
+      _c2 == [], str(_c2))
 _c3 = A.cleanup_trend_alerts([{"post": 150_000, "comment": 0}] * 3)
-check("C3 ★逆测: 连续 3 日各 15 万 → 🟡 (每日都低于单日阈, 但趋势异常)",
+check("C3 ★逆测: 连续 3 日各 15 万 + **采集量未知** → 🟡 (不能比对就不排除帽错位)",
       lvls(_c3) == ["🟡"] and "连续 3 次" in _c3[0][1], str(_c3))
 _c4 = A.cleanup_trend_alerts([{"post": 0, "comment": 0}] * 3)
 check("C4 ★逆测: 连续 3 日零删除 → 🟡 (规则失效)", lvls(_c4) == ["🟡"] and "零删除" in _c4[0][1], str(_c4))
@@ -82,6 +93,37 @@ check("C5 只有 1 天数据时不做'连续 3 日'判定",
       lvls(A.cleanup_trend_alerts([{"post": 50_000, "comment": 0}])) == [])
 check("C6 无清理字段 (升级前的旧 run_log) → 不报",
       A.cleanup_trend_alerts([]) == [])
+_c7 = A.cleanup_trend_alerts([{"post": 150_000, "comment": 0}] * 3, intake_24h=500_000)
+check("C7 ★2026-10-15: 删除≈出窗轮转 (145万 vs 取货 500万级) → 降级为**信息项** "
+      "(level=\"\"), 只留痕不进异常汇总", lvls(_c7) == [""] and "正常 churn" in _c7[0][1], str(_c7))
+
+print("== N. ★逐日净变化 (2026-10-15 owner 定调: 连续净减=问题 / 上下浮动=稳态) ==")
+
+
+def _nd(seq, out=0):
+    """seq: [(post_Δ, comment_Δ)] 最近→最旧; out 固定 → 只测**方向连续性**。"""
+    return [{"date": "d%d" % i, "post": p, "comment": c,
+             "post_out": out, "comment_out": out} for i, (p, c) in enumerate(seq)]
+
+
+_n1 = A.net_trend_alerts(_nd([(-20, 3), (-25, 4), (-18, 2), (-30, 1)]))
+check("N1 ★逆测: post 连续 4 天净减 → 🟡 且写明'连续 4 天'",
+      lvls(_n1) == ["🟡"] and "连续 4 天净减" in _n1[0][1] and "post_store" in _n1[0][1], str(_n1))
+_n2 = A.net_trend_alerts(_nd([(-20, 5), (25, -4), (-18, 2), (-30, 9)]))
+check("N2 ★正测: 上下浮动 (正负交替) → 不报 (owner: 浮动=稳态)", _n2 == [], str(_n2))
+check("N3 边界: 恰好连续 3 天 (=阈值) → 报",
+      lvls(A.net_trend_alerts(_nd([(-20, 3), (-25, 4), (-18, 2)]))) == ["🟡"])
+check("N4 边界: 连续 2 天 (<阈值 3) → 不报",
+      A.net_trend_alerts(_nd([(-20, -3), (-25, -4)])) == [])
+check("N5 帖净减 + 评论净增 → 只报 post_store 一条",
+      len(A.net_trend_alerts(_nd([(-20, 1), (-25, 2), (-18, 3)]))) == 1)
+check("N6 全是净增 → 不报", A.net_trend_alerts(_nd([(5, 1), (7, 2), (3, 1)])) == [])
+check("N7 空序列 → 空且不抛", A.net_trend_alerts([]) == [])
+_n8 = A.net_trend_alerts(_nd([(-200_000, -20_000)] * 3, out=1_200_000))
+check("N8 文案带出'同期取货/删除'两个量 (便于判断净减是不是真问题)",
+      "同期取货" in _n8[0][1] and "删除" in _n8[0][1], str(_n8))
+check("N9 judge() 会消费 net_days (接上才能真正生效)",
+      any("净减" in _m for _, _m in A.judge({"net_days": _nd([(-20, -1)] * 4)})))
 
 print("== O. 抽样超窗未清 ==")
 check("O1 500 行 → 不报", A.over_window_alert({"over_window_sampled": 500, "over_window_subs": 20}) == [])
@@ -96,15 +138,23 @@ print("== J. judge() 汇总 ==")
 check("J1 空输入 → 空且不抛 (反证: '读不到'不等于'健康', 但也不能炸)",
       A.judge({}) == [])
 _j = A.judge({"post_live_tup": 4_292_492, "post_dead_tup": 2_206_123, "av_workers": [],
-              "post_water_rows": 20_000_000, "ceiling_rows": CEIL, "caps_src": "post_store",
-              "cleanup_days": [{"post": 2_147_106, "comment": 291_164}],
+              "post_water_rows": 21_675_000, "ceiling_rows": CEIL, "caps_src": "post_store",
+              # 2026-10-15: judge 的判据表新增 net_trend_alerts (方向连续性 = 主判据)
+              "net_days": [{"post": -20_000, "comment": 3}, {"post": -25_000, "comment": 4},
+                           {"post": -18_000, "comment": 2}],
+              "cleanup_days": [{"post": 150_000, "comment": 0}] * 3,
               "over_window_sampled": 2_500, "over_window_subs": 20, "post_analyze_age_h": 3.5})
-check("J2 四类同时命中 → 4 条, 顺序 = 死元组/水位/趋势/超窗",
-      len(_j) == 4, str(lvls(_j)))
+check("J2 五类同时命中 → 5 条 (死元组/水位/净减方向/趋势/超窗)",
+      len(_j) == 5, str(lvls(_j)))
+check("J2b ★主判据 (逐日净减方向) 出现在**水位之后、趋势之前**",
+      "连续 3 天净减" in _j[2][1], str([m[:26] for _, m in _j]))
 check("J3 阈值常量与注释口径一致",
       (A.DEAD_WARN, A.DEAD_CRIT, A.WATER_WARN, A.WATER_CRIT,
        A.CLEANUP_DAY_WARN, A.CLEANUP_3D_WARN, A.OVER_WINDOW_WARN)
-      == (0.30, 0.60, 0.40, 0.70, 500_000, 100_000, 2_000))
+      # 2026-10-15 (owner 同意): WATER 0.40/0.70 → **0.80/0.95** —— 帽是"分档保留上限"
+      #   本身 (帖评共用), 水位越接近帽越说明"按设计留满了", 不是错位; 只有接近/超过
+      #   100% 才说明帽挡不住。原阈值让 comment 52.9% **每天** 🟡 (实测, 属设计内)。
+      == (0.30, 0.60, 0.80, 0.95, 500_000, 100_000, 2_000))
 
 print("== B. 备份分层 (元数据每日 / 语料每周) ==")
 check("B0 业务机 ops_check 不传 dump 指标 → 判据自动跳过 (不误报'没有 dump')",
