@@ -255,6 +255,70 @@ def _svc_pids(svcs: list[str]) -> dict:
     return out_map
 
 
+# ══ 2026-10-15 (方案 C): 不停机部署 —— SO_REUSEPORT 保活实例 ══════════════════
+# 思路: unit 的 ExecStart 带 `--reuse-port` ⇒ 同端口可并存两个实例。
+#   部署时**先起一个"保活实例"(transient unit, 同一份 ExecStart)** → 等它就绪 →
+#   再 `systemctl restart` 主 unit (其间保活实例一直在服务 → **零中断**) →
+#   等主 unit 就绪 → 停保活实例。
+# ⚠️ 为什么读 unit 的 ExecStart 而不是在脚本里另抄一份: 抄一份必然漂移
+#   (历史教训: `deploy/mcp-server.service` 与线上就漂过 —— 线上多一个 VIBEDOLLAR_DB)。
+def _exec_start_argv(svc: str) -> list[str]:
+    """从 unit 取真实 argv (systemd 输出形如 `{ path=… ; argv[]=… ; … }`)。"""
+    rc, out = run_remote("systemctl show -p ExecStart --value " + svc, timeout=40)
+    m = re.search(r"argv\[\]=(.*?)\s*;\s*(?:ignore_errors|pid=|start_time|$)",
+                  out or "", re.S)
+    return m.group(1).split() if m else []
+
+
+def _merged_env(svc: str) -> str:
+    """unit 合并后的 Environment (含 drop-in), 原样透传给保活实例。"""
+    rc, out = run_remote("systemctl show -p Environment --value " + svc, timeout=40)
+    return " ".join((out or "").split())
+
+
+def _port_owner_pids(port: str) -> set:
+    """谁在监听该端口 (用 pid 证明"新实例真的绑上了")。
+
+    ⚠️ 保活实例在跑时, **只打握手会假绿** —— 新实例 bind 失败也照样 200 (保活答的)。
+    所以必须核对 **MainPID 出现在端口属主里**。
+    """
+    rc, out = run_remote("sudo ss -ltnp 2>/dev/null | grep ':%s '" % port, timeout=40)
+    return set(re.findall(r"pid=(\d+)", out or ""))
+
+
+def _start_keepserve(svc: str) -> str:
+    """起一个保活实例 (transient unit, 同端口 + SO_REUSEPORT)。失败返回 ""。"""
+    argv = _exec_start_argv(svc)
+    if not argv or "--reuse-port" not in argv:
+        print("   ℹ️ %s 的 ExecStart 无 --reuse-port → 退回普通重启(有停机)" % svc)
+        return ""
+    name = "mcp-keepsv-%d" % int(time.time())
+    props = [
+        "sudo", "systemd-run", "--unit=" + name, "--collect",
+        "--property=EnvironmentFile=/opt/vibedollar/.env",
+        "--property=WorkingDirectory=/opt/vibedollar",
+        "--property=User=ubuntu", "--property=Group=ubuntu",
+        "--property=TimeoutStopSec=15", "--property=Restart=no",
+    ]
+    env = _merged_env(svc)
+    if env:
+        props.append("--property=Environment=" + env)
+    cmd = " ".join("'" + p + "'" for p in props) + " " + " ".join(argv)
+    rc, out = run_remote(cmd, timeout=90)
+    rc2, st = run_remote("systemctl is-active " + name, timeout=40)
+    if (st or "").strip() != "active":
+        print("   ⚠️ 保活实例没起来 (rc=%s) → %s" % (rc, (out or "")[:120].replace("\n", " ")))
+        run_remote("sudo systemctl reset-failed " + name, timeout=40)
+        return ""
+    print("   ⏸ 保活实例已起: %s (同端口, SO_REUSEPORT) — 期间不中断" % name)
+    return name
+
+
+def _stop_keepserve(name: str) -> None:
+    if name:
+        run_remote("sudo systemctl stop " + name, timeout=180)
+
+
 # MCP 真握手探针 (2026-10-15 A): 200 + 响应体里出现 serverInfo 才算"真在服务"。
 # ⚠️ 两条踩过的坑，别再犯:
 #   1) 探针串含 `%{http_code}` —— 拼串必须用 **+** 或 .format()，**绝不能用 % 格式化**
@@ -277,12 +341,12 @@ def _probe_cmd(port: str, tries: int = 30) -> str:
       2) payload 必须 json.dumps (手写拼接漏过引号 → 恒 400)。
       3) 无论成败**都 exit 0**，只用 stdout 标记 —— `run_remote` 对非零 rc 会重试 3 次，
          探针自己的超时若也非零退出，会被放大成 **3 倍等待** (实测白等 229 秒)。
-    ⚠️ 计时**必须在远端** (`PROBE_SECONDS=`) —— 本机计时会把 SSH 往返算成停机
+    ⚠️ 计时**必须在远端** (`PROBE_MS=`) —— 本机计时会把 SSH 往返算成停机
       (实测真的只停了 3 秒, 本机却报 41 秒), 那种"每次都误报"的告警等于噪声。
     """
     out = "/tmp/_dep_probe_" + port + ".out"
     return (
-        "p0=$(date +%s); ok=0; for i in $(seq 1 " + str(tries) + "); do "
+        "p0=$(date +%s%3N); ok=0; for i in $(seq 1 " + str(tries) + "); do "
         "if ss -ltn 2>/dev/null | grep -q ':" + port + " '; then "
         "code=$(curl -s -m 8 -o " + out + " -w '%{http_code}' "
         "-X POST http://127.0.0.1:" + port + "/mcp "
@@ -290,11 +354,11 @@ def _probe_cmd(port: str, tries: int = 30) -> str:
         "-H 'Accept: application/json, text/event-stream' "
         "-d '" + _MCP_PAYLOAD + "'); "
         "if [ \"$code\" = \"200\" ] && grep -q serverInfo " + out + "; then "
-        "p1=$(date +%s); echo PROBE_READY; echo PROBE_SECONDS=$((p1-p0)); ok=1; break; fi; "
+        "p1=$(date +%s%3N); echo PROBE_READY; echo PROBE_MS=$((p1-p0)); ok=1; break; fi; "
         "echo PROBE_WAIT code=$code; "
         "fi; sleep 2; done; "
-        "if [ \"$ok\" = \"0\" ]; then p1=$(date +%s); echo PROBE_TIMEOUT; "
-        "echo PROBE_SECONDS=$((p1-p0)); fi; "
+        "if [ \"$ok\" = \"0\" ]; then p1=$(date +%s%3N); echo PROBE_TIMEOUT; "
+        "echo PROBE_MS=$((p1-p0)); fi; "
         "rm -f " + out + "; exit 0"
     )
 
@@ -309,16 +373,16 @@ def _wait_ready(svcs: list[str], ports: dict, pids_before: dict,
     计时在**远端**做 (见 _probe_cmd 的说明), 时间由调用方累加。
     """
     problems: list[str] = []
-    global _PROBE_SECONDS
-    _PROBE_SECONDS = 0
+    global _PROBE_MS
+    _PROBE_MS = 0
     for svc, pt in (ports or {}).items():
         rc, out = run_remote(_probe_cmd(pt), timeout=180)
-        m = re.search(r"PROBE_SECONDS=(\d+)", out or "")
+        m = re.search(r"PROBE_MS=(\d+)", out or "")
         if m:
-            _PROBE_SECONDS += int(m.group(1))
+            _PROBE_MS += int(m.group(1))
         if "PROBE_READY" in (out or ""):
-            print("   ✅ %s 端口 %s **真在服务** (MCP initialize 200 + serverInfo, 远端 %ss)"
-                  % (svc, pt, m.group(1) if m else "?"))
+            print("   ✅ %s 端口 %s **真在服务** (MCP initialize 200 + serverInfo, 就绪耗时 %s)"
+                  % (svc, pt, _fmt_ms(int(m.group(1)) if m else 0)))
         else:
             print("   ❌ %s 端口 %s 在 60s 内未就绪 (MCP 握手失败) —— 对外此刻是 502。"
                   " journalctl -u %s -n 50" % (svc, pt, svc))
@@ -337,15 +401,32 @@ def _wait_ready(svcs: list[str], ports: dict, pids_before: dict,
         if a and b and a == b:
             print("   ❌ %s MainPID 未变 (%s) —— 可能仍是**重启前的旧实例**, 旧代码还在跑" % (svc, a))
             problems.append(svc)
-        elif not b or b == "0":
+            continue
+        if not b or b == "0":
             print("   ❌ %s MainPID 为空/0 —— 进程没起来" % svc)
             problems.append(svc)
-        else:
-            print("   ✅ %s 新实例 (MainPID %s → %s)" % (svc, a or "?", b))
+            continue
+        print("   ✅ %s 新实例 (MainPID %s → %s)" % (svc, a or "?", b))
+        # ④ 端口属主必须**包含**新 MainPID —— 保活实例在跑时, 只打握手会假绿
+        #    (新实例 bind 失败也照样 200, 因为保活实例在答)。
+        pt = (ports or {}).get(svc)
+        if pt:
+            owners = _port_owner_pids(pt)
+            if b not in owners:
+                print("   ❌ %s MainPID %s **不在端口 %s 的属主里** (%s) —— 新实例没绑上, "
+                      "现在答的是别的实例" % (svc, b, pt, ",".join(sorted(owners)) or "无"))
+                problems.append(svc)
+            else:
+                print("   ✅ %s 确在监听 127.0.0.1:%s (属主含 %s)" % (svc, pt, b))
     return (not problems), problems
 
 
-_PROBE_SECONDS = 0
+_PROBE_MS = 0
+
+
+def _fmt_ms(ms: int) -> str:
+    """毫秒 → "1.2s"。用毫秒是因为**秒级取整会把 2 秒的真停机报成 0 秒**(实测踩过)。"""
+    return "%.1fs" % (ms / 1000.0)
 
 
 def deploy(files: list[str], restart: list[str] | None) -> int:
@@ -438,27 +519,50 @@ def deploy(files: list[str], restart: list[str] | None) -> int:
     if svcs:
         # 重启前的 MainPID —— 用来在就绪判定里证明"起来的是新实例"(见 _svc_pids 注释)
         pids_before = _svc_pids(svcs)
+        ports = _svc_ports(svcs)
+        # ── ① 保活实例 (方案 C): 先起一个同端口的临时实例顶着, 再重启主 unit ──
+        #    只有当 unit 的 ExecStart 带 `--reuse-port` 才可能同端口并存; 起不来就退回
+        #    普通重启 (有停机, 但绝不比改动前差)。
+        keep = ""
+        for svc in svcs:
+            if svc in ports:
+                keep = _start_keepserve(svc)
+                if keep:
+                    rc, out = run_remote(_probe_cmd(ports[svc], tries=20), timeout=180)
+                    if "PROBE_READY" not in (out or ""):
+                        print("   ⚠️ 保活实例 40s 内未就绪 → 停掉它, 退回普通重启(有停机)")
+                        _stop_keepserve(keep)
+                        keep = ""
+                    else:
+                        print("   ✅ 保活实例已在服务 (MCP 握手 200) —— 接下来重启主 unit 不会中断")
+                break   # 只对第一个带端口的服务做 (本脚本一次只重启一个 HTTP 服务)
         # ⚠️ 计时在**远端**做: `systemctl restart` 本机往返含 SSH 延迟 (实测本次真停 3 秒,
         #   本机口算却成了 41 秒) —— 本机计时的告警每次都会误报, 等于没告警。
         rc, out = run_remote(
-            "r0=$(date +%s); sudo systemctl restart " + " ".join(svcs) +
-            "; rc=$?; r1=$(date +%s); echo RESTART_RC=$rc RESTART_SECONDS=$((r1-r0))",
+            "r0=$(date +%s%3N); sudo systemctl restart " + " ".join(svcs) +
+            "; rc=$?; r1=$(date +%s%3N); echo RESTART_RC=$rc RESTART_MS=$((r1-r0))",
             timeout=300)
-        m_rs = re.search(r"RESTART_SECONDS=(\d+)", out or "")
-        restart_s = int(m_rs.group(1)) if m_rs else -1
-        print(f"   重启: {' '.join(svcs)} (rc={rc}, 远端耗时 {restart_s}s)")
+        m_rs = re.search(r"RESTART_MS=(\d+)", out or "")
+        restart_ms = int(m_rs.group(1)) if m_rs else -1
+        print(f"   重启: {' '.join(svcs)} (rc={rc}, 远端耗时 {_fmt_ms(max(restart_ms, 0))})")
         if rc != 0:
             print("   ⚠️ systemctl restart 非零退出 —— 继续做就绪判定, 结果以下面为准")
-        # 2026-10-15 A: 就绪判定 = 端口在听 + MCP 真握手 + MainPID 换了。
+        # 2026-10-15 A: 就绪判定 = 端口在听 + MCP 真握手 + MainPID 换了 + **新 PID 是端口属主**。
         #   旧版只查 `ss` → 老进程占着端口时**立刻假绿**(实测把一次 95s 线上中断盖住)。
-        ok, problems = _wait_ready(svcs, _svc_ports(svcs), pids_before)
-        downtime = (restart_s if restart_s >= 0 else 0) + _PROBE_SECONDS
-        print("   停机时长: 约 %ds (远端重启 %ss + 真就绪探测 %ss; "
-              "**不含** SSH 往返)" % (downtime, restart_s, _PROBE_SECONDS))
-        if downtime > 30:
-            print("   🟡 **停机 %ds > 30s** —— 对外这一段时间是 502。"
-                  " 若常是 90s 量级, 说明服务在等 TimeoutStopSec 被 SIGKILL "
-                  "(见 deploy/mcp-server.service 的 TimeoutStopSec)。" % downtime)
+        ok, problems = _wait_ready(svcs, ports, pids_before)
+        _stop_keepserve(keep)
+        if keep:
+            print("   停机时长: **对外 ≈0** —— 主 unit 重启耗时 %s, 期间由保活实例 %s 服务"
+                  % (_fmt_ms(max(restart_ms, 0)), keep))
+        else:
+            downtime_ms = (max(restart_ms, 0)) + _PROBE_MS
+            print("   停机时长: 约 %s (远端重启 %s + 真就绪探测 %s; "
+                  "**不含** SSH 往返)" % (_fmt_ms(downtime_ms), _fmt_ms(max(restart_ms, 0)),
+                                        _fmt_ms(_PROBE_MS)))
+            if downtime_ms > 30000:
+                print("   🟡 **停机 %s > 30s** —— 对外这一段时间是 502。"
+                      " 若常是 90s 量级, 说明服务在等 TimeoutStopSec 被 SIGKILL "
+                      "(见 deploy/mcp-server.service 的 TimeoutStopSec)。" % _fmt_ms(downtime_ms))
         if not ok:
             print("   ❌ 重启后服务未真就绪: %s —— 立刻看 journalctl -u %s -n 50"
                   % (", ".join(problems), problems[0] if problems else "?"))

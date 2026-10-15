@@ -213,3 +213,92 @@ MCP 端点 `initialize` **HTTP 200 / 3.5ms**。
   能让部署**零中断**；当前 A+B① 只是把中断从 ~95s 压到 ≤15s+启动。
 - 进程**主动**响应 SIGTERM（uvicorn 现在会等长连接，这是 90s 卡顿的根因之一）。
 
+---
+
+## 六、方案 C 已实施：**MCP 部署零中断**（owner「做」，19:02–19:13）
+
+### 6.1 实现路线（比原提案更干净）
+
+原提案是"新端口 → 切 cloudflared ingress → 停旧"。调研后换成了**更好的路**：
+
+| | 原提案（切 cloudflared） | **实际实现（SO_REUSEPORT 保活实例）** |
+|:--|:--|:--|
+| 端口 | 蓝绿两个端口 | **同端口**（SO_REUSEPORT） |
+| cloudflared | **每次部署都要重启**（~1s 瞬断） | **完全不动** |
+| 端口切换媒介 | 改 config.yml + 重启 cloudflared | 不需要 |
+| 停机 | ~1s（cloudflared 重连） | **0** |
+
+**为什么原提案不够好**：cloudflared 是本地 config、没有热重载 ⇒ 每次部署都要重启它 ⇒ 仍有 ~1s 瞬断，
+而且"零中断"名不副实。SO_REUSEPORT 让两个实例**同时绑 8769**，内核按连接哈希分流 ⇒ 真零中断。
+
+### 6.2 三个关键技术事实（都已实测，不是推测）
+
+1. **mcp-server 是纯 HTTP 服务，无后台写入循环** ⇒ **两实例并存安全**。
+   源码 `main()` 明写「V2 job_queue 后台停用, 由独立 v3-backend 服务接管」；`while True` 那个是
+   `_admission()` 的 async 准入限流轮询，不是后台任务。
+2. **`uvicorn --fd` 不能用**：其实现写死 `socket.fromfd(fd, AF_UNIX, SOCK_STREAM)` —— **只支持 unix socket**。
+   正路是 `uvicorn.Server(cfg).run(sockets=[sock])`：uvicorn 分支 `if sockets is not None:` 会
+   **直接用传入的 socket**（`loop.create_server(..., sock=sock)`），自己不 bind。
+3. **SO_REUSEPORT 在生产内核可用**（实测两个 socket 同绑 127.0.0.1 成功）；`systemd-run 255` 可用。
+
+### 6.3 部署流程（`deploy_python.py` 自动）
+
+```
+① 读 unit 的 ExecStart（**不另抄一份** —— 抄必漂移）→ 用 systemd-run 起"保活实例"(transient unit, 同端口)
+② 等保活实例真握手 (MCP initialize 200 + serverInfo)
+③ systemctl restart 主 unit            ← 旧的停/新的起，全程保活实例在服务
+④ 等主 unit 真就绪 (三证齐全 + 新 PID∈端口属主)
+⑤ 停保活实例 (--collect 自动回收)
+```
+
+**保活实例起不来就自动回退**普通重启（有停机，但绝不比改动前差）—— 实测回退路径：
+`OSError: [Errno 98] Address already in use`（因为当时老进程还没设 SO_REUSEPORT）→ 检测到 → `reset-failed` → 正常回退。
+
+### 6.4 🔴 加了第 4 条就绪判据，专防这一路的**新假绿**
+
+有了保活实例，**只打握手会假绿** —— 新实例 `bind` 失败也照样 200（是保活实例答的）。
+所以追加：**新 MainPID 必须出现在 `ss -ltnp` 的端口属主里**。
+
+```
+   ✅ mcp-server 新实例 (MainPID 181921 → 184340)
+   ✅ mcp-server 确在监听 127.0.0.1:8769 (属主含 184340)
+```
+
+### 6.5 实测效果：**公网零中断**
+
+| 口径 | 18:38（改前） | 19:11（蓝绿） |
+|:--|--:|--:|
+| **cloudflared `connection refused`** | **8 条**（含公网真实请求） | **0 条** |
+| cloudflared 侧告警 | 有 | **无** |
+| 停机时长 | 约 95s | **对外 ≈0**（主 unit 重启 0.2s，保活实例顶着） |
+
+保活实例已自动回收（`systemctl list-units 'mcp-keepsv*'` → 0 条）；8769 属主回到只剩主实例。
+
+### 6.6 顺带修的两处度量缺陷
+
+| 缺陷 | 现象 | 修法 |
+|:--|:--|:--|
+| 本机计时 | 真停 **3 秒**报成 **41 秒**（含 SSH 往返）⇒ 每次部署误报 🟡 | 计时挪到**远端** |
+| 秒级取整 | 真停 **2 秒**报成 **0 秒**（19:09:01→19:09:01） | 改 `date +%s%3N` **毫秒** |
+
+### 6.7 验证
+
+- `tests/test_doc_contract_guards.py` **ALL PASS** —— 1aj 段再扩（新增 1aj.n/n2/o/p/q/r/s/t）
+- `test_keyword_health` 33/33 · `test_store_alerts` 49/49 · `test_pool_phase_flags` 58/0/3
+- 两次真实部署实测：**先测回退路径**（老进程无 SO_REUSEPORT → 自动回退，正常完成），
+  **再测蓝绿路径**（保活实例接管，`connection refused` = **0**）
+- 纪律写进 `docs/core/08-incidents-conventions.md` **§3.43**
+
+### 6.8 生产改动清单（都已备份）
+
+| 对象 | 改动 | 备份 |
+|:--|:--|:--|
+| `/etc/systemd/system/mcp-server.service` | `TimeoutStopSec=15` + ExecStart 加 `--reuse-port` | `.bak_20261015_184745`、`.bak_reuseport_20261015_190654` |
+| `vibedollar_v2/mcp_server.py` | `--reuse-port`（SO_REUSEPORT 绑定 + sockets 传参） | `backup/deploy_*/` |
+| `scripts/deploy_python.py` | 保活实例 + 第 4 条判据 + 自动回退 + 远端毫秒计时 + 分批 check-only | 本地工具，不入生产 |
+
+> ⚠️ **迁移注意（只此一次）**：SO_REUSEPORT 要求**同端口所有 socket 都设了它**。
+> 所以第一次必须让老进程先带上 `--reuse-port`（本次是一次普通重启），之后每次部署才走零中断路径。
+> 若将来有人把 `--reuse-port` 从 unit 里去掉，蓝绿会自动降级为普通重启（脚本有回退，不会报假成功）。
+
+

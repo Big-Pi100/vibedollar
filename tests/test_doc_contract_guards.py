@@ -1252,11 +1252,11 @@ def t_deploy_waits_for_port():
        "1aj.e 不就绪 = 部署失败 return 1 (不许让「部署完成」盖住一次线上中断)")
     # 2026-10-15 追加: 计时必须**远端**做。实测同一台机真停 3 秒, 本机口算 41 秒
     #   (把 SSH 往返算进去) —— 每次部署都误报的 🟡 等于没有告警。
-    ck("p0=$(date +%s)" in dp and "PROBE_SECONDS=" in dp
-       and "r0=$(date +%s)" in dp and "RESTART_SECONDS=" in dp,
-       "1aj.f ★停机计时在远端 (本机计时会把 SSH 往返算成停机 → 每次都误报)")
-    ck("停机时长" in dp and "downtime > 30" in dp,
-       "1aj.g 报出停机时长, > 30s 给 🟡 (不再静默)")
+    ck("p0=$(date +%s%3N)" in dp and "PROBE_MS=" in dp
+       and "r0=$(date +%s%3N)" in dp and "RESTART_MS=" in dp,
+       "1aj.f ★停机计时在远端且**毫秒** (本机计时含 SSH 往返 → 每次都误报; 秒级取整又会把真 2 秒报成 0)")
+    ck("停机时长" in dp and "downtime_ms > 30000" in dp and "对外 ≈0" in dp,
+       "1aj.g 报出停机时长; 走保活实例时显式说明「对外 ≈0」; > 30s 给 🟡 (不静默)")
     # 2026-10-15 追加: 探针自己**绝不能**用非零退出 —— run_remote 对非零 rc 会重试 3 次,
     #   实测把一次"60s 超时"放大成 **229 秒**白等。
     _probe_body = dp.split("def _probe_cmd(", 1)[-1].split("\ndef ", 1)[0]
@@ -1283,6 +1283,30 @@ def t_deploy_waits_for_port():
     #   `unexpected EOF while looking for matching '"'` —— 全量比对根本跑不了。
     ck("BATCH = 20" in dp and "for i in range(0, len(files), BATCH)" in dp,
        "1aj.l ★--check-only 分批 (单条 ssh 命令 ~8KB 会被截断)")
+    # ── 2026-10-15 方案 C: 不停机部署 (SO_REUSEPORT 保活实例) ──
+    mcp = src("vibedollar_v2/mcp_server.py")
+    ck("--reuse-port" in mcp and "SO_REUSEPORT" in mcp and "run(sockets=[_s])" in mcp,
+       "1aj.n ★mcp_server: --reuse-port 用 SO_REUSEPORT 绑端口 + Server.run(sockets=[…]) "
+       "(⚠️ 不能用 uvicorn --fd —— 它写死 AF_UNIX, 只支持 unix socket)")
+    ck("hasattr(_sock, \"SO_REUSEPORT\")" in mcp,
+       "1aj.n2 Windows 无 SO_REUSEPORT → 明确回退普通绑定 (不裸抛 AttributeError)")
+    unit = src("deploy/mcp-server.service")
+    ck("--reuse-port" in unit and "TimeoutStopSec=15" in unit,
+       "1aj.o ★unit: ExecStart 带 --reuse-port 且 TimeoutStopSec=15")
+    ck("def _start_keepserve(" in dp and "_exec_start_argv(" in dp
+       and "argv\\[\\]" in dp,
+       "1aj.p ★保活实例的 argv **读 unit 的 ExecStart** (不另抄一份 —— 抄必漂移)")
+    ck("def _port_owner_pids(" in dp and "不在端口 %s 的属主里" in dp,
+       "1aj.q ★★新 MainPID 必须∈端口属主 —— 保活实例在跑时**只打握手会假绿** "
+       "(新实例 bind 失败也 200, 是保活实例答的)")
+    ck("保活实例没起来" in dp and "reset-failed" in dp and "_stop_keepserve" in dp,
+       "1aj.r 保活实例起不来 → 清理 + **自动回退普通重启** (绝不比改动前差)")
+    ck('date +%s%3N' in dp and "PROBE_MS=" in dp and "RESTART_MS=" in dp,
+       "1aj.s ★计时用毫秒 (秒级取整把真 2 秒报成 0 秒, 实测踩过)")
+    doc08 = src("docs/core/08-incidents-conventions.md")
+    ck("3.43" in doc08 and "SO_REUSEPORT" in doc08 and "保活实例" in doc08
+       and "connection refused" in doc08,
+       "1aj.t ★纪律写进 docs/core/08 §3.43 (三证齐全 / 零中断 / 远端毫秒计时 / 分批)")
     doc = src("docs/core/08-incidents-conventions.md")
     ck("is-active" in doc and "端口在听" in doc, "1aj.m 事故与纪律写进 docs/core/08 (§3.27)")
 

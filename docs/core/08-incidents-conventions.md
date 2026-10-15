@@ -1854,6 +1854,58 @@ checklist 管的是"下次新增时"。守卫是网，约定是路。
 - **实测 3（覆盖率的真相）**：该账号 852 条交付里 **只有 2 条**登记了评论（`4301`/`4201`，且 `outreach_state=removed` —— 正是触发账号熔断的那 2 条）。剩下 848 条既没人贴链接、账号发现也没匹配上 ⇒ 效果列只能显示"未登记"。
 - **前提**：另一个客户 key（`690861018@qq.com`）**没填 `reddit_username`** ⇒ `discover_user` 直接 `skipped: no_username`，账号发现对它是关着的 —— 这就是"仅凭账号"的总开关。
 
+### 3.43 部署要证「真在服务」；MCP 部署要**零中断**（2026-10-15）
+
+**这条是两起事故叠出来的。**
+
+**事故 1（2026-09-23，§3.27）**：`systemctl is-active` = active，但 MCP **502 约 7 分钟** —— 进程在 ≠ 在服务。
+
+**事故 2（2026-10-15）**：改成查端口后**又假绿一次**。现象与数据：
+- 部署 `mcp_server.py` → 老进程卡在 uvicorn `Waiting for connections to close`，**一直占着 `127.0.0.1:8769` 直到 `TimeoutStopSec`(90s) 超时被 SIGKILL**；
+- 于是 `ss -ltn | grep :8769` 在 18:38:2x **立刻命中** → 脚本打印「✅ 端口 8769 在听」+「✅ 部署完成」；
+- 而同一窗口 `cloudflared` 打出 **10 条 `connection refused`**，含**公网真实请求**（`dest=https://mcp.vibedollar.net/mcp`）
+  ⇒ **一次约 95 秒的线上中断被"部署完成"盖住了**。
+
+**⇒ 纪律 A：就绪判定必须"三证齐全"，缺一不可**（`scripts/deploy_python.py`）
+
+| # | 证 | 为什么不能省 |
+|:-:|:--|:--|
+| ① | 端口在听 | 进程在 ≠ 在服务（事故 1） |
+| ② | **MainPID 变了** | 端口在听 ≠ 是新实例 —— 老进程占着端口时①会假绿（事故 2） |
+| ③ | **MCP `initialize` 真握手**（200 **且** 响应含 `serverInfo`） | 端口在听 ≠ HTTP 能应答 |
+| ④ | **新 MainPID ∈ 端口属主**（`ss -ltnp`） | 有"保活实例"时，只打握手会假绿 —— 新实例 bind 失败也照样 200（别的实例答的） |
+
+**⇒ 纪律 B：MCP 部署必须零中断（`--reuse-port` + 保活实例）**
+- unit 的 ExecStart 带 `--reuse-port` → `mcp_server.py` 用 `SO_REUSEPORT` 绑端口 ⇒ **同一端口可并存两个实例**。
+- 部署流程：**先起保活实例（transient unit，同一份 ExecStart）→ 等它真握手 → 再 `systemctl restart` 主 unit → 等主 unit 真就绪 → 停保活实例**。
+- **实测对照**（同一台机、同一天）：
+
+| 口径 | 18:38 改前 | 19:11 蓝绿 |
+|:--|--:|--:|
+| cloudflared `connection refused` | **8 条** | **0 条** |
+| 停机时长 | **约 95s** | **对外 ≈0**（主 unit 重启 0.2s，保活实例顶着） |
+
+- ⚠️ **前提**：`SO_REUSEPORT` 要求**同端口所有 socket 都设了它**，否则新 bind 直接 `EADDRINUSE`
+  —— 所以**老进程必须已经带 `--reuse-port`**（迁移时需一次普通重启）。保活实例起不来时脚本**自动回退**
+  普通重启（有停机，但绝不比改动前差），实测回退路径报 `OSError: [Errno 98] Address already in use` 后正常回退。
+- ⚠️ **别抄 ExecStart**：保活实例的 argv 是**读 unit 的 `ExecStart`** 得来的 —— 脚本里另抄一份必然漂移
+  （`deploy/mcp-server.service` 与线上就漂过：线上多一个 `VIBEDOLLAR_DB=…`）。
+- ⚠️ 顺带解决了「排空慢」：旧实例收到 SIGTERM 后 uvicorn 先关监听 socket ⇒ **新连接不再进它**，
+  老连接慢慢排空 —— 于是那 90s "卡顿"**不再是停机**，只是后台收尾。
+
+**⇒ 纪律 C：计时必须在远端，且用毫秒**
+- 本机计时会把 SSH 往返算成停机：实测**真停 3 秒，本机却报 41 秒** ⇒ 每次部署都误报 🟡 = 噪声。
+- 秒级 `date +%s` 取整又会把**真 2 秒**报成 **0 秒**（19:09:01→19:09:01）⇒ 改 `date +%s%3N`。
+
+**⇒ 纪律 D：`--check-only` 必须分批**
+- `check_only()` 把所有文件拼成**一条** ssh 命令；本机（Windows）实测 **~8KB 处被截断**
+  （30 个文件 7,684 字符 OK；40 个 10,152 字符直接 `unexpected EOF while looking for matching '"'`）
+  ⇒ 47 个文件的 `vibedollar_v2` 全量比对**根本跑不了**。已改每批 20 个。
+
+**守卫**：`tests/test_doc_contract_guards.py` 的 **1aj 段（4 → 15+ 条）** 覆盖以上 A/B/C/D。
+其中原 `1aj.b/1aj.c` 钉的是 `LISTEN_OK` —— **那正是被推翻的假绿机制**，故按**原意**
+（"别让『部署完成』盖住一次线上中断"）重写，而不是迁就旧字符串。
+
 ## 4. 「明确不做」清单（owner 定调，不得再问）
 
 | 项 | 说明 | 出处 |

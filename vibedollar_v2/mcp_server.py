@@ -8047,6 +8047,9 @@ def main():
     parser.add_argument("--cors-origins", default="",
                         help="允许的浏览器来源(逗号分隔, 如 --cors-origins https://vibedollar.net)。"
                              "不传=不启用 CORS (agent 链路零回归)。")
+    parser.add_argument("--reuse-port", action="store_true",
+                        help="HTTP 模式: 用 SO_REUSEPORT 绑端口 —— 允许**同一端口并存两个实例**。"
+                             "这是「不停机部署」的地基 (详见 docs/deploy-2026-10-15-mcp-restart-outage.md)。")
     args = parser.parse_args()
 
     if args.transport == "http":
@@ -8090,7 +8093,38 @@ def main():
                     ),
                 ]
             )
-            uvicorn.run(app, host=args.host, port=args.port)
+            if getattr(args, "reuse_port", False):
+                # ── 2026-10-15 (方案 C 不停机部署): SO_REUSEPORT 双实例同端口 ──────
+                # 目标: 部署时**先起新实例、再停旧实例**, 中间不留空窗 (今天实测重启一次
+                #   MCP 对外不可用 95s / 8s / 3s, 载荷不稳)。
+                # 为什么不用 `uvicorn --fd`: 其实现写死 `socket.fromfd(fd, AF_UNIX, SOCK_STREAM)`,
+                #   **只支持 unix socket**, 拿它传 TCP fd 会错。正路是 `Server.run(sockets=[sock])`
+                #   —— uvicorn 分支 `if sockets is not None:` 会**直接用传入的 socket**
+                #   (`loop.create_server(..., sock=sock)`), 自己不 bind。
+                # ⚠️ SO_REUSEPORT 要求**同端口所有 socket 都设了它**, 否则新 bind 直接 EADDRINUSE
+                #   —— 所以老进程必须已经带 --reuse-port (迁移时需一次普通重启)。
+                # ⚠️ 与 host/port 同值: 内核按 4 元组哈希分流, 新连接会分到两个实例。
+                #   旧实例收到 SIGTERM 后 uvicorn 先关监听 socket ⇒ 新连接不再进它, 老连接继续
+                #   排空 —— 于是"排空慢(最长 TimeoutStopSec)"不再是停机, 只是后台收尾。
+                import socket as _sock
+                if not hasattr(_sock, "SO_REUSEPORT"):
+                    # Windows 无 SO_REUSEPORT (只有语义不同的 SO_REUSEADDR) —— 本地开发会走到这。
+                    print("[reuse-port] 本平台无 SO_REUSEPORT → 回退普通绑定 (生产 Linux 不会走到这)",
+                          flush=True)
+                    uvicorn.run(app, host=args.host, port=args.port)
+                    return
+                _s = _sock.socket(_sock.AF_INET, _sock.SOCK_STREAM)
+                _s.setsockopt(_sock.SOL_SOCKET, _sock.SO_REUSEADDR, 1)
+                _s.setsockopt(_sock.SOL_SOCKET, _sock.SO_REUSEPORT, 1)
+                _s.bind((args.host, args.port))
+                _s.listen(2048)
+                _s.set_inheritable(True)
+                print("[reuse-port] 绑定 %s:%d (SO_REUSEPORT) — 允许与另一实例并存"
+                      % (args.host, args.port), flush=True)
+                uvicorn.Server(uvicorn.Config(app, host=args.host,
+                                              port=args.port)).run(sockets=[_s])
+            else:
+                uvicorn.run(app, host=args.host, port=args.port)
         else:
             mcp.run(transport="http", host=args.host, port=args.port)
     else:
