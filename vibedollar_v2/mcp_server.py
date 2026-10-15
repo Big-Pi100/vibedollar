@@ -3004,6 +3004,9 @@ def vibe_leads(
             return {"ok": True, "data": {
                     "posts": [], "count": 0,
                     "source_status": "pending",
+                    # 2026-10-15 (owner): peek 是**不计费的只读通道** —— 让它也带产出体检,
+                    #   这样"看该改哪些词"不用先领一批(领贴计费)。严格只读: 全是 SELECT。
+                    "yield_health": _leads_yield_health(conn, subscription_id, key),
                     "pool_stats": _pool,
                     "pool_stats_note": ("池库存口径: new=可领取(未领取, 不计费) / "
                                         "sent=已领取未判定 / delivered,rejected=历史"),
@@ -3285,10 +3288,14 @@ def vibe_leads(
                           # config_missing/waiting 两个分支共用 —— "没货"也要
                           # 说清可领数为什么是 0 (闸门/额度/池)
                           **_intake_progress_fields(conn, key, sub_ids=[subscription_id])}
+            # 2026-10-15 (owner): 没货时必须当场回答**为什么没货** ——
+            #   是词一条没命中(改词), 还是 sub 库里真没料(换 sub)。领贴的 agent 据此行动。
+            _yh = _leads_yield_health(conn, subscription_id, key)
             if pool_count == 0 and _setup.get("config_missing"):
                 return {"ok": True, "data": {
                         "posts": [], "count": 0,
                         "source_status": "config_missing",
+                        "yield_health": _yh,
                         "setup": _setup,
                         "next_steps": _setup.get("next_steps") or [],
                         "pool_stats": _pool_w,
@@ -3300,6 +3307,7 @@ def vibe_leads(
                         "cost_usd": 0.0}
             return {"ok": True, "data": {"posts": [], "count": 0,
                     "source_status": "waiting" if pool_count == 0 else "exhausted",
+                    "yield_health": _yh,
                     "setup": _setup,
                     "pool_stats": _pool_w,
                     "stats": _pool_w,   # [deprecated] 兼容别名
@@ -3522,6 +3530,10 @@ def vibe_leads(
                   % (len(posts_out), n_bill, _pc["pending_count_agent"]))
         return {"ok": True, "data": {"posts": posts_out, "count": len(posts_out),
                 "source_status": "ok",
+                # 2026-10-15 (owner): 领贴时带**产出体检** —— 词命中 + sub 产出,
+                #   agent 据此优化关键词。与 keyword_health 判级同源, 但走廉价历史口径
+                #   (不跑实时 FTS —— 领贴要秒回, 且此时 hit_count 已是真相)。
+                "yield_health": _leads_yield_health(conn, subscription_id, key),
                 "pool_stats": _pool_ok,
                 "stats": _pool_ok,   # [deprecated] 兼容别名 (app.js 读它取库存)
                 "pending_count": _pc["pending_count"],
@@ -3662,6 +3674,106 @@ def _keyword_health_for(sub_id: int, conn) -> dict:
             return {"err": str(e)[:120], "playbook": _pm.KW_PLAYBOOK}
         except Exception:  # noqa: BLE001
             return {"err": str(e)[:120]}
+
+
+def _leads_yield_health(conn, sub_id: int, api_key: str,
+                        max_stock_probe: int = 12) -> dict:
+    """2026-10-15 (owner 定调): **领贴时的产出体检** —— 词命中 + sub 产出。
+
+    owner 原话:「agent 领贴的时候会看到词和 sub 的命中率, 然后去优化关键词」——
+    领完贴(或发现没货)时, agent 必须能当场看到「哪些词一条没命中 / 哪些 sub 一条
+    没产出」, 才能回头改词表或换 sub 面。这是 `keyword_health` 的**领贴侧对应物**。
+
+    为什么不直接复用 keyword_health 的实时 FTS 版:
+      · `vibe_leads` 是**秒回**工具, 实时 FTS 实测 ~32ms/词 × 60 词 ≈ 2s, 太重;
+      · 而**领贴时词表已跑过若干轮** —— `product_keywords.hit_count` 就是"实际跑出来
+        的真相"。实测 461: `hit_count=0` 的 18 个词, 与实时 FTS 判定 **完全一致**
+        (18/24), 所以用历史列即可, 零额外 FTS 成本。
+      · 刚写完词要"立刻反馈"仍走 `vibe_keyword_add_batch` 的实时 FTS 版, **两者判级同源**。
+
+    成本: 3 条廉价聚合 + 对零产出 sub 的封顶库存探测 (≤ max_stock_probe 个, 实测 ~18ms/个)。
+    任何异常降级成 {}, **绝不影响领贴主流程**。
+    """
+    out: dict = {"keywords": {}, "subs": {}, "advice": ""}
+    try:
+        # ── ① 词维度: 已跑过的**真实**命中数 (不跑实时 FTS) ────────────────
+        rows = conn.execute(
+            "SELECT kw, COALESCE(hit_count,0), COALESCE(query_count,0) "
+            "FROM product_keywords "
+            "WHERE product_id=(SELECT product_id FROM product_subs WHERE id=?) "
+            "AND status IN ('active','monitor') "
+            "ORDER BY COALESCE(hit_count,0) ASC, kw", (sub_id,)).fetchall()
+        ran = [(str(k), int(h)) for k, h, q in rows if int(q) > 0]
+        # zero 按**词长降序**: 越长的词越该被砍成 2~3 个短词 —— 直接给出改动优先级。
+        zero = sorted([k for k, h in ran if h == 0], key=lambda s: -len(s))
+        # top 只列**真有命中**的 (否则短词表时会把 0 命中词也排进来, 变噪音)
+        top = sorted([x for x in ran if x[1] > 0], key=lambda x: -x[1])[:5]
+        out["keywords"] = {
+            "total": len(rows),
+            "ran": len(ran),                      # 至少跑过一轮
+            "never_ran": len(rows) - len(ran),    # 刚加/还没轮到 → 下轮见分晓
+            "zero_hit_n": len(zero),
+            "zero_hit_pct": round(100.0 * len(zero) / len(ran), 1) if ran else 0.0,
+            "zero_hit": zero[:8],                 # 该改的就是这些
+            "top": [{"kw": k, "hit": h} for k, h in top],
+        }
+
+        # ── ② sub 维度: 每个 sub **实际贡献**了多少候选 ───────────────────
+        yld = {str(s or "").lower(): int(n or 0) for s, n in conn.execute(
+            "SELECT COALESCE(subreddit,''), COUNT(*) FROM lead_pool "
+            "WHERE sub_id=? AND api_key=? GROUP BY 1", (sub_id, api_key)).fetchall()}
+        subs = [str(s) for (s,) in conn.execute(
+            "SELECT sub FROM product_sub_list WHERE sub_id=? ORDER BY sub",
+            (sub_id,)).fetchall()]
+        zero_subs = [s for s in subs if yld.get(s.lower(), 0) == 0]
+        # 零产出 sub 必须再分两类: 「库里有料但词没命中」(→ 改词) vs 「库里真没料」(→ 换 sub)。
+        #   逐个走 idx_post_sub_lower 取**封顶**库存 (LIMIT 2001, 够判断"有没有/多不多")。
+        stock: dict = {}
+        for s in zero_subs[:max_stock_probe]:
+            try:
+                stock[s] = int(conn.execute(
+                    "SELECT count(*) FROM (SELECT 1 FROM post_store "
+                    "WHERE lower(sub)=? LIMIT 2001) t", (s.lower(),)).fetchone()[0] or 0)
+            except Exception:  # noqa: BLE001
+                stock[s] = -1
+        out["subs"] = {
+            "total": len(subs),
+            "yielded": len(subs) - len(zero_subs),
+            "zero_yield_n": len(zero_subs),
+            "zero_yield": zero_subs[:8],
+            "zero_yield_stock": stock,       # {sub: 封顶库存}; -1 = 查询失败
+            "stock_probed": len(stock),
+            "best": [{"sub": s, "leads": yld.get(s.lower(), 0)}
+                     for s in sorted(subs, key=lambda x: -yld.get(x.lower(), 0))[:5]],
+        }
+
+        # ── ③ 合成**可执行**建议 (与 keyword_health 判级口径同源) ──────────
+        kh, sh = out["keywords"], out["subs"]
+        if not rows:
+            out["advice"] = ("还没有关键词 → 用 vibe_keyword_add_batch 写 3~5 个"
+                             "**用户口语问句** (如 'how to get first customers')。")
+        elif kh["ran"] >= 3 and kh["zero_hit_pct"] >= 60:
+            out["advice"] = (
+                "%d/%d 个词**零命中** → 词写成了产品功能描述。改成用户口语问句最有效"
+                "(见 KW_PLAYBOOK.good_examples, 如 'how to learn vocabulary' / "
+                "'vocabulary while reading'); 长词拆成 2~3 个短词。"
+                % (kh["zero_hit_n"], kh["ran"]))
+        elif sh["total"] and sh["zero_yield_n"] > sh["total"] * 0.5:
+            with_stock = [s for s, v in stock.items() if isinstance(v, int) and v > 0]
+            out["advice"] = (
+                "%d/%d 个 sub **至今 0 产出**%s → 先按 zero_yield_stock 区分: "
+                "**库里有料的改词**(词的问题)、**库里没料的换 sub** "
+                "(vibe_sub_catalog 挑 in_pool=true)。"
+                % (sh["zero_yield_n"], sh["total"],
+                   "（其中 %d 个库里有料 —— 问题在词不在 sub）" % len(with_stock)
+                   if with_stock else "（多为库内没料）"))
+        else:
+            out["advice"] = ("词与 sub 产出正常 (零命中词 %d/%d, 零产出 sub %d/%d)。"
+                             % (kh["zero_hit_n"], kh["ran"],
+                                sh["zero_yield_n"], sh["total"]))
+    except Exception as e:  # noqa: BLE001 — 体检是辅助信息, 不能拖垮领贴
+        return {"err": str(e)[:120]}
+    return out
 
 
 def _lead_quality(conn, sub_id: int) -> dict:

@@ -307,3 +307,81 @@ want to build a sentence mining workflow   1
 
 ⇒ 建议（待批）：给退役词加**复活机制**（定期用当前语料复测，命中恢复即转回 active），
 或把 `MIN_QUERIES` 从 3 提高、并在淘汰前要求"语料已就绪"。
+
+---
+
+## 七、已实施：**领贴产出体检 `yield_health`**（owner 定调，2026-10-15）
+
+> owner 原话：「**agent 领贴的时候会看到词和 sub 的命中率，然后去优化关键词**」
+
+§六 解决的是"**写完词的那一刻**"能看到问题（`keyword_add_batch` 实时反馈）；
+本节解决"**领贴的那一刻**"—— 领完（或发现没货）时必须能当场知道**为什么**。
+
+### 7.1 挂在 4 个出口（`vibe_leads` 的每条路径）
+
+| 出口 | `source_status` | 为什么在这 |
+|:--|:--|:--|
+| `vibe_leads` | `ok` | 领完就知道本批是哪几个 sub 贡献的、哪些词是死的 |
+| `vibe_leads` | `waiting` / `exhausted` | **最需要** —— 没货时必须回答"为什么没货" |
+| `vibe_leads` | `config_missing` | 同上 |
+| `vibe_leads` | `pending`(**peek**) | **计费前提下的免费通道**：看一眼不用先领一批（领贴"首领即计费"） |
+
+### 7.2 返回结构
+
+```json
+"yield_health": {
+  "keywords": {
+    "total": 31, "ran": 31, "never_ran": 0,
+    "zero_hit_n": 18, "zero_hit_pct": 58.1,
+    "zero_hit": ["…按**词长降序**…"],          // 越长的越该砍成 2~3 短词
+    "top": [{"kw": "app to learn words while", "hit": 6}]   // 只列**真有命中**的
+  },
+  "subs": {
+    "total": 14, "yielded": 4, "zero_yield_n": 10,
+    "zero_yield": ["Brainscape", "clozemaster", "duolingo", …],
+    "zero_yield_stock": {"duolingo": 804, "EnglishLearning": 598, "medicalschoolanki": 96},
+    "stock_probed": 10,
+    "best": [{"sub": "languagelearning", "leads": 12}, {"sub": "Anki", "leads": 7}]
+  },
+  "advice": "10/14 个 sub **至今 0 产出**（其中 8 个库里有料 —— 问题在词不在 sub）→ …"
+}
+```
+
+**`zero_yield_stock` 是这套设计的核心** —— 它把"没产出的 sub"分成两类，直接指向不同动作：
+
+| 零产出 sub 的库存 | 含义 | 该做什么 |
+|:--|:--|:--|
+| **有料**（duolingo 804 篇） | 词没覆盖到这个社区的用语 | **改词** |
+| **没料**（0） | 这个 sub 根本没被取货 | **换 sub**（`vibe_sub_catalog` 挑 `in_pool=true`） |
+
+### 7.3 为什么**不**跑实时 FTS（与 §六 `keyword_health` 的关键区别）
+
+| | `keyword_health`（§六） | `leads_yield_health`（本节） |
+|:--|:--|:--|
+| 挂在哪 | `keyword_add_batch` / `keywords` / `sub_health` | `vibe_leads` 的 4 条路径 |
+| 口径 | **实时 FTS**（逐词查当前语料） | **`hit_count` 历史列**（实际跑出来的） |
+| 为什么 | 刚写完的词**没有历史数** | 领贴时词表**已跑过若干轮** |
+| 成本 | ~32ms/词 × ≤60 词 | **0 次 FTS**（实测 helper 自身 **8–17ms**） |
+
+**口径一致性已实测**：461 的 `hit_count=0` 的 18 个词，与实时 FTS 判定**完全一致**（18/31）。
+
+### 7.4 生产实测
+
+| 订阅 | 状态 | 耗时 | 体检结果 |
+|:--|:--|--:|:--|
+| **461**（owner 已在优化中：词 24→31、sub 20→14） | `pending`(peek) | **232–293 ms** | 零命中 **18/31 (58.1%)**；sub 14 个里 **10 个零产出，其中 8 个库里有料** |
+| **461**（池空） | `waiting` | 252 ms | 同上 |
+| **139**（vibedollar 自订阅，对照组） | — | 17 ms | 零命中 **0/19**；**20/20** sub 都有产出 ✅ |
+
+**461 暴露的正是这套设计要抓的**：`duolingo` 库里有 **804 篇**、`EnglishLearning` **598 篇**，
+却**一条候选都没产出** —— 词表完全没覆盖这两个社区的用语。
+`advice` 直接给结论：「**库里有料的改词（词的问题）、库里没料的换 sub**」。
+
+### 7.5 覆盖与风险
+
+- **分支覆盖**：实测了 `peek`（内联调用路径）与 `waiting`（`_yh` 变量复用路径），
+  `ok` 分支与 peek **走完全相同的写法** ⇒ 两条路径都已覆盖（`ok` 未单独实测 —— 领贴计费）
+- **严格只读**：全是 `SELECT`（peek 的"不改状态"语义未破）
+- **异常安全**：任何异常降级成 `{"err": ...}`，**不影响领贴主流程**
+- **兼容性**：只在 `data` 里**新增键**，既有键（`source_status` / `posts` / `pool_stats`）**全未变**
+- ⚠️ `zero_yield_stock` 对零产出 sub 的库存探测**封顶 12 个**（逐个走 `idx_post_sub_lower`，~18ms/个）
