@@ -960,7 +960,18 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
                 # (cleanup_expired/cleanup_comments) 与 C2 写入过滤调的是同一个函数;
                 # 别在这里再写一遍三元式 (口径漂移 = 拉了又被删)。
                 _days = post_store.retention_window_days(_tier)
-            res = post_store.pull_sub(sub, provider, days=_days, after=after_ts)
+            # 2026-10-18 晚 (漏帖修复): **order="asc" 是必须的, 不是优化**。
+            #   原样是 desc = 取窗口内**最新**的 limit 条, 水位(`last_max_utc`)推进到
+            #   "本批最新那条"。于是只要这轮取货延后过(429/调度延迟/重启/顺延),
+            #   累积窗口里超过 limit 条时 → **只拿到最新那批, 水位直跳最新, 中间永久丢失**
+            #   (after 已越过它们, 再也拉不到)。生产实测 r/sideproject 在 67-72h 前整段
+            #   6 小时覆盖率 0-8%、12 小时窗口漏 60%(光 removed 只占 3.5%, 是真没入库)。
+            #   asc = 取窗口内**最老**的 limit 条 → 水位只推进到"已连续覆盖的上界",
+            #   单调前进、永不跳跃; 窗口里还剩多少, 下轮接着拉。
+            #   limit 50→100: URL 上限就是 100, 原来只吃 50 条(循环 >=limit 截断),
+            #   白白浪费一半额度 —— asc 模式下每一页都是"连续覆盖"的一段, 吃满更划算。
+            res = post_store.pull_sub(sub, provider, days=_days, after=after_ts,
+                                      order="asc", limit=100)
             # C3 (2026-09-11): **本 sub 撞了 429 → 立即结束整轮**, 且**不写**任何
             # 状态 (empty_streak / 间隔 / 判死) —— 那只是"没拿到数据"不是"没内容"。
             # 原实现把 429 走 err/空结果路径 → empty_streak+1 → 连续 3 次

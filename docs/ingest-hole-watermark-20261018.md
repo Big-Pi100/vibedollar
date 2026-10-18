@@ -197,3 +197,73 @@ ssh vibedollar 'cd /opt/vibedollar && set -a && . ./.env && set +a && \
 关键点：用 `provider._roll("posts", sub, days=1, cap=6000, after=A, before=B)` 拿上游全量
 （它逐页往回，不漏），再用 `post_id` 逐条查库里有没有 —— **不要只比总数**，总数会被
 removed/deleted 混淆。
+
+---
+
+## 七、修复已实施（2026-10-18 23:40，未部署）
+
+### 7.1 改法：`sort=asc` —— 让水位只推进到"已连续覆盖的上界"
+
+**方案取舍**：报告 §四 列的 1a（换 `_roll`）/ 1b（拉满不跳水位）/ 1c（水位改区间）里，
+实际选了**更小的一刀**：保持单页接口，只把排序从 `desc` 换成 `asc`。
+
+| | `desc`（原） | `asc`（现在） |
+|---|---|---|
+| 取什么 | 窗口内**最新** limit 条 | 窗口内**最老** limit 条 |
+| 水位推进到 | "本批**最新**那条" | "本批**最新**那条"（= 已连续覆盖的上界） |
+| 窗口 >limit 时 | **中间永久丢失** | 剩多少下轮接着拉，**不漏** |
+
+关键洞察：**同一个 `max_utc` 写法，在 asc 下语义正确，在 desc 下就是丢数据的元凶**。
+水位字段不用改、表结构不用改、区间水位也不用上 —— 只改排序方向。
+
+**实测确认**：`sort=asc` 返回窗口内最老的帖（sideproject 72h 前那小时，asc 给出
+1792077903/982/985，desc 给出 1792081466/376/329）。上游只接受 `asc|desc`，不认 `score`。
+
+### 7.2 三个文件的改动
+
+| 文件 | 改动 |
+|---|---|
+| `providers/arctic_shift_provider.py` | `fetch_subreddit_posts(..., order="desc")`；URL 用 `sort={_order}` |
+| `pipeline/post_store.py` | `pull_sub(..., order="desc")` 透传（默认不变，回填腿不受影响） |
+| `pipeline/sub_pull.py` | tick 腿调用改 `order="asc", limit=100`，并写明为什么不是优化而是必须 |
+
+**顺带修掉的浪费**：原来 URL 取 100 条、循环 `>= limit`（50）就 break → **每次只入库 50 条**，
+一半额度白扔。asc 模式下每页都是"连续覆盖的一段"，吃满 100 更划算。
+
+### 7.3 回归测试：`tests/test_pull_leak.py`（新）
+
+用假 provider 模拟"窗口里积了 300 条、每轮只能吃 100 条"：
+
+| 用例 | 断言 |
+|---|---|
+| `test_desc_loses_the_middle` | **desc 5 轮只覆盖 100 条** —— 把 bug 钉死，防以后悄悄改回 desc |
+| `test_asc_covers_everything` | asc 4 轮（净 99/轮）覆盖全部 300 条，id 集合完全相等 |
+| `test_asc_watermark_never_jumps` | 每轮水位只前进 99 个间隔，不跳跃 |
+| `test_url_carries_sort_asc` | URL 真的带 `sort=asc`；不传 order 仍是 desc |
+| `test_pull_sub_passthrough` | `pull_sub` 把 order 透给 provider |
+
+> `>=` 语义下每轮边界那条会重取一次（净推进 99 条/轮）。这是**刻意**的：
+> 宁可重取一条，也不能用 `wm+1` 跳过同秒发布的多条帖。
+
+### 7.4 已知边界（诚实记账）
+
+- **不补历史空洞**：改动只防未来。已存在的 67-72h 空洞要靠 P2 的 90 天轮转覆盖。
+- **冷启动变慢**：新 sub（水位=0）走 asc 会从窗口最老端开始追，看到最新帖晚几轮。
+  取舍是"正确性优先"；深度回填本来就归 P2 的 roll 腿，不靠这里。
+- **评论腿有同类但更严重的问题**：`fetch_subreddit_comments` 也是 `desc + after`，但它的
+  水位用的是 `comment_store.MAX(fetched_at)`（**入库时刻**，不是内容时间）—— 光换 asc
+  救不了，得把水位改成内容时间才有意义。**本次未动**，需单独评估。
+
+### 7.5 验证结果
+
+```
+py_compile（3 改文件 + 1 测试）      → OK
+tests/test_pull_leak.py             → ALL OK（9 项）
+tests/test_top_posts.py             → ALL OK
+tests/test_doc_contract_guards.py   → ALL PASS
+tests/test_g1_g8_guards.py          → 全部通过
+其他 fetch_subreddit_posts 调用方    → 7 处均不传 order → 默认 desc，语义不变
+```
+
+**未部署**。部署后需要验证：sideproject 12 小时窗口覆盖率从 39% 回到 95%+
+（用 §一 的三步比对重跑）。

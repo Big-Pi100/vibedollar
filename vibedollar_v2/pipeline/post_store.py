@@ -2245,15 +2245,22 @@ def fts_match(query: str, sub: str | None = None,
 
 
 def pull_sub(sub: str, provider, limit: int = 50, days: int = POST_WINDOW_DAYS,
-             before: int | None = None, after: int | None = None) -> dict:
+             before: int | None = None, after: int | None = None,
+             order: str = "desc") -> dict:
     """拉取一个 sub → 入库 (M1b)。返回 {fetched, new, ids, err?}。
 
     v5.0 (2026-08-20 增量水位): after=水位 → 只拉水位之后的新帖。
+    order (2026-10-18 晚, 漏帖修复): 增量调用方**必须传 `asc`** —— 见
+      `ArcticShiftProvider.fetch_subreddit_posts` 的 docstring: `desc` 取窗口内最新的
+      limit 条 + 水位推进到最新 = 窗口超过 limit 时中间成片永久丢失。`asc` 取最老的
+      limit 条, 水位只推进到"已连续覆盖的上界", 单调前进不跳跃。
+      默认仍是 desc（保持既有冷启动/回填调用方的语义不变）。
     """
     t0 = time.time()
     try:
         posts = provider.fetch_subreddit_posts(sub, limit=limit, days=days,
-                                               before=before, after_override=after)
+                                               before=before, after_override=after,
+                                               order=order)
     except Exception as e:  # noqa: BLE001
         return {"sub": sub, "fetched": 0, "new": 0, "ids": [], "err": str(e)[:80],
                 "t": round(time.time() - t0, 1)}

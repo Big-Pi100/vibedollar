@@ -178,7 +178,8 @@ class ArcticShiftProvider(BaseProvider):
 
     def fetch_subreddit_posts(self, subreddit: str, limit: int = 50, days: int = 30,
                               before: int | None = None,
-                              after_override: int | None = None) -> list[dict]:
+                              after_override: int | None = None,
+                              order: str = "desc") -> list[dict]:
         """按 subreddit 拉帖子 (Arctic Shift 主能力) — 滚动时间窗口 + 过滤被删帖。
 
         v2.8.1 时间窗口滚动: before 参数控制窗口上界, 支持深采更老的高价值帖。
@@ -191,9 +192,24 @@ class ArcticShiftProvider(BaseProvider):
         不按 title/关键词过滤 — 关键词可能在内容/评论里, 评论=线索核心资产。
         v4.3 (2026-08-18 文档实测): 大版块纯 fetch 稳定 (limit≤100 重试后成功);
         422 是瞬时限流 → _get 指数退避重试兜底; 时间窗默认 30d (90d 大窗口易空)。
+
+        ## order (2026-10-18 晚, 漏帖修复): `asc` = 取窗口内**最老**的 limit 条
+
+        **为什么必须给增量水位用 asc**（这是成片空洞的根因）：
+        `desc` 取窗口内**最新**的 limit 条。上游一次最多 100 条，而增量调用方的水位
+        (`last_max_utc`) 会推进到"本批最新那条"。于是只要取货延后过（429/调度延迟/重启）,
+        累积的窗口里超过 100 条时, **只拿到最新 100 条, 水位跳到最新, 中间全部永久丢失**
+        （`after` 已越过它们, 再也拉不到）。实测 r/sideproject 在 67-72h 前整段 6 小时
+        覆盖率 0-8%, 12 小时窗口漏 60%。
+
+        `asc` 取窗口内最老的 limit 条 → 水位只推进到"这批里最新的那个",
+        即**已连续覆盖的上界**, 单调前进且永不跳跃。窗口里还剩多少, 下轮接着拉。
+        代价: 冷启动(水位=0)会从窗口最老端开始追, 新 sub 看到最新帖会晚几轮 ——
+        这是刻意取舍(正确性优先); 深度回填本来就归 P2 那条 roll 腿, 不靠这里。
         """
         import urllib.parse
         q = urllib.parse.quote(subreddit)
+        _order = "asc" if str(order or "").strip().lower() == "asc" else "desc"
         # 窗口语义: after=下界(较老), before=上界(较新), 取 [after, before] 区间
         # 无 before: after = now - days (近 days 天)
         # 有 before: before 是窗口上界(较新), after = before - days (往前滚 days 天)
@@ -203,7 +219,8 @@ class ArcticShiftProvider(BaseProvider):
             after = before - days * 86400
         else:
             after = int(time.time()) - days * 86400
-        url = f"{ENDPOINT}/posts/search?subreddit={q}&limit={min(limit * 2, 100)}&after={after}&sort=desc"
+        url = (f"{ENDPOINT}/posts/search?subreddit={q}"
+               f"&limit={min(limit * 2, 100)}&after={after}&sort={_order}")
         if before:
             url += f"&before={before}"
         # v3.1: wait_sec 15→5 (锚点并发下 15s 重试拖爆预算 → 快速失败, 由上层并发兜底)
