@@ -424,3 +424,46 @@ T1-T8 tick:  拉 3 个 / 全部 order=asc / bootstrap=now-6h / 写 last_pull_at 
 回归：`test_pull_leak` ALL OK、`test_comment_tick` 18/18、`test_top_posts` ALL OK、
 `test_doc_contract_guards` ALL PASS、`test_g1_g8_guards` 全通过。
 `test_comment_ts_fallback` 仍是 23/24（唯一红的 G1 是改动前就有的）。
+
+---
+
+## 十一、全量评论轮转腿上线（2026-10-19 00:05 CST）
+
+**部署**：`scripts/deploy_python.py` 装 2 文件（`sub_pull.py` / `v3_scheduler.py`）。
+
+| 检查 | 结果 |
+|---|---|
+| 双端 md5 | `792bf7301615` / `eb6921e1e68b`，与仓库一致 |
+| 漂移 | **0 / 0 / 0** |
+| 停机 | **对外 ≈0**（mcp-server 1533528 / v3-backend 1533526） |
+| 备份 | `backup/deploy_20261019_000520/` |
+| 服务 | mcp-server / v3-backend / pool-phase 全 active |
+
+**名单灌入（seed 在生产 PG 上真跑通）**：
+
+```
+roster_rows = 42,376     (seed 42,326 + 原有 50)
+首轮 comment_sweep 00:07:50:
+  picked=25 swept=25 new=221 errs=0 seeded=42326 rl=0 t=69.6s
+```
+
+- seed 自己跑在了调度器第一轮里（`_SEED_TRIED` 保证只付一次），耗时含在那 69.6s 里
+- 25 个 sub、221 条新评论、**零错误、零 429**
+- 评论入库速率：近 10 分钟 **449 条 / 15 个 sub**（改造前 24h 才 299 个 sub）
+
+**一个要盯的指标**：首轮 69.6s（含 12s seed），后续约 **55s/轮**，即占用调度循环
+**约 18%**（`_ARCTIC_LOCK` 串行，25 sub × 2.3s）。目前三腿合计锁占用 ~36%，仍有余量；
+若发现取货腿被拖慢，把 `COMMENT_SWEEP_PER_RUN` 降到 15、`INTERVAL` 到 180s（同样 300/h，
+但单轮只占 35s）即可。
+
+**部署后错误核对**：`ok=0` 只有 `pipeline_blocked` 36 条，原因是
+`gate=no_keywords,no_sub_list`（某订阅没有词表/清单）—— **存量问题**：
+17:00 那个小时也是 36 条，与本次改动无关。
+
+**下一步要看（≥24 小时）**：
+
+| 指标 | 现在 | 目标 |
+|---|---|---|
+| `comment_pull_state` 有 `last_pull_at` 的行 | 55 | 逐步涨到 42,376（5.8 天） |
+| 7 天内评论有入库的 sub | 738 | **≥ 40,000** |
+| 首轮 25 sub 的 `new` 均值 | 221/25 ≈ 8.8 条/sub | 观察是否随轮次下降（说明补水完成） |
