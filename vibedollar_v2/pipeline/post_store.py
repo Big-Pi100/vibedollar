@@ -2282,7 +2282,7 @@ def pull_sub(sub: str, provider, limit: int = 50, days: int = POST_WINDOW_DAYS,
 
 def pull_comments_sub(sub: str, provider, limit: int = 50,
                       days: int = SHALLOW_WINDOW_DAYS,
-                      after: int | None = None) -> dict:
+                      after: int | None = None, order: str = "desc") -> dict:
     """**单页**评论拉取 → 入库 (2026-09-17 P1-1: 评论 tick 增量腿) —— 与 pull_sub 同构。
 
     - 冷启动 (after=None): 近 days 天首拉 (days 由调用方按 tier 传 30/90)
@@ -2290,12 +2290,16 @@ def pull_comments_sub(sub: str, provider, limit: int = 50,
     - 返回 {sub, fetched, new, ids, max_utc, err?, t}; **max_utc 即使 new=0 也返回**
       (与本函数同族的 pull_sub 一样: 空页不该把水位卡住)
     - 水位口径: 只有 created_utc (评论里 78% 存量为 0, 但**新拉的都有**) — 调用方
-      另有 fetched_at 兜底, 见 sub_pull._comment_tick_one。
+      另存 `comment_pull_state.last_max_utc`, 见 sub_pull._comment_tick_one。
+    - order (2026-10-18 晚): 增量调用方**必须传 `asc`** —— 见
+      `fetch_subreddit_comments` 的 docstring (desc + 水位前进 = 中间成片丢失)。
+      默认 desc 保持其他调用方语义不变。
     """
     t0 = time.time()
     try:
         comments = provider.fetch_subreddit_comments(sub, limit=limit, days=days,
-                                                     after_override=after)
+                                                     after_override=after,
+                                                     order=order)
     except Exception as e:  # noqa: BLE001
         return {"sub": sub, "fetched": 0, "new": 0, "ids": [], "err": str(e)[:80],
                 "t": round(time.time() - t0, 1)}

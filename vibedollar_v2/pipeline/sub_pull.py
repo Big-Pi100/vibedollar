@@ -131,6 +131,25 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
             c.execute("ALTER TABLE sub_pull_request ADD COLUMN days INTEGER DEFAULT 7")
     except sqlite3.OperationalError:
         pass
+    # 2026-10-18 晚 (评论腿漏帖修复): 评论增量腿的**内容时间水位**。
+    # 为什么必须新开一张表: 原来的水位是 `comment_store.MAX(fetched_at)` —— 那是
+    # **我们的入库时刻**, 却被直接当 `after` 传给上游(上游按 created_utc 过滤) →
+    # 两个不同的时钟混用。后果: 只覆盖"上次拉取前 6 小时回退窗"内的评论(靠
+    # COMMENT_FETCH_OVERLAP_S 兜), 更早漏掉的永远不会再拉; 且 desc 取最新 + 水位前进
+    # = 中间成片丢失(与帖腿同一个 bug)。
+    #   last_max_utc — 已**连续覆盖**的内容时间上界 (created_utc); asc 模式下单调前进
+    #   last_pull_at — 我们上次拉取时刻 (自有时钟, 只用于 min_interval 节流)
+    # 引导: 没有记录 = 从 `now - bootstrap_s` 起步(等价旧行为的覆盖窗), **不回填历史**。
+    # 为什么不从历史聚合引导(`SELECT MAX(created_utc) FROM comment_store`):
+    #   ① 存量里 78% 的 created_utc 为 0(老数据) → 聚合出来是 0, 等于没有水位;
+    #   ② comment_store 只有 (lower(sub), fetched_at) 索引, **没有 (sub, created_utc)** →
+    #      逐 sub 聚合会全扫 1900 万行。
+    # 所以水位只由**新拉到的批次**推进(`_save_comment_state(max_utc)`), 存量不参与。
+    c.execute("""CREATE TABLE IF NOT EXISTS comment_pull_state (
+        sub TEXT PRIMARY KEY,
+        last_max_utc INTEGER DEFAULT 0,
+        last_pull_at TEXT DEFAULT '',
+        created_at TEXT DEFAULT '')""")
     c.commit()
     if own:
         c.close()
@@ -424,7 +443,7 @@ _TICK_SEQ = 0                      # 进程内 tick 计数 (评论刷新节奏)
 #   ③ **预算口径**: compute_tier_intervals / apply_tier_intervals 已把评论腿的
 #      请求量算进 budget (否则 tick 请求量翻倍会挤掉 C2/P1/P2)。
 COMMENT_TICK_ENABLED = True        # False = 回到"只有锚点腿"的旧行为 (一键回滚)
-COMMENT_PAGE = 50                  # 单页条数 (与帖 pull_sub 的 limit 同口径)
+COMMENT_PAGE = 100                 # 单页条数 (URL 上限就是 100; 原 50 只吃一半额度)
 COMMENT_MIN_INTERVAL_S = 1800      # 同 sub 评论拉取最小间隔 (30 分钟)
 COMMENT_FETCH_OVERLAP_S = 6 * 3600  # 水位回退重叠 (upsert 幂等 → 重叠只花带宽, 不脏数据)
 COMMENT_TICK_MAX_PER_ROUND = 12    # 单轮最多给多少个 sub 拉评论
@@ -446,70 +465,125 @@ def comment_anchor_subs() -> list[str]:
         c.close()
 
 
-def _comment_last_fetch(subs: list[str]) -> dict[str, str]:
-    """{sub: comment_store 最新 fetched_at} (空串 = 从未拉过)。"""
-    out = {s: "" for s in subs}
+def _comment_state(subs: list[str]) -> dict[str, tuple[str, int]]:
+    """{sub: (last_pull_at, last_max_utc)} —— 评论腿的内容时间水位 (2026-10-18 晚)。
+
+    空值语义: 没有记录 → `("", 0)`, 由 `comment_after_and_skip` 决定引导起点。
+    读不到表(老库/未迁移) → 全部返回空 → 当引导, **不会漏**(会重拉一段重叠)。
+    """
+    out = {s: ("", 0) for s in subs}
     if not subs:
         return out
     c = _conn()
     try:
         marks = ",".join("?" * len(subs))
         for r in c.execute(
-                f"SELECT lower(sub) AS s, MAX(fetched_at) FROM comment_store "
-                f"WHERE lower(sub) IN ({marks}) GROUP BY 1", tuple(subs)).fetchall():
-            out[str(r[0]).strip().lower()] = str(r[1] or "")
-    except Exception:  # noqa: BLE001 — 读不到就当"从未拉过"(会重拉, 不会漏)
+                f"SELECT lower(sub) AS s, last_pull_at, COALESCE(last_max_utc, 0) "
+                f"FROM comment_pull_state WHERE lower(sub) IN ({marks})",
+                tuple(subs)).fetchall():
+            out[str(r[0]).strip().lower()] = (str(r[1] or ""), int(r[2] or 0))
+    except Exception:  # noqa: BLE001 — 表缺失 → 当引导 (重拉, 不会漏)
         pass
     finally:
         c.close()
     return out
 
 
-def comment_after_and_skip(last_fetched_at: str, now_ts: int, *,
+def _save_comment_state(sub: str, last_max_utc: int, now_ts: int | None = None) -> None:
+    """回写评论腿水位。`last_max_utc` 只**单调前进** (取 max), 防乱序/并发回退。
+
+    为什么必须单调: asc 模式下水位的语义是"已连续覆盖到哪", 后退会重复拉一大段;
+    而多进程(mcp-server/v3-backend)可能同时写 —— 取 max 是唯一安全的合并方式。
+    """
+    ts = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now_ts or time.time()))
+    c = _conn()
+    try:
+        cur = c.execute("SELECT COALESCE(last_max_utc, 0) FROM comment_pull_state "
+                        "WHERE lower(sub)=lower(?)", (sub,)).fetchone()
+        prev = int(cur[0] or 0) if cur else 0
+        newv = max(prev, int(last_max_utc or 0))
+        if cur:
+            c.execute("UPDATE comment_pull_state SET last_max_utc=?, last_pull_at=? "
+                      "WHERE lower(sub)=lower(?)", (newv, ts, sub))
+        else:
+            c.execute("INSERT INTO comment_pull_state (sub, last_max_utc, last_pull_at, "
+                      "created_at) VALUES (?,?,?,?)", (sub, newv, ts, ts))
+        c.commit()
+    except Exception:  # noqa: BLE001 — 写不进不影响本轮已入库的数据
+        pass
+    finally:
+        c.close()
+
+
+def comment_after_and_skip(last_pull_at: str, last_max_utc: int, now_ts: int, *,
                            min_interval_s: int = COMMENT_MIN_INTERVAL_S,
-                           overlap_s: int = COMMENT_FETCH_OVERLAP_S):
+                           bootstrap_s: int = COMMENT_FETCH_OVERLAP_S
+                           ) -> tuple[int | None, bool]:
     """评论增量腿的**决策** (纯函数, 便于单测): 返回 (after, skip)。
 
-    为什么水位用 comment_store 的 MAX(fetched_at) 而不是 created_utc:
-      评论存量里 created_utc **78% 是 0** (老数据), 而 fetched_at 是我们**必然写入**
-      的时刻 → 不会卡住; 代价是 fetched_at 略晚于上游 created_utc → 用 overlap 回退
-      一段重叠, 靠 upsert 幂等吸收 (重叠只多花一点带宽)。
+    ## 2026-10-18 晚重写 —— 原实现有个量纲错误
 
-    - 空水位 → (None, False): 冷启动, provider 按 days 全窗首拉
-    - 距上次 < min_interval_s → (None, True): 跳过 (防与锚点腿/取货腿重复打上游)
-    - 其它 → (上次时刻 - overlap, False)
+    原版把 `comment_store.MAX(fetched_at)`（**我们的入库时刻**）减 6 小时当 `after`
+    传给上游，而上游的 `after` 过滤的是 **created_utc**（Reddit 的发帖时刻）。
+    两个时钟混用 → 实际覆盖范围只是"上次入库前 6 小时"，更早漏掉的永远拉不到；
+    叠加 `sort=desc`（取最新）+ 水位前进 = 中间成片丢失。与帖腿是同一个 bug。
+
+    ## 现在
+
+    · `last_max_utc` = 已**连续覆盖**的内容时间上界（created_utc），配合 `sort=asc`
+      单调前进、永不跳跃
+    · `last_pull_at` = 自有时钟，**只用于节流**（同 sub 最小间隔），不参与 after
+
+    返回:
+      · 节流期内 → `(None, True)` 跳过
+      · `last_max_utc > 0` → `(last_max_utc, False)`
+      · 无有效水位（首轮/脏值） → `(now - bootstrap_s, False)` 引导，
+        **不回填历史**（等价旧行为的覆盖窗；深度回填归 P2 的 roll 腿）
     """
-    s = str(last_fetched_at or "").strip()
-    if not s:
-        return None, False
-    try:
-        ts = int(time.mktime(time.strptime(s[:19], "%Y-%m-%d %H:%M:%S")))
-    except Exception:  # noqa: BLE001 — 解析不了 → 当冷启动 (重拉一次, 不会漏)
-        return None, False
-    if int(now_ts) - ts < int(min_interval_s):
+    if int(now_ts) - _parse_ts(last_pull_at) < int(min_interval_s) and last_pull_at:
         return None, True
-    return ts - int(overlap_s), False
+    mx = int(last_max_utc or 0)
+    if mx > 0:
+        return mx, False
+    return int(now_ts) - int(bootstrap_s), False
 
 
-def _comment_tick_one(sub: str, provider, days: int, last_fetched: str,
-                      rl_at_start: float):
+def _parse_ts(s: str) -> int:
+    """'YYYY-MM-DD HH:MM:SS' → epoch; 解析不了返回 0 (= 很久以前, 不节流)。"""
+    t = str(s or "").strip()
+    if not t:
+        return 0
+    try:
+        return int(time.mktime(time.strptime(t[:19], "%Y-%m-%d %H:%M:%S")))
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _comment_tick_one(sub: str, provider, days: int, last_pull_at: str,
+                      last_max_utc: int, rl_at_start: float):
     """单 sub 评论增量拉取 (P1-1)。返回 dict 或 None(= 本轮跳过该 sub)。
 
-    last_fetched 由调用方**批量预取** (见 _comment_last_fetch) 传入 —— 不在循环里
-    每 sub 查一次库。撞 429 时返回 {"rl": True}, 由调用方结束整轮 (与帖腿同策略)。
+    水位 (2026-10-18 晚改): `(last_pull_at, last_max_utc)` 由调用方**批量预取**
+    (见 `_comment_state`) —— 不在循环里每 sub 查一次库。
+    拉取用 `order="asc"`（取窗口内**最老**的一批）+ 成功后 `_save_comment_state`
+    单调推进水位 → 与帖腿同一套"连续覆盖"语义, 不再成片漏。
+    撞 429 时返回 {"rl": True}, 由调用方结束整轮（与帖腿同策略），**不写水位**。
     """
     from vibedollar_v2.pipeline import post_store
     from vibedollar_v2.pipeline.providers import arctic_shift_provider as _asp
-    after, skip = comment_after_and_skip(last_fetched, int(time.time()))
+    after, skip = comment_after_and_skip(last_pull_at, last_max_utc, int(time.time()))
     if skip:
         return None
     r = post_store.pull_comments_sub(sub, provider, limit=COMMENT_PAGE,
-                                     days=days, after=after)
+                                     days=days, after=after, order="asc")
     if float(getattr(_asp, "_RATE_LIMITED", 0.0) or 0.0) > rl_at_start:
         return {"sub": sub, "rl": True, "err": r.get("err")}
+    if not r.get("err"):
+        # 只有成功才推进水位: 失败/429 时水位不动 → 下轮从同一处重试(幂等, 不会漏)
+        _save_comment_state(sub, int(r.get("max_utc") or 0))
     return {"sub": sub, "new": int(r.get("new") or 0),
             "fetched": int(r.get("fetched") or 0), "t": r.get("t"),
-            "after": after, "err": r.get("err")}
+            "after": after, "max_utc": int(r.get("max_utc") or 0), "err": r.get("err")}
 
 
 def refresh_stale_comments(max_subs: int = REFRESH_COMMENTS_MAX_SUBS,
@@ -912,9 +986,9 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
     _clast: dict[str, str] = {}
     if COMMENT_TICK_ENABLED and rows:
         try:
-            _clast = _comment_last_fetch([str(r[0]) for r in rows])
-        except Exception:  # noqa: BLE001 — 读不到水位 → 当冷启动 (重拉, 不会漏)
-            _clast = {}
+            _cst = _comment_state([str(r[0]) for r in rows])
+        except Exception:  # noqa: BLE001 — 读不到水位 → 当引导 (重拉一段, 不会漏)
+            _cst = {}
     n_comment_new, comments_pulled, _c_done = 0, [], 0
     for sub, interval, last_pull, last_ids_json, empty_streak, last_max_utc in rows:
         if _gap.get(sub, 0) > 0:
@@ -1041,9 +1115,9 @@ def tick_once(provider=None, now_ts: int | None = None) -> dict:
             #   失败/限流**不影响帖腿**已写的状态 (评论是增量腿, 丢了下一轮再拉)。
             if COMMENT_TICK_ENABLED and _c_done < COMMENT_TICK_MAX_PER_ROUND:
                 try:
+                    _c_lp, _c_mx = _cst.get(str(sub).strip().lower(), ("", 0))
                     _cres = _comment_tick_one(
-                        sub, provider, _days,
-                        _clast.get(str(sub).strip().lower(), ""), rl_at_start)
+                        sub, provider, _days, _c_lp, _c_mx, rl_at_start)
                 except Exception as _ce:  # noqa: BLE001
                     _cres = {"sub": sub, "err": "comment: " + str(_ce)[:60]}
                 if _cres:

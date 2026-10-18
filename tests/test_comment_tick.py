@@ -46,26 +46,27 @@ def fmt(ts):
 
 NOW = int(time.time())
 MIN_IV = SP.COMMENT_MIN_INTERVAL_S
-OVL = SP.COMMENT_FETCH_OVERLAP_S
+BOOT = SP.COMMENT_FETCH_OVERLAP_S
 
 print("== C. comment_after_and_skip (水位/跳过决策) ==")
-check("C1 从未拉过 (空水位) → 冷启动 (None, 不跳过)",
-      SP.comment_after_and_skip("", NOW) == (None, False))
+# 2026-10-18 晚重写: 水位从 fetched_at(入库时刻) 改为 created_utc(内容时间),
+# 并配合 order=asc → 语义从"回退重叠"变成"连续覆盖上界"。
+check("C1 无水位/无拉取记录 → 引导起点 now-bootstrap (不回填历史)",
+      SP.comment_after_and_skip("", 0, NOW) == (NOW - BOOT, False))
 check("C2 刚拉过 60s → 跳过 (保护上游额度)",
-      SP.comment_after_and_skip(fmt(NOW - 60), NOW) == (None, True))
+      SP.comment_after_and_skip(fmt(NOW - 60), 123, NOW) == (None, True))
 check("C3 边界: 恰好 MIN_INTERVAL 前 → **不跳过** (>= 语义)",
-      SP.comment_after_and_skip(fmt(NOW - MIN_IV), NOW)[1] is False)
+      SP.comment_after_and_skip(fmt(NOW - MIN_IV), 123, NOW)[1] is False)
 check("C4 MIN_INTERVAL-1 秒前 → 仍跳过",
-      SP.comment_after_and_skip(fmt(NOW - MIN_IV + 1), NOW)[1] is True)
-_ts = NOW - 86400
-_after, _skip = SP.comment_after_and_skip(fmt(_ts), NOW)
-check("C5 一天的旧水位 → after = 水位 - overlap (回退重叠)",
-      (not _skip) and isinstance(_after, int)
-      and abs(_after - (_ts - OVL)) <= 1, "%s" % (_after,))
-check("C6 脏时间戳 → 当冷启动 (重拉一次, 不卡死)",
-      SP.comment_after_and_skip("2026-13-99 99:99:99", NOW) == (None, False))
-check("C7 overlap=0 → after 恰等于水位 (可关掉回退)",
-      SP.comment_after_and_skip(fmt(_ts), NOW, overlap_s=0)[0] == _ts)
+      SP.comment_after_and_skip(fmt(NOW - MIN_IV + 1), 123, NOW)[1] is True)
+_mx = NOW - 86400
+_after, _skip = SP.comment_after_and_skip(fmt(NOW - 3600), _mx, NOW)
+check("C5 有内容时间水位 → after **恰等于** 水位 (不再减 overlap)",
+      (not _skip) and _after == _mx, "%s" % (_after,))
+check("C6 脏时间戳 + 无水位 → 引导 (重拉一段, 不卡死)",
+      SP.comment_after_and_skip("2026-13-99 99:99:99", 0, NOW) == (NOW - BOOT, False))
+check("C7 水位优先于引导 (有水位就不再用 bootstrap)",
+      SP.comment_after_and_skip(fmt(NOW - MIN_IV), 999, NOW)[0] == 999)
 
 print("== P. provider 评论映射 (_comment_to_dict, 单页与 roll 共用) ==")
 PV = object.__new__(ArcticShiftProvider)      # 绕过 __init__ (不读 env / 不建连接)

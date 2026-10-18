@@ -152,13 +152,109 @@ def test_pull_sub_passthrough():
        prov.urls[-1])
 
 
+# ── 评论腿 (2026-10-18 晚, 同一个 bug 的第二个战场) ─────────────────────────
+class FakeCommentProvider:
+    """模拟评论单页接口: 窗口 [after, ∞), asc 取最老 limit 条 / desc 取最新 limit 条。"""
+
+    def __init__(self, comments):
+        self.comments = sorted(comments, key=lambda c: c["created_utc"])
+        self.urls = []
+
+    def fetch_subreddit_comments(self, subreddit, limit=50, days=30,
+                                 after_override=None, order="desc"):
+        self.urls.append({"after": after_override, "limit": limit, "order": order})
+        pool = [c for c in self.comments
+                if after_override is None or c["created_utc"] >= after_override]
+        return list(pool[:limit] if order == "asc" else pool[-limit:])
+
+
+def _mk_comments(n=300, start=1_700_000_000, step=60):
+    return [{"comment_id": "c%03d" % i, "post_id": "p1", "subreddit": "SaaS",
+             "body": "b", "author": "u", "score": 1,
+             "created_utc": start + i * step, "permalink": "", "parent_id": ""}
+            for i in range(n)]
+
+
+def _drain_comments(provider, order, bootstrap, rounds=4, limit=100):
+    """模拟评论 tick 腿：每轮用上一轮推进后的内容时间水位。"""
+    got, wm = [], bootstrap
+    for _ in range(rounds):
+        r = ps.pull_comments_sub("SaaS", provider, limit=limit, days=30,
+                                 after=wm, order=order)
+        got.extend(r["ids"])
+        if r.get("max_utc"):
+            wm = max(wm, int(r["max_utc"]))
+    return got, wm
+
+
+def test_comment_desc_loses_the_middle():
+    """评论腿旧 bug：desc + 水位前进 = 中间成片丢。"""
+    cs = _mk_comments(300)
+    prov = FakeCommentProvider(cs)
+    got, _ = _drain_comments(prov, "desc", bootstrap=cs[0]["created_utc"], rounds=4)
+    ck(len(set(got)) == 100,
+       "评论 desc: 4 轮只覆盖 100 条 (每轮重复拿最新那批)", len(set(got)))
+
+
+def test_comment_asc_covers_everything():
+    """评论腿修复：asc + 内容时间水位 → 一条不漏。"""
+    cs = _mk_comments(300)
+    prov = FakeCommentProvider(cs)
+    got, wm = _drain_comments(prov, "asc", bootstrap=cs[0]["created_utc"], rounds=4)
+    uniq = set(got)
+    ck(len(uniq) == 300, "评论 asc: 4 轮覆盖全部 300 条, 一条不漏", len(uniq))
+    ck(uniq == {"c%03d" % i for i in range(300)},
+       "评论 asc: 覆盖的 id 集合完全等于全量", len(uniq))
+    ck(wm == cs[-1]["created_utc"],
+       "评论 asc: 水位推进到窗口最新 (连续覆盖上界)", wm)
+
+
+def test_comment_pull_passthrough():
+    """pull_comments_sub 把 order 透给 provider（否则上游永远 desc）。"""
+    cs = _mk_comments(30)
+    prov = FakeCommentProvider(cs)
+    ps.pull_comments_sub("SaaS", prov, limit=10, days=30, after=None, order="asc")
+    ck(prov.urls[-1]["order"] == "asc", "pull_comments_sub(order='asc') 透传",
+       prov.urls[-1])
+    ps.pull_comments_sub("SaaS", prov, limit=10, days=30, after=None)
+    ck(prov.urls[-1]["order"] == "desc", "pull_comments_sub 默认仍是 desc",
+       prov.urls[-1])
+
+
+def test_comment_url_carries_sort_asc():
+    """URL 层：评论 order 真的传成 sort=asc。"""
+    from vibedollar_v2.pipeline.providers import arctic_shift_provider as asmod
+    seen = []
+
+    def fake_get(url, **kw):
+        seen.append(url)
+        return {"data": [{"id": "c1", "body": "hi", "author": "u", "subreddit": "SaaS",
+                          "link_id": "t3_p1", "created_utc": 1_700_000_000,
+                          "score": 1, "parent_id": "t3_p1"}]}
+
+    orig = asmod._get
+    asmod._get = fake_get
+    try:
+        pv = asmod.ArcticShiftProvider()
+        pv.fetch_subreddit_comments("SaaS", limit=50, after_override=1_700_000_000,
+                                    order="asc")
+        pv.fetch_subreddit_comments("SaaS", limit=50, after_override=1_700_000_000)
+        ck("sort=asc" in seen[0], "评论 order=asc -> URL 里 sort=asc", seen[0][-50:])
+        ck("sort=desc" in seen[1], "评论不传 order -> 默认 sort=desc", seen[1][-50:])
+    finally:
+        asmod._get = orig
+
+
 if __name__ == "__main__":
     # upsert 要写库 → 桩掉，只关心"拿到了哪些 id"
     _ingested = []
     ps.upsert_posts = lambda posts: (_ingested.extend(p["post_id"] for p in posts) or len(posts))
+    ps.upsert_comments = lambda cmts: (_ingested.extend(c["comment_id"] for c in cmts) or len(cmts))
     for fn in (test_desc_loses_the_middle, test_asc_covers_everything,
                test_asc_watermark_never_jumps, test_url_carries_sort_asc,
-               test_pull_sub_passthrough):
+               test_pull_sub_passthrough, test_comment_desc_loses_the_middle,
+               test_comment_asc_covers_everything, test_comment_pull_passthrough,
+               test_comment_url_carries_sort_asc):
         print("==", fn.__name__)
         fn()
     print("\n" + ("ALL OK" if not FAILS else "FAILED %d: %s" % (len(FAILS), FAILS)))

@@ -194,10 +194,18 @@ _OC = open(os.path.join(_ROOT, "scripts", "ops", "ops_check.py"),
            encoding="utf-8").read()
 # (负向断言不在这里写 —— 用文本排除法又脆又弱; "没有读 comment_store.created_utc" 这件事
 #  已由 G1+G6 的 AST 名单**穷举**证明: sub_pull / cleanup 里一旦出现同单元用法就会红。)
-check("G7 ★不适用清单①: 评论**水位**走 fetched_at (到达序), 不是 created_utc, 且理由写在代码里 —— "
-      "sub_pull._comment_last_fetch / comment_after_and_skip",
-      "SELECT lower(sub) AS s, MAX(fetched_at) FROM comment_store" in _SP
-      and "为什么水位用 comment_store 的 MAX(fetched_at) 而不是 created_utc" in _SP)
+# 2026-10-18 晚改: 评论水位从 fetched_at(到达序) 换成 comment_pull_state.last_max_utc
+# (内容时间 created_utc), 因为旧口径有两个错: ① `after` 传的是我方时钟而上游按
+# created_utc 过滤(量纲错位) ② 叠 sort=desc 取最新 + 水位前进 = 中间成片丢失。
+# 但**仍不从历史聚合引导** —— 存量 78% 的 created_utc 为 0, 且无 (sub,created_utc) 索引;
+# 水位只由新拉到的批次推进。这三条都钉在下面。
+check("G7 ★不适用清单①(2026-10-18 改): 评论水位 = comment_pull_state.last_max_utc "
+      "(内容时间, 由新批次推进), **不**聚合 comment_store.created_utc — 理由写在代码里",
+      "CREATE TABLE IF NOT EXISTS comment_pull_state" in _SP
+      and "last_max_utc INTEGER DEFAULT 0" in _SP
+      and "存量里 78% 的 created_utc 为 0" in _SP
+      and "没有 (sub, created_utc)" in _SP
+      and "SELECT lower(sub) AS s, MAX(fetched_at) FROM comment_store" not in _SP)
 check("G8 ★不适用清单②: 评论**保留/清理**窗走 fetched_at (我们持有这份数据的钟), 不是评论时间 —— "
       "post_store.cleanup_comments",
       "FROM comment_store cm WHERE cm.fetched_at < ?" in _PS

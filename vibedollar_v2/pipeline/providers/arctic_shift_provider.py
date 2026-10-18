@@ -423,7 +423,8 @@ class ArcticShiftProvider(BaseProvider):
         }
 
     def fetch_subreddit_comments(self, subreddit: str, limit: int = 50, days: int = 30,
-                                 after_override: int | None = None) -> list[dict]:
+                                 after_override: int | None = None,
+                                 order: str = "desc") -> list[dict]:
         """**单页**评论拉取 (2026-09-17 P1-1: 评论 tick 增量腿) — 与 fetch_subreddit_posts 同构。
 
         - 冷启动: after_override=None → after = now - days (近 days 天)
@@ -432,13 +433,18 @@ class ArcticShiftProvider(BaseProvider):
 
         为什么需要它: tick 的增量腿必须是**一页**, 不能复用 *_roll —— roll 会按 cap
         翻很多页 (那是"取货"语义), 每轮对每个到期 sub 跑 roll 会直接把上游额度打爆。
+
+        order (2026-10-18 晚, 与帖腿同一个漏帖修复): 增量调用方**必须传 `asc`**。
+        `desc` 取窗口内最新的 limit 条 + 水位前进 = 窗口超过 limit 时中间成片永久丢失。
+        `asc` 取最老的 limit 条 → 水位只推进到"已连续覆盖的上界", 单调前进不跳跃。
         """
         import urllib.parse
         q = urllib.parse.quote(subreddit)
+        _order = "asc" if str(order or "").strip().lower() == "asc" else "desc"
         after = (int(after_override) if after_override
                  else int(time.time()) - int(days) * 86400)
         url = (f"{ENDPOINT}/comments/search?subreddit={q}"
-               f"&limit={min(limit * 2, 100)}&after={after}&sort=desc")
+               f"&limit={min(limit * 2, 100)}&after={after}&sort={_order}")
         data = _get(url, timeout=20, retries=4, wait_sec=8)
         if not data or not data.get("data"):
             return self._fail(Exception(f"empty: {subreddit} comments"))

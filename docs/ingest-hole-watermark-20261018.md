@@ -267,3 +267,67 @@ tests/test_g1_g8_guards.py          → 全部通过
 
 **未部署**。部署后需要验证：sideproject 12 小时窗口覆盖率从 39% 回到 95%+
 （用 §一 的三步比对重跑）。
+
+---
+
+## 八、评论腿同类修复（2026-10-18 23:55）
+
+### 8.1 评论腿的问题比帖腿更深一层
+
+| | 帖腿 | 评论腿 |
+|---|---|---|
+| 排序 | `desc`（取最新） | `desc`（取最新） |
+| 水位来源 | `sub_pull_state.last_max_utc`（**内容时间** created_utc） | `comment_store.MAX(fetched_at)`（**我们的入库时刻**） |
+| 水位用途 | 当 `after` 过滤 —— 同量纲 ✓ | 当 `after` 过滤，**上游按 created_utc 过滤 ✗ 量纲错位** |
+| 兜底 | 无 | 减 6 小时 overlap 硬凑（`COMMENT_FETCH_OVERLAP_S`） |
+
+所以评论腿有**两个**错叠在一起：`desc + 水位前进` = 中间成片丢（与帖腿同一个 bug），
+外加 `after` 用的是我方时钟、上游按内容时间过滤 —— 实际覆盖只剩"上次入库前 6 小时"。
+
+### 8.2 为什么不直接聚合 `comment_store.created_utc` 当水位
+
+`tests/test_comment_ts_fallback.py` 的 G7 原本**专门锁定**旧设计，理由写在代码里：
+**存量评论里 78% 的 `created_utc` 为 0**（V1 时代的老数据），聚合出来是 0 = 没有水位。
+
+这个理由成立，所以新设计**不从历史引导**：
+
+| | 旧 | 新 |
+|---|---|---|
+| 水位存哪 | `comment_store.MAX(fetched_at)`（每次聚合） | **新表 `comment_pull_state.last_max_utc`** |
+| 水位涵义 | 我们的入库时刻 | **内容时间 created_utc（已连续覆盖的上界）** |
+| 谁推进 | 自动（入库即有 fetched_at） | **拉取成功后由本批 `max_utc` 推进**（`_save_comment_state`，单调取 max） |
+| 首轮 | 冷启动拉 30/90 天 | 引导起点 `now - 6h`（等价旧覆盖窗，**不回填历史**） |
+
+好处：`created_utc` 全 0 的存量**完全不参与**水位计算，不触发"水位=0 → 永远冷启动"。
+另外 comment_store 只有 `(lower(sub), fetched_at)` 索引，**没有 `(sub, created_utc)`** ——
+逐 sub 聚合会全扫 1900 万行，这也是不能靠历史引导的第二个理由。
+
+### 8.3 改动清单
+
+| 文件 | 改动 |
+|---|---|
+| `sub_pull.py` | 新表 `comment_pull_state`；`_comment_last_fetch` → `_comment_state` / `_save_comment_state`；`comment_after_and_skip(last_pull_at, last_max_utc, now, ...)` **重写**；`_comment_tick_one` 改 `order="asc"` + 成功后回写水位；`COMMENT_PAGE` 50→100 |
+| `post_store.py` | `pull_comments_sub(..., order="desc")` 透传 |
+| `arctic_shift_provider.py` | `fetch_subreddit_comments(..., order="desc")`，URL 用 `sort={order}` |
+| `tests/test_comment_tick.py` | C1–C7 按新语义重写（18/18 PASS） |
+| `tests/test_comment_ts_fallback.py` | G7 从"锁定 fetched_at 水位"改成"锁定新设计 + 三条理由" |
+
+### 8.4 测试
+
+```
+tests/test_pull_leak.py        ALL OK（14 项，新增 4 组评论用例）
+  test_comment_desc_loses_the_middle   desc 4 轮只覆盖 100/300 —— 钉死 bug
+  test_comment_asc_covers_everything   asc 4 轮覆盖全部 300，id 集合相等
+  test_comment_pull_passthrough        order 透传 / 默认仍 desc
+  test_comment_url_carries_sort_asc    URL 真带 sort=asc
+tests/test_comment_tick.py     18/18 PASS（C1–C7 按新语义重写）
+tests/test_comment_ts_fallback.py  23/24（唯一红的 G1 是**改动前就红**的 metrics.py:65，
+                                   已在干净树上复现确认，非本次引入）
+```
+
+### 8.5 仍是已知边界的
+
+- **不补历史空洞**：只防未来。存量缺口靠 P2 的 roll 轮转覆盖。
+- **引导起点 `now-6h`**：首次接管时不回填更早的评论（与旧行为等价，不是退步）。
+- **`test_app_advice_chips` / `test_comment_url_absolute`(G4) / `test_c6_locked_band` 的红**
+  同样是改动前就有的（干净树对比确认），本次未触碰。
