@@ -127,10 +127,40 @@ tests/test_g1_g8_guards.py                  → 全部通过
 PG 侧的 `%s` 占位符与 `COALESCE` / `LIMIT` 与仓内既有查询同款。上线后看 `run_log`
 的 `heat_refresh` 事件即可确认真实生效（第一次跑后 `cand>0`、`updated=cand`）。
 
-## 五、部署状态
+## 五、部署（2026-10-18 18:10 CST 已上线）
 
-**仅本地完成并验证，未部署。** 上线需：备份 → scp 4 个文件
-（`mcp_server.py` / `pipeline/post_store.py` / `pipeline/heat_refresh.py` /
-`pipeline/providers/arctic_shift_provider.py` / `v3_scheduler.py`）→ 重启 mcp-server 与 v3-backend
-→ `tools/list` 核对 57 → 抽一个真 sub 调 `vibe_sub_top_posts` → 看 `run_log` 里 `heat_refresh`。
+**目标**：业务机 43.160.214.151（`vibedollar`），服务 `mcp-server` + `v3-backend`。
+
+**部署前核对（防服务器漂移）**：把服务器上 4 个现存文件 scp 回来，与 git 基线
+`c986711^` 逐字节 diff —— **全部 IDENTICAL**（服务器无手工热修），可整文件覆盖。
+
+**执行**：
+1. 备份 → `/opt/vibedollar/backup/deploy-20261018-1810/`（4 文件，保留原 mtime）
+2. scp 5 个文件（含新文件 `pipeline/heat_refresh.py`）+ `tests/test_top_posts.py`
+3. 服务器 `venv/bin/python -m py_compile` 全部改动文件 → OK
+4. 服务器跑 `tests/test_top_posts.py` → `ALL OK`
+5. `systemctl restart mcp-server` → active（PID 1416181）
+6. `systemctl restart v3-backend` → active（PID 1416319）
+
+**上线验证（全部通过）**：
+
+| 检查 | 结果 |
+|---|---|
+| MCP 握手 `tools/list` | **57 个工具**，含 `vibe_sub_top_posts` |
+| 新列自动建 | `post_store.heat_refreshed_at` (bigint) / `heat_refresh_n` (integer) 已存在 |
+| 热度刷新首次运行 | `run_log` 事件 `heat_refresh`：`cand=100 fetched=100 missing=0 removed=0 scope=215 t=14.5s` |
+| 回写落库 | `SELECT COUNT(*) WHERE heat_refresh_n=1` = **100** |
+| 热榜读面 | `top_posts('SaaS', 14d)` → corpus 18,680，返回 3 条（score 37/31/11，`heat_age_h` 字段正常） |
+| 服务健康 | 两服务 active；mcp-server 启动后**零 traceback** |
+
+**已知现象（非缺陷）**：
+- 刚上线时热榜前列的 `heat_age_h` 可能是 `null` —— 100 条/轮按轮转覆盖，215 个活跃 sub 的
+  14 天语料要几轮才刷完；之后持续轮转。
+- ArcticShift 当前 422（"Timeout. Maybe slow down a bit"）频发，取货腿本就在重试；
+  刷新腿单轮 2 个请求、14.5s，未加剧故障。撞 **429** 会自动整轮让路（422 不触发让路，
+  因为它是瞬时超时，重试即可）。
+
+**回滚**：`cp -a /opt/vibedollar/backup/deploy-20261018-1810/vibedollar_v2/... ` 覆盖回去，
+`rm` 掉 `pipeline/heat_refresh.py`，重启两服务。两列可留（对旧代码无影响）。
+
 
