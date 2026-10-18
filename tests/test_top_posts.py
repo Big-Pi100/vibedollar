@@ -45,7 +45,8 @@ def _seed():
         body TEXT DEFAULT '', author TEXT DEFAULT '', url TEXT DEFAULT '',
         score INTEGER DEFAULT 0, comments_count INTEGER DEFAULT 0,
         created_utc INTEGER DEFAULT 0, fetched_at TEXT,
-        heat_refreshed_at INTEGER DEFAULT 0, heat_refresh_n INTEGER DEFAULT 0)""")
+        heat_refreshed_at INTEGER DEFAULT 0, heat_refresh_n INTEGER DEFAULT 0,
+        heat_ok_at INTEGER DEFAULT 0)""")
     rows = [
         # post_id, sub,  score, comments, created_utc,          body,                author, url
         ("p1", "SaaS",  500,  10,  NOW - 2 * D,
@@ -161,17 +162,21 @@ def test_heat_candidates_rotation():
 
 def test_apply_heat_refresh():
     path = _seed()
-    n = ps.apply_heat_refresh([("p1", 523, 42), ("p4", None, None)])
+    st = ps.apply_heat_refresh([("p1", 523, 42), ("p4", None, None)])
     conn = sqlite3.connect(path)
-    row = conn.execute("SELECT score, comments_count, heat_refresh_n, heat_refreshed_at "
-                       "FROM post_store WHERE post_id='p1'").fetchone()
-    miss = conn.execute("SELECT score, heat_refresh_n FROM post_store "
+    row = conn.execute("SELECT score, comments_count, heat_refresh_n, heat_refreshed_at, "
+                       "heat_ok_at FROM post_store WHERE post_id='p1'").fetchone()
+    miss = conn.execute("SELECT score, heat_refresh_n, heat_ok_at FROM post_store "
                         "WHERE post_id='p4'").fetchone()
     conn.close()
-    ck(n == 2, "apply_heat_refresh 返回处理条数 (含缺失)", n)
+    ck(st == {"ok": 1, "miss": 1, "updated": 2},
+       "apply_heat_refresh 分开报 成功读数/缺失/总数", st)
     ck(row[0] == 523 and row[1] == 42 and row[2] == 1 and row[3] > 0,
        "命中: score/comments 回写 + 次数/时刻记账", row)
+    ck(row[4] > 0, "命中: 写 heat_ok_at (真的读到过)", row)
     ck(miss[1] == 1, "缺失: 只推计数 (score 不动)", miss)
+    ck(miss[2] == 0,
+       "缺失: **不写 heat_ok_at** —— 否则读面会声称一次不存在的读数 (客户 §5.2 的坑)", miss)
 
 
 def test_tick_once_with_fake_provider():
@@ -191,18 +196,23 @@ def test_tick_once_with_fake_provider():
 
     f = Fake()
     r = hr.tick_once(limit=10, provider=f)
-    ck(r["candidates"] == 2 and r["fetched"] == 1 and r["missing"] == 1,
-       "tick: 2 条候选, 1 条回捞到, 1 条档案缺失", r)
-    ck(r["updated"] == 2, "tick: 缺失的那条也计一次刷新 (否则每轮重复选中)", r.get("updated"))
+    # 池是 90 天（榜的默认窗口）→ SaaS 的 p1(2d)/p2(10d)/p3(40d) 都在池内。
+    # p3 帖龄 40 天 > RECENT_DAYS(14) → 上限 1 次，但它本来就没刷过，所以这一轮仍入选。
+    ck(r["candidates"] == 3 and r["fetched"] == 1 and r["missing"] == 2,
+       "tick: 3 条候选 (90 天池), 1 条回捞到, 2 条档案缺失", r)
+    ck(r["ok"] == 1 and r["updated"] == 3,
+       "tick: 缺失也计一次尝试, 但 ok 只数真读到的", r)
     conn = sqlite3.connect(path)
-    row = conn.execute("SELECT score, comments_count, heat_refresh_n, heat_refreshed_at "
-                       "FROM post_store WHERE post_id='p1'").fetchone()
-    miss = conn.execute("SELECT heat_refresh_n, heat_refreshed_at FROM post_store "
+    row = conn.execute("SELECT score, comments_count, heat_refresh_n, heat_refreshed_at, "
+                       "heat_ok_at FROM post_store WHERE post_id='p1'").fetchone()
+    miss = conn.execute("SELECT heat_refresh_n, heat_refreshed_at, heat_ok_at FROM post_store "
                         "WHERE post_id='p2'").fetchone()
     conn.close()
     ck(row[0] == 900 and row[1] == 7 and row[2] == 1 and row[3] > 0,
        "tick: 命中帖的 score/comments 已回写 + 次数/时刻记账", row)
+    ck(row[4] > 0, "tick: 命中帖写了 heat_ok_at", row)
     ck(miss[0] == 1 and miss[1] > 0, "tick: 缺失帖也记账 (不再被反复选中)", miss)
+    ck(miss[2] == 0, "tick: 缺失帖没有 heat_ok_at (读数不存在就是不存在)", miss)
 
 
 def test_schema_migration_adds_columns():
@@ -221,8 +231,9 @@ def test_schema_migration_adds_columns():
     cols = {r[1] for r in conn.execute("PRAGMA table_info(post_store)").fetchall()}
     ps.init_tables(conn)                                 # 幂等: 再跑一次不报错
     conn.close()
-    ck({"heat_refreshed_at", "heat_refresh_n"} <= cols,
-       "老库自动补 heat_refreshed_at / heat_refresh_n 两列 (幂等)", sorted(cols))
+    ck({"heat_refreshed_at", "heat_refresh_n", "heat_ok_at"} <= cols,
+       "老库自动补 heat_refreshed_at / heat_refresh_n / heat_ok_at 三列 (幂等)",
+       sorted(cols))
 
 
 def test_fetch_posts_by_ids_mapping():
@@ -307,14 +318,175 @@ def test_post_body_and_author():
     ck(x["author"] == "u/HopefulBread5119", "榜单里的 author 已清洗", x["author"])
 
 
+def test_heat_visibility_first():
+    """A (2026-10-18 晚): 选帖按**榜上名次**挑, 不按时间挑。
+
+    旧口径实测把 400 条全打在帖龄 0-2 小时的帖上、只覆盖 77/215 个 sub, 与用户看的
+    `sort=score` 榜头几乎不重叠。这里用一个"最新帖分数很低"的构造证明新口径会先挑
+    榜头那条, 而不是最新那条。
+    """
+    path = _seed()
+    conn = sqlite3.connect(path)
+    now = int(time.time())
+    # 最新帖 (1 小时前) 但只有 3 赞 —— 旧口径会第一个选它
+    conn.execute("INSERT INTO post_store (post_id, sub, title, body, author, url, "
+                 "score, comments_count, created_utc, fetched_at) "
+                 "VALUES ('fresh','SaaS','t','','u','',3,0,?,'')", (now - 3600,))
+    conn.commit()
+    conn.close()
+    ps.db_conn = lambda: sqlite3.connect(path)          # type: ignore[assignment]
+    ps.is_pg = lambda: False                             # type: ignore[assignment]
+
+    ids = ps.heat_candidates(limit=1, window_days=90, subs=["saas"])
+    ck(ids == ["p1"],
+       "按名次挑: 先刷榜首 p1(500 赞), 不是最新的 fresh(3 赞)", ids)
+
+    # 名次横扫: 前 2 条应是 p1(500) → p2(120), 而不是"最新的两条"
+    ids2 = ps.heat_candidates(limit=2, window_days=90, subs=["saas"])
+    ck(ids2 == ["p1", "p2"], "按名次横扫: 前 2 条 = 榜上前 2 名", ids2)
+
+    # top_k 生效: 只允许看前 1 名时, p2/p3 不该入选
+    ids3 = ps.heat_candidates(limit=10, window_days=90, subs=["saas"], top_k=1)
+    ck(ids3 == ["p1"], "top_k=1 只覆盖每个 sub 的 #1", ids3)
+
+
+def test_heat_old_cap():
+    """A: 老帖只刷一次（一次读数就能永久修正幼年快照），近期帖可刷多次。"""
+    path = _seed()
+    conn = sqlite3.connect(path)
+    now = int(time.time())
+    # p3 是 40 天前的老帖 → 上限 1；把它标成已刷 1 次 → 本轮不该再入选
+    conn.execute("UPDATE post_store SET heat_refresh_n=1 WHERE post_id='p3'")
+    conn.commit()
+    conn.close()
+    ps.db_conn = lambda: sqlite3.connect(path)          # type: ignore[assignment]
+    ps.is_pg = lambda: False                             # type: ignore[assignment]
+    ids = ps.heat_candidates(limit=10, window_days=90, subs=["saas"],
+                             recent_days=14, max_refresh=4, old_cap=1)
+    ck("p3" not in ids,
+       "老帖 (40 天) 刷过 1 次就退出 (上限 old_cap=1, 不按 4 次算)", ids)
+    # 反过来: 把 recent_days 放大到 60 天, p3 就算"还在动" → 上限 4, 应重新入选
+    ids2 = ps.heat_candidates(limit=10, window_days=90, subs=["saas"],
+                              recent_days=60, max_refresh=4, old_cap=1)
+    ck("p3" in ids2,
+       "recent_days 覆盖到 p3 时它按近期帖算 (上限 4), 重新入选", ids2)
+
+
+def test_heat_age_only_counts_real_reads():
+    """读面: heat_age_h 只认成功读数 (heat_ok_at), 不认尝试 (heat_refreshed_at)。
+
+    这是客户 §5.2 误判的直接成因 —— 查不到的帖曾经也显示"刚刷过"。
+    """
+    path = _seed()
+    conn = sqlite3.connect(path)
+    now = int(time.time())
+    # p2: 试过 2 次但一次都没真读到 (heat_ok_at 留在 0)
+    conn.execute("UPDATE post_store SET heat_refresh_n=2, heat_refreshed_at=? "
+                 "WHERE post_id='p2'", (now - 1200,))
+    # p1: 30 分钟前真的读到过
+    conn.execute("UPDATE post_store SET heat_refresh_n=1, heat_refreshed_at=?, heat_ok_at=? "
+                 "WHERE post_id='p1'", (now - 1800, now - 1800))
+    conn.commit()
+    conn.close()
+    ps.db_conn = lambda: sqlite3.connect(path)          # type: ignore[assignment]
+    ps.is_pg = lambda: False                             # ^
+    d = ps.top_posts("SaaS", window_days=90, limit=10)
+    by = {i["post_id"]: i for i in d["items"]}
+    ck(by["p1"]["heat_age_h"] is not None and by["p1"]["heat_age_h"] > 0,
+       "真读到过的帖: heat_age_h 有值", by["p1"].get("heat_age_h"))
+    ck(by["p2"]["heat_age_h"] is None,
+       "只尝试过、没真读到的帖: heat_age_h=null (不冒充刷新)", by["p2"].get("heat_age_h"))
+    ck(by["p2"]["heat_attempts"] == 2,
+       "但 heat_attempts 如实报 2 (看得出'试过但读不到')", by["p2"].get("heat_attempts"))
+
+
+def test_refresh_on_demand_helper():
+    """C (2026-10-18 晚): refresh=true 的同步刷新 —— 只刷这次要看的那几条。"""
+    path = _seed()
+    from vibedollar_v2.pipeline.providers import arctic_shift_provider as asmod
+    from vibedollar_v2 import mcp_server as ms
+    called = {}
+
+    class FakeProv:
+        def fetch_posts_by_ids(self, ids, chunk=50):
+            called["ids"] = list(ids)
+            return {i: {"score": 7777, "comments_count": 11, "removed": False}
+                    for i in ids}
+
+    orig_rl, orig_prov = asmod.rate_limited_recently, asmod.ArcticShiftProvider
+    asmod.rate_limited_recently = lambda *a, **k: False
+    asmod.ArcticShiftProvider = FakeProv
+    try:
+        r = ms._refresh_board_heat("SaaS", window_days=90, limit=2, sort="score",
+                                   offset=0, refresh_max=50)
+        ck(called.get("ids") == ["p1", "p2"],
+           "只刷这次要返回的前 2 条 (不是全库乱刷)", called.get("ids"))
+        ck(r["refreshed_n"] == 2 and r["missing"] == 0,
+           "回执报 refreshed_n / missing", {k: r.get(k) for k in ("refreshed_n", "missing")})
+        # 刷新后重新读榜, 分数应已变成 7777
+        d = ps.top_posts("SaaS", window_days=90, limit=2)
+        ck([i["score"] for i in d["items"]] == [7777, 7777],
+           "刷新已落库 (重读即新值)", [i["score"] for i in d["items"]])
+        # 撞 429 → 让路, 不阻塞
+        asmod.rate_limited_recently = lambda *a, **k: True
+        r2 = ms._refresh_board_heat("SaaS", limit=2)
+        ck(r2.get("skipped") == "rate_limited" and r2["refreshed_n"] == 0,
+           "撞 429 时让路, 返回 skipped=rate_limited", r2)
+    finally:
+        asmod.rate_limited_recently, asmod.ArcticShiftProvider = orig_rl, orig_prov
+
+
+def test_pg_placeholder_consistency():
+    """PG 分支的 `%s` 个数必须等于参数个数 —— 这类错误只在部署后才会炸。
+
+    本地一律跑 sqlite（`?`），所以 `is_pg()=True` 的那条分支平时一行都没执行过。
+    这里桩掉 `_conn`，把 PG 版 SQL 与参数抓出来数一遍。
+    """
+    _seed()
+    seen = {}
+
+    class FakeCur:
+        def __init__(self):
+            self.sql, self.args = "", ()
+
+        def execute(self, sql, args=None):
+            self.sql, self.args = sql, tuple(args or ())
+            return self
+
+        def fetchall(self):
+            return []
+
+        def close(self):
+            pass
+
+    orig_conn, orig_pg = ps._conn, ps.is_pg
+    ps.is_pg = lambda: True                              # type: ignore[assignment]
+    ps._conn = lambda: FakeCur()                         # type: ignore[assignment]
+    try:
+        cur = ps._conn()
+        ps._conn = lambda: cur                           # type: ignore[assignment]
+        ps.heat_candidates(limit=7, window_days=90, subs=["saas", "webdev"])
+        n_ph = cur.sql.count("%s")
+        ck(n_ph == len(cur.args),
+           "PG: heat_candidates 的 %s 个数必须等于参数个数", (n_ph, len(cur.args)))
+        ck("ROW_NUMBER() OVER (PARTITION BY LOWER(sub)" in cur.sql,
+           "PG: 有按 sub 的排名窗口函数 (按可见度挑)", cur.sql[:80])
+        ck(cur.args[-1] == 7, "PG: 最后一个参数是 limit (占位符顺序不能错)", cur.args[-1])
+    finally:
+        ps._conn, ps.is_pg = orig_conn, orig_pg      # type: ignore[assignment]
+
+
 if __name__ == "__main__":
     for fn in (test_sort_by_score_in_window, test_sort_by_comments, test_sort_by_new,
                test_window_and_normalization, test_limit_clamp_and_bad_sort,
                test_rows_contract, test_heat_candidates_rotation,
+               test_heat_visibility_first, test_heat_old_cap,
+               test_heat_age_only_counts_real_reads,
                test_apply_heat_refresh, test_tick_once_with_fake_provider,
                test_schema_migration_adds_columns, test_fetch_posts_by_ids_mapping,
                test_include_body_and_status, test_limit_offset_and_total,
-               test_post_body_and_author):
+               test_post_body_and_author, test_refresh_on_demand_helper,
+               test_pg_placeholder_consistency):
         print("==", fn.__name__)
         fn()
     print("\n" + ("ALL OK" if not FAILS else "FAILED %d: %s" % (len(FAILS), FAILS)))

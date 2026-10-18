@@ -498,7 +498,8 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
         created_utc INTEGER DEFAULT 0,
         fetched_at TEXT,
         heat_refreshed_at INTEGER DEFAULT 0,
-        heat_refresh_n INTEGER DEFAULT 0)""")
+        heat_refresh_n INTEGER DEFAULT 0,
+        heat_ok_at INTEGER DEFAULT 0)""")
     # R13 (2026-08-25): PG 模式 tsv 生成列 — 帖驱动匹配核心 (新帖自动算
     # — 原仅 pg_sync_posts 手工补一次 → 增量新帖 tsv 恒 NULL → 帖驱动
     # 候选枯竭). SQLite 模式无 tsvector 不建.
@@ -512,11 +513,15 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
         c.execute("ALTER TABLE post_store ADD COLUMN url TEXT DEFAULT ''")
     # 2026-10-18 (B: 热度刷新): 帖子赞数原为**首次入库快照** (upsert 用 INSERT OR IGNORE,
     # 之后永不更新)。两条元数据让"刷新"可被约束与解释:
-    #   heat_refreshed_at — 上次回写时刻 (0 = 从未刷新; 读面据此算数据多旧)
-    #   heat_refresh_n    — 已刷新次数 (上限见 heat_refresh.MAX_REFRESH, 防无限写)
+    #   heat_refreshed_at — 上次**尝试**回写时刻 (0 = 从未刷新; 也用作同帖防抖)
+    #   heat_refresh_n    — 已**尝试**次数 (上限见 heat_refresh 的 cap, 防无限写)
+    #   heat_ok_at        — 上次**成功读数**时刻 (2026-10-18 晚追加: 档案里查不到的 id
+    #                       只推尝试计数、不推这一列 —— 否则 heat_age_h 会声称一次
+    #                       根本不存在的读数, 正是客户 §5.2 误判的成因)
     # 只在缺列时 ALTER (存在性判断是纯 SELECT — 与上面 url 同款, 不拿表锁)。
     for _hc, _hddl in (("heat_refreshed_at", "BIGINT DEFAULT 0"),
-                       ("heat_refresh_n", "INTEGER DEFAULT 0")):
+                       ("heat_refresh_n", "INTEGER DEFAULT 0"),
+                       ("heat_ok_at", "BIGINT DEFAULT 0")):
         if _hc not in cols:
             c.execute(f"ALTER TABLE post_store ADD COLUMN {_hc} {_hddl}")
     # 2026-09-13: 原此处无条件 CREATE INDEX IF NOT EXISTS (PG 即使索引已存在
@@ -1328,28 +1333,66 @@ TOP_POSTS_MAX_LIMIT = 1000
 TOP_POSTS_BODY_MAX = 20000
 
 
-def heat_candidates(limit: int = 100, window_days: int = 14,
+HEAT_TOP_K = 100          # 每个 sub 只看榜前 K 名（"会被谁看到"的上界）
+HEAT_RECENT_DAYS = 14     # 帖龄 <= 这些天算"还在动"，允许多刷几次
+
+
+def heat_candidates(limit: int = 100, window_days: int = 90,
                     max_refresh: int = 4, min_gap: int = 1800,
-                    subs: list[str] | None = None) -> list[str]:
-    """挑选**该刷新热度**的 post_id (2026-10-18 B) —— 按 (刷新次数, 上次刷新时刻) 轮转。
+                    subs: list[str] | None = None, top_k: int = HEAT_TOP_K,
+                    recent_days: int = HEAT_RECENT_DAYS,
+                    old_cap: int = 1) -> list[str]:
+    """挑选**该刷新热度**的 post_id (2026-10-18 B, 晚间改为**按可见度** = 方案 A)。
 
-    为什么按这两个键排序: 新帖涨赞最快、快照偏差最大, 但如果只按 created_utc 排,
-    新帖会永远霸占预算、老帖一次也刷不到。按 `heat_refresh_n ASC, heat_refreshed_at ASC`
-    排 = **谁被刷得最少谁先**, 天然轮转; 同档再按新帖优先。
+    ## 为什么不再按"最新"挑（旧口径的两个致命问题）
 
-    约束 (写放大预算):
-      · 只刷最近 window_days 天的帖 (老帖赞数已定型, 刷了是浪费)
-      · 每条帖最多刷 max_refresh 次 (之后永久退出)
-      · 同一条帖两次刷新至少间隔 min_gap 秒
+    旧排序是 `heat_refresh_n ASC, heat_refreshed_at ASC, created_utc DESC`。冷启动时
+    所有候选在前两列上并列，于是每轮实际选中的是**全局最新的 100 条**。生产实测：
+    400 条刷新全部落在帖龄 0-2 小时、只覆盖 77/215 个活跃 sub。而用户看的是
+    `sort=score` 的榜头 —— 那些帖永远排在"最新 100 条"之后才轮到。净效果是
+    **榜头的 `heat_age_h` 恒为 null，刷新预算花在没人看的帖上**。
+
+    ## 现在的排序（按可见度）
+
+    1. **池**：活跃 sub x `window_days`（默认 90 = 榜的默认窗口）
+    2. **排名**：每个 sub 内按 `score DESC, comments DESC, created_utc DESC` 算 `rn`
+    3. **只取 `rn <= top_k`** —— 这些才是"可能上榜、会被人看到"的帖
+    4. **轮转键**：`heat_refresh_n ASC, rn ASC, created_utc DESC`
+
+    轮转键里 `rn` 排在时间之前，效果是**按名次横扫**：先刷完所有 sub 的 #1
+    （215 条 ≈ 2 轮），再刷所有 #2 …… 所以"每个社区的那一条头名帖"在**第一小时内**
+    就被修正，而那正是用户第一眼看到的数字。
+
+    ## 次数上限按帖龄分两档（A 的第二个要点）
+
+    旧口径一律 4 次，但**老帖的赞数早已定型**，刷 4 次是纯浪费；而它们的首次快照
+    往往是"幼年值"（帖刚发几小时就被抓，赞数还没涨起来），错得最离谱 —— 生产实测
+    r/indiehackers 90 天最高赞只有 51、r/NoStupidQuestions 全库最高 2，都是幼年快照。
+    所以：
+
+    | 帖龄 | 上限 | 理由 |
+    |---|---|---|
+    | <= recent_days（默认 14） | `max_refresh`（4） | 还在涨赞，要跟踪 |
+    | > recent_days | `old_cap`（1） | 一次读数就能永久修正，之后不再碰 |
+
+    只读一次就把"永远偏低的榜首"修好 —— 这是本方案里性价比最高的一笔。
+
+    ## 落选条件（写放大预算）
+
+    · `created_utc < now - window_days`（窗口外的老帖不刷）
+    · 次数已达上限（见上表）
+    · 同一条帖距上次**尝试**不足 `min_gap` 秒（防抖）
+
+    代价实测（生产 1.18M 行 / 327k 行在池内）：**0.8 秒/轮**，30 分钟一次的调度腿可承受。
     """
     try:
         lim = max(1, min(int(limit or 100), 500))
     except (TypeError, ValueError):
         lim = 100
     try:
-        wd = max(1, min(int(window_days or 14), 365))
+        wd = max(1, min(int(window_days or 90), 3650))
     except (TypeError, ValueError):
-        wd = 14
+        wd = 90
     try:
         mx = max(1, int(max_refresh or 4))
     except (TypeError, ValueError):
@@ -1358,23 +1401,54 @@ def heat_candidates(limit: int = 100, window_days: int = 14,
         gap = max(60, int(min_gap or 1800))
     except (TypeError, ValueError):
         gap = 1800
+    try:
+        tk = max(1, min(int(top_k or HEAT_TOP_K), 500))
+    except (TypeError, ValueError):
+        tk = HEAT_TOP_K
+    try:
+        rd = max(0, min(int(recent_days if recent_days is not None
+                            else HEAT_RECENT_DAYS), 3650))
+    except (TypeError, ValueError):
+        rd = HEAT_RECENT_DAYS
+    try:
+        oc = max(1, int(old_cap or 1))
+    except (TypeError, ValueError):
+        oc = 1
+
+    scope = [norm_sub(s).lower() for s in (subs or []) if norm_sub(s)]
+    if not scope:
+        return []
 
     now = int(time.time())
     ph = "%s" if is_pg() else "?"
-    where = [f"created_utc >= {ph}", f"COALESCE(heat_refresh_n, 0) < {ph}",
-             f"COALESCE(heat_refreshed_at, 0) <= {ph}"]
-    args: list = [now - wd * 86400, mx, now - gap]
-    if subs:
-        marks = ",".join([ph] * len(subs))
-        where.append(f"LOWER(sub) IN ({marks})")
-        args += [norm_sub(s).lower() for s in subs if norm_sub(s)]
-    sql = ("SELECT post_id FROM post_store WHERE " + " AND ".join(where)
-           + " ORDER BY COALESCE(heat_refresh_n, 0) ASC, "
-             "COALESCE(heat_refreshed_at, 0) ASC, created_utc DESC"
-           + f" LIMIT {ph}")
+    marks = ",".join([ph] * len(scope))
+    # 排名在**整个池内**算（不预先按刷新状态过滤），这样 rn 的口径稳定 ——
+    # 否则被刷过的帖退出候选后名次会整体前移，横扫顺序就乱了。
+    # COALESCE 包住每个排序键: PG 的 DESC 默认 NULLS FIRST、SQLite 把 NULL 当最小值，
+    # 两边语义相反 —— 显式兜底才能让同一段 SQL 在两种库上排出一致结果。
+    sql = (
+        "WITH ranked AS ("
+        "  SELECT post_id,"
+        "         COALESCE(heat_refresh_n, 0) AS n,"
+        "         COALESCE(heat_refreshed_at, 0) AS ts,"
+        "         COALESCE(created_utc, 0) AS cu,"
+        "         ROW_NUMBER() OVER (PARTITION BY LOWER(sub)"
+        "                            ORDER BY COALESCE(score, 0) DESC,"
+        "                                     COALESCE(comments_count, 0) DESC,"
+        "                                     COALESCE(created_utc, 0) DESC) AS rn"
+        "  FROM post_store"
+        f"  WHERE created_utc >= {ph} AND LOWER(sub) IN ({marks})"
+        ") SELECT post_id FROM ranked"
+        f" WHERE rn <= {ph}"
+        f"   AND n < (CASE WHEN cu >= {ph} THEN {ph} ELSE {ph} END)"
+        f"   AND ts <= {ph}"
+        " ORDER BY n ASC, rn ASC, cu DESC"
+        f" LIMIT {ph}")
+    args: list = ([now - wd * 86400] + scope
+                  + [tk, now - rd * 86400, mx, oc, now - gap, lim])
     c = _conn()
     try:
-        rows = c.execute(sql, tuple(args + [lim])).fetchall()
+        rows = c.execute(sql, tuple(args)).fetchall()
     finally:
         c.close()
     out = []
@@ -1385,15 +1459,25 @@ def heat_candidates(limit: int = 100, window_days: int = 14,
     return out
 
 
-def apply_heat_refresh(rows: list[tuple], now: int | None = None) -> int:
+def apply_heat_refresh(rows: list[tuple], now: int | None = None) -> dict:
     """回写热度 (2026-10-18 B)。`rows` = [(post_id, score|None, comments|None), ...]。
 
-    score=None 表示档案里查不到这条帖 —— **仍计一次刷新** (置时刻 + 次数+1),
-    否则这类行会被 heat_candidates 每轮重新选中, 白白吃掉预算。
-    只改 score/comments_count 两列 (不碰 title/body/FTS — 正文与索引都不受刷新影响)。
+    返回 `{"ok": 成功读数条数, "miss": 档案查不到的条数, "updated": 总条数}`。
+
+    **成功读数与"尝试"必须分开记**（2026-10-18 晚修）：
+      · 成功 → 写 `score` / `comments_count` / `heat_refreshed_at` / `heat_refresh_n+1`
+        **和 `heat_ok_at`**
+      · 查不到 → **只推 `heat_refreshed_at` 与 `heat_refresh_n`，不碰 `heat_ok_at`**
+
+    为什么要这三分：`heat_refreshed_at` 兼作同帖防抖（不推就会每轮重复选中、白吃预算），
+    但读面的 `heat_age_h` 必须反映**真的读过没有**。两者混成一列时，一条"其实从没读到"
+    的帖会声称"0.5 小时前刷过" —— 客户 §5.2 正是照这个假象误判成"首次抓取被标成刷新"。
+    现在 `heat_age_h` 只认 `heat_ok_at`，null 就真的表示"我们没有任何读数，这是首次快照"。
+
+    只改热度相关的列（不碰 title/body/FTS — 正文与全文索引都不受刷新影响）。
     """
     if not rows:
-        return 0
+        return {"ok": 0, "miss": 0, "updated": 0}
     ts = int(now or time.time())
     hit, miss = [], []
     for r in rows:
@@ -1403,13 +1487,14 @@ def apply_heat_refresh(rows: list[tuple], now: int | None = None) -> int:
         if r[1] is None:
             miss.append((ts, pid))
         else:
-            hit.append((int(r[1]), int(r[2] or 0), ts, pid))
+            hit.append((int(r[1]), int(r[2] or 0), ts, ts, pid))
     c = _conn()
     try:
         if hit:
             c.executemany(
                 "UPDATE post_store SET score=?, comments_count=?, heat_refreshed_at=?, "
-                "heat_refresh_n=COALESCE(heat_refresh_n, 0)+1 WHERE post_id=?", hit)
+                "heat_ok_at=?, heat_refresh_n=COALESCE(heat_refresh_n, 0)+1 "
+                "WHERE post_id=?", hit)
         if miss:
             c.executemany(
                 "UPDATE post_store SET heat_refreshed_at=?, "
@@ -1417,7 +1502,7 @@ def apply_heat_refresh(rows: list[tuple], now: int | None = None) -> int:
         c.commit()
     finally:
         c.close()
-    return len(hit) + len(miss)
+    return {"ok": len(hit), "miss": len(miss), "updated": len(hit) + len(miss)}
 
 
 def clean_author(a) -> str:
@@ -1535,9 +1620,16 @@ def top_posts(sub: str, window_days: int = 90, limit: int = 20,
     (`limit` 给多少返回多少, 上限 1000 只是防一次拉爆内存的安全阀; 要更深用 `offset` 翻)。
     回执给 `total_in_window` / `has_more`, 让调用方自己决定读到第几条。
 
-    ⚠️ **热度口径**: `score` 取自 Reddit 档案; 近期帖会被后台**有限次刷新**
-    (14 天内最多 4 次, 见 `heat_age_h`; null = 仍是首次入库快照), 老帖不再刷新。
+    ⚠️ **热度口径 (2026-10-18 晚改诚实版)**: `score` / `comments` 是 Reddit 档案的
+    **首次抓取快照** —— `upsert_posts` 用 `INSERT OR IGNORE`, 抓到之后不再更新。
+    服务端会用**有限的后台预算**刷新其中一部分, 而且**按榜上名次挑**(每个活跃社区的前
+    若干名先刷, 见 `heat_candidates`), 所以**榜头的数比榜尾准**。
+    每行 `heat_age_h` = 这条帖的赞数**多久前真的读到过** (`null` = 一次都没读到 = 首次快照);
+    `heat_attempts > 0` 而 `heat_age_h = null` = 试过但档案里查不到这条帖。
+    (旧文案写 "14 天内最多 4 次", 那是**设计上限**, 在 25k 帖/天的入库量下对 99.8% 的帖
+    不成立 —— 已改掉, 不再拿设计上限当承诺。)
     它是历史热度、不是实时榜; 也**不是**系统相关度分 (那在 `lead_pool.score`)。
+    要**现在**就准的数, 走 `vibe_sub_top_posts(refresh=true)` (按需刷这次榜的前 N 条)。
     ⚠️ `window_days` 小于 90 时, 新帖的赞数还没涨起来 (首次抓取就冻结),
     榜首会显得很低 —— 想看"这个社区的天花板"用 90 / 0。
 
@@ -1579,7 +1671,8 @@ def top_posts(sub: str, window_days: int = 90, limit: int = 20,
     cutoff = (now - wd * 86400) if wd else 0
     ph = "%s" if is_pg() else "?"
     names = ["post_id", "sub", "title", "author", "url", "score",
-             "comments_count", "created_utc", "fetched_at", "heat_refreshed_at"]
+             "comments_count", "created_utc", "fetched_at",
+             "heat_refreshed_at", "heat_ok_at", "heat_refresh_n"]
     if include_body:
         names.append("body")
     args: list = [s]
@@ -1615,7 +1708,11 @@ def top_posts(sub: str, window_days: int = 90, limit: int = 20,
         except (TypeError, ValueError):
             d = dict(zip(names, r))
         cu = int(d.get("created_utc") or 0)
-        hr = int(d.get("heat_refreshed_at") or 0)
+        # 2026-10-18 晚: heat_age_h 只认**成功读数**时刻 (heat_ok_at)。
+        # 之前用 heat_refreshed_at（尝试时刻）→ 档案里查不到的帖也会显示"刚刷过"，
+        # 客户端据此误判成"首次抓取被标成刷新"（客户 §5.2）。
+        ho = int(d.get("heat_ok_at") or 0)
+        hn = int(d.get("heat_refresh_n") or 0)
         it = {
             "post_id": str(d.get("post_id") or ""),
             "title": str(d.get("title") or "")[:300],
@@ -1626,8 +1723,10 @@ def top_posts(sub: str, window_days: int = 90, limit: int = 20,
             "created_utc": cu,
             "age_h": round((now - cu) / 3600.0, 1) if cu > 0 else None,
             "seen_at": str(d.get("fetched_at") or ""),
-            # 2026-10-18 (B): 赞数多久前回写过 (null = 从未刷新 = 仍是首次快照)
-            "heat_age_h": round((now - hr) / 3600.0, 1) if hr > 0 else None,
+            # 赞数多久前**真的读到过** (null = 一次都没读到 = 仍是首次入库快照)
+            "heat_age_h": round((now - ho) / 3600.0, 1) if ho > 0 else None,
+            # 尝试过几次。heat_age_h=null 且 heat_attempts>0 = 试过但档案里没有这条帖
+            "heat_attempts": hn,
         }
         if include_body:
             it.update(shape_body(d.get("body"), it["url"], mb))
@@ -1642,8 +1741,11 @@ def top_posts(sub: str, window_days: int = 90, limit: int = 20,
         "items": items,
         "note": ("服务端只做排序, **取多少由你决定** (limit 直接生效; 上限 1000 只是防拉爆, "
                  "要更深用 offset 翻; total_in_window 是窗口内可用总量)。"
-                 "score/comments 来自 Reddit 档案; 近期帖会被后台**有限次刷新**"
-                 "(见每行 heat_age_h, null = 仍是首次入库快照; 老帖不再刷新)。"
+                 "score/comments 来自 Reddit 档案的**首次抓取快照**; 服务端会用有限的后台预算"
+                 "刷新其中一部分 —— **按榜上名次挑**(每个社区的前若干名先刷), 所以"
+                 "榜头的数比榜尾准。每行 heat_age_h = 赞数多久前真的读到过 (null = 从没读到过, "
+                 "值仍是首次快照); heat_attempts>0 而 heat_age_h=null = 试过但档案里查不到这条帖。"
+                 "要**现在**就准数请传 refresh=true。"
                  "属历史热度, 不是实时榜; 系统相关度分是另一个字段 (vibe_leads 的 score)。"
                  + (" 正文已去 HTML/转义; body=null 表示没有正文 (看 body_status: "
                     "removed/deleted/link_only/missing)。" if include_body else "")),

@@ -236,8 +236,9 @@ mcp.list_tools()            → registered = 58
 
 **未部署**：本轮代码已本地验证通过，等 owner 的"部署"指令。
 
-**仍未处理（客户文档 §5.2）**：`heat_age_h` 非空覆盖率低 —— **已调查，结论与客户推断相反，
-但暴露了更根本的问题**。详见 `docs/heat-refresh-coverage-finding-20261018.md`：
+**仍未处理（客户文档 §5.2）**：`heat_age_h` 非空覆盖率低 —— **已调查并已修**（见 §八）。
+调查结论与客户推断相反，但暴露了更根本的问题；报告在
+`docs/heat-refresh-coverage-finding-20261018.md`：
 
 - **不是**"首次抓取被标成刷新"：`heat_refreshed_at` 只有 `apply_heat_refresh` 会写，
   入库路径不碰；4 轮日志全是 `fetched=100 missing=0`，是真读。
@@ -247,6 +248,78 @@ mcp.list_tools()            → registered = 58
   全在 0–2 小时、覆盖 77/215 个 sub），与 `sort=score` 的榜头几乎不重叠 → 榜头 `heat_age_h`
   恒为 `null`。
 - **文案现在是错的**：四处"up to 4 times within 14 days"对 99.8% 的帖不成立。
-- **等 owner 定选项**（A 按可见度挑 / B 提预算 / C 按需刷新 / D 只改口径），未改代码。
+- owner 已批 **D + A，C 作为可选参数，B 不单独做** → 见 §八。
+
+## 八、晚间三改：A（按可见度挑）+ C（按需刷新）+ D（文案）+ 缺陷修复
+
+**owner 定调**：**D + A，C 作为可选参数，B 不单独做**（B = 单纯提高预算，只是打平入库量）。
+
+### 8.1 A —— `heat_candidates()` 改按"榜上名次"挑
+
+| | 旧 | 新 |
+|---|---|---|
+| 池 | 活跃 sub × 14 天 | 活跃 sub × **90 天**（= 榜的默认窗口） |
+| 名次 | 无 | 每个 sub 内按 `score DESC, comments DESC, created_utc DESC` 算 `rn`，**只取 `rn <= top_k(100)`** |
+| 排序 | `n ASC, refreshed_at ASC, created_utc DESC` | `n ASC, **rn ASC**, created_utc DESC` |
+| 次数上限 | 一律 4 | 帖龄 ≤ `recent_days(14)` → 4；**更老 → `old_cap(1)`** |
+
+`rn` 排在时间之前 = **按名次横扫**：先刷完所有 sub 的 #1（215 条 ≈ 2 轮），再刷 #2 ……
+**每个社区的头名帖第一小时内就被修正**。老帖只刷 1 次，因为老帖赞数已定型，但首次快照
+是"幼年值"—— **一次读数就能永久修正**，而错得最离谱的恰好是榜首。
+
+自校正：每轮按**当前** score 重算 `rn`，刷过一批后真实高分帖会浮进 `top_k`，下轮就被刷到。
+
+实现要点：排名在**整个池内**算（不预先按刷新状态过滤），否则被刷过的帖退出候选后名次整体
+前移、横扫顺序会乱。每个排序键都用 `COALESCE` 包住 —— **PG 的 `DESC` 默认 `NULLS FIRST`，
+SQLite 把 NULL 当最小值**，语义相反，不兜底两边排不出一致结果。
+
+**实测代价**（生产 1.18M 行 / 327k 行在池内）：**0.8 秒/轮**。
+
+### 8.2 缺陷修复 —— `missing` 不再冒充"刷新读数"
+
+新增列 `heat_ok_at`（上次**成功读数**时刻）：
+
+| 列 | 含义 | 谁写 |
+|---|---|---|
+| `heat_refreshed_at` | 上次**尝试**（兼作同帖防抖） | 命中 + 缺失都写 |
+| `heat_refresh_n` | 已**尝试**次数（cap 判定，防无限重试） | 命中 + 缺失都写 |
+| `heat_ok_at` | 上次**真的读到**（`heat_age_h` **只认它**） | **只有命中写** |
+
+`apply_heat_refresh()` 返回值 `int` → `dict{ok, miss, updated}`。读面新增 `heat_attempts`，
+三种状态可辨：从没试过 / 试过但查不到 / 真的读到过。
+
+### 8.3 C —— `vibe_sub_top_posts(refresh=True, refresh_max=50)`
+
+当场重读**这次要返回的前 N 条**（N ≤ 50 = 1 个上游请求），回写后重排返回，回执多一个
+`refresh{requested, candidates, refreshed_n, missing, skipped, elapsed_s}`。
+近 10 分钟撞过 429 → `skipped=rate_limited` 让路，不阻塞。
+刻意做小：不做无限量，那会把调度腿的活搬进请求线程、把 429 和调用方一起拖死。
+
+### 8.4 D —— 四处文案改成实话
+
+删掉 "recent posts are refreshed (up to 4 times within 14 days)"，换成"首次抓取快照 +
+有限后台预算**按榜上名次**重读（榜头比榜尾准）+ `heat_age_h` 只认真读到的 + 要现在准就
+`refresh=true`"。改动落在：`SKILL.md` / `SKILL.zh-CN.md`（各 2 处）、`docs/mcp-service-guide.md`、
+`mcp_server.py` 的 `heat_note` 与两处 docstring、`post_store.py` 两处 docstring。
+`publish/build_workbuddy_skill.py` 已重跑，三个分发包同步，`up to 4 times` 在 `publish/` 下零命中。
+
+### 8.5 验证
+
+```
+py_compile 4 文件（post_store / heat_refresh / mcp_server / v3_scheduler）  → OK
+tests/test_top_posts.py  → ALL OK（19 组；新增 5 组见报告 §5.5）
+tests/test_doc_contract_guards.py → ALL PASS
+mcp.list_tools() → 58；vibe_sub_top_posts 参数 9 个（含 refresh / refresh_max）
+真实 PG 执行生成的 SQL（psql -f）→ 正常返回 5 行 post_id
+```
+
+**未部署**：等 owner 的"部署"指令。
+
+### 8.6 部署后要验证的三件事
+
+1. `run_log` 的 `heat_refresh` 新增 `ok=`，应满足 `ok + missing = fetched`
+2. 头一两轮后 `SELECT count(*) FROM post_store WHERE heat_ok_at > 0` 应 ≥ 200
+   （≈ 215 个 sub 的 #1）—— "每个社区的头名帖都修好了"的直接证据
+3. `top_posts('indiehackers', 90)` 榜首赞数应从 51 涨到合理量级
 
 

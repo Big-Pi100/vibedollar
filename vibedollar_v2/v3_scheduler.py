@@ -1085,9 +1085,10 @@ def scheduler_loop():
         # 1.7 帖子热度刷新 (30min, 2026-10-18 方案 B)
         #   帖赞数原本是**首次入库快照** (INSERT OR IGNORE, 之后永不更新) →
         #   新帖 2 赞涨到 500 赞库里仍是 2, 热帖榜/线索热度系统性偏低。
-        #   本腿按 (刷新次数, 上次刷新) 轮转回写 score/comments_count;
-        #   14 天窗 + 每帖最多 4 次 + 单轮 100 条 (见 pipeline/heat_refresh.py)。
-        #   撞过 429 → 自己跳过, 不跟取货腿抢请求。
+        #   2026-10-18 晚改口径: **按榜上名次挑** (活跃 sub x 90 天, 每个 sub 只看前 100 名,
+        #   按名次横扫) —— 旧口径按时间挑, 实测全打在帖龄 0-2 小时的帖上, 与用户看的榜头
+        #   几乎不重叠。帖龄 <=14 天最多刷 4 次, 更老的只刷 1 次 (幼年快照读一次就修好了)。
+        #   单轮 100 条 (见 pipeline/heat_refresh.py)。撞过 429 → 自己跳过, 不跟取货腿抢请求。
         if now - last_heat >= HEAT_REFRESH_INTERVAL:
             try:
                 from vibedollar_v2.pipeline import heat_refresh as _hr
@@ -1101,6 +1102,7 @@ def scheduler_loop():
                                 f"cand={_hs.get('candidates', 0)} "
                                 f"fetched={_hs.get('fetched', 0)} "
                                 f"missing={_hs.get('missing', 0)} "
+                                f"ok={_hs.get('ok', 0)} "
                                 f"removed={_hs.get('removed', 0)} "
                                 f"scope={_hs.get('scope_subs', 0)} t={_hs.get('t')}s")
             except Exception as _hre:  # noqa: BLE001 — 刷新失败不影响主循环

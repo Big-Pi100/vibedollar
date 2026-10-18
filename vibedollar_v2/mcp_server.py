@@ -2947,10 +2947,12 @@ def vibe_leads(
     `vibe_rejected` → `data.rejected`、`vibe_export_leads` → `data.leads` (历史命名)。
 
     heat 字段 (2026-10-18, 客户实测: "看不到帖子的 upvote 数"): 每条还带
-    `heat_score` / `heat_comments` —— 这条帖在 Reddit 的赞数/评论数。数值取自 Reddit 档案,
-    **近期帖由后台有限次刷新** (14 天内最多 4 次), 老帖不再刷新 —— 所以它是历史热度,
-    不是实时榜。它**不是**系统相关度 —— 本响应里的 `score` 才是系统 0-100 参考分
-    (`null` = 未预评分)。要看某个 sub 按赞数排的整榜 → `vibe_sub_top_posts`。
+    `heat_score` / `heat_comments` —— 这条帖在 Reddit 的赞数/评论数。数值取自 Reddit 档案的
+    **首次抓取快照**; 服务端会用有限的后台预算刷新一部分, 而且**按榜上名次挑**(每个活跃
+    社区的前 100 名先刷), 所以整体不是实时值 —— 它是历史热度, 不是实时榜; 榜头的数比
+    这里的散点更可信。它**不是**系统相关度 —— 本响应里的 `score` 才是系统 0-100 参考分
+    (`null` = 未预评分)。要看某个 sub 按赞数排的整榜 → `vibe_sub_top_posts`
+    (要现在准的数就传 `refresh=true`)。
     """
     key = _require_auth_pipeline(headers)
     src = "web" if str(source or "").strip().lower() == "web" else "agent"
@@ -3579,10 +3581,12 @@ def vibe_leads(
                 #   相关度占用了名字, 真正红迪赞数在 heat_score/heat_comments, 且从没写进文档。
                 #   这里显式说清两者不同义 + 快照口径, 免得再把 heat_score 当成"又是系统分"。
                 "heat_note": ("heat_score / heat_comments = 这条帖在 Reddit 的赞数/评论数 "
-                              "(取自 Reddit 档案; 近期帖会被后台**有限次刷新** —— 14 天内最多 4 次, "
-                              "老帖不再刷新)。它是**历史热度**、不是实时榜, 也**不是**系统相关度 —— "
+                              "(取自 Reddit 档案的**首次抓取快照**; 服务端会用有限的后台预算"
+                              "按**榜上名次**刷新其中一部分, 所以榜头的数比榜尾准)。"
+                              "它是**历史热度**、不是实时榜, 也**不是**系统相关度 —— "
                               "score 才是系统 0-100 参考分 (null = 未预评分)。"
-                              "要看某个 sub 按赞数排的整榜, 用 vibe_sub_top_posts"),
+                              "要看某个 sub 按赞数排的整榜, 用 vibe_sub_top_posts"
+                              "(要现在准的数就传 refresh=true)"),
                 "skipped_no_body": n_skip_nobody,
                 # 2026-09-2x (严格盲测): limit 超档位会被夹到 max_results, 原来只体现在
                 #   count 上 —— 现在显式回显, 免得 agent 以为"库里没货"。
@@ -6613,6 +6617,66 @@ def vibe_top_commenters(
     return {"ok": True, "data": d}
 
 
+def _refresh_board_heat(sub: str, window_days: int = 90, limit: int = 20,
+                        sort: str = "score", offset: int = 0,
+                        refresh_max: int = 50) -> dict:
+    """按需刷新这次榜的前若干条（2026-10-18 晚，方案 C）。
+
+    后台调度腿（`pipeline/heat_refresh.py`）每 30 分钟按**名次横扫** 100 条，是长跑；
+    调用方要"现在这个数就准"时，这条路同步刷**它正要看的这几条**，然后重排返回。
+
+    刻意做小：默认 50 条、硬上限 50 = **1 个上游请求**（`/posts/ids` 按 chunk=50 分批），
+    5~15 秒。不做无限量 —— 那是把调度腿的活搬进请求线程，会把 429 和被拖死的调用方
+    一起引来。撞 429（近 10 分钟内）直接让路，返回 `skipped=rate_limited` 而不阻塞。
+    """
+    t0 = time.time()
+    try:
+        n = max(1, min(int(refresh_max or 50), 50))
+    except (TypeError, ValueError):
+        n = 50
+    try:
+        lim = max(1, min(int(limit or 20), n))
+    except (TypeError, ValueError):
+        lim = 20
+    from vibedollar_v2.pipeline import post_store as _ps
+    try:
+        from vibedollar_v2.pipeline.providers import arctic_shift_provider as _as
+        if _as.rate_limited_recently(600):
+            return {"requested": n, "refreshed_n": 0, "missing": 0,
+                    "skipped": "rate_limited",
+                    "note": "上游近 10 分钟撞过 429，本次不刷（返回的是库里的既有读数）",
+                    "elapsed_s": round(time.time() - t0, 1)}
+    except Exception:  # noqa: BLE001 — 探针失败不该挡住读
+        _as = None
+    pre = _ps.top_posts(sub, window_days=window_days, limit=lim, sort=sort, offset=offset)
+    if pre.get("error"):
+        return {"requested": n, "refreshed_n": 0, "missing": 0,
+                "error": pre["error"], "elapsed_s": round(time.time() - t0, 1)}
+    ids = [str(it.get("post_id") or "") for it in (pre.get("items") or [])]
+    ids = [i for i in ids if i]
+    if not ids:
+        return {"requested": n, "refreshed_n": 0, "missing": 0, "candidates": 0,
+                "elapsed_s": round(time.time() - t0, 1)}
+    try:
+        got = _as.ArcticShiftProvider().fetch_posts_by_ids(ids, chunk=50)
+    except Exception as e:  # noqa: BLE001 — 刷不了就退化成"返回既有读数"
+        return {"requested": n, "refreshed_n": 0, "missing": 0,
+                "candidates": len(ids),
+                "error": f"{type(e).__name__}: {str(e)[:80]}",
+                "elapsed_s": round(time.time() - t0, 1)}
+    rows = []
+    for pid in ids:
+        v = got.get(pid)
+        rows.append((pid, v.get("score"), v.get("comments_count")) if v
+                    else (pid, None, None))
+    st = _ps.apply_heat_refresh(rows)
+    return {"requested": n, "candidates": len(ids),
+            "refreshed_n": st.get("ok", 0), "missing": st.get("miss", 0),
+            "elapsed_s": round(time.time() - t0, 1),
+            "note": ("这 N 条的赞数已当场重读并回写；missing>0 = 档案里查不到这几条帖"
+                     "（已删/太新未进档案），它们的值仍是首次快照")}
+
+
 @mcp.tool()
 def vibe_sub_top_posts(
     sub: str,
@@ -6622,6 +6686,8 @@ def vibe_sub_top_posts(
     offset: int = 0,
     include_body: bool = False,
     body_max_chars: int = 4000,
+    refresh: bool = False,
+    refresh_max: int = 50,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """**某社区的「热帖榜」** —— 按我们库里的 Reddit 赞数（或评论数/时间）排它的帖子。
@@ -6642,17 +6708,29 @@ def vibe_sub_top_posts(
       offset         跳过前 M 条（深翻页用；与 limit 组合读全榜）
       include_body   是否带正文（默认 false；**免费**，与 `vibe_sub_corpus` 一致）
       body_max_chars 单条正文截断上限（默认 4000，上限 20000）
+      refresh        是否**先按需刷新**这次榜的前若干条（默认 false；见下）
+      refresh_max    按需刷新最多刷几条（默认 50，硬上限 50 = 1 个请求）
+
+    `refresh=true` 是给"我就要现在这个数"的调用方（2026-10-18 晚，方案 C）。
+    后台每 30 分钟会按**榜上名次**轮转刷 100 条，但那是长跑 —— 一个社区的头名帖
+    可能要等几轮。传 `refresh=true` 时，服务端会先把**这次要返回的前 N 条**（N ≤ 50，
+    1 个上游请求）当场重读，回写后再重新排序返回。代价：这次调用多 5~15 秒。
+    回执多一个 `refresh` 块：`requested` / `refreshed_n`（真的读到几条）/
+    `missing`（档案里查不到）/ `skipped`（撞 429 让路时说明）/ `elapsed_s`。
 
     返回: `items[]`（post_id / title / author / url / score / comments /
-    created_utc / age_h / seen_at / heat_age_h；`include_body=true` 时再加
+    created_utc / age_h / seen_at / heat_age_h / heat_attempts；`include_body=true` 时再加
     `body`(null=无正文) / `body_len` / `body_truncated` / `body_status`
     ∈ ok|removed|deleted|link_only|missing）+ `total_in_window`（窗口内总量）/
     `corpus_posts`（该 sub 全库帖数）/ `has_more` / `offset`。
 
-    ⚠️ **口径（务必转述给用户）**: `score` / `comments` 取自 Reddit 档案。**近期帖会被后台
-    有限次刷新**（14 天内最多 4 次，见 `heat_age_h`：null = 仍是首次入库快照），老帖不再刷新。
-    因此它是 **"历史热度"**，不是实时热榜；也**不是**系统相关度分（那个在 `vibe_leads` 的
-    `score`；`heat_score` 才是这里的赞数）。
+    ⚠️ **口径（务必转述给用户）**: `score` / `comments` 是 Reddit 档案的**首次抓取快照**
+    （`upsert_posts` 只插不改）。服务端会用有限的后台预算刷新一部分，而且**按榜上名次挑**
+    —— 每个活跃社区的前 100 名先刷，所以**榜头的数比榜尾准**。
+    每行 `heat_age_h` = 赞数**多久前真的读到过**（`null` = 一次都没读到 = 首次快照）；
+    `heat_attempts > 0` 而 `heat_age_h = null` = 试过但档案里查不到这条帖。
+    它是 **"历史热度"**，不是实时热榜；也**不是**系统相关度分（那个在 `vibe_leads` 的
+    `score`；`heat_score` 才是这里的赞数）。要"现在准"，传 `refresh=true`。
     ⚠️ `window_days < 90` 时新帖赞数还没涨起来（首次抓取即冻结）→ 榜首会偏低；
     想看社区天花板用 90 / 0。
 
@@ -6663,12 +6741,18 @@ def vibe_sub_top_posts(
     _require_auth_read(headers)
     _ensure_schema()
     from vibedollar_v2.pipeline import post_store as _ps
+    _ref = None
+    if refresh:
+        _ref = _refresh_board_heat(norm_sub(sub), window_days=window_days, limit=limit,
+                                   sort=sort, offset=offset, refresh_max=refresh_max)
     d = _ps.top_posts(norm_sub(sub), window_days=window_days, limit=limit, sort=sort,
                       offset=offset, include_body=bool(include_body),
                       body_max_chars=body_max_chars)
     if d.get("error"):
         return _err(d["error"], "pass the subreddit name without r/, "
                                "sort=score|comments|new, window_days=0 for all time")
+    if _ref is not None:
+        d["refresh"] = _ref
     if not d.get("items"):
         d["hint"] = ("这个 sub 在库里没有该时间窗内的帖 —— 先用 vibe_sub_list_update "
                      "把它加进清单让服务端取货, 或把 window_days 调大 / 设 0")
