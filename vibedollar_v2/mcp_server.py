@@ -32,7 +32,7 @@
                  **vibe_top_commenters** (社区头部评论者 = 该 sub 被赞最多的作者 + 代表作;
                  Reddit 的「前 1% 评论者」徽章拿不到 —— 那是 achievement, 不在评论字段里) /
                  **vibe_sub_top_posts** (某 sub 的热帖榜: 按库里记录的 Reddit 赞数/评论数/时间排;
-                 赞数是**首次抓取快照**, 不是实时热榜 — 2026-10-18 客户实测缺口)
+                 赞数由后台**有限次刷新** (14 天/4 次) — 2026-10-18 客户实测缺口)
   账号养号 6:   vibe_account_ramp (养号体检 + 路线建议 — "karma 不够怎么办"的可执行答案) /
                   **vibe_warmup_subs** (养号社区清单: 梗图/猫狗/问答等无门槛高互动社区,
                   带我们实测的评论/发帖移除率; **与需求线索池独立**, 2026-09-23 owner) /
@@ -73,7 +73,7 @@
 2026-09-23 +vibe_commenter_profile → 51 (作者画像: 在哪些 sub 活跃 + 常驻/路过判定);
    2026-09-24 +vibe_warmup_status → 52; +vibe_perf (服务性能打点/准入隔离, §3.43) → 53; +vibe_app_bootstrap (首屏聚合读, §3.44) → 54; +vibe_bundle (只读批量读, §3.44) → 55; +vibe_delivery (交付物 JSON/CSV 唯一真源, §3.45) → 56 (养号订阅的暂停/恢复: 归一化成订阅后要能"开-关-回来");
    2026-10-18 +vibe_sub_top_posts → 57 (某 sub 热帖榜: 赞数本来就在 post_store.score, 缺的是
-                    "按 sub 排榜"的读面; 口径写在 docstring = **首次抓取快照**, 非实时热榜);
+                    "按 sub 排榜"的读面; 同日方案 B: 热度刷新腿回写 score — 14 天/4 次);
    ⚠️ 2026-09-21 **复核**: 实际 @mcp.tool() = **41** —— 上面这份流水从 09-14 的 37 起就没再对过,
    中间又加了 3 个没人计数。**手写计数必然漂**: 守卫 test_doc_contract_guards 1i 现在直接数
    decorator 与本行对比, 不一致就红。)
@@ -2941,10 +2941,10 @@ def vibe_leads(
     `vibe_rejected` → `data.rejected`、`vibe_export_leads` → `data.leads` (历史命名)。
 
     heat 字段 (2026-10-18, 客户实测: "看不到帖子的 upvote 数"): 每条还带
-    `heat_score` / `heat_comments` —— 这条帖在 Reddit 的赞数/评论数, 取自我们
-    **首次抓到它时**的快照 (服务端之后不刷新: 老帖基本定型、新帖偏低)。它**不是**
-    系统相关度 —— 本响应里的 `score` 才是系统 0-100 参考分 (`null` = 未预评分)。
-    要看某个 sub 按赞数排的整榜 → `vibe_sub_top_posts`。
+    `heat_score` / `heat_comments` —— 这条帖在 Reddit 的赞数/评论数。数值取自 Reddit 档案,
+    **近期帖由后台有限次刷新** (14 天内最多 4 次), 老帖不再刷新 —— 所以它是历史热度,
+    不是实时榜。它**不是**系统相关度 —— 本响应里的 `score` 才是系统 0-100 参考分
+    (`null` = 未预评分)。要看某个 sub 按赞数排的整榜 → `vibe_sub_top_posts`。
     """
     key = _require_auth_pipeline(headers)
     src = "web" if str(source or "").strip().lower() == "web" else "agent"
@@ -3572,10 +3572,11 @@ def vibe_leads(
                 # 2026-10-18 (客户实测): 用户读遍文档也不知道帖子赞数在哪 —— `score` 被系统
                 #   相关度占用了名字, 真正红迪赞数在 heat_score/heat_comments, 且从没写进文档。
                 #   这里显式说清两者不同义 + 快照口径, 免得再把 heat_score 当成"又是系统分"。
-                "heat_note": ("heat_score / heat_comments = 这条帖在 Reddit 的赞数/评论数, "
-                              "取自我们**首次抓到它时**的快照 (之后不刷新: 老帖基本定型, "
-                              "新帖偏低); 它**不是**系统相关度 —— score 才是系统 0-100 参考分 "
-                              "(null = 未预评分)。要看某个 sub 按赞数排的整榜, 用 vibe_sub_top_posts"),
+                "heat_note": ("heat_score / heat_comments = 这条帖在 Reddit 的赞数/评论数 "
+                              "(取自 Reddit 档案; 近期帖会被后台**有限次刷新** —— 14 天内最多 4 次, "
+                              "老帖不再刷新)。它是**历史热度**、不是实时榜, 也**不是**系统相关度 —— "
+                              "score 才是系统 0-100 参考分 (null = 未预评分)。"
+                              "要看某个 sub 按赞数排的整榜, 用 vibe_sub_top_posts"),
                 "skipped_no_body": n_skip_nobody,
                 # 2026-09-2x (严格盲测): limit 超档位会被夹到 max_results, 原来只体现在
                 #   count 上 —— 现在显式回显, 免得 agent 以为"库里没货"。
@@ -6630,10 +6631,10 @@ def vibe_sub_top_posts(
     created_utc / age_h / seen_at）+ `corpus_posts`（该 sub 在库里的帖数，榜的"底"有多厚）
     + `undated_posts`（老数据无时间戳的行数）。
 
-    ⚠️ **口径（务必转述给用户）**: `score` / `comments` 是**首次抓到该帖时的快照**，
-    服务端之后**不刷新** —— 对已经热起来的老帖误差小，对刚发出来还在涨的新帖偏低。
-    它是"**历史热度**"，不是实时热榜；也**不是**系统相关度分（那个在 `vibe_leads` 的
-    `score` / `heat_score` 是这里的赞数快照，两者同名不同义）。
+    ⚠️ **口径（务必转述给用户）**: `score` / `comments` 取自 Reddit 档案。**近期帖会被后台
+    有限次刷新**（14 天内最多 4 次，见 `heat_age_h`：null = 仍是首次入库快照），老帖不再刷新。
+    因此它是 **"历史热度"**，不是实时热榜；也**不是**系统相关度分（那个在 `vibe_leads` 的
+    `score`；`heat_score` 才是这里的赞数）。
 
     用途: ①判断某个社区值不值得投入（榜上帖子多少赞）②挑"有流量"的帖去回
     （配合 `vibe_outreach_advice`）③学这个社区什么话题被认可（配合 `vibe_top_commenters`）。

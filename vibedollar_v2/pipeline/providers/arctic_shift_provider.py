@@ -127,6 +127,12 @@ def _get(url: str, timeout: int = 15, retries: int = 3, wait_sec: int = 15) -> d
     return None
 
 
+def rate_limited_recently(within: int = 600) -> bool:
+    """最近 within 秒内是否撞过 429 (2026-10-18): 热度刷新腿是**可选增益**,
+    限流期主动让路给取货腿, 不抢请求 (见 pipeline/heat_refresh.py)。"""
+    return bool(_RATE_LIMITED) and (time.time() - _RATE_LIMITED) < max(1, int(within))
+
+
 class ArcticShiftProvider(BaseProvider):
     name = "arctic_shift"
     requires_anchor = True  # v2: 需 M-sub 提供 sub 锚点
@@ -216,6 +222,40 @@ class ArcticShiftProvider(BaseProvider):
             if len(posts) >= limit:
                 break
         return self._ok(posts)
+
+    def fetch_posts_by_ids(self, ids: list[str], chunk: int = 50) -> dict:
+        """按 post_id 批量回捞**当前**赞数/评论数 (2026-10-18 B: 热度刷新)。
+
+        为什么需要: `post_store.score` 是**首次入库快照** (`INSERT OR IGNORE`,
+        之后永不更新) —— 新帖抓到时 2 赞、涨到 500 赞, 库里仍是 2。热帖榜/线索热度
+        因此偏低。本方法只取 score/num_comments (不重写正文/标题), 供 heat_refresh
+        腿周期性回写。
+
+        返回: `{post_id: {"score": int, "comments_count": int, "removed": bool}}`。
+        档案里查不到的 id (`/posts/ids` 对已归档外的帖返回空) **不出现**在结果里 ——
+        调用方据此对"缺失"也计一次刷新, 否则这些行会被每轮重复选中。
+
+        批量上限: 实测一次 50 个 id 正常; 分块串行 (全局 _ARCTIC_LOCK 本来就串行)。
+        限流: retries=2 + 快退避 —— 这条腿是**可选增益**, 不能像取货腿那样长等。
+        """
+        out: dict[str, dict] = {}
+        ids = [str(i).strip() for i in (ids or []) if i and str(i).strip()]
+        for i in range(0, len(ids), max(1, int(chunk))):
+            part = ids[i:i + max(1, int(chunk))]
+            url = f"{ENDPOINT}/posts/ids?ids=" + ",".join(part)
+            data = _get(url, timeout=15, retries=2, wait_sec=5)
+            if not data:
+                continue
+            for p in (data.get("data") or []):
+                pid = str(p.get("id") or "")
+                if not pid:
+                    continue
+                out[pid] = {
+                    "score": int(p.get("score") or 0),
+                    "comments_count": int(p.get("num_comments") or 0),
+                    "removed": bool((p.get("_meta") or {}).get("removal_type")),
+                }
+        return out
 
     # ── v2.2 双通道取货滚动 (2026-09-09 — docs/sub-anchor-search-redesign) ──
     # 池外 sub 首次取货: 帖+评各自滚动拉满 max(7d 窗口, 最近 N 条)。

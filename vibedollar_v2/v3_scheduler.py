@@ -82,6 +82,9 @@ FRESH_KW_INTERVAL = 60
 # 2026-09-19 (§b1): 未判定超时释放的调度间隔 —— 与 FRESH_KW 同轮询内做, 但只
 # 每 10min 真跑一次 (窗口越小 → 双端 pending 口径越一致; 越大 → 越省 DB)。
 RELEASE_INTERVAL = 600
+# 2026-10-18 (方案 B): 帖子热度刷新节拍 — 30min 一轮, 单轮 100 条 (2 次请求)。
+# 与取货腿共享 ArcticShift 配额, 所以撞过 429 时本腿自动跳过 (heat_refresh 内部判)。
+HEAT_REFRESH_INTERVAL = 1800
 # 2026-09-07 (负载自适应): PG 忙度门控 — 轮间隔动态延长。2 核 VPS,
 # 30min 轮 ~32s 占 11% 余量大; loadavg(1min) > 阈值 (2核×125%) → 下轮 ×2
 # (封顶 MAX); load < 恢复线 → 回 30min。插队单跑 (<1s) 不受门控影响。
@@ -988,6 +991,7 @@ def scheduler_loop():
     last_fresh_kw = 0
     last_fresh_post = 0     # 2026-09-24: 新帖即时匹配 (新鲜层) 的上次检测时刻
     last_release = 0.0   # 未判定超时释放 (2026-09-19 §b1)
+    last_heat = 0.0      # 帖子热度刷新 (2026-10-18 方案 B)
     pipe_interval = PIPELINE_INTERVAL_BASE
     while True:
         # 1. sub 拉取 (60s) — 汇总 + 每 sub 明细
@@ -1078,6 +1082,30 @@ def scheduler_loop():
             except Exception as _lre:  # noqa: BLE001 — 释放失败不影响主循环
                 run_log.log("unjudged_release", False, "scheduler", str(_lre)[:200])
             last_release = now
+        # 1.7 帖子热度刷新 (30min, 2026-10-18 方案 B)
+        #   帖赞数原本是**首次入库快照** (INSERT OR IGNORE, 之后永不更新) →
+        #   新帖 2 赞涨到 500 赞库里仍是 2, 热帖榜/线索热度系统性偏低。
+        #   本腿按 (刷新次数, 上次刷新) 轮转回写 score/comments_count;
+        #   14 天窗 + 每帖最多 4 次 + 单轮 100 条 (见 pipeline/heat_refresh.py)。
+        #   撞过 429 → 自己跳过, 不跟取货腿抢请求。
+        if now - last_heat >= HEAT_REFRESH_INTERVAL:
+            try:
+                from vibedollar_v2.pipeline import heat_refresh as _hr
+                _hs = _hr.tick_once()
+                if _hs.get("skipped"):
+                    run_log.log("heat_refresh", True, f"skipped={_hs['skipped']}")
+                elif _hs.get("error"):
+                    run_log.log("heat_refresh", False, "tick_once", _hs["error"])
+                else:
+                    run_log.log("heat_refresh", True,
+                                f"cand={_hs.get('candidates', 0)} "
+                                f"fetched={_hs.get('fetched', 0)} "
+                                f"missing={_hs.get('missing', 0)} "
+                                f"removed={_hs.get('removed', 0)} "
+                                f"scope={_hs.get('scope_subs', 0)} t={_hs.get('t')}s")
+            except Exception as _hre:  # noqa: BLE001 — 刷新失败不影响主循环
+                run_log.log("heat_refresh", False, "tick_once", str(_hre)[:200])
+            last_heat = now
         # 2. 词搜 (30min) — 2026-09-09 (C-2) 退役:
         # 词搜腿 (run_word_searches — word_queue 取词 → 锚点 sub 内搜 → 入库)
         # 已停用。internal 模式 (库内再捞) 实测 new=0 空转 (语料全量已入库);

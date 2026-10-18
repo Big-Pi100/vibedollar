@@ -495,7 +495,9 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
         score INTEGER DEFAULT 0,
         comments_count INTEGER DEFAULT 0,
         created_utc INTEGER DEFAULT 0,
-        fetched_at TEXT)""")
+        fetched_at TEXT,
+        heat_refreshed_at INTEGER DEFAULT 0,
+        heat_refresh_n INTEGER DEFAULT 0)""")
     # R13 (2026-08-25): PG 模式 tsv 生成列 — 帖驱动匹配核心 (新帖自动算
     # — 原仅 pg_sync_posts 手工补一次 → 增量新帖 tsv 恒 NULL → 帖驱动
     # 候选枯竭). SQLite 模式无 tsvector 不建.
@@ -507,6 +509,15 @@ def init_tables(conn: sqlite3.Connection | None = None) -> None:
     cols = {r[1] for r in c.execute("PRAGMA table_info(post_store)").fetchall()}
     if "url" not in cols:
         c.execute("ALTER TABLE post_store ADD COLUMN url TEXT DEFAULT ''")
+    # 2026-10-18 (B: 热度刷新): 帖子赞数原为**首次入库快照** (upsert 用 INSERT OR IGNORE,
+    # 之后永不更新)。两条元数据让"刷新"可被约束与解释:
+    #   heat_refreshed_at — 上次回写时刻 (0 = 从未刷新; 读面据此算数据多旧)
+    #   heat_refresh_n    — 已刷新次数 (上限见 heat_refresh.MAX_REFRESH, 防无限写)
+    # 只在缺列时 ALTER (存在性判断是纯 SELECT — 与上面 url 同款, 不拿表锁)。
+    for _hc, _hddl in (("heat_refreshed_at", "BIGINT DEFAULT 0"),
+                       ("heat_refresh_n", "INTEGER DEFAULT 0")):
+        if _hc not in cols:
+            c.execute(f"ALTER TABLE post_store ADD COLUMN {_hc} {_hddl}")
     # 2026-09-13: 原此处无条件 CREATE INDEX IF NOT EXISTS (PG 即使索引已存在
     # 也先拿表锁) → 每次 _conn() 都抢锁 → 见表尾 _pg_ensure_schema 事故注释。
     # SQLite 无此问题 (纯元数据判断), 保留原地建索引。
@@ -1313,6 +1324,98 @@ def catalog_top_heat(n: int = 500) -> list[dict]:
 TOP_POSTS_MAX_LIMIT = 100
 
 
+def heat_candidates(limit: int = 100, window_days: int = 14,
+                    max_refresh: int = 4, min_gap: int = 1800,
+                    subs: list[str] | None = None) -> list[str]:
+    """挑选**该刷新热度**的 post_id (2026-10-18 B) —— 按 (刷新次数, 上次刷新时刻) 轮转。
+
+    为什么按这两个键排序: 新帖涨赞最快、快照偏差最大, 但如果只按 created_utc 排,
+    新帖会永远霸占预算、老帖一次也刷不到。按 `heat_refresh_n ASC, heat_refreshed_at ASC`
+    排 = **谁被刷得最少谁先**, 天然轮转; 同档再按新帖优先。
+
+    约束 (写放大预算):
+      · 只刷最近 window_days 天的帖 (老帖赞数已定型, 刷了是浪费)
+      · 每条帖最多刷 max_refresh 次 (之后永久退出)
+      · 同一条帖两次刷新至少间隔 min_gap 秒
+    """
+    try:
+        lim = max(1, min(int(limit or 100), 500))
+    except (TypeError, ValueError):
+        lim = 100
+    try:
+        wd = max(1, min(int(window_days or 14), 365))
+    except (TypeError, ValueError):
+        wd = 14
+    try:
+        mx = max(1, int(max_refresh or 4))
+    except (TypeError, ValueError):
+        mx = 4
+    try:
+        gap = max(60, int(min_gap or 1800))
+    except (TypeError, ValueError):
+        gap = 1800
+
+    now = int(time.time())
+    ph = "%s" if is_pg() else "?"
+    where = [f"created_utc >= {ph}", f"COALESCE(heat_refresh_n, 0) < {ph}",
+             f"COALESCE(heat_refreshed_at, 0) <= {ph}"]
+    args: list = [now - wd * 86400, mx, now - gap]
+    if subs:
+        marks = ",".join([ph] * len(subs))
+        where.append(f"LOWER(sub) IN ({marks})")
+        args += [norm_sub(s).lower() for s in subs if norm_sub(s)]
+    sql = ("SELECT post_id FROM post_store WHERE " + " AND ".join(where)
+           + " ORDER BY COALESCE(heat_refresh_n, 0) ASC, "
+             "COALESCE(heat_refreshed_at, 0) ASC, created_utc DESC"
+           + f" LIMIT {ph}")
+    c = _conn()
+    try:
+        rows = c.execute(sql, tuple(args + [lim])).fetchall()
+    finally:
+        c.close()
+    out = []
+    for r in rows:
+        pid = (dict(r).get("post_id") if isinstance(r, dict) else r[0]) if r else ""
+        if pid:
+            out.append(str(pid))
+    return out
+
+
+def apply_heat_refresh(rows: list[tuple], now: int | None = None) -> int:
+    """回写热度 (2026-10-18 B)。`rows` = [(post_id, score|None, comments|None), ...]。
+
+    score=None 表示档案里查不到这条帖 —— **仍计一次刷新** (置时刻 + 次数+1),
+    否则这类行会被 heat_candidates 每轮重新选中, 白白吃掉预算。
+    只改 score/comments_count 两列 (不碰 title/body/FTS — 正文与索引都不受刷新影响)。
+    """
+    if not rows:
+        return 0
+    ts = int(now or time.time())
+    hit, miss = [], []
+    for r in rows:
+        pid = str(r[0] or "")
+        if not pid:
+            continue
+        if r[1] is None:
+            miss.append((ts, pid))
+        else:
+            hit.append((int(r[1]), int(r[2] or 0), ts, pid))
+    c = _conn()
+    try:
+        if hit:
+            c.executemany(
+                "UPDATE post_store SET score=?, comments_count=?, heat_refreshed_at=?, "
+                "heat_refresh_n=COALESCE(heat_refresh_n, 0)+1 WHERE post_id=?", hit)
+        if miss:
+            c.executemany(
+                "UPDATE post_store SET heat_refreshed_at=?, "
+                "heat_refresh_n=COALESCE(heat_refresh_n, 0)+1 WHERE post_id=?", miss)
+        c.commit()
+    finally:
+        c.close()
+    return len(hit) + len(miss)
+
+
 def top_posts(sub: str, window_days: int = 90, limit: int = 20,
               sort: str = "score") -> dict:
     """某 sub 的**热帖榜** (2026-10-18): 按我们在 post_store 里记的 Reddit 赞数排。
@@ -1356,7 +1459,7 @@ def top_posts(sub: str, window_days: int = 90, limit: int = 20,
     cutoff = (now - wd * 86400) if wd else 0
     ph = "%s" if is_pg() else "?"
     names = ("post_id", "sub", "title", "author", "url", "score",
-             "comments_count", "created_utc", "fetched_at")
+             "comments_count", "created_utc", "fetched_at", "heat_refreshed_at")
     args: list = [s]
     where = [f"LOWER(sub) = LOWER({ph})"]
     if cutoff:
@@ -1387,6 +1490,7 @@ def top_posts(sub: str, window_days: int = 90, limit: int = 20,
         except (TypeError, ValueError):
             d = dict(zip(names, r))
         cu = int(d.get("created_utc") or 0)
+        hr = int(d.get("heat_refreshed_at") or 0)
         items.append({
             "post_id": str(d.get("post_id") or ""),
             "title": str(d.get("title") or "")[:300],
@@ -1397,15 +1501,17 @@ def top_posts(sub: str, window_days: int = 90, limit: int = 20,
             "created_utc": cu,
             "age_h": round((now - cu) / 3600.0, 1) if cu > 0 else None,
             "seen_at": str(d.get("fetched_at") or ""),
+            # 2026-10-18 (B): 赞数多久前回写过 (null = 从未刷新 = 仍是首次快照)
+            "heat_age_h": round((now - hr) / 3600.0, 1) if hr > 0 else None,
         })
     return {
         "sub": s, "window_days": wd, "sort": sort, "returned": len(items),
         "corpus_posts": all_n, "undated_posts": undated, "newest_utc": newest,
         "items": items,
-        "note": ("score/comments 是我们在**首次抓到这条帖时**记下的 Reddit 赞数/评论数 —— "
-                 "服务端之后不再刷新 (老帖基本定型, 新帖会偏低), 排序请当"
-                 "\"历史热度\"看, 不要当实时热榜。系统相关度分是另一个字段 "
-                 "(lead_pool.score / vibe_leads 的 score), 与这里无关。"),
+        "note": ("score/comments 来自 Reddit 档案; 近期帖会被后台**有限次刷新**"
+                 "(见每行 heat_age_h, null = 仍是首次入库快照; 老帖不再刷新 —— "
+                 "老帖赞数已定型, 新帖涨得快所以优先刷)。仍请当\"历史热度\"看, "
+                 "不要当实时榜。系统相关度分是另一个字段 (vibe_leads 的 score), 与这里无关。"),
     }
 
 

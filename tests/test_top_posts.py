@@ -44,7 +44,8 @@ def _seed():
         post_id TEXT PRIMARY KEY, sub TEXT, title TEXT DEFAULT '',
         body TEXT DEFAULT '', author TEXT DEFAULT '', url TEXT DEFAULT '',
         score INTEGER DEFAULT 0, comments_count INTEGER DEFAULT 0,
-        created_utc INTEGER DEFAULT 0, fetched_at TEXT)""")
+        created_utc INTEGER DEFAULT 0, fetched_at TEXT,
+        heat_refreshed_at INTEGER DEFAULT 0, heat_refresh_n INTEGER DEFAULT 0)""")
     rows = [
         # post_id, sub,       score, comments, created_utc
         ("p1", "SaaS",        500,  10,        NOW - 2 * D),
@@ -122,14 +123,134 @@ def test_rows_contract():
             "created_utc", "age_h", "seen_at"}
     ck(need <= set(it), "行字段契约齐 (含 age_h / seen_at 便于判快照新旧)", sorted(it))
     ck(isinstance(it["age_h"], float) and it["age_h"] > 0, "age_h 是小时数", it["age_h"])
-    ck("首次抓到" in ps.top_posts("SaaS")["note"],
-       "note 随结果说明'赞数=首次抓取快照' (口径不可静默)")
+    ck("刷新" in ps.top_posts("SaaS")["note"],
+       "note 随结果说明'赞数会被有限次刷新 / 老帖不刷' (口径不可静默)")
+
+
+def test_heat_candidates_rotation():
+    """B (2026-10-18): 只刷该刷的 —— 窗口内 / 未刷满 / 过了间隔, 且按次数轮转。"""
+    path = _seed()
+    conn = sqlite3.connect(path)
+    now = int(time.time())
+    conn.execute("INSERT INTO post_store (post_id, sub, title, body, author, url, "
+                 "score, comments_count, created_utc, fetched_at) "
+                 "VALUES ('p6','SaaS','t6','','u','',77,3,?,'')", (now - 5 * D,))
+    # p2: 刷过 1 次但 60 秒前刚刷 (间隔不足); p3: 40 天前 (窗外); p6: 刷过 2 次但 3h 前 (可刷)
+    conn.execute("UPDATE post_store SET heat_refresh_n=1, heat_refreshed_at=? "
+                 "WHERE post_id='p2'", (now - 60,))
+    conn.execute("UPDATE post_store SET heat_refresh_n=2, heat_refreshed_at=? "
+                 "WHERE post_id='p6'", (now - 3 * 3600,))
+    conn.commit()
+    conn.close()
+    ids = ps.heat_candidates(limit=10, window_days=14, max_refresh=4, min_gap=1800,
+                             subs=["saas"])
+    ck(ids == ["p1", "p6"],
+       "heat_candidates: 排除(间隔不足/窗外), 按刷新次数升序轮转", ids)
+    ck(ps.heat_candidates(limit=10, window_days=14, max_refresh=1, subs=["saas"]) == ["p1"],
+       "max_refresh 生效 (已刷 1 次的 p2 不再入选; 作用域外的 x1 不参与)",
+       ps.heat_candidates(limit=10, window_days=14, max_refresh=1, subs=["saas"]))
+
+
+def test_apply_heat_refresh():
+    path = _seed()
+    n = ps.apply_heat_refresh([("p1", 523, 42), ("p4", None, None)])
+    conn = sqlite3.connect(path)
+    row = conn.execute("SELECT score, comments_count, heat_refresh_n, heat_refreshed_at "
+                       "FROM post_store WHERE post_id='p1'").fetchone()
+    miss = conn.execute("SELECT score, heat_refresh_n FROM post_store "
+                        "WHERE post_id='p4'").fetchone()
+    conn.close()
+    ck(n == 2, "apply_heat_refresh 返回处理条数 (含缺失)", n)
+    ck(row[0] == 523 and row[1] == 42 and row[2] == 1 and row[3] > 0,
+       "命中: score/comments 回写 + 次数/时刻记账", row)
+    ck(miss[1] == 1, "缺失: 只推计数 (score 不动)", miss)
+
+
+def test_tick_once_with_fake_provider():
+    """B 的端到端 (无网络): 选帖 → 假 provider 回捞 → 回写 score。"""
+    from vibedollar_v2.pipeline import heat_refresh as hr
+    path = _seed()
+    hr.active_subs = lambda: ["saas"]          # 作用域: 只刷订阅清单里的 sub
+
+    class Fake:
+        def __init__(self):
+            self.calls = []
+
+        def fetch_posts_by_ids(self, ids, chunk=50):
+            self.calls.append(list(ids))
+            return {i: {"score": 900, "comments_count": 7, "removed": False}
+                    for i in ids if i == "p1"}
+
+    f = Fake()
+    r = hr.tick_once(limit=10, provider=f)
+    ck(r["candidates"] == 2 and r["fetched"] == 1 and r["missing"] == 1,
+       "tick: 2 条候选, 1 条回捞到, 1 条档案缺失", r)
+    ck(r["updated"] == 2, "tick: 缺失的那条也计一次刷新 (否则每轮重复选中)", r.get("updated"))
+    conn = sqlite3.connect(path)
+    row = conn.execute("SELECT score, comments_count, heat_refresh_n, heat_refreshed_at "
+                       "FROM post_store WHERE post_id='p1'").fetchone()
+    miss = conn.execute("SELECT heat_refresh_n, heat_refreshed_at FROM post_store "
+                        "WHERE post_id='p2'").fetchone()
+    conn.close()
+    ck(row[0] == 900 and row[1] == 7 and row[2] == 1 and row[3] > 0,
+       "tick: 命中帖的 score/comments 已回写 + 次数/时刻记账", row)
+    ck(miss[0] == 1 and miss[1] > 0, "tick: 缺失帖也记账 (不再被反复选中)", miss)
+
+
+def test_schema_migration_adds_columns():
+    """老库 (无 heat_* 列) 调 init_tables 必须自动补列 —— 部署时不需要手工 DDL。"""
+    fd, path = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    conn = sqlite3.connect(path)
+    conn.execute("""CREATE TABLE post_store (
+        post_id TEXT PRIMARY KEY, sub TEXT, title TEXT DEFAULT '',
+        body TEXT DEFAULT '', author TEXT DEFAULT '', url TEXT DEFAULT '',
+        score INTEGER DEFAULT 0, comments_count INTEGER DEFAULT 0,
+        created_utc INTEGER DEFAULT 0, fetched_at TEXT)""")
+    conn.commit()
+    ps.is_pg = lambda: False                             # type: ignore[assignment]
+    ps.init_tables(conn)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(post_store)").fetchall()}
+    ps.init_tables(conn)                                 # 幂等: 再跑一次不报错
+    conn.close()
+    ck({"heat_refreshed_at", "heat_refresh_n"} <= cols,
+       "老库自动补 heat_refreshed_at / heat_refresh_n 两列 (幂等)", sorted(cols))
+
+
+def test_fetch_posts_by_ids_mapping():
+    """provider 的 id 批量映射 (不联网: 桩掉 _get)。分块 + 缺失 id 不出现。"""
+    from vibedollar_v2.pipeline.providers import arctic_shift_provider as asmod
+    seen = []
+
+    def fake_get(url, **kw):
+        seen.append(url)
+        return {"data": [
+            {"id": "aaa", "score": 123, "num_comments": 9,
+             "_meta": {"removal_type": None}},
+            {"id": "bbb", "score": 7, "num_comments": 0,
+             "_meta": {"removal_type": "deleted"}},
+        ]}
+
+    orig = asmod._get
+    asmod._get = fake_get
+    try:
+        out = asmod.ArcticShiftProvider().fetch_posts_by_ids(
+            ["aaa", "bbb", "ccc", "ddd"], chunk=2)
+    finally:
+        asmod._get = orig
+    ck(len(seen) == 2, "按 chunk=2 分两次请求 (4 个 id)", seen)
+    ck(out.get("aaa") == {"score": 123, "comments_count": 9, "removed": False},
+       "映射 score/num_comments/removed", out.get("aaa"))
+    ck(out.get("bbb", {}).get("removed") is True, "被删帖标记 removed=True", out.get("bbb"))
+    ck("ccc" not in out and "ddd" not in out, "档案里没有的 id 不出现在结果里", sorted(out))
 
 
 if __name__ == "__main__":
     for fn in (test_sort_by_score_in_window, test_sort_by_comments, test_sort_by_new,
                test_window_and_normalization, test_limit_clamp_and_bad_sort,
-               test_rows_contract):
+               test_rows_contract, test_heat_candidates_rotation,
+               test_apply_heat_refresh, test_tick_once_with_fake_provider,
+               test_schema_migration_adds_columns, test_fetch_posts_by_ids_mapping):
         print("==", fn.__name__)
         fn()
     print("\n" + ("ALL OK" if not FAILS else "FAILED %d: %s" % (len(FAILS), FAILS)))
